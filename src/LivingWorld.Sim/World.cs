@@ -21,6 +21,7 @@ public sealed partial class World
     public readonly List<House> Houses = new();
     public readonly List<Warband> Bands = new();
     public readonly List<WorldEvent> Events = new();
+    public readonly List<Battle> Battles = new();
     public readonly List<DayStats> History = new();
     public readonly TrollCamp Camp = new();
 

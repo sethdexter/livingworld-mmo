@@ -33,6 +33,7 @@ public sealed class Person
     public bool Sick;
     public int JailDays;
     public Place Place, LastPlace;
+    public int BuildSite = -1;      // builders: the house they are working on today
     public int TripStart;           // carters: day they set out
 
     public Good Sells;
@@ -100,6 +101,9 @@ public sealed class TrollCamp
     public double ScoutError = 1;   // how far off the latest scouting report is
     public double TownPowerFelt;    // how hard the town hit back last time they came
 }
+
+/// <summary>A fight, kept so it can be shown. It happened at the start of the hour after <paramref name="Hour"/>.</summary>
+public sealed record Battle(int Day, int Hour, Site Site, List<int> Trolls, List<int> Defenders, List<int> Fallen, bool TrollsWon);
 
 public sealed record WorldEvent(int Day, int Hour, string Kind, string Text);
 

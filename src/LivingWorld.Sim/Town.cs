@@ -220,7 +220,7 @@ public sealed partial class World
     {
         for (int tries = 0; tries < 4 && _sites.Count > 0; tries++)
         {
-            var site = _sites[_rng.Next(_sites.Count)];
+            var site = tries == 0 && p.BuildSite >= 0 && _sites.Contains(Houses[p.BuildSite]) ? Houses[p.BuildSite] : _sites[_rng.Next(_sites.Count)];
             if (site.Household >= 0 && Households[site.Household].Members.Count == 0) site.Household = -1;
             if (site.Household < 0) { Finish(site); continue; }         // owner gone: the plot is left as a ruin
             var owner = Households[site.Household];

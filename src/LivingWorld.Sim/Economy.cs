@@ -119,7 +119,8 @@ public sealed partial class World
         Job.None or Job.Carter => false,
         Job.Miner => !Held(Site.EastBridge) && p.Stock < StockLimit(p.Job),
         Job.Baker or Job.Smith => p.Inputs > 0 && p.Stock < StockLimit(p.Job),
-        Job.Farmer or Job.Woodcutter => p.Stock < StockLimit(p.Job),
+        Job.Woodcutter => !Held(Site.NorthBridge) && p.Stock < StockLimit(p.Job),
+        Job.Farmer => p.Stock < StockLimit(p.Job),
         _ => true
     };
 
@@ -128,6 +129,7 @@ public sealed partial class World
     {
         if (p.Sick || p.Job == Job.None) return;
         var purse = Households[p.Household];
+        if (p.Job == Job.Builder) p.BuildSite = _sites.Count > 0 ? _sites[_rng.Next(_sites.Count)].Id : -1;
         if (p.Job == Job.Carter) { PlanTrip(p, purse); return; }
         if (p.Job == Job.Baker && p.Stock < StockLimit(p.Job))
         {
@@ -212,7 +214,7 @@ public sealed partial class World
 
         // Outbound: whatever is cheap here and dear outside.
         Good export = Good.Wood; double bestGain = 1.05;
-        foreach (var g in new[] { Good.Grain, Good.Wood, Good.Ore, Good.Tool })
+        foreach (var g in new[] { Good.Grain, Good.Ore, Good.Tool, Good.Wood })
         {
             double gain = OutsideBuys(g) / Math.Max(1, AveragePrice[(int)g]);
             if (gain > bestGain) { bestGain = gain; export = g; }

@@ -83,7 +83,7 @@ public class OneContinuousWorld
                 last[p.Id] = (at, home);
             }
         }
-        Assert.True(worst < 6500, $"{who} moved {worst:0} m in an hour");
+        Assert.True(worst < 3600, $"{who} moved {worst:0} m in an hour");
     }
 }
 

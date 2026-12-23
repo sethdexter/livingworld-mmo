@@ -3,17 +3,36 @@ namespace LivingWorld.Sim;
 /// <summary>A point in the one continuous world, in metres. Doubles stay exact to well under a millimetre at any size we need.</summary>
 public readonly record struct Point(double X, double Y);
 
-/// <summary>Where things are. There is one coordinate space: no zones, no instances and no loading borders.</summary>
+/// <summary>
+/// Where things are. There is one coordinate space: no zones, no instances and no loading borders.
+/// The town sits in the lowlands inside the bend of a river. Timber is north of it and ore is east, each over a bridge.
+/// </summary>
 public static class Map
 {
-    public const double WarbandMetresPerHour = 2400;
-    public static readonly Point Market = new(0, 0), Mine = new(4800, 400), Camp = new(16000, 9000);
-    public static readonly Point EastBridge = new(3500, 300), NorthBridge = new(0, 6000), Farms = new(-1800, -1600);
-    public static readonly Point RoadEnd = new(0, 40000);      // where the carters trade
+    /// <summary>
+    /// How far people get in one game hour. At 15 real minutes to the hour (a six-hour day) this is a brisk walk of
+    /// 3.3 metres a second, so local distances have to fit inside it.
+    /// </summary>
+    public const double WalkMetresPerHour = 3000, WarbandMetresPerHour = 1100;
 
-    public static Point Of(Site s) => s switch { Site.EastBridge => EastBridge, Site.NorthBridge => NorthBridge, Site.Farms => Farms, _ => Market };
+    public const double RiverNorth = 1150, RiverEast = 1250;
+    public static readonly Point Market = new(0, 0), Mine = new(1750, 150), Forest = new(0, 1650), Farms = new(-1050, -900), Camp = new(6000, 3400);
+    public static readonly Point NorthBridge = new(0, RiverNorth), EastBridge = new(RiverEast, 0);
+    public static readonly Point RoadEnd = new(0, 14000);      // where the carters trade
+    public static readonly Point EastGate = new(TownPlan.WallRadius + 25, 0);
+
+    public static Point Of(Site s) => s switch { Site.EastBridge => EastBridge, Site.NorthBridge => NorthBridge, Site.Farms => new(-350, -900), _ => EastGate };
     public static double Distance(Point a, Point b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
     public static Point Between(Point a, Point b, double t) => new(a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t);
+
+    static bool OverRiver(Point p) => p.Y > RiverNorth || p.X > RiverEast;
+    /// <summary>The bridge someone must use, if the river lies between two places.</summary>
+    public static Point? BridgeBetween(Point a, Point b)
+    {
+        if (OverRiver(a) == OverRiver(b)) return null;
+        var far = OverRiver(a) ? a : b;
+        return far.X > RiverEast ? EastBridge : NorthBridge;
+    }
 
     /// <summary>Spreads numbered things evenly over a disc, like seeds in a sunflower.</summary>
     public static Point Scatter(int n, Point centre, double spacing)
@@ -21,36 +40,66 @@ public static class Map
         double r = spacing * Math.Sqrt(n + 0.5), a = n * 2.399963229728653;
         return new(centre.X + r * Math.Cos(a), centre.Y + r * Math.Sin(a));
     }
+
+    /// <summary>The way a warband takes from the camp.</summary>
+    public static List<Point> MarchRoute(Site s) => s switch
+    {
+        Site.Town => new() { Camp, EastBridge, EastGate },
+        Site.Farms => new() { Camp, EastBridge, new(700, -800), Of(Site.Farms) },
+        _ => new() { Camp, Of(s) }
+    };
 }
 
 public sealed partial class World
 {
-    const double WalkMetresPerHour = 5000;
+    public Plot PlotOf(House h) => TownPlan.Plots[(h.Id + TownPlan.InnPlots) % TownPlan.Plots.Length];
 
     public Point HomeOf(Person p)
     {
-        if (p.Side == Side.Trolls) return Map.Scatter(p.Id % 900, Map.Camp, 8);
+        if (p.Side == Side.Trolls) return Map.Scatter(p.Id % 900, Map.Camp, 5);
         int house = Households[p.Household].House;
-        return house >= 0 ? Map.Scatter(house, Map.Market, 15) : Map.Scatter(p.Household % 400, new(-900, 900), 6);   // tents by the west gate
+        return house >= 0 ? PlotOf(Houses[house]).At : Map.Scatter(p.Household % 200, new(-330, -880), 5);   // tents outside the walls
     }
 
     Point WorkplaceOf(Person p) => p.Job switch
     {
-        Job.Farmer => Map.Scatter(p.Id % 6000, Map.Farms, 24),
-        Job.Woodcutter => Map.Scatter(p.Id % 1500, new(-600, 3000), 20),
-        Job.Miner => Map.Scatter(p.Id % 200, Map.Mine, 5),
-        Job.Guard => Map.Scatter(p.Id % 300, Map.Market, 50),
-        _ => Map.Scatter(p.Id % 2500, Map.Market, 15)
+        Job.Farmer => Map.Scatter(p.Id % 6000, Map.Farms, 7.5),
+        Job.Woodcutter => Map.Scatter(p.Id % 1500, Map.Forest, 9),
+        Job.Miner => Map.Scatter(p.Id % 200, Map.Mine, 4),
+        Job.Guard => p.Id % 3 == 0 ? Map.Scatter(p.Id % 40, Map.Market, 8) : TownPlan.Polar(TownPlan.WallRadius - 8, p.Id % 360 * Math.PI / 180),
+        Job.Builder => p.BuildSite >= 0 ? PlotOf(Houses[p.BuildSite]).At : TownPlan.Polar(TownPlan.WallRadius - 10, p.Id % 120 * Math.PI / 60),
+        Job.Innkeeper => TownPlan.Plots[p.Id % TownPlan.InnPlots].At,
+        _ => HomeOf(p)          // bakers, smiths and healers work from home
     };
 
     Point Spot(Person p, Place place) => place switch
     {
         Place.Work => WorkplaceOf(p),
-        Place.Market => Map.Scatter(p.Id % 700, Map.Market, 4),
-        Place.Inn => Map.Scatter(p.Id % 60 * 41, Map.Market, 15),
-        Place.Jail => new(60, 60),
+        Place.Market => Map.Scatter(p.Id % 230, Map.Market, 3.6),
+        Place.Inn => TownPlan.Plots[(p.Id + Day) % TownPlan.InnPlots].At,
+        Place.Jail => new(20, -50),
         _ => HomeOf(p)
     };
+
+    /// <summary>Out of sight inside a building once they have arrived.</summary>
+    public static bool Indoors(Person p) => p.Side == Side.Town && (p.Place is Place.Home or Place.Inn or Place.Jail
+        || p.Place == Place.Work && p.Job is Job.Baker or Job.Smith or Job.Healer or Job.Innkeeper);
+
+    /// <summary>The walk someone took in the last hour stepped, or null if they stayed put or are on the road.</summary>
+    public List<Point>? WalkOf(Person p)
+    {
+        if (p.Place is Place.Road or Place.Warband) return null;
+        Point from = p.LastPlace is Place.Road or Place.Warband ? HomeOf(p) : Spot(p, p.LastPlace), to = Spot(p, p.Place);
+        return Map.Distance(from, to) < 1 ? null : TownPlan.Route(from, to);
+    }
+
+    /// <summary>How far along a walk they are. People set off at slightly different times but all arrive within the hour.</summary>
+    public static double WalkedBy(Person p, double length, double hourPart)
+    {
+        double needs = length / Map.WalkMetresPerHour;
+        double delay = Math.Max(0, 1 - needs) * (p.Id * 0.61803398875 % 1) * 0.7;
+        return Math.Clamp((hourPart - delay) * Math.Max(Map.WalkMetresPerHour, length), 0, length);
+    }
 
     /// <summary>
     /// Where someone is, <paramref name="hourPart"/> (0 to 1) of the way through the last hour stepped.
@@ -61,27 +110,28 @@ public sealed partial class World
         if (p.Place == Place.Warband)
         {
             var b = Bands.FirstOrDefault(x => x.Members.Contains(p.Id));
-            return b == null ? HomeOf(p) : PositionOf(b);
+            return b == null ? HomeOf(p) : PositionOf(b, hourPart);
         }
         if (p.Place == Place.Road)
         {
             // Out and back along the north road, arriving home before midnight on the second day.
             double hours = (Day - p.TripStart) * 24 + Hour - 7 + hourPart, half = 20;
             double t = Math.Clamp(hours <= half ? hours / half : 2 - hours / half, 0, 1);
-            return Map.Between(HomeOf(p), Map.RoadEnd, t);
+            var road = TownPlan.Route(HomeOf(p), Map.RoadEnd);
+            return TownPlan.Along(road, TownPlan.Length(road) * t);
         }
-        Point from = p.LastPlace is Place.Road or Place.Warband ? HomeOf(p) : Spot(p, p.LastPlace), to = Spot(p, p.Place);
-        double far = Map.Distance(from, to);
-        return far < 1 ? to : Map.Between(from, to, Math.Min(1, hourPart * WalkMetresPerHour / far));
+        var walk = WalkOf(p);
+        return walk == null ? Spot(p, p.Place) : TownPlan.Along(walk, WalkedBy(p, TownPlan.Length(walk), hourPart));
     }
 
-    public Point PositionOf(Warband b)
+    public Point PositionOf(Warband b, double hourPart = 1)
     {
-        double left = (double)b.HoursLeft / March(b.Target);
+        var road = Map.MarchRoute(b.Target);
+        double length = TownPlan.Length(road), left = Math.Clamp((b.HoursLeft + 1 - hourPart) / March(b.Target), 0, 1);
         return b.State switch
         {
-            BandState.Marching => Map.Between(Map.Of(b.Target), Map.Camp, left),
-            BandState.Returning => Map.Between(Map.Camp, Map.Of(b.Target), left),
+            BandState.Marching => TownPlan.Along(road, length * (1 - left)),
+            BandState.Returning => TownPlan.Along(road, length * left),
             _ => Map.Of(b.Target)
         };
     }

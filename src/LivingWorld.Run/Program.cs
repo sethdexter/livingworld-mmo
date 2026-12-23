@@ -48,26 +48,26 @@ static void Follow(int start, int seed)
 
 static void Report(int days, int worlds)
 {
-    Console.WriteLine("seed trolls | pop start-end  low | hungry avg worst | starved | bread low-high | trolls low-high | bridge N/E held | strikes: siege won, raid won | ore open/held cloth open/held | coins | ms/day");
+    Console.WriteLine("seed trolls | pop start-end  low | hungry avg worst | starved | bread low-high | trolls low-high | bridge N/E held | strikes: siege won, raid won | ore open/held (east), wood open/held (north) | coins | ms/day");
     var lines = new string[worlds * 2];
     Parallel.For(0, worlds * 2, new ParallelOptions { MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1) }, k =>
     {
         int seed = k / 2 + 1; bool trolls = k % 2 == 0;
         var w = new World(new WorldOptions { Seed = (ulong)seed, Trolls = trolls ? 300 : 0 });
-        double north = 0, east = 0, oreOpen = 0, oreHeld = 0, clothOpen = 0, clothHeld = 0;
+        double north = 0, east = 0, oreOpen = 0, oreHeld = 0, woodOpen = 0, woodHeld = 0;
         var clock = Stopwatch.StartNew();
         for (int d = 0; d < days; d++)
         {
             w.RunDays(1);
             bool n = w.Held(Site.NorthBridge), e = w.Held(Site.EastBridge);
-            if (n) { north++; clothHeld += w.AveragePrice[5]; } else clothOpen += w.AveragePrice[5];
+            if (n) { north++; woodHeld += w.AveragePrice[2]; } else woodOpen += w.AveragePrice[2];
             if (e) { east++; oreHeld += w.AveragePrice[3]; } else oreOpen += w.AveragePrice[3];
         }
         double ms = clock.Elapsed.TotalMilliseconds / days;
         var h = w.History;
         int Count(string kind, bool won) => w.Events.Count(x => x.Kind == kind && x.Text.Contains("break through") == won);
         string Mean(double sum, double n) => n == 0 ? "-" : $"{sum / n:0}";
-        lines[k] = $"{seed,4} {(trolls ? "yes" : "no"),6} | {h[0].Population,6}-{h[^1].Population} {h.Min(x => x.Population),6} | {h.Average(x => 100.0 * x.Hungry / x.Population),6:0.00}% {h.Max(x => 100.0 * x.Hungry / x.Population),5:0.0}% | {h.Sum(x => x.Starved),4} | {h.Min(x => x.Prices[1]),4:0}-{h.Max(x => x.Prices[1]),3:0} | {h.Min(x => x.Trolls),4}-{h.Max(x => x.Trolls),3} | {100 * north / days,3:0}% {100 * east / days,3:0}% | siege {Count("siege", true)}/{Count("siege", true) + Count("siege", false)} raid {Count("raid", true)}/{Count("raid", true) + Count("raid", false)} | {Mean(oreOpen, days - east)}/{Mean(oreHeld, east)} {Mean(clothOpen, days - north)}/{Mean(clothHeld, north)} | {(w.CountCoins() == w.CoinsAtStart ? "ok" : "LOST")} | {ms:0.0}";
+        lines[k] = $"{seed,4} {(trolls ? "yes" : "no"),6} | {h[0].Population,6}-{h[^1].Population} {h.Min(x => x.Population),6} | {h.Average(x => 100.0 * x.Hungry / x.Population),6:0.00}% {h.Max(x => 100.0 * x.Hungry / x.Population),5:0.0}% | {h.Sum(x => x.Starved),4} | {h.Min(x => x.Prices[1]),4:0}-{h.Max(x => x.Prices[1]),3:0} | {h.Min(x => x.Trolls),4}-{h.Max(x => x.Trolls),3} | {100 * north / days,3:0}% {100 * east / days,3:0}% | siege {Count("siege", true)}/{Count("siege", true) + Count("siege", false)} raid {Count("raid", true)}/{Count("raid", true) + Count("raid", false)} | {Mean(oreOpen, days - east)}/{Mean(oreHeld, east)} {Mean(woodOpen, days - north)}/{Mean(woodHeld, north)} | {(w.CountCoins() == w.CoinsAtStart ? "ok" : "LOST")} | {ms:0.0}";
     });
     foreach (var l in lines) Console.WriteLine(l);
 }

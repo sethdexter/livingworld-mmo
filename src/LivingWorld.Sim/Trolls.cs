@@ -3,7 +3,7 @@ namespace LivingWorld.Sim;
 public sealed partial class World
 {
     /// <summary>Hours on foot from the camp. The town hears of a march when it sets out.</summary>
-    static int March(Site s) => (int)Math.Ceiling(Map.Distance(Map.Camp, Map.Of(s)) / Map.WarbandMetresPerHour);
+    static int March(Site s) => (int)Math.Ceiling(TownPlan.Length(Map.MarchRoute(s)) / Map.WarbandMetresPerHour);
     static string NameOf(Site s) => s switch { Site.EastBridge => "the east bridge", Site.NorthBridge => "the north bridge", Site.Farms => "the farms", _ => "the town" };
 
     const int TrollFloor = 120, TrollCeiling = 700;
@@ -127,7 +127,7 @@ public sealed partial class World
         var defenders = Defenders(siege ? 1.0 : 0.6, siege ? 0.05 : 0.03);
         if (siege) Camp.TownPowerFelt = defenders.Sum(p => p.Job == Job.Guard ? GuardPower : MilitiaPower);
         int before = b.Members.Count;
-        bool won = Fight(b, defenders, siege ? WallBonus : 1);
+        bool won = Fight(b, b.Target, defenders, siege ? WallBonus : 1);
         if (won) Plunder(b, siege);
         else Camp.Caution[(int)b.Target] = 0.6;
         Log(siege ? "siege" : "raid", $"{before} trolls attack {NameOf(b.Target)}. {defenders.Count} defend. {(won ? "The trolls break through." : "They are driven off.")} {before - b.Members.Count} trolls fall.");
@@ -155,9 +155,11 @@ public sealed partial class World
     }
 
     /// <summary>Rounds of fighting until one side has lost a third of its people. Returns true if the trolls win.</summary>
-    bool Fight(Warband band, List<Person> town, double townBonus)
+    bool Fight(Warband band, Site site, List<Person> town, double townBonus)
     {
         var trolls = band.Members.Select(id => People[id]).ToList();
+        var everyone = town.Concat(trolls).ToList();
+        var townIds = town.Select(p => p.Id).ToList(); var trollIds = band.Members.ToList();
         double luck = 0.75 + 0.5 * _rng.Unit();     // weather, ground and nerve, for the whole fight
         int trollBreak = trolls.Count * 2 / 3, townBreak = town.Count * 2 / 3;
         for (int round = 0; round < 40 && trolls.Count > trollBreak && town.Count > townBreak; round++)
@@ -168,7 +170,9 @@ public sealed partial class World
             Strike(trolls, Round(d * 0.045));     // trolls are harder to bring down
         }
         band.Members.RemoveAll(id => !People[id].Alive);
-        return trolls.Count > trollBreak;
+        bool trollsWon = trolls.Count > trollBreak;
+        Battles.Add(new Battle(Day, Hour, site, trollIds, townIds, everyone.Where(p => !p.Alive).Select(p => p.Id).ToList(), trollsWon));
+        return trollsWon;
     }
 
     void Strike(List<Person> side, int hits)
@@ -218,7 +222,7 @@ public sealed partial class World
             double power = party.Sum(p => p.Job == Job.Guard ? GuardPower : MilitiaPower);
             if (power < b.Members.Count * TrollPower * 1.1) continue;
             int before = b.Members.Count, sent = party.Count;
-            bool lost = Fight(b, party, 1);
+            bool lost = Fight(b, b.Target, party, 1);
             Log("bridge", $"The town pays {sent} guards and mercenaries to clear {NameOf(b.Target)}. {(lost ? "They are beaten back." : "The bridge is open again.")} {before - b.Members.Count} trolls fall.");
             if (lost) continue;
             foreach (var p in party)
