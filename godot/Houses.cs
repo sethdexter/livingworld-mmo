@@ -106,18 +106,22 @@ public partial class Houses : Node3D
     /// <summary>Takes the hour's news of which houses were started, added to, finished, moved into or burnt.</summary>
     public void Take(Frame f)
     {
-        if (ReferenceEquals(f.Homes, _town) && f.HouseLived.AsSpan().SequenceEqual(_lived)) return;
-        _town = f.Homes; _lived = f.HouseLived;
+        if (ReferenceEquals(f.Homes, _town) && f.HouseLived.AsSpan().SequenceEqual(_lived) && f.Works.AsSpan().SequenceEqual(_works)) return;
+        _town = f.Homes; _lived = f.HouseLived; _works = f.Works;
         _changed = true;
     }
 
     KitBatch Far(Mesh mesh) => _far.TryGetValue(mesh, out var batch) ? batch : _far[mesh] = new KitBatch(this, mesh);
 
+    /// <summary>True in the wider land, where nothing stands that somebody did not build: no inns or landmarks of the old town's plan.</summary>
+    public bool Wider;
+    Work[] _works = Array.Empty<Work>();
+
     void Lay()
     {
         var was = new Dictionary<Vector3, bool>(_count);
         for (int i = 0; i < _count; i++) was[_homes[i].Middle] = _homes[i].Near;
-        int most = _town.Length + TownPlan.InnPlots + TownPlan.Landmarks.Length;
+        int most = _town.Length + TownPlan.InnPlots + TownPlan.Landmarks.Length + _works.Length;
         if (_homes.Length < most) _homes = new Home[most + 256];
         _count = 0; BeingBuilt = 0;
 
@@ -133,7 +137,7 @@ public partial class Houses : Node3D
             };
         }
 
-        for (int i = 0; i < TownPlan.InnPlots; i++)       // inns and alehouses stand round the market and are always lit
+        for (int i = 0; i < TownPlan.InnPlots && !Wider; i++)       // inns and alehouses stand round the market and are always lit
         {
             if (TownPlan.LandmarkAt(TownPlan.Plots[i].At) != null) continue;        // the chapel stands where two of them would
             var plan = i % 2 == 0 ? _inn : _long;
@@ -154,12 +158,33 @@ public partial class Houses : Node3D
             BeingBuilt++;
             if (rising.Up.Length > 0) Add(home.Place, plan, hash, rising.Up, false, home.Version, lightsAt);
         }
+        LayWorks();
         // The town's own buildings stand from the first day: the market hall, the chapel, towers, waystations, mills and barns.
-        for (int i = 0; i < TownPlan.Landmarks.Length; i++)
+        for (int i = 0; i < TownPlan.Landmarks.Length && !Wider; i++)
         {
             var mark = TownPlan.Landmarks[i];
             if (!_kit.Plans.TryGetValue(mark.Plan, out var plan)) continue;      // an older kit without it still makes a town
             Add(new Plot(mark.At, mark.Facing, 0), plan, Pal.Hash((uint)i + 70000), plan.All, true, 0, mark.Lit ? 0 : 2);
+        }
+    }
+
+    /// <summary>Whatever the people of the wider land have put up together, as far as they have got with it: a mill, a barn, an inn by the road.</summary>
+    void LayWorks()
+    {
+        foreach (var work in _works)
+        {
+            if (!_kit.Plans.TryGetValue(work.Plan, out var plan) || work.Standing <= 0) continue;      // a well or a bridge is not a house
+            bool done = work.Standing >= work.Pieces;
+            int up = done ? plan.Pieces.Length : Math.Clamp((int)((long)work.Standing * plan.Pieces.Length / Math.Max(1, work.Pieces)), 1, plan.Pieces.Length - 1);
+            if (!done) BeingBuilt++;
+            var pieces = done ? plan.All : plan.Pieces.AsSpan(0, up).ToArray();
+            var xf = Stand(work.Place, plan);
+            var middle = xf.Origin + new Vector3(0, 4, 0);
+            _homes[_count++] = new Home
+            {
+                Plan = plan, Xf = xf, Middle = middle, Seed = Pal.Hash((uint)work.Id + 50000) % Wonk.Seeds, LightsAt = done && work.Plan is "inn" or "waystation" or "chapel" ? 0 : 2, Up = pieces, Finished = done, Version = work.Standing,
+                Triangles = done ? plan.Triangles : _kit.TrianglesOf(pieces), FarHeight = done ? Kit.AllBuilt : _kit.HeightOf(pieces),
+            };
         }
     }
 

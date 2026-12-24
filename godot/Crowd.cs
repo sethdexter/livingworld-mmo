@@ -127,7 +127,6 @@ public partial class Crowd : Node3D
 
     public override void _Ready()
     {
-        var scenery = GetParent().GetNode<Scenery>("Scenery");
         _people = Moves.Of("human"); _trolls = Moves.Of("troll");
         // One batch for each kind of body. Several dresses share a plain figure far off, and so share its batch.
         var plain = new Dictionary<string, Kind>();
@@ -145,7 +144,7 @@ public partial class Crowd : Node3D
             }
             _far[i] = batch;
         }
-        _kinds.Add(_carts = new Kind(this, Cart(), scenery.Solid(0.85f), 256));
+        _kinds.Add(_carts = new Kind(this, Cart(), CartStuff(), 256));
 
         _ring = new MeshInstance3D
         {
@@ -154,6 +153,13 @@ public partial class Crowd : Node3D
             CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Visible = false,
         };
         AddChild(_ring);
+    }
+
+    static ShaderMaterial CartStuff()
+    {
+        var m = new ShaderMaterial { Shader = GD.Load<Shader>("res://solid.gdshader") };
+        m.SetShaderParameter("rough", 0.85f);
+        return m;
     }
 
     /// <summary>Clothes are painted grey in the art and take each person's colour, which this brightens.</summary>

@@ -1,0 +1,678 @@
+using Godot;
+using LivingWorld.Sim;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+namespace LivingWorld.View;
+
+/// <summary>
+/// The wider land, from its first day: a few families by a well in each of a few places, and whatever comes of them.
+/// Nothing drawn here was placed by hand. The land is the simulation's own map, the roads are where people have
+/// walked, and every tent, house, field, bridge and stall is there because somebody in the simulation put it there.
+/// </summary>
+public partial class RealmMain : Node3D
+{
+    static readonly double[] SecondsPerHour = { 600, 60, 8, 1.5 };
+    /// <summary>The seed of the next land to be made, so that "A new land" gives another one.</summary>
+    static int _nextSeed = 1;
+
+    Realm _realm = null!;
+    RealmFrames _frames = null!;
+    readonly object _gate = new();
+    Frame _frame = new();
+    Task<Frame>? _next;
+    Task? _skip;
+    double _hourPart, _time;
+    int _speed = 1, _follow = -1, _seed;
+    bool _paused, _running;
+    string? _shots;
+
+    Rig _rig = null!;
+    Houses _houses = null!;
+    Crowd _crowd = null!;
+    Land _land = null!;
+    RealmHud _hud = null!;
+    readonly List<WorldEvent> _chronicle = new();
+
+    public override void _Ready()
+    {
+        var args = OS.GetCmdlineUserArgs();
+        _seed = _nextSeed;
+        for (int i = 0; i + 1 < args.Length; i++)
+        {
+            if (args[i] == "--seed" && _nextSeed == 1) _seed = int.Parse(args[i + 1]);
+            if (args[i] == "--realm-shots") _shots = args[i + 1];
+        }
+        _nextSeed = _seed + 1;
+        _realm = new Realm(new RealmOptions { Seed = _seed });
+        _frames = new RealmFrames(_realm);
+
+        AddChild(_rig = new Rig { Name = "Rig", MaxDist = 30000, Bounds = new Vector4(-8200, 8200, -8200, 8200) });
+        AddChild(_houses = new Houses { Name = "Houses", Wider = true });
+        AddChild(_land = new Land { Name = "Land" });
+        _land.Begin(_realm.Land, _houses.Kit);
+        AddChild(_crowd = new Crowd { Name = "Crowd" });
+        AddChild(_hud = new RealmHud { Name = "Hud" });
+        _hud.Command = Do;
+        _rig.Moved = () => { if (_follow >= 0) Follow(-1); };
+
+        _frames.Skip(7);        // open in the morning of the first day
+        Take(_frames.Next());
+        var first = _frame.Places.Length > 0 ? _frame.Places[0].Centre : new Point(0, 0);
+        _rig.Jump(Main.V(first), 150, 0.5f, false);
+        _hud.SetButtons(_speed, _paused, _running);
+        if (_shots == null) _hud.Flash("Day one. A few families by a well, in four places far apart. Nothing else has been built: let time run and watch.");
+        if (_shots != null) RunShots(_shots);
+    }
+
+    void Take(Frame f)
+    {
+        _frame = f;
+        _houses.Take(f);
+        _land.Take(f);
+        // Nobody is working the world out at this moment, so its history can be read.
+        _chronicle.Clear();
+        var events = _realm.Events;
+        for (int i = Math.Max(0, events.Count - 9); i < events.Count; i++) _chronicle.Add(events[i]);
+        _hud.SetChronicle(_chronicle);
+        _hud.SetPlaces(f.Places);
+        ShowPerson();
+    }
+
+    void ShowPerson()
+    {
+        if (_follow < 0) { _hud.SetPerson(null); return; }
+        try { _hud.SetPerson(_frames.Describe(_follow)); }
+        catch (Exception) { Follow(-1); }      // they have died or gone since
+    }
+
+    void Follow(int id)
+    {
+        _follow = id; _frames.Follow = id;
+        if (_skip == null && _next == null) ShowPerson(); else if (id < 0) _hud.SetPerson(null);
+    }
+
+    void StartSkip(int hours)
+    {
+        if (_skip != null) return;
+        var pending = _next; _next = null;
+        _hud.SetWaiting(true);
+        _skip = Task.Run(() => { pending?.Wait(); lock (_gate) _frames.Skip(hours); });
+    }
+
+    void Do(string what)
+    {
+        switch (what)
+        {
+            case "pause": _paused = !_paused; break;
+            case "speed0": case "speed1": case "speed2": case "speed3": _speed = what[^1] - '0'; _paused = false; break;
+            case "day": StartSkip(24); break;
+            case "month": StartSkip(24 * 30); break;
+            case "year": StartSkip(24 * World.DaysPerYear); break;
+            case "decade": StartSkip(24 * World.DaysPerYear * 10); _hud.Flash("Ten years go by. This takes a little while."); break;
+            case "run": _running = !_running; if (_running) _hud.Flash("The years run, a month at a time. Press again to stop and look round."); break;
+            case "tactical": _rig.Tactical = !_rig.Tactical; break;
+            case "land": _rig.Jump(Vector3.Zero, 26000, 0, true); break;
+            case "someone":
+                if (_crowd.SeenIds.Count > 0) Follow(_crowd.SeenIds[(int)(GD.Randi() % (uint)_crowd.SeenIds.Count)]);
+                break;
+            case "unfollow": Follow(-1); break;
+            case "new":
+                // Another land, from its own first day.
+                GetTree().Root.CallDeferred(Node.MethodName.AddChild, new RealmMain { Name = "Realm" + _nextSeed });
+                QueueFree();
+                return;
+            default:
+                if (what.StartsWith("place:") && int.TryParse(what[6..], out int id))
+                    foreach (var place in _frame.Places)
+                        if (place.Id == id) { Follow(-1); _rig.Jump(Main.V(place.Centre), Mathf.Clamp((float)place.Reach * 2.2f, 140, 900), _rig.Yaw, false); }
+                break;
+        }
+        _hud.SetButtons(_speed, _paused, _running);
+    }
+
+    public override void _Process(double delta)
+    {
+        _time += delta;
+        if (_skip != null)
+        {
+            if (_skip.IsCompleted)
+            {
+                bool failed = _skip.IsFaulted;
+                if (failed) { GD.PrintErr(_skip.Exception); _running = false; _hud.Flash("The simulation hit an error and has stopped. See the log."); }
+                _skip = null;
+                if (!failed) { Take(_frames.Next()); _hourPart = 0; }
+                _hud.SetWaiting(false);
+                _hud.SetButtons(_speed, _paused, _running);
+            }
+        }
+        else if (_running && _shots == null) StartSkip(24 * 30);
+        else if (_shots == null)
+        {
+            if (!_paused) _hourPart += delta / SecondsPerHour[_speed];
+            if (_next == null && _hourPart > 0.5) _next = Task.Run(() => { lock (_gate) return _frames.Next(); });
+            if (_hourPart >= 1)
+            {
+                if (_next is { IsCompletedSuccessfully: true }) { var f = _next.Result; _next = null; Take(f); _hourPart = Math.Min(_hourPart - 1, 0.5); }
+                else if (_next is { IsFaulted: true }) { GD.PrintErr(_next.Exception); _next = null; _paused = true; _hourPart = 1; _hud.Flash("The simulation hit an error and has stopped. See the log."); }
+                else _hourPart = 1;
+            }
+        }
+        Present((float)delta);
+    }
+
+    void Present(float delta)
+    {
+        float grow = Mathf.Clamp(_rig.Dist / 90f, 1, 4);
+        _crowd.Draw(_frame, Math.Min(_hourPart, 1), _time, grow, _follow, _rig.Cam.GlobalPosition, SecondsPerHour[_speed]);
+        if (_follow >= 0 && _crowd.FollowAt is { } at) _rig.Goal = new Vector3(at.X, 0, at.Z);
+        float hour = _frame.Hour + (float)Math.Min(_hourPart, 1);
+        _rig.SetTime(hour);
+        _rig.Cam.Far = _rig.Dist * 7 + 9000;
+        _houses.SetTime(hour % 24, _rig.Day);
+        _houses.Look(_rig.Cam, delta);
+        _land.Look(_rig.Goal, _rig.Dist, _frame.Season);
+        _hud.SetClock(_frame, _realm, _skip != null);
+    }
+
+    public override void _UnhandledInput(InputEvent e)
+    {
+        if (e is InputEventMouseButton { Pressed: true } click)
+        {
+            if (click.ButtonIndex == MouseButton.WheelUp) _rig.Zoom(1 / 1.12f);
+            else if (click.ButtonIndex == MouseButton.WheelDown) _rig.Zoom(1.12f);
+            else if (click.ButtonIndex == MouseButton.Left) Pick(click.Position);
+            else if (click.ButtonIndex == MouseButton.Right) Follow(-1);
+        }
+        else if (e is InputEventMouseMotion drag && (drag.ButtonMask & MouseButtonMask.Middle) != 0)
+        {
+            _rig.Pan(new Vector2(-drag.Relative.X, drag.Relative.Y) * 0.0012f);
+            if (_follow >= 0) Follow(-1);
+        }
+        else if (e is InputEventKey { Pressed: true, Echo: false } key)
+            switch (key.Keycode)
+            {
+                case Key.Space: Do("pause"); break;
+                case Key.Key1: Do("speed0"); break;
+                case Key.Key2: Do("speed1"); break;
+                case Key.Key3: Do("speed2"); break;
+                case Key.Key4: Do("speed3"); break;
+                case Key.T: Do("tactical"); break;
+                case Key.M: Do("land"); break;
+                case Key.R: Do("someone"); break;
+                case Key.Y: Do("year"); break;
+                case Key.Escape: Do("unfollow"); break;
+                case Key.F11: DisplayServer.WindowSetMode(DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen); break;
+            }
+    }
+
+    /// <summary>Follows whoever is nearest the click on screen, if anyone is close to it.</summary>
+    void Pick(Vector2 screen)
+    {
+        int best = -1; float nearest = 26 * 26;
+        for (int i = 0; i < _crowd.SeenIds.Count; i++)
+        {
+            var at = _crowd.SeenAt[i] + new Vector3(0, 1, 0);
+            if (_rig.Cam.IsPositionBehind(at)) continue;
+            float far = _rig.Cam.UnprojectPosition(at).DistanceSquaredTo(screen);
+            if (far < nearest) { nearest = far; best = _crowd.SeenIds[i]; }
+        }
+        if (best >= 0) Follow(best);
+    }
+
+    // ---- pictures, for checking what the land looks like as it grows ----
+
+    async void RunShots(string dir)
+    {
+        DirAccess.MakeDirRecursiveAbsolute(dir);
+        async Task Snap(string name)
+        {
+            for (int i = 0; i < 14; i++) { Present(0.05f); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+            await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw);
+            GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png");
+            GD.Print($"shot {name}: year {_frame.Day / World.DaysPerYear + 1}, {_frame.Count} people out of doors, {_frame.Places.Length} places, {_frame.Homes.Length} houses, {_frame.Tents.Length} tents, {_frame.Fields.Length} fields, {_frame.Works.Length} works, {_frame.Wear.Length} worn tiles");
+        }
+        void Ahead(int days, int hour)
+        {
+            _frames.Skip(24 * days);
+            Frame f = _frames.Next();
+            for (int i = 0; i < 30 && f.Hour != hour; i++) f = _frames.Next();
+            Take(f); _hourPart = 0.5;
+        }
+        Settled Largest() => _frame.Places.OrderByDescending(p => p.People).First();
+        try
+        {
+            Ahead(0, 10);
+            _rig.Jump(Main.V(_frame.Places[0].Centre), 120, 0.5f, false); await Snap("01-day-one");
+            _rig.Jump(Vector3.Zero, 26000, 0, true); await Snap("02-day-one-whole-land");
+            Ahead(World.DaysPerYear, 11);
+            _rig.Jump(Main.V(_frame.Places[0].Centre), 260, 0.5f, false); await Snap("03-after-a-year");
+            Ahead(World.DaysPerYear * 4, 11);
+            _rig.Jump(Main.V(Largest().Centre), 420, 0.4f, false); await Snap("04-after-five-years");
+            _rig.Jump(Main.V(Largest().Centre), 110, 0.9f, false); await Snap("05-after-five-years-close");
+            Ahead(World.DaysPerYear * 10, 11);
+            _rig.Jump(Main.V(Largest().Centre), 700, 0.4f, false); await Snap("06-after-fifteen-years");
+            _rig.Jump(Main.V(Largest().Centre), 150, 0.2f, false); await Snap("07-after-fifteen-years-close");
+            _rig.Jump(Main.V(Largest().Centre), 3200, 0, true); await Snap("08-after-fifteen-years-roads");
+            Ahead(World.DaysPerYear * 15, 12);
+            _rig.Jump(Main.V(Largest().Centre), 900, 0.5f, false); await Snap("09-after-thirty-years");
+            _rig.Jump(Main.V(Largest().Centre), 130, 0.7f, false); await Snap("10-after-thirty-years-close");
+            _rig.Jump(Vector3.Zero, 26000, 0, true); await Snap("11-after-thirty-years-whole-land");
+        }
+        catch (Exception e) { GD.PrintErr(e); GetTree().Quit(1); return; }
+        GetTree().Quit(0);
+    }
+}
+
+/// <summary>
+/// The ground of the wider land and what stands on it besides houses: trees where the simulation has wood standing,
+/// fields in the state they are in, tents, wells, market counters and bridges.
+/// </summary>
+public partial class Land : Node3D
+{
+    const int FarSide = 2000, NearSide = 1024;
+    const float NearCell = 2, TreesWithin = 1100;
+    LivingWorld.Sim.Land _map = null!;
+    Kit _kit = null!;
+    ShaderMaterial _ground = null!;
+    ImageTexture? _landTex, _treeTex, _farTex, _nearTex;
+    readonly byte[] _far = new byte[FarSide * FarSide], _near = new byte[NearSide * NearSide];
+    readonly Dictionary<(int, int), WearTile> _tiles = new();
+    WearTile[] _wear = Array.Empty<WearTile>();
+    byte[] _trees = Array.Empty<byte>();
+    (int X, int Y) _nearAt = (int.MinValue, 0);
+    bool _nearStale, _treesStale = true;
+    Vector3 _plantedAt = new(1e9f, 0, 0);
+    MultiMesh _oaks = null!, _pines = null!;
+    MeshInstance3D _fields = null!, _bridges = null!;
+    Field[] _fieldsShown = Array.Empty<Field>();
+    Crossing[] _crossingsShown = Array.Empty<Crossing>();
+    ShaderMaterial _solid = null!;
+    readonly Dictionary<string, KitBatch> _props = new();
+    Frame _frame = new();
+    bool _propsStale = true;
+
+    public void Begin(LivingWorld.Sim.Land map, Kit kit)
+    {
+        _map = map; _kit = kit;
+        _ground = new ShaderMaterial { Shader = GD.Load<Shader>("res://land.gdshader") };
+        AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new Vector2(60000, 60000) }, MaterialOverride = _ground, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        Paint();
+        _solid = new ShaderMaterial { Shader = GD.Load<Shader>("res://solid.gdshader") };
+        _solid.SetShaderParameter("rough", 0.9f);
+
+        var oak = new MeshBuilder();
+        oak.Lathe(Vector3.Zero, 4, Pal.Bark, (0.6f, 0), (0.38f, 3.2f), (0, 5.8f));
+        oak.Lathe(new Vector3(0, 3.2f, 0), 5, Pal.Leaf, (0, 0), (3.0f, 1.3f), (2.7f, 3.4f), (0, 5.3f));
+        oak.Lathe(new Vector3(1.7f, 2.7f, 1.0f), 4, Pal.LeafDark, (0, 0), (2.0f, 1.0f), (1.7f, 2.2f), (0, 3.2f));
+        var pine = new MeshBuilder();
+        pine.Lathe(Vector3.Zero, 4, Pal.Bark, (0.4f, 0), (0.25f, 3.5f));
+        pine.Lathe(new Vector3(0, 2.0f, 0), 5, Pal.Pine, (2.4f, 0), (0.9f, 3.2f));
+        pine.Lathe(new Vector3(0, 4.4f, 0), 5, Pal.Pine.Mul(1.15f), (1.9f, 0), (0.6f, 3f));
+        pine.Lathe(new Vector3(0, 6.8f, 0), 5, Pal.Pine, (1.3f, 0), (0, 3.2f));
+        MultiMesh Wood(MeshBuilder b)
+        {
+            var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = b.Build() };
+            AddChild(new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = _solid, ExtraCullMargin = 4000 });
+            return mm;
+        }
+        _oaks = Wood(oak); _pines = Wood(pine);
+        AddChild(_fields = new MeshInstance3D { MaterialOverride = _solid, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+        AddChild(_bridges = new MeshInstance3D { MaterialOverride = _solid });
+    }
+
+    static uint Mix(int a, int b) => Pal.Hash((uint)(a * 73856093 ^ b * 19349663));
+
+    /// <summary>The colour of every cell of the map: what grows there, how good the soil is and how high it lies.</summary>
+    void Paint()
+    {
+        int side = LivingWorld.Sim.Land.Side;
+        var bytes = new byte[side * side * 4];
+        for (int c = 0; c < side * side; c++)
+        {
+            float soil = _map.Soil[c] / 255f, high = Mathf.Clamp(_map.Height[c], 0, 1);
+            var col = _map.Kind[c] switch
+            {
+                Terrain.Sea => new Color(0.05f, 0.1f, 0.16f),
+                Terrain.River => new Color(0.08f, 0.15f, 0.2f),
+                Terrain.Brook => new Color(0.1f, 0.17f, 0.2f),
+                Terrain.Forest => new Color(0.13f, 0.19f, 0.1f),
+                Terrain.Heath => new Color(0.29f, 0.25f, 0.17f),
+                Terrain.Marsh => new Color(0.15f, 0.19f, 0.14f),
+                Terrain.Rock => new Color(0.33f, 0.33f, 0.32f),
+                _ => new Color(0.24f, 0.29f, 0.14f).Lerp(new Color(0.17f, 0.27f, 0.11f), soil),
+            };
+            bool wet = _map.Kind[c] is Terrain.Sea or Terrain.River or Terrain.Brook;
+            if (!wet) col = col.Lerp(new Color(0.36f, 0.35f, 0.33f), Mathf.Clamp((high - 0.55f) * 0.9f, 0, 0.5f));
+            bytes[c * 4] = (byte)(col.R * 255); bytes[c * 4 + 1] = (byte)(col.G * 255); bytes[c * 4 + 2] = (byte)(col.B * 255); bytes[c * 4 + 3] = (byte)(wet ? 255 : 0);
+        }
+        _landTex = ImageTexture.CreateFromImage(Image.CreateFromData(side, side, false, Image.Format.Rgba8, bytes));
+        _ground.SetShaderParameter("land", _landTex);
+    }
+
+    public void Take(Frame f)
+    {
+        _frame = f;
+        if (!ReferenceEquals(f.Trees, _trees) && f.Trees.Length == LivingWorld.Sim.Land.Side * LivingWorld.Sim.Land.Side)
+        {
+            _trees = f.Trees; _treesStale = true;
+            var image = Image.CreateFromData(LivingWorld.Sim.Land.Side, LivingWorld.Sim.Land.Side, false, Image.Format.R8, _trees);
+            if (_treeTex == null) _ground.SetShaderParameter("trees", _treeTex = ImageTexture.CreateFromImage(image)); else _treeTex.Update(image);
+        }
+        if (!ReferenceEquals(f.Wear, _wear)) Tread(f.Wear);
+        _propsStale = true;
+    }
+
+    /// <summary>Takes in the worn ground: every changed tile goes into the coarse picture of the whole land, and is ready for the fine one round the camera.</summary>
+    void Tread(WearTile[] wear)
+    {
+        _wear = wear;
+        bool changed = _farTex == null;
+        foreach (var tile in wear)
+        {
+            if (_tiles.TryGetValue((tile.X, tile.Y), out var had) && ReferenceEquals(had, tile)) continue;
+            _tiles[(tile.X, tile.Y)] = tile; changed = true; _nearStale = true;
+            // A tile is 64 cells of 2 m each way; the coarse picture has a dot for every 8 m, the most worn of its sixteen cells.
+            for (int y = 0; y < 16; y++)
+                for (int x = 0; x < 16; x++)
+                {
+                    byte most = 0;
+                    for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) most = Math.Max(most, tile.Cells[(y * 4 + j) * 64 + x * 4 + i]);
+                    int fx = tile.X * 16 + x, fy = tile.Y * 16 + y;
+                    if (fx < FarSide && fy < FarSide) _far[fy * FarSide + fx] = most;
+                }
+        }
+        if (!changed) return;
+        var image = Image.CreateFromData(FarSide, FarSide, false, Image.Format.R8, _far);
+        if (_farTex == null) _ground.SetShaderParameter("worn_far", _farTex = ImageTexture.CreateFromImage(image)); else _farTex.Update(image);
+    }
+
+    /// <summary>Call every frame with where the camera looks and from how far.</summary>
+    public void Look(Vector3 goal, float dist, int season)
+    {
+        _ground.SetShaderParameter("season", (float)season);
+        // The fine picture of worn ground follows the camera, a tile at a time.
+        const float Tile = 128, Corner = LivingWorld.Sim.Land.Corner;
+        int tiles = NearSide / 64, tx = Mathf.FloorToInt((goal.X - Corner) / Tile) - tiles / 2, ty = Mathf.FloorToInt((-goal.Z - Corner) / Tile) - tiles / 2;
+        if ((tx, ty) != _nearAt || _nearStale)
+        {
+            _nearAt = (tx, ty); _nearStale = false;
+            Array.Clear(_near);
+            for (int y = 0; y < tiles; y++)
+                for (int x = 0; x < tiles; x++)
+                    if (_tiles.TryGetValue((tx + x, ty + y), out var tile))
+                        for (int row = 0; row < 64; row++) Array.Copy(tile.Cells, row * 64, _near, (y * 64 + row) * NearSide + x * 64, 64);
+            var image = Image.CreateFromData(NearSide, NearSide, false, Image.Format.R8, _near);
+            if (_nearTex == null) _ground.SetShaderParameter("worn_near", _nearTex = ImageTexture.CreateFromImage(image)); else _nearTex.Update(image);
+            _ground.SetShaderParameter("near_box", new Vector4(Corner + tx * Tile, Corner + ty * Tile, NearSide * NearCell, NearSide * NearCell));
+        }
+        if (_treesStale || goal.DistanceTo(_plantedAt) > 180) Plant(goal);
+        if (_propsStale) { _propsStale = false; Props(); }
+    }
+
+    /// <summary>Stands trees round the camera wherever the simulation has wood standing. Fell a wood and it is gone from here too.</summary>
+    void Plant(Vector3 goal)
+    {
+        _plantedAt = goal; _treesStale = false;
+        if (_trees.Length == 0) return;
+        int side = LivingWorld.Sim.Land.Side, cell = LivingWorld.Sim.Land.Cell;
+        float corner = LivingWorld.Sim.Land.Corner;
+        int cx = (int)((goal.X - corner) / cell), cy = (int)((-goal.Z - corner) / cell), reach = (int)(TreesWithin / cell);
+        var oaks = new List<float>(); var pines = new List<float>();
+        for (int y = Math.Max(0, cy - reach); y <= Math.Min(side - 1, cy + reach); y++)
+            for (int x = Math.Max(0, cx - reach); x <= Math.Min(side - 1, cx + reach); x++)
+            {
+                int c = y * side + x, wood = _trees[c];
+                if (wood < 12 || (x - cx) * (x - cx) + (y - cy) * (y - cy) > reach * reach) continue;
+                uint h = Mix(x, y);
+                int count = 1 + wood * 4 / 256;
+                for (int k = 0; k < count; k++)
+                {
+                    h = Pal.Hash(h + 977u * (uint)(k + 1));
+                    float px = corner + (x + Pal.Unit(h)) * cell, py = corner + (y + Pal.Unit(h >> 9)) * cell, size = 0.75f + 0.8f * Pal.Unit(h >> 17), turn = Pal.Unit(h >> 4) * Mathf.Tau;
+                    bool pine = _map.Height[c] > 0.5f ? Pal.Unit(h >> 13) < 0.8f : Pal.Unit(h >> 13) < 0.25f;
+                    var into = pine ? pines : oaks;
+                    float cs = Mathf.Cos(turn) * size, sn = Mathf.Sin(turn) * size;
+                    into.AddRange(new[] { cs, 0, sn, px, 0, size, 0, 0, -sn, 0, cs, -py });
+                }
+            }
+        void Fill(MultiMesh mm, List<float> items)
+        {
+            mm.InstanceCount = items.Count / 12;
+            if (items.Count > 0) mm.Buffer = items.ToArray();
+        }
+        Fill(_oaks, oaks); Fill(_pines, pines);
+    }
+
+    KitBatch Prop(string name)
+    {
+        if (_props.TryGetValue(name, out var batch)) return batch;
+        return _props[name] = new KitBatch(this, _kit.Pieces[_kit.PieceId(name)].Mesh, 8);
+    }
+
+    static Transform3D At(Point p, double facing, float y = 0) => new(new Basis(Vector3.Up, (float)facing + Mathf.Pi / 2), Main.V(p, y));
+
+    /// <summary>Tents, wells and market counters from the art kit, and fields and bridges made here, all where the frame says they are.</summary>
+    void Props()
+    {
+        foreach (var batch in _props.Values) batch.Clear();
+        const float Size = 2 + 32;
+        if (_kit.Has("camp_tent"))
+            for (int i = 0; i < _frame.Tents.Length; i++)
+                Prop("camp_tent").Put(At(_frame.Tents[i].At, _frame.Tents[i].Facing), Mix(i, 3) % Wonk.Seeds, Size, Kit.AllBuilt, 2);
+        if (_kit.Has("well"))
+            foreach (var work in _frame.Works)
+                if (work.Plan == "well" && work.Standing > 0) Prop("well").Put(At(work.Place.At, work.Place.Facing), 1, Size, Kit.AllBuilt, 2);
+        string[] stalls = { "market_stall_red", "market_stall_green", "market_stall_plain" };
+        foreach (var counter in _frame.Counters)
+        {
+            string stall = stalls[(uint)counter.Family % 3];
+            if (_kit.Has(stall)) Prop(stall).Put(At(counter.At, counter.Facing), (uint)counter.Family % Wonk.Seeds, Size, Kit.AllBuilt, 2);
+        }
+        foreach (var batch in _props.Values) batch.Upload();
+
+        if (!_frame.Fields.AsSpan().SequenceEqual(_fieldsShown))
+        {
+            _fieldsShown = _frame.Fields;
+            var b = new MeshBuilder();
+            foreach (var field in _fieldsShown)
+            {
+                b.Xf = new Transform3D(new Basis(Vector3.Up, (float)field.Facing), Main.V(field.At, 0.03f));
+                var soil = new Color(0.25f, 0.2f, 0.14f);
+                var (col, high) = field.State switch
+                {
+                    1 => (soil, 0.08f),
+                    2 => (new Color(0.27f, 0.36f, 0.14f), 0.4f),
+                    3 => (new Color(0.62f, 0.5f, 0.2f), 0.85f),
+                    _ => (new Color(0.25f, 0.27f, 0.14f), 0.06f),
+                };
+                b.Box(Vector3.Zero, new Vector3(field.Wide, 0.05f, field.Deep), field.State == 0 ? new Color(0.22f, 0.24f, 0.13f) : soil);
+                // Ridge and furrow: strips with a narrow gap, as a plough leaves them.
+                int strips = Math.Max(1, (int)(field.Deep / 2.4f));
+                for (int s = 0; s < strips; s++)
+                    b.Box(new Vector3(0, 0.05f, -field.Deep / 2 + (s + 0.5f) * field.Deep / strips), new Vector3(field.Wide - 0.6f, high, field.Deep / strips - 0.7f), col.Mul(0.92f + 0.16f * (s % 2)));
+            }
+            _fields.Mesh = b.Build();
+        }
+        if (!_frame.Crossings.AsSpan().SequenceEqual(_crossingsShown))
+        {
+            _crossingsShown = _frame.Crossings;
+            var b = new MeshBuilder();
+            foreach (var over in _crossingsShown)
+            {
+                float length = (float)Map.Distance(over.A, over.B) + 4;
+                double way = Math.Atan2(over.B.Y - over.A.Y, over.B.X - over.A.X);
+                b.Xf = new Transform3D(new Basis(Vector3.Up, (float)way), Main.V(Map.Between(over.A, over.B, 0.5), 0));
+                b.Box(new Vector3(0, 0.45f, 0), new Vector3(length, 0.25f, 3.4f), Pal.Timber);
+                foreach (float side in new[] { -1.6f, 1.6f }) b.Box(new Vector3(0, 0.7f, side), new Vector3(length, 0.9f, 0.14f), Pal.Timber.Mul(0.85f));
+                for (float x = -length / 2 + 1; x < length / 2; x += 3.5f) foreach (float side in new[] { -1.5f, 1.5f }) b.Box(new Vector3(x, -1.2f, side), new Vector3(0.35f, 1.7f, 0.35f), Pal.Bark);
+            }
+            _bridges.Mesh = b.Build();
+        }
+    }
+}
+
+/// <summary>What is written on the screen over the wider land: the date, the places, the controls and the chronicle.</summary>
+public partial class RealmHud : CanvasLayer
+{
+    public Action<string>? Command;
+    static readonly Color Ink = new(0.86f, 0.8f, 0.68f);
+    static readonly string[] Seasons = { "Spring", "Summer", "Autumn", "Winter" };
+    readonly Dictionary<string, Button> _buttons = new();
+    RichTextLabel _top = null!, _chronicle = null!, _person = null!;
+    PanelContainer _personPanel = null!;
+    GridContainer _places = null!;
+    Label _wait = null!, _flash = null!;
+    double _flashLeft;
+    string _placesShown = "";
+
+    public override void _Ready()
+    {
+        var theme = new Theme { DefaultFont = GD.Load<FontFile>("res://fonts/Alegreya.ttf"), DefaultFontSize = 17 };
+        StyleBoxFlat Box(Color bg, Color border, int margin)
+        {
+            var s = new StyleBoxFlat { BgColor = bg, BorderColor = border };
+            s.SetBorderWidthAll(1); s.SetCornerRadiusAll(3); s.SetContentMarginAll(margin);
+            return s;
+        }
+        var edge = new Color(0.36f, 0.28f, 0.17f);
+        theme.SetStylebox("panel", "PanelContainer", Box(new Color(0.05f, 0.045f, 0.04f, 0.86f), edge, 12));
+        theme.SetStylebox("normal", "Button", Box(new Color(0.12f, 0.1f, 0.08f, 0.9f), edge, 6));
+        theme.SetStylebox("hover", "Button", Box(new Color(0.2f, 0.16f, 0.11f, 0.95f), new Color(0.6f, 0.46f, 0.26f), 6));
+        theme.SetStylebox("pressed", "Button", Box(new Color(0.38f, 0.27f, 0.13f, 0.95f), new Color(0.8f, 0.62f, 0.34f), 6));
+        theme.SetStylebox("focus", "Button", new StyleBoxEmpty());
+        theme.SetColor("font_color", "Button", Ink);
+        theme.SetColor("font_hover_color", "Button", new Color(1, 0.93f, 0.8f));
+        theme.SetColor("font_pressed_color", "Button", new Color(1, 0.93f, 0.8f));
+        theme.SetFontSize("font_size", "Button", 15);
+        theme.SetColor("font_color", "Label", Ink);
+        theme.SetColor("default_color", "RichTextLabel", Ink);
+
+        var root = new Control { Theme = theme, MouseFilter = Control.MouseFilterEnum.Ignore };
+        root.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        AddChild(root);
+
+        var left = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
+        left.AddThemeConstantOverride("separation", 8);
+        root.AddChild(left);
+        left.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopLeft, Control.LayoutPresetMode.Minsize, 14);
+
+        var status = new VBoxContainer();
+        status.AddThemeConstantOverride("separation", 8);
+        status.AddChild(_top = Rich(430));
+        var speeds = new HBoxContainer();
+        foreach (var (id, text) in new[] { ("pause", "Pause"), ("speed0", "Slow"), ("speed1", "Steady"), ("speed2", "Fast"), ("speed3", "Fastest") }) speeds.AddChild(Make(id, text, true));
+        status.AddChild(speeds);
+        left.AddChild(Panel(status));
+
+        var actions = new GridContainer { Columns = 3 };
+        foreach (var (id, text, toggles) in new[] { ("run", "Let the years run", true), ("day", "Skip a day", false), ("month", "Skip a month", false), ("year", "Skip a year", false), ("decade", "Skip ten years", false), ("new", "A new land", false),
+            ("land", "The whole land", false), ("tactical", "From above", false), ("someone", "Follow someone", false) })
+            actions.AddChild(Make(id, text, toggles));
+        left.AddChild(Panel(actions));
+
+        _places = new GridContainer { Columns = 3 };
+        left.AddChild(Panel(_places));
+
+        var bottom = Panel(_chronicle = Rich(560));
+        root.AddChild(bottom);
+        bottom.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.Minsize, 14);
+        bottom.GrowVertical = Control.GrowDirection.Begin;
+
+        _personPanel = Panel(_person = Rich(330));
+        root.AddChild(_personPanel);
+        _personPanel.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopRight, Control.LayoutPresetMode.Minsize, 14);
+        _personPanel.GrowHorizontal = Control.GrowDirection.Begin;
+        _personPanel.Visible = false;
+
+        _wait = new Label { Text = "Time is passing…", Visible = false };
+        _wait.AddThemeFontSizeOverride("font_size", 30);
+        root.AddChild(_wait);
+        _wait.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterTop, Control.LayoutPresetMode.Minsize, 60);
+        _flash = new Label { Visible = false, HorizontalAlignment = HorizontalAlignment.Center };
+        _flash.AddThemeFontSizeOverride("font_size", 22);
+        root.AddChild(_flash);
+        _flash.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterTop, Control.LayoutPresetMode.Minsize, 110);
+        _flash.GrowHorizontal = Control.GrowDirection.Both;
+        _flash.AutowrapMode = TextServer.AutowrapMode.WordSmart; _flash.CustomMinimumSize = new Vector2(620, 0);
+
+        var help = new Label { Text = "WASD or arrows move  ·  wheel zooms  ·  Q and E turn  ·  M the whole land  ·  click a person to follow them  ·  Space pauses  ·  1 to 4 set the pace  ·  Y skips a year  ·  F11 full screen", MouseFilter = Control.MouseFilterEnum.Ignore };
+        help.AddThemeFontSizeOverride("font_size", 13);
+        help.AddThemeColorOverride("font_color", new Color(0.6f, 0.55f, 0.46f));
+        root.AddChild(help);
+        help.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight, Control.LayoutPresetMode.Minsize, 8);
+        help.GrowHorizontal = Control.GrowDirection.Begin; help.GrowVertical = Control.GrowDirection.Begin;
+    }
+
+    static PanelContainer Panel(Control inside) { var p = new PanelContainer(); p.AddChild(inside); return p; }
+
+    static RichTextLabel Rich(float width) => new()
+    {
+        BbcodeEnabled = true, FitContent = true, ScrollActive = false, CustomMinimumSize = new Vector2(width, 0),
+        MouseFilter = Control.MouseFilterEnum.Ignore, AutowrapMode = TextServer.AutowrapMode.WordSmart,
+    };
+
+    Button Make(string id, string text, bool toggles)
+    {
+        var b = new Button { Text = text, FocusMode = Control.FocusModeEnum.None, ToggleMode = toggles };
+        b.Pressed += () => Command?.Invoke(id);
+        _buttons[id] = b;
+        return b;
+    }
+
+    public void SetButtons(int speed, bool paused, bool running)
+    {
+        _buttons["pause"].SetPressedNoSignal(paused);
+        for (int i = 0; i < 4; i++) _buttons["speed" + i].SetPressedNoSignal(!paused && speed == i);
+        _buttons["run"].SetPressedNoSignal(running);
+    }
+
+    public void SetClock(Frame f, Realm realm, bool skipping)
+    {
+        int day = Math.Max(0, f.Day), year = day / World.DaysPerYear + 1, ofSeason = day % 30 + 1;
+        int people = 0; foreach (var place in f.Places) people += place.People;
+        string text = $"[font_size=26]Year {year}  ·  {Seasons[Math.Clamp(f.Season, 0, 3)]}, day {ofSeason}  ·  {f.Hour:00}:00[/font_size]\n"
+            + $"{people:N0} people in {f.Places.Length} {(f.Places.Length == 1 ? "place" : "places")}  ·  {f.Homes.Length} houses  ·  {f.Tents.Length} tents  ·  {f.Fields.Length} fields";
+        if (_top.Text != text) _top.Text = text;
+    }
+
+    /// <summary>A button for every place there is, largest first: it takes the view there.</summary>
+    public void SetPlaces(Settled[] places)
+    {
+        string shown = string.Join("|", places.OrderByDescending(p => p.People).Take(15).Select(p => $"{p.Id}:{p.Name} {p.People}"));
+        if (shown == _placesShown) return;
+        _placesShown = shown;
+        foreach (var child in _places.GetChildren()) { _places.RemoveChild(child); child.QueueFree(); }
+        foreach (var place in places.OrderByDescending(p => p.People).Take(15))
+        {
+            var b = new Button { Text = $"{place.Name}  {place.People}", FocusMode = Control.FocusModeEnum.None };
+            int id = place.Id;
+            b.Pressed += () => Command?.Invoke("place:" + id);
+            _places.AddChild(b);
+        }
+    }
+
+    public void SetChronicle(IReadOnlyList<WorldEvent> events)
+    {
+        var text = new System.Text.StringBuilder("[font_size=19]What has happened[/font_size]");
+        foreach (var e in events) text.Append($"\n[color=#998c75]Year {e.Day / World.DaysPerYear + 1}, day {e.Day % World.DaysPerYear + 1}[/color]  {e.Text}");
+        if (events.Count == 0) text.Append("\n[color=#998c75]Nothing yet.[/color]");
+        _chronicle.Text = text.ToString();
+    }
+
+    public void SetPerson((string Name, string Line, string[] Facts)? who)
+    {
+        _personPanel.Visible = who != null;
+        if (who is not { } w) return;
+        _person.Text = $"[font_size=22]{w.Name}[/font_size]\n[color=#998c75]{w.Line}[/color]\n\n{string.Join("\n", w.Facts)}\n\n[color=#998c75]Right click or Esc lets them go.[/color]";
+    }
+
+    public void SetWaiting(bool waiting) => _wait.Visible = waiting;
+    public void Flash(string text) { _flash.Text = text; _flash.Visible = true; _flashLeft = 6; }
+
+    public override void _Process(double delta)
+    {
+        if (_flashLeft > 0 && (_flashLeft -= delta) <= 0) _flash.Visible = false;
+    }
+}

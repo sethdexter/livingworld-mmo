@@ -77,14 +77,17 @@ public partial class Rig : Node3D
         Place();
     }
 
-    public void Zoom(float factor) => GoalDist = Mathf.Clamp(GoalDist * factor, OnFoot ? 9 : 22, OnFoot ? 160 : 9000);
+    /// <summary>How far back the camera may go, and how far its goal may wander: least x, most x, least z, most z.</summary>
+    public float MaxDist = 9000;
+    public Vector4 Bounds = new(-6000, 9500, -15000, 6000);
+    public void Zoom(float factor) => GoalDist = Mathf.Clamp(GoalDist * factor, OnFoot ? 9 : 22, OnFoot ? 160 : MaxDist);
 
     public void Pan(Vector2 screen)
     {
         var right = new Vector3(Mathf.Cos(Yaw), 0, -Mathf.Sin(Yaw));
         var ahead = new Vector3(-Mathf.Sin(Yaw), 0, -Mathf.Cos(Yaw));
         Goal += (right * screen.X + ahead * screen.Y) * Dist;
-        Goal = new Vector3(Mathf.Clamp(Goal.X, -6000, 9500), 0, Mathf.Clamp(Goal.Z, -15000, 6000));
+        Goal = new Vector3(Mathf.Clamp(Goal.X, Bounds.X, Bounds.Y), 0, Mathf.Clamp(Goal.Z, Bounds.Z, Bounds.W));
     }
 
     public override void _Process(double delta)

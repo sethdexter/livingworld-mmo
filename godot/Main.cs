@@ -53,6 +53,14 @@ public partial class Main : Node3D
     public override void _Ready()
     {
         var args = OS.GetCmdlineUserArgs();
+        // The game opens on the wider land, at its first day. The one walled town of before is still there to walk and build in.
+        if (!args.Contains("--old-town") && !args.Contains("--selftest") && !args.Contains("--shots"))
+        {
+            SetProcess(false); SetProcessUnhandledInput(false);
+            GetTree().Root.CallDeferred(Node.MethodName.AddChild, new RealmMain { Name = "Realm" });
+            QueueFree();
+            return;
+        }
         string? shots = null, only = null;
         bool selftest = false;
         var options = new WorldOptions();
