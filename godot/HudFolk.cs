@@ -1,0 +1,122 @@
+using Godot;
+using System.Collections.Generic;
+using System.Text;
+namespace LivingWorld.View;
+
+// What the player sees written when they are on foot in the wider land: what F would do, the state of their purse and pack,
+// the way to a job, and the page where they deal with people. MainFolk.cs says what is on it; this part only draws it.
+public partial class RealmHud
+{
+    PanelContainer _folk = null!, _folkWay = null!, _prompt = null!, _purse = null!;
+    Label _folkTitle = null!, _folkWayText = null!, _promptText = null!, _purseText = null!;
+    RichTextLabel _folkNote = null!;
+    VBoxContainer _folkRows = null!;
+    ScrollContainer _folkScroll = null!;
+    Hud.WayMark _folkMark = null!;
+    string _folkWas = "";
+    const float FolkWide = 440, FolkTall = 520;
+
+    void AddFolk(Control root)
+    {
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", 8);
+        _folkTitle = new Label();
+        _folkTitle.AddThemeFontSizeOverride("font_size", 22);
+        box.AddChild(_folkTitle);
+        box.AddChild(_folkNote = Rich(FolkWide));
+        _folkRows = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+        _folkRows.AddThemeConstantOverride("separation", 10);
+        _folkScroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(FolkWide, 0) };
+        _folkScroll.AddChild(_folkRows);
+        // As tall as what is on it, up to a point; after that it scrolls.
+        _folkRows.Resized += () =>
+        {
+            float tall = Mathf.Min(_folkRows.Size.Y, FolkTall);
+            if (Mathf.Abs(_folkScroll.CustomMinimumSize.Y - tall) > 0.5f) { _folkScroll.CustomMinimumSize = new Vector2(FolkWide, tall); _folk.CallDeferred(Control.MethodName.ResetSize); }
+        };
+        box.AddChild(_folkScroll);
+        box.AddChild(FolkButton("folk:close", "Close", true));
+        _footHelp = new Label { Text = "WASD or a click walks  ·  Shift runs  ·  F does what is nearest  ·  J you and your jobs  ·  Q and E turn  ·  wheel zooms  ·  Tab back up", MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
+        _footHelp.AddThemeFontSizeOverride("font_size", 13);
+        _footHelp.AddThemeColorOverride("font_color", new Color(0.6f, 0.55f, 0.46f));
+        root.AddChild(_footHelp);
+        _footHelp.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight, Control.LayoutPresetMode.Minsize, 8);
+        _footHelp.GrowHorizontal = Control.GrowDirection.Begin; _footHelp.GrowVertical = Control.GrowDirection.Begin;
+        _folk = Placed(box, Control.LayoutPreset.TopRight, 14);
+        _folk.GrowHorizontal = Control.GrowDirection.Begin;
+
+        var line = new HBoxContainer();
+        line.AddThemeConstantOverride("separation", 10);
+        line.AddChild(_folkMark = new Hud.WayMark { CustomMinimumSize = new Vector2(24, 24), MouseFilter = Control.MouseFilterEnum.Ignore });
+        line.AddChild(_folkWayText = new Label());
+        _folkWay = Placed(line, Control.LayoutPreset.CenterTop, 14);
+        _prompt = Placed(_promptText = new Label(), Control.LayoutPreset.CenterBottom, 84);
+        _purse = Placed(_purseText = new Label(), Control.LayoutPreset.CenterBottom, 34);
+        _prompt.GrowVertical = _purse.GrowVertical = Control.GrowDirection.Begin;
+
+        PanelContainer Placed(Control inside, Control.LayoutPreset where, int margin)
+        {
+            var p = Panel(inside);
+            root.AddChild(p);
+            p.SetAnchorsAndOffsetsPreset(where, Control.LayoutPresetMode.Minsize, margin);
+            p.GrowHorizontal = Control.GrowDirection.Both;
+            p.Visible = false;
+            return p;
+        }
+    }
+
+    Button FolkButton(string id, string label, bool can)
+    {
+        var b = new Button { Text = label, Disabled = !can, FocusMode = Control.FocusModeEnum.None };
+        b.Pressed += () => Command?.Invoke(id);
+        return b;
+    }
+
+    /// <summary>What is only of use from above, put away while the player is on foot, and the other way about.</summary>
+    readonly List<Control> _aboveOnly = new();
+    Label _footHelp = null!;
+    public void SetAfoot(bool on) { foreach (var c in _aboveOnly) c.Visible = !on; _footHelp.Visible = on; }
+    public void SetPrompt(string? text) => Say(_prompt, _promptText, text);
+    public void SetPurse(string? text) => Say(_purse, _purseText, text);
+    static void Say(PanelContainer panel, Label label, string? text)
+    {
+        panel.Visible = text != null;
+        if (text == null || label.Text == text) return;
+        label.Text = text; panel.ResetSize();
+    }
+
+    /// <summary>Points the way to a job. The turn is as seen on the screen, clockwise from straight up. Null text hides it.</summary>
+    public void SetWay(string? text, float turn = 0) { Say(_folkWay, _folkWayText, text); _folkMark.Turn = turn; }
+
+    public void HideFolk() { _folk.Visible = false; _folkWas = ""; }
+
+    /// <summary>Shows a page, or brings the open one up to date. Nothing is rebuilt if it says the same as before, so a button is never pulled from under the mouse.</summary>
+    public void SetFolk(string title, string note, IReadOnlyList<TownRow> rows)
+    {
+        _personPanel.Visible = false;
+        var sum = new StringBuilder(title).Append('|').Append(note);
+        foreach (var r in rows) { sum.Append('\n').Append(r.Text); foreach (var b in r.Buttons) sum.Append('|').Append(b.Id).Append(b.Label).Append(b.Can); }
+        string now = sum.ToString();
+        if (now == _folkWas && _folk.Visible) return;
+        bool turned = _folkTitle.Text != title;
+        _folkWas = now;
+        _folkTitle.Text = title;
+        _folkNote.Text = note; _folkNote.Visible = note != "";
+        foreach (var child in _folkRows.GetChildren()) { _folkRows.RemoveChild(child); child.QueueFree(); }
+        foreach (var r in rows)
+        {
+            var one = new VBoxContainer();
+            one.AddThemeConstantOverride("separation", 4);
+            if (r.Text != "") { var text = Rich(FolkWide - 14); text.Text = r.Text; one.AddChild(text); }
+            if (r.Buttons.Length > 0)
+            {
+                var row = new HFlowContainer { CustomMinimumSize = new Vector2(FolkWide - 14, 0) };
+                foreach (var (id, label, can) in r.Buttons) row.AddChild(FolkButton(id, label, can));
+                one.AddChild(row);
+            }
+            _folkRows.AddChild(one);
+        }
+        if (turned) _folkScroll.ScrollVertical = 0;
+        _folk.Visible = true;
+    }
+}

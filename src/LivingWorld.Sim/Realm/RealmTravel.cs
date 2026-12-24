@@ -104,7 +104,7 @@ public sealed partial class Realm
         {
             var (at, nights) = _camps[i]; nights *= 0.93; _camps[i] = (at, nights); if (nights < 0.3) { _camps.RemoveAt(i); continue; }
             if (nights < 9) continue;
-            var f = Families.Where(x => !x.Gone && x.Trip == null && x.Coins > 14_000 && Map.Distance(Places[x.Place].Centre, at) < 9000).OrderByDescending(x => Head(x)!.Nature.Restless + 0.5 * Own(x.Id, Day, 61)).FirstOrDefault();
+            var f = Families.Where(x => !x.Gone && x.Trip == null && x.Coins > 14_000 && Head(x)!.Calling != Job.Innkeeper && Map.Distance(Places[x.Place].Centre, at) < 9000).OrderByDescending(x => Head(x)!.Nature.Restless + 0.5 * Own(x.Id, Day, 61)).FirstOrDefault();
             if (f == null || SiteNear(at, Haunt.Round) is not { } site || Places.Any(o => o.Living && Map.Distance(o.Centre, site) < 900)) continue;
             var from = Places[f.Place]; var s = Deserted(at, 2000) ?? Found(site, Places.Where(o => o.Living && o.Market.Seat == o.Id).OrderBy(o => Map.Distance(o.Centre, site)).First());
             Move(f, from, s); var stands = s.Works.Find(w => w.Plan == "waystation"); if (stands != null) stands.Owner = f.Id; if (stands != null || Build(s, "waystation", f.Id, null)) { var host = Head(f)!; host.Calling = host.Spare = Job.Innkeeper; host.SinceDay = Day; host.ThinkDay = Day + 400; }

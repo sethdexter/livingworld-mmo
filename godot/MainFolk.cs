@@ -1,0 +1,458 @@
+using Godot;
+using LivingWorld.Sim;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+namespace LivingWorld.View;
+
+// The player on foot in the wider land. They trade with the families they meet, take on what somebody needs done, keep a
+// stall, fell trees, and rob and kill if they are that sort, with whatever comes of being seen at it. All the rules are in
+// the simulation library (RealmPlayer, RealmFrames); this part finds what is at hand, asks them, and fills the page.
+public partial class RealmMain
+{
+    Player _me = null!;
+    /// <summary>Who the player is in the simulation. They come into the land the first time they set foot in it.</summary>
+    Settler? _self;
+    bool _afoot;
+    int _paceAbove = 1;
+    string _page = "", _prompt = "";
+    double _lookedAt, _pagedAt, _guardsAt;
+    /// <summary>People the frame has who must not be drawn as it has them: the freshly dead, and guards who have left their round to give chase.</summary>
+    readonly HashSet<int> _unseen = new(), _dead = new();
+    readonly List<Crowd.Extra> _others = new();
+
+    const float PersonReach = 3, StallReach = 4.5f, DoorReach = 3.5f, WellReach = 8, TreeSeconds = 6;
+    const long NewcomersCoins = 500;
+    const float GuardSpeed = 5.6f, LosesThemAt = 45, CatchesAt = 1.5f;
+
+    /// <summary>What F would do here.</summary>
+    enum Hand { Nothing, Job, Person, Stall, Door, Board, Tree }
+    Hand _hand;
+    int _handId;
+    Undertaking? _handJob, _heading;
+
+    Point MyPoint => new(_me.Feet.X, -_me.Feet.Z);
+    double Part => Math.Min(_hourPart, 1);
+
+    void BeginFolk(string[] args)
+    {
+        AddChild(_me = new Player { Name = "Player", Visible = false });
+        _me.Ladders = _houses.Ladders = new Ladders();
+        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--folk-shots") { _shots = args[i + 1]; RunFolkShots(_shots); }
+    }
+
+    /// <summary>Runs something with the simulation held still. False if it is busy and the caller would not wait.</summary>
+    bool Ask(Action what, bool wait)
+    {
+        if (_skip != null || !Monitor.TryEnter(_gate, wait ? Timeout.Infinite : 0)) return false;
+        try { what(); return true; }
+        finally { Monitor.Exit(_gate); }
+    }
+
+    // ---- going on foot ----
+
+    void Walk(bool on)
+    {
+        if (on == _afoot) return;
+        if (on)
+        {
+            if (_skip != null) return;
+            // From high above, "here" is the nearest place. Closer in, it is where the view is looking.
+            var look = new Point(_rig.Goal.X, -_rig.Goal.Z);
+            if (_rig.Dist > 1200 && _frame.Places.Length > 0) look = _frame.Places.OrderBy(p => Map.Distance(p.Centre, look)).First().Centre;
+            if (_self == null || Map.Distance(look, MyPoint) > 60) { if (Clear(look) is not { } spot) { _hud.Flash("There is nowhere to stand there."); return; } _me.Teleport(Main.V(spot)); }
+            if (_self == null)
+            {
+                Ask(() => _self = _realm.Settle(NewcomersCoins), wait: true);
+                _hud.Flash("You have come into the land with 500 coins. F does what is nearest, J shows your things and jobs, Tab goes back up.");
+            }
+            Follow(-1);
+            _paceAbove = _speed; _speed = 0; _running = false;
+            _rig.Tactical = false;
+            _houses.SetPlayer(_me.Feet); _houses.MakeSolid();
+            _rig.Fly(_me.Feet + new Vector3(0, 1.1f, 0), 24);
+        }
+        else
+        {
+            if (_speed == 0) _speed = _paceAbove;
+            ClosePage(); StopFelling(); _chase.Clear(); _me.Goal = null;
+            _hud.SetPrompt(null); _hud.SetPurse(null); _hud.SetWay(null);
+            _houses.SetPlayer(null);
+            _rig.Fly(new Vector3(_me.Feet.X, 0, _me.Feet.Z), 150);
+        }
+        _afoot = on; _rig.OnFoot = on; _me.Visible = on;
+        _hud.SetAfoot(on); _hud.SetButtons(_speed, _paused, _running);
+    }
+
+    /// <summary>The nearest spot out of doors and out of the water, or null.</summary>
+    Point? Clear(Point p)
+    {
+        for (int i = 0; i < 160; i++)
+        {
+            double r = 0.7 * Math.Sqrt(i) * 1.6, a = i * 2.4;
+            var q = new Point(p.X + r * Math.Cos(a), p.Y + r * Math.Sin(a));
+            if (!Deep(q) && !_frame.Homes.Any(h => Map.Distance(h.Place.At, q) < 9) && !_frame.Works.Any(w => Map.Distance(w.Place.At, q) < 3)) return q;
+        }
+        return null;
+    }
+
+    /// <summary>Water too deep to wade, unless there is a bridge over it here. A brook can be waded.</summary>
+    bool Deep(Point p) => _realm.Land.KindAt(p) is Terrain.Sea or Terrain.River && !_frame.Crossings.Any(c => FromLine(p, c.A, c.B) < 2.4);
+    static double FromLine(Point p, Point a, Point b)
+    {
+        double x = b.X - a.X, y = b.Y - a.Y, t = Math.Clamp(((p.X - a.X) * x + (p.Y - a.Y) * y) / Math.Max(1e-6, x * x + y * y), -0.05, 1.05);
+        return Map.Distance(p, new Point(a.X + x * t, a.Y + y * t));
+    }
+
+    Vector3 Wish()
+    {
+        var keys = Vector2.Zero;
+        if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up)) keys.Y += 1;
+        if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down)) keys.Y -= 1;
+        if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) keys.X += 1;
+        if (Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left)) keys.X -= 1;
+        float yaw = _rig.Yaw;
+        return (new Vector3(Mathf.Cos(yaw), 0, -Mathf.Sin(yaw)) * keys.X + new Vector3(-Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)) * keys.Y).Normalized();
+    }
+
+    /// <summary>Call every frame, before anyone is drawn.</summary>
+    void Afoot(float delta)
+    {
+        _unseen.Clear(); _others.Clear();
+        _dead.RemoveWhere(id => { for (int i = 0; i < _frame.Count; i++) if (_frame.Walkers[i].Id == id) return false; return true; });
+        _unseen.UnionWith(_dead);
+        if (!_afoot) return;
+        var wish = Wish(); var before = _me.Feet;
+        if (wish != Vector3.Zero || _me.Goal != null) StopFelling();
+        _me.Step(delta, wish, Input.IsKeyPressed(Key.Shift));
+        if (Deep(MyPoint) && !Deep(new Point(before.X, -before.Z))) { _me.GlobalPosition = before; _me.Goal = null; }
+        Felling(delta);
+        Chased(delta);
+        _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0);
+        _houses.SetPlayer(_me.Feet);
+        if (_time >= _lookedAt + 0.2) { _lookedAt = _time; Look(); }
+        if (_page != "" && _time >= _pagedAt + 1) ShowPage(wait: false);
+        PointTheWay();
+    }
+
+    // ---- what is at hand ----
+
+    void Look()
+    {
+        var at = MyPoint; var feet = _me.Feet;
+        Ask(() =>
+        {
+            _hand = Hand.Nothing; _prompt = "";
+            var mine = _realm.Tasks.Where(t => t.Who == _self && t.State == JobState.Open).ToList();
+            if (_heading == null || !mine.Contains(_heading)) _heading = mine.FirstOrDefault();
+            if (mine.FirstOrDefault(t => Map.Distance(t.Job.At, at) <= HireBoard.Near && Ready(t)) is { } job) { _hand = Hand.Job; _handJob = job; _prompt = "F  " + Doing(job.Job); return; }
+            var stall = _frame.Counters.Where(c => Map.Distance(c.At, at) < StallReach).OrderBy(c => Map.Distance(c.At, at)).Cast<Counter?>().FirstOrDefault();
+            if (stall is { } s) { _hand = Hand.Stall; _handId = s.Family; _prompt = s.Family < 0 ? "F  see to your stall" : $"F  look over the stall ({Realm.Named(s.Sells)})"; return; }
+            float near = PersonReach; int who = -1;
+            for (int i = 0; i < _crowd.SeenIds.Count; i++) if (_realm.Souls[_crowd.SeenIds[i]].Clan < 0 && _crowd.SeenAt[i].DistanceTo(feet) is var d && d < near) { near = d; who = _crowd.SeenIds[i]; }
+            if (who >= 0) { _hand = Hand.Person; _handId = who; _prompt = $"F  speak to {_realm.Souls[who].Name}"; return; }
+            for (int i = 0; i < _realm.Houses.Count; i++) if (_realm.Houses[i] is { Household: >= 0, Complete: true } h && Map.Distance(h.Pitch.Door, at) < DoorReach) { _hand = Hand.Door; _handId = i; _prompt = $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door"; return; }
+            foreach (var w in _frame.Works) if (w.Plan == "well" && Map.Distance(w.Place.At, at) < WellReach) { _hand = Hand.Board; _prompt = "F  ask at the well who needs work done"; return; }
+            if (WoodHere(at) >= 12 && _houses.Inside < 0) { _hand = Hand.Tree; _prompt = _felling > 0 ? "" : "F  fell a tree"; }
+        }, wait: false);
+        _hud.SetPrompt(_prompt == "" ? null : _prompt);
+        if (_self is { } me) _hud.SetPurse($"{me.Coins:N0} coins  ·  {me.Weight} of {Labour.CarryLimit} kg{(me.Hooded ? "  ·  hood up" : "")}");
+    }
+    int WoodHere(Point p) => LivingWorld.Sim.Land.At(p) is >= 0 and var c && c < _frame.Trees.Length ? _frame.Trees[c] : 0;
+
+    bool Ready(Undertaking t) => t.Job.Kind switch
+    {
+        TaskKind.Bring => _self!.Has(t.Job.What) > 0, TaskKind.Tend => _self!.Has(Ware.Herb) > 0,
+        TaskKind.Clear => _realm.Clans[t.Job.Target].Lurk == null, _ => true,
+    };
+    static string Doing(RealmJob j) => j.Kind switch
+    {
+        TaskKind.Bring => $"hand over the {Realm.Named(j.What)}", TaskKind.Build => "put in a day's building", TaskKind.Letter => "deliver the letter",
+        TaskKind.Tend => "tend the sick", _ => "say the road is clear",
+    };
+
+    void Use()
+    {
+        Look();
+        switch (_hand)
+        {
+            case Hand.Job:
+                JobStep step = default;
+                Ask(() => step = _realm.Work(_handJob!, MyPoint), wait: true);
+                _hud.Flash(step.Say); break;
+            case Hand.Person: Open("person:" + _handId); break;
+            case Hand.Stall: Open(_handId < 0 ? "stall" : "trade:" + _handId); break;
+            case Hand.Door: int family = -1; Ask(() => family = _realm.FamilyIn(_handId), wait: true); if (family >= 0) Open("trade:" + family); break;
+            case Hand.Board: Open("jobs"); break;
+            case Hand.Tree: if (_felling <= 0) { _felling = TreeSeconds; _me.Goal = null; _me.Held = Tool.Axe; } break;
+        }
+    }
+
+    // ---- felling ----
+
+    float _felling;
+    void StopFelling() { if (_felling <= 0) return; _felling = 0; _me.Rest(); _me.Held = Tool.None; }
+    void Felling(float delta)
+    {
+        if (_felling <= 0) return;
+        _felling -= delta;
+        _me.Work(Clip.Chop, (TreeSeconds - _felling) / Labour.StrokeSeconds % 1);
+        if (_felling > 0) return;
+        _me.Rest(); _me.Held = Tool.None;
+        int logs = 0;
+        Ask(() => logs = _realm.CutTree(_self!, MyPoint, 3), wait: true);
+        _hud.Flash(logs > 0 ? $"{logs} logs." : _self!.RoomFor(Ware.Log) == 0 ? "You cannot carry any more." : "There is nothing left here worth felling.");
+    }
+
+    // ---- the guards ----
+
+    readonly Dictionary<int, Vector3> _chase = new();
+
+    /// <summary>Guards who know the player for somebody they want leave their round and run after them.</summary>
+    void Chased(float delta)
+    {
+        if (_time >= _guardsAt + 0.5)
+        {
+            _guardsAt = _time; var at = MyPoint;
+            Ask(() =>
+            {
+                foreach (int id in _frames.GuardsWhoKnow(_self!, at, Part, _frame))
+                    if (!_chase.ContainsKey(id) && _frames.Where(id, Part, _frame) is { } from) { if (_chase.Count == 0) _hud.Flash("A guard knows you, and is coming."); _chase[id] = Main.V(from.At); }
+            }, wait: false);
+        }
+        if (_chase.Count == 0) return;
+        foreach (int id in _chase.Keys.ToArray())
+        {
+            var to = _me.Feet - _chase[id]; to.Y = 0; float far = to.Length();
+            if (far > LosesThemAt) { _chase.Remove(id); if (_chase.Count == 0) _hud.Flash("You have lost them, for now."); continue; }
+            if (far < CatchesAt && Mathf.Abs(_me.Feet.Y) < 1.5f) { Taken(id); return; }
+            _chase[id] += to / Mathf.Max(far, 0.01f) * Mathf.Min(GuardSpeed * delta, far);
+            _unseen.Add(id);
+            _others.Add(new(id, Sim.Look.Guard, Job.Guard, _chase[id] with { Y = 0.02f }, Mathf.Atan2(-to.Z, to.X), Clip.Run, (float)(_time * GuardSpeed / Crowd.RunStride % 1)));
+        }
+    }
+
+    void Taken(int guard)
+    {
+        long paid = 0; int days = 0; string where = "";
+        Ask(() => { var place = _realm.Places[_realm.Families[_realm.Souls[guard].Family].Place]; where = place.Name; (paid, days) = _realm.Arrest(_self!, place.Id); }, wait: true);
+        _chase.Clear(); ClosePage(); _me.Goal = null;
+        _hud.Flash($"The guards of {where} have you. You pay {paid:N0} coins{(days > 0 ? $" and sit {days} {(days == 1 ? "day" : "days")} in gaol for the rest" : "")}.");
+        if (days > 0) StartSkip(24 * days);
+    }
+
+    void PointTheWay()
+    {
+        if (_heading is not { State: JobState.Open } job) { _hud.SetWay(null); return; }
+        var to = Main.V(job.Job.At) - _me.Feet; to.Y = 0; float yaw = _rig.Yaw, far = to.Length();
+        float right = to.X * Mathf.Cos(yaw) - to.Z * Mathf.Sin(yaw), ahead = -to.X * Mathf.Sin(yaw) - to.Z * Mathf.Cos(yaw);
+        _hud.SetWay($"{(far < 1000 ? $"{far:0} m" : $"{far / 1000:0.0} km")}  ·  {(Ready2(job) ? Doing(job.Job) : $"needs {job.Job.Count - job.Did} {Realm.Named(job.Job.What)}")}", Mathf.Atan2(right, ahead));
+    }
+    bool Ready2(Undertaking t) => t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) || _self!.Has(t.Job.What) > 0;
+
+    // ---- the page ----
+
+    void Open(string page) { _page = page; StopFelling(); _me.Goal = null; ShowPage(wait: true); }
+    void ClosePage() { _page = ""; _hud.HideFolk(); }
+
+    void ShowPage(bool wait)
+    {
+        string title = "", note = ""; var rows = new List<TownRow>(); bool gone = false;
+        if (!Ask(() =>
+        {
+            int id = _page.Contains(':') ? int.Parse(_page[(_page.IndexOf(':') + 1)..]) : -1;
+            switch (_page.Split(':')[0])
+            {
+                case "trade": gone = !TradePage(id, rows, out title, out note); break;
+                case "person": gone = !PersonPage(id, rows, out title, out note); break;
+                case "jobs": gone = !JobsPage(rows, out title, out note); break;
+                case "stall": gone = !StallPage(rows, out title, out note); break;
+                case "mine": MyPage(rows, out title, out note); break;
+            }
+        }, wait)) return;
+        _pagedAt = _time;
+        if (gone) ClosePage(); else _hud.SetFolk(title, note, rows);
+    }
+
+    static string Large(string s) => s.Length == 0 ? s : char.ToUpper(s[0]) + s[1..];
+
+    bool TradePage(int family, List<TownRow> rows, out string title, out string note)
+    {
+        title = note = "";
+        if (family < 0 || family >= _realm.Families.Count || _realm.Families[family] is not { Gone: false } f) return false;
+        title = $"The {_realm.NameOf(f)} family of {_realm.Places[f.Place].Name}"; var me = _self!;
+        if (_realm.Shuns(f, me)) { note = "They want nothing to do with you."; return true; }
+        var all = _realm.Dealing(me, family);
+        note = all.Count == 0 ? "They have nothing to spare today, and want for nothing you could bring." : $"They have {f.Coins:N0} coins.";
+        foreach (var b in all.Where(b => b.Sells))
+            rows.Add(new($"{Large(Realm.Named(b.What))}  ·  {b.Count} to sell at [color=#e3a857]{b.Price}[/color] each", Lots(b, "buy", "Buy", (int)Math.Min(b.Count, Math.Min(me.Coins / b.Price, me.RoomFor(b.What))))));
+        foreach (var b in all.Where(b => !b.Sells))
+            rows.Add(new($"They want {b.Count} {Realm.Named(b.What)} and give [color=#e3a857]{b.Price}[/color] each. You have {me.Has(b.What)}.", Lots(b, "sell", "Sell", Math.Min(b.Count, me.Has(b.What)))));
+        return true;
+        (string, string, bool)[] Lots(Bargain b, string does, string word, int most) => new[] { 1, 5, most }.Where(n => n == 1 || n <= most && n > 1).Distinct().Select(n => ($"folk:{does}:{family}:{(int)b.What}:{n}", $"{word} {n}", most >= n && n > 0)).ToArray();
+    }
+
+    bool PersonPage(int id, List<TownRow> rows, out string title, out string note)
+    {
+        title = note = "";
+        if (_realm.Souls[id] is not { Alive: true, Family: >= 0 } p || _frames.Where(id, Part, _frame) is not { Indoors: false } there || Map.Distance(there.At, MyPoint) > HireBoard.Near) return false;
+        var (name, line, facts) = _frames.Describe(id); title = name; note = $"[color=#998c75]{line}[/color]\n" + string.Join("\n", facts);
+        rows.Add(new("", ($"folk:trade:{p.Family}", "Trade with their family", !_realm.Shuns(_realm.Families[p.Family], _self!)), ("folk:jobs", "Ask who needs work done", true)));
+        rows.Add(new("[color=#998c75]Against the law, if anybody sees and tells:[/color]", ($"folk:rob:{id}", "Demand their purse", true), ($"folk:steal:{id}", "Take what they have", true), ($"folk:kill:{id}", "Kill them", true)));
+        return true;
+    }
+
+    List<RealmJob> _board = new();
+    bool JobsPage(List<TownRow> rows, out string title, out string note)
+    {
+        title = note = ""; if (_realm.PlaceAt(MyPoint) is not { } s) return false;
+        _board = _realm.Board(s.Id).OrderByDescending(j => j.Pay).Take(20).ToList();
+        title = $"Work in {s.Name}"; note = _board.Count == 0 ? "Nobody needs anything done today that they can pay for." : "What people here need and can pay for. The pay is set aside when you take it on.";
+        for (int i = 0; i < _board.Count; i++)
+        {
+            var j = _board[i]; string? no = _realm.WhyNot(_self!, j, listed: true);
+            rows.Add(new($"{j.Text}\n[color=#e3a857]{j.Pay:N0} coins[/color]  ·  within {j.Days} days{(no != null ? $"\n[color=#998c75]{no}[/color]" : "")}", ($"folk:take:{i}", "Take it on", no == null)));
+        }
+        return true;
+    }
+
+    void MyPage(List<TownRow> rows, out string title, out string note)
+    {
+        var me = _self!; title = "You"; var pack = Enum.GetValues<Ware>().Where(w => me.Has(w) > 0).Select(w => $"{me.Has(w)} {Realm.Named(w)}").ToList(); if (me.Has(Stuff.Block) > 0) pack.Add(Labour.Count(Stuff.Block, me.Has(Stuff.Block)));
+        note = $"{me.Coins:N0} coins. In your pack: {(pack.Count == 0 ? "nothing" : string.Join(", ", pack))}.";
+        foreach (var t in _realm.Tasks.Where(t => t.Who == me && t.State == JobState.Open))
+        {
+            int n = _realm.Tasks.ToList().IndexOf(t);
+            rows.Add(new($"{t.Job.Text}\n{t.Did} of {t.Job.Count} done  ·  {t.Held:N0} coins  ·  {Math.Max(0, t.Due - _realm.Day)} days left", ($"folk:head:{n}", "Point the way", _heading != t), ($"folk:drop:{n}", "Give it up", true)));
+        }
+        foreach (var s in _realm.Places) if (_realm.FineOn(me, s.Id) is > 0 and var fine) rows.Add(new($"The guards of {s.Name} have your name, and want {fine:N0} coins of you."));
+        rows.Add(new("What you have on", ("folk:hood", me.Hooded ? "Put your hood down" : "Put your hood up", true), ("folk:coat", "Turn your coat", true)));
+        if (_realm.PlaceAt(MyPoint) is { } here && here.Market.Seat == here.Id && MyStall(here.Id) == null) rows.Add(new($"{here.Name} has a market. A stall there costs {Realm.RentAt(here)} coins a day, and somebody to mind it {Booth.Wage}.", ("folk:open", "Take a stall", _realm.FineOn(me, here.Id) == 0)));
+        foreach (var b in _realm.Booths.Where(b => b.Stands && b.Keeper == me)) rows.Add(new($"Your stall in {_realm.Places[b.Place].Name}: {b.Till:N0} coins in the till, {b.TookToday:N0} taken yesterday{(b.Clerk < 0 ? ", nobody minding it" : "")}.", ("folk:stall", "See to it", _realm.PlaceAt(MyPoint)?.Id == b.Place)));
+    }
+
+    Booth? MyStall(int place) => _realm.Booths.FirstOrDefault(b => b.Stands && b.Keeper == _self && b.Place == place);
+    bool StallPage(List<TownRow> rows, out string title, out string note)
+    {
+        title = note = ""; if (_realm.PlaceAt(MyPoint) is not { } s || MyStall(s.Id) is not { } b) return false; var me = _self!;
+        title = $"Your stall in {s.Name}"; note = $"{b.Till:N0} coins in the till. {(b.Clerk >= 0 ? $"{_realm.Souls[b.Clerk].Name} minds it for {Booth.Wage} a day." : $"Nobody minds it, so it is shut. A helper wants {Booth.Wage} a day out of the till.")}";
+        rows.Add(new("", ("folk:clerk", "Hire a helper", b.Clerk < 0 && b.Till >= Booth.Wage), ("folk:till:100", "Put in 100", me.Coins >= 100), ("folk:till:-1", "Empty the till", b.Till > 0), ("folk:shut", "Give up the stall", true)));
+        foreach (var w in Enum.GetValues<Ware>())
+        {
+            if (Callings.Service(w) || b.Has(w) == 0 && me.Has(w) == 0) continue; int k = (int)w, ask = b.Ask(w), step = Math.Max(1, ask / 10);
+            rows.Add(new($"{Large(Realm.Named(w))}  ·  {b.Has(w)} on the stall{(ask > 0 ? $" at [color=#e3a857]{ask}[/color]" : "")}, {me.Has(w)} in your pack. They go for about {s.Market.Price[k]:0} here.",
+                ($"folk:shelve:{k}", "Put out all", me.Has(w) > 0), ($"folk:back:{k}", "Take back", b.Has(w) > 0), ($"folk:ask:{k}:{Math.Max(1, ask - step)}", "Cheaper", ask > 1), ($"folk:ask:{k}:{ask + step}", "Dearer", ask > 0)));
+        }
+        return true;
+    }
+
+    /// <summary>What a button on the page does. False if the command is not one of these.</summary>
+    bool FolkDo(string what)
+    {
+        if (what == "walk") { Walk(!_afoot); return true; }
+        if (!what.StartsWith("folk:")) return false;
+        var w = what.Split(':'); if (w[1] == "close") { ClosePage(); return true; }
+        if (!_afoot || _self is not { } me) return true;
+        int N(int i) => int.Parse(w[i]); string say = "", next = _page; var at = MyPoint; Deed? deed = null;
+        Ask(() =>
+        {
+            var here = _realm.PlaceAt(at); var stall = here != null ? MyStall(here.Id) : null; var tasks = _realm.Tasks;
+            switch (w[1])
+            {
+                case "trade": next = "trade:" + w[2]; break;
+                case "jobs" or "stall": next = w[1]; break;
+                case "buy": var (n, cost) = _realm.BuyFrom(me, N(2), (Ware)N(3), N(4)); say = n > 0 ? $"{n} {Realm.Named((Ware)N(3))} for {cost:N0}." : "They no longer have it at that price."; break;
+                case "sell": var (m, paid) = _realm.SellTo(me, N(2), (Ware)N(3), N(4)); say = m > 0 ? $"{m} {Realm.Named((Ware)N(3))} sold. {paid:N0} after the market's dues." : "They will not take it now."; break;
+                case "take": if (N(2) < _board.Count) { var t = _realm.TakeJob(me, _board[N(2)]); if (t != null) _heading = t; say = t != null ? "It is yours. The arrow shows the way." : _realm.WhyNot(me, _board[N(2)]) ?? "That has been seen to."; } break;
+                case "head": if (N(2) < tasks.Count) _heading = tasks[N(2)]; break;
+                case "drop": if (N(2) < tasks.Count && tasks[N(2)].Who == me) _realm.GiveUp(tasks[N(2)]); break;
+                case "hood": me.Dress(me.Look, !me.Hooded); break;
+                case "coat": me.Dress((me.Look + 1) % 4, me.Hooded); say = "You turn your coat. Whoever was told what you had on will not know you by it."; break;
+                case "open": if (here != null && _realm.OpenBooth(me, here.Id) != null) next = "stall"; else say = "There is no room for a stall of yours here."; break;
+                case "clerk": if (stall != null) say = _realm.HireClerk(stall) ? $"{_realm.Souls[stall.Clerk].Name} will mind it from tomorrow." : "Nobody here will do it."; break;
+                case "till": if (stall != null) _realm.MoveCoins(stall, N(2) < 0 ? -stall.Till : N(2)); break;
+                case "shelve": if (stall != null && _realm.Shelve(stall, (Ware)N(2), me.Has((Ware)N(2))) == 0) say = "The stall will not hold any more."; break;
+                case "back": if (stall != null) _realm.Unshelve(stall, (Ware)N(2), stall.Has((Ware)N(2))); break;
+                case "ask": if (stall != null) _realm.SetAsk(stall, (Ware)N(2), N(3)); break;
+                case "shut": if (stall != null) { _realm.CloseBooth(stall); next = ""; } break;
+                case "rob": deed = _frames.Rob(me, N(2), at, Part, _frame); break;
+                case "steal": deed = _frames.Steal(me, N(2), 5, at, Part, _frame); break;
+                case "kill": deed = _frames.Kill(me, N(2), at, Part, _frame); if (deed is { Done: true }) { _dead.Add(N(2)); next = ""; } break;
+            }
+        }, wait: true);
+        if (deed is { } d) say = (d.Coins > 0 ? $"{d.Coins:N0} coins. " : d.Goods > 0 ? $"You take {d.Goods}. " : "") + d.Say;
+        if (say != "") _hud.Flash(say);
+        if (next == "") ClosePage(); else Open(next);
+        return true;
+    }
+
+    /// <summary>Keys and clicks while on foot. False leaves them to the view from above.</summary>
+    bool FolkInput(InputEvent e)
+    {
+        if (e is InputEventKey { Pressed: true, Echo: false } key)
+        {
+            if (key.Keycode == Key.Tab) { Walk(!_afoot); return true; }
+            if (!_afoot) return false;
+            switch (key.Keycode)
+            {
+                case Key.F: if (_page != "") ClosePage(); else Use(); return true;
+                case Key.J: if (_page == "mine") ClosePage(); else Open("mine"); return true;
+                case Key.Escape: ClosePage(); return true;
+                case Key.T or Key.M or Key.R: return true;       // these move the view away from the player
+            }
+            return false;
+        }
+        if (!_afoot) return false;
+        if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click)
+        {
+            Vector3 from = _rig.Cam.ProjectRayOrigin(click.Position), way = _rig.Cam.ProjectRayNormal(click.Position);
+            if (way.Y < -0.001f && from + way * ((_me.Feet.Y - from.Y) / way.Y) is var hit && hit.DistanceTo(_me.Feet) < 400) _me.Goal = hit;
+            return true;
+        }
+        if (e is InputEventMouseMotion drag && (drag.ButtonMask & MouseButtonMask.Middle) != 0) { _rig.Yaw -= drag.Relative.X * 0.006f; return true; }
+        return e is InputEventMouseButton { ButtonIndex: MouseButton.Right };
+    }
+
+    // ---- a walk through all of it, checked and pictured ----
+
+    async void RunFolkShots(string dir)
+    {
+        DirAccess.MakeDirRecursiveAbsolute(dir); int bad = 0;
+        async Task Frames(int n) { for (int i = 0; i < n; i++) { Present(0.05f); _time += 0.05; await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); } }
+        async Task Snap(string name) { await Frames(14); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png"); }
+        void Check(bool ok, string what) { GD.Print($"folk {(ok ? "ok  " : "FAIL")} {what}"); if (!ok) bad++; }
+        void To(Point p) { _me.Teleport(Main.V(Clear(p) ?? p)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); }
+        void Hour() { Take(_frames.Next()); _hourPart = 0.5; }
+        try
+        {
+            _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
+            _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
+            Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
+            await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
+
+            var stall = _frame.Counters.First(c => c.Family >= 0 && _realm.Dealing(_self!, c.Family).Any(b => b.Sells && b.Price <= 200)); To(stall.At); Look(); Check(_hand == Hand.Stall, $"at a stall: {_prompt}"); Use(); await Snap("02-a-stall");
+            var deal = _realm.Dealing(_self!, _handId).First(b => b.Sells && b.Price <= 200); long coins = _self!.Coins; Do($"folk:buy:{_handId}:{(int)deal.What}:1"); Check(_self.Coins == coins - deal.Price && _self.Has(deal.What) == 1, $"buys {deal.What} for {deal.Price}"); ClosePage();
+
+            var town = _frame.Places.OrderByDescending(p => p.People).First(); To(town.Centre); Open("jobs"); await Snap("03-work"); int can = _board.FindIndex(j => _realm.WhyNot(_self, j) == null); Check(can >= 0, $"{_board.Count} jobs going in {town.Name}");
+            if (can >= 0) { Do($"folk:take:{can}"); Check(_heading != null, $"takes one: {_heading?.Job.Text}"); Open("mine"); await Snap("04-you"); ClosePage(); }
+
+            int c = Enumerable.Range(0, _frame.Trees.Length).Where(i => _frame.Trees[i] > 120).OrderBy(i => Map.Distance(LivingWorld.Sim.Land.Middle(i), town.Centre)).First(); To(LivingWorld.Sim.Land.Middle(c)); Look(); Check(_hand == Hand.Tree, $"in the wood: {_prompt}"); Use(); await Frames(30); await Snap("05-felling"); await Frames(150); Check(_self.Has(Ware.Log) > 0, $"{_self.Has(Ware.Log)} logs");
+
+            To(town.Centre); FolkDo("folk:open"); var b = _realm.Booths.LastOrDefault(); Check(b != null, "takes a stall");
+            if (b != null) { FolkDo("folk:shelve:" + (int)Ware.Log); FolkDo("folk:till:100"); FolkDo("folk:clerk"); Check(b.Has(Ware.Log) > 0 && b.Clerk >= 0, "with logs on it and a helper"); await Snap("06-own-stall"); ClosePage(); }
+
+            int victim = -1; for (int h = 0; h < 40 && victim < 0; h++) { Hour(); if (_frame.Hour is < 9 or > 16) continue; for (int i = 0; i < _frame.Count; i++) if (_realm.Souls[_frame.Walkers[i].Id] is { Clan: < 0, Alive: true, Calling: not Job.Guard } p && p.Grown(_realm.Day) && _realm.Families[p.Family].Coins > 400 && _frames.Where(p.Id, Part, _frame) is { Indoors: false } w && Map.Distance(w.At, town.Centre) < town.Reach) { victim = p.Id; break; } }
+            Check(victim >= 0, "somebody is about"); To(_frames.Where(victim, Part, _frame)!.Value.At); await Frames(3); Open("person:" + victim); await Snap("07-somebody"); coins = _self.Coins; FolkDo("folk:rob:" + victim); Check(_self.Coins > coins && _realm.Wrongs.Count == 1, $"robs them of {_self.Coins - coins}; {_realm.Wrongs.LastOrDefault()?.Witnesses.Count} saw"); ClosePage();
+
+            // The town learns of it overnight. Then a guard who meets them runs after them and takes them.
+            int guard = -1; for (int h = 0; h < 24 * 5 && guard < 0; h++) { Hour(); for (int i = 0; i < _frame.Count; i++) if (_frame.Walkers[i].Look == Sim.Look.Guard && _realm.LookedFor(_self, _realm.Families[_realm.Souls[_frame.Walkers[i].Id].Family].Place) && _frames.Where(_frame.Walkers[i].Id, Part, _frame) is { Indoors: false }) { guard = _frame.Walkers[i].Id; break; } }
+            if (guard < 0) GD.Print("folk --   no guard of a place that wants them came by, so nobody gave chase");
+            else { var g = _frames.Where(guard, Part, _frame)!.Value.At; To(new Point(g.X + 12, g.Y + 4)); await Frames(3); Check(_chase.Count > 0 || _realm.Wrongs.Count == 0, "a guard comes after them"); await Frames(80); await Snap("08-taken"); Check(_realm.Wrongs.Count == 0, "and takes them"); if (_skip != null) await _skip; _skip = null; }
+            Walk(false); Check(!_afoot, "and back up to the view from above"); Check(_realm.CountCoins() == _realm.CoinsBrought, "no coin made or lost");
+        }
+        catch (Exception e) { GD.PrintErr(e); bad++; }
+        GetTree().Quit(bad == 0 ? 0 : 1);
+    }
+}

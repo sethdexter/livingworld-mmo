@@ -372,29 +372,32 @@ public sealed class RealmFrames
     }
 
     Frame? _last;
-    /// <summary>Where somebody is at a part of the hour last drawn, and whether they are indoors. Null if they are not in the land.</summary>
-    public (Point At, bool Indoors)? Where(int id, double hourPart)
+    /// <summary>
+    /// Where somebody is at a part of an hour, and whether they are indoors. Null if they are not in the land. The hour is the last
+    /// one made, unless a view that has already asked for the next hour hands in the one it is still showing.
+    /// </summary>
+    public (Point At, bool Indoors)? Where(int id, double hourPart, Frame? shown = null)
     {
-        if (_last is not { } f) return null; for (int i = 0; i < f.Count; i++) if (f.Walkers[i].Id == id) { bool seen = f.Walkers[i].At(hourPart, out var at, out _, out _); return (at, !seen); } return null;
+        if ((shown ?? _last) is not { } f) return null; for (int i = 0; i < f.Count; i++) if (f.Walkers[i].Id == id) { bool seen = f.Walkers[i].At(hourPart, out var at, out _, out _); return (at, !seen); } return null;
     }
-    (Deed? No, List<int> Saw) Eyes(Settler who, int victim, Point at, double part)
+    (Deed? No, List<int> Saw) Eyes(Settler who, int victim, Point at, double part, Frame? shown)
     {
-        var saw = new List<int>(); if (_last is not { } f || !Realm.Settlers.Contains(who) || victim < 0 || victim >= Realm.Souls.Count || Realm.Souls[victim] is not { Alive: true, Clan: < 0 } v || Where(victim, part) is not { } there) return (new(false, "There is nobody there.", 0, 0, 0, 0), saw);
+        var saw = new List<int>(); if ((shown ?? _last) is not { } f || !Realm.Settlers.Contains(who) || victim < 0 || victim >= Realm.Souls.Count || Realm.Souls[victim] is not { Alive: true, Clan: < 0 } v || Where(victim, part, f) is not { } there) return (new(false, "There is nobody there.", 0, 0, 0, 0), saw);
         if (Map.Distance(at, there.At) > HireBoard.Near && Map.Distance(at, Realm.HomeOf(Realm.Families[v.Family])) > HireBoard.Near) return (new(false, "They are too far away.", 0, 0, 0, 0), saw);
         double far = f.Hour is >= 7 and < 19 ? Justice.SeesByDay : Justice.SeesByNight;
         for (int i = 0; i < f.Count; i++) { ref var w = ref f.Walkers[i]; var p = Realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Years(Realm.Day) < 6) continue; bool seen = w.At(part, out var q, out _, out _); if (Map.Distance(at, q) <= (w.Id == victim ? HireBoard.Near : seen ? far : Justice.HearsIndoors)) saw.Add(w.Id); }
         return (null, saw);
     }
     /// <summary>Takes the best of what a family has, where one of them is or at their house.</summary>
-    public Deed Steal(Settler who, int victim, int count, Point at, double hourPart = 1) { var (no, saw) = Eyes(who, victim, at, hourPart); return no ?? Realm.TakeGoods(who, victim, count, saw); }
+    public Deed Steal(Settler who, int victim, int count, Point at, double hourPart = 1, Frame? shown = null) { var (no, saw) = Eyes(who, victim, at, hourPart, shown); return no ?? Realm.TakeGoods(who, victim, count, saw); }
     /// <summary>Makes somebody hand over their purse.</summary>
-    public Deed Rob(Settler who, int victim, Point at, double hourPart = 1) { var (no, saw) = Eyes(who, victim, at, hourPart); return no ?? Realm.TakePurse(who, victim, saw); }
+    public Deed Rob(Settler who, int victim, Point at, double hourPart = 1, Frame? shown = null) { var (no, saw) = Eyes(who, victim, at, hourPart, shown); return no ?? Realm.TakePurse(who, victim, saw); }
     /// <summary>Kills somebody, for good.</summary>
-    public Deed Kill(Settler who, int victim, Point at, double hourPart = 1) { var (no, saw) = Eyes(who, victim, at, hourPart); if (no is { } n) return n; _beings.Remove(victim); return Realm.Murder(who, victim, saw); }
+    public Deed Kill(Settler who, int victim, Point at, double hourPart = 1, Frame? shown = null) { var (no, saw) = Eyes(who, victim, at, hourPart, shown); if (no is { } n) return n; _beings.Remove(victim); return Realm.Murder(who, victim, saw); }
     /// <summary>The guards near enough to know somebody for one their place wants.</summary>
-    public List<int> GuardsWhoKnow(Settler who, Point at, double hourPart = 1)
+    public List<int> GuardsWhoKnow(Settler who, Point at, double hourPart = 1, Frame? shown = null)
     {
-        var near = new List<int>(); if (_last is not { } f) return near;
+        var near = new List<int>(); if ((shown ?? _last) is not { } f) return near;
         for (int i = 0; i < f.Count; i++) { ref var w = ref f.Walkers[i]; if (w.Look != Look.Guard || !Realm.Souls[w.Id].Alive || !w.At(hourPart, out var q, out _, out _) || Map.Distance(q, at) > Justice.GuardKnowsAt) continue; if (Realm.LookedFor(who, Realm.Families[Realm.Souls[w.Id].Family].Place)) near.Add(w.Id); }
         return near;
     }

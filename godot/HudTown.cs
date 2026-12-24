@@ -122,7 +122,7 @@ public partial class Hud
     }
 
     /// <summary>A small arrow.</summary>
-    sealed partial class WayMark : Control
+    internal sealed partial class WayMark : Control
     {
         float _turn;
         public float Turn { set { if (Mathf.Abs(value - _turn) < 0.01f) return; _turn = value; QueueRedraw(); } }

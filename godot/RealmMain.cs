@@ -64,6 +64,7 @@ public partial class RealmMain : Node3D
         _hud.SetButtons(_speed, _paused, _running);
         if (_shots == null) _hud.Flash("Day one. A few families by a well, in four places far apart. Nothing else has been built: let time run and watch.");
         if (_shots != null) RunShots(_shots);
+        BeginFolk(args);
     }
 
     void Take(Frame f)
@@ -124,6 +125,7 @@ public partial class RealmMain : Node3D
                 QueueFree();
                 return;
             default:
+                if (FolkDo(what)) break;
                 if (what.StartsWith("place:") && int.TryParse(what[6..], out int id))
                     foreach (var place in _frame.Places)
                         if (place.Id == id) { Follow(-1); _rig.Jump(Main.V(place.Centre), Mathf.Clamp((float)place.Reach * 2.2f, 140, 900), _rig.Yaw, false); }
@@ -164,8 +166,9 @@ public partial class RealmMain : Node3D
 
     void Present(float delta)
     {
+        Afoot(delta);
         float grow = Mathf.Clamp(_rig.Dist / 90f, 1, 4);
-        _crowd.Draw(_frame, Math.Min(_hourPart, 1), _time, grow, _follow, _rig.Cam.GlobalPosition, SecondsPerHour[_speed]);
+        _crowd.Draw(_frame, Math.Min(_hourPart, 1), _time, grow, _follow, _rig.Cam.GlobalPosition, SecondsPerHour[_speed], _afoot ? _me.Feet : null, _unseen, _others);
         if (_follow >= 0 && _crowd.FollowAt is { } at) _rig.Goal = new Vector3(at.X, 0, at.Z);
         float hour = _frame.Hour + (float)Math.Min(_hourPart, 1);
         _rig.SetTime(hour);
@@ -178,6 +181,7 @@ public partial class RealmMain : Node3D
 
     public override void _UnhandledInput(InputEvent e)
     {
+        if (FolkInput(e)) return;
         if (e is InputEventMouseButton { Pressed: true } click)
         {
             if (click.ButtonIndex == MouseButton.WheelUp) _rig.Zoom(1 / 1.12f);
@@ -660,12 +664,12 @@ public partial class RealmHud : CanvasLayer
 
         var actions = new GridContainer { Columns = 3 };
         foreach (var (id, text, toggles) in new[] { ("run", "Let the years run", true), ("day", "Skip a day", false), ("month", "Skip a month", false), ("year", "Skip a year", false), ("decade", "Skip ten years", false), ("new", "A new land", false),
-            ("land", "The whole land", false), ("tactical", "From above", false), ("someone", "Follow someone", false) })
+            ("land", "The whole land", false), ("tactical", "From above", false), ("someone", "Follow someone", false), ("walk", "Walk the land", false) })
             actions.AddChild(Make(id, text, toggles));
-        left.AddChild(Panel(actions));
+        var above = Panel(actions); left.AddChild(above);
 
         _places = new GridContainer { Columns = 3 };
-        left.AddChild(Panel(_places));
+        var where = Panel(_places); left.AddChild(where);
 
         var bottom = Panel(_chronicle = Rich(560));
         root.AddChild(bottom);
@@ -689,10 +693,11 @@ public partial class RealmHud : CanvasLayer
         _flash.GrowHorizontal = Control.GrowDirection.Both;
         _flash.AutowrapMode = TextServer.AutowrapMode.WordSmart; _flash.CustomMinimumSize = new Vector2(620, 0);
 
-        var help = new Label { Text = "WASD or arrows move  ·  wheel zooms  ·  Q and E turn  ·  M the whole land  ·  click a person to follow them  ·  Space pauses  ·  1 to 4 set the pace  ·  Y skips a year  ·  F11 full screen", MouseFilter = Control.MouseFilterEnum.Ignore };
+        var help = new Label { Text = "WASD or arrows move  ·  wheel zooms  ·  Q and E turn  ·  M the whole land  ·  Tab walks the land  ·  click a person to follow them  ·  Space pauses  ·  1 to 4 set the pace  ·  Y skips a year  ·  F11 full screen", MouseFilter = Control.MouseFilterEnum.Ignore };
         help.AddThemeFontSizeOverride("font_size", 13);
         help.AddThemeColorOverride("font_color", new Color(0.6f, 0.55f, 0.46f));
         root.AddChild(help);
+        AddFolk(root); _aboveOnly.AddRange(new Control[] { above, where, bottom, help });
         help.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight, Control.LayoutPresetMode.Minsize, 8);
         help.GrowHorizontal = Control.GrowDirection.Begin; help.GrowVertical = Control.GrowDirection.Begin;
     }
