@@ -176,7 +176,7 @@ public partial class Scenery : Node3D
             {
                 int k = y * size + x;
                 float sq = square[k];
-                if (sq < 35 && TownPlan.OnSquare(new Point((x + 0.5) * metres - TownMapSpan / 2, (y + 0.5) * metres - TownMapSpan / 2))) sq = -sq;
+                if (TownPlan.OnSquare(new Point((x + 0.5) * metres - TownMapSpan / 2, (y + 0.5) * metres - TownMapSpan / 2))) sq = -sq;      // inside the square counts below nothing, however far from its edge
                 bytes[k * 2] = (byte)Math.Clamp((street[k] + 5) / 40 * 255, 0, 255);
                 bytes[k * 2 + 1] = (byte)Math.Clamp((sq + 5) / 40 * 255, 0, 255);
             }
