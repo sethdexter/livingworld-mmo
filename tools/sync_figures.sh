@@ -1,9 +1,12 @@
 #!/bin/bash
-# Copies the people and trolls from the art folder into the Godot project.
-# usage: tools/sync_figures.sh <path to assets/v1/figures>
+# Copies people and trolls from the art folder into the Godot project, into a folder of the same name:
+# figures holds the first, blocky set, which is drawn far off; figures_v2 the rounder set and the movements.
+# usage: tools/sync_figures.sh <path to assets/v1/figures or assets/v1/figures_v2>
 set -e
 src="${1:?give the path to the figures in the art folder}"; src="${src%/}/"
-dst="$(cd "$(dirname "$0")/.." && pwd)/godot/figures"
+name="$(basename "$src")"
+dst="$(cd "$(dirname "$0")/.." && pwd)/godot/$name"
 mkdir -p "$dst"
 cp "$src"figure_*.gltf "$src"figures_atlas.png "$dst/"
-echo "figures: $(ls "$dst"/*.gltf | wc -l) models"
+if [ -f "${src}animations.json" ]; then cp "${src}animations.json" "$dst/"; fi
+echo "$name: $(ls "$dst"/*.gltf | wc -l) models"

@@ -20,9 +20,28 @@ Unzip `LivingWorld-windows.zip` and run `LivingWorld.exe` in the `Living World` 
 
 Nobody has a name over their head. You tell people apart by size, shape, clothes and what they are doing.
 
+## Who is who
+
+| Look for | They are |
+| --- | --- |
+| A straw hat and a hay fork | a farmer. Farm women wear the straw hat with a shawl and an apron |
+| A leather apron and a hammer | a builder, in a cap, or a smith, bald and broad |
+| A hood and an axe | a woodcutter |
+| A cap, a satchel and a pick | a miner |
+| A white coif and an apron | a baker if a man, an innkeeper if a woman |
+| A long robe, a hood and a staff | a healer |
+| A coat, a beret and a belly | a merchant: a carter at home between journeys |
+| A kettle hat, a spear and the town's red tabard | a guard |
+| A kettle hat and a spear over their own clothes | townsfolk called out to fight who have no tool to swing. Woodcutters, miners, smiths, builders and farmers fight with what they work with |
+| A hooded cloak, or a headscarf, shawl and apron | townsfolk with no trade just now. Children are the same, smaller |
+| Green and twice a man's height | a troll. Warriors carry a club. One in two of the others is a porter with crates on its back |
+| A beret and a mantle in ochre | you |
+
+People stand, walk, run, work, fight and fall in the movements the art thread drew: a woodcutter swings an axe, a miner a pick, smiths, builders and bakers work at bench height, and farmers push and pull with the fork. Their feet keep step with the ground they cover.
+
 ## Walk the town
 
-Press Tab, or the Walk the town button, to step down into the town as a person in an ochre tunic. Tab again takes you back up.
+Press Tab, or the Walk the town button, to step down into the town as a traveller in ochre. Tab again takes you back up. While you are on foot the world goes at real pace, so the townsfolk walk beside you rather than fly past. Keys 1 to 4 still change the pace, and going back up restores the pace you had.
 
 | Do this | To |
 | --- | --- |
@@ -81,9 +100,11 @@ Felling and quarrying are practice in the Resources profession, sawing, dressing
 
 Every house, shop and inn is put together from the art kit in `godot/kit`: walls, floors, posts, beams, doors, stairs and roof slopes on a grid of 2 m cells and 3 m storeys. `kit.json` lists the pieces and the plans (cottage, small house, long house, brick house, shop, inn) as lists of pieces in the order they are built. The pieces are straight. A shader bends each building as a whole from its own seed, so no two lean the same way and the pieces still meet. Close to the camera a house is all of its pieces. Further off than 260 m it is a stand-in of a few dozen triangles with the same outline. A house being built shows the pieces the builders have put up so far.
 
-The people and trolls are the art files in `godot/figures`: a body, a head, two arms and two legs each, with no skeleton. `Figures.cs` bakes each into one mesh and `figure.gdshader` swings the limbs about their joints, so thousands walk at once.
+The people and trolls are art files too: a body, a head, two arms and two legs each, with no skeleton. There are two sets. `godot/figures_v2` holds the round figures, one for each trade, of about 700 triangles each. They are drawn within 130 m of the camera, and for at most about 1,400 people at once. `godot/figures` holds the first, plainer figures of about 200 triangles, which stand in for everyone further off. `Figures.cs` bakes each figure into one mesh in which every corner knows its part.
 
-To take a newer kit or newer figures from the art folder, run `tools/sync_kit.sh <path to assets/v1/kit>` or `tools/sync_figures.sh <path to assets/v1/figures>` and then open the project in Godot once, or run `godot --headless --path godot --import`.
+The movements are in `godot/figures_v2/animations.json`, as the art thread wrote them: eight poses to a movement, each a turn of the body, head, arms and legs about their joints. `Figures.cs` lays them out in a small texture, a column for each joint and a row for each moment, with a smooth curve through the poses. `figure.gdshader` reads it on the graphics card, so each person costs eight numbers a frame whatever they are doing, and one movement fades into the next. Both sets of figures move by the same poses.
+
+To take a newer kit or newer figures from the art folder, run `tools/sync_kit.sh <path to assets/v1/kit>`, `tools/sync_figures.sh <path to assets/v1/figures>` or `tools/sync_figures.sh <path to assets/v1/figures_v2>` and then open the project in Godot once, or run `godot --headless --path godot --import`.
 
 ## Run it from the code
 
@@ -94,7 +115,7 @@ You need [Godot 4.7.2 .NET](https://godotengine.org/download) and the [.NET 10 S
     godot --path .
     godot --path . -- --seed 2            another world; the same seed always gives the same world
     godot --path . -- --selftest          presses every control, reports, and exits with 0 if all is well
-    godot --path . -- --shots shots       saves 36 screenshots of set moments into a folder (add --only world, town, walk, build or work for one group)
+    godot --path . -- --shots shots       saves 47 screenshots of set moments into a folder (add --only world, town, walk, build, work or people for one group)
 
 The simulation alone, with no graphics, from this folder:
 
@@ -129,8 +150,8 @@ A year is 120 days: four seasons of 30.
 | `src/LivingWorld.Sim/Trades.cs` | Work and trade: what a pack holds, what trees and rocks give and when they come back, practice and levels, selling to and buying from a stallholder |
 | `godot/Gather.cs` | Every tree and rock as a thing that can be worked: felling, stumps, shrinking rocks, and trunks that stop the walker |
 | `godot/MainLabour.cs` | The F key: what is in reach, the strokes of the work, the two yards, the stall, paying for building pieces, saving the pack |
-| `godot/Figures.cs`, `godot/figure.gdshader` | The art thread's people and trolls, and how their limbs swing |
-| `godot/Crowd.cs` | Every person and troll in sight, drawn in a few batches each frame |
+| `godot/Figures.cs`, `godot/figure.gdshader` | The art thread's people and trolls, and the movements they are given |
+| `godot/Crowd.cs` | Every person and troll in sight, drawn in a batch for each kind of body: who wears what, what each is seen doing, and who is drawn round or plain |
 | `godot/Rig.cs` | Camera, sun and moon, rain and fog |
 | `godot/Hud.cs` | The panels round the edge of the screen |
 | `godot/ground.gdshader` | The whole land painted from position: moor, forest, fields, streets, roads, river |
@@ -155,6 +176,10 @@ A year is 120 days: four seasons of 30.
 - Stepping down with Tab puts you where the view from above was looking if that is more than 60 m from where you last stood. This stands in for travel while there is one small map: the real game has no fast travel.
 - The pack, coins, practice and the free-building switch are kept in `settler.json` beside `built.json`. Delete it to start as a newcomer.
 - What is built is kept in `built.json` in the game's own data folder. Delete that file to start with clear ground.
+- Who wears what is `DressOf` in `Crowd.cs`, and what each trade is seen doing at work is `WorkOf` beside it. The player wears the art's courier dress, which nobody in town has, so you can find yourself in a crowd (`Player.cs`).
+- A stride covers 1.9 m walking and 2.9 m running for a grown person (`WalkStride` and `RunStride` in `Crowd.cs`), and legs make at most 2.2 turns a second walking and 2.8 running. Faster than that, at the quicker paces, people slide: that is time hurrying, not them.
+- Stepping down into the town sets the pace to real pace (`Walk` in `Main.cs`).
+- Round figures are drawn within 130 m and for at most about 1,400 people (`RoundWithin` and `RoundAtMost` in `Crowd.cs`).
 
 ## Known simplifications
 
@@ -174,5 +199,7 @@ A year is 120 days: four seasons of 30.
 - Only the player gathers by hand. The simulated woodcutters and miners still make their goods as numbers, and do not fell the trees you see.
 - Trolls ignore the player, so the woods are safe to work even while the north bridge is held. That is exactly when timber sells best, which will need a danger to match.
 - Felled trees and worked rocks are remembered only until the game is closed. There is no saw to show yet, so sawing is done with empty hands.
+- The art has no movement for forking hay, kneading or serving, so farmers use the sawing movement and bakers and innkeepers the hammering one. Healers, merchants and guards stand at their work.
+- Tools are always in the hand: a farmer brings the fork to market. Children are grown figures made small. The oxen and carts on the road are still shapes made in code, though the art thread has an ox, a horse and their movements ready.
 - A sale acts on the simulation as it stands, which runs up to an hour ahead of what is drawn.
 - One player and no server. What is built by hand and what the player carries are saved; the town starts again on day 1 each time.

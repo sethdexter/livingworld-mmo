@@ -1,97 +1,254 @@
 using Godot;
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 namespace LivingWorld.View;
 
+/// <summary>The movements the art files give a body, in the order the figure shader numbers them.</summary>
+public enum Clip { Idle, Walk, Run, Carry, Chop, Mine, Hammer, Saw, Attack, Fall }
+
+/// <summary>What the player can take in the right hand. Everyone else holds what their trade gave them.</summary>
+public enum Tool { None, Axe, Pick, Hammer }
+
 /// <summary>One kind of person or troll, ready to be drawn many times.</summary>
-/// <param name="Shoulder">Where the right arm turns, in the figure's own space, facing +X.</param>
-/// <param name="Hand">Where the right hand is when the arm hangs down.</param>
-public sealed record Figure(ArrayMesh Mesh, ShaderMaterial Material, int Triangles, Vector3 Shoulder, Vector3 Hand);
+public sealed record Figure(ArrayMesh Mesh, ShaderMaterial Material, int Triangles, Moves Moves);
 
 /// <summary>
-/// The people and trolls from the art files in res://figures. Each has a body, a head, two arms and two legs and no
-/// skeleton. A figure is baked into one mesh facing +X in which every corner remembers which limb it belongs to,
-/// and the figure shader swings the limbs about their joints.
+/// Every movement of one family of bodies, people or trolls, as the art thread drew them in animations.json:
+/// eight poses to a movement, each a turn of the body, the head, the arms and the legs about their joints. They
+/// are laid out here in a small texture the figure shader reads: a column for each joint, a block of rows for
+/// each movement and a row for each moment in it, so that the graphics card can move a whole crowd.
+/// </summary>
+public sealed class Moves
+{
+    /// <summary>Moments stored for each movement: the eight poses, and three more worked out between each pair. The figure shader has the same number.</summary>
+    public const int Rows = 33;
+    static readonly int Clips = Enum.GetValues<Clip>().Length;
+    /// <summary>The whole figure's turn and its shift, then the six parts in the shader's order.</summary>
+    const int Columns = 2 + 6;
+    /// <summary>What to play for a movement the family has not been given: a troll has no run, so it walks.</summary>
+    static readonly Clip[] Else = { Clip.Idle, Clip.Idle, Clip.Walk, Clip.Walk, Clip.Attack, Clip.Attack, Clip.Attack, Clip.Attack, Clip.Idle, Clip.Idle };
+    /// <summary>
+    /// How far through a movement the blow lands, from the art thread's notes: the axe and the pick at the sixth
+    /// of nine poses, a weapon at four tenths. The hammer strikes twice a turn, and its first is at the fourth pose.
+    /// </summary>
+    static readonly float[] Lands = { 1, 1, 1, 1, 5 / 8f, 5 / 8f, 3 / 8f, 1, 0.4f, 1 };
+
+    public ImageTexture Texture { get; }
+    readonly float[] _length = new float[Clips];
+    readonly bool[] _loops = new bool[Clips];
+
+    /// <summary>How long the movement takes at its natural speed, in seconds.</summary>
+    public float Length(Clip clip) => _length[(int)clip];
+    /// <summary>True if the movement goes round and round, false if it is done once and its last pose held.</summary>
+    public bool Loops(Clip clip) => _loops[(int)clip];
+    /// <summary>How far through the movement the blow lands, from 0 to 1.</summary>
+    public static float HitAt(Clip clip) => Lands[(int)clip];
+
+    static readonly Dictionary<string, Moves> Families = new();
+
+    /// <summary>The movements of "human" or "troll".</summary>
+    public static Moves Of(string family)
+    {
+        if (Families.TryGetValue(family, out var known)) return known;
+        const string file = "res://figures_v2/animations.json";
+        if (!FileAccess.FileExists(file)) throw new InvalidOperationException($"The movements file {file} is missing.");
+        using var all = JsonDocument.Parse(FileAccess.GetFileAsString(file));
+        if (!all.RootElement.TryGetProperty("families", out var families) || !families.TryGetProperty(family, out var mine) || !mine.TryGetProperty("clips", out var clips))
+            throw new InvalidOperationException($"{file} has no movements for the family \"{family}\".");
+        return Families[family] = new Moves(family, clips);
+    }
+
+    Moves(string family, JsonElement clips)
+    {
+        // The art faces +Z and everyone in the view faces +X, so every turn is turned with it.
+        var face = new Quaternion(Vector3.Up, Mathf.Pi / 2);
+        var back = face.Inverse();
+        var image = Image.CreateEmpty(Columns, Clips * Rows, false, Image.Format.Rgbaf);
+        for (int c = 0; c < Clips; c++)
+        {
+            JsonElement clip = default;
+            var from = (Clip)c;
+            for (int tries = 0; !clips.TryGetProperty(from.ToString().ToLowerInvariant(), out clip); from = Else[(int)from])
+                if (++tries > Clips) throw new InvalidOperationException($"The movements of the family \"{family}\" have no {(Clip)c} and nothing to play in its place.");
+            _length[c] = (float)clip.GetProperty("length").GetDouble();
+            _loops[c] = clip.GetProperty("loop").GetBoolean();
+            var poses = clip.GetProperty("poses");
+            int count = poses.GetArrayLength();
+            if (count < 2) throw new InvalidOperationException($"The movement {from} of the family \"{family}\" has fewer than two poses.");
+
+            // Each pose as it is written: degrees about each joint, and metres for the whole figure's shift. A part not named has not turned.
+            var keys = new Vector3[count, Columns];
+            for (int k = 0; k < count; k++)
+                foreach (var entry in poses[k].EnumerateObject())
+                {
+                    if (entry.Name == "root")
+                    {
+                        if (entry.Value.TryGetProperty("rot", out var rot)) keys[k, 0] = Three(rot);
+                        if (entry.Value.TryGetProperty("pos", out var pos)) keys[k, 1] = Three(pos);
+                        continue;
+                    }
+                    int part = Array.IndexOf(Figures.Parts, entry.Name);
+                    if (part >= 0) keys[k, 2 + part] = Three(entry.Value);     // a part these bodies do not have is left alone
+                }
+
+            // A movement that goes round has its first pose again after its last. One that is done once ends on its last.
+            int spans = _loops[c] ? count : count - 1;
+            Vector3 Key(int k, int column) => keys[_loops[c] ? (k % count + count) % count : Math.Clamp(k, 0, count - 1), column];
+            var before = new Quaternion[Columns];
+            for (int r = 0; r < Rows; r++)
+            {
+                float at = r / (float)(Rows - 1) * spans;
+                int k = Math.Min((int)at, spans - 1);
+                float t = at - k;
+                for (int column = 0; column < Columns; column++)
+                {
+                    // A smooth curve through the poses, so that an arm slows as it turns back and does not jerk.
+                    var smooth = Curve(Key(k - 1, column), Key(k, column), Key(k + 1, column), Key(k + 2, column), t);
+                    if (column == 1)
+                    {
+                        var shift = face * smooth;
+                        image.SetPixel(column, c * Rows + r, new Color(shift.X, shift.Y, shift.Z, 0));
+                        continue;
+                    }
+                    var radians = new Vector3(Mathf.DegToRad(smooth.X), Mathf.DegToRad(smooth.Y), Mathf.DegToRad(smooth.Z));
+                    var turn = (face * new Quaternion(Basis.FromEuler(radians, EulerOrder.Yxz)) * back).Normalized();
+                    // The same turn can be written two ways round. Keeping to the one nearer the moment before lets the graphics card blend between rows.
+                    if (r > 0 && turn.Dot(before[column]) < 0) turn = -turn;
+                    before[column] = turn;
+                    image.SetPixel(column, c * Rows + r, new Color(turn.X, turn.Y, turn.Z, turn.W));
+                }
+            }
+        }
+        image.Convert(Image.Format.Rgbah);
+        Texture = ImageTexture.CreateFromImage(image);
+    }
+
+    static Vector3 Three(JsonElement list) => new((float)list[0].GetDouble(), (float)list[1].GetDouble(), (float)list[2].GetDouble());
+
+    /// <summary>A point on the smooth curve from b to c that also heeds the poses either side of them.</summary>
+    static Vector3 Curve(Vector3 a, Vector3 b, Vector3 c, Vector3 d, float t)
+    {
+        float t2 = t * t, t3 = t2 * t;
+        return 0.5f * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (3 * b - a - 3 * c + d) * t3);
+    }
+}
+
+/// <summary>
+/// The people and trolls from the art files. Each has a body, a head, two arms and two legs and no skeleton. A
+/// figure is baked into one mesh facing +X in which every corner remembers which part it belongs to, and the
+/// figure shader turns the parts about their joints. There are two sets: res://figures_v2, round and dressed by
+/// trade, for those near the camera, and the first, plainer set in res://figures for the crowd far off.
 /// </summary>
 public static class Figures
 {
     /// <summary>The order the figure shader numbers the parts in.</summary>
-    static readonly string[] Parts = { "body", "head", "arm_l", "arm_r", "leg_l", "leg_r" };
+    public static readonly string[] Parts = { "body", "head", "arm_l", "arm_r", "leg_l", "leg_r" };
+
+    /// <summary>The round figures drawn near the camera, and the plain ones drawn far off.</summary>
+    public const string Near = "figures_v2", Far = "figures";
 
     static Shader? _shader;
-    static Texture2D? _atlas;
+    static readonly Dictionary<string, Texture2D> Atlases = new();
 
+    /// <param name="set">The folder the figure is in: <see cref="Near"/> or <see cref="Far"/>.</param>
     /// <param name="clothGain">Clothes are painted grey and take each person's colour; this brightens them.</param>
-    public static Figure Load(string name, float clothGain)
+    /// <param name="dyeAll">True for a body that takes its colour all over, as a troll's hide does.</param>
+    /// <param name="borrowed">Tools from other figures' hands, each shown only while it is the one held.</param>
+    public static Figure Load(string set, string name, float clothGain, bool dyeAll = false, params (string From, Tool Tool)[] borrowed)
     {
         _shader ??= GD.Load<Shader>("res://figure.gdshader");
-        _atlas ??= GD.Load<Texture2D>("res://figures/figures_atlas.png") ?? throw new InvalidOperationException("The figures' texture is missing.");
-        string file = $"res://figures/figure_{name}.gltf";
-        var scene = GD.Load<PackedScene>(file) ?? throw new InvalidOperationException($"The figure file {file} is missing.");
-        var root = scene.Instantiate();
-        try
+        if (!Atlases.TryGetValue(set, out var atlas))
+            Atlases[set] = atlas = GD.Load<Texture2D>($"res://{set}/figures_atlas.png") ?? throw new InvalidOperationException($"The texture of the figures in {set} is missing.");
+        var moves = Moves.Of(name.StartsWith("troll", StringComparison.Ordinal) ? "troll" : "human");
+        var face = new Transform3D(new Basis(Vector3.Up, Mathf.Pi / 2), Vector3.Zero);      // the art faces +Z, everyone in the view faces +X
+        var pivots = new Vector3[Parts.Length];
+        List<Vector3> corners = new(), normals = new();
+        List<Vector2> uv = new(), tags = new();
+        var index = new List<int>();
+
+        Transform3D arm = Take(name, null, 0, Transform3D.Identity);
+        foreach (var (from, tool) in borrowed) Take(from, "tool_r", (int)tool, arm);
+
+        var built = new Godot.Collections.Array();
+        built.Resize((int)Mesh.ArrayType.Max);
+        built[(int)Mesh.ArrayType.Vertex] = corners.ToArray();
+        built[(int)Mesh.ArrayType.Normal] = normals.ToArray();
+        built[(int)Mesh.ArrayType.TexUV] = uv.ToArray();
+        built[(int)Mesh.ArrayType.TexUV2] = tags.ToArray();
+        built[(int)Mesh.ArrayType.Index] = index.ToArray();
+        var mesh = new ArrayMesh();
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, built);
+        var material = new ShaderMaterial { Shader = _shader };
+        material.SetShaderParameter("atlas", atlas);
+        material.SetShaderParameter("clips", moves.Texture);
+        material.SetShaderParameter("pivot", pivots);
+        material.SetShaderParameter("cloth_gain", clothGain);
+        material.SetShaderParameter("dye_all", dyeAll ? 1f : 0f);
+        return new Figure(mesh, material, index.Count / 3, moves);
+
+        // Adds a figure file's parts to the mesh: all of them, or only the one called <paramref name="only"/>, hung on
+        // this figure's own right arm. Returns where the file's right arm is, in the art's own space.
+        Transform3D Take(string figure, string? only, int shownWhen, Transform3D ownArm)
         {
-            var found = new List<(MeshInstance3D Node, Transform3D Xf)>();
-            Kit.Shape.Meshes(root, Transform3D.Identity, found);
-            if (found.Count == 0) throw new InvalidOperationException($"The figure file {file} has no mesh in it.");
-            var face = new Transform3D(new Basis(Vector3.Up, Mathf.Pi / 2), Vector3.Zero);      // the art faces +Z, everyone in the view faces +X
-            var pivots = new Vector3[Parts.Length];
-            float handAt = float.MaxValue;
-            List<Vector3> corners = new(), normals = new();
-            List<Vector2> uv = new(), limb = new();
-            var index = new List<int>();
-            foreach (var (node, xf) in found)
+            string file = $"res://{set}/figure_{figure}.gltf";
+            var scene = GD.Load<PackedScene>(file) ?? throw new InvalidOperationException($"The figure file {file} is missing.");
+            var root = scene.Instantiate();
+            try
             {
-                // A tool or a club belongs to the hand that holds it.
-                int part = -1;
-                for (Node? n = node; n != null && part < 0; n = n.GetParent()) part = Array.IndexOf(Parts, n.Name.ToString());
-                if (part < 0) throw new InvalidOperationException($"{file} has a part called {node.Name}, which is neither a body, a head, an arm nor a leg.");
-                if (node.Name.ToString() == Parts[part]) pivots[part] = face * xf.Origin;
-                var to = face * xf;
-                var square = to.Basis.Inverse().Transposed();       // keeps normals square to their faces if a part is stretched
-                bool mirrored = to.Basis.Determinant() < 0;
-                for (int s = 0; s < node.Mesh.GetSurfaceCount(); s++)
+                var found = new List<(MeshInstance3D Node, Transform3D Xf)>();
+                Kit.Shape.Meshes(root, Transform3D.Identity, found);
+                if (found.Count == 0) throw new InvalidOperationException($"The figure file {file} has no mesh in it.");
+                var theirArm = Transform3D.Identity;
+                foreach (var (node, xf) in found) if (node.Name.ToString() == "arm_r") theirArm = xf;
+                bool any = false;
+                foreach (var (node, xf) in found)
                 {
-                    var arrays = node.Mesh.SurfaceGetArrays(s);
-                    var v = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-                    var n = arrays[(int)Mesh.ArrayType.Normal].AsVector3Array();
-                    var t = arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
-                    var c = arrays[(int)Mesh.ArrayType.Color].VariantType == Variant.Type.Nil ? Array.Empty<Color>() : arrays[(int)Mesh.ArrayType.Color].AsColorArray();
-                    if (n.Length != v.Length || t.Length != v.Length) throw new InvalidOperationException($"{file} lacks normals or texture coordinates.");
-                    int first = corners.Count;
-                    for (int i = 0; i < v.Length; i++)
+                    string called = node.Name.ToString();
+                    if (only != null && called != only) continue;
+                    any = true;
+                    // A tool or a club belongs to the hand that holds it, and a load to the back that bears it.
+                    int part = -1;
+                    for (Node? n = node; n != null && part < 0; n = n.GetParent()) part = Array.IndexOf(Parts, n.Name.ToString());
+                    if (part < 0) throw new InvalidOperationException($"{file} has a part called {called}, which is neither a body, a head, an arm nor a leg.");
+                    var place = only == null ? xf : ownArm * theirArm.AffineInverse() * xf;
+                    if (only == null && called == Parts[part]) pivots[part] = face * place.Origin;
+                    // A load on the back is put down when there is nothing to carry.
+                    int when = only == null && called == "load" ? 1 : shownWhen;
+                    var to = face * place;
+                    var square = to.Basis.Inverse().Transposed();       // keeps normals square to their faces if a part is stretched
+                    bool mirrored = to.Basis.Determinant() < 0;
+                    for (int s = 0; s < node.Mesh.GetSurfaceCount(); s++)
                     {
-                        if (node.Name.ToString() == "arm_r") handAt = Mathf.Min(handAt, (to * v[i]).Y);
-                        corners.Add(to * v[i]);
-                        normals.Add((square * n[i]).Normalized());
-                        uv.Add(t[i]);
-                        limb.Add(new Vector2(part, i < c.Length ? c[i].R : 0));     // white marks cloth that takes the person's own colour
-                    }
-                    var order = arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
-                    for (int i = 0; i + 2 < order.Length; i += 3)
-                    {
-                        index.Add(first + order[i]);
-                        index.Add(first + order[mirrored ? i + 2 : i + 1]);
-                        index.Add(first + order[mirrored ? i + 1 : i + 2]);
+                        var arrays = node.Mesh.SurfaceGetArrays(s);
+                        var v = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
+                        var n = arrays[(int)Mesh.ArrayType.Normal].AsVector3Array();
+                        var t = arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
+                        var c = arrays[(int)Mesh.ArrayType.Color].VariantType == Variant.Type.Nil ? Array.Empty<Color>() : arrays[(int)Mesh.ArrayType.Color].AsColorArray();
+                        if (n.Length != v.Length || t.Length != v.Length) throw new InvalidOperationException($"{file} lacks normals or texture coordinates.");
+                        int first = corners.Count;
+                        for (int i = 0; i < v.Length; i++)
+                        {
+                            corners.Add(to * v[i]);
+                            normals.Add((square * n[i]).Normalized());
+                            uv.Add(t[i]);
+                            // The art marks cloth that takes the wearer's own colour in red (in white in the first set), and the town's livery in green.
+                            bool marked = i < c.Length, livery = marked && c[i].G > 0.5f && c[i].B < 0.5f, cloth = marked && c[i].R > 0.5f && !livery;
+                            tags.Add(new Vector2(part + 8 * when, (cloth ? 1 : 0) + (livery ? 2 : 0)));
+                        }
+                        var order = arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
+                        for (int i = 0; i + 2 < order.Length; i += 3)
+                        {
+                            index.Add(first + order[i]);
+                            index.Add(first + order[mirrored ? i + 2 : i + 1]);
+                            index.Add(first + order[mirrored ? i + 1 : i + 2]);
+                        }
                     }
                 }
+                if (!any) throw new InvalidOperationException($"{file} has no part called {only}.");
+                return theirArm;
             }
-            var built = new Godot.Collections.Array();
-            built.Resize((int)Mesh.ArrayType.Max);
-            built[(int)Mesh.ArrayType.Vertex] = corners.ToArray();
-            built[(int)Mesh.ArrayType.Normal] = normals.ToArray();
-            built[(int)Mesh.ArrayType.TexUV] = uv.ToArray();
-            built[(int)Mesh.ArrayType.TexUV2] = limb.ToArray();
-            built[(int)Mesh.ArrayType.Index] = index.ToArray();
-            var mesh = new ArrayMesh();
-            mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, built);
-            var material = new ShaderMaterial { Shader = _shader };
-            material.SetShaderParameter("atlas", _atlas);
-            material.SetShaderParameter("pivot", pivots);
-            material.SetShaderParameter("cloth_gain", clothGain);
-            var shoulder = pivots[3];
-            return new Figure(mesh, material, index.Count / 3, shoulder, handAt == float.MaxValue ? shoulder + new Vector3(0, -0.55f, 0) : new Vector3(shoulder.X, handAt + 0.06f, shoulder.Z));
+            finally { root.Free(); }
         }
-        finally { root.Free(); }
     }
 }

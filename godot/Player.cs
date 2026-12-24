@@ -20,8 +20,19 @@ public partial class Player : CharacterBody3D
 
     MultiMesh _body = null!;
     readonly float[] _buffer = new float[20];
-    float _stride, _facing, _moving, _fall;
+    float _facing, _fall;
     Vector3 _start;
+
+    Moves _moves = null!;
+    /// <summary>The movement in hand and how far through it, and the one just left, which fades out over a moment.</summary>
+    Clip _clip = Clip.Idle, _was = Clip.Idle;
+    float _phase, _wasPhase, _fade;
+    Clip? _work;
+    float _workPhase;
+    /// <summary>How long one movement takes to give way to the next, in seconds.</summary>
+    const float FadeSeconds = 0.16f;
+    /// <summary>What is in the right hand.</summary>
+    public Tool Held;
 
     /// <summary>A place to walk to, set by a click. Cleared on arrival, when a key is pressed, or when something is in the way.</summary>
     public Vector3? Goal
@@ -39,28 +50,19 @@ public partial class Player : CharacterBody3D
     public Vector3 Shown => GlobalPosition + new Vector3(0, _lift, 0);
     float _lift;
     public bool OnGround { get; private set; } = true;
-    /// <summary>How far the right arm is raised, in radians, while working at something.</summary>
-    public float ArmRaised;
 
-    MultiMesh _tool = null!;
-    MultiMeshInstance3D _toolAt = null!;
-    readonly float[] _toolBuffer = new float[20];
-    Vector3 _shoulder, _hand;
+    /// <summary>Shows the player at their work: which movement, and how far through it from 0 to 1. Call every frame while the work lasts.</summary>
+    public void Work(Clip clip, float phase) { _work = clip; _workPhase = phase; }
 
-    /// <summary>Puts a tool from the building kit in the right hand, or takes it away. Its grip is at its origin and its handle runs along +Z.</summary>
-    public void Hold(Mesh? tool)
-    {
-        if (tool != null && _tool.Mesh != tool) _tool.Mesh = tool;
-        _toolAt.Visible = tool != null;
-        Pose(1);
-    }
+    /// <summary>Back to standing and walking.</summary>
+    public void Rest() => _work = null;
 
     /// <summary>Turns to face a spot at once: something about to be worked on.</summary>
     public void Face(Vector3 spot)
     {
         var to = spot - GlobalPosition;
         if (to.X * to.X + to.Z * to.Z > 0.0001f) _facing = Mathf.Atan2(-to.Z, to.X);
-        Pose(1);
+        Pose();
     }
 
     public override void _Ready()
@@ -74,15 +76,13 @@ public partial class Player : CharacterBody3D
             Shape = new CylinderShape3D { Radius = Radius, Height = Height - StepHeight },
             Position = new Vector3(0, StepHeight + (Height - StepHeight) / 2, 0),
         });
-        var figure = Figures.Load("townsman", Crowd.ClothGain);
+        // A traveller's dress that nobody in town wears, with a woodcutter's axe, a miner's pick and a builder's hammer to take in hand.
+        var figure = Figures.Load(Figures.Near, "courier", Crowd.ClothGain, false, ("woodcutter", Tool.Axe), ("miner", Tool.Pick), ("builder", Tool.Hammer));
+        _moves = figure.Moves;
         _body = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = figure.Mesh, InstanceCount = 1 };
-        AddChild(new MultiMeshInstance3D { Multimesh = _body, MaterialOverride = figure.Material, ExtraCullMargin = 2 });
-        _shoulder = figure.Shoulder; _hand = figure.Hand;
-        _tool = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, InstanceCount = 1 };
-        _toolAt = new MultiMeshInstance3D { Multimesh = _tool, ExtraCullMargin = 3, Visible = false };
-        AddChild(_toolAt);
+        AddChild(new MultiMeshInstance3D { Multimesh = _body, MaterialOverride = figure.Material, ExtraCullMargin = 3 });
         _start = GlobalPosition;
-        Pose(0);
+        Pose();
     }
 
     /// <summary>Puts the player somewhere at once.</summary>
@@ -91,7 +91,7 @@ public partial class Player : CharacterBody3D
         GlobalPosition = feet; Velocity = Vector3.Zero;
         _fall = 0; _lift = 0; _facing = facing; Goal = null;
         _hold = 3;      // long enough for the floors here to become solid
-        Pose(0);
+        Pose();
     }
     int _hold;
 
@@ -99,7 +99,7 @@ public partial class Player : CharacterBody3D
     /// <param name="wish">Which way the keys point, on the flat, up to 1 long. Nothing held walks on toward the goal, if there is one.</param>
     public void Step(float delta, Vector3 wish, bool run)
     {
-        if (_hold > 0) { _hold--; return; }
+        if (_hold > 0) { _hold--; Animate(0, Clip.Idle, 0); return; }
         delta = Mathf.Min(delta, 0.25f);        // after a long hitch, walk on from here rather than leap
         float speed = run ? RunSpeed : WalkSpeed;
         if (wish.LengthSquared() > 0.001f) Goal = null;
@@ -137,10 +137,31 @@ public partial class Player : CharacterBody3D
         moved.Y = 0;
         float went = moved.Length();
         bool going = went > 0.3f * delta && wish.LengthSquared() > 0.01f;
-        _moving = Mathf.MoveToward(_moving, going ? 1 : 0, delta * 7);
-        _stride = (_stride + went * (run ? 2.3f : 3.1f)) % Mathf.Tau;
         if (going) _facing = Mathf.LerpAngle(_facing, Mathf.Atan2(-wish.Z, wish.X), 1 - Mathf.Exp(-14 * delta));
-        Pose(run && going ? 1.3f : 1);
+        Animate(delta, going ? run ? Clip.Run : Clip.Walk : Clip.Idle, went);
+    }
+
+    /// <summary>Carries the body's movement on by one frame: the work in hand if there is any, or else standing, walking or running.</summary>
+    /// <param name="went">How far the feet went over the ground this frame, in metres.</param>
+    void Animate(float delta, Clip gait, float went)
+    {
+        var now = _work ?? gait;
+        if (now != _clip)
+        {
+            bool inStep = (now is Clip.Walk or Clip.Run) && (_clip is Clip.Walk or Clip.Run);       // a walk breaks into a run without missing a step
+            _was = _clip; _wasPhase = _phase; _fade = 1;
+            _clip = now;
+            if (!inStep) _phase = 0;
+        }
+        _fade = Mathf.MoveToward(_fade, 0, delta / FadeSeconds);
+        _phase = _clip switch
+        {
+            Clip.Walk => (_phase + went / Crowd.WalkStride) % 1,        // the legs keep step with the ground
+            Clip.Run => (_phase + went / Crowd.RunStride) % 1,
+            Clip.Idle => (_phase + delta / _moves.Length(Clip.Idle)) % 1,
+            _ => _workPhase,
+        };
+        Pose();
     }
 
     /// <summary>The height the feet should be at: on whatever is under them, or falling if nothing is.</summary>
@@ -176,34 +197,16 @@ public partial class Player : CharacterBody3D
         return hit.Count > 0 ? hit["position"].AsVector3().Y : float.MinValue;
     }
 
-    void Pose(float reach)
+    void Pose()
     {
-        float hop = Mathf.Abs(Mathf.Cos(_stride)) * 0.05f * _moving;
-        var m = new Basis(Vector3.Up, _facing) * new Basis(Vector3.Back, -0.06f * _moving * reach);
+        var m = new Basis(Vector3.Up, _facing);
         var b = _buffer;
         b[0] = m.X.X; b[1] = m.Y.X; b[2] = m.Z.X; b[3] = 0;
-        b[4] = m.X.Y; b[5] = m.Y.Y; b[6] = m.Z.Y; b[7] = hop + _lift;
+        b[4] = m.X.Y; b[5] = m.Y.Y; b[6] = m.Z.Y; b[7] = _lift;
         b[8] = m.X.Z; b[9] = m.Y.Z; b[10] = m.Z.Z; b[11] = 0;
         b[12] = Clothes.R; b[13] = Clothes.G; b[14] = Clothes.B; b[15] = 1;
-        b[16] = _stride; b[17] = _moving * reach; b[18] = ArmRaised; b[19] = 0;
+        var move = Crowd.Moving(_clip, _phase, (int)Held, _was, _wasPhase, _fade);
+        b[16] = move.X; b[17] = move.Y; b[18] = move.Z; b[19] = move.W;
         _body.Buffer = b;
-        if (_toolAt is not { Visible: true }) return;
-
-        // The tool goes where the figure shader swings the right hand to. Its handle stands square to the arm, so
-        // that an arm raised overhead carries the head of an axe back over the shoulder and brings it down in front.
-        float swing = 0.55f * Mathf.Sin(_stride) * _moving * reach + ArmRaised, c = Mathf.Cos(swing), s = Mathf.Sin(swing);
-        var arm = _hand - _shoulder;
-        var hand = _shoulder + new Vector3(arm.X * c - arm.Y * s, arm.X * s + arm.Y * c, arm.Z);
-        var along = (hand - _shoulder).Normalized();                // the kit's tools have their working edge along +Y
-        var handle = new Vector3(-along.Y, along.X, 0);             // and their handle along +Z
-        var tool = m * new Basis(along.Cross(handle), along, handle);
-        var at = m * hand;
-        var t = _toolBuffer;
-        t[0] = tool.X.X; t[1] = tool.Y.X; t[2] = tool.Z.X; t[3] = at.X;
-        t[4] = tool.X.Y; t[5] = tool.Y.Y; t[6] = tool.Z.Y; t[7] = at.Y + hop + _lift;
-        t[8] = tool.X.Z; t[9] = tool.Y.Z; t[10] = tool.Z.Z; t[11] = at.Z;
-        t[12] = 0; t[13] = 33; t[14] = Kit.AllBuilt; t[15] = 2;       // a kit piece on its own: no building to lean with, nothing cut away, no lit windows
-        t[16] = 0; t[17] = 0; t[18] = 0; t[19] = 0;
-        _tool.Buffer = t;
     }
 }

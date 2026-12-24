@@ -29,7 +29,7 @@ public partial class Crowd : Node3D
             parent.AddChild(new MultiMeshInstance3D { Multimesh = _mm, MaterialOverride = material, CustomAabb = everywhere });
         }
 
-        /// <param name="move">Where they are in their stride, how long it is, and how far the right and left arms are raised.</param>
+        /// <param name="move">What they are doing, as <see cref="Moving"/> writes it for the figure shader.</param>
         public void Put(in Basis m, Vector3 at, Color tint, Vector4 move = default)
         {
             if (Count >= _room) System.Array.Resize(ref _buffer, (_room *= 2) * Stride);     // a bigger crowd than this batch has held before
@@ -57,9 +57,45 @@ public partial class Crowd : Node3D
         }
     }
 
-    Kind _men = null!, _women = null!, _workers = null!, _guards = null!, _trolls = null!, _warriors = null!, _carts = null!;
-    Kind[] _kinds = System.Array.Empty<Kind>();
+    /// <summary>
+    /// What someone wears. Nobody has a name over their head, so the clothes and the tool in the hand have to say
+    /// what a person does. The order is the order of <see cref="Wears"/>.
+    /// </summary>
+    enum Dress { Townsman, Townswoman, Militia, Guard, Builder, Smith, Baker, Innkeeper, Healer, Merchant, Farmer, Farmwife, Woodcutter, Miner, Troll, TrollWarrior }
+
+    /// <summary>For each dress: the round figure drawn near the camera, and the plainer one of the first set drawn far off.</summary>
+    static readonly (string Near, string Far)[] Wears =
+    {
+        ("townsman", "townsman"), ("townswoman", "townswoman"), ("guard", "guard"), ("guard_livery", "guard"), ("builder", "builder"), ("smith", "builder"),
+        ("baker", "townsman"), ("innkeeper", "townswoman"), ("healer", "townsman"), ("merchant", "townsman"), ("farmer", "townsman"), ("farmwife", "townswoman"),
+        ("woodcutter", "builder"), ("miner", "builder"), ("troll", "troll"), ("troll_warrior", "troll_warrior"),
+    };
+
+    Kind[] _near = System.Array.Empty<Kind>(), _far = System.Array.Empty<Kind>();
+    Kind _carts = null!;
+    readonly List<Kind> _kinds = new();
+    Moves _people = null!, _trolls = null!;
     MeshInstance3D _ring = null!;
+
+    /// <summary>
+    /// How far from the camera people are drawn as the round figures, in metres, and how many of them at most.
+    /// Further off, or beyond that number, they are the plain figures, which have a quarter of the triangles.
+    /// </summary>
+    const float RoundWithin = 130;
+    const int RoundAtMost = 1400;
+    float _roundWithin = RoundWithin;
+    /// <summary>How many people were drawn as round figures last frame.</summary>
+    public int RoundCount { get; private set; }
+
+    /// <summary>How long a movement takes to give way to the next, in seconds: someone stopping, or taking up their work.</summary>
+    const float Ease = 0.25f;
+
+    /// <summary>
+    /// How far one turn of a stride carries a grown body, in metres, and the most turns a second the legs will make.
+    /// The player's own stride uses the same lengths, so the player and the townsfolk walk alike.
+    /// </summary>
+    public const float WalkStride = 1.9f, RunStride = 2.9f;
+    const double TrollStride = 1.7, PorterStride = 1.2, WalkTurns = 2.2, RunTurns = 2.8;
 
     /// <summary>Who was drawn last frame and where, for picking someone with the mouse.</summary>
     public readonly List<int> SeenIds = new();
@@ -79,15 +115,24 @@ public partial class Crowd : Node3D
     public override void _Ready()
     {
         var scenery = GetParent().GetNode<Scenery>("Scenery");
-        Kind People(string name, float clothGain, int room) { var figure = Figures.Load(name, clothGain); return new Kind(this, figure.Mesh, figure.Material, room); }
-        _men = People("townsman", ClothGain, 4096);
-        _women = People("townswoman", ClothGain, 4096);
-        _workers = People("builder", ClothGain, 2048);
-        _guards = People("guard", ClothGain, 512);
-        _trolls = People("troll", 1, 512);
-        _warriors = People("troll_warrior", 1, 512);
-        _carts = new Kind(this, Cart(), scenery.Solid(0.85f), 256);
-        _kinds = new[] { _men, _women, _workers, _guards, _trolls, _warriors, _carts };
+        _people = Moves.Of("human"); _trolls = Moves.Of("troll");
+        // One batch for each kind of body. Several dresses share a plain figure far off, and so share its batch.
+        var plain = new Dictionary<string, Kind>();
+        _near = new Kind[Wears.Length]; _far = new Kind[Wears.Length];
+        for (int i = 0; i < Wears.Length; i++)
+        {
+            bool troll = IsTroll((Dress)i);
+            var (near, far) = Wears[i];
+            var round = Figures.Load(Figures.Near, near, troll ? 1 : ClothGain, troll);
+            _kinds.Add(_near[i] = new Kind(this, round.Mesh, round.Material, 256));
+            if (!plain.TryGetValue(far, out var batch))
+            {
+                var figure = Figures.Load(Figures.Far, far, troll ? 1 : ClothGain);
+                _kinds.Add(plain[far] = batch = new Kind(this, figure.Mesh, figure.Material, troll || far == "guard" ? 512 : 4096));
+            }
+            _far[i] = batch;
+        }
+        _kinds.Add(_carts = new Kind(this, Cart(), scenery.Solid(0.85f), 256));
 
         _ring = new MeshInstance3D
         {
@@ -121,48 +166,76 @@ public partial class Crowd : Node3D
         return b.Build();
     }
 
-    static Basis Stand(float facing, float scale, float lean)
+    static Basis Stand(float facing, float scale)
     {
         var b = new Basis(Vector3.Up, facing);
-        if (lean != 0) b *= new Basis(Vector3.Back, -lean);
         return new Basis(b.X * scale, b.Y * scale, b.Z * scale);
     }
 
-    static Basis Lying(float facing, float scale)
-    {
-        float c = Mathf.Cos(facing) * scale, s = Mathf.Sin(facing) * scale;
-        return new Basis(new Vector3(0, scale, 0), new Vector3(-c, 0, s), new Vector3(s, 0, c));
-    }
+    static bool IsTroll(Dress dress) => dress is Dress.Troll or Dress.TrollWarrior;
 
-    Kind KindOf(Look look, Job job, uint h, out float scale, out Color tint)
+    /// <summary>
+    /// What a person wears, from what they do. Those called out to fight who have no tool of their trade to
+    /// swing take a spear and a kettle hat; a woodcutter comes with the axe.
+    /// </summary>
+    static Dress DressOf(Look look, Job job, uint h, bool fights)
     {
+        bool woman = (h >> 9 & 1) != 0;
         switch (look)
         {
-            case Look.Guard: scale = 1.03f; tint = Livery[h % 3]; return _guards;
-            case Look.Troll: scale = 0.9f + (h >> 4 & 15) / 60f; tint = TrollSkins[h % 4]; return _trolls;
-            case Look.TrollWarrior: scale = 1f + (h >> 4 & 15) / 50f; tint = TrollSkins[h % 4]; return _warriors;
-            case Look.Carter: scale = 1; tint = Plain[h % 3]; return _carts;
-            case Look.Child: scale = 0.62f; tint = Cloth[h % Cloth.Length]; return (h >> 9 & 1) == 0 ? _men : _women;
-            default:
-                scale = 0.94f + (h >> 4 & 15) / 120f; tint = Cloth[h % Cloth.Length];
-                // Those who work with their hands carry a tool and wear an apron.
-                if (job is Job.Builder or Job.Smith or Job.Woodcutter or Job.Miner) return _workers;
-                return (h >> 9 & 1) == 0 ? _men : _women;
+            case Look.Guard: return Dress.Guard;
+            case Look.Troll: return Dress.Troll;
+            case Look.TrollWarrior: return Dress.TrollWarrior;
+            case Look.Child: return woman ? Dress.Townswoman : Dress.Townsman;
         }
+        switch (job)
+        {
+            case Job.Woodcutter: return Dress.Woodcutter;
+            case Job.Miner: return Dress.Miner;
+            case Job.Smith: return Dress.Smith;
+            case Job.Builder: return Dress.Builder;
+            case Job.Healer: return Dress.Healer;
+            case Job.Farmer when !woman: return Dress.Farmer;
+        }
+        if (fights) return Dress.Militia;
+        return job switch
+        {
+            Job.Farmer => Dress.Farmwife,
+            Job.Baker => Dress.Baker,
+            Job.Innkeeper => Dress.Innkeeper,
+            Job.Carter => Dress.Merchant,       // at home between journeys, the carter is the town's merchant
+            _ => woman ? Dress.Townswoman : Dress.Townsman,
+        };
     }
 
-    bool IsTroll(Kind kind) => kind == _trolls || kind == _warriors;
+    /// <summary>What someone at their work is seen to do, if their trade has a movement for it.</summary>
+    static Clip? WorkOf(Dress dress) => dress switch
+    {
+        Dress.Woodcutter => Clip.Chop,
+        Dress.Miner => Clip.Mine,
+        Dress.Smith or Dress.Builder or Dress.Baker or Dress.Innkeeper => Clip.Hammer,      // at a bench: an anvil, a wall, a trough of dough
+        Dress.Farmer or Dress.Farmwife => Clip.Saw,                                         // push and pull: a fork or a hoe in the field
+        _ => null,
+    };
 
     /// <summary>People are drawn larger from far off so they can still be seen. Trolls are big already, so they grow half as much.</summary>
-    float Grown(Kind kind, float grow) => IsTroll(kind) ? 1 + (grow - 1) * 0.5f : grow;
+    static float Grown(Dress dress, float grow) => IsTroll(dress) ? 1 + (grow - 1) * 0.5f : grow;
+
+    /// <summary>The numbers the figure shader wants: a movement and how far through it, what is held, and a second movement mixed in.</summary>
+    /// <param name="mixed">How much of the second movement shows, from 0 to 1.</param>
+    public static Vector4 Moving(Clip clip, float phase, int held = 0, Clip other = Clip.Idle, float otherPhase = 0, float mixed = 0) =>
+        new((int)clip + 16 * held, phase, (int)other + 16 * Mathf.RoundToInt(31 * Mathf.Clamp(mixed, 0, 1)), otherPhase);
 
     /// <summary>Draws one moment: <paramref name="part"/> of the way through the frame's hour.</summary>
-    public void Draw(Frame frame, double part, double time, float grow, int follow)
+    /// <param name="eye">Where the camera is: those near it are drawn as the round figures.</param>
+    /// <param name="hourSeconds">How long an hour of the world takes to play, in seconds.</param>
+    public void Draw(Frame frame, double part, double time, float grow, int follow, Vector3 eye, double hourSeconds)
     {
         foreach (var batch in _kinds) batch.Count = 0;
         SeenIds.Clear(); SeenAt.Clear();
         FollowAt = null; FollowIndoors = false;
-        float tm = (float)time;
+        float tm = (float)time, within = _roundWithin * _roundWithin;
+        int round = 0;
         var walkers = frame.Walkers;
         for (int i = 0; i < frame.Count; i++)
         {
@@ -171,49 +244,84 @@ public partial class Crowd : Node3D
             var at = Main.V(where, 0.02f);
             if (w.Id == follow) { FollowAt = at; FollowIndoors = !seen; }
             if (!seen) continue;
+            SeenIds.Add(w.Id); SeenAt.Add(at);
+            uint h = Pal.Hash((uint)w.Id);
+            if (w.Look == Look.Carter)
+            {
+                _carts.Put(Stand((float)facing, grow), at, Plain[h % 3]);
+                continue;
+            }
 
-            var kind = KindOf(w.Look, w.Job, Pal.Hash((uint)w.Id), out float scale, out var tint);
-            scale *= Grown(kind, grow);
-            // Everyone is at their own point in their stride. Kept within one turn, so it stays exact however long the game runs.
-            double offset = w.Id * 1.618 % Mathf.Tau;
-            float Turn(double rate) => (float)((time * rate + offset) % Mathf.Tau);
-            float phase = (float)offset, face = (float)facing;
-            if (part >= w.FallsAt) kind.Put(Lying(face + phase, scale), at + new Vector3(0, 0.22f * scale, 0), tint);
+            var dress = DressOf(w.Look, w.Job, h, w.Fights);
+            bool troll = IsTroll(dress), near = at.DistanceSquaredTo(eye) < within && round < RoundAtMost * 2;
+            if (near) round++;
+            var kind = near ? _near[(int)dress] : _far[(int)dress];
+            var moves = troll ? _trolls : _people;
+            float size = dress switch
+            {
+                Dress.Guard => 1.03f,
+                Dress.Troll => 0.9f + (h >> 4 & 15) / 60f,
+                Dress.TrollWarrior => 1f + (h >> 4 & 15) / 50f,
+                _ => w.Look == Look.Child ? 0.62f : 0.94f + (h >> 4 & 15) / 120f,
+            };
+            float scale = size * Grown(dress, grow);
+            // The round guard wears the town's colour over clothes of their own; the plain one is the town's colour all over.
+            var tint = troll ? TrollSkins[h % 4] : dress == Dress.Guard && !near ? Livery[h % 3] : Cloth[h % Cloth.Length];
+            // Half the trolls who are not warriors are porters, with a load on the back.
+            int held = dress == Dress.Troll && (h >> 6 & 1) != 0 ? 1 : 0;
+
+            // Everyone is at their own point in whatever they do. Kept within one turn, so it stays exact however long the game runs.
+            double own = w.Id * 0.618034 % 1;
+            float Loop(Clip clip, float rest = 0) => (float)((time / (moves.Length(clip) + rest) + own) % 1);
+            // A movement done once, then a breath, then again.
+            float Again(Clip clip, float rest) => Mathf.Min(1, Loop(clip, rest) * (moves.Length(clip) + rest) / moves.Length(clip));
+
+            Vector4 move;
+            if (part >= w.FallsAt) move = Moving(Clip.Fall, (float)System.Math.Min(1, (part - w.FallsAt) * hourSeconds / moves.Length(Clip.Fall)), held);
+            else if (moving)
+            {
+                // The feet keep step with the ground: so many metres to a turn of the stride, for legs of this length.
+                // Those in a hurry run, as do those called to a fight. When the hours fly by and people cover the
+                // ground faster than legs can go, the legs go as fast as they can and the rest is the hurry of time.
+                double span = w.Stop - w.Start, gone = span > 0 ? (part - w.Start) / span : 0;
+                double metres = w.Metres0 + (w.Metres1 - w.Metres0) * gone, speed = span > 0 ? (w.Metres1 - w.Metres0) / (span * hourSeconds) : 0;
+                var (gait, stride, most) = held != 0 ? (Clip.Carry, PorterStride, 0.9) : troll ? (Clip.Walk, TrollStride, 1.0) : (Clip.Walk, WalkStride, WalkTurns);
+                if (!troll && (w.Fights || speed > stride * size * most)) (gait, stride, most) = (Clip.Run, RunStride, RunTurns);
+                stride *= size;
+                float phase = (float)(((speed > stride * most ? time * most : metres / stride) + own) % 1);
+                // Setting off and coming to a stop, the stride fades in and out. Someone on the move from one hour into the next keeps their stride.
+                double since = w.Start > 0 ? part - w.Start : 1, left = w.Stop < 1 ? w.Stop - part : 1;
+                float eased = (float)(System.Math.Min(since, left) * hourSeconds / Ease);
+                move = Moving(gait, phase, held, Clip.Idle, Loop(Clip.Idle), 1 - eased);
+            }
             else
             {
-                float lean = 0, hop = 0;
-                var move = new Vector4(0, 0, 0, 0);
-                if (kind == _carts) { }
-                else if (moving)
-                {
-                    float stride = Turn(IsTroll(kind) ? 5.5 : 8);
-                    hop = Mathf.Abs(Mathf.Cos(stride)) * 0.05f * scale; lean = 0.05f;
-                    move = new Vector4(stride, 1, 0, 0);
-                }
-                else if (w.Fights && part >= w.Stop)
-                {
-                    float blow = Turn(6.5), swing = Mathf.Sin(blow);
-                    at += new Vector3(Mathf.Cos(face), 0, -Mathf.Sin(face)) * (0.35f * swing * scale);
-                    lean = 0.08f + 0.16f * Mathf.Max(0, swing);
-                    move = new Vector4(blow, 0.35f, 1.5f + 1.0f * swing, 0.3f);      // the weapon arm comes up and down
-                }
-                else if (w.Works && kind != _guards && !IsTroll(kind))
-                {
-                    float swing = Mathf.Sin(Turn(2.6));
-                    lean = 0.16f * Mathf.Max(0, -swing);
-                    move = new Vector4(0, 0, 0.9f + 0.9f * swing, kind == _workers ? 0 : 0.5f + 0.5f * swing);
-                }
-                kind.Put(Stand(face, scale, lean), at + new Vector3(0, hop, 0), tint, move);
+                Clip does = Clip.Idle;
+                float phase;
+                if (w.Fights && part >= w.Stop) { does = Clip.Attack; phase = Again(does, troll ? 0.9f : 0.55f); }
+                else if (w.Works && WorkOf(dress) is { } work) { does = work; phase = moves.Loops(work) ? Loop(work) : Again(work, 0.5f); }
+                else phase = Loop(Clip.Idle);
+                // Someone who has just arrived settles into it.
+                float settled = w.Path != null && does != Clip.Idle ? (float)((part - w.Stop) * hourSeconds / Ease) : 1;
+                move = Moving(does, phase, held, Clip.Idle, Loop(Clip.Idle), 1 - settled);
             }
-            SeenIds.Add(w.Id); SeenAt.Add(at);
+            kind.Put(Stand((float)facing, scale), at, tint, move);
         }
         foreach (var body in frame.Bodies)
         {
-            var kind = KindOf(body.Look, Job.None, 7, out float scale, out var tint);
-            scale *= Grown(kind, grow);
-            kind.Put(Lying(body.Facing, scale), Main.V(body.At, 0.02f + 0.22f * scale), tint.Mul(0.8f));
+            var dress = DressOf(body.Look, Job.None, 7, false);
+            float scale = Grown(dress, grow) * (IsTroll(dress) ? 1 : body.Look == Look.Child ? 0.62f : 1);
+            var at = Main.V(body.At, 0.02f);
+            bool near = at.DistanceSquaredTo(eye) < within;
+            var tint = IsTroll(dress) ? TrollSkins[0] : dress == Dress.Guard && !near ? Livery[0] : Cloth[7];
+            (near ? _near : _far)[(int)dress].Put(Stand(body.Facing, scale), at, tint.Mul(0.8f), Moving(Clip.Fall, 1));
         }
         foreach (var batch in _kinds) batch.Upload();
+
+        // A crowd too big to draw round is drawn round only nearer by, and the reach comes back as it thins.
+        RoundCount = round;
+        if (round > RoundAtMost) _roundWithin *= 0.94f;
+        else if (round < RoundAtMost * 0.8f) _roundWithin = Mathf.Min(RoundWithin, _roundWithin * 1.03f);
 
         _ring.Visible = FollowAt != null;
         if (FollowAt is { } ringAt)

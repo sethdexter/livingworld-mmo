@@ -37,7 +37,6 @@ public partial class Main
 
     int _packShown = -1, _packKept = -1, _dayKnown = -1;
     double _keepAt;
-    Mesh? _axe, _pick, _hammer;
 
     const string SettlerIn = "user://settler.json";
     /// <summary>How near a tree's trunk, a bench or a stall's counter the player must stand to use it, in metres.</summary>
@@ -77,9 +76,6 @@ public partial class Main
             _settler.Take(Stuff.Block, Labour.StartBlocks);
         }
         _packKept = _settler.Version;
-
-        var kit = _houses.Kit;
-        _axe = kit.InHand("tool_axe"); _pick = kit.InHand("tool_pickaxe"); _hammer = kit.InHand("tool_hammer");
 
         // The sawyers' yard at the edge of the woods, and the masons' yard by the old quarry.
         var wood = V(Map.WoodYard);
@@ -209,36 +205,32 @@ public partial class Main
         _stroke = 0; _strokes = 0; _made = 0; _struck = false;
         _player.Goal = null;
         _player.Face(_useAt);
-        _player.Hold(toil switch { Toil.Fell => _axe, Toil.Quarry => _pick, Toil.Dress => _hammer, _ => null });
+        _player.Held = toil switch { Toil.Fell => Tool.Axe, Toil.Quarry => Tool.Pick, Toil.Dress => Tool.Hammer, _ => Tool.None };       // the art has no saw yet
     }
 
     void StopWork(string? say)
     {
         _toil = Toil.None; _workedOn = null;
-        _player.ArmRaised = 0;
-        _player.Hold(null);
+        _player.Rest();
+        _player.Held = Tool.None;
         if (say != null) _hud.Flash(say);
     }
 
-    /// <summary>Moves the work on by one frame. The arm goes up and comes down, and something happens when it lands.</summary>
+    /// <summary>
+    /// Moves the work on by one frame. The body goes through the art's movement for the work, and something happens
+    /// when the blow lands: the axe and the pick where their movements say, the saw and the hammer part way through a piece.
+    /// </summary>
     void Stroke(float delta)
     {
         var calling = _toil is Toil.Fell or Toil.Quarry ? Calling.Resources : Calling.Infrastructure;
         float seconds = _toil switch { Toil.Saw => Labour.SawSeconds, Toil.Dress => Labour.DressSeconds, _ => Labour.StrokeSeconds };
         _stroke += delta * Labour.Quicker(_settler.Level(calling)) / seconds;
-        _player.ArmRaised = _toil switch
-        {
-            Toil.Saw => 0.95f + 0.3f * Mathf.Sin(_stroke * Mathf.Tau * 2),                    // push and pull
-            Toil.Dress => 1.15f + 0.45f * Mathf.Abs(Mathf.Sin(_stroke * Mathf.Pi * 3)),       // three taps of the hammer
-            _ => Swing(_stroke),
-        };
-        if (!_struck && _stroke >= 0.62f) { _struck = true; Land(); }
+        // One swing of the axe or the pick to a stroke. A log takes two pushes and pulls of the saw, a block two turns of the hammer.
+        var (clip, turns) = _toil switch { Toil.Fell => (Clip.Chop, 1), Toil.Quarry => (Clip.Mine, 1), Toil.Saw => (Clip.Saw, 2), _ => (Clip.Hammer, 2) };
+        _player.Work(clip, turns == 1 ? Mathf.Min(_stroke, 1) : _stroke * turns % 1);
+        if (!_struck && _stroke >= (turns == 1 ? Moves.HitAt(clip) : 0.62f)) { _struck = true; Land(); }
         if (_stroke >= 1) { _stroke -= 1; _struck = false; }
     }
-
-    /// <summary>An axe or a pick: up over the shoulder, down hard, and a breath before the next.</summary>
-    static float Swing(float part) => part < 0.45f ? Mathf.Lerp(0.5f, 2.75f, Mathf.SmoothStep(0, 0.45f, part))
-        : part < 0.62f ? Mathf.Lerp(2.75f, 0.8f, (part - 0.45f) / 0.17f) : Mathf.Lerp(0.8f, 0.5f, (part - 0.62f) / 0.38f);
 
     /// <summary>The stroke lands.</summary>
     void Land()

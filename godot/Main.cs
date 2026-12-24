@@ -26,6 +26,8 @@ public partial class Main : Node3D
     Action? _afterSkip;
     double _hourPart, _time;
     int _speed = 1, _follow = -1;
+    /// <summary>The pace the world was going at before the player stepped down into it.</summary>
+    int _paceAbove = 1;
     /// <summary>Set while the game is driving itself for screenshots or for its own test, when the mouse is left out of it.</summary>
     bool _paused, _shots, _testing;
 
@@ -174,7 +176,7 @@ public partial class Main : Node3D
         }
 
         _framesDrawn++;
-        _crowd.Draw(_frame, _hourPart, _time, Grow, _follow);
+        _crowd.Draw(_frame, _hourPart, _time, Grow, _follow, _rig.Cam.GlobalPosition, SecondsPerHour[_speed]);
         if (_walking)
         {
             _player.Step((float)delta, Wish(), Input.IsKeyPressed(Key.Shift));
@@ -216,6 +218,9 @@ public partial class Main : Node3D
         if (on == _walking) return;
         _walking = on;
         _rig.OnFoot = on;
+        // Down among the townsfolk the world goes at the pace of someone walking. Back above, it goes as fast as it did.
+        if (on) { _paceAbove = _speed; _speed = 0; }
+        else if (_speed == 0) _speed = _paceAbove;
         if (on)
         {
             Follow(-1);
@@ -465,6 +470,9 @@ public partial class Main : Node3D
             Do("walk");
             await Wait(0.5);
             Check(_walking && _player.OnGround, "stepping down into the town puts the player on the ground");
+            Check(_speed == 0, "and slows the world to a walking pace");
+            var people = Moves.Of("human"); var trolls = Moves.Of("troll");
+            Check(Enum.GetValues<Clip>().All(c => people.Length(c) > 0 && trolls.Length(c) > 0), "people and trolls have every movement, from the art thread's poses");
             async Task<bool> WalkTo(Vector3 to, double most = 9, bool mayStop = false)
             {
                 _player.Goal = to;
@@ -545,10 +553,11 @@ public partial class Main : Node3D
                 Place(atTree); await Wait(0.4);
                 Check(_use == Use.Fell && _useOn == oak, $"standing at a tree, F would fell it: {_use}");
                 Do("use");
-                Check(_toil == Toil.Fell, "F takes up the axe");
+                Check(_toil == Toil.Fell && _player.Held == Tool.Axe, "F takes up the axe");
                 bool done = await Work(25);
                 int got = _settler.Has(Stuff.Log) - logs;
                 Check(done && oak.Down && _gather.Down == down + 1 && got == Labour.LogsIn(oak.Size), $"the tree comes down and its logs are in the pack: {got} logs from a tree of size {oak.Size:0.0}");
+                Check(_player.Held == Tool.None, "and the axe is put away");
                 Check(_settler.Practice[(int)Calling.Resources] == level + Labour.FellPractice, "felling is practice in the Resources profession");
                 await Wait(0.3);
                 Check(_useOn != oak, "a felled tree cannot be felled again");
@@ -569,6 +578,7 @@ public partial class Main : Node3D
                 Place(atRock); await Wait(0.4);
                 Check(_use == Use.Quarry && _useOn == rock, $"standing at a rock, F would quarry it: {_use}");
                 Do("use");
+                Check(_player.Held == Tool.Pick, "F takes up the pick");
                 for (double until = _time + 20; _settler.Has(Stuff.Stone) < stone + 2 * Labour.StonePerLoad && _toil != Toil.None && _time < until;) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                 Do("use");      // F again puts the pick down
                 Check(_toil == Toil.None && _settler.Has(Stuff.Stone) >= stone + Labour.StonePerLoad && rock.Left < 1, $"the rock gives stone and is the smaller for it: {_settler.Has(Stuff.Stone) - stone} stone, {rock.Left:0.00} of the rock left");
@@ -623,6 +633,7 @@ public partial class Main : Node3D
             Do("walk");
             await Wait(0.2);
             Check(!_walking && _houses.SolidCount == 0, "back above the town, the houses are let go");
+            Check(_speed == 1, "and the world goes at the pace it had");
 
             _rig.Jump(V(Map.Market), 190, 0.5f, false);
             Do("speed3");
@@ -644,6 +655,17 @@ public partial class Main : Node3D
             Do("band"); Do("camp"); Do("town"); Do("unfollow"); Do("speed0"); await Wait(1); Do("speed1");
             Pick(GetViewport().GetVisibleRect().Size / 2);
             await Wait(1);
+
+            // The middle of the day at the market, where the crowd is thickest: what the round figures cost.
+            Do("unfollow"); Do("speed3");
+            for (double until = _time + 90; _time < until && !(_frame.Hour is >= 10 and <= 15);) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+            Do("speed0");
+            _rig.Jump(V(Map.Market), 70, 0.5f, false);
+            await Wait(1);
+            drawn = _framesDrawn; since = _time;
+            await Wait(3);
+            Check(_crowd.RoundCount > 0, $"people near the camera are drawn round and dressed by trade: {_crowd.RoundCount} of them at the market at {_frame.Hour:00}h, {(_framesDrawn - drawn) / Math.Max(0.001, _time - since):0} frames a second");
+            Do("speed1");
             Check(true, $"slowest hour took {_slowestHourMs:0} ms to work out; {_framesDrawn / Math.Max(1, _time):0} frames a second here");
         }
         catch (Exception e) { problems.Add(e.ToString()); GD.PrintErr(e.ToString()); }
@@ -752,7 +774,7 @@ public partial class Main : Node3D
                 for (int i = 0; i < _frame.Count; i++)
                     if (_frame.Walkers[i].Job == Job.Farmer && _frame.Walkers[i].Look == Look.Commoner) { Follow(_frame.Walkers[i].Id); break; }
                 for (int i = 0; i < 6; i++) Take(_maker.Next());
-                _crowd.Draw(_frame, 0.5, 0, 1, _follow);
+                _crowd.Draw(_frame, 0.5, 0, 1, _follow, _rig.Cam.GlobalPosition, SecondsPerHour[_speed]);
                 if (_crowd.FollowAt is { } at) _rig.Jump(new Vector3(at.X, 0, at.Z), 75, 0.4f, false);
                 await Snap("14-following-a-farmer", 0.5);
             }
@@ -831,7 +853,7 @@ public partial class Main : Node3D
                     {
                         Place(next, 24, 0.9f); await Frames(3);
                         UseNearest();
-                        _stroke = 0.44f; Stroke(0);
+                        _stroke = 0.4f; Stroke(0);       // the axe at the top of its swing
                     }
                     await Snap("31-felling-in-the-woods", 0.5);
                     StopWork(null);
@@ -852,7 +874,7 @@ public partial class Main : Node3D
                     _settler.Take(Stuff.Ore, 2);
                     Place(StandBy(rock) ?? atRock, 34, 0.4f); await Frames(3);
                     UseNearest();
-                    _stroke = 0.44f; Stroke(0);
+                    _stroke = 0.4f; Stroke(0);
                     await Snap("33-quarrying-over-the-east-bridge", 0.5);
                     StopWork(null);
                 }
@@ -872,6 +894,139 @@ public partial class Main : Node3D
                 Trade("sell:Log:all");
                 await Snap("36-sold", 0.5);
                 CloseTrade();
+                Walk(false);
+            }
+            if (only is null or "people")
+            {
+                // A parade on the market square, for the picture only: every trade in a row, then some at their work,
+                // some on the move, and a fight. The real townsfolk step aside while it is taken.
+                Jump(w => w.Hour == 11);
+                await Frames(2);
+                var real = (_frame.Walkers, _frame.Count, _frame.Bodies);
+                _hud.Visible = false;
+                var cast = new List<Walker>();
+                int next = 5000;
+                int Id(bool woman, bool? porter = null)
+                {
+                    while (true)
+                    {
+                        uint h = Pal.Hash((uint)++next);
+                        if (((h >> 9 & 1) != 0) == woman && (porter == null || ((h >> 6 & 1) != 0) == porter)) return next;
+                    }
+                }
+                const float toCamera = -Mathf.Pi / 2;       // facing south, where the camera stands
+                Walker Stand(Look look, Job job, bool woman, double x, double y, float facing = toCamera, bool? porter = null) =>
+                    new() { Id = Id(woman, porter), Look = look, Job = job, From = new(x, y), To = new(x, y), Facing = facing, FallsAt = 2, Stop = 0 };
+                Walker Going(Walker who, double dx, double dy)
+                {
+                    who.Path = new List<Point> { who.From, new(who.From.X + dx, who.From.Y + dy) };
+                    who.To = who.Path[1]; who.Metres1 = TownPlan.Length(who.Path); who.Start = 0; who.Stop = 1;
+                    return who;
+                }
+                var trades = new (Look Look, Job Job, bool Woman)[]
+                {
+                    (Look.Commoner, Job.None, false), (Look.Commoner, Job.None, true), (Look.Child, Job.None, false), (Look.Child, Job.None, true),
+                    (Look.Commoner, Job.Farmer, false), (Look.Commoner, Job.Farmer, true), (Look.Commoner, Job.Baker, false), (Look.Commoner, Job.Innkeeper, true),
+                    (Look.Commoner, Job.Woodcutter, false), (Look.Commoner, Job.Miner, false), (Look.Commoner, Job.Smith, false), (Look.Commoner, Job.Builder, false),
+                    (Look.Commoner, Job.Healer, false), (Look.Commoner, Job.Carter, false), (Look.Guard, Job.Guard, false),
+                };
+                const double left = -16, row = 36;
+                for (int i = 0; i < trades.Length; i++) cast.Add(Stand(trades[i].Look, trades[i].Job, trades[i].Woman, left + i * 1.7, row));
+                cast.Add(Stand(Look.Troll, Job.Forager, false, left + trades.Length * 1.7 + 1.6, row, porter: false));
+                cast.Add(Stand(Look.Troll, Job.Forager, false, left + trades.Length * 1.7 + 5.4, row, porter: true));
+                cast.Add(Stand(Look.TrollWarrior, Job.Warrior, false, left + trades.Length * 1.7 + 9.2, row));
+                // At their work, a few of each so that the swing is caught at different moments.
+                var working = new[] { Job.Woodcutter, Job.Woodcutter, Job.Miner, Job.Miner, Job.Smith, Job.Builder, Job.Baker, Job.Farmer, Job.Farmer };
+                for (int i = 0; i < working.Length; i++)
+                {
+                    var w = Stand(Look.Commoner, working[i], false, left + i * 2.2, row - 6, toCamera + 0.8f);
+                    w.Works = true;
+                    cast.Add(w);
+                }
+                // On the move: walking, a child, running to arms, a porter under its load and a warrior.
+                cast.Add(Going(Stand(Look.Commoner, Job.None, false, left + 23, row - 6), 8, -3));
+                cast.Add(Going(Stand(Look.Commoner, Job.None, true, left + 25, row - 5), 8, -3));
+                cast.Add(Going(Stand(Look.Child, Job.None, true, left + 26.5, row - 5.6), 8, -3));
+                var runner = Going(Stand(Look.Commoner, Job.Baker, false, left + 22, row - 9), 9, -2); runner.Fights = true; cast.Add(runner);
+                cast.Add(Going(Stand(Look.Troll, Job.Forager, false, left + 31, row - 7, porter: true), 7, -4));
+                cast.Add(Going(Stand(Look.TrollWarrior, Job.Warrior, false, left + 35, row - 3), 6, -5));
+                // A fight: the town's line facing east, the trolls facing west, and two caught as they fall.
+                double hour = SecondsPerHour[_speed];
+                var line = new[] { Job.Guard, Job.None, Job.Woodcutter, Job.Farmer, Job.Guard, Job.Miner, Job.None };
+                for (int i = 0; i < line.Length; i++)
+                {
+                    var w = Stand(line[i] == Job.Guard ? Look.Guard : Look.Commoner, line[i], false, left + 4 + i % 2 * 0.9, row - 13 - i * 1.5, 0);
+                    w.Fights = true;
+                    if (i == 3) w.FallsAt = (float)(0.5 - 0.5 * 1.1 / hour);
+                    cast.Add(w);
+                }
+                for (int i = 0; i < 3; i++)
+                {
+                    var w = Stand(Look.TrollWarrior, Job.Warrior, false, left + 8.2 + i % 2, row - 13.5 - i * 3.6, Mathf.Pi);
+                    w.Fights = true;
+                    if (i == 2) w.FallsAt = (float)(0.5 - 0.45 * 1.65 / hour);
+                    cast.Add(w);
+                }
+                _frame.Walkers = cast.ToArray(); _frame.Count = cast.Count;
+                _frame.Bodies = new[] { new Body(new(left + 1.5, row - 16), Look.Commoner, 0.4f, 0), new Body(new(left + 13, row - 20), Look.TrollWarrior, 2.6f, 0), new Body(new(left + 1, row - 20.5), Look.Guard, 5f, 0) };
+                void Frame(double x, double y, float dist, float yaw = 0) => _rig.Jump(V(new Point(x, y)), dist, yaw, false);
+                Frame(left + 18, row - 0.5, 46); await Snap("37-the-trades-in-a-row", 0.5);
+                Frame(left + 6, row - 0.2, 16); await Snap("38-townsfolk-up-close", 0.5);
+                Frame(left + 18.5, row - 0.2, 16); await Snap("39-trades-up-close", 0.5);
+                Frame(left + 9, row - 6.5, 22, 0.25f); await Snap("40-at-their-work", 0.5);
+                Frame(left + 29, row - 7.5, 26, 0.3f); await Snap("41-on-the-move", 0.5);
+                Frame(left + 7, row - 17.5, 27, 0.6f); await Snap("42-a-fight", 0.5);
+                Frame(left + 16, row - 9, 190); await Snap("43-the-same-from-far-off", 0.5);
+
+                // Every movement laid out moment by moment: eight people in a row are an eighth of a turn apart.
+                cast.Clear();
+                int IdAt(double phase, bool? porter = null)
+                {
+                    while (true)
+                    {
+                        uint h = Pal.Hash((uint)++next);
+                        double own = next * 0.618034 % 1, off = Math.Abs(own - phase);
+                        if ((h >> 9 & 1) == 0 && (porter == null || ((h >> 6 & 1) != 0) == porter) && Math.Min(off, 1 - off) < 0.006) return next;
+                    }
+                }
+                const double x0 = -10, y0 = 36;
+                var rows = new (Look Look, Job Job, bool Walks, bool Works, bool Fights, bool Falls)[]
+                {
+                    (Look.Commoner, Job.None, true, false, false, false), (Look.Commoner, Job.Woodcutter, true, false, true, false),
+                    (Look.Commoner, Job.Woodcutter, false, true, false, false), (Look.Commoner, Job.Miner, false, true, false, false),
+                    (Look.Commoner, Job.Smith, false, true, false, false), (Look.Commoner, Job.Farmer, false, true, false, false),
+                    (Look.Guard, Job.Guard, false, false, true, false), (Look.Commoner, Job.None, false, false, false, true),
+                };
+                for (int r = 0; r < rows.Length; r++)
+                    for (int k = 0; k < 8; k++)
+                    {
+                        var set = rows[r];
+                        var w = new Walker { Id = IdAt(k / 8.0), Look = set.Look, Job = set.Job, From = new(x0 + k * 2.1, y0 - r * 2.7), Facing = 0, FallsAt = 2, Works = set.Works, Fights = set.Fights };
+                        w.To = w.From;
+                        if (set.Walks) w = Going(w, 0.2, 0);
+                        if (set.Falls) w.FallsAt = (float)(0.5 - k / 8.0 * 1.1 / hour);
+                        cast.Add(w);
+                    }
+                for (int k = 0; k < 8; k++)
+                {
+                    var walks = new Walker { Id = IdAt(k / 8.0, porter: k >= 4), Look = Look.Troll, Job = Job.Forager, From = new(x0 + 19 + k * 4.2, y0 - 1), FallsAt = 2 };
+                    cast.Add(Going(walks, 0.2, 0));
+                    var fights = new Walker { Id = IdAt(k / 8.0), Look = Look.TrollWarrior, Job = Job.Warrior, From = new(x0 + 19 + k * 4.2, y0 - 8), FallsAt = 2, Fights = true };
+                    fights.To = fights.From;
+                    cast.Add(fights);
+                    var falls = fights with { Id = IdAt(0), From = new(x0 + 19 + k * 4.2, y0 - 15), To = new(x0 + 19 + k * 4.2, y0 - 15), FallsAt = (float)(0.5 - k / 8.0 * 1.65 / hour) };
+                    cast.Add(falls);
+                }
+                _frame.Walkers = cast.ToArray(); _frame.Count = cast.Count; _frame.Bodies = Array.Empty<Body>();
+                Frame(x0 + 7.5, y0 - 10, 38); await Snap("46-every-movement-moment-by-moment", 0.5);
+                Frame(x0 + 34, y0 - 9, 52); await Snap("47-the-trolls-movements", 0.5);
+                _hud.Visible = true;
+                (_frame.Walkers, _frame.Count, _frame.Bodies) = real;
+
+                // The real town, close enough to tell who is who.
+                _rig.Jump(V(new Point(-8, 44)), 34, 0.7f, false); await Snap("44-market-day-up-close", 0.6);
+                Walk(true);
+                Place(V(new Point(6, 40)), 13, 0.5f); await Snap("45-the-player-among-them", 0.6);
                 Walk(false);
             }
         }

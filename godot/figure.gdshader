@@ -1,44 +1,85 @@
-// The people and trolls. Each kind is one mesh drawn thousands of times, and its arms and legs swing about
-// their joints here, on the graphics card, so a crowd walks without anything being worked out per limb.
+// The people and trolls. Each kind is one mesh drawn many times. Nobody has a skeleton: the body, the head, the
+// arms and the legs each turn about their own joint, and how far each has turned at every moment of every
+// movement is read from a small texture here, on the graphics card, so a crowd moves without anything being
+// worked out per limb. Figures.cs writes that texture from the art thread's poses.
 shader_type spatial;
 render_mode cull_disabled;
 
 uniform sampler2D atlas : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D clips : filter_linear, repeat_disable;       // a column for each joint, a block of rows for each movement
 uniform vec3 pivot[6];              // where the body, head, arms and legs turn, in the figure's own space
 uniform float cloth_gain = 1.0;
+uniform float dye_all = 0.0;        // 1 for a body that takes its colour all over, as a troll's hide does
+uniform vec3 livery : source_color = vec3(0.52, 0.17, 0.15);       // the town's colour, worn by its guards
 
-varying float mask;
+const float ROWS = 33.0;            // moments stored for each movement, as in Figures.cs
+
+varying vec2 dyed;                  // how far this spot takes the wearer's own colour, and the town's
 varying vec3 tint;
 
-// Turns a point about the axis that runs from one side of the body to the other. The figure faces +X.
-vec3 swing(vec3 p, vec3 about, float angle) {
-	float c = cos(angle), s = sin(angle);
-	vec3 d = p - about;
-	return about + vec3(d.x * c - d.y * s, d.x * s + d.y * c, d.z);
+// Turns a point by a turn written as four numbers.
+vec3 turned(vec4 q, vec3 v) {
+	return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + q.w * v);
+}
+
+// One joint at one moment of one movement. Between two stored moments the graphics card blends for us.
+vec4 pose(float column, float clip, float moment) {
+	vec2 size = vec2(textureSize(clips, 0));
+	return textureLod(clips, vec2((column + 0.5) / size.x, (clip * ROWS + 0.5 + clamp(moment, 0.0, 1.0) * (ROWS - 1.0)) / size.y), 0.0);
+}
+
+// Part of the way from one turn to another, by the shorter way round.
+vec4 between(vec4 a, vec4 b, float part) {
+	return mix(a, b * (dot(a, b) < 0.0 ? -1.0 : 1.0), part);
 }
 
 void vertex() {
-	// Per person: the colour of their clothes, and how they move just now: where they are in their stride,
-	// how long the stride is, and how far the right and the left arm are raised.
-	int part = int(UV2.x + 0.5);
+	// Each corner knows its part, and whether it belongs to something that is only sometimes carried.
+	float tag = UV2.x + 0.5;
+	float carried = floor(tag / 8.0);
+	int part = int(tag - carried * 8.0);
+	// Per person: the colour of their clothes, the movement they are in and how far through it, what they
+	// hold, and a second movement that is fading out or in.
 	vec4 move = INSTANCE_CUSTOM;
-	float stride = sin(move.x) * move.y;
-	float angle = 0.0;
-	if (part == 2) angle = -0.55 * stride + move.w;
-	else if (part == 3) angle = 0.55 * stride + move.z;
-	else if (part == 4) angle = 0.65 * stride;
-	else if (part == 5) angle = -0.65 * stride;
-	if (part >= 2) {
-		VERTEX = swing(VERTEX, pivot[part], angle);
-		NORMAL = swing(NORMAL, vec3(0.0), angle);
+	float first = floor(move.x + 0.5), held = floor(first / 16.0), clip = first - held * 16.0;
+	float second = floor(move.z + 0.5), steps = floor(second / 16.0), other = second - steps * 16.0;
+	float mixed = steps / 31.0;
+
+	float column = float(part) + 2.0;
+	vec4 limb = pose(column, clip, move.y), body = pose(2.0, clip, move.y), whole = pose(0.0, clip, move.y);
+	vec3 shift = pose(1.0, clip, move.y).xyz;
+	if (mixed > 0.0) {
+		limb = between(limb, pose(column, other, move.w), mixed);
+		body = between(body, pose(2.0, other, move.w), mixed);
+		whole = between(whole, pose(0.0, other, move.w), mixed);
+		shift = mix(shift, pose(1.0, other, move.w).xyz, mixed);
 	}
-	mask = UV2.y;
+
+	// The limb about its joint, then everything with the body, then the whole figure about the spot between its feet.
+	vec3 p = VERTEX, n = NORMAL;
+	if (part > 0) {
+		limb = normalize(limb);
+		p = pivot[part] + turned(limb, p - pivot[part]);
+		n = turned(limb, n);
+	}
+	body = normalize(body);
+	whole = normalize(whole);
+	p = turned(whole, pivot[0] + turned(body, p - pivot[0])) + shift;
+	n = turned(whole, turned(body, n));
+	// Whatever is not in hand just now shrinks to nothing.
+	if (carried > 0.5 && abs(carried - held) > 0.5) p = shift;
+	VERTEX = p;
+	NORMAL = n;
+
+	float marks = floor(UV2.y + 0.5), town = floor(marks / 2.0);
+	dyed = vec2(max(marks - town * 2.0, dye_all), town);
 	tint = pow(COLOR.rgb, vec3(2.2));
 }
 
 void fragment() {
 	vec3 c = texture(atlas, UV).rgb;
-	ALBEDO = c * mix(vec3(1.0), tint * cloth_gain, mask);
+	vec3 dye = mix(mix(vec3(1.0), tint * cloth_gain, dyed.x), livery * cloth_gain, dyed.y);
+	ALBEDO = c * dye;
 	ROUGHNESS = 0.9;
 	SPECULAR = 0.2;
 }
