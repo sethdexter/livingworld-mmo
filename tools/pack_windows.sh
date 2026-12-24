@@ -13,4 +13,6 @@ cp -r out/windows "out/Living World"
 (cd out && zip -q -r LivingWorld-windows.zip "Living World")
 (cd out && split -b 20m -d LivingWorld-windows.zip pack/LivingWorld-windows.zip.part)
 git ls-files -z | xargs -0 zip -q out/prototype-source.zip
+# The source goes over in parts too: a file sent to the PC may be 25 MB at most.
+(cd out && split -b 20m -d prototype-source.zip pack/prototype-source.zip.part)
 (cd out && sha256sum LivingWorld-windows.zip prototype-source.zip > sums.txt && cat sums.txt && ls -l pack)
