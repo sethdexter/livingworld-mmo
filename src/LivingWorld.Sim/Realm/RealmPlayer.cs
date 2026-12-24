@@ -64,7 +64,7 @@ public sealed partial class Realm
 {
     readonly List<Settler> _settlers = new(); readonly List<Undertaking> _tasks = new(); readonly List<Booth> _booths = new(); readonly List<Wrong> _wrongs = new();
     public IReadOnlyList<Settler> Settlers => _settlers; public IReadOnlyList<Undertaking> Tasks => _tasks; public IReadOnlyList<Booth> Booths => _booths; public IReadOnlyList<Wrong> Wrongs => _wrongs;
-    long PlayersCoins => _settlers.Sum(s => s.Coins) + _tasks.Sum(t => t.Held) + _booths.Sum(b => b.Books.Coins) + _holdings.Sum(h => h.Purse);
+    long PlayersCoins => _settlers.Sum(s => s.Coins) + _tasks.Sum(t => t.Held) + _booths.Sum(b => b.Books.Coins) + _holdings.Sum(h => h.Purse) + _musters.Sum(m => m.Purse);
 
     /// <summary>A settler comes into the land with whatever coin they bring.</summary>
     /// <summary>Coin that reaches somebody from beyond the hills. It is counted like what newcomers bring.</summary>

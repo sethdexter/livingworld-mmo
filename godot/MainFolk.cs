@@ -40,7 +40,7 @@ public partial class RealmMain
     {
         AddChild(_me = new Player { Name = "Player", Visible = false });
         _me.Ladders = _houses.Ladders = new Ladders();
-        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--folk-shots" && !_opened) { _shots = args[i + 1]; RunFolkShots(_shots); }
+        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--folk-shots" && !_opened) { _shots = args[i + 1]; Callable.From(() => RunFolkShots(_shots)).CallDeferred(); }      // once everything else is set up
     }
 
     /// <summary>Runs something with the simulation held still. False if it is busy and the caller would not wait.</summary>
@@ -122,7 +122,7 @@ public partial class RealmMain
     {
         _unseen.Clear(); _others.Clear();
         _dead.RemoveWhere(id => { for (int i = 0; i < _frame.Count; i++) if (_frame.Walkers[i].Id == id) return false; return true; });
-        _unseen.UnionWith(_dead); DrawAlong(delta); DrawGear();
+        _unseen.UnionWith(_dead); DrawAlong(delta); DrawGear(); GoesWith();
         if (!_afoot) return;
         var wish = Rooted ? Vector3.Zero : Wish(); if (Rooted) _me.Goal = null; var before = _me.Feet;
         if (wish != Vector3.Zero || _me.Goal != null) { StopFelling(); StopSeeking(); StopTilling(); }
@@ -308,7 +308,7 @@ public partial class RealmMain
 
     void PointTheWay()
     {
-        if (_heading is not { State: JobState.Open } job) { _hud.SetWay(null); PointToLand(); return; }
+        if (_heading is not { State: JobState.Open } job) { _hud.SetWay(null); PointToLand(); PointToFight(); return; }
         if (_toLand != null) { PointToLand(); return; }
         var to = Main.V(job.Job.At) - _me.Feet; to.Y = 0; float yaw = _rig.Yaw, far = to.Length();
         float right = to.X * Mathf.Cos(yaw) - to.Z * Mathf.Sin(yaw), ahead = -to.X * Mathf.Sin(yaw) - to.Z * Mathf.Cos(yaw);
@@ -336,6 +336,7 @@ public partial class RealmMain
                 case "stall": gone = !StallPage(rows, out title, out note); break;
                 case "mine": MyPage(rows, out title, out note); break;
                 case "land": LandPage(rows, out title, out note); break;
+                case "muster": gone = !MusterPage(rows, out title, out note); break;
                 case "shop": ShopPage(rows, out title, out note); break;
             }
         }, wait)) return;
@@ -380,6 +381,7 @@ public partial class RealmMain
         _board = _realm.Board(s.Id).OrderByDescending(j => j.Pay).Take(20).ToList();
         title = $"Work in {s.Name}"; note = _board.Count == 0 ? "Nobody needs anything done today that they can pay for." : "What people here need and can pay for. The pay is set aside when you take it on.";
         if (_self!.Trophies > 0 && _realm.RewardIn(_self, s.Id) is > 0 and var reward) rows.Add(new($"You have brought down trolls who trouble {s.Name}. They would give [color=#e3a857]{reward:N0} coins[/color] for it.", ("folk:reward", "Take it", true)));
+        if (_realm.Threats(s.Id).Count > 0) rows.Add(new("People talk of trolls near by.", ("folk:muster", "Hear what they say", true)));
         rows.Add(new("", ("folk:beds", "Ask who has a bed for the night", true)));
         for (int i = 0; i < _board.Count; i++)
         {
@@ -454,7 +456,7 @@ public partial class RealmMain
             switch (w[1])
             {
                 case "trade": next = "trade:" + w[2]; break;
-                case "jobs" or "stall" or "beds" or "land" or "shop": next = w[1]; break;
+                case "jobs" or "stall" or "beds" or "land" or "shop" or "muster": next = w[1]; break;
                 case "bed": say = _realm.TakeBed(me, N(2)) ? $"The bed is yours from tonight, for {me.BedCosts} a night." : "They cannot take you in now."; break;
                 case "leavebed": _realm.LeaveBed(me); say = "You give up the bed."; break;
                 case "bid": if (stall != null) _realm.SetBid(stall, (Ware)N(2), N(3), N(4)); break;
@@ -478,7 +480,7 @@ public partial class RealmMain
                 case "rob": deed = _frames.Rob(me, N(2), at, Part, _frame); break;
                 case "steal": deed = _frames.Steal(me, N(2), 5, at, Part, _frame); break;
                 case "kill": deed = _frames.Kill(me, N(2), at, Part, _frame); if (deed is { Done: true }) { _dead.Add(N(2)); next = ""; } break;
-                default: say = LandDo(w[1], N, at) ?? ShopDo(w[1], N, at) ?? ""; break;
+                default: say = LandDo(w[1], N, at) ?? ShopDo(w[1], N, at) ?? MusterDo(w[1], N, at) ?? ""; break;
             }
         }, wait: true);
         if (arm is { } a) TakeUp(a);
@@ -533,6 +535,21 @@ public partial class RealmMain
         void Check(bool ok, string what) { GD.Print($"folk {(ok ? "ok  " : "FAIL")} {what}"); if (!ok) bad++; }
         void To(Point p) { _me.Teleport(Main.V(Clear(p) ?? p)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); }
         void Hour() { Take(_frames.Next()); _hourPart = 0.5; }
+        // Coin put up against a camp, and going along with those who come for it.
+        async Task PlayMuster()
+        {
+            foreach (var place in _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People).ToList())
+            {
+                foreach (var (clan, road, trolls, _) in _realm.Threats(place.Id).Where(t => t.Trolls > 2).ToList())
+                {
+                    To(place.Centre); await Frames(3); int kind = road ? 1 : 0; if (_realm.MusterFor(place.Id, clan, road) == null) FolkDo($"folk:callout:{clan}:{kind}:0"); if (_realm.MusterFor(place.Id, clan, road) is not { Asks: >= 0, Out: < 0 } m) continue;
+                    long purse = _self!.Coins; _realm.Bring(_self, m.Asks * 2 + 2000); FolkDo($"folk:callout:{clan}:{kind}:{m.Asks * 2 + 2000}"); FolkDo($"folk:goalong:{clan}:{kind}"); Open("muster"); await Snap("00d-against-the-trolls"); ClosePage(); Check(m.With.Contains(_self) && m.Purse > 0, $"puts {m.Purse} up against {trolls} trolls near {place.Name}: {m.Willing} would come of {m.Wants}");
+                    for (int h = 0; h < 24 * 6 && _realm.Musters.Contains(m) && !(m.Out == _realm.Day - 1 && _frame.Hour >= m.Hour - 1); h++) Hour(); if (!_realm.Musters.Contains(m) || m.Out < 0) continue; Check(true, $"{m.Party.Count} set out, to be there at {m.Hour}");
+                    var camp = road ? _realm.Clans[clan].Lurk!.At : _realm.Clans[clan].Camp; double off = Map.Distance(camp, place.Centre); To(new Point(camp.X + 9 * (place.Centre.X - camp.X) / off, camp.Y + 9 * (place.Centre.Y - camp.Y) / off)); await Frames(20); long had = _self.Coins; while (_frame.Hour < m.Hour) Hour(); await Frames(12); await Snap("00e-the-fight"); for (int h = 0; h < 2; h++) Hour(); Check(!_realm.Musters.Contains(m), $"it is over: {_realm.MarchesWon} won and {_realm.MarchesLost} lost in the land so far, {_self.Coins - had} coins for the player"); To(place.Centre); return;
+                }
+            }
+            GD.Print("folk --   nobody would go against any trolls");
+        }
         // A workshop of their own: a loom, from planks to cloth.
         async Task PlayShop()
         {
@@ -546,8 +563,9 @@ public partial class RealmMain
             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
-            if (!OS.GetCmdlineUserArgs().Contains("--fight-only")) await PlayShop();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only"))
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--muster-only")) await PlayShop();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only")) await PlayMuster();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only"))
             {
             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
 

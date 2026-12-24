@@ -178,14 +178,8 @@ public sealed partial class Realm
     {
         int days = Day - lair.Since; bool pays = lair.Took > 0; lair.Took *= 0.93;
         if (lair.Members.Count < 3 || days > 6 && lair.Took < 8 && _rng.Chance(0.25) || days > 40 && _rng.Chance(0.1)) { clan.Lurk = null; clan.StruckDay = Day - 10; return; }
-        // The market town nearest by puts up money to have the road cleared, when it thinks that can be done.
-        var s = Places[Nearest(lair.At).Market.Seat]; double theirs = lair.Members.Count * TrollStrength; long bounty = (long)(Bounty(s, lair));
-        if (days < 3 || s.Treasury < bounty || lair.Took * s.Market.Plain * 8 < bounty || !_rng.Chance(0.12 + 0.3 * s.Dread) || Map.Distance(s.Centre, lair.At) > 8000) return;
-        var party = TurnOut(s, 0.5, 0.55); if (party.Sum(Strength) < theirs * 1.15) return;
-        s.Treasury -= bounty; bool lost = Clash(clan, s, lair.Members.ToList(), party, lair.At, 14, 1, out _); long share = bounty / party.Count, over = bounty - share * party.Count;
-        foreach (var p in party) { var f = Families[p.Family]; f.Coins += share; f.Took += share; } s.Treasury += over;
-        Tell("battle", $"{party.Count} from {s.Name} go out to clear the road of trolls. {(lost ? "They are beaten back." : "The road is open again.")}", 15);
-        if (!lost) { clan.Lurk = null; clan.StruckDay = Day + 15; clan.Wary[s.Id] = 0.8; Soothe(s, 0.12); foreach (var k in _peril.Keys.ToArray()) if (k.Item1 == s.Id || k.Item2 == s.Id) _peril[k] *= 0.4; }
+        // The market town nearest by calls for people to have it cleared. Whether anybody puts coin up, or comes, is for them to say.
+        var s = Places[Nearest(lair.At).Market.Seat]; if (days >= 3 && s.Living && Map.Distance(s.Centre, lair.At) < 8000 && MusterFor(s.Id, clan.Id, true) == null) Call(s.Id, clan.Id, true, null);
     }
 
     /// <summary>What a trader meets on a stretch of road, if trolls are waiting on it: they pay, or are made to.</summary>
@@ -233,6 +227,7 @@ public sealed partial class Realm
     /// <summary>Settles what today's raids have come to by the start of an hour.</summary>
     public void StrikesBy(int hour)
     {
+        MarchesBy(hour);
         foreach (var x in _strikes)
         {
             if (!x.Met && x.Fight.Hour <= hour) Close(x);
@@ -295,13 +290,6 @@ public sealed partial class Realm
     double Holding(Settlement s) => Able(s).Sum(p => p.Calling == Job.Guard ? GuardStrength : FolkStrength * (0.3 + 0.55 * s.Dread)) * WallHelps(s);
     static double WallHelps(Settlement s) => s.Wall is { Whole: true } ? 1.9 : 1;
 
-    /// <summary>They fight until one side has lost a third. True if the trolls have the better of it.</summary>
-    bool Clash(Clan clan, Settlement s, List<int> band, List<Soul> folk, Point at, int hour, double helps, out int dead, List<Point>? path = null)
-    {
-        var fallen = new List<int>(); bool won = Blows(band.Select(i => Souls[i]).ToList(), folk.ToList(), helps, fallen, band.Count * 2 / 3); dead = fallen.Count; var c = s.Centre;
-        Fights.Add(new Fight(Day, hour, at, Math.Atan2(at.Y - c.Y, at.X - c.X), clan.Id, s.Id, band.ToArray(), folk.Select(p => p.Id).ToArray(), fallen) { TrollsWon = won }); _warpath[clan.Id] = (Day, path);
-        Bury(fallen, Day); return won;
-    }
     void Bury(List<int> fallen, int day) { foreach (int i in fallen) { var p = Souls[i]; p.FellDay = day; if (p.Clan >= 0) TrollDies(p); else if (p.Alive) { Killed++; Die(p, "fighting trolls"); } } }
 
     /// <summary>The blows themselves. Whoever is left in the two lists at the end is still on their feet.</summary>
@@ -325,21 +313,10 @@ public sealed partial class Realm
     /// <summary>The way a clan's band came on the day it last struck.</summary>
     internal readonly Dictionary<int, (int Day, List<Point>? Path)> _warpath = new();
 
-    /// <summary>A town that has had enough, and thinks it can, goes to burn them out.</summary>
+    /// <summary>A town that has had enough calls for people to go and burn them out.</summary>
     void MarchOut(Settlement s)
     {
-        if (s.Dread < 0.45 || s.Market.Seat != s.Id || !_rng.Chance(0.12)) return;
-        var clan = Clans.Where(c => c.Living && Map.Distance(c.Camp, s.Centre) < 8000 && !_strikes.Exists(x => x.Clan == c)).OrderBy(c => Map.Distance(c.Camp, s.Centre)).FirstOrDefault(); if (clan == null) return;
-        double theirs = clan.Members.Where(Fit).Sum(i => Strength(Souls[i])), ours = Able(s).Sum(p => Strength(p) * (p.Calling == Job.Guard ? 0.8 : 0.4)); if (ours < theirs * 1.7) return;
-        var party = TurnOut(s, 0.8, 0.45); if (party.Count < 8 || Over.Way(s.Centre, clan.Camp).Metres > Strikes) return;
-        var home = clan.Members.Where(Fit).ToList(); bool lost = Clash(clan, s, home, party, clan.Camp, 15, 1, out int fell);
-        if (lost) { Alarm(s, 0.1); Tell("battle", $"{party.Count} from {s.Name} march on {clan.Name}'s camp and are thrown back. {fell} lie dead.", 16); return; }
-        long hoard = clan.Coins; clan.Coins = 0; long each = hoard / party.Count; foreach (var p in party) if (p.Alive) { Families[p.Family].Coins += each; hoard -= each; } s.Treasury += hoard;
-        Tell("battle", $"{party.Count} from {s.Name} march on {clan.Name}'s camp and burn it. {fell} lie dead.", 16); s.Dread *= 0.35; clan.Lurk = null; clan.Food *= 0.3;
-        if (clan.Members.Count == 0) return;
-        // Those who are left go where nobody will follow.
-        var left = clan.Members.ToList(); if (SettleClan(left, clan.Camp, 0) is { } far) { far.Food = clan.Food; far.Wary[s.Id] = 1; far.StruckDay = Day + 60; clan.Members.Clear(); clan.Huts.Clear(); clan.Food = 0; }
+        if (s.Dread < 0.45 || s.Market.Seat != s.Id || _musters.Exists(m => m.Place == s.Id && !m.Road)) return;
+        if (Threats(s.Id).Where(t => !t.Road).OrderBy(t => Map.Distance(t.At, s.Centre)).ToList() is { Count: > 0 } near) Call(s.Id, near[0].Clan, false, null);
     }
-
-
 }
