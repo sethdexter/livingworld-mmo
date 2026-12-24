@@ -416,7 +416,11 @@ public partial class RealmMain
         rows.Add(new(_realm.HoldingOf(me) is { } hold ? $"You hold {(hold.Strips.Count == 1 ? "one strip" : $"{hold.Strips.Count} strips")} of land by {_realm.Places[hold.Place].Name}, with {hold.Beasts} beasts and {hold.Oxen} oxen." : "You have no land and no beasts.", ("folk:land", "Land and beasts", true)));
         rows.Add(new(_realm.Benches.Count(b => b.Keeper == me) is > 0 and var shops ? $"You have {(shops == 1 ? "a workshop" : $"{shops} workshops")}." : "You have no workshop.", ("folk:shop", "Your workshop (K)", true)));
         rows.Add(new("What you have in hand", Combat.Weapons.Where(x => me.Owns(x.Arm)).Select(x => ($"folk:arm:{(int)x.Arm}", x.Arm == Arm.None ? "Nothing" : Large(x.Name), _arm != x.Arm)).ToArray()));
-        rows.Add(new("What you have on", ("folk:hood", me.Hooded ? "Put your hood down" : "Put your hood up", true), ("folk:coat", "Turn your coat", true)));
+        {
+            var (named, told) = _realm.SoughtIn(me); string sought = named + told == 0 ? "" : named == 0 ? $" In {(told == 1 ? "one place" : $"{told} places")} the guards were told of somebody dressed as you are." : $" Guards have your name in {(named == 1 ? "one place" : $"{named} places")}{(told > 0 ? $", and in {(told == 1 ? "one more" : $"{told} more")} they were told of somebody dressed as you are" : "")}.";
+            string wary = me.Hooded && _realm.PlaceAt(MyPoint, 400) is { } near && _realm.WaryIn(me, near) is { Wont: > 0 } w ? $"\n[color=#c9a227]With your face hidden {w.Wont} of the {w.Of} households of {near.Name} will not deal with you.[/color]" : "";
+            rows.Add(new($"What you have on: {(me.HasHood ? me.Hooded ? "your hood is up" : "a hood, down" : "no hood")}.{sought}{wary}", me.HasHood ? ("folk:hood", me.Hooded ? "Put your hood down" : "Put your hood up", true) : ("folk:makehood", "Cut a hood out of a length of cloth", me.Has(Ware.Cloth) > 0), ("folk:coat", "Put on other clothes", me.Has(Ware.Clothes) > 0)));
+        }
         if (_realm.PlaceAt(MyPoint) is { } here && here.Market.Seat == here.Id && MyStall(here.Id) == null) rows.Add(new($"{here.Name} has a market. A stall there takes {Realm.StallPlanks} planks to put up. The ground costs {Realm.RentAt(here)} coins a day, and somebody to mind it about {_realm.ClerkAsks(here)}.", ("folk:open", "Take a stall", _realm.FineOn(me, here.Id) == 0 && me.Has(Ware.Plank) >= Realm.StallPlanks)));
         foreach (var b in _realm.Booths.Where(b => b.Stands && b.Keeper == me)) rows.Add(new($"Your stall in {_realm.Places[b.Place].Name}: {b.Till:N0} coins in the till, {b.TookToday:N0} taken yesterday{(b.Clerk < 0 ? ", nobody minding it" : "")}.", ("folk:stall", "See to it", _realm.PlaceAt(MyPoint)?.Id == b.Place)));
     }
@@ -471,8 +475,9 @@ public partial class RealmMain
                 case "forge": say = _realm.Forge(me, N(2), (Arm)N(3)) ? $"The smith makes you {Combat.Of((Arm)N(3)).Name}. G takes it in hand." : "They cannot make it now."; break;
                 case "reward": if (here != null) say = $"{here.Name} gives you {_realm.ClaimReward(me, here.Id):N0} coins."; break;
                 case "arm": arm = (Arm)N(2); break;
-                case "hood": me.Dress(me.Look, !me.Hooded); break;
-                case "coat": me.Dress((me.Look + 1) % 4, me.Hooded); say = "You turn your coat. Whoever was told what you had on will not know you by it."; break;
+                case "hood": say = _realm.Hood(me, !me.Hooded).Say; break;
+                case "makehood": say = _realm.MakeHood(me).Say; break;
+                case "coat": say = _realm.ChangeClothes(me).Say; break;
                 case "open": if (here != null && _realm.OpenBooth(me, here.Id) != null) next = "stall"; else say = "There is no room for a stall of yours here."; break;
                 case "clerk": if (stall != null) say = _realm.HireClerk(stall) ? $"{_realm.Souls[stall.Clerk].Name} will mind it from tomorrow." : "Nobody here will do it."; break;
                 case "till": if (stall != null) _realm.MoveCoins(stall, N(2) < 0 ? -stall.Till : N(2)); break;
@@ -565,6 +570,18 @@ public partial class RealmMain
             Check(patch != null, "there is room to build inside the village"); if (patch == null) return; To(patch[0]); await Frames(5); long purse = _self.Coins; _realm.SetBuilt(_self, patch); for (int h = 0; h < 72; h++) Hour(); var stead = _realm.SteadOf(_self);
             Check(stead is { Rent: > 0 } && _self.Coins < purse, $"16 squares {Map.Distance(patch[0], place.Centre):0} m from the well of {place.Name} cost {stead?.Rent:0.00} a day, {purse - _self.Coins} paid in three days"); Open("mine"); await Snap("00k-ground-rent"); ClosePage(); _realm.SetBuilt(_self, Array.Empty<Point>());
         }
+        // A hood and other clothes: things one has to have, and what hiding one's face costs.
+        async Task PlayGuise()
+        {
+            var place = _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); To(new Point(place.Centre.X + 6, place.Centre.Y + 4)); await Frames(5); while (_frame.Hour != 10) Hour();
+            FolkDo("folk:hood"); Check(!_self!.Hooded, "no hood to put up without one"); _self.Take(Ware.Cloth, 1); _self.Take(Ware.Clothes, 1); Open("mine"); await Snap("00p-no-hood"); FolkDo("folk:makehood"); FolkDo("folk:hood");
+            Check(_self is { HasHood: true, Hooded: true } && _self.Has(Ware.Cloth) == 0, "cuts a hood out of a length of cloth and puts it up"); var (wont, of) = _realm.WaryIn(_self, place); Open("mine"); await Snap("00q-hood-up"); ClosePage();
+            Check(true, $"with the hood up {wont} of {of} households in {place.Name} will not deal (fear of strangers {_realm.FearOfStrangers(place):0.00})");
+            int victim = -1; for (int h = 0; h < 40 && victim < 0; h++) { if (_frame.Hour is >= 9 and <= 16) for (int i = 0; i < _frame.Count; i++) if (_realm.Souls[_frame.Walkers[i].Id] is { Clan: < 0, Alive: true, Calling: not Job.Guard } p && p.Grown(_realm.Day) && _realm.Families[p.Family].Coins > 400 && _frames.Where(p.Id, Part, _frame) is { Indoors: false } w && Map.Distance(w.At, place.Centre) < place.Streets.Reach) { victim = p.Id; break; } if (victim < 0) Hour(); }
+            Check(victim >= 0, "somebody is about"); if (victim < 0) return; To(_frames.Where(victim, Part, _frame)!.Value.At); await Frames(3); Open("person:" + victim); long coins = _self.Coins; FolkDo("folk:rob:" + victim); ClosePage(); var deed = _realm.Wrongs.LastOrDefault();
+            for (int h = 0; h < 30; h++) Hour(); var (named, told) = _realm.SoughtIn(_self); Open("mine"); await Snap("00r-looked-for"); FolkDo("folk:coat"); var after = _realm.SoughtIn(_self); Open("mine"); await Snap("00s-other-clothes"); ClosePage();
+            Check(deed != null && _self.Coins > coins && after.Described == 0 && _self.Has(Ware.Clothes) == 0, $"robs somebody of {_self.Coins - coins} with the hood up: {deed?.Witnesses.Count} saw, guards have the name in {named} places and the clothes in {told}; in other clothes the name in {after.Named} and the clothes in {after.Described}");
+        }
         // Thirst, a drink at the well, and where the households fetch theirs.
         async Task PlayWater()
         {
@@ -610,12 +627,13 @@ public partial class RealmMain
             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+            if (OS.GetCmdlineUserArgs().Contains("--guise-only")) await PlayGuise();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
             {
             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
 

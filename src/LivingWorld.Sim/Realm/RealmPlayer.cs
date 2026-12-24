@@ -265,7 +265,7 @@ public sealed partial class Realm
     /// <summary>What the guards of a place want of somebody they have a name for.</summary>
     public long FineOn(Settler who, int place) => _wrongs.Where(c => c.By == who && !c.Settled && c.Named.Contains(place)).Sum(c => c.Fine);
     /// <summary>Whether the guards of a place would stop them: for a name and a face they can see, or for clothes they were told of.</summary>
-    public bool LookedFor(Settler who, int place) => _wrongs.Exists(c => c.By == who && !c.Settled && (c.Named.Contains(place) && !who.Hooded || c.Told.Contains(place) && c.Look == who.Look && Day - c.Day <= Justice.DescriptionFades));
+    public bool LookedFor(Settler who, int place) => _wrongs.Exists(c => c.By == who && !c.Settled && (c.Named.Contains(place) && (!who.Hooded || GuardsLook(place)) || c.Told.Contains(place) && c.Look == who.Look && Day - c.Day <= Justice.DescriptionFades));
     /// <summary>The guards of a place have them. They pay, or work off what they cannot in gaol, and whoever was robbed gets it back.</summary>
     public (long Paid, int Days) Arrest(Settler who, int place)
     {
@@ -281,7 +281,7 @@ public sealed partial class Realm
             if (c.By != who || c.Settled) continue; if (c.Named.Contains(f.Place) && (!who.Hooded || who.DealingsWith(f.Id) >= Justice.KnowsWell)) return true;
             foreach (int id in c.Knew) if (Souls[id].Family == f.Id) return true; if (c.Look == who.Look) foreach (int id in c.Witnesses) if (Souls[id].Family == f.Id) return true;
         }
-        return false;
+        return Wary(f, who);
     }
 
     // ---- a day of it ----
