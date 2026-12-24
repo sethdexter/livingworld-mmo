@@ -36,6 +36,17 @@ public partial class Built : Node3D
     (int X, int Z) _askedAt = (int.MinValue, 0); string? _askedSaid;
     /// <summary>Forgets everything built, without touching its file: for when another land is opened.</summary>
     public void Clear() { Lots = new Lots(); _drawn = -1; }
+    /// <summary>For a guest of a server: what stands in the yard in hand, and all that stands in others'. A house that has only changed keeps the height it was drawn at.</summary>
+    public void Bring(IEnumerable<Lot> mine, IEnumerable<Lot> others)
+    {
+        Lots.All.Clear(); Lots.All.AddRange(mine); Common.All.Clear(); Common.All.AddRange(others); _drawn = -1;
+        var now = Lots.All.Concat(Common.All).ToHashSet(); var old = _shown.Keys.Where(l => !now.Contains(l)).ToList();
+        foreach (var lot in now) if (!_shown.ContainsKey(lot) && old.Find(l => l.X == lot.X && l.Z == lot.Z) is { } was) { old.Remove(was); _shown.Remove(was, out var shown); shown!.SolidVersion = -1; _shown[lot] = shown; }
+    }
+    /// <summary>The ground has something new to say of the spot in hand, so it is asked again.</summary>
+    public void AskAgain() => _askedAt = (int.MinValue, 0);
+    /// <summary>The spot on the floor in hand that the builder points at.</summary>
+    public Vector3? Pointed => _pointed;
     static readonly Color Fits = new(0.95f, 0.86f, 0.62f, 0.3f), Refused = new(0.95f, 0.22f, 0.14f, 0.5f);
 
     public Lots Lots { get; private set; } = new();

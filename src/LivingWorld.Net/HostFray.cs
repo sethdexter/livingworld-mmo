@@ -49,14 +49,15 @@ public sealed partial class Host
 
     // ---- what stands in the way ----
 
-    /// <summary>Whether a spot is inside a building, as the people of the land know it when they look for a way round.</summary>
-    bool Solid(Point p) { foreach (var s in Realm.Places) if (Math.Abs(s.Centre.X - p.X) < 700 && Math.Abs(s.Centre.Y - p.Y) < 700 && s.Streets.Knows(p) && !s.Streets.Open(p)) return true; return false; }
+    /// <summary>Whether a spot is inside a building of the land's own people, as they know it when they look for a way round. What players build is known wall by wall.</summary>
+    bool Solid(Point p) { foreach (var s in Realm.Places) if (Math.Abs(s.Centre.X - p.X) < 700 && Math.Abs(s.Centre.Y - p.Y) < 700 && s.Streets.Knows(p) && !s.Streets.Open(p)) return Realm.BuiltBy(p) == null; return false; }
     /// <summary>Metres of building between two spots.</summary>
     double Through(Point a, Point b) { double d = Map.Distance(a, b); int n = Math.Max(1, (int)Math.Ceiling(d / 0.25)), hit = 0; for (int i = 0; i <= n; i++) if (Solid(Map.Between(a, b, i / (double)n))) hit++; return d * hit / (n + 1); }
     /// <summary>A troll or a club gets no farther into a house than its doorway.</summary>
-    bool Open(Point a, Point b) => Through(a, b) < 0.9;
+    bool Open(Point a, Point b) => Open(a, b, 0);
+    bool Open(Point a, Point b, double up) => !_yards.Between(a, b, up, true) && Through(a, b) < 0.9;
     /// <summary>Between two people: not through a house. Two who are in the same one can get at each other.</summary>
-    bool Between(Point a, Point b) => Open(a, b) || Solid(a) && Solid(b) && Map.Distance(a, b) < 4;
+    bool Between(Point a, Point b, double up = 0) => Open(a, b, up) || Solid(a) && Solid(b) && Map.Distance(a, b) < 4 && !_yards.Between(a, b, up, true);
 
     // ---- what a player asks ----
 
@@ -121,7 +122,7 @@ public sealed partial class Host
         foreach (var o in _guests.Values)
         {
             if (o == g) continue; double d = Map.Distance(o.At, g.At);
-            if (o.Brawl.DownAt < 0 && d < least && Math.Abs(o.Up - g.Up) < OutOfReach && Ahead(g.At, toward, o.At, with.Reach, Combat.StrikeArc) && Between(g.At, o.At)) { least = d; hit = o; troll = -1; }
+            if (o.Brawl.DownAt < 0 && d < least && Math.Abs(o.Up - g.Up) < OutOfReach && Ahead(g.At, toward, o.At, with.Reach, Combat.StrikeArc) && Between(g.At, o.At, Math.Min(g.Up, o.Up))) { least = d; hit = o; troll = -1; }
             foreach (var f in o.Brawl.Fray.Foes) if (Map.Distance(f.At, g.At) is var e && e < least && g.Up < OutOfReach && Ahead(g.At, toward, f.At, with.Reach, Combat.StrikeArc) && Open(g.At, f.At)) { least = e; hit = o; troll = f.Id; }
         }
         if (hit == null) return;

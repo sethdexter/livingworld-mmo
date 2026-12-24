@@ -24,7 +24,7 @@ public sealed class Visit : IDisposable
     public event Action<Frame>? Turned; public event Action<Point>? Put; public event Action<int, string>? Said;
 
     /// <summary>What the server last said of us: what F does here, our purse, the way to a job; and the page it has open for us, or null.</summary>
-    public Standing Stands { get; private set; } = new("", "", "", default, Busy.None, default, 0, Arm.None, false); public Sheet? Page { get; private set; }
+    public Standing Stands { get; private set; } = new("", "", "", default, Busy.None, default, 0, Arm.None, false, 0, 0); public Sheet? Page { get; private set; }
     /// <summary>Workshops and heaps of the players' within sight.</summary>
     public Thing[] Things { get; private set; } = Array.Empty<Thing>();
     /// <summary>The page has changed, or closed; the server has something to tell us.</summary>
@@ -34,6 +34,26 @@ public sealed class Visit : IDisposable
     public Mover[] Movers { get; private set; } = Array.Empty<Mover>(); public int Moved { get; private set; }
     /// <summary>Something has happened to our own body.</summary>
     public event Action<Blow>? Felt;
+
+    /// <summary>Everything built by hand near us: whose yard it is in, and whether we may build on it. The number goes up when it changes. A lot is a new one each time it has changed.</summary>
+    public IReadOnlyDictionary<(int Yard, int X, int Z), (bool May, Lot Lot)> Built => _built; public int BuiltVersion { get; private set; } readonly Dictionary<(int Yard, int X, int Z), (bool May, Lot Lot)> _built = new();
+    /// <summary>The number of our own yard.</summary>
+    public int Who { get; private set; } = -1;
+    /// <summary>The land's answer to whether a spot may be built on: where, and why not, or nothing.</summary>
+    public event Action<float, float, string>? Site;
+
+    /// <summary>Asks for a piece to be put up in a yard, aimed at a spot (metres east and south) as the builder's hand points.</summary>
+    public void PutUp(int yard, string piece, float x, float z, int floor, int turns) => Ask(Hand.Put, yard, Array.IndexOf(Yards.Names, piece), x, z, floor, turns);
+    /// <summary>Asks for the piece nearest to a spot on a floor to come down.</summary>
+    public void TakeDown(int yard, float x, float z, int floor) => Ask(Hand.Take, yard, 0, x, z, floor, 0);
+    /// <summary>Asks for what we put up last to come down again.</summary>
+    public void TakeBack() => Ask(Hand.Undo, 0, 0, 0, 0, 0, 0);
+    /// <summary>Asks whether a spot may be built on. The answer comes as <see cref="Site"/>.</summary>
+    public void AskSite(int yard, float x, float z) => Ask(Hand.May, yard, 0, x, z, 0, 0);
+    void Ask(Hand hand, int yard, int piece, float x, float z, int floor, int turns)
+    {
+        if (piece < 0) return; var w = new NetDataWriter(); w.Put((byte)Asks.Hand); w.Put((byte)hand); w.Put(yard); w.Put((ushort)piece); w.Put(x); w.Put(z); w.Put((byte)floor); w.Put((byte)((turns % 8 + 8) % 8)); _peer?.Send(w, DeliveryMethod.ReliableOrdered);
+    }
 
     /// <param name="secret">What this player is known by on this server, from one visit to the next. Whoever has it is them. Leave it out to come as a stranger.</param>
     public Visit(string host, int port = Protocol.Port, string? secret = null)
@@ -88,7 +108,7 @@ public sealed class Visit : IDisposable
         switch (kind)
         {
             case Tells.Welcome:
-                Me = from.GetInt(); int seed = from.GetInt(); SecondsPerHour = from.GetFloat(); At = new Point(from.GetFloat(), from.GetFloat()); _hour = from.GetLong(); Part = from.GetFloat();
+                Me = from.GetInt(); Who = from.GetInt(); int seed = from.GetInt(); SecondsPerHour = from.GetFloat(); At = new Point(from.GetFloat(), from.GetFloat()); _hour = from.GetLong(); Part = from.GetFloat();
                 Land = new Land(seed);
                 return;
             case Tells.Ground: Protocol.UnpackGround(Land, from.GetRemainingBytesMemory()); return;
@@ -108,7 +128,7 @@ public sealed class Visit : IDisposable
                 else if (on > _hour && _hours.ContainsKey(on) && Now != null) { foreach (long old in _hours.Keys.Where(h => h < on).ToList()) { _hours.Remove(old); _people.Remove(old); } _hour = on; Part = part; Turn(_hours[on]); }
                 return;
             case Tells.Put: _puts = from.GetInt(); At = new Point(from.GetFloat(), from.GetFloat()); Put?.Invoke(At); return;
-            case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat(), (Arm)from.GetByte(), from.GetBool()); return;
+            case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat(), (Arm)from.GetByte(), from.GetBool(), from.GetInt(), from.GetInt()); return;
             case Tells.Things: var things = new Thing[from.GetByte()]; for (int i = 0; i < things.Length; i++) things[i] = new((Job)from.GetShort(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetInt(), from.GetInt()); Things = things; return;
             case Tells.Page: Page = Protocol.UnpackPage(from.GetRemainingBytesMemory()); Paged?.Invoke(Page); return;
             case Tells.Movers:
@@ -116,6 +136,10 @@ public sealed class Visit : IDisposable
                 for (int i = 0; i < loose.Length; i++) loose[i] = new(from.GetInt(), (Look)from.GetByte(), (Job)from.GetByte(), (Arm)from.GetByte(), from.GetFloat(), from.GetFloat(), from.GetFloat(), (Act)from.GetByte(), from.GetFloat());
                 Movers = loose; return;
             case Tells.Blow: Felt?.Invoke((Blow)from.GetByte()); return;
+            case Tells.Built:
+                using (var lots = new BinaryReader(Protocol.Open(from.GetRemainingBytesMemory()))) for (int i = lots.ReadInt32(); i > 0; i--) { var (yard, may, lot) = Yards.Read(lots); if (lot.Pieces.Count == 0) _built.Remove((yard, lot.X, lot.Z)); else _built[(yard, lot.X, lot.Z)] = (may, lot); }
+                BuiltVersion++; return;
+            case Tells.Site: Site?.Invoke(from.GetFloat(), from.GetFloat(), from.GetString()); return;
             case Tells.Word: Told?.Invoke(from.GetString()); return;
             case Tells.Heard: int who = from.GetInt(); Said?.Invoke(who, from.GetString(Protocol.SayAtMost * 2)); return;
         }

@@ -61,7 +61,7 @@ public partial class OnlineMain : Node3D
         _visit.Put += at => { if (!_begun) return; if (_downAt >= 0) { _downAt = -1; _me.Rest(); } _me.Teleport(Main.V(at), _me.Facing); };
         _visit.Said += (who, text) => _talk.Add((_time, who == _visit.Me ? $"You say: {text}" : $"Somebody near you says: {text}"));
         _visit.Paged += _hud.SetSheet; _visit.Told += text => { _hud.Flash(text); _told.Add(text); };
-        _visit.Felt += Feel;
+        _visit.Felt += Feel; _visit.Site += Answered;
         if (_shots != null) RunShots(_shots);
     }
 
@@ -80,7 +80,7 @@ public partial class OnlineMain : Node3D
         AddChild(_land = new Land { Name = "Land" }); _land.Begin(_visit.Land, _houses.Kit); _land.Blocked = p => _houses.OnPlot(p, 1.5);
         AddChild(_crowd = new Crowd { Name = "Crowd" }); AddChild(_me = new Player { Name = "Player" }); _me.Ladders = _houses.Ladders = new Ladders();
         _houses.Take(_frame!); _land.Take(_frame!); _me.Teleport(Main.V(_visit.At)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid();
-        _rig.OnFoot = true; _rig.Jump(_me.Feet + new Vector3(0, 1.1f, 0), 24, 0.5f, false); _wait.Visible = false; _hud.Visible = true; _begun = true;
+        BeginBuild(); _rig.OnFoot = true; _rig.Jump(_me.Feet + new Vector3(0, 1.1f, 0), 24, 0.5f, false); _wait.Visible = false; _hud.Visible = true; _begun = true;
     }
 
     public override void _Process(double delta)
@@ -101,7 +101,7 @@ public partial class OnlineMain : Node3D
         }
         Mates((float)delta); _train = Follow(_train, (float)delta, _me.Feet, before, _visit.Stands.Along, _me.Facing); LayOut();
 
-        _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0); _houses.SetPlayer(_me.Feet);
+        Building((float)delta); _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0); _houses.SetPlayer(_me.Feet);
         double part = Math.Min(_visit.Part, 1); float hour = _frame.Hour + (float)part;
         _crowd.Draw(_frame, part, _time, Mathf.Clamp(_rig.Dist / 90f, 1, 4), -1, _rig.Cam.GlobalPosition, _visit.SecondsPerHour, _me.Feet, _loose, _extras);
         _rig.SetTime(hour); _rig.Cam.Far = _rig.Dist * 7 + 9000; _houses.SetTime(hour % 24, _rig.Day); _houses.Look(_rig.Cam, (float)delta);
@@ -205,7 +205,7 @@ public partial class OnlineMain : Node3D
 
     public override void _UnhandledInput(InputEvent e)
     {
-        if (!_begun) return;
+        if (!_begun || !_speak.Visible && BuildInput(e)) return;
         if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click && _visit.Stands.Arm != Arm.None) StrikeAt(click.Position);
         else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp }) _rig.Zoom(1 / 1.12f);
         else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelDown }) _rig.Zoom(1.12f);
@@ -228,7 +228,7 @@ public partial class OnlineMain : Node3D
         async Task Snap(string name) { await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f); }
         for (int i = 0; i < 240 && (!_begun || _mates.Count == 0) && _visit.Gone == null; i++) await Wait(0.5);
         if (!_begun) { GD.PrintErr("online: never got in: " + _visit.Gone); GetTree().Quit(1); return; }
-        await Wait(3); await Snap("1-met"); if (OS.GetCmdlineUserArgs().Contains("--duel")) { await Bout(Wait, Snap, lean.X > 0); return; } _visit.Say(lean.X > 0 ? "Well met. Is there work here?" : "Ask at the well."); await Wait(1); _lean = lean; var from = MyPoint; await Wait(2); await Snap("2-walking"); await Wait(2); _lean = Vector2.Zero; await Wait(2); await Snap("3-after");
+        await Wait(3); await Snap("1-met"); if (OS.GetCmdlineUserArgs().Contains("--duel")) { await Bout(Wait, Snap, lean.X > 0); return; } if (OS.GetCmdlineUserArgs().Contains("--raise")) { await Raise(Wait, Snap, lean.X > 0); return; } _visit.Say(lean.X > 0 ? "Well met. Is there work here?" : "Ask at the well."); await Wait(1); _lean = lean; var from = MyPoint; await Wait(2); await Snap("2-walking"); await Wait(2); _lean = Vector2.Zero; await Wait(2); await Snap("3-after");
         await Errand(Wait, Snap);
         GD.Print($"online: begun {_begun}, walked {Map.Distance(from, MyPoint):0.0} m, mates {_mates.Count}, people drawn {(_begun ? _crowd.SeenIds.Count : 0)}, said {_talk.Count}, homes {_frame?.Homes.Length}, bytes in {_visit.BytesIn}, gone {_visit.Gone ?? "no"}");
         GetTree().Quit(_begun && _mates.Count > 0 && _visit.Gone == null ? 0 : 1);

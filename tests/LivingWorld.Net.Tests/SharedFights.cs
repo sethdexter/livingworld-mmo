@@ -7,7 +7,7 @@ public class SharedFights
 {
     static T Of<T>(object from, string name) => (T)from.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(from)!;
     /// <summary>Two players in open country, a step and a half apart, the first with an axe in hand.</summary>
-    static (Host Host, Visit A, Visit B, Visit[] Both, Settler Ann, Settler Bob) Pair(double apart = 1.5, Falls falls = Falls.Everything)
+    internal static (Host Host, Visit A, Visit B, Visit[] Both, Settler Ann, Settler Bob) Pair(double apart = 1.5, Falls falls = Falls.Everything)
     {
         var host = new Host(new HostOptions { Port = 0, Years = 1, Falls = falls }); var a = new Visit("127.0.0.1", host.Port); Assert.True(Until(host, new[] { a }, () => a.Now != null, 40)); var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };
         Assert.True(Until(host, both, () => b.Now != null && a.Others.Length == 1 && b.Others.Length == 1 && a.Stands.Purse != "", 40));
@@ -15,13 +15,13 @@ public class SharedFights
         a.Do("arm"); Assert.True(Until(host, both, () => a.Stands.Arm == Arm.Axe && Math.Abs(a.Others[0].X - field.X - apart) < 0.01)); return (host, a, b, both, host.Realm.Settlers[0], host.Realm.Settlers[1]);
     }
     /// <summary>Open ground with nobody about but near enough to a village.</summary>
-    static Point Field(Host host)
+    internal static Point Field(Host host)
     {
         var now = Of<Frame>(host, "_now"); var c = host.Realm.Places.First(p => p.Living); bool Good(Point p) => !host.Realm.Land.Wet(p) && !Enumerable.Range(0, now.Count).Any(i => { now.Walkers[i].At(host.Clock.Part, out var q, out _, out _); return Map.Distance(p, q) < 60; });
         for (int i = 0; ; i++) { double r = 90 + i, t = i * 2.4; var p = new Point(c.Centre.X + r * Math.Cos(t), c.Centre.Y + r * Math.Sin(t)); if (Good(p)) return p; }
     }
     static object Guest(Host host, Visit v) { foreach (var g in (System.Collections.IEnumerable)Of<object>(host, "_guests").GetType().GetProperty("Values")!.GetValue(Of<object>(host, "_guests"))!) if ((int)g.GetType().GetField("Id")!.GetValue(g)! == v.Me) return g; throw new Exception("not here"); }
-    static void Place(Host host, Visit v, Point at) => typeof(Host).GetMethod("Move", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(host, new[] { Guest(host, v), at });
+    internal static void Place(Host host, Visit v, Point at) => typeof(Host).GetMethod("Move", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(host, new[] { Guest(host, v), at });
 
     [Fact]
     public void ABlowLandsWithinReachAndNowhereElse()

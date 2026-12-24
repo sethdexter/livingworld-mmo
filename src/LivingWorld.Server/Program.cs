@@ -7,6 +7,7 @@ for (int i = 0; i + 1 < args.Length; i += 2)
     {
         case "--port": o.Port = int.Parse(args[i + 1]); break;
         case "--seed": o.Seed = int.Parse(args[i + 1]); break;
+        case "--free-building": o.FreeBuilding = args[i + 1] == "yes"; break;
         case "--falls": o.Falls = Enum.Parse<LivingWorld.Sim.Falls>(args[i + 1], true); break;
         case "--years": o.Years = int.Parse(args[i + 1]); break;
         case "--hour-seconds": o.SecondsPerHour = double.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture); break;

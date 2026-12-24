@@ -4,9 +4,9 @@ using LivingWorld.Sim;
 namespace LivingWorld.Net;
 
 /// <summary>What the server tells a player's game.</summary>
-enum Tells : byte { Welcome, Ground, Hour, Walkers, Near, Put, Heard, Stands, Page, Word, Things, Movers, Blow }
+enum Tells : byte { Welcome, Ground, Hour, Walkers, Near, Put, Heard, Stands, Page, Word, Things, Movers, Blow, Built, Site }
 /// <summary>What a player's game tells the server. It may ask for anything; the server decides.</summary>
-enum Asks : byte { At, Say, Do, Strike, Guard }
+enum Asks : byte { At, Say, Do, Strike, Guard, Hand }
 
 /// <summary>How somebody is moving, for others to see.</summary>
 public enum Gait : byte { Stand, Walk, Run, Climb }
@@ -23,7 +23,7 @@ public static class Protocol
     /// <summary>The fastest anybody goes on foot, in metres a second, as the game has it.</summary>
     public const double Fastest = 7.5;
     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
-    const int Version = 4;
+    const int Version = 5;
 
     /// <summary>
     /// The parts of an hour that everybody is sent, wherever they are. What is left out on purpose: the people (each player gets
@@ -94,7 +94,7 @@ public static class Protocol
         var lines = new Line[n]; for (int i = 0; i < n; i++) { string text = from.ReadString(); var knobs = new Knob[from.ReadByte()]; for (int k = 0; k < knobs.Length; k++) knobs[k] = new(from.ReadString(), from.ReadString(), from.ReadBoolean()); lines[i] = new(text, knobs); }
         return new(title, note, lines);
     }
-    static MemoryStream Open(ReadOnlyMemory<byte> packed)
+    internal static MemoryStream Open(ReadOnlyMemory<byte> packed)
     {
         var all = new MemoryStream(); using (var zip = new BrotliStream(new MemoryStream(packed.ToArray()), CompressionMode.Decompress)) zip.CopyTo(all); all.Position = 0; return all;
     }

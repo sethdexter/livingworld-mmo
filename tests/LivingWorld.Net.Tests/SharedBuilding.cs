@@ -1,0 +1,75 @@
+using System.Reflection;
+using LivingWorld.Net;
+using LivingWorld.Sim;
+using static SharedFights;
+using static SharedLand;
+
+public class SharedBuilding
+{
+    static bool Pieces(Visit v, int n) => v.Built.Values.Sum(b => b.Lot.Pieces.Count) == n;
+    /// <summary>Two players in open country with planks and blocks in their packs, and a corner of the grid between them that may be built on.</summary>
+    static (Host Host, Visit A, Visit B, Visit[] Both, Settler Ann, Settler Bob, int X, int Z) Site()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); int x = 0, z = 0; var c = a.At;
+        for (int i = 0; ; i++) { x = (int)Math.Round((c.X + i % 40 * 6) / 2) * 2; z = (int)Math.Round((-c.Y + i / 40 * 6) / 2) * 2; bool free = true; for (int dx = -5; dx <= 5 && free; dx++) for (int dz = -5; dz <= 5 && free; dz++) free = host.Realm.WhyNotBuild(ann, new(x + dx, -(z + dz))) == null; if (free) break; Assert.True(i < 1600); }
+        Place(host, a, new(x + 1, -(z + 5))); Place(host, b, new(x + 3, -(z + 5))); ann.Take(Stuff.Plank, 30); bob.Take(Stuff.Plank, 30); Assert.True(Until(host, both, () => a.Stands.Planks == ann.Has(Stuff.Plank) && b.Stands.Planks > 0)); return (host, a, b, both, ann, bob, x, z);
+    }
+
+    [Fact]
+    public void WhatOneBuildsStandsForEverybodyAndIsPaidFor()
+    {
+        var (host, a, b, both, ann, bob, x, z) = Site(); using var h = host; using var p = a; using var q = b; int had = ann.Has(Stuff.Plank); var told = new List<string>(); b.Told += told.Add;
+        a.PutUp(a.Who, "floor_plank", x + 1, z + 1, 0, 0); a.PutUp(a.Who, "wall_timber", x + 1, z, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 2) && Pieces(b, 2)));
+        Assert.Equal(had - 7, ann.Has(Stuff.Plank)); Assert.True(a.Built.Values.Single().May); Assert.False(b.Built.Values.Single().May); Assert.Equal(ann, host.Realm.BuiltBy(new(x + 1, -(z + 1))));
+        a.PutUp(a.Who, "wall_timber", x + 1, z, 0, 0); Until(host, both, () => false, 0.5); Assert.Equal(had - 7, ann.Has(Stuff.Plank));       // something stands there
+        a.PutUp(a.Who, "floor_plank", x + 41, z + 1, 0, 0); a.PutUp(a.Who, "wall_stone", x + 1, z + 2, 0, 0); Until(host, both, () => false, 0.5); Assert.True(Pieces(a, 2));        // out of reach; no blocks
+        // A stranger cannot build against it or pull it down, not even by saying that the yard is theirs.
+        foreach (int yard in new[] { a.Who, b.Who }) { b.PutUp(yard, "floor_plank", x + 3, z + 1, 0, 0); b.TakeDown(yard, x + 1, z, 0); } b.TakeBack(); Assert.True(Until(host, both, () => told.Any(t => t.Contains("Somebody else has built there")))); Assert.True(Pieces(b, 2));
+        string? why = null; b.Site += (_, _, w) => why = w; b.AskSite(b.Who, x + 3, z + 1); Assert.True(Until(host, both, () => why != null)); Assert.Equal("Somebody else has built there.", why);
+        a.TakeDown(a.Who, x + 1, z, 0); Assert.True(Until(host, both, () => Pieces(a, 1) && Pieces(b, 1))); Assert.Equal(had - 3, ann.Has(Stuff.Plank)); a.TakeBack(); Assert.True(Until(host, both, () => a.Built.Count == 0 && b.Built.Count == 0)); Assert.Equal(had, ann.Has(Stuff.Plank)); Assert.Null(host.Realm.BuiltBy(new(x + 1, -(z + 1))));
+    }
+
+    [Fact]
+    public void AFriendBuildsOnItOnceTheyAreLet()
+    {
+        var (host, a, b, both, ann, bob, x, z) = Site(); using var h = host; using var p = a; using var q = b; int his = bob.Has(Stuff.Plank), hers = ann.Has(Stuff.Plank);
+        a.PutUp(a.Who, "floor_plank", x + 1, z + 1, 0, 0); Assert.True(Until(host, both, () => Pieces(b, 1)));
+        a.Do("use"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == "help:" + b.Me)) == true)); a.Do("help:" + b.Me); Assert.True(Until(host, both, () => b.Built.Values.Single().May));
+        b.PutUp(a.Who, "floor_plank", x + 3, z + 1, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 2) && Pieces(b, 2))); Assert.Single(a.Built); Assert.Equal(his - 3, bob.Has(Stuff.Plank)); Assert.Equal(hers - 3, ann.Has(Stuff.Plank));
+        b.TakeDown(a.Who, x + 1, z + 1, 0); Until(host, both, () => false, 0.5); Assert.True(Pieces(b, 2)); b.TakeDown(a.Who, x + 3, z + 1, 0); Assert.True(Until(host, both, () => Pieces(a, 1))); Assert.Equal(his, bob.Has(Stuff.Plank));       // their own only
+        a.Do("nohelp:" + b.Me); Assert.True(Until(host, both, () => !b.Built.Values.Single().May)); b.PutUp(a.Who, "floor_plank", x + 3, z + 1, 0, 0); Until(host, both, () => false, 0.5); Assert.True(Pieces(a, 1));
+    }
+
+    [Fact]
+    public void ABuiltWallStopsFeetAndBlowsAndADoorLetsBothBy()
+    {
+        var (host, a, b, both, ann, bob, x, z) = Site(); using var h = host; using var p = a; using var q = b; var backs = 0; a.Put += _ => backs++;
+        for (int i = -1; i <= 1; i++) a.PutUp(a.Who, "wall_timber", x + 1 + 2 * i, z, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 3)));
+        Place(host, a, new(x + 1, -z + 0.8)); Place(host, b, new(x + 1, -z - 0.8)); Until(host, both, () => false, 0.4); a.Strike((float)-Math.PI / 2); Until(host, both, () => false, 1.2); Assert.Equal(100, bob.Health);
+        backs = 0; a.Stand(new(x + 1, -z - 0.6), 0, 0, Gait.Walk); Assert.True(Until(host, both, () => backs > 0)); Assert.True(a.At.Y > -z);
+        Place(host, b, new(x + 1, -z + 6)); a.TakeDown(a.Who, x + 1, z, 0); a.PutUp(a.Who, "wall_timber_door", x + 1, z, 0, 0); Assert.True(Until(host, both, () => a.Built.Values.Any(l => l.Lot.Pieces.Any(k => k.Piece == "wall_timber_door")))); Until(host, both, () => false, 0.3);
+        backs = 0; a.Stand(new(x + 1, -z - 0.8), 0, 0, Gait.Walk); Until(host, both, () => false, 0.6); Assert.Equal(0, backs); Place(host, b, new(x + 1, -z + 0.8)); Until(host, both, () => false, 0.3); a.Strike((float)Math.PI / 2); Assert.True(Until(host, both, () => bob.Health < 100, 3));
+        // Nobody is walled in through their own body.
+        Place(host, b, new(x + 1, -(z + 4))); Until(host, both, () => false, 0.3); a.PutUp(a.Who, "wall_timber", x + 1, z + 4, 0, 0); Until(host, both, () => false, 0.5); Assert.True(Pieces(a, 3));
+    }
+
+    [Fact]
+    public void WhatIsBuiltIsThereAfterTheServerHasStopped()
+    {
+        string dir = Directory.CreateTempSubdirectory().FullName, file = Path.Combine(dir, "land"), secret = Visit.NewSecret(); var o = new HostOptions { Port = 0, Years = 1, File = file }; Lot had; int who;
+        try
+        {
+            using (var host = new Host(o))
+            {
+                using var a = new Visit("127.0.0.1", host.Port, secret); var all = new[] { a }; Assert.True(Until(host, all, () => a.Now != null, 40)); var spot = Field(host); Place(host, a, spot); var ann = host.Realm.Settlers[0]; ann.Take(Stuff.Plank, 30);
+                for (int i = 0; i < 60 && a.Built.Count == 0; i++) { a.PutUp(a.Who, "floor_plank", (float)spot.X + i % 8 * 3 - 12, (float)-spot.Y + i / 8 * 3 - 12, 0, 0); Until(host, all, () => a.Built.Count > 0, 0.2); } had = Assert.Single(a.Built).Value.Lot; who = a.Who;
+                var stop = new CancellationTokenSource(); stop.Cancel(); host.Run(stop.Token);
+            }
+            using (var host = new Host(o))
+            {
+                using var a = new Visit("127.0.0.1", host.Port, secret); Assert.True(Until(host, new[] { a }, () => a.Built.Count > 0, 40)); var now = a.Built.Values.Single(); Assert.True(now.May); Assert.Equal(who, a.Who); Assert.Equal(had.Pieces, now.Lot.Pieces); Assert.Equal((had.X, had.Z), (now.Lot.X, now.Lot.Z)); Assert.NotEmpty(host.Realm.Steads);
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+}

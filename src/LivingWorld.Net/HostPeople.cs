@@ -26,7 +26,7 @@ public sealed partial class Host
             else { who = Realm.Settle(NewcomersCoins); at = Arrival(); }
             who.Lodges = false; who.ComeRound();       // if they left while they lay there
         }
-        return new Guest { Peer = peer, Id = id, At = at, Secret = secret, Deals = new Dealings(_frames, who), Brawl = new Brawl { Fray = new Fray(who) } };
+        int self = Realm.Settlers.ToList().IndexOf(who); return new Guest { Peer = peer, Id = id, Who = self, At = at, Secret = secret, Deals = new Dealings(_frames, who) { Yards = _yards, Who = self }, Brawl = new Brawl { Fray = new Fray(who) } };
     }
 
     /// <summary>Whoever is away is taken to have found bed and board: nobody starves or freezes because they went to work.</summary>
@@ -45,8 +45,8 @@ public sealed partial class Host
     /// <summary>Does what the players have asked for, and five times a second tells them how they stand.</summary>
     void See(double delta)
     {
-        foreach (var g in _guests.Values) g.Asks = Math.Min(10, g.Asks + delta * 8);
-        _owed = Math.Min(_owed + delta, 0.5); bool look = _time >= _seenAt + 0.2, fight = _owed >= 1 / 60.0; if (!look && !fight && _guests.Values.All(g => g.Wants.Count == 0)) return;
+        foreach (var g in _guests.Values) { g.Asks = Math.Min(10, g.Asks + delta * 8); g.Hands = Math.Min(12, g.Hands + delta * 12); }
+        _owed = Math.Min(_owed + delta, 0.5); bool look = _time >= _seenAt + 0.2, fight = _owed >= 1 / 60.0; if (!look && !fight && _guests.Values.All(g => g.Wants.Count == 0 && g.Wishes.Count == 0)) return;
         // If the coming hour is being worked out this moment, it waits for the next step rather than hold up everybody's feet.
         if (!Monitor.TryEnter(_gate)) return;
         try
@@ -57,11 +57,11 @@ public sealed partial class Host
             foreach (var g in _guests.Values) { g.Deals.At = g.At; g.Deals.Near = _guests.Values.Where(o => o != g && !o.Brawl.Rooted(_time) && Map.Distance(o.At, g.At) < Realm.HandsReach).Select(o => (o.Id, o.Deals)).ToList(); }
             foreach (var g in _guests.Values)
             {
-                var d = g.Deals; d.At = g.At; d.Now = _now; d.Part = _part; d.InHand = g.Brawl.Arm; bool did = g.Wants.Count > 0; if (!did && !look) continue;
+                var d = g.Deals; d.At = g.At; d.Now = _now; d.Part = _part; d.InHand = g.Brawl.Arm; Build(g); bool did = g.Wants.Count > 0; if (!did && !look) continue;
                 while (g.Wants.TryDequeue(out var what)) if (what == "arm") NextArm(g); else if (!g.Brawl.Rooted(_time)) { d.Do(what, _time); if (d.Killed is { } k) { d.Killed = null; Dies(k.Id, k.At, g.Facing, true); } }
                 d.Goes(_time);
                 if (did || d.Reading && _time >= g.PagedAt + 1 || !d.Reading && g.Shown != null) ShowPage(g);
-                var s = d.Stands(); if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); w.Put((byte)s.Arm); w.Put(s.Limps); Send(g, w); }
+                var s = d.Stands(); if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); w.Put((byte)s.Arm); w.Put(s.Limps); w.Put(s.Planks); w.Put(s.Blocks); Send(g, w); }
                 if (d.Word() is { } word) { var w = new NetDataWriter(); w.Put((byte)Tells.Word); w.Put(word); Send(g, w); }
             }
         }

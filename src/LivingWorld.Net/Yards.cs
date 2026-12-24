@@ -1,0 +1,133 @@
+using System.Numerics;
+using System.Text.Json;
+using LivingWorld.Sim;
+namespace LivingWorld.Net;
+
+/// <summary>All that one player has built by hand, and who else may build on it.</summary>
+sealed class Yard
+{
+    /// <summary>Which of the land's settlers it belongs to.</summary>
+    public required int Keeper; public Lots Lots = new();
+    /// <summary>Those the keeper lets build here. They pay for what they put up, and may take down only that.</summary>
+    public readonly HashSet<int> Helpers = new();
+    /// <summary>Who put up what was not put up by the keeper.</summary>
+    public readonly Dictionary<(int X, int Z, Laid Piece), int> By = new();
+    public bool Lets(int who) => who == Keeper || Helpers.Contains(who);
+}
+
+/// <summary>A wall somebody has built, where it really stands once its house has bent. On the map, with the heights it stands between.</summary>
+sealed record BuiltWall(Lot Lot, Point A, Point B, double Bottom, double Top)
+{
+    /// <summary>Whether going from one spot to another goes through it. At its ends it gives way a little, unless another wall goes on from there.</summary>
+    public bool Crosses(Point from, Point to)
+    {
+        double rx = to.X - from.X, ry = to.Y - from.Y, sx = B.X - A.X, sy = B.Y - A.Y, over = rx * sy - ry * sx; if (Math.Abs(over) < 1e-9) return false;
+        double t = ((A.X - from.X) * sy - (A.Y - from.Y) * sx) / over, u = ((A.X - from.X) * ry - (A.Y - from.Y) * rx) / over; return t is >= 0 and <= 1 && u is >= 0 and <= 1;
+    }
+    public double Off(Point p) { double dx = B.X - A.X, dy = B.Y - A.Y, t = Math.Clamp(((p.X - A.X) * dx + (p.Y - A.Y) * dy) / Math.Max(1e-9, dx * dx + dy * dy), 0, 1); return Map.Distance(p, new(A.X + t * dx, A.Y + t * dy)); }
+}
+
+/// <summary>Everything the players have built, whose it is, and where its walls are.</summary>
+sealed class Yards
+{
+    /// <summary>How far from their feet a player can build, as the game has it, and a little for the line between.</summary>
+    public const double Reach = 14, Slack = 2;
+    /// <summary>More than this one player cannot have standing: some pieces cost nothing.</summary>
+    public const int MostPieces = 4000;
+    // As the view stands and bends a hand-built house (Houses.Footing, Built.Bend), and as tall as somebody is over what they can step on (Player).
+    const float Footing = 0.16f, HalfWidth = 10, Eaves = 8 * Lots.Storey; const double Steps = 0.6, Tall = 1.3;
+    /// <summary>Walls give way this much at an end where nothing goes on, and at a corner, so that nobody who went round is taken to have gone through.</summary>
+    const double FreeEnd = 0.35, Corner = 0.15;
+    const int Square = 16;
+
+    /// <summary>The names of the pieces, in an order both ends have.</summary>
+    public static readonly string[] Names = Lots.Parts.Select(p => p.Piece).Concat(Lots.Parts.Select(p => p.Mirror).OfType<string>()).Distinct().ToArray();
+    static readonly Dictionary<string, int> Numbers = Names.Select((n, i) => (n, i)).ToDictionary(x => x.n, x => x.i);
+
+    /// <summary>Goes up with every change, to what stands or to who may build.</summary>
+    public int Version;
+    readonly Dictionary<int, Yard> _all = new(); readonly Dictionary<Lot, List<BuiltWall>> _ofLot = new(); readonly Dictionary<(int, int), List<BuiltWall>> _walls = new();
+    public IEnumerable<Yard> All => _all.Values;
+    public Yard Of(int keeper) => _all.TryGetValue(keeper, out var y) ? y : _all[keeper] = new Yard { Keeper = keeper };
+    public Yard? Find(int keeper) => _all.GetValueOrDefault(keeper);
+
+    /// <summary>The middles of the squares of ground a yard stands on, for the land to keep clear.</summary>
+    public static Point[] Ground(Yard y)
+    {
+        var cells = new HashSet<(int X, int Z)>(); foreach (var lot in y.Lots.All) foreach (var p in lot.Pieces) if (Lots.FloorOf(p) == 0) cells.Add(((int)MathF.Floor((lot.X + p.X) / 2), (int)MathF.Floor((lot.Z + p.Z) / 2)));
+        return cells.OrderBy(c => c).Select(c => new Point(c.X * 2 + 1, -(c.Z * 2 + 1))).ToArray();
+    }
+
+    // ---- walls ----
+
+    static bool IsWall(string piece) => Lots.PartOf(piece)?.Role == Role.Wall && !piece.Contains("_door") && !piece.Contains("shopfront") && !piece.EndsWith("_gap") && piece is not ("fence_gate" or "hitching_post" or "washing_line");
+    static bool IsLow(string piece) => piece.StartsWith("fence_") || piece is "hedge" or "wall_drystone";
+
+    /// <summary>A lot has changed: works out its walls anew. One that is gone has none.</summary>
+    public void Changed(Lot lot)
+    {
+        if (_ofLot.Remove(lot, out var had)) foreach (var w in had) if (_walls.TryGetValue(In(w), out var here)) { here.Remove(w); if (here.Count == 0) _walls.Remove(In(w)); }
+        var wonk = new Wonk(lot.Seed, HalfWidth, Eaves); var ends = new Dictionary<(int, int, int), List<Vector2>>(); var plan = new List<(Laid P, Vector2 A, Vector2 B)>();
+        foreach (var p in lot.Pieces) if (IsWall(p.Piece)) { var (a, b) = Line(p); plan.Add((p, a, b)); Ends(p, a).Add(b - a); Ends(p, b).Add(a - b); }
+        if (plan.Count == 0) return; var now = _ofLot[lot] = new();
+        foreach (var (p, a, b) in plan)
+        {
+            var way = Vector2.Normalize(b - a); var w = new BuiltWall(lot, At(a + way * Gives(p, a, b - a), p.Y), At(b - way * Gives(p, b, a - b), p.Y), Footing + p.Y, Footing + p.Y + (IsLow(p.Piece) ? 1.1 : Lots.Storey)); now.Add(w);
+            if (!_walls.TryGetValue(In(w), out var here)) _walls[In(w)] = here = new(); here.Add(w);
+        }
+        List<Vector2> Ends(in Laid p, Vector2 at) { var key = ((int)MathF.Round(at.X * 4), (int)MathF.Round(at.Y * 4), (int)MathF.Round(p.Y * 4)); return ends.TryGetValue(key, out var l) ? l : ends[key] = new(); }
+        float Gives(in Laid p, Vector2 at, Vector2 away) { var there = Ends(p, at); return (float)(there.Count < 2 ? FreeEnd : there.Any(o => Vector2.Dot(Vector2.Normalize(o), Vector2.Normalize(away)) < -0.99f) ? 0 : Corner); }
+        Point At(Vector2 v, float y) { var bent = wonk.Bend(new Vector3(v.X, y + 1, v.Y)); return new(lot.X + bent.X, -(lot.Z + bent.Z)); }
+    }
+    /// <summary>A wall's two ends on its lot's straight plan.</summary>
+    static (Vector2 A, Vector2 B) Line(in Laid p)
+    {
+        float t = p.Turn * MathF.PI / 180, c = MathF.Cos(t), s = MathF.Sin(t); var half = Lots.PartOf(p.Piece)!.Fit == Fit.Diagonal ? new Vector2(c - s, -s - c) : new Vector2(c, -s); var at = new Vector2(p.X, p.Z); return (at - half, at + half);
+    }
+    static (int, int) In(BuiltWall w) => ((int)Math.Floor((w.A.X + w.B.X) / 2 / Square), (int)Math.Floor((w.A.Y + w.B.Y) / 2 / Square));
+
+    /// <summary>Whether a wall stands between two spots for somebody whose feet are so high up.</summary>
+    /// <param name="over">True for what goes over a fence: a blow, or a troll.</param>
+    public bool Between(Point a, Point b, double up, bool over)
+    {
+        if (_walls.Count == 0) return false; int x0 = (int)Math.Floor((Math.Min(a.X, b.X) - 2) / Square), x1 = (int)Math.Floor((Math.Max(a.X, b.X) + 2) / Square), y0 = (int)Math.Floor((Math.Min(a.Y, b.Y) - 2) / Square), y1 = (int)Math.Floor((Math.Max(a.Y, b.Y) + 2) / Square);
+        for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) if (_walls.TryGetValue((x, y), out var here)) foreach (var w in here) if ((!over || w.Top - w.Bottom > 2) && up + Steps < w.Top && up + Tall > w.Bottom && w.Crosses(a, b)) return true;
+        return false;
+    }
+    /// <summary>Whether a piece put up here would go through somebody who stands there.</summary>
+    public static bool Through(in Aim aim, Point who, double up)
+    {
+        if (aim.Part.Role is not (Role.Wall or Role.Thing or Role.Chimney or Role.Stairs) || up + Tall < Footing + aim.Y || up > Footing + aim.Y + 2.4) return false;
+        if (aim.Part.Role != Role.Wall) return Map.Distance(who, new(aim.X, -aim.Z)) < 0.9;
+        var (a, b) = Line(new Laid(aim.Part.Piece, aim.X, aim.Y, aim.Z, aim.Turn)); return new BuiltWall(null!, new(a.X, -a.Y), new(b.X, -b.Y), 0, 0).Off(who) < 0.6;
+    }
+
+    // ---- over the line ----
+
+    /// <summary>One lot as a player is told of it. With no pieces, it is gone.</summary>
+    public static void Write(BinaryWriter to, int yard, bool may, Lot lot, bool gone)
+    {
+        to.Write(yard); to.Write(may); to.Write(lot.X); to.Write(lot.Z); to.Write((ushort)(gone ? 0 : lot.Pieces.Count)); if (gone) return;
+        foreach (var p in lot.Pieces) { to.Write((ushort)Numbers[p.Piece]); to.Write((short)MathF.Round(p.X * 4)); to.Write(p.Y); to.Write((short)MathF.Round(p.Z * 4)); to.Write((byte)(p.Turn / 45)); to.Write((byte)Lots.FloorOf(p)); }
+    }
+    public static (int Yard, bool May, Lot Lot) Read(BinaryReader from)
+    {
+        int yard = from.ReadInt32(); bool may = from.ReadBoolean(); var lot = new Lot { X = from.ReadInt32(), Z = from.ReadInt32() }; int n = from.ReadUInt16();
+        for (int i = 0; i < n; i++) { string name = Names[from.ReadUInt16()]; float x = from.ReadInt16() / 4f, y = from.ReadSingle(), z = from.ReadInt16() / 4f; lot.Pieces.Add(new Laid(name, x, y, z, from.ReadByte() * 45, from.ReadByte(), true)); }
+        return (yard, may, lot);
+    }
+
+    // ---- keeping ----
+
+    sealed record KeptPiece(int X, int Z, Laid Piece, int By); sealed record KeptYard(int Keeper, int[] Helpers, string Lots, KeptPiece[] Others);
+    public string Save() => JsonSerializer.Serialize(_all.Values.Where(y => y.Lots.All.Count > 0 || y.Helpers.Count > 0).Select(y => new KeptYard(y.Keeper, y.Helpers.ToArray(), y.Lots.Save(), y.By.Select(b => new KeptPiece(b.Key.X, b.Key.Z, b.Key.Piece, b.Value)).ToArray())));
+    /// <exception cref="JsonException">That is not something this wrote.</exception>
+    public void Load(string text, int settlers)
+    {
+        foreach (var k in JsonSerializer.Deserialize<KeptYard[]>(text)!)
+        {
+            if (k.Keeper < 0 || k.Keeper >= settlers) continue; var y = Of(k.Keeper); y.Lots = Lots.Load(k.Lots); y.Helpers.UnionWith(k.Helpers); foreach (var o in k.Others) y.By[(o.X, o.Z, o.Piece)] = o.By;
+            foreach (var lot in y.Lots.All) Changed(lot);
+        }
+    }
+}

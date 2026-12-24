@@ -1,0 +1,131 @@
+using Godot;
+using LivingWorld.Net;
+using LivingWorld.Sim;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+namespace LivingWorld.View;
+
+// The builder's hand, as a guest of a server. This shows where a piece would go and asks for it; the server puts it up, takes the planks and blocks, and tells everybody near.
+public partial class OnlineMain
+{
+    Built _built = null!; BuildPanel _buildPanel = null!; bool _building; int _builtSeen = -1, _yard = -1; string _buildSaid = "";
+    /// <summary>What the land has said of the spots pointed at, for the yard in hand, and when it was asked.</summary>
+    readonly Dictionary<(int X, int Z), (string? Why, double At)> _sites = new(); (int X, int Z)? _toAsk; double _askedLast;
+    /// <summary>How near a friend's house somebody has to stand for their hand to be on it and not on a house of their own.</summary>
+    const float ByAHouse = 12;
+
+    void BeginBuild()
+    {
+        AddChild(_built = new Built { Name = "Built", Town = false, Ladders = _me.Ladders });
+        _built.Ground = at =>
+        {
+            var cell = ((int)Math.Floor(at.X), (int)Math.Floor(-at.Y)); if (_sites.TryGetValue(cell, out var known) && _time < known.At + 5) return known.Why; _toAsk = cell; return known.Why;
+        };
+        _hud.AddChild(_buildPanel = new BuildPanel { Theme = _hud.Look, Visible = false }); _buildPanel.Chosen += piece => { _built.Part = _built.Parts.Find(p => p.Piece == piece) ?? _built.Part; _built.Turns = 0; }; _buildPanel.Fill(_built.Parts);
+    }
+    void Answered(float x, float z, string why) { _sites[((int)Math.Floor(x), (int)Math.Floor(z))] = (why == "" ? null : why, _time); _built?.AskAgain(); }
+
+    /// <summary>Call every frame, after the walker has moved.</summary>
+    void Building(float delta)
+    {
+        int yard = YardInHand();
+        if (yard != _yard || _builtSeen != _visit.BuiltVersion)
+        {
+            if (yard != _yard) _sites.Clear(); _yard = yard; _builtSeen = _visit.BuiltVersion;
+            _built.Bring(_visit.Built.Where(b => b.Key.Yard == yard).Select(b => b.Value.Lot), _visit.Built.Where(b => b.Key.Yard != yard).Select(b => b.Value.Lot)); _built.AskAgain();
+        }
+        if (_building && (Rooted || _visit.Gone != null)) SetBuilding(false);
+        if (_building)
+        {
+            if (_shots == null) { var mouse = GetViewport().GetMousePosition(); _built.Point(_rig.Cam.ProjectRayOrigin(mouse), _rig.Cam.ProjectRayNormal(mouse), _me.Feet); }
+            if (_toAsk is { } cell && _time >= _askedLast + 0.15) { _askedLast = _time; _toAsk = null; _visit.AskSite(_yard, cell.X + 0.5f, cell.Z + 0.5f); }
+            var part = _built.Part; var s = _visit.Stands;
+            string takes = part == null ? "" : part.Planks + part.Blocks == 0 ? $"{part.Label} takes nothing." : $"{part.Label} takes {(part.Planks > 0 ? $"{part.Planks} planks" : "")}{(part.Planks > 0 && part.Blocks > 0 ? " and " : "")}{(part.Blocks > 0 ? $"{part.Blocks} blocks" : "")}.";
+            string said = $"{takes} You carry {s.Planks} planks and {s.Blocks} dressed blocks.\n{(_yard == _visit.Who ? "" : "This goes on your friend's house. ")}Floor {_built.Floor}. {_built.Problem ?? ""}"; if (said != _buildSaid) _buildPanel.Say(_buildSaid = said);
+        }
+        _built.Look(_me.Feet, delta);
+    }
+
+    /// <summary>The nearest house we may build on, if we stand by one; otherwise our own.</summary>
+    int YardInHand()
+    {
+        int best = _visit.Who; float least = ByAHouse; var feet = _me.Feet;
+        foreach (var (key, (may, lot)) in _visit.Built)
+        {
+            if (!may || Mathf.Abs(lot.X - feet.X) > Lot.Reach + ByAHouse || Mathf.Abs(lot.Z - feet.Z) > Lot.Reach + ByAHouse) continue;
+            foreach (var p in lot.Pieces) { float far = new Vector2(lot.X + p.X - feet.X, lot.Z + p.Z - feet.Z).Length(); if (far < least) { least = far; best = key.Yard; } }
+        }
+        return best;
+    }
+
+    void SetBuilding(bool on)
+    {
+        _building = _built.Building = on; _buildPanel.Visible = on; if (on) _visit.Do("close");
+        if (on) _hud.Flash("Building. Click puts the piece up, right click takes one down, R turns it, PgUp and PgDn change the floor, Ctrl+Z takes back the last, B puts the hand down.");
+    }
+    void PutPiece()
+    {
+        if (_built.Part is not { } part || _built.Pointed is not { } spot) return; if (_built.Problem is { } why) { _hud.Flash(why); return; }
+        _visit.PutUp(_yard, part.Piece, spot.X, spot.Z, _built.Floor, _built.Turns);
+    }
+
+    /// <summary>True if the builder's hand took the key or the click.</summary>
+    bool BuildInput(InputEvent e)
+    {
+        if (e is InputEventKey { Pressed: true } key)
+        {
+            if (key.Keycode == Key.B && !key.Echo) { SetBuilding(!_building && !Rooted); return true; } if (!_building) return false;
+            switch (key.Keycode)
+            {
+                case Key.R: _built.Turns++; return true;
+                case Key.Pageup: _built.Floor = Math.Min(Lots.TopFloor, _built.Floor + 1); return true; case Key.Pagedown: _built.Floor = Math.Max(0, _built.Floor - 1); return true;
+                case Key.Z when key.CtrlPressed: _visit.TakeBack(); return true; case Key.Escape: SetBuilding(false); return true;
+            }
+            return false;
+        }
+        if (!_building || e is not InputEventMouseButton { Pressed: true } click) return false;
+        if (click.ButtonIndex == MouseButton.Left) { PutPiece(); return true; }
+        if (click.ButtonIndex == MouseButton.Right) { if (_built.Pointed is { } spot) _visit.TakeDown(_yard, spot.X, spot.Z, _built.Floor); return true; }
+        return false;
+    }
+
+    /// <summary>For trying it without hands, with a server started with --free-building: the first lays out a cottage and lets the other in on it, and they put it up between them, the walls by one and the roof by the other.</summary>
+    async Task Raise(Func<double, Task> wait, Func<string, Task> snap, bool first)
+    {
+        int Standing() => _visit.Built.Values.Sum(b => b.Lot.Pieces.Count); int asked = 0;
+        async Task Go(Vector3 to, float near) { for (int i = 0; i < 400 && new Vector2(to.X - _me.Feet.X, to.Z - _me.Feet.Z).Length() > near; i++) { if (i % 8 == 0) { var way = Round(MyPoint, new(to.X, -to.Z)); _me.Goal = way.Count < 2 ? to : Main.V(way[Math.Min(way.Count - 1, 3)]); } await wait(0.05); } _me.Goal = null; }
+        async Task Put(int yard, string piece, float x, float z, int floor = 0, int turns = 0) { asked++; _visit.PutUp(yard, piece, x, z, floor, turns); await wait(0.12); }
+        if (first)
+        {
+            // A clear spot out of the village: the server is asked of each corner before the first floor goes down.
+            Vector3? site = null; var from = MyPoint;
+            for (int ring = 3; ring < 14 && site == null; ring++) for (int k = 0; k < 12 && site == null; k++)
+            {
+                var c = new Vector3(Mathf.Round((float)(from.X + ring * 9 * Math.Cos(k * 0.5236)) / 2) * 2, 0, Mathf.Round((float)(-from.Y + ring * 9 * Math.Sin(k * 0.5236)) / 2) * 2); if (_houses.OnPlot(new(c.X, -c.Z), 9) || Round(MyPoint, new(c.X, -c.Z)).Count == 0) continue;
+                _sites.Clear(); foreach (int dx in new[] { -3, 0, 3 }) foreach (int dz in new[] { -3, 0, 3 }) { _visit.AskSite(_visit.Who, c.X + dx + 0.5f, c.Z + dz + 0.5f); await wait(0.1); } await wait(0.3); if (_sites.Count == 9 && _sites.Values.All(s => s.Why == null)) site = c;
+            }
+            if (site is not { } at) { GD.Print("raise: no ground to build on"); await snap("x-no-ground"); GetTree().Quit(1); return; }
+            // The other one first, hand to hand, while they still stand together.
+            if (_mates.Values.FirstOrDefault() is { } friend) { await Go(friend.Shown, 2); _visit.Do("use"); await wait(0.8); if (_visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Id.StartsWith("help:")) is { Id: not null } let) _visit.Do(let.Id); await wait(0.5); await snap("a-let-them"); _visit.Do("close"); }
+            await Go(at + new Vector3(4.5f, 0, 4.5f), 1.5f); SetBuilding(true); _built.Part = _built.Parts.Find(p => p.Piece == "wall_stone_window");
+            foreach (int x in new[] { -1, 1 }) foreach (int z in new[] { -1, 1 }) await Put(_visit.Who, "floor_plank", at.X + x, at.Z + z);
+            foreach (int x in new[] { -2, 0, 2 }) foreach (int z in new[] { -2, 0, 2 }) if (x != 0 || z != 0) await Put(_visit.Who, "post_oak", at.X + x, at.Z + z);
+            _built.Point(at + new Vector3(1, 9, 2.2f), Vector3.Down, _me.Feet); await wait(0.8); _built.Point(at + new Vector3(1, 9, 2.2f), Vector3.Down, _me.Feet); await snap("b-first-wall");
+            string[] walls = { "wall_stone_door", "wall_stone_window", "wall_stone", "wall_stone_window", "wall_stone", "wall_stone_window", "wall_stone_window", "wall_stone" }; var sides = new[] { (-1f, 2.2f), (1f, 2.2f), (-1f, -2.2f), (1f, -2.2f), (2.2f, -1f), (2.2f, 1f), (-2.2f, -1f), (-2.2f, 1f) };
+            for (int i = 0; i < 8; i++) { await Put(_visit.Who, walls[i], at.X + sides[i].Item1, at.Z + sides[i].Item2); await Put(_visit.Who, "beam_oak", at.X + sides[i].Item1, at.Z + sides[i].Item2); }
+            SetBuilding(false); await snap("c-walls"); for (int i = 0; i < 300 && Standing() < 39; i++) await wait(0.1); await wait(1); await snap("d-done"); await Go(at + new Vector3(-1, 0, 4.5f), 0.6f); _me.Goal = at + new Vector3(-1, 0, 0.6f); await wait(2.5); _me.Goal = null; await snap("e-inside"); GD.Print($"raise: feet {_me.Feet - at}");
+        }
+        else
+        {
+            for (int i = 0; i < 1800 && Standing() < 28; i++) await wait(0.1); if (_visit.Built.Count == 0) { GD.Print("raise: nothing was built"); GetTree().Quit(1); return; }
+            var ((yard, _, _), (may, lot)) = _visit.Built.First(); var at = new Vector3(0, 0, 0); var floors = lot.Pieces.Where(p => p.Piece == "floor_plank").ToList(); at = new Vector3(lot.X + floors.Average(p => p.X), 0, lot.Z + floors.Average(p => p.Z));
+            await Go(at + new Vector3(-5, 0, 5), 1.5f); await wait(0.5); await snap("c-walls"); GD.Print($"raise: may {may}, yard in hand {_yard}, theirs {yard}"); SetBuilding(true); _built.Floor = 1; _built.Part = _built.Parts.Find(p => p.Piece == "roof_thatch_slope");
+            await Put(yard, "roof_thatch_slope_end_l", at.X - 1, at.Z + 1, 1); await Put(yard, "roof_thatch_slope_end_r", at.X + 1, at.Z + 1, 1); await snap("d-roofing"); await Put(yard, "roof_thatch_slope_end_r", at.X - 1, at.Z - 1, 1, 2); await Put(yard, "roof_thatch_slope_end_l", at.X + 1, at.Z - 1, 1, 2);
+            foreach (int x in new[] { -1, 1 }) await Put(yard, "roof_ridge_thatch", at.X + x, at.Z + 0.1f, 1); foreach (float x in new[] { -2.1f, 2.1f }) foreach (int z in new[] { -1, 1 }) await Put(yard, "gable_timber", at.X + x, at.Z + z, 1); await Put(yard, "chimney_stone", at.X + 1, at.Z - 1, 1);
+            await wait(1); SetBuilding(false); await wait(1); await snap("e-done"); await wait(6);
+        }
+        GD.Print($"raise: asked {asked}, standing {Standing()}, told '{string.Join(" / ", _told)}', gone {_visit.Gone ?? "no"}"); GetTree().Quit(0);
+    }
+}
