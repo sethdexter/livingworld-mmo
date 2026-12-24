@@ -103,7 +103,26 @@ public partial class Main
             ("cart", -5f, 5f, 3), ("lantern_post", 5.5f, -5f, 0), ("crate", 2f, -5f, 0), ("barrel", 5f, 4.5f, 0),
             ("block_stack", 0.5f, 4.5f, 0), ("block_stack", 0.5f, 0.5f, 1), ("ore_lump", 2.5f, 5.5f, 0),
         }) _built.PutCommon(piece, stone.X + x, stone.Z + z, turns);
+
+        // The chapel's graveyard, on the side its tower is: three rows of stones and crosses that look the way the chapel does.
+        if (TownPlan.Landmarks.FirstOrDefault(m => m.Plan == "chapel") is { Plan: not null } chapel)
+        {
+            float yaw = (float)chapel.Facing + Mathf.Pi / 2;
+            var ground = new Transform3D(new Basis(Vector3.Up, yaw), V(chapel.At));
+            int turns = Mathf.RoundToInt(Mathf.RadToDeg(yaw) / 45);
+            for (int row = 0; row < GraveRows; row++)
+                for (int n = 0; n < Graves / GraveRows; n++)
+                {
+                    var at = ground * new Vector3(-8.6f - 1.8f * n, 0, -1.2f + 2.4f * row);
+                    _built.PutCommon((row + n * 2) % 5 == 0 ? "grave_cross" : "gravestone", at.X, at.Z, turns);
+                }
+            var lamp = ground * new Vector3(-7.4f, 0, 5.4f);
+            _built.PutCommon("lantern_post", lamp.X, lamp.Z, turns);
+        }
     }
+
+    /// <summary>How many graves the chapel's yard starts with, and in how many rows.</summary>
+    const int Graves = 12, GraveRows = 3;
 
     /// <summary>Writes down what the player carries, if it has changed. Only in an ordinary game.</summary>
     void KeepSettler()
@@ -453,6 +472,6 @@ public partial class Main
     bool CanStandAt(Vector3 spot)
     {
         var p = new Point(spot.X, -spot.Z);
-        return !TownPlan.OnPlot(p, 8, _houses.PlotsInUse + 2) && Math.Abs(TownPlan.Radius(p) - TownPlan.WallRadius) > 7 && TownPlan.Radius(p) > 6;
+        return !TownPlan.OnPlot(p, 8, _houses.PlotsInUse + 2) && TownPlan.LandmarkAt(p) == null && Math.Abs(TownPlan.Radius(p) - TownPlan.WallRadius) > 7 && TownPlan.Radius(p) > 6;
     }
 }

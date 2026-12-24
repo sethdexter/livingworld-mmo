@@ -123,6 +123,7 @@ public partial class Built : Node3D
     string? Why(in Aim aim, Vector3? feet)
     {
         if ((Lots.Refusal(aim) ?? Common.Refusal(aim)) is { } refusal) return refusal;
+        if (TownPlan.LandmarkAt(new Point(aim.X, -aim.Z), 1.5) is { } mark) return $"That is the town's ground, by the {mark.Plan.Replace('_', ' ')}.";
         if (TownPlan.OnPlot(new Point(aim.X, -aim.Z), PlotClearance, _houses.PlotsInUse + PlotsKeptFree)) return "The town has that plot marked out for a house.";
         if (feet is not { } at) return null;
         float dx = aim.X - at.X, dz = aim.Z - at.Z;
@@ -238,6 +239,9 @@ public partial class Built : Node3D
 
     public int SolidCount { get; private set; }
 
+    /// <summary>Where the ladders of what has been built by hand are kept, for whoever climbs them.</summary>
+    public Ladders? Ladders;
+
     /// <summary>Call every frame. Draws what has changed, makes new pieces solid, and lowers whatever hides the builder's work.</summary>
     /// <param name="feet">Where the player stands, or null when nobody walks the town.</param>
     public void Look(Vector3? feet, float delta)
@@ -248,7 +252,7 @@ public partial class Built : Node3D
         foreach (var lot in _shown.Keys) if (!Lots.All.Contains(lot) && !Common.All.Contains(lot)) _gone.Add(lot);
         foreach (var lot in _gone)
         {
-            if (_shown[lot].Body is { } body) { RemoveChild(body); body.QueueFree(); }
+            if (_shown[lot].Body is { } body) { Ladders?.Drop(body); RemoveChild(body); body.QueueFree(); }
             _shown.Remove(lot);
         }
         int solid = 0;
@@ -258,7 +262,7 @@ public partial class Built : Node3D
                 if (!_shown.TryGetValue(lot, out var shown)) _shown[lot] = shown = new Shown();
                 if (shown.SolidVersion != lot.Version)
                 {
-                    if (shown.Body is { } old) { RemoveChild(old); old.QueueFree(); }
+                    if (shown.Body is { } old) { Ladders?.Drop(old); RemoveChild(old); old.QueueFree(); }
                     shown.Body = Solid(lot);
                     shown.SolidVersion = lot.Version;
                 }
@@ -317,7 +321,8 @@ public partial class Built : Node3D
                 if (!_kit.Has(p.Piece)) continue;       // a piece from a kit that has since lost it stays in the file, unseen
                 float turn = Mathf.DegToRad(p.Turn);
                 var at = new Vector3(p.X, p.Y, p.Z);
-                Batch(_kit.PieceId(p.Piece)).Put(xf, seed, BendSize, cut, LightsAt, at, turn);
+                int id = _kit.PieceId(p.Piece);
+                Batch(id).Put(xf, seed, BendSize, cut, LightsAt, at, turn + (_kit.Pieces[id].Spins ? Kit.Spinning : 0));
                 if (LeafOf(p, at, turn) is { } leaf) Batch(_doorLeaf).Put(xf, seed, BendSize, cut, LightsAt, leaf.At, leaf.Turn);
                 else if (_barnLeaf >= 0 && p.Piece.StartsWith("wall_") && p.Piece.EndsWith("_door_wide"))
                 {
@@ -346,16 +351,19 @@ public partial class Built : Node3D
         var wonk = Bend(lot.Seed);
         var xf = Stand(lot.X, lot.Z);
         List<Vector3> walls = new(), steps = new();
+        var ladders = new List<Ladder>();
         foreach (var p in lot.Pieces)
         {
             if (!_kit.Has(p.Piece)) continue;
             var piece = _kit.Pieces[_kit.PieceId(p.Piece)];
+            if (piece.Ladder) ladders.Add(Kit.Climb(piece, new Vector3(p.X, p.Y, p.Z), Mathf.DegToRad(p.Turn), wonk, xf));
             if (!piece.Solid) continue;
             Kit.Corners(piece.Steps ? steps : walls, piece, new Vector3(p.X, p.Y, p.Z), Mathf.DegToRad(p.Turn), wonk, xf);
         }
-        if (walls.Count == 0 && steps.Count == 0) return null;
+        if (walls.Count == 0 && steps.Count == 0 && ladders.Count == 0) return null;
         var body = Kit.Touchable(walls, steps);
         AddChild(body);
+        Ladders?.Keep(body, ladders);
         return body;
     }
 

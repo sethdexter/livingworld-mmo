@@ -355,13 +355,7 @@ public partial class Scenery : Node3D
     static void Outbuildings(MeshBuilder b)
     {
         var rng = new Random(3);
-        for (int i = 0; i < 14; i++)        // barns among the fields
-        {
-            b.Xf = At(Map.Scatter(i * 37 + 11, Map.Farms, 24), (float)rng.NextDouble() * 6);
-            b.Box(Vector3.Zero, new Vector3(8, 3.4f, 13), Pal.Wood.Mul(0.8f));
-            b.Roof(new Vector3(0, 3.4f, 0), 9.4f, 14f, 4.2f, Pal.Thatch, Pal.Wood.Mul(0.7f));
-        }
-        for (int i = 0; i < 9; i++)         // log piles where the woodcutters work
+        for (int i = 0; i < 9; i++)         // log piles where the woodcutters work. The barns among the fields are kit buildings: see TownPlan.Landmarks.
         {
             b.Xf = At(Map.Scatter(i * 23 + 4, Map.Forest, 22), (float)rng.NextDouble() * 6);
             b.Box(Vector3.Zero, new Vector3(2.6f, 1.7f, 7.5f), Pal.Bark.Mul(1.5f), 0.55f);

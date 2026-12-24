@@ -8,7 +8,7 @@ namespace LivingWorld.View;
 /// The movements the art files give a body, in the order the figure shader numbers them. Hit is being struck and
 /// reeling from it, Limp is walking wounded, and Knockdown is being laid on the back and getting up again.
 /// </summary>
-public enum Clip { Idle, Walk, Run, Carry, Chop, Mine, Hammer, Saw, Attack, Fall, Hit, Thrust, Guard, Limp, Fork, Knead, Serve, Knockdown, Throw }
+public enum Clip { Idle, Walk, Run, Carry, Chop, Mine, Hammer, Saw, Attack, Fall, Hit, Thrust, Guard, Limp, Fork, Knead, Serve, Knockdown, Throw, Climb }
 
 /// <summary>What the player can take in hand. Everyone else holds what their trade gave them. The sword comes with its shield.</summary>
 public enum Tool { None, Axe, Pick, Hammer, Saw, Spear, Sword, Maul }
@@ -34,13 +34,13 @@ public sealed class Moves
     {
         new[] { "idle" }, new[] { "walk" }, new[] { "run" }, new[] { "carry" }, new[] { "chop" }, new[] { "mine" }, new[] { "hammer" }, new[] { "saw" },
         new[] { "attack" }, new[] { "fall" }, new[] { "hit", "stagger" }, new[] { "thrust" }, new[] { "guard" }, new[] { "walk_wounded" }, new[] { "fork" },
-        new[] { "knead" }, new[] { "serve" }, new[] { "knockdown" }, new[] { "throw" },
+        new[] { "knead" }, new[] { "serve" }, new[] { "knockdown" }, new[] { "throw" }, new[] { "climb_ladder" },
     };
     /// <summary>What to play for a movement the family has not been given: a troll has no run, so it walks.</summary>
     static readonly Clip[] Else =
     {
         Clip.Idle, Clip.Idle, Clip.Walk, Clip.Walk, Clip.Attack, Clip.Attack, Clip.Attack, Clip.Attack, Clip.Idle, Clip.Idle,
-        Clip.Idle, Clip.Attack, Clip.Idle, Clip.Walk, Clip.Saw, Clip.Hammer, Clip.Idle, Clip.Fall, Clip.Attack,
+        Clip.Idle, Clip.Attack, Clip.Idle, Clip.Walk, Clip.Saw, Clip.Hammer, Clip.Idle, Clip.Fall, Clip.Attack, Clip.Walk,
     };
     /// <summary>
     /// How far through a movement the blow lands, from the art thread's notes: the axe and the pick at the sixth
@@ -48,7 +48,7 @@ public sealed class Moves
     /// and its first is at the fourth pose. The hay leaves the fork, and the hand is held out to serve, at the
     /// fourth pose; a troll knocked down is on its back by then; a thrown rock leaves the hand at the sixth.
     /// </summary>
-    static readonly float[] Lands = { 1, 1, 1, 1, 5 / 8f, 5 / 8f, 3 / 8f, 1, 0.4f, 1, 1, 4 / 8f, 1, 1, 3 / 8f, 1, 3 / 8f, 3 / 8f, 5 / 8f };
+    static readonly float[] Lands = { 1, 1, 1, 1, 5 / 8f, 5 / 8f, 3 / 8f, 1, 0.4f, 1, 1, 4 / 8f, 1, 1, 3 / 8f, 1, 3 / 8f, 3 / 8f, 5 / 8f, 1 };
 
     public ImageTexture Texture { get; }
     readonly float[] _length = new float[Clips];

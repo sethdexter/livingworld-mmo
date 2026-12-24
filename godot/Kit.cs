@@ -11,6 +11,45 @@ public enum KitStage { Floor, Frame, Walls, Roof }
 /// <summary>One piece of a building: which piece, where it stands, how far it is turned, and when it goes up.</summary>
 public readonly record struct Placed(int Piece, Vector3 At, float Turn, KitStage Stage, int Storey);
 
+/// <summary>
+/// A ladder as a climber meets it: where the feet are at its foot, where they come up through the hatch in the
+/// floor above, and where the climber steps off beside the hatch, with a second place to try if something stands on the first.
+/// </summary>
+public readonly record struct Ladder(Vector3 Foot, Vector3 Top, Vector3 Off, Vector3 OrOff);
+
+/// <summary>
+/// A place where someone uses a piece, from the art thread's list: what for ("sit", "sleep", "work", "foot", "top"
+/// and so on), the movement that fits, where the feet go in the piece's own measure, and which way the body faces
+/// there, in degrees about the upright with 0 looking along the piece's own +z.
+/// </summary>
+public readonly record struct UseSpot(string Use, string Clip, Vector3 At, float Face);
+
+/// <summary>The ladders close enough to the player to be climbed, each kept with the walls it came with, so that both go together.</summary>
+public sealed class Ladders
+{
+    readonly Dictionary<Node, List<Ladder>> _by = new();
+    public void Keep(Node with, List<Ladder> ladders) { if (ladders.Count > 0) _by[with] = ladders; }
+    public void Drop(Node with) => _by.Remove(with);
+    public IEnumerable<Ladder> All
+    {
+        get { foreach (var some in _by.Values) foreach (var ladder in some) yield return ladder; }
+    }
+
+    /// <summary>The ladder whose foot, or whose top if <paramref name="top"/> is set, is nearest a spot on the same floor, if one is within reach.</summary>
+    public Ladder? Near(Vector3 spot, bool top, float within)
+    {
+        Ladder? best = null;
+        float nearest = within * within;
+        foreach (var ladder in All)
+        {
+            var end = (top ? ladder.Top : ladder.Foot) - spot;
+            float far = end.X * end.X + end.Z * end.Z;
+            if (Mathf.Abs(end.Y) < 0.5f && far < nearest) { nearest = far; best = ladder; }
+        }
+        return best;
+    }
+}
+
 public sealed class KitPiece
 {
     public string Name = "";
@@ -22,6 +61,19 @@ public sealed class KitPiece
     public bool Solid = true;
     /// <summary>True for stairs, which are stood on and climbed but never block the way.</summary>
     public bool Steps;
+    /// <summary>True for a ladder, which is climbed hand over hand and does not block the way either.</summary>
+    public bool Ladder;
+    /// <summary>True for a mill's sails or a water wheel, which go round on their own axle.</summary>
+    public bool Spins;
+    /// <summary>Where people use the piece, if the art thread has said.</summary>
+    public UseSpot[] Spots = Array.Empty<UseSpot>();
+
+    /// <summary>Where the piece is used in one way, or a place to fall back on if the art has not said.</summary>
+    public Vector3 Spot(string use, Vector3 orElse)
+    {
+        foreach (var spot in Spots) if (spot.Use == use) return spot.At;
+        return orElse;
+    }
     /// <summary>The piece's triangles as loose corners, three to a triangle, for anything that has to bump into it.</summary>
     public Vector3[] Corners = Array.Empty<Vector3>();
     /// <summary>The box the straight piece fits in.</summary>
@@ -69,6 +121,8 @@ public sealed class KitPlan
         return false;
     }
     public Placed[] Pieces = Array.Empty<Placed>();
+    /// <summary>Those of the pieces that go round: a mill's sails, a water wheel.</summary>
+    public Placed[] Spinners = Array.Empty<Placed>();
     /// <summary>The table, benches, bed and stores that stand in the house once it is finished.</summary>
     public Placed[] Furnish = Array.Empty<Placed>();
     /// <summary>How high the walls stand once the first so many pieces are up. For showing a half-built house from far away.</summary>
@@ -263,6 +317,9 @@ public sealed class Kit
     /// <summary>Walls and floors stop a body and can be stood on. Stairs can only be stood on: a body passes through them and its feet find the treads.</summary>
     public const uint WallLayer = 1, StepLayer = 2;
 
+    /// <summary>Added to the turn of a piece that goes round, which is how the kit shader knows it from the rest.</summary>
+    public const float Spinning = 16;
+
     /// <summary>Makes loose triangles into something that can be touched: walls that stop a body, and steps it can climb.</summary>
     public static Node3D Touchable(List<Vector3> walls, List<Vector3> steps)
     {
@@ -296,6 +353,21 @@ public sealed class Kit
     {
         var stand = new Transform3D(new Basis(Vector3.Up, turn), at);
         foreach (var corner in piece.Corners) into.Add(xf * Bent(wonk, stand * corner));
+    }
+
+    /// <summary>
+    /// Where a ladder is climbed, once its building is bent. The art thread's list says where the feet start, where
+    /// they come up through the hatch and where the climber steps back off; the numbers here are for a ladder the
+    /// list leaves out, measured from the first one: the foot stands at (-0.5, 0.35) in the ladder's own cell, it
+    /// leans to -Z, and its hole takes up most of that quarter of the floor above. The second place to step off is
+    /// sideways from the hatch, for when a crate has been left on the first.
+    /// </summary>
+    public static Ladder Climb(KitPiece ladder, Vector3 at, float turn, in Wonk wonk, in Transform3D xf)
+    {
+        var stand = new Transform3D(new Basis(Vector3.Up, turn), at);
+        Vector3 foot = ladder.Spot("foot", new Vector3(-0.5f, 0, 0.7f)), top = ladder.Spot("top", new Vector3(-0.5f, Storey, -0.3f));
+        Vector3 off = ladder.Spot("step_off", new Vector3(-0.5f, Storey, 0.5f)), orOff = new Vector3(top.X + 0.75f, top.Y, top.Z - 0.2f);
+        return new Ladder(xf * Bent(wonk, stand * foot), xf * Bent(wonk, stand * top), xf * Bent(wonk, stand * off), xf * Bent(wonk, stand * orOff));
     }
 
     /// <summary>True if the kit has a piece or a prop of this name.</summary>
@@ -381,12 +453,19 @@ public sealed class Kit
 
         foreach (var (name, file, shape, prop) in pieceShapes)
         {
-            var piece = new KitPiece { Name = name, Shape = shape, Mesh = shape.Build(kit._near, file, true), Triangles = shape.Triangles, Prop = prop, Solid = !name.StartsWith("door_") && !name.EndsWith("_gate"), Steps = name.StartsWith("stairs_"), Corners = shape.Corners() };
+            var piece = new KitPiece { Name = name, Shape = shape, Mesh = shape.Build(kit._near, file, true), Triangles = shape.Triangles, Prop = prop, Solid = !name.StartsWith("door_") && !name.EndsWith("_gate") && !name.StartsWith("ladder_"), Steps = name.StartsWith("stairs_"), Ladder = name.StartsWith("ladder_"), Spins = name is "windmill_sails" or "waterwheel", Corners = shape.Corners() };
             if (piece.Corners.Length > 0)
             {
                 piece.Box = new Aabb(piece.Corners[0], Vector3.Zero);
                 foreach (var corner in piece.Corners) piece.Box = piece.Box.Expand(corner);
             }
+            if (top.TryGetProperty("use_spots", out var uses) && uses.TryGetProperty(name, out var spots))
+                piece.Spots = spots.EnumerateArray().Select(spot =>
+                {
+                    var pos = spot.GetProperty("pos");
+                    return new UseSpot(spot.GetProperty("use").GetString()!, spot.TryGetProperty("clip", out var clip) ? clip.GetString() ?? "" : "",
+                        new Vector3(pos[0].GetSingle(), pos[1].GetSingle(), pos[2].GetSingle()), spot.TryGetProperty("face", out var face) ? face.GetSingle() : 0);
+                }).ToArray();
             if (prop) kit.Props[name] = piece;
             kit._pieceIds[name] = kit.Pieces.Count;
             kit.Pieces.Add(piece);
@@ -411,7 +490,10 @@ public sealed class Kit
                     Enum.Parse<KitStage>(q.GetProperty("stage").GetString()!, true), q.GetProperty("storey").GetInt32()));
             kit.Measure(plan, pieces);
             kit.ClearStairwells(pieces);
-            foreach (var placed in pieces) whole.Add(kit.Pieces[placed.Piece].Shape, new Transform3D(new Basis(Vector3.Up, placed.Turn), placed.At));
+            // Whatever goes round is left out of the one mesh a finished building is drawn with, and drawn on its own.
+            foreach (var placed in pieces)
+                if (!kit.Pieces[placed.Piece].Spins) whole.Add(kit.Pieces[placed.Piece].Shape, new Transform3D(new Basis(Vector3.Up, placed.Turn), placed.At));
+            plan.Spinners = pieces.Where(placed => kit.Pieces[placed.Piece].Spins).ToArray();
             var furnish = new List<Placed>();
             if (p.Value.TryGetProperty("furnish", out var things))
                 foreach (var q in things.EnumerateArray())
@@ -419,6 +501,7 @@ public sealed class Kit
                     var placed = new Placed(kit.PieceId(q.GetProperty("prop").GetString()!),
                         new Vector3(q.GetProperty("x").GetSingle(), q.GetProperty("y").GetSingle(), q.GetProperty("z").GetSingle()),
                         Mathf.DegToRad(q.GetProperty("rot_y").GetSingle()), KitStage.Roof, q.GetProperty("storey").GetInt32());
+                    if (kit.InDoorway(placed.At, pieces)) continue;      // nothing is left standing where people come in
                     furnish.Add(placed);
                     whole.Add(kit.Pieces[placed.Piece].Shape, new Transform3D(new Basis(Vector3.Up, placed.Turn), placed.At));
                 }
@@ -435,6 +518,21 @@ public sealed class Kit
             kit.Plans[p.Name] = plan;
         }
         return kit;
+    }
+
+    /// <summary>
+    /// True if a spot is just inside one of a plan's doors, on that door's storey: the first step of the way in. Furniture there would shut the door as surely as a wall.
+    /// </summary>
+    bool InDoorway(Vector3 spot, List<Placed> pieces)
+    {
+        foreach (var placed in pieces)
+        {
+            string name = Pieces[placed.Piece].Name;
+            if (!name.StartsWith("wall_") || !name.Contains("_door") || Mathf.Abs(placed.At.Y - spot.Y) > 0.5f) continue;
+            var from = new Basis(Vector3.Up, placed.Turn).Inverse() * (spot - placed.At);      // as the door sees it: its +z is outdoors
+            if (from.Z < 0.3f && from.Z > -0.95f && Mathf.Abs(from.X) < (name.Contains("_wide") ? 1.6f : 1f)) return true;
+        }
+        return false;
     }
 
     /// <summary>

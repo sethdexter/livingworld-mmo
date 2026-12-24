@@ -37,14 +37,15 @@ vec3 wonk(vec3 p, uint seed, float half_x, float roof_y) {
 	vec3 phase = 6.28 * vec3(chance(seed, 7u), chance(seed, 8u), chance(seed, 9u));
 
 	float slim = 2.0 / max(half_x, 2.0);                                  // big buildings overhang no more than small ones
-	float swell = flare * smoothstep(0.0, 1.0, p.y - 2.5) * slim + 0.012 * p.y;
+	float h = min(p.y, 6.0);                                              // above two storeys nothing gets any more crooked: a tower is tall enough already
+	float swell = flare * smoothstep(0.0, 1.0, p.y - 2.5) * slim + 0.012 * h;
 	float x = p.x * (1.0 + swell), z = p.z * (1.0 + swell);
 	float a = twist * p.y * slim, c = cos(a), s = sin(a);
 	vec2 q = vec2(x * c + z * s, -x * s + z * c);
-	float k = p.y * (1.0 + 0.08 * p.y);                                   // the lean grows faster higher up
+	float k = p.y * (1.0 + 0.08 * h);                                     // the lean grows faster higher up
 	q.x += lean_x * k + 0.09 * sin(0.9 * p.y + phase.x) * min(p.y, 1.0);
 	q.y += lean_z * k + 0.09 * sin(1.1 * p.y + phase.y) * min(p.y, 1.0);
-	float y = p.y + 0.035 * p.y * sin(0.8 * p.x + 0.6 * p.z + phase.z);   // floors are not level
+	float y = p.y + 0.035 * h * sin(0.8 * p.x + 0.6 * p.z + phase.z);     // floors are not level
 	y -= sag * smoothstep(0.0, 1.0, (p.y - roof_y) / 1.2) * cos(PI * p.x / (2.0 * half_x + 1.6));     // the ridge sags in the middle
 	return vec3(q.x, y, q.y);
 }
@@ -54,9 +55,18 @@ void vertex() {
 	// Per piece: where it stands in the building and how far it is turned.
 	vec4 house = COLOR;
 	vec4 place = INSTANCE_CUSTOM;
-	float c = cos(place.w), s = sin(place.w);
-	vec3 p = vec3(VERTEX.x * c + VERTEX.z * s, VERTEX.y, -VERTEX.x * s + VERTEX.z * c) + place.xyz;
-	vec3 n = vec3(NORMAL.x * c + NORMAL.z * s, NORMAL.y, -NORMAL.x * s + NORMAL.z * c);
+	// Sails and wheels go round on their own axle, which is their own z. Kit.cs marks them by adding 16 to the turn.
+	bool spins = place.w > 10.0;
+	float turn = spins ? place.w - 16.0 : place.w;
+	vec3 v = VERTEX, nv = NORMAL;
+	if (spins) {
+		float a = TIME * 0.5, ca = cos(a), sa = sin(a);
+		v = vec3(v.x * ca - v.y * sa, v.x * sa + v.y * ca, v.z);
+		nv = vec3(nv.x * ca - nv.y * sa, nv.x * sa + nv.y * ca, nv.z);
+	}
+	float c = cos(turn), s = sin(turn);
+	vec3 p = vec3(v.x * c + v.z * s, v.y, -v.x * s + v.z * c) + place.xyz;
+	vec3 n = vec3(nv.x * c + nv.z * s, nv.y, -nv.x * s + nv.z * c);
 
 	uint seed = uint(house.r + 0.5);
 	float half_x = mod(house.g, 32.0), roof_y = floor(house.g / 32.0) * 3.0;
@@ -64,6 +74,10 @@ void vertex() {
 	vec3 across = cross(n, along);
 	vec3 bent = wonk(p, seed, half_x, roof_y);
 	NORMAL = normalize(cross(wonk(p + along * 0.06, seed, half_x, roof_y) - bent, wonk(p + across * 0.06, seed, half_x, roof_y) - bent));
+	if (spins) {        // a wheel keeps its shape as it turns, and goes where the building's lean takes its hub
+		bent = wonk(place.xyz, seed, half_x, roof_y) + (p - place.xyz);
+		NORMAL = n;
+	}
 	VERTEX = house.b < 0.0 ? vec3(0.0) : bent;        // a building drawn some other way just now folds away to nothing
 
 	height = p.y;

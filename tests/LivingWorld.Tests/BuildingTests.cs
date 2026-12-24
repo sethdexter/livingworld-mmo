@@ -501,6 +501,69 @@ public class BuildingByHand
         // Outside stairs are two cells long, with their middle on a corner of the grid on the wall's line, and turn by quarters.
         var stairs = lots.AimAt(Part("stairs_outside"), 1.9f, 0.3f, 0, 1);
         Assert.Equal((2f, 0f, 0f, 90), (stairs.X, stairs.Y, stairs.Z, stairs.Turn));
+        // The ones that climb the other way go in the same place, and the two cannot share it.
+        Assert.True(lots.Put(stairs));
+        var other = lots.AimAt(Part("stairs_outside_r"), 1.9f, 0.3f, 0, 1);
+        Assert.Equal((stairs.X, stairs.Y, stairs.Z, stairs.Turn), (other.X, other.Y, other.Z, other.Turn));
+        Assert.NotNull(lots.Refusal(other));
+        // Knee braces hang under the beam of the storey below, on the same face as the wall, and belong to that storey:
+        // the beam over them and the balcony of the floor above share the place with them.
+        Put(lots, "floor_plank", 1, 1);
+        var under = Put(lots, "wall_timber", 1, 2.1f);
+        var beam = Put(lots, "beam_oak", 1, 2.1f);
+        var braces = Put(lots, "brace_oak_knee", 1, 1.9f);
+        Assert.Equal((beam.X, beam.Y, beam.Z, under.Turn), (braces.X, braces.Y, braces.Z, braces.Turn));
+        Assert.Equal((Lots.Storey, balcony.Y), (braces.Y, braces.Y));
+        Assert.Equal(0, Lots.FloorOf(lots.Near(1, 2, 0, 0.3f)!.Value.Piece));
+        Assert.NotNull(lots.Refusal(lots.AimAt(Part("brace_oak_knee"), 1, 2.1f, 0, 0)));
+        // Under an open floor with no wall, they face away from it like the wall would.
+        Put(lots, "floor_plank", 9, 1, floor: 1);
+        Put(lots, "floor_plank", 9, 1);
+        Assert.Equal(180, lots.AimAt(Part("brace_oak_knee"), 9, 0.2f, 0, 0).Turn);
+    }
+
+    [Fact]
+    public void A_ladder_and_the_hatch_over_it_face_the_same_way_whichever_goes_in_first()
+    {
+        var lots = new Lots();
+        // The ladder first, turned a quarter: the hatch pointed at the cell over it takes that turn without being turned.
+        Put(lots, "floor_plank", 1, 1);
+        var ladder = Put(lots, "ladder_plank", 1.3f, 0.6f, turns: 1);
+        Assert.Equal((1f, 0f, 1f, 90), (ladder.X, ladder.Y, ladder.Z, ladder.Turn));
+        var hatch = Put(lots, "floor_plank_hatch", 0.5f, 1.5f, floor: 1);
+        Assert.Equal((1f, Lots.Storey, 1f, 90), (hatch.X, hatch.Y, hatch.Z, hatch.Turn));
+        Assert.Equal(Role.Floor, Part("floor_plank_hatch").Role);                   // it is a floor: a plain one cannot share its cell
+        Assert.NotNull(lots.Refusal(lots.AimAt(Part("floor_plank"), 1, 1, 1, 0)));
+        // The hatch first: the next ladder up lines up with the hatch over it, and the builder's own turns count on from there.
+        var higher = Put(lots, "floor_plank_hatch", 1, 1, floor: 2, turns: 2);
+        Assert.Equal(180, higher.Turn);
+        Assert.Equal(180, lots.AimAt(Part("ladder_plank"), 1, 1, 1, 0).Turn);
+        Assert.Equal(270, lots.AimAt(Part("ladder_plank"), 1, 1, 1, 1).Turn);
+        // A ladder with nothing over it, and a hatch with nothing under it, turn by quarters as the builder likes.
+        Put(lots, "floor_plank", 5, 1);
+        Assert.Equal(270, lots.AimAt(Part("ladder_plank"), 5, 1, 0, 3).Turn);
+        Assert.Equal(90, lots.AimAt(Part("floor_plank_hatch"), 5, 1, 1, 1).Turn);
+        // A ladder is its own storey's, and a second one cannot go in the same cell.
+        Assert.Equal(0, Lots.FloorOf(lots.All.SelectMany(lot => lot.Pieces).First(p => p.Piece == "ladder_plank")));
+        Assert.NotNull(lots.Refusal(lots.AimAt(Part("ladder_plank"), 1, 1, 0, 2)));
+    }
+
+    [Fact]
+    public void Inside_walls_stand_on_the_lines_between_cells_and_a_fireplace_backs_onto_its_wall()
+    {
+        var lots = new Lots();
+        Put(lots, "floor_plank", 1, 1); Put(lots, "floor_plank", 3, 1);
+        var outer = Put(lots, "wall_stone", 1, 2.1f);                                 // the south wall of the room
+        Assert.Equal(0, outer.Turn);
+        // A fireplace is pointed at from the room and shares the wall's place and turn, so its hearth is indoors.
+        var hearth = Put(lots, "fireplace_stone", 1, 1.7f);
+        Assert.Equal((outer.X, outer.Y, outer.Z, outer.Turn), (hearth.X, hearth.Y, hearth.Z, hearth.Turn));
+        Assert.NotNull(lots.Refusal(lots.AimAt(Part("fireplace_stone"), 1, 1.8f, 0, 0)));
+        // An inside wall goes on the line between two floored cells, and nothing else can share that line.
+        var inner = Put(lots, "partition_timber_door", 2.1f, 1);
+        Assert.Equal((2f, 0f, 1f), (inner.X, inner.Y, inner.Z));
+        Assert.NotNull(lots.Refusal(lots.AimAt(Part("partition_plank"), 1.9f, 1, 0, 0)));
+        Assert.NotNull(lots.Refusal(lots.AimAt(Part("wall_timber"), 2.1f, 1, 0, 0)));
     }
 
     [Fact]

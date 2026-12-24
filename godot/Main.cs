@@ -37,6 +37,7 @@ public partial class Main : Node3D
     Crowd _crowd = null!;
     Hud _hud = null!;
     Player _player = null!;
+    readonly Ladders _ladders = new();
     Built _built = null!;
     /// <summary>True while the player is on foot in the town; false while they look down on it from above.</summary>
     bool _walking;
@@ -74,6 +75,7 @@ public partial class Main : Node3D
         AddChild(_built = new Built { Name = "Built" });
         AddChild(_crowd = new Crowd { Name = "Crowd" });
         AddChild(_player = new Player { Name = "Player", Position = V(Arrival) });
+        _player.Ladders = _houses.Ladders = _built.Ladders = _ladders;
         AddChild(_hud = new Hud { Name = "Hud" });
         _hud.Command = Do;
         _hud.SetParts(_built.Parts);
@@ -526,6 +528,14 @@ public partial class Main : Node3D
                 if (!arrived && !mayStop) GD.Print($"selftest      could not walk to {to:0.00}, stopped at {_player.Feet:0.00}");
                 return arrived;
             }
+            // Sent to one end of a ladder, the player takes it, and is let go at the other end.
+            async Task<bool> Ladder(Vector3 end, float height)
+            {
+                _player.Goal = end;
+                for (double until = _time + 9; _time < until && (_player.Climbing || Mathf.Abs(_player.Feet.Y - height) > 0.3f);) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Wait(0.2);
+                return !_player.Climbing && Mathf.Abs(_player.Feet.Y - height) < 0.3f;
+            }
             if (_houses.Visit("house_small", V(new Point(150, 60))) is { } spots)
             {
                 Place(spots.BehindBackWall); await Wait(0.5);
@@ -602,6 +612,16 @@ public partial class Main : Node3D
                 // The cut corner is a wall like any other: from the room, the way out across it is shut.
                 bool held = await WalkTo(On(-1, 3, 1)) && await WalkTo(On(1, 3, -1)) && !await WalkTo(On(2.2f, 3, 2.2f), 3, true);
                 Check(held && _player.Feet.Y > On(1, 3, -1).Y - 0.4f, "and the diagonal wall across the corner keeps them in");
+                // Out at the back door, and down the flight that climbs the other way.
+                bool down = await WalkTo(On(1, 3, -1)) && await WalkTo(On(1, 3, -2.65f)) && await WalkTo(On(-2.7f, 0, -2.65f) with { Y = 0 }, 12);
+                await Wait(0.3);
+                Check(down && Mathf.Abs(_player.Feet.Y) < 0.4f, $"and leaves by the back door, down the stairs that climb the other way: feet {_player.Feet.Y:0.00} m up");
+                // Indoors again, in the back room: up the ladder put there by hand, through the hatch in the floor above, and down.
+                Place(On(-2.3f, 0, -0.3f)); await Wait(0.4);
+                bool rungs = await Ladder(On(-3.5f, 0, -0.3f), On(-3.5f, 3, -0.5f).Y);
+                Check(rungs, $"a ladder built by hand is climbed through the hatch over it: feet {_player.Feet.Y:0.00} m up");
+                rungs = rungs && await Ladder(On(-3.5f, 3, -1.3f), On(-3.5f, 0, -0.3f).Y);
+                Check(rungs, $"and climbed down again: feet {_player.Feet.Y:0.00} m up");
             }
             else Check(false, "the angled house stands where it was put");
             // The town builds such houses too: one with a wing is indoors in the wing as well as in the main part.
@@ -618,6 +638,58 @@ public partial class Main : Node3D
                 Check(indoors && _houses.Inside >= 0, "the player walks in at its porch door and through into the wing, and is indoors there");
             }
             else Check(false, "there is an L-shaped house to visit");
+
+            // The town's own buildings: a market hall on the square, a chapel facing it, towers, waystations, mills and barns.
+            string[] marks = { "market_hall", "chapel", "watchtower", "waystation", "windmill", "barn" };
+            Check(marks.Select(_houses.Count).SequenceEqual(new[] { 1, 1, TownPlan.Avenues + 2, 2, 3, 14 }), $"the town has its landmarks: {string.Join(", ", marks.Select(m => $"{_houses.Count(m)} {m}"))}");
+            var square = V(Map.Market);
+            Vector3? Hall(float x, float y, float z) => _houses.Spot("market_hall", square, new Vector3(x, y, z));
+            if (Hall(1, 0, 4.5f) is { } hallFront && Hall(1, 0, 0.8f) is { } underHall && Hall(4.65f, 0, 3.6f) is { } hallStairs && Hall(4.65f, 3, -1) is { } hallLanding && Hall(3, 3, -1) is { } hallRoom)
+            {
+                Place(hallFront with { Y = 0 }); await Wait(0.3);
+                bool atHall = await WalkTo(underHall with { Y = 0 });
+                await Wait(0.3);
+                Check(atHall && _houses.Inside >= 0, "the market hall is open underneath: the player walks in between its posts");
+                atHall = await WalkTo(hallFront with { Y = 0 }) && await WalkTo(hallStairs with { Y = 0 }) && await WalkTo(hallLanding, 12);
+                Check(atHall && Mathf.Abs(_player.Feet.Y - hallLanding.Y) < 0.4f, $"and climbs the stairs up its end: feet {_player.Feet.Y:0.00} m up, landing {hallLanding.Y:0.00}");
+                atHall = atHall && await WalkTo(hallRoom);
+                await Wait(0.3);
+                Check(atHall && _houses.Inside >= 0 && _player.Feet.Y > hallRoom.Y - 0.4f, "and goes in at the door to the room above the market");
+            }
+            else Check(false, "the market hall stands on the square");
+            // Up the watchtower inside the east gate, ladder by ladder, out onto its lookout, and down again.
+            var byGate = V(TownPlan.Gate(0));
+            Vector3 Tower(float x, float y, float z) => _houses.Spot("watchtower", byGate, new Vector3(x, y, z)) ?? Vector3.Zero;
+            if (_houses.Count("watchtower") > 0)
+            {
+                Place(Tower(0, 0, 3) with { Y = 0 }); await Wait(0.5);
+                bool climbed = await WalkTo(Tower(0.2f, 0, 0.4f));
+                float lookout = Tower(-0.5f, 9, 0.5f).Y;
+                climbed = climbed && await Ladder(Tower(-0.5f, 0, 0.7f), Tower(0.25f, 3, -0.5f).Y) && await Ladder(Tower(0.5f, 3, -0.7f), Tower(0.5f, 6, -0.5f).Y) && await Ladder(Tower(-0.5f, 6, 0.7f), lookout);
+                Check(climbed, $"the player climbs the three ladders of the watchtower by the east gate: feet {_player.Feet.Y:0.00} m up, lookout {lookout:0.00}");
+                bool out9 = climbed && await WalkTo(Tower(0.25f, 9, 0.3f)) && await WalkTo(Tower(0, 9, 1.55f));
+                await Wait(0.3);
+                Check(out9 && Mathf.Abs(_player.Feet.Y - lookout) < 0.4f, $"and steps out onto the balcony round its top: feet {_player.Feet.Y:0.00} m up");
+                bool back = out9 && await WalkTo(Tower(0.25f, 9, 0.3f)) && await Ladder(Tower(-0.5f, 9, -0.3f), Tower(-0.5f, 6, 0.7f).Y) && await Ladder(Tower(0.5f, 6, 0.3f), Tower(0.5f, 3, -0.7f).Y) && await Ladder(Tower(-0.5f, 3, -0.3f), Tower(-0.5f, 0, 0.7f).Y);
+                Check(back, $"and comes down again by the hatches: feet {_player.Feet.Y:0.00} m up");
+            }
+            else Check(false, "a watchtower stands inside the east gate");
+            if (_houses.Visit("chapel", square) is { } chapel)
+            {
+                Place(chapel.Street); await Wait(0.3);
+                bool inChapel = await WalkTo(chapel.Doorstep) && await WalkTo(chapel.Hall) && await WalkTo(chapel.Room);
+                await Wait(0.3);
+                Check(inChapel && _houses.Inside >= 0, "the chapel's doors stand open and the player walks in");
+                int graves = _built.Common.All.Sum(lot => lot.Pieces.Count(p => p.Piece is "gravestone" or "grave_cross"));
+                Check(graves == Graves, $"and it has its graveyard beside it: {graves} graves");
+                // The ground it stands on is the town's: nobody builds against it.
+                Do("build");
+                _built.Part = _built.Parts.Find(p => p.Piece == "floor_plank"); _built.Floor = 0;
+                _built.Point(chapel.Doorstep + new Vector3(0, 8, 0), Vector3.Down, _player.Feet);
+                Check(_built.Problem is { } no && no.Contains("chapel") && !_built.Put(), $"nothing can be built on the town's ground by the chapel: {_built.Problem}");
+                Do("build");
+            }
+            else Check(false, "there is a chapel to visit");
 
             // A working day: fell a tree and saw it, quarry a rock and dress the stone, sell at the market, and build with what was made.
             async Task<bool> Work(double most)
@@ -876,8 +948,9 @@ public partial class Main : Node3D
 
     /// <summary>
     /// Puts up a house that uses the angled pieces, as a builder would: two storeys with the south-east corner cut
-    /// off at 45 degrees, a hipped slate roof with a dormer, stairs up the outside of the west wall to an upper door,
-    /// a balcony to the south, an open shed under a low thatch roof beside it and a fenced yard in front.
+    /// off at 45 degrees, a hipped slate roof with a dormer, stairs up the outside of the west wall to an upper door
+    /// and a second flight, climbing the other way, up the back, a balcony to the south on knee braces, an open shed
+    /// under a low thatch roof beside it and a fenced yard in front.
     /// For the self-test and the screenshots.
     /// </summary>
     /// <param name="x">A corner of the grid: the house stands four metres to its west and two to its east.</param>
@@ -891,13 +964,13 @@ public partial class Main : Node3D
         string[][] walls =
         {
             new[] { "wall_stone_door_porch", "wall_stone_window_small", "wall_stone", "wall_stone", "wall_stone_window_shuttered", "wall_stone", "wall_stone", "wall_stone_window" },
-            new[] { "wall_timber_window_shuttered", "wall_timber_door", "wall_timber_window_tall", "wall_timber", "wall_timber_window_small", "wall_timber", "wall_timber_window_wide", "wall_timber_door" },
+            new[] { "wall_timber_window_shuttered", "wall_timber_door", "wall_timber_window_tall", "wall_timber", "wall_timber_window_small", "wall_timber_door", "wall_timber_window_wide", "wall_timber_door" },
         };
         for (int floor = 0; floor < 2; floor++)
         {
             foreach (float cx in new[] { -3f, -1f, 1f })
                 foreach (float cz in new[] { -1f, 1f })
-                    if (cx < 0 || cz < 0) Put("floor_plank", cx, cz, floor);
+                    if (cx < 0 || cz < 0) Put(floor == 1 && cx == -3 && cz < 0 ? "floor_plank_hatch" : "floor_plank", cx, cz, floor);     // a hatch over the back room
             Put("floor_plank_corner", 0.4f, 0.4f, floor);        // pointed at anywhere in the cell, it cuts off the house's own corner
             foreach (var (px, pz) in new[] { (-4f, -2f), (-4f, 0f), (-4f, 2f), (-2f, -2f), (-2f, 2f), (0f, -2f), (0f, 2f), (2f, -2f), (2f, 0f) }) Put("post_oak", px, pz, floor);
             for (int i = 0; i < sides.Length; i++)
@@ -908,8 +981,11 @@ public partial class Main : Node3D
             Put(floor == 0 ? "wall_stone_diagonal_window" : "wall_timber_diagonal_window", 1, 1, floor);
             Put("beam_oak_diagonal", 1, 1, floor);
         }
+        Put("ladder_plank", -3, -1);                             // in the back room, lining itself up with the hatch over it
         Put("stairs_outside", -4, 0, 0, 3);                      // along the west wall, its landing at the upper door
+        Put("stairs_outside_r", 0, -2, 0, 2);                    // and the other hand along the back, up to the door at its east end
         Put("balcony_plank", -1, 2.2f, 1);
+        Put("brace_oak_knee", -1, 2.2f);                         // under the beam the balcony rests on
         Put("hanging_sign", 2.2f, -1);
         // The roof: a hip at three corners, the cut corner at the fourth, a dormer to the south and a plain slope to the north.
         Put("roof_slate_hip", -3, 1, 2, 3); Put("roof_slate_hip", -3, -1, 2, 2); Put("roof_slate_hip", 1, -1, 2, 1);
@@ -1016,6 +1092,30 @@ public partial class Main : Node3D
                     if (_houses.Visit(shape, V(new Point(150, 60))) is not { } stands) { GD.Print($"shot of {shape}: the town has none"); shot++; continue; }
                     float street = Mathf.Atan2(stands.Street.X - stands.Middle.X, stands.Street.Z - stands.Middle.Z);
                     _rig.Jump(stands.Middle with { Y = 3 }, 48, street + 0.55f, false); await Snap($"{shot++}-{shape.Replace('_', '-')}", 0.55);
+                }
+            }
+            if (only is null or "landmarks")
+            {
+                // The town's own buildings, each from its front: the hall and the chapel at the market, a tower at the
+                // east gate and one at the bridge beyond it, the waystation on that road, and a mill and a barn in the fields.
+                Jump(w => w.Hour == 11);
+                int shot = 66;
+                foreach (var (plan, near, away) in new[]
+                {
+                    ("market_hall", Map.Market, 44f), ("chapel", Map.Market, 50f), ("watchtower", TownPlan.Gate(0), 46f), ("watchtower", Map.EastBridge, 60f),
+                    ("waystation", Map.EastBridge, 50f), ("windmill", Map.Farms, 58f), ("barn", Map.Farms, 40f),
+                })
+                {
+                    if (_houses.Stands(plan, V(near)) is not { } stands) { GD.Print($"shot of {plan}: the town has none"); shot++; continue; }
+                    _rig.Jump(stands.Middle with { Y = 3 }, away, Mathf.Atan2(stands.Front.X, stands.Front.Z) + 0.5f, false); await Snap($"{shot++}-{plan.Replace('_', '-')}", 0.55);
+                }
+                _rig.Jump(V(Map.Market), 150, 0.6f, false); await Snap("73-the-market-with-its-hall-and-chapel", 0.6);
+                // On foot at the top of the tower by the east gate, out on its balcony.
+                if (_houses.Spot("watchtower", V(TownPlan.Gate(0)), new Vector3(0, 9, 1.55f)) is { } balcony)
+                {
+                    Walk(true);
+                    Place(balcony + new Vector3(0, 0.05f, 0), 40, 0.7f); await Snap("74-on-the-watchtower-by-the-east-gate", 0.6);
+                    Walk(false);
                 }
             }
             if (only is null or "walk")

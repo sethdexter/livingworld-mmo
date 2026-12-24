@@ -73,6 +73,10 @@
    "texture": "textures/bone_stained.png",
    "metres_per_tile": 2.0
   },
+  "dark": {
+   "texture": "textures/shadow_dark.png",
+   "metres_per_tile": 2.0
+  },
   "cobbles": {
    "texture": "textures/ground_cobbles.png",
    "metres_per_tile": 3.0
@@ -131,6 +135,10 @@
   },
   "soil": {
    "texture": "textures/ground_ploughed_field.png",
+   "metres_per_tile": 3.0
+  },
+  "earth": {
+   "texture": "textures/ground_mud_road.png",
    "metres_per_tile": 3.0
   },
   "water": {
@@ -354,6 +362,11 @@
    "description": "Fortified gatehouse, 6 m wide and 6 m deep, arched passage 3 m wide and 4.5 m high, platform at y = 8 with battlements, raised portcullis; outside is +Z; joins town_wall pieces on both sides",
    "triangles": 6200
   },
+  "brace_oak_knee": {
+   "file": "brace_oak_knee.gltf",
+   "description": "Pair of knee braces under a beam, placed like a wall at the storey line; for open market halls and canopies",
+   "triangles": 48
+  },
   "hanging_sign": {
    "file": "hanging_sign.gltf",
    "description": "Shop sign on an iron bracket, placed like a wall at about y = 2.5, sticks out 1.1 m on +Z",
@@ -529,6 +542,46 @@
    "description": "Balcony one cell wide, 1.1 m out from the wall line on +Z, deck at y = 0; placed like a wall at an upper storey height in front of a door wall",
    "triangles": 440
   },
+  "partition_timber": {
+   "file": "partition_timber.gltf",
+   "description": "Thin indoor wall on a cell edge, plaster and timber, full storey height; either way round",
+   "triangles": 136
+  },
+  "partition_timber_door": {
+   "file": "partition_timber_door.gltf",
+   "description": "Indoor wall with an open doorway 0.9 m wide and 2.05 m high (hang door_plank in it if wanted)",
+   "triangles": 308
+  },
+  "partition_plank": {
+   "file": "partition_plank.gltf",
+   "description": "Thin indoor wall of planks, for barns, lofts and cheap rooms",
+   "triangles": 208
+  },
+  "fireplace_stone": {
+   "file": "fireplace_stone.gltf",
+   "description": "Stone fireplace with an oak mantel and a glowing fire; placed like the wall it stands against, 0.75 m into the room on the indoor side",
+   "triangles": 404
+  },
+  "ladder_plank": {
+   "file": "ladder_plank.gltf",
+   "description": "Ladder up one storey, placed at a cell centre; foot at local (-0.5, 0.35), leans towards -Z, top comes through floor_plank_hatch above",
+   "triangles": 292
+  },
+  "floor_plank_hatch": {
+   "file": "floor_plank_hatch.gltf",
+   "description": "Floor cell with a ladder hole in its -X -Z quarter; same placing and rotation as the ladder_plank in the cell below",
+   "triangles": 160
+  },
+  "waterwheel": {
+   "file": "waterwheel.gltf",
+   "description": "Mill wheel 4.2 m across and 1 m wide; origin at the hub, axle along +Z; a separate piece so the game can spin it about its Z axis",
+   "triangles": 1372
+  },
+  "stairs_outside_r": {
+   "file": "stairs_outside_r.gltf",
+   "description": "Mirror of stairs_outside: foot at local +X, landing at 3 m in front of the cell at local x = -1",
+   "triangles": 712
+  },
   "stairs_outside": {
    "file": "stairs_outside.gltf",
    "description": "Outside stair along a wall line, two cells long, placed like a wall at the middle of the two cells: foot at local -X, landing at 3 m in front of the cell at local x = +1 (put a door wall there upstairs)",
@@ -583,8 +636,8 @@
   },
   "coach_passenger": {
    "file": "prop_coach_passenger.gltf",
-   "description": "Passenger coach with roof luggage and a lamp, shafts towards +Z, door on each side (booked passage)",
-   "triangles": 304
+   "description": "Passenger coach under a canvas hood with luggage and a lamp, shafts towards +Z, boarding from the open back at -Z (booked passage)",
+   "triangles": 372
   },
   "ship_cog": {
    "file": "prop_ship_cog.gltf",
@@ -654,12 +707,12 @@
   "gravestone": {
    "file": "prop_gravestone.gltf",
    "description": "Gravestone with a grave mound running towards +Z",
-   "triangles": 48
+   "triangles": 60
   },
   "grave_cross": {
    "file": "prop_grave_cross.gltf",
    "description": "Leaning wooden grave marker with a mound",
-   "triangles": 34
+   "triangles": 46
   },
   "hitching_post": {
    "file": "prop_hitching_post.gltf",
@@ -756,10 +809,60 @@
    "description": "Tree to fell, about 7.5 m (resources)",
    "triangles": 925
   },
+  "sawmill_frame": {
+   "file": "prop_sawmill_frame.gltf",
+   "description": "Sawmill bed with a log on its carriage under an upright frame saw, 5 m along X (carpenter, resources)",
+   "triangles": 860
+  },
+  "mine_entrance": {
+   "file": "prop_mine_entrance.gltf",
+   "description": "Mine adit in a rock mound, timbered opening facing +Z with a cart track; about 9 m across (resources)",
+   "triangles": 996
+  },
+  "ore_cart": {
+   "file": "prop_ore_cart.gltf",
+   "description": "Mine cart heaped with ore, 1.5 m, runs along Z",
+   "triangles": 632
+  },
+  "mine_support": {
+   "file": "prop_mine_support.gltf",
+   "description": "Timber set: two leaning legs and a cap, 2.4 m wide, 2.6 m high; for tunnels and pit edges",
+   "triangles": 216
+  },
+  "quarry_hoist": {
+   "file": "prop_quarry_hoist.gltf",
+   "description": "Sheerlegs hoist 5.2 m tall leaning over +Z with a windlass and a hanging stone block (mason, resources)",
+   "triangles": 972
+  },
+  "footbridge_plank": {
+   "file": "prop_footbridge_plank.gltf",
+   "description": "Humped plank footbridge, 6 m along X and 1.6 m wide, with rails; ends at y = 0 (carpenter builds and repairs it)",
+   "triangles": 1376
+  },
+  "chest_ironbound": {
+   "file": "prop_chest_ironbound.gltf",
+   "description": "Iron-bound chest, 0.9 m (storage)",
+   "triangles": 160
+  },
+  "cupboard": {
+   "file": "prop_cupboard.gltf",
+   "description": "Tall crooked cupboard, doors on +Z",
+   "triangles": 220
+  },
+  "candle_table": {
+   "file": "prop_candle_table.gltf",
+   "description": "Small round table with a lit candle",
+   "triangles": 126
+  },
+  "rug_woven": {
+   "file": "prop_rug_woven.gltf",
+   "description": "Worn woven rug, 1.6 by 1.1 m",
+   "triangles": 116
+  },
   "tree_oak_gnarled": {
    "file": "prop_tree_oak_gnarled.gltf",
    "description": "Gnarled oak, about 7.5 m, fat twisted trunk and lumpy dark crown; the rounder replacement for tree_fellable",
-   "triangles": 530
+   "triangles": 642
   },
   "tree_dead": {
    "file": "prop_tree_dead.gltf",
@@ -1153,12 +1256,12 @@
    "half_x": 2,
    "half_z": 2,
    "roof_y": 3.0,
-   "pieces": 44,
-   "triangles": 5048,
+   "pieces": 45,
+   "triangles": 5452,
    "example_file": "plan_cottage.gltf",
    "example_seed": 5,
    "lod_file": "lod_cottage.gltf",
-   "lod_triangles": 34,
+   "lod_triangles": 44,
    "placements": [
     {
      "piece": "floor_plank",
@@ -1555,6 +1658,15 @@
      "rot_y": 0,
      "stage": "roof",
      "storey": 1
+    },
+    {
+     "piece": "fireplace_stone",
+     "x": 2,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
     }
    ],
    "furnish": [
@@ -1584,25 +1696,49 @@
     },
     {
      "prop": "barrel",
-     "x": 1.45,
+     "x": -1.45,
      "y": 0.0,
-     "z": -0.4,
+     "z": 0.35,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "sack",
-     "x": 1.5,
+     "x": -1.45,
      "y": 0.0,
-     "z": -1.1,
+     "z": 0.95,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "crate",
-     "x": 1.4,
+     "x": -1.45,
      "y": 0.0,
-     "z": 0.4,
+     "z": 1.55,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "rug_woven",
+     "x": -0.6,
+     "y": 0.0,
+     "z": -0.1,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "chest_ironbound",
+     "x": 0.25,
+     "y": 0.0,
+     "z": -1.15,
+     "rot_y": 90,
+     "storey": 0
+    },
+    {
+     "prop": "candle_table",
+     "x": 1.6,
+     "y": 0.0,
+     "z": 0.55,
      "rot_y": 0,
      "storey": 0
     },
@@ -1627,12 +1763,12 @@
    "half_x": 2,
    "half_z": 2,
    "roof_y": 6.0,
-   "pieces": 72,
-   "triangles": 8280,
+   "pieces": 73,
+   "triangles": 8684,
    "example_file": "plan_house_small.gltf",
    "example_seed": 3,
    "lod_file": "lod_house_small.gltf",
-   "lod_triangles": 52,
+   "lod_triangles": 70,
    "placements": [
     {
      "piece": "floor_plank",
@@ -2281,6 +2417,15 @@
      "rot_y": 0,
      "stage": "roof",
      "storey": 2
+    },
+    {
+     "piece": "fireplace_stone",
+     "x": 2,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
     }
    ],
    "furnish": [
@@ -2310,26 +2455,58 @@
     },
     {
      "prop": "barrel",
-     "x": 1.45,
+     "x": -1.45,
      "y": 0.0,
-     "z": -0.4,
+     "z": 0.35,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "sack",
-     "x": 1.5,
+     "x": -1.45,
      "y": 0.0,
-     "z": -1.1,
+     "z": 0.95,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "crate",
-     "x": 1.4,
+     "x": -1.45,
      "y": 0.0,
-     "z": 0.4,
+     "z": 1.55,
      "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "rug_woven",
+     "x": -0.6,
+     "y": 0.0,
+     "z": -0.1,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "chest_ironbound",
+     "x": 0.25,
+     "y": 3.0,
+     "z": -1.15,
+     "rot_y": 90,
+     "storey": 1
+    },
+    {
+     "prop": "candle_table",
+     "x": 1.6,
+     "y": 3.0,
+     "z": 0.55,
+     "rot_y": 0,
+     "storey": 1
+    },
+    {
+     "prop": "cupboard",
+     "x": -1.6,
+     "y": 0.0,
+     "z": 1.4,
+     "rot_y": 90,
      "storey": 0
     },
     {
@@ -2353,12 +2530,12 @@
    "half_x": 3,
    "half_z": 2,
    "roof_y": 6.0,
-   "pieces": 93,
-   "triangles": 10536,
+   "pieces": 96,
+   "triangles": 11384,
    "example_file": "plan_house_long.gltf",
    "example_seed": 11,
    "lod_file": "lod_house_long.gltf",
-   "lod_triangles": 64,
+   "lod_triangles": 86,
    "placements": [
     {
      "piece": "floor_plank",
@@ -3196,6 +3373,33 @@
      "rot_y": 0,
      "stage": "roof",
      "storey": 2
+    },
+    {
+     "piece": "fireplace_stone",
+     "x": 3,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "partition_timber",
+     "x": 1,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 1
+    },
+    {
+     "piece": "partition_timber_door",
+     "x": 1,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 1
     }
    ],
    "furnish": [
@@ -3225,26 +3429,58 @@
     },
     {
      "prop": "barrel",
-     "x": 2.45,
+     "x": -2.45,
      "y": 0.0,
-     "z": -0.4,
+     "z": 0.35,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "sack",
-     "x": 2.5,
+     "x": -2.45,
      "y": 0.0,
-     "z": -1.1,
+     "z": 0.95,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "crate",
-     "x": 2.4,
+     "x": -2.45,
      "y": 0.0,
-     "z": 0.4,
+     "z": 1.55,
      "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "rug_woven",
+     "x": 0.4,
+     "y": 0.0,
+     "z": -0.1,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "chest_ironbound",
+     "x": 1.25,
+     "y": 3.0,
+     "z": -1.15,
+     "rot_y": 90,
+     "storey": 1
+    },
+    {
+     "prop": "candle_table",
+     "x": 2.6,
+     "y": 3.0,
+     "z": 0.55,
+     "rot_y": 0,
+     "storey": 1
+    },
+    {
+     "prop": "cupboard",
+     "x": -2.6,
+     "y": 0.0,
+     "z": 1.4,
+     "rot_y": 90,
      "storey": 0
     },
     {
@@ -3268,12 +3504,12 @@
    "half_x": 2,
    "half_z": 2,
    "roof_y": 6.0,
-   "pieces": 73,
-   "triangles": 8582,
+   "pieces": 74,
+   "triangles": 8986,
    "example_file": "plan_shop.gltf",
    "example_seed": 8,
    "lod_file": "lod_shop.gltf",
-   "lod_triangles": 50,
+   "lod_triangles": 70,
    "placements": [
     {
      "piece": "floor_plank",
@@ -3931,6 +4167,15 @@
      "rot_y": 0,
      "stage": "walls",
      "storey": 0
+    },
+    {
+     "piece": "fireplace_stone",
+     "x": 2,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
     }
    ],
    "furnish": [
@@ -3960,26 +4205,58 @@
     },
     {
      "prop": "barrel",
-     "x": 1.45,
+     "x": -1.45,
      "y": 0.0,
-     "z": -0.4,
+     "z": 0.35,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "sack",
-     "x": 1.5,
+     "x": -1.45,
      "y": 0.0,
-     "z": -1.1,
+     "z": 0.95,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "crate",
-     "x": 1.4,
+     "x": -1.45,
      "y": 0.0,
-     "z": 0.4,
+     "z": 1.55,
      "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "rug_woven",
+     "x": -0.6,
+     "y": 0.0,
+     "z": -0.1,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "chest_ironbound",
+     "x": 0.25,
+     "y": 3.0,
+     "z": -1.15,
+     "rot_y": 90,
+     "storey": 1
+    },
+    {
+     "prop": "candle_table",
+     "x": 1.6,
+     "y": 3.0,
+     "z": 0.55,
+     "rot_y": 0,
+     "storey": 1
+    },
+    {
+     "prop": "cupboard",
+     "x": -1.6,
+     "y": 0.0,
+     "z": 1.4,
+     "rot_y": 90,
      "storey": 0
     },
     {
@@ -4003,12 +4280,12 @@
    "half_x": 3,
    "half_z": 2,
    "roof_y": 6.0,
-   "pieces": 93,
-   "triangles": 10758,
+   "pieces": 96,
+   "triangles": 11606,
    "example_file": "plan_house_brick.gltf",
    "example_seed": 14,
    "lod_file": "lod_house_brick.gltf",
-   "lod_triangles": 64,
+   "lod_triangles": 86,
    "placements": [
     {
      "piece": "floor_plank",
@@ -4846,6 +5123,33 @@
      "rot_y": 0,
      "stage": "roof",
      "storey": 2
+    },
+    {
+     "piece": "fireplace_stone",
+     "x": 3,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "partition_timber",
+     "x": 1,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 1
+    },
+    {
+     "piece": "partition_timber_door",
+     "x": 1,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 1
     }
    ],
    "furnish": [
@@ -4877,24 +5181,48 @@
      "prop": "barrel",
      "x": 2.45,
      "y": 0.0,
-     "z": -0.4,
+     "z": 0.35,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "sack",
-     "x": 2.5,
+     "x": 2.45,
      "y": 0.0,
-     "z": -1.1,
+     "z": 0.95,
      "rot_y": 0,
      "storey": 0
     },
     {
-     "prop": "crate",
-     "x": 2.4,
+     "prop": "rug_woven",
+     "x": -0.4,
      "y": 0.0,
-     "z": 0.4,
+     "z": -0.1,
      "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "chest_ironbound",
+     "x": 1.25,
+     "y": 3.0,
+     "z": -1.15,
+     "rot_y": 90,
+     "storey": 1
+    },
+    {
+     "prop": "candle_table",
+     "x": 2.6,
+     "y": 3.0,
+     "z": 0.55,
+     "rot_y": 0,
+     "storey": 1
+    },
+    {
+     "prop": "cupboard",
+     "x": -2.6,
+     "y": 0.0,
+     "z": 1.4,
+     "rot_y": 90,
      "storey": 0
     },
     {
@@ -4918,12 +5246,12 @@
    "half_x": 4,
    "half_z": 4,
    "roof_y": 6.0,
-   "pieces": 178,
-   "triangles": 20868,
+   "pieces": 183,
+   "triangles": 21988,
    "example_file": "plan_inn.gltf",
    "example_seed": 27,
    "lod_file": "lod_inn.gltf",
-   "lod_triangles": 116,
+   "lod_triangles": 164,
    "placements": [
     {
      "piece": "floor_plank",
@@ -6526,6 +6854,51 @@
      "rot_y": 0,
      "stage": "roof",
      "storey": 2
+    },
+    {
+     "piece": "fireplace_stone",
+     "x": -4,
+     "y": 0,
+     "z": 1,
+     "rot_y": -90,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "partition_timber",
+     "x": 0,
+     "y": 3.0,
+     "z": -3,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 1
+    },
+    {
+     "piece": "partition_timber",
+     "x": 0,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 1
+    },
+    {
+     "piece": "partition_timber",
+     "x": 0,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 1
+    },
+    {
+     "piece": "partition_timber_door",
+     "x": 0,
+     "y": 3.0,
+     "z": 3,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 1
     }
    ],
    "furnish": [
@@ -6555,26 +6928,58 @@
     },
     {
      "prop": "barrel",
-     "x": 3.45,
+     "x": -3.45,
      "y": 0.0,
-     "z": -0.4,
+     "z": 0.35,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "sack",
-     "x": 3.5,
+     "x": -3.45,
      "y": 0.0,
-     "z": -1.1,
+     "z": 0.95,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "crate",
-     "x": 3.4,
+     "x": -3.45,
      "y": 0.0,
-     "z": 0.4,
+     "z": 1.55,
      "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "rug_woven",
+     "x": 1.4,
+     "y": 0.0,
+     "z": -0.1,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "chest_ironbound",
+     "x": 2.25,
+     "y": 3.0,
+     "z": -3.15,
+     "rot_y": 90,
+     "storey": 1
+    },
+    {
+     "prop": "candle_table",
+     "x": 3.6,
+     "y": 3.0,
+     "z": -3.6,
+     "rot_y": 0,
+     "storey": 1
+    },
+    {
+     "prop": "cupboard",
+     "x": -3.6,
+     "y": 0.0,
+     "z": 3.4,
+     "rot_y": 90,
      "storey": 0
     },
     {
@@ -6677,12 +7082,12 @@
    "half_x": 2,
    "half_z": 2,
    "roof_y": 3.0,
-   "pieces": 44,
-   "triangles": 5268,
+   "pieces": 45,
+   "triangles": 5672,
    "example_file": "plan_cottage_porch.gltf",
    "example_seed": 51,
    "lod_file": "lod_cottage_porch.gltf",
-   "lod_triangles": 28,
+   "lod_triangles": 44,
    "placements": [
     {
      "piece": "floor_plank",
@@ -7079,6 +7484,15 @@
      "rot_y": 0,
      "stage": "roof",
      "storey": 1
+    },
+    {
+     "piece": "fireplace_stone",
+     "x": 2,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
     }
    ],
    "furnish": [
@@ -7110,23 +7524,39 @@
      "prop": "barrel",
      "x": 1.45,
      "y": 0.0,
-     "z": -0.4,
+     "z": 0.35,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "sack",
-     "x": 1.5,
+     "x": 1.45,
      "y": 0.0,
-     "z": -1.1,
+     "z": 0.95,
      "rot_y": 0,
      "storey": 0
     },
     {
-     "prop": "crate",
-     "x": 1.4,
+     "prop": "rug_woven",
+     "x": 0.6,
      "y": 0.0,
-     "z": 0.4,
+     "z": -0.1,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "chest_ironbound",
+     "x": 0.25,
+     "y": 0.0,
+     "z": -1.15,
+     "rot_y": 90,
+     "storey": 0
+    },
+    {
+     "prop": "candle_table",
+     "x": 1.6,
+     "y": 0.0,
+     "z": 0.55,
      "rot_y": 0,
      "storey": 0
     },
@@ -7151,12 +7581,12 @@
    "half_x": 3,
    "half_z": 2,
    "roof_y": 6.0,
-   "pieces": 93,
-   "triangles": 11196,
+   "pieces": 96,
+   "triangles": 12044,
    "example_file": "plan_house_shuttered.gltf",
    "example_seed": 61,
    "lod_file": "lod_house_shuttered.gltf",
-   "lod_triangles": 46,
+   "lod_triangles": 86,
    "placements": [
     {
      "piece": "floor_plank",
@@ -7994,6 +8424,33 @@
      "rot_y": 0,
      "stage": "roof",
      "storey": 2
+    },
+    {
+     "piece": "fireplace_stone",
+     "x": 3,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "partition_timber",
+     "x": 1,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 1
+    },
+    {
+     "piece": "partition_timber_door",
+     "x": 1,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 1
     }
    ],
    "furnish": [
@@ -8023,26 +8480,58 @@
     },
     {
      "prop": "barrel",
-     "x": 2.45,
+     "x": -2.45,
      "y": 0.0,
-     "z": -0.4,
+     "z": 0.35,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "sack",
-     "x": 2.5,
+     "x": -2.45,
      "y": 0.0,
-     "z": -1.1,
+     "z": 0.95,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "crate",
-     "x": 2.4,
+     "x": -2.45,
      "y": 0.0,
-     "z": 0.4,
+     "z": 1.55,
      "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "rug_woven",
+     "x": 0.4,
+     "y": 0.0,
+     "z": -0.1,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "chest_ironbound",
+     "x": 1.25,
+     "y": 3.0,
+     "z": -1.15,
+     "rot_y": 90,
+     "storey": 1
+    },
+    {
+     "prop": "candle_table",
+     "x": 2.6,
+     "y": 3.0,
+     "z": 0.55,
+     "rot_y": 0,
+     "storey": 1
+    },
+    {
+     "prop": "cupboard",
+     "x": -2.6,
+     "y": 0.0,
+     "z": 1.4,
+     "rot_y": 90,
      "storey": 0
     },
     {
@@ -8067,12 +8556,12 @@
    "half_x": 2,
    "half_z": 2,
    "roof_y": 9.0,
-   "pieces": 100,
-   "triangles": 12260,
+   "pieces": 101,
+   "triangles": 12664,
    "example_file": "plan_house_tall.gltf",
    "example_seed": 71,
    "lod_file": "lod_house_tall.gltf",
-   "lod_triangles": 50,
+   "lod_triangles": 96,
    "placements": [
     {
      "piece": "floor_plank",
@@ -8973,6 +9462,15 @@
      "rot_y": 0,
      "stage": "roof",
      "storey": 3
+    },
+    {
+     "piece": "fireplace_stone",
+     "x": 2,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
     }
    ],
    "furnish": [
@@ -9002,26 +9500,58 @@
     },
     {
      "prop": "barrel",
-     "x": 1.45,
+     "x": -1.45,
      "y": 0.0,
-     "z": -0.4,
+     "z": 0.35,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "sack",
-     "x": 1.5,
+     "x": -1.45,
      "y": 0.0,
-     "z": -1.1,
+     "z": 0.95,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "crate",
-     "x": 1.4,
+     "x": -1.45,
      "y": 0.0,
-     "z": 0.4,
+     "z": 1.55,
      "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "rug_woven",
+     "x": -0.6,
+     "y": 0.0,
+     "z": -0.1,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "chest_ironbound",
+     "x": 0.25,
+     "y": 6.0,
+     "z": -1.15,
+     "rot_y": 90,
+     "storey": 2
+    },
+    {
+     "prop": "candle_table",
+     "x": 1.6,
+     "y": 6.0,
+     "z": 0.55,
+     "rot_y": 0,
+     "storey": 2
+    },
+    {
+     "prop": "cupboard",
+     "x": -1.6,
+     "y": 0.0,
+     "z": 1.4,
+     "rot_y": 90,
      "storey": 0
     },
     {
@@ -9050,7 +9580,7 @@
    "example_file": "plan_bakery.gltf",
    "example_seed": 81,
    "lod_file": "lod_bakery.gltf",
-   "lod_triangles": 50,
+   "lod_triangles": 70,
    "placements": [
     {
      "piece": "floor_plank",
@@ -9777,7 +10307,7 @@
    "example_file": "plan_butchers_shop.gltf",
    "example_seed": 83,
    "lod_file": "lod_butchers_shop.gltf",
-   "lod_triangles": 50,
+   "lod_triangles": 70,
    "placements": [
     {
      "piece": "floor_plank",
@@ -10491,12 +11021,12 @@
    "half_x": 3,
    "half_z": 2,
    "roof_y": 6.0,
-   "pieces": 94,
-   "triangles": 11236,
+   "pieces": 95,
+   "triangles": 11640,
    "example_file": "plan_tailors_shop.gltf",
    "example_seed": 85,
    "lod_file": "lod_tailors_shop.gltf",
-   "lod_triangles": 48,
+   "lod_triangles": 86,
    "placements": [
     {
      "piece": "floor_plank",
@@ -11343,6 +11873,15 @@
      "rot_y": 0,
      "stage": "walls",
      "storey": 0
+    },
+    {
+     "piece": "fireplace_stone",
+     "x": 3,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
     }
    ],
    "furnish": [
@@ -11411,7 +11950,7 @@
    "example_file": "plan_tannery.gltf",
    "example_seed": 87,
    "lod_file": "lod_tannery.gltf",
-   "lod_triangles": 22,
+   "lod_triangles": 44,
    "placements": [
     {
      "piece": "floor_plank",
@@ -11985,7 +12524,7 @@
    "example_file": "plan_infirmary.gltf",
    "example_seed": 89,
    "lod_file": "lod_infirmary.gltf",
-   "lod_triangles": 40,
+   "lod_triangles": 64,
    "placements": [
     {
      "piece": "floor_plank",
@@ -12705,12 +13244,12 @@
    "half_x": 2,
    "half_z": 2,
    "roof_y": 6.0,
-   "pieces": 73,
-   "triangles": 8640,
+   "pieces": 74,
+   "triangles": 9044,
    "example_file": "plan_scribes_office.gltf",
    "example_seed": 91,
    "lod_file": "lod_scribes_office.gltf",
-   "lod_triangles": 40,
+   "lod_triangles": 70,
    "placements": [
     {
      "piece": "floor_plank",
@@ -13368,6 +13907,15 @@
      "rot_y": 0,
      "stage": "walls",
      "storey": 0
+    },
+    {
+     "piece": "fireplace_stone",
+     "x": 2,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
     }
    ],
    "furnish": [
@@ -13432,12 +13980,12 @@
    "half_x": 3,
    "half_z": 2,
    "roof_y": 6.0,
-   "pieces": 138,
-   "triangles": 16072,
+   "pieces": 139,
+   "triangles": 16476,
    "example_file": "plan_house_L.gltf",
    "example_seed": 101,
    "lod_file": "lod_house_L.gltf",
-   "lod_triangles": 71,
+   "lod_triangles": 120,
    "placements": [
     {
      "piece": "floor_plank",
@@ -14680,6 +15228,15 @@
      "rot_y": 0,
      "stage": "roof",
      "storey": 2
+    },
+    {
+     "piece": "fireplace_stone",
+     "x": 3,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
     }
    ],
    "furnish": [
@@ -14711,24 +15268,48 @@
      "prop": "barrel",
      "x": 2.45,
      "y": 0.0,
-     "z": -0.4,
+     "z": 0.35,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "sack",
-     "x": 2.5,
+     "x": 2.45,
      "y": 0.0,
-     "z": -1.1,
+     "z": 0.95,
      "rot_y": 0,
      "storey": 0
     },
     {
-     "prop": "crate",
-     "x": 2.4,
+     "prop": "rug_woven",
+     "x": -0.4,
      "y": 0.0,
-     "z": 0.4,
+     "z": -0.1,
      "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "chest_ironbound",
+     "x": 1.25,
+     "y": 3.0,
+     "z": -1.15,
+     "rot_y": 90,
+     "storey": 1
+    },
+    {
+     "prop": "candle_table",
+     "x": 2.6,
+     "y": 3.0,
+     "z": 0.55,
+     "rot_y": 0,
+     "storey": 1
+    },
+    {
+     "prop": "cupboard",
+     "x": -2.6,
+     "y": 0.0,
+     "z": 1.4,
+     "rot_y": 90,
      "storey": 0
     },
     {
@@ -14752,12 +15333,12 @@
    "half_x": 4,
    "half_z": 2,
    "roof_y": 6.0,
-   "pieces": 159,
-   "triangles": 19082,
+   "pieces": 160,
+   "triangles": 19486,
    "example_file": "plan_house_T.gltf",
    "example_seed": 103,
    "lod_file": "lod_house_T.gltf",
-   "lod_triangles": 75,
+   "lod_triangles": 136,
    "placements": [
     {
      "piece": "floor_plank",
@@ -16189,6 +16770,15 @@
      "rot_y": 0,
      "stage": "roof",
      "storey": 2
+    },
+    {
+     "piece": "fireplace_stone",
+     "x": 4,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
     }
    ],
    "furnish": [
@@ -16218,26 +16808,58 @@
     },
     {
      "prop": "barrel",
-     "x": 3.45,
+     "x": -3.45,
      "y": 0.0,
-     "z": -0.4,
+     "z": 0.35,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "sack",
-     "x": 3.5,
+     "x": -3.45,
      "y": 0.0,
-     "z": -1.1,
+     "z": 0.95,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "crate",
-     "x": 3.4,
+     "x": -3.45,
      "y": 0.0,
-     "z": 0.4,
+     "z": 1.55,
      "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "rug_woven",
+     "x": 1.4,
+     "y": 0.0,
+     "z": -0.1,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "chest_ironbound",
+     "x": 2.25,
+     "y": 3.0,
+     "z": -1.15,
+     "rot_y": 90,
+     "storey": 1
+    },
+    {
+     "prop": "candle_table",
+     "x": 3.6,
+     "y": 3.0,
+     "z": -1.6,
+     "rot_y": 0,
+     "storey": 1
+    },
+    {
+     "prop": "cupboard",
+     "x": -3.6,
+     "y": 0.0,
+     "z": 1.4,
+     "rot_y": 90,
      "storey": 0
     },
     {
@@ -16309,12 +16931,12 @@
    "half_x": 3,
    "half_z": 2,
    "roof_y": 6.0,
-   "pieces": 87,
-   "triangles": 10914,
+   "pieces": 88,
+   "triangles": 11318,
    "example_file": "plan_house_hipped.gltf",
    "example_seed": 105,
    "lod_file": "lod_house_hipped.gltf",
-   "lod_triangles": 48,
+   "lod_triangles": 84,
    "placements": [
     {
      "piece": "floor_plank",
@@ -17098,6 +17720,15 @@
      "rot_y": 0,
      "stage": "roof",
      "storey": 2
+    },
+    {
+     "piece": "fireplace_stone",
+     "x": 3,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
     }
    ],
    "furnish": [
@@ -17127,26 +17758,58 @@
     },
     {
      "prop": "barrel",
-     "x": 2.45,
+     "x": -2.45,
      "y": 0.0,
-     "z": -0.4,
+     "z": 0.35,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "sack",
-     "x": 2.5,
+     "x": -2.45,
      "y": 0.0,
-     "z": -1.1,
+     "z": 0.95,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "crate",
-     "x": 2.4,
+     "x": -2.45,
      "y": 0.0,
-     "z": 0.4,
+     "z": 1.55,
      "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "rug_woven",
+     "x": 0.4,
+     "y": 0.0,
+     "z": -0.1,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "chest_ironbound",
+     "x": 1.25,
+     "y": 3.0,
+     "z": -1.15,
+     "rot_y": 90,
+     "storey": 1
+    },
+    {
+     "prop": "candle_table",
+     "x": 2.6,
+     "y": 3.0,
+     "z": 0.55,
+     "rot_y": 0,
+     "storey": 1
+    },
+    {
+     "prop": "cupboard",
+     "x": -2.6,
+     "y": 0.0,
+     "z": 1.4,
+     "rot_y": 90,
      "storey": 0
     },
     {
@@ -17175,7 +17838,7 @@
    "example_file": "plan_hall_L_hipped.gltf",
    "example_seed": 107,
    "lod_file": "lod_hall_L_hipped.gltf",
-   "lod_triangles": 93,
+   "lod_triangles": 152,
    "placements": [
     {
      "piece": "floor_plank",
@@ -18771,26 +19434,58 @@
     },
     {
      "prop": "barrel",
-     "x": 3.45,
+     "x": -3.45,
      "y": 0.0,
-     "z": -0.4,
+     "z": 0.35,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "sack",
-     "x": 3.5,
+     "x": -3.45,
      "y": 0.0,
-     "z": -1.1,
+     "z": 0.95,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "crate",
-     "x": 3.4,
+     "x": -3.45,
      "y": 0.0,
-     "z": 0.4,
+     "z": 1.55,
      "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "rug_woven",
+     "x": 1.4,
+     "y": 0.0,
+     "z": -0.1,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "chest_ironbound",
+     "x": 2.25,
+     "y": 3.0,
+     "z": -1.15,
+     "rot_y": 90,
+     "storey": 1
+    },
+    {
+     "prop": "candle_table",
+     "x": 3.6,
+     "y": 3.0,
+     "z": -1.6,
+     "rot_y": 0,
+     "storey": 1
+    },
+    {
+     "prop": "cupboard",
+     "x": -3.6,
+     "y": 0.0,
+     "z": 1.4,
+     "rot_y": 90,
      "storey": 0
     },
     {
@@ -18862,12 +19557,12 @@
    "half_x": 3,
    "half_z": 2,
    "roof_y": 6.0,
-   "pieces": 165,
-   "triangles": 19606,
+   "pieces": 168,
+   "triangles": 20722,
    "example_file": "plan_house_turret.gltf",
    "example_seed": 111,
    "lod_file": "lod_house_turret.gltf",
-   "lod_triangles": 63,
+   "lod_triangles": 154,
    "placements": [
     {
      "piece": "floor_plank",
@@ -20013,6 +20708,15 @@
      "storey": 1
     },
     {
+     "piece": "ladder_plank",
+     "x": 4,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 1
+    },
+    {
      "piece": "post_oak",
      "x": 3,
      "y": 3.0,
@@ -20103,7 +20807,7 @@
      "storey": 1
     },
     {
-     "piece": "floor_plank",
+     "piece": "floor_plank_hatch",
      "x": 4,
      "y": 6.0,
      "z": 1,
@@ -20112,6 +20816,15 @@
      "storey": 2
     },
     {
+     "piece": "ladder_plank",
+     "x": 4,
+     "y": 6.0,
+     "z": 1,
+     "rot_y": 180,
+     "stage": "frame",
+     "storey": 2
+    },
+    {
      "piece": "post_oak",
      "x": 3,
      "y": 6.0,
@@ -20220,11 +20933,11 @@
      "storey": 2
     },
     {
-     "piece": "floor_plank",
+     "piece": "floor_plank_hatch",
      "x": 4,
      "y": 9.0,
      "z": 1,
-     "rot_y": 0,
+     "rot_y": 180,
      "stage": "floor",
      "storey": 3
     },
@@ -20353,6 +21066,15 @@
      "rot_y": 0,
      "stage": "roof",
      "storey": 4
+    },
+    {
+     "piece": "fireplace_stone",
+     "x": 3,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
     }
    ],
    "furnish": [
@@ -20382,26 +21104,58 @@
     },
     {
      "prop": "barrel",
-     "x": 2.45,
+     "x": -2.45,
      "y": 0.0,
-     "z": -0.4,
+     "z": 0.35,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "sack",
-     "x": 2.5,
+     "x": -2.45,
      "y": 0.0,
-     "z": -1.1,
+     "z": 0.95,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "crate",
-     "x": 2.4,
+     "x": -2.45,
      "y": 0.0,
-     "z": 0.4,
+     "z": 1.55,
      "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "rug_woven",
+     "x": 0.4,
+     "y": 0.0,
+     "z": -0.1,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "chest_ironbound",
+     "x": 1.25,
+     "y": 3.0,
+     "z": -1.15,
+     "rot_y": 90,
+     "storey": 1
+    },
+    {
+     "prop": "candle_table",
+     "x": 2.6,
+     "y": 3.0,
+     "z": 0.55,
+     "rot_y": 0,
+     "storey": 1
+    },
+    {
+     "prop": "cupboard",
+     "x": -2.6,
+     "y": 0.0,
+     "z": 1.4,
+     "rot_y": 90,
      "storey": 0
     },
     {
@@ -20425,12 +21179,12 @@
    "half_x": 3,
    "half_z": 2,
    "roof_y": 6.0,
-   "pieces": 110,
-   "triangles": 13102,
+   "pieces": 113,
+   "triangles": 13950,
    "example_file": "plan_house_leanto.gltf",
    "example_seed": 113,
    "lod_file": "lod_house_leanto.gltf",
-   "lod_triangles": 42,
+   "lod_triangles": 102,
    "placements": [
     {
      "piece": "floor_plank",
@@ -21421,6 +22175,33 @@
      "rot_y": 0,
      "stage": "walls",
      "storey": 1
+    },
+    {
+     "piece": "fireplace_stone",
+     "x": 3,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "partition_timber",
+     "x": 1,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 1
+    },
+    {
+     "piece": "partition_timber_door",
+     "x": 1,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 1
     }
    ],
    "furnish": [
@@ -21450,26 +22231,58 @@
     },
     {
      "prop": "barrel",
-     "x": 2.45,
+     "x": -2.45,
      "y": 0.0,
-     "z": -0.4,
+     "z": 0.35,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "sack",
-     "x": 2.5,
+     "x": -2.45,
      "y": 0.0,
-     "z": -1.1,
+     "z": 0.95,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "crate",
-     "x": 2.4,
+     "x": -2.45,
      "y": 0.0,
-     "z": 0.4,
+     "z": 1.55,
      "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "rug_woven",
+     "x": 0.4,
+     "y": 0.0,
+     "z": -0.1,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "chest_ironbound",
+     "x": 1.25,
+     "y": 3.0,
+     "z": -1.15,
+     "rot_y": 90,
+     "storey": 1
+    },
+    {
+     "prop": "candle_table",
+     "x": 2.6,
+     "y": 3.0,
+     "z": 0.55,
+     "rot_y": 0,
+     "storey": 1
+    },
+    {
+     "prop": "cupboard",
+     "x": -2.6,
+     "y": 0.0,
+     "z": 1.4,
+     "rot_y": 90,
      "storey": 0
     },
     {
@@ -21493,12 +22306,12 @@
    "half_x": 3,
    "half_z": 2,
    "roof_y": 6.0,
-   "pieces": 89,
-   "triangles": 11608,
+   "pieces": 90,
+   "triangles": 12012,
    "example_file": "plan_house_outside_stair.gltf",
    "example_seed": 115,
    "lod_file": "lod_house_outside_stair.gltf",
-   "lod_triangles": 44,
+   "lod_triangles": 84,
    "placements": [
     {
      "piece": "floor_plank",
@@ -22300,6 +23113,15 @@
      "rot_y": 0,
      "stage": "walls",
      "storey": 1
+    },
+    {
+     "piece": "fireplace_stone",
+     "x": 3,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
     }
    ],
    "furnish": [
@@ -22329,26 +23151,58 @@
     },
     {
      "prop": "barrel",
-     "x": 2.45,
+     "x": -2.45,
      "y": 0.0,
-     "z": -0.4,
+     "z": 0.35,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "sack",
-     "x": 2.5,
+     "x": -2.45,
      "y": 0.0,
-     "z": -1.1,
+     "z": 0.95,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "crate",
-     "x": 2.4,
+     "x": -2.45,
      "y": 0.0,
-     "z": 0.4,
+     "z": 1.55,
      "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "rug_woven",
+     "x": 0.4,
+     "y": 0.0,
+     "z": -0.1,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "chest_ironbound",
+     "x": 1.25,
+     "y": 3.0,
+     "z": -1.15,
+     "rot_y": 90,
+     "storey": 1
+    },
+    {
+     "prop": "candle_table",
+     "x": 2.6,
+     "y": 3.0,
+     "z": 0.55,
+     "rot_y": 0,
+     "storey": 1
+    },
+    {
+     "prop": "cupboard",
+     "x": -2.6,
+     "y": 0.0,
+     "z": 1.4,
+     "rot_y": 90,
      "storey": 0
     },
     {
@@ -22372,12 +23226,12 @@
    "half_x": 4,
    "half_z": 2,
    "roof_y": 6.0,
-   "pieces": 101,
-   "triangles": 11328,
+   "pieces": 113,
+   "triangles": 11904,
    "example_file": "plan_market_hall.gltf",
    "example_seed": 121,
    "lod_file": "lod_market_hall.gltf",
-   "lod_triangles": 42,
+   "lod_triangles": 172,
    "placements": [
     {
      "piece": "floor_plank",
@@ -23280,6 +24134,114 @@
      "storey": 2
     },
     {
+     "piece": "brace_oak_knee",
+     "x": -3,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "brace_oak_knee",
+     "x": -3,
+     "y": 3.0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "brace_oak_knee",
+     "x": -1,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "brace_oak_knee",
+     "x": -1,
+     "y": 3.0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "brace_oak_knee",
+     "x": 1,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "brace_oak_knee",
+     "x": 1,
+     "y": 3.0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "brace_oak_knee",
+     "x": 3,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "brace_oak_knee",
+     "x": 3,
+     "y": 3.0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "brace_oak_knee",
+     "x": 4,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "brace_oak_knee",
+     "x": -4,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": -90,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "brace_oak_knee",
+     "x": 4,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 90,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "brace_oak_knee",
+     "x": -4,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": -90,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
      "piece": "stairs_outside",
      "x": 4,
      "y": 0,
@@ -23316,26 +24278,58 @@
     },
     {
      "prop": "barrel",
-     "x": 3.45,
+     "x": -3.45,
      "y": 0.0,
-     "z": -0.4,
+     "z": 0.35,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "sack",
-     "x": 3.5,
+     "x": -3.45,
      "y": 0.0,
-     "z": -1.1,
+     "z": 0.95,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "crate",
-     "x": 3.4,
+     "x": -3.45,
      "y": 0.0,
-     "z": 0.4,
+     "z": 1.55,
      "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "rug_woven",
+     "x": 1.4,
+     "y": 0.0,
+     "z": -0.1,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "chest_ironbound",
+     "x": 2.25,
+     "y": 3.0,
+     "z": -1.15,
+     "rot_y": 90,
+     "storey": 1
+    },
+    {
+     "prop": "candle_table",
+     "x": 3.6,
+     "y": 3.0,
+     "z": -1.6,
+     "rot_y": 0,
+     "storey": 1
+    },
+    {
+     "prop": "cupboard",
+     "x": -3.6,
+     "y": 0.0,
+     "z": 1.4,
+     "rot_y": 90,
      "storey": 0
     },
     {
@@ -23406,12 +24400,12 @@
    "half_x": 4,
    "half_z": 2,
    "roof_y": 3.0,
-   "pieces": 126,
-   "triangles": 14498,
+   "pieces": 129,
+   "triangles": 15566,
    "example_file": "plan_chapel.gltf",
    "example_seed": 123,
    "lod_file": "lod_chapel.gltf",
-   "lod_triangles": 30,
+   "lod_triangles": 106,
    "placements": [
     {
      "piece": "floor_plank",
@@ -24026,6 +25020,15 @@
      "storey": 0
     },
     {
+     "piece": "ladder_plank",
+     "x": -5,
+     "y": 0.0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
      "piece": "post_oak",
      "x": -6,
      "y": 0.0,
@@ -24116,7 +25119,7 @@
      "storey": 0
     },
     {
-     "piece": "floor_plank",
+     "piece": "floor_plank_hatch",
      "x": -5,
      "y": 3.0,
      "z": 1,
@@ -24125,6 +25128,15 @@
      "storey": 1
     },
     {
+     "piece": "ladder_plank",
+     "x": -5,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 180,
+     "stage": "frame",
+     "storey": 1
+    },
+    {
      "piece": "post_oak",
      "x": -6,
      "y": 3.0,
@@ -24233,15 +25245,24 @@
      "storey": 1
     },
     {
-     "piece": "floor_plank",
+     "piece": "floor_plank_hatch",
      "x": -5,
      "y": 6.0,
      "z": 1,
-     "rot_y": 0,
+     "rot_y": 180,
      "stage": "floor",
      "storey": 2
     },
     {
+     "piece": "ladder_plank",
+     "x": -5,
+     "y": 6.0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 2
+    },
+    {
      "piece": "post_oak",
      "x": -6,
      "y": 6.0,
@@ -24350,7 +25371,7 @@
      "storey": 2
     },
     {
-     "piece": "floor_plank",
+     "piece": "floor_plank_hatch",
      "x": -5,
      "y": 9.0,
      "z": 1,
@@ -24550,106 +25571,50 @@
    ],
    "furnish": [
     {
+     "prop": "bench",
+     "x": -1.7,
+     "y": 0.0,
+     "z": -0.95,
+     "rot_y": 90,
+     "storey": 0
+    },
+    {
+     "prop": "bench",
+     "x": -1.7,
+     "y": 0.0,
+     "z": 0.95,
+     "rot_y": 90,
+     "storey": 0
+    },
+    {
+     "prop": "bench",
+     "x": 0.3,
+     "y": 0.0,
+     "z": -0.95,
+     "rot_y": 90,
+     "storey": 0
+    },
+    {
+     "prop": "bench",
+     "x": 0.3,
+     "y": 0.0,
+     "z": 0.95,
+     "rot_y": 90,
+     "storey": 0
+    },
+    {
      "prop": "table",
-     "x": 3,
+     "x": 3.1,
      "y": 0.0,
-     "z": 1.0,
-     "rot_y": 0,
+     "z": 0,
+     "rot_y": 90,
      "storey": 0
     },
     {
-     "prop": "bench",
-     "x": 3,
-     "y": 0.0,
-     "z": 0.25,
-     "rot_y": 0,
-     "storey": 0
-    },
-    {
-     "prop": "bench",
-     "x": 3,
-     "y": 0.0,
-     "z": 1.7,
-     "rot_y": 0,
-     "storey": 0
-    },
-    {
-     "prop": "barrel",
-     "x": 3.45,
-     "y": 0.0,
-     "z": -0.4,
-     "rot_y": 0,
-     "storey": 0
-    },
-    {
-     "prop": "sack",
+     "prop": "lantern_post",
      "x": 3.5,
      "y": 0.0,
-     "z": -1.1,
-     "rot_y": 0,
-     "storey": 0
-    },
-    {
-     "prop": "crate",
-     "x": 3.4,
-     "y": 0.0,
-     "z": 0.4,
-     "rot_y": 0,
-     "storey": 0
-    },
-    {
-     "prop": "bed",
-     "x": 3.25,
-     "y": 0.0,
-     "z": -1,
-     "rot_y": 0,
-     "storey": 0
-    },
-    {
-     "prop": "bed",
-     "x": 3.25,
-     "y": 0.0,
-     "z": 1,
-     "rot_y": 0,
-     "storey": 0
-    },
-    {
-     "prop": "table",
-     "x": -1,
-     "y": 0.0,
-     "z": 1.0,
-     "rot_y": 0,
-     "storey": 0
-    },
-    {
-     "prop": "bench",
-     "x": -1,
-     "y": 0.0,
-     "z": 0.25,
-     "rot_y": 0,
-     "storey": 0
-    },
-    {
-     "prop": "barrel",
-     "x": -3.4,
-     "y": 0.0,
-     "z": 1.4,
-     "rot_y": 0,
-     "storey": 0
-    },
-    {
-     "prop": "bed",
-     "x": 1.6,
-     "y": 0.0,
-     "z": -1,
-     "rot_y": 0,
-     "storey": 0
-    },
-    {
-     "prop": "bed",
-     "x": 1.6,
-     "y": 0.0,
-     "z": 1,
+     "z": -1.5,
      "rot_y": 0,
      "storey": 0
     }
@@ -24668,12 +25633,12 @@
    "half_x": 1,
    "half_z": 1,
    "roof_y": 12.0,
-   "pieces": 58,
-   "triangles": 8314,
+   "pieces": 61,
+   "triangles": 9382,
    "example_file": "plan_watchtower.gltf",
    "example_seed": 125,
    "lod_file": "lod_watchtower.gltf",
-   "lod_triangles": 48,
+   "lod_triangles": 62,
    "placements": [
     {
      "piece": "floor_plank",
@@ -24682,6 +25647,15 @@
      "z": 0,
      "rot_y": 0,
      "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "ladder_plank",
+     "x": 0,
+     "y": 0.0,
+     "z": 0,
+     "rot_y": 0,
+     "stage": "frame",
      "storey": 0
     },
     {
@@ -24793,7 +25767,7 @@
      "storey": 0
     },
     {
-     "piece": "floor_plank",
+     "piece": "floor_plank_hatch",
      "x": 0,
      "y": 3.0,
      "z": 0,
@@ -24802,6 +25776,15 @@
      "storey": 1
     },
     {
+     "piece": "ladder_plank",
+     "x": 0,
+     "y": 3.0,
+     "z": 0,
+     "rot_y": 180,
+     "stage": "frame",
+     "storey": 1
+    },
+    {
      "piece": "post_oak",
      "x": -1,
      "y": 3.0,
@@ -24910,15 +25893,24 @@
      "storey": 1
     },
     {
-     "piece": "floor_plank",
+     "piece": "floor_plank_hatch",
      "x": 0,
      "y": 6.0,
      "z": 0,
-     "rot_y": 0,
+     "rot_y": 180,
      "stage": "floor",
      "storey": 2
     },
     {
+     "piece": "ladder_plank",
+     "x": 0,
+     "y": 6.0,
+     "z": 0,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 2
+    },
+    {
      "piece": "post_oak",
      "x": -1,
      "y": 6.0,
@@ -25027,7 +26019,7 @@
      "storey": 2
     },
     {
-     "piece": "floor_plank",
+     "piece": "floor_plank_hatch",
      "x": 0,
      "y": 9.0,
      "z": 0,
@@ -25200,58 +26192,26 @@
    ],
    "furnish": [
     {
-     "prop": "table",
-     "x": 0,
-     "y": 0.0,
-     "z": 0.0,
-     "rot_y": 0,
-     "storey": 0
-    },
-    {
-     "prop": "bench",
-     "x": 0,
-     "y": 0.0,
-     "z": -0.75,
-     "rot_y": 0,
-     "storey": 0
-    },
-    {
-     "prop": "bench",
-     "x": 0,
-     "y": 0.0,
-     "z": 0.7,
-     "rot_y": 0,
-     "storey": 0
-    },
-    {
      "prop": "barrel",
-     "x": 0.45,
+     "x": 0.55,
      "y": 0.0,
-     "z": -0.4,
-     "rot_y": 0,
-     "storey": 0
-    },
-    {
-     "prop": "sack",
-     "x": 0.5,
-     "y": 0.0,
-     "z": -1.1,
+     "z": -0.55,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "crate",
-     "x": 0.4,
-     "y": 0.0,
-     "z": 0.4,
+     "x": -0.55,
+     "y": 3.0,
+     "z": 0.6,
      "rot_y": 0,
-     "storey": 0
+     "storey": 1
     },
     {
-     "prop": "bed",
-     "x": 0.25,
+     "prop": "stool",
+     "x": 0.5,
      "y": 9.0,
-     "z": 0.2,
+     "z": 0.5,
      "rot_y": 0,
      "storey": 3
     }
@@ -25269,12 +26229,12 @@
    "half_x": 1,
    "half_z": 1,
    "roof_y": 9.0,
-   "pieces": 42,
-   "triangles": 6378,
+   "pieces": 44,
+   "triangles": 7090,
    "example_file": "plan_windmill.gltf",
    "example_seed": 127,
    "lod_file": "lod_windmill.gltf",
-   "lod_triangles": 32,
+   "lod_triangles": 46,
    "placements": [
     {
      "piece": "floor_plank",
@@ -25283,6 +26243,15 @@
      "z": 0,
      "rot_y": 0,
      "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "ladder_plank",
+     "x": 0,
+     "y": 0.0,
+     "z": 0,
+     "rot_y": 0,
+     "stage": "frame",
      "storey": 0
     },
     {
@@ -25394,7 +26363,7 @@
      "storey": 0
     },
     {
-     "piece": "floor_plank",
+     "piece": "floor_plank_hatch",
      "x": 0,
      "y": 3.0,
      "z": 0,
@@ -25403,6 +26372,15 @@
      "storey": 1
     },
     {
+     "piece": "ladder_plank",
+     "x": 0,
+     "y": 3.0,
+     "z": 0,
+     "rot_y": 180,
+     "stage": "frame",
+     "storey": 1
+    },
+    {
      "piece": "post_oak",
      "x": -1,
      "y": 3.0,
@@ -25511,11 +26489,11 @@
      "storey": 1
     },
     {
-     "piece": "floor_plank",
+     "piece": "floor_plank_hatch",
      "x": 0,
      "y": 6.0,
      "z": 0,
-     "rot_y": 0,
+     "rot_y": 180,
      "stage": "floor",
      "storey": 2
     },
@@ -25657,58 +26635,26 @@
    ],
    "furnish": [
     {
-     "prop": "table",
-     "x": 0,
-     "y": 0.0,
-     "z": 0.0,
+     "prop": "sack",
+     "x": -0.55,
+     "y": 3.0,
+     "z": 0.62,
      "rot_y": 0,
-     "storey": 0
-    },
-    {
-     "prop": "bench",
-     "x": 0,
-     "y": 0.0,
-     "z": -0.75,
-     "rot_y": 0,
-     "storey": 0
-    },
-    {
-     "prop": "bench",
-     "x": 0,
-     "y": 0.0,
-     "z": 0.7,
-     "rot_y": 0,
-     "storey": 0
-    },
-    {
-     "prop": "barrel",
-     "x": 0.45,
-     "y": 0.0,
-     "z": -0.4,
-     "rot_y": 0,
-     "storey": 0
+     "storey": 1
     },
     {
      "prop": "sack",
-     "x": 0.5,
-     "y": 0.0,
-     "z": -1.1,
-     "rot_y": 0,
-     "storey": 0
+     "x": -0.5,
+     "y": 6.0,
+     "z": -0.55,
+     "rot_y": 30,
+     "storey": 2
     },
     {
      "prop": "crate",
-     "x": 0.4,
-     "y": 0.0,
-     "z": 0.4,
-     "rot_y": 0,
-     "storey": 0
-    },
-    {
-     "prop": "bed",
-     "x": 0.25,
+     "x": -0.55,
      "y": 6.0,
-     "z": 0.2,
+     "z": 0.5,
      "rot_y": 0,
      "storey": 2
     }
@@ -25725,12 +26671,12 @@
    "half_x": 4,
    "half_z": 2,
    "roof_y": 6.0,
-   "pieces": 137,
-   "triangles": 16516,
+   "pieces": 140,
+   "triangles": 17364,
    "example_file": "plan_waystation.gltf",
    "example_seed": 131,
    "lod_file": "lod_waystation.gltf",
-   "lod_triangles": 44,
+   "lod_triangles": 126,
    "placements": [
     {
      "piece": "floor_plank",
@@ -26964,6 +27910,33 @@
      "rot_y": 90,
      "stage": "frame",
      "storey": 0
+    },
+    {
+     "piece": "fireplace_stone",
+     "x": 4,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "partition_timber",
+     "x": 0,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 1
+    },
+    {
+     "piece": "partition_timber_door",
+     "x": 0,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 1
     }
    ],
    "furnish": [
@@ -26993,26 +27966,58 @@
     },
     {
      "prop": "barrel",
-     "x": 3.45,
+     "x": -3.45,
      "y": 0.0,
-     "z": -0.4,
+     "z": 0.35,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "sack",
-     "x": 3.5,
+     "x": -3.45,
      "y": 0.0,
-     "z": -1.1,
+     "z": 0.95,
      "rot_y": 0,
      "storey": 0
     },
     {
      "prop": "crate",
-     "x": 3.4,
+     "x": -3.45,
      "y": 0.0,
-     "z": 0.4,
+     "z": 1.55,
      "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "rug_woven",
+     "x": 1.4,
+     "y": 0.0,
+     "z": -0.1,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "chest_ironbound",
+     "x": 2.25,
+     "y": 3.0,
+     "z": -1.15,
+     "rot_y": 90,
+     "storey": 1
+    },
+    {
+     "prop": "candle_table",
+     "x": 3.6,
+     "y": 3.0,
+     "z": -1.6,
+     "rot_y": 0,
+     "storey": 1
+    },
+    {
+     "prop": "cupboard",
+     "x": -3.6,
+     "y": 0.0,
+     "z": 1.4,
+     "rot_y": 90,
      "storey": 0
     },
     {
@@ -27073,6 +28078,581 @@
     }
    ]
   },
+  "sawmill": {
+   "cells_x": 3,
+   "cells_z": 2,
+   "storeys": [
+    "timber"
+   ],
+   "roof": "thatch",
+   "half_x": 3,
+   "half_z": 2,
+   "roof_y": 3.0,
+   "pieces": 58,
+   "triangles": 7966,
+   "example_file": "plan_sawmill.gltf",
+   "example_seed": 141,
+   "lod_file": "lod_sawmill.gltf",
+   "lod_triangles": 44,
+   "placements": [
+    {
+     "piece": "floor_plank",
+     "x": -2,
+     "y": 0.0,
+     "z": -1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "floor_plank",
+     "x": -2,
+     "y": 0.0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "floor_plank",
+     "x": 0,
+     "y": 0.0,
+     "z": -1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "floor_plank",
+     "x": 0,
+     "y": 0.0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "floor_plank",
+     "x": 2,
+     "y": 0.0,
+     "z": -1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "floor_plank",
+     "x": 2,
+     "y": 0.0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": -3,
+     "y": 0.0,
+     "z": -2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": -3,
+     "y": 0.0,
+     "z": 0,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": -3,
+     "y": 0.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": -1,
+     "y": 0.0,
+     "z": -2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": -1,
+     "y": 0.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": 1,
+     "y": 0.0,
+     "z": -2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": 1,
+     "y": 0.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": 3,
+     "y": 0.0,
+     "z": -2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": 3,
+     "y": 0.0,
+     "z": 0,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": 3,
+     "y": 0.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": -2,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": -2,
+     "y": 3.0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": 0,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": 0,
+     "y": 3.0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": 2,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": 2,
+     "y": 3.0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": 3,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": -3,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": -90,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": 3,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 90,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": -3,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": -90,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "wall_timber_window_tall",
+     "x": -2,
+     "y": 0.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "wall_timber",
+     "x": -2,
+     "y": 0.0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "wall_timber_door_wide",
+     "x": 0,
+     "y": 0.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "door_barn",
+     "x": -0.9,
+     "y": 0.0,
+     "z": 2,
+     "rot_y": -50,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "door_barn",
+     "x": 0.9,
+     "y": 0.0,
+     "z": 2,
+     "rot_y": 230,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "wall_timber",
+     "x": 0,
+     "y": 0.0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "wall_timber_window_tall",
+     "x": 2,
+     "y": 0.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "wall_timber",
+     "x": 2,
+     "y": 0.0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "wall_timber",
+     "x": 3,
+     "y": 0.0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "wall_timber",
+     "x": -3,
+     "y": 0.0,
+     "z": -1,
+     "rot_y": -90,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "wall_timber_window_small",
+     "x": 3,
+     "y": 0.0,
+     "z": 1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "wall_timber",
+     "x": -3,
+     "y": 0.0,
+     "z": 1,
+     "rot_y": -90,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "floor_plank",
+     "x": -2,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "floor_plank",
+     "x": -2,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "floor_plank",
+     "x": 0,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "floor_plank",
+     "x": 0,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "floor_plank",
+     "x": 2,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "floor_plank",
+     "x": 2,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "gable_timber",
+     "x": -3,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 90,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "gable_timber",
+     "x": -3,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": -90,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "gable_timber",
+     "x": 3,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 90,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "gable_timber",
+     "x": 3,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": -90,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_thatch_slope_end_l",
+     "x": -2,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_thatch_slope_end_r",
+     "x": -2,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 180,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_thatch_slope",
+     "x": 0,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_thatch_slope",
+     "x": 0,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 180,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_thatch_slope_end_r",
+     "x": 2,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_thatch_slope_end_l",
+     "x": 2,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 180,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_ridge_thatch",
+     "x": -2,
+     "y": 5.6,
+     "z": 0,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_ridge_thatch",
+     "x": 0,
+     "y": 5.6,
+     "z": 0,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_ridge_thatch",
+     "x": 2,
+     "y": 5.6,
+     "z": 0,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "waterwheel",
+     "x": -3.75,
+     "y": 1.7,
+     "z": 0,
+     "rot_y": -90,
+     "stage": "roof",
+     "storey": 1
+    }
+   ],
+   "furnish": [
+    {
+     "prop": "sawmill_frame",
+     "x": 0,
+     "y": 0.0,
+     "z": -0.9,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "plank_stack",
+     "x": 1.8,
+     "y": 0.0,
+     "z": 1.1,
+     "rot_y": 90,
+     "storey": 0
+    },
+    {
+     "prop": "sawhorse",
+     "x": -2.0,
+     "y": 0.0,
+     "z": 1.2,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "log_pile",
+     "x": 4.6,
+     "y": 0.0,
+     "z": -0.5,
+     "rot_y": 90,
+     "storey": 0
+    }
+   ]
+  },
   "barn": {
    "cells_x": 3,
    "cells_z": 2,
@@ -27088,7 +28668,7 @@
    "example_file": "plan_barn.gltf",
    "example_seed": 21,
    "lod_file": "lod_barn.gltf",
-   "lod_triangles": 22,
+   "lod_triangles": 38,
    "placements": [
     {
      "piece": "floor_plank",
@@ -27665,12 +29245,12 @@
    "half_x": 2,
    "half_z": 2,
    "roof_y": 3.0,
-   "pieces": 51,
-   "triangles": 5752,
+   "pieces": 48,
+   "triangles": 5528,
    "example_file": "plan_smithy.gltf",
    "example_seed": 31,
    "lod_file": "lod_smithy.gltf",
-   "lod_triangles": 18,
+   "lod_triangles": 46,
    "placements": [
     {
      "piece": "floor_plank",
@@ -28072,7 +29652,7 @@
      "piece": "roof_slate_slope_low",
      "x": 3,
      "y": 3.0,
-     "z": -1,
+     "z": 1,
      "rot_y": 90,
      "stage": "roof",
      "storey": 1
@@ -28081,17 +29661,8 @@
      "piece": "beam_oak",
      "x": 4,
      "y": 3.0,
-     "z": -1,
+     "z": 1,
      "rot_y": 90,
-     "stage": "frame",
-     "storey": 0
-    },
-    {
-     "piece": "post_oak",
-     "x": 4,
-     "y": 0,
-     "z": -2,
-     "rot_y": 0,
      "stage": "frame",
      "storey": 0
     },
@@ -28101,24 +29672,6 @@
      "y": 0,
      "z": 0,
      "rot_y": 0,
-     "stage": "frame",
-     "storey": 0
-    },
-    {
-     "piece": "roof_slate_slope_low",
-     "x": 3,
-     "y": 3.0,
-     "z": 1,
-     "rot_y": 90,
-     "stage": "roof",
-     "storey": 1
-    },
-    {
-     "piece": "beam_oak",
-     "x": 4,
-     "y": 3.0,
-     "z": 1,
-     "rot_y": 90,
      "stage": "frame",
      "storey": 0
     },
@@ -28143,10 +29696,18 @@
     },
     {
      "prop": "anvil",
-     "x": 0.2,
+     "x": 3.3,
      "y": 0.0,
-     "z": -0.3,
+     "z": 0.6,
      "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "trough",
+     "x": 2.6,
+     "y": 0.0,
+     "z": 1.6,
+     "rot_y": 90,
      "storey": 0
     },
     {
@@ -28182,7 +29743,7 @@
    "example_file": "plan_workshop.gltf",
    "example_seed": 41,
    "lod_file": "lod_workshop.gltf",
-   "lod_triangles": 22,
+   "lod_triangles": 44,
    "placements": [
     {
      "piece": "floor_plank",
@@ -28731,6 +30292,2391 @@
      "rot_y": 90,
      "storey": 0
     }
+   ]
+  }
+ },
+ "scenes": {
+  "troll_camp": {
+   "description": "Troll camp about 32 m across on flat ground; the gap in the spiked ring faces +Z, with the clan totems either side of it",
+   "placements": [
+    {
+     "prop": "troll_tent",
+     "x": -8,
+     "y": 0,
+     "z": -4,
+     "rot_y": 55
+    },
+    {
+     "prop": "troll_tent",
+     "x": 8,
+     "y": 0,
+     "z": -5,
+     "rot_y": -50
+    },
+    {
+     "prop": "troll_tent",
+     "x": 0,
+     "y": 0,
+     "z": -10,
+     "rot_y": 0
+    },
+    {
+     "prop": "troll_cookfire",
+     "x": 0,
+     "y": 0,
+     "z": 0,
+     "rot_y": 0
+    },
+    {
+     "prop": "war_drum",
+     "x": 4.5,
+     "y": 0,
+     "z": 3,
+     "rot_y": -30
+    },
+    {
+     "prop": "troll_totem",
+     "x": -3.2,
+     "y": 0,
+     "z": 14,
+     "rot_y": 10
+    },
+    {
+     "prop": "troll_totem",
+     "x": 3.2,
+     "y": 0,
+     "z": 14,
+     "rot_y": -10
+    },
+    {
+     "prop": "bone_pile",
+     "x": 3,
+     "y": 0,
+     "z": -2.5,
+     "rot_y": 40
+    },
+    {
+     "prop": "bone_pile",
+     "x": -5,
+     "y": 0,
+     "z": 2.5,
+     "rot_y": 0
+    },
+    {
+     "prop": "prisoner_cage",
+     "x": -10,
+     "y": 0,
+     "z": 5,
+     "rot_y": 25
+    },
+    {
+     "prop": "loot_heap",
+     "x": 5.5,
+     "y": 0,
+     "z": -10,
+     "rot_y": 0
+    },
+    {
+     "prop": "trophy_rack",
+     "x": 10.5,
+     "y": 0,
+     "z": 2,
+     "rot_y": -70
+    },
+    {
+     "prop": "troll_rock",
+     "x": -2.5,
+     "y": 0,
+     "z": 1.5,
+     "rot_y": 0
+    },
+    {
+     "prop": "troll_rock",
+     "x": -3.1,
+     "y": 0,
+     "z": 0.9,
+     "rot_y": 50
+    },
+    {
+     "prop": "tree_fallen",
+     "x": -2,
+     "y": 0,
+     "z": 4.5,
+     "rot_y": 10
+    },
+    {
+     "prop": "hollow_tree_hovel",
+     "x": 12.5,
+     "y": 0,
+     "z": -11.5,
+     "rot_y": -40
+    },
+    {
+     "prop": "tree_dead",
+     "x": -14,
+     "y": 0,
+     "z": -10,
+     "rot_y": 0
+    },
+    {
+     "prop": "tree_dead",
+     "x": 16,
+     "y": 0,
+     "z": 9,
+     "rot_y": 120
+    },
+    {
+     "prop": "boulder_mossy",
+     "x": -12,
+     "y": 0,
+     "z": 11,
+     "rot_y": 0
+    },
+    {
+     "prop": "barricade_spiked",
+     "x": -14.5,
+     "y": 0,
+     "z": 3.9,
+     "rot_y": -75
+    },
+    {
+     "prop": "barricade_spiked",
+     "x": -12.3,
+     "y": 0,
+     "z": 8.6,
+     "rot_y": -55
+    },
+    {
+     "prop": "barricade_spiked",
+     "x": -8.6,
+     "y": 0,
+     "z": 12.3,
+     "rot_y": -35
+    },
+    {
+     "prop": "barricade_spiked",
+     "x": 8.6,
+     "y": 0,
+     "z": 12.3,
+     "rot_y": 35
+    },
+    {
+     "prop": "barricade_spiked",
+     "x": 12.3,
+     "y": 0,
+     "z": 8.6,
+     "rot_y": 55
+    },
+    {
+     "prop": "barricade_spiked",
+     "x": 14.5,
+     "y": 0,
+     "z": 3.9,
+     "rot_y": 75
+    },
+    {
+     "prop": "barricade_spiked",
+     "x": 14.5,
+     "y": 0,
+     "z": -3.9,
+     "rot_y": 105
+    },
+    {
+     "prop": "barricade_spiked",
+     "x": 11.5,
+     "y": 0,
+     "z": -9.6,
+     "rot_y": 130
+    },
+    {
+     "prop": "barricade_spiked",
+     "x": 6.3,
+     "y": 0,
+     "z": -13.6,
+     "rot_y": 155
+    },
+    {
+     "prop": "barricade_spiked",
+     "x": 0.0,
+     "y": 0,
+     "z": -15.0,
+     "rot_y": 180
+    },
+    {
+     "prop": "barricade_spiked",
+     "x": -6.3,
+     "y": 0,
+     "z": -13.6,
+     "rot_y": 205
+    },
+    {
+     "prop": "barricade_spiked",
+     "x": -11.5,
+     "y": 0,
+     "z": -9.6,
+     "rot_y": 230
+    },
+    {
+     "prop": "barricade_spiked",
+     "x": -14.5,
+     "y": 0,
+     "z": -3.9,
+     "rot_y": 255
+    }
+   ]
+  },
+  "harbour": {
+   "description": "Small harbour: 24 m of stone quay along X with its water side on +Z (water level about y = -1.5), a cog alongside, crane, jetty and warehouses behind",
+   "placements": [
+    {
+     "prop": "quay_section",
+     "x": -10,
+     "y": 0,
+     "z": 0,
+     "rot_y": 0
+    },
+    {
+     "prop": "quay_section",
+     "x": -6,
+     "y": 0,
+     "z": 0,
+     "rot_y": 0
+    },
+    {
+     "prop": "quay_section",
+     "x": -2,
+     "y": 0,
+     "z": 0,
+     "rot_y": 0
+    },
+    {
+     "prop": "quay_section",
+     "x": 2,
+     "y": 0,
+     "z": 0,
+     "rot_y": 0
+    },
+    {
+     "prop": "quay_section",
+     "x": 6,
+     "y": 0,
+     "z": 0,
+     "rot_y": 0
+    },
+    {
+     "prop": "quay_section",
+     "x": 10,
+     "y": 0,
+     "z": 0,
+     "rot_y": 0
+    },
+    {
+     "prop": "ship_cog",
+     "x": -1,
+     "y": -2.5,
+     "z": 5.6,
+     "rot_y": 90
+    },
+    {
+     "prop": "harbour_crane",
+     "x": -7,
+     "y": 0,
+     "z": -0.4,
+     "rot_y": 0
+    },
+    {
+     "prop": "mooring_post",
+     "x": 9.5,
+     "y": 0,
+     "z": 1.1,
+     "rot_y": 0
+    },
+    {
+     "prop": "jetty_section",
+     "x": 14,
+     "y": -1,
+     "z": 0,
+     "rot_y": 0
+    },
+    {
+     "prop": "jetty_section",
+     "x": 14,
+     "y": -1,
+     "z": 4,
+     "rot_y": 0
+    },
+    {
+     "prop": "jetty_section",
+     "x": 14,
+     "y": -1,
+     "z": 8,
+     "rot_y": 0
+    },
+    {
+     "prop": "boat_rowing",
+     "x": 16.4,
+     "y": -1.75,
+     "z": 6,
+     "rot_y": 8
+    },
+    {
+     "prop": "barrel",
+     "x": -3.5,
+     "y": 0,
+     "z": -0.6,
+     "rot_y": 0
+    },
+    {
+     "prop": "barrel",
+     "x": -2.7,
+     "y": 0,
+     "z": -1.0,
+     "rot_y": 0
+    },
+    {
+     "prop": "crate",
+     "x": -4.6,
+     "y": 0,
+     "z": -1.2,
+     "rot_y": 15
+    },
+    {
+     "prop": "crate",
+     "x": 3,
+     "y": 0,
+     "z": -0.5,
+     "rot_y": -10
+    },
+    {
+     "prop": "sack",
+     "x": 3.9,
+     "y": 0,
+     "z": -0.9,
+     "rot_y": 0
+    },
+    {
+     "prop": "plank_stack",
+     "x": 7,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90
+    },
+    {
+     "prop": "cart",
+     "x": 0.5,
+     "y": 0,
+     "z": -3.5,
+     "rot_y": 100
+    },
+    {
+     "prop": "fish_rack",
+     "x": 15.5,
+     "y": 0,
+     "z": -4,
+     "rot_y": 90
+    },
+    {
+     "prop": "lantern_post",
+     "x": -11.5,
+     "y": 0,
+     "z": -1.5,
+     "rot_y": 0
+    },
+    {
+     "prop": "lantern_post",
+     "x": 11.5,
+     "y": 0,
+     "z": -1.5,
+     "rot_y": 0
+    },
+    {
+     "prop": "market_stall_green",
+     "x": 10,
+     "y": 0,
+     "z": -5,
+     "rot_y": 0
+    },
+    {
+     "prop": "coach_passenger",
+     "x": -12,
+     "y": 0,
+     "z": -6,
+     "rot_y": 90
+    },
+    {
+     "plan": "workshop",
+     "x": -5,
+     "y": 0,
+     "z": -9,
+     "rot_y": 0
+    },
+    {
+     "plan": "inn",
+     "x": 6,
+     "y": 0,
+     "z": -12,
+     "rot_y": 0
+    },
+    {
+     "plan": "waystation",
+     "x": -16,
+     "y": 0,
+     "z": -12,
+     "rot_y": 0
+    }
+   ]
+  }
+ },
+ "use_spots": {
+  "wall_timber_door": [
+   {
+    "use": "outside",
+    "clip": "walk",
+    "pos": [
+     0,
+     0,
+     0.7
+    ],
+    "face": 180,
+    "note": "walk straight through to the other spot"
+   },
+   {
+    "use": "inside",
+    "clip": "walk",
+    "pos": [
+     0,
+     0,
+     -0.7
+    ],
+    "face": 0
+   }
+  ],
+  "wall_stone_door": [
+   {
+    "use": "outside",
+    "clip": "walk",
+    "pos": [
+     0,
+     0,
+     0.7
+    ],
+    "face": 180,
+    "note": "walk straight through to the other spot"
+   },
+   {
+    "use": "inside",
+    "clip": "walk",
+    "pos": [
+     0,
+     0,
+     -0.7
+    ],
+    "face": 0
+   }
+  ],
+  "wall_brick_door": [
+   {
+    "use": "outside",
+    "clip": "walk",
+    "pos": [
+     0,
+     0,
+     0.7
+    ],
+    "face": 180,
+    "note": "walk straight through to the other spot"
+   },
+   {
+    "use": "inside",
+    "clip": "walk",
+    "pos": [
+     0,
+     0,
+     -0.7
+    ],
+    "face": 0
+   }
+  ],
+  "wall_timber_door_porch": [
+   {
+    "use": "outside",
+    "clip": "walk",
+    "pos": [
+     0,
+     0,
+     0.7
+    ],
+    "face": 180,
+    "note": "walk straight through to the other spot"
+   },
+   {
+    "use": "inside",
+    "clip": "walk",
+    "pos": [
+     0,
+     0,
+     -0.7
+    ],
+    "face": 0
+   }
+  ],
+  "wall_stone_door_porch": [
+   {
+    "use": "outside",
+    "clip": "walk",
+    "pos": [
+     0,
+     0,
+     0.7
+    ],
+    "face": 180,
+    "note": "walk straight through to the other spot"
+   },
+   {
+    "use": "inside",
+    "clip": "walk",
+    "pos": [
+     0,
+     0,
+     -0.7
+    ],
+    "face": 0
+   }
+  ],
+  "wall_timber_door_wide": [
+   {
+    "use": "outside",
+    "clip": "walk",
+    "pos": [
+     0,
+     0,
+     0.7
+    ],
+    "face": 180,
+    "note": "walk straight through to the other spot"
+   },
+   {
+    "use": "inside",
+    "clip": "walk",
+    "pos": [
+     0,
+     0,
+     -0.7
+    ],
+    "face": 0
+   }
+  ],
+  "partition_timber_door": [
+   {
+    "use": "outside",
+    "clip": "walk",
+    "pos": [
+     0,
+     0,
+     0.7
+    ],
+    "face": 180,
+    "note": "walk straight through to the other spot"
+   },
+   {
+    "use": "inside",
+    "clip": "walk",
+    "pos": [
+     0,
+     0,
+     -0.7
+    ],
+    "face": 0
+   }
+  ],
+  "stairs_plank_steep": [
+   {
+    "use": "foot",
+    "clip": "walk",
+    "pos": [
+     0,
+     0,
+     1.4
+    ],
+    "face": 180
+   },
+   {
+    "use": "top",
+    "clip": "walk",
+    "pos": [
+     0,
+     3.0,
+     -0.85
+    ],
+    "face": 180
+   },
+   {
+    "use": "step_off",
+    "clip": "walk",
+    "pos": [
+     -1.0,
+     3.0,
+     -0.6
+    ],
+    "face": 90,
+    "note": "sideways off the top; in the plans (rot_y 90) this is towards +Z"
+   }
+  ],
+  "stairs_plank": [
+   {
+    "use": "foot",
+    "clip": "walk",
+    "pos": [
+     0,
+     0,
+     2.4
+    ],
+    "face": 180
+   },
+   {
+    "use": "top",
+    "clip": "walk",
+    "pos": [
+     0,
+     3.0,
+     -1.85
+    ],
+    "face": 180
+   },
+   {
+    "use": "step_off",
+    "clip": "walk",
+    "pos": [
+     -1.0,
+     3.0,
+     -1.6
+    ],
+    "face": 90,
+    "note": "sideways off the top; in the plans (rot_y 90) this is towards +Z"
+   }
+  ],
+  "stairs_outside": [
+   {
+    "use": "foot",
+    "clip": "walk",
+    "pos": [
+     -2.4,
+     0,
+     0.65
+    ],
+    "face": 90
+   },
+   {
+    "use": "top",
+    "clip": "walk",
+    "pos": [
+     1.0,
+     3.0,
+     0.65
+    ],
+    "face": 180,
+    "note": "the landing; the door wall is straight ahead"
+   },
+   {
+    "use": "step_off",
+    "clip": "walk",
+    "pos": [
+     1.0,
+     3.0,
+     -0.7
+    ],
+    "face": 180,
+    "note": "inside, through the door"
+   }
+  ],
+  "stairs_outside_r": [
+   {
+    "use": "foot",
+    "clip": "walk",
+    "pos": [
+     2.4,
+     0,
+     0.65
+    ],
+    "face": -90
+   },
+   {
+    "use": "top",
+    "clip": "walk",
+    "pos": [
+     -1.0,
+     3.0,
+     0.65
+    ],
+    "face": 180,
+    "note": "the landing; the door wall is straight ahead"
+   },
+   {
+    "use": "step_off",
+    "clip": "walk",
+    "pos": [
+     -1.0,
+     3.0,
+     -0.7
+    ],
+    "face": 180,
+    "note": "inside, through the door"
+   }
+  ],
+  "ladder_plank": [
+   {
+    "use": "foot",
+    "clip": "climb_ladder",
+    "pos": [
+     -0.5,
+     0,
+     0.7
+    ],
+    "face": 180,
+    "note": "climb in a straight line from here to top"
+   },
+   {
+    "use": "top",
+    "clip": "climb_ladder",
+    "pos": [
+     -0.5,
+     3.0,
+     -0.3
+    ],
+    "face": 180
+   },
+   {
+    "use": "step_off",
+    "clip": "walk",
+    "pos": [
+     -0.5,
+     3.0,
+     0.5
+    ],
+    "face": 0,
+    "note": "on the hatch floor above"
+   }
+  ],
+  "balcony_plank": [
+   {
+    "use": "stand",
+    "clip": "idle",
+    "pos": [
+     0,
+     0,
+     0.65
+    ],
+    "face": 0,
+    "note": "looking out"
+   }
+  ],
+  "wall_timber_shopfront_red": [
+   {
+    "use": "serve",
+    "clip": "serve",
+    "pos": [
+     0,
+     0,
+     -0.6
+    ],
+    "face": 0,
+    "note": "inside, behind the hatch"
+   },
+   {
+    "use": "customer",
+    "clip": "idle",
+    "pos": [
+     0,
+     0,
+     1.75
+    ],
+    "face": 180
+   }
+  ],
+  "wall_timber_shopfront_green": [
+   {
+    "use": "serve",
+    "clip": "serve",
+    "pos": [
+     0,
+     0,
+     -0.6
+    ],
+    "face": 0,
+    "note": "inside, behind the hatch"
+   },
+   {
+    "use": "customer",
+    "clip": "idle",
+    "pos": [
+     0,
+     0,
+     1.75
+    ],
+    "face": 180
+   }
+  ],
+  "fireplace_stone": [
+   {
+    "use": "warm",
+    "clip": "idle",
+    "pos": [
+     0,
+     0,
+     -1.7
+    ],
+    "face": 0,
+    "note": "in the room, facing the fire"
+   },
+   {
+    "use": "cook",
+    "clip": "fork",
+    "pos": [
+     0.3,
+     0,
+     -1.6
+    ],
+    "face": 0
+   }
+  ],
+  "bench": [
+   {
+    "use": "sit",
+    "clip": "sit",
+    "pos": [
+     -0.4,
+     0,
+     0
+    ],
+    "face": 0,
+    "note": "either way round: face 0 or 180"
+   },
+   {
+    "use": "sit",
+    "clip": "sit",
+    "pos": [
+     0.4,
+     0,
+     0
+    ],
+    "face": 0,
+    "note": "either way round: face 0 or 180"
+   }
+  ],
+  "stool": [
+   {
+    "use": "sit",
+    "clip": "sit",
+    "pos": [
+     0,
+     0,
+     0
+    ],
+    "face": 0,
+    "note": "any direction"
+   }
+  ],
+  "bed": [
+   {
+    "use": "sleep",
+    "clip": "sleep",
+    "pos": [
+     0,
+     0.55,
+     0.85
+    ],
+    "face": 0,
+    "note": "feet here, head lands on the pillow at -Z"
+   },
+   {
+    "use": "get_in",
+    "clip": "idle",
+    "pos": [
+     0.95,
+     0,
+     0.3
+    ],
+    "face": -90
+   }
+  ],
+  "healer_cot": [
+   {
+    "use": "sleep",
+    "clip": "sleep",
+    "pos": [
+     0,
+     0.5,
+     0.85
+    ],
+    "face": 0,
+    "note": "the patient"
+   },
+   {
+    "use": "tend",
+    "clip": "knead",
+    "pos": [
+     0.9,
+     0,
+     0
+    ],
+    "face": -90,
+    "note": "the healer at the bedside"
+   }
+  ],
+  "bedroll": [
+   {
+    "use": "sleep",
+    "clip": "sleep",
+    "pos": [
+     0,
+     0.12,
+     0.85
+    ],
+    "face": 0
+   }
+  ],
+  "campfire": [
+   {
+    "use": "sit",
+    "clip": "sit",
+    "pos": [
+     0,
+     0,
+     1.3
+    ],
+    "face": 180,
+    "note": "on the ground"
+   },
+   {
+    "use": "sit",
+    "clip": "sit",
+    "pos": [
+     1.3,
+     0,
+     0
+    ],
+    "face": -90,
+    "note": "on the ground"
+   },
+   {
+    "use": "sit",
+    "clip": "sit",
+    "pos": [
+     -1.3,
+     0,
+     0
+    ],
+    "face": 90,
+    "note": "on the ground"
+   }
+  ],
+  "writing_desk": [
+   {
+    "use": "work",
+    "clip": "sit",
+    "pos": [
+     0,
+     0,
+     0.75
+    ],
+    "face": 180,
+    "note": "on the desk's own stool"
+   }
+  ],
+  "anvil": [
+   {
+    "use": "work",
+    "clip": "hammer",
+    "pos": [
+     0.1,
+     0,
+     0.75
+    ],
+    "face": 180
+   }
+  ],
+  "forge": [
+   {
+    "use": "work",
+    "clip": "fork",
+    "pos": [
+     0.0,
+     0,
+     1.1
+    ],
+    "face": 180,
+    "note": "tending the coals"
+   }
+  ],
+  "workbench": [
+   {
+    "use": "work",
+    "clip": "hammer",
+    "pos": [
+     0.0,
+     0,
+     0.95
+    ],
+    "face": 180
+   }
+  ],
+  "mason_bench": [
+   {
+    "use": "work",
+    "clip": "hammer",
+    "pos": [
+     0.0,
+     0,
+     0.9
+    ],
+    "face": 180
+   }
+  ],
+  "sawhorse": [
+   {
+    "use": "work",
+    "clip": "saw",
+    "pos": [
+     0.0,
+     0,
+     0.8
+    ],
+    "face": 180
+   }
+  ],
+  "sawmill_frame": [
+   {
+    "use": "work",
+    "clip": "saw",
+    "pos": [
+     0.7,
+     0,
+     1.45
+    ],
+    "face": 180
+   },
+   {
+    "use": "feed",
+    "clip": "push_cart",
+    "pos": [
+     -3.0,
+     0,
+     0
+    ],
+    "face": 90,
+    "note": "pushing the log along the carriage"
+   }
+  ],
+  "loom": [
+   {
+    "use": "work",
+    "clip": "knead",
+    "pos": [
+     0.0,
+     0,
+     0.9
+    ],
+    "face": 180,
+    "note": "weaving"
+   }
+  ],
+  "tailor_table": [
+   {
+    "use": "work",
+    "clip": "knead",
+    "pos": [
+     0.0,
+     0,
+     0.95
+    ],
+    "face": 180,
+    "note": "cutting and stitching"
+   }
+  ],
+  "mannequin": [
+   {
+    "use": "work",
+    "clip": "knead",
+    "pos": [
+     0.0,
+     0,
+     0.85
+    ],
+    "face": 180,
+    "note": "fitting"
+   }
+  ],
+  "bread_oven": [
+   {
+    "use": "work",
+    "clip": "fork",
+    "pos": [
+     0.0,
+     0,
+     1.4
+    ],
+    "face": 180,
+    "note": "the peel going in and out"
+   }
+  ],
+  "butcher_block": [
+   {
+    "use": "work",
+    "clip": "chop",
+    "pos": [
+     0.0,
+     0,
+     0.9
+    ],
+    "face": 180
+   }
+  ],
+  "hearth_cauldron": [
+   {
+    "use": "work",
+    "clip": "fork",
+    "pos": [
+     0.0,
+     0,
+     1.3
+    ],
+    "face": 180,
+    "note": "stirring"
+   }
+  ],
+  "spit_roast": [
+   {
+    "use": "work",
+    "clip": "knead",
+    "pos": [
+     0.0,
+     0,
+     0.8
+    ],
+    "face": 180,
+    "note": "turning the spit"
+   }
+  ],
+  "brewing_vat": [
+   {
+    "use": "work",
+    "clip": "fork",
+    "pos": [
+     0.0,
+     0,
+     1.3
+    ],
+    "face": 180,
+    "note": "stirring"
+   }
+  ],
+  "tanning_vat": [
+   {
+    "use": "work",
+    "clip": "fork",
+    "pos": [
+     0.0,
+     0,
+     1.4
+    ],
+    "face": 180,
+    "note": "stirring hides"
+   }
+  ],
+  "tanning_frame": [
+   {
+    "use": "work",
+    "clip": "knead",
+    "pos": [
+     0.0,
+     0,
+     1.0
+    ],
+    "face": 180,
+    "note": "scraping"
+   }
+  ],
+  "mortar_table": [
+   {
+    "use": "work",
+    "clip": "knead",
+    "pos": [
+     0.0,
+     0,
+     0.85
+    ],
+    "face": 180,
+    "note": "grinding"
+   }
+  ],
+  "apothecary_shelf": [
+   {
+    "use": "work",
+    "clip": "idle",
+    "pos": [
+     0.0,
+     0,
+     0.7
+    ],
+    "face": 180
+   }
+  ],
+  "herb_rack": [
+   {
+    "use": "work",
+    "clip": "knead",
+    "pos": [
+     0.0,
+     0,
+     0.6
+    ],
+    "face": 180
+   }
+  ],
+  "bookshelf": [
+   {
+    "use": "work",
+    "clip": "idle",
+    "pos": [
+     0.0,
+     0,
+     0.7
+    ],
+    "face": 180
+   }
+  ],
+  "cloth_shelf": [
+   {
+    "use": "work",
+    "clip": "idle",
+    "pos": [
+     0.0,
+     0,
+     0.7
+    ],
+    "face": 180
+   }
+  ],
+  "notice_board": [
+   {
+    "use": "read",
+    "clip": "idle",
+    "pos": [
+     0.0,
+     0,
+     0.9
+    ],
+    "face": 180
+   }
+  ],
+  "market_scales": [
+   {
+    "use": "work",
+    "clip": "serve",
+    "pos": [
+     0.0,
+     0,
+     -0.7
+    ],
+    "face": 0
+   },
+   {
+    "use": "customer",
+    "clip": "idle",
+    "pos": [
+     0.0,
+     0,
+     0.8
+    ],
+    "face": 180
+   }
+  ],
+  "cupboard": [
+   {
+    "use": "open",
+    "clip": "idle",
+    "pos": [
+     0.0,
+     0,
+     0.8
+    ],
+    "face": 180
+   }
+  ],
+  "chest_ironbound": [
+   {
+    "use": "open",
+    "clip": "idle",
+    "pos": [
+     0.0,
+     0,
+     0.85
+    ],
+    "face": 180
+   }
+  ],
+  "bar_counter": [
+   {
+    "use": "work",
+    "clip": "serve",
+    "pos": [
+     0.0,
+     0,
+     -0.45
+    ],
+    "face": 0,
+    "note": "between the counter and the shelf"
+   },
+   {
+    "use": "customer",
+    "clip": "idle",
+    "pos": [
+     -0.6,
+     0,
+     1.0
+    ],
+    "face": 180
+   },
+   {
+    "use": "customer",
+    "clip": "idle",
+    "pos": [
+     0.6,
+     0,
+     1.0
+    ],
+    "face": 180
+   }
+  ],
+  "market_stall_red": [
+   {
+    "use": "work",
+    "clip": "serve",
+    "pos": [
+     0.0,
+     0,
+     -1.15
+    ],
+    "face": 0
+   },
+   {
+    "use": "customer",
+    "clip": "idle",
+    "pos": [
+     0.0,
+     0,
+     1.2
+    ],
+    "face": 180
+   }
+  ],
+  "market_stall_green": [
+   {
+    "use": "work",
+    "clip": "serve",
+    "pos": [
+     0.0,
+     0,
+     -1.15
+    ],
+    "face": 0
+   },
+   {
+    "use": "customer",
+    "clip": "idle",
+    "pos": [
+     0.0,
+     0,
+     1.2
+    ],
+    "face": 180
+   }
+  ],
+  "market_stall_plain": [
+   {
+    "use": "work",
+    "clip": "serve",
+    "pos": [
+     0.0,
+     0,
+     -0.95
+    ],
+    "face": 0
+   },
+   {
+    "use": "customer",
+    "clip": "idle",
+    "pos": [
+     0.0,
+     0,
+     1.0
+    ],
+    "face": 180
+   }
+  ],
+  "well": [
+   {
+    "use": "work",
+    "clip": "knead",
+    "pos": [
+     0.0,
+     0,
+     1.45
+    ],
+    "face": 180,
+    "note": "hauling the rope"
+   }
+  ],
+  "trough": [
+   {
+    "use": "work",
+    "clip": "fork",
+    "pos": [
+     0.0,
+     0,
+     0.8
+    ],
+    "face": 180
+   }
+  ],
+  "chicken_coop": [
+   {
+    "use": "work",
+    "clip": "knead",
+    "pos": [
+     0.0,
+     0,
+     1.6
+    ],
+    "face": 180,
+    "note": "feeding"
+   }
+  ],
+  "beehive_skep": [
+   {
+    "use": "work",
+    "clip": "knead",
+    "pos": [
+     0.0,
+     0,
+     0.85
+    ],
+    "face": 180
+   }
+  ],
+  "tree_fellable": [
+   {
+    "use": "work",
+    "clip": "chop",
+    "pos": [
+     0.95,
+     0,
+     0
+    ],
+    "face": -90
+   }
+  ],
+  "tree_oak_gnarled": [
+   {
+    "use": "work",
+    "clip": "chop",
+    "pos": [
+     1.5,
+     0,
+     0.2
+    ],
+    "face": -90
+   }
+  ],
+  "tree_pine_dark": [
+   {
+    "use": "work",
+    "clip": "chop",
+    "pos": [
+     0.9,
+     0,
+     0
+    ],
+    "face": -90
+   }
+  ],
+  "tree_dead": [
+   {
+    "use": "work",
+    "clip": "chop",
+    "pos": [
+     1.4,
+     0,
+     0
+    ],
+    "face": -90
+   }
+  ],
+  "tree_pine_snowy": [
+   {
+    "use": "work",
+    "clip": "chop",
+    "pos": [
+     0.9,
+     0,
+     0
+    ],
+    "face": -90
+   }
+  ],
+  "tree_fallen": [
+   {
+    "use": "work",
+    "clip": "saw",
+    "pos": [
+     0.0,
+     0,
+     1.0
+    ],
+    "face": 180,
+    "note": "cutting it up"
+   }
+  ],
+  "tree_stump": [
+   {
+    "use": "work",
+    "clip": "chop",
+    "pos": [
+     0.0,
+     0,
+     0.95
+    ],
+    "face": 180,
+    "note": "splitting logs on it"
+   }
+  ],
+  "rock_outcrop": [
+   {
+    "use": "work",
+    "clip": "mine",
+    "pos": [
+     0.0,
+     0,
+     2.1
+    ],
+    "face": 180
+   }
+  ],
+  "rock_outcrop_worked": [
+   {
+    "use": "work",
+    "clip": "mine",
+    "pos": [
+     0.0,
+     0,
+     2.0
+    ],
+    "face": 180
+   }
+  ],
+  "ore_outcrop": [
+   {
+    "use": "work",
+    "clip": "mine",
+    "pos": [
+     0.0,
+     0,
+     1.95
+    ],
+    "face": 180
+   }
+  ],
+  "cliff_crag": [
+   {
+    "use": "work",
+    "clip": "mine",
+    "pos": [
+     0.0,
+     0,
+     3.9
+    ],
+    "face": 180
+   }
+  ],
+  "mine_entrance": [
+   {
+    "use": "work",
+    "clip": "mine",
+    "pos": [
+     0.3,
+     0,
+     0.9
+    ],
+    "face": 180,
+    "note": "at the face just inside the mouth"
+   },
+   {
+    "use": "enter",
+    "clip": "walk",
+    "pos": [
+     0,
+     0,
+     3.2
+    ],
+    "face": 180,
+    "note": "on the cart track, walking in"
+   }
+  ],
+  "ore_cart": [
+   {
+    "use": "push",
+    "clip": "push_cart",
+    "pos": [
+     0.0,
+     0,
+     -1.35
+    ],
+    "face": 0,
+    "note": "pushes it towards +Z"
+   }
+  ],
+  "quarry_hoist": [
+   {
+    "use": "work",
+    "clip": "knead",
+    "pos": [
+     1.5,
+     0,
+     -1.82
+    ],
+    "face": -90,
+    "note": "at the windlass handle"
+   },
+   {
+    "use": "guide",
+    "clip": "idle",
+    "pos": [
+     0.0,
+     0,
+     2.6
+    ],
+    "face": 180,
+    "note": "steadying the block"
+   }
+  ],
+  "field_wheat": [
+   {
+    "use": "work",
+    "clip": "fork",
+    "pos": [
+     0.0,
+     0,
+     2.4
+    ],
+    "face": 180,
+    "note": "or stand anywhere in the crop"
+   }
+  ],
+  "field_cabbage": [
+   {
+    "use": "work",
+    "clip": "knead",
+    "pos": [
+     0.0,
+     0,
+     2.3
+    ],
+    "face": 180
+   }
+  ],
+  "haystack": [
+   {
+    "use": "work",
+    "clip": "fork",
+    "pos": [
+     0.0,
+     0,
+     2.1
+    ],
+    "face": 180
+   }
+  ],
+  "plough": [
+   {
+    "use": "push",
+    "clip": "push_cart",
+    "pos": [
+     0.0,
+     0,
+     -2.3
+    ],
+    "face": 0
+   }
+  ],
+  "fish_rack": [
+   {
+    "use": "work",
+    "clip": "knead",
+    "pos": [
+     0.0,
+     0,
+     0.9
+    ],
+    "face": 180
+   }
+  ],
+  "log_pile": [
+   {
+    "use": "take",
+    "clip": "carry",
+    "pos": [
+     0.0,
+     0,
+     1.05
+    ],
+    "face": 180
+   }
+  ],
+  "stone_pile": [
+   {
+    "use": "take",
+    "clip": "carry",
+    "pos": [
+     0.85,
+     0,
+     0
+    ],
+    "face": -90
+   }
+  ],
+  "plank_stack": [
+   {
+    "use": "take",
+    "clip": "carry",
+    "pos": [
+     0.0,
+     0,
+     0.95
+    ],
+    "face": 180
+   }
+  ],
+  "block_stack": [
+   {
+    "use": "take",
+    "clip": "carry",
+    "pos": [
+     0.0,
+     0,
+     0.7
+    ],
+    "face": 180
+   }
+  ],
+  "cart": [
+   {
+    "use": "pull",
+    "clip": "push_cart",
+    "pos": [
+     0,
+     0,
+     2.3
+    ],
+    "face": 0,
+    "note": "between the shafts, moving towards +Z"
+   }
+  ],
+  "boat_rowing": [
+   {
+    "use": "row",
+    "clip": "row",
+    "pos": [
+     0,
+     0.3,
+     0.2
+    ],
+    "face": 180,
+    "note": "seated facing the stern; the boat moves towards +Z"
+   },
+   {
+    "use": "passenger",
+    "clip": "sit",
+    "pos": [
+     0,
+     0.3,
+     -1.2
+    ],
+    "face": 0
+   }
+  ],
+  "coach_passenger": [
+   {
+    "use": "board",
+    "clip": "walk",
+    "pos": [
+     0,
+     0,
+     -2.9
+    ],
+    "face": 0,
+    "note": "at the open back"
+   },
+   {
+    "use": "passenger",
+    "clip": "sit",
+    "pos": [
+     -0.45,
+     1.05,
+     -0.9
+    ],
+    "face": 90,
+    "note": "on the bed of the coach, under the hood"
+   },
+   {
+    "use": "passenger",
+    "clip": "sit",
+    "pos": [
+     0.45,
+     1.05,
+     -0.9
+    ],
+    "face": -90
+   },
+   {
+    "use": "passenger",
+    "clip": "sit",
+    "pos": [
+     -0.45,
+     1.05,
+     0.2
+    ],
+    "face": 90
+   },
+   {
+    "use": "passenger",
+    "clip": "sit",
+    "pos": [
+     0.45,
+     1.05,
+     0.2
+    ],
+    "face": -90
+   }
+  ],
+  "harbour_crane": [
+   {
+    "use": "work",
+    "clip": "walk",
+    "pos": [
+     0,
+     0,
+     -0.9
+    ],
+    "face": 0,
+    "note": "walking in the treadwheel, roughly"
+   }
+  ],
+  "mooring_post": [
+   {
+    "use": "work",
+    "clip": "knead",
+    "pos": [
+     0.0,
+     0,
+     0.7
+    ],
+    "face": 180,
+    "note": "tying up"
+   }
+  ],
+  "hitching_post": [
+   {
+    "use": "work",
+    "clip": "knead",
+    "pos": [
+     0.0,
+     0,
+     0.7
+    ],
+    "face": 180
+   }
+  ],
+  "war_drum": [
+   {
+    "use": "work",
+    "clip": "hammer",
+    "pos": [
+     0.0,
+     0,
+     1.2
+    ],
+    "face": 180,
+    "note": "a troll drumming; trolls have no hammer clip, use attack"
+   }
+  ],
+  "troll_cookfire": [
+   {
+    "use": "work",
+    "clip": "idle",
+    "pos": [
+     0.0,
+     0,
+     1.9
+    ],
+    "face": 180
+   }
+  ]
+ },
+ "trades": {
+  "woodcutter": {
+   "group": "resources",
+   "figure": "woodcutter",
+   "plans": [
+    "sawmill"
+   ],
+   "props": [
+    "tree_fellable",
+    "tree_oak_gnarled",
+    "tree_pine_dark",
+    "tree_stump",
+    "log_pile",
+    "tree_fallen"
+   ],
+   "tool": "tool_axe",
+   "clips": [
+    "chop",
+    "carry"
+   ]
+  },
+  "sawyer": {
+   "group": "resources",
+   "figure": "carpenter",
+   "plans": [
+    "sawmill"
+   ],
+   "props": [
+    "sawmill_frame",
+    "sawhorse",
+    "log_pile",
+    "plank_stack"
+   ],
+   "tool": "tool_saw",
+   "clips": [
+    "saw",
+    "carry"
+   ]
+  },
+  "miner": {
+   "group": "resources",
+   "figure": "miner",
+   "plans": [],
+   "props": [
+    "mine_entrance",
+    "ore_outcrop",
+    "ore_cart",
+    "mine_support",
+    "ore_lump"
+   ],
+   "tool": "tool_pickaxe",
+   "clips": [
+    "mine",
+    "push_cart",
+    "carry"
+   ]
+  },
+  "quarryman": {
+   "group": "resources",
+   "figure": "miner",
+   "plans": [],
+   "props": [
+    "rock_outcrop",
+    "rock_outcrop_worked",
+    "quarry_hoist",
+    "stone_pile",
+    "block_stack"
+   ],
+   "tool": "tool_pickaxe",
+   "clips": [
+    "mine",
+    "carry"
+   ]
+  },
+  "farmer": {
+   "group": "food",
+   "figure": "farmer",
+   "plans": [
+    "barn",
+    "windmill"
+   ],
+   "props": [
+    "field_wheat",
+    "field_cabbage",
+    "haystack",
+    "sheaf_stook",
+    "plough",
+    "trough",
+    "scarecrow",
+    "chicken_coop",
+    "beehive_skep",
+    "hay_bale"
+   ],
+   "tool": null,
+   "clips": [
+    "fork",
+    "carry",
+    "push_cart"
+   ]
+  },
+  "fisher": {
+   "group": "food",
+   "figure": "townsman",
+   "plans": [],
+   "props": [
+    "boat_rowing",
+    "jetty_section",
+    "fish_rack"
+   ],
+   "tool": null,
+   "clips": [
+    "row",
+    "knead"
+   ]
+  },
+  "baker": {
+   "group": "food",
+   "figure": "baker",
+   "plans": [
+    "bakery"
+   ],
+   "props": [
+    "bread_oven",
+    "table",
+    "sack"
+   ],
+   "tool": null,
+   "clips": [
+    "knead",
+    "fork",
+    "serve"
+   ]
+  },
+  "butcher": {
+   "group": "food",
+   "figure": "townsman",
+   "plans": [
+    "butchers_shop"
+   ],
+   "props": [
+    "butcher_block",
+    "meat_rack"
+   ],
+   "tool": null,
+   "clips": [
+    "chop",
+    "serve"
+   ]
+  },
+  "cook": {
+   "group": "food",
+   "figure": "innkeeper",
+   "plans": [
+    "inn"
+   ],
+   "props": [
+    "hearth_cauldron",
+    "spit_roast",
+    "fireplace_stone"
+   ],
+   "tool": null,
+   "clips": [
+    "fork",
+    "knead"
+   ]
+  },
+  "brewer": {
+   "group": "hospitality",
+   "figure": "innkeeper",
+   "plans": [
+    "inn"
+   ],
+   "props": [
+    "brewing_vat",
+    "barrel"
+   ],
+   "tool": null,
+   "clips": [
+    "fork",
+    "carry"
+   ]
+  },
+  "innkeeper": {
+   "group": "hospitality",
+   "figure": "innkeeper",
+   "plans": [
+    "inn",
+    "waystation"
+   ],
+   "props": [
+    "bar_counter",
+    "table",
+    "bench",
+    "bed",
+    "stool"
+   ],
+   "tool": null,
+   "clips": [
+    "serve",
+    "carry"
+   ]
+  },
+  "smith": {
+   "group": "making",
+   "figure": "smith",
+   "plans": [
+    "smithy"
+   ],
+   "props": [
+    "forge",
+    "anvil",
+    "workbench",
+    "trough"
+   ],
+   "tool": "tool_hammer",
+   "clips": [
+    "hammer",
+    "fork"
+   ]
+  },
+  "carpenter": {
+   "group": "infrastructure",
+   "figure": "carpenter",
+   "plans": [
+    "workshop"
+   ],
+   "props": [
+    "workbench",
+    "sawhorse",
+    "plank_stack",
+    "footbridge_plank"
+   ],
+   "tool": "tool_saw",
+   "clips": [
+    "saw",
+    "hammer",
+    "carry"
+   ]
+  },
+  "builder": {
+   "group": "infrastructure",
+   "figure": "builder",
+   "plans": [
+    "workshop"
+   ],
+   "props": [
+    "mason_bench",
+    "block_stack",
+    "plank_stack",
+    "stone_pile"
+   ],
+   "tool": "tool_hammer",
+   "clips": [
+    "hammer",
+    "carry"
+   ]
+  },
+  "tailor": {
+   "group": "textiles",
+   "figure": "townswoman",
+   "plans": [
+    "tailors_shop"
+   ],
+   "props": [
+    "tailor_table",
+    "mannequin",
+    "cloth_shelf",
+    "loom"
+   ],
+   "tool": null,
+   "clips": [
+    "knead"
+   ]
+  },
+  "tanner": {
+   "group": "textiles",
+   "figure": "townsman",
+   "plans": [
+    "tannery"
+   ],
+   "props": [
+    "tanning_vat",
+    "tanning_frame"
+   ],
+   "tool": null,
+   "clips": [
+    "fork",
+    "knead"
+   ]
+  },
+  "healer": {
+   "group": "medical",
+   "figure": "healer",
+   "plans": [
+    "infirmary"
+   ],
+   "props": [
+    "healer_cot",
+    "apothecary_shelf",
+    "mortar_table",
+    "herb_rack"
+   ],
+   "tool": null,
+   "clips": [
+    "knead"
+   ]
+  },
+  "scribe": {
+   "group": "commerce_law",
+   "figure": "merchant",
+   "plans": [
+    "scribes_office"
+   ],
+   "props": [
+    "writing_desk",
+    "bookshelf",
+    "notice_board"
+   ],
+   "tool": null,
+   "clips": [
+    "sit"
+   ]
+  },
+  "merchant": {
+   "group": "commerce_law",
+   "figure": "merchant",
+   "plans": [
+    "shop",
+    "market_hall"
+   ],
+   "props": [
+    "market_stall_red",
+    "market_stall_green",
+    "market_stall_plain",
+    "market_scales",
+    "crate",
+    "barrel"
+   ],
+   "tool": null,
+   "clips": [
+    "serve",
+    "carry"
+   ]
+  },
+  "carter": {
+   "group": "transport",
+   "figure": "courier",
+   "plans": [
+    "waystation"
+   ],
+   "props": [
+    "cart",
+    "wagon_covered",
+    "coach_passenger",
+    "hitching_post",
+    "milestone"
+   ],
+   "tool": null,
+   "clips": [
+    "push_cart",
+    "walk"
+   ]
+  },
+  "sailor": {
+   "group": "transport",
+   "figure": "townsman",
+   "plans": [],
+   "props": [
+    "ship_cog",
+    "quay_section",
+    "harbour_crane",
+    "mooring_post",
+    "boat_rowing"
+   ],
+   "tool": null,
+   "clips": [
+    "row",
+    "carry"
+   ]
+  },
+  "courier": {
+   "group": "communication",
+   "figure": "courier",
+   "plans": [
+    "waystation"
+   ],
+   "props": [
+    "notice_board",
+    "signpost",
+    "milestone"
+   ],
+   "tool": null,
+   "clips": [
+    "run"
+   ]
+  },
+  "town_crier": {
+   "group": "information",
+   "figure": "townsman",
+   "plans": [
+    "market_hall"
+   ],
+   "props": [
+    "notice_board"
+   ],
+   "tool": null,
+   "clips": [
+    "idle"
+   ]
+  },
+  "guard": {
+   "group": "infrastructure",
+   "figure": "guard",
+   "plans": [
+    "watchtower"
+   ],
+   "props": [
+    "lantern_post"
+   ],
+   "tool": "tool_sword",
+   "clips": [
+    "guard",
+    "thrust",
+    "attack"
+   ]
+  },
+  "priest": {
+   "group": "medical",
+   "figure": "townsman",
+   "plans": [
+    "chapel"
+   ],
+   "props": [
+    "bench",
+    "gravestone",
+    "grave_cross"
+   ],
+   "tool": null,
+   "clips": [
+    "idle"
+   ]
+  },
+  "miller": {
+   "group": "food",
+   "figure": "farmer",
+   "plans": [
+    "windmill"
+   ],
+   "props": [
+    "sack"
+   ],
+   "tool": null,
+   "clips": [
+    "carry",
+    "climb_ladder"
    ]
   }
  },
@@ -29385,6 +33331,15 @@
     "rot_y": 0,
     "stage": "roof",
     "storey": 2
+   },
+   {
+    "piece": "fireplace_stone",
+    "x": 2,
+    "y": 0,
+    "z": -1,
+    "rot_y": 90,
+    "stage": "walls",
+    "storey": 0
    }
   ]
  }

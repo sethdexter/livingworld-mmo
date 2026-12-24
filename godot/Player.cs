@@ -98,10 +98,110 @@ public partial class Player : CharacterBody3D
     {
         GlobalPosition = feet; Velocity = Vector3.Zero;
         _fall = 0; _lift = 0; _facing = facing; Goal = null;
+        _on = null; _offLadder = false;
         _hold = 3;      // long enough for the floors here to become solid
         Pose();
     }
     int _hold;
+
+    /// <summary>The ladders within reach of anyone on foot, if the world has told the player of them.</summary>
+    public Ladders? Ladders;
+    /// <summary>The ladder being climbed, how far up it the feet are from 0 at the foot to 1 at the top, and which way they are going.</summary>
+    Ladder? _on;
+    float _rung;
+    bool _up;
+    /// <summary>The way the feet were heading when they took the ladder: leaning on the keys the other way turns the climber round.</summary>
+    Vector3 _took;
+    /// <summary>
+    /// Set when a climb ends, and cleared once the feet have stood still for a moment: whoever holds a key down all
+    /// the way up a ladder is not sent straight down the hatch again, or up the next ladder.
+    /// </summary>
+    bool _offLadder;
+    /// <summary>True while the player is on a ladder.</summary>
+    public bool Climbing => _on != null;
+    /// <summary>How fast a ladder is climbed, in metres a second along it, and how far up one round of the climbing movement carries the body.</summary>
+    public const float ClimbSpeed = 1.7f, ClimbStride = 0.6f;
+    /// <summary>How near the foot of a ladder, or the hatch at its top, the feet have to come to take it, and how near the hatch nobody can help taking it.</summary>
+    const float LadderReach = 0.45f, HatchMiddle = 0.22f;
+
+    /// <summary>Takes a ladder if the feet are at one end of it and heading for it. True if a climb began.</summary>
+    bool TakeLadder(Vector3 wish)
+    {
+        if (Ladders == null || !OnGround) return false;
+        if (wish.LengthSquared() < 0.01f) { _offLadder = false; return false; }
+        if (_offLadder) return false;
+        var at = GlobalPosition;
+        // Sent somewhere by a click, the player takes only the ladder the click was on, not one that happens to be on the way.
+        bool keys = Goal == null;
+        bool Aimed(Vector3 end) => Goal is { } goal && new Vector2(goal.X - end.X, goal.Z - end.Z).Length() < 0.3f;
+        var space = GetWorld3D().DirectSpaceState;
+        // A ladder is only any use with a hole over its top and a clear floor beside the hole to step off onto.
+        bool Open(in Ladder ladder) => Under(space, ladder.Top) == float.MinValue;
+        if (Ladders.Near(at, false, LadderReach) is { } up && Open(up) && StepOff(space, up) != null)
+        {
+            // Up: walking into the ladder the way it leans, or sent to its foot by a click.
+            var lean = new Vector3(up.Top.X - up.Foot.X, 0, up.Top.Z - up.Foot.Z).Normalized();
+            if ((keys && wish.Dot(lean) > 0.5f) || Aimed(up.Foot)) { _on = up; _rung = 0; _up = true; }
+        }
+        if (_on == null && Ladders.Near(at, true, LadderReach) is { } down && Open(down))
+        {
+            // Down: walking at the hatch, sent to it by a click, or standing over the middle of it.
+            var to = new Vector3(down.Top.X - at.X, 0, down.Top.Z - at.Z);
+            float far = to.Length();
+            if (far < HatchMiddle || (keys && wish.Dot(to / Mathf.Max(far, 0.001f)) > 0.5f) || Aimed(down.Top)) { _on = down; _rung = 1; _up = false; }
+        }
+        if (_on == null) return false;
+        Goal = null; _fall = 0; _lift = 0;
+        _took = wish.Normalized();
+        return true;
+    }
+
+    /// <summary>Where a climber steps off at the top of a ladder: the first of its two places with a floor under it and nothing standing on it.</summary>
+    Vector3? StepOff(PhysicsDirectSpaceState3D space, in Ladder ladder)
+    {
+        foreach (var off in new[] { ladder.Off, ladder.OrOff })
+            if (Under(space, off) != float.MinValue && Clear(space, off)) return off;
+        return null;
+    }
+
+    /// <summary>True if the body fits at a spot without standing in a wall or a crate.</summary>
+    bool Clear(PhysicsDirectSpaceState3D space, Vector3 feet)
+    {
+        _probe ??= new PhysicsShapeQueryParameters3D { Shape = new CylinderShape3D { Radius = Radius, Height = Height - StepHeight }, CollisionMask = Kit.WallLayer };
+        _probe.Transform = new Transform3D(Basis.Identity, feet + new Vector3(0, StepHeight + (Height - StepHeight) / 2, 0));
+        return space.IntersectShape(_probe, 1).Count == 0;
+    }
+    PhysicsShapeQueryParameters3D? _probe;
+
+    /// <summary>Carries a climb on by one frame.</summary>
+    void Climb(float delta, Vector3 wish)
+    {
+        var ladder = _on!.Value;
+        var rise = ladder.Top - ladder.Foot;
+        var lean = new Vector3(rise.X, 0, rise.Z).Normalized();
+        if (wish.LengthSquared() > 0.01f && wish.Dot(_took) < -0.5f) { _up = !_up; _took = -_took; }
+        float was = _rung;
+        _rung = Mathf.MoveToward(_rung, _up ? 1 : 0, ClimbSpeed * delta / rise.Length());
+        GlobalPosition = ladder.Foot + rise * _rung;
+        Velocity = Vector3.Zero;
+        _facing = Mathf.LerpAngle(_facing, Mathf.Atan2(-lean.Z, lean.X), 1 - Mathf.Exp(-14 * delta));
+        if (_rung >= 1)
+        {
+            // Off at the top, onto the floor beside the hatch. If something has been put there since the climb began, down again.
+            if (StepOff(GetWorld3D().DirectSpaceState, ladder) is { } off) { GlobalPosition = off; _on = null; }
+            else _up = false;
+        }
+        else if (_rung <= 0)
+        {
+            // Off at the foot. The art stands the climber close to the wall behind, so a step in toward the ladder if the body does not fit.
+            var space = GetWorld3D().DirectSpaceState;
+            var foot = ladder.Foot;
+            for (int i = 0; i < 8 && !Clear(space, foot); i++) foot += lean * 0.05f;
+            GlobalPosition = foot; _on = null;
+        }
+        if (_on == null) { _offLadder = true; OnGround = true; _fall = 0; }
+        Animate(delta, Clip.Climb, (_rung - was) * rise.Y);
+    }
 
     /// <summary>Moves for one frame.</summary>
     /// <param name="wish">Which way the keys point, on the flat, up to 1 long. Nothing held walks on toward the goal, if there is one.</param>
@@ -125,6 +225,7 @@ public partial class Player : CharacterBody3D
         }
         wish.Y = 0;
         if (wish.LengthSquared() > 1) wish = wish.Normalized();
+        if (_on != null || TakeLadder(wish)) { Climb(delta, wish); return; }
 
         // Short steps, so that a slow frame cannot carry the body into a stair before the feet have found it.
         var before = GlobalPosition;
@@ -178,6 +279,7 @@ public partial class Player : CharacterBody3D
             Clip.Walk => (_phase + went / Crowd.WalkStride) % 1,        // the legs keep step with the ground
             Clip.Run => (_phase + went / Crowd.RunStride) % 1,
             Clip.Limp => (_phase + went / (Crowd.WalkStride * 0.8f)) % 1,
+            Clip.Climb => (_phase + went / ClimbStride + 1) % 1,        // hand over hand with the rungs, and back the same way coming down
             Clip.Idle => (_phase + delta / _moves.Length(Clip.Idle)) % 1,
             _ => _workPhase,
         };
@@ -188,7 +290,6 @@ public partial class Player : CharacterBody3D
     float Settle(Vector3 at, float delta)
     {
         var space = GetWorld3D().DirectSpaceState;
-        _skip ??= new Godot.Collections.Array<Rid> { GetRid() };
         float land = at.Y - Reach <= 0 ? 0 : float.MinValue;        // out of doors the ground is flat
         // What is under the middle of the body decides. Only over a gap, such as the edge of a stairwell, do the sides get a say.
         float floor = Mathf.Max(land, Under(space, at));
@@ -209,6 +310,7 @@ public partial class Player : CharacterBody3D
     /// <summary>The height of the floor or stair under a point, if there is one within a step up or a reach down.</summary>
     float Under(PhysicsDirectSpaceState3D space, Vector3 at)
     {
+        _skip ??= new Godot.Collections.Array<Rid> { GetRid() };
         var from = at + new Vector3(0, StepHeight, 0);
         var query = PhysicsRayQueryParameters3D.Create(from, from + new Vector3(0, -StepHeight - Reach, 0));
         query.Exclude = _skip;

@@ -60,7 +60,7 @@ You step down wherever the view from above was looking, so the Woods and Quarry 
 
 ## Build by hand
 
-On foot, press B, or the Build button, to take a building piece in hand. A panel on the right lists the pieces under eleven headings. Timber and Stone are the walls, with seven kinds of window, three kinds of door and two shop fronts. Angles are the pieces that cut a corner off at 45 degrees. Frame is floors, posts, beams, stairs for indoors and for the outside of a wall, and a balcony. Thatch and Slate are the roofs: slopes and their ends, outer and inner corners, a dormer, a low pitch, a spire and a ridge. Roof is gables and three chimneys. Yard is fences, a gate, a hedge and a drystone wall. Street, Indoors and Work are stalls, a shop sign, furniture and benches to work at. The piece shows as a pale shape where it would go, and turns red where it cannot.
+On foot, press B, or the Build button, to take a building piece in hand. A panel on the right lists the pieces under eleven headings. Timber and Stone are the walls, with seven kinds of window, three kinds of door and two shop fronts. Angles are the pieces that cut a corner off at 45 degrees. Frame is floors, a floor with a hatch and the ladder that comes up through it, posts, beams and the knee braces under them, stairs for indoors and for the outside of a wall (climbing either way), and a balcony. Thatch and Slate are the roofs: slopes and their ends, outer and inner corners, a dormer, a low pitch, a spire and a ridge. Roof is gables and three chimneys. Yard is fences, a gate, a hedge and a drystone wall. Yard also has a gravestone and a grave cross. Street, Indoors and Work are stalls, a shop sign, furniture, inside walls, a fireplace and benches to work at. The piece shows as a pale shape where it would go, and turns red where it cannot.
 
 | Do this | To |
 | --- | --- |
@@ -165,7 +165,7 @@ Anywhere else, open the `godot` folder in Godot and press F5, or from a terminal
     godot --path .
     godot --path . -- --seed 2            another world; the same seed always gives the same world
     godot --path . -- --selftest          presses every control, reports, and exits with 0 if all is well
-    godot --path . -- --shots shots       saves 54 screenshots of set moments into a folder (add --only world, town, walk, build, work, people or siege for one group)
+    godot --path . -- --shots shots       saves 74 screenshots of set moments into a folder (add --only world, town, walk, build, work, people, siege or landmarks for one group)
 
 The simulation alone, with no graphics, from this folder:
 
@@ -209,7 +209,20 @@ A year is 120 days: four seasons of 30.
 | `open-in-godot.cmd` | Opens the project in the Godot editor on Windows, with the editor and .NET SDK kept in a `tools` folder beside this one |
 | `godot/ground.gdshader` | The whole land painted from position: moor, forest, fields, streets, roads, river |
 
+## Landmarks and ladders
+
+The town has its own buildings as well as its houses, all from the kit's plans and all listed in `TownPlan.Landmarks` in the simulation library: a market hall on posts in the square, a chapel facing the square with a graveyard beside it, a watchtower inside each of the twelve gates and one at each bridge, a waystation on each bridge road, three windmills and fourteen barns among the farms. Nobody is sent to stand where one is, and nothing can be built by hand on the town's ground round one. The view draws them like finished houses, so they are walked into the same way.
+
+A ladder is climbed by walking into it the way it leans, or by clicking on its foot. At the top the player steps off beside the hatch. Walking at the hatch, or clicking on it, goes down again, and leaning on the keys the other way turns round half way. The watchtowers, the windmills, the chapel tower and the turret house have ladders storey by storey, and the watchtower has a balcony round its top. A ladder built by hand works when there is a floor with a hatch over it: the second of the two to go in lines itself up with the first. Where the feet go on a ladder comes from the art thread's list of use spots in `kit.json` (`use_spots`: also where people would sit, sleep and work, which nothing uses yet).
+
+The sails of a windmill go round, and so will a water wheel (`Spins` in `Kit.cs`, and the kit shader).
+
 ## Choices that are easy to change
+
+- Where each landmark stands, which way it faces and how much ground it keeps clear are the numbers in `Mark` in `TownPlan.cs`. The chapel takes the place of the two inns nearest it. The graveyard is twelve graves in three rows (`Graves` in `MainLabour.cs`).
+- Climbing speed is 1.7 m a second (`ClimbSpeed` in `Player.cs`). How near a ladder's foot or hatch the feet must come is `LadderReach` there.
+- Buildings get no more crooked above two storeys, so towers lean less than they did (`h` in `Wonk.cs` and in `kit.gdshader`, which must say the same).
+- Furniture that a plan puts within a metre inside a door is left out, so nobody is shut in (`InDoorway` in `Kit.cs`).
 
 - Buildings are drawn at their true size, so a door is 2 m high. House plots were narrowed from 15 m to 9 m to suit (`PlotWidth`, `StreetGap` and `HouseSetback` in `TownPlan.cs`). The wall still stands 780 m out, which leaves common land between the last street and the stones.
 - Which plan stands on which plot is `PlanOf` in `Houses.cs`: shops and slate-roofed houses near the market, cottages toward the edge. The share of each plan is in the two lists in `_Ready` just above it: of every hundred houses, ten are L-shaped, six T-shaped, nine hipped, five have a turret.
@@ -246,8 +259,10 @@ A year is 120 days: four seasons of 30.
 ## Known simplifications
 
 - The land is flat. People keep to streets, gates, roads and bridges, but nothing steers round anything else.
-- The wall, bridges, market stalls, mine and troll camp are still whole shapes made in code. Only houses, shops and inns come from the kit so far. The kit also has a market hall, a chapel, a watchtower, a windmill, a waystation inn, a gatehouse and workshops for nine trades, which load but stand nowhere yet.
-- Outside stairs climb one way only: with the wall on your left as you go up. The kit has no mirrored flight, so on some walls the landing cannot be at the end you want.
+- The wall, its gates, the bridges, market stalls, mine and troll camp are still whole shapes made in code. Houses, shops, inns and the landmarks come from the kit. The kit also has a stone gatehouse, wall pieces and workshops for nine trades, which load but stand nowhere yet.
+- Only the player climbs ladders. The townsfolk and the guards stay on the ground, so the watchtowers are empty.
+- From far off a windmill is its stand-in, whose sails stand still. They turn once the mill is near enough to be drawn in full.
+- The sawmill, the smithy, the workshops and the kit's ready layouts for the troll camp and a harbour load but stand nowhere yet. Nobody sits, sleeps or works at the furniture.
 - A gate in a fence is always open to walk through and does not swing. A hedge, a washing line and a hitching rail stop you like a fence.
 - A hip, a valley and a low pitch do not check that the pieces round them suit: a roof can be put together wrongly, and it is for the builder to see that it meets.
 - A hand-built chimney stands in the middle of its cell, not to one side as in the town's houses.

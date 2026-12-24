@@ -122,7 +122,8 @@ public partial class Houses : Node3D
     {
         var was = new Dictionary<Vector3, bool>(_count);
         for (int i = 0; i < _count; i++) was[_homes[i].Middle] = _homes[i].Near;
-        if (_homes.Length < _stages.Length + TownPlan.InnPlots) _homes = new Home[_stages.Length + TownPlan.InnPlots + 256];
+        int most = _stages.Length + TownPlan.InnPlots + TownPlan.Landmarks.Length;
+        if (_homes.Length < most) _homes = new Home[most + 256];
         _count = 0; BeingBuilt = 0;
 
         void Add(Plot plot, KitPlan plan, uint hash, int built, float lightsAt)
@@ -137,18 +138,29 @@ public partial class Houses : Node3D
         }
 
         for (int i = 0; i < TownPlan.InnPlots; i++)       // inns and alehouses stand round the market and are always lit
+        {
+            if (TownPlan.LandmarkAt(TownPlan.Plots[i].At) != null) continue;        // the chapel stands where two of them would
             Add(TownPlan.Plots[i], i % 2 == 0 ? _inn : _long, Pal.Hash((uint)i + 9000), (i % 2 == 0 ? _inn : _long).Pieces.Length, 0);
+        }
         for (int i = 0; i < _stages.Length; i++)
         {
             float done = (_stages[i] + _work[i] / 255f) / House.Finished;
             if (done <= 0) continue;
             var plot = TownPlan.Plots[(i + TownPlan.InnPlots) % TownPlan.Plots.Length];
+            if (TownPlan.LandmarkAt(plot.At) != null) continue;
             uint hash = Pal.Hash((uint)i);
             var plan = PlanOf(plot, hash);
             int built = _stages[i] >= House.Finished ? plan.Pieces.Length : Math.Clamp((int)(done * plan.Pieces.Length), 1, plan.Pieces.Length - 1);
             if (built < plan.Pieces.Length) BeingBuilt++;
             // A steady number for each home, so the same windows go dark first each night.
             Add(plot, plan, hash, built, built == plan.Pieces.Length && _lived[i] ? 0.03f + 0.97f * Pal.Unit(hash >> 8) : 2);
+        }
+        // The town's own buildings stand from the first day: the market hall, the chapel, towers, waystations, mills and barns.
+        for (int i = 0; i < TownPlan.Landmarks.Length; i++)
+        {
+            var mark = TownPlan.Landmarks[i];
+            if (!_kit.Plans.TryGetValue(mark.Plan, out var plan)) continue;      // an older kit without it still makes a town
+            Add(new Plot(mark.At, mark.Facing, 0), plan, Pal.Hash((uint)i + 70000), plan.Pieces.Length, mark.Lit ? 0 : 2);
         }
     }
 
@@ -273,11 +285,16 @@ public partial class Houses : Node3D
             far.Put(home.Xf, home.Seed, plan.Size, home.Near ? -1 : plan.HeightBuilt[home.Built], home.LightsAt);
             if (!home.Near) continue;
             float upTo = i == _cutHome ? _cut : Kit.AllBuilt;
-            if (home.Finished) { whole.Put(home.Xf, home.Seed, plan.Size, upTo, home.LightsAt); continue; }
+            if (home.Finished)
+            {
+                whole.Put(home.Xf, home.Seed, plan.Size, upTo, home.LightsAt);
+                foreach (var round in plan.Spinners) _pieces[round.Piece].Put(home.Xf, home.Seed, plan.Size, upTo, home.LightsAt, round.At, round.Turn + Kit.Spinning);
+                continue;
+            }
             for (int k = 0; k < home.Built; k++)
             {
                 var piece = plan.Pieces[k];
-                _pieces[piece.Piece].Put(home.Xf, home.Seed, plan.Size, upTo, home.LightsAt, piece.At, piece.Turn);
+                _pieces[piece.Piece].Put(home.Xf, home.Seed, plan.Size, upTo, home.LightsAt, piece.At, piece.Turn + (_kit.Pieces[piece.Piece].Spins ? Kit.Spinning : 0));
             }
         }
         foreach (var (far, whole) in _plans.Values) { far.Upload(); whole.Upload(); }
@@ -329,7 +346,10 @@ public partial class Houses : Node3D
     }
 
     /// <summary>Takes walls out of the world now, not at the end of the frame, so nothing bumps into both the old and the new.</summary>
-    void Drop(Node3D body) { RemoveChild(body); body.QueueFree(); }
+    void Drop(Node3D body) { Ladders?.Drop(body); RemoveChild(body); body.QueueFree(); }
+
+    /// <summary>Where the ladders of the houses near the player are kept, for whoever climbs them.</summary>
+    public Ladders? Ladders;
 
     Node3D Solid(in Home home)
     {
@@ -347,6 +367,13 @@ public partial class Houses : Node3D
             foreach (var placed in plan.Furnish) Kit.Corners(walls, _kit.Pieces[placed.Piece], placed.At, placed.Turn, wonk, home.Xf);
         var body = Kit.Touchable(walls, steps);
         AddChild(body);
+        if (home.Finished && Ladders != null)       // a ladder in a house still going up may have no floor at its top yet
+        {
+            var ladders = new List<Ladder>();
+            foreach (var placed in plan.Pieces)
+                if (_kit.Pieces[placed.Piece].Ladder) ladders.Add(Kit.Climb(_kit.Pieces[placed.Piece], placed.At, placed.Turn, wonk, home.Xf));
+            Ladders.Keep(body, ladders);
+        }
         return body;
     }
 
@@ -378,6 +405,13 @@ public partial class Houses : Node3D
     {
         int best = Nearest(plan, near);
         return best < 0 ? null : _homes[best].Xf * Kit.Bent(Bend(_homes[best]), local);
+    }
+
+    /// <summary>Where the nearest finished building of a plan to a place stands, and the way its front looks. For the screenshots.</summary>
+    public (Vector3 Middle, Vector3 Front)? Stands(string plan, Vector3 near)
+    {
+        int best = Nearest(plan, near);
+        return best < 0 ? null : (_homes[best].Xf.Origin, _homes[best].Xf.Basis * Vector3.Back);
     }
 
     /// <summary>How many finished houses of a plan the town has.</summary>

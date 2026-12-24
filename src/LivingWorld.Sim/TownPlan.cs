@@ -4,6 +4,12 @@ namespace LivingWorld.Sim;
 public readonly record struct Plot(Point At, double Facing, double StreetRadius);
 
 /// <summary>
+/// A building of the town that is nobody's home, built to one of the kit's plans: where its middle is, the way its
+/// front faces, and how far from its middle it keeps other things off. Lit ones show a light at every hour.
+/// </summary>
+public readonly record struct Landmark(string Plan, Point At, double Facing, double Reach, bool Lit = false);
+
+/// <summary>
 /// The town's streets: a market square, ring streets around it, and twelve avenues running out to the gates.
 /// Houses stand on both sides of each ring street.
 /// </summary>
@@ -20,6 +26,63 @@ public static class TownPlan
     /// <summary>The wall encloses the town as founded, with common land between the last street and the stones.</summary>
     public const double WallRadius = 780;
     public static readonly Plot[] Plots = Lay(9000);
+
+    /// <summary>
+    /// What the town has besides homes and inns. A market hall stands on the square, open underneath, and a chapel
+    /// faces the square from the first ring, where two of the plots kept for inns would be. A watchtower stands
+    /// a little way inside every gate and at the town end of each bridge, a waystation beside each road out to a bridge, and
+    /// windmills and barns among the fields. Each is somewhere nobody is sent to stand, off the roads and off the
+    /// ground where battles are drawn up.
+    /// </summary>
+    public static readonly Landmark[] Landmarks = Mark();
+
+    static Landmark[] Mark()
+    {
+        const double degrees = Math.PI / 180;
+        var marks = new List<Landmark>
+        {
+            new("market_hall", Polar(28, 135 * degrees), 315 * degrees, 7, true),
+            // Midway between the two plots of the first ring that lie south-east of the square, its doors to the market.
+            new("chapel", Polar(80, ChapelBearing), ChapelBearing + Math.PI, 9, true),
+            new("watchtower", new(11, Map.RiverNorth - 50), 180 * degrees, 3, true),
+            new("watchtower", new(Map.RiverEast - 50, -11), 90 * degrees, 3, true),
+            new("waystation", new(-22, 965), 0, 8, true),
+            new("waystation", new(1035, -22), 90 * degrees, 8, true),
+            new("windmill", new(-721.6, -506.6), 200 * degrees, 4),
+            new("windmill", new(-892.0, -642.7), 185 * degrees, 4),
+            new("windmill", new(-969.0, -845.8), 215 * degrees, 4),
+        };
+        // Beside each avenue inside its gate, the door toward the road: on the backs between the last two streets,
+        // so that neither the street under the wall nor a house of the last rows is ever in its way.
+        for (int gate = 0; gate < Avenues; gate++)
+        {
+            double a = gate * 2 * Math.PI / Avenues;
+            var inside = Polar(WallRadius - 28, a);
+            marks.Add(new("watchtower", new(inside.X - 10 * Math.Sin(a), inside.Y + 10 * Math.Cos(a)), a - Math.PI / 2, 3, true));
+        }
+        // Barns, each where no one works the field: their doors look every way.
+        (double X, double Y)[] barns =
+        {
+            (-1024.1, -819.8), (-1133.5, -759.8), (-1272.7, -858.5), (-1258.5, -1052.4), (-1082.6, -1203.8), (-821.5, -1152.4), (-688.8, -904.4),
+            (-785.8, -609.4), (-1093.8, -480.7), (-1410.7, -623.4), (-1514.5, -979.1), (-1301.4, -1311.5), (-905.5, -1398.8), (-572.0, -1140.5),
+        };
+        for (int i = 0; i < barns.Length; i++) marks.Add(new("barn", new(barns[i].X, barns[i].Y), i * 2.4, 6));
+        return marks.ToArray();
+    }
+
+    /// <summary>The bearing from the market of the chapel: between the twenty-first and twenty-second plots, the pair south-east of the square.</summary>
+    static double ChapelBearing => (Angle(Plots[20].At) + Angle(Plots[21].At)) / 2;
+
+    /// <summary>The landmark a spot is on or beside, if it is within that landmark's reach and so much more.</summary>
+    public static Landmark? LandmarkAt(Point p, double more = 0)
+    {
+        foreach (var mark in Landmarks)
+        {
+            double dx = mark.At.X - p.X, dy = mark.At.Y - p.Y, within = mark.Reach + more;
+            if (dx * dx + dy * dy < within * within) return mark;
+        }
+        return null;
+    }
 
     static Plot[] Lay(int count)
     {

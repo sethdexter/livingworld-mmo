@@ -32,14 +32,15 @@ public readonly struct Wonk
     /// <summary>Where a point of the straight building ends up. The origin is the middle of the footprint, on the ground.</summary>
     public Vector3 Bend(Vector3 p)
     {
-        float swell = _flare * Smooth(p.Y - 2.5f) * _slim + 0.012f * p.Y;
+        float h = MathF.Min(p.Y, 6);        // above two storeys nothing gets any more crooked: a tower is tall enough already
+        float swell = _flare * Smooth(p.Y - 2.5f) * _slim + 0.012f * h;
         float x = p.X * (1 + swell), z = p.Z * (1 + swell);
         float a = _twist * p.Y * _slim, c = MathF.Cos(a), s = MathF.Sin(a);
         float qx = x * c + z * s, qz = -x * s + z * c;
-        float k = p.Y * (1 + 0.08f * p.Y);      // the lean grows faster higher up
+        float k = p.Y * (1 + 0.08f * h);        // the lean grows faster higher up
         qx += _leanX * k + 0.09f * MathF.Sin(0.9f * p.Y + _phase0) * MathF.Min(p.Y, 1);
         qz += _leanZ * k + 0.09f * MathF.Sin(1.1f * p.Y + _phase1) * MathF.Min(p.Y, 1);
-        float y = p.Y + 0.035f * p.Y * MathF.Sin(0.8f * p.X + 0.6f * p.Z + _phase2);       // floors are not level
+        float y = p.Y + 0.035f * h * MathF.Sin(0.8f * p.X + 0.6f * p.Z + _phase2);         // floors are not level
         y -= _sag * Smooth((p.Y - _roofY) / 1.2f) * MathF.Cos(MathF.PI * p.X / (2 * _halfX + 1.6f));   // the ridge sags in the middle
         return new Vector3(qx, y, qz);
     }

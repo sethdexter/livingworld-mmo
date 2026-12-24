@@ -23,7 +23,7 @@ public enum Fit
 }
 
 /// <summary>What a piece is to its building. Decides how high it sits and what it cannot share a place with.</summary>
-public enum Role { Floor, Wall, Beam, Post, Stairs, Roof, Ridge, Gable, Chimney, Thing, Ledge }
+public enum Role { Floor, Wall, Beam, Post, Stairs, Roof, Ridge, Gable, Chimney, Thing, Ledge, Brace, Ladder }
 
 /// <summary>
 /// Where two roofs meet at a right angle. A hip is the outer corner: it falls away to two sides and is highest at the
@@ -42,7 +42,8 @@ public enum RoofCorner { None, Hip, Valley }
 /// </param>
 /// <param name="Corner">For a roof piece, whether it turns a corner, and which kind.</param>
 /// <param name="Lift">How far above its floor the piece hangs, in metres: a shop sign is out of reach of heads.</param>
-public sealed record BuildPart(string Piece, string Label, string Group, Fit Fit, Role Role, int Planks = 0, int Blocks = 0, float Rise = -1, string? Mirror = null, RoofCorner Corner = RoofCorner.None, float Lift = 0)
+/// <param name="Hole">For a floor, true if it has a hole for the ladder in the cell below to come up through.</param>
+public sealed record BuildPart(string Piece, string Label, string Group, Fit Fit, Role Role, int Planks = 0, int Blocks = 0, float Rise = -1, string? Mirror = null, RoofCorner Corner = RoofCorner.None, float Lift = 0, bool Hole = false)
 {
     /// <summary>How far a roof piece climbs across its cell. Nothing for anything that is not a roof.</summary>
     public float Climbs => Role != Role.Roof ? 0 : Rise >= 0 ? Rise : Lots.RoofRise;
@@ -141,12 +142,16 @@ public sealed class Lots
         new("roof_slate_hip_chamfer", "Slate, cut corner", "Angles", Fit.Diagonal, Role.Roof, Planks: 1, Blocks: 2, Corner: RoofCorner.Hip),
 
         new("floor_plank", "Floor", "Frame", Fit.Cell, Role.Floor, Planks: 3),
+        new("floor_plank_hatch", "Floor with a hatch", "Frame", Fit.Cell, Role.Floor, Planks: 3, Hole: true),
+        new("ladder_plank", "Ladder", "Frame", Fit.Cell, Role.Ladder, Planks: 2),
         new("post_oak", "Corner post", "Frame", Fit.Corner, Role.Post, Planks: 2),
         new("beam_oak", "Beam", "Frame", Fit.Edge, Role.Beam, Planks: 2),
         new("stairs_plank_steep", "Steep stairs", "Frame", Fit.Half, Role.Stairs, Planks: 6),
         new("stairs_plank", "Long stairs", "Frame", Fit.Half, Role.Stairs, Planks: 10),
         new("stairs_outside", "Outside stairs", "Frame", Fit.Corner, Role.Stairs, Planks: 14),
+        new("stairs_outside_r", "Outside stairs, other hand", "Frame", Fit.Corner, Role.Stairs, Planks: 14),
         new("balcony_plank", "Balcony", "Frame", Fit.Edge, Role.Ledge, Planks: 6),
+        new("brace_oak_knee", "Knee braces", "Frame", Fit.Edge, Role.Brace, Planks: 1),
 
         new("roof_thatch_slope", "Thatch", "Thatch", Fit.Cell, Role.Roof, Planks: 2),
         new("roof_thatch_slope_end_l", "Thatch, left end", "Thatch", Fit.Cell, Role.Roof, Planks: 2),
@@ -185,6 +190,8 @@ public sealed class Lots
         new("hedge", "Hedge", "Yard", Fit.Edge, Role.Wall, Planks: 1),
         new("hitching_post", "Hitching rail", "Yard", Fit.Edge, Role.Wall, Planks: 2),
         new("washing_line", "Washing line", "Yard", Fit.Edge, Role.Wall, Planks: 1),
+        new("gravestone", "Gravestone", "Yard", Fit.Loose, Role.Thing, Blocks: 1),
+        new("grave_cross", "Grave cross", "Yard", Fit.Loose, Role.Thing, Planks: 1),
         new("well", "Well", "Street", Fit.Loose, Role.Thing, Blocks: 10, Planks: 2),
         new("lantern_post", "Lantern", "Street", Fit.Loose, Role.Thing, Planks: 2),
         new("signpost", "Signpost", "Street", Fit.Loose, Role.Thing, Planks: 2),
@@ -196,6 +203,10 @@ public sealed class Lots
         new("notice_board", "Notice board", "Street", Fit.Loose, Role.Thing, Planks: 3),
         new("hanging_sign", "Hanging sign", "Street", Fit.Edge, Role.Ledge, Planks: 1, Lift: 2.5f),
 
+        new("partition_timber", "Inside wall", "Indoors", Fit.Edge, Role.Wall, Planks: 3),
+        new("partition_timber_door", "Inside wall, doorway", "Indoors", Fit.Edge, Role.Wall, Planks: 3),
+        new("partition_plank", "Plank wall", "Indoors", Fit.Edge, Role.Wall, Planks: 2),
+        new("fireplace_stone", "Fireplace", "Indoors", Fit.Edge, Role.Ledge, Planks: 1, Blocks: 8),
         new("table", "Table", "Indoors", Fit.Loose, Role.Thing, Planks: 3),
         new("bench", "Bench", "Indoors", Fit.Loose, Role.Thing, Planks: 2),
         new("bed", "Bed", "Indoors", Fit.Loose, Role.Thing, Planks: 4),
@@ -255,6 +266,10 @@ public sealed class Lots
         {
             case Fit.Cell:
                 px = Middle(x); pz = Middle(z);
+                // A ladder and the hatch over it face the same way: whichever goes in second lines up with the
+                // first, and the builder's own turns count on from there.
+                if (part.Role == Role.Ladder && Find(Role.Floor, px, pz, y + Storey - 0.1f, y + Storey + 0.1f, null, null, (p, _) => p.Hole) is { } hatch) turn = (hatch.Turn + turn) % 360;
+                else if (part.Hole && Find(Role.Ladder, px, pz, y - Storey - 0.1f, y - Storey + 0.1f, null) is { } ladder) turn = (ladder.Turn + turn) % 360;
                 break;
             case Fit.Corner:
                 px = Line(x); pz = Line(z);
@@ -278,8 +293,8 @@ public sealed class Lots
                 if (part.Role == Role.Ridge) turn = eastWest ? 0 : 90;
                 else
                 {
-                    if (part.Role is Role.Wall or Role.Ledge && InsideIs(px, y, pz, turn) is { } inside) turn = (inside + 180) % 360;     // a wall's face looks away from the room, and a balcony hangs outside it
-                    if (part.Role is Role.Beam or Role.Ledge && Find(Role.Wall, px, pz, y - 0.1f, y + 0.1f, null) is { } wall) turn = wall.Turn;    // a beam goes on the outside of its wall
+                    if (part.Role is Role.Wall or Role.Ledge or Role.Brace && InsideIs(px, y, pz, turn) is { } inside) turn = (inside + 180) % 360;     // a wall's face looks away from the room, and a balcony hangs outside it
+                    if (part.Role is Role.Beam or Role.Ledge or Role.Brace && Find(Role.Wall, px, pz, y - 0.1f, y + 0.1f, null) is { } wall) turn = wall.Turn;    // a beam goes on the outside of its wall
                     if (turns % 2 == 1) turn = (turn + 180) % 360;
                 }
                 break;
@@ -291,8 +306,8 @@ public sealed class Lots
 
         switch (part.Role)
         {
-            case Role.Beam:
-                y += Storey;        // a beam runs along the top of the wall under it
+            case Role.Beam or Role.Brace:
+                y += Storey;        // a beam runs along the top of the wall under it, and its braces hang from there
                 break;
             case Role.Roof when part.Fit == Fit.Cell && part.Climbs > 0:
                 // A piece one cell further in than another sits higher by what that one climbs, so a deep roof goes up in steps.
@@ -478,7 +493,7 @@ public sealed class Lots
                 bool same = there.Role == aim.Part.Role && aim.Part.Role switch
                 {
                     Role.Thing => true,                     // two loose things on one spot stand in each other, whichever way they are turned
-                    Role.Beam or Role.Ledge => p.Turn == aim.Turn,        // one beam, and one balcony, for each face of a wall
+                    Role.Beam or Role.Ledge or Role.Brace => p.Turn == aim.Turn,        // one beam, one pair of braces and one balcony for each face of a wall
                     _ => true,
                 };
                 if (same) return "Something stands there already.";
@@ -538,7 +553,7 @@ public sealed class Lots
     public static int FloorOf(in Laid piece)
     {
         if (piece.Floor is { } kept) return kept;
-        float y = PartOf(piece.Piece)?.Role == Role.Beam ? piece.Y - Storey : piece.Y;
+        float y = PartOf(piece.Piece)?.Role is Role.Beam or Role.Brace ? piece.Y - Storey : piece.Y;
         return (int)MathF.Floor((y + 0.05f) / Storey);
     }
 
