@@ -32,7 +32,7 @@ public sealed partial class Host : IDisposable
         public readonly Dictionary<long, HashSet<int>> Told = new(); public Frame Sent = new();
         /// <summary>Who they are in the land, and the secret by which they are known again.</summary>
         public required string Secret; public required Dealings Deals;
-        public Standing? Stood; public string? Shown; public double PagedAt, Asks = 10; public readonly Queue<string> Wants = new();
+        public Standing? Stood; public string? Shown; public Thing[] Laid = Array.Empty<Thing>(); public double PagedAt, Asks = 10; public readonly Queue<string> Wants = new();
     }
 
     readonly HostOptions _o; readonly Action<string> _log; readonly NetManager _net; readonly EventBasedNetListener _ears = new();
@@ -90,7 +90,7 @@ public sealed partial class Host : IDisposable
             if (_hasReady) { _now = _ready; _hasReady = false; _part = Math.Min(_part - 1, 0.3); long hour = Protocol.HourOf(_now); foreach (var g in _guests.Values) foreach (long old in g.Told.Keys.Where(h => h < hour).ToList()) g.Told.Remove(old); }
             else _part = 1;
         }
-        foreach (var g in _guests.Values) g.Leave = Math.Min(g.Leave + delta * Protocol.Fastest * 1.1, 12);
+        foreach (var g in _guests.Values) g.Leave = Math.Min(g.Leave + delta * Protocol.Fastest * (1 + (g.Stood?.Swifter ?? 0)) * 1.1, 12);
         See(delta);
         if (_time >= _nearAt + 0.1) { _nearAt = _time; foreach (var g in _guests.Values) SendNear(g); }
         if (_time >= _peopleAt + 0.5) { _peopleAt = _time; foreach (var g in _guests.Values) { TellOfPeople(g, _now, _part); if (_hasReady) TellOfPeople(g, _ready, 0); } }
@@ -177,7 +177,7 @@ public sealed partial class Host : IDisposable
     {
         var near = _guests.Values.Where(o => o != g && Map.Distance(o.At, g.At) <= Protocol.SeesPlayers).OrderBy(o => Map.Distance(o.At, g.At)).Take(40).ToList();
         var w = new NetDataWriter(); w.Put((byte)Tells.Near); w.Put(Protocol.HourOf(_now)); w.Put((float)_part); w.Put((byte)near.Count);
-        foreach (var o in near) { w.Put(o.Id); w.Put((float)o.At.X); w.Put((float)o.At.Y); w.Put(o.Up); w.Put(o.Facing); w.Put((byte)(o.Deals.Doing switch { Busy.Fell => Gait.Fell, Busy.Fish => Gait.Fish, Busy.Hunt => Gait.Hunt, Busy.Gather => Gait.Gather, _ => o.Gait })); }
+        foreach (var o in near) { w.Put(o.Id); w.Put((float)o.At.X); w.Put((float)o.At.Y); w.Put(o.Up); w.Put(o.Facing); w.Put((byte)o.Gait); w.Put((byte)o.Deals.Doing); var along = o.Stood?.Along ?? default; w.Put(along.Led); w.Put(along.Flags); }
         Send(g, w, DeliveryMethod.Sequenced);
     }
 

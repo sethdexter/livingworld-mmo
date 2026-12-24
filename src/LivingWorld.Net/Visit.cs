@@ -24,7 +24,9 @@ public sealed class Visit : IDisposable
     public event Action<Frame>? Turned; public event Action<Point>? Put; public event Action<int, string>? Said;
 
     /// <summary>What the server last said of us: what F does here, our purse, the way to a job; and the page it has open for us, or null.</summary>
-    public Standing Stands { get; private set; } = new("", "", "", default, Busy.None); public Sheet? Page { get; private set; }
+    public Standing Stands { get; private set; } = new("", "", "", default, Busy.None, default, 0); public Sheet? Page { get; private set; }
+    /// <summary>Workshops and heaps of the players' within sight.</summary>
+    public Thing[] Things { get; private set; } = Array.Empty<Thing>();
     /// <summary>The page has changed, or closed; the server has something to tell us.</summary>
     public event Action<Sheet?>? Paged; public event Action<string>? Told;
 
@@ -89,14 +91,15 @@ public sealed class Visit : IDisposable
                 return;
             case Tells.Near:
                 long on = from.GetLong(); double part = from.GetFloat(); int n = from.GetByte(); var all = new Other[n];
-                for (int i = 0; i < n; i++) all[i] = new Other(from.GetInt(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetFloat(), (Gait)from.GetByte());
+                for (int i = 0; i < n; i++) all[i] = new Other(from.GetInt(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetFloat(), (Gait)from.GetByte(), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()));
                 Others = all; Heard++;
                 // Our clock leans toward the server's, and jumps only if it is far out.
                 if (on == _hour) { double off = part - Part; Part = Math.Abs(off) * SecondsPerHour > 1 ? part : Part + off * 0.1; }
                 else if (on > _hour && _hours.ContainsKey(on) && Now != null) { foreach (long old in _hours.Keys.Where(h => h < on).ToList()) { _hours.Remove(old); _people.Remove(old); } _hour = on; Part = part; Turn(_hours[on]); }
                 return;
             case Tells.Put: _puts = from.GetInt(); At = new Point(from.GetFloat(), from.GetFloat()); Put?.Invoke(At); return;
-            case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte()); return;
+            case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat()); return;
+            case Tells.Things: var things = new Thing[from.GetByte()]; for (int i = 0; i < things.Length; i++) things[i] = new((Job)from.GetShort(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetInt(), from.GetInt()); Things = things; return;
             case Tells.Page: Page = Protocol.UnpackPage(from.GetRemainingBytesMemory()); Paged?.Invoke(Page); return;
             case Tells.Word: Told?.Invoke(from.GetString()); return;
             case Tells.Heard: int who = from.GetInt(); Said?.Invoke(who, from.GetString(Protocol.SayAtMost * 2)); return;

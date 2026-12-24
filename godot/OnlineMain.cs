@@ -22,7 +22,7 @@ public partial class OnlineMain : Node3D
     readonly List<(double At, string Text)> _talk = new(); readonly List<Crowd.Extra> _extras = new();
 
     /// <summary>Another player between two hearings: drawn a moment late, so that they glide from where they were to where they are.</summary>
-    sealed class Mate { public Vector3 Shown; public float Facing, Phase; public Gait Gait; public readonly Queue<(double At, Other Is)> Heard = new(); }
+    sealed class Mate { public Vector3 Shown; public float Facing, Phase; public Gait Gait; public Other Is; public Train? Train; public readonly Queue<(double At, Other Is)> Heard = new(); }
     readonly Dictionary<int, Mate> _mates = new(); int _heard = -1;
     const double Late = 0.2;
 
@@ -90,7 +90,7 @@ public partial class OnlineMain : Node3D
         if (!_begun) Begin();
 
         var before = _me.Feet; var wish = _speak.Visible ? Vector3.Zero : Wish(); bool run = !_speak.Visible && Input.IsKeyPressed(Key.Shift);
-        Busying(wish);
+        Busying(wish); _me.Swifter = _visit.Stands.Swifter; _me.Seat = _visit.Stands.Along.Riding ? Saddle : 0;
         if (_visit.Gone == null) _me.Step((float)delta, wish, run);
         if (Protocol.Deep(_visit.Land, _frame, MyPoint) && !Protocol.Deep(_visit.Land, _frame, new Point(before.X, -before.Z))) { _me.GlobalPosition = before; _me.Goal = null; }
         if (_time >= _stoodAt + 1 / 15.0)
@@ -98,7 +98,7 @@ public partial class OnlineMain : Node3D
             float went = new Vector2(_me.Feet.X - before.X, _me.Feet.Z - before.Z).Length() / Mathf.Max((float)delta, 0.001f); _stoodAt = _time;
             _visit.Stand(MyPoint, _me.Feet.Y, _me.Facing, _me.Climbing ? Gait.Climb : went > (Player.WalkSpeed + Player.RunSpeed) / 2 ? Gait.Run : went > 0.5f ? Gait.Walk : Gait.Stand);
         }
-        Mates((float)delta);
+        Mates((float)delta); _train = Follow(_train, (float)delta, _me.Feet, before, _visit.Stands.Along, _me.Facing); LayOut();
 
         _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0); _houses.SetPlayer(_me.Feet);
         double part = Math.Min(_visit.Part, 1); float hour = _frame.Hour + (float)part;
@@ -114,14 +114,14 @@ public partial class OnlineMain : Node3D
     {
         var doing = _visit.Stands.Doing;
         if (doing == Busy.None) { if (_busySince != -1) { _busySince = -1; _me.Rest(); _me.Held = Tool.None; } return; }
-        if (_busySince == -1) { _busySince = _time; _me.Goal = null; _me.Held = doing switch { Busy.Fell => Tool.Axe, Busy.Gather => Tool.None, _ => Tool.Spear }; }
+        if (_busySince == -1) { _busySince = _time; _me.Goal = null; _me.Held = doing switch { Busy.Fell or Busy.Clear => Tool.Axe, Busy.Fish or Busy.Hunt => Tool.Spear, _ => Tool.None }; }
         if (wish != Vector3.Zero || _me.Goal != null) { _busySince = -2; _me.Rest(); _me.Held = Tool.None; }
         if (_busySince >= 0 && At(doing, _time - _busySince) is var (clip, phase) && clip != Clip.Idle) _me.Work(clip, phase); else if (_busySince >= 0) _me.Rest();
     }
     /// <summary>How somebody looks so far into a piece of work: mostly still over the water, with a quick stab now and then.</summary>
     static (Clip Clip, float Phase) At(Busy doing, double gone) => doing switch
     {
-        Busy.Fell => (Clip.Chop, (float)(gone / Labour.StrokeSeconds % 1)), Busy.Gather => (Clip.Fork, (float)(gone / 1.6 % 1)),
+        Busy.Fell => (Clip.Chop, (float)(gone / Labour.StrokeSeconds % 1)), Busy.Clear => (Clip.Chop, (float)(gone / 1.5 % 1)), Busy.Gather or Busy.Till => (Clip.Fork, (float)(gone / 1.6 % 1)), Busy.Mind or Busy.Craft => (Clip.Knead, (float)(gone / 1.5 % 1)),
         _ => gone % 3.2 > 2.4 ? (Clip.Thrust, (float)((gone % 3.2 - 2.4) / 0.8)) : (Clip.Idle, (float)(gone / 4 % 1)),
     };
 
@@ -142,13 +142,34 @@ public partial class OnlineMain : Node3D
         float yaw = _rig.Yaw; return (new Vector3(Mathf.Cos(yaw), 0, -Mathf.Sin(yaw)) * keys.X + new Vector3(-Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)) * keys.Y).Normalized();
     }
 
+    const float Saddle = 0.82f; Train? _train; Thing[]? _laid; readonly Dictionary<int, KitBatch> _gear = new(); readonly List<Train> _heaps = new();
+    /// <summary>The beasts, the horse and the cart that go along with somebody. Nothing is made for those who have none.</summary>
+    Train? Follow(Train? train, float delta, Vector3 feet, Vector3 was, Along a, float facing)
+    {
+        if (train == null) { if (a == default) return null; AddChild(train = new Train()); }
+        train.Go(delta, feet, feet - was, a.Led, a.Cart, a.Horse && !a.ByHorse, a.ByHorse, a.Riding, facing); return train;
+    }
+    /// <summary>The players' workshops, as far as they are built, and their heaps.</summary>
+    void LayOut()
+    {
+        if (_laid == _visit.Things) return; _laid = _visit.Things; foreach (var batch in _gear.Values) batch.Clear(); int heaps = 0;
+        foreach (var t in _laid)
+        {
+            var at = new Vector3(t.X, 0, -t.Y);
+            if (t.Craft == Job.None) { if (heaps == _heaps.Count) { var heap = new Train(); AddChild(heap); _heaps.Add(heap); } _heaps[heaps++].Heap((at, t.Grain, t.Logs)); continue; }
+            int piece = Callings.Of(t.Craft) is { } c ? _houses.Kit.Pieces.FindIndex(p => p.Name == c.Bench) : -1; if (piece < 0) continue;
+            if (!_gear.TryGetValue(piece, out var batch)) _gear[piece] = batch = new KitBatch(this, _houses.Kit.Pieces[piece].Mesh); batch.Put(new Transform3D(Basis.Identity, at), 0.5f, 1, t.Built >= 1 ? Kit.AllBuilt : t.Built, 1);
+        }
+        while (heaps < _heaps.Count) _heaps[heaps++].Heap(null); foreach (var batch in _gear.Values) batch.Upload();
+    }
+
     void Mates(float delta)
     {
         if (_heard != _visit.Heard)
         {
             _heard = _visit.Heard;
-            foreach (int gone in _mates.Keys.Where(id => _visit.Others.All(o => o.Id != id)).ToList()) _mates.Remove(gone);
-            foreach (var o in _visit.Others) { if (!_mates.TryGetValue(o.Id, out var m)) _mates[o.Id] = m = new Mate { Shown = Spot(o), Facing = o.Facing }; m.Heard.Enqueue((_time, o)); }
+            foreach (int gone in _mates.Keys.Where(id => _visit.Others.All(o => o.Id != id)).ToList()) { _mates[gone].Train?.QueueFree(); _mates.Remove(gone); }
+            foreach (var o in _visit.Others) { if (!_mates.TryGetValue(o.Id, out var m)) _mates[o.Id] = m = new Mate { Shown = Spot(o), Facing = o.Facing }; m.Is = o; m.Heard.Enqueue((_time, o)); }
         }
         _extras.Clear();
         foreach (var (id, m) in _mates)
@@ -161,9 +182,10 @@ public partial class OnlineMain : Node3D
             float went = new Vector2(m.Shown.X - was.X, m.Shown.Z - was.Z).Length();
             var clip = m.Gait switch { Gait.Walk => Clip.Walk, Gait.Run => Clip.Run, Gait.Climb => Clip.Climb, _ => Clip.Idle };
             m.Phase = (m.Phase + (clip switch { Clip.Walk => went / Crowd.WalkStride, Clip.Run => went / Crowd.RunStride, Clip.Climb => Math.Abs(m.Shown.Y - was.Y) / Player.ClimbStride, _ => delta / 4 })) % 1;
-            if (m.Gait is Gait.Fell or Gait.Fish or Gait.Hunt or Gait.Gather) (clip, m.Phase) = At(m.Gait switch { Gait.Fell => Busy.Fell, Gait.Gather => Busy.Gather, _ => Busy.Fish }, _time);
+            if (m.Is.Doing != Busy.None) (clip, m.Phase) = At(m.Is.Doing, _time); else if (m.Is.Along.Riding && clip is Clip.Walk or Clip.Run) clip = Clip.Idle;
+            m.Train = Follow(m.Train, delta, m.Shown, was, m.Is.Along, m.Facing);
             // Numbers for players are kept clear of those of the land's own people, which decide how somebody looks.
-            _extras.Add(new Crowd.Extra(1_000_000 + id, Look.Commoner, Job.None, m.Shown, m.Facing, clip, m.Phase));
+            _extras.Add(new Crowd.Extra(1_000_000 + id, Look.Commoner, Job.None, m.Shown + new Vector3(0, m.Is.Along.Riding ? Saddle : 0, 0), m.Facing, clip, m.Phase));
         }
         static Vector3 Spot(Other o) => new(o.X, o.Up, -o.Y);
     }
@@ -186,7 +208,7 @@ public partial class OnlineMain : Node3D
         {
             if (key.Keycode is Key.Enter or Key.KpEnter && !_speak.Visible) { _speak.Visible = true; _speak.GrabFocus(); GetViewport().SetInputAsHandled(); }
             else if (key.Keycode == Key.Escape) { if (_speak.Visible) { _speak.Visible = false; _speak.ReleaseFocus(); } else _visit.Do("close"); }
-            else if (key.Keycode == Key.F) _visit.Do("use"); else if (key.Keycode == Key.J) _visit.Do("mine"); else if (key.Keycode == Key.H) _visit.Do("hunt"); else if (key.Keycode == Key.C) _visit.Do("gather");
+            else if (key.Keycode == Key.F) _visit.Do("use"); else if (key.Keycode == Key.J) _visit.Do("mine"); else if (key.Keycode == Key.H) _visit.Do("hunt"); else if (key.Keycode == Key.C) _visit.Do("gather"); else if (key.Keycode == Key.L) _visit.Do("land"); else if (key.Keycode == Key.K) _visit.Do("shop"); else if (key.Keycode == Key.X) _visit.Do("horse");
             else if (key.Keycode == Key.F11) DisplayServer.WindowSetMode(DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
         }
     }
@@ -235,6 +257,10 @@ public partial class OnlineMain : Node3D
         if (_visit.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == "jobs")) == true) { _visit.Do("jobs"); await wait(0.7); }
         await snap("4-page"); var job = _visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Can && k.Id.StartsWith("take:")); if (job is { Id: not null } j) { _visit.Do(j.Id); await wait(1); }
         await snap("5-taken"); GD.Print($"online: well {from:0} m off, now {Map.Distance(well, MyPoint):0}, prompt '{prompt}', page '{_visit.Page?.Title}', pressed '{job?.Id}', told '{string.Join(" / ", _told)}', way '{_visit.Stands.Way}', purse '{_visit.Stands.Purse}'");
-        _visit.Do("mine"); await wait(0.7); await snap("6-you"); _visit.Do("close"); await wait(0.5);
+        _visit.Do("mine"); await wait(0.7); await snap("6-you"); _visit.Do("land"); await wait(0.7); await snap("7-land"); _visit.Do("shop"); await wait(0.7);
+        // Farther and farther from the well, until there is room to begin a workshop.
+        for (int i = 0; i < 8 && _visit.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id.StartsWith("beginshop:"))) != true; i++) { double a = i * 2.4 + _visit.Me, r = 14 + i * 3; foreach (var p in Round(MyPoint, new(well.X + r * Math.Cos(a), well.Y + r * Math.Sin(a)))) { _me.Goal = Main.V(p); for (int k = 0; k < 20 && Map.Distance(p, MyPoint) > 0.6 && _me.Goal != null; k++) await wait(0.05); } await wait(1.1); }
+        if (_visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Can && k.Id.StartsWith("beginshop:")) is { Id: not null } begin) _visit.Do(begin.Id); await wait(1.5); await snap("8-workshop"); _visit.Do("close"); _visit.Do("use"); await wait(1.5); await snap("9-at-it");
+        GD.Print($"online: things in sight {_visit.Things.Length}, busy {_visit.Stands.Doing}, prompt '{_visit.Stands.Prompt}', told '{string.Join(" / ", _told)}'");
     }
 }

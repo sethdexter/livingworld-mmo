@@ -52,17 +52,30 @@ public sealed partial class Host
         try
         {
             if (look) _seenAt = _time;
+            if (_time >= _thingsAt + 1) { _thingsAt = _time; LayOut(); }
             foreach (var g in _guests.Values)
             {
                 var d = g.Deals; d.At = g.At; d.Now = _now; d.Part = _part; bool did = g.Wants.Count > 0; if (!did && !look) continue;
                 while (g.Wants.TryDequeue(out var what)) d.Do(what, _time);
                 d.Goes(_time);
                 if (did || d.Reading && _time >= g.PagedAt + 1 || !d.Reading && g.Shown != null) ShowPage(g);
-                var s = d.Stands(); if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); Send(g, w); }
+                var s = d.Stands(); if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); Send(g, w); }
                 if (d.Word() is { } word) { var w = new NetDataWriter(); w.Put((byte)Tells.Word); w.Put(word); Send(g, w); }
             }
         }
         finally { Monitor.Exit(_gate); }
+    }
+    double _thingsAt;
+    /// <summary>Tells everybody of the workshops and heaps within sight, when anything about them has changed.</summary>
+    void LayOut()
+    {
+        var all = Realm.Benches.Select(b => { var c = Callings.Of(b.Job)!; double lies = 0; for (int i = 0; i < c.Kit.Length; i++) lies += b.Gear.In[i] / c.Kit[i].N / c.Kit.Length; return new Thing(b.Job, (float)b.At.X, (float)b.At.Y, b.Gear.Ready ? 1 : (float)Math.Min(0.99, 0.12 + 0.3 * lies + 0.57 * b.Gear.Built / c.KitDays), 0, 0); })
+            .Concat(Realm.Settlers.Select(Realm.HoldingOf).Where(h => h is { Strips.Count: > 0 }).Select(h => new Thing(Job.None, (float)h!.At.X, (float)h.At.Y, 0, h.Has(Ware.Grain), h.Has(Ware.Log))).Where(t => t.Grain + t.Logs > 0)).ToList();
+        foreach (var g in _guests.Values)
+        {
+            var near = all.Where(t => Map.Distance(new(t.X, t.Y), g.At) <= Protocol.SeesPlayers).Take(200).ToArray(); if (near.SequenceEqual(g.Laid)) continue; g.Laid = near;
+            var w = new NetDataWriter(); w.Put((byte)Tells.Things); w.Put((byte)near.Length); foreach (var t in near) { w.Put((short)t.Craft); w.Put(t.X); w.Put(t.Y); w.Put(t.Built); w.Put(t.Grain); w.Put(t.Logs); } Send(g, w);
+        }
     }
     void ShowPage(Guest g)
     {

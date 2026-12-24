@@ -77,6 +77,37 @@ public class SharedDealings
     }
 
     [Fact]
+    public void AStripOfLandHasOneMasterAndASecondPressLetsNothingElseGo()
+    {
+        var t = new Two(); var spots = t.Realm.Fields.Select(x => x.At).Concat(t.Realm.Places.Where(p => p.Living).SelectMany(p => Enumerable.Range(0, 300).Select(i => new Point(p.Centre.X + (80 + i) * Math.Cos(i * 2.4), p.Centre.Y + (80 + i) * Math.Sin(i * 2.4))))); Knob? take = null;
+        Knob? Take(Dealings d) { t.Do(d, "close"); return Find(t.Do(d, "land"), k => k.Can && k.Id.StartsWith("ground:")); }
+        foreach (var at in spots) { t.A.At = t.B.At = at; if ((take = Take(t.A)) != null && Find(t.Do(t.B, "land"), k => k.Can && k.Id == take.Value.Id) != null) break; t.Do(t.B, "close"); take = null; }
+        Assert.NotNull(take); long all = t.Coins; t.Do(t.A, take!.Value.Id); t.Do(t.B, take.Value.Id); var h = t.Realm.HoldingOf(t.A.Me)!; Assert.Single(h.Strips); Assert.DoesNotContain(h.Strips[0], t.Realm.HoldingOf(t.B.Me)?.Strips ?? Array.Empty<Croft>()); Assert.Equal(all, t.Coins);
+        // One more for the first of them, close by, and then both presses on "Let it go" for the same one.
+        for (int i = 0; i < 400 && h.Strips.Count < 2; i++) { t.A.At = new(h.At.X + i * 0.5 * Math.Cos(i * 2.4), h.At.Y + i * 0.5 * Math.Sin(i * 2.4)); if (Take(t.A) is { } more) t.Do(t.A, more.Id); }
+        Assert.Equal(2, h.Strips.Count); var go = Find(t.A.Write(), k => k.Id.StartsWith("leaveland:"))!.Value; t.Do(t.A, go.Id); t.Do(t.A, go.Id); Assert.Single(h.Strips);
+    }
+
+    [Fact]
+    public void WhateverIsPressedNothingBreaksAndNoCoinIsLost()
+    {
+        var t = new Two(); var dice = new Random(4); var pressed = new HashSet<string>(); var places = t.Realm.Places.Where(p => p.Living).ToList();
+        foreach (var d in new[] { t.A, t.B }) { d.Me.Take(Ware.Plank, 20); d.Me.Take(Ware.Tool, 3); d.Me.Take(Ware.Grain, 20); d.Me.Take(Ware.Stone, 5); }
+        for (int hour = 0; hour < 24 * 30; hour++)
+        {
+            long all = Whole(); var p = places[hour / 72 % places.Count]; var spots = p.Families.Select(i => t.Realm.Families[i]).Where(f => !f.Gone && Realm.Roofed(f)).Select(f => f.Home!.Pitch.Door).Concat(t.Realm.Fields.Select(x => x.At).Where(a => Map.Distance(a, p.Centre) < 700)).Concat(p.Works.Select(w => w.Place.At)).Append(p.Centre).ToList();
+            foreach (var d in new[] { t.A, t.B })
+            {
+                if (dice.Next(3) == 0) d.At = spots[dice.Next(spots.Count)]; t.Do(d, new[] { "close", "use", "mine", "land", "shop", "hunt", "gather", "horse" }[dice.Next(8)]); t.Wait(d, 8);
+                for (int i = 0; i < 4 && d.Write() is { } page; i++) { var all2 = page.Lines.SelectMany(l => l.Knobs).Where(k => k.Can).ToList(); if (all2.Count == 0) break; var k = all2[dice.Next(all2.Count)]; pressed.Add(k.Id.Split(':')[0]); t.Do(d, k.Id); t.Wait(d, 8); _ = d.Stands(); d.Word(); }
+            }
+            Assert.True(all == Whole(), $"{all - Whole()} coins gone in hour {hour}, after {string.Join(" ", pressed)}"); t.Turn();
+        }
+        Assert.True(pressed.Count >= 25, string.Join(" ", pressed)); Console.WriteLine("pressed: " + string.Join(" ", pressed.Order()));
+        long Whole() => t.Realm.CountCoins();
+    }
+
+    [Fact]
     public void APlayerComesBackAsWhoTheyWereWithWhatTheyHad()
     {
         string file = Path.Combine(Path.GetTempPath(), $"back-{Guid.NewGuid():N}.land"), secret = Visit.NewSecret(); Point left;

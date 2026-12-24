@@ -51,8 +51,9 @@ public class SharedLand
     {
         using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };
         Assert.True(Until(host, both, () => a.Now != null && b.Now != null && a.Others.Length == 1 && b.Others.Length == 1, 40));
-        var from = a.At; var to = new Point(from.X + 3, from.Y); string? heard = null; b.Said += (who, text) => heard = $"{who}:{text}"; var t = System.Diagnostics.Stopwatch.StartNew();
-        Assert.True(Until(host, both, () => { double d = Math.Min(3, t.Elapsed.TotalSeconds * 4); a.Stand(new(from.X + d, from.Y), 0, 1, Gait.Walk); return Math.Abs(b.Others[0].X - to.X) < 0.01; }));
+        // They may have arrived out of earshot of each other, so one walks up to the other.
+        var from = a.At; var to = b.At; double all = Map.Distance(from, to); string? heard = null; b.Said += (who, text) => heard = $"{who}:{text}"; var t = System.Diagnostics.Stopwatch.StartNew();
+        Assert.True(Until(host, both, () => { a.Stand(Map.Between(from, to, Math.Min(1, t.Elapsed.TotalSeconds * 5 / Math.Max(all, 0.1))), 0, 1, Gait.Run); return Map.Distance(new(b.Others[0].X, b.Others[0].Y), to) < 0.01; }));
         Assert.Equal(a.Me, b.Others[0].Id); a.Say("Well met."); Assert.True(Until(host, both, () => heard != null)); Assert.Equal($"{a.Me}:Well met.", heard);
         a.Dispose(); Assert.True(Until(host, new[] { b }, () => b.Others.Length == 0));
     }
@@ -66,6 +67,18 @@ public class SharedLand
         Assert.True(Map.Distance(new(b.Others[0].X, b.Others[0].Y), home) < 0.01);
         // And after being put back they can walk on.
         Assert.True(Until(host, both, () => { a.Stand(new(home.X + 1, home.Y), 0, 0, Gait.Walk); return Math.Abs(b.Others[0].X - home.X - 1) < 0.01; }));
+    }
+
+    [Fact]
+    public void ARiderIsSeenToRideAndMayGoAsFastAsTheHorse()
+    {
+        using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };
+        Assert.True(Until(host, both, () => a.Now != null && b.Others.Length == 1 && a.Stands.Purse != "", 40)); var me = host.Realm.Settlers[a.Me - 1]; void Is(string what, object to) => typeof(Settler).GetProperty(what)!.SetValue(me, to); Is("HasHorse", true); Is("HorseFed", 1.0);
+        // Out from between the houses first: nobody rides at somebody's door.
+        var from = a.At; double far = 0; var t = System.Diagnostics.Stopwatch.StartNew(); double last = 0; a.Do("horse");
+        Assert.True(Until(host, both, () => { if (!a.Stands.Along.Riding) { a.Do("horse"); far = Math.Min(60, t.Elapsed.TotalSeconds * 5); a.Stand(new(from.X, from.Y + far), 0, 0, Gait.Run); return false; } return b.Others[0].Along.Riding && a.Stands.Swifter > 0.9; }));
+        double start = far; t.Restart(); int puts = host.PutBack;
+        Assert.True(Until(host, both, () => { double now = t.Elapsed.TotalSeconds; far = Math.Min(start + 60, start + now * 13); if (now > last + 0.05) { last = now; a.Stand(new(from.X, from.Y + far), 0, 0, Gait.Run); } return far >= start + 60 && Math.Abs(b.Others[0].Y - from.Y - far) < 0.1; })); Assert.Equal(puts, host.PutBack);
     }
 
     [Fact]
