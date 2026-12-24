@@ -102,6 +102,11 @@ public sealed class Frame
     public Work[] Works = Array.Empty<Work>();
     public Field[] Fields = Array.Empty<Field>();
     public Counter[] Counters = Array.Empty<Counter>();
+    /// <summary>Palisades, run by run, and the gates in them. The same arrays until one is begun or gets further.</summary>
+    public WallRun[] Wall = Array.Empty<WallRun>(); public Gate[] Gates = Array.Empty<Gate>();
+    public Camp[] Camps = Array.Empty<Camp>();
+    /// <summary>Fights in this hour. Whoever is in one has <see cref="Walker.Fights"/> set.</summary>
+    public Fight[] Fights = Array.Empty<Fight>();
     /// <summary>What each <see cref="Ware"/> goes for in the largest market.</summary>
     public double[] WarePrices = Array.Empty<double>();
 }

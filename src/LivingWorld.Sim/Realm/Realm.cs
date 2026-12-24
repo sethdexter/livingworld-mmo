@@ -8,6 +8,8 @@ public sealed class RealmOptions
     public double Apart = 5000;
     /// <summary>How many of the first families at each place have a house up already.</summary>
     public int FirstHouses = 2;
+    /// <summary>Whether there are trolls, and how many come first.</summary>
+    public bool Trolls = true; public int FirstTrolls = 22;
 }
 
 /// <summary>
@@ -47,10 +49,12 @@ public sealed partial class Realm
             int up = 0; foreach (int id in s.Families) if (up < options.FirstHouses && BeginHome(Families[id], s)) { var h = Families[id].Home!; h.Design = h.Design; h.Stage = House.Finished; up++; }
             Tell("founding", $"{n} families have stopped at {s.Name}. {(up == 0 ? "All" : "All but " + up)} of them live in tents.");
         }
+        if (options.Trolls) SettleClan(null, null, options.FirstTrolls);
         CountPeople();
     }
 
-    void Tell(string kind, string text) => Events.Add(new WorldEvent(Day, 8, kind, text));
+    /// <summary>News goes round at some hour of the day, or when the thing has happened.</summary>
+    void Tell(string kind, string text, int hour = -1) => Events.Add(new WorldEvent(Day, hour >= 0 ? hour : 7 + Events.Count * 5 % 11, kind, text));
     static double Own(int a, int b, int c = 0) => World.Own(a, b, c);
     public Soul? Head(Family f) => f.Members.Count == 0 ? null : f.Members.Select(i => Souls[i]).OrderBy(p => p.BornDay).First();
     public string NameOf(Family f) => Head(f)?.Name.Split(' ')[^1] ?? "nobody";
@@ -175,7 +179,7 @@ public sealed partial class Realm
         foreach (var f in Families) { People += f.Members.Count; Places[f.Place].People += f.Members.Count; }
     }
 
-    public long CountCoins() => Families.Sum(f => f.Coins) + Places.Sum(s => s.Treasury);
+    public long CountCoins() => Families.Sum(f => f.Coins) + Places.Sum(s => s.Treasury) + Clans.Sum(c => c.Coins);
 
     // ---- a day ----
 
@@ -189,6 +193,7 @@ public sealed partial class Realm
         foreach (var f in Families) if (!f.Gone) Work(f);
         foreach (var f in Families) if (f.Trip != null) Travel(f);
         foreach (var m in Markets) Trade(m);
+        Trolls();
         foreach (var f in Families) if (!f.Gone) Evening(f);
         foreach (var s in Places) if (s.Living) Affairs(s);
         Lives();

@@ -48,12 +48,12 @@ public sealed partial class Realm
         Market? to = null; double best = 60; double far = 0;
         foreach (var (m, d) in Known(s))
         {
-            double gain = (Load(s.Market, m, f.Coins, null) + Load(m, s.Market, f.Coins + 3000, null)) / (3 + 2 * Math.Ceiling(d / CartDay)) * (0.8 + 0.4 * Own(p.Seed, m.Id, Day / 20));
+            double gain = (1 - Peril(s.Id, m.Seat)) * (Load(s.Market, m, f.Coins, null) + Load(m, s.Market, f.Coins + 3000, null)) / (3 + 2 * Math.Ceiling(d / CartDay)) * (0.8 + 0.4 * Own(p.Seed, m.Id, Day / 20));
             if (gain > best) { best = gain; to = m; far = d; }
         }
         p.Doing = Doing.Work; p.Acting = Job.Merchant; p.At = HomeOf(f); Learn(p, Job.Merchant);
         if (to == null) return f.Stock.Where((q, w) => q * s.Market.Price[w] > 300 && w > (int)Ware.Cheese).Any();        // minding the shop
-        var way = Over.Way(s.Centre, Places[to.Seat].Centre); if (way.Path == null) return true;
+        var way = Road(s, Places[to.Seat]); if (way.Path == null) return true;
         var trip = f.Trip = new Journey { Who = p.Id, From = s.Id, To = to.Seat, Path = way.Path, Metres = way.Metres }; Load(s.Market, to, (long)(f.Coins * 0.8), trip.Means);
         return true;
     }
@@ -71,9 +71,10 @@ public sealed partial class Realm
         if (t.Stays > 0) { t.Stays--; return; }
         if (t.Stays == 0 && !t.Homeward)
         {
-            t.Homeward = true; t.Stays = -1; t.Gone = t.Before = 0; var back = Over.Way(Places[t.To].Centre, Places[t.From].Centre); if (back.Path == null) back = (Enumerable.Reverse(t.Path).ToList(), t.Metres); t.Path = back.Path!; t.Metres = back.Metres;
+            t.Homeward = true; t.Stays = -1; t.Gone = t.Before = 0; var back = Road(Places[t.To], Places[t.From]); if (back.Path == null) back = (Enumerable.Reverse(t.Path).ToList(), t.Metres); t.Path = back.Path!; t.Metres = back.Metres;
         }
         double day = CartDay * (Season == 3 ? 0.75 : 1) * (0.85 + 0.3 * p.Nature.Brisk); t.Gone = Math.Min(t.Metres, t.Gone + day); f.Went = (t.Who, t.Path, t.Before, t.Gone);
+        Waylaid(f, t); if (f.Trip == null) return;
         if (t.Gone >= t.Metres)
         {
             Tread.Walk(t.Path, 0.12f); Wade(t.Path);
@@ -105,11 +106,14 @@ public sealed partial class Realm
             if (nights < 9) continue;
             var f = Families.Where(x => !x.Gone && x.Trip == null && x.Coins > 14_000 && Map.Distance(Places[x.Place].Centre, at) < 9000).OrderByDescending(x => Head(x)!.Nature.Restless + 0.5 * Own(x.Id, Day, 61)).FirstOrDefault();
             if (f == null || SiteNear(at, Haunt.Round) is not { } site || Places.Any(o => o.Living && Map.Distance(o.Centre, site) < 900)) continue;
-            var from = Places[f.Place]; var s = Found(site, Places.Where(o => o.Living && o.Market.Seat == o.Id).OrderBy(o => Map.Distance(o.Centre, site)).First());
-            Move(f, from, s); if (Build(s, "waystation", f.Id, null)) { var host = Head(f)!; host.Calling = host.Spare = Job.Innkeeper; host.SinceDay = Day; host.ThinkDay = Day + 400; }
+            var from = Places[f.Place]; var s = Deserted(at, 2000) ?? Found(site, Places.Where(o => o.Living && o.Market.Seat == o.Id).OrderBy(o => Map.Distance(o.Centre, site)).First());
+            Move(f, from, s); var stands = s.Works.Find(w => w.Plan == "waystation"); if (stands != null) stands.Owner = f.Id; if (stands != null || Build(s, "waystation", f.Id, null)) { var host = Head(f)!; host.Calling = host.Spare = Job.Innkeeper; host.SinceDay = Day; host.ThinkDay = Day + 400; }
             Tell("inn", $"{Head(f)!.Name} means to keep an inn on the road at {s.Name}, where travellers have been sleeping under their carts."); _camps.RemoveAt(i);
         }
     }
+
+    /// <summary>A place near by that nobody lives in any more. Its walls and wells still stand.</summary>
+    Settlement? Deserted(Point at, double near) => Places.Where(o => !o.Living && Map.Distance(o.Centre, at) < near).OrderBy(o => Map.Distance(o.Centre, at)).FirstOrDefault();
 
     /// <summary>At a market away from home: buys what will sell back there.</summary>
     void LoadUp(Family f, Journey t, Market m)
@@ -164,6 +168,13 @@ public sealed partial class Realm
             foreach (var w in Works) if (w.Plan == "bridge" && w.Done && !Over.Bridged(Land.At(w.Place.At))) { Over.Bridge(Land.Round(w.Place.At, 45).Where(c => Land.Kind[c] is Terrain.River or Terrain.Brook && Math.Abs((Land.Middle(c).X - w.Place.At.X) * -Math.Sin(w.Place.Facing) + (Land.Middle(c).Y - w.Place.At.Y) * Math.Cos(w.Place.Facing)) < 16).ToList()); }
         }
         if (Day % 30 == 29) { Over.Weigh(); WaysideInns(); Enterprise(); Regrow(); }
+    }
+
+    /// <summary>The way a cart takes from the square of one place to the square of another: out by the lanes, over the land, and in by the lanes.</summary>
+    (List<Point>? Path, double Metres) Road(Settlement a, Settlement b)
+    {
+        var (over, metres) = Over.Way(a.Centre, b.Centre); if (over == null) return (null, 0);
+        var mid = TownPlan.Along(over, metres / 2); var path = Way(a.Centre, mid, a); path.RemoveAt(path.Count - 1); path.AddRange(Way(mid, b.Centre, b)); return (path, TownPlan.Length(path));
     }
 
     /// <summary>The way from one spot to another, by the lanes of whatever settlement is nearest to the start, or to the end if the start is in open country.</summary>

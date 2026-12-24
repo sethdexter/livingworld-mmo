@@ -35,7 +35,7 @@ public sealed partial class Realm
         const int Month = 30; int n = Souls.Count;
         for (int id = Day % Month; id < n; id += Month)
         {
-            var p = Souls[id]; if (!p.Alive) continue;
+            var p = Souls[id]; if (!p.Alive || p.Clan >= 0) continue;
             int age = p.Years(Day); var f = Families[p.Family]; double per = Month / (double)World.DaysPerYear;
             double yearly = age < 1 ? 0.07 : age < 5 ? 0.02 : 0.004 + 0.00004 * Math.Exp(0.105 * age);
             if (_rng.Chance(yearly * per * (1.6 - 0.6 * p.Health))) { Die(p, age < 2 ? "in the cradle" : age > 60 ? "of old age" : "after an accident"); continue; }
@@ -156,6 +156,7 @@ public sealed partial class Realm
 
     void Reconsider(Soul p, Family f, Settlement s)
     {
+        if (p.Calling == Job.Guard) return;        // until the town lets them go
         p.ThinkDay = Day + (p.Calling == Job.None ? 4 : 12 + _rng.Next(20));
         double best = 40, spare = 40; Job first = Job.None, second = Job.None, simple = Job.None; double now = 0, plain = 30;
         foreach (var c in Callings.All)
@@ -204,7 +205,7 @@ public sealed partial class Realm
                 if (there == null)
                 {
                     if (SiteNear(at, c.Site) is not { } site || Places.Any(o => o.Living && Map.Distance(o.Centre, site) < 700)) continue;
-                    there = Found(site, Places[s.Market.Seat]);
+                    there = Deserted(site, 700) ?? Found(site, Places[s.Market.Seat]);
                     Tell("founding", $"{head.Name} leaves {s.Name} to live by the {c.Site switch { Haunt.Mine => "mine", Haunt.Quarry => "quarry", Haunt.Woods => "woods", Haunt.Water => "water", _ => "fields" }}, and calls the place {there.Name}.");
                 }
                 Move(f, s, there); return;
@@ -253,7 +254,8 @@ public sealed partial class Realm
         {
             Arrive(s, 25); Family f = Families[^1]; var road = RoadIn(s); f.CameBy = road; if (road != null) Tread.Walk(road, 0.12f);
         }
-        if ((Day + s.Id) % 10 == 0) { Together(s); Alms(s); }
+        if ((Day + s.Id) % 10 == 0) { Together(s); Alms(s); MarchOut(s); }
+        Guard(s);
         if (s.Parent >= 0 && s.Market.Seat != s.Id && s.People >= 70 && Day % 30 == 0)
         {
             var old = s.Market; var m = new Market { Id = Markets.Count, Seat = s.Id }; Markets.Add(m); Array.Copy(old.Price, m.Price, m.Price.Length); s.Market = m;
@@ -277,6 +279,8 @@ public sealed partial class Realm
         // Whatever would do most good for its cost, once a good part of the cost is in the chest.
         string? best = null; double most = 1; Point? where = null; double turn = 0;
         void Think(string plan, double good) { if (s.Works.Any(w => w.Plan == plan)) return; double cost = CostOf(plan, m); if (s.Treasury < cost * 0.45) return; if (good / cost > most) { most = good / cost; best = plan; } }
+        if (s.Dread > 0.15 && s.People > 45) Think("watchtower", s.Dread * s.People * 350);
+        if (s.Dread > 0.3 && s.People > 60 && s.Treasury > 800 && (s.Wall == null || s.Wall.Whole && Day - s.Wall.Works.Begun > 5 * World.DaysPerYear && s.Streets.Built.Count > s.Wall.Inside * 1.6) && Enclose(s)) return;
         double sales = m.Sold.Select((q, w) => q * m.Price[w]).Sum();
         Think("market_hall", sales * 5); Think("chapel", (m.Sold[(int)Ware.Blessing] + m.Unmet[(int)Ware.Blessing]) * m.Price[(int)Ware.Blessing] * 180);
         foreach (var (c, times) in _waded.OrderByDescending(x => x.Value).Take(1))
@@ -298,9 +302,20 @@ public sealed partial class Realm
         if (s.Streets.Look(ref _rng, Nature.Middling, Array.Empty<Point>(), null, Math.Max(2, wide), d, owner < 0, cares) is not { } pitch) return false;
         TakeGround(pitch, s); Start(s, plan, owner, new Plot(pitch.Middle, pitch.Place.Facing, 0)); return true;
     }
+    /// <summary>A palisade, begun with stakes and string. Everybody brings logs and lends a hand, and the chest pays for the rest.</summary>
+    bool Enclose(Settlement s)
+    {
+        if (Rampart.Around(s, Land, Tread) is not { } wall) return false;
+        var old = s.Wall; double metres = wall.Metres; wall.Works = Start(s, "wall", -1, new Plot(s.Centre, 0, 0)); var w = wall.Works; w.NeedPlanks = metres * 1.4; w.NeedDays = metres / 5; w.Pieces = wall.Runs.Count;
+        if (old != null) { w.Planks = Math.Min(w.NeedPlanks * 0.5, old.Works.NeedPlanks * 0.6); s.Works.Remove(old.Works); Works.Remove(old.Works); }
+        foreach (var x in Fields.Where(x => wall.Runs.Any(r => Map.Distance(r.A, x.At) < 20)).ToList()) { long pay = Math.Min(s.Treasury, 500); s.Treasury -= pay; if (x.Family >= 0) Families[x.Family].Coins += pay; GiveUp(x); }
+        s.Wall = wall; s.Streets.Enclose(wall.Runs);
+        Tell("wall", old == null ? $"{s.Name} begins a wall, for fear of trolls." : $"{s.Name} has outgrown its wall and begins another."); return true;
+    }
+    int _works;
     Structure Start(Settlement s, string plan, int owner, Plot place)
     {
-        var p = Structure.Plans[plan]; var w = new Structure { Id = Works.Count, Settlement = s.Id, Owner = owner, Plan = plan, Place = place, Pieces = p.Pieces, NeedPlanks = p.Planks, NeedStone = p.Stone, NeedDays = p.Days };
+        var p = Structure.Plans[plan]; var w = new Structure { Id = _works++, Begun = Day, Settlement = s.Id, Owner = owner, Plan = plan, Place = place, Pieces = p.Pieces, NeedPlanks = p.Planks, NeedStone = p.Stone, NeedDays = p.Days };
         if (plan == "well") { w.Planks = p.Planks; w.Stone = p.Stone; }        // sticks and field stones
         Works.Add(w); s.Works.Add(w); return w;
     }

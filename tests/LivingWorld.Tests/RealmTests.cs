@@ -130,3 +130,61 @@ public class RealmTests : IClassFixture<GrownRealm>
         foreach (var p in _grown.Souls.Where(p => p.Alive).Take(60)) { var (name, line, facts) = frames.Describe(p.Id); Assert.Equal(p.Name, name); Assert.NotEmpty(line); Assert.True(facts.Length >= 3); }
     }
 }
+
+/// <summary>A land with trolls in it, grown for eight years.</summary>
+public sealed class HauntedRealm { public readonly Realm Realm = new(new RealmOptions { Seed = 2 }); public HauntedRealm() => Realm.RunDays(8 * World.DaysPerYear); }
+
+public class TrollsOfTheRealm : IClassFixture<HauntedRealm>
+{
+    readonly Realm _r;
+    public TrollsOfTheRealm(HauntedRealm h) => _r = h.Realm;
+
+    [Fact]
+    public void TheyRaidAndRobAndPeopleAnswerWithGuardsAndWalls()
+    {
+        Assert.NotEmpty(_r.Fights); Assert.Contains(_r.Events, e => e.Kind == "raid"); Assert.Contains(_r.Souls, p => p.Alive && p.Calling == Job.Guard);
+        Assert.Contains(_r.Places, s => s.Wall is { Whole: true }); Assert.True(_r.People > 120, $"{_r.People} people are left"); Assert.Equal(_r.CoinsBrought, _r.CountCoins());
+    }
+
+    [Fact]
+    public void EveryDoorInsideAWallCanBeReachedThroughAGate()
+    {
+        foreach (var s in _r.Places.Where(s => s.Wall != null))
+        {
+            var wall = s.Wall!; Assert.NotEmpty(wall.Gates);
+            var outside = new Point(s.Centre.X, s.Centre.Y); foreach (var p in s.Streets.Built.Take(12))
+            {
+                var g = wall.Gates[0]; var beyond = new Point(g.At.X + 12 * Math.Cos(g.Facing), g.At.Y + 12 * Math.Sin(g.Facing)); if (!s.Streets.Open(beyond)) continue;
+                var way = s.Streets.Way(beyond, p.Place.At);
+                for (int i = 1; i < way.Count; i++) foreach (var (a, b) in wall.Runs) Assert.False(Cross(way[i - 1], way[i], a, b), $"{s.Name}: somebody walks through the wall");
+            }
+        }
+        static bool Cross(Point a, Point b, Point c, Point d) { double S(Point p, Point q, Point r) => (q.X - p.X) * (r.Y - p.Y) - (q.Y - p.Y) * (r.X - p.X); return S(a, b, c) * S(a, b, d) < -1e-9 && S(c, d, a) * S(c, d, b) < -1e-9; }
+    }
+
+    [Fact]
+    public void AFightIsSeenFromTheMarchToTheFallen()
+    {
+        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 2 })); int had = 0;
+        frames.Skip(24 * 900, r => r.Day > 60 && r.Fights.Count > had && (had = r.Fights.Count) > 0);      // the first strike: they will be back
+        bool seen = false;
+        for (int day = 0; day < 260 && !seen; day++)
+        {
+            for (int h = 0; h < 24; h++)
+            {
+                var f = frames.Next(); if (f.Fights.Length == 0) continue; var x = f.Fights[0];
+                int there = 0, falls = 0; for (int i = 0; i < f.Count; i++) { var w = f.Walkers[i]; if (w.Fights) there++; if (w.FallsAt < 1) falls++; }
+                Assert.True(there >= (x.Trolls.Count + x.Defenders.Count) * 0.7, $"{there} of {x.Trolls.Count}+{x.Defenders.Count} are there"); Assert.Equal(f.Fights.Sum(y => y.Fallen.Count), falls);
+                var after = frames.Next(); Assert.True(after.Bodies.Length >= x.Fallen.Count); foreach (int id in x.Fallen) for (int i = 0; i < after.Count; i++) Assert.NotEqual(id, after.Walkers[i].Id);
+                seen = true; break;
+            }
+        }
+        Assert.True(seen);
+    }
+
+    [Fact]
+    public void ALandCanBeHadWithoutThem()
+    {
+        var r = new Realm(new RealmOptions { Seed = 2, Trolls = false }); r.RunDays(200); Assert.Empty(r.Clans); Assert.Empty(r.Fights);
+    }
+}

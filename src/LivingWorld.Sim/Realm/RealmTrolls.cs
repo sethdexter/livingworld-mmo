@@ -1,0 +1,295 @@
+namespace LivingWorld.Sim;
+
+/// <summary>Trolls who live off one stretch of wild land, and what they remember of their neighbours.</summary>
+public sealed class Clan
+{
+    public int Id; public string Name = ""; public Point Camp;
+    public readonly List<int> Members = new();
+    /// <summary>Days of food for one troll, and coin they have taken.</summary>
+    public double Food; public long Coins;
+    public readonly List<Plot> Huts = new();
+    /// <summary>How sorely each place has hurt them, by its number. It fades.</summary>
+    internal readonly Dictionary<int, double> Wary = new();
+    internal double Room; internal int StruckDay = -60, MovedDay;
+    public Lair? Lurk;
+    public bool Living => Members.Count > 0;
+}
+
+/// <summary>Trolls lying in wait beside a road, taking a share of whatever comes by.</summary>
+public sealed class Lair { public Point At; public readonly List<int> Members = new(); public int Since; internal double Took; }
+
+/// <summary>A fight on a given day and hour: where, who was in it and who fell.</summary>
+public sealed record Fight(int Day, int Hour, Point At, double Facing, int Clan, int Place, IReadOnlyList<int> Trolls, IReadOnlyList<int> Defenders, IReadOnlyList<int> Fallen, bool TrollsWon);
+
+/// <summary>
+/// The trolls of the wider land. They hunt and forage, and are no trouble as long as that feeds them. When there are too many
+/// of them, or people have cut down and hunted out the land they live from, they take from whoever has something and cannot hold it.
+/// </summary>
+public sealed partial class Realm
+{
+    public readonly List<Clan> Clans = new(); public readonly List<Fight> Fights = new();
+    /// <summary>How dangerous traders hold the road between two markets to be, by the settlements they sit in.</summary>
+    readonly Dictionary<(int, int), double> _peril = new();
+    /// <summary>How far trolls go to strike and be there by evening, in metres.</summary>
+    const double Strikes = 10_000; const double Forages = 1500;
+    const double TrollStrength = 1.8, GuardStrength = 1.3, FolkStrength = 0.6;
+
+    static bool Wild(Terrain t) => t is Terrain.Forest or Terrain.Heath or Terrain.Rock or Terrain.Marsh;
+    /// <summary>How many trolls the wild land about a spot would feed. Where people live near, there is less to be had.</summary>
+    double Feeds(Point at, Clan? own)
+    {
+        double sum = 0; foreach (int c in Land.Round(at, Forages)) if (Wild(Land.Kind[c])) sum += Land.Kind[c] == Terrain.Forest ? 1 : 0.55;
+        double less = 0; foreach (var s in Places) if (s.Living && Map.Distance(s.Centre, at) is < 3000 and var d) less += s.People / 260.0 * (1 - d / 3000);
+        foreach (var o in Clans) if (o != own && o.Living && Map.Distance(o.Camp, at) is < 2 * Forages and var d) less += 0.6 * (1 - d / (2 * Forages));
+        return Math.Max(0, sum / 260.0 * (1 - Math.Min(0.9, less)));
+    }
+
+    Clan? SettleClan(IReadOnlyList<int>? members, Point? from, int count)
+    {
+        Point? best = null; double most = 6;
+        for (int i = 0; i < 90; i++)
+        {
+            Point at; if (from is { } f) { double a = 2 * Math.PI * _rng.Unit(), r = 1800 + 4500 * _rng.Unit(); at = new(f.X + r * Math.Cos(a), f.Y + r * Math.Sin(a)); } else at = new((_rng.Unit() - 0.5) * 15000, (_rng.Unit() - 0.5) * 15000);
+            int c = Land.At(at); if (c < 0 || !Wild(Land.Kind[c]) || Land.Wet(at) || Math.Abs(at.X) > 7700 || Math.Abs(at.Y) > 7700) continue;
+            double near = Places.Where(s => s.Living).Min(s => Map.Distance(s.Centre, at)); if (near < 2200) continue;
+            double good = Feeds(at, null) + (Land.Kind[c] == Terrain.Rock ? 6 : 0) + Math.Min(near, 5000) / 700; if (good <= most) continue;
+            if (Over.Way(at, Places[0].Centre).Path == null) continue;
+            most = good; best = at;
+        }
+        if (best is not { } camp) return null;
+        var clan = new Clan { Id = Clans.Count, Camp = camp, MovedDay = Day, Name = TrollNames[Clans.Count * 7 % TrollNames.Length] + (Clans.Count >= TrollNames.Length ? " the Younger" : "") }; Clans.Add(clan);
+        if (members != null) { clan.Members.AddRange(members); foreach (int i in members) Souls[i].Clan = clan.Id; }
+        else for (int i = 0; i < count; i++) Whelp(clan, 12 + _rng.Next(35));
+        clan.Food = clan.Members.Count * 20; clan.Room = Feeds(camp, clan); return clan;
+    }
+    static readonly string[] TrollNames = { "Grukh", "Morg", "Thrag", "Ulgar", "Skarn", "Bolvar", "Hrud", "Karg", "Drom", "Ygg" };
+    static readonly string[] TrollFirst = { "Ugga", "Brak", "Mogh", "Skra", "Durg", "Hulda", "Grum", "Yorga", "Stig", "Torva", "Krell", "Ragna", "Olm", "Bruni" };
+    void Whelp(Clan clan, int age)
+    {
+        var p = new Soul { Id = Souls.Count, Clan = clan.Id, Seed = (int)(_rng.NextU64() >> 33), Woman = _rng.Chance(0.5), BornDay = Day - age * World.DaysPerYear - _rng.Next(World.DaysPerYear), Name = $"{TrollFirst[_rng.Next(TrollFirst.Length)]} of {clan.Name}", Calling = Job.Forager };
+        p.Nature = Nature.Of(p.Seed); Souls.Add(p); clan.Members.Add(p.Id);
+    }
+    bool Fit(int id) => Souls[id] is var p && p.Alive && p.Health > 0.6 && p.Years(Day) >= 14;
+
+    // ---- a clan's day ----
+
+    void Trolls()
+    {
+        if (!Options.Trolls) return;
+        foreach (var clan in Clans.ToArray()) if (clan.Living) StepClan(clan);
+        foreach (var key in _peril.Keys.ToArray()) if ((_peril[key] *= 0.985) < 0.02) _peril.Remove(key);
+        // The land beyond the hills has more of them. Now and then some come down where nobody holds the wild.
+        int all = Clans.Sum(c => c.Members.Count); if (Day % 30 == 11 && _rng.Chance(0.16 * Math.Max(0.04, 1 - all / (15 + People * 0.16))) && SettleClan(null, null, 10 + _rng.Next(12) + People / 40) is { } come) Tell("trolls", $"Trolls have come down out of the hills. {come.Name} leads them.");
+    }
+
+    void StepClan(Clan clan)
+    {
+        if (Day % 30 == clan.Id % 30) { clan.Room = Feeds(clan.Camp, clan); foreach (int k in clan.Wary.Keys.ToArray()) if ((clan.Wary[k] *= 0.88) < 0.05) clan.Wary.Remove(k); }
+        int n = clan.Members.Count, grown = 0, warriors = 0; foreach (int i in clan.Members) if (Souls[i].Years(Day) >= 14) { grown++; if (Souls[i].Calling == Job.Warrior) warriors++; }
+        // Each finds what is there to find, and the more of them look the less that is.
+        int away = clan.Lurk?.Members.Count ?? 0, seek = Math.Max(0, grown - away - (int)(warriors * 0.6));
+        clan.Food += Math.Min(seek * 2.3, clan.Room * 1.05) * (Season == 3 ? 0.65 : Season == 2 ? 1.25 : 1) - n * 0.92;
+        clan.Food = Math.Min(clan.Food, n * 60.0); bool starving = clan.Food < 0; if (starving) clan.Food = 0;
+        double days = clan.Food / n, hunger = Math.Clamp(1 - days / 18, 0, 1);
+        foreach (int i in clan.Members.ToArray())
+        {
+            var p = Souls[i]; p.Health = Math.Clamp(p.Health + (starving ? -0.02 : 0.015), 0, 1); p.Doing = Doing.Rest; p.At = default; p.AtHome = true;
+            if (clan.Lurk?.Members.Contains(i) == true) { p.Doing = Doing.Travel; p.At = Near(clan.Lurk.At, 14, p.Seed); p.AtHome = false; }
+            else if (p.Years(Day) >= 14 && Own(p.Seed, Day, 5) < 0.75) { p.Doing = Doing.Forage; p.AtHome = false; p.At = Near(clan.Camp, 700, p.Seed + Day); }
+            if (p.Health <= 0 && _rng.Chance(0.1) || _rng.Chance((p.Years(Day) > 55 ? 0.15 : 0.012) / World.DaysPerYear)) { TrollDies(p); continue; }
+        }
+        if ((n = clan.Members.Count) == 0) return;
+        if (!starving && days > 6 && _rng.Chance(n * 0.12 / World.DaysPerYear * (days > 25 ? 1.6 : 1))) Whelp(clan, 0);
+        // Hungry or beset, more of them take up the club.
+        if (Day % 6 == clan.Id % 6) { double want = 0.25 + 0.35 * hunger; var who = clan.Members.Select(i => Souls[i]).Where(p => p.Years(Day) >= 14 && (p.Calling == Job.Warrior) != (warriors < want * grown)).OrderByDescending(p => p.Nature.Restless).FirstOrDefault(); if (who != null && Math.Abs(warriors - want * grown) > 1) who.Calling = warriors < want * grown ? Job.Warrior : Job.Forager; }
+        while (clan.Huts.Count < (n + 2) / 4 && PutUpHut(clan)) { }
+        if (n > 40 && n > clan.Room * 1.15 && Day - clan.MovedDay > 200 && _rng.Chance(0.02))
+        {
+            // Too many mouths for one valley.
+            var go = clan.Members.OrderBy(i => Own(Souls[i].Seed, clan.Id, 6)).Take(n * 2 / 5).Where(i => clan.Lurk?.Members.Contains(i) != true).ToList();
+            foreach (int i in go) clan.Members.Remove(i); if (SettleClan(go, clan.Camp, 0) is { } young) { young.Food = clan.Food * 0.4; clan.Food *= 0.6; clan.MovedDay = Day; Tell("trolls", $"{go.Count} trolls leave {clan.Name} for a camp of their own."); } else clan.Members.AddRange(go);
+        }
+        if (clan.Lurk is { } lair) { Watch(clan, lair, hunger); return; }
+        if (Day % 3 != clan.Id % 3) return;
+        Council(clan, hunger);
+    }
+    bool PutUpHut(Clan clan)
+    {
+        for (int i = 0; i < 30; i++)
+        {
+            double a = 2 * Math.PI * _rng.Unit(), r = 7 + (9 + 6 * Math.Sqrt(clan.Huts.Count)) * _rng.Unit(); Point at = new(clan.Camp.X + r * Math.Cos(a), clan.Camp.Y + r * Math.Sin(a));
+            if (Land.Wet(at) || clan.Huts.Exists(h => Map.Distance(h.At, at) < 7.5)) continue;
+            clan.Huts.Add(new Plot(at, a + Math.PI + (_rng.Unit() - 0.5) * 2, r)); return true;
+        }
+        return false;
+    }
+    void TrollDies(Soul p) { p.Alive = false; if (p.Clan < 0) return; var clan = Clans[p.Clan]; clan.Members.Remove(p.Id); clan.Lurk?.Members.Remove(p.Id); if (clan.Members.Count == 0) { clan.Lurk = null; clan.Huts.Clear(); Tell("trolls", $"Nothing moves any more at {clan.Name}'s camp."); } }
+
+    /// <summary>What would do the clan most good, counted in days of food for one: to buy, to lie in wait, to raid, or to stay at home.</summary>
+    void Council(Clan clan, double hunger)
+    {
+        var fighters = clan.Members.Where(i => Souls[i].Calling == Job.Warrior && Fit(i)).ToList(); int n = fighters.Count;
+        double best = 25 * (1.4 - hunger); Action? act = null;
+        void Weigh(double good, Action what) { if (good > best) { best = good; act = what; } }
+        if (clan.Coins > 600 && hunger > 0.2)
+            foreach (var s in Places)
+                if (s.Living && Map.Distance(s.Centre, clan.Camp) < 6500 && s.Dread < 0.3 && s.Families.Select(i => Families[i]).FirstOrDefault(f => !f.Gone && f.Stock[0] > 150 && Head(f)!.Nature.Careful < 0.55) is { } f)
+                { double price = s.Market.Price[0] * 1.35, q = Math.Min(f.Stock[0] - 90, clan.Coins / price); if (q > 20) Weigh(q * 0.85 * (0.5 + hunger), () => { long pay = (long)(q * price); clan.Coins -= pay; f.Coins += pay; f.Stock[0] -= (float)q; clan.Food += q * Callings.Feeds[0]; if (_rng.Chance(0.3)) Tell("trolls", $"Somebody at {s.Name} has been selling grain to trolls."); }); }
+        if (n >= 4)
+        {
+            double mood = (0.35 + 0.9 * hunger) * Math.Clamp((Day - clan.StruckDay) / 25.0, 0, 1);
+            foreach (var s in Places)
+            {
+                if (!s.Living || Map.Distance(s.Centre, clan.Camp) > Strikes * 0.85) continue;
+                var (path, metres) = Over.Way(clan.Camp, s.Centre); if (path == null || metres > Strikes) continue;
+                double guess = 0.75 + 0.5 * Own(clan.Id * 31 + s.Id, Day / 10, 7), holds = Holding(s) * guess + 0.3, ours = n * TrollStrength, wins = ours * ours / (ours * ours + holds * holds);
+                double stores = 0; foreach (int i in s.Families) stores += Families[i].Stock[0] * 0.3 + Families[i].Stock[(int)Ware.Beast] * 30; double loot = Math.Min(stores, n * 45);
+                if (wins < 0.5) continue;        // they can count
+                Weigh((wins * loot - (1 - wins) * n * 32 - metres / 500) * mood * (1 - Math.Min(0.9, clan.Wary.GetValueOrDefault(s.Id))), () => Raid(clan, s, fighters, path, metres));
+            }
+            foreach (var f in Families)
+            {
+                // They know the roads by the carts on them.
+                if (f.Trip is not { Path.Count: > 1 } t || t.Metres < 2500) continue;
+                Point near = default; double far = double.MaxValue; for (double at = 900; at < t.Metres - 900; at += 250) { var p = TownPlan.Along(t.Path, at); double d = Map.Distance(p, clan.Camp); if (d < far && !Places.Any(s => s.Living && Map.Distance(s.Centre, p) < 900)) { far = d; near = p; } }
+                if (far > 5500) continue;
+                // A bridge near by is best: nobody can go round.
+                var bridge = Works.Where(w => w.Plan == "bridge" && w.Done && Map.Distance(w.Place.At, near) < 1200).OrderBy(w => Map.Distance(w.Place.At, near)).FirstOrDefault(); if (bridge != null) near = bridge.Place.At;
+                Weigh((60 + 45 * Own(clan.Id, f.Id, Day / 10)) * mood * (bridge != null ? 1.3 : 1) - far / 400, () =>
+                {
+                    clan.Lurk = new Lair { At = near, Since = Day }; clan.Lurk.Members.AddRange(fighters.Take(Math.Clamp(n * 2 / 3, 3, 14))); clan.StruckDay = Day;
+                    Tell("trolls", bridge != null ? $"Trolls have taken the bridge near {Nearest(near).Name} and want tolls." : $"Trolls are lying in wait on the road near {Nearest(near).Name}.");
+                });
+            }
+        }
+        act?.Invoke();
+    }
+    Settlement Nearest(Point at) => Places.Where(s => s.Living).OrderBy(s => Map.Distance(s.Centre, at)).First();
+
+    void Watch(Clan clan, Lair lair, double hunger)
+    {
+        int days = Day - lair.Since; bool pays = lair.Took > 0; lair.Took *= 0.93;
+        if (lair.Members.Count < 3 || days > 6 && lair.Took < 8 && _rng.Chance(0.25) || days > 40 && _rng.Chance(0.1)) { clan.Lurk = null; clan.StruckDay = Day - 10; return; }
+        // The market town nearest by puts up money to have the road cleared, when it thinks that can be done.
+        var s = Places[Nearest(lair.At).Market.Seat]; double theirs = lair.Members.Count * TrollStrength; long bounty = 250L * lair.Members.Count;
+        if (days < 3 || s.Treasury < bounty * 1.5 || !_rng.Chance(0.12 + 0.3 * s.Dread) || Map.Distance(s.Centre, lair.At) > 8000) return;
+        var party = TurnOut(s, 0.5, 0.55); if (party.Sum(Strength) < theirs * 1.15) return;
+        s.Treasury -= bounty; bool lost = Clash(clan, s, lair.Members.ToList(), party, lair.At, 14, 1, out _); long share = bounty / party.Count, over = bounty - share * party.Count;
+        foreach (var p in party) { var f = Families[p.Family]; f.Coins += share; f.Took += share; } s.Treasury += over;
+        Tell("battle", $"{party.Count} from {s.Name} go out to clear the road of trolls. {(lost ? "They are beaten back." : "The road is open again.")}", 15);
+        if (!lost) { clan.Lurk = null; clan.StruckDay = Day + 15; clan.Wary[s.Id] = 0.8; Soothe(s, 0.12); foreach (var k in _peril.Keys.ToArray()) if (k.Item1 == s.Id || k.Item2 == s.Id) _peril[k] *= 0.4; }
+    }
+
+    /// <summary>What a trader meets on a stretch of road, if trolls are waiting on it: they pay, or are made to.</summary>
+    void Waylaid(Family f, Journey t)
+    {
+        foreach (var clan in Clans)
+        {
+            if (clan.Lurk is not { } lair || lair.Members.Count == 0) continue;
+            double hit = -1; for (double at = t.Before; at <= t.Gone; at += 120) if (Map.Distance(TownPlan.Along(t.Path, at), lair.At) < 260) { hit = at; break; }
+            if (hit < 0) continue;
+            var p = Souls[t.Who]; bool pays = _rng.Chance(0.35 + 0.6 * p.Nature.Careful); double part = pays ? 0.3 : 0.75; double food = 0;
+            for (int w = 0; w < Callings.Wares; w++) { float n = (float)(t.Cargo[w] * part); t.Cargo[w] -= n; if (Callings.Food((Ware)w)) food += n * Callings.Feeds[w]; }
+            long toll = (long)(Math.Max(0, f.Coins) * (pays ? 0.08 : 0.2)); f.Coins -= toll; clan.Coins += toll; clan.Food += food; lair.Took += food + toll / 40.0 + 10;
+            var (a, b) = (Math.Min(t.From, t.To), Math.Max(t.From, t.To)); _peril[(a, b)] = Math.Min(0.95, _peril.GetValueOrDefault((a, b)) + (pays ? 0.25 : 0.45)); Alarm(Places[t.From], pays ? 0.03 : 0.08); Alarm(Places[t.To], pays ? 0.02 : 0.05);
+            Tell("robbery", $"{p.Name} of {Places[f.Place].Name} {(pays ? "pays trolls for leave to pass" : "is robbed by trolls on the road")}.");
+            if (!pays && _rng.Chance(0.12)) { Die(p, "at the hands of trolls"); return; }
+            if (!pays) p.Health = Math.Min(p.Health, 0.45);
+            return;
+        }
+    }
+    double Peril(int a, int b) => _peril.GetValueOrDefault((Math.Min(a, b), Math.Max(a, b)));
+
+    void Raid(Clan clan, Settlement s, List<int> fighters, List<Point> path, double metres)
+    {
+        clan.StruckDay = Day; Tread.Walk(path, 0.06f); var band = fighters.Take(60).ToList();
+        var defence = TurnOut(s, 1, 0.3 + 0.55 * s.Dread + (s.Has("watchtower") ? 0.15 : 0)); int hour = (int)Math.Clamp(8 + metres / Map.WarbandMetresPerHour + 1, 15, 19);
+        var from = TownPlan.Along(path, Math.Max(0, metres - s.Streets.Reach - 25)); bool won = Clash(clan, s, band, defence, from, hour, WallHelps(s), out int fell, path);
+        double carried = 0; int burnt = 0;
+        if (won)
+        {
+            double carry = band.Count(i => Souls[i].Alive) * 45;
+            foreach (int i in s.Families.OrderBy(i => Own(i, Day, 8)))
+            {
+                var f = Families[i]; if (f.Gone || carried >= carry) continue; float n = (float)Math.Min(f.Stock[0] * 0.5, (carry - carried) / Callings.Feeds[0]); f.Stock[0] -= n; carried += n * Callings.Feeds[0];
+                float b = f.Stock[(int)Ware.Beast] * 0.5f; f.Stock[(int)Ware.Beast] -= b; carried += b * 30; long c = Math.Max(0, f.Coins) / 6; f.Coins -= c; clan.Coins += c;
+            }
+            clan.Food += carried; if (Season is 1 or 2) foreach (var x in Fields.Where(x => x.Family >= 0 && Families[x.Family].Place == s.Id && x.Reaped < 1 && Own((int)x.At.X, Day, 9) < 0.25)) { x.Tended = 0; x.Sown *= 0.4; burnt++; }
+        }
+        clan.Wary[s.Id] = Math.Min(1, clan.Wary.GetValueOrDefault(s.Id) + (won ? 0.15 : 0.7)); Alarm(s, won ? 0.6 : 0.4);
+        foreach (var o in Places) if (o != s && o.Living && Map.Distance(o.Centre, s.Centre) < 7000) Alarm(o, 0.12);
+        Tell("raid", $"{band.Count} trolls fall on {s.Name}. {defence.Count} stand against them. {(won ? $"The trolls carry off what they can{(burnt > 0 ? " and burn the fields" : "")}." : "They are driven off.")} {fell} lie dead.", hour + 1);
+        if (won && s.People < 25 && s.Market.Seat != s.Id && _rng.Chance(0.5)) { var refuge = Places[s.Market.Seat]; if (refuge.Living) { foreach (int i in s.Families.ToArray()) if (Families[i] is { Gone: false, Trip: null } f) Move(f, s, refuge); Tell("leaving", $"The people of {s.Name} take what is left and flee to {refuge.Name}."); } }
+    }
+
+    // ---- those who stand against them ----
+
+    static void Alarm(Settlement s, double by) => s.Dread += (1 - s.Dread) * by;
+    static void Soothe(Settlement s, double by) => s.Dread = Math.Max(0, s.Dread - by);
+    double Strength(Soul p) => (p.Clan >= 0 ? TrollStrength : p.Calling == Job.Guard ? GuardStrength : FolkStrength) * (0.7 + 0.3 * p.Health);
+    IEnumerable<Soul> Able(Settlement s) { foreach (int i in s.Families) foreach (int k in Families[i].Members) if (Souls[k] is var p && !p.Sick && p.Health > 0.55 && p.Years(Day) is >= 16 and <= 58 && Families[i].Trip?.Who != k) yield return p; }
+    List<Soul> TurnOut(Settlement s, double guards, double folk) => Able(s).Where(p => _rng.Chance(p.Calling == Job.Guard ? guards : folk * (0.55 + 0.9 * p.Nature.Restless))).ToList();
+    /// <summary>What trolls would reckon with if they came.</summary>
+    double Holding(Settlement s) => Able(s).Sum(p => p.Calling == Job.Guard ? GuardStrength : FolkStrength * (0.3 + 0.55 * s.Dread)) * WallHelps(s);
+    static double WallHelps(Settlement s) => s.Wall is { Whole: true } ? 1.9 : 1;
+
+    /// <summary>They fight until one side has lost a third. True if the trolls have the better of it.</summary>
+    bool Clash(Clan clan, Settlement s, List<int> band, List<Soul> folk, Point at, int hour, double helps, out int dead, List<Point>? path = null)
+    {
+        var trolls = band.Select(i => Souls[i]).ToList(); var town = folk.ToList(); var fallen = new List<int>(); double luck = 0.75 + 0.5 * _rng.Unit();
+        int breaks = trolls.Count * 2 / 3, yields = town.Count * 2 / 3;
+        for (int round = 0; round < 40 && trolls.Count > breaks && town.Count > yields; round++)
+        {
+            double a = trolls.Sum(Strength) * luck * (0.8 + 0.4 * _rng.Unit()), d = town.Sum(Strength) * helps * (0.8 + 0.4 * _rng.Unit());
+            Hits(town, a * 0.07); Hits(trolls, d * 0.055);
+        }
+        bool won = trolls.Count > breaks; dead = fallen.Count;
+        var c = s.Centre; double facing = Math.Atan2(at.Y - c.Y, at.X - c.X);
+        Fights.Add(new Fight(Day, hour, at, facing, clan.Id, s.Id, band.ToArray(), folk.Select(p => p.Id).ToArray(), fallen, won)); _warpath[clan.Id] = (Day, path);
+        foreach (int i in fallen) { var p = Souls[i]; p.FellDay = Day; if (p.Clan >= 0) TrollDies(p); else if (p.Alive) { Killed++; Die(p, "fighting trolls"); } }
+        return won;
+
+        void Hits(List<Soul> side, double many)
+        {
+            for (int n = (int)many + (_rng.Chance(many % 1) ? 1 : 0); n > 0 && side.Count > 0; n--) { int i = _rng.Next(side.Count); var p = side[i]; side.RemoveAt(i); if (_rng.Chance(0.35)) fallen.Add(p.Id); else p.Health = 0.35; }
+        }
+    }
+    public int Killed;
+    /// <summary>The way a clan's band came on the day it last struck.</summary>
+    internal readonly Dictionary<int, (int Day, List<Point>? Path)> _warpath = new();
+
+    /// <summary>A town that has had enough, and thinks it can, goes to burn them out.</summary>
+    void MarchOut(Settlement s)
+    {
+        if (s.Dread < 0.45 || s.Market.Seat != s.Id || !_rng.Chance(0.12)) return;
+        var clan = Clans.Where(c => c.Living && Map.Distance(c.Camp, s.Centre) < 8000).OrderBy(c => Map.Distance(c.Camp, s.Centre)).FirstOrDefault(); if (clan == null) return;
+        double theirs = clan.Members.Where(Fit).Sum(i => Strength(Souls[i])), ours = Able(s).Sum(p => Strength(p) * (p.Calling == Job.Guard ? 0.8 : 0.4)); if (ours < theirs * 1.7) return;
+        var party = TurnOut(s, 0.8, 0.45); if (party.Count < 8 || Over.Way(s.Centre, clan.Camp).Metres > Strikes) return;
+        var home = clan.Members.Where(Fit).ToList(); bool lost = Clash(clan, s, home, party, clan.Camp, 15, 1, out int fell);
+        if (lost) { Alarm(s, 0.1); Tell("battle", $"{party.Count} from {s.Name} march on {clan.Name}'s camp and are thrown back. {fell} lie dead.", 16); return; }
+        long hoard = clan.Coins; clan.Coins = 0; long each = hoard / party.Count; foreach (var p in party) if (p.Alive) { Families[p.Family].Coins += each; hoard -= each; } s.Treasury += hoard;
+        Tell("battle", $"{party.Count} from {s.Name} march on {clan.Name}'s camp and burn it. {fell} lie dead.", 16); s.Dread *= 0.35; clan.Lurk = null; clan.Food *= 0.3;
+        if (clan.Members.Count == 0) return;
+        // Those who are left go where nobody will follow.
+        var left = clan.Members.ToList(); if (SettleClan(left, clan.Camp, 0) is { } far) { far.Food = clan.Food; far.Wary[s.Id] = 1; far.StruckDay = Day + 60; clan.Members.Clear(); clan.Huts.Clear(); clan.Food = 0; }
+    }
+
+    /// <summary>What a place spends on being safe follows from how afraid it is and what is in its chest.</summary>
+    void Guard(Settlement s)
+    {
+        s.Dread *= 0.996; var on = s.Families.SelectMany(i => Families[i].Members).Select(i => Souls[i]).Where(p => p.Calling == Job.Guard).ToList();
+        long wage = (long)(95 * Math.Clamp(s.Market.Level, 0.5, 1.2));
+        foreach (var p in on) if (s.Treasury >= wage) { s.Treasury -= wage; Families[p.Family].Coins += wage; Families[p.Family].Took += wage; } else { Dismiss(p); }
+        if (Day % 7 != s.Id % 7) return;
+        double want = s.Market.Seat == s.Id && s.People >= 40 ? Math.Min(s.People / 60.0 + s.Dread * s.People / 11, s.Treasury / (wage * 25.0)) : 0;
+        if (s.Dread < 0.04) want = Math.Min(want, 1);
+        if (on.Count > want + 1) Dismiss(on[_rng.Next(on.Count)]);
+        else if (on.Count + 1 <= want)
+        {
+            // Those who earn least and like a quiet life least.
+            var who = Able(s).Where(p => p.Calling != Job.Guard && p.Years(Day) < 45 && p.Calling is not Job.Merchant && Callings.Of(p.Calling) is not { Capital: > 1500 } && !(p.Calling == Job.Farmer && Season != 3)).OrderByDescending(p => p.Nature.Restless + 0.3 * p.Nature.Brisk - Families[p.Family].Income / 400.0).FirstOrDefault();
+            if (who != null) { who.Calling = who.Spare = Job.Guard; who.SinceDay = Day; if (on.Count == 0) Tell("guard", $"{who.Name} takes the town's coin and stands watch over {s.Name}."); }
+        }
+        static void Dismiss(Soul p) { p.Calling = p.Spare = Job.None; p.ThinkDay = 0; }
+    }
+}

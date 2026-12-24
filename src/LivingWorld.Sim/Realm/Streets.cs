@@ -38,8 +38,14 @@ public sealed class Streets
         _field = new Grid(side, side, Fine, Centre.X - half, Centre.Y - half); _solid = new bool[side * side];
         for (int c = 0; c < _solid.Length; c++) _solid[c] = _land.KindAt(_field.Middle(c)) is Terrain.Sea or Terrain.River;
         foreach (var pitch in _all) foreach (int c in CellsOf(pitch)) _solid[c] = true;
+        foreach (var (a, b) in _wall) Stakes(a, b);
         Think();
     }
+
+    IReadOnlyList<(Point A, Point B)> _wall = Array.Empty<(Point, Point)>();
+    void Stakes(Point a, Point b) { double d = Map.Distance(a, b); for (double at = 0; at <= d; at += 0.5) if (_field.At(Map.Between(a, b, at / Math.Max(d, 0.01))) is >= 0 and var c) _solid[c] = true; }
+    /// <summary>From now on there is a wall to go round, in place of any other.</summary>
+    internal void Enclose(IReadOnlyList<(Point A, Point B)> wall) { _wall = wall; Spread(Math.Max(_half, (int)(wall.Max(r => Map.Distance(r.A, Centre)) / 2) * 2 + 40)); }
 
     /// <summary>The market place: open ground round the well, wider on some sides than on others.</summary>
     public double SquareAt(double bearing) => 13 + 6 * World.Own(_seed, 1, 90) + 3.5 * Math.Sin(2 * bearing + 6 * World.Own(_seed, 2, 90)) + 2.2 * Math.Sin(3 * bearing + 6 * World.Own(_seed, 3, 90));

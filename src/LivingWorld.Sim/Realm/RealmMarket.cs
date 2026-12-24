@@ -85,7 +85,7 @@ public sealed partial class Realm
             if (best < 0) { if (list.Count <= 3) break; continue; }
             var o = list[best]; if (o.Ask > most) { dear = true; break; }
             long purse = buyer?.Coins ?? town!.Treasury; double n = Math.Min(Math.Min(qty, o.Qty), purse / (double)o.Ask); if (n < 0.02) break;
-            long pay = Math.Min(purse, (long)Math.Round(n * o.Ask)), dues = Places[m.Seat].Treasury > Places[m.Seat].People * 90 + 3000 ? 0 : (long)(pay * Dues);
+            long pay = Math.Min(purse, (long)Math.Round(n * o.Ask)), dues = Places[m.Seat].Treasury > Places[m.Seat].People * 90 + 3000 ? 0 : (long)(pay * (Dues + 0.04 * Places[m.Seat].Dread));
             if (buyer != null) buyer.Coins -= pay; else town!.Treasury -= pay;
             o.F.Coins += pay - dues; o.F.Took += pay - dues; Places[m.Seat].Treasury += dues;
             o.Qty -= (float)n; list[best] = o; o.From[w] = (float)Math.Max(0, o.From[w] - n);
@@ -204,7 +204,7 @@ public sealed partial class Realm
         double ready = Math.Min(w.NeedPlanks == 0 ? 1 : w.Planks / w.NeedPlanks, w.NeedStone == 0 ? 1 : w.Stone / w.NeedStone) * w.NeedDays - w.Days;
         if (ready > 0.2) Buy(f, s, m, Ware.Building, Math.Min(3, ready), 900, from: (b, n) => { w.Days += n; SendTo(b, w.Place.At); });
         w.Version++;
-        if (w.Done) Tell("building", $"{s.Name} has a new {w.Plan.Replace('_', ' ')}.");
+        if (w.Done) Tell("building", w.Plan == "wall" ? $"The wall round {s.Name} is whole." : $"{s.Name} has a new {w.Plan.Replace('_', ' ')}.");
     }
     void SendTo(Family builder, Point at) { foreach (int i in builder.Members) if (Souls[i] is { Calling: Job.Builder, Doing: Doing.Work } b) { b.At = at; b.AtHome = false; } }
 

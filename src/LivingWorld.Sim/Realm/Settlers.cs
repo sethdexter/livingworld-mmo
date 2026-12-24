@@ -5,6 +5,10 @@ public enum Doing : byte { Rest, Work, Forage, CutWood, Build, Boon, Travel, Sho
 /// <summary>One person of the wider land.</summary>
 public sealed class Soul
 {
+    /// <summary>The troll clan they belong to, or -1 for people.</summary>
+    public int Clan = -1;
+    /// <summary>The day they fell in a fight.</summary>
+    internal int FellDay = -1;
     public int Id, Seed, BornDay, Family = -1, Spouse = -1, Mother = -1, Father = -1;
     public string Name = "";
     public bool Woman, Alive = true, Sick;
@@ -61,7 +65,7 @@ public sealed class Croft
 /// <summary>A building that is nobody's house, going up as timber, stone and days are put into it.</summary>
 public sealed class Structure
 {
-    public int Id, Settlement, Owner = -1;      // -1: everybody's
+    public int Id, Begun, Settlement, Owner = -1;      // -1: everybody's
     public string Plan = "";
     /// <summary>The middle of it, and the way its front looks.</summary>
     public Plot Place;
@@ -75,7 +79,7 @@ public sealed class Structure
     internal static readonly Dictionary<string, (int Wide, int Deep, int Pieces, double Planks, double Stone, double Days)> Plans = new()
     {
         ["well"] = (1, 1, 1, 4, 10, 6), ["windmill"] = (3, 3, 44, 140, 30, 24), ["barn"] = (3, 2, 57, 90, 0, 12), ["inn"] = (4, 4, 183, 380, 60, 60), ["waystation"] = (4, 2, 140, 260, 40, 40),
-        ["sawmill"] = (3, 2, 58, 90, 0, 12), ["market_hall"] = (4, 2, 113, 260, 40, 40), ["chapel"] = (4, 2, 129, 170, 160, 60), ["watchtower"] = (1, 1, 61, 110, 20, 18), ["bridge"] = (3, 4, 6, 90, 40, 20),
+        ["sawmill"] = (3, 2, 58, 90, 0, 12), ["market_hall"] = (4, 2, 113, 260, 40, 40), ["chapel"] = (4, 2, 129, 170, 160, 60), ["watchtower"] = (1, 1, 61, 110, 20, 18), ["bridge"] = (3, 4, 6, 90, 40, 20), ["wall"] = (0, 0, 1, 0, 0, 0),
     };
 }
 
@@ -119,10 +123,13 @@ public sealed class Settlement
     public readonly List<House> Vacant = new();
     public readonly List<Structure> Works = new();
     public long Treasury;
+    /// <summary>How afraid people are of trolls here, 0 to 1. It fades when nothing happens.</summary>
+    public double Dread;
+    public Rampart? Wall;
     public int People;
     internal Lie Lie = new();
     public bool Living => Families.Count > 0;
-    internal Structure? Project => Works.FirstOrDefault(w => w is { Owner: < 0, Done: false, Plan: "well" or "market_hall" or "chapel" or "bridge" or "watchtower" });
+    internal Structure? Project => Works.FirstOrDefault(w => w is { Owner: < 0, Done: false, Plan: "well" or "market_hall" or "chapel" or "bridge" or "watchtower" or "wall" });
     internal bool Has(string plan) => Works.Any(w => w.Plan == plan && w.Done);
 }
 

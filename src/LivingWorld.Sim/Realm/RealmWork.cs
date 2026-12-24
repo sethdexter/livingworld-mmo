@@ -21,7 +21,15 @@ public sealed partial class Realm
             else if (Land.Trees[c] > 40 && d > clear) { lie.Woods.Add(c); See(Haunt.Woods, p); woods++; }
             else if (d < 1100 && Land.Soil[c] > 45 && kind is Terrain.Meadow or Terrain.Heath) { grass++; if (d > clear + 40) See(Haunt.Pasture, p); }
         }
-        lie.Woods.Sort((a, b) => Map.Distance(Land.Middle(a), at).CompareTo(Map.Distance(Land.Middle(b), at)));
+        // Some stands are better timber or easier to get at than others, so a clearing never grows as a ring.
+        double Effort(int c) { var p = Land.Middle(c); return Map.Distance(p, at) * (0.5 + 0.8 * Patchy(p, 210, 23) + 0.3 * Patchy(p, 75, 24)); }
+        static double Patchy(Point p, double size, int which)
+        {
+            double x = p.X / size, y = p.Y / size; int i = (int)Math.Floor(x), k = (int)Math.Floor(y); x -= i; y -= k; x = x * x * (3 - 2 * x); y = y * y * (3 - 2 * y);
+            return (Own(i, k, which) * (1 - x) + Own(i + 1, k, which) * x) * (1 - y) + (Own(i, k + 1, which) * (1 - x) + Own(i + 1, k + 1, which) * x) * y;
+        }
+        var effort = lie.Woods.ToDictionary(c => c, Effort); lie.Woods.Sort((a, b) => effort[a] != effort[b] ? effort[a].CompareTo(effort[b]) : a.CompareTo(b));
+        if (lie.Woods.Count > 0) { lie.At[(int)Haunt.Woods] = Land.Middle(lie.Woods[0]); lie.Far[(int)Haunt.Woods] = Map.Distance(Land.Middle(lie.Woods[0]), at); }
         foreach (var seam in Land.Seams)
         {
             if (seam.Left <= 0) continue;
@@ -72,7 +80,7 @@ public sealed partial class Realm
             if (Toil(p, f, s, p.Calling) || p.Spare != p.Calling && Toil(p, f, s, p.Spare)) continue;
             if (!roofless && building == 0 && f.Home is { Complete: false } && Raise(p, f, s)) { building++; continue; }
             if (f.Stock[(int)Ware.Log] < 12 && Fell(p, f, s, 6)) continue;
-            if (s.Project is { } common) { common.Days = Math.Min(common.NeedDays, common.Days + 0.6); common.Version++; p.Doing = Doing.Boon; p.AtHome = false; p.At = common.Place.At; if (common.Planks < common.NeedPlanks && f.Stock[(int)Ware.Log] > 6) { f.Stock[(int)Ware.Log] -= 2; common.Planks += 4; } }
+            if (s.Project is { } common) { common.Days = Math.Min(common.NeedDays, common.Days + 0.6); common.Version++; p.Doing = Doing.Boon; p.AtHome = false; p.At = common.Place.At; if (common.Planks < common.NeedPlanks && f.Stock[(int)Ware.Log] > (common.Plan == "wall" ? 3 : 6)) { f.Stock[(int)Ware.Log] -= 2; common.Planks += 4; } }
         }
     }
 
@@ -88,7 +96,7 @@ public sealed partial class Realm
         p.Doing = Doing.Forage; p.Acting = fish ? Job.Fisher : Job.Forager; p.AtHome = false; p.At = Near(s.Lie.At[(int)(fish ? Haunt.Water : Haunt.Woods)], 90, p.Seed + Day);
     }
 
-    Point Near(Point at, double reach, int number)
+    internal Point Near(Point at, double reach, int number)
     {
         for (int i = 0; i < 6; i++)
         {
@@ -117,6 +125,13 @@ public sealed partial class Realm
 
     bool Toil(Soul p, Family f, Settlement s, Job job)
     {
+        if (job == Job.Guard)
+        {
+            // At a gate, on the tower, or about the square.
+            var tower = s.Works.Find(w => w.Plan == "watchtower" && w.Done); int post = (int)(Own(p.Seed, Day / 2, 11) * ((s.Wall?.Gates.Count ?? 0) + (tower != null ? 2 : 1)));
+            var at_ = s.Wall is { } wall && post < wall.Gates.Count ? wall.Gates[post].At : tower != null && post % 2 == 0 ? tower.Place.At : s.Centre;
+            p.Doing = Doing.Work; p.Acting = job; p.AtHome = false; p.At = Near(at_, at_ == s.Centre ? 14 : 3, p.Seed + Day); Learn(p, job); return true;
+        }
         if (Callings.Of(job) is not { } c) return false;
         var m = s.Market;
         foreach (var (w, n) in c.Takes) f.Uses[(int)w] += (float)n;
