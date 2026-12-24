@@ -374,12 +374,12 @@ public partial class Land : Node3D
         _solid.SetShaderParameter("rough", 0.9f);
 
         var oak = new MeshBuilder();
-        oak.Lathe(Vector3.Zero, 4, Pal.Bark, (0.6f, 0), (0.38f, 3.2f), (0, 5.8f));
+        oak.Lathe(Vector3.Zero, 5, Pal.Bark, (0.34f, 0), (0.22f, 3.2f), (0, 5.8f));
         oak.Leaf = true;
         oak.Lathe(new Vector3(0, 3.2f, 0), 5, Pal.Leaf, (0, 0), (3.0f, 1.3f), (2.7f, 3.4f), (0, 5.3f));
         oak.Lathe(new Vector3(1.7f, 2.7f, 1.0f), 4, Pal.LeafDark, (0, 0), (2.0f, 1.0f), (1.7f, 2.2f), (0, 3.2f));
         var pine = new MeshBuilder();
-        pine.Lathe(Vector3.Zero, 4, Pal.Bark, (0.4f, 0), (0.25f, 3.5f));
+        pine.Lathe(Vector3.Zero, 5, Pal.Bark, (0.24f, 0), (0.14f, 3.5f), (0, 8.5f));
         pine.Leaf = true;
         pine.Lathe(new Vector3(0, 2.0f, 0), 5, Pal.Pine, (2.4f, 0), (0.9f, 3.2f));
         pine.Lathe(new Vector3(0, 4.4f, 0), 5, Pal.Pine.Mul(1.15f), (1.9f, 0), (0.6f, 3f));
