@@ -1,0 +1,139 @@
+namespace LivingWorld.Sim;
+
+public enum Doing : byte { Rest, Work, Forage, CutWood, Build, Boon, Travel, Shop }
+
+/// <summary>One person of the wider land.</summary>
+public sealed class Soul
+{
+    public int Id, Seed, BornDay, Family = -1, Spouse = -1, Mother = -1, Father = -1;
+    public string Name = "";
+    public bool Woman, Alive = true, Sick;
+    public Nature Nature;
+    /// <summary>What they mostly do, and what they turn to when there is none of that to be done.</summary>
+    public Job Calling, Spare;
+    public int SinceDay, ThinkDay;
+    /// <summary>How good they are at each thing they have tried, by job.</summary>
+    internal readonly Dictionary<Job, float> Skills = new();
+    public double Health = 1;
+    /// <summary>What today is spent on, as what, and where.</summary>
+    public Doing Doing; public Job Acting; public Point At; public bool AtHome;
+    public int Years(int day) => (day - BornDay) / World.DaysPerYear;
+    public bool Grown(int day) => Years(day) >= 14;
+    public double SkillAt(Job job) => Skills.TryGetValue(job, out float s) ? s : 0.6;
+}
+
+/// <summary>People who share a purse, a larder and a roof.</summary>
+public sealed class Family
+{
+    public int Id, Place;
+    public readonly List<int> Members = new();
+    public long Coins;
+    public readonly float[] Stock = new float[Callings.Wares];
+    internal readonly float[] Due = new float[Callings.Wares], Uses = new float[Callings.Wares];
+    /// <summary>What they ask for what they sell.</summary>
+    public readonly int[] Ask = new int[Callings.Wares];
+    public House? Home;
+    /// <summary>Whose house they share while they have none, or -1; and where their tent stands if nobody's.</summary>
+    public int LodgesWith = -1; public Plot Tent;
+    internal readonly List<Croft> Fields = new();
+    /// <summary>How much of what they needed to eat they have gone without lately, 0 to 1, and how much of what they wanted to buy was not to be had.</summary>
+    public double Hunger, Short, Cold;
+    /// <summary>What came in lately, in coins a day, and what they have done without.</summary>
+    public double Income, Wants;
+    internal long Took; internal int MovedDay, HouseThink;
+    public Journey? Trip;
+    /// <summary>The stretch of road one of them was on today, and the way they came if they are new here.</summary>
+    internal (int Who, List<Point> Path, double From, double To)? Went; internal List<Point>? CameBy;
+    public bool Gone => Members.Count == 0;
+}
+
+/// <summary>A piece of ploughland, by the family that works it.</summary>
+public sealed class Croft
+{
+    public const double Wide = 36, Deep = 28;
+    public Point At; public double Facing; public int Family; public double Soil;
+    public double Sown, Tended, Reaped;
+    /// <summary>What a year asks of a farmer for each field: days to plough and sow it, and days to bring it in.</summary>
+    public const double SowDays = 5, ReapDays = 6, Yields = 240;
+    public double Care => Sown * (0.75 + 0.25 * Math.Min(1, Tended / 3));
+}
+
+/// <summary>A building that is nobody's house, going up as timber, stone and days are put into it.</summary>
+public sealed class Structure
+{
+    public int Id, Settlement, Owner = -1;      // -1: everybody's
+    public string Plan = "";
+    /// <summary>The middle of it, and the way its front looks.</summary>
+    public Plot Place;
+    public int Pieces; public double Planks, Stone, Days, NeedPlanks, NeedStone, NeedDays;
+    public int Version;
+    public double Share => Math.Min(Math.Min(NeedDays == 0 ? 1 : Days / NeedDays, NeedPlanks == 0 ? 1 : Planks / NeedPlanks), NeedStone == 0 ? 1 : Stone / NeedStone);
+    public bool Done => Share >= 0.9999;
+    public int Standing => Done ? Pieces : (int)(Pieces * Share);
+
+    /// <summary>What each asks for: cells across and deep, pieces, planks, blocks and days.</summary>
+    internal static readonly Dictionary<string, (int Wide, int Deep, int Pieces, double Planks, double Stone, double Days)> Plans = new()
+    {
+        ["well"] = (1, 1, 1, 4, 10, 6), ["windmill"] = (3, 3, 44, 140, 30, 24), ["barn"] = (3, 2, 57, 90, 0, 12), ["inn"] = (4, 4, 183, 380, 60, 60), ["waystation"] = (4, 2, 140, 260, 40, 40),
+        ["sawmill"] = (3, 2, 58, 90, 0, 12), ["market_hall"] = (4, 2, 113, 260, 40, 40), ["chapel"] = (4, 2, 129, 170, 160, 60), ["watchtower"] = (1, 1, 61, 110, 20, 18), ["bridge"] = (3, 4, 6, 90, 40, 20),
+    };
+}
+
+/// <summary>A trader on the road, with what is on the cart.</summary>
+public sealed class Journey
+{
+    public int Who, From, To;
+    public List<Point> Path = new(); public double Metres, Gone, Before;
+    public readonly float[] Cargo = new float[Callings.Wares];
+    /// <summary>Days left to stay where they are, once there.</summary>
+    public int Stays = -1; public bool Homeward, Packed;
+    /// <summary>What they mean to load, and how much.</summary>
+    internal readonly float[] Means = new float[Callings.Wares];
+}
+
+/// <summary>Buying and selling between those who live near enough to meet: what things go for, what is sold and what is asked for in vain.</summary>
+public sealed class Market
+{
+    public int Id, Seat;            // the settlement it is held in
+    public readonly double[] Price = Callings.Worth.Select(w => (double)w).ToArray();
+    /// <summary>Lately, by the day: sold, wanted and not to be had, made, and all that is wanted, down to what the makers need for it.</summary>
+    public readonly double[] Sold = new double[Callings.Wares], Unmet = new double[Callings.Wares], Made = new double[Callings.Wares], Want = new double[Callings.Wares];
+    internal readonly double[] SoldToday = new double[Callings.Wares], PaidToday = new double[Callings.Wares], UnmetToday = new double[Callings.Wares], MadeToday = new double[Callings.Wares];
+    internal readonly double[] OnSale = new double[Callings.Wares];
+    public double FoodWant, FoodMade, RawTurnover;
+    /// <summary>What coin buys here, against what things were first thought to be worth: under one where it is scarce. And what a day's plain food costs.</summary>
+    public double Level = 1, Plain = 60;
+    public readonly int[] Hands = new int[Enum.GetValues<Job>().Length];     // how many follow each calling
+    internal double FieldsGive;
+    /// <summary>Who is selling today, for whoever draws the stalls.</summary>
+    public readonly List<(int Family, Ware Sells)> Stalls = new();
+}
+
+public sealed class Settlement
+{
+    public int Id, FoundedDay, Parent = -1;
+    public string Name = "";
+    public Streets Streets = null!; public Market Market = null!;
+    public Point Centre => Streets.Centre;
+    public readonly List<int> Families = new();
+    public readonly List<House> Vacant = new();
+    public readonly List<Structure> Works = new();
+    public long Treasury;
+    public int People;
+    internal Lie Lie = new();
+    public bool Living => Families.Count > 0;
+    internal Structure? Project => Works.FirstOrDefault(w => w is { Owner: < 0, Done: false, Plan: "well" or "market_hall" or "chapel" or "bridge" or "watchtower" });
+    internal bool Has(string plan) => Works.Any(w => w.Plan == plan && w.Done);
+}
+
+/// <summary>What a settlement has about it: the nearest of everything, and how much of what cannot be shared out for ever.</summary>
+internal sealed class Lie
+{
+    public readonly Point[] At = new Point[10]; public readonly double[] Far = Enumerable.Repeat(double.MaxValue, 10).ToArray();
+    /// <summary>How many can live off the pasture, the water, the game and the wild food within reach.</summary>
+    public double Herders, Fishers, Hunters, Foragers;
+    /// <summary>Cells with timber, nearest first, and how many of them are spent.</summary>
+    public readonly List<int> Woods = new(); public int Spent; public int WoodCell => Spent < Woods.Count ? Woods[Spent] : -1;
+    public Land.Seam? Ore, Rock;
+    public double FarField;      // how far out the last field had to be taken
+}

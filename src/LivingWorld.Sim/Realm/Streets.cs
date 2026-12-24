@@ -1,0 +1,227 @@
+namespace LivingWorld.Sim;
+
+/// <summary>
+/// The ground of one settlement: what stands on it, how people get about between, and where the next house goes. Nobody
+/// lays out streets. Families build against each other round the well, and the lanes are what must be left open.
+/// </summary>
+public sealed class Streets
+{
+    const int Fine = Treading.Fine;
+    /// <summary>How near two houses may stand; the ground before a front that nobody may build on; and the furthest anybody is made to go round a new house.</summary>
+    const double Gap = 0.2, Forecourt = 2.6; const int GoesRound = 70;
+
+    readonly Land _land; readonly Treading _tread; readonly int _seed;
+    public Point Centre { get; }
+    Grid _field = null!; bool[] _solid = null!; int[]? _toWell; int _half;
+    readonly List<Pitch> _all = new();
+    readonly Dictionary<Point, Pitch> _plotAt = new();
+    readonly Dictionary<(int, int), List<Pitch>> _pinned = new();
+    readonly Dictionary<(int, int), List<Point>?> _known = new();
+
+    /// <summary>How far from the well the furthest building stands.</summary>
+    public double Reach { get; private set; } = 20;
+    public IReadOnlyList<Pitch> Built => _all;
+    /// <summary>True when something has been built since the ground was last thought over.</summary>
+    public bool Changed { get; private set; }
+
+    public Streets(Land land, Treading tread, Point centre, int seed)
+    {
+        _land = land; _tread = tread; _seed = seed;
+        // On a corner of the wear cells, so that both know the same squares.
+        Centre = new(Math.Round(centre.X / Fine) * Fine, Math.Round(centre.Y / Fine) * Fine);
+        Spread(120);
+    }
+
+    void Spread(int half)
+    {
+        _half = half; int side = 2 * half / Fine;
+        _field = new Grid(side, side, Fine, Centre.X - half, Centre.Y - half); _solid = new bool[side * side];
+        for (int c = 0; c < _solid.Length; c++) _solid[c] = _land.KindAt(_field.Middle(c)) is Terrain.Sea or Terrain.River;
+        foreach (var pitch in _all) foreach (int c in CellsOf(pitch)) _solid[c] = true;
+        Think();
+    }
+
+    /// <summary>The market place: open ground round the well, wider on some sides than on others.</summary>
+    public double SquareAt(double bearing) => 13 + 6 * World.Own(_seed, 1, 90) + 3.5 * Math.Sin(2 * bearing + 6 * World.Own(_seed, 2, 90)) + 2.2 * Math.Sin(3 * bearing + 6 * World.Own(_seed, 3, 90));
+    double FromSquare(Point p) => Map.Distance(p, Centre) - SquareAt(Math.Atan2(p.Y - Centre.Y, p.X - Centre.X));
+
+    static (int, int) Square(Point p) => ((int)Math.Floor(p.X / 16), (int)Math.Floor(p.Y / 16));
+    IEnumerable<Pitch> Around(Point p, int squares = 1)
+    {
+        var (cx, cy) = Square(p);
+        for (int x = cx - squares; x <= cx + squares; x++) for (int y = cy - squares; y <= cy + squares; y++)
+            if (_pinned.TryGetValue((x, y), out var here)) foreach (var pitch in here) yield return pitch;
+    }
+    public bool OnPlot(Point p, double within = 0) => Around(p, 1 + (int)(within / 16)).Any(q => q.Covers(p, within));
+    /// <summary>True if a spot is on the ground this settlement knows cell by cell.</summary>
+    public bool Knows(Point p) => _field.Has(p);
+    public bool Open(Point p) => _field.At(p) is not (>= 0 and var c) || !_solid[c];
+
+    IEnumerable<int> CellsOf(Pitch pitch, double more = 0.45)
+    {
+        int side = _field.W; double reach = pitch.Reach + more; var m = pitch.Middle;
+        int x0 = Math.Max(0, (int)((m.X - reach - _field.X0) / Fine)), x1 = Math.Min(side - 1, (int)((m.X + reach - _field.X0) / Fine));
+        int y0 = Math.Max(0, (int)((m.Y - reach - _field.Y0) / Fine)), y1 = Math.Min(side - 1, (int)((m.Y + reach - _field.Y0) / Fine));
+        for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) if (pitch.Covers(_field.Middle(y * side + x), more)) yield return y * side + x;
+    }
+
+    /// <summary>Somebody starts to build: from now on people walk round it.</summary>
+    public void Settle(Pitch pitch)
+    {
+        Changed = true; _all.Add(pitch); _plotAt[pitch.Place.At] = pitch;
+        if (!_pinned.TryGetValue(Square(pitch.Middle), out var here)) _pinned[Square(pitch.Middle)] = here = new();
+        here.Add(pitch);
+        double far = Map.Distance(pitch.Middle, Centre) + pitch.Reach; Reach = Math.Max(Reach, far);
+        foreach (int c in CellsOf(pitch)) { _solid[c] = true; _field.Cost[c] = 0; _tread.Clear(_field.Middle(c)); }
+        _known.Clear();
+        if (far > _half - 70) Spread(_half + 80);
+    }
+
+    /// <summary>Works out afresh what each cell costs to cross and how far everything is from the well.</summary>
+    public void Think()
+    {
+        int side = _field.W; var cost = _field.Cost;
+        for (int y = 0; y < side; y++)
+            for (int x = 0; x < side; x++)
+            {
+                int c = y * side + x;
+                if (_solid[c]) { cost[c] = 0; continue; }
+                var p = _field.Middle(c); int land = Land.At(p);
+                bool beside = x == 0 || y == 0 || x == side - 1 || y == side - 1 || _solid[c - 1] || _solid[c + 1] || _solid[c - side] || _solid[c + side];      // nobody walks along a house wall by choice
+                double rough = 0.8 + 0.4 * World.Own(x / 9, y / 9, _seed);
+                cost[c] = (ushort)((_land.Kind[land] == Terrain.Brook ? 230 : 100 * rough * (1 - 0.45 * _tread.At(p))) + (beside ? 18 : 0));
+            }
+        _toWell = _field.Flow(_field.Near(Centre)); _known.Clear(); Changed = false;
+    }
+
+    /// <summary>How far a spot is from the well on foot, in metres felt, or a great way if it is cut off or out of town.</summary>
+    public double ToWell(Point p) => _field.At(p) is >= 0 and var c && _toWell![c] != int.MaxValue ? _toWell[c] * Fine / 100.0 : Map.Distance(p, Centre) * 1.2 + 200;
+
+    // ---- choosing a place ----
+
+    /// <summary>The best of the places somebody would look at, or null if none will do.</summary>
+    /// <param name="known">Homes of people they know, near which they look first.</param>
+    /// <param name="work">Where they go to work, if that is out of the settlement.</param>
+    public Pitch? Look(ref Rng rng, in Nature who, IReadOnlyList<Point> known, Point? work, int wide, int deep, bool central = false, Func<Point, double>? cares = null)
+    {
+        Pitch? best = null; double least = double.MaxValue;
+        for (int i = 0, seen = 0; i < 260 && seen < 12; i++)
+        {
+            Pitch by; bool shares = false; Pitch pitch;
+            if (_all.Count == 0 || rng.Chance(_all.Count < 12 ? 0.35 : 0.04))
+            {
+                // Somewhere by the square, or a little way off, facing in as people do. Early comers leave each other room, not knowing how many will follow.
+                double a = 2 * Math.PI * rng.Unit(), r = SquareAt(a) + 5 + 26 * rng.Unit() * rng.Unit();
+                var at = new Point(Centre.X + r * Math.Cos(a), Centre.Y + r * Math.Sin(a));
+                pitch = new Pitch(new Plot(at, a + Math.PI + (rng.Unit() - 0.5) * 0.7, r), wide >= Architect.Widest ? -wide / 2 : -2 + rng.Next(Architect.Widest - wide + 1), wide, deep);
+            }
+            else
+            {
+                if (known.Count > 0 && i % 2 == 0) { if (!_plotAt.TryGetValue(known[rng.Next(known.Count)], out by)) continue; }
+                else by = _all[rng.Next(_all.Count)];
+                pitch = Ground.Beside(by, wide, deep, ref rng, out shares);
+            }
+            int c = _field.At(pitch.Door);
+            if (c < 0 || _toWell![c] == int.MaxValue) continue;
+            // All of it counted in metres they would walk.
+            double felt = _toWell[c] * Fine / 100.0 * (central ? 3 : 0.9 + 0.5 * (1 - who.Restless)) + (work is { } w ? 0.35 * Map.Distance(w, pitch.Door) : 0)
+                - (shares ? 45 + 30 * who.Sociable : 0) - 40 * _tread.At(pitch.On(0, Pitch.Front + 3));
+            if (known.Count > 0) felt += 0.35 * known.Min(k => Map.Distance(k, pitch.Place.At));
+            if (cares != null) felt += cares(pitch.Middle);
+            if (felt >= least || !Suits(pitch)) continue;
+            seen++; least = felt; best = pitch;
+        }
+        return best;
+    }
+
+    bool Suits(in Pitch pitch)
+    {
+        var middle = pitch.Middle;
+        if (FromSquare(middle) < 1 + pitch.Reach * 0.8 || !Open(pitch.Door)) return false;
+        for (int i = 0; i < 5; i++)
+        {
+            var p = i == 4 ? middle : pitch.On(i % 2 == 0 ? pitch.X0 : pitch.X1, i < 2 ? pitch.Z0 : pitch.Z1 + 2); int l = Land.At(p);
+            if (l < 0 || _land.Kind[l] is Terrain.Sea or Terrain.River or Terrain.Brook || _land.Rock[l] > 190) return false;
+        }
+        foreach (var q in Around(middle, 2)) if (pitch.Meets(q, Gap) || pitch.Meets(q, 0, Forecourt) || q.Meets(pitch, 0, Forecourt)) return false;
+        int trodden = 0, all = 0;
+        foreach (int c in CellsOf(pitch, 0)) { all++; double worn = _tread.At(_field.Middle(c)); if (worn > 0.4) trodden++; if (worn > 0.75 || _solid[c]) return false; }
+        return trodden * 5 <= all && LeavesWaysOpen(pitch);
+    }
+
+    [ThreadStatic] static int[]? _steps;
+    [ThreadStatic] static Queue<int>? _queue;
+    /// <summary>Nobody is shut in, or sent a long way round to where they could walk before.</summary>
+    bool LeavesWaysOpen(in Pitch pitch)
+    {
+        const int Half = 24, Side = 2 * Half + 1;
+        var steps = _steps ??= new int[Side * Side]; var queue = _queue ??= new(); queue.Clear();
+        int side = _field.W, mid = _field.At(pitch.Middle), mx = mid % side, my = mid / side;
+        if (mid < 0 || mx < Half || my < Half || mx >= side - Half || my >= side - Half) return false;
+        for (int y = 0; y < Side; y++) for (int x = 0; x < Side; x++) steps[y * Side + x] = _solid[(my + y - Half) * side + mx + x - Half] ? -2 : -1;
+        int Here(int c) => (c / side - my + Half) * Side + c % side - mx + Half;
+        foreach (int c in CellsOf(pitch)) steps[Here(c)] = -3;
+        int door = Here(_field.At(pitch.Door));
+        if (steps[door] != -1) return false;
+        steps[door] = 0; queue.Enqueue(door);
+        while (queue.TryDequeue(out int c))
+        {
+            int x = c % Side, y = c / Side;
+            if (x > 0 && steps[c - 1] == -1) { steps[c - 1] = steps[c] + 1; queue.Enqueue(c - 1); }
+            if (x < Side - 1 && steps[c + 1] == -1) { steps[c + 1] = steps[c] + 1; queue.Enqueue(c + 1); }
+            if (y > 0 && steps[c - Side] == -1) { steps[c - Side] = steps[c] + 1; queue.Enqueue(c - Side); }
+            if (y < Side - 1 && steps[c + Side] == -1) { steps[c + Side] = steps[c] + 1; queue.Enqueue(c + Side); }
+        }
+        foreach (var q in Around(pitch.Middle, 2))
+        {
+            var step = q.Door; if (Math.Abs(step.X - pitch.Middle.X) > 30 || Math.Abs(step.Y - pitch.Middle.Y) > 30) continue;
+            int c = _field.At(step); bool open = false;
+            for (int y = -1; y <= 1 && !open; y++) for (int x = -1; x <= 1; x++) { int h = Here(c + y * side + x); if (h >= 0 && h < steps.Length && steps[h] >= 0) { open = true; break; } }
+            if (!open) return false;
+        }
+        for (int k = 0; k < 5; k++)
+        {
+            double x = k == 4 ? (pitch.X0 + pitch.X1) / 2 : k < 2 ? pitch.X0 - 1.6 : pitch.X1 + 1.6, z = k == 4 || k % 2 == 0 ? pitch.Z0 - 1.6 : pitch.Z1 + 1.6;
+            int h = Here(_field.At(pitch.On(x, z)));
+            if (h >= 0 && h < steps.Length && steps[h] > GoesRound / Fine) return false;
+        }
+        return true;
+    }
+
+    // ---- getting about ----
+
+    /// <summary>The step before a building's door, or the spot itself.</summary>
+    public Point Door(Point p) => _plotAt.TryGetValue(p, out var pitch) ? pitch.Door : p;
+
+    /// <summary>A way between two spots in the settlement, from door to door.</summary>
+    public List<Point> Way(Point from, Point to)
+    {
+        var path = new List<Point> { from }; Point a = Door(from), b = Door(to);
+        if (a != from) path.Add(a);
+        if (_field.Straight(a, b) < 0 || Map.Distance(a, b) > 40)
+        {
+            int ca = _field.Near(a), cb = _field.Near(b);
+            if (ca >= 0 && cb >= 0 && ca != cb)
+            {
+                if (!_known.TryGetValue((ca, cb), out var way))
+                {
+                    if (_known.Count > 6000) _known.Clear();
+                    way = null; if (_field.Way(ca, cb) is { } cells) _field.Ease(cells, way = new());
+                    _known[(ca, cb)] = way;
+                }
+                if (way != null) for (int i = 1; i < way.Count - 1; i++) path.Add(way[i]);
+            }
+        }
+        if (b != to) path.Add(b);
+        path.Add(to); return path;
+    }
+
+    /// <summary>The way from a door to the well, which everybody knows.</summary>
+    public List<Point> WayToWell(Point from, int who)
+    {
+        var path = new List<Point> { from }; var a = Door(from); if (a != from) path.Add(a);
+        int c = _field.Near(a);
+        if (c >= 0 && _field.Downhill(_toWell!, c, who, p => Map.Distance(p, Centre) < 8) is { } way) _field.Ease(way, path);
+        return path;
+    }
+}

@@ -90,6 +90,20 @@ public sealed class Frame
     public byte[] TownGround = Array.Empty<byte>();
     /// <summary>Every house, by its number: where it stands and what of it is up. The same array until a house changes.</summary>
     public Home[] Homes = Array.Empty<Home>();
+
+    // ---- of the wider land only; see RealmFrames ----
+    public Settled[] Places = Array.Empty<Settled>();
+    /// <summary>Trodden ground, tile by tile. A tile that has not changed is the same object as before.</summary>
+    public WearTile[] Wear = Array.Empty<WearTile>();
+    /// <summary>How much wood stands on each cell of the land, 0 to 255. The same array until it is looked at again.</summary>
+    public byte[] Trees = Array.Empty<byte>();
+    public Tent[] Tents = Array.Empty<Tent>();
+    public Crossing[] Crossings = Array.Empty<Crossing>();
+    public Work[] Works = Array.Empty<Work>();
+    public Field[] Fields = Array.Empty<Field>();
+    public Counter[] Counters = Array.Empty<Counter>();
+    /// <summary>What each <see cref="Ware"/> goes for in the largest market.</summary>
+    public double[] WarePrices = Array.Empty<double>();
 }
 
 /// <summary>

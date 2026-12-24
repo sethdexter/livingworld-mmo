@@ -136,7 +136,7 @@ public static class Architect
 
     static string? BenchFor(Job trade) => trade switch
     {
-        Job.Smith => "anvil", Job.Carter or Job.Builder or Job.Woodcutter => "workbench", Job.Healer => "herb_rack", Job.Miner => "mason_bench", Job.Baker => "table", _ => null
+        Job.Smith => "anvil", Job.Carter or Job.Builder or Job.Woodcutter => "workbench", Job.Healer => "herb_rack", Job.Miner => "mason_bench", Job.Baker => "table", _ => Callings.Of(trade)?.Bench
     };
     static bool NeedsBench(in Design d) => BenchFor(d.Trade) != null && BedCells(d).Count > 1;
 

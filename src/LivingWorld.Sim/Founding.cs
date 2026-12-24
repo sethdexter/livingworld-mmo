@@ -117,10 +117,10 @@ public sealed partial class Ground
     }
 
     /// <summary>A place near somebody's house: against its side, back to back with it, across the lane, round the corner, or a little way off.</summary>
-    static Pitch Beside(Pitch by, int wide, int deep, ref Rng rng, out bool shares)
+    internal static Pitch Beside(Pitch by, int wide, int deep, ref Rng rng, out bool shares)
     {
         double how = rng.Unit(), askew = (rng.Unit() + rng.Unit() - 1) * 0.16, facing = by.Place.Facing;
-        int left = -2 + rng.Next(Architect.Widest - wide + 1);
+        int left = wide >= Architect.Widest ? -wide / 2 : -2 + rng.Next(Architect.Widest - wide + 1);
         double x0 = left * 2, x1 = x0 + wide * 2, z0 = Pitch.Front - 2 * deep, slack = 0.25 + Math.Abs(askew) * 8 * rng.Unit();
         shares = false;
         double x, z;            // where its own middle comes, as the neighbour measures

@@ -1,0 +1,307 @@
+namespace LivingWorld.Sim;
+
+/// <summary>Suppers, sickness, weddings, births and deaths; what people decide to live by, and where.</summary>
+public sealed partial class Realm
+{
+    void Evening(Family f)
+    {
+        double eats = Eats(f), need = eats, s;
+        // What will not keep is eaten first.
+        foreach (int w in EatOrder)
+        {
+            if (need <= 0) break;
+            if (f.Stock[w] <= 0) continue;
+            double n = Math.Min(f.Stock[w], need / Callings.Feeds[w]); f.Stock[w] -= (float)n; need -= n * Callings.Feeds[w];
+        }
+        double went = Math.Clamp(need / eats, 0, 1); f.Hunger += 0.12 * (went - f.Hunger);
+        for (int w = 0; w < Callings.Wares; w++) { if (w <= (int)Ware.Ale) f.Stock[w] *= (float)Callings.Lasts[w]; else if (w >= (int)Ware.Building) f.Stock[w] = 0; }
+        double burns = Season == 3 ? 0.75 : Season == 1 ? 0.15 : 0.35; s = Math.Min(f.Stock[(int)Ware.Log], burns); f.Stock[(int)Ware.Log] -= (float)s;
+        f.Cold += 0.15 * ((1 - s / burns) - f.Cold);
+        f.Income += 0.03 * (f.Took - f.Income);
+        double hard = 0.0009 + 0.004 * f.Hunger + (Season == 3 ? 0.003 * f.Cold + (InATent(f) ? 0.002 : 0) + 0.001 * Math.Min(1, f.Due[(int)Ware.Clothes] / 3) : 0) + 0.0000012 * Places[f.Place].People;
+        foreach (int id in f.Members.ToArray())
+        {
+            var p = Souls[id];
+            p.Health = Math.Clamp(p.Health + (went > 0.35 ? -0.035 * went : 0.02) - (p.Sick ? 0.03 : 0), 0, 1);
+            if (p.Sick) { if (_rng.Chance(0.11)) p.Sick = false; else if (p.Health < 0.3 && _rng.Chance(0.05)) { Die(p, f.Hunger > 0.3 ? "of hunger" : "of a fever"); continue; } }
+            else if (_rng.Chance(hard)) p.Sick = true;
+            if (p.Health <= 0 && _rng.Chance(0.2)) { Starved++; Die(p, "of hunger"); }
+        }
+    }
+    static readonly int[] EatOrder = { (int)Ware.Bread, (int)Ware.Fish, (int)Ware.Greens, (int)Ware.Meat, (int)Ware.Cheese, (int)Ware.Grain, (int)Ware.Flour };
+
+    void Lives()
+    {
+        const int Month = 30; int n = Souls.Count;
+        for (int id = Day % Month; id < n; id += Month)
+        {
+            var p = Souls[id]; if (!p.Alive) continue;
+            int age = p.Years(Day); var f = Families[p.Family]; double per = Month / (double)World.DaysPerYear;
+            double yearly = age < 1 ? 0.07 : age < 5 ? 0.02 : 0.004 + 0.00004 * Math.Exp(0.105 * age);
+            if (_rng.Chance(yearly * per * (1.6 - 0.6 * p.Health))) { Die(p, age < 2 ? "in the cradle" : age > 60 ? "of old age" : "after an accident"); continue; }
+            if (p.Woman && p.Spouse >= 0 && age is >= 17 and <= 42 && f.Hunger < 0.15 && f.Members.Count < 9 && !f.Members.Exists(i => Souls[i].Mother == id && Day - Souls[i].BornDay < 1.7 * World.DaysPerYear) && _rng.Chance(0.42 * per * (age > 35 ? 0.5 : 1)))
+            {
+                var child = Born(p.Name.Split(' ')[^1], 0, f, _rng.Chance(0.5)); child.BornDay = Day; child.Mother = id; child.Father = p.Spouse;
+                child.Nature = Nature.Child(p.Nature, Souls[p.Spouse].Nature, child.Seed); Births++;
+            }
+            if (p.Spouse < 0 && age is >= 17 and < 50) Court(p, f);
+        }
+        foreach (var f in Families) if (!f.Gone && (Day + f.Id * 7) % 60 == 0) Settle(f);
+    }
+
+    void Die(Soul p, string how)
+    {
+        p.Alive = false; Deaths++; var f = Families[p.Family]; f.Members.Remove(p.Id);
+        if (p.Spouse >= 0) Souls[p.Spouse].Spouse = -1;
+        if (p.Years(Day) >= 14) Tell("death", $"{p.Name} of {Places[f.Place].Name} dies {how}, aged {p.Years(Day)}.");
+        if (f.Trip?.Who == p.Id) { for (int w = 0; w < Callings.Wares; w++) f.Stock[w] += f.Trip.Cargo[w]; f.Trip = null; }
+        Orphans(f);
+    }
+
+    /// <summary>A family with no grown member left joins kin or neighbours; one with nobody left leaves its house empty.</summary>
+    void Orphans(Family f)
+    {
+        if (f.Members.Count > 0 && Adults(f) == 0)
+        {
+            var kin = Souls[f.Members[0]]; Family? to = null;
+            foreach (int q in new[] { kin.Mother, kin.Father }) if (q >= 0 && Souls[q].Alive) to = Families[Souls[q].Family];
+            to ??= Places[f.Place].Families.Select(i => Families[i]).Where(o => o != f && !o.Gone && Adults(o) > 0).OrderBy(o => o.Members.Count + 3 * o.Hunger).FirstOrDefault();
+            if (to == null || to == f) return;
+            foreach (int i in f.Members) { Souls[i].Family = to.Id; to.Members.Add(i); }
+            f.Members.Clear(); Hand(f, to);
+        }
+        if (f.Members.Count > 0) return;
+        var s = Places[f.Place]; s.Families.Remove(f.Id); s.Treasury += f.Coins; f.Coins = 0; Leave(f, s);
+    }
+    static void Hand(Family from, Family to) { to.Coins += from.Coins; from.Coins = 0; for (int w = 0; w < Callings.Wares; w++) { to.Stock[w] += from.Stock[w]; from.Stock[w] = 0; } }
+    /// <summary>What cannot be carried away stays for whoever comes next.</summary>
+    void Leave(Family f, Settlement s)
+    {
+        if (f.Home != null) { f.Home.Household = -1; s.Vacant.Add(f.Home); f.Home = null; }
+        foreach (var x in f.Fields.ToList()) GiveUp(x);
+        foreach (var w in s.Works) if (w.Owner == f.Id) w.Owner = -1;
+    }
+
+    // ---- weddings ----
+
+    void Court(Soul p, Family f)
+    {
+        if (!_rng.Chance(0.25 + 0.5 * p.Nature.Sociable)) return;
+        var s = Places[f.Place]; Soul? match = null; double best = 0.15;
+        for (int i = 0; i < 6; i++)
+        {
+            // Mostly from the same place, now and then from wherever people trade.
+            var where = _rng.Chance(0.85) ? s : Places[_rng.Next(Places.Count)]; if (where.Families.Count == 0 || where.Market != s.Market && !_rng.Chance(0.3)) continue;
+            var o = Families[where.Families[_rng.Next(where.Families.Count)]]; if (o == f || o.Members.Count == 0) continue;
+            var q = Souls[o.Members[_rng.Next(o.Members.Count)]];
+            if (q.Woman == p.Woman || q.Spouse >= 0 || q.Years(Day) is < 17 or > 50 || Math.Abs(q.BornDay - p.BornDay) > 9 * World.DaysPerYear) continue;
+            if (p.Mother >= 0 && (p.Mother == q.Mother || p.Mother == q.Id) || q.Mother == p.Id) continue;
+            double likes = Own(p.Seed, q.Seed, 51) * 0.7 + 0.3 * (1 - Math.Abs(p.Nature.Diligent - q.Nature.Diligent)); if (likes > best) { best = likes; match = q; }
+        }
+        if (match == null || !_rng.Chance(best)) return;
+        var g = Families[match.Family]; p.Spouse = match.Id; match.Spouse = p.Id;
+        bool pHeads = Adults(f) == 1, qHeads = Adults(g) == 1;
+        if (pHeads || qHeads)
+        {
+            // One of them has a home already. Everyone moves in there.
+            var (to, from) = pHeads && (!qHeads || Roofed(f)) ? (f, g) : (g, f); var mover = to == f ? match : p;
+            if (Adults(from) == 1) { foreach (int i in from.Members) { Souls[i].Family = to.Id; to.Members.Add(i); } from.Members.Clear(); Hand(from, to); Orphans(from); }
+            else Join(mover, from, to);
+        }
+        else
+        {
+            var n = new Family { Id = Families.Count, Place = f.Place, MovedDay = Day, LodgesWith = f.Home != null ? f.Id : g.Place == f.Place ? g.Id : f.Id, Tent = f.Tent }; Families.Add(n); s.Families.Add(n.Id);
+            Join(p, f, n); Join(match, g, n);
+        }
+        Tell("wedding", $"{p.Name} and {match.Name} marry in {s.Name}.");
+
+        void Join(Soul who, Family from, Family to)
+        {
+            double share = 0.8 / (from.Members.Count + 1); long coins = (long)(Math.Max(0, from.Coins) * share); from.Coins -= coins; to.Coins += coins;
+            foreach (var w in new[] { Ware.Grain, Ware.Tool, Ware.Log, Ware.Cheese }) { float part = (float)(from.Stock[(int)w] * share); from.Stock[(int)w] -= part; to.Stock[(int)w] += part; }
+            if (from.Fields.Count > 3 && who.Calling == Job.Farmer) { var x = from.Fields[^1]; from.Fields.Remove(x); to.Fields.Add(x); x.Family = to.Id; }
+            from.Members.Remove(who.Id); to.Members.Add(who.Id); who.Family = to.Id;
+        }
+    }
+
+    // ---- what to live by ----
+
+    /// <summary>What somebody could expect a calling to bring them, in coins a day, as far as they can tell from the market they know.</summary>
+    double Prospect(Soul p, Family f, Settlement s, Livelihood c)
+    {
+        var m = s.Market; int hands = m.Hands[(int)c.Job] + (p.Calling == c.Job ? 0 : 1); bool tried = p.Skills.ContainsKey(c.Job);
+        if (c.Capital > 0 && f.Coins < c.Capital * (tried ? 0.4 : 1) && p.Calling != c.Job) return 0;
+        double skill = tried ? p.SkillAt(c.Job) : 0.62; foreach (int k in new[] { p.Mother, p.Father }) if (!tried && k >= 0 && Souls[k].Calling == c.Job) skill = 0.85;
+        if (c.Job == Job.Grocer) return m.RawTurnover * 0.16 / hands * (s.Id == m.Seat ? 1 : 0.2);
+        if (c.Job == Job.Merchant) return Rounds(s) / hands * (0.7 + 0.6 * p.Nature.Restless);
+        if (c.Job == Job.Farmer)
+        {
+            double sells = Math.Clamp((m.FoodWant * 1.35 - m.FoodMade + (p.Calling == Job.Farmer ? 7 : 0)) / 7, 0.03, 1), far = f.Fields.Count > 0 ? Map.Distance(f.Fields[0].At, s.Centre) : s.Lie.FarField;
+            return FieldsEach * Croft.Yields * 0.9 / World.DaysPerYear * Math.Min(1.1, skill + 0.15) * m.Price[0] * sells * Tired(far, 1) + 25;       // and half the year for something else
+        }
+        var (_, away, plenty) = PlaceFor(s, f, c, hands); if (away > 6000) return 0;
+        double hand = skill * plenty * Tired(away, c.Loads), take = 0, there = 1, make = 0;
+        foreach (var (w, n) in c.Takes) { take += n * m.Price[(int)w]; there = Math.Min(there, 0.25 + (m.Made[(int)w] + 0.1 * m.OnSale[(int)w]) / n); }
+        foreach (var (w, n) in c.Makes)
+        {
+            double out_ = n * hand, others = Math.Max(m.Made[(int)w] - (p.Calling == c.Job ? out_ : 0), (hands - 1) * n * plenty * 0.6), sells = (m.Want[(int)w] * 1.15 - others) / out_;
+            if (Callings.Service(w)) sells = m.Want[(int)w] * 1.1 / hands / out_;
+            if (Callings.Food(w) && w is not Ware.Bread and not Ware.Flour) sells = Math.Max(sells, (m.FoodWant * 1.15 - m.FoodMade) / Callings.Feeds[(int)w] / out_ * 0.8);
+            make += out_ * m.Price[(int)w] * Math.Clamp(sells, 0, 1);
+        }
+        return Math.Max(0, make - take * hand * Math.Min(1, make / Math.Max(1, c.Makes.Sum(x => x.N * hand * m.Price[(int)x.W])))) * there;
+    }
+
+    static string A(string what) => ("aeiou".Contains(what[0]) ? "an " : "a ") + what;
+
+    void Reconsider(Soul p, Family f, Settlement s)
+    {
+        p.ThinkDay = Day + (p.Calling == Job.None ? 4 : 12 + _rng.Next(20));
+        double best = 40, spare = 40; Job first = Job.None, second = Job.None, simple = Job.None; double now = 0, plain = 30;
+        foreach (var c in Callings.All)
+        {
+            double felt = Prospect(p, f, s, c) * (0.82 + 0.36 * Own(p.Seed, (int)c.Job, 52));
+            if (c.Job == p.Calling) { now = felt; felt *= (c.Job == Job.Farmer ? 1.5 : 1.25) + 0.5 * p.Nature.Steady; }          // better the trade you know
+            if (felt > best) { (second, spare) = (first, best); best = felt; first = c.Job; } else if (felt > spare) { spare = felt; second = c.Job; }
+            if (c.Capital == 0 && c.Job != Job.Farmer && (c.Job == Job.Builder || !Callings.Service(c.Makes[0].W)) && felt > plain) { plain = felt; simple = c.Job; }
+        }
+        // A farmer in the middle of the year does not walk off the field.
+        bool tied = p.Calling == Job.Farmer && f.Fields.Exists(x => x.Sown > 0 && x.Reaped < 1) || f.Trip?.Who == p.Id;
+        if (first != p.Calling && !tied && first != Job.None && (p.Calling == Job.None || Day - p.SinceDay > 25))
+        {
+            if (p.Calling != Job.None && Callings.Of(first)!.Capital > 0) Tell("trade", $"{p.Name} of {s.Name} gives up being {A(Callings.Of(p.Calling)!.Name)} and turns {Callings.Of(first)!.Name}.");
+            else if (Callings.Of(first)!.Capital > 0) Tell("trade", $"{p.Name} sets up as {A(Callings.Of(first)!.Name)} in {s.Name}.");
+            s.Market.Hands[(int)p.Calling]--; p.Calling = first; p.SinceDay = Day; s.Market.Hands[(int)first]++;
+        }
+        p.Spare = simple != p.Calling ? simple : second;
+        if (f.Home is { Complete: true } h && Day - p.SinceDay > 40 && Callings.Of(p.Calling)?.Bench != null && h.Design.Trade != p.Calling && !f.Members.Exists(i => Souls[i].Calling == h.Design.Trade)) h.Redraw(h.Design with { Trade = p.Calling });
+    }
+
+    // ---- where to live ----
+
+    /// <summary>How well people do in a place, about 1 when they manage.</summary>
+    double Draw(Settlement s)
+    {
+        var fs = s.Families.Select(i => Families[i]).Where(f => !f.Gone).ToList(); if (fs.Count == 0) return 0;
+        double hungry = fs.Average(f => f.Hunger + 0.4 * f.Short), wants = fs.Average(f => f.Wants), land = Math.Clamp((1900 - s.Lie.FarField) / 1200, 0, 1), rich = fs.Average(f => Math.Min(3, f.Coins / 6000.0));
+        return Math.Clamp(0.55 + 0.55 * land + 0.35 * rich - 5 * hungry - 0.5 * wants, 0, 2.2);
+    }
+
+    /// <summary>Now and then a family asks itself whether it is well where it is: house, room and place.</summary>
+    void Settle(Family f)
+    {
+        var s = Places[f.Place]; var head = Head(f)!; if (f.Trip != null) return;
+        if (f.Home is { Complete: true } h && f.Members.Count > h.Design.Beds * 2 && f.Coins > 5000 && Architect.Larger(h.Design, NeedsOf(f), h.Pitch) is { } larger) h.Redraw(larger);
+        if (Day - f.MovedDay < 150) return;
+        // Those who walk far to their work think of living beside it.
+        foreach (int i in f.Members)
+            if (Callings.Of(Souls[i].Calling) is { Site: Haunt.Woods or Haunt.Quarry or Haunt.Mine or Haunt.Fields or Haunt.Water or Haunt.Pasture } c && Day - Souls[i].SinceDay > 100)
+            {
+                Point at = c.Site == Haunt.Fields ? f.Fields.Count > 0 ? f.Fields[^1].At : s.Centre : s.Lie.At[(int)c.Site]; double far = c.Site == Haunt.Fields && f.Fields.Count > 0 ? f.Fields.Average(x => Map.Distance(x.At, s.Centre)) : c.Site == Haunt.Fields ? 0 : s.Lie.Far[(int)c.Site];
+                if (far is < 900 or > 5500 || !_rng.Chance(Math.Min(0.6, (Tired(200, c.Loads) / Tired(far, c.Loads) - 1) * (0.4 + 0.8 * head.Nature.Restless)))) continue;
+                var there = Places.Where(o => o.Living && Map.Distance(o.Centre, at) < 700).OrderBy(o => Map.Distance(o.Centre, at)).FirstOrDefault();
+                if (there == s) continue;
+                if (there == null)
+                {
+                    if (SiteNear(at, c.Site) is not { } site || Places.Any(o => o.Living && Map.Distance(o.Centre, site) < 700)) continue;
+                    there = Found(site, Places[s.Market.Seat]);
+                    Tell("founding", $"{head.Name} leaves {s.Name} to live by the {c.Site switch { Haunt.Mine => "mine", Haunt.Quarry => "quarry", Haunt.Woods => "woods", Haunt.Water => "water", _ => "fields" }}, and calls the place {there.Name}.");
+                }
+                Move(f, s, there); return;
+            }
+        // Those who go hungry, or have nothing to do, look for somewhere better, or leave the land.
+        if (f.Hunger + 0.3 * f.Short > 0.22 || f.Income < 30 && f.Coins < 1200 && f.Fields.Count == 0)
+        {
+            var better = Places.Where(o => o.Living && o != s && Map.Distance(o.Centre, s.Centre) < 9000).Select(o => (o, d: Draw(o) - Map.Distance(o.Centre, s.Centre) / 15000)).OrderByDescending(x => x.d).FirstOrDefault();
+            if (better.o != null && better.d > Draw(s) + 0.3 && _rng.Chance(0.5)) Move(f, s, better.o);
+            else if (_rng.Chance(0.35))
+            {
+                Tell("leaving", $"The {NameOf(f)} family give up and leave {s.Name}."); Left += f.Members.Count; CoinsBrought -= f.Coins; f.Coins = 0;
+                foreach (int i in f.Members) Souls[i].Alive = false; f.Members.Clear(); s.Families.Remove(f.Id); Leave(f, s);
+            }
+        }
+    }
+    void Move(Family f, Settlement from, Settlement to)
+    {
+        from.Families.Remove(f.Id); bool same = from.Market == to.Market && f.Fields.Count > 0 && Map.Distance(f.Fields[0].At, to.Centre) < 1500; var keep = same ? f.Fields.ToList() : null; if (same) f.Fields.Clear();
+        Leave(f, from); if (keep != null) f.Fields.AddRange(keep);
+        f.Place = to.Id; to.Families.Add(f.Id); f.MovedDay = Day; f.LodgesWith = -1; PitchTent(f, to); Tread.Walk(Over.Way(from.Centre, to.Centre).Path ?? new(), 0.1f);
+    }
+    /// <summary>Dry, fairly level ground near something people want to live beside.</summary>
+    Point? SiteNear(Point at, Haunt what)
+    {
+        Point? best = null; double most = double.MinValue;
+        for (int i = 0; i < 60; i++)
+        {
+            double r = 60 + 320 * _rng.Unit(), a = 2 * Math.PI * _rng.Unit(); Point q = new(at.X + r * Math.Cos(a), at.Y + r * Math.Sin(a)); int n = 0; double bad = 0, wet = 0;
+            foreach (int c in Land.Round(q, 70)) { n++; if (Land.Kind[c] is Terrain.Sea or Terrain.River or Terrain.Brook or Terrain.Rock or Terrain.Marsh) bad++; bad += Land.Rock[c] / 700.0; }
+            foreach (int c in Land.Round(q, 260)) if (Land.Kind[c] is Terrain.Brook or Terrain.River) { wet = 1; break; }
+            if (n == 0 || bad / n > 0.3 || FieldsNear(q).Any(x => Map.Distance(x.At, q) < 45)) continue;
+            double good = 0.8 * wet - 2 * bad / n - r / 500; if (good > most) { most = good; best = q; }
+        }
+        return best;
+    }
+
+    // ---- what a place does together ----
+
+    void Affairs(Settlement s)
+    {
+        if ((Day + s.Id) % (s.Streets.Changed ? 8 : 40) == 0) s.Streets.Think();
+        if ((Day + s.Id * 3) % 40 == 0) Survey(s);
+        // Word gets about. The better people do, and the more of them there are to tell of it, the more come.
+        if (_rng.Chance(0.011 * Math.Sqrt(s.People / 28.0) * Draw(s) * (Season == 3 ? 0.2 : Season == 0 ? 1.7 : 1)))
+        {
+            Arrive(s, 25); Family f = Families[^1]; var road = RoadIn(s); f.CameBy = road; if (road != null) Tread.Walk(road, 0.12f);
+        }
+        if ((Day + s.Id) % 10 == 0) { Together(s); Alms(s); }
+        if (s.Parent >= 0 && s.Market.Seat != s.Id && s.People >= 70 && Day % 30 == 0)
+        {
+            var old = s.Market; var m = new Market { Id = Markets.Count, Seat = s.Id }; Markets.Add(m); Array.Copy(old.Price, m.Price, m.Price.Length); s.Market = m;
+            Tell("market", $"{s.Name} holds a market of its own.");
+        }
+    }
+
+    /// <summary>A full chest does nobody good: what is over goes to those who have least.</summary>
+    void Alms(Settlement s)
+    {
+        long over = s.Treasury - s.People * 60 - 2500; if (over <= 0 || s.Project != null) return;
+        var poor = s.Families.Select(i => Families[i]).Where(f => !f.Gone && f.Coins < 900 * Math.Max(1, Adults(f))).OrderBy(f => f.Coins).Take(12).ToList();
+        foreach (var f in poor) { long gift = Math.Min(over / poor.Count, 500); s.Treasury -= gift; f.Coins += gift; }
+    }
+
+    void Together(Settlement s)
+    {
+        if (s.Project != null) return;
+        if (!s.Works.Any(w => w.Plan == "well")) { Start(s, "well", -1, new Plot(s.Centre, 0, 0)); return; }
+        var m = s.Market; if (m.Seat != s.Id) return;
+        // Whatever would do most good for its cost, once a good part of the cost is in the chest.
+        string? best = null; double most = 1; Point? where = null; double turn = 0;
+        void Think(string plan, double good) { if (s.Works.Any(w => w.Plan == plan)) return; double cost = CostOf(plan, m); if (s.Treasury < cost * 0.45) return; if (good / cost > most) { most = good / cost; best = plan; } }
+        double sales = m.Sold.Select((q, w) => q * m.Price[w]).Sum();
+        Think("market_hall", sales * 5); Think("chapel", (m.Sold[(int)Ware.Blessing] + m.Unmet[(int)Ware.Blessing]) * m.Price[(int)Ware.Blessing] * 180);
+        foreach (var (c, times) in _waded.OrderByDescending(x => x.Value).Take(1))
+        {
+            var at = Land.Middle(c); double cost = CostOf("bridge", m); if (times < 20 || Works.Any(w => w.Plan == "bridge" && Map.Distance(w.Place.At, at) < 500)) { if (times >= 20) _waded.Remove(c); continue; }
+            if (Map.Distance(at, s.Centre) > 6000 || s.Treasury < cost * 0.45 || times * 500 / cost < most) continue;
+            best = "bridge"; most = times * 500 / cost; where = at; turn = BridgeTurn(c);
+        }
+        if (best == null) return;
+        if (best == "bridge") { Start(s, best, -1, new Plot(where!.Value, turn, 0)); _waded.Remove(Land.At(where.Value)); return; }
+        Build(s, best, -1, null);
+    }
+    static double CostOf(string plan, Market m) { var p = Structure.Plans[plan]; return p.Planks * m.Price[(int)Ware.Plank] + p.Stone * m.Price[(int)Ware.Stone] + p.Days * m.Price[(int)Ware.Building]; }
+
+    /// <summary>Finds ground for a building and starts it. False if there is none.</summary>
+    bool Build(Settlement s, string plan, int owner, Func<Point, double>? cares)
+    {
+        var (wide, deep, _, _, _, _) = Structure.Plans[plan]; int d = Math.Max(2, deep);
+        if (s.Streets.Look(ref _rng, Nature.Middling, Array.Empty<Point>(), null, Math.Max(2, wide), d, owner < 0, cares) is not { } pitch) return false;
+        TakeGround(pitch, s); Start(s, plan, owner, new Plot(pitch.Middle, pitch.Place.Facing, 0)); return true;
+    }
+    Structure Start(Settlement s, string plan, int owner, Plot place)
+    {
+        var p = Structure.Plans[plan]; var w = new Structure { Id = Works.Count, Settlement = s.Id, Owner = owner, Plan = plan, Place = place, Pieces = p.Pieces, NeedPlanks = p.Planks, NeedStone = p.Stone, NeedDays = p.Days };
+        if (plan == "well") { w.Planks = p.Planks; w.Stone = p.Stone; }        // sticks and field stones
+        Works.Add(w); s.Works.Add(w); return w;
+    }
+}

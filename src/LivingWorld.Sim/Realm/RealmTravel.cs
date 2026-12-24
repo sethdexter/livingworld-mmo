@@ -1,0 +1,232 @@
+namespace LivingWorld.Sim;
+
+/// <summary>Traders on the road between places, the nights they spend on it, and the paths all this walking makes.</summary>
+public sealed partial class Realm
+{
+    /// <summary>What a cart does in a day on the road, in metres, and what it carries in kilograms.</summary>
+    const double CartDay = 10_500, CartLoad = 600;
+    readonly Dictionary<int, double> _waded = new();
+    readonly List<(Point At, double Nights)> _camps = new();
+
+    IEnumerable<(Market M, double Metres)> Known(Settlement s)
+    {
+        foreach (var m in Markets)
+        {
+            if (m == s.Market || !Places[m.Seat].Living) continue;
+            double d = Over.Way(s.Centre, Places[m.Seat].Centre).Metres; if (d < 22_000) yield return (m, d);
+        }
+    }
+
+    /// <summary>What a cartload could make between two markets: the best of what is cheap in one and dear in the other.</summary>
+    double Load(Market from, Market to, long purse, float[]? into)
+    {
+        double room = CartLoad, gain = 0; if (into != null) Array.Clear(into);
+        Span<double> each = stackalloc double[Callings.Wares];
+        for (int w = 0; w < (int)Ware.Building; w++) each[w] = (to.Price[w] * 0.93 - from.Price[w] * 1.04) / Callings.Weighs[w];
+        for (int k = 0; k < 5 && room > 5; k++)
+        {
+            int best = -1; for (int w = 0; w < (int)Ware.Building; w++) if (each[w] > 0 && (best < 0 || each[w] > each[best])) best = w;
+            if (best < 0) break;
+            double n = Math.Min(Math.Min(room / Callings.Weighs[best], from.OnSale[best] * 0.5), Math.Min((to.Sold[best] + to.Unmet[best]) * 6 + 0.5, purse / from.Price[best]));
+            if (n > 0.3) { gain += n * each[best] * Callings.Weighs[best]; room -= n * Callings.Weighs[best]; purse -= (long)(n * from.Price[best]); if (into != null) into[best] = (float)n; }
+            each[best] = 0;
+        }
+        return gain;
+    }
+
+    /// <summary>What a round of trading from here would bring in a day, at its best.</summary>
+    double Rounds(Settlement s)
+    {
+        if (s.Market.Seat != s.Id) return 0; double best = 0;
+        foreach (var (m, d) in Known(s)) best = Math.Max(best, (Load(s.Market, m, 8000, null) + Load(m, s.Market, 8000, null)) / (3 + 2 * Math.Ceiling(d / CartDay)));
+        return best;
+    }
+
+    bool Peddle(Soul p, Family f, Settlement s)
+    {
+        if (f.Trip != null) return false;
+        Market? to = null; double best = 60; double far = 0;
+        foreach (var (m, d) in Known(s))
+        {
+            double gain = (Load(s.Market, m, f.Coins, null) + Load(m, s.Market, f.Coins + 3000, null)) / (3 + 2 * Math.Ceiling(d / CartDay)) * (0.8 + 0.4 * Own(p.Seed, m.Id, Day / 20));
+            if (gain > best) { best = gain; to = m; far = d; }
+        }
+        p.Doing = Doing.Work; p.Acting = Job.Merchant; p.At = HomeOf(f); Learn(p, Job.Merchant);
+        if (to == null) return f.Stock.Where((q, w) => q * s.Market.Price[w] > 300 && w > (int)Ware.Cheese).Any();        // minding the shop
+        var way = Over.Way(s.Centre, Places[to.Seat].Centre); if (way.Path == null) return true;
+        var trip = f.Trip = new Journey { Who = p.Id, From = s.Id, To = to.Seat, Path = way.Path, Metres = way.Metres }; Load(s.Market, to, (long)(f.Coins * 0.8), trip.Means);
+        return true;
+    }
+
+    void Travel(Family f)
+    {
+        var t = f.Trip!; var p = Souls[t.Who]; t.Before = t.Gone;
+        if (!t.Packed)
+        {
+            // The day before, they load what was bought, and anything of their own that will fetch more there.
+            t.Packed = true; var m = Places[t.From].Market; var there = Places[t.To].Market;
+            for (int w = 0; w < (int)Ware.Building; w++) { double own = f.Stock[w] - Keep(f, (Ware)w, Eats(f), false); if (own > 0.3 && there.Price[w] > m.Price[w] * 1.05) { float n = (float)Math.Min(own, 200 / Callings.Weighs[w]); f.Stock[w] -= n; t.Cargo[w] += n; } }
+            return;
+        }
+        if (t.Stays > 0) { t.Stays--; return; }
+        if (t.Stays == 0 && !t.Homeward)
+        {
+            t.Homeward = true; t.Stays = -1; t.Gone = t.Before = 0; var back = Over.Way(Places[t.To].Centre, Places[t.From].Centre); if (back.Path == null) back = (Enumerable.Reverse(t.Path).ToList(), t.Metres); t.Path = back.Path!; t.Metres = back.Metres;
+        }
+        double day = CartDay * (Season == 3 ? 0.75 : 1) * (0.85 + 0.3 * p.Nature.Brisk); t.Gone = Math.Min(t.Metres, t.Gone + day); f.Went = (t.Who, t.Path, t.Before, t.Gone);
+        if (t.Gone >= t.Metres)
+        {
+            Tread.Walk(t.Path, 0.12f); Wade(t.Path);
+            if (t.Homeward) { for (int w = 0; w < Callings.Wares; w++) { if (t.Cargo[w] > 0) f.Ask[w] = Math.Max(1, (int)Places[f.Place].Market.Price[w]); f.Stock[w] += t.Cargo[w]; } f.Trip = null; }
+            else { t.Stays = 2; var m = Places[t.To].Market; for (int w = 0; w < Callings.Wares; w++) if (t.Cargo[w] > 0) f.Ask[w] = Math.Max(1, (int)(m.Price[w] * 0.97)); }
+        }
+        else Benighted(f, TownPlan.Along(t.Path, t.Gone));
+    }
+
+    /// <summary>Dark falls on the road. If there is an inn within a short walk they sleep there and pay for it; if not they sleep under the cart, and remember the place.</summary>
+    void Benighted(Family f, Point at)
+    {
+        foreach (var w in Works)
+            if (w.Plan == "waystation" && w.Done && Map.Distance(w.Place.At, at) < 2500)
+            {
+                var host = w.Owner >= 0 ? Families[w.Owner] : null; long pay = Math.Min(f.Coins, 130); if (host is not { Gone: false }) break;
+                f.Coins -= pay; host.Coins += pay; host.Took += pay; return;
+            }
+        for (int i = 0; i < _camps.Count; i++) if (Map.Distance(_camps[i].At, at) < 1300) { var (o, n) = _camps[i]; _camps[i] = (Map.Between(o, at, 1 / (n + 1)), n + 1); return; }
+        _camps.Add((at, 1));
+    }
+
+    /// <summary>Somebody with some coin and no fear of quiet builds an inn where travellers are caught by the dark.</summary>
+    void WaysideInns()
+    {
+        for (int i = _camps.Count - 1; i >= 0; i--)
+        {
+            var (at, nights) = _camps[i]; nights *= 0.93; _camps[i] = (at, nights); if (nights < 0.3) { _camps.RemoveAt(i); continue; }
+            if (nights < 9) continue;
+            var f = Families.Where(x => !x.Gone && x.Trip == null && x.Coins > 14_000 && Map.Distance(Places[x.Place].Centre, at) < 9000).OrderByDescending(x => Head(x)!.Nature.Restless + 0.5 * Own(x.Id, Day, 61)).FirstOrDefault();
+            if (f == null || SiteNear(at, Haunt.Round) is not { } site || Places.Any(o => o.Living && Map.Distance(o.Centre, site) < 900)) continue;
+            var from = Places[f.Place]; var s = Found(site, Places.Where(o => o.Living && o.Market.Seat == o.Id).OrderBy(o => Map.Distance(o.Centre, site)).First());
+            Move(f, from, s); if (Build(s, "waystation", f.Id, null)) { var host = Head(f)!; host.Calling = host.Spare = Job.Innkeeper; host.SinceDay = Day; host.ThinkDay = Day + 400; }
+            Tell("inn", $"{Head(f)!.Name} means to keep an inn on the road at {s.Name}, where travellers have been sleeping under their carts."); _camps.RemoveAt(i);
+        }
+    }
+
+    /// <summary>At a market away from home: buys what will sell back there.</summary>
+    void LoadUp(Family f, Journey t, Market m)
+    {
+        Buy(f, null, m, Ware.Lodging, 1, Callings.Worth[(int)Ware.Lodging] * 2);
+        if (t.Stays > 1) return;
+        var home = Places[t.From].Market; Load(m, home, (long)(f.Coins * 0.8), t.Means);
+        for (int w = 0; w < (int)Ware.Building; w++) if (t.Means[w] > 0.3) Buy(f, null, m, (Ware)w, t.Means[w], home.Price[w] * 0.9, dealer: true, into: t.Cargo);
+    }
+
+    // ---- paths ----
+
+    /// <summary>Somebody wades a river, wet to the waist, and would give something for a bridge.</summary>
+    void Wade(List<Point> path)
+    {
+        int last = -1;
+        for (int i = 1; i < path.Count; i++)
+        {
+            double d = Map.Distance(path[i - 1], path[i]);
+            for (double at = 0; at < d; at += 10) { int c = Land.At(Map.Between(path[i - 1], path[i], at / d)); if (c != last && Land.Kind[c] == Terrain.River && !Over.Bridged(c)) { _waded[c] = _waded.GetValueOrDefault(c) + 1; i++; if (i >= path.Count) return; } last = c; }
+        }
+    }
+    double BridgeTurn(int c)
+    {
+        // Across the river: the way with the least water in it.
+        var at = Land.Middle(c); double best = 0; int least = 99;
+        for (int k = 0; k < 8; k++) { double a = Math.PI * k / 8; int wet = 0; for (int d = -60; d <= 60; d += 10) if (Land.KindAt(new(at.X + d * Math.Cos(a), at.Y + d * Math.Sin(a))) == Terrain.River) wet++; if (wet < least) { least = wet; best = a; } }
+        return best;
+    }
+
+    /// <summary>A few of the day's walks, each standing for many, wear the ground they go over.</summary>
+    void Wear()
+    {
+        foreach (var s in Places)
+        {
+            if (!s.Living) continue;
+            int n = 1 + s.Families.Count / 10; float wears = 0.2f;
+            for (int i = 0; i < n; i++)
+            {
+                var f = Families[s.Families[_rng.Next(s.Families.Count)]]; if (f.Gone) continue;
+                var home = HomeOf(f); double what = _rng.Unit();
+                if (what < 0.4) { Tread.Walk(s.Streets.WayToWell(home, _rng.Next(1 << 20)), wears); continue; }
+                if (what < 0.55) { var o = Families[s.Families[_rng.Next(s.Families.Count)]]; Tread.Walk(s.Streets.Way(home, HomeOf(o)), wears); continue; }
+                var out_ = f.Members.Select(q => Souls[q]).FirstOrDefault(q => q.Doing is Doing.Work or Doing.Forage or Doing.CutWood or Doing.Build or Doing.Boon && !q.AtHome);
+                if (out_ != null) Tread.Walk(Way(home, out_.At, s), wears);
+            }
+            if (s.Market.Seat != s.Id) { var way = Over.Way(s.Centre, Places[s.Market.Seat].Centre); if (way.Path != null && _rng.Chance(Math.Min(1, 0.15 + s.Families.Count * 0.12))) { Tread.Walk(way.Path, 0.1f); if (Day % 4 == 0) Wade(way.Path); } }
+        }
+        if (Day % 10 == 9)
+        {
+            Tread.Grow(10); foreach (int c in _waded.Keys.ToArray()) if ((_waded[c] *= 0.95) < 0.2) _waded.Remove(c);
+            foreach (var w in Works) if (w.Plan == "bridge" && w.Done && !Over.Bridged(Land.At(w.Place.At))) { Over.Bridge(Land.Round(w.Place.At, 45).Where(c => Land.Kind[c] is Terrain.River or Terrain.Brook && Math.Abs((Land.Middle(c).X - w.Place.At.X) * -Math.Sin(w.Place.Facing) + (Land.Middle(c).Y - w.Place.At.Y) * Math.Cos(w.Place.Facing)) < 16).ToList()); }
+        }
+        if (Day % 30 == 29) { Over.Weigh(); WaysideInns(); Enterprise(); Regrow(); }
+    }
+
+    /// <summary>The way from one spot to another, by the lanes of whatever settlement is nearest to the start, or to the end if the start is in open country.</summary>
+    public List<Point> Way(Point from, Point to)
+    {
+        Settlement? near = null; double least = double.MaxValue;
+        foreach (var s in Places) { double a = Map.Distance(s.Centre, from), b = Map.Distance(s.Centre, to); double d = s.Streets.Knows(from) ? a : s.Streets.Knows(to) ? 5000 + b : 50_000 + a; if (d < least) { least = d; near = s; } }
+        return near == null ? new() { from, to } : Way(from, to, near);
+    }
+
+    /// <summary>The way from one spot to another, whoever's ground they are on.</summary>
+    public List<Point> Way(Point from, Point to, Settlement near)
+    {
+        var st = near.Streets; bool a = st.Knows(from), b = st.Knows(to);
+        if (a && b) return st.Way(from, to);
+        if (!a && !b) return Over.Way(from, to).Path ?? new() { from, to };
+        // Through the lanes to the edge of the settlement, and over the land from there.
+        var inside = a ? from : to; var outside = a ? to : from; var far = Over.Way(st.Door(inside), outside).Path; if (far == null) return new() { from, to };
+        int last = 0; for (int i = 0; i < far.Count - 1; i++) if (st.Knows(far[i]) && st.Open(far[i])) last = i; else if (!st.Knows(far[i])) break;
+        var edge = far[last]; if (last < far.Count - 1 && !st.Knows(far[last + 1])) for (double t = 1; t > 0; t -= 0.05) { var q = Map.Between(far[last], far[last + 1], t); if (st.Knows(q) && st.Open(q)) { edge = q; break; } }
+        var path = st.Way(inside, edge); for (int i = last + 1; i < far.Count; i++) path.Add(far[i]);
+        if (!a) path.Reverse(); return path;
+    }
+
+    /// <summary>The way a family comes in from beyond the hills: by the nearest edge, and by a road if there is one.</summary>
+    List<Point>? RoadIn(Settlement s)
+    {
+        double edge = -Land.Corner - 60; List<Point>? best = null; double least = double.MaxValue;
+        for (int i = 0; i < 3; i++)
+        {
+            double at = (_rng.Unit() * 2 - 1) * edge * 0.9; int side = _rng.Next(4); Point p = side switch { 0 => new(at, -edge), 1 => new(edge, at), 2 => new(at, edge), _ => new(-edge, at) };
+            if (Land.KindAt(p) == Terrain.Sea) continue; var way = Over.Way(p, s.Centre); if (way.Path != null && way.Metres < least) { least = way.Metres; best = way.Path; }
+        }
+        return best;
+    }
+
+    /// <summary>Those who have done well put it into something that will do better.</summary>
+    void Enterprise()
+    {
+        foreach (var f in Families)
+        {
+            if (f.Gone || !Roofed(f) || f.Trip != null || Works.Any(w => w.Owner == f.Id)) continue;
+            var s = Places[f.Place]; bool Has(Job j) => f.Members.Exists(i => Souls[i].Calling == j && Day - Souls[i].SinceDay > 40);
+            // One that stands idle, or half built, is cheaper than a new one.
+            bool Idle(string plan) { if (s.Works.FirstOrDefault(w => w.Plan == plan && w.Owner < 0) is not { } old) return false; long pay = (long)Math.Min(f.Coins * 0.3, CostOf(plan, s.Market) * old.Share * 0.3); f.Coins -= pay; s.Treasury += pay; old.Owner = f.Id; return true; }
+            if (Has(Job.Miller) && (Idle("windmill") || f.Coins > CostOf("windmill", s.Market) * 0.5 && s.Works.Count(w => w.Plan == "windmill") * 250 < s.Market.FoodWant)) { if (!Works.Any(w => w.Owner == f.Id)) Build(s, "windmill", f.Id, p => -0.6 * Map.Distance(p, s.Centre)); }
+            else if (Has(Job.Innkeeper) && (Idle("inn") || f.Coins > CostOf("inn", s.Market) * 0.6 && s.Works.Count(w => w.Plan == "inn") * 200 < s.People)) { if (!Works.Any(w => w.Owner == f.Id)) Build(s, "inn", f.Id, null); }
+            else if (Has(Job.Sawyer) && (Idle("sawmill") || f.Coins > CostOf("sawmill", s.Market) * 0.7 && s.Works.Count(w => w.Plan == "sawmill") * 300 < s.People)) { if (!Works.Any(w => w.Owner == f.Id)) Build(s, "sawmill", f.Id, p => 0.4 * Map.Distance(p, s.Lie.At[(int)Haunt.Woods])); }
+            else if (f.Fields.Count >= 3 && f.Stock[0] > 500 && (Idle("barn") || f.Coins > CostOf("barn", s.Market) * 0.7 && s.Works.Count(w => w.Plan == "barn") * 5 < s.Families.Count(i => Families[i].Fields.Count > 0))) { if (!Works.Any(w => w.Owner == f.Id)) Build(s, "barn", f.Id, p => 0.5 * Map.Distance(p, f.Fields[0].At)); }
+        }
+    }
+
+    /// <summary>Woods close over again where nobody fells or ploughs, first beside what still stands.</summary>
+    void Regrow()
+    {
+        var t = Land.Trees; bool any = false;
+        for (int c = Day / 30 % 4; c < t.Length; c += 4)
+        {
+            if (Land.Kind[c] <= Terrain.Brook || t[c] > 200 || Land.Soil[c] < 60) continue;
+            int seeds = 0; foreach (int n in Land.Beside(c)) seeds += t[n]; if (seeds < 160 || t[c] == 0 && seeds < 420) continue;
+            var p = Land.Middle(c); if (FieldsNear(p).Any(x => Map.Distance(x.At, p) < 28) || Places.Any(s => s.Living && Map.Distance(s.Centre, p) < s.Streets.Reach + 40)) continue;
+            t[c] = (byte)Math.Min(255, t[c] + 3); any = true; if (t[c] > 110 && Land.Kind[c] != Terrain.Rock) Land.Kind[c] = Terrain.Forest;
+        }
+        if (any) Land.TreesVersion++;
+    }
+}

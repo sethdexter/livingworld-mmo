@@ -1,7 +1,9 @@
 namespace LivingWorld.Sim;
 
 public enum Good { Grain, Bread, Wood, Ore, Tool, Cloth }
-public enum Job { None, Farmer, Baker, Woodcutter, Miner, Smith, Carter, Builder, Guard, Healer, Innkeeper, Forager, Warrior }
+public enum Job { None, Farmer, Baker, Woodcutter, Miner, Smith, Carter, Builder, Guard, Healer, Innkeeper, Forager, Warrior,
+    // Those of the wider land.
+    Herder, Gardener, Fisher, Hunter, Quarryman, CharcoalBurner, Sawyer, Potter, Miller, Butcher, Grocer, Brewer, Weaver, Tailor, Tanner, Shoemaker, Chandler, Joiner, Priest, Scribe, Merchant }
 public enum Side { Town, Trolls }
 public enum Place { Home, Work, Market, Inn, Road, Jail, Camp, Warband, Out, Visit }
 public enum Site { EastBridge, NorthBridge, Farms, Town }
