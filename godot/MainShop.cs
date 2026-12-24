@@ -23,6 +23,15 @@ public partial class RealmMain
         if (_realm.ShopAt(me, at) is { } x)
         {
             var c = Callings.Of(x.Job)!; double skill = me.CraftSkill(x.Job); title = $"Your workshop: {c.Name}";
+            if (x.Lent >= 0)
+            {
+                string whose = _realm.NameOf(_realm.Families[x.Lent]); title = $"The {whose} family's workshop: {c.Name}"; bool paid = x.PaidOn == _realm.Day;
+                if (paid) rows.Add(new($"You have {c.KitName} for today. A skilled hand makes {Stuffs(c.Makes)} in a day{(c.Takes.Length > 0 ? $" out of {Stuffs(c.Takes)}" : "")}. You are {(skill < 0.7 ? "a beginner" : skill < 0.95 ? "getting the hang of it" : "good at it")}.", ("folk:atwork", "Work (F)", left >= 0.01)));
+                else if (_realm.BenchesToHire(me, at).Where(b => b.Family == x.Lent && b.Job == x.Job).ToList() is { Count: > 0 } again) rows.Add(new($"It stands idle today. They want [color=#e3a857]{again[0].Price:N0}[/color] for the day.", ($"folk:hirebench:{x.Lent}:{(int)x.Job}", "Hire it for today", me.Coins >= again[0].Price)));
+                else rows.Add(new("[color=#998c75]They need it themselves today.[/color]"));
+                var lying = Enum.GetValues<Ware>().Where(w => !Callings.Service(w) && x.Has(w) > 0).ToList(); if (lying.Count > 0) rows.Add(new($"By the bench: {string.Join(", ", lying.Select(w => $"{x.Has(w)} {Realm.Named(w)}"))}.", ("folk:clearbench", "Take it", lying.Any(w => me.RoomFor(w) > 0))));
+                rows.Add(new("", ("folk:leaveshop", "Give it back", true))); return;
+            }
             if (!x.Gear.Ready) { var lacks = Realm.Lacks(x); rows.Add(new(lacks.Count > 0 ? $"For {c.KitName} you still need {string.Join(", ", lacks.Select(k => $"{k.N} {Realm.Named(k.W)}"))}." : $"Everything for {c.KitName} is here. It takes some days to put together.", ("folk:atwork", "Work on it (F)", left >= 0.01))); }
             else
             {
@@ -31,9 +40,11 @@ public partial class RealmMain
                 if (_realm.GearFetches(x) is { } bid) rows.Add(new($"The {_realm.NameOf(_realm.Families[bid.Family])} family need {c.KitName}, and give [color=#e3a857]{bid.Price:N0}[/color] for yours.", ("folk:sellshop", "Sell it", true)));
             }
             if (_realm.Guilds.FirstOrDefault(g => g.Job == x.Job && g.Market == _realm.Places[x.Place].Market.Id) is { } guild) rows.Add(new(guild == _realm.GuildOf(me) ? $"You are in the {c.Name}s' guild." : $"The {c.Name}s here keep a guild.", ("folk:guild", "See the guild", true)));
+            else if (x.Gear.Ready && _realm.GuildOf(me) == null) rows.Add(new($"The {c.Name}s here keep no guild. You could ask who would put a chest together with you.", ("folk:callguild", "Call them together", true)));
             rows.Add(new("[color=#998c75]If you leave it, somebody in the village has the use of it.[/color]", ("folk:leaveshop", "Leave it for good", true))); return;
         }
-        foreach (var y in _realm.Benches.Where(b => b.Keeper == me)) rows.Add(new($"You have {(y.Gear.Ready ? "" : "the beginnings of ")}{Callings.Of(y.Job)!.KitName} in {_realm.Places[y.Place].Name}, {Map.Distance(y.At, at):N0} m from here."));
+        foreach (var (family, job, price) in _realm.BenchesToHire(me, at).Take(5)) rows.Add(new($"The {_realm.NameOf(_realm.Families[family])} family are not using {Callings.Of(job)!.KitName} today. They want [color=#e3a857]{price:N0}[/color] for the day.", ($"folk:hirebench:{family}:{(int)job}", "Hire it for today", me.Coins >= price)));
+        foreach (var y in _realm.Benches.Where(b => b.Keeper == me)) rows.Add(new($"You have {(y.Lent >= 0 ? "the use of " : y.Gear.Ready ? "" : "the beginnings of ")}{Callings.Of(y.Job)!.KitName} in {_realm.Places[y.Place].Name}, {Map.Distance(y.At, at):N0} m from here."));
         string? no = _realm.NoShop(me, at); if (no != null) { rows.Add(new($"[color=#998c75]{no}[/color]")); return; }
         rows.Add(new("There is room for a workshop here. You can take over gear somebody has done with, or build your own."));
         foreach (var (family, job, price) in _realm.GearHere(me, at).GroupBy(g => g.Job).Select(g => g.First()).Take(6)) rows.Add(new($"The {_realm.NameOf(_realm.Families[family])} family have {Callings.Of(job)!.KitName} standing idle.", ($"folk:buygear:{family}:{(int)job}", $"Buy it for {price:N0}", me.Coins >= price)));
@@ -48,10 +59,12 @@ public partial class RealmMain
         {
             case "beginshop": return _realm.BeginShop(me, at, (Job)N(2)) is { } b ? Realm.Lacks(b).Count == 0 ? "Everything is here. Now it has to be put together." : "The spot is yours. What you had with you is laid down." : "There is no room for it here.";
             case "buygear": return _realm.BuyGear(me, at, N(2), (Job)N(3)) != null ? "They help you carry it over. It is yours." : "They will not let it go now.";
+            case "hirebench": return _realm.HireBench(me, at, N(2), (Job)N(3)) is { } theirs ? $"It is yours for today. It stands at their door, {Map.Distance(theirs.At, at):0} m from here." : "They will not lend it now.";
+            case "callguild": { var (made, would, craft) = _realm.CallGuild(me, at); return made != null ? $"{would} of the {craft} families will keep a chest with you. The guild begins." : craft == 0 ? "Nobody else here follows the craft." : $"{(would == 0 ? "None" : $"Only {would}")} of the {craft} families would join. It takes three with you, and each has to be better off for it."; }
             case "atwork": ClosePage(); StartAtBench(); return "";
             case "clearbench": return x != null && _realm.ClearBench(x) > 0 ? "It is in your pack." : "You cannot carry any more.";
             case "sellshop": return x != null && _realm.SellShop(x) ? "It has gone to somebody who needs it." : "They have found another.";
-            case "leaveshop": if (x != null) _realm.LeaveShop(x); return "You leave it to whoever has a use for it.";
+            case "leaveshop": { bool lent = x is { Lent: >= 0 }; if (x != null) _realm.LeaveShop(x); return lent ? "You give it back." : "You leave it to whoever has a use for it."; }
         }
         return null;
     }

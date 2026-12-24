@@ -74,14 +74,56 @@ public sealed partial class Realm
     (Family Of, Workshop Gear, double Price)? BenchFor(Family f, Livelihood c, Settlement s)
     {
         var m = s.Market; (Family, Workshop, double)? best = null; double day = -c.Takes.Sum(x => x.N * m.Price[(int)x.W]) + c.Makes.Sum(x => x.N * m.Price[(int)x.W]), saves = (1 - MakesShift) * day, wear = WearCosts(c, m);
-        if (saves <= wear) return null; var first = (int)c.Makes[0].W; bool full = m.Made[first] > m.Want[first] * 1.1;
+        if (saves <= wear) return null;
         foreach (var (id, job) in s.Idle)
         {
             if (job != c.Job || id == f.Id || Families[id] is not { Gone: false } o || o.Place != s.Id || o.GearFor(job) is not { } g || g.UsedOn == Day) continue;
-            bool close = f.Guild != null && f.Guild == o.Guild && f.Guild.Job == job || Kin(f, o); if (!close && full && Follows(o, job)) continue;
-            double asks = close ? wear : wear * 1.2 + (0.15 + 0.3 * Own(o.Id, (int)job, 121)) * (saves - wear); if (asks <= f.Coins && (best == null || asks < best.Value.Item3)) best = (o, g, asks);
+            bool close = f.Guild != null && f.Guild == o.Guild && f.Guild.Job == job || Kin(f, o); if (LendsFor(o, c, m, close) is not { } asks) continue;
+            if (asks <= f.Coins && (best == null || asks < best.Value.Item3)) best = (o, g, asks);
         }
         return best;
+    }
+    /// <summary>What an owner wants for a day at their idle bench, or null if they will not lend it, or it would save the other nothing.</summary>
+    double? LendsFor(Family o, Livelihood c, Market m, bool close)
+    {
+        double day = -c.Takes.Sum(x => x.N * m.Price[(int)x.W]) + c.Makes.Sum(x => x.N * m.Price[(int)x.W]), saves = (1 - MakesShift) * day, wear = WearCosts(c, m); if (saves <= wear) return null;
+        int first = (int)c.Makes[0].W; if (!close && m.Made[first] > m.Want[first] * 1.1 && Follows(o, c.Job)) return null;
+        return close ? wear : wear * 1.2 + (0.15 + 0.3 * Own(o.Id, (int)c.Job, 121)) * (saves - wear);
+    }
+
+    // ---- a played person at somebody's bench ----
+
+    /// <summary>Benches in this village that stand idle and whose owners would let somebody work at them today, and for what.</summary>
+    public IReadOnlyList<(int Family, Job Job, long Price)> BenchesToHire(Settler who, Point at)
+    {
+        var all = new List<(int Family, Job Job, long Price)>(); if (PlaceAt(at) is not { } s || Shuns(s, who)) return all;
+        foreach (var (id, job) in s.Idle)
+        {
+            if (Callings.Of(job) is not { } c || !OwnCrafts.Contains(c) || Families[id] is not { Gone: false } o || o.Place != s.Id || Shuns(o, who) || o.GearFor(job) is not { } g || g.UsedOn == Day || all.Exists(x => x.Family == id && x.Job == job)) continue;
+            if (LendsFor(o, c, s.Market, GuildOf(who) is { } mine && mine == o.Guild && mine.Job == job) is { } asks) all.Add((id, job, Math.Max(1, (long)Math.Ceiling(asks))));
+        }
+        all.Sort((a, b) => a.Price.CompareTo(b.Price)); return all;
+    }
+    /// <summary>Pays for today at somebody's bench. It stands at their door, and nobody else works at it today.</summary>
+    public Bench? HireBench(Settler who, Point at, int family, Job job)
+    {
+        if (BenchesToHire(who, at).Where(x => x.Family == family && x.Job == job).ToList() is not { Count: > 0 } offer || who.Coins < offer[0].Price) return null; var o = Families[family]; var g = o.GearFor(job)!;
+        who.Pay(-offer[0].Price); o.Coins += offer[0].Price; o.Took += offer[0].Price; g.UsedOn = Day; Know(who, family); BenchesLent++;
+        var x = _benches.Find(b => b.Keeper == who && b.Lent == family && b.Gear == g); if (x == null) _benches.Add(x = new Bench { Keeper = who, Place = o.Place, At = o.Home?.Pitch.Door ?? o.Tent.At, Job = job, Gear = g, Lent = family });
+        x.PaidOn = Day; who.Touch(); return x;
+    }
+    /// <summary>A bench that was lent goes back when its owners are gone or have sold it.</summary>
+    void LentBack() { foreach (var x in _benches.Where(x => x.Lent >= 0 && (Families[x.Lent].Gone || !Families[x.Lent].Gear.Contains(x.Gear))).ToList()) { ClearBench(x); _benches.Remove(x); } }
+
+    /// <summary>
+    /// Somebody with a workshop of their own asks the others of the craft whether they would keep a chest together. Each reckons as they would among
+    /// themselves, with the one who asks counted in. Gives the guild if it begins, how many families would come, and how many of the craft there are.
+    /// </summary>
+    public (Guild? Made, int Would, int Craft) CallGuild(Settler who, Point at)
+    {
+        if (ShopAt(who, at) is not { Lent: < 0, Gear.Ready: true } x || GuildOf(who) != null) return (null, 0, 0); var m = Places[x.Place].Market; var c = Callings.Of(x.Job)!; if (_guilds.Exists(g => g.Market == m.Id && g.Job == x.Job) || Shuns(Places[m.Seat], who)) return (null, 0, 0);
+        var them = new List<Family>(); foreach (var s in Places) if (s.Living && s.Market == m) foreach (int id in s.Families) if (Families[id] is { Gone: false } f && InTheCraft(f, x.Job) && !Shuns(f, who)) them.Add(f);
+        if (who.Coins < FairDue(c, m)) return (null, 0, them.Count); var made = Begins(them, c, m, who, out int would); who.Touch(); return (made, would, them.Count);
     }
     /// <summary>Which benches here will be idle tomorrow, as far as anybody can tell.</summary>
     void IdleGear(Settlement s) { s.Idle.Clear(); foreach (int i in s.Families) foreach (var g in Families[i].Gear) if (g.Ready && g == Families[i].GearFor(g.Job) && (!Follows(Families[i], g.Job) || Day - g.UsedOn >= 2)) s.Idle.Add((i, g.Job)); }
@@ -131,7 +173,7 @@ public sealed partial class Realm
             }
             if (grown == 0) continue; double now = sick / (double)grown; m.Ailing = m.Ailing == 0 ? now : m.Ailing + 0.15 * (now - m.Ailing);
             foreach (var g in _guilds.Where(g => g.Market == m.Id).ToList()) Meets(g, m);
-            foreach (var c in Callings.All) if (craft.TryGetValue(c.Job, out var them) && them.Count >= Enough) if (_guilds.Find(g => g.Market == m.Id && g.Job == c.Job) is { } guild) Welcomes(guild, them, c, m); else Begins(them, c, m);
+            foreach (var c in Callings.All) if (craft.TryGetValue(c.Job, out var them) && them.Count >= Enough) if (_guilds.Find(g => g.Market == m.Id && g.Job == c.Job) is { } guild) Welcomes(guild, them, c, m); else Begins(them, c, m, null, out _);
         }
     }
 
@@ -140,14 +182,16 @@ public sealed partial class Realm
     static long FairDue(Livelihood c, Market m) => Math.Max(1, (long)(Moon * 1.15 * (m.Ailing * m.DaysPay * 0.6 + (c.Kit.Length > 0 ? WearCosts(c, m) * 0.5 : 0))));
 
     /// <summary>They talk of it when they meet. If enough of them would sooner be in it than not, it begins, and those who would not stay out of it.</summary>
-    void Begins(List<Family> them, Livelihood c, Market m)
+    Guild? Begins(List<Family> them, Livelihood c, Market m, Settler? with, out int would)
     {
-        long due = FairDue(c, m); double best = BestOf(them, c.Job); var able = them.Where(f => f.Guild == null && f.Coins > due * 3 && f.Members.Exists(i => Souls[i].Calling == c.Job && Day - Souls[i].SinceDay > 2 * Moon)).ToList();          // people who have worked beside each other for a while
+        int asks = with != null ? 1 : 0;
+        long due = FairDue(c, m); double best = BestOf(them, c.Job); if (with != null) best = Math.Max(best, with.CraftSkill(c.Job)); var able = them.Where(f => f.Guild == null && f.Coins > due * 3 && f.Members.Exists(i => Souls[i].Calling == c.Job && Day - Souls[i].SinceDay > 2 * Moon)).ToList();          // people who have worked beside each other for a while
         // Each counts on those who would come. When somebody falls away, the rest think again.
-        for (int before = -1; before != able.Count && able.Count >= Enough;) { before = able.Count; double part = able.Count / (double)them.Count; able.RemoveAll(f => GuildBrings(f, c, m, due, 0, best, part) < 0.1 * m.DaysPay); }
-        if (able.Count < Enough) return;
+        for (int before = -1; before != able.Count && able.Count + asks >= Enough;) { before = able.Count; double part = (able.Count + asks) / (double)(them.Count + asks); able.RemoveAll(f => GuildBrings(f, c, m, due, 0, best, part) < 0.1 * m.DaysPay); }
+        would = able.Count; if (able.Count + asks < Enough) return null;
         var g = new Guild { Id = GuildsBegun++, Market = m.Id, Job = c.Job, Begun = Day, Due = due, Best = best }; _guilds.Add(g); foreach (var f in able) Enters(g, f);
-        Tell("guild", $"{able.Count} families of {c.Name}s around {Places[m.Seat].Name} put a chest together and call it their guild.");
+        if (with != null) { with.Pay(-due); g.Chest += due; g.Fellows.Add(new Fellow { Who = with, Since = Day, Paid = due }); }
+        Tell("guild", $"{able.Count + asks} {c.Name}s around {Places[m.Seat].Name} put a chest together and call it their guild."); return g;
     }
     void Enters(Guild g, Family f) { f.Coins -= g.Due; g.Chest += g.Due; f.Guild = g; g.Fellows.Add(new Fellow { Family = f.Id, Since = Day, Paid = g.Due }); }
     void Welcomes(Guild g, List<Family> them, Livelihood c, Market m)
@@ -212,7 +256,7 @@ public sealed partial class Realm
     {
         var c = Callings.Of(g.Job)!; if (GuildOf(who) is { } other) return other == g ? "You are one of them." : "You are in another guild already.";
         if (!OwnCrafts.Contains(c)) return "They only take families who live by it.";
-        if (!_benches.Exists(x => x.Keeper == who && x.Job == g.Job && x.Gear.Ready && Places[x.Place].Market.Id == g.Market)) return $"They only take {c.Name}s who work here. You would need {c.KitName} of your own.";
+        if (!_benches.Exists(x => x.Keeper == who && x.Lent < 0 && x.Job == g.Job && x.Gear.Ready && Places[x.Place].Market.Id == g.Market)) return $"They only take {c.Name}s who work here. You would need {c.KitName} of your own.";
         if (FineOn(who, Markets[g.Market].Seat) > 0) return "They will not have somebody the town is looking for."; return who.Coins < g.Due ? "You cannot pay what each puts in." : null;
     }
     public bool JoinGuild(Settler who, Guild g) { if (!_guilds.Contains(g) || NotInGuild(who, g) != null) return false; who.Pay(-g.Due); g.Chest += g.Due; g.Fellows.Add(new Fellow { Who = who, Since = Day, Paid = g.Due }); who.Touch(); return true; }
@@ -221,7 +265,7 @@ public sealed partial class Realm
     public long GuildGives(Settler who)
     {
         if (GuildOf(who) is not { } g || g.Fellows.Find(x => x.Who == who) is not { } me || Day - me.Since < Moon) return 0; var c = Callings.Of(g.Job)!; var m = Markets[g.Market]; if (who.Coins > Comfort * m.DaysPay * 2) return 0;
-        return _benches.Exists(x => x.Keeper == who && x.Job == g.Job && x.Gear is { Ready: true, Worn: >= 0.9 }) && me.Had < me.Paid * 4 ? Math.Min(g.Chest, (long)(GearCosts(c, m) * 0.5)) : 0;
+        return _benches.Exists(x => x.Keeper == who && x.Lent < 0 && x.Job == g.Job && x.Gear is { Ready: true, Worn: >= 0.9 }) && me.Had < me.Paid * 4 ? Math.Min(g.Chest, (long)(GearCosts(c, m) * 0.5)) : 0;
     }
     public long AskGuild(Settler who) { long n = GuildGives(who); if (n <= 0) return 0; var g = GuildOf(who)!; g.Chest -= n; g.Asked += n; g.PaidOut += n; GuildHelp += n; g.Fellows.Find(x => x.Who == who)!.Had += n; who.Pay(n); who.Touch(); return n; }
     /// <summary>Whoever undersells the others is not one of them for long.</summary>

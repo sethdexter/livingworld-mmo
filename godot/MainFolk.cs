@@ -569,6 +569,13 @@ public partial class RealmMain
             var place = _realm.Places[_realm.Markets[g.Market].Seat]; To(place.Centre); await Frames(5); Open("jobs"); await Snap("00f-work-page"); Open("guild"); await Snap("00g-guilds"); ClosePage();
             Bench? own = null; if (Realm.OwnCrafts.Any(c => c.Job == g.Job)) for (int i = 0; i < 400 && own == null; i++) own = _realm.BeginShop(_self!, new Point(place.Centre.X + (9 + i * 0.25) * Math.Cos(i * 2.4), place.Centre.Y + (9 + i * 0.25) * Math.Sin(i * 2.4)), g.Job);
             if (own != null) { own.Gear.Ready = true; _realm.Bring(_self!, g.Due); FolkDo("folk:joinguild:" + g.Id); Open("guild"); await Snap("00h-in-the-guild"); ClosePage(); Check(_realm.GuildOf(_self!) == g, $"is one of the {Callings.Of(g.Job)!.Name}s' guild"); FolkDo("folk:leaveguild"); _realm.LeaveShop(own); }
+            // A day at somebody's bench, and asking a craft that has no guild.
+            if (_realm.Places.Where(p => p.Living).Select(p => (p, b: _realm.BenchesToHire(_self!, p.Centre))).FirstOrDefault(k => k.b.Count > 0) is { p: not null } idle)
+            {
+                To(idle.p.Centre); await Frames(3); _realm.Bring(_self!, idle.b[0].Price); Open("shop"); await Snap("00k-benches-to-hire"); FolkDo($"folk:hirebench:{idle.b[0].Family}:{(int)idle.b[0].Job}"); ClosePage(); var mine = _realm.Benches.FirstOrDefault(k => k.Keeper == _self && k.Lent >= 0); Check(mine != null, $"hires {Callings.Of(idle.b[0].Job)!.KitName} for {idle.b[0].Price} coins");
+                if (mine != null) { _me.Teleport(Main.V(mine.At)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); await Frames(20); Look(); Check(_hand == Hand.Shop, $"{_prompt} ({Map.Distance(MyPoint, mine.At):0.0} m from it)"); Open("shop"); await Snap("00l-at-their-bench"); ClosePage(); _realm.LeaveShop(mine); }
+            }
+            else GD.Print("folk --   no bench stands idle");
             Check(true, $"{_realm.Guilds.Count} guilds, {g.Fellows.Count} {Callings.Of(g.Job)!.Name}s in one, {_realm.BenchesLent} days at somebody else's bench");
         }
         // A workshop of their own: a loom, from planks to cloth.
