@@ -25,7 +25,7 @@ public sealed partial class Realm
             foreach (int id in s.Families) if (Families[id] is { Gone: false } f && f.Coins > s.Market.Plain * Eats(f) * 5) Wants(f, s, needs ??= new());
             foreach (var h in _holdings) if (h.Place == s.Id) Wants(h, needs ??= new());
             foreach (int id in s.Families) foreach (int k in Families[id].Members) { var p = Souls[k]; if (p.Hire > 0) p.Hire *= 0.98; if (p.Asked > 0) p.Asked *= 0.98f; }
-            if (needs is not { Count: > 0 }) continue;
+            bool benches = _benches.Exists(x => x.Place == s.Id && x.Lent < 0 && (x.Most > 0 || x.Word.Length > 0)); if (needs is not { Count: > 0 } && !benches) continue; needs ??= new();
             var own = new Dictionary<int, double>(); foreach (var n in needs) if (n.Strip != null && n.By == null) own[n.F.Id] = n.Worth;
             // Nobody leaves their own corn standing for somebody else's unless it pays better.
             var idle = Able(s).Where(p => p.Calling != Job.Guard && p.Taken != Day && !_booths.Exists(b => b.Clerk == p.Id)).Select(p => (P: p, Ask: Math.Max(Asks(p), own.GetValueOrDefault(p.Family)))).OrderBy(x => x.Ask).ToList();
@@ -39,6 +39,7 @@ public sealed partial class Realm
                 if (!Serve(p, need, s)) continue; idle.RemoveAt(i); if (need.What == Chore.Weed) HiredToWeed++; else HiredFor[(int)need.What]++; if (need.By != null) { need.By.Came++; Know(need.By.Keeper, p.Family); }
                 var home = Families[p.Family]; need.F.Coins -= pay; home.Coins += pay; home.Took += pay; p.Hire += 0.02 * pay; p.Asked += 0.02f; p.For = p.LastFor = need.F.Id; p.Taken = Day; if (p.Asked < 0.05f || p.Known == need.What && p.Asked < 0.1f) (p.Known, p.KnownTrade) = (need.What, need.Trade);
             }
+            if (benches) HandsCome(s, idle);
         }
     }
 

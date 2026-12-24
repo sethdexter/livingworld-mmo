@@ -33,6 +33,9 @@ public sealed class Holding
     public int Hands { get; internal set; } public long Most { get; internal set; } public int Came { get; internal set; }
     /// <summary>What the village has asked for its hay since they last paid all of it.</summary>
     public double Owes { get; internal set; }
+    /// <summary>The part of a day it takes to lead their oxen to water, where that is, and whether they did it themselves today.</summary>
+    public double Watering { get; internal set; } public bool Led { get; internal set; }
+    public Spring WaterFrom => Books.WaterFrom; public double WaterFar => Books.WaterFar; public int OxenDry => Books.OxenDry;
     /// <summary>What there is to tell about yesterday.</summary>
     public string Word { get; internal set; } = "";
     /// <summary>How many beasts they saw to themselves today, and the oxen they have the loan of today.</summary>

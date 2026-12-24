@@ -8,7 +8,7 @@ public sealed partial class Settler
 }
 
 /// <summary>A player's workshop: the gear of one craft, where it stands, and what lies beside it.</summary>
-public sealed class Bench
+public sealed partial class Bench
 {
     public required Settler Keeper { get; init; } public required int Place { get; init; } public required Point At { get; init; } public required Job Job { get; init; }
     public Workshop Gear { get; internal set; } = null!;
@@ -99,10 +99,10 @@ public sealed partial class Realm
         foreach (int i in s.Families) if (Families[i] is { Gone: false } f && !Shuns(f, x.Keeper) && f.Members.Exists(k => Souls[k].Calling == x.Job) && f.GearFor(x.Job) is not { Worn: < 0.9 } && (long)Math.Min(worth, f.Coins * 0.8) is > 0 and var gives && gives > (best?.Item2 ?? 0)) best = (i, gives);
         return best;
     }
-    public bool SellShop(Bench x) { if (GearFetches(x) is not { } to || !_benches.Remove(x)) return false; var f = Families[to.Family]; f.Coins -= to.Price; x.Keeper.Pay(to.Price); f.Gear.Add(x.Gear); Know(x.Keeper, to.Family); GearSold++; ClearBench(x); x.Keeper.Touch(); return true; }
+    public bool SellShop(Bench x) { if (GearFetches(x) is not { } to || !_benches.Remove(x)) return false; x.Keeper.Pay(x.Till); x.Till = 0; var f = Families[to.Family]; f.Coins -= to.Price; x.Keeper.Pay(to.Price); f.Gear.Add(x.Gear); Know(x.Keeper, to.Family); GearSold++; ClearBench(x); x.Keeper.Touch(); return true; }
     /// <summary>Walks away from it. Somebody in the village has the gear then.</summary>
     public void LeaveShop(Bench x)
     {
-        if (!_benches.Remove(x)) return; ClearBench(x); if (x.Lent < 0 && x.Gear.Ready && Places[x.Place].Families.Select(i => Families[i]).Where(f => !f.Gone && f.Members.Count > 0).OrderByDescending(f => Follows(f, x.Job)).FirstOrDefault() is { } to) to.Gear.Add(x.Gear); x.Keeper.Touch();
+        if (!_benches.Remove(x)) return; ClearBench(x); x.Keeper.Pay(x.Till); x.Till = 0; if (x.Lent < 0 && x.Gear.Ready && Places[x.Place].Families.Select(i => Families[i]).Where(f => !f.Gone && f.Members.Count > 0).OrderByDescending(f => Follows(f, x.Job)).FirstOrDefault() is { } to) to.Gear.Add(x.Gear); x.Keeper.Touch();
     }
 }

@@ -31,7 +31,7 @@ public sealed partial class Settler
     public int DaysDry { get; internal set; } public double Skin { get; internal set; } = 1;
     public const double SkinHolds = 2;
     /// <summary>Where they were last known to stand, if anybody has said.</summary>
-    internal Point? Stood;
+    internal Point? Stood; internal int StoodOn = -1;
 }
 
 /// <summary>
@@ -66,9 +66,10 @@ public sealed partial class Realm
             foreach (int i in s.Families)
             {
                 var f = Families[i]; if (f.Gone || f.Members.Count == 0) continue; fs.Add(f); Sources(f, s, wells);
-                double stream = dry ? f.FarRiver : Math.Min(f.FarBrook, f.FarRiver); f.WaterFrom = f.Well != null && Load(f.FarWell, Winds) <= Load(stream, Dips) ? Spring.Well : stream <= WaterNoFarther ? f.FarBrook <= f.FarRiver && !dry ? Spring.Brook : Spring.River : f.Well != null ? Spring.Well : Spring.None;
-                if (f.WaterFrom == Spring.Well) asked[f.Well!] = asked.GetValueOrDefault(f.Well!) + Wants(f);
+                f.WaterFrom = Nearest(f, dry); if (f.WaterFrom == Spring.Well) asked[f.Well!] = asked.GetValueOrDefault(f.Well!) + Wants(f);
             }
+            // A played person's oxen stand where their holding is, and drink from the same wells.
+            foreach (var h in _holdings) if (h.Place == s.Id && h.Books.Oxen > 0) { var b = h.Books; Sources(b, s, wells, h.At); b.WaterFrom = Nearest(b, dry); if (b.WaterFrom == Spring.Well) asked[b.Well!] = asked.GetValueOrDefault(b.Well!) + WaterAnOx * b.Oxen; }
             double least = 1, carrying = 0;
             foreach (var f in fs)
             {
@@ -99,11 +100,42 @@ public sealed partial class Realm
                 f.OxenDry = shortO > 0.5 ? f.OxenDry + 1 : 0;
                 if (f.OxenDry > 2) for (int n = f.Oxen; n > 0; n--) if (_rng.Chance(0.2)) { f.Oxen--; f.Stock[(int)Ware.Meat] += (float)MeatAHead; f.Stock[(int)Ware.Hide] += 1; s.Market.MadeToday[(int)Ware.Meat] += MeatAHead; }
             }
+            foreach (var h in _holdings) if (h.Place == s.Id) { if (h.Books.Oxen > 0) Waters(h, s, dry, h.Books.Well != null && asked.TryGetValue(h.Books.Well, out double all) ? Math.Min(1, WellGives * stand / all) : 1); else h.Books.OxenDry = 0; }
             s.WellsGave = least; s.Fetching = fs.Count > 0 ? carrying / fs.Count : 0;
             if ((Day + s.Id) % 5 == 0 && s.Project == null) DigsAWell(s, fs);
         }
     }
     double Wants(Family f) => WaterAHead * f.Members.Count + WaterAnOx * f.Oxen;
+    /// <summary>Where a household goes for water, of what it knows about: whichever costs the fewest steps for a load.</summary>
+    static Spring Nearest(Family f, bool dry)
+    {
+        double stream = dry ? f.FarRiver : Math.Min(f.FarBrook, f.FarRiver);
+        return f.Well != null && Load(f.FarWell, Winds) <= Load(stream, Dips) ? Spring.Well : stream <= WaterNoFarther ? f.FarBrook <= f.FarRiver && !dry ? Spring.Brook : Spring.River : f.Well != null ? Spring.Well : Spring.None;
+    }
+
+    /// <summary>How near their holding a played person has to be for the watering to be theirs to do.</summary>
+    public const double WatersWithin = 400;
+    /// <summary>
+    /// A played person's oxen are led to water morning and evening like anybody's. If the one they belong to is about and has that much of
+    /// the day left, it comes off their day. If not, a neighbour's child leads them with their own, for what that part of a day is worth
+    /// here, and that is owed like the hay. With no water in reach they go dry, and after some days they die of it.
+    /// </summary>
+    void Waters(Holding h, Settlement s, bool dry, double share)
+    {
+        var b = h.Books; var who = h.Keeper; double oxen = WaterAnOx * b.Oxen, hours = 0, got = 0, stream = dry ? b.FarRiver : Math.Min(b.FarBrook, b.FarRiver); bool brook = !dry && b.FarBrook <= b.FarRiver;
+        if (b.WaterFrom == Spring.Well) { got = share; hours += share * oxen / Pails * Winds + 4 * b.FarWell / Walk; b.WaterFar = b.FarWell; b.WaterAt = b.Well!.Place.At; }
+        if (got < 1 && stream <= WaterNoFarther) { hours += 4 * stream / Walk; if (got < 0.5) { b.WaterFar = stream; b.WaterAt = brook ? b.AtBrook : b.AtRiver; b.WaterFrom = brook ? Spring.Brook : Spring.River; } got = 1; }
+        if (b.WaterFrom == Spring.None) { b.WaterFar = double.MaxValue; b.WaterAt = h.At; }
+        double part = hours / WorkHours; h.Watering = part; h.Led = false;
+        if (part > 0)
+        {
+            if (who.Stood is { } stood && who.StoodOn == Day && Map.Distance(stood, h.At) <= WatersWithin && who.DayLeft(Day) >= part) { if (who.WorkedOn != Day) { who.WorkedOn = Day; who.Worked = 0; } who.Worked += part; h.Led = true; }
+            else { h.Owes += part * s.Market.DaysPay; if (part > 0.05) h.Word = $"{h.Word} Your oxen were led {b.WaterFar:N0} m to water for you. That is owed.".Trim(); }
+        }
+        b.OxenDry = got < 0.5 ? b.OxenDry + 1 : 0; if (b.OxenDry == 0) return;
+        int died = 0; if (b.OxenDry > 2) for (int n = b.Oxen; n > 0; n--) if (_rng.Chance(0.2)) { b.Oxen--; died++; b.Stock[(int)Ware.Meat] += (float)MeatAHead; b.Stock[(int)Ware.Hide] += 1; s.Market.MadeToday[(int)Ware.Meat] += MeatAHead; }
+        h.Word = $"{h.Word} {(died == 0 ? "Your oxen have had nothing to drink." : died == 1 ? "An ox of yours has died of thirst." : $"{died} oxen of yours have died of thirst.")}".Trim();
+    }
 
     /// <summary>The nearest brook and the nearest river to the middle of a place, within the farthest anybody would carry.</summary>
     void Streams(Settlement s)
@@ -116,9 +148,9 @@ public sealed partial class Realm
         }
     }
     /// <summary>What water there is about a household's door: the nearest well of the place that is dug, and the nearest brook and river.</summary>
-    void Sources(Family f, Settlement s, int wells)
+    void Sources(Family f, Settlement s, int wells, Point? door = null)
     {
-        var home = HomeOf(f); if (f.WaterSeen > 0 && Day + 1 - f.WaterSeen < 20 && f.WellsSeen == wells && f.WaterHome == home) return;
+        var home = door ?? HomeOf(f); if (f.WaterSeen > 0 && Day + 1 - f.WaterSeen < 20 && f.WellsSeen == wells && f.WaterHome == home) return;
         var was = f.Well; bool moved = f.WaterHome != home;
         f.WaterSeen = Day + 1; f.WellsSeen = wells; f.WaterHome = home; f.Well = null; f.FarWell = f.FarBrook = f.FarRiver = double.MaxValue;
         foreach (var w in s.Works) if (w is { Plan: "well", Done: true } && Map.Distance(w.Place.At, home) is var d && d < f.FarWell) { f.FarWell = d; f.Well = w; }
@@ -174,7 +206,7 @@ public sealed partial class Realm
     /// <summary>They drink where they stand and fill their skin, if there is a brook, a river or a dug well within reach of that spot. True if they had any need of it.</summary>
     public bool Drink(Settler who, Point at)
     {
-        who.Stood = at; if (who.DaysDry == 0 && who.Skin > Settler.SkinHolds - 0.5 || !FreshWater(at, DrinksWithin)) return false;
+        who.Stood = at; who.StoodOn = Day; if (who.DaysDry == 0 && who.Skin > Settler.SkinHolds - 0.5 || !FreshWater(at, DrinksWithin)) return false;
         who.Skin = Settler.SkinHolds; who.DaysDry = 0; who.Touch(); return true;
     }
     /// <summary>
