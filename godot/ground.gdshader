@@ -12,6 +12,9 @@ uniform float town_map_span = 1680.0;
 // south edges and how far it reaches east and north. Nothing is worn until the last number is set.
 uniform sampler2D worn : filter_linear, repeat_disable;
 uniform vec4 worn_box = vec4(0.0);
+// The same in the town, where the lanes are narrow: a finer picture over a smaller box.
+uniform sampler2D worn_fine : filter_linear, repeat_disable;
+uniform vec4 fine_box = vec4(0.0);
 uniform float season = 0.0;
 uniform vec4 roads[16];
 uniform float road_width[16];
@@ -97,6 +100,10 @@ void fragment() {
 	if (worn_box.z > 0.0) {
 		vec2 worn_uv = (p + vec2(noise(p * 0.35) - 0.5, noise(p * 0.35 + 5.0) - 0.5) * 3.0 - worn_box.xy) / worn_box.zw;
 		float trodden = (all(greaterThan(worn_uv, vec2(0.0))) && all(lessThan(worn_uv, vec2(1.0)))) ? texture(worn, worn_uv).r : 0.0;
+		if (fine_box.z > 0.0) {
+			vec2 fine_uv = (p + vec2(noise(p * 0.7) - 0.5, noise(p * 0.7 + 5.0) - 0.5) * 1.2 - fine_box.xy) / fine_box.zw;
+			if (all(greaterThan(fine_uv, vec2(0.01))) && all(lessThan(fine_uv, vec2(0.99)))) trodden = texture(worn_fine, fine_uv).r;
+		}
 		road = max(road, smoothstep(0.1, 0.5, trodden + (n3 - 0.5) * 0.12));
 	} else road = max(road, (1.0 - smoothstep(-0.8, 1.6, lane + n3 * 0.8 + (n2 - 0.5) * 1.5)) * mix(0.45, 1.0, town));
 	for (int i = 0; i < road_count; i++)

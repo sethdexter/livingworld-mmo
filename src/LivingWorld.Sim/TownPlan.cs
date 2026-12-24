@@ -35,7 +35,7 @@ public static class TownPlan
     /// <summary>How far a house's middle stands back from the middle of its street, more or less.</summary>
     public const double HouseSetback = 9.5;
     /// <summary>The furthest the wall reaches from the market, which it does at the east gate. See <see cref="WallAt"/> for the rest of it.</summary>
-    public const double WallRadius = 780;
+    public const double WallRadius = 420;
     /// <summary>The seed the town is grown from.</summary>
     const ulong Seed = 20261224;
     const double Step = 20, LaneWidth = 6, RoadWidth = 9;
@@ -83,7 +83,7 @@ public static class TownPlan
         // The wall: further out in some quarters than others, straight from tower to tower.
         double Reach(double a)
         {
-            double r = 668 + 52 * Math.Sin(2 * a + 1.1) + 34 * Math.Sin(3 * a - 0.7) + 20 * Math.Sin(5 * a + 2.3);
+            double r = (668 + 52 * Math.Sin(2 * a + 1.1) + 34 * Math.Sin(3 * a - 0.7) + 20 * Math.Sin(5 * a + 2.3)) * WallRadius / 780;
             double east = Math.Abs(Turn(0, a)), pinned = Math.Exp(-east * east / 0.18);
             return r + (WallRadius - r) * pinned;        // the east gate stands where the road to the bridge has always left the town
         }

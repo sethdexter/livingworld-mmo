@@ -422,7 +422,7 @@ public partial class Scenery : Node3D
     // ---- the edge of the built-up town, which moves as houses are added ----
 
     int _houseCount = -1, _wornAt = int.MinValue;
-    ImageTexture? _worn;
+    ImageTexture? _worn, _wornFine;
 
     /// <summary>Paints trodden earth and gardens as far out as the houses reach.</summary>
     public void UpdateHouses(Frame f)
@@ -434,6 +434,12 @@ public partial class Scenery : Node3D
             var image = Image.CreateFromData(Tread.Wide, Tread.Deep, false, Image.Format.R8, f.Ground);
             if (_worn == null) _ground.SetShaderParameter("worn", _worn = ImageTexture.CreateFromImage(image)); else _worn.Update(image);
             _ground.SetShaderParameter("worn_box", new Vector4(Tread.West, Tread.North, Tread.Wide * Tread.Cell, Tread.Deep * Tread.Cell));
+            if (f.TownGround.Length == Ground.TownSide * Ground.TownSide)
+            {
+                var fine = Image.CreateFromData(Ground.TownSide, Ground.TownSide, false, Image.Format.R8, f.TownGround);
+                if (_wornFine == null) _ground.SetShaderParameter("worn_fine", _wornFine = ImageTexture.CreateFromImage(fine)); else _wornFine.Update(fine);
+                _ground.SetShaderParameter("fine_box", new Vector4(Ground.TownAt, Ground.TownAt, -2 * Ground.TownAt, -2 * Ground.TownAt));
+            }
         }
         if (f.HouseStages.Length == _houseCount) return;
         _houseCount = f.HouseStages.Length;

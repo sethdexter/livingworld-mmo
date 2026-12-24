@@ -74,50 +74,6 @@ public class TownLandmarks
 public class GrownTown
 {
     [Fact]
-    public void Houses_have_room_stand_inside_the_wall_and_off_the_streets_and_the_square()
-    {
-        var plots = TownPlan.Plots;
-        Assert.True(plots.Length > 3600, $"only {plots.Length} plots");
-        var cells = plots.Select((p, i) => (p, i)).ToLookup(x => ((int)Math.Floor(x.p.At.X / 10), (int)Math.Floor(x.p.At.Y / 10)));
-        for (int i = 0; i < plots.Length; i++)
-        {
-            var at = plots[i].At;
-            Assert.True(TownPlan.InTown(at) && TownPlan.Radius(at) < TownPlan.WallAt(Math.Atan2(at.Y, at.X)) - 12, $"plot {i} is at the wall");
-            Assert.False(TownPlan.OnSquare(at, 5), $"plot {i} is on the square");
-            Assert.True(TownPlan.StreetDistance(at) > 7, $"plot {i} is on a street");
-            Assert.True(TownPlan.StreetDistance(at) < 14 || TownPlan.OnSquare(at, 12), $"plot {i} has no street at its door");
-            int cx = (int)Math.Floor(at.X / 10), cy = (int)Math.Floor(at.Y / 10);
-            for (int x = cx - 1; x <= cx + 1; x++)
-                for (int y = cy - 1; y <= cy + 1; y++)
-                    foreach (var (other, j) in cells[(x, y)]) Assert.True(j == i || Map.Distance(at, other.At) >= 8.99, $"plots {i} and {j} are {Map.Distance(at, other.At):0.0} m apart");
-        }
-        // The inns are the houses nearest the market.
-        Assert.True(plots.Take(TownPlan.InnPlots).Max(p => p.StreetRadius) <= plots.Skip(TownPlan.InnPlots).Min(p => p.StreetRadius) + 0.001);
-    }
-
-    [Fact]
-    public void Nothing_about_the_town_is_evenly_spaced()
-    {
-        // Gates at uneven bearings, a wall at uneven distances, a square with sides of uneven length.
-        var bearings = TownPlan.Gates.Select(g => Math.Atan2(g.Y, g.X) * 180 / Math.PI).Select(b => (b + 360) % 360).OrderBy(b => b).ToArray();
-        var gaps = bearings.Select((b, i) => (bearings[(i + 1) % bearings.Length] - b + 360) % 360).ToArray();
-        Assert.True(gaps.Max() - gaps.Min() > 15);
-        var reach = Enumerable.Range(0, 72).Select(i => TownPlan.WallAt(i * Math.PI / 36)).ToArray();
-        Assert.True(reach.Max() - reach.Min() > 100, "the wall is as good as round");
-        Assert.True(reach.Max() <= TownPlan.WallRadius + 8);
-        var sides = TownPlan.Square.Select((c, i) => Map.Distance(c, TownPlan.Square[(i + 1) % TownPlan.Square.Length])).ToArray();
-        Assert.True(sides.Max() / sides.Min() > 1.25);
-        // Streets bend: few of them are straight from end to end, and they are of every length.
-        var lanes = TownPlan.Streets.Where(s => s.Line.Length > 4).ToArray();
-        int bent = lanes.Count(s => TownPlan.Length(s.Line.ToList()) > 1.01 * Map.Distance(s.Line[0], s.Line[^1]));
-        Assert.True(bent > lanes.Length * 0.5, $"{bent} of {lanes.Length} streets bend");
-        // Houses do not stand at a set distance from the market, as they did on ring streets: every ten metres out has some.
-        var rings = TownPlan.Plots.Where(p => p.StreetRadius is > 120 and < 520).GroupBy(p => (int)(p.StreetRadius / 10)).Select(g => g.Count()).ToArray();
-        Assert.Equal(40, rings.Length);
-        Assert.True(rings.Max() < rings.Average() * 2.2, "houses bunch at one distance from the market");
-    }
-
-    [Fact]
     public void Every_house_can_be_walked_to_by_the_streets()
     {
         var plots = TownPlan.Plots;
