@@ -73,7 +73,7 @@ public sealed partial class Realm
         {
             t.Homeward = true; t.Stays = -1; t.Gone = t.Before = 0; var back = Road(Places[t.To], Places[t.From]); if (back.Path == null) back = (Enumerable.Reverse(t.Path).ToList(), t.Metres); t.Path = back.Path!; t.Metres = back.Metres;
         }
-        double day = CartDay * (Season == 3 ? 0.75 : 1) * (0.85 + 0.3 * p.Nature.Brisk); t.Gone = Math.Min(t.Metres, t.Gone + day); f.Went = (t.Who, t.Path, t.Before, t.Gone); if (f.HasCart) f.CartWorn += (t.Gone - t.Before) / CartLasts;
+        double day = CartDay * (Season == 3 ? 0.75 : 1) * (0.85 + 0.3 * p.Nature.Brisk); t.Gone = Math.Min(t.Metres, t.Gone + day); f.Went = (t.Who, t.Path, t.Before, t.Gone); if (f.HasCart && f.Oxen > 0) f.CartWorn += (t.Gone - t.Before) / CartLasts;
         Waylaid(f, t); if (f.Trip == null) return;
         if (t.Gone >= t.Metres)
         {

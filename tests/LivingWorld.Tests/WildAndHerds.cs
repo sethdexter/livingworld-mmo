@@ -52,20 +52,20 @@ public class WildAndHerds
     [Theory, InlineData(3), InlineData(5), InlineData(8)]
     public void HerdsAreSeenWhereTheirHerdersAreAndClearOfHouses(int seed)
     {
-        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = seed, Trolls = false })); var r = frames.Realm; int with = 0, yards = 0, kinds = 0, same = 0; Herd[]? last = null;
-        for (int year = 0; year < 8; year += 2)
+        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = seed, Trolls = false })); var r = frames.Realm; int with = 0, yards = 0, kinds = 0, same = 0; Herd[]? last = null; frames.Skip(24 * 70);       // so that it is summer each time, when they are out
+        for (int year = 0; year < 10; year += 2)
         {
             frames.Skip(24 * 230 + 12); var f = frames.Next(); same += ReferenceEquals(f.Herds, frames.Next().Herds) ? 1 : 0; foreach (var h in f.Herds) kinds |= 1 << (int)h.Kind;
-            double head = r.Families.Where(x => !x.Gone).Sum(x => x.Herd); int seen = f.Herds.Sum(h => h.Beasts); Assert.InRange(seen, head * 0.6 - 10, head * 1.25 + 10);
+            double head = r.Families.Where(x => !x.Gone).Sum(x => x.Herd + x.Oxen); int seen = f.Herds.Sum(h => h.Beasts); Assert.InRange(seen, head * 0.6 - 10, head * 1.25 + 10);
             foreach (var h in f.Herds)
             {
                 Assert.True(h.Beasts > 0 && !r.Land.Wet(h.At));
-                if (h.Herder >= 0) { with++; Assert.Contains(f.Walkers.Take(f.Count), w => w.Id == h.Herder); Assert.Equal(Job.Herder, r.Souls[h.Herder].Acting); Assert.True(Map.Distance(r.Souls[h.Herder].At, h.At) < 1); }
-                if (h.Family >= 0) { yards++; Assert.True(Map.Distance(r.HomeOf(r.Families[h.Family]), h.At) < 25); Assert.DoesNotContain(r.Houses, x => x.Pitch.Covers(h.At, 2)); }
+                if (h.Herder >= 0 && h.Kind != Beast.Ox) { with++; Assert.Contains(f.Walkers.Take(f.Count), w => w.Id == h.Herder); Assert.Equal(Job.Herder, r.Souls[h.Herder].Acting); Assert.True(Map.Distance(r.Souls[h.Herder].At, h.At) < 1); }
+                if (h.Family >= 0 && h.Herder < 0) { yards++; Assert.True(Map.Distance(r.HomeOf(r.Families[h.Family]), h.At) < 25); Assert.DoesNotContain(r.Houses, x => x.Pitch.Covers(h.At, 2)); }
             }
             Assert.NotSame(last, f.Herds); last = f.Herds; frames.Skip(24 * 9);
         }
-        Assert.Equal(4, same); Assert.True(with > 0 && yards > 10); Assert.True(System.Numerics.BitOperations.PopCount((uint)kinds) >= 2 && (kinds & 1) != 0);
+        Assert.Equal(5, same); Assert.True(with > 0 && yards > 10); Assert.True(System.Numerics.BitOperations.PopCount((uint)kinds) >= 2 && (kinds & 1) != 0);
     }
 
     [Fact]

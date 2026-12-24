@@ -101,13 +101,14 @@ public partial class RealmMain
     /// <summary>For the walk through all of it: writes the land down as it is, opens it beside this one, and looks whether it is the same.</summary>
     async Task KeptAndOpened(string dir, Action<bool, string> check, Func<int, Task> frames, Func<string, Task> snap)
     {
-        string file = Path.Combine(ProjectSettings.GlobalizePath(dir), "kept.land"); File.Delete(file); ulong t0 = Time.GetTicksMsec(); var all = Keeping.Write(Now()); ulong t1 = Time.GetTicksMsec(); Keeping.Save(all, file); ulong t2 = Time.GetTicksMsec();
-        await snap("13-before-saving"); _openNext = file; var it = new RealmMain { Name = "Opened" }; Visible = false; _hud.Visible = false; GetTree().Root.AddChild(it); check(it._opened && it._self != null, $"the land opens again: {all.Length / 1e6:0} MB, {new FileInfo(file).Length / 1e6:0} MB in the file, {t1 - t0} ms to take down, {t2 - t1} ms to write, {Time.GetTicksMsec() - t2} ms to open");
+        string file = Path.Combine(ProjectSettings.GlobalizePath(dir), "kept.land"); File.Delete(file); await snap("13-before-saving"); ulong t0 = Time.GetTicksMsec(); var all = Keeping.Write(Now()); ulong t1 = Time.GetTicksMsec(); Keeping.Save(all, file); ulong t2 = Time.GetTicksMsec();
+        _openNext = file; var it = new RealmMain { Name = "Opened" }; Visible = false; _hud.Visible = false; GetTree().Root.AddChild(it); check(it._opened && it._self != null, $"the land opens again: {all.Length / 1e6:0} MB, {new FileInfo(file).Length / 1e6:0} MB in the file, {t1 - t0} ms to take down, {t2 - t1} ms to write, {Time.GetTicksMsec() - t2} ms to open");
         for (int i = 0; i < 20; i++) { it.Present(0.05f); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); it.GetViewport().GetTexture().GetImage().SavePng($"{dir}/14-opened-again.png");
         check(it._afoot && it._me.Feet.DistanceTo(_me.Feet) < 0.5f && it._self!.Coins == _self!.Coins && it._arm == _arm && it._frame.Day == _frame.Day && it._frame.Hour == _frame.Hour, $"with the player where they were ({it._me.Feet.DistanceTo(_me.Feet):0.00} m off), {it._self!.Coins} coins, day {it._frame.Day}, {it._frame.Hour}:00");
-        for (int i = 0; i < 30; i++) { Take(_frames.Next()); it.Take(it._frames.Next()); }
-        check(it._realm.People == _realm.People && it._realm.CountCoins() == _realm.CountCoins() && it._frame.Count == _frame.Count && Enumerable.Range(0, _frame.Count).All(i => it._frame.Walkers[i].To == _frame.Walkers[i].To), $"and 30 hours on, all {_frame.Count} people are where they would have been");
+        // The one on screen has a player standing about in it, whom people see and trolls come for. So it is a third, that nobody has looked at, that has to go on as this one does.
+        var third = Keeping.Read(all); for (int i = 0; i < 30; i++) { Take(_frames.Next()); third.Shown = third.Land.Next(); it.Take(it._frames.Next()); }
+        check(Keeping.Write(new Kept { Land = third.Land, Shown = third.Shown }).AsSpan().SequenceEqual(Keeping.Write(new Kept { Land = _frames, Shown = _frame })), $"and 30 hours on, everything about all {_frame.Count} people is as it would have been"); GD.Print($"folk --   {it._realm.People} people in the one on screen, {_realm.People} in this");
         it.QueueFree(); Visible = true; _hud.Visible = true; _rig.Cam.MakeCurrent(); await frames(2);
     }
 }

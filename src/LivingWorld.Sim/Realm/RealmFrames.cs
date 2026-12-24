@@ -4,10 +4,10 @@ namespace LivingWorld.Sim;
 public readonly record struct Settled(int Id, string Name, Point Centre, double Reach, int People);
 /// <summary>Where a family without a roof sleeps.</summary>
 public readonly record struct Tent(Point At, double Facing);
-public enum Beast : byte { Sheep, Cow, Goat, Pig }
+public enum Beast : byte { Sheep, Cow, Goat, Pig, Ox }
 /// <summary>
 /// Beasts that keep together. At grass they are everybody's in one herd, so <paramref name="Family"/> is -1 and <paramref name="Herder"/> is the soul who
-/// minds them, or -1 for strays. By a house they are that family's. <paramref name="Reach"/> is how far from the middle they spread, in metres.
+/// minds them, or -1 for strays. By a house they are that family's. Oxen are always a family's: at the plough with the soul who drives them, or by the house. <paramref name="Reach"/> is how far from the middle they spread, in metres.
 /// </summary>
 public readonly record struct Herd(Point At, int Beasts, Beast Kind, int Family, int Herder, float Reach);
 /// <summary>A bridge people have built, from bank to bank.</summary>
@@ -349,10 +349,10 @@ public sealed class RealmFrames
         var r = Realm; var p = r.Souls[id]; double leaves = wake + 0.5;
         if (f.Went is not { } w) { if (f.Trip is { Stays: >= 0 } t) b.Day.Enqueue(new Errand { Leaves = 8, To = Bed(r.Places[t.To], p), Inside = true, Says = "Waits for buyers" }); return; }
         var from = TownPlan.Along(w.Path, w.From); b.Pace = Math.Max(1050, (w.To - w.From) / 9.5);
-        if (Map.Distance(b.At, from) > 3) b.Day.Enqueue(new Errand { Leaves = leaves, To = from, Cart = f.HasCart });
+        if (Map.Distance(b.At, from) > 3) b.Day.Enqueue(new Errand { Leaves = leaves, To = from, Cart = f.HasCart && f.Oxen > 0 });
         double all = TownPlan.Length(w.Path); bool there = w.To >= all - 1;
         // Their own copy: the road itself may be moved while they are on it.
-        b.Day.Enqueue(new Errand { Leaves = leaves, Path = new(w.Path), From = w.From, Until = Math.Min(all, w.To), Cart = f.HasCart, Says = f.Trip == null || f.Trip.Homeward ? $"Drives on toward {r.Places[f.Place].Name} and home" : $"Drives on toward {r.Places[f.Trip.To].Name}" });
+        b.Day.Enqueue(new Errand { Leaves = leaves, Path = new(w.Path), From = w.From, Until = Math.Min(all, w.To), Cart = f.HasCart && f.Oxen > 0, Says = f.Trip == null || f.Trip.Homeward ? $"Drives on toward {r.Places[f.Place].Name} and home" : $"Drives on toward {r.Places[f.Trip.To].Name}" });
         if (f.Trip == null) b.Day.Enqueue(new Errand { Leaves = leaves, To = home, Inside = true, Says = "Is home from the road" });
         else if (there) b.Day.Enqueue(new Errand { Leaves = leaves, To = Bed(r.Places[f.Trip.To], p), Inside = true, Says = "Puts up for the night" });
         else { var stop = TownPlan.Along(w.Path, w.To); if (r.Works.Where(x => x.Plan == "waystation" && x.Done && Map.Distance(x.Place.At, stop) < 2500).OrderBy(x => Map.Distance(x.Place.At, stop)).FirstOrDefault() is { } inn) b.Day.Enqueue(new Errand { Leaves = leaves, To = inn.Place.At, Inside = true, Says = $"Stops for the night at {r.Places[inn.Settlement].Name}" }); }
@@ -364,20 +364,25 @@ public sealed class RealmFrames
     Herd[] _herds = Array.Empty<Herd>(); readonly Dictionary<int, (Point Home, Point? At)> _yards = new();
 
     /// <summary>
-    /// The simulation counts beasts without sorts. What they look like follows from what they are kept for: out at grass sheep where the grazing is thin or where
-    /// wool has lately paid, and cows where it is rich, and by a house whatever finds its food nearby, pigs by a wood, goats on rock, or else a cow.
+    /// What the beasts of the land look like: out at grass sheep and cows as the village keeps them
+    /// (see <see cref="Settlement.Sheep"/>), and by a house whatever finds its food nearby, pigs by a wood, goats on rock, or else a cow.
     /// </summary>
     Herd[] Herds()
     {
-        var r = Realm; var all = new List<Herd>(); double richest = 1; for (int i = 0; i < WildStock.Side * WildStock.Side; i++) richest = Math.Max(richest, r.WildStock.Full(Wild.Grass, i));
+        var r = Realm; var all = new List<Herd>();
         foreach (var s in r.Places) if (s.Living)
         {
-            var grounds = s.Lie.Grounds[(int)Wild.Grass]; double thin = grounds.Count == 0 ? 1 : s.Woolly + 1 - grounds.Average(g => r.WildStock.Full(Wild.Grass, g.Stretch)) / richest;       // of all their grazing, so that a herd does not change its sort with the field it is in
             foreach (var (herder, head, at) in s.Out)
-                if ((int)Math.Round(head) is > 0 and var n) all.Add(new(at, n, World.Own(herder >= 0 ? r.Souls[herder].Seed : s.Id, 7, 98) < thin ? Beast.Sheep : Beast.Cow, -1, herder, (float)(3 + 2.2 * Math.Sqrt(n))));
+                if ((int)Math.Round(head) is > 0 and var n) all.Add(new(at, n, World.Own(herder >= 0 ? r.Souls[herder].Seed : s.Id, 7, 98) < s.Sheep ? Beast.Sheep : Beast.Cow, -1, herder, (float)(3 + 2.2 * Math.Sqrt(n))));
             foreach (int i in s.Families)
             {
-                var f = r.Families[i]; int n = (int)Math.Round(Realm.Yard(f)); if (n <= 0 || YardOf(f, s) is not { } at) continue;
+                var f = r.Families[i]; int n = (int)Math.Round(Realm.Yard(f));
+                if (f.Oxen > 0 && f.Trip == null)
+                {
+                    int drives = r.Season == 0 ? f.Members.FindIndex(k => r.Souls[k] is { Acting: Job.Farmer, Doing: Doing.Work }) : -1;
+                    if (drives >= 0) all.Add(new(r.Souls[f.Members[drives]].At, f.Oxen, Beast.Ox, f.Id, f.Members[drives], 3)); else if (YardOf(f, s) is { } stands) all.Add(new(stands, f.Oxen, Beast.Ox, f.Id, -1, 2));
+                }
+                if (n <= 0 || YardOf(f, s) is not { } at) continue;
                 int wood = 0, rock = 0, cells = 0; foreach (int c in Land.Round(at, 120)) { cells++; if (r.Land.Trees[c] > 60) wood++; if (r.Land.Kind[c] == Terrain.Rock) rock++; }
                 double own = World.Own(f.Id, 3, 98) * cells; all.Add(new(at, n, own < rock * 2 ? Beast.Goat : own < rock * 2 + wood * 1.5 ? Beast.Pig : Beast.Cow, f.Id, -1, (float)(1 + 0.8 * Math.Sqrt(n))));
             }

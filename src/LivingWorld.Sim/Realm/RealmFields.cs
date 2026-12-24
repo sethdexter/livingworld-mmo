@@ -170,7 +170,7 @@ public sealed partial class Realm
         foreach (var x in near)
         {
             // What it is worth not to plough alone, and to have one's strips where one is anyway.
-            double team = 260 * (1 - 1.0 / Math.Max(1, Team(x))) + (x.Strips.Exists(q => q.Family == f.Id) ? 60 : 0) + 90 * _rng.Unit();
+            double team = 260 * Math.Min(1, Pulls(x, f) / FullTeam) + (x.Strips.Exists(q => q.Family == f.Id) ? 60 : 0) + 90 * _rng.Unit();
             foreach (var q in x.Strips) if (q.Family < 0) { Think(Worth(q.At) + team + 200 * (q.Heart - 0.6) + 150, () => q); }
             if (x.Strips.Count >= x.Most) continue;
             foreach (bool high in new[] { false, true }) if (!(high ? x.ShutHigh : x.ShutLow)) { var (a, b) = high ? x.Lines[^1] : x.Lines[0]; Think(Worth(x.On((a + b) / 2, (high ? x.Low + x.Lines.Count - 0.5 : x.Low - 0.5) * x.Broad)) + team, () => Append(x, high)); }
@@ -187,7 +187,7 @@ public sealed partial class Realm
             }
             else { double r = s.Streets.Reach + 14 + 900 * _rng.Unit() * _rng.Unit() * (1 + i / 12), a = 2 * Math.PI * _rng.Unit(); at = new(s.Centre.X + r * Math.Cos(a), s.Centre.Y + r * Math.Sin(a)); facing = AlongTheSlope(at, 2 * Math.PI * _rng.Unit()); }
             double far = Map.Distance(at, s.Centre); if (far < s.Streets.Reach + 8 || Places.Any(o => o != s && o.Living && Map.Distance(o.Centre, at) < o.Streets.Reach + 30)) continue;
-            double worth = Worth(at) + (joins ? 60 : 0); if (worth > most) Think(worth, () => Begin(at, facing));
+            double worth = Worth(at) + (joins ? 60 : 0) + 260 * Math.Min(1, Strong(f) / FullTeam); if (worth > most) Think(worth, () => Begin(at, facing));
         }
         for (int tries = 0; take != null && tries < 6; tries++)
         {
@@ -211,10 +211,6 @@ public sealed partial class Realm
     {
         for (int i = 0; i < x.Lines.Count; i++) { var (a, b) = x.Lines[i]; if (b - a > 2 * x.Long * 1.5) continue; if (Furrow(x, x.Low + i, (a + b) / 2, a, b, 0) is { } l && l.A <= a && l.B >= b && (l.A < a || l.B > b)) { x.Lines[i] = l; x.Measure(); if (Pokes(x) != null) { x.Lines[i] = (a, b); x.Measure(); } } }
     }
-    /// <summary>How many families bring hands and beasts to a field.</summary>
-    int Team(Common x) { int n = 0; for (int i = 0; i < x.Strips.Count; i++) { int f = x.Strips[i].Family; if (f < 0) continue; bool seen = false; for (int k = 0; k < i && !seen; k++) seen = x.Strips[k].Family == f; if (!seen) n++; } return n; }
-    /// <summary>How much quicker ploughing goes for each that shares the team, up to the eight oxen a heavy plough can use.</summary>
-    double Shared(Croft x) => 1 + 0.12 * Math.Min(5, Team(x.In) - 1);
 
     double AlongTheSlope(Point p, double orElse)
     {

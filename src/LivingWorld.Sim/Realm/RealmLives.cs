@@ -74,7 +74,7 @@ public sealed partial class Realm
         if (f.Members.Count > 0) return;
         var s = Places[f.Place]; s.Families.Remove(f.Id); s.Treasury += f.Coins; f.Coins = 0; Leave(f, s);
     }
-    static void Hand(Family from, Family to) { to.Herd += from.Herd; from.Herd = 0; to.Coins += from.Coins; from.Coins = 0; for (int w = 0; w < Callings.Wares; w++) { to.Stock[w] += from.Stock[w]; from.Stock[w] = 0; } }
+    static void Hand(Family from, Family to) { to.Herd += from.Herd; from.Herd = 0; to.Oxen += from.Oxen; from.Oxen = 0; to.Coins += from.Coins; from.Coins = 0; for (int w = 0; w < Callings.Wares; w++) { to.Stock[w] += from.Stock[w]; from.Stock[w] = 0; } }
     /// <summary>What cannot be carried away stays for whoever comes next.</summary>
     void Leave(Family f, Settlement s)
     {
@@ -118,7 +118,7 @@ public sealed partial class Realm
 
         void Join(Soul who, Family from, Family to)
         {
-            double share = 0.8 / (from.Members.Count + 1); long coins = (long)(Math.Max(0, from.Coins) * share); from.Coins -= coins; to.Coins += coins; double head = from.Herd * share; from.Herd -= head; to.Herd += head;
+            double share = 0.8 / (from.Members.Count + 1); long coins = (long)(Math.Max(0, from.Coins) * share); from.Coins -= coins; to.Coins += coins; double head = from.Herd * share; from.Herd -= head; to.Herd += head; int yoked = from.Oxen / 2; from.Oxen -= yoked; to.Oxen += yoked;
             foreach (var w in new[] { Ware.Grain, Ware.Tool, Ware.Log, Ware.Cheese }) { float part = (float)(from.Stock[(int)w] * share); from.Stock[(int)w] -= part; to.Stock[(int)w] += part; }
             if (from.Fields.Count > 1 && who.Calling == Job.Farmer) { var x = from.Fields[^1]; from.Fields.Remove(x); to.Fields.Add(x); x.Family = to.Id; }
             from.Members.Remove(who.Id); to.Members.Add(who.Id); who.Family = to.Id;
@@ -137,9 +137,9 @@ public sealed partial class Realm
     static double FoodSoon(Market m) { double all = m.FoodMade; for (int w = 1; w <= (int)Ware.Cheese; w++) if ((Ware)w is not (Ware.Flour or Ware.Bread)) all += m.Coming[w] * Callings.Feeds[w]; return all; }
 
     /// <summary>What somebody could expect a calling to bring them, in coins a day, as far as they can tell from the market they know.</summary>
-    double Prospect(Soul p, Family f, Settlement s, Livelihood c)
+    double Prospect(Soul p, Family f, Settlement s, Livelihood c, out double busy)
     {
-        var m = s.Market; int hands = m.Hands[(int)c.Job] + (p.Calling == c.Job ? 0 : 1); bool tried = p.Skills.ContainsKey(c.Job);
+        busy = 1; var m = s.Market; int hands = m.Hands[(int)c.Job] + (p.Calling == c.Job ? 0 : 1); bool tried = p.Skills.ContainsKey(c.Job);
         if (c.Capital > 0 && f.Coins < c.Capital * m.Level * (tried ? 0.4 : 1) && p.Calling != c.Job) return 0;
         double skill = tried ? p.SkillAt(c.Job) : 0.62; foreach (int k in new[] { p.Mother, p.Father }) if (!tried && k >= 0 && Souls[k].Calling == c.Job) skill = 0.85;
         if (c.Job == Job.Grocer) return m.RawTurnover * 0.16 / hands * (s.Id == m.Seat ? 1 : 0.2);
@@ -152,14 +152,14 @@ public sealed partial class Realm
             return Math.Max(1, m.FieldsPer) * Croft.Yields * 0.9 / World.DaysPerYear * Math.Min(1.1, skill + 0.15) * m.Price[0] * sells * Tired(far, 1) + 0.05 * m.DaysPay;       // and half the year for something else
         }
         var (_, away, plenty) = PlaceFor(s, f, c, hands); if (away > 6000) return 0;
-        double hand = skill * plenty * Tired(away, c.Loads), take = 0, there = 1, make = 0;
+        double hand = skill * plenty * Tired(away, c.Loads), take = 0, there = 1, make = 0; busy = 0;
         foreach (var (w, n) in c.Takes) { take += n * m.Price[(int)w]; there = Math.Min(there, 0.25 + (m.Made[(int)w] + 0.1 * m.OnSale[(int)w]) / n); }
         foreach (var (w, n) in c.Makes)
         {
             double out_ = n * hand, others = Math.Max(m.Made[(int)w] + m.Coming[(int)w] - (p.Calling == c.Job ? out_ : 0), (hands - 1) * n * plenty * 0.6), sells = (m.Want[(int)w] * 1.15 - others) / out_;
             if (Callings.Service(w)) sells = m.Want[(int)w] * 1.1 / hands / out_;
             if (Callings.Food(w) && w is not Ware.Bread and not Ware.Flour) sells = Math.Max(sells, (m.FoodWant * 1.15 - FoodSoon(m)) / Callings.Feeds[(int)w] / out_ * 0.8);
-            make += out_ * m.Price[(int)w] * Math.Clamp(sells, 0, 1);
+            sells = Math.Clamp(sells, 0, 1); busy = Math.Max(busy, sells); make += out_ * m.Price[(int)w] * sells;
         }
         return Math.Max(0, make - take * hand * Math.Min(1, make / Math.Max(1, c.Makes.Sum(x => x.N * hand * m.Price[(int)x.W])))) * there;
     }
@@ -171,9 +171,11 @@ public sealed partial class Realm
         if (p.Calling == Job.Guard) return;        // until the town lets them go
         p.ThinkDay = Day + (p.Calling == Job.None ? 4 : 12 + _rng.Next(20));
         double idle = s.Market.DaysPay * 0.07, best = Math.Max(idle, p.Hire), spare = idle; Job first = Job.None, second = Job.None, simple = Job.None; double now = 0, plain = idle * 0.8;
+        // In a small place nobody needs a tailor every day. On the others they do what anybody can, so a trade is worth what it brings and that beside it.
+        double aside = idle; foreach (var c in Callings.All) if (c.Capital == 0 && c.Job != Job.Farmer && !Callings.Service(c.Makes[0].W)) aside = Math.Max(aside, Prospect(p, f, s, c, out _) * 0.8);
         foreach (var c in Callings.All)
         {
-            double felt = Prospect(p, f, s, c) * (0.82 + 0.36 * Own(p.Seed, (int)c.Job, 52));
+            double felt = Prospect(p, f, s, c, out double busy); if (c.Capital > 0 && c.Makes.Length > 0 && felt > 0) felt += (1 - busy) * aside; felt *= (0.82 + 0.36 * Own(p.Seed, (int)c.Job, 52));
             if (c.Job == p.Calling) { now = felt; felt *= (c.Job == Job.Farmer ? 1.5 : 1.25) + 0.5 * p.Nature.Steady; }          // better the trade you know
             if (felt > best) { (second, spare) = (first, best); best = felt; first = c.Job; } else if (felt > spare) { spare = felt; second = c.Job; }
             if (c.Capital == 0 && c.Job != Job.Farmer && (c.Job == Job.Builder || !Callings.Service(c.Makes[0].W)) && felt > plain) { plain = felt; simple = c.Job; }

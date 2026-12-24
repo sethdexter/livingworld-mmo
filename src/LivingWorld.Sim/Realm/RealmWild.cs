@@ -83,8 +83,6 @@ public sealed partial class Settlement
     public double Flock, Hay, Fat = 1, Minded = 1; internal double Loose, Unminded;
     /// <summary>Who had how many of them out today, and where. The last are those nobody was by, if there were any (-1).</summary>
     internal readonly List<(int Herder, double Head, Point At)> Out = new();
-    /// <summary>How much of what a beast out at grass brings is lately its wool, from 0 to 1. The rest is its milk. People keep the sort that pays.</summary>
-    internal double Woolly;
     /// <summary>What the walls, wells and bridges lately cost to keep up, in coins a day.</summary>
     internal double Keeps;
 }
@@ -98,9 +96,9 @@ public sealed partial class Realm
     public WildStock WildStock { get; }
 
     /// <summary>How many head one herder can mind, the wool and cheese of one in a day, and the young of a year.</summary>
-    const double Minds = 90, WoolAHead = 1.3 / Minds, CheeseAHead = 2.4 / Minds, YoungAYear = 0.65;
+    const double Minds = 90, CheeseAHead = 2.2 / Minds, YoungAYear = 0.65;
     /// <summary>The herder's part of the young, meat on a beast killed at home, and days of hay one person mows in a day.</summary>
-    const double HerdersPart = 0.25, YardAHead = 2,  MeatAHead = 4.5, Mows = 45, WinterGrass = 0.4;
+    const double HerdersPart = 0.25, YardAHead = 1.2, MeatAHead = 4.5, Mows = 45, WinterGrass = 0.4;
 
     static Wild? WildOf(Livelihood c) => c.Site switch { Haunt.Water => Wild.Fish, Haunt.Pasture => Wild.Grass, Haunt.Clay => Wild.Clay, Haunt.Woods when c.Job == Job.Hunter => Wild.Game, Haunt.Woods when c.Job == Job.Forager => Wild.Greens, _ => null };
     /// <summary>How much of it a full day at this calling takes.</summary>
@@ -131,7 +129,7 @@ public sealed partial class Realm
     {
         if (s.Unminded < 1 || GroundFor(s, Wild.Grass, s.Id) is not { } g) return false;
         var m = s.Market; double hand = Hand(p, f, Job.Herder, true) * Tired(g.Far, 1), can = Minds * hand, minds = Math.Min(can, s.Unminded); s.Unminded -= minds;
-        Gives(Ware.Wool, minds * WoolAHead); Gives(Ware.Cheese, minds * CheeseAHead * s.Fat * (Season == 3 ? 0.4 : 1.2));
+        Gives(Ware.Wool, minds * Fleece(s) / Minds); Gives(Ware.Cheese, minds * Milk(s) / Minds * s.Fat * (Season == 3 ? 0.4 : 1.2));
         if (Season is 1 or 2) Mow(s, hand * (0.4 + 0.6 * (1 - minds / can)));
         m.WorkedToday++; WearTool(f); Learn(p, Job.Herder); p.Doing = Doing.Work; p.Acting = Job.Herder; p.AtHome = false; p.At = Near(g.At, 120, p.Seed + Day / 3); s.Out.Add((p.Id, minds, p.At)); return true;
         void Gives(Ware w, double n) { f.Stock[(int)w] += (float)n; m.MadeToday[(int)w] += n; }
@@ -147,10 +145,10 @@ public sealed partial class Realm
     /// <summary>A day in the life of a place's beasts: they graze, or eat hay in the winter, and thrive or not by that.</summary>
     void Beasts(Settlement s)
     {
-        var owners = s.Families.Select(i => Families[i]).Where(f => !f.Gone && f.Herd > 0).ToList(); s.Flock = owners.Sum(f => f.Herd); if (s.Flock < 0.01) return;
+        var owners = s.Families.Select(i => Families[i]).Where(f => !f.Gone && (f.Herd > 0 || f.Oxen > 0)).ToList(); s.Flock = owners.Sum(f => f.Herd + f.Oxen); if (s.Flock < 0.01) return;
         double seen = s.Loose > 1 ? 1 - s.Unminded / s.Loose : 1; s.Minded = Math.Clamp(s.Minded + 0.1 * (seen - s.Minded), 0, 1);
         double needs = s.Flock * (Season == 3 ? WinterGrass : 1), got = 0; var graze = GroundFor(s, Wild.Grass, s.Id); if (s.Unminded >= 1 && graze is { } stray) s.Out.Add((-1, s.Unminded, Near(stray.At, 200, s.Id + Day / 2)));
-        double wool = WoolAHead * s.Market.Price[(int)Ware.Wool], milk = CheeseAHead * s.Market.Price[(int)Ware.Cheese]; s.Woolly += 0.02 * (wool / Math.Max(1e-6, wool + milk) - s.Woolly);
+        Breeds(s, s.Market);
         foreach (var g in s.Lie.Grounds[(int)Wild.Grass]) { if (got >= needs) break; got += WildStock.Take(Wild.Grass, g.Stretch, Math.Min(needs - got, WildStock.Left(Wild.Grass, g.Stretch) - 0.12 * WildStock.Full(Wild.Grass, g.Stretch))); }
         if (Season == 3) { double hay = Math.Min(s.Hay, s.Flock - got); s.Hay -= hay; got += hay; } else if (Season == 0) s.Hay *= 0.98;
         s.Fat += 0.08 * (Math.Min(1, got / s.Flock) - s.Fat);
@@ -161,16 +159,19 @@ public sealed partial class Realm
         if (got < needs * 0.9 && Season != 3) parts = Math.Max(parts, 0.02); if (s.Fat < 0.7) parts = Math.Max(parts, 0.03);
         var herders = young > 0 ? s.Families.Select(i => Families[i]).Where(f => f.Members.Exists(i => Souls[i].Acting == Job.Herder)).ToList() : new(); double out_ = Math.Max(0, s.Loose - s.Unminded) * young, theirs = herders.Count > 0 ? out_ * HerdersPart : 0;
         foreach (var h in herders) h.Herd += theirs / herders.Count;
-        var m = s.Market; double worth = World.DaysPerYear * (WoolAHead * m.Price[(int)Ware.Wool] + CheeseAHead * m.Price[(int)Ware.Cheese]) * (1 - s.Minded * 0.8) + YoungAYear * m.Price[(int)Ware.Beast], price = m.Price[(int)Ware.Beast];
+        var m = s.Market; double worth = 1.7 * World.DaysPerYear * (Fleece(s) * m.Price[(int)Ware.Wool] + Milk(s) * m.Price[(int)Ware.Cheese]) / Minds * (1 - s.Minded * 0.8) + 1.7 * YoungAYear * m.Price[(int)Ware.Beast], price = m.Price[(int)Ware.Beast];
+        // (What it would bring them alive, looking not quite two years ahead: nobody who thinks sells the cow that calves.)
         foreach (var f in owners)
         {
             // A few can stay about the house, where the children see to them. Those that go out with nobody by them stray, and wolves and thieves have them.
-            double yard = Yard(f), loose = f.Herd - yard, kept = yard * CheeseAHead * 0.5 * s.Fat * (Season == 3 ? 0.4 : 1.2); f.Stock[(int)Ware.Cheese] += (float)kept; f.Stock[(int)Ware.Wool] += (float)(yard * WoolAHead * 0.5); m.MadeToday[(int)Ware.Cheese] += kept; m.MadeToday[(int)Ware.Wool] += yard * WoolAHead * 0.5;
+            double yard = Yard(f), loose = f.Herd - yard, kept = yard * Milk(s) / Minds * 0.5 * s.Fat * (Season == 3 ? 0.4 : 1.2); f.Stock[(int)Ware.Cheese] += (float)kept; f.Stock[(int)Ware.Wool] += (float)(yard * Fleece(s) / Minds * 0.5); m.MadeToday[(int)Ware.Cheese] += kept; m.MadeToday[(int)Ware.Wool] += yard * Fleece(s) / Minds * 0.5;
             f.Herd = Math.Max(0, f.Herd - f.Herd * dies - loose * 0.004 * (1 - s.Minded) + yard * young + loose * seen * young * (herders.Count > 0 ? 1 - HerdersPart : 1));
             // They part with one when they are hungry or out of coin, when it fetches more than it would bring them, or when nobody has time for so many.
             double eats = Eats(f), larder = Larder(f);
+            Ages(f, m, dies, larder < eats * 0.5 && f.Hunger > 0.15);
+            if (f.Herd <= 0) continue;
             if (larder < eats && f.Short + f.Hunger > 0.15 && f.Herd >= 1) { f.Herd--; f.Stock[(int)Ware.Meat] += (float)MeatAHead; f.Stock[(int)Ware.Hide] += 1; m.MadeToday[(int)Ware.Meat] += MeatAHead; }
-            double sells = Math.Max(parts, f.Coins < 6 * m.DaysPay ? 0.02 : 0); if (s.Minded < 0.75 && loose > 1) sells = Math.Max(sells, 0.02 * (1 - s.Minded) * loose / f.Herd); sells = Math.Max(sells, 0.012 * Math.Clamp(price / Math.Max(1, worth) - 0.75, 0, 1));
+            double sells = Math.Max(parts, f.Coins < 2.5 * m.DaysPay ? 0.02 : 0); if (s.Minded < 0.75 && loose > 1) sells = Math.Max(sells, 0.02 * (1 - s.Minded) * loose / f.Herd); sells = Math.Max(sells, 0.012 * Math.Clamp(price / Math.Max(1, worth) - 0.75, 0, 1));
             if (Season >= 1 && f.Herd > 6 * eats) sells = Math.Max(sells, YoungAYear / 90);          // as many as they need, and the young of the year are what they live by
             double go = Math.Min(f.Herd, f.Herd * sells); if (go <= 0 || f.Stock[(int)Ware.Beast] > 6 && parts <= 0) continue; f.Herd -= go; f.Stock[(int)Ware.Beast] += (float)go; m.MadeToday[(int)Ware.Beast] += go;
         }

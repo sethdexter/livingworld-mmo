@@ -119,7 +119,8 @@ public sealed partial class Realm
         double rich = f.Coins / (adults * Comfort * m.DaysPay), food = eats * ((away ? 6 : 2.5) + 3 * careful) - larder, bill = eats * m.Plain;
         // The cheapest way to be full, to their own taste, and something better beside it for those who can.
         double lacking = 0;
-        if (food > 0) { lacking = food; lacking -= Dine(f, m, food, rich, eats, false); f.Short += 0.2 * (Math.Clamp(lacking / eats, 0, 1) * Math.Clamp(1.5 - Larder(f) / (2 * eats), 0, 1) - f.Short); }          // an empty stall is no worry to those with bread for three days else f.Short *= 0.8;
+        if (food > 0) { lacking = food; lacking -= Dine(f, m, food, rich, eats, false); f.Short += 0.2 * (Math.Clamp(lacking / eats, 0, 1) * Math.Clamp(1.5 - Larder(f) / (2 * eats), 0, 1) - f.Short); }          // an empty stall is no worry to those with bread for three days
+        else f.Short *= 0.8;
         if (rich > 0.5 && larder > eats * 2) Dine(f, m, Math.Min(eats * 0.4, eats * 0.15 * rich) * (away ? 4 : 1), rich, eats, true);
         double heap = (Season == 3 ? 7 : Season == 2 ? 6 : 2.5) - f.Stock[(int)Ware.Log];
         if (heap > 0) Buy(f, null, m, Ware.Log, heap, m.Worth[(int)Ware.Log] * (1 + rich));
@@ -131,7 +132,8 @@ public sealed partial class Realm
                 double value = c.Makes.Sum(x => x.N * m.Price[(int)x.W]), cost = c.Takes.Sum(x => x.N * m.Worth[(int)x.W]);
                 if (f.Stock[(int)c.Makes[0].W] > c.Makes[0].N * 5 && !Callings.Service(c.Makes[0].W)) continue;
                 double busy = Math.Clamp((m.Sold[(int)c.Makes[0].W] + m.Unmet[(int)c.Makes[0].W] + 0.15 * c.Makes[0].N) / c.Makes[0].N / Math.Max(1, m.Hands[(int)c.Job]), 0.05, 1);
-                foreach (var (w, n) in c.Takes) { double want = n * busy * (away ? 6 : 3) - f.Stock[(int)w]; if (want <= 0) continue; double before = m.UnmetToday[(int)w]; Buy(f, null, m, w, want, m.Worth[(int)w] * Math.Clamp(value * 0.85 / cost, 0.3, 4)); m.UnmetToday[(int)w] = Math.Min(m.UnmetToday[(int)w], before + n * busy); }
+                double left = value * 0.85 - m.DaysPay - c.Takes.Sum(x => x.N * m.Price[(int)x.W]);          // what the work would bring them beyond a day's pay: they would give up to half of it to have the stuff
+                foreach (var (w, n) in c.Takes) { double want = n * busy * (away ? 6 : 3) - f.Stock[(int)w]; if (want <= 0) continue; double before = m.UnmetToday[(int)w]; Buy(f, null, m, w, want, Math.Max(m.Worth[(int)w] * Math.Clamp(value * 0.85 / cost, 0.3, 4), m.Price[(int)w] + left * 0.5 / (n * c.Takes.Length))); m.UnmetToday[(int)w] = Math.Min(m.UnmetToday[(int)w], before + n * busy); }
             }
 
         // Clothes, shoes, pots and the rest: each when the old one is done for.
@@ -154,7 +156,7 @@ public sealed partial class Realm
             if (hands > 0) Buy(f, null, m, Ware.Building, hands, m.Worth[(int)Ware.Building] * (0.8 + 0.5 * Math.Min(2, rich)), from: (b, n) => { home.Build(n, Roofed(f)); SendTo(b, home.Pitch.Door); });
         }
 
-        BuysABeast(f, Places[f.Place], m, rich);
+        BuysABeast(f, Places[f.Place], m, rich); Yoke(f, m);
         // Timber for the roof, seed for the spring, and boards for a cart.
         double patch = f.Worn - 3 - f.Stock[(int)Ware.Plank] - 0.5 * Labour.PlanksPerLog * f.Stock[(int)Ware.Log]; if (patch > 3 && !pressed) Need(Ware.Plank, Math.Min(10, patch), 1.4);
         double seed = Season is 3 or 0 && f.Fields.Count > 0 ? SeedKept(f) - f.Stock[0] : 0; if (seed > 1) Need(Ware.Grain, Math.Min(40, seed), 1.8);

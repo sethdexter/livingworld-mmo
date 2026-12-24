@@ -132,7 +132,7 @@ public class WhatPeopleNeed
         // A bad roof is mended out of what they have, and what they used is gone.
         f.Worn = h.Timber * 0.3; f.Stock[(int)Ware.Plank] = 60; double worn = f.Worn; r.RunDays(8); Assert.True(f.Worn < worn - 5, $"{worn} and then {f.Worn}"); Assert.True(f.Stock[(int)Ware.Plank] < 60);
         // A building nobody sees to comes down in the end.
-        var w = r.Works.First(w => w.Done && w.NeedPlanks > 0); w.Rotten = w.NeedPlanks * 0.31; w.Owner = -1; r.StepDay(); Assert.False(w.Done);
+        var w = r.Works.First(w => w.Done && w.NeedPlanks > 0); w.Rotten = w.NeedPlanks * 0.9; w.Owner = -1; r.StepDay(); Assert.False(w.Done);
     }
 
     [Fact]

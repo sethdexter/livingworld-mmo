@@ -305,7 +305,7 @@ public partial class RealmMain : Node3D
                 _rig.Jump(Main.V(Largest().Centre), 600, 0.4f, false); await Snap("20-woods-600");
                 _rig.Jump(Main.V(Largest().Centre) + new Vector3(500, 0, 300), 160, 0.7f, false); await Snap("21-woods-160");
                 _rig.Jump(Main.V(Largest().Centre), 2500, 0.3f, false); await Snap("22-woods-2500");
-                if (_frame.Herds.Length > 0) { var most = _frame.Herds.OrderByDescending(x => x.Beasts).First(); _rig.Jump(Main.V(most.At), 70, 0.6f, false); await Snap("23-a-herd"); _rig.Jump(Main.V(most.At), 22, 0.6f, false); await Snap("24-a-herd-close"); var cows = _frame.Herds.Where(x => x.Kind != Beast.Sheep).OrderByDescending(x => x.Beasts).FirstOrDefault(); if (cows != null) { _rig.Jump(Main.V(cows.At), 26, 0.6f, false); await Snap("25-other-beasts"); } GD.Print($"herds {_frame.Herds.Length}, beasts {_frame.Herds.Sum(x => x.Beasts)}, largest {most.Beasts} {most.Kind} reach {most.Reach}"); }
+                if (_frame.Herds.Length > 0) { var most = _frame.Herds.OrderByDescending(x => x.Beasts).First(); _rig.Jump(Main.V(most.At), 70, 0.6f, false); await Snap("23-a-herd"); _rig.Jump(Main.V(most.At), 22, 0.6f, false); await Snap("24-a-herd-close"); var cows = _frame.Herds.Where(x => x.Kind == Beast.Ox).OrderByDescending(x => x.Beasts).FirstOrDefault(); if (cows != null) { _rig.Jump(Main.V(cows.At), 26, 0.6f, false); await Snap("25-other-beasts"); } GD.Print($"herds {_frame.Herds.Length}, beasts {_frame.Herds.Sum(x => x.Beasts)}, largest {most.Beasts} {most.Kind} reach {most.Reach}"); }
                 if (_frame.Camps.Length > 0) { _rig.Jump(Main.V(_frame.Camps[0].Centre), 110, 0.6f, false); await Snap("12-a-troll-camp"); }
                 if (_frame.Gates.Length > 0) { _rig.Jump(Main.V(_frame.Gates[0].At), 90, 0.8f, false); await Snap("13-a-gate"); }
                 GD.Print($"dbg {_land.Dbg()} gate {(_frame.Gates.Length > 0 ? _frame.Gates[0].At : default)}");
@@ -359,11 +359,11 @@ public partial class Land : Node3D
     float _plantedFrom = -1;
     MeshInstance3D _fields = null!, _bridges = null!, _wall = null!, _camps = null!;
     MultiMesh[] _beasts = Array.Empty<MultiMesh>();
-    static readonly string[] BeastNames = { "sheep", "cow", "goat", "pig" };
+    static readonly string[] BeastNames = { "sheep", "cow", "goat", "pig", "ox" };
     Moves? _beastMoves;
     /// <summary>Each beast drawn: where it stands, which way it faces, what it is doing and when in that it began.</summary>
-    readonly List<(int Kind, Vector3 At, float Turn, float Size, Clip Clip, float Start, float Shade)>[] _herd = { new(), new(), new(), new() };
-    float[][] _herdBuffer = { Array.Empty<float>(), Array.Empty<float>(), Array.Empty<float>(), Array.Empty<float>() };
+    readonly List<(int Kind, Vector3 At, float Turn, float Size, Clip Clip, float Start, float Shade)>[] _herd = BeastNames.Select(_ => new List<(int, Vector3, float, float, Clip, float, float)>()).ToArray();
+    float[][] _herdBuffer = BeastNames.Select(_ => Array.Empty<float>()).ToArray();
     double _beastClock;
     Herd[] _herdsShown = Array.Empty<Herd>(); int _herdsHour = -1;
     /// <summary>Whether something solid stands at a point, so that no beast is put inside a house.</summary>
@@ -646,12 +646,12 @@ public partial class Land : Node3D
         {
             int kind = Math.Min((int)herd.Kind, _beasts.Length - 1);
             // Each keeps a body's width from the next, and a herd too big for its ground spreads as far as it must.
-            float gap = kind == 1 ? 2.3f : 1.3f;
+            float gap = kind == 1 || kind == 4 ? 2.3f : 1.3f;
             float reach = Math.Max(Math.Max(2, herd.Reach) * (night ? 0.4f : 1), gap * 0.75f * Mathf.Sqrt(herd.Beasts));
             var placed = new List<Point>();
             for (int k = 0; k < herd.Beasts; k++)
             {
-                uint h = Pal.Hash((uint)(herd.Family * 7919 + k * 31 + (int)herd.Kind + 5));
+                uint h = Pal.Hash((uint)(herd.Family * 7919 + herd.Herder * 104729 + k * 31 + (int)herd.Kind + 5));
                 Point at = default; bool found = false;
                 for (int attempt = 0; attempt < 10 && !found; attempt++)
                 {

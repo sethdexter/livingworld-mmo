@@ -106,7 +106,7 @@ public sealed partial class Realm
         if (f.HasCart || f.Stock[(int)Ware.Plank] < CartPlanks || f.Stock[(int)Ware.Tool] < 1) return;
         f.Stock[(int)Ware.Plank] -= (float)CartPlanks; f.Stock[(int)Ware.Tool] -= 0.5f; f.HasCart = true; f.CartWorn = 0;
     }
-    static double Room(Family f) => f.HasCart ? CartLoad : PackLoad;
+    static double Room(Family f) => f.HasCart && f.Oxen > 0 ? CartLoad : PackLoad;
 
     /// <summary>Whether they have something to set their goods out on. It takes a couple of logs, and does not last for ever.</summary>
     bool Boards(Family f)

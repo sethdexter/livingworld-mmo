@@ -120,6 +120,13 @@ public sealed class Market
                     double stuff = 0, all = 0; foreach (var (t, n) in c.Takes) stuff += n * Math.Min(Worth[(int)t], Price[(int)t] * 1.5); foreach (var (t, n) in c.Makes) all += n * Price[(int)t];
                     if (all > 0) least = Math.Min(least, (DaysPay / 0.85 + stuff) * Price[w] / all);
                 }
+                // Of two things that come of one day's work, neither has a cost of its own. Then a thing is worth what those who make something of it could give, if it is wanted at all.
+                if (least < double.MaxValue && Callings.Makers[w].Any(c => c.Makes.Length > 1))
+                    foreach (var c in Callings.All) foreach (var (t, n) in c.Takes) if ((int)t == w)
+                    {
+                        double left = -DaysPay; foreach (var (x, k) in c.Makes) left += k * Price[(int)x] * 0.85; foreach (var (x, k) in c.Takes) if (x != t) left -= k * Price[(int)x];
+                        least = Math.Max(least, 0.5 * left / n * Math.Clamp(Want[w] / Math.Max(0.01, Made[w]), 0, 1));
+                    }
                 if (least < double.MaxValue) Worth[w] += 0.3 * (least - Worth[w]);
             }
     }
@@ -175,5 +182,7 @@ internal sealed class Lie
     /// <summary>Cells with timber, nearest first, and how many of them are spent.</summary>
     public readonly List<int> Woods = new(); public int Spent; public int WoodCell => Spent < Woods.Count ? Woods[Spent] : -1;
     public Land.Seam? Ore, Rock;
+    /// <summary>How good the grazing is that they can reach, beside the best in the land. 0 until somebody has looked.</summary>
+    public double Grass;
     public double FarField;      // how far out the last field had to be taken
 }

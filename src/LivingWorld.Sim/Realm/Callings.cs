@@ -31,7 +31,7 @@ public static class Callings
     public static readonly Livelihood[] All =
     {
         new(Job.Farmer, "farmer", Haunt.Fields, 1, L((Ware.Grain, 8)), L()),
-        new(Job.Herder, "herder", Haunt.Pasture, 1, L((Ware.Wool, 1.3), (Ware.Cheese, 2.4)), L()),
+        new(Job.Herder, "herder", Haunt.Pasture, 1, L((Ware.Wool, 0.45), (Ware.Cheese, 2.2)), L()),
         new(Job.Gardener, "market gardener", Haunt.Garden, 1, L((Ware.Greens, 10)), L()),
         new(Job.Fisher, "fisher", Haunt.Water, 1, L((Ware.Fish, 9)), L()),
         new(Job.Hunter, "hunter", Haunt.Woods, 1, L((Ware.Meat, 3), (Ware.Hide, 1.3)), L()),
@@ -74,8 +74,8 @@ public static class Callings
     };
     /// <summary>How many days one grown person lives on one of it.</summary>
     public static readonly double[] Feeds = Of32(new[] { 0.85, 0.9, 1, 0.75, 1, 1.4, 1.2 });
-    /// <summary>What is left of it a day later.</summary>
-    public static readonly double[] Lasts = Of32(new[] { 0.9988, 0.998, 0.8, 0.94, 0.85, 0.93, 0.996, 0.99 }, 1);
+    /// <summary>What is left of it a day later. Moths have wool.</summary>
+    public static readonly double[] Lasts = Of32(new[] { 0.9988, 0.998, 0.8, 0.94, 0.85, 0.93, 0.996, 0.99, 1, 1, 1, 1, 1, 1, 1, 1, 0.998 }, 1);
     /// <summary>Kilograms, for whoever carries it.</summary>
     public static readonly double[] Weighs = Of32(new[] { 1.0, 1, 1, 1.5, 1, 1, 0.6, 1.5, 30, 12, 40, 15, 8, 3, 3, 120, 2, 3, 2, 6, 4, 1.5, 1, 0.3, 0.5, 40 });
     static double[] Of32(double[] some, double rest = 0) => Enumerable.Range(0, Wares).Select(i => i < some.Length ? some[i] : rest).ToArray();
