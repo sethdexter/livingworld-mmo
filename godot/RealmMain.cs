@@ -22,7 +22,9 @@ public partial class RealmMain : Node3D
     readonly object _gate = new();
     Frame _frame = new();
     Task<Frame>? _next;
-    Task? _skip;
+    Task<Frame>? _skip;
+    volatile bool _gone;
+    bool _broken;
     double _hourPart, _time;
     int _speed = 1, _follow = -1, _seed;
     bool _paused, _running;
@@ -94,12 +96,20 @@ public partial class RealmMain : Node3D
         if (_skip == null && _next == null) ShowPerson(); else if (id < 0) _hud.SetPerson(null);
     }
 
+    public override void _ExitTree() => _gone = true;
+
     void StartSkip(int hours)
     {
-        if (_skip != null) return;
+        if (_skip != null || _broken) return;
         var pending = _next; _next = null;
         _hud.SetWaiting(true);
-        _skip = Task.Run(() => { pending?.Wait(); lock (_gate) _frames.Skip(hours); });
+        // The hour that is shown at the end is one of the hours asked for, and so is one already being worked out.
+        int rest = Math.Max(0, hours - 1 - (pending != null ? 1 : 0));
+        _skip = Task.Run(() =>
+        {
+            try { pending?.Wait(); } catch (Exception) { }
+            lock (_gate) { _frames.Skip(rest, _ => _gone); return _frames.Next(); }
+        });
     }
 
     void Do(string what)
@@ -141,14 +151,15 @@ public partial class RealmMain : Node3D
         {
             if (_skip.IsCompleted)
             {
-                bool failed = _skip.IsFaulted;
-                if (failed) { GD.PrintErr(_skip.Exception); _running = false; _hud.Flash("The simulation hit an error and has stopped. See the log."); }
+                var done = _skip; bool failed = done.IsFaulted;
+                if (failed) { GD.PrintErr(done.Exception); _running = false; _hud.Flash("The simulation hit an error and has stopped. See the log."); }
                 _skip = null;
-                if (!failed) { Take(_frames.Next()); _hourPart = 0; }
+                if (!failed) { Take(done.Result); _hourPart = 0; } else _broken = true;
                 _hud.SetWaiting(false);
                 _hud.SetButtons(_speed, _paused, _running);
             }
         }
+        else if (_broken) { }
         else if (_running && _shots == null) StartSkip(24 * 30);
         else if (_shots == null)
         {
@@ -157,7 +168,7 @@ public partial class RealmMain : Node3D
             if (_hourPart >= 1)
             {
                 if (_next is { IsCompletedSuccessfully: true }) { var f = _next.Result; _next = null; Take(f); _hourPart = Math.Min(_hourPart - 1, 0.5); }
-                else if (_next is { IsFaulted: true }) { GD.PrintErr(_next.Exception); _next = null; _paused = true; _hourPart = 1; _hud.Flash("The simulation hit an error and has stopped. See the log."); }
+                else if (_next is { IsFaulted: true }) { GD.PrintErr(_next.Exception); _next = null; _paused = true; _broken = true; _hourPart = 0; _hud.Flash("The simulation hit an error and has stopped. See the log."); }
                 else _hourPart = 1;
             }
         }
@@ -523,7 +534,7 @@ public partial class Land : Node3D
                 }
                 int strips = Math.Max(1, (int)((far - near) / 2.6f));
                 float across = (far - near) / strips;
-                if (edge.Length >= 3) { bend = Math.Min(bend, 0.9f); lean = 0; }
+                if (edge.Length >= 3) { bend = 0; lean = 0; }
                 var cuts = new List<float>();
                 for (int k = 0; k < strips; k++)
                 {
@@ -538,7 +549,7 @@ public partial class Land : Node3D
                             if ((p0.Y > zk) != (p1.Y > zk)) cuts.Add(p0.X + (p1.X - p0.X) * (zk - p0.Y) / (p1.Y - p0.Y));
                         }
                         if (cuts.Count < 2) continue;
-                        from = cuts.Min() + 0.4f + 1.2f * Pal.Unit(h); to = cuts.Max() - 0.4f - 1.2f * Pal.Unit(h >> 12);
+                        from = cuts.Min(); to = cuts.Max();
                         if (to - from < 2) continue;
                     }
                     else
