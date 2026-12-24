@@ -91,6 +91,25 @@ public sealed class Foe
     /// <summary>Seconds it has been unable to get any nearer, and seconds for which it will leave its quarry alone.</summary>
     public double Stuck, Wary;
     public bool Hurt => Health < Combat.Limps;
+
+    /// <summary>
+    /// The soonest its club could land on someone who stays at a spot, in seconds from now. Whoever means to strike
+    /// it first has to have a blow that lands sooner than that.
+    /// </summary>
+    public double ClubIn(Point at)
+    {
+        double lands = Combat.TrollSwing * Combat.TrollLandsAt;
+        double walk = Math.Max(0, Map.Distance(At, at) - Combat.TrollStandsOff) / (Combat.TrollPace * (Hurt ? 0.7 : 1));
+        return Doing switch
+        {
+            FoeDoing.Swinging => Swung ? Combat.TrollSwing - Clock + Combat.TrollRests + lands : lands - Clock,
+            FoeDoing.Resting => Combat.TrollRests - Clock + lands,
+            FoeDoing.Reeling => Lasts - Clock + walk + lands,
+            FoeDoing.Down => Combat.TrollDown - Clock + walk + lands,
+            FoeDoing.Leaving => double.PositiveInfinity,
+            _ => walk + lands,
+        };
+    }
 }
 
 public enum FrayNews
@@ -154,9 +173,7 @@ public sealed class Fray
     public bool Join(int id, Point at, double facing)
     {
         if (_who.Health <= 0 || Find(id) != null) return false;
-        int coming = 0;
-        foreach (var f in Foes) if (f.Doing != FoeDoing.Leaving) coming++;
-        if (coming >= Combat.AtOnce) return false;
+        if (AtThem() >= Combat.AtOnce) return false;
         Foes.Add(new Foe { Id = id, At = at, Home = at, Facing = facing, Health = _hurt.TryGetValue(id, out int left) ? left : Combat.TrollHealth });
         return true;
     }
@@ -164,8 +181,21 @@ public sealed class Fray
     /// <summary>The fight is over for now: every troll turns back to its band.</summary>
     public void Break()
     {
-        foreach (var f in Foes) { f.Doing = FoeDoing.Leaving; f.Clock = 0; f.Wary = Combat.LeavesAlone; }
+        foreach (var f in Foes)
+        {
+            f.Wary = Combat.LeavesAlone;
+            // One already on its way back keeps the time it has been walking: it is not started again.
+            if (f.Doing != FoeDoing.Leaving) { f.Doing = FoeDoing.Leaving; f.Clock = 0; }
+        }
         _swing = -1;
+    }
+
+    /// <summary>How many trolls are at the person just now, not counting those on their way back to the band.</summary>
+    int AtThem()
+    {
+        int n = 0;
+        foreach (var f in Foes) if (f.Doing != FoeDoing.Leaving) n++;
+        return n;
     }
 
     /// <summary>Starts a blow with what is in hand, toward an angle on the map. False if one is already on its way, or there is nothing to strike with.</summary>
@@ -177,8 +207,19 @@ public sealed class Fray
         return true;
     }
 
-    /// <summary>How far short of the person a troll's way to them is looked along, in metres: its own middle is a metre from its front.</summary>
-    const double ArmsLength = 1.2;
+    /// <summary>How far a troll's body reaches ahead of its middle, in metres: its way is looked along that much further than it means to step.</summary>
+    const double Body = 1.0;
+    /// <summary>The longest moment the fight is carried on by in one go, and the most of them worked through in one call, so that a slow frame and a quick one give the same fight.</summary>
+    const double Moment = 1.0 / 60;
+    const int MomentsAtMost = 30;
+
+    /// <summary>Whether a troll's body can go from one spot to another: nothing solid on the way, nor just beyond it.</summary>
+    static bool Passes(Func<Point, Point, bool>? clear, Point from, Point to)
+    {
+        if (clear == null) return true;
+        double dx = to.X - from.X, dy = to.Y - from.Y, d = Math.Sqrt(dx * dx + dy * dy);
+        return d < 1e-6 || clear(from, new Point(to.X + dx / d * Body, to.Y + dy / d * Body));
+    }
 
     static double Turn(double from, double to)
     {
@@ -190,11 +231,22 @@ public sealed class Fray
     /// <param name="at">Where the person is, and <paramref name="facing"/> which way they face, as an angle on the map.</param>
     /// <param name="guarding">True while a shield is held up. It is not, while a blow of their own is on its way.</param>
     /// <param name="inReach">False while the person is somewhere a troll cannot get at them: up a stair, on a wall.</param>
-    /// <param name="clear">Whether a troll's body can pass from one spot to another: no wall in the way. Null on open ground. A club does not go through a wall either.</param>
+    /// <param name="clear">Whether the straight line between two spots is free of anything solid, at about chest height. Null on open ground. Neither a troll, nor a club, nor the person's own blow goes through a wall.</param>
     /// <returns>What happened, in order. The list is the same one each time: read it before the next call.</returns>
     public IReadOnlyList<FrayEvent> Step(double seconds, Point at, double facing, bool guarding, bool inReach = true, Func<Point, Point, bool>? clear = null)
     {
         _news.Clear();
+        // Time that is not a time changes nothing. A long frame is worked through in short moments, so that a blow
+        // lands at its own instant whatever the frame rate, and a frame longer than half a second is cut to that.
+        if (!(seconds > 0) || double.IsInfinity(seconds)) return _news;
+        int moments = Math.Min(MomentsAtMost, (int)Math.Ceiling(seconds / Moment - 1e-9));
+        double each = Math.Min(seconds, MomentsAtMost * Moment) / moments;
+        for (int i = 0; i < moments; i++) Carry(each, at, facing, guarding, inReach, clear);
+        return _news;
+    }
+
+    void Carry(double seconds, Point at, double facing, bool guarding, bool inReach, Func<Point, Point, bool>? clear)
+    {
         bool alive = _who.Health > 0;
         _winded = Math.Max(0, _winded - seconds);
         if (!alive) _swing = -1;
@@ -208,13 +260,16 @@ public sealed class Fray
                 _landed = true;
                 Foe? best = null;
                 double nearest = double.MaxValue;
-                foreach (var f in Foes)
-                {
-                    double d = Map.Distance(at, f.At);
-                    if (d > _with.Reach || d >= nearest) continue;
-                    if (d > 0.5 && Math.Abs(Turn(_toward, Math.Atan2(f.At.Y - at.Y, f.At.X - at.X))) > Combat.StrikeArc) continue;
-                    best = f; nearest = d;
-                }
+                // Whoever is out of the trolls' reach has them out of their own, and no blow goes through a wall.
+                if (inReach)
+                    foreach (var f in Foes)
+                    {
+                        double d = Map.Distance(at, f.At);
+                        if (d > _with.Reach || d >= nearest) continue;
+                        if (d > 0.5 && Math.Abs(Turn(_toward, Math.Atan2(f.At.Y - at.Y, f.At.X - at.X))) > Combat.StrikeArc) continue;
+                        if (clear != null && !clear(at, f.At)) continue;
+                        best = f; nearest = d;
+                    }
                 if (best == null) _news.Add(new(FrayNews.Swished, -1, 0, at, _toward));
                 else
                 {
@@ -232,9 +287,18 @@ public sealed class Fray
                     }
                     else
                     {
-                        // A troll already on its back stays there for as long as it had left, and one in mid-swing
-                        // swings on unless the blow is heavy enough to stop it.
-                        if (best.Doing != FoeDoing.Down && (best.Doing != FoeDoing.Swinging || _with.Breaks)) { best.Doing = FoeDoing.Reeling; best.Clock = 0; best.Lasts = _with.Reel; }
+                        // A troll already on its back stays there for as long as it had left, one in mid-swing swings
+                        // on unless the blow is heavy enough to stop it, and one on its way back to the band turns
+                        // round only if there is room for another at the person.
+                        bool turns = best.Doing != FoeDoing.Leaving || AtThem() < Combat.AtOnce;
+                        if (turns && best.Doing != FoeDoing.Down && (best.Doing != FoeDoing.Swinging || _with.Breaks))
+                        {
+                            // A blow never brings the next club sooner. A troll struck while it gets its breath reels
+                            // and then has the rest of its breath still to get, and one struck while it reels goes on
+                            // reeling for whichever is longer.
+                            double owed = best.Doing == FoeDoing.Resting ? Combat.TrollRests - best.Clock : best.Doing == FoeDoing.Reeling ? best.Lasts - best.Clock - _with.Reel : 0;
+                            best.Doing = FoeDoing.Reeling; best.Clock = 0; best.Lasts = _with.Reel + Math.Max(0, owed);
+                        }
                         _news.Add(new(FrayNews.FoeStruck, best.Id, _with.Harm, best.At, best.Facing));
                     }
                 }
@@ -253,7 +317,7 @@ public sealed class Fray
             {
                 case FoeDoing.Leaving:
                     // Anyone who comes close again, or strikes it, has its attention back.
-                    if (alive && inReach && f.Wary <= 0 && gap < Combat.Notice * 0.7 && Map.Distance(f.At, f.Home) < Combat.FromRanks) { f.Doing = FoeDoing.Coming; f.Clock = 0; f.Stuck = 0; break; }
+                    if (alive && inReach && f.Wary <= 0 && gap < Combat.Notice * 0.7 && Map.Distance(f.At, f.Home) < Combat.FromRanks && AtThem() < Combat.AtOnce) { f.Doing = FoeDoing.Coming; f.Clock = 0; f.Stuck = 0; break; }
                     // Back in its place, or its band has gone on faster than it can follow and it is taken to have caught up.
                     if (Walk(f, f.Home, seconds, null) < 0.6 || f.Clock > Combat.CatchesUpIn)
                     {
@@ -266,9 +330,8 @@ public sealed class Fray
                 case FoeDoing.Coming:
                     if (!alive || gap > Combat.Leash || Map.Distance(f.At, f.Home) > Combat.FromRanks) { f.Doing = FoeDoing.Leaving; f.Clock = 0; break; }
                     f.Facing += Turn(f.Facing, toPerson) * Math.Min(1, seconds * 8);
-                    // Near enough to swing, if nothing solid stands between: the way is looked along to within an arm's length of the person.
-                    bool open = clear == null || gap <= ArmsLength || clear(f.At, Map.Between(f.At, at, 1 - ArmsLength / gap));
-                    if (gap <= Combat.TrollStandsOff && inReach && open) { f.Doing = FoeDoing.Swinging; f.Clock = 0; f.Swung = false; f.Facing = toPerson; f.Stuck = 0; break; }
+                    // Near enough to swing, if nothing solid stands between.
+                    if (gap <= Combat.TrollStandsOff && inReach && (clear == null || clear(f.At, at))) { f.Doing = FoeDoing.Swinging; f.Clock = 0; f.Swung = false; f.Facing = toPerson; f.Stuck = 0; break; }
                     double before = gap;
                     if (inReach && gap > Combat.TrollStandsOff) Walk(f, at, seconds, clear, Combat.TrollStandsOff * 0.9);
                     // A wall in the way, or a quarry out of reach overhead: it pushes for a while and then gives it up.
@@ -280,7 +343,8 @@ public sealed class Fray
                     if (!f.Swung && f.Clock >= Combat.TrollSwing * Combat.TrollLandsAt)
                     {
                         f.Swung = true;
-                        bool lands = alive && inReach && gap <= Combat.TrollReach && Math.Abs(Turn(f.Facing, toPerson)) <= Combat.TrollArc;
+                        // Whoever has stepped out of reach, out of the arc or behind a wall since it was aimed is missed.
+                        bool lands = alive && inReach && gap <= Combat.TrollReach && Math.Abs(Turn(f.Facing, toPerson)) <= Combat.TrollArc && (clear == null || clear(f.At, at));
                         if (!lands) _news.Add(new(FrayNews.Dodged, f.Id, 0, f.At, f.Facing));
                         else
                         {
@@ -328,13 +392,12 @@ public sealed class Fray
                 Shove(a, new(a.At.X - dx / d * push, a.At.Y - dy / d * push));
                 Shove(b, new(b.At.X + dx / d * push, b.At.Y + dy / d * push));
             }
-        return _news;
 
         void Shove(Foe f, Point to)
         {
             if (f.Doing is not (FoeDoing.Coming or FoeDoing.Leaving or FoeDoing.Resting)) return;
             // One on its way back to the band is let through, as its walk home is: it must always get there.
-            if (f.Doing != FoeDoing.Leaving && clear != null && !clear(f.At, to)) return;
+            if (f.Doing != FoeDoing.Leaving && !Passes(clear, f.At, to)) return;
             f.At = to;
         }
     }
@@ -346,7 +409,7 @@ public sealed class Fray
         double step = Math.Min(Math.Max(0, d - shortOf), Combat.TrollPace * (f.Hurt ? 0.7 : 1) * seconds);
         if (step <= 0 || d < 0.001) return d;
         var next = new Point(f.At.X + dx / d * step, f.At.Y + dy / d * step);
-        if (clear != null && !clear(f.At, next)) return d;
+        if (!Passes(clear, f.At, next)) return d;
         f.Facing += Turn(f.Facing, Math.Atan2(dy, dx)) * Math.Min(1, seconds * 8);
         f.At = next; f.Walked += step;
         return d - step;

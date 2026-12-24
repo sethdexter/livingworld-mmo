@@ -5,6 +5,9 @@ public class Fighting
 {
     const double Tick = 1 / 60.0;
 
+    /// <summary>A wall running north and south at one place east of the middle: a line is clear unless it crosses it.</summary>
+    static Func<Point, Point, bool> Wall(double x) => (a, b) => (a.X > x) == (b.X > x);
+
     /// <summary>Runs a fight for so many seconds with the person standing where they are, and gathers what happened.</summary>
     static List<FrayEvent> Run(Fray fray, double seconds, Point at, double facing = 0, bool guarding = false, bool inReach = true, Func<Fray, bool>? until = null)
     {
@@ -121,13 +124,13 @@ public class Fighting
         fray.Join(7, new(2.0, 0), Math.PI);
         int blows = 0;
         var news = new List<FrayEvent>();
-        // A sword and shield, fought well: guard up for the club, a cut in each breath the troll takes.
+        // A sword and shield, fought well: the shield up for the club, and a cut whenever there is time to finish it
+        // and have the shield up again before the club can land.
+        var sword = Combat.Of(Arm.SwordAndShield);
         for (double t = 0; t < 120 && fray.Foes.Count > 0; t += Tick)
         {
-            var foe = fray.Foes[0];
-            bool resting = foe.Doing is FoeDoing.Resting or FoeDoing.Reeling;
-            if (resting && fray.Strike(Arm.SwordAndShield, 0)) blows++;
-            news.AddRange(fray.Step(Tick, new(0, 0), 0, guarding: !resting));
+            if (fray.Foes[0].ClubIn(new(0, 0)) > sword.Seconds + 2 * Tick && fray.Strike(Arm.SwordAndShield, 0)) blows++;
+            news.AddRange(fray.Step(Tick, new(0, 0), 0, guarding: true));
         }
         Assert.Contains(news, n => n.What == FrayNews.FoeKilled && n.Foe == 7);
         Assert.Equal((int)Math.Ceiling(Combat.TrollHealth / (double)Combat.Of(Arm.SwordAndShield).Harm), blows);
@@ -185,14 +188,13 @@ public class Fighting
 
         // A wall in the way does the same.
         fray.Join(9, new(8, 0), Math.PI);
-        for (double t = 0; t < 40; t += Tick) news.AddRange(fray.Step(Tick, new(0, 0), 0, false, true, (from, to) => to.X > 5));
+        for (double t = 0; t < 40; t += Tick) news.AddRange(fray.Step(Tick, new(0, 0), 0, false, true, Wall(5)));
         Assert.Empty(fray.Foes);
         Assert.Equal(100, who.Health);
 
         // Nor does a club go through a wall: a troll right outside one cannot strike someone right inside it.
-        // (The wall stands half a metre from the person, and a troll is a metre through the middle.)
         fray.Join(11, new(2.0, 0), Math.PI);
-        for (double t = 0; t < 3; t += Tick) fray.Step(Tick, new(0, 0), 0, false, true, (from, to) => to.X - 1 > 0.5);
+        for (double t = 0; t < 3; t += Tick) fray.Step(Tick, new(0, 0), 0, false, true, Wall(0.5));
         Assert.Equal(100, who.Health);
         Assert.NotEqual(FoeDoing.Swinging, fray.Foes[0].Doing);
         fray.Foes.Clear();
@@ -204,6 +206,162 @@ public class Fighting
         for (double t = 0; t < 30 && fray.Foes.Count > 0; t += Tick) { x -= 4.2 * Tick; fray.Step(Tick, new(x, 0), Math.PI, false); }
         Assert.Empty(fray.Foes);
         Assert.Equal(100, who.Health);
+    }
+
+    [Fact]
+    public void A_wall_stops_a_blow_from_either_side()
+    {
+        // A club that was aimed in the open comes down on the wall its quarry has stepped behind.
+        var who = new Settler();
+        var fray = new Fray(who);
+        fray.Join(1, new(2.0, 0), Math.PI);
+        Run(fray, 2, new(0, 0), until: f => f.Foes[0].Doing == FoeDoing.Swinging);
+        Assert.Equal(FoeDoing.Swinging, fray.Foes[0].Doing);
+        var news = new List<FrayEvent>();
+        for (double t = 0; t < 1; t += Tick) news.AddRange(fray.Step(Tick, new(0, 0), 0, false, true, Wall(1)));
+        Assert.Contains(news, n => n.What == FrayNews.Dodged);
+        Assert.Equal(100, who.Health);
+
+        // And nobody spears a troll through a wall, from safety: the same thrust lands once nothing is between them.
+        fray = new Fray(who);
+        fray.Join(2, new(3.0, 0), Math.PI);
+        Assert.True(fray.Strike(Arm.Spear, 0));
+        news.Clear();
+        for (double t = 0; t < 0.6; t += Tick) news.AddRange(fray.Step(Tick, new(0, 0), 0, false, true, Wall(1.5)));
+        Assert.Contains(news, n => n.What == FrayNews.Swished);
+        Assert.Equal(Combat.TrollHealth, fray.Foes[0].Health);
+
+        fray = new Fray(who);
+        fray.Join(2, new(3.0, 0), Math.PI);
+        fray.Strike(Arm.Spear, 0);
+        news = Run(fray, 0.6, new(0, 0));
+        Assert.Contains(news, n => n.What == FrayNews.FoeStruck);
+
+        // Up a stair the trolls cannot get at you, and you cannot get at them.
+        fray = new Fray(who);
+        fray.Join(3, new(3.0, 0), Math.PI);
+        fray.Strike(Arm.Spear, 0);
+        news = Run(fray, 0.6, new(0, 0), inReach: false);
+        Assert.Contains(news, n => n.What == FrayNews.Swished);
+        Assert.Equal(Combat.TrollHealth, fray.Foes[0].Health);
+    }
+
+    [Fact]
+    public void Trolls_always_leave_someone_they_have_struck_down()
+    {
+        // Two whose places in the band are nearly the same never both get back to them, since they will not stand
+        // inside each other: they are counted as back once they have walked long enough.
+        var who = new Settler();
+        var fray = new Fray(who);
+        fray.Join(1, new(2.0, 0), Math.PI);
+        fray.Join(2, new(2.0, 0.2), Math.PI);
+        var news = Run(fray, 30, new(0, 0), until: _ => who.Health <= 0);
+        Assert.Equal(0, who.Health);
+        news = Run(fray, Combat.CatchesUpIn + 3, new(0, 0));
+        Assert.Empty(fray.Foes);
+        Assert.Equal(2, news.Count(n => n.What == FrayNews.FoeLeft));
+    }
+
+    [Fact]
+    public void Those_going_back_do_not_make_a_fourth()
+    {
+        var who = new Settler();
+        var fray = new Fray(who);
+        for (int i = 0; i < 3; i++) Assert.True(fray.Join(i, new(5, i * 3 - 3), Math.PI));
+        fray.Break();
+        // Three more may come while those walk off, and then the first three stay gone however near the person is.
+        for (int i = 3; i < 6; i++) Assert.True(fray.Join(i, new(-5, i * 3 - 12), 0));
+        Assert.False(fray.Join(6, new(0, 6), 0));
+        for (double t = 0; t < 12 && who.Health > 0; t += Tick)
+        {
+            fray.Step(Tick, new(0, 0), 0, false);
+            Assert.True(fray.Foes.Count(f => f.Doing != FoeDoing.Leaving) <= Combat.AtOnce);
+        }
+        // A blow at one that is going back hurts it, and it keeps going.
+        fray = new Fray(new Settler());
+        fray.Join(0, new(8, 0), Math.PI);
+        Run(fray, 5, new(0, 0), until: f => Map.Distance(f.Foes[0].At, new(0, 0)) < 2.3);
+        fray.Break();
+        for (int i = 3; i < 6; i++) Assert.True(fray.Join(i, new(-7, i * 3 - 12), 0));
+        Assert.True(fray.Strike(Arm.Spear, 0));
+        Run(fray, 0.4, new(0, 0));
+        var struck = fray.Find(0)!;
+        Assert.True(struck.Health < Combat.TrollHealth);
+        Assert.Equal(FoeDoing.Leaving, struck.Doing);
+    }
+
+    [Fact]
+    public void A_slow_frame_and_a_quick_one_give_the_same_fight()
+    {
+        // Someone who stands and takes it is struck down at the same moment at 5 frames a second as at 144.
+        static (double Seconds, int Blows) Stand(double frame)
+        {
+            var who = new Settler();
+            var fray = new Fray(who);
+            fray.Join(1, new(6, 0), Math.PI);
+            int blows = 0;
+            double t = 0;
+            while (t < 60 && who.Health > 0)
+            {
+                foreach (var n in fray.Step(frame, new(0, 0), 0, false)) if (n.What == FrayNews.Struck) blows++;
+                t += frame;
+            }
+            return (t, blows);
+        }
+        var slow = Stand(1 / 5.0);
+        var quick = Stand(1 / 144.0);
+        Assert.Equal(3, slow.Blows);
+        Assert.Equal(3, quick.Blows);
+        Assert.InRange(slow.Seconds - quick.Seconds, -0.3, 0.3);
+
+        // No time, time backwards and time that is not a number change nothing, and one frame is never more than half a second.
+        var fray2 = new Fray(new Settler());
+        fray2.Join(1, new(8, 0), Math.PI);
+        foreach (double bad in new[] { 0, -1, double.NaN, double.PositiveInfinity, double.NegativeInfinity })
+            Assert.Empty(fray2.Step(bad, new(0, 0), 0, false));
+        Assert.Equal(8, fray2.Foes[0].At.X, 9);
+        fray2.Step(10, new(0, 0), 0, false);
+        Assert.InRange(fray2.Foes[0].At.X, 8 - Combat.TrollPace * 0.5 - 1e-6, 8 - Combat.TrollPace * 0.4);
+    }
+
+    [Fact]
+    public void A_blow_never_brings_the_next_club_sooner()
+    {
+        // The time between one club blow and the next, on someone who stands there, with and without cutting back
+        // at the troll the moment it stops to get its breath.
+        static double Between(bool cutsBack)
+        {
+            var fray = new Fray(new Settler());
+            fray.Join(1, new(2.0, 0), Math.PI);
+            double first = -1;
+            for (double t = 0; t < 20; t += Tick)
+            {
+                if (cutsBack && first >= 0 && fray.Foes[0].Doing == FoeDoing.Resting) fray.Strike(Arm.SwordAndShield, 0);
+                foreach (var n in fray.Step(Tick, new(0, 0), 0, false))
+                    if (n.What != FrayNews.Struck) continue;
+                    else if (first < 0) first = t;
+                    else return t - first;
+            }
+            return -1;
+        }
+        double left = Between(false), cut = Between(true);
+        Assert.InRange(left, Combat.TrollSwing + Combat.TrollRests - 0.05, Combat.TrollSwing + Combat.TrollRests + 0.05);
+        Assert.True(cut >= left + Combat.Of(Arm.SwordAndShield).Reel - 0.05, $"left alone {left:0.00} s, cut at {cut:0.00} s");
+
+        // And a troll tells no lie about when its club can land: nothing lands sooner than it says.
+        var who = new Settler();
+        var fight = new Fray(who);
+        fight.Join(2, new(7, 0), Math.PI);
+        double soonest = double.MaxValue, since = 0;
+        for (double t = 0; t < 12 && who.Health > 0; t += Tick)
+        {
+            if (since == 0) soonest = fight.Foes[0].ClubIn(new(0, 0));
+            int before = who.Health;
+            fight.Step(Tick, new(0, 0), 0, false);
+            since += Tick;
+            if (who.Health < before) { Assert.True(since >= soonest - 2 * Tick, $"said {soonest:0.00} s, landed after {since:0.00} s"); since = 0; }
+        }
+        Assert.Equal(0, who.Health);
     }
 
     [Fact]

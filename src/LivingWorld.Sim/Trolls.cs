@@ -74,7 +74,11 @@ public sealed partial class World
     /// <summary>A band forms up for this long in sight of the place it has come to strike: the place has that long to turn out.</summary>
     public const int FormsUpHours = 2;
 
-    bool LandsInEvening(Site s) => (Hour + March(s) + FormsUpHours) % 24 is >= 16 and <= 22;
+    /// <summary>
+    /// Whether a band that set out now would strike between three in the afternoon and nine at night. It marches the
+    /// first hour of its road in the hour it sets out, so it comes in sight an hour sooner than the road is long.
+    /// </summary>
+    bool LandsInEvening(Site s) => (Hour + March(s) - 1 + FormsUpHours) % 24 is >= 15 and <= 21;
 
     double BridgeScore(Site s, int home, double rested) =>
         home < 40 || Bands.Any(b => b.Target == s) || Bands.Count > 1 ? 0 : 0.35 + 0.35 * rested - Camp.Caution[(int)s];

@@ -100,7 +100,7 @@ Felling and quarrying are practice in the Resources profession, sawing, dressing
 
 ## Stand with the town
 
-A warband that comes in sight of the town or the farms no longer strikes at once. It forms up in line for two hours first. The news says so, the pace drops to Fast if it was quicker, and the East gate button shows the place. That is the time to step down with Tab and go out to meet them, or to stay behind the wall.
+A warband that comes in sight of the town or the farms no longer strikes at once. The bell rings, and it is two hours before they move: one in which they come up the last of the road and into line, and one in which they stand there. The news says so, the pace drops to Fast if it was quicker, and the East gate button shows the place. That is the time to step down with Tab and go out to meet them, or to stay behind the wall.
 
 | Do this | To |
 | --- | --- |
@@ -120,7 +120,7 @@ What you hold decides how you fight. There is no fighting class, no healer and n
 | Pick | 2.3 m | 31 | 1.05 s | The heaviest blow of the working tools, and the slowest |
 | Mason's hammer | 2.1 m | 13 | 0.5 s | Quick, and it stops a club in mid-swing |
 
-A troll warrior that sees you within nine metres leaves its place and comes for you, and no more than three come at once. It walks up, swings, and rests for a moment before the next. Its blow is aimed when the swing starts and lands a little under half a second later, on whoever is still within 2.7 m in front of it. So you stay alive by the things the concept doc names: reach, timing, what is in your hand, the ground and knowing when to leave. Step back as the club comes up and it hits the air. A blow that lands takes 34 of your 100, spoils your own blow if it was on its way, and leaves you winded for a moment. Walls stop a troll and its club, so a house, a stair or the town wall is a place to get your breath, and a troll that cannot get at you for four seconds gives up and goes back to its line. It also gives up if you get more than 18 m away, and it never goes further than 34 m from its place. A troll that went back hurt is still hurt when it comes again.
+A troll warrior that sees you within nine metres leaves its place and comes for you, and no more than three come at once. It walks up, swings, and rests for a moment before the next. Its blow is aimed when the swing starts and lands a little under half a second later, on whoever is still within 2.7 m in front of it. So you stay alive by the things the concept doc names: reach, timing, what is in your hand, the ground and knowing when to leave. Step back as the club comes up and it hits the air. A blow that lands takes 34 of your 100, spoils your own blow if it was on its way, and leaves you winded for a moment. Walls stop a troll, its club and your own blow alike, and up a stair you are out of their reach and they are out of yours. So a house or a stair is a place to get your breath, not a place to kill from, and a troll that cannot get at you for four seconds gives up and goes back to its line. An open door stops nobody. It also gives up if you get more than 18 m away, and it never goes further than 34 m from its place. A troll that went back hurt is still hurt when it comes again.
 
 Nothing mends you during a fight. Wounds last: after two quiet hours you mend 3 an hour, so a bad beating takes more than a day to get over. Below 40 you limp and cannot run. The pack panel shows your health and what is in your hand. Nothing is ever drawn over anyone's head, so a troll's hurt shows only in how it stoops.
 
@@ -140,7 +140,11 @@ To take a newer kit or newer figures from the art folder, run `tools/sync_kit.sh
 
 ## Run it from the code
 
-You need [Godot 4.7.2 .NET](https://godotengine.org/download) and the [.NET 10 SDK](https://dotnet.microsoft.com/download). Open the `godot` folder in Godot and press F5, or from a terminal:
+You need [Godot 4.7.2 .NET](https://godotengine.org/download) and the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+
+On Windows, double-click `open-in-godot.cmd`. It opens the project in the Godot editor it finds in a `tools` folder beside this one (`..\tools\Godot_v4.7.2-stable_mono_win64`), and if there is a .NET SDK in `..\tools\dotnet` it uses that one, for that window only. Nothing else on the PC is changed. The first time, Godot spends a minute or two reading the art, and the first build fetches a few packages from nuget.org. Then press F5 to play. `open-in-godot.cmd --check` only says what it found.
+
+Anywhere else, open the `godot` folder in Godot and press F5, or from a terminal:
 
     cd godot
     dotnet build
@@ -188,6 +192,7 @@ A year is 120 days: four seasons of 30.
 | `godot/Crowd.cs` | Every person and troll in sight, drawn in a batch for each kind of body: who wears what, what each is seen doing, and who is drawn round or plain |
 | `godot/Rig.cs` | Camera, sun and moon, rain and fog |
 | `godot/Hud.cs` | The panels round the edge of the screen |
+| `open-in-godot.cmd` | Opens the project in the Godot editor on Windows, with the editor and .NET SDK kept in a `tools` folder beside this one |
 | `godot/ground.gdshader` | The whole land painted from position: moor, forest, fields, streets, roads, river |
 
 ## Choices that are easy to change
@@ -218,7 +223,7 @@ A year is 120 days: four seasons of 30.
 - All six things to fight with are yours from the start and never break, like the working tools. The real game would have you make, buy and carry them.
 - Being struck down costs nothing but the walk back and the wound: you wake on the market square with 20 health and your whole pack. What a dead player drops is one of the concept doc's open decisions, so the prototype takes nothing.
 - The town pays 300 coins for a troll (`TrollBounty` in `Fray.cs`), out of its treasury and only while it has the coins. This stands in for the concept doc's rewards for defenders and its contracts to clear a bridge.
-- A warband forms up for two hours before it strikes (`FormsUpHours` in `Trolls.cs`). The clan still times its marches to land in the evening, counting those hours.
+- A warband strikes two hours after it comes in sight (`FormsUpHours` in `Trolls.cs`). The clan still times its marches so that the strike lands between three in the afternoon and nine at night, counting those hours.
 - When a warband forms up the pace drops to Fast (`Heed` in `MainFray.cs`).
 
 ## Known simplifications
@@ -230,7 +235,7 @@ A year is 120 days: four seasons of 30.
 - The fight between a warband and the town is still settled as groups when the forming-up is over, then acted out. Only the player's own fight is blow by blow. The two meet in one place: a troll the player has felled is missing from its band when the groups are counted.
 - Only the nearest three troll warriors break ranks for the player. The rest of the line stands and watches, and the townsfolk in the line do not help the player or get helped.
 - A troll the player is fighting that the town's side kills in the same hour falls where it stands, and pays nothing.
-- A troll walks straight at the player. A wall stops it, and it does not look for the door.
+- A troll walks straight at the player. A wall stops it, and it does not look for the door. Where the door is on its way it walks through, though it is twice the door's height, and a troll is stopped only by what stands at chest height: it walks through a fence or a bench.
 - The player's blows hurt trolls only. Townsfolk cannot be struck, though the real game has fighting between players everywhere.
 - The medical profession has no part yet. The concept doc gives it the mending after a fight.
 - Trolls live, work and fight as individuals but have no families or moods yet.
@@ -247,5 +252,6 @@ A year is 120 days: four seasons of 30.
 - Healers, merchants and guards stand at their work.
 - Tools are always in the hand: a farmer brings the fork to market. Far off, children are grown figures made small. The oxen and carts on the road are still shapes made in code, though the art thread has an ox, a horse and their movements ready.
 - Where each of the townsfolk is in a stride, a fall or a blow is worked out from the hour, not remembered for each of them. So when the pace of time is changed, some jump to another moment of their movement for an instant.
-- A sale, or a troll felled, acts on the simulation as it stands, which is the end of the hour on screen. The next hour is worked out only in the last second and a half of the one being shown, so what the player does in an hour counts in the next.
+- A sale, or a troll felled, acts on the simulation as it stands, which is the end of the hour on screen. The next hour is worked out only in the last second and a half of the one being shown, so what the player does in an hour counts in the next. A troll felled in that last second and a half is counted from the hour after.
+- The Pause button stops the world and, in the middle of a fight, the player too. Otherwise the player can still walk about while time stands still, to look round.
 - One player and no server. What is built by hand and what the player carries are saved; the town starts again on day 1 each time.

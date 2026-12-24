@@ -21,6 +21,8 @@ public partial class Main
     /// <summary>The trolls the player has brought down, lying where they fell for as long as the fallen of any fight do.</summary>
     readonly List<(int Id, Vector3 At, float Facing, double Since, int UntilHour)> _fallen = new();
     readonly List<Crowd.Extra> _extras = new();
+    /// <summary>Trolls brought down whose deaths the simulation has still to be told of, because it was busy working out the next hour.</summary>
+    readonly List<int> _toTell = new();
     /// <summary>How each foe was last shown, so that one movement gives way to the next over a moment and does not jump.</summary>
     readonly Dictionary<int, (Clip Clip, float Phase, Clip Was, float WasPhase, double Since, double Walked)> _shown = new();
     /// <summary>Seconds since the player was last struck, and since they were struck down. Below zero when neither.</summary>
@@ -60,6 +62,8 @@ public partial class Main
     /// <summary>Takes something in hand to fight with, or puts it away with <see cref="Arm.None"/>.</summary>
     void TakeUp(Arm arm, bool say = true)
     {
+        // While time stands still in the middle of a fight, nothing changes hands.
+        if (_paused && _fray.Foes.Count > 0 && !_shots) return;
         if (arm != Arm.None)
         {
             if (!_walking) { _hud.Flash("Step down into the town first: Tab."); return; }
@@ -94,14 +98,18 @@ public partial class Main
     }
 
     /// <summary>True while the player cannot walk: a blow is on its way, or they are down.</summary>
-    bool Rooted => _down >= 0 || (_fray != null && _fray.Swinging);
+    bool Rooted => _down >= 0 || (_fray != null && (_fray.Swinging || (_paused && _fray.Foes.Count > 0)));
 
-    /// <summary>Whether a troll can walk from one spot to another: no wall of a house, or of anything built by hand, in its way.</summary>
+    /// <summary>
+    /// Whether the straight line between two spots is free at chest height: no wall of a house, or of anything built
+    /// by hand, on it. A troll does not walk through what is in the way, and neither its club nor the player's blow
+    /// goes through it. A door stands open to all three.
+    /// </summary>
     bool Clear(Point from, Point to)
     {
-        Vector3 a = V(from, 1.2f), b = V(to, 1.2f), way = b - a;
-        if (way.LengthSquared() < 1e-8f) return true;
-        var query = PhysicsRayQueryParameters3D.Create(a, b + way.Normalized() * 1.0f);      // a troll is a metre through the middle
+        Vector3 a = V(from, 1.2f), b = V(to, 1.2f);
+        if ((b - a).LengthSquared() < 1e-8f) return true;
+        var query = PhysicsRayQueryParameters3D.Create(a, b);
         query.CollisionMask = Kit.WallLayer;
         return GetWorld3D().DirectSpaceState.IntersectRay(query).Count == 0;
     }
@@ -116,10 +124,49 @@ public partial class Main
     /// <summary>The fight is broken off at once: the player has gone back up above the town, or has been carried away.</summary>
     void EndFray()
     {
+        _fray.Break();      // a blow on its way is given up with the rest
         foreach (var f in _fray.Foes) _hidden.Remove(f.Id);
         _fray.Foes.Clear();
         _shown.Clear();
-        _reel = -1; _guardAsked = false;
+        _reel = -1; _guardAsked = false; _guarding = false;
+        if (_posed) { _player.Rest(); _posed = false; }
+    }
+
+    /// <summary>
+    /// The hour has turned. Whoever the player is fighting has to be among the living of the hour now shown: a troll
+    /// that the town's side brought down in the hour before, or that is gone some other way, is a foe no longer.
+    /// </summary>
+    void Meet(Frame f)
+    {
+        if (_fray == null || _fray.Foes.Count == 0) return;
+        var living = new HashSet<int>();
+        for (int i = 0; i < f.Count; i++) if (f.Walkers[i].Look == Look.TrollWarrior) living.Add(f.Walkers[i].Id);
+        for (int i = _fray.Foes.Count - 1; i >= 0; i--)
+        {
+            var foe = _fray.Foes[i];
+            if (living.Contains(foe.Id)) continue;
+            _fray.Foes.RemoveAt(i);
+            _shown.Remove(foe.Id);
+            bool lies = false;
+            foreach (var b in f.Bodies) lies |= b.Id == foe.Id;
+            // Brought down by someone else, it lies where it stood before the player. Otherwise it is simply let go.
+            if (lies) Lay(foe.Id, foe.At, foe.Facing); else _hidden.Remove(foe.Id);
+        }
+    }
+
+    /// <summary>
+    /// Tells the simulation of the trolls the player has brought down, and pays the bounty. If the simulation is in
+    /// the middle of working out an hour this waits for a later frame: the picture never stops for it.
+    /// </summary>
+    void TellOfTheDead()
+    {
+        if (_toTell.Count == 0 || !System.Threading.Monitor.TryEnter(_gate)) return;
+        long paid = 0;
+        try { foreach (int id in _toTell) paid += Math.Max(0, _maker.World.Fell(_settler, id)); }
+        finally { System.Threading.Monitor.Exit(_gate); }
+        _hud.Flash(paid > 0 ? $"The troll is down. The town pays {paid} coins for it." : "The troll is down.");
+        _toTell.Clear();
+        _packShown = -1;
     }
 
     /// <summary>Wounds mend with the hours, however they pass: one at a time on screen, or many at once when days are skipped.</summary>
@@ -142,7 +189,7 @@ public partial class Main
         int hour = _frame.Day * 24 + _frame.Hour;
 
         // Any troll warrior comes for someone who walks within its notice: at the gate, on a bridge it holds, on the march, in its camp.
-        if (_walking && !_shots)
+        if (_walking && !_shots && !_paused)
             foreach (var w in _crowd.Warriors)
             {
                 if (_felled.Contains(w.Id)) continue;
@@ -156,19 +203,13 @@ public partial class Main
                 if (awake && within && !w.Falls && Map.Distance(w.At, me) <= Combat.Notice && _fray.Join(w.Id, w.At, w.Facing)) _hidden.Add(w.Id);
             }
 
-        _guarding = _arm == Arm.SwordAndShield && awake && _walking && !_building
-            && (_guardAsked || (!_testing && !_shots && (Input.IsMouseButtonPressed(MouseButton.Right) || Input.IsKeyPressed(Key.Ctrl))));
+        if (!_paused)
+            _guarding = _arm == Arm.SwordAndShield && awake && _walking && !_building
+                && (_guardAsked || (!_testing && !_shots && (Input.IsMouseButtonPressed(MouseButton.Right) || Input.IsKeyPressed(Key.Ctrl))));
         foreach (var n in _fray.Step(delta, me, _player.Facing, _guarding, within, Clear))
             switch (n.What)
             {
-                case FrayNews.FoeKilled:
-                {
-                    Lay(n.Foe, n.At, n.Facing);
-                    long paid;
-                    lock (_gate) paid = _maker.World.Fell(_settler, n.Foe);
-                    _hud.Flash(paid > 0 ? $"The troll is down. The town pays {paid} coins for it." : "The troll is down.");
-                    break;
-                }
+                case FrayNews.FoeKilled: Lay(n.Foe, n.At, n.Facing); _toTell.Add(n.Foe); break;
                 case FrayNews.FoeLeft: _hidden.Remove(n.Foe); _shown.Remove(n.Foe); break;
                 case FrayNews.Struck:
                     _reel = 0;
@@ -184,6 +225,7 @@ public partial class Main
                     _hud.Flash("You are struck down.");
                     break;
             }
+        TellOfTheDead();
         _fallen.RemoveAll(b => b.UntilHour <= hour);
 
         // The player's own body.

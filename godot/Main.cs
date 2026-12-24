@@ -120,6 +120,7 @@ public partial class Main : Node3D
         if (_diary.Count > 8) _diary.RemoveRange(0, _diary.Count - 8);
         _scenery.UpdateHouses(f);
         RestTo(f);
+        Meet(f);
         Heed(f);
         if (f.Day != _dayKnown) { _dayKnown = f.Day; _gather.NewDay(f.Day); }
         _houses.Take(f);
@@ -167,24 +168,35 @@ public partial class Main : Node3D
         }
         else if (!_shots && !_broken)
         {
-            if (_next is { IsFaulted: true }) Broke(_next.Exception);
-            if (!_paused) _hourPart += delta / SecondsPerHour[_speed];
-            if (_next == null && _hourPart >= 1 - Math.Min(0.5, QueueLead / SecondsPerHour[_speed])) Queue();
-            if (_hourPart >= 1)
-            {
-                if (_next is { IsCompleted: true, IsFaulted: false })
-                {
-                    var ready = _next.Result;
-                    _next = null;
-                    Take(ready);
-                    _hoursPlayed++;
-                    _hourPart = Math.Min(_hourPart - 1, 0.25);
-                }
-                else _hourPart = 1;     // the next hour is not worked out yet: everyone waits where they arrived
-            }
+            if (_next is { IsFaulted: true }) Broke(_next.Exception);       // and nothing more is asked of a world that broke half way
+            else Play(delta);
         }
 
         _framesDrawn++;
+        Present(delta);
+    }
+
+    /// <summary>Moves the hour on screen along, asks for the next one shortly before it is needed, and takes it when this one is over.</summary>
+    void Play(double delta)
+    {
+        if (!_paused) _hourPart += delta / SecondsPerHour[_speed];
+        if (_next == null && _hourPart >= 1 - Math.Min(0.5, QueueLead / SecondsPerHour[_speed])) Queue();
+        // While time stands still the hour does not turn, even if it had just run out.
+        if (_hourPart < 1 || _paused) return;
+        if (_next is { IsCompleted: true, IsFaulted: false })
+        {
+            var ready = _next.Result;
+            _next = null;
+            Take(ready);
+            _hoursPlayed++;
+            _hourPart = Math.Min(_hourPart - 1, 0.25);
+        }
+        else _hourPart = 1;     // the next hour is not worked out yet: everyone waits where they arrived
+    }
+
+    /// <summary>Carries the player's own fight on, then shows everyone and everything as they are at this moment.</summary>
+    void Present(double delta)
+    {
         Fraying(_shots ? 0 : (float)delta);
         _crowd.Draw(_frame, _hourPart, _time, Grow, _follow, _rig.Cam.GlobalPosition, SecondsPerHour[_speed], _walking ? _player.Feet : null, _hidden, _extras);
         if (_walking)
@@ -228,6 +240,8 @@ public partial class Main : Node3D
     void Walk(bool on)
     {
         if (on == _walking) return;
+        // Whoever leaves while struck down has come round first, on the market square, and goes up from there.
+        if (!on && _down >= 0) ComeRound();
         _walking = on;
         _rig.OnFoot = on;
         // Down among the townsfolk the world goes at the pace of someone walking. Back above, it goes as fast as it did.
@@ -408,7 +422,7 @@ public partial class Main : Node3D
             else if (click.ButtonIndex == MouseButton.Right)
             {
                 if (_building) { PointAt(click.Position); Reclaim(_built.TakeDown(_player.Feet)); }
-                else { Follow(-1); _player.Goal = null; }
+                else if (!(_walking && _arm == Arm.SwordAndShield)) { Follow(-1); _player.Goal = null; }      // with a shield, the right button raises it and nothing else
             }
         }
         else if (e is InputEventMouseMotion drag && (drag.ButtonMask & MouseButtonMask.Middle) != 0)
@@ -685,12 +699,20 @@ public partial class Main : Node3D
                 _hidden.Add(warriors[0]);
                 long purse = _settler.Coins;
                 int blows = 0;
-                // Standing their ground and thrusting whenever the troll is within the spear's reach: it works, and it costs a blow or two.
+                // Standing their ground, and thrusting whenever the troll is within the spear's reach and the thrust
+                // will land before its club can: it works, and it costs a blow or two. Timed like this the fight goes
+                // the same way on a slow computer as on a quick one.
+                var spear = Combat.Of(Arm.Spear);
                 for (double until = _time + 40; _time < until && _fray.Find(warriors[0]) is { } foe;)
                 {
-                    if (Map.Distance(foe.At, here) <= Combat.Of(Arm.Spear).Reach - 0.05 && !_fray.Swinging) { Do("strike"); if (_fray.Swinging) blows++; }
+                    if (!_fray.Swinging && _fray.Winded <= 0 && Map.Distance(foe.At, here) <= spear.Reach - 0.05 && foe.ClubIn(here) > spear.Seconds * spear.LandsAt + 0.08)
+                    {
+                        Do("strike");
+                        if (_fray.Swinging) blows++;
+                    }
                     await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                 }
+                for (double until = _time + 2; _time < until && _toTell.Count > 0;) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                 bool dead;
                 lock (_gate) dead = !world.People[warriors[0]].Alive;
                 Check(came && dead && _felled.Contains(warriors[0]) && _fray.Foes.Count == 0, $"a troll that comes for the player is brought down with the spear: {blows} thrusts, and the player has {_settler.Health} of 100 left");
