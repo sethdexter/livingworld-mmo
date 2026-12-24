@@ -72,9 +72,9 @@ public sealed partial class Realm
             f.Members.Clear(); Hand(f, to);
         }
         if (f.Members.Count > 0) return;
-        var s = Places[f.Place]; s.Families.Remove(f.Id); s.Treasury += f.Coins; f.Coins = 0; LosesHorses(f, false); Leave(f, s);
+        var s = Places[f.Place]; s.Families.Remove(f.Id); s.Treasury += f.Coins; f.Coins = 0; LosesHorses(f, false); LeavesGear(f); Leave(f, s);
     }
-    static void Hand(Family from, Family to) { to.Herd += from.Herd; from.Herd = 0; to.Oxen += from.Oxen; from.Oxen = 0; HandHorses(from, to); to.Coins += from.Coins; from.Coins = 0; for (int w = 0; w < Callings.Wares; w++) { to.Stock[w] += from.Stock[w]; from.Stock[w] = 0; } }
+    static void Hand(Family from, Family to) { to.Herd += from.Herd; from.Herd = 0; to.Oxen += from.Oxen; from.Oxen = 0; HandHorses(from, to); HandGear(from, to); to.Coins += from.Coins; from.Coins = 0; for (int w = 0; w < Callings.Wares; w++) { to.Stock[w] += from.Stock[w]; from.Stock[w] = 0; } }
     /// <summary>What cannot be carried away stays for whoever comes next.</summary>
     void Leave(Family f, Settlement s)
     {
@@ -121,7 +121,7 @@ public sealed partial class Realm
             double share = 0.8 / (from.Members.Count + 1); long coins = (long)(Math.Max(0, from.Coins) * share); from.Coins -= coins; to.Coins += coins; double head = from.Herd * share; from.Herd -= head; to.Herd += head; int yoked = from.Oxen / 2; from.Oxen -= yoked; to.Oxen += yoked; if (from.Horses > 1) { from.Horses--; to.Horses++; }
             foreach (var w in new[] { Ware.Grain, Ware.Tool, Ware.Log, Ware.Cheese }) { float part = (float)(from.Stock[(int)w] * share); from.Stock[(int)w] -= part; to.Stock[(int)w] += part; }
             if (from.Fields.Count > 1 && who.Calling == Job.Farmer) { var x = from.Fields[^1]; from.Fields.Remove(x); to.Fields.Add(x); x.Family = to.Id; }
-            from.Members.Remove(who.Id); to.Members.Add(who.Id); who.Family = to.Id;
+            from.Members.Remove(who.Id); if (!Follows(from, who.Calling) && from.GearFor(who.Calling) is { } own) { from.Gear.Remove(own); to.Gear.Add(own); } to.Members.Add(who.Id); who.Family = to.Id;
         }
     }
 
@@ -141,6 +141,8 @@ public sealed partial class Realm
     {
         busy = 1; var m = s.Market; int hands = m.Hands[(int)c.Job] + (p.Calling == c.Job ? 0 : 1); bool tried = p.Skills.ContainsKey(c.Job);
         if (c.Capital > 0 && f.Coins < c.Capital * m.Level * (tried ? 0.4 : 1) && p.Calling != c.Job) return 0;
+        // The gear has to come out of what they have, and what it costs comes off what the craft brings.
+        double kit = GearFor(f, c, m); if (kit > 0 && p.Calling != c.Job && f.Coins < kit * 1.1) return 0;
         double skill = tried ? p.SkillAt(c.Job) : 0.62; foreach (int k in new[] { p.Mother, p.Father }) if (!tried && k >= 0 && Souls[k].Calling == c.Job) skill = 0.85;
         if (c.Job == Job.Grocer) return m.RawTurnover * 0.16 / hands * (s.Id == m.Seat ? 1 : 0.2);
         if (c.Job == Job.Merchant) return Rounds(s) / hands * (0.7 + 0.6 * p.Nature.Restless);
@@ -161,7 +163,7 @@ public sealed partial class Realm
             if (Callings.Food(w) && w is not Ware.Bread and not Ware.Flour) sells = Math.Max(sells, (m.FoodWant * 1.15 - FoodSoon(m)) / Callings.Feeds[(int)w] / out_ * 0.8);
             sells = Math.Clamp(sells, 0, 1); busy = Math.Max(busy, sells); make += out_ * m.Price[(int)w] * sells;
         }
-        return Math.Max(0, make - take * hand * Math.Min(1, make / Math.Max(1, c.Makes.Sum(x => x.N * hand * m.Price[(int)x.W])))) * there;
+        return Math.Max(0, make - take * hand * Math.Min(1, make / Math.Max(1, c.Makes.Sum(x => x.N * hand * m.Price[(int)x.W])))) * there - kit / GearAhead;
     }
 
     static string A(string what) => ("aeiou".Contains(what[0]) ? "an " : "a ") + what;
@@ -172,13 +174,13 @@ public sealed partial class Realm
         p.ThinkDay = Day + (p.Calling == Job.None ? 4 : 12 + _rng.Next(20));
         double idle = s.Market.DaysPay * 0.07, best = Math.Max(idle, p.Hire), spare = idle; Job first = Job.None, second = Job.None, simple = Job.None; double now = 0, plain = idle * 0.8;
         // In a small place nobody needs a tailor every day. On the others they do what anybody can, so a trade is worth what it brings and that beside it.
-        double aside = idle; foreach (var c in Callings.All) if (c.Capital == 0 && c.Job != Job.Farmer && !Callings.Service(c.Makes[0].W)) aside = Math.Max(aside, Prospect(p, f, s, c, out _) * 0.8);
+        double aside = idle; foreach (var c in Callings.All) if (!c.Craft && c.Job != Job.Farmer && !Callings.Service(c.Makes[0].W)) aside = Math.Max(aside, Prospect(p, f, s, c, out _) * 0.8);
         foreach (var c in Callings.All)
         {
-            double felt = Prospect(p, f, s, c, out double busy); if (c.Capital > 0 && c.Makes.Length > 0 && felt > 0) felt += (1 - busy) * aside; felt *= (0.82 + 0.36 * Own(p.Seed, (int)c.Job, 52));
+            double felt = Prospect(p, f, s, c, out double busy); if (c.Craft && c.Makes.Length > 0 && felt > 0) felt += (1 - busy) * aside; felt *= (0.82 + 0.36 * Own(p.Seed, (int)c.Job, 52));
             if (c.Job == p.Calling) { now = felt; felt *= (c.Job == Job.Farmer ? 1.5 : 1.25) + 0.5 * p.Nature.Steady; }          // better the trade you know
             if (felt > best) { (second, spare) = (first, best); best = felt; first = c.Job; } else if (felt > spare) { spare = felt; second = c.Job; }
-            if (c.Capital == 0 && c.Job != Job.Farmer && (c.Job == Job.Builder || !Callings.Service(c.Makes[0].W)) && felt > plain) { plain = felt; simple = c.Job; }
+            if (!c.Craft && c.Job != Job.Farmer && (c.Job == Job.Builder || !Callings.Service(c.Makes[0].W)) && felt > plain) { plain = felt; simple = c.Job; }
         }
         // A farmer in the middle of the year does not walk off the field.
         bool tied = p.Calling == Job.Farmer && f.Fields.Exists(x => x.Sown > 0 && x.Reaped < 1) || f.Trip?.Who == p.Id;
@@ -187,14 +189,14 @@ public sealed partial class Realm
         double bears = p.Calling == Job.None ? 0 : (0.2 + 1.1 * p.Nature.Steady) * Math.Clamp(f.Coins / (15 * s.Market.DaysPay), 0.1, 1.3) * (1 - Math.Min(0.9, 2 * f.Hunger));
         if (first != p.Calling && !tied && p.Restive >= bears && first != Job.None && (p.Calling == Job.None || Day - p.SinceDay > 25))
         {
-            if (p.Calling != Job.None && Callings.Of(first)!.Capital > 0) Tell("trade", $"{p.Name} of {s.Name} gives up being {A(Callings.Of(p.Calling)!.Name)} and turns {Callings.Of(first)!.Name}.");
-            else if (Callings.Of(first)!.Capital > 0) Tell("trade", $"{p.Name} sets up as {A(Callings.Of(first)!.Name)} in {s.Name}.");
+            if (p.Calling != Job.None && Callings.Of(first)!.Craft) Tell("trade", $"{p.Name} of {s.Name} gives up being {A(Callings.Of(p.Calling)!.Name)} and turns {Callings.Of(first)!.Name}.");
+            else if (Callings.Of(first)!.Craft) Tell("trade", $"{p.Name} sets up as {A(Callings.Of(first)!.Name)} in {s.Name}.");
             Word(p, f, s, p.Calling, -1); s.Market.Hands[(int)p.Calling]--; p.Calling = first; p.SinceDay = Day; p.Restive = 0; s.Market.Hands[(int)first]++; Word(p, f, s, first, 1);
         }
         // Somebody who does better by the day than by any trade lives by the day.
         else if (first == Job.None && p.Calling is not (Job.None or Job.Farmer) && p.Hire > now * 1.2 && !tied) { Word(p, f, s, p.Calling, -1); p.Restive = 0; s.Market.Hands[(int)p.Calling]--; p.Calling = Job.None; p.SinceDay = Day; s.Market.Hands[(int)Job.None]++; }
         p.Spare = simple != p.Calling ? simple : second;
-        if (f.Home is { Complete: true } h && Day - p.SinceDay > 40 && Callings.Of(p.Calling)?.Bench != null && h.Design.Trade != p.Calling && !f.Members.Exists(i => Souls[i].Calling == h.Design.Trade)) h.Redraw(h.Design with { Trade = p.Calling });
+        if (f.Home is { Complete: true } h && Day - p.SinceDay > 40 && Callings.Of(p.Calling)?.Bench != null && (Callings.Of(p.Calling)!.Kit.Length == 0 || f.GearFor(p.Calling) != null) && h.Design.Trade != p.Calling && !f.Members.Exists(i => Souls[i].Calling == h.Design.Trade)) h.Redraw(h.Design with { Trade = p.Calling });
     }
 
     // ---- where to live ----
@@ -236,7 +238,7 @@ public sealed partial class Realm
             if (better.o != null && better.d > Draw(s) + 0.3 && _rng.Chance(0.5)) Move(f, s, better.o);
             else if (_rng.Chance(0.35))
             {
-                Tell("leaving", $"The {NameOf(f)} family give up and leave {s.Name}."); Left += f.Members.Count; CoinsBrought -= f.Coins; f.Coins = 0; LosesHorses(f, true);
+                Tell("leaving", $"The {NameOf(f)} family give up and leave {s.Name}."); Left += f.Members.Count; CoinsBrought -= f.Coins; f.Coins = 0; LosesHorses(f, true); LeavesGear(f);
                 foreach (int i in f.Members) Souls[i].Alive = false; f.Members.Clear(); s.Families.Remove(f.Id); Leave(f, s);
             }
         }

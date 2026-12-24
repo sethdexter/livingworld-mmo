@@ -351,6 +351,7 @@ public partial class RealmMain
         var all = _realm.Dealing(me, family);
         foreach (var x in _realm.Forges(me, family)) rows.Add(new($"Their smith would make you {Combat.Of(x.Arm).Name} for [color=#e3a857]{x.Price:N0}[/color]. {Large(Combat.Of(x.Arm).Brings)}.", ($"folk:forge:{family}:{(int)x.Arm}", "Have it made", me.Coins >= x.Price)));
         note = all.Count == 0 ? "They have nothing to spare today, and want for nothing you could bring." : $"They have {f.Coins:N0} coins.";
+        var gear = f.Gear.Select(g => g.Ready ? $"They have {Callings.Of(g.Job)!.KitName}{(g.Worn >= 1 ? ", worn out" : g.Worn > 0.6 ? ", much worn" : "")}." : $"They are getting together {Callings.Of(g.Job)!.KitName}.").Distinct().ToList(); if (gear.Count > 0) note += "\n[color=#998c75]" + string.Join(" ", gear) + "[/color]";
         foreach (var b in all.Where(b => b.Sells))
             rows.Add(new($"{Large(Realm.Named(b.What))}  ·  {b.Count} to sell at [color=#e3a857]{b.Price}[/color] each", Lots(b, "buy", "Buy", (int)Math.Min(b.Count, Math.Min(me.Coins / b.Price, me.RoomFor(b.What))))));
         foreach (var b in all.Where(b => !b.Sells))

@@ -24,7 +24,7 @@ public sealed partial class Realm
     readonly double[] _cheapest = new double[Callings.Wares];
     void Trade(Market m)
     {
-        foreach (var l in _offers) l.Clear();
+        GearFair(m); foreach (var l in _offers) l.Clear();
         m.Stalls.Clear(); m.FoodWant = 0; double fields = 0;
         var here = new List<Family>(); bool feast = Day % 7 == MarketDay(m); m.CameToday = 0;
         foreach (var s in Places)
@@ -163,6 +163,7 @@ public sealed partial class Realm
         double seed = Season is 3 or 0 && f.Fields.Count > 0 ? SeedKept(f) - f.Stock[0] : 0; if (seed > 1) Need(Ware.Grain, Math.Min(40, seed), 1.8);
         if (Season <= 1 && f.Garden is { } bed && (bed.Size - bed.Sown) / EachPlants - f.Stock[(int)Ware.Greens] is > 1 and var plants) Need(Ware.Greens, plants, 1.3);
         if (!f.HasCart && f.Members.Exists(i => Souls[i].Calling == Job.Merchant)) { if (f.Stock[(int)Ware.Plank] < CartPlanks) Need(Ware.Plank, CartPlanks - f.Stock[(int)Ware.Plank], 1.6); if (f.Stock[(int)Ware.Tool] < 1) Need(Ware.Tool, 1, 1.6); Carts(f); }
+        Outfits(f, m);
 
         void Need(Ware w, double n, double keen) { double before = m.UnmetToday[(int)w]; Buy(f, null, m, w, n, m.Worth[(int)w] * keen); m.UnmetToday[(int)w] = Math.Min(m.UnmetToday[(int)w], before + n * 0.1); }
         void Wants(Ware w, double rate, double keen, bool able)

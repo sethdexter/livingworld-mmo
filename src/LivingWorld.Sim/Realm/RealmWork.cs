@@ -154,11 +154,12 @@ public sealed partial class Realm
         if (job == Job.Herder) return Minding(p, f, s);
         if (job == Job.Gardener) return Tends(p, f, s);
         if (job == Job.Grocer) { p.Doing = Doing.Work; p.Acting = job; p.At = HomeOf(f); Learn(p, job); return true; }
+        if (Fits(p, f, c)) return true;
         var first = c.Makes[0]; bool service = Callings.Service(first.W);
         if (!service && f.Stock[(int)first.W] > first.N * 6) return false;          // the shelves are full
         var (at, far, plenty) = PlaceFor(s, f, c, m.Hands[(int)job]);
         if (far > 6000) return false;
-        double done = Hand(p, f, job, Tooled(c)) * plenty * Tired(far, c.Loads);
+        double done = Hand(p, f, job, Tooled(c)) * plenty * Tired(far, c.Loads) * Geared(f, c);
         if (job == Job.Miller && !Mill(f)) done *= 0.25;        // by hand, between two stones
         if (job == Job.Sawyer && Works.Any(w => w.Owner == f.Id && w.Plan == "sawmill" && w.Done)) done *= 1.5;
         foreach (var (w, n) in c.Takes) done = Math.Min(done, f.Stock[(int)w] / n);
@@ -170,7 +171,7 @@ public sealed partial class Realm
         foreach (var (w, n) in c.Takes) { if (!service) f.Stock[(int)w] -= (float)(n * done); m.UsedToday[(int)w] += n * done; }
         m.WorkedToday++;
         foreach (var (w, n) in c.Makes) { f.Stock[(int)w] += (float)(n * done); m.MadeToday[(int)w] += n * done; }
-        if (Tooled(c)) WearTool(f);
+        if (Tooled(c)) WearTool(f); if (f.GearFor(job) is { } gear) gear.Worn += 1 / GearLasts;
         p.Doing = Doing.Work; p.Acting = job; p.AtHome = far < 1; Learn(p, job);
         p.At = far < 1 ? at : Near(at, c.Site == Haunt.Pasture ? 120 : c.Site == Haunt.Woods ? 60 : 16, p.Seed + Day / 3);
         return true;
