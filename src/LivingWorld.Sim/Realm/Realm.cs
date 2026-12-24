@@ -136,7 +136,7 @@ public sealed partial class Realm
             p.Skills[Job.Farmer] = 0.8f + 0.3f * (float)_rng.Unit(); p.Skills[Job.Woodcutter] = 0.7f;
             if (_rng.Chance(0.55)) p.Skills[Callings.All[_rng.Next(Callings.All.Length)].Job] = 0.9f + 0.4f * (float)_rng.Unit();
         }
-        f.Coins = 2500 + (long)(9000 * Math.Pow(_rng.Unit(), 1.6)); CoinsBrought += f.Coins;
+        f.Coins = 2500 + (long)(9000 * Math.Pow(_rng.Unit(), 1.6)); BringsTools(f, s); CoinsBrought += f.Coins;
         double eats = Eats(f);
         f.Stock[(int)Ware.Grain] = (float)(eats * food * 1.15); f.Stock[(int)Ware.Cheese] = (float)(eats * 4); f.Stock[(int)Ware.Tool] = 3; f.Stock[(int)Ware.Log] = 3; f.Stock[(int)Ware.Pot] = 1;
         f.Herd = (quietly ? 8 : 2) + (quietly ? 12 : 9) * Own(f.Id, 0, 94); f.HasCart = true; f.Oxen = quietly ? 2 : 1; ComesOnHorse(f); PitchTent(f, s);
@@ -179,7 +179,7 @@ public sealed partial class Realm
         foreach (var f in Families) { People += f.Members.Count; Places[f.Place].People += f.Members.Count; }
     }
 
-    public long CountCoins() => Families.Sum(f => f.Coins) + Places.Sum(s => s.Treasury) + Clans.Sum(c => c.Coins) + PlayersCoins;
+    public long CountCoins() => Families.Sum(f => f.Coins) + Places.Sum(s => s.Treasury) + Clans.Sum(c => c.Coins) + PlayersCoins + _guilds.Sum(g => g.Chest);
 
     // ---- a day ----
 
@@ -202,6 +202,7 @@ public sealed partial class Realm
         PlayersDay();
         foreach (var m in Markets) { Trade(m); HorseFair(m); }
         Trolls(); if (Options.Trolls) MustersDay();
+        GuildsDay();
         if (DayOfYear == 90) foreach (var f in Families) if (!f.Gone) LookBack(f);
         foreach (var f in Families) if (!f.Gone) { Pilfer(f); Evening(f); }
         foreach (var s in Places) if (s.Living) Affairs(s);

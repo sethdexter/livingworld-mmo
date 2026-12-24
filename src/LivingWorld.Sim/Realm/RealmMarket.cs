@@ -244,6 +244,8 @@ public sealed partial class Realm
                 if (!o.Gate) ask = sold > 0.8 ? (int)Math.Ceiling(ask * (1.02 + 0.05 * Math.Min(1, m.UnmetToday[w] / (m.SoldToday[w] + 0.1)))) : sold < 0.15 ? (int)(ask * 0.988) : ask;
                 // Those who need the coin take what they can get. The rest would sooner keep a thing that keeps than let it go for less than went into it.
                 double pressed = Math.Clamp(1.5 - o.F.Coins / (3.0 * m.DaysPay * Math.Max(1, Adults(o.F))), 0, 1), least = m.Worth[w] * 0.75 * (1 - 0.7 * pressed) * (Callings.Lasts[w] < 0.9 && !Callings.Service((Ware)w) ? 0.4 : 1);
+                // Those in a guild hold to what they agreed, as long as they can afford to.
+                if (o.F.Guild is { } guild && (int)Callings.Of(guild.Job)!.Makes[0].W == w && !o.Gate) { guild.Offered += o.Had; guild.Sold += o.Had - o.Qty; least = Math.Max(least, guild.Least * (1 - 0.5 * pressed)); }
                 o.F.Ask[w] = Math.Max(1, Math.Max(ask, (int)Math.Min(least, Math.Ceiling(o.F.Ask[w] * 1.05))));
             }
             double paid = m.SoldToday[w] > 0 ? m.PaidToday[w] / m.SoldToday[w] : 0;

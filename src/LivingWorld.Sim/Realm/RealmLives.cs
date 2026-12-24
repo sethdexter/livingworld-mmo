@@ -142,7 +142,7 @@ public sealed partial class Realm
         busy = 1; var m = s.Market; int hands = m.Hands[(int)c.Job] + (p.Calling == c.Job ? 0 : 1); bool tried = p.Skills.ContainsKey(c.Job);
         if (c.Capital > 0 && f.Coins < c.Capital * m.Level * (tried ? 0.4 : 1) && p.Calling != c.Job) return 0;
         // The gear has to come out of what they have, and what it costs comes off what the craft brings.
-        double kit = GearFor(f, c, m); if (kit > 0 && p.Calling != c.Job && f.Coins < kit * 1.1) return 0;
+        double kit = GearFor(f, c, m); if (kit > 0 && p.Calling != c.Job && f.Coins < kit * 1.1 && !(f.Coins > 2 * m.DaysPay && s.Idle.Exists(x => x.Job == c.Job && x.Family != f.Id))) return 0;        // or they begin at a bench somebody else is not using
         double skill = tried ? p.SkillAt(c.Job) : 0.62; foreach (int k in new[] { p.Mother, p.Father }) if (!tried && k >= 0 && Souls[k].Calling == c.Job) skill = 0.85;
         if (c.Job == Job.Grocer) return m.RawTurnover * 0.16 / hands * (s.Id == m.Seat ? 1 : 0.2);
         if (c.Job == Job.Merchant) return Rounds(s) / hands * (0.7 + 0.6 * p.Nature.Restless);

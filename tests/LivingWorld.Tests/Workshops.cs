@@ -11,7 +11,7 @@ public class Workshops
     [Fact]
     public void NobodyComesWithGearAndItIsBuiltWhereCraftsAreFollowed()
     {
-        var r = new Realm(new RealmOptions { Seed = 1, Trolls = false }); Assert.All(r.Families, f => Assert.Empty(f.Gear)); r.RunDays(6 * World.DaysPerYear);
+        var r = new Realm(new RealmOptions { Seed = 1, Trolls = false }); Assert.All(r.Families, f => Assert.DoesNotContain(f.Gear, g => g.Ready)); r.RunDays(6 * World.DaysPerYear);
         Assert.True(r.GearMade > 5, $"{r.GearMade} made"); Assert.Equal(r.CoinsBrought, r.CountCoins());
         var crafts = r.Families.Where(f => !f.Gone).SelectMany(f => f.Members.Where(i => Callings.Of(r.Souls[i].Calling) is { Kit.Length: > 0 } && r.Day - r.Souls[i].SinceDay > 120).Select(i => (f, r.Souls[i].Calling))).ToList();
         int has = crafts.Count(x => x.f.GearFor(x.Calling) != null); Assert.True(crafts.Count > 0 && has > crafts.Count * 0.6, $"{has} of {crafts.Count} have their gear");

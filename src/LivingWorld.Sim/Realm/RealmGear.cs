@@ -1,7 +1,7 @@
 namespace LivingWorld.Sim;
 
 /// <summary>What a craft is done with, besides the tools in the hand: a hearth and an anvil, a loom, an oven. Somebody made it out of something.</summary>
-public sealed class Workshop
+public sealed partial class Workshop
 {
     public Job Job;
     /// <summary>What has been got together for it so far, in the order the craft names it, and the days of work put into it.</summary>
@@ -38,7 +38,7 @@ public sealed partial class Realm
     /// <summary>What a family would have to find to have the gear for a craft, new or from somebody who has done with it. Nought if they have it.</summary>
     static double GearFor(Family f, Livelihood c, Market m)
     {
-        if (c.Kit.Length == 0 || f.GearFor(c.Job) != null) return 0; double least = GearCosts(c, m);
+        if (c.Kit.Length == 0 || f.GearFor(c.Job) != null) return 0; double least = GearCosts(c, m) - PutBy(f.Gear.Find(g => !g.Ready && g.Job == c.Job), c, m);
         foreach (var g in m.GearForSale) if (g.Job == c.Job && g.Family != f.Id && g.Price < least) least = g.Price; return least;
     }
     /// <summary>How well the work goes with what they have for it.</summary>
@@ -50,6 +50,7 @@ public sealed partial class Realm
     void GearFair(Market m)
     {
         m.GearForSale.Clear();
+        foreach (var s in Places) if (s.Living && s.Market == m) IdleGear(s);
         foreach (var s in Places) if (s.Living && s.Market == m) foreach (int i in s.Families)
         {
             var f = Families[i]; if (f.Gone) continue;
@@ -61,6 +62,7 @@ public sealed partial class Realm
     /// <summary>A family sees to the gear for what its people do: a set from somebody who has done with it, or the stuff to make one.</summary>
     void Outfits(Family f, Market m)
     {
+        Unpack(f);
         foreach (int i in f.Members)
         {
             var job = Souls[i].Calling; if (Callings.Of(job) is not { Kit.Length: > 0 } c || f.GearFor(job) is { Worn: < 0.9 }) continue;

@@ -337,6 +337,7 @@ public partial class RealmMain
                 case "mine": MyPage(rows, out title, out note); break;
                 case "land": LandPage(rows, out title, out note); break;
                 case "muster": gone = !MusterPage(rows, out title, out note); break;
+                case "guild": gone = !GuildPage(rows, out title, out note); break;
                 case "shop": ShopPage(rows, out title, out note); break;
             }
         }, wait)) return;
@@ -382,6 +383,7 @@ public partial class RealmMain
         title = $"Work in {s.Name}"; note = _board.Count == 0 ? "Nobody needs anything done today that they can pay for." : "What people here need and can pay for. The pay is set aside when you take it on.";
         if (_self!.Trophies > 0 && _realm.RewardIn(_self, s.Id) is > 0 and var reward) rows.Add(new($"You have brought down trolls who trouble {s.Name}. They would give [color=#e3a857]{reward:N0} coins[/color] for it.", ("folk:reward", "Take it", true)));
         if (_realm.Threats(s.Id).Count > 0) rows.Add(new("People talk of trolls near by.", ("folk:muster", "Hear what they say", true)));
+        if (_realm.Guilds.Any(g => g.Market == s.Market.Id)) rows.Add(new("Some of the crafts here keep a guild.", ("folk:guild", "Ask about them", true)));
         rows.Add(new("", ("folk:beds", "Ask who has a bed for the night", true)));
         for (int i = 0; i < _board.Count; i++)
         {
@@ -456,7 +458,7 @@ public partial class RealmMain
             switch (w[1])
             {
                 case "trade": next = "trade:" + w[2]; break;
-                case "jobs" or "stall" or "beds" or "land" or "shop" or "muster": next = w[1]; break;
+                case "jobs" or "stall" or "beds" or "land" or "shop" or "muster" or "guild": next = w[1]; break;
                 case "bed": say = _realm.TakeBed(me, N(2)) ? $"The bed is yours from tonight, for {me.BedCosts} a night." : "They cannot take you in now."; break;
                 case "leavebed": _realm.LeaveBed(me); say = "You give up the bed."; break;
                 case "bid": if (stall != null) _realm.SetBid(stall, (Ware)N(2), N(3), N(4)); break;
@@ -480,7 +482,7 @@ public partial class RealmMain
                 case "rob": deed = _frames.Rob(me, N(2), at, Part, _frame); break;
                 case "steal": deed = _frames.Steal(me, N(2), 5, at, Part, _frame); break;
                 case "kill": deed = _frames.Kill(me, N(2), at, Part, _frame); if (deed is { Done: true }) { _dead.Add(N(2)); next = ""; } break;
-                default: say = LandDo(w[1], N, at) ?? ShopDo(w[1], N, at) ?? MusterDo(w[1], N, at) ?? ""; break;
+                default: say = LandDo(w[1], N, at) ?? ShopDo(w[1], N, at) ?? MusterDo(w[1], N, at) ?? GuildDo(w[1], N) ?? ""; break;
             }
         }, wait: true);
         if (arm is { } a) TakeUp(a);
@@ -550,6 +552,16 @@ public partial class RealmMain
             }
             GD.Print("folk --   nobody would go against any trolls");
         }
+        // What there is of guilds, and joining one where they would have the player.
+        async Task PlayGuild()
+        {
+            if (OS.GetCmdlineUserArgs().Contains("--guild-only")) for (int n = 0; n < 100 && !_realm.Guilds.Any(g => Realm.OwnCrafts.Any(c => c.Job == g.Job)); n++) { _frames.Skip(24 * 10 - 1); Hour(); }
+            if (_realm.Guilds.OrderByDescending(g => Realm.OwnCrafts.Any(c => c.Job == g.Job)).ThenByDescending(g => g.Fellows.Count).FirstOrDefault() is not { } g) { GD.Print("folk --   nobody has a guild yet"); return; }
+            var place = _realm.Places[_realm.Markets[g.Market].Seat]; To(place.Centre); await Frames(5); Open("jobs"); await Snap("00f-work-page"); Open("guild"); await Snap("00g-guilds"); ClosePage();
+            Bench? own = null; if (Realm.OwnCrafts.Any(c => c.Job == g.Job)) for (int i = 0; i < 400 && own == null; i++) own = _realm.BeginShop(_self!, new Point(place.Centre.X + (9 + i * 0.25) * Math.Cos(i * 2.4), place.Centre.Y + (9 + i * 0.25) * Math.Sin(i * 2.4)), g.Job);
+            if (own != null) { own.Gear.Ready = true; _realm.Bring(_self!, g.Due); FolkDo("folk:joinguild:" + g.Id); Open("guild"); await Snap("00h-in-the-guild"); ClosePage(); Check(_realm.GuildOf(_self!) == g, $"is one of the {Callings.Of(g.Job)!.Name}s' guild"); FolkDo("folk:leaveguild"); _realm.LeaveShop(own); }
+            Check(true, $"{_realm.Guilds.Count} guilds, {g.Fellows.Count} {Callings.Of(g.Job)!.Name}s in one, {_realm.BenchesLent} days at somebody else's bench");
+        }
         // A workshop of their own: a loom, from planks to cloth.
         async Task PlayShop()
         {
@@ -563,9 +575,10 @@ public partial class RealmMain
             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--muster-only")) await PlayShop();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only")) await PlayMuster();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only"))
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--muster-only" or "--guild-only")) await PlayShop();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only")) await PlayGuild();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--guild-only")) await PlayMuster();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only"))
             {
             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
 

@@ -159,8 +159,9 @@ public sealed partial class Realm
         var first = c.Makes[0]; bool service = Callings.Service(first.W);
         if (!service && f.Stock[(int)first.W] > first.N * 6) return false;          // the shelves are full
         var (at, far, plenty) = PlaceFor(s, f, c, m.Hands[(int)job]);
-        if (far > 6000) return false;
-        double done = Hand(p, f, job, Tooled(c)) * plenty * Tired(far, c.Loads) * Geared(f, c);
+        if (far > 6000 || f.GearFor(job)?.UsedOn == Day && !f.Members.Exists(i => i != p.Id && Souls[i].Calling == job)) return false;          // somebody else has the bench today
+        var lent = c.Kit.Length > 0 && f.GearFor(job) == null ? BenchFor(f, c, s) : null;
+        double done = Hand(p, f, job, Tooled(c)) * plenty * Tired(far, c.Loads) * (lent is { } l ? l.Gear.Worn < 1 ? 1 : WornOut : Geared(f, c));
         if (job == Job.Miller && !Mill(f)) done *= 0.25;        // by hand, between two stones
         if (job == Job.Sawyer && Works.Any(w => w.Owner == f.Id && w.Plan == "sawmill" && w.Done)) done *= 1.5;
         foreach (var (w, n) in c.Takes) done = Math.Min(done, f.Stock[(int)w] / n);
@@ -172,9 +173,10 @@ public sealed partial class Realm
         foreach (var (w, n) in c.Takes) { if (!service) f.Stock[(int)w] -= (float)(n * done); m.UsedToday[(int)w] += n * done; }
         m.WorkedToday++;
         foreach (var (w, n) in c.Makes) { f.Stock[(int)w] += (float)(n * done); m.MadeToday[(int)w] += n * done; }
-        if (Tooled(c)) WearTool(f); if (f.GearFor(job) is { } gear) gear.Worn += 1 / GearLasts;
-        p.Doing = Doing.Work; p.Acting = job; p.AtHome = far < 1; Learn(p, job);
+        if (Tooled(c)) WearTool(f); if ((lent?.Gear ?? f.GearFor(job)) is { } gear) { gear.Worn += 1 / GearLasts; gear.UsedOn = Day; }
+        p.Doing = Doing.Work; p.Acting = job; p.AtHome = far < 1; Learn(p, job); if (f.Guild is { } guild && guild.Job == job && p.SkillAt(job) < guild.Best) Learn(p, job);          // the others show them how
         p.At = far < 1 ? at : Near(at, c.Site == Haunt.Pasture ? 120 : c.Site == Haunt.Woods ? 60 : 16, p.Seed + Day / 3);
+        if (lent is { } with) { long fee = Math.Min(f.Coins, (long)Math.Ceiling(with.Price)); f.Coins -= fee; with.Of.Coins += fee; with.Of.Took += fee; BenchesLent++; if (far < 1) { p.AtHome = false; p.At = with.Of.Home?.Pitch.Door ?? with.Of.Tent.At; } }
         return true;
     }
     bool Mill(Family f) => Works.Any(w => w.Owner == f.Id && w.Plan == "windmill" && w.Done);
