@@ -244,7 +244,7 @@ public sealed partial class World
             p.Price = (int)Math.Max(OutsideSells(import) * 1.1, AveragePrice[(int)import]);
         }
         if (load <= 0 && bestGain <= 1.05) return;   // nothing worth the journey
-        p.TripDays = 2; p.TripStart = Day;
+        SetOff(p);
         Note(p, load > 0 ? $"sets out over the north bridge for {load} {import.ToString().ToLower()}" : "sets out over the north bridge with goods to sell");
     }
 
@@ -314,7 +314,7 @@ public sealed partial class World
             if (p.Job != Job.None && (p.Id + Day) % 15 != 0) continue;
             // Hears about a few trades from neighbours and weighs the best against their own.
             Job best = p.Job; // Land is not given up lightly: a farmer moves only for much better pay.
-            double bestPay = p.Job == Job.None ? -1 : Math.Max(p.Income, 100) * (p.Job == Job.Farmer ? 2.5 : 1.35);
+            double bestPay = p.Job == Job.None ? -1 : Math.Max(p.Income, 100) * (p.Job == Job.Farmer ? 2.5 : 1.35) * (1.12 - 0.24 * p.Nature.Restless);
             for (int i = 0; i < 4; i++)
             {
                 var j = OpenJobs[_rng.Next(OpenJobs.Length)];
@@ -323,7 +323,7 @@ public sealed partial class World
                 if (j == Job.Farmer) pay = Math.Max(pay, 250);      // there is always a living in growing food
                 if (pay > bestPay) { best = j; bestPay = pay; }
             }
-            if (best != p.Job && (p.Job == Job.None || _rng.Chance(0.3))) TakeJob(p, best);
+            if (best != p.Job && (p.Job == Job.None || _rng.Chance(0.6 * p.Nature.Restless))) TakeJob(p, best);
         }
     }
 

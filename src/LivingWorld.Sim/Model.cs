@@ -3,7 +3,7 @@ namespace LivingWorld.Sim;
 public enum Good { Grain, Bread, Wood, Ore, Tool, Cloth }
 public enum Job { None, Farmer, Baker, Woodcutter, Miner, Smith, Carter, Builder, Guard, Healer, Innkeeper, Forager, Warrior }
 public enum Side { Town, Trolls }
-public enum Place { Home, Work, Market, Inn, Road, Jail, Camp, Warband }
+public enum Place { Home, Work, Market, Inn, Road, Jail, Camp, Warband, Out, Visit }
 public enum Site { EastBridge, NorthBridge, Farms, Town }
 public enum MemoryKind { None, GoodTrade, Robbed, Friend, TrollHarm }
 
@@ -17,9 +17,12 @@ public struct Memory
 }
 
 /// <summary>One simulated individual. Townsfolk and trolls are the same type, on different sides.</summary>
-public sealed class Person
+public sealed partial class Person
 {
     public int Id;
+    /// <summary>A number of their own, drawn when they come into the world. Their nature and every habit and place of their own follow from it.</summary>
+    public int Seed;
+    public Nature Nature = Nature.Middling;
     public string Name = "";
     public Side Side;
     public bool Alive = true;       // false once dead or moved away
@@ -70,6 +73,8 @@ public sealed class Household
     public int Bread, Wood, Cloth;
     public int House = -1;
     public int BrokeDays;
+    /// <summary>The hours they mean to sit down to supper and to go to market today.</summary>
+    internal int PlanDay = -1, Supper = 18, ShopHour = 11, AteDay = -1, ShoppedDay = -1;
 }
 
 public sealed class House

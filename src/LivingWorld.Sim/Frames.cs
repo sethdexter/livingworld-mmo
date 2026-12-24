@@ -13,6 +13,7 @@ public struct Walker
     public List<Point>? Path;               // null when they stay where they are
     public double Metres0, Metres1;         // the stretch of the path walked this hour
     public float Start, Stop;               // parts of the hour, 0 to 1
+    public bool Lane;                       // walking by themselves, a little to one side of the way
     public float Across, Behind;            // place in a marching column
     public float Facing;                    // when standing still, radians
     public bool Fights, Works;
@@ -28,10 +29,12 @@ public struct Walker
         at = TownPlan.Along(Path, d);
         var ahead = TownPlan.Along(Path, d + 2);
         double dx = ahead.X - at.X, dy = ahead.Y - at.Y, n = Math.Sqrt(dx * dx + dy * dy);
-        if (n > 0.01) { facing = Math.Atan2(dy, dx); at = new(at.X - dy / n * Across, at.Y + dx / n * Across); }
+        // Nobody is off to one side at a door: the lane opens over the first few metres and closes over the last.
+        double across = Lane ? Across * Math.Clamp(Math.Min(d - Metres0, Metres1 - d) / 8, 0, 1) : Across;
+        if (n > 0.01) { facing = Math.Atan2(dy, dx); at = new(at.X - dy / n * across, at.Y + dx / n * across); }
         // Join and leave the column smoothly.
         double blend = Math.Min(0.06, (Stop - Start) / 3);
-        if (Behind != 0 || Across != 0)
+        if (!Lane && (Behind != 0 || Across != 0))
         {
             if (t < Start + blend) at = Map.Between(From, at, (t - Start) / blend);
             if (t > Stop - blend) at = Map.Between(at, To, (t - Stop + blend) / blend);
@@ -128,13 +131,15 @@ public sealed class FrameMaker
             bool hidden = World.Indoors(p);
             var walker = New(p, to, hidden);
             walker.Works = p.Place == Place.Work;
+            walker.Facing = (float)w.FacingOf(p);
             if (Map.Distance(walker.From, to) > 1)
             {
                 walker.Path = p.Side == Side.Trolls ? new() { walker.From, to } : TownPlan.Route(walker.From, to);
                 walker.Metres1 = TownPlan.Length(walker.Path);
-                double takes = p.Place == Place.Road ? 1 : Math.Min(1, walker.Metres1 / Map.WalkMetresPerHour);
-                walker.Start = (float)((1 - takes) * (p.Id * 0.61803398875 % 1) * 0.7);
-                walker.Stop = (float)(walker.Start + takes);
+                var (start, stop) = p.Place == Place.Road ? (0, 1) : w.WalkTime(p, walker.Metres1);
+                walker.Start = (float)start; walker.Stop = (float)stop;
+                // Each keeps to a side of the way, and wagons to the middle of their lane.
+                if (p.Side == Side.Town) { walker.Lane = true; walker.Across = (float)((World.Own(p.Seed, 15) - 0.5) * 2.2); }
             }
             Add(walker);
         }
@@ -260,9 +265,10 @@ public sealed class FrameMaker
         var facts = new List<string>();
         facts.Add(p.Place switch
         {
-            Place.Home => w.Hour is < 6 or >= 22 ? "Asleep at home" : "At home", Place.Work => "At work", Place.Market => "Shopping at the market", Place.Inn => "Drinking at an inn",
+            Place.Home => w.Asleep(p) ? "Asleep at home" : "At home", Place.Out => "Out and about", Place.Visit => p.With >= 0 ? $"Visiting {w.People[p.With].Name}" : "Visiting a friend", Place.Work => "At work", Place.Market => "Shopping at the market", Place.Inn => "Drinking at an inn",
             Place.Road => "On the north road with a cart", Place.Jail => "In the gaol", Place.Camp => "At the camp in the hills", _ => "Marching with a warband"
         } + (p.Health < 60 ? ", wounded" : p.Sick ? ", unwell" : p.HungryDays > 0 ? ", hungry" : ""));
+        if (p.Side == Side.Town && p.Nature.InWords() is { Length: > 0 } like) facts.Add(like);
         if (p.Household >= 0)
         {
             var h = w.Households[p.Household];

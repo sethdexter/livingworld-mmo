@@ -60,12 +60,13 @@ public sealed partial class World
 
     public void StepHour()
     {
-        if (Hour == 5) OpenMarket();
+        if (Hour == Habits.StallsLaidOut) OpenMarket();
         if (Hour == 8) MorningRounds();
         for (int i = 0, n = People.Count; i < n; i++)
         {
             var p = People[(i + _order) % n];   // a different person goes first each day
             if (!p.Alive) continue;
+            p.WasAt = p.Place is Place.Road or Place.Warband ? default : Spot(p, p.Place);
             p.LastPlace = p.Place;
             if (p.Side == Side.Town) Live(p);
         }
@@ -86,32 +87,6 @@ public sealed partial class World
         _order = _rng.Next(Math.Max(1, People.Count));
     }
 
-    /// <summary>One hour of one townsperson's life.</summary>
-    void Live(Person p)
-    {
-        if (p.JailDays > 0) { p.Place = Place.Jail; return; }
-        if (p.TripDays > 0) { p.Place = Place.Road; return; }
-        bool adult = p.IsAdult(Day);
-        if (Hour < 6 || Hour >= 22) { p.Place = Place.Home; return; }
-        if (Hour == 6) { p.HoursWorked = 0; if (adult) PlanWork(p); return; }
-
-        if (Hour >= 7 && Hour <= 16)
-        {
-            if (p.ShopDay == Day && p.Shop >= 0) { p.Place = Place.Work; return; }
-            if (adult && Hour == ShoppingHour(p) && IsShopper(p)) { p.Place = Place.Market; Shop(p); return; }
-            if (!adult || p.Sick || !_canWork(p)) { p.Place = Place.Home; if (adult && !p.Sick) LookForErrand(p); return; }
-            p.Place = Place.Work;
-            p.HoursWorked++;
-            if (Hour == 16) FinishWork(p);
-            return;
-        }
-        if (Hour == 18) { p.Place = Place.Home; if (IsShopper(p)) Eat(Households[p.Household], p); return; }
-        if (Hour == 19 && adult && !p.Sick) { Evening(p); return; }
-        if (Hour == 21) p.Place = Place.Home;
-    }
-
-    int ShoppingHour(Person p) => 9 + p.Household % 7;
-
     /// <summary>The first adult at home does the household's shopping and serves its meals.</summary>
     bool IsShopper(Person p)
     {
@@ -121,14 +96,6 @@ public sealed partial class World
             if (m.JailDays == 0 && m.TripDays == 0 && m.IsAdult(Day)) return id == p.Id;
         }
         return false;
-    }
-
-    void Evening(Person p)
-    {
-        var home = Households[p.Household];
-        double richness = Math.Min(1, home.Coins / 45000.0);
-        if (home.Coins > 2000 && _rng.Chance(0.05 + 0.6 * richness) && VisitInn(p, home)) return;
-        if (p.Spouse < 0) Meet(p, _rng.Next(People.Count));
     }
 
     void EndDay()

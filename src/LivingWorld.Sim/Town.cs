@@ -16,10 +16,11 @@ public sealed partial class World
     {
         var p = new Person
         {
-            Id = People.Count, Side = side, BornDay = Day - age * DaysPerYear - _rng.Next(DaysPerYear),
+            Id = People.Count, Side = side, Seed = (int)(_rng.NextU64() >> 33), BornDay = Day - age * DaysPerYear - _rng.Next(DaysPerYear),
             Name = side == Side.Town ? $"{First[_rng.Next(First.Length)]} {Last[_rng.Next(Last.Length)]}" : TrollFirst[_rng.Next(TrollFirst.Length)],
             Skill = 0.85 + 0.35 * _rng.Unit(), ToolDays = _rng.Next(Upkeep.ToolLasts), Clothes = 30 + 70 * (float)_rng.Unit(),
         };
+        p.Nature = Nature.Of(p.Seed);
         People.Add(p);
         return p;
     }
@@ -102,7 +103,8 @@ public sealed partial class World
     {
         var h = Households[p.Household];
         int daily = BreadPerDay(h);
-        int days = h.Coins > 15000 ? 6 : 3;
+        // Some keep a full larder and some live from day to day.
+        int days = (h.Coins > 15000 ? 6 : 3) + (p.Nature.Careful > 0.6f ? 1 : p.Nature.Careful < 0.4f ? -1 : 0);
         if (h.Bread < daily * days) { int n = Buy(p, h, Good.Bread, daily * days - h.Bread); h.Bread += n; if (n > 0) Note(p, $"buys {n} bread"); }
         int wood = Season == 3 ? 8 : 4;
         if (h.Wood < wood) { int n = Buy(p, h, Good.Wood, wood - h.Wood, h.Coins > 5000 ? int.MaxValue : BasePrice[(int)Good.Wood] * 3); h.Wood += n; if (n > 0) Note(p, $"buys {n} wood"); }
@@ -341,6 +343,7 @@ public sealed partial class World
         if (p.Spouse > p.Id && age is >= 18 and <= 42 && p.HungryDays == 0 && h.Members.Count < 7 && h.House >= 0 && h.Coins > 1000 && _rng.Chance(0.0021))
         {
             var child = NewPerson(Side.Town, 0);
+            child.Nature = Nature.Child(p.Nature, People[p.Spouse].Nature, child.Seed);
             child.BornDay = Day; Join(child, h); Today.Births++;
             Note(p, $"has a child, {child.Name}");
         }
