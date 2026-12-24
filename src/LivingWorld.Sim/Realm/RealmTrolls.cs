@@ -171,8 +171,8 @@ public sealed partial class Realm
         int days = Day - lair.Since; bool pays = lair.Took > 0; lair.Took *= 0.93;
         if (lair.Members.Count < 3 || days > 6 && lair.Took < 8 && _rng.Chance(0.25) || days > 40 && _rng.Chance(0.1)) { clan.Lurk = null; clan.StruckDay = Day - 10; return; }
         // The market town nearest by puts up money to have the road cleared, when it thinks that can be done.
-        var s = Places[Nearest(lair.At).Market.Seat]; double theirs = lair.Members.Count * TrollStrength; long bounty = 250L * lair.Members.Count;
-        if (days < 3 || s.Treasury < bounty * 1.5 || !_rng.Chance(0.12 + 0.3 * s.Dread) || Map.Distance(s.Centre, lair.At) > 8000) return;
+        var s = Places[Nearest(lair.At).Market.Seat]; double theirs = lair.Members.Count * TrollStrength; long bounty = (long)(Bounty(s, lair));
+        if (days < 3 || s.Treasury < bounty || lair.Took * s.Market.Plain * 8 < bounty || !_rng.Chance(0.12 + 0.3 * s.Dread) || Map.Distance(s.Centre, lair.At) > 8000) return;
         var party = TurnOut(s, 0.5, 0.55); if (party.Sum(Strength) < theirs * 1.15) return;
         s.Treasury -= bounty; bool lost = Clash(clan, s, lair.Members.ToList(), party, lair.At, 14, 1, out _); long share = bounty / party.Count, over = bounty - share * party.Count;
         foreach (var p in party) { var f = Families[p.Family]; f.Coins += share; f.Took += share; } s.Treasury += over;
@@ -198,6 +198,8 @@ public sealed partial class Realm
             return;
         }
     }
+    /// <summary>What it takes to get people to go and clear a road: a few days' pay each for a party that would win, against the chance of not coming home.</summary>
+    static double Bounty(Settlement s, Lair lair) => lair.Members.Count * TrollStrength / FolkStrength * 0.5 * s.Market.DaysPay;
     double Peril(int a, int b) => _peril.GetValueOrDefault((Math.Min(a, b), Math.Max(a, b)));
 
     void Raid(Clan clan, Settlement s, List<int> fighters, List<Point> path, double metres)
@@ -274,22 +276,5 @@ public sealed partial class Realm
         var left = clan.Members.ToList(); if (SettleClan(left, clan.Camp, 0) is { } far) { far.Food = clan.Food; far.Wary[s.Id] = 1; far.StruckDay = Day + 60; clan.Members.Clear(); clan.Huts.Clear(); clan.Food = 0; }
     }
 
-    /// <summary>What a place spends on being safe follows from how afraid it is and what is in its chest.</summary>
-    void Guard(Settlement s)
-    {
-        s.Dread *= 0.996; var on = s.Families.SelectMany(i => Families[i].Members).Select(i => Souls[i]).Where(p => p.Calling == Job.Guard).ToList();
-        long wage = (long)(95 * Math.Clamp(s.Market.Level, 0.5, 1.2));
-        foreach (var p in on) if (s.Treasury >= wage) { s.Treasury -= wage; Families[p.Family].Coins += wage; Families[p.Family].Took += wage; } else { Dismiss(p); }
-        if (Day % 7 != s.Id % 7) return;
-        double want = s.Market.Seat == s.Id && s.People >= 40 ? Math.Min(s.People / 60.0 + s.Dread * s.People / 11, s.Treasury / (wage * 25.0)) : 0;
-        if (s.Dread < 0.04) want = Math.Min(want, 1);
-        if (on.Count > want + 1) Dismiss(on[_rng.Next(on.Count)]);
-        else if (on.Count + 1 <= want)
-        {
-            // Those who earn least and like a quiet life least.
-            var who = Able(s).Where(p => p.Calling != Job.Guard && p.Years(Day) < 45 && p.Calling is not Job.Merchant && Callings.Of(p.Calling) is not { Capital: > 1500 } && !(p.Calling == Job.Farmer && Season != 3)).OrderByDescending(p => p.Nature.Restless + 0.3 * p.Nature.Brisk - Families[p.Family].Income / 400.0).FirstOrDefault();
-            if (who != null) { who.Calling = who.Spare = Job.Guard; who.SinceDay = Day; if (on.Count == 0) Tell("guard", $"{who.Name} takes the town's coin and stands watch over {s.Name}."); }
-        }
-        static void Dismiss(Soul p) { p.Calling = p.Spare = Job.None; p.ThinkDay = 0; }
-    }
+
 }

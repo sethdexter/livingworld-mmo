@@ -329,7 +329,7 @@ public partial class RealmMain
         }
         foreach (var s in _realm.Places) if (_realm.FineOn(me, s.Id) is > 0 and var fine) rows.Add(new($"The guards of {s.Name} have your name, and want {fine:N0} coins of you."));
         rows.Add(new("What you have on", ("folk:hood", me.Hooded ? "Put your hood down" : "Put your hood up", true), ("folk:coat", "Turn your coat", true)));
-        if (_realm.PlaceAt(MyPoint) is { } here && here.Market.Seat == here.Id && MyStall(here.Id) == null) rows.Add(new($"{here.Name} has a market. A stall there costs {Realm.RentAt(here)} coins a day, and somebody to mind it {Booth.Wage}.", ("folk:open", "Take a stall", _realm.FineOn(me, here.Id) == 0)));
+        if (_realm.PlaceAt(MyPoint) is { } here && here.Market.Seat == here.Id && MyStall(here.Id) == null) rows.Add(new($"{here.Name} has a market. A stall there costs {Realm.RentAt(here)} coins a day, and somebody to mind it about {_realm.ClerkAsks(here)}.", ("folk:open", "Take a stall", _realm.FineOn(me, here.Id) == 0)));
         foreach (var b in _realm.Booths.Where(b => b.Stands && b.Keeper == me)) rows.Add(new($"Your stall in {_realm.Places[b.Place].Name}: {b.Till:N0} coins in the till, {b.TookToday:N0} taken yesterday{(b.Clerk < 0 ? ", nobody minding it" : "")}.", ("folk:stall", "See to it", _realm.PlaceAt(MyPoint)?.Id == b.Place)));
     }
 
@@ -337,8 +337,8 @@ public partial class RealmMain
     bool StallPage(List<TownRow> rows, out string title, out string note)
     {
         title = note = ""; if (_realm.PlaceAt(MyPoint) is not { } s || MyStall(s.Id) is not { } b) return false; var me = _self!;
-        title = $"Your stall in {s.Name}"; note = $"{b.Till:N0} coins in the till. {(b.Clerk >= 0 ? $"{_realm.Souls[b.Clerk].Name} minds it for {Booth.Wage} a day." : $"Nobody minds it, so it is shut. A helper wants {Booth.Wage} a day out of the till.")}";
-        rows.Add(new("", ("folk:clerk", "Hire a helper", b.Clerk < 0 && b.Till >= Booth.Wage), ("folk:till:100", "Put in 100", me.Coins >= 100), ("folk:till:-1", "Empty the till", b.Till > 0), ("folk:shut", "Give up the stall", true)));
+        title = $"Your stall in {s.Name}"; note = $"{b.Till:N0} coins in the till. {(b.Clerk >= 0 ? $"{_realm.Souls[b.Clerk].Name} minds it for {b.Wage} a day." : $"Nobody minds it, so it is shut. A helper wants about {_realm.ClerkAsks(s)} a day out of the till.")}";
+        rows.Add(new("", ("folk:clerk", "Hire a helper", b.Clerk < 0 && b.Till >= _realm.ClerkAsks(s)), ("folk:till:100", "Put in 100", me.Coins >= 100), ("folk:till:-1", "Empty the till", b.Till > 0), ("folk:shut", "Give up the stall", true)));
         foreach (var w in Enum.GetValues<Ware>())
         {
             if (Callings.Service(w) || b.Has(w) == 0 && me.Has(w) == 0) continue; int k = (int)w, ask = b.Ask(w), step = Math.Max(1, ask / 10);

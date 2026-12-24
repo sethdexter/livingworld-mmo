@@ -90,7 +90,7 @@ public sealed partial class Realm
         foreach (var w in Works)
             if (w.Plan == "waystation" && w.Done && Map.Distance(w.Place.At, at) < 2500)
             {
-                var host = w.Owner >= 0 ? Families[w.Owner] : null; long pay = Math.Min(f.Coins, 130); if (host is not { Gone: false }) break;
+                var host = w.Owner >= 0 ? Families[w.Owner] : null; if (host is not { Gone: false }) break; var their = Places[host.Place].Market; long pay = Math.Min(f.Coins, (long)(their.Price[(int)Ware.Lodging] + their.Price[(int)Ware.Cheer]));
                 f.Coins -= pay; host.Coins += pay; host.Took += pay; return;
             }
         for (int i = 0; i < _camps.Count; i++) if (Map.Distance(_camps[i].At, at) < 1300) { var (o, n) = _camps[i]; _camps[i] = (Map.Between(o, at, 1 / (n + 1)), n + 1); return; }
@@ -103,9 +103,18 @@ public sealed partial class Realm
         for (int i = _camps.Count - 1; i >= 0; i--)
         {
             var (at, nights) = _camps[i]; nights *= 0.93; _camps[i] = (at, nights); if (nights < 0.3) { _camps.RemoveAt(i); continue; }
-            if (nights < 9) continue;
-            var f = Families.Where(x => !x.Gone && x.Trip == null && x.Coins > 14_000 && Head(x)!.Calling != Job.Innkeeper && Map.Distance(Places[x.Place].Centre, at) < 9000).OrderByDescending(x => Head(x)!.Nature.Restless + 0.5 * Own(x.Id, Day, 61)).FirstOrDefault();
-            if (f == null || SiteNear(at, Haunt.Round) is not { } site || Places.Any(o => o.Living && Map.Distance(o.Centre, site) < 900)) continue;
+            // Whoever thinks of it has slept there, or heard of it. What the carts would leave there, and a bit of land beside it,
+            // has to come to more than they have now, and they must be able to build.
+            if (SiteNear(at, Haunt.Round) is not { } site || Places.Any(o => o.Living && Map.Distance(o.Centre, site) < 900)) continue;
+            Family? f = null; double most = 0;
+            foreach (var x in Families)
+            {
+                if (x.Gone || x.Trip != null || Head(x)!.Calling == Job.Innkeeper || Map.Distance(Places[x.Place].Centre, at) > 9000) continue; var m = Places[x.Place].Market; double ahead = World.DaysPerYear * (2 + 3 * (1 - Head(x)!.Nature.Careful));
+                double cost = CostOf("waystation", m); if (x.Coins < cost * 0.45) continue;
+                double brings = nights * 0.07 / 30 * 3 * (m.Price[(int)Ware.Lodging] + 2 * m.Price[(int)Ware.Cheer]) + (0.35 + 0.4 * Head(x)!.Nature.Restless) * m.DaysPay * Adults(x), gain = (brings - x.Income) * ahead - cost * 0.5;
+                if (gain > most) { most = gain; f = x; }
+            }
+            if (f == null) continue;
             var from = Places[f.Place]; var s = Deserted(at, 2000) ?? Found(site, Places.Where(o => o.Living && o.Market.Seat == o.Id).OrderBy(o => Map.Distance(o.Centre, site)).First());
             Move(f, from, s); var stands = s.Works.Find(w => w.Plan == "waystation"); if (stands != null) stands.Owner = f.Id; if (stands != null || Build(s, "waystation", f.Id, null)) { var host = Head(f)!; host.Calling = host.Spare = Job.Innkeeper; host.SinceDay = Day; host.ThinkDay = Day + 400; }
             Tell("inn", $"{Head(f)!.Name} means to keep an inn on the road at {s.Name}, where travellers have been sleeping under their carts."); _camps.RemoveAt(i);
@@ -118,7 +127,7 @@ public sealed partial class Realm
     /// <summary>At a market away from home: buys what will sell back there.</summary>
     void LoadUp(Family f, Journey t, Market m)
     {
-        Buy(f, null, m, Ware.Lodging, 1, Callings.Worth[(int)Ware.Lodging] * 2);
+        Buy(f, null, m, Ware.Lodging, 1, m.Worth[(int)Ware.Lodging] * 2);
         if (t.Stays > 1) return;
         var home = Places[t.From].Market; Load(m, home, (long)(f.Coins * 0.8), t.Means);
         for (int w = 0; w < (int)Ware.Building; w++) if (t.Means[w] > 0.3) Buy(f, null, m, (Ware)w, t.Means[w], home.Price[w] * 0.9, dealer: true, into: t.Cargo);
@@ -217,13 +226,25 @@ public sealed partial class Realm
         foreach (var f in Families)
         {
             if (f.Gone || !Roofed(f) || f.Trip != null || Works.Any(w => w.Owner == f.Id)) continue;
-            var s = Places[f.Place]; bool Has(Job j) => f.Members.Exists(i => Souls[i].Calling == j && Day - Souls[i].SinceDay > 40);
-            // One that stands idle, or half built, is cheaper than a new one.
-            bool Idle(string plan) { if (s.Works.FirstOrDefault(w => w.Plan == plan && w.Owner < 0) is not { } old) return false; long pay = (long)Math.Min(f.Coins * 0.3, CostOf(plan, s.Market) * old.Share * 0.3); f.Coins -= pay; s.Treasury += pay; old.Owner = f.Id; return true; }
-            if (Has(Job.Miller) && (Idle("windmill") || f.Coins > CostOf("windmill", s.Market) * 0.5 && s.Works.Count(w => w.Plan == "windmill") * 250 < s.Market.FoodWant)) { if (!Works.Any(w => w.Owner == f.Id)) Build(s, "windmill", f.Id, p => -0.6 * Map.Distance(p, s.Centre)); }
-            else if (Has(Job.Innkeeper) && (Idle("inn") || f.Coins > CostOf("inn", s.Market) * 0.6 && s.Works.Count(w => w.Plan == "inn") * 200 < s.People)) { if (!Works.Any(w => w.Owner == f.Id)) Build(s, "inn", f.Id, null); }
-            else if (Has(Job.Sawyer) && (Idle("sawmill") || f.Coins > CostOf("sawmill", s.Market) * 0.7 && s.Works.Count(w => w.Plan == "sawmill") * 300 < s.People)) { if (!Works.Any(w => w.Owner == f.Id)) Build(s, "sawmill", f.Id, p => 0.4 * Map.Distance(p, s.Lie.At[(int)Haunt.Woods])); }
-            else if (f.Fields.Sum(x => x.Size) >= 2.5 && f.Stock[0] > 500 && (Idle("barn") || f.Coins > CostOf("barn", s.Market) * 0.7 && s.Works.Count(w => w.Plan == "barn") * 5 < s.Families.Count(i => Families[i].Fields.Count > 0))) { if (!Works.Any(w => w.Owner == f.Id)) Build(s, "barn", f.Id, p => 0.5 * Map.Distance(p, f.Fields[0].At)); }
+            var s = Places[f.Place]; var m = s.Market; bool Has(Job j) => f.Members.Exists(i => Souls[i].Calling == j && Day - Souls[i].SinceDay > 40);
+            double Price(Ware w) => m.Price[(int)w]; double Asked(Ware w, Job j) => m.Want[(int)w] / Math.Max(1, m.Hands[(int)j]);
+            // What it would bring them in a day that they do not have now, as far as anybody asks for more of what they make.
+            if (Has(Job.Miller)) Venture("windmill", Math.Min(45, Math.Max(0, Asked(Ware.Flour, Job.Miller) - 15)) * Math.Max(1, Price(Ware.Flour) - Price(Ware.Grain)), p => -0.6 * Map.Distance(p, s.Centre));
+            else if (Has(Job.Innkeeper)) Venture("inn", Asked(Ware.Cheer, Job.Innkeeper) * 0.4 * Price(Ware.Cheer) + Asked(Ware.Lodging, Job.Innkeeper) * 0.8 * Price(Ware.Lodging), null);
+            else if (Has(Job.Sawyer)) Venture("sawmill", Math.Min(8, Math.Max(0, Asked(Ware.Plank, Job.Sawyer) - 10)) * Math.Max(1, Price(Ware.Plank) - 0.5 * Price(Ware.Log)), p => 0.4 * Map.Distance(p, s.Lie.At[(int)Haunt.Woods]));
+            else if (f.Fields.Count > 0) Venture("barn", f.Stock[0] * 0.5 * 0.001 * Price(Ware.Grain), p => 0.5 * Map.Distance(p, f.Fields[0].At));
+
+            void Venture(string plan, double brings, Func<Point, double>? cares)
+            {
+                // The careful want it back in two years, the bold wait five.
+                double cost = CostOf(plan, m), ahead = World.DaysPerYear * (2 + 3 * (1 - Head(f)!.Nature.Careful));
+                if (s.Works.FirstOrDefault(w => w.Plan == plan && w.Owner < 0) is { } old)
+                {
+                    // One that stands idle, or half built, is cheaper than a new one.
+                    long pay = (long)Math.Min(f.Coins * 0.3, cost * old.Share * 0.3); if (brings * ahead < pay) return; f.Coins -= pay; s.Treasury += pay; old.Owner = f.Id; return;
+                }
+                if (brings * ahead > cost && f.Coins > cost * 0.6) Build(s, plan, f.Id, cares);
+            }
         }
     }
 

@@ -39,7 +39,9 @@ public sealed class Booth
     internal readonly Family Books = new() { Id = -1 };
     public long Till => Books.Coins; public int Has(Ware w) => (int)Books.Stock[(int)w]; public int Ask(Ware w) => Books.Ask[(int)w];
     public long TookToday { get; internal set; }
-    public const int Wage = 90, Holds = 1500;
+    public const int Holds = 1500;
+    /// <summary>What whoever minds it has asked for a day.</summary>
+    public int Wage;
     public double Weight { get { double sum = 0; for (int w = 0; w < Callings.Wares; w++) sum += Books.Stock[w] * Callings.Weighs[w]; return sum; } }
 }
 
@@ -96,7 +98,7 @@ public sealed partial class Realm
         if (f.Due[(int)w] >= 1) return (Math.Floor(f.Due[(int)w]), (int)(price * 0.95));
         return dealer && price > 30 ? (300 / Math.Max(1, Callings.Weighs[(int)w]) - have, (int)(price * 0.72)) : (0, 0);
     }
-    long Levy(Settlement s, long pay) { long dues = (long)(pay * Dues); s.Treasury += dues; return pay - dues; }
+    long Levy(Settlement s, long pay) { long dues = (long)(pay * s.Dues); s.Treasury += dues; return pay - dues; }
 
     /// <summary>Buys from a family at its price. Returns how many and what they cost.</summary>
     public (int Count, long Cost) BuyFrom(Settler who, int family, Ware what, int count)
@@ -149,7 +151,7 @@ public sealed partial class Realm
                     { double far = Map.Distance(s.Centre, Places[g.Place].Centre); Add(new(TaskKind.Letter, Profession.Communication, s.Id, f.Id, Ware.Writing, 1, 40 + (long)(far / 28), Roofed(g) ? g.Home!.Pitch.Door : HomeOf(g), g.Id, 6, $"A letter from {p.Name} to {q.Name} in {Places[g.Place].Name}, {far / 1000:0.0} km."), f.Coins); break; }
             }
         }
-        foreach (var clan in Clans) if (clan.Lurk is { } lair && Places[Nearest(lair.At).Market.Seat] == s) Add(new(TaskKind.Clear, Profession.Infrastructure, s.Id, -1, Ware.Tool, lair.Members.Count, 250L * lair.Members.Count, lair.At, clan.Id, 12, $"{lair.Members.Count} trolls hold the road {Map.Distance(lair.At, s.Centre) / 1000:0.0} km out. Drive them off."), s.Treasury);
+        foreach (var clan in Clans) if (clan.Lurk is { } lair && Places[Nearest(lair.At).Market.Seat] == s) Add(new(TaskKind.Clear, Profession.Infrastructure, s.Id, -1, Ware.Tool, lair.Members.Count, (long)Math.Min(s.Treasury, Bounty(s, lair)), lair.At, clan.Id, 12, $"{lair.Members.Count} trolls hold the road {Map.Distance(lair.At, s.Centre) / 1000:0.0} km out. Drive them off."), s.Treasury);
         return all;
 
         void Add(RealmJob j, long purse) { if (j.Pay > 0 && purse >= j.Pay + 100 && !_tasks.Exists(t => t.State == JobState.Open && t.Job.Kind == j.Kind && t.Job.Place == j.Place && t.Job.Client == j.Client && t.Job.Target == j.Target && t.Job.What == j.What)) all.Add(j); }
@@ -211,13 +213,16 @@ public sealed partial class Realm
         if (!_settlers.Contains(who) || place < 0 || place >= Places.Count || Places[place] is not { Living: true } s || s.Market.Seat != s.Id || FineOn(who, place) > 0 || _booths.Count(b => b.Stands && b.Keeper == who) >= Shopkeeping.ShopsAtOnce(who.Career.WorksAt(Profession.Commerce, Day))) return null;
         var b = new Booth { Id = _booths.Count, Keeper = who, Place = place }; b.Books.Place = place; _booths.Add(b); who.Touch(); return b;
     }
-    public static int RentAt(Settlement s) => 5 + s.People / 12;
+    /// <summary>Ground by the square costs a thirtieth part of what a stall there takes.</summary>
+    public static int RentAt(Settlement s) => 1 + (int)(s.Market.Turnover / Math.Max(3, s.Market.Stalls.Count) / 30);
+    /// <summary>About what somebody would want for a day at a stall here: what the readiest of them asks.</summary>
+    public int ClerkAsks(Settlement s) => (int)Math.Ceiling(Able(s).Where(p => p.Calling is not Job.Guard && Callings.Of(p.Calling) is not { Capital: > 1000 }).Select(Asks).DefaultIfEmpty(s.Market.DaysPay).Min());
     /// <summary>Hires somebody who could do with the work. False if nobody will.</summary>
     public bool HireClerk(Booth b)
     {
         if (!b.Stands || b.Clerk >= 0) return false; var s = Places[b.Place];
-        var who = Able(s).Where(p => p.Calling is not Job.Guard && !Shuns(Families[p.Family], b.Keeper) && Families[p.Family].Trip?.Who != p.Id && Callings.Of(p.Calling) is not { Capital: > 1000 } && !_booths.Exists(o => o.Clerk == p.Id)).OrderBy(p => Families[p.Family].Income + 100 * Own(p.Id, Day, 33)).FirstOrDefault();
-        if (who == null) return false; b.Clerk = who.Id; who.Doing = Doing.Work; Know(b.Keeper, who.Family); b.Keeper.Touch(); return true;
+        var who = Able(s).Where(p => p.Calling is not Job.Guard && !Shuns(Families[p.Family], b.Keeper) && Families[p.Family].Trip?.Who != p.Id && Callings.Of(p.Calling) is not { Capital: > 1000 } && !_booths.Exists(o => o.Clerk == p.Id)).OrderBy(Asks).FirstOrDefault();
+        if (who == null) return false; b.Clerk = who.Id; b.Wage = (int)Math.Ceiling(Asks(who)); who.Doing = Doing.Work; Know(b.Keeper, who.Family); b.Keeper.Touch(); return true;
     }
     public int Shelve(Booth b, Ware w, int count) { if (!b.Stands || Callings.Service(w)) return 0; int n = Math.Min(Math.Min(count, b.Keeper.Has(w)), (int)((Booth.Holds - b.Weight) / Math.Max(0.1, Callings.Weighs[(int)w]))); if (n <= 0 || !b.Keeper.Spend(w, n)) return 0; b.Books.Stock[(int)w] += n; if (b.Books.Ask[(int)w] == 0) b.Books.Ask[(int)w] = Math.Max(1, (int)Places[b.Place].Market.Price[(int)w]); return n; }
     public int Unshelve(Booth b, Ware w, int count) { int n = b.Keeper.Take(w, Math.Min(count, b.Has(w))); b.Books.Stock[(int)w] -= n; return n; }
@@ -242,8 +247,9 @@ public sealed partial class Realm
     }
     internal Deed TakeGoods(Settler who, int victim, int count, List<int> saw)
     {
-        var f = Families[Souls[victim].Family]; int best = -1; for (int w = 0; w < (int)Ware.Building; w++) if (f.Stock[w] >= 1 && who.RoomFor((Ware)w) > 0 && (best < 0 || f.Stock[w] * Callings.Worth[w] > f.Stock[best] * Callings.Worth[best])) best = w;
+        var f = Families[Souls[victim].Family]; int best = -1; for (int w = 0; w < (int)Ware.Building; w++) if (f.Stock[w] >= 1 && who.RoomFor((Ware)w) > 0 && (best < 0 || f.Stock[w] * Callings.Remembered[w] > f.Stock[best] * Callings.Remembered[best])) best = w;
         if (best < 0) return new(false, "There is nothing here worth taking, or your pack is full.", 0, 0, 0, 0); int n = who.Take((Ware)best, (int)Math.Min(count, f.Stock[best])); f.Stock[best] -= n;
+        Places[f.Place].Stolen += 0.015 * n * Places[f.Place].Market.Price[best];
         return Wronged(CrimeKind.Theft, who, victim, (long)(n * Places[f.Place].Market.Price[best]), 0, n, saw);
     }
     internal Deed TakePurse(Settler who, int victim, List<int> saw)
@@ -286,7 +292,7 @@ public sealed partial class Realm
         foreach (var b in _booths)
         {
             if (!b.Stands) continue; var s = Places[b.Place]; b.TookToday = b.Books.Took; b.Books.Took = 0; long rent = Math.Min(b.Books.Coins, RentAt(s)); b.Books.Coins -= rent; s.Treasury += rent; if (!s.Living) { CloseBooth(b); continue; }
-            if (b.Clerk < 0) continue; var p = Souls[b.Clerk]; if (!p.Alive || Families[p.Family].Place != b.Place || b.Books.Coins < Booth.Wage) { b.Clerk = -1; continue; } b.Books.Coins -= Booth.Wage; Families[p.Family].Coins += Booth.Wage; Families[p.Family].Took += Booth.Wage;
+            if (b.Clerk < 0) continue; var p = Souls[b.Clerk]; if (!p.Alive || Families[p.Family].Place != b.Place || b.Books.Coins < b.Wage) { b.Clerk = -1; continue; } b.Books.Coins -= b.Wage; Families[p.Family].Coins += b.Wage; Families[p.Family].Took += b.Wage;
         }
         foreach (var t in _tasks) if (t.State == JobState.Open) { if (Day > t.Due) GiveUp(t); else if (t.Job.Client >= 0 && Families[t.Job.Client].Gone || t.Job.Kind is TaskKind.Bring or TaskKind.Build && t.Job.Target >= 0 && Works.Find(w => w.Id == t.Job.Target) is null or { Done: true } || t.Job.Kind == TaskKind.Build && t.Job.Target < 0 && Families[t.Job.Client].Home is null or { Complete: true }) { t.State = JobState.Off; Back(t); } }
         _tasks.RemoveAll(t => t.State != JobState.Open && Day - t.Due > 5);

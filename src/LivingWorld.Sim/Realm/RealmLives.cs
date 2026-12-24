@@ -14,7 +14,8 @@ public sealed partial class Realm
             double n = Math.Min(f.Stock[w], need / Callings.Feeds[w]); f.Stock[w] -= (float)n; need -= n * Callings.Feeds[w];
         }
         double went = Math.Clamp(need / eats, 0, 1); f.Hunger += 0.12 * (went - f.Hunger);
-        for (int w = 0; w < Callings.Wares; w++) { if (w <= (int)Ware.Ale) f.Stock[w] *= (float)Callings.Lasts[w]; else if (w >= (int)Ware.Building) f.Stock[w] = 0; }
+        bool barn = f.Stock[0] > 200 && Works.Exists(w => w.Owner == f.Id && w.Plan == "barn" && w.Done);        // dry, and out of reach of mice
+        for (int w = 0; w < Callings.Wares; w++) { if (w <= (int)Ware.Ale) f.Stock[w] *= (float)(w == 0 && barn ? 0.9998 : Callings.Lasts[w]); else if (w >= (int)Ware.Building) f.Stock[w] = 0; }
         double burns = Season == 3 ? 0.75 : Season == 1 ? 0.15 : 0.35; s = Math.Min(f.Stock[(int)Ware.Log], burns); f.Stock[(int)Ware.Log] -= (float)s;
         f.Cold += 0.15 * ((1 - s / burns) - f.Cold);
         f.Income += 0.03 * (f.Took - f.Income);
@@ -130,14 +131,14 @@ public sealed partial class Realm
     double Prospect(Soul p, Family f, Settlement s, Livelihood c)
     {
         var m = s.Market; int hands = m.Hands[(int)c.Job] + (p.Calling == c.Job ? 0 : 1); bool tried = p.Skills.ContainsKey(c.Job);
-        if (c.Capital > 0 && f.Coins < c.Capital * (tried ? 0.4 : 1) && p.Calling != c.Job) return 0;
+        if (c.Capital > 0 && f.Coins < c.Capital * m.Level * (tried ? 0.4 : 1) && p.Calling != c.Job) return 0;
         double skill = tried ? p.SkillAt(c.Job) : 0.62; foreach (int k in new[] { p.Mother, p.Father }) if (!tried && k >= 0 && Souls[k].Calling == c.Job) skill = 0.85;
         if (c.Job == Job.Grocer) return m.RawTurnover * 0.16 / hands * (s.Id == m.Seat ? 1 : 0.2);
         if (c.Job == Job.Merchant) return Rounds(s) / hands * (0.7 + 0.6 * p.Nature.Restless);
         if (c.Job == Job.Farmer)
         {
             double sells = Math.Clamp((m.FoodWant * 1.35 - m.FoodMade + (p.Calling == Job.Farmer ? 7 : 0)) / 7, 0.03, 1), far = f.Fields.Count > 0 ? Map.Distance(f.Fields[0].At, s.Centre) : s.Lie.FarField;
-            return FieldsEach * Croft.Yields * 0.9 / World.DaysPerYear * Math.Min(1.1, skill + 0.15) * m.Price[0] * sells * Tired(far, 1) + 25;       // and half the year for something else
+            return Math.Max(1, m.FieldsPer) * Croft.Yields * 0.9 / World.DaysPerYear * Math.Min(1.1, skill + 0.15) * m.Price[0] * sells * Tired(far, 1) + 0.05 * m.DaysPay;       // and half the year for something else
         }
         var (_, away, plenty) = PlaceFor(s, f, c, hands); if (away > 6000) return 0;
         double hand = skill * plenty * Tired(away, c.Loads), take = 0, there = 1, make = 0;
@@ -158,7 +159,7 @@ public sealed partial class Realm
     {
         if (p.Calling == Job.Guard) return;        // until the town lets them go
         p.ThinkDay = Day + (p.Calling == Job.None ? 4 : 12 + _rng.Next(20));
-        double best = 40, spare = 40; Job first = Job.None, second = Job.None, simple = Job.None; double now = 0, plain = 30;
+        double idle = s.Market.DaysPay * 0.07, best = idle, spare = idle; Job first = Job.None, second = Job.None, simple = Job.None; double now = 0, plain = idle * 0.8;
         foreach (var c in Callings.All)
         {
             double felt = Prospect(p, f, s, c) * (0.82 + 0.36 * Own(p.Seed, (int)c.Job, 52));
@@ -184,7 +185,7 @@ public sealed partial class Realm
     double Draw(Settlement s)
     {
         var fs = s.Families.Select(i => Families[i]).Where(f => !f.Gone).ToList(); if (fs.Count == 0) return 0;
-        double hungry = fs.Average(f => f.Hunger + 0.4 * f.Short), wants = fs.Average(f => f.Wants), land = Math.Clamp((1900 - s.Lie.FarField) / 1200, 0, 1), rich = fs.Average(f => Math.Min(3, f.Coins / 6000.0));
+        double hungry = fs.Average(f => f.Hunger + 0.4 * f.Short), wants = fs.Average(f => f.Wants), land = Math.Clamp((1900 - s.Lie.FarField) / 1200, 0, 1), rich = fs.Average(f => Math.Min(3, f.Coins / (12 * s.Market.DaysPay)));
         return Math.Clamp(0.55 + 0.55 * land + 0.35 * rich - 5 * hungry - 0.5 * wants, 0, 2.2);
     }
 
@@ -192,7 +193,7 @@ public sealed partial class Realm
     void Settle(Family f)
     {
         var s = Places[f.Place]; var head = Head(f)!; if (f.Trip != null) return;
-        if (f.Home is { Complete: true } h && f.Members.Count > h.Design.Beds * 2 && f.Coins > 5000 && Architect.Larger(h.Design, NeedsOf(f), h.Pitch) is { } larger) h.Redraw(larger);
+        if (f.Home is { Complete: true } h && f.Members.Count > h.Design.Beds * 2 && f.Coins > 10 * s.Market.DaysPay && Architect.Larger(h.Design, NeedsOf(f), h.Pitch) is { } larger) h.Redraw(larger);
         if (Day - f.MovedDay < 150) return;
         // Those who walk far to their work think of living beside it.
         foreach (int i in f.Members)
@@ -211,7 +212,7 @@ public sealed partial class Realm
                 Move(f, s, there); return;
             }
         // Those who go hungry, or have nothing to do, look for somewhere better, or leave the land.
-        if (f.Hunger + 0.3 * f.Short > 0.22 || f.Income < 30 && f.Coins < 1200 && f.Fields.Count == 0)
+        if (f.Hunger + 0.3 * f.Short > 0.22 || f.Income < 0.06 * s.Market.DaysPay && f.Coins < 2.4 * s.Market.DaysPay && f.Fields.Count == 0)
         {
             var better = Places.Where(o => o.Living && o != s && Map.Distance(o.Centre, s.Centre) < 9000).Select(o => (o, d: Draw(o) - Map.Distance(o.Centre, s.Centre) / 15000)).OrderByDescending(x => x.d).FirstOrDefault();
             if (better.o != null && better.d > Draw(s) + 0.3 && _rng.Chance(0.5)) Move(f, s, better.o);
@@ -256,43 +257,17 @@ public sealed partial class Realm
         }
         if ((Day + s.Id) % 10 == 0) { Together(s); Alms(s); MarchOut(s); }
         Guard(s);
-        if (s.Parent >= 0 && s.Market.Seat != s.Id && s.People >= 70 && Day % 30 == 0)
-        {
-            var old = s.Market; var m = new Market { Id = Markets.Count, Seat = s.Id }; Markets.Add(m); Array.Copy(old.Price, m.Price, m.Price.Length); s.Market = m;
-            Tell("market", $"{s.Name} holds a market of its own.");
-        }
+        OwnMarket(s);
     }
 
     /// <summary>A full chest does nobody good: what is over goes to those who have least.</summary>
     void Alms(Settlement s)
     {
-        long over = s.Treasury - s.People * 60 - 2500; if (over <= 0 || s.Project != null) return;
-        var poor = s.Families.Select(i => Families[i]).Where(f => !f.Gone && f.Coins < 900 * Math.Max(1, Adults(f))).OrderBy(f => f.Coins).Take(12).ToList();
-        foreach (var f in poor) { long gift = Math.Min(over / poor.Count, 500); s.Treasury -= gift; f.Coins += gift; }
+        long over = s.Treasury - (long)(s.Wish * 1.2 + s.Market.Hands[(int)Job.Guard] * s.Market.DaysPay * 30 + 5 * s.Market.DaysPay); if (over <= 0 || s.Project != null) return;
+        var poor = s.Families.Select(i => Families[i]).Where(f => !f.Gone && f.Coins < 1.8 * s.Market.DaysPay * Math.Max(1, Adults(f))).OrderBy(f => f.Coins).Take(12).ToList();
+        foreach (var f in poor) { long gift = Math.Min(over / poor.Count, (long)s.Market.DaysPay); s.Treasury -= gift; f.Coins += gift; }
     }
 
-    void Together(Settlement s)
-    {
-        if (s.Project != null) return;
-        if (!s.Works.Any(w => w.Plan == "well")) { Start(s, "well", -1, new Plot(s.Centre, 0, 0)); return; }
-        var m = s.Market; if (m.Seat != s.Id) return;
-        // Whatever would do most good for its cost, once a good part of the cost is in the chest.
-        string? best = null; double most = 1; Point? where = null; double turn = 0;
-        void Think(string plan, double good) { if (s.Works.Any(w => w.Plan == plan)) return; double cost = CostOf(plan, m); if (s.Treasury < cost * 0.45) return; if (good / cost > most) { most = good / cost; best = plan; } }
-        if (s.Dread > 0.15 && s.People > 45) Think("watchtower", s.Dread * s.People * 350);
-        if (s.Dread > 0.3 && s.People > 60 && s.Treasury > 800 && (s.Wall == null || s.Wall.Whole && Day - s.Wall.Works.Begun > 5 * World.DaysPerYear && s.Streets.Built.Count > s.Wall.Inside * 1.6) && Enclose(s)) return;
-        double sales = m.Sold.Select((q, w) => q * m.Price[w]).Sum();
-        Think("market_hall", sales * 5); Think("chapel", (m.Sold[(int)Ware.Blessing] + m.Unmet[(int)Ware.Blessing]) * m.Price[(int)Ware.Blessing] * 180);
-        foreach (var (c, times) in _waded.OrderByDescending(x => x.Value).Take(1))
-        {
-            var at = Land.Middle(c); double cost = CostOf("bridge", m); if (times < 20 || Works.Any(w => w.Plan == "bridge" && Map.Distance(w.Place.At, at) < 500)) { if (times >= 20) _waded.Remove(c); continue; }
-            if (Map.Distance(at, s.Centre) > 6000 || s.Treasury < cost * 0.45 || times * 500 / cost < most) continue;
-            best = "bridge"; most = times * 500 / cost; where = at; turn = BridgeTurn(c);
-        }
-        if (best == null) return;
-        if (best == "bridge") { Start(s, best, -1, new Plot(where!.Value, turn, 0)); _waded.Remove(Land.At(where.Value)); return; }
-        Build(s, best, -1, null);
-    }
     static double CostOf(string plan, Market m) { var p = Structure.Plans[plan]; return p.Planks * m.Price[(int)Ware.Plank] + p.Stone * m.Price[(int)Ware.Stone] + p.Days * m.Price[(int)Ware.Building]; }
 
     /// <summary>Finds ground for a building and starts it. False if there is none.</summary>

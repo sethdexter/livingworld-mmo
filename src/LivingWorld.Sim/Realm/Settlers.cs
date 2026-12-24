@@ -16,6 +16,8 @@ public sealed class Soul
     /// <summary>What they mostly do, and what they turn to when there is none of that to be done.</summary>
     public Job Calling, Spare;
     public int SinceDay, ThinkDay;
+    /// <summary>What a guard has been promised for a day.</summary>
+    public long Pay;
     /// <summary>How good they are at each thing they have tried, by job.</summary>
     internal readonly Dictionary<Job, float> Skills = new();
     public double Health = 1;
@@ -44,6 +46,8 @@ public sealed class Family
     public double Hunger, Short, Cold;
     /// <summary>What came in lately, in coins a day, and what they have done without.</summary>
     public double Income, Wants;
+    /// <summary>How much land they brought in at the last harvest, and whether some of it was left standing.</summary>
+    internal double Reached; internal bool Stretched;
     internal long Took; internal int MovedDay, HouseThink;
     public Journey? Trip;
     /// <summary>The stretch of road one of them was on today, and the way they came if they are new here.</summary>
@@ -88,14 +92,35 @@ public sealed class Journey
 public sealed class Market
 {
     public int Id, Seat;            // the settlement it is held in
-    public readonly double[] Price = Callings.Worth.Select(w => (double)w).ToArray();
+    public readonly double[] Price = Callings.Remembered.Select(w => (double)w).ToArray();
+    /// <summary>What a day's work has lately brought here, clear of what it used up.</summary>
+    public double DaysPay = Remembered;
+    internal const double Remembered = 500;
+    /// <summary>What each thing costs to make: the day that goes into it, at what a day is worth here, and what it is made from.</summary>
+    public readonly double[] Worth = Callings.Remembered.Select(w => (double)w).ToArray();
+    internal void Appraise()
+    {
+        for (int turn = 0; turn < 3; turn++)
+            for (int w = 0; w < Callings.Wares; w++)
+            {
+                double least = double.MaxValue;
+                foreach (var c in Callings.Makers[w])
+                {
+                    double stuff = 0, all = 0; foreach (var (t, n) in c.Takes) stuff += n * Math.Min(Worth[(int)t], Price[(int)t] * 1.5); foreach (var (t, n) in c.Makes) all += n * Price[(int)t];
+                    if (all > 0) least = Math.Min(least, (DaysPay / 0.85 + stuff) * Price[w] / all);
+                }
+                if (least < double.MaxValue) Worth[w] += 0.3 * (least - Worth[w]);
+            }
+    }
+    internal double WorkedToday, Turnover, FieldsPer = 3; internal readonly double[] UsedToday = new double[Callings.Wares];
     /// <summary>Lately, by the day: sold, wanted and not to be had, made, and all that is wanted, down to what the makers need for it.</summary>
     public readonly double[] Sold = new double[Callings.Wares], Unmet = new double[Callings.Wares], Made = new double[Callings.Wares], Want = new double[Callings.Wares];
     internal readonly double[] SoldToday = new double[Callings.Wares], PaidToday = new double[Callings.Wares], UnmetToday = new double[Callings.Wares], MadeToday = new double[Callings.Wares];
     internal readonly double[] OnSale = new double[Callings.Wares];
     public double FoodWant, FoodMade, RawTurnover;
-    /// <summary>What coin buys here, against what things were first thought to be worth: under one where it is scarce. And what a day's plain food costs.</summary>
-    public double Level = 1, Plain = 60;
+    /// <summary>What a day's work brings here against what it did where the first settlers come from. And what a day's plain food costs.</summary>
+    public double Level => DaysPay / Remembered;
+    public double Plain = 60;
     public readonly int[] Hands = new int[Enum.GetValues<Job>().Length];     // how many follow each calling
     internal double FieldsGive;
     /// <summary>Who is selling today, for whoever draws the stalls.</summary>
@@ -114,6 +139,8 @@ public sealed class Settlement
     public long Treasury;
     /// <summary>How afraid people are of trolls here, 0 to 1. It fades when nothing happens.</summary>
     public double Dread;
+    /// <summary>What thieves have been taking, by the day, in coin; what the place would like to have in its chest; and the part of every sale that goes there.</summary>
+    internal double Stolen, Wish; public double Dues;
     public Rampart? Wall;
     public int People;
     internal Lie Lie = new();

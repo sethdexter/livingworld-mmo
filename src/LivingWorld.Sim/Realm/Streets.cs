@@ -43,7 +43,12 @@ public sealed class Streets
     }
 
     IReadOnlyList<(Point A, Point B)> _wall = Array.Empty<(Point, Point)>();
-    void Stakes(Point a, Point b) { double d = Map.Distance(a, b); for (double at = 0; at <= d; at += 0.5) if (_field.At(Map.Between(a, b, at / Math.Max(d, 0.01))) is >= 0 and var c) _solid[c] = true; }
+    /// <summary>A little broader than the timber, so that no straight step slips between two cells of a slanting wall.</summary>
+    void Stakes(Point a, Point b)
+    {
+        double d = Math.Max(Map.Distance(a, b), 0.01), x = -(b.Y - a.Y) / d * 0.7, y = (b.X - a.X) / d * 0.7;
+        for (int side = -1; side <= 1; side++) for (double at = 0; at <= d; at += 0.5) { var p = Map.Between(a, b, at / d); if (_field.At(new(p.X + x * side, p.Y + y * side)) is >= 0 and var c) _solid[c] = true; }
+    }
     /// <summary>From now on there is a wall to go round, in place of any other.</summary>
     internal void Enclose(IReadOnlyList<(Point A, Point B)> wall) { _wall = wall; Spread(Math.Max(_half, (int)(wall.Max(r => Map.Distance(r.A, Centre)) / 2) * 2 + 40)); }
 
@@ -215,7 +220,13 @@ public sealed class Streets
                     way = null; if (_field.Way(ca, cb) is { } cells) _field.Ease(cells, way = new());
                     _known[(ca, cb)] = way;
                 }
-                if (way != null) for (int i = 1; i < way.Count - 1; i++) path.Add(way[i]);
+                if (way is { Count: > 1 })
+                {
+                    // The first and last steps are the middles of cells: left out, unless that would cut a corner.
+                    if (_field.Straight(a, way[1]) < 0) path.Add(way[0]);
+                    for (int i = 1; i < way.Count - 1; i++) path.Add(way[i]);
+                    if (_field.Straight(way[^2], b) < 0) path.Add(way[^1]);
+                }
             }
         }
         if (b != to) path.Add(b);

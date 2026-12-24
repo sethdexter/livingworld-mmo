@@ -12,7 +12,7 @@ public enum Haunt { Home, Fields, Pasture, Garden, Water, Woods, Quarry, Mine, C
 
 /// <param name="Loads">How many times a day they carry something home. The more, the more a long walk costs them.</param>
 /// <param name="Makes">What a skilled hand makes in a full day, and <paramref name="Takes"/> what that uses up.</param>
-/// <param name="Capital">What somebody has to have by them before they can start.</param>
+/// <param name="Capital">What the tools and the first stuff cost to begin with, as prices were where the settlers come from.</param>
 /// <param name="Bench">The piece of furniture that shows it in their house.</param>
 public sealed record Livelihood(Job Job, string Name, Haunt Site, double Loads, (Ware W, double N)[] Makes, (Ware W, double N)[] Takes, long Capital = 0, string? Bench = null)
 {
@@ -66,8 +66,8 @@ public static class Callings
     /// <summary>The callings that make a thing.</summary>
     public static readonly Livelihood[][] Makers = Enum.GetValues<Ware>().Select(w => All.Where(c => c.Makes.Any(m => m.W == w)).ToArray()).ToArray();
 
-    /// <summary>About what a thing costs in labour and stuff: the first price anybody thinks of. After that it is what people will pay.</summary>
-    public static readonly int[] Worth =
+    /// <summary>What the first settlers remember things going for where they come from. Each market soon makes up its own mind: see <see cref="Market.Worth"/>.</summary>
+    public static readonly int[] Remembered =
     {
         62, 74, 78, 52, 62, 125, 80, 32, 95, 85, 70, 85, 105, 330, 65, 430, 65, 270, 610,
         95, 220, 400, 32, 50, 90, 1000, 550, 140, 55, 60, 45, 160
@@ -75,7 +75,7 @@ public static class Callings
     /// <summary>How many days one grown person lives on one of it.</summary>
     public static readonly double[] Feeds = Of32(new[] { 0.85, 0.9, 1, 0.75, 1, 1.4, 1.2 });
     /// <summary>What is left of it a day later.</summary>
-    public static readonly double[] Lasts = Of32(new[] { 0.9995, 0.998, 0.8, 0.94, 0.85, 0.93, 0.996, 0.99 }, 1);
+    public static readonly double[] Lasts = Of32(new[] { 0.9988, 0.998, 0.8, 0.94, 0.85, 0.93, 0.996, 0.99 }, 1);
     /// <summary>Kilograms, for whoever carries it.</summary>
     public static readonly double[] Weighs = Of32(new[] { 1.0, 1, 1, 1.5, 1, 1, 0.6, 1.5, 30, 12, 40, 15, 8, 3, 3, 120, 2, 3, 2, 6, 4, 1.5, 1, 0.3, 0.5, 40 });
     static double[] Of32(double[] some, double rest = 0) => Enumerable.Range(0, Wares).Select(i => i < some.Length ? some[i] : rest).ToArray();

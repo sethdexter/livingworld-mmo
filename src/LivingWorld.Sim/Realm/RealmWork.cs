@@ -48,7 +48,7 @@ public sealed partial class Realm
             Haunt.Garden => (HomeOf(f), 60, Season == 3 ? 0.25 : Season == 0 ? 0.8 : 1.25),
             Haunt.Pasture => (lie.At[h], lie.Far[h], Share(lie.Herders)),
             Haunt.Water => (lie.At[h], lie.Far[h], Share(lie.Fishers)),
-            Haunt.Woods => (lie.At[h], lie.Far[h], c.Job == Job.Hunter ? Share(lie.Hunters) : 1),
+            Haunt.Woods => (lie.At[h], lie.Far[h], c.Job switch { Job.Hunter => Share(lie.Hunters), Job.Forager => Share(lie.Foragers * 1.5), _ => 1 }),
             Haunt.Mine => (lie.At[h], lie.Far[h], lie.Ore == null ? 0 : 1),
             _ => (lie.At[h], lie.Far[h], 1)
         };
@@ -113,7 +113,7 @@ public sealed partial class Realm
             lie.At[(int)Haunt.Woods] = Land.Middle(c); lie.Far[(int)Haunt.Woods] = Map.Distance(Land.Middle(c), s.Centre);
         }
         double far = s.Lie.Far[(int)Haunt.Woods], got = Land.Fell(c, most * Hand(p, f, Job.Woodcutter, true) * Tired(far, 5));
-        f.Stock[(int)Ware.Log] += (float)got; s.Market.MadeToday[(int)Ware.Log] += got; WearTool(f);
+        f.Stock[(int)Ware.Log] += (float)got; s.Market.MadeToday[(int)Ware.Log] += got; s.Market.WorkedToday++; WearTool(f);
         p.Doing = Doing.CutWood; p.Acting = Job.Woodcutter; p.AtHome = false; p.At = Near(Land.Middle(c), 14, p.Seed + Day); Learn(p, Job.Woodcutter);
         return got > 0.2;
     }
@@ -145,7 +145,8 @@ public sealed partial class Realm
         if (done < 0.1) return false;
         if (job == Job.Woodcutter) return Fell(p, f, s, first.N);
         if (job == Job.Miner) { double dug = Math.Min(done * first.N, s.Lie.Ore!.Left); s.Lie.Ore.Left -= dug; if (s.Lie.Ore.Left <= 0) { Tell("mine", $"The mine by {s.Name} is worked out."); Survey(s); } }
-        if (!service) foreach (var (w, n) in c.Takes) f.Stock[(int)w] -= (float)(n * done);
+        foreach (var (w, n) in c.Takes) { if (!service) f.Stock[(int)w] -= (float)(n * done); m.UsedToday[(int)w] += n * done; }
+        m.WorkedToday++;
         foreach (var (w, n) in c.Makes) { f.Stock[(int)w] += (float)(n * done); m.MadeToday[(int)w] += n * done; }
         if (Tooled(c)) WearTool(f);
         p.Doing = Doing.Work; p.Acting = job; p.AtHome = far < 1; Learn(p, job);
@@ -156,7 +157,6 @@ public sealed partial class Realm
 
     // ---- the fields ----
 
-    const int FieldsEach = 3;
     bool Farm(Soul p, Family f, Settlement s)
     {
         int farmers = f.Members.Count(i => Souls[i].Calling == Job.Farmer); double done = Hand(p, f, Job.Farmer, true); Croft? on = null;
@@ -164,7 +164,7 @@ public sealed partial class Realm
         {
             foreach (var x in f.Fields) if (x.Sown < 1) { on = x; break; }
             // All of it sown and time to spare: they take a field further out, or break new ground.
-            if (on == null && DayOfYear < 26 && f.Fields.Sum(x => x.Size) < FieldsEach * farmers - 0.15) { foreach (var x in f.Fields) if (Widen(x, 0.4)) { on = x; break; } on ??= Clear(f, s); done *= 0.3; }
+            if (on == null && DayOfYear < 27 && MoreLand(f, s)) { foreach (var x in f.Fields) if (Widen(x, 0.4)) { on = x; break; } on ??= Clear(f, s); done *= 0.3; }
             if (on == null) return false;
             on.Sown = Math.Min(1, on.Sown + done * Tired(Map.Distance(on.At, s.Centre), 1) / (Croft.SowDays * on.Size));
         }
@@ -183,9 +183,24 @@ public sealed partial class Realm
             on.Reaped += part; f.Stock[(int)Ware.Grain] += (float)grain; s.Market.MadeToday[(int)Ware.Grain] += grain;
         }
         else return false;
-        WearTool(f); Learn(p, Job.Farmer);
+        s.Market.WorkedToday++; WearTool(f); Learn(p, Job.Farmer);
         p.Doing = Doing.Work; p.Acting = Job.Farmer; p.AtHome = false; p.At = Near(on.At, Math.Min(14, 9 * Math.Sqrt(on.Size)), p.Id + Day);
         return true;
+    }
+    /// <summary>Whether they want more land than they have sown: last year they brought all of it in with days to spare, the barn is not still full, and people are asking for what grows.</summary>
+    bool MoreLand(Family f, Settlement s)
+    {
+        double has = f.Fields.Sum(x => x.Size), eats = Eats(f); var m = s.Market;
+        if (f.Stretched && has >= f.Reached) return false;          // more than they could bring in
+        if (f.Reached > 0 && has >= f.Reached * 1.35 + 0.5) return false;          // nobody trusts themselves with twice as much at once
+        return has * Croft.Yields * 0.8 * Callings.Feeds[0] < eats * World.DaysPerYear || m.FoodMade < m.FoodWant * 1.4 && f.Stock[0] * Callings.Feeds[0] < eats * 200;
+    }
+    /// <summary>Winter comes, and they look at what they got in and what was left standing.</summary>
+    void LookBack(Family f)
+    {
+        if (f.Fields.Count == 0) { f.Reached = 0; f.Stretched = false; return; }
+        f.Reached = f.Fields.Sum(x => x.Size * x.Reaped); f.Stretched = f.Fields.Exists(x => x.Sown > 0.3 && x.Reaped < 0.97);
+        int farmers = f.Members.Count(i => Souls[i].Calling == Job.Farmer); if (farmers > 0) { var m = Places[f.Place].Market; m.FieldsPer += 0.1 * (f.Reached / farmers - m.FieldsPer); }
     }
     double YieldOf(Croft x) => Croft.Yields * x.Size * x.Soil * x.Care * Math.Clamp(Weather + 0.25 * (Own((int)(x.At.X / 1500), (int)(x.At.Y / 1500), Year) - 0.5), 0.4, 1.4);
 
@@ -212,7 +227,7 @@ public sealed partial class Realm
     Needs NeedsOf(Family f)
     {
         var head = Head(f)!; int adults = Adults(f);
-        long purse = (long)(Math.Max(0, f.Coins - 2000) * 0.8) + 9000 + 4500 * Math.Min(3, adults);      // coin, and what their own hands are worth
+        long purse = (long)(Math.Max(0, f.Coins - 4 * Places[f.Place].Market.DaysPay) * 0.8 / Places[f.Place].Market.Level) + 9000 + 4500 * Math.Min(3, adults);      // coin, and what their own hands are worth
         return new Needs(head.Seed, f.Members.Count, f.Members.Select(i => Souls[i].Calling).FirstOrDefault(j => Callings.Of(j)?.Bench != null), purse);
     }
 
@@ -223,7 +238,7 @@ public sealed partial class Realm
         f.HouseThink = Day + 4;
         if (s.Vacant.Count > 0)
         {
-            var old = s.Vacant.OrderBy(h => Math.Abs(h.Design.Beds * 2 - f.Members.Count)).First(); long price = Math.Min(f.Coins / 2, (long)(Architect.Cost(old.Design) * 0.25));
+            var old = s.Vacant.OrderBy(h => Math.Abs(h.Design.Beds * 2 - f.Members.Count)).First(); long price = Math.Min(f.Coins / 2, (long)(Architect.Cost(old.Design) * 0.25 * s.Market.Level));
             s.Vacant.Remove(old); f.Coins -= price; s.Treasury += price; f.Home = old; old.Household = f.Id; f.LodgesWith = -1; return true;
         }
         var needs = NeedsOf(f); var known = new List<Point>();
