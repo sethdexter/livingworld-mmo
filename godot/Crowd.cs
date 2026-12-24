@@ -324,8 +324,8 @@ public partial class Crowd : Node3D
                 // The feet keep step with the ground: so many metres to a turn of the stride, for legs of this length.
                 // Those in a hurry run, as do those called to a fight. When the hours fly by and people cover the
                 // ground faster than legs can go, the legs go as fast as they can and the rest is the hurry of time.
-                double span = w.Stop - w.Start, gone = span > 0 ? (part - w.Start) / span : 0;
-                double metres = w.Metres0 + (w.Metres1 - w.Metres0) * gone, speed = span > 0 ? (w.Metres1 - w.Metres0) / (span * hourSeconds) : 0;
+                // People stop on the way when they please, so how far they have got and how fast they go is theirs to say.
+                double metres = w.Gone(part, out _), speed = w.Speed / hourSeconds;
                 var (gait, stride, most) = held != 0 ? (Clip.Carry, PorterStride, 0.9) : troll ? (Clip.Walk, TrollStride, 1.0) : (Clip.Walk, WalkStride, WalkTurns);
                 if (!troll && (w.Fights || speed > stride * size * most)) (gait, stride, most) = (Clip.Run, RunStride, RunTurns);
                 stride *= size;

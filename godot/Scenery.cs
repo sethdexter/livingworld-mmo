@@ -405,11 +405,20 @@ public partial class Scenery : Node3D
 
     // ---- the edge of the built-up town, which moves as houses are added ----
 
-    int _houseCount = -1;
+    int _houseCount = -1, _wornAt = int.MinValue;
+    ImageTexture? _worn;
 
     /// <summary>Paints trodden earth and gardens as far out as the houses reach.</summary>
     public void UpdateHouses(Frame f)
     {
+        if (f.Ground.Length == Tread.Wide * Tread.Deep && f.GroundVersion != _wornAt)
+        {
+            // Where feet have worn the grass away. Nobody laid these paths out: they are wherever people chose to walk.
+            _wornAt = f.GroundVersion;
+            var image = Image.CreateFromData(Tread.Wide, Tread.Deep, false, Image.Format.R8, f.Ground);
+            if (_worn == null) _ground.SetShaderParameter("worn", _worn = ImageTexture.CreateFromImage(image)); else _worn.Update(image);
+            _ground.SetShaderParameter("worn_box", new Vector4(Tread.West, Tread.North, Tread.Wide * Tread.Cell, Tread.Deep * Tread.Cell));
+        }
         if (f.HouseStages.Length == _houseCount) return;
         _houseCount = f.HouseStages.Length;
         int last = Math.Min(TownPlan.Plots.Length - 1, _houseCount + TownPlan.InnPlots);

@@ -8,6 +8,10 @@ uniform float town_radius = 700.0;
 // green how far from the edge of the square, each from five metres inside (0) to thirty-five outside (1).
 uniform sampler2D town_map : filter_linear, repeat_disable;
 uniform float town_map_span = 1680.0;
+// Where feet have worn the grass down, from the simulation: 0 is grass and 1 bare earth. The box is its west and
+// south edges and how far it reaches east and north. Nothing is worn until the last number is set.
+uniform sampler2D worn : filter_linear, repeat_disable;
+uniform vec4 worn_box = vec4(0.0);
 uniform float season = 0.0;
 uniform vec4 roads[16];
 uniform float road_width[16];
@@ -89,8 +93,12 @@ void fragment() {
 	col = mix(col, ground, town * (1.0 - smoothstep(26.0, 34.0, lane + (n2 - 0.5) * 8.0)));
 
 	float road = 0.0;
-	// Streets where there are houses yet; beyond them, the lanes to come are only paths worn in the grass.
-	road = max(road, (1.0 - smoothstep(-0.8, 1.6, lane + n3 * 0.8 + (n2 - 0.5) * 1.5)) * mix(0.45, 1.0, town));
+	// No street is laid out. The paths are where people have walked: the more feet, the barer the earth.
+	if (worn_box.z > 0.0) {
+		vec2 worn_uv = (p + vec2(noise(p * 0.35) - 0.5, noise(p * 0.35 + 5.0) - 0.5) * 3.0 - worn_box.xy) / worn_box.zw;
+		float trodden = (all(greaterThan(worn_uv, vec2(0.0))) && all(lessThan(worn_uv, vec2(1.0)))) ? texture(worn, worn_uv).r : 0.0;
+		road = max(road, smoothstep(0.1, 0.5, trodden + (n3 - 0.5) * 0.12));
+	} else road = max(road, (1.0 - smoothstep(-0.8, 1.6, lane + n3 * 0.8 + (n2 - 0.5) * 1.5)) * mix(0.45, 1.0, town));
 	for (int i = 0; i < road_count; i++)
 		road = max(road, 1.0 - smoothstep(road_width[i], road_width[i] + 2.2, seg(p, roads[i].xy, roads[i].zw) + n3 * 1.2 + (n2 - 0.5) * 3.0));
 	vec3 mud = mix(vec3(0.29, 0.24, 0.19), vec3(0.38, 0.31, 0.24), n2) * (0.88 + 0.24 * noise(p * 1.4));
