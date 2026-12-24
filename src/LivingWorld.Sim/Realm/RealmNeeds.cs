@@ -136,6 +136,8 @@ public sealed partial class Realm
         double need = Math.Max(f.Hunger, 0.5 * f.Short); if (!_rng.Chance(need * (1.1 - p.Nature.Careful))) return;
         Family? from = null; double most = 6;
         for (int i = 0; i < 4; i++) { var o = Families[s.Families[_rng.Next(s.Families.Count)]]; if (o == f || o.Gone) continue; double has = Larder(o) / Eats(o); if (has > most) { most = has; from = o; } }
+        // What lies out on somebody's land is nearer to hand than a larder with a door to it.
+        if (_holdings.Count > 0 && _holdings.Find(h => h.Place == s.Id && Larder(h.Books) > eats * 3) is { } heap && (from == null || !_rng.Chance(0.4))) { StealsFrom(heap, f, p, s, eats); return; }
         if (from == null) return;
         int w = 0; for (int k = 1; k <= (int)Ware.Cheese; k++) if (from.Stock[k] * Callings.Feeds[k] > from.Stock[w] * Callings.Feeds[w]) w = k;
         float n = (float)Math.Min(from.Stock[w] * 0.3, eats * 3 / Callings.Feeds[w]); int guards = s.Market.Hands[(int)Job.Guard]; s.Stolen += 0.015 * n * s.Market.Price[w];

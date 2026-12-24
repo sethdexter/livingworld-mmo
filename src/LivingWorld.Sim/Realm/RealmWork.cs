@@ -50,7 +50,7 @@ public sealed partial class Realm
         return c.Site switch
         {
             Haunt.Home or Haunt.Round => (HomeOf(f), 0, 1),
-            Haunt.Garden => (HomeOf(f), 60, Season == 3 ? 0.25 : Season == 0 ? 0.8 : 1.25),
+            Haunt.Garden => f.Garden is { } g ? (g.At, Map.Distance(HomeOf(f), g.At), GardenGives(f)) : (HomeOf(f), 60, f.NoGround >= 0 && Day - f.NoGround < 25 ? 0 : GardenGives(f)),
             Haunt.Mine => (lie.At[h], lie.Far[h], lie.Ore == null ? 0 : 1),
             Haunt.Quarry => (lie.At[h], lie.Far[h], lie.Rock == null ? 0 : 1),
             _ => (lie.At[h], lie.Far[h], 1)
@@ -152,6 +152,7 @@ public sealed partial class Realm
         if (job == Job.Farmer) return Farm(p, f, s);
         if (job == Job.Merchant) return Peddle(p, f, s);
         if (job == Job.Herder) return Minding(p, f, s);
+        if (job == Job.Gardener) return Tends(p, f, s);
         if (job == Job.Grocer) { p.Doing = Doing.Work; p.Acting = job; p.At = HomeOf(f); Learn(p, job); return true; }
         var first = c.Makes[0]; bool service = Callings.Service(first.W);
         if (!service && f.Stock[(int)first.W] > first.N * 6) return false;          // the shelves are full
@@ -171,7 +172,7 @@ public sealed partial class Realm
         foreach (var (w, n) in c.Makes) { f.Stock[(int)w] += (float)(n * done); m.MadeToday[(int)w] += n * done; }
         if (Tooled(c)) WearTool(f);
         p.Doing = Doing.Work; p.Acting = job; p.AtHome = far < 1; Learn(p, job);
-        p.At = far < 1 ? at : c.Site == Haunt.Garden ? Near(HomeOf(f), 12, p.Id) : Near(at, c.Site == Haunt.Pasture ? 120 : c.Site == Haunt.Woods ? 60 : 16, p.Seed + Day / 3);
+        p.At = far < 1 ? at : Near(at, c.Site == Haunt.Pasture ? 120 : c.Site == Haunt.Woods ? 60 : 16, p.Seed + Day / 3);
         return true;
     }
     bool Mill(Family f) => Works.Any(w => w.Owner == f.Id && w.Plan == "windmill" && w.Done);
@@ -193,7 +194,7 @@ public sealed partial class Realm
                 if (on == null && DayOfYear < 27 && MoreLand(f, s)) { on = Clear(f, s); if (on is { Heart: >= 1 }) left *= 0.8; }
                 if (on == null) break;
                 if (on.Rough > 0 && (left = Grub(on, left, f)) <= 0.05) { last = on; break; }
-                double pace = Shared(on) * Tired(Map.Distance(on.At, s.Centre), 1) / (Croft.SowDays * on.Size), part = Seeds(f, on, Math.Min(1 - on.Sown, left * pace)); if (part < 1e-4) break; on.Sown = Math.Min(1, on.Sown + part + 1e-9); left -= part / pace;
+                double team = Yoked(on.In, f, left), pace = PloughPace(team) * Tired(Map.Distance(on.At, s.Centre), 1) / (Croft.SowDays * on.Size), part = Seeds(f, on, Math.Min(1 - on.Sown, left * pace)); if (part < 1e-4) break; Drew(on.In, f, p.Id, team * part / pace); on.Sown = Math.Min(1, on.Sown + part + 1e-9); left -= part / pace;
             }
             else if (Season == 1)
             {

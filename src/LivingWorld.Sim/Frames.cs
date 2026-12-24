@@ -107,6 +107,8 @@ public sealed class Frame
     public Camp[] Camps = Array.Empty<Camp>();
     /// <summary>Beasts: those out at grass, and the few each family keeps about the house. The same array until it changes, which is once a day at most.</summary>
     public Herd[] Herds = Array.Empty<Herd>();
+    /// <summary>The kitchen gardens. The same array until something in one changes.</summary>
+    public Bed[] Beds = Array.Empty<Bed>();
     /// <summary>Fights in this hour. Whoever is in one has <see cref="Walker.Fights"/> set.</summary>
     public Fight[] Fights = Array.Empty<Fight>();
     /// <summary>What each <see cref="Ware"/> goes for in the largest market.</summary>

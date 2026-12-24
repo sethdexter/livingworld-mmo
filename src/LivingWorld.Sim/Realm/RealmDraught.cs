@@ -4,6 +4,8 @@ public sealed partial class Family
 {
     /// <summary>Beasts broken to the yoke. They draw the plough and the cart, and give neither milk nor young.</summary>
     public int Oxen;
+    /// <summary>How much of a day their oxen have been at work today, all of them counted together, and whose plough they went before last.</summary>
+    internal double Drawn; internal int Drove = -1;
 }
 
 public sealed partial class Settlement
@@ -31,14 +33,43 @@ public sealed partial class Realm
         for (int i = 0; i < x.Strips.Count; i++) { int f = x.Strips[i].Family; if (f < 0) { if (x.Strips[i].Holder is { } h && x.Strips.Find(q => q.Holder == h) == x.Strips[i]) all += Strong(h.Books); continue; } bool seen = false; for (int k = 0; k < i && !seen; k++) seen = x.Strips[k].Family == f; if (seen) continue; all += Strong(Families[f]); among |= with?.Id == f; }
         return among ? all : all + Strong(with!);
     }
+    /// <summary>
+    /// The oxen one ploughman here can put before the plough for so much of the day. A family's own go before its own plough first. The rest are shared out
+    /// among as many as have lately ploughed here in a day, and one that has been at work since dawn is not to be had at noon.
+    /// </summary>
+    double Yoked(Common x, Family f, double days, double lent = 0)
+    {
+        if (days <= 0) return 0; double own = Math.Max(0, Strong(f) - f.Drawn), all = own + lent, fair = (Pulls(x, f) + lent) / Math.Max(1, x.Ploughs); foreach (var g in Teams(x)) if (g != f && f.Id >= 0) all += Math.Max(0, Strong(g) - g.Drawn);
+        return Math.Min(FullTeam, Math.Min(all / days, Math.Max(own / days, fair)));
+    }
+    /// <summary>They have been at the plough: a family's own first, and the others' for what those could not do.</summary>
+    void Drew(Common x, Family f, int who, double oxDays)
+    {
+        x.Today.Add(who); foreach (var g in Teams(x).OrderBy(g => g != f)) { if (oxDays <= 1e-6 || f.Id < 0 && g != f) break; double n = Math.Min(oxDays, Math.Max(0, Strong(g) - g.Drawn)); if (n <= 0) continue; g.Drawn += n; g.Drove = who; oxDays -= n; }
+    }
+    /// <summary>Those who have strips in a field and oxen to plough it with.</summary>
+    IEnumerable<Family> Teams(Common x)
+    {
+        for (int i = 0; i < x.Strips.Count; i++)
+        {
+            var q = x.Strips[i]; if (q.Free) continue; bool seen = false; for (int k = 0; k < i && !seen; k++) seen = !x.Strips[k].Free && x.Strips[k].Family == q.Family && x.Strips[k].Holder == q.Holder; if (seen) continue;
+            var f = q.Holder?.Books ?? Families[q.Family]; if (f.Oxen > 0) yield return f;
+        }
+    }
+    /// <summary>How many days' work a family's oxen have done at the plough today.</summary>
+    public double OxDays(Family f) => f.Drawn;
+    void Outspan()
+    {
+        foreach (var f in Families) { f.Drawn = 0; f.Drove = -1; } foreach (var c in Commons) if (c.Today.Count > 0) { c.Ploughs += 0.4 * (c.Today.Count - c.Ploughs); c.Today.Clear(); }
+        // What was lent to a played person this morning, or went before their own plough, is not there for others.
+        foreach (var h in _holdings) { h.Word = ""; h.Books.Drawn = h.Keeper.WorkedOn == Day ? Strong(h.Books) * h.Keeper.Worked : 0; h.Books.Drove = -1; if (h.LentOn == Day) foreach (int i in h.Lenders) Families[i].Drawn = Strong(Families[i]); }
+    }
     static double PloughPace(double oxen) => BySpade + EachOx * Math.Min(FullTeam, oxen);
-    /// <summary>How quick ploughing goes here, for everybody who shares the team.</summary>
-    double Shared(Croft x) => PloughPace(Pulls(x.In));
 
     /// <summary>What one more ox would be worth to a family in a year, in coins: the days it would save them at the plough, and the loads it would draw.</summary>
     double WorthOfAnOx(Family f, Market m)
     {
-        double days = 0; foreach (var x in f.Fields) { double has = Pulls(x.In); days += Croft.SowDays * x.Size * (1 / PloughPace(has) - 1 / PloughPace(has + 1)); }
+        double days = 0; foreach (var x in f.Fields) { double fair = Pulls(x.In) / Math.Max(1, x.In.Ploughs), own = Strong(f); days += Croft.SowDays * x.Size * (1 / PloughPace(Math.Max(own, fair)) - 1 / PloughPace(Math.Max(own + 1, fair + 1 / Math.Max(1, x.In.Ploughs)))); }
         double worth = days * m.DaysPay; if (f.Oxen == 0 && f.HasCart && f.Members.Exists(i => Souls[i].Calling == Job.Merchant)) worth += 20 * m.DaysPay; return worth;
     }
     /// <summary>They break in a beast of their own, or buy one for it, when it would save more than it would have brought. And they turn out one that has no work.</summary>

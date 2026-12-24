@@ -126,9 +126,18 @@ internal sealed class Grid
     /// <summary>What it costs to walk straight between two spots, or -1 if something is in the way.</summary>
     public double Straight(Point a, Point b)
     {
-        double d = Map.Distance(a, b), sum = 0; int n = Math.Max(1, (int)(d / Size * 1.7));
-        for (int i = 0; i <= n; i++) { int c = At(Map.Between(a, b, i / (double)n)); if (c < 0 || Cost[c] == 0) return -1; sum += Cost[c]; }
-        return sum / (n + 1) * d / Size;
+        // From one cell's edge to the next, so that no corner is passed over.
+        double ax = (a.X - X0) / Size, ay = (a.Y - Y0) / Size, dx = (b.X - a.X) / Size, dy = (b.Y - a.Y) / Size, sum = 0, at = 0;
+        int x = (int)Math.Floor(ax), y = (int)Math.Floor(ay), sx = Math.Sign(dx), sy = Math.Sign(dy);
+        double stepX = sx == 0 ? double.MaxValue : 1 / Math.Abs(dx), stepY = sy == 0 ? double.MaxValue : 1 / Math.Abs(dy);
+        double nextX = sx == 0 ? double.MaxValue : (sx > 0 ? x + 1 - ax : ax - x) * stepX, nextY = sy == 0 ? double.MaxValue : (sy > 0 ? y + 1 - ay : ay - y) * stepY;
+        while (true)
+        {
+            if (x < 0 || y < 0 || x >= W || y >= H || Cost[y * W + x] == 0) return -1;
+            double to = Math.Min(1, Math.Min(nextX, nextY)); sum += Cost[y * W + x] * (to - at); at = to;
+            if (to >= 1) return sum * Map.Distance(a, b) / Size;
+            if (nextX < nextY) { x += sx; nextX += stepX; } else { y += sy; nextY += stepY; }
+        }
     }
 
     /// <summary>Cuts the corners off a way made of cells wherever going straight is no harder.</summary>

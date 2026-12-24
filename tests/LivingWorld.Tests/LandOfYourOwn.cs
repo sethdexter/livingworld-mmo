@@ -89,7 +89,8 @@ public class LandOfYourOwn
     public void LandLeftLyingIsLostAndNoMoreIsGivenThanCanBePloughed()
     {
         var r = Grown(5); Season(r, 1); var s = Largest(r); var who = r.Settle(1_000_000); int n = 0; string? no = null; while (n < 60 && Takes(r, who, s) != null) n++;
-        Assert.InRange(n, 1, 15); for (int i = 0; i < 100 && no == null; i++) if (r.GroundAt(who, new(s.Centre.X + 100 + 8 * i, s.Centre.Y)) is { What: Footing.New } g) no = g.No; Assert.NotNull(no);
+        Assert.InRange(n, 1, 59); var mine = r.HoldingOf(who)!.Strips; Assert.True(mine.Sum(x => x.Size * Croft.SowDays / 1.6) < 32, $"{n} strips, {mine.Sum(x => x.Size):0.0} acres");      // even with a full team, which does 1.6 of a spade's day, it is a spring's work
+        for (int i = 0; i < 100 && no == null; i++) if (r.GroundAt(who, new(s.Centre.X + 100 + 8 * i, s.Centre.Y)) is { What: Footing.New } g) no = g.No; Assert.NotNull(no);
         var h = r.HoldingOf(who)!; r.RunDays(2 * World.DaysPerYear); Assert.Empty(h.Strips); Assert.DoesNotContain(r.Fields, x => x.Holder != null);
     }
 

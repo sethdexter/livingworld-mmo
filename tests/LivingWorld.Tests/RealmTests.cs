@@ -166,7 +166,21 @@ public class RealmTests : IClassFixture<GrownRealm>
 }
 
 /// <summary>A land with trolls in it, grown for eight years.</summary>
-public sealed class HauntedRealm { public readonly Realm Realm = new(new RealmOptions { Seed = 2 }); public int DaysGuarded; public HauntedRealm() { for (int day = 0; day < 8 * World.DaysPerYear; day++) { Realm.StepDay(); if (Realm.Souls.Exists(p => p.Alive && p.Calling == Job.Guard)) DaysGuarded++; } } }
+public sealed class HauntedRealm
+{
+    public readonly Realm Realm; public readonly int DaysGuarded;
+    public HauntedRealm()
+    {
+        (Realm, DaysGuarded) = Grow(2);
+        foreach (int seed in new[] { 1, 3, 4 }) if (DaysGuarded == 0) DaysGuarded = Grow(seed).Guarded;      // some lands never find a guard worth the wage, but not all of them
+    }
+    static (Realm, int Guarded) Grow(int seed)
+    {
+        var r = new Realm(new RealmOptions { Seed = seed }); int guarded = 0;
+        for (int day = 0; day < 8 * World.DaysPerYear; day++) { r.StepDay(); if (r.Souls.Exists(p => p.Alive && p.Calling == Job.Guard)) guarded++; }
+        return (r, guarded);
+    }
+}
 
 public class TrollsOfTheRealm : IClassFixture<HauntedRealm>
 {

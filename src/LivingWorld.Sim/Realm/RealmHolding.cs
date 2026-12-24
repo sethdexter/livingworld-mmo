@@ -34,7 +34,7 @@ public sealed class Holding
     /// <summary>What there is to tell about yesterday.</summary>
     public string Word { get; internal set; } = "";
     /// <summary>How many beasts they saw to themselves today, and the oxen they have the loan of today.</summary>
-    internal double Minded, Lent; internal int LentOn = -1;
+    internal double Minded, Lent; internal int LentOn = -1; internal readonly List<int> Lenders = new();
     internal bool Empty => Strips.Count == 0 && Beasts == 0 && Oxen == 0 && Purse == 0 && !Books.Stock.Any(n => n >= 1);
     /// <summary>How near they must be to put something on the heap or take it off.</summary>
     public const double Near = 25;
@@ -164,7 +164,7 @@ public sealed partial class Realm
     {
         if (x.Holder is not { } h || h.Keeper != who || h.LentOn == Day) return false; var loan = Lends(who, x); if (loan.Oxen <= 0 || who.Coins < loan.Price) return false;
         foreach (var (i, asks) in loan.From) { who.Pay(-asks); Families[i].Coins += asks; Families[i].Took += asks; Know(who, i); }
-        h.Lent = loan.Oxen; h.LentOn = Day; who.Touch(); return true;
+        h.Lenders.Clear(); h.Lenders.AddRange(loan.From.Select(x => x.Family)); h.Lent = loan.Oxen; h.LentOn = Day; who.Touch(); return true;
     }
     public bool BorrowedToday(Holding h) => h.LentOn == Day;
     /// <summary>The oxen before their plough today.</summary>
@@ -258,7 +258,16 @@ public sealed partial class Realm
         int taken = 0; if (h.Owes > m.Price[(int)Ware.Beast] && h.Beasts > 0) { f.Herd--; taken = 1; h.Owes = Math.Max(0, h.Owes - m.Price[(int)Ware.Beast]); Families[s.Families.Where(i => !Families[i].Gone).OrderBy(i => Families[i].Coins).First()].Herd++; }
         var word = new List<string>(); void Say(int n, string one, string many) { if (n > 0) word.Add(n == 1 ? one : string.Format(many, n)); }
         Say(born, "One of your beasts has young.", "{0} young are born to your beasts."); Say(lost, "One of your beasts strayed in the night.", "{0} of your beasts strayed in the night."); Say(dead, "One of your beasts died.", "{0} of your beasts died."); Say(oxen - f.Oxen, "An ox of yours has died.", "{0} oxen of yours have died."); Say(taken, "The village took a beast of yours for the hay you owed.", "");
-        h.Word = string.Join(" ", word);
+        h.Word = $"{h.Word} {string.Join(" ", word)}".Trim();
+    }
+
+    /// <summary>Somebody hungry helps themselves in the night. Whether anybody saw, and says so to the one it belongs to, is another matter.</summary>
+    void StealsFrom(Holding h, Family f, Soul p, Settlement s, double eats)
+    {
+        int w = 0; for (int k = 1; k <= (int)Ware.Cheese; k++) if (h.Books.Stock[k] * Callings.Feeds[k] > h.Books.Stock[w] * Callings.Feeds[w]) w = k; float n = (float)Math.Min(h.Books.Stock[w] * 0.3, eats * 3 / Callings.Feeds[w]);
+        h.Books.Stock[w] -= n; f.Stock[w] += n; Thefts++; s.Stolen += 0.015 * n * s.Market.Price[w]; if (n < 0.5) return;
+        bool told = _rng.Chance(Math.Min(0.8, 0.1 + 0.05 * s.Families.Count(i => h.Keeper.DealingsWith(i) > 0)));
+        h.Word = $"{h.Word} {Math.Round(n):0} {Named((Ware)w)} went from your heap in the night.{(told ? $" A neighbour saw {p.Name} of the {NameOf(f)} family there. They are hungry." : "")}".Trim();
     }
 
     // ---- a cart ----

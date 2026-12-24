@@ -5,11 +5,13 @@ public readonly record struct Settled(int Id, string Name, Point Centre, double 
 /// <summary>Where a family without a roof sleeps.</summary>
 public readonly record struct Tent(Point At, double Facing);
 public enum Beast : byte { Sheep, Cow, Goat, Pig, Ox }
+/// <summary>A kitchen garden: a plot of so many square metres, longer than broad, laid out along Facing. State: 0 bare, 1 set with young plants, 2 green, 3 winter stalks.</summary>
+public readonly record struct Bed(Point At, double Facing, float Size, byte State, int Family);
 /// <summary>
 /// Beasts that keep together. At grass they are everybody's in one herd, so <paramref name="Family"/> is -1 and <paramref name="Herder"/> is the soul who
 /// minds them, or -1 for strays. By a house they are that family's. Oxen are always a family's: at the plough with the soul who drives them, or by the house. <paramref name="Reach"/> is how far from the middle they spread, in metres.
 /// </summary>
-public readonly record struct Herd(Point At, int Beasts, Beast Kind, int Family, int Herder, float Reach);
+public readonly record struct Herd(Point At, int Beasts, Beast Kind, int Family, int Herder, float Reach, bool Ploughs = false);
 /// <summary>A bridge people have built, from bank to bank.</summary>
 public readonly record struct Crossing(Point A, Point B);
 /// <summary>A building that is nobody's house. <paramref name="Place"/> is its middle and the way its front looks; the first <paramref name="Standing"/> of its pieces are up.</summary>
@@ -91,7 +93,7 @@ public sealed class RealmFrames
         {
             Day = day, Hour = _hour, Season = day % World.DaysPerYear / 30, Population = r.People, DiaryOf = following,
             Places = _still.Places, Wear = _still.Wear, Trees = _still.Trees, Tents = _still.Tents, Crossings = _still.Crossings, Works = _still.Works, Fields = _still.Fields, Commons = _still.Commons,
-            Wall = _still.Wall, Gates = _still.Gates, Camps = _still.Camps, Herds = _still.Herds, Trolls = _trolls, Fights = _fights.Where(x => x.Hour == _hour).ToArray(),
+            Wall = _still.Wall, Gates = _still.Gates, Camps = _still.Camps, Herds = _still.Herds, Beds = _still.Beds, Trolls = _trolls, Fights = _fights.Where(x => x.Hour == _hour).ToArray(),
             Homes = _still.Homes, HouseStages = _still.HouseStages, HouseWork = _still.HouseWork, HouseLived = _still.HouseLived, Prices = _still.Prices, WarePrices = _still.WarePrices,
         };
         var walkers = new Walker[_beings.Count]; int n = 0;
@@ -361,7 +363,7 @@ public sealed class RealmFrames
     // ---- what stands ----
 
     readonly Dictionary<Common, Strip[]> _strips = new();
-    Herd[] _herds = Array.Empty<Herd>(); readonly Dictionary<int, (Point Home, Point? At)> _yards = new();
+    Bed[] _bedsWere = Array.Empty<Bed>(); Herd[] _herds = Array.Empty<Herd>(); readonly Dictionary<int, (Point Home, Point? At)> _yards = new();
 
     /// <summary>
     /// What the beasts of the land look like: out at grass sheep and cows as the village keeps them
@@ -379,8 +381,8 @@ public sealed class RealmFrames
                 var f = r.Families[i]; int n = (int)Math.Round(Realm.Yard(f));
                 if (f.Oxen > 0 && f.Trip == null)
                 {
-                    int drives = r.Season == 0 ? f.Members.FindIndex(k => r.Souls[k] is { Acting: Job.Farmer, Doing: Doing.Work }) : -1;
-                    if (drives >= 0) all.Add(new(r.Souls[f.Members[drives]].At, f.Oxen, Beast.Ox, f.Id, f.Members[drives], 3)); else if (YardOf(f, s) is { } stands) all.Add(new(stands, f.Oxen, Beast.Ox, f.Id, -1, 2));
+                    // Before the plough of whoever had them last, and home by the house on any other day.
+                    if (f.Drove >= 0 && r.Souls[f.Drove].Alive) all.Add(new(r.Souls[f.Drove].At, f.Oxen, Beast.Ox, f.Id, f.Drove, 3, true)); else if (YardOf(f, s) is { } stands) all.Add(new(stands, f.Oxen, Beast.Ox, f.Id, -1, 2));
                 }
                 if (n <= 0 || YardOf(f, s) is not { } at) continue;
                 int wood = 0, rock = 0, cells = 0; foreach (int c in Land.Round(at, 120)) { cells++; if (r.Land.Trees[c] > 60) wood++; if (r.Land.Kind[c] == Terrain.Rock) rock++; }
@@ -425,6 +427,8 @@ public sealed class RealmFrames
         _still.Wall = _wall; _still.Gates = _gates;
         _still.Camps = r.Clans.Where(c => c.Living).Select(c => new Camp(c.Id, c.Name, c.Camp, c.Members.Count, c.Huts.ToArray())).ToArray();
         _still.Herds = Herds();
+        _still.Beds = r.Families.Where(f => !f.Gone && f.Garden is { Size: >= 4 }).Select(f => new Bed(f.Garden!.At, f.Garden.Facing, (float)f.Garden.Size, (byte)(f.Garden.Sown < f.Garden.Size * 0.3 ? 0 : r.Season == 3 ? 3 : f.Garden.Grown < 0.5 ? 1 : 2), f.Id)).ToArray();
+        if (_bedsWere.AsSpan().SequenceEqual(_still.Beds)) _still.Beds = _bedsWere; else _bedsWere = _still.Beds;
         _still.Works = r.Works.Where(w => w.Plan != "wall").Select(w => new Work(w.Id, w.Place, w.Plan, w.Standing, w.Pieces, w.Version)).ToArray();
         _still.Crossings = r.Works.Where(w => w.Plan == "bridge" && w.Done).Select(Span).ToArray();
 byte State(Croft x) => (byte)(x.Sown <= 0 || x.Reaped >= 1 || spring >= 90 ? 0 : spring < 22 ? 1 : spring < 60 ? 2 : 3);

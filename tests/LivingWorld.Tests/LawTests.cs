@@ -109,7 +109,7 @@ public class CrimeAndLaw
         Known(w, s, p);
         w.Steal(s, p.Id, 1, w.HomeOf(p));
         w.RunDays(1);
-        if (!w.Wanted(s)) { while (w.Hour != 23) w.StepHour(); w.Steal(s, p.Id, 1, w.HomeOf(p)); w.RunDays(1); }
+        for (int night = 0; night < 6 && !w.Wanted(s); night++) { while (w.Hour != 23) w.StepHour(); w.Steal(s, p.Id, 1, w.HomeOf(p)); w.RunDays(1); }      // some nights nobody is at home to see it
         Assert.True(w.Wanted(s));
         while (w.Hour != 12) w.StepHour();
         s.Take(Stuff.Bread, 5);

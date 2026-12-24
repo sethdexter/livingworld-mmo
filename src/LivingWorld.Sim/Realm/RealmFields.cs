@@ -49,6 +49,8 @@ public sealed class Common
     public readonly List<Croft> Strips = new();
     // The lines between strips, the first being number Low, each from A to B along the furrows. Neighbours share them.
     internal readonly List<(double A, double B)> Lines = new(); internal int Low; internal double Long = 40; internal int Most = 20;
+    /// <summary>How many plough here in a day of spring, as it has been lately, and who has today.</summary>
+    internal double Ploughs; internal readonly HashSet<int> Today = new();
     internal bool ShutLow, ShutHigh; internal double Reach;
     internal (double A, double B) Line(int k) => Lines[k - Low];
     public Point On(double along, double across) { var (s, c) = Math.SinCos(Facing); return new(At.X + along * c - across * s, At.Y + along * s + across * c); }
@@ -84,6 +86,7 @@ public sealed partial class Realm
     {
         int c = Land.At(p); if (c < 0 || Land.Kind[c] is Terrain.Sea or Terrain.River or Terrain.Brook or Terrain.Rock || Land.Soil[c] < 50 || Tread.At(p) > Path) return false;
         foreach (var q in about) if (q != own && q.Covers(p)) return false;
+        foreach (var g in _gardens) if (Map.Distance(g.At, p) < 15) return false;
         // The banks of a stream are too wet for corn.
         for (int i = 0; i < 4; i++) if (Land.Wet(new(p.X + (i < 2 ? Bank : -Bank), p.Y + (i % 2 == 0 ? Bank : -Bank)))) return false;
         foreach (var h in homes) if (h.Pitch.Covers(p, 7)) return false;

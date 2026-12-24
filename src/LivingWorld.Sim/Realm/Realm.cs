@@ -191,12 +191,13 @@ public sealed partial class Realm
         if (DayOfYear == 0) { Weather = 0.72 + 0.56 * (_rng.Unit() + _rng.Unit()) / 2; foreach (var x in Fields) { if (Day > 0) Spend(x); x.Sown = x.Tended = x.Reaped = 0; } }
         foreach (var m in Markets) Array.Clear(m.Hands);
         foreach (var f in Families) if (!f.Gone) foreach (int i in f.Members) Places[f.Place].Market.Hands[(int)Souls[i].Calling]++;
+        Outspan();
         foreach (var s in Places) if (s.Living) Drive(s);
         HireOut();
         foreach (var f in Families) if (!f.Gone) Work(f);
         foreach (var f in Families) if (f.Trip != null) Travel(f);
         foreach (var s in Places) if (s.Living) Beasts(s);
-        WildStock.Grow(Season);
+        WildStock.Grow(Season); GardensGrow();
         PlayersDay();
         foreach (var m in Markets) Trade(m);
         Trolls();
