@@ -201,5 +201,6 @@ A year is 120 days: four seasons of 30.
 - Felled trees and worked rocks are remembered only until the game is closed. There is no saw to show yet, so sawing is done with empty hands.
 - The art has no movement for forking hay, kneading or serving, so farmers use the sawing movement and bakers and innkeepers the hammering one. Healers, merchants and guards stand at their work.
 - Tools are always in the hand: a farmer brings the fork to market. Children are grown figures made small. The oxen and carts on the road are still shapes made in code, though the art thread has an ox, a horse and their movements ready.
+- Where each of the townsfolk is in a stride, a fall or a blow is worked out from the hour, not remembered for each of them. So when the pace of time is changed, some jump to another moment of their movement for an instant.
 - A sale acts on the simulation as it stands, which runs up to an hour ahead of what is drawn.
 - One player and no server. What is built by hand and what the player carries are saved; the town starts again on day 1 each time.

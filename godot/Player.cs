@@ -146,13 +146,21 @@ public partial class Player : CharacterBody3D
     void Animate(float delta, Clip gait, float went)
     {
         var now = _work ?? gait;
-        if (now != _clip)
+        if (now != _clip && _fade > 0 && now == _was)
+        {
+            // Turning back to what was being left, as in stopping and setting off again: the fade runs the other way, so nothing jumps.
+            (_clip, _was) = (_was, _clip);
+            (_phase, _wasPhase) = (_wasPhase, _phase);
+            _fade = 1 - _fade;
+        }
+        else if (now != _clip && _fade <= 0)
         {
             bool inStep = (now is Clip.Walk or Clip.Run) && (_clip is Clip.Walk or Clip.Run);       // a walk breaks into a run without missing a step
             _was = _clip; _wasPhase = _phase; _fade = 1;
             _clip = now;
             if (!inStep) _phase = 0;
         }
+        // Anything else waits the instant it takes the fade in hand to finish: two movements can be mixed, not three.
         _fade = Mathf.MoveToward(_fade, 0, delta / FadeSeconds);
         _phase = _clip switch
         {

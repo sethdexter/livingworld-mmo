@@ -557,7 +557,9 @@ public partial class Main : Node3D
                 bool done = await Work(25);
                 int got = _settler.Has(Stuff.Log) - logs;
                 Check(done && oak.Down && _gather.Down == down + 1 && got == Labour.LogsIn(oak.Size), $"the tree comes down and its logs are in the pack: {got} logs from a tree of size {oak.Size:0.0}");
-                Check(_player.Held == Tool.None, "and the axe is put away");
+                Check(_player.Held == Tool.Axe, "the last swing is seen through with the axe still in hand");
+                await Wait(0.8);
+                Check(_player.Held == Tool.None, "and then the axe is put away");
                 Check(_settler.Practice[(int)Calling.Resources] == level + Labour.FellPractice, "felling is practice in the Resources profession");
                 await Wait(0.3);
                 Check(_useOn != oak, "a felled tree cannot be felled again");

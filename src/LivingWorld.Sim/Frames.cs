@@ -41,7 +41,8 @@ public struct Walker
     }
 }
 
-public readonly record struct Body(Point At, Look Look, float Facing, int UntilHour);
+/// <summary>Someone who fell and lies where they fell, as they were when they fell: who they were says what they wore.</summary>
+public readonly record struct Body(Point At, Look Look, float Facing, int UntilHour, int Id = -1, Job Job = Job.None);
 
 /// <summary>Everything visible in the world for one hour, copied out so the simulation can run ahead on another thread.</summary>
 public sealed class Frame
@@ -112,6 +113,7 @@ public sealed class FrameMaker
         var placed = new HashSet<int>();
 
         f.Battles = w.Battles.Skip(_battles).ToArray(); _battles = w.Battles.Count;
+        var fell = new Dictionary<int, Walker>();
         foreach (var b in f.Battles) StageBattle(b);
         var bands = new List<(Point, Point, BandGoal, BandState, int)>();
         foreach (var b in w.Bands) MoveBand(b);
@@ -140,7 +142,12 @@ public sealed class FrameMaker
         f.Walkers = walkers; f.Count = n;
         _bodies.RemoveAll(b => b.UntilHour <= now);
         f.Bodies = _bodies.ToArray();
-        foreach (var b in f.Battles) foreach (int id in b.Fallen) if (_last.Remove(id, out var at)) _bodies.Add(new Body(at.At, LookOf(w.People[id], w.Day), id * 2.4f, now + 14));
+        // The fallen lie as they fell: the same way round, and dressed as they were in the fight.
+        foreach (var b in f.Battles)
+            foreach (int id in b.Fallen)
+                if (_last.Remove(id, out var at))
+                    _bodies.Add(fell.TryGetValue(id, out var x) ? new Body(at.At, x.Look, x.Facing, now + 14, id, x.Job)
+                        : new Body(at.At, LookOf(w.People[id], w.Day), id * 2.4f % 6.283f, now + 14, id, w.People[id].Job));
         f.HouseStages = new byte[w.Houses.Count]; f.HouseWork = new byte[w.Houses.Count]; f.HouseLived = new bool[w.Houses.Count];
         for (int i = 0; i < w.Houses.Count; i++)
         {
@@ -190,7 +197,7 @@ public sealed class FrameMaker
                     x.Stop = 0.3f + 0.08f * (p.Id * 0.618f % 1);
                     x.Facing = (float)Math.Atan2(-dy * sign, -dx * sign);
                     x.Fights = true;
-                    if (falls.TryGetValue(p.Id, out float at)) x.FallsAt = at;
+                    if (falls.TryGetValue(p.Id, out float at)) { x.FallsAt = at; fell[p.Id] = x; }
                     Add(x);
                 }
             }

@@ -23,6 +23,14 @@ public partial class Main
     float _stroke;
     int _strokes, _made;
     bool _struck;
+    /// <summary>
+    /// The blow that ended the work is still followed through: the movement, how many turns of it go to a stroke, how
+    /// fast the stroke runs and how many seconds of it are left. The tool stays in the hand until it is done.
+    /// </summary>
+    (Clip Clip, int Turns, float Rate)? _swing;
+    float _swingLeft;
+    /// <summary>True while a blow is landing, which is when the work may end with the swing still in the air.</summary>
+    bool _landing;
 
     /// <summary>What the F key would do where the player stands.</summary>
     enum Use { Nothing, Fell, Quarry, Saw, Dress, Trade }
@@ -118,10 +126,18 @@ public partial class Main
         {
             var feet = _player.Feet;
             if (_stall >= 0 && (_building || StallNear(feet, StallReach + 2.5f) != _stall)) CloseTrade();       // walked off
+            bool away = _building || Wish().LengthSquared() > 0.001f || _player.Goal != null;
             if (_toil != Toil.None)
             {
-                if (_building || Wish().LengthSquared() > 0.001f || _player.Goal != null) StopWork(null);
+                if (away) StopWork(null);
                 else Stroke(delta);
+            }
+            else if (_swing is { } swing)
+            {
+                // The work is done and its last blow is followed through. Walking off cuts it short.
+                _stroke += delta * swing.Rate;
+                if (away || (_swingLeft -= delta) <= 0) PutAway();
+                else _player.Work(swing.Clip, Shown(swing.Turns));
             }
             LookAbout(feet);
         }
@@ -202,19 +218,32 @@ public partial class Main
     void Begin(Toil toil)
     {
         _toil = toil; _workedOn = _useOn;
-        _stroke = 0; _strokes = 0; _made = 0; _struck = false;
+        _stroke = 0; _strokes = 0; _made = 0; _struck = false; _swing = null;
         _player.Goal = null;
         _player.Face(_useAt);
         _player.Held = toil switch { Toil.Fell => Tool.Axe, Toil.Quarry => Tool.Pick, Toil.Dress => Tool.Hammer, _ => Tool.None };       // the art has no saw yet
     }
 
+    /// <summary>Ends the work. If it is the blow just landed that ended it, the swing is seen through before the tool is put away.</summary>
     void StopWork(string? say)
     {
         _toil = Toil.None; _workedOn = null;
-        _player.Rest();
-        _player.Held = Tool.None;
+        if (!_landing) PutAway();
         if (say != null) _hud.Flash(say);
     }
+
+    void PutAway()
+    {
+        _swing = null;
+        _player.Rest();
+        _player.Held = Tool.None;
+    }
+
+    /// <summary>How far through its movement the body is shown, for a stroke that takes so many turns of it.</summary>
+    float Shown(int turns) => turns == 1 ? Mathf.Min(_stroke, 1) : _stroke * turns % 1;
+
+    /// <summary>How long a movement that goes round is carried on after the blow that ended the work, in seconds.</summary>
+    const float FollowThrough = 0.25f;
 
     /// <summary>
     /// Moves the work on by one frame. The body goes through the art's movement for the work, and something happens
@@ -224,12 +253,33 @@ public partial class Main
     {
         var calling = _toil is Toil.Fell or Toil.Quarry ? Calling.Resources : Calling.Infrastructure;
         float seconds = _toil switch { Toil.Saw => Labour.SawSeconds, Toil.Dress => Labour.DressSeconds, _ => Labour.StrokeSeconds };
-        _stroke += delta * Labour.Quicker(_settler.Level(calling)) / seconds;
-        // One swing of the axe or the pick to a stroke. A log takes two pushes and pulls of the saw, a block two turns of the hammer.
-        var (clip, turns) = _toil switch { Toil.Fell => (Clip.Chop, 1), Toil.Quarry => (Clip.Mine, 1), Toil.Saw => (Clip.Saw, 2), _ => (Clip.Hammer, 2) };
-        _player.Work(clip, turns == 1 ? Mathf.Min(_stroke, 1) : _stroke * turns % 1);
-        if (!_struck && _stroke >= (turns == 1 ? Moves.HitAt(clip) : 0.62f)) { _struck = true; Land(); }
-        if (_stroke >= 1) { _stroke -= 1; _struck = false; }
+        float rate = Labour.Quicker(_settler.Level(calling)) / seconds;
+        // A frame that took very long counts as a short one, so that a hitch cannot swallow a blow or two.
+        _stroke += Mathf.Min(delta, 0.25f) * rate;
+        // One swing of the axe or the pick to a stroke. A log takes two pushes and pulls of the saw, a block two turns of
+        // the hammer, and the block is done at the first blow of the second turn.
+        var (clip, turns, lands) = _toil switch
+        {
+            Toil.Fell => (Clip.Chop, 1, Moves.HitAt(Clip.Chop)),
+            Toil.Quarry => (Clip.Mine, 1, Moves.HitAt(Clip.Mine)),
+            Toil.Saw => (Clip.Saw, 2, 0.62f),
+            _ => (Clip.Hammer, 2, (1 + Moves.HitAt(Clip.Hammer)) / 2),
+        };
+        _player.Work(clip, Shown(turns));
+        if (!_struck && _stroke >= lands)
+        {
+            _struck = true;
+            _landing = true;
+            Land();
+            _landing = false;
+            // If this blow ended the work, the swing is still seen through: to its end if it is done once, a moment more if it goes round.
+            if (_toil == Toil.None)
+            {
+                _swing = (clip, turns, rate);
+                _swingLeft = turns == 1 ? (1 - Mathf.Min(_stroke, 1)) / rate : FollowThrough;
+            }
+        }
+        if (_stroke >= 1 && _toil != Toil.None) { _stroke -= 1; _struck = false; }
     }
 
     /// <summary>The stroke lands.</summary>

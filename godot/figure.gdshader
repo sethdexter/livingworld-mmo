@@ -73,12 +73,15 @@ void vertex() {
 
 	float marks = floor(UV2.y + 0.5), town = floor(marks / 2.0);
 	dyed = vec2(max(marks - town * 2.0, dye_all), town);
-	tint = pow(COLOR.rgb, vec3(2.2));
+	// Colours are given as they look. The renderers that light in linear colour need them turned; the older one does not.
+	tint = OUTPUT_IS_SRGB ? COLOR.rgb : pow(COLOR.rgb, vec3(2.2));
 }
 
 void fragment() {
 	vec3 c = texture(atlas, UV).rgb;
-	vec3 dye = mix(mix(vec3(1.0), tint * cloth_gain, dyed.x), livery * cloth_gain, dyed.y);
+	// The brightening is a number for linear colour too, so it is turned the other way for the older renderer.
+	float gain = OUTPUT_IS_SRGB ? pow(cloth_gain, 1.0 / 2.2) : cloth_gain;
+	vec3 dye = mix(mix(vec3(1.0), tint * gain, dyed.x), livery * gain, dyed.y);
 	ALBEDO = c * dye;
 	ROUGHNESS = 0.9;
 	SPECULAR = 0.2;

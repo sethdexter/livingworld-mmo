@@ -69,8 +69,17 @@ public sealed class Moves
         {
             JsonElement clip = default;
             var from = (Clip)c;
-            for (int tries = 0; !clips.TryGetProperty(from.ToString().ToLowerInvariant(), out clip); from = Else[(int)from])
-                if (++tries > Clips) throw new InvalidOperationException($"The movements of the family \"{family}\" have no {(Clip)c} and nothing to play in its place.");
+            bool none = false;
+            for (int tries = 0; !none && !clips.TryGetProperty(from.ToString().ToLowerInvariant(), out clip); from = Else[(int)from]) none = ++tries > Clips;
+            if (none)
+            {
+                // Nothing to play in its place either: the body keeps the pose it was modelled in, and the log says why.
+                GD.PushWarning($"The movements of the family \"{family}\" have no {(Clip)c} and nothing to play in its place.");
+                _length[c] = 1; _loops[c] = true;
+                for (int r = 0; r < Rows; r++)
+                    for (int column = 0; column < Columns; column++) image.SetPixel(column, c * Rows + r, new Color(0, 0, 0, column == 1 ? 0 : 1));
+                continue;
+            }
             _length[c] = (float)clip.GetProperty("length").GetDouble();
             _loops[c] = clip.GetProperty("loop").GetBoolean();
             var poses = clip.GetProperty("poses");
@@ -103,7 +112,8 @@ public sealed class Moves
                 float t = at - k;
                 for (int column = 0; column < Columns; column++)
                 {
-                    // A smooth curve through the poses, so that an arm slows as it turns back and does not jerk.
+                    // A smooth curve through the poses, so that an arm slows as it turns back and does not jerk. It runs through the
+                    // angles as they are written, which go on smoothly from pose to pose and never jump from one end of the circle to the other.
                     var smooth = Curve(Key(k - 1, column), Key(k, column), Key(k + 1, column), Key(k + 2, column), t);
                     if (column == 1)
                     {
@@ -167,8 +177,9 @@ public static class Figures
         List<Vector2> uv = new(), tags = new();
         var index = new List<int>();
 
-        Transform3D arm = Take(name, null, 0, Transform3D.Identity);
-        foreach (var (from, tool) in borrowed) Take(from, "tool_r", (int)tool, arm);
+        var arm = Take(name, null, 0, Transform3D.Identity);
+        if (arm is { } hand) foreach (var (from, tool) in borrowed) Take(from, "tool_r", (int)tool, hand);
+        else if (borrowed.Length > 0) GD.PushWarning($"The figure {name} in {set} has no right arm, so it is given no tools to hold.");
 
         var built = new Godot.Collections.Array();
         built.Resize((int)Mesh.ArrayType.Max);
@@ -179,6 +190,10 @@ public static class Figures
         built[(int)Mesh.ArrayType.Index] = index.ToArray();
         var mesh = new ArrayMesh();
         mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, built);
+        // Arms swing, tools reach and the whole figure can fall flat, all further than the mesh as it was modelled: the
+        // bounds allow for that, so that nobody is taken to be out of sight while a hand or a head still shows.
+        var box = mesh.GetAabb();
+        mesh.CustomAabb = box.Grow(Mathf.Max(box.Size.Y, Mathf.Max(box.Size.X, box.Size.Z)));
         var material = new ShaderMaterial { Shader = _shader };
         material.SetShaderParameter("atlas", atlas);
         material.SetShaderParameter("clips", moves.Texture);
@@ -188,8 +203,8 @@ public static class Figures
         return new Figure(mesh, material, index.Count / 3, moves);
 
         // Adds a figure file's parts to the mesh: all of them, or only the one called <paramref name="only"/>, hung on
-        // this figure's own right arm. Returns where the file's right arm is, in the art's own space.
-        Transform3D Take(string figure, string? only, int shownWhen, Transform3D ownArm)
+        // this figure's own right arm. Returns where the file's right arm is, in the art's own space, if it has one.
+        Transform3D? Take(string figure, string? only, int shownWhen, Transform3D ownArm)
         {
             string file = $"res://{set}/figure_{figure}.gltf";
             var scene = GD.Load<PackedScene>(file) ?? throw new InvalidOperationException($"The figure file {file} is missing.");
@@ -199,8 +214,14 @@ public static class Figures
                 var found = new List<(MeshInstance3D Node, Transform3D Xf)>();
                 Kit.Shape.Meshes(root, Transform3D.Identity, found);
                 if (found.Count == 0) throw new InvalidOperationException($"The figure file {file} has no mesh in it.");
-                var theirArm = Transform3D.Identity;
-                foreach (var (node, xf) in found) if (node.Name.ToString() == "arm_r") theirArm = xf;
+                Transform3D? theirs = null;
+                foreach (var (node, xf) in found) if (node.Name.ToString() == "arm_r") theirs = xf;
+                if (only != null && theirs == null)
+                {
+                    GD.PushWarning($"{file} has no right arm to take the {only} from, so it is left out.");
+                    return null;
+                }
+                var theirArm = theirs ?? Transform3D.Identity;
                 bool any = false;
                 foreach (var (node, xf) in found)
                 {
@@ -236,7 +257,13 @@ public static class Figures
                             bool marked = i < c.Length, livery = marked && c[i].G > 0.5f && c[i].B < 0.5f, cloth = marked && c[i].R > 0.5f && !livery;
                             tags.Add(new Vector2(part + 8 * when, (cloth ? 1 : 0) + (livery ? 2 : 0)));
                         }
-                        var order = arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
+                        var order = arrays[(int)Mesh.ArrayType.Index].VariantType == Variant.Type.Nil ? Array.Empty<int>() : arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
+                        if (order.Length == 0)
+                        {
+                            // No list of corners: the corners are already in the order they are drawn in, three to a triangle.
+                            order = new int[v.Length];
+                            for (int i = 0; i < order.Length; i++) order[i] = i;
+                        }
                         for (int i = 0; i + 2 < order.Length; i += 3)
                         {
                             index.Add(first + order[i]);
@@ -245,8 +272,8 @@ public static class Figures
                         }
                     }
                 }
-                if (!any) throw new InvalidOperationException($"{file} has no part called {only}.");
-                return theirArm;
+                if (!any) GD.PushWarning($"{file} has no part called {only}, so it is left out.");
+                return theirs;
             }
             finally { root.Free(); }
         }

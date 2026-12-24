@@ -27,7 +27,8 @@ void fragment() {
 		float grain = IN_SHADOW_PASS ? 0.5 : fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
 		if (gone > grain) discard;
 	}
-	vec3 c = mix(pow(COLOR.rgb, vec3(2.2)), second_color, flag);
+	// Colours are given as they look. The renderers that light in linear colour need them turned; the older one does not.
+	vec3 c = mix(OUTPUT_IS_SRGB ? COLOR.rgb : pow(COLOR.rgb, vec3(2.2)), second_color, flag);
 	ALBEDO = c * (1.0 - ember);
 	ROUGHNESS = rough;
 	SPECULAR = 0.35;

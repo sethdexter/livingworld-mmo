@@ -218,6 +218,21 @@ public partial class Crowd : Node3D
         _ => null,
     };
 
+    /// <summary>How big someone is beside the figure as modelled. No two are quite the same height.</summary>
+    static float SizeOf(Dress dress, Look look, uint h) => dress switch
+    {
+        Dress.Guard => 1.03f,
+        Dress.Troll => 0.9f + (h >> 4 & 15) / 60f,
+        Dress.TrollWarrior => 1f + (h >> 4 & 15) / 50f,
+        _ => look == Look.Child ? 0.62f : 0.94f + (h >> 4 & 15) / 120f,
+    };
+
+    /// <summary>The colour of someone's clothes or hide. The round guard wears the town's colour over clothes of their own; the plain one is the town's colour all over.</summary>
+    static Color TintOf(Dress dress, uint h, bool near) => IsTroll(dress) ? TrollSkins[h % 4] : dress == Dress.Guard && !near ? Livery[h % 3] : Cloth[h % Cloth.Length];
+
+    /// <summary>What is carried: half the trolls who are not warriors are porters, with a load on the back.</summary>
+    static int HeldBy(Dress dress, uint h) => dress == Dress.Troll && (h >> 6 & 1) != 0 ? 1 : 0;
+
     /// <summary>People are drawn larger from far off so they can still be seen. Trolls are big already, so they grow half as much.</summary>
     static float Grown(Dress dress, float grow) => IsTroll(dress) ? 1 + (grow - 1) * 0.5f : grow;
 
@@ -257,18 +272,9 @@ public partial class Crowd : Node3D
             if (near) round++;
             var kind = near ? _near[(int)dress] : _far[(int)dress];
             var moves = troll ? _trolls : _people;
-            float size = dress switch
-            {
-                Dress.Guard => 1.03f,
-                Dress.Troll => 0.9f + (h >> 4 & 15) / 60f,
-                Dress.TrollWarrior => 1f + (h >> 4 & 15) / 50f,
-                _ => w.Look == Look.Child ? 0.62f : 0.94f + (h >> 4 & 15) / 120f,
-            };
-            float scale = size * Grown(dress, grow);
-            // The round guard wears the town's colour over clothes of their own; the plain one is the town's colour all over.
-            var tint = troll ? TrollSkins[h % 4] : dress == Dress.Guard && !near ? Livery[h % 3] : Cloth[h % Cloth.Length];
-            // Half the trolls who are not warriors are porters, with a load on the back.
-            int held = dress == Dress.Troll && (h >> 6 & 1) != 0 ? 1 : 0;
+            float size = SizeOf(dress, w.Look, h), scale = size * Grown(dress, grow);
+            var tint = TintOf(dress, h, near);
+            int held = HeldBy(dress, h);
 
             // Everyone is at their own point in whatever they do. Kept within one turn, so it stays exact however long the game runs.
             double own = w.Id * 0.618034 % 1;
@@ -307,21 +313,24 @@ public partial class Crowd : Node3D
             }
             kind.Put(Stand((float)facing, scale), at, tint, move);
         }
+        // The fallen lie as they fell, in what they wore: nothing about them changes when the hour turns.
         foreach (var body in frame.Bodies)
         {
-            var dress = DressOf(body.Look, Job.None, 7, false);
-            float scale = Grown(dress, grow) * (IsTroll(dress) ? 1 : body.Look == Look.Child ? 0.62f : 1);
+            uint h = Pal.Hash((uint)System.Math.Max(body.Id, 0));
+            var dress = DressOf(body.Look, body.Job, h, true);
             var at = Main.V(body.At, 0.02f);
-            bool near = at.DistanceSquaredTo(eye) < within;
-            var tint = IsTroll(dress) ? TrollSkins[0] : dress == Dress.Guard && !near ? Livery[0] : Cloth[7];
-            (near ? _near : _far)[(int)dress].Put(Stand(body.Facing, scale), at, tint.Mul(0.8f), Moving(Clip.Fall, 1));
+            bool near = at.DistanceSquaredTo(eye) < within && round < RoundAtMost * 2;
+            if (near) round++;
+            float scale = SizeOf(dress, body.Look, h) * Grown(dress, grow);
+            (near ? _near : _far)[(int)dress].Put(Stand(body.Facing, scale), at, TintOf(dress, h, near), Moving(Clip.Fall, 1, HeldBy(dress, h)));
         }
         foreach (var batch in _kinds) batch.Upload();
 
-        // A crowd too big to draw round is drawn round only nearer by, and the reach comes back as it thins.
+        // A crowd too big to draw round is drawn round only nearer by, and the reach comes back as it thins. The gap
+        // between the two is wide, so that a crowd standing right at the edge is not drawn now one way and now the other.
         RoundCount = round;
         if (round > RoundAtMost) _roundWithin *= 0.94f;
-        else if (round < RoundAtMost * 0.8f) _roundWithin = Mathf.Min(RoundWithin, _roundWithin * 1.03f);
+        else if (round < RoundAtMost * 0.6f) _roundWithin = Mathf.Min(RoundWithin, _roundWithin * 1.03f);
 
         _ring.Visible = FollowAt != null;
         if (FollowAt is { } ringAt)

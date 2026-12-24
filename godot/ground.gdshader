@@ -120,7 +120,9 @@ void fragment() {
 	col = mix(col, vec3(0.34, 0.38, 0.44), puddle * 0.6);
 	if (season > 2.5) col = mix(col, vec3(0.6, 0.62, 0.66), 0.3 * (1.0 - max(wet, road)) * (0.4 + n2));
 
-	ALBEDO = pow(col * mix(0.88, 1.0, wet), vec3(2.2));
+	// The colours above are as they look. The renderers that light in linear colour need them turned; the older one does not.
+	col *= mix(0.88, 1.0, wet);
+	ALBEDO = OUTPUT_IS_SRGB ? col : pow(col, vec3(2.2));
 	ROUGHNESS = mix(mix(0.95, 0.6, max(road, square)), 0.1, max(wet, puddle));
 	SPECULAR = mix(0.12, 0.5, max(max(wet, puddle), road * 0.4));
 	EMISSION = vec3(0.16, 0.05, 0.3) * pool * 0.1;
