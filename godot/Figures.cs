@@ -45,6 +45,8 @@ public static class Figures
                 if (part < 0) throw new InvalidOperationException($"{file} has a part called {node.Name}, which is neither a body, a head, an arm nor a leg.");
                 if (node.Name.ToString() == Parts[part]) pivots[part] = face * xf.Origin;
                 var to = face * xf;
+                var square = to.Basis.Inverse().Transposed();       // keeps normals square to their faces if a part is stretched
+                bool mirrored = to.Basis.Determinant() < 0;
                 for (int s = 0; s < node.Mesh.GetSurfaceCount(); s++)
                 {
                     var arrays = node.Mesh.SurfaceGetArrays(s);
@@ -57,11 +59,17 @@ public static class Figures
                     for (int i = 0; i < v.Length; i++)
                     {
                         corners.Add(to * v[i]);
-                        normals.Add((to.Basis * n[i]).Normalized());
+                        normals.Add((square * n[i]).Normalized());
                         uv.Add(t[i]);
                         limb.Add(new Vector2(part, i < c.Length ? c[i].R : 0));     // white marks cloth that takes the person's own colour
                     }
-                    foreach (int i in arrays[(int)Mesh.ArrayType.Index].AsInt32Array()) index.Add(first + i);
+                    var order = arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
+                    for (int i = 0; i + 2 < order.Length; i += 3)
+                    {
+                        index.Add(first + order[i]);
+                        index.Add(first + order[mirrored ? i + 2 : i + 1]);
+                        index.Add(first + order[mirrored ? i + 1 : i + 2]);
+                    }
                 }
             }
             var built = new Godot.Collections.Array();

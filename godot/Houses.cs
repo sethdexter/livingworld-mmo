@@ -315,7 +315,7 @@ public partial class Houses : Node3D
         if (_player is not { } feet)
         {
             if (_solid.Count == 0) return;
-            foreach (var (body, _) in _solid.Values) body.QueueFree();
+            foreach (var (body, _) in _solid.Values) Drop(body);
             _solid.Clear();
             return;
         }
@@ -337,14 +337,17 @@ public partial class Houses : Node3D
             {
                 _gone.Clear();
                 foreach (var middle in _solid.Keys) if (!_close.ContainsKey(middle)) _gone.Add(middle);
-                foreach (var middle in _gone) { _solid[middle].Body.QueueFree(); _solid.Remove(middle); }
+                foreach (var middle in _gone) { Drop(_solid[middle].Body); _solid.Remove(middle); }
             }
             if (next < 0) return;
             ref var build = ref _homes[next];
-            if (_solid.TryGetValue(build.Middle, out var old)) old.Body.QueueFree();
+            if (_solid.TryGetValue(build.Middle, out var old)) Drop(old.Body);
             _solid[build.Middle] = (Solid(build), build.Built);
         }
     }
+
+    /// <summary>Takes walls out of the world now, not at the end of the frame, so nothing bumps into both the old and the new.</summary>
+    void Drop(Node3D body) { RemoveChild(body); body.QueueFree(); }
 
     Node3D Solid(in Home home)
     {

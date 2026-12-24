@@ -23,8 +23,16 @@ public partial class Player : CharacterBody3D
     float _stride, _facing, _moving, _fall;
     Vector3 _start;
 
-    /// <summary>A place to walk to, set by a click. Cleared on arrival or when a key is pressed.</summary>
-    public Vector3? Goal;
+    /// <summary>A place to walk to, set by a click. Cleared on arrival, when a key is pressed, or when something is in the way.</summary>
+    public Vector3? Goal
+    {
+        get => _goal;
+        set { _goal = value; _goalLeft = float.MaxValue; _stalled = 0; }
+    }
+    Vector3? _goal;
+    float _goalLeft, _stalled;
+    /// <summary>How long to push at something in the way of a goal before giving it up, in seconds.</summary>
+    const float GiveUpAfter = 0.7f;
     /// <summary>Where the feet are.</summary>
     public Vector3 Feet => GlobalPosition;
     /// <summary>Where the feet are drawn: a step up or down is taken at once and shown smoothly.</summary>
@@ -67,13 +75,16 @@ public partial class Player : CharacterBody3D
     public void Step(float delta, Vector3 wish, bool run)
     {
         if (_hold > 0) { _hold--; return; }
+        delta = Mathf.Min(delta, 0.25f);        // after a long hitch, walk on from here rather than leap
         float speed = run ? RunSpeed : WalkSpeed;
         if (wish.LengthSquared() > 0.001f) Goal = null;
         else if (Goal is { } goal)
         {
             var to = new Vector3(goal.X - GlobalPosition.X, 0, goal.Z - GlobalPosition.Z);
             float left = to.Length();
-            if (left < 0.12f) Goal = null;
+            if (left < _goalLeft - 0.02f) { _goalLeft = left; _stalled = 0; }
+            else _stalled += delta;
+            if (left < 0.12f || _stalled > GiveUpAfter) Goal = null;       // there, or a wall is in the way
             else { wish = to / left; speed = Mathf.Min(speed, left / Mathf.Max(delta, 0.001f)); }
         }
         wish.Y = 0;
@@ -102,7 +113,7 @@ public partial class Player : CharacterBody3D
         float went = moved.Length();
         bool going = went > 0.3f * delta && wish.LengthSquared() > 0.01f;
         _moving = Mathf.MoveToward(_moving, going ? 1 : 0, delta * 7);
-        _stride += went * (run ? 2.3f : 3.1f);
+        _stride = (_stride + went * (run ? 2.3f : 3.1f)) % Mathf.Tau;
         if (going) _facing = Mathf.LerpAngle(_facing, Mathf.Atan2(-wish.Z, wish.X), 1 - Mathf.Exp(-14 * delta));
         Pose(run && going ? 1.3f : 1);
     }

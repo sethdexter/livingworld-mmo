@@ -23,8 +23,10 @@ public partial class Crowd : Node3D
         {
             _room = room;
             _buffer = new float[room * Stride];
-            _mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = mesh, InstanceCount = room, VisibleInstanceCount = 0 };
-            parent.AddChild(new MultiMeshInstance3D { Multimesh = _mm, MaterialOverride = material, CustomAabb = new Aabb(new Vector3(-40000, -50, -40000), new Vector3(80000, 300, 80000)) });
+            // People are everywhere, so the batch is told its bounds rather than left to work them out from ten thousand bodies a frame.
+            var everywhere = new Aabb(new Vector3(-40000, -50, -40000), new Vector3(80000, 300, 80000));
+            _mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = mesh, InstanceCount = room, VisibleInstanceCount = 0, CustomAabb = everywhere };
+            parent.AddChild(new MultiMeshInstance3D { Multimesh = _mm, MaterialOverride = material, CustomAabb = everywhere });
         }
 
         /// <param name="move">Where they are in their stride, how long it is, and how far the right and left arms are raised.</param>
@@ -172,7 +174,10 @@ public partial class Crowd : Node3D
 
             var kind = KindOf(w.Look, w.Job, Pal.Hash((uint)w.Id), out float scale, out var tint);
             scale *= Grown(kind, grow);
-            float phase = w.Id * 1.618f, face = (float)facing;
+            // Everyone is at their own point in their stride. Kept within one turn, so it stays exact however long the game runs.
+            double offset = w.Id * 1.618 % Mathf.Tau;
+            float Turn(double rate) => (float)((time * rate + offset) % Mathf.Tau);
+            float phase = (float)offset, face = (float)facing;
             if (part >= w.FallsAt) kind.Put(Lying(face + phase, scale), at + new Vector3(0, 0.22f * scale, 0), tint);
             else
             {
@@ -181,20 +186,20 @@ public partial class Crowd : Node3D
                 if (kind == _carts) { }
                 else if (moving)
                 {
-                    float stride = tm * (IsTroll(kind) ? 5.5f : 8) + phase;
+                    float stride = Turn(IsTroll(kind) ? 5.5 : 8);
                     hop = Mathf.Abs(Mathf.Cos(stride)) * 0.05f * scale; lean = 0.05f;
                     move = new Vector4(stride, 1, 0, 0);
                 }
                 else if (w.Fights && part >= w.Stop)
                 {
-                    float swing = Mathf.Sin(tm * 6.5f + phase);
+                    float blow = Turn(6.5), swing = Mathf.Sin(blow);
                     at += new Vector3(Mathf.Cos(face), 0, -Mathf.Sin(face)) * (0.35f * swing * scale);
                     lean = 0.08f + 0.16f * Mathf.Max(0, swing);
-                    move = new Vector4(tm * 6.5f + phase, 0.35f, 1.5f + 1.0f * swing, 0.3f);      // the weapon arm comes up and down
+                    move = new Vector4(blow, 0.35f, 1.5f + 1.0f * swing, 0.3f);      // the weapon arm comes up and down
                 }
                 else if (w.Works && kind != _guards && !IsTroll(kind))
                 {
-                    float swing = Mathf.Sin(tm * 2.6f + phase);
+                    float swing = Mathf.Sin(Turn(2.6));
                     lean = 0.16f * Mathf.Max(0, -swing);
                     move = new Vector4(0, 0, 0.9f + 0.9f * swing, kind == _workers ? 0 : 0.5f + 0.5f * swing);
                 }

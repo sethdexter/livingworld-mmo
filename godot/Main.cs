@@ -374,7 +374,8 @@ public partial class Main : Node3D
             {
                 _player.Goal = to;
                 for (double until = _time + most; _player.Goal != null && _time < until;) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-                bool arrived = _player.Goal == null;
+                var gap = to - _player.Feet;
+                bool arrived = _player.Goal == null && new Vector2(gap.X, gap.Z).Length() < 0.2f;
                 _player.Goal = null;
                 if (!arrived && !mayStop) GD.Print($"selftest      could not walk to {to:0.00}, stopped at {_player.Feet:0.00}");
                 return arrived;
