@@ -159,38 +159,46 @@ public sealed partial class Realm
 
     bool Farm(Soul p, Family f, Settlement s)
     {
-        int farmers = f.Members.Count(i => Souls[i].Calling == Job.Farmer); double done = Hand(p, f, Job.Farmer, true); Croft? on = null;
-        if (Season == 0)
+        double left = Hand(p, f, Job.Farmer, true), whole = left; Croft? last = null; bool pinched = Larder(f) < Eats(f) * 40;
+        // Strips are small, and a day's work may run over two or three of them.
+        for (int n = 0; n < 4 && left > whole * 0.1; n++)
         {
-            foreach (var x in f.Fields) if (x.Sown < 1) { on = x; break; }
-            // All of it sown and time to spare: they take a field further out, or break new ground.
-            if (on == null && DayOfYear < 27 && MoreLand(f, s)) { foreach (var x in f.Fields) if (Widen(x, 0.4)) { on = x; break; } on ??= Clear(f, s); done *= 0.3; }
-            if (on == null) return false;
-            on.Sown = Math.Min(1, on.Sown + done * Tired(Map.Distance(on.At, s.Centre), 1) / (Croft.SowDays * on.Size));
+            Croft? on = null;
+            if (Season == 0)
+            {
+                // The strongest ground first. What is worn out they leave to grass for a year, unless the larder says otherwise.
+                foreach (var x in f.Fields) if (x.Sown < 1 && (!x.Tired || pinched || x.Sown > 0) && (on == null || x.Sown > 0 || on.Sown <= 0 && x.Heart > on.Heart)) on = x;
+                // All of it sown and time to spare: they take another strip.
+                if (on == null && DayOfYear < 27 && MoreLand(f, s)) { on = Clear(f, s); if (on is { Heart: >= 1 }) left *= 0.4; }
+                if (on == null) break;
+                double pace = Shared(on) * Tired(Map.Distance(on.At, s.Centre), 1) / (Croft.SowDays * on.Size), part = Math.Min(1 - on.Sown, left * pace); on.Sown = Math.Min(1, on.Sown + part + 1e-9); left -= part / pace;
+            }
+            else if (Season == 1)
+            {
+                // Weeding and scaring crows: a few days for each acre or so.
+                foreach (var x in f.Fields) if (x.Sown > 0 && x.Tended < DayOfYear * 0.1 - 2.9 && x.Tended < 3) { on = x; break; }
+                if (on == null) break;
+                double part = Math.Min(1.5, left / on.Size); on.Tended += part; left -= part * on.Size;
+            }
+            else if (Season == 2)
+            {
+                foreach (var x in f.Fields) if (x.Sown > 0 && x.Reaped < 1) { on = x; break; }
+                if (on == null) break;
+                double pace = Tired(Map.Distance(on.At, s.Centre), 1.5) / (Croft.ReapDays * on.Size), part = Math.Min(1 - on.Reaped, left * pace), grain = part * YieldOf(on);
+                on.Reaped = Math.Min(1, on.Reaped + part + 1e-9); left -= part / pace; f.Stock[(int)Ware.Grain] += (float)grain; s.Market.MadeToday[(int)Ware.Grain] += grain;
+            }
+            else break;
+            last = on;
         }
-        else if (Season == 1)
-        {
-            // Weeding and scaring crows: a few days for each.
-            foreach (var x in f.Fields) if (x.Sown > 0 && x.Tended < DayOfYear * 0.1 - 2.9 && x.Tended < 3) { on = x; break; }
-            if (on == null) return false;
-            on.Tended += done;
-        }
-        else if (Season == 2)
-        {
-            foreach (var x in f.Fields) if (x.Sown > 0 && x.Reaped < 1) { on = x; break; }
-            if (on == null) return false;
-            double part = Math.Min(1 - on.Reaped, done * Tired(Map.Distance(on.At, s.Centre), 1.5) / (Croft.ReapDays * on.Size)), grain = part * YieldOf(on);
-            on.Reaped += part; f.Stock[(int)Ware.Grain] += (float)grain; s.Market.MadeToday[(int)Ware.Grain] += grain;
-        }
-        else return false;
+        if (last == null) return false;
         s.Market.WorkedToday++; WearTool(f); Learn(p, Job.Farmer);
-        p.Doing = Doing.Work; p.Acting = Job.Farmer; p.AtHome = false; p.At = Near(on.At, Math.Min(14, 9 * Math.Sqrt(on.Size)), p.Id + Day);
+        p.Doing = Doing.Work; p.Acting = Job.Farmer; p.AtHome = false; p.At = On(last, p.Id + Day);
         return true;
     }
     /// <summary>Whether they want more land than they have sown: last year they brought all of it in with days to spare, the barn is not still full, and people are asking for what grows.</summary>
     bool MoreLand(Family f, Settlement s)
     {
-        double has = f.Fields.Sum(x => x.Size), eats = Eats(f); var m = s.Market;
+        double has = f.Fields.Sum(x => x.Tired ? 0 : x.Size), eats = Eats(f); var m = s.Market;
         if (f.Stretched && has >= f.Reached) return false;          // more than they could bring in
         if (f.Reached > 0 && has >= f.Reached * 1.35 + 0.5) return false;          // nobody trusts themselves with twice as much at once
         return has * Croft.Yields * 0.8 * Callings.Feeds[0] < eats * World.DaysPerYear || m.FoodMade < m.FoodWant * 1.4 && f.Stock[0] * Callings.Feeds[0] < eats * 200;
@@ -202,7 +210,9 @@ public sealed partial class Realm
         f.Reached = f.Fields.Sum(x => x.Size * x.Reaped); f.Stretched = f.Fields.Exists(x => x.Sown > 0.3 && x.Reaped < 0.97);
         int farmers = f.Members.Count(i => Souls[i].Calling == Job.Farmer); if (farmers > 0) { var m = Places[f.Place].Market; m.FieldsPer += 0.1 * (f.Reached / farmers - m.FieldsPer); }
     }
-    double YieldOf(Croft x) => Croft.Yields * x.Size * x.Soil * x.Care * Math.Clamp(Weather + 0.25 * (Own((int)(x.At.X / 1500), (int)(x.At.Y / 1500), Year) - 0.5), 0.4, 1.4);
+    /// <summary>Somewhere along a strip.</summary>
+    static Point On(Croft x, int number) { var e = x.Edge; double t = 0.1 + 0.8 * Own(number, 1, 21), u = 0.2 + 0.6 * Own(number, 2, 21); return Map.Between(Map.Between(e[0], e[1], t), Map.Between(e[3], e[2], t), u); }
+    double YieldOf(Croft x) => Croft.Yields * x.Size * x.Soil * (0.5 + 0.55 * x.Heart) * x.Care * Math.Clamp(Weather + 0.25 * (Own((int)(x.At.X / 1500), (int)(x.At.Y / 1500), Year) - 0.5), 0.4, 1.4);
 
     // ---- a roof ----
 

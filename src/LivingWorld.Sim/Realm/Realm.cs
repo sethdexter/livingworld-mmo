@@ -186,8 +186,8 @@ public sealed partial class Realm
     /// <summary>One day, from before dawn to midnight.</summary>
     public void StepDay()
     {
-        if (DayOfYear == 40) foreach (var x in Fields.Where(x => x.Sown <= 0).ToList()) GiveUp(x);       // nobody has ploughed it this year
-        if (DayOfYear == 0) { Weather = 0.72 + 0.56 * (_rng.Unit() + _rng.Unit()) / 2; foreach (var x in Fields) { x.Sown = x.Tended = x.Reaped = 0; } }
+        if (DayOfYear == 40) Neglect();
+        if (DayOfYear == 0) { Weather = 0.72 + 0.56 * (_rng.Unit() + _rng.Unit()) / 2; foreach (var x in Fields) { if (Day > 0) Spend(x); x.Sown = x.Tended = x.Reaped = 0; } }
         foreach (var m in Markets) Array.Clear(m.Hands);
         foreach (var f in Families) if (!f.Gone) foreach (int i in f.Members) Places[f.Place].Market.Hands[(int)Souls[i].Calling]++;
         foreach (var f in Families) if (!f.Gone) Work(f);

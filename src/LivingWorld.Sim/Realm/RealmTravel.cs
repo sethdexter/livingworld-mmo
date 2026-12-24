@@ -256,7 +256,7 @@ public sealed partial class Realm
         {
             if (Land.Kind[c] <= Terrain.Brook || t[c] > 200 || Land.Soil[c] < 60) continue;
             int seeds = 0; foreach (int n in Land.Beside(c)) seeds += t[n]; if (seeds < 160 || t[c] == 0 && seeds < 420) continue;
-            var p = Land.Middle(c); if (FieldsNear(p).Any(x => x.Covers(p, 10)) || Places.Any(s => s.Living && Map.Distance(s.Centre, p) < s.Streets.Reach + 40)) continue;
+            var p = Land.Middle(c); if (OnField(p, 10) || Places.Any(s => s.Living && Map.Distance(s.Centre, p) < s.Streets.Reach + 40)) continue;
             t[c] = (byte)Math.Min(255, t[c] + 3); any = true; if (t[c] > 110 && Land.Kind[c] != Terrain.Rock) Land.Kind[c] = Terrain.Forest;
         }
         if (any) Land.TreesVersion++;

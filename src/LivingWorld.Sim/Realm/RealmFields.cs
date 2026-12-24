@@ -1,153 +1,255 @@
 namespace LivingWorld.Sim;
 
-/// <summary>
-/// A piece of ploughland, by the family that works it. Nobody drew it: it began as a patch somebody dug, and has been taken
-/// further out wherever the ground let them, so its outline is what stopped them.
-/// </summary>
+/// <summary>A strip of ploughland, from one end of a shared field to the other, and whoever holds it.</summary>
 public sealed class Croft
 {
-    /// <summary>What one field is reckoned at, in square metres, where the work and the yield of a <see cref="Size"/> of 1 are given.</summary>
+    /// <summary>What a strip of <see cref="Size"/> 1 is, in square metres.</summary>
     public const double Acre = 1008;
-    /// <summary>How many ways out from the middle its edge is known, and the furthest it can be.</summary>
-    public const int Ways = 24; public const double Furthest = 55;
-    public Point At; public double Facing; public int Family; public double Soil;
-    public double Sown, Tended, Reaped;
-    /// <summary>How far it reaches each way, the first along the furrows and then round.</summary>
-    internal readonly double[] Out = new double[Ways];
-    /// <summary>How much longer than broad they would have it, if nothing were in the way, and how large it is meant to get.</summary>
-    internal double Long = 2, Meant = 1; internal bool Hemmed;
-    /// <summary>What a year asks of a farmer for a field of <see cref="Size"/> 1: days to plough and sow it, and days to bring it in.</summary>
-    public const double SowDays = 5, ReapDays = 6, Yields = 240;
+    /// <summary>What a year asks of a farmer for so much land: days to plough and sow it alone, and days to bring it in; and what it gives.</summary>
+    public const double SowDays = 5.8, ReapDays = 6, Yields = 285;
+    /// <summary>Who works it, or -1 when nobody does.</summary>
+    public int Family = -1;
+    public Common In = null!; internal int K;
+    public double Soil, Sown, Tended, Reaped;
+    /// <summary>How much strength is left in the ground. Corn takes it out, and a year of grass and grazing puts it back.</summary>
+    public double Heart = 1;
+    /// <summary>For how many springs nobody has ploughed it.</summary>
+    public int Idle { get; internal set; }
+    internal double Timber;
     public double Care => Sown * (0.75 + 0.25 * Math.Min(1, Tended / 3));
+    public bool Tired => Heart < 0.7;
+    public Point At { get; private set; }
     public double Size { get; private set; }
-
-    Point[]? _edge;
-    /// <summary>The outline, in order round the field. Every point of it can be seen from the middle.</summary>
-    public Point[] Edge => _edge ??= Enumerable.Range(0, Ways).Select(i => Toward(i, Out[i])).ToArray();
-    /// <summary>How long it is along the furrows and how broad across them, at the most.</summary>
-    public (double Along, double Across) Spread { get { double a0 = 0, a1 = 0, c0 = 0, c1 = 0; for (int i = 0; i < Ways; i++) { double t = 2 * Math.PI * i / Ways, a = Out[i] * Math.Cos(t), c = Out[i] * Math.Sin(t); a0 = Math.Min(a0, a); a1 = Math.Max(a1, a); c0 = Math.Min(c0, c); c1 = Math.Max(c1, c); } return (a1 - a0, c1 - c0); } }
-    internal Point Toward(double way, double metres) { double t = Facing + 2 * Math.PI * way / Ways; return new(At.X + metres * Math.Cos(t), At.Y + metres * Math.Sin(t)); }
-    /// <summary>How far out the edge is in the direction of a spot.</summary>
-    double Rim(Point p)
+    public double Facing => In.Facing;
+    /// <summary>Its four corners, in order.</summary>
+    public Point[] Edge { get; private set; } = Array.Empty<Point>();
+    /// <summary>How long it is along the furrows, and how broad across them.</summary>
+    public (double Along, double Across) Spread { get { var (a, b) = (In.Line(K), In.Line(K + 1)); return (Math.Max(a.B, b.B) - Math.Min(a.A, b.A), In.Broad); } }
+    internal void Measure()
     {
-        double t = (Math.Atan2(p.Y - At.Y, p.X - At.X) - Facing) / (2 * Math.PI) * Ways; t -= Math.Floor(t / Ways) * Ways; int i = (int)t % Ways, k = (i + 1) % Ways; t -= Math.Floor(t);
-        // Where the way out crosses the straight line between two points of the edge.
-        double step = 2 * Math.PI / Ways, a = Out[i], b = Out[k]; return a * b * Math.Sin(step) / Math.Max(1e-9, a * Math.Sin(t * step) + b * Math.Sin((1 - t) * step));
-    }
-    /// <summary>Whether a spot is on the field, or within so many metres of its edge.</summary>
-    public bool Covers(Point p, double more = 0) { double d = Map.Distance(p, At); return d < Furthest + more && d < Rim(p) + more; }
-    internal void Measure() { double sum = 0; for (int i = 0; i < Ways; i++) sum += Out[i] * Out[(i + 1) % Ways]; Size = sum * Math.Sin(2 * Math.PI / Ways) / 2 / Acre; _edge = null; }
-
-    /// <summary>Draws the edge in until a spot is so many metres outside it. False if there is no field left to speak of.</summary>
-    internal bool Yield(Point p, double clear)
-    {
-        double far = Map.Distance(p, At); if (far < clear + 4) return false; if (far > Furthest + clear) return true; bool cut = false;
-        for (int i = 0; i < Ways; i++)
-            while (Out[i] > 2 && Near(i) < clear) { Out[i] = Math.Max(2, Out[i] - 1); cut = true; }
-        if (cut) { Measure(); Hemmed = false; }
-        return Size > 0.12;
-        // The nearest the spot comes to the line from the middle out to the edge.
-        double Near(int i) { var q = Toward(i, 1); double ux = q.X - At.X, uy = q.Y - At.Y, t = Math.Clamp((p.X - At.X) * ux + (p.Y - At.Y) * uy, 0, Out[i]); return Map.Distance(p, new(At.X + ux * t, At.Y + uy * t)); }
+        var (a, b) = (In.Line(K), In.Line(K + 1)); double y = K * In.Broad, z = y + In.Broad; Size = In.Broad * (a.B - a.A + b.B - b.A) / 2 / Acre;
+        At = In.On((a.A + a.B + b.A + b.B) / 4, (y + z) / 2); Edge = new[] { In.On(a.A, y), In.On(a.B, y), In.On(b.B, z), In.On(b.A, z) };
     }
 }
 
-/// <summary>Clearing land, a little each spring.</summary>
+/// <summary>
+/// An open field that several families plough together. It grows strip by strip as one or another of them needs more land, so
+/// what each holds lies mixed with what the others hold, and it ends where water, stone, a wall, a road or the next field does.
+/// </summary>
+public sealed class Common
+{
+    public int Id; public Point At; public double Facing;
+    /// <summary>How broad a strip is here.</summary>
+    public double Broad = 7;
+    /// <summary>In order across the furrows, from the first line to the last.</summary>
+    public readonly List<Croft> Strips = new();
+    // The lines between strips, the first being number Low, each from A to B along the furrows. Neighbours share them.
+    internal readonly List<(double A, double B)> Lines = new(); internal int Low; internal double Long = 40; internal int Most = 20;
+    internal bool ShutLow, ShutHigh; internal double Reach;
+    internal (double A, double B) Line(int k) => Lines[k - Low];
+    public Point On(double along, double across) { var (s, c) = Math.SinCos(Facing); return new(At.X + along * c - across * s, At.Y + along * s + across * c); }
+    public (double Along, double Across) Local(Point p) { var (s, c) = Math.SinCos(Facing); double x = p.X - At.X, y = p.Y - At.Y; return (x * c + y * s, y * c - x * s); }
+    /// <summary>Whether a spot is on the field, or within about so many metres of it.</summary>
+    public bool Covers(Point p, double more = 0)
+    {
+        if (Lines.Count < 2 || Map.Distance(p, At) > Reach + more) return false; var (x, y) = Local(p); double at = y / Broad - Low, last = Lines.Count - 1; if (at * Broad < -more || (at - last) * Broad > more) return false;
+        at = Math.Clamp(at, 0, last); int i = Math.Min((int)at, Lines.Count - 2); double t = at - i; var (l, r) = (Lines[i], Lines[i + 1]); return x > l.A + (r.A - l.A) * t - more && x < l.B + (r.B - l.B) * t + more;
+    }
+    Point[]? _edge;
+    /// <summary>The outline, in order round the field.</summary>
+    public Point[] Edge => _edge ??= Enumerable.Range(0, Lines.Count).Select(i => On(Lines[i].B, (Low + i) * Broad)).Concat(Enumerable.Range(0, Lines.Count).Reverse().Select(i => On(Lines[i].A, (Low + i) * Broad))).ToArray();
+    internal void Measure()
+    {
+        foreach (var x in Strips) x.Measure(); _edge = null; Reach = 0;
+        for (int i = 0; i < Lines.Count; i++) { double y = (Low + i) * Broad, a = Math.Max(Math.Abs(Lines[i].A), Math.Abs(Lines[i].B)); Reach = Math.Max(Reach, Math.Sqrt(a * a + y * y) + 1); }
+    }
+}
+
+/// <summary>Taking land under the plough, together.</summary>
 public sealed partial class Realm
 {
-    readonly Dictionary<(int, int), List<Croft>> _fieldsBy = new();
-    static (int, int) Acre(Point p) => ((int)Math.Floor(p.X / 64), (int)Math.Floor(p.Y / 64));
-    IEnumerable<Croft> FieldsNear(Point p) { var (x, y) = Acre(p); for (int i = x - 1; i <= x + 1; i++) for (int k = y - 1; k <= y + 1; k++) if (_fieldsBy.TryGetValue((i, k), out var here)) foreach (var q in here) yield return q; }
+    /// <summary>The open fields, each shared by whoever has strips in it.</summary>
+    public readonly List<Common> Commons = new(); int _commons;
+    IEnumerable<Common> CommonsNear(Point p, double within) { foreach (var c in Commons) if (Map.Distance(c.At, p) < c.Reach + within) yield return c; }
+    bool OnField(Point p, double within = 0) { foreach (var c in Commons) if (c.Covers(p, within)) return true; return false; }
 
-    /// <summary>What a balk between two fields is wide, in metres, and how trodden a way must be before nobody would plough it up.</summary>
-    const double Balk = 1.4, Path = 0.3;
-    /// <summary>Whether a spot could go under the plough: dry, not stony or poor, and nobody's house, way or field.</summary>
-    bool Ploughable(Point p, Croft? own, List<Croft> about, List<House> homes)
+    /// <summary>How trodden a way must be before nobody would plough it up, and the shortest furrow worth turning a team for.</summary>
+    const double Path = 0.45, Shortest = 14;
+    /// <summary>Whether a spot could go under the plough: dry, not stony or poor, and nobody's house, wall, way or field.</summary>
+    bool Ploughable(Point p, Common? own, List<Common> about, List<House> homes, List<Settlement> walled)
     {
         int c = Land.At(p); if (c < 0 || Land.Kind[c] is Terrain.Sea or Terrain.River or Terrain.Brook or Terrain.Rock || Land.Soil[c] < 50 || Tread.At(p) > Path) return false;
-        foreach (var q in about) if (q != own && q.Covers(p, Balk)) return false;
+        foreach (var q in about) if (q != own && q.Covers(p)) return false;
         foreach (var h in homes) if (h.Pitch.Covers(p, 7)) return false;
-        foreach (var s in Places) if (s.Wall is { } wall && Map.Distance(s.Centre, p) < s.Streets.Reach + 80) foreach (var run in wall.Runs) if (Off(p, run.A, run.B) < 3) return false;
+        foreach (var s in walled) { if (s.Wall!.Within(p)) return false; foreach (var run in s.Wall.Runs) if (Off(p, run.A, run.B) < 3) return false; }
+        foreach (var w in Works) if (w.Plan != "wall" && w.Plan != "bridge" && Map.Distance(w.Place.At, p) < 11) return false;
         return true;
     }
     static double Off(Point p, Point a, Point b) { double x = b.X - a.X, y = b.Y - a.Y, t = Math.Clamp(((p.X - a.X) * x + (p.Y - a.Y) * y) / Math.Max(1e-9, x * x + y * y), 0, 1); return Map.Distance(p, new(a.X + x * t, a.Y + y * t)); }
-    (List<Croft>, List<House>) Round(Point p) => (FieldsNear(p).ToList(), Houses.Where(h => Map.Distance(h.Pitch.Middle, p) < Croft.Furthest + 20).ToList());
+    (List<Common>, List<House>, List<Settlement>) Round(Point p) => (CommonsNear(p, 130).ToList(), Houses.Where(h => Map.Distance(h.Pitch.Middle, p) < 150).ToList(), Places.Where(s => s.Living && s.Wall != null && Map.Distance(s.Centre, p) < s.Streets.Reach + 220).ToList());
     static double Lumpy(Point p, double size, int which)
     {
         double x = p.X / size, y = p.Y / size; int i = (int)Math.Floor(x), k = (int)Math.Floor(y); x -= i; y -= k; x = x * x * (3 - 2 * x); y = y * y * (3 - 2 * y);
         return (Own(i, k, which) * (1 - x) + Own(i + 1, k, which) * x) * (1 - y) + (Own(i, k + 1, which) * (1 - x) + Own(i + 1, k + 1, which) * x) * y;
     }
 
+
     /// <summary>
-    /// Takes a field further out by so much. The edge moves where the going is easiest: along the furrows sooner than across them,
-    /// into good soil sooner than poor, round thick wood sooner than through it, and not at all where something is in the way.
+    /// Follows a furrow both ways from a spot to where the plough has to turn. If another field lies a little further on, it goes on to meet it.
+    /// Null if it would be too short to be worth it.
     /// </summary>
-    bool Widen(Croft x, double by)
+    (double A, double B)? Furrow(Common x, int k, double from, double back, double on, int side)
     {
-        double goal = Math.Min(Math.Max(x.Meant, 0.3), x.Size + by), before = x.Size; if (x.Hemmed || goal <= before + 0.02) return false; var (about, homes) = Round(x.At);
-        for (int go = 0, still = 0; go < 70 && x.Size < goal && still < 6; go++)
+        var (about, homes, walled) = Round(x.On(from, k * x.Broad)); double y = k * x.Broad, half = side * x.Broad / 2;
+        bool Good(double at) => Ploughable(x.On(at, y), x, about, homes, walled) && (side == 0 || Ploughable(x.On(at, y - half), x, about, homes, walled));
+        if (!Good(from)) return null; double a = Run(-1, back), b = Run(1, on); return b - a < Shortest ? null : (a, b);
+        double Run(int way, double goal)
         {
-            double scale = 4 + go; bool moved = false;
-            for (int i = 0; i < Croft.Ways; i++)
-            {
-                double t = 2 * Math.PI * i / Croft.Ways, shape = 1 / Math.Sqrt(Math.Pow(Math.Cos(t) / Math.Sqrt(x.Long), 2) + Math.Pow(Math.Sin(t) * Math.Sqrt(x.Long), 2)), r = x.Out[i] + 1; if (r > Croft.Furthest) continue;
-                double a = x.Out[(i + 1) % Croft.Ways], b = x.Out[(i + Croft.Ways - 1) % Croft.Ways]; if (r > Math.Min(a, b) * 1.45 + 3) continue;
-                var p = x.Toward(i, r); int c = Land.At(p); if (c < 0) continue;
-                double easy = 0.55 + 0.5 * Land.Soil[c] / 255.0 + 0.55 * (Lumpy(p, 17, 25) - 0.5) - 0.45 * Land.Trees[c] / 255.0; if (r > scale * shape * easy) continue;
-                // Its own way out, and the new ground on either side of it.
-                if (!Ploughable(p, x, about, homes) || !Ploughable(Map.Between(p, x.Toward(i + 1, a), 0.5), x, about, homes) || !Ploughable(Map.Between(p, x.Toward(i - 1, b), 0.5), x, about, homes)) continue;
-                x.Out[i] = r; moved = true;
-            }
-            if (moved) { x.Measure(); still = 0; } else if (go > 20) still++;
+            double at = from; const double Step = 0.5; while (way * (goal - at) > 0) { if (!Good(at + way * Step)) return at; at += way * Step; }
+            for (double more = Step; more <= 16; more += Step) if (!Good(at + way * more)) { var p = x.On(at + way * more, y); return about.Exists(q => q != x && q.Covers(p, 0.3)) ? at + way * (more - Step) : at; }
+            return at;
         }
-        x.Measure(); if (x.Size < before + 0.03) x.Hemmed = true; if (x.Size <= before) return false;
-        double soil = Land.Soil[Land.At(x.At)] / 255.0; int n = 1; Family? f = x.Family >= 0 ? Families[x.Family] : null; var cells = new HashSet<int> { Land.At(x.At) };
-        for (int i = 0; i < Croft.Ways; i++) { int c = Land.At(x.Toward(i, x.Out[i] * 0.7)); soil += Land.Soil[c] / 255.0; n++; if (x.Out[i] > 8) cells.Add(c); }
-        foreach (int c in cells) if (Land.Trees[c] > 0) { double logs = Math.Min(4, Land.Fell(c, 40)); if (f != null) f.Stock[(int)Ware.Log] += (float)logs; }
-        x.Soil = 0.3 + soil / n; x.Sown *= before / x.Size; return true;
     }
 
-    /// <summary>Somebody takes new ground under the plough: the best soil they can find without too long a walk, by preference beside a field already there.</summary>
+    /// <summary>One more strip at one side of a field, if there is ground for it.</summary>
+    Croft? Append(Common x, bool high)
+    {
+        if (high ? x.ShutHigh : x.ShutLow) return null; int k = high ? x.Low + x.Lines.Count : x.Low - 1; var (a, b) = high ? x.Lines[^1] : x.Lines[0];
+        // The ends wander a little from one strip to the next, as the ground and the ploughman have it.
+        double Drift(int n) => 9 * (Own(x.Id * 131 + k, n, 26) - 0.5);
+        double mid = (a + b) / 2, back = Math.Clamp(a + Drift(1), mid - x.Long * 1.2, mid - 9), on = Math.Clamp(b + Drift(2), mid + 9, mid + x.Long * 1.2);
+        (double A, double B)? line = null; foreach (double t in new[] { 0.5, 0.25, 0.75 }) if ((line = Furrow(x, k, a + (b - a) * t, back, on, high ? 1 : -1)) != null) break;
+        if (line is not { } l || l.A > b - 6 || l.B < a + 6) { if (high) x.ShutHigh = true; else x.ShutLow = true; return null; }
+        var strip = new Croft { In = x, K = high ? k - 1 : k };
+        if (high) { x.Lines.Add(l); x.Strips.Add(strip); } else { x.Lines.Insert(0, l); x.Low--; x.Strips.Insert(0, strip); }
+        // A corner of the field beyond may stick in between two furrows that both miss it. Then the new one stops short of it.
+        for (x.Measure(); Pokes(x) is { } p; x.Measure())
+        {
+            var (along, _) = x.Local(p); int i = high ? x.Lines.Count - 1 : 0; l = x.Lines[i]; if (along > (l.A + l.B) / 2) l.B = Math.Min(l.B - 2, along - 1); else l.A = Math.Max(l.A + 2, along + 1);
+            if (l.B - l.A >= Shortest) { x.Lines[i] = l; continue; }
+            if (high) { x.Lines.RemoveAt(i); x.Strips.RemoveAt(x.Strips.Count - 1); x.ShutHigh = true; } else { x.Lines.RemoveAt(0); x.Strips.RemoveAt(0); x.Low++; x.ShutLow = true; }
+            x.Measure(); return null;
+        }
+        Break(strip); return strip;
+    }
+    /// <summary>A corner of another field that lies inside this one, or of this one inside another.</summary>
+    Point? Pokes(Common x)
+    {
+        foreach (var o in CommonsNear(x.At, x.Reach)) if (o != x) { foreach (var p in o.Edge) if (x.Covers(p, -1)) return p; foreach (var p in x.Edge) if (o.Covers(p, -1)) return p; }
+        return null;
+    }
+    /// <summary>What grew there is felled, and the soil is what it is.</summary>
+    void Break(Croft x)
+    {
+        double soil = 0; const int N = 5; var (a, b) = (x.In.Line(x.K), x.In.Line(x.K + 1)); double y = (x.K + 0.5) * x.In.Broad;
+        for (int i = 0; i < N; i++) { double t = (i + 0.5) / N; int c = Land.At(x.In.On((a.A + b.A) / 2 + ((a.B + b.B) - (a.A + b.A)) / 2 * t, y)); if (c < 0) continue; soil += Land.Soil[c] / 255.0; if (Land.Trees[c] > 0) x.Timber += Math.Min(2, Land.Fell(c, 40)); }
+        x.Soil = 0.3 + soil / N; Fields.Add(x);
+    }
+
+    /// <summary>
+    /// A family that needs more land takes a strip. Best is one that somebody has let go, or the next one in a field where others plough already, since a
+    /// team and a plough shared between several get over the ground quicker. Failing that they break new ground, against a field that is there if they can.
+    /// </summary>
     Croft? Clear(Family f, Settlement s)
     {
-        Point best = default; double most = double.MinValue, turn = 0;
-        for (int i = 0; i < 70; i++)
+        double most = double.MinValue; Func<Croft?>? take = null;
+        void Think(double worth, Func<Croft?> how) { if (worth > most) { most = worth; take = how; } }
+        double Worth(Point at) { int c = Land.At(at); return c < 0 ? -9999 : (0.3 + Land.Soil[c] / 255.0) * 1100 - Map.Distance(at, s.Centre) * 1.1 - Land.Trees[c] / 255.0 * 420; }
+        var near = CommonsNear(s.Centre, 1600).ToList();
+        foreach (var x in near)
         {
-            Point at; double facing; bool joins = false;
-            var by = f.Fields.Count > 0 && i % 2 == 0 ? f.Fields[_rng.Next(f.Fields.Count)] : Fields.Count > 0 && i % 4 == 1 ? Fields[Fields.Count - 1 - _rng.Next(Math.Min(Fields.Count, 60))] : null;
-            // Beside another field the furrows run with its own. Alone, they run along the slope, as water would have it.
-            if (by != null && Map.Distance(by.At, s.Centre) < 3000) { int way = _rng.Next(Croft.Ways); at = by.Toward(way, by.Out[way] + Balk + 6 + 5 * _rng.Unit()); facing = by.Facing + (_rng.Unit() - 0.5) * 0.24; joins = true; }
-            else { double r = s.Streets.Reach + 12 + 900 * _rng.Unit() * _rng.Unit() * (1 + i / 20), a = 2 * Math.PI * _rng.Unit(); at = new(s.Centre.X + r * Math.Cos(a), s.Centre.Y + r * Math.Sin(a)); facing = AlongTheSlope(at, 2 * Math.PI * _rng.Unit()); }
-            double far = Map.Distance(at, s.Centre); if (far < s.Streets.Reach + 8 || Places.Any(o => o != s && o.Living && Map.Distance(o.Centre, at) < o.Streets.Reach + 30)) continue;
-            double soil = 0, trees = 0; int n = 0;
-            for (int k = 0; k < 9; k++) { double a = k * Math.PI / 4, r = k == 8 ? 0 : 18; int c = Land.At(new(at.X + r * Math.Cos(a), at.Y + r * Math.Sin(a))); if (c < 0 || Land.Kind[c] is Terrain.Sea or Terrain.River or Terrain.Brook or Terrain.Rock) continue; soil += Land.Soil[c] / 255.0; trees += Land.Trees[c] / 255.0; n++; }
-            if (n < 5 || soil / 9 < 0.22) continue;
-            double worth = soil / 9 * 1100 - far - trees / 9 * 420 + (joins ? 60 : 0); if (worth <= most) continue;
-            var (about, homes) = Round(at); bool good = Ploughable(at, null, about, homes);
-            for (int k = 0; k < 8 && good; k++) good = Ploughable(new(at.X + 5.5 * Math.Cos(k * Math.PI / 4), at.Y + 5.5 * Math.Sin(k * Math.PI / 4)), null, about, homes);
-            if (good) { most = worth; best = at; turn = facing; }
+            // What it is worth not to plough alone, and to have one's strips where one is anyway.
+            double team = 260 * (1 - 1.0 / Math.Max(1, Team(x))) + (x.Strips.Exists(q => q.Family == f.Id) ? 60 : 0) + 90 * _rng.Unit();
+            foreach (var q in x.Strips) if (q.Family < 0) { Think(Worth(q.At) + team + 200 * (q.Heart - 0.6) + 150, () => q); }
+            if (x.Strips.Count >= x.Most) continue;
+            foreach (bool high in new[] { false, true }) if (!(high ? x.ShutHigh : x.ShutLow)) { var (a, b) = high ? x.Lines[^1] : x.Lines[0]; Think(Worth(x.On((a + b) / 2, (high ? x.Low + x.Lines.Count - 0.5 : x.Low - 0.5) * x.Broad)) + team, () => Append(x, high)); }
         }
-        s.Lie.FarField = most == double.MinValue ? 3000 : 0.8 * s.Lie.FarField + 0.2 * Map.Distance(best, s.Centre);
-        if (most == double.MinValue) return null;
-        // Some like long narrow strips and some a broad close, and some are content with little.
-        int key = (int)(best.X * 7 + best.Y * 13); var x = new Croft { At = best, Facing = turn, Family = f.Id, Long = 1.2 + 4.3 * Own(key, f.Id, 26), Meant = 0.4 + 2.4 * Math.Pow(Own(key, f.Id, 27), 1.6) };
-        var (near, houses) = Round(best); for (int i = 0; i < Croft.Ways; i++) { x.Out[i] = 4.5; while (x.Out[i] > 1 && !Ploughable(x.Toward(i, x.Out[i]), null, near, houses)) x.Out[i] -= 0.5; } x.Measure(); if (!Widen(x, 0.5)) x.Soil = 0.3 + Land.Soil[Land.At(best)] / 255.0;
-        Fields.Add(x); f.Fields.Add(x);
-        if (!_fieldsBy.TryGetValue(Acre(best), out var list)) _fieldsBy[Acre(best)] = list = new(); list.Add(x);
-        return x;
+        for (int i = 0; i < 40; i++)
+        {
+            Point at; double facing; bool joins = near.Count > 0 && i % 4 != 0;
+            if (joins)
+            {
+                // Along the side or the end of a field that is there, so that no ground is wasted between them.
+                var x = near[_rng.Next(near.Count)]; var edge = x.Edge; int e = _rng.Next(edge.Length); Point p = edge[e], q = edge[(e + 1 + _rng.Next(Math.Min(5, edge.Length - 1))) % edge.Length]; double d = Map.Distance(p, q); if (d < 4) continue;
+                double nx = (q.Y - p.Y) / d, ny = -(q.X - p.X) / d; var m = Map.Between(p, q, 0.5); if (x.Covers(new(m.X + nx * 3, m.Y + ny * 3))) (nx, ny) = (-nx, -ny);
+                at = new(m.X + nx * 0.6, m.Y + ny * 0.6); for (int n = 0; n < 12 && x.Covers(at); n++) at = new(at.X + nx * 0.7, at.Y + ny * 0.7); facing = Math.Atan2(q.Y - p.Y, q.X - p.X);
+            }
+            else { double r = s.Streets.Reach + 14 + 900 * _rng.Unit() * _rng.Unit() * (1 + i / 12), a = 2 * Math.PI * _rng.Unit(); at = new(s.Centre.X + r * Math.Cos(a), s.Centre.Y + r * Math.Sin(a)); facing = AlongTheSlope(at, 2 * Math.PI * _rng.Unit()); }
+            double far = Map.Distance(at, s.Centre); if (far < s.Streets.Reach + 8 || Places.Any(o => o != s && o.Living && Map.Distance(o.Centre, at) < o.Streets.Reach + 30)) continue;
+            double worth = Worth(at) + (joins ? 60 : 0); if (worth > most) Think(worth, () => Begin(at, facing));
+        }
+        for (int tries = 0; take != null && tries < 6; tries++)
+        {
+            if (take() is { } x) { x.Family = f.Id; x.Idle = 0; x.Sown = 0; f.Fields.Add(x); f.Stock[(int)Ware.Log] += (float)x.Timber; x.Timber = 0; s.Lie.FarField = 0.8 * s.Lie.FarField + 0.2 * Map.Distance(x.At, s.Centre); return x; }
+            // No room there after all. They look along the other fields before they give it up.
+            var left = near.Where(x => x.Strips.Count < x.Most && !(x.ShutLow && x.ShutHigh)).OrderByDescending(x => Worth(x.At)).FirstOrDefault(); if (left == null) break; take = () => Append(left, !left.ShutHigh);
+        }
+        s.Lie.FarField = Math.Max(s.Lie.FarField, 0.8 * s.Lie.FarField + 600); return null;
     }
+    Croft? Begin(Point at, double facing)
+    {
+        int key = (int)(at.X * 7 + at.Y * 13); var x = new Common { Id = _commons, At = at, Facing = facing, Broad = 5.5 + 3.5 * Own(key, 1, 27), Long = 26 + 26 * Own(key, 2, 27), Most = 8 + (int)(26 * Own(key, 3, 27)) };
+        if (Furrow(x, 0, 0, -x.Long, x.Long, 0) is not { } first) return null; x.Lines.Add(first); x.Measure();
+        if ((Append(x, true) ?? Append(x, false)) is not { } strip) return null; _commons++; Commons.Add(x);
+        // Whoever ploughs beside it takes the ends of their furrows up to the new one.
+        foreach (var o in CommonsNear(at, 60).ToList()) if (o != x) Meet(o);
+        return strip;
+    }
+    /// <summary>Takes the ends of the furrows on to another field that lies just beyond them.</summary>
+    void Meet(Common x)
+    {
+        for (int i = 0; i < x.Lines.Count; i++) { var (a, b) = x.Lines[i]; if (b - a > 2 * x.Long * 1.5) continue; if (Furrow(x, x.Low + i, (a + b) / 2, a, b, 0) is { } l && l.A <= a && l.B >= b && (l.A < a || l.B > b)) { x.Lines[i] = l; x.Measure(); if (Pokes(x) != null) { x.Lines[i] = (a, b); x.Measure(); } } }
+    }
+    /// <summary>How many families bring hands and beasts to a field.</summary>
+    int Team(Common x) { int n = 0; for (int i = 0; i < x.Strips.Count; i++) { int f = x.Strips[i].Family; if (f < 0) continue; bool seen = false; for (int k = 0; k < i && !seen; k++) seen = x.Strips[k].Family == f; if (!seen) n++; } return n; }
+    /// <summary>How much quicker ploughing goes for each that shares the team, up to the eight oxen a heavy plough can use.</summary>
+    double Shared(Croft x) => 1 + 0.12 * Math.Min(5, Team(x.In) - 1);
+
     double AlongTheSlope(Point p, double orElse)
     {
         float H(double dx, double dy) => Land.At(new(p.X + dx, p.Y + dy)) is >= 0 and var c ? Land.Height[c] : 0;
         double x = H(40, 0) - H(-40, 0), y = H(0, 40) - H(0, -40); return x * x + y * y < 1e-6 ? orElse : Math.Atan2(y, x) + Math.PI / 2;
     }
-    void GiveUp(Croft x) { Fields.Remove(x); if (x.Family >= 0) Families[x.Family].Fields.Remove(x); if (_fieldsBy.TryGetValue(Acre(x.At), out var list)) list.Remove(x); }
-    /// <summary>Somebody else has need of a spot. A field gives up the corner that is in the way, or all of it, and whoever works it is paid for what they lose.</summary>
+    /// <summary>A family lets a strip go. It lies there for whoever wants it.</summary>
+    void GiveUp(Croft x) { if (x.Family >= 0) Families[x.Family].Fields.Remove(x); x.Family = -1; x.Sown = x.Reaped = x.Tended = 0; x.Idle = 0; }
+    /// <summary>In spring it shows what has been left. Strips nobody has worked for years at the side of a field go back to grass.</summary>
+    void Neglect()
+    {
+        foreach (var x in Fields) if (x.Sown <= 0) { x.Idle++; if (x.Family >= 0 && x.Idle >= 2) GiveUp(x); } else x.Idle = 0;
+        foreach (var x in Commons.ToList())
+        {
+            bool any = false;
+            while (x.Strips.Count > 0 && x.Strips[^1] is { Family: < 0, Idle: >= 3 } last) { Fields.Remove(last); x.Strips.RemoveAt(x.Strips.Count - 1); x.Lines.RemoveAt(x.Lines.Count - 1); any = true; }
+            while (x.Strips.Count > 0 && x.Strips[0] is { Family: < 0, Idle: >= 3 } first) { Fields.Remove(first); x.Strips.RemoveAt(0); x.Lines.RemoveAt(0); x.Low++; any = true; }
+            x.ShutLow = x.ShutHigh = false; if (x.Strips.Count == 0) Commons.Remove(x); else if (any) x.Measure();
+        }
+    }
+    /// <summary>What a year has done to the ground.</summary>
+    static void Spend(Croft x) => x.Heart = x.Sown > 0.3 ? Math.Max(0.4, x.Heart - 0.15) : Math.Min(1.1, x.Heart + 0.3);
+
+    /// <summary>Somebody else has need of a spot. The field draws back from it, and whoever worked that ground is paid for what they lose.</summary>
     void MakeWay(Settlement s, Point p, double clear)
     {
-        foreach (var x in FieldsNear(p).Where(x => x.Covers(p, clear)).ToList())
+        foreach (var x in CommonsNear(p, clear).ToList())
         {
-            double had = x.Size; bool left = x.Yield(p, clear); double lost = left ? had - x.Size : had; if (lost < 0.001 && left) continue;
-            long pay = Math.Min(s.Treasury, (long)(600 * lost)); s.Treasury -= pay; if (x.Family >= 0) Families[x.Family].Coins += pay; if (!left) GiveUp(x);
+            if (!x.Covers(p, clear)) continue; var (along, across) = x.Local(p); var had = x.Strips.ToDictionary(q => q, q => q.Size); double before = 0, after = 0; var hit = new List<int>();
+            for (int i = 0; i < x.Lines.Count; i++) { var (a, b) = x.Lines[i]; if (Math.Abs((x.Low + i) * x.Broad - across) > clear + x.Broad || a > along + clear || b < along - clear) continue; hit.Add(i); before += Math.Max(0, along - clear - a); after += Math.Max(0, b - along - clear); }
+            if (hit.Count == 0) continue; var dead = new HashSet<int>();
+            foreach (int i in hit) { var (a, b) = x.Lines[i]; if (before >= after) b = along - clear; else a = along + clear; x.Lines[i] = (Math.Min(a, b), b); if (b - a < Shortest) dead.Add(i); }
+            var parts = new List<Common>(); Common? now = null;
+            for (int i = 0; i < x.Strips.Count; i++)
+            {
+                var q = x.Strips[i]; if (dead.Contains(i) || dead.Contains(i + 1)) { now = null; continue; }
+                if (now == null) { now = parts.Count == 0 ? new Common { Id = x.Id } : new Common { Id = _commons++ }; now.At = x.At; now.Facing = x.Facing; now.Broad = x.Broad; now.Long = x.Long; now.Most = x.Most; now.Low = x.Low + i; now.Lines.Add(x.Lines[i]); parts.Add(now); }
+                now.Lines.Add(x.Lines[i + 1]); now.Strips.Add(q);
+            }
+            Commons.Remove(x);
+            foreach (var c in parts) { foreach (var q in c.Strips) q.In = c; c.Measure(); Commons.Add(c); }
+            foreach (var (q, size) in had)
+            {
+                bool left = parts.Contains(q.In); double lost = left ? size - q.Size : size; if (q.Family >= 0 && lost > 0.001) { long pay = Math.Min(s.Treasury, (long)(600 * lost * s.Market.Level)); s.Treasury -= pay; Families[q.Family].Coins += pay; }
+                if (!left) { GiveUp(q); Fields.Remove(q); }
+            }
         }
     }
 }

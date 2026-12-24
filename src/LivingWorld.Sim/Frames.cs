@@ -100,7 +100,7 @@ public sealed class Frame
     public Tent[] Tents = Array.Empty<Tent>();
     public Crossing[] Crossings = Array.Empty<Crossing>();
     public Work[] Works = Array.Empty<Work>();
-    public Field[] Fields = Array.Empty<Field>();
+    public Field[] Fields = Array.Empty<Field>(); public OpenField[] Commons = Array.Empty<OpenField>();
     public Counter[] Counters = Array.Empty<Counter>();
     /// <summary>Palisades, run by run, and the gates in them. The same arrays until one is begun or gets further.</summary>
     public WallRun[] Wall = Array.Empty<WallRun>(); public Gate[] Gates = Array.Empty<Gate>();

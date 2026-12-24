@@ -13,6 +13,13 @@ public readonly record struct Work(int Id, Plot Place, string Plan, int Standing
 /// in plain sight of At, and the same array until the outline changes. Wide is the most it measures along the furrows and Deep the most across them.
 /// </summary>
 public readonly record struct Field(Point At, double Facing, float Wide, float Deep, byte State, Point[] Edge);
+/// <summary>
+/// An open field that several families plough together, in strips that lie side by side with nothing between them. The furrows run along Facing.
+/// Edge is its outline in order round it; it may be hollow in places. Edge and Strips are the same arrays until something in them changes.
+/// </summary>
+public readonly record struct OpenField(int Id, int Place, Point At, double Facing, Point[] Edge, Strip[] Strips);
+/// <summary>One family's strip, or nobody's if Family is below 0, between two distances across the furrows from the field's At, counted along (-sin Facing, cos Facing). State: 0 stubble, 1 ploughed, 2 growing, 3 ripe, 4 left to grass.</summary>
+public readonly record struct Strip(int Family, float From, float To, byte State);
 /// <summary>A stall somebody has set up today, and what most of it is. Family is below 0 for a player's: -1 less the number of the <see cref="Booth"/>.</summary>
 public readonly record struct Counter(Point At, double Facing, Ware Sells, int Family);
 
@@ -75,7 +82,7 @@ public sealed class RealmFrames
         var f = new Frame
         {
             Day = day, Hour = _hour, Season = day % World.DaysPerYear / 30, Population = r.People, DiaryOf = following,
-            Places = _still.Places, Wear = _still.Wear, Trees = _still.Trees, Tents = _still.Tents, Crossings = _still.Crossings, Works = _still.Works, Fields = _still.Fields,
+            Places = _still.Places, Wear = _still.Wear, Trees = _still.Trees, Tents = _still.Tents, Crossings = _still.Crossings, Works = _still.Works, Fields = _still.Fields, Commons = _still.Commons,
             Wall = _still.Wall, Gates = _still.Gates, Camps = _still.Camps, Trolls = _trolls, Fights = _fights.Where(x => x.Hour == _hour).ToArray(),
             Homes = _still.Homes, HouseStages = _still.HouseStages, HouseWork = _still.HouseWork, HouseLived = _still.HouseLived, Prices = _still.Prices, WarePrices = _still.WarePrices,
         };
@@ -334,6 +341,7 @@ public sealed class RealmFrames
 
     // ---- what stands ----
 
+    readonly Dictionary<Common, Strip[]> _strips = new();
     static Field Seen(Croft x, byte state) { var (along, across) = x.Spread; return new(x.At, x.Facing, (float)along, (float)across, state, x.Edge); }
     void Settle(int day)
     {
@@ -353,7 +361,15 @@ public sealed class RealmFrames
         _still.Camps = r.Clans.Where(c => c.Living).Select(c => new Camp(c.Id, c.Name, c.Camp, c.Members.Count, c.Huts.ToArray())).ToArray();
         _still.Works = r.Works.Where(w => w.Plan != "wall").Select(w => new Work(w.Id, w.Place, w.Plan, w.Standing, w.Pieces, w.Version)).ToArray();
         _still.Crossings = r.Works.Where(w => w.Plan == "bridge" && w.Done).Select(Span).ToArray();
-        _still.Fields = r.Fields.Select(x => Seen(x, (byte)(x.Sown <= 0 || x.Reaped >= 1 || spring >= 90 ? 0 : spring < 22 ? 1 : spring < 60 ? 2 : 3))).ToArray();
+byte State(Croft x) => (byte)(x.Sown <= 0 || x.Reaped >= 1 || spring >= 90 ? 0 : spring < 22 ? 1 : spring < 60 ? 2 : 3);
+        _still.Fields = r.Fields.Select(x => Seen(x, State(x))).ToArray();
+        _still.Commons = r.Commons.Select(c =>
+        {
+            var strips = c.Strips.Select(x => new Strip(x.Family, (float)(x.K * c.Broad), (float)((x.K + 1) * c.Broad), x.Sown <= 0 && (x.Idle > 0 || spring is >= 40 and < 90) ? (byte)4 : State(x))).ToArray();
+            if (_strips.TryGetValue(c, out var old) && old.AsSpan().SequenceEqual(strips)) strips = old; else _strips[c] = strips;
+            var by = c.Strips.Find(x => x.Family >= 0); return new OpenField(c.Id, by == null ? -1 : r.Families[by.Family].Place, c.At, c.Facing, c.Edge, strips);
+        }).ToArray();
+        if (_strips.Count > r.Commons.Count + 50) foreach (var gone in _strips.Keys.Except(r.Commons).ToList()) _strips.Remove(gone);
         List<int>? changed = null;
         for (int i = 0; i < r.Houses.Count; i++) if (i >= _homes.Length || _homes[i].Version != r.Houses[i].Version) (changed ??= new()).Add(i);
         if (changed != null)
@@ -416,7 +432,7 @@ public sealed class RealmFrames
         var f = r.Families[p.Family]; var s = r.Places[f.Place]; var facts = new List<string>();
         facts.Add(f.Trip is { } t && t.Who == id ? t.Stays >= 0 && !t.Homeward ? $"Trading in {r.Places[t.To].Name}" : t.Homeward ? $"On the road home from {r.Places[t.To].Name}" : $"On the road to {r.Places[t.To].Name}" : p.Sick ? $"Sick at home in {s.Name}" : $"Lives in {s.Name}");
         if (p.Nature.InWords() is { Length: > 0 } like) facts.Add(like);
-        facts.Add($"Family of {f.Members.Count} with {f.Coins:N0} coins"); if (f.Hunger > 0.15) facts.Add("They go hungry"); else if (f.Fields.Count > 0) facts.Add($"They work {f.Fields.Count} field{(f.Fields.Count == 1 ? "" : "s")}");
+        facts.Add($"Family of {f.Members.Count} with {f.Coins:N0} coins"); if (f.Hunger > 0.15) facts.Add("They go hungry"); else if (f.Fields.Count > 0) facts.Add($"They work {f.Fields.Count} strip{(f.Fields.Count == 1 ? "" : "s")} in the fields");
         facts.Add(Realm.Roofed(f) ? "Has a roof of their own" : r.InATent(f) ? "Sleeps in a tent" : "Lodges with another family");
         if (p.Spouse >= 0 && r.Souls[p.Spouse].Alive) facts.Add($"Married to {r.Souls[p.Spouse].Name}");
         return (p.Name, line, facts.ToArray());

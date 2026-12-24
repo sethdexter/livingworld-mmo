@@ -138,6 +138,8 @@ public sealed partial class Realm
         if (c.Job == Job.Farmer)
         {
             double sells = Math.Clamp((m.FoodWant * 1.35 - m.FoodMade + (p.Calling == Job.Farmer ? 7 : 0)) / 7, 0.03, 1), far = f.Fields.Count > 0 ? Map.Distance(f.Fields[0].At, s.Centre) : s.Lie.FarField;
+            // Whatever the market does, corn of their own is bread they need not buy, for the first of them who grows it.
+            double grows = Math.Max(1, m.FieldsPer) * Croft.Yields * 0.8 * Callings.Feeds[0]; if (!f.Members.Exists(i => i != p.Id && Souls[i].Calling == Job.Farmer)) sells = Math.Max(sells, Math.Min(1, Eats(f) * World.DaysPerYear / grows));
             return Math.Max(1, m.FieldsPer) * Croft.Yields * 0.9 / World.DaysPerYear * Math.Min(1.1, skill + 0.15) * m.Price[0] * sells * Tired(far, 1) + 0.05 * m.DaysPay;       // and half the year for something else
         }
         var (_, away, plenty) = PlaceFor(s, f, c, hands); if (away > 6000) return 0;
@@ -238,7 +240,7 @@ public sealed partial class Realm
             double r = 60 + 320 * _rng.Unit(), a = 2 * Math.PI * _rng.Unit(); Point q = new(at.X + r * Math.Cos(a), at.Y + r * Math.Sin(a)); int n = 0; double bad = 0, wet = 0;
             foreach (int c in Land.Round(q, 70)) { n++; if (Land.Kind[c] is Terrain.Sea or Terrain.River or Terrain.Brook or Terrain.Rock or Terrain.Marsh) bad++; bad += Land.Rock[c] / 700.0; }
             foreach (int c in Land.Round(q, 260)) if (Land.Kind[c] is Terrain.Brook or Terrain.River) { wet = 1; break; }
-            if (n == 0 || bad / n > 0.3 || FieldsNear(q).Any(x => x.Covers(q, 25))) continue;
+            if (n == 0 || bad / n > 0.3 || OnField(q, 25)) continue;
             double good = 0.8 * wet - 2 * bad / n - r / 500; if (good > most) { most = good; best = q; }
         }
         return best;

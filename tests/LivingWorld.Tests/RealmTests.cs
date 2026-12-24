@@ -50,23 +50,32 @@ public class RealmTests : IClassFixture<GrownRealm>
     }
 
     [Fact]
-    public void FieldsTakeTheShapeTheGroundLetsThem()
+    public void FieldsAreJoinedAndSharedAndStopWhereTheGroundDoes()
     {
-        var all = _grown.Fields; int shared = 0;
-        foreach (var x in all)
+        var r = _grown; Assert.NotEmpty(r.Commons); Assert.Equal(r.Fields.Count, r.Commons.Sum(c => c.Strips.Count));
+        foreach (var c in r.Commons)
         {
-            Assert.Equal(Croft.Ways, x.Edge.Length); Assert.True(x.Covers(x.At)); Assert.InRange(x.Size, 0.02, 4);
-            foreach (var p in x.Edge)
+            Assert.Equal(2 * (c.Strips.Count + 1), c.Edge.Length);
+            for (int i = 0; i < c.Strips.Count; i++)
             {
-                Assert.True(_grown.Land.KindAt(p) is not (Terrain.Sea or Terrain.River or Terrain.Brook or Terrain.Rock), "a field runs into water or rock");
-                foreach (var y in all) if (y != x && Map.Distance(y.At, p) < 60) { Assert.False(y.Covers(p, -1.5), "two fields lie over one another"); if (y.Covers(p, 3)) shared++; }
-                foreach (var h in _grown.Houses) Assert.False(h.Pitch.Covers(p), "a field runs through a house");
-                foreach (var s in _grown.Places) if (s.Living && s.Wall is { } wall) foreach (var run in wall.Runs) Assert.True(Map.Distance(run.A, p) > 1.5, "a field runs under the wall");
+                var x = c.Strips[i]; Assert.Same(c, x.In); Assert.True(c.Covers(x.At)); Assert.InRange(x.Size, 0.03, 2.5);
+                // Strips share the line between them, point for point.
+                if (i > 0) { var by = c.Strips[i - 1]; Assert.True(Map.Distance(by.Edge[2], x.Edge[1]) < 1e-6 && Map.Distance(by.Edge[3], x.Edge[0]) < 1e-6); }
+                if (x.Family >= 0) Assert.False(r.Families[x.Family].Gone);
+            }
+            foreach (var p in c.Edge)
+            {
+                Assert.True(r.Land.KindAt(p) is not (Terrain.Sea or Terrain.River or Terrain.Brook or Terrain.Rock), "a field runs into water or rock");
+                foreach (var o in r.Commons) if (o != c) Assert.False(o.Covers(p, -2), "two fields lie over one another");
+                foreach (var h in r.Houses) Assert.False(h.Pitch.Covers(p), "a field runs through a house");
+                foreach (var s in r.Places) if (s.Living && s.Wall is { } wall) foreach (var run in wall.Runs) Assert.True(Map.Distance(run.A, p) > 1.5, "a field runs under the wall");
             }
         }
-        Assert.True(shared > all.Count * 2, $"{shared} edges beside a neighbour's among {all.Count} fields");
-        var sizes = all.Select(x => x.Size).OrderBy(x => x).ToList(); Assert.True(sizes[sizes.Count * 9 / 10] > sizes[sizes.Count / 10] * 2.5, $"sizes from {sizes[sizes.Count / 10]:0.00} to {sizes[sizes.Count * 9 / 10]:0.00}");
-        Assert.True(all.Select(x => { var (l, w) = x.Spread; return Math.Max(l, w) / Math.Min(l, w); }).Max() > 1.8);
+        // Most land is ploughed by several families together, and what one of them holds does not lie all in one piece.
+        int Holders(Common c) => c.Strips.Where(x => x.Family >= 0).Select(x => x.Family).Distinct().Count();
+        double held = r.Fields.Count(x => x.Family >= 0), together = r.Commons.Where(c => Holders(c) > 1).Sum(c => c.Strips.Count(x => x.Family >= 0)); Assert.True(together > held * 0.6, $"{together} of {held} strips lie in shared fields");
+        Assert.Contains(r.Commons, c => c.Strips.Where(x => x.Family >= 0).GroupBy(x => x.Family).Any(g => { var at = g.Select(x => c.Strips.IndexOf(x)).ToList(); return at.Count > 1 && at.Max() - at.Min() >= at.Count; }));
+        Assert.Contains(r.Commons, c => r.Commons.Any(o => o != c && c.Edge.Any(p => o.Covers(p, 1.2))));
     }
 
     [Fact]
@@ -258,7 +267,7 @@ public class PlayedInTheRealm
         var (f, r, who) = Start(8000); var town = r.Places.Where(s => s.Market.Seat == s.Id && s.Living).OrderByDescending(s => s.People).First();
         var b = r.OpenBooth(who, town.Id)!; Assert.NotNull(b); Assert.Null(r.OpenBooth(who, town.Id)); Assert.True(r.HireClerk(b)); r.MoveCoins(b, 2000);
         // Far too dear, nobody buys. Cheaper than any other food, it goes.
-        who.Take(Ware.Bread, 60); r.Shelve(b, Ware.Bread, 60); r.SetAsk(b, Ware.Bread, 900); f.Skip(48); Assert.Equal(60, b.Has(Ware.Bread)); r.SetAsk(b, Ware.Bread, 20); bool seen = false;
+        who.Take(Ware.Bread, 60); r.Shelve(b, Ware.Bread, 60); r.SetAsk(b, Ware.Bread, 900); f.Skip(48); Assert.Equal(60, b.Has(Ware.Bread)); r.SetAsk(b, Ware.Bread, 2); bool seen = false;
         for (int h = 0; h < 72; h++) if (f.Next().Counters.Any(c => c.Family == -1 - b.Id)) seen = true;
         Assert.True(b.Has(Ware.Bread) <= 56, $"{b.Has(Ware.Bread)} loaves left, clerk {b.Clerk}, till {b.Till}"); Assert.True(seen); Whole(r); r.CloseBooth(b); Whole(r);
     }
