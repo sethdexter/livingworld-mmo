@@ -26201,11 +26201,11 @@
     },
     {
      "prop": "crate",
-     "x": -0.55,
-     "y": 3.0,
-     "z": 0.6,
+     "x": 0.55,
+     "y": 9.0,
+     "z": -0.55,
      "rot_y": 0,
-     "storey": 1
+     "storey": 3
     },
     {
      "prop": "stool",
@@ -26634,14 +26634,6 @@
     }
    ],
    "furnish": [
-    {
-     "prop": "sack",
-     "x": -0.55,
-     "y": 3.0,
-     "z": 0.62,
-     "rot_y": 0,
-     "storey": 1
-    },
     {
      "prop": "sack",
      "x": -0.5,
@@ -31030,7 +31022,7 @@
     "pos": [
      -0.5,
      0,
-     0.7
+     0.55
     ],
     "face": 180,
     "note": "climb in a straight line from here to top"

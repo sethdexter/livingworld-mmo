@@ -125,15 +125,18 @@ public partial class Player : CharacterBody3D
     const float LadderReach = 0.45f, HatchMiddle = 0.22f;
 
     /// <summary>Takes a ladder if the feet are at one end of it and heading for it. True if a climb began.</summary>
-    bool TakeLadder(Vector3 wish)
+    /// <param name="sent">Where a click sent the player, even if the feet have just got there.</param>
+    bool TakeLadder(Vector3 wish, Vector3? sent)
     {
         if (Ladders == null || !OnGround) return false;
-        if (wish.LengthSquared() < 0.01f) { _offLadder = false; return false; }
+        bool still = wish.LengthSquared() < 0.01f;
+        if (still) _offLadder = false;
         if (_offLadder) return false;
         var at = GlobalPosition;
         // Sent somewhere by a click, the player takes only the ladder the click was on, not one that happens to be on the way.
-        bool keys = Goal == null;
-        bool Aimed(Vector3 end) => Goal is { } goal && new Vector2(goal.X - end.X, goal.Z - end.Z).Length() < 0.3f;
+        // On a slow frame the feet can be there before anything has looked, so arriving counts as well as approaching.
+        bool keys = sent == null && !still;
+        bool Aimed(Vector3 end) => sent is { } goal && new Vector2(goal.X - end.X, goal.Z - end.Z).Length() < 0.3f;
         var space = GetWorld3D().DirectSpaceState;
         // A ladder is only any use with a hole over its top and a clear floor beside the hole to step off onto.
         bool Open(in Ladder ladder) => Under(space, ladder.Top) == float.MinValue;
@@ -152,7 +155,7 @@ public partial class Player : CharacterBody3D
         }
         if (_on == null) return false;
         Goal = null; _fall = 0; _lift = 0;
-        _took = wish.Normalized();
+        _took = still ? Vector3.Zero : wish.Normalized();
         return true;
     }
 
@@ -213,6 +216,7 @@ public partial class Player : CharacterBody3D
         float speed = run ? RunSpeed : WalkSpeed;
         if (Wounded) speed *= WoundedPace;
         if (Slow) speed = Mathf.Min(speed, GuardSpeed);
+        var sent = wish.LengthSquared() > 0.001f ? null : Goal;
         if (wish.LengthSquared() > 0.001f) Goal = null;
         else if (Goal is { } goal)
         {
@@ -225,7 +229,7 @@ public partial class Player : CharacterBody3D
         }
         wish.Y = 0;
         if (wish.LengthSquared() > 1) wish = wish.Normalized();
-        if (_on != null || TakeLadder(wish)) { Climb(delta, wish); return; }
+        if (_on != null || TakeLadder(wish, sent)) { Climb(delta, wish); return; }
 
         // Short steps, so that a slow frame cannot carry the body into a stair before the feet have found it.
         var before = GlobalPosition;
