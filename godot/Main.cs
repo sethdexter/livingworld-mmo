@@ -374,6 +374,12 @@ public partial class Main : Node3D
             case "someone":
                 if (_crowd.SeenIds.Count > 0) Follow(_crowd.SeenIds[(int)(GD.Randi() % (uint)_crowd.SeenIds.Count)]);
                 break;
+            case "day": case "month": case "year":
+                // The same rules run, only unwatched: what is there afterwards was built and worn in the meantime.
+                Walk(false);
+                _hud.Flash(what == "day" ? "A day goes by." : what == "month" ? "A month goes by. This takes a few seconds." : "A year goes by. This takes a little while.");
+                StartSkip(24 * (what == "day" ? 1 : what == "month" ? 30 : World.DaysPerYear), null, () => _hud.SetButtons(_speed, _paused, _rig.Tactical, _walking, _building));
+                break;
             case "attack":
                 Walk(false);
                 StartSkip(24 * 400, w => w.Bands.Any(b => b.State == BandState.Marching && b.Goal != BandGoal.HoldBridge && b.HoursLeft <= 3),

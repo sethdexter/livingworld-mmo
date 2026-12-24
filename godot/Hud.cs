@@ -77,7 +77,7 @@ public partial class Hud : CanvasLayer
         left.AddChild(Panel(status));
 
         var actions = new GridContainer { Columns = 3 };
-        foreach (var (id, text) in new[] { ("walk", "Walk the town"), ("build", "Build"), ("someone", "Follow someone"), ("tactical", "Tactical view"), ("attack", "Skip to next attack"), ("band", "Find a warband"), ("town", "Town"), ("gate", "East gate"), ("woods", "Woods"), ("quarry", "Quarry"), ("camp", "Troll camp") })
+        foreach (var (id, text) in new[] { ("walk", "Walk the town"), ("build", "Build"), ("someone", "Follow someone"), ("tactical", "Tactical view"), ("attack", "Skip to next attack"), ("day", "Skip a day"), ("month", "Skip a month"), ("year", "Skip a year"), ("band", "Find a warband"), ("town", "Town"), ("gate", "East gate"), ("woods", "Woods"), ("quarry", "Quarry"), ("camp", "Troll camp") })
             actions.AddChild(Make(id, text, id is "tactical" or "walk" or "build"));
         left.AddChild(Panel(actions));
 
