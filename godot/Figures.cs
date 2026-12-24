@@ -33,9 +33,9 @@ public sealed class Moves
     /// <summary>What each movement is called in the art's file. People are "hit" and trolls "stagger", which is the same thing.</summary>
     static readonly string[][] Called =
     {
-        new[] { "idle" }, new[] { "walk" }, new[] { "run" }, new[] { "carry" }, new[] { "chop" }, new[] { "mine" }, new[] { "hammer" }, new[] { "saw" },
-        new[] { "attack" }, new[] { "fall" }, new[] { "hit", "stagger" }, new[] { "thrust" }, new[] { "guard" }, new[] { "walk_wounded" }, new[] { "fork" },
-        new[] { "knead" }, new[] { "serve" }, new[] { "knockdown" }, new[] { "throw" }, new[] { "climb_ladder" },
+        new[] { "idle" }, new[] { "walk" }, new[] { "run", "trot" }, new[] { "carry" }, new[] { "chop" }, new[] { "mine" }, new[] { "hammer" }, new[] { "saw" },
+        new[] { "attack" }, new[] { "fall" }, new[] { "hit", "stagger" }, new[] { "thrust" }, new[] { "guard" }, new[] { "walk_wounded" }, new[] { "fork", "graze" },
+        new[] { "knead", "rest" }, new[] { "serve" }, new[] { "knockdown" }, new[] { "throw" }, new[] { "climb_ladder" },
     };
     /// <summary>What to play for a movement the family has not been given: a troll has no run, so it walks.</summary>
     static readonly Clip[] Else =
@@ -122,7 +122,7 @@ public sealed class Moves
                         if (entry.Value.TryGetProperty("pos", out var pos)) keys[k, 1] = Three(pos);
                         continue;
                     }
-                    int part = Array.IndexOf(Figures.Parts, entry.Name);
+                    int part = Figures.PartOf(entry.Name);
                     if (part >= 0) keys[k, 2 + part] = Three(entry.Value);     // a part these bodies do not have is left alone
                 }
 
@@ -183,6 +183,18 @@ public static class Figures
     public static readonly string[] Parts = { "body", "head", "arm_l", "arm_r", "leg_l", "leg_r", "forearm_l", "forearm_r", "shin_l", "shin_r" };
 
     /// <summary>The round figures with elbows and knees, the same with straight limbs, and the plain ones drawn far off.</summary>
+    /// <summary>A beast on four legs moves by the same means as a person: its forelegs where the arms are, its hind legs where the legs are. Its tail keeps still with its body.</summary>
+    static readonly Dictionary<string, string> FourLegs = new()
+    {
+        ["leg_fl"] = "arm_l", ["leg_fr"] = "arm_r", ["leg_bl"] = "leg_l", ["leg_br"] = "leg_r",
+        ["shin_fl"] = "forearm_l", ["shin_fr"] = "forearm_r", ["shin_bl"] = "shin_l", ["shin_br"] = "shin_r",
+    };
+    static readonly string[] Beasts = { "ox", "horse", "sheep", "cow", "pig", "boar", "goat", "dog", "wolf" };
+    /// <summary>What a grazing beast and one lying down play: they stand where a person's forking and kneading are.</summary>
+    public const Clip Graze = Clip.Fork, Rest = Clip.Knead;
+    /// <summary>Which of <see cref="Parts"/> a part of the art is, or -1.</summary>
+    public static int PartOf(string name) => Array.IndexOf(Parts, FourLegs.TryGetValue(name, out var same) ? same : name);
+
     public const string Jointed = "figures_v3", Straight = "figures_v2", Far = "figures";
 
     /// <summary>The set drawn near the camera. Starting the game with "-- --straight-limbs" switches back to the figures without elbows and knees.</summary>
@@ -200,7 +212,7 @@ public static class Figures
         _shader ??= GD.Load<Shader>("res://figure.gdshader");
         if (!Atlases.TryGetValue(set, out var atlas))
             Atlases[set] = atlas = GD.Load<Texture2D>($"res://{set}/figures_atlas.png") ?? throw new InvalidOperationException($"The texture of the figures in {set} is missing.");
-        var moves = Moves.Of(name.StartsWith("troll", StringComparison.Ordinal) ? "troll" : "human");
+        var moves = Moves.Of(name.StartsWith("troll", StringComparison.Ordinal) ? "troll" : Array.IndexOf(Beasts, name) >= 0 ? "quadruped" : "human");
         var face = new Transform3D(new Basis(Vector3.Up, Mathf.Pi / 2), Vector3.Zero);      // the art faces +Z, everyone in the view faces +X
         var pivots = new Vector3[Parts.Length];
         List<Vector3> corners = new(), normals = new();
@@ -247,7 +259,7 @@ public static class Figures
                 var theirs = new Transform3D?[Parts.Length];
                 foreach (var (node, xf) in found)
                 {
-                    int limb = Array.IndexOf(Parts, node.Name.ToString());
+                    int limb = PartOf(node.Name.ToString());
                     if (limb >= 0) theirs[limb] = xf;
                 }
                 bool any = false;
@@ -258,7 +270,7 @@ public static class Figures
                     any = true;
                     // A tool or a club belongs to the hand that holds it, and a load to the back that bears it.
                     int part = -1;
-                    for (Node? n = node; n != null && part < 0; n = n.GetParent()) part = Array.IndexOf(Parts, n.Name.ToString());
+                    for (Node? n = node; n != null && part < 0; n = n.GetParent()) part = PartOf(n.Name.ToString());
                     if (part < 0) throw new InvalidOperationException($"{file} has a part called {called}, which hangs from no part of a body that is known here.");
                     var place = xf;
                     if (only != null)
@@ -270,7 +282,7 @@ public static class Figures
                         }
                         place = here * there.AffineInverse() * xf;
                     }
-                    if (only == null && called == Parts[part]) pivots[part] = face * place.Origin;
+                    if (only == null && PartOf(called) == part) pivots[part] = face * place.Origin;
                     // A load on the back is put down when there is nothing to carry.
                     int when = only == null && called == "load" ? 1 : shownWhen;
                     var to = face * place;

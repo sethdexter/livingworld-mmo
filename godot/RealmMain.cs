@@ -199,6 +199,7 @@ public partial class RealmMain : Node3D
         _houses.SetTime(hour % 24, _rig.Day);
         _houses.Look(_rig.Cam, delta);
         _land.Look(_rig.Goal, _rig.Dist, _frame.Season, _afoot);
+        _land.Graze(_paused ? 0 : delta);
         _hud.SetClock(_frame, _realm, _skip != null);
     }
 
@@ -304,7 +305,7 @@ public partial class RealmMain : Node3D
                 _rig.Jump(Main.V(Largest().Centre), 600, 0.4f, false); await Snap("20-woods-600");
                 _rig.Jump(Main.V(Largest().Centre) + new Vector3(500, 0, 300), 160, 0.7f, false); await Snap("21-woods-160");
                 _rig.Jump(Main.V(Largest().Centre), 2500, 0.3f, false); await Snap("22-woods-2500");
-                if (_frame.Herds.Length > 0) { var most = _frame.Herds.OrderByDescending(x => x.Beasts).First(); _rig.Jump(Main.V(most.At), 70, 0.6f, false); await Snap("23-a-herd"); GD.Print($"herds {_frame.Herds.Length}, beasts {_frame.Herds.Sum(x => x.Beasts)}, largest {most.Beasts} {most.Kind} reach {most.Reach}"); }
+                if (_frame.Herds.Length > 0) { var most = _frame.Herds.OrderByDescending(x => x.Beasts).First(); _rig.Jump(Main.V(most.At), 70, 0.6f, false); await Snap("23-a-herd"); _rig.Jump(Main.V(most.At), 22, 0.6f, false); await Snap("24-a-herd-close"); var cows = _frame.Herds.Where(x => x.Kind != Beast.Sheep).OrderByDescending(x => x.Beasts).FirstOrDefault(); if (cows != null) { _rig.Jump(Main.V(cows.At), 26, 0.6f, false); await Snap("25-other-beasts"); } GD.Print($"herds {_frame.Herds.Length}, beasts {_frame.Herds.Sum(x => x.Beasts)}, largest {most.Beasts} {most.Kind} reach {most.Reach}"); }
                 if (_frame.Camps.Length > 0) { _rig.Jump(Main.V(_frame.Camps[0].Centre), 110, 0.6f, false); await Snap("12-a-troll-camp"); }
                 if (_frame.Gates.Length > 0) { _rig.Jump(Main.V(_frame.Gates[0].At), 90, 0.8f, false); await Snap("13-a-gate"); }
                 GD.Print($"dbg {_land.Dbg()} gate {(_frame.Gates.Length > 0 ? _frame.Gates[0].At : default)}");
@@ -358,6 +359,12 @@ public partial class Land : Node3D
     float _plantedFrom = -1;
     MeshInstance3D _fields = null!, _bridges = null!, _wall = null!, _camps = null!;
     MultiMesh[] _beasts = Array.Empty<MultiMesh>();
+    static readonly string[] BeastNames = { "sheep", "cow", "goat", "pig" };
+    Moves? _beastMoves;
+    /// <summary>Each beast drawn: where it stands, which way it faces, what it is doing and when in that it began.</summary>
+    readonly List<(int Kind, Vector3 At, float Turn, float Size, Clip Clip, float Start, float Shade)>[] _herd = { new(), new(), new(), new() };
+    float[][] _herdBuffer = { Array.Empty<float>(), Array.Empty<float>(), Array.Empty<float>(), Array.Empty<float>() };
+    double _beastClock;
     Herd[] _herdsShown = Array.Empty<Herd>(); int _herdsHour = -1;
     /// <summary>Whether something solid stands at a point, so that no beast is put inside a house.</summary>
     public Func<Point, bool>? Blocked;
@@ -406,24 +413,16 @@ public partial class Land : Node3D
         AddChild(_fields = new MeshInstance3D { MaterialOverride = _solid, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         AddChild(_bridges = new MeshInstance3D { MaterialOverride = _solid });
         AddChild(_wall = new MeshInstance3D { MaterialOverride = _solid });
-        // Beasts, plain shapes for now: a body, a head and four legs, in the colours of their kind.
-        MeshBuilder Beast(float length, float high, float wide, float legs, Color coat, Color head, bool horns)
+        // Beasts, as the art thread modelled them, moved by the same means as people.
+        var everywhere = new Aabb(new Vector3(-40000, -50, -40000), new Vector3(80000, 300, 80000));
+        _beasts = new MultiMesh[BeastNames.Length];
+        for (int i = 0; i < BeastNames.Length; i++)
         {
-            var b = new MeshBuilder();
-            b.Box(new Vector3(0, legs + high / 2, 0), new Vector3(length, high, wide), coat);
-            b.Box(new Vector3(length / 2 + high * 0.22f, legs + high * 0.72f, 0), new Vector3(high * 0.55f, high * 0.5f, wide * 0.6f), head);
-            foreach (float x in new[] { -length * 0.36f, length * 0.36f }) foreach (float z in new[] { -wide * 0.3f, wide * 0.3f })
-                b.Box(new Vector3(x, legs / 2, z), new Vector3(length * 0.11f, legs, length * 0.11f), head);
-            if (horns) foreach (float z in new[] { -wide * 0.22f, wide * 0.22f }) b.Box(new Vector3(length / 2 + high * 0.15f, legs + high * 1.1f, z), new Vector3(0.06f, high * 0.4f, 0.06f), new Color(0.75f, 0.72f, 0.62f));
-            return b;
+            var figure = Figures.Load(Figures.Jointed, BeastNames[i], 1f);
+            _beasts[i] = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = figure.Mesh, CustomAabb = everywhere };
+            AddChild(new MultiMeshInstance3D { Multimesh = _beasts[i], MaterialOverride = figure.Material, CustomAabb = everywhere });
+            _beastMoves = figure.Moves;
         }
-        _beasts = new[]
-        {
-            Wood(Beast(1.1f, 0.62f, 0.6f, 0.38f, new Color(0.46f, 0.44f, 0.38f), new Color(0.13f, 0.12f, 0.11f), false)),      // sheep
-            Wood(Beast(2.0f, 0.9f, 0.78f, 0.7f, new Color(0.36f, 0.24f, 0.16f), new Color(0.3f, 0.2f, 0.14f), true)),          // cow
-            Wood(Beast(0.95f, 0.5f, 0.42f, 0.45f, new Color(0.5f, 0.45f, 0.38f), new Color(0.38f, 0.33f, 0.28f), true)),       // goat
-            Wood(Beast(1.15f, 0.56f, 0.6f, 0.24f, new Color(0.6f, 0.44f, 0.4f), new Color(0.55f, 0.4f, 0.37f), false)),        // pig
-        };
         AddChild(_camps = new MeshInstance3D { MaterialOverride = _solid });
     }
 
@@ -641,34 +640,68 @@ public partial class Land : Node3D
     void Herds()
     {
         _herdsShown = _frame.Herds; _herdsHour = _frame.Hour / 2;
-        var lists = new List<float>[_beasts.Length];
-        for (int i = 0; i < lists.Length; i++) lists[i] = new List<float>();
+        foreach (var list in _herd) list.Clear();
         bool night = _frame.Hour < 5 || _frame.Hour >= 21;
         foreach (var herd in _herdsShown)
         {
             int kind = Math.Min((int)herd.Kind, _beasts.Length - 1);
-            float reach = Math.Max(2, herd.Reach) * (night ? 0.4f : 1);
+            // Each keeps a body's width from the next, and a herd too big for its ground spreads as far as it must.
+            float gap = kind == 1 ? 2.3f : 1.3f;
+            float reach = Math.Max(Math.Max(2, herd.Reach) * (night ? 0.4f : 1), gap * 0.75f * Mathf.Sqrt(herd.Beasts));
+            var placed = new List<Point>();
             for (int k = 0; k < herd.Beasts; k++)
             {
                 uint h = Pal.Hash((uint)(herd.Family * 7919 + k * 31 + (int)herd.Kind + 5));
                 Point at = default; bool found = false;
-                for (int attempt = 0; attempt < 4 && !found; attempt++)
+                for (int attempt = 0; attempt < 10 && !found; attempt++)
                 {
                     uint g = Pal.Hash(h + (uint)attempt * 97u), drift = Pal.Hash(h + (uint)_herdsHour * 13u);
                     float far = reach * Mathf.Sqrt(Pal.Unit(g)), round = Pal.Unit(g >> 11) * Mathf.Tau;
                     at = new Point(herd.At.X + Mathf.Cos(round) * far + (Pal.Unit(drift) - 0.5f) * 3, herd.At.Y + Mathf.Sin(round) * far + (Pal.Unit(drift >> 9) - 0.5f) * 3);
                     found = Blocked == null || !Blocked(at);
+                    for (int o = 0; found && o < placed.Count; o++) found = (placed[o].X - at.X) * (placed[o].X - at.X) + (placed[o].Y - at.Y) * (placed[o].Y - at.Y) >= gap * gap;
                 }
                 if (!found) continue;
-                float turn = Pal.Unit(Pal.Hash(h + (uint)_herdsHour * 29u)) * Mathf.Tau, size = 0.85f + 0.3f * Pal.Unit(h >> 20);
-                float cs = Mathf.Cos(turn) * size, sn = Mathf.Sin(turn) * size;
-                lists[kind].AddRange(new[] { cs, 0, sn, (float)at.X, 0, size, 0, 0, -sn, 0, cs, -(float)at.Y });
+                placed.Add(at);
+                uint now = Pal.Hash(h + (uint)_herdsHour * 29u);
+                // By day most have their heads down, some stand and look about, a few lie down. By night nearly all lie.
+                float mood = Pal.Unit(now >> 7);
+                var clip = night ? (mood < 0.85f ? Figures.Rest : Clip.Idle) : mood < 0.62f ? Figures.Graze : mood < 0.88f ? Clip.Idle : Figures.Rest;
+                _herd[kind].Add((kind, Main.V(at), Pal.Unit(now) * Mathf.Tau, 0.88f + 0.26f * Pal.Unit(h >> 20), clip, Pal.Unit(h >> 5) * 4, 0.82f + 0.18f * Pal.Unit(h >> 13)));
             }
         }
         for (int i = 0; i < _beasts.Length; i++)
         {
-            _beasts[i].InstanceCount = lists[i].Count / 12;
-            if (lists[i].Count > 0) _beasts[i].Buffer = lists[i].ToArray();
+            _beasts[i].InstanceCount = _herd[i].Count;
+            _herdBuffer[i] = new float[_herd[i].Count * 20];
+        }
+        Graze(0);
+    }
+
+    /// <summary>Moves the beasts on by a moment: each goes on with what it is doing, out of step with the others.</summary>
+    public void Graze(double seconds)
+    {
+        _beastClock += seconds;
+        if (_beastMoves == null) return;
+        for (int i = 0; i < _beasts.Length; i++)
+        {
+            var list = _herd[i];
+            if (list.Count == 0) continue;
+            var b = _herdBuffer[i];
+            for (int n = 0; n < list.Count; n++)
+            {
+                var one = list[n];
+                var m = new Basis(Vector3.Up, one.Turn).Scaled(Vector3.One * one.Size);
+                float length = _beastMoves.Length(one.Clip);
+                float phase = (float)((_beastClock / length + one.Start) % 1.0);
+                int k = n * 20;
+                b[k] = m.X.X; b[k + 1] = m.Y.X; b[k + 2] = m.Z.X; b[k + 3] = one.At.X;
+                b[k + 4] = m.X.Y; b[k + 5] = m.Y.Y; b[k + 6] = m.Z.Y; b[k + 7] = one.At.Y;
+                b[k + 8] = m.X.Z; b[k + 9] = m.Y.Z; b[k + 10] = m.Z.Z; b[k + 11] = one.At.Z;
+                b[k + 12] = one.Shade; b[k + 13] = one.Shade; b[k + 14] = one.Shade; b[k + 15] = 1;
+                b[k + 16] = (int)one.Clip; b[k + 17] = phase; b[k + 18] = 0; b[k + 19] = 0;
+            }
+            _beasts[i].Buffer = b;
         }
     }
 
