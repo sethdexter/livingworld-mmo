@@ -22,6 +22,7 @@ public partial class RealmMain
     void BeginBuild()
     {
         AddChild(_built = new Built { Name = "Built", Town = false, Ladders = _me.Ladders });
+        _built.Ground = at => { if (_self == null) return null; lock (_gate) return _realm.WhyNotBuild(_self, at); };
         _hud.AddChild(_buildPanel = new BuildPanel { Theme = _hud.Look, Visible = false });
         _buildPanel.Chosen += piece => { _built.Part = _built.Parts.Find(p => p.Piece == piece) ?? _built.Part; _built.Turns = 0; };
     }
@@ -36,8 +37,10 @@ public partial class RealmMain
             // Another land: what was built in the last one stays in its own file, and this one's is read.
             _builtFor = _seed; _built.SavedIn = BuiltFile; _built.Clear();
             if (_keeps) _built.Load();
-            _buildPanel.Fill(_built.Parts);
+            _buildPanel.Fill(_built.Parts); _toldBuilt = -1;
         }
+        // The land is told what ground is taken once there is somebody to have taken it, and again whenever it changes.
+        if (_self != null && _toldBuilt != _built.Lots.Version && _skip == null) TellBuilt();
         if (_building && !_afoot) SetBuilding(false);
         if (_building)
         {
@@ -153,10 +156,25 @@ public partial class RealmMain
             int before = _built.Lots.Count; PutPiece();
             hand = $"aimed {_built.Aimed != null}, problem {_built.Problem}, pieces {before} to {_built.Lots.Count}, planks {planks} to {_self.Has(Stuff.Plank)}, solid {_built.SolidCount}";
         }
+        TellBuilt(); string? onHut, onStrip = null; lock (_gate) { onHut = _realm.WhyNotBuild(_self!, new Point(at.X + 9, -at.Z)); foreach (var f in _frame.Commons) { onStrip = _realm.WhyNotBuild(_self!, f.At); if (onStrip != null) break; } }
+        GD.Print($"build ground: by the hut \"{onHut}\", on a shared field \"{onStrip}\"");
         GD.Print($"build: hut {up} up, {refused} refused; by hand: {hand}; self {_self != null}, afoot {_afoot}");
         await snap("28-building-by-hand");
         SetBuilding(false); Walk(false); _rig.Jump(at, 30, 0.6f, false);
         await snap("29-built");
+    }
+
+    int _toldBuilt = -1;
+    /// <summary>Tells the land which ground has something built on it: the middle of every two-metre cell with a piece on the ground floor.</summary>
+    void TellBuilt()
+    {
+        _toldBuilt = _built.Lots.Version;
+        var cells = new HashSet<(int, int)>();
+        foreach (var lot in _built.Lots.All)
+            foreach (var piece in lot.Pieces)
+                if (Lots.FloorOf(piece) == 0) cells.Add(((int)MathF.Floor((lot.X + piece.X) / 2), (int)MathF.Floor((lot.Z + piece.Z) / 2)));
+        var middles = cells.OrderBy(c => c).Select(c => new Point(c.Item1 * 2 + 1, -(c.Item2 * 2 + 1))).ToArray();
+        lock (_gate) _realm.SetBuilt(_self!, middles);
     }
 
     void KeepBuilt() { if (_keeps) { DirAccess.MakeDirRecursiveAbsolute("user://lands"); _built.Save(); } }

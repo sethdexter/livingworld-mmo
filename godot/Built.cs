@@ -31,6 +31,9 @@ public partial class Built : Node3D
     string SetAsideIn => SavedIn.Replace(".json", ".unreadable.json");
     /// <summary>False in the wider land, where the first town's own grounds are not.</summary>
     public bool Town = true;
+    /// <summary>Asks the land whether a spot is free to build on: a sentence saying why not, or null. Asked once for each spot the hand moves to.</summary>
+    public Func<Point, string?>? Ground;
+    (int X, int Z) _askedAt = (int.MinValue, 0); string? _askedSaid;
     /// <summary>Forgets everything built, without touching its file: for when another land is opened.</summary>
     public void Clear() { Lots = new Lots(); _drawn = -1; }
     static readonly Color Fits = new(0.95f, 0.86f, 0.62f, 0.3f), Refused = new(0.95f, 0.22f, 0.14f, 0.5f);
@@ -129,6 +132,12 @@ public partial class Built : Node3D
     {
         if ((Lots.Refusal(aim) ?? Common.Refusal(aim)) is { } refusal) return refusal;
         if (Town && TownPlan.LandmarkAt(new Point(aim.X, -aim.Z), 1.5) is { } mark) return $"That is the town's ground, by the {mark.Plan.Replace('_', ' ')}.";
+        if (Ground != null)
+        {
+            var cell = ((int)MathF.Floor(aim.X), (int)MathF.Floor(aim.Z));
+            if (cell != _askedAt) { _askedAt = cell; _askedSaid = Ground(new Point(aim.X, -aim.Z)); }
+            if (_askedSaid != null) return _askedSaid;
+        }
         if (_houses.OnPlot(new Point(aim.X, -aim.Z), PlotClearance)) return "The town has that ground: somebody's house stands there.";
         if (feet is not { } at) return null;
         float dx = aim.X - at.X, dz = aim.Z - at.Z;
