@@ -9,9 +9,9 @@ public enum Beast : byte { Sheep, Cow, Goat, Pig, Ox, Horse }
 public readonly record struct Bed(Point At, double Facing, float Size, byte State, int Family);
 /// <summary>
 /// Beasts that keep together. At grass they are everybody's in one herd, so <paramref name="Family"/> is -1 and <paramref name="Herder"/> is the soul who
-/// minds them, or -1 for strays. By a house they are that family's. Oxen are always a family's: at the plough with the soul who drives them, or by the house. <paramref name="Reach"/> is how far from the middle they spread, in metres.
+/// minds them, or -1 for strays. By a house they are that family's. Oxen are always a family's: at the plough with the soul who drives them, or by the house. <paramref name="Reach"/> is how far from the middle they spread, in metres. The last <paramref name="Young"/> of the beasts are not grown.
 /// </summary>
-public readonly record struct Herd(Point At, int Beasts, Beast Kind, int Family, int Herder, float Reach, bool Ploughs = false);
+public readonly record struct Herd(Point At, int Beasts, Beast Kind, int Family, int Herder, float Reach, bool Ploughs = false, int Young = 0);
 /// <summary>A bridge people have built, from bank to bank.</summary>
 public readonly record struct Crossing(Point A, Point B);
 /// <summary>A building that is nobody's house. <paramref name="Place"/> is its middle and the way its front looks; the first <paramref name="Standing"/> of its pieces are up.</summary>
@@ -88,7 +88,7 @@ public sealed class RealmFrames
         int following = Follow; _diary.Clear();
         if (_hour == 0) Dawn();
         Realm.StrikesBy(_hour);
-        var r = Realm; int day = r.Day - 1;
+        var r = Realm; int day = r.Day - 1; if (_held != Held()) Sown(day);
         var f = new Frame
         {
             Day = day, Hour = _hour, Season = day % World.DaysPerYear / 30, Population = r.People, DiaryOf = following,
@@ -165,7 +165,7 @@ public sealed class RealmFrames
             if (step < left - 1e-6) { b.At = TownPlan.Along(b.Path!, b.Gone); t = end; break; }
             var there = b.Going; b.At = there.Path != null ? TownPlan.Along(there.Path, there.Until) : there.To; b.Going = null; b.Path = null; Arrive(there);
         }
-        if (b.Cart) w.Look = Look.Carter;
+        if (b.Cart) { w.Look = Look.Carter; w.ByHorse = Realm.Families[Realm.Souls[w.Id].Family].Horses > 0; }
         w.To = b.At; w.HiddenAfter = b.Hidden; if (path == null) { w.Works = b.Works; w.Facing = b.Facing; if (b.Going == null) b.Cart = false; return w; }
         w.Path = path; w.Metres1 = w.Metres0 + walked; w.Stop = (float)Math.Clamp(t - hour, w.Start + 0.001, 1); w.Works = b.Works && b.Going == null; w.Facing = b.Facing;
         return w;
@@ -384,7 +384,7 @@ public sealed class RealmFrames
                     // Before the plough of whoever had them last, and home by the house on any other day.
                     if (f.Drove >= 0 && r.Souls[f.Drove].Alive) all.Add(new(r.Souls[f.Drove].At, f.Oxen, Beast.Ox, f.Id, f.Drove, 3, true)); else if (YardOf(f, s) is { } stands) all.Add(new(stands, f.Oxen, Beast.Ox, f.Id, -1, 2));
                 }
-                if (f.Horses + f.Foals.Count > 0 && (f.Trip == null || f.Foals.Count + f.Horses > 1) && YardOf(f, s) is { } stable) all.Add(new(stable, f.Horses + f.Foals.Count - (f.Trip == null ? 0 : 1), Beast.Horse, f.Id, -1, 2.5f));
+                if (f.Horses + f.Foals.Count > 0 && (f.Trip == null || f.Foals.Count + f.Horses > 1) && YardOf(f, s) is { } stable) all.Add(new(stable, f.Horses + f.Foals.Count - (f.Trip == null ? 0 : 1), Beast.Horse, f.Id, -1, 2.5f, false, f.Foals.Count));
                 if (n <= 0 || YardOf(f, s) is not { } at) continue;
                 int wood = 0, rock = 0, cells = 0; foreach (int c in Land.Round(at, 120)) { cells++; if (r.Land.Trees[c] > 60) wood++; if (r.Land.Kind[c] == Terrain.Rock) rock++; }
                 double own = World.Own(f.Id, 3, 98) * cells; all.Add(new(at, n, own < rock * 2 ? Beast.Goat : own < rock * 2 + wood * 1.5 ? Beast.Pig : Beast.Cow, f.Id, -1, (float)(1 + 0.8 * Math.Sqrt(n))));
@@ -411,9 +411,25 @@ public sealed class RealmFrames
         bool inside = false; for (int i = 0, j = edge.Length - 1; i < edge.Length; j = i++) if (edge[i].Y > p.Y != edge[j].Y > p.Y && p.X < (edge[j].X - edge[i].X) * (p.Y - edge[i].Y) / (edge[j].Y - edge[i].Y) + edge[i].X) inside = !inside; return inside;
     }
     static Field Seen(Croft x, byte state) { var (along, across) = x.Spread; return new(x.At, x.Facing, (float)along, (float)across, state, x.Edge); }
+    /// <summary>What a played person has done to their strips so far, as far as it can be seen.</summary>
+    int Held() { int sum = 0; foreach (var h in Realm.Holdings) foreach (var x in h.Strips) sum = sum * 31 + (x.Sown > 0 ? 1 : 0) + (x.Reaped >= 1 ? 2 : 0) + 4; return sum; }
+    int _held;
+    /// <summary>The fields as they lie. It is looked at each morning, and again within the day when a played person has ploughed or reaped.</summary>
+    void Sown(int day)
+    {
+        var r = Realm; int spring = day % World.DaysPerYear; _held = Held(); byte State(Croft x) => (byte)(x.Sown <= 0 || x.Reaped >= 1 || spring >= 90 ? 0 : spring < 22 ? 1 : spring < 60 ? 2 : 3);
+        _still.Fields = r.Fields.Select(x => Seen(x, State(x))).ToArray();
+        _still.Commons = r.Commons.Select(c =>
+        {
+            var strips = c.Strips.Select(x => new Strip(x.Holder != null ? -2 : x.Family, (float)(x.K * c.Broad), (float)((x.K + 1) * c.Broad), x.Sown <= 0 && (x.Idle > 0 || spring is >= 40 and < 90) ? (byte)4 : State(x))).ToArray();
+            if (_strips.TryGetValue(c, out var old) && old.AsSpan().SequenceEqual(strips)) strips = old; else _strips[c] = strips;
+            var by = c.Strips.Find(x => x.Family >= 0); return new OpenField(c.Id, by == null ? c.Strips.Find(x => x.Holder != null)?.Holder!.Place ?? -1 : r.Families[by.Family].Place, c.At, c.Facing, c.Edge, strips);
+        }).ToArray();
+        if (_strips.Count > r.Commons.Count + 50) foreach (var gone in _strips.Keys.Except(r.Commons).ToList()) _strips.Remove(gone);
+    }
     void Settle(int day)
     {
-        var r = Realm; int spring = day % World.DaysPerYear;
+        var r = Realm;
         _still = new Frame { Places = r.Places.Where(s => s.Living).Select(s => new Settled(s.Id, s.Name, s.Centre, s.Streets.Reach, s.People)).ToArray(), Wear = r.Tread.Show() };
         // Trees fall every day. It is enough to look now and then.
         if (_treesAt != r.Land.TreesVersion && (day - _treesDay >= 4 || day < _treesDay)) { _treesAt = r.Land.TreesVersion; _treesDay = day; _trees = (byte[])r.Land.Trees.Clone(); }
@@ -432,15 +448,7 @@ public sealed class RealmFrames
         if (_bedsWere.AsSpan().SequenceEqual(_still.Beds)) _still.Beds = _bedsWere; else _bedsWere = _still.Beds;
         _still.Works = r.Works.Where(w => w.Plan != "wall").Select(w => new Work(w.Id, w.Place, w.Plan, w.Standing, w.Pieces, w.Version)).ToArray();
         _still.Crossings = r.Works.Where(w => w.Plan == "bridge" && w.Done).Select(Span).ToArray();
-byte State(Croft x) => (byte)(x.Sown <= 0 || x.Reaped >= 1 || spring >= 90 ? 0 : spring < 22 ? 1 : spring < 60 ? 2 : 3);
-        _still.Fields = r.Fields.Select(x => Seen(x, State(x))).ToArray();
-        _still.Commons = r.Commons.Select(c =>
-        {
-            var strips = c.Strips.Select(x => new Strip(x.Holder != null ? -2 : x.Family, (float)(x.K * c.Broad), (float)((x.K + 1) * c.Broad), x.Sown <= 0 && (x.Idle > 0 || spring is >= 40 and < 90) ? (byte)4 : State(x))).ToArray();
-            if (_strips.TryGetValue(c, out var old) && old.AsSpan().SequenceEqual(strips)) strips = old; else _strips[c] = strips;
-            var by = c.Strips.Find(x => x.Family >= 0); return new OpenField(c.Id, by == null ? c.Strips.Find(x => x.Holder != null)?.Holder!.Place ?? -1 : r.Families[by.Family].Place, c.At, c.Facing, c.Edge, strips);
-        }).ToArray();
-        if (_strips.Count > r.Commons.Count + 50) foreach (var gone in _strips.Keys.Except(r.Commons).ToList()) _strips.Remove(gone);
+        Sown(day);
         List<int>? changed = null;
         for (int i = 0; i < r.Houses.Count; i++) if (i >= _homes.Length || _homes[i].Version != r.Houses[i].Version) (changed ??= new()).Add(i);
         if (changed != null)

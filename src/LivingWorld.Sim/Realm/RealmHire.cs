@@ -1,7 +1,7 @@
 namespace LivingWorld.Sim;
 
 /// <summary>What one family pays somebody from another to do.</summary>
-public enum Chore : byte { Plough, Harvest, Firewood, Nurse, Craft }
+public enum Chore : byte { Plough, Harvest, Firewood, Nurse, Craft, Weed }
 
 /// <summary>
 /// Work for others by the day, agreed in the morning before anybody sets to their own. A family with more to do than hands, and coin to spare, asks whoever wants least for it.
@@ -10,9 +10,11 @@ public enum Chore : byte { Plough, Harvest, Firewood, Nurse, Craft }
 public sealed partial class Realm
 {
     readonly record struct Need(Family F, Chore What, double Worth, Croft? Strip, Soul? Sick, Job Trade = Job.None, Holding? By = null);
-    public int Hired => HiredFor.Sum();
+    public int Hired => HiredFor.Sum() + HiredToWeed;
     /// <summary>Days of hired work so far, by kind.</summary>
     public readonly int[] HiredFor = new int[5];
+    /// <summary>Those hired to weed and scare the crows. They are counted by themselves, because older saves know only the five kinds above.</summary>
+    public int HiredToWeed;
 
     void HireOut()
     {
@@ -34,7 +36,7 @@ public sealed partial class Realm
                 if (i < 0) continue; var (p, ask) = idle[i];
                 // They meet somewhere between what the one wants and what it is worth to the other.
                 long pay = (long)Math.Ceiling(ask + 0.25 * Math.Max(0, need.Worth - ask)); if (need.Worth < ask || need.F.Coins < pay) continue;
-                if (!Serve(p, need, s)) continue; idle.RemoveAt(i); HiredFor[(int)need.What]++; if (need.By != null) { need.By.Came++; Know(need.By.Keeper, p.Family); }
+                if (!Serve(p, need, s)) continue; idle.RemoveAt(i); if (need.What == Chore.Weed) HiredToWeed++; else HiredFor[(int)need.What]++; if (need.By != null) { need.By.Came++; Know(need.By.Keeper, p.Family); }
                 var home = Families[p.Family]; need.F.Coins -= pay; home.Coins += pay; home.Took += pay; p.Hire += 0.02 * pay; p.Asked += 0.02f; p.For = p.LastFor = need.F.Id; p.Taken = Day; if (p.Asked < 0.05f || p.Known == need.What && p.Asked < 0.1f) (p.Known, p.KnownTrade) = (need.What, need.Trade);
             }
         }
@@ -60,6 +62,12 @@ public sealed partial class Realm
                 for (int n = 0; n < Math.Max(1, most); n++) into.Add(new(f, Season == 0 ? Chore.Plough : Chore.Harvest, worth, next, null));
             }
         }
+        // More weeds than the family can keep down. What they choke is not much on any one day, so this is asked for only when corn is dear beside a day's pay.
+        if (Season == 1 && f.Fields.Count > 0)
+        {
+            double behind = 0; Croft? worst = null; foreach (var x in f.Fields) { double lag = Overgrown(x); if (lag <= 0) continue; behind += lag * x.Size; if (worst == null || lag > Overgrown(worst)) worst = x; }
+            if (worst != null && behind > 1.5 * farmers) for (int n = 0; n < Math.Min(3, Math.Ceiling(behind - farmers)); n++) into.Add(new(f, Chore.Weed, YieldOfFull(worst) / worst.Size * worst.Sown * 0.25 / 3 * corn * 0.8, worst, null));
+        }
         if (f.Stock[(int)Ware.Log] < 1.5 && s.Lie.WoodCell >= 0) into.Add(new(f, Chore.Firewood, 5 * m.Price[(int)Ware.Log] * (1 + 3 * f.Cold), null, null));
         // More is asked for than the workshop can make: a helper, as long as there is stuff to work with. They learn the trade by it.
         foreach (int i in f.Members)
@@ -73,6 +81,8 @@ public sealed partial class Realm
         // Somebody lies sick and everybody else is out at work.
         foreach (int i in f.Members) if (Souls[i] is { Sick: true } p) { if (!f.Members.Exists(k => k != i && Souls[k].Grown(Day) && Souls[k].AtHome && !Souls[k].Sick)) into.Add(new(f, Chore.Nurse, m.DaysPay * (0.3 + 0.7 * (1 - p.Health)) * Math.Min(2, f.Coins / (Comfort * m.DaysPay)), null, p)); break; }
     }
+    /// <summary>How many weedings a strip is behind by now, of the three that corn wants.</summary>
+    double Overgrown(Croft x) => x.Sown <= 0 ? 0 : Math.Max(0, Math.Min(3, DayOfYear * 0.1 - 2.9) - x.Tended);
     double YieldOfFull(Croft x) => Croft.Yields * x.Size * x.Soil * (0.5 + 0.55 * x.Heart);
 
     /// <summary>A day of it. False if there turns out to be nothing to do.</summary>
@@ -92,6 +102,11 @@ public sealed partial class Realm
                 }
                 if (last == null) { p.Doing = Doing.Rest; p.AtHome = true; return false; }
                 s.Market.WorkedToday++; p.Acting = Job.Farmer; p.At = On(last, p.Id + Day); Learn(p, Job.Farmer); return true;
+            case Chore.Weed:
+                double hand = Hand(p, home, Job.Farmer, false); Croft? weeded = null;
+                foreach (var x in f.Fields.OrderByDescending(Overgrown).ToList()) { if (hand < 0.05 || Overgrown(x) <= 0) break; double part = Math.Min(1.5, hand / x.Size); x.Tended += part; hand -= part * x.Size; weeded = x; }
+                if (weeded == null) { p.Doing = Doing.Rest; p.AtHome = true; return false; }
+                s.Market.WorkedToday++; p.Acting = Job.Farmer; p.At = On(weeded, p.Id + Day); Learn(p, Job.Farmer); return true;
             case Chore.Firewood:
                 float had = home.Stock[(int)Ware.Log]; if (!Fell(p, home, s, 6)) { p.Doing = Doing.Rest; p.AtHome = true; return false; }
                 float got = home.Stock[(int)Ware.Log] - had; home.Stock[(int)Ware.Log] = had; f.Stock[(int)Ware.Log] += got; return true;
@@ -103,7 +118,7 @@ public sealed partial class Realm
     }
 
     /// <summary>What people call somebody who lives by the day, or null if they do not.</summary>
-    public string? Byname(Soul p) => p.Asked < 0.12f || p.Calling is not (Job.None or Job.Forager) && p.Asked < 0.35f ? null : p.Known switch { Chore.Plough => "ploughman", Chore.Harvest => "harvest hand", Chore.Firewood => "wood carrier", Chore.Nurse => "nurse", _ => (Callings.Of(p.KnownTrade)?.Name ?? "workshop") + "'s hand" };
+    public string? Byname(Soul p) => p.Asked < 0.12f || p.Calling is not (Job.None or Job.Forager) && p.Asked < 0.35f ? null : p.Known switch { Chore.Plough => "ploughman", Chore.Harvest => "harvest hand", Chore.Firewood => "wood carrier", Chore.Nurse => "nurse", Chore.Weed => "field hand", _ => (Callings.Of(p.KnownTrade)?.Name ?? "workshop") + "'s hand" };
 
     // ---- market days ----
 

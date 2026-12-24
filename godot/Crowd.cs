@@ -73,7 +73,7 @@ public partial class Crowd : Node3D
     };
 
     Kind[] _near = System.Array.Empty<Kind>(), _far = System.Array.Empty<Kind>();
-    Kind _carts = null!;
+    Kind _carts = null!, _horseCarts = null!;
     readonly List<Kind> _kinds = new();
     Moves _people = null!, _trolls = null!;
     MeshInstance3D _ring = null!;
@@ -144,7 +144,7 @@ public partial class Crowd : Node3D
             }
             _far[i] = batch;
         }
-        _kinds.Add(_carts = new Kind(this, Cart(), CartStuff(), 256));
+        _kinds.Add(_carts = new Kind(this, Cart(false), CartStuff(), 256)); _kinds.Add(_horseCarts = new Kind(this, Cart(true), CartStuff(), 256));
 
         _ring = new MeshInstance3D
         {
@@ -167,14 +167,24 @@ public partial class Crowd : Node3D
 
     // ---- bodies ----
 
-    /// <summary>A covered wagon behind an ox, facing +X.</summary>
-    static Mesh Cart()
+    /// <summary>A covered wagon behind an ox or a horse, facing +X.</summary>
+    static Mesh Cart(bool horse)
     {
         var b = new MeshBuilder();
-        var ox = new Color(0.3f, 0.23f, 0.17f);
-        b.Box(new Vector3(2.7f, 0.55f, 0), new Vector3(1.9f, 0.9f, 0.8f), ox);
-        b.Box(new Vector3(3.8f, 0.85f, 0), new Vector3(0.55f, 0.5f, 0.5f), ox.Mul(0.9f));
-        foreach (float x in new[] { 2.0f, 3.4f }) foreach (float z in new[] { -0.28f, 0.28f }) b.Box(new Vector3(x, 0, z), new Vector3(0.2f, 0.6f, 0.2f), ox.Mul(0.8f));
+        if (horse)
+        {
+            // Longer in the leg than an ox and narrower, with its neck up.
+            var coat = new Color(0.36f, 0.2f, 0.12f);
+            b.Box(new Vector3(2.7f, 0.95f, 0), new Vector3(1.8f, 0.65f, 0.6f), coat); b.Box(new Vector3(3.65f, 1.4f, 0), new Vector3(0.4f, 0.75f, 0.3f), coat.Mul(0.95f)); b.Box(new Vector3(3.95f, 1.9f, 0), new Vector3(0.65f, 0.32f, 0.28f), coat.Mul(0.9f));
+            foreach (float x in new[] { 2.0f, 3.4f }) foreach (float z in new[] { -0.2f, 0.2f }) b.Box(new Vector3(x, 0, z), new Vector3(0.16f, 1f, 0.16f), coat.Mul(0.75f));
+        }
+        else
+        {
+            var ox = new Color(0.3f, 0.23f, 0.17f);
+            b.Box(new Vector3(2.7f, 0.55f, 0), new Vector3(1.9f, 0.9f, 0.8f), ox);
+            b.Box(new Vector3(3.8f, 0.85f, 0), new Vector3(0.55f, 0.5f, 0.5f), ox.Mul(0.9f));
+            foreach (float x in new[] { 2.0f, 3.4f }) foreach (float z in new[] { -0.28f, 0.28f }) b.Box(new Vector3(x, 0, z), new Vector3(0.2f, 0.6f, 0.2f), ox.Mul(0.8f));
+        }
         b.Box(new Vector3(1.35f, 0.75f, 0), new Vector3(1.0f, 0.1f, 0.1f), Pal.Wood);                    // shaft
         b.Box(new Vector3(-0.3f, 0.6f, 0), new Vector3(3.2f, 0.36f, 1.7f), Pal.Wood);
         foreach (float x in new[] { -1.3f, 0.7f }) foreach (float z in new[] { -0.95f, 0.95f }) b.Box(new Vector3(x, 0, z), new Vector3(1.1f, 1.1f, 0.14f), Pal.Timber, 0.75f);
@@ -304,7 +314,7 @@ public partial class Crowd : Node3D
             uint h = Pal.Hash((uint)w.Id);
             if (w.Look == Look.Carter)
             {
-                _carts.Put(Stand((float)facing, grow), at, Plain[h % 3]);
+                (w.ByHorse ? _horseCarts : _carts).Put(Stand((float)facing, grow), at, Plain[h % 3]);
                 continue;
             }
 

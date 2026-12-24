@@ -18,6 +18,7 @@ public struct Walker
     public float Across, Behind;            // place in a marching column
     public float Facing;                    // when standing still, radians
     public bool Fights, Works;
+    public bool ByHorse;                    // a horse, and not an ox, before a carter's cart
     public float FallsAt;                   // above 1 when they live
 
     /// <summary>Where they are at a given part of the hour, and which way they face. False if out of sight.</summary>

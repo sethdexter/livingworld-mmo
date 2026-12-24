@@ -7,6 +7,8 @@ public sealed partial class Settler
     public double DayLeft(int day) => WorkedOn == day ? Math.Max(0, 1 - Worked) : 1;
     /// <summary>A cart of their own, and whether an ox of theirs is before it. Then the cart carries what the back cannot.</summary>
     public bool HasCart { get; internal set; } public bool Hitched { get; internal set; }
+    /// <summary>True if what is before the cart is their horse and not an ox.</summary>
+    public bool ByHorse { get; internal set; }
     public const int OnTheCart = 600, OnTheRope = 4;
     /// <summary>How many kilograms they can take along.</summary>
     public int Limit => Labour.CarryLimit + (Hitched ? OnTheCart : 0) + (HasHorse ? InTheBags : 0);
@@ -277,7 +279,9 @@ public sealed partial class Realm
     public bool MakeCart(Settler who) { if (who.HasCart || who.Has(Ware.Tool) < 1 || !who.Spend(Ware.Plank, PlanksForACart)) return false; Blunts(who, 0.5); who.HasCart = true; who.Touch(); return true; }
     /// <summary>Puts an ox of theirs before the cart, or takes it out again. It must not be loaded with more than a back can carry then.</summary>
     public bool Hitch(Settler who, Point at) { if (!who.HasCart || who.Hitched || who.Riding || !InVillage(who, at, out var h) || h.Oxen < 1) return false; h.Books.Oxen--; who.Hitched = true; who.Touch(); return true; }
-    public bool Unhitch(Settler who, Point at) { if (!who.Hitched || who.Weight > Labour.CarryLimit || Village(at) is not { } s || HoldingOf(who) is { } h && h.Place != s.Id) return false; who.Hitched = false; Hold(who, s, at).Books.Oxen++; who.Touch(); return true; }
+    /// <summary>Puts their horse before the cart. It is with them, so that can be done anywhere.</summary>
+    public bool HitchHorse(Settler who) { if (!who.HasCart || who.Hitched || who.Riding || !who.HasHorse || who.HorseFed < 0.15 || who.HorseDry > 2) return false; who.Hitched = who.ByHorse = true; who.RodeOn = Day; who.Touch(); return true; }
+    public bool Unhitch(Settler who, Point at) { if (who.ByHorse) { if (who.Weight > who.Limit - Settler.OnTheCart) return false; who.Hitched = who.ByHorse = false; who.Touch(); return true; } if (!who.Hitched || who.Weight > Labour.CarryLimit || Village(at) is not { } s || HoldingOf(who) is { } h && h.Place != s.Id) return false; who.Hitched = false; Hold(who, s, at).Books.Oxen++; who.Touch(); return true; }
 
     // ---- others' work ----
 
@@ -289,10 +293,11 @@ public sealed partial class Realm
     /// <summary>What a played person wants done in the fields tomorrow, among what everybody else wants.</summary>
     void Wants(Holding h, List<Need> into)
     {
-        h.Came = 0; if (h.Hands == 0 || h.Purse <= 0) return; Croft? next = null; double left = 0;
-        foreach (var x in h.Strips) { double part = Season == 0 ? x.Tired ? 0 : 1 - x.Sown : Season == 2 && x.Sown > 0 ? 1 - x.Reaped : 0; if (part * x.Size + x.Rough < 0.02 || Season == 0 && x.Rough <= 0 && h.Books.Stock[(int)Ware.Grain] < 0.5) continue; left += part * x.Size * 6 + x.Rough; next = x; }
+        h.Came = 0; if (h.Hands == 0 || h.Purse <= 0) return; Croft? next = null; double left = 0, weeds = 0;
+        foreach (var x in h.Strips) { double part = Season == 0 ? x.Tired ? 0 : 1 - x.Sown : Season == 2 && x.Sown > 0 ? 1 - x.Reaped : 0; if (Season == 1 && x.Rough <= 0) { if (Overgrown(x) > 0) { weeds += Overgrown(x) * x.Size; next ??= x; } continue; } if (part * x.Size + x.Rough < 0.02 || Season == 0 && x.Rough <= 0 && h.Books.Stock[(int)Ware.Grain] < 0.5) continue; left += part * x.Size * 6 + x.Rough; next = x; }
+        bool weed = left <= 0; if (weed) left = weeds;
         // There is no sense in more of them than there are days of work.
-        for (int n = 0; next != null && n < Math.Min(h.Hands, Math.Ceiling(left * 1.4)); n++) into.Add(new(h.Books, Season == 2 && next.Rough <= 0 ? Chore.Harvest : Chore.Plough, h.Most, next, null, Job.None, h));
+        for (int n = 0; next != null && n < Math.Min(h.Hands, Math.Ceiling(left * 1.4)); n++) into.Add(new(h.Books, weed ? Chore.Weed : Season == 2 && next.Rough <= 0 ? Chore.Harvest : Chore.Plough, h.Most, next, null, Job.None, h));
     }
 
     // ---- a day of it ----
@@ -305,7 +310,7 @@ public sealed partial class Realm
             for (int w = 0; w <= (int)Ware.Cheese; w++) h.Books.Stock[w] *= (float)(Callings.Lasts[w] * Callings.Lasts[w]);
             if (!Places[h.Place].Living && Places.Where(s => s.Living).OrderBy(s => Map.Distance(s.Centre, h.At)).FirstOrDefault() is { } next) { h.Word = $"Nobody lives by your land any more. What you had there is looked after in {next.Name}."; h.Books.Place = next.Id; if (h.Strips.Count == 0) h.At = Near(next.Centre, next.Streets.Reach + 20, h.Books.Place); }
         }
-        foreach (var who in _settlers) if (who.Hitched && _rng.Chance(1 / (OxYears * World.DaysPerYear))) { who.Hitched = false; who.Take(Ware.Meat, (int)MeatAHead); who.Touch(); }
+        foreach (var who in _settlers) if (who.Hitched && !who.ByHorse && _rng.Chance(1 / (OxYears * World.DaysPerYear))) { who.Hitched = false; who.Take(Ware.Meat, (int)MeatAHead); who.Touch(); }
         _holdings.RemoveAll(h => h.Empty);
     }
 }

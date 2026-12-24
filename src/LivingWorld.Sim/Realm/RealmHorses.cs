@@ -21,9 +21,11 @@ public sealed partial class Settler
     /// <summary>A horse of their own, whether they are in the saddle, how well fed it is from 0 to 1, and what there is to tell about it.</summary>
     public bool HasHorse { get; internal set; } public bool Riding { get; internal set; } public double HorseFed { get; internal set; } public string HorseWord { get; internal set; } = "";
     internal int RodeOn = -1;
+    /// <summary>Whole days it has gone without water, whether it has drunk today, and where it was last seen to be.</summary>
+    public int HorseDry { get; internal set; } internal bool HorseDrank; internal Point? HorseAt;
     public const int InTheBags = 60;
     /// <summary>How much faster than on foot they go in the saddle, as a part of it: nought on foot.</summary>
-    public double Swifter => Riding ? 0.35 + 0.65 * HorseFed : 0;
+    public double Swifter => Riding ? (0.35 + 0.65 * HorseFed) * Math.Max(0.3, 1 - 0.35 * HorseDry) : 0;
 }
 
 /// <summary>
@@ -110,6 +112,17 @@ public sealed partial class Realm
     }
     void Knacker(Family f, Market m) { f.Horses--; HorsesDied++; f.Stock[(int)Ware.Meat] += (float)(1.5 * MeatAHead); f.Stock[(int)Ware.Hide] += 1; m.MadeToday[(int)Ware.Meat] += 1.5 * MeatAHead; }
 
+    /// <summary>How far a horse left to itself goes for a drink, how close one that is led has to come, and how far people carry water to a stable.</summary>
+    const double StraysToDrink = 200, DrinksWithin = 14, WaterIsCarried = 900;
+    /// <summary>Whether a horse can drink within so many metres of here: from a brook or a river, or at a well that is dug. The sea is no use to it.</summary>
+    bool FreshWater(Point at, double reach)
+    {
+        foreach (var s in Places) if (s.Living && Map.Distance(s.Centre, at) < reach + 40) foreach (var w in s.Works) if (w is { Plan: "well", Done: true } && Map.Distance(w.Place.At, at) <= reach) return true;
+        if (reach > 60) return Land.Round(at, reach).Any(k => Land.Kind[k] is Terrain.Brook or Terrain.River);
+        for (int i = 0; i < 8; i++) if (Land.KindAt(new(at.X + reach * Math.Cos(i * Math.PI / 4), at.Y + reach * Math.Sin(i * Math.PI / 4))) is Terrain.Brook or Terrain.River) return true;
+        return Land.KindAt(at) is Terrain.Brook or Terrain.River;
+    }
+
     /// <summary>What corn their horses want on a day like today.</summary>
     double Corn(Family f) => f.Horses * (f.Trip != null || f.Drawn > 0 || f.Horses > 0 && f.Members.Exists(i => Souls[i].Acting == Job.Herder) ? CornAtWork : Season == 3 ? CornInWinter : 0);
     /// <summary>They are fed after the people are, foals grow up, mares foal in spring where there is a stallion about, and the old ones die.</summary>
@@ -118,10 +131,12 @@ public sealed partial class Realm
         foreach (var s in Places)
         {
             if (!s.Living) continue; int about = 0; foreach (int i in s.Families) about += Families[i].Horses; if (about == 0 && s.Families.TrueForAll(i => Families[i].Foals.Count == 0)) continue; var m = s.Market;
+            // Where there is no well and the brook is far, somebody has to carry water to them, and it is never enough.
+            double water = FreshWater(s.Centre, WaterIsCarried) ? 1 : 0.5;
             foreach (int i in s.Families)
             {
                 var f = Families[i]; if (f.Gone || f.Horses + f.Foals.Count == 0) continue;
-                double wants = Corn(f), has = Math.Clamp(f.Stock[(int)Ware.Grain] - 2 * Eats(f), 0, wants); f.Stock[(int)Ware.Grain] -= (float)has; if (f.Horses > 0) f.Fed += 0.08 * ((wants > 0 ? has / wants : 1) * Math.Min(1, s.Fat * 1.3) - f.Fed);
+                double wants = Corn(f), has = Math.Clamp(f.Stock[(int)Ware.Grain] - 2 * Eats(f), 0, wants); f.Stock[(int)Ware.Grain] -= (float)has; if (f.Horses > 0) f.Fed += 0.08 * ((wants > 0 ? has / wants : 1) * Math.Min(1, s.Fat * 1.3) * water - f.Fed);
                 if (f.Horses > 0 && Season == 0 && about > 1 && f.Trip == null && _rng.Chance(f.Horses * FoalsAYear / 30 * Math.Clamp(f.Fed * 1.5 - 0.5, 0, 1))) { f.Foals.Add(Day); HorsesFoaled++; }
                 if (f.Foals.Count > 0 && Day - f.Foals[0] >= FoalDays) { f.Foals.RemoveAt(0); if (f.Horses++ == 0) f.Fed = Math.Max(f.Fed, 0.7); }
                 if (f.Foals.Count > 0 && _rng.Chance(f.Foals.Count * (0.1 / World.DaysPerYear + (s.Fat < 0.4 ? 0.01 : 0)))) { f.Foals.RemoveAt(f.Foals.Count - 1); HorsesDied++; }
@@ -142,7 +157,7 @@ public sealed partial class Realm
     public bool BuyHorse(Settler who, Point at, int family)
     {
         if (HorsesFor(who, at).Where(x => x.Family == family).ToList() is not { Count: 1 } one || who.Coins < one[0].Price) return false; var f = Families[family]; who.Pay(-one[0].Price); f.Coins += one[0].Price; f.Horses--; Know(who, family);
-        who.HasHorse = true; who.Riding = false; who.HorseFed = f.Fed; who.HorseWord = ""; Places[f.Place].Market.HorseWent = one[0].Price; who.Touch(); return true;
+        who.HasHorse = true; who.Riding = false; who.HorseFed = f.Fed; who.HorseWord = ""; who.HorseDry = 0; who.HorseDrank = true; who.HorseAt = at; Places[f.Place].Market.HorseWent = one[0].Price; who.Touch(); return true;
     }
     /// <summary>Who would give most for the horse here, or null if nobody has a use for it.</summary>
     public (int Family, long Price)? HorseFetches(Settler who, Point at)
@@ -153,17 +168,25 @@ public sealed partial class Realm
     }
     public bool SellHorse(Settler who, Point at)
     {
-        if (HorseFetches(who, at) is not { } to || who.Weight > who.Limit - Settler.InTheBags) return false; var f = Families[to.Family]; f.Coins -= to.Price; who.Pay(to.Price); f.Fed = (f.Fed * f.Horses + who.HorseFed) / (f.Horses + 1); f.Horses++; Know(who, to.Family);
+        if (who.ByHorse || HorseFetches(who, at) is not { } to || who.Weight > who.Limit - Settler.InTheBags) return false; var f = Families[to.Family]; f.Coins -= to.Price; who.Pay(to.Price); f.Fed = (f.Fed * f.Horses + who.HorseFed) / (f.Horses + 1); f.Horses++; Know(who, to.Family);
         who.HasHorse = who.Riding = false; who.Touch(); return true;
     }
     /// <summary>Gets into the saddle, or out of it. Nobody rides with an ox and cart behind them.</summary>
-    public bool Mount(Settler who, bool up) { if (up && (!who.HasHorse || who.Hitched || who.HorseFed < 0.15)) return false; who.Riding = up; if (up) who.RodeOn = Day; who.Touch(); return true; }
-    /// <summary>A day of the horse's. It eats from its rider's pack, and finds its own grass but for the winter.</summary>
+    public bool Mount(Settler who, bool up) { if (up && (!who.HasHorse || who.Hitched || who.HorseFed < 0.15 || who.HorseDry > 2)) return false; who.Riding = up; if (up) who.RodeOn = Day; who.Touch(); return true; }
+    /// <summary>Their horse is here now, led or ridden, and drinks if there is water within reach. True if it was thirsty and has drunk.</summary>
+    public bool Water(Settler who, Point at)
+    {
+        if (!who.HasHorse) return false; who.HorseAt = at; if (who.HorseDrank && who.HorseDry == 0 || !FreshWater(at, DrinksWithin)) return false;
+        bool dry = who.HorseDry > 0; who.HorseDrank = true; who.HorseDry = 0; if (dry) { who.HorseWord = ""; who.Touch(); } return dry;
+    }
+    /// <summary>A day of the horse's. At night it goes to whatever water is near. It eats from its rider's pack, and finds its own grass but for the winter.</summary>
     void Stables(Settler who)
     {
-        if (!who.HasHorse) return; if (who.Riding) who.RodeOn = Day; int wants = (int)(who.RodeOn == Day ? CornAtWork : Season == 3 ? CornInWinter : 0), has = Math.Min(wants, who.Has(Ware.Grain)); if (has > 0) who.Spend(Ware.Grain, has);
+        if (!who.HasHorse) return; if (who.Riding || who.ByHorse) who.RodeOn = Day; int wants = (int)(who.RodeOn == Day ? CornAtWork : Season == 3 ? CornInWinter : 0), has = Math.Min(wants, who.Has(Ware.Grain)); if (has > 0) who.Spend(Ware.Grain, has);
         double was = who.HorseFed; who.HorseFed += 0.12 * ((wants > 0 ? has / (double)wants : 1) - who.HorseFed); who.HorseWord = has < wants ? who.HorseFed < 0.4 ? "Your horse is starving. It wants grain." : "There was not grain enough in your pack for your horse." : "";
-        if (_rng.Chance(1 / (HorseYears * World.DaysPerYear) + (who.HorseFed < 0.3 ? 0.15 * (0.3 - who.HorseFed) : 0))) { who.HasHorse = who.Riding = false; HorsesDied++; who.HorseWord = was < 0.35 ? "Your horse has died of want." : "Your horse has died. It was old."; }
+        bool drank = who.HorseDrank || who.HorseAt is not { } stood || FreshWater(stood, StraysToDrink); who.HorseDrank = false; who.HorseDry = drank ? 0 : who.HorseDry + 1;
+        if (who.HorseDry > 0) who.HorseWord = who.HorseDry == 1 ? "Your horse is thirsty. Lead it to a brook, a river or a well." : "Your horse is dying of thirst. It needs a brook, a river or a well today.";
+        if (_rng.Chance(1 / (HorseYears * World.DaysPerYear) + (who.HorseFed < 0.3 ? 0.15 * (0.3 - who.HorseFed) : 0) + (who.HorseDry > 2 ? 0.5 : 0))) { if (who.ByHorse) who.Hitched = who.ByHorse = false; who.HasHorse = who.Riding = false; HorsesDied++; who.HorseWord = who.HorseDry > 2 ? "Your horse has died of thirst." : was < 0.35 ? "Your horse has died of want." : "Your horse has died. It was old."; }
         who.Touch();
     }
 }

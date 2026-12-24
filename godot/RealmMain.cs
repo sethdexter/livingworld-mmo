@@ -711,7 +711,7 @@ public partial class Land : Node3D
                 // By day most have their heads down, some stand and look about, a few lie down. By night nearly all lie.
                 float mood = Pal.Unit(now >> 7);
                 var clip = herd.Ploughs ? Figures.Work : night ? (mood < 0.85f ? Figures.Rest : Clip.Idle) : mood < 0.62f ? Figures.Graze : mood < 0.88f ? Clip.Idle : Figures.Rest;
-                _herd[kind].Add((kind, Main.V(at), Pal.Unit(now) * Mathf.Tau, 0.88f + 0.26f * Pal.Unit(h >> 20), clip, Pal.Unit(h >> 5) * 4, 0.82f + 0.18f * Pal.Unit(h >> 13)));
+                _herd[kind].Add((kind, Main.V(at), Pal.Unit(now) * Mathf.Tau, (0.88f + 0.26f * Pal.Unit(h >> 20)) * (k >= herd.Beasts - herd.Young ? 0.6f : 1), clip, Pal.Unit(h >> 5) * 4, 0.82f + 0.18f * Pal.Unit(h >> 13)));
             }
         }
         for (int i = 0; i < _beasts.Length; i++)
