@@ -381,6 +381,82 @@ public class BuildingByHand
         Assert.Equal("gable_timber_low_r", back.Near(0, 3, 1, 0.5f)?.Piece.Piece);
         // The plain gable has no face and no twin.
         Assert.Equal("gable_timber", lots.AimAt(Part("gable_timber"), 0.1f, 3, 1, 0).Part.Piece);
+        // Asked for by its other hand, the low gable still goes up as the hand that end needs.
+        var asked = lots.AimAt(Part("gable_timber_low_r"), 1.9f, 3, 1, 0);
+        Assert.Equal(("gable_timber_low", 90, eastEnd.Y), (asked.Part.Piece, asked.Turn, asked.Y));
+        // A spire across the line is no roof to close: the gable takes its slant from the slope on the other side.
+        Put(lots, "roof_slate_spire", 3, 1, floor: 1);
+        var bySpire = lots.AimAt(Part("gable_timber_low"), 1.9f, 1, 1, 0);
+        Assert.Equal(("gable_timber_low", 90), (bySpire.Part.Piece, bySpire.Turn));
+        Assert.Equal(next.Y, bySpire.Y, 3);
+    }
+
+    [Fact]
+    public void A_hip_and_a_ridge_find_their_height_from_the_high_sides_of_a_valley()
+    {
+        var lots = new Lots();
+        // A narrow wing meets the end of a deeper house: the valley in the angle, low at its south-east corner, is
+        // level along its north and west sides, a step up from the eaves.
+        var valley = Put(lots, "roof_thatch_valley", 3, 7, floor: 1);
+        float up = valley.Y + Lots.RoofRise;
+        // The deeper roof's corner comes round over it: a hip that falls away to the south sits on the valley's north side,
+        Assert.Equal(up, lots.AimAt(Part("roof_thatch_hip"), 3, 5, 1, 3).Y, 3);      // falling south and west
+        Assert.Equal(up, lots.AimAt(Part("roof_thatch_hip"), 3, 5, 1, 0).Y, 3);      // or south and east
+        Assert.Equal(up, lots.AimAt(Part("roof_thatch_hip"), 1, 7, 1, 1).Y, 3);      // and one that falls east sits on its west side
+        // but not one that turns its back on the valley, and not one beside a side where the valley is still falling.
+        Assert.Equal(valley.Y, lots.AimAt(Part("roof_thatch_hip"), 3, 5, 1, 2).Y, 3);
+        Assert.Equal(valley.Y, lots.AimAt(Part("roof_thatch_hip"), 5, 7, 1, 3).Y, 3);
+        // One step further in on the diagonal, the next valley is higher, and a ridge caps it on both its high sides alike.
+        var inner = Put(lots, "roof_thatch_valley", 1, 5, floor: 1);
+        Assert.Equal(up, inner.Y, 3);
+        Assert.Equal(up + Lots.RoofRise, lots.AimAt(Part("roof_ridge_thatch"), 1, 4.1f, 1, 0).Y, 3);     // along its north side
+        Assert.Equal(up + Lots.RoofRise, lots.AimAt(Part("roof_ridge_thatch"), 0.1f, 5, 1, 0).Y, 3);     // along its west side
+        // A hip comes to a point, so a ridge takes no height from one.
+        var corner = Put(lots, "roof_slate_hip", 13, 5, floor: 1);
+        var above = Put(lots, "roof_slate_hip", 11, 3, floor: 1);
+        Assert.Equal(corner.Y + Lots.RoofRise, above.Y, 3);
+        Assert.Equal(corner.Y + Lots.RoofRise, lots.AimAt(Part("roof_ridge"), 11, 2.1f, 1, 0).Y, 3);
+    }
+
+    [Fact]
+    public void A_very_deep_roof_keeps_climbing()
+    {
+        var lots = new Lots();
+        Aim last = default!;
+        for (int step = 0; step < 10; step++)
+        {
+            last = Put(lots, "roof_slate_slope", 1, 19 - 2 * step, floor: 1);
+            Assert.Equal(Lots.Storey + step * Lots.RoofRise, last.Y, 3);
+        }
+        Assert.True(lots.AimAt(Part("chimney_stone"), 1, 1, 1, 0).Y > last.Y);
+        Assert.Equal(last.Y + Lots.RoofRise, lots.AimAt(Part("roof_ridge"), 1, 0.1f, 1, 0).Y, 3);
+    }
+
+    [Fact]
+    public void A_storey_that_cuts_a_different_corner_from_the_one_below_keeps_to_its_own_wall()
+    {
+        var lots = new Lots();
+        var below = Put(lots, "wall_timber_diagonal", 1.6f, 1.7f);
+        var beam = Put(lots, "beam_oak_diagonal", 1, 1);
+        Assert.Equal((0, 0, Lots.Storey), (below.Turn, beam.Turn, beam.Y));
+        // The upper storey follows the one below unless the builder turns it; here it is turned a quarter on.
+        var above = Put(lots, "wall_timber_diagonal", 1, 1, floor: 1, turns: 1);
+        Assert.Equal((90, Lots.Storey), (above.Turn, above.Y));
+        // Its floor is as high as the beam under it, but belongs with its own wall.
+        Assert.Equal(90, lots.AimAt(Part("floor_plank_corner"), 1, 1, 1, 0).Turn);
+        // The ground floor's corner still goes with the ground floor's wall.
+        Assert.Equal(0, lots.AimAt(Part("floor_plank_corner"), 1, 1, 0, 0).Turn);
+    }
+
+    [Fact]
+    public void Nothing_out_of_reach_is_picked_because_something_in_reach_is_as_far()
+    {
+        var lots = new Lots();
+        Put(lots, "floor_plank_corner", 1, 1);
+        Put(lots, "wall_timber", 1.9f, 1);
+        // The floor's middle is a hair inside reach of this spot and the wall's a hair outside it.
+        Assert.Equal("floor_plank_corner", lots.Near(1.49999f, 2.2f, 0)?.Piece.Piece);
+        Assert.Equal("wall_timber", lots.Near(1.6f, 2.1f, 0)?.Piece.Piece);
     }
 
     [Fact]

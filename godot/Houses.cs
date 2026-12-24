@@ -74,8 +74,11 @@ public partial class Houses : Node3D
         _kit = Kit.Load();
         _long = _kit.Plans["house_long"]; _inn = _kit.Plans["inn"]; _shop = _kit.Plans["shop"];
         // A plan the kit does not have is left out, so an older kit still makes a town.
-        (KitPlan, float)[] Shares(params (string Plan, float Share)[] shares) =>
-            shares.Where(s => _kit.Plans.ContainsKey(s.Plan)).Select(s => (_kit.Plans[s.Plan], s.Share)).ToArray();
+        (KitPlan, float)[] Shares(params (string Plan, float Share)[] shares)
+        {
+            var have = shares.Where(s => _kit.Plans.ContainsKey(s.Plan)).Select(s => (_kit.Plans[s.Plan], s.Share)).ToArray();
+            return have.Length > 0 ? have : new[] { (_long, 1f) };
+        }
         _cottages = Shares(("cottage", 50), ("cottage_porch", 30), ("house_leanto", 20));
         _townHouses = Shares(("house_small", 20), ("house_long", 13), ("house_brick", 10), ("house_shuttered", 9), ("house_tall", 8), ("house_hipped", 9),
             ("house_L", 10), ("house_T", 6), ("house_outside_stair", 6), ("house_turret", 5), ("hall_L_hipped", 4));
@@ -234,9 +237,9 @@ public partial class Houses : Node3D
             for (int i = 0; i < _count && inside < 0; i++)
             {
                 ref var home = ref _homes[i];
-                var d = feet - home.Xf.Origin;
-                if (d.X * d.X + d.Z * d.Z > Kit.Reach * Kit.Reach) continue;
                 var plan = home.Plan;
+                var d = feet - home.Xf.Origin;
+                if (d.X * d.X + d.Z * d.Z > plan.Reach * plan.Reach) continue;
                 var local = home.Xf.AffineInverse() * feet;
                 int storey = Mathf.Clamp(Mathf.FloorToInt((local.Y + 0.8f) / Kit.Storey), 0, plan.Storeys - 1);
                 float slack = 0.05f + 0.3f * storey;       // upper floors lean out over the street

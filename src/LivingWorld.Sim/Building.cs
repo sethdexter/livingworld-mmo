@@ -102,8 +102,8 @@ public sealed class Lots
     /// <summary>The highest floor anything can be put on. The ground is floor 0.</summary>
     public const int TopFloor = 4;
     const float ChimneySunk = 0.79f;
-    /// <summary>How far above its floor the top step of a roof may start: six steps is a building twelve cells deep.</summary>
-    const float RoofTop = 6 * RoofRise + 0.1f;
+    /// <summary>How far above its floor the top step of a roof may start: twelve steps is a building twenty-six cells deep, more than two lots.</summary>
+    const float RoofTop = 12 * RoofRise + 0.1f;
 
     /// <summary>Every piece a builder can choose, in the order the build panel shows them.</summary>
     public static readonly BuildPart[] Parts =
@@ -267,7 +267,7 @@ public sealed class Lots
                 // a wall, its floor, its beam and the roof over it then agree without the builder turning each. If
                 // not, it cuts off the corner of the house the cell is at, and failing that the corner pointed at.
                 px = Middle(x); pz = Middle(z);
-                turn = DiagonalAt(px, pz, y) ?? OuterCorner(px, pz, y) ?? (x >= px ? z >= pz ? 0 : 90 : z >= pz ? 270 : 180);
+                turn = DiagonalAt(px, pz, y, floor) ?? OuterCorner(px, pz, y) ?? (x >= px ? z >= pz ? 0 : 90 : z >= pz ? 270 : 180);
                 turn = (turn + turns % 4 * 90) % 360;
                 break;
             case Fit.Edge:
@@ -305,7 +305,7 @@ public sealed class Lots
                 foreach (int side in turn == 0 ? new[] { 0, 180 } : new[] { 90, 270 })
                 {
                     var (sx, sz) = Ahead(side);
-                    if (Find(Role.Roof, px + sx, pz + sz, floor * Storey, floor * Storey + RoofTop, side, floor, (p, _) => p.Climbs > 0) is not { } slope) continue;
+                    if (Find(Role.Roof, px + sx, pz + sz, floor * Storey, floor * Storey + RoofTop, null, floor, (p, t) => TopsOutAwayFrom(p, t, side)) is not { } slope) continue;
                     float reaches = slope.Y + (PartOf(slope.Piece)?.Climbs ?? RoofRise);
                     top = capped ? Math.Max(top, reaches) : reaches;
                     capped = true;
@@ -314,8 +314,11 @@ public sealed class Lots
                 break;
             case Role.Gable when part.Fit == Fit.Edge:
                 // A gable is low at one end and high at the other: it takes its slant and its height from the roof slope beside it.
-                foreach (var (sx, sz) in turn % 180 == 0 ? new[] { (0f, 1f), (0f, -1f) } : new[] { (1f, 0f), (-1f, 0f) })
-                    if (Find(Role.Roof, px + sx, pz + sz, floor * Storey, floor * Storey + RoofTop, null, floor) is { } slope && slope.Turn % 180 != turn % 180)
+                // Asked for by its other hand, it is still the game that says which end gets which.
+                if (part.Mirror != null && Array.IndexOf(Twins, part) >= 0 && PartOf(part.Mirror) is { } plain) part = plain;
+                int along = turn % 180;
+                foreach (var (sx, sz) in along == 0 ? new[] { (0f, 1f), (0f, -1f) } : new[] { (1f, 0f), (-1f, 0f) })
+                    if (Find(Role.Roof, px + sx, pz + sz, floor * Storey, floor * Storey + RoofTop, null, floor, (p, t) => p.Climbs > 0 && p.Corner == RoofCorner.None && t % 180 != along) is { } slope)
                     {
                         y = slope.Y; turn = (slope.Turn + 90) % 360;
                         // One that has a face shows it to the outside, away from the roof it closes: at the other end its twin does.
@@ -346,21 +349,34 @@ public sealed class Lots
     {
         var (ax, az) = Ahead(turn);             // the side its eave is on
         var (bx, bz) = Ahead(turn + 90);        // for a corner piece, the other side it falls away to
-        int right = (turn + 90) % 360, left = (turn + 270) % 360;
+        int right = (turn + 90) % 360;
         Laid? At(float dx, float dz, Func<BuildPart, int, bool> climbsThisWay) =>
             Find(Role.Roof, x + dx * Cell, z + dz * Cell, y, y + RoofTop, null, floor, (p, t) => p.Climbs > 0 && climbsThisWay(p, t));
         return part.Corner switch
         {
-            // A hip falls away two ways: it climbs on from the slope on either of those sides, or from the hip below it on the diagonal.
-            RoofCorner.Hip => At(ax, az, (p, t) => p.Corner == RoofCorner.None && t == turn)
-                ?? At(bx, bz, (p, t) => p.Corner == RoofCorner.None && t == right)
+            // A hip falls away two ways: it climbs on from what tops out on either of those sides, or from the hip below it on the diagonal.
+            RoofCorner.Hip => At(ax, az, (p, t) => TopsOutAwayFrom(p, t, turn))
+                ?? At(bx, bz, (p, t) => TopsOutAwayFrom(p, t, right))
                 ?? At(ax + bx, az + bz, (p, t) => p.Corner == RoofCorner.Hip && t == turn),
             // A valley is the low line between two roofs: only the valley piece below it on the diagonal is lower.
             RoofCorner.Valley => At(ax + bx, az + bz, (p, t) => p.Corner == RoofCorner.Valley && t == turn),
-            // A slope climbs on from a slope turned the same way, or from a valley that rises to this side.
-            _ => At(ax, az, (p, t) => p.Corner == RoofCorner.None && t == turn || p.Corner == RoofCorner.Valley && (t == turn || t == left)),
+            // A slope climbs on from what tops out on the side its eave is on.
+            _ => At(ax, az, (p, t) => TopsOutAwayFrom(p, t, turn)),
         };
     }
+
+    /// <summary>
+    /// Whether a roof piece has a level top edge on the side away from a direction, for the next piece or a ridge to
+    /// sit on: a slope whose eave faces that way, or a valley, which rises to two sides. A hip comes to a point and a
+    /// spire stands alone, so neither has one.
+    /// </summary>
+    /// <param name="eave">The way the piece lies from the line in question, as a turn.</param>
+    static bool TopsOutAwayFrom(BuildPart piece, int turn, int eave) => piece.Climbs > 0 && piece.Corner switch
+    {
+        RoofCorner.None => turn == eave,
+        RoofCorner.Valley => turn == eave || turn == (eave + 270) % 360,
+        _ => false,
+    };
 
     /// <summary>
     /// For a cell at the corner of a floor, the turn that cuts that corner off: the one with open ground on both its
@@ -379,12 +395,14 @@ public sealed class Lots
 
     /// <summary>
     /// How a piece at 45 degrees already in a cell is turned: the one nearest in height, on this storey or the next
-    /// one up or down. Null if the cell has none.
+    /// one up or down. Of two as near, the one that belongs to this storey: the beam on the walls below is as high
+    /// as this storey's own wall, and a storey may cut a different corner from the one under it. Null if the cell has none.
     /// </summary>
-    int? DiagonalAt(float x, float z, float y)
+    int? DiagonalAt(float x, float z, float y, int floor)
     {
         int? turn = null;
         float nearest = Storey + 0.1f;
+        bool own = false;
         foreach (var lot in All)
         {
             if (Math.Abs(x - lot.X) > Lot.Reach + Cell || Math.Abs(z - lot.Z) > Lot.Reach + Cell) continue;
@@ -392,7 +410,8 @@ public sealed class Lots
             {
                 if (Math.Abs(lot.X + p.X - x) > 0.1f || Math.Abs(lot.Z + p.Z - z) > 0.1f || PartOf(p.Piece)?.Fit != Fit.Diagonal) continue;
                 float apart = Math.Abs(p.Y - y);
-                if (apart < nearest) { nearest = apart; turn = p.Turn; }
+                bool same = FloorOf(p) == floor;
+                if (apart < nearest - 0.05f || Math.Abs(apart - nearest) <= 0.05f && same && !own) { nearest = apart; turn = p.Turn; own = same; }
             }
         }
         return turn;
@@ -502,6 +521,7 @@ public sealed class Lots
             {
                 if (FloorOf(p) != floor) continue;
                 float dx = lot.X + p.X - x, dz = lot.Z + p.Z - z, far = dx * dx + dz * dz;
+                if (far >= within * within) continue;
                 if (found is { } best && Math.Abs(far - nearest) <= 1e-4f)
                 {
                     // Of several at one spot, the wall goes before what hangs on it or lies under it, and otherwise the one put up last.

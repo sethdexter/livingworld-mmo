@@ -41,8 +41,15 @@ public sealed class KitPlan
     /// a wing or a lean-to is not a rectangle, so this, not <see cref="HalfX"/> and <see cref="HalfZ"/>, says where indoors is.
     /// </summary>
     public Vector2[] Cells = Array.Empty<Vector2>();
+    /// <summary>
+    /// For each of those cells, nothing if its floor is whole, or the way out over the wall that cuts its corner off:
+    /// the half of the cell on that side is outdoors.
+    /// </summary>
+    public Vector2[] Cut = Array.Empty<Vector2>();
     /// <summary>How far back the outline reaches, as the plan measures it: its least z.</summary>
     public float Back;
+    /// <summary>How far from the plan's own middle anyone can be and still be over one of its floors.</summary>
+    public float Reach;
     /// <summary>
     /// How far the plan is moved on its plot so that it stands like its neighbours: in the middle of the plot's width
     /// whatever sticks out to one side, and with a wing that comes forward kept back from the street.
@@ -52,8 +59,13 @@ public sealed class KitPlan
     /// <summary>True if a spot, in the plan's own measure, is over one of its floors, give or take some slack.</summary>
     public bool Covers(float x, float z, float slack)
     {
-        foreach (var cell in Cells)
-            if (Mathf.Abs(x - cell.X) <= Kit.Cell / 2 + slack && Mathf.Abs(z - cell.Y) <= Kit.Cell / 2 + slack) return true;
+        for (int i = 0; i < Cells.Length; i++)
+        {
+            float dx = x - Cells[i].X, dz = z - Cells[i].Y;
+            if (Mathf.Abs(dx) > Kit.Cell / 2 + slack || Mathf.Abs(dz) > Kit.Cell / 2 + slack) continue;
+            if (dx * Cut[i].X + dz * Cut[i].Y > 0.2f + slack) continue;        // beyond the wall across this cell's corner
+            return true;
+        }
         return false;
     }
     public Placed[] Pieces = Array.Empty<Placed>();
@@ -431,8 +443,8 @@ public sealed class Kit
     /// </summary>
     void Measure(KitPlan plan, List<Placed> pieces)
     {
-        var cells = new HashSet<Vector2>();
-        float left = float.MaxValue, right = float.MinValue, front = float.MinValue, back = float.MaxValue, top = plan.RoofY;
+        var cells = new Dictionary<Vector2, Vector2>();      // each cell with a floor, and the way out over its cut corner if no storey floors it whole
+        float reach = 0, left = float.MaxValue, right = float.MinValue, front = float.MinValue, back = float.MaxValue, top = plan.RoofY;
         foreach (var placed in pieces)
         {
             var piece = Pieces[placed.Piece];
@@ -441,12 +453,22 @@ public sealed class Kit
             // Walls, outside stairs and balconies say how wide it is. Eaves overhang alike on both sides, and a door leaf swings.
             if (placed.Stage != KitStage.Roof && piece.Solid) { left = Mathf.Min(left, box.Position.X); right = Mathf.Max(right, box.End.X); }
             if (!piece.Name.StartsWith("floor_")) continue;
-            cells.Add(new Vector2(placed.At.X, placed.At.Z));
+            var cell = new Vector2(placed.At.X, placed.At.Z);
+            var cut = Vector2.Zero;
+            if (piece.Name.EndsWith("_corner"))
+            {
+                var way = new Basis(Vector3.Up, placed.Turn) * new Vector3(1, 0, 1);      // unturned, the piece floors the half away from +x and +z
+                cut = new Vector2(Mathf.Round(way.X), Mathf.Round(way.Z));
+            }
+            cells[cell] = cells.TryGetValue(cell, out var had) && had == Vector2.Zero ? had : cut;
+            reach = Mathf.Max(reach, new Vector2(Mathf.Abs(cell.X) + Cell / 2, Mathf.Abs(cell.Y) + Cell / 2).Length());
             front = Mathf.Max(front, placed.At.Z + Cell / 2); back = Mathf.Min(back, placed.At.Z - Cell / 2);
         }
         if (cells.Count == 0) throw new InvalidOperationException($"The plan {plan.Name} has no floor, so there is no telling where it stands.");
-        plan.Cells = cells.ToArray();
+        plan.Cells = cells.Keys.ToArray();
+        plan.Cut = cells.Values.ToArray();
         plan.Back = back;
+        plan.Reach = reach + 1.5f;      // upper floors lean out a little
         plan.Top = top;
         float across = -(left + right) / 2;
         plan.Shift = new Vector3(Mathf.Abs(across) < 0.05f ? 0 : across, 0, Mathf.Max(plan.HalfZ - front, -MostSetBack));
