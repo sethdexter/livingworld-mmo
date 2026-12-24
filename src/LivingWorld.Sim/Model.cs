@@ -34,6 +34,7 @@ public sealed class Person
     public int JailDays;
     public Place Place, LastPlace;
     public int BuildSite = -1;      // builders: the house they are working on today
+    public int Errand = -1, ErrandDay = -1;     // whom they did a job for, and when
     public int TripStart;           // carters: day they set out
 
     public Good Sells;

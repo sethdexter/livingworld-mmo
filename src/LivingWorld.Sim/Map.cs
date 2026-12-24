@@ -67,7 +67,7 @@ public sealed partial class World
         return house >= 0 ? PlotOf(Houses[house]).At : Map.Scatter(p.Household % 200, new(-330, -880), 5);   // tents outside the walls
     }
 
-    Point WorkplaceOf(Person p) => p.Job switch
+    Point WorkplaceOf(Person p) => p.ErrandDay == Day && p.Errand >= 0 ? HomeOf(People[p.Errand]) : p.Job switch
     {
         Job.Farmer => Map.Scatter(p.Id % 6000, Map.Farms, 7.5),
         Job.Woodcutter => Map.Scatter(p.Id % 1500, Map.Forest, 9),

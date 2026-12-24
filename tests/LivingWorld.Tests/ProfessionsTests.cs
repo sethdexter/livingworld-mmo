@@ -26,7 +26,7 @@ public class ProfessionsAndHireBoard
     {
         for (ulong seed = 1; seed < 8; seed++)
         {
-            var w = Morning(seed, days);
+            var w = Morning(seed, kind == JobKind.Letters ? 14 : days);     // it takes a while to miss somebody
             for (int h = 0; h < 24 * 6; h++, w.StepHour())
                 if (w.Board().FirstOrDefault(o => o.Kind == kind && (grade == 0 || o.Grade == grade)) is { } found) return (w, found);
         }
@@ -238,11 +238,33 @@ public class ProfessionsAndHireBoard
         back.Restore(null, 0);
     }
 
+    [Fact]
+    public void Those_the_day_leaves_idle_find_work_and_the_pay_follows_how_many_they_are()
+    {
+        var w = new World(new WorldOptions { Seed = 2, People = 3000, Trolls = 200 });
+        var kinds = new[] { JobKind.Carriage, JobKind.Letters, JobKind.Firewood };
+        bool rose = false, fell = false, seen = false;
+        for (int d = 0; d < 60; d++)
+        {
+            var before = kinds.Select(w.GoingRate).ToArray();
+            for (int h = 0; h < 24; h++)
+            {
+                w.StepHour();
+                foreach (var p in w.People) if (p.Place == Place.Work && p.ErrandDay == w.Day && p.Errand >= 0 && w.Hour is > 10 and < 16)
+                    { seen = true; Assert.True(Map.Distance(w.HomeOf(w.People[p.Errand]), w.PositionOf(p)) < 0.01); }       // they really walk there
+            }
+            for (int i = 0; i < kinds.Length; i++) { double now = w.GoingRate(kinds[i]); rose |= now > before[i]; fell |= now < before[i]; Assert.InRange(now, Errand.LowestRate, Errand.HighestRate); }
+        }
+        Assert.True(seen && rose && fell && w.ErrandsRun > 300, $"{w.ErrandsRun} errands");
+        Assert.Equal(w.CoinsAtStart, w.CountCoins());
+    }
+
     /// <summary>Five settlers, one to a profession, live off the board for forty days beside a troll clan.</summary>
     [Fact]
     public void People_can_make_a_living_from_the_board_and_the_books_stay_straight()
     {
         var w = new World(new WorldOptions { Seed = 4, People = 3000, Trolls = 200 });
+        w.RunDays(14);
         var trades = Enum.GetValues<Profession>().Where(Professions.HasWork).ToList();
         var settlers = trades.ConvertAll(t => { var s = w.Settle(); w.TakeUp(s, t); return s; });
         var luck = new Random(1);

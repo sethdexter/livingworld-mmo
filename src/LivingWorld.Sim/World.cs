@@ -98,7 +98,7 @@ public sealed partial class World
         if (Hour >= 7 && Hour <= 16)
         {
             if (adult && Hour == ShoppingHour(p) && IsShopper(p)) { p.Place = Place.Market; Shop(p); return; }
-            if (!adult || p.Sick || !_canWork(p)) { p.Place = Place.Home; return; }
+            if (!adult || p.Sick || !_canWork(p)) { p.Place = Place.Home; if (adult && !p.Sick) LookForErrand(p); return; }
             p.Place = Place.Work;
             p.HoursWorked++;
             if (Hour == 16) FinishWork(p);
