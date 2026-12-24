@@ -13,6 +13,7 @@ public struct Walker
     public List<Point>? Path;               // null when they stay where they are
     public double Metres0, Metres1;         // the stretch of the path walked this hour
     public float Start, Stop;               // parts of the hour, 0 to 1
+    public List<Halt>? Halts;               // where they stop on the way, in order
     public bool Lane;                       // walking by themselves, a little to one side of the way
     public float Across, Behind;            // place in a marching column
     public float Facing;                    // when standing still, radians
@@ -25,7 +26,7 @@ public struct Walker
         facing = Facing; moving = false;
         if (Path == null || t >= Stop) { at = To; return !(HiddenAfter && t >= Stop || Path == null && HiddenAfter); }
         if (t <= Start) { at = From; return !HiddenBefore; }
-        double part = (t - Start) / (Stop - Start), d = Metres0 + (Metres1 - Metres0) * part - Behind;
+        double d = Gone(t, out var halt) - Behind;
         at = TownPlan.Along(Path, d);
         var ahead = TownPlan.Along(Path, d + 2);
         double dx = ahead.X - at.X, dy = ahead.Y - at.Y, n = Math.Sqrt(dx * dx + dy * dy);
@@ -39,8 +40,17 @@ public struct Walker
             if (t < Start + blend) at = Map.Between(From, at, (t - Start) / blend);
             if (t > Stop - blend) at = Map.Between(at, To, (t - Stop + blend) / blend);
         }
-        moving = true;
+        moving = halt == null;
+        if (halt is { } here) facing = here.Facing;
         return true;
+    }
+
+    /// <summary>How many metres along the path they are at a part of the hour, and the stop they are making there, if any.</summary>
+    public readonly double Gone(double t, out Halt? halt) => Metres0 + Outing.Gone(Metres1 - Metres0, Start, Stop, Halts, t, out halt);
+    /// <summary>How fast they go while they are moving, in metres for a whole hour.</summary>
+    public readonly double Speed
+    {
+        get { double stood = 0; if (Halts != null) foreach (var h in Halts) stood += h.Until - h.From; return (Metres1 - Metres0) / Math.Max(1e-6, Stop - Start - stood); }
     }
 }
 
@@ -67,6 +77,9 @@ public sealed class Frame
     public double[] Prices = new double[World.Goods];
     public int Population, Trolls;
     public bool NorthHeld, EastHeld;
+    /// <summary>How worn the ground is, cell by cell as <see cref="Tread"/> lays them out: 0 for grass, 255 for bare earth. The same array until the day it changes.</summary>
+    public byte[] Ground = Array.Empty<byte>();
+    public int GroundVersion;
 }
 
 /// <summary>
@@ -83,7 +96,8 @@ public sealed class FrameMaker
     readonly Dictionary<Warband, double> _marched = new();
     readonly List<Body> _bodies = new();
     readonly List<string> _diary = new();
-    int _news, _battles;
+    int _news, _battles, _groundAt = -1;
+    byte[] _groundWas = Array.Empty<byte>();
 
     public FrameMaker(World world)
     {
@@ -123,6 +137,7 @@ public sealed class FrameMaker
         foreach (var gone in _marched.Keys.Where(b => !w.Bands.Contains(b)).ToList()) _marched.Remove(gone);
         f.Bands = bands.ToArray();
 
+        w.WalkEveryone();
         foreach (var p in w.People)
         {
             if (!p.Alive || placed.Contains(p.Id)) continue;
@@ -134,10 +149,12 @@ public sealed class FrameMaker
             walker.Facing = (float)w.FacingOf(p);
             if (Map.Distance(walker.From, to) > 1)
             {
-                walker.Path = p.Side == Side.Trolls ? new() { walker.From, to } : TownPlan.Route(walker.From, to);
-                walker.Metres1 = TownPlan.Length(walker.Path);
-                var (start, stop) = p.Place == Place.Road ? (0, 1) : w.WalkTime(p, walker.Metres1);
-                walker.Start = (float)start; walker.Stop = (float)stop;
+                if (p.Place == Place.Road) { walker.Path = w.Ground.Way(walker.From, to, p.Seed); walker.Metres1 = TownPlan.Length(walker.Path); walker.Start = 0; walker.Stop = 1; }
+                else
+                {
+                    var o = w.OutingFrom(p, walker.From);
+                    walker.Path = o.Path; walker.Metres1 = o.Metres; walker.Start = o.Start; walker.Stop = o.Stop; walker.Halts = o.Halts.Count > 0 ? o.Halts : null;
+                }
                 // Each keeps to a side of the way, and wagons to the middle of their lane.
                 if (p.Side == Side.Town) { walker.Lane = true; walker.Across = (float)((World.Own(p.Seed, 15) - 0.5) * 2.2); }
             }
@@ -163,6 +180,8 @@ public sealed class FrameMaker
         f.News = w.Events.Skip(_news).ToArray(); _news = w.Events.Count;
         f.Diary = _diary.ToArray();
         Array.Copy(w.AveragePrice, f.Prices, World.Goods);
+        if (_groundAt != w.Ground.Version) { _groundAt = w.Ground.Version; _groundWas = w.Ground.Worn(); }
+        f.Ground = _groundWas; f.GroundVersion = _groundAt;
         f.NorthHeld = w.Held(Site.NorthBridge); f.EastHeld = w.Held(Site.EastBridge);
         return f;
 
@@ -193,7 +212,7 @@ public sealed class FrameMaker
                     // Whoever is in their place already stands there; the rest run to it.
                     if (Map.Distance(x.From, x.To) > 0.5)
                     {
-                        x.Path = p.Side == Side.Trolls ? new() { x.From, x.To } : TownPlan.Route(x.From, x.To);
+                        x.Path = p.Side == Side.Trolls ? new() { x.From, x.To } : w.Ground.Way(x.From, x.To, p.Seed);
                         x.Metres1 = TownPlan.Length(x.Path);
                         x.Stop = Math.Min(0.3f + 0.08f * (p.Id * 0.618f % 1), (float)(0.02 + x.Metres1 / 400));
                     }

@@ -119,30 +119,8 @@ public sealed partial class World
     public static bool Indoors(Person p) => p.Side == Side.Town && (p.Place is Place.Home or Place.Visit or Place.Inn or Place.Jail
         || p.Place == Place.Work && p.Job is Job.Baker or Job.Smith or Job.Healer or Job.Innkeeper);
 
-    /// <summary>The walk someone took in the last hour stepped, or null if they stayed put or are on the road.</summary>
-    public List<Point>? WalkOf(Person p)
-    {
-        if (p.Place is Place.Road or Place.Warband) return null;
-        Point from = p.LastPlace is Place.Road or Place.Warband ? HomeOf(p) : p.WasAt, to = Spot(p, p.Place);
-        return Map.Distance(from, to) < 1 ? null : TownPlan.Route(from, to);
-    }
-
     /// <summary>How fast someone walks, in metres an hour: their own pace, slower for the old and the very young.</summary>
     public double PaceOf(Person p) => Map.WalkMetresPerHour * (0.88 + 0.3 * p.Nature.Brisk) * (p.Side == Side.Town && p.AgeYears(Day) is < 10 or > 60 ? 0.8 : 1);
-
-    /// <summary>The part of the hour just lived in which someone made a walk. When they set off is different every time, but all arrive within the hour.</summary>
-    public (double Start, double Stop) WalkTime(Person p, double length)
-    {
-        double takes = Math.Min(1, length / PaceOf(p)), start = (1 - takes) * Own(p.Seed, Now, 14) * 0.95;
-        return (start, start + takes);
-    }
-
-    /// <summary>How far along a walk they are.</summary>
-    public double WalkedBy(Person p, double length, double hourPart)
-    {
-        var (start, stop) = WalkTime(p, length);
-        return length * Math.Clamp((hourPart - start) / Math.Max(1e-9, stop - start), 0, 1);
-    }
 
     /// <summary>
     /// Where someone is, <paramref name="hourPart"/> (0 to 1) of the way through the last hour stepped.
@@ -158,11 +136,11 @@ public sealed partial class World
         if (p.Place == Place.Road)
         {
             double t = RoadPart(p, hourPart, out _, out _);
-            var road = TownPlan.Route(HomeOf(p), Map.RoadEnd);
+            var road = Ground.Way(HomeOf(p), Map.RoadEnd, p.Seed);
             return TownPlan.Along(road, TownPlan.Length(road) * t);
         }
-        var walk = WalkOf(p);
-        return walk == null ? Spot(p, p.Place) : TownPlan.Along(walk, WalkedBy(p, TownPlan.Length(walk), hourPart));
+        if (hourPart >= 1) return Spot(p, p.Place);
+        return OutingOf(p) is { } walk ? walk.At(hourPart) : Spot(p, p.Place);
     }
 
     public Point PositionOf(Warband b, double hourPart = 1)

@@ -78,6 +78,7 @@ public sealed partial class World
             BeginDay();
         }
         StepContracts();
+        TreadGround();
     }
 
     int _order;

@@ -224,8 +224,8 @@ public sealed partial class World
         bool child = !p.IsAdult(Day);
         if (home.House >= 0 && where < (child ? 0.75 : 0.35))
         {
-            var street = TownPlan.Route(HomeOf(p), Map.Market);
-            if (street.Count > 2) { var along = TownPlan.Along(street, Map.Distance(street[0], street[1]) + _rng.Unit() * 30); return (Map.About(along, 3, _rng.Next(1 << 20)), Map.About(along, 8, _rng.Next(1 << 20))); }
+            for (int i = 0; i < 5; i++)
+                if (Map.About(HomeOf(p), 28, _rng.Next(1 << 20)) is var near && Ground.Open(near)) return (near, Map.About(near, 8, _rng.Next(1 << 20)));
         }
         if (where < (child ? 0.8 : 0.55))
         {
