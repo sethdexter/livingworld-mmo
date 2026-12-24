@@ -72,4 +72,56 @@ public class WhatPeopleNeed
         // Coin out of the richest purse, so that none is made.
         void Give(long coins) { foreach (var f in r.Families.Where(f => !f.Gone).OrderByDescending(f => f.Coins)) { long n = Math.Min(coins, Math.Max(0, f.Coins)); f.Coins -= n; coins -= n; } Assert.Equal(0, coins); }
     }
+
+    [Fact]
+    public void PeopleComeToHelpWhenTheyHaveReasonTo()
+    {
+        var r = Land(1, true, 3); var who = r.Settle(500); var none = Array.Empty<int>();
+        double H(Soul p, int trolls, double whole = 1, int[]? beside = null, Point? at = null, int about = 0) => r.Heart(p.Id, whole, trolls, beside ?? none, about, who, Arm.Spear, at ?? r.HomeOf(r.Families[p.Family]));
+        var grown = r.Souls.Where(p => p.Alive && p.Clan < 0 && !p.Sick && p.Years(r.Day) is >= 18 and <= 55).ToList(); Assert.NotEmpty(grown);
+        foreach (var p in grown.Take(60))
+        {
+            Assert.True(H(p, 1) > H(p, 3)); Assert.True(H(p, 1) > H(p, 1, 0.3)); Assert.True(H(p, 2, about: 6) > H(p, 2), "a crowd gives no heart"); var home = r.HomeOf(r.Families[p.Family]); Assert.True(H(p, 1) > H(p, 1, 1, null, new(home.X + 900, home.Y)), "their own door means nothing to them");
+            var kin = r.Families[p.Family].Members.FirstOrDefault(i => i != p.Id && r.Souls[i].Years(r.Day) >= 18, -1); if (kin >= 0) Assert.True(H(p, 2, 1, new[] { kin }) > H(p, 2) + 0.2);
+        }
+        Assert.All(r.Souls.Where(p => p.Alive && p.Clan < 0 && p.Years(r.Day) < 14).Take(20), p => Assert.Equal(0, H(p, 1)));
+        int come = grown.Count(p => r.StandsBy(p.Id, 1, 1, none, 4, who, Arm.Spear, r.HomeOf(r.Families[p.Family]))); Assert.InRange(come, 1, grown.Count - 1);       // not all alike
+        Assert.True(come > grown.Count(p => r.StandsBy(p.Id, 1, 3, none, 0, who, Arm.None, new(r.HomeOf(r.Families[p.Family]).X + 900, 0))));
+    }
+
+    [Fact]
+    public void ThoseWhoHelpStrikeAndAreStruck()
+    {
+        var who = Land(1, false, 0).Settle(0); int killed = 0, down = 0, hitPlayer = 0;
+        for (int go = 0; go < 6; go++)
+        {
+            who.Restore(100); var fray = new Fray(who); Assert.True(fray.Join(900, new(6, 0), Math.PI)); if (go % 2 == 1) Assert.True(fray.Join(901, new(6, 3), Math.PI));
+            fray.Stand(1, new(3, 1), 0, Arm.Axe, 0.6, 1.4, false); if (go % 2 == 0) fray.Stand(2, new(2, -2), 0, Arm.SwordAndShield, 1, 0.8, false); var runs = fray.Stand(3, new(5, 2), 0, Arm.Axe, 0.6, 1.4, true)!; double far = 0;
+            for (int i = 0; i < 1800 && fray.Foes.Count > 0; i++) { foreach (var n in fray.Step(1 / 30.0, new(-4, 0), 0, false)) { if (n.What == FrayNews.FoeKilled) { killed++; Assert.True(n.By > 0); } if (n.What == FrayNews.AllyDown) down++; if (n.What == FrayNews.StruckDown) hitPlayer++; } far = Math.Max(far, Map.Distance(runs.At, new(5, 2))); }
+            Assert.True(far > 8, "whoever runs does not get away");
+        }
+        Assert.True(killed > 0, "nobody brings a troll down"); Assert.True(down > 0, "nobody is hurt helping");
+    }
+
+    [Fact]
+    public void ARaidEndsAsItsHourEnds()
+    {
+        // Two lands alike to the day of a raid that the trolls win. In one, somebody cuts the band down before it gets there.
+        foreach (int seed in new[] { 1, 2, 3 })
+        {
+            var a = new Realm(new RealmOptions { Seed = seed }); var b = new Realm(new RealmOptions { Seed = seed });
+            for (int day = 0; day < 1400; day++)
+            {
+                a.StepDay(); b.StepDay(); if (a.Fights.Count == 0 || a.Fights[^1] is not { } x || x.Day != a.Day - 1) continue; int told = a.Events.Count(e => e.Kind == "raid"); a.StrikesBy(24);
+                if (a.Events.Count(e => e.Kind == "raid") == told) continue;
+                if (!x.TrollsWon) { b.StrikesBy(14); b.StrikesBy(x.Hour); b.StrikesBy(24); Assert.Equal(a.CountCoins(), b.CountCoins()); Assert.Equal(a.Events[^1].Text, b.Events[^1].Text); continue; }
+                double Grain(Realm r) => r.Places[x.Place].Families.Sum(i => (double)r.Families[i].Stock[0]); var who = b.Settle(0); double before = Grain(b); var same = b.Fights[^1]; Assert.Empty(same.Fallen);
+                foreach (int t in same.Trolls.Take(same.Trolls.Count * 2 / 3 + 1)) b.Slay(who, t);
+                b.StrikesBy(24); Assert.False(same.TrollsWon); Assert.Equal(before, Grain(b), 1); Assert.True(Grain(a) < before - 1); Assert.Equal(b.CoinsBrought, b.CountCoins());
+                // In the other the haul is on its way. Whoever is brought down with it gives up their share.
+                double left = Grain(a); var me = a.Settle(0); foreach (int t in x.Trolls) a.Slay(me, t); Assert.True(Grain(a) > left + 1, "nothing comes back"); Assert.Equal(a.CoinsBrought, a.CountCoins()); return;
+            }
+        }
+        Assert.Fail("no raid that the trolls won");
+    }
 }

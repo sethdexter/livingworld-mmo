@@ -232,7 +232,7 @@ public sealed partial class Realm
             else if (m.UnmetToday[w] > 0) m.Price[w] += 0.02 * (Math.Max(m.Price[w], m.Worth[w] * 2) - m.Price[w]);
             else if (_offers[w].Count > 0) m.Price[w] += 0.04 * (_offers[w].Min(o => o.Ask) - m.Price[w]);
             else m.Price[w] += 0.01 * (m.Worth[w] - m.Price[w]);
-            m.Sold[w] += 0.06 * (m.SoldToday[w] - m.Sold[w]); m.Unmet[w] += 0.06 * (m.UnmetToday[w] - m.Unmet[w]); m.Made[w] += 0.04 * (m.MadeToday[w] - m.Made[w]);
+            m.Sold[w] += 0.06 * (m.SoldToday[w] - m.Sold[w]); m.Unmet[w] += 0.06 * (m.UnmetToday[w] - m.Unmet[w]); m.Made[w] += 0.04 * (m.MadeToday[w] - m.Made[w]); m.Coming[w] *= 0.96;
             m.SoldToday[w] = m.PaidToday[w] = m.UnmetToday[w] = m.MadeToday[w] = 0;
         }
         m.RawTurnover *= 0.95; m.Plain = double.MaxValue;

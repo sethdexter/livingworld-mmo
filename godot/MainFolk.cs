@@ -213,6 +213,8 @@ public partial class RealmMain
     /// <summary>The way round what stands between a guard and the player, for those who cannot run straight at them.</summary>
     readonly Dictionary<int, List<Point>> _round = new();
 
+    static readonly double[] Alongside = { 0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2 };
+
     /// <summary>Guards who know the player for somebody they want leave their round and run after them.</summary>
     void Chased(float delta)
     {
@@ -234,13 +236,15 @@ public partial class RealmMain
             if (far > LosesThemAt) { _chase.Remove(id); if (_chase.Count == 0) _hud.Flash("You have lost them, for now."); continue; }
             if (far < CatchesAt && Mathf.Abs(_me.Feet.Y) < 1.5f && Free(new Point(_chase[id].X, -_chase[id].Z), MyPoint)) { Taken(id); return; }
             // Straight at them if nothing stands between, and otherwise by the lanes, like anybody else.
-            if (_round.TryGetValue(id, out var way) && !Free(new Point(_chase[id].X, -_chase[id].Z), MyPoint))
+            var on = new Point(_chase[id].X, -_chase[id].Z); var goal = MyPoint; double step = Math.Min(GuardSpeed * delta, far);
+            if (_round.TryGetValue(id, out var way) && !Free(on, MyPoint)) { while (way.Count > 0 && Map.Distance(on, way[0]) < 0.6) way.RemoveAt(0); if (way.Count > 0) { goal = way[0]; step = Math.Min(step, Map.Distance(on, goal)); } }
+            // Whatever the way says, never through a wall: along it, until there is room.
+            double toward = Math.Atan2(goal.Y - on.Y, goal.X - on.X);
+            foreach (double turn in Alongside)
             {
-                float left = GuardSpeed * delta; var was = _chase[id];
-                while (left > 0 && way.Count > 0) { var next = Main.V(way[0]); var leg = next - _chase[id]; leg.Y = 0; float n = leg.Length(); if (n <= left) { _chase[id] = next; way.RemoveAt(0); left -= n; } else { _chase[id] += leg / n * left; left = 0; } }
-                if ((_chase[id] - was) is var gone && gone.LengthSquared() > 1e-6f) to = gone;
+                double c = Math.Cos(toward + turn), n = Math.Sin(toward + turn); if (!Free(on, new(on.X + c * (step + 0.4), on.Y + n * (step + 0.4)))) continue;
+                to = new Vector3((float)c, 0, (float)-n); _chase[id] += to * (float)step; break;
             }
-            else _chase[id] += to / Mathf.Max(far, 0.01f) * Mathf.Min(GuardSpeed * delta, far);
             _unseen.Add(id);
             _others.Add(new(id, Sim.Look.Guard, Job.Guard, _chase[id] with { Y = 0.02f }, Mathf.Atan2(-to.Z, to.X), Clip.Run, (float)(_time * GuardSpeed / Crowd.RunStride % 1)));
         }
@@ -488,7 +492,7 @@ public partial class RealmMain
                     await Frames(1); fought |= _fray!.Foes.Count > 0; if (n >= 3 && !seen && _fray.Foes.Count > 0) { seen = true; await Snap("09-a-fight"); }
                     if (_fray.Foes.OrderBy(q => Map.Distance(q.At, MyPoint)).FirstOrDefault() is { } q0) Strike(Math.Atan2(q0.At.Y - MyPoint.Y, q0.At.X - MyPoint.X));
                 }
-                Check(fought, "trolls fight when somebody comes at them"); Check(_self.Trophies > fell || _downFor >= 0 || _fray!.Foes.Count == 0, _self.Trophies > fell ? $"one goes down, health {_self.Health}" : _downFor >= 0 ? "the player is struck down" : "the troll has had enough and goes");
+                Check(fought && !Deep(MyPoint), $"trolls fight when somebody comes at them, on {_realm.Land.KindAt(MyPoint)}"); Check(_self.Trophies > fell || _downFor >= 0 || _fray!.Foes.Count == 0, _self.Trophies > fell ? $"one goes down, health {_self.Health}" : _downFor >= 0 ? "the player is struck down" : "the troll has had enough and goes");
                 // And with nothing in hand, until they are beaten.
                 TakeUp(Arm.None);
                 for (int n = 0; n < 200 && _downFor < 0; n++)
@@ -498,12 +502,30 @@ public partial class RealmMain
                 }
                 Check(_downFor >= 0, "and they can be beaten"); if (_downFor >= 0) { for (int n = 0; n < 90 && _downFor >= 0; n++) await Frames(1); Check(_self.Health == Combat.WakesWith && _realm.PlaceAt(MyPoint) != null, $"and comes round in {_realm.PlaceAt(MyPoint)?.Name}"); await Snap("10-come-round"); }
             }
+            // A starving troll among the houses at midday, and then two: some of those about come to help, and some get away.
+            var fierce = _realm.Clans.SelectMany(x => x.Members).Where(i => _realm.Souls[i].Calling == Job.Warrior && !_downed.Contains(i)).Take(2).ToList();
+            if (fierce.Count == 2)
+            {
+                do Hour(); while (_frame.Hour != 11); _self!.Restore(100); TakeUp(Arm.Axe); var abroad = new List<Point>(); for (int i = 0; i < _frame.Count; i++) if (_realm.Souls[_frame.Walkers[i].Id] is { Clan: < 0 } p && p.Grown(_realm.Day) && _frames.Where(p.Id, Part, _frame) is { Indoors: false } w && _realm.PlaceAt(w.At) != null) abroad.Add(w.At);
+                To(abroad.OrderByDescending(q => abroad.Count(o => Map.Distance(o, q) < 20)).First()); await Frames(3); var me = MyPoint; foreach (var x in _realm.Clans) x.Food = 0; _fray!.Join(fierce[0], new(me.X + 6, me.Y), 0);
+                int came = 0, ran = 0, mostCame = 0, hurt = _hurt.Count; bool shot = false; var ever = new HashSet<int>();
+                for (int n = 0; n < 260 && _downFor < 0 && _fray.Foes.Count > 0; n++)
+                {
+                    if (n == 60) _fray.Join(fierce[1], new(me.X + 5, me.Y + 5), 0);
+                    await Frames(1); foreach (var a in _fray.Allies) if (ever.Add(a.Id)) { if (a.Stands) came++; else ran++; } mostCame = Math.Max(mostCame, _fray.Allies.Count(a => a.Stands));
+                    if (!shot && _fray.Allies.Any(a => a.Doing == AllyDoing.Swinging)) { shot = true; await Snap("11-side-by-side"); }
+                    if (n % 3 == 0 && _fray.Foes.OrderBy(q => Map.Distance(q.At, MyPoint)).FirstOrDefault() is { } q1) Strike(Math.Atan2(q1.At.Y - MyPoint.Y, q1.At.X - MyPoint.X));
+                }
+                await Snap("12-after"); Check(came > 0, $"{came} come to help, {ran} run, {_hurt.Count - hurt} struck down, {_fray.Foes.Count} trolls left, health {_self.Health}"); if (_downFor >= 0) for (int n = 0; n < 90 && _downFor >= 0; n++) await Frames(1); EndFray();
+            }
             // A guard on the far side of a house comes round it, not through it.
-            var wall = _frame.Homes.OrderBy(h => Map.Distance(h.Place.At, MyPoint)).First(); var centre = _realm.Houses.First(h => h.Pitch.Place.At == wall.Place.At).Pitch;
-            To(centre.On(0, 9)); var behind = centre.On(0, -14); int runner = _realm.Souls.First(p => p.Alive && p.Clan < 0).Id; _self!.Restore(100);
-            _chase.Clear(); _chase[runner] = Main.V(Clear(behind) ?? behind); int through = 0; bool caught = false; double nearest = 99;
-            for (int n = 0; n < 160 && !caught; n++) { await Frames(1); if (!_chase.TryGetValue(runner, out var g)) { caught = true; break; } var q = new Point(g.X, -g.Z); if (centre.Covers(q, -0.4)) through++; nearest = Math.Min(nearest, Map.Distance(q, MyPoint)); }
-            Check(through == 0 && (caught || nearest < 4), $"a guard runs round a house: {through} steps inside it, {(caught ? "caught" : $"{nearest:0.0} m off")}");
+            int runner = _realm.Souls.First(p => p.Alive && p.Clan < 0).Id, houses = 0, through = 0, caught = 0; var stood = MyPoint;
+            foreach (var h in _realm.Houses.Where(h => h.Complete).OrderBy(h => Map.Distance(h.Pitch.Place.At, stood)).Take(5))
+            {
+                var pitch = h.Pitch; houses++; To(pitch.On(0, 9)); _self!.Restore(100); await Frames(2); _chase.Clear(); _chase[runner] = Main.V(Clear(pitch.On(0, -14)) ?? pitch.On(0, -14)); var was = new Point(_chase[runner].X, -_chase[runner].Z);
+                for (int n = 0; n < 160; n++) { await Frames(1); if (!_chase.TryGetValue(runner, out var g)) { caught++; break; } var q = new Point(g.X, -g.Z); if (!Free(was, q)) through++; was = q; }
+            }
+            Check(through == 0 && caught >= houses - 1, $"a guard runs round {houses} houses: {through} steps through a wall, catches the player at {caught}");
             Walk(false); Check(!_afoot, "and back up to the view from above"); Check(_realm.CountCoins() == _realm.CoinsBrought, "no coin made or lost");
         }
         catch (Exception e) { GD.PrintErr(e); bad++; }

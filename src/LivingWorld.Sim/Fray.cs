@@ -91,6 +91,8 @@ public sealed class Foe
     /// <summary>Seconds it has been unable to get any nearer, and seconds for which it will leave its quarry alone.</summary>
     public double Stuck, Wary;
     public bool Hurt => Health < Combat.Limps;
+    /// <summary>Who it is after: one of those who stand with the person, by number, or -1 for the person.</summary>
+    public int Against = -1;
 
     /// <summary>
     /// The soonest its club could land on someone who stays at a spot, in seconds from now. Whoever means to strike
@@ -110,6 +112,23 @@ public sealed class Foe
             _ => walk + lands,
         };
     }
+}
+
+public enum AllyDoing { Coming, Swinging, Resting, Reeling, Running, Leaving }
+
+/// <summary>Somebody who has come to stand beside the person, or who is only getting out of the way.</summary>
+public sealed class Ally
+{
+    public int Id;
+    public Point At, Home;
+    public double Facing, Clock, Walked, Stuck, Toward;
+    public int Health = 100;
+    public Arm Arm;
+    /// <summary>What share of a weapon's harm they do with it, and the breath they need between blows, in seconds.</summary>
+    public double Skill = 1, Rests = 0.9;
+    public AllyDoing Doing;
+    public bool Landed;
+    public bool Stands => Doing is not (AllyDoing.Running or AllyDoing.Leaving);
 }
 
 public enum FrayNews
@@ -132,9 +151,15 @@ public enum FrayNews
     Dodged,
     /// <summary>The person is struck down.</summary>
     StruckDown,
+    /// <summary>A club lands on somebody who stands with the person. Foe is the troll, and By is who was hit.</summary>
+    AllyStruck,
+    /// <summary>They are struck down, and no longer among the allies.</summary>
+    AllyDown,
+    /// <summary>They have gone back to what they were at.</summary>
+    AllyLeft,
 }
 
-public readonly record struct FrayEvent(FrayNews What, int Foe, int Harm, Point At, double Facing);
+public readonly record struct FrayEvent(FrayNews What, int Foe, int Harm, Point At, double Facing, int By = -1);
 
 /// <summary>
 /// One person on foot and the trolls who have come for them, a moment at a time. It knows nothing of how it is
@@ -143,6 +168,7 @@ public readonly record struct FrayEvent(FrayNews What, int Foe, int Harm, Point 
 public sealed class Fray
 {
     public readonly List<Foe> Foes = new();
+    public readonly List<Ally> Allies = new();
     readonly Settler _who;
     readonly List<FrayEvent> _news = new();
     /// <summary>Trolls that went back to their band hurt. They are no better when they come again.</summary>
@@ -194,7 +220,7 @@ public sealed class Fray
     int AtThem()
     {
         int n = 0;
-        foreach (var f in Foes) if (f.Doing != FoeDoing.Leaving) n++;
+        foreach (var f in Foes) if (f.Doing != FoeDoing.Leaving && f.Against < 0) n++;
         return n;
     }
 
@@ -247,9 +273,113 @@ public sealed class Fray
         return _news;
     }
 
-    void Carry(double seconds, Point at, double facing, bool guarding, bool inReach, Func<Point, Point, bool>? clear)
+    /// <summary>A blow lands on a troll, from the person or from somebody beside them.</summary>
+    void Lands(Foe f, Weapon with, int harm, int by)
     {
-        bool alive = _who.Health > 0;
+        f.Health -= harm;
+        f.Stuck = 0; f.Wary = 0;
+        if (f.Health <= 0)
+        {
+            Foes.Remove(f);
+            _news.Add(new(FrayNews.FoeKilled, f.Id, harm, f.At, f.Facing, by));
+        }
+        else if (with.Fells)
+        {
+            f.Doing = FoeDoing.Down; f.Clock = 0;
+            _news.Add(new(FrayNews.FoeFelled, f.Id, harm, f.At, f.Facing, by));
+        }
+        else
+        {
+            // A troll already on its back stays there for as long as it had left, one in mid-swing swings
+            // on unless the blow is heavy enough to stop it, and one on its way back to the band turns
+            // round only if there is room for another at the person.
+            bool turns = f.Doing != FoeDoing.Leaving || AtThem() < Combat.AtOnce;
+            if (turns && f.Doing != FoeDoing.Down && (f.Doing != FoeDoing.Swinging || with.Breaks))
+            {
+                // A blow never brings the next club sooner. A troll struck while it gets its breath reels
+                // and then has the rest of its breath still to get, and one struck while it reels goes on
+                // reeling for whichever is longer.
+                double owed = f.Doing == FoeDoing.Resting ? Combat.TrollRests - f.Clock : f.Doing == FoeDoing.Reeling ? f.Lasts - f.Clock - with.Reel : 0;
+                f.Doing = FoeDoing.Reeling; f.Clock = 0; f.Lasts = with.Reel + Math.Max(0, owed);
+            }
+            _news.Add(new(FrayNews.FoeStruck, f.Id, harm, f.At, f.Facing, by));
+        }
+    }
+
+    /// <summary>Metres a second for somebody hurrying to help or away, and how near each other people will stand.</summary>
+    const double Hurries = 4.4, Elbows = 0.9, Clear = 20;
+
+    /// <summary>Somebody beside the person, a moment further on: they go for the nearest troll, strike, get their breath, or run.</summary>
+    void Carry(Ally a, double seconds, Point person, Func<Point, Point, bool>? clear)
+    {
+        a.Clock += seconds; Foe? foe = null; double gap = double.MaxValue; var with = Combat.Of(a.Arm);
+        foreach (var f in Foes) if (f.Doing != FoeDoing.Leaving && Map.Distance(f.At, a.At) is var d && d < gap) { foe = f; gap = d; }
+        switch (a.Doing)
+        {
+            case AllyDoing.Coming:
+                if (foe == null || a.Stuck > Combat.GivesUpAfter) { a.Doing = AllyDoing.Leaving; a.Clock = 0; break; }
+                double toFoe = Math.Atan2(foe.At.Y - a.At.Y, foe.At.X - a.At.X); a.Facing += Turn(a.Facing, toFoe) * Math.Min(1, seconds * 10);
+                if (gap <= with.Reach * 0.9 && (clear == null || clear(a.At, foe.At))) { a.Doing = AllyDoing.Swinging; a.Clock = 0; a.Landed = false; a.Toward = a.Facing = toFoe; a.Stuck = 0; break; }
+                a.Stuck = Goes(a, foe.At, Math.Min(Hurries * seconds, Math.Max(0, gap - with.Reach * 0.85)), clear) ? 0 : a.Stuck + seconds; break;
+            case AllyDoing.Swinging:
+                if (!a.Landed && a.Clock >= with.Seconds * with.LandsAt)
+                {
+                    a.Landed = true;
+                    if (foe != null && gap <= with.Reach && Math.Abs(Turn(a.Toward, Math.Atan2(foe.At.Y - a.At.Y, foe.At.X - a.At.X))) <= Combat.StrikeArc && (clear == null || clear(a.At, foe.At))) Lands(foe, with, Math.Max(1, (int)Math.Round(with.Harm * a.Skill)), a.Id);
+                }
+                if (a.Clock >= with.Seconds) { a.Doing = AllyDoing.Resting; a.Clock = 0; }
+                break;
+            case AllyDoing.Resting:
+                if (foe != null) a.Facing += Turn(a.Facing, Math.Atan2(foe.At.Y - a.At.Y, foe.At.X - a.At.X)) * Math.Min(1, seconds * 6);
+                if (a.Clock >= a.Rests) { a.Doing = AllyDoing.Coming; a.Clock = 0; } break;
+            case AllyDoing.Reeling: if (a.Clock >= Combat.Winded) { a.Doing = AllyDoing.Coming; a.Clock = 0; } break;
+            case AllyDoing.Running:
+                if (foe == null || gap > Clear) { a.Doing = AllyDoing.Leaving; a.Clock = 0; break; }
+                // Away from the troll, and round whatever is in the way.
+                double away = Math.Atan2(a.At.Y - foe.At.Y, a.At.X - foe.At.X);
+                foreach (double turn in Swerves) if (Goes(a, new Point(a.At.X + 10 * Math.Cos(away + turn), a.At.Y + 10 * Math.Sin(away + turn)), Hurries * seconds, clear)) break;
+                break;
+            case AllyDoing.Leaving:
+                Goes(a, a.Home, Math.Min(Hurries * 0.6 * seconds, Map.Distance(a.At, a.Home)), null);
+                if (Map.Distance(a.At, a.Home) < 0.6 || a.Clock > Combat.CatchesUpIn) { Allies.Remove(a); _news.Add(new(FrayNews.AllyLeft, -1, 0, a.At, a.Facing, a.Id)); }
+                break;
+        }
+        if (a.Doing is not (AllyDoing.Coming or AllyDoing.Resting)) return;
+        foreach (var o in Allies) if (o != a) Room(o.At);
+        Room(person);
+        void Room(Point p) { double dx = a.At.X - p.X, dy = a.At.Y - p.Y, d = Math.Sqrt(dx * dx + dy * dy); if (d >= Elbows || d < 0.01) return; double by = (Elbows - d) * Math.Min(1, seconds * 6); var to = new Point(a.At.X + dx / d * by, a.At.Y + dy / d * by); if (Passes(clear, a.At, to)) a.At = to; }
+    }
+    static readonly double[] Swerves = { 0, 0.6, -0.6, 1.2, -1.2, 1.7, -1.7 };
+    static bool Goes(Ally a, Point to, double step, Func<Point, Point, bool>? clear)
+    {
+        double dx = to.X - a.At.X, dy = to.Y - a.At.Y, d = Math.Sqrt(dx * dx + dy * dy); if (d < 0.001 || step <= 0) return true;
+        var next = new Point(a.At.X + dx / d * step, a.At.Y + dy / d * step); if (!Passes(clear, a.At, next)) return false;
+        a.Facing += Turn(a.Facing, Math.Atan2(dy, dx)) * Math.Min(1, TurnsIn); a.At = next; a.Walked += step; return true;
+    }
+    /// <summary>The share of a turn made in one moment by somebody on the move.</summary>
+    const double TurnsIn = 10 * Moment;
+
+    /// <summary>Somebody comes to stand with the person, or runs from the trolls if <paramref name="runs"/>.</summary>
+    public Ally? Stand(int id, Point at, double facing, Arm arm, double skill, double rests, bool runs)
+    {
+        if (Side(id) != null) return null; var a = new Ally { Id = id, At = at, Home = at, Facing = facing, Arm = arm, Skill = skill, Rests = rests, Doing = runs ? AllyDoing.Running : AllyDoing.Coming }; Allies.Add(a); return a;
+    }
+    public Ally? Side(int id) { foreach (var a in Allies) if (a.Id == id) return a; return null; }
+
+    /// <summary>Whom a troll goes for: whoever is nearest, and it does not change its mind over a step or two.</summary>
+    void Choose(Foe f, Point at, bool person)
+    {
+        if (Allies.Count == 0) { f.Against = -1; return; }
+        int best = -2; double least = double.MaxValue;
+        if (person && (f.Against < 0 || AtThem() < Combat.AtOnce)) { best = -1; least = Map.Distance(f.At, at) - (f.Against < 0 ? 1 : 0); }
+        foreach (var a in Allies) { if (!a.Stands && Map.Distance(f.At, a.At) > 4) continue; double d = Map.Distance(f.At, a.At) - (f.Against == a.Id ? 1 : 0); if (d < least) { best = a.Id; least = d; } }
+        f.Against = Math.Max(best, -1);
+    }
+
+    void Carry(double seconds, Point person, double facing, bool guarding, bool inReach, Func<Point, Point, bool>? clear)
+    {
+        bool awake = _who.Health > 0, reached = inReach; var at = person;
+        bool alive = awake;
         _winded = Math.Max(0, _winded - seconds);
         if (!alive) _swing = -1;
 
@@ -275,45 +405,23 @@ public sealed class Fray
                 if (best == null) _news.Add(new(FrayNews.Swished, -1, 0, at, _toward));
                 else
                 {
-                    best.Health -= _with.Harm;
-                    best.Stuck = 0; best.Wary = 0;
-                    if (best.Health <= 0)
-                    {
-                        Foes.Remove(best);
-                        _news.Add(new(FrayNews.FoeKilled, best.Id, _with.Harm, best.At, best.Facing));
-                    }
-                    else if (_with.Fells)
-                    {
-                        best.Doing = FoeDoing.Down; best.Clock = 0;
-                        _news.Add(new(FrayNews.FoeFelled, best.Id, _with.Harm, best.At, best.Facing));
-                    }
-                    else
-                    {
-                        // A troll already on its back stays there for as long as it had left, one in mid-swing swings
-                        // on unless the blow is heavy enough to stop it, and one on its way back to the band turns
-                        // round only if there is room for another at the person.
-                        bool turns = best.Doing != FoeDoing.Leaving || AtThem() < Combat.AtOnce;
-                        if (turns && best.Doing != FoeDoing.Down && (best.Doing != FoeDoing.Swinging || _with.Breaks))
-                        {
-                            // A blow never brings the next club sooner. A troll struck while it gets its breath reels
-                            // and then has the rest of its breath still to get, and one struck while it reels goes on
-                            // reeling for whichever is longer.
-                            double owed = best.Doing == FoeDoing.Resting ? Combat.TrollRests - best.Clock : best.Doing == FoeDoing.Reeling ? best.Lasts - best.Clock - _with.Reel : 0;
-                            best.Doing = FoeDoing.Reeling; best.Clock = 0; best.Lasts = _with.Reel + Math.Max(0, owed);
-                        }
-                        _news.Add(new(FrayNews.FoeStruck, best.Id, _with.Harm, best.At, best.Facing));
-                    }
+                    Lands(best, _with, _with.Harm, -1);
                 }
             }
             if (_swing >= _with.Seconds) _swing = -1;
         }
         bool shield = guarding && _swing < 0 && alive;
+        for (int i = Allies.Count - 1; i >= 0; i--) Carry(Allies[i], seconds, at, clear);
 
         for (int i = Foes.Count - 1; i >= 0; i--)
         {
             var f = Foes[i];
             f.Clock += seconds;
             f.Wary = Math.Max(0, f.Wary - seconds);
+            // Who it has to do with just now: the person, or somebody beside them.
+            if (f.Doing == FoeDoing.Coming) Choose(f, person, awake && reached);
+            var ally = f.Against < 0 ? null : Side(f.Against); if (ally == null) f.Against = -1;
+            at = ally?.At ?? person; alive = ally != null || awake; inReach = ally != null || reached;
             double gap = Map.Distance(f.At, at), toPerson = Math.Atan2(at.Y - f.At.Y, at.X - f.At.X);
             switch (f.Doing)
             {
@@ -348,6 +456,12 @@ public sealed class Fray
                         // Whoever has stepped out of reach, out of the arc or behind a wall since it was aimed is missed.
                         bool lands = alive && inReach && gap <= Combat.TrollReach && Math.Abs(Turn(f.Facing, toPerson)) <= Combat.TrollArc && (clear == null || clear(f.At, at));
                         if (!lands) _news.Add(new(FrayNews.Dodged, f.Id, 0, f.At, f.Facing));
+                        else if (ally != null)
+                        {
+                            bool caught = Combat.Of(ally.Arm).Guards && ally.Doing is AllyDoing.Coming or AllyDoing.Resting && Math.Abs(Turn(ally.Facing, toPerson + Math.PI)) <= Combat.ShieldArc; int harm = caught ? (int)Math.Ceiling(Combat.TrollHarm * Combat.ShieldLets) : Combat.TrollHarm;
+                            ally.Health -= harm; if (!caught && ally.Stands) { ally.Doing = AllyDoing.Reeling; ally.Clock = 0; }
+                            if (ally.Health > 0) _news.Add(new(FrayNews.AllyStruck, f.Id, harm, ally.At, ally.Facing, ally.Id)); else { Allies.Remove(ally); _news.Add(new(FrayNews.AllyDown, f.Id, harm, ally.At, ally.Facing, ally.Id)); }
+                        }
                         else
                         {
                             // A shield covers the front: it has to be turned toward the blow.
@@ -358,7 +472,7 @@ public sealed class Fray
                             _news.Add(new(caught ? FrayNews.Guarded : FrayNews.Struck, f.Id, harm, f.At, f.Facing));
                             if (_who.Health <= 0)
                             {
-                                alive = false;
+                                alive = awake = false;
                                 _news.Add(new(FrayNews.StruckDown, f.Id, harm, at, facing));
                             }
                         }
@@ -380,7 +494,7 @@ public sealed class Fray
                     break;
             }
         }
-        if (!alive && Foes.Count > 0) Break();
+        if (!awake && Foes.Count > 0) Break();
 
         // Trolls do not stand inside one another, and are not shouldered through a wall.
         for (int i = 0; i < Foes.Count; i++)

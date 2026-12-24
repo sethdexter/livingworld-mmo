@@ -21,7 +21,11 @@ public sealed class Clan
 public sealed class Lair { public Point At; public readonly List<int> Members = new(); public int Since; internal double Took; }
 
 /// <summary>A fight on a given day and hour: where, who was in it and who fell.</summary>
-public sealed record Fight(int Day, int Hour, Point At, double Facing, int Clan, int Place, IReadOnlyList<int> Trolls, IReadOnlyList<int> Defenders, IReadOnlyList<int> Fallen, bool TrollsWon);
+public sealed record Fight(int Day, int Hour, Point At, double Facing, int Clan, int Place, IReadOnlyList<int> Trolls, IReadOnlyList<int> Defenders, IReadOnlyList<int> Fallen)
+{
+    /// <summary>Who had the better of it. A raid knows only when its hour is over.</summary>
+    public bool TrollsWon { get; internal set; }
+}
 
 /// <summary>
 /// The trolls of the wider land. They hunt and forage, and are no trouble as long as that feeds them. When there are too many
@@ -208,22 +212,72 @@ public sealed partial class Realm
     {
         clan.StruckDay = Day; Tread.Walk(path, 0.06f); var band = fighters.Take(60).ToList();
         var defence = TurnOut(s, 1, 0.3 + 0.55 * s.Dread + (s.Has("watchtower") ? 0.15 : 0)); int hour = (int)Math.Clamp(8 + metres / Map.WarbandMetresPerHour + 1, 15, 19);
-        var from = TownPlan.Along(path, Math.Max(0, metres - s.Streets.Reach - 25)); bool won = Clash(clan, s, band, defence, from, hour, WallHelps(s), out int fell, path);
-        double carried = 0; int burnt = 0;
+        var from = TownPlan.Along(path, Math.Max(0, metres - s.Streets.Reach - 25)); var fallen = new List<int>();
+        var fight = new Fight(Day, hour, from, Math.Atan2(from.Y - s.Centre.Y, from.X - s.Centre.X), clan.Id, s.Id, band.ToArray(), defence.Select(p => p.Id).ToArray(), fallen);
+        Fights.Add(fight); _warpath[clan.Id] = (Day, path); _strikes.Add(new Strike(clan, s, fight, fallen));
+    }
+
+    /// <summary>A raid under way. The band sets out in the morning, the sides meet at their hour, and what is carried off is settled when that hour is over, so whoever takes a hand in it changes how it ends.</summary>
+    sealed record Strike(Clan Clan, Settlement Place, Fight Fight, List<int> Fallen)
+    {
+        public bool Met, Over, Won;
+        /// <summary>The trolls still on their feet, and how few of them there can be before the rest run.</summary>
+        public List<int> Standing = new(); public int Breaks;
+        /// <summary>Who is carrying the haul home, and whose it was.</summary>
+        public List<int> Carriers = new(); public readonly List<(int Family, float Grain, float Beasts, long Coins)> Haul = new();
+    }
+    readonly List<Strike> _strikes = new();
+
+    /// <summary>Settles what today's raids have come to by the start of an hour.</summary>
+    public void StrikesBy(int hour)
+    {
+        foreach (var x in _strikes)
+        {
+            if (!x.Met && x.Fight.Hour <= hour) Close(x);
+            if (x.Met && !x.Over && x.Fight.Hour < hour) CarryOff(x);
+        }
+    }
+    void EndStrikes() { StrikesBy(int.MaxValue); _strikes.Clear(); }
+
+    void Close(Strike x)
+    {
+        x.Met = true; var trolls = x.Fight.Trolls.Select(i => Souls[i]).Where(p => p.Alive).ToList(); var town = x.Fight.Defenders.Select(i => Souls[i]).Where(p => p.Alive).ToList();
+        x.Breaks = x.Fight.Trolls.Count * 2 / 3; x.Won = Blows(trolls, town, WallHelps(x.Place), x.Fallen, x.Breaks); x.Standing = trolls.Select(p => p.Id).ToList(); Bury(x.Fallen, x.Fight.Day);
+    }
+
+    void CarryOff(Strike x)
+    {
+        x.Over = true; var (clan, s, fight) = (x.Clan, x.Place, x.Fight); bool won = fight.TrollsWon = x.Won && x.Standing.Count(i => Souls[i].Alive) > x.Breaks;
+        int slain = fight.Trolls.Count(i => _downed.Contains(i) && !x.Fallen.Contains(i)), fell = x.Fallen.Count + slain; double carried = 0; int burnt = 0;
         if (won)
         {
-            double carry = band.Count(i => Souls[i].Alive) * 45;
-            foreach (int i in s.Families.OrderBy(i => Own(i, Day, 8)))
+            x.Carriers = fight.Trolls.Where(i => Souls[i].Alive).ToList(); double carry = x.Carriers.Count * 45;
+            foreach (int i in s.Families.OrderBy(i => Own(i, fight.Day, 8)))
             {
                 var f = Families[i]; if (f.Gone || carried >= carry) continue; float n = (float)Math.Min(f.Stock[0] * 0.5, (carry - carried) / Callings.Feeds[0]); f.Stock[0] -= n; carried += n * Callings.Feeds[0];
-                float b = f.Stock[(int)Ware.Beast] * 0.5f; f.Stock[(int)Ware.Beast] -= b; carried += b * 30; long c = Math.Max(0, f.Coins) / 6; f.Coins -= c; clan.Coins += c;
+                float b = f.Stock[(int)Ware.Beast] * 0.5f; f.Stock[(int)Ware.Beast] -= b; carried += b * 30; long c = Math.Max(0, f.Coins) / 6; f.Coins -= c; clan.Coins += c; x.Haul.Add((i, n, b, c));
             }
-            clan.Food += carried; if (Season is 1 or 2) foreach (var x in Fields.Where(x => x.Family >= 0 && Families[x.Family].Place == s.Id && x.Reaped < 1 && Own((int)x.At.X, Day, 9) < 0.25)) { x.Tended = 0; x.Sown *= 0.4; burnt++; }
+            clan.Food += carried; if (Season is 1 or 2) foreach (var y in Fields.Where(y => y.Family >= 0 && Families[y.Family].Place == s.Id && y.Reaped < 1 && Own((int)y.At.X, fight.Day, 9) < 0.25)) { y.Tended = 0; y.Sown *= 0.4; burnt++; }
         }
         clan.Wary[s.Id] = Math.Min(1, clan.Wary.GetValueOrDefault(s.Id) + (won ? 0.15 : 0.7)); Alarm(s, won ? 0.6 : 0.4);
         foreach (var o in Places) if (o != s && o.Living && Map.Distance(o.Centre, s.Centre) < 7000) Alarm(o, 0.12);
-        Tell("raid", $"{band.Count} trolls fall on {s.Name}. {defence.Count} stand against them. {(won ? $"The trolls carry off what they can{(burnt > 0 ? " and burn the fields" : "")}." : "They are driven off.")} {fell} lie dead.", hour + 1);
+        Tell("raid", $"{fight.Trolls.Count} trolls fall on {s.Name}. {fight.Defenders.Count} stand against them. {(won ? $"The trolls carry off what they can{(burnt > 0 ? " and burn the fields" : "")}." : "They are driven off.")} {fell} lie dead.", fight.Hour + 1, fight.Day);
         if (won && s.People < 25 && s.Market.Seat != s.Id && _rng.Chance(0.5)) { var refuge = Places[s.Market.Seat]; if (refuge.Living) { foreach (int i in s.Families.ToArray()) if (Families[i] is { Gone: false, Trip: null } f) Move(f, s, refuge); Tell("leaving", $"The people of {s.Name} take what is left and flee to {refuge.Name}."); } }
+    }
+
+    /// <summary>A troll dies on its way home from a raid, and what it was carrying goes back to those it was taken from.</summary>
+    void Drops(int troll)
+    {
+        foreach (var x in _strikes)
+        {
+            if (!x.Carriers.Contains(troll)) continue; double part = 1.0 / x.Carriers.Count; x.Carriers.Remove(troll);
+            for (int i = 0; i < x.Haul.Count; i++)
+            {
+                var (id, grain, beasts, coins) = x.Haul[i]; float g = (float)(grain * part), b = (float)(beasts * part); long c = Math.Min((long)(coins * part), x.Clan.Coins); x.Haul[i] = (id, grain - g, beasts - b, coins - c);
+                var f = Families[id]; x.Clan.Food = Math.Max(0, x.Clan.Food - g * Callings.Feeds[0] - b * 30); x.Clan.Coins -= c;
+                if (f.Gone) { x.Place.Treasury += c; continue; } f.Stock[0] += g; f.Stock[(int)Ware.Beast] += b; f.Coins += c;
+            }
+        }
     }
 
     // ---- those who stand against them ----
@@ -240,18 +294,23 @@ public sealed partial class Realm
     /// <summary>They fight until one side has lost a third. True if the trolls have the better of it.</summary>
     bool Clash(Clan clan, Settlement s, List<int> band, List<Soul> folk, Point at, int hour, double helps, out int dead, List<Point>? path = null)
     {
-        var trolls = band.Select(i => Souls[i]).ToList(); var town = folk.ToList(); var fallen = new List<int>(); double luck = 0.75 + 0.5 * _rng.Unit();
-        int breaks = trolls.Count * 2 / 3, yields = town.Count * 2 / 3;
+        var fallen = new List<int>(); bool won = Blows(band.Select(i => Souls[i]).ToList(), folk.ToList(), helps, fallen, band.Count * 2 / 3); dead = fallen.Count; var c = s.Centre;
+        Fights.Add(new Fight(Day, hour, at, Math.Atan2(at.Y - c.Y, at.X - c.X), clan.Id, s.Id, band.ToArray(), folk.Select(p => p.Id).ToArray(), fallen) { TrollsWon = won }); _warpath[clan.Id] = (Day, path);
+        Bury(fallen, Day); return won;
+    }
+    void Bury(List<int> fallen, int day) { foreach (int i in fallen) { var p = Souls[i]; p.FellDay = day; if (p.Clan >= 0) TrollDies(p); else if (p.Alive) { Killed++; Die(p, "fighting trolls"); } } }
+
+    /// <summary>The blows themselves. Whoever is left in the two lists at the end is still on their feet.</summary>
+    /// <param name="breaks">With no more trolls than this standing, the rest run.</param>
+    bool Blows(List<Soul> trolls, List<Soul> town, double helps, List<int> fallen, int breaks)
+    {
+        double luck = 0.75 + 0.5 * _rng.Unit(); int yields = town.Count * 2 / 3;
         for (int round = 0; round < 40 && trolls.Count > breaks && town.Count > yields; round++)
         {
             double a = trolls.Sum(Strength) * luck * (0.8 + 0.4 * _rng.Unit()), d = town.Sum(Strength) * helps * (0.8 + 0.4 * _rng.Unit());
             Hits(town, a * 0.07); Hits(trolls, d * 0.055);
         }
-        bool won = trolls.Count > breaks; dead = fallen.Count;
-        var c = s.Centre; double facing = Math.Atan2(at.Y - c.Y, at.X - c.X);
-        Fights.Add(new Fight(Day, hour, at, facing, clan.Id, s.Id, band.ToArray(), folk.Select(p => p.Id).ToArray(), fallen, won)); _warpath[clan.Id] = (Day, path);
-        foreach (int i in fallen) { var p = Souls[i]; p.FellDay = Day; if (p.Clan >= 0) TrollDies(p); else if (p.Alive) { Killed++; Die(p, "fighting trolls"); } }
-        return won;
+        return trolls.Count > breaks;
 
         void Hits(List<Soul> side, double many)
         {
@@ -266,7 +325,7 @@ public sealed partial class Realm
     void MarchOut(Settlement s)
     {
         if (s.Dread < 0.45 || s.Market.Seat != s.Id || !_rng.Chance(0.12)) return;
-        var clan = Clans.Where(c => c.Living && Map.Distance(c.Camp, s.Centre) < 8000).OrderBy(c => Map.Distance(c.Camp, s.Centre)).FirstOrDefault(); if (clan == null) return;
+        var clan = Clans.Where(c => c.Living && Map.Distance(c.Camp, s.Centre) < 8000 && !_strikes.Exists(x => x.Clan == c)).OrderBy(c => Map.Distance(c.Camp, s.Centre)).FirstOrDefault(); if (clan == null) return;
         double theirs = clan.Members.Where(Fit).Sum(i => Strength(Souls[i])), ours = Able(s).Sum(p => Strength(p) * (p.Calling == Job.Guard ? 0.8 : 0.4)); if (ours < theirs * 1.7) return;
         var party = TurnOut(s, 0.8, 0.45); if (party.Count < 8 || Over.Way(s.Centre, clan.Camp).Metres > Strikes) return;
         var home = clan.Members.Where(Fit).ToList(); bool lost = Clash(clan, s, home, party, clan.Camp, 15, 1, out int fell);

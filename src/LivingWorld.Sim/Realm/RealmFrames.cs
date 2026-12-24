@@ -69,6 +69,7 @@ public sealed class RealmFrames
             for (int i = 0; i < run; i++) { Realm.StepDay(); if (until?.Invoke(Realm) ?? false) break; }
             _beings.Clear(); if (_hour > 0) Dawn();
             for (int h = 0; h < _hour; h++) foreach (var b in _beings.Values) Hour(b, h, default, null);
+            if (_hour > 0) { Realm.StrikesBy(_hour - 1); foreach (var x in _fights) if (x.Hour < _hour) foreach (int i in x.Fallen) _beings.Remove(i); }
         }
         else for (int h = 0; h < hours; h++) Next();
         _diary.Clear(); if (days > 0) { _heard.Clear(); _bodies.Clear(); _news = Math.Max(0, Realm.Events.Count - 6); }
@@ -78,6 +79,7 @@ public sealed class RealmFrames
     {
         int following = Follow; _diary.Clear();
         if (_hour == 0) Dawn();
+        Realm.StrikesBy(_hour);
         var r = Realm; int day = r.Day - 1;
         var f = new Frame
         {

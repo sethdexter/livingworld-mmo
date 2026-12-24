@@ -54,7 +54,7 @@ public sealed partial class Realm
     }
 
     /// <summary>News goes round at some hour of the day, or when the thing has happened.</summary>
-    void Tell(string kind, string text, int hour = -1) => Events.Add(new WorldEvent(Day, hour >= 0 ? hour : 7 + Events.Count * 5 % 11, kind, text));
+    void Tell(string kind, string text, int hour = -1, int day = -1) => Events.Add(new WorldEvent(day >= 0 ? day : Day, hour >= 0 ? hour : 7 + Events.Count * 5 % 11, kind, text));
     static double Own(int a, int b, int c = 0) => World.Own(a, b, c);
     public Soul? Head(Family f) => f.Members.Count == 0 ? null : f.Members.Select(i => Souls[i]).OrderBy(p => p.BornDay).First();
     public string NameOf(Family f) => Head(f)?.Name.Split(' ')[^1] ?? "nobody";
@@ -186,6 +186,7 @@ public sealed partial class Realm
     /// <summary>One day, from before dawn to midnight.</summary>
     public void StepDay()
     {
+        EndStrikes();
         if (DayOfYear == 40) Neglect();
         if (DayOfYear == 0) { Weather = 0.72 + 0.56 * (_rng.Unit() + _rng.Unit()) / 2; foreach (var x in Fields) { if (Day > 0) Spend(x); x.Sown = x.Tended = x.Reaped = 0; } }
         foreach (var m in Markets) Array.Clear(m.Hands);

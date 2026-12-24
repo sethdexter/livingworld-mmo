@@ -127,6 +127,15 @@ public sealed partial class Realm
 
     // ---- what to live by ----
 
+    /// <summary>The word goes round that somebody has taken a trade up, or left it.</summary>
+    void Word(Soul p, Family f, Settlement s, Job job, int sign)
+    {
+        if (Callings.Of(job) is not { } c || job is Job.Farmer or Job.Merchant or Job.Grocer) return; var (_, away, plenty) = PlaceFor(s, f, c, Math.Max(1, s.Market.Hands[(int)job]));
+        double hand = (p.Skills.ContainsKey(job) ? p.SkillAt(job) : 0.62) * plenty * Tired(away, c.Loads); foreach (var (w, n) in c.Makes) s.Market.Coming[(int)w] += sign * n * hand;
+    }
+    /// <summary>The food there will be in a day once those who have just turned to making it are at work.</summary>
+    static double FoodSoon(Market m) { double all = m.FoodMade; for (int w = 1; w <= (int)Ware.Cheese; w++) if ((Ware)w is not (Ware.Flour or Ware.Bread)) all += m.Coming[w] * Callings.Feeds[w]; return all; }
+
     /// <summary>What somebody could expect a calling to bring them, in coins a day, as far as they can tell from the market they know.</summary>
     double Prospect(Soul p, Family f, Settlement s, Livelihood c)
     {
@@ -137,7 +146,7 @@ public sealed partial class Realm
         if (c.Job == Job.Merchant) return Rounds(s) / hands * (0.7 + 0.6 * p.Nature.Restless);
         if (c.Job == Job.Farmer)
         {
-            double sells = Math.Clamp((m.FoodWant * 1.35 - m.FoodMade + (p.Calling == Job.Farmer ? 7 : 0)) / 7, 0.03, 1), far = f.Fields.Count > 0 ? Map.Distance(f.Fields[0].At, s.Centre) : s.Lie.FarField;
+            double sells = Math.Clamp((m.FoodWant * 1.35 - FoodSoon(m) + (p.Calling == Job.Farmer ? 7 : 0)) / 7, 0.03, 1), far = f.Fields.Count > 0 ? Map.Distance(f.Fields[0].At, s.Centre) : s.Lie.FarField;
             // Whatever the market does, corn of their own is bread they need not buy, for the first of them who grows it.
             double grows = Math.Max(1, m.FieldsPer) * Croft.Yields * 0.8 * Callings.Feeds[0]; if (!f.Members.Exists(i => i != p.Id && Souls[i].Calling == Job.Farmer)) sells = Math.Max(sells, Math.Min(1, Eats(f) * World.DaysPerYear / grows));
             return Math.Max(1, m.FieldsPer) * Croft.Yields * 0.9 / World.DaysPerYear * Math.Min(1.1, skill + 0.15) * m.Price[0] * sells * Tired(far, 1) + 0.05 * m.DaysPay;       // and half the year for something else
@@ -147,9 +156,9 @@ public sealed partial class Realm
         foreach (var (w, n) in c.Takes) { take += n * m.Price[(int)w]; there = Math.Min(there, 0.25 + (m.Made[(int)w] + 0.1 * m.OnSale[(int)w]) / n); }
         foreach (var (w, n) in c.Makes)
         {
-            double out_ = n * hand, others = Math.Max(m.Made[(int)w] - (p.Calling == c.Job ? out_ : 0), (hands - 1) * n * plenty * 0.6), sells = (m.Want[(int)w] * 1.15 - others) / out_;
+            double out_ = n * hand, others = Math.Max(m.Made[(int)w] + m.Coming[(int)w] - (p.Calling == c.Job ? out_ : 0), (hands - 1) * n * plenty * 0.6), sells = (m.Want[(int)w] * 1.15 - others) / out_;
             if (Callings.Service(w)) sells = m.Want[(int)w] * 1.1 / hands / out_;
-            if (Callings.Food(w) && w is not Ware.Bread and not Ware.Flour) sells = Math.Max(sells, (m.FoodWant * 1.15 - m.FoodMade) / Callings.Feeds[(int)w] / out_ * 0.8);
+            if (Callings.Food(w) && w is not Ware.Bread and not Ware.Flour) sells = Math.Max(sells, (m.FoodWant * 1.15 - FoodSoon(m)) / Callings.Feeds[(int)w] / out_ * 0.8);
             make += out_ * m.Price[(int)w] * Math.Clamp(sells, 0, 1);
         }
         return Math.Max(0, make - take * hand * Math.Min(1, make / Math.Max(1, c.Makes.Sum(x => x.N * hand * m.Price[(int)x.W])))) * there;
@@ -171,14 +180,17 @@ public sealed partial class Realm
         }
         // A farmer in the middle of the year does not walk off the field.
         bool tied = p.Calling == Job.Farmer && f.Fields.Exists(x => x.Sown > 0 && x.Reaped < 1) || f.Trip?.Who == p.Id;
-        if (first != p.Calling && !tied && first != Job.None && (p.Calling == Job.None || Day - p.SinceDay > 25))
+        // One bad week is no reason to throw a trade over. It has to go on, and how long somebody bears it is their own affair: steady people bear more, and an empty purse or a hungry house bears nothing.
+        double better = best / Math.Max(now, 0.05 * s.Market.DaysPay) - 1; if (first == p.Calling || first == Job.None) p.Restive *= 0.6; else p.Restive += Math.Min(1.5, better);
+        double bears = p.Calling == Job.None ? 0 : (0.2 + 1.1 * p.Nature.Steady) * Math.Clamp(f.Coins / (15 * s.Market.DaysPay), 0.1, 1.3) * (1 - Math.Min(0.9, 2 * f.Hunger));
+        if (first != p.Calling && !tied && p.Restive >= bears && first != Job.None && (p.Calling == Job.None || Day - p.SinceDay > 25))
         {
             if (p.Calling != Job.None && Callings.Of(first)!.Capital > 0) Tell("trade", $"{p.Name} of {s.Name} gives up being {A(Callings.Of(p.Calling)!.Name)} and turns {Callings.Of(first)!.Name}.");
             else if (Callings.Of(first)!.Capital > 0) Tell("trade", $"{p.Name} sets up as {A(Callings.Of(first)!.Name)} in {s.Name}.");
-            s.Market.Hands[(int)p.Calling]--; p.Calling = first; p.SinceDay = Day; s.Market.Hands[(int)first]++;
+            Word(p, f, s, p.Calling, -1); s.Market.Hands[(int)p.Calling]--; p.Calling = first; p.SinceDay = Day; p.Restive = 0; s.Market.Hands[(int)first]++; Word(p, f, s, first, 1);
         }
         // Somebody who does better by the day than by any trade lives by the day.
-        else if (first == Job.None && p.Calling is not (Job.None or Job.Farmer) && p.Hire > now * 1.2 && !tied) { s.Market.Hands[(int)p.Calling]--; p.Calling = Job.None; p.SinceDay = Day; s.Market.Hands[(int)Job.None]++; }
+        else if (first == Job.None && p.Calling is not (Job.None or Job.Farmer) && p.Hire > now * 1.2 && !tied) { Word(p, f, s, p.Calling, -1); p.Restive = 0; s.Market.Hands[(int)p.Calling]--; p.Calling = Job.None; p.SinceDay = Day; s.Market.Hands[(int)Job.None]++; }
         p.Spare = simple != p.Calling ? simple : second;
         if (f.Home is { Complete: true } h && Day - p.SinceDay > 40 && Callings.Of(p.Calling)?.Bench != null && h.Design.Trade != p.Calling && !f.Members.Exists(i => Souls[i].Calling == h.Design.Trade)) h.Redraw(h.Design with { Trade = p.Calling });
     }

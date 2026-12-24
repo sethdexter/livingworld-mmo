@@ -16,6 +16,12 @@ public partial class RealmMain
     readonly List<(int Id, Vector3 At, float Facing, double Since, int Until)> _lying = new();
     readonly HashSet<int> _downed = new();
     readonly Dictionary<int, (Clip Clip, float Phase, Clip Was, float WasPhase, double Since, double Walked)> _shownFoe = new();
+    /// <summary>What those who have come to help look like, and those lying hurt until somebody carries them off.</summary>
+    readonly Dictionary<int, (Sim.Look Look, Job Job)> _besides = new();
+    readonly List<(int Id, Sim.Look Look, Job Job, Vector3 At, float Facing, double Since, int Until, bool Dead)> _hurt = new();
+    /// <summary>How far off people take notice of a fight, and how near a troll has to be before those who will not fight run from it.</summary>
+    const double Sees = 24, Flees = 9;
+    const int PeopleToATroll = 3;
     double _reel = -1, _downFor = -1, _nerveAt;
     int _restedTo = -1, _struckBy = -1;
     Moves _folkMoves = null!, _trollMoves = null!;
@@ -58,7 +64,7 @@ public partial class RealmMain
     }
 
     void Lay(int id, Point at, double facing) { _downed.Add(id); _shownFoe.Remove(id); _lying.Add((id, Main.V(at, 0.02f), (float)facing, _time, _frame.Day * 24 + _frame.Hour + LieHours)); }
-    void EndFray() { _fray?.Break(); _fray?.Foes.Clear(); _shownFoe.Clear(); _reel = -1; _guarding = _guardAsked = false; if (_posed) { _me.Rest(); _posed = false; } }
+    void EndFray() { _fray?.Break(); _fray?.Foes.Clear(); _fray?.Allies.Clear(); _besides.Clear(); _shownFoe.Clear(); _reel = -1; _guarding = _guardAsked = false; if (_posed) { _me.Rest(); _posed = false; } }
 
     /// <summary>Call every frame while on foot, before anyone is drawn.</summary>
     void Fraying(float delta)
@@ -67,13 +73,14 @@ public partial class RealmMain
         _folkMoves ??= Moves.Of("human"); _trollMoves ??= Moves.Of("troll"); _fray ??= new Fray(me);
         int hour = _frame.Day * 24 + _frame.Hour; if (_restedTo >= 0 && hour > _restedTo) { me.Rest(hour - _restedTo); Meet(); } _restedTo = hour;
         var at = MyPoint; bool awake = me.Health > 0 && _downFor < 0, within = _me.Feet.Y < OutOfReach; int folk = 0;
-        for (int i = 0; i < _crowd.SeenIds.Count; i++) if (_crowd.SeenAt[i].DistanceTo(_me.Feet) < Stands && _realm.Souls[_crowd.SeenIds[i]] is { Clan: < 0, Calling: Job.Guard }) folk++;
+        for (int i = 0; i < _crowd.SeenIds.Count; i++) if (_crowd.SeenAt[i].DistanceTo(_me.Feet) < Stands && _realm.Souls[_crowd.SeenIds[i]] is { Clan: < 0, Calling: Job.Guard } && _fray.Side(_crowd.SeenIds[i]) == null) folk++;
+        foreach (var a in _fray.Allies) if (a.Stands) folk++;
 
         foreach (var w in _crowd.Warriors)
         {
             if (_downed.Contains(w.Id)) continue;
             if (_fray.Find(w.Id) is { } known) { known.Home = w.At; if (w.Falls) { _fray.Foes.Remove(known); Lay(known.Id, known.At, known.Facing); } continue; }
-            double far = Map.Distance(w.At, at); if (!awake || !within || w.Falls || far > Combat.Notice) continue;
+            double far = Map.Distance(w.At, at); foreach (var a in _fray.Allies) if (a.Stands) far = Math.Min(far, Map.Distance(w.At, a.At)); if (!awake || !within || w.Falls || far > Combat.Notice) continue;
             int mates = _crowd.Warriors.Count(o => o.Id != w.Id && !o.Falls && !_downed.Contains(o.Id) && Map.Distance(o.At, w.At) < Stands); bool comes = far < Cornered;
             if (!comes) Ask(() => comes = _realm.ComesFor(w.Id, 1, mates, me, _arm, folk, w.At), wait: false);
             if (comes && _fray.Join(w.Id, w.At, w.Facing) && _page != "") ClosePage();
@@ -81,7 +88,7 @@ public partial class RealmMain
         // Each has its own point at which it has had enough.
         if (_time >= _nerveAt + 0.4 && _fray.Foes.Count > 0)
         {
-            _nerveAt = _time;
+            _nerveAt = _time; Gather(me, at);
             Ask(() =>
             {
                 foreach (var f in _fray.Foes) if (f.Doing == FoeDoing.Coming && _realm.LosesHeart(f.Id, f.Health / (double)Combat.TrollHealth, Math.Max(0, _fray.Foes.Count(o => o.Doing != FoeDoing.Leaving) - 1), me, _arm, folk, f.Home)) { f.Doing = FoeDoing.Leaving; f.Clock = 0; f.Wary = Combat.LeavesAlone; }
@@ -92,6 +99,13 @@ public partial class RealmMain
         foreach (var n in _fray.Step(delta, at, _me.Facing, _guarding, within, Free))
             switch (n.What)
             {
+                case FrayNews.FoeKilled when n.By >= 0:
+                    Lay(n.Foe, n.At, n.Facing); Ask(() => _realm.SlainBy(n.By, n.Foe, me), wait: true); _hud.Flash($"{_realm.Souls[n.By].Name} brings the troll down."); break;
+                case FrayNews.AllyDown:
+                    bool dies = false; Ask(() => dies = _realm.Struck(n.By, me), wait: true); var (look, job) = _besides.GetValueOrDefault(n.By); _besides.Remove(n.By); _shownFoe.Remove(n.By);
+                    _hurt.Add((n.By, look, job, Main.V(n.At, 0.02f), (float)n.Facing, _time, hour + (dies ? LieHours : 1), dies)); if (dies) _dead.Add(n.By);
+                    _hud.Flash($"{_realm.Souls[n.By].Name} is struck down."); break;
+                case FrayNews.AllyLeft: _besides.Remove(n.By); _shownFoe.Remove(n.By); break;
                 case FrayNews.FoeKilled:
                     Lay(n.Foe, n.At, n.Facing); long had = 0; Ask(() => had = _realm.Slay(me, n.Foe), wait: true);
                     _hud.Flash(had > 0 ? $"The troll is down. It had {had:N0} coins on it." : "The troll is down."); break;
@@ -100,7 +114,7 @@ public partial class RealmMain
                 case FrayNews.Guarded: _hud.Wince(0.2f); break;
                 case FrayNews.StruckDown: _downFor = 0; _reel = -1; _struckBy = n.Foe; StopFelling(); ClosePage(); _me.Goal = null; _hud.Flash("You are struck down."); break;
             }
-        _lying.RemoveAll(b => b.Until <= hour);
+        _lying.RemoveAll(b => b.Until <= hour); _hurt.RemoveAll(b => b.Until <= hour);
 
         _me.Wounded = me.Limps; _me.Slow = _guarding; bool posed = true;
         if (_downFor >= 0)
@@ -115,14 +129,61 @@ public partial class RealmMain
         _posed = posed; if (_felling <= 0) _me.Held = ToolOf(_arm);
 
         foreach (var f in _fray.Foes) { _unseen.Add(f.Id); _others.Add(Show(f)); }
+        foreach (var a in _fray.Allies) { _unseen.Add(a.Id); _others.Add(Show(a)); }
+        foreach (var b in _hurt) { _unseen.Add(b.Id); _others.Add(new(b.Id, b.Look, b.Job, b.At, b.Facing, Clip.Fall, Mathf.Min(1, (float)((_time - b.Since) / _folkMoves.Length(Clip.Fall))))); }
         _unseen.UnionWith(_downed); float falls = _trollMoves.Length(Clip.Fall);
         foreach (var b in _lying) _others.Add(new(b.Id, Sim.Look.TrollWarrior, Job.Warrior, b.At, b.Facing, Clip.Fall, Mathf.Min(1, (float)((_time - b.Since) / falls))));
+    }
+
+    /// <summary>Everybody who can see the fight makes up their own mind: to come and help, to keep away, or to run. Those in it may think again.</summary>
+    void Gather(Settler me, Point at)
+    {
+        var fray = _fray!; var beside = fray.Allies.Where(a => a.Stands).Select(a => a.Id).ToList(); int trolls = fray.Foes.Count(f => f.Doing != FoeDoing.Leaving); if (trolls == 0) return;
+        var look = new List<(int Id, Point At, double Facing, Sim.Look Look, Job Job, double Far)>(); var near = new Dictionary<int, Vector3>();
+        for (int i = 0; i < _crowd.SeenIds.Count; i++) if (_crowd.SeenAt[i].DistanceTo(_me.Feet) < Sees + 10) near[_crowd.SeenIds[i]] = _crowd.SeenAt[i];
+        for (int i = 0; i < _frame.Count; i++)
+        {
+            ref readonly var w = ref _frame.Walkers[i];
+            if (fray.Side(w.Id) is { } known) { if (w.At(Part, out var home, out _, out _)) known.Home = home; continue; }
+            int id = w.Id; if (!near.TryGetValue(id, out var v) || w.Look is Sim.Look.TrollWarrior or Sim.Look.Troll or Sim.Look.Carter || w.FallsAt < 2 || _chase.ContainsKey(w.Id) || _dead.Contains(w.Id) || _hurt.Exists(h => h.Id == id)) continue;
+            w.At(Part, out _, out double facing, out _); var p = new Point(v.X, -v.Z); double far = fray.Foes.Min(f => Map.Distance(f.At, p)); if (far < Sees) look.Add((w.Id, p, facing, w.Look, w.Job, far));
+        }
+        int about = look.Count(w => w.Look != Sim.Look.Child);
+        Ask(() =>
+        {
+            foreach (var a in fray.Allies) if (a.Stands && _realm.Falter(a.Id, a.Health / 100.0, trolls, beside, about, me, _arm, a.At)) { a.Doing = AllyDoing.Running; a.Clock = 0; beside.Remove(a.Id); }
+            foreach (var w in look.OrderBy(x => x.Far))
+            {
+                bool guard = w.Job == Job.Guard, comes = beside.Count < trolls * PeopleToATroll && _realm.StandsBy(w.Id, 1, trolls, beside, about - 1, me, _arm, w.At); if (!comes && (guard || w.Far > Flees)) continue;
+                // What people have to hand is an axe, and they are slower with it than those who fight for a living.
+                if (fray.Stand(w.Id, w.At, w.Facing, guard ? Arm.SwordAndShield : Arm.Axe, guard ? 1 : 0.6, guard ? 0.8 : 1.4, !comes) == null) continue;
+                _besides[w.Id] = (w.Look, w.Job); if (!comes) continue; if (beside.Count == 0) _hud.Flash($"{_realm.Souls[w.Id].Name} comes to your side."); beside.Add(w.Id);
+            }
+        }, wait: false);
+    }
+
+    Crowd.Extra Show(Ally a)
+    {
+        var (look, job) = _besides.GetValueOrDefault(a.Id); _shownFoe.TryGetValue(a.Id, out var last); Clip clip; float phase;
+        switch (a.Doing)
+        {
+            case AllyDoing.Swinging: var (swing, share) = SwingOf(a.Arm); clip = swing; phase = (float)Math.Min(1, a.Clock / Combat.Of(a.Arm).Seconds) * share; break;
+            case AllyDoing.Reeling: clip = Clip.Hit; phase = (float)Math.Min(1, a.Clock / _folkMoves.Length(Clip.Hit)); break;
+            default:
+                if (a.Walked > last.Walked + 1e-5) { clip = a.Doing == AllyDoing.Leaving ? Clip.Walk : Clip.Run; phase = (float)(a.Walked / (clip == Clip.Run ? Crowd.RunStride : Crowd.WalkStride) % 1); }
+                else { clip = Clip.Idle; phase = (float)((_time / _folkMoves.Length(Clip.Idle) + a.Id * 0.618034) % 1); }
+                break;
+        }
+        var was = last.Was; float wasPhase = last.WasPhase; double since = last.Since;
+        if (!_shownFoe.ContainsKey(a.Id)) { was = clip; wasPhase = phase; since = _time - FoeEase; } else if (clip != last.Clip) { was = last.Clip; wasPhase = last.Phase; since = _time; }
+        _shownFoe[a.Id] = (clip, phase, was, wasPhase, since, a.Walked); return new(a.Id, look, job, Main.V(a.At, 0.02f), (float)a.Facing, clip, phase, was, wasPhase, Mathf.Clamp(1 - (float)(_time - since) / FoeEase, 0, 1));
     }
 
     /// <summary>The hour has turned. A foe the land no longer has, dead or gone, is let go.</summary>
     void Meet()
     {
         if (_fray == null || _fray.Foes.Count == 0) return; var here = new HashSet<int>(); for (int i = 0; i < _frame.Count; i++) here.Add(_frame.Walkers[i].Id);
+        foreach (var a in _fray.Allies.ToArray()) if (!here.Contains(a.Id)) { _fray.Allies.Remove(a); _besides.Remove(a.Id); _shownFoe.Remove(a.Id); }
         foreach (var f in _fray.Foes.ToArray()) if (!here.Contains(f.Id)) { _fray.Foes.Remove(f); Lay(f.Id, f.At, f.Facing); }
     }
 

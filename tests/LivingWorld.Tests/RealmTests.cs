@@ -164,17 +164,17 @@ public class RealmTests : IClassFixture<GrownRealm>
 }
 
 /// <summary>A land with trolls in it, grown for eight years.</summary>
-public sealed class HauntedRealm { public readonly Realm Realm = new(new RealmOptions { Seed = 2 }); public HauntedRealm() => Realm.RunDays(8 * World.DaysPerYear); }
+public sealed class HauntedRealm { public readonly Realm Realm = new(new RealmOptions { Seed = 2 }); public int DaysGuarded; public HauntedRealm() { for (int day = 0; day < 8 * World.DaysPerYear; day++) { Realm.StepDay(); if (Realm.Souls.Exists(p => p.Alive && p.Calling == Job.Guard)) DaysGuarded++; } } }
 
 public class TrollsOfTheRealm : IClassFixture<HauntedRealm>
 {
-    readonly Realm _r;
-    public TrollsOfTheRealm(HauntedRealm h) => _r = h.Realm;
+    readonly Realm _r; readonly int _guarded;
+    public TrollsOfTheRealm(HauntedRealm h) { _r = h.Realm; _guarded = h.DaysGuarded; }
 
     [Fact]
     public void TheyRaidAndRobAndPeopleAnswerWithGuardsAndWalls()
     {
-        Assert.NotEmpty(_r.Fights); Assert.Contains(_r.Events, e => e.Kind == "raid"); Assert.Contains(_r.Souls, p => p.Alive && p.Calling == Job.Guard);
+        Assert.NotEmpty(_r.Fights); Assert.Contains(_r.Events, e => e.Kind == "raid"); Assert.True(_guarded > 20, $"guards on {_guarded} days");       // they are let go again when it has been quiet
         Assert.Contains(_r.Places, s => s.Wall is { Whole: true }); Assert.True(_r.People > 120, $"{_r.People} people are left"); Assert.Equal(_r.CoinsBrought, _r.CountCoins());
     }
 

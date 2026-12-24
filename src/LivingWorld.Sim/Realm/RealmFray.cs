@@ -49,12 +49,52 @@ public sealed partial class Realm
         clan.Coins -= had; who.Pay(had); who.Slain[clan.Id] = who.Slain.GetValueOrDefault(clan.Id) + 1; clan.Fears[who] = Math.Min(1, clan.Fears.GetValueOrDefault(who) + 0.12);
         if (p.Alive)
         {
-            p.FellDay = Day; TrollDies(p);
+            p.FellDay = Day - 1; TrollDies(p); Drops(troll);
             if (lair && clan.Lurk is { } l && (l.Members.Count < 3 || _rng.Chance(0.15))) { clan.Lurk = null; clan.StruckDay = Day + 10; Tell("battle", "The trolls have left the road."); }
         }
         who.Touch(); return had;
     }
     readonly HashSet<int> _downed = new();
+
+    // ---- those who stand beside them ----
+
+    /// <summary>With more heart than the first somebody comes to help, and with less than the second they get away while they can.</summary>
+    const double Helps = 0.5, Falters = 0.3;
+
+    /// <summary>
+    /// How much somebody would risk just now to stand beside a settler against trolls, from about 0 to 1: the odds as they see them, their
+    /// own door and children near by, kin already in it, what the settler is to them, and what they are like.
+    /// </summary>
+    /// <param name="whole">How sound they are, from 0 to 1.</param>
+    /// <param name="trolls">Trolls in the fight, and <paramref name="beside"/> the people who already stand against them.</param>
+    /// <param name="about">Grown neighbours within sight who have not made up their minds. Nobody likes to be first and alone, and in a crowd some are sure to follow.</param>
+    public double Heart(int person, double whole, int trolls, IReadOnlyCollection<int> beside, int about, Settler who, Arm arm, Point at)
+    {
+        if (person < 0 || person >= Souls.Count || Souls[person] is not { Alive: true, Clan: < 0, Sick: false } p || p.Years(Day) is < 16 or > 62) return 0;
+        var f = Families[p.Family]; var s = Places[f.Place]; bool guard = p.Calling == Job.Guard; double sound = 0.3 + 0.7 * whole * p.Health;
+        double ours = (guard ? GuardStrength : FolkStrength) * sound + beside.Sum(i => i == person ? 0 : Strength(Souls[i])) + (arm == Arm.None ? 0.2 : 1) * (who.Health / 100.0) + 0.35 * FolkStrength * Math.Min(12, about), theirs = Math.Max(1, trolls) * TrollStrength, odds = ours * ours / (ours * ours + theirs * theirs);
+        double door = Math.Clamp(1 - Map.Distance(at, HomeOf(f)) / 220, 0, 1), young = f.Members.Count(i => Souls[i].Years(Day) < 14); bool alone = young > 0 && Adults(f) == 1, kin = beside.Any(i => i != person && Souls[i].Family == p.Family);
+        return 0.5 * odds + door * (0.15 + 0.05 * Math.Min(4, young)) + (kin ? 0.25 : 0) - (alone ? 0.15 : 0) + Math.Min(0.2, 0.03 * who.DealingsWith(f.Id)) - (Shuns(f, who) ? 0.4 : 0)
+            // A guard lives by this, as long as it is the place that pays them.
+            + (guard && Map.Distance(at, s.Centre) < s.Streets.Reach + 300 ? 0.3 : 0) + 0.2 * p.Nature.Restless - 0.3 * p.Nature.Careful - 0.35 * (1 - sound);
+    }
+    public bool StandsBy(int person, double whole, int trolls, IReadOnlyCollection<int> beside, int about, Settler who, Arm arm, Point at) => Heart(person, whole, trolls, beside, about, who, arm, at) > Helps;
+    public bool Falter(int person, double whole, int trolls, IReadOnlyCollection<int> beside, int about, Settler who, Arm arm, Point at) => Heart(person, whole, trolls, beside, about, who, arm, at) < Falters;
+
+    /// <summary>Somebody who stood with a settler has brought a troll down. What it had on it is theirs.</summary>
+    public void SlainBy(int person, int troll, Settler who)
+    {
+        if (person < 0 || troll < 0 || Souls[troll] is not { Clan: >= 0 } p || !_downed.Add(troll) || !p.Alive) return;
+        var clan = Clans[p.Clan]; var f = Families[Souls[person].Family]; long had = clan.Members.Count > 0 ? clan.Coins / clan.Members.Count : 0; clan.Coins -= had; if (f.Gone) Places[f.Place].Treasury += had; else f.Coins += had;
+        clan.Wary[f.Place] = Math.Min(1, clan.Wary.GetValueOrDefault(f.Place) + 0.05); p.FellDay = Day - 1; TrollDies(p); Drops(troll); Tell("battle", $"{Souls[person].Name} of {Places[f.Place].Name} brings down a troll.", -1, Day - 1); Know(who, f.Id);
+    }
+    /// <summary>Trolls have struck down somebody who stood with a settler. Most are carried home; as in any battle, about one in three is not. True if they died.</summary>
+    public bool Struck(int person, Settler who)
+    {
+        if (person < 0 || Souls[person] is not { Alive: true, Clan: < 0 } p) return false; Know(who, p.Family); Alarm(Places[Families[p.Family].Place], 0.03);
+        if (!_rng.Chance(0.35)) { p.Health = Math.Min(p.Health, 0.35); return false; }
+        p.FellDay = Day - 1; Killed++; Die(p, "fighting trolls"); return true;
+    }
 
     /// <summary>Trolls have struck a settler down. They take food as they are hungry, and coin, and leave them. Somebody from the nearest place finds them.</summary>
     public (Settlement Where, long Coins, int Food) Beaten(Settler who, int troll, Point at)
