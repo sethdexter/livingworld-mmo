@@ -179,7 +179,7 @@ public sealed partial class Realm
         foreach (var f in Families) { People += f.Members.Count; Places[f.Place].People += f.Members.Count; }
     }
 
-    public long CountCoins() => Families.Sum(f => f.Coins) + Places.Sum(s => s.Treasury) + Clans.Sum(c => c.Coins);
+    public long CountCoins() => Families.Sum(f => f.Coins) + Places.Sum(s => s.Treasury) + Clans.Sum(c => c.Coins) + PlayersCoins;
 
     // ---- a day ----
 
@@ -192,6 +192,7 @@ public sealed partial class Realm
         foreach (var f in Families) if (!f.Gone) foreach (int i in f.Members) Places[f.Place].Market.Hands[(int)Souls[i].Calling]++;
         foreach (var f in Families) if (!f.Gone) Work(f);
         foreach (var f in Families) if (f.Trip != null) Travel(f);
+        PlayersDay();
         foreach (var m in Markets) Trade(m);
         Trolls();
         foreach (var f in Families) if (!f.Gone) Evening(f);

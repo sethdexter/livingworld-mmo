@@ -70,6 +70,7 @@ public sealed partial class Realm
         foreach (int id in f.Members.ToArray())
         {
             var p = Souls[id]; p.Doing = Doing.Rest; p.Acting = Job.None; p.AtHome = true; p.At = default;
+            if (_booths.Count > 0 && _booths.Exists(b => b.Clerk == id && b.Stands)) { p.Doing = Doing.Work; p.Acting = Job.Grocer; continue; }
             if (f.Trip?.Who == id) { p.Doing = Doing.Travel; p.AtHome = false; continue; }
             if (!p.Grown(Day) || p.Sick || p.Years(Day) > 72) continue;
             if (Day >= p.ThinkDay) Reconsider(p, f, s);

@@ -21,6 +21,8 @@ public sealed partial class Realm
 
     bool Dealer(Family f) => f.Members.Exists(i => Souls[i].Calling is Job.Grocer or Job.Merchant);
 
+    /// <summary>What the cheapest stall is asking this morning, where that is under the usual price. Shoppers look before they choose.</summary>
+    readonly double[] _cheapest = new double[Callings.Wares];
     void Trade(Market m)
     {
         foreach (var l in _offers) l.Clear();
@@ -50,8 +52,10 @@ public sealed partial class Realm
         }
         foreach (var f in Families)
             if (f.Trip is { Stays: >= 0, Homeward: false } trip && trip.To == m.Seat) { for (int w = 0; w < Callings.Wares; w++) if (trip.Cargo[w] > 0.1) Put(f, trip.Cargo, w, trip.Cargo[w], false); m.Stalls.Add((f.Id, Biggest(trip.Cargo, m))); }
+        foreach (var b in _booths)
+            if (b is { Stands: true, Clerk: >= 0 } && b.Place == m.Seat) for (int w = 0; w < (int)Ware.Building; w++) if (b.Books.Stock[w] >= 1) _offers[w].Add(new Offer { F = b.Books, From = b.Books.Stock, Qty = b.Books.Stock[w], Had = b.Books.Stock[w], Ask = Math.Max(1, b.Books.Ask[w]) });
         m.FieldsGive = fields * Croft.Yields * 0.93 / World.DaysPerYear;
-        for (int w = 0; w < Callings.Wares; w++) m.OnSale[w] = _offers[w].Sum(o => o.Qty);
+        for (int w = 0; w < Callings.Wares; w++) { m.OnSale[w] = _offers[w].Sum(o => o.Qty); double least = m.Price[w]; foreach (var o in _offers[w]) if (!o.Gate && o.Qty >= 1 && o.Ask < least) least = o.Ask; _cheapest[w] = least; }
 
         int n = here.Count, from = n == 0 ? 0 : _rng.Next(n);
         // Dealers are up first.
@@ -167,7 +171,7 @@ public sealed partial class Realm
             {
                 if ((done >> w & 1) != 0 || w == (int)Ware.Flour || _offers[w].Count == 0) continue;
                 double had = f.Stock[w] * Callings.Feeds[w] / eats;
-                double felt = m.Price[w] / Callings.Feeds[w] * (0.75 + 0.5 * Own(seed, w, 44)) * (1 + 0.5 * had) * (w == 0 ? 1 + 0.45 * Math.Min(2, rich) : 1); if (finer && w is 0 or 2) continue;
+                double felt = _cheapest[w] / Callings.Feeds[w] * (0.75 + 0.5 * Own(seed, w, 44)) * (1 + 0.5 * had) * (w == 0 ? 1 + 0.45 * Math.Min(2, rich) : 1); if (finer && w is 0 or 2) continue;
                 if (felt < least) { least = felt; best = w; }
             }
             if (best < 0) break;
@@ -214,6 +218,7 @@ public sealed partial class Realm
         {
             foreach (var o in _offers[w])
             {
+                if (o.F.Id < 0) continue;       // a player sets their own prices
                 double sold = 1 - o.Qty / o.Had; int ask = o.F.Ask[w], worth = Callings.Worth[w];
                 if (!o.Gate) ask = sold > 0.8 ? (int)Math.Ceiling(ask * 1.02) : sold < 0.15 ? (int)(ask * 0.988) : ask;
                 o.F.Ask[w] = Math.Clamp(ask, Math.Max(1, worth * 2 / 5), worth * 5);

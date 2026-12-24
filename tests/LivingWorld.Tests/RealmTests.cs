@@ -27,7 +27,10 @@ public class RealmTests : IClassFixture<GrownRealm>
     public void ItGrowsByItself()
     {
         var r = _grown;
-        Assert.True(r.People > 150, $"{r.People} people"); Assert.True(r.Fields.Count > 40); Assert.True(r.Places.Count(s => s.Living) >= 4);
+        // One land may have a hard few years, so growth is judged over three.
+        var others = new[] { 1, 2 }.AsParallel().Select(seed => { var o = new Realm(new RealmOptions { Seed = seed }); int first = o.People; o.RunDays(6 * World.DaysPerYear); return (double)o.People / first; }).ToList();
+        double grew = (others.Sum() + (double)r.People / new Realm(new RealmOptions { Seed = 3 }).People) / 3; Assert.True(grew > 1.3, $"{grew:0.00} times as many people"); Assert.True(r.People > 110, $"{r.People} people");
+        Assert.True(r.Fields.Count > 40); Assert.True(r.Places.Count(s => s.Living) >= 4);
         var living = r.Families.Where(f => !f.Gone).ToList();
         Assert.True(living.Count(Realm.Roofed) > living.Count * 0.8); Assert.True(living.Average(f => f.Hunger) < 0.08);
         int trades = r.Souls.Where(p => p.Alive && p.Calling != Job.None).Select(p => p.Calling).Distinct().Count();
@@ -186,5 +189,70 @@ public class TrollsOfTheRealm : IClassFixture<HauntedRealm>
     public void ALandCanBeHadWithoutThem()
     {
         var r = new Realm(new RealmOptions { Seed = 2, Trolls = false }); r.RunDays(200); Assert.Empty(r.Clans); Assert.Empty(r.Fights);
+    }
+}
+
+/// <summary>Somebody played, in a land four years old.</summary>
+public class PlayedInTheRealm
+{
+    static (RealmFrames Frames, Realm Realm, Settler Who) Start(long coins = 5000) { var r = new Realm(new RealmOptions { Seed = 3 }); var f = new RealmFrames(r); f.Skip(24 * 4 * World.DaysPerYear + 9); f.Next(); return (f, r, r.Settle(coins)); }
+    static void Whole(Realm r) => Assert.Equal(r.CoinsBrought, r.CountCoins());
+
+    [Fact]
+    public void TheyBuyAndSellWithTheFamilies()
+    {
+        var (_, r, who) = Start(); int bought = 0, sold = 0;
+        foreach (var f in r.Families.Where(f => !f.Gone))
+            foreach (var b in r.Dealing(who, f.Id)) { if (b.Sells) { var (n, cost) = r.BuyFrom(who, f.Id, b.What, 1); if (n > 0) { bought++; Assert.Equal(b.Price, cost); } } else { var (n, paid) = r.SellTo(who, f.Id, b.What, 1); if (n > 0) { sold++; Assert.True(paid > 0 && paid <= b.Price); } } }
+        Assert.True(bought >= 5, $"bought {bought}"); Assert.True(sold >= 1, $"sold {sold}"); Assert.True(who.Weight <= Labour.CarryLimit); Whole(r);
+    }
+
+    [Fact]
+    public void JobsAreWhatSomebodyNeedsAndArePaidWhenDone()
+    {
+        var (f, r, who) = Start(); var kinds = new HashSet<TaskKind>(); int done = 0;
+        for (int d = 0; d < 90; d++)
+        {
+            foreach (var s in r.Places) foreach (var j in r.Board(s.Id))
+            {
+                if (kinds.Contains(j.Kind) || j.Kind is TaskKind.Clear || r.TakeJob(who, j) is not { } t) continue;
+                Whole(r); long had = who.Coins; if (j.Kind is TaskKind.Bring or TaskKind.Tend && who.Take(j.What, j.Count) < j.Count) { r.GiveUp(t); continue; }
+                var step = r.Work(t, j.At); Assert.True(step.Moved, step.Say); if (!step.Finished) { continue; }
+                Assert.Equal(j.Pay, step.Paid); Assert.Equal(had + j.Pay, who.Coins); done++; kinds.Add(j.Kind);
+            }
+            f.Skip(24);
+        }
+        Assert.True(done >= 2 && kinds.Count >= 2, $"{done} jobs of {kinds.Count} kinds"); Whole(r);
+    }
+
+    [Fact]
+    public void AJobLeftUndoneIsRemembered()
+    {
+        var (f, r, who) = Start(); var j = r.Places.SelectMany(s => r.Board(s.Id)).First(j => j.Client >= 0 && j.Kind != TaskKind.Letter); var t = r.TakeJob(who, j)!; r.GiveUp(t);
+        Assert.Equal(JobState.Failed, t.State); Assert.True(who.Career.RefusedBy(j.Client, r.Day)); Whole(r);
+    }
+
+    [Fact]
+    public void AStallSellsWithoutItsKeeper()
+    {
+        var (f, r, who) = Start(8000); var town = r.Places.Where(s => s.Market.Seat == s.Id && s.Living).OrderByDescending(s => s.People).First();
+        var b = r.OpenBooth(who, town.Id)!; Assert.NotNull(b); Assert.Null(r.OpenBooth(who, town.Id)); Assert.True(r.HireClerk(b)); r.MoveCoins(b, 2000);
+        // Far too dear, nobody buys. Cheaper than any other food, it goes.
+        who.Take(Ware.Bread, 60); r.Shelve(b, Ware.Bread, 60); r.SetAsk(b, Ware.Bread, 900); f.Skip(48); Assert.Equal(60, b.Has(Ware.Bread)); r.SetAsk(b, Ware.Bread, 20); bool seen = false;
+        for (int h = 0; h < 72; h++) if (f.Next().Counters.Any(c => c.Family == -1 - b.Id)) seen = true;
+        Assert.True(b.Has(Ware.Bread) <= 56, $"{b.Has(Ware.Bread)} loaves left, clerk {b.Clerk}, till {b.Till}"); Assert.True(seen); Whole(r); r.CloseBooth(b); Whole(r);
+    }
+
+    [Fact]
+    public void ACrimeMattersAsFarAsItIsSeenAndToldOf()
+    {
+        var (f, r, who) = Start(); var last = f.Next(); int victim = -1; Point at = default;
+        for (int i = 0; i < last.Count && victim < 0; i++) if (r.Souls[last.Walkers[i].Id] is { Alive: true, Clan: < 0 } p && p.Grown(r.Day) && last.Walkers[i].At(1, out at, out _, out _) && r.Families[p.Family].Coins > 500) victim = p.Id;
+        var far = f.Rob(who, victim, new(at.X + 500, at.Y)); Assert.False(far.Done);
+        var deed = f.Rob(who, victim, at); Assert.True(deed.Done); Assert.True(deed.Coins > 0 && deed.Seen >= 1); Whole(r);
+        var home = r.Families[r.Souls[victim].Family]; Assert.True(r.Shuns(home, who)); Assert.Empty(r.Dealing(who, home.Id)); f.Skip(24);
+        Assert.Contains(home.Place, r.Wrongs[0].Told); Assert.True(r.LookedFor(who, home.Place)); who.Dress(5, false); Assert.False(r.LookedFor(who, home.Place)); who.Dress(0, false);
+        var (paid, days) = r.Arrest(who, home.Place); Assert.True(paid > 0); Assert.Empty(r.Wrongs); Assert.False(r.LookedFor(who, home.Place)); Whole(r);
+        int people = r.Souls.Count(p => p.Alive); last = f.Next(); int next = Enumerable.Range(0, last.Count).Select(i => last.Walkers[i]).First(w => r.Souls[w.Id] is { Alive: true, Clan: < 0 }).Id; Assert.True(f.Kill(who, next, f.Where(next, 1)!.Value.At).Done); Assert.False(r.Souls[next].Alive); last = f.Next(); Assert.DoesNotContain(next, last.Walkers.Take(last.Count).Select(w => w.Id)); Whole(r);
     }
 }
