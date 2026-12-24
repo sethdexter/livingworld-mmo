@@ -75,7 +75,7 @@ public partial class RealmMain : Node3D
         // Nobody is working the world out at this moment, so its history can be read.
         _chronicle.Clear();
         var events = _realm.Events;
-        for (int i = Math.Max(0, events.Count - 9); i < events.Count; i++) _chronicle.Add(events[i]);
+        for (int i = Math.Max(0, events.Count - 6); i < events.Count; i++) _chronicle.Add(events[i]);
         _hud.SetChronicle(_chronicle);
         _hud.SetPlaces(f.Places);
         ShowPerson();
@@ -511,19 +511,47 @@ public partial class Land : Node3D
                     _ => (new Color(0.24f, 0.27f, 0.14f), 0.07f),
                 };
                 float bend = 0.8f + 1.8f * Pal.Unit(seed), wave = (0.07f + 0.08f * Pal.Unit(seed >> 7)), phase = Pal.Unit(seed >> 11) * 6.28f, lean = (Pal.Unit(seed >> 3) - 0.5f) * 0.25f;
-                int strips = Math.Max(3, (int)(field.Deep / 2.6f) + (int)(seed % 3) - 1);
-                float across = field.Deep / strips;
-                const int Parts = 6;
+                // With an outline from the rules, the strips are cut where they meet it; without, the rough size is used.
+                var edge = field.Edge ?? Array.Empty<Point>();
+                float cf = (float)Math.Cos(field.Facing), sf = (float)Math.Sin(field.Facing), near = -field.Deep / 2, far = field.Deep / 2;
+                var local = new Vector2[edge.Length];
+                for (int e = 0; e < edge.Length; e++)
+                {
+                    float dx = (float)(edge[e].X - field.At.X), dy = (float)(edge[e].Y - field.At.Y);
+                    local[e] = new Vector2(dx * cf + dy * sf, dx * sf - dy * cf);
+                    near = e == 0 ? local[e].Y : Math.Min(near, local[e].Y); far = e == 0 ? local[e].Y : Math.Max(far, local[e].Y);
+                }
+                int strips = Math.Max(1, (int)((far - near) / 2.6f));
+                float across = (far - near) / strips;
+                if (edge.Length >= 3) { bend = Math.Min(bend, 0.9f); lean = 0; }
+                var cuts = new List<float>();
                 for (int k = 0; k < strips; k++)
                 {
                     uint h = Pal.Hash(seed + 31u * (uint)k);
-                    float edge = Math.Min(k, strips - 1 - k) == 0 ? 4f : 0;       // the outer strips are shorter, so corners are not square
-                    float from = -field.Wide / 2 + edge + 5f * Pal.Unit(h) * Pal.Unit(h >> 6), to = field.Wide / 2 - edge - 5f * Pal.Unit(h >> 12) * Pal.Unit(h >> 18);
-                    float z0 = -field.Deep / 2 + (k + 0.5f) * across, shade = 0.86f + 0.26f * Pal.Unit(h >> 9);
-                    Vector3 At(float x) => new(x, 0, z0 + bend * Mathf.Sin(x * wave + phase) + lean * x);
-                    for (int part = 0; part < Parts; part++)
+                    float zk = near + (k + 0.5f) * across, from, to;
+                    if (edge.Length >= 3)
                     {
-                        float xa = Mathf.Lerp(from, to, part / (float)Parts), xb = Mathf.Lerp(from, to, (part + 1) / (float)Parts);
+                        cuts.Clear();
+                        for (int e = 0; e < local.Length; e++)
+                        {
+                            Vector2 p0 = local[e], p1 = local[(e + 1) % local.Length];
+                            if ((p0.Y > zk) != (p1.Y > zk)) cuts.Add(p0.X + (p1.X - p0.X) * (zk - p0.Y) / (p1.Y - p0.Y));
+                        }
+                        if (cuts.Count < 2) continue;
+                        from = cuts.Min() + 0.4f + 1.2f * Pal.Unit(h); to = cuts.Max() - 0.4f - 1.2f * Pal.Unit(h >> 12);
+                        if (to - from < 2) continue;
+                    }
+                    else
+                    {
+                        float corner = Math.Min(k, strips - 1 - k) == 0 ? 4f : 0;       // the outer strips are shorter, so corners are not square
+                        from = -field.Wide / 2 + corner + 5f * Pal.Unit(h) * Pal.Unit(h >> 6); to = field.Wide / 2 - corner - 5f * Pal.Unit(h >> 12) * Pal.Unit(h >> 18);
+                    }
+                    float z0 = zk, shade = 0.86f + 0.26f * Pal.Unit(h >> 9);
+                    Vector3 At(float x) => new(x, 0, z0 + bend * Mathf.Sin(x * wave + phase) + lean * x);
+                    int parts = Math.Clamp((int)((to - from) / 6), 2, 12);
+                    for (int part = 0; part < parts; part++)
+                    {
+                        float xa = Mathf.Lerp(from, to, part / (float)parts), xb = Mathf.Lerp(from, to, (part + 1) / (float)parts);
                         Vector3 a = At(xa), c = At(xb), mid = (a + c) / 2, world = whole * mid;
                         int cx = (int)((world.X - LivingWorld.Sim.Land.Corner) / LivingWorld.Sim.Land.Cell), cy = (int)((-world.Z - LivingWorld.Sim.Land.Corner) / LivingWorld.Sim.Land.Cell);
                         if (cx < 0 || cy < 0 || cx >= side || cy >= side) continue;
