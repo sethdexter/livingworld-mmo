@@ -1,0 +1,346 @@
+using Godot;
+using LivingWorld.Sim;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+namespace LivingWorld.View;
+
+/// <summary>
+/// Runs the simulation an hour ahead on another thread and plays each hour back smoothly.
+/// The simulation is plain C# and knows nothing about Godot, so the same code can run on a server.
+/// </summary>
+public partial class Main : Node3D
+{
+    /// <summary>Simulation metres to Godot: east is +X, north is -Z, up is +Y.</summary>
+    public static Vector3 V(Point p, float y = 0) => new((float)p.X, y, (float)-p.Y);
+
+    /// <summary>Real seconds for one game hour. The first is the pace a live server would run at.</summary>
+    static readonly double[] SecondsPerHour = { 900, 120, 20, 3 };
+
+    FrameMaker _maker = null!;
+    readonly object _gate = new();
+    Frame _frame = null!;
+    Task<Frame>? _next;
+    Task? _skip;
+    Action? _afterSkip;
+    double _hourPart, _time;
+    int _speed = 1, _follow = -1;
+    bool _paused, _shots;
+
+    Rig _rig = null!;
+    Scenery _scenery = null!;
+    Crowd _crowd = null!;
+    Hud _hud = null!;
+    readonly List<WorldEvent> _news = new();
+    readonly List<string> _diary = new();
+
+    public override void _Ready()
+    {
+        var args = OS.GetCmdlineUserArgs();
+        string? shots = null;
+        bool selftest = false;
+        var options = new WorldOptions();
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--selftest") selftest = true;
+            if (i + 1 >= args.Length) break;
+            if (args[i] == "--shots") shots = args[i + 1];
+            if (args[i] == "--seed") options.Seed = ulong.Parse(args[i + 1]);
+            if (args[i] == "--people") options.People = int.Parse(args[i + 1]);
+            if (args[i] == "--trolls") options.Trolls = int.Parse(args[i + 1]);
+        }
+        _maker = new FrameMaker(new World(options));
+
+        AddChild(_rig = new Rig { Name = "Rig" });
+        AddChild(_scenery = new Scenery { Name = "Scenery" });
+        AddChild(_crowd = new Crowd { Name = "Crowd" });
+        AddChild(_hud = new Hud { Name = "Hud" });
+        _hud.Command = Do;
+        _rig.Moved = () => { if (_follow >= 0) Follow(-1); };
+        _rig.Jump(V(Map.Market), 190, 0.5f, false);
+
+        _maker.Skip(6);     // open at first light
+        Take(_maker.Next());
+        _hud.SetButtons(_speed, _paused, _rig.Tactical);
+        if (shots != null) { _shots = true; RunShots(shots); }
+        else Queue();
+        if (selftest) SelfTest();
+    }
+
+    void Queue() => _next = Task.Run(() =>
+    {
+        lock (_gate)
+        {
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            var frame = _maker.Next();
+            _slowestHourMs = Math.Max(_slowestHourMs, watch.Elapsed.TotalMilliseconds);
+            return frame;
+        }
+    });
+    double _slowestHourMs;
+    int _hoursPlayed, _framesDrawn;
+
+    /// <summary>Makes an hour the one on screen. Only called while the simulation thread is idle.</summary>
+    void Take(Frame f)
+    {
+        _frame = f;
+        _news.AddRange(f.News);
+        if (_news.Count > 7) _news.RemoveRange(0, _news.Count - 7);
+        foreach (var line in f.Diary) _diary.Add($"{f.Hour:00}:00  {line}");
+        if (_diary.Count > 8) _diary.RemoveRange(0, _diary.Count - 8);
+        _scenery.UpdateHouses(f);
+        _scenery.SetSeason(f.Season);
+        _hud.SetNews(_news);
+        ShowPerson();
+    }
+
+    void ShowPerson()
+    {
+        if (_follow < 0) { _hud.SetPerson(null, _diary); return; }
+        (string, string, string[]) who;
+        lock (_gate) who = _maker.Describe(_follow);
+        _hud.SetPerson(who, _diary);
+    }
+
+    void Follow(int id)
+    {
+        _follow = _maker.Follow = id;
+        _diary.Clear();
+        ShowPerson();
+        if (id >= 0 && _rig.GoalDist > 160) _rig.GoalDist = 110;
+    }
+
+    public override void _Process(double delta)
+    {
+        _time += delta;
+        if (_skip != null)
+        {
+            if (!_skip.IsCompleted) return;
+            if (_skip.IsFaulted) GD.PrintErr(_skip.Exception?.ToString());
+            _skip = null;
+            _news.Clear();
+            Take(_maker.Next());
+            _hourPart = 0;
+            Queue();
+            _hud.SetWaiting(false);
+            _afterSkip?.Invoke();
+            _afterSkip = null;
+        }
+        else if (!_shots)
+        {
+            if (!_paused) _hourPart += delta / SecondsPerHour[_speed];
+            if (_hourPart >= 1)
+            {
+                if (_next is { IsFaulted: true }) { GD.PrintErr(_next.Exception?.ToString()); _next = null; _paused = true; _hud.Flash("The simulation hit an error and has stopped. See the log."); }
+                else if (_next is { IsCompleted: true })
+                {
+                    var ready = _next.Result;
+                    Take(ready);
+                    Queue();
+                    _hoursPlayed++;
+                    _hourPart = Math.Min(_hourPart - 1, 0.25);
+                }
+                else _hourPart = 1;     // the next hour is not worked out yet: everyone waits where they arrived
+            }
+        }
+
+        _framesDrawn++;
+        _crowd.Draw(_frame, _hourPart, _time, Grow, _follow);
+        if (_follow >= 0 && _crowd.FollowAt is { } at) _rig.Goal = new Vector3(at.X, 0, at.Z);
+        float hour = _frame.Hour + (float)_hourPart;
+        _rig.SetTime(hour);
+        _scenery.SetTime(hour % 24, _rig.Day);
+        _hud.SetClock(_frame, _hourPart);
+    }
+
+    /// <summary>People are drawn a little larger than life from far off, as pieces on a board are, so a crowd still reads.</summary>
+    float Grow => Mathf.Clamp(_rig.Dist / 90f, 1, 4);
+
+    void StartSkip(int hours, Func<World, bool>? until, Action? then)
+    {
+        if (_skip != null || _shots) return;
+        var pending = _next;
+        _next = null;
+        _afterSkip = then;
+        _diary.Clear();
+        _hud.SetWaiting(true);
+        _skip = Task.Run(() => { pending?.Wait(); lock (_gate) _maker.Skip(hours, until); });
+    }
+
+    void Do(string what)
+    {
+        switch (what)
+        {
+            case "pause": _paused = !_paused; break;
+            case "speed0" or "speed1" or "speed2" or "speed3": _speed = what[^1] - '0'; _paused = false; break;
+            case "tactical": _rig.Tactical = !_rig.Tactical; break;
+            case "town": Follow(-1); _rig.Fly(V(Map.Market), 420); break;
+            case "camp": Follow(-1); _rig.Fly(V(Map.Camp), 520); break;
+            case "band": FindBand(); break;
+            case "unfollow": Follow(-1); break;
+            case "someone":
+                if (_crowd.SeenIds.Count > 0) Follow(_crowd.SeenIds[(int)(GD.Randi() % (uint)_crowd.SeenIds.Count)]);
+                break;
+            case "attack":
+                StartSkip(24 * 400, w => w.Bands.Any(b => b.State == BandState.Marching && b.Goal != BandGoal.HoldBridge && b.HoursLeft <= 3),
+                    () => { if (_speed > 2) _speed = 2; _paused = false; FindBand(); _hud.SetButtons(_speed, _paused, _rig.Tactical); });
+                break;
+        }
+        _hud.SetButtons(_speed, _paused, _rig.Tactical);
+    }
+
+    void FindBand()
+    {
+        var bands = _frame.Bands;
+        if (bands.Length == 0) { _hud.Flash("No warband is on the road or at a bridge."); return; }
+        var band = bands.OrderByDescending(b => (b.State == BandState.Marching ? 2 : 0) + (b.Goal != BandGoal.HoldBridge ? 1 : 0)).First();
+        Follow(-1);
+        _rig.Fly(V(Map.Between(band.From, band.To, _hourPart)), 300);
+    }
+
+    public override void _UnhandledInput(InputEvent e)
+    {
+        if (e is InputEventMouseButton { Pressed: true } click)
+        {
+            if (click.ButtonIndex == MouseButton.WheelUp) _rig.Zoom(1 / 1.12f);
+            else if (click.ButtonIndex == MouseButton.WheelDown) _rig.Zoom(1.12f);
+            else if (click.ButtonIndex == MouseButton.Left) Pick(click.Position);
+            else if (click.ButtonIndex == MouseButton.Right) Follow(-1);
+        }
+        else if (e is InputEventMouseMotion drag && (drag.ButtonMask & MouseButtonMask.Middle) != 0)
+        {
+            _rig.Pan(new Vector2(-drag.Relative.X, drag.Relative.Y) * 0.0012f);
+            if (_follow >= 0) Follow(-1);
+        }
+        else if (e is InputEventKey { Pressed: true, Echo: false } key)
+        {
+            switch (key.Keycode)
+            {
+                case Key.Space: Do("pause"); break;
+                case Key.Key1: Do("speed0"); break;
+                case Key.Key2: Do("speed1"); break;
+                case Key.Key3: Do("speed2"); break;
+                case Key.Key4: Do("speed3"); break;
+                case Key.T: Do("tactical"); break;
+                case Key.N: Do("attack"); break;
+                case Key.B: Do("band"); break;
+                case Key.H: Do("town"); break;
+                case Key.C: Do("camp"); break;
+                case Key.R: Do("someone"); break;
+                case Key.Escape: Do("unfollow"); break;
+                case Key.F11: var window = GetWindow(); window.Mode = window.Mode == Window.ModeEnum.Fullscreen ? Window.ModeEnum.Windowed : Window.ModeEnum.Fullscreen; break;
+            }
+        }
+    }
+
+    /// <summary>Follows whoever is nearest to the click, if anyone is close.</summary>
+    void Pick(Vector2 mouse)
+    {
+        Vector3 from = _rig.Cam.ProjectRayOrigin(mouse), way = _rig.Cam.ProjectRayNormal(mouse);
+        if (way.Y > -0.001f) return;
+        float grow = Grow;
+        var hit = from + way * ((0.9f * grow - from.Y) / way.Y);      // aim at chest height, not at the feet
+        float reach = Mathf.Max(1.6f * grow, _rig.Dist * 0.025f), best = reach * reach;
+        int id = -1;
+        for (int i = 0; i < _crowd.SeenIds.Count; i++)
+        {
+            float dx = _crowd.SeenAt[i].X - hit.X, dz = _crowd.SeenAt[i].Z - hit.Z, d = dx * dx + dz * dz;
+            if (d < best) { best = d; id = _crowd.SeenIds[i]; }
+        }
+        if (id >= 0) Follow(id);
+    }
+
+    // ---- checks that run without a person at the keyboard ----
+
+    /// <summary>Presses every control in turn at full speed and reports what happened. Run with: -- --selftest</summary>
+    async void SelfTest()
+    {
+        var problems = new List<string>();
+        async Task Wait(double seconds) { double until = _time + seconds; while (_time < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+        void Check(bool ok, string what) { if (!ok) problems.Add(what); GD.Print($"selftest {(ok ? "ok  " : "FAIL")} {what}"); }
+        try
+        {
+            Do("speed3");
+            await Wait(10);
+            Check(_hoursPlayed >= 2, $"time runs: {_hoursPlayed} hours played in 10 s at the fastest pace");
+            Do("someone");
+            Check(_follow >= 0, "follow someone picks a person");
+            await Wait(4);
+            Check(_crowd.FollowAt != null, "the followed person can be found");
+            Do("tactical"); await Wait(1);
+            Check(_rig.Tactical, "tactical view switches on");
+            Do("tactical"); Do("pause"); int before = _hoursPlayed; await Wait(4);
+            Check(_hoursPlayed == before, "pause stops time");
+            Do("pause"); Do("attack");
+            for (int i = 0; i < 600 && _skip != null; i++) await Wait(0.2);
+            Check(_skip == null, "skip to next attack finishes");
+            Check(_frame.Bands.Any(b => b.Goal != BandGoal.HoldBridge), $"a warband is on the march on day {_frame.Day + 1}");
+            await Wait(12);
+            Do("band"); Do("camp"); Do("town"); Do("unfollow"); Do("speed0"); await Wait(1); Do("speed1");
+            Pick(GetViewport().GetVisibleRect().Size / 2);
+            await Wait(1);
+            Check(true, $"slowest hour took {_slowestHourMs:0} ms to work out; {_framesDrawn / Math.Max(1, _time):0} frames a second here");
+        }
+        catch (Exception e) { problems.Add(e.ToString()); GD.PrintErr(e.ToString()); }
+        GD.Print(problems.Count == 0 ? "selftest passed" : $"selftest failed: {problems.Count} problems");
+        GetTree().Quit(problems.Count == 0 ? 0 : 1);
+    }
+
+    // ---- screenshots for checking the look ----
+
+    async void RunShots(string dir)
+    {
+        try
+        {
+            DirAccess.MakeDirRecursiveAbsolute(dir);
+            var world = _maker.World;
+            void Jump(Func<World, bool> until, int most = 24 * 400) { _maker.Skip(most, until); _news.Clear(); _diary.Clear(); Take(_maker.Next()); }
+            async Task Snap(string name, double part)
+            {
+                _hourPart = part;
+                for (int i = 0; i < 5; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await ToSignal(RenderingServer.Singleton, RenderingServerInstance.SignalName.FramePostDraw);
+                GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png");
+                GD.Print($"shot {name}: day {_frame.Day + 1} {_frame.Hour:00}h, {_crowd.SeenIds.Count} people in sight");
+            }
+
+            Jump(w => w.Day == 2 && w.Hour == 10);
+            _rig.Jump(V(Map.Market), 150, 0.6f, false); await Snap("01-market-morning", 0.7);
+            _rig.Jump(V(new Point(10, 30)), 62, -0.5f, false); await Snap("02-market-close", 0.7);
+            Jump(w => w.Hour == 12);
+            _rig.Jump(V(new Point(300, 250)), 4300, 0, true); await Snap("03-tactical-midday", 0.5);
+            _rig.Jump(V(Map.Farms), 620, 0.3f, false); await Snap("04-farms", 0.5);
+            _rig.Jump(V(Map.Forest), 420, -0.4f, false); await Snap("05-forest", 0.5);
+            Jump(w => w.Hour == 17);
+            _rig.Jump(V(Map.Market), 1500, 0, false); await Snap("06-town-evening", 0.6);
+            Jump(w => w.Hour == 20);
+            _rig.Jump(V(new Point(150, 170)), 300, 0.8f, false); await Snap("07-streets-night", 0.4);
+            _rig.Jump(V(Map.Camp), 560, 0.4f, false); await Snap("08-troll-camp-night", 0.4);
+
+            Jump(w => w.Hour == 13 && (w.Held(Site.NorthBridge) || w.Held(Site.EastBridge)), 24 * 200);
+            _rig.Jump(V(world.Held(Site.NorthBridge) ? Map.NorthBridge : Map.EastBridge), 190, 0.5f, false); await Snap("09-bridge-held", 0.5);
+
+            Jump(w => w.Bands.Any(b => b.Goal == BandGoal.Siege && b.State == BandState.Marching && b.HoursLeft == 3));
+            if (_frame.Bands.Any(b => b.Goal == BandGoal.Siege))
+            {
+                var band = _frame.Bands.First(b => b.Goal == BandGoal.Siege);
+                _rig.Jump(V(Map.Between(band.From, band.To, 0.5)), 230, -0.5f, false); await Snap("10-warband-marching", 0.5);
+                for (int i = 0; i < 8 && !_frame.Battles.Any(b => b.Site == Site.Town); i++) Take(_maker.Next());
+                _rig.Jump(V(new Point(Map.EastGate.X + 6, 0)), 175, -0.7f, false); await Snap("11-siege-at-the-east-gate", 0.62);
+                _rig.Jump(V(new Point(Map.EastGate.X - 60, 0)), 620, 0, true); await Snap("12-siege-tactical", 0.62);
+                await Snap("13-siege-aftermath", 0.97);
+            }
+
+            Jump(w => w.Hour == 7);
+            for (int i = 0; i < _frame.Count; i++)
+                if (_frame.Walkers[i].Job == Job.Farmer && _frame.Walkers[i].Look == Look.Commoner) { Follow(_frame.Walkers[i].Id); break; }
+            for (int i = 0; i < 6; i++) Take(_maker.Next());
+            _crowd.Draw(_frame, 0.5, 0, 1, _follow);
+            if (_crowd.FollowAt is { } at) _rig.Jump(new Vector3(at.X, 0, at.Z), 75, 0.4f, false);
+            await Snap("14-following-a-farmer", 0.5);
+        }
+        catch (Exception e) { GD.PrintErr(e.ToString()); }
+        GetTree().Quit();
+    }
+}

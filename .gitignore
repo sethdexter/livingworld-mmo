@@ -1,3 +1,5 @@
 bin/
 obj/
 out/
+godot/.godot/
+godot/export/

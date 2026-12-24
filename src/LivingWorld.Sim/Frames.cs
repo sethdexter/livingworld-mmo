@@ -1,0 +1,259 @@
+namespace LivingWorld.Sim;
+
+public enum Look { Commoner, Child, Guard, Carter, Troll, TrollWarrior }
+
+/// <summary>One person's movement through one hour. Holds everything a client needs to draw them and nothing more.</summary>
+public struct Walker
+{
+    public int Id;
+    public Look Look;
+    public Job Job;
+    public bool HiddenBefore, HiddenAfter;  // inside a building before setting off, after arriving
+    public Point From, To;
+    public List<Point>? Path;               // null when they stay where they are
+    public double Metres0, Metres1;         // the stretch of the path walked this hour
+    public float Start, Stop;               // parts of the hour, 0 to 1
+    public float Across, Behind;            // place in a marching column
+    public float Facing;                    // when standing still, radians
+    public bool Fights, Works;
+    public float FallsAt;                   // above 1 when they live
+
+    /// <summary>Where they are at a given part of the hour, and which way they face. False if out of sight.</summary>
+    public readonly bool At(double t, out Point at, out double facing, out bool moving)
+    {
+        facing = Facing; moving = false;
+        if (Path == null || t >= Stop) { at = To; return !(HiddenAfter && t >= Stop || Path == null && HiddenAfter); }
+        if (t <= Start) { at = From; return !HiddenBefore; }
+        double part = (t - Start) / (Stop - Start), d = Metres0 + (Metres1 - Metres0) * part - Behind;
+        at = TownPlan.Along(Path, d);
+        var ahead = TownPlan.Along(Path, d + 2);
+        double dx = ahead.X - at.X, dy = ahead.Y - at.Y, n = Math.Sqrt(dx * dx + dy * dy);
+        if (n > 0.01) { facing = Math.Atan2(dy, dx); at = new(at.X - dy / n * Across, at.Y + dx / n * Across); }
+        // Join and leave the column smoothly.
+        double blend = Math.Min(0.06, (Stop - Start) / 3);
+        if (Behind != 0 || Across != 0)
+        {
+            if (t < Start + blend) at = Map.Between(From, at, (t - Start) / blend);
+            if (t > Stop - blend) at = Map.Between(at, To, (t - Stop + blend) / blend);
+        }
+        moving = true;
+        return true;
+    }
+}
+
+public readonly record struct Body(Point At, Look Look, float Facing, int UntilHour);
+
+/// <summary>Everything visible in the world for one hour, copied out so the simulation can run ahead on another thread.</summary>
+public sealed class Frame
+{
+    public int Day, Hour, Season;
+    public Walker[] Walkers = Array.Empty<Walker>();
+    public int Count;
+    public Body[] Bodies = Array.Empty<Body>();
+    public byte[] HouseStages = Array.Empty<byte>();
+    public bool[] HouseLived = Array.Empty<bool>();
+    public WorldEvent[] News = Array.Empty<WorldEvent>();
+    public Battle[] Battles = Array.Empty<Battle>();
+    public (Point From, Point To, BandGoal Goal, BandState State, int Size)[] Bands = Array.Empty<(Point, Point, BandGoal, BandState, int)>();
+    public string[] Diary = Array.Empty<string>();
+    public double[] Prices = new double[World.Goods];
+    public int Population, Trolls;
+    public bool NorthHeld, EastHeld;
+}
+
+/// <summary>
+/// Steps a world and turns each hour into a <see cref="Frame"/>. Each person starts where the last frame left them,
+/// so nobody ever jumps.
+/// </summary>
+public sealed class FrameMaker
+{
+    public readonly World World;
+    public int Follow = -1;
+    readonly Dictionary<int, (Point At, bool Hidden)> _last = new();
+    readonly Dictionary<Warband, double> _marched = new();
+    readonly List<Body> _bodies = new();
+    readonly List<string> _diary = new();
+    int _news, _battles;
+
+    public FrameMaker(World world)
+    {
+        World = world;
+        world.Watcher = (p, what) => { if (p.Id == Follow) _diary.Add(what); };
+        _news = world.Events.Count; _battles = world.Battles.Count;
+    }
+
+    /// <summary>Runs without making frames, for skipping time. Stops early when <paramref name="until"/> says so.</summary>
+    public void Skip(int hours, Func<World, bool>? until = null)
+    {
+        for (int i = 0; i < hours && !(until?.Invoke(World) ?? false); i++) World.StepHour();
+        _last.Clear(); _marched.Clear(); _bodies.Clear(); _diary.Clear();
+        _news = Math.Max(0, World.Events.Count - 6); _battles = World.Battles.Count;
+    }
+
+    static Look LookOf(Person p, int day) => p.Side == Side.Trolls ? p.Job == Job.Warrior ? Look.TrollWarrior : Look.Troll
+        : !p.IsAdult(day) ? Look.Child : p.Job == Job.Guard ? Look.Guard : p.TripDays > 0 && p.Place == Place.Road ? Look.Carter : Look.Commoner;
+
+    public Frame Next()
+    {
+        var w = World;
+        _diary.Clear();
+        var f = new Frame { Day = w.Day, Hour = w.Hour, Season = w.Season };
+        int now = w.Day * 24 + w.Hour;
+        w.StepHour();
+        var walkers = new Walker[w.People.Count];
+        int n = 0;
+        var placed = new HashSet<int>();
+
+        f.Battles = w.Battles.Skip(_battles).ToArray(); _battles = w.Battles.Count;
+        foreach (var b in f.Battles) StageBattle(b);
+        var bands = new List<(Point, Point, BandGoal, BandState, int)>();
+        foreach (var b in w.Bands) MoveBand(b);
+        foreach (var gone in _marched.Keys.Where(b => !w.Bands.Contains(b)).ToList()) _marched.Remove(gone);
+        f.Bands = bands.ToArray();
+
+        foreach (var p in w.People)
+        {
+            if (!p.Alive || placed.Contains(p.Id)) continue;
+            if (p.Side == Side.Trolls) f.Trolls++; else f.Population++;
+            var to = w.PositionOf(p);
+            bool hidden = World.Indoors(p);
+            var walker = New(p, to, hidden);
+            walker.Works = p.Place == Place.Work;
+            if (Map.Distance(walker.From, to) > 1)
+            {
+                walker.Path = p.Side == Side.Trolls ? new() { walker.From, to } : TownPlan.Route(walker.From, to);
+                walker.Metres1 = TownPlan.Length(walker.Path);
+                double takes = p.Place == Place.Road ? 1 : Math.Min(1, walker.Metres1 / Map.WalkMetresPerHour);
+                walker.Start = (float)((1 - takes) * (p.Id * 0.61803398875 % 1) * 0.7);
+                walker.Stop = (float)(walker.Start + takes);
+            }
+            Add(walker);
+        }
+
+        f.Walkers = walkers; f.Count = n;
+        _bodies.RemoveAll(b => b.UntilHour <= now);
+        f.Bodies = _bodies.ToArray();
+        foreach (var b in f.Battles) foreach (int id in b.Fallen) if (_last.Remove(id, out var at)) _bodies.Add(new Body(at.At, LookOf(w.People[id], w.Day), id * 2.4f, now + 14));
+        f.HouseStages = new byte[w.Houses.Count]; f.HouseLived = new bool[w.Houses.Count];
+        for (int i = 0; i < w.Houses.Count; i++) { f.HouseStages[i] = (byte)w.Houses[i].Stage; f.HouseLived[i] = w.Houses[i].Household >= 0; }
+        f.News = w.Events.Skip(_news).ToArray(); _news = w.Events.Count;
+        f.Diary = _diary.ToArray();
+        Array.Copy(w.AveragePrice, f.Prices, World.Goods);
+        f.NorthHeld = w.Held(Site.NorthBridge); f.EastHeld = w.Held(Site.EastBridge);
+        return f;
+
+        Walker New(Person p, Point to, bool hidden)
+        {
+            var from = _last.TryGetValue(p.Id, out var was) ? was : (At: to, Hidden: hidden);
+            return new Walker { Id = p.Id, Look = LookOf(p, w.Day), Job = p.Job, From = from.At, To = to, HiddenBefore = from.Hidden, HiddenAfter = hidden, FallsAt = 2, Facing = p.Id * 2.4f % 6.283f };
+        }
+        void Add(Walker x) { placed.Add(x.Id); walkers[n++] = x; _last[x.Id] = (x.To, x.HiddenAfter); }
+
+        // Both sides run to the place, meet in ranks, and the fallen drop one by one.
+        void StageBattle(Battle b)
+        {
+            var road = Map.MarchRoute(b.Site);
+            var centre = road[^1];
+            double dx = centre.X - road[^2].X, dy = centre.Y - road[^2].Y, len = Math.Sqrt(dx * dx + dy * dy);
+            if (b.Site == Site.NorthBridge) { dx = 0; dy = -1; len = 1; }
+            if (b.Site == Site.EastBridge) { dx = -1; dy = 0; len = 1; }
+            dx /= len; dy /= len;                                    // the way the trolls are facing
+            bool narrow = b.Site is Site.NorthBridge or Site.EastBridge;      // a bridge is nine metres wide
+            var falls = new Dictionary<int, float>();
+            for (int i = 0; i < b.Fallen.Count; i++) falls[b.Fallen[i]] = 0.42f + 0.5f * (i + 0.5f) / b.Fallen.Count;
+            Rank(b.Trolls, -1, 3.1, narrow ? 3 : 30); Rank(b.Defenders, 1, 1.6, narrow ? 5 : 40);
+
+            void Rank(List<int> side, int sign, double gap, int files)
+            {
+                for (int i = 0; i < side.Count; i++)
+                {
+                    var p = w.People[side[i]];
+                    if (placed.Contains(p.Id)) continue;
+                    if (p.Alive) { if (p.Side == Side.Trolls) f.Trolls++; else f.Population++; }
+                    double depth = sign * (1.1 + i / files * gap), across = (i % files - (Math.Min(files, side.Count) - 1) / 2.0) * gap + (i / files % 2) * 0.5;
+                    var x = New(p, new(centre.X + dx * depth - dy * across, centre.Y + dy * depth + dx * across), false);
+                    x.Look = p.Side == Side.Trolls ? Look.TrollWarrior : p.Job == Job.Guard ? Look.Guard : Look.Commoner;
+                    x.Path = p.Side == Side.Trolls ? new() { x.From, x.To } : TownPlan.Route(x.From, x.To);
+                    x.Metres1 = TownPlan.Length(x.Path);
+                    x.Stop = 0.3f + 0.08f * (p.Id * 0.618f % 1);
+                    x.Facing = (float)Math.Atan2(-dy * sign, -dx * sign);
+                    x.Fights = true;
+                    if (falls.TryGetValue(p.Id, out float at)) x.FallsAt = at;
+                    Add(x);
+                }
+            }
+        }
+
+        void MoveBand(Warband b)
+        {
+            var road = Map.MarchRoute(b.Target);
+            double length = TownPlan.Length(road), whole = Math.Ceiling(length / Map.WarbandMetresPerHour);
+            bool fought = b.Members.Count > 0 && placed.Contains(b.Members[0]);
+            bool back = b.State == BandState.Returning;
+            double to = b.State == BandState.Holding ? length : back ? length * (b.HoursLeft / whole) : length * (1 - b.HoursLeft / whole);
+            double from = _marched.TryGetValue(b, out double m) ? m : b.State == BandState.Marching ? Math.Max(0, to - length / whole) : to;
+            _marched[b] = to;
+            bands.Add((TownPlan.Along(road, from), TownPlan.Along(road, to), b.Goal, b.State, b.Members.Count));
+            if (fought) { return; }
+            if (back) { road.Reverse(); from = length - from; to = length - to; }
+            bool holding = b.State == BandState.Holding;
+            for (int i = 0; i < b.Members.Count; i++)
+            {
+                var p = w.People[b.Members[i]];
+                f.Trolls++;
+                const int files = 3;
+                float across = (i % files - 1f) * 3.1f, behind = i / files * 3.6f + p.Id * 0.618f % 1.2f;
+                var at = TownPlan.Along(road, to - behind);
+                var before = TownPlan.Along(road, to - behind - 2);
+                double dx = at.X - before.X, dy = at.Y - before.Y, n1 = Math.Max(0.01, Math.Sqrt(dx * dx + dy * dy));
+                if (holding) { dx = b.Target == Site.EastBridge ? -1 : 0; dy = b.Target == Site.EastBridge ? 0 : -1; n1 = 1; var c = Map.Of(b.Target); double d = 14 - i / files * 3.4; at = new(c.X + dx * d, c.Y + dy * d); }
+                var end = new Point(at.X - dy / n1 * across, at.Y + dx / n1 * across);
+                var x = New(p, end, false);
+                x.Look = Look.TrollWarrior;
+                x.Facing = (float)Math.Atan2(dy, dx);
+                if (!_last.ContainsKey(p.Id)) { var s = TownPlan.Along(road, from - behind); x.From = new(s.X - dy / n1 * across, s.Y + dx / n1 * across); }
+                if (Math.Abs(to - from) > 1)
+                {
+                    x.Path = road; x.Metres0 = from; x.Metres1 = to; x.Across = across; x.Behind = behind; x.Stop = holding ? 0.95f : 1;
+                }
+                else if (Map.Distance(x.From, end) > 0.5) { x.Path = new() { x.From, end }; x.Metres1 = Map.Distance(x.From, end); x.Stop = 0.1f; }   // close ranks
+                Add(x);
+            }
+        }
+    }
+
+    static readonly string[] Trades = { "no trade", "farmer", "baker", "woodcutter", "miner", "smith", "carter", "builder", "guard", "healer", "innkeeper", "forager", "warrior" };
+
+    /// <summary>What a stranger could learn about someone by asking around.</summary>
+    public (string Name, string Line, string[] Facts) Describe(int id)
+    {
+        var w = World; var p = w.People[id];
+        string trade = p.Side == Side.Trolls ? p.Job == Job.Warrior ? "troll warrior" : "troll forager" : p.IsAdult(w.Day) ? Trades[(int)p.Job] : "child";
+        string line = $"{char.ToUpper(trade[0])}{trade[1..]}, aged {p.AgeYears(w.Day)}";
+        if (!p.Alive) return (p.Name, line, new[] { "Dead or gone." });
+        var facts = new List<string>();
+        facts.Add(p.Place switch
+        {
+            Place.Home => w.Hour is < 6 or >= 22 ? "Asleep at home" : "At home", Place.Work => "At work", Place.Market => "Shopping at the market", Place.Inn => "Drinking at an inn",
+            Place.Road => "On the north road with a cart", Place.Jail => "In the gaol", Place.Camp => "At the camp in the hills", _ => "Marching with a warband"
+        } + (p.Health < 60 ? ", wounded" : p.Sick ? ", unwell" : p.HungryDays > 0 ? ", hungry" : ""));
+        if (p.Household >= 0)
+        {
+            var h = w.Households[p.Household];
+            facts.Add($"Household of {h.Members.Count} with {h.Coins:N0} coins and {h.Bread} loaves");
+            facts.Add(h.House >= 0 ? "Has a roof of their own" : "Sleeps in a tent outside the walls");
+            if (p.Spouse >= 0) facts.Add($"Married to {w.People[p.Spouse].Name}");
+        }
+        foreach (var m in p.Memories)
+        {
+            if (m.Kind == MemoryKind.None || w.FeelingAbout(p, m.Who) == 0) continue;
+            string who = m.Who >= 0 ? w.People[m.Who].Name : "";
+            facts.Add(m.Kind switch
+            {
+                MemoryKind.GoodTrade => $"Trusts {who} for a fair deal", MemoryKind.Robbed => $"Was robbed by {who}",
+                MemoryKind.Friend => $"Friends with {who}", _ => "Hates the trolls for what they did"
+            });
+        }
+        return (p.Name, line, facts.ToArray());
+    }
+}
