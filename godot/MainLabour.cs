@@ -56,6 +56,8 @@ public partial class Main
         public int[] Carries { get; set; } = Array.Empty<int>();
         public int[] Practice { get; set; } = Array.Empty<int>();
         public bool FreeBuilding { get; set; }
+        /// <summary>Out of a hundred. A file from before wounds were kept has none, and its settler is whole.</summary>
+        public int Health { get; set; } = 100;
     }
 
     /// <summary>
@@ -77,6 +79,7 @@ public partial class Main
             for (int i = 0; i < Labour.Kinds && i < (kept.Carries?.Length ?? 0); i++) _settler.Take((Stuff)i, kept.Carries![i]);
             for (int i = 0; i < Labour.Callings && i < (kept.Practice?.Length ?? 0); i++) _settler.Learn((Calling)i, kept.Practice![i]);
             _free = kept.FreeBuilding;
+            _settler.Restore(kept.Health);
         }
         else
         {
@@ -107,7 +110,8 @@ public partial class Main
     {
         if (!_keeps || (_settler.Version == _packKept && _free == _freeKept)) return;
         int version = _settler.Version; bool free = _free;
-        string words = JsonSerializer.Serialize(new Kept { Coins = _settler.Coins, Carries = _settler.Carries.ToArray(), Practice = _settler.Practice.ToArray(), FreeBuilding = free });
+        // Someone struck down comes round with a wound: if the game is closed while they lie there, that is how they are found next time.
+        string words = JsonSerializer.Serialize(new Kept { Coins = _settler.Coins, Carries = _settler.Carries.ToArray(), Practice = _settler.Practice.ToArray(), FreeBuilding = free, Health = _settler.Health > 0 ? _settler.Health : Combat.WakesWith });
         // Only a file that was written whole counts as kept: a failed write is tried again, and the old file stays as it was.
         if (Built.WriteWhole(SettlerIn, words)) { _packKept = version; _freeKept = free; }
         else if (!_saveFailed) { _saveFailed = true; GD.PrintErr("What the player carries could not be saved."); }
@@ -193,7 +197,7 @@ public partial class Main
     /// <summary>The F key: work at what is nearest, open the stall, or stop what is being done.</summary>
     void UseNearest()
     {
-        if (!_walking || _building) return;
+        if (!_walking || _building || _down >= 0) return;
         if (_stall >= 0) { CloseTrade(); return; }
         if (_toil != Toil.None) { StopWork(null); return; }
         LookAbout(_player.Feet);        // where the player stands at this moment, not where they stood a frame ago
@@ -217,6 +221,7 @@ public partial class Main
 
     void Begin(Toil toil)
     {
+        if (_arm != Arm.None) TakeUp(Arm.None, false);       // hands are for one thing at a time
         _toil = toil; _workedOn = _useOn;
         _stroke = 0; _strokes = 0; _made = 0; _struck = false; _swing = null;
         _player.Goal = null;

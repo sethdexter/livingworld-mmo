@@ -171,31 +171,28 @@ public sealed class FrameMaker
         // Both sides run to the place, meet in ranks, and the fallen drop one by one.
         void StageBattle(Battle b)
         {
-            var road = Map.MarchRoute(b.Site);
-            var centre = road[^1];
-            double dx = centre.X - road[^2].X, dy = centre.Y - road[^2].Y, len = Math.Sqrt(dx * dx + dy * dy);
-            if (b.Site == Site.NorthBridge) { dx = 0; dy = -1; len = 1; }
-            if (b.Site == Site.EastBridge) { dx = -1; dy = 0; len = 1; }
-            dx /= len; dy /= len;                                    // the way the trolls are facing
-            bool narrow = b.Site is Site.NorthBridge or Site.EastBridge;      // a bridge is nine metres wide
             var falls = new Dictionary<int, float>();
             for (int i = 0; i < b.Fallen.Count; i++) falls[b.Fallen[i]] = 0.42f + 0.5f * (i + 0.5f) / b.Fallen.Count;
-            Rank(b.Trolls, -1, 3.1, narrow ? 3 : 30); Rank(b.Defenders, 1, 1.6, narrow ? 5 : 40);
+            Rank(b.Trolls, false); Rank(b.Defenders, true);
 
-            void Rank(List<int> side, int sign, double gap, int files)
+            void Rank(List<int> side, bool town)
             {
                 for (int i = 0; i < side.Count; i++)
                 {
                     var p = w.People[side[i]];
                     if (placed.Contains(p.Id)) continue;
                     if (p.Alive) { if (p.Side == Side.Trolls) f.Trolls++; else f.Population++; }
-                    double depth = sign * (1.1 + i / files * gap), across = (i % files - (Math.Min(files, side.Count) - 1) / 2.0) * gap + (i / files % 2) * 0.5;
-                    var x = New(p, new(centre.X + dx * depth - dy * across, centre.Y + dy * depth + dx * across), false);
+                    var (spot, facing) = Ranks.Spot(b.Site, i, side.Count, town);
+                    var x = New(p, spot, false);
                     x.Look = p.Side == Side.Trolls ? Look.TrollWarrior : p.Job == Job.Guard ? Look.Guard : Look.Commoner;
-                    x.Path = p.Side == Side.Trolls ? new() { x.From, x.To } : TownPlan.Route(x.From, x.To);
-                    x.Metres1 = TownPlan.Length(x.Path);
-                    x.Stop = 0.3f + 0.08f * (p.Id * 0.618f % 1);
-                    x.Facing = (float)Math.Atan2(-dy * sign, -dx * sign);
+                    // Whoever is in their place already stands there; the rest run to it.
+                    if (Map.Distance(x.From, x.To) > 0.5)
+                    {
+                        x.Path = p.Side == Side.Trolls ? new() { x.From, x.To } : TownPlan.Route(x.From, x.To);
+                        x.Metres1 = TownPlan.Length(x.Path);
+                        x.Stop = Math.Min(0.3f + 0.08f * (p.Id * 0.618f % 1), (float)(0.02 + x.Metres1 / 400));
+                    }
+                    x.Facing = facing;
                     x.Fights = true;
                     if (falls.TryGetValue(p.Id, out float at)) { x.FallsAt = at; fell[p.Id] = x; }
                     Add(x);
@@ -209,7 +206,8 @@ public sealed class FrameMaker
             double length = TownPlan.Length(road), whole = Math.Ceiling(length / Map.WarbandMetresPerHour);
             bool fought = b.Members.Count > 0 && placed.Contains(b.Members[0]);
             bool back = b.State == BandState.Returning;
-            double to = b.State == BandState.Holding ? length : back ? length * (b.HoursLeft / whole) : length * (1 - b.HoursLeft / whole);
+            bool forming = b.State == BandState.Forming;
+            double to = b.State == BandState.Holding || forming ? length : back ? length * (b.HoursLeft / whole) : length * (1 - b.HoursLeft / whole);
             double from = _marched.TryGetValue(b, out double m) ? m : b.State == BandState.Marching ? Math.Max(0, to - length / whole) : to;
             _marched[b] = to;
             bands.Add((TownPlan.Along(road, from), TownPlan.Along(road, to), b.Goal, b.State, b.Members.Count));
@@ -227,11 +225,20 @@ public sealed class FrameMaker
                 double dx = at.X - before.X, dy = at.Y - before.Y, n1 = Math.Max(0.01, Math.Sqrt(dx * dx + dy * dy));
                 if (holding) { dx = b.Target == Site.EastBridge ? -1 : 0; dy = b.Target == Site.EastBridge ? 0 : -1; n1 = 1; var c = Map.Of(b.Target); double d = 14 - i / files * 3.4; at = new(c.X + dx * d, c.Y + dy * d); }
                 var end = new Point(at.X - dy / n1 * across, at.Y + dx / n1 * across);
+                float facing = (float)Math.Atan2(dy, dx);
+                // Forming up, they stand in the line they will fight in, so that nobody shifts when the fight begins.
+                if (forming) (end, facing) = Ranks.Spot(b.Target, i, b.Members.Count, false);
                 var x = New(p, end, false);
                 x.Look = Look.TrollWarrior;
-                x.Facing = (float)Math.Atan2(dy, dx);
-                if (!_last.ContainsKey(p.Id)) { var s = TownPlan.Along(road, from - behind); x.From = new(s.X - dy / n1 * across, s.Y + dx / n1 * across); }
-                if (Math.Abs(to - from) > 1)
+                x.Facing = facing;
+                if (!_last.ContainsKey(p.Id) && !forming) { var s = TownPlan.Along(road, from - behind); x.From = new(s.X - dy / n1 * across, s.Y + dx / n1 * across); }
+                if (forming)
+                {
+                    // Off the road and into line: the last stretch of the march takes most of an hour, closing a gap takes a moment.
+                    double far = Map.Distance(x.From, end);
+                    if (far > 0.5) { x.Path = new() { x.From, end }; x.Metres1 = far; x.Stop = far > 60 ? 0.8f + 0.15f * (p.Id * 0.618f % 1) : 0.1f; }
+                }
+                else if (Math.Abs(to - from) > 1)
                 {
                     x.Path = road; x.Metres0 = from; x.Metres1 = to; x.Across = across; x.Behind = behind; x.Stop = holding ? 0.95f : 1;
                 }
@@ -274,5 +281,25 @@ public sealed class FrameMaker
             });
         }
         return (p.Name, line, facts.ToArray());
+    }
+}
+
+/// <summary>Where each fighter stands when two sides meet at a place: the trolls in line on the side they came from, the place's own people facing them.</summary>
+public static class Ranks
+{
+    /// <summary>The spot and the facing of the fighter numbered <paramref name="i"/> of <paramref name="count"/> on one side.</summary>
+    public static (Point At, float Facing) Spot(Site site, int i, int count, bool town)
+    {
+        var road = Map.MarchRoute(site);
+        var centre = road[^1];
+        double dx = centre.X - road[^2].X, dy = centre.Y - road[^2].Y, len = Math.Sqrt(dx * dx + dy * dy);
+        if (site == Site.NorthBridge) { dx = 0; dy = -1; len = 1; }
+        if (site == Site.EastBridge) { dx = -1; dy = 0; len = 1; }
+        dx /= len; dy /= len;                                    // the way the trolls are facing
+        bool narrow = site is Site.NorthBridge or Site.EastBridge;      // a bridge is nine metres wide
+        int sign = town ? 1 : -1, files = town ? narrow ? 5 : 40 : narrow ? 3 : 30;
+        double gap = town ? 1.6 : 3.1;
+        double depth = sign * (1.1 + i / files * gap), across = (i % files - (Math.Min(files, count) - 1) / 2.0) * gap + (i / files % 2) * 0.5;
+        return (new(centre.X + dx * depth - dy * across, centre.Y + dy * depth + dx * across), (float)Math.Atan2(-dy * sign, -dx * sign));
     }
 }

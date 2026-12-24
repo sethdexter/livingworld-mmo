@@ -77,7 +77,8 @@ public sealed class House
 }
 
 public enum BandGoal { HoldBridge, RaidFarms, Siege }
-public enum BandState { Marching, Holding, Returning }
+/// <summary>Forming is the two hours before a strike: the band comes in sight of the place and stands in line before it.</summary>
+public enum BandState { Marching, Holding, Returning, Forming }
 
 /// <summary>A group with one goal. It is a marker on the road until it arrives.</summary>
 public sealed class Warband

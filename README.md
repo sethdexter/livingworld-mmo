@@ -16,6 +16,7 @@ Unzip `LivingWorld-windows.zip` and run `LivingWorld.exe` in the `Living World` 
 | Space, and 1 to 4 | pause, and set the pace (1 is real pace: 15 minutes to the hour) |
 | N | skip ahead to the next troll attack |
 | B, H, C | find a warband on the march, go to the town, go to the troll camp |
+| The East gate button | go to where the next attack will land |
 | F11 | full screen |
 
 Nobody has a name over their head. You tell people apart by size, shape, clothes and what they are doing.
@@ -51,6 +52,7 @@ Press Tab, or the Walk the town button, to step down into the town as a travelle
 | Mouse wheel, Q and E, or drag with the middle mouse button | zoom and turn the camera |
 | Click a person | see who they are |
 | F | work at whatever is nearest, or trade at a market stall (see Work and trade) |
+| G | take up something to fight with (see Stand with the town) |
 
 Walls, furniture, the town wall and the market stalls stop you. Doors are open to walk through and stairs can be climbed. When you are inside a house its walls are drawn only waist high so you can see the room, and whatever stands between you and the camera gets a hole in it.
 
@@ -96,6 +98,36 @@ The stallholders are the simulated woodcutters and miners of the town, selling t
 
 Felling and quarrying are practice in the Resources profession, sawing, dressing and building in Infrastructure. Each level makes that work an eighth quicker. The pack, your coins and your practice are saved.
 
+## Stand with the town
+
+A warband that comes in sight of the town or the farms no longer strikes at once. It forms up in line for two hours first. The news says so, the pace drops to Fast if it was quicker, and the East gate button shows the place. That is the time to step down with Tab and go out to meet them, or to stay behind the wall.
+
+| Do this | To |
+| --- | --- |
+| G | take something in hand to fight with. Each press changes it: spear, sword and shield, maul, felling axe, pick, mason's hammer, then empty hands |
+| Click, or V | strike toward the pointer. You stand where you are until the blow has landed |
+| Hold the right mouse button, or Ctrl | raise the shield, if you have one. You walk slowly behind it and cannot run |
+| Walk backwards or aside | get out of the way of a club |
+
+What you hold decides how you fight. There is no fighting class, no healer and no tank: every one of these brings some offence, some defence or some use to others, and all the numbers are in one table (`Combat` in `Fray.cs`).
+
+| In hand | Reach | Takes from a troll's 100 | A blow takes | What it brings |
+| --- | --- | --- | --- | --- |
+| Spear | 3.3 m | 20 | 0.7 s | Reach. A club reaches 2.7 m, so a spear strikes a troll that cannot yet strike you |
+| Sword and shield | 2.4 m | 17 | 0.55 s | The shield. Raised and turned toward the blow, it lets 9 of a club's 34 through |
+| Maul | 2.6 m | 34 | 1.15 s | It lays a troll on its back for two seconds, for anyone to strike, and stops a club that is already swinging |
+| Felling axe | 2.3 m | 27 | 0.85 s | A heavy cut |
+| Pick | 2.3 m | 31 | 1.05 s | The heaviest blow of the working tools, and the slowest |
+| Mason's hammer | 2.1 m | 13 | 0.5 s | Quick, and it stops a club in mid-swing |
+
+A troll warrior that sees you within nine metres leaves its place and comes for you, and no more than three come at once. It walks up, swings, and rests for a moment before the next. Its blow is aimed when the swing starts and lands a little under half a second later, on whoever is still within 2.7 m in front of it. So you stay alive by the things the concept doc names: reach, timing, what is in your hand, the ground and knowing when to leave. Step back as the club comes up and it hits the air. A blow that lands takes 34 of your 100, spoils your own blow if it was on its way, and leaves you winded for a moment. Walls stop a troll and its club, so a house, a stair or the town wall is a place to get your breath, and a troll that cannot get at you for four seconds gives up and goes back to its line. It also gives up if you get more than 18 m away, and it never goes further than 34 m from its place. A troll that went back hurt is still hurt when it comes again.
+
+Nothing mends you during a fight. Wounds last: after two quiet hours you mend 3 an hour, so a bad beating takes more than a day to get over. Below 40 you limp and cannot run. The pack panel shows your health and what is in your hand. Nothing is ever drawn over anyone's head, so a troll's hurt shows only in how it stoops.
+
+A troll you fell is dead in the simulation too: its band is one fewer when the fight for the town is worked out, the last troll of a band takes the band with it, and the town pays you 300 coins from its treasury for each. If you are struck down the screen goes dark and you wake on the market square with 20 health and everything you carried.
+
+The same goes anywhere there are troll warriors: at a bridge they hold, on the road as they march, and in their camp. A held bridge can be cleared by hand, one troll at a time.
+
 ## Buildings
 
 Every house, shop and inn is put together from the art kit in `godot/kit`: walls, floors, posts, beams, doors, stairs and roof slopes on a grid of 2 m cells and 3 m storeys. `kit.json` lists the pieces and the plans (cottage, small house, long house, brick house, shop, inn) as lists of pieces in the order they are built. The pieces are straight. A shader bends each building as a whole from its own seed, so no two lean the same way and the pieces still meet. Close to the camera a house is all of its pieces. Further off than 260 m it is a stand-in of a few dozen triangles with the same outline. A house being built shows the pieces the builders have put up so far.
@@ -115,7 +147,7 @@ You need [Godot 4.7.2 .NET](https://godotengine.org/download) and the [.NET 10 S
     godot --path .
     godot --path . -- --seed 2            another world; the same seed always gives the same world
     godot --path . -- --selftest          presses every control, reports, and exits with 0 if all is well
-    godot --path . -- --shots shots       saves 47 screenshots of set moments into a folder (add --only world, town, walk, build, work or people for one group)
+    godot --path . -- --shots shots       saves 54 screenshots of set moments into a folder (add --only world, town, walk, build, work, people or siege for one group)
 
 The simulation alone, with no graphics, from this folder:
 
@@ -138,7 +170,7 @@ A year is 120 days: four seasons of 30.
 | `src/LivingWorld.Sim/TownPlan.cs` | Streets, house plots, gates, and routes along them |
 | `src/LivingWorld.Sim/Map.cs` | Where everyone is, in metres, at any moment |
 | `src/LivingWorld.Sim/Frames.cs` | Turns each simulated hour into paths a view can play back smoothly |
-| `godot/Main.cs` | Runs the simulation an hour ahead on another thread and plays it back; keys and mouse; the self-test |
+| `godot/Main.cs` | Works out each hour of the simulation on another thread, just before it is needed, and plays it back; keys and mouse; the self-test |
 | `src/LivingWorld.Sim/Wonk.cs` | The rule that makes a building crooked, shared with the kit shader |
 | `godot/Kit.cs` | Reads the building kit: pieces, plans, materials |
 | `godot/Houses.cs` | The town's houses from the kit: full pieces near the camera, stand-ins far away, building sites piece by piece |
@@ -150,6 +182,8 @@ A year is 120 days: four seasons of 30.
 | `src/LivingWorld.Sim/Trades.cs` | Work and trade: what a pack holds, what trees and rocks give and when they come back, practice and levels, selling to and buying from a stallholder |
 | `godot/Gather.cs` | Every tree and rock as a thing that can be worked: felling, stumps, shrinking rocks, and trunks that stop the walker |
 | `godot/MainLabour.cs` | The F key: what is in reach, the strokes of the work, the two yards, the stall, paying for building pieces, saving the pack |
+| `src/LivingWorld.Sim/Fray.cs` | A fight between one person and the trolls who come at them: what each thing to fight with does, how a troll closes, swings and gives up, wounds and mending, and the bounty for a troll |
+| `godot/MainFray.cs` | The fight on screen: taking up arms, striking, the shield, which trolls come, where the fallen lie, being struck down and coming round |
 | `godot/Figures.cs`, `godot/figure.gdshader` | The art thread's people and trolls, and the movements they are given |
 | `godot/Crowd.cs` | Every person and troll in sight, drawn in a batch for each kind of body: who wears what, what each is seen doing, and who is drawn round or plain |
 | `godot/Rig.cs` | Camera, sun and moon, rain and fog |
@@ -180,6 +214,12 @@ A year is 120 days: four seasons of 30.
 - A stride covers 1.9 m walking and 2.9 m running for a grown person (`WalkStride` and `RunStride` in `Crowd.cs`), and legs make at most 2.2 turns a second walking and 2.8 running. Faster than that, at the quicker paces, people slide: that is time hurrying, not them.
 - Stepping down into the town sets the pace to real pace (`Walk` in `Main.cs`).
 - Round figures are drawn within 130 m and for at most about 1,400 people (`RoundWithin` and `RoundAtMost` in `Crowd.cs`).
+- Fighting, all in `Combat` in `Fray.cs`: every number in the table above; a troll has 100 health, hits for 34, reaches 2.7 m and walks at 2.6 m/s, which is slower than you; three come at once from within 9 m; a wounded player mends 3 an hour after two quiet hours and limps below 40.
+- All six things to fight with are yours from the start and never break, like the working tools. The real game would have you make, buy and carry them.
+- Being struck down costs nothing but the walk back and the wound: you wake on the market square with 20 health and your whole pack. What a dead player drops is one of the concept doc's open decisions, so the prototype takes nothing.
+- The town pays 300 coins for a troll (`TrollBounty` in `Fray.cs`), out of its treasury and only while it has the coins. This stands in for the concept doc's rewards for defenders and its contracts to clear a bridge.
+- A warband forms up for two hours before it strikes (`FormsUpHours` in `Trolls.cs`). The clan still times its marches to land in the evening, counting those hours.
+- When a warband forms up the pace drops to Fast (`Heed` in `MainFray.cs`).
 
 ## Known simplifications
 
@@ -187,7 +227,12 @@ A year is 120 days: four seasons of 30.
 - The wall, bridges, market stalls, mine and troll camp are still whole shapes made in code. Only houses, shops and inns come from the kit so far.
 - The town grows its own food but needs timber from the north woods and ore from the eastern hills, so a held bridge stops that trade.
 - The outside world is one purse of coins that carters trade with.
-- Fights are settled as groups when a warband arrives, then acted out.
+- The fight between a warband and the town is still settled as groups when the forming-up is over, then acted out. Only the player's own fight is blow by blow. The two meet in one place: a troll the player has felled is missing from its band when the groups are counted.
+- Only the nearest three troll warriors break ranks for the player. The rest of the line stands and watches, and the townsfolk in the line do not help the player or get helped.
+- A troll the player is fighting that the town's side kills in the same hour falls where it stands, and pays nothing.
+- A troll walks straight at the player. A wall stops it, and it does not look for the door.
+- The player's blows hurt trolls only. Townsfolk cannot be struck, though the real game has fighting between players everywhere.
+- The medical profession has no part yet. The concept doc gives it the mending after a fight.
 - Trolls live, work and fight as individuals but have no families or moods yet.
 - It always rains.
 - The player is a visitor: the simulated people do not see, avoid or talk to them yet, and the player walks through them.
@@ -197,10 +242,10 @@ A year is 120 days: four seasons of 30.
 - Indoors, walls drawn waist high still stop you at full height, and an open door leaf is not solid.
 - Once you have started on a rock you keep at it from where you stand, even as it shrinks away from the pick.
 - Only the player gathers by hand. The simulated woodcutters and miners still make their goods as numbers, and do not fell the trees you see.
-- Trolls ignore the player, so the woods are safe to work even while the north bridge is held. That is exactly when timber sells best, which will need a danger to match.
+- Only troll warriors go for the player. Trolls who are not warriors ignore them, and the woods themselves are safe to work while the north bridge is held: the danger is at the bridge, on the way home with the timber.
 - Felled trees and worked rocks are remembered only until the game is closed.
 - Healers, merchants and guards stand at their work.
 - Tools are always in the hand: a farmer brings the fork to market. Far off, children are grown figures made small. The oxen and carts on the road are still shapes made in code, though the art thread has an ox, a horse and their movements ready.
 - Where each of the townsfolk is in a stride, a fall or a blow is worked out from the hour, not remembered for each of them. So when the pace of time is changed, some jump to another moment of their movement for an instant.
-- A sale acts on the simulation as it stands, which runs up to an hour ahead of what is drawn.
+- A sale, or a troll felled, acts on the simulation as it stands, which is the end of the hour on screen. The next hour is worked out only in the last second and a half of the one being shown, so what the player does in an hour counts in the next.
 - One player and no server. What is built by hand and what the player carries are saved; the town starts again on day 1 each time.

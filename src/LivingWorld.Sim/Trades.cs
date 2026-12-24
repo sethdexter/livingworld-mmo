@@ -147,6 +147,45 @@ public sealed class Settler
 
     /// <summary>Called by the world when coins change hands.</summary>
     internal void Pay(long coins) { Coins += coins; Version++; }
+
+    /// <summary>
+    /// Out of a hundred. Blows take from it and nothing gives it back in a fight: there is no healer to stand
+    /// behind. A wound mends by the hour afterwards, slowly.
+    /// </summary>
+    public int Health { get; private set; } = 100;
+    int _quietHours = Combat.MendsAfterHours;
+    /// <summary>Hurt badly enough to limp: no running until it has mended.</summary>
+    public bool Limps => Health < Combat.Limps;
+
+    internal void Wound(int harm)
+    {
+        Health = Math.Max(0, Health - Math.Max(0, harm));
+        _quietHours = 0;
+        Version++;
+    }
+
+    /// <summary>Hours pass. A wound starts to mend once a couple of them have gone by without another blow.</summary>
+    public void Rest(int hours)
+    {
+        if (hours <= 0) return;
+        int waits = Math.Max(0, Combat.MendsAfterHours - _quietHours);
+        _quietHours = (int)Math.Min(Combat.MendsAfterHours, (long)_quietHours + hours);
+        long mending = (long)hours - waits;
+        if (mending <= 0 || Health <= 0 || Health >= 100) return;
+        Health = (int)Math.Min(100, Health + mending * Combat.MendsPerHour);
+        Version++;
+    }
+
+    /// <summary>Someone struck down is carried off and comes round, badly hurt. Nothing they carried is lost.</summary>
+    public void ComeRound()
+    {
+        if (Health > 0) return;
+        Health = Combat.WakesWith; _quietHours = 0;
+        Version++;
+    }
+
+    /// <summary>The health someone had when they were last here. Read with care: never dead, never more than whole.</summary>
+    public void Restore(int health) { Health = Math.Clamp(health, 1, 100); Version++; }
 }
 
 /// <summary>

@@ -31,8 +31,14 @@ public partial class Player : CharacterBody3D
     float _workPhase;
     /// <summary>How long one movement takes to give way to the next, in seconds.</summary>
     const float FadeSeconds = 0.16f;
-    /// <summary>What is in the right hand.</summary>
+    /// <summary>What is in the hand.</summary>
     public Tool Held;
+    /// <summary>Hurt badly enough to limp: slower, and no running. And moving with care behind a raised shield.</summary>
+    public bool Wounded, Slow;
+    /// <summary>How fast the feet go behind a raised shield, in metres a second, and how much a wound slows them.</summary>
+    const float GuardSpeed = 1.8f, WoundedPace = 0.7f;
+    /// <summary>Which way the body faces, as an angle on the map: 0 is east and a quarter turn is north.</summary>
+    public float Facing => _facing;
 
     /// <summary>A place to walk to, set by a click. Cleared on arrival, when a key is pressed, or when something is in the way.</summary>
     public Vector3? Goal
@@ -103,7 +109,10 @@ public partial class Player : CharacterBody3D
     {
         if (_hold > 0) { _hold--; Animate(0, Clip.Idle, 0); return; }
         delta = Mathf.Min(delta, 0.25f);        // after a long hitch, walk on from here rather than leap
+        run &= !Wounded && !Slow;
         float speed = run ? RunSpeed : WalkSpeed;
+        if (Wounded) speed *= WoundedPace;
+        if (Slow) speed = Mathf.Min(speed, GuardSpeed);
         if (wish.LengthSquared() > 0.001f) Goal = null;
         else if (Goal is { } goal)
         {
@@ -140,7 +149,7 @@ public partial class Player : CharacterBody3D
         float went = moved.Length();
         bool going = went > 0.3f * delta && wish.LengthSquared() > 0.01f;
         if (going) _facing = Mathf.LerpAngle(_facing, Mathf.Atan2(-wish.Z, wish.X), 1 - Mathf.Exp(-14 * delta));
-        Animate(delta, going ? run ? Clip.Run : Clip.Walk : Clip.Idle, went);
+        Animate(delta, going ? run ? Clip.Run : Wounded ? Clip.Limp : Clip.Walk : Clip.Idle, went);
     }
 
     /// <summary>Carries the body's movement on by one frame: the work in hand if there is any, or else standing, walking or running.</summary>
@@ -157,7 +166,7 @@ public partial class Player : CharacterBody3D
         }
         else if (now != _clip && _fade <= 0)
         {
-            bool inStep = (now is Clip.Walk or Clip.Run) && (_clip is Clip.Walk or Clip.Run);       // a walk breaks into a run without missing a step
+            bool inStep = (now is Clip.Walk or Clip.Run or Clip.Limp) && (_clip is Clip.Walk or Clip.Run or Clip.Limp);       // a walk breaks into a run without missing a step
             _was = _clip; _wasPhase = _phase; _fade = 1;
             _clip = now;
             if (!inStep) _phase = 0;
@@ -168,6 +177,7 @@ public partial class Player : CharacterBody3D
         {
             Clip.Walk => (_phase + went / Crowd.WalkStride) % 1,        // the legs keep step with the ground
             Clip.Run => (_phase + went / Crowd.RunStride) % 1,
+            Clip.Limp => (_phase + went / (Crowd.WalkStride * 0.8f)) % 1,
             Clip.Idle => (_phase + delta / _moves.Length(Clip.Idle)) % 1,
             _ => _workPhase,
         };

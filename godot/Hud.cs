@@ -52,6 +52,11 @@ public partial class Hud : CanvasLayer
         vignette.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         AddChild(vignette);
 
+        // A blow taken shows as a wince of red over everything but the panels, and being struck down as the dark closing in.
+        _hurt = new ColorRect { MouseFilter = Control.MouseFilterEnum.Ignore, Color = new Color(0.32f, 0.03f, 0.02f, 0), Visible = false };
+        _hurt.SetAnchorsPreset(Control.LayoutPreset.FullRect);
+        AddChild(_hurt);
+
         var root = new Control { Theme = theme, MouseFilter = Control.MouseFilterEnum.Ignore };
         root.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         AddChild(root);
@@ -72,7 +77,7 @@ public partial class Hud : CanvasLayer
         left.AddChild(Panel(status));
 
         var actions = new GridContainer { Columns = 3 };
-        foreach (var (id, text) in new[] { ("walk", "Walk the town"), ("build", "Build"), ("someone", "Follow someone"), ("tactical", "Tactical view"), ("attack", "Skip to next attack"), ("band", "Find a warband"), ("town", "Town"), ("woods", "Woods"), ("quarry", "Quarry"), ("camp", "Troll camp") })
+        foreach (var (id, text) in new[] { ("walk", "Walk the town"), ("build", "Build"), ("someone", "Follow someone"), ("tactical", "Tactical view"), ("attack", "Skip to next attack"), ("band", "Find a warband"), ("town", "Town"), ("gate", "East gate"), ("woods", "Woods"), ("quarry", "Quarry"), ("camp", "Troll camp") })
             actions.AddChild(Make(id, text, id is "tactical" or "walk" or "build"));
         left.AddChild(Panel(actions));
 
@@ -259,13 +264,27 @@ public partial class Hud : CanvasLayer
 
     const string HelpBuilding = "click puts the piece up  ·  right click takes one down  ·  R turns it  ·  PgUp and PgDn change the floor  ·  Ctrl+Z takes back the last piece  ·  WASD walks  ·  B stops building";
     const string HelpAbove = "WASD or arrows move  ·  wheel zooms  ·  Q and E turn  ·  T tactical view  ·  click a person to follow them  ·  Space pauses  ·  1 to 4 set the pace  ·  Tab step down where you are looking  ·  F11 full screen";
-    const string HelpOnFoot = "WASD or arrows walk  ·  Shift runs  ·  click the ground to walk there  ·  wheel zooms  ·  Q and E turn  ·  F work or trade  ·  B build  ·  click a person to see who they are  ·  Tab back to the view from above";
+    const string HelpOnFoot = "WASD or arrows walk  ·  Shift runs  ·  click the ground to walk there  ·  wheel zooms  ·  Q and E turn  ·  F work or trade  ·  B build  ·  G take up arms  ·  click a person to see who they are  ·  Tab back to the view from above";
+    const string HelpArmed = "click or V strikes toward the pointer  ·  you stand still while a blow is on its way  ·  hold right mouse or Ctrl to raise a shield  ·  step back out of a club's reach  ·  G changes what is in hand  ·  WASD walks  ·  Shift runs";
+
+    /// <summary>What the player has in hand to fight with. It is told in the pack panel, and changes the help.</summary>
+    public Weapon InHand { get => _inHand; set { _inHand = value; _lastPack = ""; } }
+    Weapon _inHand = Combat.Of(Arm.None);
+    ColorRect _hurt = null!;
+    float _hurtLeft;
+
+    /// <summary>A wince of red, from 0 to 1, that fades by itself. Call it every frame to hold the dark.</summary>
+    public void Wince(float strength)
+    {
+        _hurtLeft = Mathf.Max(_hurtLeft, Mathf.Clamp(strength, 0, 1));
+        _hurt.Visible = true;
+    }
 
     public void SetButtons(int speed, bool paused, bool tactical, bool walking, bool building = false)
     {
         _buttons["walk"].SetPressedNoSignal(walking);
         _buttons["build"].SetPressedNoSignal(building);
-        _help.Text = building ? HelpBuilding : walking ? HelpOnFoot : HelpAbove;
+        _help.Text = building ? HelpBuilding : walking ? _inHand.Arm != Arm.None ? HelpArmed : HelpOnFoot : HelpAbove;
         _buttons["pause"].SetPressedNoSignal(paused);
         for (int i = 0; i < 4; i++) _buttons["speed" + i].SetPressedNoSignal(!paused && speed == i);
         _buttons["tactical"].SetPressedNoSignal(tactical);
@@ -329,6 +348,11 @@ public partial class Hud : CanvasLayer
         for (int i = 0; i < Labour.Kinds; i++) t.Append(i > 0 ? "  " : "").Append($"[color=#998c75]{names[i]}[/color] {s.Carries[i]}");
         t.Append($"\n{s.Coins:N0} coins");
         for (int c = 0; c < Labour.Callings; c++) t.Append($"  ·  [color=#998c75]{Labour.CallingNames[c]}[/color] {s.Level((Calling)c)}");
+        // Nothing is drawn over anyone's head, the player's included: how they are is told here.
+        string state = s.Health >= 100 ? "whole" : s.Limps ? "[color=#e0744a]badly hurt: no running until it mends[/color]" : "[color=#e3a857]hurt[/color]";
+        t.Append($"\n[color=#998c75]Health[/color] {s.Health} of 100  ·  {state}");
+        t.Append(_inHand.Arm == Arm.None ? "\n[color=#998c75]In hand[/color] nothing  ·  G takes up arms"
+            : $"\n[color=#998c75]In hand[/color] {_inHand.Name}  ·  [color=#b9ad93]{_inHand.Brings}[/color]");
         string text = t.ToString();
         if (text != _lastPack) _pack.Text = _lastPack = text;
     }
@@ -404,5 +428,11 @@ public partial class Hud : CanvasLayer
     public override void _Process(double delta)
     {
         if (_flashLeft > 0 && (_flashLeft -= delta) <= 0) _flash.Visible = false;
+        if (_hurt.Visible)
+        {
+            _hurt.Color = _hurt.Color with { A = _hurtLeft * 0.8f };
+            _hurtLeft -= (float)delta * 1.6f;
+            if (_hurtLeft <= 0) { _hurtLeft = 0; _hurt.Visible = false; }
+        }
     }
 }

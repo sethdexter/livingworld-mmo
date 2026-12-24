@@ -80,6 +80,7 @@ public partial class Main : Node3D
         _keeps = shots == null && !selftest;
         if (_keeps) _built.Load();
         Settle();
+        StartFray();
         _rig.Moved = () => { if (_follow >= 0) Follow(-1); };
         _rig.Jump(V(Map.Market), 190, 0.5f, false);
 
@@ -87,7 +88,6 @@ public partial class Main : Node3D
         Take(_maker.Next());
         _hud.SetButtons(_speed, _paused, _rig.Tactical, _walking, _building);
         if (shots != null) { _shots = true; RunShots(shots, only); }
-        else Queue();
         if (selftest) { _testing = true; SelfTest(); }
     }
 
@@ -103,6 +103,12 @@ public partial class Main : Node3D
     });
     double _slowestHourMs;
     int _hoursPlayed, _framesDrawn;
+    /// <summary>
+    /// The next hour is worked out as late as it can be: this many seconds before it is wanted, or half the hour
+    /// when hours fly by. What the player does in the hour on screen, such as bringing down a troll of a band that
+    /// is about to strike, is then part of the world the next hour starts from.
+    /// </summary>
+    const double QueueLead = 1.5;
 
     /// <summary>Makes an hour the one on screen. Only called while the simulation thread is idle.</summary>
     void Take(Frame f)
@@ -113,6 +119,8 @@ public partial class Main : Node3D
         if (f.DiaryOf == _follow) foreach (var line in f.Diary) _diary.Add($"{f.Hour:00}:00  {line}");
         if (_diary.Count > 8) _diary.RemoveRange(0, _diary.Count - 8);
         _scenery.UpdateHouses(f);
+        RestTo(f);
+        Heed(f);
         if (f.Day != _dayKnown) { _dayKnown = f.Day; _gather.NewDay(f.Day); }
         _houses.Take(f);
         _scenery.SetSeason(f.Season);
@@ -152,7 +160,7 @@ public partial class Main : Node3D
                 _news.Clear();
                 Take(_maker.Next());
                 _hourPart = 0;
-                Queue();
+                _next = null;
                 _afterSkip?.Invoke();
                 _afterSkip = null;
             }
@@ -161,13 +169,14 @@ public partial class Main : Node3D
         {
             if (_next is { IsFaulted: true }) Broke(_next.Exception);
             if (!_paused) _hourPart += delta / SecondsPerHour[_speed];
+            if (_next == null && _hourPart >= 1 - Math.Min(0.5, QueueLead / SecondsPerHour[_speed])) Queue();
             if (_hourPart >= 1)
             {
                 if (_next is { IsCompleted: true, IsFaulted: false })
                 {
                     var ready = _next.Result;
+                    _next = null;
                     Take(ready);
-                    Queue();
                     _hoursPlayed++;
                     _hourPart = Math.Min(_hourPart - 1, 0.25);
                 }
@@ -176,10 +185,13 @@ public partial class Main : Node3D
         }
 
         _framesDrawn++;
-        _crowd.Draw(_frame, _hourPart, _time, Grow, _follow, _rig.Cam.GlobalPosition, SecondsPerHour[_speed]);
+        Fraying(_shots ? 0 : (float)delta);
+        _crowd.Draw(_frame, _hourPart, _time, Grow, _follow, _rig.Cam.GlobalPosition, SecondsPerHour[_speed], _walking ? _player.Feet : null, _hidden, _extras);
         if (_walking)
         {
-            _player.Step((float)delta, Wish(), Input.IsKeyPressed(Key.Shift));
+            // A blow on its way roots whoever swings it, and so does lying on the ground.
+            if (Rooted) _player.Goal = null;
+            _player.Step((float)delta, Rooted ? Vector3.Zero : Wish(), Input.IsKeyPressed(Key.Shift));
             _rig.Goal = _player.Shown + new Vector3(0, 1.1f, 0);
             _houses.SetPlayer(_player.Feet);
             if (_building && !_shots && !_testing) PointAt(GetViewport().GetMousePosition());
@@ -242,6 +254,7 @@ public partial class Main : Node3D
             Build(false);
             StopWork(null);
             CloseTrade();
+            EndFray();
             _hud.SetPrompt(null);
             _player.Goal = null;
             _houses.SetPlayer(null);
@@ -262,7 +275,7 @@ public partial class Main : Node3D
     void Build(bool on)
     {
         if (on == _building) return;
-        if (on) { Walk(true); _player.Goal = null; StopWork(null); CloseTrade(); }
+        if (on) { Walk(true); _player.Goal = null; StopWork(null); CloseTrade(); if (_arm != Arm.None) TakeUp(Arm.None, false); }
         _building = _built.Building = on;
         ShowModes();
     }
@@ -322,6 +335,8 @@ public partial class Main : Node3D
     void Do(string what)
     {
         if (_broken && (what == "pause" || what == "attack" || what.StartsWith("speed"))) { _hud.Flash(Stopped); return; }
+        // Struck down, there is nothing to be done until they come round.
+        if (_down >= 0 && (what is "build" or "use" or "strike" || what.StartsWith("arm") || what.StartsWith("trade") || what.StartsWith("part"))) return;
         switch (what)
         {
             case "pause": _paused = !_paused; break;
@@ -334,6 +349,9 @@ public partial class Main : Node3D
             case "use": UseNearest(); break;
             case "free": _free = !_free; _packShown = _packKept = -1; break;      // shown and saved afresh
             case "camp": Walk(false); Follow(-1); _rig.Fly(V(Map.Camp), 520); break;
+            case "gate": Walk(false); Follow(-1); _rig.Fly(V(StrikeSpot()), 150); break;
+            case "arm": TakeUp((Arm)(((int)_arm + 1) % Combat.Weapons.Length)); break;
+            case "strike": Strike(_player.Facing); break;
             case "band": Walk(false); FindBand(); break;
             case "unfollow": Follow(-1); break;
             case "someone":
@@ -342,7 +360,14 @@ public partial class Main : Node3D
             case "attack":
                 Walk(false);
                 StartSkip(24 * 400, w => w.Bands.Any(b => b.State == BandState.Marching && b.Goal != BandGoal.HoldBridge && b.HoursLeft <= 3),
-                    () => { if (_speed > 2) _speed = 2; _paused = false; FindBand(); _hud.SetButtons(_speed, _paused, _rig.Tactical, _walking, _building); });
+                    () =>
+                    {
+                        if (_speed > 2) _speed = 2;
+                        _paused = false;
+                        FindBand();
+                        if (_frame.Bands.Length > 0) _hud.Flash("A warband is three hours' march from where it means to strike. East gate shows the place: Tab there to stand with the town.");
+                        _hud.SetButtons(_speed, _paused, _rig.Tactical, _walking, _building);
+                    });
                 break;
             case "build": Build(!_building); break;
             case "turn": _built.Turns++; break;
@@ -352,6 +377,7 @@ public partial class Main : Node3D
             default:
                 if (what.StartsWith("part:")) { _built.Part = _built.Parts.Find(p => p.Piece == what[5..]) ?? _built.Part; _built.Turns = 0; }
                 else if (what.StartsWith("trade:")) Trade(what[6..]);
+                else if (what.StartsWith("arm:") && Enum.TryParse<Arm>(what[4..], out var arm)) TakeUp(arm);
                 break;
         }
         ShowModes();
@@ -361,7 +387,7 @@ public partial class Main : Node3D
     {
         var bands = _frame.Bands;
         if (bands.Length == 0) { _hud.Flash("No warband is on the road or at a bridge."); return; }
-        var band = bands.OrderByDescending(b => (b.State == BandState.Marching ? 2 : 0) + (b.Goal != BandGoal.HoldBridge ? 1 : 0)).First();
+        var band = bands.OrderByDescending(b => (b.State is BandState.Marching or BandState.Forming ? 2 : 0) + (b.Goal != BandGoal.HoldBridge ? 1 : 0)).First();
         Follow(-1);
         _rig.Fly(V(Map.Between(band.From, band.To, _hourPart)), 300);
     }
@@ -376,6 +402,7 @@ public partial class Main : Node3D
             {
                 // The hand is pointed afresh at the click itself: the piece or the mouse may have changed since the last frame.
                 if (_building) { PointAt(click.Position); PutPiece(); }
+                else if (_walking && _arm != Arm.None) StrikeAt(click.Position);     // with something in hand to fight with, a click is a blow
                 else if (!Pick(click.Position) && _walking) WalkTo(click.Position);
             }
             else if (click.ButtonIndex == MouseButton.Right)
@@ -410,6 +437,8 @@ public partial class Main : Node3D
                 case Key.R: Do(_building ? "turn" : "someone"); break;
                 case Key.Tab: Do("walk"); break;
                 case Key.F: Do("use"); break;
+                case Key.G: Do("arm"); break;
+                case Key.V: Do("strike"); break;
                 case Key.Escape: Do(_building ? "build" : "unfollow"); break;
                 case Key.Pageup: Do("floor+"); break;
                 case Key.Pagedown: Do("floor-"); break;
@@ -631,6 +660,72 @@ public partial class Main : Node3D
             Reclaim(_built.TakeDown(_player.Feet));
             Check(!_free && _built.Lots.Count == stood && _settler.Has(Stuff.Plank) == 0, "a piece that cost nothing gives nothing back, even with free building off again");
             Do("build");
+
+            // A fight. Troll warriors are fetched to open ground at the edge of town, as if they had walked there from the camp.
+            Place(new Vector3(open.X - 1, 0, open.Z + 18)); await Wait(0.3);
+            var here = new Point(_player.Feet.X, -_player.Feet.Z);
+            int[] warriors;
+            lock (_gate) warriors = world.People.Where(p => p.Alive && p.Side == LivingWorld.Sim.Side.Trolls && p.Job == Job.Warrior).Take(2).Select(p => p.Id).ToArray();
+            bool timed = warriors.Length == 2;
+            foreach (var w in Combat.Weapons)
+                if (w.Arm != Arm.None) { var (clip, share) = SwingOf(w.Arm); timed &= Mathf.Abs(Moves.HitAt(clip) / share - (float)w.LandsAt) < 0.01f; }
+            Check(timed, "every blow lands at the moment the art shows it landing");
+            // The way they come from must be clear of walls: the first of eight ways round that is.
+            double toward = -1;
+            for (int k = 0; k < 8 && toward < 0; k++)
+                if (Clear(here, new Point(here.X + 9 * Math.Cos(k * Math.PI / 4), here.Y + 9 * Math.Sin(k * Math.PI / 4)))) toward = k * Math.PI / 4;
+            Check(toward >= 0, "there is open ground to fight on");
+            Point Off(double metres) => new(here.X + metres * Math.Cos(toward), here.Y + metres * Math.Sin(toward));
+            if (warriors.Length == 2 && toward >= 0)
+            {
+                Do("arm");
+                Check(_arm == Arm.Spear && _player.Held == Tool.Spear && _hud.InHand.Arm == Arm.Spear, "G takes up a spear");
+                _player.Face(V(Off(1)) with { Y = _player.Feet.Y });
+                bool came = _fray.Join(warriors[0], Off(7), toward + Math.PI);
+                _hidden.Add(warriors[0]);
+                long purse = _settler.Coins;
+                int blows = 0;
+                // Standing their ground and thrusting whenever the troll is within the spear's reach: it works, and it costs a blow or two.
+                for (double until = _time + 40; _time < until && _fray.Find(warriors[0]) is { } foe;)
+                {
+                    if (Map.Distance(foe.At, here) <= Combat.Of(Arm.Spear).Reach - 0.05 && !_fray.Swinging) { Do("strike"); if (_fray.Swinging) blows++; }
+                    await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                }
+                bool dead;
+                lock (_gate) dead = !world.People[warriors[0]].Alive;
+                Check(came && dead && _felled.Contains(warriors[0]) && _fray.Foes.Count == 0, $"a troll that comes for the player is brought down with the spear: {blows} thrusts, and the player has {_settler.Health} of 100 left");
+                Check(_settler.Coins == purse + World.TrollBounty, $"the town pays for it: {_settler.Coins - purse} coins");
+                lock (_gate) whole = world.CountCoins();
+                Check(whole == world.CoinsAtStart, "and every coin in the world is still accounted for");
+                await Wait(0.2);
+                Check(_extras.Any(x => x.Id == warriors[0] && x.Clip == Clip.Fall), "the troll lies where it fell");
+
+                _settler.Restore(100);
+                Do("arm:SwordAndShield");
+                Check(_arm == Arm.SwordAndShield && _player.Held == Tool.Sword, "the sword comes with its shield");
+                _guardAsked = true;
+                _fray.Join(warriors[1], Off(5), toward + Math.PI);
+                _hidden.Add(warriors[1]);
+                for (double until = _time + 15; _time < until && _settler.Health == 100;) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                int through = 100 - _settler.Health;
+                Check(through > 0 && through < Combat.TrollHarm / 3, $"a raised shield takes most of a blow: {through} of {Combat.TrollHarm} gets through");
+                _guardAsked = false;
+
+                _settler.Restore(Combat.TrollHarm - 4);     // the next blow will be one too many
+                await Wait(0.1);
+                Check(_player.Wounded, "badly hurt, the player limps");
+                int carried = _settler.Weight;
+                purse = _settler.Coins;
+                for (double until = _time + 15; _time < until && _down < 0;) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                Check(_down >= 0 && _settler.Health == 0, "a blow too many strikes the player down");
+                await Wait(DarkSeconds + 0.6);
+                var woke = _player.Feet - V(Arrival);
+                Check(_down < 0 && _settler.Health == Combat.WakesWith && new Vector2(woke.X, woke.Z).Length() < 2 && _fray.Foes.Count == 0, $"they come round on the market square, badly hurt: health {_settler.Health}");
+                Check(_settler.Weight == carried && _settler.Coins == purse, "with everything they carried");
+                _settler.Restore(100);
+                Do("arm:None");
+                Check(_arm == Arm.None && _player.Held == Tool.None, "what was in hand is put away");
+            }
 
             Do("walk");
             await Wait(0.2);
@@ -1033,6 +1128,71 @@ public partial class Main : Node3D
                 Walk(true);
                 Place(V(new Point(6, 40)), 13, 0.5f); await Snap("45-the-player-among-them", 0.6);
                 Walk(false);
+            }
+            if (only is null or "siege")
+            {
+                // The trolls in line before the east gate in the hour before they strike, and the player out in front of the town's side.
+                Follow(-1);
+                // The jump stops as the band comes up, and the hour it then shows is the one in which it stands in line.
+                Jump(w => w.Bands.Any(b => b.Goal == BandGoal.Siege && b.State == BandState.Forming && b.HoursLeft == World.FormsUpHours));
+                if (world.Bands.FirstOrDefault(b => b.State == BandState.Forming) is { } band && band.Members.Count > 20)
+                {
+                    var gate = Map.EastGate;
+                    _rig.Jump(V(new Point(gate.X + 4, 0)), 95, -0.7f, false); await Snap("48-the-trolls-form-up-before-the-gate", 0.5);
+                    _rig.Jump(V(new Point(gate.X - 40, 0)), 520, 0, true); await Snap("49-the-line-from-above", 0.5);
+                    _rig.Tactical = false;
+                    Walk(true);
+                    var stand = new Point(gate.X - 6, 0);
+                    Place(V(stand), 21, -0.9f);
+                    // Three of the front rank have come for the player. Each picture sets them as it wants them.
+                    var three = Enumerable.Range(0, band.Members.Count).OrderBy(i => Map.Distance(Ranks.Spot(Site.Town, i, band.Members.Count, false).At, new Point(gate.X, 0))).Take(3).Select(i => band.Members[i]).ToArray();
+                    foreach (int id in three) { _fray.Join(id, new Point(stand.X + 6, 0), Math.PI); _hidden.Add(id); }
+                    void Set(int k, double dx, double dy, FoeDoing doing, double clock, int health = Combat.TrollHealth)
+                    {
+                        var f = _fray.Find(three[k])!;
+                        f.At = new Point(stand.X + dx, stand.Y + dy); f.Facing = Math.Atan2(-dy, -dx);
+                        f.Doing = doing; f.Clock = clock; f.Swung = clock >= Combat.TrollSwing * Combat.TrollLandsAt; f.Health = health; f.Walked += 0.4 + k * 0.37;
+                    }
+                    _player.Face(_player.Feet + new Vector3(1, 0, 0));
+                    TakeUp(Arm.Spear, false);
+                    _fray.Strike(Arm.Spear, 0);
+                    _fray.Step(0.3, stand, 0, false);
+                    Set(0, 3.0, 0.2, FoeDoing.Coming, 0.3); Set(1, 5.2, -3.0, FoeDoing.Coming, 0.2); Set(2, 6.0, 3.4, FoeDoing.Coming, 0.1);
+                    await Snap("50-a-spear-keeps-a-club-out-of-reach", 0.5);
+                    _fray.Step(1, stand, 0, false);
+                    TakeUp(Arm.SwordAndShield, false);
+                    _guardAsked = true;
+                    Set(0, 2.2, 0.1, FoeDoing.Swinging, Combat.TrollSwing * 0.47); Set(1, 3.6, -2.8, FoeDoing.Swinging, 0.12); Set(2, 4.6, 3.0, FoeDoing.Coming, 0.4);
+                    await Snap("51-the-shield-takes-the-blow", 0.5);
+                    _guardAsked = false;
+                    TakeUp(Arm.Maul, false);
+                    _fray.Strike(Arm.Maul, 0);
+                    Set(0, 2.3, 0, FoeDoing.Coming, 0.1); Set(1, 5.0, -3.2, FoeDoing.Coming, 0.2); Set(2, 5.5, 3.4, FoeDoing.Coming, 0.4);
+                    _fray.Step(Combat.Of(Arm.Maul).Seconds * 0.8, stand, 0, false);
+                    Set(0, 2.3, 0, FoeDoing.Down, 0.75, 66); Set(1, 4.4, -3.0, FoeDoing.Coming, 0.2, 30); Set(2, 5.0, 3.2, FoeDoing.Reeling, 0.3);
+                    await Snap("52-a-maul-lays-a-troll-on-its-back", 0.5);
+                    // One is down for good and the player is hurt: the pack panel says how badly, and what is in hand.
+                    _fray.Step(1, stand, 0, false);
+                    var fallen = _fray.Find(three[0])!;
+                    _fray.Foes.Remove(fallen);
+                    Lay(fallen.Id, fallen.At, fallen.Facing);
+                    _fallen[^1] = _fallen[^1] with { Since = _time - 10 };
+                    _settler.Restore(32);
+                    Set(1, 6.5, -2.0, FoeDoing.Coming, 0.2, 30); Set(2, 7.0, 3.0, FoeDoing.Coming, 0.3);
+                    TakeUp(Arm.Axe, false);
+                    Place(V(stand), 22, -0.75f);
+                    await Snap("53-hurt-with-one-troll-down", 0.5);
+                    // The hour turns and the two sides meet, with the player in the town's line.
+                    EndFray();
+                    _settler.Restore(100);
+                    TakeUp(Arm.Spear, false);
+                    Take(_maker.Next());
+                    Place(V(new Point(gate.X - 5, 2)), 30, -1.0f);
+                    await Snap("54-the-town-meets-them-at-the-gate", 0.55);
+                    TakeUp(Arm.None, false);
+                    Walk(false);
+                }
+                else { failed++; GD.PrintErr("no siege band formed up to be pictured"); }
             }
         }
         catch (Exception e) { failed++; GD.PrintErr(e.ToString()); }

@@ -71,7 +71,10 @@ public sealed partial class World
         else { Camp.Plan = "forage"; if (hunger > 0.5 && foragers < total * 0.6) Retrain(Job.Warrior, Job.Forager, Math.Max(1, total / 80)); }
     }
 
-    bool LandsInEvening(Site s) => (Hour + March(s)) % 24 is >= 16 and <= 22;
+    /// <summary>A band forms up for this long in sight of the place it has come to strike: the place has that long to turn out.</summary>
+    public const int FormsUpHours = 2;
+
+    bool LandsInEvening(Site s) => (Hour + March(s) + FormsUpHours) % 24 is >= 16 and <= 22;
 
     double BridgeScore(Site s, int home, double rested) =>
         home < 40 || Bands.Any(b => b.Target == s) || Bands.Count > 1 ? 0 : 0.35 + 0.35 * rested - Camp.Caution[(int)s];
@@ -123,6 +126,14 @@ public sealed partial class World
             return;
         }
         if (b.Goal == BandGoal.HoldBridge) { b.State = BandState.Holding; Log("bridge", $"{b.Members.Count} trolls take {NameOf(b.Target)} and start asking for tolls."); return; }
+        if (b.State == BandState.Marching)
+        {
+            // They do not charge off the march. They come up in sight of the place and stand in line before it, and
+            // it has until they move to turn out. How many came is settled now: whoever joins the defence only helps.
+            b.State = BandState.Forming; b.HoursLeft = FormsUpHours;
+            Log("march", $"{b.Members.Count} trolls come in sight of {NameOf(b.Target)} and form up. The bell rings: everyone who can is called to arms.");
+            return;
+        }
         bool siege = b.Goal == BandGoal.Siege;
         var defenders = Defenders(siege ? 1.0 : 0.6, siege ? 0.05 : 0.03);
         if (siege) Camp.TownPowerFelt = defenders.Sum(p => p.Job == Job.Guard ? GuardPower : MilitiaPower);

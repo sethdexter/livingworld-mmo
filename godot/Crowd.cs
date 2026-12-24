@@ -98,6 +98,18 @@ public partial class Crowd : Node3D
     public const float WalkStride = 1.9f, RunStride = 2.9f;
     const double TrollStride = 1.7, PorterStride = 1.2, WalkTurns = 2.2, RunTurns = 2.8;
 
+    /// <summary>Someone drawn from outside the hour's frame: a troll that has left its ranks to go for the player, or one the player brought down.</summary>
+    public readonly record struct Extra(int Id, Look Look, Job Job, Vector3 At, float Facing, Clip Clip, float Phase, Clip Other = Clip.Idle, float OtherPhase = 0, float Mixed = 0);
+
+    /// <summary>A troll warrior near the spot being watched, as the hour's frame has it: where it stands in its band, and whether it has fallen there.</summary>
+    public readonly record struct Warrior(int Id, Point At, float Facing, bool Falls);
+    /// <summary>The troll warriors near the watched spot last frame.</summary>
+    public readonly List<Warrior> Warriors = new();
+    const float WatchWithin = 45;
+
+    /// <summary>How far one turn of its stride carries this troll warrior, in metres.</summary>
+    public static float StrideOf(int troll) => (float)TrollStride * SizeOf(Dress.TrollWarrior, Pal.Hash((uint)System.Math.Max(troll, 0)));
+
     /// <summary>Who was drawn last frame and where, for picking someone with the mouse.</summary>
     public readonly List<int> SeenIds = new();
     public readonly List<Vector3> SeenAt = new();
@@ -260,10 +272,14 @@ public partial class Crowd : Node3D
     /// <summary>Draws one moment: <paramref name="part"/> of the way through the frame's hour.</summary>
     /// <param name="eye">Where the camera is: those near it are drawn as the round figures.</param>
     /// <param name="hourSeconds">How long an hour of the world takes to play, in seconds.</param>
-    public void Draw(Frame frame, double part, double time, float grow, int follow, Vector3 eye, double hourSeconds)
+    /// <param name="watch">A spot to keep an eye on: the troll warriors near it are listed in <see cref="Warriors"/>.</param>
+    /// <param name="hidden">People who are in the frame but are not to be drawn from it.</param>
+    /// <param name="extras">People to draw who are not in the frame, or not as it has them.</param>
+    public void Draw(Frame frame, double part, double time, float grow, int follow, Vector3 eye, double hourSeconds,
+        Vector3? watch = null, HashSet<int>? hidden = null, List<Extra>? extras = null)
     {
         foreach (var batch in _kinds) batch.Count = 0;
-        SeenIds.Clear(); SeenAt.Clear();
+        SeenIds.Clear(); SeenAt.Clear(); Warriors.Clear();
         FollowAt = null; FollowIndoors = false;
         float tm = (float)time, within = _roundWithin * _roundWithin;
         int round = 0;
@@ -275,6 +291,9 @@ public partial class Crowd : Node3D
             var at = Main.V(where, 0.02f);
             if (w.Id == follow) { FollowAt = at; FollowIndoors = !seen; }
             if (!seen) continue;
+            if (watch is { } spot && w.Look == Look.TrollWarrior && at.DistanceSquaredTo(spot) < WatchWithin * WatchWithin)
+                Warriors.Add(new(w.Id, where, (float)facing, part >= w.FallsAt));
+            if (hidden != null && hidden.Contains(w.Id)) continue;
             SeenIds.Add(w.Id); SeenAt.Add(at);
             uint h = Pal.Hash((uint)w.Id);
             if (w.Look == Look.Carter)
@@ -332,6 +351,7 @@ public partial class Crowd : Node3D
         // The fallen lie as they fell, in what they wore: nothing about them changes when the hour turns.
         foreach (var body in frame.Bodies)
         {
+            if (hidden != null && hidden.Contains(body.Id)) continue;
             uint h = Pal.Hash((uint)System.Math.Max(body.Id, 0));
             var dress = DressOf(body.Look, body.Job, h, true);
             var at = Main.V(body.At, 0.02f);
@@ -340,6 +360,16 @@ public partial class Crowd : Node3D
             float scale = Drawn(dress, SizeOf(dress, h), near) * Grown(dress, grow);
             (near ? _near : _far)[(int)dress].Put(Stand(body.Facing, scale), at, TintOf(dress, h, near), Moving(Clip.Fall, 1, HeldBy(dress, h)));
         }
+        if (extras != null)
+            foreach (var x in extras)
+            {
+                uint h = Pal.Hash((uint)System.Math.Max(x.Id, 0));
+                var dress = DressOf(x.Look, x.Job, h, true);
+                bool near = x.At.DistanceSquaredTo(eye) < within;
+                if (near) round++;
+                float scale = Drawn(dress, SizeOf(dress, h), near) * Grown(dress, grow);
+                (near ? _near : _far)[(int)dress].Put(Stand(x.Facing, scale), x.At, TintOf(dress, h, near), Moving(x.Clip, x.Phase, HeldBy(dress, h), x.Other, x.OtherPhase, x.Mixed));
+            }
         foreach (var batch in _kinds) batch.Upload();
 
         // A crowd too big to draw round is drawn round only nearer by, and the reach comes back as it thins. The gap
