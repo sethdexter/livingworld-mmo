@@ -200,13 +200,6 @@ public sealed partial class Realm
     public void GiveUp(Undertaking t) { if (t.State != JobState.Open) return; t.State = JobState.Failed; Back(t); t.Who.Career.Failed++; if (t.Job.Client >= 0) t.Who.Career.LetDown(t.Job.Client, Day); t.Who.Touch(); }
     void Back(Undertaking t) { if (t.Job.Client >= 0 && !Families[t.Job.Client].Gone) Families[t.Job.Client].Coins += t.Held; else Places[t.Job.Place].Treasury += t.Held; t.Held = 0; }
 
-    /// <summary>A settler has struck down a troll. Its clan has one fewer, and if it was watching a road the rest may think again.</summary>
-    public bool Slay(Settler who, int troll)
-    {
-        if (troll < 0 || troll >= Souls.Count || Souls[troll] is not { Alive: true, Clan: >= 0 } p) return false; var clan = Clans[p.Clan]; bool lair = clan.Lurk?.Members.Contains(troll) == true;
-        p.FellDay = Day; TrollDies(p); if (lair && clan.Lurk is { } l && (l.Members.Count < 3 || _rng.Chance(0.15))) { clan.Lurk = null; clan.StruckDay = Day + 10; Tell("battle", "The trolls have left the road."); } who.Touch(); return true;
-    }
-
     // ---- a stall ----
 
     /// <summary>Rents ground for a stall on the square of a market town. Null without the profession's leave for another, or if there is no market.</summary>

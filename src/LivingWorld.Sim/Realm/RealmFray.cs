@@ -1,0 +1,106 @@
+namespace LivingWorld.Sim;
+
+public sealed partial class Settler
+{
+    readonly HashSet<Arm> _arms = new() { Arm.Axe };
+    /// <summary>How many of each clan's trolls they have brought down and not yet been paid for, by the clan's number.</summary>
+    internal readonly Dictionary<int, int> Slain = new();
+    /// <summary>Whether they have a thing to fight with. Everybody has an axe for the wood; the rest a smith has to make.</summary>
+    public bool Owns(Arm arm) => arm == Arm.None || _arms.Contains(arm);
+    public int Trophies => Slain.Values.Sum();
+    internal void Gain(Arm arm) { _arms.Add(arm); Version++; }
+}
+
+/// <summary>What a smith would make to fight with, and for how much.</summary>
+public readonly record struct Forging(Arm Arm, int Price);
+
+/// <summary>
+/// Trolls and one person on foot. Each troll makes up its own mind: hunger drives it on, the odds and what it has heard of them hold
+/// it back, and at its own camp it has nowhere else to go. The blows themselves are in <see cref="Fray"/>.
+/// </summary>
+public sealed partial class Realm
+{
+    /// <summary>With more nerve than the first a troll comes for somebody, and with less than the second it breaks off and goes.</summary>
+    const double Comes = 0.42, Breaks = 0.24;
+
+    /// <summary>How ready a troll is to fight somebody just now, from about 0 to 1.</summary>
+    /// <param name="whole">How sound it is, from 0 to 1.</param>
+    /// <param name="mates">Other trolls about it who would fight, and <paramref name="folk"/> townspeople who stand with the settler.</param>
+    public double Nerve(int troll, double whole, int mates, Settler who, Arm arm, int folk, Point at)
+    {
+        if (troll < 0 || troll >= Souls.Count || Souls[troll] is not { Clan: >= 0 } p) return 0; var clan = Clans[p.Clan];
+        double hunger = clan.Living ? Math.Clamp(1 - clan.Food / clan.Members.Count / 18, 0, 1) : 1;
+        double ours = TrollStrength * (0.25 + 0.75 * whole) * (1 + 0.7 * mates), theirs = (arm == Arm.None ? 0.3 : 1.1) * (0.4 + 0.6 * who.Health / 100) + folk * FolkStrength;
+        double odds = ours * ours / (ours * ours + theirs * theirs), food = 0; for (int w = 0; w < Callings.Wares; w++) if (Callings.Food((Ware)w)) food += who.Has((Ware)w) * Callings.Feeds[w];
+        double worth = Math.Min(1, food / 20 + who.Coins / 4000.0);        // what they can see they have on them
+        return odds * (0.55 + 0.5 * hunger + 0.25 * p.Nature.Restless - 0.2 * p.Nature.Careful) + 0.15 * worth + (Map.Distance(at, clan.Camp) < 70 ? 0.35 : 0) - 0.3 * clan.Fears.GetValueOrDefault(who);
+    }
+    public bool ComesFor(int troll, double whole, int mates, Settler who, Arm arm, int folk, Point at) => Nerve(troll, whole, mates, who, arm, folk, at) > Comes;
+    public bool LosesHeart(int troll, double whole, int mates, Settler who, Arm arm, int folk, Point at) => Nerve(troll, whole, mates, who, arm, folk, at) < Breaks;
+
+    /// <summary>A settler has struck down a troll. They have what it carried, its clan has one fewer and will think twice, and if it was watching a road the rest may leave it.</summary>
+    /// <returns>The coins it had on it, or -1 if there was no such troll.</returns>
+    public long Slay(Settler who, int troll)
+    {
+        if (!_settlers.Contains(who) || troll < 0 || troll >= Souls.Count || Souls[troll] is not { Clan: >= 0 } p || !_downed.Add(troll)) return -1;
+        // One that is to fall in today's battle is dead already as far as the day goes. They were only quicker.
+        if (!p.Alive && p.FellDay < Day - 1) { return -1; }
+        var clan = Clans[p.Clan]; long had = p.Alive && clan.Members.Count > 0 ? clan.Coins / clan.Members.Count : 0; bool lair = clan.Lurk?.Members.Contains(troll) == true;
+        clan.Coins -= had; who.Pay(had); who.Slain[clan.Id] = who.Slain.GetValueOrDefault(clan.Id) + 1; clan.Fears[who] = Math.Min(1, clan.Fears.GetValueOrDefault(who) + 0.12);
+        if (p.Alive)
+        {
+            p.FellDay = Day; TrollDies(p);
+            if (lair && clan.Lurk is { } l && (l.Members.Count < 3 || _rng.Chance(0.15))) { clan.Lurk = null; clan.StruckDay = Day + 10; Tell("battle", "The trolls have left the road."); }
+        }
+        who.Touch(); return had;
+    }
+    readonly HashSet<int> _downed = new();
+
+    /// <summary>Trolls have struck a settler down. They take food as they are hungry, and coin, and leave them. Somebody from the nearest place finds them.</summary>
+    public (Settlement Where, long Coins, int Food) Beaten(Settler who, int troll, Point at)
+    {
+        var clan = Clans[Souls[troll].Clan]; double hunger = clan.Living ? Math.Clamp(1 - clan.Food / clan.Members.Count / 18, 0, 1) : 0; int taken = 0; long coins = 0;
+        if (clan.Living)
+        {
+            coins = (long)(who.Coins * (0.15 + 0.25 * hunger)); who.Pay(-coins); clan.Coins += coins;
+            for (int w = 0; w < Callings.Wares; w++) if (Callings.Food((Ware)w) && (int)Math.Ceiling(who.Has((Ware)w) * (0.4 + 0.6 * hunger)) is > 0 and var n && who.Spend((Ware)w, n)) { clan.Food += n * Callings.Feeds[w]; taken += n; }
+            clan.Fears[who] = clan.Fears.GetValueOrDefault(who) * 0.5;
+        }
+        who.ComeRound(); return (Nearest(at), coins, taken);
+    }
+
+    // ---- what a place gives for a dead troll ----
+
+    /// <summary>What a place would pay for the trolls somebody has brought down near it: more the more afraid it is, and no more than it has.</summary>
+    public long RewardIn(Settler who, int place)
+    {
+        var s = Places[place]; int n = Near(who, s).Sum(k => who.Slain[k]);
+        return Math.Min(s.Treasury, (long)(n * TrollStrength / FolkStrength * 0.5 * s.Market.DaysPay * (0.15 + s.Dread)));
+    }
+    IEnumerable<int> Near(Settler who, Settlement s) => who.Slain.Keys.Where(k => Map.Distance(Clans[k].Camp, s.Centre) < Strikes);
+    public long ClaimReward(Settler who, int place)
+    {
+        long pay = RewardIn(who, place); if (pay <= 0 || !_settlers.Contains(who)) return 0; var s = Places[place]; int n = 0;
+        foreach (int k in Near(who, s).ToList()) { n += who.Slain[k]; who.Slain.Remove(k); }
+        s.Treasury -= pay; who.Pay(pay); Soothe(s, Math.Min(0.4, 0.04 * n)); Tell("battle", $"{s.Name} pays for {n} dead {(n == 1 ? "troll" : "trolls")}."); return pay;
+    }
+
+    // ---- arms ----
+
+    /// <summary>What goes into each: tools' worth of iron, logs, and the smith's time in days.</summary>
+    static readonly (Arm Arm, int Iron, int Wood, double Days)[] Forged = { (Arm.Spear, 1, 1, 0.25), (Arm.Hammer, 1, 0, 0.15), (Arm.Pick, 1, 1, 0.15), (Arm.Maul, 2, 1, 0.3), (Arm.SwordAndShield, 3, 2, 1) };
+    /// <summary>What a family with a smith in it could make for a settler out of what they have: the stuff at their own price, and a smith's time.</summary>
+    public List<Forging> Forges(Settler who, int family)
+    {
+        var all = new List<Forging>(); if (family < 0 || family >= Families.Count || Families[family] is not { Gone: false } f || Shuns(f, who) || f.Members.Select(i => Souls[i]).FirstOrDefault(p => p.Calling == Job.Smith && !p.Sick) is not { } smith) return all; var m = Places[f.Place].Market;
+        foreach (var (arm, iron, wood, days) in Forged) if (!who.Owns(arm) && f.Stock[(int)Ware.Tool] >= iron && f.Stock[(int)Ware.Log] >= wood)
+            all.Add(new(arm, (int)Math.Ceiling(iron * Math.Max(f.Ask[(int)Ware.Tool], m.Price[(int)Ware.Tool]) + wood * m.Price[(int)Ware.Log] + days * Asks(smith))));
+        return all;
+    }
+    public bool Forge(Settler who, int family, Arm arm)
+    {
+        if (!_settlers.Contains(who) || Forges(who, family).FirstOrDefault(x => x.Arm == arm) is not { Price: > 0 } x || who.Coins < x.Price) return false;
+        var f = Families[family]; var (_, iron, wood, _) = Forged.First(q => q.Arm == arm); f.Stock[(int)Ware.Tool] -= iron; f.Stock[(int)Ware.Log] -= wood;
+        who.Pay(-x.Price); long got = Levy(Places[Places[f.Place].Market.Seat], x.Price); f.Coins += got; f.Took += got; who.Gain(arm); Know(who, family); return true;
+    }
+}

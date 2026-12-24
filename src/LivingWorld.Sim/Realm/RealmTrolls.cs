@@ -10,6 +10,8 @@ public sealed class Clan
     public readonly List<Plot> Huts = new();
     /// <summary>How sorely each place has hurt them, by its number. It fades.</summary>
     internal readonly Dictionary<int, double> Wary = new();
+    /// <summary>How much they have come to fear somebody who has killed their own. It fades with the months.</summary>
+    public readonly Dictionary<Settler, double> Fears = new();
     internal double Room; internal int StruckDay = -60, MovedDay;
     public Lair? Lurk;
     public bool Living => Members.Count > 0;
@@ -84,7 +86,7 @@ public sealed partial class Realm
 
     void StepClan(Clan clan)
     {
-        if (Day % 30 == clan.Id % 30) { clan.Room = Feeds(clan.Camp, clan); foreach (int k in clan.Wary.Keys.ToArray()) if ((clan.Wary[k] *= 0.88) < 0.05) clan.Wary.Remove(k); }
+        if (Day % 30 == clan.Id % 30) { clan.Room = Feeds(clan.Camp, clan); foreach (var k in clan.Fears.Keys.ToArray()) if ((clan.Fears[k] *= 0.85) < 0.05) clan.Fears.Remove(k); foreach (int k in clan.Wary.Keys.ToArray()) if ((clan.Wary[k] *= 0.88) < 0.05) clan.Wary.Remove(k); }
         int n = clan.Members.Count, grown = 0, warriors = 0; foreach (int i in clan.Members) if (Souls[i].Years(Day) >= 14) { grown++; if (Souls[i].Calling == Job.Warrior) warriors++; }
         // Each finds what is there to find, and the more of them look the less that is.
         int away = clan.Lurk?.Members.Count ?? 0, seek = Math.Max(0, grown - away - (int)(warriors * 0.6));

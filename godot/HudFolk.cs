@@ -16,8 +16,16 @@ public partial class RealmHud
     string _folkWas = "";
     const float FolkWide = 440, FolkTall = 520;
 
+    Pain _pain = null!;
+    const string FootHelp = "WASD or a click walks  ·  Shift runs  ·  F does what is nearest  ·  J you and your jobs  ·  G take up arms  ·  Q and E turn  ·  wheel zooms  ·  Tab back up";
+    const string ArmedHelp = "click or V strikes toward the pointer  ·  hold right mouse or Ctrl to raise a shield  ·  step back out of a club's reach  ·  G changes what is in hand  ·  WASD walks  ·  Shift runs";
+    public void SetArmed(bool armed) => _footHelp.Text = armed ? ArmedHelp : FootHelp;
+    /// <summary>A wince of red, from 0 to 1, that fades by itself.</summary>
+    public void Wince(float strength) => _pain.Left = Mathf.Max(_pain.Left, Mathf.Clamp(strength, 0, 1));
+
     void AddFolk(Control root)
     {
+        root.AddChild(_pain = new Pain { Color = Colors.Transparent, MouseFilter = Control.MouseFilterEnum.Ignore }); _pain.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         var box = new VBoxContainer();
         box.AddThemeConstantOverride("separation", 8);
         _folkTitle = new Label();
@@ -36,7 +44,7 @@ public partial class RealmHud
         };
         box.AddChild(_folkScroll);
         box.AddChild(FolkButton("folk:close", "Close", true));
-        _footHelp = new Label { Text = "WASD or a click walks  ·  Shift runs  ·  F does what is nearest  ·  J you and your jobs  ·  Q and E turn  ·  wheel zooms  ·  Tab back up", MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
+        _footHelp = new Label { Text = FootHelp, MouseFilter = Control.MouseFilterEnum.Ignore, Visible = false };
         _footHelp.AddThemeFontSizeOverride("font_size", 13);
         _footHelp.AddThemeColorOverride("font_color", new Color(0.6f, 0.55f, 0.46f));
         root.AddChild(_footHelp);
@@ -119,4 +127,11 @@ public partial class RealmHud
         if (turned) _folkScroll.ScrollVertical = 0;
         _folk.Visible = true;
     }
+}
+
+/// <summary>The red that comes over the eyes when somebody is struck.</summary>
+public partial class Pain : ColorRect
+{
+    public float Left;
+    public override void _Process(double delta) { if (Left <= 0 && Color.A <= 0) return; Color = new Color(0.25f, 0.02f, 0.02f, 0.75f * Left); Left = Mathf.Max(0, Left - (float)delta * 1.6f); }
 }
