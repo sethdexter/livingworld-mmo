@@ -93,7 +93,7 @@ public partial class RealmMain
         {
             double r = 0.7 * Math.Sqrt(i) * 1.6, a = i * 2.4;
             var q = new Point(p.X + r * Math.Cos(a), p.Y + r * Math.Sin(a));
-            if (!Deep(q) && !_frame.Homes.Any(h => Map.Distance(h.Place.At, q) < 9) && !_frame.Works.Any(w => Map.Distance(w.Place.At, q) < 3)) return q;
+            if (!Deep(q) && !_frame.Homes.Any(h => Map.Distance(h.Place.At, q) < 9) && !_frame.Works.Any(w => Map.Distance(w.Place.At, q) < 3) && !_frame.Counters.Any(c => Map.Distance(c.At, q) < 2.1)) return q;
         }
         return null;
     }
@@ -126,6 +126,7 @@ public partial class RealmMain
         if (!_afoot) return;
         var wish = Rooted ? Vector3.Zero : Wish(); if (Rooted) _me.Goal = null; var before = _me.Feet;
         if (wish != Vector3.Zero || _me.Goal != null) StopFelling();
+        StandInTheWay();
         _me.Step(delta, wish, Input.IsKeyPressed(Key.Shift));
         if (Deep(MyPoint) && !Deep(new Point(before.X, -before.Z))) { _me.GlobalPosition = before; _me.Goal = null; }
         Felling(delta);
@@ -243,12 +244,15 @@ public partial class RealmMain
             foreach (double turn in Alongside)
             {
                 double c = Math.Cos(toward + turn), n = Math.Sin(toward + turn); if (!Free(on, new(on.X + c * (step + 0.4), on.Y + n * (step + 0.4)))) continue;
-                to = new Vector3((float)c, 0, (float)-n); _chase[id] += to * (float)step; break;
+                to = new Vector3((float)c, 0, (float)-n); _chase[id] += to * (float)step; _trail?.Add(new Point(_chase[id].X, -_chase[id].Z)); break;
             }
             _unseen.Add(id);
             _others.Add(new(id, Sim.Look.Guard, Job.Guard, _chase[id] with { Y = 0.02f }, Mathf.Atan2(-to.Z, to.X), Clip.Run, (float)(_time * GuardSpeed / Crowd.RunStride % 1)));
         }
     }
+
+    /// <summary>Every step of a chase, while the play-through is looking.</summary>
+    List<Point>? _trail;
 
     void Taken(int guard)
     {
@@ -460,10 +464,15 @@ public partial class RealmMain
             {
             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
 
-            var stall = _frame.Counters.First(c => c.Family >= 0 && _realm.Dealing(_self!, c.Family).Any(b => b.Sells && b.Price <= 200)); To(stall.At); Look(); Check(_hand == Hand.Stall, $"at a stall: {_prompt}"); Use(); await Snap("02-a-stall");
+            Counter stall = default; foreach (var one in _frame.Counters.Where(x => x.Family >= 0 && _realm.Dealing(_self!, x.Family).Any(b => b.Sells && b.Price <= 200))) { stall = one; To(one.At); Look(); if (_hand == Hand.Stall && _handId == one.Family) break; }
+            Check(_hand == Hand.Stall, $"at a stall: {_prompt}"); Use(); await Snap("02-a-stall");
             var deal = _realm.Dealing(_self!, _handId).First(b => b.Sells && b.Price <= 200); long coins = _self!.Coins; Do($"folk:buy:{_handId}:{(int)deal.What}:1"); Check(_self.Coins == coins - deal.Price && _self.Has(deal.What) == 1, $"buys {deal.What} for {deal.Price}"); ClosePage();
 
-            var town = _frame.Places.OrderByDescending(p => p.People).First(); To(town.Centre); Open("jobs"); await Snap("03-work"); int can = _board.FindIndex(j => _realm.WhyNot(_self, j) == null); Check(can >= 0, $"{_board.Count} jobs going in {town.Name}");
+            // Straight at the counter, from in front and from the side: it stands in the way of them and of a troll.
+            await Frames(4); await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); var here = MyPoint; double off = Map.Distance(here, stall.At); var past = new Point(2 * stall.At.X - here.X, 2 * stall.At.Y - here.Y); double least = off;
+            _me.Goal = Main.V(past); for (int i = 0; i < 90; i++) { await Frames(1); least = Math.Min(least, Map.Distance(MyPoint, stall.At)); } Check(least < off - 0.3 && least > 0.7, $"walks up to the stall and no further: {off:0.0} m, then {least:0.0} m"); Check(!Free(here, past), "and a troll cannot run through it"); Look();
+
+            var towns = _frame.Places.OrderByDescending(p => p.People).ToList(); var town = towns[0]; int can = -1; foreach (var p in towns) { town = p; To(p.Centre); Open("jobs"); can = _board.FindIndex(j => _realm.WhyNot(_self, j) == null); if (can >= 0) break; } await Snap("03-work"); Check(can >= 0, $"{_board.Count} jobs going in {town.Name}");
             if (can >= 0) { Do($"folk:take:{can}"); Check(_heading != null, $"takes one: {_heading?.Job.Text}"); Open("mine"); await Snap("04-you"); ClosePage(); }
 
             int c = Enumerable.Range(0, _frame.Trees.Length).Where(i => _frame.Trees[i] > 120).OrderBy(i => Map.Distance(LivingWorld.Sim.Land.Middle(i), town.Centre)).First(); To(LivingWorld.Sim.Land.Middle(c)); Look(); Check(_hand == Hand.Tree, $"in the wood: {_prompt}"); Use(); await Frames(30); await Snap("05-felling"); await Frames(150); Check(_self.Has(Ware.Log) > 0, $"{_self.Has(Ware.Log)} logs");
@@ -523,7 +532,9 @@ public partial class RealmMain
             foreach (var h in _realm.Houses.Where(h => h.Complete).OrderBy(h => Map.Distance(h.Pitch.Place.At, stood)).Take(5))
             {
                 var pitch = h.Pitch; houses++; To(pitch.On(0, 9)); _self!.Restore(100); await Frames(2); _chase.Clear(); _chase[runner] = Main.V(Clear(pitch.On(0, -14)) ?? pitch.On(0, -14)); var was = new Point(_chase[runner].X, -_chase[runner].Z);
-                for (int n = 0; n < 160; n++) { await Frames(1); if (!_chase.TryGetValue(runner, out var g)) { caught++; break; } var q = new Point(g.X, -g.Z); if (!Free(was, q)) through++; was = q; }
+                _trail = new();
+                for (int n = 0; n < 160; n++) { await Frames(1); foreach (var q in _trail) { if (!Free(was, q)) through++; was = q; } _trail.Clear(); if (!_chase.ContainsKey(runner)) { caught++; break; } }
+                _trail = null;
             }
             Check(through == 0 && caught >= houses - 1, $"a guard runs round {houses} houses: {through} steps through a wall, catches the player at {caught}");
             Walk(false); Check(!_afoot, "and back up to the view from above"); Check(_realm.CountCoins() == _realm.CoinsBrought, "no coin made or lost");

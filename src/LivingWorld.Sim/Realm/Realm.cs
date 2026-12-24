@@ -39,7 +39,7 @@ public sealed partial class Realm
     public Realm(RealmOptions options)
     {
         Options = options; _rng = new Rng((ulong)(uint)options.Seed * 2654435761 + 11);
-        Land = new Land(options.Seed); Over = new Overland(Land, Tread);
+        Land = new Land(options.Seed); Over = new Overland(Land, Tread); WildStock = new WildStock(Land);
         foreach (var at in Beginnings())
         {
             var s = Found(at, null);
@@ -139,7 +139,7 @@ public sealed partial class Realm
         f.Coins = 2500 + (long)(9000 * Math.Pow(_rng.Unit(), 1.6)); CoinsBrought += f.Coins;
         double eats = Eats(f);
         f.Stock[(int)Ware.Grain] = (float)(eats * food * 1.15); f.Stock[(int)Ware.Cheese] = (float)(eats * 4); f.Stock[(int)Ware.Tool] = 3; f.Stock[(int)Ware.Log] = 3; f.Stock[(int)Ware.Pot] = 1;
-        f.HasCart = true; PitchTent(f, s);
+        f.Herd = (quietly ? 8 : 2) + (quietly ? 12 : 9) * Own(f.Id, 0, 94); f.HasCart = true; PitchTent(f, s);
         if (!quietly) { Came += f.Members.Count; Tell("arrival", $"The {name} family, {f.Members.Count} of them, come to {s.Name}."); }
         return f;
     }
@@ -191,9 +191,12 @@ public sealed partial class Realm
         if (DayOfYear == 0) { Weather = 0.72 + 0.56 * (_rng.Unit() + _rng.Unit()) / 2; foreach (var x in Fields) { if (Day > 0) Spend(x); x.Sown = x.Tended = x.Reaped = 0; } }
         foreach (var m in Markets) Array.Clear(m.Hands);
         foreach (var f in Families) if (!f.Gone) foreach (int i in f.Members) Places[f.Place].Market.Hands[(int)Souls[i].Calling]++;
+        foreach (var s in Places) if (s.Living) Drive(s);
         HireOut();
         foreach (var f in Families) if (!f.Gone) Work(f);
         foreach (var f in Families) if (f.Trip != null) Travel(f);
+        foreach (var s in Places) if (s.Living) Beasts(s);
+        WildStock.Grow(Season);
         PlayersDay();
         foreach (var m in Markets) Trade(m);
         Trolls();

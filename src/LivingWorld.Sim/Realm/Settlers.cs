@@ -142,7 +142,7 @@ public sealed class Market
     public readonly List<(int Family, Ware Sells)> Stalls = new();
 }
 
-public sealed class Settlement
+public sealed partial class Settlement
 {
     public int Id, FoundedDay, Parent = -1;
     public string Name = "";
@@ -170,8 +170,8 @@ public sealed class Settlement
 internal sealed class Lie
 {
     public readonly Point[] At = new Point[10]; public readonly double[] Far = Enumerable.Repeat(double.MaxValue, 10).ToArray();
-    /// <summary>How many can live off the pasture, the water, the game and the wild food within reach.</summary>
-    public double Herders, Fishers, Hunters, Foragers;
+    /// <summary>Where there is something to fish, hunt, pick, graze or dig, the best first as they were last ranked, and how many of those are about as good.</summary>
+    public readonly List<Spot>[] Grounds = Enumerable.Range(0, WildStock.Kinds).Select(_ => new List<Spot>()).ToArray(); public readonly int[] Ranked = Enumerable.Repeat(-1, WildStock.Kinds).ToArray(), Good = new int[WildStock.Kinds];
     /// <summary>Cells with timber, nearest first, and how many of them are spent.</summary>
     public readonly List<int> Woods = new(); public int Spent; public int WoodCell => Spent < Woods.Count ? Woods[Spent] : -1;
     public Land.Seam? Ore, Rock;

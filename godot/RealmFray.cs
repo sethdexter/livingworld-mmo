@@ -63,6 +63,22 @@ public partial class RealmMain
         var query = PhysicsRayQueryParameters3D.Create(a, b); query.CollisionMask = Kit.WallLayer; return GetWorld3D().DirectSpaceState.IntersectRay(query).Count == 0;
     }
 
+    // Stalls and wells stand in the way of everybody on foot, as walls do. They are set out anew when the hour changes them.
+    StaticBody3D? _solid; Frame? _solidFor; Point _solidAt;
+    void StandInTheWay()
+    {
+        var me = MyPoint; if (_solidFor == _frame && Map.Distance(me, _solidAt) < 120) return; _solidFor = _frame; _solidAt = me;
+        _solid?.QueueFree(); AddChild(_solid = new StaticBody3D { CollisionLayer = Kit.WallLayer, CollisionMask = 0 });
+        void Put(Point at, double facing, Vector3 size)
+        {
+            // Not on top of the player: if one goes up round them they can step out of it.
+            if (Map.Distance(at, me) is < 1.9 or > 300) return;
+            _solid!.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = size }, Transform = new Transform3D(new Basis(Vector3.Up, (float)facing + Mathf.Pi / 2), Main.V(at, size.Y / 2)) });
+        }
+        foreach (var c in _frame.Counters) Put(c.At, c.Facing, new Vector3(2.3f, 2.2f, 1.6f));
+        foreach (var w in _frame.Works) if (w.Plan == "well" && w.Standing > 0) Put(w.Place.At, w.Place.Facing, new Vector3(1.7f, 2, 1.7f));
+    }
+
     void Lay(int id, Point at, double facing) { _downed.Add(id); _shownFoe.Remove(id); _lying.Add((id, Main.V(at, 0.02f), (float)facing, _time, _frame.Day * 24 + _frame.Hour + LieHours)); }
     void EndFray() { _fray?.Break(); _fray?.Foes.Clear(); _fray?.Allies.Clear(); _besides.Clear(); _shownFoe.Clear(); _reel = -1; _guarding = _guardAsked = false; if (_posed) { _me.Rest(); _posed = false; } }
 

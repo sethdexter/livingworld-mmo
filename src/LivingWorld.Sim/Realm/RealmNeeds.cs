@@ -40,7 +40,7 @@ public sealed partial class Realm
         double theirs = 0; foreach (var c in Clans) if (c.Living && Map.Distance(c.Camp, s.Centre) < Strikes) theirs = Math.Max(theirs, c.Members.Count(i => Souls[i].Calling == Job.Warrior) * TrollStrength);
         theirs = Math.Max(theirs, 5 * TrollStrength); holds *= 1 + 0.9 * walled;
         double stores = 0, purses = 0; foreach (int i in s.Families) { stores += Families[i].Stock[0] * 0.4; purses += Math.Max(0, Families[i].Coins) / 6.0; }
-        double band = theirs / TrollStrength, loses = theirs * theirs / (theirs * theirs + holds * holds), taken = Math.Min(stores, band * 50) * s.Market.Price[0] + purses;
+        double band = theirs / TrollStrength, loses = theirs * theirs / (theirs * theirs + holds * holds), taken = Math.Min(stores, band * 50) * s.Market.Price[0] + Math.Min(s.Flock * 0.5, band * 1.5) * s.Market.Price[(int)Ware.Beast] + purses;
         // Those who fall are missed for years.
         double lives = Math.Min(s.People, band) * 0.12 * loses * World.DaysPerYear * s.Market.DaysPay;
         return s.Dread / 60 * (loses * taken + lives);
@@ -51,7 +51,7 @@ public sealed partial class Realm
     /// <summary>A place takes on a guard when what one more would save it is more than that one asks, and lets the last go when it no longer is.</summary>
     void Guard(Settlement s)
     {
-        s.Dread *= 0.996; s.Stolen *= 0.985; var on = s.Families.SelectMany(i => Families[i].Members).Select(i => Souls[i]).Where(p => p.Calling == Job.Guard).ToList();
+        s.Dread *= 0.996; s.Stolen *= 0.985; s.Keeps *= 0.99; var on = s.Families.SelectMany(i => Families[i].Members).Select(i => Souls[i]).Where(p => p.Calling == Job.Guard).ToList();
         foreach (var p in on.ToList()) if (s.Treasury >= p.Pay) { s.Treasury -= p.Pay; Families[p.Family].Coins += p.Pay; Families[p.Family].Took += p.Pay; } else { Dismiss(p); on.Remove(p); }
         if (Day % 7 != s.Id % 7) return;
         double holds = Folk(s), walled = Walled(s), now = Fears(s, holds, walled);
@@ -74,7 +74,7 @@ public sealed partial class Realm
             }
         }
         // What the market pays towards all this is what all this needs, and no more.
-        double needs = on.Sum(p => p.Pay) + Math.Max(0, s.Wish + on.Sum(p => p.Pay) * 20 - s.Treasury) / 60;
+        double needs = on.Sum(p => p.Pay) + s.Keeps + Math.Max(0, s.Wish + on.Sum(p => p.Pay) * 20 - s.Treasury) / 60;
         s.Dues += 0.25 * (Math.Clamp(needs / Math.Max(1, s.Market.Turnover), 0, 0.25) - s.Dues);
         void Dismiss(Soul p) { if (p.Armed) { p.Armed = false; s.Racked++; } p.Calling = p.Spare = Job.None; p.ThinkDay = 0; p.Pay = 0; }
     }

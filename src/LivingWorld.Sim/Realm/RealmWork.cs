@@ -11,15 +11,18 @@ public sealed partial class Realm
 
     void Survey(Settlement s)
     {
-        var lie = new Lie { FarField = s.Lie.FarField }; s.Lie = lie; var at = s.Centre; int grass = 0, water = 0, woods = 0;
+        var lie = new Lie { FarField = s.Lie.FarField }; s.Lie = lie; var at = s.Centre; var near = new Dictionary<int, Spot>[WildStock.Kinds]; for (int k = 0; k < near.Length; k++) near[k] = new();
         void See(Haunt h, Point p) { double d = Map.Distance(p, at); if (d < lie.Far[(int)h]) { lie.Far[(int)h] = d; lie.At[(int)h] = p; } }
+        void Lies(Wild w, int c, Point p, double d) { int k = WildStock.Of(c); if (!near[(int)w].TryGetValue(k, out var g) || d < g.Far) near[(int)w][k] = new Spot(k, p, d); }
         double clear = s.Streets.Reach + 10;
         foreach (int c in Land.Round(at, 2400))
         {
             var p = Land.Middle(c); double d = Map.Distance(p, at); var kind = Land.Kind[c];
-            if (kind is Terrain.Sea or Terrain.River or Terrain.Brook) { See(Haunt.Water, p); if (d < 1000) water += kind == Terrain.Brook ? 1 : 3; }
-            else if (Land.Trees[c] > 40 && d > clear) { lie.Woods.Add(c); See(Haunt.Woods, p); woods++; }
-            else if (d < 1100 && Land.Soil[c] > 45 && kind is Terrain.Meadow or Terrain.Heath) { grass++; if (d > clear + 40) See(Haunt.Pasture, p); }
+            if (kind is Terrain.Sea or Terrain.River or Terrain.Brook) { See(Haunt.Water, p); Lies(Wild.Fish, c, p, d); if (kind != Terrain.Sea) Lies(Wild.Clay, c, p, d); continue; }
+            if (d < clear) continue;
+            Lies(Wild.Greens, c, p, d);
+            if (Land.Trees[c] > 40) { lie.Woods.Add(c); See(Haunt.Woods, p); Lies(Wild.Game, c, p, d); }
+            else if (d > clear + 40 && Land.Soil[c] > 45 && kind is Terrain.Meadow or Terrain.Heath) Lies(Wild.Grass, c, p, d);
         }
         // Some stands are better timber or easier to get at than others, so a clearing never grows as a ring.
         double Effort(int c) { var p = Land.Middle(c); return Map.Distance(p, at) * (0.5 + 0.8 * Lumpy(p, 210, 23) + 0.3 * Lumpy(p, 75, 24)); }
@@ -31,25 +34,25 @@ public sealed partial class Realm
             double d = Map.Distance(seam.At, at); if (d > 5200) continue;
             if (seam.Ore) { if (d < lie.Far[(int)Haunt.Mine]) lie.Ore = seam; See(Haunt.Mine, seam.At); } else { if (d < lie.Far[(int)Haunt.Quarry]) lie.Rock = seam; See(Haunt.Quarry, seam.At); }
         }
-        // Potters dig their clay by the water.
-        lie.Far[(int)Haunt.Clay] = lie.Far[(int)Haunt.Water]; lie.At[(int)Haunt.Clay] = lie.At[(int)Haunt.Water];
-        double fields = Fields.Where(x => Map.Distance(x.At, at) < 1100).Sum(x => x.Size);
-        lie.Herders = Math.Max(0, grass - fields * 2.5) / 90.0; lie.Fishers = water / 28.0; lie.Hunters = woods / 900.0; lie.Foragers = 1 + woods / 260.0;
-        if (lie.Far[(int)Haunt.Woods] < double.MaxValue && lie.Far[(int)Haunt.Pasture] == double.MaxValue) { lie.At[(int)Haunt.Pasture] = lie.At[(int)Haunt.Woods]; lie.Far[(int)Haunt.Pasture] = 900; }
+        for (int k = 0; k < near.Length; k++) lie.Grounds[k].AddRange(near[k].Values);
+        foreach (var w in new[] { Wild.Fish, Wild.Grass, Wild.Clay }) GroundFor(s, w, s.Id);
     }
 
     /// <summary>Where somebody would go to follow a calling from here, how far it is, and what share of a full day's yield there is for one more.</summary>
     (Point At, double Far, double Plenty) PlaceFor(Settlement s, Family f, Livelihood c, int hands)
     {
-        var lie = s.Lie; int h = (int)c.Site; double Share(double room) => Math.Clamp(room / Math.Max(1, hands), 0, 1);
+        var lie = s.Lie; int h = (int)c.Site;
+        if (WildOf(c) is { } wild)
+        {
+            if (GroundFor(s, wild, f.Id) is not { } g) return (s.Centre, double.MaxValue, 0);
+            return (g.At, g.Far, wild == Wild.Grass ? Math.Clamp(s.Loose / Minds / Math.Max(1, hands), 0, 1) : wild == Wild.Clay ? WildStock.Left(wild, g.Stretch) > 50 ? 1 : 0 : WildStock.Finds(wild, g.Stretch));
+        }
         return c.Site switch
         {
             Haunt.Home or Haunt.Round => (HomeOf(f), 0, 1),
             Haunt.Garden => (HomeOf(f), 60, Season == 3 ? 0.25 : Season == 0 ? 0.8 : 1.25),
-            Haunt.Pasture => (lie.At[h], lie.Far[h], Share(lie.Herders)),
-            Haunt.Water => (lie.At[h], lie.Far[h], Share(lie.Fishers)),
-            Haunt.Woods => (lie.At[h], lie.Far[h], c.Job switch { Job.Hunter => Share(lie.Hunters), Job.Forager => Share(lie.Foragers * 1.5), _ => 1 }),
             Haunt.Mine => (lie.At[h], lie.Far[h], lie.Ore == null ? 0 : 1),
+            Haunt.Quarry => (lie.At[h], lie.Far[h], lie.Rock == null ? 0 : 1),
             _ => (lie.At[h], lie.Far[h], 1)
         };
     }
@@ -94,10 +97,12 @@ public sealed partial class Realm
 
     void Forage(Soul p, Family f, Settlement s)
     {
-        double plenty = Math.Min(1, s.Lie.Foragers * 3 / Math.Max(1, s.People / 6.0)) * (Season == 3 ? 0.5 : 1);
-        bool fish = s.Lie.Far[(int)Haunt.Water] < 900 && (Day + p.Id) % 2 == 0 || s.Lie.WoodCell < 0;
-        f.Stock[(int)(fish ? Ware.Fish : Ware.Greens)] += (float)((fish ? 3.2 : 4.0) * plenty * Math.Clamp(p.Health, 0.3, 1));
-        p.Doing = Doing.Forage; p.Acting = fish ? Job.Fisher : Job.Forager; p.AtHome = false; p.At = Near(s.Lie.At[(int)(fish ? Haunt.Water : Haunt.Woods)], 90, p.Seed + Day);
+        // Whichever they think will fill the pot today.
+        var water = GroundFor(s, Wild.Fish, p.Seed); var wood = GroundFor(s, Wild.Greens, p.Seed); double health = Math.Clamp(p.Health, 0.3, 1), cold = Season == 3 ? 0.5 : 1;
+        double Fills(Spot? g, Wild w, double n) => g is { } x ? n * WildStock.Finds(w, x.Stretch) * Tired(x.Far, 1) * health * cold : 0;
+        double catches = Fills(water, Wild.Fish, 3.2), picks = Fills(wood, Wild.Greens, 4); bool fish = catches * Callings.Feeds[(int)Ware.Fish] * (0.75 + 0.5 * Own(p.Id, Day, 95)) > picks * Callings.Feeds[(int)Ware.Greens];
+        p.Doing = Doing.Forage; p.Acting = fish ? Job.Fisher : Job.Forager; p.AtHome = false; if ((fish ? water : wood) is not { } there) { p.At = Near(s.Centre, 90, p.Seed + Day); return; }
+        f.Stock[(int)(fish ? Ware.Fish : Ware.Greens)] += (float)WildStock.Take(fish ? Wild.Fish : Wild.Greens, there.Stretch, fish ? catches : picks); p.At = Near(there.At, 90, p.Seed + Day);
     }
 
     internal Point Near(Point at, double reach, int number)
@@ -141,6 +146,7 @@ public sealed partial class Realm
         foreach (var (w, n) in c.Takes) f.Uses[(int)w] += (float)n;
         if (job == Job.Farmer) return Farm(p, f, s);
         if (job == Job.Merchant) return Peddle(p, f, s);
+        if (job == Job.Herder) return Minding(p, f, s);
         if (job == Job.Grocer) { p.Doing = Doing.Work; p.Acting = job; p.At = HomeOf(f); Learn(p, job); return true; }
         var first = c.Makes[0]; bool service = Callings.Service(first.W);
         if (!service && f.Stock[(int)first.W] > first.N * 6) return false;          // the shelves are full
@@ -152,6 +158,8 @@ public sealed partial class Realm
         foreach (var (w, n) in c.Takes) done = Math.Min(done, f.Stock[(int)w] / n);
         if (done < 0.1) return false;
         if (job == Job.Woodcutter) return Fell(p, f, s, first.N);
+        if (WildOf(c) is { } wild && GroundFor(s, wild, f.Id) is { } ground) { done = WildStock.Take(wild, ground.Stretch, done * Uses(c)) / Uses(c); if (done < 0.05) return false; }
+        if (job == Job.Quarryman) { done = Math.Min(done, s.Lie.Rock!.Left / first.N); s.Lie.Rock.Left -= done * first.N; if (s.Lie.Rock.Left <= 1) { s.Lie.Rock.Left = 0; Tell("mine", $"The quarry by {s.Name} is worked out."); Survey(s); } }
         if (job == Job.Miner) { double dug = Math.Min(done * first.N, s.Lie.Ore!.Left); s.Lie.Ore.Left -= dug; if (s.Lie.Ore.Left <= 0) { Tell("mine", $"The mine by {s.Name} is worked out."); Survey(s); } }
         foreach (var (w, n) in c.Takes) { if (!service) f.Stock[(int)w] -= (float)(n * done); m.UsedToday[(int)w] += n * done; }
         m.WorkedToday++;
@@ -186,7 +194,13 @@ public sealed partial class Realm
             {
                 // Weeding and scaring crows: a few days for each acre or so.
                 foreach (var x in f.Fields) if (x.Sown > 0 && x.Tended < DayOfYear * 0.1 - 2.9 && x.Tended < 3) { on = x; break; }
-                if (on == null) { if (f.Fields.Find(x => x.Rough > 0) is { } wood) { left = Grub(wood, left, f); last = wood; } break; }
+                if (on == null)
+                {
+                    if (f.Fields.Find(x => x.Rough > 0) is { } wood) { left = Grub(wood, left, f); last = wood; }
+                    // Nothing to do on the land until harvest, and the hay stands ready.
+                    else if (f.Fields.Count > 0 && Mow(s, left)) { s.Market.WorkedToday++; WearTool(f); p.Doing = Doing.Work; p.Acting = Job.Farmer; p.AtHome = false; p.At = Near(s.Lie.At[(int)Haunt.Pasture], 120, p.Seed + Day); return true; }
+                    break;
+                }
                 double part = Math.Min(1.5, left / on.Size); on.Tended += part; left -= part * on.Size;
             }
             else if (Season == 2)

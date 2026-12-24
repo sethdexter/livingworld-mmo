@@ -31,7 +31,7 @@ public static class Callings
     public static readonly Livelihood[] All =
     {
         new(Job.Farmer, "farmer", Haunt.Fields, 1, L((Ware.Grain, 8)), L()),
-        new(Job.Herder, "herder", Haunt.Pasture, 1, L((Ware.Beast, 0.55), (Ware.Wool, 1.3), (Ware.Cheese, 2.4)), L()),
+        new(Job.Herder, "herder", Haunt.Pasture, 1, L((Ware.Wool, 1.3), (Ware.Cheese, 2.4)), L()),
         new(Job.Gardener, "market gardener", Haunt.Garden, 1, L((Ware.Greens, 10)), L()),
         new(Job.Fisher, "fisher", Haunt.Water, 1, L((Ware.Fish, 9)), L()),
         new(Job.Hunter, "hunter", Haunt.Woods, 1, L((Ware.Meat, 3), (Ware.Hide, 1.3)), L()),

@@ -41,7 +41,7 @@ public sealed partial class Realm
         foreach (var f in Families) if (!f.Gone && f.Home is { Complete: true } h) f.Worn = Math.Min(h.Timber * 0.6, f.Worn + h.Timber * RotsAYear / World.DaysPerYear * (0.7 + 0.6 * Own(h.Id, Year, 81)));
         foreach (var w in Works)
         {
-            if (!w.Done) continue; w.Rotten += w.NeedPlanks * RotsAYear / World.DaysPerYear; w.Cracked += w.NeedStone * CrumblesAYear / World.DaysPerYear;
+            if (!w.Done) continue; w.Rotten += w.NeedPlanks * RotsAYear / World.DaysPerYear * (0.6 + 0.8 * Own(w.Id, Year, 83)); w.Cracked += w.NeedStone * CrumblesAYear / World.DaysPerYear;
             if (w.Rotten < w.NeedPlanks * FallsIn || w.NeedPlanks <= 0) continue;
             // Nobody has seen to it for years. What was spoiled has to be made anew before it is any use.
             w.Planks = Math.Max(0, w.Planks - w.Rotten); w.Stone = Math.Max(0, w.Stone - w.Cracked); w.Days = Math.Max(0, w.Days - w.NeedDays * FallsIn); w.Rotten = w.Cracked = 0; w.Version++;
@@ -64,11 +64,13 @@ public sealed partial class Realm
     /// <summary>Whoever a building belongs to pays to have it kept up.</summary>
     void Upkeep_(Structure w, Market m)
     {
-        if (w.Rotten < Math.Max(2, w.NeedPlanks * 0.03)) return; Family? f = w.Owner >= 0 ? Families[w.Owner] : null; var s = Places[w.Settlement]; if (f is { Gone: true }) return;
-        if ((f?.Coins ?? s.Treasury) < m.DaysPay * 2) return; var basket = new float[Callings.Wares];
+        if (w.Rotten < Math.Min(w.NeedPlanks * 0.12, Math.Max(2, w.NeedPlanks * 0.03))) return;          // a well has only a few boards, and wants them seen to before they are all gone
+        Family? f = w.Owner >= 0 ? Families[w.Owner] : null; var s = Places[w.Settlement]; if (f is { Gone: true }) return;
+        if ((f?.Coins ?? s.Treasury) < m.DaysPay * 2) return; var basket = new float[Callings.Wares]; long chest = s.Treasury;
         Buy(f, s, m, Ware.Plank, Math.Min(12, w.Rotten), m.Worth[(int)Ware.Plank] * 1.6, into: basket); if (w.Cracked >= 1) Buy(f, s, m, Ware.Stone, Math.Min(6, w.Cracked), m.Worth[(int)Ware.Stone] * 1.6, into: basket);
         w.Rotten -= basket[(int)Ware.Plank]; w.Cracked = Math.Max(0, w.Cracked - basket[(int)Ware.Stone]);
         double days = basket[(int)Ware.Plank] / Carpentry.PlanksPerDay; if (days > 0.05) Buy(f, s, m, Ware.Building, days, m.Worth[(int)Ware.Building] * 1.6, from: (b, _) => SendTo(b, w.Place.At));
+        if (f == null) s.Keeps += 0.01 * (chest - s.Treasury);
     }
 
     // ---- seed ----

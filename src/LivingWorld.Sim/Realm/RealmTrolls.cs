@@ -42,11 +42,11 @@ public sealed partial class Realm
     const double Strikes = 10_000; const double Forages = 1500;
     const double TrollStrength = 1.8, GuardStrength = 1.3, FolkStrength = 0.6, StaveStrength = 0.8;
 
-    static bool Wild(Terrain t) => t is Terrain.Forest or Terrain.Heath or Terrain.Rock or Terrain.Marsh;
+    static bool Untilled(Terrain t) => t is Terrain.Forest or Terrain.Heath or Terrain.Rock or Terrain.Marsh;
     /// <summary>How many trolls the wild land about a spot would feed. Where people live near, there is less to be had.</summary>
     double Feeds(Point at, Clan? own)
     {
-        double sum = 0; foreach (int c in Land.Round(at, Forages)) if (Wild(Land.Kind[c])) sum += Land.Kind[c] == Terrain.Forest ? 1 : 0.55;
+        double sum = 0; foreach (int c in Land.Round(at, Forages)) if (Untilled(Land.Kind[c])) sum += (Land.Kind[c] == Terrain.Forest ? 1 : 0.55) * Math.Min(1, 0.7 * (WildStock.Finds(Wild.Game, WildStock.Of(c)) + WildStock.Finds(Wild.Greens, WildStock.Of(c))));
         double less = 0; foreach (var s in Places) if (s.Living && Map.Distance(s.Centre, at) is < 3000 and var d) less += s.People / 260.0 * (1 - d / 3000);
         foreach (var o in Clans) if (o != own && o.Living && Map.Distance(o.Camp, at) is < 2 * Forages and var d) less += 0.6 * (1 - d / (2 * Forages));
         return Math.Max(0, sum / 260.0 * (1 - Math.Min(0.9, less)));
@@ -58,7 +58,7 @@ public sealed partial class Realm
         for (int i = 0; i < 90; i++)
         {
             Point at; if (from is { } f) { double a = 2 * Math.PI * _rng.Unit(), r = 1800 + 4500 * _rng.Unit(); at = new(f.X + r * Math.Cos(a), f.Y + r * Math.Sin(a)); } else at = new((_rng.Unit() - 0.5) * 15000, (_rng.Unit() - 0.5) * 15000);
-            int c = Land.At(at); if (c < 0 || !Wild(Land.Kind[c]) || Land.Wet(at) || Math.Abs(at.X) > 7700 || Math.Abs(at.Y) > 7700) continue;
+            int c = Land.At(at); if (c < 0 || !Untilled(Land.Kind[c]) || Land.Wet(at) || Math.Abs(at.X) > 7700 || Math.Abs(at.Y) > 7700) continue;
             double near = Places.Where(s => s.Living).Min(s => Map.Distance(s.Centre, at)); if (near < 2200) continue;
             double good = Feeds(at, null) + (Land.Kind[c] == Terrain.Rock ? 6 : 0) + Math.Min(near, 5000) / 700; if (good <= most) continue;
             if (Over.Way(at, Places[0].Centre).Path == null) continue;
@@ -96,7 +96,7 @@ public sealed partial class Realm
         int n = clan.Members.Count, grown = 0, warriors = 0; foreach (int i in clan.Members) if (Souls[i].Years(Day) >= 14) { grown++; if (Souls[i].Calling == Job.Warrior) warriors++; }
         // Each finds what is there to find, and the more of them look the less that is.
         int away = clan.Lurk?.Members.Count ?? 0, seek = Math.Max(0, grown - away - (int)(warriors * 0.6));
-        clan.Food += Math.Min(seek * 2.3, clan.Room * 1.05) * (Season == 3 ? 0.65 : Season == 2 ? 1.25 : 1) - n * 0.92;
+        clan.Food += Gleans(clan, seek) * (Season == 3 ? 0.65 : Season == 2 ? 1.25 : 1) - n * 0.92;
         clan.Food = Math.Min(clan.Food, n * 60.0); bool starving = clan.Food < 0; if (starving) clan.Food = 0;
         double days = clan.Food / n, hunger = Math.Clamp(1 - days / 18, 0, 1);
         foreach (int i in clan.Members.ToArray())
@@ -151,7 +151,7 @@ public sealed partial class Realm
                 if (!s.Living || Map.Distance(s.Centre, clan.Camp) > Strikes * 0.85) continue;
                 var (path, metres) = Over.Way(clan.Camp, s.Centre); if (path == null || metres > Strikes) continue;
                 double guess = 0.75 + 0.5 * Own(clan.Id * 31 + s.Id, Day / 10, 7), holds = Holding(s) * guess + 0.3, ours = n * TrollStrength, wins = ours * ours / (ours * ours + holds * holds);
-                double stores = 0; foreach (int i in s.Families) stores += Families[i].Stock[0] * 0.3 + Families[i].Stock[(int)Ware.Beast] * 30; double loot = Math.Min(stores, n * 45);
+                double stores = 0; foreach (int i in s.Families) stores += Families[i].Stock[0] * 0.3 + (Families[i].Stock[(int)Ware.Beast] + Families[i].Herd) * 30; double loot = Math.Min(stores, n * 45);
                 if (wins < 0.5) continue;        // they can count
                 Weigh((wins * loot - (1 - wins) * n * 32 - metres / 500) * mood * (1 - Math.Min(0.9, clan.Wary.GetValueOrDefault(s.Id))), () => Raid(clan, s, fighters, path, metres));
             }
@@ -257,7 +257,7 @@ public sealed partial class Realm
             foreach (int i in s.Families.OrderBy(i => Own(i, fight.Day, 8)))
             {
                 var f = Families[i]; if (f.Gone || carried >= carry) continue; float n = (float)Math.Min(f.Stock[0] * 0.5, (carry - carried) / Callings.Feeds[0]); f.Stock[0] -= n; carried += n * Callings.Feeds[0];
-                float b = f.Stock[(int)Ware.Beast] * 0.5f; f.Stock[(int)Ware.Beast] -= b; carried += b * 30; long c = Math.Max(0, f.Coins) / 6; f.Coins -= c; clan.Coins += c; x.Haul.Add((i, n, b, c));
+                float b = (float)Math.Clamp(Math.Min((f.Herd + f.Stock[(int)Ware.Beast]) * 0.5, (carry - carried) / 30), 0, 1e6); float shop = Math.Min(b, f.Stock[(int)Ware.Beast]); f.Stock[(int)Ware.Beast] -= shop; f.Herd -= b - shop; carried += b * 30; long c = Math.Max(0, f.Coins) / 6; f.Coins -= c; clan.Coins += c; x.Haul.Add((i, n, b, c));
             }
             clan.Food += carried; if (Season is 1 or 2) foreach (var y in Fields.Where(y => y.Family >= 0 && Families[y.Family].Place == s.Id && y.Reaped < 1 && Own((int)y.At.X, fight.Day, 9) < 0.25)) { y.Tended = 0; y.Sown *= 0.4; burnt++; }
         }
@@ -277,7 +277,7 @@ public sealed partial class Realm
             {
                 var (id, grain, beasts, coins) = x.Haul[i]; float g = (float)(grain * part), b = (float)(beasts * part); long c = Math.Min((long)(coins * part), x.Clan.Coins); x.Haul[i] = (id, grain - g, beasts - b, coins - c);
                 var f = Families[id]; x.Clan.Food = Math.Max(0, x.Clan.Food - g * Callings.Feeds[0] - b * 30); x.Clan.Coins -= c;
-                if (f.Gone) { x.Place.Treasury += c; continue; } f.Stock[0] += g; f.Stock[(int)Ware.Beast] += b; f.Coins += c;
+                if (f.Gone) { x.Place.Treasury += c; continue; } f.Stock[0] += g; f.Herd += b; f.Coins += c;
             }
         }
     }

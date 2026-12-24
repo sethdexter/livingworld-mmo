@@ -116,7 +116,7 @@ public sealed partial class Realm
         double rich = f.Coins / (adults * Comfort * m.DaysPay), food = eats * ((away ? 6 : 2.5) + 3 * careful) - larder, bill = eats * m.Plain;
         // The cheapest way to be full, to their own taste, and something better beside it for those who can.
         double lacking = 0;
-        if (food > 0) { lacking = food; lacking -= Dine(f, m, food, rich, eats, false); f.Short += 0.2 * (Math.Clamp(lacking / eats, 0, 1) - f.Short); } else f.Short *= 0.8;
+        if (food > 0) { lacking = food; lacking -= Dine(f, m, food, rich, eats, false); f.Short += 0.2 * (Math.Clamp(lacking / eats, 0, 1) * Math.Clamp(1.5 - Larder(f) / (2 * eats), 0, 1) - f.Short); }          // an empty stall is no worry to those with bread for three days else f.Short *= 0.8;
         if (rich > 0.5 && larder > eats * 2) Dine(f, m, Math.Min(eats * 0.4, eats * 0.15 * rich) * (away ? 4 : 1), rich, eats, true);
         double heap = (Season == 3 ? 7 : Season == 2 ? 6 : 2.5) - f.Stock[(int)Ware.Log];
         if (heap > 0) Buy(f, null, m, Ware.Log, heap, m.Worth[(int)Ware.Log] * (1 + rich));
@@ -132,12 +132,13 @@ public sealed partial class Realm
             }
 
         // Clothes, shoes, pots and the rest: each when the old one is done for.
-        bool pressed = f.Coins < bill * 12; int head = f.Members.Count; var who = Head(f)!.Nature; double sick = f.Members.Count(i => Souls[i].Sick);
+        bool pressed = f.Coins < bill * 12; double lacks = 0; int asked = 0; int head = f.Members.Count; var who = Head(f)!.Nature; double sick = f.Members.Count(i => Souls[i].Sick);
         Wants(Ware.Clothes, 0.0045 * head, 1.4, !pressed); Wants(Ware.Shoes, 0.006 * head, 1.2, !pressed);
         double tools = f.Members.Any(i => Callings.Of(Souls[i].Calling) is { } c && Tooled(c)) ? 1.2 - f.Stock[(int)Ware.Tool] : 0; if (tools > 0 && Day % 3 == f.Id % 3) Buy(f, null, m, Ware.Tool, Math.Ceiling(tools), m.Worth[(int)Ware.Tool] * (1.5 + rich));
         Wants(Ware.Pot, 0.008 + 0.003 * head, 1, !pressed); Wants(Ware.Candle, 0.12, 0.7, !pressed && rich > 0.4);
         Wants(Ware.Furniture, 0.0016 * head, 0.6, rich > 1 && Roofed(f)); Wants(Ware.Ale, (0.12 + 0.35 * who.Sociable) * adults, 0.8, !pressed && rich > 0.3);
         Wants(Ware.Cheer, (0.02 + 0.12 * who.Sociable) * adults, 0.8, !pressed && rich > 0.4); Wants(Ware.Blessing, 0.04 * head, 1, !pressed); Wants(Ware.Writing, 0.0025 * adults, 0.8, rich > 0.8);
+        f.Wants += 0.02 * (lacks / asked - f.Wants);          // how much of all that a household needs they are doing without
         if (sick > 0 && f.Coins > bill * 2) { double got = Buy(f, null, m, Ware.Healing, sick, m.Worth[(int)Ware.Healing] * (1 + rich)); foreach (int i in f.Members) if (Souls[i].Sick && got >= 0.9) { got--; if (_rng.Chance(0.45)) Souls[i].Sick = false; Souls[i].Health = Math.Min(1, Souls[i].Health + 0.1); } }
 
         if (f.Home is { Complete: false } home && f.Coins > bill * 20)
@@ -148,6 +149,7 @@ public sealed partial class Realm
             if (hands > 0) Buy(f, null, m, Ware.Building, hands, m.Worth[(int)Ware.Building] * (0.8 + 0.5 * Math.Min(2, rich)), from: (b, n) => { home.Build(n, Roofed(f)); SendTo(b, home.Pitch.Door); });
         }
 
+        BuysABeast(f, Places[f.Place], m, rich);
         // Timber for the roof, seed for the spring, and boards for a cart.
         double patch = f.Worn - 3 - f.Stock[(int)Ware.Plank] - 0.5 * Labour.PlanksPerLog * f.Stock[(int)Ware.Log]; if (patch > 3 && !pressed) Need(Ware.Plank, Math.Min(10, patch), 1.4);
         double seed = Season is 3 or 0 && f.Fields.Count > 0 ? SeedKept(f) - f.Stock[0] : 0; if (seed > 1) Need(Ware.Grain, Math.Min(40, seed), 1.8);
@@ -156,15 +158,15 @@ public sealed partial class Realm
         void Need(Ware w, double n, double keen) { double before = m.UnmetToday[(int)w]; Buy(f, null, m, w, n, m.Worth[(int)w] * keen); m.UnmetToday[(int)w] = Math.Min(m.UnmetToday[(int)w], before + n * 0.1); }
         void Wants(Ware w, double rate, double keen, bool able)
         {
-            ref float due = ref f.Due[(int)w]; due = (float)Math.Min(due + rate, Math.Max(3, rate * 6)); bool part = Callings.Service(w) || w is Ware.Ale or Ware.Candle;
+            asked++; ref float due = ref f.Due[(int)w]; due = (float)Math.Min(due + rate, Math.Max(3, rate * 6)); bool part = Callings.Service(w) || w is Ware.Ale or Ware.Candle;
             if (due < 1 && !(part && due > 0.4)) return;
             double n = part ? due : Math.Floor(due), own = f.Stock[(int)w];
             if (own >= n) { f.Stock[(int)w] -= (float)n; due -= (float)n; return; }
-            f.Wants += 0.02 * (Math.Min(1, due / 3) - f.Wants);
-            if (!able) return;
+            if (!able) { lacks += Math.Min(1, due / 3); return; }
             double before = m.UnmetToday[(int)w], got = Buy(f, null, m, w, n, m.Worth[(int)w] * keen * (0.75 + 0.5 * Own(f.Id, (int)w, 72)) * (0.9 + 0.7 * Math.Min(rich, 3)) * (0.8 + 0.2 * Math.Min(3, due)));      // the longer they have gone without, the more they would give
             m.UnmetToday[(int)w] = Math.Min(m.UnmetToday[(int)w], before + rate * 1.3);          // the same want is not counted again each day
             if (got > 0) { due -= (float)got; if (!Callings.Service(w)) f.Stock[(int)w] = (float)Math.Max(0, f.Stock[(int)w] - got); }
+            lacks += Math.Min(1, due / 3);
         }
     }
 

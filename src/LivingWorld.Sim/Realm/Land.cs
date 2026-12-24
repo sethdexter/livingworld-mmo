@@ -104,7 +104,7 @@ public sealed class Land
             int c = rng.Next(Side * Side);
             if (Rock[c] < 255 * least || Kind[c] <= Terrain.Brook) return;
             var at = Middle(c); foreach (var s in Seams) if (s.Ore == ore && Map.Distance(s.At, at) < apart || Map.Distance(s.At, at) < 120) return;
-            Seams.Add(new Seam { At = at, Ore = ore, Left = ore ? 6000 + 60_000 * Math.Pow(rng.Unit(), 2) : 1e9 });
+            Seams.Add(new Seam { At = at, Ore = ore, Left = ore ? 6000 + 60_000 * Math.Pow(rng.Unit(), 2) : 8000 + 120_000 * Math.Pow(rng.Unit(), 2) });
         }
     }
 
