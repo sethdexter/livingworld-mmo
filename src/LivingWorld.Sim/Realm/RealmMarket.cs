@@ -26,7 +26,7 @@ public sealed partial class Realm
     {
         foreach (var l in _offers) l.Clear();
         m.Stalls.Clear(); m.FoodWant = 0; double fields = 0;
-        var here = new List<Family>(); bool feast = Day % 7 == 0;
+        var here = new List<Family>(); bool feast = Day % 7 == MarketDay(m); m.CameToday = 0;
         foreach (var s in Places)
         {
             if (s.Market != m) continue;
@@ -34,7 +34,7 @@ public sealed partial class Realm
             {
                 var f = Families[id]; if (f.Gone) continue;
                 double eats = Eats(f); m.FoodWant += eats; int farmers = f.Members.Count(i => Souls[i].Calling == Job.Farmer); if (farmers > 0) fields += Math.Max(farmers * m.FieldsPer * 0.8, f.Fields.Sum(x => x.Size)) * (f.Fields.Count > 0 ? f.Fields.Average(x => x.Soil) : 0.8);
-                bool near = s.Id == m.Seat, comes = near || (Day + f.Id) % 4 == 0; if (!comes) continue;
+                if (!GoesToMarket(f, s, m, eats)) continue; f.Marketed = Day; if (s.Id != m.Seat) m.CameToday++;
                 here.Add(f);
                 bool farms = f.Fields.Count > 0, raises = f.Members.Exists(i => Callings.Of(Souls[i].Calling) is { Raises: true }), stands = !raises || feast || Own(f.Id, Day, 91) < 0.4;
                 double most = 0; Ware sells = Ware.Grain;
@@ -56,6 +56,7 @@ public sealed partial class Realm
         m.FieldsGive = fields * Croft.Yields * 0.93 / World.DaysPerYear;
         for (int w = 0; w < Callings.Wares; w++) { m.OnSale[w] = _offers[w].Sum(o => o.Qty); double least = m.Price[w]; foreach (var o in _offers[w]) if (!o.Gate && o.Qty >= 1 && o.Ask < least) least = o.Ask; _cheapest[w] = least; }
 
+        m.Crowd[Day % 7] += 0.2 * (m.CameToday + 0.15 * m.Stalls.Count - m.Crowd[Day % 7]);
         int n = here.Count, from = n == 0 ? 0 : _rng.Next(n);
         // Dealers are up first.
         for (int i = 0; i < n; i++) { var f = here[(from + i) % n]; if (Dealer(f)) Stockup(f, m); }

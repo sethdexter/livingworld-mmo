@@ -59,12 +59,13 @@ public sealed partial class Realm
     void Work(Family f)
     {
         var s = Places[f.Place]; var m = s.Market; double eats = Eats(f), days = Larder(f) / eats; bool winter = Season == 3;
-        Array.Clear(f.Uses); f.Took = 0; f.Went = null; f.CameBy = null;
+        Array.Clear(f.Uses); f.Went = null; f.CameBy = null;
         int adults = Adults(f), foraging = 0, building = 0; bool fuel = f.Stock[(int)Ware.Log] < (winter ? 2.5 : 1) && f.Cold > 0.15;
         bool roofless = !Roofed(f);
         foreach (int id in f.Members.ToArray())
         {
-            var p = Souls[id]; p.Doing = Doing.Rest; p.Acting = Job.None; p.AtHome = true; p.At = default;
+            var p = Souls[id]; if (p.Taken == Day) { if (Day >= p.ThinkDay) Reconsider(p, f, s); continue; }
+            p.Doing = Doing.Rest; p.Acting = Job.None; p.AtHome = true; p.At = default; p.For = -1;
             if (_booths.Count > 0 && _booths.Exists(b => b.Clerk == id && b.Stands)) { p.Doing = Doing.Work; p.Acting = Job.Grocer; continue; }
             if (f.Trip?.Who == id) { p.Doing = Doing.Travel; p.AtHome = false; continue; }
             if (!p.Grown(Day) || p.Sick || p.Years(Day) > 72) continue;

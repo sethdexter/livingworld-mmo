@@ -161,7 +161,7 @@ public sealed partial class Realm
     {
         if (p.Calling == Job.Guard) return;        // until the town lets them go
         p.ThinkDay = Day + (p.Calling == Job.None ? 4 : 12 + _rng.Next(20));
-        double idle = s.Market.DaysPay * 0.07, best = idle, spare = idle; Job first = Job.None, second = Job.None, simple = Job.None; double now = 0, plain = idle * 0.8;
+        double idle = s.Market.DaysPay * 0.07, best = Math.Max(idle, p.Hire), spare = idle; Job first = Job.None, second = Job.None, simple = Job.None; double now = 0, plain = idle * 0.8;
         foreach (var c in Callings.All)
         {
             double felt = Prospect(p, f, s, c) * (0.82 + 0.36 * Own(p.Seed, (int)c.Job, 52));
@@ -177,6 +177,8 @@ public sealed partial class Realm
             else if (Callings.Of(first)!.Capital > 0) Tell("trade", $"{p.Name} sets up as {A(Callings.Of(first)!.Name)} in {s.Name}.");
             s.Market.Hands[(int)p.Calling]--; p.Calling = first; p.SinceDay = Day; s.Market.Hands[(int)first]++;
         }
+        // Somebody who does better by the day than by any trade lives by the day.
+        else if (first == Job.None && p.Calling is not (Job.None or Job.Farmer) && p.Hire > now * 1.2 && !tied) { s.Market.Hands[(int)p.Calling]--; p.Calling = Job.None; p.SinceDay = Day; s.Market.Hands[(int)Job.None]++; }
         p.Spare = simple != p.Calling ? simple : second;
         if (f.Home is { Complete: true } h && Day - p.SinceDay > 40 && Callings.Of(p.Calling)?.Bench != null && h.Design.Trade != p.Calling && !f.Members.Exists(i => Souls[i].Calling == h.Design.Trade)) h.Redraw(h.Design with { Trade = p.Calling });
     }

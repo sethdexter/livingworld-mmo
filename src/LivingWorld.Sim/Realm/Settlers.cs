@@ -16,6 +16,9 @@ public sealed class Soul
     /// <summary>What they mostly do, and what they turn to when there is none of that to be done.</summary>
     public Job Calling, Spare;
     public int SinceDay, ThinkDay;
+    /// <summary>What work for others has lately brought them in a day, how much of the time they are asked, what for, and whom they worked for last.</summary>
+    public float Share => Asked;
+    internal double Hire; internal float Asked; internal Chore Known; internal Job KnownTrade; internal int Taken = -1, LastFor = -1; public int For = -1;
     /// <summary>What a guard has been promised for a day.</summary>
     public long Pay;
     /// <summary>How good they are at each thing they have tried, by job.</summary>
@@ -48,6 +51,8 @@ public sealed class Family
     public double Income, Wants;
     /// <summary>How much land they brought in at the last harvest, and whether some of it was left standing.</summary>
     internal double Reached; internal bool Stretched;
+    /// <summary>The day they last went to market.</summary>
+    internal int Marketed = -9;
     internal long Took; internal int MovedDay, HouseThink;
     public Journey? Trip;
     /// <summary>The stretch of road one of them was on today, and the way they came if they are new here.</summary>
@@ -112,6 +117,8 @@ public sealed class Market
                 if (least < double.MaxValue) Worth[w] += 0.3 * (least - Worth[w]);
             }
     }
+    /// <summary>How many come in from outside on each day of the week, lately.</summary>
+    public readonly double[] Crowd = new double[7]; internal int CameToday;
     internal double WorkedToday, Turnover, FieldsPer = 3; internal readonly double[] UsedToday = new double[Callings.Wares];
     /// <summary>Lately, by the day: sold, wanted and not to be had, made, and all that is wanted, down to what the makers need for it.</summary>
     public readonly double[] Sold = new double[Callings.Wares], Unmet = new double[Callings.Wares], Made = new double[Callings.Wares], Want = new double[Callings.Wares];

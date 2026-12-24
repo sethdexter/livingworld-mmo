@@ -115,6 +115,14 @@ public sealed class RealmFrames
 
     // ---- an hour ----
 
+    /// <summary>The stretch of a way between two distances along it.</summary>
+    static List<Point> Part(List<Point> way, double from, double to)
+    {
+        var part = new List<Point> { TownPlan.Along(way, from) }; double at = 0;
+        for (int i = 1; i < way.Count; i++) { at += Map.Distance(way[i - 1], way[i]); if (at >= to) break; if (at > from) part.Add(way[i]); }
+        var last = TownPlan.Along(way, to); if (Map.Distance(part[^1], last) > 1e-6 || part.Count == 1) part.Add(last); return part;
+    }
+
     /// <summary>Moves somebody through one hour: on along the way they are on, and out on whatever they next meant to do.</summary>
     Walker Hour(Being b, int hour, Walker w, List<string>? diary)
     {
@@ -138,7 +146,7 @@ public sealed class RealmFrames
                 {
                     if (leaves > t + 0.004) (w.Halts ??= new()).Add(new Halt(walked, (float)(t - hour), (float)(leaves - hour), b.Facing));
                     // Only the part of the last way they walked, and then the new one.
-                    var on = new List<Point>(path!); on.AddRange(way.Skip(1)); path = on;
+                    var on = Part(path!, 0, w.Metres0 + walked); on.AddRange(Part(way, b.Gone, double.MaxValue).Skip(1)); path = on;
                 }
                 t = leaves;
             }
@@ -257,9 +265,9 @@ public sealed class RealmFrames
     /// <summary>What a family's members do with their hours. The day's work is known by now; when they rise, whom they call on and how long they stay is their own.</summary>
     void Plan(Family f, int day, List<Counter> counters, Dictionary<int, Counter> minding, ILookup<int, Family> shops)
     {
-        var r = Realm; var s = r.Places[f.Place]; var home = r.HomeOf(f); bool feast = day % 7 == 0, winter = day % World.DaysPerYear >= 90;
+        var r = Realm; var s = r.Places[f.Place]; var home = r.HomeOf(f); bool feast = day % 7 == Realm.MarketDay(s.Market), winter = day % World.DaysPerYear >= 90;
         // One of them does the buying, and one fetches the water.
-        bool near = s.Market.Seat == s.Id, market = near || (day + f.Id) % 4 == 0 && Map.Distance(s.Centre, r.Places[s.Market.Seat].Centre) < 9000; int buyer = -1, water = -1; double b0 = 9, w0 = 9;
+        bool near = s.Market.Seat == s.Id, market = near || f.Marketed == day && Map.Distance(s.Centre, r.Places[s.Market.Seat].Centre) < 9000; int buyer = -1, water = -1; double b0 = 9, w0 = 9;
         foreach (int id in f.Members)
         {
             var p = r.Souls[id]; if (p.Sick || f.Went?.Who == id || f.Trip?.Who == id || minding.ContainsKey(id)) continue; int age = p.Years(day);
@@ -293,6 +301,7 @@ public sealed class RealmFrames
             else if (p.Doing != Doing.Rest)
             {
                 string what = p.Doing switch { Doing.Forage => p.Acting == Job.Fisher ? "Goes fishing for supper" : "Goes gathering, for want of food", Doing.CutWood => "Goes to the woods for timber", Doing.Build => "Works on the family's own house", Doing.Boon => "Lends a hand with what the place is building", _ => p.Acting == Job.Farmer ? "Goes to the fields" : $"Goes to work as {(Callings.Of(p.Acting) is { } l ? "aeiou".Contains(l.Name[0]) ? "an " + l.Name : "a " + l.Name : "a hand")}" };
+                if (p.For >= 0 && r.Families[p.For] is { Gone: false } boss) what = $"Goes to {(p.Doing == Doing.CutWood ? "cut wood" : p.Acting == Job.Healer ? "sit with the sick" : p.Acting != Job.Farmer ? $"work as a {Callings.Of(p.Acting)?.Name}" : day % World.DaysPerYear < 30 ? "plough" : "harvest")} for the {r.NameOf(boss)} family";
                 if (p.AtHome) { var own = r.Works.Find(w => w.Owner == f.Id && w.Done && w.Plan is "windmill" or "inn" or "waystation" or "sawmill"); if (p.Acting == Job.Priest) own = s.Works.Find(w => w.Plan == "chapel" && w.Done); if (own != null) { Go(at + 0.5, own.Place.At, true, what); at = quits; Go(quits, home, true, "Comes home"); } }
                 else { Go(at + 0.3 + 0.5 * R(7), p.At, false, what, true, Map.About(p.At, 3, p.Seed + day)); at = Math.Max(at + 2.5, quits); Go(quits, home, true, "Comes home"); }
             }
@@ -333,7 +342,8 @@ public sealed class RealmFrames
         var from = TownPlan.Along(w.Path, w.From); b.Pace = Math.Max(1050, (w.To - w.From) / 9.5);
         if (Map.Distance(b.At, from) > 3) b.Day.Enqueue(new Errand { Leaves = leaves, To = from, Cart = true });
         double all = TownPlan.Length(w.Path); bool there = w.To >= all - 1;
-        b.Day.Enqueue(new Errand { Leaves = leaves, Path = w.Path, From = w.From, Until = Math.Min(all, w.To), Cart = true, Says = f.Trip == null || f.Trip.Homeward ? $"Drives on toward {r.Places[f.Place].Name} and home" : $"Drives on toward {r.Places[f.Trip.To].Name}" });
+        // Their own copy: the road itself may be moved while they are on it.
+        b.Day.Enqueue(new Errand { Leaves = leaves, Path = new(w.Path), From = w.From, Until = Math.Min(all, w.To), Cart = true, Says = f.Trip == null || f.Trip.Homeward ? $"Drives on toward {r.Places[f.Place].Name} and home" : $"Drives on toward {r.Places[f.Trip.To].Name}" });
         if (f.Trip == null) b.Day.Enqueue(new Errand { Leaves = leaves, To = home, Inside = true, Says = "Is home from the road" });
         else if (there) b.Day.Enqueue(new Errand { Leaves = leaves, To = Bed(r.Places[f.Trip.To], p), Inside = true, Says = "Puts up for the night" });
         else { var stop = TownPlan.Along(w.Path, w.To); if (r.Works.Where(x => x.Plan == "waystation" && x.Done && Map.Distance(x.Place.At, stop) < 2500).OrderBy(x => Map.Distance(x.Place.At, stop)).FirstOrDefault() is { } inn) b.Day.Enqueue(new Errand { Leaves = leaves, To = inn.Place.At, Inside = true, Says = $"Stops for the night at {r.Places[inn.Settlement].Name}" }); }
@@ -426,7 +436,7 @@ byte State(Croft x) => (byte)(x.Sown <= 0 || x.Reaped >= 1 || spring >= 90 ? 0 :
     public (string Name, string Line, string[] Facts) Describe(int id)
     {
         var r = Realm; var p = r.Souls[id]; int day = Math.Max(0, r.Day - 1);
-        string trade = !p.Grown(day) ? "child" : p.Calling == Job.None ? "no trade" : Callings.Of(p.Calling)?.Name ?? "no trade", line = $"{char.ToUpper(trade[0])}{trade[1..]}, aged {p.Years(day)}";
+        string trade = !p.Grown(day) ? "child" : r.Byname(p) is { } by ? by : p.Calling == Job.None ? "no trade" : Callings.Of(p.Calling)?.Name ?? "no trade", line = $"{char.ToUpper(trade[0])}{trade[1..]}, aged {p.Years(day)}";
         if (p.Alive && p.Clan >= 0) { var clan = r.Clans[p.Clan]; return (p.Name, $"Troll {(p.Calling == Job.Warrior ? "warrior" : "forager")}, aged {p.Years(day)}", new[] { p.Doing == Doing.Travel ? "Lies in wait by the road" : $"Lives at {clan.Name}'s camp, {clan.Members.Count} strong", clan.Food < clan.Members.Count * 4 ? "They are hungry" : "They have enough to eat", p.Nature.InWords() }); }
         if (!p.Alive || p.Family < 0) return (p.Name, line, new[] { "Dead or gone." });
         var f = r.Families[p.Family]; var s = r.Places[f.Place]; var facts = new List<string>();

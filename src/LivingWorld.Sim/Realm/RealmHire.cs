@@ -1,0 +1,122 @@
+namespace LivingWorld.Sim;
+
+/// <summary>What one family pays somebody from another to do.</summary>
+public enum Chore : byte { Plough, Harvest, Firewood, Nurse, Craft }
+
+/// <summary>
+/// Work for others by the day, agreed in the morning before anybody sets to their own. A family with more to do than hands, and coin to spare, asks whoever wants least for it.
+/// Nobody is given the part: those who keep being asked come to live by it, and are known for what they are mostly asked to do.
+/// </summary>
+public sealed partial class Realm
+{
+    readonly record struct Need(Family F, Chore What, double Worth, Croft? Strip, Soul? Sick, Job Trade = Job.None);
+    public int Hired => HiredFor.Sum();
+    /// <summary>Days of hired work so far, by kind.</summary>
+    public readonly int[] HiredFor = new int[5];
+
+    void HireOut()
+    {
+        foreach (var f in Families) f.Took = 0;
+        foreach (var s in Places)
+        {
+            if (!s.Living) continue; List<Need>? needs = null;
+            foreach (int id in s.Families) if (Families[id] is { Gone: false } f && f.Coins > s.Market.Plain * Eats(f) * 5) Wants(f, s, needs ??= new());
+            foreach (int id in s.Families) foreach (int k in Families[id].Members) { var p = Souls[k]; if (p.Hire > 0) p.Hire *= 0.98; if (p.Asked > 0) p.Asked *= 0.98f; }
+            if (needs is not { Count: > 0 }) continue;
+            var own = new Dictionary<int, double>(); foreach (var n in needs) if (n.Strip != null) own[n.F.Id] = n.Worth;
+            // Nobody leaves their own corn standing for somebody else's unless it pays better.
+            var idle = Able(s).Where(p => p.Calling != Job.Guard && !_booths.Exists(b => b.Clerk == p.Id)).Select(p => (P: p, Ask: Math.Max(Asks(p), own.GetValueOrDefault(p.Family)))).OrderBy(x => x.Ask).ToList();
+            foreach (var need in needs.OrderByDescending(n => n.Worth))
+            {
+                int i = -1; double best = double.MaxValue;
+                for (int k = 0; k < idle.Count; k++) if (idle[k].P is var who && who.Family != need.F.Id && idle[k].Ask / Trusted(who, need) is var dear && dear < best) { best = dear; i = k; }
+                if (i < 0) continue; var (p, ask) = idle[i];
+                // They meet somewhere between what the one wants and what it is worth to the other.
+                long pay = (long)Math.Ceiling(ask + 0.25 * Math.Max(0, need.Worth - ask)); if (need.Worth < ask || need.F.Coins < pay) continue;
+                if (!Serve(p, need, s)) continue; idle.RemoveAt(i); HiredFor[(int)need.What]++;
+                var home = Families[p.Family]; need.F.Coins -= pay; home.Coins += pay; home.Took += pay; p.Hire += 0.02 * pay; p.Asked += 0.02f; p.For = p.LastFor = need.F.Id; p.Taken = Day; if (p.Asked < 0.05f || p.Known == need.What && p.Asked < 0.1f) (p.Known, p.KnownTrade) = (need.What, need.Trade);
+            }
+        }
+    }
+
+    /// <summary>
+    /// How much a day of theirs is worth beside anybody else's: by how good they are at it, by how often people have seen them do it
+    /// lately, and more to a family they have already worked for. This is what makes a day's favour into somebody's living.
+    /// </summary>
+    static double Trusted(Soul p, Need need) => p.SkillAt(need.What switch { Chore.Firewood => Job.Woodcutter, Chore.Nurse => Job.Healer, Chore.Craft => need.Trade, _ => Job.Farmer })
+        * (1 + (p.Known == need.What && p.KnownTrade == need.Trade ? Math.Min(0.6, 3 * p.Asked) : 0)) * (p.LastFor == need.F.Id ? 1.25 : 1);
+
+    void Wants(Family f, Settlement s, List<Need> into)
+    {
+        var m = s.Market; double corn = m.Price[(int)Ware.Grain]; int farmers = 0; foreach (int i in f.Members) if (Souls[i].Calling == Job.Farmer && !Souls[i].Sick) farmers++;
+        // More land than hands: what is not sown or cut in time is lost.
+        if (Season is 0 or 2 && f.Fields.Count > 0)
+        {
+            double left = 0; Croft? next = null; foreach (var x in f.Fields) { double part = Season == 0 ? x.Tired ? 0 : 1 - x.Sown : x.Sown > 0 ? 1 - x.Reaped : 0; if (part <= 0.02) continue; left += part * x.Size * (Season == 0 ? Croft.SowDays : Croft.ReapDays); next = x; }
+            double time = (Season == 0 ? 30 : 90) - DayOfYear; if (next != null && left > time * Math.Max(0.3, farmers) * 0.8)
+            {
+                double each = YieldOfFull(next) / next.Size * corn; int most = (int)Math.Min(3, Math.Ceiling(left / Math.Max(1, time) - farmers)); double worth = Season == 0 ? each / Croft.SowDays * 0.5 : each / Croft.ReapDays;
+                for (int n = 0; n < Math.Max(1, most); n++) into.Add(new(f, Season == 0 ? Chore.Plough : Chore.Harvest, worth, next, null));
+            }
+        }
+        if (f.Stock[(int)Ware.Log] < 1.5 && s.Lie.WoodCell >= 0) into.Add(new(f, Chore.Firewood, 5 * m.Price[(int)Ware.Log] * (1 + 3 * f.Cold), null, null));
+        // More is asked for than the workshop can make: a helper, as long as there is stuff to work with. They learn the trade by it.
+        foreach (int i in f.Members)
+        {
+            if (Souls[i].Calling is not (not (Job.None or Job.Forager or Job.Farmer or Job.Merchant or Job.Guard or Job.Grocer or Job.Priest or Job.Healer or Job.Innkeeper) and var trade) || Callings.Of(trade) is not { } c) continue;
+            var (made, n) = c.Makes[0]; double runs = 3; foreach (var (w, k) in c.Takes) runs = Math.Min(runs, f.Stock[(int)w] / k);
+            double lack = m.Unmet[(int)made]; if (runs < 1.8 || lack < 0.15 * n) continue;
+            double worth = 0; foreach (var (w, k) in c.Makes) worth += k * m.Price[(int)w]; foreach (var (w, k) in c.Takes) worth -= k * m.Price[(int)w];
+            into.Add(new(f, Chore.Craft, worth * 0.6 * Math.Min(1, lack / n), null, null, trade)); break;
+        }
+        // Somebody lies sick and everybody else is out at work.
+        foreach (int i in f.Members) if (Souls[i] is { Sick: true } p) { if (!f.Members.Exists(k => k != i && Souls[k].Grown(Day) && Souls[k].AtHome && !Souls[k].Sick)) into.Add(new(f, Chore.Nurse, m.DaysPay * (0.3 + 0.7 * (1 - p.Health)) * Math.Min(2, f.Coins / (Comfort * m.DaysPay)), null, p)); break; }
+    }
+    double YieldOfFull(Croft x) => Croft.Yields * x.Size * x.Soil * (0.5 + 0.55 * x.Heart);
+
+    /// <summary>A day of it. False if there turns out to be nothing to do.</summary>
+    bool Serve(Soul p, Need need, Settlement s)
+    {
+        var f = need.F; var home = Families[p.Family]; p.For = -1; p.Doing = Doing.Work; p.AtHome = false;
+        switch (need.What)
+        {
+            case Chore.Plough or Chore.Harvest:
+                double left = Hand(p, home, Job.Farmer, false); Croft? last = null;
+                foreach (var x in f.Fields)
+                {
+                    if (left < 0.05) break; double part, pace;
+                    if (need.What == Chore.Plough) { if (x.Tired || x.Sown >= 1) continue; pace = Shared(x) * Tired(Map.Distance(x.At, s.Centre), 1) / (Croft.SowDays * x.Size); part = Math.Min(1 - x.Sown, left * pace); x.Sown = Math.Min(1, x.Sown + part + 1e-9); }
+                    else { if (x.Sown <= 0 || x.Reaped >= 1) continue; pace = Tired(Map.Distance(x.At, s.Centre), 1.5) / (Croft.ReapDays * x.Size); part = Math.Min(1 - x.Reaped, left * pace); double grain = part * YieldOf(x); x.Reaped = Math.Min(1, x.Reaped + part + 1e-9); f.Stock[(int)Ware.Grain] += (float)grain; s.Market.MadeToday[(int)Ware.Grain] += grain; }
+                    left -= part / pace; last = x;
+                }
+                if (last == null) { p.Doing = Doing.Rest; p.AtHome = true; return false; }
+                s.Market.WorkedToday++; p.Acting = Job.Farmer; p.At = On(last, p.Id + Day); Learn(p, Job.Farmer); return true;
+            case Chore.Firewood:
+                float had = home.Stock[(int)Ware.Log]; if (!Fell(p, home, s, 6)) { p.Doing = Doing.Rest; p.AtHome = true; return false; }
+                float got = home.Stock[(int)Ware.Log] - had; home.Stock[(int)Ware.Log] = had; f.Stock[(int)Ware.Log] += got; return true;
+            case Chore.Craft: if (Toil(p, f, s, need.Trade)) return true; p.Doing = Doing.Rest; p.AtHome = true; return false;
+            default:
+                need.Sick!.Health = Math.Min(1, need.Sick.Health + 0.06); if (_rng.Chance(0.12)) need.Sick.Sick = false;
+                p.Acting = Job.Healer; p.At = HomeOf(f); Learn(p, Job.Healer); return true;
+        }
+    }
+
+    /// <summary>What people call somebody who lives by the day, or null if they do not.</summary>
+    public string? Byname(Soul p) => p.Asked < 0.12f || p.Calling is not (Job.None or Job.Forager) && p.Asked < 0.35f ? null : p.Known switch { Chore.Plough => "ploughman", Chore.Harvest => "harvest hand", Chore.Firewood => "wood carrier", Chore.Nurse => "nurse", _ => (Callings.Of(p.KnownTrade)?.Name ?? "workshop") + "'s hand" };
+
+    // ---- market days ----
+
+    /// <summary>
+    /// Whether a family that lives away from the market walks there today. They go when they run short or have enough to sell, sooner
+    /// on a day when they expect others there, and so each market comes to have its day without anybody naming one.
+    /// </summary>
+    bool GoesToMarket(Family f, Settlement s, Market m, double eats)
+    {
+        if (s.Id == m.Seat) return true;
+        int since = Day - f.Marketed; double larder = Larder(f) / eats, busy = m.Crowd[Day % 7] / Math.Max(0.01, m.Crowd.Average());
+        double urge = 0.16 * since + 0.5 * Math.Clamp(1.5 - larder / 3, 0, 1) + 0.45 * Math.Clamp(busy - 1, -0.6, 1.2) + 0.2 * Own(f.Id, Day, 77);
+        return urge > 0.9;
+    }
+    /// <summary>The day of the week when most come in from outside, or the first if none do.</summary>
+    public static int MarketDay(Market m) { int best = 0; for (int i = 1; i < 7; i++) if (m.Crowd[i] > m.Crowd[best]) best = i; return best; }
+}

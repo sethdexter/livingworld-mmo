@@ -169,7 +169,7 @@ public sealed partial class Realm
                 var out_ = f.Members.Select(q => Souls[q]).FirstOrDefault(q => q.Doing is Doing.Work or Doing.Forage or Doing.CutWood or Doing.Build or Doing.Boon && !q.AtHome);
                 if (out_ != null) Tread.Walk(Way(home, out_.At, s), wears);
             }
-            if (s.Market.Seat != s.Id) { var way = Over.Way(s.Centre, Places[s.Market.Seat].Centre); if (way.Path != null && _rng.Chance(Math.Min(1, 0.15 + s.Families.Count * 0.12))) { Tread.Walk(way.Path, 0.1f); if (Day % 4 == 0) Wade(way.Path); } }
+            if (s.Market.Seat != s.Id) { var way = Over.Way(s.Centre, Places[s.Market.Seat].Centre); if (way.Path != null && _rng.Chance(Math.Min(1, 0.15 + s.Families.Count * 0.12))) { Tread.Walk(way.Path, 0.1f); if (s.Families.Exists(i => Families[i].Marketed == Day)) Wade(way.Path); } }
         }
         if (Day % 10 == 9)
         {

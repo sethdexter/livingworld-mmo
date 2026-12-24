@@ -126,29 +126,31 @@ public sealed partial class Realm
     public List<RealmJob> Board(int place)
     {
         var all = new List<RealmJob>(); if (place < 0 || place >= Places.Count || Places[place] is not { Living: true } s) return all; var m = s.Market;
+        // What a thing costs, and the time of whoever fetches it at what the readiest here would ask for a day; more, the worse it is to go without.
+        double ask = ClerkAsks(s); long Fetched(Ware w, int n, double keen) => (long)Math.Ceiling((n * m.Price[(int)w] + ask * Math.Clamp(n * Callings.Weighs[(int)w] / 400, 0.1, 1)) * keen);
         foreach (var w in s.Works.Where(w => !w.Done))
         {
             long purse = w.Owner >= 0 ? Families[w.Owner].Coins : s.Treasury; string what = w.Plan == "wall" ? "the wall" : "the new " + w.Plan.Replace('_', ' ');
             Lay(Ware.Plank, w.NeedPlanks - w.Planks, 20); Lay(Ware.Stone, w.NeedStone - w.Stone, 12);
             double can = Math.Min(1, w.NeedPlanks == 0 ? 1 : w.Planks / w.NeedPlanks) * w.NeedDays - w.Days; int days = (int)Math.Min(4, can);
             if (days >= 1) Add(new(TaskKind.Build, Profession.Infrastructure, s.Id, w.Owner, Ware.Building, days, (long)(days * m.Price[(int)Ware.Building] * 0.9), w.Plan == "wall" && s.Wall is { } wall ? wall.Runs[Math.Min(wall.Runs.Count - 1, (int)(w.Share * wall.Runs.Count))].A : w.Place.At, w.Id, 6, $"{days} {(days == 1 ? "day" : "days")} of building on {what}."), purse);
-            void Lay(Ware ware, double lacks, int most) { int n = (int)Math.Min(most, Math.Ceiling(lacks)); if (n > 0) Add(new(TaskKind.Bring, Profession.Resources, s.Id, w.Owner, ware, n, (long)(n * m.Price[(int)ware] * 1.05), w.Place.At, w.Id, 6, $"{n} {Named(ware)} for {what}."), purse); }
+            void Lay(Ware ware, double lacks, int most) { int n = (int)Math.Min(most, Math.Ceiling(lacks)); if (n > 0) Add(new(TaskKind.Bring, Profession.Resources, s.Id, w.Owner, ware, n, Fetched(ware, n, 1), w.Place.At, w.Id, 6, $"{n} {Named(ware)} for {what}."), purse); }
         }
         foreach (int i in s.Families)
         {
             var f = Families[i]; if (f.Gone) continue; var door = Roofed(f) ? f.Home!.Pitch.Door : HomeOf(f); string name = $"the {NameOf(f)} family";
-            if (f.Home is { Complete: false } home && home.PlanksWanted(6) - f.Stock[(int)Ware.Plank] is >= 2 and var lack) { int n = (int)Math.Min(20, lack); Add(new(TaskKind.Bring, Profession.Resources, s.Id, f.Id, Ware.Plank, n, (long)(n * m.Price[(int)Ware.Plank] * 1.05), home.Pitch.Door, -1, 5, $"{n} planks for the house {name} are building."), f.Coins); }
+            if (f.Home is { Complete: false } home && home.PlanksWanted(6) - f.Stock[(int)Ware.Plank] is >= 2 and var lack) { int n = (int)Math.Min(20, lack); Add(new(TaskKind.Bring, Profession.Resources, s.Id, f.Id, Ware.Plank, n, Fetched(Ware.Plank, n, 1), home.Pitch.Door, -1, 5, $"{n} planks for the house {name} are building."), f.Coins); }
             if (f.Home is { Complete: false, Planks: > 0 } half) { int days = Math.Clamp(half.Planks / 8, 1, 4); Add(new(TaskKind.Build, Profession.Infrastructure, s.Id, f.Id, Ware.Building, days, (long)(days * m.Price[(int)Ware.Building] * 0.9), half.Pitch.Door, -1, 6, $"{days} {(days == 1 ? "day" : "days")} of building on the house {name} are putting up."), f.Coins); }
-            int cold = (int)((Season >= 2 ? 8 : 4) - f.Stock[(int)Ware.Log]); if (cold >= 3) Add(new(TaskKind.Bring, Profession.Resources, s.Id, f.Id, Ware.Log, cold, (long)(cold * m.Price[(int)Ware.Log] * 1.05), door, -1, 5, $"{cold} logs for the hearth of {name}{(Season == 3 ? ", who are cold" : "")}."), f.Coins);
-            double eats = Eats(f); if (Larder(f) < eats * 1.5) { int n = (int)Math.Ceiling(eats * 4 / Callings.Feeds[(int)Ware.Grain]); Add(new(TaskKind.Bring, Profession.Food, s.Id, f.Id, Ware.Grain, n, (long)(n * m.Price[(int)Ware.Grain] * 1.05), door, -1, 3, $"{n} grain for {name}, whose larder is bare."), f.Coins); }
+            int cold = (int)((Season >= 2 ? 8 : 4) - f.Stock[(int)Ware.Log]); if (cold >= 3) Add(new(TaskKind.Bring, Profession.Resources, s.Id, f.Id, Ware.Log, cold, Fetched(Ware.Log, cold, 1 + f.Cold), door, -1, 5, $"{cold} logs for the hearth of {name}{(Season == 3 ? ", who are cold" : "")}."), f.Coins);
+            double eats = Eats(f); if (Larder(f) < eats * 1.5) { int n = (int)Math.Ceiling(eats * 4 / Callings.Feeds[(int)Ware.Grain]); Add(new(TaskKind.Bring, Profession.Food, s.Id, f.Id, Ware.Grain, n, Fetched(Ware.Grain, n, 1 + f.Hunger + 0.5 * f.Short), door, -1, 3, $"{n} grain for {name}, whose larder is bare."), f.Coins); }
             foreach (int k in f.Members)
             {
                 var p = Souls[k];
-                if (p.Sick) Add(new(TaskKind.Tend, Profession.Medical, s.Id, f.Id, Ware.Herb, 1, 60 + (long)(80 * Math.Min(2, f.Coins / 5000.0)), door, p.Id, 2, $"{p.Name} lies sick. Herbs, and somebody who knows them."), f.Coins);
-                if (Callings.Of(p.Calling) is { Takes.Length: > 0 } c) foreach (var (t, need) in c.Takes) if (f.Stock[(int)t] < need && m.Made[(int)t] + m.OnSale[(int)t] < need) { int n = Math.Max(1, (int)Math.Min(need * 3, 250 / Math.Max(1, Callings.Weighs[(int)t]))); Add(new(TaskKind.Bring, Callings.Food(t) ? Profession.Food : Profession.Transportation, s.Id, f.Id, t, n, (long)(n * m.Price[(int)t] * 1.15), door, -1, 8, $"{n} {Named(t)} for {p.Name}, {c.Name}. There is none to be had here."), f.Coins); }
+                if (p.Sick) Add(new(TaskKind.Tend, Profession.Medical, s.Id, f.Id, Ware.Herb, 1, (long)(m.DaysPay * (0.2 + 0.6 * (1 - p.Health)) * (0.5 + Math.Min(1.5, f.Coins / (2 * Comfort * m.DaysPay))) + m.Price[(int)Ware.Herb]), door, p.Id, 2, $"{p.Name} lies sick. Herbs, and somebody who knows them."), f.Coins);
+                if (Callings.Of(p.Calling) is { Takes.Length: > 0 } c) foreach (var (t, need) in c.Takes) if (f.Stock[(int)t] < need && m.Made[(int)t] + m.OnSale[(int)t] < need) { int n = Math.Max(1, (int)Math.Min(need * 3, 250 / Math.Max(1, Callings.Weighs[(int)t]))); Add(new(TaskKind.Bring, Callings.Food(t) ? Profession.Food : Profession.Transportation, s.Id, f.Id, t, n, Fetched(t, n, 1.25), door, -1, 8, $"{n} {Named(t)} for {p.Name}, {c.Name}. There is none to be had here."), f.Coins); }
                 foreach (int kin in new[] { p.Mother, p.Father })
                     if (kin >= 0 && Souls[kin] is { Alive: true } q && q.Family >= 0 && Families[q.Family] is { Gone: false } g && g.Place != s.Id && Own(p.Id, Day / 5, 32) < 0.35)
-                    { double far = Map.Distance(s.Centre, Places[g.Place].Centre); Add(new(TaskKind.Letter, Profession.Communication, s.Id, f.Id, Ware.Writing, 1, 40 + (long)(far / 28), Roofed(g) ? g.Home!.Pitch.Door : HomeOf(g), g.Id, 6, $"A letter from {p.Name} to {q.Name} in {Places[g.Place].Name}, {far / 1000:0.0} km."), f.Coins); break; }
+                    { double far = Map.Distance(s.Centre, Places[g.Place].Centre); Add(new(TaskKind.Letter, Profession.Communication, s.Id, f.Id, Ware.Writing, 1, (long)Math.Ceiling(ask * (0.1 + 2 * far / (Walk * WorkHours))), Roofed(g) ? g.Home!.Pitch.Door : HomeOf(g), g.Id, 6, $"A letter from {p.Name} to {q.Name} in {Places[g.Place].Name}, {far / 1000:0.0} km."), f.Coins); break; }
             }
         }
         foreach (var clan in Clans) if (clan.Lurk is { } lair && Places[Nearest(lair.At).Market.Seat] == s) Add(new(TaskKind.Clear, Profession.Infrastructure, s.Id, -1, Ware.Tool, lair.Members.Count, (long)Math.Min(s.Treasury, Bounty(s, lair)), lair.At, clan.Id, 12, $"{lair.Members.Count} trolls hold the road {Map.Distance(lair.At, s.Centre) / 1000:0.0} km out. Drive them off."), s.Treasury);
