@@ -1,7 +1,8 @@
 @echo off
 rem Opens the Living World project in the Godot .NET editor kept in ..\tools.
-rem It changes nothing on this PC: the .NET SDK in ..\tools\dotnet is only put
-rem on the path of this one window, and .NET's usage reports are switched off for it.
+rem It installs nothing: the .NET SDK in ..\tools\dotnet is only put on the path
+rem of this one window. Godot and .NET keep their usual settings and package
+rem caches in your Windows user folder, as they do on any PC.
 rem   open-in-godot.cmd            opens the editor
 rem   open-in-godot.cmd --check    only says what it found, and opens nothing
 setlocal
@@ -23,8 +24,12 @@ set "DOTNET_ROOT=%TOOLS%\dotnet"
 set "PATH=%TOOLS%\dotnet;%PATH%"
 
 :find_sdk
+rem For this window only: no usage reports, and none of the SDK's first-run extras
+rem (it would otherwise make a web development certificate for this Windows user).
 set "DOTNET_CLI_TELEMETRY_OPTOUT=1"
 set "DOTNET_NOLOGO=1"
+set "DOTNET_GENERATE_ASPNET_CERTIFICATE=false"
+set "DOTNET_ADD_GLOBAL_TOOLS_TO_PATH=false"
 set "SDK="
 for /f "delims=" %%s in ('dotnet --list-sdks 2^>nul') do set "SDK=%%s"
 if defined SDK goto have_sdk
