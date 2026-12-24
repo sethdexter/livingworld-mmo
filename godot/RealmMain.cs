@@ -29,6 +29,7 @@ public partial class RealmMain : Node3D
     int _speed = 1, _follow = -1, _seed;
     bool _paused, _running;
     string? _shots;
+    bool _fps;
 
     Rig _rig = null!;
     Houses _houses = null!;
@@ -45,6 +46,7 @@ public partial class RealmMain : Node3D
         {
             if (args[i] == "--seed" && _nextSeed == 1) _seed = int.Parse(args[i + 1]);
             if (args[i] == "--realm-shots") _shots = args[i + 1];
+            if (args[i] == "--realm-fps") { _shots = args[i + 1]; _fps = true; }
         }
         _nextSeed = _seed + 1;
         _realm = new Realm(new RealmOptions { Seed = _seed });
@@ -65,7 +67,7 @@ public partial class RealmMain : Node3D
         _rig.Jump(Main.V(first), 150, 0.5f, false);
         _hud.SetButtons(_speed, _paused, _running);
         if (_shots == null) _hud.Flash("Day one. A few families by a well, in four places far apart. Nothing else has been built: let time run and watch.");
-        if (_shots != null) RunShots(_shots);
+        if (_fps) RunFps(_shots!); else if (_shots != null) RunShots(_shots);
         BeginFolk(args);
     }
 
@@ -236,6 +238,34 @@ public partial class RealmMain : Node3D
         if (best >= 0) Follow(best);
     }
 
+    /// <summary>Measures how many frames a second the land draws at, fifteen years in, from three distances. Writes a line each to the file.</summary>
+    async void RunFps(string file)
+    {
+        try
+        {
+            DisplayServer.WindowSetVsyncMode(DisplayServer.VSyncMode.Disabled);
+            Engine.MaxFps = 0;
+            _frames.Skip(24 * World.DaysPerYear * 15);
+            Frame f = _frames.Next();
+            for (int i = 0; i < 30 && f.Hour != 11; i++) f = _frames.Next();
+            Take(f); _hourPart = 0.5;
+            var largest = _frame.Places.OrderByDescending(p => p.People).First();
+            var lines = new List<string> { $"year {_frame.Day / World.DaysPerYear + 1}: {_frame.Count} people out of doors, {_frame.Homes.Length} houses, {_frame.Commons.Length} shared fields" };
+            foreach (var (name, dist, off) in new[] { ("town from 600 m", 600f, 0f), ("woods from 160 m", 160f, 600f), ("town from 150 m", 150f, 0f), ("country from 2500 m", 2500f, 0f), ("whole land", 26000f, 0f) })
+            {
+                _rig.Jump(Main.V(largest.Centre) + new Vector3(off, 0, off * 0.6f), dist, 0.5f, dist > 20000);
+                for (int i = 0; i < 40; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                ulong start = Time.GetTicksMsec(); int frames = 0;
+                while (Time.GetTicksMsec() - start < 5000) { _time += 0.016; await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); frames++; }
+                lines.Add($"{name}: {frames * 1000.0 / (Time.GetTicksMsec() - start):0} frames a second, {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalPrimitivesInFrame)} triangles, {RenderingServer.GetRenderingInfo(RenderingServer.RenderingInfo.TotalDrawCallsInFrame)} draw calls");
+                GD.Print(lines[^1]);
+            }
+            System.IO.File.WriteAllLines(file, lines);
+        }
+        catch (Exception e) { GD.PrintErr(e); GetTree().Quit(1); return; }
+        GetTree().Quit(0);
+    }
+
     // ---- pictures, for checking what the land looks like as it grows ----
 
     async void RunShots(string dir)
@@ -313,7 +343,8 @@ public partial class Land : Node3D
     (int X, int Y) _nearAt = (int.MinValue, 0);
     bool _nearStale, _treesStale = true;
     Vector3 _plantedAt = new(1e9f, 0, 0);
-    MultiMesh _oaks = null!, _pines = null!;
+    MultiMesh _oaks = null!, _pines = null!, _farOaks = null!, _farPines = null!;
+    float _plantedFrom = -1;
     MeshInstance3D _fields = null!, _bridges = null!, _wall = null!, _camps = null!;
     WallRun[] _wallShown = Array.Empty<WallRun>(); Gate[] _gatesShown = Array.Empty<Gate>(); Camp[] _campsShown = Array.Empty<Camp>();
     Field[] _fieldsShown = Array.Empty<Field>();
@@ -342,13 +373,19 @@ public partial class Land : Node3D
         pine.Lathe(new Vector3(0, 2.0f, 0), 5, Pal.Pine, (2.4f, 0), (0.9f, 3.2f));
         pine.Lathe(new Vector3(0, 4.4f, 0), 5, Pal.Pine.Mul(1.15f), (1.9f, 0), (0.6f, 3f));
         pine.Lathe(new Vector3(0, 6.8f, 0), 5, Pal.Pine, (1.3f, 0), (0, 3.2f));
-        MultiMesh Wood(MeshBuilder b)
+        MultiMesh Wood(MeshBuilder b, bool shadows = true)
         {
             var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = b.Build() };
-            AddChild(new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = _solid, ExtraCullMargin = 4000 });
+            AddChild(new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = _solid, ExtraCullMargin = 4000, CastShadow = shadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off });
             return mm;
         }
         _oaks = Wood(oak); _pines = Wood(pine);
+        // Far off, and for undergrowth, a tree is a few faces: a crown on a stub. There are tens of thousands of them.
+        var farOak = new MeshBuilder();
+        farOak.Lathe(new Vector3(0, 1.6f, 0), 4, Pal.Leaf, (1.6f, 0), (3.1f, 2.4f), (0, 6.6f));
+        var farPine = new MeshBuilder();
+        farPine.Lathe(new Vector3(0, 1.2f, 0), 4, Pal.Pine, (2.4f, 0), (0, 8.8f));
+        _farOaks = Wood(farOak, false); _farPines = Wood(farPine, false);
         AddChild(_fields = new MeshInstance3D { MaterialOverride = _solid, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         AddChild(_bridges = new MeshInstance3D { MaterialOverride = _solid });
         AddChild(_wall = new MeshInstance3D { MaterialOverride = _solid });
@@ -441,19 +478,21 @@ public partial class Land : Node3D
             if (_nearTex == null) _ground.SetShaderParameter("worn_near", _nearTex = ImageTexture.CreateFromImage(image)); else _nearTex.Update(image);
             _ground.SetShaderParameter("near_box", new Vector4(Corner + tx * Tile, Corner + ty * Tile, NearSide * NearCell, NearSide * NearCell));
         }
-        if (_treesStale || goal.DistanceTo(_plantedAt) > 180) Plant(goal);
+        if (_treesStale || goal.DistanceTo(_plantedAt) > Mathf.Clamp(dist * 0.3f, 60, 180) || dist > _plantedFrom * 1.3f || dist < _plantedFrom * 0.7f) Plant(goal, dist);
         if (_propsStale) { _propsStale = false; Props(); }
     }
 
     /// <summary>Stands trees round the camera wherever the simulation has wood standing. Fell a wood and it is gone from here too.</summary>
-    void Plant(Vector3 goal)
+    void Plant(Vector3 goal, float dist)
     {
-        _plantedAt = goal; _treesStale = false;
+        _plantedAt = goal; _plantedFrom = dist; _treesStale = false;
+        // Whole trees stand only as far as they can be told from simple ones; simple ones as far as the view reaches.
+        float whole = Mathf.Clamp(dist * 1.1f, 120, 380), within = Mathf.Clamp(dist * 3.5f, 500, TreesWithin);
         if (_trees.Length == 0) return;
         int side = LivingWorld.Sim.Land.Side, cell = LivingWorld.Sim.Land.Cell;
         float corner = LivingWorld.Sim.Land.Corner;
-        int cx = (int)((goal.X - corner) / cell), cy = (int)((-goal.Z - corner) / cell), reach = (int)(TreesWithin / cell);
-        var oaks = new List<float>(); var pines = new List<float>();
+        int cx = (int)((goal.X - corner) / cell), cy = (int)((-goal.Z - corner) / cell), reach = (int)(within / cell);
+        var oaks = new List<float>(); var pines = new List<float>(); var farOaks = new List<float>(); var farPines = new List<float>();
         for (int y = Math.Max(0, cy - reach); y <= Math.Min(side - 1, cy + reach); y++)
             for (int x = Math.Max(0, cx - reach); x <= Math.Min(side - 1, cx + reach); x++)
             {
@@ -461,16 +500,18 @@ public partial class Land : Node3D
                 if (wood < 12 || (x - cx) * (x - cx) + (y - cy) * (y - cy) > reach * reach) continue;
                 uint h = Mix(x, y);
                 // Close by, a wood is as thick as it stands: a closed roof of crowns. Further off fewer, larger trees keep the same roof.
-                bool thick = (x - cx) * (x - cx) + (y - cy) * (y - cy) < (TreesThick / cell) * (TreesThick / cell);
+                int away = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+                bool thick = away < (TreesThick / cell) * (TreesThick / cell), near = away < (whole / cell) * (whole / cell);
                 float stands = Mathf.Sqrt(wood / 255f);
-                int count = thick ? 2 + (int)(stands * 22) : 1 + (int)(stands * 7);
+                int count = thick ? 2 + (int)(stands * 18) : 1 + (int)(stands * 6);
                 float larger = thick ? 1 : 1.6f;
                 for (int k = 0; k < count; k++)
                 {
                     h = Pal.Hash(h + 977u * (uint)(k + 1));
-                    float px = corner + (x + Pal.Unit(h)) * cell, py = corner + (y + Pal.Unit(h >> 9)) * cell, size = (thick && k % 3 == 2 ? 0.3f + 0.35f * Pal.Unit(h >> 17) : 1.0f + 1.0f * Pal.Unit(h >> 17)) * larger, turn = Pal.Unit(h >> 4) * Mathf.Tau;
+                    float px = corner + (x + Pal.Unit(h)) * cell, py = corner + (y + Pal.Unit(h >> 9)) * cell, size = (thick && k % 3 == 2 ? 0.35f + 0.35f * Pal.Unit(h >> 17) : 1.0f + 1.0f * Pal.Unit(h >> 17)) * larger, turn = Pal.Unit(h >> 4) * Mathf.Tau;
                     bool pine = _map.Height[c] > 0.5f ? Pal.Unit(h >> 13) < 0.8f : Pal.Unit(h >> 13) < 0.25f;
-                    var into = pine ? pines : oaks;
+                    bool small = thick && k % 3 == 2;
+                    var into = near && !small ? pine ? pines : oaks : pine ? farPines : farOaks;
                     float cs = Mathf.Cos(turn) * size, sn = Mathf.Sin(turn) * size;
                     into.AddRange(new[] { cs, 0, sn, px, 0, size, 0, 0, -sn, 0, cs, -py });
                 }
@@ -480,7 +521,7 @@ public partial class Land : Node3D
             mm.InstanceCount = items.Count / 12;
             if (items.Count > 0) mm.Buffer = items.ToArray();
         }
-        Fill(_oaks, oaks); Fill(_pines, pines);
+        Fill(_oaks, oaks); Fill(_pines, pines); Fill(_farOaks, farOaks); Fill(_farPines, farPines);
     }
 
     /// <summary>
