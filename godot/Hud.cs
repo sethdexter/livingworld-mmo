@@ -16,6 +16,8 @@ public partial class Hud : CanvasLayer
     readonly Dictionary<string, Button> _buttons = new();
     double _flashLeft;
     string _lastTop = "";
+    Frame? _clockFrame;
+    int _clockMinutes = -1;
 
     static readonly Color Ink = new(0.86f, 0.8f, 0.68f), Faint = new(0.6f, 0.55f, 0.46f);
     static readonly string[] Seasons = { "Spring", "Summer", "Autumn", "Winter" };
@@ -144,6 +146,8 @@ public partial class Hud : CanvasLayer
     public void SetClock(Frame f, double part)
     {
         int minutes = (int)(part * 6) * 10;
+        if (ReferenceEquals(f, _clockFrame) && minutes == _clockMinutes) return;
+        _clockFrame = f; _clockMinutes = minutes;
         var s = new StringBuilder();
         s.Append($"[font_size=28]Day {f.Day + 1}  ·  {f.Hour:00}:{Math.Min(50, minutes):00}[/font_size]\n");
         s.Append($"[color=#998c75]{Seasons[f.Season]}, year {f.Day / World.DaysPerYear + 1}[/color]\n");

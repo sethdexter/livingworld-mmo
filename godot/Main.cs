@@ -87,7 +87,7 @@ public partial class Main : Node3D
         _frame = f;
         _news.AddRange(f.News);
         if (_news.Count > 7) _news.RemoveRange(0, _news.Count - 7);
-        foreach (var line in f.Diary) _diary.Add($"{f.Hour:00}:00  {line}");
+        if (f.DiaryOf == _follow) foreach (var line in f.Diary) _diary.Add($"{f.Hour:00}:00  {line}");
         if (_diary.Count > 8) _diary.RemoveRange(0, _diary.Count - 8);
         _scenery.UpdateHouses(f);
         _scenery.SetSeason(f.Season);
@@ -105,6 +105,7 @@ public partial class Main : Node3D
 
     void Follow(int id)
     {
+        if (id >= 0 && _skip != null) return;      // days are passing: the simulation holds its lock until they are done
         _follow = _maker.Follow = id;
         _diary.Clear();
         ShowPerson();
@@ -117,23 +118,27 @@ public partial class Main : Node3D
         if (_skip != null)
         {
             if (!_skip.IsCompleted) return;
-            if (_skip.IsFaulted) GD.PrintErr(_skip.Exception?.ToString());
+            var skipped = _skip;
             _skip = null;
-            _news.Clear();
-            Take(_maker.Next());
-            _hourPart = 0;
-            Queue();
             _hud.SetWaiting(false);
-            _afterSkip?.Invoke();
-            _afterSkip = null;
+            if (skipped.IsFaulted) { _afterSkip = null; Broke(skipped.Exception); }
+            else
+            {
+                _news.Clear();
+                Take(_maker.Next());
+                _hourPart = 0;
+                Queue();
+                _afterSkip?.Invoke();
+                _afterSkip = null;
+            }
         }
-        else if (!_shots)
+        else if (!_shots && !_broken)
         {
+            if (_next is { IsFaulted: true }) Broke(_next.Exception);
             if (!_paused) _hourPart += delta / SecondsPerHour[_speed];
             if (_hourPart >= 1)
             {
-                if (_next is { IsFaulted: true }) { GD.PrintErr(_next.Exception?.ToString()); _next = null; _paused = true; _hud.Flash("The simulation hit an error and has stopped. See the log."); }
-                else if (_next is { IsCompleted: true })
+                if (_next is { IsCompleted: true, IsFaulted: false })
                 {
                     var ready = _next.Result;
                     Take(ready);
@@ -154,12 +159,23 @@ public partial class Main : Node3D
         _hud.SetClock(_frame, _hourPart);
     }
 
+    /// <summary>The simulation threw. Its world may be half changed, so nothing steps it again.</summary>
+    void Broke(Exception? error)
+    {
+        GD.PrintErr(error?.ToString());
+        _broken = true; _paused = true; _next = null;
+        _hud.Flash(Stopped);
+        _hud.SetButtons(_speed, _paused, _rig.Tactical);
+    }
+    bool _broken;
+    const string Stopped = "The simulation hit an error and has stopped. See the log.";
+
     /// <summary>People are drawn a little larger than life from far off, as pieces on a board are, so a crowd still reads.</summary>
     float Grow => Mathf.Clamp(_rig.Dist / 90f, 1, 4);
 
     void StartSkip(int hours, Func<World, bool>? until, Action? then)
     {
-        if (_skip != null || _shots) return;
+        if (_skip != null || _shots || _broken) return;
         var pending = _next;
         _next = null;
         _afterSkip = then;
@@ -170,6 +186,7 @@ public partial class Main : Node3D
 
     void Do(string what)
     {
+        if (_broken && (what == "pause" || what == "attack" || what.StartsWith("speed"))) { _hud.Flash(Stopped); return; }
         switch (what)
         {
             case "pause": _paused = !_paused; break;
@@ -291,6 +308,7 @@ public partial class Main : Node3D
 
     async void RunShots(string dir)
     {
+        int failed = 0;
         try
         {
             DirAccess.MakeDirRecursiveAbsolute(dir);
@@ -301,7 +319,8 @@ public partial class Main : Node3D
                 _hourPart = part;
                 for (int i = 0; i < 5; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                 await ToSignal(RenderingServer.Singleton, RenderingServerInstance.SignalName.FramePostDraw);
-                GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png");
+                var saved = GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png");
+                if (saved != Error.Ok) { failed++; GD.PrintErr($"shot {name} could not be saved: {saved}"); }
                 GD.Print($"shot {name}: day {_frame.Day + 1} {_frame.Hour:00}h, {_crowd.SeenIds.Count} people in sight");
             }
 
@@ -340,7 +359,7 @@ public partial class Main : Node3D
             if (_crowd.FollowAt is { } at) _rig.Jump(new Vector3(at.X, 0, at.Z), 75, 0.4f, false);
             await Snap("14-following-a-farmer", 0.5);
         }
-        catch (Exception e) { GD.PrintErr(e.ToString()); }
-        GetTree().Quit();
+        catch (Exception e) { failed++; GD.PrintErr(e.ToString()); }
+        GetTree().Quit(failed == 0 ? 0 : 1);
     }
 }

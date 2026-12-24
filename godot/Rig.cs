@@ -139,7 +139,7 @@ public partial class Rig : Node3D
         _env.AmbientLightColor = AmbientNight.Lerp(AmbientDay, Day);
         _env.AmbientLightEnergy = Mathf.Lerp(0.55f, 0.58f, Day);
         _sun.LightColor = Moon.Lerp(SunDay, Day).Lerp(SunLow, low * 0.35f);
-        _sun.LightEnergy = Mathf.Lerp(0.3f, 0.8f, Day);
+        _sun.LightEnergy = Mathf.Lerp(0.3f, 0.66f, Day);
         float across = Mathf.Clamp((hour - 6) / 12f, 0, 1);
         float height = Mathf.Lerp(55, Mathf.Lerp(26, 64, Mathf.Sin(Mathf.Pi * across)), Day), side = Mathf.Lerp(35, Mathf.Lerp(-75, 75, across), Day);
         _sun.RotationDegrees = new Vector3(-height, side, 0);

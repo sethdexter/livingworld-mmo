@@ -14,8 +14,9 @@ public partial class Crowd : Node3D
     sealed class Kind
     {
         readonly MultiMesh _mm;
-        readonly float[] _buffer;
-        readonly int _room;
+        float[] _buffer;
+        int _room;
+        bool _shown;
         public int Count;
 
         public Kind(Node parent, Mesh mesh, Material material, int room)
@@ -28,7 +29,7 @@ public partial class Crowd : Node3D
 
         public void Put(in Basis m, Vector3 at, Color tint)
         {
-            if (Count >= _room) return;
+            if (Count >= _room) System.Array.Resize(ref _buffer, (_room *= 2) * Stride);     // a bigger crowd than this batch has held before
             int k = Count++ * Stride;
             var b = _buffer;
             b[k] = m.X.X; b[k + 1] = m.Y.X; b[k + 2] = m.Z.X; b[k + 3] = at.X;
@@ -37,7 +38,19 @@ public partial class Crowd : Node3D
             b[k + 12] = tint.R; b[k + 13] = tint.G; b[k + 14] = tint.B; b[k + 15] = 1;
         }
 
-        public void Upload() { _mm.Buffer = _buffer; _mm.VisibleInstanceCount = Count; }
+        /// <summary>Sends this frame's bodies to the graphics card. A batch with nobody in it sends nothing.</summary>
+        public void Upload()
+        {
+            if (Count == 0)
+            {
+                if (_shown) { _mm.VisibleInstanceCount = 0; _shown = false; }
+                return;
+            }
+            if (_mm.InstanceCount != _room) _mm.InstanceCount = _room;
+            _mm.Buffer = _buffer;
+            _mm.VisibleInstanceCount = Count;
+            _shown = true;
+        }
     }
 
     Kind _folk = null!, _guards = null!, _trolls = null!, _warriors = null!, _carts = null!;
@@ -60,11 +73,11 @@ public partial class Crowd : Node3D
     public override void _Ready()
     {
         var scenery = GetParent().GetNode<Scenery>("Scenery");
-        _folk = new Kind(this, Figure(false), scenery.Solid(0.85f, 0, new Color(0.56f, 0.42f, 0.34f)), 16000);
-        _guards = new Kind(this, Figure(true), scenery.Solid(0.6f, 0, new Color(0.42f, 0.44f, 0.48f)), 2500);
-        _trolls = new Kind(this, Troll(false), scenery.Solid(0.9f, 0, new Color(0.45f, 0.33f, 0.22f)), 2500);
-        _warriors = new Kind(this, Troll(true), scenery.Solid(0.9f, 0, new Color(0.24f, 0.17f, 0.12f)), 2500);
-        _carts = new Kind(this, Cart(), scenery.Solid(0.85f), 800);
+        _folk = new Kind(this, Figure(false), scenery.Solid(0.85f, 0, new Color(0.56f, 0.42f, 0.34f)), 8192);
+        _guards = new Kind(this, Figure(true), scenery.Solid(0.6f, 0, new Color(0.42f, 0.44f, 0.48f)), 512);
+        _trolls = new Kind(this, Troll(false), scenery.Solid(0.9f, 0, new Color(0.45f, 0.33f, 0.22f)), 512);
+        _warriors = new Kind(this, Troll(true), scenery.Solid(0.9f, 0, new Color(0.24f, 0.17f, 0.12f)), 512);
+        _carts = new Kind(this, Cart(), scenery.Solid(0.85f), 256);
 
         _ring = new MeshInstance3D
         {
@@ -108,18 +121,18 @@ public partial class Crowd : Node3D
         var b = new MeshBuilder();
         var skin = new Color(0.23f, 0.25f, 0.29f);
         foreach (float z in new[] { -0.46f, 0.46f }) b.Lathe(new Vector3(0, 0, z), 5, skin.Mul(0.85f), (0.36f, 0), (0.3f, 0.6f), (0.38f, 1.1f));
-        var lean = new Basis(Vector3.Back, -0.3f) * Basis.FromScale(new Vector3(0.86f, 1, 1.22f));
+        var lean = new Basis(Vector3.Back, -0.4f) * Basis.FromScale(new Vector3(0.86f, 1, 1.22f));
         b.Xf = new Transform3D(lean, new Vector3(0, 0.95f, 0));
         b.Lathe(Vector3.Zero, 7, skin, (0.62f, 0), (0.8f, 0.55f), (1.0f, 1.25f), (0.7f, 1.65f), (0, 1.8f));
-        if (warrior) b.Lathe(new Vector3(0, 1.12f, 0), 7, new Color(0.17f, 0.35f, 0.38f), (1.06f, 0), (1.04f, 0.2f), (0.74f, 0.58f));       // woad
-        b.Xf = new Transform3D(Basis.Identity, new Vector3(0.62f, 2.28f, 0));
+        if (warrior) b.Lathe(new Vector3(0, 1.12f, 0), 7, new Color(0.21f, 0.3f, 0.29f), (1.06f, 0), (1.04f, 0.2f), (0.74f, 0.58f));       // woad
+        b.Xf = new Transform3D(Basis.Identity, new Vector3(0.76f, 2.21f, 0));
         b.Lathe(Vector3.Zero, 6, skin.Mul(1.12f), (0.22f, 0), (0.44f, 0.22f), (0.4f, 0.6f), (0.16f, 0.82f), (0, 0.86f));                   // head
         foreach (float z in new[] { -0.13f, 0.13f }) b.Box(new Vector3(0.37f, 0.0f, z), new Vector3(0.1f, 0.3f, 0.1f), new Color(0.8f, 0.76f, 0.62f), 0.3f);     // tusks
         b.Ember = 1;
-        foreach (float z in new[] { -0.19f, 0.19f }) b.Box(new Vector3(0.33f, 0.36f, z), new Vector3(0.13f, 0.13f, 0.15f), Pal.White);     // eyes
+        foreach (float z in new[] { -0.19f, 0.19f }) b.Box(new Vector3(0.33f, 0.36f, z), new Vector3(0.12f, 0.09f, 0.11f), Pal.White);     // eyes
         b.Ember = 0;
         b.Xf = Transform3D.Identity;
-        foreach (float z in new[] { -1.32f, 1.32f }) b.Lathe(new Vector3(0.55f, 0.45f, z), 5, skin.Mul(0.92f), (0.27f, 0), (0.2f, 0.4f), (0.24f, 1.2f), (0.31f, 1.75f), (0, 1.85f));
+        foreach (float z in new[] { -1.32f, 1.32f }) b.Lathe(new Vector3(0.62f, 0.45f, z), 5, skin.Mul(0.92f), (0.27f, 0), (0.2f, 0.4f), (0.24f, 1.2f), (0.31f, 1.75f), (0, 1.85f));
         b.Flag = 1;
         b.Xf = new Transform3D(Basis.FromScale(new Vector3(0.9f, 1, 1.25f)), new Vector3(0.05f, 0.7f, 0));
         b.Lathe(Vector3.Zero, 6, Pal.White, (0.7f, 0), (0.66f, 0.5f));                                      // hide kilt

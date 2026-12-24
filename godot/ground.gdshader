@@ -94,6 +94,7 @@ void fragment() {
 	float joint = smoothstep(0.0, 0.1, min(min(cf.x, 1.0 - cf.x), min(cf.y, 1.0 - cf.y)));
 	vec3 stone = vec3(0.37, 0.37, 0.38) * (0.82 + 0.36 * hash(floor(c)));
 	vec3 cobble = mix(vec3(0.36, 0.36, 0.37), mix(vec3(0.2, 0.19, 0.18), stone, joint), clamp(1.0 - px * 2.2, 0.0, 1.0)) * (0.9 + 0.2 * n2);
+	cobble = mix(cobble, vec3(0.22, 0.185, 0.15) * (0.9 + 0.2 * tuft), smoothstep(0.52, 0.64, fbm(p * 0.08 + 4.0)) * 0.6);     // mud trodden in from the streets
 	col = mix(col, cobble, square);
 
 	// The river bends round the town: west to east along the north, then south down the east side.

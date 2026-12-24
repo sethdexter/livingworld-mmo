@@ -80,6 +80,11 @@ public partial class Scenery : Node3D
         Lamp(TownPlan.Gate(0), 8, 60, 2);
         Lamp(TownPlan.Gate(3), 8, 60, 2);
         Lamp(new Point(Map.Mine.X + 60, Map.Mine.Y), 4, 50, 2);
+        foreach (int end in new[] { -34, 34 })
+        {
+            Lamp(new Point(Map.NorthBridge.X, Map.NorthBridge.Y + end), 4, 34, 1.6f);
+            Lamp(new Point(Map.EastBridge.X + end, Map.EastBridge.Y), 4, 34, 1.6f);
+        }
 
         BuildHouseMeshes();
         Plant();

@@ -56,6 +56,8 @@ public sealed class Frame
     public Battle[] Battles = Array.Empty<Battle>();
     public (Point From, Point To, BandGoal Goal, BandState State, int Size)[] Bands = Array.Empty<(Point, Point, BandGoal, BandState, int)>();
     public string[] Diary = Array.Empty<string>();
+    /// <summary>Whose diary that is, or -1 for nobody.</summary>
+    public int DiaryOf = -1;
     public double[] Prices = new double[World.Goods];
     public int Population, Trolls;
     public bool NorthHeld, EastHeld;
@@ -68,7 +70,9 @@ public sealed class Frame
 public sealed class FrameMaker
 {
     public readonly World World;
-    public int Follow = -1;
+    /// <summary>The person whose diary to keep. A view may set this from its own thread: each hour reads it once.</summary>
+    public volatile int Follow = -1;
+    int _following = -1;
     readonly Dictionary<int, (Point At, bool Hidden)> _last = new();
     readonly Dictionary<Warband, double> _marched = new();
     readonly List<Body> _bodies = new();
@@ -78,7 +82,7 @@ public sealed class FrameMaker
     public FrameMaker(World world)
     {
         World = world;
-        world.Watcher = (p, what) => { if (p.Id == Follow) _diary.Add(what); };
+        world.Watcher = (p, what) => { if (p.Id == _following) _diary.Add(what); };
         _news = world.Events.Count; _battles = world.Battles.Count;
     }
 
@@ -97,7 +101,8 @@ public sealed class FrameMaker
     {
         var w = World;
         _diary.Clear();
-        var f = new Frame { Day = w.Day, Hour = w.Hour, Season = w.Season };
+        _following = Follow;
+        var f = new Frame { Day = w.Day, Hour = w.Hour, Season = w.Season, DiaryOf = _following };
         int now = w.Day * 24 + w.Hour;
         w.StepHour();
         var walkers = new Walker[w.People.Count];
