@@ -243,6 +243,14 @@ public partial class RealmMain : Node3D
         Settled Largest() => _frame.Places.OrderByDescending(p => p.People).First();
         try
         {
+            if (OS.GetCmdlineUserArgs().Contains("--realm-late"))
+            {
+                Ahead(World.DaysPerYear * 30, 12);
+                if (_frame.Camps.Length > 0) { _rig.Jump(Main.V(_frame.Camps[0].Centre), 110, 0.6f, false); await Snap("12-a-troll-camp"); }
+                if (_frame.Gates.Length > 0) { _rig.Jump(Main.V(_frame.Gates[0].At), 90, 0.8f, false); await Snap("13-a-gate"); }
+                GD.Print($"dbg {_land.Dbg()} gate {(_frame.Gates.Length > 0 ? _frame.Gates[0].At : default)}");
+                GetTree().Quit(0); return;
+            }
             Ahead(0, 10);
             _rig.Jump(Main.V(_frame.Places[0].Centre), 120, 0.5f, false); await Snap("01-day-one");
             _rig.Jump(Vector3.Zero, 26000, 0, true); await Snap("02-day-one-whole-land");
@@ -259,6 +267,9 @@ public partial class RealmMain : Node3D
             _rig.Jump(Main.V(Largest().Centre), 900, 0.5f, false); await Snap("09-after-thirty-years");
             _rig.Jump(Main.V(Largest().Centre), 130, 0.7f, false); await Snap("10-after-thirty-years-close");
             _rig.Jump(Vector3.Zero, 26000, 0, true); await Snap("11-after-thirty-years-whole-land");
+            if (_frame.Camps.Length > 0) { _rig.Jump(Main.V(_frame.Camps[0].Centre), 110, 0.6f, false); await Snap("12-a-troll-camp"); }
+            if (_frame.Gates.Length > 0) { _rig.Jump(Main.V(_frame.Gates[0].At), 90, 0.8f, false); await Snap("13-a-gate"); }
+            GD.Print($"walls {_frame.Wall.Length} runs, {_frame.Gates.Length} gates, {_frame.Camps.Length} camps, {_frame.Trolls} trolls");
         }
         catch (Exception e) { GD.PrintErr(e); GetTree().Quit(1); return; }
         GetTree().Quit(0);
@@ -285,7 +296,8 @@ public partial class Land : Node3D
     bool _nearStale, _treesStale = true;
     Vector3 _plantedAt = new(1e9f, 0, 0);
     MultiMesh _oaks = null!, _pines = null!;
-    MeshInstance3D _fields = null!, _bridges = null!;
+    MeshInstance3D _fields = null!, _bridges = null!, _wall = null!, _camps = null!;
+    WallRun[] _wallShown = Array.Empty<WallRun>(); Gate[] _gatesShown = Array.Empty<Gate>(); Camp[] _campsShown = Array.Empty<Camp>();
     Field[] _fieldsShown = Array.Empty<Field>();
     Crossing[] _crossingsShown = Array.Empty<Crossing>();
     ShaderMaterial _solid = null!;
@@ -320,8 +332,11 @@ public partial class Land : Node3D
         _oaks = Wood(oak); _pines = Wood(pine);
         AddChild(_fields = new MeshInstance3D { MaterialOverride = _solid, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         AddChild(_bridges = new MeshInstance3D { MaterialOverride = _solid });
+        AddChild(_wall = new MeshInstance3D { MaterialOverride = _solid });
+        AddChild(_camps = new MeshInstance3D { MaterialOverride = _solid });
     }
 
+    public string Dbg() => $"{_camps.Mesh?.GetAabb()} wall {_wall.Mesh?.GetAabb()} huts {(_campsShown.Length > 0 ? _campsShown[0].Huts.Length : -1)} centre {(_campsShown.Length > 0 ? _campsShown[0].Centre : default)} bridges {_bridges.Mesh?.GetAabb()} vis {_camps.IsVisibleInTree()}";
     static uint Mix(int a, int b) => Pal.Hash((uint)(a * 73856093 ^ b * 19349663));
 
     /// <summary>The colour of every cell of the map: what grows there, how good the soil is and how high it lies.</summary>
@@ -510,6 +525,59 @@ public partial class Land : Node3D
             }
             _bridges.Mesh = b.Build();
         }
+        if (!ReferenceEquals(_frame.Wall, _wallShown) || !ReferenceEquals(_frame.Gates, _gatesShown))
+        {
+            _wallShown = _frame.Wall; _gatesShown = _frame.Gates;
+            var b = new MeshBuilder();
+            for (int r = 0; r < _wallShown.Length; r++)
+            {
+                var run = _wallShown[r];
+                float length = (float)Map.Distance(run.A, run.B);
+                double way = Math.Atan2(run.B.Y - run.A.Y, run.B.X - run.A.X);
+                b.Xf = new Transform3D(new Basis(Vector3.Up, (float)way), Main.V(run.A, 0));
+                // Staked out, it is a peg at each end; raised, a row of stakes of uneven height, each a little out of true.
+                if (run.Raised < 0.08f) { b.Box(new Vector3(0, 0.3f, 0), new Vector3(0.14f, 0.6f, 0.14f), Pal.Timber); continue; }
+                int stakes = Math.Max(2, (int)(length / 0.55f));
+                for (int k = 0; k < stakes; k++)
+                {
+                    uint h = Mix(r * 31 + k, 7);
+                    float high = (3.0f + 0.7f * Pal.Unit(h)) * run.Raised, thick = 0.42f + 0.12f * Pal.Unit(h >> 8);
+                    b.Box(new Vector3((k + 0.5f) * length / stakes, high / 2, (Pal.Unit(h >> 16) - 0.5f) * 0.16f), new Vector3(thick, high, thick), Pal.Bark.Lerp(Pal.Timber, Pal.Unit(h >> 5) * 0.7f));
+                }
+                if (run.Raised > 0.9f) b.Box(new Vector3(length / 2, 2.1f, -0.28f), new Vector3(length, 0.16f, 0.12f), Pal.Timber.Mul(0.8f));
+            }
+            foreach (var gate in _gatesShown)
+            {
+                // The way through is left open: two tall posts and a beam over the road.
+                b.Xf = new Transform3D(new Basis(Vector3.Up, (float)gate.Facing), Main.V(gate.At, 0));
+                foreach (float side in new[] { -2.75f, 2.75f }) b.Box(new Vector3(0, 2.3f, side), new Vector3(0.6f, 4.6f, 0.6f), Pal.Timber.Mul(0.8f));
+                b.Box(new Vector3(0, 4.3f, 0), new Vector3(0.5f, 0.45f, 6.4f), Pal.Timber.Mul(0.7f));
+            }
+            _wall.Mesh = _wallShown.Length + _gatesShown.Length > 0 ? b.Build() : null;
+        }
+        if (!ReferenceEquals(_frame.Camps, _campsShown))
+        {
+            _campsShown = _frame.Camps;
+            var b = new MeshBuilder();
+            var hide = new Color(0.27f, 0.21f, 0.15f);
+            foreach (var camp in _campsShown)
+            {
+                for (int k = 0; k < camp.Huts.Length; k++)
+                {
+                    uint h = Mix(camp.Id * 53 + k, 11);
+                    float wide = 3.2f + 1.4f * Pal.Unit(h), high = 4.2f + 1.6f * Pal.Unit(h >> 8);
+                    b.Xf = new Transform3D(new Basis(Vector3.Up, (float)camp.Huts[k].Facing + Pal.Unit(h >> 4)), Main.V(camp.Huts[k].At, 0));
+                    b.Lathe(Vector3.Zero, 6, hide.Mul(0.8f + 0.4f * Pal.Unit(h >> 12)), (wide, 0), (wide * 0.8f, high * 0.45f), (0.5f, high));
+                    for (int pole = 0; pole < 3; pole++)
+                        b.Box(new Vector3(Mathf.Cos(pole * 2.1f) * 0.3f, high + 0.5f, Mathf.Sin(pole * 2.1f) * 0.3f), new Vector3(0.14f, 1.6f, 0.14f), Pal.Bark);
+                }
+                // The fire they sit round, in the middle of the camp.
+                b.Xf = new Transform3D(Basis.Identity, Main.V(camp.Centre, 0));
+                b.Lathe(Vector3.Zero, 7, new Color(0.2f, 0.2f, 0.2f), (1.8f, 0), (1.5f, 0.35f), (0, 0.35f));
+                b.Lathe(new Vector3(0, 0.3f, 0), 5, new Color(0.95f, 0.42f, 0.1f), (0.8f, 0), (0, 1.3f));
+            }
+            _camps.Mesh = _campsShown.Length > 0 ? b.Build() : null;
+        }
     }
 }
 
@@ -633,7 +701,8 @@ public partial class RealmHud : CanvasLayer
         int day = Math.Max(0, f.Day), year = day / World.DaysPerYear + 1, ofSeason = day % 30 + 1;
         int people = 0; foreach (var place in f.Places) people += place.People;
         string text = $"[font_size=26]Year {year}  ·  {Seasons[Math.Clamp(f.Season, 0, 3)]}, day {ofSeason}  ·  {f.Hour:00}:00[/font_size]\n"
-            + $"{people:N0} people in {f.Places.Length} {(f.Places.Length == 1 ? "place" : "places")}  ·  {f.Homes.Length} houses  ·  {f.Tents.Length} tents  ·  {f.Fields.Length} fields";
+            + $"{people:N0} people in {f.Places.Length} {(f.Places.Length == 1 ? "place" : "places")}  ·  {f.Homes.Length} houses  ·  {f.Tents.Length} tents  ·  {f.Fields.Length} fields"
+            + (f.Trolls > 0 ? $"\n{f.Trolls} trolls in {f.Camps.Length} {(f.Camps.Length == 1 ? "camp" : "camps")}" : "");
         if (_top.Text != text) _top.Text = text;
     }
 
