@@ -49,7 +49,13 @@ public partial class RealmMain
             var part = _built.Part;
             string has = _self == null ? "" : $"You carry {_self.Has(Stuff.Plank)} planks and {_self.Has(Stuff.Block)} dressed blocks.";
             string takes = part == null ? "" : part.Planks + part.Blocks == 0 ? $"{part.Label} takes nothing." : $"{part.Label} takes {(part.Planks > 0 ? $"{part.Planks} planks" : "")}{(part.Planks > 0 && part.Blocks > 0 ? " and " : "")}{(part.Blocks > 0 ? $"{part.Blocks} blocks" : "")}.";
-            string said = $"{takes} {has}\nFloor {_built.Floor}. {_built.Problem ?? ""}";
+            string rent = "";
+            if (_self != null && _built.Pointed is { } on)
+            {
+                double aDay; lock (_gate) aDay = _realm.GroundRent(new Point(on.X, -on.Z));
+                if (aDay > 0) rent = $" Ground here costs {aDay:0.#} coins a day for each square.";
+            }
+            string said = $"{takes} {has}\nFloor {_built.Floor}.{rent} {_built.Problem ?? ""}";
             if (said != _buildSaid) _buildPanel.Say(_buildSaid = said);
         }
         _built.Look(_afoot ? _me.Feet : null, delta);
@@ -75,7 +81,7 @@ public partial class RealmMain
                 case Key.R: _built.Turns++; return true;
                 case Key.Pageup: _built.Floor = Math.Min(Lots.TopFloor, _built.Floor + 1); return true;
                 case Key.Pagedown: _built.Floor = Math.Max(0, _built.Floor - 1); return true;
-                case Key.Z when key.CtrlPressed: if (_built.Undo() is { } back) Reclaim(back); else _hud.Flash("Nothing of yours is left to take back."); return true;
+                case Key.Z when key.CtrlPressed: if (Held()) _hud.Flash("The village holds this for the rent you owe."); else if (_built.Undo() is { } back) Reclaim(back); else _hud.Flash("Nothing of yours is left to take back."); return true;
                 case Key.Escape: SetBuilding(false); return true;
             }
             return false;
@@ -83,7 +89,7 @@ public partial class RealmMain
         if (_building && e is InputEventMouseButton { Pressed: true } click)
         {
             if (click.ButtonIndex == MouseButton.Left) { PutPiece(); return true; }
-            if (click.ButtonIndex == MouseButton.Right) { Reclaim(_built.TakeDown(_me.Feet)); return true; }
+            if (click.ButtonIndex == MouseButton.Right) { if (Held()) _hud.Flash("The village holds this for the rent you owe."); else Reclaim(_built.TakeDown(_me.Feet)); return true; }
         }
         return false;
     }
@@ -100,6 +106,14 @@ public partial class RealmMain
     }
 
     /// <summary>What comes down goes back in the pack, if it was paid for when it went up.</summary>
+    /// <summary>Whether the village holds what stands where the player points or stands, for rent long unpaid.</summary>
+    bool Held()
+    {
+        if (_self == null) return false;
+        var at = _built.Pointed ?? _me.Feet;
+        lock (_gate) return _realm.GroundHeld(_self, new Point(at.X, -at.Z)) || _realm.GroundHeld(_self, new Point(_me.Feet.X, -_me.Feet.Z));
+    }
+
     void Reclaim((BuildPart Part, bool Paid)? down)
     {
         if (down is not { } piece) return;
