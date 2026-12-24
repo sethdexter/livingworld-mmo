@@ -188,7 +188,7 @@ public partial class RealmMain : Node3D
         _rig.Cam.Far = _rig.Dist * 7 + 9000;
         _houses.SetTime(hour % 24, _rig.Day);
         _houses.Look(_rig.Cam, delta);
-        _land.Look(_rig.Goal, _rig.Dist, _frame.Season);
+        _land.Look(_rig.Goal, _rig.Dist, _frame.Season, _afoot);
         _hud.SetClock(_frame, _realm, _skip != null);
     }
 
@@ -366,10 +366,12 @@ public partial class Land : Node3D
 
         var oak = new MeshBuilder();
         oak.Lathe(Vector3.Zero, 4, Pal.Bark, (0.6f, 0), (0.38f, 3.2f), (0, 5.8f));
+        oak.Leaf = true;
         oak.Lathe(new Vector3(0, 3.2f, 0), 5, Pal.Leaf, (0, 0), (3.0f, 1.3f), (2.7f, 3.4f), (0, 5.3f));
         oak.Lathe(new Vector3(1.7f, 2.7f, 1.0f), 4, Pal.LeafDark, (0, 0), (2.0f, 1.0f), (1.7f, 2.2f), (0, 3.2f));
         var pine = new MeshBuilder();
         pine.Lathe(Vector3.Zero, 4, Pal.Bark, (0.4f, 0), (0.25f, 3.5f));
+        pine.Leaf = true;
         pine.Lathe(new Vector3(0, 2.0f, 0), 5, Pal.Pine, (2.4f, 0), (0.9f, 3.2f));
         pine.Lathe(new Vector3(0, 4.4f, 0), 5, Pal.Pine.Mul(1.15f), (1.9f, 0), (0.6f, 3f));
         pine.Lathe(new Vector3(0, 6.8f, 0), 5, Pal.Pine, (1.3f, 0), (0, 3.2f));
@@ -381,9 +383,9 @@ public partial class Land : Node3D
         }
         _oaks = Wood(oak); _pines = Wood(pine);
         // Far off, and for undergrowth, a tree is a few faces: a crown on a stub. There are tens of thousands of them.
-        var farOak = new MeshBuilder();
+        var farOak = new MeshBuilder { Leaf = true };
         farOak.Lathe(new Vector3(0, 1.6f, 0), 4, Pal.Leaf, (1.6f, 0), (3.1f, 2.4f), (0, 6.6f));
-        var farPine = new MeshBuilder();
+        var farPine = new MeshBuilder { Leaf = true };
         farPine.Lathe(new Vector3(0, 1.2f, 0), 4, Pal.Pine, (2.4f, 0), (0, 8.8f));
         _farOaks = Wood(farOak, false); _farPines = Wood(farPine, false);
         AddChild(_fields = new MeshInstance3D { MaterialOverride = _solid, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
@@ -460,8 +462,13 @@ public partial class Land : Node3D
     }
 
     /// <summary>Call every frame with where the camera looks and from how far.</summary>
-    public void Look(Vector3 goal, float dist, int season)
+    Vector4 _clearing;
+    public void Look(Vector3 goal, float dist, int season, bool afoot = false)
     {
+        // On foot, crowns that stand between the camera and the walker go bare, so the walker is never hidden.
+        float bare = 0.64f * dist + 7;
+        var clearing = afoot ? new Vector4(goal.X, goal.Z, bare, bare + 7) : new Vector4(0, 0, 0, 0);
+        if (clearing != _clearing) { _clearing = clearing; _solid.SetShaderParameter("clearing", clearing); }
         _ground.SetShaderParameter("season", (float)season);
         // The fine picture of worn ground follows the camera, a tile at a time.
         const float Tile = 128, Corner = LivingWorld.Sim.Land.Corner;

@@ -28,7 +28,7 @@ public partial class RealmMain
     const float GuardSpeed = 5.6f, LosesThemAt = 45, CatchesAt = 1.5f;
 
     /// <summary>What F would do here.</summary>
-    enum Hand { Nothing, Job, Person, Stall, Door, Board, Tree }
+    enum Hand { Nothing, Job, Person, Stall, Door, Board, Tree, Water }
     Hand _hand;
     int _handId;
     Undertaking? _handJob, _heading;
@@ -125,11 +125,13 @@ public partial class RealmMain
         _unseen.UnionWith(_dead);
         if (!_afoot) return;
         var wish = Rooted ? Vector3.Zero : Wish(); if (Rooted) _me.Goal = null; var before = _me.Feet;
-        if (wish != Vector3.Zero || _me.Goal != null) StopFelling();
+        if (wish != Vector3.Zero || _me.Goal != null) { StopFelling(); StopSeeking(); }
         StandInTheWay();
         _me.Step(delta, wish, Input.IsKeyPressed(Key.Shift));
         if (Deep(MyPoint) && !Deep(new Point(before.X, -before.Z))) { _me.GlobalPosition = before; _me.Goal = null; }
         Felling(delta);
+        Seeking(delta);
+        Woken();
         Chased(delta);
         Fraying(delta);
         _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0);
@@ -157,7 +159,9 @@ public partial class RealmMain
             if (who >= 0) { _hand = Hand.Person; _handId = who; _prompt = $"F  speak to {_realm.Souls[who].Name}"; return; }
             for (int i = 0; i < _realm.Houses.Count; i++) if (_realm.Houses[i] is { Household: >= 0, Complete: true } h && Map.Distance(h.Pitch.Door, at) < DoorReach) { _hand = Hand.Door; _handId = i; _prompt = $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door"; return; }
             foreach (var w in _frame.Works) if (w.Plan == "well" && Map.Distance(w.Place.At, at) < WellReach) { _hand = Hand.Board; _prompt = "F  ask at the well who needs work done"; return; }
-            if (WoodHere(at) >= 12 && _houses.Inside < 0) { _hand = Hand.Tree; _prompt = _felling > 0 ? "" : "F  fell a tree"; }
+            if (_houses.Inside >= 0) return;
+            if (_realm.ByWater(at)) { _hand = Hand.Water; _prompt = Busy ? "" : "F  fish  ·  C  gather what grows"; return; }
+            if (WoodHere(at) >= 12) { _hand = Hand.Tree; _prompt = Busy ? "" : "F  fell a tree  ·  H  hunt  ·  C  gather what grows"; }
         }, wait: false);
         _hud.SetPrompt(_prompt == "" ? null : _prompt);
         if (_self is { } me) _hud.SetPurse($"{me.Coins:N0} coins  ·  {me.Weight} of {Labour.CarryLimit} kg{(me.DaysHungry > 0 ? $"  ·  hungry, {me.DaysHungry} {(me.DaysHungry == 1 ? "day" : "days")}" : "")}{(me.Health < 100 ? $"  ·  {(me.Limps ? "badly hurt" : "hurt")}, {me.Health} of 100" : "")}{(me.Hooded ? "  ·  hood up" : "")}");
@@ -188,7 +192,8 @@ public partial class RealmMain
             case Hand.Stall: Open(_handId < 0 ? "stall" : "trade:" + _handId); break;
             case Hand.Door: int family = -1; Ask(() => family = _realm.FamilyIn(_handId), wait: true); if (family >= 0) Open("trade:" + family); break;
             case Hand.Board: Open("jobs"); break;
-            case Hand.Tree: if (_felling <= 0) { _felling = TreeSeconds; _me.Goal = null; _me.Held = Tool.Axe; } break;
+            case Hand.Tree: if (!Busy) { _felling = TreeSeconds; _me.Goal = null; _me.Held = Tool.Axe; } break;
+            case Hand.Water: Seek(Wild.Fish); break;
         }
     }
 
@@ -206,6 +211,37 @@ public partial class RealmMain
         int logs = 0;
         Ask(() => logs = _realm.CutTree(_self!, MyPoint, 3), wait: true);
         _hud.Flash(logs > 0 ? $"{logs} logs." : _self!.RoomFor(Ware.Log) == 0 ? "You cannot carry any more." : "There is nothing left here worth felling.");
+    }
+
+    // ---- fishing, hunting, gathering ----
+
+    const float SeekSeconds = 7;
+    float _seeking; Wild _sought;
+    bool Busy => _felling > 0 || _seeking > 0;
+    /// <summary>Sets about looking for food. It takes a while, and walking off gives it up.</summary>
+    void Seek(Wild what)
+    {
+        if (Busy || Rooted || _houses.Inside >= 0) return;
+        _sought = what; _seeking = SeekSeconds; _me.Goal = null; _me.Held = what == Wild.Greens ? Tool.None : Tool.Spear;
+        _hud.Flash(what switch { Wild.Fish => "You wait over the water.", Wild.Game => "You go quietly, and look for tracks.", _ => "You look through what grows here." });
+    }
+    void StopSeeking() { if (_seeking <= 0) return; _seeking = 0; _me.Rest(); _me.Held = ToolOf(_arm); }
+    void Seeking(float delta)
+    {
+        if (_seeking <= 0) return;
+        _seeking -= delta; float gone = SeekSeconds - _seeking;
+        // Mostly still, with a quick stab now and then; a gatherer bends to it all the while.
+        if (_sought == Wild.Greens) _me.Work(Clip.Fork, gone / 1.6f % 1); else if (gone % 3.2f > 2.4f) _me.Work(Clip.Thrust, (gone % 3.2f - 2.4f) / 0.8f % 1); else _me.Rest();
+        if (_seeking > 0) return;
+        _me.Rest(); _me.Held = ToolOf(_arm); Find found = default; Ask(() => found = _realm.Seek(_self!, _sought, MyPoint), wait: true); _hud.Flash(found.Say);
+    }
+
+    int _nightOf = -1;
+    /// <summary>How the night was, the morning after.</summary>
+    void Woken()
+    {
+        if (_nightOf == _frame.Day || _self is not { } me) return; bool first = _nightOf < 0; _nightOf = _frame.Day; if (first) return;
+        string say = me.Slept switch { Night.Frozen => $"You slept out in the frost, and it has got into your bones. A bed, or {Realm.FireLogs} logs for a fire, would keep it off.", Night.Fire => "A fire kept the frost off you.", Night.Bed when me.Bed >= 0 => $"You slept in a bed. {me.BedCosts} coins.", _ => "" }; if (say != "") _hud.Flash(say);
     }
 
     // ---- the guards ----
@@ -288,6 +324,7 @@ public partial class RealmMain
                 case "trade": gone = !TradePage(id, rows, out title, out note); break;
                 case "person": gone = !PersonPage(id, rows, out title, out note); break;
                 case "jobs": gone = !JobsPage(rows, out title, out note); break;
+                case "beds": gone = !BedsPage(rows, out title, out note); break;
                 case "stall": gone = !StallPage(rows, out title, out note); break;
                 case "mine": MyPage(rows, out title, out note); break;
             }
@@ -320,7 +357,7 @@ public partial class RealmMain
         title = note = "";
         if (_realm.Souls[id] is not { Alive: true, Family: >= 0 } p || _frames.Where(id, Part, _frame) is not { Indoors: false } there || Map.Distance(there.At, MyPoint) > HireBoard.Near) return false;
         var (name, line, facts) = _frames.Describe(id); title = name; note = $"[color=#998c75]{line}[/color]\n" + string.Join("\n", facts);
-        rows.Add(new("", ($"folk:trade:{p.Family}", "Trade with their family", !_realm.Shuns(_realm.Families[p.Family], _self!)), ("folk:jobs", "Ask who needs work done", true)));
+        rows.Add(new("", ($"folk:trade:{p.Family}", "Trade with their family", !_realm.Shuns(_realm.Families[p.Family], _self!)), ("folk:jobs", "Ask who needs work done", true), ("folk:beds", "Ask for a bed", true)));
         rows.Add(new("[color=#998c75]Against the law, if anybody sees and tells:[/color]", ($"folk:rob:{id}", "Demand their purse", true), ($"folk:steal:{id}", "Take what they have", true), ($"folk:kill:{id}", "Kill them", true)));
         return true;
     }
@@ -332,11 +369,20 @@ public partial class RealmMain
         _board = _realm.Board(s.Id).OrderByDescending(j => j.Pay).Take(20).ToList();
         title = $"Work in {s.Name}"; note = _board.Count == 0 ? "Nobody needs anything done today that they can pay for." : "What people here need and can pay for. The pay is set aside when you take it on.";
         if (_self!.Trophies > 0 && _realm.RewardIn(_self, s.Id) is > 0 and var reward) rows.Add(new($"You have brought down trolls who trouble {s.Name}. They would give [color=#e3a857]{reward:N0} coins[/color] for it.", ("folk:reward", "Take it", true)));
+        rows.Add(new("", ("folk:beds", "Ask who has a bed for the night", true)));
         for (int i = 0; i < _board.Count; i++)
         {
             var j = _board[i]; string? no = _realm.WhyNot(_self!, j, listed: true);
             rows.Add(new($"{j.Text}\n[color=#e3a857]{j.Pay:N0} coins[/color]  ·  within {j.Days} days{(no != null ? $"\n[color=#998c75]{no}[/color]" : "")}", ($"folk:take:{i}", "Take it on", no == null)));
         }
+        return true;
+    }
+
+    bool BedsPage(List<TownRow> rows, out string title, out string note)
+    {
+        title = note = ""; if (_realm.PlaceAt(MyPoint) is not { } s) return false; var me = _self!; var all = _realm.Beds(me, s.Id).Take(12).ToList();
+        title = $"A bed in {s.Name}"; note = all.Count == 0 ? $"Nobody here has a bed to spare for you. In winter a fire of {Realm.FireLogs} logs keeps the frost off." : "Paid each night, until you leave it. Wounds mend faster in a bed, and the frost stays out.";
+        foreach (var b in all) rows.Add(new($"{(b.Inn ? $"The inn of the {_realm.NameOf(_realm.Families[b.Family])} family" : $"A corner with the {_realm.NameOf(_realm.Families[b.Family])} family")}, for [color=#e3a857]{b.Price}[/color] a night", me.Bed == b.Family ? ("folk:leavebed", "Leave it", true) : ($"folk:bed:{b.Family}", "Take it", me.Coins >= b.Price)));
         return true;
     }
 
@@ -350,6 +396,7 @@ public partial class RealmMain
             rows.Add(new($"{t.Job.Text}\n{t.Did} of {t.Job.Count} done  ·  {t.Held:N0} coins  ·  {Math.Max(0, t.Due - _realm.Day)} days left", ($"folk:head:{n}", "Point the way", _heading != t), ($"folk:drop:{n}", "Give it up", true)));
         }
         foreach (var s in _realm.Places) if (_realm.FineOn(me, s.Id) is > 0 and var fine) rows.Add(new($"The guards of {s.Name} have your name, and want {fine:N0} coins of you."));
+        if (me.Bed >= 0) rows.Add(new($"You sleep with the {_realm.NameOf(_realm.Families[me.Bed])} family of {_realm.Places[_realm.Families[me.Bed].Place].Name}, for {me.BedCosts} coins a night.", ("folk:leavebed", "Leave it", true)));
         rows.Add(new("What you have in hand", Combat.Weapons.Where(x => me.Owns(x.Arm)).Select(x => ($"folk:arm:{(int)x.Arm}", x.Arm == Arm.None ? "Nothing" : Large(x.Name), _arm != x.Arm)).ToArray()));
         rows.Add(new("What you have on", ("folk:hood", me.Hooded ? "Put your hood down" : "Put your hood up", true), ("folk:coat", "Turn your coat", true)));
         if (_realm.PlaceAt(MyPoint) is { } here && here.Market.Seat == here.Id && MyStall(here.Id) == null) rows.Add(new($"{here.Name} has a market. A stall there takes {Realm.StallPlanks} planks to put up. The ground costs {Realm.RentAt(here)} coins a day, and somebody to mind it about {_realm.ClerkAsks(here)}.", ("folk:open", "Take a stall", _realm.FineOn(me, here.Id) == 0 && me.Has(Ware.Plank) >= Realm.StallPlanks)));
@@ -368,6 +415,14 @@ public partial class RealmMain
             rows.Add(new($"{Large(Realm.Named(w))}  ·  {b.Has(w)} on the stall{(ask > 0 ? $" at [color=#e3a857]{ask}[/color]" : "")}, {me.Has(w)} in your pack. They go for about {s.Market.Price[k]:0} here.",
                 ($"folk:shelve:{k}", "Put out all", me.Has(w) > 0), ($"folk:back:{k}", "Take back", b.Has(w) > 0), ($"folk:ask:{k}:{Math.Max(1, ask - step)}", "Cheaper", ask > 1), ($"folk:ask:{k}:{ask + step}", "Dearer", ask > 0)));
         }
+        // What the stall buys: what is already dealt in, and what the market here sells most of.
+        var deals = Enum.GetValues<Ware>().Where(w => !Callings.Service(w) && (b.Wanted(w) > 0 || b.Has(w) > 0)).Concat(Enum.GetValues<Ware>().Where(w => !Callings.Service(w)).OrderByDescending(w => s.Market.Sold[(int)w] * s.Market.Price[(int)w]).Take(8)).Distinct();
+        foreach (var w in deals)
+        {
+            int k = (int)w, upTo = b.Wanted(w), bid = b.Bid(w), usual = Math.Max(1, (int)(s.Market.Price[k] * 0.9)), step = Math.Max(1, bid / 10);
+            rows.Add(new(upTo > 0 ? $"Buys {Realm.Named(w)} until there are {upTo}, for up to [color=#e3a857]{bid}[/color] each" : $"{Large(Realm.Named(w))} could be bought in for about {usual}",
+                upTo > 0 ? new[] { ($"folk:bid:{k}:{upTo + 10}:{bid}", "10 more", true), ($"folk:bid:{k}:{upTo}:{Math.Max(1, bid - step)}", "Give less", bid > 1), ($"folk:bid:{k}:{upTo}:{bid + step}", "Give more", true), ($"folk:bid:{k}:0:0", "Stop buying", true) } : new[] { ($"folk:bid:{k}:10:{usual}", "Buy up to 10", true) }));
+        }
         return true;
     }
 
@@ -385,7 +440,10 @@ public partial class RealmMain
             switch (w[1])
             {
                 case "trade": next = "trade:" + w[2]; break;
-                case "jobs" or "stall": next = w[1]; break;
+                case "jobs" or "stall" or "beds": next = w[1]; break;
+                case "bed": say = _realm.TakeBed(me, N(2)) ? $"The bed is yours from tonight, for {me.BedCosts} a night." : "They cannot take you in now."; break;
+                case "leavebed": _realm.LeaveBed(me); say = "You give up the bed."; break;
+                case "bid": if (stall != null) _realm.SetBid(stall, (Ware)N(2), N(3), N(4)); break;
                 case "buy": var (n, cost) = _realm.BuyFrom(me, N(2), (Ware)N(3), N(4)); say = n > 0 ? $"{n} {Realm.Named((Ware)N(3))} for {cost:N0}." : "They no longer have it at that price."; break;
                 case "sell": var (m, paid) = _realm.SellTo(me, N(2), (Ware)N(3), N(4)); say = m > 0 ? $"{m} {Realm.Named((Ware)N(3))} sold. {paid:N0} after the market's dues." : "They will not take it now."; break;
                 case "take": if (N(2) < _board.Count) { var t = _realm.TakeJob(me, _board[N(2)]); if (t != null) _heading = t; say = t != null ? "It is yours. The arrow shows the way." : _realm.WhyNot(me, _board[N(2)]) ?? "That has been seen to."; } break;
@@ -426,6 +484,8 @@ public partial class RealmMain
             {
                 case Key.F: if (_page != "") ClosePage(); else Use(); return true;
                 case Key.G: NextArm(); return true;
+                case Key.H: Seek(Wild.Game); return true;
+                case Key.C: Seek(Wild.Greens); return true;
                 case Key.V: StrikeAt(GetViewport().GetMousePosition()); return true;
                 case Key.J: if (_page == "mine") ClosePage(); else Open("mine"); return true;
                 case Key.Escape: ClosePage(); return true;
@@ -476,9 +536,13 @@ public partial class RealmMain
             if (can >= 0) { Do($"folk:take:{can}"); Check(_heading != null, $"takes one: {_heading?.Job.Text}"); Open("mine"); await Snap("04-you"); ClosePage(); }
 
             int c = Enumerable.Range(0, _frame.Trees.Length).Where(i => _frame.Trees[i] > 120).OrderBy(i => Map.Distance(LivingWorld.Sim.Land.Middle(i), town.Centre)).First(); To(LivingWorld.Sim.Land.Middle(c)); Look(); Check(_hand == Hand.Tree, $"in the wood: {_prompt}"); Use(); await Frames(30); await Snap("05-felling"); await Frames(150); Check(_self.Has(Ware.Log) > 0, $"{_self.Has(Ware.Log)} logs");
+            int greens = _self.Has(Ware.Greens); for (int k = 0; k < 4 && _self.Has(Ware.Greens) == greens; k++) { Seek(Wild.Greens); await Frames(40); if (k == 0) await Snap("05b-gathering"); await Frames(120); } Check(_self.Has(Ware.Greens) > greens, $"gathers {_self.Has(Ware.Greens) - greens} greens"); Seek(Wild.Game); await Frames(150); Check(!Busy, $"hunts: {_self.Has(Ware.Meat)} meat, {_self.Has(Ware.Hide)} hides");
+            Point? bank = null; foreach (int k in LivingWorld.Sim.Land.Round(town.Centre, 2400).Where(k => _realm.Land.Kind[k] is Terrain.River or Terrain.Brook).OrderBy(k => Map.Distance(LivingWorld.Sim.Land.Middle(k), town.Centre)).Take(60)) { var q = LivingWorld.Sim.Land.Middle(k); for (int a = 0; a < 8 && bank == null; a++) { var e = new Point(q.X + 19 * Math.Cos(a * 0.785), q.Y + 19 * Math.Sin(a * 0.785)); if (!_realm.Land.Wet(e) && _realm.ByWater(e)) bank = e; } if (bank != null) break; }
+            if (bank is { } edge) { _me.Teleport(Main.V(edge)); Look(); Check(_hand == Hand.Water, $"at the water: {_prompt}"); for (int k = 0; k < 5 && _self.Has(Ware.Fish) == 0; k++) { Seek(Wild.Fish); await Frames(50); if (k == 0) await Snap("05c-fishing"); await Frames(110); } Check(_self.Has(Ware.Fish) > 0, $"catches {_self.Has(Ware.Fish)} fish"); }
+            To(town.Centre); Open("beds"); await Snap("05d-a-bed"); var beds = _realm.Beds(_self, town.Id); Check(beds.Count > 0, $"{beds.Count} beds to be had in {town.Name}"); if (beds.Count > 0 && beds[0].Price <= _self.Coins) { Do("folk:bed:" + beds[0].Family); Check(_self.Bed == beds[0].Family, $"takes one for {_self.BedCosts} a night"); } ClosePage();
 
             To(town.Centre); FolkDo("folk:open"); Check(_realm.Booths.Count == 0, "no stall without planks for it"); _self.Take(Ware.Plank, Realm.StallPlanks); FolkDo("folk:open"); var b = _realm.Booths.LastOrDefault(); Check(b != null, "takes a stall");
-            if (b != null) { FolkDo("folk:shelve:" + (int)Ware.Log); FolkDo("folk:till:100"); FolkDo("folk:clerk"); Check(b.Has(Ware.Log) > 0 && b.Clerk >= 0, "with logs on it and a helper"); await Snap("06-own-stall"); ClosePage(); }
+            if (b != null) { FolkDo("folk:shelve:" + (int)Ware.Log); FolkDo("folk:till:100"); FolkDo("folk:clerk"); FolkDo($"folk:bid:{(int)Ware.Grain}:10:200"); Check(b.Wanted(Ware.Grain) == 10 && b.Bid(Ware.Grain) == 200, "and buys grain"); Check(b.Has(Ware.Log) > 0 && b.Clerk >= 0, "with logs on it and a helper"); await Snap("06-own-stall"); ClosePage(); }
 
             int victim = -1; for (int h = 0; h < 40 && victim < 0; h++) { Hour(); if (_frame.Hour is < 9 or > 16) continue; for (int i = 0; i < _frame.Count; i++) if (_realm.Souls[_frame.Walkers[i].Id] is { Clan: < 0, Alive: true, Calling: not Job.Guard } p && p.Grown(_realm.Day) && _realm.Families[p.Family].Coins > 400 && _frames.Where(p.Id, Part, _frame) is { Indoors: false } w && Map.Distance(w.At, town.Centre) < town.Reach) { victim = p.Id; break; } }
             Check(victim >= 0, "somebody is about"); To(_frames.Where(victim, Part, _frame)!.Value.At); await Frames(3); Open("person:" + victim); await Snap("07-somebody"); coins = _self.Coins; FolkDo("folk:rob:" + victim); Check(_self.Coins > coins && _realm.Wrongs.Count == 1, $"robs them of {_self.Coins - coins}; {_realm.Wrongs.LastOrDefault()?.Witnesses.Count} saw"); ClosePage();

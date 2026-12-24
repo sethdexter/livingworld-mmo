@@ -83,6 +83,11 @@ public sealed partial class Realm
                 well.Days = Math.Min(well.NeedDays, well.Days + 0.6); well.Stone = Math.Min(well.NeedStone, well.Stone + 1.5); if (well.Planks < well.NeedPlanks && f.Stock[(int)Ware.Log] > 2) { f.Stock[(int)Ware.Log] -= 1; well.Planks += Labour.PlanksPerLog; }
                 well.Version++; p.Doing = Doing.Boon; p.AtHome = false; p.At = well.Place.At; continue;
             }
+            // A well is everybody's, and whoever draws from it and sees a rotten board brings a log.
+            if (f.Stock[(int)Ware.Log] > 2 && s.Works.Find(w => w is { Plan: "well", Done: true } && w.Rotten > w.NeedPlanks * 0.15) is { } old && Own(id, Day, 82) < 0.06)
+            {
+                f.Stock[(int)Ware.Log] -= 1; old.Rotten = Math.Max(0, old.Rotten - Labour.PlanksPerLog); WearTool(f); p.Doing = Doing.Boon; p.AtHome = false; p.At = old.Place.At; continue;
+            }
             if (Patches(p, f)) continue;
             if (Toil(p, f, s, p.Calling) || p.Spare != p.Calling && Toil(p, f, s, p.Spare)) continue;
             if (!roofless && building == 0 && f.Home is { Complete: false } && Raise(p, f, s)) { building++; continue; }

@@ -60,9 +60,14 @@ public class WildAndHerds
     [Fact]
     public void TrollsWhoStripTheirValleyGoHungry()
     {
-        var r = Grown(1, 4, true); var clan = r.Clans.First(c => c.Living); double Days() => clan.Food / Math.Max(1, clan.Members.Count); double before = Days(); if (before < 3) { clan.Food = 12 * clan.Members.Count; before = 12; }
-        for (int d = 0; d < 4 && clan.Living; d++) { foreach (int c in Land.Round(clan.Camp, 2200).Select(WildStock.Of).Distinct()) { r.WildStock.Take(Wild.Game, c, 1e9); r.WildStock.Take(Wild.Greens, c, 1e9); } r.StepDay(); }
-        Assert.True(!clan.Living || Days() < before - 2, $"{before:0.0} days of food, then {Days():0.0}");
+        // The same land twice, and in one of them the wild about one camp is stripped bare.
+        double Left(bool bare)
+        {
+            var r = Grown(1, 4, true); var clan = r.Clans.First(c => c.Living); clan.Food = 20 * clan.Members.Count;
+            for (int d = 0; d < 6; d++) { if (bare) foreach (int c in Land.Round(clan.Camp, 2200).Select(WildStock.Of).Distinct()) { r.WildStock.Take(Wild.Game, c, 1e9); r.WildStock.Take(Wild.Greens, c, 1e9); } r.StepDay(); }
+            return clan.Food / Math.Max(1, clan.Members.Count);
+        }
+        double fed = Left(false), bare = Left(true); Assert.True(bare < fed - 2, $"{fed:0.0} days of food, and {bare:0.0} where nothing is left");
     }
 
     [Fact]

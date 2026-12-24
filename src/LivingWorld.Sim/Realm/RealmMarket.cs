@@ -63,6 +63,7 @@ public sealed partial class Realm
         for (int i = 0; i < n; i++) { var f = here[(from + i) % n]; if (Dealer(f)) Stockup(f, m); }
         for (int i = 0; i < n; i++) Shop(here[(from + i) % n], m);
         foreach (var f in Families) if (f.Trip is { Stays: >= 0, Homeward: false } trip && trip.To == m.Seat) LoadUp(f, trip, m);
+        foreach (var b in _booths) if (b is { Stands: true, Clerk: >= 0 } && b.Place == m.Seat) StallBuys(b, m);
         foreach (var w in Works) if (Places[w.Settlement].Market == m) { if (w.Done) Upkeep_(w, m); else Fund(w, m); }
         foreach (var s in Places) if (s.Market == m) Arms(s, m);
         Close(m);
@@ -110,6 +111,8 @@ public sealed partial class Realm
         foreach (var c in Callings.Makers[(int)w]) if (f.Members.Exists(i => Souls[i].Calling == c.Job)) { double each = c.Makes[0].N; foreach (var (t, k) in c.Takes) if (w == c.Makes[0].W) f.Stock[(int)t] = (float)Math.Max(0, f.Stock[(int)t] - n * k / each); return; }
     }
 
+    /// <summary>Wool that goes into a coat made at home.</summary>
+    const float HomeSpun = 4;
     void Shop(Family f, Market m)
     {
         double eats = Eats(f), careful = Head(f)!.Nature.Careful, larder = Larder(f); bool away = f.Place != m.Seat; int adults = Math.Max(1, Adults(f));
@@ -133,6 +136,8 @@ public sealed partial class Realm
 
         // Clothes, shoes, pots and the rest: each when the old one is done for.
         bool pressed = f.Coins < bill * 12; double lacks = 0; int asked = 0; int head = f.Members.Count; var who = Head(f)!.Nature; double sick = f.Members.Count(i => Souls[i].Sick);
+        // Wool nobody will give anything for is spun by the fire, and worn. It is not what a tailor makes, but it is warm.
+        if (Season == 3 && f.Due[(int)Ware.Clothes] >= 1 && f.Stock[(int)Ware.Clothes] < 1 && f.Stock[(int)Ware.Wool] >= HomeSpun && m.Price[(int)Ware.Wool] * HomeSpun < m.Price[(int)Ware.Clothes] * 0.5) { f.Stock[(int)Ware.Wool] -= HomeSpun; f.Stock[(int)Ware.Clothes] += 1; }
         Wants(Ware.Clothes, 0.0045 * head, 1.4, !pressed); Wants(Ware.Shoes, 0.006 * head, 1.2, !pressed);
         double tools = f.Members.Any(i => Callings.Of(Souls[i].Calling) is { } c && Tooled(c)) ? 1.2 - f.Stock[(int)Ware.Tool] : 0; if (tools > 0 && Day % 3 == f.Id % 3) Buy(f, null, m, Ware.Tool, Math.Ceiling(tools), m.Worth[(int)Ware.Tool] * (1.5 + rich));
         Wants(Ware.Pot, 0.008 + 0.003 * head, 1, !pressed); Wants(Ware.Candle, 0.12, 0.7, !pressed && rich > 0.4);

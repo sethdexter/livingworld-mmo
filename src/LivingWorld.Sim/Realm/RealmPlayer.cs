@@ -30,7 +30,7 @@ public sealed class Undertaking
 }
 
 /// <summary>A stall kept by a player. While somebody minds it, it sells with everybody else's.</summary>
-public sealed class Booth
+public sealed partial class Booth
 {
     public required int Id { get; init; } public required Settler Keeper { get; init; } public required int Place { get; init; }
     /// <summary>The person hired to stand behind it, or -1.</summary>
@@ -285,10 +285,11 @@ public sealed partial class Realm
     void PlayersDay()
     {
         if (_settlers.Count == 0) return;
-        foreach (var who in _settlers) Sup(who);
+        foreach (var who in _settlers) { Sup(who); GoesOff(who); Sleep(who); }
         foreach (var b in _booths)
         {
-            if (!b.Stands) continue; var s = Places[b.Place]; b.TookToday = b.Books.Took; b.Books.Took = 0; long rent = Math.Min(b.Books.Coins, RentAt(s)); b.Books.Coins -= rent; s.Treasury += rent; if (!s.Living) { CloseBooth(b); continue; }
+            if (!b.Stands) continue; for (int w = 0; w <= (int)Ware.Cheese; w++) b.Books.Stock[w] *= (float)Callings.Lasts[w];
+            var s = Places[b.Place]; b.TookToday = b.Books.Took; b.Books.Took = 0; long rent = Math.Min(b.Books.Coins, RentAt(s)); b.Books.Coins -= rent; s.Treasury += rent; if (!s.Living) { CloseBooth(b); continue; }
             if (b.Clerk < 0) continue; var p = Souls[b.Clerk]; if (!p.Alive || Families[p.Family].Place != b.Place || b.Books.Coins < b.Wage) { b.Clerk = -1; continue; } b.Books.Coins -= b.Wage; Families[p.Family].Coins += b.Wage; Families[p.Family].Took += b.Wage;
         }
         foreach (var t in _tasks) if (t.State == JobState.Open) { if (Day > t.Due) GiveUp(t); else if (t.Job.Client >= 0 && Families[t.Job.Client].Gone || t.Job.Kind is TaskKind.Bring or TaskKind.Build && t.Job.Target >= 0 && Works.Find(w => w.Id == t.Job.Target) is null or { Done: true } || t.Job.Kind == TaskKind.Build && t.Job.Target < 0 && Families[t.Job.Client].Home is null or { Complete: true }) { t.State = JobState.Off; Back(t); } }

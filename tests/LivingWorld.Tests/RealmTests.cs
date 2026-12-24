@@ -78,6 +78,8 @@ public class RealmTests : IClassFixture<GrownRealm>
         Assert.Contains(r.Commons, c => r.Commons.Any(o => o != c && c.Edge.Any(p => o.Covers(p, 1.2))));
     }
 
+    static bool Holds(Point[] e, Point p) { bool on = false; for (int i = 0, j = e.Length - 1; i < e.Length; j = i++) if (e[i].Y > p.Y != e[j].Y > p.Y && p.X < (e[j].X - e[i].X) * (p.Y - e[i].Y) / (e[j].Y - e[i].Y) + e[i].X) on = !on; return on; }
+
     [Fact]
     public void HousesStandOnDryGroundAndOnNobodysField()
     {
@@ -88,7 +90,7 @@ public class RealmTests : IClassFixture<GrownRealm>
             {
                 Assert.False(_grown.Land.Wet(all[i].Middle));
                 for (int k = 0; k < i; k++) Assert.False(all[i].Covers(all[k].Middle, 0.5));
-                Assert.DoesNotContain(_grown.Fields, x => Map.Distance(x.At, all[i].Middle) < 12);
+                Assert.DoesNotContain(_grown.Fields, x => Holds(x.Edge, all[i].Middle));
             }
         }
     }
@@ -267,9 +269,9 @@ public class PlayedInTheRealm
         var (f, r, who) = Start(8000); var town = r.Places.Where(s => s.Market.Seat == s.Id && s.Living).OrderByDescending(s => s.People).First();
         Assert.Null(r.OpenBooth(who, town.Id)); who.Take(Ware.Plank, Realm.StallPlanks); var b = r.OpenBooth(who, town.Id)!; Assert.NotNull(b); Assert.Equal(0, who.Has(Ware.Plank)); Assert.Null(r.OpenBooth(who, town.Id)); Assert.True(r.HireClerk(b)); r.MoveCoins(b, 2000);
         // Far too dear, nobody buys. Cheaper than any other food, it goes.
-        who.Take(Ware.Bread, 60); r.Shelve(b, Ware.Bread, 60); r.SetAsk(b, Ware.Bread, 900); f.Skip(48); Assert.Equal(60, b.Has(Ware.Bread)); r.SetAsk(b, Ware.Bread, 2); bool seen = false;
+        who.Take(Ware.Grain, 60); r.Shelve(b, Ware.Grain, 60); r.SetAsk(b, Ware.Grain, 900); f.Skip(48); Assert.InRange(b.Has(Ware.Grain), 59, 60); r.SetAsk(b, Ware.Grain, 2); bool seen = false;
         for (int h = 0; h < 72; h++) if (f.Next().Counters.Any(c => c.Family == -1 - b.Id)) seen = true;
-        Assert.True(b.Has(Ware.Bread) <= 56, $"{b.Has(Ware.Bread)} loaves left, clerk {b.Clerk}, till {b.Till}"); Assert.True(seen); Whole(r); r.CloseBooth(b); Whole(r);
+        Assert.True(b.Has(Ware.Grain) <= 56, $"{b.Has(Ware.Grain)} grain left, clerk {b.Clerk}, till {b.Till}"); Assert.True(seen); Whole(r); r.CloseBooth(b); Whole(r);
     }
 
     [Fact]
