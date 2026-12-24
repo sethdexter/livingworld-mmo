@@ -119,7 +119,7 @@ public sealed partial class Realm
         {
             double share = 0.8 / (from.Members.Count + 1); long coins = (long)(Math.Max(0, from.Coins) * share); from.Coins -= coins; to.Coins += coins;
             foreach (var w in new[] { Ware.Grain, Ware.Tool, Ware.Log, Ware.Cheese }) { float part = (float)(from.Stock[(int)w] * share); from.Stock[(int)w] -= part; to.Stock[(int)w] += part; }
-            if (from.Fields.Count > 3 && who.Calling == Job.Farmer) { var x = from.Fields[^1]; from.Fields.Remove(x); to.Fields.Add(x); x.Family = to.Id; }
+            if (from.Fields.Count > 1 && who.Calling == Job.Farmer) { var x = from.Fields[^1]; from.Fields.Remove(x); to.Fields.Add(x); x.Family = to.Id; }
             from.Members.Remove(who.Id); to.Members.Add(who.Id); who.Family = to.Id;
         }
     }
@@ -237,7 +237,7 @@ public sealed partial class Realm
             double r = 60 + 320 * _rng.Unit(), a = 2 * Math.PI * _rng.Unit(); Point q = new(at.X + r * Math.Cos(a), at.Y + r * Math.Sin(a)); int n = 0; double bad = 0, wet = 0;
             foreach (int c in Land.Round(q, 70)) { n++; if (Land.Kind[c] is Terrain.Sea or Terrain.River or Terrain.Brook or Terrain.Rock or Terrain.Marsh) bad++; bad += Land.Rock[c] / 700.0; }
             foreach (int c in Land.Round(q, 260)) if (Land.Kind[c] is Terrain.Brook or Terrain.River) { wet = 1; break; }
-            if (n == 0 || bad / n > 0.3 || FieldsNear(q).Any(x => Map.Distance(x.At, q) < 45)) continue;
+            if (n == 0 || bad / n > 0.3 || FieldsNear(q).Any(x => x.Covers(q, 25))) continue;
             double good = 0.8 * wet - 2 * bad / n - r / 500; if (good > most) { most = good; best = q; }
         }
         return best;
@@ -308,7 +308,7 @@ public sealed partial class Realm
         if (Rampart.Around(s, Land, Tread) is not { } wall) return false;
         var old = s.Wall; double metres = wall.Metres; wall.Works = Start(s, "wall", -1, new Plot(s.Centre, 0, 0)); var w = wall.Works; w.NeedPlanks = metres * 1.4; w.NeedDays = metres / 5; w.Pieces = wall.Runs.Count;
         if (old != null) { w.Planks = Math.Min(w.NeedPlanks * 0.5, old.Works.NeedPlanks * 0.6); s.Works.Remove(old.Works); Works.Remove(old.Works); }
-        foreach (var x in Fields.Where(x => wall.Runs.Any(r => Map.Distance(r.A, x.At) < 20)).ToList()) { long pay = Math.Min(s.Treasury, 500); s.Treasury -= pay; if (x.Family >= 0) Families[x.Family].Coins += pay; GiveUp(x); }
+        foreach (var run in wall.Runs) for (double d = 0, all = Map.Distance(run.A, run.B); d < all; d += 2) MakeWay(s, Map.Between(run.A, run.B, d / all), 3);
         s.Wall = wall; s.Streets.Enclose(wall.Runs);
         Tell("wall", old == null ? $"{s.Name} begins a wall, for fear of trolls." : $"{s.Name} has outgrown its wall and begins another."); return true;
     }

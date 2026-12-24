@@ -8,8 +8,11 @@ public readonly record struct Tent(Point At, double Facing);
 public readonly record struct Crossing(Point A, Point B);
 /// <summary>A building that is nobody's house. <paramref name="Place"/> is its middle and the way its front looks; the first <paramref name="Standing"/> of its pieces are up.</summary>
 public readonly record struct Work(int Id, Plot Place, string Plan, int Standing, int Pieces, int Version);
-/// <summary>A ploughed field. State: 0 fallow, 1 ploughed, 2 growing, 3 ripe.</summary>
-public readonly record struct Field(Point At, double Facing, float Wide, float Deep, byte State);
+/// <summary>
+/// A ploughed field. State: 0 fallow, 1 ploughed, 2 growing, 3 ripe. The furrows run along Facing. Edge is its outline in order round it, every point
+/// in plain sight of At, and the same array until the outline changes. Wide is the most it measures along the furrows and Deep the most across them.
+/// </summary>
+public readonly record struct Field(Point At, double Facing, float Wide, float Deep, byte State, Point[] Edge);
 /// <summary>A stall somebody has set up today, and what most of it is. Family is below 0 for a player's: -1 less the number of the <see cref="Booth"/>.</summary>
 public readonly record struct Counter(Point At, double Facing, Ware Sells, int Family);
 
@@ -331,6 +334,7 @@ public sealed class RealmFrames
 
     // ---- what stands ----
 
+    static Field Seen(Croft x, byte state) { var (along, across) = x.Spread; return new(x.At, x.Facing, (float)along, (float)across, state, x.Edge); }
     void Settle(int day)
     {
         var r = Realm; int spring = day % World.DaysPerYear;
@@ -349,7 +353,7 @@ public sealed class RealmFrames
         _still.Camps = r.Clans.Where(c => c.Living).Select(c => new Camp(c.Id, c.Name, c.Camp, c.Members.Count, c.Huts.ToArray())).ToArray();
         _still.Works = r.Works.Where(w => w.Plan != "wall").Select(w => new Work(w.Id, w.Place, w.Plan, w.Standing, w.Pieces, w.Version)).ToArray();
         _still.Crossings = r.Works.Where(w => w.Plan == "bridge" && w.Done).Select(Span).ToArray();
-        _still.Fields = r.Fields.Select(x => new Field(x.At, x.Facing, (float)Croft.Wide, (float)Croft.Deep, (byte)(x.Sown <= 0 || x.Reaped >= 1 || spring >= 90 ? 0 : spring < 22 ? 1 : spring < 60 ? 2 : 3))).ToArray();
+        _still.Fields = r.Fields.Select(x => Seen(x, (byte)(x.Sown <= 0 || x.Reaped >= 1 || spring >= 90 ? 0 : spring < 22 ? 1 : spring < 60 ? 2 : 3))).ToArray();
         List<int>? changed = null;
         for (int i = 0; i < r.Houses.Count; i++) if (i >= _homes.Length || _homes[i].Version != r.Houses[i].Version) (changed ??= new()).Add(i);
         if (changed != null)

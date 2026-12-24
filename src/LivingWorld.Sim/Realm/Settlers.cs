@@ -51,17 +51,6 @@ public sealed class Family
     public bool Gone => Members.Count == 0;
 }
 
-/// <summary>A piece of ploughland, by the family that works it.</summary>
-public sealed class Croft
-{
-    public const double Wide = 36, Deep = 28;
-    public Point At; public double Facing; public int Family; public double Soil;
-    public double Sown, Tended, Reaped;
-    /// <summary>What a year asks of a farmer for each field: days to plough and sow it, and days to bring it in.</summary>
-    public const double SowDays = 5, ReapDays = 6, Yields = 240;
-    public double Care => Sown * (0.75 + 0.25 * Math.Min(1, Tended / 3));
-}
-
 /// <summary>A building that is nobody's house, going up as timber, stone and days are put into it.</summary>
 public sealed class Structure
 {

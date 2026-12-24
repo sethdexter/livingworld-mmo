@@ -223,7 +223,7 @@ public sealed partial class Realm
             if (Has(Job.Miller) && (Idle("windmill") || f.Coins > CostOf("windmill", s.Market) * 0.5 && s.Works.Count(w => w.Plan == "windmill") * 250 < s.Market.FoodWant)) { if (!Works.Any(w => w.Owner == f.Id)) Build(s, "windmill", f.Id, p => -0.6 * Map.Distance(p, s.Centre)); }
             else if (Has(Job.Innkeeper) && (Idle("inn") || f.Coins > CostOf("inn", s.Market) * 0.6 && s.Works.Count(w => w.Plan == "inn") * 200 < s.People)) { if (!Works.Any(w => w.Owner == f.Id)) Build(s, "inn", f.Id, null); }
             else if (Has(Job.Sawyer) && (Idle("sawmill") || f.Coins > CostOf("sawmill", s.Market) * 0.7 && s.Works.Count(w => w.Plan == "sawmill") * 300 < s.People)) { if (!Works.Any(w => w.Owner == f.Id)) Build(s, "sawmill", f.Id, p => 0.4 * Map.Distance(p, s.Lie.At[(int)Haunt.Woods])); }
-            else if (f.Fields.Count >= 3 && f.Stock[0] > 500 && (Idle("barn") || f.Coins > CostOf("barn", s.Market) * 0.7 && s.Works.Count(w => w.Plan == "barn") * 5 < s.Families.Count(i => Families[i].Fields.Count > 0))) { if (!Works.Any(w => w.Owner == f.Id)) Build(s, "barn", f.Id, p => 0.5 * Map.Distance(p, f.Fields[0].At)); }
+            else if (f.Fields.Sum(x => x.Size) >= 2.5 && f.Stock[0] > 500 && (Idle("barn") || f.Coins > CostOf("barn", s.Market) * 0.7 && s.Works.Count(w => w.Plan == "barn") * 5 < s.Families.Count(i => Families[i].Fields.Count > 0))) { if (!Works.Any(w => w.Owner == f.Id)) Build(s, "barn", f.Id, p => 0.5 * Map.Distance(p, f.Fields[0].At)); }
         }
     }
 
@@ -235,7 +235,7 @@ public sealed partial class Realm
         {
             if (Land.Kind[c] <= Terrain.Brook || t[c] > 200 || Land.Soil[c] < 60) continue;
             int seeds = 0; foreach (int n in Land.Beside(c)) seeds += t[n]; if (seeds < 160 || t[c] == 0 && seeds < 420) continue;
-            var p = Land.Middle(c); if (FieldsNear(p).Any(x => Map.Distance(x.At, p) < 28) || Places.Any(s => s.Living && Map.Distance(s.Centre, p) < s.Streets.Reach + 40)) continue;
+            var p = Land.Middle(c); if (FieldsNear(p).Any(x => x.Covers(p, 10)) || Places.Any(s => s.Living && Map.Distance(s.Centre, p) < s.Streets.Reach + 40)) continue;
             t[c] = (byte)Math.Min(255, t[c] + 3); any = true; if (t[c] > 110 && Land.Kind[c] != Terrain.Rock) Land.Kind[c] = Terrain.Forest;
         }
         if (any) Land.TreesVersion++;

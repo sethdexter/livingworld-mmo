@@ -50,6 +50,26 @@ public class RealmTests : IClassFixture<GrownRealm>
     }
 
     [Fact]
+    public void FieldsTakeTheShapeTheGroundLetsThem()
+    {
+        var all = _grown.Fields; int shared = 0;
+        foreach (var x in all)
+        {
+            Assert.Equal(Croft.Ways, x.Edge.Length); Assert.True(x.Covers(x.At)); Assert.InRange(x.Size, 0.02, 4);
+            foreach (var p in x.Edge)
+            {
+                Assert.True(_grown.Land.KindAt(p) is not (Terrain.Sea or Terrain.River or Terrain.Brook or Terrain.Rock), "a field runs into water or rock");
+                foreach (var y in all) if (y != x && Map.Distance(y.At, p) < 60) { Assert.False(y.Covers(p, -1.5), "two fields lie over one another"); if (y.Covers(p, 3)) shared++; }
+                foreach (var h in _grown.Houses) Assert.False(h.Pitch.Covers(p), "a field runs through a house");
+                foreach (var s in _grown.Places) if (s.Living && s.Wall is { } wall) foreach (var run in wall.Runs) Assert.True(Map.Distance(run.A, p) > 1.5, "a field runs under the wall");
+            }
+        }
+        Assert.True(shared > all.Count * 2, $"{shared} edges beside a neighbour's among {all.Count} fields");
+        var sizes = all.Select(x => x.Size).OrderBy(x => x).ToList(); Assert.True(sizes[sizes.Count * 9 / 10] > sizes[sizes.Count / 10] * 2.5, $"sizes from {sizes[sizes.Count / 10]:0.00} to {sizes[sizes.Count * 9 / 10]:0.00}");
+        Assert.True(all.Select(x => { var (l, w) = x.Spread; return Math.Max(l, w) / Math.Min(l, w); }).Max() > 1.8);
+    }
+
+    [Fact]
     public void HousesStandOnDryGroundAndOnNobodysField()
     {
         foreach (var s in _grown.Places)

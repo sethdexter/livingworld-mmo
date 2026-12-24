@@ -22,12 +22,7 @@ public sealed partial class Realm
             else if (d < 1100 && Land.Soil[c] > 45 && kind is Terrain.Meadow or Terrain.Heath) { grass++; if (d > clear + 40) See(Haunt.Pasture, p); }
         }
         // Some stands are better timber or easier to get at than others, so a clearing never grows as a ring.
-        double Effort(int c) { var p = Land.Middle(c); return Map.Distance(p, at) * (0.5 + 0.8 * Patchy(p, 210, 23) + 0.3 * Patchy(p, 75, 24)); }
-        static double Patchy(Point p, double size, int which)
-        {
-            double x = p.X / size, y = p.Y / size; int i = (int)Math.Floor(x), k = (int)Math.Floor(y); x -= i; y -= k; x = x * x * (3 - 2 * x); y = y * y * (3 - 2 * y);
-            return (Own(i, k, which) * (1 - x) + Own(i + 1, k, which) * x) * (1 - y) + (Own(i, k + 1, which) * (1 - x) + Own(i + 1, k + 1, which) * x) * y;
-        }
+        double Effort(int c) { var p = Land.Middle(c); return Map.Distance(p, at) * (0.5 + 0.8 * Lumpy(p, 210, 23) + 0.3 * Lumpy(p, 75, 24)); }
         var effort = lie.Woods.ToDictionary(c => c, Effort); lie.Woods.Sort((a, b) => effort[a] != effort[b] ? effort[a].CompareTo(effort[b]) : a.CompareTo(b));
         if (lie.Woods.Count > 0) { lie.At[(int)Haunt.Woods] = Land.Middle(lie.Woods[0]); lie.Far[(int)Haunt.Woods] = Map.Distance(Land.Middle(lie.Woods[0]), at); }
         foreach (var seam in Land.Seams)
@@ -38,7 +33,7 @@ public sealed partial class Realm
         }
         // Potters dig their clay by the water.
         lie.Far[(int)Haunt.Clay] = lie.Far[(int)Haunt.Water]; lie.At[(int)Haunt.Clay] = lie.At[(int)Haunt.Water];
-        int fields = Fields.Count(x => Map.Distance(x.At, at) < 1100);
+        double fields = Fields.Where(x => Map.Distance(x.At, at) < 1100).Sum(x => x.Size);
         lie.Herders = Math.Max(0, grass - fields * 2.5) / 90.0; lie.Fishers = water / 28.0; lie.Hunters = woods / 900.0; lie.Foragers = 1 + woods / 260.0;
         if (lie.Far[(int)Haunt.Woods] < double.MaxValue && lie.Far[(int)Haunt.Pasture] == double.MaxValue) { lie.At[(int)Haunt.Pasture] = lie.At[(int)Haunt.Woods]; lie.Far[(int)Haunt.Pasture] = 900; }
     }
@@ -168,9 +163,10 @@ public sealed partial class Realm
         if (Season == 0)
         {
             foreach (var x in f.Fields) if (x.Sown < 1) { on = x; break; }
-            if (on == null && f.Fields.Count < FieldsEach * farmers && DayOfYear < 26 && Clear(f, s) is { } fresh) { on = fresh; done *= 0.3; }
+            // All of it sown and time to spare: they take a field further out, or break new ground.
+            if (on == null && DayOfYear < 26 && f.Fields.Sum(x => x.Size) < FieldsEach * farmers - 0.15) { foreach (var x in f.Fields) if (Widen(x, 0.4)) { on = x; break; } on ??= Clear(f, s); done *= 0.3; }
             if (on == null) return false;
-            on.Sown = Math.Min(1, on.Sown + done * Tired(Map.Distance(on.At, s.Centre), 1) / Croft.SowDays);
+            on.Sown = Math.Min(1, on.Sown + done * Tired(Map.Distance(on.At, s.Centre), 1) / (Croft.SowDays * on.Size));
         }
         else if (Season == 1)
         {
@@ -183,71 +179,15 @@ public sealed partial class Realm
         {
             foreach (var x in f.Fields) if (x.Sown > 0 && x.Reaped < 1) { on = x; break; }
             if (on == null) return false;
-            double part = Math.Min(1 - on.Reaped, done * Tired(Map.Distance(on.At, s.Centre), 1.5) / Croft.ReapDays), grain = part * YieldOf(on);
+            double part = Math.Min(1 - on.Reaped, done * Tired(Map.Distance(on.At, s.Centre), 1.5) / (Croft.ReapDays * on.Size)), grain = part * YieldOf(on);
             on.Reaped += part; f.Stock[(int)Ware.Grain] += (float)grain; s.Market.MadeToday[(int)Ware.Grain] += grain;
         }
         else return false;
         WearTool(f); Learn(p, Job.Farmer);
-        p.Doing = Doing.Work; p.Acting = Job.Farmer; p.AtHome = false; p.At = Near(on.At, 11, p.Id + Day);
+        p.Doing = Doing.Work; p.Acting = Job.Farmer; p.AtHome = false; p.At = Near(on.At, Math.Min(14, 9 * Math.Sqrt(on.Size)), p.Id + Day);
         return true;
     }
-    double YieldOf(Croft x) => Croft.Yields * x.Soil * x.Care * Math.Clamp(Weather + 0.25 * (Own((int)(x.At.X / 1500), (int)(x.At.Y / 1500), Year) - 0.5), 0.4, 1.4);
-
-    readonly Dictionary<(int, int), List<Croft>> _fieldsBy = new();
-    static (int, int) Acre(Point p) => ((int)Math.Floor(p.X / 64), (int)Math.Floor(p.Y / 64));
-    IEnumerable<Croft> FieldsNear(Point p) { var (x, y) = Acre(p); for (int i = x - 1; i <= x + 1; i++) for (int k = y - 1; k <= y + 1; k++) if (_fieldsBy.TryGetValue((i, k), out var here)) foreach (var q in here) yield return q; }
-
-    /// <summary>Somebody takes new ground under the plough: the best soil they can find without too long a walk, by preference beside a field already there.</summary>
-    Croft? Clear(Family f, Settlement s)
-    {
-        Croft? best = null; double most = double.MinValue;
-        for (int i = 0; i < 70; i++)
-        {
-            Point at; double facing;
-            var by = f.Fields.Count > 0 && i % 2 == 0 ? f.Fields[_rng.Next(f.Fields.Count)] : Fields.Count > 0 && i % 4 == 1 ? Fields[Fields.Count - 1 - _rng.Next(Math.Min(Fields.Count, 60))] : null;
-            if (by != null && Map.Distance(by.At, s.Centre) < 3000)
-            {
-                bool side = _rng.Chance(0.5); double d = ((side ? Croft.Wide : Croft.Deep) + 2 + 3 * _rng.Unit()) * (_rng.Chance(0.5) ? 1 : -1), along = by.Facing + (side ? Math.PI / 2 : 0);
-                at = new(by.At.X + d * Math.Cos(along), by.At.Y + d * Math.Sin(along)); facing = by.Facing + (_rng.Unit() - 0.5) * 0.16;
-            }
-            else { double r = s.Streets.Reach + 40 + 900 * _rng.Unit() * _rng.Unit() * (1 + i / 20), a = 2 * Math.PI * _rng.Unit(); at = new(s.Centre.X + r * Math.Cos(a), s.Centre.Y + r * Math.Sin(a)); facing = 2 * Math.PI * _rng.Unit(); }
-            double far = Map.Distance(at, s.Centre); if (far < s.Streets.Reach + 24) continue;
-            double soil = 0, trees = 0; bool good = true;
-            for (int k = 0; k < 9 && good; k++)
-            {
-                double u = (k % 3 - 1) * Croft.Wide / 2, v = (k / 3 - 1) * Croft.Deep / 2; var q = Corner(at, facing, u, v); int c = Land.At(q);
-                if (c < 0 || Land.Kind[c] is Terrain.Sea or Terrain.River or Terrain.Brook or Terrain.Rock) { good = false; break; }
-                soil += Land.Soil[c] / 255.0 / 9; trees += Land.Trees[c] / 255.0 / 9;
-            }
-            if (!good || soil < 0.25) continue;
-            foreach (var q in FieldsNear(at)) if (Overlaps(at, facing, q)) { good = false; break; }
-            if (!good || Places.Any(o => o != s && o.Living && Map.Distance(o.Centre, at) < o.Streets.Reach + 30)) continue;
-            double worth = soil * 1100 - far - trees * 420; if (worth > most) { most = worth; best = new Croft { At = at, Facing = facing, Family = f.Id, Soil = 0.3 + soil }; }
-        }
-        s.Lie.FarField = best == null ? 3000 : 0.8 * s.Lie.FarField + 0.2 * Map.Distance(best.At, s.Centre);
-        if (best == null) return null;
-        for (int k = 0; k < 9; k++) { int c = Land.At(Corner(best.At, best.Facing, (k % 3 - 1) * 12, (k / 3 - 1) * 9)); if (Land.Trees[c] > 0) f.Stock[(int)Ware.Log] += (float)Math.Min(4, Land.Fell(c, 40)); }
-        Fields.Add(best); f.Fields.Add(best);
-        if (!_fieldsBy.TryGetValue(Acre(best.At), out var list)) _fieldsBy[Acre(best.At)] = list = new(); list.Add(best);
-        return best;
-    }
-    static Point Corner(Point at, double facing, double across, double ahead) => new(at.X + ahead * Math.Cos(facing) - across * Math.Sin(facing), at.Y + ahead * Math.Sin(facing) + across * Math.Cos(facing));
-    static bool Overlaps(Point at, double facing, Croft q)
-    {
-        for (int turn = 0; turn < 2; turn++)
-        {
-            var (a, fa, b, fb) = turn == 0 ? (at, facing, q.At, q.Facing) : (q.At, q.Facing, at, facing);
-            double u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
-            for (int k = 0; k < 4; k++)
-            {
-                var c = Corner(b, fb, (k % 2 - 0.5) * Croft.Wide, (k / 2 - 0.5) * Croft.Deep); double dx = c.X - a.X, dy = c.Y - a.Y, v = dx * Math.Cos(fa) + dy * Math.Sin(fa), u = dy * Math.Cos(fa) - dx * Math.Sin(fa);
-                u0 = Math.Min(u0, u); u1 = Math.Max(u1, u); v0 = Math.Min(v0, v); v1 = Math.Max(v1, v);
-            }
-            if (u0 > Croft.Wide / 2 || u1 < -Croft.Wide / 2 || v0 > Croft.Deep / 2 || v1 < -Croft.Deep / 2) return false;
-        }
-        return true;
-    }
-    void GiveUp(Croft x) { Fields.Remove(x); if (x.Family >= 0) Families[x.Family].Fields.Remove(x); if (_fieldsBy.TryGetValue(Acre(x.At), out var list)) list.Remove(x); }
+    double YieldOf(Croft x) => Croft.Yields * x.Size * x.Soil * x.Care * Math.Clamp(Weather + 0.25 * (Own((int)(x.At.X / 1500), (int)(x.At.Y / 1500), Year) - 0.5), 0.4, 1.4);
 
     // ---- a roof ----
 
@@ -301,9 +241,6 @@ public sealed partial class Realm
     void TakeGround(Pitch pitch, Settlement s)
     {
         s.Streets.Settle(pitch);
-        foreach (var x in FieldsNear(pitch.Middle).Where(x => Map.Distance(x.At, pitch.Middle) < pitch.Reach + 16).ToList())
-        {
-            long pay = Math.Min(s.Treasury, 600); s.Treasury -= pay; if (x.Family >= 0) Families[x.Family].Coins += pay; GiveUp(x);
-        }
+        MakeWay(s, pitch.Middle, pitch.Reach + 3);
     }
 }
