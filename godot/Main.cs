@@ -26,7 +26,8 @@ public partial class Main : Node3D
     Action? _afterSkip;
     double _hourPart, _time;
     int _speed = 1, _follow = -1;
-    bool _paused, _shots;
+    /// <summary>Set while the game is driving itself for screenshots or for its own test, when the mouse is left out of it.</summary>
+    bool _paused, _shots, _testing;
 
     Rig _rig = null!;
     Scenery _scenery = null!;
@@ -34,8 +35,13 @@ public partial class Main : Node3D
     Crowd _crowd = null!;
     Hud _hud = null!;
     Player _player = null!;
+    Built _built = null!;
     /// <summary>True while the player is on foot in the town; false while they look down on it from above.</summary>
     bool _walking;
+    /// <summary>True while the player on foot has a building piece in hand.</summary>
+    bool _building;
+    /// <summary>True in an ordinary game: what is built by hand is written down and is there again next time.</summary>
+    bool _keeps;
     /// <summary>Where a newcomer first stands: on the market square, clear of the stalls.</summary>
     static readonly Point Arrival = new(14, -26);
     readonly List<WorldEvent> _news = new();
@@ -62,19 +68,23 @@ public partial class Main : Node3D
         AddChild(_rig = new Rig { Name = "Rig" });
         AddChild(_scenery = new Scenery { Name = "Scenery" });
         AddChild(_houses = new Houses { Name = "Houses" });
+        AddChild(_built = new Built { Name = "Built" });
         AddChild(_crowd = new Crowd { Name = "Crowd" });
         AddChild(_player = new Player { Name = "Player", Position = V(Arrival) });
         AddChild(_hud = new Hud { Name = "Hud" });
         _hud.Command = Do;
+        _hud.SetParts(_built.Parts);
+        _keeps = shots == null && !selftest;
+        if (_keeps) _built.Load();
         _rig.Moved = () => { if (_follow >= 0) Follow(-1); };
         _rig.Jump(V(Map.Market), 190, 0.5f, false);
 
         _maker.Skip(6);     // open at first light
         Take(_maker.Next());
-        _hud.SetButtons(_speed, _paused, _rig.Tactical, _walking);
+        _hud.SetButtons(_speed, _paused, _rig.Tactical, _walking, _building);
         if (shots != null) { _shots = true; RunShots(shots, only); }
         else Queue();
-        if (selftest) SelfTest();
+        if (selftest) { _testing = true; SelfTest(); }
     }
 
     void Queue() => _next = Task.Run(() =>
@@ -167,6 +177,11 @@ public partial class Main : Node3D
             _player.Step((float)delta, Wish(), Input.IsKeyPressed(Key.Shift));
             _rig.Goal = _player.Shown + new Vector3(0, 1.1f, 0);
             _houses.SetPlayer(_player.Feet);
+            if (_building && !_shots && !_testing)
+            {
+                var mouse = GetViewport().GetMousePosition();
+                _built.Point(_rig.Cam.ProjectRayOrigin(mouse), _rig.Cam.ProjectRayNormal(mouse), _player.Feet);
+            }
         }
         else if (_follow >= 0 && _crowd.FollowAt is { } at) _rig.Goal = new Vector3(at.X, 0, at.Z);
         float hour = _frame.Hour + (float)_hourPart;
@@ -174,6 +189,7 @@ public partial class Main : Node3D
         _scenery.SetTime(_rig.Day);
         _houses.SetTime(hour % 24, _rig.Day);
         _houses.Look(_rig.Cam, (float)delta);
+        _built.Look(_walking ? _player.Feet : null, (float)delta);
         _hud.SetClock(_frame, _hourPart);
     }
 
@@ -205,11 +221,31 @@ public partial class Main : Node3D
         }
         else
         {
+            Build(false);
             _player.Goal = null;
             _houses.SetPlayer(null);
             _rig.Fly(new Vector3(_player.Feet.X, 0, _player.Feet.Z), Mathf.Max(_rig.GoalDist, 150));
         }
+        ShowModes();
     }
+
+    void ShowModes()
+    {
+        _hud.SetButtons(_speed, _paused, _rig.Tactical, _walking, _building);
+        _hud.SetBuild(_building, _built.Part, _built.Floor);
+    }
+
+    /// <summary>Takes a building piece in hand, or puts it away. Building is done on foot.</summary>
+    void Build(bool on)
+    {
+        if (on == _building) return;
+        if (on) { Walk(true); _player.Goal = null; }
+        _building = _built.Building = on;
+        ShowModes();
+    }
+
+    /// <summary>Writes down what stands, after a piece has gone up or come down.</summary>
+    void Keep() { if (_keeps) _built.Save(); }
 
     /// <summary>Puts the player somewhere at once, with the houses round about already solid.</summary>
     void Place(Vector3 feet, float? distance = null, float? yaw = null)
@@ -226,7 +262,7 @@ public partial class Main : Node3D
         GD.PrintErr(error?.ToString());
         _broken = true; _paused = true; _next = null;
         _hud.Flash(Stopped);
-        _hud.SetButtons(_speed, _paused, _rig.Tactical, _walking);
+        _hud.SetButtons(_speed, _paused, _rig.Tactical, _walking, _building);
     }
     bool _broken;
     const string Stopped = "The simulation hit an error and has stopped. See the log.";
@@ -264,10 +300,18 @@ public partial class Main : Node3D
             case "attack":
                 Walk(false);
                 StartSkip(24 * 400, w => w.Bands.Any(b => b.State == BandState.Marching && b.Goal != BandGoal.HoldBridge && b.HoursLeft <= 3),
-                    () => { if (_speed > 2) _speed = 2; _paused = false; FindBand(); _hud.SetButtons(_speed, _paused, _rig.Tactical, _walking); });
+                    () => { if (_speed > 2) _speed = 2; _paused = false; FindBand(); _hud.SetButtons(_speed, _paused, _rig.Tactical, _walking, _building); });
+                break;
+            case "build": Build(!_building); break;
+            case "turn": _built.Turns++; break;
+            case "floor+": _built.Floor = Math.Min(Lots.TopFloor, _built.Floor + 1); break;
+            case "floor-": _built.Floor = Math.Max(0, _built.Floor - 1); break;
+            case "undo": if (_built.Undo()) Keep(); else _hud.Flash("Nothing of yours is left to take back."); break;
+            default:
+                if (what.StartsWith("part:")) { _built.Part = _built.Parts.Find(p => p.Piece == what[5..]) ?? _built.Part; _built.Turns = 0; }
                 break;
         }
-        _hud.SetButtons(_speed, _paused, _rig.Tactical, _walking);
+        ShowModes();
     }
 
     void FindBand()
@@ -285,8 +329,16 @@ public partial class Main : Node3D
         {
             if (click.ButtonIndex == MouseButton.WheelUp) _rig.Zoom(1 / 1.12f);
             else if (click.ButtonIndex == MouseButton.WheelDown) _rig.Zoom(1.12f);
-            else if (click.ButtonIndex == MouseButton.Left) { if (!Pick(click.Position) && _walking) WalkTo(click.Position); }
-            else if (click.ButtonIndex == MouseButton.Right) { Follow(-1); _player.Goal = null; }
+            else if (click.ButtonIndex == MouseButton.Left)
+            {
+                if (_building) { if (_built.Put()) Keep(); else if (_built.Problem is { } why) _hud.Flash(why); }
+                else if (!Pick(click.Position) && _walking) WalkTo(click.Position);
+            }
+            else if (click.ButtonIndex == MouseButton.Right)
+            {
+                if (_building) { if (_built.TakeDown(_player.Feet)) Keep(); }
+                else { Follow(-1); _player.Goal = null; }
+            }
         }
         else if (e is InputEventMouseMotion drag && (drag.ButtonMask & MouseButtonMask.Middle) != 0)
         {
@@ -308,12 +360,15 @@ public partial class Main : Node3D
                 case Key.Key4: Do("speed3"); break;
                 case Key.T: Do("tactical"); break;
                 case Key.N: Do("attack"); break;
-                case Key.B: Do("band"); break;
+                case Key.B: Do(_walking ? "build" : "band"); break;
                 case Key.H: Do("town"); break;
                 case Key.C: Do("camp"); break;
-                case Key.R: Do("someone"); break;
+                case Key.R: Do(_building ? "turn" : "someone"); break;
                 case Key.Tab: Do("walk"); break;
-                case Key.Escape: Do("unfollow"); break;
+                case Key.Escape: Do(_building ? "build" : "unfollow"); break;
+                case Key.Pageup: Do("floor+"); break;
+                case Key.Pagedown: Do("floor-"); break;
+                case Key.Z: if (key.CtrlPressed && _building) Do("undo"); break;
                 case Key.F11: var window = GetWindow(); window.Mode = window.Mode == Window.ModeEnum.Fullscreen ? Window.ModeEnum.Windowed : Window.ModeEnum.Fullscreen; break;
             }
         }
@@ -401,6 +456,41 @@ public partial class Main : Node3D
                 Check(down && _houses.Inside < 0 && _player.Feet.Y < 0.1f, "and down again and out into the street");
             }
             else Check(false, "there is a small house to visit");
+            // Building by hand: a hut goes up piece by piece on open ground, and is then walked through like any house.
+            var open = OpenGround();
+            var (up, refused) = Hut(open.X, open.Z);
+            Check(up > 60 && refused == 0, $"a hut goes up by hand on open ground: {up} pieces, {refused} refused");
+            var taken = V(TownPlan.Plots[TownPlan.InnPlots + 3].At);
+            Check(!_built.PutAt("floor_plank", taken.X, taken.Z) && !_built.PutAt("floor_plank", open.X - 1, open.Z - 1), "nothing can be built on a house of the town, or where a piece already is");
+            Place(new Vector3(open.X - 1, 0, open.Z + 6)); await Wait(0.5);
+            var lot = _built.Lots.All[^1];
+            Vector3 In(float x, float y, float z) => _built.Real(lot, new Vector3(open.X + x - lot.X, y, open.Z + z - lot.Z));
+            Check(_built.SolidCount == 1, "what is built by hand can be touched");
+            bool blocked = !await WalkTo(In(1, 0, 1), 3, true);
+            Check(blocked, "its walls stop the player");
+            Place(new Vector3(open.X - 1, 0, open.Z + 6)); await Wait(0.3);
+            bool entered = await WalkTo(In(-1, 0, 3.2f) with { Y = 0 }) && await WalkTo(In(-1, 0, 1.4f));
+            Check(entered && Mathf.Abs(_player.Feet.Y - Houses.Footing) < 0.1f, $"the player walks in through its door: feet {_player.Feet.Y:0.00} m up");
+            bool upstairs = await WalkTo(In(0.9f, 0, -0.5f)) && await WalkTo(In(-1.41f, 3, -0.5f), 12) && await WalkTo(In(-1, 3, 1));
+            await Wait(0.3);
+            Check(upstairs && Mathf.Abs(_player.Feet.Y - In(-1, 3, 1).Y) < 0.4f, $"and up its stairs: feet {_player.Feet.Y:0.00} m up, upper floor {In(-1, 3, 1).Y:0.00}");
+            Do("build");
+            _built.Part = _built.Parts.Find(p => p.Piece == "bed"); _built.Floor = 1;
+            var spot = In(1.25f, 3, -0.8f);
+            _built.Point(spot + new Vector3(0, 8, 0), Vector3.Down, _player.Feet);
+            await Wait(0.2);
+            int standing = _built.Lots.Count;
+            Check(_building && _built.Aimed != null && _built.Put() && _built.Lots.Count == standing + 1, "in build mode a bed is put down upstairs");
+            _built.Part = _built.Parts.Find(p => p.Piece == "barrel");
+            _built.Point(_player.Feet + new Vector3(0.1f, 8, 0.1f), Vector3.Down, _player.Feet);
+            Check(_built.Problem is { } why && why.Contains("standing") && !_built.Put(), $"nothing can be put down where the builder stands: {_built.Problem}");
+            _built.Point(spot + new Vector3(0, 8, 0), Vector3.Down, _player.Feet);
+            Check(_built.TakeDown(_player.Feet) && _built.Undo() && _built.Lots.Count == standing - 1, "pieces come down again, by hand and by taking back the last");
+            var again = Lots.Load(_built.Lots.Save());
+            Check(again.Count == _built.Lots.Count, "what is built can be written down and read back");
+            Do("build");
+            Check(!_building, "the piece in hand is put away");
+
             Do("walk");
             await Wait(0.2);
             Check(!_walking && _houses.SolidCount == 0, "back above the town, the houses are let go");
@@ -430,6 +520,50 @@ public partial class Main : Node3D
         catch (Exception e) { problems.Add(e.ToString()); GD.PrintErr(e.ToString()); }
         GD.Print(problems.Count == 0 ? "selftest passed" : $"selftest failed: {problems.Count} problems");
         GetTree().Quit(problems.Count == 0 ? 0 : 1);
+    }
+
+    /// <summary>Open ground at the edge of town: an empty plot well past the ones the town will build on next. On the building grid.</summary>
+    Vector3 OpenGround()
+    {
+        var at = V(TownPlan.Plots[(_houses.PlotsInUse + Built.PlotsKeptFree + 60) % TownPlan.Plots.Length].At);
+        return new Vector3(Mathf.Round(at.X / 2) * 2, 0, Mathf.Round(at.Z / 2) * 2);
+    }
+
+    /// <summary>
+    /// Puts up a small two-storey hut the way a builder would, one piece at a time: stone below, timber above,
+    /// a door to the south, stairs in the back corner and a slate roof. For the self-test and the screenshots.
+    /// </summary>
+    /// <returns>How many pieces went up and how many were refused.</returns>
+    (int Up, int Refused) Hut(float x, float z)
+    {
+        int up = 0, refused = 0;
+        void Put(string piece, float px, float pz, int floor = 0, int turns = 0) { if (_built.PutAt(piece, x + px, z + pz, floor, turns)) up++; else { refused++; GD.Print($"hut: {piece} at {px}, {pz} on floor {floor} was refused"); } }
+        var sides = new[] { (-1f, 2.2f), (1f, 2.2f), (-1f, -2.2f), (1f, -2.2f), (2.2f, -1f), (2.2f, 1f), (-2.2f, -1f), (-2.2f, 1f) };     // each wall, pointed at from just outside
+        for (int floor = 0; floor < 2; floor++)
+        {
+            foreach (float cx in new[] { -1f, 1f })
+                foreach (float cz in new[] { -1f, 1f })
+                    if (floor == 0 || cx > 0 || cz > 0) Put("floor_plank", cx, cz, floor);       // the stairs come up through the back corner
+            foreach (float px in new[] { -2f, 0, 2 })
+                foreach (float pz in new[] { -2f, 0, 2 })
+                    if (px != 0 || pz != 0) Put("post_oak", px, pz, floor);
+            string wall = floor == 0 ? "wall_stone" : "wall_timber";
+            for (int i = 0; i < sides.Length; i++)
+            {
+                string kind = i == 0 && floor == 0 ? "_door" : i is 1 or 5 || (i == 0 && floor == 1) || (i == 3 && floor == 1) ? "_window" : "";
+                Put(wall + kind, sides[i].Item1, sides[i].Item2, floor);
+                Put("beam_oak", sides[i].Item1, sides[i].Item2, floor);
+            }
+        }
+        Put("stairs_plank_steep", -0.5f, -0.5f, 0, 1);
+        Put("roof_slate_slope_end_l", -1, 1, 2); Put("roof_slate_slope_end_r", 1, 1, 2);
+        Put("roof_slate_slope_end_r", -1, -1, 2, 2); Put("roof_slate_slope_end_l", 1, -1, 2, 2);
+        Put("roof_ridge", -1, 0.1f, 2); Put("roof_ridge", 1, 0.1f, 2);
+        foreach (float gx in new[] { -2.1f, 2.1f }) { Put("gable_timber", gx, 1, 2); Put("gable_timber", gx, -1, 2); }
+        Put("chimney_stone", 1, -1, 2);
+        Put("barrel", 1.5f, 1.5f); Put("sack", 1.5f, 0.8f); Put("crate", 1.45f, -1.5f);
+        Put("table", 0.9f, 1.1f, 1, 2); Put("bench", 0.9f, 0.4f, 1);
+        return (up, refused);
     }
 
     // ---- screenshots for checking the look ----
@@ -529,7 +663,28 @@ public partial class Main : Node3D
                 }
                 Walk(false);
             }
-
+            if (only is null or "build")
+            {
+                Jump(w => w.Hour == 15);
+                await Frames(2);
+                Walk(true);
+                var open = OpenGround();
+                Hut(open.X, open.Z);
+                // A second one is under way next door: a floor, a few walls, and the next wall in the builder's hand.
+                float nx = open.X + 8;
+                foreach (float cx in new[] { -1f, 1f }) foreach (float cz in new[] { -1f, 1f }) _built.PutAt("floor_plank", nx + cx, open.Z + cz);
+                foreach (float px in new[] { -2f, 0, 2 }) foreach (float pz in new[] { -2f, 0, 2 }) if (px != 0 || pz != 0) _built.PutAt("post_oak", nx + px, open.Z + pz);
+                _built.PutAt("wall_timber", nx - 1, open.Z - 2.2f); _built.PutAt("wall_timber_window", nx + 1, open.Z - 2.2f); _built.PutAt("wall_timber", nx + 2.2f, open.Z - 1);
+                Place(new Vector3(open.X + 4, 0, open.Z + 4.5f), 44, 0.5f); await Snap("28-a-hut-built-by-hand", 0.5);
+                _built.Part = _built.Parts.Find(p => p.Piece == "wall_timber_door");
+                Build(true);
+                _built.Point(new Vector3(nx + 2.2f, 8, open.Z + 1), Vector3.Down, _player.Feet);
+                Place(new Vector3(nx + 1, 0, open.Z + 5.5f), 24, 0.75f); await Snap("29-the-next-piece-in-hand", 0.5);
+                Build(false);
+                var lot = _built.Lots.All[0];
+                Place(_built.Real(lot, new Vector3(open.X + 0.6f - lot.X, 0.05f, open.Z + 0.9f - lot.Z)), 17, 0.6f); await Snap("30-indoors-in-your-own-hut", 0.5);
+                Walk(false);
+            }
         }
         catch (Exception e) { failed++; GD.PrintErr(e.ToString()); }
         GetTree().Quit(failed == 0 ? 0 : 1);

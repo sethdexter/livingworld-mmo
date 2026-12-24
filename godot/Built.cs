@@ -1,0 +1,312 @@
+using Godot;
+using LivingWorld.Sim;
+using System;
+using System.Collections.Generic;
+namespace LivingWorld.View;
+
+/// <summary>
+/// Everything put up by hand: walls, floors, stairs, roofs and furniture, piece by piece on the grid. It is drawn
+/// with the same kit pieces and the same crooked bend as the town's houses, it is solid in the same way, and it is
+/// still there the next time the game is opened. The rules of what goes where are in the simulation library.
+/// </summary>
+public partial class Built : Node3D
+{
+    /// <summary>How far from their own feet someone can put a piece up or take one down, in metres.</summary>
+    public const float ArmsReach = 14;
+    /// <summary>
+    /// Nothing is built this near the middle of a plot the town has a house on, or will build on soon. The town
+    /// fills its plots in order, and this many beyond the last house are kept free for it.
+    /// </summary>
+    const float PlotClearance = 7.5f;
+    public const int PlotsKeptFree = 150;
+    /// <summary>
+    /// A lot bends as a building this wide would, however much of it is built, so pieces do not shift as it grows.
+    /// It is told it has eight storeys, which keeps the sag of a ridge away from anything a builder can reach.
+    /// </summary>
+    const float BendHalfWidth = 10, BendSize = BendHalfWidth + 32 * 8, BendEaves = 8 * Kit.Storey;
+    /// <summary>The windows of hand-built houses light up with the town's: when this share of homes has a light on.</summary>
+    const float LightsAt = 0.45f;
+    const string SavedIn = "user://built.json";
+    static readonly Color Fits = new(0.95f, 0.86f, 0.62f, 0.3f), Refused = new(0.95f, 0.22f, 0.14f, 0.5f);
+
+    public Lots Lots { get; private set; } = new();
+    /// <summary>The pieces a builder can choose: those of the simulation's list that the art kit has.</summary>
+    public readonly List<BuildPart> Parts = new();
+
+    Kit _kit = null!;
+    Houses _houses = null!;
+    KitBatch[] _batches = Array.Empty<KitBatch>();
+    int _doorLeaf = -1;
+
+    /// <summary>What is kept for each lot between frames: its walls to bump into, and how high it is drawn just now.</summary>
+    sealed class Shown
+    {
+        public Node3D? Body;
+        public int SolidVersion = -1;
+        public float Cut = Kit.AllBuilt, CutGoal = Kit.AllBuilt;
+    }
+    readonly Dictionary<Lot, Shown> _shown = new();
+    readonly List<Lot> _gone = new();
+    int _drawn = -1;
+
+    MultiMesh _ghost = null!;
+    MultiMeshInstance3D _ghostAt = null!;
+    readonly float[] _ghostBuffer = new float[20];
+    int _ghostPiece = -1;
+
+    // ---- the builder's hand ----
+
+    /// <summary>The piece in the builder's hand.</summary>
+    public BuildPart? Part;
+    /// <summary>The floor being built on, from 0 for the ground.</summary>
+    public int Floor;
+    /// <summary>How many times the piece in hand has been turned.</summary>
+    public int Turns;
+    /// <summary>True while the builder is choosing where a piece goes.</summary>
+    public bool Building;
+    /// <summary>Where the piece in hand would go, and why it cannot, if it cannot.</summary>
+    public Aim? Aimed { get; private set; }
+    public string? Problem { get; private set; }
+    Vector3 _pointed;
+
+    public override void _Ready()
+    {
+        _houses = GetParent().GetNode<Houses>("Houses");
+        _kit = _houses.Kit;
+        foreach (var part in Lots.Parts) if (_kit.Has(part.Piece)) Parts.Add(part);
+        if (Parts.Count > 0) Part = Parts[0];
+        _batches = new KitBatch[_kit.Pieces.Count];
+        if (_kit.Has("door_plank")) _doorLeaf = _kit.PieceId("door_plank");
+
+        _ghost = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, InstanceCount = 1, VisibleInstanceCount = 0 };
+        _ghostAt = new MultiMeshInstance3D { Multimesh = _ghost, MaterialOverride = _kit.Ghost, ExtraCullMargin = 4, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        AddChild(_ghostAt);
+    }
+
+    static Transform3D Stand(int x, int z) => new(Basis.Identity, new Vector3(x, Houses.Footing, z));
+    static Wonk Bend(int seed) => new(seed, BendHalfWidth, BendEaves);
+
+    /// <summary>The height of a floor above the ground, where pieces on it stand.</summary>
+    public static float HeightOf(int floor) => Houses.Footing + floor * Kit.Storey;
+
+    /// <summary>
+    /// Points the builder's hand along a line from the eye, such as the one under the mouse, and works out where
+    /// the piece in hand would go. Call every frame while building.
+    /// </summary>
+    public void Point(Vector3 from, Vector3 way, Vector3 feet)
+    {
+        if (Part is not { } part || way.Y > -0.001f) { Aimed = null; Problem = null; return; }
+        _pointed = from + way * ((HeightOf(Floor) - from.Y) / way.Y);
+        var aim = Lots.AimAt(part, _pointed.X, _pointed.Z, Floor, Turns);
+        Aimed = aim;
+        Problem = Why(aim, feet);
+    }
+
+    /// <summary>Why a piece cannot go where it is aimed, or null if it can.</summary>
+    /// <param name="feet">Where the builder stands, or null for a check that leaves the builder out of it.</param>
+    string? Why(in Aim aim, Vector3? feet)
+    {
+        if (Lots.Refusal(aim) is { } refusal) return refusal;
+        if (TownPlan.OnPlot(new Point(aim.X, -aim.Z), PlotClearance, _houses.PlotsInUse + PlotsKeptFree)) return "The town has that plot marked out for a house.";
+        if (feet is not { } at) return null;
+        float dx = aim.X - at.X, dz = aim.Z - at.Z;
+        if (dx * dx + dz * dz > ArmsReach * ArmsReach) return "Too far away. Walk closer.";
+        // A wall put up through the builder would leave them stuck in it.
+        var piece = _kit.Pieces[_kit.PieceId(aim.Part.Piece)];
+        if (piece.Solid && !piece.Steps)
+        {
+            var local = new Basis(Vector3.Up, Mathf.DegToRad(aim.Turn)).Inverse() * new Vector3(-dx, 0, -dz);
+            float bottom = Houses.Footing + aim.Y + piece.Box.Position.Y, top = Houses.Footing + aim.Y + piece.Box.End.Y;
+            const float Room = 0.5f;
+            if (local.X > piece.Box.Position.X - Room && local.X < piece.Box.End.X + Room && local.Z > piece.Box.Position.Z - Room && local.Z < piece.Box.End.Z + Room
+                && top > at.Y + 0.3f && bottom < at.Y + 1.4f) return "You are standing in the way.";
+        }
+        return null;
+    }
+
+    /// <summary>Puts the piece in hand up where it is aimed. False, with <see cref="Problem"/> saying why, if it cannot go there.</summary>
+    public bool Put()
+    {
+        if (Aimed is not { } aim || Problem != null) return false;
+        if (!Lots.Put(aim)) return false;
+        Problem = "Something stands there already.";       // until the hand moves on
+        return true;
+    }
+
+    /// <summary>Puts a piece up at a spot without anyone standing by: for the self-test and the screenshots.</summary>
+    public bool PutAt(string piece, float x, float z, int floor = 0, int turns = 0)
+    {
+        if (Lots.PartOf(piece) is not { } part || !_kit.Has(piece)) return false;
+        var aim = Lots.AimAt(part, x, z, floor, turns);
+        return Why(aim, null) == null && Lots.Put(aim);
+    }
+
+    /// <summary>Takes down the piece nearest to where the hand points, on the floor being built on.</summary>
+    public bool TakeDown(Vector3 feet)
+    {
+        if (Lots.Near(_pointed.X, _pointed.Z, Floor) is not { } found) return false;
+        float dx = found.Lot.X + found.Piece.X - feet.X, dz = found.Lot.Z + found.Piece.Z - feet.Z;
+        if (dx * dx + dz * dz > ArmsReach * ArmsReach) return false;
+        return Lots.Take(found.Lot, found.Piece);
+    }
+
+    public bool Undo() => Lots.Undo();
+
+    // ---- keeping ----
+
+    /// <summary>Reads back what was built on earlier visits. A file that cannot be read is left alone and nothing is loaded.</summary>
+    public void Load()
+    {
+        if (!FileAccess.FileExists(SavedIn)) return;
+        try { Lots = Lots.Load(FileAccess.GetFileAsString(SavedIn)); }
+        catch (Exception e) { GD.PrintErr($"What was built before could not be read back: {e.Message}"); }
+        _drawn = -1;
+    }
+
+    public void Save()
+    {
+        using var file = FileAccess.Open(SavedIn, FileAccess.ModeFlags.Write);
+        if (file == null) { GD.PrintErr($"What was built could not be saved: {FileAccess.GetOpenError()}"); return; }
+        file.StoreString(Lots.Save());
+    }
+
+    // ---- drawing and touching ----
+
+    public int SolidCount { get; private set; }
+
+    /// <summary>Call every frame. Draws what has changed, makes new pieces solid, and lowers whatever hides the builder's work.</summary>
+    /// <param name="feet">Where the player stands, or null when nobody walks the town.</param>
+    public void Look(Vector3? feet, float delta)
+    {
+        bool redraw = Lots.Version != _drawn;
+        // Lots that are gone take their walls with them.
+        _gone.Clear();
+        foreach (var lot in _shown.Keys) if (!Lots.All.Contains(lot)) _gone.Add(lot);
+        foreach (var lot in _gone)
+        {
+            if (_shown[lot].Body is { } body) { RemoveChild(body); body.QueueFree(); }
+            _shown.Remove(lot);
+        }
+        int solid = 0;
+        foreach (var lot in Lots.All)
+        {
+            if (!_shown.TryGetValue(lot, out var shown)) _shown[lot] = shown = new Shown();
+            if (shown.SolidVersion != lot.Version)
+            {
+                if (shown.Body is { } old) { RemoveChild(old); old.QueueFree(); }
+                shown.Body = Solid(lot);
+                shown.SolidVersion = lot.Version;
+            }
+            if (shown.Body != null) solid++;
+            redraw |= Cutaway(lot, shown, feet, delta);
+        }
+        SolidCount = solid;
+        if (redraw) Draw();
+        ShowGhost();
+    }
+
+    /// <summary>
+    /// Works out how high a lot is drawn. While building, everything above the floor in hand is left off so the
+    /// builder can see the work; otherwise a lot is cut open only round a player who is under its roof. True while the cut moves.
+    /// </summary>
+    bool Cutaway(Lot lot, Shown shown, Vector3? feet, float delta)
+    {
+        float top = 0;
+        foreach (var p in lot.Pieces) top = Mathf.Max(top, p.Y);
+        top += 2 * Kit.Storey;      // clear of the tallest piece
+        float goal = Kit.AllBuilt;
+        if (feet is { } at && Mathf.Abs(at.X - lot.X) < Lot.Reach + 30 && Mathf.Abs(at.Z - lot.Z) < Lot.Reach + 30)
+        {
+            if (Building)
+            {
+                foreach (var p in lot.Pieces) if (Lots.FloorOf(p) > Floor) { goal = (Floor + 1) * Kit.Storey + 0.25f; break; }
+            }
+            else
+            {
+                float x = at.X - lot.X, y = at.Y - Houses.Footing, z = at.Z - lot.Z;
+                int storey = Math.Max(0, Mathf.FloorToInt((y + 0.8f) / Kit.Storey));
+                foreach (var p in lot.Pieces)
+                    if (p.Y >= (storey + 1) * Kit.Storey - 0.2f && Mathf.Abs(p.X - x) < 1.3f && Mathf.Abs(p.Z - z) < 1.3f && Lots.PartOf(p.Piece)?.Role is Role.Floor or Role.Roof)
+                    { goal = storey * Kit.Storey + Houses.CutAbove; break; }
+            }
+        }
+        shown.CutGoal = goal;
+        if (shown.Cut == goal) return false;
+        if (shown.Cut >= Kit.AllBuilt) shown.Cut = top;        // the cut comes down from just above the roof
+        float aim = goal >= Kit.AllBuilt ? top : goal;
+        shown.Cut = Mathf.MoveToward(shown.Cut, aim, delta * Mathf.Max(6, Mathf.Abs(aim - shown.Cut) * 9));
+        if (goal >= Kit.AllBuilt && shown.Cut >= top) shown.Cut = Kit.AllBuilt;
+        return true;
+    }
+
+    void Draw()
+    {
+        _drawn = Lots.Version;
+        foreach (var batch in _batches) batch?.Clear();
+        foreach (var lot in Lots.All)
+        {
+            var xf = Stand(lot.X, lot.Z);
+            float seed = lot.Seed, cut = _shown.TryGetValue(lot, out var shown) ? shown.Cut : Kit.AllBuilt;
+            foreach (var p in lot.Pieces)
+            {
+                float turn = Mathf.DegToRad(p.Turn);
+                var at = new Vector3(p.X, p.Y, p.Z);
+                Batch(_kit.PieceId(p.Piece)).Put(xf, seed, BendSize, cut, LightsAt, at, turn);
+                if (LeafOf(p, at, turn) is { } leaf) Batch(_doorLeaf).Put(xf, seed, BendSize, cut, LightsAt, leaf.At, leaf.Turn);
+            }
+        }
+        foreach (var batch in _batches) batch?.Upload();
+    }
+
+    KitBatch Batch(int piece) => _batches[piece] ??= new KitBatch(this, _kit.Pieces[piece].Mesh);
+
+    /// <summary>A wall with a doorway gets its door, hung on the left of the opening and standing a little open.</summary>
+    (Vector3 At, float Turn)? LeafOf(in Laid p, Vector3 at, float turn)
+    {
+        if (_doorLeaf < 0 || !p.Piece.StartsWith("wall_") || !p.Piece.EndsWith("_door")) return null;
+        return (at + new Basis(Vector3.Up, turn) * new Vector3(-0.5f, 0, 0), turn - Mathf.DegToRad(35));
+    }
+
+    /// <summary>Walls, floors and furniture to bump into and stairs to climb, bent as the lot is drawn.</summary>
+    Node3D? Solid(Lot lot)
+    {
+        var wonk = Bend(lot.Seed);
+        var xf = Stand(lot.X, lot.Z);
+        List<Vector3> walls = new(), steps = new();
+        foreach (var p in lot.Pieces)
+        {
+            var piece = _kit.Pieces[_kit.PieceId(p.Piece)];
+            if (!piece.Solid) continue;
+            Kit.Corners(piece.Steps ? steps : walls, piece, new Vector3(p.X, p.Y, p.Z), Mathf.DegToRad(p.Turn), wonk, xf);
+        }
+        if (walls.Count == 0 && steps.Count == 0) return null;
+        var body = Kit.Touchable(walls, steps);
+        AddChild(body);
+        return body;
+    }
+
+    /// <summary>Where a spot of a lot's straight plan really is in the world, once the lot has bent.</summary>
+    public Vector3 Real(Lot lot, Vector3 planned) => Stand(lot.X, lot.Z) * Kit.Bent(Bend(lot.Seed), planned);
+
+    void ShowGhost()
+    {
+        if (!Building || Aimed is not { } aim)
+        {
+            if (_ghost.VisibleInstanceCount != 0) _ghost.VisibleInstanceCount = 0;
+            return;
+        }
+        int piece = _kit.PieceId(aim.Part.Piece);
+        if (piece != _ghostPiece) { _ghost.Mesh = _kit.Pieces[piece].Mesh; _ghostPiece = piece; }
+        // The piece is shown in the lot it would join, or in the one it would start, so it leans as it will once built.
+        var (x, z) = aim.Lot is { } lot ? (lot.X, lot.Z) : Lot.MiddleFor(aim.X, aim.Z);
+        var b = _ghostBuffer;
+        b[0] = 1; b[1] = 0; b[2] = 0; b[3] = x;
+        b[4] = 0; b[5] = 1; b[6] = 0; b[7] = Houses.Footing;
+        b[8] = 0; b[9] = 0; b[10] = 1; b[11] = z;
+        b[12] = Lot.SeedAt(x, z); b[13] = BendSize; b[14] = Kit.AllBuilt; b[15] = 2;
+        b[16] = aim.X - x; b[17] = aim.Y; b[18] = aim.Z - z; b[19] = Mathf.DegToRad(aim.Turn);
+        _ghost.Buffer = b;
+        _ghost.VisibleInstanceCount = 1;
+        _kit.Ghost.SetShaderParameter("ghost", Problem == null ? Fits : Refused);
+    }
+}

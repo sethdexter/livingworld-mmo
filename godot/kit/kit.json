@@ -380,6 +380,46 @@
    "description": "Mason's bench with blocks being dressed",
    "triangles": 152
   },
+  "anvil": {
+   "file": "prop_anvil.gltf",
+   "description": "Anvil on a stump (smithing)",
+   "triangles": 74
+  },
+  "forge": {
+   "file": "prop_forge.gltf",
+   "description": "Stone forge; the coals use the glowing window material",
+   "triangles": 380
+  },
+  "loom": {
+   "file": "prop_loom.gltf",
+   "description": "Weaver's loom (textiles)",
+   "triangles": 220
+  },
+  "herb_rack": {
+   "file": "prop_herb_rack.gltf",
+   "description": "Drying rack with herbs (medical)",
+   "triangles": 236
+  },
+  "notice_board": {
+   "file": "prop_notice_board.gltf",
+   "description": "Notice board with pinned notices (information, communication)",
+   "triangles": 216
+  },
+  "market_scales": {
+   "file": "prop_market_scales.gltf",
+   "description": "Standing scales (trade)",
+   "triangles": 120
+  },
+  "wagon_covered": {
+   "file": "prop_wagon_covered.gltf",
+   "description": "Four-wheeled covered wagon, shafts towards +Z (transportation)",
+   "triangles": 928
+  },
+  "boat_rowing": {
+   "file": "prop_boat_rowing.gltf",
+   "description": "Rowing boat, about 4 m, bow towards +Z",
+   "triangles": 332
+  },
   "tool_axe": {
    "file": "prop_tool_axe.gltf",
    "description": "Axe; origin at the grip, handle along +Z",

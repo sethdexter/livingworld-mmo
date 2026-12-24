@@ -44,6 +44,23 @@ public static class TownPlan
         return plots.ToArray();
     }
 
+    /// <summary>
+    /// True if a spot is within so many metres of the middle of one of the town's building plots. The town builds
+    /// on its plots in order, so only the first so many are looked at: those built on, and those next in line.
+    /// </summary>
+    public static bool OnPlot(Point p, double within, int firstPlots)
+    {
+        if (Radius(p) > LastPlotRadius + within) return false;
+        int count = Math.Min(firstPlots, Plots.Length);
+        for (int i = 0; i < count; i++)
+        {
+            double dx = Plots[i].At.X - p.X, dy = Plots[i].At.Y - p.Y;
+            if (dx * dx + dy * dy < within * within) return true;
+        }
+        return false;
+    }
+    static readonly double LastPlotRadius = Plots.Max(plot => Radius(plot.At));
+
     static double StreetRadiusOf(int s) => FirstStreet + StreetGap * s;
     public static Point Polar(double r, double a) => new(r * Math.Cos(a), r * Math.Sin(a));
     public static double Radius(Point p) => Math.Sqrt(p.X * p.X + p.Y * p.Y);

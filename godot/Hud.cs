@@ -11,8 +11,10 @@ public partial class Hud : CanvasLayer
     public Action<string>? Command;
 
     RichTextLabel _top = null!, _news = null!, _facts = null!;
-    Label _name = null!, _line = null!, _wait = null!, _flash = null!, _help = null!;
-    PanelContainer _person = null!;
+    Label _name = null!, _line = null!, _wait = null!, _flash = null!, _help = null!, _floor = null!;
+    PanelContainer _person = null!, _build = null!;
+    readonly Dictionary<string, Control> _groups = new();
+    string _group = "";
     readonly Dictionary<string, Button> _buttons = new();
     double _flashLeft;
     string _lastTop = "";
@@ -69,8 +71,8 @@ public partial class Hud : CanvasLayer
         left.AddChild(Panel(status));
 
         var actions = new GridContainer { Columns = 3 };
-        foreach (var (id, text) in new[] { ("walk", "Walk the town"), ("someone", "Follow someone"), ("tactical", "Tactical view"), ("attack", "Skip to next attack"), ("band", "Find a warband"), ("town", "Town"), ("camp", "Troll camp") })
-            actions.AddChild(Make(id, text, id is "tactical" or "walk"));
+        foreach (var (id, text) in new[] { ("walk", "Walk the town"), ("build", "Build"), ("someone", "Follow someone"), ("tactical", "Tactical view"), ("attack", "Skip to next attack"), ("band", "Find a warband"), ("town", "Town"), ("camp", "Troll camp") })
+            actions.AddChild(Make(id, text, id is "tactical" or "walk" or "build"));
         left.AddChild(Panel(actions));
 
         // Bottom left: what people are saying.
@@ -98,6 +100,10 @@ public partial class Hud : CanvasLayer
         _person.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopRight, Control.LayoutPresetMode.Minsize, 14);
         _person.GrowHorizontal = Control.GrowDirection.Begin;
         _person.Visible = false;
+
+        // Right: what there is to build with. Filled in by SetParts once the kit is known.
+        _build = new PanelContainer { Visible = false };
+        root.AddChild(_build);
 
         _help = new Label { Text = HelpAbove, HorizontalAlignment = HorizontalAlignment.Right };
         _help.AddThemeColorOverride("font_color", Faint);
@@ -136,13 +142,81 @@ public partial class Hud : CanvasLayer
         return b;
     }
 
-    const string HelpAbove = "WASD or arrows move  ·  wheel zooms  ·  Q and E turn  ·  T tactical view  ·  click a person to follow them  ·  Space pauses  ·  1 to 4 set the pace  ·  Tab walk the town  ·  F11 full screen";
-    const string HelpOnFoot = "WASD or arrows walk  ·  Shift runs  ·  click the ground to walk there  ·  wheel zooms  ·  Q and E turn  ·  click a person to see who they are  ·  Tab back to the view from above";
+    static readonly string[] Floors = { "Ground floor", "First floor", "Second floor", "Third floor", "Fourth floor" };
 
-    public void SetButtons(int speed, bool paused, bool tactical, bool walking)
+    /// <summary>Fills the build panel: a row of groups, and under it the pieces of whichever group is open.</summary>
+    public void SetParts(IReadOnlyList<BuildPart> parts)
+    {
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", 8);
+        var title = new Label { Text = "Build" };
+        title.AddThemeFontSizeOverride("font_size", 22);
+        box.AddChild(title);
+
+        var floors = new HBoxContainer();
+        floors.AddChild(Make("floor-", "Down", false));
+        _floor = new Label { Text = Floors[0], CustomMinimumSize = new Vector2(118, 0), HorizontalAlignment = HorizontalAlignment.Center };
+        floors.AddChild(_floor);
+        floors.AddChild(Make("floor+", "Up", false));
+        box.AddChild(floors);
+
+        var tabs = new HBoxContainer();
+        box.AddChild(tabs);
+        foreach (var part in parts)
+        {
+            if (!_groups.TryGetValue(part.Group, out var grid))
+            {
+                _groups[part.Group] = grid = new GridContainer { Columns = 2, Visible = false };
+                string group = part.Group;
+                var tab = new Button { Text = group, FocusMode = Control.FocusModeEnum.None, ToggleMode = true };
+                tab.Pressed += () => OpenGroup(group);
+                _buttons["group:" + group] = tab;
+                tabs.AddChild(tab);
+            }
+            grid.AddChild(Make("part:" + part.Piece, part.Label, true));
+        }
+        foreach (var grid in _groups.Values) box.AddChild(grid);
+
+        var hand = new HBoxContainer();
+        hand.AddChild(Make("turn", "Turn it", false));
+        hand.AddChild(Make("undo", "Take back the last", false));
+        box.AddChild(hand);
+        _build.AddChild(box);
+        _build.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterRight, Control.LayoutPresetMode.Minsize, 14);
+        _build.GrowHorizontal = Control.GrowDirection.Begin;
+        _build.GrowVertical = Control.GrowDirection.Both;
+        if (parts.Count > 0) OpenGroup(parts[0].Group);
+    }
+
+    void OpenGroup(string group)
+    {
+        _group = group;
+        foreach (var (name, grid) in _groups)
+        {
+            grid.Visible = name == group;
+            _buttons["group:" + name].SetPressedNoSignal(name == group);
+        }
+    }
+
+    /// <summary>Shows or hides the build panel, and marks the piece in hand and the floor being built on.</summary>
+    public void SetBuild(bool building, BuildPart? inHand, int floor)
+    {
+        _build.Visible = building;
+        if (_floor != null) _floor.Text = Floors[Math.Clamp(floor, 0, Floors.Length - 1)];
+        foreach (var (id, button) in _buttons)
+            if (id.StartsWith("part:")) button.SetPressedNoSignal(inHand != null && id.AsSpan(5).SequenceEqual(inHand.Piece));
+        if (building && inHand != null && inHand.Group != _group) OpenGroup(inHand.Group);
+    }
+
+    const string HelpBuilding = "click puts the piece up  ·  right click takes one down  ·  R turns it  ·  PgUp and PgDn change the floor  ·  Ctrl+Z takes back the last piece  ·  WASD walks  ·  B stops building";
+    const string HelpAbove = "WASD or arrows move  ·  wheel zooms  ·  Q and E turn  ·  T tactical view  ·  click a person to follow them  ·  Space pauses  ·  1 to 4 set the pace  ·  Tab walk the town  ·  F11 full screen";
+    const string HelpOnFoot = "WASD or arrows walk  ·  Shift runs  ·  click the ground to walk there  ·  wheel zooms  ·  Q and E turn  ·  click a person to see who they are  ·  B build  ·  Tab back to the view from above";
+
+    public void SetButtons(int speed, bool paused, bool tactical, bool walking, bool building = false)
     {
         _buttons["walk"].SetPressedNoSignal(walking);
-        _help.Text = walking ? HelpOnFoot : HelpAbove;
+        _buttons["build"].SetPressedNoSignal(building);
+        _help.Text = building ? HelpBuilding : walking ? HelpOnFoot : HelpAbove;
         _buttons["pause"].SetPressedNoSignal(paused);
         for (int i = 0; i < 4; i++) _buttons["speed" + i].SetPressedNoSignal(!paused && speed == i);
         _buttons["tactical"].SetPressedNoSignal(tactical);

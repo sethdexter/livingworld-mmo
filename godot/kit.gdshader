@@ -11,6 +11,8 @@ uniform float lit_share = 0.5;      // how many homes have a light on at this ho
 uniform float glow = 1.6;
 uniform vec3 wash : source_color = vec3(1.0);
 uniform vec4 sight = vec4(0.0);     // the player's chest, and how wide a hole to open in whatever hides it from the camera
+uniform vec4 ghost = vec4(0.0);     // for a piece the builder has not put up yet: its colour, and how strongly it glows
+uniform float cap = 0.0;            // 1 for anything solid: where a wall is cut open, its inside shows as dark fill, not as a hollow shell
 
 varying float height;
 varying float built;
@@ -73,6 +75,8 @@ void vertex() {
 
 void fragment() {
 	if (height > built) discard;        // a house still going up, seen from far off, shows only as high as it has got
+	bool inside = cap > 0.5 && !FRONT_FACING;
+	if (inside && built > 900.0) discard;       // a whole building: nobody sees the inside of its walls
 	if (sight.w > 0.0 && !IN_SHADOW_PASS) {
 		vec3 you = (VIEW_MATRIX * vec4(sight.xyz, 1.0)).xyz;
 		if (VERTEX.z > you.z + 0.4) {       // nearer the camera than the player is
@@ -87,4 +91,18 @@ void fragment() {
 	ROUGHNESS = mix(rough, 0.35, glass);
 	SPECULAR = mix(0.3, 0.6, glass);
 	EMISSION = c * glow * on;
+	if (inside) {
+		ALBEDO = vec3(0.05, 0.043, 0.036);
+		ROUGHNESS = 1.0;
+		SPECULAR = 0.0;
+		EMISSION = vec3(0.0);
+	}
+	if (ghost.a > 0.0) {
+		// Every other dot is left out, so what stands behind shows through.
+		if (mod(floor(FRAGCOORD.x) + floor(FRAGCOORD.y), 2.0) < 1.0) discard;
+		ALBEDO = ghost.rgb * (0.55 + 0.45 * c);
+		EMISSION = ghost.rgb * ghost.a;
+		ROUGHNESS = 1.0;
+		SPECULAR = 0.0;
+	}
 }

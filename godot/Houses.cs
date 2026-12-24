@@ -18,56 +18,12 @@ public partial class Houses : Node3D
     const float ScreenMargin = 10;
     /// <summary>How far a house's floor stands above the ground it is built on.</summary>
     public const float Footing = 0.16f;
-    const int Stride = 20;      // 12 floats of transform, 4 for the building and 4 for the piece's place in it
     /// <summary>A house this near the player can be bumped into and walked through. Further off it is let go again.</summary>
     const float SolidWithin = 20, SolidUntil = 30;
     /// <summary>Indoors, the walls of the house you are in are drawn this high above your floor, so you can see the room.</summary>
-    const float CutAbove = 1.3f;
+    public const float CutAbove = 1.3f;
     /// <summary>How wide a hole, in metres, opens in whatever stands between the camera and the player.</summary>
     const float SightHole = 1.6f;
-
-    /// <summary>One mesh drawn many times, each time with its own building and place.</summary>
-    sealed class Batch
-    {
-        readonly MultiMesh _mm;
-        float[] _buffer = new float[64 * Stride];
-        int _count, _room;
-        bool _shown;
-
-        public Batch(Node parent, Mesh mesh)
-        {
-            _mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = mesh };
-            parent.AddChild(new MultiMeshInstance3D { Multimesh = _mm, ExtraCullMargin = 4 });
-        }
-
-        public void Clear() => _count = 0;
-
-        public void Put(in Transform3D xf, float seed, float size, float built, float lightsAt, Vector3 place = default, float turn = 0)
-        {
-            if ((_count + 1) * Stride > _buffer.Length) Array.Resize(ref _buffer, _buffer.Length * 2);
-            int k = _count++ * Stride;
-            var b = _buffer; var m = xf.Basis; var at = xf.Origin;
-            b[k] = m.X.X; b[k + 1] = m.Y.X; b[k + 2] = m.Z.X; b[k + 3] = at.X;
-            b[k + 4] = m.X.Y; b[k + 5] = m.Y.Y; b[k + 6] = m.Z.Y; b[k + 7] = at.Y;
-            b[k + 8] = m.X.Z; b[k + 9] = m.Y.Z; b[k + 10] = m.Z.Z; b[k + 11] = at.Z;
-            b[k + 12] = seed; b[k + 13] = size; b[k + 14] = built; b[k + 15] = lightsAt;
-            b[k + 16] = place.X; b[k + 17] = place.Y; b[k + 18] = place.Z; b[k + 19] = turn;
-        }
-
-        public void Upload()
-        {
-            if (_count == 0)
-            {
-                if (_shown) { _mm.VisibleInstanceCount = 0; _shown = false; }
-                return;
-            }
-            int room = _buffer.Length / Stride;
-            if (_room != room) _mm.InstanceCount = _room = room;
-            _mm.Buffer = _buffer;
-            _mm.VisibleInstanceCount = _count;
-            _shown = true;
-        }
-    }
 
     struct Home
     {
@@ -82,9 +38,11 @@ public partial class Houses : Node3D
     }
 
     Kit _kit = null!;
+    /// <summary>The building kit, for anything else that builds with it.</summary>
+    public Kit Kit => _kit;
     KitPlan _cottage = null!, _small = null!, _long = null!, _inn = null!, _shop = null!, _brick = null!;
-    readonly Dictionary<KitPlan, (Batch Far, Batch Whole)> _plans = new();
-    Batch[] _pieces = Array.Empty<Batch>();
+    readonly Dictionary<KitPlan, (KitBatch Far, KitBatch Whole)> _plans = new();
+    KitBatch[] _pieces = Array.Empty<KitBatch>();
     Home[] _homes = Array.Empty<Home>();
     int _count;
     byte[] _stages = Array.Empty<byte>(), _work = Array.Empty<byte>();
@@ -113,9 +71,9 @@ public partial class Houses : Node3D
         _kit = Kit.Load();
         _cottage = _kit.Plans["cottage"]; _small = _kit.Plans["house_small"]; _long = _kit.Plans["house_long"]; _inn = _kit.Plans["inn"];
         _shop = _kit.Plans["shop"]; _brick = _kit.Plans["house_brick"];
-        foreach (var plan in _kit.Plans.Values) _plans[plan] = (new Batch(this, plan.Far), new Batch(this, plan.Whole));
-        _pieces = new Batch[_kit.Pieces.Count];
-        for (int i = 0; i < _pieces.Length; i++) _pieces[i] = new Batch(this, _kit.Pieces[i].Mesh);
+        foreach (var plan in _kit.Plans.Values) _plans[plan] = (new KitBatch(this, plan.Far), new KitBatch(this, plan.Whole));
+        _pieces = new KitBatch[_kit.Pieces.Count];
+        for (int i = 0; i < _pieces.Length; i++) _pieces[i] = new KitBatch(this, _kit.Pieces[i].Mesh);
     }
 
     /// <summary>Which plan stands on a plot. Shops and tall slate-roofed houses near the market, thatched cottages toward the edge.</summary>
@@ -182,6 +140,9 @@ public partial class Houses : Node3D
         _player = feet;
         _kit.SetSight(feet is { } at ? new Vector4(at.X, at.Y + 1, at.Z, SightHole) : new Vector4(0, 0, 0, 0));
     }
+
+    /// <summary>How many of the town's plots have a house on them or going up, counting from the first plot.</summary>
+    public int PlotsInUse => _stages.Length + TownPlan.InnPlots;
 
     /// <summary>The house the player is standing in, or -1.</summary>
     public int Inside { get; private set; } = -1;
@@ -359,28 +320,16 @@ public partial class Houses : Node3D
             var placed = plan.Pieces[k];
             var piece = _kit.Pieces[placed.Piece];
             if (!piece.Solid || placed.Stage == KitStage.Roof) continue;      // nobody can reach the roof, and doors swing aside
-            var stand = new Transform3D(new Basis(Vector3.Up, placed.Turn), placed.At);
-            var into = piece.Steps ? steps : walls;
-            foreach (var corner in piece.Corners) into.Add(home.Xf * Bent(wonk, stand * corner));
+            Kit.Corners(piece.Steps ? steps : walls, piece, placed.At, placed.Turn, wonk, home.Xf);
         }
         if (home.Finished)
-            foreach (var placed in plan.Furnish)
-            {
-                var stand = new Transform3D(new Basis(Vector3.Up, placed.Turn), placed.At);
-                foreach (var corner in _kit.Pieces[placed.Piece].Corners) walls.Add(home.Xf * Bent(wonk, stand * corner));
-            }
+            foreach (var placed in plan.Furnish) Kit.Corners(walls, _kit.Pieces[placed.Piece], placed.At, placed.Turn, wonk, home.Xf);
         var body = Kit.Touchable(walls, steps);
         AddChild(body);
         return body;
     }
 
     static Wonk Bend(in Home home) => new((int)home.Seed, home.Plan.HalfX, home.Plan.Storeys * Kit.Storey);
-
-    static Vector3 Bent(in Wonk wonk, Vector3 p)
-    {
-        var b = wonk.Bend(new System.Numerics.Vector3(p.X, p.Y, p.Z));
-        return new Vector3(b.X, b.Y, b.Z);
-    }
 
     /// <summary>Places in and around one finished house of a plan, for the self-test and the screenshots to walk to.</summary>
     public readonly record struct Spots(Vector3 Street, Vector3 Doorstep, Vector3 Hall, Vector3 Room, Vector3 StairFoot, Vector3 StairTop, Vector3 Upstairs, Vector3 BehindBackWall, Vector3 Middle);
@@ -410,7 +359,7 @@ public partial class Houses : Node3D
         if (door is not { } way) return null;
         var wonk = Bend(found);
         var xf = found.Xf;
-        Vector3 World(Vector3 local) => xf * Bent(wonk, local);
+        Vector3 World(Vector3 local) => xf * Kit.Bent(wonk, local);
         var outward = new Basis(Vector3.Up, way.Turn) * Vector3.Back;       // a wall's +Z faces outdoors
         var room = way.At - outward;                                         // the middle of the cell behind the door
         Vector3 foot = room, top = room, upstairs = room;

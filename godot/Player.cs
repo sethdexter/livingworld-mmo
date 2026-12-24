@@ -16,7 +16,7 @@ public partial class Player : CharacterBody3D
     /// in the doorway, and a body any taller knocks on the lintel coming down them.
     /// </summary>
     const float StepHeight = 0.6f, Reach = 0.55f, Radius = 0.3f, Height = 1.3f;
-    static readonly Color Clothes = new(0.74f, 0.57f, 0.2f);        // nobody else in town wears ochre
+    static readonly Color Clothes = new(0.55f, 0.4f, 0.13f);        // nobody else in town wears ochre
 
     MultiMesh _body = null!;
     readonly float[] _buffer = new float[20];

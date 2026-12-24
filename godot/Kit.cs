@@ -1,6 +1,8 @@
 using Godot;
+using LivingWorld.Sim;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 namespace LivingWorld.View;
 
@@ -44,6 +46,50 @@ public sealed class KitPlan
     public ArrayMesh Whole = null!, Far = null!;
     /// <summary>The building's size as the kit shader reads it.</summary>
     public float Size => HalfX + 32 * Storeys;
+}
+
+/// <summary>One mesh of the kit drawn many times, each time with its own building and its own place in it.</summary>
+public sealed class KitBatch
+{
+    const int Stride = 20;      // 12 floats of transform, 4 for the building and 4 for the piece's place in it
+    readonly MultiMesh _mm;
+    float[] _buffer = new float[64 * Stride];
+    int _count, _room;
+    bool _shown;
+
+    public KitBatch(Node parent, Mesh mesh)
+    {
+        _mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = mesh };
+        parent.AddChild(new MultiMeshInstance3D { Multimesh = _mm, ExtraCullMargin = 4 });
+    }
+
+    public void Clear() => _count = 0;
+
+    public void Put(in Transform3D xf, float seed, float size, float built, float lightsAt, Vector3 place = default, float turn = 0)
+    {
+        if ((_count + 1) * Stride > _buffer.Length) Array.Resize(ref _buffer, _buffer.Length * 2);
+        int k = _count++ * Stride;
+        var b = _buffer; var m = xf.Basis; var at = xf.Origin;
+        b[k] = m.X.X; b[k + 1] = m.Y.X; b[k + 2] = m.Z.X; b[k + 3] = at.X;
+        b[k + 4] = m.X.Y; b[k + 5] = m.Y.Y; b[k + 6] = m.Z.Y; b[k + 7] = at.Y;
+        b[k + 8] = m.X.Z; b[k + 9] = m.Y.Z; b[k + 10] = m.Z.Z; b[k + 11] = at.Z;
+        b[k + 12] = seed; b[k + 13] = size; b[k + 14] = built; b[k + 15] = lightsAt;
+        b[k + 16] = place.X; b[k + 17] = place.Y; b[k + 18] = place.Z; b[k + 19] = turn;
+    }
+
+    public void Upload()
+    {
+        if (_count == 0)
+        {
+            if (_shown) { _mm.VisibleInstanceCount = 0; _shown = false; }
+            return;
+        }
+        int room = _buffer.Length / Stride;
+        if (_room != room) _mm.InstanceCount = _room = room;
+        _mm.Buffer = _buffer;
+        _mm.VisibleInstanceCount = _count;
+        _shown = true;
+    }
 }
 
 /// <summary>
@@ -196,6 +242,31 @@ public sealed class Kit
         return both;
     }
 
+    /// <summary>Where a point of a straight building ends up once the building is bent.</summary>
+    public static Vector3 Bent(in Wonk wonk, Vector3 p)
+    {
+        var b = wonk.Bend(new System.Numerics.Vector3(p.X, p.Y, p.Z));
+        return new Vector3(b.X, b.Y, b.Z);
+    }
+
+    /// <summary>Adds a piece's triangles, as they stand in the world once its building is bent, to a list of loose corners.</summary>
+    /// <param name="at">Where the piece stands in its building, and <paramref name="turn"/> how far it is turned, in radians.</param>
+    /// <param name="xf">Where the building stands in the world.</param>
+    public static void Corners(List<Vector3> into, KitPiece piece, Vector3 at, float turn, in Wonk wonk, in Transform3D xf)
+    {
+        var stand = new Transform3D(new Basis(Vector3.Up, turn), at);
+        foreach (var corner in piece.Corners) into.Add(xf * Bent(wonk, stand * corner));
+    }
+
+    /// <summary>True if the kit has a piece or a prop of this name.</summary>
+    public bool Has(string name) => _pieceIds.ContainsKey(name);
+
+    /// <summary>
+    /// The look of a piece the builder is still holding: its shape in one colour, see-through. Stands and bends
+    /// like any other piece, so it shows exactly where the piece will go.
+    /// </summary>
+    public ShaderMaterial Ghost { get; private set; } = null!;
+
     public int PieceId(string name) => _pieceIds.TryGetValue(name, out int id) ? id : throw new InvalidOperationException($"The kit has no piece called {name}.");
 
     /// <summary>Sets how many homes show a light and how bright the glass is.</summary>
@@ -251,9 +322,11 @@ public sealed class Kit
             var texture = GD.Load<Texture2D>("res://kit/" + m.Value.GetProperty("texture").GetString()) ?? throw new InvalidOperationException($"The kit texture for {m.Name} is missing.");
             bool glass = glowing.Contains(m.Name);
             if (glass) kit._glass.Add(m.Name);
-            foreach (var (set, shader) in new[] { (kit._near, bothSides.Contains(m.Name) ? seenBothSides : bends), (kit._far, seenBothSides) })
+            // Close up, solid things are drawn from both sides too: where a house is cut open the insides of its walls show as dark fill.
+            foreach (var set in new[] { kit._near, kit._far })
             {
-                var material = new ShaderMaterial { Shader = shader };
+                var material = new ShaderMaterial { Shader = seenBothSides };
+                material.SetShaderParameter("cap", set == kit._near && !bothSides.Contains(m.Name) ? 1f : 0f);
                 material.SetShaderParameter("tex", texture);
                 material.SetShaderParameter("rough", m.Name is "slate" ? 0.72f : 0.92f);
                 material.SetShaderParameter("glass", glass ? 1f : 0f);
@@ -261,6 +334,10 @@ public sealed class Kit
                 set[m.Name] = material;
             }
         }
+
+        kit.Ghost = new ShaderMaterial { Shader = seenBothSides };
+        kit.Ghost.SetShaderParameter("tex", kit._near.Values.First().GetShaderParameter("tex"));
+        kit.Ghost.SetShaderParameter("ghost", new Color(1, 1, 1, 0.25f));
 
         foreach (var (name, file, shape, prop) in pieceShapes)
         {
