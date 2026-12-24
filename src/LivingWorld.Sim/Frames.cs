@@ -105,6 +105,8 @@ public sealed class Frame
     /// <summary>Palisades, run by run, and the gates in them. The same arrays until one is begun or gets further.</summary>
     public WallRun[] Wall = Array.Empty<WallRun>(); public Gate[] Gates = Array.Empty<Gate>();
     public Camp[] Camps = Array.Empty<Camp>();
+    /// <summary>Beasts: those out at grass, and the few each family keeps about the house. The same array until it changes, which is once a day at most.</summary>
+    public Herd[] Herds = Array.Empty<Herd>();
     /// <summary>Fights in this hour. Whoever is in one has <see cref="Walker.Fights"/> set.</summary>
     public Fight[] Fights = Array.Empty<Fight>();
     /// <summary>What each <see cref="Ware"/> goes for in the largest market.</summary>

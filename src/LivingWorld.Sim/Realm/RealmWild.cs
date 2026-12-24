@@ -81,6 +81,10 @@ public sealed partial class Settlement
 {
     /// <summary>All the beasts of the place, the hay put by for them in days for one head, how well fed they are, and what share of those that go out to graze somebody looks after.</summary>
     public double Flock, Hay, Fat = 1, Minded = 1; internal double Loose, Unminded;
+    /// <summary>Who had how many of them out today, and where. The last are those nobody was by, if there were any (-1).</summary>
+    internal readonly List<(int Herder, double Head, Point At)> Out = new();
+    /// <summary>How much of what a beast out at grass brings is lately its wool, from 0 to 1. The rest is its milk. People keep the sort that pays.</summary>
+    internal double Woolly;
     /// <summary>What the walls, wells and bridges lately cost to keep up, in coins a day.</summary>
     internal double Keeps;
 }
@@ -119,8 +123,8 @@ public sealed partial class Realm
     // ---- beasts ----
 
     /// <summary>How many of their beasts stay about the house.</summary>
-    static double Yard(Family f) => Math.Min(f.Herd, YardAHead * f.Members.Count);
-    void Drive(Settlement s) { s.Loose = 0; foreach (int i in s.Families) s.Loose += Families[i].Herd - Yard(Families[i]); s.Unminded = s.Loose; }
+    internal static double Yard(Family f) => Math.Min(f.Herd, YardAHead * f.Members.Count);
+    void Drive(Settlement s) { s.Out.Clear(); s.Loose = 0; foreach (int i in s.Families) s.Loose += Families[i].Herd - Yard(Families[i]); s.Unminded = s.Loose; }
 
     /// <summary>What a herder does with a day: minds as many as one can, for the milk, the wool and a part of the young, and mows for the winter.</summary>
     bool Minding(Soul p, Family f, Settlement s)
@@ -129,7 +133,7 @@ public sealed partial class Realm
         var m = s.Market; double hand = Hand(p, f, Job.Herder, true) * Tired(g.Far, 1), can = Minds * hand, minds = Math.Min(can, s.Unminded); s.Unminded -= minds;
         Gives(Ware.Wool, minds * WoolAHead); Gives(Ware.Cheese, minds * CheeseAHead * s.Fat * (Season == 3 ? 0.4 : 1.2));
         if (Season is 1 or 2) Mow(s, hand * (0.4 + 0.6 * (1 - minds / can)));
-        m.WorkedToday++; WearTool(f); Learn(p, Job.Herder); p.Doing = Doing.Work; p.Acting = Job.Herder; p.AtHome = false; p.At = Near(g.At, 120, p.Seed + Day / 3); return true;
+        m.WorkedToday++; WearTool(f); Learn(p, Job.Herder); p.Doing = Doing.Work; p.Acting = Job.Herder; p.AtHome = false; p.At = Near(g.At, 120, p.Seed + Day / 3); s.Out.Add((p.Id, minds, p.At)); return true;
         void Gives(Ware w, double n) { f.Stock[(int)w] += (float)n; m.MadeToday[(int)w] += n; }
     }
 
@@ -145,7 +149,8 @@ public sealed partial class Realm
     {
         var owners = s.Families.Select(i => Families[i]).Where(f => !f.Gone && f.Herd > 0).ToList(); s.Flock = owners.Sum(f => f.Herd); if (s.Flock < 0.01) return;
         double seen = s.Loose > 1 ? 1 - s.Unminded / s.Loose : 1; s.Minded = Math.Clamp(s.Minded + 0.1 * (seen - s.Minded), 0, 1);
-        double needs = s.Flock * (Season == 3 ? WinterGrass : 1), got = 0; GroundFor(s, Wild.Grass, s.Id);
+        double needs = s.Flock * (Season == 3 ? WinterGrass : 1), got = 0; var graze = GroundFor(s, Wild.Grass, s.Id); if (s.Unminded >= 1 && graze is { } stray) s.Out.Add((-1, s.Unminded, Near(stray.At, 200, s.Id + Day / 2)));
+        double wool = WoolAHead * s.Market.Price[(int)Ware.Wool], milk = CheeseAHead * s.Market.Price[(int)Ware.Cheese]; s.Woolly += 0.02 * (wool / Math.Max(1e-6, wool + milk) - s.Woolly);
         foreach (var g in s.Lie.Grounds[(int)Wild.Grass]) { if (got >= needs) break; got += WildStock.Take(Wild.Grass, g.Stretch, Math.Min(needs - got, WildStock.Left(Wild.Grass, g.Stretch) - 0.12 * WildStock.Full(Wild.Grass, g.Stretch))); }
         if (Season == 3) { double hay = Math.Min(s.Hay, s.Flock - got); s.Hay -= hay; got += hay; } else if (Season == 0) s.Hay *= 0.98;
         s.Fat += 0.08 * (Math.Min(1, got / s.Flock) - s.Fat);

@@ -4,6 +4,12 @@ namespace LivingWorld.Sim;
 public readonly record struct Settled(int Id, string Name, Point Centre, double Reach, int People);
 /// <summary>Where a family without a roof sleeps.</summary>
 public readonly record struct Tent(Point At, double Facing);
+public enum Beast : byte { Sheep, Cow, Goat, Pig }
+/// <summary>
+/// Beasts that keep together. At grass they are everybody's in one herd, so <paramref name="Family"/> is -1 and <paramref name="Herder"/> is the soul who
+/// minds them, or -1 for strays. By a house they are that family's. <paramref name="Reach"/> is how far from the middle they spread, in metres.
+/// </summary>
+public readonly record struct Herd(Point At, int Beasts, Beast Kind, int Family, int Herder, float Reach);
 /// <summary>A bridge people have built, from bank to bank.</summary>
 public readonly record struct Crossing(Point A, Point B);
 /// <summary>A building that is nobody's house. <paramref name="Place"/> is its middle and the way its front looks; the first <paramref name="Standing"/> of its pieces are up.</summary>
@@ -85,7 +91,7 @@ public sealed class RealmFrames
         {
             Day = day, Hour = _hour, Season = day % World.DaysPerYear / 30, Population = r.People, DiaryOf = following,
             Places = _still.Places, Wear = _still.Wear, Trees = _still.Trees, Tents = _still.Tents, Crossings = _still.Crossings, Works = _still.Works, Fields = _still.Fields, Commons = _still.Commons,
-            Wall = _still.Wall, Gates = _still.Gates, Camps = _still.Camps, Trolls = _trolls, Fights = _fights.Where(x => x.Hour == _hour).ToArray(),
+            Wall = _still.Wall, Gates = _still.Gates, Camps = _still.Camps, Herds = _still.Herds, Trolls = _trolls, Fights = _fights.Where(x => x.Hour == _hour).ToArray(),
             Homes = _still.Homes, HouseStages = _still.HouseStages, HouseWork = _still.HouseWork, HouseLived = _still.HouseLived, Prices = _still.Prices, WarePrices = _still.WarePrices,
         };
         var walkers = new Walker[_beings.Count]; int n = 0;
@@ -355,6 +361,42 @@ public sealed class RealmFrames
     // ---- what stands ----
 
     readonly Dictionary<Common, Strip[]> _strips = new();
+    Herd[] _herds = Array.Empty<Herd>(); readonly Dictionary<int, (Point Home, Point? At)> _yards = new();
+
+    /// <summary>
+    /// The simulation counts beasts without sorts. What they look like follows from what they are kept for: out at grass sheep where the grazing is thin or where
+    /// wool has lately paid, and cows where it is rich, and by a house whatever finds its food nearby, pigs by a wood, goats on rock, or else a cow.
+    /// </summary>
+    Herd[] Herds()
+    {
+        var r = Realm; var all = new List<Herd>(); double richest = 1; for (int i = 0; i < WildStock.Side * WildStock.Side; i++) richest = Math.Max(richest, r.WildStock.Full(Wild.Grass, i));
+        foreach (var s in r.Places) if (s.Living)
+        {
+            var grounds = s.Lie.Grounds[(int)Wild.Grass]; double thin = grounds.Count == 0 ? 1 : s.Woolly + 1 - grounds.Average(g => r.WildStock.Full(Wild.Grass, g.Stretch)) / richest;       // of all their grazing, so that a herd does not change its sort with the field it is in
+            foreach (var (herder, head, at) in s.Out)
+                if ((int)Math.Round(head) is > 0 and var n) all.Add(new(at, n, World.Own(herder >= 0 ? r.Souls[herder].Seed : s.Id, 7, 98) < thin ? Beast.Sheep : Beast.Cow, -1, herder, (float)(3 + 2.2 * Math.Sqrt(n))));
+            foreach (int i in s.Families)
+            {
+                var f = r.Families[i]; int n = (int)Math.Round(Realm.Yard(f)); if (n <= 0 || YardOf(f, s) is not { } at) continue;
+                int wood = 0, rock = 0, cells = 0; foreach (int c in Land.Round(at, 120)) { cells++; if (r.Land.Trees[c] > 60) wood++; if (r.Land.Kind[c] == Terrain.Rock) rock++; }
+                double own = World.Own(f.Id, 3, 98) * cells; all.Add(new(at, n, own < rock * 2 ? Beast.Goat : own < rock * 2 + wood * 1.5 ? Beast.Pig : Beast.Cow, f.Id, -1, (float)(1 + 0.8 * Math.Sqrt(n))));
+            }
+        }
+        if (!_herds.AsSpan().SequenceEqual(all.ToArray())) _herds = all.ToArray(); return _herds;
+    }
+    /// <summary>The nearest open ground to a family's door where a few beasts can stand, or null: then they are in the byre.</summary>
+    Point? YardOf(Family f, Settlement s)
+    {
+        var home = Realm.HomeOf(f); if (_yards.TryGetValue(f.Id, out var y) && y.Home == home && (y.At is { } was ? Free(was) : Realm.Day % 10 != f.Id % 10)) return y.At;
+        Point? got = null; double turn = 2 * Math.PI * World.Own(f.Id, 4, 98);
+        for (int i = 0; i < 48 && got == null; i++) { double far = 7 + i / 12 * 5, a = turn + i % 12 * Math.PI / 6; var q = new Point(home.X + far * Math.Cos(a), home.Y + far * Math.Sin(a)); if (Free(q)) got = q; }
+        _yards[f.Id] = (home, got); return got;
+        bool Free(Point p) => !Realm.Land.Wet(p) && s.Streets.Open(p) && !s.Streets.OnPlot(p, 2.5) && Map.Distance(p, s.Centre) > s.Streets.SquareAt(Math.Atan2(p.Y - s.Centre.Y, p.X - s.Centre.X)) + 2 && !Realm.Fields.Any(x => Within(x.Edge, p)) && !Realm.Families.Any(o => !o.Gone && o.Place == s.Id && !Realm.Roofed(o) && Map.Distance(o.Tent.At, p) < 4);
+    }
+    static bool Within(Point[] edge, Point p)
+    {
+        bool inside = false; for (int i = 0, j = edge.Length - 1; i < edge.Length; j = i++) if (edge[i].Y > p.Y != edge[j].Y > p.Y && p.X < (edge[j].X - edge[i].X) * (p.Y - edge[i].Y) / (edge[j].Y - edge[i].Y) + edge[i].X) inside = !inside; return inside;
+    }
     static Field Seen(Croft x, byte state) { var (along, across) = x.Spread; return new(x.At, x.Facing, (float)along, (float)across, state, x.Edge); }
     void Settle(int day)
     {
@@ -372,6 +414,7 @@ public sealed class RealmFrames
         }
         _still.Wall = _wall; _still.Gates = _gates;
         _still.Camps = r.Clans.Where(c => c.Living).Select(c => new Camp(c.Id, c.Name, c.Camp, c.Members.Count, c.Huts.ToArray())).ToArray();
+        _still.Herds = Herds();
         _still.Works = r.Works.Where(w => w.Plan != "wall").Select(w => new Work(w.Id, w.Place, w.Plan, w.Standing, w.Pieces, w.Version)).ToArray();
         _still.Crossings = r.Works.Where(w => w.Plan == "bridge" && w.Done).Select(Span).ToArray();
 byte State(Croft x) => (byte)(x.Sown <= 0 || x.Reaped >= 1 || spring >= 90 ? 0 : spring < 22 ? 1 : spring < 60 ? 2 : 3);
