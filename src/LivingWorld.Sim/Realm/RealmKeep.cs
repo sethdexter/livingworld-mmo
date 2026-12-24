@@ -80,7 +80,7 @@ public sealed partial class Realm
         foreach (int i in s.Families)
         {
             var f = Families[i]; if (f.Gone || !Roofed(f) || Shuns(f, who)) continue; double usual = Math.Max(m.Price[(int)Ware.Lodging], Trouble * m.DaysPay);
-            if (f.Members.Exists(k => Souls[k].Calling == Job.Innkeeper)) { if (Taken(i) < 6) all.Add(new(i, true, Math.Max(1, (int)Math.Max(f.Ask[(int)Ware.Lodging], usual)))); continue; }
+            if (f.Members.Exists(k => Souls[k].Calling == Job.Innkeeper)) { if (Taken(i) < BedsToLet(f)) all.Add(new(i, true, Math.Max(1, (int)Math.Max(f.Ask[(int)Ware.Lodging], usual)))); continue; }
             int spare = f.Home!.Design.Beds * 2 - f.Members.Count - Families.Count(g => !g.Gone && g.LodgesWith == i && !Roofed(g)) * 2 - Taken(i); if (spare < 1) continue;
             double purse = f.Coins / (Comfort * m.DaysPay * Math.Max(1, Adults(f))), wants = 0.45 + 0.5 * Math.Min(1, purse) - 0.05 * Math.Min(5, who.DealingsWith(i)); if (purse > 1.5 && who.DealingsWith(i) < 2) continue;      // those who are well off do not take in strangers
             all.Add(new(i, false, Math.Max(1, (int)(usual * wants))));
@@ -114,6 +114,16 @@ public sealed partial class Realm
         if (who.Spend(Ware.Log, FireLogs)) { who.Slept = Night.Fire; return; }
         who.Slept = Night.Frozen; who.Weaken(ColdBites, ColdLeaves);
     }
+
+    /// <summary>The beds a household has to let for a night: those under its own roof that nobody of theirs or lodging with them sleeps in, and a houseful more if it has built an inn. Without any, an innkeeper has only cheer to sell.</summary>
+    public int BedsToLet(Family f)
+    {
+        int beds = Roofed(f) ? Math.Max(0, f.Home!.Design.Beds * 2 - f.Members.Count - 2 * Families.Count(g => !g.Gone && g.LodgesWith == f.Id && !Roofed(g))) : 0;
+        if (Works.Exists(w => w.Owner == f.Id && w.Done && w.Plan is "inn" or "waystation")) beds += InnBeds;
+        return beds;
+    }
+    /// <summary>The beds in a house built to be an inn.</summary>
+    public const int InnBeds = 12;
 
     // ---- a stall that buys ----
 
