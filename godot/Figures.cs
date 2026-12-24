@@ -33,7 +33,7 @@ public sealed class Moves
     /// <summary>What each movement is called in the art's file. People are "hit" and trolls "stagger", which is the same thing.</summary>
     static readonly string[][] Called =
     {
-        new[] { "idle" }, new[] { "walk" }, new[] { "run", "trot" }, new[] { "carry" }, new[] { "chop" }, new[] { "mine" }, new[] { "hammer" }, new[] { "saw" },
+        new[] { "idle" }, new[] { "walk" }, new[] { "run", "trot" }, new[] { "carry" }, new[] { "chop" }, new[] { "mine" }, new[] { "hammer" }, new[] { "saw", "work" },
         new[] { "attack" }, new[] { "fall" }, new[] { "hit", "stagger" }, new[] { "thrust" }, new[] { "guard" }, new[] { "walk_wounded" }, new[] { "fork", "graze" },
         new[] { "knead", "rest" }, new[] { "serve" }, new[] { "knockdown" }, new[] { "throw" }, new[] { "climb_ladder" },
     };
@@ -191,7 +191,7 @@ public static class Figures
     };
     static readonly string[] Beasts = { "ox", "horse", "sheep", "cow", "pig", "boar", "goat", "dog", "wolf" };
     /// <summary>What a grazing beast and one lying down play: they stand where a person's forking and kneading are.</summary>
-    public const Clip Graze = Clip.Fork, Rest = Clip.Knead;
+    public const Clip Graze = Clip.Fork, Rest = Clip.Knead, Work = Clip.Saw;
     /// <summary>Which of <see cref="Parts"/> a part of the art is, or -1.</summary>
     public static int PartOf(string name) => Array.IndexOf(Parts, FourLegs.TryGetValue(name, out var same) ? same : name);
 

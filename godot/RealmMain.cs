@@ -72,8 +72,8 @@ public partial class RealmMain : Node3D
         _rig.Jump(Main.V(first), 150, 0.5f, false);
         _hud.SetButtons(_speed, _paused, _running);
         if (_shots == null && kept == null) _hud.Flash("Day one. A few families by a well, in four places far apart. Nothing else has been built: let time run and watch.");
+        BeginFolk(args);       // before the pictures, which draw a frame straight away and need the walker to exist
         if (_fps) RunFps(_shots!); else if (_shots != null) RunShots(_shots);
-        BeginFolk(args);
         CarryOn(kept);
     }
 
@@ -306,6 +306,8 @@ public partial class RealmMain : Node3D
                 _rig.Jump(Main.V(Largest().Centre) + new Vector3(500, 0, 300), 160, 0.7f, false); await Snap("21-woods-160");
                 _rig.Jump(Main.V(Largest().Centre), 2500, 0.3f, false); await Snap("22-woods-2500");
                 if (_frame.Herds.Length > 0) { var most = _frame.Herds.OrderByDescending(x => x.Beasts).First(); _rig.Jump(Main.V(most.At), 70, 0.6f, false); await Snap("23-a-herd"); _rig.Jump(Main.V(most.At), 22, 0.6f, false); await Snap("24-a-herd-close"); var cows = _frame.Herds.Where(x => x.Kind == Beast.Ox).OrderByDescending(x => x.Beasts).FirstOrDefault(); if (cows != null) { _rig.Jump(Main.V(cows.At), 26, 0.6f, false); await Snap("25-other-beasts"); } GD.Print($"herds {_frame.Herds.Length}, beasts {_frame.Herds.Sum(x => x.Beasts)}, largest {most.Beasts} {most.Kind} reach {most.Reach}"); }
+                if (_frame.Beds.Length > 0) { var big = _frame.Beds.OrderByDescending(x => x.Size).First(); _rig.Jump(Main.V(big.At), 28, 0.6f, false); await Snap("26-a-garden"); GD.Print($"beds {_frame.Beds.Length}, largest {big.Size} state {big.State}; ploughing {_frame.Herds.Count(x => x.Ploughs)}"); }
+                { var team = _frame.Herds.FirstOrDefault(x => x.Ploughs); if (team.Beasts > 0) { _rig.Jump(Main.V(team.At), 24, 0.6f, false); await Snap("27-a-plough-team"); } }
                 if (_frame.Camps.Length > 0) { _rig.Jump(Main.V(_frame.Camps[0].Centre), 110, 0.6f, false); await Snap("12-a-troll-camp"); }
                 if (_frame.Gates.Length > 0) { _rig.Jump(Main.V(_frame.Gates[0].At), 90, 0.8f, false); await Snap("13-a-gate"); }
                 GD.Print($"dbg {_land.Dbg()} gate {(_frame.Gates.Length > 0 ? _frame.Gates[0].At : default)}");
@@ -357,7 +359,8 @@ public partial class Land : Node3D
     Vector3 _plantedAt = new(1e9f, 0, 0);
     MultiMesh _oaks = null!, _pines = null!, _farOaks = null!, _farPines = null!;
     float _plantedFrom = -1;
-    MeshInstance3D _fields = null!, _bridges = null!, _wall = null!, _camps = null!;
+    MeshInstance3D _fields = null!, _bridges = null!, _wall = null!, _camps = null!, _beds = null!;
+    Bed[]? _bedsShown;
     MultiMesh[] _beasts = Array.Empty<MultiMesh>();
     static readonly string[] BeastNames = { "sheep", "cow", "goat", "pig", "ox" };
     Moves? _beastMoves;
@@ -412,6 +415,7 @@ public partial class Land : Node3D
         _farOaks = Wood(farOak, false); _farPines = Wood(farPine, false);
         AddChild(_fields = new MeshInstance3D { MaterialOverride = _solid, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         AddChild(_bridges = new MeshInstance3D { MaterialOverride = _solid });
+        AddChild(_beds = new MeshInstance3D { MaterialOverride = _solid });
         AddChild(_wall = new MeshInstance3D { MaterialOverride = _solid });
         // Beasts, as the art thread modelled them, moved by the same means as people.
         var everywhere = new Aabb(new Vector3(-40000, -50, -40000), new Vector3(80000, 300, 80000));
@@ -634,6 +638,45 @@ public partial class Land : Node3D
     }
 
     /// <summary>
+    /// The kitchen gardens: a dug patch as big as the family keeps, in ridges, bare, with young shoots, green, or
+    /// lying under winter. No two are quite the same shape.
+    /// </summary>
+    void Beds()
+    {
+        _bedsShown = _frame.Beds;
+        var b = new MeshBuilder();
+        foreach (var bed in _bedsShown)
+        {
+            uint h = Pal.Hash((uint)(bed.Family * 31337 + 11));
+            float longer = 1.15f + 0.7f * Pal.Unit(h), wide = Mathf.Sqrt(bed.Size * longer), deep = bed.Size / wide;
+            b.Xf = new Transform3D(new Basis(Vector3.Up, (float)bed.Facing), Main.V(bed.At));
+            var soil = bed.State == 3 ? new Color(0.2f, 0.17f, 0.13f) : new Color(0.16f, 0.12f, 0.08f);
+            var leaf = bed.State == 1 ? new Color(0.3f, 0.42f, 0.16f) : new Color(0.16f, 0.33f, 0.12f);
+            int rows = Math.Max(2, (int)(deep / 0.7f));
+            float step = deep / rows;
+            for (int r = 0; r < rows; r++)
+            {
+                float z = -deep / 2 + (r + 0.5f) * step, shade = 0.85f + 0.3f * Pal.Unit(Pal.Hash(h + (uint)r));
+                b.Box(new Vector3(0, 0, z), new Vector3(wide, 0.14f, step * 0.72f), soil * shade);
+                if (bed.State is 1 or 2)
+                {
+                    // Plants along the ridge, with gaps where something did not come up.
+                    float each = bed.State == 1 ? 0.5f : 0.42f, high = bed.State == 1 ? 0.12f : 0.3f;
+                    for (float x = -wide / 2 + each / 2; x < wide / 2; x += each)
+                    {
+                        uint g = Pal.Hash(h + (uint)(r * 977) + (uint)((x + 100) * 13));
+                        if (Pal.Unit(g) < 0.14f) continue;
+                        float size = each * (0.5f + 0.4f * Pal.Unit(g >> 9));
+                        b.Box(new Vector3(x, 0.14f, z), new Vector3(size, high * (0.7f + 0.6f * Pal.Unit(g >> 17)), size), leaf * (0.8f + 0.4f * Pal.Unit(g >> 5)), 0.6f);
+                    }
+                }
+            }
+        }
+        b.Xf = Transform3D.Identity;
+        _beds.Mesh = _bedsShown.Length > 0 ? b.Build() : null;
+    }
+
+    /// <summary>
     /// The herds: as many beasts as each has, spread over the ground it grazes, each keeping to its own spot and
     /// turning and shifting a little through the day. At night they draw in close to the herd's middle.
     /// </summary>
@@ -666,7 +709,7 @@ public partial class Land : Node3D
                 uint now = Pal.Hash(h + (uint)_herdsHour * 29u);
                 // By day most have their heads down, some stand and look about, a few lie down. By night nearly all lie.
                 float mood = Pal.Unit(now >> 7);
-                var clip = night ? (mood < 0.85f ? Figures.Rest : Clip.Idle) : mood < 0.62f ? Figures.Graze : mood < 0.88f ? Clip.Idle : Figures.Rest;
+                var clip = herd.Ploughs ? Figures.Work : night ? (mood < 0.85f ? Figures.Rest : Clip.Idle) : mood < 0.62f ? Figures.Graze : mood < 0.88f ? Clip.Idle : Figures.Rest;
                 _herd[kind].Add((kind, Main.V(at), Pal.Unit(now) * Mathf.Tau, 0.88f + 0.26f * Pal.Unit(h >> 20), clip, Pal.Unit(h >> 5) * 4, 0.82f + 0.18f * Pal.Unit(h >> 13)));
             }
         }
@@ -732,6 +775,7 @@ public partial class Land : Node3D
         }
         foreach (var batch in _props.Values) batch.Upload();
 
+        if (!ReferenceEquals(_frame.Beds, _bedsShown)) Beds();
         if (!ReferenceEquals(_frame.Herds, _herdsShown) || _frame.Hour / 2 != _herdsHour) Herds();
         if (_frame.Commons.Length > 0) Commons();
         else if (!_frame.Fields.AsSpan().SequenceEqual(_fieldsShown))
