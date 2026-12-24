@@ -53,7 +53,7 @@ public partial class RealmMain
     {
         if (_tilling <= 0) return;
         _tilling -= delta; _me.Work(_tillingAs, (TillSeconds - _tilling) / 1.5f % 1); if (_tilling > 0) return;
-        _me.Rest(); _me.Held = ToolOf(_arm); Spell did = default; Ask(() => did = _tillingWhat == Hand.Herd ? _realm.Mind(_self!, MyPoint) : _realm.TillHere(_self!, MyPoint), wait: true); _hud.Flash(did.Say);
+        _me.Rest(); _me.Held = ToolOf(_arm); Spell did = default; Ask(() => did = _tillingWhat == Hand.Shop ? _realm.WorkShop(_self!, MyPoint) : _tillingWhat == Hand.Herd ? _realm.Mind(_self!, MyPoint) : _realm.TillHere(_self!, MyPoint), wait: true); _hud.Flash(did.Say);
     }
 
     // ---- the page ----

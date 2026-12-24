@@ -1,0 +1,71 @@
+using Godot;
+using LivingWorld.Sim;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+namespace LivingWorld.View;
+
+// The player's own workshops: the page for them, F at the bench, and the gear where it stands. The rules are in RealmBench.
+public partial class RealmMain
+{
+    bool LookAtShop(Point at)
+    {
+        if (_realm.ShopAt(_self!, at) is not { } x) return false;
+        _hand = Hand.Shop; var c = Callings.Of(x.Job)!; _prompt = Busy ? "" : x.Gear.Ready ? $"F  work as a {c.Name}  ·  K  your workshop" : $"F  work on {c.KitName}  ·  K  your workshop"; return true;
+    }
+
+    static string Stuffs(IEnumerable<(Ware W, double N)> all) => string.Join(", ", all.Select(k => $"{Math.Ceiling(k.N - 0.01):0} {Realm.Named(k.W)}"));
+
+    void ShopPage(List<TownRow> rows, out string title, out string note)
+    {
+        var me = _self!; var at = MyPoint; title = "Your workshop"; double left = me.DayLeft(_realm.Day);
+        note = left < 0.01 ? "You have done a day's work." : $"You could do {(left > 0.9 ? "a whole day's" : left > 0.6 ? "most of a day's" : left > 0.3 ? "half a day's" : "a little more")} work today."; rows.Add(new("", ("folk:morning", "Let the day go by until morning", _skip == null)));
+        if (_realm.ShopAt(me, at) is { } x)
+        {
+            var c = Callings.Of(x.Job)!; double skill = me.CraftSkill(x.Job); title = $"Your workshop: {c.Name}";
+            if (!x.Gear.Ready) { var lacks = Realm.Lacks(x); rows.Add(new(lacks.Count > 0 ? $"For {c.KitName} you still need {string.Join(", ", lacks.Select(k => $"{k.N} {Realm.Named(k.W)}"))}." : $"Everything for {c.KitName} is here. It takes some days to put together.", ("folk:atwork", "Work on it (F)", left >= 0.01))); }
+            else
+            {
+                rows.Add(new($"You have {c.KitName}{(x.Gear.Worn >= 1 ? ", worn out" : x.Gear.Worn > 0.6 ? ", much worn" : "")}. A skilled hand makes {Stuffs(c.Makes)} in a day{(c.Takes.Length > 0 ? $" out of {Stuffs(c.Takes)}" : "")}. You are {(skill < 0.7 ? "a beginner" : skill < 0.95 ? "getting the hang of it" : "good at it")}.", ("folk:atwork", "Work (F)", left >= 0.01)));
+                var lies = Enum.GetValues<Ware>().Where(w => !Callings.Service(w) && x.Has(w) > 0).ToList(); if (lies.Count > 0) rows.Add(new($"By the bench: {string.Join(", ", lies.Select(w => $"{x.Has(w)} {Realm.Named(w)}"))}.", ("folk:clearbench", "Take it", lies.Any(w => me.RoomFor(w) > 0))));
+                if (_realm.GearFetches(x) is { } bid) rows.Add(new($"The {_realm.NameOf(_realm.Families[bid.Family])} family need {c.KitName}, and give [color=#e3a857]{bid.Price:N0}[/color] for yours.", ("folk:sellshop", "Sell it", true)));
+            }
+            rows.Add(new("[color=#998c75]If you leave it, somebody in the village has the use of it.[/color]", ("folk:leaveshop", "Leave it for good", true))); return;
+        }
+        foreach (var y in _realm.Benches.Where(b => b.Keeper == me)) rows.Add(new($"You have {(y.Gear.Ready ? "" : "the beginnings of ")}{Callings.Of(y.Job)!.KitName} in {_realm.Places[y.Place].Name}, {Map.Distance(y.At, at):N0} m from here."));
+        string? no = _realm.NoShop(me, at); if (no != null) { rows.Add(new($"[color=#998c75]{no}[/color]")); return; }
+        rows.Add(new("There is room for a workshop here. You can take over gear somebody has done with, or build your own."));
+        foreach (var (family, job, price) in _realm.GearHere(me, at).GroupBy(g => g.Job).Select(g => g.First()).Take(6)) rows.Add(new($"The {_realm.NameOf(_realm.Families[family])} family have {Callings.Of(job)!.KitName} standing idle.", ($"folk:buygear:{family}:{(int)job}", $"Buy it for {price:N0}", me.Coins >= price)));
+        foreach (var c in Realm.OwnCrafts) rows.Add(new($"{Large(c.Name)}: {c.KitName} takes {Stuffs(c.Kit)} and about {c.KitDays / 0.7:0} days.", ($"folk:beginshop:{(int)c.Job}", "Begin here", true)));
+    }
+
+    /// <summary>What a button on the workshop page does. Null if it is none of these.</summary>
+    string? ShopDo(string what, Func<int, int> N, Point at)
+    {
+        var me = _self!; var x = _realm.ShopAt(me, at);
+        switch (what)
+        {
+            case "beginshop": return _realm.BeginShop(me, at, (Job)N(2)) is { } b ? Realm.Lacks(b).Count == 0 ? "Everything is here. Now it has to be put together." : "The spot is yours. What you had with you is laid down." : "There is no room for it here.";
+            case "buygear": return _realm.BuyGear(me, at, N(2), (Job)N(3)) != null ? "They help you carry it over. It is yours." : "They will not let it go now.";
+            case "atwork": ClosePage(); StartAtBench(); return "";
+            case "clearbench": return x != null && _realm.ClearBench(x) > 0 ? "It is in your pack." : "You cannot carry any more.";
+            case "sellshop": return x != null && _realm.SellShop(x) ? "It has gone to somebody who needs it." : "They have found another.";
+            case "leaveshop": if (x != null) _realm.LeaveShop(x); return "You leave it to whoever has a use for it.";
+        }
+        return null;
+    }
+    void StartAtBench() { if (Busy || Rooted) return; _tillingWhat = Hand.Shop; _tilling = TillSeconds; _me.Goal = null; _tillingAs = Clip.Knead; _me.Held = Tool.None; }
+
+    // ---- the gear on the ground ----
+
+    readonly Dictionary<int, KitBatch> _gearShown = new(); double _gearAt = -9;
+    /// <summary>What stands in the player's workshops. It rises as it is built.</summary>
+    void DrawGear()
+    {
+        if (_time < _gearAt + 1) return; _gearAt = _time; List<(int Piece, Point At, float Built)>? all = null;
+        Ask(() => all = _realm.Benches.Select(b => { var c = Callings.Of(b.Job)!; double lacks = 0; for (int i = 0; i < c.Kit.Length; i++) lacks += b.Gear.In[i] / c.Kit[i].N / c.Kit.Length; return (_houses.Kit.Pieces.FindIndex(p => p.Name == c.Bench), b.At, b.Gear.Ready ? Kit.AllBuilt : (float)(0.12 + 0.3 * lacks + 0.7 * b.Gear.Built / c.KitDays)); }).ToList(), wait: false);
+        if (all == null) return; foreach (var batch in _gearShown.Values) batch.Clear();
+        foreach (var (piece, at, built) in all) { if (piece < 0) continue; if (!_gearShown.TryGetValue(piece, out var batch)) _gearShown[piece] = batch = new KitBatch(this, _houses.Kit.Pieces[piece].Mesh); batch.Put(new Transform3D(Basis.Identity, Main.V(at)), 0.5f, 1, built, 1); }
+        foreach (var batch in _gearShown.Values) batch.Upload();
+    }
+}

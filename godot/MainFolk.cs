@@ -28,7 +28,7 @@ public partial class RealmMain
     const float GuardSpeed = 5.6f, LosesThemAt = 45, CatchesAt = 1.5f;
 
     /// <summary>What F would do here.</summary>
-    enum Hand { Nothing, Job, Person, Stall, Door, Board, Tree, Water, Ground, Herd }
+    enum Hand { Nothing, Job, Person, Stall, Door, Board, Tree, Water, Ground, Herd, Shop }
     Hand _hand;
     int _handId;
     Undertaking? _handJob, _heading;
@@ -122,7 +122,7 @@ public partial class RealmMain
     {
         _unseen.Clear(); _others.Clear();
         _dead.RemoveWhere(id => { for (int i = 0; i < _frame.Count; i++) if (_frame.Walkers[i].Id == id) return false; return true; });
-        _unseen.UnionWith(_dead); DrawAlong(delta);
+        _unseen.UnionWith(_dead); DrawAlong(delta); DrawGear();
         if (!_afoot) return;
         var wish = Rooted ? Vector3.Zero : Wish(); if (Rooted) _me.Goal = null; var before = _me.Feet;
         if (wish != Vector3.Zero || _me.Goal != null) { StopFelling(); StopSeeking(); StopTilling(); }
@@ -154,6 +154,7 @@ public partial class RealmMain
             var mine = _realm.Tasks.Where(t => t.Who == _self && t.State == JobState.Open).ToList();
             if (_heading == null || !mine.Contains(_heading)) _heading = mine.FirstOrDefault();
             if (mine.FirstOrDefault(t => Map.Distance(t.Job.At, at) <= HireBoard.Near && Ready(t)) is { } job) { _hand = Hand.Job; _handJob = job; _prompt = "F  " + Doing(job.Job); return; }
+            if (LookAtShop(at)) return;
             var stall = _frame.Counters.Where(c => Map.Distance(c.At, at) < StallReach).OrderBy(c => Map.Distance(c.At, at)).Cast<Counter?>().FirstOrDefault();
             if (stall is { } s) { _hand = Hand.Stall; _handId = s.Family; _prompt = s.Family < 0 ? "F  see to your stall" : $"F  look over the stall ({Realm.Named(s.Sells)})"; return; }
             float near = PersonReach; int who = -1;
@@ -199,6 +200,7 @@ public partial class RealmMain
             case Hand.Water: Seek(Wild.Fish); break;
             case Hand.Ground: bool mine = false; Ask(() => mine = _realm.GroundAt(_self!, MyPoint).What == Footing.Yours, wait: true); if (mine) StartTilling(); else Open("land"); break;
             case Hand.Herd: StartTilling(); break;
+            case Hand.Shop: StartAtBench(); break;
         }
     }
 
@@ -334,6 +336,7 @@ public partial class RealmMain
                 case "stall": gone = !StallPage(rows, out title, out note); break;
                 case "mine": MyPage(rows, out title, out note); break;
                 case "land": LandPage(rows, out title, out note); break;
+                case "shop": ShopPage(rows, out title, out note); break;
             }
         }, wait)) return;
         _pagedAt = _time;
@@ -406,6 +409,7 @@ public partial class RealmMain
         foreach (var s in _realm.Places) if (_realm.FineOn(me, s.Id) is > 0 and var fine) rows.Add(new($"The guards of {s.Name} have your name, and want {fine:N0} coins of you."));
         if (me.Bed >= 0) rows.Add(new($"You sleep with the {_realm.NameOf(_realm.Families[me.Bed])} family of {_realm.Places[_realm.Families[me.Bed].Place].Name}, for {me.BedCosts} coins a night.", ("folk:leavebed", "Leave it", true)));
         rows.Add(new(_realm.HoldingOf(me) is { } hold ? $"You hold {(hold.Strips.Count == 1 ? "one strip" : $"{hold.Strips.Count} strips")} of land by {_realm.Places[hold.Place].Name}, with {hold.Beasts} beasts and {hold.Oxen} oxen." : "You have no land and no beasts.", ("folk:land", "Land and beasts", true)));
+        rows.Add(new(_realm.Benches.Count(b => b.Keeper == me) is > 0 and var shops ? $"You have {(shops == 1 ? "a workshop" : $"{shops} workshops")}." : "You have no workshop.", ("folk:shop", "Your workshop (K)", true)));
         rows.Add(new("What you have in hand", Combat.Weapons.Where(x => me.Owns(x.Arm)).Select(x => ($"folk:arm:{(int)x.Arm}", x.Arm == Arm.None ? "Nothing" : Large(x.Name), _arm != x.Arm)).ToArray()));
         rows.Add(new("What you have on", ("folk:hood", me.Hooded ? "Put your hood down" : "Put your hood up", true), ("folk:coat", "Turn your coat", true)));
         if (_realm.PlaceAt(MyPoint) is { } here && here.Market.Seat == here.Id && MyStall(here.Id) == null) rows.Add(new($"{here.Name} has a market. A stall there takes {Realm.StallPlanks} planks to put up. The ground costs {Realm.RentAt(here)} coins a day, and somebody to mind it about {_realm.ClerkAsks(here)}.", ("folk:open", "Take a stall", _realm.FineOn(me, here.Id) == 0 && me.Has(Ware.Plank) >= Realm.StallPlanks)));
@@ -450,7 +454,7 @@ public partial class RealmMain
             switch (w[1])
             {
                 case "trade": next = "trade:" + w[2]; break;
-                case "jobs" or "stall" or "beds" or "land": next = w[1]; break;
+                case "jobs" or "stall" or "beds" or "land" or "shop": next = w[1]; break;
                 case "bed": say = _realm.TakeBed(me, N(2)) ? $"The bed is yours from tonight, for {me.BedCosts} a night." : "They cannot take you in now."; break;
                 case "leavebed": _realm.LeaveBed(me); say = "You give up the bed."; break;
                 case "bid": if (stall != null) _realm.SetBid(stall, (Ware)N(2), N(3), N(4)); break;
@@ -474,7 +478,7 @@ public partial class RealmMain
                 case "rob": deed = _frames.Rob(me, N(2), at, Part, _frame); break;
                 case "steal": deed = _frames.Steal(me, N(2), 5, at, Part, _frame); break;
                 case "kill": deed = _frames.Kill(me, N(2), at, Part, _frame); if (deed is { Done: true }) { _dead.Add(N(2)); next = ""; } break;
-                default: say = LandDo(w[1], N, at) ?? ""; break;
+                default: say = LandDo(w[1], N, at) ?? ShopDo(w[1], N, at) ?? ""; break;
             }
         }, wait: true);
         if (arm is { } a) TakeUp(a);
@@ -500,6 +504,7 @@ public partial class RealmMain
                 case Key.V: StrikeAt(GetViewport().GetMousePosition()); return true;
                 case Key.X: Mount(_self is { Riding: false }); return true;
                 case Key.L: if (_page == "land") ClosePage(); else Open("land"); return true;
+                case Key.K: if (_page == "shop") ClosePage(); else Open("shop"); return true;
                 case Key.J: if (_page == "mine") ClosePage(); else Open("mine"); return true;
                 case Key.Escape: ClosePage(); return true;
                 case Key.T or Key.M or Key.R: return true;       // these move the view away from the player
@@ -528,12 +533,21 @@ public partial class RealmMain
         void Check(bool ok, string what) { GD.Print($"folk {(ok ? "ok  " : "FAIL")} {what}"); if (!ok) bad++; }
         void To(Point p) { _me.Teleport(Main.V(Clear(p) ?? p)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); }
         void Hour() { Take(_frames.Next()); _hourPart = 0.5; }
+        // A workshop of their own: a loom, from planks to cloth.
+        async Task PlayShop()
+        {
+            var place = _frame.Places.OrderByDescending(p => p.People).First(); Point? spot = null; for (int i = 0; i < 300 && spot == null; i++) { var p = new Point(place.Centre.X + (9 + i * 0.25) * Math.Cos(i * 2.4), place.Centre.Y + (9 + i * 0.25) * Math.Sin(i * 2.4)); if (_realm.NoShop(_self!, p) == null && Clear(p) is { } q && Map.Distance(p, q) < 0.5) spot = p; }
+            Check(spot != null, "there is room for a workshop"); if (spot is not { } at) return; To(at); await Frames(5); Open("shop"); await Snap("00a-workshop-page"); _self!.Take(Ware.Plank, 10); _self.Take(Ware.Tool, 2); FolkDo("folk:beginshop:" + (int)Job.Weaver); ClosePage(); Check(_realm.ShopAt(_self, at) != null, "begins one"); if (_realm.ShopAt(_self, at) is not { } x) return;
+            Look(); Check(_hand == Hand.Shop, _prompt); Use(); await Frames(150); Check(x.Gear.Built > 0, $"works on it: {x.Gear.Built:0.00} days in"); for (int d = 0; d < 12 && !x.Gear.Ready; d++) { while (_realm.WorkShop(_self, at).Done && !x.Gear.Ready) { } if (!x.Gear.Ready) for (int h = 0; h < 24; h++) Hour(); } Check(x.Gear.Ready, "the loom stands"); while (_frame.Hour != 11 || _self.DayLeft(_realm.Day) < 0.9) Hour();
+            _self.Take(Ware.Wool, 9); To(new Point(at.X + 1.2, at.Y + 1.2)); await Frames(30); Look(); Use(); await Frames(40); await Snap("00b-at-the-loom"); await Frames(130); while (_realm.WorkShop(_self, MyPoint).Done) { } Check(_self.Has(Ware.Cloth) > 0, $"weaves {_self.Has(Ware.Cloth)} cloth, {_self.Has(Ware.Wool)} wool left"); Open("shop"); await Snap("00c-my-workshop"); ClosePage(); _realm.LeaveShop(x);
+        }
         try
         {
             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
-            if (!OS.GetCmdlineUserArgs().Contains("--fight-only"))
+            if (!OS.GetCmdlineUserArgs().Contains("--fight-only")) await PlayShop();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only"))
             {
             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
 
