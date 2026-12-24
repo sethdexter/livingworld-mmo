@@ -122,13 +122,13 @@ public partial class Player : CharacterBody3D
     /// <summary>How fast a ladder is climbed, in metres a second along it, and how far up one round of the climbing movement carries the body.</summary>
     public const float ClimbSpeed = 1.7f, ClimbStride = 0.6f;
     /// <summary>How near the foot of a ladder, or the hatch at its top, the feet have to come to take it, and how near the hatch nobody can help taking it.</summary>
-    const float LadderReach = 0.45f, HatchMiddle = 0.22f;
+    const float LadderReach = 0.45f, HatchMiddle = 0.4f;       // a hatch is 0.9 m across: anyone standing over the hole is on the ladder
 
     /// <summary>Takes a ladder if the feet are at one end of it and heading for it. True if a climb began.</summary>
     /// <param name="sent">Where a click sent the player, even if the feet have just got there.</param>
     bool TakeLadder(Vector3 wish, Vector3? sent)
     {
-        if (Ladders == null || !OnGround) return false;
+        if (Ladders == null) return false;
         bool still = wish.LengthSquared() < 0.01f;
         if (still) _offLadder = false;
         if (_offLadder) return false;
@@ -139,8 +139,8 @@ public partial class Player : CharacterBody3D
         bool Aimed(Vector3 end) => sent is { } goal && new Vector2(goal.X - end.X, goal.Z - end.Z).Length() < 0.3f;
         var space = GetWorld3D().DirectSpaceState;
         // A ladder is only any use with a hole over its top and a clear floor beside the hole to step off onto.
-        bool Open(in Ladder ladder) => Under(space, ladder.Top) == float.MinValue;
-        if (Ladders.Near(at, false, LadderReach) is { } up && Open(up) && StepOff(space, up) != null)
+        bool Open(in Ladder ladder) => Under(space, ladder.Top) < ladder.Top.Y - 0.6f;       // whatever stands further down the hole is not a floor over it
+        if (OnGround && Ladders.Near(at, false, LadderReach) is { } up && Open(up) && StepOff(space, up) != null)
         {
             // Up: walking into the ladder the way it leans, or sent to its foot by a click.
             var lean = new Vector3(up.Top.X - up.Foot.X, 0, up.Top.Z - up.Foot.Z).Normalized();
@@ -148,7 +148,8 @@ public partial class Player : CharacterBody3D
         }
         if (_on == null && Ladders.Near(at, true, LadderReach) is { } down && Open(down))
         {
-            // Down: walking at the hatch, sent to it by a click, or standing over the middle of it.
+            // Down: walking at the hatch, sent to it by a click, or standing over the middle of it. On a slow frame one stride
+            // can carry the feet from the floor to over the hole, so someone just beginning to drop through is caught by the ladder too.
             var to = new Vector3(down.Top.X - at.X, 0, down.Top.Z - at.Z);
             float far = to.Length();
             if (far < HatchMiddle || (keys && wish.Dot(to / Mathf.Max(far, 0.001f)) > 0.5f) || Aimed(down.Top)) { _on = down; _rung = 1; _up = false; }

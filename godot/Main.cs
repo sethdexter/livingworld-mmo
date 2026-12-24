@@ -531,9 +531,13 @@ public partial class Main : Node3D
             // Sent to one end of a ladder, the player takes it, and is let go at the other end.
             async Task<bool> Ladder(Vector3 end, float height)
             {
+                // A crooked tower's ladders are not quite where its plan has them: the click goes on the ladder's own end, as a player's would.
+                if (_ladders.Near(end, false, 0.9f) is { } up && height > end.Y) end = up.Foot;
+                else if (_ladders.Near(end, true, 0.9f) is { } down) end = down.Top;
                 _player.Goal = end;
                 for (double until = _time + 9; _time < until && (_player.Climbing || Mathf.Abs(_player.Feet.Y - height) > 0.3f);) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
                 await Wait(0.2);
+                if (_player.Climbing || Mathf.Abs(_player.Feet.Y - height) >= 0.3f) GD.Print($"selftest      ladder toward {end:0.00} for height {height:0.00}: feet {_player.Feet:0.00}, climbing {_player.Climbing}, goal {_player.Goal}; ladders near: {string.Join(" | ", _ladders.All.Where(l => l.Top.DistanceTo(end) < 5 || l.Foot.DistanceTo(end) < 5).Select(l => $"foot {l.Foot:0.00} top {l.Top:0.00} off {l.Off:0.00}"))}");
                 return !_player.Climbing && Mathf.Abs(_player.Feet.Y - height) < 0.3f;
             }
             if (_houses.Visit("house_small", V(new Point(150, 60))) is { } spots)
