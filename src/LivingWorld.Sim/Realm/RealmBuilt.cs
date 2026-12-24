@@ -1,7 +1,7 @@
 namespace LivingWorld.Sim;
 
 /// <summary>What a played person has built by hand: the middles of the 2 m squares it stands on.</summary>
-public sealed class Stead { public required Settler Keeper { get; init; } public readonly List<Point> Cells = new(); }
+public sealed partial class Stead { public required Settler Keeper { get; init; } public readonly List<Point> Cells = new(); }
 
 public sealed partial class Settler { /// <summary>How far the block in hand is dressed.</summary>
     internal double Dressing; }
@@ -22,7 +22,9 @@ public sealed partial class Realm
     {
         var st = _steads.Find(x => x.Keeper == who); if (st == null) { if (cells.Length == 0) return; _steads.Add(st = new Stead { Keeper = who }); }
         if (st.Cells.Count == cells.Length && st.Cells.SequenceEqual(cells)) return;
-        var was = new HashSet<Point>(st.Cells); var now = new HashSet<Point>(cells); was.SymmetricExceptWith(now); st.Cells.Clear(); st.Cells.AddRange(now); if (st.Cells.Count == 0) _steads.Remove(st);
+        var was = new HashSet<Point>(st.Cells); var now = new HashSet<Point>(cells);
+        // What a village holds against the ground rent stays where it is.
+        foreach (var c in st.Cells) if (!now.Contains(c) && GroundHeld(who, c)) now.Add(c); was.SymmetricExceptWith(now); st.Cells.Clear(); st.Cells.AddRange(now); if (st.Cells.Count == 0 && st.Owes < 1) _steads.Remove(st);   // what is owed for the ground is not got rid of by pulling it down
         foreach (var s in Places) if (was.Any(p => Map.Distance(p, s.Centre) < s.Streets.Reach + HandNear)) s.Streets.SetHand(_steads.SelectMany(x => x.Cells).Where(p => Map.Distance(p, s.Centre) < s.Streets.Reach + HandNear).ToList());
         who.Touch();
     }
@@ -42,6 +44,7 @@ public sealed partial class Realm
         if (Land.At(at) < 0) return "The land ends here.";
         if (Land.Wet(at)) return "That is water.";
         if (BuiltNear(at, 2, who)) return "Somebody else has built there.";
+        if (SteadOf(who) is { } mine && Crowds(at) is { } owed && Late(mine, owed, RentWaits)) return Late(mine, owed, RentHolds) ? $"{owed.Name} holds what you built here against the {mine.OwesTo(owed.Id):N0} you owe for the ground." : $"You owe {owed.Name} {mine.OwesTo(owed.Id):N0} for the ground you have built on. Pay that first.";
         if (StripAt(at) is { Free: false } strip) return strip.Holder?.Keeper == who ? "That is your own ploughland. Give the strip up first." : strip.Family >= 0 ? $"The {NameOf(Families[strip.Family])} family ploughs that strip." : "Somebody ploughs that strip.";
         if (OnField(at, 1)) return "That lies in a field the village ploughs together.";
         foreach (var g in _gardens) if (Map.Distance(g.At, at) < Math.Max(4, Math.Sqrt(g.Size) * 0.75)) return Families.Find(f => f.Garden == g) is { } f ? $"That is the {NameOf(f)} family's garden." : "That is somebody's garden.";

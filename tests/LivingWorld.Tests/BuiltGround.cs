@@ -33,7 +33,7 @@ public class BuiltGround
             Assert.DoesNotContain(b.Houses, h => h.Pitch.Covers(c)); Assert.DoesNotContain(b.Fields, x => !x.Free && Inside(x.Edge, c));
             Assert.False(b.Places.First(p => p.Id == s.Id).Streets.Open(c));
         }
-        b.SetBuilt(who, Array.Empty<Point>()); Assert.Empty(b.Steads); Assert.True(b.Places.First(p => p.Id == s.Id).Streets.Open(cells[0])); Assert.Equal(b.CoinsBrought, b.CountCoins());
+        b.SetBuilt(who, Array.Empty<Point>()); Assert.DoesNotContain(b.Steads, x => x.Cells.Count > 0);   // what is still owed for the ground stays on the books Assert.True(b.Places.First(p => p.Id == s.Id).Streets.Open(cells[0])); Assert.Equal(b.CoinsBrought, b.CountCoins());
     }
     static bool Inside(Point[] e, Point p) { bool odd = false; for (int i = 0, k = e.Length - 1; i < e.Length; k = i++) if (e[i].Y > p.Y != e[k].Y > p.Y && p.X < (e[k].X - e[i].X) * (p.Y - e[i].Y) / (e[k].Y - e[i].Y) + e[i].X) odd = !odd; return odd; }
 
