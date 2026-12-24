@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using LiteNetLib;
 using LiteNetLib.Utils;
 using LivingWorld.Sim;
@@ -52,27 +53,47 @@ public sealed class Visit : IDisposable
     public void AskSite(int yard, float x, float z) => Ask(Hand.May, yard, 0, x, z, 0, 0);
     void Ask(Hand hand, int yard, int piece, float x, float z, int floor, int turns)
     {
-        if (piece < 0) return; var w = new NetDataWriter(); w.Put((byte)Asks.Hand); w.Put((byte)hand); w.Put(yard); w.Put((ushort)piece); w.Put(x); w.Put(z); w.Put((byte)floor); w.Put((byte)((turns % 8 + 8) % 8)); _peer?.Send(w, DeliveryMethod.ReliableOrdered);
+        if (piece < 0) return; var w = new NetDataWriter(); w.Put((byte)Asks.Hand); w.Put((byte)hand); w.Put(yard); w.Put((ushort)piece); w.Put(x); w.Put(z); w.Put((byte)floor); w.Put((byte)((turns % 8 + 8) % 8)); Send(w, DeliveryMethod.ReliableOrdered);
     }
 
-    /// <param name="secret">What this player is known by on this server, from one visit to the next. Whoever has it is them. Leave it out to come as a stranger.</param>
-    public Visit(string host, int port = Protocol.Port, string? secret = null)
+    /// <summary>The key by which this server is known, once it has shown it. Keep it and give it to the next visit, which then talks to no other.</summary>
+    public byte[]? ServerKey { get; private set; } readonly byte[]? _known; readonly ECDiffieHellman _key = Sealed.NewKey(); Sealed? _line;
+    void Send(NetDataWriter w, DeliveryMethod how) { if (_line != null) _peer?.Send(_line.Seal(w.AsReadOnlySpan(), how), how); }
+    void Leave(string why) { Gone ??= why; _peer?.Disconnect(); }
+    /// <summary>The server's half of the keys. Who we are is said only to the server we know, and only once nobody else can hear it.</summary>
+    void Agree(NetDataReader from)
     {
+        byte[] theirs, self, sign; try { theirs = from.GetBytesWithLength(); self = from.GetBytesWithLength(); sign = from.GetBytesWithLength(); } catch (Exception e) when (e is not CryptographicException) { throw new CryptographicException("Not a greeting."); }
+        byte[] said = Sealed.Said(Sealed.Shown(_key), theirs); using (var its = ECDsa.Create()) { its.ImportSubjectPublicKeyInfo(self, out _); if (!its.VerifyHash(said, sign)) throw new CryptographicException("Not signed by them."); }
+        if (_known != null && !_known.AsSpan().SequenceEqual(self)) { Leave("This is not the server you played on before, so nothing was told to it."); return; }
+        ServerKey = self; _line = Sealed.Agree(_key, theirs, said, false); var w = new NetDataWriter(); w.Put(_secret); Send(w, DeliveryMethod.ReliableOrdered);
+    }
+
+    /// <param name="server">The key the server had last time, or null if we have not been there.</param>
+    /// <param name="secret">What this player is known by on this server, from one visit to the next. Whoever has it is them. Leave it out to come as a stranger.</param>
+    public Visit(string host, int port = Protocol.Port, string? secret = null, byte[]? server = null)
+    {
+        _known = server;
         _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000 };
-        _ears.NetworkReceiveEvent += (_, from, _, _) => { BytesIn += from.AvailableBytes; Hear(from); };
+        _ears.NetworkReceiveEvent += (_, from, _, how) =>
+        {
+            BytesIn += from.AvailableBytes;
+            try { if (_line == null) Agree(from); else if (_line.Open(from.GetRemainingBytesSpan(), how) is { } said) Hear(new NetDataReader(said)); }
+            catch (CryptographicException) { Leave("The line to the server is not to be trusted. Somebody may be meddling with it."); }
+        };
         _ears.PeerDisconnectedEvent += (_, why) =>
         {
             // A server that is still growing its land does not answer yet, so go on knocking.
             if (why.Reason == DisconnectReason.ConnectionFailed && Now == null && _tries++ < Tries) { Knock(); return; }
             string? said = null; try { if (why.AdditionalData is { AvailableBytes: > 0 } d) said = d.GetString(200); } catch (Exception) { }
-            Gone = said ?? (why.Reason == DisconnectReason.ConnectionFailed ? "No server answers there." : "The line to the server is lost.");
+            Gone ??= said ?? (why.Reason == DisconnectReason.ConnectionFailed ? "No server answers there." : "The line to the server is lost.");
         };
         _host = host; _port = port; _secret = secret ?? NewSecret(); _net.Start(); Knock();
     }
     public static string NewSecret() => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24));
     /// <summary>One try takes about five seconds.</summary>
     const int Tries = 24; readonly string _host, _secret; readonly int _port; int _tries;
-    void Knock() { var w = new NetDataWriter(); w.Put(Protocol.Key); w.Put(_secret); _peer = _net.Connect(_host, _port, w); }
+    void Knock() { var w = new NetDataWriter(); w.Put(Protocol.Key); w.PutBytesWithLength(Sealed.Shown(_key)); _peer = _net.Connect(_host, _port, w); }
 
     /// <summary>Takes in whatever has come and moves the clock on. Call it every frame.</summary>
     public void Step(double delta)
@@ -85,24 +106,24 @@ public sealed class Visit : IDisposable
     /// <summary>Says where we are now. The server believes it if it can be.</summary>
     public void Stand(Point at, float up, float facing, Gait gait)
     {
-        var w = new NetDataWriter(); w.Put((byte)Asks.At); w.Put(_puts); w.Put((float)at.X); w.Put((float)at.Y); w.Put(up); w.Put(facing); w.Put((byte)gait); _peer?.Send(w, DeliveryMethod.Sequenced);
+        var w = new NetDataWriter(); w.Put((byte)Asks.At); w.Put(_puts); w.Put((float)at.X); w.Put((float)at.Y); w.Put(up); w.Put(facing); w.Put((byte)gait); Send(w, DeliveryMethod.Sequenced);
     }
-    public void Say(string text) { var w = new NetDataWriter(); w.Put((byte)Asks.Say); w.Put(text.Length > Protocol.SayAtMost ? text[..Protocol.SayAtMost] : text); _peer?.Send(w, DeliveryMethod.ReliableOrdered); }
+    public void Say(string text) { var w = new NetDataWriter(); w.Put((byte)Asks.Say); w.Put(text.Length > Protocol.SayAtMost ? text[..Protocol.SayAtMost] : text); Send(w, DeliveryMethod.ReliableOrdered); }
 
     /// <summary>Asks the server for something: "use" for whatever is at hand, "mine", "hunt", "gather", "close", or a button of the page by its id.</summary>
-    public void Do(string what) { var w = new NetDataWriter(); w.Put((byte)Asks.Do); w.Put(what); _peer?.Send(w, DeliveryMethod.ReliableOrdered); }
+    public void Do(string what) { var w = new NetDataWriter(); w.Put((byte)Asks.Do); w.Put(what); Send(w, DeliveryMethod.ReliableOrdered); }
 
     /// <summary>Strikes with what is in hand, toward an angle on the map. Whether it meets anything is for the server to say.</summary>
-    public void Strike(float toward) { var w = new NetDataWriter(); w.Put((byte)Asks.Strike); w.Put(toward); _peer?.Send(w, DeliveryMethod.ReliableOrdered); }
+    public void Strike(float toward) { var w = new NetDataWriter(); w.Put((byte)Asks.Strike); w.Put(toward); Send(w, DeliveryMethod.ReliableOrdered); }
     /// <summary>Raises a shield, or lets it down.</summary>
-    public void Guard(bool up) { var w = new NetDataWriter(); w.Put((byte)Asks.Guard); w.Put(up); _peer?.Send(w, DeliveryMethod.ReliableOrdered); }
+    public void Guard(bool up) { var w = new NetDataWriter(); w.Put((byte)Asks.Guard); w.Put(up); Send(w, DeliveryMethod.ReliableOrdered); }
 
     void Turn(Frame f)
     {
         var people = _people.TryGetValue(Protocol.HourOf(f), out var p) ? p : new(); f.Walkers = people.ToArray(); f.Count = people.Count; Now = f; Turned?.Invoke(f);
     }
 
-    void Hear(NetPacketReader from)
+    void Hear(NetDataReader from)
     {
         var kind = (Tells)from.GetByte();
         switch (kind)
@@ -144,5 +165,5 @@ public sealed class Visit : IDisposable
             case Tells.Heard: int who = from.GetInt(); Said?.Invoke(who, from.GetString(Protocol.SayAtMost * 2)); return;
         }
     }
-    public void Dispose() => _net.Stop();
+    public void Dispose() { _net.Stop(); _line?.Dispose(); _key.Dispose(); }
 }

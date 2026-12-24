@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using LiteNetLib;
 using LiteNetLib.Utils;
 using LivingWorld.Sim;
@@ -25,10 +26,12 @@ public sealed class HostOptions
 /// </summary>
 public sealed partial class Host : IDisposable
 {
+    /// <summary>Somebody at the gate: the line to them once it is sealed, and who they say they are, once they have said it.</summary>
+    sealed class Knock { public required byte[] Key; public Sealed? Line; public string? Who; public double At; }
     /// <summary>A player who is here now.</summary>
     sealed class Guest
     {
-        public required NetPeer Peer; public required int Id;
+        public required NetPeer Peer; public required int Id; public required Sealed Line;
         public Point At; public float Up, Facing; public Gait Gait;
         /// <summary>How far they may still go before they have gone too fast, in metres.</summary>
         public double Leave = 4; public int Puts; public double SaidAt = -10;
@@ -43,7 +46,7 @@ public sealed partial class Host : IDisposable
     }
 
     readonly HostOptions _o; readonly Action<string> _log; readonly NetManager _net; readonly EventBasedNetListener _ears = new();
-    readonly Dictionary<NetPeer, Guest> _guests = new(); readonly Dictionary<NetPeer, string> _knocked = new(); readonly Dictionary<string, Known> _known = new(); readonly object _gate = new(); readonly Random _dice = new();
+    readonly Dictionary<NetPeer, Guest> _guests = new(); readonly Dictionary<NetPeer, Knock> _knocked = new(); readonly ECDsa _self; readonly Dictionary<string, Known> _known = new(); readonly object _gate = new(); readonly Random _dice = new();
     readonly RealmFrames _frames; Frame _now, _ready = null!; Task<Frame>? _next; bool _hasReady; double _part; int _ids;
     double _time, _savedAt, _nearAt, _peopleAt; Task? _saving; readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew(); double _last;
     (Frame Was, Frame Now, byte[] Bytes)? _packed;
@@ -64,17 +67,16 @@ public sealed partial class Host : IDisposable
             var realm = new Realm(new RealmOptions { Seed = _o.Seed }); _frames = new RealmFrames(realm); _log($"A new land, seed {_o.Seed}. Letting {_o.Years} years go by.");
             _frames.Skip(_o.Years * World.DaysPerYear * 24 + 7); _now = _frames.Next();
         }
-        _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000 };
+        _self = Self(); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000 };
         _ears.ConnectionRequestEvent += r =>
         {
-            if (_guests.Count >= _o.MostPlayers) { Refuse(r, "The land is full."); return; }
-            string? key = null, secret = null; try { key = r.Data.GetString(100); secret = r.Data.GetString(64); } catch (Exception) { }
-            if (key != Protocol.Key || secret is not { Length: >= 16 }) { Refuse(r, "This game and the server are different versions."); return; }
-            string who = Hidden(secret); if (_knocked.ContainsValue(who)) { Refuse(r, "You are in this land already, from another window."); return; }
-            _knocked[r.Accept()] = who;
+            if (_knocked.Count >= _o.MostPlayers) { Refuse(r, "The land is full."); return; }
+            string? key = null; byte[]? theirs = null; try { key = r.Data.GetString(100); theirs = r.Data.GetBytesWithLength(); } catch (Exception) { }
+            if (key != Protocol.Key || theirs is not { Length: > 0 and < 200 }) { Refuse(r, "This game and the server are different versions."); return; }
+            _knocked[r.Accept()] = new Knock { Key = theirs, At = _time };
         };
-        _ears.PeerConnectedEvent += Come; _ears.PeerDisconnectedEvent += (p, why) => { _knocked.Remove(p); if (_guests.Remove(p, out var g)) { Leaves(g); _log($"Player {g.Id} has left ({why.Reason}). {_guests.Count} here."); } };
-        _ears.NetworkReceiveEvent += (p, from, _, _) => { try { Hear(p, from); } catch (Exception e) { _log($"A message made no sense, so its sender is out: {e.Message}"); p.Disconnect(); } };
+        _ears.PeerConnectedEvent += p => { try { Greet(p); } catch (CryptographicException) { p.Disconnect(); } }; _ears.PeerDisconnectedEvent += (p, why) => { if (_guests.Remove(p, out var g)) { Leaves(g); _log($"Player {g.Id} has left ({why.Reason}). {_guests.Count} here."); } if (_knocked.Remove(p, out var k)) k.Line?.Dispose(); };
+        _ears.NetworkReceiveEvent += (p, from, _, how) => { try { if (_knocked.GetValueOrDefault(p)?.Line is { } line && line.Open(from.GetRemainingBytesSpan(), how) is { } said) { var words = new NetDataReader(said); if (_guests.TryGetValue(p, out var g)) Hear(g, words); else Admit(p, words); } } catch (Exception e) { _log($"A message made no sense, so its sender is out: {e.Message}"); p.Disconnect(); } };
         Remember(); RememberBuilt(); if (!_net.Start(_o.Port)) throw new InvalidOperationException($"Port {_o.Port} is taken. Is a server running already?");
         _log($"{Realm.People} people in {_now.Places.Length} places. Listening on port {Port}. An hour lasts {_o.SecondsPerHour:0.#} seconds.");
     }
@@ -87,7 +89,7 @@ public sealed partial class Host : IDisposable
     public void Step()
     {
         double now = _clock.Elapsed.TotalSeconds, delta = Math.Min(now - _last, 0.5); _last = now; _time = now;
-        _net.PollEvents();
+        _net.PollEvents(); if (_knocked.Count > _guests.Count) foreach (var (p, k) in _knocked) if (k.Who == null && _time > k.At + 10) { p.Disconnect(); break; }       // came to the gate and said nothing
         _part += delta / _o.SecondsPerHour;
         if (!_hasReady && _next == null && _part > 0.4) _next = Task.Run(() => { var t = System.Diagnostics.Stopwatch.StartNew(); Frame f; lock (_gate) f = _frames.Next(); WorstHour = Math.Max(WorstHour, t.Elapsed.TotalMilliseconds); return f; });
         // The coming hour goes out as soon as it is known, so that every game has it when the hour turns.
@@ -105,6 +107,28 @@ public sealed partial class Host : IDisposable
     }
 
     // ---- coming in ----
+
+    /// <summary>The server's own key, by which a game knows it again. It is kept beside the land. A land that is not kept has a new one each time.</summary>
+    ECDsa Self()
+    {
+        string? file = _o.File == null ? null : _o.File + ".key"; var key = ECDsa.Create(ECCurve.NamedCurves.nistP256); if (file == null) return key;
+        if (File.Exists(file)) { key.ImportPkcs8PrivateKey(File.ReadAllBytes(file), out _); return key; }
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!); var how = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write }; if (!OperatingSystem.IsWindows()) how.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        using (var to = new FileStream(file, how)) to.Write(key.ExportPkcs8PrivateKey()); return key;
+    }
+    /// <summary>Somebody has reached the gate. Both ends agree on keys before anything is said.</summary>
+    void Greet(NetPeer peer)
+    {
+        if (!_knocked.TryGetValue(peer, out var k)) return; using var mine = Sealed.NewKey(); byte[] shown = Sealed.Shown(mine), said = Sealed.Said(k.Key, shown); k.Line = Sealed.Agree(mine, k.Key, said, true);
+        var w = new NetDataWriter(); w.PutBytesWithLength(shown); w.PutBytesWithLength(_self.ExportSubjectPublicKeyInfo()); w.PutBytesWithLength(_self.SignHash(said)); peer.Send(w, DeliveryMethod.ReliableOrdered);
+    }
+    /// <summary>The first thing anybody says is who they are.</summary>
+    void Admit(NetPeer peer, NetDataReader from)
+    {
+        string secret = from.GetString(64); if (secret.Length < 16) throw new InvalidDataException("nobody"); string who = Hidden(secret);
+        if (_knocked.Values.Any(k => k.Who == who)) { var w = new NetDataWriter(); w.Put("You are in this land already, from another window."); peer.Disconnect(w); return; }
+        _knocked[peer].Who = who; Come(peer);
+    }
 
     void Come(NetPeer peer)
     {
@@ -129,9 +153,8 @@ public sealed partial class Host : IDisposable
 
     // ---- what a player's game says ----
 
-    void Hear(NetPeer peer, NetPacketReader from)
+    void Hear(Guest g, NetDataReader from)
     {
-        if (!_guests.TryGetValue(peer, out var g)) return;
         switch ((Asks)from.GetByte())
         {
             case Asks.At:
@@ -159,8 +182,8 @@ public sealed partial class Host : IDisposable
 
     // ---- what is sent ----
 
-    void Send(Guest g, NetDataWriter w, DeliveryMethod how = DeliveryMethod.ReliableOrdered) { g.Peer.Send(w, how); BytesOut += w.Length; }
-    void Send(Guest g, byte[] all) { g.Peer.Send(all, DeliveryMethod.ReliableOrdered); BytesOut += all.Length; }
+    void Send(Guest g, NetDataWriter w, DeliveryMethod how = DeliveryMethod.ReliableOrdered) { var made = g.Line.Seal(w.AsReadOnlySpan(), how); g.Peer.Send(made, how); BytesOut += made.Length; }
+    void Send(Guest g, byte[] all) { var made = g.Line.Seal(all, DeliveryMethod.ReliableOrdered); g.Peer.Send(made, DeliveryMethod.ReliableOrdered); BytesOut += made.Length; }
 
     void SendHour(Guest g, Frame f)
     {
@@ -202,5 +225,5 @@ public sealed partial class Host : IDisposable
         _saving.ContinueWith(t => _log("The land could not be saved: " + t.Exception!.InnerException?.Message), TaskContinuationOptions.OnlyOnFaulted);
         if (wait) { _saving.Wait(); _log("The land is saved."); }
     }
-    public void Dispose() => _net.Stop();
+    public void Dispose() { _net.Stop(); foreach (var k in _knocked.Values) k.Line?.Dispose(); _self.Dispose(); }
 }

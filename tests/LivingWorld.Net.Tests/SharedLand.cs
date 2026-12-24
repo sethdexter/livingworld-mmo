@@ -87,7 +87,7 @@ public class SharedLand
         using var host = Land(); var ears = new EventBasedNetListener(); var odd = new NetManager(ears); odd.Start(); string? why = null; bool gone = false; ears.PeerDisconnectedEvent += (_, i) => { gone = true; try { why = i.AdditionalData.GetString(200); } catch { } };
         odd.Connect("127.0.0.1", host.Port, "another game"); Assert.True(Until(host, Array.Empty<Visit>(), () => { odd.PollEvents(); return gone; })); Assert.Contains("different versions", why);
         using var a = new Visit("127.0.0.1", host.Port); Assert.True(Until(host, new[] { a }, () => a.Now != null, 40)); gone = false;
-        var w = new NetDataWriter(); w.Put(Protocol.Key); w.Put(Visit.NewSecret()); var peer = odd.Connect("127.0.0.1", host.Port, w); Assert.True(Until(host, new[] { a }, () => { odd.PollEvents(); return host.Players == 2; }));
+        var w = new NetDataWriter(); w.Put(Protocol.Key); using var key = Sealed.NewKey(); w.PutBytesWithLength(Sealed.Shown(key)); bool greeted = false; ears.NetworkReceiveEvent += (_, _, _, _) => greeted = true; var peer = odd.Connect("127.0.0.1", host.Port, w); Assert.True(Until(host, new[] { a }, () => { odd.PollEvents(); return greeted; })); Assert.Equal(1, host.Players);
         peer!.Send(new byte[] { 200, 1, 2, 3 }, DeliveryMethod.ReliableOrdered); Assert.True(Until(host, new[] { a }, () => { odd.PollEvents(); return gone && host.Players == 1; })); Assert.Null(a.Gone); odd.Stop();
     }
 

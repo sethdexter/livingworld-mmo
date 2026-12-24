@@ -56,7 +56,8 @@ public partial class OnlineMain : Node3D
         _speak.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.Minsize, 14);
         _speak.TextSubmitted += text => { if (text.Trim() != "") _visit.Say(text); _speak.Clear(); _speak.Visible = false; _speak.ReleaseFocus(); };
 
-        _visit = new Visit(host, port, Secret(name, host, port));
+        string at = host is "127.0.0.1" or "localhost" ? "" : Named(name, host, port) + ".server";       // nobody stands between two programs on one computer
+        _visit = new Visit(host, port, Secret(name, host, port), at != "" && System.IO.File.Exists(at) ? System.IO.File.ReadAllBytes(at) : null); _keepServer = at;
         _visit.Turned += f => { _frame = f; if (_begun) { _houses.Take(f); _land.Take(f); } };
         _visit.Put += at => { if (!_begun) return; if (_downAt >= 0) { _downAt = -1; _me.Rest(); } _me.Teleport(Main.V(at), _me.Facing); };
         _visit.Said += (who, text) => _talk.Add((_time, who == _visit.Me ? $"You say: {text}" : $"Somebody near you says: {text}"));
@@ -65,16 +66,20 @@ public partial class OnlineMain : Node3D
         if (_shots != null) RunShots(_shots);
     }
 
+    static string Named(string name, string host, int port) => ProjectSettings.GlobalizePath("user://online/" + string.Concat($"{name}@{host}_{port}".Select(c => char.IsLetterOrDigit(c) || c is '@' or '.' or '-' ? c : '_')));
+    /// <summary>Where the key of this server is to be kept once it has let us in, so that no other can pass for it the next time.</summary>
+    string _keepServer = "";
     /// <summary>What the server knows this player by. One for each server, so that none of them can pass itself off as us at another.</summary>
     static string Secret(string name, string host, int port)
     {
-        string file = ProjectSettings.GlobalizePath("user://online/" + string.Concat($"{name}@{host}_{port}".Select(c => char.IsLetterOrDigit(c) || c is '@' or '.' or '-' ? c : '_')) + ".secret");
+        string file = Named(name, host, port) + ".secret";
         if (System.IO.File.Exists(file) && System.IO.File.ReadAllText(file).Trim() is { Length: >= 16 and < 64 } had) return had;
         System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file)!); string made = Visit.NewSecret(); System.IO.File.WriteAllText(file, made); return made;
     }
 
     void Begin()
     {
+        if (_keepServer != "" && _visit.ServerKey is { } key && !System.IO.File.Exists(_keepServer)) System.IO.File.WriteAllBytes(_keepServer, key);
         AddChild(_rig = new Rig { Name = "Rig", MaxDist = 160, Bounds = new Vector4(-8200, 8200, -8200, 8200) });
         AddChild(_houses = new Houses { Name = "Houses", Wider = true });
         AddChild(_land = new Land { Name = "Land" }); _land.Begin(_visit.Land, _houses.Kit); _land.Blocked = p => _houses.OnPlot(p, 1.5);
