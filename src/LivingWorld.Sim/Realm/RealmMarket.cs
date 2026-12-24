@@ -159,6 +159,7 @@ public sealed partial class Realm
         BuysABeast(f, Places[f.Place], m, rich); Yoke(f, m);
         // Timber for the roof, seed for the spring, and boards for a cart.
         double patch = f.Worn - 3 - f.Stock[(int)Ware.Plank] - 0.5 * Labour.PlanksPerLog * f.Stock[(int)Ware.Log]; if (patch > 3 && !pressed) Need(Ware.Plank, Math.Min(10, patch), 1.4);
+        if (f.Horses > 0 && Corn(f) is > 0 and var corn && 2 * eats + corn * (away ? 6 : 3) - f.Stock[(int)Ware.Grain] is > 1 and var oats) Need(Ware.Grain, oats, 1.5);
         double seed = Season is 3 or 0 && f.Fields.Count > 0 ? SeedKept(f) - f.Stock[0] : 0; if (seed > 1) Need(Ware.Grain, Math.Min(40, seed), 1.8);
         if (Season <= 1 && f.Garden is { } bed && (bed.Size - bed.Sown) / EachPlants - f.Stock[(int)Ware.Greens] is > 1 and var plants) Need(Ware.Greens, plants, 1.3);
         if (!f.HasCart && f.Members.Exists(i => Souls[i].Calling == Job.Merchant)) { if (f.Stock[(int)Ware.Plank] < CartPlanks) Need(Ware.Plank, CartPlanks - f.Stock[(int)Ware.Plank], 1.6); if (f.Stock[(int)Ware.Tool] < 1) Need(Ware.Tool, 1, 1.6); Carts(f); }

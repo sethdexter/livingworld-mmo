@@ -35,6 +35,8 @@ public partial class Player : CharacterBody3D
     public Tool Held;
     /// <summary>Hurt badly enough to limp: slower, and no running. And moving with care behind a raised shield.</summary>
     public bool Wounded, Slow;
+    /// <summary>In the saddle: how much faster than on foot, as a part of it, and how high the body sits. Both are nought on foot.</summary>
+    public float Swifter, Seat;
     /// <summary>How fast the feet go behind a raised shield, in metres a second, and how much a wound slows them.</summary>
     const float GuardSpeed = 1.8f, WoundedPace = 0.7f;
     /// <summary>Which way the body faces, as an angle on the map: 0 is east and a quarter turn is north.</summary>
@@ -214,7 +216,7 @@ public partial class Player : CharacterBody3D
         if (_hold > 0) { _hold--; Animate(0, Clip.Idle, 0); return; }
         delta = Mathf.Min(delta, 0.25f);        // after a long hitch, walk on from here rather than leap
         run &= !Wounded && !Slow;
-        float speed = run ? RunSpeed : WalkSpeed;
+        float speed = (run ? RunSpeed : WalkSpeed) * (1 + Swifter);
         if (Wounded) speed *= WoundedPace;
         if (Slow) speed = Mathf.Min(speed, GuardSpeed);
         var sent = wish.LengthSquared() > 0.001f ? null : Goal;
@@ -255,7 +257,7 @@ public partial class Player : CharacterBody3D
         float went = moved.Length();
         bool going = went > 0.3f * delta && wish.LengthSquared() > 0.01f;
         if (going) _facing = Mathf.LerpAngle(_facing, Mathf.Atan2(-wish.Z, wish.X), 1 - Mathf.Exp(-14 * delta));
-        Animate(delta, going ? run ? Clip.Run : Wounded ? Clip.Limp : Clip.Walk : Clip.Idle, went);
+        Animate(delta, going && Seat <= 0 ? run ? Clip.Run : Wounded ? Clip.Limp : Clip.Walk : Clip.Idle, went);
     }
 
     /// <summary>Carries the body's movement on by one frame: the work in hand if there is any, or else standing, walking or running.</summary>
@@ -329,7 +331,7 @@ public partial class Player : CharacterBody3D
         var m = new Basis(Vector3.Up, _facing);
         var b = _buffer;
         b[0] = m.X.X; b[1] = m.Y.X; b[2] = m.Z.X; b[3] = 0;
-        b[4] = m.X.Y; b[5] = m.Y.Y; b[6] = m.Z.Y; b[7] = _lift;
+        b[4] = m.X.Y; b[5] = m.Y.Y; b[6] = m.Z.Y; b[7] = _lift + Seat;
         b[8] = m.X.Z; b[9] = m.Y.Z; b[10] = m.Z.Z; b[11] = 0;
         b[12] = Clothes.R; b[13] = Clothes.G; b[14] = Clothes.B; b[15] = 1;
         var move = Crowd.Moving(_clip, _phase, (int)Held, _was, _wasPhase, _fade);

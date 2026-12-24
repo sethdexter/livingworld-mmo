@@ -72,9 +72,9 @@ public sealed partial class Realm
             f.Members.Clear(); Hand(f, to);
         }
         if (f.Members.Count > 0) return;
-        var s = Places[f.Place]; s.Families.Remove(f.Id); s.Treasury += f.Coins; f.Coins = 0; Leave(f, s);
+        var s = Places[f.Place]; s.Families.Remove(f.Id); s.Treasury += f.Coins; f.Coins = 0; LosesHorses(f, false); Leave(f, s);
     }
-    static void Hand(Family from, Family to) { to.Herd += from.Herd; from.Herd = 0; to.Oxen += from.Oxen; from.Oxen = 0; to.Coins += from.Coins; from.Coins = 0; for (int w = 0; w < Callings.Wares; w++) { to.Stock[w] += from.Stock[w]; from.Stock[w] = 0; } }
+    static void Hand(Family from, Family to) { to.Herd += from.Herd; from.Herd = 0; to.Oxen += from.Oxen; from.Oxen = 0; HandHorses(from, to); to.Coins += from.Coins; from.Coins = 0; for (int w = 0; w < Callings.Wares; w++) { to.Stock[w] += from.Stock[w]; from.Stock[w] = 0; } }
     /// <summary>What cannot be carried away stays for whoever comes next.</summary>
     void Leave(Family f, Settlement s)
     {
@@ -118,7 +118,7 @@ public sealed partial class Realm
 
         void Join(Soul who, Family from, Family to)
         {
-            double share = 0.8 / (from.Members.Count + 1); long coins = (long)(Math.Max(0, from.Coins) * share); from.Coins -= coins; to.Coins += coins; double head = from.Herd * share; from.Herd -= head; to.Herd += head; int yoked = from.Oxen / 2; from.Oxen -= yoked; to.Oxen += yoked;
+            double share = 0.8 / (from.Members.Count + 1); long coins = (long)(Math.Max(0, from.Coins) * share); from.Coins -= coins; to.Coins += coins; double head = from.Herd * share; from.Herd -= head; to.Herd += head; int yoked = from.Oxen / 2; from.Oxen -= yoked; to.Oxen += yoked; if (from.Horses > 1) { from.Horses--; to.Horses++; }
             foreach (var w in new[] { Ware.Grain, Ware.Tool, Ware.Log, Ware.Cheese }) { float part = (float)(from.Stock[(int)w] * share); from.Stock[(int)w] -= part; to.Stock[(int)w] += part; }
             if (from.Fields.Count > 1 && who.Calling == Job.Farmer) { var x = from.Fields[^1]; from.Fields.Remove(x); to.Fields.Add(x); x.Family = to.Id; }
             from.Members.Remove(who.Id); to.Members.Add(who.Id); who.Family = to.Id;
@@ -236,7 +236,7 @@ public sealed partial class Realm
             if (better.o != null && better.d > Draw(s) + 0.3 && _rng.Chance(0.5)) Move(f, s, better.o);
             else if (_rng.Chance(0.35))
             {
-                Tell("leaving", $"The {NameOf(f)} family give up and leave {s.Name}."); Left += f.Members.Count; CoinsBrought -= f.Coins; f.Coins = 0;
+                Tell("leaving", $"The {NameOf(f)} family give up and leave {s.Name}."); Left += f.Members.Count; CoinsBrought -= f.Coins; f.Coins = 0; LosesHorses(f, true);
                 foreach (int i in f.Members) Souls[i].Alive = false; f.Members.Clear(); s.Families.Remove(f.Id); Leave(f, s);
             }
         }

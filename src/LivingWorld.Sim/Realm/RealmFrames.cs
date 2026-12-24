@@ -4,7 +4,7 @@ namespace LivingWorld.Sim;
 public readonly record struct Settled(int Id, string Name, Point Centre, double Reach, int People);
 /// <summary>Where a family without a roof sleeps.</summary>
 public readonly record struct Tent(Point At, double Facing);
-public enum Beast : byte { Sheep, Cow, Goat, Pig, Ox }
+public enum Beast : byte { Sheep, Cow, Goat, Pig, Ox, Horse }
 /// <summary>A kitchen garden: a plot of so many square metres, longer than broad, laid out along Facing. State: 0 bare, 1 set with young plants, 2 green, 3 winter stalks.</summary>
 public readonly record struct Bed(Point At, double Facing, float Size, byte State, int Family);
 /// <summary>
@@ -351,10 +351,10 @@ public sealed class RealmFrames
         var r = Realm; var p = r.Souls[id]; double leaves = wake + 0.5;
         if (f.Went is not { } w) { if (f.Trip is { Stays: >= 0 } t) b.Day.Enqueue(new Errand { Leaves = 8, To = Bed(r.Places[t.To], p), Inside = true, Says = "Waits for buyers" }); return; }
         var from = TownPlan.Along(w.Path, w.From); b.Pace = Math.Max(1050, (w.To - w.From) / 9.5);
-        if (Map.Distance(b.At, from) > 3) b.Day.Enqueue(new Errand { Leaves = leaves, To = from, Cart = f.HasCart && f.Oxen > 0 });
+        if (Map.Distance(b.At, from) > 3) b.Day.Enqueue(new Errand { Leaves = leaves, To = from, Cart = f.HasCart && f.Draws });
         double all = TownPlan.Length(w.Path); bool there = w.To >= all - 1;
         // Their own copy: the road itself may be moved while they are on it.
-        b.Day.Enqueue(new Errand { Leaves = leaves, Path = new(w.Path), From = w.From, Until = Math.Min(all, w.To), Cart = f.HasCart && f.Oxen > 0, Says = f.Trip == null || f.Trip.Homeward ? $"Drives on toward {r.Places[f.Place].Name} and home" : $"Drives on toward {r.Places[f.Trip.To].Name}" });
+        b.Day.Enqueue(new Errand { Leaves = leaves, Path = new(w.Path), From = w.From, Until = Math.Min(all, w.To), Cart = f.HasCart && f.Draws, Says = f.Trip == null || f.Trip.Homeward ? $"Drives on toward {r.Places[f.Place].Name} and home" : $"Drives on toward {r.Places[f.Trip.To].Name}" });
         if (f.Trip == null) b.Day.Enqueue(new Errand { Leaves = leaves, To = home, Inside = true, Says = "Is home from the road" });
         else if (there) b.Day.Enqueue(new Errand { Leaves = leaves, To = Bed(r.Places[f.Trip.To], p), Inside = true, Says = "Puts up for the night" });
         else { var stop = TownPlan.Along(w.Path, w.To); if (r.Works.Where(x => x.Plan == "waystation" && x.Done && Map.Distance(x.Place.At, stop) < 2500).OrderBy(x => Map.Distance(x.Place.At, stop)).FirstOrDefault() is { } inn) b.Day.Enqueue(new Errand { Leaves = leaves, To = inn.Place.At, Inside = true, Says = $"Stops for the night at {r.Places[inn.Settlement].Name}" }); }
@@ -384,6 +384,7 @@ public sealed class RealmFrames
                     // Before the plough of whoever had them last, and home by the house on any other day.
                     if (f.Drove >= 0 && r.Souls[f.Drove].Alive) all.Add(new(r.Souls[f.Drove].At, f.Oxen, Beast.Ox, f.Id, f.Drove, 3, true)); else if (YardOf(f, s) is { } stands) all.Add(new(stands, f.Oxen, Beast.Ox, f.Id, -1, 2));
                 }
+                if (f.Horses + f.Foals.Count > 0 && (f.Trip == null || f.Foals.Count + f.Horses > 1) && YardOf(f, s) is { } stable) all.Add(new(stable, f.Horses + f.Foals.Count - (f.Trip == null ? 0 : 1), Beast.Horse, f.Id, -1, 2.5f));
                 if (n <= 0 || YardOf(f, s) is not { } at) continue;
                 int wood = 0, rock = 0, cells = 0; foreach (int c in Land.Round(at, 120)) { cells++; if (r.Land.Trees[c] > 60) wood++; if (r.Land.Kind[c] == Terrain.Rock) rock++; }
                 double own = World.Own(f.Id, 3, 98) * cells; all.Add(new(at, n, own < rock * 2 ? Beast.Goat : own < rock * 2 + wood * 1.5 ? Beast.Pig : Beast.Cow, f.Id, -1, (float)(1 + 0.8 * Math.Sqrt(n))));

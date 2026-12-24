@@ -257,7 +257,7 @@ public sealed partial class Realm
             foreach (int i in s.Families.OrderBy(i => Own(i, fight.Day, 8)))
             {
                 var f = Families[i]; if (f.Gone || carried >= carry) continue; float n = (float)Math.Min(f.Stock[0] * 0.5, (carry - carried) / Callings.Feeds[0]); f.Stock[0] -= n; carried += n * Callings.Feeds[0];
-                float b = (float)Math.Clamp(Math.Min((f.Herd + f.Stock[(int)Ware.Beast]) * 0.5, (carry - carried) / 30), 0, 1e6); float shop = Math.Min(b, f.Stock[(int)Ware.Beast]); f.Stock[(int)Ware.Beast] -= shop; f.Herd -= b - shop; carried += b * 30; long c = Math.Max(0, f.Coins) / 6; f.Coins -= c; clan.Coins += c; x.Haul.Add((i, n, b, c));
+                float b = (float)Math.Clamp(Math.Min((f.Herd + f.Stock[(int)Ware.Beast]) * 0.5, (carry - carried) / 30), 0, 1e6); float shop = Math.Min(b, f.Stock[(int)Ware.Beast]); f.Stock[(int)Ware.Beast] -= shop; f.Herd -= b - shop; carried += b * 30; long c = Math.Max(0, f.Coins) / 6; f.Coins -= c; clan.Coins += c; x.Haul.Add((i, n, b, c)); if (f.Horses > 0 && f.Trip == null && carry - carried >= 45) { f.Horses--; HorsesDied++; carried += 45; }
             }
             // What a played person has lying in the open here is the easiest of all.
             foreach (var h in _holdings) if (h.Place == s.Id && carried < carry) { float n = (float)Math.Min(h.Books.Stock[0] * 0.5, (carry - carried) / Callings.Feeds[0]); h.Books.Stock[0] -= n; carried += n * Callings.Feeds[0]; if (h.Beasts > 0 && carry - carried >= 30) { h.Books.Herd--; carried += 30; } }

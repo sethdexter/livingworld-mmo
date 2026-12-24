@@ -9,7 +9,7 @@ public sealed partial class Settler
     public bool HasCart { get; internal set; } public bool Hitched { get; internal set; }
     public const int OnTheCart = 600, OnTheRope = 4;
     /// <summary>How many kilograms they can take along.</summary>
-    public int Limit => Labour.CarryLimit + (Hitched ? OnTheCart : 0);
+    public int Limit => Labour.CarryLimit + (Hitched ? OnTheCart : 0) + (HasHorse ? InTheBags : 0);
 }
 
 /// <summary>
@@ -212,7 +212,7 @@ public sealed partial class Realm
     public string? NoGrass(Settler who, Settlement s)
     {
         if (HoldingOf(who) is { } h && h.Place != s.Id) return $"What you have is in {Places[h.Place].Name}.";
-        double all = 0, shun = 0; foreach (int i in s.Families) { var f = Families[i]; double n = f.Herd + f.Oxen; all += n; if (n > 0 && Shuns(f, who)) shun += n; }
+        double all = 0, shun = 0; foreach (int i in s.Families) { var f = Families[i]; double n = Mouths(f); all += n; if (n > 0 && Shuns(f, who)) shun += n; }
         return shun > all * 0.5 ? "They will not have your beasts among theirs." : s.Flock >= 1 && s.Fat < 0.6 ? "There is not grass enough for the beasts they have." : null;
     }
     /// <summary>Turns beasts off the rope onto the grass of the village they are at, among everybody's.</summary>
@@ -276,7 +276,7 @@ public sealed partial class Realm
     public const int PlanksForACart = (int)CartPlanks;
     public bool MakeCart(Settler who) { if (who.HasCart || who.Has(Ware.Tool) < 1 || !who.Spend(Ware.Plank, PlanksForACart)) return false; Blunts(who, 0.5); who.HasCart = true; who.Touch(); return true; }
     /// <summary>Puts an ox of theirs before the cart, or takes it out again. It must not be loaded with more than a back can carry then.</summary>
-    public bool Hitch(Settler who, Point at) { if (!who.HasCart || who.Hitched || !InVillage(who, at, out var h) || h.Oxen < 1) return false; h.Books.Oxen--; who.Hitched = true; who.Touch(); return true; }
+    public bool Hitch(Settler who, Point at) { if (!who.HasCart || who.Hitched || who.Riding || !InVillage(who, at, out var h) || h.Oxen < 1) return false; h.Books.Oxen--; who.Hitched = true; who.Touch(); return true; }
     public bool Unhitch(Settler who, Point at) { if (!who.Hitched || who.Weight > Labour.CarryLimit || Village(at) is not { } s || HoldingOf(who) is { } h && h.Place != s.Id) return false; who.Hitched = false; Hold(who, s, at).Books.Oxen++; who.Touch(); return true; }
 
     // ---- others' work ----

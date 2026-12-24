@@ -41,8 +41,8 @@ public class WorkingBeasts
             foreach (var h in f.Herds.Where(h => h.Kind == Beast.Ox)) { Assert.InRange(h.Beasts, 1, 4); Assert.True(h.Family >= 0); if (h.Herder >= 0) ploughs++; else homes++; }
         }
         Assert.True(carts > 0 && ploughs > 10 && homes > 10, $"{carts} carts, {ploughs} ploughs, {homes} by a house");
-        foreach (var f in r.Families) { f.Oxen = 0; f.Herd = 0; } for (int day = 0; day < 3; day++) { frames.Skip(24); foreach (var f in r.Families) { f.Oxen = 0; f.Herd = 0; } }
-        frames.Skip(12); var last = frames.Next(); Assert.DoesNotContain(last.Walkers.Take(last.Count), w => w.Look == Look.Carter);
+        foreach (var f in r.Families) { f.Oxen = f.Horses = 0; f.Foals.Clear(); f.Herd = 0; } for (int day = 0; day < 3; day++) { frames.Skip(24); foreach (var f in r.Families) { f.Oxen = f.Horses = 0; f.Foals.Clear(); f.Herd = 0; } }
+        frames.Skip(12); var last = frames.Next(); Assert.DoesNotContain(last.Walkers.Take(last.Count), w => w.Look == Look.Carter && !r.Families[r.Souls[w.Id].Family].Draws);      // unless they bought one that very day
     }
 
     [Fact]

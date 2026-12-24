@@ -126,6 +126,7 @@ public partial class RealmMain
         if (!_afoot) return;
         var wish = Rooted ? Vector3.Zero : Wish(); if (Rooted) _me.Goal = null; var before = _me.Feet;
         if (wish != Vector3.Zero || _me.Goal != null) { StopFelling(); StopSeeking(); StopTilling(); }
+        InTheSaddle();
         StandInTheWay();
         _me.Step(delta, wish, Input.IsKeyPressed(Key.Shift));
         if (Deep(MyPoint) && !Deep(new Point(before.X, -before.Z))) { _me.GlobalPosition = before; _me.Goal = null; }
@@ -496,6 +497,7 @@ public partial class RealmMain
                 case Key.H: Seek(Wild.Game); return true;
                 case Key.C: Seek(Wild.Greens); return true;
                 case Key.V: StrikeAt(GetViewport().GetMousePosition()); return true;
+                case Key.X: Mount(_self is { Riding: false }); return true;
                 case Key.L: if (_page == "land") ClosePage(); else Open("land"); return true;
                 case Key.J: if (_page == "mine") ClosePage(); else Open("mine"); return true;
                 case Key.Escape: ClosePage(); return true;
@@ -562,6 +564,16 @@ public partial class RealmMain
                 To(strip.At); Look(); Check(_hand == Hand.Ground, $"on it: {_prompt}"); while (_self.Has(Ware.Grain) < 20 && _self.Take(Ware.Grain, 20) > 0) { } var hold = _realm.HoldingOf(_self)!; double was = strip.Rough + 1 - strip.Sown; for (int k = 0; k < 4; k++) { Use(); await Frames(40); if (k == 0) await Snap("06b-at-the-plough"); await Frames(110); } Check(_realm.Season != 0 && strip.Rough <= 0 || strip.Rough + 1 - strip.Sown < was, $"works it: {strip.Rough:0.0} days to clear, {strip.Sown:0.00} sown"); Check(_self.DayLeft(_realm.Day) < 0.01, "until the day's work is done");
                 _self.Take(Ware.Beast, 4); _self.Take(Ware.Tool, 1); _self.Take(Ware.Plank, Realm.PlanksForACart); _me.Goal = _me.Feet + new Vector3(9, 0, 3); await Frames(60); await Snap("06c-beasts-on-the-rope"); Do("folk:cart"); Check(_self.HasCart, "makes a cart"); Do("folk:turnout"); Check(hold.Beasts == 4 && _self.Has(Ware.Beast) == 0, $"{hold.Beasts} beasts at grass"); Do("folk:purse:100"); Do($"folk:hands:1:{_realm.HandsAsk(_realm.Places[hold.Place]) * 2}"); Check(hold.Purse is > 0 and <= 100 && hold.Hands == 1, "asks for somebody to help"); Open("land"); await Snap("06d-land-and-beasts"); ClosePage();
                 int day = _realm.Day; while (_realm.Day == day) Hour(); Hour(); Do("folk:breakin"); Check(hold.Oxen == 1, "next day an ox is broken in"); Do("folk:hitch"); Check(_self.Hitched, "and put before the cart"); _me.Goal = _me.Feet + new Vector3(-12, 0, 5); await Frames(60); await Snap("06e-ox-and-cart"); Do("folk:unhitch"); while (_frame.Hour != 11) Hour(); To(hold.At); await Frames(30); await Snap("06f-the-heap"); GD.Print($"folk --   {hold.Came} came to help, {hold.Purse} left to pay them, {hold.Word}");
+            }
+
+            // A horse, from whoever has one to sell.
+            var from = _realm.Places.Where(p => p.Living).Select(p => (P: p, Has: _realm.HorsesFor(_self, p.Centre))).FirstOrDefault(x => x.Has.Count > 0);
+            for (int d = 0; d < 60 && from.P == null; d++) { for (int h = 0; h < 24; h++) Hour(); from = _realm.Places.Where(p => p.Living).Select(p => (P: p, Has: _realm.HorsesFor(_self, p.Centre))).FirstOrDefault(x => x.Has.Count > 0); }
+            if (from.P == null) GD.Print("folk --   nobody in the land has a horse to sell");
+            else
+            {
+                To(from.P.Centre); var (keeps, asks) = from.Has[0]; _realm.Bring(_self, asks - _self.Coins); Open("land"); await Snap("06g-a-horse-for-sale"); FolkDo($"folk:buyhorse:{keeps}"); Check(_self.HasHorse, $"buys a horse in {from.P.Name} for {asks}"); ClosePage(); To(new Point(from.P.Centre.X + from.P.Streets.Reach + 30, from.P.Centre.Y)); await Frames(5);
+                Vector3 set = _me.Feet; _me.Goal = set + new Vector3(60, 0, 8); await Frames(30); float afoot = set.DistanceTo(_me.Feet); await Snap("06h-leading-it"); Mount(true); set = _me.Feet; _me.Goal = set + new Vector3(60, 0, 8); await Frames(30); float ridden = set.DistanceTo(_me.Feet); await Snap("06i-in-the-saddle"); Check(_self.Riding && ridden > afoot * 1.4, $"rides: {ridden:0.0} m in the time {afoot:0.0} m took on foot"); Mount(false);
             }
 
             int victim = -1; for (int h = 0; h < 40 && victim < 0; h++) { Hour(); if (_frame.Hour is < 9 or > 16) continue; for (int i = 0; i < _frame.Count; i++) if (_realm.Souls[_frame.Walkers[i].Id] is { Clan: < 0, Alive: true, Calling: not Job.Guard } p && p.Grown(_realm.Day) && _realm.Families[p.Family].Coins > 400 && _frames.Where(p.Id, Part, _frame) is { Indoors: false } w && Map.Distance(w.At, town.Centre) < town.Reach) { victim = p.Id; break; } }

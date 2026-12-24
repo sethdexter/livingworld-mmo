@@ -128,7 +128,7 @@ public sealed partial class Realm
     bool Minding(Soul p, Family f, Settlement s)
     {
         if (s.Unminded < 1 || GroundFor(s, Wild.Grass, s.Id) is not { } g) return false;
-        var m = s.Market; double hand = Hand(p, f, Job.Herder, true) * Tired(g.Far, 1), can = Minds * hand, minds = Math.Min(can, s.Unminded); s.Unminded -= minds;
+        var m = s.Market; double hand = Hand(p, f, Job.Herder, true) * Tired(g.Far, 1), can = Minds * hand * (f.Horses > 0 && f.Trip == null ? 1 + (FromTheSaddle - 1) * f.Fed : 1), minds = Math.Min(can, s.Unminded); s.Unminded -= minds;
         Gives(Ware.Wool, minds * Fleece(s) / Minds); Gives(Ware.Cheese, minds * Milk(s) / Minds * s.Fat * (Season == 3 ? 0.4 : 1.2));
         if (Season is 1 or 2) Mow(s, hand * (0.4 + 0.6 * (1 - minds / can)));
         m.WorkedToday++; WearTool(f); Learn(p, Job.Herder); p.Doing = Doing.Work; p.Acting = Job.Herder; p.AtHome = false; p.At = Near(g.At, 120, p.Seed + Day / 3); s.Out.Add((p.Id, minds, p.At)); return true;
@@ -145,7 +145,7 @@ public sealed partial class Realm
     /// <summary>A day in the life of a place's beasts: they graze, or eat hay in the winter, and thrive or not by that.</summary>
     void Beasts(Settlement s)
     {
-        var owners = s.Families.Select(i => Families[i]).Where(f => !f.Gone && (f.Herd > 0 || f.Oxen > 0)).Concat(_holdings.Where(h => h.Place == s.Id).Select(h => h.Books)).ToList(); s.Flock = owners.Sum(f => f.Herd + f.Oxen); if (s.Flock < 0.01) return;
+        var owners = s.Families.Select(i => Families[i]).Where(f => !f.Gone && (f.Herd > 0 || f.Oxen > 0 || f.Horses + f.Foals.Count > 0)).Concat(_holdings.Where(h => h.Place == s.Id).Select(h => h.Books)).ToList(); s.Flock = owners.Sum(Mouths); if (s.Flock < 0.01) return;
         double seen = s.Loose > 1 ? 1 - s.Unminded / s.Loose : 1; s.Minded = Math.Clamp(s.Minded + 0.1 * (seen - s.Minded), 0, 1);
         double needs = s.Flock * (Season == 3 ? WinterGrass : 1), got = 0; var graze = GroundFor(s, Wild.Grass, s.Id); if (s.Unminded >= 1 && graze is { } stray) s.Out.Add((-1, s.Unminded, Near(stray.At, 200, s.Id + Day / 2)));
         Breeds(s, s.Market);

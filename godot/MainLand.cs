@@ -26,6 +26,20 @@ public partial class RealmMain
         };
         return true;
     }
+    // ---- a horse ----
+
+    void Mount(bool up)
+    {
+        if (_self is not { HasHorse: true } me || up && (Busy || Rooted || _page != "")) return; bool did = false; Ask(() => did = _realm.Mount(me, up), wait: true);
+        if (up && !did) _hud.Flash(me.Hitched ? "Not with a cart behind you." : "Your horse is too weak to carry you.");
+    }
+    /// <summary>Nobody works, fights or goes indoors from the saddle.</summary>
+    void InTheSaddle()
+    {
+        if (_self is { Riding: true } && (Busy || Rooted || _realm.Houses.Exists(h => h.Household >= 0 && Map.Distance(h.Pitch.Door, MyPoint) < 1.6))) Mount(false);
+        _me.Swifter = (float)(_self?.Swifter ?? 0); _me.Seat = _self is { Riding: true } ? 0.82f : 0;
+    }
+
     static string Beasts(int n) => n == 1 ? "beast" : $"{n} beasts";
 
     void StartTilling()
@@ -90,6 +104,18 @@ public partial class RealmMain
             if (h != null) row.AddRange(new[] { ("folk:lead", "Take one on the rope", about && h.Beasts > 0 && me.RoomFor(Ware.Beast) > 0), ("folk:breakin", "Break one in to the yoke (half a day)", about && h.Beasts > 0 && h.Oxen < 4 && left >= 0.49), ("folk:unyoke", "Turn an ox out", about && h.Oxen > 0), ("folk:butcher", "Butcher one", about && h.Beasts > 0) });
             rows.Add(new($"{(rope > 0 ? $"You lead {(rope == 1 ? "one beast" : $"{rope} beasts")} on a rope. " : "")}{(h != null ? $"You have {(h.Beasts == 0 ? "no beasts" : h.Beasts == 1 ? "one beast" : $"{h.Beasts} beasts")} at grass in {_realm.Places[h.Place].Name}, and {(h.Oxen == 0 ? "no oxen" : h.Oxen == 1 ? "one ox" : $"{h.Oxen} oxen")}." : "")}{(h is { Owes: >= 1 } ? $" The village wants {h.Owes:N0} coins for hay." : "")}{(no != null ? $"\n[color=#998c75]{no}[/color]" : "")}", row.ToArray()));
         }
+        if (me.HasHorse)
+        {
+            var bid = _realm.HorseFetches(me, at); string fed = me.HorseFed > 0.75 ? "well fed" : me.HorseFed > 0.4 ? "thin" : "starving"; var row = new List<(string, string, bool)> { (me.Riding ? "folk:dismount" : "folk:mount", me.Riding ? "Get down (X)" : "Get in the saddle (X)", me.Riding || !me.Hitched) };
+            if (bid is { } b) row.Add(("folk:sellhorse", $"Sell it to the {_realm.NameOf(_realm.Families[b.Family])} family for {b.Price:N0}", me.Weight <= me.Limit - Settler.InTheBags));
+            rows.Add(new($"You have a horse, {fed}. It eats 3 grain from your pack on a day you ride, and 1 on a winter's day in any case. {me.HorseWord}".TrimEnd(), row.ToArray()));
+        }
+        else
+        {
+            var sold = _realm.HorsesFor(me, at).Take(3).ToList();
+            if (sold.Count > 0) rows.Add(new("A horse carries you about twice as fast as your feet, and 60 kg more. It wants grain when you ride it.", sold.Select(x => ($"folk:buyhorse:{x.Family}", $"Buy one from the {_realm.NameOf(_realm.Families[x.Family])} family for {x.Price:N0}", me.Coins >= x.Price)).ToArray()));
+            else if (_realm.Families.Where(f => f is { Gone: false, Horses: > 0, Trip: null }).Select(f => _realm.Places[f.Place]).OrderBy(p => Map.Distance(p.Centre, at)).FirstOrDefault() is { } where) rows.Add(new($"[color=#998c75]Nobody here has a horse to sell. The nearest is in {where.Name}, {Map.Distance(where.Centre, at) / 1000:0.0} km off.[/color]"));
+        }
         if (!me.HasCart) rows.Add(new($"A cart would carry {Settler.OnTheCart} kg more behind an ox. It takes {Realm.PlanksForACart} planks and wears a tool.", ("folk:cart", "Make a cart", me.Has(Ware.Plank) >= Realm.PlanksForACart && me.Has(Ware.Tool) > 0)));
         else rows.Add(me.Hitched ? new("Your ox and cart are with you.", ("folk:unhitch", "Take the ox out", me.Weight <= Labour.CarryLimit)) : new("You have a cart.", ("folk:hitch", "Put an ox before it", about && h!.Oxen > 0)));
     }
@@ -116,6 +142,9 @@ public partial class RealmMain
             case "breakin": return _realm.BreakIn(me, at) ? "It takes half the day, and then it walks in the yoke." : "Not today.";
             case "unyoke": return _realm.Unyoke(me, at) ? "It goes back to the grass." : "";
             case "butcher": return _realm.Butcher(me, at) ? "Meat and a hide lie on your heap." : "";
+            case "buyhorse": return _realm.BuyHorse(me, at, N(2)) ? "It is yours. X gets you in the saddle." : "They will not sell it now.";
+            case "sellhorse": return _realm.SellHorse(me, at) ? "It has a new master." : "Not with so much on you.";
+            case "mount": ClosePage(); Mount(true); return ""; case "dismount": Mount(false); return "";
             case "cart": return _realm.MakeCart(me) ? "You have a cart. It wants an ox." : "You have not the wood for it.";
             case "hitch": return _realm.Hitch(me, at) ? "The ox leans into the yoke." : "";
             case "unhitch": return _realm.Unhitch(me, at) ? "The ox goes back to the grass." : "Not here, or not with such a load.";
@@ -136,7 +165,7 @@ public partial class RealmMain
     void DrawAlong(float delta)
     {
         if (_train == null) AddChild(_train = new Train()); var me = _self;
-        _train.Go(delta, _me.Feet, _me.Feet - _wasAt, _afoot ? me?.Has(Ware.Beast) ?? 0 : 0, _afoot && me is { Hitched: true }); _wasAt = _me.Feet;
+        _train.Go(delta, _me.Feet, _me.Feet - _wasAt, _afoot ? me?.Has(Ware.Beast) ?? 0 : 0, _afoot && me is { Hitched: true }, _afoot && me is { HasHorse: true }, _me.Seat > 0, _me.Facing); _wasAt = _me.Feet;
         if (_time < _heapAt + 1) return; _heapAt = _time; Ask(() => _train.Heap(me != null && _realm.HoldingOf(me) is { Strips.Count: > 0 } h ? (Main.V(h.At), h.Has(Ware.Grain), h.Has(Ware.Log)) : null), wait: false);
     }
     Vector3 _wasAt; double _heapAt = -9;
@@ -145,12 +174,12 @@ public partial class RealmMain
 /// <summary>Beasts led on a rope and an ox before a cart, which follow in the steps of whoever leads them, and a heap of sheaves and logs.</summary>
 public partial class Train : Node3D
 {
-    readonly List<Vector3> _steps = new(); MultiMesh _cows = null!, _oxen = null!; Moves _moves = null!; MeshInstance3D _cart = null!, _heap = null!; double _clock; float _walks; (int, int) _heaped = (-1, -1);
+    readonly List<Vector3> _steps = new(); MultiMesh _cows = null!, _oxen = null!, _horse = null!; Moves _moves = null!; MeshInstance3D _cart = null!, _heap = null!; double _clock; float _walks; (int, int) _heaped = (-1, -1);
     public override void _Ready()
     {
         var solid = new ShaderMaterial { Shader = GD.Load<Shader>("res://solid.gdshader") }; var everywhere = new Aabb(new Vector3(-40000, -50, -40000), new Vector3(80000, 300, 80000));
         MultiMesh Herd(string name) { var figure = Figures.Load(Figures.Jointed, name, 1f); _moves = figure.Moves; var m = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = figure.Mesh, CustomAabb = everywhere }; AddChild(new MultiMeshInstance3D { Multimesh = m, MaterialOverride = figure.Material, CustomAabb = everywhere }); return m; }
-        _cows = Herd("cow"); _oxen = Herd("ox");
+        _cows = Herd("cow"); _oxen = Herd("ox"); _horse = Herd("horse");
         var b = new MeshBuilder(); b.Box(new Vector3(0, 0.62f, 0), new Vector3(2.4f, 0.14f, 1.4f), Pal.Wood); foreach (float z in new[] { -0.68f, 0.68f }) b.Box(new Vector3(0, 0.76f, z), new Vector3(2.4f, 0.4f, 0.08f), Pal.Wood);
         foreach (float z in new[] { -0.82f, 0.82f }) b.Box(new Vector3(-0.1f, 0, z), new Vector3(1.15f, 1.15f, 0.12f), Pal.Timber, 0.75f); foreach (float z in new[] { -0.42f, 0.42f }) b.Box(new Vector3(2.2f, 0.72f, z), new Vector3(2.2f, 0.08f, 0.08f), Pal.Timber);
         AddChild(_cart = new MeshInstance3D { Mesh = b.Build(), MaterialOverride = solid, Visible = false }); AddChild(_heap = new MeshInstance3D { MaterialOverride = solid, Visible = false });
@@ -161,11 +190,13 @@ public partial class Train : Node3D
         var last = feet; for (int i = _steps.Count - 1; i >= 0; i--) { float d = last.DistanceTo(_steps[i]); if (d >= far) { var p = last.Lerp(_steps[i], far / d); var on = last - p; return (p, Mathf.Atan2(-on.Z, on.X)); } far -= d; last = _steps[i]; }
         return (last - new Vector3(far, 0, 0), 0);
     }
-    public void Go(float delta, Vector3 feet, Vector3 moved, int led, bool cart)
+    public void Go(float delta, Vector3 feet, Vector3 moved, int led, bool cart, bool horse, bool ridden, float facing)
     {
         _clock += delta; feet.Y = 0; if (_steps.Count == 0 || moved.Length() > 12) { _steps.Clear(); for (int i = 24; i > 0; i--) _steps.Add(feet - new Vector3(i * 0.5f, 0, 0)); }
         if (feet.DistanceTo(_steps[^1]) > 0.5f) { _steps.Add(feet); if (_steps.Count > 60) _steps.RemoveAt(0); }
         _walks = Mathf.Max(0, moved.Length() > 0.002f ? 0.3f : _walks - delta); bool walks = _walks > 0; float back = 1.9f;
+        // A horse goes under its rider, or comes along behind.
+        if (ridden) Put(_horse, 1, _ => (feet, facing), walks); else { Put(_horse, horse ? 1 : 0, _ => Behind(back, feet), walks); if (horse) back += 2.6f; }
         Put(_oxen, cart ? 1 : 0, _ => { var at = Behind(back, feet); back += 3.0f; return at; }, walks);
         _cart.Visible = cart; if (cart) { var (at, turn) = Behind(back, feet); _cart.Transform = new Transform3D(new Basis(Vector3.Up, turn), at); back += 3.2f; }
         Put(_cows, led, i => { var (at, turn) = Behind(back + i / 2 * 2.5f, feet); return (at + new Vector3(Mathf.Sin(turn), 0, Mathf.Cos(turn)) * (i % 2 == 0 ? -0.6f : 0.6f), turn); }, walks);

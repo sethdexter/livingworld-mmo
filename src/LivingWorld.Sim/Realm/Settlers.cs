@@ -100,7 +100,7 @@ public sealed class Journey
 }
 
 /// <summary>Buying and selling between those who live near enough to meet: what things go for, what is sold and what is asked for in vain.</summary>
-public sealed class Market
+public sealed partial class Market
 {
     public int Id, Seat;            // the settlement it is held in
     public readonly double[] Price = Callings.Remembered.Select(w => (double)w).ToArray();

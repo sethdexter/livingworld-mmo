@@ -55,7 +55,7 @@ public class LandOfYourOwn
     {
         var r = Grown(6); Season(r, 0); var s = r.Places.Where(s => s.Living).OrderByDescending(s => s.Fat).First(); var who = r.Settle(50_000); for (int i = 0; i < 10; i++) { Assert.Equal(4, who.Take(Ware.Beast, 9)); Assert.Equal(0, who.Weight); Assert.Equal(4, r.TurnOut(who, s.Centre, 4)); }
         var h = r.HoldingOf(who)!; Assert.Equal(40, h.Beasts); double flock = s.Flock; r.StepDay(); Assert.True(s.Flock > flock + 30); r.RunDays(59);
-        Assert.InRange(h.Beasts, 38, 75);
+        Assert.InRange(h.Beasts, 26, 75);      // where nobody herds, one in five strays in that time
         // Minding them brings the wool and the milk to one's own heap.
         who.Take(Ware.Bread, 40); who.Take(Ware.Tool, 1); for (int i = 0; i < 3; i++) { var did = r.Mind(who, r.Pasture(s.Id)!.Value); Assert.True(did.Done, did.Say); for (int k = 0; k < 3; k++) r.Mind(who, r.Pasture(s.Id)!.Value); r.StepDay(); } Assert.True(h.Has(Ware.Wool) + h.Has(Ware.Cheese) > 0);
         int had = h.Beasts; Assert.Equal(2, r.Lead(who, s.Centre, 2)); Assert.Equal(had - 2, h.Beasts); int meat = h.Has(Ware.Meat); Assert.True(r.Butcher(who, s.Centre)); Assert.True(h.Has(Ware.Meat) > meat); Assert.Equal(had - 3, h.Beasts);

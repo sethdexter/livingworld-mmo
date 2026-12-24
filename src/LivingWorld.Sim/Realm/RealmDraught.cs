@@ -25,7 +25,7 @@ public sealed partial class Realm
     /// <summary>Years an ox works, the wool and cheese of a herder's day with only sheep, and the cheese with only cows on the best grass.</summary>
     const double OxYears = 8, FleeceADay = 0.9, EweCheese = 2, CowCheese = 3.2;
 
-    double Strong(Family f) => f.Trip != null ? 0 : f.Oxen * Math.Clamp(Places[f.Place].Fat * 1.25, 0.4, 1);
+    double Strong(Family f) => f.Trip != null ? 0 : f.Oxen * Math.Clamp(Places[f.Place].Fat * 1.25, 0.4, 1) + HorsePull(f);
     /// <summary>The oxen that those who plough a field have between them, with those of one more family if it is not among them yet.</summary>
     double Pulls(Common x, Family? with = null)
     {
@@ -53,7 +53,7 @@ public sealed partial class Realm
         for (int i = 0; i < x.Strips.Count; i++)
         {
             var q = x.Strips[i]; if (q.Free) continue; bool seen = false; for (int k = 0; k < i && !seen; k++) seen = !x.Strips[k].Free && x.Strips[k].Family == q.Family && x.Strips[k].Holder == q.Holder; if (seen) continue;
-            var f = q.Holder?.Books ?? Families[q.Family]; if (f.Oxen > 0) yield return f;
+            var f = q.Holder?.Books ?? Families[q.Family]; if (f.Draws) yield return f;
         }
     }
     /// <summary>How many days' work a family's oxen have done at the plough today.</summary>
@@ -70,7 +70,7 @@ public sealed partial class Realm
     double WorthOfAnOx(Family f, Market m)
     {
         double days = 0; foreach (var x in f.Fields) { double fair = Pulls(x.In) / Math.Max(1, x.In.Ploughs), own = Strong(f); days += Croft.SowDays * x.Size * (1 / PloughPace(Math.Max(own, fair)) - 1 / PloughPace(Math.Max(own + 1, fair + 1 / Math.Max(1, x.In.Ploughs)))); }
-        double worth = days * m.DaysPay; if (f.Oxen == 0 && f.HasCart && f.Members.Exists(i => Souls[i].Calling == Job.Merchant)) worth += 20 * m.DaysPay; return worth;
+        double worth = days * m.DaysPay; if (!f.Draws && f.HasCart && f.Members.Exists(i => Souls[i].Calling == Job.Merchant)) worth += 20 * m.DaysPay; return worth;
     }
     /// <summary>They break in a beast of their own, or buy one for it, when it would save more than it would have brought. And they turn out one that has no work.</summary>
     void Yoke(Family f, Market m)

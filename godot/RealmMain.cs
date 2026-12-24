@@ -72,8 +72,9 @@ public partial class RealmMain : Node3D
         _rig.Jump(Main.V(first), 150, 0.5f, false);
         _hud.SetButtons(_speed, _paused, _running);
         if (_shots == null && kept == null) _hud.Flash("Day one. A few families by a well, in four places far apart. Nothing else has been built: let time run and watch.");
+        bool pictures = _shots != null;       // the play-through on foot sets it too, and takes its own
         BeginFolk(args);       // before the pictures, which draw a frame straight away and need the walker to exist
-        if (_fps) RunFps(_shots!); else if (_shots != null) RunShots(_shots);
+        if (_fps) RunFps(_shots!); else if (pictures) RunShots(_shots!);
         CarryOn(kept);
     }
 
@@ -362,7 +363,7 @@ public partial class Land : Node3D
     MeshInstance3D _fields = null!, _bridges = null!, _wall = null!, _camps = null!, _beds = null!;
     Bed[]? _bedsShown;
     MultiMesh[] _beasts = Array.Empty<MultiMesh>();
-    static readonly string[] BeastNames = { "sheep", "cow", "goat", "pig", "ox" };
+    static readonly string[] BeastNames = { "sheep", "cow", "goat", "pig", "ox", "horse" };
     Moves? _beastMoves;
     /// <summary>Each beast drawn: where it stands, which way it faces, what it is doing and when in that it began.</summary>
     readonly List<(int Kind, Vector3 At, float Turn, float Size, Clip Clip, float Start, float Shade)>[] _herd = BeastNames.Select(_ => new List<(int, Vector3, float, float, Clip, float, float)>()).ToArray();
@@ -689,7 +690,7 @@ public partial class Land : Node3D
         {
             int kind = Math.Min((int)herd.Kind, _beasts.Length - 1);
             // Each keeps a body's width from the next, and a herd too big for its ground spreads as far as it must.
-            float gap = kind == 1 || kind == 4 ? 2.3f : 1.3f;
+            float gap = kind == 1 || kind >= 4 ? 2.3f : 1.3f;
             float reach = Math.Max(Math.Max(2, herd.Reach) * (night ? 0.4f : 1), gap * 0.75f * Mathf.Sqrt(herd.Beasts));
             var placed = new List<Point>();
             for (int k = 0; k < herd.Beasts; k++)

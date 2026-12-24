@@ -67,6 +67,8 @@ public sealed partial class Realm
     long PlayersCoins => _settlers.Sum(s => s.Coins) + _tasks.Sum(t => t.Held) + _booths.Sum(b => b.Books.Coins) + _holdings.Sum(h => h.Purse);
 
     /// <summary>A settler comes into the land with whatever coin they bring.</summary>
+    /// <summary>Coin that reaches somebody from beyond the hills. It is counted like what newcomers bring.</summary>
+    public void Bring(Settler who, long coins) { if (coins <= 0) return; who.Pay(coins); CoinsBrought += coins; }
     public Settler Settle(long coins = 0) { var who = new Settler(); who.Pay(Math.Max(0, coins)); CoinsBrought += Math.Max(0, coins); _settlers.Add(who); return who; }
     static void Know(Settler who, int family) { if (family >= 0) who._dealings[family] = who.DealingsWith(family) + 1; }
     public Settlement? PlaceAt(Point p, double within = 60) => Places.Where(s => s.Living && Map.Distance(s.Centre, p) < s.Streets.Reach + within).OrderBy(s => Map.Distance(s.Centre, p)).FirstOrDefault();
@@ -285,7 +287,7 @@ public sealed partial class Realm
     void PlayersDay()
     {
         if (_settlers.Count == 0) return;
-        foreach (var who in _settlers) { Sup(who); GoesOff(who); Sleep(who); }
+        foreach (var who in _settlers) { Sup(who); Stables(who); GoesOff(who); Sleep(who); }
         HoldingsDay();
         foreach (var b in _booths)
         {
