@@ -314,6 +314,7 @@ public partial class Land : Node3D
     MeshInstance3D _fields = null!, _bridges = null!, _wall = null!, _camps = null!;
     WallRun[] _wallShown = Array.Empty<WallRun>(); Gate[] _gatesShown = Array.Empty<Gate>(); Camp[] _campsShown = Array.Empty<Camp>();
     Field[] _fieldsShown = Array.Empty<Field>();
+    readonly List<(Point[] Edge, Strip[] Strips)> _commonsShown = new();
     Crossing[] _crossingsShown = Array.Empty<Crossing>();
     ShaderMaterial _solid = null!;
     readonly Dictionary<string, KitBatch> _props = new();
@@ -475,6 +476,76 @@ public partial class Land : Node3D
         Fill(_oaks, oaks); Fill(_pines, pines);
     }
 
+    /// <summary>
+    /// The shared fields: each is one piece of ploughland that several families hold in strips. Every furrow runs from
+    /// one side of the field's outline to the other, so neighbouring strips and neighbouring fields meet with nothing between.
+    /// </summary>
+    void Commons()
+    {
+        var commons = _frame.Commons;
+        bool same = commons.Length == _commonsShown.Count;
+        for (int i = 0; same && i < commons.Length; i++) same = ReferenceEquals(commons[i].Edge, _commonsShown[i].Edge) && ReferenceEquals(commons[i].Strips, _commonsShown[i].Strips);
+        if (same) return;
+        _commonsShown.Clear();
+        foreach (var c in commons) _commonsShown.Add((c.Edge, c.Strips));
+        _fieldsShown = Array.Empty<Field>();
+        var b = new MeshBuilder();
+        var cuts = new List<float>();
+        var soil = new Color(0.25f, 0.2f, 0.14f);
+        foreach (var field in commons)
+        {
+            if (field.Edge.Length < 3) continue;
+            float cf = (float)Math.Cos(field.Facing), sf = (float)Math.Sin(field.Facing);
+            // Along the furrows and across them, measured from the field's own point.
+            var local = new Vector2[field.Edge.Length];
+            for (int e = 0; e < local.Length; e++)
+            {
+                float dx = (float)(field.Edge[e].X - field.At.X), dy = (float)(field.Edge[e].Y - field.At.Y);
+                local[e] = new Vector2(dx * cf + dy * sf, -dx * sf + dy * cf);
+            }
+            b.Xf = new Transform3D(new Basis(Vector3.Up, (float)field.Facing), Main.V(field.At, 0));
+            foreach (var strip in field.Strips)
+            {
+                float wide = strip.To - strip.From;
+                if (wide <= 0.05f) continue;
+                uint h = Pal.Hash((uint)(strip.Family + 7) * 2654435761u);
+                float tint = 0.86f + 0.28f * Pal.Unit(h);
+                var (col, high) = strip.State switch
+                {
+                    1 => (soil, 0.1f),
+                    2 => (new Color(0.27f, 0.36f, 0.14f), 0.4f),
+                    3 => (new Color(0.62f, 0.5f, 0.2f), 0.85f),
+                    4 => (new Color(0.21f, 0.29f, 0.13f), 0.12f),
+                    _ => (new Color(0.25f, 0.27f, 0.14f), 0.07f),
+                };
+                col = new Color(col.R * tint * (0.97f + 0.08f * Pal.Unit(h >> 8)), col.G * tint, col.B * tint * (0.94f + 0.12f * Pal.Unit(h >> 16)));
+                var under = strip.State is 0 or 4 ? col.Mul(0.9f) : soil.Mul(tint);
+                int furrows = Math.Max(1, (int)Math.Ceiling(wide / 1.3f));
+                float each = wide / furrows;
+                for (int k = 0; k < furrows; k++)
+                {
+                    float across = strip.From + (k + 0.5f) * each;
+                    cuts.Clear();
+                    for (int e = 0; e < local.Length; e++)
+                    {
+                        Vector2 p0 = local[e], p1 = local[(e + 1) % local.Length];
+                        if ((p0.Y > across) != (p1.Y > across)) cuts.Add(p0.X + (p1.X - p0.X) * (across - p0.Y) / (p1.Y - p0.Y));
+                    }
+                    cuts.Sort();
+                    for (int pair = 0; pair + 1 < cuts.Count; pair += 2)
+                    {
+                        float from = cuts[pair], to = cuts[pair + 1], length = to - from;
+                        if (length < 0.3f) continue;
+                        float shade = 0.95f + 0.1f * (k % 2);
+                        b.Box(new Vector3((from + to) / 2, 0.03f, -across), new Vector3(length, 0.06f, each + 0.02f), under.Mul(shade));
+                        b.Box(new Vector3((from + to) / 2, 0.06f + high / 2, -across), new Vector3(length, high, each * 0.66f), col.Mul(shade));
+                    }
+                }
+            }
+        }
+        _fields.Mesh = b.Build();
+    }
+
     KitBatch Prop(string name)
     {
         if (_props.TryGetValue(name, out var batch)) return batch;
@@ -502,7 +573,8 @@ public partial class Land : Node3D
         }
         foreach (var batch in _props.Values) batch.Upload();
 
-        if (!_frame.Fields.AsSpan().SequenceEqual(_fieldsShown))
+        if (_frame.Commons.Length > 0) Commons();
+        else if (!_frame.Fields.AsSpan().SequenceEqual(_fieldsShown))
         {
             _fieldsShown = _frame.Fields;
             var b = new MeshBuilder();
@@ -769,7 +841,7 @@ public partial class RealmHud : CanvasLayer
         int day = Math.Max(0, f.Day), year = day / World.DaysPerYear + 1, ofSeason = day % 30 + 1;
         int people = 0; foreach (var place in f.Places) people += place.People;
         string text = $"[font_size=26]Year {year}  ·  {Seasons[Math.Clamp(f.Season, 0, 3)]}, day {ofSeason}  ·  {f.Hour:00}:00[/font_size]\n"
-            + $"{people:N0} people in {f.Places.Length} {(f.Places.Length == 1 ? "place" : "places")}  ·  {f.Homes.Length} houses  ·  {f.Tents.Length} tents  ·  {f.Fields.Length} fields"
+            + $"{people:N0} people in {f.Places.Length} {(f.Places.Length == 1 ? "place" : "places")}  ·  {f.Homes.Length} houses  ·  {f.Tents.Length} tents  ·  {(f.Commons.Length > 0 ? $"{f.Commons.Length} shared fields" : $"{f.Fields.Length} fields")}"
             + (f.Trolls > 0 ? $"\n{f.Trolls} trolls in {f.Camps.Length} {(f.Camps.Length == 1 ? "camp" : "camps")}" : "");
         if (_top.Text != text) _top.Text = text;
     }
