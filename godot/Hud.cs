@@ -345,7 +345,7 @@ public partial class Hud : CanvasLayer
         if (s == null) return;
         var t = new StringBuilder();
         t.Append($"[font_size=20]Pack[/font_size]  [color=#998c75]{s.Weight} of {Labour.CarryLimit} kg[/color]\n");
-        string[] names = { "Logs", "Planks", "Stone", "Blocks", "Ore" };
+        string[] names = { "Logs", "Planks", "Stone", "Blocks", "Ore", "Grain", "Bread", "Tools" };
         for (int i = 0; i < Labour.Kinds; i++) t.Append(i > 0 ? "  " : "").Append($"[color=#998c75]{names[i]}[/color] {s.Carries[i]}");
         t.Append($"\n{s.Coins:N0} coins");
         for (int c = 0; c < Labour.Callings; c++) t.Append($"  ·  [color=#998c75]{Labour.CallingNames[c]}[/color] {s.Level((Calling)c)}");

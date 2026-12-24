@@ -136,6 +136,7 @@ public sealed partial class World
         FillGranary();
         TownEndDay();
         Careers();
+        PremisesEndDay();
         if (_trollsEnabled) TrollsEndDay();
         RecordDay();
     }

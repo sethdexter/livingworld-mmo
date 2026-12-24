@@ -1,7 +1,7 @@
 namespace LivingWorld.Sim;
 
 /// <summary>What a settler can gather, make and carry. Coins are not stuff: they are part of the world's one sum of money.</summary>
-public enum Stuff { Log, Plank, Stone, Block, Ore }
+public enum Stuff { Log, Plank, Stone, Block, Ore, Grain, Bread, Tool }
 
 /// <summary>The lines of work a settler gets better at by doing them. Two of the game's professions, to begin with.</summary>
 public enum Calling { Resources, Infrastructure }
@@ -12,14 +12,14 @@ public enum Calling { Resources, Infrastructure }
 /// </summary>
 public static class Labour
 {
-    public const int Kinds = 5, Callings = 2;
-    public static readonly string[] One = { "log", "plank", "stone", "block", "lump of ore" };
-    public static readonly string[] Many = { "logs", "planks", "stone", "blocks", "ore" };
+    public const int Kinds = 8, Callings = 2;
+    public static readonly string[] One = { "log", "plank", "stone", "block", "lump of ore", "sack of grain", "loaf", "tool" };
+    public static readonly string[] Many = { "logs", "planks", "stone", "blocks", "ore", "sacks of grain", "loaves", "tools" };
     public static readonly string[] CallingNames = { "Resources", "Infrastructure" };
     public static string Count(Stuff what, int n) => $"{n} {(n == 1 ? One : Many)[(int)what]}";
 
     /// <summary>Kilograms each, and how much one settler can carry on their back and in a handcart.</summary>
-    public static readonly int[] Weight = { 10, 3, 9, 8, 5 };
+    public static readonly int[] Weight = { 10, 3, 9, 8, 5, 4, 1, 3 };
     public const int CarryLimit = 400;
 
     /// <summary>What a newcomer brings to the town: enough sawn timber and cut stone to make a start.</summary>
@@ -257,7 +257,9 @@ public sealed partial class World
     }
 
     /// <summary>The good a stallholder counts something as, or null if nobody at the market deals in it.</summary>
-    public static Good? GoodOf(Stuff what) => what switch { Stuff.Log or Stuff.Plank => Good.Wood, Stuff.Ore => Good.Ore, _ => null };
+    public static Good? GoodOf(Stuff what) => what switch { Stuff.Log or Stuff.Plank => Good.Wood, Stuff.Ore => Good.Ore, Stuff.Grain => Good.Grain, Stuff.Bread => Good.Bread, Stuff.Tool => Good.Tool, _ => null };
+    /// <summary>The thing a stallholder hands over for one unit of their good, or null if a settler has no use for it yet.</summary>
+    public static Stuff? StuffOf(Good good) => good switch { Good.Wood => Stuff.Log, Good.Ore => Stuff.Ore, Good.Grain => Stuff.Grain, Good.Bread => Stuff.Bread, Good.Tool => Stuff.Tool, _ => null };
     /// <summary>How many make one unit of the stallholder's good: planks go by the pair, being half a log each.</summary>
     public static int Bundle(Stuff what) => what == Stuff.Plank ? Labour.PlanksPerLog : 1;
     /// <summary>What a stallholder gives for one unit brought to them, before the town takes its sixteenth of the sale.</summary>
@@ -276,7 +278,7 @@ public sealed partial class World
         if (stalls.Count == 0) return null;
         // Up to eight stallholders standing next to one another, a different eight for each stall and each day.
         uint first = ((uint)stall * 7919u + (uint)Day * 104729u) % (uint)stalls.Count;
-        int pays(Person s) => PaysFor(g == Good.Ore ? Stuff.Ore : Stuff.Log, s.Price);
+        int pays(Person s) => PaysFor(StuffOf(g) ?? Stuff.Log, s.Price);
         for (int i = 0; i < Math.Min(8, stalls.Count); i++)
         {
             var s = stalls[(int)((first + (uint)i) % (uint)stalls.Count)];
@@ -327,7 +329,7 @@ public sealed partial class World
     /// <returns>How many were bought, and what they cost.</returns>
     public (int Units, long Cost) BuyFrom(Settler who, int seller, Stuff what, int units)
     {
-        if (!_settlers.Contains(who) || seller < 0 || seller >= People.Count || what is not (Stuff.Log or Stuff.Ore) || GoodOf(what) is not { } g) return (0, 0);
+        if (!_settlers.Contains(who) || seller < 0 || seller >= People.Count || GoodOf(what) is not { } g || StuffOf(g) != what) return (0, 0);
         var s = People[seller];
         if (!s.Alive || s.Side != Side.Town || s.Sells != g || s.JailDays > 0 || s.Price <= 0) return (0, 0);
         long n = Math.Min(Math.Min(units, s.Stock), Math.Min(who.Coins / s.Price, who.RoomFor(what)));

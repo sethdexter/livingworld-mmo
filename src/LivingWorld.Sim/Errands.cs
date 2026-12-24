@@ -20,7 +20,7 @@ public static class Errand
 /// </summary>
 public sealed partial class World
 {
-    static readonly JobKind[] ErrandKinds = { JobKind.Carriage, JobKind.Letters, JobKind.Firewood };
+    static readonly JobKind[] ErrandKinds = { JobKind.Carriage, JobKind.Letters, JobKind.Firewood, JobKind.Loaves, JobKind.NewTool };
     readonly double[] _rates = Enumerable.Repeat(1.0, Enum.GetValues<JobKind>().Length).ToArray();
     readonly int[] _papersUp = new int[Enum.GetValues<JobKind>().Length], _papersDone = new int[Enum.GetValues<JobKind>().Length];
     readonly List<(JobKind Kind, int Client)> _papers = new();
@@ -57,8 +57,8 @@ public sealed partial class World
         ErrandsRun++;
     }
 
-    /// <summary>What is left of the pay when the wood for the door has been bought.</summary>
-    double Gain(JobOffer o) => o.Kind == JobKind.Firewood ? o.Pay - o.Units * AveragePrice[(int)Good.Wood] : o.Pay;
+    /// <summary>What is left of the pay when whatever has to be bought for it has been.</summary>
+    double Gain(JobOffer o) => o.Kind is JobKind.Firewood or JobKind.Loaves or JobKind.NewTool ? o.Pay - o.Units * AveragePrice[(int)o.Goods] : o.Pay;
 
     void ReadPapers()
     {
@@ -76,10 +76,14 @@ public sealed partial class World
         var client = People[o.Client]; var theirs = Households[client.Household];
         switch (o.Kind)
         {
-            case JobKind.Firewood:
-                int got = Buy(p, home, Good.Wood, o.Units, (int)(o.Pay / o.Units));
-                if (got < o.Units) { home.Wood += got; return false; }      // not enough to be had: what there was goes on their own fire
-                theirs.Wood += got;
+            case JobKind.Firewood or JobKind.Loaves or JobKind.NewTool:
+                int got = Buy(p, home, o.Goods, o.Units, (int)(o.Pay / o.Units));
+                bool all = got == o.Units;
+                // Not enough to be had: what there was goes on their own fire or table.
+                if (o.Kind == JobKind.Firewood) (all ? theirs : home).Wood += got;
+                else if (o.Kind == JobKind.Loaves) (all ? theirs : home).Bread += got;
+                else if (all) client.ToolDays = 60;
+                if (!all) return false;
                 break;
             case JobKind.Carriage: BuyLoad(o); client.Inputs += o.Units; break;
             case JobKind.Letters: foreach (int friend in Missed(client).Take(o.Units)) HandOver(client, People[friend]); break;
@@ -89,7 +93,7 @@ public sealed partial class World
         PayWithTax(p, o.Pay);
         p.EarnedToday = earned;         // odd jobs do not hide how badly a trade is doing from those who weigh it up
         Served(o);
-        Note(p, o.Kind switch { JobKind.Firewood => $"brings {client.Name} firewood", JobKind.Carriage => $"carries a load for {client.Name}", _ => $"takes letters round for {client.Name}" } + $" for {o.Pay}");
+        Note(p, o.Kind switch { JobKind.Firewood => $"brings {client.Name} firewood", JobKind.Loaves => $"brings {client.Name} bread", JobKind.NewTool => $"brings {client.Name} a new tool", JobKind.Carriage => $"carries a load for {client.Name}", _ => $"takes letters round for {client.Name}" } + $" for {o.Pay}");
         return true;
     }
 

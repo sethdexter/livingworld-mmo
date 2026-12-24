@@ -54,7 +54,8 @@ public sealed partial class World
             if (p.Job == Job.Healer) _healers.Add(p);
             if (p.Job == Job.Innkeeper) _inns.Add(p);
         }
-        _healerSlots = _healers.Count * 10;
+        _healerSlots = _healers.Count * Workrooms.PatientsAtHome;
+        ListPremises();
         _innSlots = _inns.Count * 30;
         // The town has good land for about a third of its people. Beyond that, farms get thinner.
         double land = 0.34 * _startPeople;
@@ -138,6 +139,7 @@ public sealed partial class World
         }
         else if (p.Job == Job.Smith && p.Stock < StockLimit(p.Job) && p.Inputs < SmithYield)
             BuyInputs(p, purse, Good.Ore, SmithYield * 2 - p.Inputs, (int)(p.Price * 0.8));
+        FindRoom(p, purse);
 
         if (p.ToolDays <= 0 && p.Job is (Job.Farmer or Job.Woodcutter or Job.Miner or Job.Builder)
             && purse.Coins > 2 * AveragePrice[(int)Good.Tool] && Buy(p, purse, Good.Tool, 1) == 1)
@@ -164,6 +166,7 @@ public sealed partial class World
             effort *= p.ToolDays > 0 ? 1 : 0.65;
             if (p.ToolDays > 0) p.ToolDays--;
         }
+        effort *= RoomEffort(p);
         int made = 0;
         switch (p.Job)
         {

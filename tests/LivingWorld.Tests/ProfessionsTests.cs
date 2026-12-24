@@ -58,6 +58,8 @@ public class ProfessionsAndHireBoard
     [InlineData(JobKind.Tending)]
     [InlineData(JobKind.WallStone)]
     [InlineData(JobKind.WallWork)]
+    [InlineData(JobKind.Loaves)]
+    [InlineData(JobKind.NewTool)]
     public void Every_kind_of_job_can_be_done_and_pays_what_it_said(JobKind kind)
     {
         var (w, offer) = Find(kind);
