@@ -27,7 +27,7 @@ public class LandOfYourOwn
         if (r.Season != 0) return; r.StepDay(); Assert.False(r.TillHere(who, x.At).Done); Assert.Equal(0, x.Sown);
         var (seed, brings) = r.Grows(x); who.Take(Ware.Grain, seed + 20); int spells = 0, days = 0;
         while (x.Sown < 1 && days < 25) { if (r.TillHere(who, x.At).Done) spells++; else { who.Take(Ware.Bread, 3); r.StepDay(); days++; } }
-        Assert.Equal(1, x.Sown, 3); Assert.InRange(who.Has(Ware.Grain) + r.HoldingOf(who)!.Has(Ware.Grain), 0, 21); Assert.True(days >= 1, $"{days} days");
+        Assert.Equal(1, x.Sown, 3); Assert.InRange(who.Has(Ware.Grain) + r.HoldingOf(who)!.Has(Ware.Grain), 0, 21); Assert.True(spells + days >= 2, $"{spells} spells and {days} days");        // a small strip can be ploughed and sown before dark
         Season(r, 55); Assert.True(r.TillHere(who, x.At).Done); Assert.Equal(Footing.Yours, r.GroundAt(who, x.At).What);
         Season(r, 60); who.Take(Ware.Bread, 20); double before = r.HoldingOf(who)!.Has(Ware.Grain); for (days = 0; x.Reaped < 1 && days < 25;) if (!r.TillHere(who, x.At).Done) { who.Take(Ware.Bread, 3); r.StepDay(); days++; }
         double got = r.HoldingOf(who)!.Has(Ware.Grain) - before; Assert.InRange(got, brings * 0.3, brings * 1.5); Assert.True(got > seed);

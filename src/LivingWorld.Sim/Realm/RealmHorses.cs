@@ -114,13 +114,14 @@ public sealed partial class Realm
 
     /// <summary>How far a horse left to itself goes for a drink, how close one that is led has to come, and how far people carry water to a stable.</summary>
     const double StraysToDrink = 200, DrinksWithin = 14, WaterIsCarried = 900;
-    /// <summary>Whether a horse can drink within so many metres of here: from a brook or a river, or at a well that is dug. The sea is no use to it.</summary>
+    /// <summary>Whether a horse or a person can drink within so many metres of here: from a river, a brook that runs, or a well that is dug. The sea is no use.</summary>
     bool FreshWater(Point at, double reach)
     {
         foreach (var s in Places) if (s.Living && Map.Distance(s.Centre, at) < reach + 40) foreach (var w in s.Works) if (w is { Plan: "well", Done: true } && Map.Distance(w.Place.At, at) <= reach) return true;
-        if (reach > 60) return Land.Round(at, reach).Any(k => Land.Kind[k] is Terrain.Brook or Terrain.River);
-        for (int i = 0; i < 8; i++) if (Land.KindAt(new(at.X + reach * Math.Cos(i * Math.PI / 4), at.Y + reach * Math.Sin(i * Math.PI / 4))) is Terrain.Brook or Terrain.River) return true;
-        return Land.KindAt(at) is Terrain.Brook or Terrain.River;
+        bool dry = BrooksDry; bool Runs(Terrain k) => k == Terrain.River || k == Terrain.Brook && !dry;
+        if (reach > 60) return Land.Round(at, reach).Any(k => Runs(Land.Kind[k]));
+        for (int i = 0; i < 8; i++) if (Runs(Land.KindAt(new(at.X + reach * Math.Cos(i * Math.PI / 4), at.Y + reach * Math.Sin(i * Math.PI / 4))))) return true;
+        return Runs(Land.KindAt(at));
     }
 
     /// <summary>What corn their horses want on a day like today.</summary>

@@ -85,7 +85,7 @@ public sealed partial class Realm
     void Together(Settlement s)
     {
         if (s.Project is { } on) { var (planks, stone, days) = (on.NeedPlanks - on.Planks, on.NeedStone - on.Stone, on.NeedDays - on.Days); s.Wish = 0.6 * (planks * s.Market.Price[(int)Ware.Plank] + stone * s.Market.Price[(int)Ware.Stone] + days * s.Market.Price[(int)Ware.Building]); return; }
-        s.Wish = 0; if (!s.Works.Any(w => w.Plan == "well")) { Start(s, "well", -1, new Plot(s.Centre, 0, 0)); return; }
+        s.Wish = 0;
         const double Ahead = 3 * World.DaysPerYear;
         var m = s.Market; double most = 1, price = 0; Action? begin = null;
         void Think(double good, double cost, Action act) { if (good / cost > most) { most = good / cost; price = cost; begin = act; } }

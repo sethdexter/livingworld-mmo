@@ -192,6 +192,7 @@ public sealed partial class Realm
         foreach (var m in Markets) Array.Clear(m.Hands);
         foreach (var f in Families) if (!f.Gone) foreach (int i in f.Members) Places[f.Place].Market.Hands[(int)Souls[i].Calling]++;
         Outspan();
+        WaterDay();
         foreach (var s in Places) if (s.Living) Drive(s);
         HireOut();
         foreach (var f in Families) if (!f.Gone) Work(f);

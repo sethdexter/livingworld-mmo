@@ -167,7 +167,12 @@ public partial class RealmMain
     {
         if (_train == null) AddChild(_train = new Train()); var me = _self;
         _train.Go(delta, _me.Feet, _me.Feet - _wasAt, _afoot ? me?.Has(Ware.Beast) ?? 0 : 0, _afoot && me is { Hitched: true }, _afoot && me is { HasHorse: true, ByHorse: false }, me is { ByHorse: true }, _me.Seat > 0, _me.Facing); _wasAt = _me.Feet;
-        if (_afoot && me is { HasHorse: true } && _time >= _drankAt + 1) { _drankAt = _time; bool drinks = false; var here = MyPoint; if (Ask(() => drinks = _realm.Water(me, here), wait: false) && drinks) _hud.Flash("Your horse drinks its fill."); }
+        if (_afoot && me != null && _time >= _drankAt + 1)
+        {
+            // By a brook, a river or a well they drink and fill the skin, and so does the horse.
+            _drankAt = _time; bool horse = false, mine = false, was = me.DaysDry > 0; var here = MyPoint;
+            if (Ask(() => { horse = me.HasHorse && _realm.Water(me, here); mine = _realm.Drink(me, here); }, wait: false) && (mine || horse)) _hud.Flash(mine ? was ? "You drink your fill, and fill your waterskin." : horse ? "You fill your waterskin, and your horse drinks its fill." : "You fill your waterskin." : "Your horse drinks its fill.");
+        }
         if (_time < _heapAt + 1) return; _heapAt = _time; Ask(() => _train.Heap(me != null && _realm.HoldingOf(me) is { Strips.Count: > 0 } h ? (Main.V(h.At), h.Has(Ware.Grain), h.Has(Ware.Log)) : null), wait: false);
     }
     Vector3 _wasAt; double _heapAt = -9, _drankAt = -9;

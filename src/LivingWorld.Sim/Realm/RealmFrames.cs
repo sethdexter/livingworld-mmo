@@ -299,7 +299,7 @@ public sealed class RealmFrames
             if (p.Sick) { Go(wake, home, true, "Lies sick at home"); continue; }
             if (age < 5) { if (Map.Distance(b.At, home) > 1) Go(wake, home, true, ""); continue; }
 
-            if (id == water) { var well = s.Works.Exists(w => w.Plan == "well" && w.Done) ? s.Centre : s.Lie.Far[(int)Haunt.Water] < 900 ? s.Lie.At[(int)Haunt.Water] : s.Centre; Go(at + 0.1, Map.About(well, 2.2, p.Seed + day), false, "Goes for water", faces: well); Go(at + 0.05 + 0.1 * R(3), home, true, ""); }
+            if (id == water) { var well = f.WaterFrom != Spring.None && f.WaterFar < 1600 ? f.WaterAt : s.Works.Exists(w => w.Plan == "well" && w.Done) ? s.Centre : s.Lie.Far[(int)Haunt.Water] < 900 ? s.Lie.At[(int)Haunt.Water] : s.Centre; Go(at + 0.1, Map.About(well, 2.2, p.Seed + day), false, "Goes for water", faces: well); Go(at + 0.05 + 0.1 * R(3), home, true, ""); }
             if (feast && age > 6 && !winter | R(4) < 0.7 && s.Works.FirstOrDefault(w => w.Plan == "chapel" && w.Done) is { } chapel && R(5) < 0.75 - 0.4 * who.Restless) { Go(8.6 + 0.6 * R(6), chapel.Place.At, true, "Goes to chapel"); at += 1.2; }
 
             if (minding.TryGetValue(id, out var c))
@@ -511,7 +511,8 @@ public sealed class RealmFrames
         var f = r.Families[p.Family]; var s = r.Places[f.Place]; var facts = new List<string>();
         facts.Add(f.Trip is { } t && t.Who == id ? t.Stays >= 0 && !t.Homeward ? $"Trading in {r.Places[t.To].Name}" : t.Homeward ? $"On the road home from {r.Places[t.To].Name}" : $"On the road to {r.Places[t.To].Name}" : p.Sick ? $"Sick at home in {s.Name}" : $"Lives in {s.Name}");
         if (p.Nature.InWords() is { Length: > 0 } like) facts.Add(like);
-        facts.Add($"Family of {f.Members.Count} with {f.Coins:N0} coins"); if (f.Hunger > 0.15) facts.Add("They go hungry"); else if (f.Fields.Count > 0) facts.Add($"They work {f.Fields.Count} strip{(f.Fields.Count == 1 ? "" : "s")} in the fields");
+        facts.Add($"Family of {f.Members.Count} with {f.Coins:N0} coins"); if (f.Thirst > 0.1) facts.Add("They go short of water"); else if (f.WaterFrom != Spring.None && f.WaterFar > 150) facts.Add($"They carry water {f.WaterFar:N0} m from the {(f.WaterFrom == Spring.Well ? "well" : f.WaterFrom == Spring.Brook ? "brook" : "river")}");
+        if (f.Hunger > 0.15) facts.Add("They go hungry"); else if (f.Fields.Count > 0) facts.Add($"They work {f.Fields.Count} strip{(f.Fields.Count == 1 ? "" : "s")} in the fields");
         facts.Add(Realm.Roofed(f) ? "Has a roof of their own" : r.InATent(f) ? "Sleeps in a tent" : "Lodges with another family");
         if (p.Spouse >= 0 && r.Souls[p.Spouse].Alive) facts.Add($"Married to {r.Souls[p.Spouse].Name}");
         return (p.Name, line, facts.ToArray());

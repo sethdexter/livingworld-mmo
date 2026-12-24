@@ -168,7 +168,7 @@ public partial class RealmMain
             if (WoodHere(at) >= 12) { _hand = Hand.Tree; _prompt = Busy ? "" : "F  fell a tree  ·  H  hunt  ·  C  gather what grows"; }
         }, wait: false);
         _hud.SetPrompt(_prompt == "" ? null : _prompt);
-        if (_self is { } me) _hud.SetPurse($"{me.Coins:N0} coins  ·  {me.Weight} of {me.Limit} kg{(me.DaysHungry > 0 ? $"  ·  hungry, {me.DaysHungry} {(me.DaysHungry == 1 ? "day" : "days")}" : "")}{(me.Health < 100 ? $"  ·  {(me.Limps ? "badly hurt" : "hurt")}, {me.Health} of 100" : "")}{(me.Hooded ? "  ·  hood up" : "")}");
+        if (_self is { } me) _hud.SetPurse($"{me.Coins:N0} coins  ·  {me.Weight} of {me.Limit} kg{(me.DaysHungry > 0 ? $"  ·  hungry, {me.DaysHungry} {(me.DaysHungry == 1 ? "day" : "days")}" : "")}{(me.DaysDry > 0 ? me.DaysDry == 1 ? "  ·  thirsty" : $"  ·  parched, {me.DaysDry} days" : "")}{(me.Health < 100 ? $"  ·  {(me.Limps ? "badly hurt" : "hurt")}, {me.Health} of 100" : "")}{(me.Hooded ? "  ·  hood up" : "")}");
     }
     int WoodHere(Point p) => LivingWorld.Sim.Land.At(p) is >= 0 and var c && c < _frame.Trees.Length ? _frame.Trees[c] : 0;
 
@@ -561,6 +561,18 @@ public partial class RealmMain
             long coins = _self.Coins; FolkDo("folk:havedressed"); int theirs = _self.Has(Stuff.Block) - had - own; Open("mine"); await Snap("00j-blocks"); ClosePage(); Check(own > 0 && theirs > 0, $"dresses {own} blocks in half a day, and a neighbour {theirs} for {coins - _self.Coins} coins");
             string? well = _realm.WhyNotBuild(_self, place.Centre), strip = _realm.Fields.FirstOrDefault(x => x.Family >= 0) is { } x ? _realm.WhyNotBuild(_self, x.At) : "no field"; Check(well != null && strip != null, $"may not build by the well ({well}) or on a strip ({strip})");
         }
+        // Thirst, a drink at the well, and where the households fetch theirs.
+        async Task PlayWater()
+        {
+            var place = _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); Point dry = place.Centre;
+            bool found = false; for (int i = 0; i < 200 && !found; i++) { var p = new Point(place.Centre.X + (260 + i * 12) * Math.Cos(i * 2.4), place.Centre.Y + (260 + i * 12) * Math.Sin(i * 2.4)); if (!_realm.Land.Wet(p) && _realm.Works.All(w => w.Plan != "well" || Map.Distance(w.Place.At, p) > 230) && LivingWorld.Sim.Land.Round(p, 230).All(c => _realm.Land.Kind[c] is not (Terrain.Brook or Terrain.River))) { dry = p; found = true; } }
+            if (!found) { GD.Print("folk --   no dry ground near the biggest place"); return; }
+            To(dry); await Frames(100); await Frames(5); _self!.Take(Ware.Bread, 6); _frames.Skip(24 * 2 - 1); Hour(); await Frames(5); await Snap("00m-thirsty"); Check(_self.DaysDry > 0, $"two days from any water: {_self.DaysDry} without a drink, health {_self.Health}");
+            var well = place.Works.First(w => w is { Plan: "well", Done: true }).Place.At; To(new Point(well.X + 3, well.Y + 2)); await Frames(100); await Snap("00n-at-the-well"); Check(_self.DaysDry == 0 && _self.Skin == Settler.SkinHolds, $"drinks at the well and fills the skin ({Map.Distance(MyPoint, well):0.0} m from it)");
+            var fs = _realm.Families.Where(f => !f.Gone && f.Members.Count > 0).ToList(); var far = fs.Where(f => f.WaterFrom != Spring.None).OrderByDescending(f => f.WaterFar).First();
+            Check(fs.All(f => f.Fetching > 0), $"{fs.Count(f => f.WaterFrom == Spring.Well)} households draw at {_realm.Places.Where(p => p.Living).Sum(p => p.Works.Count(w => w is { Plan: "well", Done: true }))} wells, {fs.Count(f => f.WaterFrom == Spring.Brook)} dip at a brook, {fs.Count(f => f.WaterFrom == Spring.River)} at the river; the farthest carry it {far.WaterFar:0} m, {far.Fetching:P0} of their day");
+            To(far.WaterAt); await Frames(5); while (_frame.Hour != 7) Hour(); await Frames(30); await Snap("00o-where-they-fetch-it");
+        }
         // What there is of guilds, and joining one where they would have the player.
         async Task PlayGuild()
         {
@@ -591,11 +603,12 @@ public partial class RealmMain
             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
             {
             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
 

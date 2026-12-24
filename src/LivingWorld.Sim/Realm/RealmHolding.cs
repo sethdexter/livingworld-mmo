@@ -134,7 +134,7 @@ public sealed partial class Realm
     public bool LeaveGround(Settler who, Croft x) { if (x.Holder?.Keeper != who) return false; GiveUp(x); who.Touch(); return true; }
 
     /// <summary>How quick somebody is at rough work today, with how they are and with or without a tool.</summary>
-    static double Able(Settler who) => Math.Clamp(who.Health / 100.0, 0.2, 1) * (who.DaysHungry > 0 ? 0.8 : 1) * (who.Has(Ware.Tool) > 0 ? 1 : 0.6);
+    static double Able(Settler who) => Math.Clamp(who.Health / 100.0, 0.2, 1) * (who.DaysHungry > 0 ? 0.8 : 1) * (who.DaysDry > 0 ? 0.7 : 1) * (who.Has(Ware.Tool) > 0 ? 1 : 0.6);
     /// <summary>A spell of work goes out of the day. Nought when the day is done.</summary>
     double Strength(Settler who, double part = ASpell)
     {

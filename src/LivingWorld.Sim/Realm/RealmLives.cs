@@ -19,7 +19,7 @@ public sealed partial class Realm
         double burns = Season == 3 ? 0.75 : Season == 1 ? 0.15 : 0.35; burns *= 1 + 0.6 * Leaks(f); s = Math.Min(f.Stock[(int)Ware.Log], burns); f.Stock[(int)Ware.Log] -= (float)s;
         f.Cold += 0.15 * ((1 - s / burns) - f.Cold);
         f.Income += 0.03 * (f.Took - f.Income);
-        double hard = 0.0009 + 0.004 * f.Hunger + (Season == 3 ? 0.003 * f.Cold + (InATent(f) ? 0.002 : 0.0015 * Leaks(f)) + 0.001 * Math.Min(1, f.Due[(int)Ware.Clothes] / 3) : 0) + 0.0000012 * Places[f.Place].People;
+        double hard = 0.0009 + 0.004 * f.Hunger + 0.006 * f.Thirst + (Season == 3 ? 0.003 * f.Cold + (InATent(f) ? 0.002 : 0.0015 * Leaks(f)) + 0.001 * Math.Min(1, f.Due[(int)Ware.Clothes] / 3) : 0) + 0.0000012 * Places[f.Place].People;
         foreach (int id in f.Members.ToArray())
         {
             var p = Souls[id];
@@ -206,7 +206,9 @@ public sealed partial class Realm
     {
         var fs = s.Families.Select(i => Families[i]).Where(f => !f.Gone).ToList(); if (fs.Count == 0) return 0;
         double hungry = fs.Average(f => f.Hunger + 0.4 * f.Short), wants = fs.Average(f => f.Wants), land = Math.Clamp((1900 - s.Lie.FarField) / 1200, 0, 1), rich = fs.Average(f => Math.Min(3, f.Coins / (12 * s.Market.DaysPay)));
-        return Math.Clamp(0.55 + 0.55 * land + 0.35 * rich - 5 * hungry - 0.5 * wants, 0, 2.2);
+        // A place where water is far or short is a poor place to live, whatever else it has.
+        double water = fs.Average(f => 1.5 * Math.Max(0, f.Fetching - 0.03) + 4 * f.Thirst);
+        return Math.Clamp(0.55 + 0.55 * land + 0.35 * rich - 5 * hungry - 0.5 * wants - water, 0, 2.2);
     }
 
     /// <summary>Now and then a family asks itself whether it is well where it is: house, room and place.</summary>
@@ -232,11 +234,12 @@ public sealed partial class Realm
                 Move(f, s, there); return;
             }
         // Those who go hungry, or have nothing to do, look for somewhere better, or leave the land.
-        if (f.Hunger + 0.3 * f.Short > 0.22 || f.Income < 0.06 * s.Market.DaysPay && f.Coins < 2.4 * s.Market.DaysPay && f.Fields.Count == 0)
+        bool want = f.Hunger + 0.3 * f.Short > 0.22 || f.Income < 0.06 * s.Market.DaysPay && f.Coins < 2.4 * s.Market.DaysPay && f.Fields.Count == 0;
+        if (want || f.Thirst > 0.1)
         {
             var better = Places.Where(o => o.Living && o != s && Map.Distance(o.Centre, s.Centre) < 9000).Select(o => (o, d: Draw(o) - Map.Distance(o.Centre, s.Centre) / 15000)).OrderByDescending(x => x.d).FirstOrDefault();
             if (better.o != null && better.d > Draw(s) + 0.3 && _rng.Chance(0.5)) Move(f, s, better.o);
-            else if (_rng.Chance(0.35))
+            else if (want && _rng.Chance(0.35))
             {
                 Tell("leaving", $"The {NameOf(f)} family give up and leave {s.Name}."); Left += f.Members.Count; CoinsBrought -= f.Coins; f.Coins = 0; LosesHorses(f, true); LeavesGear(f);
                 foreach (int i in f.Members) Souls[i].Alive = false; f.Members.Clear(); s.Families.Remove(f.Id); Leave(f, s);
