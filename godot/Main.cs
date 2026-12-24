@@ -266,7 +266,8 @@ public partial class Main : Node3D
     void PointAt(Vector2 mouse) => _built.Point(_rig.Cam.ProjectRayOrigin(mouse), _rig.Cam.ProjectRayNormal(mouse), _player.Feet);
 
     /// <summary>Writes down what stands, after a piece has gone up or come down.</summary>
-    void Keep() { if (_keeps) _built.Save(); }
+    /// <summary>Writes down what is built and, with it, what the builder carries, so that the two never tell different stories.</summary>
+    void Keep() { if (_keeps) { _built.Save(); KeepSettler(); } }
 
     /// <summary>Puts the player somewhere at once, with the houses round about already solid.</summary>
     void Place(Vector3 feet, float? distance = null, float? yaw = null)
@@ -613,9 +614,11 @@ public partial class Main : Node3D
             Do("free");
             PutPiece();
             Check(_free && _built.Lots.Count == stood + 1, "unless building is set free");
+            Do("free");
             _built.Point(plot + new Vector3(0, 8, 0), Vector3.Down, _player.Feet);
             Reclaim(_built.TakeDown(_player.Feet));
-            Do("free"); Do("build");
+            Check(!_free && _built.Lots.Count == stood && _settler.Has(Stuff.Plank) == 0, "a piece that cost nothing gives nothing back, even with free building off again");
+            Do("build");
 
             Do("walk");
             await Wait(0.2);

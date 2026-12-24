@@ -239,6 +239,22 @@ public class BuildingByHand
     }
 
     [Fact]
+    public void A_piece_remembers_whether_it_was_paid_for()
+    {
+        var lots = new Lots();
+        Assert.True(lots.Put(lots.AimAt(Part("floor_plank"), 1, 1, 0, 0), paid: true));
+        Assert.True(lots.Put(lots.AimAt(Part("floor_plank"), 3, 1, 0, 0)));
+        // It is kept with the piece, so the file knows too, and a file from before pieces had a price reads as built for nothing.
+        var back = Lots.Load(lots.Save());
+        Assert.Equal(new[] { true, false }, back.All.SelectMany(lot => lot.Pieces).Select(piece => piece.Paid));
+        Assert.False(Lots.Load("{\"All\":[{\"X\":0,\"Z\":0,\"Pieces\":[{\"Piece\":\"floor_plank\",\"X\":1,\"Y\":0,\"Z\":1,\"Turn\":0}]}]}").All[0].Pieces[0].Paid);
+        // Whoever takes it down is told, whether by hand or by taking back the last piece.
+        Assert.True(lots.Undo(out var last) && !last.Paid);
+        Assert.True(lots.Near(1, 1, 0) is { } first && first.Piece.Paid && lots.Take(first.Lot, first.Piece));
+        Assert.Equal(0, lots.Count);
+    }
+
+    [Fact]
     public void Every_part_has_a_name_and_no_piece_is_listed_twice()
     {
         Assert.Equal(Lots.Parts.Length, Lots.Parts.Select(p => p.Piece).Distinct().Count());

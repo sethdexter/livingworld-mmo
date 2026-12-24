@@ -2,6 +2,7 @@ using Godot;
 using LivingWorld.Sim;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 namespace LivingWorld.View;
 
 /// <summary>
@@ -182,11 +183,14 @@ public partial class Gather : Node3D
     /// <summary>Call when a new day dawns: trees that have had their time stand again, and rested rocks are whole.</summary>
     public void NewDay(int day)
     {
-        var back = Wilds.Restored(day);
-        if (back.Count == 0) return;
-        foreach (int id in back)
+        var (trees, rocks) = Wilds.Restored(day);
+        if (trees.Count + rocks.Count == 0) return;
+        foreach (int id in trees.Concat(rocks))
         {
             var s = _all[id];
+            // If days were skipped while it was still coming down, the falling copy goes: the tree stands again.
+            for (int i = _falling.Count - 1; i >= 0; i--)
+                if (_falling[i].Tree == s) { _falling[i].Node.QueueFree(); _falling.RemoveAt(i); }
             if (s.Down) Down--;
             s.Down = false; s.Left = 1;
             s.Mm.SetInstanceTransform(s.Index, s.Xf);

@@ -56,7 +56,7 @@ A wall turns its face away from the room. A beam goes outside its wall. A roof s
 
 You can build on any open ground within 14 m of where you stand: the square, the streets, the empty plots at the edge of town and the land outside the walls. You cannot build on a house of the town or on the next plots it will build on.
 
-Pieces are made of planks and cut stone from your pack, and the panel shows what the piece in hand takes and whether you have it. Taking a piece down, or taking it back with Ctrl+Z, puts its planks and blocks back in the pack. The Build for free switch at the foot of the panel turns the cost off for trying things out.
+Pieces are made of planks and cut stone from your pack, and the panel shows what the piece in hand takes and whether you have it. Taking a piece down, or taking it back with Ctrl+Z, puts its planks and blocks back in the pack. The Build for free switch at the foot of the panel turns the cost off for trying things out; a piece put up for free gives nothing back when it comes down.
 
 ## Work and trade
 
@@ -170,6 +170,7 @@ A year is 120 days: four seasons of 30.
 - The townsfolk do not know about hand-built things yet: they walk through them, and the town's builders could one day reach a plot the player has built on.
 - A hand-built building has no far-away stand-in: it is drawn in full at any distance.
 - Indoors, walls drawn waist high still stop you at full height, and an open door leaf is not solid.
+- Once you have started on a rock you keep at it from where you stand, even as it shrinks away from the pick.
 - Only the player gathers by hand. The simulated woodcutters and miners still make their goods as numbers, and do not fell the trees you see.
 - Trolls ignore the player, so the woods are safe to work even while the north bridge is held. That is exactly when timber sells best, which will need a danger to match.
 - Felled trees and worked rocks are remembered only until the game is closed. There is no saw to show yet, so sawing is done with empty hands.

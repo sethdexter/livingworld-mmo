@@ -1,6 +1,7 @@
 using Godot;
 using LivingWorld.Sim;
 using System;
+using System.Linq;
 using System.Text.Json;
 namespace LivingWorld.View;
 
@@ -86,24 +87,28 @@ public partial class Main
         {
             ("workbench", -0.5f, 4.5f, 0), ("sawhorse", -3f, -1f, 2), ("sawhorse", -3.5f, 2f, 1), ("log_pile", 2.5f, -3.5f, 0), ("log_pile", 3.5f, 0.5f, 2),
             ("cart", 4.5f, 4.5f, 5), ("lantern_post", -6f, 4.5f, 0), ("notice_board", -6f, -4f, 2), ("barrel", 1.5f, 5.5f, 0), ("crate", -2f, 5.5f, 1),
+            ("plank_stack", -0.5f, -4.5f, 1), ("plank_stack", 0f, 1.5f, 0),
         }) _built.PutCommon(piece, wood.X + x, wood.Z + z, turns);
         var stone = V(Map.QuarryYard);
         foreach (var (piece, x, z, turns) in new[]
         {
             ("workbench", 0.5f, -4.5f, 0), ("mason_bench", -3f, -1f, 2), ("mason_bench", -3f, 2.5f, 2), ("stone_pile", 3f, -1.5f, 1), ("stone_pile", 3.5f, 2f, 0),
             ("cart", -5f, 5f, 3), ("lantern_post", 5.5f, -5f, 0), ("crate", 2f, -5f, 0), ("barrel", 5f, 4.5f, 0),
+            ("block_stack", 0.5f, 4.5f, 0), ("block_stack", 0.5f, 0.5f, 1), ("ore_lump", 2.5f, 5.5f, 0),
         }) _built.PutCommon(piece, stone.X + x, stone.Z + z, turns);
     }
 
     /// <summary>Writes down what the player carries, if it has changed. Only in an ordinary game.</summary>
     void KeepSettler()
     {
-        if (!_keeps || _settler.Version == _packKept) return;
-        _packKept = _settler.Version;
-        using var file = FileAccess.Open(SettlerIn, FileAccess.ModeFlags.Write);
-        if (file == null) { GD.PrintErr($"What the player carries could not be saved: {FileAccess.GetOpenError()}"); return; }
-        file.StoreString(JsonSerializer.Serialize(new Kept { Coins = _settler.Coins, Carries = _settler.Carries, Practice = _settler.Practice, FreeBuilding = _free }));
+        if (!_keeps || (_settler.Version == _packKept && _free == _freeKept)) return;
+        int version = _settler.Version; bool free = _free;
+        string words = JsonSerializer.Serialize(new Kept { Coins = _settler.Coins, Carries = _settler.Carries.ToArray(), Practice = _settler.Practice.ToArray(), FreeBuilding = free });
+        // Only a file that was written whole counts as kept: a failed write is tried again, and the old file stays as it was.
+        if (Built.WriteWhole(SettlerIn, words)) { _packKept = version; _freeKept = free; }
+        else if (!_saveFailed) { _saveFailed = true; GD.PrintErr("What the player carries could not be saved."); }
     }
+    bool _freeKept, _saveFailed;
 
     public override void _Notification(int what)
     {
@@ -131,7 +136,10 @@ public partial class Main
             _hud.SetPrice(_built.Part, _settler, _free);
         }
         if (_time >= _keepAt) { _keepAt = _time + 3; KeepSettler(); }
+        // An open stall is looked at again every second, so its prices are the day's and never yesterday's.
+        if (_stall >= 0 && _time >= _tradeSeenAt + 1) ShowTrade(wait: false);
     }
+    double _tradeSeenAt;
 
     /// <summary>Works out what the F key would do here, and says so at the foot of the screen.</summary>
     void LookAbout(Vector3 feet)
@@ -176,6 +184,7 @@ public partial class Main
         if (!_walking || _building) return;
         if (_stall >= 0) { CloseTrade(); return; }
         if (_toil != Toil.None) { StopWork(null); return; }
+        LookAbout(_player.Feet);        // where the player stands at this moment, not where they stood a frame ago
         switch (_use)
         {
             case Use.Trade: OpenTrade(_useStall); break;
@@ -310,13 +319,17 @@ public partial class Main
         ShowTrade();
     }
 
-    void ShowTrade()
+    /// <param name="wait">Whether to wait for the simulation if it is in the middle of an hour. Without waiting, the panel is left as it is until the next look.</param>
+    void ShowTrade(bool wait = true)
     {
-        lock (_gate)
+        if (!System.Threading.Monitor.TryEnter(_gate, wait ? System.Threading.Timeout.Infinite : 0)) return;
+        try
         {
             _wood = _maker.World.OfferAt(Good.Wood, _stall);
             _ore = _maker.World.OfferAt(Good.Ore, _stall);
         }
+        finally { System.Threading.Monitor.Exit(_gate); }
+        _tradeSeenAt = _time;
         _hud.SetTrade(_wood, _ore, _settler);
     }
 
@@ -333,7 +346,9 @@ public partial class Main
         string said;
         lock (_gate)
         {
-            if (words[0] == "sell")
+            // The panel may have been open a while: nothing changes hands unless the offer on it still stands.
+            if (!_maker.World.StillStands(keeper)) said = $"{keeper.Name}'s stall is not as it was. Look again.";
+            else if (words[0] == "sell")
             {
                 var (n, paid) = _maker.World.SellTo(_settler, keeper.Seller, what, units);
                 said = n > 0 ? $"Sold {Labour.Count(what, n * World.Bundle(what))} to {keeper.Name} for {paid:N0} coins." : $"{keeper.Name} will not take that today.";
@@ -359,9 +374,10 @@ public partial class Main
             _hud.Flash($"{part.Label} takes {Takes(part)}, and you carry {Labour.Count(Stuff.Plank, _settler.Has(Stuff.Plank))} and {Labour.Count(Stuff.Block, _settler.Has(Stuff.Block))}.");
             return;
         }
-        if (_built.Put())
+        bool paid = !_free;
+        if (_built.Put(paid))
         {
-            if (!_free && part != null)
+            if (paid && part != null)
             {
                 _settler.PutUp(part);
                 string up = Learn(Calling.Infrastructure, Labour.BuildPractice);
@@ -372,11 +388,11 @@ public partial class Main
         else if (_built.Problem is { } why) _hud.Flash(why);
     }
 
-    /// <summary>What comes down goes back in the pack, unless building is free.</summary>
-    void Reclaim(BuildPart? down)
+    /// <summary>What comes down goes back in the pack, if it was paid for when it went up.</summary>
+    void Reclaim((BuildPart Part, bool Paid)? down)
     {
-        if (down == null) return;
-        if (!_free) _settler.TakeDown(down);
+        if (down is not { } piece) return;
+        if (piece.Paid) _settler.TakeDown(piece.Part);
         Keep();
     }
 

@@ -56,7 +56,9 @@ public static class Labour
     public const int FellPractice = 8, QuarryPractice = 6, SawPractice = 2, DressPractice = 3, BuildPractice = 1;
     /// <summary>Levels come quickly at first and slowly later: 40 practice for the second, 160 for the third, 360 for the fourth.</summary>
     public static int LevelOf(int practice) => 1 + (int)Math.Sqrt(Math.Max(0, practice) / 40.0);
-    public static int PracticeFor(int level) => 40 * (level - 1) * (level - 1);
+    public static int PracticeFor(int level) { long steps = Math.Clamp(level, 1, 50_000) - 1; return (int)Math.Min(int.MaxValue, 40 * steps * steps); }
+    /// <summary>Practice stops counting here, far beyond anything a life's work could reach, so the sum can never run over.</summary>
+    public const int MostPractice = 1_000_000_000;
     /// <summary>How much faster the work goes at a level: an eighth quicker for each one gained.</summary>
     public static float Quicker(int level) => 1 + 0.125f * (level - 1);
 }
@@ -69,32 +71,33 @@ public sealed class Settler
 {
     /// <summary>Coins in hand. Only the world's own dealings change this, so that money is never made or lost.</summary>
     public long Coins { get; internal set; }
-    /// <summary>How many of each kind of <see cref="Stuff"/> are in the pack.</summary>
-    public int[] Carries { get; init; } = new int[Labour.Kinds];
+    readonly int[] _carries = new int[Labour.Kinds], _practice = new int[Labour.Callings];
+    /// <summary>How many of each kind of <see cref="Stuff"/> are in the pack. Only the methods below change it, so it never holds more than it can.</summary>
+    public IReadOnlyList<int> Carries => _carries;
     /// <summary>Practice in each <see cref="Calling"/>.</summary>
-    public int[] Practice { get; init; } = new int[Labour.Callings];
+    public IReadOnlyList<int> Practice => _practice;
     /// <summary>Goes up by one whenever anything about the settler changes, so a view knows when to redraw.</summary>
     public int Version { get; private set; }
 
-    public int Has(Stuff what) => Carries[(int)what];
-    public int Weight { get { int sum = 0; for (int i = 0; i < Labour.Kinds; i++) sum += Carries[i] * Labour.Weight[i]; return sum; } }
+    public int Has(Stuff what) => _carries[(int)what];
+    public int Weight { get { int sum = 0; for (int i = 0; i < Labour.Kinds; i++) sum += _carries[i] * Labour.Weight[i]; return sum; } }
     /// <summary>How many more of something fit in the pack.</summary>
     public int RoomFor(Stuff what) => Math.Max(0, (Labour.CarryLimit - Weight) / Labour.Weight[(int)what]);
-    public int Level(Calling c) => Labour.LevelOf(Practice[(int)c]);
+    public int Level(Calling c) => Labour.LevelOf(_practice[(int)c]);
 
     /// <summary>Puts things in the pack, as many as it will hold. Returns how many went in.</summary>
     public int Take(Stuff what, int count)
     {
         int n = Math.Clamp(count, 0, RoomFor(what));
-        if (n > 0) { Carries[(int)what] += n; Version++; }
+        if (n > 0) { _carries[(int)what] += n; Version++; }
         return n;
     }
 
     /// <summary>Takes things out of the pack. False, and nothing is taken, if there are not that many.</summary>
     public bool Spend(Stuff what, int count)
     {
-        if (count < 0 || Carries[(int)what] < count) return false;
-        if (count > 0) { Carries[(int)what] -= count; Version++; }
+        if (count < 0 || _carries[(int)what] < count) return false;
+        if (count > 0) { _carries[(int)what] -= count; Version++; }
         return true;
     }
 
@@ -102,7 +105,7 @@ public sealed class Settler
     public bool Learn(Calling c, int practice)
     {
         int before = Level(c);
-        Practice[(int)c] += Math.Max(0, practice);
+        _practice[(int)c] = (int)Math.Min(Labour.MostPractice, (long)_practice[(int)c] + Math.Max(0, practice));
         Version++;
         return Level(c) > before;
     }
@@ -111,7 +114,7 @@ public sealed class Settler
     public bool Saw()
     {
         if (!Spend(Stuff.Log, 1)) return false;
-        Carries[(int)Stuff.Plank] += Labour.PlanksPerLog;       // lighter than the log they came from, so they always fit
+        _carries[(int)Stuff.Plank] += Labour.PlanksPerLog;      // lighter than the log they came from, so they always fit
         return true;
     }
 
@@ -119,7 +122,7 @@ public sealed class Settler
     public bool Dress()
     {
         if (!Spend(Stuff.Stone, 1)) return false;
-        Carries[(int)Stuff.Block] += Labour.BlocksPerStone;
+        _carries[(int)Stuff.Block] += Labour.BlocksPerStone;    // and a block is lighter than the rough stone
         return true;
     }
 
@@ -130,7 +133,7 @@ public sealed class Settler
     public bool PutUp(BuildPart part)
     {
         if (!CanPutUp(part)) return false;
-        Carries[(int)Stuff.Plank] -= part.Planks; Carries[(int)Stuff.Block] -= part.Blocks;
+        _carries[(int)Stuff.Plank] -= part.Planks; _carries[(int)Stuff.Block] -= part.Blocks;
         Version++;
         return true;
     }
@@ -168,14 +171,18 @@ public sealed class Wilds
         return true;
     }
 
-    /// <summary>Everything that has had its time by a given day: trees grown back and rocks rested. They are forgotten here; the caller shows them whole again.</summary>
-    public List<int> Restored(int day)
+    /// <summary>
+    /// Everything that has had its time by a given day: the trees grown back and the rocks rested. They are forgotten
+    /// here; the caller shows them whole again. Trees and rocks are numbered apart, so a tree and a rock may share a number.
+    /// </summary>
+    public (List<int> Trees, List<int> Rocks) Restored(int day)
     {
-        var back = new List<int>();
-        foreach (var (tree, felled) in _felled) if (day - felled >= Labour.TreeGrowsBack) back.Add(tree);
-        foreach (var (rock, w) in _worked) if (day - w.Day >= Labour.RockRests) back.Add(rock);
-        foreach (int id in back) { _felled.Remove(id); _worked.Remove(id); }
-        return back;
+        var trees = new List<int>(); var rocks = new List<int>();
+        foreach (var (tree, felled) in _felled) if (day - felled >= Labour.TreeGrowsBack) trees.Add(tree);
+        foreach (var (rock, w) in _worked) if (day - w.Day >= Labour.RockRests) rocks.Add(rock);
+        foreach (int tree in trees) _felled.Remove(tree);
+        foreach (int rock in rocks) _worked.Remove(rock);
+        return (trees, rocks);
     }
 }
 
@@ -190,7 +197,8 @@ public readonly record struct Offer(int Seller, string Name, Job Job, Good Good,
 public sealed partial class World
 {
     /// <summary>The people who are played. They are not stepped by the simulation: they act through the methods below.</summary>
-    public readonly List<Settler> Settlers = new();
+    public IReadOnlyList<Settler> Settlers => _settlers;
+    readonly List<Settler> _settlers = new();
 
     /// <summary>A stallholder buying from a settler pays this share of their own selling price, and a little over for timber already sawn.</summary>
     public const double StallPaysShare = 0.8, SawnPremium = 1.2;
@@ -205,7 +213,7 @@ public sealed partial class World
         OutsideCoins -= coins;
         var settler = new Settler();
         settler.Pay(coins);
-        Settlers.Add(settler);
+        _settlers.Add(settler);
         return settler;
     }
 
@@ -218,24 +226,36 @@ public sealed partial class World
 
     /// <summary>
     /// The stallholder a settler finds at one stall of the market for one kind of good. There is no central market:
-    /// of the handful who trade near that stall today, it is the one who can still buy and asks the most.
-    /// Null if nobody sells that good today.
+    /// of the handful who trade near that stall today, it is the one who can still buy and asks the most, and
+    /// among those who cannot buy, one with something left to sell. Null if nobody sells that good today.
     /// </summary>
     public Offer? OfferAt(Good g, int stall)
     {
         var stalls = _stalls[(int)g];
         Person? best = null;
         long bestScore = long.MinValue;
+        if (stalls.Count == 0) return null;
+        // Up to eight stallholders standing next to one another, a different eight for each stall and each day.
+        uint first = ((uint)stall * 7919u + (uint)Day * 104729u) % (uint)stalls.Count;
+        int pays(Person s) => PaysFor(g == Good.Ore ? Stuff.Ore : Stuff.Log, s.Price);
         for (int i = 0; i < Math.Min(8, stalls.Count); i++)
         {
-            var s = stalls[(int)(((uint)stall * 7919u + (uint)Day * 104729u + (uint)i * 31u) % (uint)stalls.Count)];
+            var s = stalls[(int)((first + (uint)i) % (uint)stalls.Count)];
             if (!s.Alive || s.Sells != g || s.JailDays > 0 || s.Price <= 0) continue;
-            bool buys = StockLimit(s.Job) - s.Stock > 0 && Households[s.Household].Coins >= s.Price;
-            long score = s.Price + (buys ? 1_000_000 : 0);
+            bool buys = pays(s) > 0 && StockLimit(s.Job) - s.Stock > 0 && Households[s.Household].Coins >= pays(s);
+            long score = s.Price + (buys ? 2_000_000_000L : 0) + (s.Stock > 0 ? 1_000_000_000L : 0);
             if (score > bestScore) { bestScore = score; best = s; }
         }
         if (best == null) return null;
         return new Offer(best.Id, best.Name, best.Job, g, best.Price, best.Stock, Math.Max(0, StockLimit(best.Job) - best.Stock), Households[best.Household].Coins);
+    }
+
+    /// <summary>Whether an offer shown a while ago is still what its stallholder offers: the same person, selling the same good at the same price today.</summary>
+    public bool StillStands(in Offer offer)
+    {
+        if (offer.Seller < 0 || offer.Seller >= People.Count) return false;
+        var s = People[offer.Seller];
+        return s.Alive && s.Side == Side.Town && s.JailDays == 0 && s.Sells == offer.Good && s.Price == offer.Price && _stalls[(int)offer.Good].Contains(s);
     }
 
     /// <summary>
@@ -245,7 +265,8 @@ public sealed partial class World
     /// <returns>How many units changed hands, and what the settler was left with for them.</returns>
     public (int Units, long Paid) SellTo(Settler who, int seller, Stuff what, int units)
     {
-        if (seller < 0 || seller >= People.Count || GoodOf(what) is not { } g) return (0, 0);
+        // Only a settler of this world: anyone else's purse is not in its count of coins.
+        if (!_settlers.Contains(who) || seller < 0 || seller >= People.Count || GoodOf(what) is not { } g) return (0, 0);
         var s = People[seller];
         int each = PaysFor(what, s.Price), bundle = Bundle(what);
         if (!s.Alive || s.Side != Side.Town || s.Sells != g || s.JailDays > 0 || each <= 0) return (0, 0);
@@ -267,7 +288,7 @@ public sealed partial class World
     /// <returns>How many were bought, and what they cost.</returns>
     public (int Units, long Cost) BuyFrom(Settler who, int seller, Stuff what, int units)
     {
-        if (seller < 0 || seller >= People.Count || what is not (Stuff.Log or Stuff.Ore) || GoodOf(what) is not { } g) return (0, 0);
+        if (!_settlers.Contains(who) || seller < 0 || seller >= People.Count || what is not (Stuff.Log or Stuff.Ore) || GoodOf(what) is not { } g) return (0, 0);
         var s = People[seller];
         if (!s.Alive || s.Side != Side.Town || s.Sells != g || s.JailDays > 0 || s.Price <= 0) return (0, 0);
         long n = Math.Min(Math.Min(units, s.Stock), Math.Min(who.Coins / s.Price, who.RoomFor(what)));

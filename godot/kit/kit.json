@@ -80,6 +80,30 @@
   "rock": {
    "texture": "textures/ground_scree.png",
    "metres_per_tile": 3.0
+  },
+  "bark": {
+   "texture": "textures/bark_gnarled.png",
+   "metres_per_tile": 2.0
+  },
+  "foliage": {
+   "texture": "textures/foliage_dark.png",
+   "metres_per_tile": 3.0
+  },
+  "snow": {
+   "texture": "textures/ground_snow_patchy.png",
+   "metres_per_tile": 3.0
+  },
+  "heather": {
+   "texture": "textures/ground_heather_moor.png",
+   "metres_per_tile": 2.5
+  },
+  "cliff": {
+   "texture": "textures/cliff_rock.png",
+   "metres_per_tile": 4.0
+  },
+  "ore": {
+   "texture": "textures/rock_ore_vein.png",
+   "metres_per_tile": 2.0
   }
  },
  "pieces": {
@@ -340,10 +364,110 @@
    "description": "Tree to fell, about 7.5 m (resources)",
    "triangles": 925
   },
+  "tree_oak_gnarled": {
+   "file": "prop_tree_oak_gnarled.gltf",
+   "description": "Gnarled oak, about 7.5 m, fat twisted trunk and lumpy dark crown; the rounder replacement for tree_fellable",
+   "triangles": 530
+  },
+  "tree_dead": {
+   "file": "prop_tree_dead.gltf",
+   "description": "Bare dead tree with clawing branches, for marsh and roadside",
+   "triangles": 200
+  },
+  "tree_pine_dark": {
+   "file": "prop_tree_pine_dark.gltf",
+   "description": "Leaning dark pine, about 9 m, drooping tiers",
+   "triangles": 188
+  },
+  "bush_bramble": {
+   "file": "prop_bush_bramble.gltf",
+   "description": "Bramble clump, about 1.2 m",
+   "triangles": 192
+  },
+  "tree_fallen": {
+   "file": "prop_tree_fallen.gltf",
+   "description": "Felled oak trunk on its side along +X, about 4.3 m",
+   "triangles": 100
+  },
+  "plank_stack": {
+   "file": "prop_plank_stack.gltf",
+   "description": "Stack of sawn planks, 2 x 1 m, 0.4 m high",
+   "triangles": 576
+  },
+  "block_stack": {
+   "file": "prop_block_stack.gltf",
+   "description": "Five dressed stone blocks",
+   "triangles": 60
+  },
+  "ore_lump": {
+   "file": "prop_ore_lump.gltf",
+   "description": "Small pile of ore: dark rock with rusty veins",
+   "triangles": 144
+  },
+  "pack_basket": {
+   "file": "prop_pack_basket.gltf",
+   "description": "Wicker back-basket, 0.5 m; origin where it meets the back, hangs towards -Z",
+   "triangles": 88
+  },
+  "market_stall_plain": {
+   "file": "prop_market_stall_plain.gltf",
+   "description": "Empty stall: counter at 0.9 m, posts and bare frame, front faces +Z",
+   "triangles": 488
+  },
+  "ore_outcrop": {
+   "file": "prop_ore_outcrop.gltf",
+   "description": "Ore outcrop to mine (highland)",
+   "triangles": 108
+  },
+  "cliff_crag": {
+   "file": "prop_cliff_crag.gltf",
+   "description": "Crag about 6 m tall, to build cliffs and block routes (highland)",
+   "triangles": 108
+  },
+  "boulder_mossy": {
+   "file": "prop_boulder_mossy.gltf",
+   "description": "Boulder",
+   "triangles": 72
+  },
+  "cairn": {
+   "file": "prop_cairn.gltf",
+   "description": "Waymarker cairn, 1.6 m (moor and highland roads)",
+   "triangles": 144
+  },
+  "standing_stone": {
+   "file": "prop_standing_stone.gltf",
+   "description": "Leaning standing stone, 3.3 m",
+   "triangles": 30
+  },
+  "heather_bush": {
+   "file": "prop_heather_bush.gltf",
+   "description": "Heather clump (moor)",
+   "triangles": 108
+  },
+  "tree_pine_snowy": {
+   "file": "prop_tree_pine_snowy.gltf",
+   "description": "Snow-laden pine on a snow drift (highland)",
+   "triangles": 364
+  },
+  "jetty_section": {
+   "file": "prop_jetty_section.gltf",
+   "description": "4 m of plank jetty along Z, 2 m wide, deck at y = 1.0, posts reach 1.5 m below the origin (coast)",
+   "triangles": 736
+  },
+  "fish_rack": {
+   "file": "prop_fish_rack.gltf",
+   "description": "Fish drying rack (coast)",
+   "triangles": 280
+  },
+  "driftwood": {
+   "file": "prop_driftwood.gltf",
+   "description": "Bleached driftwood log (coast)",
+   "triangles": 38
+  },
   "tree_stump": {
    "file": "prop_tree_stump.gltf",
    "description": "Stump left after felling",
-   "triangles": 30
+   "triangles": 42
   },
   "rock_outcrop": {
    "file": "prop_rock_outcrop.gltf",

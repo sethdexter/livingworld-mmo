@@ -140,10 +140,10 @@ public partial class Built : Node3D
     }
 
     /// <summary>Puts the piece in hand up where it is aimed. False, with <see cref="Problem"/> saying why, if it cannot go there.</summary>
-    public bool Put()
+    public bool Put(bool paid = false)
     {
         if (Aimed is not { } aim || Problem != null) return false;
-        if (!Lots.Put(aim)) return false;
+        if (!Lots.Put(aim, paid)) return false;
         Problem = "Something stands there already.";       // until the hand moves on
         return true;
     }
@@ -157,16 +157,16 @@ public partial class Built : Node3D
     }
 
     /// <summary>Takes down the piece nearest to where the hand points, on the floor being built on. Returns what it was, or null if nothing came down.</summary>
-    public BuildPart? TakeDown(Vector3 feet)
+    public (BuildPart Part, bool Paid)? TakeDown(Vector3 feet)
     {
         if (_pointed is not { } spot || Lots.Near(spot.X, spot.Z, Floor) is not { } found) return null;
         float dx = found.Lot.X + found.Piece.X - feet.X, dz = found.Lot.Z + found.Piece.Z - feet.Z;
         if (dx * dx + dz * dz > ArmsReach * ArmsReach) return null;
-        return Lots.Take(found.Lot, found.Piece) ? Lots.PartOf(found.Piece.Piece) : null;
+        return Lots.Take(found.Lot, found.Piece) && Lots.PartOf(found.Piece.Piece) is { } part ? (part, found.Piece.Paid) : null;
     }
 
     /// <summary>Takes back the piece put up last. Returns what it was, or null if nothing of the builder's is left standing.</summary>
-    public BuildPart? Undo() => Lots.Undo(out var piece) ? Lots.PartOf(piece.Piece) : null;
+    public (BuildPart Part, bool Paid)? Undo() => Lots.Undo(out var piece) && Lots.PartOf(piece.Piece) is { } part ? (part, piece.Paid) : null;
 
     /// <summary>Stands a piece on common ground, for everyone's use.</summary>
     public bool PutCommon(string piece, float x, float z, int turns = 0)
@@ -214,9 +214,23 @@ public partial class Built : Node3D
 
     public void Save()
     {
-        using var file = FileAccess.Open(SavedIn, FileAccess.ModeFlags.Write);
-        if (file == null) { GD.PrintErr($"What was built could not be saved: {FileAccess.GetOpenError()}"); return; }
-        file.StoreString(Lots.Save());
+        if (!WriteWhole(SavedIn, Lots.Save())) GD.PrintErr("What was built could not be saved.");
+    }
+
+    /// <summary>
+    /// Writes a file so that a failure half way leaves the old one as it was: the words go into a new file beside
+    /// it, which takes the old one's place only once it is whole.
+    /// </summary>
+    public static bool WriteWhole(string path, string words)
+    {
+        string fresh = path + ".new";
+        using (var file = FileAccess.Open(fresh, FileAccess.ModeFlags.Write))
+        {
+            if (file == null) return false;
+            file.StoreString(words);
+            if (file.GetError() != Error.Ok) return false;
+        }
+        return DirAccess.RenameAbsolute(fresh, path) == Error.Ok;
     }
 
     // ---- drawing and touching ----

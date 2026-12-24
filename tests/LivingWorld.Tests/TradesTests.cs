@@ -70,11 +70,24 @@ public class GatherMakeAndSell
         Assert.False(wilds.Stands(7));
         for (int load = 0; load < 3; load++) Assert.True(wilds.TakeLoad(9000, 3, 4));
         Assert.False(wilds.TakeLoad(9000, 3, 4));
-        Assert.Empty(wilds.Restored(4 + Labour.RockRests - 1));
-        Assert.Equal(new[] { 9000 }, wilds.Restored(4 + Labour.RockRests));
+        var early = wilds.Restored(4 + Labour.RockRests - 1);
+        Assert.Empty(early.Trees); Assert.Empty(early.Rocks);
+        var rested = wilds.Restored(4 + Labour.RockRests);
+        Assert.Empty(rested.Trees);
+        Assert.Equal(new[] { 9000 }, rested.Rocks);
         Assert.Equal(0, wilds.LoadsTaken(9000));
-        Assert.Equal(new[] { 7 }, wilds.Restored(3 + Labour.TreeGrowsBack));
+        var grown = wilds.Restored(3 + Labour.TreeGrowsBack);
+        Assert.Equal(new[] { 7 }, grown.Trees);
+        Assert.Empty(grown.Rocks);
         Assert.True(wilds.Stands(7));
+
+        // A tree and a rock may have the same number: the rock resting does not stand the tree up early.
+        wilds.Fell(5, 20);
+        Assert.True(wilds.TakeLoad(5, 1, 20));
+        var first = wilds.Restored(20 + Labour.RockRests);
+        Assert.Equal((0, 1), (first.Trees.Count, first.Rocks.Count));
+        Assert.False(wilds.Stands(5));
+        Assert.Equal(new[] { 5 }, wilds.Restored(20 + Labour.TreeGrowsBack).Trees);
         int withOre = Enumerable.Range(0, 3000).Count(i => Labour.OreIn(i / 10, i % 10));
         Assert.InRange(withOre, 800, 1200);
         Assert.Equal(Labour.OreIn(41, 2), Labour.OreIn(41, 2));
@@ -156,5 +169,66 @@ public class GatherMakeAndSell
         Assert.True(Map.QuarryYard.X > Map.RiverEast + 60);
         Assert.True(Map.Distance(Map.QuarryYard, Map.Quarry) > Map.QuarryRadius + Map.YardRadius);
         Assert.True(Map.Distance(Map.Quarry, Map.Mine) > Map.QuarryRadius + 100);
+    }
+
+    [Fact]
+    public void Only_a_settler_of_this_world_can_trade_in_it()
+    {
+        var world = Morning();
+        long all = world.CountCoins();
+        var seller = world.OfferAt(Good.Wood, 3)!.Value.Seller;
+        var stranger = new Settler();
+        stranger.Take(Stuff.Log, 5);
+        Assert.Equal((0, 0L), world.SellTo(stranger, seller, Stuff.Log, 5));
+        Assert.Equal((0, 0L), world.BuyFrom(stranger, seller, Stuff.Log, 1));
+        Assert.Equal((5, 0L), (stranger.Has(Stuff.Log), stranger.Coins));
+        Assert.Equal(all, world.CountCoins());
+        Assert.Empty(world.Settlers);
+    }
+
+    [Fact]
+    public void A_stall_offers_someone_who_can_really_pay()
+    {
+        var world = Morning();
+        var s = world.Settle();
+        s.Take(Stuff.Log, 1);
+        // Leave the best stallholder with just enough to pay for one log, which is less than their own asking price.
+        var before = world.OfferAt(Good.Wood, 3)!.Value;
+        var keeper = world.People[before.Seller];
+        var purse = world.Households[keeper.Household];
+        long pays = World.PaysFor(Stuff.Log, keeper.Price);
+        Assert.True(pays < keeper.Price && purse.Coins >= pays);
+        world.Treasury += purse.Coins - pays; purse.Coins = pays;
+        var offer = world.OfferAt(Good.Wood, 3)!.Value;
+        Assert.Equal(before.Seller, offer.Seller);
+        Assert.Equal((1, pays - pays / 16), world.SellTo(s, offer.Seller, Stuff.Log, 1));
+        Assert.Equal(world.CoinsAtStart, world.CountCoins());
+
+        // Now they have nothing left to buy with, so the stall offers the next one who has, if anyone near has.
+        var next = world.OfferAt(Good.Wood, 3)!.Value;
+        Assert.NotEqual(before.Seller, next.Seller);
+        Assert.True(next.Room > 0 && next.Purse >= World.PaysFor(Stuff.Log, next.Price));
+
+        // Every stall of the market finds somebody, whatever the number of stallholders.
+        for (int stall = 0; stall < 24; stall++)
+        {
+            Assert.NotNull(world.OfferAt(Good.Wood, stall));
+            Assert.NotNull(world.OfferAt(Good.Ore, stall));
+        }
+    }
+
+    [Fact]
+    public void Practice_never_runs_over()
+    {
+        var s = new Settler();
+        s.Learn(Calling.Resources, int.MaxValue);
+        int level = s.Level(Calling.Resources);
+        Assert.False(s.Learn(Calling.Resources, int.MaxValue));
+        Assert.Equal((level, Labour.MostPractice), (s.Level(Calling.Resources), s.Practice[(int)Calling.Resources]));
+        Assert.True(Labour.PracticeFor(level + 1) > Labour.MostPractice);
+        Assert.True(Labour.PracticeFor(int.MaxValue) > 0);
+        Assert.Equal(0, s.Take(Stuff.Log, -5));
+        Assert.Equal(Labour.CarryLimit / Labour.Weight[(int)Stuff.Plank], s.Take(Stuff.Plank, int.MaxValue));
+        Assert.True(s.Weight <= Labour.CarryLimit);
     }
 }

@@ -32,7 +32,7 @@ public sealed record BuildPart(string Piece, string Label, string Group, Fit Fit
 /// steps is higher than the next floor's walls, so height alone does not say which floor a piece belongs to.
 /// Null in a file written before floors were kept: <see cref="Lots.FloorOf"/> then goes by height.
 /// </param>
-public readonly record struct Laid(string Piece, float X, float Y, float Z, int Turn, int? Floor = null);
+public readonly record struct Laid(string Piece, float X, float Y, float Z, int Turn, int? Floor = null, bool Paid = false);
 
 /// <summary>
 /// One building put up by hand: pieces on the grid, measured from the spot where its first piece went.
@@ -140,6 +140,10 @@ public sealed class Lots
         new("market_scales", "Scales", "Work", Fit.Loose, Role.Thing, Planks: 2, Blocks: 1),
         new("log_pile", "Log pile", "Work", Fit.Loose, Role.Thing),
         new("stone_pile", "Stone pile", "Work", Fit.Loose, Role.Thing),
+        // A stack is made of what it shows, and gives it back when taken down: a way to lay by more than a pack holds.
+        new("plank_stack", "Stack of planks", "Work", Fit.Loose, Role.Thing, Planks: 12),
+        new("block_stack", "Stack of blocks", "Work", Fit.Loose, Role.Thing, Blocks: 5),
+        new("ore_lump", "Heap of ore", "Work", Fit.Loose, Role.Thing),
     };
 
     static readonly Dictionary<string, BuildPart> ByPiece = Parts.ToDictionary(p => p.Piece);
@@ -307,7 +311,8 @@ public sealed class Lots
     // ---- putting up and taking down ----
 
     /// <summary>Puts a piece where it is aimed. False if something is in the way.</summary>
-    public bool Put(in Aim aim)
+    /// <param name="paid">Whether its planks and blocks were paid for, which is what decides if they come back when it is taken down.</param>
+    public bool Put(in Aim aim, bool paid = false)
     {
         if (Refusal(aim) != null) return false;
         // The lot is looked up afresh if the one the aim was worked out with has been taken down since.
@@ -317,7 +322,7 @@ public sealed class Lots
             var (x, z) = Lot.MiddleFor(aim.X, aim.Z);
             All.Add(lot = new Lot { X = x, Z = z });
         }
-        var piece = new Laid(aim.Part.Piece, aim.X - lot.X, aim.Y, aim.Z - lot.Z, aim.Turn, aim.Floor);
+        var piece = new Laid(aim.Part.Piece, aim.X - lot.X, aim.Y, aim.Z - lot.Z, aim.Turn, aim.Floor, paid);
         lot.Pieces.Add(piece);
         _lately.Add((lot, piece));
         if (_lately.Count > 500) _lately.RemoveAt(0);
