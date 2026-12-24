@@ -27,6 +27,12 @@ sealed partial class Dealings
             {
                 rows.Add(new($"You have {c.KitName}{(x.Gear.Worn >= 1 ? ", worn out" : x.Gear.Worn > 0.6 ? ", much worn" : "")}. A skilled hand makes {Stuffs(c.Makes)} in a day{(c.Takes.Length > 0 ? $" out of {Stuffs(c.Takes)}" : "")}. You are {(skill < 0.7 ? "a beginner" : skill < 0.95 ? "getting the hang of it" : "good at it")}.", ("atwork", "Work", left >= 0.01)));
                 var lies = Enum.GetValues<Ware>().Where(w => !Callings.Service(w) && x.Has(w) > 0).ToList(); if (lies.Count > 0) rows.Add(new($"By the bench: {string.Join(", ", lies.Select(w => $"{x.Has(w)} {Realm.Named(w)}"))}.", ("clearbench", "Take it", lies.Any(w => me.RoomFor(w) > 0))));
+                // Somebody else at the bench: what lies there for them, what is in the till, and what a day is worth to you.
+                var mine = c.Takes.Where(t => me.Has(t.W) > 0).ToList(); if (mine.Count > 0) rows.Add(new($"What lies by the bench is there for whoever works at it.", ("layby", $"Lay your {string.Join(" and ", mine.Select(t => Realm.Named(t.W)))} by the bench", true)));
+                long wants = _realm.HandAsks(x); string work = c.Takes.Length == 0 ? "" : _realm.WorkLaidBy(x) < 0.05 ? " Nothing lies by the bench for them to work with." : $" There is work for about {Math.Max(1, _realm.WorkLaidBy(x)):0} {(_realm.WorkLaidBy(x) < 1.5 ? "day" : "days")} by the bench.";
+                rows.Add(new($"In the till for wages: [color=#e3a857]{x.Till:N0}[/color].", ("benchtill:100", "Put in 100", me.Coins >= 100), ("benchtill:1000", "Put in 1,000", me.Coins >= 1000), ("benchtillout", "Take it out", x.Till > 0)));
+                rows.Add(x.Most > 0 ? new($"You give up to [color=#e3a857]{x.Most:N0}[/color] for a day's help here.{work}{(x.Word.Length > 0 ? $"\n{x.Word}" : "")}", ($"seekhand:{x.Most + Math.Max(1, x.Most / 5)}", "Offer more", true), ($"seekhand:{x.Most - Math.Max(1, x.Most / 5)}", "Offer less", x.Most > 1), ("seekhand:0", "Ask for nobody", true))
+                    : new($"Nobody works here but you. The readiest in the village would want about [color=#e3a857]{wants:N0}[/color] for a day.{work}", ($"seekhand:{wants + Math.Max(1, wants / 5)}", $"Offer up to {wants + Math.Max(1, wants / 5):N0} a day", true)));
                 if (_realm.GearFetches(x) is { } bid) rows.Add(new($"The {_realm.NameOf(_realm.Families[bid.Family])} family need {c.KitName}, and give [color=#e3a857]{bid.Price:N0}[/color] for yours.", ("sellshop", "Sell it", true)));
             }
             if (_realm.Guilds.FirstOrDefault(g => g.Job == x.Job && g.Market == _realm.Places[x.Place].Market.Id) is { } guild) rows.Add(new(guild == _realm.GuildOf(me) ? $"You are in the {c.Name}s' guild." : $"The {c.Name}s here keep a guild.", ("guild", "See the guild", true)));
@@ -52,6 +58,10 @@ sealed partial class Dealings
             case "hirebench": return _realm.HireBench(me, at, N(1), (Job)N(2)) is { } theirs ? $"It is yours for today. It stands at their door, {Map.Distance(theirs.At, at):0} m from here." : "They will not lend it now.";
             case "callguild": { var (made, would, craft) = _realm.CallGuild(me, at); return made != null ? $"{would} of the {craft} families will keep a chest with you. The guild begins." : craft == 0 ? "Nobody else here follows the craft." : $"{(would == 0 ? "None" : $"Only {would}")} of the {craft} families would join. It takes three with you, and each has to be better off for it."; }
             case "atwork": Open(""); Begin(Busy.Craft, _clock, SpellSeconds); return "";
+            case "layby": { int n = 0; if (x != null) foreach (var (w, _) in Callings.Of(x.Job)!.Takes) n += _realm.LayBy(me, at, w, me.Has(w)); return n > 0 ? "It lies by the bench." : "You have nothing for it with you."; }
+            case "benchtill": return _realm.FillTill(me, at, N(1)) > 0 ? "It is in the till." : "You have not that much.";
+            case "benchtillout": return _realm.FillTill(me, at, -(x?.Till ?? 0)) < 0 ? "You take it out again." : "The till is empty.";
+            case "seekhand": return !_realm.SeekHand(me, at, N(1)) ? "That cannot be done here." : N(1) == 0 ? "You ask for nobody." : $"Word goes round that there is a day's work here for up to {N(1):N0}. Whoever wants it comes in the morning.";
             case "clearbench": return x != null && _realm.ClearBench(x) > 0 ? "It is in your pack." : "You cannot carry any more.";
             case "sellshop": return x != null && _realm.SellShop(x) ? "It has gone to somebody who needs it." : "They have found another.";
             case "leaveshop": { bool lent = x is { Lent: >= 0 }; if (x != null) _realm.LeaveShop(x); return lent ? "You give it back." : "You leave it to whoever has a use for it."; }
@@ -93,11 +103,12 @@ sealed partial class Dealings
         {
             var m = _realm.MusterFor(s.Id, clan, road); var c = _realm.Clans[clan]; string key = $"{clan}:{(road ? 1 : 0)}", what = $"{(road ? $"{c.Name}'s trolls are watching a road" : $"{c.Name}'s camp")}, {Map.Distance(at, s.Centre) / 1000:0.0} km off.";
             if (m == null) { rows.Add(new(what, ($"callout:{key}:0", "Ask who would go", true), ($"callout:{key}:500", "Put up 500", me.Coins >= 500))); continue; }
-            long mine = m.Gifts.Where(g => g.Who == me).Sum(g => g.Coins); var row = new List<Knob>();
-            string state = m.Out >= 0 ? $"{m.Party.Count} {(m.Party.Count == 1 ? "goes" : "go")} {(m.Out > _realm.Day - 1 ? "in the morning" : "today")}. They mean to be there at {m.Hour}:00."
+            long mine = m.Gifts.Where(g => g.Who == me).Sum(g => g.Coins); bool going = m.With.Contains(me); int others = m.With.Count(w => w != me); var row = new List<Knob>();
+            string state = m.Out >= 0 ? $"{m.Party.Count} {(m.Party.Count == 1 ? "goes" : "go")} {(m.Out > _realm.Day - 1 ? "in the morning" : "today")}. Whoever goes with them has to be there by {By(m)}."
                 : m.Asks < 0 ? $"It wants about {m.Wants} people, and there are not that many here who would go for any money." : m.Asks == 0 ? "Enough people would go for nothing, to be rid of them." : $"{(m.Willing == 0 ? "Nobody" : m.Willing)} would go for that. It wants about {m.Wants}, and they would come for [color=#e3a857]{m.Asks:N0}[/color] in all.";
             if (m.Out < 0) { long lacks = Math.Max(0, m.Asks - m.Purse); if (lacks > 0) row.Add(($"callout:{key}:{lacks}", $"Put up the {lacks:N0} it lacks", me.Coins >= lacks)); row.Add(($"callout:{key}:500", "Put up 500", me.Coins >= 500)); if (mine > 0) row.Add(($"takeback:{key}", $"Take back your {mine:N0}", true)); }
-            rows.Add(new($"{what} There are said to be {_realm.SaidToBe(m)} of them. [color=#e3a857]{m.Purse:N0}[/color] coins lie ready. {state}", row.ToArray()));
+            row.Add(($"goalong:{key}:{(going ? 0 : 1)}", going ? "Stay behind after all" : "Go with them", true));
+            rows.Add(new($"{what} There are said to be {_realm.SaidToBe(m)} of them. [color=#e3a857]{m.Purse:N0}[/color] coins lie ready. {state}{(others == 0 ? "" : $" {others} more {(others == 1 ? "stranger has" : "strangers have")} said they will be there.")}{(going ? " So have you." : "")}", row.ToArray()));
         }
         if (rows.Count == 0) rows.Add(new("Nobody has seen any trolls within a day's walk."));
         return true;
@@ -105,14 +116,34 @@ sealed partial class Dealings
     /// <summary>What a button on that page does. Null if it is none of these.</summary>
     string? MusterDo(string what, Func<int, int> N, Point at)
     {
-        if (what is not ("callout" or "takeback")) return null; var me = Me; if (_realm.PlaceAt(at) is not { } s) return ""; var m = _realm.MusterFor(s.Id, N(1), N(2) == 1);
+        if (what is not ("callout" or "takeback" or "goalong")) return null; var me = Me; if (_realm.PlaceAt(at) is not { } s) return ""; var m = _realm.MusterFor(s.Id, N(1), N(2) == 1);
         switch (what)
         {
             case "callout": return _realm.CallOut(me, at, N(1), N(2) == 1, N(3)) == null ? "Nobody will hear of it." : N(3) > 0 ? $"{N(3):N0} coins are put up. People will sleep on it." : "The word goes round.";
+            case "goalong": if (m == null) return "It has come to nothing."; bool goes = N(3) == 1; _realm.GoAlong(me, m, goes); if (goes) _march = m; else if (_march == m) _march = null; return goes ? "They count on you. The arrow shows the way on the day." : "They will do without you.";
             default: return m != null && _realm.TakeBack(me, m) ? "You have your coin back." : "It is too late for that.";
         }
     }
 
+
+    /// <summary>The fight they have said they would be at.</summary>
+    Muster? _march;
+    /// <summary>When whoever goes along has to be there. The coming hour is worked out a little before the half of this one, and with it how the fight ends.</summary>
+    static string By(Muster m) => $"{m.Hour - 1}:20";
+    Point? Lair(Muster m) => _realm.Clans[m.Clan] is var c && m.Road ? c.Lurk?.At : c.Camp;
+    /// <summary>Lets the land know that they are where they said they would be, and tells them how it went once the hour of it is on.</summary>
+    void March()
+    {
+        if (_march is not { } m) return;
+        if (_realm.Musters.Contains(m)) { if (!m.With.Contains(Me)) { _march = null; return; } _realm.Stands(Me, At); _marchAt = m.Out >= 0 ? Lair(m) ?? _marchAt : null; _marchPurse = Me.Coins; _marchShare = null; _marchDay = Now.Day; return; }
+        // It is settled as soon as the hour of it is worked out, but it has not happened until that hour is over.
+        _marchShare ??= Me.Coins - _marchPurse; if (_marchAt != null && Now.Day == _marchDay && Now.Hour <= m.Hour) return; _march = null;
+        if (_marchAt == null || _realm.Events.LastOrDefault(e => e.Kind == "battle" && e.Hour == m.Hour + 1 && e.Day >= _marchDay) is not { } tale) { Say("Nobody is going out against the trolls after all."); _marchAt = null; return; }
+        Say(tale.Text + (_marchShare > 0 ? $" Your share is {_marchShare:N0} coins." : "")); _marchAt = null;
+    }
+    Point? _marchAt; long _marchPurse; long? _marchShare; int _marchDay;
+    /// <summary>They have gone, so nobody counts on them.</summary>
+    public void Forsake() { foreach (var m in _realm.Musters.Where(m => m.With.Contains(Me)).ToList()) _realm.GoAlong(Me, m, false); _march = null; }
 
     // ---- stone ----
 

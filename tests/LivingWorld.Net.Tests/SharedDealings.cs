@@ -6,9 +6,9 @@ public class SharedDealings
     sealed class Two
     {
         public readonly RealmFrames Frames; public Realm Realm => Frames.Realm; public readonly Dealings A, B; double _now;
-        public Two(int years = 3)
+        public Two(int years = 3, int seed = 1)
         {
-            Frames = new(new Realm(new RealmOptions { Seed = 1 })); Frames.Skip(years * World.DaysPerYear * 24 + 10); var f = Frames.Next();
+            Frames = new(new Realm(new RealmOptions { Seed = seed })); Frames.Skip(years * World.DaysPerYear * 24 + 10); var f = Frames.Next();
             A = new(Frames, Realm.Settle(5000)); B = new(Frames, Realm.Settle(5000)); foreach (var d in new[] { A, B }) { d.Now = f; d.Part = 0.5; }
         }
         public void Turn() { var f = Frames.Next(); A.Now = B.Now = f; }
@@ -127,5 +127,34 @@ public class SharedDealings
             Assert.DoesNotContain(secret, File.ReadAllText(file + ".players"));
         }
         finally { File.Delete(file); File.Delete(file + ".players"); }
+    }
+
+    [Fact]
+    public void TwoGoAlongAgainstTrollsAndShareAndOneWhoLeftDoesNot()
+    {
+        for (int seed = 1; seed <= 6; seed++)
+        {
+            var t = new Two(8, seed); var r = t.Realm; var c = new Dealings(t.Frames, r.Settle(0)) { Now = t.A.Now, Part = 0.5 };
+            if (r.Places.Where(p => p.Living).SelectMany(p => r.Threats(p.Id).Where(x => !x.Road && x.Trolls is > 2 and < 40 && r.MusterFor(p.Id, x.Clan, false) == null).Select(x => (S: p, x.Clan, x.At))).Cast<(Settlement S, int Clan, Point At)?>().FirstOrDefault() is not { } n) continue;
+            var well = r.Works.Concat(n.S.Works).Where(w => w.Plan == "well").Select(w => w.Place.At).OrderBy(p => Map.Distance(p, n.S.Centre)).FirstOrDefault(); foreach (var d in new[] { t.A, t.B, c }) d.At = well; var key = $"{n.Clan}:0";
+            var page = t.Do(t.A, "use"); if (Find(page, k => k.Id == "muster") is null) continue; t.Do(t.A, "muster"); t.Do(t.A, $"callout:{key}:0"); var m = r.MusterFor(n.S.Id, n.Clan, false); if (m == null || m.Asks < 0) continue; r.CallOut(t.A.Me, n.S.Centre, n.Clan, false, 0);
+            r.CallOut(r.Settle(m.Asks + 5000), n.S.Centre, n.Clan, false, m.Asks + 5000);
+            foreach (var d in new[] { t.A, t.B, c }) { t.Do(d, "close"); t.Do(d, "use"); t.Do(d, "muster"); t.Do(d, $"goalong:{key}:1"); d.Word(); } Assert.Equal(3, m.With.Count); Assert.Contains("2 more strangers", string.Join(" ", t.A.Write()!.Lines.Select(l => l.Text)));
+            c.Forsake(); Assert.Equal(2, m.With.Count); long a = t.A.Me.Coins, b = t.B.Me.Coins; int won = r.MarchesWon; string said = ""; bool way = false;
+            for (int h = 0; h < 24 * 8 && !said.Contains("share"); h++) { foreach (var d in new[] { t.A, t.B, c }) { d.At = n.At; t.Wait(d, 2); } way |= t.A.Stands().Way.Contains("trolls"); said += t.A.Word(); t.Turn(); c.Now = t.A.Now; }
+            if (r.MarchesWon == won) continue; Assert.True(way); Assert.Contains("Your share is", said); Assert.Contains("2 strangers", said); Assert.True(t.A.Me.Coins > a); Assert.Equal(t.A.Me.Coins - a, t.B.Me.Coins - b); Assert.Equal(0, c.Me.Coins); return;
+        }
+        Assert.Fail("no march was won");
+    }
+
+    [Fact]
+    public void AVillagerHelpsAtAPlayersBenchForWages()
+    {
+        var t = new Two(); var r = t.Realm; var c = r.Places.OrderByDescending(p => p.People).First().Centre; Point? spot = null; for (int i = 0; i < 600 && spot == null; i++) { var p = new Point(c.X + (9 + i * 0.25) * Math.Cos(i * 2.4), c.Y + (9 + i * 0.25) * Math.Sin(i * 2.4)); if (r.NoShop(t.A.Me, p) == null) spot = p; } t.A.At = spot!.Value;
+        t.A.Me.Take(Ware.Plank, 10); t.A.Me.Take(Ware.Tool, 2); t.Do(t.A, "shop"); t.Do(t.A, $"beginshop:{(int)Job.Weaver}"); var x = r.ShopAt(t.A.Me, t.A.At)!; for (int d = 0; d < 20 && !x.Gear.Ready; d++) { while (r.WorkShop(t.A.Me, t.A.At).Done && !x.Gear.Ready) { } for (int h = 0; h < 24; h++) t.Turn(); } Assert.True(x.Gear.Ready);
+        t.A.Me.Take(Ware.Wool, 12); long all = r.CountCoins(); if (Find(t.A.Write(), _ => true) == null) t.Do(t.A, "shop"); t.A.Write(); t.Do(t.A, "layby"); t.Do(t.A, "benchtill:1000"); Assert.Equal(1000, x.Till); Assert.True(x.Has(Ware.Wool) >= 12);
+        for (int i = 0; i < 6; i++) if (Find(t.A.Write(), k => k.Id.StartsWith("seekhand:") && !k.Id.EndsWith(":0") && k.Label != "Offer less") is { } more) t.Do(t.A, more.Id); Assert.True(x.Most > 0);
+        t.Do(t.A, "benchtill:-500"); Assert.Equal(1000, x.Till);       // not a button of the page
+        int cloth = x.Has(Ware.Cloth); for (int h = 0; h < 72 && x.HandOn < 0; h++) t.Turn(); Assert.True(x.HandOn >= 0, x.Word); Assert.True(x.Has(Ware.Cloth) > cloth && x.Till < 1000); Assert.Equal(all, r.CountCoins());
     }
 }

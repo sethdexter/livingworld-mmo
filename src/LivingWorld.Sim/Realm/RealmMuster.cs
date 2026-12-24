@@ -161,7 +161,7 @@ public sealed partial class Realm
         var trolls = fight.Trolls.Select(i => Souls[i]).Where(p => p.Alive).ToList(); var party = fight.Defenders.Select(i => Souls[i]).Where(p => p.Alive).ToList(); var there = m.With.Where(w => w.StoodAt is { } at && Map.Distance(at, fight.At) < 150).ToList();
         int breaks = fight.Trolls.Count * 2 / 3; double folk = party.Sum(Strength); var went = party.ToList();
         bool lost = trolls.Count > breaks && (party.Count == 0 || Blows(trolls, party, 1 + there.Sum(Might) / Math.Max(0.1, folk), fallen, breaks)); fight.TrollsWon = lost; int slain = fight.Trolls.Count(i => _downed.Contains(i)); Bury(fallen, day); _musters.Remove(m);
-        int heads = went.Count + there.Count; long purse = m.Purse; string who = $"{went.Count} from {s.Name}{(there.Count > 0 ? " and a stranger" : "")}";
+        int heads = went.Count + there.Count; long purse = m.Purse; string who = $"{went.Count} from {s.Name}{(there.Count > 0 ? there.Count == 1 ? " and a stranger" : $" and {there.Count} strangers" : "")}";
         void Give(Soul p, long coins) { var f = Families[p.Family]; if (f.Gone) s.Treasury += coins; else { f.Coins += coins; f.Took += coins; } }
         long Owed(Soul p) => m.Party.IndexOf(p.Id) is >= 0 and var i ? m.Owed[i] : 0;
         if (lost || heads == 0)
