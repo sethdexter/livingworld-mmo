@@ -16,7 +16,7 @@ printf '@echo off\r\nstart "" "%%~dp0LivingWorld.exe" -- --straight-limbs\r\n' >
   printf '@echo off\r\n'
   printf 'start "Living World server - close this last" "%%~dp0LivingWorld.console.exe" --headless -- --host\r\n'
   printf 'start "" "%%~dp0LivingWorld.exe" -- --online\r\n'
-  printf 'start "" "%%~dp0LivingWorld.exe" -- --online\r\n'
+  printf 'start "" "%%~dp0LivingWorld.exe" -- --online --as second\r\n'
 } > "out/windows/Two players.cmd"
 cp -r out/windows "out/Living World"
 (cd out && zip -q -r LivingWorld-windows.zip "Living World")

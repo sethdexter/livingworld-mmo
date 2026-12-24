@@ -7,13 +7,13 @@ using LivingWorld.Sim;
 public class SharedLand
 {
     /// <summary>Runs both ends until something is so, or gives up.</summary>
-    static bool Until(Host host, Visit[] all, Func<bool> so, double seconds = 20)
+    internal static bool Until(Host host, Visit[] all, Func<bool> so, double seconds = 20)
     {
         var t = System.Diagnostics.Stopwatch.StartNew(); double last = 0;
         while (t.Elapsed.TotalSeconds < seconds) { double now = t.Elapsed.TotalSeconds; host.Step(); foreach (var v in all) v.Step(now - last); last = now; if (so()) return true; Thread.Sleep(5); }
         return so();
     }
-    static Host Land(double hour = 600, int years = 1, string? file = null) => new(new HostOptions { Port = 0, Years = years, SecondsPerHour = hour, File = file });
+    internal static Host Land(double hour = 600, int years = 1, string? file = null) => new(new HostOptions { Port = 0, Years = years, SecondsPerHour = hour, File = file });
 
     [Fact]
     public void ALandArrivesAsItIsAndKeepsUpHourAfterHour()
@@ -74,7 +74,7 @@ public class SharedLand
         using var host = Land(); var ears = new EventBasedNetListener(); var odd = new NetManager(ears); odd.Start(); string? why = null; bool gone = false; ears.PeerDisconnectedEvent += (_, i) => { gone = true; try { why = i.AdditionalData.GetString(200); } catch { } };
         odd.Connect("127.0.0.1", host.Port, "another game"); Assert.True(Until(host, Array.Empty<Visit>(), () => { odd.PollEvents(); return gone; })); Assert.Contains("different versions", why);
         using var a = new Visit("127.0.0.1", host.Port); Assert.True(Until(host, new[] { a }, () => a.Now != null, 40)); gone = false;
-        var w = new NetDataWriter(); w.Put(Protocol.Key); var peer = odd.Connect("127.0.0.1", host.Port, w); Assert.True(Until(host, new[] { a }, () => { odd.PollEvents(); return host.Players == 2; }));
+        var w = new NetDataWriter(); w.Put(Protocol.Key); w.Put(Visit.NewSecret()); var peer = odd.Connect("127.0.0.1", host.Port, w); Assert.True(Until(host, new[] { a }, () => { odd.PollEvents(); return host.Players == 2; }));
         peer!.Send(new byte[] { 200, 1, 2, 3 }, DeliveryMethod.ReliableOrdered); Assert.True(Until(host, new[] { a }, () => { odd.PollEvents(); return gone && host.Players == 1; })); Assert.Null(a.Gone); odd.Stop();
     }
 

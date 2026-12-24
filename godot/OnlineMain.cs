@@ -10,13 +10,14 @@ namespace LivingWorld.View;
 /// <summary>
 /// The wider land as a guest of a server. Nothing is worked out here: the server says what stands, who is about and what hour it is,
 /// and this draws it, walks the player's own feet and tells the server where they are. Time cannot be stopped or skipped, since
-/// everybody shares it. Started with "-- --online" for this computer, or "-- --online address:port".
+/// everybody shares it. What there is to do with people comes as pages the server
+/// writes. Started with "-- --online" for this computer, or "-- --online address:port"; "--as name" plays as somebody else from the same computer.
 /// </summary>
 public partial class OnlineMain : Node3D
 {
     Visit _visit = null!;
     Rig _rig = null!; Houses _houses = null!; Crowd _crowd = null!; Land _land = null!; Player _me = null!;
-    Label _top = null!, _said = null!, _wait = null!; LineEdit _speak = null!;
+    RealmHud _hud = null!; Label _said = null!, _wait = null!; LineEdit _speak = null!;
     Frame? _frame; bool _begun; double _time, _stoodAt; string? _shots; Vector2 _lean;
     readonly List<(double At, string Text)> _talk = new(); readonly List<Crowd.Extra> _extras = new();
 
@@ -32,13 +33,15 @@ public partial class OnlineMain : Node3D
 
     public override void _Ready()
     {
-        var args = OS.GetCmdlineUserArgs(); string host = "127.0.0.1"; int port = Protocol.Port;
+        var args = OS.GetCmdlineUserArgs(); string host = "127.0.0.1", name = "first"; int port = Protocol.Port;
         for (int i = 0; i + 1 < args.Length; i++)
         {
             if (args[i] == "--online" && !args[i + 1].StartsWith("--")) { var parts = args[i + 1].Split(':'); host = parts[0]; if (parts.Length > 1) port = int.Parse(parts[1]); }
+            if (args[i] == "--as") name = args[i + 1];
             if (args[i] == "--online-shots") _shots = args[i + 1];
             if (args[i] == "--lean") _lean = args[i + 1] == "east" ? new(1, 0) : new(0, 1);
         }
+        AddChild(_hud = new RealmHud { Visible = false }); _hud.BeOnline(); _hud.Command = id => _visit.Do(id == "folk:close" ? "close" : id);
         var layer = new CanvasLayer(); AddChild(layer);
         var root = new Control { Theme = new Theme { DefaultFont = GD.Load<FontFile>("res://fonts/Alegreya.ttf"), DefaultFontSize = 18 }, MouseFilter = Control.MouseFilterEnum.Ignore };
         root.SetAnchorsPreset(Control.LayoutPreset.FullRect); layer.AddChild(root);
@@ -47,17 +50,26 @@ public partial class OnlineMain : Node3D
             var l = new Label(); l.AddThemeFontSizeOverride("font_size", size); l.AddThemeColorOverride("font_color", new Color(0.9f, 0.85f, 0.74f)); l.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, 0.8f)); root.AddChild(l);
             l.SetAnchorsAndOffsetsPreset(where, Control.LayoutPresetMode.Minsize, margin); l.GrowHorizontal = where == Control.LayoutPreset.Center ? Control.GrowDirection.Both : Control.GrowDirection.End; return l;
         }
-        _top = Text(20, Control.LayoutPreset.TopLeft, 14); _wait = Text(28, Control.LayoutPreset.Center, 0); _wait.Text = $"Looking for the land at {host}…";
+        _wait = Text(28, Control.LayoutPreset.Center, 0); _wait.Text = $"Looking for the land at {host}…";
         _said = Text(18, Control.LayoutPreset.BottomLeft, 60); _said.GrowVertical = Control.GrowDirection.Begin;
         _speak = new LineEdit { PlaceholderText = "Say something to those near you", MaxLength = Protocol.SayAtMost, CustomMinimumSize = new Vector2(420, 0), Visible = false }; root.AddChild(_speak);
         _speak.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.Minsize, 14);
         _speak.TextSubmitted += text => { if (text.Trim() != "") _visit.Say(text); _speak.Clear(); _speak.Visible = false; _speak.ReleaseFocus(); };
 
-        _visit = new Visit(host, port);
+        _visit = new Visit(host, port, Secret(name, host, port));
         _visit.Turned += f => { _frame = f; if (_begun) { _houses.Take(f); _land.Take(f); } };
         _visit.Put += at => { if (_begun) _me.Teleport(Main.V(at), _me.Facing); };
         _visit.Said += (who, text) => _talk.Add((_time, who == _visit.Me ? $"You say: {text}" : $"Somebody near you says: {text}"));
+        _visit.Paged += _hud.SetSheet; _visit.Told += text => { _hud.Flash(text); _told.Add(text); };
         if (_shots != null) RunShots(_shots);
+    }
+
+    /// <summary>What the server knows this player by. One for each server, so that none of them can pass itself off as us at another.</summary>
+    static string Secret(string name, string host, int port)
+    {
+        string file = ProjectSettings.GlobalizePath("user://online/" + string.Concat($"{name}@{host}_{port}".Select(c => char.IsLetterOrDigit(c) || c is '@' or '.' or '-' ? c : '_')) + ".secret");
+        if (System.IO.File.Exists(file) && System.IO.File.ReadAllText(file).Trim() is { Length: >= 16 and < 64 } had) return had;
+        System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file)!); string made = Visit.NewSecret(); System.IO.File.WriteAllText(file, made); return made;
     }
 
     void Begin()
@@ -67,7 +79,7 @@ public partial class OnlineMain : Node3D
         AddChild(_land = new Land { Name = "Land" }); _land.Begin(_visit.Land, _houses.Kit); _land.Blocked = p => _houses.OnPlot(p, 1.5);
         AddChild(_crowd = new Crowd { Name = "Crowd" }); AddChild(_me = new Player { Name = "Player" }); _me.Ladders = _houses.Ladders = new Ladders();
         _houses.Take(_frame!); _land.Take(_frame!); _me.Teleport(Main.V(_visit.At)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid();
-        _rig.OnFoot = true; _rig.Jump(_me.Feet + new Vector3(0, 1.1f, 0), 24, 0.5f, false); _wait.Visible = false; _begun = true;
+        _rig.OnFoot = true; _rig.Jump(_me.Feet + new Vector3(0, 1.1f, 0), 24, 0.5f, false); _wait.Visible = false; _hud.Visible = true; _begun = true;
     }
 
     public override void _Process(double delta)
@@ -78,6 +90,7 @@ public partial class OnlineMain : Node3D
         if (!_begun) Begin();
 
         var before = _me.Feet; var wish = _speak.Visible ? Vector3.Zero : Wish(); bool run = !_speak.Visible && Input.IsKeyPressed(Key.Shift);
+        Busying(wish);
         if (_visit.Gone == null) _me.Step((float)delta, wish, run);
         if (Protocol.Deep(_visit.Land, _frame, MyPoint) && !Protocol.Deep(_visit.Land, _frame, new Point(before.X, -before.Z))) { _me.GlobalPosition = before; _me.Goal = null; }
         if (_time >= _stoodAt + 1 / 15.0)
@@ -93,6 +106,30 @@ public partial class OnlineMain : Node3D
         _rig.SetTime(hour); _rig.Cam.Far = _rig.Dist * 7 + 9000; _houses.SetTime(hour % 24, _rig.Day); _houses.Look(_rig.Cam, (float)delta);
         _land.Look(_rig.Goal, _rig.Dist, _frame.Season, true); _land.Graze(delta);
         Words();
+    }
+
+    readonly List<string> _told = new(); double _busySince = -1;
+    /// <summary>Shows them at what the server says they are busy with. A step away ends it, here at once and there a moment later.</summary>
+    void Busying(Vector3 wish)
+    {
+        var doing = _visit.Stands.Doing;
+        if (doing == Busy.None) { if (_busySince != -1) { _busySince = -1; _me.Rest(); _me.Held = Tool.None; } return; }
+        if (_busySince == -1) { _busySince = _time; _me.Goal = null; _me.Held = doing switch { Busy.Fell => Tool.Axe, Busy.Gather => Tool.None, _ => Tool.Spear }; }
+        if (wish != Vector3.Zero || _me.Goal != null) { _busySince = -2; _me.Rest(); _me.Held = Tool.None; }
+        if (_busySince >= 0 && At(doing, _time - _busySince) is var (clip, phase) && clip != Clip.Idle) _me.Work(clip, phase); else if (_busySince >= 0) _me.Rest();
+    }
+    /// <summary>How somebody looks so far into a piece of work: mostly still over the water, with a quick stab now and then.</summary>
+    static (Clip Clip, float Phase) At(Busy doing, double gone) => doing switch
+    {
+        Busy.Fell => (Clip.Chop, (float)(gone / Labour.StrokeSeconds % 1)), Busy.Gather => (Clip.Fork, (float)(gone / 1.6 % 1)),
+        _ => gone % 3.2 > 2.4 ? (Clip.Thrust, (float)((gone % 3.2 - 2.4) / 0.8)) : (Clip.Idle, (float)(gone / 4 % 1)),
+    };
+
+    void PointTheWay()
+    {
+        var s = _visit.Stands; _hud.SetPrompt(s.Prompt == "" ? null : s.Prompt); _hud.SetPurse(s.Purse == "" ? null : s.Purse); if (s.Way == "") { _hud.SetWay(null); return; }
+        var to = Main.V(s.To) - _me.Feet; to.Y = 0; float yaw = _rig.Yaw, far = to.Length(), right = to.X * Mathf.Cos(yaw) - to.Z * Mathf.Sin(yaw), ahead = -to.X * Mathf.Sin(yaw) - to.Z * Mathf.Cos(yaw);
+        _hud.SetWay($"{(far < 1000 ? $"{far:0} m" : $"{far / 1000:0.0} km")}  ·  {s.Way}", Mathf.Atan2(right, ahead));
     }
 
     Vector3 Wish()
@@ -124,6 +161,7 @@ public partial class OnlineMain : Node3D
             float went = new Vector2(m.Shown.X - was.X, m.Shown.Z - was.Z).Length();
             var clip = m.Gait switch { Gait.Walk => Clip.Walk, Gait.Run => Clip.Run, Gait.Climb => Clip.Climb, _ => Clip.Idle };
             m.Phase = (m.Phase + (clip switch { Clip.Walk => went / Crowd.WalkStride, Clip.Run => went / Crowd.RunStride, Clip.Climb => Math.Abs(m.Shown.Y - was.Y) / Player.ClimbStride, _ => delta / 4 })) % 1;
+            if (m.Gait is Gait.Fell or Gait.Fish or Gait.Hunt or Gait.Gather) (clip, m.Phase) = At(m.Gait switch { Gait.Fell => Busy.Fell, Gait.Gather => Busy.Gather, _ => Busy.Fish }, _time);
             // Numbers for players are kept clear of those of the land's own people, which decide how somebody looks.
             _extras.Add(new Crowd.Extra(1_000_000 + id, Look.Commoner, Job.None, m.Shown, m.Facing, clip, m.Phase));
         }
@@ -133,8 +171,9 @@ public partial class OnlineMain : Node3D
     void Words()
     {
         int day = Math.Max(0, _frame!.Day);
-        string top = $"Year {day / World.DaysPerYear + 1}  ·  {Seasons[Math.Clamp(_frame.Season, 0, 3)]}, day {day % 30 + 1}  ·  {_frame.Hour:00}:{(int)(Math.Min(_visit.Part, 0.999) * 60):00}\n{(_mates.Count == 0 ? "No other player near" : _mates.Count == 1 ? "One other player near" : $"{_mates.Count} other players near")}  ·  {_visit.Ping} ms\nWASD walks, Shift runs, Q and E turn, the wheel zooms, Enter speaks";
-        if (_top.Text != top) _top.Text = top;
+        PointTheWay();
+        string top = $"[font_size=26]Year {day / World.DaysPerYear + 1}  ·  {Seasons[Math.Clamp(_frame.Season, 0, 3)]}, day {day % 30 + 1}  ·  {_frame.Hour:00}:{(int)(Math.Min(_visit.Part, 0.999) * 60):00}[/font_size]\n{(_mates.Count == 0 ? "No other player near" : _mates.Count == 1 ? "One other player near" : $"{_mates.Count} other players near")}  ·  {_visit.Ping} ms";
+        _hud.SetStatus(top);
         _talk.RemoveAll(t => _time > t.At + 20); string said = string.Join("\n", _talk.TakeLast(8).Select(t => t.Text)); if (_said.Text != said) _said.Text = said;
     }
 
@@ -146,7 +185,8 @@ public partial class OnlineMain : Node3D
         else if (e is InputEventKey { Pressed: true, Echo: false } key)
         {
             if (key.Keycode is Key.Enter or Key.KpEnter && !_speak.Visible) { _speak.Visible = true; _speak.GrabFocus(); GetViewport().SetInputAsHandled(); }
-            else if (key.Keycode == Key.Escape) { _speak.Visible = false; _speak.ReleaseFocus(); }
+            else if (key.Keycode == Key.Escape) { if (_speak.Visible) { _speak.Visible = false; _speak.ReleaseFocus(); } else _visit.Do("close"); }
+            else if (key.Keycode == Key.F) _visit.Do("use"); else if (key.Keycode == Key.J) _visit.Do("mine"); else if (key.Keycode == Key.H) _visit.Do("hunt"); else if (key.Keycode == Key.C) _visit.Do("gather");
             else if (key.Keycode == Key.F11) DisplayServer.WindowSetMode(DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
         }
     }
@@ -162,7 +202,39 @@ public partial class OnlineMain : Node3D
         for (int i = 0; i < 240 && (!_begun || _mates.Count == 0) && _visit.Gone == null; i++) await Wait(0.5);
         if (!_begun) { GD.PrintErr("online: never got in: " + _visit.Gone); GetTree().Quit(1); return; }
         await Wait(3); await Snap("1-met"); _visit.Say(lean.X > 0 ? "Well met. Is there work here?" : "Ask at the well."); await Wait(1); _lean = lean; var from = MyPoint; await Wait(2); await Snap("2-walking"); await Wait(2); _lean = Vector2.Zero; await Wait(2); await Snap("3-after");
+        await Errand(Wait, Snap);
         GD.Print($"online: begun {_begun}, walked {Map.Distance(from, MyPoint):0.0} m, mates {_mates.Count}, people drawn {(_begun ? _crowd.SeenIds.Count : 0)}, said {_talk.Count}, homes {_frame?.Homes.Length}, bytes in {_visit.BytesIn}, gone {_visit.Gone ?? "no"}");
         GetTree().Quit(_begun && _mates.Count > 0 && _visit.Gone == null ? 0 : 1);
+    }
+
+    /// <summary>A way round the houses, a metre at a time, to within five metres of somewhere near. Only for trying things out: players find their own.</summary>
+    List<Point> Round(Point from, Point to)
+    {
+        (int X, int Y) Cell(Point p) => ((int)Math.Round(p.X), (int)Math.Round(p.Y)); var start = Cell(from); var came = new Dictionary<(int X, int Y), (int X, int Y)> { [start] = start }; var next = new Queue<(int X, int Y)>(); next.Enqueue(start);
+        while (next.TryDequeue(out var c) && came.Count < 20_000)
+        {
+            if (Map.Distance(new(c.X, c.Y), to) < 5) { var way = new List<Point>(); for (; c != start; c = came[c]) way.Insert(0, new(c.X, c.Y)); return way; }
+            foreach (var (dx, dy) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) }) { var n = (c.X + dx, c.Y + dy); if (!came.ContainsKey(n) && Free(c, n) && !Protocol.Deep(_visit.Land, _frame!, new(n.Item1, n.Item2))) { came[n] = c; next.Enqueue(n); } }
+        }
+        return new();
+        // Room for somebody's shoulders between one step and the next.
+        bool Free((int X, int Y) a, (int X, int Y) b)
+        {
+            float x = (b.Y - a.Y) * 0.45f, z = (b.X - a.X) * 0.45f; var space = GetWorld3D().DirectSpaceState;
+            foreach (float side in new[] { -1f, 0, 1 }) { var q = PhysicsRayQueryParameters3D.Create(new(a.X + x * side, 1.2f, -a.Y + z * side), new(b.X + (b.X - a.X) * 0.4f + x * side, 1.2f, -b.Y - (b.Y - a.Y) * 0.4f + z * side)); q.CollisionMask = Kit.WallLayer; if (space.IntersectRay(q).Count > 0) return false; }
+            return true;
+        }
+    }
+
+    /// <summary>Goes to the nearest well, asks for work there, and takes the best paid job on the page. Two who do it at once are after the same one.</summary>
+    async Task Errand(Func<double, Task> wait, Func<string, Task> snap)
+    {
+        var well = _frame!.Works.Where(w => w.Plan == "well").OrderBy(w => Map.Distance(w.Place.At, MyPoint)).FirstOrDefault().Place.At; double from = Map.Distance(well, MyPoint); 
+        var way = Round(MyPoint, well); int lost = 0; foreach (var p in way) { if (lost > 3) break; _me.Goal = Main.V(p); for (int i = 0; i < 30 && Map.Distance(p, MyPoint) > 0.5 && _me.Goal != null; i++) await wait(0.1); if (Map.Distance(p, MyPoint) > 1) lost++; }
+        _me.Goal = null; await wait(0.5); string prompt = _visit.Stands.Prompt; _visit.Do("use"); await wait(0.7);
+        if (_visit.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == "jobs")) == true) { _visit.Do("jobs"); await wait(0.7); }
+        await snap("4-page"); var job = _visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Can && k.Id.StartsWith("take:")); if (job is { Id: not null } j) { _visit.Do(j.Id); await wait(1); }
+        await snap("5-taken"); GD.Print($"online: well {from:0} m off, now {Map.Distance(well, MyPoint):0}, prompt '{prompt}', page '{_visit.Page?.Title}', pressed '{job?.Id}', told '{string.Join(" / ", _told)}', way '{_visit.Stands.Way}', purse '{_visit.Stands.Purse}'");
+        _visit.Do("mine"); await wait(0.7); await snap("6-you"); _visit.Do("close"); await wait(0.5);
     }
 }

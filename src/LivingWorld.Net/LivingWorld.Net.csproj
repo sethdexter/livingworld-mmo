@@ -9,4 +9,5 @@
     <PackageReference Include="LiteNetLib" Version="2.1.6" />
     <ProjectReference Include="../LivingWorld.Sim/LivingWorld.Sim.csproj" />
   </ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="LivingWorld.Net.Tests" /></ItemGroup>
 </Project>

@@ -23,7 +23,13 @@ public sealed class Visit : IDisposable
     /// <summary>A new hour has begun, or more people have come in sight; the server has put us back; somebody has spoken.</summary>
     public event Action<Frame>? Turned; public event Action<Point>? Put; public event Action<int, string>? Said;
 
-    public Visit(string host, int port = Protocol.Port)
+    /// <summary>What the server last said of us: what F does here, our purse, the way to a job; and the page it has open for us, or null.</summary>
+    public Standing Stands { get; private set; } = new("", "", "", default, Busy.None); public Sheet? Page { get; private set; }
+    /// <summary>The page has changed, or closed; the server has something to tell us.</summary>
+    public event Action<Sheet?>? Paged; public event Action<string>? Told;
+
+    /// <param name="secret">What this player is known by on this server, from one visit to the next. Whoever has it is them. Leave it out to come as a stranger.</param>
+    public Visit(string host, int port = Protocol.Port, string? secret = null)
     {
         _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000 };
         _ears.NetworkReceiveEvent += (_, from, _, _) => { BytesIn += from.AvailableBytes; Hear(from); };
@@ -34,11 +40,12 @@ public sealed class Visit : IDisposable
             string? said = null; try { if (why.AdditionalData is { AvailableBytes: > 0 } d) said = d.GetString(200); } catch (Exception) { }
             Gone = said ?? (why.Reason == DisconnectReason.ConnectionFailed ? "No server answers there." : "The line to the server is lost.");
         };
-        _host = host; _port = port; _net.Start(); Knock();
+        _host = host; _port = port; _secret = secret ?? NewSecret(); _net.Start(); Knock();
     }
+    public static string NewSecret() => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24));
     /// <summary>One try takes about five seconds.</summary>
-    const int Tries = 24; readonly string _host; readonly int _port; int _tries;
-    void Knock() { var w = new NetDataWriter(); w.Put(Protocol.Key); _peer = _net.Connect(_host, _port, w); }
+    const int Tries = 24; readonly string _host, _secret; readonly int _port; int _tries;
+    void Knock() { var w = new NetDataWriter(); w.Put(Protocol.Key); w.Put(_secret); _peer = _net.Connect(_host, _port, w); }
 
     /// <summary>Takes in whatever has come and moves the clock on. Call it every frame.</summary>
     public void Step(double delta)
@@ -54,6 +61,9 @@ public sealed class Visit : IDisposable
         var w = new NetDataWriter(); w.Put((byte)Asks.At); w.Put(_puts); w.Put((float)at.X); w.Put((float)at.Y); w.Put(up); w.Put(facing); w.Put((byte)gait); _peer?.Send(w, DeliveryMethod.Sequenced);
     }
     public void Say(string text) { var w = new NetDataWriter(); w.Put((byte)Asks.Say); w.Put(text.Length > Protocol.SayAtMost ? text[..Protocol.SayAtMost] : text); _peer?.Send(w, DeliveryMethod.ReliableOrdered); }
+
+    /// <summary>Asks the server for something: "use" for whatever is at hand, "mine", "hunt", "gather", "close", or a button of the page by its id.</summary>
+    public void Do(string what) { var w = new NetDataWriter(); w.Put((byte)Asks.Do); w.Put(what); _peer?.Send(w, DeliveryMethod.ReliableOrdered); }
 
     void Turn(Frame f)
     {
@@ -86,6 +96,9 @@ public sealed class Visit : IDisposable
                 else if (on > _hour && _hours.ContainsKey(on) && Now != null) { foreach (long old in _hours.Keys.Where(h => h < on).ToList()) { _hours.Remove(old); _people.Remove(old); } _hour = on; Part = part; Turn(_hours[on]); }
                 return;
             case Tells.Put: _puts = from.GetInt(); At = new Point(from.GetFloat(), from.GetFloat()); Put?.Invoke(At); return;
+            case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte()); return;
+            case Tells.Page: Page = Protocol.UnpackPage(from.GetRemainingBytesMemory()); Paged?.Invoke(Page); return;
+            case Tells.Word: Told?.Invoke(from.GetString()); return;
             case Tells.Heard: int who = from.GetInt(); Said?.Invoke(who, from.GetString(Protocol.SayAtMost * 2)); return;
         }
     }

@@ -4,12 +4,12 @@ using LivingWorld.Sim;
 namespace LivingWorld.Net;
 
 /// <summary>What the server tells a player's game.</summary>
-enum Tells : byte { Welcome, Ground, Hour, Walkers, Near, Put, Heard }
+enum Tells : byte { Welcome, Ground, Hour, Walkers, Near, Put, Heard, Stands, Page, Word }
 /// <summary>What a player's game tells the server. It may ask for anything; the server decides.</summary>
-enum Asks : byte { At, Say }
+enum Asks : byte { At, Say, Do }
 
 /// <summary>How somebody is moving, for others to see.</summary>
-public enum Gait : byte { Stand, Walk, Run, Climb }
+public enum Gait : byte { Stand, Walk, Run, Climb, Fell, Fish, Hunt, Gather }
 
 /// <summary>Another player as this one sees them. The number means nothing beyond this visit: it is not who they are.</summary>
 public readonly record struct Other(int Id, float X, float Y, float Up, float Facing, Gait Gait);
@@ -17,13 +17,13 @@ public readonly record struct Other(int Id, float X, float Y, float Up, float Fa
 /// <summary>What both ends agree on.</summary>
 public static class Protocol
 {
-    public const int Port = 24610, SayAtMost = 200;
+    public const int Port = 24610, SayAtMost = 200, DoAtMost = 120;
     /// <summary>How far off people and players are told of, and how far a voice carries, in metres.</summary>
     public const double SeesPeople = 500, SeesPlayers = 300, Hears = 25;
     /// <summary>The fastest anybody goes on foot, in metres a second, as the game has it.</summary>
     public const double Fastest = 7.5;
     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
-    const int Version = 1;
+    const int Version = 2;
 
     /// <summary>
     /// The parts of an hour that everybody is sent, wherever they are. What is left out on purpose: the people (each player gets
@@ -75,6 +75,24 @@ public static class Protocol
     {
         using var from = new BinaryReader(Open(packed)); long hour = from.ReadInt64(); int n = from.ReadInt32(); if (n is < 0 or > 1_000_000) throw new InvalidDataException("Too many people.");
         var some = new Walker[n]; for (int i = 0; i < n; i++) some[i] = (Walker)Wire.Read(from, typeof(Walker))!; return (hour, some);
+    }
+    /// <summary>A page, or null for none.</summary>
+    internal static byte[] PackPage(Sheet? page)
+    {
+        var bytes = new MemoryStream(); bytes.WriteByte((byte)Tells.Page);
+        using (var zip = new BrotliStream(bytes, CompressionLevel.Fastest, true)) using (var to = new BinaryWriter(zip))
+        {
+            to.Write(page != null); if (page == null) return Done(); to.Write(page.Title); to.Write(page.Note); to.Write(page.Lines.Length);
+            foreach (var l in page.Lines) { to.Write(l.Text); to.Write((byte)l.Knobs.Length); foreach (var k in l.Knobs) { to.Write(k.Id); to.Write(k.Label); to.Write(k.Can); } }
+            return Done();
+            byte[] Done() { to.Flush(); zip.Dispose(); return bytes.ToArray(); }
+        }
+    }
+    internal static Sheet? UnpackPage(ReadOnlyMemory<byte> packed)
+    {
+        using var from = new BinaryReader(Open(packed)); if (!from.ReadBoolean()) return null; string title = from.ReadString(), note = from.ReadString(); int n = from.ReadInt32(); if (n is < 0 or > 1000) throw new InvalidDataException("Too long a page.");
+        var lines = new Line[n]; for (int i = 0; i < n; i++) { string text = from.ReadString(); var knobs = new Knob[from.ReadByte()]; for (int k = 0; k < knobs.Length; k++) knobs[k] = new(from.ReadString(), from.ReadString(), from.ReadBoolean()); lines[i] = new(text, knobs); }
+        return new(title, note, lines);
     }
     static MemoryStream Open(ReadOnlyMemory<byte> packed)
     {

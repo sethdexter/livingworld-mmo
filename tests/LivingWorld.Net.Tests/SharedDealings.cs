@@ -1,0 +1,99 @@
+using LivingWorld.Net;
+using LivingWorld.Sim;
+
+public class SharedDealings
+{
+    sealed class Two
+    {
+        public readonly RealmFrames Frames; public Realm Realm => Frames.Realm; public readonly Dealings A, B; double _now;
+        public Two(int years = 3)
+        {
+            Frames = new(new Realm(new RealmOptions { Seed = 1 })); Frames.Skip(years * World.DaysPerYear * 24 + 10); var f = Frames.Next();
+            A = new(Frames, Realm.Settle(5000)); B = new(Frames, Realm.Settle(5000)); foreach (var d in new[] { A, B }) { d.Now = f; d.Part = 0.5; }
+        }
+        public void Turn() { var f = Frames.Next(); A.Now = B.Now = f; }
+        public void Wait(Dealings d, double s) { _now += s; d.Goes(_now); }
+        public Sheet? Do(Dealings d, string what) { d.Do(what, _now); return d.Write(); }
+        /// <summary>Puts somebody at a family's door and opens the page there, past anybody who stands nearer.</summary>
+        public Sheet? Call(Dealings d, Family f) { d.At = f.Home!.Pitch.Door; d.Do("close", _now); var p = Do(d, "use"); if (p != null && p.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Id == $"trade:{f.Id}") is { Can: true } k2) p = Do(d, k2.Id); return p != null && p.Title.Contains(Realm.NameOf(f) + " family") ? p : null; }
+        public long Coins => Realm.Families.Sum(f => f.Coins) + Realm.Places.Sum(p => p.Treasury) + Realm.Settlers.Sum(s => s.Coins) + Realm.Tasks.Sum(t => t.Held);
+        public IEnumerable<Family> Housed => Realm.Families.Where(f => !f.Gone && Realm.Roofed(f) && f.Home!.Household == f.Id);
+    }
+    static Knob? Find(Sheet? s, Func<Knob, bool> so) => s?.Lines.SelectMany(l => l.Knobs).Where(so).Cast<Knob?>().FirstOrDefault();
+
+    [Fact]
+    public void TwoAfterTheSameGoodsAreServedOneAfterTheOther()
+    {
+        var t = new Two(); long all = t.Coins; int tried = 0;
+        foreach (var f in t.Housed.ToList())
+        {
+            if (t.Call(t.A, f) is not { } a || t.Call(t.B, f) is not { } b) continue;
+            // The button that takes all there is, on both pages at once.
+            if (Find(a, k => k.Can && k.Id.StartsWith("buy:")) is not { } first) continue; int ware = int.Parse(first.Id.Split(':')[2]); int had = (int)t.Realm.Dealing(t.A.Me, f.Id).First(x => (int)x.What == ware && x.Sells).Count;
+            var most = a.Lines.SelectMany(l => l.Knobs).Where(k => k.Can && k.Id.StartsWith($"buy:{f.Id}:{ware}:")).Last(); if (int.Parse(most.Id.Split(':')[3]) != had || Find(b, k => k.Can && k.Id == most.Id) == null) continue;
+            double stock = f.Stock[ware]; int bHad = t.B.Me.Has((Ware)ware), aHad = t.A.Me.Has((Ware)ware); long purse = t.B.Me.Coins; t.Do(t.A, most.Id); t.Do(t.B, most.Id);
+            Assert.Equal(aHad + had, t.A.Me.Has((Ware)ware)); Assert.Equal(stock - had, f.Stock[ware], 3); Assert.Equal(bHad, t.B.Me.Has((Ware)ware)); Assert.Equal(purse, t.B.Me.Coins); Assert.Contains("no longer", t.B.Word()); Assert.Equal(all, t.Coins); if (++tried == 3) break;
+        }
+        Assert.True(tried > 0, "nobody had anything to sell");
+    }
+
+    [Fact]
+    public void AJobTakenByOneIsGoneForTheOther()
+    {
+        var t = new Two(); int took = 0; long all = t.Coins;
+        foreach (var place in t.Realm.Places.Where(p => p.Living))
+        {
+            if (t.A.Now.Works.Where(w => w.Plan == "well" && t.Realm.PlaceAt(w.Place.At)?.Id == place.Id).Select(w => (Point?)w.Place.At).FirstOrDefault() is not { } well) continue;
+            t.A.At = t.B.At = well; var pages = new[] { t.A, t.B }.Select(d => { t.Do(d, "close"); var p = t.Do(d, "use"); return Find(p, k => k.Id == "jobs") != null ? t.Do(d, "jobs") : p; }).ToArray();
+            if (Find(pages[0], k => k.Can && k.Id.StartsWith("take:")) is not { } job || Find(pages[1], k => k.Id == job.Id) == null) continue;
+            var after = t.Do(t.A, job.Id); Assert.Contains("yours", t.A.Word()); Assert.Null(Find(after, k => k.Id == job.Id)); t.Do(t.B, job.Id); Assert.Contains("seen to", t.B.Word());
+            var held = Assert.Single(t.Realm.Tasks, x => x.State == JobState.Open && x.Who == t.A.Me); Assert.DoesNotContain(t.Realm.Tasks, x => x.Who == t.B.Me); Assert.NotEqual("", t.A.Stands().Way); Assert.Equal(all, t.Coins);
+            var mine = t.Do(t.A, "mine"); t.Do(t.A, Find(mine, k => k.Id.StartsWith("drop:"))!.Value.Id); Assert.Equal(JobState.Failed, held.State); Assert.Equal(all, t.Coins); took++; break;
+        }
+        Assert.True(took > 0, "no job was found");
+    }
+
+    [Fact]
+    public void NobodyDealsFromAfarOrWithAButtonTheyWereNotShown()
+    {
+        var t = new Two(); foreach (var f in t.Housed.ToList())
+        {
+            if (Find(t.Call(t.A, f), k => k.Can && k.Id.StartsWith("buy:")) is not { } buy) continue; long coins = t.A.Me.Coins; var there = t.A.At;
+            t.A.At = new Point(there.X + 400, there.Y); Assert.Null(t.Do(t.A, buy.Id)); Assert.Equal(coins, t.A.Me.Coins); Assert.Contains("too far", t.A.Word());
+            t.B.At = there; foreach (string odd in new[] { buy.Id, "buy", "buy:", "buy:-1:0:1:1", "buy:0:9999:99999999999:1", "take:0", "bed:x", "till:-1", "trade:" + f.Id, "::::", "\0", "head:" }) { t.Do(t.B, odd); Assert.Contains("changed", t.B.Word()); }
+            Assert.Equal(5000, t.B.Me.Coins); return;
+        }
+        Assert.Fail("nobody had anything to sell");
+    }
+
+    [Fact]
+    public void ATreeTakesAWhileAndWalkingOffLeavesItStanding()
+    {
+        var t = new Two(); var land = t.Realm.Land; int c = Enumerable.Range(0, t.A.Now.Trees.Length).First(i => t.A.Now.Trees[i] > 60 && Clear(i)); t.A.At = Sim_(c);
+        Assert.Contains("fell a tree", t.A.Stands().Prompt); t.Do(t.A, "use"); Assert.Equal(Busy.Fell, t.A.Doing); t.Wait(t.A, 3); Assert.Equal(0, t.A.Me.Has(Ware.Log)); t.A.At = new(t.A.At.X + 2, t.A.At.Y); t.Wait(t.A, 4); Assert.Equal(Busy.None, t.A.Doing); Assert.Equal(0, t.A.Me.Has(Ware.Log));
+        t.A.At = Sim_(c); t.Do(t.A, "use"); t.Do(t.A, "use"); t.Wait(t.A, 7); Assert.Equal(3, t.A.Me.Has(Ware.Log)); t.Wait(t.A, 7); Assert.Equal(3, t.A.Me.Has(Ware.Log));
+        bool Clear(int i) { t.A.At = Sim_(i); return t.A.Stands().Prompt.Contains("fell a tree"); }
+        static Point Sim_(int i) => LivingWorld.Sim.Land.Middle(i);
+    }
+
+    [Fact]
+    public void APlayerComesBackAsWhoTheyWereWithWhatTheyHad()
+    {
+        string file = Path.Combine(Path.GetTempPath(), $"back-{Guid.NewGuid():N}.land"), secret = Visit.NewSecret(); Point left;
+        try
+        {
+            using (var host = SharedLand.Land(file: file))
+            {
+                using var a = new Visit("127.0.0.1", host.Port, secret); Assert.True(SharedLand.Until(host, new[] { a }, () => a.Now != null && a.Stands.Purse.StartsWith("500 coins"), 40), a.Gone);
+                using (var twin = new Visit("127.0.0.1", host.Port, secret)) { Assert.True(SharedLand.Until(host, new[] { a, twin }, () => twin.Gone != null)); Assert.Contains("already", twin.Gone); }
+                var from = a.At; Assert.True(SharedLand.Until(host, new[] { a }, () => { a.Stand(left = new(from.X + 2, from.Y), 0, 0, Gait.Walk); a.Do("mine"); return a.Page is { Title: "You" }; })); left = new(from.X + 2, from.Y);
+                host.Realm.Settlers[0].Take(Ware.Plank, 7); a.Dispose(); Assert.True(SharedLand.Until(host, Array.Empty<Visit>(), () => host.Players == 0)); Assert.True(host.Realm.Settlers[0].Lodges); host.Run(new CancellationToken(true));
+            }
+            using var again = SharedLand.Land(file: file); Assert.True(again.Realm.Settlers[0].Lodges);
+            using var b = new Visit("127.0.0.1", again.Port, secret); using var c = new Visit("127.0.0.1", again.Port); Assert.True(SharedLand.Until(again, new[] { b, c }, () => b.Now != null && c.Now != null, 40));
+            Assert.True(Map.Distance(b.At, left) < 0.01); Assert.Equal(2, again.Realm.Settlers.Count); Assert.False(again.Realm.Settlers[0].Lodges); Assert.Equal(7, again.Realm.Settlers[0].Has(Ware.Plank));
+            Assert.DoesNotContain(secret, File.ReadAllText(file + ".players"));
+        }
+        finally { File.Delete(file); File.Delete(file + ".players"); }
+    }
+}
