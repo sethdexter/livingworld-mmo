@@ -15,7 +15,8 @@ public sealed class Croft
     public double Heart = 1;
     /// <summary>For how many springs nobody has ploughed it.</summary>
     public int Idle { get; internal set; }
-    internal double Timber;
+    /// <summary>Days of work left to fell, grub up and burn what grew here before the plough can go in.</summary>
+    public double Rough { get; internal set; }
     public double Care => Sown * (0.75 + 0.25 * Math.Min(1, Tended / 3));
     public bool Tired => Heart < 0.7;
     public Point At { get; private set; }
@@ -74,12 +75,14 @@ public sealed partial class Realm
     bool OnField(Point p, double within = 0) { foreach (var c in Commons) if (c.Covers(p, within)) return true; return false; }
 
     /// <summary>How trodden a way must be before nobody would plough it up, and the shortest furrow worth turning a team for.</summary>
-    const double Path = 0.45, Shortest = 14;
+    const double Path = 0.45, Shortest = 14, Bank = 6;
     /// <summary>Whether a spot could go under the plough: dry, not stony or poor, and nobody's house, wall, way or field.</summary>
     bool Ploughable(Point p, Common? own, List<Common> about, List<House> homes, List<Settlement> walled)
     {
         int c = Land.At(p); if (c < 0 || Land.Kind[c] is Terrain.Sea or Terrain.River or Terrain.Brook or Terrain.Rock || Land.Soil[c] < 50 || Tread.At(p) > Path) return false;
         foreach (var q in about) if (q != own && q.Covers(p)) return false;
+        // The banks of a stream are too wet for corn.
+        for (int i = 0; i < 4; i++) if (Land.Wet(new(p.X + (i < 2 ? Bank : -Bank), p.Y + (i % 2 == 0 ? Bank : -Bank)))) return false;
         foreach (var h in homes) if (h.Pitch.Covers(p, 7)) return false;
         foreach (var s in walled) { if (s.Wall!.Within(p)) return false; foreach (var run in s.Wall.Runs) if (Off(p, run.A, run.B) < 3) return false; }
         foreach (var w in Works) if (w.Plan != "wall" && w.Plan != "bridge" && Map.Distance(w.Place.At, p) < 11) return false;
@@ -138,12 +141,20 @@ public sealed partial class Realm
         foreach (var o in CommonsNear(x.At, x.Reach)) if (o != x) { foreach (var p in o.Edge) if (x.Covers(p, -1)) return p; foreach (var p in x.Edge) if (o.Covers(p, -1)) return p; }
         return null;
     }
-    /// <summary>What grew there is felled, and the soil is what it is.</summary>
+    /// <summary>How many logs a day a pair of hands gets down, with the stumps out and the brush burnt.</summary>
+    const double LogsADay = 6;
+    /// <summary>Works at clearing a strip with so many days to give. Returns what is left of them. Half the wood is worth carting home.</summary>
+    double Grub(Croft x, double days, Family f)
+    {
+        double part = Math.Min(x.Rough, days); if (part <= 0) return days;
+        x.Rough -= part; if (x.Rough < 0.05) x.Rough = 0; f.Stock[(int)Ware.Log] += (float)(part * LogsADay * 0.5); return days - part;
+    }
+    /// <summary>What grows there will have to come down before anything is sown, and the soil is what it is.</summary>
     void Break(Croft x)
     {
-        double soil = 0; const int N = 5; var (a, b) = (x.In.Line(x.K), x.In.Line(x.K + 1)); double y = (x.K + 0.5) * x.In.Broad;
-        for (int i = 0; i < N; i++) { double t = (i + 0.5) / N; int c = Land.At(x.In.On((a.A + b.A) / 2 + ((a.B + b.B) - (a.A + b.A)) / 2 * t, y)); if (c < 0) continue; soil += Land.Soil[c] / 255.0; if (Land.Trees[c] > 0) x.Timber += Math.Min(2, Land.Fell(c, 40)); }
-        x.Soil = 0.3 + soil / N; Fields.Add(x);
+        double soil = 0, logs = 0; const int N = 5; var (a, b) = (x.In.Line(x.K), x.In.Line(x.K + 1)); double y = (x.K + 0.5) * x.In.Broad;
+        for (int i = 0; i < N; i++) { double t = (i + 0.5) / N; int c = Land.At(x.In.On((a.A + b.A) / 2 + ((a.B + b.B) - (a.A + b.A)) / 2 * t, y)); if (c < 0) continue; soil += Land.Soil[c] / 255.0; if (Land.Trees[c] > 0) logs += Land.Fell(c, 40); }
+        x.Rough = logs / N * x.Size * Croft.Acre / (Land.Cell * Land.Cell) / LogsADay; x.Soil = 0.3 + soil / N; Fields.Add(x);
     }
 
     /// <summary>
@@ -154,7 +165,7 @@ public sealed partial class Realm
     {
         double most = double.MinValue; Func<Croft?>? take = null;
         void Think(double worth, Func<Croft?> how) { if (worth > most) { most = worth; take = how; } }
-        double Worth(Point at) { int c = Land.At(at); return c < 0 ? -9999 : (0.3 + Land.Soil[c] / 255.0) * 1100 - Map.Distance(at, s.Centre) * 1.1 - Land.Trees[c] / 255.0 * 420; }
+        double Worth(Point at) { int c = Land.At(at); return c < 0 ? -9999 : (0.3 + Land.Soil[c] / 255.0) * 1100 - Map.Distance(at, s.Centre) * 1.1 - Land.Trees[c] / 255.0 * 800; }
         var near = CommonsNear(s.Centre, 1600).ToList();
         foreach (var x in near)
         {
@@ -180,7 +191,7 @@ public sealed partial class Realm
         }
         for (int tries = 0; take != null && tries < 6; tries++)
         {
-            if (take() is { } x) { x.Family = f.Id; x.Idle = 0; x.Sown = 0; f.Fields.Add(x); f.Stock[(int)Ware.Log] += (float)x.Timber; x.Timber = 0; s.Lie.FarField = 0.8 * s.Lie.FarField + 0.2 * Map.Distance(x.At, s.Centre); return x; }
+            if (take() is { } x) { x.Family = f.Id; x.Idle = 0; x.Sown = 0; f.Fields.Add(x); s.Lie.FarField = 0.8 * s.Lie.FarField + 0.2 * Map.Distance(x.At, s.Centre); return x; }
             // No room there after all. They look along the other fields before they give it up.
             var left = near.Where(x => x.Strips.Count < x.Most && !(x.ShutLow && x.ShutHigh)).OrderByDescending(x => Worth(x.At)).FirstOrDefault(); if (left == null) break; take = () => Append(left, !left.ShutHigh);
         }

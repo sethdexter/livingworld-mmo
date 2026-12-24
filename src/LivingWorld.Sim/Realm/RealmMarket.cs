@@ -56,6 +56,7 @@ public sealed partial class Realm
         m.FieldsGive = fields * Croft.Yields * 0.93 / World.DaysPerYear;
         for (int w = 0; w < Callings.Wares; w++) { m.OnSale[w] = _offers[w].Sum(o => o.Qty); double least = m.Price[w]; foreach (var o in _offers[w]) if (!o.Gate && o.Qty >= 1 && o.Ask < least) least = o.Ask; _cheapest[w] = least; }
 
+        var ground = Places[m.Seat].Streets; ground.Stalls = Math.Max(m.Stalls.Count, ground.Stalls * 0.997);
         m.Crowd[Day % 7] += 0.2 * (m.CameToday + 0.15 * m.Stalls.Count - m.Crowd[Day % 7]);
         int n = here.Count, from = n == 0 ? 0 : _rng.Next(n);
         // Dealers are up first.

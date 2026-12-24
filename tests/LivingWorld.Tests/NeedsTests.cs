@@ -37,4 +37,16 @@ public class WhatPeopleNeed
         Assert.True(known, "nobody is known for working by the day"); Assert.Equal(r.CoinsBrought, r.CountCoins());
         Assert.Contains(r.Markets.Where(m => r.Places[m.Seat].Living), m => m.Crowd.Max() > 1.5 * m.Crowd.Average());
     }
+
+    [Fact]
+    public void VillagesFillInFieldsKeepOffTheBanksAndWoodsAreWorkToClear()
+    {
+        var r = Land(2, false, 1); double most = 0;
+        for (int d = 0; d < 7 * World.DaysPerYear; d++) { r.StepDay(); if (d % 10 == 0) foreach (var x in r.Fields) { most = Math.Max(most, x.Rough); if (x.Rough > 0) Assert.True(x.Sown <= 0, "sown before the trees were down"); } }
+        Assert.True(most > 3, $"the hardest strip took {most:0.0} days to clear"); Assert.Contains(r.Fields, x => x.Sown > 0);
+        foreach (var x in r.Fields) { Assert.False(r.Land.Wet(x.At)); foreach (var p in x.Edge) Assert.False(r.Land.Wet(p), $"a field runs into the water at {p}"); }
+        // A house in a village stands against another, and the well is not left in the middle of a wide green.
+        foreach (var s in r.Places.Where(s => s.Living && s.Streets.Built.Count >= 12))
+            Assert.True(s.Streets.Built.Min(p => Map.Distance(p.Middle, s.Centre)) < 26, $"{s.Name} keeps away from its own well");
+    }
 }

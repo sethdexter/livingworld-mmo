@@ -89,7 +89,7 @@ public sealed class Land
             double rain = 0.55 * wet.At(x, y) + 0.45 * Math.Max(0, 1 - damp[c] / 45);
             double soil = Math.Clamp(1.15 * rain + 0.5 * rich.At(x, y) - 0.55 * slope - 0.75 * Math.Max(0, high[c] - 0.45), 0, 1);
             double rock = Math.Clamp((high[c] - 0.5) * 1.3 + slope * 0.55 + (stony.At(x, y) - 0.62) * 1.6, 0, 1);
-            double trees = Math.Clamp((0.62 * woods.At(x, y) + 0.38 * copse.At(x, y) - 0.47 + 0.22 * (rain - 0.45)) * 6, 0, 1) * (1 - rock);
+            double trees = Math.Clamp((0.62 * woods.At(x, y) + 0.38 * copse.At(x, y) - 0.455 + 0.22 * (rain - 0.45)) * 11, 0, 1) * (1 - rock);
             Soil[c] = (byte)(255 * soil); Rock[c] = (byte)(255 * rock); Trees[c] = (byte)(255 * trees);
             if (Kind[c] == Terrain.Brook) { Trees[c] = 0; continue; }
             Kind[c] = rock > 0.55 ? Terrain.Rock : trees > 0.35 ? Terrain.Forest : damp[c] < 5 && high[c] < 0.12 && rain > 0.6 ? Terrain.Marsh : soil < 0.4 || high[c] > 0.62 ? Terrain.Heath : Terrain.Meadow;

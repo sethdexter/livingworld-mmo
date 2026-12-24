@@ -52,8 +52,13 @@ public sealed class Streets
     /// <summary>From now on there is a wall to go round, in place of any other.</summary>
     internal void Enclose(IReadOnlyList<(Point A, Point B)> wall) { _wall = wall; Spread(Math.Max(_half, (int)(wall.Max(r => Map.Distance(r.A, Centre)) / 2) * 2 + 40)); }
 
-    /// <summary>The market place: open ground round the well, wider on some sides than on others.</summary>
-    public double SquareAt(double bearing) => 13 + 6 * World.Own(_seed, 1, 90) + 3.5 * Math.Sin(2 * bearing + 6 * World.Own(_seed, 2, 90)) + 2.2 * Math.Sin(3 * bearing + 6 * World.Own(_seed, 3, 90));
+    /// <summary>The most stalls that have lately stood here at once. They are what the open ground is kept for.</summary>
+    public double Stalls { get; internal set; }
+    /// <summary>
+    /// The market place: open ground round the well, wider on some sides than on others, and no wider than the stalls and the
+    /// people at them need. With no market it is only room to draw water. Where houses already stand it cannot grow, and the stalls stand along the lanes.
+    /// </summary>
+    public double SquareAt(double bearing) => (4.5 + Math.Sqrt(16 * Stalls / Math.PI)) * (1 + 0.2 * Math.Sin(2 * bearing + 6 * World.Own(_seed, 2, 90)) + 0.13 * Math.Sin(3 * bearing + 6 * World.Own(_seed, 3, 90)));
     double FromSquare(Point p) => Map.Distance(p, Centre) - SquareAt(Math.Atan2(p.Y - Centre.Y, p.X - Centre.X));
 
     static (int, int) Square(Point p) => ((int)Math.Floor(p.X / 16), (int)Math.Floor(p.Y / 16));
@@ -116,13 +121,13 @@ public sealed class Streets
     public Pitch? Look(ref Rng rng, in Nature who, IReadOnlyList<Point> known, Point? work, int wide, int deep, bool central = false, Func<Point, double>? cares = null)
     {
         Pitch? best = null; double least = double.MaxValue;
-        for (int i = 0, seen = 0; i < 260 && seen < 12; i++)
+        for (int i = 0, seen = 0; i < 320 && seen < 24; i++)
         {
             Pitch by; bool shares = false; Pitch pitch;
             if (_all.Count == 0 || rng.Chance(_all.Count < 12 ? 0.35 : 0.04))
             {
                 // Somewhere by the square, or a little way off, facing in as people do. Early comers leave each other room, not knowing how many will follow.
-                double a = 2 * Math.PI * rng.Unit(), r = SquareAt(a) + 5 + 26 * rng.Unit() * rng.Unit();
+                double a = 2 * Math.PI * rng.Unit(), r = SquareAt(a) + 4 + 16 * rng.Unit() * rng.Unit();
                 var at = new Point(Centre.X + r * Math.Cos(a), Centre.Y + r * Math.Sin(a));
                 pitch = new Pitch(new Plot(at, a + Math.PI + (rng.Unit() - 0.5) * 0.7, r), wide >= Architect.Widest ? -wide / 2 : -2 + rng.Next(Architect.Widest - wide + 1), wide, deep);
             }
@@ -156,7 +161,7 @@ public sealed class Streets
         }
         foreach (var q in Around(middle, 2)) if (pitch.Meets(q, Gap) || pitch.Meets(q, 0, Forecourt) || q.Meets(pitch, 0, Forecourt)) return false;
         int trodden = 0, all = 0;
-        foreach (int c in CellsOf(pitch, 0)) { all++; double worn = _tread.At(_field.Middle(c)); if (worn > 0.4) trodden++; if (worn > 0.75 || _solid[c]) return false; }
+        foreach (int c in CellsOf(pitch, 0)) { all++; double worn = _tread.At(_field.Middle(c)); if (worn > 0.6) trodden++; if (worn > 0.75 || _solid[c]) return false; }
         return trodden * 5 <= all && LeavesWaysOpen(pitch);
     }
 

@@ -250,10 +250,11 @@ public sealed class RealmFrames
         var key = (s.Id, family);
         if (_pitches.TryGetValue(key, out var had)) { _pitches[key] = had with { Day = day }; return new Counter(had.At, had.Facing, sells, family); }
         Point? at = null; double best = double.MaxValue;
-        for (int i = 0; i < 40; i++)
+        for (int i = 0; i < 90 && (i < 40 || at == null); i++)
         {
-            double a = 2 * Math.PI * World.Own(family, i, 71), r = 5 + (s.Streets.SquareAt(a) - 7.5) * World.Own(family, i, 72); var p = new Point(s.Centre.X + r * Math.Cos(a), s.Centre.Y + r * Math.Sin(a));
-            if (!s.Streets.Open(p) || Realm.Land.Wet(p)) continue;
+            // On the square if there is room, and if not, wherever there is some along the lanes.
+            double a = 2 * Math.PI * World.Own(family, i, 71), r = 4 + Math.Max(1, s.Streets.SquareAt(a) - 6) * World.Own(family, i, 72) + Math.Max(0, i - 30) * 0.8 * World.Own(family, i, 74); var p = new Point(s.Centre.X + r * Math.Cos(a), s.Centre.Y + r * Math.Sin(a));
+            if (!s.Streets.Open(p) || s.Streets.OnPlot(p, 1.6) || Realm.Land.Wet(p)) continue;
             double near = 99; foreach (var (k, o) in _pitches) if (k.Place == s.Id) near = Math.Min(near, Map.Distance(o.At, p)); if (near < 4.2) continue;
             double felt = 14 * Realm.Tread.At(p) + 0.12 * Math.Min(near, 30) + 0.2 * r; if (felt < best) { best = felt; at = p; }
         }

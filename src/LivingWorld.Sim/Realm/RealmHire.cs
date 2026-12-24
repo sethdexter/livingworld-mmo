@@ -52,7 +52,7 @@ public sealed partial class Realm
         // More land than hands: what is not sown or cut in time is lost.
         if (Season is 0 or 2 && f.Fields.Count > 0)
         {
-            double left = 0; Croft? next = null; foreach (var x in f.Fields) { double part = Season == 0 ? x.Tired ? 0 : 1 - x.Sown : x.Sown > 0 ? 1 - x.Reaped : 0; if (part <= 0.02) continue; left += part * x.Size * (Season == 0 ? Croft.SowDays : Croft.ReapDays); next = x; }
+            double left = 0; Croft? next = null; foreach (var x in f.Fields) { double part = Season == 0 ? x.Tired ? 0 : 1 - x.Sown : x.Sown > 0 ? 1 - x.Reaped : 0; if (part <= 0.02) continue; left += part * x.Size * (Season == 0 ? Croft.SowDays : Croft.ReapDays) + x.Rough; next = x; }
             double time = (Season == 0 ? 30 : 90) - DayOfYear; if (next != null && left > time * Math.Max(0.3, farmers) * 0.8)
             {
                 double each = YieldOfFull(next) / next.Size * corn; int most = (int)Math.Min(3, Math.Ceiling(left / Math.Max(1, time) - farmers)); double worth = Season == 0 ? each / Croft.SowDays * 0.5 : each / Croft.ReapDays;
@@ -85,7 +85,7 @@ public sealed partial class Realm
                 foreach (var x in f.Fields)
                 {
                     if (left < 0.05) break; double part, pace;
-                    if (need.What == Chore.Plough) { if (x.Tired || x.Sown >= 1) continue; pace = Shared(x) * Tired(Map.Distance(x.At, s.Centre), 1) / (Croft.SowDays * x.Size); part = Math.Min(1 - x.Sown, left * pace); x.Sown = Math.Min(1, x.Sown + part + 1e-9); }
+                    if (need.What == Chore.Plough) { if (x.Tired || x.Sown >= 1) continue; if (x.Rough > 0 && (left = Grub(x, left, f)) <= 0.05) { last = x; break; } pace = Shared(x) * Tired(Map.Distance(x.At, s.Centre), 1) / (Croft.SowDays * x.Size); part = Math.Min(1 - x.Sown, left * pace); x.Sown = Math.Min(1, x.Sown + part + 1e-9); }
                     else { if (x.Sown <= 0 || x.Reaped >= 1) continue; pace = Tired(Map.Distance(x.At, s.Centre), 1.5) / (Croft.ReapDays * x.Size); part = Math.Min(1 - x.Reaped, left * pace); double grain = part * YieldOf(x); x.Reaped = Math.Min(1, x.Reaped + part + 1e-9); f.Stock[(int)Ware.Grain] += (float)grain; s.Market.MadeToday[(int)Ware.Grain] += grain; }
                     left -= part / pace; last = x;
                 }

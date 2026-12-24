@@ -170,25 +170,31 @@ public sealed partial class Realm
                 // The strongest ground first. What is worn out they leave to grass for a year, unless the larder says otherwise.
                 foreach (var x in f.Fields) if (x.Sown < 1 && (!x.Tired || pinched || x.Sown > 0) && (on == null || x.Sown > 0 || on.Sown <= 0 && x.Heart > on.Heart)) on = x;
                 // All of it sown and time to spare: they take another strip.
-                if (on == null && DayOfYear < 27 && MoreLand(f, s)) { on = Clear(f, s); if (on is { Heart: >= 1 }) left *= 0.4; }
+                if (on == null && DayOfYear < 27 && MoreLand(f, s)) { on = Clear(f, s); if (on is { Heart: >= 1 }) left *= 0.8; }
                 if (on == null) break;
+                if (on.Rough > 0 && (left = Grub(on, left, f)) <= 0.05) { last = on; break; }
                 double pace = Shared(on) * Tired(Map.Distance(on.At, s.Centre), 1) / (Croft.SowDays * on.Size), part = Math.Min(1 - on.Sown, left * pace); on.Sown = Math.Min(1, on.Sown + part + 1e-9); left -= part / pace;
             }
             else if (Season == 1)
             {
                 // Weeding and scaring crows: a few days for each acre or so.
                 foreach (var x in f.Fields) if (x.Sown > 0 && x.Tended < DayOfYear * 0.1 - 2.9 && x.Tended < 3) { on = x; break; }
-                if (on == null) break;
+                if (on == null) { if (f.Fields.Find(x => x.Rough > 0) is { } wood) { left = Grub(wood, left, f); last = wood; } break; }
                 double part = Math.Min(1.5, left / on.Size); on.Tended += part; left -= part * on.Size;
             }
             else if (Season == 2)
             {
                 foreach (var x in f.Fields) if (x.Sown > 0 && x.Reaped < 1) { on = x; break; }
-                if (on == null) break;
+                if (on == null) { if (f.Fields.Find(x => x.Rough > 0) is { } wood) { left = Grub(wood, left, f); last = wood; } break; }
                 double pace = Tired(Map.Distance(on.At, s.Centre), 1.5) / (Croft.ReapDays * on.Size), part = Math.Min(1 - on.Reaped, left * pace), grain = part * YieldOf(on);
                 on.Reaped = Math.Min(1, on.Reaped + part + 1e-9); left -= part / pace; f.Stock[(int)Ware.Grain] += (float)grain; s.Market.MadeToday[(int)Ware.Grain] += grain;
             }
-            else break;
+            else
+            {
+                // Winter is for clearing.
+                if (f.Fields.Find(x => x.Rough > 0) is { } wood) { left = Grub(wood, left, f); last = wood; }
+                break;
+            }
             last = on;
         }
         if (last == null) return false;
