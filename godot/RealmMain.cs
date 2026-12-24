@@ -503,7 +503,7 @@ public partial class Land : Node3D
                 int away = (x - cx) * (x - cx) + (y - cy) * (y - cy);
                 bool thick = away < (TreesThick / cell) * (TreesThick / cell), near = away < (whole / cell) * (whole / cell);
                 float stands = Mathf.Sqrt(wood / 255f);
-                int count = thick ? 2 + (int)(stands * 18) : 1 + (int)(stands * 6);
+                int count = thick ? 9 + (int)(stands * 14) : 4 + (int)(stands * 5);
                 float larger = thick ? 1 : 1.6f;
                 for (int k = 0; k < count; k++)
                 {
