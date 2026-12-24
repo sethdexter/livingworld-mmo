@@ -75,7 +75,7 @@ public static class HireBoard
     /// <summary>How much more a household pays to have wood brought to the door than it costs at the market.</summary>
     public const double ToTheDoor = 1.1;
     /// <summary>Where the town takes in stone for its wall: just inside, a short way along from the east gate.</summary>
-    public static readonly Point WallYard = TownPlan.Polar(TownPlan.WallRadius - 14, 0.06);
+    public static readonly Point WallYard = TownPlan.InsideWall(0.06, 14);
     public static int WeightOf(Good g) => g switch { Good.Grain => 4, Good.Bread => 1, Good.Wood => 10, Good.Ore => 5, Good.Tool => 3, _ => 2 };
     /// <summary>The town's own papers: loads of stone to be brought, and days of masonry with the stone found by the mason.</summary>
     public static readonly int[] StonesForWall = { 12, 30 }, DaysOnWall = { 1, 2, 5 };

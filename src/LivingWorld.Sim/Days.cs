@@ -18,6 +18,8 @@ public static class Habits
     public const int Watch = 9, SleepsAfter = 4, Sleeps = 8;
     /// <summary>Goods are laid out for the day at this hour, and nobody's day begins before it.</summary>
     public const int StallsLaidOut = 3;
+    /// <summary>When a settler's shop opens.</summary>
+    public const int ShopOpens = 8;
     /// <summary>A carter stops for the night about these hours, sooner or later by nature, and sleeps wherever that finds them.</summary>
     public const double RoadCloses = 21, RoadOpens = 6;
     /// <summary>The shortest and longest they stay at the far end to trade, in hours on the move.</summary>
@@ -118,6 +120,8 @@ public sealed partial class World
             return;
         }
 
+        // Whoever minds a shop keeps the shop's hours, whatever their own are.
+        if (p.ShopDay == Day && p.Shop >= 0 && Hour is >= Habits.ShopOpens and < Habits.ShopOpens + Habits.Watch) { p.Up = true; p.Place = Place.Work; return; }
         if (Hour < p.Wakes || Hour >= p.Bed) { WrapUp(p); p.Place = Place.Home; return; }
         if (!p.Up)
         {
@@ -127,7 +131,6 @@ public sealed partial class World
         }
         if (!adult) { if (p.Sick || p.AgeYears(Day) < 4) p.Place = Place.Home; else Leisure(p, home); return; }
 
-        if (p.ShopDay == Day && p.Shop >= 0 && Hour >= p.Starts && Hour < p.Starts + Habits.Watch) { p.Place = Place.Work; return; }
         if (shops && GoesShopping(home)) { GoShopping(p, home); return; }
         if (p.Sick) { WrapUp(p); p.Place = Place.Home; return; }
         bool works = !p.OffToday && !p.Finished && Hour >= p.Starts;
@@ -228,16 +231,20 @@ public sealed partial class World
         {
             // Before some building the town shares: the chapel, the hall, a watchtower.
             var mark = TownPlan.Landmarks[_rng.Next(TownPlan.Landmarks.Length)];
-            if (TownPlan.Radius(mark.At) < TownPlan.WallRadius) return (Map.About(new(mark.At.X + (mark.Reach + 4) * Math.Cos(mark.Facing), mark.At.Y + (mark.Reach + 4) * Math.Sin(mark.Facing)), 5, _rng.Next(1 << 20)), mark.At);
+            if (TownPlan.InTown(mark.At)) return (Map.About(new(mark.At.X + (mark.Reach + 4) * Math.Cos(mark.Facing), mark.At.Y + (mark.Reach + 4) * Math.Sin(mark.Facing)), 5, _rng.Next(1 << 20)), mark.At);
         }
-        if (where < 0.85) { var knot = KnotAt(_rng.Next(Knots)); return (Map.About(knot, 2.6, _rng.Next(1 << 20)), knot); }
-        var gate = TownPlan.Gate(_rng.Next(TownPlan.Avenues));
-        return (Map.About(TownPlan.Polar(TownPlan.Radius(gate) - 45, Map.Bearing(gate)), 9, _rng.Next(1 << 20)), gate);
+        if (where < 0.85) { var knot = KnotAt(_rng.Next(Knots.Length)); return (Map.About(knot, 2.6, _rng.Next(1 << 20)), knot); }
+        var gate = TownPlan.Gates[_rng.Next(TownPlan.Gates.Length)];
+        return (Map.About(TownPlan.InsideWall(Map.Bearing(gate), 45), 9, _rng.Next(1 << 20)), gate);
     }
 
-    const int Knots = 90;
-    /// <summary>The middle of one of the knots of people that stand about the square.</summary>
-    static Point KnotAt(int n) => Map.Scatter(n, Map.Market, 5.4);
+    /// <summary>Where knots of people stand about the square: anywhere on it that is clear of its edge and of the stalls.</summary>
+    static readonly Point[] Knots = Enumerable.Range(0, 200).Select(n => Map.Scatter(n, Map.Market, 5.4))
+        .Where(p => TownPlan.OnSquare(p, -4) && TownPlan.Stalls.All(s => Map.Distance(s.At, p) > 4.5)).ToArray();
+    static Point KnotAt(int n) => Knots[n % Knots.Length];
+
+    /// <summary>The stall someone at the market is looking over this hour, or null while they stand and talk. Some like to talk more than others.</summary>
+    Stall? StallOf(Person p) => Own(p.Seed, Now, 30) < 0.75 - 0.5 * p.Nature.Sociable ? TownPlan.Stalls[(int)(Own(p.Seed, Now, 32) * TownPlan.Stalls.Length)] : null;
 
     /// <summary>The way someone faces when they stand still, as an angle on the map: toward those they stand with, or outward from the wall.</summary>
     public double FacingOf(Person p)
@@ -246,12 +253,12 @@ public sealed partial class World
         Point? to = p.Side != Side.Town ? Map.Camp : p.Place switch
         {
             Place.Out => p.Faces,
-            Place.Market => KnotAt(KnotToday(p)),
+            Place.Market => StallOf(p)?.At ?? KnotAt(KnotToday(p)),
             _ => null
         };
         return to is { } t && Map.Distance(at, t) > 0.1 ? Math.Atan2(t.Y - at.Y, t.X - at.X) : 2 * Math.PI * Own(p.Seed, Now, 29);
     }
-    int KnotToday(Person p) => (int)(Own(p.Seed, Now, 27) * Knots);
+    int KnotToday(Person p) => (int)(Own(p.Seed, Now, 27) * Knots.Length);
 
     // ---- wagons ----
 

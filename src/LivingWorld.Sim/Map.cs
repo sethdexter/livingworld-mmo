@@ -89,7 +89,7 @@ public sealed partial class World
         Job.Woodcutter => Map.About(Map.Scatter((p.Id / 90 + (Day + p.Id / 90 * 5) / 12 * 17) % 160, Map.Forest, 27), 14, p.Seed + Now / 4),
         Job.Miner => Map.About(Map.Scatter(p.Id % 9, Map.Mine, 17), 8, p.Seed + Now / 4),
         Job.Guard => Beat(p),
-        Job.Builder => p.BuildSite >= 0 ? Map.About(PlotOf(Houses[p.BuildSite]).At, 4, p.Id + Now / 2) : TownPlan.Polar(TownPlan.WallRadius - 10, 2 * Math.PI * Own(p.Id % 40, Day / 5, 23)),
+        Job.Builder => p.BuildSite >= 0 ? Map.About(PlotOf(Houses[p.BuildSite]).At, 4, p.Id + Now / 2) : TownPlan.InsideWall(2 * Math.PI * Own(p.Id % 40, Day / 5, 23), 10),
         Job.Innkeeper => TownPlan.Plots[p.Id % TownPlan.InnPlots].At,
         _ => HomeOf(p)          // bakers, smiths and healers work from home
     };
@@ -99,9 +99,9 @@ public sealed partial class World
     {
         int leg = (Now + p.Id % 2) / 2;
         double where = Own(p.Seed, leg, 24);
-        if (where < 0.3) return Map.About(KnotAt((int)(Own(p.Seed, leg, 25) * Knots)), 4, p.Seed + leg);
-        double bearing = Map.Bearing(TownPlan.Gate(p.Id % TownPlan.Avenues)) + (where < 0.55 ? 0 : (Own(p.Seed, leg, 26) - 0.5) * 1.2);
-        return Map.About(TownPlan.Polar(TownPlan.WallRadius - 9, bearing), 2.5, p.Seed + leg);
+        if (where < 0.3) return Map.About(KnotAt((int)(Own(p.Seed, leg, 25) * Knots.Length)), 4, p.Seed + leg);
+        double bearing = Map.Bearing(TownPlan.Gates[p.Id % TownPlan.Gates.Length]) + (where < 0.55 ? 0 : (Own(p.Seed, leg, 26) - 0.5) * 1.2);
+        return Map.About(TownPlan.InsideWall(bearing, 9), 2.5, p.Seed + leg);
     }
 
     Point Spot(Person p, Place place) => place switch
@@ -109,7 +109,7 @@ public sealed partial class World
         Place.Out => p.OutAt,
         Place.Visit => p.With >= 0 && People[p.With] is { Alive: true, Household: >= 0 } friend ? HomeOf(friend) : HomeOf(p),
         Place.Work => WorkplaceOf(p),
-        Place.Market => Map.About(KnotAt(KnotToday(p)), 2.6, p.Seed + Now),
+        Place.Market => StallOf(p) is { } stall ? Map.About(stall.Front, 1.9, p.Seed + Now) : Map.About(KnotAt(KnotToday(p)), 2.6, p.Seed + Now),
         Place.Inn => TownPlan.Plots[(int)(Own(p.Seed, Day, 28) * TownPlan.InnPlots)].At,
         Place.Jail => Map.About(new(20, -50), 5, p.Id),
         _ => HomeOf(p)
