@@ -9,6 +9,8 @@ rm -rf out/windows "out/Living World" out/pack out/LivingWorld-windows.zip out/p
 mkdir -p out/windows out/pack
 "$godot" --headless --path godot --export-release "Windows Desktop" "$here/out/windows/LivingWorld.exe" > out/export.log 2>&1
 test -s out/windows/LivingWorld.exe
+# The figures from before they had elbows and knees, kept to switch back to with a double click.
+printf '@echo off\r\nstart "" "%%~dp0LivingWorld.exe" -- --straight-limbs\r\n' > "out/windows/Straight limbs.cmd"
 cp -r out/windows "out/Living World"
 (cd out && zip -q -r LivingWorld-windows.zip "Living World")
 (cd out && split -b 20m -d LivingWorld-windows.zip pack/LivingWorld-windows.zip.part)

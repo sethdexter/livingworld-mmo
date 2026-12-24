@@ -1,13 +1,14 @@
 // The people and trolls. Each kind is one mesh drawn many times. Nobody has a skeleton: the body, the head, the
-// arms and the legs each turn about their own joint, and how far each has turned at every moment of every
-// movement is read from a small texture here, on the graphics card, so a crowd moves without anything being
-// worked out per limb. Figures.cs writes that texture from the art thread's poses.
+// arms and the legs each turn about their own joint, a forearm about its elbow and a shin about its knee, and
+// how far each has turned at every moment of every movement is read from a small texture here, on the graphics
+// card, so a crowd moves without anything being worked out per limb. Figures.cs writes that texture from the
+// art thread's poses.
 shader_type spatial;
 render_mode cull_disabled;
 
 uniform sampler2D atlas : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D clips : filter_linear, repeat_disable;       // a column for each joint, a block of rows for each movement
-uniform vec3 pivot[6];              // where the body, head, arms and legs turn, in the figure's own space
+uniform vec3 pivot[10];             // where the body, head, arms, legs, forearms and shins turn, in the figure's own space
 uniform float cloth_gain = 1.0;
 uniform float dye_all = 0.0;        // 1 for a body that takes its colour all over, as a troll's hide does
 uniform vec3 livery : source_color = vec3(0.52, 0.17, 0.15);       // the town's colour, worn by its guards
@@ -36,8 +37,11 @@ vec4 between(vec4 a, vec4 b, float part) {
 void vertex() {
 	// Each corner knows its part, and whether it belongs to something that is only sometimes carried.
 	float tag = UV2.x + 0.5;
-	float carried = floor(tag / 8.0);
-	int part = int(tag - carried * 8.0);
+	float carried = floor(tag / 16.0);
+	int part = int(tag - carried * 16.0);
+	// A forearm hangs from its arm and a shin from its leg, four places before it in the list.
+	bool hangs = part > 5;
+	int upper = hangs ? part - 4 : part;
 	// Per person: the colour of their clothes, the movement they are in and how far through it, what they
 	// hold, and a second movement that is fading out or in.
 	vec4 move = INSTANCE_CUSTOM;
@@ -45,21 +49,29 @@ void vertex() {
 	float second = floor(move.z + 0.5), steps = floor(second / 32.0), other = second - steps * 32.0;
 	float mixed = steps / 31.0;
 
-	float column = float(part) + 2.0;
+	float column = float(upper) + 2.0, below = float(part) + 2.0;
 	vec4 limb = pose(column, clip, move.y), body = pose(2.0, clip, move.y), whole = pose(0.0, clip, move.y);
+	vec4 bend = hangs ? pose(below, clip, move.y) : vec4(0.0, 0.0, 0.0, 1.0);
 	vec3 shift = pose(1.0, clip, move.y).xyz;
 	if (mixed > 0.0) {
 		limb = between(limb, pose(column, other, move.w), mixed);
+		if (hangs) bend = between(bend, pose(below, other, move.w), mixed);
 		body = between(body, pose(2.0, other, move.w), mixed);
 		whole = between(whole, pose(0.0, other, move.w), mixed);
 		shift = mix(shift, pose(1.0, other, move.w).xyz, mixed);
 	}
 
-	// The limb about its joint, then everything with the body, then the whole figure about the spot between its feet.
+	// The forearm or shin about its elbow or knee, the limb about its joint, then everything with the body, then
+	// the whole figure about the spot between its feet.
 	vec3 p = VERTEX, n = NORMAL;
-	if (part > 0) {
+	if (hangs) {
+		bend = normalize(bend);
+		p = pivot[part] + turned(bend, p - pivot[part]);
+		n = turned(bend, n);
+	}
+	if (upper > 0) {
 		limb = normalize(limb);
-		p = pivot[part] + turned(limb, p - pivot[part]);
+		p = pivot[upper] + turned(limb, p - pivot[upper]);
 		n = turned(limb, n);
 	}
 	body = normalize(body);

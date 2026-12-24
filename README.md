@@ -291,3 +291,10 @@ The sails of a windmill go round, and so will a water wheel (`Spins` in `Kit.cs`
 - A sale, or a troll felled, acts on the simulation as it stands, which is the end of the hour on screen. The next hour is worked out only in the last second and a half of the one being shown, so what the player does in an hour counts in the next. A troll felled in that last second and a half is counted from the hour after.
 - The Pause button stops the world and, in the middle of a fight, the player too. Otherwise the player can still walk about while time stands still, to look round.
 - One player and no server. What is built by hand and what the player carries are saved; the town starts again on day 1 each time.
+
+## Elbows and knees
+
+People and trolls near the camera are the art thread's third set of figures (`godot/figures_v3`): forearms hang from
+the arms and shins from the legs, and every movement bends them. The figure shader turns a forearm or shin about
+its elbow or knee first and then with the limb above it. The set before, with straight limbs, is still there:
+start the game with `-- --straight-limbs`, or double-click `Straight limbs.cmd` beside the game.

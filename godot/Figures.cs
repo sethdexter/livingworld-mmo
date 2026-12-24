@@ -18,7 +18,8 @@ public sealed record Figure(ArrayMesh Mesh, ShaderMaterial Material, int Triangl
 
 /// <summary>
 /// Every movement of one family of bodies, people or trolls, as the art thread drew them in animations.json:
-/// eight poses to a movement, each a turn of the body, the head, the arms and the legs about their joints. They
+/// eight poses to a movement, each a turn of the body, the head, the arms and the legs about their joints, and
+/// of the forearms and shins about elbows and knees. A body without elbows simply has nothing that follows those. They
 /// are laid out here in a small texture the figure shader reads: a column for each joint, a block of rows for
 /// each movement and a row for each moment in it, so that the graphics card can move a whole crowd.
 /// </summary>
@@ -27,8 +28,8 @@ public sealed class Moves
     /// <summary>Moments stored for each movement: the eight poses, and three more worked out between each pair. The figure shader has the same number.</summary>
     public const int Rows = 33;
     static readonly int Clips = Enum.GetValues<Clip>().Length;
-    /// <summary>The whole figure's turn and its shift, then the six parts in the shader's order.</summary>
-    const int Columns = 2 + 6;
+    /// <summary>The whole figure's turn and its shift, then the parts in the shader's order.</summary>
+    static readonly int Columns = 2 + Figures.Parts.Length;
     /// <summary>What each movement is called in the art's file. People are "hit" and trolls "stagger", which is the same thing.</summary>
     static readonly string[][] Called =
     {
@@ -67,7 +68,9 @@ public sealed class Moves
     public static Moves Of(string family)
     {
         if (Families.TryGetValue(family, out var known)) return known;
-        const string file = "res://figures_v2/animations.json";
+        // The newest file has the elbows and knees in it, and the same turns for everything above them as the one before.
+        string file = $"res://{Figures.Jointed}/animations.json";
+        if (!FileAccess.FileExists(file)) file = $"res://{Figures.Straight}/animations.json";
         if (!FileAccess.FileExists(file)) throw new InvalidOperationException($"The movements file {file} is missing.");
         using var all = JsonDocument.Parse(FileAccess.GetFileAsString(file));
         if (!all.RootElement.TryGetProperty("families", out var families) || !families.TryGetProperty(family, out var mine) || !mine.TryGetProperty("clips", out var clips))
@@ -167,18 +170,23 @@ public sealed class Moves
 }
 
 /// <summary>
-/// The people and trolls from the art files. Each has a body, a head, two arms and two legs and no skeleton. A
-/// figure is baked into one mesh facing +X in which every corner remembers which part it belongs to, and the
-/// figure shader turns the parts about their joints. There are two sets: res://figures_v2, round and dressed by
-/// trade, for those near the camera, and the first, plainer set in res://figures for the crowd far off.
+/// The people and trolls from the art files. Each has a body, a head, two arms and two legs and no skeleton; the
+/// newest set also has forearms and shins, which hang from the arms and legs. A figure is baked into one mesh
+/// facing +X in which every corner remembers which part it belongs to, and the figure shader turns the parts
+/// about their joints. There are three sets: res://figures_v3, round, dressed by trade and with elbows and
+/// knees, for those near the camera; res://figures_v2, the same with straight limbs, kept to switch back to; and
+/// the first, plainer set in res://figures for the crowd far off.
 /// </summary>
 public static class Figures
 {
-    /// <summary>The order the figure shader numbers the parts in.</summary>
-    public static readonly string[] Parts = { "body", "head", "arm_l", "arm_r", "leg_l", "leg_r" };
+    /// <summary>The order the figure shader numbers the parts in. A forearm or a shin is four places after the limb it hangs from.</summary>
+    public static readonly string[] Parts = { "body", "head", "arm_l", "arm_r", "leg_l", "leg_r", "forearm_l", "forearm_r", "shin_l", "shin_r" };
 
-    /// <summary>The round figures drawn near the camera, and the plain ones drawn far off.</summary>
-    public const string Near = "figures_v2", Far = "figures";
+    /// <summary>The round figures with elbows and knees, the same with straight limbs, and the plain ones drawn far off.</summary>
+    public const string Jointed = "figures_v3", Straight = "figures_v2", Far = "figures";
+
+    /// <summary>The set drawn near the camera. Starting the game with "-- --straight-limbs" switches back to the figures without elbows and knees.</summary>
+    public static string Near { get; set; } = Array.IndexOf(OS.GetCmdlineUserArgs(), "--straight-limbs") >= 0 ? Straight : Jointed;
 
     static Shader? _shader;
     static readonly Dictionary<string, Texture2D> Atlases = new();
@@ -251,7 +259,7 @@ public static class Figures
                     // A tool or a club belongs to the hand that holds it, and a load to the back that bears it.
                     int part = -1;
                     for (Node? n = node; n != null && part < 0; n = n.GetParent()) part = Array.IndexOf(Parts, n.Name.ToString());
-                    if (part < 0) throw new InvalidOperationException($"{file} has a part called {called}, which is neither a body, a head, an arm nor a leg.");
+                    if (part < 0) throw new InvalidOperationException($"{file} has a part called {called}, which hangs from no part of a body that is known here.");
                     var place = xf;
                     if (only != null)
                     {
@@ -284,7 +292,7 @@ public static class Figures
                             uv.Add(t[i]);
                             // The art marks cloth that takes the wearer's own colour in red (in white in the first set), and the town's livery in green.
                             bool marked = i < c.Length, livery = marked && c[i].G > 0.5f && c[i].B < 0.5f, cloth = marked && c[i].R > 0.5f && !livery;
-                            tags.Add(new Vector2(part + 8 * when, (cloth ? 1 : 0) + (livery ? 2 : 0)));
+                            tags.Add(new Vector2(part + 16 * when, (cloth ? 1 : 0) + (livery ? 2 : 0)));
                         }
                         var order = arrays[(int)Mesh.ArrayType.Index].VariantType == Variant.Type.Nil ? Array.Empty<int>() : arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
                         if (order.Length == 0)
