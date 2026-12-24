@@ -16,14 +16,14 @@ else Run(Arg(1, 120), Arg(2, 1), Arg(3, 10_000), Arg(4, 300));
 static void Run(int days, int seed, int people, int trolls)
 {
     var w = new World(new WorldOptions { Seed = (ulong)seed, People = people, Trolls = trolls });
-    Console.WriteLine("day  pop    hungry homeless | grain bread wood  ore   tool  cloth | median  treasury | trolls war food | held born died left came theft");
+    Console.WriteLine("day  pop    hungry homeless houses building | grain bread wood  ore   tool  cloth | median  treasury | trolls war food | held born died left came theft");
     var clock = Stopwatch.StartNew();
     for (int d = 0; d < days; d++)
     {
         w.RunDays(1);
         var t = w.History[^1];
         if (d % 10 == 9 || d == 0)
-            Console.WriteLine($"{t.Day,4} {t.Population,6} {t.Hungry,6} {t.Homeless,6}   | {string.Join(" ", t.Prices.Select(x => $"{x,5:0.0}"))} | {t.MedianCoins,6} {t.Treasury,9} | {t.Trolls,5} {t.Warriors,4} {t.CampFoodDays,4:0} | {t.BridgesHeld,3} {t.Births,4} {t.Deaths,4} {t.Left,4} {t.Arrived,4} {t.Thefts,4}");
+            Console.WriteLine($"{t.Day,4} {t.Population,6} {t.Hungry,6} {t.Homeless,6} {t.HousesFinished,6} {t.HousesBeingBuilt,5}   | {string.Join(" ", t.Prices.Select(x => $"{x,5:0.0}"))} | {t.MedianCoins,6} {t.Treasury,9} | {t.Trolls,5} {t.Warriors,4} {t.CampFoodDays,4:0} | {t.BridgesHeld,3} {t.Births,4} {t.Deaths,4} {t.Left,4} {t.Arrived,4} {t.Thefts,4}");
     }
     clock.Stop();
     Console.WriteLine();

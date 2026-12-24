@@ -1,0 +1,258 @@
+using Godot;
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
+namespace LivingWorld.View;
+
+public enum KitStage { Floor, Frame, Walls, Roof }
+
+/// <summary>One piece of a building: which piece, where it stands, how far it is turned, and when it goes up.</summary>
+public readonly record struct Placed(int Piece, Vector3 At, float Turn, KitStage Stage, int Storey);
+
+public sealed class KitPiece
+{
+    public string Name = "";
+    public ArrayMesh Mesh = null!;
+    public int Triangles;
+    /// <summary>True for a thing that stands on its own rather than a piece of a building.</summary>
+    public bool Prop;
+    internal Kit.Shape Shape = null!;
+}
+
+/// <summary>A whole building as a list of pieces in the order they are built.</summary>
+public sealed class KitPlan
+{
+    public string Name = "";
+    public int HalfX, HalfZ, Storeys, Triangles;
+    public float RoofY, Top;
+    public Placed[] Pieces = Array.Empty<Placed>();
+    /// <summary>How high the walls stand once the first so many pieces are up. For showing a half-built house from far away.</summary>
+    public float[] HeightBuilt = Array.Empty<float>();
+    /// <summary>Every piece in one mesh, and a stand-in of a few dozen triangles for far away.</summary>
+    public ArrayMesh Whole = null!, Far = null!;
+    /// <summary>The building's size as the kit shader reads it.</summary>
+    public float Size => HalfX + 32 * Storeys;
+}
+
+/// <summary>
+/// The modular building kit: walls, floors, posts, beams, doors, stairs and roof slopes on a grid of 2 m cells and
+/// 3 m storeys, and plans that say which pieces make a cottage, a house or an inn. Pieces and plans come from the
+/// art files in res://kit, so a new piece or plan there needs no change here.
+/// </summary>
+public sealed class Kit
+{
+    public const float Cell = 2, Storey = 3;
+    /// <summary>No piece stands further than this from the middle of its building.</summary>
+    public const float Reach = 12;
+    /// <summary>Marks a building as finished for the kit shader: nothing is cut off above this height.</summary>
+    public const float AllBuilt = 1000;
+
+    public readonly List<KitPiece> Pieces = new();
+    public readonly Dictionary<string, KitPlan> Plans = new();
+    readonly Dictionary<string, int> _pieceIds = new();
+    /// <summary>Things that stand on their own, such as a market stall or a barrel.</summary>
+    public readonly Dictionary<string, KitPiece> Props = new();
+    readonly Dictionary<string, ShaderMaterial> _near = new(), _far = new();
+    readonly List<string> _glass = new();
+
+    /// <summary>Loose triangles sorted by what they are made of.</summary>
+    internal sealed class Shape
+    {
+        public sealed class Part { public readonly List<Vector3> V = new(), N = new(); public readonly List<Vector2> Uv = new(); public readonly List<int> I = new(); }
+        public readonly SortedDictionary<string, Part> Parts = new(StringComparer.Ordinal);
+        public int Triangles;
+
+        /// <summary>Reads a model the art thread made. Notes which of its materials show from both sides and which glow.</summary>
+        public static Shape Read(string file, HashSet<string> bothSides, HashSet<string> glowing)
+        {
+            var scene = GD.Load<PackedScene>("res://kit/" + file) ?? throw new InvalidOperationException($"The kit file {file} is missing.");
+            var root = scene.Instantiate();
+            var shape = new Shape();
+            try
+            {
+                var mesh = Find(root)?.Mesh ?? throw new InvalidOperationException($"The kit file {file} has no mesh in it.");
+                for (int s = 0; s < mesh.GetSurfaceCount(); s++)
+                {
+                    var arrays = mesh.SurfaceGetArrays(s);
+                    var look = mesh.SurfaceGetMaterial(s);
+                    string made = look?.ResourceName ?? "";
+                    if (look is BaseMaterial3D basic)
+                    {
+                        if (basic.CullMode == BaseMaterial3D.CullModeEnum.Disabled) bothSides.Add(made);
+                        if (basic.EmissionEnabled) glowing.Add(made);
+                    }
+                    if (!shape.Parts.TryGetValue(made, out var part)) shape.Parts[made] = part = new Part();
+                    int first = part.V.Count;
+                    part.V.AddRange(arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array());
+                    part.N.AddRange(arrays[(int)Mesh.ArrayType.Normal].AsVector3Array());
+                    part.Uv.AddRange(arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array());
+                    if (part.N.Count != part.V.Count || part.Uv.Count != part.V.Count) throw new InvalidOperationException($"The kit file {file} lacks normals or texture coordinates.");
+                    foreach (int i in arrays[(int)Mesh.ArrayType.Index].AsInt32Array()) part.I.Add(first + i);
+                }
+            }
+            finally { root.Free(); }
+            foreach (var part in shape.Parts.Values) shape.Triangles += part.I.Count / 3;
+            return shape;
+        }
+
+        static MeshInstance3D? Find(Node node)
+        {
+            if (node is MeshInstance3D found) return found;
+            foreach (var child in node.GetChildren()) if (Find(child) is { } below) return below;
+            return null;
+        }
+
+        public void Add(Shape other, Transform3D xf)
+        {
+            foreach (var (made, from) in other.Parts)
+            {
+                if (!Parts.TryGetValue(made, out var to)) Parts[made] = to = new Part();
+                int first = to.V.Count;
+                foreach (var v in from.V) to.V.Add(xf * v);
+                foreach (var n in from.N) to.N.Add(xf.Basis * n);
+                to.Uv.AddRange(from.Uv);
+                foreach (int i in from.I) to.I.Add(first + i);
+            }
+            Triangles += other.Triangles;
+        }
+
+        /// <param name="loose">True for a single piece, which the shader moves to its place in a building after culling has looked at it.</param>
+        public ArrayMesh Build(Dictionary<string, ShaderMaterial> materials, string file, bool loose = false)
+        {
+            var mesh = new ArrayMesh();
+            foreach (var (made, part) in Parts)
+            {
+                if (!materials.TryGetValue(made, out var material)) throw new InvalidOperationException($"{file} uses the material '{made}', which kit.json does not list.");
+                var arrays = new Godot.Collections.Array();
+                arrays.Resize((int)Mesh.ArrayType.Max);
+                arrays[(int)Mesh.ArrayType.Vertex] = part.V.ToArray();
+                arrays[(int)Mesh.ArrayType.Normal] = part.N.ToArray();
+                arrays[(int)Mesh.ArrayType.TexUV] = part.Uv.ToArray();
+                arrays[(int)Mesh.ArrayType.Index] = part.I.ToArray();
+                mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+                mesh.SurfaceSetMaterial(mesh.GetSurfaceCount() - 1, material);
+            }
+            // The shader bends buildings after this box is worked out, so leave room for the lean.
+            mesh.CustomAabb = loose ? new Aabb(new Vector3(-Reach, -1, -Reach), new Vector3(2 * Reach, Reach + 6, 2 * Reach)) : mesh.GetAabb().Grow(2.5f);
+            return mesh;
+        }
+    }
+
+    public int PieceId(string name) => _pieceIds.TryGetValue(name, out int id) ? id : throw new InvalidOperationException($"The kit has no piece called {name}.");
+
+    /// <summary>Sets how many homes show a light and how bright the glass is.</summary>
+    public void SetWindows(float share, float glow)
+    {
+        foreach (var set in new[] { _near, _far })
+            foreach (string name in _glass)
+            {
+                set[name].SetShaderParameter("lit_share", share);
+                set[name].SetShaderParameter("glow", glow);
+            }
+    }
+
+    public static Kit Load()
+    {
+        var kit = new Kit();
+        using var doc = JsonDocument.Parse(FileAccess.GetFileAsString("res://kit/kit.json"));
+        var top = doc.RootElement;
+
+        // Read every model first: the models say which materials are thin cloth or glass, and the materials are made to suit.
+        HashSet<string> bothSides = new(), glowing = new();
+        var pieceShapes = new List<(string Name, string File, Shape Shape, bool Prop)>();
+        foreach (var p in top.GetProperty("pieces").EnumerateObject())
+            pieceShapes.Add((p.Name, p.Value.GetProperty("file").GetString()!, Shape.Read(p.Value.GetProperty("file").GetString()!, bothSides, glowing), false));
+        if (top.TryGetProperty("props", out var props))
+            foreach (var p in props.EnumerateObject())
+                pieceShapes.Add((p.Name, p.Value.GetProperty("file").GetString()!, Shape.Read(p.Value.GetProperty("file").GetString()!, bothSides, glowing), true));
+        var farShapes = new Dictionary<string, (string File, Shape Shape)>();
+        foreach (var p in top.GetProperty("plans").EnumerateObject())
+        {
+            string far = p.Value.GetProperty("lod_file").GetString()!;
+            farShapes[p.Name] = (far, Shape.Read(far, bothSides, glowing));
+        }
+
+        var bends = GD.Load<Shader>("res://kit.gdshader");
+        var seenBothSides = new Shader { Code = bends.Code.Replace("render_mode cull_back;", "render_mode cull_disabled;") };
+        if (seenBothSides.Code == bends.Code) throw new InvalidOperationException("kit.gdshader no longer says which faces it leaves out.");
+        foreach (var m in top.GetProperty("materials").EnumerateObject())
+        {
+            var texture = GD.Load<Texture2D>("res://kit/" + m.Value.GetProperty("texture").GetString()) ?? throw new InvalidOperationException($"The kit texture for {m.Name} is missing.");
+            bool glass = glowing.Contains(m.Name);
+            if (glass) kit._glass.Add(m.Name);
+            foreach (var (set, shader) in new[] { (kit._near, bothSides.Contains(m.Name) ? seenBothSides : bends), (kit._far, seenBothSides) })
+            {
+                var material = new ShaderMaterial { Shader = shader };
+                material.SetShaderParameter("tex", texture);
+                material.SetShaderParameter("rough", m.Name is "slate" ? 0.72f : 0.92f);
+                material.SetShaderParameter("glass", glass ? 1f : 0f);
+                material.SetShaderParameter("wash", m.Name switch { "thatch" => new Color(0.8f, 0.78f, 0.72f), "timber" => new Color(0.9f, 0.89f, 0.86f), _ => new Color(1, 1, 1) });
+                set[m.Name] = material;
+            }
+        }
+
+        foreach (var (name, file, shape, prop) in pieceShapes)
+        {
+            var piece = new KitPiece { Name = name, Shape = shape, Mesh = shape.Build(kit._near, file, true), Triangles = shape.Triangles, Prop = prop };
+            if (prop) kit.Props[name] = piece;
+            else { kit._pieceIds[name] = kit.Pieces.Count; kit.Pieces.Add(piece); }
+        }
+
+        float rise = top.GetProperty("roof_rise").GetSingle();
+        foreach (var p in top.GetProperty("plans").EnumerateObject())
+        {
+            var plan = new KitPlan
+            {
+                Name = p.Name, HalfX = p.Value.GetProperty("half_x").GetInt32(), HalfZ = p.Value.GetProperty("half_z").GetInt32(),
+                Storeys = p.Value.GetProperty("storeys").GetArrayLength(), RoofY = p.Value.GetProperty("roof_y").GetSingle(),
+            };
+            plan.Top = plan.RoofY + plan.HalfZ / Cell * rise;
+            var pieces = new List<Placed>();
+            var whole = new Shape();
+            foreach (var q in p.Value.GetProperty("placements").EnumerateArray())
+            {
+                var placed = new Placed(kit.PieceId(q.GetProperty("piece").GetString()!),
+                    new Vector3(q.GetProperty("x").GetSingle(), q.GetProperty("y").GetSingle(), q.GetProperty("z").GetSingle()),
+                    Mathf.DegToRad(q.GetProperty("rot_y").GetSingle()),
+                    Enum.Parse<KitStage>(q.GetProperty("stage").GetString()!, true), q.GetProperty("storey").GetInt32());
+                pieces.Add(placed);
+                whole.Add(kit.Pieces[placed.Piece].Shape, new Transform3D(new Basis(Vector3.Up, placed.Turn), placed.At));
+            }
+            plan.Pieces = pieces.ToArray();
+            plan.HeightBuilt = Heights(plan);
+            plan.Triangles = whole.Triangles;
+            plan.Whole = whole.Build(kit._near, p.Name);
+            plan.Far = farShapes[p.Name].Shape.Build(kit._far, farShapes[p.Name].File);
+            kit.Plans[p.Name] = plan;
+        }
+        return kit;
+    }
+
+    /// <summary>
+    /// From far away a half-built house is its stand-in cut off at a height. Floors and frames add nothing you can see
+    /// from there, walls raise it storey by storey, and the roof closes it.
+    /// </summary>
+    static float[] Heights(KitPlan plan)
+    {
+        var heights = new float[plan.Pieces.Length + 1];
+        const float Rim = 0.4f;
+        for (int i = 0; i < plan.Pieces.Length; i++)
+        {
+            var piece = plan.Pieces[i];
+            int first = i, last = i;
+            while (first > 0 && Same(plan.Pieces[first - 1], piece)) first--;
+            while (last + 1 < plan.Pieces.Length && Same(plan.Pieces[last + 1], piece)) last++;
+            float done = (i - first + 1f) / (last - first + 1f);
+            heights[i + 1] = piece.Stage switch
+            {
+                KitStage.Roof => plan.RoofY + Rim + (plan.Top + 3 - plan.RoofY) * done,
+                KitStage.Walls => piece.Storey * Storey + Rim + (Storey - Rim) * done,
+                _ => piece.Storey * Storey + Rim,
+            };
+        }
+        heights[^1] = AllBuilt;
+        return heights;
+
+        static bool Same(Placed a, Placed b) => a.Stage == b.Stage && a.Storey == b.Storey;
+    }
+}

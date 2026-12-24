@@ -1,0 +1,81 @@
+// Buildings put together from the modular kit. Every piece is straight; this shader stands it in its place in the
+// building and then bends the whole building, so each house is crooked in its own way and its pieces still meet.
+// The same sums are in Wonk.cs, for anything that has to know where a bent wall really is.
+shader_type spatial;
+render_mode cull_back;
+
+uniform sampler2D tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float rough = 0.9;
+uniform float glass = 0.0;          // 1 for window panes, which glow when someone is home
+uniform float lit_share = 0.5;      // how many homes have a light on at this hour
+uniform float glow = 1.6;
+uniform vec3 wash : source_color = vec3(1.0);
+
+varying float height;
+varying float built;
+varying float lit;
+varying vec3 tint;
+
+uint mix_bits(uint x) {
+	x ^= x >> 16u; x *= 2146121005u; x ^= x >> 15u; x *= 2221713035u; x ^= x >> 16u;
+	return x;
+}
+
+float chance(uint seed, uint n) {
+	return float(mix_bits(seed * 16u + n) >> 8u) / 16777216.0;
+}
+
+vec3 wonk(vec3 p, uint seed, float half_x, float roof_y) {
+	float lean_x = (chance(seed, 0u) < 0.5 ? -1.0 : 1.0) * mix(0.03, 0.065, chance(seed, 1u));
+	float lean_z = (chance(seed, 2u) < 0.5 ? -1.0 : 1.0) * mix(0.02, 0.05, chance(seed, 3u));
+	float twist = mix(-0.02, 0.02, chance(seed, 4u));
+	float sag = mix(0.35, 0.6, chance(seed, 5u));
+	float flare = mix(0.13, 0.2, chance(seed, 6u));
+	vec3 phase = 6.28 * vec3(chance(seed, 7u), chance(seed, 8u), chance(seed, 9u));
+
+	float slim = 2.0 / max(half_x, 2.0);                                  // big buildings overhang no more than small ones
+	float swell = flare * smoothstep(0.0, 1.0, p.y - 2.5) * slim + 0.012 * p.y;
+	float x = p.x * (1.0 + swell), z = p.z * (1.0 + swell);
+	float a = twist * p.y * slim, c = cos(a), s = sin(a);
+	vec2 q = vec2(x * c + z * s, -x * s + z * c);
+	float k = p.y * (1.0 + 0.08 * p.y);                                   // the lean grows faster higher up
+	q.x += lean_x * k + 0.09 * sin(0.9 * p.y + phase.x) * min(p.y, 1.0);
+	q.y += lean_z * k + 0.09 * sin(1.1 * p.y + phase.y) * min(p.y, 1.0);
+	float y = p.y + 0.035 * p.y * sin(0.8 * p.x + 0.6 * p.z + phase.z);   // floors are not level
+	y -= sag * smoothstep(0.0, 1.0, (p.y - roof_y) / 1.2) * cos(PI * p.x / (2.0 * half_x + 1.6));     // the ridge sags in the middle
+	return vec3(q.x, y, q.y);
+}
+
+void vertex() {
+	// Per building: its seed, its size (half its width plus 32 for each storey), how high it is built, and when its windows light.
+	// Per piece: where it stands in the building and how far it is turned.
+	vec4 house = COLOR;
+	vec4 place = INSTANCE_CUSTOM;
+	float c = cos(place.w), s = sin(place.w);
+	vec3 p = vec3(VERTEX.x * c + VERTEX.z * s, VERTEX.y, -VERTEX.x * s + VERTEX.z * c) + place.xyz;
+	vec3 n = vec3(NORMAL.x * c + NORMAL.z * s, NORMAL.y, -NORMAL.x * s + NORMAL.z * c);
+
+	uint seed = uint(house.r + 0.5);
+	float half_x = mod(house.g, 32.0), roof_y = floor(house.g / 32.0) * 3.0;
+	vec3 along = normalize(abs(n.y) < 0.9 ? cross(n, vec3(0.0, 1.0, 0.0)) : cross(n, vec3(1.0, 0.0, 0.0)));
+	vec3 across = cross(n, along);
+	vec3 bent = wonk(p, seed, half_x, roof_y);
+	NORMAL = normalize(cross(wonk(p + along * 0.06, seed, half_x, roof_y) - bent, wonk(p + across * 0.06, seed, half_x, roof_y) - bent));
+	VERTEX = house.b < 0.0 ? vec3(0.0) : bent;        // a building drawn some other way just now folds away to nothing
+
+	height = p.y;
+	built = house.b;
+	lit = step(house.a, lit_share);
+	float shade = chance(seed, 10u), warmth = chance(seed, 11u);
+	tint = mix(vec3(0.8), vec3(1.08), shade) * mix(vec3(0.96, 1.0, 1.05), vec3(1.05, 1.0, 0.93), warmth);
+}
+
+void fragment() {
+	if (height > built) discard;        // a house still going up, seen from far off, shows only as high as it has got
+	vec3 c = texture(tex, UV).rgb;
+	float on = glass * lit;
+	ALBEDO = mix(c * tint * wash, c * vec3(0.16, 0.19, 0.25), glass) * (1.0 - 0.7 * on);
+	ROUGHNESS = mix(rough, 0.35, glass);
+	SPECULAR = mix(0.3, 0.6, glass);
+	EMISSION = c * glow * on;
+}

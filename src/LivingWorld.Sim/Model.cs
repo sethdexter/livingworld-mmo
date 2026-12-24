@@ -67,7 +67,9 @@ public sealed class Household
 
 public sealed class House
 {
-    public const int Finished = 4;  // foundation, frame, roof, fittings
+    public const int Finished = 4;  // four stages of work, from bare ground to a home
+    /// <summary>Builder-days of work in each stage.</summary>
+    public const double StageWork = 2.5;
     public int Id;
     public int Stage;
     public double Work;             // builder-days put into the current stage
@@ -109,7 +111,7 @@ public sealed record WorldEvent(int Day, int Hour, string Kind, string Text);
 
 public sealed class DayStats
 {
-    public int Day, Population, Hungry, Homeless, Trolls, Warriors, BridgesHeld, HousesFinished;
+    public int Day, Population, Hungry, Homeless, Trolls, Warriors, BridgesHeld, HousesFinished, HousesBeingBuilt;
     public int Births, Deaths, Starved, Killed, Arrived, Left, Thefts, Trades, Unmet;
     public double[] Prices = new double[6];
     public int[] Jobs = new int[13];

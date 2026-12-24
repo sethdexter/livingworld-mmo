@@ -74,7 +74,17 @@ public sealed partial class World
                 p.Income = 400;
             }
         }
-        for (int i = 0; i < Households.Count / 30; i++) { var e = new House { Id = Houses.Count, Stage = House.Finished }; Houses.Add(e); _freeHouses.Add(e.Id); }
+        // The town is still going up. Some households camp in the tent field while builders work on their houses,
+        // and there are no empty houses to spare, so newcomers and newlyweds have to build too.
+        for (int i = 0; i < Households.Count / HomesUnderWay; i++)
+        {
+            var h = Households[_rng.Next(Households.Count)];
+            if (h.House < 0) continue;
+            var site = Houses[h.House];
+            site.Stage = _rng.Next(House.Finished); site.Work = _rng.Unit() * House.StageWork * 0.9;
+            h.House = -1;
+            _sites.Add(site);
+        }
     }
 
     void MoveIn(Household h, House house)
@@ -214,7 +224,7 @@ public sealed partial class World
 
     // ---- building ----
 
-    const int BuilderFee = 550;
+    const int BuilderFee = 550, HomesUnderWay = 60;
     /// <summary>A builder takes the next plot whose owner can pay, or works on the town wall for wages.</summary>
     void Build(Person p, double effort)
     {
@@ -229,7 +239,7 @@ public sealed partial class World
             owner.Coins -= BuilderFee; PayWithTax(p, BuilderFee);
             site.Work += effort;
             Note(p, $"works on {People[owner.Members[0]].Name}'s house, stage {site.Stage + 1} of 4");
-            if (site.Work < 2.5) return;
+            if (site.Work < House.StageWork) return;
             site.Work = 0;
             if (++site.Stage == House.Finished) Finish(site);
             return;

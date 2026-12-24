@@ -16,3 +16,16 @@ project/assembly_name="LivingWorldView"
 
 [rendering]
 anti_aliasing/quality/msaa_3d=2
+
+[importer_defaults]
+
+scene={
+"animation/import": false,
+"meshes/create_shadow_meshes": false,
+"meshes/ensure_tangents": false,
+"meshes/force_disable_compression": true,
+"meshes/generate_lods": false
+}
+texture={
+"mipmaps/generate": true
+}

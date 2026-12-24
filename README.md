@@ -20,6 +20,12 @@ Unzip `LivingWorld-windows.zip` and run `LivingWorld.exe` in the `Living World` 
 
 Nobody has a name over their head. You tell people apart by size, shape, clothes and what they are doing.
 
+## Buildings
+
+Every house, shop and inn is put together from the art kit in `godot/kit`: walls, floors, posts, beams, doors, stairs and roof slopes on a grid of 2 m cells and 3 m storeys. `kit.json` lists the pieces and the plans (cottage, small house, long house, brick house, shop, inn) as lists of pieces in the order they are built. The pieces are straight. A shader bends each building as a whole from its own seed, so no two lean the same way and the pieces still meet. Close to the camera a house is all of its pieces. Further off than 260 m it is a stand-in of a few dozen triangles with the same outline. A house being built shows the pieces the builders have put up so far.
+
+To take a newer kit from the art folder, run `tools/sync_kit.sh <path to assets/v1/kit>` and then open the project in Godot once, or run `godot --headless --path godot --import`.
+
 ## Run it from the code
 
 You need [Godot 4.7.2 .NET](https://godotengine.org/download) and the [.NET 10 SDK](https://dotnet.microsoft.com/download). Open the `godot` folder in Godot and press F5, or from a terminal:
@@ -29,7 +35,7 @@ You need [Godot 4.7.2 .NET](https://godotengine.org/download) and the [.NET 10 S
     godot --path .
     godot --path . -- --seed 2            another world; the same seed always gives the same world
     godot --path . -- --selftest          presses every control, reports, and exits with 0 if all is well
-    godot --path . -- --shots shots       saves 14 screenshots of set moments into a folder
+    godot --path . -- --shots shots       saves 22 screenshots of set moments into a folder (add --only town or --only world for half of them)
 
 The simulation alone, with no graphics, from this folder:
 
@@ -53,16 +59,27 @@ A year is 120 days: four seasons of 30.
 | `src/LivingWorld.Sim/Map.cs` | Where everyone is, in metres, at any moment |
 | `src/LivingWorld.Sim/Frames.cs` | Turns each simulated hour into paths a view can play back smoothly |
 | `godot/Main.cs` | Runs the simulation an hour ahead on another thread and plays it back; keys and mouse; the self-test |
-| `godot/Scenery.cs` | The wall, bridges, market, mine, camp, houses and trees, all built in code |
+| `src/LivingWorld.Sim/Wonk.cs` | The rule that makes a building crooked, shared with the kit shader |
+| `godot/Kit.cs` | Reads the building kit: pieces, plans, materials |
+| `godot/Houses.cs` | The town's houses from the kit: full pieces near the camera, stand-ins far away, building sites piece by piece |
+| `godot/kit.gdshader` | Stands each piece in its place and bends the whole building |
+| `godot/Scenery.cs` | The wall, bridges, market, mine, camp and trees, built in code |
 | `godot/Crowd.cs` | Every person and troll in sight, drawn in a few batches each frame |
 | `godot/Rig.cs` | Camera, sun and moon, rain and fog |
 | `godot/Hud.cs` | The panels round the edge of the screen |
 | `godot/ground.gdshader` | The whole land painted from position: moor, forest, fields, streets, roads, river |
 
+## Choices that are easy to change
+
+- Buildings are drawn at their true size, so a door is 2 m high. House plots were narrowed from 15 m to 9 m to suit (`PlotWidth`, `StreetGap` and `HouseSetback` in `TownPlan.cs`). The wall still stands 780 m out, which leaves common land between the last street and the stones.
+- Which plan stands on which plot is `PlanOf` in `Houses.cs`: shops and tall houses near the market, cottages toward the edge.
+- The town starts with about one household in sixty still building its house and with no empty houses, so there is always building to watch (`HomesUnderWay` in `Town.cs`).
+- Houses are drawn in full within 260 m of the camera and up to 3.2 million triangles (`DetailDistance` and `TriangleBudget` in `Houses.cs`).
+
 ## Known simplifications
 
 - The land is flat. People keep to streets, gates, roads and bridges, but nothing steers round anything else.
-- Buildings are whole shapes made in code. They are not yet put together from walls, doors and stairs.
+- The wall, bridges, market stalls, mine and troll camp are still whole shapes made in code. Only houses, shops and inns come from the kit so far.
 - The town grows its own food but needs timber from the north woods and ore from the eastern hills, so a held bridge stops that trade.
 - The outside world is one purse of coins that carters trade with.
 - Fights are settled as groups when a warband arrives, then acted out.

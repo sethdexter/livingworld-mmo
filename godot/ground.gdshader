@@ -5,6 +5,7 @@ render_mode cull_disabled;
 
 uniform float town_radius = 700.0;
 uniform float wall_radius = 780.0;
+uniform vec2 streets = vec2(92.0, 40.0);     // the first ring street, and how far apart the rings are
 uniform float season = 0.0;
 uniform vec4 roads[16];
 uniform float road_width[16];
@@ -71,14 +72,14 @@ void fragment() {
 
 	// The town: mud streets, trodden earth round the houses, and kitchen gardens behind them.
 	float town = 1.0 - smoothstep(town_radius + 12.0, town_radius + 55.0, r);
-	float ring = abs(mod(r - 92.0 + 25.0, 50.0) - 25.0);
+	float ring = abs(mod(r - streets.x + streets.y * 0.5, streets.y) - streets.y * 0.5);
 	vec3 garden = mix(vec3(0.19, 0.25, 0.14), vec3(0.25, 0.21, 0.15), step(0.55, noise(p * 0.11)) * 0.8) * (0.85 + 0.3 * tuft);
 	vec3 earth = vec3(0.27, 0.23, 0.18) * (0.9 + 0.2 * tuft);
-	vec3 ground = mix(earth, garden, smoothstep(15.5, 18.5, ring) * step(88.0, r));
+	vec3 ground = mix(earth, garden, smoothstep(12.5, 14.5, ring) * step(streets.x - 4.0, r));
 	col = mix(col, ground, town);
 
 	float road = 0.0;
-	road = max(road, (1.0 - smoothstep(3.2, 5.4, ring + n3 * 0.8)) * step(80.0, r) * (1.0 - smoothstep(town_radius + 10.0, town_radius + 26.0, r)));
+	road = max(road, (1.0 - smoothstep(3.2, 5.4, ring + n3 * 0.8)) * step(streets.x - 12.0, r) * (1.0 - smoothstep(town_radius + 10.0, town_radius + 26.0, r)));
 	float gap = 6.2831853 / 12.0, ang = atan(p.y, p.x);
 	float off = abs(ang - round(ang / gap) * gap) * r;
 	road = max(road, (1.0 - smoothstep(5.2, 7.6, off + n3 * 0.8)) * step(r, wall_radius + 30.0));

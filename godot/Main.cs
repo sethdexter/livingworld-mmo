@@ -30,6 +30,7 @@ public partial class Main : Node3D
 
     Rig _rig = null!;
     Scenery _scenery = null!;
+    Houses _houses = null!;
     Crowd _crowd = null!;
     Hud _hud = null!;
     readonly List<WorldEvent> _news = new();
@@ -38,7 +39,7 @@ public partial class Main : Node3D
     public override void _Ready()
     {
         var args = OS.GetCmdlineUserArgs();
-        string? shots = null;
+        string? shots = null, only = null;
         bool selftest = false;
         var options = new WorldOptions();
         for (int i = 0; i < args.Length; i++)
@@ -46,6 +47,7 @@ public partial class Main : Node3D
             if (args[i] == "--selftest") selftest = true;
             if (i + 1 >= args.Length) break;
             if (args[i] == "--shots") shots = args[i + 1];
+            if (args[i] == "--only") only = args[i + 1];
             if (args[i] == "--seed") options.Seed = ulong.Parse(args[i + 1]);
             if (args[i] == "--people") options.People = int.Parse(args[i + 1]);
             if (args[i] == "--trolls") options.Trolls = int.Parse(args[i + 1]);
@@ -54,6 +56,7 @@ public partial class Main : Node3D
 
         AddChild(_rig = new Rig { Name = "Rig" });
         AddChild(_scenery = new Scenery { Name = "Scenery" });
+        AddChild(_houses = new Houses { Name = "Houses" });
         AddChild(_crowd = new Crowd { Name = "Crowd" });
         AddChild(_hud = new Hud { Name = "Hud" });
         _hud.Command = Do;
@@ -63,7 +66,7 @@ public partial class Main : Node3D
         _maker.Skip(6);     // open at first light
         Take(_maker.Next());
         _hud.SetButtons(_speed, _paused, _rig.Tactical);
-        if (shots != null) { _shots = true; RunShots(shots); }
+        if (shots != null) { _shots = true; RunShots(shots, only); }
         else Queue();
         if (selftest) SelfTest();
     }
@@ -90,6 +93,7 @@ public partial class Main : Node3D
         if (f.DiaryOf == _follow) foreach (var line in f.Diary) _diary.Add($"{f.Hour:00}:00  {line}");
         if (_diary.Count > 8) _diary.RemoveRange(0, _diary.Count - 8);
         _scenery.UpdateHouses(f);
+        _houses.Take(f);
         _scenery.SetSeason(f.Season);
         _hud.SetNews(_news);
         ShowPerson();
@@ -155,7 +159,9 @@ public partial class Main : Node3D
         if (_follow >= 0 && _crowd.FollowAt is { } at) _rig.Goal = new Vector3(at.X, 0, at.Z);
         float hour = _frame.Hour + (float)_hourPart;
         _rig.SetTime(hour);
-        _scenery.SetTime(hour % 24, _rig.Day);
+        _scenery.SetTime(_rig.Day);
+        _houses.SetTime(hour % 24, _rig.Day);
+        _houses.Look(_rig.Cam);
         _hud.SetClock(_frame, _hourPart);
     }
 
@@ -278,6 +284,16 @@ public partial class Main : Node3D
         void Check(bool ok, string what) { if (!ok) problems.Add(what); GD.Print($"selftest {(ok ? "ok  " : "FAIL")} {what}"); }
         try
         {
+            _rig.Jump(V(new Point(150, 60)), 110, 0.4f, false);
+            await Wait(1);
+            Check(_houses.NearCount > 5, $"houses near the camera are drawn in full: {_houses.NearCount} of them, {_houses.NearTriangles / 1000}k triangles");
+            int drawn = _framesDrawn; double since = _time;
+            await Wait(3);
+            GD.Print($"selftest      {(_framesDrawn - drawn) / Math.Max(0.001, _time - since):0} frames a second over a street of full houses");
+            _rig.Jump(V(Map.Market), 900, 0.5f, false);
+            await Wait(1);
+            Check(_houses.NearCount == 0, "houses far from the camera are drawn as stand-ins");
+            _rig.Jump(V(Map.Market), 190, 0.5f, false);
             Do("speed3");
             await Wait(10);
             Check(_hoursPlayed >= 2, $"time runs: {_hoursPlayed} hours played in 10 s at the fastest pace");
@@ -306,7 +322,8 @@ public partial class Main : Node3D
 
     // ---- screenshots for checking the look ----
 
-    async void RunShots(string dir)
+    /// <param name="only">A group of shots to take on its own, such as "town", or null for all of them.</param>
+    async void RunShots(string dir, string? only)
     {
         int failed = 0;
         try
@@ -321,43 +338,66 @@ public partial class Main : Node3D
                 await ToSignal(RenderingServer.Singleton, RenderingServerInstance.SignalName.FramePostDraw);
                 var saved = GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png");
                 if (saved != Error.Ok) { failed++; GD.PrintErr($"shot {name} could not be saved: {saved}"); }
-                GD.Print($"shot {name}: day {_frame.Day + 1} {_frame.Hour:00}h, {_crowd.SeenIds.Count} people in sight");
+                GD.Print($"shot {name}: day {_frame.Day + 1} {_frame.Hour:00}h, {_crowd.SeenIds.Count} people in sight, {_houses.NearCount} houses drawn in full ({_houses.NearTriangles / 1000}k triangles), {_houses.BeingBuilt} being built");
             }
+            Vector3 Home(int house) => V(TownPlan.Plots[(house + TownPlan.InnPlots) % TownPlan.Plots.Length].At);
 
-            Jump(w => w.Day == 2 && w.Hour == 10);
-            _rig.Jump(V(Map.Market), 150, 0.6f, false); await Snap("01-market-morning", 0.7);
-            _rig.Jump(V(new Point(10, 30)), 62, -0.5f, false); await Snap("02-market-close", 0.7);
-            Jump(w => w.Hour == 12);
-            _rig.Jump(V(new Point(300, 250)), 4300, 0, true); await Snap("03-tactical-midday", 0.5);
-            _rig.Jump(V(Map.Farms), 620, 0.3f, false); await Snap("04-farms", 0.5);
-            _rig.Jump(V(Map.Forest), 420, -0.4f, false); await Snap("05-forest", 0.5);
-            Jump(w => w.Hour == 17);
-            _rig.Jump(V(Map.Market), 1500, 0, false); await Snap("06-town-evening", 0.6);
-            Jump(w => w.Hour == 20);
-            _rig.Jump(V(new Point(150, 170)), 300, 0.8f, false); await Snap("07-streets-night", 0.4);
-            _rig.Jump(V(Map.Camp), 560, 0.4f, false); await Snap("08-troll-camp-night", 0.4);
-
-            Jump(w => w.Hour == 13 && (w.Held(Site.NorthBridge) || w.Held(Site.EastBridge)), 24 * 200);
-            _rig.Jump(V(world.Held(Site.NorthBridge) ? Map.NorthBridge : Map.EastBridge), 190, 0.5f, false); await Snap("09-bridge-held", 0.5);
-
-            Jump(w => w.Bands.Any(b => b.Goal == BandGoal.Siege && b.State == BandState.Marching && b.HoursLeft == 3));
-            if (_frame.Bands.Any(b => b.Goal == BandGoal.Siege))
+            if (only is null or "world")
             {
-                var band = _frame.Bands.First(b => b.Goal == BandGoal.Siege);
-                _rig.Jump(V(Map.Between(band.From, band.To, 0.5)), 230, -0.5f, false); await Snap("10-warband-marching", 0.5);
-                for (int i = 0; i < 8 && !_frame.Battles.Any(b => b.Site == Site.Town); i++) Take(_maker.Next());
-                _rig.Jump(V(new Point(Map.EastGate.X + 6, 0)), 175, -0.7f, false); await Snap("11-siege-at-the-east-gate", 0.62);
-                _rig.Jump(V(new Point(Map.EastGate.X - 60, 0)), 620, 0, true); await Snap("12-siege-tactical", 0.62);
-                await Snap("13-siege-aftermath", 0.97);
+                Jump(w => w.Day == 2 && w.Hour == 10);
+                _rig.Jump(V(Map.Market), 150, 0.6f, false); await Snap("01-market-morning", 0.7);
+                _rig.Jump(V(new Point(10, 30)), 62, -0.5f, false); await Snap("02-market-close", 0.7);
+                Jump(w => w.Hour == 12);
+                _rig.Jump(V(new Point(300, 250)), 4300, 0, true); await Snap("03-tactical-midday", 0.5);
+                _rig.Jump(V(Map.Farms), 620, 0.3f, false); await Snap("04-farms", 0.5);
+                _rig.Jump(V(Map.Forest), 420, -0.4f, false); await Snap("05-forest", 0.5);
+                Jump(w => w.Hour == 17);
+                _rig.Jump(V(Map.Market), 1500, 0, false); await Snap("06-town-evening", 0.6);
+                Jump(w => w.Hour == 20);
+                _rig.Jump(V(new Point(150, 170)), 300, 0.8f, false); await Snap("07-streets-night", 0.4);
+                _rig.Jump(V(Map.Camp), 560, 0.4f, false); await Snap("08-troll-camp-night", 0.4);
+
+                Jump(w => w.Hour == 13 && (w.Held(Site.NorthBridge) || w.Held(Site.EastBridge)), 24 * 200);
+                _rig.Jump(V(world.Held(Site.NorthBridge) ? Map.NorthBridge : Map.EastBridge), 190, 0.5f, false); await Snap("09-bridge-held", 0.5);
+
+                Jump(w => w.Bands.Any(b => b.Goal == BandGoal.Siege && b.State == BandState.Marching && b.HoursLeft == 3));
+                if (_frame.Bands.Any(b => b.Goal == BandGoal.Siege))
+                {
+                    var band = _frame.Bands.First(b => b.Goal == BandGoal.Siege);
+                    _rig.Jump(V(Map.Between(band.From, band.To, 0.5)), 230, -0.5f, false); await Snap("10-warband-marching", 0.5);
+                    for (int i = 0; i < 8 && !_frame.Battles.Any(b => b.Site == Site.Town); i++) Take(_maker.Next());
+                    _rig.Jump(V(new Point(Map.EastGate.X + 6, 0)), 175, -0.7f, false); await Snap("11-siege-at-the-east-gate", 0.62);
+                    _rig.Jump(V(new Point(Map.EastGate.X - 60, 0)), 620, 0, true); await Snap("12-siege-tactical", 0.62);
+                    await Snap("13-siege-aftermath", 0.97);
+                }
+
+                Jump(w => w.Hour == 7);
+                for (int i = 0; i < _frame.Count; i++)
+                    if (_frame.Walkers[i].Job == Job.Farmer && _frame.Walkers[i].Look == Look.Commoner) { Follow(_frame.Walkers[i].Id); break; }
+                for (int i = 0; i < 6; i++) Take(_maker.Next());
+                _crowd.Draw(_frame, 0.5, 0, 1, _follow);
+                if (_crowd.FollowAt is { } at) _rig.Jump(new Vector3(at.X, 0, at.Z), 75, 0.4f, false);
+                await Snap("14-following-a-farmer", 0.5);
+            }
+            if (only is null or "town")
+            {
+                Jump(w => w.Hour == 10);
+                _rig.Jump(V(new Point(150, 60)), 70, 0.4f, false); await Snap("15-street-morning", 0.6);
+                _rig.Jump(Home(12) + new Vector3(0, 2, 0), 26, 2.2f, false); await Snap("16-doorstep", 0.6);
+                _rig.Jump(V(new Point(70, -70)), 120, -0.9f, false); await Snap("17-inns-round-the-market", 0.6);
+                _rig.Jump(Home(1900), 85, 1.1f, false); await Snap("18-cottages-at-the-edge", 0.6);
+                Jump(w => w.Hour == 19);
+                _rig.Jump(V(new Point(-120, 110)), 95, -0.3f, false); await Snap("19-street-at-dusk", 0.3);
+                Jump(w => w.Hour == 13 && w.Houses.Any(h => h.Stage is > 0 and < House.Finished), 24 * 120);
+                int site = world.Houses.FindIndex(h => h.Stage is > 0 and < House.Finished);
+                if (site >= 0)
+                {
+                    _rig.Jump(Home(site), 40, 0.7f, false); await Snap("20-building-site", 0.5);
+                    _rig.Jump(Home(site), 300, 0.7f, false); await Snap("21-building-site-from-afar", 0.5);
+                }
+                _rig.Jump(V(new Point(150, 60)), 225, 0.4f, false); await Snap("22-where-stand-ins-take-over", 0.5);
             }
 
-            Jump(w => w.Hour == 7);
-            for (int i = 0; i < _frame.Count; i++)
-                if (_frame.Walkers[i].Job == Job.Farmer && _frame.Walkers[i].Look == Look.Commoner) { Follow(_frame.Walkers[i].Id); break; }
-            for (int i = 0; i < 6; i++) Take(_maker.Next());
-            _crowd.Draw(_frame, 0.5, 0, 1, _follow);
-            if (_crowd.FollowAt is { } at) _rig.Jump(new Vector3(at.X, 0, at.Z), 75, 0.4f, false);
-            await Snap("14-following-a-farmer", 0.5);
         }
         catch (Exception e) { failed++; GD.PrintErr(e.ToString()); }
         GetTree().Quit(failed == 0 ? 0 : 1);

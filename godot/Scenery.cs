@@ -9,11 +9,7 @@ namespace LivingWorld.View;
 public partial class Scenery : Node3D
 {
     Shader _solidShader = null!;
-    ShaderMaterial _ground = null!, _windowMat = null!, _warmMat = null!, _tealMat = null!;
-    readonly MultiMesh _houses = NewMm(), _cottages = NewMm(), _frames = NewMm(), _foundations = NewMm(), _windows = NewMm(), _cottageWindows = NewMm();
-    byte[] _stages = Array.Empty<byte>();
-    bool[] _lived = Array.Empty<bool>();
-    int _litHouses, _litCottages;
+    ShaderMaterial _ground = null!, _warmMat = null!, _tealMat = null!;
     readonly List<(OmniLight3D Light, float Energy)> _lamps = new();
 
     static readonly Point MarshCentre = new(700, -1500), TentField = new(-330, -880);
@@ -86,7 +82,6 @@ public partial class Scenery : Node3D
             Lamp(new Point(Map.EastBridge.X + end, Map.EastBridge.Y), 4, 34, 1.6f);
         }
 
-        BuildHouseMeshes();
         Plant();
     }
 
@@ -113,6 +108,7 @@ public partial class Scenery : Node3D
         _ground.SetShaderParameter("road_width", widths);
         _ground.SetShaderParameter("road_count", roads.Length);
         _ground.SetShaderParameter("wall_radius", (float)TownPlan.WallRadius);
+        _ground.SetShaderParameter("streets", new Vector2((float)TownPlan.FirstStreet, (float)TownPlan.StreetGap));
         _ground.SetShaderParameter("farms", new Vector3((float)Map.Farms.X, (float)Map.Farms.Y, FarmRadius));
         _ground.SetShaderParameter("marsh", new Vector3((float)MarshCentre.X, (float)MarshCentre.Y, MarshRadius));
         _ground.SetShaderParameter("river", new Vector2((float)Map.RiverEast, (float)Map.RiverNorth));
@@ -221,7 +217,7 @@ public partial class Scenery : Node3D
         for (int avenue = 0; avenue < TownPlan.Avenues; avenue++)
             for (int k = 0; k < 7; k++)
             {
-                double a = Math.Tau * avenue / TownPlan.Avenues, r = 117 + k * 100, side = k % 2 == 0 ? 7.5 : -7.5;
+                double a = Math.Tau * avenue / TownPlan.Avenues, r = TownPlan.FirstStreet + TownPlan.StreetGap * (2 * k + 0.5), side = k % 2 == 0 ? 7.5 : -7.5;
                 var at = new Point(r * Math.Cos(a) - side * Math.Sin(a), r * Math.Sin(a) + side * Math.Cos(a));
                 b.Xf = warm.Xf = At(at, (float)a + (side > 0 ? -Mathf.Pi / 2 : Mathf.Pi / 2));
                 b.Box(Vector3.Zero, new Vector3(0.22f, 3.4f, 0.22f), Pal.Timber);
@@ -342,162 +338,22 @@ public partial class Scenery : Node3D
         b.Xf = Transform3D.Identity;
     }
 
-    // ---- houses, which change as the town builds and burns ----
+    // ---- the edge of the built-up town, which moves as houses are added ----
 
-    Transform3D HouseXf(Plot plot, int id, float grow = 1)
-    {
-        uint h = Pal.Hash((uint)id + 77);
-        float width = (0.85f + 0.3f * Pal.Unit(h)) * grow, height = (0.85f + 0.45f * Pal.Unit(h >> 8)) * grow, depth = (0.9f + 0.2f * Pal.Unit(h >> 16)) * grow;
-        var turn = new Basis(Vector3.Up, (float)plot.Facing);
-        return new Transform3D(new Basis(turn.X * depth, turn.Y * height, turn.Z * width), Main.V(plot.At));
-    }
+    int _houseCount = -1;
 
-    /// <summary>Two-storey town houses with slate roofs stand near the market. Thatched cottages take over toward the wall.</summary>
-    static Mesh HouseMesh(bool cottage)
-    {
-        var b = new MeshBuilder();
-        if (cottage)
-        {
-            b.Box(Vector3.Zero, new Vector3(6.6f, 2.5f, 8.8f), Pal.Plaster.Mul(0.92f));
-            foreach (float x in new[] { -3.3f, 3.3f })
-            {
-                foreach (float z in new[] { -4.3f, -1.5f, 1.5f, 4.3f }) b.Box(new Vector3(x, 0, z), new Vector3(0.14f, 2.5f, 0.26f), Pal.Timber);
-                b.Box(new Vector3(x, 2.3f, 0), new Vector3(0.14f, 0.24f, 8.8f), Pal.Timber);
-            }
-            foreach (float z in new[] { -4.4f, 4.4f })
-                foreach (float x in new[] { -3.2f, 0f, 3.2f }) b.Box(new Vector3(x, 0, z), new Vector3(0.26f, 2.5f, 0.14f), Pal.Timber);
-            b.Roof(new Vector3(0, 2.5f, 0), 8.6f, 10.2f, 4.9f, Pal.Thatch, Pal.Plaster.Mul(0.85f));
-            b.Box(new Vector3(0, 7.1f, 0), new Vector3(0.9f, 0.45f, 10.4f), Pal.Thatch.Mul(0.8f));        // the thick ridge
-            b.Box(new Vector3(-1.2f, 3f, -3.2f), new Vector3(0.9f, 5.2f, 0.9f), Pal.Stone);
-            b.Box(new Vector3(3.34f, 0, -1.6f), new Vector3(0.14f, 1.95f, 1.1f), Pal.Timber.Mul(0.8f));
-            return b.Build();
-        }
-        b.Box(Vector3.Zero, new Vector3(6.4f, 2.6f, 8.4f), Pal.PlasterDark);
-        b.Box(new Vector3(0, 2.6f, 0), new Vector3(7f, 2.4f, 9f), Pal.Plaster);
-        foreach (float x in new[] { -3.5f, 3.5f })
-        {
-            foreach (float z in new[] { -4.4f, -1.5f, 1.5f, 4.4f }) b.Box(new Vector3(x, 2.6f, z), new Vector3(0.14f, 2.4f, 0.26f), Pal.Timber);
-            b.Box(new Vector3(x, 2.6f, 0), new Vector3(0.14f, 0.26f, 9f), Pal.Timber);
-            b.Box(new Vector3(x, 4.76f, 0), new Vector3(0.14f, 0.26f, 9f), Pal.Timber);
-        }
-        foreach (float z in new[] { -4.5f, 4.5f })
-        {
-            foreach (float x in new[] { -3.4f, 0f, 3.4f }) b.Box(new Vector3(x, 2.6f, z), new Vector3(0.26f, 2.4f, 0.14f), Pal.Timber);
-            b.Box(new Vector3(0, 2.6f, z), new Vector3(7f, 0.26f, 0.14f), Pal.Timber);
-        }
-        b.Roof(new Vector3(0, 5f, 0), 8.2f, 10f, 3.9f, Pal.Slate, Pal.Plaster);
-        b.Box(new Vector3(-1.4f, 5.2f, 2.6f), new Vector3(1f, 4.6f, 1f), Pal.Brick);
-        b.Box(new Vector3(3.24f, 0, -1.6f), new Vector3(0.14f, 2.05f, 1.15f), Pal.Timber.Mul(0.8f));
-        return b.Build();
-    }
-
-    static Mesh WindowMesh(bool cottage)
-    {
-        var w = new MeshBuilder();
-        if (cottage)
-        {
-            foreach (float z in new[] { 0.4f, 2.9f }) w.Box(new Vector3(3.33f, 0.95f, z), new Vector3(0.1f, 0.9f, 0.9f), Pal.White);
-            w.Box(new Vector3(-3.33f, 0.95f, 1.6f), new Vector3(0.1f, 0.9f, 0.9f), Pal.White);
-            foreach (float z in new[] { -4.43f, 4.43f }) w.Box(new Vector3(0, 3.4f, z), new Vector3(0.9f, 1.0f, 0.1f), Pal.White);     // in the gable
-            return w.Build();
-        }
-        foreach (float z in new[] { -2.9f, 0f, 2.9f }) w.Box(new Vector3(3.53f, 3.25f, z), new Vector3(0.1f, 1.05f, 0.95f), Pal.White);
-        w.Box(new Vector3(3.23f, 0.95f, 1.7f), new Vector3(0.1f, 1.0f, 1.1f), Pal.White);
-        foreach (float z in new[] { -2.9f, 2.9f }) w.Box(new Vector3(-3.53f, 3.25f, z), new Vector3(0.1f, 1.05f, 0.95f), Pal.White);
-        foreach (float z in new[] { -4.53f, 4.53f }) w.Box(new Vector3(1.7f, 3.25f, z), new Vector3(0.95f, 1.05f, 0.1f), Pal.White);
-        return w.Build();
-    }
-
-    void BuildHouseMeshes()
-    {
-        _houses.Mesh = HouseMesh(false); _cottages.Mesh = HouseMesh(true);
-        _windows.Mesh = WindowMesh(false); _cottageWindows.Mesh = WindowMesh(true);
-
-        var f = new MeshBuilder();
-        f.Box(Vector3.Zero, new Vector3(6.8f, 0.4f, 8.8f), Pal.StoneDark);
-        foreach (float x in new[] { -3.3f, 0f, 3.3f })
-            foreach (float z in new[] { -4.3f, -1.4f, 1.4f, 4.3f }) f.Box(new Vector3(x, 0.4f, z), new Vector3(0.28f, 4.6f, 0.28f), Pal.Wood);
-        foreach (float y in new[] { 2.6f, 4.9f })
-        {
-            foreach (float x in new[] { -3.3f, 3.3f }) f.Box(new Vector3(x, y, 0), new Vector3(0.26f, 0.26f, 8.9f), Pal.Wood);
-            foreach (float z in new[] { -4.3f, 4.3f }) f.Box(new Vector3(0, y, z), new Vector3(6.9f, 0.26f, 0.26f), Pal.Wood);
-        }
-        foreach (float z in new[] { -4.3f, -2.15f, 0f, 2.15f, 4.3f }) f.Roof(new Vector3(0, 5.1f, z), 7.6f, 0.25f, 3.6f, Pal.Wood, Pal.Wood);
-        _frames.Mesh = f.Build();
-
-        var g = new MeshBuilder();
-        g.Box(Vector3.Zero, new Vector3(6.8f, 0.45f, 8.8f), Pal.StoneDark);
-        g.Box(new Vector3(0, 0.45f, 2.5f), new Vector3(3f, 0.8f, 1.2f), Pal.Wood, 0.7f);
-        g.Box(new Vector3(1.5f, 0.45f, -2.2f), new Vector3(1.4f, 0.9f, 1.4f), Pal.Stone);
-        _foundations.Mesh = g.Build();
-
-        AddMany(_houses, Solid(0.7f));
-        AddMany(_cottages, Solid(0.9f));
-        AddMany(_frames, Solid(0.85f));
-        AddMany(_foundations, Solid(0.85f));
-        _windowMat = Solid(0.4f, 2);
-        AddMany(_windows, _windowMat, false);
-        AddMany(_cottageWindows, _windowMat, false);
-    }
-
-    static readonly Color[] HouseTints = { new(1, 1, 1), new(0.92f, 0.9f, 0.86f), new(1, 0.96f, 0.88f), new(0.85f, 0.87f, 0.9f), new(0.95f, 0.9f, 0.8f), new(0.8f, 0.78f, 0.74f) };
-    static readonly Color[] WindowTints = { new(1f, 0.55f, 0.2f), new(1f, 0.6f, 0.26f), new(0.98f, 0.5f, 0.16f), new(1f, 0.64f, 0.3f) };
-
-    /// <summary>The further from the market, the more likely a home is a thatched cottage.</summary>
-    static bool IsCottage(Plot plot, uint hash) => Pal.Unit(hash >> 12) < Mathf.Clamp(((float)plot.StreetRadius - 140) / 420f, 0.08f, 0.85f);
-
-    /// <summary>Redraws the houses when any has been started, finished, moved into or knocked down.</summary>
+    /// <summary>Paints trodden earth and gardens as far out as the houses reach.</summary>
     public void UpdateHouses(Frame f)
     {
-        if (f.HouseStages.AsSpan().SequenceEqual(_stages) && f.HouseLived.AsSpan().SequenceEqual(_lived)) return;
-        _stages = f.HouseStages; _lived = f.HouseLived;
-        var houses = new List<(Transform3D, Color)>(); var cottages = new List<(Transform3D, Color)>();
-        var frames = new List<(Transform3D, Color)>(); var foundations = new List<(Transform3D, Color)>();
-        var lit = new List<(uint Key, Transform3D Xf, Color Tint)>(); var cottageLit = new List<(uint Key, Transform3D Xf, Color Tint)>();
-        for (int i = 0; i < TownPlan.InnPlots; i++)       // inns stand on the first street and are always lit
-        {
-            var xf = HouseXf(TownPlan.Plots[i], -i - 1, 1.3f);
-            houses.Add((xf, new Color(0.82f, 0.74f, 0.62f)));
-            lit.Add((0, xf, WindowTints[i % WindowTints.Length]));
-        }
-        for (int i = 0; i < _stages.Length; i++)
-        {
-            int stage = _stages[i];
-            if (stage == 0) continue;
-            var plot = TownPlan.Plots[(i + TownPlan.InnPlots) % TownPlan.Plots.Length];
-            var xf = HouseXf(plot, i);
-            uint h = Pal.Hash((uint)i);
-            if (stage == 1) foundations.Add((xf, Pal.White));
-            else if (stage < House.Finished) frames.Add((xf, Pal.White));
-            else
-            {
-                bool cottage = IsCottage(plot, h);
-                (cottage ? cottages : houses).Add((xf, HouseTints[h % HouseTints.Length]));
-                if (_lived[i]) (cottage ? cottageLit : lit).Add((h | 1, xf, WindowTints[(h >> 8) % WindowTints.Length]));
-            }
-        }
-        Fill(_houses, houses); Fill(_cottages, cottages); Fill(_frames, frames); Fill(_foundations, foundations);
-        // A steady order, so the same windows go dark first each night.
-        void Light(MultiMesh mm, List<(uint Key, Transform3D Xf, Color Tint)> items)
-        {
-            items.Sort((a, b) => a.Key.CompareTo(b.Key));
-            mm.InstanceCount = items.Count;
-            for (int i = 0; i < items.Count; i++) { mm.SetInstanceTransform(i, items[i].Xf); mm.SetInstanceColor(i, items[i].Tint); }
-        }
-        Light(_windows, lit); Light(_cottageWindows, cottageLit);
-        _litHouses = lit.Count; _litCottages = cottageLit.Count;
-        int last = Math.Min(TownPlan.Plots.Length - 1, _stages.Length + TownPlan.InnPlots);
-        _ground.SetShaderParameter("town_radius", (float)TownPlan.Plots[last].StreetRadius + 22f);
+        if (f.HouseStages.Length == _houseCount) return;
+        _houseCount = f.HouseStages.Length;
+        int last = Math.Min(TownPlan.Plots.Length - 1, _houseCount + TownPlan.InnPlots);
+        _ground.SetShaderParameter("town_radius", (float)TownPlan.Plots[last].StreetRadius + 16f);
     }
 
-    /// <summary>Windows and lanterns: a few by day, most in the evening, hardly any in the small hours.</summary>
-    public void SetTime(float hour, float day)
+    /// <summary>Lanterns and fires burn brighter as the daylight goes.</summary>
+    public void SetTime(float day)
     {
-        float evening = Pal.Smooth(16, 18.5f, hour) * (1 - Pal.Smooth(21.5f, 23.5f, hour)), morning = Pal.Smooth(4.5f, 6, hour) * (1 - Pal.Smooth(7.5f, 9, hour));
-        float share = Mathf.Max(0.1f, Mathf.Max(evening * 0.92f, Mathf.Max(morning * 0.6f, day * 0.3f)));
-        _windows.VisibleInstanceCount = Math.Min(_litHouses, TownPlan.InnPlots + (int)(Math.Max(0, _litHouses - TownPlan.InnPlots) * share));
-        _cottageWindows.VisibleInstanceCount = (int)(_litCottages * share);
-        _windowMat.SetShaderParameter("glow", Mathf.Lerp(2.4f, 1.3f, day));
         _warmMat.SetShaderParameter("glow", Mathf.Lerp(3.4f, 1.8f, day));
         _tealMat.SetShaderParameter("glow", Mathf.Lerp(3f, 1.4f, day));
         foreach (var (light, energy) in _lamps) light.LightEnergy = energy * (1 - 0.85f * day);

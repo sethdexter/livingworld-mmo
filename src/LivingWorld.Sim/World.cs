@@ -166,6 +166,7 @@ public sealed partial class World
         t.CampFoodDays = Camp.Food / Math.Max(1, t.Trolls);
         t.BridgesHeld = Bands.Count(b => b.State == BandState.Holding && b.Goal == BandGoal.HoldBridge);
         t.HousesFinished = Houses.Count(h => h.Stage == House.Finished);
+        t.HousesBeingBuilt = Houses.Count - t.HousesFinished;
         History.Add(t);
     }
 

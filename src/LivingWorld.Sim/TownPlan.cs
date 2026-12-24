@@ -12,10 +12,14 @@ public static class TownPlan
     public const double SquareRadius = 62;
     public const int Avenues = 12;
     public const int InnPlots = 60;
-    const double FirstStreet = 92, StreetGap = 50, HouseSetback = 12, PlotWidth = 15, AvenueHalfWidth = 13;
+    /// <summary>The first ring street, and how far apart the rings are. Plots suit buildings of two to four 2 m cells.</summary>
+    public const double FirstStreet = 92, StreetGap = 40;
+    /// <summary>How far a house's middle stands back from the middle of its street.</summary>
+    public const double HouseSetback = 9.5;
+    const double PlotWidth = 9, AvenueHalfWidth = 12;
+    /// <summary>The wall encloses the town as founded, with common land between the last street and the stones.</summary>
+    public const double WallRadius = 780;
     public static readonly Plot[] Plots = Lay(9000);
-    /// <summary>The wall encloses the town as founded. Later houses spill outside it.</summary>
-    public static readonly double WallRadius = 780;
 
     static Plot[] Lay(int count)
     {
@@ -32,7 +36,7 @@ public static class TownPlan
                     double a = 2 * Math.PI * i / slots;
                     double gap = 2 * Math.PI / Avenues, off = Math.Abs(a - Math.Round(a / gap) * gap) * r;
                     if (off < AvenueHalfWidth) continue;
-                    if (Math.Abs(r - 780) < 16) continue;        // room for the wall
+                    if (Math.Abs(r - WallRadius) < 16) continue;         // room for the wall
                     plots.Add(new Plot(Polar(r, a), side < 0 ? a : a + Math.PI, street));
                 }
             }

@@ -51,6 +51,8 @@ public sealed class Frame
     public int Count;
     public Body[] Bodies = Array.Empty<Body>();
     public byte[] HouseStages = Array.Empty<byte>();
+    /// <summary>How far each house has got with the stage it is on, from 0 to 255.</summary>
+    public byte[] HouseWork = Array.Empty<byte>();
     public bool[] HouseLived = Array.Empty<bool>();
     public WorldEvent[] News = Array.Empty<WorldEvent>();
     public Battle[] Battles = Array.Empty<Battle>();
@@ -139,8 +141,13 @@ public sealed class FrameMaker
         _bodies.RemoveAll(b => b.UntilHour <= now);
         f.Bodies = _bodies.ToArray();
         foreach (var b in f.Battles) foreach (int id in b.Fallen) if (_last.Remove(id, out var at)) _bodies.Add(new Body(at.At, LookOf(w.People[id], w.Day), id * 2.4f, now + 14));
-        f.HouseStages = new byte[w.Houses.Count]; f.HouseLived = new bool[w.Houses.Count];
-        for (int i = 0; i < w.Houses.Count; i++) { f.HouseStages[i] = (byte)w.Houses[i].Stage; f.HouseLived[i] = w.Houses[i].Household >= 0; }
+        f.HouseStages = new byte[w.Houses.Count]; f.HouseWork = new byte[w.Houses.Count]; f.HouseLived = new bool[w.Houses.Count];
+        for (int i = 0; i < w.Houses.Count; i++)
+        {
+            var h = w.Houses[i];
+            f.HouseStages[i] = (byte)h.Stage; f.HouseLived[i] = h.Household >= 0;
+            f.HouseWork[i] = (byte)Math.Clamp(h.Work / House.StageWork * 255, 0, 255);
+        }
         f.News = w.Events.Skip(_news).ToArray(); _news = w.Events.Count;
         f.Diary = _diary.ToArray();
         Array.Copy(w.AveragePrice, f.Prices, World.Goods);
