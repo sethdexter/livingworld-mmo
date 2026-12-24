@@ -138,6 +138,8 @@ public sealed class Lots
         new("loom", "Loom", "Work", Fit.Loose, Role.Thing, Planks: 6),
         new("herb_rack", "Herb rack", "Work", Fit.Loose, Role.Thing, Planks: 3),
         new("market_scales", "Scales", "Work", Fit.Loose, Role.Thing, Planks: 2, Blocks: 1),
+        new("log_pile", "Log pile", "Work", Fit.Loose, Role.Thing),
+        new("stone_pile", "Stone pile", "Work", Fit.Loose, Role.Thing),
     };
 
     static readonly Dictionary<string, BuildPart> ByPiece = Parts.ToDictionary(p => p.Piece);
@@ -363,14 +365,18 @@ public sealed class Lots
     }
 
     /// <summary>Takes down the piece put up last that is still standing. False if there is none.</summary>
-    public bool Undo()
+    public bool Undo() => Undo(out _);
+
+    /// <summary>Takes down the piece put up last that is still standing, and says which it was.</summary>
+    public bool Undo(out Laid taken)
     {
         while (_lately.Count > 0)
         {
             var (lot, piece) = _lately[^1];
             _lately.RemoveAt(_lately.Count - 1);
-            if (Take(lot, piece)) return true;
+            if (Take(lot, piece)) { taken = piece; return true; }
         }
+        taken = default;
         return false;
     }
 

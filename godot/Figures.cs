@@ -4,7 +4,9 @@ using System.Collections.Generic;
 namespace LivingWorld.View;
 
 /// <summary>One kind of person or troll, ready to be drawn many times.</summary>
-public sealed record Figure(ArrayMesh Mesh, ShaderMaterial Material, int Triangles);
+/// <param name="Shoulder">Where the right arm turns, in the figure's own space, facing +X.</param>
+/// <param name="Hand">Where the right hand is when the arm hangs down.</param>
+public sealed record Figure(ArrayMesh Mesh, ShaderMaterial Material, int Triangles, Vector3 Shoulder, Vector3 Hand);
 
 /// <summary>
 /// The people and trolls from the art files in res://figures. Each has a body, a head, two arms and two legs and no
@@ -34,6 +36,7 @@ public static class Figures
             if (found.Count == 0) throw new InvalidOperationException($"The figure file {file} has no mesh in it.");
             var face = new Transform3D(new Basis(Vector3.Up, Mathf.Pi / 2), Vector3.Zero);      // the art faces +Z, everyone in the view faces +X
             var pivots = new Vector3[Parts.Length];
+            float handAt = float.MaxValue;
             List<Vector3> corners = new(), normals = new();
             List<Vector2> uv = new(), limb = new();
             var index = new List<int>();
@@ -58,6 +61,7 @@ public static class Figures
                     int first = corners.Count;
                     for (int i = 0; i < v.Length; i++)
                     {
+                        if (node.Name.ToString() == "arm_r") handAt = Mathf.Min(handAt, (to * v[i]).Y);
                         corners.Add(to * v[i]);
                         normals.Add((square * n[i]).Normalized());
                         uv.Add(t[i]);
@@ -85,7 +89,8 @@ public static class Figures
             material.SetShaderParameter("atlas", _atlas);
             material.SetShaderParameter("pivot", pivots);
             material.SetShaderParameter("cloth_gain", clothGain);
-            return new Figure(mesh, material, index.Count / 3);
+            var shoulder = pivots[3];
+            return new Figure(mesh, material, index.Count / 3, shoulder, handAt == float.MaxValue ? shoulder + new Vector3(0, -0.55f, 0) : new Vector3(shoulder.X, handAt + 0.06f, shoulder.Z));
         }
         finally { root.Free(); }
     }

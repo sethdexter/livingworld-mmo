@@ -20,6 +20,12 @@ public static class Map
     public static readonly Point NorthBridge = new(0, RiverNorth), EastBridge = new(RiverEast, 0);
     public static readonly Point RoadEnd = new(0, 14000);      // where the carters trade
     public static readonly Point EastGate = new(TownPlan.WallRadius + 25, 0);
+    /// <summary>
+    /// Where settlers work what they gather: a sawyers' yard at the edge of the woods just over the north bridge, and
+    /// a masons' yard beside the old quarry, a field of rock south of the mine road just over the east bridge.
+    /// </summary>
+    public static readonly Point WoodYard = new(26, 1236), Quarry = new(1425, -115), QuarryYard = new(1343, -62);
+    public const double YardRadius = 11, QuarryRadius = 72;
 
     public static Point Of(Site s) => s switch { Site.EastBridge => EastBridge, Site.NorthBridge => NorthBridge, Site.Farms => new(-350, -900), _ => EastGate };
     public static double Distance(Point a, Point b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));

@@ -2,6 +2,7 @@ using Godot;
 using LivingWorld.Sim;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 namespace LivingWorld.View;
 
 /// <summary>
@@ -30,6 +31,11 @@ public partial class Built : Node3D
     static readonly Color Fits = new(0.95f, 0.86f, 0.62f, 0.3f), Refused = new(0.95f, 0.22f, 0.14f, 0.5f);
 
     public Lots Lots { get; private set; } = new();
+    /// <summary>
+    /// What stands for everyone's use and belongs to nobody: the work yards by the woods and the quarry. Drawn and
+    /// solid like anything built by hand, but never saved and never taken down.
+    /// </summary>
+    public Lots Common { get; } = new();
     /// <summary>The pieces a builder can choose: those of the simulation's list that the art kit has.</summary>
     public readonly List<BuildPart> Parts = new();
 
@@ -47,7 +53,7 @@ public partial class Built : Node3D
     }
     readonly Dictionary<Lot, Shown> _shown = new();
     readonly List<Lot> _gone = new();
-    int _drawn = -1;
+    int _drawn = -1, _drawnCommon = -1;
 
     MultiMesh _ghost = null!;
     MultiMeshInstance3D _ghostAt = null!;
@@ -115,7 +121,7 @@ public partial class Built : Node3D
     /// <param name="feet">Where the builder stands, or null for a check that leaves the builder out of it.</param>
     string? Why(in Aim aim, Vector3? feet)
     {
-        if (Lots.Refusal(aim) is { } refusal) return refusal;
+        if ((Lots.Refusal(aim) ?? Common.Refusal(aim)) is { } refusal) return refusal;
         if (TownPlan.OnPlot(new Point(aim.X, -aim.Z), PlotClearance, _houses.PlotsInUse + PlotsKeptFree)) return "The town has that plot marked out for a house.";
         if (feet is not { } at) return null;
         float dx = aim.X - at.X, dz = aim.Z - at.Z;
@@ -150,16 +156,43 @@ public partial class Built : Node3D
         return Why(aim, null) == null && Lots.Put(aim);
     }
 
-    /// <summary>Takes down the piece nearest to where the hand points, on the floor being built on.</summary>
-    public bool TakeDown(Vector3 feet)
+    /// <summary>Takes down the piece nearest to where the hand points, on the floor being built on. Returns what it was, or null if nothing came down.</summary>
+    public BuildPart? TakeDown(Vector3 feet)
     {
-        if (_pointed is not { } spot || Lots.Near(spot.X, spot.Z, Floor) is not { } found) return false;
+        if (_pointed is not { } spot || Lots.Near(spot.X, spot.Z, Floor) is not { } found) return null;
         float dx = found.Lot.X + found.Piece.X - feet.X, dz = found.Lot.Z + found.Piece.Z - feet.Z;
-        if (dx * dx + dz * dz > ArmsReach * ArmsReach) return false;
-        return Lots.Take(found.Lot, found.Piece);
+        if (dx * dx + dz * dz > ArmsReach * ArmsReach) return null;
+        return Lots.Take(found.Lot, found.Piece) ? Lots.PartOf(found.Piece.Piece) : null;
     }
 
-    public bool Undo() => Lots.Undo();
+    /// <summary>Takes back the piece put up last. Returns what it was, or null if nothing of the builder's is left standing.</summary>
+    public BuildPart? Undo() => Lots.Undo(out var piece) ? Lots.PartOf(piece.Piece) : null;
+
+    /// <summary>Stands a piece on common ground, for everyone's use.</summary>
+    public bool PutCommon(string piece, float x, float z, int turns = 0)
+    {
+        if (Lots.PartOf(piece) is not { } part || !_kit.Has(piece)) return false;
+        return Common.Put(Common.AimAt(part, x, z, 0, turns));
+    }
+
+    /// <summary>The nearest piece of one of the given kinds within reach of someone, their own or common: a sawhorse to saw at, say. Null if none.</summary>
+    public Vector3? Station(Vector3 feet, float within, params string[] kinds)
+    {
+        Vector3? best = null;
+        float nearest = within * within;
+        foreach (var lots in new[] { Lots, Common })
+            foreach (var lot in lots.All)
+            {
+                if (Mathf.Abs(feet.X - lot.X) > Lot.Reach + within || Mathf.Abs(feet.Z - lot.Z) > Lot.Reach + within) continue;
+                foreach (var p in lot.Pieces)
+                {
+                    if (Array.IndexOf(kinds, p.Piece) < 0 || Mathf.Abs(Houses.Footing + p.Y - feet.Y) > 1.2f) continue;
+                    float dx = lot.X + p.X - feet.X, dz = lot.Z + p.Z - feet.Z, far = dx * dx + dz * dz;
+                    if (far < nearest) { nearest = far; best = new Vector3(lot.X + p.X, Houses.Footing + p.Y, lot.Z + p.Z); }
+                }
+            }
+        return best;
+    }
 
     // ---- keeping ----
 
@@ -194,28 +227,29 @@ public partial class Built : Node3D
     /// <param name="feet">Where the player stands, or null when nobody walks the town.</param>
     public void Look(Vector3? feet, float delta)
     {
-        bool redraw = Lots.Version != _drawn;
+        bool redraw = Lots.Version != _drawn || Common.Version != _drawnCommon;
         // Lots that are gone take their walls with them.
         _gone.Clear();
-        foreach (var lot in _shown.Keys) if (!Lots.All.Contains(lot)) _gone.Add(lot);
+        foreach (var lot in _shown.Keys) if (!Lots.All.Contains(lot) && !Common.All.Contains(lot)) _gone.Add(lot);
         foreach (var lot in _gone)
         {
             if (_shown[lot].Body is { } body) { RemoveChild(body); body.QueueFree(); }
             _shown.Remove(lot);
         }
         int solid = 0;
-        foreach (var lot in Lots.All)
-        {
-            if (!_shown.TryGetValue(lot, out var shown)) _shown[lot] = shown = new Shown();
-            if (shown.SolidVersion != lot.Version)
+        foreach (var lots in new[] { Lots, Common })
+            foreach (var lot in lots.All)
             {
-                if (shown.Body is { } old) { RemoveChild(old); old.QueueFree(); }
-                shown.Body = Solid(lot);
-                shown.SolidVersion = lot.Version;
+                if (!_shown.TryGetValue(lot, out var shown)) _shown[lot] = shown = new Shown();
+                if (shown.SolidVersion != lot.Version)
+                {
+                    if (shown.Body is { } old) { RemoveChild(old); old.QueueFree(); }
+                    shown.Body = Solid(lot);
+                    shown.SolidVersion = lot.Version;
+                }
+                if (shown.Body != null && lots == Lots) solid++;
+                redraw |= Cutaway(lot, shown, feet, delta);
             }
-            if (shown.Body != null) solid++;
-            redraw |= Cutaway(lot, shown, feet, delta);
-        }
         SolidCount = solid;
         if (redraw) Draw();
         ShowGhost();
@@ -257,9 +291,9 @@ public partial class Built : Node3D
 
     void Draw()
     {
-        _drawn = Lots.Version;
+        _drawn = Lots.Version; _drawnCommon = Common.Version;
         foreach (var batch in _batches) batch?.Clear();
-        foreach (var lot in Lots.All)
+        foreach (var lot in Lots.All.Concat(Common.All))
         {
             var xf = Stand(lot.X, lot.Z);
             float seed = lot.Seed, cut = _shown.TryGetValue(lot, out var shown) ? shown.Cut : Kit.AllBuilt;

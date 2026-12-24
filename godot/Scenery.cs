@@ -19,6 +19,26 @@ public partial class Scenery : Node3D
     static Transform3D At(Point p, float yaw = 0, float y = 0) => new(new Basis(Vector3.Up, yaw), Main.V(p, y));
     static Point Offset(Point c, double r, double a) => new(c.X + r * Math.Cos(a), c.Y + r * Math.Sin(a));
 
+    readonly List<ShaderMaterial> _leafy = new();
+    Vector4 _clearing;
+
+    /// <summary>
+    /// Thins out the leaves round someone on foot, so that the treetops between them and the camera do not hide them:
+    /// near trees show as bare trunks, and the wood closes in again further off. Null puts every leaf back.
+    /// </summary>
+    /// <param name="cameraAway">How far the camera stands from the walker, in metres.</param>
+    public void ThinLeaves(Vector3? feet, float cameraAway)
+    {
+        // The camera looks down at 50 degrees, so it stands 0.64 of its distance off along the ground. Every tree that
+        // near, and any whose top could still reach in between, goes bare.
+        float bare = 0.64f * cameraAway + 7;
+        var clearing = feet is { } at ? new Vector4(at.X, at.Z, bare, bare + 7) : new Vector4(0, 0, 0, 0);
+        if (clearing == _clearing) return;
+        _clearing = clearing;
+        foreach (var material in _leafy) material.SetShaderParameter("clearing", clearing);
+        _ground.SetShaderParameter("clearing", clearing);
+    }
+
     public ShaderMaterial Solid(float rough = 0.85f, float glow = 0, Color? second = null)
     {
         var m = new ShaderMaterial { Shader = _solidShader };
@@ -179,6 +199,12 @@ public partial class Scenery : Node3D
         }
         b.Xf = warm.Xf = Transform3D.Identity;
     }
+
+    /// <summary>The market has two stalls to each avenue, numbered round the square from the east.</summary>
+    public const int Stalls = TownPlan.Avenues * 2;
+    static float StallAngle(int n) => Mathf.DegToRad(n / 2 * 30 + (n % 2 == 0 ? 10 : 20));
+    /// <summary>Where a customer stands at a stall: before its counter, on the side of the square.</summary>
+    public static Point StallFront(int n) => TownPlan.Polar(54.6, StallAngle(n));
 
     static void Market(MeshBuilder b, MeshBuilder warm)
     {
@@ -382,11 +408,13 @@ public partial class Scenery : Node3D
     {
         var oak = new MeshBuilder();        // kept under fifty triangles: there are tens of thousands of these
         oak.Lathe(Vector3.Zero, 4, Pal.Bark, (0.6f, 0), (0.38f, 3.2f), (0, 5.8f));
+        oak.Leaf = true;
         oak.Lathe(new Vector3(0, 3.2f, 0), 5, Pal.Leaf, (0, 0), (3.0f, 1.3f), (2.7f, 3.4f), (0, 5.3f));
         oak.Lathe(new Vector3(1.7f, 2.7f, 1.0f), 4, Pal.LeafDark, (0, 0), (2.0f, 1.0f), (1.7f, 2.2f), (0, 3.2f));
 
         var pine = new MeshBuilder();
         pine.Lathe(Vector3.Zero, 4, Pal.Bark, (0.4f, 0), (0.25f, 3.5f));
+        pine.Leaf = true;
         pine.Lathe(new Vector3(0, 2.0f, 0), 5, Pal.Pine, (2.4f, 0), (0.9f, 3.2f));
         pine.Lathe(new Vector3(0, 4.4f, 0), 5, Pal.Pine.Mul(1.15f), (1.9f, 0), (0.6f, 3f));
         pine.Lathe(new Vector3(0, 6.8f, 0), 5, Pal.Pine, (1.3f, 0), (0, 3.2f));
@@ -414,7 +442,8 @@ public partial class Scenery : Node3D
         bool Clear(Point p, double river = 55) =>
             RiverDistance(p.X, p.Y) > river && Map.Distance(p, MarshCentre) > 34
             && RoadDistance(p, Map.NorthBridge, Map.RoadEnd) > 14 && RoadDistance(p, Map.EastBridge, Map.Mine) > 16 && RoadDistance(p, Map.EastBridge, Map.Camp) > 12
-            && RoadDistance(p, TownPlan.Gate(7), Map.Farms) > 12 && RoadDistance(p, Map.EastBridge, raidTurn) > 10 && RoadDistance(p, raidTurn, Map.Of(Site.Farms)) > 10;
+            && RoadDistance(p, TownPlan.Gate(7), Map.Farms) > 12 && RoadDistance(p, Map.EastBridge, raidTurn) > 10 && RoadDistance(p, raidTurn, Map.Of(Site.Farms)) > 10
+            && Map.Distance(p, Map.WoodYard) > Map.YardRadius && Map.Distance(p, Map.QuarryYard) > Map.YardRadius;
 
         var oaks = new List<(Transform3D, Color)>(); var pines = new List<(Transform3D, Color)>(); var deads = new List<(Transform3D, Color)>();
         var toadstools = new List<(Transform3D, Color)>(); var rocks = new List<(Transform3D, Color)>();
@@ -451,6 +480,13 @@ public partial class Scenery : Node3D
             if (i % 4 == 0) pines.Add((Place(p, R(1f, 2.1f)), LeafTint()));
             else { float k = R(0.75f, 1.1f); rocks.Add((Place(p, R(1f, 7f) * (Clump(p) ? 1.6f : 1)), new Color(k, k, k * 1.03f))); }
         }
+        for (int i = 0; i < 80; i++)        // the old quarry: a field of rock just over the east bridge, south of the mine road
+        {
+            var p = Offset(Map.Quarry, R(0, (float)Map.QuarryRadius), R(0, 6.28f));
+            if (!Clear(p)) continue;
+            float k = R(0.8f, 1.05f);
+            rocks.Add((Place(p, R(1.2f, 3.6f)), new Color(k, k, k * 1.03f)));
+        }
         for (int i = 0; i < 420; i++)       // the marsh: drowned trees and giant toadstools
         {
             var p = Offset(MarshCentre, R(34, MarshRadius), R(0, 6.28f));
@@ -463,20 +499,28 @@ public partial class Scenery : Node3D
             if (Clear(p, 48)) toadstools.Add((Place(p, R(0.6f, 2.2f)), new Color(R(0.85f, 1), R(0.8f, 1), R(0.8f, 1))));
         }
 
-        // Planted in half-kilometre squares, so that woods out of sight cost nothing to draw.
-        void Grow(MeshBuilder builder, List<(Transform3D Xf, Color Tint)> items, float rough)
+        // Planted in half-kilometre squares, so that woods out of sight cost nothing to draw. Trees and rocks that can
+        // be worked are also told to the gatherer one by one, so that any of them can be felled or quarried.
+        var gather = GetParent().GetNodeOrNull<Gather>("Gather");
+        Mesh Grow(MeshBuilder builder, List<(Transform3D Xf, Color Tint)> items, float rough, Gather.Kind? kind = null)
         {
             var mesh = builder.Build();
             var material = Solid(rough);
+            if (kind is Gather.Kind.Oak or Gather.Kind.Pine) _leafy.Add(material);
+            if (kind is { } look) gather?.SetLook(look, mesh, material);
             foreach (var square in items.GroupBy(t => (Mathf.FloorToInt(t.Xf.Origin.X / 500), Mathf.FloorToInt(t.Xf.Origin.Z / 500))))
             {
                 var mm = NewMm();
                 mm.Mesh = mesh;
-                Fill(mm, square.ToList());
+                var here = square.ToList();
+                Fill(mm, here);
                 AddMany(mm, material);
+                if (kind is { } k && gather != null) for (int i = 0; i < here.Count; i++) gather.Add(k, here[i].Xf, here[i].Tint, mm, i);
             }
+            return mesh;
         }
-        Grow(oak, oaks, 0.9f); Grow(pine, pines, 0.9f); Grow(dead, deads, 0.9f); Grow(toadstool, toadstools, 0.6f); Grow(rock, rocks, 0.8f); Grow(stump, stumps, 0.9f);
+        Grow(oak, oaks, 0.9f, Gather.Kind.Oak); Grow(pine, pines, 0.9f, Gather.Kind.Pine); Grow(dead, deads, 0.9f); Grow(toadstool, toadstools, 0.6f); Grow(rock, rocks, 0.8f, Gather.Kind.Rock);
+        gather?.SetStump(Grow(stump, stumps, 0.9f), Solid(0.9f));
         GD.Print($"Scenery: {oaks.Count} oaks, {pines.Count} pines, {rocks.Count} rocks, {deads.Count} dead trees, {toadstools.Count} toadstools, {stumps.Count} stumps");
     }
 }

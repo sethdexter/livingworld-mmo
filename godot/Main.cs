@@ -66,6 +66,7 @@ public partial class Main : Node3D
         _maker = new FrameMaker(new World(options));
 
         AddChild(_rig = new Rig { Name = "Rig" });
+        AddChild(_gather = new Gather { Name = "Gather" });     // before the scenery, which tells it of every tree and rock it plants
         AddChild(_scenery = new Scenery { Name = "Scenery" });
         AddChild(_houses = new Houses { Name = "Houses" });
         AddChild(_built = new Built { Name = "Built" });
@@ -76,6 +77,7 @@ public partial class Main : Node3D
         _hud.SetParts(_built.Parts);
         _keeps = shots == null && !selftest;
         if (_keeps) _built.Load();
+        Settle();
         _rig.Moved = () => { if (_follow >= 0) Follow(-1); };
         _rig.Jump(V(Map.Market), 190, 0.5f, false);
 
@@ -109,6 +111,7 @@ public partial class Main : Node3D
         if (f.DiaryOf == _follow) foreach (var line in f.Diary) _diary.Add($"{f.Hour:00}:00  {line}");
         if (_diary.Count > 8) _diary.RemoveRange(0, _diary.Count - 8);
         _scenery.UpdateHouses(f);
+        if (f.Day != _dayKnown) { _dayKnown = f.Day; _gather.NewDay(f.Day); }
         _houses.Take(f);
         _scenery.SetSeason(f.Season);
         _hud.SetNews(_news);
@@ -186,6 +189,10 @@ public partial class Main : Node3D
         _houses.SetTime(hour % 24, _rig.Day);
         _houses.Look(_rig.Cam, (float)delta);
         _built.Look(_walking ? _player.Feet : null, (float)delta);
+        _scenery.ThinLeaves(_walking ? _player.Feet : null, _rig.Dist);
+        // While screenshots are taken nothing moves on by itself: each picture sets the pose it wants.
+        _gather.Look(_walking ? _player.Feet : null, _shots ? 0 : (float)delta);
+        Toiling(_shots ? 0 : (float)delta);
         _hud.SetClock(_frame, _hourPart);
     }
 
@@ -213,11 +220,24 @@ public partial class Main : Node3D
         {
             Follow(-1);
             _rig.Tactical = false;
+            // For now, stepping down sets the player where the view above was looking, if that is some way from where
+            // they stood. The game itself is to have no fast travel: this stands in for the journey while there is
+            // little on the road to meet.
+            var look = new Vector3(_rig.Goal.X, 0, _rig.Goal.Z);
+            if (!_shots && !_testing && look.DistanceTo(new Vector3(_player.Feet.X, 0, _player.Feet.Z)) > 60 && CanStandAt(look))
+            {
+                _player.Teleport(look);
+                _houses.SetPlayer(look);
+                _houses.MakeSolid();
+            }
             _rig.Fly(_player.Feet + new Vector3(0, 1.1f, 0), 24);
         }
         else
         {
             Build(false);
+            StopWork(null);
+            CloseTrade();
+            _hud.SetPrompt(null);
             _player.Goal = null;
             _houses.SetPlayer(null);
             _rig.Fly(new Vector3(_player.Feet.X, 0, _player.Feet.Z), Mathf.Max(_rig.GoalDist, 150));
@@ -229,13 +249,15 @@ public partial class Main : Node3D
     {
         _hud.SetButtons(_speed, _paused, _rig.Tactical, _walking, _building);
         _hud.SetBuild(_building, _built.Part, _built.Floor);
+        _hud.SetPack(_walking ? _settler : null);
+        _hud.SetPrice(_built.Part, _settler, _free);
     }
 
     /// <summary>Takes a building piece in hand, or puts it away. Building is done on foot.</summary>
     void Build(bool on)
     {
         if (on == _building) return;
-        if (on) { Walk(true); _player.Goal = null; }
+        if (on) { Walk(true); _player.Goal = null; StopWork(null); CloseTrade(); }
         _building = _built.Building = on;
         ShowModes();
     }
@@ -253,6 +275,17 @@ public partial class Main : Node3D
         _houses.SetPlayer(feet);
         _houses.MakeSolid();
         _rig.Jump(feet + new Vector3(0, 1.1f, 0), distance ?? _rig.GoalDist, yaw ?? _rig.Yaw, false);
+    }
+
+    /// <summary>A spot to stand at a tree or a rock, close enough to work it and clear of its neighbours. For the self-test and the screenshots.</summary>
+    Vector3? StandBy(Gather.Standing thing)
+    {
+        for (int k = 0; k < 8; k++)
+        {
+            var spot = thing.At + new Vector3(Mathf.Cos(k * Mathf.Pi / 4), 0, Mathf.Sin(k * Mathf.Pi / 4)) * (thing.Girth + 0.7f);
+            if (_gather.Nearest(spot, 0.75f) == thing) return new Vector3(spot.X, 0, spot.Z);
+        }
+        return null;
     }
 
     /// <summary>The simulation threw. Its world may be half changed, so nothing steps it again.</summary>
@@ -290,6 +323,10 @@ public partial class Main : Node3D
             case "tactical": _rig.Tactical = !_rig.Tactical; break;
             case "walk": Walk(!_walking); break;
             case "town": Walk(false); Follow(-1); _rig.Fly(V(Map.Market), 420); break;
+            case "woods": Walk(false); Follow(-1); _rig.Fly(V(Map.WoodYard), 130); break;
+            case "quarry": Walk(false); Follow(-1); _rig.Fly(V(Map.QuarryYard), 130); break;
+            case "use": UseNearest(); break;
+            case "free": _free = !_free; _packShown = _packKept = -1; break;      // shown and saved afresh
             case "camp": Walk(false); Follow(-1); _rig.Fly(V(Map.Camp), 520); break;
             case "band": Walk(false); FindBand(); break;
             case "unfollow": Follow(-1); break;
@@ -305,9 +342,10 @@ public partial class Main : Node3D
             case "turn": _built.Turns++; break;
             case "floor+": _built.Floor = Math.Min(Lots.TopFloor, _built.Floor + 1); break;
             case "floor-": _built.Floor = Math.Max(0, _built.Floor - 1); break;
-            case "undo": if (_built.Undo()) Keep(); else _hud.Flash("Nothing of yours is left to take back."); break;
+            case "undo": if (_built.Undo() is { } back) Reclaim(back); else _hud.Flash("Nothing of yours is left to take back."); break;
             default:
                 if (what.StartsWith("part:")) { _built.Part = _built.Parts.Find(p => p.Piece == what[5..]) ?? _built.Part; _built.Turns = 0; }
+                else if (what.StartsWith("trade:")) Trade(what[6..]);
                 break;
         }
         ShowModes();
@@ -331,12 +369,12 @@ public partial class Main : Node3D
             else if (click.ButtonIndex == MouseButton.Left)
             {
                 // The hand is pointed afresh at the click itself: the piece or the mouse may have changed since the last frame.
-                if (_building) { PointAt(click.Position); if (_built.Put()) Keep(); else if (_built.Problem is { } why) _hud.Flash(why); }
+                if (_building) { PointAt(click.Position); PutPiece(); }
                 else if (!Pick(click.Position) && _walking) WalkTo(click.Position);
             }
             else if (click.ButtonIndex == MouseButton.Right)
             {
-                if (_building) { PointAt(click.Position); if (_built.TakeDown(_player.Feet)) Keep(); }
+                if (_building) { PointAt(click.Position); Reclaim(_built.TakeDown(_player.Feet)); }
                 else { Follow(-1); _player.Goal = null; }
             }
         }
@@ -365,6 +403,7 @@ public partial class Main : Node3D
                 case Key.C: Do("camp"); break;
                 case Key.R: Do(_building ? "turn" : "someone"); break;
                 case Key.Tab: Do("walk"); break;
+                case Key.F: Do("use"); break;
                 case Key.Escape: Do(_building ? "build" : "unfollow"); break;
                 case Key.Pageup: Do("floor+"); break;
                 case Key.Pagedown: Do("floor-"); break;
@@ -485,11 +524,98 @@ public partial class Main : Node3D
             _built.Point(_player.Feet + new Vector3(0.1f, 8, 0.1f), Vector3.Down, _player.Feet);
             Check(_built.Problem is { } why && why.Contains("standing") && !_built.Put(), $"nothing can be put down where the builder stands: {_built.Problem}");
             _built.Point(spot + new Vector3(0, 8, 0), Vector3.Down, _player.Feet);
-            Check(_built.TakeDown(_player.Feet) && _built.Undo() && _built.Lots.Count == standing - 1, "pieces come down again, by hand and by taking back the last");
+            Check(_built.TakeDown(_player.Feet) != null && _built.Undo() != null && _built.Lots.Count == standing - 1, "pieces come down again, by hand and by taking back the last");
             var again = Lots.Load(_built.Lots.Save());
             Check(again.Count == _built.Lots.Count, "what is built can be written down and read back");
             Do("build");
             Check(!_building, "the piece in hand is put away");
+
+            // A working day: fell a tree and saw it, quarry a rock and dress the stone, sell at the market, and build with what was made.
+            async Task<bool> Work(double most)
+            {
+                for (double until = _time + most; _toil != Toil.None && _time < until;) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                return _toil == Toil.None;
+            }
+            var world = _maker.World;
+            var yard = V(Map.WoodYard);
+            if (_gather.Find(yard, 70, true) is { } oak && StandBy(oak) is { } atTree)
+            {
+                int logs = _settler.Has(Stuff.Log), down = _gather.Down, level = _settler.Practice[(int)Calling.Resources];
+                Place(atTree); await Wait(0.4);
+                Check(_use == Use.Fell && _useOn == oak, $"standing at a tree, F would fell it: {_use}");
+                Do("use");
+                Check(_toil == Toil.Fell, "F takes up the axe");
+                bool done = await Work(25);
+                int got = _settler.Has(Stuff.Log) - logs;
+                Check(done && oak.Down && _gather.Down == down + 1 && got == Labour.LogsIn(oak.Size), $"the tree comes down and its logs are in the pack: {got} logs from a tree of size {oak.Size:0.0}");
+                Check(_settler.Practice[(int)Calling.Resources] == level + Labour.FellPractice, "felling is practice in the Resources profession");
+                await Wait(0.3);
+                Check(_useOn != oak, "a felled tree cannot be felled again");
+
+                Place(new Vector3(yard.X - 3, 0, yard.Z + 0.4f)); await Wait(0.4);
+                int planks = _settler.Has(Stuff.Plank), sawing = _settler.Has(Stuff.Log);
+                Check(_use == Use.Saw, $"at the yard's sawhorse, F would saw: {_use}");
+                Do("use");
+                done = await Work(30);
+                Check(done && _settler.Has(Stuff.Log) == 0 && _settler.Has(Stuff.Plank) == planks + sawing * Labour.PlanksPerLog, $"the logs are sawn into planks: {sawing} logs made {_settler.Has(Stuff.Plank) - planks} planks");
+            }
+            else Check(false, "there is a tree to fell by the sawyers' yard");
+
+            var masons = V(Map.QuarryYard);
+            if (_gather.Find(V(Map.Quarry), 90, false) is { } rock && StandBy(rock) is { } atRock)
+            {
+                int stone = _settler.Has(Stuff.Stone);
+                Place(atRock); await Wait(0.4);
+                Check(_use == Use.Quarry && _useOn == rock, $"standing at a rock, F would quarry it: {_use}");
+                Do("use");
+                for (double until = _time + 20; _settler.Has(Stuff.Stone) < stone + 2 * Labour.StonePerLoad && _toil != Toil.None && _time < until;) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                Do("use");      // F again puts the pick down
+                Check(_toil == Toil.None && _settler.Has(Stuff.Stone) >= stone + Labour.StonePerLoad && rock.Left < 1, $"the rock gives stone and is the smaller for it: {_settler.Has(Stuff.Stone) - stone} stone, {rock.Left:0.00} of the rock left");
+
+                Place(new Vector3(masons.X - 3, 0, masons.Z + 0.6f)); await Wait(0.4);
+                int blocks = _settler.Has(Stuff.Block), rough = _settler.Has(Stuff.Stone);
+                Check(_use == Use.Dress, $"at the masons' bench, F would dress stone: {_use}");
+                Do("use");
+                bool done = await Work(40);
+                Check(done && _settler.Has(Stuff.Stone) == 0 && _settler.Has(Stuff.Block) == blocks + rough * Labour.BlocksPerStone, $"the stone is dressed into blocks: {_settler.Has(Stuff.Block) - blocks} blocks");
+            }
+            else Check(false, "there is a rock to quarry at the old quarry");
+
+            Place(V(Scenery.StallFront(5))); await Wait(0.4);
+            Check(_use == Use.Trade, $"at a market stall, F would trade: {_use}");
+            Do("use");
+            Check(_stall == 5 && _hud.Trading && _wood != null, $"the stall opens and a stallholder is there: {_wood?.Name}");
+            long coins = _settler.Coins; int pairs = _settler.Has(Stuff.Plank) / 2;
+            Do("trade:sell:Plank:1");
+            Check(_settler.Coins > coins && _settler.Has(Stuff.Plank) / 2 == pairs - 1, $"two planks are sold to them for {_settler.Coins - coins} coins");
+            long whole; lock (_gate) whole = world.CountCoins();
+            Check(whole == world.CoinsAtStart, "and every coin in the world is still accounted for");
+            Do("trade:close");
+            Check(_stall < 0 && !_hud.Trading, "the stall is left");
+
+            // Building now uses what is in the pack, and gives it back when a piece comes down.
+            Place(new Vector3(open.X - 1, 0, open.Z + 9)); await Wait(0.3);
+            Do("build");
+            _built.Part = _built.Parts.Find(p => p.Piece == "floor_plank"); _built.Floor = 0;
+            var plot = new Vector3(open.X - 5, 0, open.Z + 11);
+            _built.Point(plot + new Vector3(0, 8, 0), Vector3.Down, _player.Feet);
+            int had = _settler.Has(Stuff.Plank), cost = _built.Part!.Planks;
+            PutPiece();
+            Check(_settler.Has(Stuff.Plank) == had - cost && cost > 0, $"a floor uses up {cost} planks from the pack");
+            _built.Point(plot + new Vector3(0, 8, 0), Vector3.Down, _player.Feet);
+            Reclaim(_built.TakeDown(_player.Feet));
+            Check(_settler.Has(Stuff.Plank) == had, "and taking it down gives them back");
+            _settler.Spend(Stuff.Plank, _settler.Has(Stuff.Plank));
+            _built.Point(plot + new Vector3(0, 8, 0), Vector3.Down, _player.Feet);
+            int stood = _built.Lots.Count;
+            PutPiece();
+            Check(_built.Lots.Count == stood, "with no planks in the pack, nothing goes up");
+            Do("free");
+            PutPiece();
+            Check(_free && _built.Lots.Count == stood + 1, "unless building is set free");
+            _built.Point(plot + new Vector3(0, 8, 0), Vector3.Down, _player.Feet);
+            Reclaim(_built.TakeDown(_player.Feet));
+            Do("free"); Do("build");
 
             Do("walk");
             await Wait(0.2);
@@ -683,6 +809,66 @@ public partial class Main : Node3D
                 Build(false);
                 var lot = _built.Lots.All[0];
                 Place(_built.Real(lot, new Vector3(open.X + 0.6f - lot.X, 0.05f, open.Z + 0.9f - lot.Z)), 17, 0.6f); await Snap("30-indoors-in-your-own-hut", 0.5);
+                Walk(false);
+            }
+            if (only is null or "work")
+            {
+                Jump(w => w.Hour == 12);
+                await Frames(2);
+                Walk(true);
+                var yard = V(Map.WoodYard);
+                // A tree already down beside the one being felled, so the picture shows the stump, the fall and the axe.
+                if (_gather.Find(yard, 70, true) is { } first && StandBy(first) is { } spot)
+                {
+                    Place(spot, 24, 0.9f); await Frames(3);
+                    _gather.Fell(first, _player.Feet, _frame.Day);
+                    _settler.Take(Stuff.Log, Labour.LogsIn(first.Size));
+                    _gather.Look(_player.Feet, 0.95f);       // caught half way down
+                    if (_gather.Find(_player.Feet, 40, true) is { } second && StandBy(second) is { } next)
+                    {
+                        Place(next, 24, 0.9f); await Frames(3);
+                        UseNearest();
+                        _stroke = 0.44f; Stroke(0);
+                    }
+                    await Snap("31-felling-in-the-woods", 0.5);
+                    StopWork(null);
+                }
+                _gather.Look(_player.Feet, 5);              // the fallen tree is cleared away
+                _settler.Take(Stuff.Log, 9);
+                Place(new Vector3(yard.X - 3, 0, yard.Z + 0.4f), 26, 0.6f); await Frames(3);
+                UseNearest();
+                _stroke = 0.3f; Stroke(0);
+                await Snap("32-sawing-at-the-yard", 0.5);
+                StopWork(null);
+
+                Jump(w => w.Hour == 14);
+                if (_gather.Find(V(Map.Quarry), 90, false) is { } rock && StandBy(rock) is { } atRock)
+                {
+                    Place(atRock, 34, 0.4f); await Frames(3);
+                    for (int i = 0; i < 2; i++) { var (stone, ore) = _gather.Quarry(rock, _frame.Day); _settler.Take(Stuff.Stone, stone); if (ore) _settler.Take(Stuff.Ore, 1); }
+                    _settler.Take(Stuff.Ore, 2);
+                    Place(StandBy(rock) ?? atRock, 34, 0.4f); await Frames(3);
+                    UseNearest();
+                    _stroke = 0.44f; Stroke(0);
+                    await Snap("33-quarrying-over-the-east-bridge", 0.5);
+                    StopWork(null);
+                }
+                var masons = V(Map.QuarryYard);
+                Place(new Vector3(masons.X - 3, 0, masons.Z + 0.6f), 26, 0.6f); await Frames(3);
+                UseNearest();
+                _stroke = 0.16f; Stroke(0);
+                await Snap("34-dressing-stone-at-the-masons-yard", 0.5);
+                StopWork(null);
+
+                Jump(w => w.Hour == 16);
+                _settler.Take(Stuff.Log, 4); _settler.Take(Stuff.Plank, 10);
+                float turn = Mathf.Atan2(-V(Scenery.StallFront(5)).X, -V(Scenery.StallFront(5)).Z);      // look outward, at the stall
+                Place(V(Scenery.StallFront(5)), 30, turn); await Frames(3);
+                UseNearest();
+                await Snap("35-selling-at-the-market", 0.5);
+                Trade("sell:Log:all");
+                await Snap("36-sold", 0.5);
+                CloseTrade();
                 Walk(false);
             }
         }

@@ -14,6 +14,9 @@ uniform vec3 farms = vec3(-1050.0, -900.0, 600.0);
 uniform vec3 marsh = vec3(700.0, -1500.0, 380.0);
 uniform vec2 river = vec2(1250.0, 1150.0);
 uniform vec4 forest = vec4(-1700.0, 1190.0, 1210.0, 2700.0);   // west, east, south, north edges of the thick woods
+// For someone on foot among trees, as in the tree shader: where they stand (x, z), and from how near to how far the
+// leaves overhead are thinned out. Nothing changes while the last number is 0.
+uniform vec4 clearing = vec4(0.0);
 varying vec3 wp;
 
 float hash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -40,7 +43,10 @@ void fragment() {
 	vec3 litter = mix(vec3(0.15, 0.19, 0.12), vec3(0.23, 0.18, 0.12), smoothstep(0.35, 0.65, n2));
 	col = mix(col, litter, north * 0.9);
 	float woods = smoothstep(forest.x - 300.0, forest.x, p.x) * (1.0 - smoothstep(forest.y - 30.0, forest.y + 10.0, p.x)) * step(forest.z, p.y) * (1.0 - smoothstep(forest.w, forest.w + 500.0, p.y + (n1 - 0.5) * 400.0));
-	col = mix(col, col * 0.72, woods);
+	// The floor is painted dark for the shade of the leaves. Where they are thinned round a walker it shows as it is.
+	float glade = clearing.w > 0.0 ? 1.0 - smoothstep(clearing.z, clearing.w, distance(wp.xz, clearing.xy)) : 0.0;
+	col = mix(col, col * 0.72, woods * (1.0 - glade));
+	col *= 1.0 + 0.5 * glade * north;
 
 	// Highlands east of the river: scree and bare rock, with thin grass.
 	float east = smoothstep(river.x + 40.0, river.x + 1100.0, p.x + (n1 - 0.5) * 500.0);

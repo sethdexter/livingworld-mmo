@@ -10,9 +10,10 @@ public partial class Hud : CanvasLayer
 {
     public Action<string>? Command;
 
-    RichTextLabel _top = null!, _news = null!, _facts = null!;
-    Label _name = null!, _line = null!, _wait = null!, _flash = null!, _help = null!, _floor = null!;
-    PanelContainer _person = null!, _build = null!;
+    RichTextLabel _top = null!, _news = null!, _facts = null!, _pack = null!, _tradeWood = null!, _tradeOre = null!, _price = null!;
+    Label _name = null!, _line = null!, _wait = null!, _flash = null!, _help = null!, _floor = null!, _prompt = null!;
+    PanelContainer _person = null!, _build = null!, _packPanel = null!, _trade = null!;
+    string _lastPack = "", _lastPrice = "";
     readonly Dictionary<string, Control> _groups = new();
     string _group = "";
     readonly Dictionary<string, Button> _buttons = new();
@@ -71,9 +72,15 @@ public partial class Hud : CanvasLayer
         left.AddChild(Panel(status));
 
         var actions = new GridContainer { Columns = 3 };
-        foreach (var (id, text) in new[] { ("walk", "Walk the town"), ("build", "Build"), ("someone", "Follow someone"), ("tactical", "Tactical view"), ("attack", "Skip to next attack"), ("band", "Find a warband"), ("town", "Town"), ("camp", "Troll camp") })
+        foreach (var (id, text) in new[] { ("walk", "Walk the town"), ("build", "Build"), ("someone", "Follow someone"), ("tactical", "Tactical view"), ("attack", "Skip to next attack"), ("band", "Find a warband"), ("town", "Town"), ("woods", "Woods"), ("quarry", "Quarry"), ("camp", "Troll camp") })
             actions.AddChild(Make(id, text, id is "tactical" or "walk" or "build"));
         left.AddChild(Panel(actions));
+
+        // Under them, while on foot: what the player carries, owns and has learnt.
+        _pack = Rich(430);
+        _packPanel = Panel(_pack);
+        _packPanel.Visible = false;
+        left.AddChild(_packPanel);
 
         // Bottom left: what people are saying.
         var talk = new VBoxContainer();
@@ -101,9 +108,48 @@ public partial class Hud : CanvasLayer
         _person.GrowHorizontal = Control.GrowDirection.Begin;
         _person.Visible = false;
 
+        // Top right, in the same place: the stallholders at the market stall the player has stopped at.
+        var stall = new VBoxContainer();
+        stall.AddThemeConstantOverride("separation", 6);
+        var stallTitle = new Label { Text = "At the market" };
+        stallTitle.AddThemeFontSizeOverride("font_size", 22);
+        stall.AddChild(stallTitle);
+        _tradeWood = Rich(400);
+        stall.AddChild(_tradeWood);
+        var wood = new GridContainer { Columns = 2 };
+        foreach (string id in new[] { "trade:sell:Log:1", "trade:sell:Log:all", "trade:sell:Plank:1", "trade:sell:Plank:all", "trade:buy:Log:1", "trade:buy:Log:5" }) wood.AddChild(Make(id, "", false));
+        stall.AddChild(wood);
+        _tradeOre = Rich(400);
+        stall.AddChild(_tradeOre);
+        var ore = new GridContainer { Columns = 2 };
+        foreach (string id in new[] { "trade:sell:Ore:1", "trade:sell:Ore:all" }) ore.AddChild(Make(id, "", false));
+        stall.AddChild(ore);
+        var note = new Label { Text = "The town takes a sixteenth of every sale. Nobody here deals in rough stone or blocks." };
+        note.AddThemeColorOverride("font_color", Faint);
+        note.AddThemeFontSizeOverride("font_size", 14);
+        note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        note.CustomMinimumSize = new Vector2(400, 0);
+        stall.AddChild(note);
+        stall.AddChild(Make("trade:close", "Leave the stall", false));
+        _trade = Panel(stall);
+        root.AddChild(_trade);
+        _trade.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.TopRight, Control.LayoutPresetMode.Minsize, 14);
+        _trade.GrowHorizontal = Control.GrowDirection.Begin;
+        _trade.Visible = false;
+
         // Right: what there is to build with. Filled in by SetParts once the kit is known.
         _build = new PanelContainer { Visible = false };
         root.AddChild(_build);
+
+        // Bottom middle: what the F key would do just here. At the edge of the screen, never over the thing itself.
+        _prompt = new Label { Visible = false, HorizontalAlignment = HorizontalAlignment.Center };
+        _prompt.AddThemeFontSizeOverride("font_size", 21);
+        _prompt.AddThemeColorOverride("font_outline_color", new Color(0.03f, 0.03f, 0.03f));
+        _prompt.AddThemeConstantOverride("outline_size", 6);
+        root.AddChild(_prompt);
+        _prompt.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterBottom, Control.LayoutPresetMode.Minsize, 64);
+        _prompt.GrowHorizontal = Control.GrowDirection.Both;
+        _prompt.GrowVertical = Control.GrowDirection.Begin;
 
         _help = new Label { Text = HelpAbove, HorizontalAlignment = HorizontalAlignment.Right };
         _help.AddThemeColorOverride("font_color", Faint);
@@ -181,6 +227,9 @@ public partial class Hud : CanvasLayer
         hand.AddChild(Make("turn", "Turn it", false));
         hand.AddChild(Make("undo", "Take back the last", false));
         box.AddChild(hand);
+        _price = Rich(250);
+        box.AddChild(_price);
+        box.AddChild(Make("free", "Build for free", true));
         _build.AddChild(box);
         _build.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterRight, Control.LayoutPresetMode.Minsize, 14);
         _build.GrowHorizontal = Control.GrowDirection.Begin;
@@ -209,8 +258,8 @@ public partial class Hud : CanvasLayer
     }
 
     const string HelpBuilding = "click puts the piece up  ·  right click takes one down  ·  R turns it  ·  PgUp and PgDn change the floor  ·  Ctrl+Z takes back the last piece  ·  WASD walks  ·  B stops building";
-    const string HelpAbove = "WASD or arrows move  ·  wheel zooms  ·  Q and E turn  ·  T tactical view  ·  click a person to follow them  ·  Space pauses  ·  1 to 4 set the pace  ·  Tab walk the town  ·  F11 full screen";
-    const string HelpOnFoot = "WASD or arrows walk  ·  Shift runs  ·  click the ground to walk there  ·  wheel zooms  ·  Q and E turn  ·  click a person to see who they are  ·  B build  ·  Tab back to the view from above";
+    const string HelpAbove = "WASD or arrows move  ·  wheel zooms  ·  Q and E turn  ·  T tactical view  ·  click a person to follow them  ·  Space pauses  ·  1 to 4 set the pace  ·  Tab step down where you are looking  ·  F11 full screen";
+    const string HelpOnFoot = "WASD or arrows walk  ·  Shift runs  ·  click the ground to walk there  ·  wheel zooms  ·  Q and E turn  ·  F work or trade  ·  B build  ·  click a person to see who they are  ·  Tab back to the view from above";
 
     public void SetButtons(int speed, bool paused, bool tactical, bool walking, bool building = false)
     {
@@ -266,6 +315,89 @@ public partial class Hud : CanvasLayer
     }
 
     public void SetWaiting(bool waiting) => _wait.Visible = waiting;
+
+    // ---- the settler's pack, work and trade ----
+
+    /// <summary>Shows what the player carries, owns and has learnt, or hides it with null.</summary>
+    public void SetPack(Settler? s)
+    {
+        _packPanel.Visible = s != null;
+        if (s == null) return;
+        var t = new StringBuilder();
+        t.Append($"[font_size=20]Pack[/font_size]  [color=#998c75]{s.Weight} of {Labour.CarryLimit} kg[/color]\n");
+        string[] names = { "Logs", "Planks", "Stone", "Blocks", "Ore" };
+        for (int i = 0; i < Labour.Kinds; i++) t.Append(i > 0 ? "  " : "").Append($"[color=#998c75]{names[i]}[/color] {s.Carries[i]}");
+        t.Append($"\n{s.Coins:N0} coins");
+        for (int c = 0; c < Labour.Callings; c++) t.Append($"  ·  [color=#998c75]{Labour.CallingNames[c]}[/color] {s.Level((Calling)c)}");
+        string text = t.ToString();
+        if (text != _lastPack) _pack.Text = _lastPack = text;
+    }
+
+    /// <summary>Says what the F key would do where the player stands, or nothing with null.</summary>
+    public void SetPrompt(string? text)
+    {
+        _prompt.Visible = text != null;
+        if (text != null && _prompt.Text != text) _prompt.Text = text;
+    }
+
+    public bool Trading => _trade.Visible;
+    public void HideTrade() => _trade.Visible = false;
+
+    /// <summary>Opens the stall panel, or brings it up to date after a sale.</summary>
+    /// <param name="wood">The stallholder here who deals in timber today, if there is one.</param>
+    /// <param name="ore">And the one who deals in ore.</param>
+    public void SetTrade(Offer? wood, Offer? ore, Settler s)
+    {
+        _trade.Visible = true;
+        _person.Visible = false;
+        _tradeWood.Text = Keeper(wood, "timber", "a log");
+        _tradeOre.Text = Keeper(ore, "ore", "a lump");
+        Selling(wood, Stuff.Log, "a log");
+        Selling(wood, Stuff.Plank, "two planks");
+        Selling(ore, Stuff.Ore, "a lump of ore");
+        foreach (int n in new[] { 1, 5 })
+        {
+            var buy = _buttons[$"trade:buy:Log:{n}"];
+            int can = wood is { } w ? (int)Math.Min(Math.Min(w.Stock, s.RoomFor(Stuff.Log)), w.Price > 0 ? s.Coins / w.Price : 0) : 0;
+            buy.Text = wood is { } x ? $"Buy {(n == 1 ? "a log" : n + " logs")} for {(long)x.Price * n:N0}" : "Buy a log";
+            buy.Disabled = can < n;
+        }
+
+        static string Keeper(Offer? offer, string good, string one) => offer is not { } o
+            ? $"[color=#998c75]Nobody near this stall sells {good} today.[/color]"
+            : $"[font_size=20]{o.Name}[/font_size]  [color=#998c75]{o.Job.ToString().ToLower()}[/color]\nSells {good} at {o.Price:N0} {one} and has {o.Stock}. "
+              + (o.Room <= 0 ? "Has no room for more today." : o.Purse < o.Price ? "Has no coin to buy with today." : $"Will take {o.Room} more.");
+
+        void Selling(Offer? offer, Stuff what, string one)
+        {
+            Button single = _buttons[$"trade:sell:{what}:1"], every = _buttons[$"trade:sell:{what}:all"];
+            int bundle = World.Bundle(what), each = offer is { } o ? World.PaysFor(what, o.Price) : 0;
+            int can = offer is { } x && each > 0 ? (int)Math.Min(Math.Min(s.Has(what) / bundle, x.Room), x.Purse / each) : 0;
+            single.Text = each > 0 ? $"Sell {one} for {Net(each):N0}" : $"Sell {one}";
+            single.Disabled = can < 1;
+            every.Text = can > 1 ? $"Sell {Labour.Count(what, can * bundle)} for {Net((long)each * can):N0}" : $"Sell all your {Labour.Many[(int)what]}";
+            every.Disabled = can < 2;
+        }
+        static long Net(long cost) => cost - cost / 16;
+    }
+
+    /// <summary>In the build panel: what the piece in hand takes, and whether the pack has it.</summary>
+    public void SetPrice(BuildPart? part, Settler s, bool free)
+    {
+        if (_price == null) return;
+        _buttons["free"].SetPressedNoSignal(free);
+        string text;
+        if (free) text = "[color=#998c75]Building is free: nothing is used up.[/color]";
+        else if (part == null) text = "";
+        else
+        {
+            string takes = part.Planks > 0 && part.Blocks > 0 ? $"{Labour.Count(Stuff.Plank, part.Planks)} and {Labour.Count(Stuff.Block, part.Blocks)}"
+                : part.Planks > 0 ? Labour.Count(Stuff.Plank, part.Planks) : part.Blocks > 0 ? Labour.Count(Stuff.Block, part.Blocks) : "nothing";
+            string colour = s.CanPutUp(part) ? "#dccfae" : "#e0744a";
+            text = $"{part.Label} takes [color={colour}]{takes}[/color].\n[color=#998c75]You carry[/color] {Labour.Count(Stuff.Plank, s.Has(Stuff.Plank))} [color=#998c75]and[/color] {Labour.Count(Stuff.Block, s.Has(Stuff.Block))}.";
+        }
+        if (text != _lastPrice) _price.Text = _lastPrice = text;
+    }
 
     public void Flash(string text) { _flash.Text = text; _flash.Visible = true; _flashLeft = 3; }
 

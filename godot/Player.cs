@@ -42,6 +42,27 @@ public partial class Player : CharacterBody3D
     /// <summary>How far the right arm is raised, in radians, while working at something.</summary>
     public float ArmRaised;
 
+    MultiMesh _tool = null!;
+    MultiMeshInstance3D _toolAt = null!;
+    readonly float[] _toolBuffer = new float[20];
+    Vector3 _shoulder, _hand;
+
+    /// <summary>Puts a tool from the building kit in the right hand, or takes it away. Its grip is at its origin and its handle runs along +Z.</summary>
+    public void Hold(Mesh? tool)
+    {
+        if (tool != null && _tool.Mesh != tool) _tool.Mesh = tool;
+        _toolAt.Visible = tool != null;
+        Pose(1);
+    }
+
+    /// <summary>Turns to face a spot at once: something about to be worked on.</summary>
+    public void Face(Vector3 spot)
+    {
+        var to = spot - GlobalPosition;
+        if (to.X * to.X + to.Z * to.Z > 0.0001f) _facing = Mathf.Atan2(-to.Z, to.X);
+        Pose(1);
+    }
+
     public override void _Ready()
     {
         MotionMode = MotionModeEnum.Floating;
@@ -56,6 +77,10 @@ public partial class Player : CharacterBody3D
         var figure = Figures.Load("townsman", Crowd.ClothGain);
         _body = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = figure.Mesh, InstanceCount = 1 };
         AddChild(new MultiMeshInstance3D { Multimesh = _body, MaterialOverride = figure.Material, ExtraCullMargin = 2 });
+        _shoulder = figure.Shoulder; _hand = figure.Hand;
+        _tool = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, InstanceCount = 1 };
+        _toolAt = new MultiMeshInstance3D { Multimesh = _tool, ExtraCullMargin = 3, Visible = false };
+        AddChild(_toolAt);
         _start = GlobalPosition;
         Pose(0);
     }
@@ -162,5 +187,23 @@ public partial class Player : CharacterBody3D
         b[12] = Clothes.R; b[13] = Clothes.G; b[14] = Clothes.B; b[15] = 1;
         b[16] = _stride; b[17] = _moving * reach; b[18] = ArmRaised; b[19] = 0;
         _body.Buffer = b;
+        if (_toolAt is not { Visible: true }) return;
+
+        // The tool goes where the figure shader swings the right hand to. Its handle stands square to the arm, so
+        // that an arm raised overhead carries the head of an axe back over the shoulder and brings it down in front.
+        float swing = 0.55f * Mathf.Sin(_stride) * _moving * reach + ArmRaised, c = Mathf.Cos(swing), s = Mathf.Sin(swing);
+        var arm = _hand - _shoulder;
+        var hand = _shoulder + new Vector3(arm.X * c - arm.Y * s, arm.X * s + arm.Y * c, arm.Z);
+        var along = (hand - _shoulder).Normalized();                // the kit's tools have their working edge along +Y
+        var handle = new Vector3(-along.Y, along.X, 0);             // and their handle along +Z
+        var tool = m * new Basis(along.Cross(handle), along, handle);
+        var at = m * hand;
+        var t = _toolBuffer;
+        t[0] = tool.X.X; t[1] = tool.Y.X; t[2] = tool.Z.X; t[3] = at.X;
+        t[4] = tool.X.Y; t[5] = tool.Y.Y; t[6] = tool.Z.Y; t[7] = at.Y + hop + _lift;
+        t[8] = tool.X.Z; t[9] = tool.Y.Z; t[10] = tool.Z.Z; t[11] = at.Z;
+        t[12] = 0; t[13] = 33; t[14] = Kit.AllBuilt; t[15] = 2;       // a kit piece on its own: no building to lean with, nothing cut away, no lit windows
+        t[16] = 0; t[17] = 0; t[18] = 0; t[19] = 0;
+        _tool.Buffer = t;
     }
 }

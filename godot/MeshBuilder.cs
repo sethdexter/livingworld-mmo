@@ -13,12 +13,15 @@ public sealed class MeshBuilder
     public float Flag;
     /// <summary>1 marks faces that glow like embers whatever the light, such as eyes in the dark.</summary>
     public float Ember;
+    /// <summary>Marks faces as leaves, which thin out round someone walking under them. Kept in the colour's alpha, which nothing else reads.</summary>
+    public bool Leaf;
 
     public void Tri(Vector3 a, Vector3 b, Vector3 c, Color col)
     {
         a = Xf * a; b = Xf * b; c = Xf * c;
         var n = (c - a).Cross(b - a).Normalized();
         _v.Add(a); _v.Add(b); _v.Add(c);
+        col.A = Leaf ? 0 : 1;
         for (int i = 0; i < 3; i++) { _n.Add(n); _c.Add(col); _uv.Add(new(Flag, Ember)); }
     }
 

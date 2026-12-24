@@ -53,7 +53,7 @@ public sealed partial class World
     }
 
     /// <summary>Coins are only ever moved, never made or lost. This must equal <see cref="CoinsAtStart"/> forever.</summary>
-    public long CountCoins() => Treasury + OutsideCoins + Camp.Coins + Households.Sum(h => h.Coins);
+    public long CountCoins() => Treasury + OutsideCoins + Camp.Coins + Households.Sum(h => h.Coins) + Settlers.Sum(s => s.Coins);
     public long CoinsAtStart => _coinsAtStart;
 
     public void RunDays(int days) { for (int i = 0; i < days * 24; i++) StepHour(); }

@@ -274,6 +274,24 @@ public sealed class Kit
 
     public int PieceId(string name) => _pieceIds.TryGetValue(name, out int id) ? id : throw new InvalidOperationException($"The kit has no piece called {name}.");
 
+    /// <summary>
+    /// A piece to carry in the hand, or nothing if the kit has no such piece. It is the same shape with looks of its
+    /// own, which the hole that keeps the player in view never opens: a tool is held right where that hole is.
+    /// </summary>
+    public Mesh? InHand(string name)
+    {
+        if (!Has(name)) return null;
+        var mesh = (Mesh)Pieces[PieceId(name)].Mesh.Duplicate();
+        for (int s = 0; s < mesh.GetSurfaceCount(); s++)
+            if (mesh.SurfaceGetMaterial(s) is ShaderMaterial look)
+            {
+                var own = (ShaderMaterial)look.Duplicate();
+                own.SetShaderParameter("sight", new Vector4(0, 0, 0, 0));
+                mesh.SurfaceSetMaterial(s, own);
+            }
+        return mesh;
+    }
+
     /// <summary>Sets how many homes show a light and how bright the glass is.</summary>
     public void SetWindows(float share, float glow)
     {

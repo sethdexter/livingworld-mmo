@@ -31,8 +31,11 @@ Press Tab, or the Walk the town button, to step down into the town as a person i
 | Click the ground | walk there |
 | Mouse wheel, Q and E, or drag with the middle mouse button | zoom and turn the camera |
 | Click a person | see who they are |
+| F | work at whatever is nearest, or trade at a market stall (see Work and trade) |
 
 Walls, furniture, the town wall and the market stalls stop you. Doors are open to walk through and stairs can be climbed. When you are inside a house its walls are drawn only waist high so you can see the room, and whatever stands between you and the camera gets a hole in it.
+
+You step down wherever the view from above was looking, so the Woods and Quarry buttons followed by Tab put you there. In the woods the leaves of the trees round you are thinned out, so you see trunks, stumps and the ground and are never hidden under a treetop. Trunks and rocks stop you like walls.
 
 ## Build by hand
 
@@ -51,7 +54,28 @@ On foot, press B, or the Build button, to take a building piece in hand. A panel
 
 A wall turns its face away from the room. A beam goes outside its wall. A roof slope put one cell further in than another sits one step higher, and a ridge, gable or chimney finds its height from the roof beside it, so a roof goes up by clicking along it. What you build is crooked in the same way as the town's houses, solid in the same way, and has doors and stairs you can use. It is saved, and is there the next time you open the game.
 
-You can build on any open ground within 14 m of where you stand: the square, the streets, the empty plots at the edge of town and the land outside the walls. You cannot build on a house of the town or on the next plots it will build on. Pieces cost nothing yet.
+You can build on any open ground within 14 m of where you stand: the square, the streets, the empty plots at the edge of town and the land outside the walls. You cannot build on a house of the town or on the next plots it will build on.
+
+Pieces are made of planks and cut stone from your pack, and the panel shows what the piece in hand takes and whether you have it. Taking a piece down, or taking it back with Ctrl+Z, puts its planks and blocks back in the pack. The Build for free switch at the foot of the panel turns the cost off for trying things out.
+
+## Work and trade
+
+This is the first loop of a profession: gather, make, sell, and build with what is left. You start with 30 planks and 10 blocks and no coins. The pack panel on the left shows what you carry, its weight, your coins and your level in two professions.
+
+| Do this | To |
+| --- | --- |
+| F beside a tree | fell it: a few strokes of the axe, then it falls away from you and its logs are in your pack |
+| F beside a rock | quarry it: every fourth stroke of the pick breaks off a load of two stones, and about one load in three has a lump of ore in it |
+| F at a sawhorse or workbench | saw your logs into planks, two to a log |
+| F at a mason's bench | dress your rough stone into blocks |
+| F at a market stall | open the stall: sell logs, planks or ore to the stallholder, or buy logs |
+| F again, or walk away | stop |
+
+There is a sawyers' yard at the edge of the north woods and a masons' yard by the old quarry over the east bridge, each with benches to work at. A sawhorse or bench you build yourself works the same. A felled tree leaves a stump and grows back after 8 days. A rock shrinks as it is worked and rests for 6 days when it is worked out.
+
+The stallholders are the simulated woodcutters and miners of the town, selling that day. The price is theirs: it rises when trolls hold the bridge their goods come over and falls when they are overstocked. They pay you 80% of what they sell at, out of their own household's purse, the town takes its sixteenth, and what you sell goes on their stall for the townsfolk to buy. So a load of logs carried in while the north bridge is held is worth more, and selling a great many at once runs the stallholder out of room or coins. No coin is made or lost anywhere: the self-test counts every coin in the world after a sale.
+
+Felling and quarrying are practice in the Resources profession, sawing, dressing and building in Infrastructure. Each level makes that work an eighth quicker. The pack, your coins and your practice are saved.
 
 ## Buildings
 
@@ -70,7 +94,7 @@ You need [Godot 4.7.2 .NET](https://godotengine.org/download) and the [.NET 10 S
     godot --path .
     godot --path . -- --seed 2            another world; the same seed always gives the same world
     godot --path . -- --selftest          presses every control, reports, and exits with 0 if all is well
-    godot --path . -- --shots shots       saves 30 screenshots of set moments into a folder (add --only world, town, walk or build for one group)
+    godot --path . -- --shots shots       saves 36 screenshots of set moments into a folder (add --only world, town, walk, build or work for one group)
 
 The simulation alone, with no graphics, from this folder:
 
@@ -102,6 +126,9 @@ A year is 120 days: four seasons of 30.
 | `godot/Player.cs` | The player on foot: a body that walls stop, and feet that find floors and stairs |
 | `src/LivingWorld.Sim/Building.cs` | Building by hand: the pieces to choose from, how each jumps to the grid, what may stand where, saving |
 | `godot/Built.cs` | Draws what is built by hand, makes it solid, and shows the piece in the builder's hand |
+| `src/LivingWorld.Sim/Trades.cs` | Work and trade: what a pack holds, what trees and rocks give and when they come back, practice and levels, selling to and buying from a stallholder |
+| `godot/Gather.cs` | Every tree and rock as a thing that can be worked: felling, stumps, shrinking rocks, and trunks that stop the walker |
+| `godot/MainLabour.cs` | The F key: what is in reach, the strokes of the work, the two yards, the stall, paying for building pieces, saving the pack |
 | `godot/Figures.cs`, `godot/figure.gdshader` | The art thread's people and trolls, and how their limbs swing |
 | `godot/Crowd.cs` | Every person and troll in sight, drawn in a few batches each frame |
 | `godot/Rig.cs` | Camera, sun and moon, rain and fog |
@@ -120,7 +147,13 @@ A year is 120 days: four seasons of 30.
 - Houses within 20 m of the player are solid (`SolidWithin` in `Houses.cs`). Indoors the walls are cut 1.3 m above your floor (`CutAbove`).
 - Building by hand uses one grid for the whole world, lined up with north, not with the nearest street. Pieces within 10 m of each other join into one lot, which leans as one building (`Lot.Reach` in `Building.cs`); anything further off starts its own.
 - A builder reaches 14 m (`ArmsReach` in `Built.cs`). The town keeps its houses and the next 150 plots it will build on (`PlotsKeptFree`). Building goes up to the fourth floor (`TopFloor`).
-- Nothing checks that a piece is held up, so a floor can hang in the air. Each piece already has a price in planks and cut stone in `Building.cs`, which nothing charges yet.
+- Nothing checks that a piece is held up, so a floor can hang in the air, and taking down a lower roof slope leaves the ones above it where they were.
+- Reach is measured along the ground, so an upper floor can be built from the street below it.
+- Work and trade, all in `Labour` in `Trades.cs` unless said otherwise: one key does whatever is nearest; one press keeps the work going until it is done or you walk off; tools never wear out and you always have them; the pack holds 400 kg (`CarryLimit`); a newcomer starts with 30 planks and 10 blocks; a tree gives 2 to 6 logs by its size and grows back in 8 days; a rock rests 6 days; one load of stone in three has ore; a log makes 2 planks and a stone 1 block; each level is an eighth quicker and takes 40, 160, 360 practice and so on.
+- A stall pays 80% of the stallholder's own price and takes planks by the pair at a fifth more than a log (`StallPaysShare` and `SawnPremium`). Nobody buys rough stone or blocks yet: they are for building. The market never closes to the player.
+- Building costs materials unless Build for free is on. Each piece's price in planks and blocks is in the parts list in `Building.cs`.
+- Stepping down with Tab puts you where the view from above was looking if that is more than 60 m from where you last stood. This stands in for travel while there is one small map: the real game has no fast travel.
+- The pack, coins, practice and the free-building switch are kept in `settler.json` beside `built.json`. Delete it to start as a newcomer.
 - What is built is kept in `built.json` in the game's own data folder. Delete that file to start with clear ground.
 
 ## Known simplifications
@@ -136,4 +169,9 @@ A year is 120 days: four seasons of 30.
 - Doors stand ajar and do not swing.
 - The townsfolk do not know about hand-built things yet: they walk through them, and the town's builders could one day reach a plot the player has built on.
 - A hand-built building has no far-away stand-in: it is drawn in full at any distance.
-- One player and no server. Only what is built by hand is saved; the town starts again on day 1 each time.
+- Indoors, walls drawn waist high still stop you at full height, and an open door leaf is not solid.
+- Only the player gathers by hand. The simulated woodcutters and miners still make their goods as numbers, and do not fell the trees you see.
+- Trolls ignore the player, so the woods are safe to work even while the north bridge is held. That is exactly when timber sells best, which will need a danger to match.
+- Felled trees and worked rocks are remembered only until the game is closed. There is no saw to show yet, so sawing is done with empty hands.
+- A sale acts on the simulation as it stands, which runs up to an hour ahead of what is drawn.
+- One player and no server. What is built by hand and what the player carries are saved; the town starts again on day 1 each time.
