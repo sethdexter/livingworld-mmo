@@ -26,7 +26,13 @@ public partial class Built : Node3D
     const float BendHalfWidth = 10, BendSize = BendHalfWidth + 32 * 8, BendEaves = 8 * Kit.Storey;
     /// <summary>The windows of hand-built houses light up with the town's: when this share of homes has a light on.</summary>
     const float LightsAt = 0.45f;
-    const string SavedIn = "user://built.json", SetAsideIn = "user://built.unreadable.json";
+    /// <summary>The file what is built is kept in.</summary>
+    public string SavedIn = "user://built.json";
+    string SetAsideIn => SavedIn.Replace(".json", ".unreadable.json");
+    /// <summary>False in the wider land, where the first town's own grounds are not.</summary>
+    public bool Town = true;
+    /// <summary>Forgets everything built, without touching its file: for when another land is opened.</summary>
+    public void Clear() { Lots = new Lots(); _drawn = -1; }
     static readonly Color Fits = new(0.95f, 0.86f, 0.62f, 0.3f), Refused = new(0.95f, 0.22f, 0.14f, 0.5f);
 
     public Lots Lots { get; private set; } = new();
@@ -122,7 +128,7 @@ public partial class Built : Node3D
     string? Why(in Aim aim, Vector3? feet)
     {
         if ((Lots.Refusal(aim) ?? Common.Refusal(aim)) is { } refusal) return refusal;
-        if (TownPlan.LandmarkAt(new Point(aim.X, -aim.Z), 1.5) is { } mark) return $"That is the town's ground, by the {mark.Plan.Replace('_', ' ')}.";
+        if (Town && TownPlan.LandmarkAt(new Point(aim.X, -aim.Z), 1.5) is { } mark) return $"That is the town's ground, by the {mark.Plan.Replace('_', ' ')}.";
         if (_houses.OnPlot(new Point(aim.X, -aim.Z), PlotClearance)) return "The town has that ground: somebody's house stands there.";
         if (feet is not { } at) return null;
         float dx = aim.X - at.X, dz = aim.Z - at.Z;

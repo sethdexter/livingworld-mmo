@@ -1,0 +1,219 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Godot;
+using LivingWorld.Sim;
+
+namespace LivingWorld.View;
+
+/// <summary>
+/// Building by hand in the wider land: the same pieces, the same rules of what fits where and the same cost in
+/// planks and blocks from the pack as in the first town. B on foot takes up the builder's hand and puts it down.
+/// What is built is kept in a file of its own beside the land's.
+/// </summary>
+public partial class RealmMain
+{
+    Built _built = null!;
+    BuildPanel _buildPanel = null!;
+    bool _building;
+    int _builtFor = int.MinValue;
+    string _buildSaid = "";
+
+    void BeginBuild()
+    {
+        AddChild(_built = new Built { Name = "Built", Town = false, Ladders = _me.Ladders });
+        _hud.AddChild(_buildPanel = new BuildPanel { Theme = _hud.Look, Visible = false });
+        _buildPanel.Chosen += piece => { _built.Part = _built.Parts.Find(p => p.Piece == piece) ?? _built.Part; _built.Turns = 0; };
+    }
+
+    string BuiltFile => $"user://lands/built-{_seed}.json";
+
+    /// <summary>Call every frame, after the walker has moved.</summary>
+    void Building(float delta)
+    {
+        if (_builtFor != _seed)
+        {
+            // Another land: what was built in the last one stays in its own file, and this one's is read.
+            _builtFor = _seed; _built.SavedIn = BuiltFile; _built.Clear();
+            if (_keeps) _built.Load();
+            _buildPanel.Fill(_built.Parts);
+        }
+        if (_building && !_afoot) SetBuilding(false);
+        if (_building)
+        {
+            var mouse = GetViewport().GetMousePosition();
+            _built.Point(_rig.Cam.ProjectRayOrigin(mouse), _rig.Cam.ProjectRayNormal(mouse), _me.Feet);
+            var part = _built.Part;
+            string has = _self == null ? "" : $"You carry {_self.Has(Stuff.Plank)} planks and {_self.Has(Stuff.Block)} dressed blocks.";
+            string takes = part == null ? "" : part.Planks + part.Blocks == 0 ? $"{part.Label} takes nothing." : $"{part.Label} takes {(part.Planks > 0 ? $"{part.Planks} planks" : "")}{(part.Planks > 0 && part.Blocks > 0 ? " and " : "")}{(part.Blocks > 0 ? $"{part.Blocks} blocks" : "")}.";
+            string said = $"{takes} {has}\nFloor {_built.Floor}. {_built.Problem ?? ""}";
+            if (said != _buildSaid) _buildPanel.Say(_buildSaid = said);
+        }
+        _built.Look(_afoot ? _me.Feet : null, delta);
+    }
+
+    void SetBuilding(bool on)
+    {
+        _building = _built.Building = on && _afoot;
+        _buildPanel.Visible = _building;
+        if (_building) _hud.Flash("Building. Click puts the piece up, right click takes one down, R turns it, PgUp and PgDn change the floor, Ctrl+Z takes back the last, B puts the hand down.");
+    }
+
+    /// <summary>True if the builder's hand took the key or the click.</summary>
+    bool BuildInput(InputEvent e)
+    {
+        if (!_afoot) return false;
+        if (e is InputEventKey { Pressed: true } key)
+        {
+            if (key.Keycode == Key.B && !key.Echo) { SetBuilding(!_building); return true; }
+            if (!_building) return false;
+            switch (key.Keycode)
+            {
+                case Key.R: _built.Turns++; return true;
+                case Key.Pageup: _built.Floor = Math.Min(Lots.TopFloor, _built.Floor + 1); return true;
+                case Key.Pagedown: _built.Floor = Math.Max(0, _built.Floor - 1); return true;
+                case Key.Z when key.CtrlPressed: if (_built.Undo() is { } back) Reclaim(back); else _hud.Flash("Nothing of yours is left to take back."); return true;
+                case Key.Escape: SetBuilding(false); return true;
+            }
+            return false;
+        }
+        if (_building && e is InputEventMouseButton { Pressed: true } click)
+        {
+            if (click.ButtonIndex == MouseButton.Left) { PutPiece(); return true; }
+            if (click.ButtonIndex == MouseButton.Right) { Reclaim(_built.TakeDown(_me.Feet)); return true; }
+        }
+        return false;
+    }
+
+    /// <summary>Puts up the piece in hand, out of the planks and blocks in the pack.</summary>
+    void PutPiece()
+    {
+        var part = _built.Part;
+        if (part == null) return;
+        if (_self == null) { _hud.Flash("There is nobody here to build yet."); return; }
+        if (!_self.CanPutUp(part)) { _hud.Flash($"{part.Label} takes {part.Planks} planks and {part.Blocks} blocks, and you carry {_self.Has(Stuff.Plank)} and {_self.Has(Stuff.Block)}."); return; }
+        if (_built.Put(true)) { lock (_gate) _self.PutUp(part); KeepBuilt(); }
+        else if (_built.Problem is { } why) _hud.Flash(why);
+    }
+
+    /// <summary>What comes down goes back in the pack, if it was paid for when it went up.</summary>
+    void Reclaim((BuildPart Part, bool Paid)? down)
+    {
+        if (down is not { } piece) return;
+        if (piece.Paid && _self != null) lock (_gate) _self.TakeDown(piece.Part);
+        KeepBuilt();
+    }
+
+    /// <summary>Puts up a small two-storey hut, one piece at a time, as a builder would. For the pictures.</summary>
+    (int Up, int Refused) Hut(float x, float z)
+    {
+        int up = 0, refused = 0;
+        void Put(string piece, float px, float pz, int floor = 0, int turns = 0) { if (_built.PutAt(piece, x + px, z + pz, floor, turns)) up++; else { refused++; GD.Print($"hut: {piece} at {px}, {pz} on floor {floor} was refused"); } }
+        var sides = new[] { (-1f, 2.2f), (1f, 2.2f), (-1f, -2.2f), (1f, -2.2f), (2.2f, -1f), (2.2f, 1f), (-2.2f, -1f), (-2.2f, 1f) };
+        for (int floor = 0; floor < 2; floor++)
+        {
+            foreach (float cx in new[] { -1f, 1f }) foreach (float cz in new[] { -1f, 1f }) if (floor == 0 || cx > 0 || cz > 0) Put("floor_plank", cx, cz, floor);
+            foreach (float px in new[] { -2f, 0, 2 }) foreach (float pz in new[] { -2f, 0, 2 }) if (px != 0 || pz != 0) Put("post_oak", px, pz, floor);
+            string wall = floor == 0 ? "wall_stone" : "wall_timber";
+            for (int i = 0; i < sides.Length; i++)
+            {
+                string kind = i == 0 && floor == 0 ? "_door" : i is 1 or 5 || (i == 0 && floor == 1) || (i == 3 && floor == 1) ? "_window" : "";
+                Put(wall + kind, sides[i].Item1, sides[i].Item2, floor);
+                Put("beam_oak", sides[i].Item1, sides[i].Item2, floor);
+            }
+        }
+        Put("stairs_plank_steep", -0.5f, -0.5f, 0, 1);
+        Put("roof_slate_slope_end_l", -1, 1, 2); Put("roof_slate_slope_end_r", 1, 1, 2);
+        Put("roof_slate_slope_end_r", -1, -1, 2, 2); Put("roof_slate_slope_end_l", 1, -1, 2, 2);
+        Put("roof_ridge", -1, 0.1f, 2); Put("roof_ridge", 1, 0.1f, 2);
+        foreach (float gx in new[] { -2.1f, 2.1f }) { Put("gable_timber", gx, 1, 2); Put("gable_timber", gx, -1, 2); }
+        Put("chimney_stone", 1, -1, 2);
+        return (up, refused);
+    }
+
+    /// <summary>For the pictures: a hut by the first village, then one floor laid by the builder's own hand out of the pack.</summary>
+    async System.Threading.Tasks.Task BuildShots(Func<string, System.Threading.Tasks.Task> snap)
+    {
+        if (_frame.Places.Length == 0) return;
+        var c = _frame.Places[0].Centre; Point spot = c;
+        for (int i = 1; i < 400; i++) { var p = new Point(c.X + Math.Cos(i * 0.7) * (20 + i * 0.5), c.Y + Math.Sin(i * 0.7) * (20 + i * 0.5)); if (!_houses.OnPlot(p, 14) && _frame.Wall.All(w => Away(p, w.A, w.B) > 14) && !_realm.ByWater(p)) { spot = p; break; } }
+        static double Away(Point p, Point a, Point b) { double dx = b.X - a.X, dy = b.Y - a.Y, t = Math.Clamp(((p.X - a.X) * dx + (p.Y - a.Y) * dy) / Math.Max(1e-9, dx * dx + dy * dy), 0, 1); return Math.Sqrt((p.X - a.X - t * dx) * (p.X - a.X - t * dx) + (p.Y - a.Y - t * dy) * (p.Y - a.Y - t * dy)); }
+        var at = Main.V(spot); at = new Vector3(Mathf.Round(at.X / 2) * 2, 0, Mathf.Round(at.Z / 2) * 2);
+        var (up, refused) = Hut(at.X, at.Z);
+        _rig.Jump(at, 26, 0.6f, false); Walk(true);
+        for (int i = 0; i < 8; i++) { Present(0.05f); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+        string hand = "not afoot";
+        if (_afoot && _self != null)
+        {
+            lock (_gate) _self.Take(Ware.Plank, 40);
+            int planks = _self.Has(Stuff.Plank);
+            SetBuilding(true); _built.Part = _built.Parts.Find(p => p.Piece == "floor_plank"); _built.Floor = 0;
+            var aim = _me.Feet + new Vector3(3, 0, 1);
+            _built.Point(aim + new Vector3(0, 8, 0), Vector3.Down, _me.Feet);
+            int before = _built.Lots.Count; PutPiece();
+            hand = $"aimed {_built.Aimed != null}, problem {_built.Problem}, pieces {before} to {_built.Lots.Count}, planks {planks} to {_self.Has(Stuff.Plank)}, solid {_built.SolidCount}";
+        }
+        GD.Print($"build: hut {up} up, {refused} refused; by hand: {hand}; self {_self != null}, afoot {_afoot}");
+        await snap("28-building-by-hand");
+        SetBuilding(false); Walk(false); _rig.Jump(at, 30, 0.6f, false);
+        await snap("29-built");
+    }
+
+    void KeepBuilt() { if (_keeps) { DirAccess.MakeDirRecursiveAbsolute("user://lands"); _built.Save(); } }
+}
+
+/// <summary>The builder's choice of pieces: the kinds along the top, the pieces of the kind chosen below.</summary>
+public partial class BuildPanel : PanelContainer
+{
+    public event Action<string>? Chosen;
+    readonly HFlowContainer _groups = new() { CustomMinimumSize = new Vector2(420, 0) };
+    readonly GridContainer _pieces = new() { Columns = 2 };
+    readonly Label _says = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(420, 0) };
+    IReadOnlyList<BuildPart> _parts = Array.Empty<BuildPart>();
+    string _group = "", _inHand = "";
+
+    public override void _Ready()
+    {
+        SetAnchorsAndOffsetsPreset(LayoutPreset.TopRight, LayoutPresetMode.Minsize, 14);
+        GrowHorizontal = GrowDirection.Begin;
+        var box = new VBoxContainer();
+        box.AddThemeConstantOverride("separation", 8);
+        box.AddChild(new Label { Text = "Build" });
+        box.AddChild(_groups);
+        box.AddChild(_pieces);
+        box.AddChild(_says);
+        AddChild(box);
+    }
+
+    public void Fill(IReadOnlyList<BuildPart> parts)
+    {
+        _parts = parts;
+        foreach (var c in _groups.GetChildren()) c.QueueFree();
+        foreach (string g in parts.Select(p => p.Group).Distinct())
+        {
+            var b = new Button { Text = g, ToggleMode = true, FocusMode = FocusModeEnum.None };
+            b.AddThemeFontSizeOverride("font_size", 13);
+            b.Pressed += () => Show(g);
+            _groups.AddChild(b);
+        }
+        if (parts.Count > 0) { _inHand = parts[0].Piece; Show(parts[0].Group); }
+    }
+
+    void Show(string group)
+    {
+        _group = group;
+        foreach (var c in _groups.GetChildren()) if (c is Button b) b.ButtonPressed = b.Text == group;
+        foreach (var c in _pieces.GetChildren()) c.QueueFree();
+        foreach (var part in _parts.Where(p => p.Group == group))
+        {
+            string cost = part.Planks + part.Blocks == 0 ? "" : $"  ({(part.Planks > 0 ? $"{part.Planks}p" : "")}{(part.Planks > 0 && part.Blocks > 0 ? " " : "")}{(part.Blocks > 0 ? $"{part.Blocks}b" : "")})";
+            var b = new Button { Text = part.Label + cost, ToggleMode = true, ButtonPressed = part.Piece == _inHand, FocusMode = FocusModeEnum.None, Alignment = HorizontalAlignment.Left };
+            b.AddThemeFontSizeOverride("font_size", 13);
+            string piece = part.Piece;
+            b.Pressed += () => { _inHand = piece; Chosen?.Invoke(piece); foreach (var o in _pieces.GetChildren()) if (o is Button ob) ob.ButtonPressed = ob == b; };
+            _pieces.AddChild(b);
+        }
+    }
+
+    public void Say(string text) => _says.Text = text;
+}

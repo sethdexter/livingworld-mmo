@@ -73,7 +73,7 @@ public partial class RealmMain : Node3D
         _hud.SetButtons(_speed, _paused, _running);
         if (_shots == null && kept == null) _hud.Flash("Day one. A few families by a well, in four places far apart. Nothing else has been built: let time run and watch.");
         bool pictures = _shots != null;       // the play-through on foot sets it too, and takes its own
-        BeginFolk(args);       // before the pictures, which draw a frame straight away and need the walker to exist
+        BeginFolk(args); BeginBuild();       // before the pictures, which draw a frame straight away and need the walker to exist
         if (_fps) RunFps(_shots!); else if (pictures) RunShots(_shots!);
         CarryOn(kept);
     }
@@ -191,6 +191,7 @@ public partial class RealmMain : Node3D
     void Present(float delta)
     {
         Afoot(delta);
+        Building(delta);
         float grow = Mathf.Clamp(_rig.Dist / 90f, 1, 4);
         _crowd.Draw(_frame, Math.Min(_hourPart, 1), _time, grow, _follow, _rig.Cam.GlobalPosition, SecondsPerHour[_speed], _afoot ? _me.Feet : null, _unseen, _others);
         if (_follow >= 0 && _crowd.FollowAt is { } at) _rig.Goal = new Vector3(at.X, 0, at.Z);
@@ -206,7 +207,7 @@ public partial class RealmMain : Node3D
 
     public override void _UnhandledInput(InputEvent e)
     {
-        if (FolkInput(e)) return;
+        if (BuildInput(e) || FolkInput(e)) return;
         if (e is InputEventMouseButton { Pressed: true } click)
         {
             if (click.ButtonIndex == MouseButton.WheelUp) _rig.Zoom(1 / 1.12f);
@@ -307,6 +308,7 @@ public partial class RealmMain : Node3D
                 _rig.Jump(Main.V(Largest().Centre) + new Vector3(500, 0, 300), 160, 0.7f, false); await Snap("21-woods-160");
                 _rig.Jump(Main.V(Largest().Centre), 2500, 0.3f, false); await Snap("22-woods-2500");
                 if (_frame.Herds.Length > 0) { var most = _frame.Herds.OrderByDescending(x => x.Beasts).First(); _rig.Jump(Main.V(most.At), 70, 0.6f, false); await Snap("23-a-herd"); _rig.Jump(Main.V(most.At), 22, 0.6f, false); await Snap("24-a-herd-close"); var cows = _frame.Herds.Where(x => x.Kind == Beast.Horse).OrderByDescending(x => x.Beasts).FirstOrDefault(); if (cows != null) { _rig.Jump(Main.V(cows.At), 26, 0.6f, false); await Snap("25-other-beasts"); } GD.Print($"herds {_frame.Herds.Length}, beasts {_frame.Herds.Sum(x => x.Beasts)}, largest {most.Beasts} {most.Kind} reach {most.Reach}"); }
+                await BuildShots(Snap);
                 if (_frame.Beds.Length > 0) { var big = _frame.Beds.OrderByDescending(x => x.Size).First(); _rig.Jump(Main.V(big.At), 28, 0.6f, false); await Snap("26-a-garden"); GD.Print($"beds {_frame.Beds.Length}, largest {big.Size} state {big.State}; ploughing {_frame.Herds.Count(x => x.Ploughs)}"); }
                 { var team = _frame.Herds.FirstOrDefault(x => x.Ploughs); if (team.Beasts > 0) { _rig.Jump(Main.V(team.At), 24, 0.6f, false); await Snap("27-a-plough-team"); } }
                 if (_frame.Camps.Length > 0) { _rig.Jump(Main.V(_frame.Camps[0].Centre), 110, 0.6f, false); await Snap("12-a-troll-camp"); }
@@ -928,6 +930,8 @@ public partial class Land : Node3D
 /// <summary>What is written on the screen over the wider land: the date, the places, the controls and the chronicle.</summary>
 public partial class RealmHud : CanvasLayer
 {
+    /// <summary>The look of every panel, for panels made elsewhere.</summary>
+    public Theme Look = null!;
     public Action<string>? Command;
     static readonly Color Ink = new(0.86f, 0.8f, 0.68f);
     static readonly string[] Seasons = { "Spring", "Summer", "Autumn", "Winter" };
@@ -961,7 +965,7 @@ public partial class RealmHud : CanvasLayer
         theme.SetColor("font_color", "Label", Ink);
         theme.SetColor("default_color", "RichTextLabel", Ink);
 
-        var root = new Control { Theme = theme, MouseFilter = Control.MouseFilterEnum.Ignore };
+        var root = new Control { Theme = Look = theme, MouseFilter = Control.MouseFilterEnum.Ignore };
         root.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         AddChild(root);
 
