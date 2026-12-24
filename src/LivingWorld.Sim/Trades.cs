@@ -67,7 +67,7 @@ public static class Labour
 /// Someone played by a person rather than by the simulation: what they carry, what coin they have and what they have
 /// learnt. They live in the same world as everyone else and trade with the same stallholders.
 /// </summary>
-public sealed class Settler
+public sealed partial class Settler
 {
     /// <summary>Coins in hand. Only the world's own dealings change this, so that money is never made or lost.</summary>
     public long Coins { get; internal set; }
@@ -80,7 +80,7 @@ public sealed class Settler
     public int Version { get; private set; }
 
     public int Has(Stuff what) => _carries[(int)what];
-    public int Weight { get { int sum = 0; for (int i = 0; i < Labour.Kinds; i++) sum += _carries[i] * Labour.Weight[i]; return sum; } }
+    public int Weight { get { int sum = LoadWeight; for (int i = 0; i < Labour.Kinds; i++) sum += _carries[i] * Labour.Weight[i]; return sum; } }
     /// <summary>How many more of something fit in the pack.</summary>
     public int RoomFor(Stuff what) => Math.Max(0, (Labour.CarryLimit - Weight) / Labour.Weight[(int)what]);
     public int Level(Calling c) => Labour.LevelOf(_practice[(int)c]);
