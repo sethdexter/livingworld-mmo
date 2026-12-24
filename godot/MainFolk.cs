@@ -40,7 +40,7 @@ public partial class RealmMain
     {
         AddChild(_me = new Player { Name = "Player", Visible = false });
         _me.Ladders = _houses.Ladders = new Ladders();
-        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--folk-shots") { _shots = args[i + 1]; RunFolkShots(_shots); }
+        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--folk-shots" && !_opened) { _shots = args[i + 1]; RunFolkShots(_shots); }
     }
 
     /// <summary>Runs something with the simulation held still. False if it is busy and the caller would not wait.</summary>
@@ -601,6 +601,7 @@ public partial class RealmMain
                 _trail = null;
             }
             Check(through == 0 && caught >= houses - 1, $"a guard runs round {houses} houses: {through} steps through a wall, catches the player at {caught}");
+            await KeptAndOpened(dir, Check, Frames, Snap);
             Walk(false); Check(!_afoot, "and back up to the view from above"); Check(_realm.CountCoins() == _realm.CoinsBrought, "no coin made or lost");
         }
         catch (Exception e) { GD.PrintErr(e); bad++; }

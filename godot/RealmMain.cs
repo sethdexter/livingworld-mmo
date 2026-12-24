@@ -48,9 +48,9 @@ public partial class RealmMain : Node3D
             if (args[i] == "--realm-shots") _shots = args[i + 1];
             if (args[i] == "--realm-fps") { _shots = args[i + 1]; _fps = true; }
         }
+        var kept = OpenKept(args);
+        if (kept == null) { _realm = new Realm(new RealmOptions { Seed = _seed }); _frames = new RealmFrames(_realm); }
         _nextSeed = _seed + 1;
-        _realm = new Realm(new RealmOptions { Seed = _seed });
-        _frames = new RealmFrames(_realm);
 
         AddChild(_rig = new Rig { Name = "Rig", MaxDist = 30000, Bounds = new Vector4(-8200, 8200, -8200, 8200) });
         AddChild(_houses = new Houses { Name = "Houses", Wider = true });
@@ -61,14 +61,19 @@ public partial class RealmMain : Node3D
         _hud.Command = Do;
         _rig.Moved = () => { if (_follow >= 0) Follow(-1); };
 
-        _frames.Skip(7);        // open in the morning of the first day
-        Take(_frames.Next());
+        if (kept == null)
+        {
+            _frames.Skip(7);        // open in the morning of the first day
+            Take(_frames.Next());
+        }
+        else Take(kept.Shown);
         var first = _frame.Places.Length > 0 ? _frame.Places[0].Centre : new Point(0, 0);
         _rig.Jump(Main.V(first), 150, 0.5f, false);
         _hud.SetButtons(_speed, _paused, _running);
-        if (_shots == null) _hud.Flash("Day one. A few families by a well, in four places far apart. Nothing else has been built: let time run and watch.");
+        if (_shots == null && kept == null) _hud.Flash("Day one. A few families by a well, in four places far apart. Nothing else has been built: let time run and watch.");
         if (_fps) RunFps(_shots!); else if (_shots != null) RunShots(_shots);
         BeginFolk(args);
+        CarryOn(kept);
     }
 
     void Take(Frame f)
@@ -131,8 +136,11 @@ public partial class RealmMain : Node3D
                 if (_crowd.SeenIds.Count > 0) Follow(_crowd.SeenIds[(int)(GD.Randi() % (uint)_crowd.SeenIds.Count)]);
                 break;
             case "unfollow": Follow(-1); break;
+            case "earlier": Earlier(); return;
             case "new":
-                // Another land, from its own first day.
+                // Another land, from its own first day. This one can be come back to.
+                if (!KeepNow()) { _hud.Flash("This land could not be saved, so it stays open. See the log."); return; }
+                _nextSeed = Math.Max(_nextSeed, FreeSeed());
                 GetTree().Root.CallDeferred(Node.MethodName.AddChild, new RealmMain { Name = "Realm" + _nextSeed });
                 QueueFree();
                 return;
@@ -175,6 +183,7 @@ public partial class RealmMain : Node3D
             }
         }
         Present((float)delta);
+        KeepNowAndThen();
     }
 
     void Present(float delta)
@@ -829,7 +838,7 @@ public partial class RealmHud : CanvasLayer
         left.AddChild(Panel(status));
 
         var actions = new GridContainer { Columns = 3 };
-        foreach (var (id, text, toggles) in new[] { ("run", "Let the years run", true), ("day", "Skip a day", false), ("month", "Skip a month", false), ("year", "Skip a year", false), ("decade", "Skip ten years", false), ("new", "A new land", false),
+        foreach (var (id, text, toggles) in new[] { ("run", "Let the years run", true), ("day", "Skip a day", false), ("month", "Skip a month", false), ("year", "Skip a year", false), ("decade", "Skip ten years", false), ("new", "A new land", false), ("earlier", "Another of your lands", false),
             ("land", "The whole land", false), ("tactical", "From above", false), ("someone", "Follow someone", false), ("walk", "Walk the land", false) })
             actions.AddChild(Make(id, text, toggles));
         var above = Panel(actions); left.AddChild(above);

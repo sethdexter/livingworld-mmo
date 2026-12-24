@@ -1,0 +1,52 @@
+using LivingWorld.Sim;
+using Xunit;
+
+namespace LivingWorld.Tests;
+
+/// <summary>A saved land goes on exactly as it would have, and a bad file never costs more than the last few minutes.</summary>
+public sealed class AKeptLand : IDisposable
+{
+    readonly string _dir = Directory.CreateTempSubdirectory("lands").FullName;
+    string At => Path.Combine(_dir, "one.land");
+    public void Dispose() => Directory.Delete(_dir, true);
+
+    static Kept Land(int seed, int days)
+    {
+        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = seed })); var you = frames.Realm.Settle(4000);
+        frames.Skip(24 * days + 9); return new Kept { Land = frames, Shown = frames.Next(), Seed = seed, You = you, At = new(12, 34), Afoot = true };
+    }
+
+    [Theory, InlineData(3), InlineData(6)]
+    public void GoesOnAsItWouldHave(int seed)
+    {
+        var land = Land(seed, 500); var realm = land.Land.Realm; var you = land.You!;
+        // With something of everything the player can have a hand in: a bed, a job, a stall with somebody minding it, goods and a crime.
+        var town = realm.Places.OrderByDescending(p => p.Streets.Reach).First(p => p.Living); foreach (var w in new[] { Ware.Plank, Ware.Log, Ware.Bread }) you.Take(w, Realm.StallPlanks + 5);
+        if (realm.Beds(you, town.Id) is { Count: > 0 } beds) realm.TakeBed(you, beds[0].Family); if (realm.Board(town.Id).FirstOrDefault(j => realm.WhyNot(you, j) == null) is { } job) land.Heading = realm.TakeJob(you, job);
+        if (realm.OpenBooth(you, town.Id) is { } stall) { realm.Shelve(stall, Ware.Log, 4); realm.MoveCoins(stall, 400); realm.HireClerk(stall); realm.SetBid(stall, Ware.Grain, 10, 100); }
+        var who = land.Shown.Walkers.Take(land.Shown.Count).First(w => realm.Souls[w.Id].Clan < 0); land.Land.Steal(you, who.Id, 5, who.From, 0, land.Shown); Assert.NotEmpty(realm.Wrongs); Assert.NotEmpty(realm.Booths);
+
+        var again = Keeping.Read(Keeping.Write(land)); Assert.NotSame(land.Land, again.Land); Assert.Contains(again.You!, again.Land.Realm.Settlers); Assert.Equal(land.Heading == null, again.Heading == null); Assert.True(again.Heading == null || again.Land.Realm.Tasks.Contains(again.Heading));
+        Assert.Equal(land.At, again.At); Assert.Equal(you.Coins, again.You!.Coins); Assert.Equal(realm.Booths.Count, again.Land.Realm.Booths.Count);
+        for (int part = 0; part < 3; part++)
+        {
+            land.Land.Skip(24 * 20 + 5); again.Land.Skip(24 * 20 + 5); land.Shown = land.Land.Next(); again.Shown = again.Land.Next();
+            Assert.True(Keeping.Write(land).AsSpan().SequenceEqual(Keeping.Write(again)), $"the two lands part between day {again.Land.Realm.Day - 21} and {again.Land.Realm.Day}");
+        }
+        Assert.Equal(again.Land.Realm.CoinsBrought, again.Land.Realm.CountCoins());
+    }
+
+    [Fact]
+    public void ADamagedSaveFallsBackOnTheOneBefore()
+    {
+        var land = Land(2, 20); Assert.Null(Keeping.Load(At, out _)); Keeping.Save(Keeping.Write(land), At); int first = land.Land.Realm.Day;
+        land.Land.Skip(48); Keeping.Save(Keeping.Write(land), At); Assert.Equal(first + 2, Keeping.Load(At, out bool older)!.Land.Realm.Day); Assert.False(older);
+        var bytes = File.ReadAllBytes(At); bytes[bytes.Length / 2] ^= 1; File.WriteAllBytes(At, bytes);
+        Assert.Equal(first, Keeping.Load(At, out older)!.Land.Realm.Day); Assert.True(older);
+        // Saving again must not put the damaged one in place of the good one.
+        Keeping.Save(Keeping.Write(land), At); Assert.Equal(first + 2, Keeping.Load(At, out older)!.Land.Realm.Day); Assert.False(older); File.Delete(At); Assert.Equal(first, Keeping.Load(At, out older)!.Land.Realm.Day); Assert.True(older);
+        // Half a file, and nothing older: it says so, and setting them aside keeps both.
+        File.WriteAllBytes(At, bytes[..(bytes.Length / 3)]); File.WriteAllBytes(Keeping.Older(At), bytes); Assert.Throws<KeepingException>(() => Keeping.Load(At, out _));
+        Keeping.SetAside(At); Assert.Null(Keeping.Load(At, out _)); Assert.True(File.Exists(Keeping.Aside(At)) && File.Exists(Keeping.Aside(Keeping.Older(At))));
+    }
+}
