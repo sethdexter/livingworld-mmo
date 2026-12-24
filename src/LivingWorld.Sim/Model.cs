@@ -46,6 +46,10 @@ public sealed class Person
     public int Price;
     public int SoldToday;
     public int ToolDays;            // days of use left in their tool
+    public int ToolMends;           // times it has been mended
+    public int Mends, MendDay = -1; // smiths: tools mended for others on that day
+    public float Clothes = 100;     // what they wear, from new down to nothing
+    public int Patches;             // times those have been mended
     public int HoursWorked;
     public long EarnedToday;
     public double Income;           // smoothed coins per day

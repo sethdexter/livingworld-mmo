@@ -1,6 +1,6 @@
 namespace LivingWorld.Sim;
 
-public enum JobKind { Firewood, WallStone, WallWork, RaiseHouse, Carriage, Letters, Tending, Loaves, NewTool }
+public enum JobKind { Firewood, WallStone, WallWork, RaiseHouse, Carriage, Letters, Tending, Loaves, NewTool, Mending }
 
 /// <summary>
 /// A paper on the hire board: someone in the town who needs something done today, and what they will pay. Each one is
@@ -125,6 +125,7 @@ public sealed partial class World
         Put(JobKind.WallStone, Profession.Resources, HireBoard.StonesForWall.Length);
         Put(JobKind.Loaves, Profession.Food, People.Count);
         Put(JobKind.NewTool, Profession.Making, People.Count);
+        Put(JobKind.Mending, Profession.Textiles, People.Count);
         Put(JobKind.Tending, Profession.Medical, People.Count);
         return board;
     }
@@ -160,24 +161,30 @@ public sealed partial class World
                 int need = (Season == 3 ? 12 : 8) - home.Wood;
                 if (need < 4 || !IsShopper(p)) return null;
                 long pay = (long)(need * AveragePrice[(int)Good.Wood] * HireBoard.ToTheDoor + 60 * GoingRate(kind));
-                return Affords(pay) ? new JobOffer(kind, Profession.Resources, 1, client, 0, need, -1, Good.Wood, pay, 24, $"{p.Name} wants {need} logs brought to the door") : null;
+                return Affords(pay) && WorthPaying(home, 60 * GoingRate(kind), Errand.MarketHours) ? new JobOffer(kind, Profession.Resources, 1, client, 0, need, -1, Good.Wood, pay, 24, $"{p.Name} wants {need} logs brought to the door") : null;
             }
             case JobKind.Loaves:
             {
                 int daily = BreadPerDay(home), need = daily * 3 - home.Bread;
                 if (home.Bread >= daily * 2 || !IsShopper(p)) return null;
                 long pay = (long)(need * AveragePrice[(int)Good.Bread] * HireBoard.ToTheDoor + 60 * GoingRate(kind));
-                return Affords(pay) ? new JobOffer(kind, Profession.Food, need <= 12 ? 1 : need <= 24 ? 2 : 3, client, 0, need, -1, Good.Bread, pay, 12, $"{p.Name} wants {need} loaves for the family") : null;
+                return Affords(pay) && WorthPaying(home, 60 * GoingRate(kind), Errand.MarketHours) ? new JobOffer(kind, Profession.Food, need <= 12 ? 1 : need <= 24 ? 2 : 3, client, 0, need, -1, Good.Bread, pay, 12, $"{p.Name} wants {need} loaves for the family") : null;
             }
             case JobKind.NewTool:
             {
                 if (p.ToolDays > 0 || p.Job is not (Job.Farmer or Job.Woodcutter or Job.Miner or Job.Builder)) return null;
                 long pay = (long)(AveragePrice[(int)Good.Tool] * HireBoard.ToTheDoor + 60 * GoingRate(kind));
-                return Affords(pay) ? new JobOffer(kind, Profession.Making, 1, client, 0, 1, -1, Good.Tool, pay, 48, $"{p.Name}, a {p.Job.ToString().ToLower()}, has worn out their tool and wants a new one") : null;
+                return Affords(pay) && WorthPaying(home, 60 * GoingRate(kind), Errand.MarketHours) ? new JobOffer(kind, Profession.Making, 1, client, 0, 1, -1, Good.Tool, pay, 48, $"{p.Name}, a {p.Job.ToString().ToLower()}, has worn out their tool and wants a new one") : null;
+            }
+            case JobKind.Mending:
+            {
+                if (home.Members[0] != p.Id || GarmentsToMend(home) is not (> 0 and var n)) return null;
+                long pay = (long)((50 + 70 * n) * GoingRate(kind));
+                return Affords(pay * 2) && WorthPaying(home, pay, n * Errand.SewingHours) ? new JobOffer(kind, Profession.Textiles, n == 1 ? 1 : n <= 3 ? 2 : 3, client, 0, n, -1, default, pay, 24, $"{p.Name} has clothes for {(n == 1 ? "one" : n)} that want mending") : null;
             }
             case JobKind.RaiseHouse:
             {
-                if (home.Members[0] != p.Id || SiteOf(home) is not { } site) return null;
+                if (home.Members[0] != p.Id || home.House >= 0 || SiteOf(home) is not { } site) return null;      // not for a plot they gave up for a house that stood empty
                 double left = House.StageWork - site.Work;
                 int stage = Math.Max(1, (int)Math.Ceiling(left)), whole = Math.Max(1, (int)Math.Ceiling(left + (House.Finished - 1 - site.Stage) * House.StageWork));
                 // As much of the house as they can pay for today. It is what they were saving for.
@@ -219,7 +226,7 @@ public sealed partial class World
                 int n = 0;
                 foreach (var m in p.Memories) if (Misses(p, m)) n++;
                 long pay = (long)((40 + 80 * n) * GoingRate(kind));
-                if (n == 0 || !Affords(pay * 4)) return null;           // a letter is a small luxury
+                if (n == 0 || !Affords(pay * 4) || !WorthPaying(home, pay, n * Errand.LetterHours)) return null;           // a letter is a small luxury
                 return new JobOffer(kind, Profession.Communication, n == 1 ? 1 : n <= 3 ? 2 : 3, client, 0, n, -1, default, pay, 12, $"{p.Name} has {(n == 1 ? "a letter" : $"{n} letters")} to send across the town");
             }
             case JobKind.Tending:
@@ -309,6 +316,7 @@ public sealed partial class World
         return c.Offer.Kind switch
         {
             JobKind.Firewood => $"Bring {c.Offer.Units} logs to {name}'s house",
+            JobKind.Mending => $"Mend the clothes at {name}'s house",
             JobKind.Loaves => $"Bring {c.Offer.Units} loaves to {name}'s house",
             JobKind.NewTool => $"Bring a tool to {name}'s house",
             JobKind.WallStone => $"Bring {c.Offer.Units} blocks to the wall by the east gate",
@@ -350,8 +358,11 @@ public sealed partial class World
                 return Finish(c, "The bread is on the table.");
             case JobKind.NewTool:
                 who.Spend(Stuff.Tool, 1);
-                People[offer.Client].ToolDays = 60;
+                NewTool(People[offer.Client]);
                 return Finish(c, "They try the edge with a thumb, and nod.");
+            case JobKind.Mending:
+                Sew(Households[People[offer.Client].Household], offer.Units);
+                return Finish(c, "The seams will hold another winter.");
             case JobKind.WallStone:
                 who.Spend(Stuff.Block, offer.Units);
                 _wallWork += offer.Units * HireBoard.BlockPrice / (double)HireBoard.WallWage;        // as much wall as the same coin buys in wages
@@ -463,7 +474,7 @@ public sealed partial class World
         {
             JobKind.WallStone or JobKind.WallWork => false,
             JobKind.Letters => c._stops.Count == 0,
-            JobKind.RaiseHouse => Houses[c.Site] is var h && (h.Stage == House.Finished || h.Household != c.Payer),
+            JobKind.RaiseHouse => Houses[c.Site] is var h && (h.Stage == House.Finished || h.Household != c.Payer || Households[c.Payer].House >= 0),
             JobKind.Firewood or JobKind.Loaves => Households[People[c.Offer.Client].Household].Members.Count == 0,
             _ => !People[c.Offer.Client].Alive
         };
@@ -477,7 +488,7 @@ public sealed partial class World
     /// <summary>Once an hour: jobs whose time is up, and jobs overtaken by events.</summary>
     void StepContracts()
     {
-        if (Hour == 0) SettleRates();
+        if (Hour == 0) { SettleRates(); WearSettlers(); }
         if (Hour == 18) SellOn();
         if (Hour == 20) WitnessesTell();
         for (int i = _contracts.Count - 1; i >= 0; i--)

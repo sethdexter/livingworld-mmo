@@ -203,6 +203,8 @@ public sealed class Fray
     {
         var with = Combat.Of(arm);
         if (_swing >= 0 || _winded > 0 || with.Harm <= 0 || _who.Health <= 0) return false;
+        // A dull edge bites less, and every blow dulls it.
+        if (Upkeep.Of(arm) is { } gear) { with = with with { Harm = (int)Math.Round(with.Harm * _who.Keenness(gear)) }; _who.Stroke(gear); }
         _with = with; _toward = toward; _swing = 0; _landed = false;
         return true;
     }

@@ -8,9 +8,11 @@ public static class Errand
     /// <summary>And with one: a carter kept at home by a held bridge takes the heavy loads round the town.</summary>
     public const int CartCarries = 400;
     /// <summary>How far the going rate moves in a day, and how far it can go from where it began.</summary>
-    public const double RateStep = 0.05, LowestRate = 0.4, HighestRate = 3;
+    public const double RateStep = 0.05, LowestRate = 0.15, HighestRate = 3;
     /// <summary>Friends who have heard nothing from each other for this many days are missed.</summary>
     public const int MissedAfter = 10;
+    /// <summary>Hours a household would spend on each thing itself. It pays nobody more than those are worth to it, so as the rate climbs, those of small means see to things themselves.</summary>
+    public const double MarketHours = 1.5, LetterHours = 1.5, SewingHours = 2;
 }
 
 /// <summary>
@@ -20,10 +22,10 @@ public static class Errand
 /// </summary>
 public sealed partial class World
 {
-    static readonly JobKind[] ErrandKinds = { JobKind.Carriage, JobKind.Letters, JobKind.Firewood, JobKind.Loaves, JobKind.NewTool };
+    static readonly JobKind[] ErrandKinds = { JobKind.Carriage, JobKind.Letters, JobKind.Firewood, JobKind.Loaves, JobKind.NewTool, JobKind.Mending };
     readonly double[] _rates = Enumerable.Repeat(1.0, Enum.GetValues<JobKind>().Length).ToArray();
     readonly int[] _papersUp = new int[Enum.GetValues<JobKind>().Length], _papersDone = new int[Enum.GetValues<JobKind>().Length];
-    readonly List<(JobKind Kind, int Client)> _papers = new();
+    readonly List<int>[] _papers = Enum.GetValues<JobKind>().Select(_ => new List<int>()).ToArray();     // clients, by kind of job
     int _papersDay = -1;
 
     /// <summary>What a kind of errand pays now against what it paid at the start. It rises while papers are left hanging and falls when they are all gone by evening.</summary>
@@ -41,33 +43,40 @@ public sealed partial class World
         if (_papersDay != Day) ReadPapers();
         var home = Households[p.Household];
         double worth = HourWorth(home);
-        JobOffer? best = null; int at = -1;
-        for (int i = 0; i < 3 && _papers.Count > 0; i++)
+        JobOffer? best = null;
+        for (int i = 0; i < 4; i++)
         {
-            int k = _rng.Next(_papers.Count);
-            var (kind, client) = _papers[k];
+            // They look at one kind of work and then another, so a rare kind is seen as soon as a common one.
+            var kind = ErrandKinds[_rng.Next(ErrandKinds.Length)];
+            var papers = _papers[(int)kind];
+            if (papers.Count == 0) continue;
+            int k = _rng.Next(papers.Count), client = papers[k];
             if (People[client].Household == p.Household) continue;
-            if (OfferOf(kind, client, 0) is not { } offer) { _papers.RemoveAt(k); at = -1; best = null; continue; }     // seen to already
+            if (OfferOf(kind, client, 0) is not { } offer) { papers[k] = papers[^1]; papers.RemoveAt(papers.Count - 1); continue; }     // seen to already
             if (offer.LoadWeight > (p.Job == Job.Carter ? Errand.CartCarries : Errand.Carries) || Gain(offer) < worth || best != null && Gain(offer) <= Gain(best)) continue;
-            best = offer; at = k;
+            best = offer;
         }
         if (best == null || !Run(p, home, best)) return;
-        _papers.RemoveAt(at);
+        _papers[(int)best.Kind].Remove(best.Client);
         p.Errand = best.Client; p.ErrandDay = Day; p.Place = Place.Work;
         ErrandsRun++;
     }
+
+    /// <summary>Whether a household would sooner pay this than spend the hours itself.</summary>
+    bool WorthPaying(Household home, double fee, double hours) => fee <= HourWorth(home) * hours;
 
     /// <summary>What is left of the pay when whatever has to be bought for it has been.</summary>
     double Gain(JobOffer o) => o.Kind is JobKind.Firewood or JobKind.Loaves or JobKind.NewTool ? o.Pay - o.Units * AveragePrice[(int)o.Goods] : o.Pay;
 
     void ReadPapers()
     {
-        _papersDay = Day; _papers.Clear();
+        _papersDay = Day;
         foreach (var kind in ErrandKinds)
         {
-            int before = _papers.Count;
-            for (int i = 0; i < People.Count; i++) if (OfferOf(kind, i, 0) != null) _papers.Add((kind, i));
-            _papersUp[(int)kind] = _papers.Count - before;
+            var papers = _papers[(int)kind];
+            papers.Clear();
+            for (int i = 0; i < People.Count; i++) if (OfferOf(kind, i, 0) != null) papers.Add(i);
+            _papersUp[(int)kind] = papers.Count;
         }
     }
 
@@ -82,10 +91,11 @@ public sealed partial class World
                 // Not enough to be had: what there was goes on their own fire or table.
                 if (o.Kind == JobKind.Firewood) (all ? theirs : home).Wood += got;
                 else if (o.Kind == JobKind.Loaves) (all ? theirs : home).Bread += got;
-                else if (all) client.ToolDays = 60;
+                else if (all) NewTool(client);
                 if (!all) return false;
                 break;
             case JobKind.Carriage: BuyLoad(o); client.Inputs += o.Units; break;
+            case JobKind.Mending: Sew(theirs, o.Units); break;
             case JobKind.Letters: foreach (int friend in Missed(client).Take(o.Units)) HandOver(client, People[friend]); break;
         }
         theirs.Coins -= o.Pay;
@@ -93,7 +103,7 @@ public sealed partial class World
         PayWithTax(p, o.Pay);
         p.EarnedToday = earned;         // odd jobs do not hide how badly a trade is doing from those who weigh it up
         Served(o);
-        Note(p, o.Kind switch { JobKind.Firewood => $"brings {client.Name} firewood", JobKind.Loaves => $"brings {client.Name} bread", JobKind.NewTool => $"brings {client.Name} a new tool", JobKind.Carriage => $"carries a load for {client.Name}", _ => $"takes letters round for {client.Name}" } + $" for {o.Pay}");
+        Note(p, o.Kind switch { JobKind.Firewood => $"brings {client.Name} firewood", JobKind.Loaves => $"brings {client.Name} bread", JobKind.NewTool => $"brings {client.Name} a new tool", JobKind.Carriage => $"carries a load for {client.Name}", JobKind.Mending => $"mends clothes for {client.Name}", _ => $"takes letters round for {client.Name}" } + $" for {o.Pay}");
         return true;
     }
 

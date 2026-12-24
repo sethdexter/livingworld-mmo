@@ -1,7 +1,7 @@
 namespace LivingWorld.Sim;
 
 /// <summary>What a settler can gather, make and carry. Coins are not stuff: they are part of the world's one sum of money.</summary>
-public enum Stuff { Log, Plank, Stone, Block, Ore, Grain, Bread, Tool }
+public enum Stuff { Log, Plank, Stone, Block, Ore, Grain, Bread, Tool, Cloth }
 
 /// <summary>The lines of work a settler gets better at by doing them. Two of the game's professions, to begin with.</summary>
 public enum Calling { Resources, Infrastructure }
@@ -12,14 +12,14 @@ public enum Calling { Resources, Infrastructure }
 /// </summary>
 public static class Labour
 {
-    public const int Kinds = 8, Callings = 2;
-    public static readonly string[] One = { "log", "plank", "stone", "block", "lump of ore", "sack of grain", "loaf", "tool" };
-    public static readonly string[] Many = { "logs", "planks", "stone", "blocks", "ore", "sacks of grain", "loaves", "tools" };
+    public const int Kinds = 9, Callings = 2;
+    public static readonly string[] One = { "log", "plank", "stone", "block", "lump of ore", "sack of grain", "loaf", "tool", "bolt of cloth" };
+    public static readonly string[] Many = { "logs", "planks", "stone", "blocks", "ore", "sacks of grain", "loaves", "tools", "cloth" };
     public static readonly string[] CallingNames = { "Resources", "Infrastructure" };
     public static string Count(Stuff what, int n) => $"{n} {(n == 1 ? One : Many)[(int)what]}";
 
     /// <summary>Kilograms each, and how much one settler can carry on their back and in a handcart.</summary>
-    public static readonly int[] Weight = { 10, 3, 9, 8, 5, 4, 1, 3 };
+    public static readonly int[] Weight = { 10, 3, 9, 8, 5, 4, 1, 3, 2 };
     public const int CarryLimit = 400;
 
     /// <summary>What a newcomer brings to the town: enough sawn timber and cut stone to make a start.</summary>
@@ -160,6 +160,7 @@ public sealed partial class Settler
     internal void Wound(int harm)
     {
         Health = Math.Max(0, Health - Math.Max(0, harm));
+        Wear(Gear.Clothes, harm / 10f);
         _quietHours = 0;
         Version++;
     }
@@ -172,7 +173,7 @@ public sealed partial class Settler
         _quietHours = (int)Math.Min(Combat.MendsAfterHours, (long)_quietHours + hours);
         long mending = (long)hours - waits;
         if (mending <= 0 || Health <= 0 || Health >= 100) return;
-        Health = (int)Math.Min(100, Health + mending * Combat.MendsPerHour);
+        Health = (int)Math.Min(100, Health + mending * Combat.MendsPerHour / (InRags ? 2 : 1));
         Version++;
     }
 
@@ -257,9 +258,9 @@ public sealed partial class World
     }
 
     /// <summary>The good a stallholder counts something as, or null if nobody at the market deals in it.</summary>
-    public static Good? GoodOf(Stuff what) => what switch { Stuff.Log or Stuff.Plank => Good.Wood, Stuff.Ore => Good.Ore, Stuff.Grain => Good.Grain, Stuff.Bread => Good.Bread, Stuff.Tool => Good.Tool, _ => null };
+    public static Good? GoodOf(Stuff what) => what switch { Stuff.Log or Stuff.Plank => Good.Wood, Stuff.Ore => Good.Ore, Stuff.Grain => Good.Grain, Stuff.Bread => Good.Bread, Stuff.Tool => Good.Tool, Stuff.Cloth => Good.Cloth, _ => null };
     /// <summary>The thing a stallholder hands over for one unit of their good, or null if a settler has no use for it yet.</summary>
-    public static Stuff? StuffOf(Good good) => good switch { Good.Wood => Stuff.Log, Good.Ore => Stuff.Ore, Good.Grain => Stuff.Grain, Good.Bread => Stuff.Bread, Good.Tool => Stuff.Tool, _ => null };
+    public static Stuff? StuffOf(Good good) => good switch { Good.Wood => Stuff.Log, Good.Ore => Stuff.Ore, Good.Grain => Stuff.Grain, Good.Bread => Stuff.Bread, Good.Tool => Stuff.Tool, Good.Cloth => Stuff.Cloth, _ => null };
     /// <summary>How many make one unit of the stallholder's good: planks go by the pair, being half a log each.</summary>
     public static int Bundle(Stuff what) => what == Stuff.Plank ? Labour.PlanksPerLog : 1;
     /// <summary>What a stallholder gives for one unit brought to them, before the town takes its sixteenth of the sale.</summary>

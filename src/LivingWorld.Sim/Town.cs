@@ -18,7 +18,7 @@ public sealed partial class World
         {
             Id = People.Count, Side = side, BornDay = Day - age * DaysPerYear - _rng.Next(DaysPerYear),
             Name = side == Side.Town ? $"{First[_rng.Next(First.Length)]} {Last[_rng.Next(Last.Length)]}" : TrollFirst[_rng.Next(TrollFirst.Length)],
-            Skill = 0.85 + 0.35 * _rng.Unit(), ToolDays = _rng.Next(60),
+            Skill = 0.85 + 0.35 * _rng.Unit(), ToolDays = _rng.Next(Upkeep.ToolLasts), Clothes = 30 + 70 * (float)_rng.Unit(),
         };
         People.Add(p);
         return p;
@@ -107,6 +107,7 @@ public sealed partial class World
         int wood = Season == 3 ? 8 : 4;
         if (h.Wood < wood) { int n = Buy(p, h, Good.Wood, wood - h.Wood, h.Coins > 5000 ? int.MaxValue : BasePrice[(int)Good.Wood] * 3); h.Wood += n; if (n > 0) Note(p, $"buys {n} wood"); }
         if (h.Coins > 7000 && h.Cloth < h.Members.Count * (2 + h.Coins / 8000) && _rng.Chance(Math.Min(0.6, h.Coins / 60000.0))) { int n = Buy(p, h, Good.Cloth, 1); h.Cloth += n; if (n > 0) Note(p, "treats the family to new cloth"); }
+        else if (h.Coins > 2 * AveragePrice[(int)Good.Cloth] && NeedsCloth(h)) { int n = Buy(p, h, Good.Cloth, 1); h.Cloth += n; if (n > 0) Note(p, "buys cloth, for someone at home is in rags"); }
         if (h.Bread < daily)
         {
             // No bread to be had: a farmer's own grain, or any grain for sale, makes pottage.
@@ -306,7 +307,7 @@ public sealed partial class World
             if (h.Members.Count == 0) continue;
             bool cold = false;
             if (Season == 3 || (Season != 1 && Day % 2 == 0)) { if (h.Wood > 0) h.Wood--; else cold = Season == 3; }
-            if (h.Cloth > 0 && _rng.Chance(0.008 * h.Members.Count)) h.Cloth--;
+            KeepClothes(h);
             if (h.House < 0) FindHouse(h);
             if (h.Coins > 30000) { long rate = h.Coins / 500; h.Coins -= rate; Treasury += rate; }   // property tax
 
@@ -330,7 +331,7 @@ public sealed partial class World
         if (p.JailDays > 0) p.JailDays--;
         if (p.TripDays > 0 && --p.TripDays == 0) Note(p, $"is home with {p.Stock} {p.Sells.ToString().ToLower()} to sell");
         int age = p.AgeYears(Day);
-        if (!p.Sick && _rng.Chance(0.0015 * (cold ? 3 : 1) * (h.House < 0 ? 2 : 1) * (p.HungryDays > 0 ? 2 : 1))) { p.Sick = true; Note(p, "falls ill"); }
+        if (!p.Sick && _rng.Chance(0.0015 * (cold ? 3 : 1) * (h.House < 0 ? 2 : 1) * (p.HungryDays > 0 ? 2 : 1) * ColdInRags(p))) { p.Sick = true; Note(p, "falls ill"); }
         else if (p.Sick) { p.Health -= 5; if (_rng.Chance(0.12)) p.Sick = false; }
         if (p.HungryDays > 4) p.Health -= 8;
         else if (!p.Sick && p.Health < 100) p.Health = Math.Min(100, p.Health + 3);

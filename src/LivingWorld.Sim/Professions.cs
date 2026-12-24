@@ -10,7 +10,7 @@ public static class Professions
     public static readonly string[] Names = { "Transportation", "Infrastructure", "Information", "Communication", "Food", "Hospitality", "Resources", "Textiles and leather", "Medical", "Making", "Commerce and law" };
 
     /// <summary>The professions the hire board has work for so far. The rest wait for the systems their work needs.</summary>
-    public static bool HasWork(Profession p) => p is Profession.Transportation or Profession.Infrastructure or Profession.Communication or Profession.Resources or Profession.Medical or Profession.Food or Profession.Making;
+    public static bool HasWork(Profession p) => p is Profession.Transportation or Profession.Infrastructure or Profession.Communication or Profession.Resources or Profession.Medical or Profession.Food or Profession.Making or Profession.Textiles;
 
     /// <summary>Jobs come in three grades. Anyone may do the first. The others are for those who have made it their profession, from these levels up.</summary>
     public const int Grades = 3;
