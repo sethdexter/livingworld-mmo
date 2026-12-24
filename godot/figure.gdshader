@@ -41,8 +41,8 @@ void vertex() {
 	// Per person: the colour of their clothes, the movement they are in and how far through it, what they
 	// hold, and a second movement that is fading out or in.
 	vec4 move = INSTANCE_CUSTOM;
-	float first = floor(move.x + 0.5), held = floor(first / 16.0), clip = first - held * 16.0;
-	float second = floor(move.z + 0.5), steps = floor(second / 16.0), other = second - steps * 16.0;
+	float first = floor(move.x + 0.5), held = floor(first / 32.0), clip = first - held * 32.0;
+	float second = floor(move.z + 0.5), steps = floor(second / 32.0), other = second - steps * 32.0;
 	float mixed = steps / 31.0;
 
 	float column = float(part) + 2.0;

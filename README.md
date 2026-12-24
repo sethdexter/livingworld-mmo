@@ -32,12 +32,12 @@ Nobody has a name over their head. You tell people apart by size, shape, clothes
 | A long robe, a hood and a staff | a healer |
 | A coat, a beret and a belly | a merchant: a carter at home between journeys |
 | A kettle hat, a spear and the town's red tabard | a guard |
-| A kettle hat and a spear over their own clothes | townsfolk called out to fight who have no tool to swing. Woodcutters, miners, smiths, builders and farmers fight with what they work with |
-| A hooded cloak, or a headscarf, shawl and apron | townsfolk with no trade just now. Children are the same, smaller |
-| Green and twice a man's height | a troll. Warriors carry a club. One in two of the others is a porter with crates on its back |
+| A kettle hat over their own clothes, with a spear, a sword and round shield, or a maul | townsfolk called out to fight who have no tool to swing. Woodcutters, miners, smiths, builders and farmers fight with what they work with |
+| A hooded cloak, or a headscarf, shawl and apron | townsfolk with no trade just now. Children are small, with a big head for their size |
+| Green and twice a man's height, with the clan's red cloth at the waist | a troll. Warriors carry a club. One in two of the others is a porter with crates on its back |
 | A beret and a mantle in ochre | you |
 
-People stand, walk, run, work, fight and fall in the movements the art thread drew: a woodcutter swings an axe, a miner a pick, smiths, builders and bakers work at bench height, and farmers push and pull with the fork. Their feet keep step with the ground they cover.
+People stand, walk, run, work, fight and fall in the movements the art thread drew: a woodcutter swings an axe, a miner a pick, smiths and builders hammer at bench height, a baker kneads, an innkeeper holds out a plate, and farmers toss hay with the fork. Their feet keep step with the ground they cover.
 
 ## Walk the town
 
@@ -198,9 +198,9 @@ A year is 120 days: four seasons of 30.
 - Once you have started on a rock you keep at it from where you stand, even as it shrinks away from the pick.
 - Only the player gathers by hand. The simulated woodcutters and miners still make their goods as numbers, and do not fell the trees you see.
 - Trolls ignore the player, so the woods are safe to work even while the north bridge is held. That is exactly when timber sells best, which will need a danger to match.
-- Felled trees and worked rocks are remembered only until the game is closed. There is no saw to show yet, so sawing is done with empty hands.
-- The art has no movement for forking hay, kneading or serving, so farmers use the sawing movement and bakers and innkeepers the hammering one. Healers, merchants and guards stand at their work.
-- Tools are always in the hand: a farmer brings the fork to market. Children are grown figures made small. The oxen and carts on the road are still shapes made in code, though the art thread has an ox, a horse and their movements ready.
+- Felled trees and worked rocks are remembered only until the game is closed.
+- Healers, merchants and guards stand at their work.
+- Tools are always in the hand: a farmer brings the fork to market. Far off, children are grown figures made small. The oxen and carts on the road are still shapes made in code, though the art thread has an ox, a horse and their movements ready.
 - Where each of the townsfolk is in a stride, a fall or a blow is worked out from the hour, not remembered for each of them. So when the pace of time is changed, some jump to another moment of their movement for an instant.
 - A sale acts on the simulation as it stands, which runs up to an hour ahead of what is drawn.
 - One player and no server. What is built by hand and what the player carries are saved; the town starts again on day 1 each time.

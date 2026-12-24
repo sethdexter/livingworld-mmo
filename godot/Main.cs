@@ -908,17 +908,18 @@ public partial class Main : Node3D
                 _hud.Visible = false;
                 var cast = new List<Walker>();
                 int next = 5000;
-                int Id(bool woman, bool? porter = null)
+                // Someone whose looks, which are all told from their number, are the ones asked for. Arms: 0 a spear, 1 a sword and shield, 2 a maul.
+                int Id(bool woman, bool? porter = null, int arms = -1)
                 {
                     while (true)
                     {
                         uint h = Pal.Hash((uint)++next);
-                        if (((h >> 9 & 1) != 0) == woman && (porter == null || ((h >> 6 & 1) != 0) == porter)) return next;
+                        if (((h >> 9 & 1) != 0) == woman && (porter == null || ((h >> 6 & 1) != 0) == porter) && (arms < 0 || (h >> 11) % 3 == arms)) return next;
                     }
                 }
                 const float toCamera = -Mathf.Pi / 2;       // facing south, where the camera stands
-                Walker Stand(Look look, Job job, bool woman, double x, double y, float facing = toCamera, bool? porter = null) =>
-                    new() { Id = Id(woman, porter), Look = look, Job = job, From = new(x, y), To = new(x, y), Facing = facing, FallsAt = 2, Stop = 0 };
+                Walker Stand(Look look, Job job, bool woman, double x, double y, float facing = toCamera, bool? porter = null, int arms = -1) =>
+                    new() { Id = Id(woman, porter, arms), Look = look, Job = job, From = new(x, y), To = new(x, y), Facing = facing, FallsAt = 2, Stop = 0 };
                 Walker Going(Walker who, double dx, double dy)
                 {
                     who.Path = new List<Point> { who.From, new(who.From.X + dx, who.From.Y + dy) };
@@ -938,10 +939,10 @@ public partial class Main : Node3D
                 cast.Add(Stand(Look.Troll, Job.Forager, false, left + trades.Length * 1.7 + 5.4, row, porter: true));
                 cast.Add(Stand(Look.TrollWarrior, Job.Warrior, false, left + trades.Length * 1.7 + 9.2, row));
                 // At their work, a few of each so that the swing is caught at different moments.
-                var working = new[] { Job.Woodcutter, Job.Woodcutter, Job.Miner, Job.Miner, Job.Smith, Job.Builder, Job.Baker, Job.Farmer, Job.Farmer };
+                var working = new[] { Job.Woodcutter, Job.Woodcutter, Job.Miner, Job.Miner, Job.Smith, Job.Builder, Job.Baker, Job.Innkeeper, Job.Farmer, Job.Farmer };
                 for (int i = 0; i < working.Length; i++)
                 {
-                    var w = Stand(Look.Commoner, working[i], false, left + i * 2.2, row - 6, toCamera + 0.8f);
+                    var w = Stand(Look.Commoner, working[i], working[i] == Job.Innkeeper, left + i * 2.2, row - 6, toCamera + 0.8f);
                     w.Works = true;
                     cast.Add(w);
                 }
@@ -954,10 +955,11 @@ public partial class Main : Node3D
                 cast.Add(Going(Stand(Look.TrollWarrior, Job.Warrior, false, left + 35, row - 3), 6, -5));
                 // A fight: the town's line facing east, the trolls facing west, and two caught as they fall.
                 double hour = SecondsPerHour[_speed];
-                var line = new[] { Job.Guard, Job.None, Job.Woodcutter, Job.Farmer, Job.Guard, Job.Miner, Job.None };
+                var line = new[] { Job.Guard, Job.None, Job.Woodcutter, Job.Farmer, Job.Guard, Job.Miner, Job.None, Job.None };
                 for (int i = 0; i < line.Length; i++)
                 {
-                    var w = Stand(line[i] == Job.Guard ? Look.Guard : Look.Commoner, line[i], false, left + 4 + i % 2 * 0.9, row - 13 - i * 1.5, 0);
+                    // The three who have no trade's tool to fight with are given the town's arms: a sword and shield, a maul, a spear.
+                    var w = Stand(line[i] == Job.Guard ? Look.Guard : Look.Commoner, line[i], false, left + 4 + i % 2 * 0.9, row - 13 - i * 1.5, 0, arms: i == 1 ? 1 : i == 6 ? 2 : i == 7 ? 0 : -1);
                     w.Fights = true;
                     if (i == 3) w.FallsAt = (float)(0.5 - 0.5 * 1.1 / hour);
                     cast.Add(w);
@@ -997,6 +999,7 @@ public partial class Main : Node3D
                     (Look.Commoner, Job.None, true, false, false, false), (Look.Commoner, Job.Woodcutter, true, false, true, false),
                     (Look.Commoner, Job.Woodcutter, false, true, false, false), (Look.Commoner, Job.Miner, false, true, false, false),
                     (Look.Commoner, Job.Smith, false, true, false, false), (Look.Commoner, Job.Farmer, false, true, false, false),
+                    (Look.Commoner, Job.Baker, false, true, false, false), (Look.Commoner, Job.Innkeeper, false, true, false, false),
                     (Look.Guard, Job.Guard, false, false, true, false), (Look.Commoner, Job.None, false, false, false, true),
                 };
                 for (int r = 0; r < rows.Length; r++)
@@ -1020,7 +1023,7 @@ public partial class Main : Node3D
                     cast.Add(falls);
                 }
                 _frame.Walkers = cast.ToArray(); _frame.Count = cast.Count; _frame.Bodies = Array.Empty<Body>();
-                Frame(x0 + 7.5, y0 - 10, 38); await Snap("46-every-movement-moment-by-moment", 0.5);
+                Frame(x0 + 7.5, y0 - 13.5, 46); await Snap("46-every-movement-moment-by-moment", 0.5);
                 Frame(x0 + 34, y0 - 9, 52); await Snap("47-the-trolls-movements", 0.5);
                 _hud.Visible = true;
                 (_frame.Walkers, _frame.Count, _frame.Bodies) = real;

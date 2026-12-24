@@ -76,8 +76,10 @@ public partial class Player : CharacterBody3D
             Shape = new CylinderShape3D { Radius = Radius, Height = Height - StepHeight },
             Position = new Vector3(0, StepHeight + (Height - StepHeight) / 2, 0),
         });
-        // A traveller's dress that nobody in town wears, with a woodcutter's axe, a miner's pick and a builder's hammer to take in hand.
-        var figure = Figures.Load(Figures.Near, "courier", Crowd.ClothGain, false, ("woodcutter", Tool.Axe), ("miner", Tool.Pick), ("builder", Tool.Hammer));
+        // A traveller's dress that nobody in town wears, with the tools of the trades and the town's arms to take in hand.
+        var figure = Figures.Load(Figures.Near, "courier", Crowd.ClothGain, false,
+            ("woodcutter", "tool_r", Tool.Axe), ("miner", "tool_r", Tool.Pick), ("builder", "tool_r", Tool.Hammer), ("carpenter", "tool_r", Tool.Saw),
+            ("guard", "tool_r", Tool.Spear), ("militia_sword", "tool_r", Tool.Sword), ("militia_sword", "tool_l", Tool.Sword), ("militia_maul", "tool_r", Tool.Maul));
         _moves = figure.Moves;
         _body = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = figure.Mesh, InstanceCount = 1 };
         AddChild(new MultiMeshInstance3D { Multimesh = _body, MaterialOverride = figure.Material, ExtraCullMargin = 3 });

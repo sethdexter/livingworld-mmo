@@ -221,7 +221,7 @@ public partial class Main
         _stroke = 0; _strokes = 0; _made = 0; _struck = false; _swing = null;
         _player.Goal = null;
         _player.Face(_useAt);
-        _player.Held = toil switch { Toil.Fell => Tool.Axe, Toil.Quarry => Tool.Pick, Toil.Dress => Tool.Hammer, _ => Tool.None };       // the art has no saw yet
+        _player.Held = toil switch { Toil.Fell => Tool.Axe, Toil.Quarry => Tool.Pick, Toil.Dress => Tool.Hammer, _ => Tool.Saw };
     }
 
     /// <summary>Ends the work. If it is the blow just landed that ended it, the swing is seen through before the tool is put away.</summary>

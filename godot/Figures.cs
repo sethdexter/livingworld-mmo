@@ -4,11 +4,14 @@ using System.Collections.Generic;
 using System.Text.Json;
 namespace LivingWorld.View;
 
-/// <summary>The movements the art files give a body, in the order the figure shader numbers them.</summary>
-public enum Clip { Idle, Walk, Run, Carry, Chop, Mine, Hammer, Saw, Attack, Fall }
+/// <summary>
+/// The movements the art files give a body, in the order the figure shader numbers them. Hit is being struck and
+/// reeling from it, Limp is walking wounded, and Knockdown is being laid on the back and getting up again.
+/// </summary>
+public enum Clip { Idle, Walk, Run, Carry, Chop, Mine, Hammer, Saw, Attack, Fall, Hit, Thrust, Guard, Limp, Fork, Knead, Serve, Knockdown, Throw }
 
-/// <summary>What the player can take in the right hand. Everyone else holds what their trade gave them.</summary>
-public enum Tool { None, Axe, Pick, Hammer }
+/// <summary>What the player can take in hand. Everyone else holds what their trade gave them. The sword comes with its shield.</summary>
+public enum Tool { None, Axe, Pick, Hammer, Saw, Spear, Sword, Maul }
 
 /// <summary>One kind of person or troll, ready to be drawn many times.</summary>
 public sealed record Figure(ArrayMesh Mesh, ShaderMaterial Material, int Triangles, Moves Moves);
@@ -26,13 +29,26 @@ public sealed class Moves
     static readonly int Clips = Enum.GetValues<Clip>().Length;
     /// <summary>The whole figure's turn and its shift, then the six parts in the shader's order.</summary>
     const int Columns = 2 + 6;
+    /// <summary>What each movement is called in the art's file. People are "hit" and trolls "stagger", which is the same thing.</summary>
+    static readonly string[][] Called =
+    {
+        new[] { "idle" }, new[] { "walk" }, new[] { "run" }, new[] { "carry" }, new[] { "chop" }, new[] { "mine" }, new[] { "hammer" }, new[] { "saw" },
+        new[] { "attack" }, new[] { "fall" }, new[] { "hit", "stagger" }, new[] { "thrust" }, new[] { "guard" }, new[] { "walk_wounded" }, new[] { "fork" },
+        new[] { "knead" }, new[] { "serve" }, new[] { "knockdown" }, new[] { "throw" },
+    };
     /// <summary>What to play for a movement the family has not been given: a troll has no run, so it walks.</summary>
-    static readonly Clip[] Else = { Clip.Idle, Clip.Idle, Clip.Walk, Clip.Walk, Clip.Attack, Clip.Attack, Clip.Attack, Clip.Attack, Clip.Idle, Clip.Idle };
+    static readonly Clip[] Else =
+    {
+        Clip.Idle, Clip.Idle, Clip.Walk, Clip.Walk, Clip.Attack, Clip.Attack, Clip.Attack, Clip.Attack, Clip.Idle, Clip.Idle,
+        Clip.Idle, Clip.Attack, Clip.Idle, Clip.Walk, Clip.Saw, Clip.Hammer, Clip.Idle, Clip.Fall, Clip.Attack,
+    };
     /// <summary>
     /// How far through a movement the blow lands, from the art thread's notes: the axe and the pick at the sixth
-    /// of nine poses, a weapon at four tenths. The hammer strikes twice a turn, and its first is at the fourth pose.
+    /// of nine poses, a weapon at four tenths, a spear's thrust at the fifth pose. The hammer strikes twice a turn,
+    /// and its first is at the fourth pose. The hay leaves the fork, and the hand is held out to serve, at the
+    /// fourth pose; a troll knocked down is on its back by then; a thrown rock leaves the hand at the sixth.
     /// </summary>
-    static readonly float[] Lands = { 1, 1, 1, 1, 5 / 8f, 5 / 8f, 3 / 8f, 1, 0.4f, 1 };
+    static readonly float[] Lands = { 1, 1, 1, 1, 5 / 8f, 5 / 8f, 3 / 8f, 1, 0.4f, 1, 1, 4 / 8f, 1, 1, 3 / 8f, 1, 3 / 8f, 3 / 8f, 5 / 8f };
 
     public ImageTexture Texture { get; }
     readonly float[] _length = new float[Clips];
@@ -70,7 +86,13 @@ public sealed class Moves
             JsonElement clip = default;
             var from = (Clip)c;
             bool none = false;
-            for (int tries = 0; !none && !clips.TryGetProperty(from.ToString().ToLowerInvariant(), out clip); from = Else[(int)from]) none = ++tries > Clips;
+            for (int tries = 0; !none && !Find(from, out clip); from = Else[(int)from]) none = ++tries > Clips;
+            bool Find(Clip wanted, out JsonElement found)
+            {
+                foreach (string name in Called[(int)wanted]) if (clips.TryGetProperty(name, out found)) return true;
+                found = default;
+                return false;
+            }
             if (none)
             {
                 // Nothing to play in its place either: the body keeps the pose it was modelled in, and the log says why.
@@ -164,8 +186,8 @@ public static class Figures
     /// <param name="set">The folder the figure is in: <see cref="Near"/> or <see cref="Far"/>.</param>
     /// <param name="clothGain">Clothes are painted grey and take each person's colour; this brightens them.</param>
     /// <param name="dyeAll">True for a body that takes its colour all over, as a troll's hide does.</param>
-    /// <param name="borrowed">Tools from other figures' hands, each shown only while it is the one held.</param>
-    public static Figure Load(string set, string name, float clothGain, bool dyeAll = false, params (string From, Tool Tool)[] borrowed)
+    /// <param name="borrowed">Things from other figures' hands, each the part called Node in the figure From, and each shown only while it is the one held.</param>
+    public static Figure Load(string set, string name, float clothGain, bool dyeAll = false, params (string From, string Node, Tool Tool)[] borrowed)
     {
         _shader ??= GD.Load<Shader>("res://figure.gdshader");
         if (!Atlases.TryGetValue(set, out var atlas))
@@ -177,9 +199,8 @@ public static class Figures
         List<Vector2> uv = new(), tags = new();
         var index = new List<int>();
 
-        var arm = Take(name, null, 0, Transform3D.Identity);
-        if (arm is { } hand) foreach (var (from, tool) in borrowed) Take(from, "tool_r", (int)tool, hand);
-        else if (borrowed.Length > 0) GD.PushWarning($"The figure {name} in {set} has no right arm, so it is given no tools to hold.");
+        var own = Take(name, null, 0, null);
+        foreach (var (from, node, tool) in borrowed) Take(from, node, (int)tool, own);
 
         var built = new Godot.Collections.Array();
         built.Resize((int)Mesh.ArrayType.Max);
@@ -203,8 +224,9 @@ public static class Figures
         return new Figure(mesh, material, index.Count / 3, moves);
 
         // Adds a figure file's parts to the mesh: all of them, or only the one called <paramref name="only"/>, hung on
-        // this figure's own right arm. Returns where the file's right arm is, in the art's own space, if it has one.
-        Transform3D? Take(string figure, string? only, int shownWhen, Transform3D ownArm)
+        // this figure's own arm as it hung on the arm it came from. Returns where each of the file's own parts is, in
+        // the art's own space.
+        Transform3D?[] Take(string figure, string? only, int shownWhen, Transform3D?[]? mine)
         {
             string file = $"res://{set}/figure_{figure}.gltf";
             var scene = GD.Load<PackedScene>(file) ?? throw new InvalidOperationException($"The figure file {file} is missing.");
@@ -214,14 +236,12 @@ public static class Figures
                 var found = new List<(MeshInstance3D Node, Transform3D Xf)>();
                 Kit.Shape.Meshes(root, Transform3D.Identity, found);
                 if (found.Count == 0) throw new InvalidOperationException($"The figure file {file} has no mesh in it.");
-                Transform3D? theirs = null;
-                foreach (var (node, xf) in found) if (node.Name.ToString() == "arm_r") theirs = xf;
-                if (only != null && theirs == null)
+                var theirs = new Transform3D?[Parts.Length];
+                foreach (var (node, xf) in found)
                 {
-                    GD.PushWarning($"{file} has no right arm to take the {only} from, so it is left out.");
-                    return null;
+                    int limb = Array.IndexOf(Parts, node.Name.ToString());
+                    if (limb >= 0) theirs[limb] = xf;
                 }
-                var theirArm = theirs ?? Transform3D.Identity;
                 bool any = false;
                 foreach (var (node, xf) in found)
                 {
@@ -232,7 +252,16 @@ public static class Figures
                     int part = -1;
                     for (Node? n = node; n != null && part < 0; n = n.GetParent()) part = Array.IndexOf(Parts, n.Name.ToString());
                     if (part < 0) throw new InvalidOperationException($"{file} has a part called {called}, which is neither a body, a head, an arm nor a leg.");
-                    var place = only == null ? xf : ownArm * theirArm.AffineInverse() * xf;
+                    var place = xf;
+                    if (only != null)
+                    {
+                        if (mine![part] is not { } here || theirs[part] is not { } there)
+                        {
+                            GD.PushWarning($"The {only} of {file} cannot be given to {name}: one of the two has no {Parts[part]} for it.");
+                            continue;
+                        }
+                        place = here * there.AffineInverse() * xf;
+                    }
                     if (only == null && called == Parts[part]) pivots[part] = face * place.Origin;
                     // A load on the back is put down when there is nothing to carry.
                     int when = only == null && called == "load" ? 1 : shownWhen;

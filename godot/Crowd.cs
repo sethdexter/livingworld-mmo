@@ -61,12 +61,13 @@ public partial class Crowd : Node3D
     /// What someone wears. Nobody has a name over their head, so the clothes and the tool in the hand have to say
     /// what a person does. The order is the order of <see cref="Wears"/>.
     /// </summary>
-    enum Dress { Townsman, Townswoman, Militia, Guard, Builder, Smith, Baker, Innkeeper, Healer, Merchant, Farmer, Farmwife, Woodcutter, Miner, Troll, TrollWarrior }
+    enum Dress { Townsman, Townswoman, Boy, Girl, Militia, MilitiaSword, MilitiaMaul, Guard, Builder, Smith, Baker, Innkeeper, Healer, Merchant, Farmer, Farmwife, Woodcutter, Miner, Troll, TrollWarrior }
 
     /// <summary>For each dress: the round figure drawn near the camera, and the plainer one of the first set drawn far off.</summary>
     static readonly (string Near, string Far)[] Wears =
     {
-        ("townsman", "townsman"), ("townswoman", "townswoman"), ("guard", "guard"), ("guard_livery", "guard"), ("builder", "builder"), ("smith", "builder"),
+        ("townsman", "townsman"), ("townswoman", "townswoman"), ("child_boy", "townsman"), ("child_girl", "townswoman"),
+        ("guard", "guard"), ("militia_sword", "guard"), ("militia_maul", "guard"), ("guard_livery", "guard"), ("builder", "builder"), ("smith", "builder"),
         ("baker", "townsman"), ("innkeeper", "townswoman"), ("healer", "townsman"), ("merchant", "townsman"), ("farmer", "townsman"), ("farmwife", "townswoman"),
         ("woodcutter", "builder"), ("miner", "builder"), ("troll", "troll"), ("troll_warrior", "troll_warrior"),
     };
@@ -123,7 +124,7 @@ public partial class Crowd : Node3D
         {
             bool troll = IsTroll((Dress)i);
             var (near, far) = Wears[i];
-            var round = Figures.Load(Figures.Near, near, troll ? 1 : ClothGain, troll);
+            var round = Figures.Load(Figures.Near, near, ClothGain);
             _kinds.Add(_near[i] = new Kind(this, round.Mesh, round.Material, 256));
             if (!plain.TryGetValue(far, out var batch))
             {
@@ -186,7 +187,7 @@ public partial class Crowd : Node3D
             case Look.Guard: return Dress.Guard;
             case Look.Troll: return Dress.Troll;
             case Look.TrollWarrior: return Dress.TrollWarrior;
-            case Look.Child: return woman ? Dress.Townswoman : Dress.Townsman;
+            case Look.Child: return woman ? Dress.Girl : Dress.Boy;
         }
         switch (job)
         {
@@ -197,7 +198,8 @@ public partial class Crowd : Node3D
             case Job.Healer: return Dress.Healer;
             case Job.Farmer when !woman: return Dress.Farmer;
         }
-        if (fights) return Dress.Militia;
+        // The town arms whoever turns out with what it has: a spear, a sword and shield, or a maul.
+        if (fights) return ((h >> 11) % 3) switch { 0 => Dress.Militia, 1 => Dress.MilitiaSword, _ => Dress.MilitiaMaul };
         return job switch
         {
             Job.Farmer => Dress.Farmwife,
@@ -213,22 +215,36 @@ public partial class Crowd : Node3D
     {
         Dress.Woodcutter => Clip.Chop,
         Dress.Miner => Clip.Mine,
-        Dress.Smith or Dress.Builder or Dress.Baker or Dress.Innkeeper => Clip.Hammer,      // at a bench: an anvil, a wall, a trough of dough
-        Dress.Farmer or Dress.Farmwife => Clip.Saw,                                         // push and pull: a fork or a hoe in the field
+        Dress.Smith or Dress.Builder => Clip.Hammer,
+        Dress.Farmer or Dress.Farmwife => Clip.Fork,
+        Dress.Baker => Clip.Knead,
+        Dress.Innkeeper => Clip.Serve,
         _ => null,
     };
 
-    /// <summary>How big someone is beside the figure as modelled. No two are quite the same height.</summary>
-    static float SizeOf(Dress dress, Look look, uint h) => dress switch
+    /// <summary>How big someone is beside a grown body. No two are quite the same height.</summary>
+    static float SizeOf(Dress dress, uint h) => dress switch
     {
         Dress.Guard => 1.03f,
         Dress.Troll => 0.9f + (h >> 4 & 15) / 60f,
         Dress.TrollWarrior => 1f + (h >> 4 & 15) / 50f,
-        _ => look == Look.Child ? 0.62f : 0.94f + (h >> 4 & 15) / 120f,
+        Dress.Boy or Dress.Girl => ChildSize + (h >> 4 & 15) / 200f,
+        _ => 0.94f + (h >> 4 & 15) / 120f,
     };
+    /// <summary>How big a child is beside a grown body. The round children are modelled at that size; far off, a grown figure is drawn small.</summary>
+    const float ChildSize = 0.6f;
+    /// <summary>How much to scale the figure that is drawn so that the body comes out at its size.</summary>
+    static float Drawn(Dress dress, float size, bool near) => near && dress is Dress.Boy or Dress.Girl ? size / ChildSize : size;
 
-    /// <summary>The colour of someone's clothes or hide. The round guard wears the town's colour over clothes of their own; the plain one is the town's colour all over.</summary>
-    static Color TintOf(Dress dress, uint h, bool near) => IsTroll(dress) ? TrollSkins[h % 4] : dress == Dress.Guard && !near ? Livery[h % 3] : Cloth[h % Cloth.Length];
+    /// <summary>
+    /// The colour of someone's clothes or hide. The round guard wears the town's colour over clothes of their own; the
+    /// plain one is the town's colour all over. A round troll wears its clan's colour at the waist; a plain one is
+    /// tinted a little all over, so that no two hides are quite alike.
+    /// </summary>
+    static Color TintOf(Dress dress, uint h, bool near) =>
+        IsTroll(dress) ? near ? Clan : TrollSkins[h % 4] : dress == Dress.Guard && !near ? Livery[h % 3] : Cloth[h % Cloth.Length];
+    /// <summary>The colour of the one troll clan there is so far: dried blood.</summary>
+    static readonly Color Clan = new(0.42f, 0.16f, 0.13f);
 
     /// <summary>What is carried: half the trolls who are not warriors are porters, with a load on the back.</summary>
     static int HeldBy(Dress dress, uint h) => dress == Dress.Troll && (h >> 6 & 1) != 0 ? 1 : 0;
@@ -239,7 +255,7 @@ public partial class Crowd : Node3D
     /// <summary>The numbers the figure shader wants: a movement and how far through it, what is held, and a second movement mixed in.</summary>
     /// <param name="mixed">How much of the second movement shows, from 0 to 1.</param>
     public static Vector4 Moving(Clip clip, float phase, int held = 0, Clip other = Clip.Idle, float otherPhase = 0, float mixed = 0) =>
-        new((int)clip + 16 * held, phase, (int)other + 16 * Mathf.RoundToInt(31 * Mathf.Clamp(mixed, 0, 1)), otherPhase);
+        new((int)clip + 32 * held, phase, (int)other + 32 * Mathf.RoundToInt(31 * Mathf.Clamp(mixed, 0, 1)), otherPhase);
 
     /// <summary>Draws one moment: <paramref name="part"/> of the way through the frame's hour.</summary>
     /// <param name="eye">Where the camera is: those near it are drawn as the round figures.</param>
@@ -272,7 +288,7 @@ public partial class Crowd : Node3D
             if (near) round++;
             var kind = near ? _near[(int)dress] : _far[(int)dress];
             var moves = troll ? _trolls : _people;
-            float size = SizeOf(dress, w.Look, h), scale = size * Grown(dress, grow);
+            float size = SizeOf(dress, h), scale = Drawn(dress, size, near) * Grown(dress, grow);
             var tint = TintOf(dress, h, near);
             int held = HeldBy(dress, h);
 
@@ -321,7 +337,7 @@ public partial class Crowd : Node3D
             var at = Main.V(body.At, 0.02f);
             bool near = at.DistanceSquaredTo(eye) < within && round < RoundAtMost * 2;
             if (near) round++;
-            float scale = SizeOf(dress, body.Look, h) * Grown(dress, grow);
+            float scale = Drawn(dress, SizeOf(dress, h), near) * Grown(dress, grow);
             (near ? _near : _far)[(int)dress].Put(Stand(body.Facing, scale), at, TintOf(dress, h, near), Moving(Clip.Fall, 1, HeldBy(dress, h)));
         }
         foreach (var batch in _kinds) batch.Upload();
