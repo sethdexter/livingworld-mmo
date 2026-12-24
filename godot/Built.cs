@@ -19,7 +19,6 @@ public partial class Built : Node3D
     /// fills its plots in order, and this many beyond the last house are kept free for it.
     /// </summary>
     const float PlotClearance = 7.5f;
-    public const int PlotsKeptFree = 150;
     /// <summary>
     /// A lot bends as a building this wide would, however much of it is built, so pieces do not shift as it grows.
     /// It is told it has eight storeys, which keeps the sag of a ridge away from anything a builder can reach.
@@ -124,7 +123,7 @@ public partial class Built : Node3D
     {
         if ((Lots.Refusal(aim) ?? Common.Refusal(aim)) is { } refusal) return refusal;
         if (TownPlan.LandmarkAt(new Point(aim.X, -aim.Z), 1.5) is { } mark) return $"That is the town's ground, by the {mark.Plan.Replace('_', ' ')}.";
-        if (TownPlan.OnPlot(new Point(aim.X, -aim.Z), PlotClearance, _houses.PlotsInUse + PlotsKeptFree)) return "The town has that plot marked out for a house.";
+        if (_houses.OnPlot(new Point(aim.X, -aim.Z), PlotClearance)) return "The town has that ground: somebody's house stands there.";
         if (feet is not { } at) return null;
         float dx = aim.X - at.X, dz = aim.Z - at.Z;
         if (dx * dx + dz * dz > ArmsReach * ArmsReach) return "Too far away. Walk closer.";

@@ -540,7 +540,7 @@ public partial class Main : Node3D
                 if (_player.Climbing || Mathf.Abs(_player.Feet.Y - height) >= 0.3f) GD.Print($"selftest      ladder toward {end:0.00} for height {height:0.00}: feet {_player.Feet:0.00}, climbing {_player.Climbing}, goal {_player.Goal}; ladders near: {string.Join(" | ", _ladders.All.Where(l => l.Top.DistanceTo(end) < 5 || l.Foot.DistanceTo(end) < 5).Select(l => $"foot {l.Foot:0.00} top {l.Top:0.00} off {l.Off:0.00}"))}");
                 return !_player.Climbing && Mathf.Abs(_player.Feet.Y - height) < 0.3f;
             }
-            if (_houses.Visit("house_small", V(new Point(150, 60))) is { } spots)
+            if (_houses.Visit("home_2", V(new Point(150, 60)), 3) is { } spots)
             {
                 Place(spots.BehindBackWall); await Wait(0.5);
                 Check(_houses.SolidCount > 0, $"houses near the player can be touched: {_houses.SolidCount} of them");
@@ -565,7 +565,7 @@ public partial class Main : Node3D
             var open = OpenGround();
             var (up, refused) = Hut(open.X, open.Z);
             Check(up > 60 && refused == 0, $"a hut goes up by hand on open ground: {up} pieces, {refused} refused");
-            var taken = V(TownPlan.Plots[TownPlan.InnPlots + 3].At);
+            var taken = V(TownPlan.Plots[3].At);
             Check(!_built.PutAt("floor_plank", taken.X, taken.Z) && !_built.PutAt("floor_plank", open.X - 1, open.Z - 1), "nothing can be built on a house of the town, or where a piece already is");
             Place(new Vector3(open.X - 1, 0, open.Z + 6)); await Wait(0.5);
             var lot = _built.Lots.All[^1];
@@ -628,20 +628,10 @@ public partial class Main : Node3D
                 Check(rungs, $"and climbed down again: feet {_player.Feet.Y:0.00} m up");
             }
             else Check(false, "the angled house stands where it was put");
-            // The town builds such houses too: one with a wing is indoors in the wing as well as in the main part.
-            string[] shapes = { "house_L", "house_T", "house_hipped", "house_turret", "house_leanto", "house_outside_stair" };
-            Check(shapes.All(s => _houses.Count(s) > 0), $"the town has houses with wings, hipped roofs, turrets and lean-tos: {string.Join(", ", shapes.Select(s => $"{_houses.Count(s)} {s}"))}");
-            var about = V(new Point(150, 60));
-            if (_houses.Visit("house_L", about) is { } ell && _houses.Spot("house_L", about, new Vector3(-1, 0, 4)) is { } inWing)
-            {
-                Place(ell.Street); await Wait(0.3);
-                bool indoors = await WalkTo(ell.Doorstep);
-                Check(indoors && _houses.Inside < 0, "the yard in the angle of an L-shaped house is outdoors");
-                indoors = indoors && await WalkTo(ell.Hall) && await WalkTo(ell.Room) && await WalkTo(inWing);
-                await Wait(0.3);
-                Check(indoors && _houses.Inside >= 0, "the player walks in at its porch door and through into the wing, and is indoors there");
-            }
-            else Check(false, "there is an L-shaped house to visit");
+            // The townsfolk draw up their own houses: low ones and tall ones, each put together from the same pieces.
+            string[] shapes = { "home_1", "home_2" };
+            Check(shapes.All(s => _houses.Count(s) > 0), $"the townsfolk have built houses of their own drawing: {string.Join(", ", shapes.Append("home_3").Select(s => $"{_houses.Count(s)} {s}"))}");
+            Check(_houses.Furnished > 0, $"their houses are furnished inside: {_houses.Furnished} beds, tables and the like");
 
             // The town's own buildings: a market hall on the square, a chapel facing it, towers, waystations, mills and barns.
             string[] marks = { "market_hall", "chapel", "watchtower", "waystation", "windmill", "barn" };
@@ -911,8 +901,7 @@ public partial class Main : Node3D
     {
         // Common land inside the wall: nowhere near a house plot, a street or a landmark. The town is grown, so it is looked for.
         _open ??= Enumerable.Range(0, 3600).Select(i => new Point(-580 + i % 60 * 20, -580 + i / 60 * 20))
-            .Where(p => TownPlan.Radius(p) > 150 && TownPlan.Radius(p) < TownPlan.WallAt(Math.Atan2(p.Y, p.X)) - 40 && TownPlan.StreetDistance(p) > 24
-                && TownPlan.LandmarkAt(p, 30) == null && !TownPlan.OnPlot(p, 24, TownPlan.Plots.Length))
+            .Where(p => TownPlan.Radius(p) > 150 && TownPlan.Radius(p) < TownPlan.WallAt(Math.Atan2(p.Y, p.X)) - 40 && TownPlan.LandmarkAt(p, 30) == null && !_houses.OnPlot(p, 24))
             .OrderBy(p => TownPlan.Radius(p)).ToList();
         return V(_open[further % _open.Count]);
     }
@@ -1036,7 +1025,7 @@ public partial class Main : Node3D
                 if (saved != Error.Ok) { failed++; GD.PrintErr($"shot {name} could not be saved: {saved}"); }
                 GD.Print($"shot {name}: day {_frame.Day + 1} {_frame.Hour:00}h, {_crowd.SeenIds.Count} people in sight, {_houses.NearCount} houses drawn in full ({_houses.NearTriangles / 1000}k triangles), {_houses.BeingBuilt} being built");
             }
-            Vector3 Home(int house) => V(TownPlan.Plots[(house + TownPlan.InnPlots) % TownPlan.Plots.Length].At);
+            Vector3 Home(int house) => V(_frame.Homes[house % _frame.Homes.Length].Place.At);
 
             if (only is null or "world")
             {
@@ -1096,7 +1085,7 @@ public partial class Main : Node3D
                 // The newer shapes: a house with a wing, one with a turret, one with a hipped roof, one with stairs up the outside.
                 Jump(w => w.Hour == 11);
                 int shot = 55;
-                foreach (string shape in new[] { "house_L", "house_T", "house_turret", "house_hipped", "house_outside_stair", "house_leanto", "hall_L_hipped" })
+                foreach (string shape in new[] { "home_1", "home_2", "home_3" })
                 {
                     if (_houses.Visit(shape, V(new Point(150, 60))) is not { } stands) { GD.Print($"shot of {shape}: the town has none"); shot++; continue; }
                     float street = Mathf.Atan2(stands.Street.X - stands.Middle.X, stands.Street.Z - stands.Middle.Z);
@@ -1132,7 +1121,7 @@ public partial class Main : Node3D
                 Jump(w => w.Hour == 11);
                 await Frames(2);
                 Walk(true);
-                if (_houses.Visit("house_small", V(new Point(150, 60))) is { } spots)
+                if (_houses.Visit("home_2", V(new Point(150, 60)), 3) is { } spots)
                 {
                     static float Toward(Vector3 from, Vector3 to) => Mathf.Atan2(to.X - from.X, to.Z - from.Z);     // the turn that puts the camera on that side
                     float street = Toward(spots.Middle, spots.Street);

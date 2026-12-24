@@ -86,6 +86,8 @@ public sealed class KitPlan
 {
     public string Name = "";
     public int HalfX, HalfZ, Storeys, Triangles;
+    /// <summary>For a house the townsfolk drew up: how many cells wide its front is.</summary>
+    public int Wide;
     /// <summary>The height of the eaves of the main roof, and of the highest thing on the building.</summary>
     public float RoofY, Top;
     /// <summary>
@@ -125,6 +127,8 @@ public sealed class KitPlan
     public Placed[] Spinners = Array.Empty<Placed>();
     /// <summary>The table, benches, bed and stores that stand in the house once it is finished.</summary>
     public Placed[] Furnish = Array.Empty<Placed>();
+    /// <summary>The pieces and after them the furniture: everything that stands once the building is finished.</summary>
+    public Placed[] All = Array.Empty<Placed>();
     /// <summary>How high the walls stand once the first so many pieces are up. For showing a half-built house from far away.</summary>
     public float[] HeightBuilt = Array.Empty<float>();
     /// <summary>How many triangles the first so many pieces have between them.</summary>
@@ -445,6 +449,7 @@ public sealed class Kit
                 material.SetShaderParameter("wash", m.Name switch { "thatch" => new Color(0.8f, 0.78f, 0.72f), "timber" => new Color(0.9f, 0.89f, 0.86f), _ => new Color(1, 1, 1) });
                 set[m.Name] = material;
             }
+            kit._tile[m.Name] = m.Value.TryGetProperty("metres_per_tile", out var tile) ? tile.GetSingle() : 3;
         }
 
         kit.Ghost = new ShaderMaterial { Shader = seenBothSides };
@@ -506,6 +511,7 @@ public sealed class Kit
                     whole.Add(kit.Pieces[placed.Piece].Shape, new Transform3D(new Basis(Vector3.Up, placed.Turn), placed.At));
                 }
             plan.Furnish = furnish.ToArray();
+            plan.All = pieces.Concat(furnish).ToArray();
             if (pieces.Count < 2) throw new InvalidOperationException($"The plan {p.Name} has fewer than two pieces, so it cannot be shown half built.");
             plan.Pieces = pieces.ToArray();
             plan.HeightBuilt = Heights(plan);
@@ -518,6 +524,114 @@ public sealed class Kit
             kit.Plans[p.Name] = plan;
         }
         return kit;
+    }
+
+    // ---- houses the townsfolk draw up themselves ----
+
+    readonly Dictionary<string, float> _tile = new();
+    readonly Dictionary<Design, KitPlan> _drawn = new();
+    readonly Dictionary<(int Left, int Wide, int Storeys, Walling Ground, bool Slate), ArrayMesh> _standIns = new();
+
+    /// <summary>
+    /// Pieces as the simulation lays them, made into pieces the kit can draw. A wall with a doorway gets its door,
+    /// hung on the left of the opening and standing a little open. A piece the kit does not have is left out.
+    /// </summary>
+    public Placed[] Lay(IReadOnlyList<Laid> laid, int from = 0, int until = int.MaxValue)
+    {
+        var placed = new List<Placed>(laid.Count + 2);
+        int leaf = _pieceIds.TryGetValue("door_plank", out int id) ? id : -1;
+        for (int i = from; i < Math.Min(until, laid.Count); i++)
+        {
+            var p = laid[i];
+            if (!_pieceIds.TryGetValue(p.Piece, out int piece)) continue;
+            float turn = Mathf.DegToRad(p.Turn);
+            var at = new Vector3(p.X, p.Y, p.Z);
+            var stage = Lots.PartOf(p.Piece)?.Role switch
+            {
+                Role.Floor => KitStage.Floor, Role.Post or Role.Beam or Role.Brace => KitStage.Frame,
+                Role.Roof or Role.Ridge or Role.Gable or Role.Chimney => KitStage.Roof, _ => KitStage.Walls,
+            };
+            int storey = Mathf.FloorToInt((p.Y + 0.1f) / Storey);
+            placed.Add(new Placed(piece, at, turn, stage, storey));
+            if (leaf >= 0 && p.Piece.StartsWith("wall_") && (p.Piece.EndsWith("_door") || p.Piece.EndsWith("_door_porch")))
+                placed.Add(new Placed(leaf, at + new Basis(Vector3.Up, turn) * new Vector3(-0.5f, 0, 0), turn - Mathf.DegToRad(35), stage, storey));
+        }
+        return placed.ToArray();
+    }
+
+    /// <summary>How high a building shows from far away when only these pieces of it are up.</summary>
+    public float HeightOf(Placed[] up)
+    {
+        float top = 0.4f;
+        foreach (var p in up) top = Mathf.Max(top, p.At.Y + (p.Stage == KitStage.Roof ? 6 : p.Stage == KitStage.Walls ? Storey : 0.4f));
+        return top;
+    }
+
+    public int TrianglesOf(Placed[] up) { int n = 0; foreach (var p in up) n += Pieces[p.Piece].Triangles; return n; }
+
+    /// <summary>
+    /// A house somebody in the town drew up for themselves, as a plan: every piece of the same drawing the simulation
+    /// builds from, furniture and all, measured from the middle of its plot. Kept, so the same drawing is worked out once.
+    /// </summary>
+    public KitPlan PlanFor(in Design d)
+    {
+        if (_drawn.TryGetValue(d, out var have)) return have;
+        var laid = Architect.Draw(d, out int shell);
+        var plan = new KitPlan { Name = "home_" + d.Storeys, HalfX = 4, HalfZ = 4, Storeys = d.Storeys, RoofY = d.Storeys * Storey, Wide = d.Wide };
+        var pieces = Lay(laid, 0, shell).ToList();
+        Measure(plan, pieces);
+        plan.Shift = Vector3.Zero;
+        plan.Pieces = pieces.ToArray();
+        plan.Furnish = Lay(laid, shell);
+        plan.All = plan.Pieces.Concat(plan.Furnish).ToArray();
+        plan.Triangles = TrianglesOf(plan.All);
+        var key = (d.Left, d.Wide, d.Storeys, d.Ground, d.Slate);
+        if (!_standIns.TryGetValue(key, out var far)) _standIns[key] = far = StandIn(d);
+        plan.Far = far;
+        return _drawn[d] = plan;
+    }
+
+    /// <summary>A house from far away: four walls, two slopes of roof and a window to each cell, of the stuff the real one is made of.</summary>
+    ArrayMesh StandIn(in Design d)
+    {
+        var shape = new Shape();
+        float x0 = d.Left * Cell, x1 = x0 + d.Wide * Cell, z0 = 0, z1 = 2 * Cell, top = d.Storeys * Storey, mid = (z0 + z1) / 2, ridge = top + 2.6f;
+        void Quad(string made, Vector3 a, Vector3 b, Vector3 c, Vector3 e, bool three = false)
+        {
+            if (!shape.Parts.TryGetValue(made, out var part)) shape.Parts[made] = part = new Shape.Part();
+            float tile = _tile.TryGetValue(made, out float t) ? t : 3;
+            var n = (c - a).Cross(b - a).Normalized();       // clockwise from outside is the front
+            var along = Mathf.Abs(n.Y) < 0.9f ? n.Cross(Vector3.Up).Normalized() : Vector3.Right;
+            var up = along.Cross(n);
+            int first = part.V.Count;
+            foreach (var v in three ? new[] { a, b, c } : new[] { a, b, c, e }) { part.V.Add(v); part.N.Add(n); part.Uv.Add(new Vector2(v.Dot(along), -v.Dot(up)) / tile); }
+            part.I.AddRange(three ? new[] { first, first + 1, first + 2 } : new[] { first, first + 1, first + 2, first, first + 2, first + 3 });
+            shape.Triangles += three ? 1 : 2;
+        }
+        for (int s = 0; s < d.Storeys; s++)
+        {
+            string wall = s > 0 || d.Ground == Walling.Timber ? "timber" : d.Ground == Walling.Brick ? "brick" : "stone";
+            float y0 = s * Storey, y1 = y0 + Storey;
+            Quad(wall, new(x0, y0, z1), new(x0, y1, z1), new(x1, y1, z1), new(x1, y0, z1));       // front
+            Quad(wall, new(x1, y0, z0), new(x1, y1, z0), new(x0, y1, z0), new(x0, y0, z0));       // back
+            Quad(wall, new(x0, y0, z0), new(x0, y1, z0), new(x0, y1, z1), new(x0, y0, z1));       // left
+            Quad(wall, new(x1, y0, z1), new(x1, y1, z1), new(x1, y1, z0), new(x1, y0, z0));       // right
+            for (int c = 0; c < d.Wide; c++)
+            {
+                float x = x0 + c * Cell + 1, w = 0.4f, lo = y0 + 1.2f, hi = y0 + 2.1f;
+                if (s > 0 || c != 0) Quad("window", new(x - w, lo, z1 + 0.04f), new(x - w, hi, z1 + 0.04f), new(x + w, hi, z1 + 0.04f), new(x + w, lo, z1 + 0.04f));
+                if (s > 0) Quad("window", new(x + w, lo, z0 - 0.04f), new(x + w, hi, z0 - 0.04f), new(x - w, hi, z0 - 0.04f), new(x - w, lo, z0 - 0.04f));
+            }
+        }
+        string roof = d.Slate ? "slate" : "thatch";
+        const float Over = 0.35f;
+        float eave = top - Over * 1.3f;
+        Quad(roof, new(x0 - Over, eave, z1 + Over), new(x0 - Over, ridge, mid), new(x1 + Over, ridge, mid), new(x1 + Over, eave, z1 + Over));
+        Quad(roof, new(x1 + Over, eave, z0 - Over), new(x1 + Over, ridge, mid), new(x0 - Over, ridge, mid), new(x0 - Over, eave, z0 - Over));
+        Quad("timber", new(x0, top, z0), new(x0, ridge - 0.1f, mid), new(x0, top, z1), default, true);
+        Quad("timber", new(x1, top, z1), new(x1, ridge - 0.1f, mid), new(x1, top, z0), default, true);
+        foreach (string made in shape.Parts.Keys) if (!_far.ContainsKey(made)) throw new InvalidOperationException($"The kit has no material called {made} for houses seen from far away.");
+        return shape.Build(_far, "a house from far away");
     }
 
     /// <summary>

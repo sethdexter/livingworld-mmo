@@ -81,7 +81,6 @@ public partial class Scenery : Node3D
         Bridge(props, warm, Map.NorthBridge, 0);
         Bridge(props, warm, Map.EastBridge, Mathf.Pi / 2);
         Market(props, warm);
-        StreetLamps(props, warm);
         Mine(props, warm);
         Camp(props, warm, teal);
         Tents(props, warm);
@@ -167,8 +166,6 @@ public partial class Scenery : Node3D
                     if (d < into[y * size + x]) into[y * size + x] = d;
                 }
         }
-        foreach (var s in TownPlan.Streets)
-            for (int i = 1; i < s.Line.Length; i++) Stroke(street, s.Line[i - 1], s.Line[i], (float)s.Width / 2);
         for (int i = 0; i < TownPlan.Square.Length; i++) Stroke(square, TownPlan.Square[i], TownPlan.Square[(i + 1) % TownPlan.Square.Length], 0);
         var bytes = new byte[size * size * 2];
         for (int y = 0; y < size; y++)
@@ -421,8 +418,9 @@ public partial class Scenery : Node3D
         }
         if (f.HouseStages.Length == _houseCount) return;
         _houseCount = f.HouseStages.Length;
-        int last = Math.Min(TownPlan.Plots.Length - 1, _houseCount + TownPlan.InnPlots);
-        _ground.SetShaderParameter("town_radius", (float)TownPlan.Plots[last].StreetRadius + 16f);
+        double furthest = TownPlan.SquareRadius + 40;      // the town reaches as far as its furthest house
+        foreach (var home in f.Homes) if (home.Design.Drawn) furthest = Math.Max(furthest, TownPlan.Radius(home.Place.At));
+        _ground.SetShaderParameter("town_radius", (float)furthest + 16f);
     }
 
     /// <summary>Lanterns and fires burn brighter as the daylight goes.</summary>

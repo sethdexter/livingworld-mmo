@@ -32,10 +32,14 @@ public partial class Houses : Node3D
         public Transform3D Xf;
         public Vector3 Middle;
         public float Seed, LightsAt;
-        /// <summary>How many of the plan's pieces are up.</summary>
-        public int Built;
-        public bool Near, Wanted;
-        public readonly bool Finished => Built == Plan.Pieces.Length;
+        /// <summary>Every piece standing now, furniture too.</summary>
+        public Placed[] Up;
+        /// <summary>Goes up whenever a piece is put up or taken down.</summary>
+        public int Version;
+        public int Triangles;
+        /// <summary>How high it shows from far away.</summary>
+        public float FarHeight;
+        public bool Near, Wanted, Finished;
     }
 
     Kit _kit = null!;
@@ -44,11 +48,14 @@ public partial class Houses : Node3D
     KitPlan _long = null!, _inn = null!, _shop = null!;
     /// <summary>The plans a plot can get, each with its share: toward the edge of town, and in the streets nearer the market.</summary>
     (KitPlan Plan, float Share)[] _cottages = Array.Empty<(KitPlan, float)>(), _townHouses = Array.Empty<(KitPlan, float)>();
-    readonly Dictionary<KitPlan, (KitBatch Far, KitBatch Whole)> _plans = new();
+    readonly Dictionary<KitPlan, KitBatch> _whole = new();
+    readonly Dictionary<Mesh, KitBatch> _far = new();
+    LivingWorld.Sim.Home[] _town = Array.Empty<LivingWorld.Sim.Home>();
+    /// <summary>The pieces of each house that is going up, kept until another piece is laid.</summary>
+    readonly Dictionary<int, (int Version, Placed[] Up)> _rising = new();
     KitBatch[] _pieces = Array.Empty<KitBatch>();
     Home[] _homes = Array.Empty<Home>();
     int _count;
-    byte[] _stages = Array.Empty<byte>(), _work = Array.Empty<byte>();
     bool[] _lived = Array.Empty<bool>();
     bool _changed = true;
     Transform3D _camera;
@@ -68,6 +75,11 @@ public partial class Houses : Node3D
     public int NearCount { get; private set; }
     public int NearTriangles { get; private set; }
     public int BeingBuilt { get; private set; }
+    /// <summary>How many pieces of furniture stand in the homes the townsfolk built.</summary>
+    public int Furnished
+    {
+        get { int n = 0; for (int i = 0; i < _count; i++) if (_homes[i].Plan.Whole == null) foreach (var p in _homes[i].Up) if (_kit.Pieces[p.Piece].Prop) n++; return n; }
+    }
 
     public override void _Ready()
     {
@@ -82,57 +94,41 @@ public partial class Houses : Node3D
         _cottages = Shares(("cottage", 50), ("cottage_porch", 30), ("house_leanto", 20));
         _townHouses = Shares(("house_small", 20), ("house_long", 13), ("house_brick", 10), ("house_shuttered", 9), ("house_tall", 8), ("house_hipped", 9),
             ("house_L", 10), ("house_T", 6), ("house_outside_stair", 6), ("house_turret", 5), ("hall_L_hipped", 4));
-        foreach (var plan in _kit.Plans.Values) _plans[plan] = (new KitBatch(this, plan.Far), new KitBatch(this, plan.Whole));
+        foreach (var plan in _kit.Plans.Values) _whole[plan] = new KitBatch(this, plan.Whole);
         _pieces = new KitBatch[_kit.Pieces.Count];
         for (int i = 0; i < _pieces.Length; i++) _pieces[i] = new KitBatch(this, _kit.Pieces[i].Mesh);
-    }
-
-    /// <summary>
-    /// Which plan stands on a plot. Shops and slate-roofed houses near the market, thatched cottages toward the edge,
-    /// and among the houses some with a wing, a hipped roof, a turret or stairs up the outside.
-    /// </summary>
-    KitPlan PlanOf(Plot plot, uint hash)
-    {
-        float edge = ((float)plot.StreetRadius - 130) / 250f;
-        if (Pal.Unit(hash >> 12) < Mathf.Clamp(edge, 0.05f, 0.9f)) return Pick(_cottages, Pal.Unit(Pal.Hash(hash ^ 0x51ed270bu)));
-        if (Pal.Unit(hash >> 4) < Mathf.Clamp(0.3f - edge * 0.5f, 0.04f, 0.3f)) return _shop;
-        return Pick(_townHouses, Pal.Unit(Pal.Hash(hash ^ 0xa3c59ac3u)));
-    }
-
-    static KitPlan Pick((KitPlan Plan, float Share)[] among, float unit)
-    {
-        float left = unit * among.Sum(a => a.Share);
-        foreach (var (plan, share) in among) { if (left < share) return plan; left -= share; }
-        return among[^1].Plan;
     }
 
     /// <summary>Where a plan stands on a plot: its front toward the street, and moved as the plan asks so a wing or a side stair fits.</summary>
     static Transform3D Stand(Plot plot, KitPlan plan) =>
         new Transform3D(new Basis(Vector3.Up, (float)plot.Facing + Mathf.Pi / 2), Main.V(plot.At, Footing)).TranslatedLocal(plan.Shift);      // the kit's front door faces +Z; ours faces the street
 
-    /// <summary>Takes the hour's news of which houses were started, worked on, finished, moved into or burnt.</summary>
+    /// <summary>Takes the hour's news of which houses were started, added to, finished, moved into or burnt.</summary>
     public void Take(Frame f)
     {
-        if (f.HouseStages.AsSpan().SequenceEqual(_stages) && f.HouseWork.AsSpan().SequenceEqual(_work) && f.HouseLived.AsSpan().SequenceEqual(_lived)) return;
-        _stages = f.HouseStages; _work = f.HouseWork; _lived = f.HouseLived;
+        if (ReferenceEquals(f.Homes, _town) && f.HouseLived.AsSpan().SequenceEqual(_lived)) return;
+        _town = f.Homes; _lived = f.HouseLived;
         _changed = true;
     }
+
+    KitBatch Far(Mesh mesh) => _far.TryGetValue(mesh, out var batch) ? batch : _far[mesh] = new KitBatch(this, mesh);
 
     void Lay()
     {
         var was = new Dictionary<Vector3, bool>(_count);
         for (int i = 0; i < _count; i++) was[_homes[i].Middle] = _homes[i].Near;
-        int most = _stages.Length + TownPlan.InnPlots + TownPlan.Landmarks.Length;
+        int most = _town.Length + TownPlan.InnPlots + TownPlan.Landmarks.Length;
         if (_homes.Length < most) _homes = new Home[most + 256];
         _count = 0; BeingBuilt = 0;
 
-        void Add(Plot plot, KitPlan plan, uint hash, int built, float lightsAt)
+        void Add(Plot plot, KitPlan plan, uint hash, Placed[] up, bool finished, int version, float lightsAt)
         {
             var xf = Stand(plot, plan);
             var middle = xf.Origin + new Vector3(0, 4, 0);
             _homes[_count++] = new Home
             {
-                Plan = plan, Xf = xf, Middle = middle, Seed = hash % Wonk.Seeds, LightsAt = lightsAt, Built = built,
+                Plan = plan, Xf = xf, Middle = middle, Seed = hash % Wonk.Seeds, LightsAt = lightsAt, Up = up, Finished = finished, Version = version,
+                Triangles = finished ? plan.Triangles : _kit.TrianglesOf(up), FarHeight = finished ? Kit.AllBuilt : _kit.HeightOf(up),
                 Near = was.TryGetValue(middle, out bool near) && near,
             };
         }
@@ -140,29 +136,46 @@ public partial class Houses : Node3D
         for (int i = 0; i < TownPlan.InnPlots; i++)       // inns and alehouses stand round the market and are always lit
         {
             if (TownPlan.LandmarkAt(TownPlan.Plots[i].At) != null) continue;        // the chapel stands where two of them would
-            Add(TownPlan.Plots[i], i % 2 == 0 ? _inn : _long, Pal.Hash((uint)i + 9000), (i % 2 == 0 ? _inn : _long).Pieces.Length, 0);
+            var plan = i % 2 == 0 ? _inn : _long;
+            Add(TownPlan.Plots[i], plan, Pal.Hash((uint)i + 9000), plan.All, true, 0, 0);
         }
-        for (int i = 0; i < _stages.Length; i++)
+        // Every home is the one its family drew up, piece for piece as the simulation has it standing.
+        for (int i = 0; i < _town.Length; i++)
         {
-            float done = (_stages[i] + _work[i] / 255f) / House.Finished;
-            if (done <= 0) continue;
-            var plot = TownPlan.Plots[(i + TownPlan.InnPlots) % TownPlan.Plots.Length];
-            if (TownPlan.LandmarkAt(plot.At) != null) continue;
+            var home = _town[i];
+            if (!home.Design.Drawn) continue;
+            var plan = _kit.PlanFor(home.Design);
             uint hash = Pal.Hash((uint)i);
-            var plan = PlanOf(plot, hash);
-            int built = _stages[i] >= House.Finished ? plan.Pieces.Length : Math.Clamp((int)(done * plan.Pieces.Length), 1, plan.Pieces.Length - 1);
-            if (built < plan.Pieces.Length) BeingBuilt++;
+            bool lived = i < _lived.Length && _lived[i] && home.Livable;
             // A steady number for each home, so the same windows go dark first each night.
-            Add(plot, plan, hash, built, built == plan.Pieces.Length && _lived[i] ? 0.03f + 0.97f * Pal.Unit(hash >> 8) : 2);
+            float lightsAt = lived ? 0.03f + 0.97f * Pal.Unit(hash >> 8) : 2;
+            if (home.Standing == null) { _rising.Remove(i); Add(home.Place, plan, hash, plan.All, true, home.Version, lightsAt); continue; }
+            if (!_rising.TryGetValue(i, out var rising) || rising.Version != home.Version) _rising[i] = rising = (home.Version, _kit.Lay(home.Standing));
+            BeingBuilt++;
+            if (rising.Up.Length > 0) Add(home.Place, plan, hash, rising.Up, false, home.Version, lightsAt);
         }
         // The town's own buildings stand from the first day: the market hall, the chapel, towers, waystations, mills and barns.
         for (int i = 0; i < TownPlan.Landmarks.Length; i++)
         {
             var mark = TownPlan.Landmarks[i];
             if (!_kit.Plans.TryGetValue(mark.Plan, out var plan)) continue;      // an older kit without it still makes a town
-            Add(new Plot(mark.At, mark.Facing, 0), plan, Pal.Hash((uint)i + 70000), plan.Pieces.Length, mark.Lit ? 0 : 2);
+            Add(new Plot(mark.At, mark.Facing, 0), plan, Pal.Hash((uint)i + 70000), plan.All, true, 0, mark.Lit ? 0 : 2);
         }
     }
+
+    /// <summary>True if a spot is within so many metres of the middle of a home, an inn or one of the town's own buildings.</summary>
+    public bool OnPlot(Point p, double within)
+    {
+        if (_changed) { Lay(); _changed = false; _laidAfresh = true; }
+        var at = Main.V(p, Footing + 4);
+        for (int i = 0; i < _count; i++)
+        {
+            float dx = _homes[i].Middle.X - at.X, dz = _homes[i].Middle.Z - at.Z;
+            if (dx * dx + dz * dz < within * within) return true;
+        }
+        return false;
+    }
+    bool _laidAfresh;
 
     /// <summary>
     /// Says where the player's feet are, or null when nobody walks the town. Houses near the player become solid,
@@ -173,9 +186,6 @@ public partial class Houses : Node3D
         _player = feet;
         _kit.SetSight(feet is { } at ? new Vector4(at.X, at.Y + 1, at.Z, SightHole) : new Vector4(0, 0, 0, 0));
     }
-
-    /// <summary>How many of the town's plots have a house on them or going up, counting from the first plot.</summary>
-    public int PlotsInUse => _stages.Length + TownPlan.InnPlots;
 
     /// <summary>The house the player is standing in, or -1.</summary>
     public int Inside { get; private set; } = -1;
@@ -188,10 +198,11 @@ public partial class Houses : Node3D
         float up = Mathf.Tan(Mathf.DegToRad(camera.Fov) / 2);
         var lens = new Vector2(up * size.X / Mathf.Max(1, size.Y), up);
         var where = camera.GlobalTransform;
-        bool redraw = _changed, laid = _changed;
-        if (_changed)
+        if (_changed) { Lay(); _changed = false; _laidAfresh = true; }
+        bool redraw = _laidAfresh, laid = _laidAfresh;
+        if (_laidAfresh)
         {
-            Lay(); _changed = false;
+            _laidAfresh = false;
             _cutHome = -1;      // the houses were counted afresh: find the lowered one again by where it stands
             if (_cutAt is { } at) for (int i = 0; i < _count; i++) if (_homes[i].Middle == at) { _cutHome = i; break; }
             if (_cutHome < 0) _cutAt = null;
@@ -216,7 +227,7 @@ public partial class Houses : Node3D
             home.Wanted = far < reach * reach && depth > -margin && Mathf.Abs(c.X) < depth * lens.X + margin && Mathf.Abs(c.Y) < depth * lens.Y + margin;
             if (!home.Wanted) continue;
             _wanted.Add((far, i));
-            triangles += home.Plan.TrianglesBuilt[home.Built];
+            triangles += home.Triangles;
         }
         if (triangles > TriangleBudget)
         {
@@ -224,7 +235,7 @@ public partial class Houses : Node3D
             triangles = 0;
             foreach (var (_, i) in _wanted)
             {
-                int more = _homes[i].Plan.TrianglesBuilt[_homes[i].Built];
+                int more = _homes[i].Triangles;
                 if (triangles + more > TriangleBudget) _homes[i].Wanted = false; else triangles += more;
             }
         }
@@ -274,30 +285,28 @@ public partial class Houses : Node3D
 
     void Draw()
     {
-        foreach (var (far, whole) in _plans.Values) { far.Clear(); whole.Clear(); }
+        foreach (var batch in _whole.Values) batch.Clear();
+        foreach (var batch in _far.Values) batch.Clear();
         foreach (var batch in _pieces) batch.Clear();
         for (int i = 0; i < _count; i++)
         {
             ref var home = ref _homes[i];
             var plan = home.Plan;
-            var (far, whole) = _plans[plan];
             // The stand-in is always in its batch. While the house is drawn in full it folds away to nothing.
-            far.Put(home.Xf, home.Seed, plan.Size, home.Near ? -1 : plan.HeightBuilt[home.Built], home.LightsAt);
+            Far(plan.Far).Put(home.Xf, home.Seed, plan.Size, home.Near ? -1 : home.FarHeight, home.LightsAt);
             if (!home.Near) continue;
             float upTo = i == _cutHome ? _cut : Kit.AllBuilt;
-            if (home.Finished)
+            if (home.Finished && plan.Whole != null)
             {
-                whole.Put(home.Xf, home.Seed, plan.Size, upTo, home.LightsAt);
+                _whole[plan].Put(home.Xf, home.Seed, plan.Size, upTo, home.LightsAt);
                 foreach (var round in plan.Spinners) _pieces[round.Piece].Put(home.Xf, home.Seed, plan.Size, upTo, home.LightsAt, round.At, round.Turn + Kit.Spinning);
                 continue;
             }
-            for (int k = 0; k < home.Built; k++)
-            {
-                var piece = plan.Pieces[k];
+            foreach (var piece in home.Up)
                 _pieces[piece.Piece].Put(home.Xf, home.Seed, plan.Size, upTo, home.LightsAt, piece.At, piece.Turn + (_kit.Pieces[piece.Piece].Spins ? Kit.Spinning : 0));
-            }
         }
-        foreach (var (far, whole) in _plans.Values) { far.Upload(); whole.Upload(); }
+        foreach (var batch in _whole.Values) batch.Upload();
+        foreach (var batch in _far.Values) batch.Upload();
         foreach (var batch in _pieces) batch.Upload();
     }
 
@@ -329,7 +338,7 @@ public partial class Houses : Node3D
                 float dx = home.Middle.X - feet.X, dz = home.Middle.Z - feet.Z, far = dx * dx + dz * dz;
                 if (far > SolidUntil * SolidUntil) continue;
                 _close[home.Middle] = i;
-                bool stale = !_solid.TryGetValue(home.Middle, out var have) || have.Built != home.Built;
+                bool stale = !_solid.TryGetValue(home.Middle, out var have) || have.Built != home.Version;
                 if (stale && far < nearest) { nearest = far; next = i; }
             }
             if (first)
@@ -341,7 +350,7 @@ public partial class Houses : Node3D
             if (next < 0) return;
             ref var build = ref _homes[next];
             if (_solid.TryGetValue(build.Middle, out var old)) Drop(old.Body);
-            _solid[build.Middle] = (Solid(build), build.Built);
+            _solid[build.Middle] = (Solid(build), build.Version);
         }
     }
 
@@ -355,22 +364,19 @@ public partial class Houses : Node3D
     {
         var plan = home.Plan;
         var wonk = Bend(home);
-        List<Vector3> walls = new(plan.TrianglesBuilt[home.Built] * 3), steps = new();
-        for (int k = 0; k < home.Built; k++)
+        List<Vector3> walls = new(home.Triangles * 3), steps = new();
+        foreach (var placed in home.Up)
         {
-            var placed = plan.Pieces[k];
             var piece = _kit.Pieces[placed.Piece];
-            if (!piece.Solid || placed.Stage == KitStage.Roof) continue;      // nobody can reach the roof, and doors swing aside
+            if (!piece.Solid || placed.Stage == KitStage.Roof && !piece.Prop) continue;      // nobody can reach the roof, and doors swing aside
             Kit.Corners(piece.Steps ? steps : walls, piece, placed.At, placed.Turn, wonk, home.Xf);
         }
-        if (home.Finished)
-            foreach (var placed in plan.Furnish) Kit.Corners(walls, _kit.Pieces[placed.Piece], placed.At, placed.Turn, wonk, home.Xf);
         var body = Kit.Touchable(walls, steps);
         AddChild(body);
         if (home.Finished && Ladders != null)       // a ladder in a house still going up may have no floor at its top yet
         {
             var ladders = new List<Ladder>();
-            foreach (var placed in plan.Pieces)
+            foreach (var placed in home.Up)
                 if (_kit.Pieces[placed.Piece].Ladder) ladders.Add(Kit.Climb(_kit.Pieces[placed.Piece], placed.At, placed.Turn, wonk, home.Xf));
             Ladders.Keep(body, ladders);
         }
@@ -383,14 +389,14 @@ public partial class Houses : Node3D
     public readonly record struct Spots(Vector3 Street, Vector3 Doorstep, Vector3 Hall, Vector3 Room, Vector3 StairFoot, Vector3 StairTop, Vector3 Upstairs, Vector3 BehindBackWall, Vector3 Middle);
 
     /// <summary>The nearest finished house of a plan to a place, or -1 if the town has none.</summary>
-    int Nearest(string plan, Vector3 near)
+    int Nearest(string plan, Vector3 near, int cells = 0)
     {
         int best = -1;
         float bestFar = float.MaxValue;
         for (int i = 0; i < _count; i++)
         {
             ref var home = ref _homes[i];
-            if (home.Plan.Name != plan || !home.Finished) continue;
+            if (home.Plan.Name != plan || !home.Finished || home.Plan.Wide < cells) continue;
             float far = home.Middle.DistanceSquaredTo(near);
             if (far < bestFar) { bestFar = far; best = i; }
         }
@@ -423,9 +429,10 @@ public partial class Houses : Node3D
     }
 
     /// <summary>The nearest finished house of a plan to a place, and the spots a visitor would walk through.</summary>
-    public Spots? Visit(string plan, Vector3 near)
+    /// <param name="cells">The house is at least this many cells wide across its front.</param>
+    public Spots? Visit(string plan, Vector3 near, int cells = 0)
     {
-        int best = Nearest(plan, near);
+        int best = Nearest(plan, near, cells);
         if (best < 0) return null;
         ref var found = ref _homes[best];
         var kitPlan = found.Plan;
@@ -441,7 +448,7 @@ public partial class Houses : Node3D
         var xf = found.Xf;
         Vector3 World(Vector3 local) => xf * Kit.Bent(wonk, local);
         var outward = new Basis(Vector3.Up, way.Turn) * Vector3.Back;       // a wall's +Z faces outdoors
-        var room = way.At - outward;                                         // the middle of the cell behind the door
+        var room = way.At - outward * (kitPlan.Whole == null ? 0.6f : 1);          // the middle of the cell behind the door; a family's own table may stand there
         Vector3 foot = room, top = room, upstairs = room;
         if (flight is { } stairs)
         {

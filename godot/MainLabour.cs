@@ -472,6 +472,6 @@ public partial class Main
     bool CanStandAt(Vector3 spot)
     {
         var p = new Point(spot.X, -spot.Z);
-        return !TownPlan.OnPlot(p, 8, _houses.PlotsInUse + 2) && TownPlan.LandmarkAt(p) == null && Math.Abs(TownPlan.Radius(p) - TownPlan.WallAt(Math.Atan2(p.Y, p.X))) > 7 && TownPlan.Radius(p) > 6;
+        return !_houses.OnPlot(p, 8) && TownPlan.LandmarkAt(p) == null && Math.Abs(TownPlan.Radius(p) - TownPlan.WallAt(Math.Atan2(p.Y, p.X))) > 7 && TownPlan.Radius(p) > 6;
     }
 }
