@@ -491,22 +491,46 @@ public partial class Land : Node3D
         {
             _fieldsShown = _frame.Fields;
             var b = new MeshBuilder();
+            int side = LivingWorld.Sim.Land.Side;
             foreach (var field in _fieldsShown)
             {
-                b.Xf = new Transform3D(new Basis(Vector3.Up, (float)field.Facing), Main.V(field.At, 0.03f));
+                // A field is the strips somebody ploughed, not a drawn rectangle: each strip bends a little as the
+                // plough wandered, starts and ends where that ploughman turned, and stops short of water and wood.
+                var whole = new Transform3D(new Basis(Vector3.Up, (float)field.Facing), Main.V(field.At, 0));
+                uint seed = Mix((int)(field.At.X * 3), (int)(field.At.Y * 3));
                 var soil = new Color(0.25f, 0.2f, 0.14f);
                 var (col, high) = field.State switch
                 {
-                    1 => (soil, 0.08f),
+                    1 => (soil, 0.1f),
                     2 => (new Color(0.27f, 0.36f, 0.14f), 0.4f),
                     3 => (new Color(0.62f, 0.5f, 0.2f), 0.85f),
-                    _ => (new Color(0.25f, 0.27f, 0.14f), 0.06f),
+                    _ => (new Color(0.24f, 0.27f, 0.14f), 0.07f),
                 };
-                b.Box(Vector3.Zero, new Vector3(field.Wide, 0.05f, field.Deep), field.State == 0 ? new Color(0.22f, 0.24f, 0.13f) : soil);
-                // Ridge and furrow: strips with a narrow gap, as a plough leaves them.
-                int strips = Math.Max(1, (int)(field.Deep / 2.4f));
-                for (int s = 0; s < strips; s++)
-                    b.Box(new Vector3(0, 0.05f, -field.Deep / 2 + (s + 0.5f) * field.Deep / strips), new Vector3(field.Wide - 0.6f, high, field.Deep / strips - 0.7f), col.Mul(0.92f + 0.16f * (s % 2)));
+                float bend = 0.8f + 1.8f * Pal.Unit(seed), wave = (0.07f + 0.08f * Pal.Unit(seed >> 7)), phase = Pal.Unit(seed >> 11) * 6.28f, lean = (Pal.Unit(seed >> 3) - 0.5f) * 0.25f;
+                int strips = Math.Max(3, (int)(field.Deep / 2.6f) + (int)(seed % 3) - 1);
+                float across = field.Deep / strips;
+                const int Parts = 6;
+                for (int k = 0; k < strips; k++)
+                {
+                    uint h = Pal.Hash(seed + 31u * (uint)k);
+                    float edge = Math.Min(k, strips - 1 - k) == 0 ? 4f : 0;       // the outer strips are shorter, so corners are not square
+                    float from = -field.Wide / 2 + edge + 5f * Pal.Unit(h) * Pal.Unit(h >> 6), to = field.Wide / 2 - edge - 5f * Pal.Unit(h >> 12) * Pal.Unit(h >> 18);
+                    float z0 = -field.Deep / 2 + (k + 0.5f) * across, shade = 0.86f + 0.26f * Pal.Unit(h >> 9);
+                    Vector3 At(float x) => new(x, 0, z0 + bend * Mathf.Sin(x * wave + phase) + lean * x);
+                    for (int part = 0; part < Parts; part++)
+                    {
+                        float xa = Mathf.Lerp(from, to, part / (float)Parts), xb = Mathf.Lerp(from, to, (part + 1) / (float)Parts);
+                        Vector3 a = At(xa), c = At(xb), mid = (a + c) / 2, world = whole * mid;
+                        int cx = (int)((world.X - LivingWorld.Sim.Land.Corner) / LivingWorld.Sim.Land.Cell), cy = (int)((-world.Z - LivingWorld.Sim.Land.Corner) / LivingWorld.Sim.Land.Cell);
+                        if (cx < 0 || cy < 0 || cx >= side || cy >= side) continue;
+                        int cell = cy * side + cx;
+                        if (_map.Kind[cell] is Terrain.Sea or Terrain.River or Terrain.Brook or Terrain.Rock || (_trees.Length > cell && _trees[cell] > 90)) continue;
+                        b.Xf = whole * new Transform3D(new Basis(Vector3.Up, -Mathf.Atan2(c.Z - a.Z, c.X - a.X)), mid);
+                        float longer = a.DistanceTo(c) + 0.12f;
+                        b.Box(new Vector3(0, 0.03f, 0), new Vector3(longer, 0.06f, across * 0.97f), field.State == 0 ? col.Mul(shade * 0.92f) : soil.Mul(shade));
+                        b.Box(new Vector3(0, 0.06f + high / 2, 0), new Vector3(longer, high, across * 0.62f), col.Mul(shade));
+                    }
+                }
             }
             _fields.Mesh = b.Build();
         }
