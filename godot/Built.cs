@@ -42,7 +42,7 @@ public partial class Built : Node3D
     Kit _kit = null!;
     Houses _houses = null!;
     KitBatch[] _batches = Array.Empty<KitBatch>();
-    int _doorLeaf = -1;
+    int _doorLeaf = -1, _barnLeaf = -1;
 
     /// <summary>What is kept for each lot between frames: its walls to bump into, and how high it is drawn just now.</summary>
     sealed class Shown
@@ -89,6 +89,7 @@ public partial class Built : Node3D
         if (Parts.Count > 0) Part = Parts[0];
         _batches = new KitBatch[_kit.Pieces.Count];
         if (_kit.Has("door_plank")) _doorLeaf = _kit.PieceId("door_plank");
+        if (_kit.Has("door_barn")) _barnLeaf = _kit.PieceId("door_barn");
 
         _ghost = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, InstanceCount = 1, VisibleInstanceCount = 0 };
         _ghostAt = new MultiMeshInstance3D { Multimesh = _ghost, MaterialOverride = _kit.Ghost, ExtraCullMargin = DrawnWithin, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
@@ -318,6 +319,13 @@ public partial class Built : Node3D
                 var at = new Vector3(p.X, p.Y, p.Z);
                 Batch(_kit.PieceId(p.Piece)).Put(xf, seed, BendSize, cut, LightsAt, at, turn);
                 if (LeafOf(p, at, turn) is { } leaf) Batch(_doorLeaf).Put(xf, seed, BendSize, cut, LightsAt, leaf.At, leaf.Turn);
+                else if (_barnLeaf >= 0 && p.Piece.StartsWith("wall_") && p.Piece.EndsWith("_door_wide"))
+                {
+                    // A wide doorway has two leaves, each standing open on its own side, as the kit's barn has them.
+                    var facing = new Basis(Vector3.Up, turn);
+                    Batch(_barnLeaf).Put(xf, seed, BendSize, cut, LightsAt, at + facing * new Vector3(-0.9f, 0, 0), turn - Mathf.DegToRad(50));
+                    Batch(_barnLeaf).Put(xf, seed, BendSize, cut, LightsAt, at + facing * new Vector3(0.9f, 0, 0), turn + Mathf.DegToRad(230));
+                }
             }
         }
         foreach (var batch in _batches) batch?.Upload();
@@ -328,7 +336,7 @@ public partial class Built : Node3D
     /// <summary>A wall with a doorway gets its door, hung on the left of the opening and standing a little open.</summary>
     (Vector3 At, float Turn)? LeafOf(in Laid p, Vector3 at, float turn)
     {
-        if (_doorLeaf < 0 || !p.Piece.StartsWith("wall_") || !p.Piece.EndsWith("_door")) return null;
+        if (_doorLeaf < 0 || !p.Piece.StartsWith("wall_") || !(p.Piece.EndsWith("_door") || p.Piece.EndsWith("_door_porch"))) return null;
         return (at + new Basis(Vector3.Up, turn) * new Vector3(-0.5f, 0, 0), turn - Mathf.DegToRad(35));
     }
 

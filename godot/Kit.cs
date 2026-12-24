@@ -34,7 +34,28 @@ public sealed class KitPlan
 {
     public string Name = "";
     public int HalfX, HalfZ, Storeys, Triangles;
+    /// <summary>The height of the eaves of the main roof, and of the highest thing on the building.</summary>
     public float RoofY, Top;
+    /// <summary>
+    /// The middles of the cells that have a floor on some storey: the building's outline on the ground. A house with
+    /// a wing or a lean-to is not a rectangle, so this, not <see cref="HalfX"/> and <see cref="HalfZ"/>, says where indoors is.
+    /// </summary>
+    public Vector2[] Cells = Array.Empty<Vector2>();
+    /// <summary>How far back the outline reaches, as the plan measures it: its least z.</summary>
+    public float Back;
+    /// <summary>
+    /// How far the plan is moved on its plot so that it stands like its neighbours: in the middle of the plot's width
+    /// whatever sticks out to one side, and with a wing that comes forward kept back from the street.
+    /// </summary>
+    public Vector3 Shift;
+
+    /// <summary>True if a spot, in the plan's own measure, is over one of its floors, give or take some slack.</summary>
+    public bool Covers(float x, float z, float slack)
+    {
+        foreach (var cell in Cells)
+            if (Mathf.Abs(x - cell.X) <= Kit.Cell / 2 + slack && Mathf.Abs(z - cell.Y) <= Kit.Cell / 2 + slack) return true;
+        return false;
+    }
     public Placed[] Pieces = Array.Empty<Placed>();
     /// <summary>The table, benches, bed and stores that stand in the house once it is finished.</summary>
     public Placed[] Furnish = Array.Empty<Placed>();
@@ -107,6 +128,8 @@ public sealed class Kit
     public const float Cell = 2, Storey = 3;
     /// <summary>No piece stands further than this from the middle of its building.</summary>
     public const float Reach = 12;
+    /// <summary>A plan with a wing toward the street is set back on its plot by the wing's depth, but never by more than this.</summary>
+    public const float MostSetBack = 4;
     /// <summary>Marks a building as finished for the kit shader: nothing is cut off above this height.</summary>
     public const float AllBuilt = 1000;
 
@@ -346,7 +369,7 @@ public sealed class Kit
 
         foreach (var (name, file, shape, prop) in pieceShapes)
         {
-            var piece = new KitPiece { Name = name, Shape = shape, Mesh = shape.Build(kit._near, file, true), Triangles = shape.Triangles, Prop = prop, Solid = !name.StartsWith("door_"), Steps = name.StartsWith("stairs_"), Corners = shape.Corners() };
+            var piece = new KitPiece { Name = name, Shape = shape, Mesh = shape.Build(kit._near, file, true), Triangles = shape.Triangles, Prop = prop, Solid = !name.StartsWith("door_") && !name.EndsWith("_gate"), Steps = name.StartsWith("stairs_"), Corners = shape.Corners() };
             if (piece.Corners.Length > 0)
             {
                 piece.Box = new Aabb(piece.Corners[0], Vector3.Zero);
@@ -357,7 +380,6 @@ public sealed class Kit
             kit.Pieces.Add(piece);
         }
 
-        float rise = top.GetProperty("roof_rise").GetSingle();
         foreach (var p in top.GetProperty("plans").EnumerateObject())
         {
             var plan = new KitPlan
@@ -368,7 +390,6 @@ public sealed class Kit
             if (Mathf.Abs(plan.RoofY - plan.Storeys * Storey) > 0.01f) throw new InvalidOperationException($"The plan {p.Name} has its eaves at {plan.RoofY} m, not at the top of its {plan.Storeys} storeys, which the kit shader cannot draw.");
             // The kit shader is told a building's width and storeys in one number, which has room for this much.
             if (plan.HalfX is < 1 or > 31 || plan.Storeys is < 1 or > 8) throw new InvalidOperationException($"The plan {p.Name} is {plan.HalfX} m to each side and {plan.Storeys} storeys high, which the kit shader cannot draw.");
-            plan.Top = plan.RoofY + plan.HalfZ / Cell * rise;
             var pieces = new List<Placed>();
             var whole = new Shape();
             foreach (var q in p.Value.GetProperty("placements").EnumerateArray())
@@ -376,6 +397,7 @@ public sealed class Kit
                     new Vector3(q.GetProperty("x").GetSingle(), q.GetProperty("y").GetSingle(), q.GetProperty("z").GetSingle()),
                     Mathf.DegToRad(q.GetProperty("rot_y").GetSingle()),
                     Enum.Parse<KitStage>(q.GetProperty("stage").GetString()!, true), q.GetProperty("storey").GetInt32()));
+            kit.Measure(plan, pieces);
             kit.ClearStairwells(pieces);
             foreach (var placed in pieces) whole.Add(kit.Pieces[placed.Piece].Shape, new Transform3D(new Basis(Vector3.Up, placed.Turn), placed.At));
             var furnish = new List<Placed>();
@@ -404,12 +426,40 @@ public sealed class Kit
     }
 
     /// <summary>
+    /// Works out a plan's outline on the ground, its height, and where it should stand on a plot. The plan's own
+    /// half_x and half_z describe only its main block: a wing, a turret or a lean-to lies outside them.
+    /// </summary>
+    void Measure(KitPlan plan, List<Placed> pieces)
+    {
+        var cells = new HashSet<Vector2>();
+        float left = float.MaxValue, right = float.MinValue, front = float.MinValue, back = float.MaxValue, top = plan.RoofY;
+        foreach (var placed in pieces)
+        {
+            var piece = Pieces[placed.Piece];
+            var box = new Transform3D(new Basis(Vector3.Up, placed.Turn), placed.At) * piece.Box;
+            top = Mathf.Max(top, box.End.Y);
+            // Walls, outside stairs and balconies say how wide it is. Eaves overhang alike on both sides, and a door leaf swings.
+            if (placed.Stage != KitStage.Roof && piece.Solid) { left = Mathf.Min(left, box.Position.X); right = Mathf.Max(right, box.End.X); }
+            if (!piece.Name.StartsWith("floor_")) continue;
+            cells.Add(new Vector2(placed.At.X, placed.At.Z));
+            front = Mathf.Max(front, placed.At.Z + Cell / 2); back = Mathf.Min(back, placed.At.Z - Cell / 2);
+        }
+        if (cells.Count == 0) throw new InvalidOperationException($"The plan {plan.Name} has no floor, so there is no telling where it stands.");
+        plan.Cells = cells.ToArray();
+        plan.Back = back;
+        plan.Top = top;
+        float across = -(left + right) / 2;
+        plan.Shift = new Vector3(Mathf.Abs(across) < 0.05f ? 0 : across, 0, Mathf.Max(plan.HalfZ - front, -MostSetBack));
+    }
+
+    /// <summary>
     /// A flight of stairs runs four metres to climb one storey, so anyone on its lower half has the next floor
     /// a little over a metre above their feet. Leaves out every floor piece over a flight, so heads clear.
+    /// Stairs on the outside of a wall have nothing over them.
     /// </summary>
     void ClearStairwells(List<Placed> pieces)
     {
-        var flights = pieces.FindAll(q => Pieces[q.Piece].Name.StartsWith("stairs_"));
+        var flights = pieces.FindAll(q => Pieces[q.Piece].Name.StartsWith("stairs_plank"));
         pieces.RemoveAll(q =>
         {
             if (!Pieces[q.Piece].Name.StartsWith("floor_")) return false;

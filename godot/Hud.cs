@@ -211,7 +211,8 @@ public partial class Hud : CanvasLayer
         floors.AddChild(Make("floor+", "Up", false));
         box.AddChild(floors);
 
-        var tabs = new HBoxContainer();
+        // The groups wrap onto as many rows as they need: there are more of them than fit side by side.
+        var tabs = new HFlowContainer { CustomMinimumSize = new Vector2(300, 0) };
         box.AddChild(tabs);
         foreach (var part in parts)
         {

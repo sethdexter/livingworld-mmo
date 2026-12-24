@@ -255,6 +255,179 @@ public class BuildingByHand
     }
 
     [Fact]
+    public void A_diagonal_wall_cuts_off_the_corner_pointed_at_and_what_goes_with_it_lines_up()
+    {
+        var lots = new Lots();
+        // The wall goes across the middle of the cell, its outside toward the quarter the builder points into.
+        var first = lots.AimAt(Part("wall_timber_diagonal"), 1.6f, 1.7f, 0, 0);
+        Assert.Equal((1f, 0f, 1f, 0), (first.X, first.Y, first.Z, first.Turn));
+        Assert.Equal(90, lots.AimAt(Part("wall_timber_diagonal"), 1.6f, 0.3f, 0, 0).Turn);
+        Assert.Equal(180, lots.AimAt(Part("wall_timber_diagonal"), 0.4f, 0.3f, 0, 0).Turn);
+        Assert.Equal(270, lots.AimAt(Part("wall_timber_diagonal"), 0.4f, 1.7f, 0, 0).Turn);
+        Assert.Equal(90, lots.AimAt(Part("wall_timber_diagonal"), 1.6f, 1.7f, 0, 1).Turn);      // and a turn moves it on a quarter
+        // Once one piece is up, the rest of the corner takes its turn wherever in the cell the builder points.
+        var wall = Put(lots, "wall_stone_diagonal_window", 1.6f, 0.3f);
+        var floor = Put(lots, "floor_plank_corner", 0.2f, 1.9f);
+        Assert.Equal((1f, 0f, 1f, wall.Turn), (floor.X, floor.Y, floor.Z, floor.Turn));
+        var beam = Put(lots, "beam_oak_diagonal", 0.2f, 0.2f);
+        Assert.Equal((Lots.Storey, 90), (beam.Y, beam.Turn));
+        var gable = Put(lots, "gable_timber_diagonal", 1.9f, 1.9f, floor: 1);
+        Assert.Equal((Lots.Storey, 90), (gable.Y, gable.Turn));
+        var roof = Put(lots, "roof_slate_hip_chamfer", 0.1f, 1.0f, floor: 1);
+        Assert.Equal((Lots.Storey, 90), (roof.Y, roof.Turn));
+        Assert.Equal(90, lots.AimAt(Part("wall_timber_diagonal"), 0.4f, 1.7f, 1, 0).Turn);      // the storey above follows too
+        // A whole floor cannot share the cell with the corner floor, nor a second diagonal wall with the first.
+        Assert.NotNull(lots.Refusal(lots.AimAt(Part("floor_plank"), 1, 1, 0, 0)));
+        Assert.NotNull(lots.Refusal(lots.AimAt(Part("wall_timber_diagonal"), 1, 1, 0, 1)));
+        Assert.NotNull(lots.Refusal(lots.AimAt(Part("roof_slate_slope"), 1, 1, 1, 0)));
+        // The straight walls on the cell's edges are other places.
+        Assert.Null(lots.Refusal(lots.AimAt(Part("wall_timber"), 1, 0.1f, 0, 0)));
+        // Taking down: the wall first, then what went up last, so the floor is not pulled from under the rest.
+        foreach (string next in new[] { "wall_stone_diagonal_window", "beam_oak_diagonal", "floor_plank_corner" })
+        {
+            Assert.True(lots.Near(1.2f, 0.9f, 0) is { } found && found.Piece.Piece == next && lots.Take(found.Lot, found.Piece), next);
+        }
+        Assert.Null(lots.Near(1, 1, 0));
+        Assert.Equal("roof_slate_hip_chamfer", lots.Near(1, 1, 1)?.Piece.Piece);
+    }
+
+    [Theory]
+    [InlineData(3, 3, 0)]       // the south-east cell of the house: floor to its west and north
+    [InlineData(3, 1, 90)]      // north-east
+    [InlineData(1, 1, 180)]     // north-west
+    [InlineData(1, 3, 270)]     // south-west
+    public void A_corner_piece_at_the_corner_of_a_floor_cuts_that_corner_off(float x, float z, int turn)
+    {
+        var lots = new Lots();
+        foreach (var (fx, fz) in new[] { (1f, 1f), (3f, 1f), (1f, 3f), (3f, 3f) })
+            if ((fx, fz) != (x, z)) Put(lots, "floor_plank", fx, fz);
+        // Wherever in the cell the builder points, it is the house's own corner that goes.
+        foreach (var (dx, dz) in new[] { (-0.7f, -0.7f), (0.7f, -0.7f), (0.7f, 0.7f), (-0.7f, 0.7f) })
+            Assert.Equal(turn, lots.AimAt(Part("floor_plank_corner"), x + dx, z + dz, 0, 0).Turn);
+        Assert.Equal(turn, lots.AimAt(Part("wall_timber_diagonal"), x, z, 0, 0).Turn);
+        Assert.Equal((turn + 180) % 360, lots.AimAt(Part("floor_plank_corner"), x, z, 0, 2).Turn);       // unless the builder turns it
+    }
+
+    [Theory]
+    [InlineData("roof_slate_hip", 3, 3, 0)]         // the hip at the corner of the eaves, one cell out on the diagonal
+    [InlineData("roof_slate_hip_chamfer", 3, 3, 0)] // or a cut corner in its place
+    [InlineData("roof_slate_slope", 1, 3, 0)]       // the slope of the south side below it
+    [InlineData("roof_thatch_slope", 3, 1, 1)]      // the slope of the east side below it
+    public void A_hip_further_in_sits_a_step_above_the_eaves_it_climbs_from(string piece, float x, float z, int turns)
+    {
+        var lots = new Lots();
+        var eave = Put(lots, piece, x + 0.4f, z + 0.4f, floor: 1, turns: turns);
+        Assert.Equal((x, Lots.Storey, z, turns * 90), (eave.X, eave.Y, eave.Z, eave.Turn));
+        // A hip that falls away to the south and east, one cell in from both.
+        var inner = lots.AimAt(Part("roof_slate_hip"), 1, 1, 1, 0);
+        Assert.Equal(eave.Y + Lots.RoofRise, inner.Y, 3);
+        // One that falls away to the north and west has nothing to do with those eaves.
+        Assert.Equal(Lots.Storey, lots.AimAt(Part("roof_slate_hip"), 1, 1, 1, 2).Y);
+    }
+
+    [Fact]
+    public void Where_two_roofs_meet_in_an_L_the_valley_and_both_roofs_climb_together()
+    {
+        var lots = new Lots();
+        // The inner corner of an L: one roof with its eave to the south, one with its eave to the east, and the valley
+        // between them with its low point at the corner of the yard.
+        var valley = Put(lots, "roof_thatch_valley", -1, -1, floor: 1);
+        var south = Put(lots, "roof_thatch_slope", 1, -1, floor: 1);
+        var east = Put(lots, "roof_thatch_slope", -1, 1, floor: 1, turns: 1);
+        Assert.Equal((Lots.Storey, 0), (valley.Y, valley.Turn));
+        Assert.Equal((Lots.Storey, 0, Lots.Storey, 90), (south.Y, south.Turn, east.Y, east.Turn));
+        // One cell further in, both roofs and the valley are a step higher: each roof climbs on from the valley's own side.
+        float up = Lots.Storey + Lots.RoofRise;
+        Assert.Equal(up, Put(lots, "roof_thatch_slope", -1, -3, floor: 1).Y, 3);
+        Assert.Equal(up, Put(lots, "roof_thatch_slope", -3, -1, floor: 1, turns: 1).Y, 3);
+        Assert.Equal(up, Put(lots, "roof_thatch_valley", -3, -3, floor: 1).Y, 3);
+        Assert.Equal(up, Put(lots, "roof_thatch_slope", 1, -3, floor: 1).Y, 3);
+        // A slope that runs away from the valley does not climb on it, and a valley turned another way is its own.
+        Assert.Equal(Lots.Storey, lots.AimAt(Part("roof_thatch_slope"), -1, -3, 2, 2).Y - Lots.Storey, 3);
+        Assert.Equal(Lots.Storey, lots.AimAt(Part("roof_thatch_valley"), -5, -5, 1, 1).Y, 3);
+        // The ridge over the valley's high side is as high as the one over the slopes beside it.
+        Put(lots, "roof_thatch_slope", 1, -5, floor: 1, turns: 2);
+        Put(lots, "roof_thatch_slope", 1, -7, floor: 1, turns: 2);
+        Assert.Equal(up + Lots.RoofRise, lots.AimAt(Part("roof_ridge"), 1, -3.9f, 1, 0).Y, 3);
+    }
+
+    [Fact]
+    public void A_low_roof_climbs_half_as_fast_and_its_gable_shows_its_face_at_either_end()
+    {
+        var lots = new Lots();
+        var low = Put(lots, "roof_thatch_slope_low", 1, 3, floor: 1);        // eave to the south
+        var next = Put(lots, "roof_thatch_slope_low", 1, 1, floor: 1);
+        Assert.Equal(low.Y + Lots.LowRise, next.Y, 3);
+        Assert.Equal(low.Y + 2 * Lots.LowRise, lots.AimAt(Part("roof_ridge"), 1, 0.1f, 1, 0).Y, 3);
+        // A steep slope behind a low one starts where the low one stops.
+        Assert.Equal(next.Y + Lots.LowRise, lots.AimAt(Part("roof_thatch_slope"), 1, -1, 1, 0).Y, 3);
+        // The low gable has a face. At the east end it is the piece chosen; at the west end the game takes its
+        // other-handed twin, so that both look outward and both slant with the roof.
+        var eastEnd = lots.AimAt(Part("gable_timber_low"), 1.9f, 3, 1, 0);
+        Assert.Equal(("gable_timber_low", 2f, 3f, 90), (eastEnd.Part.Piece, eastEnd.X, eastEnd.Z, eastEnd.Turn));
+        var westEnd = lots.AimAt(Part("gable_timber_low"), 0.1f, 3, 1, 0);
+        Assert.Equal(("gable_timber_low_r", 0f, 3f, 270), (westEnd.Part.Piece, westEnd.X, westEnd.Z, westEnd.Turn));
+        Assert.Equal((low.Y, low.Y), (eastEnd.Y, westEnd.Y));
+        Assert.Equal(next.Y, lots.AimAt(Part("gable_timber_low"), -0.1f, 1, 1, 1).Y, 3);
+        // The same for a roof that faces north, where the hands change over.
+        var north = new Lots();
+        Put(north, "roof_slate_slope_low", 1, 1, floor: 1, turns: 2);
+        Assert.Equal(("gable_timber_low", 270), (north.AimAt(Part("gable_timber_low"), 0.1f, 1, 1, 0).Part.Piece, north.AimAt(Part("gable_timber_low"), 0.1f, 1, 1, 0).Turn));
+        Assert.Equal(("gable_timber_low_r", 90), (north.AimAt(Part("gable_timber_low"), 1.9f, 1, 1, 0).Part.Piece, north.AimAt(Part("gable_timber_low"), 1.9f, 1, 1, 0).Turn));
+        // The twin is a piece like any other once it is up: it is kept, and comes down again.
+        Assert.True(lots.Put(westEnd));
+        var back = Lots.Load(lots.Save());
+        Assert.Equal(lots.Count, back.Count);
+        Assert.Equal("gable_timber_low_r", back.Near(0, 3, 1, 0.5f)?.Piece.Piece);
+        // The plain gable has no face and no twin.
+        Assert.Equal("gable_timber", lots.AimAt(Part("gable_timber"), 0.1f, 3, 1, 0).Part.Piece);
+    }
+
+    [Fact]
+    public void A_spire_stands_on_its_own_and_tall_chimneys_sit_in_the_roof_like_the_short_one()
+    {
+        var lots = new Lots();
+        var spire = Put(lots, "roof_slate_spire", 1, 1, floor: 2);
+        Assert.Equal(2 * Lots.Storey, spire.Y);
+        // Nothing climbs on from a spire, and a spire does not climb on from a slope.
+        Assert.Equal(spire.Y, lots.AimAt(Part("roof_slate_slope"), 1, -1, 2, 0).Y);
+        Put(lots, "roof_slate_slope", 5, 3, floor: 2);
+        Assert.Equal(spire.Y, lots.AimAt(Part("roof_slate_spire"), 5, 1, 2, 0).Y);
+        Assert.Equal(spire.Y + Lots.RoofRise, lots.AimAt(Part("roof_ridge"), 5, 2.1f, 2, 0).Y, 3);
+        float sunk = lots.AimAt(Part("chimney_stone"), 5, 3, 2, 0).Y;
+        Assert.Equal(sunk, lots.AimAt(Part("chimney_stone_tall"), 5, 3, 2, 0).Y);
+        Assert.Equal(sunk, lots.AimAt(Part("chimney_brick_crooked"), 5, 3, 2, 0).Y);
+        // A dormer is a slope with a window in it: the roof behind it climbs on as usual.
+        var dormer = Put(lots, "dormer_slate", 7, 3, floor: 2);
+        Assert.Equal(dormer.Y + Lots.RoofRise, lots.AimAt(Part("roof_slate_slope"), 7, 1, 2, 0).Y, 3);
+    }
+
+    [Fact]
+    public void A_balcony_hangs_outside_the_wall_it_shares_a_place_with_and_outside_stairs_go_on_a_grid_corner()
+    {
+        var lots = new Lots();
+        Put(lots, "floor_plank", 1, 1, floor: 1);
+        var wall = Put(lots, "wall_timber_door", 1, 2.1f, floor: 1);        // the south wall of an upper room
+        Assert.Equal(0, wall.Turn);
+        // Pointed at from inside the room, it still hangs on the outside, and the wall does not refuse it.
+        var balcony = Put(lots, "balcony_plank", 1, 1.8f, floor: 1);
+        Assert.Equal((1f, Lots.Storey, 2f, 0), (balcony.X, balcony.Y, balcony.Z, balcony.Turn));
+        Assert.NotNull(lots.Refusal(lots.AimAt(Part("balcony_plank"), 1, 2.2f, 1, 0)));          // one to a face
+        Assert.Null(lots.Refusal(lots.AimAt(Part("balcony_plank"), 1, 2.2f, 1, 1)));
+        // A shop sign hangs from the same wall, above head height, and comes down with the rest of that floor.
+        var sign = Put(lots, "hanging_sign", 1, 2.2f, floor: 1);
+        Assert.Equal((1f, Lots.Storey + 2.5f, 2f, 0), (sign.X, sign.Y, sign.Z, sign.Turn));
+        Assert.Equal(1, Lots.FloorOf(lots.Near(1, 2, 1, 0.3f)!.Value.Piece));
+        Assert.NotNull(lots.Refusal(lots.AimAt(Part("hanging_sign"), 1, 2.2f, 1, 0)));
+        // With no wall there yet it faces away from the floor, as the wall will.
+        Put(lots, "floor_plank", 5, 1, floor: 1);
+        Assert.Equal(270, lots.AimAt(Part("balcony_plank"), 4.2f, 1, 1, 0).Turn);
+        // Outside stairs are two cells long, with their middle on a corner of the grid on the wall's line, and turn by quarters.
+        var stairs = lots.AimAt(Part("stairs_outside"), 1.9f, 0.3f, 0, 1);
+        Assert.Equal((2f, 0f, 0f, 90), (stairs.X, stairs.Y, stairs.Z, stairs.Turn));
+    }
+
+    [Fact]
     public void Every_part_has_a_name_and_no_piece_is_listed_twice()
     {
         Assert.Equal(Lots.Parts.Length, Lots.Parts.Select(p => p.Piece).Distinct().Count());
@@ -264,5 +437,16 @@ public class BuildingByHand
         using var doc = System.Text.Json.JsonDocument.Parse(kit);
         var known = doc.RootElement.GetProperty("pieces").EnumerateObject().Select(p => p.Name).Concat(doc.RootElement.GetProperty("props").EnumerateObject().Select(p => p.Name)).ToHashSet();
         Assert.All(Lots.Parts, p => Assert.Contains(p.Piece, known));
+        // So is the twin a part names, which is a part too though nobody chooses it, and names its twin back.
+        foreach (var part in Lots.Parts.Where(p => p.Mirror != null))
+        {
+            Assert.Contains(part.Mirror, known);
+            Assert.Equal(part.Piece, Lots.PartOf(part.Mirror!)?.Mirror);
+            Assert.DoesNotContain(Lots.Parts, p => p.Piece == part.Mirror);
+        }
+        // What only a roof piece can have is not set on anything else.
+        Assert.All(Lots.Parts.Where(p => p.Role != Role.Roof), p => Assert.True(p.Rise < 0 && p.Corner == RoofCorner.None && p.Climbs == 0));
+        Assert.All(Lots.Parts.Where(p => p.Lift != 0), p => Assert.Equal(Role.Ledge, p.Role));
+        Assert.All(Lots.Parts.Where(p => p.Mirror != null), p => Assert.Equal(Role.Gable, p.Role));
     }
 }

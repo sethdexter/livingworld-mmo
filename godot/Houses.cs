@@ -2,6 +2,7 @@ using Godot;
 using LivingWorld.Sim;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 namespace LivingWorld.View;
 
 /// <summary>
@@ -40,7 +41,9 @@ public partial class Houses : Node3D
     Kit _kit = null!;
     /// <summary>The building kit, for anything else that builds with it.</summary>
     public Kit Kit => _kit;
-    KitPlan _cottage = null!, _small = null!, _long = null!, _inn = null!, _shop = null!, _brick = null!;
+    KitPlan _long = null!, _inn = null!, _shop = null!;
+    /// <summary>The plans a plot can get, each with its share: toward the edge of town, and in the streets nearer the market.</summary>
+    (KitPlan Plan, float Share)[] _cottages = Array.Empty<(KitPlan, float)>(), _townHouses = Array.Empty<(KitPlan, float)>();
     readonly Dictionary<KitPlan, (KitBatch Far, KitBatch Whole)> _plans = new();
     KitBatch[] _pieces = Array.Empty<KitBatch>();
     Home[] _homes = Array.Empty<Home>();
@@ -69,25 +72,40 @@ public partial class Houses : Node3D
     public override void _Ready()
     {
         _kit = Kit.Load();
-        _cottage = _kit.Plans["cottage"]; _small = _kit.Plans["house_small"]; _long = _kit.Plans["house_long"]; _inn = _kit.Plans["inn"];
-        _shop = _kit.Plans["shop"]; _brick = _kit.Plans["house_brick"];
+        _long = _kit.Plans["house_long"]; _inn = _kit.Plans["inn"]; _shop = _kit.Plans["shop"];
+        // A plan the kit does not have is left out, so an older kit still makes a town.
+        (KitPlan, float)[] Shares(params (string Plan, float Share)[] shares) =>
+            shares.Where(s => _kit.Plans.ContainsKey(s.Plan)).Select(s => (_kit.Plans[s.Plan], s.Share)).ToArray();
+        _cottages = Shares(("cottage", 50), ("cottage_porch", 30), ("house_leanto", 20));
+        _townHouses = Shares(("house_small", 20), ("house_long", 13), ("house_brick", 10), ("house_shuttered", 9), ("house_tall", 8), ("house_hipped", 9),
+            ("house_L", 10), ("house_T", 6), ("house_outside_stair", 6), ("house_turret", 5), ("hall_L_hipped", 4));
         foreach (var plan in _kit.Plans.Values) _plans[plan] = (new KitBatch(this, plan.Far), new KitBatch(this, plan.Whole));
         _pieces = new KitBatch[_kit.Pieces.Count];
         for (int i = 0; i < _pieces.Length; i++) _pieces[i] = new KitBatch(this, _kit.Pieces[i].Mesh);
     }
 
-    /// <summary>Which plan stands on a plot. Shops and tall slate-roofed houses near the market, thatched cottages toward the edge.</summary>
+    /// <summary>
+    /// Which plan stands on a plot. Shops and slate-roofed houses near the market, thatched cottages toward the edge,
+    /// and among the houses some with a wing, a hipped roof, a turret or stairs up the outside.
+    /// </summary>
     KitPlan PlanOf(Plot plot, uint hash)
     {
         float edge = ((float)plot.StreetRadius - 130) / 250f;
-        if (Pal.Unit(hash >> 12) < Mathf.Clamp(edge, 0.05f, 0.9f)) return _cottage;
-        float pick = Pal.Unit(hash >> 4);
-        if (pick < Mathf.Clamp(0.3f - edge * 0.5f, 0.04f, 0.3f)) return _shop;
-        return pick < 0.5f ? _small : pick < 0.8f ? _long : _brick;
+        if (Pal.Unit(hash >> 12) < Mathf.Clamp(edge, 0.05f, 0.9f)) return Pick(_cottages, Pal.Unit(Pal.Hash(hash ^ 0x51ed270bu)));
+        if (Pal.Unit(hash >> 4) < Mathf.Clamp(0.3f - edge * 0.5f, 0.04f, 0.3f)) return _shop;
+        return Pick(_townHouses, Pal.Unit(Pal.Hash(hash ^ 0xa3c59ac3u)));
     }
 
-    static Transform3D Stand(Plot plot) =>
-        new(new Basis(Vector3.Up, (float)plot.Facing + Mathf.Pi / 2), Main.V(plot.At, Footing));      // the kit's front door faces +Z; ours faces the street
+    static KitPlan Pick((KitPlan Plan, float Share)[] among, float unit)
+    {
+        float left = unit * among.Sum(a => a.Share);
+        foreach (var (plan, share) in among) { if (left < share) return plan; left -= share; }
+        return among[^1].Plan;
+    }
+
+    /// <summary>Where a plan stands on a plot: its front toward the street, and moved as the plan asks so a wing or a side stair fits.</summary>
+    static Transform3D Stand(Plot plot, KitPlan plan) =>
+        new Transform3D(new Basis(Vector3.Up, (float)plot.Facing + Mathf.Pi / 2), Main.V(plot.At, Footing)).TranslatedLocal(plan.Shift);      // the kit's front door faces +Z; ours faces the street
 
     /// <summary>Takes the hour's news of which houses were started, worked on, finished, moved into or burnt.</summary>
     public void Take(Frame f)
@@ -106,7 +124,7 @@ public partial class Houses : Node3D
 
         void Add(Plot plot, KitPlan plan, uint hash, int built, float lightsAt)
         {
-            var xf = Stand(plot);
+            var xf = Stand(plot, plan);
             var middle = xf.Origin + new Vector3(0, 4, 0);
             _homes[_count++] = new Home
             {
@@ -222,7 +240,7 @@ public partial class Houses : Node3D
                 var local = home.Xf.AffineInverse() * feet;
                 int storey = Mathf.Clamp(Mathf.FloorToInt((local.Y + 0.8f) / Kit.Storey), 0, plan.Storeys - 1);
                 float slack = 0.05f + 0.3f * storey;       // upper floors lean out over the street
-                if (Mathf.Abs(local.X) > plan.HalfX + slack || Mathf.Abs(local.Z) > plan.HalfZ + slack || local.Y < -0.6f || local.Y > plan.Storeys * Kit.Storey) continue;
+                if (!plan.Covers(local.X, local.Z, slack) || local.Y < -0.6f || local.Y > plan.Storeys * Kit.Storey) continue;
                 inside = i; goal = storey * Kit.Storey + CutAbove;
             }
         Inside = inside;
@@ -334,8 +352,8 @@ public partial class Houses : Node3D
     /// <summary>Places in and around one finished house of a plan, for the self-test and the screenshots to walk to.</summary>
     public readonly record struct Spots(Vector3 Street, Vector3 Doorstep, Vector3 Hall, Vector3 Room, Vector3 StairFoot, Vector3 StairTop, Vector3 Upstairs, Vector3 BehindBackWall, Vector3 Middle);
 
-    /// <summary>The nearest finished house of a plan to a place, and the spots a visitor would walk through.</summary>
-    public Spots? Visit(string plan, Vector3 near)
+    /// <summary>The nearest finished house of a plan to a place, or -1 if the town has none.</summary>
+    int Nearest(string plan, Vector3 near)
     {
         int best = -1;
         float bestFar = float.MaxValue;
@@ -346,6 +364,31 @@ public partial class Houses : Node3D
             float far = home.Middle.DistanceSquaredTo(near);
             if (far < bestFar) { bestFar = far; best = i; }
         }
+        return best;
+    }
+
+    /// <summary>
+    /// Where a spot of a plan is in the world, in the nearest finished house of that plan to a place. The spot is in
+    /// the plan's own measure: x to the right of someone facing the front, z toward the street. For the self-test and the screenshots.
+    /// </summary>
+    public Vector3? Spot(string plan, Vector3 near, Vector3 local)
+    {
+        int best = Nearest(plan, near);
+        return best < 0 ? null : _homes[best].Xf * Kit.Bent(Bend(_homes[best]), local);
+    }
+
+    /// <summary>How many finished houses of a plan the town has.</summary>
+    public int Count(string plan)
+    {
+        int n = 0;
+        for (int i = 0; i < _count; i++) if (_homes[i].Plan.Name == plan && _homes[i].Finished) n++;
+        return n;
+    }
+
+    /// <summary>The nearest finished house of a plan to a place, and the spots a visitor would walk through.</summary>
+    public Spots? Visit(string plan, Vector3 near)
+    {
+        int best = Nearest(plan, near);
         if (best < 0) return null;
         ref var found = ref _homes[best];
         var kitPlan = found.Plan;
@@ -353,8 +396,8 @@ public partial class Houses : Node3D
         foreach (var placed in kitPlan.Pieces)
         {
             string name = _kit.Pieces[placed.Piece].Name;
-            if (door == null && placed.Storey == 0 && name.StartsWith("wall_") && name.EndsWith("_door")) door = placed;
-            if (flight == null && name.StartsWith("stairs_")) flight = placed;
+            if (door == null && placed.Storey == 0 && name.StartsWith("wall_") && name.Contains("_door")) door = placed;       // plain, with a porch, or wide
+            if (flight == null && name.StartsWith("stairs_plank")) flight = placed;                                              // the flight indoors, not one up the outside
         }
         if (door is not { } way) return null;
         var wonk = Bend(found);
@@ -382,7 +425,7 @@ public partial class Houses : Node3D
             StairFoot: World(foot),
             StairTop: World(top),
             Upstairs: World(upstairs),
-            BehindBackWall: World(new Vector3(room.X, 0, -kitPlan.HalfZ - 3)) with { Y = 0 },
+            BehindBackWall: World(new Vector3(room.X, 0, kitPlan.Back - 3)) with { Y = 0 },
             Middle: found.Middle);
     }
 

@@ -15,13 +15,38 @@ public enum Fit
     Half,
     /// <summary>Anywhere, to a quarter of a metre: furniture and other loose things.</summary>
     Loose,
+    /// <summary>
+    /// Across a cell from corner to corner, at 45 degrees: a diagonal wall, and the corner floor, beam, gable and roof
+    /// that go with it. It stands at the middle of the cell and cuts one corner of it off.
+    /// </summary>
+    Diagonal,
 }
 
 /// <summary>What a piece is to its building. Decides how high it sits and what it cannot share a place with.</summary>
-public enum Role { Floor, Wall, Beam, Post, Stairs, Roof, Ridge, Gable, Chimney, Thing }
+public enum Role { Floor, Wall, Beam, Post, Stairs, Roof, Ridge, Gable, Chimney, Thing, Ledge }
+
+/// <summary>
+/// Where two roofs meet at a right angle. A hip is the outer corner: it falls away to two sides and is highest at the
+/// corner between the other two. A valley is the inner corner of an L: lowest at one corner, climbing to the two far sides.
+/// </summary>
+public enum RoofCorner { None, Hip, Valley }
 
 /// <summary>One kind of piece a builder can put up, and what it costs in sawn planks and cut stone.</summary>
-public sealed record BuildPart(string Piece, string Label, string Group, Fit Fit, Role Role, int Planks = 0, int Blocks = 0);
+/// <param name="Rise">
+/// For a roof piece, how far it climbs across its cell, in metres: the piece one cell further in sits that much
+/// higher. Nothing for a piece no roof steps up from, such as a spire. Left out, it is the kit's usual rise.
+/// </param>
+/// <param name="Mirror">
+/// For a gable that shows a face to the street: the piece that takes its place at the other end of the roof, where
+/// this one would have its back to the outside.
+/// </param>
+/// <param name="Corner">For a roof piece, whether it turns a corner, and which kind.</param>
+/// <param name="Lift">How far above its floor the piece hangs, in metres: a shop sign is out of reach of heads.</param>
+public sealed record BuildPart(string Piece, string Label, string Group, Fit Fit, Role Role, int Planks = 0, int Blocks = 0, float Rise = -1, string? Mirror = null, RoofCorner Corner = RoofCorner.None, float Lift = 0)
+{
+    /// <summary>How far a roof piece climbs across its cell. Nothing for anything that is not a roof.</summary>
+    public float Climbs => Role != Role.Roof ? 0 : Rise >= 0 ? Rise : Lots.RoofRise;
+}
 
 /// <summary>
 /// One piece put up by hand. Lengths are metres and the axes are the building kit's: x east, y up, z south.
@@ -72,6 +97,8 @@ public readonly record struct Aim(BuildPart Part, Lot? Lot, float X, float Y, fl
 public sealed class Lots
 {
     public const float Cell = 2, Storey = 3, RoofRise = 2.6f;
+    /// <summary>What a roof at half pitch climbs across a cell: lean-tos, sheds and porches.</summary>
+    public const float LowRise = 1.3f;
     /// <summary>The highest floor anything can be put on. The ground is floor 0.</summary>
     public const int TopFloor = 4;
     const float ChimneySunk = 0.79f;
@@ -81,46 +108,93 @@ public sealed class Lots
     /// <summary>Every piece a builder can choose, in the order the build panel shows them.</summary>
     public static readonly BuildPart[] Parts =
     {
-        new("wall_timber", "Timber wall", "Walls", Fit.Edge, Role.Wall, Planks: 4),
-        new("wall_timber_window", "Timber, window", "Walls", Fit.Edge, Role.Wall, Planks: 4),
-        new("wall_timber_door", "Timber, door", "Walls", Fit.Edge, Role.Wall, Planks: 5),
-        new("wall_stone", "Stone wall", "Walls", Fit.Edge, Role.Wall, Blocks: 6),
-        new("wall_stone_window", "Stone, window", "Walls", Fit.Edge, Role.Wall, Blocks: 5, Planks: 1),
-        new("wall_stone_door", "Stone, door", "Walls", Fit.Edge, Role.Wall, Blocks: 4, Planks: 2),
-        new("wall_brick", "Brick wall", "Walls", Fit.Edge, Role.Wall, Blocks: 6),
-        new("wall_brick_window", "Brick, window", "Walls", Fit.Edge, Role.Wall, Blocks: 5, Planks: 1),
-        new("wall_brick_door", "Brick, door", "Walls", Fit.Edge, Role.Wall, Blocks: 4, Planks: 2),
-        new("wall_timber_shopfront_red", "Shop front, red", "Walls", Fit.Edge, Role.Wall, Planks: 8),
-        new("wall_timber_shopfront_green", "Shop front, green", "Walls", Fit.Edge, Role.Wall, Planks: 8),
+        new("wall_timber", "Timber wall", "Timber", Fit.Edge, Role.Wall, Planks: 4),
+        new("wall_timber_window", "Timber, window", "Timber", Fit.Edge, Role.Wall, Planks: 4),
+        new("wall_timber_door", "Timber, door", "Timber", Fit.Edge, Role.Wall, Planks: 5),
+        new("wall_stone", "Stone wall", "Stone", Fit.Edge, Role.Wall, Blocks: 6),
+        new("wall_stone_window", "Stone, window", "Stone", Fit.Edge, Role.Wall, Blocks: 5, Planks: 1),
+        new("wall_stone_door", "Stone, door", "Stone", Fit.Edge, Role.Wall, Blocks: 4, Planks: 2),
+        new("wall_brick", "Brick wall", "Stone", Fit.Edge, Role.Wall, Blocks: 6),
+        new("wall_brick_window", "Brick, window", "Stone", Fit.Edge, Role.Wall, Blocks: 5, Planks: 1),
+        new("wall_brick_door", "Brick, door", "Stone", Fit.Edge, Role.Wall, Blocks: 4, Planks: 2),
+        new("wall_timber_shopfront_red", "Shop front, red", "Timber", Fit.Edge, Role.Wall, Planks: 8),
+        new("wall_timber_shopfront_green", "Shop front, green", "Timber", Fit.Edge, Role.Wall, Planks: 8),
+        new("wall_timber_window_small", "Timber, small window", "Timber", Fit.Edge, Role.Wall, Planks: 4),
+        new("wall_timber_window_tall", "Timber, tall window", "Timber", Fit.Edge, Role.Wall, Planks: 4),
+        new("wall_timber_window_wide", "Timber, wide window", "Timber", Fit.Edge, Role.Wall, Planks: 4),
+        new("wall_timber_window_shuttered", "Timber, shutters", "Timber", Fit.Edge, Role.Wall, Planks: 5),
+        new("wall_timber_door_porch", "Timber, porch door", "Timber", Fit.Edge, Role.Wall, Planks: 7),
+        new("wall_timber_door_wide", "Timber, wide door", "Timber", Fit.Edge, Role.Wall, Planks: 5),
+        new("wall_stone_window_small", "Stone, small window", "Stone", Fit.Edge, Role.Wall, Blocks: 5, Planks: 1),
+        new("wall_stone_window_shuttered", "Stone, shutters", "Stone", Fit.Edge, Role.Wall, Blocks: 5, Planks: 2),
+        new("wall_stone_door_porch", "Stone, porch door", "Stone", Fit.Edge, Role.Wall, Blocks: 4, Planks: 4),
+
+        // A corner cut off at 45 degrees: the wall across the cell, the half floor behind it, and what goes above.
+        new("wall_timber_diagonal", "Diagonal, timber", "Angles", Fit.Diagonal, Role.Wall, Planks: 6),
+        new("wall_timber_diagonal_window", "Diagonal, timber window", "Angles", Fit.Diagonal, Role.Wall, Planks: 6),
+        new("wall_stone_diagonal", "Diagonal, stone", "Angles", Fit.Diagonal, Role.Wall, Blocks: 8),
+        new("wall_stone_diagonal_window", "Diagonal, stone window", "Angles", Fit.Diagonal, Role.Wall, Blocks: 7, Planks: 1),
+        new("floor_plank_corner", "Corner floor", "Angles", Fit.Diagonal, Role.Floor, Planks: 2),
+        new("beam_oak_diagonal", "Diagonal beam", "Angles", Fit.Diagonal, Role.Beam, Planks: 3),
+        new("gable_timber_diagonal", "Diagonal gable", "Angles", Fit.Diagonal, Role.Gable, Planks: 2),
+        new("roof_thatch_hip_chamfer", "Thatch, cut corner", "Angles", Fit.Diagonal, Role.Roof, Planks: 2, Corner: RoofCorner.Hip),
+        new("roof_slate_hip_chamfer", "Slate, cut corner", "Angles", Fit.Diagonal, Role.Roof, Planks: 1, Blocks: 2, Corner: RoofCorner.Hip),
 
         new("floor_plank", "Floor", "Frame", Fit.Cell, Role.Floor, Planks: 3),
         new("post_oak", "Corner post", "Frame", Fit.Corner, Role.Post, Planks: 2),
         new("beam_oak", "Beam", "Frame", Fit.Edge, Role.Beam, Planks: 2),
         new("stairs_plank_steep", "Steep stairs", "Frame", Fit.Half, Role.Stairs, Planks: 6),
         new("stairs_plank", "Long stairs", "Frame", Fit.Half, Role.Stairs, Planks: 10),
+        new("stairs_outside", "Outside stairs", "Frame", Fit.Corner, Role.Stairs, Planks: 14),
+        new("balcony_plank", "Balcony", "Frame", Fit.Edge, Role.Ledge, Planks: 6),
 
-        new("roof_thatch_slope", "Thatch", "Roof", Fit.Cell, Role.Roof, Planks: 2),
-        new("roof_thatch_slope_end_l", "Thatch, left end", "Roof", Fit.Cell, Role.Roof, Planks: 2),
-        new("roof_thatch_slope_end_r", "Thatch, right end", "Roof", Fit.Cell, Role.Roof, Planks: 2),
-        new("roof_slate_slope", "Slate", "Roof", Fit.Cell, Role.Roof, Planks: 1, Blocks: 2),
-        new("roof_slate_slope_end_l", "Slate, left end", "Roof", Fit.Cell, Role.Roof, Planks: 1, Blocks: 2),
-        new("roof_slate_slope_end_r", "Slate, right end", "Roof", Fit.Cell, Role.Roof, Planks: 1, Blocks: 2),
-        new("roof_ridge", "Ridge", "Roof", Fit.Edge, Role.Ridge, Planks: 1),
+        new("roof_thatch_slope", "Thatch", "Thatch", Fit.Cell, Role.Roof, Planks: 2),
+        new("roof_thatch_slope_end_l", "Thatch, left end", "Thatch", Fit.Cell, Role.Roof, Planks: 2),
+        new("roof_thatch_slope_end_r", "Thatch, right end", "Thatch", Fit.Cell, Role.Roof, Planks: 2),
+        new("roof_thatch_hip", "Thatch, outer corner", "Thatch", Fit.Cell, Role.Roof, Planks: 2, Corner: RoofCorner.Hip),
+        new("roof_thatch_valley", "Thatch, inner corner", "Thatch", Fit.Cell, Role.Roof, Planks: 2, Corner: RoofCorner.Valley),
+        new("dormer_thatch", "Thatch, dormer", "Thatch", Fit.Cell, Role.Roof, Planks: 4),
+        new("roof_thatch_slope_low", "Thatch, low pitch", "Thatch", Fit.Cell, Role.Roof, Planks: 2, Rise: LowRise),
+        new("roof_thatch_spire", "Thatch spire", "Thatch", Fit.Cell, Role.Roof, Planks: 5, Rise: 0),
+        new("roof_ridge_thatch", "Thatch ridge", "Thatch", Fit.Edge, Role.Ridge, Planks: 1),
+
+        new("roof_slate_slope", "Slate", "Slate", Fit.Cell, Role.Roof, Planks: 1, Blocks: 2),
+        new("roof_slate_slope_end_l", "Slate, left end", "Slate", Fit.Cell, Role.Roof, Planks: 1, Blocks: 2),
+        new("roof_slate_slope_end_r", "Slate, right end", "Slate", Fit.Cell, Role.Roof, Planks: 1, Blocks: 2),
+        new("roof_slate_hip", "Slate, outer corner", "Slate", Fit.Cell, Role.Roof, Planks: 1, Blocks: 2, Corner: RoofCorner.Hip),
+        new("roof_slate_valley", "Slate, inner corner", "Slate", Fit.Cell, Role.Roof, Planks: 1, Blocks: 2, Corner: RoofCorner.Valley),
+        new("dormer_slate", "Slate, dormer", "Slate", Fit.Cell, Role.Roof, Planks: 3, Blocks: 2),
+        new("roof_slate_slope_low", "Slate, low pitch", "Slate", Fit.Cell, Role.Roof, Planks: 1, Blocks: 2, Rise: LowRise),
+        new("roof_slate_spire", "Slate spire", "Slate", Fit.Cell, Role.Roof, Planks: 3, Blocks: 4, Rise: 0),
+        new("roof_ridge", "Slate ridge", "Slate", Fit.Edge, Role.Ridge, Planks: 1),
+
         new("gable_timber", "Gable", "Roof", Fit.Edge, Role.Gable, Planks: 3),
         new("gable_timber_block", "Gable block", "Roof", Fit.Edge, Role.Wall, Planks: 3),
+        new("gable_timber_low", "Low gable", "Roof", Fit.Edge, Role.Gable, Planks: 2, Mirror: "gable_timber_low_r"),
         new("chimney_stone", "Chimney", "Roof", Fit.Cell, Role.Chimney, Blocks: 5),
+        new("chimney_stone_tall", "Tall chimney", "Roof", Fit.Cell, Role.Chimney, Blocks: 8),
+        new("chimney_brick_crooked", "Crooked chimney", "Roof", Fit.Cell, Role.Chimney, Blocks: 7),
 
-        new("fence_plank", "Fence", "Yard", Fit.Edge, Role.Wall, Planks: 2),
+        new("fence_plank", "Plank fence", "Yard", Fit.Edge, Role.Wall, Planks: 2),
+        new("fence_rail", "Rail fence", "Yard", Fit.Edge, Role.Wall, Planks: 1),
+        new("fence_wattle", "Wattle fence", "Yard", Fit.Edge, Role.Wall, Planks: 1),
+        new("fence_gate", "Gate", "Yard", Fit.Edge, Role.Wall, Planks: 2),
         new("palisade_log", "Palisade", "Yard", Fit.Edge, Role.Wall, Planks: 6),
-        new("well", "Well", "Yard", Fit.Loose, Role.Thing, Blocks: 10, Planks: 2),
-        new("lantern_post", "Lantern", "Yard", Fit.Loose, Role.Thing, Planks: 2),
-        new("signpost", "Signpost", "Yard", Fit.Loose, Role.Thing, Planks: 2),
-        new("market_stall_red", "Stall, red", "Yard", Fit.Loose, Role.Thing, Planks: 8),
-        new("market_stall_green", "Stall, green", "Yard", Fit.Loose, Role.Thing, Planks: 8),
-        new("cart", "Cart", "Yard", Fit.Loose, Role.Thing, Planks: 8),
-        new("wagon_covered", "Covered wagon", "Yard", Fit.Loose, Role.Thing, Planks: 14),
-        new("boat_rowing", "Rowing boat", "Yard", Fit.Loose, Role.Thing, Planks: 10),
-        new("notice_board", "Notice board", "Yard", Fit.Loose, Role.Thing, Planks: 3),
+        new("wall_drystone", "Drystone wall", "Yard", Fit.Edge, Role.Wall, Blocks: 3),
+        new("wall_drystone_gap", "Drystone, gap", "Yard", Fit.Edge, Role.Wall, Blocks: 2),
+        new("hedge", "Hedge", "Yard", Fit.Edge, Role.Wall, Planks: 1),
+        new("hitching_post", "Hitching rail", "Yard", Fit.Edge, Role.Wall, Planks: 2),
+        new("washing_line", "Washing line", "Yard", Fit.Edge, Role.Wall, Planks: 1),
+        new("well", "Well", "Street", Fit.Loose, Role.Thing, Blocks: 10, Planks: 2),
+        new("lantern_post", "Lantern", "Street", Fit.Loose, Role.Thing, Planks: 2),
+        new("signpost", "Signpost", "Street", Fit.Loose, Role.Thing, Planks: 2),
+        new("market_stall_red", "Stall, red", "Street", Fit.Loose, Role.Thing, Planks: 8),
+        new("market_stall_green", "Stall, green", "Street", Fit.Loose, Role.Thing, Planks: 8),
+        new("cart", "Cart", "Street", Fit.Loose, Role.Thing, Planks: 8),
+        new("wagon_covered", "Covered wagon", "Street", Fit.Loose, Role.Thing, Planks: 14),
+        new("boat_rowing", "Rowing boat", "Street", Fit.Loose, Role.Thing, Planks: 10),
+        new("notice_board", "Notice board", "Street", Fit.Loose, Role.Thing, Planks: 3),
+        new("hanging_sign", "Hanging sign", "Street", Fit.Edge, Role.Ledge, Planks: 1, Lift: 2.5f),
 
         new("table", "Table", "Indoors", Fit.Loose, Role.Thing, Planks: 3),
         new("bench", "Bench", "Indoors", Fit.Loose, Role.Thing, Planks: 2),
@@ -146,7 +220,13 @@ public sealed class Lots
         new("ore_lump", "Heap of ore", "Work", Fit.Loose, Role.Thing),
     };
 
-    static readonly Dictionary<string, BuildPart> ByPiece = Parts.ToDictionary(p => p.Piece);
+    /// <summary>Pieces that go up without being chosen: the other-handed twin of a gable, which the game picks when it is needed.</summary>
+    static readonly BuildPart[] Twins =
+    {
+        new("gable_timber_low_r", "Low gable", "Roof", Fit.Edge, Role.Gable, Planks: 2, Mirror: "gable_timber_low"),
+    };
+
+    static readonly Dictionary<string, BuildPart> ByPiece = Parts.Concat(Twins).ToDictionary(p => p.Piece);
     public static BuildPart? PartOf(string piece) => ByPiece.GetValueOrDefault(piece);
 
     public List<Lot> All { get; init; } = new();
@@ -164,6 +244,7 @@ public sealed class Lots
     /// <param name="z">Where the builder points, in world metres south.</param>
     /// <param name="floor">The floor being built on, from 0 for the ground.</param>
     /// <param name="turns">How many times the builder has turned the piece. Each turn is a quarter for grid pieces, an eighth for loose things, and the other face for a wall.</param>
+    /// <returns>Where it goes. The part is the one asked for, or its other-handed twin where only that one would face outward.</returns>
     public Aim AimAt(BuildPart part, float x, float z, int floor, int turns)
     {
         floor = Math.Clamp(floor, 0, TopFloor);
@@ -181,6 +262,14 @@ public sealed class Lots
             case Fit.Half:
                 px = MathF.Round(x * 2) / 2; pz = MathF.Round(z * 2) / 2;
                 break;
+            case Fit.Diagonal:
+                // If the cell has a piece at 45 degrees already, on this storey or the next, it lines up with that one:
+                // a wall, its floor, its beam and the roof over it then agree without the builder turning each. If
+                // not, it cuts off the corner of the house the cell is at, and failing that the corner pointed at.
+                px = Middle(x); pz = Middle(z);
+                turn = DiagonalAt(px, pz, y) ?? OuterCorner(px, pz, y) ?? (x >= px ? z >= pz ? 0 : 90 : z >= pz ? 270 : 180);
+                turn = (turn + turns % 4 * 90) % 360;
+                break;
             case Fit.Edge:
                 // The nearer kind of line wins: one running east-west, or one running north-south.
                 bool eastWest = Math.Abs(z - Line(z)) <= Math.Abs(x - Line(x));
@@ -189,8 +278,8 @@ public sealed class Lots
                 if (part.Role == Role.Ridge) turn = eastWest ? 0 : 90;
                 else
                 {
-                    if (part.Role == Role.Wall && InsideIs(px, y, pz, turn) is { } inside) turn = (inside + 180) % 360;     // a wall's face looks away from the room
-                    if (part.Role == Role.Beam && Find(Role.Wall, px, pz, y - 0.1f, y + 0.1f, null) is { } wall) turn = wall.Turn;    // a beam goes on the outside of its wall
+                    if (part.Role is Role.Wall or Role.Ledge && InsideIs(px, y, pz, turn) is { } inside) turn = (inside + 180) % 360;     // a wall's face looks away from the room, and a balcony hangs outside it
+                    if (part.Role is Role.Beam or Role.Ledge && Find(Role.Wall, px, pz, y - 0.1f, y + 0.1f, null) is { } wall) turn = wall.Turn;    // a beam goes on the outside of its wall
                     if (turns % 2 == 1) turn = (turn + 180) % 360;
                 }
                 break;
@@ -205,32 +294,41 @@ public sealed class Lots
             case Role.Beam:
                 y += Storey;        // a beam runs along the top of the wall under it
                 break;
-            case Role.Roof:
-                // A slope one cell further in than another sits one rise higher, so a deep roof climbs in steps.
-                var (dx, dz) = Ahead(turn);
-                if (Find(Role.Roof, px + dx * Cell, pz + dz * Cell, y, y + RoofTop, turn, floor) is { } lower) y = lower.Y + RoofRise;
+            case Role.Roof when part.Fit == Fit.Cell && part.Climbs > 0:
+                // A piece one cell further in than another sits higher by what that one climbs, so a deep roof goes up in steps.
+                if (Below(part, px, y, pz, turn, floor) is { } lower) y = lower.Y + (PartOf(lower.Piece)?.Climbs ?? RoofRise);
                 break;
             case Role.Ridge:
                 // A ridge caps the slopes that climb to its line: one whose eave is on the far side, to either hand.
-                float highest = y;
+                float top = y + RoofRise;
+                bool capped = false;
                 foreach (int side in turn == 0 ? new[] { 0, 180 } : new[] { 90, 270 })
                 {
                     var (sx, sz) = Ahead(side);
-                    if (Find(Role.Roof, px + sx, pz + sz, floor * Storey, floor * Storey + RoofTop, side, floor) is { } slope) highest = Math.Max(highest, slope.Y);
+                    if (Find(Role.Roof, px + sx, pz + sz, floor * Storey, floor * Storey + RoofTop, side, floor, (p, _) => p.Climbs > 0) is not { } slope) continue;
+                    float reaches = slope.Y + (PartOf(slope.Piece)?.Climbs ?? RoofRise);
+                    top = capped ? Math.Max(top, reaches) : reaches;
+                    capped = true;
                 }
-                y = highest + RoofRise;
+                y = top;
                 break;
-            case Role.Gable:
+            case Role.Gable when part.Fit == Fit.Edge:
                 // A gable is low at one end and high at the other: it takes its slant and its height from the roof slope beside it.
                 foreach (var (sx, sz) in turn % 180 == 0 ? new[] { (0f, 1f), (0f, -1f) } : new[] { (1f, 0f), (-1f, 0f) })
                     if (Find(Role.Roof, px + sx, pz + sz, floor * Storey, floor * Storey + RoofTop, null, floor) is { } slope && slope.Turn % 180 != turn % 180)
-                    { y = slope.Y; turn = (slope.Turn + 90) % 360; break; }
+                    {
+                        y = slope.Y; turn = (slope.Turn + 90) % 360;
+                        // One that has a face shows it to the outside, away from the roof it closes: at the other end its twin does.
+                        var (fx, fz) = Ahead(turn);
+                        if (fx * sx + fz * sz > 0 && part.Mirror != null && PartOf(part.Mirror) is { } twin) { part = twin; turn = (slope.Turn + 270) % 360; }
+                        break;
+                    }
                 break;
             case Role.Chimney:
                 y = (Find(Role.Roof, px, pz, y, y + RoofTop, null, floor)?.Y ?? y) + ChimneySunk;
                 break;
         }
-        return new Aim(part, LotFor(px, pz), px, y, pz, turn, floor);
+        return new Aim(part, LotFor(px, pz), px, y + part.Lift, pz, turn, floor);
     }
 
     /// <summary>The middle of the cell a length falls in, and the nearest line between cells.</summary>
@@ -239,6 +337,66 @@ public sealed class Lots
 
     /// <summary>One step the way a piece turned so many degrees faces: its own +z.</summary>
     static (float X, float Z) Ahead(int turn) => ((turn % 360 + 360) % 360) switch { 0 => (0, 1), 90 => (1, 0), 180 => (0, -1), _ => (-1, 0) };
+
+    /// <summary>
+    /// The roof piece a new one steps up from: the one beside its low edge that climbs towards it. Null for a piece
+    /// at the eaves.
+    /// </summary>
+    Laid? Below(BuildPart part, float x, float y, float z, int turn, int floor)
+    {
+        var (ax, az) = Ahead(turn);             // the side its eave is on
+        var (bx, bz) = Ahead(turn + 90);        // for a corner piece, the other side it falls away to
+        int right = (turn + 90) % 360, left = (turn + 270) % 360;
+        Laid? At(float dx, float dz, Func<BuildPart, int, bool> climbsThisWay) =>
+            Find(Role.Roof, x + dx * Cell, z + dz * Cell, y, y + RoofTop, null, floor, (p, t) => p.Climbs > 0 && climbsThisWay(p, t));
+        return part.Corner switch
+        {
+            // A hip falls away two ways: it climbs on from the slope on either of those sides, or from the hip below it on the diagonal.
+            RoofCorner.Hip => At(ax, az, (p, t) => p.Corner == RoofCorner.None && t == turn)
+                ?? At(bx, bz, (p, t) => p.Corner == RoofCorner.None && t == right)
+                ?? At(ax + bx, az + bz, (p, t) => p.Corner == RoofCorner.Hip && t == turn),
+            // A valley is the low line between two roofs: only the valley piece below it on the diagonal is lower.
+            RoofCorner.Valley => At(ax + bx, az + bz, (p, t) => p.Corner == RoofCorner.Valley && t == turn),
+            // A slope climbs on from a slope turned the same way, or from a valley that rises to this side.
+            _ => At(ax, az, (p, t) => p.Corner == RoofCorner.None && t == turn || p.Corner == RoofCorner.Valley && (t == turn || t == left)),
+        };
+    }
+
+    /// <summary>
+    /// For a cell at the corner of a floor, the turn that cuts that corner off: the one with open ground on both its
+    /// sides and floor on both the others. Null for a cell that is not at such a corner.
+    /// </summary>
+    int? OuterCorner(float x, float z, float y)
+    {
+        bool Floored(int dx, int dz) => Find(Role.Floor, x + dx * Cell, z + dz * Cell, y - 0.1f, y + 0.1f, null) != null;
+        bool east = Floored(1, 0), west = Floored(-1, 0), south = Floored(0, 1), north = Floored(0, -1);
+        if (west && north && !east && !south) return 0;
+        if (west && south && !east && !north) return 90;
+        if (east && south && !west && !north) return 180;
+        if (east && north && !west && !south) return 270;
+        return null;
+    }
+
+    /// <summary>
+    /// How a piece at 45 degrees already in a cell is turned: the one nearest in height, on this storey or the next
+    /// one up or down. Null if the cell has none.
+    /// </summary>
+    int? DiagonalAt(float x, float z, float y)
+    {
+        int? turn = null;
+        float nearest = Storey + 0.1f;
+        foreach (var lot in All)
+        {
+            if (Math.Abs(x - lot.X) > Lot.Reach + Cell || Math.Abs(z - lot.Z) > Lot.Reach + Cell) continue;
+            foreach (var p in lot.Pieces)
+            {
+                if (Math.Abs(lot.X + p.X - x) > 0.1f || Math.Abs(lot.Z + p.Z - z) > 0.1f || PartOf(p.Piece)?.Fit != Fit.Diagonal) continue;
+                float apart = Math.Abs(p.Y - y);
+                if (apart < nearest) { nearest = apart; turn = p.Turn; }
+            }
+        }
+        return turn;
+    }
 
     /// <summary>For a wall line with a floor on just one side: the turn that faces that side. Null if both sides or neither have one.</summary>
     int? InsideIs(float x, float y, float z, int turn)
@@ -251,7 +409,8 @@ public sealed class Lots
     /// <summary>A piece of a given role at a spot, between two heights, in world measure. The lowest if there are several.</summary>
     /// <param name="turn">If given, only a piece turned this way.</param>
     /// <param name="floor">If given, only a piece of this floor: a roof never rests on the roof of another storey.</param>
-    Laid? Find(Role role, float x, float z, float from, float to, int? turn, int? floor = null)
+    /// <param name="fits">If given, only a piece whose kind and turn pass this.</param>
+    Laid? Find(Role role, float x, float z, float from, float to, int? turn, int? floor = null, Func<BuildPart, int, bool>? fits = null)
     {
         Laid? found = null;
         foreach (var lot in All)
@@ -261,8 +420,9 @@ public sealed class Lots
             {
                 if (Math.Abs(lot.X + p.X - x) > 0.1f || Math.Abs(lot.Z + p.Z - z) > 0.1f || p.Y < from || p.Y > to) continue;
                 if (turn is { } t && p.Turn != t) continue;
-                if (PartOf(p.Piece)?.Role != role) continue;
+                if (PartOf(p.Piece) is not { } kind || kind.Role != role) continue;
                 if (floor is { } f && FloorOf(p) != f) continue;
+                if (fits != null && !fits(kind, p.Turn)) continue;
                 if (found == null || p.Y < found.Value.Y) found = p with { X = lot.X + p.X, Z = lot.Z + p.Z };
             }
         }
@@ -299,7 +459,7 @@ public sealed class Lots
                 bool same = there.Role == aim.Part.Role && aim.Part.Role switch
                 {
                     Role.Thing => true,                     // two loose things on one spot stand in each other, whichever way they are turned
-                    Role.Beam => p.Turn == aim.Turn,        // one beam for each face of a wall
+                    Role.Beam or Role.Ledge => p.Turn == aim.Turn,        // one beam, and one balcony, for each face of a wall
                     _ => true,
                 };
                 if (same) return "Something stands there already.";
@@ -342,7 +502,13 @@ public sealed class Lots
             {
                 if (FloorOf(p) != floor) continue;
                 float dx = lot.X + p.X - x, dz = lot.Z + p.Z - z, far = dx * dx + dz * dz;
-                if (far < nearest) { nearest = far; found = (lot, p); }
+                if (found is { } best && Math.Abs(far - nearest) <= 1e-4f)
+                {
+                    // Of several at one spot, the wall goes before what hangs on it or lies under it, and otherwise the one put up last.
+                    if (PartOf(best.Item2.Piece)?.Role == Role.Wall && PartOf(p.Piece)?.Role != Role.Wall) continue;
+                }
+                else if (far >= nearest) continue;
+                nearest = far; found = (lot, p);
             }
         }
         return found;

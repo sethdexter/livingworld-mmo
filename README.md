@@ -60,7 +60,7 @@ You step down wherever the view from above was looking, so the Woods and Quarry 
 
 ## Build by hand
 
-On foot, press B, or the Build button, to take a building piece in hand. A panel on the right lists the pieces: walls of timber, stone and brick with windows, doors and shop fronts, floors, posts, beams, two kinds of stairs, thatch and slate roofs with ridges, gables and chimneys, fences, and furniture. The piece shows as a pale shape where it would go, and turns red where it cannot.
+On foot, press B, or the Build button, to take a building piece in hand. A panel on the right lists the pieces under eleven headings. Timber and Stone are the walls, with seven kinds of window, three kinds of door and two shop fronts. Angles are the pieces that cut a corner off at 45 degrees. Frame is floors, posts, beams, stairs for indoors and for the outside of a wall, and a balcony. Thatch and Slate are the roofs: slopes and their ends, outer and inner corners, a dormer, a low pitch, a spire and a ridge. Roof is gables and three chimneys. Yard is fences, a gate, a hedge and a drystone wall. Street, Indoors and Work are stalls, a shop sign, furniture and benches to work at. The piece shows as a pale shape where it would go, and turns red where it cannot.
 
 | Do this | To |
 | --- | --- |
@@ -74,6 +74,18 @@ On foot, press B, or the Build button, to take a building piece in hand. A panel
 | B or Esc | put the piece away |
 
 A wall turns its face away from the room. A beam goes outside its wall. A roof slope put one cell further in than another sits one step higher, and a ridge, gable or chimney finds its height from the roof beside it, so a roof goes up by clicking along it. What you build is crooked in the same way as the town's houses, solid in the same way, and has doors and stairs you can use. It is saved, and is there the next time you open the game.
+
+Houses need not be boxes:
+
+- **A cut corner.** A diagonal wall stands across the middle of a cell. Put a corner floor in the corner cell of a floor and it cuts off the house's own corner by itself; on bare ground it cuts off the corner of the cell you point into, and R turns it. The diagonal wall, beam, gable and roof for that cell then line up with whatever diagonal piece is already there, on that storey or the one below.
+- **A hipped roof.** An outer corner piece (a hip) goes at each corner of the eaves in place of a gable; R turns it a quarter. Further in, a hip sits a step higher like a slope does.
+- **An L-shaped roof.** Where two roofs meet in the angle of an L, an inner corner piece (a valley) joins them, and the slopes behind it on both roofs climb on from it.
+- **Low roofs.** A low pitch climbs half as fast, for a lean-to or a shed. Its gable has a face, and the game takes the left-handed or right-handed one so that the face looks outward at either end.
+- **Outside stairs** are two cells long and stand with their middle on a corner of the grid, on the line of the wall they climb. R turns them a quarter; the landing is at the high end, where the upper door goes.
+- **A balcony** or a **hanging sign** takes the face of the wall it is put on, and shares the place with it.
+- **A spire** covers one cell and stands on its own: nothing climbs on from it.
+
+The self-test builds one house that uses all of these (`Angled` in `Main.cs`), and it is the quickest thing to read to see how they go together.
 
 You can build on any open ground within 14 m of where you stand: the square, the streets, the empty plots at the edge of town and the land outside the walls. You cannot build on a house of the town or on the next plots it will build on.
 
@@ -130,7 +142,9 @@ The same goes anywhere there are troll warriors: at a bridge they hold, on the r
 
 ## Buildings
 
-Every house, shop and inn is put together from the art kit in `godot/kit`: walls, floors, posts, beams, doors, stairs and roof slopes on a grid of 2 m cells and 3 m storeys. `kit.json` lists the pieces and the plans (cottage, small house, long house, brick house, shop, inn) as lists of pieces in the order they are built. The pieces are straight. A shader bends each building as a whole from its own seed, so no two lean the same way and the pieces still meet. Close to the camera a house is all of its pieces. Further off than 260 m it is a stand-in of a few dozen triangles with the same outline. A house being built shows the pieces the builders have put up so far.
+Every house, shop and inn is put together from the art kit in `godot/kit`: walls, floors, posts, beams, doors, stairs and roof slopes on a grid of 2 m cells and 3 m storeys. `kit.json` lists the pieces and the plans as lists of pieces in the order they are built. The town uses fifteen of the plans: the cottage, the cottage with a porch and the house with a lean-to toward the edge; the shop near the market; and among the houses the small, long, brick, shuttered and tall ones, one with a hipped roof, an L and a T with a wing toward the street, a hall with a hipped wing, one with a turret and one with stairs up the outside. Inns stand round the market.
+
+A plan with a wing is not a rectangle, so the game reads each plan's outline from its floor pieces (`Measure` in `Kit.cs`). That outline decides where indoors is. On its plot such a house is set back by the depth of its wing, up to 4 m, so the wing stands on the building line and the main part behind a small yard; a house with something on one side, such as a turret or outside stairs, is moved so the whole of it is in the middle of the plot. The pieces are straight. A shader bends each building as a whole from its own seed, so no two lean the same way and the pieces still meet. Close to the camera a house is all of its pieces. Further off than 260 m it is a stand-in of a few dozen triangles with the same outline. A house being built shows the pieces the builders have put up so far.
 
 The people and trolls are art files too: a body, a head, two arms and two legs each, with no skeleton. There are two sets. `godot/figures_v2` holds the round figures, one for each trade, of about 700 triangles each. They are drawn within 130 m of the camera, and for at most about 1,400 people at once. `godot/figures` holds the first, plainer figures of about 200 triangles, which stand in for everyone further off. `Figures.cs` bakes each figure into one mesh in which every corner knows its part.
 
@@ -198,7 +212,10 @@ A year is 120 days: four seasons of 30.
 ## Choices that are easy to change
 
 - Buildings are drawn at their true size, so a door is 2 m high. House plots were narrowed from 15 m to 9 m to suit (`PlotWidth`, `StreetGap` and `HouseSetback` in `TownPlan.cs`). The wall still stands 780 m out, which leaves common land between the last street and the stones.
-- Which plan stands on which plot is `PlanOf` in `Houses.cs`: shops and tall houses near the market, cottages toward the edge.
+- Which plan stands on which plot is `PlanOf` in `Houses.cs`: shops and slate-roofed houses near the market, cottages toward the edge. The share of each plan is in the two lists in `_Ready` just above it: of every hundred houses, ten are L-shaped, six T-shaped, nine hipped, five have a turret.
+- A house with a wing is set back at most 4 m (`MostSetBack` in `Kit.cs`). Set it to 0 and wings reach toward the street instead.
+- What each new piece costs is my guess in proportion to the old ones: a diagonal wall as much as a straight one, a hip or valley as much as a slope, outside stairs 14 planks, a balcony 6.
+- When several pieces share a spot, right click takes the wall first and then whatever went up last (`Near` in `Building.cs`).
 - The town starts with about one household in sixty still building its house and with no empty houses, so there is always building to watch (`HomesUnderWay` in `Town.cs`).
 - Houses are drawn in full within 260 m of the camera and up to 3.2 million triangles (`DetailDistance` and `TriangleBudget` in `Houses.cs`).
 
@@ -229,7 +246,11 @@ A year is 120 days: four seasons of 30.
 ## Known simplifications
 
 - The land is flat. People keep to streets, gates, roads and bridges, but nothing steers round anything else.
-- The wall, bridges, market stalls, mine and troll camp are still whole shapes made in code. Only houses, shops and inns come from the kit so far.
+- The wall, bridges, market stalls, mine and troll camp are still whole shapes made in code. Only houses, shops and inns come from the kit so far. The kit also has a market hall, a chapel, a watchtower, a windmill, a waystation inn, a gatehouse and workshops for nine trades, which load but stand nowhere yet.
+- Outside stairs climb one way only: with the wall on your left as you go up. The kit has no mirrored flight, so on some walls the landing cannot be at the end you want.
+- A gate in a fence is always open to walk through and does not swing. A hedge, a washing line and a hitching rail stop you like a fence.
+- A hip, a valley and a low pitch do not check that the pieces round them suit: a roof can be put together wrongly, and it is for the builder to see that it meets.
+- A hand-built chimney stands in the middle of its cell, not to one side as in the town's houses.
 - The town grows its own food but needs timber from the north woods and ore from the eastern hills, so a held bridge stops that trade.
 - The outside world is one purse of coins that carters trade with.
 - The fight between a warband and the town is still settled as groups when the forming-up is over, then acted out. Only the player's own fight is blow by blow. The two meet in one place: a troll the player has felled is missing from its band when the groups are counted.

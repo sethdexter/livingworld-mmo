@@ -582,6 +582,43 @@ public partial class Main : Node3D
             Do("build");
             Check(!_building, "the piece in hand is put away");
 
+            // The angled pieces: a house with a cut corner, a hipped roof, stairs up the outside and a balcony, beside
+            // an open shed under a low roof, in a fenced yard.
+            var cut = OpenGround(6);
+            var (angled, turnedAway) = Angled(cut.X, cut.Z);
+            Check(angled >= 95 && turnedAway == 0, $"a house with a cut corner, a hipped roof and outside stairs goes up by hand: {angled} pieces, {turnedAway} refused");
+            if (_built.Lots.Near(cut.X - 3, cut.Z - 1, 0) is { } stands)
+            {
+                var own = stands.Lot;
+                Vector3 On(float x, float y, float z) => _built.Real(own, new Vector3(cut.X + x - own.X, y, cut.Z + z - own.Z));
+                Place(On(-4.65f, 0, -3.4f) with { Y = 0 }); await Wait(0.5);
+                bool landing = await WalkTo(On(-4.65f, 0, -2.4f) with { Y = 0 }) && await WalkTo(On(-4.65f, 3, 1), 12);
+                await Wait(0.3);
+                Check(landing && Mathf.Abs(_player.Feet.Y - On(-4.65f, 3, 1).Y) < 0.4f, $"the player climbs its outside stairs: feet {_player.Feet.Y:0.00} m up, landing {On(-4.65f, 3, 1).Y:0.00}");
+                bool through = await WalkTo(On(-3, 3, 1)) && await WalkTo(On(-1, 3, 1));
+                bool onto = through && await WalkTo(On(-1, 3, 2.7f));
+                await Wait(0.3);
+                Check(onto && Mathf.Abs(_player.Feet.Y - On(-1, 3, 2.7f).Y) < 0.4f, $"and goes in at the upper door and out onto the balcony: feet {_player.Feet.Y:0.00} m up");
+                // The cut corner is a wall like any other: from the room, the way out across it is shut.
+                bool held = await WalkTo(On(-1, 3, 1)) && await WalkTo(On(1, 3, -1)) && !await WalkTo(On(2.2f, 3, 2.2f), 3, true);
+                Check(held && _player.Feet.Y > On(1, 3, -1).Y - 0.4f, "and the diagonal wall across the corner keeps them in");
+            }
+            else Check(false, "the angled house stands where it was put");
+            // The town builds such houses too: one with a wing is indoors in the wing as well as in the main part.
+            string[] shapes = { "house_L", "house_T", "house_hipped", "house_turret", "house_leanto", "house_outside_stair" };
+            Check(shapes.All(s => _houses.Count(s) > 0), $"the town has houses with wings, hipped roofs, turrets and lean-tos: {string.Join(", ", shapes.Select(s => $"{_houses.Count(s)} {s}"))}");
+            var about = V(new Point(150, 60));
+            if (_houses.Visit("house_L", about) is { } ell && _houses.Spot("house_L", about, new Vector3(-1, 0, 4)) is { } inWing)
+            {
+                Place(ell.Street); await Wait(0.3);
+                bool indoors = await WalkTo(ell.Doorstep);
+                Check(indoors && _houses.Inside < 0, "the yard in the angle of an L-shaped house is outdoors");
+                indoors = indoors && await WalkTo(ell.Hall) && await WalkTo(ell.Room) && await WalkTo(inWing);
+                await Wait(0.3);
+                Check(indoors && _houses.Inside >= 0, "the player walks in at its porch door and through into the wing, and is indoors there");
+            }
+            else Check(false, "there is an L-shaped house to visit");
+
             // A working day: fell a tree and saw it, quarry a rock and dress the stone, sell at the market, and build with what was made.
             async Task<bool> Work(double most)
             {
@@ -793,9 +830,10 @@ public partial class Main : Node3D
     }
 
     /// <summary>Open ground at the edge of town: an empty plot well past the ones the town will build on next. On the building grid.</summary>
-    Vector3 OpenGround()
+    /// <param name="further">How many plots further along the same street, each nine metres on: room for a second and a third building.</param>
+    Vector3 OpenGround(int further = 0)
     {
-        var at = V(TownPlan.Plots[(_houses.PlotsInUse + Built.PlotsKeptFree + 60) % TownPlan.Plots.Length].At);
+        var at = V(TownPlan.Plots[(_houses.PlotsInUse + Built.PlotsKeptFree + 60 + further) % TownPlan.Plots.Length].At);
         return new Vector3(Mathf.Round(at.X / 2) * 2, 0, Mathf.Round(at.Z / 2) * 2);
     }
 
@@ -833,6 +871,61 @@ public partial class Main : Node3D
         Put("chimney_stone", 1, -1, 2);
         Put("barrel", 1.5f, 1.5f); Put("sack", 1.5f, 0.8f); Put("crate", 1.45f, -1.5f);
         Put("table", 0.9f, 1.1f, 1, 2); Put("bench", 0.9f, 0.4f, 1);
+        return (up, refused);
+    }
+
+    /// <summary>
+    /// Puts up a house that uses the angled pieces, as a builder would: two storeys with the south-east corner cut
+    /// off at 45 degrees, a hipped slate roof with a dormer, stairs up the outside of the west wall to an upper door,
+    /// a balcony to the south, an open shed under a low thatch roof beside it and a fenced yard in front.
+    /// For the self-test and the screenshots.
+    /// </summary>
+    /// <param name="x">A corner of the grid: the house stands four metres to its west and two to its east.</param>
+    /// <returns>How many pieces went up and how many were refused.</returns>
+    (int Up, int Refused) Angled(float x, float z)
+    {
+        int up = 0, refused = 0;
+        void Put(string piece, float px, float pz, int floor = 0, int turns = 0) { if (_built.PutAt(piece, x + px, z + pz, floor, turns)) up++; else { refused++; GD.Print($"angled house: {piece} at {px}, {pz} on floor {floor} was refused"); } }
+        // Each straight wall, pointed at from just outside: two to the south, one east, three north, two west.
+        var sides = new[] { (-3f, 2.2f), (-1f, 2.2f), (2.2f, -1f), (-3f, -2.2f), (-1f, -2.2f), (1f, -2.2f), (-4.2f, -1f), (-4.2f, 1f) };
+        string[][] walls =
+        {
+            new[] { "wall_stone_door_porch", "wall_stone_window_small", "wall_stone", "wall_stone", "wall_stone_window_shuttered", "wall_stone", "wall_stone", "wall_stone_window" },
+            new[] { "wall_timber_window_shuttered", "wall_timber_door", "wall_timber_window_tall", "wall_timber", "wall_timber_window_small", "wall_timber", "wall_timber_window_wide", "wall_timber_door" },
+        };
+        for (int floor = 0; floor < 2; floor++)
+        {
+            foreach (float cx in new[] { -3f, -1f, 1f })
+                foreach (float cz in new[] { -1f, 1f })
+                    if (cx < 0 || cz < 0) Put("floor_plank", cx, cz, floor);
+            Put("floor_plank_corner", 0.4f, 0.4f, floor);        // pointed at anywhere in the cell, it cuts off the house's own corner
+            foreach (var (px, pz) in new[] { (-4f, -2f), (-4f, 0f), (-4f, 2f), (-2f, -2f), (-2f, 2f), (0f, -2f), (0f, 2f), (2f, -2f), (2f, 0f) }) Put("post_oak", px, pz, floor);
+            for (int i = 0; i < sides.Length; i++)
+            {
+                Put(walls[floor][i], sides[i].Item1, sides[i].Item2, floor);
+                Put("beam_oak", sides[i].Item1, sides[i].Item2, floor);
+            }
+            Put(floor == 0 ? "wall_stone_diagonal_window" : "wall_timber_diagonal_window", 1, 1, floor);
+            Put("beam_oak_diagonal", 1, 1, floor);
+        }
+        Put("stairs_outside", -4, 0, 0, 3);                      // along the west wall, its landing at the upper door
+        Put("balcony_plank", -1, 2.2f, 1);
+        Put("hanging_sign", 2.2f, -1);
+        // The roof: a hip at three corners, the cut corner at the fourth, a dormer to the south and a plain slope to the north.
+        Put("roof_slate_hip", -3, 1, 2, 3); Put("roof_slate_hip", -3, -1, 2, 2); Put("roof_slate_hip", 1, -1, 2, 1);
+        Put("gable_timber_diagonal", 1, 1, 2); Put("roof_slate_hip_chamfer", 1, 1, 2);
+        Put("dormer_slate", -1, 1, 2); Put("roof_slate_slope", -1, -1, 2, 2);
+        Put("roof_ridge", -1, 0.1f, 2);
+        Put("chimney_stone_tall", -1, -1, 2);
+        // The shed: three timber walls, open to the south, its low roof falling to the back.
+        Put("wall_timber", 5, -2.2f); Put("wall_timber", 7, -2.2f); Put("wall_timber", 3.8f, -1); Put("wall_timber", 8.2f, -1);
+        Put("roof_thatch_slope_low", 5, -1, 1, 2); Put("roof_thatch_slope_low", 7, -1, 1, 2);
+        Put("gable_timber_low", 4.1f, -1, 1); Put("gable_timber_low", 7.9f, -1, 1);
+        Put("log_pile", 5, -1.1f); Put("sawhorse", 7, -0.9f);
+        // The yard: a rail fence with a gate along the front, wattle to the west and a hedge to the east.
+        Put("fence_rail", -3, 6.1f); Put("fence_gate", -1, 6.1f); Put("fence_rail", 1, 6.1f);
+        Put("fence_wattle", -4.1f, 3); Put("fence_wattle", -4.1f, 5);
+        Put("hedge", 2.1f, 3); Put("hedge", 2.1f, 5);
         return (up, refused);
     }
 
@@ -915,6 +1008,15 @@ public partial class Main : Node3D
                     _rig.Jump(Home(site), 300, 0.7f, false); await Snap("21-building-site-from-afar", 0.5);
                 }
                 _rig.Jump(V(new Point(150, 60)), 225, 0.4f, false); await Snap("22-where-stand-ins-take-over", 0.5);
+                // The newer shapes: a house with a wing, one with a turret, one with a hipped roof, one with stairs up the outside.
+                Jump(w => w.Hour == 11);
+                int shot = 55;
+                foreach (string shape in new[] { "house_L", "house_T", "house_turret", "house_hipped", "house_outside_stair", "house_leanto", "hall_L_hipped" })
+                {
+                    if (_houses.Visit(shape, V(new Point(150, 60))) is not { } stands) { GD.Print($"shot of {shape}: the town has none"); shot++; continue; }
+                    float street = Mathf.Atan2(stands.Street.X - stands.Middle.X, stands.Street.Z - stands.Middle.Z);
+                    _rig.Jump(stands.Middle with { Y = 3 }, 48, street + 0.55f, false); await Snap($"{shot++}-{shape.Replace('_', '-')}", 0.55);
+                }
             }
             if (only is null or "walk")
             {
@@ -953,6 +1055,28 @@ public partial class Main : Node3D
                 Build(false);
                 var lot = _built.Lots.All[0];
                 Place(_built.Real(lot, new Vector3(open.X + 0.6f - lot.X, 0.05f, open.Z + 0.9f - lot.Z)), 17, 0.6f); await Snap("30-indoors-in-your-own-hut", 0.5);
+                // The angled pieces: the house with the cut corner from two sides, and a diagonal wall in the builder's hand.
+                var cut = OpenGround(6);
+                Angled(cut.X, cut.Z);
+                if (_built.Lots.Near(cut.X - 3, cut.Z - 1, 0) is { } stands)
+                {
+                    var own = stands.Lot;
+                    Vector3 On(float x, float y, float z) => _built.Real(own, new Vector3(cut.X + x - own.X, y, cut.Z + z - own.Z));
+                    Place(On(-1, 3, 2.7f) + new Vector3(0, 0.05f, 0), 36, 0.55f); await Snap("62-an-angled-house-built-by-hand", 0.5);          // on its balcony
+                    Place(On(-4.65f, 3, 1) + new Vector3(0, 0.05f, 0), 32, -1.0f); await Snap("63-its-outside-stairs-and-hipped-roof", 0.5);     // at the top of its stairs
+                    Place(On(1.3f, 0, -5) with { Y = 0 }, 40, 2.6f); await Snap("65-the-angled-house-from-behind", 0.5);
+                }
+                // A third, just begun: a floor with one corner cut, two walls, and the diagonal wall for that corner in hand.
+                var begun = OpenGround(10);
+                foreach (float cx in new[] { -1f, 1f }) foreach (float cz in new[] { -1f, 1f }) if (cx < 0 || cz < 0) _built.PutAt("floor_plank", begun.X + cx, begun.Z + cz);
+                _built.PutAt("floor_plank_corner", begun.X + 1, begun.Z + 1);
+                _built.PutAt("wall_timber", begun.X - 1, begun.Z - 2.2f); _built.PutAt("wall_timber_window_tall", begun.X + 1, begun.Z - 2.2f); _built.PutAt("wall_timber", begun.X - 2.2f, begun.Z - 1);
+                _built.Part = _built.Parts.Find(p => p.Piece == "wall_timber_diagonal_window");
+                Place(new Vector3(begun.X - 1, 0, begun.Z + 4.5f), 24, 0.5f);
+                Build(true);
+                _built.Point(new Vector3(begun.X + 1, 8, begun.Z + 1), Vector3.Down, _player.Feet);
+                await Snap("64-a-diagonal-wall-in-hand", 0.5);
+                Build(false);
                 Walk(false);
             }
             if (only is null or "work")
