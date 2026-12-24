@@ -327,22 +327,37 @@ public partial class Scenery : Node3D
     static void Camp(MeshBuilder b, MeshBuilder warm, MeshBuilder teal)
     {
         var rng = new Random(9);
-        for (int i = 0; i < 16; i++)
+        // Hide tents wherever a troll family pitched one: in knots, at no set distance, each door toward its own knot's fire.
+        var knots = new List<Point>();
+        for (int k = 0; k < 5; k++) knots.Add(Offset(Map.Camp, 50 + 120 * rng.NextDouble(), rng.NextDouble() * Math.Tau));
+        var tents = new List<Point>();
+        for (int tries = 0; tents.Count < 17 && tries < 400; tries++)
         {
-            float a = Mathf.Tau * i / 16 + 0.1f, s = 1 + (float)rng.NextDouble() * 0.5f;
-            b.Xf = At(Offset(Map.Camp, 172 + i % 3 * 9, a), a + Mathf.Pi);      // doors face the fire
-            b.Lathe(Vector3.Zero, 7, i % 2 == 0 ? Pal.Hide : Pal.Hide.Mul(0.8f), (6 * s, 0), (4.4f * s, 4.5f * s), (0.6f * s, 8.5f * s));
+            var knot = knots[rng.Next(knots.Count)];
+            var at = Offset(knot, 16 + 34 * rng.NextDouble(), rng.NextDouble() * Math.Tau);
+            if (Map.Distance(at, Map.Camp) > 196 || Map.Distance(at, Map.Camp) < 22 || tents.Any(t => Map.Distance(t, at) < 17)) continue;
+            tents.Add(at);
+            float s = 0.9f + (float)rng.NextDouble() * 0.7f, a = (float)(Math.Atan2(knot.Y - at.Y, knot.X - at.X) + (rng.NextDouble() - 0.5) * 0.9);
+            b.Xf = At(at, a);
+            b.Lathe(Vector3.Zero, 7, rng.Next(2) == 0 ? Pal.Hide : Pal.Hide.Mul(0.8f), (6 * s, 0), (4.4f * s, 4.5f * s), (0.6f * s, 8.5f * s));
             b.Box(new Vector3(0, 7.5f * s, 0), new Vector3(0.25f, 3f, 0.25f), Pal.Bark);
             b.Box(new Vector3(5.0f * s, 0, 0), new Vector3(1.2f, 3.4f * s, 2.6f * s), Pal.Void);
         }
-        // A palisade of sharpened trunks, open toward the track down to the bridge.
+        // A palisade of sharpened trunks round the lot of it, following the ground and nobody's plan: it bulges, the
+        // trunks are of all heights, some lean, and stretches have fallen or were never finished. Open toward the track down to the bridge.
         double way = Math.Atan2(Map.EastBridge.Y - Map.Camp.Y, Map.EastBridge.X - Map.Camp.X);
-        for (int i = 0; i < 150; i++)
+        double p1 = rng.NextDouble() * Math.Tau, p2 = rng.NextDouble() * Math.Tau, p3 = rng.NextDouble() * Math.Tau;
+        for (double a = 0; a < Math.Tau;)
         {
-            double a = Math.Tau * i / 150;
-            if (Math.Abs(Mathf.Wrap(a - way, -Math.PI, Math.PI)) < 0.1) continue;
-            b.Xf = At(Offset(Map.Camp, 222, a), (float)a);
-            b.Lathe(Vector3.Zero, 5, Pal.Bark, (0.75f, 0), (0.6f, 5.5f), (0, 7.2f));
+            double r = 214 + 17 * Math.Sin(2 * a + p1) + 11 * Math.Sin(3 * a + p2) + 6 * Math.Sin(7 * a + p3) + 1.6 * (rng.NextDouble() - 0.5);
+            bool gap = Math.Abs(Mathf.Wrap(a - way, -Math.PI, Math.PI)) < 0.1 || Math.Sin(5 * a + p2) > 0.93;
+            if (!gap)
+            {
+                float h = 5.6f + 2.6f * (float)rng.NextDouble(), w = 0.55f + 0.35f * (float)rng.NextDouble();
+                b.Xf = At(Offset(Map.Camp, r, a), (float)a) * new Transform3D(new Basis(Vector3.Right, (float)(rng.NextDouble() - 0.5) * 0.22f), Vector3.Zero);
+                b.Lathe(Vector3.Zero, 5, Pal.Bark.Mul(0.85f + 0.3f * (float)rng.NextDouble()), (w, 0), (w * 0.8f, h * 0.78f), (0, h));
+            }
+            a += (1.1 + 1.1 * rng.NextDouble()) / r;
         }
         void Fire(Point at, float size)
         {
@@ -351,11 +366,12 @@ public partial class Scenery : Node3D
             warm.Lathe(Vector3.Zero, 6, Pal.Warm, (0.9f * size, 0), (0.55f * size, 0.9f * size), (0, 2.2f * size));
         }
         Fire(Map.Camp, 2.6f);
-        for (int i = 0; i < 4; i++) Fire(Offset(Map.Camp, 95, i * Math.PI / 2 + 0.6), 1.1f);
+        foreach (var knot in knots) Fire(knot, 0.8f + 0.6f * (float)rng.NextDouble());
         for (int i = 0; i < 3; i++)
         {
-            b.Xf = teal.Xf = At(Offset(Map.Camp, 30, i * Math.Tau / 3 + 0.3), i * Mathf.Tau / 3 + 0.3f + Mathf.Pi);
-            b.Box(Vector3.Zero, new Vector3(1.6f, 7.5f, 2.6f), Pal.StoneDark, 0.55f);
+            double a = rng.NextDouble() * Math.Tau;
+            b.Xf = teal.Xf = At(Offset(Map.Camp, 19 + 16 * rng.NextDouble(), a), (float)a + Mathf.Pi + (float)(rng.NextDouble() - 0.5));
+            b.Box(Vector3.Zero, new Vector3(1.6f, 6f + 3f * (float)rng.NextDouble(), 2.6f), Pal.StoneDark, 0.55f);
             teal.Box(new Vector3(0.66f, 3.2f, 0), new Vector3(0.12f, 1.1f, 1.0f), Pal.Teal);
         }
         b.Xf = warm.Xf = teal.Xf = Transform3D.Identity;
@@ -375,10 +391,13 @@ public partial class Scenery : Node3D
 
     static void StoneCircle(MeshBuilder b, MeshBuilder teal)
     {
+        // Old stones, set up by eye long ago: no two the same distance apart or the same way round, and one has gone.
+        var rng = new Random(23);
         for (int i = 0; i < 7; i++)
         {
-            float a = Mathf.Tau * i / 7, h = 5 + i * 37 % 5 * 0.6f;
-            b.Xf = teal.Xf = At(Offset(MarshCentre, 24, a), a + Mathf.Pi);
+            if (i == 4) continue;
+            float a = Mathf.Tau * (i + 0.7f * (float)rng.NextDouble()) / 7, h = 4 + 3.4f * (float)rng.NextDouble();
+            b.Xf = teal.Xf = At(Offset(MarshCentre, 20 + 9 * rng.NextDouble(), a), a + Mathf.Pi + (float)(rng.NextDouble() - 0.5) * 0.8f);
             b.Box(Vector3.Zero, new Vector3(1.3f, h, 2.4f), Pal.StoneDark, 0.6f);
             teal.Box(new Vector3(0.55f, h * 0.45f, 0), new Vector3(0.12f, 0.9f, 0.9f), Pal.Teal);
         }
