@@ -96,7 +96,8 @@ public class WearAndMending
     {
         var w = Town(40); var s = w.Settle();
         w.TakeUp(s, Profession.Textiles);
-        while (w.Hour != 12) w.StepHour();
+        // Somebody's coat gives out sooner or later, though not on a day anybody can name.
+        for (int h = 0; h < 24 * 20 && (w.Hour != 12 || !w.Board(Profession.Textiles).Any(o => o.Grade == 1)); h++) w.StepHour();
         var offer = w.Board(Profession.Textiles).First(o => o.Grade == 1);
         var home = w.Households[w.People[offer.Client].Household];
         float before = home.Members.Min(id => w.People[id].Clothes);
