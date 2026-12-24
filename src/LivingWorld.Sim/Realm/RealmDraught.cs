@@ -28,7 +28,7 @@ public sealed partial class Realm
     double Pulls(Common x, Family? with = null)
     {
         double all = 0; bool among = with == null;
-        for (int i = 0; i < x.Strips.Count; i++) { int f = x.Strips[i].Family; if (f < 0) continue; bool seen = false; for (int k = 0; k < i && !seen; k++) seen = x.Strips[k].Family == f; if (seen) continue; all += Strong(Families[f]); among |= with?.Id == f; }
+        for (int i = 0; i < x.Strips.Count; i++) { int f = x.Strips[i].Family; if (f < 0) { if (x.Strips[i].Holder is { } h && x.Strips.Find(q => q.Holder == h) == x.Strips[i]) all += Strong(h.Books); continue; } bool seen = false; for (int k = 0; k < i && !seen; k++) seen = x.Strips[k].Family == f; if (seen) continue; all += Strong(Families[f]); among |= with?.Id == f; }
         return among ? all : all + Strong(with!);
     }
     static double PloughPace(double oxen) => BySpade + EachOx * Math.Min(FullTeam, oxen);

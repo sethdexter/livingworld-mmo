@@ -24,7 +24,7 @@ public readonly record struct Field(Point At, double Facing, float Wide, float D
 /// Edge is its outline in order round it; it may be hollow in places. Edge and Strips are the same arrays until something in them changes.
 /// </summary>
 public readonly record struct OpenField(int Id, int Place, Point At, double Facing, Point[] Edge, Strip[] Strips);
-/// <summary>One family's strip, or nobody's if Family is below 0, between two distances across the furrows from the field's At, counted along (-sin Facing, cos Facing). State: 0 stubble, 1 ploughed, 2 growing, 3 ripe, 4 left to grass.</summary>
+/// <summary>One family's strip, -2 for a played person's, or nobody's if Family is -1, between two distances across the furrows from the field's At, counted along (-sin Facing, cos Facing). State: 0 stubble, 1 ploughed, 2 growing, 3 ripe, 4 left to grass.</summary>
 public readonly record struct Strip(int Family, float From, float To, byte State);
 /// <summary>A stall somebody has set up today, and what most of it is. Family is below 0 for a player's: -1 less the number of the <see cref="Booth"/>.</summary>
 public readonly record struct Counter(Point At, double Facing, Ware Sells, int Family);
@@ -386,6 +386,11 @@ public sealed class RealmFrames
                 int wood = 0, rock = 0, cells = 0; foreach (int c in Land.Round(at, 120)) { cells++; if (r.Land.Trees[c] > 60) wood++; if (r.Land.Kind[c] == Terrain.Rock) rock++; }
                 double own = World.Own(f.Id, 3, 98) * cells; all.Add(new(at, n, own < rock * 2 ? Beast.Goat : own < rock * 2 + wood * 1.5 ? Beast.Pig : Beast.Cow, f.Id, -1, (float)(1 + 0.8 * Math.Sqrt(n))));
             }
+            foreach (var h in r.Holdings) if (h.Place == s.Id)
+            {
+                if (h.Oxen > 0) all.Add(new(h.At, h.Oxen, Beast.Ox, -2, -1, 2));
+                if (h.Minded >= 1 && r.Pasture(s.Id) is { } grass) all.Add(new(grass, (int)Math.Round(h.Minded), s.Sheep > 0.5 ? Beast.Sheep : Beast.Cow, -2, -1, (float)(3 + 2.2 * Math.Sqrt(h.Minded))));
+            }
         }
         if (!_herds.AsSpan().SequenceEqual(all.ToArray())) _herds = all.ToArray(); return _herds;
     }
@@ -426,9 +431,9 @@ byte State(Croft x) => (byte)(x.Sown <= 0 || x.Reaped >= 1 || spring >= 90 ? 0 :
         _still.Fields = r.Fields.Select(x => Seen(x, State(x))).ToArray();
         _still.Commons = r.Commons.Select(c =>
         {
-            var strips = c.Strips.Select(x => new Strip(x.Family, (float)(x.K * c.Broad), (float)((x.K + 1) * c.Broad), x.Sown <= 0 && (x.Idle > 0 || spring is >= 40 and < 90) ? (byte)4 : State(x))).ToArray();
+            var strips = c.Strips.Select(x => new Strip(x.Holder != null ? -2 : x.Family, (float)(x.K * c.Broad), (float)((x.K + 1) * c.Broad), x.Sown <= 0 && (x.Idle > 0 || spring is >= 40 and < 90) ? (byte)4 : State(x))).ToArray();
             if (_strips.TryGetValue(c, out var old) && old.AsSpan().SequenceEqual(strips)) strips = old; else _strips[c] = strips;
-            var by = c.Strips.Find(x => x.Family >= 0); return new OpenField(c.Id, by == null ? -1 : r.Families[by.Family].Place, c.At, c.Facing, c.Edge, strips);
+            var by = c.Strips.Find(x => x.Family >= 0); return new OpenField(c.Id, by == null ? c.Strips.Find(x => x.Holder != null)?.Holder!.Place ?? -1 : r.Families[by.Family].Place, c.At, c.Facing, c.Edge, strips);
         }).ToArray();
         if (_strips.Count > r.Commons.Count + 50) foreach (var gone in _strips.Keys.Except(r.Commons).ToList()) _strips.Remove(gone);
         List<int>? changed = null;

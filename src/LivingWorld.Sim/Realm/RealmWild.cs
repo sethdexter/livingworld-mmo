@@ -122,7 +122,7 @@ public sealed partial class Realm
 
     /// <summary>How many of their beasts stay about the house.</summary>
     internal static double Yard(Family f) => Math.Min(f.Herd, YardAHead * f.Members.Count);
-    void Drive(Settlement s) { s.Out.Clear(); s.Loose = 0; foreach (int i in s.Families) s.Loose += Families[i].Herd - Yard(Families[i]); s.Unminded = s.Loose; }
+    void Drive(Settlement s) { s.Out.Clear(); s.Loose = 0; foreach (int i in s.Families) s.Loose += Families[i].Herd - Yard(Families[i]); foreach (var h in _holdings) if (h.Place == s.Id) s.Loose += Math.Max(0, h.Books.Herd - h.Minded); s.Unminded = s.Loose; }
 
     /// <summary>What a herder does with a day: minds as many as one can, for the milk, the wool and a part of the young, and mows for the winter.</summary>
     bool Minding(Soul p, Family f, Settlement s)
@@ -145,7 +145,7 @@ public sealed partial class Realm
     /// <summary>A day in the life of a place's beasts: they graze, or eat hay in the winter, and thrive or not by that.</summary>
     void Beasts(Settlement s)
     {
-        var owners = s.Families.Select(i => Families[i]).Where(f => !f.Gone && (f.Herd > 0 || f.Oxen > 0)).ToList(); s.Flock = owners.Sum(f => f.Herd + f.Oxen); if (s.Flock < 0.01) return;
+        var owners = s.Families.Select(i => Families[i]).Where(f => !f.Gone && (f.Herd > 0 || f.Oxen > 0)).Concat(_holdings.Where(h => h.Place == s.Id).Select(h => h.Books)).ToList(); s.Flock = owners.Sum(f => f.Herd + f.Oxen); if (s.Flock < 0.01) return;
         double seen = s.Loose > 1 ? 1 - s.Unminded / s.Loose : 1; s.Minded = Math.Clamp(s.Minded + 0.1 * (seen - s.Minded), 0, 1);
         double needs = s.Flock * (Season == 3 ? WinterGrass : 1), got = 0; var graze = GroundFor(s, Wild.Grass, s.Id); if (s.Unminded >= 1 && graze is { } stray) s.Out.Add((-1, s.Unminded, Near(stray.At, 200, s.Id + Day / 2)));
         Breeds(s, s.Market);
@@ -163,6 +163,7 @@ public sealed partial class Realm
         // (What it would bring them alive, looking not quite two years ahead: nobody who thinks sells the cow that calves.)
         foreach (var f in owners)
         {
+            if (f.Id < 0) { Kept(_holdings.Find(h => h.Books == f)!, s, young, dies, seen, herders.Count > 0, parts); continue; }
             // A few can stay about the house, where the children see to them. Those that go out with nobody by them stray, and wolves and thieves have them.
             double yard = Yard(f), loose = f.Herd - yard, kept = yard * Milk(s) / Minds * 0.5 * s.Fat * (Season == 3 ? 0.4 : 1.2); f.Stock[(int)Ware.Cheese] += (float)kept; f.Stock[(int)Ware.Wool] += (float)(yard * Fleece(s) / Minds * 0.5); m.MadeToday[(int)Ware.Cheese] += kept; m.MadeToday[(int)Ware.Wool] += yard * Fleece(s) / Minds * 0.5;
             f.Herd = Math.Max(0, f.Herd - f.Herd * dies - loose * 0.004 * (1 - s.Minded) + yard * young + loose * seen * young * (herders.Count > 0 ? 1 - HerdersPart : 1));

@@ -259,7 +259,9 @@ public sealed partial class Realm
                 var f = Families[i]; if (f.Gone || carried >= carry) continue; float n = (float)Math.Min(f.Stock[0] * 0.5, (carry - carried) / Callings.Feeds[0]); f.Stock[0] -= n; carried += n * Callings.Feeds[0];
                 float b = (float)Math.Clamp(Math.Min((f.Herd + f.Stock[(int)Ware.Beast]) * 0.5, (carry - carried) / 30), 0, 1e6); float shop = Math.Min(b, f.Stock[(int)Ware.Beast]); f.Stock[(int)Ware.Beast] -= shop; f.Herd -= b - shop; carried += b * 30; long c = Math.Max(0, f.Coins) / 6; f.Coins -= c; clan.Coins += c; x.Haul.Add((i, n, b, c));
             }
-            clan.Food += carried; if (Season is 1 or 2) foreach (var y in Fields.Where(y => y.Family >= 0 && Families[y.Family].Place == s.Id && y.Reaped < 1 && Own((int)y.At.X, fight.Day, 9) < 0.25)) { y.Tended = 0; y.Sown *= 0.4; burnt++; }
+            // What a played person has lying in the open here is the easiest of all.
+            foreach (var h in _holdings) if (h.Place == s.Id && carried < carry) { float n = (float)Math.Min(h.Books.Stock[0] * 0.5, (carry - carried) / Callings.Feeds[0]); h.Books.Stock[0] -= n; carried += n * Callings.Feeds[0]; if (h.Beasts > 0 && carry - carried >= 30) { h.Books.Herd--; carried += 30; } }
+            clan.Food += carried; if (Season is 1 or 2) foreach (var y in Fields.Where(y => (y.Family >= 0 && Families[y.Family].Place == s.Id || y.Holder?.Place == s.Id) && y.Reaped < 1 && Own((int)y.At.X, fight.Day, 9) < 0.25)) { y.Tended = 0; y.Sown *= 0.4; burnt++; }
         }
         clan.Wary[s.Id] = Math.Min(1, clan.Wary.GetValueOrDefault(s.Id) + (won ? 0.15 : 0.7)); Alarm(s, won ? 0.6 : 0.4);
         foreach (var o in Places) if (o != s && o.Living && Map.Distance(o.Centre, s.Centre) < 7000) Alarm(o, 0.12);

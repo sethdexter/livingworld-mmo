@@ -9,7 +9,7 @@ public enum Chore : byte { Plough, Harvest, Firewood, Nurse, Craft }
 /// </summary>
 public sealed partial class Realm
 {
-    readonly record struct Need(Family F, Chore What, double Worth, Croft? Strip, Soul? Sick, Job Trade = Job.None);
+    readonly record struct Need(Family F, Chore What, double Worth, Croft? Strip, Soul? Sick, Job Trade = Job.None, Holding? By = null);
     public int Hired => HiredFor.Sum();
     /// <summary>Days of hired work so far, by kind.</summary>
     public readonly int[] HiredFor = new int[5];
@@ -21,19 +21,20 @@ public sealed partial class Realm
         {
             if (!s.Living) continue; List<Need>? needs = null;
             foreach (int id in s.Families) if (Families[id] is { Gone: false } f && f.Coins > s.Market.Plain * Eats(f) * 5) Wants(f, s, needs ??= new());
+            foreach (var h in _holdings) if (h.Place == s.Id) Wants(h, needs ??= new());
             foreach (int id in s.Families) foreach (int k in Families[id].Members) { var p = Souls[k]; if (p.Hire > 0) p.Hire *= 0.98; if (p.Asked > 0) p.Asked *= 0.98f; }
             if (needs is not { Count: > 0 }) continue;
-            var own = new Dictionary<int, double>(); foreach (var n in needs) if (n.Strip != null) own[n.F.Id] = n.Worth;
+            var own = new Dictionary<int, double>(); foreach (var n in needs) if (n.Strip != null && n.By == null) own[n.F.Id] = n.Worth;
             // Nobody leaves their own corn standing for somebody else's unless it pays better.
             var idle = Able(s).Where(p => p.Calling != Job.Guard && !_booths.Exists(b => b.Clerk == p.Id)).Select(p => (P: p, Ask: Math.Max(Asks(p), own.GetValueOrDefault(p.Family)))).OrderBy(x => x.Ask).ToList();
             foreach (var need in needs.OrderByDescending(n => n.Worth))
             {
                 int i = -1; double best = double.MaxValue;
-                for (int k = 0; k < idle.Count; k++) if (idle[k].P is var who && who.Family != need.F.Id && idle[k].Ask / Trusted(who, need) is var dear && dear < best) { best = dear; i = k; }
+                for (int k = 0; k < idle.Count; k++) if (idle[k].P is var who && who.Family != need.F.Id && (need.By == null || !Shuns(Families[who.Family], need.By.Keeper)) && idle[k].Ask / Trusted(who, need) is var dear && dear < best) { best = dear; i = k; }
                 if (i < 0) continue; var (p, ask) = idle[i];
                 // They meet somewhere between what the one wants and what it is worth to the other.
                 long pay = (long)Math.Ceiling(ask + 0.25 * Math.Max(0, need.Worth - ask)); if (need.Worth < ask || need.F.Coins < pay) continue;
-                if (!Serve(p, need, s)) continue; idle.RemoveAt(i); HiredFor[(int)need.What]++;
+                if (!Serve(p, need, s)) continue; idle.RemoveAt(i); HiredFor[(int)need.What]++; if (need.By != null) { need.By.Came++; Know(need.By.Keeper, p.Family); }
                 var home = Families[p.Family]; need.F.Coins -= pay; home.Coins += pay; home.Took += pay; p.Hire += 0.02 * pay; p.Asked += 0.02f; p.For = p.LastFor = need.F.Id; p.Taken = Day; if (p.Asked < 0.05f || p.Known == need.What && p.Asked < 0.1f) (p.Known, p.KnownTrade) = (need.What, need.Trade);
             }
         }
@@ -85,7 +86,7 @@ public sealed partial class Realm
                 foreach (var x in f.Fields)
                 {
                     if (left < 0.05) break; double part, pace;
-                    if (need.What == Chore.Plough) { if (x.Tired || x.Sown >= 1) continue; if (x.Rough > 0 && (left = Grub(x, left, f)) <= 0.05) { last = x; break; } pace = Shared(x) * Tired(Map.Distance(x.At, s.Centre), 1) / (Croft.SowDays * x.Size); part = Seeds(f, x, Math.Min(1 - x.Sown, left * pace)); if (part < 1e-4) continue; x.Sown = Math.Min(1, x.Sown + part + 1e-9); }
+                    if (need.What == Chore.Plough) { if (x.Tired || x.Sown >= 1) continue; if (x.Rough > 0 && (left = Grub(x, left, f)) <= 0.05) { last = x; break; } if (need.By != null && Season != 0) { if (left < Hand(p, home, Job.Farmer, false)) last = x; continue; } pace = (need.By == null ? Shared(x) : PloughPace(Strong(home) + TeamOf(need.By))) * Tired(Map.Distance(x.At, s.Centre), 1) / (Croft.SowDays * x.Size); part = Seeds(f, x, Math.Min(1 - x.Sown, left * pace)); if (part < 1e-4) continue; x.Sown = Math.Min(1, x.Sown + part + 1e-9); }
                     else { if (x.Sown <= 0 || x.Reaped >= 1) continue; pace = Tired(Map.Distance(x.At, s.Centre), 1.5) / (Croft.ReapDays * x.Size); part = Math.Min(1 - x.Reaped, left * pace); double grain = part * YieldOf(x); x.Reaped = Math.Min(1, x.Reaped + part + 1e-9); f.Stock[(int)Ware.Grain] += (float)grain; s.Market.MadeToday[(int)Ware.Grain] += grain; }
                     left -= part / pace; last = x;
                 }

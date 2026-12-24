@@ -3,11 +3,11 @@ namespace LivingWorld.Sim;
 public sealed partial class Settler
 {
     readonly int[] _goods = new int[Callings.Wares];
-    int GoodsWeight { get { double sum = 0; for (int w = 0; w < _goods.Length; w++) sum += _goods[w] * Callings.Weighs[w]; return (int)Math.Ceiling(sum); } }
+    int GoodsWeight { get { double sum = 0; for (int w = 0; w < _goods.Length; w++) if (w != (int)Ware.Beast) sum += _goods[w] * Callings.Weighs[w]; return (int)Math.Ceiling(sum); } }
     static Stuff? StuffOf(Ware w) => w switch { Ware.Log => Stuff.Log, Ware.Plank => Stuff.Plank, Ware.Stone => Stuff.Stone, Ware.Ore => Stuff.Ore, Ware.Grain => Stuff.Grain, Ware.Bread => Stuff.Bread, Ware.Tool => Stuff.Tool, Ware.Cloth => Stuff.Cloth, _ => null };
     /// <summary>How many of a ware they carry. What can be gathered or built with is the same thing as in <see cref="Carries"/>.</summary>
     public int Has(Ware w) => StuffOf(w) is { } s ? Has(s) : _goods[(int)w];
-    public int RoomFor(Ware w) => Callings.Service(w) ? 0 : StuffOf(w) is { } s ? RoomFor(s) : Math.Max(0, (int)((Labour.CarryLimit - Weight) / Math.Max(0.1, Callings.Weighs[(int)w])));
+    public int RoomFor(Ware w) => Callings.Service(w) ? 0 : w == Ware.Beast ? Math.Max(0, OnTheRope - _goods[(int)w]) : StuffOf(w) is { } s ? RoomFor(s) : Math.Max(0, (int)((Limit - Weight) / Math.Max(0.1, Callings.Weighs[(int)w])));
     /// <summary>Puts as many in the pack as it will hold. Returns how many went in.</summary>
     public int Take(Ware w, int count) { if (StuffOf(w) is { } s) return Take(s, count); int n = Math.Clamp(count, 0, RoomFor(w)); if (n > 0) { _goods[(int)w] += n; Version++; } return n; }
     /// <summary>False, and nothing is taken, if there are not that many.</summary>
@@ -64,7 +64,7 @@ public sealed partial class Realm
 {
     readonly List<Settler> _settlers = new(); readonly List<Undertaking> _tasks = new(); readonly List<Booth> _booths = new(); readonly List<Wrong> _wrongs = new();
     public IReadOnlyList<Settler> Settlers => _settlers; public IReadOnlyList<Undertaking> Tasks => _tasks; public IReadOnlyList<Booth> Booths => _booths; public IReadOnlyList<Wrong> Wrongs => _wrongs;
-    long PlayersCoins => _settlers.Sum(s => s.Coins) + _tasks.Sum(t => t.Held) + _booths.Sum(b => b.Books.Coins);
+    long PlayersCoins => _settlers.Sum(s => s.Coins) + _tasks.Sum(t => t.Held) + _booths.Sum(b => b.Books.Coins) + _holdings.Sum(h => h.Purse);
 
     /// <summary>A settler comes into the land with whatever coin they bring.</summary>
     public Settler Settle(long coins = 0) { var who = new Settler(); who.Pay(Math.Max(0, coins)); CoinsBrought += Math.Max(0, coins); _settlers.Add(who); return who; }
@@ -286,6 +286,7 @@ public sealed partial class Realm
     {
         if (_settlers.Count == 0) return;
         foreach (var who in _settlers) { Sup(who); GoesOff(who); Sleep(who); }
+        HoldingsDay();
         foreach (var b in _booths)
         {
             if (!b.Stands) continue; for (int w = 0; w <= (int)Ware.Cheese; w++) b.Books.Stock[w] *= (float)Callings.Lasts[w];

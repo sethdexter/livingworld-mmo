@@ -9,6 +9,9 @@ public sealed class Croft
     public const double SowDays = 5.8, ReapDays = 6, Yields = 285;
     /// <summary>Who works it, or -1 when nobody does.</summary>
     public int Family = -1;
+    /// <summary>The played person's land it belongs to, if it does. Then no family has it.</summary>
+    public Holding? Holder { get; internal set; }
+    public bool Free => Family < 0 && Holder == null;
     public Common In = null!; internal int K;
     public double Soil, Sown, Tended, Reaped;
     /// <summary>How much strength is left in the ground. Corn takes it out, and a year of grass and grazing puts it back.</summary>
@@ -171,7 +174,7 @@ public sealed partial class Realm
         {
             // What it is worth not to plough alone, and to have one's strips where one is anyway.
             double team = 260 * Math.Min(1, Pulls(x, f) / FullTeam) + (x.Strips.Exists(q => q.Family == f.Id) ? 60 : 0) + 90 * _rng.Unit();
-            foreach (var q in x.Strips) if (q.Family < 0) { Think(Worth(q.At) + team + 200 * (q.Heart - 0.6) + 150, () => q); }
+            foreach (var q in x.Strips) if (q.Free) { Think(Worth(q.At) + team + 200 * (q.Heart - 0.6) + 150, () => q); }
             if (x.Strips.Count >= x.Most) continue;
             foreach (bool high in new[] { false, true }) if (!(high ? x.ShutHigh : x.ShutLow)) { var (a, b) = high ? x.Lines[^1] : x.Lines[0]; Think(Worth(x.On((a + b) / 2, (high ? x.Low + x.Lines.Count - 0.5 : x.Low - 0.5) * x.Broad)) + team, () => Append(x, high)); }
         }
@@ -218,16 +221,16 @@ public sealed partial class Realm
         double x = H(40, 0) - H(-40, 0), y = H(0, 40) - H(0, -40); return x * x + y * y < 1e-6 ? orElse : Math.Atan2(y, x) + Math.PI / 2;
     }
     /// <summary>A family lets a strip go. It lies there for whoever wants it.</summary>
-    void GiveUp(Croft x) { if (x.Family >= 0) Families[x.Family].Fields.Remove(x); x.Family = -1; x.Sown = x.Reaped = x.Tended = 0; x.Idle = 0; }
+    void GiveUp(Croft x) { if (x.Family >= 0) Families[x.Family].Fields.Remove(x); x.Holder?.Books.Fields.Remove(x); x.Holder = null; x.Family = -1; x.Sown = x.Reaped = x.Tended = 0; x.Idle = 0; }
     /// <summary>In spring it shows what has been left. Strips nobody has worked for years at the side of a field go back to grass.</summary>
     void Neglect()
     {
-        foreach (var x in Fields) if (x.Sown <= 0) { x.Idle++; if (x.Family >= 0 && x.Idle >= 2) GiveUp(x); } else x.Idle = 0;
+        foreach (var x in Fields) if (x.Sown <= 0) { x.Idle++; if (!x.Free && x.Idle >= 2) GiveUp(x); } else x.Idle = 0;
         foreach (var x in Commons.ToList())
         {
             bool any = false;
-            while (x.Strips.Count > 0 && x.Strips[^1] is { Family: < 0, Idle: >= 3 } last) { Fields.Remove(last); x.Strips.RemoveAt(x.Strips.Count - 1); x.Lines.RemoveAt(x.Lines.Count - 1); any = true; }
-            while (x.Strips.Count > 0 && x.Strips[0] is { Family: < 0, Idle: >= 3 } first) { Fields.Remove(first); x.Strips.RemoveAt(0); x.Lines.RemoveAt(0); x.Low++; any = true; }
+            while (x.Strips.Count > 0 && x.Strips[^1] is { Free: true, Idle: >= 3 } last) { Fields.Remove(last); x.Strips.RemoveAt(x.Strips.Count - 1); x.Lines.RemoveAt(x.Lines.Count - 1); any = true; }
+            while (x.Strips.Count > 0 && x.Strips[0] is { Free: true, Idle: >= 3 } first) { Fields.Remove(first); x.Strips.RemoveAt(0); x.Lines.RemoveAt(0); x.Low++; any = true; }
             x.ShutLow = x.ShutHigh = false; if (x.Strips.Count == 0) Commons.Remove(x); else if (any) x.Measure();
         }
     }
@@ -254,7 +257,7 @@ public sealed partial class Realm
             foreach (var c in parts) { foreach (var q in c.Strips) q.In = c; c.Measure(); Commons.Add(c); }
             foreach (var (q, size) in had)
             {
-                bool left = parts.Contains(q.In); double lost = left ? size - q.Size : size; if (q.Family >= 0 && lost > 0.001) { long pay = Math.Min(s.Treasury, (long)(600 * lost * s.Market.Level)); s.Treasury -= pay; Families[q.Family].Coins += pay; }
+                bool left = parts.Contains(q.In); double lost = left ? size - q.Size : size; if (!q.Free && lost > 0.001) { long pay = Math.Min(s.Treasury, (long)(600 * lost * s.Market.Level)); s.Treasury -= pay; if (q.Holder != null) q.Holder.Keeper.Pay(pay); else Families[q.Family].Coins += pay; }
                 if (!left) { GiveUp(q); Fields.Remove(q); }
             }
         }
