@@ -23,7 +23,7 @@ public static class Protocol
     /// <summary>The fastest anybody goes on foot, in metres a second, as the game has it.</summary>
     public const double Fastest = 7.5;
     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
-    const int Version = 6;
+    const int Version = 7;
 
     /// <summary>
     /// The parts of an hour that everybody is sent, wherever they are. What is left out on purpose: the people (each player gets

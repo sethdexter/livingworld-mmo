@@ -40,8 +40,8 @@ public sealed class Visit : IDisposable
     public IReadOnlyDictionary<(int Yard, int X, int Z), (bool May, Lot Lot)> Built => _built; public int BuiltVersion { get; private set; } readonly Dictionary<(int Yard, int X, int Z), (bool May, Lot Lot)> _built = new();
     /// <summary>The number of our own yard.</summary>
     public int Who { get; private set; } = -1;
-    /// <summary>The land's answer to whether a spot may be built on: where, and why not, or nothing.</summary>
-    public event Action<float, float, string>? Site;
+    /// <summary>The land's answer to whether a spot may be built on: where, why not, or nothing, and what the village wants for the square by the day.</summary>
+    public event Action<float, float, string, float>? Site;
 
     /// <summary>Asks for a piece to be put up in a yard, aimed at a spot (metres east and south) as the builder's hand points.</summary>
     public void PutUp(int yard, string piece, float x, float z, int floor, int turns) => Ask(Hand.Put, yard, Array.IndexOf(Yards.Names, piece), x, z, floor, turns);
@@ -160,7 +160,7 @@ public sealed class Visit : IDisposable
             case Tells.Built:
                 using (var lots = new BinaryReader(Protocol.Open(from.GetRemainingBytesMemory()))) for (int i = lots.ReadInt32(); i > 0; i--) { var (yard, may, lot) = Yards.Read(lots); if (lot.Pieces.Count == 0) _built.Remove((yard, lot.X, lot.Z)); else _built[(yard, lot.X, lot.Z)] = (may, lot); }
                 BuiltVersion++; return;
-            case Tells.Site: Site?.Invoke(from.GetFloat(), from.GetFloat(), from.GetString()); return;
+            case Tells.Site: Site?.Invoke(from.GetFloat(), from.GetFloat(), from.GetString(), from.GetFloat()); return;
             case Tells.Word: Told?.Invoke(from.GetString()); return;
             case Tells.Heard: int who = from.GetInt(); Said?.Invoke(who, from.GetString(Protocol.SayAtMost * 2)); return;
         }

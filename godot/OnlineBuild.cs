@@ -12,7 +12,7 @@ public partial class OnlineMain
 {
     Built _built = null!; BuildPanel _buildPanel = null!; bool _building; int _builtSeen = -1, _yard = -1; string _buildSaid = "";
     /// <summary>What the land has said of the spots pointed at, for the yard in hand, and when it was asked.</summary>
-    readonly Dictionary<(int X, int Z), (string? Why, double At)> _sites = new(); (int X, int Z)? _toAsk; double _askedLast;
+    readonly Dictionary<(int X, int Z), (string? Why, double At, float Rent)> _sites = new(); (int X, int Z)? _toAsk; double _askedLast;
     /// <summary>How near a friend's house somebody has to stand for their hand to be on it and not on a house of their own.</summary>
     const float ByAHouse = 12;
 
@@ -25,7 +25,7 @@ public partial class OnlineMain
         };
         _hud.AddChild(_buildPanel = new BuildPanel { Theme = _hud.Look, Visible = false }); _buildPanel.Chosen += piece => { _built.Part = _built.Parts.Find(p => p.Piece == piece) ?? _built.Part; _built.Turns = 0; }; _buildPanel.Fill(_built.Parts);
     }
-    void Answered(float x, float z, string why) { _sites[((int)Math.Floor(x), (int)Math.Floor(z))] = (why == "" ? null : why, _time); _built?.AskAgain(); }
+    void Answered(float x, float z, string why, float rent) { _sites[((int)Math.Floor(x), (int)Math.Floor(z))] = (why == "" ? null : why, _time, rent); _built?.AskAgain(); }
 
     /// <summary>Call every frame, after the walker has moved.</summary>
     void Building(float delta)
@@ -43,7 +43,7 @@ public partial class OnlineMain
             if (_toAsk is { } cell && _time >= _askedLast + 0.15) { _askedLast = _time; _toAsk = null; _visit.AskSite(_yard, cell.X + 0.5f, cell.Z + 0.5f); }
             var part = _built.Part; var s = _visit.Stands;
             string takes = part == null ? "" : part.Planks + part.Blocks == 0 ? $"{part.Label} takes nothing." : $"{part.Label} takes {(part.Planks > 0 ? $"{part.Planks} planks" : "")}{(part.Planks > 0 && part.Blocks > 0 ? " and " : "")}{(part.Blocks > 0 ? $"{part.Blocks} blocks" : "")}.";
-            string said = $"{takes} You carry {s.Planks} planks and {s.Blocks} dressed blocks.\n{(_yard == _visit.Who ? "" : "This goes on your friend's house. ")}Floor {_built.Floor}. {_built.Problem ?? ""}"; if (said != _buildSaid) _buildPanel.Say(_buildSaid = said);
+            string said = $"{takes} You carry {s.Planks} planks and {s.Blocks} dressed blocks.\n{(_yard == _visit.Who ? "" : "This goes on your friend's house. ")}Floor {_built.Floor}. {_built.Problem ?? ""}{(_built.Problem == null && _built.Floor == 0 && _built.Aimed is { } aim && _sites.TryGetValue(((int)Math.Floor(aim.X), (int)Math.Floor(aim.Z)), out var site) && site.Rent >= 0.05f ? $"The village wants {site.Rent:0.0} a day for this square." : "")}"; if (said != _buildSaid) _buildPanel.Say(_buildSaid = said);
         }
         _built.Look(_me.Feet, delta);
     }

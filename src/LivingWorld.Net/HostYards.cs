@@ -31,7 +31,7 @@ public sealed partial class Host
         {
             // Whoever is not let build there has the ground looked at for a yard of their own.
             var yard = _yards.Find(w.Yard) is { } y && y.Lets(g.Who) ? y : _yards.Of(g.Who);
-            if (w.Hand == Hand.May) { string why = Realm.WhyNotBuild(Realm.Settlers[yard.Keeper], new(w.X, -w.Z)) ?? ""; var to = new NetDataWriter(); to.Put((byte)Tells.Site); to.Put(w.X); to.Put(w.Z); to.Put(why); Send(g, to); continue; }
+            if (w.Hand == Hand.May) { string why = Realm.WhyNotBuild(Realm.Settlers[yard.Keeper], new(w.X, -w.Z)) ?? ""; var to = new NetDataWriter(); to.Put((byte)Tells.Site); to.Put(w.X); to.Put(w.Z); to.Put(why); to.Put((float)Realm.GroundRent(new(w.X, -w.Z))); Send(g, to); continue; }
             if (g.Brawl.Rooted(_time)) continue;
             string? said = w.Hand switch { Hand.Put => PutUp(g, yard, w), Hand.Take => TakeDown(g, yard, w), _ => TakeBack(g) }; if (said != null) g.Deals.Say(said);
         }
@@ -54,7 +54,7 @@ public sealed partial class Host
     string? TakeDown(Guest g, Yard yard, Wish w)
     {
         if (yard.Lots.Near(w.X, w.Z, w.Floor) is not { } found) return null; if (Map.Distance(new(found.Lot.X + found.Piece.X, -(found.Lot.Z + found.Piece.Z)), g.At) > Yards.Reach + Yards.Slack) return "Too far away. Walk closer.";
-        return Remove(g, yard, found.Lot, found.Piece) ? null : "You did not put that up. Whoever it belongs to can take it down.";
+        if (Held(yard, found.Lot, found.Piece)) return Holds; return Remove(g, yard, found.Lot, found.Piece) ? null : "You did not put that up. Whoever it belongs to can take it down.";
     }
     /// <summary>Takes down what this player put up last and still stands.</summary>
     string? TakeBack(Guest g)
@@ -62,10 +62,13 @@ public sealed partial class Host
         while (g.Built.Count > 0)
         {
             var (yard, lot, piece) = g.Built[^1]; if (!lot.Pieces.Contains(piece) || !yard.Lets(g.Who)) { g.Built.RemoveAt(g.Built.Count - 1); continue; }
-            if (Map.Distance(new(lot.X + piece.X, -(lot.Z + piece.Z)), g.At) > Yards.Reach + Yards.Slack) return "What you put up last is too far away. Walk closer."; g.Built.RemoveAt(g.Built.Count - 1); Remove(g, yard, lot, piece); return null;
+            if (Map.Distance(new(lot.X + piece.X, -(lot.Z + piece.Z)), g.At) > Yards.Reach + Yards.Slack) return "What you put up last is too far away. Walk closer."; if (Held(yard, lot, piece)) return Holds; g.Built.RemoveAt(g.Built.Count - 1); Remove(g, yard, lot, piece); return null;
         }
         return "Nothing of yours is left to take back.";
     }
+    const string Holds = "The village holds this until the rent for the ground is paid.";
+    /// <summary>With too much rent owed, nothing that stands on the village's ground comes down, on any floor of it.</summary>
+    bool Held(Yard yard, Lot lot, in Laid piece) => Realm.GroundHeld(Realm.Settlers[yard.Keeper], new(lot.X + piece.X, -(lot.Z + piece.Z)));
     bool Remove(Guest g, Yard yard, Lot lot, Laid piece)
     {
         var key = (lot.X, lot.Z, piece); if (g.Who != yard.Keeper && yard.By.GetValueOrDefault(key, -1) != g.Who || !yard.Lots.Take(lot, piece)) return false;

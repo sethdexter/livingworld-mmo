@@ -25,7 +25,7 @@ public class SharedBuilding
         a.PutUp(a.Who, "floor_plank", x + 41, z + 1, 0, 0); a.PutUp(a.Who, "wall_stone", x + 1, z + 2, 0, 0); Until(host, both, () => false, 0.5); Assert.True(Pieces(a, 2));        // out of reach; no blocks
         // A stranger cannot build against it or pull it down, not even by saying that the yard is theirs.
         foreach (int yard in new[] { a.Who, b.Who }) { b.PutUp(yard, "floor_plank", x + 3, z + 1, 0, 0); b.TakeDown(yard, x + 1, z, 0); } b.TakeBack(); Assert.True(Until(host, both, () => told.Any(t => t.Contains("Somebody else has built there")))); Assert.True(Pieces(b, 2));
-        string? why = null; b.Site += (_, _, w) => why = w; b.AskSite(b.Who, x + 3, z + 1); Assert.True(Until(host, both, () => why != null)); Assert.Equal("Somebody else has built there.", why);
+        string? why = null; b.Site += (_, _, w, _) => why = w; b.AskSite(b.Who, x + 3, z + 1); Assert.True(Until(host, both, () => why != null)); Assert.Equal("Somebody else has built there.", why);
         a.TakeDown(a.Who, x + 1, z, 0); Assert.True(Until(host, both, () => Pieces(a, 1) && Pieces(b, 1))); Assert.Equal(had - 3, ann.Has(Stuff.Plank)); a.TakeBack(); Assert.True(Until(host, both, () => a.Built.Count == 0 && b.Built.Count == 0)); Assert.Equal(had, ann.Has(Stuff.Plank)); Assert.Null(host.Realm.BuiltBy(new(x + 1, -(z + 1))));
     }
 
@@ -72,4 +72,16 @@ public class SharedBuilding
         }
         finally { Directory.Delete(dir, true); }
     }
+
+    [Fact]
+    public void WhatStandsOnGroundNotPaidForStaysUp()
+    {
+        var (host, a, b, both, ann, bob, x, z) = Site(); using var h = host; using var p = a; using var q = b; var s = host.Realm.Places.OrderBy(k => Map.Distance(k.Centre, a.At)).First(); Point? spot = null;
+        for (int i = 0; i < 4000 && spot == null; i++) { var c = new Point(Math.Round((s.Centre.X + (9 + i * 0.02) * Math.Cos(i * 2.4)) / 2) * 2 + 1, Math.Round((s.Centre.Y + (9 + i * 0.02) * Math.Sin(i * 2.4)) / 2) * 2 + 1); if (host.Realm.GroundRent(c) > 0 && host.Realm.WhyNotBuild(ann, c) == null) spot = c; } Assert.True(spot != null, "no ground that costs anything"); var at = spot!.Value;
+        float rent = 0; a.Site += (_, _, _, r) => rent = r; Place(host, a, new(at.X, at.Y + 3)); a.AskSite(a.Who, (float)at.X, (float)-at.Y); Assert.True(Until(host, both, () => rent > 0));
+        a.PutUp(a.Who, "floor_plank", (float)at.X, (float)-at.Y, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 1))); var stead = host.Realm.SteadOf(ann)!; var told = new List<string>(); a.Told += told.Add;
+        typeof(Settler).GetProperty("Coins")!.SetValue(ann, 0L); lock (Lock(host)) for (int d = 0; d < 60 && !host.Realm.GroundHeld(ann, at); d++) { typeof(Settler).GetProperty("Coins")!.SetValue(ann, 0L); host.Realm.StepDay(); } Assert.True(host.Realm.GroundHeld(ann, at), $"not held: rent {stead.Rent}, owes {stead.Owes}");
+        a.TakeDown(a.Who, (float)at.X, (float)-at.Y, 0); a.TakeBack(); Assert.True(Until(host, both, () => told.Any(t => t.Contains("holds this")))); Assert.True(Pieces(a, 1)); Assert.NotNull(host.Realm.BuiltBy(at));
+    }
+    static object Lock(Host host) => typeof(Host).GetField("_gate", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!;
 }
