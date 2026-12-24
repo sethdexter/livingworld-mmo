@@ -135,6 +135,7 @@ public partial class Hud : CanvasLayer
         note.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         note.CustomMinimumSize = new Vector2(400, 0);
         stall.AddChild(note);
+        stall.AddChild(Make("own:goods", "Grain, bread, tools and cloth", false));
         stall.AddChild(Make("trade:close", "Leave the stall", false));
         _trade = Panel(stall);
         root.AddChild(_trade);
@@ -155,6 +156,8 @@ public partial class Hud : CanvasLayer
         _prompt.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterBottom, Control.LayoutPresetMode.Minsize, 64);
         _prompt.GrowHorizontal = Control.GrowDirection.Both;
         _prompt.GrowVertical = Control.GrowDirection.Begin;
+
+        AddTown(root);
 
         _help = new Label { Text = HelpAbove, HorizontalAlignment = HorizontalAlignment.Right };
         _help.AddThemeColorOverride("font_color", Faint);
@@ -265,7 +268,7 @@ public partial class Hud : CanvasLayer
 
     const string HelpBuilding = "click puts the piece up  ·  right click takes one down  ·  R turns it  ·  PgUp and PgDn change the floor  ·  Ctrl+Z takes back the last piece  ·  WASD walks  ·  B stops building";
     const string HelpAbove = "WASD or arrows move  ·  wheel zooms  ·  Q and E turn  ·  T tactical view  ·  click a person to follow them  ·  Space pauses  ·  1 to 4 set the pace  ·  Tab step down where you are looking  ·  F11 full screen";
-    const string HelpOnFoot = "WASD or arrows walk  ·  Shift runs  ·  click the ground to walk there  ·  wheel zooms  ·  Q and E turn  ·  F work or trade  ·  B build  ·  G take up arms  ·  click a person to see who they are  ·  Tab back to the view from above";
+    const string HelpOnFoot = "WASD or arrows walk  ·  Shift runs  ·  click the ground to walk there  ·  wheel zooms  ·  Q and E turn  ·  F work or trade  ·  J jobs, trade and gear  ·  B build  ·  G take up arms  ·  click a person to see who they are  ·  Tab back to the view from above";
     const string HelpArmed = "click or V strikes toward the pointer  ·  you stand still while a blow is on its way  ·  hold right mouse or Ctrl to raise a shield  ·  step back out of a club's reach  ·  G changes what is in hand  ·  WASD walks  ·  Shift runs";
 
     /// <summary>What the player has in hand to fight with. It is told in the pack panel, and changes the help.</summary>

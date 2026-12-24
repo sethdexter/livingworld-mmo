@@ -220,6 +220,7 @@ public sealed class Lots
         new("mason_bench", "Mason's bench", "Work", Fit.Loose, Role.Thing, Planks: 3, Blocks: 2),
         new("anvil", "Anvil", "Work", Fit.Loose, Role.Thing, Planks: 1, Blocks: 4),
         new("forge", "Forge", "Work", Fit.Loose, Role.Thing, Blocks: 8),
+        new("bread_oven", "Bread oven", "Work", Fit.Loose, Role.Thing, Blocks: 8),
         new("loom", "Loom", "Work", Fit.Loose, Role.Thing, Planks: 6),
         new("herb_rack", "Herb rack", "Work", Fit.Loose, Role.Thing, Planks: 3),
         new("market_scales", "Scales", "Work", Fit.Loose, Role.Thing, Planks: 2, Blocks: 1),

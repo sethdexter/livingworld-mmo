@@ -33,7 +33,7 @@ public partial class Main
     bool _landing;
 
     /// <summary>What the F key would do where the player stands.</summary>
-    enum Use { Nothing, Fell, Quarry, Saw, Dress, Trade }
+    enum Use { Nothing, Fell, Quarry, Saw, Dress, Trade, Town }
     Use _use;
     Gather.Standing? _useOn;
     Vector3 _useAt;
@@ -58,6 +58,8 @@ public partial class Main
         public bool FreeBuilding { get; set; }
         /// <summary>Out of a hundred. A file from before wounds were kept has none, and its settler is whole.</summary>
         public int Health { get; set; } = 100;
+        public CareerRecord? Career { get; set; }
+        public GearRecord? Gear { get; set; }
     }
 
     /// <summary>
@@ -80,6 +82,8 @@ public partial class Main
             for (int i = 0; i < Labour.Callings && i < (kept.Practice?.Length ?? 0); i++) _settler.Learn((Calling)i, kept.Practice![i]);
             _free = kept.FreeBuilding;
             _settler.Restore(kept.Health);
+            _settler.Career.Restore(kept.Career, _maker.World.Day);
+            _settler.Restore(kept.Gear);
         }
         else
         {
@@ -103,6 +107,8 @@ public partial class Main
             ("cart", -5f, 5f, 3), ("lantern_post", 5.5f, -5f, 0), ("crate", 2f, -5f, 0), ("barrel", 5f, 4.5f, 0),
             ("block_stack", 0.5f, 4.5f, 0), ("block_stack", 0.5f, 0.5f, 1), ("ore_lump", 2.5f, 5.5f, 0),
         }) _built.PutCommon(piece, stone.X + x, stone.Z + z, turns);
+
+        SettleTown();
 
         // The chapel's graveyard, on the side its tower is: three rows of stones and crosses that look the way the chapel does.
         if (TownPlan.Landmarks.FirstOrDefault(m => m.Plan == "chapel") is { Plan: not null } chapel)
@@ -130,7 +136,7 @@ public partial class Main
         if (!_keeps || (_settler.Version == _packKept && _free == _freeKept)) return;
         int version = _settler.Version; bool free = _free;
         // Someone struck down comes round with a wound: if the game is closed while they lie there, that is how they are found next time.
-        string words = JsonSerializer.Serialize(new Kept { Coins = _settler.Coins, Carries = _settler.Carries.ToArray(), Practice = _settler.Practice.ToArray(), FreeBuilding = free, Health = _settler.Health > 0 ? _settler.Health : Combat.WakesWith });
+        string words = JsonSerializer.Serialize(new Kept { Coins = _settler.Coins, Carries = _settler.Carries.ToArray(), Practice = _settler.Practice.ToArray(), FreeBuilding = free, Health = _settler.Health > 0 ? _settler.Health : Combat.WakesWith, Career = _settler.Career.Record(_frame.Day), Gear = _settler.RecordGear() });
         // Only a file that was written whole counts as kept: a failed write is tried again, and the old file stays as it was.
         if (Built.WriteWhole(SettlerIn, words)) { _packKept = version; _freeKept = free; }
         else if (!_saveFailed) { _saveFailed = true; GD.PrintErr("What the player carries could not be saved."); }
@@ -162,6 +168,7 @@ public partial class Main
                 if (away || (_swingLeft -= delta) <= 0) PutAway();
                 else _player.Work(swing.Clip, Shown(swing.Turns));
             }
+            Towning(delta, feet, away);
             LookAbout(feet);
         }
         if (_settler.Version != _packShown)
@@ -181,10 +188,12 @@ public partial class Main
     {
         _use = Use.Nothing; _useOn = null;
         if (_toil != Toil.None) { _hud.SetPrompt(Doing()); return; }
-        if (_building || _stall >= 0 || !_player.OnGround) { _hud.SetPrompt(null); return; }
+        if (_task != null) { _hud.SetPrompt($"{_task.Doing}  ·  walk away to stop"); return; }
+        if (_building || _stall >= 0 || _page != "" || !_player.OnGround) { _hud.SetPrompt(null); return; }
         string? prompt = null;
         int stall = StallNear(feet, StallReach);
         if (stall >= 0) { _use = Use.Trade; _useStall = stall; prompt = "F  trade at this stall"; }
+        else if (TownHere(feet) is { } here) { _use = Use.Town; prompt = here; }
         else if (_built.Station(feet, BenchReach, "sawhorse", "workbench") is { } saw)
         {
             _use = Use.Saw; _useAt = saw;
@@ -219,10 +228,13 @@ public partial class Main
         if (!_walking || _building || _down >= 0) return;
         if (_stall >= 0) { CloseTrade(); return; }
         if (_toil != Toil.None) { StopWork(null); return; }
+        if (_task != null) { StopTask(); return; }
+        if (_page != "") { ClosePage(); return; }
         LookAbout(_player.Feet);        // where the player stands at this moment, not where they stood a frame ago
         switch (_use)
         {
             case Use.Trade: OpenTrade(_useStall); break;
+            case Use.Town: UseTown(); break;
             case Use.Fell:
                 if (_settler.RoomFor(Stuff.Log) < 1) _hud.Flash("Your pack is full."); else Begin(Toil.Fell);
                 break;
@@ -277,7 +289,7 @@ public partial class Main
     {
         var calling = _toil is Toil.Fell or Toil.Quarry ? Calling.Resources : Calling.Infrastructure;
         float seconds = _toil switch { Toil.Saw => Labour.SawSeconds, Toil.Dress => Labour.DressSeconds, _ => Labour.StrokeSeconds };
-        float rate = Labour.Quicker(_settler.Level(calling)) / seconds;
+        float rate = Labour.Quicker(_settler.Level(calling)) * (_toil == Toil.Saw ? 1 : _settler.Keenness(ToolOf(_toil))) / seconds;
         // A frame that took very long counts as a short one, so that a hitch cannot swallow a blow or two.
         _stroke += Mathf.Min(delta, 0.25f) * rate;
         // One swing of the axe or the pick to a stroke. A log takes two pushes and pulls of the saw, a block two turns of
@@ -306,10 +318,13 @@ public partial class Main
         if (_stroke >= 1 && _toil != Toil.None) { _stroke -= 1; _struck = false; }
     }
 
+    static Gear ToolOf(Toil toil) => toil switch { Toil.Fell => Gear.Axe, Toil.Quarry => Gear.Pick, _ => Gear.Hammer };
+
     /// <summary>The stroke lands.</summary>
     void Land()
     {
         int day = _frame.Day;
+        if (_toil != Toil.Saw && _settler.Stroke(ToolOf(_toil))) _hud.Flash($"Your {Upkeep.Names[(int)ToolOf(_toil)]} has gone dull. J shows your gear.");
         switch (_toil)
         {
             case Toil.Fell when _workedOn is { } tree:
@@ -380,6 +395,7 @@ public partial class Main
     void OpenTrade(int stall)
     {
         if (_skip != null) return;      // days are passing: the simulation holds its lock until they are done
+        ClosePage();
         _stall = stall;
         Follow(-1);
         ShowTrade();

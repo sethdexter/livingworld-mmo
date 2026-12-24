@@ -270,6 +270,7 @@ public partial class Main : Node3D
             Build(false);
             StopWork(null);
             CloseTrade();
+            StopTask(); ClosePage(); _hud.SetWay(null);
             EndFray();
             _hud.SetPrompt(null);
             _player.Goal = null;
@@ -291,7 +292,7 @@ public partial class Main : Node3D
     void Build(bool on)
     {
         if (on == _building) return;
-        if (on) { Walk(true); _player.Goal = null; StopWork(null); CloseTrade(); if (_arm != Arm.None) TakeUp(Arm.None, false); }
+        if (on) { Walk(true); _player.Goal = null; StopWork(null); CloseTrade(); StopTask(); ClosePage(); if (_arm != Arm.None) TakeUp(Arm.None, false); }
         _building = _built.Building = on;
         ShowModes();
     }
@@ -352,7 +353,7 @@ public partial class Main : Node3D
     {
         if (_broken && (what == "pause" || what == "attack" || what.StartsWith("speed"))) { _hud.Flash(Stopped); return; }
         // Struck down, there is nothing to be done until they come round.
-        if (_down >= 0 && (what is "build" or "use" or "strike" || what.StartsWith("arm") || what.StartsWith("trade") || what.StartsWith("part"))) return;
+        if (_down >= 0 && (what is "build" or "use" or "strike" || what.StartsWith("arm") || what.StartsWith("trade") || what.StartsWith("own") || what.StartsWith("part"))) return;
         switch (what)
         {
             case "pause": _paused = !_paused; break;
@@ -393,6 +394,7 @@ public partial class Main : Node3D
             default:
                 if (what.StartsWith("part:")) { _built.Part = _built.Parts.Find(p => p.Piece == what[5..]) ?? _built.Part; _built.Turns = 0; }
                 else if (what.StartsWith("trade:")) Trade(what[6..]);
+                else if (what.StartsWith("own:")) Town(what[4..]);
                 else if (what.StartsWith("arm:") && Enum.TryParse<Arm>(what[4..], out var arm)) TakeUp(arm);
                 break;
         }
@@ -453,9 +455,10 @@ public partial class Main : Node3D
                 case Key.R: Do(_building ? "turn" : "someone"); break;
                 case Key.Tab: Do("walk"); break;
                 case Key.F: Do("use"); break;
+                case Key.J: if (_walking) Do("own:panel"); break;
                 case Key.G: Do("arm"); break;
                 case Key.V: Do("strike"); break;
-                case Key.Escape: Do(_building ? "build" : "unfollow"); break;
+                case Key.Escape: Do(_building ? "build" : _page != "" ? "own:close" : "unfollow"); break;
                 case Key.Pageup: Do("floor+"); break;
                 case Key.Pagedown: Do("floor-"); break;
                 case Key.Z: if (key.CtrlPressed && _building) Do("undo"); break;
@@ -777,6 +780,8 @@ public partial class Main : Node3D
             Reclaim(_built.TakeDown(_player.Feet));
             Check(!_free && _built.Lots.Count == stood && _settler.Has(Stuff.Plank) == 0, "a piece that cost nothing gives nothing back, even with free building off again");
             Do("build");
+
+            await TownTest(Check, Wait, open);
 
             // A fight. Troll warriors are fetched to open ground at the edge of town, as if they had walked there from the camp.
             Place(new Vector3(open.X - 1, 0, open.Z + 18)); await Wait(0.3);
@@ -1175,6 +1180,14 @@ public partial class Main : Node3D
                 _built.Point(new Vector3(begun.X + 1, 8, begun.Z + 1), Vector3.Down, _player.Feet);
                 await Snap("64-a-diagonal-wall-in-hand", 0.5);
                 Build(false);
+                Walk(false);
+            }
+            if (only is null or "town-panel")
+            {
+                Jump(w => w.Hour == 11);
+                await Frames(2);
+                Walk(true);
+                await TownShots(Snap, Frames);
                 Walk(false);
             }
             if (only is null or "work")
