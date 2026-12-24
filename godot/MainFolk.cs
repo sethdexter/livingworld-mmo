@@ -405,6 +405,7 @@ public partial class RealmMain
     {
         var me = _self!; title = "You"; var pack = Enum.GetValues<Ware>().Where(w => me.Has(w) > 0).Select(w => $"{me.Has(w)} {Realm.Named(w)}").ToList(); if (me.Has(Stuff.Block) > 0) pack.Add(Labour.Count(Stuff.Block, me.Has(Stuff.Block)));
         note = $"{me.Coins:N0} coins. In your pack: {(pack.Count == 0 ? "nothing" : string.Join(", ", pack))}.";
+        StoneRows(rows);
         foreach (var t in _realm.Tasks.Where(t => t.Who == me && t.State == JobState.Open))
         {
             int n = _realm.Tasks.ToList().IndexOf(t);
@@ -482,7 +483,7 @@ public partial class RealmMain
                 case "rob": deed = _frames.Rob(me, N(2), at, Part, _frame); break;
                 case "steal": deed = _frames.Steal(me, N(2), 5, at, Part, _frame); break;
                 case "kill": deed = _frames.Kill(me, N(2), at, Part, _frame); if (deed is { Done: true }) { _dead.Add(N(2)); next = ""; } break;
-                default: say = LandDo(w[1], N, at) ?? ShopDo(w[1], N, at) ?? MusterDo(w[1], N, at) ?? GuildDo(w[1], N) ?? ""; break;
+                default: say = LandDo(w[1], N, at) ?? ShopDo(w[1], N, at) ?? MusterDo(w[1], N, at) ?? GuildDo(w[1], N) ?? StoneDo(w[1], at) ?? ""; break;
             }
         }, wait: true);
         if (arm is { } a) TakeUp(a);
@@ -552,6 +553,14 @@ public partial class RealmMain
             }
             GD.Print("folk --   nobody would go against any trolls");
         }
+        // Rough stone into blocks, by their own hand and a neighbour's, and ground that is taken.
+        async Task PlayStone()
+        {
+            var place = _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); To(place.Centre); await Frames(5); while (_self!.DayLeft(_realm.Day) < 0.9 || _frame.Hour != 11) Hour();
+            _self.Take(Ware.Stone, 8); if (_self.Has(Ware.Tool) < 1) _self.Take(Ware.Tool, 1); _realm.Bring(_self, 2000); Open("mine"); await Snap("00i-rough-stone"); int had = _self.Has(Stuff.Block); FolkDo("folk:dress"); FolkDo("folk:dress"); int own = _self.Has(Stuff.Block) - had;
+            long coins = _self.Coins; FolkDo("folk:havedressed"); int theirs = _self.Has(Stuff.Block) - had - own; Open("mine"); await Snap("00j-blocks"); ClosePage(); Check(own > 0 && theirs > 0, $"dresses {own} blocks in half a day, and a neighbour {theirs} for {coins - _self.Coins} coins");
+            string? well = _realm.WhyNotBuild(_self, place.Centre), strip = _realm.Fields.FirstOrDefault(x => x.Family >= 0) is { } x ? _realm.WhyNotBuild(_self, x.At) : "no field"; Check(well != null && strip != null, $"may not build by the well ({well}) or on a strip ({strip})");
+        }
         // What there is of guilds, and joining one where they would have the player.
         async Task PlayGuild()
         {
@@ -575,10 +584,11 @@ public partial class RealmMain
             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--muster-only" or "--guild-only")) await PlayShop();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only")) await PlayGuild();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--guild-only")) await PlayMuster();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only"))
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
             {
             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
 

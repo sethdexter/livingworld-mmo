@@ -38,10 +38,15 @@ public sealed class Streets
         _field = new Grid(side, side, Fine, Centre.X - half, Centre.Y - half); _solid = new bool[side * side];
         for (int c = 0; c < _solid.Length; c++) _solid[c] = _land.KindAt(_field.Middle(c)) is Terrain.Sea or Terrain.River;
         foreach (var pitch in _all) foreach (int c in CellsOf(pitch)) _solid[c] = true;
+        foreach (var p in _hand) if (_field.At(p) is >= 0 and var c) _solid[c] = true;
         foreach (var (a, b) in _wall) Stakes(a, b);
         Think();
     }
 
+    List<Point> _hand = new();
+    /// <summary>The squares somebody has built on by hand. People go round them, and nobody builds there.</summary>
+    public IReadOnlyList<Point> Hand => _hand;
+    internal void SetHand(List<Point> cells) { _hand = cells; Spread(_half); }
     IReadOnlyList<(Point A, Point B)> _wall = Array.Empty<(Point, Point)>();
     /// <summary>A little broader than the timber, so that no straight step slips between two cells of a slanting wall.</summary>
     void Stakes(Point a, Point b)

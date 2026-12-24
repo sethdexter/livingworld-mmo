@@ -24,6 +24,7 @@ public sealed class Rampart
         var w = new Rampart(); var corners = new List<Point>(); Point c = s.Centre;
         foreach (var p in s.Streets.Built) foreach (var (x, z) in new[] { (p.X0, p.Z0), (p.X1, p.Z0), (p.X0, p.Z1), (p.X1, p.Z1) }) corners.Add(p.On(x, z));
         for (int i = 0; i < 12; i++) { double a = i * Math.PI / 6, r = s.Streets.SquareAt(a) + 4; corners.Add(new(c.X + r * Math.Cos(a), c.Y + r * Math.Sin(a))); }
+        foreach (var p in s.Streets.Hand) if (Map.Distance(p, c) < s.Streets.Reach + 25) corners.Add(p);          // what somebody has built at the edge is taken in too
         if (corners.Count < 20) return null;
         // How far everything reaches each way, and from that the line that goes round it at a little distance.
         const int Ways = 48; var reach = new double[Ways]; for (int i = 0; i < Ways; i++) { double a = 2 * Math.PI * i / Ways; reach[i] = corners.Max(p => (p.X - c.X) * Math.Cos(a) + (p.Y - c.Y) * Math.Sin(a)) + 8; }

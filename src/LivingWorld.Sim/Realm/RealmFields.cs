@@ -85,6 +85,7 @@ public sealed partial class Realm
     bool Ploughable(Point p, Common? own, List<Common> about, List<House> homes, List<Settlement> walled)
     {
         int c = Land.At(p); if (c < 0 || Land.Kind[c] is Terrain.Sea or Terrain.River or Terrain.Brook or Terrain.Rock || Land.Soil[c] < 50 || Tread.At(p) > Path) return false;
+        if (_steads.Count > 0 && BuiltNear(p, OffBuilt)) return false;
         foreach (var q in about) if (q != own && q.Covers(p)) return false;
         foreach (var g in _gardens) if (Map.Distance(g.At, p) < 15) return false;
         // The banks of a stream are too wet for corn.

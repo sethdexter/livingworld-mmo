@@ -42,6 +42,7 @@ public sealed partial class Realm
         if (Land.At(p) is not (>= 0 and var c) || Land.Kind[c] is Terrain.Sea or Terrain.River or Terrain.Brook or Terrain.Rock || Land.Soil[c] < 50 || Land.Trees[c] > 60 || Tread.At(p) > Path) return false;
         if (s.Wall is { } wall) foreach (var run in wall.Runs) if (Off(p, run.A, run.B) < 9) return false;
         foreach (var g in _gardens) if (g != own && Map.Distance(g.At, p) < Garden.Apart) return false;
+        if (_steads.Count > 0 && BuiltNear(p, OffBuilt)) return false;
         return s.Streets.Open(p) && !s.Streets.OnPlot(p, 9) && Map.Distance(p, s.Centre) > s.Streets.SquareAt(Math.Atan2(p.Y - s.Centre.Y, p.X - s.Centre.X)) + 12 && !OnField(p, 12) && !Works.Any(w => w.Plan is not ("wall" or "bridge") && Map.Distance(w.Place.At, p) < 16);
     }
     /// <summary>Looks round the house for ground to dig: near, and good.</summary>

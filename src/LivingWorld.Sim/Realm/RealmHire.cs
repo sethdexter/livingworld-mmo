@@ -28,7 +28,7 @@ public sealed partial class Realm
             if (needs is not { Count: > 0 }) continue;
             var own = new Dictionary<int, double>(); foreach (var n in needs) if (n.Strip != null && n.By == null) own[n.F.Id] = n.Worth;
             // Nobody leaves their own corn standing for somebody else's unless it pays better.
-            var idle = Able(s).Where(p => p.Calling != Job.Guard && !_booths.Exists(b => b.Clerk == p.Id)).Select(p => (P: p, Ask: Math.Max(Asks(p), own.GetValueOrDefault(p.Family)))).OrderBy(x => x.Ask).ToList();
+            var idle = Able(s).Where(p => p.Calling != Job.Guard && p.Taken != Day && !_booths.Exists(b => b.Clerk == p.Id)).Select(p => (P: p, Ask: Math.Max(Asks(p), own.GetValueOrDefault(p.Family)))).OrderBy(x => x.Ask).ToList();
             foreach (var need in needs.OrderByDescending(n => n.Worth))
             {
                 int i = -1; double best = double.MaxValue;
