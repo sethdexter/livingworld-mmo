@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../src/LivingWorld.Sim/LivingWorld.Sim.csproj" />
+    <ProjectReference Include="../src/LivingWorld.Net/LivingWorld.Net.csproj" />
   </ItemGroup>
 </Project>

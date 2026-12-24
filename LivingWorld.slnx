@@ -1,9 +1,12 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/LivingWorld.Run/LivingWorld.Run.csproj" />
+    <Project Path="src/LivingWorld.Net/LivingWorld.Net.csproj" />
+    <Project Path="src/LivingWorld.Server/LivingWorld.Server.csproj" />
     <Project Path="src/LivingWorld.Sim/LivingWorld.Sim.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/LivingWorld.Net.Tests/LivingWorld.Net.Tests.csproj" />
     <Project Path="tests/LivingWorld.Tests/LivingWorld.Tests.csproj" />
   </Folder>
 </Solution>

@@ -1,0 +1,93 @@
+using LiteNetLib;
+using LiteNetLib.Utils;
+using LivingWorld.Sim;
+namespace LivingWorld.Net;
+
+/// <summary>A player's end of the line: joins a server, keeps the hour that is on and the one to come, and knows who is about. It draws nothing.</summary>
+public sealed class Visit : IDisposable
+{
+    readonly EventBasedNetListener _ears = new(); readonly NetManager _net; NetPeer? _peer;
+    readonly Dictionary<long, Frame> _hours = new(); readonly Dictionary<long, List<Walker>> _people = new(); Frame _last = new(); long _hour = -1;
+    int _puts;
+
+    public int Me { get; private set; } = -1; public Land Land { get; private set; } = null!; public double SecondsPerHour { get; private set; } = 600;
+    /// <summary>Where the server says this player is: on arrival, and whenever it puts them back.</summary>
+    public Point At { get; private set; }
+    /// <summary>The hour that is on, with the people near, and how far through it we are. Null until the first one is here.</summary>
+    public Frame? Now { get; private set; } public double Part { get; private set; }
+    /// <summary>The other players in sight, as last heard, and a number that goes up with every hearing.</summary>
+    public Other[] Others { get; private set; } = Array.Empty<Other>(); public int Heard { get; private set; }
+    /// <summary>Why we are not there, once we are not.</summary>
+    public string? Gone { get; private set; }
+    public int Ping => _peer?.Ping ?? 0; public long BytesIn { get; private set; }
+    /// <summary>A new hour has begun, or more people have come in sight; the server has put us back; somebody has spoken.</summary>
+    public event Action<Frame>? Turned; public event Action<Point>? Put; public event Action<int, string>? Said;
+
+    public Visit(string host, int port = Protocol.Port)
+    {
+        _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000 };
+        _ears.NetworkReceiveEvent += (_, from, _, _) => { BytesIn += from.AvailableBytes; Hear(from); };
+        _ears.PeerDisconnectedEvent += (_, why) =>
+        {
+            // A server that is still growing its land does not answer yet, so go on knocking.
+            if (why.Reason == DisconnectReason.ConnectionFailed && Now == null && _tries++ < Tries) { Knock(); return; }
+            string? said = null; try { if (why.AdditionalData is { AvailableBytes: > 0 } d) said = d.GetString(200); } catch (Exception) { }
+            Gone = said ?? (why.Reason == DisconnectReason.ConnectionFailed ? "No server answers there." : "The line to the server is lost.");
+        };
+        _host = host; _port = port; _net.Start(); Knock();
+    }
+    /// <summary>One try takes about five seconds.</summary>
+    const int Tries = 24; readonly string _host; readonly int _port; int _tries;
+    void Knock() { var w = new NetDataWriter(); w.Put(Protocol.Key); _peer = _net.Connect(_host, _port, w); }
+
+    /// <summary>Takes in whatever has come and moves the clock on. Call it every frame.</summary>
+    public void Step(double delta)
+    {
+        _net.PollEvents(); if (Now == null) return;
+        Part += delta / SecondsPerHour; if (Part < 1) return;
+        if (_hours.TryGetValue(_hour + 1, out var next)) { _hours.Remove(_hour); _people.Remove(_hour); _hour++; Part = Math.Min(Part - 1, 0.2); Turn(next); } else Part = 1;
+    }
+
+    /// <summary>Says where we are now. The server believes it if it can be.</summary>
+    public void Stand(Point at, float up, float facing, Gait gait)
+    {
+        var w = new NetDataWriter(); w.Put((byte)Asks.At); w.Put(_puts); w.Put((float)at.X); w.Put((float)at.Y); w.Put(up); w.Put(facing); w.Put((byte)gait); _peer?.Send(w, DeliveryMethod.Sequenced);
+    }
+    public void Say(string text) { var w = new NetDataWriter(); w.Put((byte)Asks.Say); w.Put(text.Length > Protocol.SayAtMost ? text[..Protocol.SayAtMost] : text); _peer?.Send(w, DeliveryMethod.ReliableOrdered); }
+
+    void Turn(Frame f)
+    {
+        var people = _people.TryGetValue(Protocol.HourOf(f), out var p) ? p : new(); f.Walkers = people.ToArray(); f.Count = people.Count; Now = f; Turned?.Invoke(f);
+    }
+
+    void Hear(NetPacketReader from)
+    {
+        var kind = (Tells)from.GetByte();
+        switch (kind)
+        {
+            case Tells.Welcome:
+                Me = from.GetInt(); int seed = from.GetInt(); SecondsPerHour = from.GetFloat(); At = new Point(from.GetFloat(), from.GetFloat()); _hour = from.GetLong(); Part = from.GetFloat();
+                Land = new Land(seed);
+                return;
+            case Tells.Ground: Protocol.UnpackGround(Land, from.GetRemainingBytesMemory()); return;
+            case Tells.Hour:
+                _last = Protocol.Unpack(_last, from.GetRemainingBytesMemory()); long hour = Protocol.HourOf(_last); _hours[hour] = _last; if (!_people.ContainsKey(hour)) _people[hour] = new();
+                if (Now == null) { _hour = hour; Turn(_last); }
+                return;
+            case Tells.Walkers:
+                var (of, some) = Protocol.UnpackWalkers(from.GetRemainingBytesMemory()); if (!_people.TryGetValue(of, out var known)) return; known.AddRange(some); if (of == _hour && Now != null) Turn(Now);
+                return;
+            case Tells.Near:
+                long on = from.GetLong(); double part = from.GetFloat(); int n = from.GetByte(); var all = new Other[n];
+                for (int i = 0; i < n; i++) all[i] = new Other(from.GetInt(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetFloat(), (Gait)from.GetByte());
+                Others = all; Heard++;
+                // Our clock leans toward the server's, and jumps only if it is far out.
+                if (on == _hour) { double off = part - Part; Part = Math.Abs(off) * SecondsPerHour > 1 ? part : Part + off * 0.1; }
+                else if (on > _hour && _hours.ContainsKey(on) && Now != null) { foreach (long old in _hours.Keys.Where(h => h < on).ToList()) { _hours.Remove(old); _people.Remove(old); } _hour = on; Part = part; Turn(_hours[on]); }
+                return;
+            case Tells.Put: _puts = from.GetInt(); At = new Point(from.GetFloat(), from.GetFloat()); Put?.Invoke(At); return;
+            case Tells.Heard: int who = from.GetInt(); Said?.Invoke(who, from.GetString(Protocol.SayAtMost * 2)); return;
+        }
+    }
+    public void Dispose() => _net.Stop();
+}

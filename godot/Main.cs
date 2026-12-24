@@ -57,7 +57,8 @@ public partial class Main : Node3D
         if (!args.Contains("--old-town") && !args.Contains("--selftest") && !args.Contains("--shots"))
         {
             SetProcess(false); SetProcessUnhandledInput(false);
-            GetTree().Root.CallDeferred(Node.MethodName.AddChild, new RealmMain { Name = "Realm" });
+            Node3D land = HostMain.Wanted(args) ? new HostMain { Name = "Host" } : OnlineMain.Wanted(args) ? new OnlineMain { Name = "Online" } : new RealmMain { Name = "Realm" };
+            GetTree().Root.CallDeferred(Node.MethodName.AddChild, land);
             QueueFree();
             return;
         }

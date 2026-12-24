@@ -1,0 +1,187 @@
+using LiteNetLib;
+using LiteNetLib.Utils;
+using LivingWorld.Sim;
+namespace LivingWorld.Net;
+
+public sealed class HostOptions
+{
+    public int Port = Protocol.Port, Seed = 1, MostPlayers = 64;
+    /// <summary>How long an hour of the land takes. There is one clock for everybody, so nobody can stop it or skip.</summary>
+    public double SecondsPerHour = 600;
+    /// <summary>How many years a new land has behind it before anybody comes.</summary>
+    public int Years = 5;
+    /// <summary>Where the land is kept, or null not to keep it.</summary>
+    public string? File;
+    public double SaveEvery = 300;
+}
+
+/// <summary>
+/// The one place where the land runs when it is shared. It steps the simulation by its own clock, sends each player what is about
+/// them, and holds where every player is: a player's game says where it would like to be, and is put back if that cannot be.
+/// </summary>
+public sealed class Host : IDisposable
+{
+    /// <summary>A player who is here now.</summary>
+    sealed class Guest
+    {
+        public required NetPeer Peer; public required int Id;
+        public Point At; public float Up, Facing; public Gait Gait;
+        /// <summary>How far they may still go before they have gone too fast, in metres.</summary>
+        public double Leave = 4; public int Puts; public double SaidAt = -10;
+        /// <summary>The hours they have been sent, and who they have been told of in each.</summary>
+        public readonly Dictionary<long, HashSet<int>> Told = new(); public Frame Sent = new();
+    }
+
+    readonly HostOptions _o; readonly Action<string> _log; readonly NetManager _net; readonly EventBasedNetListener _ears = new();
+    readonly Dictionary<NetPeer, Guest> _guests = new(); readonly object _gate = new(); readonly Random _dice = new();
+    readonly RealmFrames _frames; Frame _now, _ready = null!; Task<Frame>? _next; bool _hasReady; double _part; int _ids;
+    double _time, _savedAt, _nearAt, _peopleAt; Task? _saving; readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew(); double _last;
+    (Frame Was, Frame Now, byte[] Bytes)? _packed;
+
+    public Realm Realm => _frames.Realm;
+    /// <summary>For looking on from outside: what goes out, how long the busiest hour took to work out, how many are here.</summary>
+    public long BytesOut { get; private set; } public double WorstHour { get; private set; } public int Players => _guests.Count; public int LargestJoin { get; private set; } public int PutBack { get; private set; }
+    public int Port => _net.LocalPort;
+    public (long Hour, double Part) Clock => (Protocol.HourOf(_now), _part);
+
+    public Host(HostOptions options, Action<string>? log = null)
+    {
+        _o = options; _log = log ?? (_ => { });
+        Kept? kept = _o.File != null ? Keeping.Load(_o.File, out _) : null;
+        if (kept != null) { _frames = kept.Land; _now = kept.Shown; _part = kept.Part; if (kept.Ahead != null) _next = Task.FromResult(kept.Ahead); _o.Seed = kept.Seed; _log($"The land of seed {_o.Seed} goes on, in year {Realm.Year + 1}."); }
+        else
+        {
+            var realm = new Realm(new RealmOptions { Seed = _o.Seed }); _frames = new RealmFrames(realm); _log($"A new land, seed {_o.Seed}. Letting {_o.Years} years go by.");
+            _frames.Skip(_o.Years * World.DaysPerYear * 24 + 7); _now = _frames.Next();
+        }
+        _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000 };
+        _ears.ConnectionRequestEvent += r =>
+        {
+            if (_guests.Count >= _o.MostPlayers) { Refuse(r, "The land is full."); return; }
+            string? key = null; try { key = r.Data.GetString(100); } catch (Exception) { }
+            if (key == Protocol.Key) r.Accept(); else Refuse(r, "This game and the server are different versions.");
+        };
+        _ears.PeerConnectedEvent += Come; _ears.PeerDisconnectedEvent += (p, why) => { if (_guests.Remove(p, out var g)) _log($"Player {g.Id} has left ({why.Reason}). {_guests.Count} here."); };
+        _ears.NetworkReceiveEvent += (p, from, _, _) => { try { Hear(p, from); } catch (Exception e) { _log($"A message made no sense, so its sender is out: {e.Message}"); p.Disconnect(); } };
+        if (!_net.Start(_o.Port)) throw new InvalidOperationException($"Port {_o.Port} is taken. Is a server running already?");
+        _log($"{Realm.People} people in {_now.Places.Length} places. Listening on port {Port}. An hour lasts {_o.SecondsPerHour:0.#} seconds.");
+    }
+    static void Refuse(ConnectionRequest r, string why) { var w = new NetDataWriter(); w.Put(why); r.Reject(w); }
+
+    /// <summary>Runs until told to stop, then saves.</summary>
+    public void Run(CancellationToken stop) { while (!stop.IsCancellationRequested) { Step(); Thread.Sleep(10); } Save(true); }
+
+    /// <summary>Everything there is to do at this moment. Call it many times a second.</summary>
+    public void Step()
+    {
+        double now = _clock.Elapsed.TotalSeconds, delta = Math.Min(now - _last, 0.5); _last = now; _time = now;
+        _net.PollEvents();
+        _part += delta / _o.SecondsPerHour;
+        if (!_hasReady && _next == null && _part > 0.4) _next = Task.Run(() => { var t = System.Diagnostics.Stopwatch.StartNew(); Frame f; lock (_gate) f = _frames.Next(); WorstHour = Math.Max(WorstHour, t.Elapsed.TotalMilliseconds); return f; });
+        // The coming hour goes out as soon as it is known, so that every game has it when the hour turns.
+        if (_next is { IsCompleted: true }) { _ready = _next.GetAwaiter().GetResult(); _next = null; _hasReady = true; foreach (var g in _guests.Values) { SendHour(g, _ready); TellOfPeople(g, _ready, 0); } }
+        if (_part >= 1)
+        {
+            if (_hasReady) { _now = _ready; _hasReady = false; _part = Math.Min(_part - 1, 0.3); long hour = Protocol.HourOf(_now); foreach (var g in _guests.Values) foreach (long old in g.Told.Keys.Where(h => h < hour).ToList()) g.Told.Remove(old); }
+            else _part = 1;
+        }
+        foreach (var g in _guests.Values) g.Leave = Math.Min(g.Leave + delta * Protocol.Fastest * 1.1, 12);
+        if (_time >= _nearAt + 0.1) { _nearAt = _time; foreach (var g in _guests.Values) SendNear(g); }
+        if (_time >= _peopleAt + 0.5) { _peopleAt = _time; foreach (var g in _guests.Values) { TellOfPeople(g, _now, _part); if (_hasReady) TellOfPeople(g, _ready, 0); } }
+        if (_o.File != null && _time >= _savedAt + _o.SaveEvery && _next == null && _saving is not { IsCompleted: false }) { _savedAt = _time; Save(false); }
+    }
+
+    // ---- coming in ----
+
+    void Come(NetPeer peer)
+    {
+        var g = new Guest { Peer = peer, Id = ++_ids, At = Arrival() }; _guests[peer] = g;
+        var w = new NetDataWriter(); w.Put((byte)Tells.Welcome); w.Put(g.Id); w.Put(_o.Seed); w.Put((float)_o.SecondsPerHour); w.Put((float)g.At.X); w.Put((float)g.At.Y); w.Put(Protocol.HourOf(_now)); w.Put((float)_part);
+        Send(g, w); Send(g, Protocol.PackGround(Realm.Land));
+        SendHour(g, _now); TellOfPeople(g, _now, _part); if (_hasReady) { SendHour(g, _ready); TellOfPeople(g, _ready, 0); }
+        _log($"Player {g.Id} has come, near {_now.Places.OrderBy(p => Map.Distance(p.Centre, g.At)).First().Name}. {_guests.Count} here.");
+    }
+
+    /// <summary>Somewhere dry and clear by the largest place.</summary>
+    Point Arrival()
+    {
+        var place = _now.Places.OrderByDescending(p => p.People).First();
+        for (int i = 0; i < 400; i++)
+        {
+            double a = 2 * Math.PI * _dice.NextDouble(), r = 6 + 10 * _dice.NextDouble() + i * 0.2; var p = new Point(place.Centre.X + r * Math.Cos(a), place.Centre.Y + r * Math.Sin(a));
+            if (!Realm.Land.Wet(p) && !_now.Homes.Any(h => Map.Distance(h.Place.At, p) < 9) && !_now.Works.Any(w => w.Standing > 0 && Map.Distance(w.Place.At, p) < 9) && !_now.Counters.Any(c => Map.Distance(c.At, p) < 2.1)) return p;
+        }
+        return place.Centre;
+    }
+
+    // ---- what a player's game says ----
+
+    void Hear(NetPeer peer, NetPacketReader from)
+    {
+        if (!_guests.TryGetValue(peer, out var g)) return;
+        switch ((Asks)from.GetByte())
+        {
+            case Asks.At:
+                int puts = from.GetInt(); var at = new Point(from.GetFloat(), from.GetFloat()); float up = from.GetFloat(), facing = from.GetFloat(); var gait = (Gait)from.GetByte();
+                if (puts != g.Puts) return;       // sent before they knew that they had been put back
+                if (!double.IsFinite(at.X) || !double.IsFinite(at.Y) || !float.IsFinite(up) || !float.IsFinite(facing) || gait > Gait.Climb) throw new InvalidDataException("nowhere");
+                double far = Map.Distance(at, g.At); g.Leave -= far;
+                // Walls are not known here yet, only how far anybody can go and where the deep water is.
+                if (g.Leave < 0 || Protocol.Deep(Realm.Land, _now, at) && !Protocol.Deep(Realm.Land, _now, g.At)) { g.Leave = Math.Max(g.Leave + far, 0); g.Puts++; PutBack++; var w = new NetDataWriter(); w.Put((byte)Tells.Put); w.Put(g.Puts); w.Put((float)g.At.X); w.Put((float)g.At.Y); Send(g, w); return; }
+                g.At = at; g.Up = Math.Clamp(up, 0, 40); g.Facing = facing; g.Gait = gait; return;
+            case Asks.Say:
+                string text = from.GetString(Protocol.SayAtMost * 2).Trim(); if (text.Length == 0 || text.Length > Protocol.SayAtMost || _time < g.SaidAt + 0.5) return; g.SaidAt = _time;
+                text = new string(text.Where(c => !char.IsControl(c)).ToArray());
+                foreach (var o in _guests.Values) if (Map.Distance(o.At, g.At) <= Protocol.Hears) { var w = new NetDataWriter(); w.Put((byte)Tells.Heard); w.Put(g.Id); w.Put(text); Send(o, w); }
+                return;
+            default: throw new InvalidDataException("nothing we know");
+        }
+    }
+
+    // ---- what is sent ----
+
+    void Send(Guest g, NetDataWriter w, DeliveryMethod how = DeliveryMethod.ReliableOrdered) { g.Peer.Send(w, how); BytesOut += w.Length; }
+    void Send(Guest g, byte[] all) { g.Peer.Send(all, DeliveryMethod.ReliableOrdered); BytesOut += all.Length; }
+
+    void SendHour(Guest g, Frame f)
+    {
+        // Everybody who was here an hour ago needs the same difference, so it is worked out once.
+        if (_packed is not { } p || p.Was != g.Sent || p.Now != f) _packed = p = (g.Sent, f, Protocol.Pack(g.Sent, f));
+        LargestJoin = Math.Max(LargestJoin, p.Bytes.Length); Send(g, p.Bytes); g.Sent = f; g.Told[Protocol.HourOf(f)] = new();
+    }
+
+    /// <summary>Tells a player of the people who have come within sight in an hour and whom they have not been told of.</summary>
+    void TellOfPeople(Guest g, Frame f, double part)
+    {
+        long hour = Protocol.HourOf(f); if (!g.Told.TryGetValue(hour, out var told)) return; List<Walker>? fresh = null;
+        for (int i = 0; i < f.Count; i++)
+        {
+            ref readonly var w = ref f.Walkers[i]; if (told.Contains(w.Id)) continue; w.At(part, out var at, out _, out _);
+            if (Math.Abs(at.X - g.At.X) > Protocol.SeesPeople || Math.Abs(at.Y - g.At.Y) > Protocol.SeesPeople) continue;
+            told.Add(w.Id); (fresh ??= new()).Add(w);
+        }
+        if (fresh != null) Send(g, Protocol.PackWalkers(hour, fresh));
+    }
+
+    /// <summary>Ten times a second: the hour's hand, and the players within sight, the nearest forty of them.</summary>
+    void SendNear(Guest g)
+    {
+        var near = _guests.Values.Where(o => o != g && Map.Distance(o.At, g.At) <= Protocol.SeesPlayers).OrderBy(o => Map.Distance(o.At, g.At)).Take(40).ToList();
+        var w = new NetDataWriter(); w.Put((byte)Tells.Near); w.Put(Protocol.HourOf(_now)); w.Put((float)_part); w.Put((byte)near.Count);
+        foreach (var o in near) { w.Put(o.Id); w.Put((float)o.At.X); w.Put((float)o.At.Y); w.Put(o.Up); w.Put(o.Facing); w.Put((byte)o.Gait); }
+        Send(g, w, DeliveryMethod.Sequenced);
+    }
+
+    // ---- keeping it ----
+
+    void Save(bool wait)
+    {
+        if (_o.File == null) return;
+        if (wait) { _saving?.Wait(); if (_next != null) { _ready = _next.GetAwaiter().GetResult(); _next = null; _hasReady = true; } }
+        byte[] all; lock (_gate) all = Keeping.Write(new Kept { Land = _frames, Shown = _now, Ahead = _hasReady ? _ready : null, Part = _part, Seed = _o.Seed });
+        string file = _o.File; _saving = Task.Run(() => { Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!); Keeping.Save(all, file); });
+        _saving.ContinueWith(t => _log("The land could not be saved: " + t.Exception!.InnerException?.Message), TaskContinuationOptions.OnlyOnFaulted);
+        if (wait) { _saving.Wait(); _log("The land is saved."); }
+    }
+    public void Dispose() => _net.Stop();
+}

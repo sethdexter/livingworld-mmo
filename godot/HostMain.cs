@@ -1,0 +1,36 @@
+using Godot;
+using LivingWorld.Net;
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+namespace LivingWorld.View;
+
+/// <summary>
+/// The server inside the game's own program, so that nothing else has to be installed to try the shared land: it draws nothing and only
+/// runs the land for others. Start it with "--headless -- --host". A rented server runs LivingWorld.Server instead; both are the same Host.
+/// </summary>
+public partial class HostMain : Node3D
+{
+    readonly CancellationTokenSource _stop = new(); Task? _runs;
+    public static bool Wanted(string[] args) => args.Contains("--host");
+
+    public override void _Ready()
+    {
+        Engine.MaxFps = 10; GetTree().AutoAcceptQuit = false;
+        var args = OS.GetCmdlineUserArgs(); var o = new HostOptions { Years = 16 };
+        for (int i = 0; i + 1 < args.Length; i++)
+        {
+            if (args[i] == "--seed") o.Seed = int.Parse(args[i + 1]); if (args[i] == "--years") o.Years = int.Parse(args[i + 1]); if (args[i] == "--port") o.Port = int.Parse(args[i + 1]);
+            if (args[i] == "--hour-seconds") o.SecondsPerHour = double.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
+        }
+        // A folder of its own: the lands somebody plays by themselves are not touched.
+        if (!args.Contains("--forget")) o.File = ProjectSettings.GlobalizePath($"user://shared/land-{o.Seed}.land");
+        _runs = Task.Run(() => { using var host = new Host(o, s => Console.WriteLine($"{DateTime.Now:HH:mm:ss}  {s}")); host.Run(_stop.Token); });
+    }
+    public override void _Process(double delta)
+    {
+        if (_runs is not { IsCompleted: true }) return; if (_runs.Exception is { } e) Console.WriteLine("The server has stopped: " + e.InnerException?.Message); GetTree().Quit(_runs.IsFaulted ? 1 : 0); _runs = null;
+    }
+    public override void _Notification(int what) { if (what == NotificationWMCloseRequest) _stop.Cancel(); }
+}

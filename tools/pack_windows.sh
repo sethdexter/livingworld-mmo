@@ -11,6 +11,13 @@ mkdir -p out/windows out/pack
 test -s out/windows/LivingWorld.exe
 # The figures from before they had elbows and knees, kept to switch back to with a double click.
 printf '@echo off\r\nstart "" "%%~dp0LivingWorld.exe" -- --straight-limbs\r\n' > "out/windows/Straight limbs.cmd"
+# Two players in one land on one computer: a server without a window, and two games that join it.
+{
+  printf '@echo off\r\n'
+  printf 'start "Living World server - close this last" "%%~dp0LivingWorld.console.exe" --headless -- --host\r\n'
+  printf 'start "" "%%~dp0LivingWorld.exe" -- --online\r\n'
+  printf 'start "" "%%~dp0LivingWorld.exe" -- --online\r\n'
+} > "out/windows/Two players.cmd"
 cp -r out/windows "out/Living World"
 (cd out && zip -q -r LivingWorld-windows.zip "Living World")
 (cd out && split -b 20m -d LivingWorld-windows.zip pack/LivingWorld-windows.zip.part)
