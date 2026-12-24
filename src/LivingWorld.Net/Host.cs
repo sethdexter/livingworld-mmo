@@ -13,6 +13,8 @@ public sealed class HostOptions
     /// <summary>Where the land is kept, or null not to keep it.</summary>
     public string? File;
     public double SaveEvery = 300;
+    /// <summary>What a player who is killed by another lets fall. Change it here, or with --falls everything, goods or nothing.</summary>
+    public Falls Falls = Falls.Everything;
 }
 
 /// <summary>
@@ -32,7 +34,8 @@ public sealed partial class Host : IDisposable
         public readonly Dictionary<long, HashSet<int>> Told = new(); public Frame Sent = new();
         /// <summary>Who they are in the land, and the secret by which they are known again.</summary>
         public required string Secret; public required Dealings Deals;
-        public Standing? Stood; public string? Shown; public Thing[] Laid = Array.Empty<Thing>(); public double PagedAt, Asks = 10; public readonly Queue<string> Wants = new();
+        public Standing? Stood; public string? Shown; public Thing[] Laid = Array.Empty<Thing>(); public required Brawl Brawl; public float? Blow; public bool SawMovers; public int MoversSaid;
+        public double PagedAt, Asks = 10; public readonly Queue<string> Wants = new();
     }
 
     readonly HostOptions _o; readonly Action<string> _log; readonly NetManager _net; readonly EventBasedNetListener _ears = new();
@@ -90,8 +93,8 @@ public sealed partial class Host : IDisposable
             if (_hasReady) { _now = _ready; _hasReady = false; _part = Math.Min(_part - 1, 0.3); long hour = Protocol.HourOf(_now); foreach (var g in _guests.Values) foreach (long old in g.Told.Keys.Where(h => h < hour).ToList()) g.Told.Remove(old); }
             else _part = 1;
         }
-        foreach (var g in _guests.Values) g.Leave = Math.Min(g.Leave + delta * Protocol.Fastest * (1 + (g.Stood?.Swifter ?? 0)) * 1.1, 12);
-        See(delta);
+        foreach (var g in _guests.Values) if (!g.Brawl.Fray.Swinging) g.Leave = Math.Min(g.Leave + delta * Protocol.Fastest * (1 + (g.Stood?.Swifter ?? 0)) * 1.1, 12);
+        See(delta); SendMovers();
         if (_time >= _nearAt + 0.1) { _nearAt = _time; foreach (var g in _guests.Values) SendNear(g); }
         if (_time >= _peopleAt + 0.5) { _peopleAt = _time; foreach (var g in _guests.Values) { TellOfPeople(g, _now, _part); if (_hasReady) TellOfPeople(g, _ready, 0); } }
         if (_o.File != null && _time >= _savedAt + _o.SaveEvery && _next == null && _saving is not { IsCompleted: false }) { _savedAt = _time; Save(false); }
@@ -109,15 +112,15 @@ public sealed partial class Host : IDisposable
     }
 
     /// <summary>Somewhere dry and clear by the largest place.</summary>
-    Point Arrival()
+    Point Arrival() => Clear(_now.Places.OrderByDescending(p => p.People).First().Centre);
+    Point Clear(Point centre)
     {
-        var place = _now.Places.OrderByDescending(p => p.People).First();
         for (int i = 0; i < 400; i++)
         {
-            double a = 2 * Math.PI * _dice.NextDouble(), r = 6 + 10 * _dice.NextDouble() + i * 0.2; var p = new Point(place.Centre.X + r * Math.Cos(a), place.Centre.Y + r * Math.Sin(a));
+            double a = 2 * Math.PI * _dice.NextDouble(), r = 6 + 10 * _dice.NextDouble() + i * 0.2; var p = new Point(centre.X + r * Math.Cos(a), centre.Y + r * Math.Sin(a));
             if (!Realm.Land.Wet(p) && !_now.Homes.Any(h => Map.Distance(h.Place.At, p) < 9) && !_now.Works.Any(w => w.Standing > 0 && Map.Distance(w.Place.At, p) < 9) && !_now.Counters.Any(c => Map.Distance(c.At, p) < 2.1)) return p;
         }
-        return place.Centre;
+        return centre;
     }
 
     // ---- what a player's game says ----
@@ -129,7 +132,7 @@ public sealed partial class Host : IDisposable
         {
             case Asks.At:
                 int puts = from.GetInt(); var at = new Point(from.GetFloat(), from.GetFloat()); float up = from.GetFloat(), facing = from.GetFloat(); var gait = (Gait)from.GetByte();
-                if (puts != g.Puts) return;       // sent before they knew that they had been put back
+                if (puts != g.Puts || g.Brawl.Rooted(_time)) return;       // sent before they knew that they had been put back, or struck down
                 if (!double.IsFinite(at.X) || !double.IsFinite(at.Y) || !float.IsFinite(up) || !float.IsFinite(facing) || gait > Gait.Climb) throw new InvalidDataException("nowhere");
                 double far = Map.Distance(at, g.At); g.Leave -= far;
                 // Walls are not known here yet, only how far anybody can go and where the deep water is.
@@ -143,6 +146,8 @@ public sealed partial class Host : IDisposable
             case Asks.Do:
                 // Nobody presses more than this many buttons in a second. What is asked for is seen to in Step, in the order it came.
                 string what = from.GetString(Protocol.DoAtMost); if (what.Length == 0 || g.Asks < 1 || g.Wants.Count >= 8) return; g.Asks--; g.Wants.Enqueue(what); return;
+            case Asks.Strike: Strike(g, from.GetFloat()); return;
+            case Asks.Guard: g.Brawl.Guards = from.GetBool(); return;
             default: throw new InvalidDataException("nothing we know");
         }
     }
@@ -172,12 +177,12 @@ public sealed partial class Host : IDisposable
         if (fresh != null) Send(g, Protocol.PackWalkers(hour, fresh));
     }
 
-    /// <summary>Ten times a second: the hour's hand, and the players within sight, the nearest forty of them.</summary>
+    /// <summary>Ten times a second: the hour's hand, and the players within sight, the nearest thirty of them.</summary>
     void SendNear(Guest g)
     {
-        var near = _guests.Values.Where(o => o != g && Map.Distance(o.At, g.At) <= Protocol.SeesPlayers).OrderBy(o => Map.Distance(o.At, g.At)).Take(40).ToList();
+        var near = _guests.Values.Where(o => o != g && Map.Distance(o.At, g.At) <= Protocol.SeesPlayers).OrderBy(o => Map.Distance(o.At, g.At)).Take(30).ToList();
         var w = new NetDataWriter(); w.Put((byte)Tells.Near); w.Put(Protocol.HourOf(_now)); w.Put((float)_part); w.Put((byte)near.Count);
-        foreach (var o in near) { w.Put(o.Id); w.Put((float)o.At.X); w.Put((float)o.At.Y); w.Put(o.Up); w.Put(o.Facing); w.Put((byte)o.Gait); w.Put((byte)o.Deals.Doing); var along = o.Stood?.Along ?? default; w.Put(along.Led); w.Put(along.Flags); }
+        foreach (var o in near) { w.Put(o.Id); w.Put((float)o.At.X); w.Put((float)o.At.Y); w.Put(o.Up); w.Put(o.Facing); w.Put((byte)o.Gait); w.Put((byte)o.Deals.Doing); var along = o.Stood?.Along ?? default; w.Put(along.Led); w.Put(along.Flags); w.Put((byte)o.Brawl.Arm); w.Put((byte)ActOf(o, out float through)); w.Put(through); }
         Send(g, w, DeliveryMethod.Sequenced);
     }
 

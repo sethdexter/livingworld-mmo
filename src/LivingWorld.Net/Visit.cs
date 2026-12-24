@@ -24,11 +24,16 @@ public sealed class Visit : IDisposable
     public event Action<Frame>? Turned; public event Action<Point>? Put; public event Action<int, string>? Said;
 
     /// <summary>What the server last said of us: what F does here, our purse, the way to a job; and the page it has open for us, or null.</summary>
-    public Standing Stands { get; private set; } = new("", "", "", default, Busy.None, default, 0); public Sheet? Page { get; private set; }
+    public Standing Stands { get; private set; } = new("", "", "", default, Busy.None, default, 0, Arm.None, false); public Sheet? Page { get; private set; }
     /// <summary>Workshops and heaps of the players' within sight.</summary>
     public Thing[] Things { get; private set; } = Array.Empty<Thing>();
     /// <summary>The page has changed, or closed; the server has something to tell us.</summary>
     public event Action<Sheet?>? Paged; public event Action<string>? Told;
+
+    /// <summary>Those of the land who have left what the hour had for them: trolls and people in a fight, guards after somebody. And a number that goes up with every hearing.</summary>
+    public Mover[] Movers { get; private set; } = Array.Empty<Mover>(); public int Moved { get; private set; }
+    /// <summary>Something has happened to our own body.</summary>
+    public event Action<Blow>? Felt;
 
     /// <param name="secret">What this player is known by on this server, from one visit to the next. Whoever has it is them. Leave it out to come as a stranger.</param>
     public Visit(string host, int port = Protocol.Port, string? secret = null)
@@ -67,6 +72,11 @@ public sealed class Visit : IDisposable
     /// <summary>Asks the server for something: "use" for whatever is at hand, "mine", "hunt", "gather", "close", or a button of the page by its id.</summary>
     public void Do(string what) { var w = new NetDataWriter(); w.Put((byte)Asks.Do); w.Put(what); _peer?.Send(w, DeliveryMethod.ReliableOrdered); }
 
+    /// <summary>Strikes with what is in hand, toward an angle on the map. Whether it meets anything is for the server to say.</summary>
+    public void Strike(float toward) { var w = new NetDataWriter(); w.Put((byte)Asks.Strike); w.Put(toward); _peer?.Send(w, DeliveryMethod.ReliableOrdered); }
+    /// <summary>Raises a shield, or lets it down.</summary>
+    public void Guard(bool up) { var w = new NetDataWriter(); w.Put((byte)Asks.Guard); w.Put(up); _peer?.Send(w, DeliveryMethod.ReliableOrdered); }
+
     void Turn(Frame f)
     {
         var people = _people.TryGetValue(Protocol.HourOf(f), out var p) ? p : new(); f.Walkers = people.ToArray(); f.Count = people.Count; Now = f; Turned?.Invoke(f);
@@ -87,20 +97,25 @@ public sealed class Visit : IDisposable
                 if (Now == null) { _hour = hour; Turn(_last); }
                 return;
             case Tells.Walkers:
-                var (of, some) = Protocol.UnpackWalkers(from.GetRemainingBytesMemory()); if (!_people.TryGetValue(of, out var known)) return; known.AddRange(some); if (of == _hour && Now != null) Turn(Now);
+                var (of, some) = Protocol.UnpackWalkers(from.GetRemainingBytesMemory()); if (!_people.TryGetValue(of, out var known)) return; var again = some.Select(w => w.Id).ToHashSet(); known.RemoveAll(w => again.Contains(w.Id)); known.AddRange(some); if (of == _hour && Now != null) Turn(Now);
                 return;
             case Tells.Near:
                 long on = from.GetLong(); double part = from.GetFloat(); int n = from.GetByte(); var all = new Other[n];
-                for (int i = 0; i < n; i++) all[i] = new Other(from.GetInt(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetFloat(), (Gait)from.GetByte(), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()));
+                for (int i = 0; i < n; i++) all[i] = new Other(from.GetInt(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetFloat(), (Gait)from.GetByte(), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), (Arm)from.GetByte(), (Act)from.GetByte(), from.GetFloat());
                 Others = all; Heard++;
                 // Our clock leans toward the server's, and jumps only if it is far out.
                 if (on == _hour) { double off = part - Part; Part = Math.Abs(off) * SecondsPerHour > 1 ? part : Part + off * 0.1; }
                 else if (on > _hour && _hours.ContainsKey(on) && Now != null) { foreach (long old in _hours.Keys.Where(h => h < on).ToList()) { _hours.Remove(old); _people.Remove(old); } _hour = on; Part = part; Turn(_hours[on]); }
                 return;
             case Tells.Put: _puts = from.GetInt(); At = new Point(from.GetFloat(), from.GetFloat()); Put?.Invoke(At); return;
-            case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat()); return;
+            case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat(), (Arm)from.GetByte(), from.GetBool()); return;
             case Tells.Things: var things = new Thing[from.GetByte()]; for (int i = 0; i < things.Length; i++) things[i] = new((Job)from.GetShort(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetInt(), from.GetInt()); Things = things; return;
             case Tells.Page: Page = Protocol.UnpackPage(from.GetRemainingBytesMemory()); Paged?.Invoke(Page); return;
+            case Tells.Movers:
+                int said = from.GetInt(); if (said <= Moved) return; Moved = said; var loose = new Mover[from.GetByte()];
+                for (int i = 0; i < loose.Length; i++) loose[i] = new(from.GetInt(), (Look)from.GetByte(), (Job)from.GetByte(), (Arm)from.GetByte(), from.GetFloat(), from.GetFloat(), from.GetFloat(), (Act)from.GetByte(), from.GetFloat());
+                Movers = loose; return;
+            case Tells.Blow: Felt?.Invoke((Blow)from.GetByte()); return;
             case Tells.Word: Told?.Invoke(from.GetString()); return;
             case Tells.Heard: int who = from.GetInt(); Said?.Invoke(who, from.GetString(Protocol.SayAtMost * 2)); return;
         }

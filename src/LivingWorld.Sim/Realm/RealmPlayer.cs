@@ -49,6 +49,8 @@ public sealed partial class Booth
 public sealed class Wrong
 {
     public required CrimeKind Kind { get; init; } public required Settler By { get; init; } public required int Victim { get; init; } public required int Family { get; init; }
+    /// <summary>The player it was done to, if it was not one of the land's own people. Victim and Family are then -1.</summary>
+    public Settler? Harmed { get; init; }
     public required int Day { get; init; } public required int Place { get; init; } public required int Look { get; init; } public long Value { get; init; }
     public required IReadOnlyList<int> Witnesses { get; init; } internal readonly HashSet<int> Knew = new();
     /// <summary>The places whose guards have been told, and those that were given a name. News goes with whoever travels.</summary>
@@ -64,7 +66,7 @@ public sealed partial class Realm
 {
     readonly List<Settler> _settlers = new(); readonly List<Undertaking> _tasks = new(); readonly List<Booth> _booths = new(); readonly List<Wrong> _wrongs = new();
     public IReadOnlyList<Settler> Settlers => _settlers; public IReadOnlyList<Undertaking> Tasks => _tasks; public IReadOnlyList<Booth> Booths => _booths; public IReadOnlyList<Wrong> Wrongs => _wrongs;
-    long PlayersCoins => _settlers.Sum(s => s.Coins) + _tasks.Sum(t => t.Held) + _booths.Sum(b => b.Books.Coins) + _holdings.Sum(h => h.Purse) + _musters.Sum(m => m.Purse);
+    long PlayersCoins => _settlers.Sum(s => s.Coins) + _tasks.Sum(t => t.Held) + _booths.Sum(b => b.Books.Coins) + _holdings.Sum(h => h.Purse) + _musters.Sum(m => m.Purse) + _spills.Sum(s => s.Coins);
 
     /// <summary>A settler comes into the land with whatever coin they bring.</summary>
     /// <summary>Coin that reaches somebody from beyond the hills. It is counted like what newcomers bring.</summary>
@@ -268,7 +270,7 @@ public sealed partial class Realm
     public (long Paid, int Days) Arrest(Settler who, int place)
     {
         var mine = _wrongs.Where(c => c.By == who && !c.Settled && (c.Named.Contains(place) || c.Told.Contains(place) && c.Look == who.Look)).ToList(); long owed = mine.Sum(c => c.Fine), paid = Math.Min(owed, who.Coins), left = paid; if (owed == 0) return (0, 0); who.Pay(-paid);
-        foreach (var c in mine) { c.Settled = true; if (Families[c.Family].Gone) continue; long back = Math.Min(left, c.Value); Families[c.Family].Coins += back; left -= back; }
+        foreach (var c in mine) { c.Settled = true; if (c.Harmed == null && Families[c.Family].Gone) continue; long back = Math.Min(left, c.Value); if (c.Harmed is { } h) h.Pay(back); else Families[c.Family].Coins += back; left -= back; }
         Places[place].Treasury += left; _wrongs.RemoveAll(c => c.Settled); who.Touch(); return (paid, (int)Math.Min(Justice.MostDays, (owed - paid + Justice.DayWorksOff - 1) / Justice.DayWorksOff));
     }
     /// <summary>Whether a family will have nothing to do with a settler.</summary>

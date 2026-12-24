@@ -4,15 +4,15 @@ using LivingWorld.Sim;
 namespace LivingWorld.Net;
 
 /// <summary>What the server tells a player's game.</summary>
-enum Tells : byte { Welcome, Ground, Hour, Walkers, Near, Put, Heard, Stands, Page, Word, Things }
+enum Tells : byte { Welcome, Ground, Hour, Walkers, Near, Put, Heard, Stands, Page, Word, Things, Movers, Blow }
 /// <summary>What a player's game tells the server. It may ask for anything; the server decides.</summary>
-enum Asks : byte { At, Say, Do }
+enum Asks : byte { At, Say, Do, Strike, Guard }
 
 /// <summary>How somebody is moving, for others to see.</summary>
 public enum Gait : byte { Stand, Walk, Run, Climb }
 
 /// <summary>Another player as this one sees them. The number means nothing beyond this visit: it is not who they are.</summary>
-public readonly record struct Other(int Id, float X, float Y, float Up, float Facing, Gait Gait, Busy Doing, Along Along);
+public readonly record struct Other(int Id, float X, float Y, float Up, float Facing, Gait Gait, Busy Doing, Along Along, Arm Arm, Act Act, float Through);
 
 /// <summary>What both ends agree on.</summary>
 public static class Protocol
@@ -23,7 +23,7 @@ public static class Protocol
     /// <summary>The fastest anybody goes on foot, in metres a second, as the game has it.</summary>
     public const double Fastest = 7.5;
     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
-    const int Version = 3;
+    const int Version = 4;
 
     /// <summary>
     /// The parts of an hour that everybody is sent, wherever they are. What is left out on purpose: the people (each player gets

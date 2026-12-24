@@ -128,7 +128,7 @@ public sealed partial class Realm
     // ---- arms ----
 
     /// <summary>What goes into each: tools' worth of iron, logs, and the smith's time in days.</summary>
-    static readonly (Arm Arm, int Iron, int Wood, double Days)[] Forged = { (Arm.Spear, 1, 1, 0.25), (Arm.Hammer, 1, 0, 0.15), (Arm.Pick, 1, 1, 0.15), (Arm.Maul, 2, 1, 0.3), (Arm.SwordAndShield, 3, 2, 1) };
+    static readonly (Arm Arm, int Iron, int Wood, double Days)[] Forged = { (Arm.Axe, 1, 1, 0.15), (Arm.Spear, 1, 1, 0.25), (Arm.Hammer, 1, 0, 0.15), (Arm.Pick, 1, 1, 0.15), (Arm.Maul, 2, 1, 0.3), (Arm.SwordAndShield, 3, 2, 1) };
     /// <summary>What a family with a smith in it could make for a settler out of what they have: the stuff at their own price, and a smith's time.</summary>
     public List<Forging> Forges(Settler who, int family)
     {

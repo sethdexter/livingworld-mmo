@@ -44,7 +44,8 @@ public class SharedDealings
         foreach (var place in t.Realm.Places.Where(p => p.Living))
         {
             if (t.A.Now.Works.Where(w => w.Plan == "well" && t.Realm.PlaceAt(w.Place.At)?.Id == place.Id).Select(w => (Point?)w.Place.At).FirstOrDefault() is not { } well) continue;
-            t.A.At = t.B.At = well; var pages = new[] { t.A, t.B }.Select(d => { t.Do(d, "close"); var p = t.Do(d, "use"); return Find(p, k => k.Id == "jobs") != null ? t.Do(d, "jobs") : p; }).ToArray();
+            // On whichever side of the well no stall is nearer.
+            var pages = Enumerable.Range(0, 12).Select(i => { t.A.At = t.B.At = new(well.X + 6 * Math.Cos(i), well.Y + 6 * Math.Sin(i)); return new[] { t.A, t.B }.Select(d => { t.Do(d, "close"); var p = t.Do(d, "use"); return Find(p, k => k.Id == "jobs") != null ? t.Do(d, "jobs") : p; }).ToArray(); }).FirstOrDefault(p => Find(p[0], k => k.Id.StartsWith("take:")) != null) ?? new Sheet?[2];
             if (Find(pages[0], k => k.Can && k.Id.StartsWith("take:")) is not { } job || Find(pages[1], k => k.Id == job.Id) == null) continue;
             var after = t.Do(t.A, job.Id); Assert.Contains("yours", t.A.Word()); Assert.Null(Find(after, k => k.Id == job.Id)); t.Do(t.B, job.Id); Assert.Contains("seen to", t.B.Word());
             var held = Assert.Single(t.Realm.Tasks, x => x.State == JobState.Open && x.Who == t.A.Me); Assert.DoesNotContain(t.Realm.Tasks, x => x.Who == t.B.Me); Assert.NotEqual("", t.A.Stands().Way); Assert.Equal(all, t.Coins);

@@ -306,6 +306,9 @@ public sealed class Fray
         }
     }
 
+    /// <summary>Somebody who is not in this fight strikes one of its trolls: another player, whose own trolls are elsewhere.</summary>
+    public FrayEvent? Meddle(int foe, Weapon with, int by) { if (Find(foe) is not { } f) return null; Lands(f, with, with.Harm, by); var what = _news[^1]; _news.RemoveAt(_news.Count - 1); return what; }
+
     /// <summary>Metres a second for somebody hurrying to help or away, and how near each other people will stand.</summary>
     const double Hurries = 4.4, Elbows = 0.9, Clear = 20;
 

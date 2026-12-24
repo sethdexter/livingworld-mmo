@@ -1,0 +1,90 @@
+namespace LivingWorld.Sim;
+
+/// <summary>What somebody who is played lets fall when they are killed. The whole rule is in <see cref="Realm.Fall"/>; what they keep at home is never touched.</summary>
+public enum Falls { Everything, Goods, Nothing }
+
+/// <summary>What was on somebody who was struck down, lying where they fell for whoever comes by.</summary>
+public sealed class Spill
+{
+    public required Settler Of { get; init; } public required Point At { get; init; } public required int Day { get; init; }
+    /// <summary>Nobody has a claim against whoever takes it: they fell to trolls, or began the fight themselves.</summary>
+    public required bool Free { get; init; }
+    public long Coins { get; internal set; } internal readonly int[] Goods = new int[Callings.Wares]; internal int Blocks; internal readonly List<(Arm Arm, float Condition, int Mends)> Arms = new();
+    /// <summary>What state the clothes are in, or nought if there are none.</summary>
+    public float Clothes { get; internal set; } internal int Mends;
+    public bool Empty => Coins == 0 && Blocks == 0 && Clothes <= 0 && Arms.Count == 0 && Goods.All(n => n == 0);
+    public int Has(Ware w) => Goods[(int)w]; public double Weight { get { double sum = Blocks * Labour.Weight[(int)Stuff.Block]; for (int w = 0; w < Goods.Length; w++) sum += Goods[w] * Callings.Weighs[w]; return sum; } }
+}
+
+public sealed partial class Settler
+{
+    static int GearOf(Arm arm) => (int)arm - 1;
+    internal (Arm, float, int) Lose(Arm arm) { int g = GearOf(arm); var was = (arm, _condition[g], _mends[g]); _arms.Remove(arm); _condition[g] = 100; _mends[g] = 0; Version++; return was; }
+    internal void Gain(Arm arm, float condition, int mends) { Gain(arm); _condition[GearOf(arm)] = condition; _mends[GearOf(arm)] = mends; }
+    internal (float Condition, int Mends) Wears(float condition, int mends) { int c = (int)Gear.Clothes; var was = (_condition[c], _mends[c]); _condition[c] = condition; _mends[c] = mends; Version++; return was; }
+    internal void Mends(int by) { if (Health is > 0 and < 100) { Health = Math.Min(100, Health + by); Version++; } }
+}
+
+// Players who come to blows with one another. The blows themselves are the server's business; what they cost is settled here.
+public sealed partial class Realm
+{
+    readonly List<Spill> _spills = new(); public IReadOnlyList<Spill> Spills => _spills;
+    /// <summary>How many days what was dropped lies there before somebody of the land finds it, and what a bundle of herbs gives back of a wound.</summary>
+    const int LiesFor = 2, HerbMends = 20;
+
+    public void Hurt(Settler who, int harm) => who.Wound(harm);
+
+    /// <summary>A settler has been killed, and what the rule says falls to the ground. Their land, beasts at pasture, workshop, stall and horse are not on them and stay theirs.</summary>
+    public Spill? Fall(Settler who, Point at, Falls rule, bool free)
+    {
+        if (!_settlers.Contains(who) || rule == Falls.Nothing) return null; var s = new Spill { Of = who, At = at, Day = Day, Free = free };
+        s.Coins = who.Coins; who.Pay(-s.Coins); for (int w = 0; w < Callings.Wares; w++) if (who.Has((Ware)w) is > 0 and var n && who.Spend((Ware)w, n)) s.Goods[w] = n;
+        int blocks = who.Has(Stuff.Block); if (blocks > 0 && who.Spend(Stuff.Block, blocks)) s.Blocks = blocks;
+        if (rule == Falls.Everything)
+        {
+            foreach (var arm in Enum.GetValues<Arm>()) if (arm != Arm.None && who.Owns(arm)) s.Arms.Add(who.Lose(arm));
+            (s.Clothes, s.Mends) = who.Wears(0, 0);
+        }
+        if (s.Empty) return null; _spills.Add(s); return s;
+    }
+    public Spill? SpillAt(Point at, double within) => _spills.Where(s => Map.Distance(s.At, at) < within).OrderBy(s => Map.Distance(s.At, at)).FirstOrDefault();
+
+    /// <summary>Takes what they can carry and have a use for. The rest stays where it is.</summary>
+    /// <returns>What it was, in words, and what it was worth.</returns>
+    public (string What, long Value) PickUp(Settler who, Spill s)
+    {
+        if (!_settlers.Contains(who) || !_spills.Contains(s)) return ("", 0); var got = new List<string>(); long value = s.Coins; var price = Nearest(s.At).Market.Price;
+        if (s.Coins > 0) { got.Add($"{s.Coins:N0} coins"); who.Pay(s.Coins); s.Coins = 0; }
+        foreach (var a in s.Arms.ToArray()) if (!who.Owns(a.Arm)) { who.Gain(a.Arm, a.Condition, a.Mends); s.Arms.Remove(a); got.Add(Combat.Of(a.Arm).Name); value += (long)price[(int)Ware.Tool]; }
+        if (s.Clothes > who.Condition(Gear.Clothes)) { who.Wears(s.Clothes, s.Mends); s.Clothes = 0; got.Add("the clothes"); value += (long)price[(int)Ware.Cloth]; }
+        for (int w = 0; w < Callings.Wares; w++) if (s.Goods[w] > 0 && who.Take((Ware)w, s.Goods[w]) is > 0 and var n) { s.Goods[w] -= n; got.Add($"{n} {Named((Ware)w)}"); value += (long)(n * price[w]); }
+        if (s.Blocks > 0 && who.Take(Stuff.Block, s.Blocks) is > 0 and var b) { s.Blocks -= b; got.Add(Labour.Count(Stuff.Block, b)); value += (long)(b * price[(int)Ware.Stone]); }
+        if (s.Empty) _spills.Remove(s); return (string.Join(", ", got), value);
+    }
+
+    /// <summary>What has lain about for days is found by whoever near by is worst off, and it is theirs. Call it when the day turns.</summary>
+    public void FindSpills()
+    {
+        foreach (var s in _spills.Where(s => Day - s.Day >= LiesFor).ToList())
+        {
+            var place = Nearest(s.At); var f = place.Families.Select(i => Families[i]).Where(f => !f.Gone).OrderBy(f => f.Coins).FirstOrDefault(); _spills.Remove(s);
+            if (f == null) { place.Treasury += s.Coins; continue; }
+            f.Coins += s.Coins; for (int w = 0; w < Callings.Wares; w++) f.Stock[w] += s.Goods[w]; f.Stock[(int)Ware.Stone] += s.Blocks; f.Stock[(int)Ware.Tool] += s.Arms.Count; if (s.Clothes > Upkeep.Rags) f.Stock[(int)Ware.Cloth]++;
+        }
+    }
+
+    /// <summary>One player has robbed or killed another. Those who saw it know as much, and tell as readily, as if it had been one of their own.</summary>
+    public Deed Wronged(CrimeKind kind, Settler who, Settler harmed, Point at, long value, List<int> saw)
+    {
+        int place = Nearest(at).Id, guards = 0; var c = new Wrong { Kind = kind, By = who, Victim = -1, Family = -1, Harmed = harmed, Day = Day, Place = place, Look = who.Look, Value = value, Witnesses = saw };
+        foreach (int id in saw)
+        {
+            var p = Souls[id]; if (_rng.Chance(Math.Min(1, who.DealingsWith(p.Family) / (double)Justice.KnowsWell) * (who.Hooded ? 1 - Justice.HoodHides : 1))) c.Knew.Add(id);
+            if (p.Calling == Job.Guard) { guards++; c.Told.Add(place); if (c.Knew.Contains(id)) c.Named.Add(place); }
+        }
+        _wrongs.Add(c); who.Touch(); return new(true, saw.Count == 0 ? "Nobody of the land saw." : guards > 0 ? "A guard saw you." : saw.Count == 1 ? "Somebody saw you." : $"{saw.Count} people saw you.", value, 0, saw.Count, guards);
+    }
+
+    /// <summary>Binds a wound with a bundle of herbs. False if there is no wound or no herbs.</summary>
+    public bool Bind(Settler who) { if (!_settlers.Contains(who) || who.Health is <= 0 or >= 100 || !who.Spend(Ware.Herb, 1)) return false; who.Mends(HerbMends); return true; }
+}

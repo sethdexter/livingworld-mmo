@@ -99,7 +99,7 @@ public partial class Crowd : Node3D
     const double TrollStride = 1.7, PorterStride = 1.2, WalkTurns = 2.2, RunTurns = 2.8;
 
     /// <summary>Someone drawn from outside the hour's frame: a troll that has left its ranks to go for the player, or one the player brought down.</summary>
-    public readonly record struct Extra(int Id, Look Look, Job Job, Vector3 At, float Facing, Clip Clip, float Phase, Clip Other = Clip.Idle, float OtherPhase = 0, float Mixed = 0);
+    public readonly record struct Extra(int Id, Look Look, Job Job, Vector3 At, float Facing, Clip Clip, float Phase, Clip Other = Clip.Idle, float OtherPhase = 0, float Mixed = 0, Arm? Arms = null);
 
     /// <summary>A troll warrior near the spot being watched, as the hour's frame has it: where it stands in its band, and whether it has fallen there.</summary>
     public readonly record struct Warrior(int Id, Point At, float Facing, bool Falls);
@@ -237,6 +237,13 @@ public partial class Crowd : Node3D
             _ => woman ? Dress.Townswoman : Dress.Townsman,
         };
     }
+
+    /// <summary>What somebody wears who has a certain thing in hand, or nothing: each figure is modelled with its own tool.</summary>
+    static Dress DressWith(Arm arm, uint h) => arm switch
+    {
+        Arm.Spear => Dress.Militia, Arm.SwordAndShield => Dress.MilitiaSword, Arm.Maul => Dress.MilitiaMaul, Arm.Axe => Dress.Woodcutter, Arm.Pick => Dress.Miner, Arm.Hammer => Dress.Builder,
+        _ => (h >> 9 & 1) != 0 ? Dress.Townswoman : Dress.Townsman,
+    };
 
     /// <summary>What someone at their work is seen to do, if their trade has a movement for it.</summary>
     static Clip? WorkOf(Dress dress) => dress switch
@@ -380,7 +387,7 @@ public partial class Crowd : Node3D
             foreach (var x in extras)
             {
                 uint h = Pal.Hash((uint)System.Math.Max(x.Id, 0));
-                var dress = DressOf(x.Look, x.Job, h, true);
+                var dress = x.Arms is { } arm ? DressWith(arm, h) : DressOf(x.Look, x.Job, h, true);
                 bool near = x.At.DistanceSquaredTo(eye) < within;
                 if (near) round++;
                 float scale = Drawn(dress, SizeOf(dress, h), near) * Grown(dress, grow);

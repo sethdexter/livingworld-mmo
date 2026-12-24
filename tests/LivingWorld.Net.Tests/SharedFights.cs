@@ -1,0 +1,105 @@
+using System.Reflection;
+using LivingWorld.Net;
+using LivingWorld.Sim;
+using static SharedLand;
+
+public class SharedFights
+{
+    static T Of<T>(object from, string name) => (T)from.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(from)!;
+    /// <summary>Two players in open country, a step and a half apart, the first with an axe in hand.</summary>
+    static (Host Host, Visit A, Visit B, Visit[] Both, Settler Ann, Settler Bob) Pair(double apart = 1.5, Falls falls = Falls.Everything)
+    {
+        var host = new Host(new HostOptions { Port = 0, Years = 1, Falls = falls }); var a = new Visit("127.0.0.1", host.Port); Assert.True(Until(host, new[] { a }, () => a.Now != null, 40)); var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };
+        Assert.True(Until(host, both, () => b.Now != null && a.Others.Length == 1 && b.Others.Length == 1 && a.Stands.Purse != "", 40));
+        var field = Field(host); Place(host, a, field); Place(host, b, new(field.X + apart, field.Y));
+        a.Do("arm"); Assert.True(Until(host, both, () => a.Stands.Arm == Arm.Axe && Math.Abs(a.Others[0].X - field.X - apart) < 0.01)); return (host, a, b, both, host.Realm.Settlers[0], host.Realm.Settlers[1]);
+    }
+    /// <summary>Open ground with nobody about but near enough to a village.</summary>
+    static Point Field(Host host)
+    {
+        var now = Of<Frame>(host, "_now"); var c = host.Realm.Places.First(p => p.Living); bool Good(Point p) => !host.Realm.Land.Wet(p) && !Enumerable.Range(0, now.Count).Any(i => { now.Walkers[i].At(host.Clock.Part, out var q, out _, out _); return Map.Distance(p, q) < 60; });
+        for (int i = 0; ; i++) { double r = 90 + i, t = i * 2.4; var p = new Point(c.Centre.X + r * Math.Cos(t), c.Centre.Y + r * Math.Sin(t)); if (Good(p)) return p; }
+    }
+    static object Guest(Host host, Visit v) { foreach (var g in (System.Collections.IEnumerable)Of<object>(host, "_guests").GetType().GetProperty("Values")!.GetValue(Of<object>(host, "_guests"))!) if ((int)g.GetType().GetField("Id")!.GetValue(g)! == v.Me) return g; throw new Exception("not here"); }
+    static void Place(Host host, Visit v, Point at) => typeof(Host).GetMethod("Move", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(host, new[] { Guest(host, v), at });
+
+    [Fact]
+    public void ABlowLandsWithinReachAndNowhereElse()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var felt = new List<Blow>(); b.Felt += felt.Add;
+        a.Strike((float)Math.PI); Until(host, both, () => false, 1.2); Assert.Equal(100, bob.Health);       // the other way
+        a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3)); Assert.Equal(100 - (int)Math.Round(27 * Duel.PersonTakes), bob.Health); Assert.True(Until(host, both, () => felt.Contains(Blow.Struck), 2));
+        Until(host, both, () => false, 1); int had = bob.Health; for (int i = 0; i < 20; i++) a.Strike(0); Until(host, both, () => false, 0.8); Assert.Equal(had - (int)Math.Round(27 * Duel.PersonTakes), bob.Health);       // twenty clicks are one blow
+        Place(host, b, new(b.At.X + 4, b.At.Y)); Until(host, both, () => false, 0.5); had = bob.Health; a.Strike(0); Until(host, both, () => false, 1.2); Assert.Equal(had, bob.Health); Assert.Equal(100, ann.Health);
+    }
+
+    [Fact]
+    public void AShieldTurnedToTheBlowTakesMostOfIt()
+    {
+        var (host, a, b, both, _, bob) = Pair(); using var h = host; using var x = a; using var y = b; typeof(Settler).GetMethod("Gain", BindingFlags.NonPublic | BindingFlags.Instance, new[] { typeof(Arm) })!.Invoke(bob, new object[] { Arm.SwordAndShield });
+        b.Do("arm"); Assert.True(Until(host, both, () => b.Stands.Arm == Arm.SwordAndShield)); b.Guard(true); b.Stand(b.At, 0, (float)Math.PI, Gait.Stand);
+        Assert.True(Until(host, both, () => a.Others[0].Act == Act.Guard)); a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3)); Assert.Equal(100 - (int)Math.Round(27 * Duel.PersonTakes * Combat.ShieldLets), bob.Health);
+    }
+
+    [Theory, InlineData(Falls.Everything), InlineData(Falls.Goods), InlineData(Falls.Nothing)]
+    public void TheDeadDropWhatTheRuleSaysAndItIsTakenOnce(Falls falls)
+    {
+        var (host, a, b, both, ann, bob) = Pair(falls: falls); using var _ = host; using var x = a; using var y = b; bob.Take(Ware.Bread, 7); long all = host.Realm.CountCoins(), hers = ann.Coins, his = bob.Coins; var spot = b.At; var told = new List<string>(); a.Told += told.Add; Point? put = null;
+        Until(host, both, () => { a.Strike(0); return bob.Health <= 0; }, 15); Assert.Equal(0, bob.Health); b.Put += p => put = p;
+        if (falls == Falls.Nothing) { Assert.Empty(host.Realm.Spills); Assert.Equal(his, bob.Coins); }
+        else { var s = Assert.Single(host.Realm.Spills); Assert.Equal(his, s.Coins); Assert.Equal(7, s.Has(Ware.Bread)); Assert.Equal(0, bob.Coins); Assert.Equal(falls == Falls.Goods, bob.Owns(Arm.Axe)); Assert.Equal(falls == Falls.Everything, bob.InRags); }
+        Assert.Equal(all, host.Realm.CountCoins()); Assert.Contains(host.Realm.Wrongs, w => w.Kind == CrimeKind.Killing && w.By == ann && w.Harmed == bob);
+        Assert.True(Until(host, both, () => put != null, 8)); Assert.Equal(Combat.WakesWith, bob.Health); Assert.True(Map.Distance(put!.Value, spot) > 20);
+        if (falls == Falls.Nothing) return;
+        Place(host, a, spot); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("not yours") && a.Things.Length > 0)); a.Do("use"); Assert.True(Until(host, both, () => ann.Coins == hers + his)); Assert.Equal(7, ann.Has(Ware.Bread)); Assert.Contains(host.Realm.Wrongs, w => w.Kind == CrimeKind.Theft && w.Harmed == bob);
+        a.Do("use"); Until(host, both, () => false, 0.6); Assert.Equal(hers + his, ann.Coins); Assert.Equal(all, host.Realm.CountCoins());
+        // Whoever is taken for it pays it back to the one it was taken from.
+        var guard = host.Realm.Wrongs[0].Place; foreach (var w in host.Realm.Wrongs) w.Named.Add(guard); host.Realm.Arrest(ann, guard); Assert.Equal(all, host.Realm.CountCoins()); Assert.True(bob.Coins > 0);
+    }
+
+    [Fact]
+    public void WhoeverBeganItHasNoClaimAndNobodyGetsAwayByLeaving()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; b.Do("arm"); Assert.True(Until(host, both, () => b.Stands.Arm == Arm.Axe));
+        b.Strike((float)Math.PI); Assert.True(Until(host, both, () => ann.Health < 100, 3)); a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3));
+        b.Dispose(); Assert.True(Until(host, new[] { a }, () => a.Others.Length == 0)); var s = Assert.Single(host.Realm.Spills); Assert.True(s.Free); Assert.Empty(host.Realm.Wrongs); Assert.Equal(0, bob.Coins);
+    }
+
+    [Fact]
+    public void ATrollComesForAPlayerAndCanBeKilledByTwo()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; b.Do("arm"); Assert.True(Until(host, both, () => b.Stands.Arm == Arm.Axe)); var now = Of<Frame>(host, "_now"); var troll = host.Realm.Souls.First(p => p.Alive && p.Clan >= 0);
+        var at = new Point(a.At.X, a.At.Y + 3); int i = Enumerable.Range(0, now.Count).FirstOrDefault(i => now.Walkers[i].Id == troll.Id, 0); now.Walkers[i] = new Walker { Id = troll.Id, Look = Look.TrollWarrior, Job = Job.Warrior, From = at, To = at, FallsAt = 2 };
+        Assert.True(Until(host, both, () => a.Movers.Any(m => m.Id == troll.Id) && b.Movers.Length > 0, 5));
+        // Both strike at wherever it is. They are kept on their feet, since this is about the troll.
+        Until(host, both, () => { ann.Restore(100); bob.Restore(100); foreach (var v in both) if (v.Movers.FirstOrDefault(m => m.Id == troll.Id) is { Id: > 0 } m) v.Strike((float)Math.Atan2(m.Y - v.At.Y, m.X - v.At.X)); return !troll.Alive; }, 25);
+        Assert.False(troll.Alive); Assert.Equal(1, ann.Trophies + bob.Trophies); Assert.True(Until(host, both, () => a.Movers.All(m => m.Id != troll.Id) && a.Now!.Walkers.Take(a.Now.Count).Any(w => w.Id == troll.Id && w.FallsAt < 1), 5));
+    }
+
+    [Fact]
+    public void TwoPlayersHandThingsOverAndBuyAtEachOthersStalls()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; ann.Take(Ware.Bread, 9); long all = host.Realm.CountCoins(), hers = ann.Coins;
+        Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("hand something"))); a.Do("use"); Assert.True(Until(host, both, () => a.Page != null)); a.Do($"give:{b.Me}:{(int)Ware.Bread}:5"); a.Do($"givecoins:{b.Me}:100");
+        Assert.True(Until(host, both, () => bob.Has(Ware.Bread) == 5 && ann.Coins == hers - 100)); Assert.Equal(4, ann.Has(Ware.Bread)); Assert.Equal(all, host.Realm.CountCoins());
+        // The other walks off, and the page with them.
+        Place(host, b, new(b.At.X + 30, b.At.Y)); Assert.True(Until(host, both, () => a.Page == null)); a.Do($"givecoins:{b.Me}:100"); Until(host, both, () => false, 0.6); Assert.Equal(hers - 100, ann.Coins);
+        // A stall of the first one's, with somebody to mind it.
+        var realm = host.Realm; var town = realm.Places.First(p => p.Living && p.Market.Seat == p.Id && p.Families.Count > 3); ann.Take(Ware.Plank, Realm.StallPlanks); var stall = realm.OpenBooth(ann, town.Id); Assert.NotNull(stall); Assert.True(realm.HireClerk(stall!)); realm.Shelve(stall!, Ware.Bread, 4); realm.SetAsk(stall!, Ware.Bread, 7);
+        var now = Of<Frame>(host, "_now"); now.Counters = now.Counters.Append(new Counter(town.Centre, 0, Ware.Bread, -1 - stall!.Id)).ToArray(); Place(host, b, new(town.Centre.X + 1, town.Centre.Y)); long his = bob.Coins; all = realm.CountCoins();
+        // Whatever else is nearer by the well, the stall's own page is what is wanted here.
+        Until(host, both, () => false, 0.4); var deals = Guest(host, b).GetType().GetField("Deals")!.GetValue(Guest(host, b))!; deals.GetType().GetField("_page", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(deals, $"booth:{stall.Id}");
+        Assert.True(Until(host, both, () => b.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id.StartsWith("buyat:")) == true)); b.Do($"buyat:{stall.Id}:{(int)Ware.Bread}:1:7"); Assert.True(Until(host, both, () => bob.Coins == his - 7)); Assert.Equal(6, bob.Has(Ware.Bread)); Assert.Equal(3, stall.Has(Ware.Bread)); Assert.Equal(all, realm.CountCoins());
+    }
+
+    [Fact]
+    public void AGuardWhoKnowsAKillerRunsThemDownAndTheyStandInTheStocks()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var realm = host.Realm; var now = Of<Frame>(host, "_now"); long all = realm.CountCoins();
+        Until(host, both, () => { a.Strike(0); return bob.Health <= 0; }, 15); var wrong = Assert.Single(realm.Wrongs); var guard = realm.Souls.First(p => p.Alive && p.Clan < 0 && p.Family >= 0 && realm.Families[p.Family].Place == wrong.Place && p.Years(realm.Day) > 20); wrong.Named.Add(wrong.Place);
+        int i = Enumerable.Range(0, now.Count).FirstOrDefault(i => now.Walkers[i].Id == guard.Id, 0); var at = new Point(a.At.X, a.At.Y + 9); now.Walkers[i] = new Walker { Id = guard.Id, Look = Look.Guard, Job = Job.Guard, From = at, To = at, FallsAt = 2 }; var felt = new List<Blow>(); a.Felt += felt.Add; Point? put = null; a.Put += p => put = p;
+        Assert.True(Until(host, both, () => a.Movers.Any(m => m.Id == guard.Id && m.Act == Act.Run), 5)); Assert.True(Until(host, both, () => felt.Contains(Blow.Held) && put != null, 10)); Assert.Equal(0, ann.Coins); Assert.Empty(realm.Wrongs); Assert.Equal(all, realm.CountCoins());
+        // They stay where they were put, whatever their game says.
+        a.Stand(new(put!.Value.X + 2, put.Value.Y), 0, 0, Gait.Walk); Until(host, both, () => false, 0.5); Assert.True(Map.Distance(new(b.Others.Length > 0 ? b.Others[0].X : put.Value.X, b.Others.Length > 0 ? b.Others[0].Y : put.Value.Y), put.Value) < 0.1);
+    }
+}
