@@ -270,6 +270,7 @@ public sealed partial class World
         if (level < needs) return $"They want someone of level {needs} in {Professions.Names[(int)offer.Profession]}.";
         if (ContractsOf(who).Count() >= who.Career.JobsAtOnce(Day)) return "You have as many jobs in hand as you can see to.";
         if (offer.Client >= 0 && offer.Client < People.Count && who.Career.RefusedBy(People[offer.Client].Household, Day)) return "You let them down, and they have not forgotten.";
+        if (offer.Client >= 0 ? Shuns(offer.Client, who) : Wanted(who)) return "They will have nothing to do with you.";
         if (offer.LoadWeight > Labour.CarryLimit) return "That is more than you can carry.";
         return null;
     }
@@ -411,6 +412,7 @@ public sealed partial class World
         int gained = career.Practises(trade, Day) ? Professions.ExperienceFor(c.Offer.Grade) : 0;
         bool level = gained > 0 && career.Gain(trade, gained);
         career.Done++;
+        if (c.Offer.Client >= 0) Dealt(c.Who, People[c.Offer.Client].Household);
         Served(c.Offer);
         Close(c, JobState.Done);
         return new(true, true, paid, gained, level, say);
@@ -477,6 +479,7 @@ public sealed partial class World
     {
         if (Hour == 0) SettleRates();
         if (Hour == 18) SellOn();
+        if (Hour == 20) WitnessesTell();
         for (int i = _contracts.Count - 1; i >= 0; i--)
         {
             var c = _contracts[i];

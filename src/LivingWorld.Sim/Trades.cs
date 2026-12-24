@@ -310,7 +310,7 @@ public sealed partial class World
         if (!_settlers.Contains(who) || seller < 0 || seller >= People.Count || GoodOf(what) is not { } g) return (0, 0);
         var s = People[seller];
         int each = PaysFor(what, s.Price), bundle = Bundle(what);
-        if (!s.Alive || s.Side != Side.Town || s.Sells != g || s.JailDays > 0 || each <= 0) return (0, 0);
+        if (!s.Alive || s.Side != Side.Town || s.Sells != g || s.JailDays > 0 || each <= 0 || Shuns(seller, who)) return (0, 0);
         var purse = Households[s.Household];
         long n = Math.Min(Math.Min(units, who.Has(what) / bundle), Math.Min(StockLimit(s.Job) - s.Stock, purse.Coins / each));
         if (n <= 0) return (0, 0);
@@ -320,6 +320,7 @@ public sealed partial class World
         s.Stock += (int)n;
         who.Spend(what, (int)n * bundle);
         who.Pay(cost - tax);
+        Dealt(who, s.Household);
         Today.Trades++;
         Note(s, $"buys {Labour.Count(what, (int)n * bundle)} from a settler for {cost}");
         return ((int)n, cost - tax);
@@ -331,7 +332,7 @@ public sealed partial class World
     {
         if (!_settlers.Contains(who) || seller < 0 || seller >= People.Count || GoodOf(what) is not { } g || StuffOf(g) != what) return (0, 0);
         var s = People[seller];
-        if (!s.Alive || s.Side != Side.Town || s.Sells != g || s.JailDays > 0 || s.Price <= 0) return (0, 0);
+        if (!s.Alive || s.Side != Side.Town || s.Sells != g || s.JailDays > 0 || s.Price <= 0 || Shuns(seller, who)) return (0, 0);
         long n = Math.Min(Math.Min(units, s.Stock), Math.Min(who.Coins / s.Price, who.RoomFor(what)));
         if (n <= 0) return (0, 0);
         long cost = n * s.Price;
@@ -340,6 +341,7 @@ public sealed partial class World
         s.Stock -= (int)n; s.SoldToday += (int)n;
         _sales[(int)g] += cost; _units[(int)g] += n;
         who.Take(what, (int)n);
+        Dealt(who, s.Household);
         Today.Trades++;
         Note(s, $"sells {Labour.Count(what, (int)n)} to a settler for {cost}");
         return ((int)n, cost);

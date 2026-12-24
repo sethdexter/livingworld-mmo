@@ -159,7 +159,7 @@ public sealed partial class World
         foreach (var s in _shops)
         {
             int ask = s._asks[(int)what];
-            if (!s.Open || ask <= 0 || s._stock[(int)what] <= 0 || ask > most || best != null && ask >= best._asks[(int)what]) continue;
+            if (!s.Open || Shuns(buyer.Id, s.Keeper) || ask <= 0 || s._stock[(int)what] <= 0 || ask > most || best != null && ask >= best._asks[(int)what]) continue;
             int visits = s._known.GetValueOrDefault(buyer.Household);
             if (stall != null && ask > stall.Price * (visits >= 3 ? Shopkeeping.Loyalty : 1)) continue;
             if (visits > 0 || _rng.Chance(Math.Exp(-OffTheWay(HomeOf(buyer), s.At) / Shopkeeping.Noticed))) best = s;

@@ -283,10 +283,11 @@ public sealed partial class World
     /// <summary>Pays for a place in somebody's room for the rest of today. False if it is full, shut, or more than they have.</summary>
     public bool RentRoom(Settler who, Premise r)
     {
-        if (!_settlers.Contains(who) || !_premises.Contains(r) || !Usable(r) || MayUse(who, r) || r.Used >= r.Places || who.Coins < r.Fee) return false;
+        if (!_settlers.Contains(who) || !_premises.Contains(r) || !Usable(r) || MayUse(who, r) || r.Used >= r.Places || who.Coins < r.Fee || r.TownOwned && Wanted(who) || r.Owner >= 0 && Households[r.Owner].Members.Any(id => Shuns(id, who))) return false;
         if (r.PaidDay != Day) { r.Paid.Clear(); r.PaidDay = Day; }
         who.Pay(-r.Fee); PayOwner(r, r.Fee);
         r.Used++; r.Let++; r.Paid.Add(who);
+        Dealt(who, r.Owner);
         return true;
     }
 }

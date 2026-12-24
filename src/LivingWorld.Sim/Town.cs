@@ -151,7 +151,7 @@ public sealed partial class World
             if (n == 0) return;
             victim.Stock -= n; h.Bread += n; Today.Thefts++;
             Note(p, $"steals {n} bread from {victim.Name}");
-            if (_rng.Chance(0.35))
+            if (_rng.Chance(ThiefCaught()))
             {
                 p.JailDays = 4;
                 Remember(victim, p.Id, -60, MemoryKind.Robbed);
