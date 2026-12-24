@@ -32,7 +32,9 @@ void fragment() {
 		vec4 l = texture(land, uv);
 		col = l.rgb; water = smoothstep(0.35, 0.65, l.a);
 		float wood = texture(trees, uv).r;
-		col = mix(col, vec3(0.055, 0.085, 0.05), wood * 0.55 * (1.0 - water));
+		// Under a wood the ground is dark litter and shade; from far off this is what makes it read as forest.
+		float roof = smoothstep(0.08, 0.5, wood) * (0.75 + 0.25 * noise(p * 0.11));
+		col = mix(col, vec3(0.035, 0.06, 0.035), roof * 0.92 * (1.0 - water));
 	}
 	float tuft = noise(p * 0.9), patchy = noise(p * 0.045);
 	col *= mix(1.0, 0.86 + 0.28 * tuft, 1.0 - water) * (0.9 + 0.2 * patchy);

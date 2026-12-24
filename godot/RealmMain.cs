@@ -261,6 +261,9 @@ public partial class RealmMain : Node3D
             if (OS.GetCmdlineUserArgs().Contains("--realm-late"))
             {
                 Ahead(World.DaysPerYear * 30, 12);
+                _rig.Jump(Main.V(Largest().Centre), 600, 0.4f, false); await Snap("20-woods-600");
+                _rig.Jump(Main.V(Largest().Centre) + new Vector3(500, 0, 300), 160, 0.7f, false); await Snap("21-woods-160");
+                _rig.Jump(Main.V(Largest().Centre), 2500, 0.3f, false); await Snap("22-woods-2500");
                 if (_frame.Camps.Length > 0) { _rig.Jump(Main.V(_frame.Camps[0].Centre), 110, 0.6f, false); await Snap("12-a-troll-camp"); }
                 if (_frame.Gates.Length > 0) { _rig.Jump(Main.V(_frame.Gates[0].At), 90, 0.8f, false); await Snap("13-a-gate"); }
                 GD.Print($"dbg {_land.Dbg()} gate {(_frame.Gates.Length > 0 ? _frame.Gates[0].At : default)}");
@@ -298,7 +301,7 @@ public partial class RealmMain : Node3D
 public partial class Land : Node3D
 {
     const int FarSide = 2000, NearSide = 1024;
-    const float NearCell = 2, TreesWithin = 1100;
+    const float NearCell = 2, TreesWithin = 1500, TreesThick = 520;
     LivingWorld.Sim.Land _map = null!;
     Kit _kit = null!;
     ShaderMaterial _ground = null!;
@@ -457,11 +460,15 @@ public partial class Land : Node3D
                 int c = y * side + x, wood = _trees[c];
                 if (wood < 12 || (x - cx) * (x - cx) + (y - cy) * (y - cy) > reach * reach) continue;
                 uint h = Mix(x, y);
-                int count = 1 + wood * 4 / 256;
+                // Close by, a wood is as thick as it stands: a closed roof of crowns. Further off fewer, larger trees keep the same roof.
+                bool thick = (x - cx) * (x - cx) + (y - cy) * (y - cy) < (TreesThick / cell) * (TreesThick / cell);
+                float stands = Mathf.Sqrt(wood / 255f);
+                int count = thick ? 2 + (int)(stands * 22) : 1 + (int)(stands * 7);
+                float larger = thick ? 1 : 1.6f;
                 for (int k = 0; k < count; k++)
                 {
                     h = Pal.Hash(h + 977u * (uint)(k + 1));
-                    float px = corner + (x + Pal.Unit(h)) * cell, py = corner + (y + Pal.Unit(h >> 9)) * cell, size = 0.75f + 0.8f * Pal.Unit(h >> 17), turn = Pal.Unit(h >> 4) * Mathf.Tau;
+                    float px = corner + (x + Pal.Unit(h)) * cell, py = corner + (y + Pal.Unit(h >> 9)) * cell, size = (thick && k % 3 == 2 ? 0.3f + 0.35f * Pal.Unit(h >> 17) : 1.0f + 1.0f * Pal.Unit(h >> 17)) * larger, turn = Pal.Unit(h >> 4) * Mathf.Tau;
                     bool pine = _map.Height[c] > 0.5f ? Pal.Unit(h >> 13) < 0.8f : Pal.Unit(h >> 13) < 0.25f;
                     var into = pine ? pines : oaks;
                     float cs = Mathf.Cos(turn) * size, sn = Mathf.Sin(turn) * size;
