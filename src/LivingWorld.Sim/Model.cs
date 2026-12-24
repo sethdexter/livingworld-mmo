@@ -35,6 +35,7 @@ public sealed class Person
     public Place Place, LastPlace;
     public int BuildSite = -1;      // builders: the house they are working on today
     public int Room = -1, RoomDay = -1;         // the premises they work in, and the day that was arranged for
+    public int Shop = -1, ShopDay = -1;         // the settler's shop they keep, and the day
     public int Errand = -1, ErrandDay = -1;     // whom they did a job for, and when
     public int TripStart;           // carters: day they set out
 

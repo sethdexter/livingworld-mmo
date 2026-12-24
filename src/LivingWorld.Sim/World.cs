@@ -53,7 +53,7 @@ public sealed partial class World
     }
 
     /// <summary>Coins are only ever moved, never made or lost. This must equal <see cref="CoinsAtStart"/> forever.</summary>
-    public long CountCoins() => Treasury + OutsideCoins + Camp.Coins + Households.Sum(h => h.Coins) + Settlers.Sum(s => s.Coins) + HeldCoins;
+    public long CountCoins() => Treasury + OutsideCoins + Camp.Coins + Households.Sum(h => h.Coins) + Settlers.Sum(s => s.Coins) + HeldCoins + TillCoins;
     public long CoinsAtStart => _coinsAtStart;
 
     public void RunDays(int days) { for (int i = 0; i < days * 24; i++) StepHour(); }
@@ -97,6 +97,7 @@ public sealed partial class World
 
         if (Hour >= 7 && Hour <= 16)
         {
+            if (p.ShopDay == Day && p.Shop >= 0) { p.Place = Place.Work; return; }
             if (adult && Hour == ShoppingHour(p) && IsShopper(p)) { p.Place = Place.Market; Shop(p); return; }
             if (!adult || p.Sick || !_canWork(p)) { p.Place = Place.Home; if (adult && !p.Sick) LookForErrand(p); return; }
             p.Place = Place.Work;

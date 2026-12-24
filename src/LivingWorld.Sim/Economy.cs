@@ -56,6 +56,7 @@ public sealed partial class World
         }
         _healerSlots = _healers.Count * Workrooms.PatientsAtHome;
         ListPremises();
+        ManShops();
         _innSlots = _inns.Count * 30;
         // The town has good land for about a third of its people. Beyond that, farms get thinner.
         double land = 0.34 * _startPeople;
@@ -71,20 +72,21 @@ public sealed partial class World
     {
         int got = 0;
         var stalls = _stalls[(int)g];
-        for (int round = 0; round < 5 && got < want && stalls.Count > 0; round++)
+        for (int round = 0; round < 5 && got < want && (stalls.Count > 0 || _shops.Count > 0); round++)
         {
             Person? best = null;
             if (round == 0)
                 foreach (var m in buyer.Memories)
                     if (m.Kind == MemoryKind.GoodTrade && People[m.Who] is { Alive: true } s && s.Sells == g && s.Stock > 0 && Makes.ContainsKey(s.Job)
                         && s.JailDays == 0 && (best == null || s.Price < best.Price)) best = s;
-            for (int i = 0; i < 6; i++)
+            for (int i = 0; i < 6 && stalls.Count > 0; i++)
             {
                 var s = stalls[_rng.Next(stalls.Count)];
                 // A friend's stall wins unless another is clearly cheaper.
                 if (s.Alive && s.Stock > 0 && s.Sells == g && s.Id != buyer.Id && FeelingAbout(s, buyer.Id) > -40
                     && (best == null || s.Price < best.Price * 0.95)) best = s;
             }
+            if (_shops.Count > 0 && BetterShop(buyer, g, maxPrice, best) is { } shop) { int over = BuyAt(shop, buyer, purse, g, want - got); if (over == 0) break; got += over; continue; }
             if (best == null || best.Price > maxPrice) continue;
             int n = (int)Math.Min(Math.Min(want - got, best.Stock), purse.Coins / best.Price);
             if (n <= 0) break;

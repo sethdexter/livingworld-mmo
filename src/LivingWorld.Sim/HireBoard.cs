@@ -476,6 +476,7 @@ public sealed partial class World
     void StepContracts()
     {
         if (Hour == 0) SettleRates();
+        if (Hour == 18) SellOn();
         for (int i = _contracts.Count - 1; i >= 0; i--)
         {
             var c = _contracts[i];
