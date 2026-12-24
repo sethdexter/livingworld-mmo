@@ -85,7 +85,7 @@ public sealed partial class Realm
                 foreach (var x in f.Fields)
                 {
                     if (left < 0.05) break; double part, pace;
-                    if (need.What == Chore.Plough) { if (x.Tired || x.Sown >= 1) continue; if (x.Rough > 0 && (left = Grub(x, left, f)) <= 0.05) { last = x; break; } pace = Shared(x) * Tired(Map.Distance(x.At, s.Centre), 1) / (Croft.SowDays * x.Size); part = Math.Min(1 - x.Sown, left * pace); x.Sown = Math.Min(1, x.Sown + part + 1e-9); }
+                    if (need.What == Chore.Plough) { if (x.Tired || x.Sown >= 1) continue; if (x.Rough > 0 && (left = Grub(x, left, f)) <= 0.05) { last = x; break; } pace = Shared(x) * Tired(Map.Distance(x.At, s.Centre), 1) / (Croft.SowDays * x.Size); part = Seeds(f, x, Math.Min(1 - x.Sown, left * pace)); if (part < 1e-4) continue; x.Sown = Math.Min(1, x.Sown + part + 1e-9); }
                     else { if (x.Sown <= 0 || x.Reaped >= 1) continue; pace = Tired(Map.Distance(x.At, s.Centre), 1.5) / (Croft.ReapDays * x.Size); part = Math.Min(1 - x.Reaped, left * pace); double grain = part * YieldOf(x); x.Reaped = Math.Min(1, x.Reaped + part + 1e-9); f.Stock[(int)Ware.Grain] += (float)grain; s.Market.MadeToday[(int)Ware.Grain] += grain; }
                     left -= part / pace; last = x;
                 }

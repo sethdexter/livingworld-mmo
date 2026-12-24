@@ -11,7 +11,7 @@ public sealed partial class Realm
     double Keep(Family f, Ware w, double eats, bool farms)
     {
         double uses = f.Uses[(int)w] * 6;
-        if (w == Ware.Grain) return uses + (farms ? eats * ((195 - DayOfYear) % World.DaysPerYear + 12) / Callings.Feeds[0] * 0.8 : eats * 3);     // until the next harvest is in
+        if (w == Ware.Grain) return uses + (farms ? eats * ((195 - DayOfYear) % World.DaysPerYear + 12) / Callings.Feeds[0] * 0.8 + SeedKept(f) : eats * 3);     // until the next harvest is in, and the seed for the one after
         if (Callings.Food(w)) return uses + eats * 1.2 / Callings.Feeds[(int)w];
         if (w == Ware.Log) return uses + (Season is 2 or 3 ? 9 : 4) + (Roofed(f) ? 0 : 40);
         if (w == Ware.Plank) return uses + (f.Home is { Complete: false } ? 80 : 0);
@@ -46,7 +46,7 @@ public sealed partial class Realm
                     Put(f, f.Stock, w, over, !stands && Callings.Raw((Ware)w));
                     if (stands && !Callings.Service((Ware)w) && over * m.Price[w] > most) { most = over * m.Price[w]; sells = (Ware)w; }
                 }
-                if (most > 150) m.Stalls.Add((id, sells));
+                if (most > 150 && Boards(f)) m.Stalls.Add((id, sells));
             }
         }
         foreach (var f in Families)
@@ -63,7 +63,8 @@ public sealed partial class Realm
         for (int i = 0; i < n; i++) { var f = here[(from + i) % n]; if (Dealer(f)) Stockup(f, m); }
         for (int i = 0; i < n; i++) Shop(here[(from + i) % n], m);
         foreach (var f in Families) if (f.Trip is { Stays: >= 0, Homeward: false } trip && trip.To == m.Seat) LoadUp(f, trip, m);
-        foreach (var w in Works) if (!w.Done && Places[w.Settlement].Market == m) Fund(w, m);
+        foreach (var w in Works) if (Places[w.Settlement].Market == m) { if (w.Done) Upkeep_(w, m); else Fund(w, m); }
+        foreach (var s in Places) if (s.Market == m) Arms(s, m);
         Close(m);
 
         void Put(Family f, float[] stock, int w, double qty, bool gate)
@@ -147,6 +148,12 @@ public sealed partial class Realm
             if (hands > 0) Buy(f, null, m, Ware.Building, hands, m.Worth[(int)Ware.Building] * (0.8 + 0.5 * Math.Min(2, rich)), from: (b, n) => { home.Build(n, Roofed(f)); SendTo(b, home.Pitch.Door); });
         }
 
+        // Timber for the roof, seed for the spring, and boards for a cart.
+        double patch = f.Worn - 3 - f.Stock[(int)Ware.Plank] - 0.5 * Labour.PlanksPerLog * f.Stock[(int)Ware.Log]; if (patch > 3 && !pressed) Need(Ware.Plank, Math.Min(10, patch), 1.4);
+        double seed = Season is 3 or 0 && f.Fields.Count > 0 ? SeedKept(f) - f.Stock[0] : 0; if (seed > 1) Need(Ware.Grain, Math.Min(40, seed), 1.8);
+        if (!f.HasCart && f.Members.Exists(i => Souls[i].Calling == Job.Merchant)) { if (f.Stock[(int)Ware.Plank] < CartPlanks) Need(Ware.Plank, CartPlanks - f.Stock[(int)Ware.Plank], 1.6); if (f.Stock[(int)Ware.Tool] < 1) Need(Ware.Tool, 1, 1.6); Carts(f); }
+
+        void Need(Ware w, double n, double keen) { double before = m.UnmetToday[(int)w]; Buy(f, null, m, w, n, m.Worth[(int)w] * keen); m.UnmetToday[(int)w] = Math.Min(m.UnmetToday[(int)w], before + n * 0.1); }
         void Wants(Ware w, double rate, double keen, bool able)
         {
             ref float due = ref f.Due[(int)w]; due = (float)Math.Min(due + rate, Math.Max(3, rate * 6)); bool part = Callings.Service(w) || w is Ware.Ale or Ware.Candle;

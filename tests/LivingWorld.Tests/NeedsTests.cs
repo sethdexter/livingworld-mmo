@@ -124,4 +124,31 @@ public class WhatPeopleNeed
         }
         Assert.Fail("no raid that the trolls won");
     }
+
+    [Fact]
+    public void WhatStandsHasToBeKeptUp()
+    {
+        var r = Land(1, false, 3); var f = r.Families.First(f => !f.Gone && f.Home is { Complete: true } && f.Members.Any(i => r.Souls[i].Years(r.Day) is >= 18 and < 60)); var h = f.Home!; Assert.True(h.Timber > 20);
+        // A bad roof is mended out of what they have, and what they used is gone.
+        f.Worn = h.Timber * 0.3; f.Stock[(int)Ware.Plank] = 60; double worn = f.Worn; r.RunDays(8); Assert.True(f.Worn < worn - 5, $"{worn} and then {f.Worn}"); Assert.True(f.Stock[(int)Ware.Plank] < 60);
+        // A building nobody sees to comes down in the end.
+        var w = r.Works.First(w => w.Done && w.NeedPlanks > 0); w.Rotten = w.NeedPlanks * 0.31; w.Owner = -1; r.StepDay(); Assert.False(w.Done);
+    }
+
+    [Fact]
+    public void NothingIsSownWithoutSeed()
+    {
+        var r = Land(2, false, 3); while (r.Day % World.DaysPerYear != 0) r.StepDay();
+        foreach (var f in r.Families) f.Stock[0] = 0; foreach (var m in r.Markets) m.Stalls.Clear(); r.StepDay(); Assert.All(r.Fields, x => Assert.True(x.Sown < 0.02));
+        foreach (var f in r.Families) f.Stock[0] = 400; for (int i = 0; i < 20; i++) r.StepDay(); Assert.Contains(r.Fields, x => x.Sown > 0.5);
+    }
+
+    [Fact]
+    public void ASettlerEatsOrWeakens()
+    {
+        var r = Land(1, false, 0); var who = r.Settle(0); who.Take(Ware.Bread, 3); r.RunDays(5); Assert.Equal(0, who.Has(Ware.Bread)); Assert.Equal(0, who.DaysHungry); Assert.Equal(100, who.Health);
+        r.RunDays(4); Assert.Equal(4, who.DaysHungry); Assert.True(who.Health < 100); int low = who.Health; who.Rest(48); Assert.Equal(low, who.Health);
+        r.RunDays(40); Assert.InRange(who.Health, 1, 15); who.Take(Ware.Fish, 4); r.StepDay(); Assert.Equal(0, who.DaysHungry); who.Rest(24); Assert.True(who.Health > 15);
+        who.Lodges = true; r.RunDays(10); Assert.Equal(0, who.DaysHungry);
+    }
 }

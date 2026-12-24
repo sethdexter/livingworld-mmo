@@ -72,7 +72,7 @@ public sealed partial class Realm
     {
         if (person < 0 || person >= Souls.Count || Souls[person] is not { Alive: true, Clan: < 0, Sick: false } p || p.Years(Day) is < 16 or > 62) return 0;
         var f = Families[p.Family]; var s = Places[f.Place]; bool guard = p.Calling == Job.Guard; double sound = 0.3 + 0.7 * whole * p.Health;
-        double ours = (guard ? GuardStrength : FolkStrength) * sound + beside.Sum(i => i == person ? 0 : Strength(Souls[i])) + (arm == Arm.None ? 0.2 : 1) * (who.Health / 100.0) + 0.35 * FolkStrength * Math.Min(12, about), theirs = Math.Max(1, trolls) * TrollStrength, odds = ours * ours / (ours * ours + theirs * theirs);
+        double ours = (guard ? p.Armed ? GuardStrength : StaveStrength : FolkStrength) * sound + beside.Sum(i => i == person ? 0 : Strength(Souls[i])) + (arm == Arm.None ? 0.2 : 1) * (who.Health / 100.0) + 0.35 * FolkStrength * Math.Min(12, about), theirs = Math.Max(1, trolls) * TrollStrength, odds = ours * ours / (ours * ours + theirs * theirs);
         double door = Math.Clamp(1 - Map.Distance(at, HomeOf(f)) / 220, 0, 1), young = f.Members.Count(i => Souls[i].Years(Day) < 14); bool alone = young > 0 && Adults(f) == 1, kin = beside.Any(i => i != person && Souls[i].Family == p.Family);
         return 0.5 * odds + door * (0.15 + 0.05 * Math.Min(4, young)) + (kin ? 0.25 : 0) - (alone ? 0.15 : 0) + Math.Min(0.2, 0.03 * who.DealingsWith(f.Id)) - (Shuns(f, who) ? 0.4 : 0)
             // A guard lives by this, as long as it is the place that pays them.

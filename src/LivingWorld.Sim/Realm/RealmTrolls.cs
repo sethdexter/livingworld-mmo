@@ -8,6 +8,8 @@ public sealed class Clan
     /// <summary>Days of food for one troll, and coin they have taken.</summary>
     public double Food; public long Coins;
     public readonly List<Plot> Huts = new();
+    /// <summary>Logs dragged in for the next hut.</summary>
+    internal double Poles;
     /// <summary>How sorely each place has hurt them, by its number. It fades.</summary>
     internal readonly Dictionary<int, double> Wary = new();
     /// <summary>How much they have come to fear somebody who has killed their own. It fades with the months.</summary>
@@ -38,7 +40,7 @@ public sealed partial class Realm
     readonly Dictionary<(int, int), double> _peril = new();
     /// <summary>How far trolls go to strike and be there by evening, in metres.</summary>
     const double Strikes = 10_000; const double Forages = 1500;
-    const double TrollStrength = 1.8, GuardStrength = 1.3, FolkStrength = 0.6;
+    const double TrollStrength = 1.8, GuardStrength = 1.3, FolkStrength = 0.6, StaveStrength = 0.8;
 
     static bool Wild(Terrain t) => t is Terrain.Forest or Terrain.Heath or Terrain.Rock or Terrain.Marsh;
     /// <summary>How many trolls the wild land about a spot would feed. Where people live near, there is less to be had.</summary>
@@ -108,7 +110,7 @@ public sealed partial class Realm
         if (!starving && days > 6 && _rng.Chance(n * 0.12 / World.DaysPerYear * (days > 25 ? 1.6 : 1))) Whelp(clan, 0);
         // Hungry or beset, more of them take up the club.
         if (Day % 6 == clan.Id % 6) { double want = 0.25 + 0.35 * hunger; var who = clan.Members.Select(i => Souls[i]).Where(p => p.Years(Day) >= 14 && (p.Calling == Job.Warrior) != (warriors < want * grown)).OrderByDescending(p => p.Nature.Restless).FirstOrDefault(); if (who != null && Math.Abs(warriors - want * grown) > 1) who.Calling = warriors < want * grown ? Job.Warrior : Job.Forager; }
-        while (clan.Huts.Count < (n + 2) / 4 && PutUpHut(clan)) { }
+        while (clan.Huts.Count < (n + 2) / 4 && Poles(clan) && PutUpHut(clan)) { }
         if (n > 40 && n > clan.Room * 1.15 && Day - clan.MovedDay > 200 && _rng.Chance(0.02))
         {
             // Too many mouths for one valley.
@@ -284,7 +286,7 @@ public sealed partial class Realm
 
     static void Alarm(Settlement s, double by) => s.Dread += (1 - s.Dread) * by;
     static void Soothe(Settlement s, double by) => s.Dread = Math.Max(0, s.Dread - by);
-    double Strength(Soul p) => (p.Clan >= 0 ? TrollStrength : p.Calling == Job.Guard ? GuardStrength : FolkStrength) * (0.7 + 0.3 * p.Health);
+    double Strength(Soul p) => (p.Clan >= 0 ? TrollStrength : p.Calling == Job.Guard ? p.Armed ? GuardStrength : StaveStrength : FolkStrength) * (0.7 + 0.3 * p.Health);
     IEnumerable<Soul> Able(Settlement s) { foreach (int i in s.Families) foreach (int k in Families[i].Members) if (Souls[k] is var p && !p.Sick && p.Health > 0.55 && p.Years(Day) is >= 16 and <= 58 && Families[i].Trip?.Who != k) yield return p; }
     List<Soul> TurnOut(Settlement s, double guards, double folk) => Able(s).Where(p => _rng.Chance(p.Calling == Job.Guard ? guards : folk * (0.55 + 0.9 * p.Nature.Restless))).ToList();
     /// <summary>What trolls would reckon with if they came.</summary>

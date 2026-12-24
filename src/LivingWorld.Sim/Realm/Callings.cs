@@ -57,7 +57,7 @@ public static class Callings
         new(Job.Healer, "healer", Haunt.Home, 0, L((Ware.Healing, 5)), L((Ware.Herb, 2)), 0, "herb_rack"),
         new(Job.Forager, "herb gatherer", Haunt.Woods, 1, L((Ware.Herb, 5), (Ware.Greens, 3)), L()),
         new(Job.Priest, "priest", Haunt.Home, 0, L((Ware.Blessing, 14)), L(), 0, "candle_table"),
-        new(Job.Scribe, "scribe", Haunt.Home, 0, L((Ware.Writing, 4)), L(), 800, "writing_desk"),
+        new(Job.Scribe, "scribe", Haunt.Home, 0, L((Ware.Writing, 4)), L((Ware.Hide, 0.4)), 800, "writing_desk"),
         new(Job.Grocer, "grocer", Haunt.Home, 0, L(), L(), 3000, "crate"),
         new(Job.Merchant, "merchant", Haunt.Round, 0, L(), L(), 5000, "chest_ironbound"),
     };

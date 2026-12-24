@@ -23,7 +23,7 @@ public partial class RealmMain
     const double Sees = 24, Flees = 9;
     const int PeopleToATroll = 3;
     double _reel = -1, _downFor = -1, _nerveAt;
-    int _restedTo = -1, _struckBy = -1;
+    int _restedTo = -1, _struckBy = -1, _toldHungry;
     Moves _folkMoves = null!, _trollMoves = null!;
     const float FoeEase = 0.2f, DarkSeconds = 3.2f, OutOfReach = 1.5f;
     /// <summary>A troll this near has no choice but to fight, and people this near stand with the player as far as a troll can tell.</summary>
@@ -71,7 +71,7 @@ public partial class RealmMain
     {
         if (_self is not { } me) return;
         _folkMoves ??= Moves.Of("human"); _trollMoves ??= Moves.Of("troll"); _fray ??= new Fray(me);
-        int hour = _frame.Day * 24 + _frame.Hour; if (_restedTo >= 0 && hour > _restedTo) { me.Rest(hour - _restedTo); Meet(); } _restedTo = hour;
+        int hour = _frame.Day * 24 + _frame.Hour; if (_restedTo >= 0 && hour > _restedTo) { me.Rest(hour - _restedTo); Meet(); if (me.DaysHungry > 0 && _toldHungry != me.DaysHungry) _hud.Flash(me.DaysHungry > 2 ? "You are weak with hunger. Buy something to eat." : "You have nothing to eat. No wound mends on an empty stomach."); _toldHungry = me.DaysHungry; } _restedTo = hour;
         var at = MyPoint; bool awake = me.Health > 0 && _downFor < 0, within = _me.Feet.Y < OutOfReach; int folk = 0;
         for (int i = 0; i < _crowd.SeenIds.Count; i++) if (_crowd.SeenAt[i].DistanceTo(_me.Feet) < Stands && _realm.Souls[_crowd.SeenIds[i]] is { Clan: < 0, Calling: Job.Guard } && _fray.Side(_crowd.SeenIds[i]) == null) folk++;
         foreach (var a in _fray.Allies) if (a.Stands) folk++;
@@ -156,7 +156,7 @@ public partial class RealmMain
             {
                 bool guard = w.Job == Job.Guard, comes = beside.Count < trolls * PeopleToATroll && _realm.StandsBy(w.Id, 1, trolls, beside, about - 1, me, _arm, w.At); if (!comes && (guard || w.Far > Flees)) continue;
                 // What people have to hand is an axe, and they are slower with it than those who fight for a living.
-                if (fray.Stand(w.Id, w.At, w.Facing, guard ? Arm.SwordAndShield : Arm.Axe, guard ? 1 : 0.6, guard ? 0.8 : 1.4, !comes) == null) continue;
+                if (fray.Stand(w.Id, w.At, w.Facing, guard && _realm.Souls[w.Id].Armed ? Arm.SwordAndShield : Arm.Axe, guard ? 1 : 0.6, guard ? 0.8 : 1.4, !comes) == null) continue;
                 _besides[w.Id] = (w.Look, w.Job); if (!comes) continue; if (beside.Count == 0) _hud.Flash($"{_realm.Souls[w.Id].Name} comes to your side."); beside.Add(w.Id);
             }
         }, wait: false);

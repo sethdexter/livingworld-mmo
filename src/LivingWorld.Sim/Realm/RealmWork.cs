@@ -74,6 +74,13 @@ public sealed partial class Realm
             if (fuel) { fuel = false; if (Fell(p, f, s, 5)) continue; }
             // A roof matters more than anything that is not food or fire. One of them keeps earning if there are two.
             if (roofless && (adults == 1 ? (Day + id) % 3 != 0 : building < adults - 1 || p.Calling == Job.None) && Raise(p, f, s)) { building++; continue; }
+            // Water first: a place without a well digs one between them, out of field stones and their own logs.
+            if (s.Project is { Plan: "well" } well && Own(id, Day, 82) < 0.25)
+            {
+                well.Days = Math.Min(well.NeedDays, well.Days + 0.6); well.Stone = Math.Min(well.NeedStone, well.Stone + 1.5); if (well.Planks < well.NeedPlanks && f.Stock[(int)Ware.Log] > 2) { f.Stock[(int)Ware.Log] -= 1; well.Planks += Labour.PlanksPerLog; }
+                well.Version++; p.Doing = Doing.Boon; p.AtHome = false; p.At = well.Place.At; continue;
+            }
+            if (Patches(p, f)) continue;
             if (Toil(p, f, s, p.Calling) || p.Spare != p.Calling && Toil(p, f, s, p.Spare)) continue;
             if (!roofless && building == 0 && f.Home is { Complete: false } && Raise(p, f, s)) { building++; continue; }
             if (f.Stock[(int)Ware.Log] < 12 && Fell(p, f, s, 6)) continue;
@@ -173,7 +180,7 @@ public sealed partial class Realm
                 if (on == null && DayOfYear < 27 && MoreLand(f, s)) { on = Clear(f, s); if (on is { Heart: >= 1 }) left *= 0.8; }
                 if (on == null) break;
                 if (on.Rough > 0 && (left = Grub(on, left, f)) <= 0.05) { last = on; break; }
-                double pace = Shared(on) * Tired(Map.Distance(on.At, s.Centre), 1) / (Croft.SowDays * on.Size), part = Math.Min(1 - on.Sown, left * pace); on.Sown = Math.Min(1, on.Sown + part + 1e-9); left -= part / pace;
+                double pace = Shared(on) * Tired(Map.Distance(on.At, s.Centre), 1) / (Croft.SowDays * on.Size), part = Seeds(f, on, Math.Min(1 - on.Sown, left * pace)); if (part < 1e-4) break; on.Sown = Math.Min(1, on.Sown + part + 1e-9); left -= part / pace;
             }
             else if (Season == 1)
             {

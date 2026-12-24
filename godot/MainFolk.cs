@@ -55,7 +55,7 @@ public partial class RealmMain
 
     void Walk(bool on)
     {
-        if (on == _afoot) return;
+        if (on == _afoot) return; if (_self is { } who) who.Lodges = !on;
         if (on)
         {
             if (_skip != null) return;
@@ -159,7 +159,7 @@ public partial class RealmMain
             if (WoodHere(at) >= 12 && _houses.Inside < 0) { _hand = Hand.Tree; _prompt = _felling > 0 ? "" : "F  fell a tree"; }
         }, wait: false);
         _hud.SetPrompt(_prompt == "" ? null : _prompt);
-        if (_self is { } me) _hud.SetPurse($"{me.Coins:N0} coins  ·  {me.Weight} of {Labour.CarryLimit} kg{(me.Health < 100 ? $"  ·  {(me.Limps ? "badly hurt" : "hurt")}, {me.Health} of 100" : "")}{(me.Hooded ? "  ·  hood up" : "")}");
+        if (_self is { } me) _hud.SetPurse($"{me.Coins:N0} coins  ·  {me.Weight} of {Labour.CarryLimit} kg{(me.DaysHungry > 0 ? $"  ·  hungry, {me.DaysHungry} {(me.DaysHungry == 1 ? "day" : "days")}" : "")}{(me.Health < 100 ? $"  ·  {(me.Limps ? "badly hurt" : "hurt")}, {me.Health} of 100" : "")}{(me.Hooded ? "  ·  hood up" : "")}");
     }
     int WoodHere(Point p) => LivingWorld.Sim.Land.At(p) is >= 0 and var c && c < _frame.Trees.Length ? _frame.Trees[c] : 0;
 
@@ -348,7 +348,7 @@ public partial class RealmMain
         foreach (var s in _realm.Places) if (_realm.FineOn(me, s.Id) is > 0 and var fine) rows.Add(new($"The guards of {s.Name} have your name, and want {fine:N0} coins of you."));
         rows.Add(new("What you have in hand", Combat.Weapons.Where(x => me.Owns(x.Arm)).Select(x => ($"folk:arm:{(int)x.Arm}", x.Arm == Arm.None ? "Nothing" : Large(x.Name), _arm != x.Arm)).ToArray()));
         rows.Add(new("What you have on", ("folk:hood", me.Hooded ? "Put your hood down" : "Put your hood up", true), ("folk:coat", "Turn your coat", true)));
-        if (_realm.PlaceAt(MyPoint) is { } here && here.Market.Seat == here.Id && MyStall(here.Id) == null) rows.Add(new($"{here.Name} has a market. A stall there costs {Realm.RentAt(here)} coins a day, and somebody to mind it about {_realm.ClerkAsks(here)}.", ("folk:open", "Take a stall", _realm.FineOn(me, here.Id) == 0)));
+        if (_realm.PlaceAt(MyPoint) is { } here && here.Market.Seat == here.Id && MyStall(here.Id) == null) rows.Add(new($"{here.Name} has a market. A stall there takes {Realm.StallPlanks} planks to put up. The ground costs {Realm.RentAt(here)} coins a day, and somebody to mind it about {_realm.ClerkAsks(here)}.", ("folk:open", "Take a stall", _realm.FineOn(me, here.Id) == 0 && me.Has(Ware.Plank) >= Realm.StallPlanks)));
         foreach (var b in _realm.Booths.Where(b => b.Stands && b.Keeper == me)) rows.Add(new($"Your stall in {_realm.Places[b.Place].Name}: {b.Till:N0} coins in the till, {b.TookToday:N0} taken yesterday{(b.Clerk < 0 ? ", nobody minding it" : "")}.", ("folk:stall", "See to it", _realm.PlaceAt(MyPoint)?.Id == b.Place)));
     }
 
@@ -468,7 +468,7 @@ public partial class RealmMain
 
             int c = Enumerable.Range(0, _frame.Trees.Length).Where(i => _frame.Trees[i] > 120).OrderBy(i => Map.Distance(LivingWorld.Sim.Land.Middle(i), town.Centre)).First(); To(LivingWorld.Sim.Land.Middle(c)); Look(); Check(_hand == Hand.Tree, $"in the wood: {_prompt}"); Use(); await Frames(30); await Snap("05-felling"); await Frames(150); Check(_self.Has(Ware.Log) > 0, $"{_self.Has(Ware.Log)} logs");
 
-            To(town.Centre); FolkDo("folk:open"); var b = _realm.Booths.LastOrDefault(); Check(b != null, "takes a stall");
+            To(town.Centre); FolkDo("folk:open"); Check(_realm.Booths.Count == 0, "no stall without planks for it"); _self.Take(Ware.Plank, Realm.StallPlanks); FolkDo("folk:open"); var b = _realm.Booths.LastOrDefault(); Check(b != null, "takes a stall");
             if (b != null) { FolkDo("folk:shelve:" + (int)Ware.Log); FolkDo("folk:till:100"); FolkDo("folk:clerk"); Check(b.Has(Ware.Log) > 0 && b.Clerk >= 0, "with logs on it and a helper"); await Snap("06-own-stall"); ClosePage(); }
 
             int victim = -1; for (int h = 0; h < 40 && victim < 0; h++) { Hour(); if (_frame.Hour is < 9 or > 16) continue; for (int i = 0; i < _frame.Count; i++) if (_realm.Souls[_frame.Walkers[i].Id] is { Clan: < 0, Alive: true, Calling: not Job.Guard } p && p.Grown(_realm.Day) && _realm.Families[p.Family].Coins > 400 && _frames.Where(p.Id, Part, _frame) is { Indoors: false } w && Map.Distance(w.At, town.Centre) < town.Reach) { victim = p.Id; break; } }
@@ -477,7 +477,7 @@ public partial class RealmMain
             // The town learns of it overnight. Then a guard who meets them runs after them and takes them.
             int guard = -1; for (int h = 0; h < 24 * 5 && guard < 0; h++) { Hour(); for (int i = 0; i < _frame.Count; i++) if (_frame.Walkers[i].Look == Sim.Look.Guard && _realm.LookedFor(_self, _realm.Families[_realm.Souls[_frame.Walkers[i].Id].Family].Place) && _frames.Where(_frame.Walkers[i].Id, Part, _frame) is { Indoors: false }) { guard = _frame.Walkers[i].Id; break; } }
             if (guard < 0) GD.Print("folk --   no guard of a place that wants them came by, so nobody gave chase");
-            else { var g = _frames.Where(guard, Part, _frame)!.Value.At; To(new Point(g.X + 12, g.Y + 4)); bool came = false; for (int n = 0; n < 83; n++) { await Frames(1); came |= _chase.Count > 0 || _realm.Wrongs.Count == 0; } Check(came, "a guard comes after them"); await Snap("08-taken"); Check(_realm.Wrongs.Count == 0, "and takes them"); if (_skip != null) await _skip; _skip = null; }
+            else { var g = _frames.Where(guard, Part, _frame)!.Value.At; foreach (var (x, y) in new[] { (10, 4), (-10, 4), (4, -10), (-4, 10), (6, 3), (-6, -3) }) { To(new Point(g.X + x, g.Y + y)); if (Map.Distance(MyPoint, g) < Justice.GuardKnowsAt - 3) break; } bool came = false; GD.Print($"folk --   a guard {Map.Distance(MyPoint, g):0} m off"); for (int n = 0; n < 83; n++) { await Frames(1); came |= _chase.Count > 0 || _realm.Wrongs.Count == 0; } Check(came, "a guard comes after them"); await Snap("08-taken"); Check(_realm.Wrongs.Count == 0, "and takes them"); if (_skip != null) await _skip; _skip = null; }
             }
             // Out to the trolls, with a spear in hand.
             var clan = _realm.Clans.Where(x => x.Members.Any(i => _realm.Souls[i].Calling == Job.Warrior)).OrderByDescending(x => x.Members.Count).FirstOrDefault(); int foe = -1;
@@ -516,7 +516,7 @@ public partial class RealmMain
                     if (!shot && _fray.Allies.Any(a => a.Doing == AllyDoing.Swinging)) { shot = true; await Snap("11-side-by-side"); }
                     if (n % 3 == 0 && _fray.Foes.OrderBy(q => Map.Distance(q.At, MyPoint)).FirstOrDefault() is { } q1) Strike(Math.Atan2(q1.At.Y - MyPoint.Y, q1.At.X - MyPoint.X));
                 }
-                await Snap("12-after"); Check(came > 0, $"{came} come to help, {ran} run, {_hurt.Count - hurt} struck down, {_fray.Foes.Count} trolls left, health {_self.Health}"); if (_downFor >= 0) for (int n = 0; n < 90 && _downFor >= 0; n++) await Frames(1); EndFray();
+                await Snap("12-after"); Check(came > 0 || ran > 0 && _realm.Wrongs.Count > 0, $"{(_realm.Wrongs.Count > 0 ? "to one they know for a robber " : "")}{came} come to help, {ran} run, {_hurt.Count - hurt} struck down, {_fray.Foes.Count} trolls left, health {_self.Health}"); if (_downFor >= 0) for (int n = 0; n < 90 && _downFor >= 0; n++) await Frames(1); EndFray();
             }
             // A guard on the far side of a house comes round it, not through it.
             int runner = _realm.Souls.First(p => p.Alive && p.Clan < 0).Id, houses = 0, through = 0, caught = 0; var stood = MyPoint;

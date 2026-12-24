@@ -139,7 +139,7 @@ public sealed partial class Realm
         f.Coins = 2500 + (long)(9000 * Math.Pow(_rng.Unit(), 1.6)); CoinsBrought += f.Coins;
         double eats = Eats(f);
         f.Stock[(int)Ware.Grain] = (float)(eats * food * 1.15); f.Stock[(int)Ware.Cheese] = (float)(eats * 4); f.Stock[(int)Ware.Tool] = 3; f.Stock[(int)Ware.Log] = 3; f.Stock[(int)Ware.Pot] = 1;
-        PitchTent(f, s);
+        f.HasCart = true; PitchTent(f, s);
         if (!quietly) { Came += f.Members.Count; Tell("arrival", $"The {name} family, {f.Members.Count} of them, come to {s.Name}."); }
         return f;
     }
@@ -201,6 +201,7 @@ public sealed partial class Realm
         foreach (var f in Families) if (!f.Gone) { Pilfer(f); Evening(f); }
         foreach (var s in Places) if (s.Living) Affairs(s);
         Lives();
+        Weathers();
         Wear();
         CountPeople();
         Day++;

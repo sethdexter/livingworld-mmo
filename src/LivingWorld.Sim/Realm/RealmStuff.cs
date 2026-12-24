@@ -1,0 +1,133 @@
+namespace LivingWorld.Sim;
+
+public sealed partial class Family
+{
+    /// <summary>Planks' worth of their house that weather and use have spoiled and nobody has made good yet.</summary>
+    public double Worn;
+    /// <summary>Whether they have a cart, how far gone it is, and whether they have boards to sell from.</summary>
+    public bool HasCart; internal double CartWorn; public bool HasStall;
+}
+
+public sealed partial class Settler
+{
+    /// <summary>Days of food still in them, and how many days they have gone without.</summary>
+    internal double Fed = 2; public int DaysHungry { get; internal set; }
+    /// <summary>True while nobody is walking about as them: they are taken to look after themselves.</summary>
+    public bool Lodges = false;
+}
+
+/// <summary>
+/// What things take to keep, not only to make: a roof needs planks now and then, a field needs seed, a guard needs a spear. All of it
+/// comes out of somebody's store or off the market, so somebody has felled, dug or grown it first.
+/// </summary>
+public sealed partial class Realm
+{
+    /// <summary>The share of its timber and of its stone that a building loses in a year to weather and use.</summary>
+    const double RotsAYear = 0.04, CrumblesAYear = 0.008;
+    /// <summary>A building that has lost this share of its timber, and nobody has mended, is no longer fit for anything.</summary>
+    const double FallsIn = 0.3;
+    /// <summary>Grain that goes into the ground for each measure of land, about an eighth of what a middling harvest gives back.</summary>
+    internal const double SeedCorn = 30;
+    /// <summary>What a cart is made of, and how many metres of road wear one out.</summary>
+    const double CartPlanks = 10, CartLasts = 500_000, PackLoad = 60;
+    /// <summary>What a stall's boards take, and a troll's hut.</summary>
+    public const int StallPlanks = 8; const double StallLogs = 2, HutLogs = 6;
+
+    // ---- roofs, walls and bridges ----
+
+    /// <summary>A day of weather on everything that stands.</summary>
+    void Weathers()
+    {
+        foreach (var f in Families) if (!f.Gone && f.Home is { Complete: true } h) f.Worn = Math.Min(h.Timber * 0.6, f.Worn + h.Timber * RotsAYear / World.DaysPerYear * (0.7 + 0.6 * Own(h.Id, Year, 81)));
+        foreach (var w in Works)
+        {
+            if (!w.Done) continue; w.Rotten += w.NeedPlanks * RotsAYear / World.DaysPerYear; w.Cracked += w.NeedStone * CrumblesAYear / World.DaysPerYear;
+            if (w.Rotten < w.NeedPlanks * FallsIn || w.NeedPlanks <= 0) continue;
+            // Nobody has seen to it for years. What was spoiled has to be made anew before it is any use.
+            w.Planks = Math.Max(0, w.Planks - w.Rotten); w.Stone = Math.Max(0, w.Stone - w.Cracked); w.Days = Math.Max(0, w.Days - w.NeedDays * FallsIn); w.Rotten = w.Cracked = 0; w.Version++;
+            if (Places[w.Settlement].Living) Tell("building", $"{(w.Plan == "wall" ? "The wall" : "The " + w.Plan.Replace('_', ' '))} of {Places[w.Settlement].Name} has fallen into ruin.");
+        }
+    }
+    /// <summary>How badly a family's roof lets the weather in, from 0 to 1.</summary>
+    static double Leaks(Family f) => f.Home is { Complete: true, Timber: > 0 } h ? Math.Clamp((f.Worn / h.Timber - 0.04) / 0.3, 0, 1) : 0;
+
+    /// <summary>One of them spends the day on the roof, if it is bad enough to bother them and there is timber. Careful people do not let it come to much.</summary>
+    bool Patches(Soul p, Family f)
+    {
+        if (f.Home is not { Complete: true } h || f.Worn < 3 + 9 * (1 - Head(f)!.Nature.Careful)) return false;
+        double most = Math.Min(f.Worn, Carpentry.PlanksPerDay * Math.Max(0.45, p.SkillAt(Job.Builder))), sawn = Math.Min(most, f.Stock[(int)Ware.Plank]), logs = Math.Min((most - sawn) / Labour.PlanksPerLog, Math.Max(0, f.Stock[(int)Ware.Log] - (Season == 3 ? 3 : 1)));
+        double done = sawn + logs * Labour.PlanksPerLog; if (done < 2) return false;
+        f.Stock[(int)Ware.Plank] -= (float)sawn; f.Stock[(int)Ware.Log] -= (float)logs; f.Worn -= done; WearTool(f); Learn(p, Job.Builder);
+        p.Doing = Doing.Build; p.Acting = Job.Builder; p.AtHome = false; p.At = h.Pitch.On(3 * (Own(p.Id, Day, 4) - 0.5), Pitch.Front + 1); return true;
+    }
+
+    /// <summary>Whoever a building belongs to pays to have it kept up.</summary>
+    void Upkeep_(Structure w, Market m)
+    {
+        if (w.Rotten < Math.Max(2, w.NeedPlanks * 0.03)) return; Family? f = w.Owner >= 0 ? Families[w.Owner] : null; var s = Places[w.Settlement]; if (f is { Gone: true }) return;
+        if ((f?.Coins ?? s.Treasury) < m.DaysPay * 2) return; var basket = new float[Callings.Wares];
+        Buy(f, s, m, Ware.Plank, Math.Min(12, w.Rotten), m.Worth[(int)Ware.Plank] * 1.6, into: basket); if (w.Cracked >= 1) Buy(f, s, m, Ware.Stone, Math.Min(6, w.Cracked), m.Worth[(int)Ware.Stone] * 1.6, into: basket);
+        w.Rotten -= basket[(int)Ware.Plank]; w.Cracked = Math.Max(0, w.Cracked - basket[(int)Ware.Stone]);
+        double days = basket[(int)Ware.Plank] / Carpentry.PlanksPerDay; if (days > 0.05) Buy(f, s, m, Ware.Building, days, m.Worth[(int)Ware.Building] * 1.6, from: (b, _) => SendTo(b, w.Place.At));
+    }
+
+    // ---- seed ----
+
+    /// <summary>How much of a strip they have the seed for, out of what they mean to sow. The seed goes into the ground.</summary>
+    static double Seeds(Family f, Croft x, double part)
+    {
+        double needs = part * x.Size * SeedCorn, has = f.Stock[(int)Ware.Grain]; if (needs > has) { part *= has / needs; needs = has; }
+        f.Stock[(int)Ware.Grain] -= (float)needs; return part;
+    }
+    /// <summary>The grain they must not eat or sell if they are to sow what they have next spring.</summary>
+    double SeedKept(Family f) { double all = 0; foreach (var x in f.Fields) if (!x.Tired) all += x.Size * (Season == 0 ? 1 - x.Sown : Season == 1 ? 0 : 1); return all * SeedCorn; }
+
+    // ---- arms, carts and boards ----
+
+    /// <summary>What a guard needs to be worth their pay: iron for a spear and a shield, and wood for both. The chest buys it.</summary>
+    void Arms(Settlement s, Market m)
+    {
+        foreach (int i in s.Families) foreach (int k in Families[i].Members)
+        {
+            var p = Souls[k]; if (p.Calling != Job.Guard) continue;
+            if (p.Armed) { if (_rng.Chance(1.0 / (3 * World.DaysPerYear))) p.Armed = false; continue; }
+            if (s.Racked > 0) { s.Racked--; p.Armed = true; continue; }
+            if (s.Rack[0] < 2) { var got = new float[Callings.Wares]; Buy(null, s, m, Ware.Tool, 2 - s.Rack[0], m.Worth[(int)Ware.Tool] * 2, into: got); s.Rack[0] += got[(int)Ware.Tool]; }
+            if (s.Rack[1] < 3) { var got = new float[Callings.Wares]; Buy(null, s, m, Ware.Plank, 3 - s.Rack[1], m.Worth[(int)Ware.Plank] * 2, into: got); s.Rack[1] += got[(int)Ware.Plank]; }
+            if (s.Rack[0] >= 1.98 && s.Rack[1] >= 2.98) { s.Rack[0] = s.Rack[1] = 0; p.Armed = true; }
+        }
+    }
+
+    /// <summary>A trader without a cart makes one as soon as there is the wood for it, and until then goes with a pack.</summary>
+    static void Carts(Family f)
+    {
+        if (f.HasCart || f.Stock[(int)Ware.Plank] < CartPlanks || f.Stock[(int)Ware.Tool] < 1) return;
+        f.Stock[(int)Ware.Plank] -= (float)CartPlanks; f.Stock[(int)Ware.Tool] -= 0.5f; f.HasCart = true; f.CartWorn = 0;
+    }
+    static double Room(Family f) => f.HasCart ? CartLoad : PackLoad;
+
+    /// <summary>Whether they have something to set their goods out on. It takes a couple of logs, and does not last for ever.</summary>
+    bool Boards(Family f)
+    {
+        if (f.HasStall) { if (_rng.Chance(1 / 200.0)) f.HasStall = false; return true; }
+        if (f.Stock[(int)Ware.Log] < StallLogs + 1) return false; f.Stock[(int)Ware.Log] -= (float)StallLogs; return f.HasStall = true;
+    }
+
+    /// <summary>Poles for a troll's hut, from the nearest trees that will do.</summary>
+    bool Poles(Clan clan)
+    {
+        foreach (int c in Land.Round(clan.Camp, 450).Where(c => Land.Trees[c] > 40).OrderBy(c => Map.Distance(Land.Middle(c), clan.Camp)).ToList()) { clan.Poles += Land.Fell(c, HutLogs - clan.Poles); if (clan.Poles >= HutLogs - 0.01) { clan.Poles = 0; return true; } }
+        return false;
+    }
+
+    // ---- the player's supper ----
+
+    /// <summary>A settler eats out of their pack, what will not keep first. With nothing to eat no wound mends, and after a day or two they weaken.</summary>
+    void Sup(Settler who)
+    {
+        if (who.Lodges) { who.DaysHungry = 0; return; }
+        foreach (int w in EatOrder) while (who.Fed < 1 && w != (int)Ware.Flour && who.Spend((Ware)w, 1)) who.Fed += Callings.Feeds[w];
+        if (who.Fed >= 0.99) { who.Fed -= 1; who.DaysHungry = 0; } else { who.DaysHungry++; if (who.DaysHungry > 2) who.Weaken(8, 15); }
+        who.Touch();
+    }
+}

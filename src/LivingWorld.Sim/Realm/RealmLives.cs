@@ -16,10 +16,10 @@ public sealed partial class Realm
         double went = Math.Clamp(need / eats, 0, 1); f.Hunger += 0.12 * (went - f.Hunger);
         bool barn = f.Stock[0] > 200 && Works.Exists(w => w.Owner == f.Id && w.Plan == "barn" && w.Done);        // dry, and out of reach of mice
         for (int w = 0; w < Callings.Wares; w++) { if (w <= (int)Ware.Ale) f.Stock[w] *= (float)(w == 0 && barn ? 0.9998 : Callings.Lasts[w]); else if (w >= (int)Ware.Building) f.Stock[w] = 0; }
-        double burns = Season == 3 ? 0.75 : Season == 1 ? 0.15 : 0.35; s = Math.Min(f.Stock[(int)Ware.Log], burns); f.Stock[(int)Ware.Log] -= (float)s;
+        double burns = Season == 3 ? 0.75 : Season == 1 ? 0.15 : 0.35; burns *= 1 + 0.6 * Leaks(f); s = Math.Min(f.Stock[(int)Ware.Log], burns); f.Stock[(int)Ware.Log] -= (float)s;
         f.Cold += 0.15 * ((1 - s / burns) - f.Cold);
         f.Income += 0.03 * (f.Took - f.Income);
-        double hard = 0.0009 + 0.004 * f.Hunger + (Season == 3 ? 0.003 * f.Cold + (InATent(f) ? 0.002 : 0) + 0.001 * Math.Min(1, f.Due[(int)Ware.Clothes] / 3) : 0) + 0.0000012 * Places[f.Place].People;
+        double hard = 0.0009 + 0.004 * f.Hunger + (Season == 3 ? 0.003 * f.Cold + (InATent(f) ? 0.002 : 0.0015 * Leaks(f)) + 0.001 * Math.Min(1, f.Due[(int)Ware.Clothes] / 3) : 0) + 0.0000012 * Places[f.Place].People;
         foreach (int id in f.Members.ToArray())
         {
             var p = Souls[id];
@@ -307,7 +307,7 @@ public sealed partial class Realm
     Structure Start(Settlement s, string plan, int owner, Plot place)
     {
         var p = Structure.Plans[plan]; var w = new Structure { Id = _works++, Begun = Day, Settlement = s.Id, Owner = owner, Plan = plan, Place = place, Pieces = p.Pieces, NeedPlanks = p.Planks, NeedStone = p.Stone, NeedDays = p.Days };
-        if (plan == "well") { w.Planks = p.Planks; w.Stone = p.Stone; }        // sticks and field stones
+        if (plan == "well" && Day == 0) { w.Planks = p.Planks; w.Stone = p.Stone; }        // the first of them found one here
         Works.Add(w); s.Works.Add(w); return w;
     }
 }

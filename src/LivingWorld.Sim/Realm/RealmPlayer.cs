@@ -203,9 +203,10 @@ public sealed partial class Realm
     // ---- a stall ----
 
     /// <summary>Rents ground for a stall on the square of a market town. Null without the profession's leave for another, or if there is no market.</summary>
+    /// <summary>Somebody takes a stall. The boards and trestles are their own, out of the planks they carry.</summary>
     public Booth? OpenBooth(Settler who, int place)
     {
-        if (!_settlers.Contains(who) || place < 0 || place >= Places.Count || Places[place] is not { Living: true } s || s.Market.Seat != s.Id || FineOn(who, place) > 0 || _booths.Count(b => b.Stands && b.Keeper == who) >= Shopkeeping.ShopsAtOnce(who.Career.WorksAt(Profession.Commerce, Day))) return null;
+        if (!_settlers.Contains(who) || place < 0 || place >= Places.Count || Places[place] is not { Living: true } s || s.Market.Seat != s.Id || FineOn(who, place) > 0 || _booths.Count(b => b.Stands && b.Keeper == who) >= Shopkeeping.ShopsAtOnce(who.Career.WorksAt(Profession.Commerce, Day)) || !who.Spend(Ware.Plank, StallPlanks)) return null;
         var b = new Booth { Id = _booths.Count, Keeper = who, Place = place }; b.Books.Place = place; _booths.Add(b); who.Touch(); return b;
     }
     /// <summary>Ground by the square costs a thirtieth part of what a stall there takes.</summary>
@@ -224,7 +225,7 @@ public sealed partial class Realm
     public bool SetAsk(Booth b, Ware w, int price) { if (!b.Stands || price < 1 || price > 1_000_000) return false; b.Books.Ask[(int)w] = price; b.Keeper.Touch(); return true; }
     /// <summary>Puts coins in the till, or takes them out if the number is negative. Returns what was moved.</summary>
     public long MoveCoins(Booth b, long coins) { long n = coins > 0 ? Math.Min(coins, b.Keeper.Coins) : -Math.Min(-coins, b.Books.Coins); b.Keeper.Pay(-n); b.Books.Coins += n; return n; }
-    public void CloseBooth(Booth b) { if (!b.Stands) return; MoveCoins(b, -b.Books.Coins); for (int w = 0; w < Callings.Wares; w++) Unshelve(b, (Ware)w, b.Has((Ware)w)); b.Stands = false; b.Clerk = -1; b.Keeper.Touch(); }
+    public void CloseBooth(Booth b) { if (!b.Stands) return; MoveCoins(b, -b.Books.Coins); for (int w = 0; w < Callings.Wares; w++) Unshelve(b, (Ware)w, b.Has((Ware)w)); b.Stands = false; b.Clerk = -1; b.Keeper.Take(Ware.Plank, StallPlanks); b.Keeper.Touch(); }
 
     // ---- the law ----
 
@@ -284,6 +285,7 @@ public sealed partial class Realm
     void PlayersDay()
     {
         if (_settlers.Count == 0) return;
+        foreach (var who in _settlers) Sup(who);
         foreach (var b in _booths)
         {
             if (!b.Stands) continue; var s = Places[b.Place]; b.TookToday = b.Books.Took; b.Books.Took = 0; long rent = Math.Min(b.Books.Coins, RentAt(s)); b.Books.Coins -= rent; s.Treasury += rent; if (!s.Living) { CloseBooth(b); continue; }

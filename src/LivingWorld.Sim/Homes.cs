@@ -49,9 +49,13 @@ public sealed class House
     double _begun;                  // work already put into the piece in hand, in planks
 
     /// <summary>What it is meant to be. Setting it says it stands so already; see <see cref="Redraw"/> for changing one that stands.</summary>
-    public Design Design { get => _design; set { _design = value; _plan = null; _up = null; _old = null; Version++; } }
+    public Design Design { get => _design; set { _design = value; _timber = -1; _plan = null; _up = null; _old = null; Version++; } }
     /// <summary>True when nothing is left to do, furniture and all.</summary>
     public bool Complete => _up == null && _old == null;
+
+    int _timber = -1;
+    /// <summary>All the planks that go into it as it is drawn.</summary>
+    public int Timber { get { if (_timber < 0) { _timber = 0; foreach (var p in Plan) _timber += Lots.PartOf(p.Piece)?.Planks ?? 0; } return _timber; } }
 
     Laid[] Plan => _plan ??= Architect.Draw(_design, out _shell);
 

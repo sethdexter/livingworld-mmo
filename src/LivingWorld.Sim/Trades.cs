@@ -165,6 +165,9 @@ public sealed partial class Settler
         Version++;
     }
 
+    /// <summary>Hunger wears them down, though never to nothing.</summary>
+    internal void Weaken(int by, int least) { if (Health > least) { Health = Math.Max(least, Health - by); Version++; } }
+
     /// <summary>Hours pass. A wound starts to mend once a couple of them have gone by without another blow.</summary>
     public void Rest(int hours)
     {
@@ -172,7 +175,7 @@ public sealed partial class Settler
         int waits = Math.Max(0, Combat.MendsAfterHours - _quietHours);
         _quietHours = (int)Math.Min(Combat.MendsAfterHours, (long)_quietHours + hours);
         long mending = (long)hours - waits;
-        if (mending <= 0 || Health <= 0 || Health >= 100) return;
+        if (mending <= 0 || Health <= 0 || Health >= 100 || DaysHungry > 0) return;
         Health = (int)Math.Min(100, Health + mending * Combat.MendsPerHour / (InRags ? 2 : 1));
         Version++;
     }

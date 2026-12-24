@@ -23,6 +23,8 @@ public sealed class Soul
     internal double Hire; internal float Asked; internal Chore Known; internal Job KnownTrade; internal int Taken = -1, LastFor = -1; public int For = -1;
     /// <summary>What a guard has been promised for a day.</summary>
     public long Pay;
+    /// <summary>Whether they have a spear and a shield, or only a stave.</summary>
+    public bool Armed;
     /// <summary>How good they are at each thing they have tried, by job.</summary>
     internal readonly Dictionary<Job, float> Skills = new();
     public double Health = 1;
@@ -34,7 +36,7 @@ public sealed class Soul
 }
 
 /// <summary>People who share a purse, a larder and a roof.</summary>
-public sealed class Family
+public sealed partial class Family
 {
     public int Id, Place;
     public readonly List<int> Members = new();
@@ -70,6 +72,8 @@ public sealed class Structure
     /// <summary>The middle of it, and the way its front looks.</summary>
     public Plot Place;
     public int Pieces; public double Planks, Stone, Days, NeedPlanks, NeedStone, NeedDays;
+    /// <summary>Planks and blocks that weather has spoiled since it was last seen to.</summary>
+    public double Rotten, Cracked;
     public int Version;
     public double Share => Math.Min(Math.Min(NeedDays == 0 ? 1 : Days / NeedDays, NeedPlanks == 0 ? 1 : Planks / NeedPlanks), NeedStone == 0 ? 1 : Stone / NeedStone);
     public bool Done => Share >= 0.9999;
@@ -150,6 +154,8 @@ public sealed class Settlement
     public long Treasury;
     /// <summary>How afraid people are of trolls here, 0 to 1. It fades when nothing happens.</summary>
     public double Dread;
+    /// <summary>Arms put by from guards who were let go, and what has been bought toward the next: iron and planks.</summary>
+    internal int Racked; internal readonly double[] Rack = new double[2];
     /// <summary>What thieves have been taking, by the day, in coin; what the place would like to have in its chest; and the part of every sale that goes there.</summary>
     internal double Stolen, Wish; public double Dues;
     public Rampart? Wall;
