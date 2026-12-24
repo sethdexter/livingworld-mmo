@@ -641,7 +641,7 @@ public partial class Main : Node3D
 
             // The town's own buildings: a market hall on the square, a chapel facing it, towers, waystations, mills and barns.
             string[] marks = { "market_hall", "chapel", "watchtower", "waystation", "windmill", "barn" };
-            Check(marks.Select(_houses.Count).SequenceEqual(new[] { 1, 1, TownPlan.Avenues + 2, 2, 3, 14 }), $"the town has its landmarks: {string.Join(", ", marks.Select(m => $"{_houses.Count(m)} {m}"))}");
+            Check(marks.Select(_houses.Count).SequenceEqual(new[] { 1, 1, TownPlan.Gates.Length + 2, 2, 3, 14 }), $"the town has its landmarks: {string.Join(", ", marks.Select(m => $"{_houses.Count(m)} {m}"))}");
             var square = V(Map.Market);
             Vector3? Hall(float x, float y, float z) => _houses.Spot("market_hall", square, new Vector3(x, y, z));
             if (Hall(1, 0, 4.5f) is { } hallFront && Hall(1, 0, 0.8f) is { } underHall && Hall(4.65f, 0, 3.6f) is { } hallStairs && Hall(4.65f, 3, -1) is { } hallLanding && Hall(3, 3, -1) is { } hallRoom)
@@ -905,9 +905,14 @@ public partial class Main : Node3D
     /// <param name="further">How many plots further along the same street, each nine metres on: room for a second and a third building.</param>
     Vector3 OpenGround(int further = 0)
     {
-        var at = V(TownPlan.Plots[(_houses.PlotsInUse + Built.PlotsKeptFree + 60 + further) % TownPlan.Plots.Length].At);
-        return new Vector3(Mathf.Round(at.X / 2) * 2, 0, Mathf.Round(at.Z / 2) * 2);
+        // Common land inside the wall: nowhere near a house plot, a street or a landmark. The town is grown, so it is looked for.
+        _open ??= Enumerable.Range(0, 3600).Select(i => new Point(-580 + i % 60 * 20, -580 + i / 60 * 20))
+            .Where(p => TownPlan.Radius(p) > 150 && TownPlan.Radius(p) < TownPlan.WallAt(Math.Atan2(p.Y, p.X)) - 40 && TownPlan.StreetDistance(p) > 24
+                && TownPlan.LandmarkAt(p, 30) == null && !TownPlan.OnPlot(p, 24, TownPlan.Plots.Length))
+            .OrderBy(p => TownPlan.Radius(p)).ToList();
+        return V(_open[further % _open.Count]);
     }
+    List<Point>? _open;
 
     /// <summary>
     /// Puts up a small two-storey hut the way a builder would, one piece at a time: stone below, timber above,

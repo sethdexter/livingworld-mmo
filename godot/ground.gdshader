@@ -4,8 +4,10 @@ shader_type spatial;
 render_mode cull_disabled;
 
 uniform float town_radius = 700.0;
-uniform float wall_radius = 780.0;
-uniform vec2 streets = vec2(92.0, 40.0);     // the first ring street, and how far apart the rings are
+// The town's streets and square, from Scenery.cs: red is how far a spot is from the edge of the nearest street and
+// green how far from the edge of the square, each from five metres inside (0) to thirty-five outside (1).
+uniform sampler2D town_map : filter_linear, repeat_disable;
+uniform float town_map_span = 1680.0;
 uniform float season = 0.0;
 uniform vec4 roads[16];
 uniform float road_width[16];
@@ -78,24 +80,24 @@ void fragment() {
 
 	// The town: mud streets, trodden earth round the houses, and kitchen gardens behind them.
 	float town = 1.0 - smoothstep(town_radius + 12.0, town_radius + 55.0, r);
-	float ring = abs(mod(r - streets.x + streets.y * 0.5, streets.y) - streets.y * 0.5);
+	vec2 map_uv = p / town_map_span + 0.5;
+	vec2 mapped = (all(greaterThan(map_uv, vec2(0.0))) && all(lessThan(map_uv, vec2(1.0)))) ? texture(town_map, map_uv).rg * 40.0 - 5.0 : vec2(35.0);
+	float lane = mapped.x, plaza = mapped.y;
 	vec3 garden = mix(vec3(0.19, 0.25, 0.14), vec3(0.25, 0.21, 0.15), step(0.55, noise(p * 0.11)) * 0.8) * (0.85 + 0.3 * tuft);
 	vec3 earth = vec3(0.27, 0.23, 0.18) * (0.9 + 0.2 * tuft);
-	vec3 ground = mix(earth, garden, smoothstep(12.5, 14.5, ring) * step(streets.x - 4.0, r));
-	col = mix(col, ground, town);
+	vec3 ground = mix(earth, garden, smoothstep(13.0, 17.0, lane + (n2 - 0.5) * 6.0));
+	col = mix(col, ground, town * (1.0 - smoothstep(26.0, 34.0, lane + (n2 - 0.5) * 8.0)));
 
 	float road = 0.0;
-	road = max(road, (1.0 - smoothstep(3.2, 5.4, ring + n3 * 0.8)) * step(streets.x - 12.0, r) * (1.0 - smoothstep(town_radius + 10.0, town_radius + 26.0, r)));
-	float gap = 6.2831853 / 12.0, ang = atan(p.y, p.x);
-	float off = abs(ang - round(ang / gap) * gap) * r;
-	road = max(road, (1.0 - smoothstep(5.2, 7.6, off + n3 * 0.8)) * step(r, wall_radius + 30.0));
+	// Streets where there are houses yet; beyond them, the lanes to come are only paths worn in the grass.
+	road = max(road, (1.0 - smoothstep(-0.8, 1.6, lane + n3 * 0.8 + (n2 - 0.5) * 1.5)) * mix(0.45, 1.0, town));
 	for (int i = 0; i < road_count; i++)
 		road = max(road, 1.0 - smoothstep(road_width[i], road_width[i] + 2.2, seg(p, roads[i].xy, roads[i].zw) + n3 * 1.2 + (n2 - 0.5) * 3.0));
 	vec3 mud = mix(vec3(0.29, 0.24, 0.19), vec3(0.38, 0.31, 0.24), n2) * (0.88 + 0.24 * noise(p * 1.4));
 	col = mix(col, mud, road);
 
 	// The market square is cobbled.
-	float square = 1.0 - smoothstep(62.0, 65.0, r);
+	float square = 1.0 - smoothstep(-1.0, 2.0, plaza + (n2 - 0.5) * 2.0);
 	vec2 c = p * 1.5; c.x += 0.5 * mod(floor(c.y), 2.0);
 	vec2 cf = fract(c);
 	float joint = smoothstep(0.0, 0.1, min(min(cf.x, 1.0 - cf.x), min(cf.y, 1.0 - cf.y)));

@@ -118,9 +118,9 @@ public partial class Scenery : Node3D
         var raidTurn = new Point(700, -800);
         var roads = new (Point A, Point B, float Width)[]
         {
-            (TownPlan.Gate(3), Map.NorthBridge, 5), (Map.NorthBridge, Map.Forest, 4.5f), (Map.Forest, Map.RoadEnd, 4),
-            (TownPlan.Gate(0), Map.EastBridge, 5), (Map.EastBridge, Map.Mine, 4.5f), (Map.EastBridge, Map.Camp, 2.2f),
-            (TownPlan.Gate(7), Map.Farms, 4), (Map.EastBridge, raidTurn, 1.8f), (raidTurn, Map.Of(Site.Farms), 1.8f),
+            (TownPlan.NorthGate, Map.NorthBridge, 5), (Map.NorthBridge, Map.Forest, 4.5f), (Map.Forest, Map.RoadEnd, 4),
+            (TownPlan.EastGate, Map.EastBridge, 5), (Map.EastBridge, Map.Mine, 4.5f), (Map.EastBridge, Map.Camp, 2.2f),
+            (TownPlan.FarmGate, Map.Farms, 4), (Map.EastBridge, raidTurn, 1.8f), (raidTurn, Map.Of(Site.Farms), 1.8f),
         };
         var segments = new Vector4[16];
         var widths = new float[16];
@@ -132,8 +132,8 @@ public partial class Scenery : Node3D
         _ground.SetShaderParameter("roads", segments);
         _ground.SetShaderParameter("road_width", widths);
         _ground.SetShaderParameter("road_count", roads.Length);
-        _ground.SetShaderParameter("wall_radius", (float)TownPlan.WallRadius);
-        _ground.SetShaderParameter("streets", new Vector2((float)TownPlan.FirstStreet, (float)TownPlan.StreetGap));
+        _ground.SetShaderParameter("town_map", TownMap());
+        _ground.SetShaderParameter("town_map_span", TownMapSpan);
         _ground.SetShaderParameter("farms", new Vector3((float)Map.Farms.X, (float)Map.Farms.Y, FarmRadius));
         _ground.SetShaderParameter("marsh", new Vector3((float)MarshCentre.X, (float)MarshCentre.Y, MarshRadius));
         _ground.SetShaderParameter("river", new Vector2((float)Map.RiverEast, (float)Map.RiverNorth));
@@ -142,41 +142,80 @@ public partial class Scenery : Node3D
         land.Position = new Vector3(2000, 0, -5000);
     }
 
+    /// <summary>How many metres across the picture of the town's streets is. The wall is inside it everywhere.</summary>
+    const float TownMapSpan = 1680;
+
+    /// <summary>
+    /// The town's streets and square as a picture the ground shader reads: in red, how far each spot is from the edge
+    /// of the nearest street (from five metres inside it to thirty-five outside), and in green the same for the square.
+    /// </summary>
+    static ImageTexture TownMap()
+    {
+        const int size = 2048;
+        float metres = TownMapSpan / size;
+        var street = new float[size * size]; var square = new float[size * size];
+        Array.Fill(street, 35f); Array.Fill(square, 35f);
+        void Stroke(float[] into, Point a, Point b, float half)
+        {
+            int x0 = (int)((Math.Min(a.X, b.X) - 36 - half + TownMapSpan / 2) / metres), x1 = (int)((Math.Max(a.X, b.X) + 36 + half + TownMapSpan / 2) / metres);
+            int y0 = (int)((Math.Min(a.Y, b.Y) - 36 - half + TownMapSpan / 2) / metres), y1 = (int)((Math.Max(a.Y, b.Y) + 36 + half + TownMapSpan / 2) / metres);
+            for (int y = Math.Max(0, y0); y <= Math.Min(size - 1, y1); y++)
+                for (int x = Math.Max(0, x0); x <= Math.Min(size - 1, x1); x++)
+                {
+                    var p = new Point((x + 0.5) * metres - TownMapSpan / 2, (y + 0.5) * metres - TownMapSpan / 2);
+                    float d = (float)TownPlan.FromLine(p, a, b) - half;
+                    if (d < into[y * size + x]) into[y * size + x] = d;
+                }
+        }
+        foreach (var s in TownPlan.Streets)
+            for (int i = 1; i < s.Line.Length; i++) Stroke(street, s.Line[i - 1], s.Line[i], (float)s.Width / 2);
+        for (int i = 0; i < TownPlan.Square.Length; i++) Stroke(square, TownPlan.Square[i], TownPlan.Square[(i + 1) % TownPlan.Square.Length], 0);
+        var bytes = new byte[size * size * 2];
+        for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                int k = y * size + x;
+                float sq = square[k];
+                if (sq < 35 && TownPlan.OnSquare(new Point((x + 0.5) * metres - TownMapSpan / 2, (y + 0.5) * metres - TownMapSpan / 2))) sq = -sq;
+                bytes[k * 2] = (byte)Math.Clamp((street[k] + 5) / 40 * 255, 0, 255);
+                bytes[k * 2 + 1] = (byte)Math.Clamp((sq + 5) / 40 * 255, 0, 255);
+            }
+        return ImageTexture.CreateFromImage(Image.CreateFromData(size, size, false, Image.Format.Rg8, bytes));
+    }
+
     public void SetSeason(int season) => _ground.SetShaderParameter("season", (float)season);
 
     // ---- stone and timber ----
 
+    /// <summary>The wall goes from tower to tower as the town plan has it, nearer the market here and further there, with a gatehouse over each road.</summary>
     void Wall(MeshBuilder b, MeshBuilder warm)
     {
-        float radius = (float)TownPlan.WallRadius, open = 11f / radius;
-        int gates = TownPlan.Avenues;
-        for (int g = 0; g < gates; g++)
+        var corners = TownPlan.Wall;
+        for (int i = 0; i < corners.Length; i++)
         {
-            float a0 = Mathf.Tau * g / gates + open, a1 = Mathf.Tau * (g + 1) / gates - open;
-            Tower(b, warm, radius, a0);
-            Tower(b, warm, radius, a1);
-            const int parts = 12;
-            for (int i = 0; i < parts; i++)
+            Point from = corners[i], to = corners[(i + 1) % corners.Length];
+            var mid = Map.Between(from, to, 0.5);
+            float out_ = (float)Math.Atan2(to.Y - from.Y, to.X - from.X) - Mathf.Pi / 2, length = (float)Map.Distance(from, to);
+            Tower(b, warm, from, (float)Math.Atan2(from.Y, from.X));
+            b.Xf = warm.Xf = At(mid, out_);
+            if (TownPlan.Gates.Any(gate => Map.Distance(gate, mid) < 2))
             {
-                float s = Mathf.Lerp(a0, a1, (float)i / parts), e = Mathf.Lerp(a0, a1, (float)(i + 1) / parts), mid = (s + e) / 2;
-                float length = 2 * radius * Mathf.Sin((e - s) / 2) + 0.5f;
-                b.Xf = At(TownPlan.Polar(radius, mid), mid);
-                b.Box(Vector3.Zero, new Vector3(2.6f, 7.5f, length), Pal.Stone);
-                b.Box(new Vector3(0.95f, 7.5f, 0), new Vector3(0.7f, 1.1f, length), Pal.StoneDark);
+                // The gatehouse: a room over the road, between the two towers.
+                b.Box(new Vector3(0, 6.2f, 0), new Vector3(3.4f, 2.6f, length - 9f), Pal.Stone);
+                b.Roof(new Vector3(0, 8.8f, 0), 4.6f, length - 8f, 2.4f, Pal.Slate, Pal.Timber);
+                warm.Box(new Vector3(1.75f, 6.9f, 0), new Vector3(0.12f, 0.9f, 0.7f), Pal.Warm);
+                warm.Box(new Vector3(-1.75f, 6.9f, 0), new Vector3(0.12f, 0.9f, 0.7f), Pal.Warm);
+                continue;
             }
-            float gate = Mathf.Tau * g / gates;
-            b.Xf = warm.Xf = At(TownPlan.Polar(radius, gate), gate);
-            b.Box(new Vector3(0, 6.2f, 0), new Vector3(3.4f, 2.6f, 13f), Pal.Stone);
-            b.Roof(new Vector3(0, 8.8f, 0), 4.6f, 14f, 2.4f, Pal.Slate, Pal.Timber);
-            warm.Box(new Vector3(1.75f, 6.9f, 0), new Vector3(0.12f, 0.9f, 0.7f), Pal.Warm);
-            warm.Box(new Vector3(-1.75f, 6.9f, 0), new Vector3(0.12f, 0.9f, 0.7f), Pal.Warm);
+            b.Box(Vector3.Zero, new Vector3(2.6f, 7.5f, length), Pal.Stone);
+            b.Box(new Vector3(0.95f, 7.5f, 0), new Vector3(0.7f, 1.1f, length), Pal.StoneDark);
         }
         b.Xf = warm.Xf = Transform3D.Identity;
     }
 
-    static void Tower(MeshBuilder b, MeshBuilder warm, float radius, float angle)
+    static void Tower(MeshBuilder b, MeshBuilder warm, Point at, float angle)
     {
-        b.Xf = warm.Xf = At(TownPlan.Polar(radius, angle), angle);
+        b.Xf = warm.Xf = At(at, angle);
         b.Lathe(Vector3.Zero, 8, Pal.Stone, (4.6f, 0), (4.2f, 12.5f), (4.9f, 12.5f), (4.9f, 14f));
         b.Lathe(new Vector3(0, 14f, 0), 8, Pal.Slate, (5.4f, 0), (0, 6f));
         warm.Box(new Vector3(4.35f, 9f, 0), new Vector3(0.3f, 1.3f, 0.7f), Pal.Warm);
@@ -200,11 +239,10 @@ public partial class Scenery : Node3D
         b.Xf = warm.Xf = Transform3D.Identity;
     }
 
-    /// <summary>The market has two stalls to each avenue, numbered round the square from the east.</summary>
-    public const int Stalls = TownPlan.Avenues * 2;
-    static float StallAngle(int n) => Mathf.DegToRad(n / 2 * 30 + (n % 2 == 0 ? 10 : 20));
+    /// <summary>The market's stalls stand where the town plan has them: along the edges of the square, in rows with gaps.</summary>
+    public static int Stalls => TownPlan.Stalls.Length;
     /// <summary>Where a customer stands at a stall: before its counter, on the side of the square.</summary>
-    public static Point StallFront(int n) => TownPlan.Polar(54.6, StallAngle(n));
+    public static Point StallFront(int n) => TownPlan.Stalls[n].Front;
 
     static void Market(MeshBuilder b, MeshBuilder warm)
     {
@@ -214,17 +252,15 @@ public partial class Scenery : Node3D
         b.Box(new Vector3(1.3f, 6.4f, 0), new Vector3(3.4f, 0.4f, 0.4f), Pal.Timber);
         b.Box(new Vector3(2.5f, 4.6f, 0), new Vector3(0.07f, 1.8f, 0.07f), Pal.Iron);
         b.Lathe(new Vector3(2.5f, 2.5f, 0), 6, Pal.Iron, (0.1f, 0), (0.6f, 0.3f), (0.6f, 1.8f), (0.1f, 2.1f));
-        b.Lathe(new Vector3(-20, 0, 16), 10, Pal.Stone, (1.9f, 0), (1.9f, 1.1f), (1.5f, 1.1f), (1.5f, 0.3f));
+        b.Lathe(new Vector3(13, 0, 19), 10, Pal.Stone, (1.9f, 0), (1.9f, 1.1f), (1.5f, 1.1f), (1.5f, 0.3f));      // the well
 
         var cream = new Color(0.72f, 0.66f, 0.52f);
         var awnings = new[] { (new Color(0.5f, 0.2f, 0.18f), cream), (new Color(0.24f, 0.36f, 0.3f), cream), (new Color(0.62f, 0.5f, 0.26f), new Color(0.4f, 0.3f, 0.22f)) };
         var goods = new[] { new Color(0.66f, 0.5f, 0.3f), new Color(0.3f, 0.45f, 0.22f), new Color(0.55f, 0.2f, 0.16f), new Color(0.5f, 0.5f, 0.55f), new Color(0.4f, 0.3f, 0.5f) };
         int n = 0;
-        for (int sector = 0; sector < TownPlan.Avenues; sector++)
-            foreach (float off in new[] { 10f, 20f })
+        foreach (var stall in TownPlan.Stalls)
             {
-                float a = Mathf.DegToRad(sector * 30 + off);
-                b.Xf = warm.Xf = At(TownPlan.Polar(57, a), a + Mathf.Pi);     // the counter faces the square
+                b.Xf = warm.Xf = At(stall.At, (float)stall.Facing);     // the counter faces the square
                 var (c1, c2) = awnings[n % awnings.Length];
                 foreach (float x in new[] { -1.6f, 1.6f })
                     foreach (float z in new[] { -2.3f, 2.3f })
@@ -245,11 +281,15 @@ public partial class Scenery : Node3D
 
     static void StreetLamps(MeshBuilder b, MeshBuilder warm)
     {
-        for (int avenue = 0; avenue < TownPlan.Avenues; avenue++)
-            for (int k = 0; k < 7; k++)
+        // Along the roads to the gates, on one side or the other, at no set distance apart.
+        var rng = new Random(17);
+        foreach (var street in TownPlan.Streets)
+            for (int i = 2 + rng.Next(3); street.Main && i < street.Line.Length - 1; i += 3 + rng.Next(4))
             {
-                double a = Math.Tau * avenue / TownPlan.Avenues, r = TownPlan.FirstStreet + TownPlan.StreetGap * (2 * k + 0.5), side = k % 2 == 0 ? 7.5 : -7.5;
-                var at = new Point(r * Math.Cos(a) - side * Math.Sin(a), r * Math.Sin(a) + side * Math.Cos(a));
+                Point here = street.Line[i], next = street.Line[i + 1];
+                double a = Math.Atan2(next.Y - here.Y, next.X - here.X), side = rng.Next(2) == 0 ? 5.6 : -5.6;
+                var at = new Point(here.X - side * Math.Sin(a), here.Y + side * Math.Cos(a));
+                if (TownPlan.StreetDistance(at) < 4.6) continue;        // a lane comes in here
                 b.Xf = warm.Xf = At(at, (float)a + (side > 0 ? -Mathf.Pi / 2 : Mathf.Pi / 2));
                 b.Box(Vector3.Zero, new Vector3(0.22f, 3.4f, 0.22f), Pal.Timber);
                 b.Box(new Vector3(0.45f, 3.2f, 0), new Vector3(1.0f, 0.14f, 0.14f), Pal.Timber);
