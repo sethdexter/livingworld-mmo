@@ -73,7 +73,7 @@ public static class Map
 
 public sealed partial class World
 {
-    public Plot PlotOf(House h) => TownPlan.Plots[(h.Id + TownPlan.InnPlots) % TownPlan.Plots.Length];
+    public Plot PlotOf(House h) => h.Place;
 
     public Point HomeOf(Person p)
     {

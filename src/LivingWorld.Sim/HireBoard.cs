@@ -65,8 +65,8 @@ public static class HireBoard
     public const int PerKind = 4;
     /// <summary>How near someone has to be to the place, in metres from the middle of a house plot.</summary>
     public const double Near = 16;
-    /// <summary>What a builder's day uses. The town's own builders use two logs, which is the same.</summary>
-    public const int PlanksPerDay = 4;
+    /// <summary>What a builder's day uses, the same as the town's own builders.</summary>
+    public const int PlanksPerDay = (int)Carpentry.PlanksPerDay;
     public const int BlockPrice = 120;
     /// <summary>What a mason lays in a day on the wall, and the day's wage. The town pays its own builders the same.</summary>
     public const int BlocksPerDay = 6, WallWage = 350;
@@ -185,8 +185,8 @@ public sealed partial class World
             case JobKind.RaiseHouse:
             {
                 if (home.Members[0] != p.Id || home.House >= 0 || SiteOf(home) is not { } site) return null;      // not for a plot they gave up for a house that stood empty
-                double left = House.StageWork - site.Work;
-                int stage = Math.Max(1, (int)Math.Ceiling(left)), whole = Math.Max(1, (int)Math.Ceiling(left + (House.Finished - 1 - site.Stage) * House.StageWork));
+                double left = site.DaysLeft;
+                int whole = Math.Max(1, (int)Math.Ceiling(left)), stage = Math.Max(1, (int)Math.Ceiling(left / 4));
                 // As much of the house as they can pay for today. It is what they were saving for.
                 long perDay = BuilderFee + (long)(HireBoard.PlanksPerDay / Labour.PlanksPerLog * AveragePrice[(int)Good.Wood] * HireBoard.ToTheDoor);
                 int days = (int)Math.Min(whole, home.Coins / perDay);
@@ -373,6 +373,7 @@ public sealed partial class World
                 return Finish(c, "The new course is laid.");
             case JobKind.RaiseHouse:
                 who.Spend(Stuff.Plank, offer.Units * HireBoard.PlanksPerDay);
+                Houses[c.Site].Planks += offer.Units * HireBoard.PlanksPerDay;
                 Raise(Houses[c.Site], offer.Units);
                 return Finish(c, Houses[c.Site].Stage == House.Finished ? "The house is finished." : "The house is further along.");
             case JobKind.Carriage when c.Steps == 0:
@@ -399,17 +400,6 @@ public sealed partial class World
                 if (cured) patient.Sick = false;
                 Note(patient, "is tended by a settler");
                 return Finish(c, cured ? "The fever breaks." : ill ? "They are easier, but still ill." : "The wound is clean and bound.");
-        }
-    }
-
-    /// <summary>Builder's days put into a house, which may carry it through more than one stage.</summary>
-    void Raise(House site, double days)
-    {
-        site.Work += days;
-        while (site.Work >= House.StageWork && site.Stage < House.Finished)
-        {
-            site.Work -= House.StageWork;
-            if (++site.Stage == House.Finished) { site.Work = 0; Finish(site); }
         }
     }
 

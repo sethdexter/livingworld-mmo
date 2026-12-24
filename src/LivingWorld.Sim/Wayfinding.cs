@@ -25,7 +25,7 @@ public static class Tread
 /// sooner walk where others have trodden the grass down, so paths come where many want to go and grow over when
 /// nobody does. Nothing here is drawn from a plan but the things that are in the way.
 /// </summary>
-public sealed class Ground
+public sealed partial class Ground
 {
     const int TownSide = 420, TownAt = -840, Coarse = 3;
     static readonly int TownX = (TownAt - Tread.West) / Tread.Cell, TownY = (TownAt - Tread.North) / Tread.Cell;
@@ -179,7 +179,6 @@ public sealed class Ground
     static readonly Point[] Gates = TownPlan.Gates;
     /// <summary>What stands for good: walls, landmarks, stalls and the river. Shared by every world.</summary>
     static readonly bool[] Standing = Raise();
-    static readonly Dictionary<Point, Plot> PlotAt = TownPlan.Plots.GroupBy(p => p.At).ToDictionary(g => g.Key, g => g.First());
 
     static readonly bool[] Within = Enumerable.Range(0, Tread.Wide / Coarse * (Tread.Deep / Coarse)).Select(c => TownPlan.InTown(new(Tread.West + (c % (Tread.Wide / Coarse) + 0.5) * Tread.Cell * Coarse, Tread.North + (c / (Tread.Wide / Coarse) + 0.5) * Tread.Cell * Coarse))).ToArray();
 
@@ -230,17 +229,19 @@ public sealed class Ground
     /// <summary>The same over the open land, to the far side of each gate and of each bridge.</summary>
     readonly int[][] _out = new int[Gates.Length + 2][];
     readonly ConcurrentDictionary<(int, int), List<int>?> _known = new();
-    int _built, _next;
+    int _next;
 
-    Ground(float[] wear, int built)
+    Ground(float[] wear, IEnumerable<Plot> homes)
     {
         _wear = wear; _solid = (bool[])Standing.Clone();
-        while (_built < built) Block(TownPlan.Plots[_built++]);
+        for (int i = 0; i < TownPlan.InnPlots; i++) Block(TownPlan.Plots[i]);
+        foreach (var home in homes) { _homes.Add(home); Block(home); }
         Weigh();
     }
 
     void Block(Plot plot)
     {
+        _plotAt[plot.At] = plot; Pin(plot);
         double cos = Math.Cos(plot.Facing), sin = Math.Sin(plot.Facing);
         int cx = (int)((plot.At.X - Tread.West) / Tread.Cell), cy = (int)((plot.At.Y - Tread.North) / Tread.Cell);
         for (int y = cy - 2; y <= cy + 2; y++) for (int x = cx - 2; x <= cx + 2; x++)
@@ -277,42 +278,6 @@ public sealed class Ground
     static Point InsideOf(int gate) => TownPlan.InsideWall(Map.Bearing(Gates[gate]), 10);
     static Point OutsideOf(int gate) => TownPlan.InsideWall(Map.Bearing(Gates[gate]), -18);
 
-    // ---- how old towns begin ----
-
-    static readonly ConcurrentDictionary<int, Lazy<Ground>> Trodden = new();
-    /// <summary>The ground of a town with so many plots built on, already trodden by those who lived there before the story starts.</summary>
-    public static Ground Of(int built)
-    {
-        built = Math.Min(built, TownPlan.Plots.Length);
-        var old = Trodden.GetOrAdd(built, n => new(() => Settle(n))).Value;
-        var ground = new Ground((float[])old._wear.Clone(), built);
-        for (int i = 0; i < ground._to.Length; i++) ground._to[i] = old._to[i];
-        for (int i = 0; i < ground._out.Length; i++) ground._out[i] = old._out[i];
-        return ground;
-    }
-
-    static Ground Settle(int built)
-    {
-        var g = new Ground(new float[Tread.Wide * Tread.Deep], built);
-        var rng = new Rng(20261224);
-        for (int round = 0; round < 6; round++)
-        {
-            for (int i = 0; i < g._wear.Length; i++) g._wear[i] *= 0.7f;
-            ThinkAll();
-            for (int i = 0; i < 700; i++)
-            {
-                Point home = TownPlan.Plots[rng.Next(built)].At; double what = rng.Unit();
-                Point to = what < 0.35 ? TownPlan.Stalls[rng.Next(TownPlan.Stalls.Length)].Front : what < 0.65 ? TownPlan.Plots[rng.Next(built)].At
-                    : what < 0.87 ? Map.Scatter(rng.Next(520), Map.Farms, 25) : what < 0.95 ? Map.Scatter(rng.Next(160), Map.Forest, 27) : Map.Scatter(rng.Next(9), Map.Mine, 17);
-                g.Walked(g.Way(home, to, i), 0.2f);
-            }
-            g.Weigh();
-        }
-        ThinkAll();
-        return g;
-        void ThinkAll() => Parallel.For(0, g._to.Length + g._out.Length, i => { if (i < g._to.Length) g.Think(i); else g.ThinkOut(i - g._to.Length); });
-    }
-
     // ---- living ground ----
 
     /// <summary>How worn a spot is: nought for grass, one for bare earth.</summary>
@@ -346,13 +311,11 @@ public sealed class Ground
         }
     }
 
-    /// <summary>A day or two go by: grass grows, new houses are in the way, and people think again about one of the ways they know.</summary>
-    public void Grow(int built)
+    /// <summary>A day or two go by: grass grows, and people think again about one of the ways they know.</summary>
+    public void Grow()
     {
         float keeps = MathF.Pow(Tread.Keeps, Tread.Every);
         for (int i = 0; i < _wear.Length; i++) _wear[i] *= keeps;
-        built = Math.Min(built, TownPlan.Plots.Length);
-        while (_built < built) Block(TownPlan.Plots[_built++]);
         Weigh();
         if (_next < _to.Length) Think(_next); else ThinkOut(_next - _to.Length);
         _next = (_next + 1) % (_to.Length + _out.Length);
@@ -388,7 +351,7 @@ public sealed class Ground
     }
 
     /// <summary>The step before a house's door, or the spot itself if it is not a house.</summary>
-    static Point Door(Point p) => PlotAt.TryGetValue(p, out var plot) ? new(p.X + 6.5 * Math.Cos(plot.Facing), p.Y + 6.5 * Math.Sin(plot.Facing)) : p;
+    Point Door(Point p) => _plotAt.TryGetValue(p, out var plot) ? DoorOf(plot) : p;
 
     int GateFor(Point inside, Point outside, int who, int shun)
     {

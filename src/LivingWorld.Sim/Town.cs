@@ -45,6 +45,7 @@ public sealed partial class World
         // Rough shares of the working town; people drift to where the money is from here on.
         (Job job, int share)[] shares = { (Job.Farmer, 460), (Job.Baker, 60), (Job.Woodcutter, 85), (Job.Miner, 16), (Job.Smith, 18), (Job.Carter, 25), (Job.Builder, 50), (Job.Guard, 35), (Job.Healer, 15), (Job.Innkeeper, 25) };
         int total = shares.Sum(s => s.share), settled = 0;
+        var founded = new List<House>();
         while (settled < people)
         {
             var h = NewHousehold(2000 + _rng.Next(8000));
@@ -60,6 +61,7 @@ public sealed partial class World
             var house = new House { Id = Houses.Count, Stage = House.Finished };
             Houses.Add(house);
             MoveIn(h, house);
+            founded.Add(house);
             foreach (int id in h.Members)
             {
                 var p = People[id];
@@ -75,6 +77,7 @@ public sealed partial class World
                 p.Income = 400;
             }
         }
+        foreach (var house in founded) { var h = Households[house.Household]; house.Design = Architect.For(NeedsOf(h, Carpentry.HandedDown + h.Coins * 4)); }
         // The town is still going up. Some households camp in the tent field while builders work on their houses,
         // and there are no empty houses to spare, so newcomers and newlyweds have to build too.
         for (int i = 0; i < Households.Count / HomesUnderWay; i++)
@@ -82,7 +85,7 @@ public sealed partial class World
             var h = Households[_rng.Next(Households.Count)];
             if (h.House < 0) continue;
             var site = Houses[h.House];
-            site.Stage = _rng.Next(House.Finished); site.Work = _rng.Unit() * House.StageWork * 0.9;
+            site.RaisedTo(_rng.Unit() * 0.95);
             h.House = -1;
             _sites.Add(site);
         }
@@ -216,67 +219,6 @@ public sealed partial class World
         if (house.Stage == House.Finished) _freeHouses.Add(house.Id);
     }
 
-    void FindHouse(Household h)
-    {
-        if (h.House >= 0) return;
-        if (_freeHouses.Count > 0) { MoveIn(h, Houses[_freeHouses[^1]]); return; }
-        if (h.Coins < 3000 || _sites.Any(s => s.Household == h.Id)) return;
-        var site = new House { Id = Houses.Count, Household = h.Id };
-        Houses.Add(site); _sites.Add(site);
-    }
-
-    // ---- building ----
-
-    const int BuilderFee = 550, HomesUnderWay = 60;
-    /// <summary>A builder takes the next plot whose owner can pay, or works on the town wall for wages.</summary>
-    void Build(Person p, double effort)
-    {
-        for (int tries = 0; tries < 4 && _sites.Count > 0; tries++)
-        {
-            var site = tries == 0 && p.BuildSite >= 0 && _sites.Contains(Houses[p.BuildSite]) ? Houses[p.BuildSite] : _sites[_rng.Next(_sites.Count)];
-            if (site.Household >= 0 && Households[site.Household].Members.Count == 0) site.Household = -1;
-            if (site.Household < 0) { Finish(site); continue; }         // owner gone: the plot is left as a ruin
-            var owner = Households[site.Household];
-            if (owner.Coins < BuilderFee + 2 * AveragePrice[(int)Good.Wood]) continue;
-            if (Buy(p, owner, Good.Wood, 2) == 0 || owner.Coins < BuilderFee) continue;     // wood can cost more than the going rate
-            owner.Coins -= BuilderFee; PayWithTax(p, BuilderFee);
-            site.Work += effort;
-            Note(p, $"works on {People[owner.Members[0]].Name}'s house, stage {site.Stage + 1} of 4");
-            if (site.Work < House.StageWork) return;
-            site.Work = 0;
-            if (++site.Stage == House.Finished) Finish(site);
-            return;
-        }
-        if (Treasury > 1_500_000L * _startPeople / 10_000)
-        {
-            Treasury -= 350; PayWithTax(p, 350);
-            _wallWork += effort;
-            Note(p, "works on the town wall");
-        }
-    }
-
-    void Finish(House site)
-    {
-        _sites.Remove(site);
-        if (site.Household < 0) { if (site.Stage == House.Finished) _freeHouses.Add(site.Id); return; }
-        var owner = Households[site.Household];
-        if (owner.House >= 0 && owner.House != site.Id) { site.Household = -1; if (site.Stage == House.Finished) _freeHouses.Add(site.Id); return; }
-        owner.House = site.Id;
-    }
-
-    void DamageHouses(int count)
-    {
-        for (int i = 0; i < count; i++)
-        {
-            var h = Houses[_rng.Next(Houses.Count)];
-            if (h.Stage != House.Finished) continue;
-            h.Stage = 1; h.Work = 0;
-            _freeHouses.Remove(h.Id);
-            if (h.Household >= 0) Households[h.Household].House = -1;
-            _sites.Add(h);
-        }
-    }
-
     // ---- health, families and the town purse ----
 
     void MorningRounds()
@@ -310,7 +252,7 @@ public sealed partial class World
             bool cold = false;
             if (Season == 3 || (Season != 1 && Day % 2 == 0)) { if (h.Wood > 0) h.Wood--; else cold = Season == 3; }
             KeepClothes(h);
-            if (h.House < 0) FindHouse(h);
+            if (h.House < 0) FindHouse(h); else Outgrown(h);
             if (h.Coins > 30000) { long rate = h.Coins / 500; h.Coins -= rate; Treasury += rate; }   // property tax
 
             int worstHunger = 0;

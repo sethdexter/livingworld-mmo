@@ -63,7 +63,7 @@ public sealed partial class World
 {
     Ground? _ground;
     /// <summary>The ground they all walk on, and what their feet have made of it.</summary>
-    public Ground Ground => _ground ??= Ground.Of(Houses.Count + TownPlan.InnPlots);
+    public Ground Ground => _ground ??= Ground.Of(Houses.Count);
 
     Outing?[] _outings = Array.Empty<Outing?>(); int _outingsAt = -1;
 
@@ -203,6 +203,6 @@ public sealed partial class World
         _shunned = Bands.Count > 0 ? GatesShunned() : 0;
         for (int i = (int)(Own(Now, 71) * Tread.OneIn); i < People.Count; i += Tread.OneIn)
             if (People[i] is { Alive: true, Side: Side.Town } p && p.Place is not (Place.Road or Place.Warband) && Map.Distance(p.WasAt, Spot(p, p.Place)) is > 1 and < 4000) Ground.Walked(Ground.Way(p.WasAt, Spot(p, p.Place), p.Seed, _shunned));
-        if (Hour == 0 && Day % Tread.Every == 0) Ground.Grow(Houses.Count + TownPlan.InnPlots);
+        if (Hour == 0 && Day % Tread.Every == 0) Ground.Grow();
     }
 }

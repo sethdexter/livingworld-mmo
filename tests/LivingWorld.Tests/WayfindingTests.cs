@@ -5,7 +5,7 @@ public class FindingTheirWay
 {
     static readonly World W = Lived();
     static World Lived() { var w = new World(new WorldOptions { Seed = 3 }); w.RunDays(6); while (w.Hour != 10) w.StepHour(); return w; }
-    static Point Home(int n) => TownPlan.Plots[(100 + n * 37) % 3000].At;
+    static Point Home(int n) => W.Ground.Homes[(100 + n * 37) % 3000].At;
 
     [Fact]
     public void Ways_go_round_houses_and_through_gates()
@@ -34,7 +34,7 @@ public class FindingTheirWay
         for (int i = 0; i < 30; i++) ground.Walked(new() { a, b });
         float worn = ground.WearAt(middle);
         Assert.True(worn > 0.9);
-        for (int i = 0; i < 60; i++) ground.Grow(3440);
+        for (int i = 0; i < 60; i++) ground.Grow();
         Assert.True(ground.WearAt(middle) < worn * 0.1);
     }
 
@@ -46,7 +46,7 @@ public class FindingTheirWay
         double Off(List<Point> way) => Enumerable.Range(1, way.Count - 1).Min(i => TownPlan.FromLine(by, way[i - 1], way[i]));
         double before = Off(ground.Way(a, b, 1));
         for (int i = 0; i < 40; i++) ground.Walked(new() { a, by, b });
-        ground.Grow(3440);
+        ground.Grow();
         double after = Off(ground.Way(a, b, 1));
         Assert.True(after < 26 && after <= before, $"passes {before:0} m away before the path was there and {after:0} m after");
     }

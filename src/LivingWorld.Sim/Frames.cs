@@ -57,6 +57,12 @@ public struct Walker
 /// <summary>Someone who fell and lies where they fell, as they were when they fell: who they were says what they wore.</summary>
 public readonly record struct Body(Point At, Look Look, float Facing, int UntilHour, int Id = -1, Job Job = Job.None);
 
+/// <summary>
+/// One house as it stands. <paramref name="Standing"/> lists its pieces while it is being built, changed or mended, measured from
+/// the middle of its plot with the front toward +z. It is null for one that is complete: <see cref="Architect.Draw"/> then gives every piece.
+/// </summary>
+public readonly record struct Home(Plot Place, Design Design, Laid[]? Standing, int Version, bool Livable);
+
 /// <summary>Everything visible in the world for one hour, copied out so the simulation can run ahead on another thread.</summary>
 public sealed class Frame
 {
@@ -80,6 +86,8 @@ public sealed class Frame
     /// <summary>How worn the ground is, cell by cell as <see cref="Tread"/> lays them out: 0 for grass, 255 for bare earth. The same array until the day it changes.</summary>
     public byte[] Ground = Array.Empty<byte>();
     public int GroundVersion;
+    /// <summary>Every house, by its number: where it stands and what of it is up. The same array until a house changes.</summary>
+    public Home[] Homes = Array.Empty<Home>();
 }
 
 /// <summary>
@@ -98,6 +106,7 @@ public sealed class FrameMaker
     readonly List<string> _diary = new();
     int _news, _battles, _groundAt = -1;
     byte[] _groundWas = Array.Empty<byte>();
+    Home[] _homes = Array.Empty<Home>();
 
     public FrameMaker(World world)
     {
@@ -177,6 +186,15 @@ public sealed class FrameMaker
             f.HouseStages[i] = (byte)h.Stage; f.HouseLived[i] = h.Household >= 0;
             f.HouseWork[i] = (byte)Math.Clamp(h.Work / House.StageWork * 255, 0, 255);
         }
+        List<int>? changed = null;
+        for (int i = 0; i < w.Houses.Count; i++) if (i >= _homes.Length || _homes[i].Version != w.Houses[i].Version) (changed ??= new()).Add(i);
+        if (changed != null)
+        {
+            var homes = new Home[w.Houses.Count]; Array.Copy(_homes, homes, Math.Min(_homes.Length, homes.Length));
+            foreach (int i in changed) { var h = w.Houses[i]; homes[i] = new Home(h.Place, h.Design, h.Complete ? null : h.Standing().ToArray(), h.Version, h.Stage == House.Finished); }
+            _homes = homes;
+        }
+        f.Homes = _homes;
         f.News = w.Events.Skip(_news).ToArray(); _news = w.Events.Count;
         f.Diary = _diary.ToArray();
         Array.Copy(w.AveragePrice, f.Prices, World.Goods);

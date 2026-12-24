@@ -77,17 +77,6 @@ public sealed class Household
     internal int PlanDay = -1, Supper = 18, ShopHour = 11, AteDay = -1, ShoppedDay = -1;
 }
 
-public sealed class House
-{
-    public const int Finished = 4;  // four stages of work, from bare ground to a home
-    /// <summary>Builder-days of work in each stage.</summary>
-    public const double StageWork = 2.5;
-    public int Id;
-    public int Stage;
-    public double Work;             // builder-days put into the current stage
-    public int Household = -1;
-}
-
 public enum BandGoal { HoldBridge, RaidFarms, Siege }
 /// <summary>Forming is the two hours before a strike: the band comes in sight of the place and stands in line before it.</summary>
 public enum BandState { Marching, Holding, Returning, Forming }
