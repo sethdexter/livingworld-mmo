@@ -35,8 +35,8 @@ public sealed class House
     /// <summary>How far through its stage it is, up to <see cref="StageWork"/>.</summary>
     public double Work;
     public int Household = -1;
-    /// <summary>Where it stands and which way its door looks.</summary>
-    public Plot Place { get; internal set; }
+    /// <summary>The ground it stands on: where, which way its door looks, and how much room there is.</summary>
+    public Pitch Pitch { get; internal set; }
     /// <summary>Planks brought to the plot and not used yet.</summary>
     public int Planks;
     /// <summary>Goes up whenever a piece is put up or taken down.</summary>
@@ -192,19 +192,20 @@ public sealed partial class World
             _ruins.RemoveAt(at); ruin.Household = h.Id; _sites.Add(ruin);
             return;
         }
-        if (ChooseSite(h) is not { } place) return;
-        var site = new House { Id = Houses.Count, Household = h.Id, Place = place };
-        Ground.Settle(place);
         // They go on earning while it goes up, so they plan on somewhat more than they have.
-        site.Begin(Architect.For(NeedsOf(h, h.Coins + h.Coins / 2 + 3000)));
+        var needs = NeedsOf(h, h.Coins + h.Coins / 2 + 3000);
+        if (ChooseSite(h, needs) is not { } pitch) return;
+        var site = new House { Id = Houses.Count, Household = h.Id, Pitch = pitch };
+        Ground.Settle(pitch);
+        site.Begin(Architect.For(needs, pitch));
         Houses.Add(site); _sites.Add(site);
     }
 
     /// <summary>
     /// Where a household would put its house. They look about near people they know and near where they work, and
-    /// weigh the walk to market, the walk to work, company, elbow room and a good path at the door as their own nature has it.
+    /// weigh the walk to market, the walk to work, a wall shared with a neighbour, company and a good path at the door as their own nature has it.
     /// </summary>
-    Plot? ChooseSite(Household h)
+    Pitch? ChooseSite(Household h, in Needs needs)
     {
         var near = new List<Point>();
         foreach (int id in h.Members)
@@ -214,7 +215,7 @@ public sealed partial class World
         }
         var head = People[h.Members[0]];
         int gate = head.Job switch { Job.Farmer => 4, Job.Woodcutter or Job.Carter => 2, Job.Miner => 0, _ => -1 };
-        return Ground.Look(ref _rng, head.Nature, near, gate);
+        return Ground.Look(ref _rng, head.Nature, near, gate, Architect.FrontFor(needs), 2 + _rng.Next(3));
     }
 
     /// <summary>A household with more people than beds, and the money, adds to its house. It lives there meanwhile.</summary>
@@ -222,7 +223,7 @@ public sealed partial class World
     {
         var house = Houses[h.House];
         if (!house.Complete || house.Stage != House.Finished || (h.Members.Count + 1) / 2 <= house.Design.Beds || h.Coins < Carpentry.KeptBack * 2 || !_rng.Chance(Carpentry.SendsFor)) return;
-        if (Architect.Larger(house.Design, NeedsOf(h, h.Coins - Carpentry.KeptBack)) is not { } larger) return;
+        if (Architect.Larger(house.Design, NeedsOf(h, h.Coins - Carpentry.KeptBack), house.Pitch) is not { } larger) return;
         house.Redraw(larger); _sites.Add(house);
         Remark(h, "sends for a builder to make room for the family");
     }

@@ -86,6 +86,8 @@ public sealed class Frame
     /// <summary>How worn the ground is, cell by cell as <see cref="Tread"/> lays them out: 0 for grass, 255 for bare earth. The same array until the day it changes.</summary>
     public byte[] Ground = Array.Empty<byte>();
     public int GroundVersion;
+    /// <summary>The town's own ground, finer: see <see cref="Sim.Ground.WornInTown"/>. It changes with <see cref="GroundVersion"/>.</summary>
+    public byte[] TownGround = Array.Empty<byte>();
     /// <summary>Every house, by its number: where it stands and what of it is up. The same array until a house changes.</summary>
     public Home[] Homes = Array.Empty<Home>();
 }
@@ -105,7 +107,7 @@ public sealed class FrameMaker
     readonly List<Body> _bodies = new();
     readonly List<string> _diary = new();
     int _news, _battles, _groundAt = -1;
-    byte[] _groundWas = Array.Empty<byte>();
+    byte[] _groundWas = Array.Empty<byte>(), _townWas = Array.Empty<byte>();
     Home[] _homes = Array.Empty<Home>();
 
     public FrameMaker(World world)
@@ -191,15 +193,15 @@ public sealed class FrameMaker
         if (changed != null)
         {
             var homes = new Home[w.Houses.Count]; Array.Copy(_homes, homes, Math.Min(_homes.Length, homes.Length));
-            foreach (int i in changed) { var h = w.Houses[i]; homes[i] = new Home(h.Place, h.Design, h.Complete ? null : h.Standing().ToArray(), h.Version, h.Stage == House.Finished); }
+            foreach (int i in changed) { var h = w.Houses[i]; homes[i] = new Home(h.Pitch.Place, h.Design, h.Complete ? null : h.Standing().ToArray(), h.Version, h.Stage == House.Finished); }
             _homes = homes;
         }
         f.Homes = _homes;
         f.News = w.Events.Skip(_news).ToArray(); _news = w.Events.Count;
         f.Diary = _diary.ToArray();
         Array.Copy(w.AveragePrice, f.Prices, World.Goods);
-        if (_groundAt != w.Ground.Version) { _groundAt = w.Ground.Version; _groundWas = w.Ground.Worn(); }
-        f.Ground = _groundWas; f.GroundVersion = _groundAt;
+        if (_groundAt != w.Ground.Version) { _groundAt = w.Ground.Version; _groundWas = w.Ground.Worn(); _townWas = w.Ground.WornInTown(); }
+        f.Ground = _groundWas; f.TownGround = _townWas; f.GroundVersion = _groundAt;
         f.NorthHeld = w.Held(Site.NorthBridge); f.EastHeld = w.Held(Site.EastBridge);
         return f;
 

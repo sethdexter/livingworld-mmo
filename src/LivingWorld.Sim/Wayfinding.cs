@@ -6,6 +6,8 @@ public static class Tread
 {
     /// <summary>The wear grid: square cells of this many metres, from this corner, so many across and down.</summary>
     public const int Cell = 4, West = -1800, North = -1700, Wide = 948, Deep = 924;
+    /// <summary>In the town and close round it the ground is known more finely, in cells of this many metres: its lanes are narrow.</summary>
+    public const int Fine = 2;
     /// <summary>How much of a step bare earth saves, against rough grass.</summary>
     public const double Easier = 0.45;
     /// <summary>One walk in so many is followed over the ground. Each stands for the rest.</summary>
@@ -27,8 +29,12 @@ public static class Tread
 /// </summary>
 public sealed partial class Ground
 {
-    const int TownSide = 420, TownAt = -840, Coarse = 3;
-    static readonly int TownX = (TownAt - Tread.West) / Tread.Cell, TownY = (TownAt - Tread.North) / Tread.Cell;
+    const int Coarse = 3;
+    /// <summary>The finer ground is a square with the market in its middle, a little wider than the wall. Its corner falls on a corner of the wide grid.</summary>
+    public const int TownAt = -((int)(TownPlan.WallRadius + 60) / 20 * 20), TownSide = -2 * TownAt / Tread.Fine;
+    /// <summary>The number of the fine cell a spot is in, or -1 outside the fine ground.</summary>
+    static int FineAt(Point p) => p.X < TownAt || p.Y < TownAt || p.X >= -TownAt || p.Y >= -TownAt ? -1 : (int)((p.Y - TownAt) / Tread.Fine) * TownSide + (int)((p.X - TownAt) / Tread.Fine);
+    static Point FineMiddle(int c) => new(TownAt + (c % TownSide + 0.5) * Tread.Fine, TownAt + (c / TownSide + 0.5) * Tread.Fine);
 
     /// <summary>A stretch of ground cut into cells, with what a step over each costs. Nought is something in the way.</summary>
     sealed class Field
@@ -54,7 +60,7 @@ public sealed partial class Ground
             int c = At(p);
             if (c < 0 || Cost[c] > 0) return c;
             int best = -1; double far = double.MaxValue; int cx = c % W, cy = c / W;
-            for (int r = 1; r <= 6 && best < 0; r++)
+            for (int r = 1; r <= 9 && best < 0; r++)
                 for (int y = Math.Max(0, cy - r); y <= Math.Min(H - 1, cy + r); y++)
                     for (int x = Math.Max(0, cx - r); x <= Math.Min(W - 1, cx + r); x++)
                         if (Cost[y * W + x] > 0 && Map.Distance(p, Middle(y * W + x)) is var d && d < far) { far = d; best = y * W + x; }
@@ -65,8 +71,8 @@ public sealed partial class Ground
         public int[] Flow(int goal)
         {
             var far = new int[W * H]; Array.Fill(far, int.MaxValue);
-            // No step costs more than a couple of hundred, so a ring of buckets keeps the order.
-            const int Ring = 256; var ring = new List<int>[Ring];
+            // No step costs more than a few hundred, so a ring of buckets keeps the order.
+            const int Ring = 512; var ring = new List<int>[Ring];
             for (int i = 0; i < Ring; i++) ring[i] = new();
             far[goal] = 0; ring[0].Add(goal); int left = 1;
             for (int d = 0; left > 0; d++)
@@ -76,7 +82,7 @@ public sealed partial class Ground
                 {
                     int c = now[i]; left--;
                     if (far[c] != d) continue;
-                    for (int k = 0; k < 8; k++)
+                    for (int k = 0; k < Ways; k++)
                     {
                         int n = Step(c, k); if (n < 0) continue;
                         int to = d + Price(c, n, k);
@@ -88,7 +94,9 @@ public sealed partial class Ground
             return far;
         }
 
-        static readonly int[] DX = { 1, 0, -1, 0, 1, -1, -1, 1 }, DY = { 0, 1, 0, -1, 1, 1, -1, -1 };
+        /// <summary>Straight, slantwise, and the eight between, which are two cells long. With fewer ways to turn, paths would run along the compass lines.</summary>
+        public const int Ways = 16;
+        static readonly int[] DX = { 1, 0, -1, 0, 1, -1, -1, 1, 2, 1, -1, -2, -2, -1, 1, 2 }, DY = { 0, 1, 0, -1, 1, 1, -1, -1, 1, 2, 2, 1, -1, -2, -2, -1 };
         /// <summary>The next cell one way, or -1 if it is off the edge, in the way, or past a corner that is.</summary>
         public int Step(int c, int k)
         {
@@ -96,10 +104,16 @@ public sealed partial class Ground
             if (x < 0 || y < 0 || x >= W || y >= H) return -1;
             int n = y * W + x;
             if (Cost[n] == 0) return -1;
-            if (k >= 4 && (Cost[y * W + c % W] == 0 || Cost[c / W * W + x] == 0)) return -1;
+            if (k >= 8)
+            {
+                // The two cells it passes between.
+                int hx = DX[k] / 2, hy = DY[k] / 2;
+                if (Cost[c + hy * W + hx] == 0 || Cost[n - hy * W - hx] == 0) return -1;
+            }
+            else if (k >= 4 && (Cost[y * W + c % W] == 0 || Cost[c / W * W + x] == 0)) return -1;
             return n;
         }
-        public int Price(int a, int b, int k) => k < 4 ? (Cost[a] + Cost[b]) >> 1 : (Cost[a] + Cost[b]) * 181 >> 8;
+        public int Price(int a, int b, int k) => k < 4 ? (Cost[a] + Cost[b]) >> 1 : (Cost[a] + Cost[b]) * (k < 8 ? 181 : 286) >> 8;
 
         /// <summary>A way from cell to cell, looking mostly toward where it is going, as a person would. Null if there is none.</summary>
         public List<int>? Way(int start, int goal)
@@ -109,7 +123,7 @@ public sealed partial class Ground
             int run = ++notes.Run, gx = goal % W, gy = goal / W;
             int[] far = notes.Far, from = notes.From, seen = notes.Seen, first = notes.First;
             int Ahead(int c) { int dx = Math.Abs(c % W - gx), dy = Math.Abs(c / W - gy); return 88 * Math.Max(dx, dy) + 36 * Math.Min(dx, dy); }
-            // Steps cost at most a couple of hundred, so what is still open always fits in a ring of buckets, cheapest first.
+            // Steps cost at most a few hundred, so what is still open always fits in a ring of buckets, cheapest first.
             Array.Fill(first, -1); int used = 0, open = 0;
             void Add(int c, int price)
             {
@@ -132,7 +146,7 @@ public sealed partial class Ground
                         way.Reverse(); return way;
                     }
                     seen[c] = -run;         // settled
-                    for (int k = 0; k < 8; k++)
+                    for (int k = 0; k < Ways; k++)
                     {
                         int n = Step(c, k);
                         if (n < 0 || seen[n] == -run) continue;
@@ -161,7 +175,7 @@ public sealed partial class Ground
                 var a = Middle(way[i]); into.Add(a);
                 if (i == way.Count - 1) break;
                 int best = i + 1; double cost = 0; var last = a;
-                for (int j = i + 1; j < way.Count && j <= i + 10; j++)
+                for (int j = i + 1; j < way.Count && j <= i + 14; j++)
                 {
                     var b = Middle(way[j]);
                     cost += Map.Distance(last, b) / Size * (Cost[way[j]] + Cost[way[j - 1]]) / 2; last = b;
@@ -203,8 +217,7 @@ public sealed partial class Ground
         var solid = new bool[Tread.Wide * Tread.Deep];
         for (int c = 0; c < solid.Length; c++)
         {
-            var p = MiddleOf(c); double r = TownPlan.Radius(p);
-            if (r < TownPlan.WallRadius + 10 && r > 500 && Math.Abs(r - TownPlan.WallAt(Map.Bearing(p))) < 4) solid[c] = Gates.All(g => Map.Distance(g, p) > 9);
+            var p = MiddleOf(c);
             if (Math.Abs(p.Y - Map.RiverNorth) < 12 && p.X < Map.RiverEast + 12) solid[c] = Math.Abs(p.X) > 6;
             if (Math.Abs(p.X - Map.RiverEast) < 12 && p.Y < Map.RiverNorth + 12) solid[c] = Math.Abs(p.Y) > 6;
         }
@@ -214,16 +227,24 @@ public sealed partial class Ground
             for (int y = cy - n; y <= cy + n; y++) for (int x = cx - n; x <= cx + n; x++)
                 if (x >= 0 && y >= 0 && x < Tread.Wide && y < Tread.Deep && Map.Distance(MiddleOf(y * Tread.Wide + x), at) < reach) solid[y * Tread.Wide + x] = true;
         }
-        foreach (var m in TownPlan.Landmarks) if (m.Plan != "market_hall") Round(m.At, m.Reach);       // the hall is open underneath
-        foreach (var s in TownPlan.Stalls) Round(s.At, 2);
+        foreach (var m in TownPlan.Landmarks) Round(m.At, m.Reach);
         return solid;
     }
 
+    /// <summary>The same for the town: its wall, landmarks and stalls.</summary>
+    static readonly bool[] StandingInTown = Enumerable.Range(0, TownSide * TownSide).Select(c =>
+    {
+        var p = FineMiddle(c); double r = TownPlan.Radius(p);
+        if (r <= TownPlan.WallRadius + 10 && Math.Abs(r - TownPlan.WallAt(Map.Bearing(p))) < 2.5) return Gates.All(g => Map.Distance(g, p) > 9);
+        foreach (var m in TownPlan.Landmarks) if (m.Plan != "market_hall" && Map.Distance(m.At, p) < m.Reach) return true;        // the hall is open underneath
+        return r < TownPlan.SquareRadius + 5 && TownPlan.Stalls.Any(s => Map.Distance(s.At, p) < 1.9);
+    }).ToArray();
+
     // ---- one world's ground ----
 
-    readonly float[] _wear;
-    readonly bool[] _solid;
-    readonly Field _town = new(TownSide, TownSide, Tread.Cell, TownAt, TownAt), _land = new(Tread.Wide / Coarse, Tread.Deep / Coarse, Tread.Cell * Coarse, Tread.West, Tread.North);
+    readonly float[] _wear, _worn;          // over the land, and finely in town. In town the first is only the second seen from far off
+    readonly bool[] _solid;                 // in town
+    readonly Field _town = new(TownSide, TownSide, Tread.Fine, TownAt, TownAt), _land = new(Tread.Wide / Coarse, Tread.Deep / Coarse, Tread.Cell * Coarse, Tread.West, Tread.North);
     /// <summary>What it costs to get to the market and to each gate from everywhere in town. Thought over again one at a time.</summary>
     readonly int[][] _to = new int[Gates.Length + 1][];
     /// <summary>The same over the open land, to the far side of each gate and of each bridge.</summary>
@@ -231,41 +252,51 @@ public sealed partial class Ground
     readonly ConcurrentDictionary<(int, int), List<int>?> _known = new();
     int _next;
 
-    Ground(float[] wear, IEnumerable<Plot> homes)
+    Ground(float[] wear, float[] worn, IEnumerable<Pitch> homes)
     {
-        _wear = wear; _solid = (bool[])Standing.Clone();
-        for (int i = 0; i < TownPlan.InnPlots; i++) Block(TownPlan.Plots[i]);
+        _wear = wear; _worn = worn; _solid = (bool[])StandingInTown.Clone();
+        for (int i = 0; i < TownPlan.InnPlots; i++) Block(Pitch.OfInn(TownPlan.Plots[i]));
         foreach (var home in homes) { _homes.Add(home); Block(home); }
         Weigh();
     }
 
-    void Block(Plot plot)
+    /// <summary>The cells whose middles are on a pitch, or so near that somebody walking there would brush the wall.</summary>
+    static IEnumerable<int> CellsOf(Pitch pitch, double more = 0.45)
     {
-        _plotAt[plot.At] = plot; Pin(plot);
-        double cos = Math.Cos(plot.Facing), sin = Math.Sin(plot.Facing);
-        int cx = (int)((plot.At.X - Tread.West) / Tread.Cell), cy = (int)((plot.At.Y - Tread.North) / Tread.Cell);
-        for (int y = cy - 2; y <= cy + 2; y++) for (int x = cx - 2; x <= cx + 2; x++)
-        {
-            var p = MiddleOf(y * Tread.Wide + x); double dx = p.X - plot.At.X, dy = p.Y - plot.At.Y;
-            if (Math.Abs(dx * cos + dy * sin) < 4.6 && Math.Abs(dy * cos - dx * sin) < 4.6) { _solid[y * Tread.Wide + x] = true; _wear[y * Tread.Wide + x] = 0; }
-        }
+        double reach = pitch.Reach + more; var m = pitch.Middle;
+        int x0 = Math.Max(0, (int)((m.X - reach - TownAt) / Tread.Fine)), x1 = Math.Min(TownSide - 1, (int)((m.X + reach - TownAt) / Tread.Fine));
+        int y0 = Math.Max(0, (int)((m.Y - reach - TownAt) / Tread.Fine)), y1 = Math.Min(TownSide - 1, (int)((m.Y + reach - TownAt) / Tread.Fine));
+        for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) if (pitch.Covers(FineMiddle(y * TownSide + x), more)) yield return y * TownSide + x;
+    }
+
+    void Block(Pitch pitch)
+    {
+        _plotAt[pitch.Place.At] = pitch; Pin(pitch);
+        foreach (int c in CellsOf(pitch)) { _solid[c] = true; _worn[c] = 0; _town.Cost[c] = 0; }
     }
 
     /// <summary>Works out afresh what each cell costs to cross.</summary>
     void Weigh()
     {
+        const int Side = TownSide * Tread.Fine / Tread.Cell, X = (TownAt - Tread.West) / Tread.Cell, Y = (TownAt - Tread.North) / Tread.Cell;
         for (int y = 0; y < TownSide; y++)
             for (int x = 0; x < TownSide; x++)
             {
-                int c = (y + TownY) * Tread.Wide + x + TownX;
-                bool beside = _solid[c - 1] || _solid[c + 1] || _solid[c - Tread.Wide] || _solid[c + Tread.Wide];      // nobody walks along a house wall by choice
-                _town.Cost[y * TownSide + x] = _solid[c] ? (byte)0 : (byte)(100 * (1 + Tread.Uneven * (Lie[c] / 255.0 - 0.5)) * (1 - Tread.Easier * _wear[c]) + (beside ? 25 : 0));
+                int c = y * TownSide + x;
+                bool beside = x == 0 || y == 0 || x == TownSide - 1 || y == TownSide - 1 || _solid[c - 1] || _solid[c + 1] || _solid[c - TownSide] || _solid[c + TownSide];      // nobody walks along a house wall by choice
+                _town.Cost[c] = _solid[c] ? (byte)0 : (byte)(100 * (1 + Tread.Uneven * (Lie[(y / 2 + Y) * Tread.Wide + x / 2 + X] / 255.0 - 0.5)) * (1 - Tread.Easier * _worn[c]) + (beside ? 18 : 0));
+            }
+        for (int y = 0; y < Side; y++)
+            for (int x = 0; x < Side; x++)
+            {
+                int c = y * 2 * TownSide + x * 2;
+                _wear[(y + Y) * Tread.Wide + x + X] = Math.Max(Math.Max(_worn[c], _worn[c + 1]), Math.Max(_worn[c + TownSide], _worn[c + TownSide + 1]));
             }
         for (int y = 0; y < _land.H; y++)
             for (int x = 0; x < _land.W; x++)
             {
                 int solid = 0; float wear = 0; int lie = Lie[(y * Coarse + 1) * Tread.Wide + x * Coarse + 1];
-                for (int j = 0; j < Coarse; j++) for (int i = 0; i < Coarse; i++) { int c = (y * Coarse + j) * Tread.Wide + x * Coarse + i; if (_solid[c]) solid++; wear = Math.Max(wear, _wear[c]); }
+                for (int j = 0; j < Coarse; j++) for (int i = 0; i < Coarse; i++) { int c = (y * Coarse + j) * Tread.Wide + x * Coarse + i; if (Standing[c]) solid++; wear = Math.Max(wear, _wear[c]); }
                 _land.Cost[y * _land.W + x] = solid > 1 || Within[y * _land.W + x] ? (byte)0 : (byte)(100 * (1 + Tread.UnevenOutside * (lie / 255.0 - 0.5)) * (1 - Tread.EasierOutside * wear));
             }
         _known.Clear();
@@ -280,17 +311,20 @@ public sealed partial class Ground
 
     // ---- living ground ----
 
+    static int WideAt(Point p) => p.X < Tread.West || p.Y < Tread.North || p.X >= Tread.West + Tread.Wide * Tread.Cell || p.Y >= Tread.North + Tread.Deep * Tread.Cell ? -1
+        : (int)((p.Y - Tread.North) / Tread.Cell) * Tread.Wide + (int)((p.X - Tread.West) / Tread.Cell);
+
     /// <summary>How worn a spot is: nought for grass, one for bare earth.</summary>
-    public float WearAt(Point p) => p.X < Tread.West || p.Y < Tread.North || p.X >= Tread.West + Tread.Wide * Tread.Cell || p.Y >= Tread.North + Tread.Deep * Tread.Cell ? 0
-        : _wear[(int)((p.Y - Tread.North) / Tread.Cell) * Tread.Wide + (int)((p.X - Tread.West) / Tread.Cell)];
+    public float WearAt(Point p) => FineAt(p) is >= 0 and var f ? _worn[f] : WideAt(p) is >= 0 and var c ? _wear[c] : 0;
     /// <summary>The whole wear grid, row by row from the north-west corner, 0 for grass to 255 for bare earth. A fresh copy.</summary>
     public byte[] Worn() { var all = new byte[_wear.Length]; for (int i = 0; i < all.Length; i++) all[i] = (byte)(_wear[i] * 255); return all; }
+    /// <summary>The same for the town, finely: <see cref="TownSide"/> cells of <see cref="Tread.Fine"/> metres each way, from (<see cref="TownAt"/>, <see cref="TownAt"/>).</summary>
+    public byte[] WornInTown() { var all = new byte[_worn.Length]; for (int i = 0; i < all.Length; i++) all[i] = (byte)(_worn[i] * 255); return all; }
     /// <summary>Goes up by one whenever the grass has grown and the picture of the ground is worth drawing again.</summary>
     public int Version { get; private set; }
 
     /// <summary>True where somebody could stand.</summary>
-    public bool Open(Point p) => p.X < Tread.West || p.Y < Tread.North || p.X >= Tread.West + Tread.Wide * Tread.Cell || p.Y >= Tread.North + Tread.Deep * Tread.Cell
-        || !_solid[(int)((p.Y - Tread.North) / Tread.Cell) * Tread.Wide + (int)((p.X - Tread.West) / Tread.Cell)];
+    public bool Open(Point p) => FineAt(p) is >= 0 and var f ? !_solid[f] : WideAt(p) is not (>= 0 and var c) || !Standing[c];
 
     /// <summary>Wears the ground under somebody's feet.</summary>
     public void Walked(List<Point> path, float wears = Tread.Wears)
@@ -300,13 +334,11 @@ public sealed partial class Ground
         {
             double d = Map.Distance(path[i - 1], path[i]);
             if (d > 3000) continue;         // the far road is off this ground
-            for (double at = 0; at < d; at += Tread.Cell / 2.0)
+            for (double at = 0; at < d; at += Tread.Fine / 2.0)
             {
                 var p = Map.Between(path[i - 1], path[i], at / d);
-                if (p.X < Tread.West || p.Y < Tread.North || p.X >= Tread.West + Tread.Wide * Tread.Cell || p.Y >= Tread.North + Tread.Deep * Tread.Cell) continue;
-                int c = (int)((p.Y - Tread.North) / Tread.Cell) * Tread.Wide + (int)((p.X - Tread.West) / Tread.Cell);
-                if (c == last || _solid[c]) continue;
-                last = c; _wear[c] += (1 - _wear[c]) * wears;
+                if (FineAt(p) is >= 0 and var f) { if (f != last && !_solid[f]) _worn[f] += (1 - _worn[f]) * wears; last = f; }
+                else if (WideAt(p) is >= 0 and var c) { if (-2 - c != last && !Standing[c]) _wear[c] += (1 - _wear[c]) * wears; last = -2 - c; }
             }
         }
     }
@@ -316,6 +348,7 @@ public sealed partial class Ground
     {
         float keeps = MathF.Pow(Tread.Keeps, Tread.Every);
         for (int i = 0; i < _wear.Length; i++) _wear[i] *= keeps;
+        for (int i = 0; i < _worn.Length; i++) _worn[i] *= keeps;
         Weigh();
         if (_next < _to.Length) Think(_next); else ThinkOut(_next - _to.Length);
         _next = (_next + 1) % (_to.Length + _out.Length);
@@ -362,7 +395,7 @@ public sealed partial class Ground
             var gate = OutsideOf(g); var bridge = Map.BridgeBetween(gate, outside);
             // Beyond the wall they reckon as the crow flies, and further where the town itself is between.
             double beyond = bridge is { } x ? Map.Distance(gate, x) + Map.Distance(x, outside) : Map.Distance(gate, outside);
-            double cost = _to[g + 1][c] * Tread.Cell / 100.0 + beyond * 0.85 + ((shun >> g & 1) != 0 ? 5000 : 0);
+            double cost = _to[g + 1][c] * Tread.Fine / 100.0 + beyond * 0.85 + ((shun >> g & 1) != 0 ? 5000 : 0);
             cost *= 0.96 + 0.08 * World.Own(who, g, 61);
             if (cost < least) { least = cost; best = g; }
         }
@@ -397,7 +430,7 @@ public sealed partial class Ground
         {
             if (toSquare && TownPlan.OnSquare(field.Middle(c), -3)) break;
             int best = -1; double least = double.MaxValue;
-            for (int k = 0; k < 8; k++)
+            for (int k = 0; k < Field.Ways; k++)
             {
                 int n = field.Step(c, k);
                 if (n < 0 || far[n] >= far[c]) continue;

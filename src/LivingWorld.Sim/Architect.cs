@@ -37,22 +37,23 @@ public static class Architect
     /// The house a household would choose: of the shapes that fit the plot and hold everyone, the one that costs least
     /// to their own way of thinking. Nobody draws what they cannot pay for; those with little make do with less room.
     /// </summary>
-    public static Design For(in Needs who)
+    public static Design For(in Needs who, in Pitch on)
     {
         int beds = Math.Max(1, (who.People + 1) / 2);
         double each = who.Purse / (double)Math.Max(1, who.People);
         int comfort = each < 2500 ? 0 : each < 7000 ? 1 : 2;
         int room = beds + comfort;          // those who can pay for it like room to spare
         Design best = default; double bestCost = double.MaxValue; int bestBeds = 0;
-        for (int wide = 2; wide <= Widest; wide++)
+        for (int wide = 2; wide <= on.Wide; wide++)
             for (int storeys = 1; storeys <= Tallest; storeys++)
                 foreach (var behind in new[] { Behind.Nothing, Behind.LeanTo, Behind.Wing })
                 {
-                    var d = Shape(who, wide, storeys, behind, comfort);
-                    if (!Allowed(d)) continue;
+                    var d = Shape(who, on, wide, storeys, behind, comfort);
+                    if (!Allowed(d) || !Fits(d, on)) continue;
                     double cost = Cost(d);
                     if (cost > who.Purse && !(wide == 2 && storeys == 1 && behind == Behind.Nothing)) continue;
                     int holds = Math.Min(room, Sleeps(d));
+                    cost += (on.Wide - wide) * GapCosts;         // a gap in the row is a wall in the weather
                     double felt = cost * (0.6 + 0.4 * World.Own(who.Seed, wide, 31) + 0.4 * World.Own(who.Seed, storeys, 32) + 0.3 * World.Own(who.Seed, (int)behind, 33));       // tastes differ
                     if (holds > bestBeds || holds == bestBeds && felt < bestCost) { best = d with { Beds = Math.Min(beds, holds) }; bestCost = felt; bestBeds = holds; }
                 }
@@ -63,13 +64,13 @@ public static class Architect
     /// The next thing a household would add to the house it has: a storey, more width, or something behind. The old
     /// walls stay where they are. Null if nothing helps, or nothing they can pay for.
     /// </summary>
-    public static Design? Larger(Design now, Needs who)
+    public static Design? Larger(Design now, Needs who, Pitch on)
     {
         int beds = Math.Max(1, (who.People + 1) / 2);
         Design? best = null; double bestCost = double.MaxValue;
         void Try(Design d)
         {
-            if (!Allowed(d)) return;
+            if (!Allowed(d) || !Fits(d, on)) return;
             d = d with { Beds = Math.Min(beds, Sleeps(d)) };
             if (d.Beds <= now.Beds) return;
             double extra = Math.Max(500, Cost(d) - Cost(now));
@@ -85,12 +86,20 @@ public static class Architect
         return best;
     }
 
+    /// <summary>What leaving a cell of the front unbuilt counts for, in coins.</summary>
+    const double GapCosts = 5000;
+    static bool Fits(in Design d, in Pitch on) => d.Left >= on.Left && d.Left + d.Wide <= on.Left + on.Wide && 2 + (d.Behind == Behind.Wing ? 2 : d.Behind == Behind.LeanTo ? 1 : 0) <= on.Deep;
+
+    /// <summary>How wide a front a household would like, in cells. Ground on a street is dear in walking, so most take little of it and build up.</summary>
+    public static int FrontFor(in Needs who) => FrontFor(who.People, who.Purse / 20_000.0 + World.Own(who.Seed, 3, 33));
+    internal static int FrontFor(int people, double means) => Math.Clamp(2 + (people > 4 ? 1 : 0) + (int)(means * 0.75), 2, Widest);
+
     static int BackFor(in Design d) => 1 + (int)(Roll(d, 41) * Math.Min(d.Wide, 3));
 
-    static Design Shape(Needs who, int wide, int storeys, Behind behind, int comfort)
+    static Design Shape(Needs who, in Pitch on, int wide, int storeys, Behind behind, int comfort)
     {
         double R(int n) => World.Own(who.Seed, n, 0);
-        var d = new Design(who.Seed, -2 + (int)(R(1) * (Widest - wide + 1)), wide, storeys, behind, 0,
+        var d = new Design(who.Seed, on.Left + (int)(R(1) * (on.Wide - wide + 1)), wide, storeys, behind, 0,
             comfort == 0 || R(2) < 0.35 ? Walling.Timber : R(3) < 0.7 ? Walling.Stone : Walling.Brick, comfort > 0 && R(4) < 0.2 + 0.3 * comfort, R(5) < 0.2, comfort, who.Trade, 1);
         return d with { BackWide = behind == Behind.LeanTo ? BackFor(d) : behind == Behind.Wing ? 2 : 0 };
     }
@@ -105,7 +114,7 @@ public static class Architect
     static int BackFrom(in Design d) => d.Wide - d.BackWide;
 
     /// <summary>The column the front door is in: never the last, where the hearth and the table are.</summary>
-    static int DoorAt(in Design d) => (int)(Roll(d, 51) * 2);
+    static int DoorAt(in Design d) => d.Wide == 2 ? 0 : (int)(Roll(d, 51) * 2);
 
     /// <summary>
     /// Cells with room for a bed, best first. A cell is (column, row, storey), rows counted from the front. Kept clear:
@@ -256,12 +265,12 @@ public static class Architect
         Put(d.Comfort == 2 && Roll(d, 91) < 0.4 ? "chimney_brick_crooked" : "chimney_stone", right - 1, Z(1), top);
         shell = lots.Count;
 
-        // The table stands in the front corner by the hearth, or beside the door where that corner is the way in.
+        // The table stands in the front corner by the hearth. The cell inside the door is left clear.
         Put("table", right - 1, Middle + 0.75f, 0); Put("bench", right - 1, Middle + 0.1f, 0); if (fine) Put("bench", right - 1, Middle + 1.5f, 0);
         var cells = BedCells(d); int next = 0;
         for (int i = 0; i < d.Beds && next < cells.Count; i++) { var (c, r, s) = cells[next++]; Put("bed", X(c) + (r == 1 ? 0.25f : 0), Z(r), s, r % 2 == 0 ? 4 : 0); }
         if (BenchFor(d.Trade) is { } bench && next < cells.Count) { var (c, r, s) = cells[^1]; Put(bench, X(c), Z(r) - 0.25f, s); }
-        if (d.Storeys > 1) { Put("barrel", left + 0.5f, Middle + 0.5f, 0); if (door != 0) { Put("sack", left + 0.5f, Middle + 1.25f, 0); if (fine) Put("crate", left + 1.25f, Middle + 1.5f, 0); } }
+        if (d.Storeys > 1 && door != 0) { Put("barrel", left + 0.5f, Middle + 0.5f, 0); Put("sack", left + 0.5f, Middle + 1.25f, 0); if (fine) Put("crate", left + 1.25f, Middle + 1.5f, 0); }
         // The first piece staked out a lot of its own, wherever it fell; a house is measured from the middle of its plot.
         return lots.All.SelectMany(lot => lot.Pieces.Select(p => p with { X = p.X + lot.X, Z = p.Z + lot.Z })).ToArray();
     }

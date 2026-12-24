@@ -73,7 +73,7 @@ public static class Map
 
 public sealed partial class World
 {
-    public Plot PlotOf(House h) => h.Place;
+    public Plot PlotOf(House h) => h.Pitch.Place;
 
     public Point HomeOf(Person p)
     {

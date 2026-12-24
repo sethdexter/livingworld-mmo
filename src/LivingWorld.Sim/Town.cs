@@ -77,7 +77,11 @@ public sealed partial class World
                 p.Income = 400;
             }
         }
-        foreach (var house in founded) { var h = Households[house.Household]; house.Design = Architect.For(NeedsOf(h, Carpentry.HandedDown + h.Coins * 4)); }
+        // Those with more behind them have the wider fronts.
+        var pitches = Ground.Homes.Select((p, i) => (p, i)).OrderByDescending(x => x.p.Wide + World.Own(x.i, 7, 40)).Select(x => x.p).ToList();
+        int next = 0;
+        foreach (var house in founded.OrderByDescending(h => Households[h.Household].Coins + 1500 * Households[h.Household].Members.Count).ThenBy(h => h.Id)) house.Pitch = pitches[next++];
+        foreach (var house in founded) { var h = Households[house.Household]; house.Design = Architect.For(NeedsOf(h, Carpentry.HandedDown + h.Coins * 4), house.Pitch); }
         // The town is still going up. Some households camp in the tent field while builders work on their houses,
         // and there are no empty houses to spare, so newcomers and newlyweds have to build too.
         for (int i = 0; i < Households.Count / HomesUnderWay; i++)

@@ -47,7 +47,6 @@ public sealed partial class World
         Treasury = 150L * o.People;
         OutsideCoins = _outsideStart = 6000L * o.People;
         SettleTown(o.People);
-        for (int i = 0; i < Houses.Count; i++) Houses[i].Place = Ground.Homes[i];
         SettleTrolls(o.Trolls);
         _coinsAtStart = CountCoins();
         BeginDay();

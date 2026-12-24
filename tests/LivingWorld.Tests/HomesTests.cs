@@ -6,6 +6,9 @@ public class Homes
     static readonly World W = new(new WorldOptions { Seed = 5 });
     static readonly Job[] Trades = { Job.None, Job.Farmer, Job.Smith, Job.Baker, Job.Healer, Job.Carter, Job.Miner };
     static Needs Family(int n) => new(n * 7919 + 13, 1 + n % 7, Trades[n % Trades.Length], 9000 + n * 977L % 55_000);
+    /// <summary>All the room a house can have, and what is left to somebody in a crowded row.</summary>
+    static readonly Pitch Ample = new(default, -2, 4, 4);
+    static Pitch Tight(int n) => new(default, -(n % 3), 2 + n % 3 / 2, 2 + n % 4 % 3);
     static Role RoleOf(Laid p) => Lots.PartOf(p.Piece)!.Role;
 
     [Fact]
@@ -13,7 +16,7 @@ public class Homes
     {
         for (int n = 0; n < 400; n++)
         {
-            var d = Architect.For(Family(n)); var plan = Architect.Draw(d, out int shell);
+            var on = n % 2 == 0 ? Ample : Tight(n); var d = Architect.For(Family(n), on); var plan = Architect.Draw(d, out int shell);
             // Put up again on open ground, in the same order: nothing is refused.
             var lots = new Lots();
             foreach (var p in plan)
@@ -21,8 +24,11 @@ public class Homes
                 var part = Lots.PartOf(p.Piece); Assert.NotNull(part);
                 Assert.True(lots.Put(new Aim(part!, null, p.X, p.Y, p.Z, p.Turn, p.Floor ?? 0)), $"{d}: {p}");
                 Assert.True(Math.Abs(p.X) <= 4.01 && Math.Abs(p.Z) <= 4.01, $"{d}: {p} is off the plot");
+                Assert.True(p.X >= on.Left * 2 - 0.01 && p.X <= (on.Left + on.Wide) * 2 + 0.01 && p.Z >= 4 - 2 * on.Deep - 0.01, $"{d}: {p} is on a neighbour's ground, off {on}");
             }
-            Assert.Contains(plan[..shell], p => p.Piece.Contains("_door") && p.Y == 0 && p.Z == 4);
+            var door = plan[..shell].First(p => p.Piece.Contains("_door") && p.Y == 0 && p.Z == 4);
+            // Nothing stands in the way of somebody coming in.
+            Assert.DoesNotContain(plan[shell..], p => p.Y == 0 && Math.Abs(p.X - door.X) < 0.9 && p.Z > 2);
             Assert.Equal(d.Storeys - 1, plan.Count(p => RoleOf(p) == Role.Stairs));
             Assert.Equal(d.Beds, plan.Count(p => p.Piece == "bed"));
             Assert.Single(plan, p => RoleOf(p) == Role.Chimney);
@@ -34,10 +40,10 @@ public class Homes
     [Fact]
     public void Families_build_what_suits_them()
     {
-        var shapes = Enumerable.Range(0, 400).Select(n => Architect.For(Family(n))).Select(d => (d.Wide, d.Storeys, d.Behind)).ToList();
+        var shapes = Enumerable.Range(0, 400).Select(n => Architect.For(Family(n), Ample)).Select(d => (d.Wide, d.Storeys, d.Behind)).ToList();
         Assert.True(shapes.Distinct().Count() >= 8);
         Assert.True(shapes.GroupBy(s => s).Max(g => g.Count()) < 200);
-        var poor = Architect.For(new Needs(1, 6, Job.None, 5000)); var rich = Architect.For(new Needs(1, 6, Job.None, 60_000));
+        var poor = Architect.For(new Needs(1, 6, Job.None, 5000), Ample); var rich = Architect.For(new Needs(1, 6, Job.None, 60_000), Ample);
         Assert.True(rich.Beds > poor.Beds && Architect.Cost(rich) > Architect.Cost(poor));
     }
 
@@ -49,7 +55,7 @@ public class Homes
     [Fact]
     public void A_house_goes_up_one_piece_at_a_time_and_only_from_planks_on_the_plot()
     {
-        var h = new House(); h.Begin(Architect.For(Family(6)));
+        var h = new House(); h.Begin(Architect.For(Family(6), Ample));
         Assert.Empty(h.Standing());
         Assert.Equal(0, h.Build(5, false));             // no planks, no house
         int last = 0, used = 0;
@@ -69,8 +75,8 @@ public class Homes
         int grew = 0;
         for (int n = 0; n < 60; n++)
         {
-            var d = Architect.For(new Needs(n * 31, 2, Job.None, 20_000));
-            if (Architect.Larger(d, new Needs(n * 31, 6, Job.None, 60_000)) is not { } larger) continue;
+            var d = Architect.For(new Needs(n * 31, 2, Job.None, 20_000), Ample);
+            if (Architect.Larger(d, new Needs(n * 31, 6, Job.None, 60_000), Ample) is not { } larger) continue;
             grew++;
             var h = new House { Stage = House.Finished, Design = d }; int before = h.Standing().Count(p => p.Y == 0);
             h.Redraw(larger);
@@ -87,7 +93,7 @@ public class Homes
     [Fact]
     public void Fire_takes_the_roof_and_builders_put_back_what_is_gone()
     {
-        var h = new House { Stage = House.Finished, Design = Architect.For(Family(9)) }; int all = h.Standing().Count; var rng = new Rng(4);
+        var h = new House { Stage = House.Finished, Design = Architect.For(Family(9), Ample) }; int all = h.Standing().Count; var rng = new Rng(4);
         h.Burn(c => rng.Chance(c));
         Assert.True(h.Stage < House.Finished && h.Standing().Count < all * 0.8 && h.Standing().Count > all * 0.1);
         BuildAll(h, false);
@@ -95,30 +101,32 @@ public class Homes
     }
 
     [Fact]
-    public void Families_settle_by_paths_with_room_between_them()
+    public void Families_build_up_against_each_other_and_leave_everyone_a_way_out()
     {
         var homes = W.Ground.Homes;
         Assert.Equal(W.Houses.Count, homes.Count);
-        int byPath = 0, reached = 0;
+        Assert.Equal(homes.OrderBy(h => h.Place.At.X).ToArray(), W.Houses.Select(h => h.Pitch).OrderBy(h => h.Place.At.X).ToArray());
+        int byPath = 0, joined = 0;
         for (int i = 0; i < homes.Count; i++)
         {
-            var h = homes[i];
-            Assert.Equal(h, W.PlotOf(W.Houses[i]));
-            Assert.True(TownPlan.Radius(h.At) < TownPlan.WallAt(Map.Bearing(h.At)) - 10); Assert.Null(TownPlan.LandmarkAt(h.At, 0));
-            for (int k = i + 1; k < homes.Count; k++) Assert.True(Map.Distance(h.At, homes[k].At) >= 9.2, $"homes {i} and {k} overlap");
-            for (int m = 7; m <= 14; m++) if (W.Ground.WearAt(new(h.At.X + m * Math.Cos(h.Facing), h.At.Y + m * Math.Sin(h.Facing))) > 0.1) { byPath++; break; }
-            // Nobody has built on anybody's doorstep.
-            Point door = new(h.At.X + 6.5 * Math.Cos(h.Facing), h.At.Y + 6.5 * Math.Sin(h.Facing));
-            bool clear = true;
+            var h = homes[i]; var at = h.Middle;
+            Assert.True(TownPlan.Radius(at) < TownPlan.WallAt(Map.Bearing(at)) - 9); Assert.Null(TownPlan.LandmarkAt(at, 0));
+            // Hardly room for a cat between it and somebody else's side wall.
+            bool against = false;
             foreach (var q in homes)
             {
-                double dx = door.X - q.At.X, dy = door.Y - q.At.Y, cos = Math.Cos(q.Facing), sin = Math.Sin(q.Facing);
-                if (Math.Abs(dx * cos + dy * sin) < 5 && Math.Abs(dy * cos - dx * sin) < 5) clear = false;
+                if (q == h || Map.Distance(q.Middle, at) > 20) continue;
+                foreach (var z in new[] { h.Of(h.Middle).Z, 3.5 }) foreach (var side in new[] { h.Left * 2 - 1.0, (h.Left + h.Wide) * 2 + 1.0 }) if (q.Covers(h.On(side, z))) against = true;
+                for (double x = h.Left * 2 + 0.3; x < (h.Left + h.Wide) * 2; x += 0.7) for (double z = 4.3 - 2 * h.Deep; z < 4; z += 0.7) Assert.False(q.Covers(h.On(x, z)), $"home {i} overlaps another");
+                Assert.False(q.Covers(h.Door), $"somebody has built on the doorstep of home {i}");
             }
-            if (clear) reached++;
+            if (against) joined++;
+            for (double m = 1.5; m <= 6; m += 1.5) if (W.Ground.WearAt(h.On(0, 4 + m)) > 0.1) { byPath++; break; }
         }
-        Assert.True(byPath > homes.Count * 0.85, $"{byPath} of {homes.Count} by a path");
-        Assert.True(reached == homes.Count, $"{reached} doorsteps are clear");
+        Assert.True(joined > homes.Count * 0.7, $"{joined} of {homes.Count} against a neighbour");
+        Assert.True(byPath > homes.Count * 0.7, $"{byPath} of {homes.Count} by a path");
+        // And from every door there is a way to the market.
+        foreach (var h in homes.Where((_, i) => i % 10 == 0)) Assert.True(W.Ground.Way(h.Place.At, TownPlan.Stalls[0].Front, 1).Count > 3, $"no way from {h}");
     }
 
     [Fact]
@@ -131,7 +139,7 @@ public class Homes
         Assert.Contains(w.Houses.Take(before.Length), h => h.Design != before[h.Id] && h.Design.Beds > before[h.Id].Beds);        // somebody added to theirs
         var f = maker.Next();
         Assert.Equal(w.Houses.Count, f.Homes.Length);
-        foreach (var h in w.Houses) Assert.Equal((h.Place, h.Complete ? null : (int?)h.Standing().Count), (f.Homes[h.Id].Place, f.Homes[h.Id].Standing?.Length));
+        foreach (var h in w.Houses) Assert.Equal((h.Pitch.Place, h.Complete ? null : (int?)h.Standing().Count), (f.Homes[h.Id].Place, f.Homes[h.Id].Standing?.Length));
         Assert.Contains(f.Homes, h => h.Standing is { Length: > 0 });
     }
 }
