@@ -26,7 +26,7 @@ public partial class Built : Node3D
     const float BendHalfWidth = 10, BendSize = BendHalfWidth + 32 * 8, BendEaves = 8 * Kit.Storey;
     /// <summary>The windows of hand-built houses light up with the town's: when this share of homes has a light on.</summary>
     const float LightsAt = 0.45f;
-    const string SavedIn = "user://built.json";
+    const string SavedIn = "user://built.json", SetAsideIn = "user://built.unreadable.json";
     static readonly Color Fits = new(0.95f, 0.86f, 0.62f, 0.3f), Refused = new(0.95f, 0.22f, 0.14f, 0.5f);
 
     public Lots Lots { get; private set; } = new();
@@ -67,7 +67,13 @@ public partial class Built : Node3D
     /// <summary>Where the piece in hand would go, and why it cannot, if it cannot.</summary>
     public Aim? Aimed { get; private set; }
     public string? Problem { get; private set; }
-    Vector3 _pointed;
+    /// <summary>The spot on the floor in hand that the builder points at, or null while they point at the sky.</summary>
+    Vector3? _pointed;
+    /// <summary>
+    /// A lot's pieces are drawn from its middle and moved to their places on the graphics card, so the batches are
+    /// told how far from that middle a piece may be: a lot's reach sideways and five storeys and a roof upward.
+    /// </summary>
+    const float DrawnWithin = Lot.Reach + 26;
 
     public override void _Ready()
     {
@@ -79,7 +85,7 @@ public partial class Built : Node3D
         if (_kit.Has("door_plank")) _doorLeaf = _kit.PieceId("door_plank");
 
         _ghost = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, InstanceCount = 1, VisibleInstanceCount = 0 };
-        _ghostAt = new MultiMeshInstance3D { Multimesh = _ghost, MaterialOverride = _kit.Ghost, ExtraCullMargin = 4, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
+        _ghostAt = new MultiMeshInstance3D { Multimesh = _ghost, MaterialOverride = _kit.Ghost, ExtraCullMargin = DrawnWithin, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off };
         AddChild(_ghostAt);
     }
 
@@ -95,9 +101,12 @@ public partial class Built : Node3D
     /// </summary>
     public void Point(Vector3 from, Vector3 way, Vector3 feet)
     {
-        if (Part is not { } part || way.Y > -0.001f) { Aimed = null; Problem = null; return; }
-        _pointed = from + way * ((HeightOf(Floor) - from.Y) / way.Y);
-        var aim = Lots.AimAt(part, _pointed.X, _pointed.Z, Floor, Turns);
+        // The line must come down onto the floor in hand, in front of the eye: not level, and not from below it.
+        float along = way.Y > -0.001f ? -1 : (HeightOf(Floor) - from.Y) / way.Y;
+        if (Part is not { } part || along < 0) { Aimed = null; Problem = null; _pointed = null; return; }
+        var spot = from + way * along;
+        _pointed = spot;
+        var aim = Lots.AimAt(part, spot.X, spot.Z, Floor, Turns);
         Aimed = aim;
         Problem = Why(aim, feet);
     }
@@ -144,7 +153,7 @@ public partial class Built : Node3D
     /// <summary>Takes down the piece nearest to where the hand points, on the floor being built on.</summary>
     public bool TakeDown(Vector3 feet)
     {
-        if (Lots.Near(_pointed.X, _pointed.Z, Floor) is not { } found) return false;
+        if (_pointed is not { } spot || Lots.Near(spot.X, spot.Z, Floor) is not { } found) return false;
         float dx = found.Lot.X + found.Piece.X - feet.X, dz = found.Lot.Z + found.Piece.Z - feet.Z;
         if (dx * dx + dz * dz > ArmsReach * ArmsReach) return false;
         return Lots.Take(found.Lot, found.Piece);
@@ -154,12 +163,19 @@ public partial class Built : Node3D
 
     // ---- keeping ----
 
-    /// <summary>Reads back what was built on earlier visits. A file that cannot be read is left alone and nothing is loaded.</summary>
+    /// <summary>
+    /// Reads back what was built on earlier visits. A file that cannot be read is set aside under another name, so
+    /// that the next piece put up does not write over it, and nothing is loaded.
+    /// </summary>
     public void Load()
     {
         if (!FileAccess.FileExists(SavedIn)) return;
         try { Lots = Lots.Load(FileAccess.GetFileAsString(SavedIn)); }
-        catch (Exception e) { GD.PrintErr($"What was built before could not be read back: {e.Message}"); }
+        catch (Exception e)
+        {
+            var kept = DirAccess.CopyAbsolute(SavedIn, SetAsideIn);
+            GD.PrintErr($"What was built before could not be read back ({e.Message}). The file is {(kept == Error.Ok ? "kept as " + SetAsideIn : "still " + SavedIn)}.");
+        }
         _drawn = -1;
     }
 
@@ -249,6 +265,7 @@ public partial class Built : Node3D
             float seed = lot.Seed, cut = _shown.TryGetValue(lot, out var shown) ? shown.Cut : Kit.AllBuilt;
             foreach (var p in lot.Pieces)
             {
+                if (!_kit.Has(p.Piece)) continue;       // a piece from a kit that has since lost it stays in the file, unseen
                 float turn = Mathf.DegToRad(p.Turn);
                 var at = new Vector3(p.X, p.Y, p.Z);
                 Batch(_kit.PieceId(p.Piece)).Put(xf, seed, BendSize, cut, LightsAt, at, turn);
@@ -258,7 +275,7 @@ public partial class Built : Node3D
         foreach (var batch in _batches) batch?.Upload();
     }
 
-    KitBatch Batch(int piece) => _batches[piece] ??= new KitBatch(this, _kit.Pieces[piece].Mesh);
+    KitBatch Batch(int piece) => _batches[piece] ??= new KitBatch(this, _kit.Pieces[piece].Mesh, DrawnWithin);
 
     /// <summary>A wall with a doorway gets its door, hung on the left of the opening and standing a little open.</summary>
     (Vector3 At, float Turn)? LeafOf(in Laid p, Vector3 at, float turn)
@@ -275,6 +292,7 @@ public partial class Built : Node3D
         List<Vector3> walls = new(), steps = new();
         foreach (var p in lot.Pieces)
         {
+            if (!_kit.Has(p.Piece)) continue;
             var piece = _kit.Pieces[_kit.PieceId(p.Piece)];
             if (!piece.Solid) continue;
             Kit.Corners(piece.Steps ? steps : walls, piece, new Vector3(p.X, p.Y, p.Z), Mathf.DegToRad(p.Turn), wonk, xf);

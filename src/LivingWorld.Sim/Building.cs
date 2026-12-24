@@ -27,7 +27,12 @@ public sealed record BuildPart(string Piece, string Label, string Group, Fit Fit
 /// One piece put up by hand. Lengths are metres and the axes are the building kit's: x east, y up, z south.
 /// Turn is in degrees about the upright, as the kit's plans give it.
 /// </summary>
-public readonly record struct Laid(string Piece, float X, float Y, float Z, int Turn);
+/// <param name="Floor">
+/// The floor the builder was working on when the piece went up, from 0 for the ground. A roof that climbs several
+/// steps is higher than the next floor's walls, so height alone does not say which floor a piece belongs to.
+/// Null in a file written before floors were kept: <see cref="Lots.FloorOf"/> then goes by height.
+/// </param>
+public readonly record struct Laid(string Piece, float X, float Y, float Z, int Turn, int? Floor = null);
 
 /// <summary>
 /// One building put up by hand: pieces on the grid, measured from the spot where its first piece went.
@@ -56,7 +61,8 @@ public sealed class Lot
 /// <summary>Where a piece would go if the builder put it up now, and the lot it would join.</summary>
 /// <param name="Lot">The lot it joins, or null if it would start a new one.</param>
 /// <param name="X">World position, like <paramref name="Y"/> and <paramref name="Z"/>.</param>
-public readonly record struct Aim(BuildPart Part, Lot? Lot, float X, float Y, float Z, int Turn);
+/// <param name="Floor">The floor the builder is working on, from 0 for the ground.</param>
+public readonly record struct Aim(BuildPart Part, Lot? Lot, float X, float Y, float Z, int Turn, int Floor = 0);
 
 /// <summary>
 /// Everything built by hand, anywhere in the world, and the rules for adding to it. Plain data and sums: the
@@ -69,6 +75,8 @@ public sealed class Lots
     /// <summary>The highest floor anything can be put on. The ground is floor 0.</summary>
     public const int TopFloor = 4;
     const float ChimneySunk = 0.79f;
+    /// <summary>How far above its floor the top step of a roof may start: six steps is a building twelve cells deep.</summary>
+    const float RoofTop = 6 * RoofRise + 0.1f;
 
     /// <summary>Every piece a builder can choose, in the order the build panel shows them.</summary>
     public static readonly BuildPart[] Parts =
@@ -194,24 +202,29 @@ public sealed class Lots
             case Role.Roof:
                 // A slope one cell further in than another sits one rise higher, so a deep roof climbs in steps.
                 var (dx, dz) = Ahead(turn);
-                if (Find(Role.Roof, px + dx * Cell, pz + dz * Cell, y, y + 2 * RoofRise + 0.1f, turn) is { } lower) y = lower.Y + RoofRise;
+                if (Find(Role.Roof, px + dx * Cell, pz + dz * Cell, y, y + RoofTop, turn, floor) is { } lower) y = lower.Y + RoofRise;
                 break;
             case Role.Ridge:
-                y += RoofRise;
-                foreach (var (sx, sz) in turn == 0 ? new[] { (0f, 1f), (0f, -1f) } : new[] { (1f, 0f), (-1f, 0f) })
-                    if (Find(Role.Roof, px + sx, pz + sz, floor * Storey, y + 2 * RoofRise, null) is { } slope) { y = slope.Y + RoofRise; break; }
+                // A ridge caps the slopes that climb to its line: one whose eave is on the far side, to either hand.
+                float highest = y;
+                foreach (int side in turn == 0 ? new[] { 0, 180 } : new[] { 90, 270 })
+                {
+                    var (sx, sz) = Ahead(side);
+                    if (Find(Role.Roof, px + sx, pz + sz, floor * Storey, floor * Storey + RoofTop, side, floor) is { } slope) highest = Math.Max(highest, slope.Y);
+                }
+                y = highest + RoofRise;
                 break;
             case Role.Gable:
                 // A gable is low at one end and high at the other: it takes its slant and its height from the roof slope beside it.
                 foreach (var (sx, sz) in turn % 180 == 0 ? new[] { (0f, 1f), (0f, -1f) } : new[] { (1f, 0f), (-1f, 0f) })
-                    if (Find(Role.Roof, px + sx, pz + sz, floor * Storey, floor * Storey + 3 * RoofRise, null) is { } slope && slope.Turn % 180 != turn % 180)
+                    if (Find(Role.Roof, px + sx, pz + sz, floor * Storey, floor * Storey + RoofTop, null, floor) is { } slope && slope.Turn % 180 != turn % 180)
                     { y = slope.Y; turn = (slope.Turn + 90) % 360; break; }
                 break;
             case Role.Chimney:
-                y = (Find(Role.Roof, px, pz, y, y + 2 * RoofRise + 0.1f, null)?.Y ?? y) + ChimneySunk;
+                y = (Find(Role.Roof, px, pz, y, y + RoofTop, null, floor)?.Y ?? y) + ChimneySunk;
                 break;
         }
-        return new Aim(part, LotFor(px, pz), px, y, pz, turn);
+        return new Aim(part, LotFor(px, pz), px, y, pz, turn, floor);
     }
 
     /// <summary>The middle of the cell a length falls in, and the nearest line between cells.</summary>
@@ -230,7 +243,9 @@ public sealed class Lots
     }
 
     /// <summary>A piece of a given role at a spot, between two heights, in world measure. The lowest if there are several.</summary>
-    Laid? Find(Role role, float x, float z, float from, float to, int? turn)
+    /// <param name="turn">If given, only a piece turned this way.</param>
+    /// <param name="floor">If given, only a piece of this floor: a roof never rests on the roof of another storey.</param>
+    Laid? Find(Role role, float x, float z, float from, float to, int? turn, int? floor = null)
     {
         Laid? found = null;
         foreach (var lot in All)
@@ -241,6 +256,7 @@ public sealed class Lots
                 if (Math.Abs(lot.X + p.X - x) > 0.1f || Math.Abs(lot.Z + p.Z - z) > 0.1f || p.Y < from || p.Y > to) continue;
                 if (turn is { } t && p.Turn != t) continue;
                 if (PartOf(p.Piece)?.Role != role) continue;
+                if (floor is { } f && FloorOf(p) != f) continue;
                 if (found == null || p.Y < found.Value.Y) found = p with { X = lot.X + p.X, Z = lot.Z + p.Z };
             }
         }
@@ -276,7 +292,7 @@ public sealed class Lots
                 if (PartOf(p.Piece) is not { } there) continue;
                 bool same = there.Role == aim.Part.Role && aim.Part.Role switch
                 {
-                    Role.Thing => p.Piece == aim.Part.Piece && p.Turn == aim.Turn,
+                    Role.Thing => true,                     // two loose things on one spot stand in each other, whichever way they are turned
                     Role.Beam => p.Turn == aim.Turn,        // one beam for each face of a wall
                     _ => true,
                 };
@@ -292,13 +308,14 @@ public sealed class Lots
     public bool Put(in Aim aim)
     {
         if (Refusal(aim) != null) return false;
-        var lot = aim.Lot;
+        // The lot is looked up afresh if the one the aim was worked out with has been taken down since.
+        var lot = aim.Lot != null && All.Contains(aim.Lot) ? aim.Lot : LotFor(aim.X, aim.Z);
         if (lot == null)
         {
             var (x, z) = Lot.MiddleFor(aim.X, aim.Z);
             All.Add(lot = new Lot { X = x, Z = z });
         }
-        var piece = new Laid(aim.Part.Piece, aim.X - lot.X, aim.Y, aim.Z - lot.Z, aim.Turn);
+        var piece = new Laid(aim.Part.Piece, aim.X - lot.X, aim.Y, aim.Z - lot.Z, aim.Turn, aim.Floor);
         lot.Pieces.Add(piece);
         _lately.Add((lot, piece));
         if (_lately.Count > 500) _lately.RemoveAt(0);
@@ -327,6 +344,7 @@ public sealed class Lots
     /// <summary>The floor a piece belongs to. A beam belongs to the floor whose walls it tops.</summary>
     public static int FloorOf(in Laid piece)
     {
+        if (piece.Floor is { } kept) return kept;
         float y = PartOf(piece.Piece)?.Role == Role.Beam ? piece.Y - Storey : piece.Y;
         return (int)MathF.Floor((y + 0.05f) / Storey);
     }
@@ -335,6 +353,10 @@ public sealed class Lots
     public bool Take(Lot lot, in Laid piece)
     {
         if (!lot.Pieces.Remove(piece)) return false;
+        // It leaves the list of what can be taken back too, so that pieces long gone do not crowd out ones still standing.
+        var taken = piece;
+        int at = _lately.FindLastIndex(e => ReferenceEquals(e.Lot, lot) && e.Piece == taken);
+        if (at >= 0) _lately.RemoveAt(at);
         if (lot.Pieces.Count == 0) All.Remove(lot);
         lot.Version++; Version++;
         return true;
@@ -361,10 +383,13 @@ public sealed class Lots
     public string Save() => JsonSerializer.Serialize(this, Format);
 
     /// <summary>Reads back what <see cref="Save"/> wrote. Pieces the game no longer knows, and lots left empty, are dropped.</summary>
+    /// <exception cref="JsonException">The text is not a file this game wrote, or was cut short. Nothing is read from it.</exception>
     public static Lots Load(string text)
     {
-        var lots = JsonSerializer.Deserialize<Lots>(text, Format) ?? new Lots();
-        foreach (var lot in lots.All) lot.Pieces.RemoveAll(p => PartOf(p.Piece) == null);
+        var lots = JsonSerializer.Deserialize<Lots>(text, Format);
+        if (lots?.All == null) return new Lots();
+        lots.All.RemoveAll(lot => lot?.Pieces == null);
+        foreach (var lot in lots.All) lot.Pieces.RemoveAll(p => p.Piece == null || PartOf(p.Piece) == null);
         lots.All.RemoveAll(lot => lot.Pieces.Count == 0);
         return lots;
     }

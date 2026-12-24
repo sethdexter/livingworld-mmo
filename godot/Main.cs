@@ -177,11 +177,7 @@ public partial class Main : Node3D
             _player.Step((float)delta, Wish(), Input.IsKeyPressed(Key.Shift));
             _rig.Goal = _player.Shown + new Vector3(0, 1.1f, 0);
             _houses.SetPlayer(_player.Feet);
-            if (_building && !_shots && !_testing)
-            {
-                var mouse = GetViewport().GetMousePosition();
-                _built.Point(_rig.Cam.ProjectRayOrigin(mouse), _rig.Cam.ProjectRayNormal(mouse), _player.Feet);
-            }
+            if (_building && !_shots && !_testing) PointAt(GetViewport().GetMousePosition());
         }
         else if (_follow >= 0 && _crowd.FollowAt is { } at) _rig.Goal = new Vector3(at.X, 0, at.Z);
         float hour = _frame.Hour + (float)_hourPart;
@@ -243,6 +239,9 @@ public partial class Main : Node3D
         _building = _built.Building = on;
         ShowModes();
     }
+
+    /// <summary>Points the builder's hand along the line from the eye through a spot on the screen.</summary>
+    void PointAt(Vector2 mouse) => _built.Point(_rig.Cam.ProjectRayOrigin(mouse), _rig.Cam.ProjectRayNormal(mouse), _player.Feet);
 
     /// <summary>Writes down what stands, after a piece has gone up or come down.</summary>
     void Keep() { if (_keeps) _built.Save(); }
@@ -331,12 +330,13 @@ public partial class Main : Node3D
             else if (click.ButtonIndex == MouseButton.WheelDown) _rig.Zoom(1.12f);
             else if (click.ButtonIndex == MouseButton.Left)
             {
-                if (_building) { if (_built.Put()) Keep(); else if (_built.Problem is { } why) _hud.Flash(why); }
+                // The hand is pointed afresh at the click itself: the piece or the mouse may have changed since the last frame.
+                if (_building) { PointAt(click.Position); if (_built.Put()) Keep(); else if (_built.Problem is { } why) _hud.Flash(why); }
                 else if (!Pick(click.Position) && _walking) WalkTo(click.Position);
             }
             else if (click.ButtonIndex == MouseButton.Right)
             {
-                if (_building) { if (_built.TakeDown(_player.Feet)) Keep(); }
+                if (_building) { PointAt(click.Position); if (_built.TakeDown(_player.Feet)) Keep(); }
                 else { Follow(-1); _player.Goal = null; }
             }
         }

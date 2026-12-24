@@ -130,10 +130,84 @@ public class BuildingByHand
         Assert.Equal("floor_plank", lots.Near(1, 1, 1)?.Piece.Piece);
         Assert.Null(lots.Near(7, 7, 0));
         Assert.True(lots.Undo());       // the upper floor
+        Assert.Null(lots.Near(1, 1, 1));
+        Assert.Equal("beam_oak", lots.Near(1, 2, 0)?.Piece.Piece);
         Assert.True(lots.Undo());       // the beam
+        Assert.Equal("floor_plank", lots.Near(1, 2, 0)?.Piece.Piece);
         Assert.True(lots.Undo());       // the wall is gone already, so the ground floor goes
         Assert.False(lots.Undo());
         Assert.Empty(lots.All);
+    }
+
+    [Fact]
+    public void Putting_up_and_taking_down_many_times_does_not_forget_what_still_stands()
+    {
+        var lots = new Lots();
+        Put(lots, "floor_plank", 1, 1);
+        for (int i = 0; i < 600; i++)
+        {
+            Put(lots, "floor_plank", 3, 1);
+            var found = lots.Near(3, 1, 0)!.Value;
+            Assert.True(lots.Take(found.Lot, found.Piece));
+        }
+        Assert.True(lots.Undo());
+        Assert.Empty(lots.All);
+    }
+
+    [Fact]
+    public void A_piece_aimed_at_a_building_that_has_since_come_down_still_counts()
+    {
+        var lots = new Lots();
+        Put(lots, "floor_plank", 1, 1);
+        var aim = lots.AimAt(Part("floor_plank"), 3, 1, 0, 0);
+        Assert.NotNull(aim.Lot);
+        var first = lots.Near(1, 1, 0)!.Value;
+        Assert.True(lots.Take(first.Lot, first.Piece));
+        Assert.Empty(lots.All);
+        Assert.True(lots.Put(aim));
+        Assert.Equal(1, lots.Count);
+        Assert.Equal("floor_plank", lots.Near(3, 1, 0)?.Piece.Piece);
+        Assert.Equal(1, Lots.Load(lots.Save()).Count);
+    }
+
+    [Fact]
+    public void A_roof_rests_only_on_the_roof_of_its_own_floor()
+    {
+        var lots = new Lots();
+        Put(lots, "roof_slate_slope", 1, 3, floor: 1);
+        // The floor below starts its own roof from its own height, whatever is overhead.
+        Assert.Equal(0f, lots.AimAt(Part("roof_slate_slope"), 1, 1, 0, 0).Y);
+        Assert.True(lots.AimAt(Part("chimney_stone"), 1, 3, 0, 0).Y < Lots.Storey);
+        // A roof two steps up is higher than the next floor's walls, and still belongs to the floor it was built on.
+        Put(lots, "roof_slate_slope", 11, 5);
+        Put(lots, "roof_slate_slope", 11, 3);
+        var top = Put(lots, "roof_slate_slope", 11, 1);
+        Assert.Equal(2 * Lots.RoofRise, top.Y, 3);
+        Assert.Equal("roof_slate_slope", lots.Near(11, 1, 0)?.Piece.Piece);
+        Assert.Null(lots.Near(11, 1, 1));
+    }
+
+    [Fact]
+    public void A_ridge_sits_on_the_slope_that_climbs_to_it()
+    {
+        var lots = new Lots();
+        Put(lots, "roof_slate_slope", 1, -1, turns: 2);      // eave to the north, climbing south
+        Put(lots, "roof_slate_slope", 1, 1, turns: 2);       // one step higher, its top edge on the line z = 2
+        Put(lots, "roof_slate_slope", 1, 3, turns: 1);       // south of that line, but running the other way
+        var ridge = lots.AimAt(Part("roof_ridge"), 1, 2.1f, 0, 0);
+        Assert.Equal((1f, 2f), (ridge.X, ridge.Z));
+        Assert.Equal(2 * Lots.RoofRise, ridge.Y, 3);
+    }
+
+    [Fact]
+    public void Two_loose_things_cannot_share_a_spot_however_they_are_turned()
+    {
+        var lots = new Lots();
+        Put(lots, "crate", 1, 1);
+        Assert.NotNull(lots.Refusal(lots.AimAt(Part("crate"), 1, 1, 0, 2)));
+        Assert.NotNull(lots.Refusal(lots.AimAt(Part("barrel"), 1, 1, 0, 0)));
+        Assert.Null(lots.Refusal(lots.AimAt(Part("barrel"), 1, 1, 1, 0)));      // upstairs is another matter
+        Assert.Null(lots.Refusal(lots.AimAt(Part("barrel"), 2, 1, 0, 0)));
     }
 
     [Fact]
@@ -155,6 +229,13 @@ public class BuildingByHand
         var odd = Lots.Load(lots.Save().Replace("wall_brick_door", "wall_of_cheese"));
         Assert.Equal(lots.Count - 1, odd.Count);
         Assert.Empty(Lots.Load("{}").All);
+        // A file that is damaged but still well formed loads as far as it can; one cut short says so.
+        Assert.Empty(Lots.Load("{\"All\":null}").All);
+        Assert.Empty(Lots.Load("{\"All\":[{\"X\":0,\"Z\":0,\"Pieces\":null},null]}").All);
+        Assert.Throws<System.Text.Json.JsonException>(() => Lots.Load("{\"All\":[{\"X\":0"));
+        // A file from before floors were kept still reads, and goes by height.
+        var old = Lots.Load("{\"All\":[{\"X\":0,\"Z\":0,\"Pieces\":[{\"Piece\":\"floor_plank\",\"X\":1,\"Y\":3,\"Z\":1,\"Turn\":0}]}]}");
+        Assert.Equal("floor_plank", old.Near(1, 1, 1)?.Piece.Piece);
     }
 
     [Fact]

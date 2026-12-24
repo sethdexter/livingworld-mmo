@@ -57,10 +57,15 @@ public sealed class KitBatch
     int _count, _room;
     bool _shown;
 
-    public KitBatch(Node parent, Mesh mesh)
+    /// <param name="within">
+    /// How far a piece may be drawn from the middle of its building, in metres. Pieces are moved to their places on the
+    /// graphics card, so the batch's own idea of where it is covers only the middles: this is added all round, so a
+    /// wall is not dropped from view while the middle of its building is off the screen.
+    /// </param>
+    public KitBatch(Node parent, Mesh mesh, float within = 16)
     {
         _mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = mesh };
-        parent.AddChild(new MultiMeshInstance3D { Multimesh = _mm, ExtraCullMargin = 4 });
+        parent.AddChild(new MultiMeshInstance3D { Multimesh = _mm, ExtraCullMargin = within });
     }
 
     public void Clear() => _count = 0;
