@@ -33,6 +33,11 @@ public partial class Main : Node3D
     Houses _houses = null!;
     Crowd _crowd = null!;
     Hud _hud = null!;
+    Player _player = null!;
+    /// <summary>True while the player is on foot in the town; false while they look down on it from above.</summary>
+    bool _walking;
+    /// <summary>Where a newcomer first stands: on the market square, clear of the stalls.</summary>
+    static readonly Point Arrival = new(14, -26);
     readonly List<WorldEvent> _news = new();
     readonly List<string> _diary = new();
 
@@ -58,6 +63,7 @@ public partial class Main : Node3D
         AddChild(_scenery = new Scenery { Name = "Scenery" });
         AddChild(_houses = new Houses { Name = "Houses" });
         AddChild(_crowd = new Crowd { Name = "Crowd" });
+        AddChild(_player = new Player { Name = "Player", Position = V(Arrival) });
         AddChild(_hud = new Hud { Name = "Hud" });
         _hud.Command = Do;
         _rig.Moved = () => { if (_follow >= 0) Follow(-1); };
@@ -65,7 +71,7 @@ public partial class Main : Node3D
 
         _maker.Skip(6);     // open at first light
         Take(_maker.Next());
-        _hud.SetButtons(_speed, _paused, _rig.Tactical);
+        _hud.SetButtons(_speed, _paused, _rig.Tactical, _walking);
         if (shots != null) { _shots = true; RunShots(shots, only); }
         else Queue();
         if (selftest) SelfTest();
@@ -113,7 +119,7 @@ public partial class Main : Node3D
         _follow = _maker.Follow = id;
         _diary.Clear();
         ShowPerson();
-        if (id >= 0 && _rig.GoalDist > 160) _rig.GoalDist = 110;
+        if (id >= 0 && _rig.GoalDist > 160 && !_walking) _rig.GoalDist = 110;
     }
 
     public override void _Process(double delta)
@@ -156,13 +162,62 @@ public partial class Main : Node3D
 
         _framesDrawn++;
         _crowd.Draw(_frame, _hourPart, _time, Grow, _follow);
-        if (_follow >= 0 && _crowd.FollowAt is { } at) _rig.Goal = new Vector3(at.X, 0, at.Z);
+        if (_walking)
+        {
+            _player.Step((float)delta, Wish(), Input.IsKeyPressed(Key.Shift));
+            _rig.Goal = _player.Shown + new Vector3(0, 1.1f, 0);
+            _houses.SetPlayer(_player.Feet);
+        }
+        else if (_follow >= 0 && _crowd.FollowAt is { } at) _rig.Goal = new Vector3(at.X, 0, at.Z);
         float hour = _frame.Hour + (float)_hourPart;
         _rig.SetTime(hour);
         _scenery.SetTime(_rig.Day);
         _houses.SetTime(hour % 24, _rig.Day);
-        _houses.Look(_rig.Cam);
+        _houses.Look(_rig.Cam, (float)delta);
         _hud.SetClock(_frame, _hourPart);
+    }
+
+    /// <summary>Which way the movement keys point, as seen through the camera.</summary>
+    Vector3 Wish()
+    {
+        var keys = Vector2.Zero;
+        if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up)) keys.Y += 1;
+        if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down)) keys.Y -= 1;
+        if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) keys.X += 1;
+        if (Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left)) keys.X -= 1;
+        if (keys == Vector2.Zero) return Vector3.Zero;
+        float yaw = _rig.Yaw;
+        var right = new Vector3(Mathf.Cos(yaw), 0, -Mathf.Sin(yaw));
+        var ahead = new Vector3(-Mathf.Sin(yaw), 0, -Mathf.Cos(yaw));
+        return (right * keys.X + ahead * keys.Y).Normalized();
+    }
+    /// <summary>Steps down into the town as a person, or back up to the view from above.</summary>
+    void Walk(bool on)
+    {
+        if (on == _walking) return;
+        _walking = on;
+        _rig.OnFoot = on;
+        if (on)
+        {
+            Follow(-1);
+            _rig.Tactical = false;
+            _rig.Fly(_player.Feet + new Vector3(0, 1.1f, 0), 24);
+        }
+        else
+        {
+            _player.Goal = null;
+            _houses.SetPlayer(null);
+            _rig.Fly(new Vector3(_player.Feet.X, 0, _player.Feet.Z), Mathf.Max(_rig.GoalDist, 150));
+        }
+    }
+
+    /// <summary>Puts the player somewhere at once, with the houses round about already solid.</summary>
+    void Place(Vector3 feet, float? distance = null, float? yaw = null)
+    {
+        _player.Teleport(feet);
+        _houses.SetPlayer(feet);
+        _houses.MakeSolid();
+        _rig.Jump(feet + new Vector3(0, 1.1f, 0), distance ?? _rig.GoalDist, yaw ?? _rig.Yaw, false);
     }
 
     /// <summary>The simulation threw. Its world may be half changed, so nothing steps it again.</summary>
@@ -171,7 +226,7 @@ public partial class Main : Node3D
         GD.PrintErr(error?.ToString());
         _broken = true; _paused = true; _next = null;
         _hud.Flash(Stopped);
-        _hud.SetButtons(_speed, _paused, _rig.Tactical);
+        _hud.SetButtons(_speed, _paused, _rig.Tactical, _walking);
     }
     bool _broken;
     const string Stopped = "The simulation hit an error and has stopped. See the log.";
@@ -198,19 +253,21 @@ public partial class Main : Node3D
             case "pause": _paused = !_paused; break;
             case "speed0" or "speed1" or "speed2" or "speed3": _speed = what[^1] - '0'; _paused = false; break;
             case "tactical": _rig.Tactical = !_rig.Tactical; break;
-            case "town": Follow(-1); _rig.Fly(V(Map.Market), 420); break;
-            case "camp": Follow(-1); _rig.Fly(V(Map.Camp), 520); break;
-            case "band": FindBand(); break;
+            case "walk": Walk(!_walking); break;
+            case "town": Walk(false); Follow(-1); _rig.Fly(V(Map.Market), 420); break;
+            case "camp": Walk(false); Follow(-1); _rig.Fly(V(Map.Camp), 520); break;
+            case "band": Walk(false); FindBand(); break;
             case "unfollow": Follow(-1); break;
             case "someone":
                 if (_crowd.SeenIds.Count > 0) Follow(_crowd.SeenIds[(int)(GD.Randi() % (uint)_crowd.SeenIds.Count)]);
                 break;
             case "attack":
+                Walk(false);
                 StartSkip(24 * 400, w => w.Bands.Any(b => b.State == BandState.Marching && b.Goal != BandGoal.HoldBridge && b.HoursLeft <= 3),
-                    () => { if (_speed > 2) _speed = 2; _paused = false; FindBand(); _hud.SetButtons(_speed, _paused, _rig.Tactical); });
+                    () => { if (_speed > 2) _speed = 2; _paused = false; FindBand(); _hud.SetButtons(_speed, _paused, _rig.Tactical, _walking); });
                 break;
         }
-        _hud.SetButtons(_speed, _paused, _rig.Tactical);
+        _hud.SetButtons(_speed, _paused, _rig.Tactical, _walking);
     }
 
     void FindBand()
@@ -228,13 +285,17 @@ public partial class Main : Node3D
         {
             if (click.ButtonIndex == MouseButton.WheelUp) _rig.Zoom(1 / 1.12f);
             else if (click.ButtonIndex == MouseButton.WheelDown) _rig.Zoom(1.12f);
-            else if (click.ButtonIndex == MouseButton.Left) Pick(click.Position);
-            else if (click.ButtonIndex == MouseButton.Right) Follow(-1);
+            else if (click.ButtonIndex == MouseButton.Left) { if (!Pick(click.Position) && _walking) WalkTo(click.Position); }
+            else if (click.ButtonIndex == MouseButton.Right) { Follow(-1); _player.Goal = null; }
         }
         else if (e is InputEventMouseMotion drag && (drag.ButtonMask & MouseButtonMask.Middle) != 0)
         {
-            _rig.Pan(new Vector2(-drag.Relative.X, drag.Relative.Y) * 0.0012f);
-            if (_follow >= 0) Follow(-1);
+            if (_walking) _rig.Yaw -= drag.Relative.X * 0.006f;
+            else
+            {
+                _rig.Pan(new Vector2(-drag.Relative.X, drag.Relative.Y) * 0.0012f);
+                if (_follow >= 0) Follow(-1);
+            }
         }
         else if (e is InputEventKey { Pressed: true, Echo: false } key)
         {
@@ -251,17 +312,28 @@ public partial class Main : Node3D
                 case Key.H: Do("town"); break;
                 case Key.C: Do("camp"); break;
                 case Key.R: Do("someone"); break;
+                case Key.Tab: Do("walk"); break;
                 case Key.Escape: Do("unfollow"); break;
                 case Key.F11: var window = GetWindow(); window.Mode = window.Mode == Window.ModeEnum.Fullscreen ? Window.ModeEnum.Windowed : Window.ModeEnum.Fullscreen; break;
             }
         }
     }
 
-    /// <summary>Follows whoever is nearest to the click, if anyone is close.</summary>
-    void Pick(Vector2 mouse)
+    /// <summary>Sends the player to the spot on the ground under the mouse.</summary>
+    void WalkTo(Vector2 mouse)
     {
         Vector3 from = _rig.Cam.ProjectRayOrigin(mouse), way = _rig.Cam.ProjectRayNormal(mouse);
         if (way.Y > -0.001f) return;
+        // Aim at the level the player stands on, so a click upstairs stays upstairs.
+        var hit = from + way * ((_player.Feet.Y - from.Y) / way.Y);
+        if (hit.DistanceTo(_player.Feet) < 400) _player.Goal = hit;
+    }
+
+    /// <summary>Follows whoever is nearest to the click, if anyone is close. False if nobody was.</summary>
+    bool Pick(Vector2 mouse)
+    {
+        Vector3 from = _rig.Cam.ProjectRayOrigin(mouse), way = _rig.Cam.ProjectRayNormal(mouse);
+        if (way.Y > -0.001f) return false;
         float grow = Grow;
         var hit = from + way * ((0.9f * grow - from.Y) / way.Y);      // aim at chest height, not at the feet
         float reach = Mathf.Max(1.6f * grow, _rig.Dist * 0.025f), best = reach * reach;
@@ -272,6 +344,7 @@ public partial class Main : Node3D
             if (d < best) { best = d; id = _crowd.SeenIds[i]; }
         }
         if (id >= 0) Follow(id);
+        return id >= 0;
     }
 
     // ---- checks that run without a person at the keyboard ----
@@ -293,6 +366,44 @@ public partial class Main : Node3D
             _rig.Jump(V(Map.Market), 900, 0.5f, false);
             await Wait(1);
             Check(_houses.NearCount == 0, "houses far from the camera are drawn as stand-ins");
+
+            Do("walk");
+            await Wait(0.5);
+            Check(_walking && _player.OnGround, "stepping down into the town puts the player on the ground");
+            async Task<bool> WalkTo(Vector3 to, double most = 9, bool mayStop = false)
+            {
+                _player.Goal = to;
+                for (double until = _time + most; _player.Goal != null && _time < until;) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                bool arrived = _player.Goal == null;
+                _player.Goal = null;
+                if (!arrived && !mayStop) GD.Print($"selftest      could not walk to {to:0.00}, stopped at {_player.Feet:0.00}");
+                return arrived;
+            }
+            if (_houses.Visit("house_small", V(new Point(150, 60))) is { } spots)
+            {
+                Place(spots.BehindBackWall); await Wait(0.5);
+                Check(_houses.SolidCount > 0, $"houses near the player can be touched: {_houses.SolidCount} of them");
+                bool through = await WalkTo(spots.Room, 3, true);
+                Check(!through && _houses.Inside < 0, "a wall stops the player");
+                Place(spots.Street); await Wait(0.3);
+                bool indoors = await WalkTo(spots.Doorstep) && await WalkTo(spots.Hall);
+                await Wait(0.2);
+                Check(indoors && _houses.Inside >= 0, "the player walks in through the door");
+                bool room = await WalkTo(spots.Room);
+                await Wait(0.3);
+                Check(room && Mathf.Abs(_player.Feet.Y - spots.Room.Y) < 0.3f, $"and across the floor: feet {_player.Feet.Y:0.00} m up, floor {spots.Room.Y:0.00}");
+                bool climbed = await WalkTo(spots.StairFoot) && await WalkTo(spots.StairTop, 12) && await WalkTo(spots.Upstairs);
+                await Wait(0.3);
+                Check(climbed && Mathf.Abs(_player.Feet.Y - spots.Upstairs.Y) < 0.4f, $"and up the stairs: feet {_player.Feet.Y:0.00} m up, upper floor {spots.Upstairs.Y:0.00}");
+                bool down = await WalkTo(spots.StairTop) && await WalkTo(spots.StairFoot, 12) && await WalkTo(spots.Hall) && await WalkTo(spots.Doorstep) && await WalkTo(spots.Street);
+                await Wait(0.3);
+                Check(down && _houses.Inside < 0 && _player.Feet.Y < 0.1f, "and down again and out into the street");
+            }
+            else Check(false, "there is a small house to visit");
+            Do("walk");
+            await Wait(0.2);
+            Check(!_walking && _houses.SolidCount == 0, "back above the town, the houses are let go");
+
             _rig.Jump(V(Map.Market), 190, 0.5f, false);
             Do("speed3");
             await Wait(10);
@@ -330,11 +441,13 @@ public partial class Main : Node3D
         {
             DirAccess.MakeDirRecursiveAbsolute(dir);
             var world = _maker.World;
+            async Task Frames(int count) { for (int i = 0; i < count; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+            await Frames(2);        // let the first frame lay the town out before anything asks where its houses are
             void Jump(Func<World, bool> until, int most = 24 * 400) { _maker.Skip(most, until); _news.Clear(); _diary.Clear(); Take(_maker.Next()); }
             async Task Snap(string name, double part)
             {
                 _hourPart = part;
-                for (int i = 0; i < 5; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
+                await Frames(5);
                 await ToSignal(RenderingServer.Singleton, RenderingServerInstance.SignalName.FramePostDraw);
                 var saved = GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png");
                 if (saved != Error.Ok) { failed++; GD.PrintErr($"shot {name} could not be saved: {saved}"); }
@@ -381,6 +494,7 @@ public partial class Main : Node3D
             }
             if (only is null or "town")
             {
+                Follow(-1);     // or the camera drifts back to the farmer of the shot before
                 Jump(w => w.Hour == 10);
                 _rig.Jump(V(new Point(150, 60)), 70, 0.4f, false); await Snap("15-street-morning", 0.6);
                 _rig.Jump(Home(12) + new Vector3(0, 2, 0), 26, 2.2f, false); await Snap("16-doorstep", 0.6);
@@ -396,6 +510,23 @@ public partial class Main : Node3D
                     _rig.Jump(Home(site), 300, 0.7f, false); await Snap("21-building-site-from-afar", 0.5);
                 }
                 _rig.Jump(V(new Point(150, 60)), 225, 0.4f, false); await Snap("22-where-stand-ins-take-over", 0.5);
+            }
+            if (only is null or "walk")
+            {
+                Jump(w => w.Hour == 11);
+                await Frames(2);
+                Walk(true);
+                if (_houses.Visit("house_small", V(new Point(150, 60))) is { } spots)
+                {
+                    static float Toward(Vector3 from, Vector3 to) => Mathf.Atan2(to.X - from.X, to.Z - from.Z);     // the turn that puts the camera on that side
+                    float street = Toward(spots.Middle, spots.Street);
+                    Place(spots.Street, 22, street + 0.5f); await Snap("23-on-foot-in-the-street", 0.5);
+                    Place(spots.Street, 60, street - 0.9f); await Snap("24-on-foot-from-further-back", 0.5);
+                    Place(spots.Room + new Vector3(0, 0.05f, 0), 17, street + 0.35f); await Snap("25-indoors", 0.5);
+                    Place(spots.Upstairs + new Vector3(0, 0.05f, 0), 17, street + 0.35f); await Snap("26-upstairs", 0.5);
+                    Place(spots.BehindBackWall, 24, street); await Snap("27-seen-through-a-house", 0.5);
+                }
+                Walk(false);
             }
 
         }

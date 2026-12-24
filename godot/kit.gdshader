@@ -10,6 +10,7 @@ uniform float glass = 0.0;          // 1 for window panes, which glow when someo
 uniform float lit_share = 0.5;      // how many homes have a light on at this hour
 uniform float glow = 1.6;
 uniform vec3 wash : source_color = vec3(1.0);
+uniform vec4 sight = vec4(0.0);     // the player's chest, and how wide a hole to open in whatever hides it from the camera
 
 varying float height;
 varying float built;
@@ -72,6 +73,14 @@ void vertex() {
 
 void fragment() {
 	if (height > built) discard;        // a house still going up, seen from far off, shows only as high as it has got
+	if (sight.w > 0.0 && !IN_SHADOW_PASS) {
+		vec3 you = (VIEW_MATRIX * vec4(sight.xyz, 1.0)).xyz;
+		if (VERTEX.z > you.z + 0.4) {       // nearer the camera than the player is
+			vec2 off = VERTEX.xy * (you.z / VERTEX.z) - you.xy;
+			float grain = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+			if (length(off) < sight.w * (0.7 + 0.3 * grain)) discard;
+		}
+	}
 	vec3 c = texture(tex, UV).rgb;
 	float on = glass * lit;
 	ALBEDO = mix(c * tint * wash, c * vec3(0.16, 0.19, 0.25), glass) * (1.0 - 0.7 * on);

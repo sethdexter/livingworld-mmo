@@ -10,7 +10,9 @@
   "Roof slope: eave on local +Z, rises roof_rise to local -Z. Deeper roofs stack slopes: each tier is one cell further in and roof_rise higher, with gable_timber_block under the gable.",
   "Gable: low at local -X, roof_rise high at local +X; rotate 90 or -90 to sit under a slope.",
   "Posts go on perimeter grid points, beams on wall lines at each storey top. Door origin is its hinge edge. Rotate everything in 90 degree steps about Y.",
-  "Stairs: 1 m wide, start at local z = +2 and reach one storey up at z = -2; the floor cell above the top is left out.",
+  "Stairs in plans run along the back wall (rot_y 90: foot towards +X with a clear cell in front, top towards -X, step off towards +Z). Houses two cells deep use stairs_plank_steep (one cell); deeper ones use stairs_plank (two cells). Every floor cell above a flight is left out.",
+  "Each plan has a furnish list: prop, x, y, z, rot_y, storey.",
+  "Bridge pieces are 8 m long along X with a 6 m deck, top at y = 0: ramp, then spans, with a pier under each join between spans. Town walls run along X with the outside on +Z; towers and gates are 4 m wide.",
   "Placements are listed in build order. stage is floor, frame, walls or roof; storey counts from 0. Show the first N to draw a half-built house."
  ],
  "wonk": {
@@ -57,6 +59,26 @@
   },
   "hide": {
    "texture": "textures/cloth_hide_tent.png",
+   "metres_per_tile": 3.0
+  },
+  "linen": {
+   "texture": "textures/cloth_linen_dirty.png",
+   "metres_per_tile": 2.0
+  },
+  "cobbles": {
+   "texture": "textures/ground_cobbles.png",
+   "metres_per_tile": 3.0
+  },
+  "iron": {
+   "texture": "textures/ground_scree.png",
+   "metres_per_tile": 1.5
+  },
+  "leaves": {
+   "texture": "textures/ground_grass.png",
+   "metres_per_tile": 2.0
+  },
+  "rock": {
+   "texture": "textures/ground_scree.png",
    "metres_per_tile": 3.0
   }
  },
@@ -115,6 +137,11 @@
    "file": "stairs_plank.gltf",
    "description": "Stairs, one storey up over two cells",
    "triangles": 768
+  },
+  "stairs_plank_steep": {
+   "file": "stairs_plank_steep.gltf",
+   "description": "Steep stairs, one storey up over one cell (foot at local z = +1, top at z = -1)",
+   "triangles": 360
   },
   "roof_slate_slope": {
    "file": "roof_slate_slope.gltf",
@@ -181,6 +208,41 @@
    "description": "Sharpened log wall, one cell edge",
    "triangles": 344
   },
+  "bridge_stone_span": {
+   "file": "bridge_stone_span.gltf",
+   "description": "Bridge span: 8 m along X, 6 m wide deck, top at y = 0, one arch",
+   "triangles": 2240
+  },
+  "bridge_stone_pier": {
+   "file": "bridge_stone_pier.gltf",
+   "description": "Bridge pier for the join between two spans (top at y = -4.2, 4 m tall)",
+   "triangles": 824
+  },
+  "bridge_stone_ramp": {
+   "file": "bridge_stone_ramp.gltf",
+   "description": "Bridge end: 8 m of deck on solid stone",
+   "triangles": 2528
+  },
+  "town_wall_stone": {
+   "file": "town_wall_stone.gltf",
+   "description": "Town wall, 2 m along X, 5 m walkway, battlements on +Z",
+   "triangles": 448
+  },
+  "town_gate_stone": {
+   "file": "town_gate_stone.gltf",
+   "description": "Gate section, 4 m wide, opening 2.4 x 3.6 m (add two gate_door_plank)",
+   "triangles": 1052
+  },
+  "gate_door_plank": {
+   "file": "gate_door_plank.gltf",
+   "description": "Gate leaf 1.2 x 3.6 m, origin on the hinge",
+   "triangles": 196
+  },
+  "town_tower_stone": {
+   "file": "town_tower_stone.gltf",
+   "description": "Tower, 4 x 4 m footprint, 8 m platform, slate cap",
+   "triangles": 2320
+  },
   "gable_timber_block": {
    "file": "gable_timber_block.gltf",
    "description": "Timber wall one cell wide and roof_rise tall, goes under a gable on deeper roofs",
@@ -227,6 +289,111 @@
    "file": "prop_crate.gltf",
    "description": "Crate",
    "triangles": 48
+  },
+  "cart": {
+   "file": "prop_cart.gltf",
+   "description": "Two-wheeled cart, shafts towards +Z (transport)",
+   "triangles": 328
+  },
+  "well": {
+   "file": "prop_well.gltf",
+   "description": "Stone well with a thatch cap (infrastructure)",
+   "triangles": 228
+  },
+  "signpost": {
+   "file": "prop_signpost.gltf",
+   "description": "Wooden signpost with two arms (information)",
+   "triangles": 92
+  },
+  "lantern_post": {
+   "file": "prop_lantern_post.gltf",
+   "description": "Lantern on a post; the lantern uses the glowing window material",
+   "triangles": 96
+  },
+  "table": {
+   "file": "prop_table.gltf",
+   "description": "Table (hospitality, food)",
+   "triangles": 136
+  },
+  "bench": {
+   "file": "prop_bench.gltf",
+   "description": "Bench",
+   "triangles": 60
+  },
+  "bed": {
+   "file": "prop_bed.gltf",
+   "description": "Bed with linen (hospitality, medical)",
+   "triangles": 176
+  },
+  "hay_bale": {
+   "file": "prop_hay_bale.gltf",
+   "description": "Hay bale (resources)",
+   "triangles": 64
+  },
+  "sack": {
+   "file": "prop_sack.gltf",
+   "description": "Grain sack (food, transport)",
+   "triangles": 30
+  },
+  "tree_fellable": {
+   "file": "prop_tree_fellable.gltf",
+   "description": "Tree to fell, about 7.5 m (resources)",
+   "triangles": 925
+  },
+  "tree_stump": {
+   "file": "prop_tree_stump.gltf",
+   "description": "Stump left after felling",
+   "triangles": 30
+  },
+  "rock_outcrop": {
+   "file": "prop_rock_outcrop.gltf",
+   "description": "Rock outcrop to quarry",
+   "triangles": 313
+  },
+  "rock_outcrop_worked": {
+   "file": "prop_rock_outcrop_worked.gltf",
+   "description": "Worked-out outcrop: rubble",
+   "triangles": 167
+  },
+  "log_pile": {
+   "file": "prop_log_pile.gltf",
+   "description": "Pile of six 2 m logs",
+   "triangles": 360
+  },
+  "stone_pile": {
+   "file": "prop_stone_pile.gltf",
+   "description": "Pile of cut stone blocks",
+   "triangles": 120
+  },
+  "sawhorse": {
+   "file": "prop_sawhorse.gltf",
+   "description": "Carpenter's sawhorse with a log on it",
+   "triangles": 176
+  },
+  "workbench": {
+   "file": "prop_workbench.gltf",
+   "description": "Carpenter's workbench with a vise",
+   "triangles": 216
+  },
+  "mason_bench": {
+   "file": "prop_mason_bench.gltf",
+   "description": "Mason's bench with blocks being dressed",
+   "triangles": 152
+  },
+  "tool_axe": {
+   "file": "prop_tool_axe.gltf",
+   "description": "Axe; origin at the grip, handle along +Z",
+   "triangles": 32
+  },
+  "tool_pickaxe": {
+   "file": "prop_tool_pickaxe.gltf",
+   "description": "Pickaxe; origin at the grip, handle along +Z",
+   "triangles": 40
+  },
+  "tool_hammer": {
+   "file": "prop_tool_hammer.gltf",
+   "description": "Hammer; origin at the grip, handle along +Z",
+   "triangles": 24
   }
  },
  "plans": {
@@ -643,6 +810,64 @@
      "stage": "roof",
      "storey": 1
     }
+   ],
+   "furnish": [
+    {
+     "prop": "table",
+     "x": 1,
+     "y": 0.0,
+     "z": 1.0,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "bench",
+     "x": 1,
+     "y": 0.0,
+     "z": 0.25,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "bench",
+     "x": 1,
+     "y": 0.0,
+     "z": 1.7,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "barrel",
+     "x": 1.45,
+     "y": 0.0,
+     "z": -0.4,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "sack",
+     "x": 1.5,
+     "y": 0.0,
+     "z": -1.1,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "crate",
+     "x": 1.4,
+     "y": 0.0,
+     "z": 0.4,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "bed",
+     "x": 1.25,
+     "y": 0.0,
+     "z": -0.8,
+     "rot_y": 0,
+     "storey": 0
+    }
    ]
   },
   "house_small": {
@@ -657,7 +882,7 @@
    "half_z": 2,
    "roof_y": 6.0,
    "pieces": 72,
-   "triangles": 8688,
+   "triangles": 8280,
    "example_file": "plan_house_small.gltf",
    "example_seed": 3,
    "lod_file": "lod_house_small.gltf",
@@ -844,11 +1069,11 @@
      "storey": 0
     },
     {
-     "piece": "stairs_plank",
-     "x": -1,
-     "y": 0,
-     "z": 0,
-     "rot_y": 0,
+     "piece": "stairs_plank_steep",
+     "x": -0.5,
+     "y": 0.0,
+     "z": -0.5,
+     "rot_y": 90,
      "stage": "frame",
      "storey": 0
     },
@@ -1311,6 +1536,64 @@
      "stage": "roof",
      "storey": 2
     }
+   ],
+   "furnish": [
+    {
+     "prop": "table",
+     "x": 1,
+     "y": 0.0,
+     "z": 1.0,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "bench",
+     "x": 1,
+     "y": 0.0,
+     "z": 0.25,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "bench",
+     "x": 1,
+     "y": 0.0,
+     "z": 1.7,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "barrel",
+     "x": 1.45,
+     "y": 0.0,
+     "z": -0.4,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "sack",
+     "x": 1.5,
+     "y": 0.0,
+     "z": -1.1,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "crate",
+     "x": 1.4,
+     "y": 0.0,
+     "z": 0.4,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "bed",
+     "x": 1.25,
+     "y": 3.0,
+     "z": -0.8,
+     "rot_y": 0,
+     "storey": 1
+    }
    ]
   },
   "house_long": {
@@ -1325,7 +1608,7 @@
    "half_z": 2,
    "roof_y": 6.0,
    "pieces": 93,
-   "triangles": 10944,
+   "triangles": 10536,
    "example_file": "plan_house_long.gltf",
    "example_seed": 11,
    "lod_file": "lod_house_long.gltf",
@@ -1566,11 +1849,11 @@
      "storey": 0
     },
     {
-     "piece": "stairs_plank",
-     "x": -2,
-     "y": 0,
-     "z": 0,
-     "rot_y": 0,
+     "piece": "stairs_plank_steep",
+     "x": -1.5,
+     "y": 0.0,
+     "z": -0.5,
+     "rot_y": 90,
      "stage": "frame",
      "storey": 0
     },
@@ -2168,6 +2451,64 @@
      "stage": "roof",
      "storey": 2
     }
+   ],
+   "furnish": [
+    {
+     "prop": "table",
+     "x": 2,
+     "y": 0.0,
+     "z": 1.0,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "bench",
+     "x": 2,
+     "y": 0.0,
+     "z": 0.25,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "bench",
+     "x": 2,
+     "y": 0.0,
+     "z": 1.7,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "barrel",
+     "x": 2.45,
+     "y": 0.0,
+     "z": -0.4,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "sack",
+     "x": 2.5,
+     "y": 0.0,
+     "z": -1.1,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "crate",
+     "x": 2.4,
+     "y": 0.0,
+     "z": 0.4,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "bed",
+     "x": 2.25,
+     "y": 3.0,
+     "z": -0.8,
+     "rot_y": 0,
+     "storey": 1
+    }
    ]
   },
   "shop": {
@@ -2182,7 +2523,7 @@
    "half_z": 2,
    "roof_y": 6.0,
    "pieces": 72,
-   "triangles": 8862,
+   "triangles": 8454,
    "example_file": "plan_shop.gltf",
    "example_seed": 8,
    "lod_file": "lod_shop.gltf",
@@ -2369,11 +2710,11 @@
      "storey": 0
     },
     {
-     "piece": "stairs_plank",
-     "x": -1,
-     "y": 0,
-     "z": 0,
-     "rot_y": 0,
+     "piece": "stairs_plank_steep",
+     "x": -0.5,
+     "y": 0.0,
+     "z": -0.5,
+     "rot_y": 90,
      "stage": "frame",
      "storey": 0
     },
@@ -2836,6 +3177,64 @@
      "stage": "roof",
      "storey": 2
     }
+   ],
+   "furnish": [
+    {
+     "prop": "table",
+     "x": 1,
+     "y": 0.0,
+     "z": 1.0,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "bench",
+     "x": 1,
+     "y": 0.0,
+     "z": 0.25,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "bench",
+     "x": 1,
+     "y": 0.0,
+     "z": 1.7,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "barrel",
+     "x": 1.45,
+     "y": 0.0,
+     "z": -0.4,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "sack",
+     "x": 1.5,
+     "y": 0.0,
+     "z": -1.1,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "crate",
+     "x": 1.4,
+     "y": 0.0,
+     "z": 0.4,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "bed",
+     "x": 1.25,
+     "y": 3.0,
+     "z": -0.8,
+     "rot_y": 0,
+     "storey": 1
+    }
    ]
   },
   "house_brick": {
@@ -2850,7 +3249,7 @@
    "half_z": 2,
    "roof_y": 6.0,
    "pieces": 93,
-   "triangles": 10944,
+   "triangles": 10536,
    "example_file": "plan_house_brick.gltf",
    "example_seed": 14,
    "lod_file": "lod_house_brick.gltf",
@@ -3091,11 +3490,11 @@
      "storey": 0
     },
     {
-     "piece": "stairs_plank",
-     "x": -2,
-     "y": 0,
-     "z": 0,
-     "rot_y": 0,
+     "piece": "stairs_plank_steep",
+     "x": -1.5,
+     "y": 0.0,
+     "z": -0.5,
+     "rot_y": 90,
      "stage": "frame",
      "storey": 0
     },
@@ -3693,6 +4092,64 @@
      "stage": "roof",
      "storey": 2
     }
+   ],
+   "furnish": [
+    {
+     "prop": "table",
+     "x": -2,
+     "y": 0.0,
+     "z": 1.0,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "bench",
+     "x": -2,
+     "y": 0.0,
+     "z": 0.25,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "bench",
+     "x": -2,
+     "y": 0.0,
+     "z": 1.7,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "barrel",
+     "x": 2.45,
+     "y": 0.0,
+     "z": -0.4,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "sack",
+     "x": 2.5,
+     "y": 0.0,
+     "z": -1.1,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "crate",
+     "x": 2.4,
+     "y": 0.0,
+     "z": 0.4,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "bed",
+     "x": 2.25,
+     "y": 3.0,
+     "z": -0.8,
+     "rot_y": 0,
+     "storey": 1
+    }
    ]
   },
   "inn": {
@@ -3706,8 +4163,8 @@
    "half_x": 4,
    "half_z": 4,
    "roof_y": 6.0,
-   "pieces": 179,
-   "triangles": 20964,
+   "pieces": 178,
+   "triangles": 20868,
    "example_file": "plan_inn.gltf",
    "example_seed": 27,
    "lod_file": "lod_inn.gltf",
@@ -4147,10 +4604,10 @@
     },
     {
      "piece": "stairs_plank",
-     "x": -3,
-     "y": 0,
-     "z": 0,
-     "rot_y": 0,
+     "x": -1.0,
+     "y": 0.0,
+     "z": -2.5,
+     "rot_y": 90,
      "stage": "frame",
      "storey": 0
     },
@@ -4311,7 +4768,7 @@
      "piece": "floor_plank",
      "x": -3,
      "y": 3.0,
-     "z": -3,
+     "z": -1,
      "rot_y": 0,
      "stage": "floor",
      "storey": 1
@@ -4330,15 +4787,6 @@
      "x": -3,
      "y": 3.0,
      "z": 3,
-     "rot_y": 0,
-     "stage": "floor",
-     "storey": 1
-    },
-    {
-     "piece": "floor_plank",
-     "x": -1,
-     "y": 3.0,
-     "z": -3,
      "rot_y": 0,
      "stage": "floor",
      "storey": 1
@@ -5324,6 +5772,144 @@
      "stage": "roof",
      "storey": 2
     }
+   ],
+   "furnish": [
+    {
+     "prop": "table",
+     "x": 3,
+     "y": 0.0,
+     "z": 3.0,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "bench",
+     "x": 3,
+     "y": 0.0,
+     "z": 2.25,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "bench",
+     "x": 3,
+     "y": 0.0,
+     "z": 3.7,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "barrel",
+     "x": 3.45,
+     "y": 0.0,
+     "z": -0.4,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "sack",
+     "x": 3.5,
+     "y": 0.0,
+     "z": -1.1,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "crate",
+     "x": 3.4,
+     "y": 0.0,
+     "z": 0.4,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "bed",
+     "x": 3.25,
+     "y": 3.0,
+     "z": -3,
+     "rot_y": 0,
+     "storey": 1
+    },
+    {
+     "prop": "bed",
+     "x": 3.25,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 0,
+     "storey": 1
+    },
+    {
+     "prop": "bed",
+     "x": 3.25,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 0,
+     "storey": 1
+    },
+    {
+     "prop": "bed",
+     "x": 3.25,
+     "y": 3.0,
+     "z": 3,
+     "rot_y": 0,
+     "storey": 1
+    },
+    {
+     "prop": "table",
+     "x": -1,
+     "y": 0.0,
+     "z": 3.0,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "bench",
+     "x": -1,
+     "y": 0.0,
+     "z": 2.25,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "barrel",
+     "x": -3.4,
+     "y": 0.0,
+     "z": 3.4,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "bed",
+     "x": 1.6,
+     "y": 3.0,
+     "z": -3,
+     "rot_y": 0,
+     "storey": 1
+    },
+    {
+     "prop": "bed",
+     "x": 1.6,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 0,
+     "storey": 1
+    },
+    {
+     "prop": "bed",
+     "x": 1.6,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 0,
+     "storey": 1
+    },
+    {
+     "prop": "bed",
+     "x": 1.6,
+     "y": 3.0,
+     "z": 3,
+     "rot_y": 0,
+     "storey": 1
+    }
    ]
   }
  },
@@ -5512,11 +6098,11 @@
     "storey": 0
    },
    {
-    "piece": "stairs_plank",
-    "x": -1,
-    "y": 0,
-    "z": 0,
-    "rot_y": 0,
+    "piece": "stairs_plank_steep",
+    "x": -0.5,
+    "y": 0.0,
+    "z": -0.5,
+    "rot_y": 90,
     "stage": "frame",
     "storey": 0
    },

@@ -16,6 +16,14 @@ public sealed class KitPiece
     public int Triangles;
     /// <summary>True for a thing that stands on its own rather than a piece of a building.</summary>
     public bool Prop;
+    /// <summary>False for a door leaf, which swings out of the way of anyone walking through.</summary>
+    public bool Solid = true;
+    /// <summary>True for stairs, which are stood on and climbed but never block the way.</summary>
+    public bool Steps;
+    /// <summary>The piece's triangles as loose corners, three to a triangle, for anything that has to bump into it.</summary>
+    public Vector3[] Corners = Array.Empty<Vector3>();
+    /// <summary>The box the straight piece fits in.</summary>
+    public Aabb Box;
     internal Kit.Shape Shape = null!;
 }
 
@@ -26,8 +34,12 @@ public sealed class KitPlan
     public int HalfX, HalfZ, Storeys, Triangles;
     public float RoofY, Top;
     public Placed[] Pieces = Array.Empty<Placed>();
+    /// <summary>The table, benches, bed and stores that stand in the house once it is finished.</summary>
+    public Placed[] Furnish = Array.Empty<Placed>();
     /// <summary>How high the walls stand once the first so many pieces are up. For showing a half-built house from far away.</summary>
     public float[] HeightBuilt = Array.Empty<float>();
+    /// <summary>How many triangles the first so many pieces have between them.</summary>
+    public int[] TrianglesBuilt = Array.Empty<int>();
     /// <summary>Every piece in one mesh, and a stand-in of a few dozen triangles for far away.</summary>
     public ArrayMesh Whole = null!, Far = null!;
     /// <summary>The building's size as the kit shader reads it.</summary>
@@ -47,6 +59,7 @@ public sealed class Kit
     /// <summary>Marks a building as finished for the kit shader: nothing is cut off above this height.</summary>
     public const float AllBuilt = 1000;
 
+    /// <summary>Every piece of a building, and after them every thing that stands on its own.</summary>
     public readonly List<KitPiece> Pieces = new();
     public readonly Dictionary<string, KitPlan> Plans = new();
     readonly Dictionary<string, int> _pieceIds = new();
@@ -70,24 +83,38 @@ public sealed class Kit
             var shape = new Shape();
             try
             {
-                var mesh = Find(root)?.Mesh ?? throw new InvalidOperationException($"The kit file {file} has no mesh in it.");
-                for (int s = 0; s < mesh.GetSurfaceCount(); s++)
+                var found = new List<(MeshInstance3D Node, Transform3D Xf)>();
+                Meshes(root, Transform3D.Identity, found);
+                if (found.Count == 0) throw new InvalidOperationException($"The kit file {file} has no mesh in it.");
+                foreach (var (node, xf) in found)
                 {
-                    var arrays = mesh.SurfaceGetArrays(s);
-                    var look = mesh.SurfaceGetMaterial(s);
-                    string made = look?.ResourceName ?? "";
-                    if (look is BaseMaterial3D basic)
+                    var mesh = node.Mesh;
+                    var turn = xf.Basis.Inverse().Transposed();     // normals keep square to their faces even if a node is stretched
+                    bool mirrored = xf.Basis.Determinant() < 0;
+                    for (int s = 0; s < mesh.GetSurfaceCount(); s++)
                     {
-                        if (basic.CullMode == BaseMaterial3D.CullModeEnum.Disabled) bothSides.Add(made);
-                        if (basic.EmissionEnabled) glowing.Add(made);
+                        var arrays = mesh.SurfaceGetArrays(s);
+                        var look = mesh.SurfaceGetMaterial(s);
+                        string made = look?.ResourceName ?? "";
+                        if (look is BaseMaterial3D basic)
+                        {
+                            if (basic.CullMode == BaseMaterial3D.CullModeEnum.Disabled) bothSides.Add(made);
+                            if (basic.EmissionEnabled) glowing.Add(made);
+                        }
+                        if (!shape.Parts.TryGetValue(made, out var part)) shape.Parts[made] = part = new Part();
+                        int first = part.V.Count;
+                        foreach (var v in arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array()) part.V.Add(xf * v);
+                        foreach (var n in arrays[(int)Mesh.ArrayType.Normal].AsVector3Array()) part.N.Add((turn * n).Normalized());
+                        part.Uv.AddRange(arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array());
+                        if (part.N.Count != part.V.Count || part.Uv.Count != part.V.Count) throw new InvalidOperationException($"The kit file {file} lacks normals or texture coordinates.");
+                        var index = arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
+                        for (int i = 0; i + 2 < index.Length; i += 3)
+                        {
+                            part.I.Add(first + index[i]);
+                            part.I.Add(first + index[mirrored ? i + 2 : i + 1]);
+                            part.I.Add(first + index[mirrored ? i + 1 : i + 2]);
+                        }
                     }
-                    if (!shape.Parts.TryGetValue(made, out var part)) shape.Parts[made] = part = new Part();
-                    int first = part.V.Count;
-                    part.V.AddRange(arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array());
-                    part.N.AddRange(arrays[(int)Mesh.ArrayType.Normal].AsVector3Array());
-                    part.Uv.AddRange(arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array());
-                    if (part.N.Count != part.V.Count || part.Uv.Count != part.V.Count) throw new InvalidOperationException($"The kit file {file} lacks normals or texture coordinates.");
-                    foreach (int i in arrays[(int)Mesh.ArrayType.Index].AsInt32Array()) part.I.Add(first + i);
                 }
             }
             finally { root.Free(); }
@@ -95,11 +122,20 @@ public sealed class Kit
             return shape;
         }
 
-        static MeshInstance3D? Find(Node node)
+        /// <summary>Every mesh under a node, each with where its node stands in the model.</summary>
+        internal static void Meshes(Node node, Transform3D xf, List<(MeshInstance3D Node, Transform3D Xf)> found)
         {
-            if (node is MeshInstance3D found) return found;
-            foreach (var child in node.GetChildren()) if (Find(child) is { } below) return below;
-            return null;
+            if (node is Node3D placed) xf *= placed.Transform;
+            if (node is MeshInstance3D mesh && mesh.Mesh != null) found.Add((mesh, xf));
+            foreach (var child in node.GetChildren()) Meshes(child, xf, found);
+        }
+
+        /// <summary>Every triangle as three loose corners.</summary>
+        public Vector3[] Corners()
+        {
+            var corners = new List<Vector3>(Triangles * 3);
+            foreach (var part in Parts.Values) foreach (int i in part.I) corners.Add(part.V[i]);
+            return corners.ToArray();
         }
 
         public void Add(Shape other, Transform3D xf)
@@ -138,6 +174,28 @@ public sealed class Kit
         }
     }
 
+    /// <summary>Walls and floors stop a body and can be stood on. Stairs can only be stood on: a body passes through them and its feet find the treads.</summary>
+    public const uint WallLayer = 1, StepLayer = 2;
+
+    /// <summary>Makes loose triangles into something that can be touched: walls that stop a body, and steps it can climb.</summary>
+    public static Node3D Touchable(List<Vector3> walls, List<Vector3> steps)
+    {
+        var both = new Node3D();
+        if (walls.Count > 0)
+        {
+            var body = new StaticBody3D { CollisionLayer = WallLayer, CollisionMask = 0 };
+            body.AddChild(new CollisionShape3D { Shape = new ConcavePolygonShape3D { Data = walls.ToArray() } });
+            both.AddChild(body);
+        }
+        if (steps.Count > 0)
+        {
+            var body = new StaticBody3D { CollisionLayer = StepLayer, CollisionMask = 0 };
+            body.AddChild(new CollisionShape3D { Shape = new ConcavePolygonShape3D { Data = steps.ToArray() } });
+            both.AddChild(body);
+        }
+        return both;
+    }
+
     public int PieceId(string name) => _pieceIds.TryGetValue(name, out int id) ? id : throw new InvalidOperationException($"The kit has no piece called {name}.");
 
     /// <summary>Sets how many homes show a light and how bright the glass is.</summary>
@@ -150,6 +208,19 @@ public sealed class Kit
                 set[name].SetShaderParameter("glow", glow);
             }
     }
+
+    /// <summary>
+    /// Where the player's chest is and how wide a hole to open in whatever stands between it and the camera.
+    /// A width of nothing leaves every building whole.
+    /// </summary>
+    public void SetSight(Vector4 sight)
+    {
+        if (sight == _sight) return;
+        _sight = sight;
+        foreach (var set in new[] { _near, _far })
+            foreach (var material in set.Values) material.SetShaderParameter("sight", sight);
+    }
+    Vector4 _sight;
 
     public static Kit Load()
     {
@@ -193,9 +264,15 @@ public sealed class Kit
 
         foreach (var (name, file, shape, prop) in pieceShapes)
         {
-            var piece = new KitPiece { Name = name, Shape = shape, Mesh = shape.Build(kit._near, file, true), Triangles = shape.Triangles, Prop = prop };
+            var piece = new KitPiece { Name = name, Shape = shape, Mesh = shape.Build(kit._near, file, true), Triangles = shape.Triangles, Prop = prop, Solid = !name.StartsWith("door_"), Steps = name.StartsWith("stairs_"), Corners = shape.Corners() };
+            if (piece.Corners.Length > 0)
+            {
+                piece.Box = new Aabb(piece.Corners[0], Vector3.Zero);
+                foreach (var corner in piece.Corners) piece.Box = piece.Box.Expand(corner);
+            }
             if (prop) kit.Props[name] = piece;
-            else { kit._pieceIds[name] = kit.Pieces.Count; kit.Pieces.Add(piece); }
+            kit._pieceIds[name] = kit.Pieces.Count;
+            kit.Pieces.Add(piece);
         }
 
         float rise = top.GetProperty("roof_rise").GetSingle();
@@ -206,26 +283,62 @@ public sealed class Kit
                 Name = p.Name, HalfX = p.Value.GetProperty("half_x").GetInt32(), HalfZ = p.Value.GetProperty("half_z").GetInt32(),
                 Storeys = p.Value.GetProperty("storeys").GetArrayLength(), RoofY = p.Value.GetProperty("roof_y").GetSingle(),
             };
+            if (Mathf.Abs(plan.RoofY - plan.Storeys * Storey) > 0.01f) throw new InvalidOperationException($"The plan {p.Name} has its eaves at {plan.RoofY} m, not at the top of its {plan.Storeys} storeys, which the kit shader cannot draw.");
+            // The kit shader is told a building's width and storeys in one number, which has room for this much.
+            if (plan.HalfX is < 1 or > 31 || plan.Storeys is < 1 or > 8) throw new InvalidOperationException($"The plan {p.Name} is {plan.HalfX} m to each side and {plan.Storeys} storeys high, which the kit shader cannot draw.");
             plan.Top = plan.RoofY + plan.HalfZ / Cell * rise;
             var pieces = new List<Placed>();
             var whole = new Shape();
             foreach (var q in p.Value.GetProperty("placements").EnumerateArray())
-            {
-                var placed = new Placed(kit.PieceId(q.GetProperty("piece").GetString()!),
+                pieces.Add(new Placed(kit.PieceId(q.GetProperty("piece").GetString()!),
                     new Vector3(q.GetProperty("x").GetSingle(), q.GetProperty("y").GetSingle(), q.GetProperty("z").GetSingle()),
                     Mathf.DegToRad(q.GetProperty("rot_y").GetSingle()),
-                    Enum.Parse<KitStage>(q.GetProperty("stage").GetString()!, true), q.GetProperty("storey").GetInt32());
-                pieces.Add(placed);
-                whole.Add(kit.Pieces[placed.Piece].Shape, new Transform3D(new Basis(Vector3.Up, placed.Turn), placed.At));
-            }
+                    Enum.Parse<KitStage>(q.GetProperty("stage").GetString()!, true), q.GetProperty("storey").GetInt32()));
+            kit.ClearStairwells(pieces);
+            foreach (var placed in pieces) whole.Add(kit.Pieces[placed.Piece].Shape, new Transform3D(new Basis(Vector3.Up, placed.Turn), placed.At));
+            var furnish = new List<Placed>();
+            if (p.Value.TryGetProperty("furnish", out var things))
+                foreach (var q in things.EnumerateArray())
+                {
+                    var placed = new Placed(kit.PieceId(q.GetProperty("prop").GetString()!),
+                        new Vector3(q.GetProperty("x").GetSingle(), q.GetProperty("y").GetSingle(), q.GetProperty("z").GetSingle()),
+                        Mathf.DegToRad(q.GetProperty("rot_y").GetSingle()), KitStage.Roof, q.GetProperty("storey").GetInt32());
+                    furnish.Add(placed);
+                    whole.Add(kit.Pieces[placed.Piece].Shape, new Transform3D(new Basis(Vector3.Up, placed.Turn), placed.At));
+                }
+            plan.Furnish = furnish.ToArray();
+            if (pieces.Count < 2) throw new InvalidOperationException($"The plan {p.Name} has fewer than two pieces, so it cannot be shown half built.");
             plan.Pieces = pieces.ToArray();
             plan.HeightBuilt = Heights(plan);
+            plan.TrianglesBuilt = new int[pieces.Count + 1];
+            for (int i = 0; i < pieces.Count; i++) plan.TrianglesBuilt[i + 1] = plan.TrianglesBuilt[i] + kit.Pieces[pieces[i].Piece].Triangles;
+            foreach (var thing in furnish) plan.TrianglesBuilt[^1] += kit.Pieces[thing.Piece].Triangles;
             plan.Triangles = whole.Triangles;
             plan.Whole = whole.Build(kit._near, p.Name);
             plan.Far = farShapes[p.Name].Shape.Build(kit._far, farShapes[p.Name].File);
             kit.Plans[p.Name] = plan;
         }
         return kit;
+    }
+
+    /// <summary>
+    /// A flight of stairs runs four metres to climb one storey, so anyone on its lower half has the next floor
+    /// a little over a metre above their feet. Leaves out every floor piece over a flight, so heads clear.
+    /// </summary>
+    void ClearStairwells(List<Placed> pieces)
+    {
+        var flights = pieces.FindAll(q => Pieces[q.Piece].Name.StartsWith("stairs_"));
+        pieces.RemoveAll(q =>
+        {
+            if (!Pieces[q.Piece].Name.StartsWith("floor_")) return false;
+            foreach (var flight in flights)
+            {
+                if (Mathf.Abs(q.At.Y - flight.At.Y - Storey) > 0.1f) continue;
+                var across = new Basis(Vector3.Up, flight.Turn).Inverse() * (q.At - flight.At);      // the floor piece's middle, as the flight sees it
+                if (Mathf.Abs(across.X) < 0.6f && Mathf.Abs(across.Z) < 2) return true;
+            }
+            return false;
+        });
     }
 
     /// <summary>

@@ -9,7 +9,7 @@ namespace LivingWorld.View;
 /// </summary>
 public partial class Crowd : Node3D
 {
-    const int Stride = 16;      // 12 floats of transform and 4 of colour for each body
+    const int Stride = 20;      // 12 floats of transform, 4 of colour and 4 of movement for each body
 
     sealed class Kind
     {
@@ -23,11 +23,12 @@ public partial class Crowd : Node3D
         {
             _room = room;
             _buffer = new float[room * Stride];
-            _mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, Mesh = mesh, InstanceCount = room, VisibleInstanceCount = 0 };
+            _mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = mesh, InstanceCount = room, VisibleInstanceCount = 0 };
             parent.AddChild(new MultiMeshInstance3D { Multimesh = _mm, MaterialOverride = material, CustomAabb = new Aabb(new Vector3(-40000, -50, -40000), new Vector3(80000, 300, 80000)) });
         }
 
-        public void Put(in Basis m, Vector3 at, Color tint)
+        /// <param name="move">Where they are in their stride, how long it is, and how far the right and left arms are raised.</param>
+        public void Put(in Basis m, Vector3 at, Color tint, Vector4 move = default)
         {
             if (Count >= _room) System.Array.Resize(ref _buffer, (_room *= 2) * Stride);     // a bigger crowd than this batch has held before
             int k = Count++ * Stride;
@@ -36,6 +37,7 @@ public partial class Crowd : Node3D
             b[k + 4] = m.X.Y; b[k + 5] = m.Y.Y; b[k + 6] = m.Z.Y; b[k + 7] = at.Y;
             b[k + 8] = m.X.Z; b[k + 9] = m.Y.Z; b[k + 10] = m.Z.Z; b[k + 11] = at.Z;
             b[k + 12] = tint.R; b[k + 13] = tint.G; b[k + 14] = tint.B; b[k + 15] = 1;
+            b[k + 16] = move.X; b[k + 17] = move.Y; b[k + 18] = move.Z; b[k + 19] = move.W;
         }
 
         /// <summary>Sends this frame's bodies to the graphics card. A batch with nobody in it sends nothing.</summary>
@@ -53,7 +55,8 @@ public partial class Crowd : Node3D
         }
     }
 
-    Kind _folk = null!, _guards = null!, _trolls = null!, _warriors = null!, _carts = null!;
+    Kind _men = null!, _women = null!, _workers = null!, _guards = null!, _trolls = null!, _warriors = null!, _carts = null!;
+    Kind[] _kinds = System.Array.Empty<Kind>();
     MeshInstance3D _ring = null!;
 
     /// <summary>Who was drawn last frame and where, for picking someone with the mouse.</summary>
@@ -69,15 +72,20 @@ public partial class Crowd : Node3D
     };
     static readonly Color[] TrollSkins = { new(1, 1, 1), new(0.9f, 0.93f, 1f), new(1.08f, 1.03f, 0.96f), new(0.92f, 0.98f, 0.93f) };
     static readonly Color[] Plain = { new(1, 1, 1), new(0.9f, 0.88f, 0.85f), new(0.82f, 0.82f, 0.86f) };
+    static readonly Color[] Livery = { new(0.52f, 0.17f, 0.15f), new(0.47f, 0.16f, 0.17f), new(0.55f, 0.21f, 0.15f) };
 
     public override void _Ready()
     {
         var scenery = GetParent().GetNode<Scenery>("Scenery");
-        _folk = new Kind(this, Figure(false), scenery.Solid(0.85f, 0, new Color(0.56f, 0.42f, 0.34f)), 8192);
-        _guards = new Kind(this, Figure(true), scenery.Solid(0.6f, 0, new Color(0.42f, 0.44f, 0.48f)), 512);
-        _trolls = new Kind(this, Troll(false), scenery.Solid(0.9f, 0, new Color(0.45f, 0.33f, 0.22f)), 512);
-        _warriors = new Kind(this, Troll(true), scenery.Solid(0.9f, 0, new Color(0.24f, 0.17f, 0.12f)), 512);
+        Kind People(string name, float clothGain, int room) { var figure = Figures.Load(name, clothGain); return new Kind(this, figure.Mesh, figure.Material, room); }
+        _men = People("townsman", ClothGain, 4096);
+        _women = People("townswoman", ClothGain, 4096);
+        _workers = People("builder", ClothGain, 2048);
+        _guards = People("guard", ClothGain, 512);
+        _trolls = People("troll", 1, 512);
+        _warriors = People("troll_warrior", 1, 512);
         _carts = new Kind(this, Cart(), scenery.Solid(0.85f), 256);
+        _kinds = new[] { _men, _women, _workers, _guards, _trolls, _warriors, _carts };
 
         _ring = new MeshInstance3D
         {
@@ -88,63 +96,10 @@ public partial class Crowd : Node3D
         AddChild(_ring);
     }
 
+    /// <summary>Clothes are painted grey in the art and take each person's colour, which this brightens.</summary>
+    public const float ClothGain = 2.1f;
+
     // ---- bodies ----
-
-    /// <summary>A cloaked townsperson about 1.7 m tall, facing +X. Clothes take the tint; skin and steel do not.</summary>
-    static Mesh Figure(bool guard)
-    {
-        var b = new MeshBuilder();
-        var cloth = guard ? new Color(0.5f, 0.17f, 0.15f) : Pal.White;
-        b.Lathe(Vector3.Zero, 6, cloth, (0.24f, 0), (0.3f, 0.55f), (0.25f, 1.0f), (0.31f, 1.3f), (0.12f, 1.42f));
-        foreach (float z in new[] { -0.34f, 0.34f }) b.Box(new Vector3(0, 0.72f, z), new Vector3(0.17f, 0.6f, 0.14f), cloth.Mul(0.8f));
-        if (!guard) b.Box(new Vector3(-0.04f, 1.6f, 0), new Vector3(0.33f, 0.12f, 0.33f), cloth.Mul(0.6f));     // a cap or hood
-        b.Flag = 1;
-        if (!guard) b.Lathe(new Vector3(0, 1.4f, 0), 6, Pal.White, (0, 0), (0.14f, 0.06f), (0.15f, 0.22f), (0, 0.3f));
-        else
-        {
-            b.Lathe(new Vector3(0, 1.4f, 0), 6, Pal.White, (0, 0), (0.16f, 0.06f), (0.17f, 0.24f), (0, 0.36f));     // helmet
-            b.Box(new Vector3(0.2f, 2.3f, 0.38f), new Vector3(0.1f, 0.4f, 0.1f), Pal.White, 0.2f);                     // spear point
-            b.Flag = 0;
-            b.Box(new Vector3(0.2f, 0, 0.38f), new Vector3(0.06f, 2.3f, 0.06f), Pal.Wood);
-            b.Box(new Vector3(0.14f, 0.62f, -0.38f), new Vector3(0.09f, 0.7f, 0.55f), new Color(0.3f, 0.12f, 0.1f));
-        }
-        return b.Build();
-    }
-
-    /// <summary>
-    /// A troll about 3 m tall, facing +X: slate-grey, broad across the shoulders and leaning forward, with arms that
-    /// hang to its knees, tusks, and eyes that catch the light. Foragers carry crates on their backs; warriors wear
-    /// the clan's woad over their shoulders and carry a club.
-    /// </summary>
-    static Mesh Troll(bool warrior)
-    {
-        var b = new MeshBuilder();
-        var skin = new Color(0.23f, 0.25f, 0.29f);
-        foreach (float z in new[] { -0.46f, 0.46f }) b.Lathe(new Vector3(0, 0, z), 5, skin.Mul(0.85f), (0.36f, 0), (0.3f, 0.6f), (0.38f, 1.1f));
-        var lean = new Basis(Vector3.Back, -0.4f) * Basis.FromScale(new Vector3(0.86f, 1, 1.22f));
-        b.Xf = new Transform3D(lean, new Vector3(0, 0.95f, 0));
-        b.Lathe(Vector3.Zero, 7, skin, (0.62f, 0), (0.8f, 0.55f), (1.0f, 1.25f), (0.7f, 1.65f), (0, 1.8f));
-        if (warrior) b.Lathe(new Vector3(0, 1.12f, 0), 7, new Color(0.21f, 0.3f, 0.29f), (1.06f, 0), (1.04f, 0.2f), (0.74f, 0.58f));       // woad
-        b.Xf = new Transform3D(Basis.Identity, new Vector3(0.76f, 2.21f, 0));
-        b.Lathe(Vector3.Zero, 6, skin.Mul(1.12f), (0.22f, 0), (0.44f, 0.22f), (0.4f, 0.6f), (0.16f, 0.82f), (0, 0.86f));                   // head
-        foreach (float z in new[] { -0.13f, 0.13f }) b.Box(new Vector3(0.37f, 0.0f, z), new Vector3(0.1f, 0.3f, 0.1f), new Color(0.8f, 0.76f, 0.62f), 0.3f);     // tusks
-        b.Ember = 1;
-        foreach (float z in new[] { -0.19f, 0.19f }) b.Box(new Vector3(0.33f, 0.36f, z), new Vector3(0.12f, 0.09f, 0.11f), Pal.White);     // eyes
-        b.Ember = 0;
-        b.Xf = Transform3D.Identity;
-        foreach (float z in new[] { -1.32f, 1.32f }) b.Lathe(new Vector3(0.62f, 0.45f, z), 5, skin.Mul(0.92f), (0.27f, 0), (0.2f, 0.4f), (0.24f, 1.2f), (0.31f, 1.75f), (0, 1.85f));
-        b.Flag = 1;
-        b.Xf = new Transform3D(Basis.FromScale(new Vector3(0.9f, 1, 1.25f)), new Vector3(0.05f, 0.7f, 0));
-        b.Lathe(Vector3.Zero, 6, Pal.White, (0.7f, 0), (0.66f, 0.5f));                                      // hide kilt
-        b.Xf = Transform3D.Identity;
-        if (warrior) b.Lathe(new Vector3(0.8f, 0.3f, 1.38f), 5, Pal.White, (0.12f, 0), (0.14f, 1.2f), (0.34f, 1.7f), (0.3f, 2.5f), (0, 2.65f));
-        else
-        {
-            b.Box(new Vector3(-0.5f, 1.7f, 0), new Vector3(0.75f, 0.65f, 1.25f), Pal.White);
-            b.Box(new Vector3(-0.48f, 2.35f, 0.12f), new Vector3(0.65f, 0.55f, 0.8f), Pal.White);
-        }
-        return b.Build();
-    }
 
     /// <summary>A covered wagon behind an ox, facing +X.</summary>
     static Mesh Cart()
@@ -177,26 +132,32 @@ public partial class Crowd : Node3D
         return new Basis(new Vector3(0, scale, 0), new Vector3(-c, 0, s), new Vector3(s, 0, c));
     }
 
-    Kind KindOf(Look look, uint h, out float scale, out Color tint)
+    Kind KindOf(Look look, Job job, uint h, out float scale, out Color tint)
     {
         switch (look)
         {
-            case Look.Guard: scale = 1.03f; tint = Plain[h % 3]; return _guards;
+            case Look.Guard: scale = 1.03f; tint = Livery[h % 3]; return _guards;
             case Look.Troll: scale = 0.9f + (h >> 4 & 15) / 60f; tint = TrollSkins[h % 4]; return _trolls;
             case Look.TrollWarrior: scale = 1f + (h >> 4 & 15) / 50f; tint = TrollSkins[h % 4]; return _warriors;
             case Look.Carter: scale = 1; tint = Plain[h % 3]; return _carts;
-            case Look.Child: scale = 0.62f; tint = Cloth[h % Cloth.Length]; return _folk;
-            default: scale = 0.94f + (h >> 4 & 15) / 120f; tint = Cloth[h % Cloth.Length]; return _folk;
+            case Look.Child: scale = 0.62f; tint = Cloth[h % Cloth.Length]; return (h >> 9 & 1) == 0 ? _men : _women;
+            default:
+                scale = 0.94f + (h >> 4 & 15) / 120f; tint = Cloth[h % Cloth.Length];
+                // Those who work with their hands carry a tool and wear an apron.
+                if (job is Job.Builder or Job.Smith or Job.Woodcutter or Job.Miner) return _workers;
+                return (h >> 9 & 1) == 0 ? _men : _women;
         }
     }
 
+    bool IsTroll(Kind kind) => kind == _trolls || kind == _warriors;
+
     /// <summary>People are drawn larger from far off so they can still be seen. Trolls are big already, so they grow half as much.</summary>
-    float Grown(Kind kind, float grow) => kind == _trolls || kind == _warriors ? 1 + (grow - 1) * 0.5f : grow;
+    float Grown(Kind kind, float grow) => IsTroll(kind) ? 1 + (grow - 1) * 0.5f : grow;
 
     /// <summary>Draws one moment: <paramref name="part"/> of the way through the frame's hour.</summary>
     public void Draw(Frame frame, double part, double time, float grow, int follow)
     {
-        _folk.Count = _guards.Count = _trolls.Count = _warriors.Count = _carts.Count = 0;
+        foreach (var batch in _kinds) batch.Count = 0;
         SeenIds.Clear(); SeenAt.Clear();
         FollowAt = null; FollowIndoors = false;
         float tm = (float)time;
@@ -205,37 +166,49 @@ public partial class Crowd : Node3D
         {
             ref readonly Walker w = ref walkers[i];
             bool seen = w.At(part, out var where, out double facing, out bool moving);
-            var at = Main.V(where, 0.06f);
+            var at = Main.V(where, 0.02f);
             if (w.Id == follow) { FollowAt = at; FollowIndoors = !seen; }
             if (!seen) continue;
 
-            var kind = KindOf(w.Look, Pal.Hash((uint)w.Id), out float scale, out var tint);
+            var kind = KindOf(w.Look, w.Job, Pal.Hash((uint)w.Id), out float scale, out var tint);
             scale *= Grown(kind, grow);
             float phase = w.Id * 1.618f, face = (float)facing;
-            if (part >= w.FallsAt) kind.Put(Lying(face + phase, scale), at + new Vector3(0, 0.28f * scale, 0), tint);
+            if (part >= w.FallsAt) kind.Put(Lying(face + phase, scale), at + new Vector3(0, 0.22f * scale, 0), tint);
             else
             {
                 float lean = 0, hop = 0;
+                var move = new Vector4(0, 0, 0, 0);
                 if (kind == _carts) { }
-                else if (moving) { hop = Mathf.Abs(Mathf.Sin(tm * 9 + phase)) * 0.1f * scale; lean = 0.07f; }
+                else if (moving)
+                {
+                    float stride = tm * (IsTroll(kind) ? 5.5f : 8) + phase;
+                    hop = Mathf.Abs(Mathf.Cos(stride)) * 0.05f * scale; lean = 0.05f;
+                    move = new Vector4(stride, 1, 0, 0);
+                }
                 else if (w.Fights && part >= w.Stop)
                 {
                     float swing = Mathf.Sin(tm * 6.5f + phase);
-                    at += new Vector3(Mathf.Cos(face), 0, -Mathf.Sin(face)) * (0.45f * swing * scale);
-                    lean = 0.1f + 0.24f * Mathf.Max(0, swing);
+                    at += new Vector3(Mathf.Cos(face), 0, -Mathf.Sin(face)) * (0.35f * swing * scale);
+                    lean = 0.08f + 0.16f * Mathf.Max(0, swing);
+                    move = new Vector4(tm * 6.5f + phase, 0.35f, 1.5f + 1.0f * swing, 0.3f);      // the weapon arm comes up and down
                 }
-                else if (w.Works && kind == _folk) lean = 0.3f * Mathf.Max(0, Mathf.Sin(tm * 2.2f + phase));
-                kind.Put(Stand(face, scale, lean), at + new Vector3(0, hop, 0), tint);
+                else if (w.Works && kind != _guards && !IsTroll(kind))
+                {
+                    float swing = Mathf.Sin(tm * 2.6f + phase);
+                    lean = 0.16f * Mathf.Max(0, -swing);
+                    move = new Vector4(0, 0, 0.9f + 0.9f * swing, kind == _workers ? 0 : 0.5f + 0.5f * swing);
+                }
+                kind.Put(Stand(face, scale, lean), at + new Vector3(0, hop, 0), tint, move);
             }
             SeenIds.Add(w.Id); SeenAt.Add(at);
         }
         foreach (var body in frame.Bodies)
         {
-            var kind = KindOf(body.Look, 7, out float scale, out var tint);
+            var kind = KindOf(body.Look, Job.None, 7, out float scale, out var tint);
             scale *= Grown(kind, grow);
-            kind.Put(Lying(body.Facing, scale), Main.V(body.At, 0.06f + 0.28f * scale), tint.Mul(0.8f));
+            kind.Put(Lying(body.Facing, scale), Main.V(body.At, 0.02f + 0.22f * scale), tint.Mul(0.8f));
         }
-        _folk.Upload(); _guards.Upload(); _trolls.Upload(); _warriors.Upload(); _carts.Upload();
+        foreach (var batch in _kinds) batch.Upload();
 
         _ring.Visible = FollowAt != null;
         if (FollowAt is { } ringAt)

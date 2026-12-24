@@ -48,6 +48,6 @@ public readonly struct Wonk
     public static float Chance(uint seed, uint n) => (MixBits(unchecked(seed * 16u + n)) >> 8) / 16777216f;
 
     static uint MixBits(uint x) { unchecked { x ^= x >> 16; x *= 2146121005u; x ^= x >> 15; x *= 2221713035u; x ^= x >> 16; } return x; }
-    static float Mix(float a, float b, float t) => a + (b - a) * t;
+    static float Mix(float a, float b, float t) => a * (1 - t) + b * t;     // written as the shader's mix() works it out
     static float Smooth(float t) { t = Math.Clamp(t, 0, 1); return t * t * (3 - 2 * t); }
 }

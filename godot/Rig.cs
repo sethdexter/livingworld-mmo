@@ -9,11 +9,14 @@ public partial class Rig : Node3D
     DirectionalLight3D _sun = null!;
     Godot.Environment _env = null!;
     GpuParticles3D _rain = null!;
+    QuadMesh _drop = null!;
 
     /// <summary>Where the camera is heading. It glides there.</summary>
     public Vector3 Goal;
     public float GoalDist = 420, Yaw = 0.5f;
     public bool Tactical;
+    /// <summary>True while the camera follows the player on foot: the keys then walk the player and not the camera.</summary>
+    public bool OnFoot;
     public float Dist { get; private set; } = 420;
     /// <summary>1 in daylight, 0 at night.</summary>
     public float Day { get; private set; } = 1;
@@ -49,7 +52,7 @@ public partial class Rig : Node3D
                 EmissionShape = ParticleProcessMaterial.EmissionShapeEnum.Box, EmissionBoxExtents = new Vector3(70, 1, 70),
                 Direction = new Vector3(0.1f, -1, 0.04f), Spread = 2, InitialVelocityMin = 42, InitialVelocityMax = 50, Gravity = Vector3.Zero,
             },
-            DrawPass1 = new QuadMesh
+            DrawPass1 = _drop = new QuadMesh
             {
                 Size = new Vector2(0.05f, 1.5f),
                 Material = new StandardMaterial3D
@@ -74,7 +77,7 @@ public partial class Rig : Node3D
         Place();
     }
 
-    public void Zoom(float factor) => GoalDist = Mathf.Clamp(GoalDist * factor, 22, 9000);
+    public void Zoom(float factor) => GoalDist = Mathf.Clamp(GoalDist * factor, OnFoot ? 9 : 22, OnFoot ? 160 : 9000);
 
     public void Pan(Vector2 screen)
     {
@@ -92,7 +95,7 @@ public partial class Rig : Node3D
         if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down)) move.Y -= 1;
         if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) move.X += 1;
         if (Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left)) move.X -= 1;
-        if (move != Vector2.Zero) { Pan(move.Normalized() * dt * 0.9f); Moved?.Invoke(); }
+        if (move != Vector2.Zero && !OnFoot) { Pan(move.Normalized() * dt * 0.9f); Moved?.Invoke(); }
         if (Input.IsKeyPressed(Key.Q)) Yaw += dt * 1.3f;
         if (Input.IsKeyPressed(Key.E)) Yaw -= dt * 1.3f;
 
@@ -117,10 +120,14 @@ public partial class Rig : Node3D
         _env.FogDensity = 0.08f / Dist;
         _sun.DirectionalShadowMaxDistance = Mathf.Clamp(Dist * 2.6f, 120, 6000);
         _sun.ShadowEnabled = Dist < 3200;
-        float box = Mathf.Clamp(Dist / 110f, 0.45f, 6);
+        float box = Mathf.Clamp(Dist / 110f, 0.3f, 6);
         _rain.Visible = Dist < 700;
         _rain.Position = _target + new Vector3(0, 26 * box, 0);
         _rain.Scale = Vector3.One * box;
+        // Seen from close by, the same streaks would be as long as a person is tall: draw them finer and fewer.
+        float close = Mathf.Clamp(Dist / 150f, 0, 1);
+        _drop.Size = new Vector2(Mathf.Lerp(0.012f, 0.05f, close), Mathf.Lerp(0.3f, 1.5f, close));
+        _rain.AmountRatio = Mathf.Lerp(0.3f, 1, close);
     }
 
     static readonly Color SkyDay = new(0.38f, 0.41f, 0.46f), SkyNight = new(0.02f, 0.026f, 0.045f), SkyDusk = new(0.3f, 0.24f, 0.3f);

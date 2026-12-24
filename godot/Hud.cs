@@ -11,7 +11,7 @@ public partial class Hud : CanvasLayer
     public Action<string>? Command;
 
     RichTextLabel _top = null!, _news = null!, _facts = null!;
-    Label _name = null!, _line = null!, _wait = null!, _flash = null!;
+    Label _name = null!, _line = null!, _wait = null!, _flash = null!, _help = null!;
     PanelContainer _person = null!;
     readonly Dictionary<string, Button> _buttons = new();
     double _flashLeft;
@@ -69,8 +69,8 @@ public partial class Hud : CanvasLayer
         left.AddChild(Panel(status));
 
         var actions = new GridContainer { Columns = 3 };
-        foreach (var (id, text) in new[] { ("attack", "Skip to next attack"), ("band", "Find a warband"), ("someone", "Follow someone"), ("town", "Town"), ("camp", "Troll camp"), ("tactical", "Tactical view") })
-            actions.AddChild(Make(id, text, id == "tactical"));
+        foreach (var (id, text) in new[] { ("walk", "Walk the town"), ("someone", "Follow someone"), ("tactical", "Tactical view"), ("attack", "Skip to next attack"), ("band", "Find a warband"), ("town", "Town"), ("camp", "Troll camp") })
+            actions.AddChild(Make(id, text, id is "tactical" or "walk"));
         left.AddChild(Panel(actions));
 
         // Bottom left: what people are saying.
@@ -99,13 +99,13 @@ public partial class Hud : CanvasLayer
         _person.GrowHorizontal = Control.GrowDirection.Begin;
         _person.Visible = false;
 
-        var help = new Label { Text = "WASD or arrows move  ·  wheel zooms  ·  Q and E turn  ·  T tactical view  ·  click a person to follow them  ·  Space pauses  ·  1 to 4 set the pace  ·  F11 full screen" };
-        help.AddThemeColorOverride("font_color", Faint);
-        help.AddThemeFontSizeOverride("font_size", 14);
-        root.AddChild(help);
-        help.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight, Control.LayoutPresetMode.Minsize, 14);
-        help.GrowHorizontal = Control.GrowDirection.Begin;
-        help.GrowVertical = Control.GrowDirection.Begin;
+        _help = new Label { Text = HelpAbove, HorizontalAlignment = HorizontalAlignment.Right };
+        _help.AddThemeColorOverride("font_color", Faint);
+        _help.AddThemeFontSizeOverride("font_size", 14);
+        root.AddChild(_help);
+        _help.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight, Control.LayoutPresetMode.Minsize, 14);
+        _help.GrowHorizontal = Control.GrowDirection.Begin;
+        _help.GrowVertical = Control.GrowDirection.Begin;
 
         _wait = new Label { Text = "Days pass…", Visible = false };
         _wait.AddThemeFontSizeOverride("font_size", 40);
@@ -136,8 +136,13 @@ public partial class Hud : CanvasLayer
         return b;
     }
 
-    public void SetButtons(int speed, bool paused, bool tactical)
+    const string HelpAbove = "WASD or arrows move  ·  wheel zooms  ·  Q and E turn  ·  T tactical view  ·  click a person to follow them  ·  Space pauses  ·  1 to 4 set the pace  ·  Tab walk the town  ·  F11 full screen";
+    const string HelpOnFoot = "WASD or arrows walk  ·  Shift runs  ·  click the ground to walk there  ·  wheel zooms  ·  Q and E turn  ·  click a person to see who they are  ·  Tab back to the view from above";
+
+    public void SetButtons(int speed, bool paused, bool tactical, bool walking)
     {
+        _buttons["walk"].SetPressedNoSignal(walking);
+        _help.Text = walking ? HelpOnFoot : HelpAbove;
         _buttons["pause"].SetPressedNoSignal(paused);
         for (int i = 0; i < 4; i++) _buttons["speed" + i].SetPressedNoSignal(!paused && speed == i);
         _buttons["tactical"].SetPressedNoSignal(tactical);

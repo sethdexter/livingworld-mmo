@@ -15,8 +15,16 @@ public partial class Houses : Node3D
     const float DetailDistance = 260;
     /// <summary>No more triangles of full houses than this at once. Past it the furthest stay as stand-ins.</summary>
     const int TriangleBudget = 3_200_000;
-    const float ScreenMargin = 10, Footing = 0.16f;
+    const float ScreenMargin = 10;
+    /// <summary>How far a house's floor stands above the ground it is built on.</summary>
+    public const float Footing = 0.16f;
     const int Stride = 20;      // 12 floats of transform, 4 for the building and 4 for the piece's place in it
+    /// <summary>A house this near the player can be bumped into and walked through. Further off it is let go again.</summary>
+    const float SolidWithin = 20, SolidUntil = 30;
+    /// <summary>Indoors, the walls of the house you are in are drawn this high above your floor, so you can see the room.</summary>
+    const float CutAbove = 1.3f;
+    /// <summary>How wide a hole, in metres, opens in whatever stands between the camera and the player.</summary>
+    const float SightHole = 1.6f;
 
     /// <summary>One mesh drawn many times, each time with its own building and place.</summary>
     sealed class Batch
@@ -69,7 +77,7 @@ public partial class Houses : Node3D
         public float Seed, LightsAt;
         /// <summary>How many of the plan's pieces are up.</summary>
         public int Built;
-        public bool Near;
+        public bool Near, Wanted;
         public readonly bool Finished => Built == Plan.Pieces.Length;
     }
 
@@ -84,6 +92,16 @@ public partial class Houses : Node3D
     bool _changed = true;
     Transform3D _camera;
     Vector2 _lens;
+    readonly List<(float Far, int Home)> _wanted = new();
+
+    Vector3? _player;
+    /// <summary>The house whose walls are lowered because the player is inside, by its middle, and how high they stand now.</summary>
+    Vector3? _cutAt;
+    int _cutHome = -1;
+    float _cut, _cutGoal;
+    readonly Dictionary<Vector3, (Node3D Body, int Built)> _solid = new();
+    readonly Dictionary<Vector3, int> _close = new();
+    readonly List<Vector3> _gone = new();
 
     /// <summary>How many houses are drawn in full and how many triangles that is, for the self-test and for tuning.</summary>
     public int NearCount { get; private set; }
@@ -155,33 +173,109 @@ public partial class Houses : Node3D
         }
     }
 
+    /// <summary>
+    /// Says where the player's feet are, or null when nobody walks the town. Houses near the player become solid,
+    /// the one the player is in has its walls lowered, and a hole opens in whatever hides the player from the camera.
+    /// </summary>
+    public void SetPlayer(Vector3? feet)
+    {
+        _player = feet;
+        _kit.SetSight(feet is { } at ? new Vector4(at.X, at.Y + 1, at.Z, SightHole) : new Vector4(0, 0, 0, 0));
+    }
+
+    /// <summary>The house the player is standing in, or -1.</summary>
+    public int Inside { get; private set; } = -1;
+    public int SolidCount => _solid.Count;
+
     /// <summary>Call every frame. Chooses which houses are close enough to draw in full, and redraws when that changes.</summary>
-    public void Look(Camera3D camera)
+    public void Look(Camera3D camera, float delta)
     {
         var size = GetViewport().GetVisibleRect().Size;
         float up = Mathf.Tan(Mathf.DegToRad(camera.Fov) / 2);
         var lens = new Vector2(up * size.X / Mathf.Max(1, size.Y), up);
         var where = camera.GlobalTransform;
-        if (!_changed && where == _camera && lens == _lens) return;
-        _camera = where; _lens = lens;
-        bool redraw = _changed;
-        if (_changed) { Lay(); _changed = false; }
+        bool redraw = _changed, laid = _changed;
+        if (_changed)
+        {
+            Lay(); _changed = false;
+            _cutHome = -1;      // the houses were counted afresh: find the lowered one again by where it stands
+            if (_cutAt is { } at) for (int i = 0; i < _count; i++) if (_homes[i].Middle == at) { _cutHome = i; break; }
+            if (_cutHome < 0) _cutAt = null;
+        }
+        redraw |= Cutaway(delta);
+        if (laid || where != _camera || lens != _lens) { _camera = where; _lens = lens; redraw |= Choose(where, lens); }
+        if (redraw) Draw();
+        Solidify();
+    }
 
+    /// <summary>Picks the houses to draw in full: on screen and near, the nearest first if there are too many triangles.</summary>
+    bool Choose(Transform3D where, Vector2 lens)
+    {
         var eye = where.AffineInverse();
-        int near = 0, triangles = 0;
+        int triangles = 0;
+        _wanted.Clear();
         for (int i = 0; i < _count; i++)
         {
             ref var home = ref _homes[i];
             var c = eye * home.Middle;
-            float depth = -c.Z, reach = home.Near ? DetailDistance * 1.06f : DetailDistance, margin = home.Near ? ScreenMargin * 1.5f : ScreenMargin;
-            bool show = c.LengthSquared() < reach * reach && depth > -margin
-                && Mathf.Abs(c.X) < depth * lens.X + margin && Mathf.Abs(c.Y) < depth * lens.Y + margin
-                && triangles + home.Plan.Triangles <= TriangleBudget;
-            if (show) { near++; triangles += home.Plan.Triangles * home.Built / home.Plan.Pieces.Length; }
-            if (show != home.Near) { home.Near = show; redraw = true; }
+            float depth = -c.Z, far = c.LengthSquared(), reach = home.Near ? DetailDistance * 1.06f : DetailDistance, margin = home.Near ? ScreenMargin * 1.5f : ScreenMargin;
+            home.Wanted = far < reach * reach && depth > -margin && Mathf.Abs(c.X) < depth * lens.X + margin && Mathf.Abs(c.Y) < depth * lens.Y + margin;
+            if (!home.Wanted) continue;
+            _wanted.Add((far, i));
+            triangles += home.Plan.TrianglesBuilt[home.Built];
+        }
+        if (triangles > TriangleBudget)
+        {
+            _wanted.Sort();
+            triangles = 0;
+            foreach (var (_, i) in _wanted)
+            {
+                int more = _homes[i].Plan.TrianglesBuilt[_homes[i].Built];
+                if (triangles + more > TriangleBudget) _homes[i].Wanted = false; else triangles += more;
+            }
+        }
+        bool changed = false;
+        int near = 0;
+        for (int i = 0; i < _count; i++)
+        {
+            ref var home = ref _homes[i];
+            if (home.Wanted) near++;
+            if (home.Wanted != home.Near) { home.Near = home.Wanted; changed = true; }
         }
         NearCount = near; NearTriangles = triangles;
-        if (redraw) Draw();
+        return changed;
+    }
+
+    /// <summary>Finds the house the player is in and lowers its walls, or raises them again behind the player. True while they move.</summary>
+    bool Cutaway(float delta)
+    {
+        int inside = -1;
+        float goal = 0;
+        if (_player is { } feet)
+            for (int i = 0; i < _count && inside < 0; i++)
+            {
+                ref var home = ref _homes[i];
+                var d = feet - home.Xf.Origin;
+                if (d.X * d.X + d.Z * d.Z > Kit.Reach * Kit.Reach) continue;
+                var plan = home.Plan;
+                var local = home.Xf.AffineInverse() * feet;
+                int storey = Mathf.Clamp(Mathf.FloorToInt((local.Y + 0.8f) / Kit.Storey), 0, plan.Storeys - 1);
+                float slack = 0.05f + 0.3f * storey;       // upper floors lean out over the street
+                if (Mathf.Abs(local.X) > plan.HalfX + slack || Mathf.Abs(local.Z) > plan.HalfZ + slack || local.Y < -0.6f || local.Y > plan.Storeys * Kit.Storey) continue;
+                inside = i; goal = storey * Kit.Storey + CutAbove;
+            }
+        Inside = inside;
+        if (inside >= 0)
+        {
+            if (_cutHome != inside) { _cutHome = inside; _cutAt = _homes[inside].Middle; _cut = _homes[inside].Plan.Top + 1; }
+            _cutGoal = goal;
+        }
+        else if (_cutHome >= 0) _cutGoal = _homes[_cutHome].Plan.Top + 1;
+        if (_cutHome < 0) return false;
+        float before = _cut;
+        _cut = Mathf.MoveToward(_cut, _cutGoal, delta * Mathf.Max(6, Mathf.Abs(_cutGoal - _cut) * 9));
+        if (inside < 0 && _cut >= _cutGoal) { _cutHome = -1; _cutAt = null; return true; }
+        return _cut != before;
     }
 
     void Draw()
@@ -196,15 +290,148 @@ public partial class Houses : Node3D
             // The stand-in is always in its batch. While the house is drawn in full it folds away to nothing.
             far.Put(home.Xf, home.Seed, plan.Size, home.Near ? -1 : plan.HeightBuilt[home.Built], home.LightsAt);
             if (!home.Near) continue;
-            if (home.Finished) { whole.Put(home.Xf, home.Seed, plan.Size, Kit.AllBuilt, home.LightsAt); continue; }
+            float upTo = i == _cutHome ? _cut : Kit.AllBuilt;
+            if (home.Finished) { whole.Put(home.Xf, home.Seed, plan.Size, upTo, home.LightsAt); continue; }
             for (int k = 0; k < home.Built; k++)
             {
                 var piece = plan.Pieces[k];
-                _pieces[piece.Piece].Put(home.Xf, home.Seed, plan.Size, Kit.AllBuilt, home.LightsAt, piece.At, piece.Turn);
+                _pieces[piece.Piece].Put(home.Xf, home.Seed, plan.Size, upTo, home.LightsAt, piece.At, piece.Turn);
             }
         }
         foreach (var (far, whole) in _plans.Values) { far.Upload(); whole.Upload(); }
         foreach (var batch in _pieces) batch.Upload();
+    }
+
+    // ---- houses you can bump into ----
+
+    /// <summary>
+    /// Gives the houses near the player walls, floors and stairs that can be touched, and takes them away again
+    /// behind the player. One house a frame at most, so walking never stutters.
+    /// </summary>
+    public void MakeSolid() => Solidify(int.MaxValue);
+
+    void Solidify(int most = 1)
+    {
+        if (_player is not { } feet)
+        {
+            if (_solid.Count == 0) return;
+            foreach (var (body, _) in _solid.Values) body.QueueFree();
+            _solid.Clear();
+            return;
+        }
+        for (bool first = true; most > 0; most--, first = false)
+        {
+            _close.Clear();
+            int next = -1;
+            float nearest = SolidWithin * SolidWithin;
+            for (int i = 0; i < _count; i++)
+            {
+                ref var home = ref _homes[i];
+                float dx = home.Middle.X - feet.X, dz = home.Middle.Z - feet.Z, far = dx * dx + dz * dz;
+                if (far > SolidUntil * SolidUntil) continue;
+                _close[home.Middle] = i;
+                bool stale = !_solid.TryGetValue(home.Middle, out var have) || have.Built != home.Built;
+                if (stale && far < nearest) { nearest = far; next = i; }
+            }
+            if (first)
+            {
+                _gone.Clear();
+                foreach (var middle in _solid.Keys) if (!_close.ContainsKey(middle)) _gone.Add(middle);
+                foreach (var middle in _gone) { _solid[middle].Body.QueueFree(); _solid.Remove(middle); }
+            }
+            if (next < 0) return;
+            ref var build = ref _homes[next];
+            if (_solid.TryGetValue(build.Middle, out var old)) old.Body.QueueFree();
+            _solid[build.Middle] = (Solid(build), build.Built);
+        }
+    }
+
+    Node3D Solid(in Home home)
+    {
+        var plan = home.Plan;
+        var wonk = Bend(home);
+        List<Vector3> walls = new(plan.TrianglesBuilt[home.Built] * 3), steps = new();
+        for (int k = 0; k < home.Built; k++)
+        {
+            var placed = plan.Pieces[k];
+            var piece = _kit.Pieces[placed.Piece];
+            if (!piece.Solid || placed.Stage == KitStage.Roof) continue;      // nobody can reach the roof, and doors swing aside
+            var stand = new Transform3D(new Basis(Vector3.Up, placed.Turn), placed.At);
+            var into = piece.Steps ? steps : walls;
+            foreach (var corner in piece.Corners) into.Add(home.Xf * Bent(wonk, stand * corner));
+        }
+        if (home.Finished)
+            foreach (var placed in plan.Furnish)
+            {
+                var stand = new Transform3D(new Basis(Vector3.Up, placed.Turn), placed.At);
+                foreach (var corner in _kit.Pieces[placed.Piece].Corners) walls.Add(home.Xf * Bent(wonk, stand * corner));
+            }
+        var body = Kit.Touchable(walls, steps);
+        AddChild(body);
+        return body;
+    }
+
+    static Wonk Bend(in Home home) => new((int)home.Seed, home.Plan.HalfX, home.Plan.Storeys * Kit.Storey);
+
+    static Vector3 Bent(in Wonk wonk, Vector3 p)
+    {
+        var b = wonk.Bend(new System.Numerics.Vector3(p.X, p.Y, p.Z));
+        return new Vector3(b.X, b.Y, b.Z);
+    }
+
+    /// <summary>Places in and around one finished house of a plan, for the self-test and the screenshots to walk to.</summary>
+    public readonly record struct Spots(Vector3 Street, Vector3 Doorstep, Vector3 Hall, Vector3 Room, Vector3 StairFoot, Vector3 StairTop, Vector3 Upstairs, Vector3 BehindBackWall, Vector3 Middle);
+
+    /// <summary>The nearest finished house of a plan to a place, and the spots a visitor would walk through.</summary>
+    public Spots? Visit(string plan, Vector3 near)
+    {
+        int best = -1;
+        float bestFar = float.MaxValue;
+        for (int i = 0; i < _count; i++)
+        {
+            ref var home = ref _homes[i];
+            if (home.Plan.Name != plan || !home.Finished) continue;
+            float far = home.Middle.DistanceSquaredTo(near);
+            if (far < bestFar) { bestFar = far; best = i; }
+        }
+        if (best < 0) return null;
+        ref var found = ref _homes[best];
+        var kitPlan = found.Plan;
+        Placed? door = null, flight = null;
+        foreach (var placed in kitPlan.Pieces)
+        {
+            string name = _kit.Pieces[placed.Piece].Name;
+            if (door == null && placed.Storey == 0 && name.StartsWith("wall_") && name.EndsWith("_door")) door = placed;
+            if (flight == null && name.StartsWith("stairs_")) flight = placed;
+        }
+        if (door is not { } way) return null;
+        var wonk = Bend(found);
+        var xf = found.Xf;
+        Vector3 World(Vector3 local) => xf * Bent(wonk, local);
+        var outward = new Basis(Vector3.Up, way.Turn) * Vector3.Back;       // a wall's +Z faces outdoors
+        var room = way.At - outward;                                         // the middle of the cell behind the door
+        Vector3 foot = room, top = room, upstairs = room;
+        if (flight is { } stairs)
+        {
+            var box = _kit.Pieces[stairs.Piece].Box;                         // a flight climbs from its +Z end to its -Z end
+            var turned = new Basis(Vector3.Up, stairs.Turn);
+            foot = stairs.At + turned * new Vector3(0, 0, box.End.Z + 0.4f);
+            top = stairs.At + turned * new Vector3(0, Kit.Storey, box.Position.Z + 0.09f);
+            float nearest = float.MaxValue;
+            foreach (var placed in kitPlan.Pieces)      // step off onto the nearest piece of the upper floor
+                if (_kit.Pieces[placed.Piece].Name.StartsWith("floor_") && Mathf.Abs(placed.At.Y - top.Y) < 0.1f && placed.At.DistanceSquaredTo(top) < nearest)
+                { nearest = placed.At.DistanceSquaredTo(top); upstairs = placed.At; }
+        }
+        return new Spots(
+            Street: World(way.At + outward * 4.5f) with { Y = 0 },
+            Doorstep: World(way.At + outward * 1.2f) with { Y = 0 },
+            Hall: World(way.At - outward * 0.6f),
+            Room: World(room),
+            StairFoot: World(foot),
+            StairTop: World(top),
+            Upstairs: World(upstairs),
+            BehindBackWall: World(new Vector3(room.X, 0, -kitPlan.HalfZ - 3)) with { Y = 0 },
+            Middle: found.Middle);
     }
 
     /// <summary>Windows: a few lit by day, most in the evening, hardly any in the small hours.</summary>

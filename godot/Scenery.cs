@@ -67,7 +67,12 @@ public partial class Scenery : Node3D
         Tents(props, warm);
         StoneCircle(props, teal);
         Outbuildings(props);
-        Add(props.Build(), Solid(0.75f));
+        var built = props.Build();
+        Add(built, Solid(0.75f));
+        // The wall, the bridges' parapets, the stalls and the rest can be bumped into by someone on foot.
+        var touch = new StaticBody3D { Name = "Solid" };
+        touch.AddChild(new CollisionShape3D { Shape = built.CreateTrimeshShape() });
+        AddChild(touch);
         Add(warm.Build(), _warmMat = Solid(0.5f, 3), false);
         Add(teal.Build(), _tealMat = Solid(0.5f, 2.5f), false);
 
