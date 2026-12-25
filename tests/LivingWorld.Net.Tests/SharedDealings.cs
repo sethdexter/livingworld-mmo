@@ -97,10 +97,11 @@ public class SharedDealings
     [Fact]
     public void AStripOfLandHasOneMasterAndASecondPressLetsNothingElseGo()
     {
-        var t = new Two(); var spots = t.Realm.Fields.Select(x => x.At).Concat(t.Realm.Places.Where(p => p.Living).SelectMany(p => Enumerable.Range(0, 300).Select(i => new Point(p.Centre.X + (80 + i) * Math.Cos(i * 2.4), p.Centre.Y + (80 + i) * Math.Sin(i * 2.4))))); Knob? take = null;
+        var t = new Two(); var spots = t.Realm.Fields.Select(x => x.At).Concat(t.Realm.Places.Where(p => p.Living).SelectMany(p => Enumerable.Range(0, 300).Select(i => new Point(p.Centre.X + (80 + i) * Math.Cos(i * 2.4), p.Centre.Y + (80 + i) * Math.Sin(i * 2.4))))); Knob? take = null; long all = t.Coins;
+        // Ground may look free from where they stand and turn out too narrow for a furrow. Then nothing is paid, and they walk on.
         Knob? Take(Dealings d) { t.Do(d, "close"); return Find(t.Do(d, "land"), k => k.Can && k.Id.StartsWith("ground:")); }
-        foreach (var at in spots) { t.A.At = t.B.At = at; if ((take = Take(t.A)) != null && Find(t.Do(t.B, "land"), k => k.Can && k.Id == take.Value.Id) != null) break; t.Do(t.B, "close"); take = null; }
-        Assert.NotNull(take); long all = t.Coins; t.Do(t.A, take!.Value.Id); t.Do(t.B, take.Value.Id); var h = t.Realm.HoldingOf(t.A.Me)!; Assert.Single(h.Strips); Assert.DoesNotContain(h.Strips[0], t.Realm.HoldingOf(t.B.Me)?.Strips ?? Array.Empty<Croft>()); Assert.Equal(all, t.Coins);
+        foreach (var at in spots) { t.A.At = t.B.At = at; if ((take = Take(t.A)) != null && Find(t.Do(t.B, "land"), k => k.Can && k.Id == take.Value.Id) != null) { t.Do(t.A, take.Value.Id); if (t.Realm.HoldingOf(t.A.Me) != null) break; Assert.Contains("no room", t.A.Word()); Assert.Equal(all, t.Coins); } t.Do(t.B, "close"); take = null; }
+        Assert.NotNull(take); t.Do(t.B, take.Value.Id); var h = t.Realm.HoldingOf(t.A.Me)!; Assert.Single(h.Strips); Assert.DoesNotContain(h.Strips[0], t.Realm.HoldingOf(t.B.Me)?.Strips ?? Array.Empty<Croft>()); Assert.Equal(all, t.Coins);
         // One more for the first of them, close by, and then both presses on "Let it go" for the same one.
         for (int i = 0; i < 400 && h.Strips.Count < 2; i++) { t.A.At = new(h.At.X + i * 0.5 * Math.Cos(i * 2.4), h.At.Y + i * 0.5 * Math.Sin(i * 2.4)); if (Take(t.A) is { } more) t.Do(t.A, more.Id); }
         Assert.Equal(2, h.Strips.Count); var go = Find(t.A.Write(), k => k.Id.StartsWith("leaveland:"))!.Value; t.Do(t.A, go.Id); t.Do(t.A, go.Id); Assert.Single(h.Strips);
