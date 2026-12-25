@@ -57,19 +57,26 @@ public partial class OnlineMain
     async System.Threading.Tasks.Task Assault(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap)
     {
         await wait(1); if (_visit.Stands.Arm == Arm.None) _visit.Do("arm"); await wait(1); ulong until = Time.GetTicksMsec() + 100_000; int blows = 0; bool Struck() => _told.Any(t => t.Contains("You have struck")); ulong ran = 0;
-        bool guards = OS.GetCmdlineUserArgs().Contains("--guards");
-        IEnumerable<Seen> Folks() => _visit.About.Values.Where(q => (guards ? q.Figure == LivingWorld.Net.Figure.Guard : q.Figure is not (LivingWorld.Net.Figure.Girl or LivingWorld.Net.Figure.Boy or LivingWorld.Net.Figure.Guard)) && q.Does != Does.Fall && !q.Troll).OrderBy(q => Map.Distance(new(q.X, q.Y), MyPoint));
+        bool guards = OS.GetCmdlineUserArgs().Contains("--guards"), rob = OS.GetCmdlineUserArgs().Contains("--rob");
+        IEnumerable<Seen> Folks() => _visit.About.Values.Where(q => (guards ? q.Figure == LivingWorld.Net.Figure.Guard : q.Figure is not (LivingWorld.Net.Figure.Girl or LivingWorld.Net.Figure.Boy or LivingWorld.Net.Figure.Guard)) && q.Does != Does.Fall && !q.Troll && (!rob || q.Does != Does.Run && !_frame!.Counters.Any(c => Map.Distance(c.At, new(q.X, q.Y)) < 6))).OrderBy(q => Map.Distance(new(q.X, q.Y), MyPoint));
         while (Time.GetTicksMsec() < until && !Struck())
         {
             if (Folks().Cast<Seen?>().FirstOrDefault() is not { } to) { await wait(0.3); continue; } var at = new Point(to.X, to.Y); double far = Map.Distance(at, MyPoint);
             if (far > 1.7) { var way = Round(MyPoint, at); _me.Goal = Main.V(way.Count == 0 || far < 6 ? at : way[0]); await wait(0.1); continue; }
-            _me.Goal = null; if (blows == 0) await snap("1-before"); if (!Swinging) { Strike(Math.Atan2(at.Y - MyPoint.Y, at.X - MyPoint.X)); blows++; } await wait(0.1);
+            _me.Goal = null;
+            if (rob)
+            {
+                // A purse demanded instead of a blow. Whoever is spoken to may not be the one walked up to.
+                if (_visit.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Can && k.Id.StartsWith("rob:")).Cast<Knob?>().FirstOrDefault() is { } ask) { await snap("1-before"); _visit.Do(ask.Id); await wait(1); break; }
+                if (_visit.Page != null) _visit.Do("close"); else if (_visit.Stands.Prompt.Contains("speak to")) _visit.Do("use"); await wait(0.6); continue;
+            }
+            if (blows == 0) await snap("1-before"); if (!Swinging) { Strike(Math.Atan2(at.Y - MyPoint.Y, at.X - MyPoint.X)); blows++; } await wait(0.1);
         }
         await snap("2-struck"); bool down = false; _visit.Felt += b => { if (b == Blow.Down) down = true; }; int shot = 0;
         // They stay where they are and strike whoever is nearest, until somebody has had enough.
         for (ran = Time.GetTicksMsec(); Time.GetTicksMsec() < ran + 40_000 && !down; await wait(0.1))
         {
-            if (Folks().Cast<Seen?>().FirstOrDefault() is { } near && Map.Distance(new(near.X, near.Y), MyPoint) < 2 && !Swinging) Strike(Math.Atan2(near.Y - MyPoint.Y, near.X - MyPoint.X));
+            if (!rob && Folks().Cast<Seen?>().FirstOrDefault() is { } near && Map.Distance(new(near.X, near.Y), MyPoint) < 2 && !Swinging) Strike(Math.Atan2(near.Y - MyPoint.Y, near.X - MyPoint.X));
             if (shot < 8 && Time.GetTicksMsec() > ran + 800 + (ulong)shot * 1800) await snap($"3-after-{++shot}");
         }
         await wait(0.6); await snap("4-end"); await wait(5); await snap("5-later");

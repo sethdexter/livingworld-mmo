@@ -18,6 +18,9 @@ public readonly record struct Forging(Arm Arm, int Price);
 /// Trolls and one person on foot. Each troll makes up its own mind: hunger drives it on, the odds and what it has heard of them hold
 /// it back, and at its own camp it has nowhere else to go. The blows themselves are in <see cref="Fray"/>.
 /// </summary>
+/// <summary>What somebody does when their purse is demanded of them.</summary>
+public enum Answer { None, Yields, Runs, Fights }
+
 public sealed partial class Realm
 {
     /// <summary>With more nerve than the first a troll comes for somebody, and with less than the second it breaks off and goes.</summary>
@@ -98,6 +101,19 @@ public sealed partial class Realm
     }
     public bool StrikesBack(int person, IReadOnlyCollection<int> struck, IReadOnlyCollection<int> beside, int about, Settler who, Arm arm, int with, Point at) => Spite(person, struck, beside, about, who, arm, with, at) > Helps;
     public bool GivesOver(int person, IReadOnlyCollection<int> struck, IReadOnlyCollection<int> beside, int about, Settler who, Arm arm, int with, Point at) => Spite(person, struck, beside, about, who, arm, with, at) < Falters;
+    /// <summary>
+    /// What somebody does when a settler with a weapon in hand demands their purse. They fight if they have the heart for it. Otherwise they run or
+    /// give it up: whoever has little can spare it least, whoever is restless would sooner chance it, and whoever is careful or hurt would not.
+    /// </summary>
+    public Answer AnswerTo(Settler who, int person, int about, Arm arm, int with, Point at)
+    {
+        if (person < 0 || person >= Souls.Count || Souls[person] is not { Alive: true, Clan: < 0, Family: >= 0 } p) return Answer.None; if (p.Calling == Job.Guard) return Answer.Fights;
+        if (StrikesBack(person, new[] { person }, Array.Empty<int>(), about, who, arm, with, at)) return Answer.Fights; var f = Families[p.Family];
+        double little = Math.Clamp(1 - f.Coins / (30 * Math.Max(1.0, Places[f.Place].Market.DaysPay)), 0, 1), near = Math.Clamp(1 - Map.Distance(at, HomeOf(f)) / 220, 0, 1);
+        return 0.25 + 0.3 * little + 0.2 * near + 0.3 * p.Nature.Restless - 0.4 * p.Nature.Careful - 0.4 * (1 - p.Health) - 0.1 * with > Bolts ? Answer.Runs : Answer.Yields;
+    }
+    /// <summary>With more against giving in than this, somebody runs.</summary>
+    const double Bolts = 0.4;
     /// <summary>People have beaten a settler down and have hold of them. Their place knows now who it was that did what they saw, hood or no hood, and deals with it.</summary>
     public (Settlement Where, long Paid, int Days) HandedOver(Settler who, int by)
     {

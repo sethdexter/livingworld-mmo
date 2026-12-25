@@ -166,13 +166,33 @@ public sealed partial class Host
         }
     }
     void Flies(int id, Point at) { if (Map.Distance(at, Realm.HomeOf(Realm.Families[Realm.Souls[id].Family])) < ByHome) Bolts(id, at); }
-    /// <summary>Everybody who sees it makes up their own mind whether to turn on whoever does this. Guards have the law to go by.</summary>
-    void Rouse(Guest g, Point at)
+    /// <summary>A purse is demanded, with a weapon in hand. Whoever it is asked of answers as they are, and whoever sees it may take their side.</summary>
+    string Demand(Guest g, int id)
     {
-        var b = g.Brawl; if (b.Rooted(_time)) return; var me = g.Deals.Me; int with = _guests.Values.Count(o => o != g && o.Brawl.Arm != Arm.None && !o.Brawl.Rooted(_time) && Map.Distance(o.At, g.At) < Company); var look = new List<(int Id, Point At, double Facing, Look Look, Job Job, double Far)>();
+        var b = g.Brawl; var me = g.Deals.Me; if (Loose(id)) return "They are past talking."; Walker? them = null; int about = 0; var at = default(Point); double facing = 0;
+        for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i].Id == id && _part < _now.Walkers[i].FallsAt && _now.Walkers[i].At(_part, out at, out facing, out _)) { them = _now.Walkers[i]; break; } if (them is not { } w) return "They are gone.";
+        if (Realm.Souls[id].Years(Realm.Day) < 16) return "They are a child, and have nothing.";
+        for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i] is { Look: Look.Commoner } o && o.Id != id && _part < o.FallsAt && o.At(_part, out var p, out _, out _) && Map.Distance(p, at) < SeesFight && Realm.Souls[o.Id] is { Alive: true, Clan: < 0 } && Open(p, at)) about++;
+        var (answer, deed) = _frames.Demand(me, id, g.At, _part, _now, about, b.Arm, Beside(g)); string name = Realm.Souls[id].Name; if (answer == Answer.None) return deed.Say;
+        if (_time - b.StruckAt > Duel.Began) b.Struck.Clear(); b.StruckAt = _time; b.Struck.Add(id); string say;
+        switch (answer)
+        {
+            case Answer.Yields: say = $"{name} hands you {deed.Coins:N0} coins. {deed.Say}"; Flies(id, at); break;
+            case Answer.Runs: say = $"{name} will not, and runs for it. {deed.Say}"; Flies(id, at); break;
+            default:
+                say = $"{name} will not, and comes at you. {deed.Say}"; if (w.Job == Job.Guard) b.Chasers[id] = new() { At = at, Facing = facing, Struck = true }; else b.Rivals[id] = new() { Goes = { At = at, Facing = facing }, Look = w.Look, Job = w.Job, Since = _time }; break;
+        }
+        Rouse(g, at, id); return say;
+    }
+    /// <summary>Other players with something in hand who stand with one.</summary>
+    int Beside(Guest g) => _guests.Values.Count(o => o != g && o.Brawl.Arm != Arm.None && !o.Brawl.Rooted(_time) && Map.Distance(o.At, g.At) < Company);
+    /// <summary>Everybody who sees it makes up their own mind whether to turn on whoever does this. Guards have the law to go by.</summary>
+    void Rouse(Guest g, Point at, int but = -1)
+    {
+        var b = g.Brawl; if (b.Rooted(_time)) return; var me = g.Deals.Me; int with = Beside(g); var look = new List<(int Id, Point At, double Facing, Look Look, Job Job, double Far)>();
         for (int i = 0; i < _now.Count; i++)
         {
-            ref readonly var w = ref _now.Walkers[i]; if (w.Look is not Look.Commoner || w.Job == Job.Guard || _part >= w.FallsAt || !w.At(_part, out var p, out double facing, out _) || Map.Distance(p, at) is var far && far > SeesFight || Loose(w.Id) || Realm.Souls[w.Id] is not { Alive: true, Clan: < 0, Family: >= 0 }) continue;
+            ref readonly var w = ref _now.Walkers[i]; if (w.Id == but || w.Look is not Look.Commoner || w.Job == Job.Guard || _part >= w.FallsAt || !w.At(_part, out var p, out double facing, out _) || Map.Distance(p, at) is var far && far > SeesFight || Loose(w.Id) || Realm.Souls[w.Id] is not { Alive: true, Clan: < 0, Family: >= 0 }) continue;
             if (far < 2 || Open(p, at)) look.Add((w.Id, p, facing, w.Look, w.Job, far));
         }
         // Whoever was struck answers first, then the nearest.
@@ -185,7 +205,7 @@ public sealed partial class Host
     /// <summary>Those who strike back, a moment further on: they come, swing, get their breath, and may think better of it.</summary>
     void Rivals(Guest g, double delta)
     {
-        var b = g.Brawl; var me = g.Deals.Me; bool think = _time >= b.RouseAt + 0.4; if (think) b.RouseAt = _time; int with = think ? _guests.Values.Count(o => o != g && o.Brawl.Arm != Arm.None && !o.Brawl.Rooted(_time) && Map.Distance(o.At, g.At) < Company) : 0;
+        var b = g.Brawl; var me = g.Deals.Me; bool think = _time >= b.RouseAt + 0.4; if (think) b.RouseAt = _time; int with = think ? Beside(g) : 0;
         foreach (var (id, r) in b.Rivals.ToArray())
         {
             if (!Realm.Souls[id].Alive) { b.Rivals.Remove(id); continue; } var c = r.Goes; var arm = Combat.Of(r.Arm); double far = Map.Distance(c.At, g.At); r.Clock += delta;

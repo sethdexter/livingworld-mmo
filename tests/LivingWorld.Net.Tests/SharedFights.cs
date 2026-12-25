@@ -65,6 +65,21 @@ public class SharedFights
         Assert.False(one.Alive); Assert.Equal(CrimeKind.Killing, Assert.Single(r.Wrongs).Kind); Assert.True(Until(host, both, () => told.Any(t => t.Contains($"{one.Name} is dead")), 3)); Assert.Equal(all, r.CountCoins()); Assert.True(now.Walkers[i].FallsAt <= 1);
     }
 
+    /// <summary>A purse demanded is a purse given, or somebody running home, or a fight, as they are and as things stand. It is one robbery each time, and nobody is robbed with empty hands.</summary>
+    [Fact]
+    public void WhoeverIsRobbedAnswersAsTheyAre()
+    {
+        var (host, a, b, both, ann, _) = Pair(); using var _1 = host; using var x = a; using var y = b; var r = host.Realm; var now = Of<Frame>(host, "_now"); long all = r.CountCoins(); var told = new List<string>(); a.Told += told.Add; var field = a.At; Place(host, b, new(field.X + 200, field.Y)); var spot = new Point(field.X + 1.2, field.Y);
+        var folk = Enumerable.Range(0, now.Count).Where(i => now.Walkers[i].Look == Look.Commoner && now.Walkers[i].Job != Job.Guard && r.Souls[now.Walkers[i].Id] is { Alive: true, Clan: < 0, Family: >= 0, Sick: false } p && p.Years(r.Day) is > 18 and < 55 && r.Families[p.Family].Coins > 200 && Map.Distance(r.HomeOf(r.Families[p.Family]), field) is > 40 and < 550).ToArray(); foreach (int i in folk) r.Souls[now.Walkers[i].Id].Health = 1;
+        void Stands(int i, Point at) => now.Walkers[i] = new Walker { Id = now.Walkers[i].Id, Look = Look.Commoner, Job = now.Walkers[i].Job, From = at, To = at, FallsAt = 2 }; int Who(Answer so) => folk.First(i => r.AnswerTo(ann, now.Walkers[i].Id, 0, Arm.Axe, 0, spot) == so); var rivals = Of2<System.Collections.IDictionary>(Of2<object>(Guest(host, a), "Brawl"), "Rivals");
+        void Asks(int i) { Stands(i, spot); int id = now.Walkers[i].Id; told.Clear(); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("speak to"), 5)); a.Do("use"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == $"rob:{id}" && k.Can)) == true, 5)); a.Do($"rob:{id}"); Assert.True(Until(host, both, () => told.Any(t => t.Contains(r.Souls[id].Name)), 4), string.Join(" / ", told)); }
+        int pays = Who(Answer.Yields), runs = Who(Answer.Runs); long had = ann.Coins; Asks(pays); Assert.True(ann.Coins > had, told[0]); Assert.Contains("hands you", told[0]); var one = Assert.Single(r.Wrongs); Assert.Equal((CrimeKind.Robbery, now.Walkers[pays].Id, ann.Coins - had), (one.Kind, one.Victim, one.Value)); Assert.Empty(rivals); Assert.Null(a.Page);
+        Stands(pays, new(field.X + 90, field.Y)); had = ann.Coins; Asks(runs); Assert.Equal(had, ann.Coins); Assert.Contains("runs for it", told[0]); Assert.Equal(2, r.Wrongs.Count); Assert.Equal(0, r.Wrongs[1].Value); Until(host, both, () => false, 3); now.Walkers[runs].At(host.Clock.Part, out var got, out _, out _); Assert.True(Map.Distance(got, spot) > 6);
+        // With neighbours by, somebody who would not have fought alone does.
+        int last = folk.First(i => i != pays && i != runs && r.AnswerTo(ann, now.Walkers[i].Id, 0, Arm.Axe, 0, spot) != Answer.Fights && r.AnswerTo(ann, now.Walkers[i].Id, 5, Arm.Axe, 0, spot) == Answer.Fights); Stands(runs, new(field.X + 90, field.Y)); int k = 0; foreach (int i in Enumerable.Range(0, now.Count).Where(i => i != last && i != pays && i != runs && now.Walkers[i].Look == Look.Commoner && now.Walkers[i].Job != Job.Guard && r.Souls[now.Walkers[i].Id] is { Alive: true, Clan: < 0, Family: >= 0 } p && p.Years(r.Day) > 18).Take(6)) { Stands(i, new(field.X + 8 * Math.Cos(k), field.Y + 8 * Math.Sin(k))); k++; } Assert.Equal(6, k);
+        Asks(last); Assert.Contains("comes at you", told[0]); Assert.True(rivals.Count > 0); Assert.Equal(had, ann.Coins); Assert.True(Until(host, both, () => ann.Health < 100, 8)); Assert.Equal(all, r.CountCoins());
+    }
+
     /// <summary>A guard who is struck needs no name to go by: they reel, come on, and take whoever did it. One who is after somebody can be struck too, and killed.</summary>
     [Fact]
     public void AGuardWhoIsStruckComesForWhoeverDidIt()

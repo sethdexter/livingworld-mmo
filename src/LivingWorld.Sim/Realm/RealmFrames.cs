@@ -549,6 +549,16 @@ public sealed class RealmFrames
     /// <summary>Kills somebody, for good.</summary>
     public Deed Kill(Settler who, int victim, Point at, double hourPart = 1, Frame? shown = null) { var (no, saw) = Eyes(who, victim, at, hourPart, shown); if (no is { } n) return n; _beings.Remove(victim); return Realm.Murder(who, victim, saw); }
     /// <summary>
+    /// Somebody demands a purse with a weapon in hand, and is answered. It is a robbery whether they get anything or not. None if there was
+    /// nobody to ask, or nothing to be had.
+    /// </summary>
+    /// <param name="about">Grown neighbours of theirs who can see it, and <paramref name="with"/> others with something in hand who stand with the settler.</param>
+    public (Answer Answer, Deed Deed) Demand(Settler who, int victim, Point at, double hourPart, Frame? shown, int about, Arm arm, int with)
+    {
+        var (no, saw) = Eyes(who, victim, at, hourPart, shown); if (no is { } not) return (Answer.None, not); var answer = Realm.AnswerTo(who, victim, about, arm, with, at);
+        if (answer != Answer.Yields) return (answer, Realm.Wronged(CrimeKind.Robbery, who, victim, 0, 0, 0, saw)); var deed = Realm.TakePurse(who, victim, saw); return (deed.Coins > 0 ? answer : Answer.None, deed);
+    }
+    /// <summary>
     /// A blow has met one of the land's people. It wounds them as it would anybody, and may be their death. The first blow of a fight is a
     /// wrong, and so is a killing; <paramref name="first"/> says whether this one began it. Null if there was nobody alive to meet.
     /// </summary>

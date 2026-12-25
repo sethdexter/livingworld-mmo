@@ -57,6 +57,8 @@ sealed partial class Dealings
     public Yards Yards = new(); public int Who = -1;
     /// <summary>Whether there is no way out on foot from where they are, and what gets them over the wall.</summary>
     public Func<bool> ShutIn = () => false, ClimbOut = () => false;
+    /// <summary>Demands a purse of somebody of the land, and says what came of it.</summary>
+    public Func<int, string> Demand = _ => "";
     public bool Reading => _page != "";
     public Busy Doing => _busy;
 
@@ -236,7 +238,7 @@ sealed partial class Dealings
         if (id < 0 || id >= _realm.Souls.Count || _realm.Souls[id] is not { Alive: true, Clan: < 0, Family: >= 0 } p || _frames.Where(id, Part, Now) is not { Indoors: false } there || Map.Distance(there.At, At) > HireBoard.Near) return null;
         var (name, line, facts) = _frames.Describe(id);
         return new(name, Faint(line) + "\n" + string.Join("\n", facts), new[] { new Line("", new Knob($"trade:{p.Family}", "Trade with their family", !_realm.Shuns(_realm.Families[p.Family], Me)), new Knob("jobs", "Ask who needs work done", true), new Knob("beds", "Ask for a bed", true), new Knob($"gift:{id}", "Give them something", true)),
-            new Line(Faint("Against the law, if anybody sees and tells:"), new Knob($"rob:{id}", "Demand their purse", InHand != Arm.None), new Knob($"steal:{id}", "Take what they have", true)) });
+            new Line(Faint("Against the law, if anybody sees and tells:"), new Knob($"rob:{id}", "Demand their purse", InHand != Arm.None && p.Years(_realm.Day) >= 16), new Knob($"steal:{id}", "Take what they have", true)) });
     }
 
     Sheet? Jobs()
@@ -358,7 +360,7 @@ sealed partial class Dealings
             case "hood": _word = _realm.Hood(Me, !Me.Hooded).Say; break;
             case "makehood": _word = _realm.MakeHood(Me).Say; break;
             case "coat": _word = _realm.ChangeClothes(Me).Say; break;
-            case "rob": _word = Said(_frames.Rob(Me, N(1), At, Part, Now)); break;
+            case "rob": _word = InHand == Arm.None ? "You have nothing in hand to threaten them with." : Demand(N(1)); Open(""); break;
             case "steal": _word = Said(_frames.Steal(Me, N(1), 5, At, Part, Now)); break;
             case "head": _heading = Mine().FirstOrDefault(t => "head:" + Name(t.Job) == what) ?? _heading; break;
             case "drop": if (Mine().FirstOrDefault(t => "drop:" + Name(t.Job) == what) is { } off) _realm.GiveUp(off); break;
