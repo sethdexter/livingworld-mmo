@@ -50,7 +50,7 @@ public sealed partial class Realm
     /// <summary>The squares of theirs that others have pulled down. The view takes its pieces off them and says so with <see cref="ClearedAway"/>.</summary>
     public IReadOnlyCollection<Point> PulledDown(Settler who) => SteadOf(who)?.Down ?? (IReadOnlyCollection<Point>)Array.Empty<Point>();
     /// <summary>The builder has cleared away what was left on the squares that were pulled down. They are open ground again.</summary>
-    public void ClearedAway(Settler who) { if (SteadOf(who) is { Down.Count: > 0 } st) { st.Down.Clear(); who.Touch(); } }
+    public void ClearedAway(Settler who) { if (SteadOf(who) is { Down.Count: > 0 } st) { RotLying(st); st.Down.Clear(); who.Touch(); } }
     /// <summary>Pays a household what it holds against them, as far as their coins go. Returns what was paid.</summary>
     public long MakeGood(Settler who, int family)
     {

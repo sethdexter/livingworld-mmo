@@ -1,11 +1,19 @@
 namespace LivingWorld.Sim;
 
+public sealed partial class Settler
+{
+    /// <summary>The day something they had built last fell in for want of planks, or -1.</summary>
+    public int HomeFellOn { get; internal set; } = -1;
+}
+
 public sealed partial class Stead
 {
     /// <summary>The planks in everything that stands here, if whoever built has said (<see cref="Realm.TimberIn"/>). Nought while nobody has: then nothing of it weathers.</summary>
     public int Timber { get; internal set; }
     /// <summary>Planks' worth of it that weather has spoiled and nobody has made good yet.</summary>
     public double Worn { get; internal set; }
+    /// <summary>The day it fell in for want of planks, or -1, and the share of its timber that was rotten then. Both are forgotten once what was left has been cleared away.</summary>
+    public int FellOn { get; internal set; } = -1; internal double Rotted;
 }
 
 // What somebody played has built by hand weathers as the villagers' houses do, by the same share of its timber a year, and wants planks now
@@ -27,8 +35,39 @@ public sealed partial class Realm
         if (timber is not { } said) return; int now = Math.Max(0, said); if (now == st.Timber) return;
         if (now < st.Timber) st.Worn *= now / (double)st.Timber; st.Timber = now; st.Keeper.Touch();
     }
-    /// <summary>A day of weather on what stands by somebody's own hand.</summary>
-    void SteadsWeather() { foreach (var st in _steads) if (st.Timber > 0 && st.Cells.Count > 0) st.Worn = Math.Min(st.Timber * SpoilsAtMost, st.Worn + st.Timber * RotsAYear / World.DaysPerYear); }
+    /// <summary>
+    /// A day of weather on what stands by somebody's own hand. With as much of its timber gone as ruins any building nobody mends
+    /// (<see cref="FallsIn"/>), it falls in.
+    /// </summary>
+    void SteadsWeather()
+    {
+        foreach (var st in _steads)
+        {
+            if (st.Timber <= 0 || st.Cells.Count == 0) continue; st.Worn += st.Timber * RotsAYear / World.DaysPerYear;
+            if (st.Worn >= st.Timber * FallsIn) FallIn(st);
+        }
+    }
+    /// <summary>
+    /// What nobody set a plank in for years comes down, every square of it, the way squares come down that people pull down: whoever shows the
+    /// building takes its pieces off (<see cref="PulledDown"/>) and says so (<see cref="ClearedAway"/>). Of the planks left lying then, the
+    /// rotten share is gone. What stood inside stands in the open.
+    /// </summary>
+    void FallIn(Stead st)
+    {
+        var down = st.Cells.ToList(); st.Rotted = Math.Clamp(st.Worn / st.Timber, 0, 1); st.FellOn = Day; foreach (var c in down) st.Down.Add(c); st.Cells.Clear(); st.Worn = 0; st.Timber = 0; st.Keeper.HomeFellOn = Day; HandChanged(down); st.Keeper.Touch();
+        var s = Nearest(down[0]); Tell("building", Map.Distance(s.Centre, down[0]) < 400 ? $"A house by {s.Name} that nobody had seen to for years has fallen in." : "A house out in the wilds that nobody had seen to for years has fallen in.");
+    }
+    /// <summary>True from the day what they built fell in for want of planks until what is left has been cleared away.</summary>
+    public bool FellIn(Settler who) => SteadOf(who) is { FellOn: >= 0 };
+    /// <summary>The days until what they built falls in if nobody sets a plank. Null where nothing of theirs weathers.</summary>
+    public double? DaysToFallIn(Settler keeper) => SteadOf(keeper) is { Timber: > 0, Cells.Count: > 0 } st ? Math.Max(0, (st.Timber * FallsIn - st.Worn) / (st.Timber * RotsAYear / World.DaysPerYear)) : null;
+    /// <summary>Where a house fell in, the rotten share of the planks left lying on its squares today is good for nothing.</summary>
+    void RotLying(Stead st)
+    {
+        if (st.FellOn < 0) return; var on = new HashSet<Point>(st.Down.Select(Stead.Square));
+        foreach (var s in _spills) if (s.Of == st.Keeper && s.Day == Day && !s.Free && s.Coins == 0 && s.Arms.Count == 0 && on.Contains(Stead.Square(s.At))) s.Goods[(int)Ware.Plank] = (int)Math.Floor(s.Goods[(int)Ware.Plank] * (1 - st.Rotted));
+        _spills.RemoveAll(s => s.Of == st.Keeper && s.Empty); st.FellOn = -1; st.Rotted = 0;
+    }
 
     /// <summary>Why they cannot see to their building's timber here and now. Null if they can.</summary>
     public string? WhyNotPatch(Settler who, Point at)
