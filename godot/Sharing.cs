@@ -27,13 +27,23 @@ public static class Sharing
     /// <summary>The shared copy of a land the player has played alone.</summary>
     public static string CopyOf(int seed) => ProjectSettings.GlobalizePath($"user://shared/own-{seed}.land");
 
+    static string? _password;
+    static string PasswordFile => ProjectSettings.GlobalizePath("user://shared/password.txt");
+    /// <summary>What others have to know to come into a land opened here. Kept for the next time. Empty if anybody may.</summary>
+    public static string Password
+    {
+        get { if (_password != null) return _password; try { return _password = File.Exists(PasswordFile) ? File.ReadAllText(PasswordFile).Trim() : ""; } catch (IOException e) { GD.PrintErr(e); return ""; } }
+        // It holds from here on even if it cannot be written down: a land is never opened to everybody because a file could not be saved.
+        set { _password = value.Trim(); Directory.CreateDirectory(Path.GetDirectoryName(PasswordFile)!); File.WriteAllText(PasswordFile, _password); }
+    }
+
     /// <param name="file">The land to open. A new one is grown if there is none there.</param>
     /// <param name="first">What has to be done before, away from the screen.</param>
     public static void Start(string file, Action? first = null)
     {
         // One that was called off while it grew goes on to the end of that, and saves it. The next waits for it, and finds the land there.
         if (Runs && !_stop!.IsCancellationRequested) return; var before = _runs; var stop = _stop = new(); _open = false; _says = "";
-        var o = new HostOptions { Years = 16, File = file };
+        var o = new HostOptions { Years = 16, File = file, Password = Password };
         _runs = Task.Run(() =>
         {
             try { before?.Wait(); } catch (AggregateException) { }       // said already

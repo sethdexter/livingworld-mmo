@@ -74,12 +74,12 @@ public sealed class Visit : IDisposable
         byte[] theirs, self, sign; try { theirs = from.GetBytesWithLength(); self = from.GetBytesWithLength(); sign = from.GetBytesWithLength(); } catch (Exception e) when (e is not CryptographicException) { throw new CryptographicException("Not a greeting."); }
         byte[] said = Sealed.Said(Sealed.Shown(_key), theirs); using (var its = ECDsa.Create()) { its.ImportSubjectPublicKeyInfo(self, out _); if (!its.VerifyHash(said, sign)) throw new CryptographicException("Not signed by them."); }
         if (_known != null && !_known.AsSpan().SequenceEqual(self)) { Leave("This is not the server you played on before, so nothing was told to it."); return; }
-        ServerKey = self; _line = Sealed.Agree(_key, theirs, said, false); var w = new NetDataWriter(); w.Put(_secret); Send(w, DeliveryMethod.ReliableOrdered);
+        ServerKey = self; _line = Sealed.Agree(_key, theirs, said, false); var w = new NetDataWriter(); w.Put(_secret); w.Put(_password); Send(w, DeliveryMethod.ReliableOrdered);
     }
 
     /// <param name="server">The key the server had last time, or null if we have not been there.</param>
     /// <param name="secret">What this player is known by on this server, from one visit to the next. Whoever has it is them. Leave it out to come as a stranger.</param>
-    public Visit(string host, int port = Protocol.Port, string? secret = null, byte[]? server = null)
+    public Visit(string host, int port = Protocol.Port, string? secret = null, byte[]? server = null, string password = "")
     {
         _known = server;
         _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000 };
@@ -96,11 +96,11 @@ public sealed class Visit : IDisposable
             string? said = null; try { if (why.AdditionalData is { AvailableBytes: > 0 } d) said = d.GetString(200); } catch (Exception) { }
             Dropped = Gone == null && said == null && why.Reason != DisconnectReason.ConnectionFailed; Gone ??= said ?? (why.Reason == DisconnectReason.ConnectionFailed ? "No server answers there." : "The line to the server is lost.");
         };
-        _host = host; _port = port; _secret = secret ?? NewSecret(); _net.Start(); Knock();
+        _host = host; _port = port; _secret = secret ?? NewSecret(); _password = password.Length > Protocol.PasswordAtMost ? password[..Protocol.PasswordAtMost] : password; _net.Start(); Knock();
     }
     public static string NewSecret() => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24));
     /// <summary>One try takes about five seconds.</summary>
-    const int Tries = 24; readonly string _host, _secret; readonly int _port; int _tries;
+    const int Tries = 24; readonly string _host, _secret, _password; readonly int _port; int _tries;
     void Knock() { var w = new NetDataWriter(); w.Put(Protocol.Key); w.PutBytesWithLength(Sealed.Shown(_key)); _peer = _net.Connect(_host, _port, w); }
 
     /// <summary>Takes in whatever has come and moves the clock on. Call it every frame.</summary>

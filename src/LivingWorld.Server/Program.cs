@@ -12,6 +12,7 @@ for (int i = 0; i + 1 < args.Length; i += 2)
         case "--years": o.Years = int.Parse(args[i + 1]); break;
         case "--players": o.MostPlayers = int.Parse(args[i + 1]); break;
         case "--hour-seconds": o.SecondsPerHour = double.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture); break;
+        case "--password": o.Password = args[i + 1]; break;
         case "--land": o.File = args[i + 1]; break;
         default: Console.Error.WriteLine($"What is {args[i]}?"); return 1;
     }

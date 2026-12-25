@@ -17,7 +17,7 @@ public partial class OnlineMain : Node3D
 {
     Visit _visit = null!;
     Rig _rig = null!; Houses _houses = null!; Crowd _crowd = null!; Land _land = null!; Player _me = null!;
-    RealmHud _hud = null!; Label _said = null!, _wait = null!; LineEdit _speak = null!;
+    RealmHud _hud = null!; Label _said = null!, _wait = null!; ColorRect _dark = null!; LineEdit _speak = null!;
     Frame? _frame; double _goneAt = -1; bool _begun; double _time, _stoodAt; string? _shots; Vector2 _lean; bool _shield;
     readonly List<(double At, string Text)> _talk = new(); readonly List<Crowd.Extra> _extras = new();
 
@@ -28,19 +28,21 @@ public partial class OnlineMain : Node3D
 
     public override void _Ready()
     {
-        var args = OS.GetCmdlineUserArgs(); string host = "127.0.0.1", name = "first"; int port = Protocol.Port;
+        var args = OS.GetCmdlineUserArgs(); string host = "127.0.0.1", name = "first", password = ""; int port = Protocol.Port;
         for (int i = 0; i + 1 < args.Length; i++)
         {
             if (args[i] == "--online" && !args[i + 1].StartsWith("--")) { if (!Address.Read(args[i + 1], out host, out port)) { GD.PrintErr($"{args[i + 1]} is not an address."); host = "127.0.0.1"; port = Protocol.Port; } }
+            if (args[i] == "--password") password = args[i + 1];
             if (args[i] == "--as") name = args[i + 1];
             if (args[i] == "--online-shots") _shots = args[i + 1];
             if (args[i] == "--lean") _lean = args[i + 1] == "east" ? new(1, 0) : new(0, 1);
         }
-        if (To is { } to) (host, port) = to;
+        if (To is { } to) (host, port, password) = to;
         AddChild(_hud = new RealmHud { Visible = false }); _hud.BeOnline(); _hud.Command = id => _visit.Do(id == "folk:close" ? "close" : id);
         var layer = new CanvasLayer(); AddChild(layer);
         var root = new Control { Theme = new Theme { DefaultFont = GD.Load<FontFile>("res://fonts/Alegreya.ttf"), DefaultFontSize = 18 }, MouseFilter = Control.MouseFilterEnum.Ignore };
         root.SetAnchorsPreset(Control.LayoutPreset.FullRect); layer.AddChild(root);
+        root.AddChild(_dark = new ColorRect { Color = new Color(0.035f, 0.032f, 0.028f), MouseFilter = Control.MouseFilterEnum.Ignore }); _dark.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.FullRect);
         Label Text(int size, Control.LayoutPreset where, int margin)
         {
             var l = new Label(); l.AddThemeFontSizeOverride("font_size", size); l.AddThemeColorOverride("font_color", new Color(0.9f, 0.85f, 0.74f)); l.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, 0.8f)); root.AddChild(l);
@@ -55,7 +57,7 @@ public partial class OnlineMain : Node3D
         if (_shots == null) AddAway(root);
 
         string at = host is "127.0.0.1" or "localhost" ? "" : Named(name, host, port) + ".server";       // nobody stands between two programs on one computer
-        _visit = new Visit(host, port, Secret(name, host, port), at != "" && System.IO.File.Exists(at) ? System.IO.File.ReadAllBytes(at) : null); _keepServer = at;
+        _visit = new Visit(host, port, Secret(name, host, port), at != "" && System.IO.File.Exists(at) ? System.IO.File.ReadAllBytes(at) : null, password); _keepServer = at;
         _visit.Turned += f => { bool again = _frame is { } was && was.Day == f.Day && was.Hour == f.Hour; _frame = f; if (_begun) { _houses.Take(f); if (!again) _land.Take(f); } };
         _visit.Put += at => { if (!_begun) return; if (_downAt >= 0) { _downAt = -1; _me.Rest(); } _me.Teleport(Main.V(at), _me.Facing); };
         _visit.Said += (who, text) => { if (who > 0) _spoke = who; _talk.Add((_time, who == 0 ? $"You say: {text}" : $"Somebody near you says: {text}")); };
@@ -83,7 +85,7 @@ public partial class OnlineMain : Node3D
         AddChild(_land = new Land { Name = "Land" }); _land.Begin(_visit.Land, _houses.Kit); _land.Blocked = p => _houses.OnPlot(p, 1.5);
         AddChild(_crowd = new Crowd { Name = "Crowd" }); AddChild(_me = new Player { Name = "Player" }); _me.Ladders = _houses.Ladders = new Ladders();
         _houses.Take(_frame!); _land.Take(_frame!); _me.Teleport(Main.V(_visit.At)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid();
-        BeginBuild(); _rig.OnFoot = true; _rig.Jump(_me.Feet + new Vector3(0, 1.1f, 0), 24, 0.5f, false); _wait.Visible = false; _hud.Visible = true; _begun = true;
+        BeginBuild(); _rig.OnFoot = true; _rig.Jump(_me.Feet + new Vector3(0, 1.1f, 0), 24, 0.5f, false); _wait.Visible = _dark.Visible = false; _hud.Visible = true; _begun = true;
     }
 
     public override void _Process(double delta)

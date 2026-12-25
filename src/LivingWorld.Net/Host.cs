@@ -14,6 +14,8 @@ public sealed class HostOptions
     /// <summary>Where the land is kept, or null not to keep it.</summary>
     public string? File;
     public double SaveEvery = 300;
+    /// <summary>What somebody has to know to be let in, or nothing if anybody may come.</summary>
+    public string Password = "";
     /// <summary>What a player who is killed by another lets fall. Change it here, or with --falls everything, goods or nothing.</summary>
     public Falls Falls = Falls.Everything;
     /// <summary>True if building by hand takes nothing from the pack. For trying things out.</summary>
@@ -75,6 +77,7 @@ public sealed partial class Host : IDisposable
         _ears.ConnectionRequestEvent += r =>
         {
             if (_knocked.Count >= _o.MostPlayers) { Refuse(r, "The land is full."); return; }
+            if (_wrong.TryGetValue(r.RemoteEndPoint.Address, out var bad) && bad.Times >= Guesses && _time < bad.At + ShutOut) { Refuse(r, "Too many wrong passwords. Try again in a minute."); return; }
             string? key = null; byte[]? theirs = null; try { key = r.Data.GetString(100); theirs = r.Data.GetBytesWithLength(); } catch (Exception) { }
             if (key != Protocol.Key || theirs is not { Length: > 0 and < 200 }) { Refuse(r, "This game and the server are different versions."); return; }
             _knocked[r.Accept()] = new Knock { Key = theirs, At = _time };
@@ -126,10 +129,19 @@ public sealed partial class Host : IDisposable
         var w = new NetDataWriter(); w.PutBytesWithLength(shown); w.PutBytesWithLength(_self.ExportSubjectPublicKeyInfo()); w.PutBytesWithLength(_self.SignHash(said)); peer.Send(w, DeliveryMethod.ReliableOrdered);
     }
     void Drop(NetPeer p, string why) { if (_guests.Remove(p, out var g)) { Leaves(g); _log($"Player {g.Id} has left ({why}). {_guests.Count} here."); } if (_knocked.Remove(p, out var k)) k.Line?.Dispose(); }
-    /// <summary>The first thing anybody says is who they are.</summary>
+    /// <summary>After so many wrong passwords from one address, nobody is let in from there for a while (seconds).</summary>
+    const int Guesses = 5; const double ShutOut = 60; readonly Dictionary<System.Net.IPAddress, (int Times, double At)> _wrong = new();
+    bool Knows(NetPeer peer, string password)
+    {
+        if (_o.Password == "") return true; if (CryptographicOperations.FixedTimeEquals(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(password)), SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(_o.Password)))) { _wrong.Remove(peer.Address); return true; }
+        foreach (var (old, b) in _wrong) if (_time >= b.At + ShutOut) _wrong.Remove(old);
+        _wrong[peer.Address] = (_wrong.GetValueOrDefault(peer.Address).Times + 1, _time); return false;
+    }
+    /// <summary>The first thing anybody says is who they are, and the password.</summary>
     void Admit(NetPeer peer, NetDataReader from)
     {
-        string secret = from.GetString(64); if (secret.Length < 16) throw new InvalidDataException("nobody"); string who = Hidden(secret);
+        string secret = from.GetString(64); if (secret.Length < 16) throw new InvalidDataException("nobody"); string who = Hidden(secret), password = from.GetString(Protocol.PasswordAtMost);
+        if (!Knows(peer, password)) { var no = new NetDataWriter(); no.Put(password == "" ? "This land asks for a password." : "That is not the password of this land."); peer.Disconnect(no); return; }
         // Somebody whose line broke is back before the server has given up the old one. It has been silent for a while, or it would be another window.
         if (_knocked.FirstOrDefault(k => k.Value.Who == who).Key is { } old && old.TimeSinceLastPacket > 3000) { Drop(old, "they came back"); old.Disconnect(); }
         if (_knocked.Values.Any(k => k.Who == who)) { var w = new NetDataWriter(); w.Put("You are in this land already, from another window."); peer.Disconnect(w); return; }

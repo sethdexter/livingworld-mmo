@@ -56,3 +56,15 @@ public class SealedLine
         Assert.ThrowsAny<CryptographicException>(() => game.Open(game.Seal(words, DeliveryMethod.ReliableOrdered), DeliveryMethod.ReliableOrdered));        // nor does our own come back to us as theirs
     }
 }
+
+public class Passwords
+{
+    [Fact]
+    public void OnlyWhoeverKnowsThePasswordComesInAndGuessingIsShutOut()
+    {
+        using var host = new Host(new HostOptions { Port = 0, Years = 1, Password = "blackthorn" }); string? Try(string password) { using var v = new Visit("127.0.0.1", host.Port, password: password); Assert.True(Until(host, new[] { v }, () => v.Now != null || v.Gone != null, 40)); Assert.False(v.Dropped); return v.Gone; }
+        Assert.Contains("asks for a password", Try("")); Assert.Contains("not the password", Try("Blackthorn")); Assert.Equal(0, host.Players); Assert.Empty(host.Realm.Settlers);
+        Assert.Null(Try("blackthorn"));         // which forgives what was wrong before
+        for (int i = 0; i < 5; i++) Assert.Contains("not the password", Try("guess " + i)); Assert.Contains("Too many", Try("blackthorn")); Assert.Single(host.Realm.Settlers);
+    }
+}
