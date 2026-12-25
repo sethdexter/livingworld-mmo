@@ -13,6 +13,8 @@ public sealed partial class Hostel
     public int Host { get; internal set; } = -1; public int Wage { get; internal set; }
     /// <summary>Beds put before travellers this morning, guests last night, and guests since the first.</summary>
     public int Offered { get; internal set; } public int LastNight { get; internal set; } public int Guests { get; internal set; }
+    /// <summary>The nights' lodging those beds came to this morning: a bed counts for as much of a night as its room shelters (<see cref="Realm.Shelters"/>).</summary>
+    public double Lodging { get; internal set; }
     /// <summary>What happened last, in words for the keeper, and the day it did.</summary>
     public string Word { get; internal set; } = ""; public int WordOn { get; internal set; } = -1;
     /// <summary>Guests who took a bed themselves and slept in it tonight; counted with the travellers when the night is reckoned.</summary>
@@ -116,7 +118,13 @@ public sealed partial class Realm
     /// <summary>True if somebody has paid for that bed for tonight.</summary>
     bool Spoken(Berth b) => b.Guest != null && b.GuestOn == Day;
     /// <summary>Beds of that letting travellers took at this morning's market, for tonight.</summary>
-    int Promised(Hostel h) => Math.Clamp((int)Math.Ceiling(h.Offered - h.Books.Stock[(int)Ware.Lodging] - 0.05), 0, h.Offered);
+    int Promised(Hostel h) => Math.Clamp((int)Math.Ceiling(h.Lodging - h.Books.Stock[(int)Ware.Lodging] - 0.05), 0, h.Offered);
+    /// <summary>
+    /// How much of a night's lodging a let bed is to a traveller, 0 to 1: as much as its room is shut by walls and roof
+    /// (<see cref="Walled"/>). A bed with nothing round or over it is no lodging; they can lie under the sky for nothing. Where the builder
+    /// has not said what is roofed, a bed counts whole, as it did.
+    /// </summary>
+    public double Shelters(Berth b) => SteadOf(b.Keeper) is { Said: true, RoofSaid: true } ? Walled(b.Keeper, b.At) : 1;
     /// <summary>
     /// The let bed of somebody else they stand at, and whether it can be had tonight: a bed must be free of travellers and of others who paid,
     /// somebody must be there to open the door, and in winter there must be logs for its fire. Null where there is none within reach.
@@ -175,8 +183,9 @@ public sealed partial class Realm
     {
         foreach (var h in _hostels)
         {
-            if (h.Place != m.Seat) continue; CheerOffer(h); h.Offered = 0; h.Books.Stock[(int)Ware.Lodging] = 0; if (!Places[h.Place].Living || !DoorKept(h)) continue; int n = BedsFit(h); if (n == 0) continue;
-            h.Offered = n; h.Books.Stock[(int)Ware.Lodging] = n; _offers[(int)Ware.Lodging].Add(new Offer { F = h.Books, From = h.Books.Stock, Qty = n, Had = n, Ask = Math.Max(1, h.Asks) });
+            if (h.Place != m.Seat) continue; CheerOffer(h); h.Offered = 0; h.Books.Stock[(int)Ware.Lodging] = 0; h.Lodging = 0; if (!Places[h.Place].Living || !DoorKept(h)) continue; var fit = Fit(h).Beds; int n = fit.Count; if (n == 0) continue;
+            double nights = 0; bool whole = true; foreach (var b in fit) { double part = Shelters(b); nights += part; if (part < 1) whole = false; } if (whole) nights = n; if (nights < 0.05) continue;
+            float put = (float)nights; h.Offered = n; h.Lodging = put; h.Books.Stock[(int)Ware.Lodging] = put; _offers[(int)Ware.Lodging].Add(new Offer { F = h.Books, From = h.Books.Stock, Qty = put, Had = put, Ask = Math.Max(1, h.Asks) });
         }
     }
     /// <summary>The night after: who came, what was burnt for them, and the host's day paid out of the box.</summary>

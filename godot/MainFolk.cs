@@ -769,6 +769,13 @@ public partial class RealmMain
             for (int d = 0; d < 90 && h.Guests < 2; d++) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(floor[3]); _frames.Skip(24); }
             Check(h.Guests >= 2 && h.Till > 0 && me.Slept == Night.Home && _realm.SleepsAt(me)?.Let == false, $"{h.Guests} travellers by day {_realm.Day}, {h.Till} coins in the box; the keeper sleeps in the bed they kept. {h.Word}");
             Hour(); Stand(floor[0]); await Frames(5); Open("mine"); await Snap("01a-a-bed-let"); long till = h.Till, purse = me.Coins; FolkDo("folk:bedbox:-1"); Check(me.Coins == purse + till && h.Till == 0, $"the box emptied: {till} coins");
+            // What the bed is like counts: under the hut's roof nearly a whole night's lodging each, with the roof gone a good deal less, and travellers pay for as much.
+            {
+                var st = _realm.SteadOf(me); var cells = st?.Cells.ToArray() ?? Array.Empty<Point>(); var walls = Lots.Shut(_built.Lots.All); var doors = Realm.DoorsIn(_built.Lots.All); var roofs = Realm.RoofsIn(_built.Lots.All); var let = _realm.OwnBeds.Where(b => b.Let).ToList();
+                double under = let.Sum(_realm.Shelters); Stand(floor[3]); _frames.Skip(24); double put = h.Lodging; _realm.SetBuilt(me, cells, walls, doors, Array.Empty<Point>()); double bare = let.Sum(_realm.Shelters); Stand(floor[3]); _frames.Skip(24); double less = h.Lodging;
+                Check(let.Count == 2 && under > 1.6 && Math.Abs(put - under) < 0.01 && bare < under - 0.3 && Math.Abs(less - bare) < 0.01, $"two let beds under the hut's roof are {under:0.00} nights' lodging; with the roof gone the same beds are {bare:0.00}, and that is all the market is offered");
+                Hour(); Stand(floor[0]); await Frames(5); Open("mine"); await Snap("01t-a-bed-under-open-sky"); ClosePage(); _realm.SetBuilt(me, cells, walls, doors, roofs);
+            }
             // Away, the door stays shut. Somebody hired keeps the house out of the box.
             var off = new Point(spot.X + 600, spot.Y); int came = h.Guests; for (int d = 0; d < 3; d++) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(off); _frames.Skip(24); } came = h.Guests; bool shut = !_realm.DoorKept(h);
             for (int d = 0; d < 20; d++) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(off); _frames.Skip(24); } Check(shut && h.Guests == came, "twenty days away with nobody at the door: no guests");

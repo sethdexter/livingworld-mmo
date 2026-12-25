@@ -107,4 +107,20 @@ public class Guests
         guest.Lodges = false; r.Drink(guest, patch[6]); Assert.True(r.TakeLetBed(guest, patch[6], price)); var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = guest })); var br = back.Land.Realm;
         var taken = Assert.Single(br.OwnBeds, b => b.Guest != null); Assert.Same(back.You, taken.Guest); Assert.Equal(price, taken.GuestPaid); br.StepDay(); Assert.Equal(Night.Bed, back.You!.Slept);
     }
+
+    [Fact]
+    public void ALetBedIsAsMuchLodgingAsItsRoomShelters()
+    {
+        var (r, who, place, patch, h) = Inn(); static IEnumerable<Point> Round(Point p) => new[] { new Point(p.X + 2, p.Y), new Point(p.X - 2, p.Y), new Point(p.X, p.Y + 2), new Point(p.X, p.Y - 2) };
+        var walls = patch.SelectMany(p => Round(p).Where(q => !patch.Contains(q)).Select(q => (p, q))).ToArray(); var beds = r.OwnBeds.Where(b => b.Let).ToList(); Assert.Equal(3, beds.Count);
+        // Nobody has said what is roofed: three beds are three nights' lodging, as they always were.
+        Days(r, who, patch[4], 1); Assert.Equal(3, h.Offered); Assert.Equal(3, h.Lodging); Assert.All(beds, b => Assert.Equal(1, r.Shelters(b)));
+        // Bare floors and the land told that nothing is over them: no lodging at all, and nobody comes however long the door is kept.
+        r.SetBuilt(who, patch, None, null, Array.Empty<Point>()); Assert.All(beds, b => Assert.Equal(0, r.Shelters(b))); int came = h.Guests; long till = h.Till; Days(r, who, patch[4], 20); Assert.Equal(0, h.Lodging); Assert.Equal(0, h.Offered); Assert.Equal(came, h.Guests); Assert.Equal(till, h.Till);
+        // Walls all round the nine squares and still no roof: twelve sides of twenty-one. Three beds come to twelve sevenths of a night, and the box never takes more than that in a day.
+        r.SetBuilt(who, patch, walls, null, Array.Empty<Point>()); Assert.All(beds, b => Assert.Equal(12 / 21.0, r.Shelters(b), 9)); Days(r, who, patch[4], 1); Assert.Equal(3, h.Offered); Assert.Equal(3 * 12 / 21.0, h.Lodging, 5);
+        for (int d = 0; d < 30; d++) { Days(r, who, patch[4], 1); Assert.True(h.TookToday <= Math.Ceiling(h.Lodging * h.Asks), $"{h.TookToday} coins for {h.Lodging:0.##} nights at {h.Asks}"); Assert.InRange(h.LastNight, 0, 3); }
+        // Roofed over, every bed is a whole night again.
+        r.SetBuilt(who, patch, walls, null, patch); Assert.All(beds, b => Assert.Equal(1, r.Shelters(b), 9)); Days(r, who, patch[4], 1); Assert.Equal(3, h.Lodging); Assert.Equal(r.CoinsBrought, r.CountCoins());
+    }
 }
