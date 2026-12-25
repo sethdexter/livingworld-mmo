@@ -22,18 +22,22 @@ public static class Sharing
     /// <summary>The last thing the server said of itself.</summary>
     public static string Says => _says;
 
-    // The same land that "--host" opens, apart from those somebody plays by themselves.
-    static string LandFile => ProjectSettings.GlobalizePath("user://shared/land-1.land");
-    public static bool HasLand => File.Exists(LandFile) || File.Exists(Sim.Keeping.Older(LandFile));
+    /// <summary>The same land that "--host" opens, apart from those somebody plays by themselves.</summary>
+    public static string LandFile => ProjectSettings.GlobalizePath("user://shared/land-1.land");
+    /// <summary>The shared copy of a land the player has played alone.</summary>
+    public static string CopyOf(int seed) => ProjectSettings.GlobalizePath($"user://shared/own-{seed}.land");
 
-    public static void Start()
+    /// <param name="file">The land to open. A new one is grown if there is none there.</param>
+    /// <param name="first">What has to be done before, away from the screen.</param>
+    public static void Start(string file, Action? first = null)
     {
         // One that was called off while it grew goes on to the end of that, and saves it. The next waits for it, and finds the land there.
         if (Runs && !_stop!.IsCancellationRequested) return; var before = _runs; var stop = _stop = new(); _open = false; _says = "";
-        var o = new HostOptions { Years = 16, File = LandFile };
+        var o = new HostOptions { Years = 16, File = file };
         _runs = Task.Run(() =>
         {
             try { before?.Wait(); } catch (AggregateException) { }       // said already
+            first?.Invoke(); if (stop.IsCancellationRequested) return;
             using var host = new Host(o, s => { _says = s; Console.WriteLine($"{DateTime.Now:HH:mm:ss}  {s}"); });
             _open = !stop.IsCancellationRequested; try { host.Run(stop.Token); } finally { _open = false; }
         });

@@ -13,8 +13,8 @@ public sealed partial class Host
     /// <summary>What everybody new comes with. Counted as brought into the land, like what any newcomer brings.</summary>
     public const long NewcomersCoins = 500;
     /// <summary>A player who has been here before: which of the land's settlers they are, where they stood, and the real seconds they still had to stand in the stocks.</summary>
-    sealed record Known(int Who, double X, double Y, double Stocks = 0);
-    static string Hidden(string secret) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
+    internal sealed record Known(int Who, double X, double Y, double Stocks = 0);
+    internal static string Hidden(string secret) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
 
     Guest Enter(NetPeer peer, int id)
     {
