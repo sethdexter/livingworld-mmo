@@ -88,6 +88,31 @@ public class Homes
         }
         Assert.True(grew > 40);
     }
+    [Fact]
+    public void A_house_refitted_for_a_trade_is_done_when_nothing_is_left_to_do()
+    {
+        int same = 0, differs = 0;
+        for (int n = 0; n < 60; n++)
+        {
+            var d = Architect.For(new Needs(n * 31, 1 + n % 5, Job.None, 12_000 + n * 800), Ample); var refit = d with { Trade = n % 2 == 0 ? Job.Smith : Job.Shoemaker };
+            var was = Architect.Draw(d, out _).Order(Order).ToArray(); var drawn = Architect.Draw(refit, out _).Order(Order).ToArray();
+            var h = new House { Stage = House.Finished, Design = d }; Assert.True(h.Complete); h.Redraw(refit); Assert.Equal(refit, h.Design); Assert.Equal(House.Finished, h.Stage);
+            if (was.SequenceEqual(drawn))
+            {
+                // A small house has no room for a bench: the drawing is the one that stands, and there is nothing to wait for.
+                same++; Assert.True(h.Complete, $"{refit} draws nothing new and is not done"); Assert.Equal(0, h.PlanksWanted(1000)); Assert.Equal(0, h.Build(1, true)); Assert.Equal(drawn, h.Standing().Order(Order).ToArray());
+            }
+            else
+            {
+                // Where there is room, the bench is work and planks like anything else, and then it is done.
+                differs++; Assert.False(h.Complete); for (int i = 0; i < 200 && !h.Complete; i++) { h.Planks += h.PlanksWanted(1); h.Build(1, true); }
+                Assert.True(h.Complete); Assert.Equal(drawn, h.Standing().Order(Order).ToArray());
+            }
+            // Drawn again as it is, a house is as done as it was.
+            h.Redraw(h.Design); Assert.True(h.Complete);
+        }
+        Assert.True(same > 5, $"only {same} houses without room for a bench"); Assert.True(differs > 5, $"only {differs} houses with room for one");
+    }
     static readonly Comparer<Laid> Order = Comparer<Laid>.Create((a, b) => (a.Piece, a.X, a.Y, a.Z, a.Turn).CompareTo((b.Piece, b.X, b.Y, b.Z, b.Turn)));
 
     [Fact]

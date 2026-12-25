@@ -64,7 +64,8 @@ public class EmptyHouses
                     gone++; Assert.Empty(h.Standing()); Assert.True(h.Household < 0); Assert.DoesNotContain(h.Pitch, place.Streets.Built); Assert.True(place.Streets.Open(h.Pitch.Middle), "people still walk round ground where nothing stands");
                     if (stood > 0 && r.TimberTaken > timber) taken++;
                 }
-                else { homes++; Assert.True(h.Household >= 0 && h.FellOn < 0, "a ruin left the village's empty houses without a household or a trace"); }
+                // A ruin somebody took timber from can be a household's home by the evening of the same day.
+                else { homes++; Assert.True(h.Household >= 0 && h.FellOn < 0, "a ruin left the village's empty houses without a household or a trace"); if (r.TimberTaken > timber) taken++; }
             }
             Assert.Equal(went + ruins.Count(x => x.House.Gone), r.RuinsGone);
             if (r.TimberTaken > timber) { Assert.True(taken > 0, "timber was carried off and every ruin stands as it did"); carried += r.TimberTaken - timber; days++; }

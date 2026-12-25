@@ -21,7 +21,7 @@ public sealed class AKeptLand : IDisposable
     {
         var land = Land(seed, 500); var realm = land.Land.Realm; var you = land.You!;
         // With something of everything the player can have a hand in: a bed, a job, a stall with somebody minding it, goods and a crime.
-        var town = realm.Places.OrderByDescending(p => p.Streets.Reach).First(p => p.Living); foreach (var w in new[] { Ware.Plank, Ware.Log, Ware.Bread }) you.Take(w, Realm.StallPlanks + 5);
+        var town = realm.Places.OrderByDescending(p => p.Streets.Reach).First(p => p.Living && p.Market.Seat == p.Id); foreach (var w in new[] { Ware.Plank, Ware.Log, Ware.Bread }) you.Take(w, Realm.StallPlanks + 5);      // a stall stands only where a market sits
         if (realm.Beds(you, town.Id) is { Count: > 0 } beds) realm.TakeBed(you, beds[0].Family); if (realm.Board(town.Id).FirstOrDefault(j => realm.WhyNot(you, j) == null) is { } job) land.Heading = realm.TakeJob(you, job);
         if (realm.OpenBooth(you, town.Id) is { } stall) { realm.Shelve(stall, Ware.Log, 4); realm.MoveCoins(stall, 400); realm.HireClerk(stall); realm.SetBid(stall, Ware.Grain, 10, 100); }
         var who = land.Shown.Walkers.Take(land.Shown.Count).First(w => realm.Souls[w.Id].Clan < 0); land.Land.Steal(you, who.Id, 5, who.From, 0, land.Shown); Assert.NotEmpty(realm.Wrongs); Assert.NotEmpty(realm.Booths);

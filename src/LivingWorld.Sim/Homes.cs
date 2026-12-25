@@ -84,6 +84,8 @@ public sealed class House
         for (int i = 0; i < _plan!.Length; i++) at[Key(_plan[i])] = i;
         foreach (var p in standing) if (at.TryGetValue(Key(p), out int i)) _up[i] = true; else _old.Add(p);
         if (_old.Count == 0) _old = null;
+        // A drawing that asks for nothing the house has not got is done as it stands: a bench that finds no room changes nothing.
+        if (_old == null && Array.IndexOf(_up, false) < 0) { _up = null; _plan = null; }
         static (string, float, float, float, int) Key(in Laid p) => (p.Piece, p.X, p.Y, p.Z, p.Turn);
     }
 
@@ -152,10 +154,14 @@ public sealed class House
         return i < 0 ? null : (Plan[i].Piece, false);
     }
 
+    /// <summary>True while the next thing to do is to take a piece of the old drawing down, which wants hands and no planks.</summary>
+    public bool TakesDownNext => _old is { Count: > 0 };
+
     /// <summary>Works on it for some days, as far as the planks on the plot last. Returns the days used.</summary>
     public double Build(double days, bool lived)
     {
         double left = days * Carpentry.PlanksPerDay, start = left; bool changed = false;
+        if (_up != null && Next() == null) { Settle(lived); return 0; }       // nothing was left to do: one kept from before such a drawing counted as done
         while (left > 1e-9 && Next() is { } next)
         {
             var part = Lots.PartOf(next.Piece); int planks = part?.Planks ?? 0;

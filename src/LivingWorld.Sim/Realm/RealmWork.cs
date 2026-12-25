@@ -65,6 +65,8 @@ public sealed partial class Realm
         Array.Clear(f.Uses); f.Went = null; f.CameBy = null;
         int adults = Adults(f), foraging = 0, building = 0; bool fuel = f.Stock[(int)Ware.Log] < (winter ? 2.5 : 1) && f.Cold > 0.15;
         bool roofless = !Roofed(f);
+        // What was left over on the plot of a house that is done comes indoors.
+        if (f.Home is { Complete: true, Planks: > 0 } built) { f.Stock[(int)Ware.Plank] += built.Planks; built.Planks = 0; }
         foreach (int id in f.Members.ToArray())
         {
             var p = Souls[id]; if (p.Taken == Day) { if (Day >= p.ThinkDay) Reconsider(p, f, s); continue; }
@@ -263,7 +265,7 @@ public sealed partial class Realm
         if (h.Stage < House.Finished && GivesUpBuilding(f, s, h)) return false;
         double rate = Math.Max(0.45, p.SkillAt(Job.Builder)) * Math.Clamp(p.Health, 0.3, 1);
         TakePlanks(f, 60); p.AtHome = false; p.At = h.Pitch.On(3 * (Own(p.Id, Day, 4) - 0.5), Pitch.Front + 1); p.Doing = Doing.Build; p.Acting = Job.Builder;
-        if (h.Planks > 0 && h.Build(rate, Roofed(f)) > 0.15) { Learn(p, Job.Builder); WearTool(f); return true; }
+        if ((h.Planks > 0 || h.TakesDownNext) && h.Build(rate, Roofed(f)) > 0.15) { Learn(p, Job.Builder); WearTool(f); return true; }
         if (Salvage(p, f, s, rate, h.PlanksWanted(6)) is > 0 and var old) { h.Planks += old; WearTool(f); return true; }      // old timber out of a ruin
         int logs = (int)Math.Min(5, f.Stock[(int)Ware.Log] - 1);
         if (logs >= 2) { f.Stock[(int)Ware.Log] -= logs; h.Planks += logs * Labour.PlanksPerLog; WearTool(f); return true; }     // hewn on the plot

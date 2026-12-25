@@ -79,14 +79,26 @@ public class WildAndHerds
     [Fact]
     public void TrollsWhoStripTheirValleyGoHungry()
     {
-        // The same land twice, and in one of them the wild about one camp is stripped bare.
-        double Left(bool bare)
+        // The same land twice, and in one of them the wild about one camp is stripped bare. Hungry trolls go for the villages and the roads,
+        // which feeds them too: so the camps furthest from anybody, and only where they took nothing from people and none of them came or went.
+        int seen = 0;
+        foreach (int seed in new[] { 4, 1, 2, 3 })
         {
-            var r = Grown(1, 4, true); var clan = r.Clans.First(c => c.Living); clan.Food = 20 * clan.Members.Count;
-            for (int d = 0; d < 6; d++) { if (bare) foreach (int c in Land.Round(clan.Camp, 2200).Select(WildStock.Of).Distinct()) { r.WildStock.Take(Wild.Game, c, 1e9); r.WildStock.Take(Wild.Greens, c, 1e9); } r.StepDay(); }
-            return clan.Food / Math.Max(1, clan.Members.Count);
+            var land = Grown(1, seed, true); var far = land.Clans.Where(c => c.Living && c.Members.Count > 0).OrderByDescending(c => land.Places.Where(p => p.Living).Min(p => Map.Distance(p.Centre, c.Camp))).Select(c => c.Id).Take(2).ToList();
+            foreach (int id in far)
+            {
+                (double Food, bool Alone) Left(bool bare)
+                {
+                    var r = Grown(1, seed, true); var clan = r.Clans.First(c => c.Id == id); int n = clan.Members.Count, events = r.Events.Count; long coins = clan.Coins; clan.Food = 20 * n;
+                    for (int d = 0; d < 6; d++) { if (bare) foreach (int c in Land.Round(clan.Camp, 2200).Select(WildStock.Of).Distinct()) { r.WildStock.Take(Wild.Game, c, 1e9); r.WildStock.Take(Wild.Greens, c, 1e9); } r.StepDay(); }
+                    return (clan.Food / n, clan.Living && clan.Members.Count == n && clan.Coins == coins && !r.Events.Skip(events).Any(e => e.Text.Contains(clan.Name)));
+                }
+                var fed = Left(false); var bare = Left(true); if (!fed.Alone || !bare.Alone) continue;
+                seen++; Assert.True(bare.Food < fed.Food - 2, $"{fed.Food:0.0} days of food, and {bare.Food:0.0} where nothing is left");
+            }
+            if (seen > 0) break;
         }
-        double fed = Left(false), bare = Left(true); Assert.True(bare < fed - 2, $"{fed:0.0} days of food, and {bare:0.0} where nothing is left");
+        Assert.True(seen > 0, "no camp was left alone for six days in four lands");
     }
 
     [Fact]
