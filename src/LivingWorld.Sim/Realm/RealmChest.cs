@@ -14,6 +14,8 @@ public sealed class Chest
     internal readonly List<(Arm Arm, float Condition, int Mends)> Arms = new();
     /// <summary>A smith has put a hasp and lock on it. A lock is broken with a tool and time, not with bare hands.</summary>
     public bool Locked { get; internal set; }
+    /// <summary>Its keeper lets their friends use it as their own. Who is a friend is for whoever runs the land to say.</summary>
+    public bool Shared { get; internal set; }
     public long Coins => Books.Coins; public int Has(Ware w) => (int)(Books.Stock[(int)w] + 1e-3f);
     public IEnumerable<Arm> Stowed => Arms.Select(a => a.Arm);
     public double Weight { get { double sum = Arms.Count * Callings.Weighs[(int)Ware.Tool]; for (int w = 0; w < Callings.Wares; w++) sum += Books.Stock[w] * Callings.Weighs[w]; return sum; } }
@@ -63,32 +65,43 @@ public sealed partial class Realm
     }
 
     /// <summary>Puts wares from the pack into their chest, as many as it will hold. Returns how many.</summary>
-    public int PutIn(Settler who, Point at, Ware w, int count)
+    public int PutIn(Settler who, Point at, Ware w, int count) => PutIn(ChestOf(who, at), who, w, count);
+    /// <summary>The same with a chest they are known to stand at: their own, or one that is shared with them.</summary>
+    public int PutIn(Chest? c, Settler who, Ware w, int count)
     {
-        if (ChestOf(who, at) is not { } c || Callings.Service(w) || w == Ware.Beast) return 0;
+        if (!Uses(who, c) || Callings.Service(w) || w == Ware.Beast) return 0;
         double each = Callings.Weighs[(int)w]; int room = each <= 0 ? count : (int)Math.Floor((Chest.Holds - c.Weight) / each + 1e-6), n = Math.Min(Math.Min(count, who.Has(w)), room);
         if (n <= 0 || !who.Spend(w, n)) return 0; c.Books.Stock[(int)w] += n; who.Touch(); return n;
     }
     /// <summary>Takes wares out of their chest, as many as they can carry. Returns how many.</summary>
-    public int TakeOut(Settler who, Point at, Ware w, int count)
+    public int TakeOut(Settler who, Point at, Ware w, int count) => TakeOut(ChestOf(who, at), who, w, count);
+    public int TakeOut(Chest? c, Settler who, Ware w, int count)
     {
-        if (ChestOf(who, at) is not { } c || count <= 0) return 0; int n = who.Take(w, Math.Min(count, c.Has(w))); c.Books.Stock[(int)w] = Math.Max(0, c.Books.Stock[(int)w] - n); if (n > 0) who.Touch(); return n;
+        if (!Uses(who, c) || count <= 0) return 0; int n = who.Take(w, Math.Min(count, c.Has(w))); c.Books.Stock[(int)w] = Math.Max(0, c.Books.Stock[(int)w] - n); if (n > 0) { who.Touch(); Took(who, c, $"{n} {Named(w)}"); } return n;
     }
     /// <summary>Coins into their chest, or out of it if the number is below nought. Returns how many moved.</summary>
-    public long MoveCoins(Settler who, Point at, long coins)
+    public long MoveCoins(Settler who, Point at, long coins) => MoveCoins(ChestOf(who, at), who, coins);
+    public long MoveCoins(Chest? c, Settler who, long coins)
     {
-        if (ChestOf(who, at) is not { } c) return 0; long n = coins > 0 ? Math.Min(coins, who.Coins) : -Math.Min(-coins, c.Coins); if (n == 0) return 0; who.Pay(-n); c.Books.Coins += n; who.Touch(); return n;
+        if (!Uses(who, c)) return 0; long n = coins > 0 ? Math.Min(coins, who.Coins) : -Math.Min(-coins, c.Coins); if (n == 0) return 0; who.Pay(-n); c.Books.Coins += n; who.Touch(); if (n < 0) Took(who, c, $"{-n:N0} coins"); return n;
     }
     /// <summary>Lays a weapon of theirs in the chest.</summary>
-    public bool Stow(Settler who, Point at, Arm arm)
+    public bool Stow(Settler who, Point at, Arm arm) => Stow(ChestOf(who, at), who, arm);
+    public bool Stow(Chest? c, Settler who, Arm arm)
     {
-        if (ChestOf(who, at) is not { } c || arm == Arm.None || !who.Owns(arm) || c.Weight + Callings.Weighs[(int)Ware.Tool] > Chest.Holds) return false; c.Arms.Add(who.Lose(arm)); who.Touch(); return true;
+        if (!Uses(who, c) || arm == Arm.None || !who.Owns(arm) || c.Weight + Callings.Weighs[(int)Ware.Tool] > Chest.Holds) return false; c.Arms.Add(who.Lose(arm)); who.Touch(); return true;
     }
     /// <summary>Takes a weapon back out, if they have none of that kind on them.</summary>
-    public bool Unstow(Settler who, Point at, Arm arm)
+    public bool Unstow(Settler who, Point at, Arm arm) => Unstow(ChestOf(who, at), who, arm);
+    public bool Unstow(Chest? c, Settler who, Arm arm)
     {
-        if (ChestOf(who, at) is not { } c || who.Owns(arm) || c.Arms.FindIndex(a => a.Arm == arm) is not (>= 0 and var i)) return false; var a = c.Arms[i]; c.Arms.RemoveAt(i); who.Gain(a.Arm, a.Condition, a.Mends); who.Touch(); return true;
+        if (!Uses(who, c) || who.Owns(arm) || c.Arms.FindIndex(a => a.Arm == arm) is not (>= 0 and var i)) return false; var a = c.Arms[i]; c.Arms.RemoveAt(i); who.Gain(a.Arm, a.Condition, a.Mends); who.Touch(); Took(who, c, Combat.Of(a.Arm).Name); return true;
     }
+    /// <summary>Lets their friends use the chest they stand at, or no longer.</summary>
+    public bool Share(Settler who, Point at, bool shared) { if (ChestOf(who, at) is not { } c) return false; c.Shared = shared; who.Touch(); return true; }
+    static bool Uses(Settler who, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] Chest? c) => c != null && (c.Keeper == who || c.Shared);
+    /// <summary>The keeper hears what a friend has had out of it, as long as the list is worth reading.</summary>
+    void Took(Settler who, Chest c, string what) { if (c.Keeper != who && (c.WordOn != Day || c.Word.Length < 240)) Tell(c, $"A friend took {what} out of your chest."); }
 
     /// <summary>A smith here who would put a lock on the chest they stand at: out of a tool's worth of their own iron, for that and their time.</summary>
     public (int Who, long Price)? LockOffer(Settler who, Point at) => ChestOf(who, at) is { Locked: false } ? LockFrom(who, at) : null;

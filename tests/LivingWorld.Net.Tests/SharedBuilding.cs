@@ -76,6 +76,23 @@ public class SharedBuilding
         a.TakeDown(a.Who, x + 1, z + 1, 0, "chest_ironbound"); Assert.True(Until(host, both, () => !b.Things.Any(t => t.Own == Own.Chest))); Assert.True(Pieces(b, 2));
     }
 
+    /// <summary>A chest is a friend's to use only while its keeper shares it and lets them build there. The keeper hears what goes out of it.</summary>
+    [Fact]
+    public void AChestIsSharedWithThoseWhoBuildThereAndWithNobodyElse()
+    {
+        var (host, a, b, both, ann, bob, x, z) = Site(); using var h = host; using var p = a; using var q = b; var r = host.Realm; bool Can(Visit v, string id) => v.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id.StartsWith(id) && k.Can)) == true;
+        a.PutUp(a.Who, "floor_plank", x + 1, z + 1, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 1))); ann.Take(Ware.Tool, 1); ann.Take(Ware.Bread, 5); Place(host, a, new(x + 1, -(z + 1))); a.PutUp(a.Who, "chest_ironbound", x + 1, z + 1, 0, 0); Assert.True(Until(host, both, () => r.Chests.Count == 1)); var chest = r.Chests[0]; r.PutIn(ann, chest.At, Ware.Bread, 5); r.MoveCoins(ann, chest.At, 40); typeof(Chest).GetProperty("Locked")!.SetValue(chest, true); long all = r.CountCoins(), his = bob.Coins;
+        // With nobody let in there is nobody to share it with. Shared, it is still shut to whoever may not build there.
+        a.Do("use"); Assert.True(Until(host, both, () => Can(a, "chestcoins:-1"))); Assert.False(Can(a, "chestshare")); r.Share(ann, chest.At, true); Place(host, b, new(x + 1, -(z + 2.5))); Assert.True(Until(host, both, () => b.Stands.Prompt.Contains("not yours")));
+        b.Do("chestcoins:-1"); Until(host, both, () => false, 0.5); Assert.Equal(40, chest.Coins); r.Share(ann, chest.At, false);
+        // Let in to build, but not to the chest, until its keeper says so.
+        var yards = (Yards)typeof(Host).GetField("_yards", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; yards.Of(a.Who).Helpers.Add(b.Who); Assert.True(Until(host, both, () => Can(a, "chestshare:1"))); Assert.Contains("not yours", b.Stands.Prompt); a.Do("chestshare:1");
+        Assert.True(Until(host, both, () => b.Stands.Prompt.Contains("friend's chest"))); b.Do("use"); Assert.True(Until(host, both, () => b.Page?.Title == "A friend's chest" && Can(b, "chestcoins:-1"))); Assert.False(Can(b, "chestshare")); Assert.False(Can(b, "chestbreak")); Assert.False(Can(b, "chestrob"));
+        b.Do("chestcoins:-1"); b.Do("chestout:" + (int)Ware.Bread); Assert.True(Until(host, both, () => bob.Coins == his + 40 && bob.Has(Ware.Bread) == 5)); Assert.True(Until(host, both, () => a.Page!.Lines.Any(l => l.Text.Contains("A friend took 40 coins") && l.Text.Contains("5 bread")))); Assert.True(chest.Locked); Assert.Empty(r.Wrongs); Assert.Equal(all, r.CountCoins());
+        // They put some back, and no more is to be had once it is the keeper's alone.
+        b.Do("chestin:" + (int)Ware.Bread); Assert.True(Until(host, both, () => chest.Has(Ware.Bread) == 5)); a.Do("chestshare:0"); Assert.True(Until(host, both, () => !chest.Shared)); b.Do("chestout:" + (int)Ware.Bread); Until(host, both, () => false, 0.5); Assert.Equal(5, chest.Has(Ware.Bread)); Assert.True(Until(host, both, () => b.Page?.Title != "A friend's chest"));
+    }
+
     /// <summary>A bed from the page and a hearth from the build menu, seen by both. Night finds its keeper in it, and nobody else may take it apart.</summary>
     [Fact]
     public void ABedAndAHearthOfOnesOwnAreSleptBy()
