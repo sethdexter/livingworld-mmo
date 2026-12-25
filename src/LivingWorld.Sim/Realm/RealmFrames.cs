@@ -588,6 +588,7 @@ public sealed class RealmFrames
         facts.Add($"Family of {f.Members.Count} with {f.Coins:N0} coins"); if (f.Thirst > 0.1) facts.Add("They go short of water"); else if (f.WaterFrom != Spring.None && f.WaterFar > 150) facts.Add($"They carry water {f.WaterFar:N0} m from the {(f.WaterFrom == Spring.Well ? "well" : f.WaterFrom == Spring.Brook ? "brook" : "river")}");
         if (f.Hunger > 0.15) facts.Add("They go hungry"); else if (f.Fields.Count > 0) facts.Add($"They work {f.Fields.Count} strip{(f.Fields.Count == 1 ? "" : "s")} in the fields");
         facts.Add(Realm.Roofed(f) ? "Has a roof of their own" : r.InATent(f) ? "Sleeps in a tent" : "Lodges with another family");
+        if (r.WithoutABed(f).Contains(id)) { int beds = f.Home!.Beds; facts.Add($"Sleeps on the floor: {f.Members.Count} of them and {(beds == 1 ? "one bed" : $"{beds} beds")}"); }
         if (p.Spouse >= 0 && r.Souls[p.Spouse].Alive) facts.Add($"Married to {r.Souls[p.Spouse].Name}");
         return (p.Name, line, facts.ToArray());
     }

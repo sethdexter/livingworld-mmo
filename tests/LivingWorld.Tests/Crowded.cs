@@ -44,4 +44,49 @@ public class Crowded
         }
         Assert.True(picked > 0, "no crowded household without coin or food in three lands"); Assert.True(grew > 0, $"none of {picked} crowded households added to its house");
     }
+
+    /// <summary>
+    /// A night in a bed mends. Where there are more of them than two to a bed, those left over sleep on the floor and are never quite rested:
+    /// fed and well they come to nine tenths of their strength and stay there, while those with a bed come to all of it. The sick and the weak
+    /// have a bed first, then the head of the house and whom they are married to, then the children from the youngest up.
+    /// </summary>
+    [Fact]
+    public void WhoeverHasNoBedIsNeverQuiteRested()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(6 * World.DaysPerYear);
+        int onFloor = 0, inBed = 0, atNineTenths = 0, sickInBed = 0; var frames = new RealmFrames(r);
+        for (int d = 0; d < 60; d++)
+        {
+            var morning = new List<(Family F, int[] Members, Design Design, double Hunger, Dictionary<int, double> Health, HashSet<int> Floor)>();
+            foreach (var f in r.Families)
+            {
+                var floor = r.WithoutABed(f);
+                if (f.Gone || !Realm.Roofed(f) || f.Members.Count <= f.Home!.Beds * 2) { Assert.Empty(floor); continue; }
+                // As many on the floor as there are too many, all of the household, and nobody twice.
+                int beds = f.Home.Beds * 2; Assert.Equal(f.Members.Count - beds, floor.Count); Assert.Equal(floor.Count, floor.Distinct().Count()); Assert.All(floor, i => Assert.Contains(i, f.Members));
+                var ailing = f.Members.Where(i => r.Souls[i].Sick || r.Souls[i].Health < 0.6).ToList(); var head = r.Head(f)!;
+                // The sick and the weak have a bed while there are beds enough for them; then the head of the house and their spouse; and nobody older lies in a bed while a younger child lies on the floor.
+                if (ailing.Count <= beds) { Assert.All(ailing, i => Assert.DoesNotContain(i, floor)); sickInBed += ailing.Count; if (ailing.Count + 2 <= beds) { Assert.DoesNotContain(head.Id, floor); if (head.Spouse >= 0) Assert.DoesNotContain(head.Spouse, floor); } }
+                var rest = f.Members.Where(i => !ailing.Contains(i) && i != head.Id && i != head.Spouse).ToList();
+                foreach (int low in rest.Where(floor.Contains)) foreach (int high in rest.Where(i => !floor.Contains(i))) Assert.True(r.Souls[high].BornDay >= r.Souls[low].BornDay, "an older child has the bed and a younger one the floor");
+                // The screen says so of each of them, and of nobody else.
+                foreach (int i in f.Members) Assert.Equal(floor.Contains(i), frames.Describe(i).Facts.Any(x => x.StartsWith("Sleeps on the floor")));
+                if (ailing.Count == 0) morning.Add((f, f.Members.ToArray(), f.Home.Design, f.Hunger, f.Members.ToDictionary(i => i, i => r.Souls[i].Health), floor.ToHashSet()));
+            }
+            r.StepDay();
+            foreach (var (f, members, design, hunger, health, floor) in morning)
+            {
+                // Only households the day left as they were, house and beds too, with enough to eat: then nothing but the night's rest moved anybody's health.
+                if (f.Gone || !f.Members.SequenceEqual(members) || f.Home?.Design != design || r.WithoutABed(f).Count != floor.Count || Math.Abs(f.Hunger - 0.88 * hunger) > 1e-6) continue;
+                foreach (int i in members)
+                {
+                    var p = r.Souls[i]; double was = health[i]; if (!p.Alive) continue;
+                    if (floor.Contains(i)) { onFloor++; Assert.Equal(was < Realm.RestedWithoutABed ? Math.Min(was + 0.02, Realm.RestedWithoutABed) : Math.Max(was - 0.01, Realm.RestedWithoutABed), p.Health, 9); if (Math.Abs(p.Health - Realm.RestedWithoutABed) < 1e-9) atNineTenths++; }
+                    else { inBed++; Assert.Equal(Math.Min(1, was + 0.02), p.Health, 9); }
+                }
+            }
+        }
+        Assert.True(onFloor > 200, $"only {onFloor} nights on the floor were looked at"); Assert.True(inBed > 200, $"only {inBed} nights in a bed"); Assert.True(atNineTenths > onFloor / 2, $"{atNineTenths} of {onFloor} nights on the floor ended at nine tenths");
+        Assert.Equal(0.9, Realm.RestedWithoutABed);
+    }
 }

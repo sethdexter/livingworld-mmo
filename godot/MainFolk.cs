@@ -960,7 +960,7 @@ public partial class RealmMain
             for (int d = 0; d < 720 && who == null; d++)
             {
                 // Whoever would add to their house, on the eve of the day their household thinks about it (once in sixty days).
-                var next = _realm.Families.Where(f => !f.Gone && Realm.Roofed(f) && f.Home!.Complete && f.Members.Count > f.Home.Design.Beds * 2 && (_realm.Day + f.Id * 7) % 60 is 0 or 59 && Larger(f) != null).OrderBy(f => f.Coins).FirstOrDefault(f => !(f.Coins > 10 * _realm.Places[f.Place].Market.DaysPay) && Larder(f) > 12 * Eats(f));
+                var next = _realm.Families.Where(f => !f.Gone && Realm.Roofed(f) && f.Home!.Complete && f.Members.Count > f.Home.Design.Beds * 2 && (_realm.Day + f.Id * 7) % 60 is 0 or 59 && Larger(f) != null && _realm.WithoutABed(f).Any(i => _realm.Souls[i].Years(_realm.Day) >= 12)).OrderBy(f => f.Coins).FirstOrDefault(f => !(f.Coins > 10 * _realm.Places[f.Place].Market.DaysPay) && Larder(f) > 12 * Eats(f));
                 if (next == null) { Days(1); continue; }
                 var h = next.Home!; var d0 = h.Design; int n0 = next.Members.Count; long c0 = next.Coins; double l0 = Larder(next) / Eats(next), p0 = _realm.Places[next.Place].Market.DaysPay;
                 Stand(h.Pitch.Place.At); await Frames(20); await Snap("01a-more-of-them-than-beds");
@@ -970,8 +970,14 @@ public partial class RealmMain
             Check(who != null, who != null ? $"the {_realm.NameOf(who)} family at {_realm.Places[who.Place].Name}, {people} of them in a house with {(was.Beds == 1 ? "one bed" : $"{was.Beds} beds")}, {coins} coins in the purse (ten days' pay is {10 * pay:0}) and {food:0} days of food in the larder, drew their house again: {was.Wide} bays and {was.Storeys} {(was.Storeys == 1 ? "floor" : "floors")}{(was.Behind != Behind.Nothing ? " with a " + was.Behind.ToString().ToLower() + " behind" : "")} to {house!.Design.Wide} bays and {house.Design.Storeys} floors{(house.Design.Behind != Behind.Nothing ? " with a " + house.Design.Behind.ToString().ToLower() + " behind" : "")}, for {house.Design.Beds} beds" : "no crowded household without coin added to its house in two years");
             if (who == null || house == null) { _rig.Zoom(1 / 1.7f); return; }
             Check(house.Design.Beds > was.Beds && !house.Complete && Realm.Roofed(who), $"they go on living in it while it is added to, and {house.PlanksWanted(1000)} planks are still wanted");
+            // One of those who sleep on the floor meanwhile, when they are about out of doors: what is known of them says so.
+            int lies = -1; for (int hr = 0; hr < 72 && lies < 0; hr++) { if (_frame.Hour is >= 8 and <= 17) foreach (int i in _realm.WithoutABed(who)) if (_frames.Where(i, Part, _frame) is { Indoors: false }) { lies = i; break; } if (lies < 0) Hour(); }
+            if (lies >= 0) { _rig.Zoom(1 / 1.7f); To(_frames.Where(lies, Part, _frame)!.Value.At); await Frames(3); Open("person:" + lies); await Frames(5); await Snap("01p-sleeps-on-the-floor"); ClosePage(); _rig.Zoom(1.7f); }
+            Check(lies >= 0, lies >= 0 ? $"{_realm.Souls[lies].Name} is one of {_realm.WithoutABed(who).Count} who sleep on the floor until it is done, at {_realm.Souls[lies].Health:0.00} of their strength: {(_frames.Describe(lies).Facts.FirstOrDefault(x => x.StartsWith("Sleeps on the floor")) ?? "the page does not say so")}" : $"none of the {_realm.WithoutABed(who).Count} who sleep on the floor was about out of doors in three days");
+            do Hour(); while (_frame.Hour != 11);
             int took = 0, shot = 0; for (; took < 400 && !house.Complete && !who.Gone && who.Home == house; took++) { Days(1); if (shot == 0 && took >= 4 && house.StandingShare < 1) { shot = 1; Stand(house.Pitch.Place.At); await Frames(20); await Snap("01b-while-they-add-to-it"); } }
             Check(house.Complete && who.Home == house, $"{took} days on it is done: {who.Members.Count} of them and {house.Design.Beds} beds"); Stand(house.Pitch.Place.At); await Frames(20); await Snap("01c-the-house-as-it-stands-now");
+            Check(_realm.WithoutABed(who).Count == Math.Max(0, who.Members.Count - house.Beds * 2), $"and {(_realm.WithoutABed(who).Count == 0 ? "nobody of them sleeps on the floor any more" : $"{_realm.WithoutABed(who).Count} of them still sleep on the floor")}");
             Check(_houses != null, $"in the land {_realm.Families.Count(f => !f.Gone && Realm.Roofed(f) && f.Members.Count > f.Home!.Design.Beds * 2)} of {_realm.Families.Count(f => !f.Gone && Realm.Roofed(f))} households under a roof have more people than beds");
             _rig.Zoom(1 / 1.7f);
         }

@@ -107,7 +107,8 @@ public partial class RealmMain
         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); it.GetViewport().GetTexture().GetImage().SavePng($"{dir}/14-opened-again.png");
         check(it._afoot && it._me.Feet.DistanceTo(_me.Feet) < 0.5f && it._self!.Coins == _self!.Coins && it._arm == _arm && it._frame.Day == _frame.Day && it._frame.Hour == _frame.Hour, $"with the player where they were ({it._me.Feet.DistanceTo(_me.Feet):0.00} m off), {it._self!.Coins} coins, day {it._frame.Day}, {it._frame.Hour}:00");
         // The one on screen has a player standing about in it, whom people see and trolls come for. So it is a third, that nobody has looked at, that has to go on as this one does.
-        var third = Keeping.Read(all); for (int i = 0; i < 30; i++) { Take(_frames.Next()); third.Shown = third.Land.Next(); it.Take(it._frames.Next()); }
+        // Written down afresh: since the first writing frames have gone by, in which the game told this land once more where the player stands, and far out on the map that place wobbles by its last digit.
+        var third = Keeping.Read(Keeping.Write(Now())); for (int i = 0; i < 30; i++) { Take(_frames.Next()); third.Shown = third.Land.Next(); it.Take(it._frames.Next()); }
         check(Keeping.Write(new Kept { Land = third.Land, Shown = third.Shown }).AsSpan().SequenceEqual(Keeping.Write(new Kept { Land = _frames, Shown = _frame })), $"and 30 hours on, everything about all {_frame.Count} people is as it would have been"); GD.Print($"folk --   {it._realm.People} people in the one on screen, {_realm.People} in this");
         it.QueueFree(); Visible = true; _hud.Visible = true; _rig.Cam.MakeCurrent(); await frames(2);
     }

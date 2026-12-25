@@ -123,9 +123,10 @@ public class Homes
             // One floor more, or one bay more, sleeps nobody more while the bench takes the room: only both together do.
             low++; var larger = Architect.Larger(d, new Needs(n * 31, 5, Job.Smith, 60_000), Ample);
             Assert.True(larger != null, $"{d} cannot grow"); Assert.True(larger!.Value.Beds > d.Beds); Assert.Equal(2, larger.Value.Storeys); Assert.True(larger.Value.Wide == 3 || larger.Value.Behind != Behind.Nothing);
-            var h = new House { Stage = House.Finished, Design = d }; h.Redraw(larger.Value);
-            for (int i = 0; i < 2000 && !h.Complete; i++) { h.Planks += h.PlanksWanted(1); h.Build(1, true); Assert.Equal(House.Finished, h.Stage); }
-            Assert.True(h.Complete); Assert.Equal(Architect.Draw(larger.Value, out _).Order(Order).ToArray(), h.Standing().Order(Order).ToArray());
+            var h = new House { Stage = House.Finished, Design = d }; Assert.Equal(d.Beds, h.Beds); h.Redraw(larger.Value);
+            // While it is added to they sleep in the beds it had: the new ones are there with the last piece.
+            for (int i = 0; i < 2000 && !h.Complete; i++) { Assert.Equal(d.Beds, h.Beds); h.Planks += h.PlanksWanted(1); h.Build(1, true); Assert.Equal(House.Finished, h.Stage); }
+            Assert.True(h.Complete); Assert.Equal(larger.Value.Beds, h.Beds); Assert.Equal(Architect.Draw(larger.Value, out _).Order(Order).ToArray(), h.Standing().Order(Order).ToArray());
             // On ground with room for neither a bay nor anything behind, there is nothing to be done, as before.
             Assert.Null(Architect.Larger(d, new Needs(n * 31, 5, Job.Smith, 60_000), new Pitch(default, d.Left, 2, 2)));
         }

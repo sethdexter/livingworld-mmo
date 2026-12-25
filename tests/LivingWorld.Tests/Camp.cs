@@ -38,7 +38,9 @@ public class Camp
         Assert.All(others, i => Assert.True(r.Mettle(i, 500) <= r.Mettle(i, r.Menace(who)) + 1e-9)); int few = others.Count(i => r.StandsFor(i, r.Menace(who))), host = others.Count(i => r.StandsFor(i, 500)); Assert.True(few > host, $"{few} stand against one, {host} against a host");
         Assert.InRange(host, 0, others.Count - 1); Assert.True(others.Select(i => r.Mettle(i, 500)).Distinct().Count() > 1);
         // Somebody who has killed their own is run from sooner, and so is a place that has hurt them.
-        c.Fears[who] = 1; Assert.All(others, i => Assert.True(r.Mettle(i, 2, -1, who) < r.Mettle(i, 2) - 0.2)); Assert.True(others.Count(i => r.StandsFor(i, r.Menace(who), -1, who)) < few || few == 0);
+        c.Fears[who] = 1; Assert.All(others, i => Assert.True(r.Mettle(i, 2, -1, who) < r.Mettle(i, 2) - 0.2)); Assert.True(others.Count(i => r.StandsFor(i, r.Menace(who), -1, who)) <= few);
+        // How near each of them is to running is their own nature: at some strength of what comes, the fear tips one who would have stood.
+        Assert.Contains(Enumerable.Range(0, 60).Select(k => 0.5 * Math.Pow(1.15, k)), m => others.Count(i => r.StandsFor(i, m, -1, who)) < others.Count(i => r.StandsFor(i, m)));
     }
 
     [Fact]

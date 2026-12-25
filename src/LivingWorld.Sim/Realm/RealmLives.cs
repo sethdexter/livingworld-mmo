@@ -20,14 +20,29 @@ public sealed partial class Realm
         f.Cold += 0.15 * ((1 - s / burns) - f.Cold);
         f.Income += 0.03 * (f.Took - f.Income);
         double hard = 0.0009 + 0.004 * f.Hunger + 0.006 * f.Thirst + (Season == 3 ? 0.003 * f.Cold + (InATent(f) ? 0.002 : 0.0015 * Leaks(f)) + 0.001 * Math.Min(1, f.Due[(int)Ware.Clothes] / 3) : 0) + 0.0000012 * Places[f.Place].People;
+        var floor = WithoutABed(f);
         foreach (int id in f.Members.ToArray())
         {
             var p = Souls[id];
-            p.Health = Math.Clamp(p.Health + (went > 0.35 ? -0.035 * went : 0.02) - (p.Sick ? 0.03 : 0), 0, 1);
+            // A night in a bed mends. Whoever has none is never quite rested: fed, they come to nine tenths of their strength and no further.
+            double mends = !floor.Contains(id) ? 0.02 : p.Health < RestedWithoutABed ? Math.Min(0.02, RestedWithoutABed - p.Health) : Math.Max(-0.01, RestedWithoutABed - p.Health);
+            p.Health = Math.Clamp(p.Health + (went > 0.35 ? -0.035 * went : mends) - (p.Sick ? 0.03 : 0), 0, 1);
             if (p.Sick) { if (_rng.Chance(0.11)) p.Sick = false; else if (p.Health < 0.3 && _rng.Chance(0.05)) { Die(p, f.Hunger > 0.3 ? "of hunger" : "of a fever"); continue; } }
             else if (_rng.Chance(hard)) p.Sick = true;
             if (p.Health <= 0 && _rng.Chance(0.2)) { Starved++; Die(p, "of hunger"); }
         }
+    }
+    /// <summary>How far somebody who sleeps without a bed is ever rested: fed and well, their health mends to this and no further.</summary>
+    public const double RestedWithoutABed = 0.9;
+    /// <summary>
+    /// Those of a household under its own roof who have no bed, where there are more of them than two to a bed. The sick and the weak have
+    /// theirs first, then the head of the house and whom they are married to, then the children from the youngest up.
+    /// </summary>
+    public IReadOnlyList<int> WithoutABed(Family f)
+    {
+        if (f.Gone || !Roofed(f) || f.Members.Count <= f.Home!.Beds * 2) return Array.Empty<int>();
+        var head = Head(f);
+        return f.Members.OrderBy(i => Souls[i] is var p && (p.Sick || p.Health < 0.6) ? 0 : head != null && (i == head.Id || i == head.Spouse) ? 1 : 2).ThenByDescending(i => Souls[i].BornDay).ThenBy(i => i).Skip(f.Home.Beds * 2).ToList();
     }
     static readonly int[] EatOrder = { (int)Ware.Bread, (int)Ware.Fish, (int)Ware.Greens, (int)Ware.Meat, (int)Ware.Cheese, (int)Ware.Grain, (int)Ware.Flour };
 

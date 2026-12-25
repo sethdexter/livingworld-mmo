@@ -56,6 +56,9 @@ public sealed class House
     public Design Design { get => _design; set { _design = value; _timber = -1; _plan = null; _up = null; _old = null; Version++; } }
     /// <summary>True when nothing is left to do, furniture and all.</summary>
     public bool Complete => _up == null && _old == null;
+    int _bedsWere = -1;             // the beds it had when it was last drawn again
+    /// <summary>The beds there are to sleep in tonight. While a house that stood is being added to, those it had before: the new ones come with the last piece.</summary>
+    public int Beds => Complete || _bedsWere < 0 ? _design.Beds : Math.Min(_bedsWere, _design.Beds);
 
     int _timber = -1;
     /// <summary>All the planks that go into it as it is drawn.</summary>
@@ -78,8 +81,8 @@ public sealed class House
     /// <summary>Changes the drawing of a house that stands. What both drawings share stays up; the rest comes down first.</summary>
     public void Redraw(Design d)
     {
-        var standing = Standing();
-        Design = d; _up = new bool[Plan.Length]; _old = new();
+        var standing = Standing(); int beds = Beds;
+        Design = d; _bedsWere = beds; _up = new bool[Plan.Length]; _old = new();
         var at = new Dictionary<(string, float, float, float, int), int>();
         for (int i = 0; i < _plan!.Length; i++) at[Key(_plan[i])] = i;
         foreach (var p in standing) if (at.TryGetValue(Key(p), out int i)) _up[i] = true; else _old.Add(p);
