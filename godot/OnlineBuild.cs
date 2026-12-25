@@ -106,6 +106,16 @@ public partial class OnlineMain
         (Lot Lot, Laid Piece) Now() { foreach (var b in _visit.Built.Values) if (b.Lot.X == d.Lot.X && b.Lot.Z == d.Lot.Z) foreach (var p in b.Lot.Pieces) if (p == d.Piece) return (b.Lot, p); return d; }
     }
 
+    /// <summary>For trying it without hands, with somebody at the server who keeps a bar near by: in at the door, and an evening at it.</summary>
+    async Task Evening(Func<double, Task> wait, Func<string, Task> snap)
+    {
+        async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.1); }
+        async Task Go(Vector3 to, double seconds) { _me.Goal = to; await Till(() => _me.Feet.DistanceTo(to) < 0.4f, seconds); _me.Goal = null; await wait(0.3); }
+        await Till(() => _visit.Things.Any(t => t.Own == Own.Bar && t.Built >= 1), 60); var bar = _visit.Things.FirstOrDefault(t => t.Own == Own.Bar); var way = _visit.Built.Values.SelectMany(b => b.Lot.Pieces.Where(p => p.Piece.Contains("_door")).Select(p => new Vector3(b.Lot.X + p.X, 0, b.Lot.Z + p.Z))).FirstOrDefault(); if (bar.Own != Own.Bar || way == default) { GD.PrintErr("evening: no bar in sight"); return; }
+        var before = way + new Vector3(0, 0, 1.6f); foreach (var p in Round(MyPoint, new(before.X, -before.Z))) await Go(Main.V(p), 3); await Go(before, 8); await Go(way - new Vector3(0, 0, 1.2f), 4); await Go(new Vector3(bar.X, 0, -bar.Y + 1.2f), 4); await Till(() => _visit.Stands.Prompt.Contains("the bar"), 4); await snap("1-at-the-bar");
+        _visit.Do("use"); await Till(() => _visit.Page?.Title == "A bar", 4); await wait(0.3); await snap("2-the-price"); if (_visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Can && k.Id.StartsWith("cheer:")) is { Id: { } id }) _visit.Do(id); await wait(1); await snap("3-an-evening"); GD.PrintErr($"evening: prompt '{_visit.Stands.Prompt}', told '{string.Join(" / ", _told)}'");
+    }
+
     /// <summary>For trying it without hands, with somebody at the server who sees to it that there is something to put by, and that the chest is then another's: three walls and a floor, a chest on it, and a hand in it.</summary>
     async Task Coffer(Func<double, Task> wait, Func<string, Task> snap)
     {
