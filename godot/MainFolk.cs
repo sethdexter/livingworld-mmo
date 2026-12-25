@@ -797,6 +797,13 @@ public partial class RealmMain
             me.Take(Stuff.Block, Realm.BlocksForAHearth); Stand(floor[1]); while (me.DayLeft(_realm.Day) < 0.5) Hour(); Stand(floor[1]); Open("mine"); FolkDo("folk:hearthmake"); var hearth = _realm.HearthOf(me, MyPoint); int by = _realm.LogsANight(bed); int had = me.Has(Ware.Log);
             Stand(floor[3]); _frames.Skip(24); Check(hearth != null && by == 1 && had - me.Has(Ware.Log) == 1 && hearth.LitOn >= _realm.Day - 1, $"a hearth of {Realm.BlocksForAHearth} blocks in the room: {by} log a night. {me.NightWord}");
             Hour(); Stand(floor[3]); await Frames(5); Open("mine"); await Snap("00x-bed-and-hearth"); ClosePage(); Stand(floor[1]); await Frames(5); Open("mine"); await Snap("00y-the-hearth"); ClosePage();
+            // The roof. Read off the hut's pieces and told to the land, the room is shut above as well; said to be gone, the same walls spare less and the cold bites deeper.
+            var roofs = Realm.RoofsIn(_built.Lots.All); _realm.SetBuilt(me, cells, walls, null, roofs); double under = _realm.Walled(me, bed.At); int underLogs = _realm.LogsANight(bed); double? over = _realm.RoofOver(me, bed.At);
+            Stand(floor[3]); await Frames(5); Open("mine"); await Snap("01o-under-a-roof"); ClosePage();
+            _realm.SetBuilt(me, cells, walls, null, Array.Empty<Point>()); double bare = _realm.Walled(me, bed.At); int bareLogs = _realm.LogsANight(bed);
+            Check(roofs.Length >= 4 && over > 0.99 && under > walled && bare < walled && bareLogs > underLogs, $"{roofs.Length} squares of the hut have a roof or a floor over them. Under it the room is {under:P0} shut and a winter night takes {underLogs} log(s) on the hearth; with no roof the same walls make {bare:P0} and {bareLogs} logs");
+            int kept = me.Has(Ware.Log); me.Spend(Ware.Log, kept); me.Restore(90); Stand(floor[3]); _frames.Skip(24); int sky = 90 - me.Health; Check(_realm.Season != 3 || me.Slept == Night.Cold && sky > cold, $"winter, no logs, no roof: the cold takes {sky}, against {cold} under the roof. {me.NightWord}");
+            Hour(); Stand(floor[3]); await Frames(5); Open("mine"); await Snap("01p-open-to-the-sky"); ClosePage(); _realm.SetBuilt(me, cells, walls, null, roofs); me.Take(Ware.Log, kept);
             // A night away from home in the same winter: a fire in the open takes them all.
             int logs = me.Has(Ware.Log); me.Take(Ware.Log, 3 - Math.Min(3, logs)); logs = me.Has(Ware.Log); Stand(new Point(spot.X + 300, spot.Y)); _frames.Skip(24); Check(me.Slept == Night.Fire && logs - me.Has(Ware.Log) == Realm.FireLogs, $"a winter night 300 m from home burns {logs - me.Has(Ware.Log)} logs in the open");
         }

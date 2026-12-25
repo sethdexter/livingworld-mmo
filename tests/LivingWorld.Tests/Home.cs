@@ -93,4 +93,37 @@ public class Home
         // Two nights away: nobody minds it.
         var away = new Point(patch[4].X + 500, patch[4].Y); Night(r, who, away); Night(r, who, away); Assert.NotEqual(LivingWorld.Sim.Night.Home, who.Slept); Assert.False(r.KeeperAbout(chest!));
     }
+
+    [Fact]
+    public void ARoofIsOneMoreSideOfARoomAndWallsWithoutOneAreAYard()
+    {
+        var (r, who, patch) = AtHome(1, 3); var walls = Hut(patch); var bed = r.MakeBed(who, patch[4]); Assert.NotNull(bed); who.Take(Stuff.Block, Realm.BlocksForAHearth); who.Take(Ware.Plank, Realm.PlanksForAHearth + Realm.PlanksForAChest); Assert.NotNull(r.MakeHearth(who, patch[5]));
+        // Nobody has said what is roofed: the room counts by its walls alone, as it always did. The square in the doorway is as good as outside, so the room is eight squares, eleven sides wall and three open.
+        r.SetBuilt(who, patch, walls); Assert.Null(r.RoofOver(who, bed!.At)); Assert.Equal(11 / 14.0, r.Walled(who, bed.At), 9); Assert.Equal(1, r.LogsANight(bed));
+        // Said, and nothing over it: the sky over each of the eight squares is an open side too. The same walls spare a log less.
+        r.SetBuilt(who, patch, walls, null, Array.Empty<Point>()); Assert.Equal(0, r.RoofOver(who, bed.At)); Assert.Equal(11 / 22.0, r.Walled(who, bed.At), 9); Assert.Equal(2, r.LogsANight(bed));
+        who.Restore(90); Night(r, who, patch[4]); Assert.Equal(LivingWorld.Sim.Night.Cold, who.Slept); int bitten = 90 - who.Health; Assert.Contains("no roof", who.NightWord);
+        // Half a roof is half the gain, and the page can say so. A whole one, and the room is shut but for its doorway.
+        r.SetBuilt(who, patch, walls, null, patch.Take(5).ToArray()); Assert.Equal(4 / 8.0, r.RoofOver(who, bed.At)!.Value, 9); Assert.Equal(15 / 22.0, r.Walled(who, bed.At), 9);
+        r.SetBuilt(who, patch, walls, null, patch); Assert.Equal(1, r.RoofOver(who, bed.At)); Assert.Equal(19 / 22.0, r.Walled(who, bed.At), 9); Assert.Equal(1, r.LogsANight(bed));
+        who.Restore(90); Night(r, who, patch[4]); Assert.Equal(LivingWorld.Sim.Night.Cold, who.Slept); Assert.InRange(90 - who.Health, 1, bitten - 1); Assert.DoesNotContain("no roof", who.NightWord);
+        // With a log by the bed the night under the roof is warm.
+        who.Take(Ware.Log, 1); who.Restore(90); Night(r, who, patch[4]); Assert.Equal(LivingWorld.Sim.Night.Home, who.Slept); Assert.Equal(0, who.Has(Ware.Log));
+        // A door in the doorway stands before whoever comes for a chest only while there is a roof: over a wall with none, nobody needs the door.
+        var doors = new[] { (patch[1], new Point(patch[1].X, patch[1].Y - 2)) }; if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); r.StepDay(); var chest = r.MakeChest(who, patch[3]); Assert.NotNull(chest);
+        r.SetBuilt(who, patch, walls, doors, patch); Assert.Single(r.DoorsBefore(who, chest!.At)); double roofed = r.Within(chest); Assert.Equal(1, roofed, 9);
+        r.SetBuilt(who, patch, walls, doors, patch.Skip(1).ToArray()); Assert.Empty(r.DoorsBefore(who, chest.At)); Assert.True(r.Within(chest) < roofed);
+        r.SetBuilt(who, patch, walls, doors); Assert.Single(r.DoorsBefore(who, chest.At)); Assert.Null(r.RoofOver(who, bed.At));
+        // Saved and read again the roof is still there.
+        r.SetBuilt(who, patch, walls, doors, patch.Take(5).ToArray()); var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })); Assert.Equal(5 / 9.0, back.Land.Realm.RoofOver(back.You, bed.At)!.Value, 9);
+    }
+
+    [Fact]
+    public void WhatIsRoofedIsReadOffThePieces()
+    {
+        // Two squares with a floor each. A slate slope over the first, a floor upstairs over the second, and a third square with only a ridge and a beam by it.
+        var lot = new Lot { X = 10, Z = -20 }; foreach (float x in new[] { 1f, 3f, 5f }) lot.Pieces.Add(new Laid("floor_plank", x, 0, 1, 0));
+        lot.Pieces.Add(new Laid("roof_slate_slope", 1, 3, 1, 0)); lot.Pieces.Add(new Laid("floor_plank", 3, 3, 1, 0)); lot.Pieces.Add(new Laid("roof_ridge", 5, 3, 0, 0)); lot.Pieces.Add(new Laid("beam_oak", 5, 3, 0, 0));
+        var over = Realm.RoofsIn(new[] { lot }); Assert.Equal(new[] { new Point(11, 19), new Point(13, 19) }, over);
+    }
 }

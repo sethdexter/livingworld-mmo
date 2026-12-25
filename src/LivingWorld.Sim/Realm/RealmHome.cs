@@ -90,13 +90,24 @@ public sealed partial class Realm
         }
         return (room, shut, open);
     }
+    /// <summary>How many squares of a room have nothing over them. None where nobody has said what is roofed.</summary>
+    static int OpenToTheSky(Stead st, HashSet<Point> room) => st.RoofSaid ? room.Count(q => !st.Covered.Contains(q)) : 0;
     /// <summary>
-    /// How far a spot on somebody's building is walled in, 0 to 1. Where the walls are known: how much of the way round its room is wall; a
-    /// doorway is open, and so is the edge of a floor with nothing on it. Where they are not: the part of the eight squares round it built on.
+    /// How much of the room a spot on somebody's building lies in has a roof or an upper floor over it, 0 to 1. Null where nobody has said
+    /// what is roofed or where the walls are, or off their squares.
+    /// </summary>
+    public double? RoofOver(Settler keeper, Point at) => SteadOf(keeper) is { Said: true, RoofSaid: true } st && Room(st, at) is { } r ? 1 - OpenToTheSky(st, r.Squares) / (double)r.Squares.Count : null;
+    /// <summary>
+    /// How far a spot on somebody's building is shut in, 0 to 1. Where the walls are known: how much of the way round its room is wall; a
+    /// doorway is open, and so is the edge of a floor with nothing on it. Where what is roofed is known too, the sky over each square of the
+    /// room is one more side, shut where something is over it: walls with no roof keep the wind off a small room and little off a big one.
+    /// Where the walls are not known: the part of the eight squares round it built on.
     /// </summary>
     public double Walled(Settler keeper, Point at)
     {
-        if (SteadOf(keeper) is not { } st) return 0; if (st.Said) return Room(st, at) is { } r && r.Shut + r.Open > 0 ? r.Shut / (double)(r.Shut + r.Open) : 0; int n = 0;
+        if (SteadOf(keeper) is not { } st) return 0;
+        if (st.Said) { if (Room(st, at) is not { } r || r.Shut + r.Open == 0) return 0; if (!st.RoofSaid) return r.Shut / (double)(r.Shut + r.Open); int sky = OpenToTheSky(st, r.Squares); return (r.Shut + r.Squares.Count - sky) / (double)(r.Shut + r.Open + r.Squares.Count); }
+        int n = 0;
         for (int dx = -2; dx <= 2; dx += 2) for (int dy = -2; dy <= 2; dy += 2) { if (dx == 0 && dy == 0) continue; double x = at.X + dx, y = at.Y + dy; foreach (var p in st.Cells) if (Math.Abs(p.X - x) <= 1 && Math.Abs(p.Y - y) <= 1) { n++; break; } }
         return n / 8.0;
     }
@@ -133,6 +144,7 @@ public sealed partial class Realm
             who.NightWord = $"You slept in your own bed. {(need == 1 ? "One log" : $"{need} logs")} {(hearth != null ? "on the hearth" : "on the fire")} kept the frost out."; return;
         }
         int bites = (int)Math.Round(ColdBites * (1 - WallsKeepOff * walled)); who.Slept = Night.Cold; who.Weaken(bites, ColdLeaves);
+        if (RoofOver(who, bed.At) is < 1) { who.NightWord = $"There is no roof over your bed, and the cold came down on it. {(need == 1 ? "One log" : $"{need} logs")} would have kept the frost off; a roof would spare some."; return; }
         who.NightWord = walled >= 0.6 ? $"The walls kept the wind off your bed, but with no fire the cold got in. {(need == 1 ? "One log" : $"{need} logs")} would have kept it out." : $"Your bed was nearly as cold as the open ground. {need} logs would have kept the frost off; walls round it would spare some.";
     }
 }

@@ -48,6 +48,21 @@ public sealed partial class Realm
         static Point Middle(int x, int y) => new(x * Lots.Cell + Lots.Cell / 2, y * Lots.Cell + Lots.Cell / 2);
     }
 
+    /// <summary>
+    /// The squares of what has been built by hand that have something over them, as <see cref="SetBuilt"/> wants them: a roof piece at any
+    /// height, or a floor upstairs. The middles of the squares on the map (y north).
+    /// </summary>
+    public static Point[] RoofsIn(IEnumerable<Lot> lots)
+    {
+        var over = new HashSet<(int X, int Y)>();
+        foreach (var lot in lots) foreach (var p in lot.Pieces)
+        {
+            if (Lots.PartOf(p.Piece) is not { } part || part.Fit == LivingWorld.Sim.Fit.Edge || !(part.Role == Role.Roof || part.Role == Role.Floor && Lots.FloorOf(p) > 0)) continue;
+            over.Add(((int)MathF.Floor((lot.X + p.X) / Lots.Cell), (int)MathF.Floor(-(lot.Z + p.Z) / Lots.Cell)));
+        }
+        return over.OrderBy(s => s).Select(s => new Point(s.X * Lots.Cell + Lots.Cell / 2, s.Y * Lots.Cell + Lots.Cell / 2)).ToArray();
+    }
+
     /// <summary>Takes the doors as the builder now says they stand. A door that is still there keeps its lock and its damage; one that is gone takes them with it. True if anything changed.</summary>
     bool SetDoors(Stead st, List<(Point A, Point B)>? doors)
     {
@@ -62,7 +77,7 @@ public sealed partial class Realm
     /// <summary>The doors a thief has to get through to a spot on somebody's building: those in the walls of its room, if the room is shut all round. Empty where it stands open anyway.</summary>
     public IReadOnlyList<Door> DoorsBefore(Settler keeper, Point at)
     {
-        if (SteadOf(keeper) is not { Said: true } st || st.Doors.Count == 0 || Room(st, at) is not { Open: 0 } room) return Array.Empty<Door>();
+        if (SteadOf(keeper) is not { Said: true } st || st.Doors.Count == 0 || Room(st, at) is not { Open: 0 } room || OpenToTheSky(st, room.Squares) > 0) return Array.Empty<Door>();     // over a wall with no roof behind it, nobody needs the door
         return st.Doors.Where(d => !d.Broken && room.Squares.Contains(d.A) != room.Squares.Contains(d.B)).ToList();
     }
     /// <summary>True if every way in to that spot is through a locked door.</summary>

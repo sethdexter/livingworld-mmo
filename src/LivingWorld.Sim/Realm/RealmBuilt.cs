@@ -9,6 +9,11 @@ public sealed partial class Stead
     /// them. Doorways and gaps are not in it. While nobody has said, every square built on is taken to be in the way like a wall.
     /// </summary>
     public readonly List<(Point A, Point B)> Shut = new(); public bool Said { get; internal set; }
+    /// <summary>
+    /// The squares with something over them, a roof or a floor upstairs, if whoever built has said. While nobody has said, the land does not
+    /// ask: a room counts by its walls alone, as before.
+    /// </summary>
+    public readonly List<Point> Covered = new(); public bool RoofSaid { get; internal set; }
     /// <summary>The walls that still stand: not those of squares others have pulled down.</summary>
     internal List<(Point A, Point B)> Walls() { var mine = Squares(); var down = new HashSet<Point>(Down.Select(Square)); return Shut.Concat(Doors.Where(d => !d.Broken).Select(d => (d.A, d.B))).Where(e => (mine.Contains(e.A) || mine.Contains(e.B)) && !down.Contains(e.A) && !down.Contains(e.B)).ToList(); }
     /// <summary>The middle of the two-metre square a spot lies in.</summary>
@@ -34,10 +39,14 @@ public sealed partial class Realm
     /// All that somebody has standing on the ground, the whole list each time. With it, if the caller knows, where the walls are: pairs of
     /// squares side by side with a wall between them at ground level, doorways and gaps left out. Then people walk over what is only a floor
     /// and through a doorway, and go round walls. Left out, every square is taken to be in the way, as before; an empty list is floors only.
+    /// And, if the caller knows, the squares with a roof or an upper floor over them (<see cref="RoofsIn"/>): then a room is only as shut
+    /// as its walls and what is over it together. Left out, nothing is asked about roofs.
     /// </summary>
-    public void SetBuilt(Settler who, Point[] cells, (Point A, Point B)[]? shut = null, (Point A, Point B)[]? doors = null)
+    public void SetBuilt(Settler who, Point[] cells, (Point A, Point B)[]? shut = null, (Point A, Point B)[]? doors = null, Point[]? roofed = null)
     {
         var st = _steads.Find(x => x.Keeper == who); if (st == null) { if (cells.Length == 0) return; _steads.Add(st = new Stead { Keeper = who }); }
+        var over = roofed?.Select(Stead.Square).Distinct().OrderBy(p => p.X).ThenBy(p => p.Y).ToList();
+        if (st.RoofSaid != (over != null) || over != null && !st.Covered.SequenceEqual(over)) { st.RoofSaid = over != null; st.Covered.Clear(); if (over != null) st.Covered.AddRange(over); who.Touch(); }
         // Each wall as the two squares it stands between, whichever way round and however exactly the caller put it. What is not two squares side by side is no wall.
         var pairs = shut?.Select(e => (A: Stead.Square(e.A), B: Stead.Square(e.B))).Where(e => Math.Abs(e.A.X - e.B.X) + Math.Abs(e.A.Y - e.B.Y) == 2).Distinct().ToList();
         // A door is a wall with a way through it for those it opens to: it stands where the builder says one does, and only where walls are said at all.
