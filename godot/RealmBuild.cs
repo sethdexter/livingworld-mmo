@@ -101,12 +101,19 @@ public partial class RealmMain
         var part = _built.Part;
         if (part == null) return;
         if (_self == null) { _hud.Flash("There is nobody here to build yet."); return; }
-        // The chest is the land's own thing, so that there is one chest and not two: it holds what is put in it, and the land draws it.
-        if (part.Piece == ChestPiece)
+        // A chest, a bed and a hearth are the land's own things, so that there is one of each and not two: the land keeps and draws them.
+        if (OwnThing(part.Piece))
         {
             if (_built.Pointed is not { } on) return;
-            var spot = new Point(on.X, -on.Z); string? no; lock (_gate) { no = _realm.WhyNoChest(_self, spot); if (no == null && _realm.MakeChest(_self, spot) == null) no = "No chest could be made there."; }
-            _hud.Flash(no ?? "You knock a chest together. J shows what is in it.");
+            var spot = new Point(on.X, -on.Z); string? no; string made;
+            lock (_gate)
+                switch (part.Piece)
+                {
+                    case ChestPiece: no = _realm.WhyNoChest(_self, spot); if (no == null && _realm.MakeChest(_self, spot) == null) no = "No chest could be made there."; made = "You knock a chest together. J shows what is in it."; break;
+                    case BedPiece: no = _realm.WhyNoBed(_self, spot); if (no == null && _realm.MakeBed(_self, spot) == null) no = "No bed could be made there."; made = "You make a bed. Near it at night, you sleep here for nothing."; break;
+                    default: no = _realm.WhyNoHearth(_self, spot); if (no == null && _realm.MakeHearth(_self, spot) == null) no = "No hearth could be laid there."; made = "You lay a hearth. It saves logs in winter."; break;
+                }
+            _hud.Flash(no ?? made);
             return;
         }
         if (!_self.CanPutUp(part)) { _hud.Flash($"{part.Label} takes {part.Planks} planks and {part.Blocks} blocks, and you carry {_self.Has(Stuff.Plank)} and {_self.Has(Stuff.Block)}."); return; }
@@ -130,15 +137,22 @@ public partial class RealmMain
         lock (_gate) return _realm.GroundHeld(_self, new Point(at.X, -at.Z)) || _realm.GroundHeld(_self, new Point(_me.Feet.X, -_me.Feet.Z));
     }
 
-    const string ChestPiece = "chest_ironbound";
+    const string ChestPiece = "chest_ironbound", BedPiece = "bed", HearthPiece = "fireplace_stone";
+    static bool OwnThing(string piece) => piece is ChestPiece or BedPiece or HearthPiece;
 
-    /// <summary>With the chest chosen, the right button breaks up the player's chest where the hand points.</summary>
+    /// <summary>With a chest, bed or hearth chosen, the right button breaks up the player's own where the hand points.</summary>
     bool BreakChest()
     {
-        if (_self == null || _built.Part?.Piece != ChestPiece || _built.Pointed is not { } on) return false;
+        if (_self == null || _built.Part?.Piece is not { } piece || !OwnThing(piece) || _built.Pointed is not { } on) return false;
         var spot = new Point(on.X, -on.Z); bool had, broke;
-        lock (_gate) { had = _realm.ChestOf(_self, spot) != null; broke = had && _realm.BreakUp(_self, spot); }
-        if (had) _hud.Flash(broke ? "You break the chest up." : "The chest must be empty before it is broken up.");
+        lock (_gate)
+            switch (piece)
+            {
+                case ChestPiece: had = _realm.ChestOf(_self, spot) != null; broke = had && _realm.BreakUp(_self, spot); break;
+                case BedPiece: had = _realm.BedOf(_self, spot) != null; broke = had && _realm.BreakUpBed(_self, spot); break;
+                default: had = _realm.HearthOf(_self, spot) != null; broke = had && _realm.BreakUpHearth(_self, spot); break;
+            }
+        if (had) _hud.Flash(broke ? "You break it up." : piece == ChestPiece ? "The chest must be empty before it is broken up." : "It would not come apart.");
         return had;
     }
 
