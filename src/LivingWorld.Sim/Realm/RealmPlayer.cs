@@ -66,7 +66,7 @@ public sealed partial class Realm
 {
     readonly List<Settler> _settlers = new(); readonly List<Undertaking> _tasks = new(); readonly List<Booth> _booths = new(); readonly List<Wrong> _wrongs = new();
     public IReadOnlyList<Settler> Settlers => _settlers; public IReadOnlyList<Undertaking> Tasks => _tasks; public IReadOnlyList<Booth> Booths => _booths; public IReadOnlyList<Wrong> Wrongs => _wrongs;
-    long PlayersCoins => _settlers.Sum(s => s.Coins) + _tasks.Sum(t => t.Held) + _booths.Sum(b => b.Books.Coins) + _holdings.Sum(h => h.Purse) + _benches.Sum(b => b.Till) + _musters.Sum(m => m.Purse) + _spills.Sum(s => s.Coins) + _chests.Sum(c => c.Coins);
+    long PlayersCoins => _settlers.Sum(s => s.Coins) + _tasks.Sum(t => t.Held) + _booths.Sum(b => b.Books.Coins) + _holdings.Sum(h => h.Purse) + _benches.Sum(b => b.Till) + _musters.Sum(m => m.Purse) + _spills.Sum(s => s.Coins) + _chests.Sum(c => c.Coins) + _hostels.Sum(h => h.Books.Coins);
 
     /// <summary>A settler comes into the land with whatever coin they bring.</summary>
     /// <summary>Coin that reaches somebody from beyond the hills. It is counted like what newcomers bring.</summary>
@@ -221,7 +221,7 @@ public sealed partial class Realm
     public bool HireClerk(Booth b)
     {
         if (!b.Stands || b.Clerk >= 0) return false; var s = Places[b.Place];
-        var who = Able(s).Where(p => p.Calling is not Job.Guard && !Shuns(Families[p.Family], b.Keeper) && Families[p.Family].Trip?.Who != p.Id && Callings.Of(p.Calling) is not { Craft: true } && !_booths.Exists(o => o.Clerk == p.Id)).OrderBy(Asks).FirstOrDefault();
+        var who = Able(s).Where(p => p.Calling is not Job.Guard && !Shuns(Families[p.Family], b.Keeper) && Families[p.Family].Trip?.Who != p.Id && Callings.Of(p.Calling) is not { Craft: true } && !KeepsFor(p.Id)).OrderBy(Asks).FirstOrDefault();
         if (who == null) return false; b.Clerk = who.Id; b.Wage = (int)Math.Ceiling(Asks(who)); who.Doing = Doing.Work; Know(b.Keeper, who.Family); b.Keeper.Touch(); return true;
     }
     public int Shelve(Booth b, Ware w, int count) { if (!b.Stands || Callings.Service(w)) return 0; int n = Math.Min(Math.Min(count, b.Keeper.Has(w)), (int)((Booth.Holds - b.Weight) / Math.Max(0.1, Callings.Weighs[(int)w]))); if (n <= 0 || !b.Keeper.Spend(w, n)) return 0; b.Books.Stock[(int)w] += n; if (b.Books.Ask[(int)w] == 0) b.Books.Ask[(int)w] = Math.Max(1, (int)Places[b.Place].Market.Price[(int)w]); return n; }
@@ -291,7 +291,7 @@ public sealed partial class Realm
     {
         if (_settlers.Count == 0) return;
         foreach (var who in _settlers) { Sup(who); Drinks(who); Stables(who); GoesOff(who); Sleep(who); }
-        HoldingsDay(); LentBack(); WaysDay(); GroundDay(); ChestsDay();
+        HoldingsDay(); LentBack(); WaysDay(); GroundDay(); ChestsDay(); GuestsDay();
         foreach (var b in _booths)
         {
             if (!b.Stands) continue; for (int w = 0; w <= (int)Ware.Cheese; w++) b.Books.Stock[w] *= (float)Callings.Lasts[w];

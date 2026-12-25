@@ -53,6 +53,7 @@ public sealed partial class Realm
             if (f.Trip is { Stays: >= 0, Homeward: false } trip && trip.To == m.Seat) { for (int w = 0; w < Callings.Wares; w++) if (trip.Cargo[w] > 0.1) Put(f, trip.Cargo, w, trip.Cargo[w], false); m.Stalls.Add((f.Id, Biggest(trip.Cargo, m))); }
         foreach (var b in _booths)
             if (b is { Stands: true, Clerk: >= 0 } && b.Place == m.Seat) for (int w = 0; w < (int)Ware.Building; w++) if (b.Books.Stock[w] >= 1) _offers[w].Add(new Offer { F = b.Books, From = b.Books.Stock, Qty = b.Books.Stock[w], Had = b.Books.Stock[w], Ask = Math.Max(1, b.Books.Ask[w]) });
+        if (_hostels.Count > 0) GuestBeds(m);
         m.FieldsGive = fields * Croft.Yields * 0.93 / World.DaysPerYear;
         for (int w = 0; w < Callings.Wares; w++) { m.OnSale[w] = _offers[w].Sum(o => o.Qty); double least = m.Price[w]; foreach (var o in _offers[w]) if (!o.Gate && o.Qty >= 1 && o.Ask < least) least = o.Ask; _cheapest[w] = least; }
 

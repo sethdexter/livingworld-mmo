@@ -495,7 +495,7 @@ public partial class RealmMain
                 case "rob": deed = _frames.Rob(me, N(2), at, Part, _frame); break;
                 case "steal": deed = _frames.Steal(me, N(2), 5, at, Part, _frame); break;
                 case "kill": deed = _frames.Kill(me, N(2), at, Part, _frame); if (deed is { Done: true }) { _dead.Add(N(2)); next = ""; } break;
-                default: say = LandDo(w[1], N, at) ?? ShopDo(w[1], N, at) ?? MusterDo(w[1], N, at) ?? GuildDo(w[1], N) ?? StoneDo(w[1], N, at) ?? ChestDo(w[1], N, at) ?? HomeDo(w[1], at) ?? ""; break;
+                default: say = LandDo(w[1], N, at) ?? ShopDo(w[1], N, at) ?? MusterDo(w[1], N, at) ?? GuildDo(w[1], N) ?? StoneDo(w[1], N, at) ?? ChestDo(w[1], N, at) ?? HomeDo(w[1], N, at) ?? ""; break;
             }
         }, wait: true);
         if (arm is { } a) TakeUp(a);
@@ -640,6 +640,28 @@ public partial class RealmMain
             _realm.SetBuilt(_self, cells, all); double shut = chest == null ? -1 : _realm.Within(chest); _realm.SetBuilt(_self, cells, Array.Empty<(Point, Point)>()); double bare = chest == null ? -1 : _realm.Within(chest); _realm.SetBuilt(_self, cells, walls);
             Check(shut == 1 && bare == 0, $"with the doorway walled up too {shut:P0}; told it is floor only {bare:P0}");
         }
+        // Beds let to travellers from a hut of one's own: guests, the box, and somebody hired to keep the house.
+        async Task PlayGuests()
+        {
+            var place = _realm.Places.Where(p => p.Living && p.Market.Seat == p.Id).OrderByDescending(p => p.People).First(); var c = place.Centre; Point? found = null;
+            for (int i = 1; i < 900 && found == null; i++) { var p = new Point(c.X + Math.Cos(i * 0.7) * (24 + i * 0.4), c.Y + Math.Sin(i * 0.7) * (24 + i * 0.4)); var q = new Point(Math.Round(p.X / 2) * 2, Math.Round(p.Y / 2) * 2); if (!_houses.OnPlot(q, 12) && !_realm.ByWater(q) && place.Streets.Knows(q) && Enumerable.Range(0, 100).All(k => place.Streets.Knows(new Point(q.X - 9 + 2 * (k % 10), q.Y - 9 + 2 * (k / 10))) && _realm.WhyNotBuild(_self!, new Point(q.X - 9 + 2 * (k % 10), q.Y - 9 + 2 * (k / 10))) == null)) found = q; }
+            Check(found != null, "there is open ground by the market village for a hut"); if (found == null) return; var spot = found.Value; var at = Main.V(spot); To(new Point(spot.X - 1, spot.Y - 6)); await Frames(5); var me = _self!;
+            var (up, _) = Hut(at.X, at.Z); TellBuilt(); await Frames(5); var floor = new[] { new Point(spot.X - 1, spot.Y - 1), new Point(spot.X + 1, spot.Y - 1), new Point(spot.X - 1, spot.Y + 1), new Point(spot.X + 1, spot.Y + 1) }; void Stand(Point p) { _me.Teleport(Main.V(p)); _realm.Drink(me, p); }
+            // Three beds: one kept, two let at what a bed goes for there.
+            Stand(floor[3]); await Frames(5); while (me.DayLeft(_realm.Day) < 0.9 || _frame.Hour != 11) Hour(); me.Take(Ware.Plank, 3 * Realm.PlanksForABed); me.Take(Ware.Cloth, 3); if (me.Has(Ware.Tool) < 1) me.Take(Ware.Tool, 1);
+            foreach (int k in new[] { 3, 0, 2 }) { Stand(floor[k]); Open("mine"); FolkDo("folk:bedmake"); } Stand(floor[0]); await Frames(3); Open("mine"); await Snap("00z-a-bed-of-your-own"); string? far = _realm.WhyNotLet(me, new Point(spot.X + 40, spot.Y)); FolkDo("folk:bedlet:1"); Stand(floor[2]); Open("mine"); FolkDo("folk:bedlet:1");
+            var h = _realm.HostelAt(me, MyPoint); Check(up > 20 && _realm.OwnBeds.Count == 3 && h != null && _realm.BedsLet(h) == 2 && far != null, $"three beds in a hut at {place.Name} ({place.People} people), two let at {h?.Asks} a night, what a bed goes for there"); if (h == null) return;
+            // At home: travellers come, and their coin lies in the box.
+            for (int d = 0; d < 90 && h.Guests < 2; d++) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(floor[3]); _frames.Skip(24); }
+            Check(h.Guests >= 2 && h.Till > 0 && me.Slept == Night.Home && _realm.SleepsAt(me)?.Let == false, $"{h.Guests} travellers by day {_realm.Day}, {h.Till} coins in the box; the keeper sleeps in the bed they kept. {h.Word}");
+            Hour(); Stand(floor[0]); await Frames(5); Open("mine"); await Snap("01a-a-bed-let"); long till = h.Till, purse = me.Coins; FolkDo("folk:bedbox:-1"); Check(me.Coins == purse + till && h.Till == 0, $"the box emptied: {till} coins");
+            // Away, the door stays shut. Somebody hired keeps the house out of the box.
+            var off = new Point(spot.X + 600, spot.Y); int came = h.Guests; for (int d = 0; d < 3; d++) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(off); _frames.Skip(24); } came = h.Guests; bool shut = !_realm.DoorKept(h);
+            for (int d = 0; d < 20; d++) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(off); _frames.Skip(24); } Check(shut && h.Guests == came, "twenty days away with nobody at the door: no guests");
+            Stand(floor[0]); Open("mine"); int asks = _realm.HostAsks(h); long had = me.Coins, was = h.Till; FolkDo("folk:bedhost:1"); for (int i = 0; i < 8; i++) FolkDo("folk:bedbox:1"); Check(h.Host >= 0 && h.Till - was == Math.Min(800, had) && me.Coins == had - (h.Till - was), $"{(h.Host >= 0 ? _realm.Souls[h.Host].Name : "nobody")} keeps the house for {h.Wage} a day (asked about {asks}); {h.Till} coins put in the box for it");
+            for (int d = 0; d < 60 && h.Guests <= came; d++) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(off); _frames.Skip(24); if (h.Host >= 0 && h.Till < 3 * h.Wage) { Stand(floor[0]); me.Take(Ware.Bread, 0); _realm.MoveTakings(me, floor[0], Math.Min(me.Coins, 500)); } }
+            Check(h.Guests > came && h.Host >= 0, $"with the keeper 600 m off, travellers were let in on {h.Guests - came} more night(s), at {h.Asks} a night against {h.Wage} a day for the host. {h.Word}"); Hour(); Stand(floor[0]); await Frames(5); Open("mine"); await Snap("01b-somebody-keeps-the-house"); ClosePage();
+        }
         // A bed and a hearth in a hut of one's own: nights at home through a winter, with and without a fire.
         async Task PlayBed()
         {
@@ -742,17 +764,18 @@ public partial class RealmMain
             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
             if (OS.GetCmdlineUserArgs().Contains("--guise-only")) await PlayGuise();
             if (OS.GetCmdlineUserArgs().Contains("--camp-only")) await PlayCamp();
             if (OS.GetCmdlineUserArgs().Contains("--chest-only")) await PlayChest();
             if (OS.GetCmdlineUserArgs().Contains("--walls-only")) await PlayWalls();
             if (OS.GetCmdlineUserArgs().Contains("--bed-only")) await PlayBed();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+            if (OS.GetCmdlineUserArgs().Contains("--inn-only")) await PlayGuests();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
             {
             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
 

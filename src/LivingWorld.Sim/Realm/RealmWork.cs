@@ -70,6 +70,7 @@ public sealed partial class Realm
             var p = Souls[id]; if (p.Taken == Day) { if (Day >= p.ThinkDay) Reconsider(p, f, s); continue; }
             p.Doing = Doing.Rest; p.Acting = Job.None; p.AtHome = true; p.At = default; p.For = -1;
             if (_booths.Count > 0 && _booths.Exists(b => b.Clerk == id && b.Stands)) { p.Doing = Doing.Work; p.Acting = Job.Grocer; continue; }
+            if (_hostels.Count > 0 && _hostels.Exists(h => h.Host == id)) { p.Doing = Doing.Work; p.Acting = Job.Innkeeper; continue; }
             if (_musters.Count > 0 && Marches(id)) { p.Doing = Doing.Travel; p.AtHome = false; continue; }
             if (f.Trip?.Who == id) { p.Doing = Doing.Travel; p.AtHome = false; continue; }
             if (!p.Grown(Day) || p.Sick || p.Years(Day) > 72) continue;

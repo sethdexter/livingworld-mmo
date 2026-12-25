@@ -1,7 +1,7 @@
 namespace LivingWorld.Sim;
 
 /// <summary>A bed somebody played has made on a floor of their own. Sleeping in it costs nobody anything, and is as warm as the room and the fire make it.</summary>
-public sealed class Berth
+public sealed partial class Berth
 {
     public required int Id { get; init; } public required Settler Keeper { get; init; } public required Point At { get; init; }
 }
@@ -53,7 +53,7 @@ public sealed partial class Realm
         Blunts(who, 0.1); var b = new Berth { Id = _homeIds++, Keeper = who, At = on }; _berths.Add(b); who.Touch(); return b;
     }
     /// <summary>Takes their bed apart. The tick comes away whole; one plank is lost to the sawing.</summary>
-    public bool BreakUpBed(Settler who, Point at) { if (BedOf(who, at) is not { } b) return false; _berths.Remove(b); who.Take(Ware.Plank, PlanksForABed - 1); who.Take(Ware.Cloth, ClothForABed); who.Touch(); return true; }
+    public bool BreakUpBed(Settler who, Point at) { if (BedOf(who, at) is not { } b) return false; _berths.Remove(b); b.Let = false; who.Take(Ware.Plank, PlanksForABed - 1); who.Take(Ware.Cloth, ClothForABed); who.Touch(); return true; }
 
     public string? WhyNoHearth(Settler who, Point at)
     {
@@ -117,7 +117,7 @@ public sealed partial class Realm
     /// <summary>The logs within reach of the bed at night: in the pack, and in their chests a few steps off.</summary>
     public int LogsInReach(Berth b) => b.Keeper.Has(Ware.Log) + _chests.Where(c => c.Keeper == b.Keeper && Map.Distance(c.At, b.At) < LogsWithin).Sum(c => c.Has(Ware.Log));
     /// <summary>The bed of their own they sleep in tonight: the nearest to where they were last seen, if that is near enough.</summary>
-    public Berth? SleepsAt(Settler who) => who.Stood is { } at ? _berths.Where(b => b.Keeper == who && Map.Distance(b.At, at) < HomeWithin).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault() : null;
+    public Berth? SleepsAt(Settler who) => who.Stood is { } at ? _berths.Where(b => b.Keeper == who && !b.Let && Map.Distance(b.At, at) < HomeWithin).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault() : null;
 
     /// <summary>A night in a bed of their own. Nobody is paid. In winter it is as warm as the walls and the fire make it.</summary>
     void SleepsAtHome(Settler who, Berth bed)

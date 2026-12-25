@@ -63,7 +63,7 @@ public sealed partial class Realm
             Soul? who = null; double least = double.MaxValue;
             foreach (var p in Able(s))
             {
-                if (p.Calling is Job.Guard or Job.Merchant || p.Years(Day) > 45 || p.Calling == Job.Farmer && Season != 3 || _booths.Exists(b => b.Clerk == p.Id)) continue;
+                if (p.Calling is Job.Guard or Job.Merchant || p.Years(Day) > 45 || p.Calling == Job.Farmer && Season != 3 || KeepsFor(p.Id)) continue;
                 double ask = Asks(p) * (0.8 + s.Dread * p.Nature.Careful + 0.4 * (1 - p.Nature.Restless)); if (ask < least) { least = ask; who = p; }
             }
             double saves = Saves(on.Count + 1, now - Fears(s, holds + GuardStrength, walled));

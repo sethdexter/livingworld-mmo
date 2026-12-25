@@ -118,7 +118,7 @@ public sealed partial class Realm
         if (PlaceAt(at) is not { } s || who.Has(Stuff.Stone) < 1 || Shuns(s, who)) return null; (int, int, long)? best = null; double least = double.MaxValue;
         foreach (var p in Able(s))
         {
-            var f = Families[p.Family]; if (p.Taken == Day || p.Calling == Job.Guard || Shuns(f, who) || _booths.Exists(b => b.Clerk == p.Id) || Marches(p.Id)) continue;
+            var f = Families[p.Family]; if (p.Taken == Day || p.Calling == Job.Guard || Shuns(f, who) || KeepsFor(p.Id) || Marches(p.Id)) continue;
             double pace = DressedADay * Math.Max(p.SkillAt(Job.Builder), p.SkillAt(Job.Quarryman)) * (f.Stock[(int)Ware.Tool] >= 0.05 ? 1 : 0.6), each = Asks(p) / pace; if (each >= least) continue;
             int n = Math.Min(who.Has(Stuff.Stone), (int)pace); if (n < 1) continue; least = each; best = (p.Id, n, Math.Max(1, (long)Math.Ceiling(each * n)));
         }
