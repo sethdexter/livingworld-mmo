@@ -71,7 +71,7 @@ public sealed partial class Host : IDisposable
             var realm = new Realm(new RealmOptions { Seed = _o.Seed }); _frames = new RealmFrames(realm); _log($"A new land, seed {_o.Seed}. Letting {_o.Years} years go by.");
             _frames.Skip(_o.Years * World.DaysPerYear * 24 + 7); _now = _frames.Next();
         }
-        _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000 };
+        _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000, BroadcastReceiveEnabled = true };
         _ears.ConnectionRequestEvent += r =>
         {
             if (_knocked.Count >= _o.MostPlayers) { Refuse(r, "The land is full."); return; }
@@ -79,6 +79,7 @@ public sealed partial class Host : IDisposable
             if (key != Protocol.Key || theirs is not { Length: > 0 and < 200 }) { Refuse(r, "This game and the server are different versions."); return; }
             _knocked[r.Accept()] = new Knock { Key = theirs, At = _time };
         };
+        _ears.NetworkReceiveUnconnectedEvent += (from, said, how) => { if (Nearby.Answer(from, said, how, Realm.Year + 1, _guests.Count) is { } back) _net.SendUnconnectedMessage(back, from); };
         _ears.PeerConnectedEvent += p => { try { Greet(p); } catch (CryptographicException) { p.Disconnect(); } }; _ears.PeerDisconnectedEvent += (p, why) => Drop(p, why.Reason.ToString());
         _ears.NetworkReceiveEvent += (p, from, _, how) => { try { if (_knocked.GetValueOrDefault(p)?.Line is { } line && line.Open(from.GetRemainingBytesSpan(), how) is { } said) { var words = new NetDataReader(said); if (_guests.TryGetValue(p, out var g)) Hear(g, words); else Admit(p, words); } } catch (Exception e) { _log($"A message made no sense, so its sender is out: {e.Message}"); p.Disconnect(); } };
         Remember(); RememberBuilt(); if (!_net.Start(_o.Port)) throw new InvalidOperationException($"Port {_o.Port} is taken. Is a server running already?");

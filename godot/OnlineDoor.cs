@@ -1,6 +1,7 @@
 using Godot;
 using LivingWorld.Net;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
@@ -13,7 +14,7 @@ namespace LivingWorld.View;
 public partial class OnlineDoor : CanvasLayer
 {
     public required Theme Look; public required RealmMain Behind;
-    LineEdit _address = null!; Label _says = null!; Button _join = null!, _open = null!; bool _waits;
+    LineEdit _address = null!; Label _says = null!; Button _join = null!, _open = null!; bool _waits; Nearby? _nearby; VBoxContainer _found = null!; IReadOnlyList<OpenLand>? _shown;
     static string LastFile => ProjectSettings.GlobalizePath("user://online/last.address");
 
     public override void _Ready()
@@ -26,10 +27,11 @@ public partial class OnlineDoor : CanvasLayer
         Button Press(string text, Action does, Container into) { var b = new Button { Text = text, FocusMode = Control.FocusModeEnum.None }; b.Pressed += does; into.AddChild(b); return b; }
 
         Say("Play with others", 28, all);
-        Say("Join a land that somebody has opened. Ask them for its address.", 17, all);
+        Say("Join a land that somebody has opened. Those open in your own house are listed here by themselves. For any other, ask for its address.", 17, all);
         var row = new HBoxContainer(); all.AddChild(row);
         _address = new LineEdit { PlaceholderText = "192.168.1.20", MaxLength = 200, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, Text = File.Exists(LastFile) ? File.ReadAllText(LastFile).Trim() : "" }; row.AddChild(_address);
         _address.TextSubmitted += _ => Join(); _join = Press("Join", Join, row);
+        _found = new VBoxContainer(); all.AddChild(_found); try { _nearby = new(); } catch (Exception e) { GD.PrintErr(e); }
         all.AddChild(new HSeparator());
         Say(Sharing.HasLand ? "Or open your shared land to others, as it was left." : "Or open a land of your own to others. A new one is grown first, sixteen years of it, which takes a few minutes.", 17, all);
         Say(OnlineMain.HowToReach(), 15, all);
@@ -53,8 +55,21 @@ public partial class OnlineDoor : CanvasLayer
         QueueFree();
     }
 
+    public override void _ExitTree() => _nearby?.Dispose();
+    /// <summary>The lands open in the same house, each with a button of its own.</summary>
+    void List()
+    {
+        if (_nearby == null || _shown == _nearby.Lands) return; _shown = _nearby.Lands; foreach (var old in _found.GetChildren()) { _found.RemoveChild(old); old.QueueFree(); }
+        foreach (var l in _shown)
+        {
+            var b = new Button { Text = $"Join the land at {l.Host}: year {l.Year}, {(l.Here == 0 ? "nobody" : l.Here.ToString("N0"))} there now" + (l.Fits ? "" : " (another version of the game)"), Disabled = !l.Fits || _waits, FocusMode = Control.FocusModeEnum.None };
+            b.Pressed += () => { if (!_waits) Go(l.Host, l.Port); }; _found.AddChild(b);
+        }
+    }
+
     public override void _Process(double delta)
     {
+        _nearby?.Step(delta); List();
         if (!_waits) return;
         if (Sharing.Failed is { } why) { _waits = false; _open.Disabled = _join.Disabled = false; Tell(why); return; }
         if (Sharing.Open) { _waits = false; Go("127.0.0.1", Protocol.Port); return; }
@@ -108,7 +123,7 @@ public partial class OnlineMain
     public override void _Notification(int what) { if (what == NotificationWMCloseRequest && Sharing.Runs) Sharing.Stop(); }
 }
 
-/// <summary>For trying the page without hands ("--together folder"): opens a land to others from the page, goes in, comes home, and says what it saw. With "--join address" it joins there instead, and with "--closes" it shuts the window while the land is open.</summary>
+/// <summary>For trying the page without hands ("--together folder"): opens a land to others from the page, goes in, comes home, and says what it saw. With "--join address" it joins there instead (or, with "found", the first one listed), and with "--closes" it shuts the window while the land is open.</summary>
 public partial class DoorRun : Node
 {
     public required string Dir; public string? Join; public bool Closes;
@@ -128,7 +143,9 @@ public partial class DoorRun : Node
         Find<LineEdit>(Find<OnlineDoor>(GetTree().Root)!)!.Text = "my friend"; Hit("Join"); await Wait(0.5); await Snap("3-not-an-address"); Check(Find<OnlineMain>(GetTree().Root) == null, "words that are no address lead nowhere");
         if (Join != null)
         {
-            Find<LineEdit>(Find<OnlineDoor>(GetTree().Root)!)!.Text = Join; Hit("Join"); var guest = await Until(() => Find<OnlineMain>(GetTree().Root, o => o.In), 60); Check(guest != null && !Sharing.Runs, $"joined at {Join}"); await Wait(3); await Snap("4-joined");
+            if (Join == "found") { var row = await Until(() => Find<Button>(GetTree().Root, b => b.Text.StartsWith("Join the land at")), 15); Check(row != null, $"an open land is listed: {row?.Text}"); await Snap("2-found"); if (row != null) Hit(row.Text); }
+            else { Find<LineEdit>(Find<OnlineDoor>(GetTree().Root)!)!.Text = Join; Hit("Join"); }
+            var guest = await Until(() => Find<OnlineMain>(GetTree().Root, o => o.In), 60); Check(guest != null && !Sharing.Runs, $"joined at {Join}"); await Wait(3); await Snap("4-joined");
             Hit("Back to your own land"); Check(await Until(() => Find<RealmMain>(GetTree().Root), 60) is { } own && own.Where == was, "home again at one press"); GetTree().Quit(well ? 0 : 1); return;
         }
         Check(home.Where == was, "the land behind stands still"); Hit("Open a land to others"); await Wait(4); await Snap("4-made-ready");
