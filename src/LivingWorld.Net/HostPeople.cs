@@ -45,7 +45,7 @@ public sealed partial class Host
     /// <summary>Does what the players have asked for, and five times a second tells them how they stand.</summary>
     void See(double delta)
     {
-        foreach (var g in _guests.Values) { g.Asks = Math.Min(10, g.Asks + delta * 8); g.Hands = Math.Min(12, g.Hands + delta * 12); }
+        foreach (var g in _guests.Values) { g.Asks = Math.Min(10, g.Asks + delta * 8); g.Hands = Math.Min(12, g.Hands + delta * 12); g.Says = Math.Min(4, g.Says + delta * 2); }
         _owed = Math.Min(_owed + delta, 0.5); bool look = _time >= _seenAt + 0.2, fight = _owed >= 1 / 60.0; if (!look && !fight && _guests.Values.All(g => g.Wants.Count == 0 && g.Wishes.Count == 0)) return;
         // If the coming hour is being worked out this moment, it waits for the next step rather than hold up everybody's feet.
         if (!Monitor.TryEnter(_gate)) return;

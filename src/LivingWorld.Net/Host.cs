@@ -34,7 +34,7 @@ public sealed partial class Host : IDisposable
         public required NetPeer Peer; public required int Id; public required Sealed Line;
         public Point At; public float Up, Facing; public Gait Gait;
         /// <summary>How far they may still go before they have gone too fast, in metres.</summary>
-        public double Leave = 4; public int Puts, Stepped; public double SaidAt = -10;
+        public double Leave = 4; public int Puts, Stepped; public double Says = 4;
         /// <summary>The last hour they have been sent.</summary>
         public Frame Sent = new();
         /// <summary>What they themselves go by in <see cref="LookAbout"/>, everybody they see, the numbers those go by, and who has just gone out of sight.</summary>
@@ -180,7 +180,8 @@ public sealed partial class Host : IDisposable
                 for (int i = Math.Max(0, n - Math.Max(0, last - g.Stepped)); i < n; i++) if (!Steps(g, steps[i].At, steps[i].Up)) return;
                 g.Stepped = Math.Max(g.Stepped, last); g.Facing = facing; g.Gait = gait; return;
             case Asks.Say:
-                string text = from.GetString(Protocol.SayAtMost * 2).Trim(); if (text.Length == 0 || text.Length > Protocol.SayAtMost || _time < g.SaidAt + 0.5) return; g.SaidAt = _time;
+                // Two a second, and a few at once: over a poor line what was said a second apart may come together, and none of it may be lost for that.
+                string text = from.GetString(Protocol.SayAtMost * 2).Trim(); if (text.Length == 0 || text.Length > Protocol.SayAtMost || g.Says < 1) return; g.Says--;
                 text = new string(text.Where(c => !char.IsControl(c)).ToArray());
                 foreach (var o in _guests.Values) if (Map.Distance(o.At, g.At) <= Protocol.Hears) { var w = new NetDataWriter(); w.Put((byte)Tells.Heard); w.Put(o == g ? 0 : NumberOf(o.Id, g.Id)); w.Put(o == g); w.Put(text); Send(o, w); }
                 return;
