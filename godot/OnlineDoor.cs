@@ -160,7 +160,7 @@ public partial class DoorRun : Node
         Button? Knob(string text) => Find<Button>(GetTree().Root, b => b.Text == text && b.IsVisibleInTree());
         void Hit(string text) { var b = Knob(text); Check(b != null, $"the button \"{text}\" is there"); b?.EmitSignal(BaseButton.SignalName.Pressed); }
 
-        var home = await Until(() => Find<RealmMain>(GetTree().Root), 60); await Wait(2); if (Own) { home!.TryHouse(); await Wait(3); } string was = home!.Where; await Snap("1-own-land"); string home_ = Own ? home.Has : "";
+        var home = await Until(() => Find<RealmMain>(GetTree().Root), 60); await Wait(2); if (Own && !Carrying.Is(Sharing.CopyOf(home!.Seed))) { home.TryHouse(); await Wait(3); } string was = home!.Where; await Snap("1-own-land"); string home_ = Own ? home.Has : "";
         Hit("Play with others"); await Wait(1); await Snap("2-page");
         Find<LineEdit>(Find<OnlineDoor>(GetTree().Root)!)!.Text = "my friend"; Hit("Join"); await Wait(0.5); await Snap("3-not-an-address"); Check(Find<OnlineMain>(GetTree().Root) == null, "words that are no address lead nowhere");
         if (Join != null)
@@ -170,7 +170,7 @@ public partial class DoorRun : Node
             var guest = await Until(() => Find<OnlineMain>(GetTree().Root, o => o.In), 60); Check(guest != null && !Sharing.Runs, $"joined at {Join}"); await Wait(3); await Snap("4-joined");
             Hit("Back to your own land"); Check(await Until(() => Find<RealmMain>(GetTree().Root), 60) is { } own && own.Where == was, "home again at one press"); GetTree().Quit(well ? 0 : 1); return;
         }
-        Check(home.Where == was, "the land behind stands still"); if (Own) { Hit("Open this land to others"); } else Hit(Carrying.Is(Sharing.LandFile) ? "Open the other shared land, as it was left" : "Open a new land (sixteen years are grown first, which takes a few minutes)"); await Wait(Own ? 0.3 : 4); await Snap("4-made-ready");
+        Check(home.Where == was, "the land behind stands still"); if (Own) Hit(Carrying.Is(Sharing.CopyOf(home.Seed)) ? "Open the copy of this land" : "Open this land to others"); else Hit(Carrying.Is(Sharing.LandFile) ? "Open the other shared land, as it was left" : "Open a new land (sixteen years are grown first, which takes a few minutes)"); await Wait(Own ? 0.3 : 4); await Snap("4-made-ready");
         var there = await Until(() => Find<OnlineMain>(GetTree().Root, o => o.In), 420); Check(there != null, "the player is in the shared land"); await Wait(3); await Snap("5-shared"); if (Own) GD.Print($"together: {there?.Has}, alone {home_}");
         if (there != null && Closes) { GD.Print($"together: the window is shut at {DateTime.Now:HH:mm:ss}"); GetTree().Root.PropagateNotification((int)NotificationWMCloseRequest); Check(!Sharing.Runs, "shutting the window shuts the server"); GetTree().Quit(well ? 0 : 1); return; }
         if (there != null) { Hit("Back to your own land"); await Wait(1); Check(IsInstanceValid(there) && Sharing.Open, "one press only warns"); await Snap("6-sure"); Hit("Back to your own land"); }
