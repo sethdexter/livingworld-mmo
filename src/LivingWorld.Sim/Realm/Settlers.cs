@@ -118,6 +118,13 @@ public sealed partial class Market
                 foreach (var c in Callings.Makers[w])
                 {
                     double stuff = 0, all = 0; foreach (var (t, n) in c.Takes) stuff += n * Math.Min(Worth[(int)t], Price[(int)t] * 1.5); foreach (var (t, n) in c.Makes) all += n * Price[(int)t];
+                    // What is served in one day's keeping (an evening's cheer, a night's bed) is not made out of the other's price, or whichever went for more would carry the whole day and the other be worth nothing.
+                    // Each carries an equal part of the day, and what the day uses up goes to those that are made of it.
+                    if (c.Makes.Length > 1 && Array.TrueForAll(c.Makes, x => Callings.Service(x.W)))
+                    {
+                        double made = 0; int of = 0; foreach (var (t, n) in c.Makes) { if ((int)t == w) made = n; if (Array.IndexOf(c.Bare, t) < 0) of++; }
+                        least = Math.Min(least, (DaysPay / 0.85 / c.Makes.Length + (Array.IndexOf(c.Bare, (Ware)w) < 0 ? stuff / of : 0)) / made); continue;
+                    }
                     if (all > 0) least = Math.Min(least, (DaysPay / 0.85 + stuff) * Price[w] / all);
                 }
                 // Of two things that come of one day's work, neither has a cost of its own. Then a thing is worth what those who make something of it could give, if it is wanted at all.

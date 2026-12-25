@@ -11,14 +11,14 @@ public class WorkingBeasts
     [Theory, InlineData(3), InlineData(5)]
     public void WithoutOxenLessIsSown(int seed)
     {
-        // The same spring twice, and in one of them every ox is gone and no beast is left to break in.
-        double Sown(bool none)
+        // The same spring twice, and in one of them every ox is gone and no beast is left to break in. Counted on the strips of those who had oxen that spring, few or many as they are in that land.
+        (double Sown, int Teams) Sown(bool none)
         {
-            var r = Grown(3 * World.DaysPerYear, seed);
+            var r = Grown(3 * World.DaysPerYear, seed); var had = r.Families.Where(f => !f.Gone && f.Oxen > 0).Select(f => f.Id).ToHashSet();
             for (int d = 0; d < 12; d++) { if (none) foreach (var f in r.Families) { f.Oxen = 0; f.Herd = 0; f.Stock[(int)Ware.Beast] = 0; } r.StepDay(); }
-            return r.Fields.Where(x => x.Family >= 0).Sum(x => x.Sown * x.Size);
+            return (r.Fields.Where(x => had.Contains(x.Family)).Sum(x => x.Sown * x.Size), had.Count);
         }
-        double with = Sown(false), without = Sown(true); Assert.True(without < with * 0.9, $"{with:0.0} sown with oxen, {without:0.0} without");
+        var (with, teams) = Sown(false); var (without, _) = Sown(true); Assert.True(teams > 0, "nobody has oxen"); Assert.True(without < with * 0.9, $"{with:0.0} sown with oxen by the {teams} households that had them, {without:0.0} without");
     }
 
     [Fact]

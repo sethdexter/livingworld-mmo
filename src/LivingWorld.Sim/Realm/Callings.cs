@@ -18,6 +18,8 @@ public sealed record Livelihood(Job Job, string Name, Haunt Site, double Loads, 
 {
     /// <summary>What the gear for it is made of, the days that takes, and what it is called. Empty where hands and tools do.</summary>
     public (Ware W, double N)[] Kit { get; init; } = Array.Empty<(Ware, double)>(); public double KitDays { get; init; } public string KitName { get; init; } = "";
+    /// <summary>What of the things it makes takes none of what the day uses up: a night's bed takes no ale.</summary>
+    public Ware[] Bare { get; init; } = Array.Empty<Ware>();
     /// <summary>True for a trade nobody can take up with empty hands.</summary>
     public bool Craft => Kit.Length > 0 || Capital > 0;
     /// <summary>True for those who bring in raw food, and would sooner be at work than stand at a stall.</summary>
@@ -50,7 +52,7 @@ public static class Callings
         new(Job.Baker, "baker", Haunt.Home, 0, L((Ware.Bread, 45)), L((Ware.Flour, 36), (Ware.Log, 1)), 0, "table") { Kit = L((Ware.Stone, 14), (Ware.Log, 2)), KitDays = 4, KitName = "an oven" },
         new(Job.Butcher, "butcher", Haunt.Home, 0, L((Ware.Meat, 13), (Ware.Hide, 2.5), (Ware.Tallow, 6)), L((Ware.Beast, 2.5)), 0, "butcher_block") { Kit = L((Ware.Log, 2), (Ware.Tool, 2)), KitDays = 1, KitName = "a butcher's block and knives" },
         new(Job.Brewer, "brewer", Haunt.Home, 0, L((Ware.Ale, 42)), L((Ware.Grain, 10), (Ware.Log, 1)), 0, "brewing_vat") { Kit = L((Ware.Plank, 10), (Ware.Stone, 6), (Ware.Tool, 0.5)), KitDays = 3, KitName = "a brewing vat" },
-        new(Job.Innkeeper, "innkeeper", Haunt.Home, 0, L((Ware.Cheer, 24), (Ware.Lodging, 6)), L((Ware.Ale, 18)), 0, "bar_counter") { Kit = L((Ware.Plank, 14), (Ware.Pot, 8)), KitDays = 3, KitName = "a bar and pots for it" },
+        new(Job.Innkeeper, "innkeeper", Haunt.Home, 0, L((Ware.Cheer, 24), (Ware.Lodging, 6)), L((Ware.Ale, 18)), 0, "bar_counter") { Kit = L((Ware.Plank, 14), (Ware.Pot, 8)), KitDays = 3, KitName = "a bar and pots for it", Bare = new[] { Ware.Lodging } },
         new(Job.Weaver, "weaver", Haunt.Home, 0, L((Ware.Cloth, 3)), L((Ware.Wool, 3)), 0, "loom") { Kit = L((Ware.Plank, 10), (Ware.Tool, 0.5)), KitDays = 4, KitName = "a loom" },
         new(Job.Tailor, "tailor", Haunt.Home, 0, L((Ware.Clothes, 2)), L((Ware.Cloth, 2)), 0, "tailor_table") { Kit = L((Ware.Plank, 4), (Ware.Tool, 1)), KitDays = 1, KitName = "a cutting table" },
         new(Job.Tanner, "tanner", Haunt.Home, 0, L((Ware.Leather, 5)), L((Ware.Hide, 5)), 0, "tanning_vat") { Kit = L((Ware.Plank, 10), (Ware.Stone, 4)), KitDays = 3, KitName = "tanning vats" },

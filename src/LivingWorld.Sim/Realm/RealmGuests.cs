@@ -66,8 +66,8 @@ public sealed partial class Realm
         if (BedOf(who, at) is not { } b) return false; if (!let) { if (!GivesBack(b)) return false; b.Let = false; who.Touch(); return true; } if (WhyNotLet(who, at) != null || PlaceAt(b.At) is not { } s) return false;
         HostelFor(who, s); b.Let = true; who.Touch(); return true;
     }
-    /// <summary>What a night in a bed has lately gone for in that village: what travellers are used to paying, not what is asked.</summary>
-    public int GoesFor(Settlement s) => Math.Max(1, (int)Math.Round(s.Market.Worth[(int)Ware.Lodging]));
+    /// <summary>What a night in a bed has lately gone for in that village: what travellers are used to paying, not what is asked. Never more than a bed is reckoned worth there, which is what holds where none has been let for long.</summary>
+    public int GoesFor(Settlement s) => Math.Max(1, (int)Math.Round(Math.Min(s.Market.Price[(int)Ware.Lodging], s.Market.Worth[(int)Ware.Lodging])));
     /// <summary>Sets what a night costs in their beds there. Returns the price now.</summary>
     public int SetBedPrice(Settler who, Point at, int price) { if (HostelAt(who, at) is not { } h) return 0; h.Asks = Math.Clamp(price, 1, 100_000); who.Touch(); return h.Asks; }
     /// <summary>What somebody there would ask for a day of keeping the house.</summary>

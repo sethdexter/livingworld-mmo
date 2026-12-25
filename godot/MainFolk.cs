@@ -757,7 +757,8 @@ public partial class RealmMain
         // Beds let to travellers from a hut of one's own: guests, the box, and somebody hired to keep the house.
         async Task PlayGuests()
         {
-            var place = _realm.Places.Where(p => p.Living && p.Market.Seat == p.Id).OrderByDescending(p => p.People).First(); var c = place.Centre; Point? found = null;
+            // Whoever means to live by letting beds goes where travellers ask for one and find none, not where there are more inns than guests.
+            var place = _realm.Places.Where(p => p.Living && p.Market.Seat == p.Id).OrderByDescending(p => p.Market.Unmet[(int)Ware.Lodging]).ThenByDescending(p => p.People).First(); var c = place.Centre; Point? found = null;
             for (int i = 1; i < 900 && found == null; i++) { var p = new Point(c.X + Math.Cos(i * 0.7) * (24 + i * 0.4), c.Y + Math.Sin(i * 0.7) * (24 + i * 0.4)); var q = new Point(Math.Round(p.X / 2) * 2, Math.Round(p.Y / 2) * 2); if (!_houses.OnPlot(q, 12) && !_realm.ByWater(q) && place.Streets.Knows(q) && Enumerable.Range(0, 100).All(k => place.Streets.Knows(new Point(q.X - 9 + 2 * (k % 10), q.Y - 9 + 2 * (k / 10))) && _realm.WhyNotBuild(_self!, new Point(q.X - 9 + 2 * (k % 10), q.Y - 9 + 2 * (k / 10))) == null)) found = q; }
             Check(found != null, "there is open ground by the market village for a hut"); if (found == null) return; var spot = found.Value; var at = Main.V(spot); To(new Point(spot.X - 1, spot.Y - 6)); await Frames(5); var me = _self!;
             var (up, _) = Hut(at.X, at.Z); TellBuilt(); await Frames(5); var floor = new[] { new Point(spot.X - 1, spot.Y - 1), new Point(spot.X + 1, spot.Y - 1), new Point(spot.X - 1, spot.Y + 1), new Point(spot.X + 1, spot.Y + 1) }; void Stand(Point p) { _me.Teleport(Main.V(p)); _realm.Drink(me, p); }
@@ -780,7 +781,9 @@ public partial class RealmMain
             var off = new Point(spot.X + 600, spot.Y); int came = h.Guests; for (int d = 0; d < 3; d++) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(off); _frames.Skip(24); } came = h.Guests; bool shut = !_realm.DoorKept(h);
             for (int d = 0; d < 20; d++) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(off); _frames.Skip(24); } Check(shut && h.Guests == came, "twenty days away with nobody at the door: no guests");
             Stand(floor[0]); Open("mine"); int asks = _realm.HostAsks(h); long had = me.Coins, was = h.Till; FolkDo("folk:bedhost:1"); for (int i = 0; i < 8; i++) FolkDo("folk:bedbox:1"); Check(h.Host >= 0 && h.Till - was == Math.Min(800, had) && me.Coins == had - (h.Till - was), $"{(h.Host >= 0 ? _realm.Souls[h.Host].Name : "nobody")} keeps the house for {h.Wage} a day (asked about {asks}); {h.Till} coins put in the box for it");
-            for (int d = 0; d < 60 && h.Guests <= came; d++) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(off); _frames.Skip(24); if (h.Host >= 0 && h.Till < 3 * h.Wage) { Stand(floor[0]); me.Take(Ware.Bread, 0); _realm.MoveTakings(me, floor[0], Math.Min(me.Coins, 500)); } }
+            // (Where a village has more inns than guests one comes in a month, not in a week: a friend with a purse stands the host's pay until then.)
+            Settler? backer = null;
+            for (int d = 0; d < 60 && h.Guests <= came; d++) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(off); _frames.Skip(24); if (h.Host >= 0 && h.Till < 3 * h.Wage) { Stand(floor[0]); if (me.Coins < 500) { backer ??= _realm.Settle(3000); _realm.Drink(backer, floor[0]); _realm.GiveCoins(backer, me, 500 - me.Coins); } _realm.MoveTakings(me, floor[0], Math.Min(me.Coins, 500)); } }
             Check(h.Guests > came && h.Host >= 0, $"with the keeper 600 m off, travellers were let in on {h.Guests - came} more night(s), at {h.Asks} a night against {h.Wage} a day for the host. {h.Word}"); Hour(); Stand(floor[0]); await Frames(5); Open("mine"); await Snap("01b-somebody-keeps-the-house"); ClosePage();
         }
         // A bed and a hearth in a hut of one's own: nights at home through a winter, with and without a fire.

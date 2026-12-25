@@ -75,4 +75,30 @@ public class Inns
         }
         Assert.True(home >= 10, $"only {home} days on which innkeepers stayed at home"); Assert.Equal(r.CoinsBrought, r.CountCoins());
     }
+
+    [Fact]
+    public void ABedAndAnEveningsCheerAreEachWorthTheirPartOfTheKeepersDayWhateverEitherGoesFor()
+    {
+        var r = new Realm(new RealmOptions { Seed = 2 }); r.RunDays(8 * World.DaysPerYear); int L = (int)Ware.Lodging, C = (int)Ware.Cheer; var markets = r.Markets.Where(m => r.Places[m.Seat].Living).ToList(); Assert.NotEmpty(markets);
+        // A keeper's day is half the beds and half the bar: six beds to the one half, twenty-four evenings and the ale in them to the other.
+        void Reckoned(string when)
+        {
+            foreach (var m in markets)
+            {
+                Assert.True(m.Worth[L] / m.DaysPay is > 0.07 and < 0.13, $"{when} a bed at {r.Places[m.Seat].Name} is reckoned at {m.Worth[L]:0.0} with {m.DaysPay:0} a day's pay");
+                Assert.True(m.Worth[C] / m.DaysPay is > 0.02 and < 0.3, $"{when} an evening's cheer at {r.Places[m.Seat].Name} is reckoned at {m.Worth[C]:0.0} with {m.DaysPay:0} a day's pay");
+            }
+        }
+        Reckoned("in a land eight years old");
+        // Beds given away for a month, everywhere: a bed is worth what it was, and so is cheer. Then cheer given away for a month.
+        foreach (int w in new[] { L, C })
+        {
+            for (int d = 0; d < 30; d++) { foreach (var m in markets) m.Price[w] = 0.01; foreach (var f in r.Families) f.Ask[w] = 1; r.StepDay(); }
+            Reckoned($"after a month of {(w == L ? "beds" : "cheer")} for nothing");
+        }
+        // Left alone, the keepers ask a fair part of that worth again within two months, wherever a bed is to be had.
+        r.RunDays(60); Reckoned("two months on"); int had = 0;
+        foreach (var m in markets) { if (r.OnOffer(m, Ware.Lodging) < 0.5) continue; had++; Assert.True(m.Price[L] > m.Worth[L] * 0.15, $"a bed at {r.Places[m.Seat].Name} goes for {m.Price[L]:0.0}, reckoned at {m.Worth[L]:0.0}"); }
+        Assert.True(had > 0, "no bed on offer anywhere"); Assert.Equal(r.CoinsBrought, r.CountCoins());
+    }
 }
