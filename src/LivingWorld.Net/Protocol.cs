@@ -4,40 +4,37 @@ using LivingWorld.Sim;
 namespace LivingWorld.Net;
 
 /// <summary>What the server tells a player's game.</summary>
-enum Tells : byte { Welcome, Ground, Hour, Walkers, Near, Put, Heard, Stands, Page, Word, Things, Movers, Blow, Built, Site }
+enum Tells : byte { Welcome, Ground, Hour, Folk, Put, Heard, Stands, Page, Word, Things, Blow, Built, Site }
 /// <summary>What a player's game tells the server. It may ask for anything; the server decides.</summary>
 enum Asks : byte { At, Say, Do, Strike, Guard, Hand }
 
 /// <summary>How somebody is moving, for others to see.</summary>
 public enum Gait : byte { Stand, Walk, Run, Climb }
 
-/// <summary>Another player as this one sees them. The number means nothing beyond this visit: it is not who they are.</summary>
-public readonly record struct Other(int Id, float X, float Y, float Up, float Facing, Gait Gait, Busy Doing, Along Along, Arm Arm, Act Act, float Through);
-
 /// <summary>What both ends agree on.</summary>
 public static class Protocol
 {
     public const int Port = 24610, SayAtMost = 200, DoAtMost = 120;
-    /// <summary>How far off people and players are told of, and how far a voice carries, in metres.</summary>
-    public const double SeesPeople = 500, SeesPlayers = 300, Hears = 25;
+    /// <summary>How far off people are told of, and workshops and heaps, and how far a voice carries, in metres.</summary>
+    public const double SeesPeople = 500, SeesThings = 300, Hears = 25;
     /// <summary>The fastest anybody goes on foot, in metres a second, as the game has it.</summary>
     public const double Fastest = 7.5;
     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
-    const int Version = 7;
+    const int Version = 8;
 
     /// <summary>
-    /// The parts of an hour that everybody is sent, wherever they are. What is left out on purpose: the people (each player gets
-    /// those near them), anybody's diary, and the prices, which a player has to go and find out.
+    /// The parts of an hour that everybody is sent, wherever they are. What is left out on purpose: the people and the dead (each player
+    /// is told of those in sight, see <see cref="Folk"/>), anybody's diary, and the prices, which a player has to go and find out.
     /// </summary>
     internal static readonly FieldInfo[] Parts = new[]
     {
         nameof(Frame.Places), nameof(Frame.Wear), nameof(Frame.Trees), nameof(Frame.Tents), nameof(Frame.Crossings), nameof(Frame.Works), nameof(Frame.Fields), nameof(Frame.Commons),
         nameof(Frame.Counters), nameof(Frame.Wall), nameof(Frame.Gates), nameof(Frame.Camps), nameof(Frame.Herds), nameof(Frame.Beds), nameof(Frame.Homes), nameof(Frame.HouseStages),
-        nameof(Frame.HouseWork), nameof(Frame.HouseLived), nameof(Frame.Bodies),
+        nameof(Frame.HouseWork), nameof(Frame.HouseLived),
     }.Select(n => typeof(Frame).GetField(n) ?? throw new MissingFieldException(nameof(Frame), n)).ToArray();
 
     /// <summary>What a game shows at the door. A server lets in only its own kind.</summary>
-    public static readonly string Key = $"living-world {Version} {Wire.Shape(Parts.Select(p => p.FieldType).Append(typeof(Walker)).ToArray()):x16}";
+    public static readonly string Key = $"living-world {Version} {Wire.Shape(Parts.Select(p => p.FieldType).ToArray()):x16}";
 
     public static long HourOf(Frame f) => f.Day * 24L + f.Hour;
 
@@ -64,18 +61,6 @@ public static class Protocol
         return now;
     }
 
-    internal static byte[] PackWalkers(long hour, IReadOnlyList<Walker> some)
-    {
-        var bytes = new MemoryStream(); bytes.WriteByte((byte)Tells.Walkers);
-        using (var zip = new BrotliStream(bytes, CompressionLevel.Fastest, true)) using (var to = new BinaryWriter(new BufferedStream(zip, 1 << 16)))
-        { to.Write(hour); to.Write(some.Count); foreach (var w in some) Wire.Write(to, typeof(Walker), w); }
-        return bytes.ToArray();
-    }
-    internal static (long Hour, Walker[] Some) UnpackWalkers(ReadOnlyMemory<byte> packed)
-    {
-        using var from = new BinaryReader(Open(packed)); long hour = from.ReadInt64(); int n = from.ReadInt32(); if (n is < 0 or > 1_000_000) throw new InvalidDataException("Too many people.");
-        var some = new Walker[n]; for (int i = 0; i < n; i++) some[i] = (Walker)Wire.Read(from, typeof(Walker))!; return (hour, some);
-    }
     /// <summary>A page, or null for none.</summary>
     internal static byte[] PackPage(Sheet? page)
     {

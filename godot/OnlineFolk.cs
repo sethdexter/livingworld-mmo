@@ -1,0 +1,90 @@
+using Godot;
+using LivingWorld.Net;
+using LivingWorld.Sim;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+namespace LivingWorld.View;
+using Looks = LivingWorld.Net.Figure;
+
+// Everybody in sight, as a guest of a server. They all come alike and are drawn alike: this does not know who is a player, and so cannot show it.
+public partial class OnlineMain
+{
+    /// <summary>Somebody between two hearings: drawn a little late, so that they glide from where they were to where they are.</summary>
+    sealed class Body
+    {
+        public readonly List<(double At, Seen Is)> Heard = new(); public Seen Is; public Vector3 Shown; public float Facing, Phase; public double Behind; public Train? Train; public bool Placed, Fresh = true;
+        /// <summary>What they do now and since when, and what they did before, which gives way to it.</summary>
+        public Clip Clip, Before; public float BeforePhase, LastPhase; public double Since = -9;
+    }
+    readonly Dictionary<int, Body> _folkSeen = new(); readonly Dictionary<int, double> _going = new(); int _spoke = -1; Moves? _trolls;
+    static readonly int[] Worn = Enum.GetValues<Looks>().Select(f => f switch { Looks.Wagon => Crowd.Wagon, Looks.HorseWagon => Crowd.HorseWagon, _ => Crowd.WornOf(f.ToString()) }).ToArray();
+    /// <summary>How long one thing somebody does takes to give way to the next, in seconds.</summary>
+    const float Gives = 0.25f;
+
+    /// <summary>For trying it without hands: whoever spoke to us last, which only a player does.</summary>
+    Body? Friend => _folkSeen.GetValueOrDefault(_spoke);
+    /// <summary>How late somebody this far off is drawn. Those farther off are told of less often, so there is longer to wait for the next word.</summary>
+    static double LateAt(float far) => Folk.Every(far) * 0.115 + 0.085;
+
+    void Hears(Seen s)
+    {
+        if (!_folkSeen.TryGetValue(s.Id, out var b)) { _folkSeen[s.Id] = b = new Body(); if (_begun) b.Behind = LateAt(Spot(s).DistanceTo(_me.Feet)); } _going.Remove(s.Id);
+        // Whoever stood still was not told of again, so they set off now and not from the last word of them.
+        if (b.Heard.Count > 0 && b.Heard[^1] is var (at, last) && _time > at + 1.3) b.Heard.Add((_time - (_begun ? Folk.Every(Spot(s).DistanceTo(_me.Feet)) * 0.1 : 0.1), last)); b.Heard.Add((_time, s));
+    }
+    /// <summary>They are out of sight once what is drawn has come as far as what is known.</summary>
+    void Loses(int id) { if (_folkSeen.TryGetValue(id, out var b)) _going[id] = _time + b.Behind; }
+
+    static Vector3 Spot(Seen s) => new(s.X, s.Up, -s.Y);
+
+    void Everybody(float delta)
+    {
+        foreach (var (id, at) in _going) if (_time >= at) { if (_folkSeen.Remove(id, out var b)) b.Train?.QueueFree(); _going.Remove(id); }
+        _extras.Clear(); foreach (var b in _folkSeen.Values) if (b.Heard.Count > 0) Show(b, delta);
+    }
+
+    void Show(Body b, float delta)
+    {
+        // Between the last thing heard before the moment shown and the first after it.
+        double late = LateAt((b.Placed ? b.Shown : Spot(b.Heard[0].Is)).DistanceTo(_me.Feet)); b.Behind = Mathf.MoveToward(b.Behind, late, delta * 0.4); double when = _time - b.Behind;
+        int past = 0; while (past + 1 < b.Heard.Count && b.Heard[past + 1].At <= when) past++; if (past > 0) b.Heard.RemoveRange(0, past);
+        var (t0, a) = b.Heard[0]; var was = b.Shown;
+        b.Is = a; b.Shown = Spot(a); b.Facing = a.Facing;
+        if (b.Heard.Count > 1 && when > t0) { var (t1, c) = b.Heard[1]; float k = (float)((when - t0) / Math.Max(t1 - t0, 0.001)); b.Shown = Spot(a).Lerp(Spot(c), k); b.Facing = Mathf.LerpAngle(a.Facing, c.Facing, k); if (c.Does < Does.Fray) b.Is = c; }
+        if (!b.Placed) { b.Placed = true; was = b.Shown; } int worn = Worn[(int)b.Is.Figure]; bool troll = b.Is.Troll; float went = new Vector2(b.Shown.X - was.X, b.Shown.Z - was.Z).Length();
+        var moves = troll ? _trolls ??= Moves.Of("troll") : _folk ??= Moves.Of("human"); double since = Math.Max(0, when - t0), own = b.Is.Id * 0.618034 % 1; Clip clip; float phase;
+        float Loop(Clip c, float rest = 0) => (float)((_time / (moves.Length(c) + rest) + own) % 1);
+        // A movement done once, then a breath, then again.
+        float Again(Clip c, float rest) => Mathf.Min(1, Loop(c, rest) * (moves.Length(c) + rest) / moves.Length(c));
+        float Done(Clip c) => (float)Math.Clamp((b.Is.Through + since) / moves.Length(c), 0, 1); float Step(float stride) => (b.Phase = (b.Phase + went / stride) % 1);
+        switch (b.Is.Does)
+        {
+            case Does.Walk or Does.Run or Does.Climb when b.Is.Along.Riding: clip = Clip.Idle; phase = Loop(clip); break;
+            case Does.Walk when Crowd.Carries(worn, b.Is.Seed): clip = Clip.Carry; phase = Step(1.2f); break;
+            case Does.Walk: clip = Clip.Walk; phase = Step(troll ? Crowd.StrideOf(b.Is.Seed) : Crowd.WalkStride); break;
+            case Does.Run: clip = Clip.Run; phase = Step(Crowd.RunStride); break;
+            case Does.Climb: clip = Clip.Climb; phase = b.Phase = (b.Phase + Math.Abs(b.Shown.Y - was.Y) / Player.ClimbStride) % 1; break;
+            case Does.Fray: clip = Clip.Attack; phase = Again(clip, troll ? 0.9f : 0.55f); break;
+            case Does.Guard: clip = Clip.Guard; phase = Loop(clip); break;
+            case Does.Strike:
+                var arm = Folk.Holds(b.Is.Figure); if (arm == Arm.None) arm = Arm.Axe; var (swing, share) = troll ? (Clip.Attack, 1f) : SwingOf(arm);
+                clip = swing; phase = (float)Math.Clamp(b.Is.Through + since / (troll ? Combat.TrollSwing : Math.Max(0.1, Combat.Of(arm).Seconds)), 0, 1) * share; break;
+            case Does.Reel: clip = Clip.Hit; phase = Done(clip); break;
+            case Does.Fall: clip = Clip.Fall; phase = Done(clip); break;
+            case Does.Down: clip = Clip.Knockdown; phase = (float)Math.Clamp(b.Is.Through + since / Combat.TrollDown, 0, 1); break;
+            default: (clip, phase) = WorkAt(b.Is.Does, _time + own * 7); break;
+        }
+        if (clip != b.Clip) { b.Before = b.Clip; b.BeforePhase = b.LastPhase; b.Since = b.Fresh ? -9 : _time; b.Clip = clip; } b.LastPhase = phase; b.Fresh = false;
+        b.Train = Follow(b.Train, delta, b.Shown, was, b.Is.Along, b.Facing); float mixed = b.Is.Does >= Does.Strike ? 0 : 1 - (float)(_time - b.Since) / Gives;
+        _extras.Add(new Crowd.Extra(b.Is.Seed, Look.Commoner, Job.None, b.Shown + new Vector3(0, 0.02f + (b.Is.Along.Riding ? Saddle : 0), 0), b.Facing, clip, phase, b.Before, b.BeforePhase, Math.Max(0, mixed), Worn: worn));
+    }
+
+    /// <summary>How somebody looks so far into a piece of work: mostly still over the water, with a quick stab now and then.</summary>
+    static (Clip Clip, float Phase) WorkAt(Does doing, double gone) => doing switch
+    {
+        Does.Chop => (Clip.Chop, (float)(gone / Labour.StrokeSeconds % 1)), Does.Mine => (Clip.Mine, (float)(gone / Labour.StrokeSeconds % 1)), Does.Hammer => (Clip.Hammer, (float)(gone / 1.5 % 1)),
+        Does.Fork => (Clip.Fork, (float)(gone / 1.6 % 1)), Does.Knead => (Clip.Knead, (float)(gone / 1.5 % 1)), Does.Serve => (Clip.Serve, (float)(gone / 2.5 % 1)),
+        Does.Stab when gone % 3.2 > 2.4 => (Clip.Thrust, (float)((gone % 3.2 - 2.4) / 0.8)), _ => (Clip.Idle, (float)(gone / 4 % 1)),
+    };
+}

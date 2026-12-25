@@ -108,7 +108,7 @@ public partial class OnlineMain
             }
             if (site is not { } at) { GD.Print("raise: no ground to build on"); await snap("x-no-ground"); GetTree().Quit(1); return; }
             // The other one first, hand to hand, while they still stand together.
-            if (_mates.Values.FirstOrDefault() is { } friend) { await Go(friend.Shown, 2); _visit.Do("use"); await wait(0.8); if (_visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Id.StartsWith("help:")) is { Id: not null } let) _visit.Do(let.Id); await wait(0.5); await snap("a-let-them"); _visit.Do("close"); }
+            if (Friend is { } friend) { await Go(friend.Shown, 2); _visit.Do("use"); await wait(0.8); if (_visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Id.StartsWith("help:")) is { Id: not null } let) _visit.Do(let.Id); await wait(0.5); await snap("a-let-them"); _visit.Do("close"); }
             await Go(at + new Vector3(4.5f, 0, 4.5f), 1.5f); SetBuilding(true); _built.Part = _built.Parts.Find(p => p.Piece == "wall_stone_window");
             foreach (int x in new[] { -1, 1 }) foreach (int z in new[] { -1, 1 }) await Put(_visit.Who, "floor_plank", at.X + x, at.Z + z);
             foreach (int x in new[] { -2, 0, 2 }) foreach (int z in new[] { -2, 0, 2 }) if (x != 0 || z != 0) await Put(_visit.Who, "post_oak", at.X + x, at.Z + z);

@@ -1,0 +1,79 @@
+using LiteNetLib.Utils;
+using LivingWorld.Sim;
+namespace LivingWorld.Net;
+
+/// <summary>What somebody looks like: their clothes and the tool in their hand, or the cart they drive. The names are those the game draws by.</summary>
+public enum Figure : byte
+{
+    Townsman, Townswoman, Boy, Girl, Militia, MilitiaSword, MilitiaMaul, Guard, Builder, Smith, Baker, Innkeeper, Healer, Merchant, Farmer, Farmwife, Woodcutter, Miner, Troll, TrollWarrior, Wagon, HorseWagon,
+}
+/// <summary>What somebody is seen to do. From Strike on it is told how far they are through it.</summary>
+public enum Does : byte { Stand, Walk, Run, Climb, Chop, Mine, Hammer, Fork, Knead, Serve, Stab, Fray, Guard, Strike, Reel, Fall, Down }
+
+/// <summary>
+/// Somebody in sight. Players, the land's own people and trolls all come like this and nothing in it says which they are.
+/// The number is theirs only for as long as they are in sight, and only for whoever sees them. The seed gives their height and colours.
+/// </summary>
+/// <param name="Through">Of a blow or a troll knocked down, the share that is done; of a stagger or a fall, seconds.</param>
+public readonly record struct Seen(int Id, Figure Figure, int Seed, float X, float Y, float Up, float Facing, Does Does, float Through, Along Along)
+{
+    public bool Troll => Figure is Figure.Troll or Figure.TrollWarrior;
+}
+
+/// <summary>What goes over the line of one body at one moment, in whole numbers, so that it is easy to tell whether anything has changed.</summary>
+readonly record struct Glimpse(Figure Figure, ushort Seed, int X, int Y, short Up, byte Facing, Does Does, ushort Through, byte Led, byte Flags)
+{
+    /// <summary>Places are told to two centimetres.</summary>
+    const double Fine = 50; const int Rises = 32, Goes = 64, Far = 128;
+    public static int Whole(double metres) => (int)Math.Round(metres * Fine);
+    public static Glimpse Of(Figure figure, ushort seed, Point at, double up, double facing, Does does, double through = 0, Along along = default) =>
+        new(figure, seed, Whole(at.X), Whole(at.Y), Math.Abs(up) < 0.05 ? (short)0 : (short)Math.Clamp(up * 100, -30_000, 30_000), (byte)(int)Math.Round(facing / (2 * Math.PI) * 256), does, does < Does.Strike ? (ushort)0 : (ushort)Math.Clamp(through * 1000, 0, 5000), along.Led, along.Flags);
+
+    public const int Most = 17;
+    public void Write(NetDataWriter to, int id, int x, int y)
+    {
+        to.Put((ushort)id); to.Put((byte)((int)Does | (Up != 0 ? Rises : 0) | (Led != 0 || Flags != 0 ? Goes : 0))); to.Put((byte)Figure); to.Put(Seed); to.Put((short)(X - x)); to.Put((short)(Y - y)); to.Put(Facing);
+        if (Does >= Does.Strike) to.Put(Through); if (Up != 0) to.Put(Up); if (Led != 0 || Flags != 0) { to.Put(Led); to.Put(Flags); }
+    }
+    public static Seen Read(NetDataReader from, int x, int y)
+    {
+        int id = from.GetUShort(), what = from.GetByte(); var does = (Does)(what & 31); var figure = (Figure)from.GetByte(); int seed = from.GetUShort(); int ex = x + from.GetShort(), ey = y + from.GetShort(); float facing = (float)(from.GetByte() / 256.0 * 2 * Math.PI);
+        float through = does >= Does.Strike ? from.GetUShort() / 1000f : 0, up = (what & Rises) != 0 ? from.GetShort() / 100f : 0; var along = (what & Goes) != 0 ? Along.Of(from.GetByte(), from.GetByte()) : default;
+        return new(id, figure, seed, (float)(ex / Fine), (float)(ey / Fine), up, facing, does, through, along);
+    }
+}
+
+/// <summary>How people are told of, and how they look. The same for everybody.</summary>
+public static class Folk
+{
+    /// <summary>
+    /// How many tenths of a second go by between two words of somebody this far off. It goes by distance alone: were players told of
+    /// oftener than villagers, a game could tell them apart by that.
+    /// </summary>
+    public static int Every(double metres) => metres <= 30 ? 1 : metres <= 80 ? 3 : 10;
+    /// <summary>Whoever does nothing new is told of again after so many tenths, in case the last word was lost.</summary>
+    internal const int Again = 30;
+
+    static uint Mixed(uint x) { x ^= x >> 16; x *= 0x7feb352d; x ^= x >> 15; x *= 0x846ca68b; x ^= x >> 16; return x; }
+    static bool Woman(int seed) => (Mixed((uint)seed) >> 9 & 1) != 0;
+
+    /// <summary>What somebody wears, from what they do, as the game has it for the land's own people when nobody else is there.</summary>
+    internal static Figure Of(Look look, Job job, int seed, bool fights = false)
+    {
+        bool woman = Woman(seed);
+        return look switch { Look.Guard => Figure.Guard, Look.Troll => Figure.Troll, Look.TrollWarrior => Figure.TrollWarrior, Look.Child => woman ? Figure.Girl : Figure.Boy, Look.Carter => Figure.Wagon, _ => Trade() };
+        Figure Trade() => job switch
+        {
+            Job.Woodcutter => Figure.Woodcutter, Job.Miner => Figure.Miner, Job.Smith => Figure.Smith, Job.Builder => Figure.Builder, Job.Healer => Figure.Healer, Job.Farmer when !woman => Figure.Farmer,
+            _ when fights => ((Mixed((uint)seed) >> 11) % 3) switch { 0 => Figure.Militia, 1 => Figure.MilitiaSword, _ => Figure.MilitiaMaul },
+            Job.Farmer => Figure.Farmwife, Job.Baker => Figure.Baker, Job.Innkeeper => Figure.Innkeeper, Job.Carter => Figure.Merchant, _ => woman ? Figure.Townswoman : Figure.Townsman,
+        };
+    }
+    /// <summary>What somebody looks like who has a certain thing in hand.</summary>
+    internal static Figure With(Arm arm, int seed) => arm switch { Arm.Spear => Figure.Militia, Arm.SwordAndShield => Figure.MilitiaSword, Arm.Maul => Figure.MilitiaMaul, Arm.Axe => Figure.Woodcutter, Arm.Pick => Figure.Miner, Arm.Hammer => Figure.Builder, _ => Woman(seed) ? Figure.Townswoman : Figure.Townsman };
+    /// <summary>What a figure has in hand.</summary>
+    public static Arm Holds(Figure figure) => figure switch { Figure.Militia => Arm.Spear, Figure.MilitiaSword or Figure.Guard => Arm.SwordAndShield, Figure.MilitiaMaul => Arm.Maul, Figure.Woodcutter => Arm.Axe, Figure.Miner => Arm.Pick, Figure.Builder or Figure.Smith => Arm.Hammer, _ => Arm.None };
+    /// <summary>What they are seen to do at their work.</summary>
+    internal static Does WorkOf(Figure figure) => figure switch { Figure.Woodcutter => Does.Chop, Figure.Miner => Does.Mine, Figure.Smith or Figure.Builder => Does.Hammer, Figure.Farmer or Figure.Farmwife => Does.Fork, Figure.Baker => Does.Knead, Figure.Innkeeper => Does.Serve, _ => Does.Stand };
+    public static Does At(Busy what) => what switch { Busy.Fell or Busy.Clear => Does.Chop, Busy.Gather or Busy.Till => Does.Fork, Busy.Mind or Busy.Craft => Does.Knead, Busy.Fish or Busy.Hunt => Does.Stab, _ => Does.Stand };
+}

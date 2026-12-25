@@ -35,11 +35,13 @@ public sealed partial class Host : IDisposable
         public Point At; public float Up, Facing; public Gait Gait;
         /// <summary>How far they may still go before they have gone too fast, in metres.</summary>
         public double Leave = 4; public int Puts; public double SaidAt = -10;
-        /// <summary>The hours they have been sent, and who they have been told of in each.</summary>
-        public readonly Dictionary<long, HashSet<int>> Told = new(); public Frame Sent = new();
+        /// <summary>The last hour they have been sent.</summary>
+        public Frame Sent = new();
+        /// <summary>What they themselves go by in <see cref="LookAbout"/>, everybody they see, the numbers those go by, and who has just gone out of sight.</summary>
+        public long Face; public readonly Dictionary<long, Beheld> Sees = new(); public readonly HashSet<ushort> Taken = new(); public readonly List<(ushort Id, int At)> Lost = new();
         /// <summary>Who they are in the land, and the secret by which they are known again.</summary>
         public required string Secret; public required Dealings Deals;
-        public Standing? Stood; public string? Shown; public Thing[] Laid = Array.Empty<Thing>(); public required Brawl Brawl; public float? Blow; public bool SawMovers; public int MoversSaid;
+        public Standing? Stood; public string? Shown; public Thing[] Laid = Array.Empty<Thing>(); public required Brawl Brawl; public float? Blow;
         public double PagedAt, Asks = 10; public readonly Queue<string> Wants = new();
         /// <summary>Which of the land's settlers they are, what they have asked of the builder's hand, what they have put up on this visit, and what they have been told stands.</summary>
         public required int Who; public double Hands = 12; public readonly Queue<Wish> Wishes = new(); public readonly List<(Yard Yard, Lot Lot, Laid Piece)> Built = new(); public readonly Dictionary<Lot, (int Keeper, int Version, bool May)> Shows = new();
@@ -48,7 +50,7 @@ public sealed partial class Host : IDisposable
     readonly HostOptions _o; readonly Action<string> _log; readonly NetManager _net; readonly EventBasedNetListener _ears = new();
     readonly Dictionary<NetPeer, Guest> _guests = new(); readonly Dictionary<NetPeer, Knock> _knocked = new(); readonly ECDsa _self; readonly Dictionary<string, Known> _known = new(); readonly object _gate = new(); readonly Random _dice = new();
     readonly RealmFrames _frames; Frame _now, _ready = null!; Task<Frame>? _next; bool _hasReady; double _part; int _ids;
-    double _time, _savedAt, _nearAt, _peopleAt; Task? _saving; readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew(); double _last;
+    double _time, _savedAt; Task? _saving; readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew(); double _last;
     (Frame Was, Frame Now, byte[] Bytes)? _packed;
 
     public Realm Realm => _frames.Realm;
@@ -67,7 +69,7 @@ public sealed partial class Host : IDisposable
             var realm = new Realm(new RealmOptions { Seed = _o.Seed }); _frames = new RealmFrames(realm); _log($"A new land, seed {_o.Seed}. Letting {_o.Years} years go by.");
             _frames.Skip(_o.Years * World.DaysPerYear * 24 + 7); _now = _frames.Next();
         }
-        _self = Self(); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000 };
+        _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000 };
         _ears.ConnectionRequestEvent += r =>
         {
             if (_knocked.Count >= _o.MostPlayers) { Refuse(r, "The land is full."); return; }
@@ -93,16 +95,14 @@ public sealed partial class Host : IDisposable
         _part += delta / _o.SecondsPerHour;
         if (!_hasReady && _next == null && _part > 0.4) _next = Task.Run(() => { var t = System.Diagnostics.Stopwatch.StartNew(); Frame f; lock (_gate) f = _frames.Next(); WorstHour = Math.Max(WorstHour, t.Elapsed.TotalMilliseconds); return f; });
         // The coming hour goes out as soon as it is known, so that every game has it when the hour turns.
-        if (_next is { IsCompleted: true }) { _ready = _next.GetAwaiter().GetResult(); _next = null; _hasReady = true; foreach (var g in _guests.Values) { SendHour(g, _ready); TellOfPeople(g, _ready, 0); } }
+        if (_next is { IsCompleted: true }) { _ready = _next.GetAwaiter().GetResult(); _next = null; _hasReady = true; foreach (var g in _guests.Values) SendHour(g, _ready); }
         if (_part >= 1)
         {
-            if (_hasReady) { _now = _ready; _hasReady = false; _part = Math.Min(_part - 1, 0.3); long hour = Protocol.HourOf(_now); foreach (var g in _guests.Values) foreach (long old in g.Told.Keys.Where(h => h < hour).ToList()) g.Told.Remove(old); }
+            if (_hasReady) { _now = _ready; _hasReady = false; _part = Math.Min(_part - 1, 0.3); }
             else _part = 1;
         }
         foreach (var g in _guests.Values) if (!g.Brawl.Fray.Swinging) g.Leave = Math.Min(g.Leave + delta * Protocol.Fastest * (1 + (g.Stood?.Swifter ?? 0)) * 1.1, 12);
-        See(delta); SendMovers(); ShowBuilt();
-        if (_time >= _nearAt + 0.1) { _nearAt = _time; foreach (var g in _guests.Values) SendNear(g); }
-        if (_time >= _peopleAt + 0.5) { _peopleAt = _time; foreach (var g in _guests.Values) { TellOfPeople(g, _now, _part); if (_hasReady) TellOfPeople(g, _ready, 0); } }
+        See(delta); TellOfFolk(); ShowBuilt();
         if (_o.File != null && _time >= _savedAt + _o.SaveEvery && _next == null && _saving is not { IsCompleted: false }) { _savedAt = _time; Save(false); }
     }
 
@@ -132,10 +132,10 @@ public sealed partial class Host : IDisposable
 
     void Come(NetPeer peer)
     {
-        var g = Enter(peer, ++_ids); _guests[peer] = g;
+        var g = Enter(peer, ++_ids); NewFace(g); _guests[peer] = g;
         var w = new NetDataWriter(); w.Put((byte)Tells.Welcome); w.Put(g.Id); w.Put(g.Who); w.Put(_o.Seed); w.Put((float)_o.SecondsPerHour); w.Put((float)g.At.X); w.Put((float)g.At.Y); w.Put(Protocol.HourOf(_now)); w.Put((float)_part);
         Send(g, w); Send(g, Protocol.PackGround(Realm.Land));
-        SendHour(g, _now); TellOfPeople(g, _now, _part); if (_hasReady) { SendHour(g, _ready); TellOfPeople(g, _ready, 0); }
+        SendHour(g, _now); if (_hasReady) SendHour(g, _ready);
         _log($"Player {g.Id} has come, near {_now.Places.OrderBy(p => Map.Distance(p.Centre, g.At)).First().Name}. {_guests.Count} here.");
     }
 
@@ -168,7 +168,7 @@ public sealed partial class Host : IDisposable
             case Asks.Say:
                 string text = from.GetString(Protocol.SayAtMost * 2).Trim(); if (text.Length == 0 || text.Length > Protocol.SayAtMost || _time < g.SaidAt + 0.5) return; g.SaidAt = _time;
                 text = new string(text.Where(c => !char.IsControl(c)).ToArray());
-                foreach (var o in _guests.Values) if (Map.Distance(o.At, g.At) <= Protocol.Hears) { var w = new NetDataWriter(); w.Put((byte)Tells.Heard); w.Put(g.Id); w.Put(text); Send(o, w); }
+                foreach (var o in _guests.Values) if (Map.Distance(o.At, g.At) <= Protocol.Hears) { var w = new NetDataWriter(); w.Put((byte)Tells.Heard); w.Put(o == g ? 0 : NumberOf(o.Id, g.Id)); w.Put(o == g); w.Put(text); Send(o, w); }
                 return;
             case Asks.Do:
                 // Nobody presses more than this many buttons in a second. What is asked for is seen to in Step, in the order it came.
@@ -189,29 +189,7 @@ public sealed partial class Host : IDisposable
     {
         // Everybody who was here an hour ago needs the same difference, so it is worked out once.
         if (_packed is not { } p || p.Was != g.Sent || p.Now != f) _packed = p = (g.Sent, f, Protocol.Pack(g.Sent, f));
-        LargestJoin = Math.Max(LargestJoin, p.Bytes.Length); Send(g, p.Bytes); g.Sent = f; g.Told[Protocol.HourOf(f)] = new();
-    }
-
-    /// <summary>Tells a player of the people who have come within sight in an hour and whom they have not been told of.</summary>
-    void TellOfPeople(Guest g, Frame f, double part)
-    {
-        long hour = Protocol.HourOf(f); if (!g.Told.TryGetValue(hour, out var told)) return; List<Walker>? fresh = null;
-        for (int i = 0; i < f.Count; i++)
-        {
-            ref readonly var w = ref f.Walkers[i]; if (told.Contains(w.Id)) continue; w.At(part, out var at, out _, out _);
-            if (Math.Abs(at.X - g.At.X) > Protocol.SeesPeople || Math.Abs(at.Y - g.At.Y) > Protocol.SeesPeople) continue;
-            told.Add(w.Id); (fresh ??= new()).Add(w);
-        }
-        if (fresh != null) Send(g, Protocol.PackWalkers(hour, fresh));
-    }
-
-    /// <summary>Ten times a second: the hour's hand, and the players within sight, the nearest thirty of them.</summary>
-    void SendNear(Guest g)
-    {
-        var near = _guests.Values.Where(o => o != g && Map.Distance(o.At, g.At) <= Protocol.SeesPlayers).OrderBy(o => Map.Distance(o.At, g.At)).Take(30).ToList();
-        var w = new NetDataWriter(); w.Put((byte)Tells.Near); w.Put(Protocol.HourOf(_now)); w.Put((float)_part); w.Put((byte)near.Count);
-        foreach (var o in near) { w.Put(o.Id); w.Put((float)o.At.X); w.Put((float)o.At.Y); w.Put(o.Up); w.Put(o.Facing); w.Put((byte)o.Gait); w.Put((byte)o.Deals.Doing); var along = o.Stood?.Along ?? default; w.Put(along.Led); w.Put(along.Flags); w.Put((byte)o.Brawl.Arm); w.Put((byte)ActOf(o, out float through)); w.Put(through); }
-        Send(g, w, DeliveryMethod.Sequenced);
+        LargestJoin = Math.Max(LargestJoin, p.Bytes.Length); Send(g, p.Bytes); g.Sent = f;
     }
 
     // ---- keeping it ----

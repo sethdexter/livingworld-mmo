@@ -77,7 +77,7 @@ public sealed partial class Host
             .Concat(Realm.Spills.Select(s => new Thing(Job.None, (float)s.At.X, (float)s.At.Y, 0, 1 + (int)(s.Weight / 5), 0))).ToList();
         foreach (var g in _guests.Values)
         {
-            var near = all.Where(t => Map.Distance(new(t.X, t.Y), g.At) <= Protocol.SeesPlayers).Take(200).ToArray(); if (near.SequenceEqual(g.Laid)) continue; g.Laid = near;
+            var near = all.Where(t => Map.Distance(new(t.X, t.Y), g.At) <= Protocol.SeesThings).Take(200).ToArray(); if (near.SequenceEqual(g.Laid)) continue; g.Laid = near;
             var w = new NetDataWriter(); w.Put((byte)Tells.Things); w.Put((byte)near.Length); foreach (var t in near) { w.Put((short)t.Craft); w.Put(t.X); w.Put(t.Y); w.Put(t.Built); w.Put(t.Grain); w.Put(t.Logs); } Send(g, w);
         }
     }

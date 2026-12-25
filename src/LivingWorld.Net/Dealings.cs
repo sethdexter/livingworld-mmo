@@ -225,11 +225,21 @@ sealed partial class Dealings
             all.Select(b => new Line($"{(b.Inn ? "The inn of" : "A corner with")} the {_realm.NameOf(_realm.Families[b.Family])} family, for {Coin(b.Price)} a night", Me.Bed == b.Family ? new Knob("leavebed", "Leave it", true) : new Knob($"bed:{b.Family}", "Take it", Me.Coins >= b.Price))).ToArray());
     }
 
+    /// <summary>What there is to go unknown with, and how far they are known already.</summary>
+    Line Guise()
+    {
+        var (named, told) = _realm.SoughtIn(Me); string sought = named > 0 ? $" Guards have your name in {(named == 1 ? "one place" : $"{named} places")}." : ""; if (told > 0) sought += $" In {(told == 1 ? "one place" : $"{told} places")} they were told of somebody dressed as you are.";
+        if (Me.Hooded && _realm.PlaceAt(At) is { } near && _realm.WaryIn(Me, near) is { Wont: > 0 } w) sought += $"\n[color=#c9a227]With your face hidden {w.Wont} of the {w.Of} households of {near.Name} will not deal with you.[/color]";
+        return new($"{(Me.Hooded ? "Your hood is up." : Me.HasHood ? "Your hood is down." : "You have no hood. One is cut from a length of cloth.")} Other clothes are a set that a tailor made.{sought}",
+            Me.HasHood ? new Knob("hood", Me.Hooded ? "Put your hood down" : "Put your hood up", true) : new Knob("makehood", "Cut a hood", Me.Has(Ware.Cloth) > 0), new Knob("coat", "Put on other clothes", Me.Has(Ware.Clothes) > 0));
+    }
+
     Sheet MyPage()
     {
         var pack = Enum.GetValues<Ware>().Where(w => Me.Has(w) > 0).Select(w => $"{Me.Has(w)} {Realm.Named(w)}").ToList(); var lines = new List<Line>();
         if (Me.Health < 100) lines.Add(new($"You are hurt, {Me.Health} of 100. It mends by itself if you eat, slowly, and faster with herbs on it.", new Knob("bind", "Bind it with a bundle of herbs", Me.Has(Ware.Herb) > 0)));
-        lines.Add(new($"To fight with you have {string.Join(", ", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => w.Name).DefaultIfEmpty("nothing"))}.", new Knob("hood", Me.Hooded ? "Put your hood down" : "Put your hood up", true), new Knob("coat", "Turn your coat", true)));
+        lines.Add(new($"To fight with you have {string.Join(", ", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => w.Name).DefaultIfEmpty("nothing"))}."));
+        lines.Add(Guise());
         StoneRows(lines);
         for (int n = 0; n < _realm.Tasks.Count; n++)
             if (_realm.Tasks[n] is { State: JobState.Open } t && t.Who == Me) lines.Add(new($"{t.Job.Text}\n{t.Did} of {t.Job.Count} done  ·  {Coin(t.Held)} coins  ·  {Math.Max(0, t.Due - _realm.Day)} days left", new Knob("head:" + Name(t.Job), "Point the way", _heading != t), new Knob("drop:" + Name(t.Job), "Give it up", true)));
@@ -299,8 +309,9 @@ sealed partial class Dealings
                 var got = _realm.TakeJob(Me, job); if (got != null) _heading = got; _word = got != null ? "It is yours. The arrow shows the way." : _realm.WhyNot(Me, job) ?? "That has been seen to."; break;
             case "forge": _word = _realm.Forges(Me, N(1)).Any(x => x.Arm == (Arm)N(2) && x.Price <= N(3)) && _realm.Forge(Me, N(1), (Arm)N(2)) ? $"{Large(Combat.Of((Arm)N(2)).Name)} is yours. G takes it in hand." : "They cannot make it at that price now."; break;
             case "bind": _word = _realm.Bind(Me) ? "You bind the wound with herbs." : "You need a bundle of herbs."; break;
-            case "hood": Me.Dress(Me.Look, !Me.Hooded); break;
-            case "coat": Me.Dress((Me.Look + 1) % 4, Me.Hooded); _word = "You turn your coat. Whoever was told what you had on will not know you by it."; break;
+            case "hood": _word = _realm.Hood(Me, !Me.Hooded).Say; break;
+            case "makehood": _word = _realm.MakeHood(Me).Say; break;
+            case "coat": _word = _realm.ChangeClothes(Me).Say; break;
             case "rob": _word = Said(_frames.Rob(Me, N(1), At, Part, Now)); break;
             case "steal": _word = Said(_frames.Steal(Me, N(1), 5, At, Part, Now)); break;
             case "kill": var body = _frames.Where(N(1), Part, Now); var deed = _frames.Kill(Me, N(1), At, Part, Now); _word = deed.Say; if (deed.Done && body is { } lay) { Killed = (N(1), lay.At); Open(""); } break;

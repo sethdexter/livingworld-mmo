@@ -1,0 +1,106 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using LiteNetLib;
+using LiteNetLib.Utils;
+using LivingWorld.Sim;
+namespace LivingWorld.Net;
+
+// Who is in sight, told to each player ten times a second. Everybody goes through here and comes out alike: a game that has been
+// meddled with can read all that is sent to it, so nothing sent may say who is a player, who somebody is, or where they mean to go.
+public sealed partial class Host
+{
+    /// <summary>Somebody as one player has them: the number they go by there, what was last said of them and when.</summary>
+    sealed class Beheld { public ushort Id; public Glimpse Last; public int SaidAt = int.MinValue / 2, SeenAt; }
+
+    const double Cell = 100;
+    readonly Dictionary<(int X, int Y), List<(long Key, Glimpse Is, Point At)>> _about = new(); readonly byte[] _salt; int _tick; long _faces = 1L << 40; double _folkAt;
+
+    /// <summary>
+    /// Height and colours, the same for somebody every time and to everybody. There are few enough that thousands share each,
+    /// so it does for a witness and not for a list of who is who.
+    /// </summary>
+    ushort Seed(long who, int clothes = 0) { Span<byte> all = stackalloc byte[12], made = stackalloc byte[32]; BinaryPrimitives.WriteInt64LittleEndian(all, who); BinaryPrimitives.WriteInt32LittleEndian(all[8..], clothes); HMACSHA256.HashData(_salt, all, made); return (ushort)(BinaryPrimitives.ReadUInt16LittleEndian(made) & 0xFFF); }
+    readonly Dictionary<(long, int), ushort> _seeds = new();
+    ushort SeedOf(long who, int clothes = 0) => _seeds.TryGetValue((who, clothes), out ushort s) ? s : _seeds[(who, clothes)] = Seed(who, clothes);
+
+    /// <summary>Everybody who is about, at this moment.</summary>
+    void LookAbout()
+    {
+        foreach (var some in _about.Values) some.Clear(); if (_seeds.Count > 100_000) _seeds.Clear(); var loose = new HashSet<int>();
+        foreach (var g in _guests.Values)
+        {
+            var b = g.Brawl;
+            foreach (var f in b.Fray.Foes) { var (does, k) = f.Doing switch { FoeDoing.Swinging => (Does.Strike, f.Clock / Combat.TrollSwing), FoeDoing.Reeling => (Does.Reel, f.Clock), FoeDoing.Down => (Does.Down, f.Clock / Combat.TrollDown), FoeDoing.Resting => (Does.Stand, 0), _ => (Does.Walk, 0) }; loose.Add(f.Id); Put(f.Id, Figure.TrollWarrior, SeedOf(f.Id), f.At, f.Facing, does, k); }
+            foreach (var a in b.Fray.Allies)
+            {
+                var (look, job) = b.Beside.GetValueOrDefault(a.Id); var (does, k) = a.Doing switch { AllyDoing.Swinging => (Does.Strike, a.Clock / Combat.Of(a.Arm).Seconds), AllyDoing.Reeling => (Does.Reel, a.Clock), AllyDoing.Resting => (Does.Stand, 0), AllyDoing.Leaving => (Does.Walk, 0), _ => (Does.Run, 0) };
+                ushort seed = SeedOf(a.Id); var figure = Folk.Of(look, job, seed); if (a.Doing is not (AllyDoing.Running or AllyDoing.Leaving) && Folk.Holds(figure) != a.Arm) figure = Folk.With(a.Arm, seed); loose.Add(a.Id); Put(a.Id, figure, seed, a.At, a.Facing, does, k);
+            }
+            foreach (var (id, c) in b.Chasers) { loose.Add(id); Put(id, Figure.Guard, SeedOf(id), c.At, c.Facing, Does.Run, 0); }
+        }
+        for (int i = 0; i < _now.Count; i++)
+        {
+            ref readonly var w = ref _now.Walkers[i]; if (loose.Contains(w.Id) || !w.At(_part, out var at, out double facing, out bool moving)) continue;
+            ushort seed = SeedOf(w.Id); var figure = w.Look == Look.Carter && w.ByHorse ? Figure.HorseWagon : Folk.Of(w.Look, w.Job, seed, w.Fights); double through = 0; Does does;
+            if (_part >= w.FallsAt) { does = Does.Fall; through = (_part - w.FallsAt) * _o.SecondsPerHour; }
+            else if (moving) does = w.Look is not (Look.Troll or Look.TrollWarrior or Look.Carter) && (w.Fights || w.Speed / _o.SecondsPerHour > Hurries) ? Does.Run : Does.Walk;
+            else does = w.Fights && _part >= w.Stop ? Does.Fray : w.Works ? Folk.WorkOf(figure) : Does.Stand;
+            Put(w.Id, figure, seed, at, facing, does, through);
+        }
+        // The dead lie as they fell, in what they wore. One who fell this hour is among the walkers still.
+        foreach (var d in _now.Bodies) { long who = d.Id >= 0 ? d.Id : -1L - (Glimpse.Whole(d.At.X) * 1_000_003L ^ Glimpse.Whole(d.At.Y) & 0xFFFFFF); ushort seed = SeedOf(who); Put(who, Folk.Of(d.Look, d.Job, seed, true), seed, d.At, d.Facing, Does.Fall, 5); }
+        foreach (var g in _guests.Values)
+        {
+            var arm = g.Deals.Doing is Busy.Fell or Busy.Clear ? Arm.Axe : g.Deals.Doing is Busy.Fish or Busy.Hunt ? Arm.Spear : g.Brawl.Arm; ushort seed = SeedOf(-2L - g.Who - (1L << 41), g.Deals.Me.Look); var act = ActOf(g, out float through); var along = g.Stood?.Along ?? default;
+            var does = act != Does.Stand ? act : g.Deals.Doing != Busy.None ? Folk.At(g.Deals.Doing) : g.Gait switch { Gait.Walk => Does.Walk, Gait.Run => Does.Run, Gait.Climb => Does.Climb, _ => Does.Stand };
+            Lay(g.Face, Glimpse.Of(Folk.With(arm, seed), seed, g.At, g.Up, g.Facing, does, through, along), g.At);
+        }
+        void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through), at);
+        void Lay(long key, Glimpse g, Point at) { var c = ((int)Math.Floor(at.X / Cell), (int)Math.Floor(at.Y / Cell)); if (!_about.TryGetValue(c, out var some)) _about[c] = some = new(); some.Add((key, g, at)); }
+    }
+    /// <summary>Metres a second above which somebody is running, as the game draws it.</summary>
+    const double Hurries = 4.2;
+
+    /// <summary>Tells each player of everybody within sight: those near by ten times a second, the others less often, and at once who has gone.</summary>
+    void TellOfFolk()
+    {
+        if (_time < _folkAt + 0.1) return; _folkAt = _time; if (_guests.Count == 0) return; _tick++; LookAbout(); var fresh = new List<(ushort Id, Glimpse Is)>();
+        foreach (var g in _guests.Values)
+        {
+            fresh.Clear(); int reach = (int)Math.Ceiling(Protocol.SeesPeople / Cell), cx = (int)Math.Floor(g.At.X / Cell), cy = (int)Math.Floor(g.At.Y / Cell);
+            for (int x = cx - reach; x <= cx + reach; x++) for (int y = cy - reach; y <= cy + reach; y++)
+            {
+                if (!_about.TryGetValue((x, y), out var some)) continue;
+                foreach (var (key, now, at) in some)
+                {
+                    double far = Map.Distance(at, g.At); if (key == g.Face || far > Protocol.SeesPeople) continue;
+                    if (!g.Sees.TryGetValue(key, out var k)) { ushort id; do id = (ushort)_dice.Next(1, 65536); while (!g.Taken.Add(id)); g.Sees[key] = k = new Beheld { Id = id }; }
+                    if (k.SeenAt == _tick) continue; k.SeenAt = _tick;      // somebody who fell is in the hour twice as it turns
+                    int every = Folk.Every(far); bool due = k.SaidAt < 0 || (_tick + k.Id) % every == 0; if (!due || now == k.Last && _tick - k.SaidAt < Folk.Again) continue;
+                    k.Last = now; k.SaidAt = _tick; fresh.Add((k.Id, now));
+                }
+            }
+            foreach (var (key, k) in g.Sees) if (k.SeenAt != _tick) { g.Sees.Remove(key); g.Lost.Add((k.Id, _tick)); }
+            // Said again for a while, since any one word may be lost. Only then may somebody else go by that number.
+            g.Lost.RemoveAll(l => { if (_tick - l.At < 60) return false; g.Taken.Remove(l.Id); return true; });
+            // By number, which is chance, so that not even the order says anything.
+            fresh.Sort((a, b) => a.Id.CompareTo(b.Id)); var gone = g.Lost.Where(l => _tick - l.At < 6).Take(150).ToList(); int bx = Glimpse.Whole(g.At.X), by = Glimpse.Whole(g.At.Y), next = 0, room = g.Peer.GetMaxSinglePacketSize(DeliveryMethod.Sequenced) - Sealed.Tag - 8; bool first = true;
+            do
+            {
+                var w = new NetDataWriter(); w.Put((byte)Tells.Folk); w.Put(Protocol.HourOf(_now)); w.Put((float)_part); w.Put(bx); w.Put(by); w.Put((byte)(first ? gone.Count : 0)); if (first) foreach (var l in gone) w.Put(l.Id); first = false;
+                while (next < fresh.Count && w.Length + Glimpse.Most <= room) { fresh[next].Is.Write(w, fresh[next].Id, bx, by); next++; } Send(g, w, DeliveryMethod.Sequenced);
+            } while (next < fresh.Count);
+        }
+    }
+    /// <summary>They are somewhere else all at once, which no villager ever is. So whoever sees them there sees somebody new.</summary>
+    void NewFace(Guest g) => g.Face = ++_faces;
+    /// <summary>The number one player has for another, or 0 if they are not in sight.</summary>
+    internal int NumberOf(int seer, int who) { var g = _guests.Values.First(g => g.Id == seer); var o = _guests.Values.FirstOrDefault(o => o.Id == who); return o != null && g.Sees.TryGetValue(o.Face, out var k) ? k.Id : 0; }
+    internal int NumberOfSoul(int seer, int id) => _guests.Values.First(g => g.Id == seer).Sees.TryGetValue(id, out var k) ? k.Id : 0;
+
+    Does ActOf(Guest g, out float through)
+    {
+        var b = g.Brawl; through = 0; if (b.DownAt >= 0) { through = (float)(_time - b.DownAt); return Does.Fall; } if (b.Fray.Swinging) { through = (float)b.Fray.SwingPart; return Does.Strike; }
+        if (_time < b.HitAt + 0.35) { through = (float)(_time - b.HitAt); return Does.Reel; } return Shielded(g) ? Does.Guard : Does.Stand;
+    }
+}

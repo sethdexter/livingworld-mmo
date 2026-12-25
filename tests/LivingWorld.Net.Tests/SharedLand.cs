@@ -13,6 +13,9 @@ public class SharedLand
         while (t.Elapsed.TotalSeconds < seconds) { double now = t.Elapsed.TotalSeconds; host.Step(); foreach (var v in all) v.Step(now - last); last = now; if (so()) return true; Thread.Sleep(5); }
         return so();
     }
+    /// <summary>One player as another has them, or null. Only the server can say which of those in sight that is.</summary>
+    internal static Seen? Mate(Host host, Visit seer, Visit other) => seer.Me >= 0 && other.Me >= 0 && seer.About.TryGetValue(host.NumberOf(seer.Me, other.Me), out var s) ? s : null;
+    internal static bool Met(Host host, Visit a, Visit b) => a.Now != null && b.Now != null && Mate(host, a, b) != null && Mate(host, b, a) != null;
     internal static Host Land(double hour = 600, int years = 1, string? file = null) => new(new HostOptions { Port = 0, Years = years, SecondsPerHour = hour, File = file });
 
     [Fact]
@@ -24,19 +27,13 @@ public class SharedLand
         // The same hour at both ends, part by part.
         Assert.True(Until(host, new[] { a }, () => Protocol.HourOf(a.Now!) == host.Clock.Hour));
         var now = (Frame)typeof(Host).GetField("_now", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!;
-        foreach (var part in new[] { "Homes", "Commons", "Wear", "Trees", "Works", "Beds", "Herds", "Tents", "Places", "HouseLived", "HouseStages", "Counters", "Camps", "Wall" })
+        foreach (var part in new[] { "Homes", "Commons", "Wear", "Trees", "Works", "Beds", "Herds", "Tents", "Places", "HouseStages", "HouseLived", "Counters", "Camps", "Wall" })
         {
             var x = (Array)typeof(Frame).GetField(part)!.GetValue(now)!; var y = (Array)typeof(Frame).GetField(part)!.GetValue(a.Now)!; Assert.Equal(x.Length, y.Length);
             for (int i = 0; i < x.Length; i++) Same(x.GetValue(i), y.GetValue(i), part);
         }
-        // Everybody within sight at this moment is there, and is where the server has them.
-        double at = host.Clock.Part; int near = 0;
-        for (int i = 0; i < now.Count; i++)
-        {
-            ref readonly var w = ref now.Walkers[i]; w.At(at, out var p, out _, out _); if (Map.Distance(p, a.At) > Protocol.SeesPeople - 60) continue; near++;
-            int id = w.Id; var there = a.Now!.Walkers.Take(a.Now.Count).Single(o => o.Id == id); there.At(at, out var q, out _, out _); Assert.True(Map.Distance(p, q) < 0.1, $"{Map.Distance(p, q)} m off");
-        }
-        Assert.True(near > 5, $"only {near} near");
+        // What people will do next is not told, nor who died where.
+        Assert.Equal(0, a.Now!.Count); Assert.Empty(a.Now.Walkers); Assert.Empty(a.Now.Bodies);
         static void Same(object? x, object? y, string where)
         {
             if (x is double d) { Assert.True(Math.Abs(d - (double)y!) <= 1e-3 + Math.Abs(d) * 1e-6, where); return; }
@@ -50,35 +47,70 @@ public class SharedLand
     public void TwoPlayersSeeEachOtherWalkAndHearEachOther()
     {
         using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };
-        Assert.True(Until(host, both, () => a.Now != null && b.Now != null && a.Others.Length == 1 && b.Others.Length == 1, 40));
+        Assert.True(Until(host, both, () => Met(host, a, b), 40));
         // They may have arrived out of earshot of each other, so one walks up to the other.
         var from = a.At; var to = b.At; double all = Map.Distance(from, to); string? heard = null; b.Said += (who, text) => heard = $"{who}:{text}"; var t = System.Diagnostics.Stopwatch.StartNew();
-        Assert.True(Until(host, both, () => { a.Stand(Map.Between(from, to, Math.Min(1, t.Elapsed.TotalSeconds * 5 / Math.Max(all, 0.1))), 0, 1, Gait.Run); return Map.Distance(new(b.Others[0].X, b.Others[0].Y), to) < 0.01; }));
-        Assert.Equal(a.Me, b.Others[0].Id); a.Say("Well met."); Assert.True(Until(host, both, () => heard != null)); Assert.Equal($"{a.Me}:Well met.", heard);
-        a.Dispose(); Assert.True(Until(host, new[] { b }, () => b.Others.Length == 0));
+        Assert.True(Until(host, both, () => { a.Stand(Map.Between(from, to, Math.Min(1, t.Elapsed.TotalSeconds * 5 / Math.Max(all, 0.1))), 0, 1, Gait.Run); return Mate(host, b, a) is { } m && Map.Distance(new(m.X, m.Y), to) < 0.03; }));
+        int number = Mate(host, b, a)!.Value.Id; a.Say("Well met."); Assert.True(Until(host, both, () => heard != null)); Assert.Equal($"{number}:Well met.", heard);
+        a.Dispose(); Assert.True(Until(host, new[] { b }, () => !b.About.ContainsKey(number)));
+    }
+
+    [Fact]
+    public void AGameCannotTellAPlayerFromAVillager()
+    {
+        using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b }; Assert.True(Until(host, both, () => Met(host, a, b), 40));
+        // Everybody within sight is there, under a number that is not their own.
+        var now = (Frame)typeof(Host).GetField("_now", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; Until(host, both, () => false, 0.5);
+        var here = Enumerable.Range(0, now.Count).Where(i => now.Walkers[i].At(host.Clock.Part, out var p, out _, out _) && Map.Distance(p, a.At) < Protocol.SeesPeople - 60).Select(i => now.Walkers[i].Id).ToList(); Assert.True(here.Count > 5, $"only {here.Count} near");
+        Assert.InRange(here.Count(id => !a.About.ContainsKey(host.NumberOfSoul(a.Me, id))), 0, 1); Assert.InRange(here.Count(id => host.NumberOfSoul(a.Me, id) == id), 0, 1);       // one may come out of a door this moment
+        // A villager and the other player go the same way at the same pace, side by side: near by, and then farther off. Both are in plain clothes with nothing in hand.
+        var field = SharedFights.Field(host); SharedFights.Place(host, a, field); int i = Enumerable.Range(0, now.Count).First(i => now.Walkers[i].Look == Look.Commoner); int id = now.Walkers[i].Id;
+        foreach (double far in new[] { 12.0, 50, 120 })
+        {
+            var from = new Point(field.X + far, field.Y); var to = new Point(from.X, from.Y + 12); SharedFights.Place(host, b, from); double part = host.Clock.Part + 1 / 600.0, lasts = 8 / 600.0;
+            now.Walkers[i] = new Walker { Id = id, Look = Look.Commoner, Job = Job.None, From = new(from.X + 2, from.Y), To = new(to.X + 2, to.Y), Path = new() { new(from.X + 2, from.Y), new(to.X + 2, to.Y) }, Metres1 = 12, Start = (float)part, Stop = (float)(part + lasts), FallsAt = 2 };
+            Until(host, both, () => host.Clock.Part >= part + 0.5 / 600); int player = host.NumberOf(a.Me, b.Me), villager = host.NumberOfSoul(a.Me, id); Assert.NotEqual(0, player); Assert.NotEqual(0, villager);
+            var words = new Dictionary<int, List<Seen>> { [player] = new(), [villager] = new() }; void Hears(Seen s) { if (words.TryGetValue(s.Id, out var l)) l.Add(s); } a.Saw += Hears; double sent = 0;
+            Until(host, both, () => { double t = (host.Clock.Part - part) / lasts; if (t > sent + 0.01) { sent = t; b.Stand(Map.Between(from, to, Math.Min(t, 1)), 0, (float)(Math.PI / 2), Gait.Walk); } return t >= 0.9; }); a.Saw -= Hears;
+            // The same word at the same times, but for one more or less.
+            Assert.InRange(words[player].Count - words[villager].Count, -1, 1); Assert.True(words[player].Count >= 6, $"{words[player].Count} at {far} m");
+            Assert.All(words.Values.SelectMany(l => l), s => { Assert.Equal(Does.Walk, s.Does); Assert.Equal(0, s.Up); Assert.Equal(default, s.Along); Assert.True(s.Figure is Figure.Townsman or Figure.Townswoman); Assert.InRange(s.Facing, 1.54, 1.6); Assert.InRange(s.Seed, 0, 0xFFF); });
+        }
+        // Whoever is put somewhere else is somebody new there: nobody of the land is ever in two places so soon.
+        int was = host.NumberOf(a.Me, b.Me); SharedFights.Place(host, b, new(field.X, field.Y + 40)); Assert.True(Until(host, both, () => Mate(host, a, b) is { } m && Math.Abs(m.Y - field.Y - 40) < 0.1)); Assert.NotEqual(was, host.NumberOf(a.Me, b.Me)); Assert.True(Until(host, both, () => !a.About.ContainsKey(was)));
+    }
+
+    [Fact]
+    public void AHoodIsClothAndOtherClothesAreSeenAsSomebodyElse()
+    {
+        using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b }; Assert.True(Until(host, both, () => Met(host, a, b) && a.Stands.Purse != "", 40)); var me = host.Realm.Settlers[a.Me - 1];
+        bool Has(string id, bool can) => a.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id == id && k.Can == can) == true;
+        a.Do("mine"); Assert.True(Until(host, both, () => Has("makehood", false) && Has("coat", false))); a.Do("hood"); a.Do("coat"); Until(host, both, () => false, 0.5); Assert.False(me.Hooded);
+        me.Take(Ware.Cloth, 1); me.Take(Ware.Clothes, 1); Assert.True(Until(host, both, () => Has("makehood", true) && Has("coat", true))); a.Do("makehood"); Assert.True(Until(host, both, () => Has("hood", true))); a.Do("hood"); Assert.True(Until(host, both, () => me.Hooded)); Assert.Equal(0, me.Has(Ware.Cloth));
+        int seed = Mate(host, b, a)!.Value.Seed; a.Do("coat"); Assert.True(Until(host, both, () => Mate(host, b, a) is { } m && m.Seed != seed)); Assert.Equal(0, me.Has(Ware.Clothes));
     }
 
     [Fact]
     public void NobodyLeapsAcrossTheLand()
     {
         using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };
-        Assert.True(Until(host, both, () => a.Now != null && b.Others.Length == 1, 40)); var home = a.At; Point? put = null; a.Put += p => put = p;
+        Assert.True(Until(host, both, () => Met(host, a, b), 40)); var home = a.At; Point? put = null; a.Put += p => put = p;
         a.Stand(new(home.X + 200, home.Y), 0, 0, Gait.Run); Assert.True(Until(host, both, () => put != null)); Assert.True(Map.Distance(put!.Value, home) < 0.01);
-        Assert.True(Map.Distance(new(b.Others[0].X, b.Others[0].Y), home) < 0.01);
+        Assert.True(Mate(host, b, a) is { } m && Map.Distance(new(m.X, m.Y), home) < 0.03);
         // And after being put back they can walk on.
-        Assert.True(Until(host, both, () => { a.Stand(new(home.X + 1, home.Y), 0, 0, Gait.Walk); return Math.Abs(b.Others[0].X - home.X - 1) < 0.01; }));
+        Assert.True(Until(host, both, () => { a.Stand(new(home.X + 1, home.Y), 0, 0, Gait.Walk); return Mate(host, b, a) is { } n && Math.Abs(n.X - home.X - 1) < 0.03; }));
     }
 
     [Fact]
     public void ARiderIsSeenToRideAndMayGoAsFastAsTheHorse()
     {
         using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };
-        Assert.True(Until(host, both, () => a.Now != null && b.Others.Length == 1 && a.Stands.Purse != "", 40)); var me = host.Realm.Settlers[a.Me - 1]; void Is(string what, object to) => typeof(Settler).GetProperty(what)!.SetValue(me, to); Is("HasHorse", true); Is("HorseFed", 1.0);
+        Assert.True(Until(host, both, () => Met(host, a, b) && a.Stands.Purse != "", 40)); var me = host.Realm.Settlers[a.Me - 1]; void Is(string what, object to) => typeof(Settler).GetProperty(what)!.SetValue(me, to); Is("HasHorse", true); Is("HorseFed", 1.0);
         // Out from between the houses first: nobody rides at somebody's door.
         var from = a.At; double far = 0; var t = System.Diagnostics.Stopwatch.StartNew(); double last = 0; a.Do("horse");
-        Assert.True(Until(host, both, () => { if (!a.Stands.Along.Riding) { a.Do("horse"); far = Math.Min(60, t.Elapsed.TotalSeconds * 5); a.Stand(new(from.X, from.Y + far), 0, 0, Gait.Run); return false; } return b.Others[0].Along.Riding && a.Stands.Swifter > 0.9; }));
+        Assert.True(Until(host, both, () => { if (!a.Stands.Along.Riding) { a.Do("horse"); far = Math.Min(60, t.Elapsed.TotalSeconds * 5); a.Stand(new(from.X, from.Y + far), 0, 0, Gait.Run); return false; } return Mate(host, b, a)?.Along.Riding == true && a.Stands.Swifter > 0.9; }));
         double start = far; t.Restart(); int puts = host.PutBack;
-        Assert.True(Until(host, both, () => { double now = t.Elapsed.TotalSeconds; far = Math.Min(start + 60, start + now * 13); if (now > last + 0.05) { last = now; a.Stand(new(from.X, from.Y + far), 0, 0, Gait.Run); } return far >= start + 60 && Math.Abs(b.Others[0].Y - from.Y - far) < 0.1; })); Assert.Equal(puts, host.PutBack);
+        Assert.True(Until(host, both, () => { double now = t.Elapsed.TotalSeconds; far = Math.Min(start + 60, start + now * 13); if (now > last + 0.05) { last = now; a.Stand(new(from.X, from.Y + far), 0, 0, Gait.Run); } return far >= start + 60 && Mate(host, b, a) is { } m && Math.Abs(m.Y - from.Y - far) < 0.1; })); Assert.Equal(puts, host.PutBack);
     }
 
     [Fact]

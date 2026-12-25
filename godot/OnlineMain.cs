@@ -21,11 +21,6 @@ public partial class OnlineMain : Node3D
     Frame? _frame; bool _begun; double _time, _stoodAt; string? _shots; Vector2 _lean; bool _shield;
     readonly List<(double At, string Text)> _talk = new(); readonly List<Crowd.Extra> _extras = new();
 
-    /// <summary>Another player between two hearings: drawn a moment late, so that they glide from where they were to where they are.</summary>
-    sealed class Mate { public Vector3 Shown; public float Facing, Phase; public Gait Gait; public Other Is; public Train? Train; public readonly Queue<(double At, Other Is)> Heard = new(); }
-    readonly Dictionary<int, Mate> _mates = new(); int _heard = -1;
-    const double Late = 0.2;
-
     static readonly string[] Seasons = { "Spring", "Summer", "Autumn", "Winter" };
     Point MyPoint => new(_me.Feet.X, -_me.Feet.Z);
 
@@ -60,9 +55,9 @@ public partial class OnlineMain : Node3D
         _visit = new Visit(host, port, Secret(name, host, port), at != "" && System.IO.File.Exists(at) ? System.IO.File.ReadAllBytes(at) : null); _keepServer = at;
         _visit.Turned += f => { _frame = f; if (_begun) { _houses.Take(f); _land.Take(f); } };
         _visit.Put += at => { if (!_begun) return; if (_downAt >= 0) { _downAt = -1; _me.Rest(); } _me.Teleport(Main.V(at), _me.Facing); };
-        _visit.Said += (who, text) => _talk.Add((_time, who == _visit.Me ? $"You say: {text}" : $"Somebody near you says: {text}"));
+        _visit.Said += (who, text) => { if (who > 0) _spoke = who; _talk.Add((_time, who == 0 ? $"You say: {text}" : $"Somebody near you says: {text}")); };
         _visit.Paged += _hud.SetSheet; _visit.Told += text => { _hud.Flash(text); _told.Add(text); };
-        _visit.Felt += Feel; _visit.Site += Answered;
+        _visit.Felt += Feel; _visit.Saw += Hears; _visit.Lost += Loses; _visit.Site += Answered;
         if (_shots != null) RunShots(_shots);
     }
 
@@ -104,11 +99,11 @@ public partial class OnlineMain : Node3D
             float went = new Vector2(_me.Feet.X - before.X, _me.Feet.Z - before.Z).Length() / Mathf.Max((float)delta, 0.001f); _stoodAt = _time;
             _visit.Stand(MyPoint, _me.Feet.Y, _me.Facing, _me.Climbing ? Gait.Climb : went > (Player.WalkSpeed + Player.RunSpeed) / 2 ? Gait.Run : went > 0.5f ? Gait.Walk : Gait.Stand);
         }
-        Mates((float)delta); _train = Follow(_train, (float)delta, _me.Feet, before, _visit.Stands.Along, _me.Facing); LayOut();
+        Everybody((float)delta); _train = Follow(_train, (float)delta, _me.Feet, before, _visit.Stands.Along, _me.Facing); LayOut();
 
         Building((float)delta); _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0); _houses.SetPlayer(_me.Feet);
         double part = Math.Min(_visit.Part, 1); float hour = _frame.Hour + (float)part;
-        _crowd.Draw(_frame, part, _time, Mathf.Clamp(_rig.Dist / 90f, 1, 4), -1, _rig.Cam.GlobalPosition, _visit.SecondsPerHour, _me.Feet, _loose, _extras);
+        _crowd.Draw(_frame, part, _time, Mathf.Clamp(_rig.Dist / 90f, 1, 4), -1, _rig.Cam.GlobalPosition, _visit.SecondsPerHour, _me.Feet, null, _extras);
         _rig.SetTime(hour); _rig.Cam.Far = _rig.Dist * 7 + 9000; _houses.SetTime(hour % 24, _rig.Day); _houses.Look(_rig.Cam, (float)delta);
         _land.Look(_rig.Goal, _rig.Dist, _frame.Season, true); _land.Graze(delta);
         Words();
@@ -122,15 +117,8 @@ public partial class OnlineMain : Node3D
         if (doing == Busy.None) { if (_busySince != -1) { _busySince = -1; _me.Rest(); _me.Held = Tool.None; } return; }
         if (_busySince == -1) { _busySince = _time; _me.Goal = null; _me.Held = doing switch { Busy.Fell or Busy.Clear => Tool.Axe, Busy.Fish or Busy.Hunt => Tool.Spear, _ => Tool.None }; }
         if (wish != Vector3.Zero || _me.Goal != null) { _busySince = -2; _me.Rest(); _me.Held = Tool.None; }
-        if (_busySince >= 0 && At(doing, _time - _busySince) is var (clip, phase) && clip != Clip.Idle) _me.Work(clip, phase); else if (_busySince >= 0) _me.Rest();
+        if (_busySince >= 0 && WorkAt(Folk.At(doing), _time - _busySince) is var (clip, phase) && clip != Clip.Idle) _me.Work(clip, phase); else if (_busySince >= 0) _me.Rest();
     }
-    /// <summary>How somebody looks so far into a piece of work: mostly still over the water, with a quick stab now and then.</summary>
-    static (Clip Clip, float Phase) At(Busy doing, double gone) => doing switch
-    {
-        Busy.Fell => (Clip.Chop, (float)(gone / Labour.StrokeSeconds % 1)), Busy.Clear => (Clip.Chop, (float)(gone / 1.5 % 1)), Busy.Gather or Busy.Till => (Clip.Fork, (float)(gone / 1.6 % 1)), Busy.Mind or Busy.Craft => (Clip.Knead, (float)(gone / 1.5 % 1)),
-        _ => gone % 3.2 > 2.4 ? (Clip.Thrust, (float)((gone % 3.2 - 2.4) / 0.8)) : (Clip.Idle, (float)(gone / 4 % 1)),
-    };
-
     void PointTheWay()
     {
         var s = _visit.Stands; _hud.SetPrompt(s.Prompt == "" ? null : s.Prompt); _hud.SetPurse(s.Purse == "" ? null : s.Purse); if (s.Way == "") { _hud.SetWay(null); return; }
@@ -169,41 +157,11 @@ public partial class OnlineMain : Node3D
         while (heaps < _heaps.Count) _heaps[heaps++].Heap(null); foreach (var batch in _gear.Values) batch.Upload();
     }
 
-    void Mates(float delta)
-    {
-        if (_heard != _visit.Heard)
-        {
-            _heard = _visit.Heard;
-            foreach (int gone in _mates.Keys.Where(id => _visit.Others.All(o => o.Id != id)).ToList()) { _mates[gone].Train?.QueueFree(); _mates.Remove(gone); }
-            foreach (var o in _visit.Others) { if (!_mates.TryGetValue(o.Id, out var m)) _mates[o.Id] = m = new Mate { Shown = Spot(o), Facing = o.Facing }; m.Is = o; m.Heard.Enqueue((_time, o)); }
-        }
-        _extras.Clear();
-        foreach (var (id, m) in _mates)
-        {
-            // Between the last thing heard before the moment shown and the first after it.
-            double when = _time - Late; while (m.Heard.Count > 1 && m.Heard.ElementAt(1).At <= when) m.Heard.Dequeue();
-            var (t0, a) = m.Heard.Peek(); var was = m.Shown;
-            if (m.Heard.Count > 1 && when > t0) { var (t1, b) = m.Heard.ElementAt(1); float k = (float)((when - t0) / Math.Max(t1 - t0, 0.001)); m.Shown = Spot(a).Lerp(Spot(b), k); m.Facing = Mathf.LerpAngle(a.Facing, b.Facing, k); m.Gait = b.Gait; }
-            else { m.Shown = Spot(a); m.Facing = a.Facing; m.Gait = a.Gait; }
-            float went = new Vector2(m.Shown.X - was.X, m.Shown.Z - was.Z).Length();
-            var clip = m.Gait switch { Gait.Walk => Clip.Walk, Gait.Run => Clip.Run, Gait.Climb => Clip.Climb, _ => Clip.Idle };
-            m.Phase = (m.Phase + (clip switch { Clip.Walk => went / Crowd.WalkStride, Clip.Run => went / Crowd.RunStride, Clip.Climb => Math.Abs(m.Shown.Y - was.Y) / Player.ClimbStride, _ => delta / 4 })) % 1;
-            if (m.Is.Doing != Busy.None) (clip, m.Phase) = At(m.Is.Doing, _time); else if (m.Is.Along.Riding && clip is Clip.Walk or Clip.Run) clip = Clip.Idle;
-            m.Train = Follow(m.Train, delta, m.Shown, was, m.Is.Along, m.Facing);
-            // Numbers for players are kept clear of those of the land's own people, which decide how somebody looks.
-            var arms = m.Is.Doing is Busy.Fell or Busy.Clear ? Arm.Axe : m.Is.Doing is Busy.Fish or Busy.Hunt ? Arm.Spear : m.Is.Arm;
-            if (Blows(m.Is.Act, m.Is.Arm, m.Is.Through + (_time - m.Heard.Last().At) / (m.Is.Act == Act.Strike ? Math.Max(0.1, Combat.Of(m.Is.Arm).Seconds) : 1), false) is { } blow) (clip, m.Phase) = blow;
-            _extras.Add(new Crowd.Extra(1_000_000 + id, Look.Commoner, Job.None, m.Shown + new Vector3(0, m.Is.Along.Riding ? Saddle : 0, 0), m.Facing, clip, m.Phase, Arms: arms));
-        }
-        Roused(delta);
-        static Vector3 Spot(Other o) => new(o.X, o.Up, -o.Y);
-    }
-
     void Words()
     {
         int day = Math.Max(0, _frame!.Day);
         PointTheWay();
-        string top = $"[font_size=26]Year {day / World.DaysPerYear + 1}  ·  {Seasons[Math.Clamp(_frame.Season, 0, 3)]}, day {day % 30 + 1}  ·  {_frame.Hour:00}:{(int)(Math.Min(_visit.Part, 0.999) * 60):00}[/font_size]\n{(_mates.Count == 0 ? "No other player near" : _mates.Count == 1 ? "One other player near" : $"{_mates.Count} other players near")}  ·  {_visit.Ping} ms";
+        string top = $"[font_size=26]Year {day / World.DaysPerYear + 1}  ·  {Seasons[Math.Clamp(_frame.Season, 0, 3)]}, day {day % 30 + 1}  ·  {_frame.Hour:00}:{(int)(Math.Min(_visit.Part, 0.999) * 60):00}[/font_size]\n{_visit.Ping} ms";
         _hud.SetStatus(top);
         _talk.RemoveAll(t => _time > t.At + 20); string said = string.Join("\n", _talk.TakeLast(8).Select(t => t.Text)); if (_said.Text != said) _said.Text = said;
     }
@@ -231,12 +189,12 @@ public partial class OnlineMain : Node3D
         System.IO.Directory.CreateDirectory(dir); var lean = _lean; _lean = Vector2.Zero;
         async Task Wait(double s) { double until = _time + s; while (_time < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
         async Task Snap(string name) { await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f); }
-        for (int i = 0; i < 240 && (!_begun || _mates.Count == 0) && _visit.Gone == null; i++) await Wait(0.5);
+        for (int i = 0; i < 240 && (!_begun || Friend == null) && _visit.Gone == null; i++) { if (_begun) { _visit.Say("Is anybody there?"); if (i % 8 == 7) _me.Goal = Main.V(_frame!.Places.OrderByDescending(p => p.People).First().Centre); } await Wait(0.6); } _me.Goal = null; _visit.Say("Here."); await Wait(0.6);
         if (!_begun) { GD.PrintErr("online: never got in: " + _visit.Gone); GetTree().Quit(1); return; }
         await Wait(1); if (OS.GetCmdlineUserArgs().Contains("--trolls")) { await Errand(Wait, Snap); GetTree().Quit(0); return; } await Wait(2); await Snap("1-met"); if (OS.GetCmdlineUserArgs().Contains("--duel")) { await Bout(Wait, Snap, lean.X > 0); return; } if (OS.GetCmdlineUserArgs().Contains("--raise")) { await Raise(Wait, Snap, lean.X > 0); return; } _visit.Say(lean.X > 0 ? "Well met. Is there work here?" : "Ask at the well."); await Wait(1); _lean = lean; var from = MyPoint; await Wait(2); await Snap("2-walking"); await Wait(2); _lean = Vector2.Zero; await Wait(2); await Snap("3-after");
         await Errand(Wait, Snap);
-        GD.Print($"online: begun {_begun}, walked {Map.Distance(from, MyPoint):0.0} m, mates {_mates.Count}, people drawn {(_begun ? _crowd.SeenIds.Count : 0)}, said {_talk.Count}, homes {_frame?.Homes.Length}, bytes in {_visit.BytesIn}, gone {_visit.Gone ?? "no"}");
-        GetTree().Quit(_begun && _mates.Count > 0 && _visit.Gone == null ? 0 : 1);
+        GD.Print($"online: begun {_begun}, walked {Map.Distance(from, MyPoint):0.0} m, friend {Friend != null}, in sight {_folkSeen.Count}, said {_talk.Count}, homes {_frame?.Homes.Length}, bytes in {_visit.BytesIn}, gone {_visit.Gone ?? "no"}");
+        GetTree().Quit(_begun && Friend != null && _visit.Gone == null ? 0 : 1);
     }
 
     /// <summary>A way round the houses, a metre at a time, to within five metres of somewhere near. Only for trying things out: players find their own.</summary>

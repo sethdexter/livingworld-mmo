@@ -8,20 +8,23 @@ namespace LivingWorld.Net;
 public sealed class Visit : IDisposable
 {
     readonly EventBasedNetListener _ears = new(); readonly NetManager _net; NetPeer? _peer;
-    readonly Dictionary<long, Frame> _hours = new(); readonly Dictionary<long, List<Walker>> _people = new(); Frame _last = new(); long _hour = -1;
+    readonly Dictionary<long, Frame> _hours = new(); Frame _last = new(); long _hour = -1;
     int _puts;
 
     public int Me { get; private set; } = -1; public Land Land { get; private set; } = null!; public double SecondsPerHour { get; private set; } = 600;
     /// <summary>Where the server says this player is: on arrival, and whenever it puts them back.</summary>
     public Point At { get; private set; }
-    /// <summary>The hour that is on, with the people near, and how far through it we are. Null until the first one is here.</summary>
+    /// <summary>The hour that is on, without its people, and how far through it we are. Null until the first one is here.</summary>
     public Frame? Now { get; private set; } public double Part { get; private set; }
-    /// <summary>The other players in sight, as last heard, and a number that goes up with every hearing.</summary>
-    public Other[] Others { get; private set; } = Array.Empty<Other>(); public int Heard { get; private set; }
+    /// <summary>Everybody in sight as last heard, by the number they go by here. Nothing says who among them is a player.</summary>
+    public IReadOnlyDictionary<int, Seen> About => _about; readonly Dictionary<int, Seen> _about = new(); readonly Dictionary<int, double> _heardAt = new(); double _time, _sweptAt;
+    /// <summary>Word of somebody has come; somebody has gone out of sight.</summary>
+    public event Action<Seen>? Saw; public event Action<int>? Lost;
+    void Forget(int id) { _heardAt.Remove(id); if (_about.Remove(id)) Lost?.Invoke(id); }
     /// <summary>Why we are not there, once we are not.</summary>
     public string? Gone { get; private set; }
     public int Ping => _peer?.Ping ?? 0; public long BytesIn { get; private set; }
-    /// <summary>A new hour has begun, or more people have come in sight; the server has put us back; somebody has spoken.</summary>
+    /// <summary>A new hour has begun; the server has put us back; somebody has spoken: the number they go by, or 0 for ourselves.</summary>
     public event Action<Frame>? Turned; public event Action<Point>? Put; public event Action<int, string>? Said;
 
     /// <summary>What the server last said of us: what F does here, our purse, the way to a job; and the page it has open for us, or null.</summary>
@@ -31,8 +34,6 @@ public sealed class Visit : IDisposable
     /// <summary>The page has changed, or closed; the server has something to tell us.</summary>
     public event Action<Sheet?>? Paged; public event Action<string>? Told;
 
-    /// <summary>Those of the land who have left what the hour had for them: trolls and people in a fight, guards after somebody. And a number that goes up with every hearing.</summary>
-    public Mover[] Movers { get; private set; } = Array.Empty<Mover>(); public int Moved { get; private set; }
     /// <summary>Something has happened to our own body.</summary>
     public event Action<Blow>? Felt;
 
@@ -98,9 +99,10 @@ public sealed class Visit : IDisposable
     /// <summary>Takes in whatever has come and moves the clock on. Call it every frame.</summary>
     public void Step(double delta)
     {
-        _net.PollEvents(); if (Now == null) return;
+        _net.PollEvents(); _time += delta; if (_time >= _sweptAt + 1) { _sweptAt = _time; foreach (var (id, at) in _heardAt) if (_time > at + 7) Forget(id); }
+        if (Now == null) return;
         Part += delta / SecondsPerHour; if (Part < 1) return;
-        if (_hours.TryGetValue(_hour + 1, out var next)) { _hours.Remove(_hour); _people.Remove(_hour); _hour++; Part = Math.Min(Part - 1, 0.2); Turn(next); } else Part = 1;
+        if (_hours.TryGetValue(_hour + 1, out var next)) { _hours.Remove(_hour); _hour++; Part = Math.Min(Part - 1, 0.2); Turn(next); } else Part = 1;
     }
 
     /// <summary>Says where we are now. The server believes it if it can be.</summary>
@@ -118,10 +120,7 @@ public sealed class Visit : IDisposable
     /// <summary>Raises a shield, or lets it down.</summary>
     public void Guard(bool up) { var w = new NetDataWriter(); w.Put((byte)Asks.Guard); w.Put(up); Send(w, DeliveryMethod.ReliableOrdered); }
 
-    void Turn(Frame f)
-    {
-        var people = _people.TryGetValue(Protocol.HourOf(f), out var p) ? p : new(); f.Walkers = people.ToArray(); f.Count = people.Count; Now = f; Turned?.Invoke(f);
-    }
+    void Turn(Frame f) { Now = f; Turned?.Invoke(f); }
 
     void Hear(NetDataReader from)
     {
@@ -134,35 +133,27 @@ public sealed class Visit : IDisposable
                 return;
             case Tells.Ground: Protocol.UnpackGround(Land, from.GetRemainingBytesMemory()); return;
             case Tells.Hour:
-                _last = Protocol.Unpack(_last, from.GetRemainingBytesMemory()); long hour = Protocol.HourOf(_last); _hours[hour] = _last; if (!_people.ContainsKey(hour)) _people[hour] = new();
+                _last = Protocol.Unpack(_last, from.GetRemainingBytesMemory()); long hour = Protocol.HourOf(_last); _hours[hour] = _last;
                 if (Now == null) { _hour = hour; Turn(_last); }
                 return;
-            case Tells.Walkers:
-                var (of, some) = Protocol.UnpackWalkers(from.GetRemainingBytesMemory()); if (!_people.TryGetValue(of, out var known)) return; var again = some.Select(w => w.Id).ToHashSet(); known.RemoveAll(w => again.Contains(w.Id)); known.AddRange(some); if (of == _hour && Now != null) Turn(Now);
-                return;
-            case Tells.Near:
-                long on = from.GetLong(); double part = from.GetFloat(); int n = from.GetByte(); var all = new Other[n];
-                for (int i = 0; i < n; i++) all[i] = new Other(from.GetInt(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetFloat(), (Gait)from.GetByte(), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), (Arm)from.GetByte(), (Act)from.GetByte(), from.GetFloat());
-                Others = all; Heard++;
+            case Tells.Folk:
+                long on = from.GetLong(); double part = from.GetFloat(); int x = from.GetInt(), y = from.GetInt(); for (int n = from.GetByte(); n > 0; n--) Forget(from.GetUShort());
+                while (from.AvailableBytes > 0) { var s = Glimpse.Read(from, x, y); _about[s.Id] = s; _heardAt[s.Id] = _time; Saw?.Invoke(s); }
                 // Our clock leans toward the server's, and jumps only if it is far out.
                 if (on == _hour) { double off = part - Part; Part = Math.Abs(off) * SecondsPerHour > 1 ? part : Part + off * 0.1; }
-                else if (on > _hour && _hours.ContainsKey(on) && Now != null) { foreach (long old in _hours.Keys.Where(h => h < on).ToList()) { _hours.Remove(old); _people.Remove(old); } _hour = on; Part = part; Turn(_hours[on]); }
+                else if (on > _hour && _hours.ContainsKey(on) && Now != null) { foreach (long old in _hours.Keys.Where(h => h < on).ToList()) _hours.Remove(old); _hour = on; Part = part; Turn(_hours[on]); }
                 return;
             case Tells.Put: _puts = from.GetInt(); At = new Point(from.GetFloat(), from.GetFloat()); Put?.Invoke(At); return;
             case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat(), (Arm)from.GetByte(), from.GetBool(), from.GetInt(), from.GetInt()); return;
             case Tells.Things: var things = new Thing[from.GetByte()]; for (int i = 0; i < things.Length; i++) things[i] = new((Job)from.GetShort(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetInt(), from.GetInt()); Things = things; return;
             case Tells.Page: Page = Protocol.UnpackPage(from.GetRemainingBytesMemory()); Paged?.Invoke(Page); return;
-            case Tells.Movers:
-                int said = from.GetInt(); if (said <= Moved) return; Moved = said; var loose = new Mover[from.GetByte()];
-                for (int i = 0; i < loose.Length; i++) loose[i] = new(from.GetInt(), (Look)from.GetByte(), (Job)from.GetByte(), (Arm)from.GetByte(), from.GetFloat(), from.GetFloat(), from.GetFloat(), (Act)from.GetByte(), from.GetFloat());
-                Movers = loose; return;
             case Tells.Blow: Felt?.Invoke((Blow)from.GetByte()); return;
             case Tells.Built:
                 using (var lots = new BinaryReader(Protocol.Open(from.GetRemainingBytesMemory()))) for (int i = lots.ReadInt32(); i > 0; i--) { var (yard, may, lot) = Yards.Read(lots); if (lot.Pieces.Count == 0) _built.Remove((yard, lot.X, lot.Z)); else _built[(yard, lot.X, lot.Z)] = (may, lot); }
                 BuiltVersion++; return;
             case Tells.Site: Site?.Invoke(from.GetFloat(), from.GetFloat(), from.GetString(), from.GetFloat()); return;
             case Tells.Word: Told?.Invoke(from.GetString()); return;
-            case Tells.Heard: int who = from.GetInt(); Said?.Invoke(who, from.GetString(Protocol.SayAtMost * 2)); return;
+            case Tells.Heard: int who = from.GetInt(); if (from.GetBool()) who = 0; else if (who == 0) who = -1; Said?.Invoke(who, from.GetString(Protocol.SayAtMost * 2)); return;
         }
     }
     public void Dispose() { _net.Stop(); _line?.Dispose(); _key.Dispose(); }
