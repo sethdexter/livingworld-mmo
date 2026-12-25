@@ -26,7 +26,8 @@ public sealed partial class Host
             else { who = Realm.Settle(NewcomersCoins); at = Arrival(); }
             who.Lodges = false; who.ComeRound();       // if they left while they lay there
         }
-        int self = Realm.Settlers.ToList().IndexOf(who); return new Guest { Peer = peer, Line = _knocked[peer].Line!, Id = id, Who = self, At = at, Secret = secret, Deals = new Dealings(_frames, who) { Yards = _yards, Who = self }, Brawl = new Brawl { Fray = new Fray(who) } };
+        int self = Realm.Settlers.ToList().IndexOf(who); var guest = new Guest { Peer = peer, Line = _knocked[peer].Line!, Id = id, Who = self, At = at, Secret = secret, Deals = new Dealings(_frames, who) { Yards = _yards, Who = self }, Brawl = new Brawl { Fray = new Fray(who) } };
+        guest.Deals.ShutIn = () => ShutIn(guest); guest.Deals.ClimbOut = () => ClimbOut(guest); return guest;
     }
 
     /// <summary>Whoever is away is taken to have found bed and board: nobody starves or freezes because they went to work.</summary>

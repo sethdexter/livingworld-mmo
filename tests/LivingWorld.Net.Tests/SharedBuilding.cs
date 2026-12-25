@@ -148,6 +148,22 @@ public class SharedBuilding
         Place(host, b, new(at.X, at.Y - 9)); Place(host, a, at); a.TakeDown(a.Who, (float)at.X, (float)-at.Y, 0, "bar_counter"); Assert.True(Until(host, both, () => b.Things.All(t => t.Own != Own.Bar))); Assert.Equal(Realm.PotsForABar, ann.Has(Ware.Pot)); Assert.True(Pieces(b, 2));
     }
 
+    /// <summary>Four walls round somebody, and they can climb out into the open. With a way out on foot, or from outside, there is nothing to climb.</summary>
+    [Fact]
+    public void WhoeverIsWalledInClimbsOutAndNobodyClimbsIn()
+    {
+        var (host, a, b, both, ann, bob, x, z) = Site(); using var h = host; using var p = a; using var q = b; var told = new List<string>(); b.Told += told.Add; bool Offered(Visit v) => v.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == "climbout")) == true;
+        var inside = new Point(x + 1, -(z + 1)); Place(host, b, inside); Place(host, a, new(x + 1, -(z + 6))); Until(host, both, () => false, 0.3); var backs = 0; b.Put += _ => backs++;
+        a.PutUp(a.Who, "wall_timber", x + 1, z, 0, 0); a.PutUp(a.Who, "wall_timber", x + 1, z + 2, 0, 0); a.PutUp(a.Who, "wall_timber", x, z + 1, 0, 2); Assert.True(Until(host, both, () => Pieces(b, 3)), string.Join(" / ", told));
+        b.Do("mine"); Assert.True(Until(host, both, () => b.Page != null)); Until(host, both, () => false, 2.5); Assert.False(Offered(b)); b.Do("climbout"); Until(host, both, () => false, 0.5); Assert.Equal(0, backs); if (b.Page == null) b.Do("mine");
+        // A door in the last wall is a way out. A wall in its place is not.
+        a.PutUp(a.Who, "wall_timber_door", x + 2, z + 1, 0, 2); Assert.True(Until(host, both, () => Pieces(b, 4))); Until(host, both, () => false, 2.5); Assert.NotNull(b.Page); Assert.False(Offered(b)); a.TakeDown(a.Who, x + 2, z + 1, 0); Assert.True(Until(host, both, () => Pieces(b, 3)));
+        a.PutUp(a.Who, "wall_timber", x + 2, z + 1, 0, 2); Assert.True(Until(host, both, () => Pieces(b, 4))); Assert.True(Until(host, both, () => Offered(b), 6)); a.Do("mine"); Assert.True(Until(host, both, () => a.Page != null)); Assert.False(Offered(a));
+        b.Do("climbout"); Assert.True(Until(host, both, () => backs == 1)); Assert.InRange(Map.Distance(b.At, inside), 1, 6); Assert.True(b.At.X < x || b.At.X > x + 2 || -b.At.Y < z || -b.At.Y > z + 2); Assert.True(Until(host, both, () => told.Any(t => t.Contains("over the wall")))); Assert.True(Pieces(a, 4));
+        // From out there the same page has nothing of the kind, and the asking does not put them back in.
+        b.Do("mine"); Assert.True(Until(host, both, () => b.Page != null)); Until(host, both, () => false, 2.5); Assert.False(Offered(b)); var spot = b.At; b.Do("climbout"); Until(host, both, () => false, 0.5); Assert.Equal(1, backs); Assert.Equal(spot, b.At);
+    }
+
     /// <summary>What nobody sets a plank in falls in, for everybody who sees it. The keeper is warned on the page, and is told of it as a fall.</summary>
     [Fact]
     public void WhatNobodySeesToFallsInForEverybody()

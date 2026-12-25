@@ -56,6 +56,8 @@ sealed partial class Dealings
     public List<(int Id, Dealings Deals)> Near = new();
     /// <summary>What the players have built, and which of the land's settlers this one is.</summary>
     public Yards Yards = new(); public int Who = -1;
+    /// <summary>Whether there is no way out on foot from where they are, and what gets them over the wall.</summary>
+    public Func<bool> ShutIn = () => false, ClimbOut = () => false;
     public bool Reading => _page != "";
     public Busy Doing => _busy;
 
@@ -272,6 +274,7 @@ sealed partial class Dealings
         var pack = Enum.GetValues<Ware>().Where(w => Me.Has(w) > 0).Select(w => $"{Me.Has(w)} {Realm.Named(w)}").ToList(); var lines = new List<Line>();
         if (Me.Health < 100) lines.Add(new($"You are hurt, {Me.Health} of 100. It mends by itself if you eat, slowly, and faster with herbs on it.", new Knob("bind", "Bind it with a bundle of herbs", Me.Has(Ware.Herb) > 0)));
         lines.Add(new($"To fight with you have {string.Join(", ", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => w.Name).DefaultIfEmpty("nothing"))}."));
+        if (ShutIn()) lines.Add(new("[color=#d08770]You are shut in: there is no way out of here on foot.[/color] With some scraping you could get over the wall.", new Knob("climbout", "Climb out", true)));
         WearRows(lines, true); lines.Add(Guise()); WrongRows(lines);
         StoneRows(lines);
         DoorRows(lines, true); CheerRows(lines);
@@ -310,6 +313,7 @@ sealed partial class Dealings
         switch (what)
         {
             case "close": Open(""); return;
+            case "climbout": _word = ClimbOut() ? "You get over the wall and drop down on the far side." : "You cannot do that now."; Open(""); return;
             case "mine": if (_page == "mine") Open(""); else Open("mine"); return;
             case "land" or "shop": if (_page == what) Open(""); else Open(what); return;
             case "horse": _word = Ride(!Me.Riding); return;

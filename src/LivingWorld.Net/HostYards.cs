@@ -89,6 +89,47 @@ public sealed partial class Host
     /// <summary>Tells the land which squares somebody has built on, and between which of them there are walls and doors, what has a roof over it, and how much timber weathers in it. What cost nothing does not weather.</summary>
     void TellLand(Yard yard) => Realm.SetBuilt(Realm.Settlers[yard.Keeper], Yards.Ground(yard), Lots.Shut(yard.Lots.All), Realm.DoorsIn(yard.Lots.All), Realm.RoofsIn(yard.Lots.All), _o.FreeBuilding ? 0 : Realm.TimberIn(yard.Lots.All));
 
+    // ---- shut in ----
+
+    /// <summary>Whoever can walk this far is not shut in, and how finely the ground is gone over to find out. And for how many seconds the answer holds.</summary>
+    const double Roams = 30, Paces = 0.25, HalfBody = 0.25, Lasts = 2;
+    /// <summary>Whether somebody can walk from a spot out into the land. Goes over the ground from there, the farthest first, and notes where it has been.</summary>
+    bool Roam(Guest g, Point from, HashSet<(int, int)> been)
+    {
+        var next = new PriorityQueue<(int X, int Y), double>(); if (!been.Add((0, 0))) return false; next.Enqueue((0, 0), 0); Point On((int X, int Y) c) => new(from.X + c.X * Paces, from.Y + c.Y * Paces);
+        while (next.TryDequeue(out var c, out double near))
+        {
+            if (-near > Roams) return true; var here = On(c);
+            foreach (var (dx, dy) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
+            {
+                var to = (c.X + dx, c.Y + dy); var there = On(to); if (been.Contains(to) || Protocol.Deep(Realm.Land, _now, there) || _houses.Between(here, there, 0) || Walled(here, there) || Walled(Beside(here, dy, dx), Beside(there, dy, dx)) || Walled(Beside(here, -dy, -dx), Beside(there, -dy, -dx))) continue;
+                been.Add(to); next.Enqueue(to, -Map.Distance(from, there));
+            }
+        }
+        return false;
+        // A body does not go through where only a line would, at the corner of two walls. The doors of villagers' houses are narrower, and always there.
+        static Point Beside(Point p, int x, int y) => new(p.X + x * HalfBody, p.Y + y * HalfBody); bool Walled(Point a, Point b) => _yards.Between(a, b, 0, false, g.Who);
+    }
+    /// <summary>
+    /// Where somebody comes down who climbs out of a place with no way out on foot, or null if they are not shut in, or have no hand free for
+    /// it. It is always out in the open, never in somebody's house: this gets people out and not in.
+    /// </summary>
+    Point? WayOut(Guest g)
+    {
+        if (g.Brawl.Rooted(_time) || g.Brawl.HitBy != null && _time - g.Brawl.HitByAt < Duel.Fresh) return null; _houses.Take(_now.Homes); var been = new HashSet<(int, int)>(); if (Roam(g, g.At, been)) return null;
+        int far = (int)(Roams / Paces);
+        foreach (var (x, y) in Enumerable.Range(-far, 2 * far + 1).SelectMany(x => Enumerable.Range(-far, 2 * far + 1).Select(y => (x, y))).OrderBy(c => c.x * c.x + c.y * c.y))
+        {
+            var p = new Point(g.At.X + x * Paces, g.At.Y + y * Paces); if (been.Contains((x, y)) || Realm.Land.Wet(p) || Solid(p) || Realm.BuiltBy(p) != null) continue;
+            // Another closed room is no way out either. All of it is passed over from then on.
+            var room = new HashSet<(int, int)>(); if (Roam(g, p, room)) return p; foreach (var (dx, dy) in room) been.Add((x + dx, y + dy));
+        }
+        return null;
+    }
+    bool ShutIn(Guest g) { if (_time >= g.ShutInAt + Lasts) { g.ShutInAt = _time; g.ShutIn = WayOut(g) != null; } return g.ShutIn; }
+    /// <summary>Over the wall.</summary>
+    bool ClimbOut(Guest g) { if (WayOut(g) is not { } to) return false; g.ShutInAt = -9; if (g.Deals.Me.Riding) Realm.Mount(g.Deals.Me, false); Move(g, to); return true; }
+
     // ---- doors ----
 
     /// <summary>The door the land knows at that very spot.</summary>
