@@ -820,10 +820,14 @@ public partial class RealmMain
             me.Lodges = true; _frames.Skip(24 * World.DaysPerYear * 4); me.Lodges = false; Stand(home); do Hour(); while (_frame.Hour != 11); Stand(home); await Frames(5);
             double leaks = _realm.Leaks(me), slack = _realm.Walled(me, home), worn = st.Worn; Check(worn > timber * 0.15 && leaks > 0.3 && slack < tight, $"four years on, {worn:0.#} of its {timber} planks are spoiled; the roof lets in {leaks:P0} of the weather and the room is {slack:P0} shut");
             me.Spend(Ware.Plank, me.Has(Ware.Plank)); string? none = _realm.WhyNotPatch(me, MyPoint); me.Take(Ware.Plank, (int)worn + 2); if (me.Has(Ware.Tool) < 1) me.Take(Ware.Tool, 1); Open("mine"); await Snap("01q-the-roof-lets-the-weather-in");
+            // Somebody from the village does part of it for their day's asking, with the keeper's planks.
+            var offer = _realm.PatchOffer(me, MyPoint); long purse = me.Coins; double wornThen = st.Worn; int hired = 0; if (offer is { } o) { FolkDo("folk:havepatched"); hired = o.Planks; }
+            Check(offer != null && hired > 0 && Math.Abs(st.Worn - (wornThen - hired)) < 1e-6 && me.Coins == purse - (offer?.Price ?? 0), offer is { } got ? $"{_realm.Souls[got.Who].Name} leaves other work for the day and sets {got.Planks} of the planks for {got.Price} coins" : "nobody in the village would come");
+            await Frames(5); Open("mine"); await Snap("01r-somebody-from-the-village");
             // Seeing to it: planks, a tool and days of work.
-            int had = me.Has(Ware.Plank), first = 0, days = 0; for (; days < 30 && st.Worn >= 1; days++) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(home); Open("mine"); for (int k = 0; k < 4; k++) { double w = st.Worn; FolkDo("folk:patch"); if (days == 0 && k == 0) first = (int)Math.Round(w - st.Worn); } if (days == 0) { await Frames(5); Open("mine"); await Snap("01r-planks-set"); } _frames.Skip(24); }
+            int had = me.Has(Ware.Plank), first = 0, days = 0; for (; days < 30 && st.Worn >= 1; days++) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(home); Open("mine"); for (int k = 0; k < 4; k++) { double w = st.Worn; FolkDo("folk:patch"); if (days == 0 && k == 0) first = (int)Math.Round(w - st.Worn); } if (days == 0) { await Frames(5); Open("mine"); await Snap("01s-planks-set"); } _frames.Skip(24); }
             Stand(home); Hour(); Stand(home); await Frames(5); int set = had - me.Has(Ware.Plank);
-            Check(none != null && first is > 0 and < 4 && st.Worn < 2 && set >= (int)worn - 1 && _realm.Leaks(me) == 0 && _realm.Walled(me, home) > tight - 0.001, $"without planks: {none} With them a spell sets {first}; in {days} days {set} planks are set, the roof is tight and the room {_realm.Walled(me, home):P0} shut again");
+            Check(none != null && first is > 0 and < 4 && st.Worn < 2 && set + hired >= (int)worn - 1 && _realm.Leaks(me) == 0 && _realm.Walled(me, home) > tight - 0.001, $"without planks: {none} With them a spell sets {first}; in {days} days {set} more planks are set by their own hand, the roof is tight and the room {_realm.Walled(me, home):P0} shut again");
             ClosePage();
         }
         // A hood and other clothes: things one has to have, and what hiding one's face costs.

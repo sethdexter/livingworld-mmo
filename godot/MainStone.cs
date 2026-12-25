@@ -25,6 +25,8 @@ public partial class RealmMain
         string roof = leaks > 0.66 ? "[color=#c9a227]The roof lets the weather in nearly as if there were none.[/color]" : leaks > 0.2 ? "[color=#c9a227]The roof has begun to let the weather in: a winter night under it takes more wood.[/color]" : leaks > 0 ? "The roof is no longer quite tight." : "The roof is tight.";
         string says = $"There are {st.Timber} planks in what you have built. Weather spoils about {st.Timber * 0.04:0.#} of them a year. {(worn < 1 ? "Nothing wants a plank yet." : $"[color=#e3a857]{worn}[/color] {(worn == 1 ? "wants" : "want")} making good.")} {roof}";
         if (worn >= 1) rows.Add(new($"{says}{(why != null ? $"\n[color=#998c75]{why}[/color]" : "")}", ("folk:patch", $"Set sound planks ({System.Math.Min(worn, me.Has(Ware.Plank))} of {worn})", why == null))); else rows.Add(new(says));
+        if (_realm.PatchOffer(me, MyPoint) is { } o) { var p = _realm.Souls[o.Who]; rows.Add(new($"{p.Name} would leave other work today and set {o.Planks} of your planks for [color=#e3a857]{o.Price:N0}[/color].", ("folk:havepatched", "Have it done", me.Coins >= o.Price))); }
+        else if (worn >= 1 && _realm.PlanksBy(me, MyPoint) < 1) rows.Add(new("[color=#998c75]With planks in your pack, or in a chest of yours a few steps off, somebody from the village might do it for pay.[/color]"));
     }
     /// <summary>The households what they built is in the way of: what each says, and a button to make it good.</summary>
     void WayRows(List<TownRow> rows, Settler me)
@@ -44,6 +46,7 @@ public partial class RealmMain
         "makegood" => _realm.MakeGood(_self!, num(2)) is > 0 and var paid ? $"You pay them {paid:N0}." : "You have nothing to pay them with.",
         "dress" => _realm.DressStone(_self!).Say,
         "patch" => _realm.PatchUp(_self!, at) is > 0 and var set ? $"You set {set} sound {(set == 1 ? "plank" : "planks")} where the old had gone soft." : _realm.WhyNotPatch(_self!, at) ?? "Nothing came of it.",
+        "havepatched" => _realm.HavePatched(_self!, at) is > 0 and var done ? $"They come over with their tools. {done} sound {(done == 1 ? "plank is" : "planks are")} set by evening." : "Nobody has the time for it today.",
         "havedressed" => _realm.HaveDressed(_self!, at) is > 0 and var n ? $"They sit down to it. You have {n} more blocks." : "Nobody has the time for it today.",
         _ => null
     };

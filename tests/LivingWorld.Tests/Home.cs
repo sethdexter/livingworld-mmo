@@ -156,4 +156,21 @@ public class Home
         var lot = new Lot { X = 0, Z = 0 }; lot.Pieces.Add(new Laid("wall_timber", 1, 0, 0, 0)); lot.Pieces.Add(new Laid("wall_timber_door", 3, 0, 0, 0)); lot.Pieces.Add(new Laid("roof_slate_slope", 1, 3, 1, 0)); lot.Pieces.Add(new Laid("wall_stone", 1, 0, 2, 0));
         Assert.Equal(4 + 5 + 1 + (Lots.PartOf("wall_stone")?.Planks ?? 0), Realm.TimberIn(new[] { lot }));
     }
+
+    [Fact]
+    public void SomebodyFromTheVillageSetsThePlanksForTheirDaysAsking()
+    {
+        var (r, who, patch) = AtHome(1, 3); var walls = Hut(patch); r.SetBuilt(who, patch, walls, null, patch, 200); var st = r.SteadOf(who)!; for (int d = 0; d < 2 * World.DaysPerYear; d++) r.StepDay(); Assert.Equal(16, st.Worn, 6);
+        // Nobody comes where there are no planks to set, nor to somebody who does not stand on their building.
+        r.Drink(who, patch[4]); who.Spend(Ware.Plank, who.Has(Ware.Plank)); Assert.Equal(0, r.PlanksBy(who, patch[4])); Assert.Null(r.PatchOffer(who, patch[4])); Assert.Equal(0, r.HavePatched(who, patch[4]));
+        // Six planks in the pack and ten in a chest two steps off: both are at hand.
+        if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); who.Take(Ware.Plank, Realm.PlanksForAChest + 16); var chest = r.MakeChest(who, patch[3]); Assert.NotNull(chest); Assert.Equal(10, r.PutIn(who, patch[3], Ware.Plank, 10)); Assert.Equal(6, who.Has(Ware.Plank)); Assert.Equal(16, r.PlanksBy(who, patch[4]));
+        Assert.Null(r.PatchOffer(who, new Point(patch[4].X + 40, patch[4].Y)));
+        var offer = r.PatchOffer(who, patch[4]); Assert.NotNull(offer); var (id, planks, price) = offer!.Value; Assert.InRange(planks, 4, 16); Assert.True(price >= 1); var p = r.Souls[id]; var f = r.Families[p.Family]; long mine = who.Coins, theirs = f.Coins, all = r.CountCoins(); double day = who.DayLeft(r.Day);
+        // They put their own work down and come: paid what they ask, the planks out of the pack first and then the chest, none of the keeper's own day spent, and no coin made or lost.
+        Assert.Equal(planks, r.HavePatched(who, patch[4])); Assert.Equal(mine - price, who.Coins); Assert.Equal(theirs + price, f.Coins); Assert.Equal(all, r.CountCoins()); Assert.Equal(16 - planks, st.Worn, 6); Assert.Equal(day, who.DayLeft(r.Day));
+        Assert.Equal(Math.Max(0, 6 - planks), who.Has(Ware.Plank)); Assert.Equal(16 - planks, r.PlanksBy(who, patch[4])); Assert.Equal(patch[4], p.At);
+        // The same hands do not come twice in a day.
+        Assert.NotEqual(id, r.PatchOffer(who, patch[4])?.Who ?? -1);
+    }
 }
