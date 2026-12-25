@@ -195,6 +195,7 @@ public partial class OnlineMain : Node3D
         async Task Wait(double s) { double until = _time + s; while (_time < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
         async Task Snap(string name) { await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f); }
         if (OS.GetCmdlineUserArgs().Contains("--blunder")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Blunder(Wait, Snap); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--gift")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Gift(Wait, Snap); GetTree().Quit(0); return; }
         for (int i = 0; i < 240 && (!_begun || Friend == null) && _visit.Gone == null; i++) { if (_begun) { _visit.Say("Is anybody there?"); if (i % 8 == 7) _me.Goal = Main.V(_frame!.Places.OrderByDescending(p => p.People).First().Centre); } await Wait(0.6); } _me.Goal = null; _visit.Say("Here."); await Wait(0.6);
         if (!_begun) { GD.PrintErr("online: never got in: " + _visit.Gone); GetTree().Quit(1); return; }
         await Wait(1); if (OS.GetCmdlineUserArgs().Contains("--trolls")) { await Errand(Wait, Snap); GetTree().Quit(0); return; } await Wait(2); await Snap("1-met"); if (OS.GetCmdlineUserArgs().Contains("--duel")) { await Bout(Wait, Snap, lean.X > 0); return; } if (OS.GetCmdlineUserArgs().Contains("--raise")) { await Raise(Wait, Snap, lean.X > 0); return; } _visit.Say(lean.X > 0 ? "Well met. Is there work here?" : "Ask at the well."); await Wait(1); _lean = lean; var from = MyPoint; await Wait(2); await Snap("2-walking"); await Wait(2); _lean = Vector2.Zero; await Wait(2); await Snap("3-after");
@@ -220,6 +221,22 @@ public partial class OnlineMain : Node3D
             foreach (float side in new[] { -1f, 0, 1 }) { var q = PhysicsRayQueryParameters3D.Create(new(a.X + x * side, 1.2f, -a.Y + z * side), new(b.X + (b.X - a.X) * 0.4f + x * side, 1.2f, -b.Y - (b.Y - a.Y) * 0.4f + z * side)); q.CollisionMask = Kit.WallLayer; if (space.IntersectRay(q).Count > 0) return false; }
             return true;
         }
+    }
+
+    /// <summary>For trying it without hands: walks up to whoever is nearest, whoever they are, and gives them ten coins.</summary>
+    async Task Gift(Func<double, Task> wait, Func<string, Task> snap)
+    {
+        Knob? Offered(string id) => _visit.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Can && k.Id.StartsWith(id)).Cast<Knob?>().FirstOrDefault(); ulong until = Time.GetTicksMsec() + 90_000; int frames = Engine.GetFramesDrawn(), tries = 0; await wait(1);       // by the clock on the wall: a slow machine draws few frames, and each counts for little
+        while (Time.GetTicksMsec() < until && Offered("givecoins") == null)
+        {
+            tries++;
+            if (Offered("gift:") is { } gift) { await snap("2-spoken-to"); _visit.Do(gift.Id); await wait(0.6); continue; }
+            if (_visit.Page != null) { _visit.Do("close"); await wait(0.4); }
+            if (_visit.Stands.Prompt.Contains("speak to")) { _me.Goal = null; await snap("1-prompt"); _visit.Do("use"); await wait(0.5); continue; }
+var to = _visit.About.Values.Where(q => q.Does is not (Does.Walk or Does.Run) && !_frame!.Counters.Any(c => Map.Distance(c.At, new(q.X, q.Y)) < 9)).Select(q => new Point(q.X, q.Y)).OrderBy(q => Map.Distance(q, MyPoint)).Skip(tries % 3).Cast<Point?>().FirstOrDefault(); if (to == null) { await wait(0.3); continue; }
+            foreach (var p in Round(MyPoint, to.Value).Append(to.Value)) { _me.Goal = Main.V(p); for (int i = 0; i < 12 && Map.Distance(p, MyPoint) > 0.6 && _me.Goal != null && Map.Distance(MyPoint, to.Value) > 1.4; i++) await wait(0.1); } _me.Goal = null; await wait(0.3);
+        }
+        await snap("3-gift"); GD.PrintErr($"gift: {tries} tries, {Engine.GetFramesDrawn() - frames} frames, page {_visit.Page?.Title}, purse {_visit.Stands.Purse}"); if (Offered("givecoins") is { } ten) { _visit.Do(ten.Id); await wait(0.8); } await snap("4-given"); GD.PrintErr($"gift: gave {Offered("givecoins")?.Id}, purse {_visit.Stands.Purse}");
     }
 
     bool _blunders;

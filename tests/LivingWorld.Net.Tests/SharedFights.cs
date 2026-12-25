@@ -82,7 +82,7 @@ public class SharedFights
     public void TwoPlayersHandThingsOverAndBuyAtEachOthersStalls()
     {
         var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; ann.Take(Ware.Bread, 9); long all = host.Realm.CountCoins(), hers = ann.Coins;
-        Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("hand something"))); a.Do("use"); Assert.True(Until(host, both, () => a.Page != null)); a.Do($"give:{b.Me}:{(int)Ware.Bread}:5"); a.Do($"givecoins:{b.Me}:100");
+        Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("speak to whoever"))); a.Do("use"); Assert.True(Until(host, both, () => a.Page != null)); a.Do($"give:{b.Me}:{(int)Ware.Bread}:5"); a.Do($"givecoins:{b.Me}:100");
         Assert.True(Until(host, both, () => bob.Has(Ware.Bread) == 5 && ann.Coins == hers - 100)); Assert.Equal(4, ann.Has(Ware.Bread)); Assert.Equal(all, host.Realm.CountCoins());
         // The other walks off, and the page with them.
         Place(host, b, new(b.At.X + 30, b.At.Y)); Assert.True(Until(host, both, () => a.Page == null)); a.Do($"givecoins:{b.Me}:100"); Until(host, both, () => false, 0.6); Assert.Equal(hers - 100, ann.Coins);

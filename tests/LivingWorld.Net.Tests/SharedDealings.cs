@@ -23,6 +23,22 @@ public class SharedDealings
     static Knob? Find(Sheet? s, Func<Knob, bool> so) => s?.Lines.SelectMany(l => l.Knobs).Where(so).Cast<Knob?>().FirstOrDefault();
 
     [Fact]
+    public void AVillagerAndAPlayerAreSpokenToInTheSameWordsAndEitherCanBeGivenThings()
+    {
+        var t = new Two(); long all = t.Coins; int gifts = 0, players = 0; const string words = "F  speak to whoever stands here"; var walkers = t.A.Now.Walkers.Take(t.A.Now.Count).ToList();
+        foreach (var w in walkers)
+        {
+            if (!w.At(0.5, out var there, out _, out _)) continue; t.A.At = new(there.X - 1, there.Y); t.A.Facing = 0; t.A.Near.Clear(); t.Do(t.A, "close"); if (t.A.Stands().Prompt != words) continue;
+            if (Find(t.Do(t.A, "use"), k => k.Can && k.Id.StartsWith("gift:")) is not { } gift || Find(t.Do(t.A, gift.Id), k => k.Can && k.Id.StartsWith("givecoinsto:")) is not { } ten) continue;
+            var f = t.Realm.Families[t.Realm.Souls[int.Parse(gift.Id.Split(':')[1])].Family]; long theirs = f.Coins, hers = t.A.Me.Coins; t.Do(t.A, ten.Id); Assert.Equal(theirs + 10, f.Coins); Assert.Equal(hers - 10, t.A.Me.Coins); gifts++;
+            // Another player as near on the other side: whichever is faced is spoken to.
+            t.B.At = new(there.X - 2, there.Y); t.A.Near = new() { (2, t.B) }; t.Do(t.A, "close"); Assert.Equal(words, t.A.Stands().Prompt); Assert.Null(Find(t.Do(t.A, "use"), k => k.Id == "help:2"));
+            t.A.Facing = Math.PI; t.Do(t.A, "close"); Assert.Equal(words, t.A.Stands().Prompt); if (Find(t.Do(t.A, "use"), k => k.Id == "help:2") != null) players++; if (gifts == 3) break;
+        }
+        Assert.Equal(3, gifts); Assert.True(players > 0); Assert.Equal(all, t.Coins);
+    }
+
+    [Fact]
     public void TwoAfterTheSameGoodsAreServedOneAfterTheOther()
     {
         var t = new Two(); long all = t.Coins; int tried = 0;

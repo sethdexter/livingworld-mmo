@@ -60,4 +60,22 @@ public sealed partial class Realm
     {
         if (!Beside(from, to)) return 0; long n = Math.Clamp(coins, 0, from.Coins); if (n <= 0) return 0; from.Pay(-n); to.Pay(n); return n;
     }
+
+    /// <summary>Whether one of the land's people would take a gift from somebody. Those who shun them will not.</summary>
+    public bool TakesFrom(Settler from, int person) =>
+        _settlers.Contains(from) && !from.Lodges && person >= 0 && person < Souls.Count && Souls[person] is { Alive: true, Clan: < 0, Family: >= 0 } p && Families[p.Family] is { Gone: false } f && !Shuns(f, from);
+    /// <summary>Gives goods to one of the land's people, for their household to eat, wear, burn or sell as it does anything else it has. Returns how many they took.</summary>
+    public int GiveTo(Settler from, int person, Ware what, int count)
+    {
+        if (!TakesFrom(from, person) || Callings.Service(what)) return 0; int n = Math.Min(count, from.Has(what)); if (n <= 0 || !from.Spend(what, n)) return 0;
+        var f = Families[Souls[person].Family]; f.Stock[(int)what] += n; if (f.Due[(int)what] >= 1) { double used = Math.Min(n, f.Due[(int)what]); f.Due[(int)what] -= (float)used; f.Stock[(int)what] -= (float)used; }
+        Thank(from, f, n * Places[f.Place].Market.Price[(int)what]); return n;
+    }
+    /// <summary>Gives coins to one of the land's people. Returns how many they took.</summary>
+    public long GiveCoinsTo(Settler from, int person, long coins)
+    {
+        if (!TakesFrom(from, person)) return 0; long n = Math.Clamp(coins, 0, from.Coins); if (n <= 0) return 0; var f = Families[Souls[person].Family]; from.Pay(-n); f.Coins += n; Thank(from, f, n); return n;
+    }
+    // A household remembers whoever spared it a day's work as it does somebody it has dealt with. A crust is taken and forgotten.
+    void Thank(Settler who, Family f, double worth) { if (worth >= Places[f.Place].Market.DaysPay) Know(who, f.Id); }
 }

@@ -54,7 +54,7 @@ public sealed partial class Host
             if (fight) { Fights(_owed); _owed = 0; }
             if (look) _seenAt = _time;
             if (_time >= _thingsAt + 1) { _thingsAt = _time; LayOut(); }
-            foreach (var g in _guests.Values) { g.Deals.At = g.At; g.Deals.Near = _guests.Values.Where(o => o != g && !o.Brawl.Rooted(_time) && Map.Distance(o.At, g.At) < Realm.HandsReach).Select(o => (o.Id, o.Deals)).ToList(); }
+            foreach (var g in _guests.Values) { g.Deals.At = g.At; g.Deals.Facing = g.Facing; g.Deals.Near = _guests.Values.Where(o => o != g && !o.Brawl.Rooted(_time) && Map.Distance(o.At, g.At) < Realm.HandsReach).Select(o => (o.Id, o.Deals)).ToList(); }
             foreach (var g in _guests.Values)
             {
                 var d = g.Deals; d.At = g.At; d.Now = _now; d.Part = _part; d.InHand = g.Brawl.Arm; Build(g); bool did = g.Wants.Count > 0; if (!did && !look) continue;

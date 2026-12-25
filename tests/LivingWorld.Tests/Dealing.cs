@@ -30,6 +30,16 @@ public class Dealing
     }
 
     [Fact]
+    public void AVillagersHouseholdHasTheUseOfWhatItIsGiven()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(20); var a = r.Settle(50_000); a.Take(Ware.Bread, 9); var f = r.Families.First(f => !f.Gone && f.Members.Count > 1); int who = f.Members[0]; long coins = r.CountCoins(), theirs = f.Coins; float had = f.Stock[(int)Ware.Bread];
+        Assert.Equal(1, r.GiveTo(a, who, Ware.Bread, 1)); Assert.Equal(8, a.Has(Ware.Bread)); Assert.Equal(had + 1, f.Stock[(int)Ware.Bread], 3); Assert.Equal(8, r.GiveTo(a, who, Ware.Bread, 99)); Assert.Equal(0, r.GiveTo(a, who, Ware.Bread, 1)); Assert.Equal(0, r.GiveTo(a, who, Ware.Lodging, 1));
+        // A coin is taken and forgotten; a day's pay is remembered.
+        int known = a.DealingsWith(f.Id); Assert.Equal(1, r.GiveCoinsTo(a, who, 1)); Assert.Equal(known, a.DealingsWith(f.Id)); long day = (long)Math.Ceiling((double)r.Places[f.Place].Market.DaysPay); Assert.Equal(day, r.GiveCoinsTo(a, who, day)); Assert.Equal(known + 1, a.DealingsWith(f.Id));
+        Assert.Equal(theirs + 1 + day, f.Coins); Assert.Equal(coins, r.CountCoins()); Assert.Equal(0, r.GiveCoinsTo(a, who, -5)); Assert.Equal(0, r.GiveCoinsTo(a, -1, 5)); a.Lodges = true; Assert.Equal(0, r.GiveCoinsTo(a, who, 5));
+    }
+
+    [Fact]
     public void TwoWhoStandTogetherHandEachOtherGoodsAndCoins()
     {
         var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(20); var s = r.Places.First(p => p.Living); var a = r.Settle(500); var b = r.Settle(0); a.Take(Ware.Bread, 12); long coins = r.CountCoins();
