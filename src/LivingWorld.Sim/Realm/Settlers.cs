@@ -57,7 +57,7 @@ public sealed partial class Family
     internal double Reached; internal bool Stretched;
     /// <summary>The day they last went to market.</summary>
     internal int Marketed = -9;
-    internal long Took; internal int MovedDay, HouseThink;
+    internal long Took; internal int MovedDay, HouseThink, GoesTo = -1;
     public Journey? Trip;
     /// <summary>The stretch of road one of them was on today, and the way they came if they are new here.</summary>
     internal (int Who, List<Point> Path, double From, double To)? Went; internal List<Point>? CameBy;

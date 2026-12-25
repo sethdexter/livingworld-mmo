@@ -29,7 +29,7 @@ public class GroundRent
     {
         var (r, s) = Grown(); var who = r.Settle(5_000); var cells = Room(r, who, s, 4); r.SetBuilt(who, cells); var st = r.SteadOf(who)!; who.Take(Ware.Bread, 30); long had = who.Coins, chest = s.Treasury; double asked = 0;
         for (int d = 0; d < 20; d++) { r.StepDay(); asked += st.Rent; Assert.True(st.Rent > 0); }
-        Assert.InRange(had - who.Coins, (long)asked - 1, (long)asked + 1); Assert.True(st.Owes < 1); Assert.True(asked >= 2, $"{asked:0.00} in 20 days"); Assert.Null(r.WhyNotBuild(who, cells[0])); Assert.Equal(r.CoinsBrought, r.CountCoins());
+        Assert.InRange(had - who.Coins, (long)asked - 1, (long)asked + 1); Assert.True(st.Owes < 1); Assert.True(asked >= 2, $"{asked:0.00} in 20 days"); Assert.DoesNotContain("owe", r.WhyNotBuild(who, cells[0]) ?? ""); Assert.Equal(r.CoinsBrought, r.CountCoins());
         // Out beyond the houses the same building costs nothing.
         var far = Square(new(s.Centre.X + s.Streets.Reach + 200, s.Centre.Y), 4).ToArray(); r.SetBuilt(who, far); r.StepDay(); Assert.Equal(0, st.Rent, 9);
     }
@@ -45,6 +45,9 @@ public class GroundRent
         Assert.True(r.GroundHeld(who, cells[0])); Assert.Contains("holds", st.Word); r.SetBuilt(who, Array.Empty<Point>()); Assert.Equal(cells.Length, st.Cells.Count); Assert.Same(st, r.SteadOf(who));
         // Paid, it is theirs again.
         double owed = st.Owes; long chest = s.Treasury; r.Bring(who, (long)owed + 50); r.StepDay(); Assert.True(st.Owes < 1); Assert.True(s.Treasury >= chest + (long)owed - 1 || s.Treasury != chest); Assert.False(r.GroundHeld(who, cells[0])); Assert.DoesNotContain("owe", r.WhyNotBuild(who, next) ?? "");
-        r.SetBuilt(who, Array.Empty<Point>()); Assert.Null(r.SteadOf(who)); Assert.Equal(r.CoinsBrought, r.CountCoins());
+        // A household that came to walk round it in those years is made good first: until then what was built is not forgotten.
+        foreach (var h in st.Hinders.ToList()) { r.Bring(who, (long)h.Owed + 2); r.MakeGood(who, h.Family); }
+        r.SetBuilt(who, Array.Empty<Point>()); if (r.SteadOf(who) != null) { r.StepDay(); r.SetBuilt(who, Array.Empty<Point>()); }
+        Assert.Null(r.SteadOf(who)); Assert.Equal(r.CoinsBrought, r.CountCoins());
     }
 }

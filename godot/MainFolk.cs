@@ -878,6 +878,24 @@ public partial class RealmMain
         async Task PlayEmpty()
         {
             var me = _self!; House? ruin = null; Settlement? where = null; int years = 0;
+            // A household still without a roof takes a finished house that stands empty rather than go on building.
+            {
+                House? took = null, begun = null; Family? who = null; int from = -1, days = 0; do Hour(); while (_frame.Hour != 11);
+                for (; days < 720 && took == null; days++)
+                {
+                    var roofless = _realm.Families.Where(f => !f.Gone && !Realm.Roofed(f)).ToDictionary(f => f.Id, f => (f.Home, f.Place)); int was = _realm.GaveUpBuilding + _realm.MovedForAHouse;
+                    me.Lodges = true; _frames.Skip(23); me.Lodges = false; Hour();
+                    if (_realm.GaveUpBuilding + _realm.MovedForAHouse > was) foreach (var f in _realm.Families) if (!f.Gone && roofless.TryGetValue(f.Id, out var b) && f.Home is { Complete: true } h && h != b.Home) { took = h; begun = b.Home; who = f; from = b.Place; }
+                }
+                Check(took != null, took != null ? $"after {days} days the {_realm.NameOf(who!)} family, {who!.Members.Count} of them without a roof{(from != who.Place ? $" at {_realm.Places[from].Name}" : "")}, moved into a finished house that stood empty at {_realm.Places[who.Place].Name}{(begun != null ? $" and left the one they had begun, of which {begun.StandingShare:P0} stood" : "")}; in the land {_realm.GaveUpBuilding} households have left a begun house for an empty one and {_realm.MovedForAHouse} have gone to another village for one" : "no household took an empty house in two years");
+                if (took != null)
+                {
+                    void Stand(Point p) { _me.Teleport(Main.V(new Point(p.X, p.Y - 7))); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); }
+                    _rig.Zoom(1.7f); Stand(took.Pitch.Place.At); await Frames(20); await Snap("01a-moved-into-an-empty-house");
+                    if (begun != null) { Stand(begun.Pitch.Place.At); await Frames(20); await Snap("01b-what-they-had-begun-stays"); }
+                    _rig.Zoom(1 / 1.7f); Check(_realm.Events.Any(e => e.Day >= _realm.Day - 2 && (e.Kind == "moving" || e.Text.Contains("had begun"))), $"the land hears of it: \"{_realm.Events.LastOrDefault(e => e.Kind == "moving" || e.Text.Contains("had begun"))?.Text}\"");
+                }
+            }
             for (int i = 0; i < 100 && ruin == null; i++)
             {
                 me.Lodges = true; _frames.Skip(24 * 60); me.Lodges = false; years = i + 1;

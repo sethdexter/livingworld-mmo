@@ -48,6 +48,7 @@ public sealed partial class Realm
             if (p.Spouse < 0 && age is >= 17 and < 50) Court(p, f);
         }
         foreach (var f in Families) if (!f.Gone && (Day + f.Id * 7) % 60 == 0) Settle(f);
+        foreach (var f in Families) if (!f.Gone && f.GoesTo >= 0) GoForAHouse(f);
     }
 
     void Die(Soul p, string how)
@@ -249,7 +250,7 @@ public sealed partial class Realm
     }
     void Move(Family f, Settlement from, Settlement to)
     {
-        from.Families.Remove(f.Id); bool same = from.Market == to.Market && f.Fields.Count > 0 && Map.Distance(f.Fields[0].At, to.Centre) < 1500; var keep = same ? f.Fields.ToList() : null; if (same) f.Fields.Clear();
+        from.Families.Remove(f.Id); bool same = from.Market == to.Market && f.Fields.Count > 0 && Map.Distance(f.Fields[0].At, to.Centre) < KeepsFields; var keep = same ? f.Fields.ToList() : null; if (same) f.Fields.Clear();
         Leave(f, from); if (keep != null) f.Fields.AddRange(keep);
         LeaveGarden(f); f.NoGround = -1; f.Place = to.Id; to.Families.Add(f.Id); f.MovedDay = Day; f.LodgesWith = -1; PitchTent(f, to); Tread.Walk(Over.Way(from.Centre, to.Centre).Path ?? new(), 0.1f);
     }

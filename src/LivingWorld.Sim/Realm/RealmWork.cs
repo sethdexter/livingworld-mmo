@@ -260,6 +260,7 @@ public sealed partial class Realm
     {
         if (f.Home == null && !BeginHome(f, s)) return false;
         var h = f.Home!; if (h.Complete) return false;
+        if (h.Stage < House.Finished && GivesUpBuilding(f, s, h)) return false;
         double rate = Math.Max(0.45, p.SkillAt(Job.Builder)) * Math.Clamp(p.Health, 0.3, 1);
         TakePlanks(f, 60); p.AtHome = false; p.At = h.Pitch.On(3 * (Own(p.Id, Day, 4) - 0.5), Pitch.Front + 1); p.Doing = Doing.Build; p.Acting = Job.Builder;
         if (h.Planks > 0 && h.Build(rate, Roofed(f)) > 0.15) { Learn(p, Job.Builder); WearTool(f); return true; }
@@ -267,6 +268,71 @@ public sealed partial class Realm
         int logs = (int)Math.Min(5, f.Stock[(int)Ware.Log] - 1);
         if (logs >= 2) { f.Stock[(int)Ware.Log] -= logs; h.Planks += logs * Labour.PlanksPerLog; WearTool(f); return true; }     // hewn on the plot
         return Fell(p, f, s, 7);
+    }
+    /// <summary>The houses of parents who live in the village, for those who would live near them.</summary>
+    List<Point> KinHere(Family f, Settlement s)
+    {
+        var known = new List<Point>();
+        foreach (int i in f.Members) foreach (int parent in new[] { Souls[i].Mother, Souls[i].Father }) if (parent >= 0 && Souls[parent] is { Alive: true } q && q.Family != f.Id && Families[q.Family].Place == s.Id && Families[q.Family].Home is { } their) known.Add(their.Pitch.Place.At);
+        return known;
+    }
+    /// <summary>What a village asks for a house that stands empty, at its market's prices: a quarter of what it would cost new, for what is still sound of it.</summary>
+    double AskedFor(House old, Settlement s) => Architect.Cost(old.Design) * 0.25 * s.Market.Level * SoundShare(old);
+    /// <summary>The household takes a house that stands empty in its village, for what the village asks or half of what it has.</summary>
+    void MovesIn(Family f, Settlement s, House old)
+    {
+        long price = Math.Min(f.Coins / 2, (long)AskedFor(old, s));
+        s.Vacant.Remove(old); f.Coins -= price; s.Treasury += price; f.Home = old; old.Household = f.Id; f.LodgesWith = -1; f.Worn = old.Complete ? old.Worn : 0; old.Worn = 0; if (old.FellOn >= 0) { old.FellOn = -1; RuinsTaken++; }
+    }
+    /// <summary>
+    /// A household still without a roof, on a day it would work at its own house: if a finished one stands empty and what is still to do
+    /// on their own is worth more than the village asks for that, they leave theirs as it stands and move in. In their own village first;
+    /// else they set their mind on a village of their market. True if they moved in today.
+    /// </summary>
+    bool GivesUpBuilding(Family f, Settlement s, House own)
+    {
+        if ((Day + f.Id) % 4 != 0) return false;
+        double left = Architect.Cost(own.Design) * s.Market.Level * (1 - own.StandingShare);
+        if (s.Vacant.Where(h => h.Complete && AskedFor(h, s) < left).OrderBy(h => Math.Abs(h.Design.Beds * 2 - f.Members.Count)).FirstOrDefault() is { } old)
+        {
+            f.Stock[(int)Ware.Plank] += own.Planks; own.Planks = 0; own.Household = -1; s.Vacant.Add(own); f.Home = null; MovesIn(f, s, old); GaveUpBuilding++;
+            Tell("building", $"The {NameOf(f)} family of {s.Name} leave the house they had begun and move into one that stood empty.");
+            return true;
+        }
+        if (EmptyElsewhere(f, s, KinHere(f, s).Count > 0, left) is { } there) f.GoesTo = there.Id;
+        return false;
+    }
+    /// <summary>
+    /// A village where a finished house stands empty and this household would as soon live: one of its own market, since that is where
+    /// they hear of it. They have no roof, and no finished house stands empty at home. What holds them: fields they would have to give up,
+    /// work that is further from there, a place where people do worse, a guard's post, a house of their own that is nearly done, and for
+    /// a home bird parents living in the village.
+    /// </summary>
+    Settlement? EmptyElsewhere(Family f, Settlement s, bool kin, double left)
+    {
+        if (Roofed(f) || f.Trip != null || Day - f.MovedDay < MovesAgain && f.LodgesWith < 0 || Head(f) is not { } head || kin && head.Nature.Restless < 0.5) return null;
+        if (f.Members.Exists(i => Souls[i].Calling == Job.Guard)) return null;
+        Settlement? best = null; double near = double.MaxValue, here = double.NaN;
+        foreach (var o in Places)
+        {
+            if (o == s || !o.Living || o.Market != s.Market || !o.Vacant.Exists(h => h.Complete && AskedFor(h, o) < left) || Map.Distance(o.Centre, s.Centre) is var d && d >= near) continue;
+            if (f.Fields.Count > 0 && Map.Distance(f.Fields[0].At, o.Centre) >= KeepsFields) continue;
+            bool further = false; foreach (int i in f.Members) if (Callings.Of(Souls[i].Calling) is { Site: Haunt.Woods or Haunt.Quarry or Haunt.Mine or Haunt.Water or Haunt.Pasture } c && o.Lie.Far[(int)c.Site] > Math.Max(900, s.Lie.Far[(int)c.Site])) further = true;
+            if (further) continue; if (double.IsNaN(here)) here = Draw(s); if (Draw(o) < here) continue;
+            best = o; near = d;
+        }
+        return best;
+    }
+    /// <summary>How near a field has to be to a village for a household that moves there to keep it, and how long a household that has just moved stays put.</summary>
+    const double KeepsFields = 1500; const int MovesAgain = 150;
+    /// <summary>Households that went to another village of their market for a house that stood empty there, and households that left a house they had begun for an empty one in their own village.</summary>
+    public int MovedForAHouse, GaveUpBuilding;
+    /// <summary>The household that set its mind on a house elsewhere goes, if a house still stands empty there when the day is over.</summary>
+    void GoForAHouse(Family f)
+    {
+        var to = Places[f.GoesTo]; f.GoesTo = -1; var s = Places[f.Place]; if (Roofed(f) || f.Trip != null || to == s || !to.Living || !to.Vacant.Exists(h => h.Complete)) return;
+        Tell("moving", $"The {NameOf(f)} family leave {s.Name} for a house that stands empty at {to.Name}.");
+        Move(f, s, to); f.HouseThink = 0; if (BeginHome(f, to)) MovedForAHouse++;
     }
     static void TakePlanks(Family f, int most)
     {
@@ -289,11 +355,11 @@ public sealed partial class Realm
         if (s.Vacant.Count > 0)
         {
             // One that can be lived in before one that is half built or a ruin; and it is worth what is still sound of it.
-            var old = s.Vacant.OrderBy(h => h.Complete ? 0 : 1).ThenBy(h => Math.Abs(h.Design.Beds * 2 - f.Members.Count)).First(); long price = Math.Min(f.Coins / 2, (long)(Architect.Cost(old.Design) * 0.25 * s.Market.Level * SoundShare(old)));
-            s.Vacant.Remove(old); f.Coins -= price; s.Treasury += price; f.Home = old; old.Household = f.Id; f.LodgesWith = -1; f.Worn = old.Complete ? old.Worn : 0; old.Worn = 0; if (old.FellOn >= 0) { old.FellOn = -1; RuinsTaken++; } return true;
+            MovesIn(f, s, s.Vacant.OrderBy(h => h.Complete ? 0 : 1).ThenBy(h => Math.Abs(h.Design.Beds * 2 - f.Members.Count)).First()); return true;
         }
-        var needs = NeedsOf(f); var known = new List<Point>();
-        foreach (int i in f.Members) foreach (int parent in new[] { Souls[i].Mother, Souls[i].Father }) if (parent >= 0 && Souls[parent] is { Alive: true } q && q.Family != f.Id && Families[q.Family].Place == s.Id && Families[q.Family].Home is { } their) known.Add(their.Pitch.Place.At);
+        var needs = NeedsOf(f); var known = KinHere(f, s);
+        // Before they clear ground and fell trees for a new one: a finished house standing empty in a village they go to market with.
+        if (EmptyElsewhere(f, s, known.Count > 0, double.MaxValue) is { } there) { f.GoesTo = there.Id; return false; }
         var head = Head(f)!; Point? work = Callings.Of(head.Calling) is { Site: not (Haunt.Home or Haunt.Round or Haunt.Garden or Haunt.Fields) } c && s.Lie.Far[(int)c.Site] < 3000 ? s.Lie.At[(int)c.Site] : f.Fields.Count > 0 ? f.Fields[0].At : null;
         bool trade = needs.Trade != Job.None;
         if (s.Streets.Look(ref _rng, head.Nature, known, work, Architect.FrontFor(needs), 2 + _rng.Next(3), trade) is not { } pitch) return false;
