@@ -116,7 +116,7 @@ public partial class RealmMain
             KeepBuilt();
             // Ground newly taken may lie on somebody's way to the well. They say so before they act on it.
             var more = GroundCells().Where(c => !_toldCells.Contains(c)).Select(Middle).ToArray();
-            if (more.Length > 0) { string? warn; lock (_gate) warn = _realm.WouldBeInTheWay(_self, more); if (warn != null) _hud.Flash(warn); }
+            if (more.Length > 0) { string? warn; var walls = Lots.Shut(_built.Lots.All); lock (_gate) warn = _realm.WouldBeInTheWay(_self, more, walls); if (warn != null) _hud.Flash(warn); }
         }
         else if (_built.Problem is { } why) _hud.Flash(why);
     }
@@ -227,7 +227,8 @@ public partial class RealmMain
         _toldBuilt = _built.Lots.Version;
         _toldCells = GroundCells();
         var middles = _toldCells.OrderBy(c => c).Select(Middle).ToArray();
-        lock (_gate) _realm.SetBuilt(_self!, middles);
+        var shut = Lots.Shut(_built.Lots.All);
+        lock (_gate) _realm.SetBuilt(_self!, middles, shut);
     }
 
     /// <summary>What the people of a village pulled down because it stood in their way comes off the screen, on every floor, and its planks and blocks lie where they fell, still the builder's.</summary>
