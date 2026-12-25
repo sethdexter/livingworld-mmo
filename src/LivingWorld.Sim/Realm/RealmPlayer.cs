@@ -303,9 +303,9 @@ public sealed partial class Realm
         foreach (var c in _wrongs)
         {
             // Those who saw it decide whether to tell. The one it was done to does.
-            if (Day - c.Day <= 3 && !c.Named.Contains(c.Place)) foreach (int id in c.Witnesses) { var p = Souls[id]; if (!p.Alive) continue; bool knew = c.Knew.Contains(id); if (!_rng.Chance(id == c.Victim ? 1 : 0.15 + 0.35 * (int)c.Kind - (knew ? 0.05 * c.By.DealingsWith(p.Family) : 0))) continue; c.Told.Add(c.Place); if (knew) c.Named.Add(c.Place); }
+            if (Day - c.Day <= 3 && !c.Named.Contains(c.Place)) foreach (int id in c.Witnesses) { var p = Souls[id]; if (!p.Alive) continue; bool knew = c.Knew.Contains(id); if (!_rng.Chance(id == c.Victim ? 1 : 0.15 + 0.35 * Justice.Weighs[(int)c.Kind] - (knew ? 0.05 * c.By.DealingsWith(p.Family) : 0))) continue; c.Told.Add(c.Place); if (knew) c.Named.Add(c.Place); }
             // And whoever comes from there with a cart brings the news.
-            foreach (var f in Families) if (f.Trip is { Stays: 2 } t && Own(f.Id, c.Day, 34) < 0.25 + 0.25 * (int)c.Kind) { int from = t.Homeward ? t.To : t.From, to = t.Homeward ? t.From : t.To; if (c.Named.Contains(from)) c.Named.Add(to); if (c.Told.Contains(from)) c.Told.Add(to); }
+            foreach (var f in Families) if (f.Trip is { Stays: 2 } t && Own(f.Id, c.Day, 34) < 0.25 + 0.25 * Justice.Weighs[(int)c.Kind]) { int from = t.Homeward ? t.To : t.From, to = t.Homeward ? t.From : t.To; if (c.Named.Contains(from)) c.Named.Add(to); if (c.Told.Contains(from)) c.Told.Add(to); }
         }
         _wrongs.RemoveAll(c => c.Settled || c.Named.Count == 0 && Day - c.Day > Justice.DescriptionFades);
     }

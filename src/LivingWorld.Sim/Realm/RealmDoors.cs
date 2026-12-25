@@ -10,6 +10,8 @@ public sealed class Door
     public bool Broken { get; internal set; } public int BrokenOn { get; internal set; } = -1;
     /// <summary>What happened to it last, in words for its keeper, and the day it did.</summary>
     public string Word { get; internal set; } = ""; public int WordOn { get; internal set; } = -1;
+    /// <summary>Whoever else last forced or broke it, and what making that good costs, until it is told as a wrong (<see cref="Realm.BrokeIn"/>).</summary>
+    public Settler? HarmedBy { get; internal set; } public long Harm { get; internal set; }
     public Point Middle => new((A.X + B.X) / 2, (A.Y + B.Y) / 2);
 }
 
@@ -97,8 +99,41 @@ public sealed partial class Realm
     public bool BreakDoor(Settler who, Point at)
     {
         if (!_settlers.Contains(who) || DoorAt(at) is not { Door.Broken: false } x || who.Has(Ware.Tool) < 1 || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return false;
+        if (x.Keeper != who) Harms(x.Door, who, MendWorth(at) + (x.Door.Locked ? LockWorth(at) : 0));
         Blunts(who, 0.3); BreakIn(SteadOf(x.Keeper)!, x.Door, x.Keeper == who ? "You broke your door in." : "Somebody broke your door in."); who.Touch(); return true;
     }
+    // ---- breaking in as a wrong ----
+
+    /// <summary>What a lock costs to have again where that is: a tool's worth of iron and the smith's part of a day.</summary>
+    public long LockWorth(Point at) { var m = Nearest(at).Market; return (long)Math.Ceiling(m.Price[(int)Ware.Tool] + LockTakes * m.DaysPay); }
+    /// <summary>What mending a door broken in costs there: the plank and the part of a day.</summary>
+    public long MendWorth(Point at) { var m = Nearest(at).Market; return (long)Math.Ceiling(PlanksToMendADoor * m.Price[(int)Ware.Plank] + ChestTakes * m.DaysPay); }
+    static void Harms(Door d, Settler who, long cost) { if (d.HarmedBy != who) { d.HarmedBy = who; d.Harm = 0; } d.Harm += cost; }
+    /// <summary>What they have broken or forced of other people's near a spot and nobody has yet been told of, by whose it is.</summary>
+    public IReadOnlyDictionary<Settler, long> HarmDone(Settler who, Point at)
+    {
+        var all = new Dictionary<Settler, long>();
+        foreach (var st in _steads) foreach (var d in st.Doors) if (d.HarmedBy == who && d.Harm > 0 && Map.Distance(d.Middle, at) < HomeWithin) all[st.Keeper] = all.GetValueOrDefault(st.Keeper) + d.Harm;
+        foreach (var c in _chests) if (c.HarmedBy == who && c.Harm > 0 && Map.Distance(c.At, at) < HomeWithin) all[c.Keeper] = all.GetValueOrDefault(c.Keeper) + c.Harm;
+        return all;
+    }
+    /// <summary>
+    /// Somebody has broken in a door or forced a lock that is not theirs, near that spot. Call it after <see cref="BreakDoor"/> or a
+    /// <see cref="Rifle"/> that went through a lock, with whoever could see: it is a wrong like a theft, worth what the damage costs to
+    /// make good, which the keeper gets when the fine is paid. Null if they did no such thing there, or it has been told already.
+    /// </summary>
+    public Deed? BrokeIn(Settler who, Point at, List<int> saw)
+    {
+        if (!_settlers.Contains(who)) return null; Deed? last = null;
+        foreach (var (keeper, cost) in HarmDone(who, at))
+        {
+            last = Wronged(CrimeKind.BreakingIn, who, keeper, at, cost, saw);
+            foreach (var d in SteadOf(keeper)?.Doors ?? new()) if (d.HarmedBy == who) { d.HarmedBy = null; d.Harm = 0; }
+            foreach (var c in _chests) if (c.Keeper == keeper && c.HarmedBy == who) { c.HarmedBy = null; c.Harm = 0; }
+        }
+        return last;
+    }
+
     /// <summary>A door is broken in: it stands open until mended, and its lock is gone.</summary>
     void BreakIn(Stead st, Door d, string word) { d.Broken = true; d.BrokenOn = Day; d.Locked = false; d.Word = word; d.WordOn = Day; DoorsBroken++; HandChanged(st.Cells); st.Keeper.Touch(); }
     /// <summary>A lock on a door is forced: the door stays whole, the lock does not.</summary>

@@ -8,6 +8,8 @@ namespace LivingWorld.Sim;
 public sealed class Chest
 {
     public required int Id { get; init; } public required Settler Keeper { get; init; } public required Point At { get; init; }
+    /// <summary>Whoever else last forced its lock, and what making that good costs, until it is told as a wrong (<see cref="Realm.BrokeIn"/>).</summary>
+    public Settler? HarmedBy { get; internal set; } public long Harm { get; internal set; }
     internal readonly Family Books = new() { Id = -1 };
     internal readonly List<(Arm Arm, float Condition, int Mends)> Arms = new();
     /// <summary>A smith has put a hasp and lock on it. A lock is broken with a tool and time, not with bare hands.</summary>
@@ -211,8 +213,8 @@ public sealed partial class Realm
     public (string What, long Value, Settler? Of) Rifle(Settler who, Point at)
     {
         if (!_settlers.Contains(who) || ChestAt(at) is not { } c || c.Keeper == who) return ("", 0, null);
-        if (LockedIn(c.Keeper, c.At)) { if (who.Has(Ware.Tool) < 1 || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return ("", 0, c.Keeper); Blunts(who, 0.3); foreach (var d in DoorsBefore(c.Keeper, c.At).OrderBy(d => Map.Distance(d.Middle, who.Stood ?? c.At)).Take(1)) Forced(d, "The lock on your door was forced."); c.Keeper.Touch(); }
-        if (c.Locked) { if (who.Has(Ware.Tool) < 1 || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return ("", 0, c.Keeper); Blunts(who, 0.3); c.Locked = false; }
+        if (LockedIn(c.Keeper, c.At)) { if (who.Has(Ware.Tool) < 1 || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return ("", 0, c.Keeper); Blunts(who, 0.3); foreach (var d in DoorsBefore(c.Keeper, c.At).OrderBy(d => Map.Distance(d.Middle, who.Stood ?? c.At)).Take(1)) { Forced(d, "The lock on your door was forced."); Harms(d, who, LockWorth(c.At)); } c.Keeper.Touch(); }
+        if (c.Locked) { if (who.Has(Ware.Tool) < 1 || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return ("", 0, c.Keeper); Blunts(who, 0.3); c.Locked = false; if (c.HarmedBy != who) { c.HarmedBy = who; c.Harm = 0; } c.Harm += LockWorth(c.At); }
         var got = new List<string>(); long value = c.Coins; var price = Nearest(c.At).Market.Price;
         if (c.Coins > 0) { got.Add($"{c.Coins:N0} coins"); who.Pay(c.Coins); c.Books.Coins = 0; }
         foreach (var a in c.Arms.ToArray()) if (!who.Owns(a.Arm)) { who.Gain(a.Arm, a.Condition, a.Mends); c.Arms.Remove(a); got.Add(Combat.Of(a.Arm).Name); value += (long)price[(int)Ware.Tool]; }

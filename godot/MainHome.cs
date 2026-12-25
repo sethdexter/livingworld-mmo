@@ -97,7 +97,7 @@ public partial class RealmMain
             case "cheer": return _realm.TakeCheer(me, at, num(2)) ? "You sit down among people for the evening. It does you good." : _realm.CheerAt(me, at) is { } c ? c.Why ?? "The price has changed." : "";
             case "doorlock": return _realm.FitDoorLock(me, at) ? "The smith fits a lock to your door." : "They cannot do it now.";
             case "doormend": return _realm.MendDoor(me, at) ? "You mend the door. It shuts again." : _realm.WhyNotMend(me, at) ?? "";
-            case "doorbreak": return _realm.BreakDoor(me, at) ? "The door gives. The doorway stands open." : "You cannot break it in now.";
+            case "doorbreak": return _realm.BreakDoor(me, at) ? "The door gives. The doorway stands open." + (_realm.BrokeIn(me, at, _frames.Onlookers(at, Part, _frame)) is { } deed ? " " + deed.Say : "") : "You cannot break it in now.";
             case "barmake": return _realm.MakeBar(me, at) is { } made ? $"The bar is laid out. {System.Math.Max(0, Realm.BarDays - made.Done):0.#} days of work are still to do." : _realm.WhyNoBar(me, at) ?? "";
             case "barwork": { double left = _realm.WorkOnBar(me, at); return left > 0.01 ? $"You work on it for the rest of the day. {left:0.#} days are still to do." : "The bar is finished."; }
             case "barbreak": return _realm.BreakUpBar(me, at) ? "You take it down and keep the pots and most of the planks." : "";

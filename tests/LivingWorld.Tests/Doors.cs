@@ -77,6 +77,30 @@ public class Doors
     }
 
     [Fact]
+    public void BreakingInIsAWrongWorthWhatMakingItGoodCosts()
+    {
+        var (r, who, patch, walls, doorway, c) = House(); var at = Mid(doorway); r.SetBuilt(who, patch, walls, new[] { doorway }); var door = r.DoorOf(who, at)!; Assert.True(r.FitDoorLock(who, at)); r.MoveCoins(who, patch[4], 800);
+        long lockWorth = r.LockWorth(at), mend = r.MendWorth(at); Assert.True(lockWorth > mend && mend > 0); Assert.Equal(50, Justice.Fine[(int)CrimeKind.BreakingIn]); Assert.Equal("breaking in", Justice.Names[(int)CrimeKind.BreakingIn]);
+        // Seen by a guard, if the land has one: then the place is told at once. Otherwise by every grown person of the village, so that one of them is sure to tell within the day.
+        var there = r.Places.Where(p => p.Living).OrderBy(p => Map.Distance(p.Centre, at)).First(); var guards = r.Souls.Where(p => p.Alive && p.Calling == Job.Guard).Take(1).ToList(); bool guard = guards.Count > 0;
+        var saw = (guard ? guards : there.Families.SelectMany(i => r.Families[i].Members).Select(i => r.Souls[i]).Where(p => p.Alive && p.Grown(r.Day)).ToList()).Select(p => p.Id).ToList(); Assert.True(guard || saw.Count >= 20, $"{saw.Count} to see it");
+        // Forcing the lock on the way to the chest: remembered on the door until somebody is told, then a wrong of its own beside the theft.
+        var thief = r.Settle(5000); thief.Take(Ware.Bread, 10); thief.Take(Ware.Tool, 1); Assert.Empty(r.HarmDone(thief, at)); Assert.Null(r.BrokeIn(thief, at, saw)); Assert.Equal(800, r.Rifle(thief, patch[4]).Value);
+        Assert.Same(thief, door.HarmedBy); Assert.Equal(lockWorth, door.Harm); Assert.Equal(lockWorth, r.HarmDone(thief, at)[who]); Assert.Empty(r.HarmDone(thief, new Point(at.X + 200, at.Y))); Assert.Empty(r.Wrongs);
+        var deed = r.BrokeIn(thief, at, saw); Assert.NotNull(deed); Assert.True(deed!.Value.Done); Assert.Equal(0, deed.Value.Coins); Assert.Equal(saw.Count, deed.Value.Seen); Assert.Equal(guard ? 1 : 0, deed.Value.GuardsSaw);
+        var wrong = Assert.Single(r.Wrongs); Assert.Equal(CrimeKind.BreakingIn, wrong.Kind); Assert.Same(thief, wrong.By); Assert.Same(who, wrong.Harmed); Assert.Equal(lockWorth, wrong.Value); Assert.Equal(50 + 2 * lockWorth, wrong.Fine);
+        Assert.Null(door.HarmedBy); Assert.Empty(r.HarmDone(thief, at)); Assert.Null(r.BrokeIn(thief, at, saw)); Assert.Single(r.Wrongs);
+        // The door broken in the day after: another wrong, worth the mending.
+        r.StepDay(); Assert.True(r.BreakDoor(thief, at)); Assert.Equal(mend, r.HarmDone(thief, at)[who]); Assert.NotNull(r.BrokeIn(thief, at, saw)); Assert.Equal(2, r.Wrongs.Count); Assert.Equal(mend, r.Wrongs[1].Value);
+        // Taken by the guards of the place, they pay the fines; the keeper gets what the damage costs, the village the rest.
+        r.StepDay(); int place = wrong.Place; Assert.Equal(there.Id, place); Assert.All(r.Wrongs, w => Assert.Contains(place, w.Told)); Assert.True(r.LookedFor(thief, place));
+        long owed = r.Wrongs.Sum(w => w.Fine), mine = who.Coins, theirs = thief.Coins, chest = r.Places[place].Treasury; var (paid, days) = r.Arrest(thief, place);
+        Assert.Equal(owed, paid); Assert.Equal(0, days); Assert.Equal(theirs - owed, thief.Coins); Assert.Equal(mine + lockWorth + mend, who.Coins); Assert.Equal(chest + owed - lockWorth - mend, r.Places[place].Treasury); Assert.Empty(r.Wrongs); Assert.Equal(r.CoinsBrought, r.CountCoins());
+        // Mended, and broken in by its own keeper: no wrong.
+        int wrongs = r.Wrongs.Count; Assert.True(r.MendDoor(who, at)); Assert.True(r.BreakDoor(who, at)); Assert.Null(door.HarmedBy); Assert.Empty(r.HarmDone(who, at)); Assert.Null(r.BrokeIn(who, at, saw)); Assert.Equal(wrongs, r.Wrongs.Count);
+    }
+
+    [Fact]
     public void ADoorIsAWallToTheNeighbours()
     {
         // A ring of squares round somebody's house, walled along its far side but for one doorway: they walk out through it. With a door in the doorway they are shut in, are told so before, and pull it down.

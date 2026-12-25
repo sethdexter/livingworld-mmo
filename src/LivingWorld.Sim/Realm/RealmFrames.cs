@@ -525,6 +525,13 @@ public sealed class RealmFrames
         for (int i = 0; i < f.Count; i++) { ref var w = ref f.Walkers[i]; var p = Realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Years(Realm.Day) < 6) continue; bool seen = w.At(part, out var q, out _, out _); if (Map.Distance(at, q) <= (w.Id == victim ? HireBoard.Near : seen ? far : Justice.HearsIndoors)) saw.Add(w.Id); }
         return (null, saw);
     }
+    /// <summary>Whoever of the land could see or hear what is done at a spot at that part of the hour: for wrongs done to nobody of the land's own.</summary>
+    public List<int> Onlookers(Point at, double hourPart = 1, Frame? shown = null)
+    {
+        var saw = new List<int>(); if ((shown ?? _last) is not { } f) return saw; double far = f.Hour is >= 7 and < 19 ? Justice.SeesByDay : Justice.SeesByNight;
+        for (int i = 0; i < f.Count; i++) { ref var w = ref f.Walkers[i]; var p = Realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Years(Realm.Day) < 6) continue; bool seen = w.At(hourPart, out var q, out _, out _); if (Map.Distance(at, q) <= (seen ? far : Justice.HearsIndoors)) saw.Add(w.Id); }
+        return saw;
+    }
     /// <summary>Takes the best of what a family has, where one of them is or at their house.</summary>
     public Deed Steal(Settler who, int victim, int count, Point at, double hourPart = 1, Frame? shown = null) { var (no, saw) = Eyes(who, victim, at, hourPart, shown); return no ?? Realm.TakeGoods(who, victim, count, saw); }
     /// <summary>Makes somebody hand over their purse.</summary>
