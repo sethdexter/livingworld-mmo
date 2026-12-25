@@ -24,9 +24,15 @@ public sealed partial class Realm
         if (st.Cells.Count == cells.Length && st.Cells.SequenceEqual(cells)) return;
         var was = new HashSet<Point>(st.Cells); var now = new HashSet<Point>(cells);
         // What a village holds against the ground rent stays where it is.
-        foreach (var c in st.Cells) if (!now.Contains(c) && GroundHeld(who, c)) now.Add(c); was.SymmetricExceptWith(now); st.Cells.Clear(); st.Cells.AddRange(now); if (st.Cells.Count == 0 && st.Owes < 1) _steads.Remove(st);   // what is owed for the ground is not got rid of by pulling it down
-        foreach (var s in Places) if (was.Any(p => Map.Distance(p, s.Centre) < s.Streets.Reach + HandNear)) s.Streets.SetHand(_steads.SelectMany(x => x.Cells).Where(p => Map.Distance(p, s.Centre) < s.Streets.Reach + HandNear).ToList());
-        who.Touch();
+        foreach (var c in st.Cells) if (!now.Contains(c) && GroundHeld(who, c)) now.Add(c);
+        // What others have pulled down is down, whatever the builder's list still says, until they have cleared it away.
+        now.ExceptWith(st.Down); was.SymmetricExceptWith(now); st.Cells.Clear(); st.Cells.AddRange(now); if (st.Cells.Count == 0 && st.Owes < 1 && st.Ways.Count == 0 && st.Down.Count == 0) _steads.Remove(st);   // what is owed for the ground is not got rid of by pulling it down
+        HandChanged(was); who.Touch();
+    }
+    /// <summary>The streets round these squares learn afresh what stands on them.</summary>
+    void HandChanged(IReadOnlyCollection<Point> changed)
+    {
+        foreach (var s in Places) if (changed.Any(p => Map.Distance(p, s.Centre) < s.Streets.Reach + HandNear)) s.Streets.SetHand(_steads.SelectMany(x => x.Cells).Where(p => Map.Distance(p, s.Centre) < s.Streets.Reach + HandNear).ToList());
     }
     const double HandNear = 400;
     /// <summary>True if anything built by hand stands within so many metres.</summary>
@@ -44,6 +50,11 @@ public sealed partial class Realm
         if (Land.At(at) < 0) return "The land ends here.";
         if (Land.Wet(at)) return "That is water.";
         if (BuiltNear(at, 2, who)) return "Somebody else has built there.";
+        if (SteadOf(who) is { } stead)
+        {
+            foreach (var c in stead.Down) if (Math.Abs(c.X - at.X) <= 1 && Math.Abs(c.Y - at.Y) <= 1) return "What stood here was pulled down. Clear away what is left of it first.";
+            if (PlaceAt(at, 40) is { } told && stead.ToldIn.Contains(told.Id) && stead.Ways.Find(h => h.Place == told.Id && h.Told) is { } h) return $"The {NameOf(Families[h.Family])} family have told {told.Name} that what you built is in their way. Nobody there will see you build more until that is put right.";
+        }
         if (SteadOf(who) is { } mine && Crowds(at) is { } owed && Late(mine, owed, RentWaits)) return Late(mine, owed, RentHolds) ? $"{owed.Name} holds what you built here against the {mine.OwesTo(owed.Id):N0} you owe for the ground." : $"You owe {owed.Name} {mine.OwesTo(owed.Id):N0} for the ground you have built on. Pay that first.";
         if (StripAt(at) is { Free: false } strip) return strip.Holder?.Keeper == who ? "That is your own ploughland. Give the strip up first." : strip.Family >= 0 ? $"The {NameOf(Families[strip.Family])} family ploughs that strip." : "Somebody ploughs that strip.";
         if (OnField(at, 1)) return "That lies in a field the village ploughs together.";

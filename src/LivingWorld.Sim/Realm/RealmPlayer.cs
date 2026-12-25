@@ -276,6 +276,7 @@ public sealed partial class Realm
     /// <summary>Whether a family will have nothing to do with a settler.</summary>
     public bool Shuns(Family f, Settler who)
     {
+        if (Grudge(f, who)) return true;
         foreach (var c in _wrongs)
         {
             if (c.By != who || c.Settled) continue; if (c.Named.Contains(f.Place) && (!who.Hooded || who.DealingsWith(f.Id) >= Justice.KnowsWell)) return true;
@@ -290,7 +291,7 @@ public sealed partial class Realm
     {
         if (_settlers.Count == 0) return;
         foreach (var who in _settlers) { Sup(who); Drinks(who); Stables(who); GoesOff(who); Sleep(who); }
-        HoldingsDay(); LentBack(); GroundDay();
+        HoldingsDay(); LentBack(); WaysDay(); GroundDay();
         foreach (var b in _booths)
         {
             if (!b.Stands) continue; for (int w = 0; w <= (int)Ware.Cheese; w++) b.Books.Stock[w] *= (float)Callings.Lasts[w];

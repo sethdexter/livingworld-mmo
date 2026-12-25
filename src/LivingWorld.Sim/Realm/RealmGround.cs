@@ -55,6 +55,6 @@ public sealed partial class Realm
                 else if (Late(st, s, RentWaits)) st.Word = $"{st.Word} You owe {s.Name} {st.Owed[place]:N0} for the ground you built on. They will have no more of it until that is paid.".Trim();
             }
         }
-        _steads.RemoveAll(st => st.Cells.Count == 0 && st.Owed.Count == 0);
+        _steads.RemoveAll(st => st.Cells.Count == 0 && st.Owed.Count == 0 && st.Ways.Count == 0 && st.Down.Count == 0);
     }
 }

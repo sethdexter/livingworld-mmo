@@ -20,6 +20,7 @@ public struct Walker
     public bool Fights, Works;
     public bool ByHorse;                    // a horse, and not an ox, before a carter's cart
     public float FallsAt;                   // above 1 when they live
+    public float Size;                      // 1 for the full-grown, less for troll young; 0 where nobody has said, which is drawn as 1
 
     /// <summary>Where they are at a given part of the hour, and which way they face. False if out of sight.</summary>
     public readonly bool At(double t, out Point at, out double facing, out bool moving)

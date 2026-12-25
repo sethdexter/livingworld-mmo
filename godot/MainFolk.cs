@@ -495,7 +495,7 @@ public partial class RealmMain
                 case "rob": deed = _frames.Rob(me, N(2), at, Part, _frame); break;
                 case "steal": deed = _frames.Steal(me, N(2), 5, at, Part, _frame); break;
                 case "kill": deed = _frames.Kill(me, N(2), at, Part, _frame); if (deed is { Done: true }) { _dead.Add(N(2)); next = ""; } break;
-                default: say = LandDo(w[1], N, at) ?? ShopDo(w[1], N, at) ?? MusterDo(w[1], N, at) ?? GuildDo(w[1], N) ?? StoneDo(w[1], at) ?? ""; break;
+                default: say = LandDo(w[1], N, at) ?? ShopDo(w[1], N, at) ?? MusterDo(w[1], N, at) ?? GuildDo(w[1], N) ?? StoneDo(w[1], N, at) ?? ""; break;
             }
         }, wait: true);
         if (arm is { } a) TakeUp(a);
@@ -576,6 +576,24 @@ public partial class RealmMain
             Point[]? patch = null; for (int i = 0; i < 600 && patch == null; i++) { var p = new Point(place.Centre.X + (10 + i * 0.2) * Math.Cos(i * 2.4), place.Centre.Y + (10 + i * 0.2) * Math.Sin(i * 2.4)); var all = Enumerable.Range(0, 16).Select(k => new Point(Math.Round(p.X / 2) * 2 + 1 + 2 * (k % 4), Math.Round(p.Y / 2) * 2 + 1 + 2 * (k / 4))).ToArray(); if (all.All(c => _realm.WhyNotBuild(_self, c) == null && _realm.GroundRent(c) > 0)) patch = all; }
             Check(patch != null, "there is room to build inside the village"); if (patch == null) return; To(patch[0]); await Frames(5); long purse = _self.Coins; _realm.SetBuilt(_self, patch); for (int h = 0; h < 72; h++) Hour(); var stead = _realm.SteadOf(_self);
             Check(stead is { Rent: > 0 } && _self.Coins < purse, $"16 squares {Map.Distance(patch[0], place.Centre):0} m from the well of {place.Name} cost {stead?.Rent:0.00} a day, {purse - _self.Coins} paid in three days"); Open("mine"); await Snap("00k-ground-rent"); ClosePage(); _realm.SetBuilt(_self, Array.Empty<Point>());
+            // A ring of posts round somebody's house. First with a square left open on the far side: a way round, and a longer one.
+            List<Point> Ring(Point home, int far) { var all = new List<Point>(); double cx = Math.Floor(home.X / 2) * 2 + 1, cy = Math.Floor(home.Y / 2) * 2 + 1; for (int y = -far; y <= far; y++) for (int x = -far; x <= far; x++) if (Math.Max(Math.Abs(x), Math.Abs(y)) == far && new Point(cx + 2 * x, cy + 2 * y) is var p && _realm.WhyNotBuild(_self, p) == null) all.Add(p); return all; }
+            Family? fam = null; List<Point> posts = new();
+            foreach (var s in _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People)) { foreach (int i in s.Families) { var g = _realm.Families[i]; if (g.Gone || g.Members.Count == 0) continue; foreach (int far in new[] { 3, 4, 5, 6, 7, 8 }) { var ring = Ring(_realm.HomeOf(g), far); if (ring.Count >= 4 && _realm.WouldBeInTheWay(_self, ring.ToArray()) is { } said && said.Contains("shut") && said.Contains(_realm.NameOf(g))) { fam = g; posts = ring; break; } } if (fam != null) break; } if (fam != null) break; }
+            Check(fam != null, "there is a household a ring of posts would shut in"); if (fam == null) return; var town = _realm.Places[fam.Place]; var home = _realm.HomeOf(fam); var byFar = posts.OrderByDescending(p => Map.Distance(p, town.Centre)).ToList(); var gap = byFar.FirstOrDefault(q => _realm.WouldBeInTheWay(_self, posts.Where(p => p != q).ToArray()) is { } w && w.Contains("further") && w.Contains(_realm.NameOf(fam)), byFar[0]);
+            var open = posts.Where(p => p != gap).ToArray(); string? warn = _realm.WouldBeInTheWay(_self, open); _realm.SetBuilt(_self, open); int up = open.Length;
+            _self.Take(Ware.Bread, 12); To(new Point(home.X + 5, home.Y + 4)); await Frames(5); await Snap("00l-round-a-house"); Check(up == posts.Count - 1 && _realm.SteadOf(_self)?.Cells.Count == up, $"{up} squares built on round the {_realm.NameOf(fam)} family's house in {town.Name}, one left open. Beforehand: {warn}");
+            _frames.Skip(23); Hour(); var hind = _realm.Hindered(_self, fam.Id); Open("mine"); await Snap("00m-in-their-way"); ClosePage();
+            Check(hind is { Told: false, Shut: false, ADay: > 0 } && fam.GoesRound > 0 && !_realm.Shuns(fam, _self), $"a day on they walk {hind?.Extra:0} m further, lose {fam.GoesRound:P1} of their day, reckon it at {hind?.ADay:0.0} a day and ask");
+            for (int d = 0; d < 12 && _realm.Hindered(_self, fam.Id) is { Told: false }; d++) { _frames.Skip(23); Hour(); } hind = _realm.Hindered(_self, fam.Id); Open("mine"); await Snap("00n-told-the-village"); ClosePage();
+            string? more = _realm.WhyNotBuild(_self, gap); Check(hind is { Told: true } && _realm.Shuns(fam, _self) && more != null, $"unpaid for {_realm.Day - (hind?.Since ?? 0)} days they have told the village and will not deal; owed {hind?.Owed:0}. More building: {more}");
+            // Paid, and the posts taken away again. Then the ring all round.
+            long had2 = _self.Coins; FolkDo("folk:makegood:" + fam.Id); Check(_self.Coins < had2 && _realm.Hindered(_self, fam.Id) is { Owed: < 1 }, $"pays them {had2 - _self.Coins}"); _realm.SetBuilt(_self, Array.Empty<Point>()); _frames.Skip(23); Hour();
+            Check(_realm.Hindered(_self, fam.Id) == null && !_realm.Shuns(fam, _self) && fam.GoesRound == 0, "paid and the posts gone, nothing is held against them");
+            up = posts.Count; _realm.SetBuilt(_self, posts.ToArray()); _frames.Skip(23); Hour(); hind = _realm.Hindered(_self, fam.Id); int down = _realm.PulledDown(_self).Count;
+            To(new Point(home.X + 5, home.Y + 4)); await Frames(5); Open("mine"); await Snap("00o-pulled-down"); ClosePage(); _realm.SetBuilt(_self, posts.ToArray());
+            Check(up == posts.Count && down > 0 && _realm.SteadOf(_self)?.Cells.Count == up - down && hind is { Told: true, Owed: > 0 }, $"all {up} squares built on shuts them in: the same day they pull down {down}, hold {hind?.Owed:0} against the builder, and the builder's own list does not put them up again");
+            _realm.MakeGood(_self, fam.Id); _realm.SetBuilt(_self, Array.Empty<Point>()); _realm.ClearedAway(_self);
         }
         // A hood and other clothes: things one has to have, and what hiding one's face costs.
         async Task PlayGuise()
