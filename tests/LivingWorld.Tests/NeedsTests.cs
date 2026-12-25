@@ -115,7 +115,8 @@ public class WhatPeopleNeed
                 a.StepDay(); b.StepDay(); if (a.Fights.Count == 0 || a.Fights[^1] is not { } x || x.Day != a.Day - 1) continue; int told = a.Events.Count(e => e.Kind == "raid"); a.StrikesBy(24);
                 if (a.Events.Count(e => e.Kind == "raid") == told) continue;
                 if (!x.TrollsWon) { b.StrikesBy(14); b.StrikesBy(x.Hour); b.StrikesBy(24); Assert.Equal(a.CountCoins(), b.CountCoins()); Assert.Equal(a.Events[^1].Text, b.Events[^1].Text); continue; }
-                double Grain(Realm r) => r.Places[x.Place].Families.Sum(i => (double)r.Families[i].Stock[0]); var who = b.Settle(0); double before = Grain(b); var same = b.Fights[^1]; Assert.Empty(same.Fallen);
+                // The households that were there when the band came, wherever they are after: robbed people may flee the place.
+                var homes = b.Places[x.Place].Families.ToList(); double Grain(Realm r) => homes.Sum(i => (double)r.Families[i].Stock[0]); var who = b.Settle(0); double before = Grain(b); var same = b.Fights[^1]; Assert.Empty(same.Fallen);
                 foreach (int t in same.Trolls.Take(same.Trolls.Count * 2 / 3 + 1)) b.Slay(who, t);
                 b.StrikesBy(24); Assert.False(same.TrollsWon); Assert.Equal(before, Grain(b), 1); Assert.True(Grain(a) < before - 1); Assert.Equal(b.CoinsBrought, b.CountCoins());
                 // In the other the haul is on its way. Whoever is brought down with it gives up their share.

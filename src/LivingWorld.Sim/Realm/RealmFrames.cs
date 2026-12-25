@@ -96,11 +96,12 @@ public sealed class RealmFrames
             Wall = _still.Wall, Gates = _still.Gates, Camps = _still.Camps, Herds = _still.Herds, Beds = _still.Beds, Trolls = _trolls, Fights = _fights.Where(x => x.Hour == _hour).ToArray(),
             Homes = _still.Homes, HouseStages = _still.HouseStages, HouseWork = _still.HouseWork, HouseLived = _still.HouseLived, Prices = _still.Prices, WarePrices = _still.WarePrices,
         };
+        Rouse();
         var walkers = new Walker[_beings.Count]; int n = 0;
         foreach (var (id, b) in _beings)
         {
             var p = r.Souls[id]; bool grown = p.Grown(day), troll = p.Clan >= 0; var job = !grown ? Job.None : p.Doing == Doing.Rest || p.Acting == Job.None ? p.Calling : p.Acting;
-            walkers[n++] = Hour(b, _hour, new Walker { Id = id, Job = job, Look = troll ? p.Calling == Job.Warrior ? Look.TrollWarrior : Look.Troll : !grown ? Look.Child : p.Calling == Job.Guard ? Look.Guard : Look.Commoner, FallsAt = 2, Lane = true, Across = (float)((World.Own(p.Seed, 15) - 0.5) * 2.2) }, id == following ? _diary : null);
+            walkers[n++] = Hour(b, _hour, new Walker { Id = id, Job = job, Look = troll ? p.Calling == Job.Warrior || _stays.Contains(id) && _cornered.Contains(p.Clan) ? Look.TrollWarrior : Look.Troll : !grown ? Look.Child : p.Calling == Job.Guard ? Look.Guard : Look.Commoner, FallsAt = 2, Lane = true, Across = (float)((World.Own(p.Seed, 15) - 0.5) * 2.2) }, id == following ? _diary : null);
         }
         foreach (var x in f.Fights)
         {
@@ -193,12 +194,49 @@ public sealed class RealmFrames
         foreach (var k in _pitches.Where(x => day - x.Value.Day > 25).Select(x => x.Key).ToList()) _pitches.Remove(k);
         var shops = r.Families.Where(f => !f.Gone && f.Members.Exists(i => Sells(r.Souls[i].Calling))).ToLookup(f => f.Place);
         foreach (var f in r.Families) if (!f.Gone) Plan(f, day, counters, minding, shops);
+        _roused.Clear(); _cornered.Clear(); _stays.Clear(); _ran.Clear();
         _trolls = 0; foreach (var c in r.Clans) for (int i = 0; i < c.Members.Count; i++) { _trolls++; TrollDay(c, i, day); }
         foreach (var x in _fights) Muster(x, day);
     }
     static bool Sells(Job job) => job is Job.Baker or Job.Butcher or Job.Grocer or Job.Tailor or Job.Shoemaker or Job.Smith or Job.Chandler or Job.Potter or Job.Brewer or Job.Joiner or Job.Weaver or Job.Tanner;
 
     int _trolls;
+
+    // Camps a stranger has come near today, and what each troll there that is no warrior has made of it.
+    readonly HashSet<int> _roused = new(), _cornered = new(), _stays = new(), _ran = new();
+    /// <summary>True if this troll has run from a stranger at its camp this day, and true if it has stayed by its hut.</summary>
+    public bool HasRun(int troll) => _ran.Contains(troll);
+    public bool StaysBy(int troll) => _stays.Contains(troll);
+    /// <summary>
+    /// A camp takes notice of a stranger who comes near. The warriors are what they are. Each of the others stays by its hut or makes
+    /// off away from the stranger, the young with them, as its own mettle has it. Those who stayed take up what lies to hand once
+    /// the stranger is among the huts. When the stranger has gone, the others come back.
+    /// </summary>
+    void Rouse()
+    {
+        var r = Realm;
+        foreach (var c in r.Clans)
+        {
+            if (!c.Living) continue; Settler? near = null; double far = Realm.CampWakes;
+            foreach (var w in r.Settlers) if (w.Health > 0 && w.StoodOn == r.Day && w.Stood is { } at && Map.Distance(at, c.Camp) is var d && d < far) { far = d; near = w; }
+            if (near == null)
+            {
+                if (!_roused.Remove(c.Id)) continue; _cornered.Remove(c.Id);
+                for (int k = 0; k < c.Members.Count; k++) { int id = c.Members[k]; _stays.Remove(id); if (_ran.Remove(id) && _beings.TryGetValue(id, out var back)) back.Day.Enqueue(new Errand { Leaves = _hour + 1, To = c.Huts.Count == 0 ? c.Camp : c.Huts[k / 4 % c.Huts.Count].At, Inside = true }); }
+                continue;
+            }
+            if (far < Realm.CampCornered) _cornered.Add(c.Id); else _cornered.Remove(c.Id);
+            if (!_roused.Add(c.Id)) continue;
+            double coming = r.Menace(near); var stand = r.Stand(c.Id, coming, -1, near); var from = near.Stood!.Value; double away = Math.Atan2(c.Camp.Y - from.Y, c.Camp.X - from.X);
+            for (int k = 0; k < c.Members.Count; k++)
+            {
+                int id = c.Members[k]; var p = r.Souls[id]; if (p.Calling == Job.Warrior && p.Years(r.Day) >= 14 || c.Lurk?.Members.Contains(id) == true || !_beings.TryGetValue(id, out var b)) continue;
+                var hut = c.Huts.Count == 0 ? c.Camp : c.Huts[k / 4 % c.Huts.Count].At; b.Day.Clear();
+                if (stand.Contains(id)) { _stays.Add(id); b.Day.Enqueue(new Errand { Leaves = _hour, To = r.Near(hut, 2.5, p.Seed), Inside = false }); }
+                else { _ran.Add(id); double a = away + (World.Own(p.Seed, r.Day, 77) - 0.5) * 1.6, off = 220 + 260 * World.Own(p.Seed, r.Day, 78); b.Day.Enqueue(new Errand { Leaves = _hour, To = new(c.Camp.X + off * Math.Cos(a), c.Camp.Y + off * Math.Sin(a)), Inside = false }); }
+            }
+        }
+    }
 
     /// <summary>A troll's day: out after food, about the camp, or by the road they are watching.</summary>
     void TrollDay(Clan c, int number, int day)
@@ -506,7 +544,7 @@ public sealed class RealmFrames
     {
         var r = Realm; var p = r.Souls[id]; int day = Math.Max(0, r.Day - 1);
         string trade = !p.Grown(day) ? "child" : r.Byname(p) is { } by ? by : p.Calling == Job.None ? "no trade" : Callings.Of(p.Calling)?.Name ?? "no trade", line = $"{char.ToUpper(trade[0])}{trade[1..]}, aged {p.Years(day)}";
-        if (p.Alive && p.Clan >= 0) { var clan = r.Clans[p.Clan]; return (p.Name, $"Troll {(p.Calling == Job.Warrior ? "warrior" : "forager")}, aged {p.Years(day)}", new[] { p.Doing == Doing.Travel ? "Lies in wait by the road" : $"Lives at {clan.Name}'s camp, {clan.Members.Count} strong", clan.Food < clan.Members.Count * 4 ? "They are hungry" : "They have enough to eat", p.Nature.InWords() }); }
+        if (p.Alive && p.Clan >= 0) { var clan = r.Clans[p.Clan]; return (p.Name, $"Troll {(p.Calling == Job.Warrior ? "warrior" : p.Years(day) < 14 ? "child" : "forager")}, aged {p.Years(day)}", new[] { p.Doing == Doing.Travel ? "Lies in wait by the road" : _ran.Contains(p.Id) ? $"Has run from {clan.Name}'s camp until the stranger is gone" : _stays.Contains(p.Id) ? $"Stays by its hut at {clan.Name}'s camp, whoever comes" : $"Lives at {clan.Name}'s camp, {clan.Members.Count} strong", clan.Food < clan.Members.Count * 4 ? "They are hungry" : "They have enough to eat", p.Nature.InWords() }); }
         if (!p.Alive || p.Family < 0) return (p.Name, line, new[] { "Dead or gone." });
         var f = r.Families[p.Family]; var s = r.Places[f.Place]; var facts = new List<string>();
         facts.Add(f.Trip is { } t && t.Who == id ? t.Stays >= 0 && !t.Homeward ? $"Trading in {r.Places[t.To].Name}" : t.Homeward ? $"On the road home from {r.Places[t.To].Name}" : $"On the road to {r.Places[t.To].Name}" : p.Sick ? $"Sick at home in {s.Name}" : $"Lives in {s.Name}");

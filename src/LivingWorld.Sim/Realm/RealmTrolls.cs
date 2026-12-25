@@ -109,14 +109,10 @@ public sealed partial class Realm
         if ((n = clan.Members.Count) == 0) return;
         if (!starving && days > 6 && _rng.Chance(n * 0.12 / World.DaysPerYear * (days > 25 ? 1.6 : 1))) Whelp(clan, 0);
         // Hungry or beset, more of them take up the club.
-        if (Day % 6 == clan.Id % 6) { double want = 0.25 + 0.35 * hunger; var who = clan.Members.Select(i => Souls[i]).Where(p => p.Years(Day) >= 14 && (p.Calling == Job.Warrior) != (warriors < want * grown)).OrderByDescending(p => p.Nature.Restless).FirstOrDefault(); if (who != null && Math.Abs(warriors - want * grown) > 1) who.Calling = warriors < want * grown ? Job.Warrior : Job.Forager; }
+        if (Day % 6 == clan.Id % 6) TakeUpOrLayDown(clan, hunger);
         while (clan.Huts.Count < (n + 2) / 4 && Poles(clan) && PutUpHut(clan)) { }
-        if (n > 40 && n > clan.Room * 1.15 && Day - clan.MovedDay > 200 && _rng.Chance(0.02))
-        {
-            // Too many mouths for one valley.
-            var go = clan.Members.OrderBy(i => Own(Souls[i].Seed, clan.Id, 6)).Take(n * 2 / 5).Where(i => clan.Lurk?.Members.Contains(i) != true).ToList();
-            foreach (int i in go) clan.Members.Remove(i); if (SettleClan(go, clan.Camp, 0) is { } young) { young.Food = clan.Food * 0.4; clan.Food *= 0.6; clan.MovedDay = Day; Tell("trolls", $"{go.Count} trolls leave {clan.Name} for a camp of their own."); } else clan.Members.AddRange(go);
-        }
+        // Too many mouths for one valley, an empty store, a place that has hurt them: each weighs going.
+        if (Day % 30 == (clan.Id + 15) % 30) { WhoWouldGo(clan, hunger); if (!clan.Living) return; }
         if (clan.Lurk is { } lair) { Watch(clan, lair, hunger); return; }
         if (Day % 3 != clan.Id % 3) return;
         Council(clan, hunger);

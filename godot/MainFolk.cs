@@ -160,6 +160,9 @@ public partial class RealmMain
             float near = PersonReach; int who = -1;
             for (int i = 0; i < _crowd.SeenIds.Count; i++) if (_realm.Souls[_crowd.SeenIds[i]].Clan < 0 && _crowd.SeenAt[i].DistanceTo(feet) is var d && d < near) { near = d; who = _crowd.SeenIds[i]; }
             if (who >= 0) { _hand = Hand.Person; _handId = who; _prompt = $"F  speak to {_realm.Souls[who].Name}"; return; }
+            // Nobody to speak to, but a troll near enough to make out.
+            near = TrollSeen; for (int i = 0; i < _crowd.SeenIds.Count; i++) if (_realm.Souls[_crowd.SeenIds[i]].Clan >= 0 && _crowd.SeenAt[i].DistanceTo(feet) is var d && d < near) { near = d; who = _crowd.SeenIds[i]; }
+            if (who >= 0) { _hand = Hand.Person; _handId = who; _prompt = $"F  look at {_realm.Souls[who].Name}"; return; }
             for (int i = 0; i < _realm.Houses.Count; i++) if (_realm.Houses[i] is { Household: >= 0, Complete: true } h && Map.Distance(h.Pitch.Door, at) < DoorReach) { _hand = Hand.Door; _handId = i; _prompt = $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door"; return; }
             foreach (var w in _frame.Works) if (w.Plan == "well" && Map.Distance(w.Place.At, at) < WellReach) { _hand = Hand.Board; _prompt = "F  ask at the well who needs work done"; return; }
             if (_houses.Inside >= 0) return;
@@ -365,9 +368,13 @@ public partial class RealmMain
         (string, string, bool)[] Lots(Bargain b, string does, string word, int most) => new[] { 1, 5, most }.Where(n => n == 1 || n <= most && n > 1).Distinct().Select(n => ($"folk:{does}:{family}:{(int)b.What}:{n}", $"{word} {n}", most >= n && n > 0)).ToArray();
     }
 
+    /// <summary>How near a troll has to be to be told from another, in metres.</summary>
+    const float TrollSeen = 14;
     bool PersonPage(int id, List<TownRow> rows, out string title, out string note)
     {
         title = note = "";
+        // A troll is only looked at, from as far as one can tell them apart: what it is, and what it is doing about you.
+        if (_realm.Souls[id] is { Alive: true, Clan: >= 0 }) { if (_frames.Where(id, Part, _frame) is not { Indoors: false } seen || Map.Distance(seen.At, MyPoint) > TrollSeen + 2) return false; var (who, what, known) = _frames.Describe(id); title = who; note = $"[color=#998c75]{what}[/color]\n" + string.Join("\n", known); return true; }
         if (_realm.Souls[id] is not { Alive: true, Family: >= 0 } p || _frames.Where(id, Part, _frame) is not { Indoors: false } there || Map.Distance(there.At, MyPoint) > HireBoard.Near) return false;
         var (name, line, facts) = _frames.Describe(id); title = name; note = $"[color=#998c75]{line}[/color]\n" + string.Join("\n", facts);
         rows.Add(new("", ($"folk:trade:{p.Family}", "Trade with their family", !_realm.Shuns(_realm.Families[p.Family], _self!)), ("folk:jobs", "Ask who needs work done", true), ("folk:beds", "Ask for a bed", true)));
@@ -582,6 +589,27 @@ public partial class RealmMain
             for (int h = 0; h < 30; h++) Hour(); var (named, told) = _realm.SoughtIn(_self); Open("mine"); await Snap("00r-looked-for"); FolkDo("folk:coat"); var after = _realm.SoughtIn(_self); Open("mine"); await Snap("00s-other-clothes"); ClosePage();
             Check(deed != null && _self.Coins > coins && after.Described == 0 && _self.Has(Ware.Clothes) == 0, $"robs somebody of {_self.Coins - coins} with the hood up: {deed?.Witnesses.Count} saw, guards have the name in {named} places and the clothes in {told}; in other clothes the name in {after.Named} and the clothes in {after.Described}");
         }
+        // A troll camp when a stranger comes: who runs with the young, who stays by the hut, and what the stayers do once the stranger is among the huts.
+        async Task PlayCamp()
+        {
+            var clan = _realm.Clans.Where(x => x.Living && x.Lurk == null).OrderByDescending(x => x.Members.Count(i => _realm.Souls[i].Calling != Job.Warrior)).FirstOrDefault(); Check(clan != null, "there is a troll camp"); if (clan == null) return;
+            while (_frame.Hour != 12) Hour(); var others = clan.Members.Where(i => _realm.Souls[i].Calling != Job.Warrior).ToList(); int young = others.Count(i => _realm.Souls[i].Years(_realm.Day) < 14);
+            To(new Point(clan.Camp.X + 150, clan.Camp.Y)); await Frames(5); await Snap("00t-camp-from-afar"); Check(!others.Any(i => _frames.HasRun(i) || _frames.StaysBy(i)), $"{clan.Name}'s camp, {clan.Members.Count} strong, {others.Count} of them no warriors, {young} young: at 150 m nobody stirs");
+            To(new Point(clan.Camp.X + 85, clan.Camp.Y)); _realm.Drink(_self!, MyPoint); Hour(); int ran = others.Count(_frames.HasRun), stay = others.Count(_frames.StaysBy);
+            Check(ran + stay == others.Count && ran >= young, $"at 85 m they have seen a stranger worth {_realm.Menace(_self!):0.0}: {ran} run, the {young} young among them, {stay} stay by their huts");
+            if (others.Where(_frames.HasRun).Select(i => (i, w: _frames.Where(i, Part, _frame))).Where(k => k.w is { Indoors: false }).OrderBy(k => Map.Distance(k.w!.Value.At, clan.Camp)).Select(k => (int?)k.i).FirstOrDefault() is { } runner)
+            { var at = _frames.Where(runner, Part, _frame)!.Value.At; To(new Point(at.X + 7, at.Y + 4)); await Frames(3); await Snap("00u-they-run"); Look(); Check(_hand == Hand.Person, _prompt); Open("person:" + runner); await Snap("00v-one-who-ran"); ClosePage(); Check(true, $"{_realm.Souls[runner].Name} is {Map.Distance(at, clan.Camp):0} m from the camp and going"); }
+            // Away again, and back as somebody who has killed their kin: more of them run.
+            To(new Point(clan.Camp.X + 3000, clan.Camp.Y)); _realm.Drink(_self!, MyPoint); Hour(); Check(!others.Any(i => _frames.HasRun(i) || _frames.StaysBy(i)), "the stranger gone, nobody is running any more");
+            clan.Fears[_self!] = 1; To(new Point(clan.Camp.X + 85, clan.Camp.Y)); _realm.Drink(_self!, MyPoint); Hour(); int ran2 = others.Count(_frames.HasRun), stay2 = others.Count(_frames.StaysBy);
+            await Frames(3); await Snap("00w-feared"); Check(ran2 >= ran && ran2 + stay2 == others.Count, $"back as somebody they know for a killer of trolls: {ran2} run, {stay2} stay"); clan.Fears.Remove(_self!);
+            To(new Point(clan.Camp.X + 3000, clan.Camp.Y)); _realm.Drink(_self!, MyPoint); Hour();
+            // Last, in among the huts: those who stayed have something in their hands, and use it.
+            To(new Point(clan.Camp.X + 14, clan.Camp.Y + 3)); _realm.Drink(_self!, MyPoint); Hour(); stay = others.Count(_frames.StaysBy); int clubs = 0, plain = 0; for (int i = 0; i < _frame.Count; i++) if (_frames.StaysBy(_frame.Walkers[i].Id)) { if (_frame.Walkers[i].Look == Sim.Look.TrollWarrior) clubs++; else plain++; }
+            int? stayer = others.Where(_frames.StaysBy).Where(i => _frames.Where(i, Part, _frame) is { Indoors: false }).Select(i => (int?)i).FirstOrDefault(); if (stayer is { } near) { var at = _frames.Where(near, Part, _frame)!.Value.At; To(new Point(at.X + 6, at.Y + 3)); }
+            await Frames(2); await Snap("00x-among-the-huts"); Check(stay == 0 || clubs > 0 && plain == 0, $"among the huts {clubs} of the {stay} who stayed have taken up what lay to hand");
+            if (stayer is { } one) { Open("person:" + one); await Snap("00y-one-who-stayed"); ClosePage(); } await Frames(40); Check(true, _self!.Health < 100 ? $"and they use it: health {_self.Health}" : "and nobody has struck yet");
+        }
         // Thirst, a drink at the well, and where the households fetch theirs.
         async Task PlayWater()
         {
@@ -627,13 +655,14 @@ public partial class RealmMain
             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
             if (OS.GetCmdlineUserArgs().Contains("--guise-only")) await PlayGuise();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+            if (OS.GetCmdlineUserArgs().Contains("--camp-only")) await PlayCamp();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
             {
             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
 

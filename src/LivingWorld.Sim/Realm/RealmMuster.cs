@@ -147,6 +147,8 @@ public sealed partial class Realm
         var party = m.Party.Select(i => Souls[i]).Where(p => p.Alive && !p.Sick && p.Health > 0.5).ToList(); var owed = party.Select(p => m.Owed[m.Party.IndexOf(p.Id)]).ToList(); m.Party.Clear(); m.Party.AddRange(party.Select(p => p.Id)); m.Owed.Clear(); m.Owed.AddRange(owed);
         if (party.Sum(Strength) + m.With.Sum(Might) < Rumour(m) * 1.1) { m.Party.Clear(); m.Owed.Clear(); m.Out = -1; return; }
         foreach (var p in party) Eaten(Families[p.Family], 1);
+        // At a camp the warriors stand. Each of the others stands by its hut or runs, as its own mettle has it against what it sees coming.
+        if (!m.Road) { double coming = party.Sum(Strength) + m.With.Sum(Might); var all = Stand(clan.Id, coming, m.Place); var stand = foes.Where(all.Contains).ToList(); Ran += foes.Count - stand.Count; Stood += stand.Count(i => Souls[i].Calling != Job.Warrior); foes = stand; }
         var at = TargetOf(m); var c = Places[m.Place].Centre; Fights.Add(new Fight(Day, m.Hour, at, Math.Atan2(at.Y - c.Y, at.X - c.X), clan.Id, m.Place, foes, m.Party.ToArray(), new List<int>()) { TrollsWon = false }); _warpath[clan.Id] = (Day, null); m.At = Fights.Count - 1;
     }
     /// <summary>Food for the road, out of the larder, what will not keep first.</summary>
@@ -174,7 +176,9 @@ public sealed partial class Realm
         clan.Wary[s.Id] = Math.Max(0.8, clan.Wary.GetValueOrDefault(s.Id)); foreach (var w in there) clan.Fears[w] = Math.Min(1, clan.Fears.GetValueOrDefault(w) + 0.1);
         if (m.Road) { clan.Lurk = null; clan.StruckDay = day + 15; Soothe(s, 0.12); foreach (var k in _peril.Keys.ToArray()) if (k.Item1 == s.Id || k.Item2 == s.Id) _peril[k] *= 0.4; Tell("battle", $"{who} clear the road of trolls. {fallen.Count + slain} lie dead.", fight.Hour + 1, day); return; }
         // What the trolls had laid in goes home on people's backs, as far as it can be carried.
-        double food = Math.Min(clan.Food * 0.7, heads * 20.0); clan.Food -= food; if (went.Count > 0) foreach (var p in went) { var f = Families[p.Family]; if (!f.Gone) f.Stock[(int)Ware.Grain] += (float)(food / went.Count / Callings.Feeds[0]); }
+        // Those who ran took what they could carry. The rest of the store is there for the taking.
+        int ran = clan.Members.Count(i => !fight.Trolls.Contains(i) && Souls[i].Years(day) >= 14 && clan.Lurk?.Members.Contains(i) != true); double saved = Math.Min(clan.Food, ran * CarriesOff);
+        double food = Math.Min((clan.Food - saved) * 0.7, heads * 20.0); clan.Food -= food; if (went.Count > 0) foreach (var p in went) { var f = Families[p.Family]; if (!f.Gone) f.Stock[(int)Ware.Grain] += (float)(food / went.Count / Callings.Feeds[0]); }
         Tell("battle", $"{who} fall on {clan.Name}'s camp and burn it. {fallen.Count + slain} lie dead.", fight.Hour + 1, day); s.Dread *= 0.35; clan.Lurk = null; if (clan.Members.Count == 0) return;
         // Those who are left go where nobody will follow.
         var left = clan.Members.ToList(); if (SettleClan(left, clan.Camp, 0) is { } far) { far.Food = clan.Food; far.Wary[s.Id] = 1; far.StruckDay = day + 60; clan.Members.Clear(); clan.Huts.Clear(); clan.Food = 0; }
