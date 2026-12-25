@@ -41,10 +41,13 @@ public sealed partial class Realm
     /// and through a doorway, and go round walls. Left out, every square is taken to be in the way, as before; an empty list is floors only.
     /// And, if the caller knows, the squares with a roof or an upper floor over them (<see cref="RoofsIn"/>): then a room is only as shut
     /// as its walls and what is over it together. Left out, nothing is asked about roofs.
+    /// And, if the caller knows, the planks in all of it (<see cref="TimberIn"/>): then it weathers like anybody's house and wants planks
+    /// now and then. Never said, it does not weather; left out later, the timber stays as it was last said.
     /// </summary>
-    public void SetBuilt(Settler who, Point[] cells, (Point A, Point B)[]? shut = null, (Point A, Point B)[]? doors = null, Point[]? roofed = null)
+    public void SetBuilt(Settler who, Point[] cells, (Point A, Point B)[]? shut = null, (Point A, Point B)[]? doors = null, Point[]? roofed = null, int? timber = null)
     {
         var st = _steads.Find(x => x.Keeper == who); if (st == null) { if (cells.Length == 0) return; _steads.Add(st = new Stead { Keeper = who }); }
+        SetTimber(st, timber);
         var over = roofed?.Select(Stead.Square).Distinct().OrderBy(p => p.X).ThenBy(p => p.Y).ToList();
         if (st.RoofSaid != (over != null) || over != null && !st.Covered.SequenceEqual(over)) { st.RoofSaid = over != null; st.Covered.Clear(); if (over != null) st.Covered.AddRange(over); who.Touch(); }
         // Each wall as the two squares it stands between, whichever way round and however exactly the caller put it. What is not two squares side by side is no wall.

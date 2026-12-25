@@ -26,6 +26,8 @@ public sealed partial class Realm
     const double RotsAYear = 0.04, CrumblesAYear = 0.008;
     /// <summary>A building that has lost this share of its timber, and nobody has mended, is no longer fit for anything.</summary>
     const double FallsIn = 0.3;
+    /// <summary>The most of a house's timber that weather spoils while people still live under it.</summary>
+    const double SpoilsAtMost = 0.6;
     /// <summary>Grain that goes into the ground for each measure of land, about an eighth of what a middling harvest gives back.</summary>
     internal const double SeedCorn = 30;
     /// <summary>What a cart is made of, and how many metres of road wear one out.</summary>
@@ -38,7 +40,8 @@ public sealed partial class Realm
     /// <summary>A day of weather on everything that stands.</summary>
     void Weathers()
     {
-        foreach (var f in Families) if (!f.Gone && f.Home is { Complete: true } h) f.Worn = Math.Min(h.Timber * 0.6, f.Worn + h.Timber * RotsAYear / World.DaysPerYear * (0.7 + 0.6 * Own(h.Id, Year, 81)));
+        foreach (var f in Families) if (!f.Gone && f.Home is { Complete: true } h) f.Worn = Math.Min(h.Timber * SpoilsAtMost, f.Worn + h.Timber * RotsAYear / World.DaysPerYear * (0.7 + 0.6 * Own(h.Id, Year, 81)));
+        SteadsWeather();
         foreach (var w in Works)
         {
             if (!w.Done) continue; w.Rotten += w.NeedPlanks * RotsAYear / World.DaysPerYear * (0.6 + 0.8 * Own(w.Id, Year, 83)); w.Cracked += w.NeedStone * CrumblesAYear / World.DaysPerYear;
@@ -49,7 +52,7 @@ public sealed partial class Realm
         }
     }
     /// <summary>How badly a family's roof lets the weather in, from 0 to 1.</summary>
-    static double Leaks(Family f) => f.Home is { Complete: true, Timber: > 0 } h ? Math.Clamp((f.Worn / h.Timber - 0.04) / 0.3, 0, 1) : 0;
+    static double Leaks(Family f) => f.Home is { Complete: true, Timber: > 0 } h ? Leaking(f.Worn, h.Timber) : 0;
 
     /// <summary>One of them spends the day on the roof, if it is bad enough to bother them and there is timber. Careful people do not let it come to much.</summary>
     bool Patches(Soul p, Family f)

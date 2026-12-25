@@ -7,7 +7,7 @@ public partial class RealmMain
 {
     void StoneRows(List<TownRow> rows)
     {
-        var me = _self!; GroundRows(rows, me); WayRows(rows, me); int rough = me.Has(Stuff.Stone); if (rough < 1) return; bool tool = me.Has(Ware.Tool) > 0; double left = me.DayLeft(_realm.Day);
+        var me = _self!; GroundRows(rows, me); WearRows(rows, me, false); WayRows(rows, me); int rough = me.Has(Stuff.Stone); if (rough < 1) return; bool tool = me.Has(Ware.Tool) > 0; double left = me.DayLeft(_realm.Day);
         rows.Add(new($"You carry {rough} rough stone. Dressed into blocks it builds walls and chimneys (B). {(tool ? "A whole day dresses about ten." : "[color=#998c75]You need a tool for that.[/color]")}", ("folk:dress", "Dress stone for a while", tool && left >= 0.01)));
         if (_realm.DressingOffer(me, MyPoint) is { } o) { var p = _realm.Souls[o.Who]; rows.Add(new($"{p.Name} would leave other work today and dress {o.Blocks} of them for [color=#e3a857]{o.Price:N0}[/color].", ("folk:havedressed", "Have it done", me.Coins >= o.Price))); }
     }
@@ -17,6 +17,14 @@ public partial class RealmMain
         if (_realm.SteadOf(me) is { } st && (st.Rent > 0 || st.Owes >= 1))
             rows.Add(new($"What you have built stands on {st.Cells.Count} squares. {(st.Rent > 0 ? $"The village wants [color=#e3a857]{(st.Rent < 10 ? $"{st.Rent:0.#}" : $"{st.Rent:N0}")}[/color] a day for the ground, since whoever would have built there now walks further." : "No village wants anything for the ground.")}{(st.Owes >= 1 ? $" You owe [color=#c9a227]{st.Owes:N0}[/color]." : "")}{(st.Word.Length > 0 ? $"\n[color=#c9a227]{st.Word}[/color]" : "")}"));
         double here = _realm.GroundRent(MyPoint) * 10; if (here > 0) rows.Add(new($"[color=#998c75]Building here would cost about {(here < 10 ? $"{here:0.#}" : $"{here:N0}")} a day in ground rent for every ten squares. Beyond the last house ground is free.[/color]"));
+    }
+    /// <summary>How the timber of what they built is weathering, and a button to see to it where they stand on it. At the head of the page once something wants doing, with the rest about the ground otherwise.</summary>
+    void WearRows(List<TownRow> rows, Settler me, bool first)
+    {
+        if (_realm.SteadOf(me) is not { Timber: > 0 } st) return; double leaks = _realm.Leaks(me); int worn = (int)System.Math.Floor(st.Worn); string? why = _realm.WhyNotPatch(me, MyPoint); if (first != worn >= 1) return;
+        string roof = leaks > 0.66 ? "[color=#c9a227]The roof lets the weather in nearly as if there were none.[/color]" : leaks > 0.2 ? "[color=#c9a227]The roof has begun to let the weather in: a winter night under it takes more wood.[/color]" : leaks > 0 ? "The roof is no longer quite tight." : "The roof is tight.";
+        string says = $"There are {st.Timber} planks in what you have built. Weather spoils about {st.Timber * 0.04:0.#} of them a year. {(worn < 1 ? "Nothing wants a plank yet." : $"[color=#e3a857]{worn}[/color] {(worn == 1 ? "wants" : "want")} making good.")} {roof}";
+        if (worn >= 1) rows.Add(new($"{says}{(why != null ? $"\n[color=#998c75]{why}[/color]" : "")}", ("folk:patch", $"Set sound planks ({System.Math.Min(worn, me.Has(Ware.Plank))} of {worn})", why == null))); else rows.Add(new(says));
     }
     /// <summary>The households what they built is in the way of: what each says, and a button to make it good.</summary>
     void WayRows(List<TownRow> rows, Settler me)
@@ -35,6 +43,7 @@ public partial class RealmMain
     {
         "makegood" => _realm.MakeGood(_self!, num(2)) is > 0 and var paid ? $"You pay them {paid:N0}." : "You have nothing to pay them with.",
         "dress" => _realm.DressStone(_self!).Say,
+        "patch" => _realm.PatchUp(_self!, at) is > 0 and var set ? $"You set {set} sound {(set == 1 ? "plank" : "planks")} where the old had gone soft." : _realm.WhyNotPatch(_self!, at) ?? "Nothing came of it.",
         "havedressed" => _realm.HaveDressed(_self!, at) is > 0 and var n ? $"They sit down to it. You have {n} more blocks." : "Nobody has the time for it today.",
         _ => null
     };

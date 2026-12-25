@@ -126,4 +126,34 @@ public class Home
         lot.Pieces.Add(new Laid("roof_slate_slope", 1, 3, 1, 0)); lot.Pieces.Add(new Laid("floor_plank", 3, 3, 1, 0)); lot.Pieces.Add(new Laid("roof_ridge", 5, 3, 0, 0)); lot.Pieces.Add(new Laid("beam_oak", 5, 3, 0, 0));
         var over = Realm.RoofsIn(new[] { lot }); Assert.Equal(new[] { new Point(11, 19), new Point(13, 19) }, over);
     }
+
+    [Fact]
+    public void WhatIsBuiltByHandWeathersAndWantsPlanksNowAndThen()
+    {
+        var (r, who, patch) = AtHome(1, 3); var walls = Hut(patch); var bed = r.MakeBed(who, patch[4]); Assert.NotNull(bed);
+        // Nobody has said what timber is in it: nothing weathers, however long it stands.
+        r.SetBuilt(who, patch, walls, null, patch); var st = r.SteadOf(who)!; for (int d = 0; d < 30; d++) r.StepDay(); Assert.Equal(0, st.Timber); Assert.Equal(0, st.Worn); Assert.Contains("Stand on what you have built", r.WhyNotPatch(who, patch[4]));
+        // Two hundred planks in it: a twenty-fifth of them a year, day by day, like anybody's house. After one year the roof is still tight.
+        r.SetBuilt(who, patch, walls, null, patch, 200); Assert.Equal(200, st.Timber); double shut = r.Walled(who, bed!.At); Assert.Equal(19 / 22.0, shut, 9); r.StepDay(); Assert.Equal(200 * 0.04 / World.DaysPerYear, st.Worn, 9);
+        for (int d = 1; d < World.DaysPerYear; d++) r.StepDay(); Assert.Equal(8, st.Worn, 6); Assert.Equal(0, r.Leaks(who), 6); Assert.Equal(shut, r.Walled(who, bed.At), 6);
+        // A second year unseen to, and it has begun to let the weather in: the roof shuts the room that much less.
+        for (int d = 0; d < World.DaysPerYear; d++) r.StepDay(); Assert.Equal(16, st.Worn, 6); double leaks = r.Leaks(who); Assert.Equal((16 / 200.0 - 0.04) / 0.3, leaks, 6); Assert.Equal((11 + 8 * (1 - leaks)) / 22, r.Walled(who, bed.At), 6); Assert.Equal(1, r.RoofOver(who, bed.At));
+        // Seeing to it takes planks, a tool and the day: off the building nothing, without planks nothing, and in a spell only what a builder sets in a quarter day.
+        r.Drink(who, patch[4]); who.Spend(Ware.Plank, who.Has(Ware.Plank)); if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); Assert.Contains("planks", r.WhyNotPatch(who, patch[4])); Assert.Equal(0, r.PatchUp(who, patch[4]));
+        who.Take(Ware.Plank, 20); Assert.Contains("Stand on", r.WhyNotPatch(who, new Point(patch[4].X + 40, patch[4].Y))); Assert.Null(r.WhyNotPatch(who, patch[4])); double day = who.DayLeft(r.Day);
+        int set = r.PatchUp(who, patch[4]); Assert.InRange(set, 1, 3); Assert.Equal(20 - set, who.Has(Ware.Plank)); Assert.Equal(16 - set, st.Worn, 6); Assert.True(who.DayLeft(r.Day) < day);
+        // Over the days it is all made good, sixteen planks for sixteen spoiled, and the roof is tight again.
+        for (int d = 0; d < 12 && st.Worn >= 1; d++) { while (r.PatchUp(who, patch[4]) > 0) { } r.StepDay(); }
+        Assert.True(st.Worn < 1.5); Assert.InRange(who.Has(Ware.Plank), 3, 4); Assert.Equal(0, r.Leaks(who), 6); Assert.Equal(shut, r.Walled(who, bed.At), 6); Assert.Contains("Nothing of it wants", r.WhyNotPatch(who, patch[4]) ?? "");
+        // Half of it taken down takes half the rot along; what is put up new is sound. Saved and read again, it is as it was.
+        for (int d = 0; d < 60; d++) r.StepDay(); double worn = st.Worn; r.SetBuilt(who, patch, walls, null, patch, 100); Assert.Equal(worn / 2, st.Worn, 9); r.SetBuilt(who, patch, walls, null, patch, 300); Assert.Equal(worn / 2, st.Worn, 9);
+        var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })); var bst = back.Land.Realm.SteadOf(back.You)!; Assert.Equal(300, bst.Timber); Assert.Equal(st.Worn, bst.Worn, 9);
+    }
+
+    [Fact]
+    public void TheTimberInAHouseIsReadOffItsPieces()
+    {
+        var lot = new Lot { X = 0, Z = 0 }; lot.Pieces.Add(new Laid("wall_timber", 1, 0, 0, 0)); lot.Pieces.Add(new Laid("wall_timber_door", 3, 0, 0, 0)); lot.Pieces.Add(new Laid("roof_slate_slope", 1, 3, 1, 0)); lot.Pieces.Add(new Laid("wall_stone", 1, 0, 2, 0));
+        Assert.Equal(4 + 5 + 1 + (Lots.PartOf("wall_stone")?.Planks ?? 0), Realm.TimberIn(new[] { lot }));
+    }
 }
