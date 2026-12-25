@@ -51,6 +51,13 @@ public sealed class Wrong
     public required CrimeKind Kind { get; init; } public required Settler By { get; init; } public required int Victim { get; init; } public required int Family { get; init; }
     /// <summary>The player it was done to, if it was not one of the land's own people. Victim and Family are then -1.</summary>
     public Settler? Harmed { get; init; }
+    /// <summary>
+    /// What the player it was done to can tell of it themselves: whether they were there to see it, and whether they saw a face and not only a
+    /// hood. Robbed or struck down they were there; what was taken or broken while they were elsewhere they only found.
+    /// </summary>
+    public bool HarmedSaw { get; init; } public bool HarmedSawFace { get; init; }
+    /// <summary>The places the harmed player has been to with it themselves.</summary>
+    public readonly HashSet<int> Complained = new();
     public required int Day { get; init; } public required int Place { get; init; } public required int Look { get; init; } public long Value { get; init; }
     public required IReadOnlyList<int> Witnesses { get; init; } internal readonly HashSet<int> Knew = new();
     /// <summary>The places whose guards have been told, and those that were given a name. News goes with whoever travels.</summary>
@@ -262,6 +269,27 @@ public sealed partial class Realm
         var p = Souls[victim]; string where = Places[Families[p.Family].Place].Name; var deed = Wronged(CrimeKind.Killing, who, victim, 0, 0, 0, saw); p.FellDay = Day; Die(p, "by violence"); Tell("crime", $"{p.Name} of {where} has been murdered."); return deed;
     }
 
+    /// <summary>What has been done to somebody played by others who are played, and is not settled or forgotten.</summary>
+    public IEnumerable<Wrong> WrongsDoneTo(Settler harmed) => _wrongs.Where(c => c.Harmed == harmed && !c.Settled);
+    /// <summary>
+    /// Somebody played tells the village they stand in what was done to them. What they saw themselves the place is told of as by any witness:
+    /// the clothes if the face was hidden, the face too if it was not, and then guards know the one who did it whatever they wear. What they
+    /// only found done, a door broken or a chest emptied while they were away, they can describe nobody for. Returns how many wrongs each was
+    /// true of, and words for them; nothing at all away from a village or where the village will not hear them.
+    /// </summary>
+    public (int Named, int Described, int Unseen, string Say) TellOf(Settler harmed, Point at)
+    {
+        if (!_settlers.Contains(harmed) || PlaceAt(at) is not { } s) return (0, 0, 0, "There is nobody here to tell."); if (Shuns(s, harmed)) return (0, 0, 0, $"Nobody at {s.Name} will hear you while you are wanted here yourself.");
+        int named = 0, described = 0, unseen = 0;
+        foreach (var c in WrongsDoneTo(harmed))
+        {
+            if (!c.HarmedSaw) { unseen++; c.Complained.Add(s.Id); continue; }
+            bool news = c.Complained.Add(s.Id); c.Told.Add(s.Id); if (c.HarmedSawFace) { c.Named.Add(s.Id); named++; } else described++; if (news) harmed.Touch();
+        }
+        string say = named + described + unseen == 0 ? "You have nothing to tell that is not settled or forgotten."
+            : string.Join(" ", new[] { named > 0 ? $"{s.Name} knows now who did {(named == 1 ? "it" : $"{named} of these things")} to you, by their face." : "", described > 0 ? $"You could only say what {(described == 1 ? "the one who did it" : "they")} had on: {s.Name} will look for the clothes for {Justice.DescriptionFades} days." : "", unseen > 0 ? $"{(unseen == 1 ? "One thing was" : $"{unseen} things were")} done while you were away. You saw nobody, and can only say that it happened." : "" }.Where(x => x != ""));
+        return (named, described, unseen, say);
+    }
     /// <summary>What the guards of a place want of somebody they have a name for.</summary>
     public long FineOn(Settler who, int place) => _wrongs.Where(c => c.By == who && !c.Settled && c.Named.Contains(place)).Sum(c => c.Fine);
     /// <summary>Whether the guards of a place would stop them: for a name and a face they can see, or for clothes they were told of.</summary>
