@@ -26,7 +26,7 @@ public class GardensAndTeams
     public void AnOxIsNotAtTwoPloughsAtOnce()
     {
         var r = Grown(8); while (r.Day % World.DaysPerYear != 0) r.StepDay(); double worked = 0;
-        for (int d = 0; d < 25; d++) { var had = r.Families.ToDictionary(f => f, f => f.Oxen); r.StepDay(); foreach (var (f, oxen) in had) { double day = r.OxDays(f); Assert.InRange(day, 0, oxen + 1e-6); worked += day; } }
+        for (int d = 0; d < 25; d++) { var had = r.Families.ToDictionary(f => f, f => (f.Oxen, f.Horses)); r.StepDay(); foreach (var (f, (oxen, horses)) in had) { double day = r.OxDays(f); Assert.InRange(day, 0, Math.Max(oxen, f.Oxen) + Math.Max(horses, f.Horses) * Realm.HorsePulls + 1e-6); worked += day; } }      // a horse pulls too, and one bought that morning is theirs
         Assert.True(worked > 5, $"{worked:0.0} days of oxen at the plough in a spring");
     }
 

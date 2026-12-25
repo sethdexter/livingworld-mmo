@@ -36,7 +36,9 @@ public sealed partial class Settler
 public sealed partial class Realm
 {
     /// <summary>What a cart does in a day behind a horse, what a horse draws at the plough beside an ox, and how many more beasts a herder minds from the saddle.</summary>
-    const double HorseDay = 16_000, HorsePulls = 1.4, FromTheSaddle = 1.25;
+    const double HorseDay = 16_000, FromTheSaddle = 1.25;
+    /// <summary>What a well fed horse pulls at the plough, in oxen.</summary>
+    public const double HorsePulls = 1.4;
     /// <summary>Corn a horse wants on a day it works and on a day in the stable in winter, the beasts' worth of grass it eats, the years it lives, the foals a mare has in a year, and the days until a foal works.</summary>
     const double CornAtWork = 3, CornInWinter = 1, GrazesFor = 2, HorseYears = 14, FoalsAYear = 0.5; const int FoalDays = 2 * World.DaysPerYear;
     /// <summary>Horses that came with newcomers, were foaled here, died, and left with those who gave up.</summary>

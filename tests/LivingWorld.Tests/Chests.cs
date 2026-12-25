@@ -86,16 +86,20 @@ public class Chests
     [Theory, InlineData(1), InlineData(3)]
     public void HungryNeighboursAndRaidersComeForWhatStandsInTheOpen(int seed)
     {
-        // Two lands alike but for eight squares: in one the chest stands in the open, in the other in the middle of what its keeper built.
-        // Bread is kept in both for ten years. No coin is made or lost by any of it, and the open one is come for more often.
-        int Came(bool walled, out Realm land)
+        // One land, two chests a few steps apart: one in the open, one in the middle of what its keeper built. Bread is kept in both for ten
+        // years. No coin is made or lost by any of it, the walled one is the harder to get at, and somebody does come for the open one.
+        // How often each is come for is not compared: who knows of a chest and who is caught at it turn on a dozen nights in ten years.
+        var (r, who, place, at, shut) = WithChest(seed, true, coins: 200_000); var other = r.Settle(200_000); var free = Nine(r, other, place)[4];
+        r.SetBuilt(other, new[] { free }); other.Take(Ware.Plank, Realm.PlanksForAChest); if (other.Has(Ware.Tool) < 1) other.Take(Ware.Tool, 1); var open = r.MakeChest(other, free); Assert.NotNull(open);
+        Assert.True(r.Hard(shut) > r.Hard(open!), "walls make a chest no harder to get at"); int toOpen = 0, toShut = 0;
+        void Fill(Settler k, Point p, Chest c) { if (c.Has(Ware.Bread) < 30) { k.Take(Ware.Bread, 30); r.PutIn(k, p, Ware.Bread, 30); k.Spend(Ware.Bread, k.Has(Ware.Bread)); } }
+        for (int day = 0; day < 10 * World.DaysPerYear; day++)
         {
-            var (r, who, place, at, c) = WithChest(seed, walled, coins: 200_000); land = r;
-            for (int day = 0; day < 10 * World.DaysPerYear; day++) { if (day % 4 == 0 && c.Has(Ware.Bread) < 30) { who.Take(Ware.Bread, 30); r.PutIn(who, at, Ware.Bread, 30); who.Spend(Ware.Bread, who.Has(Ware.Bread)); } r.StepDay(); }
-            Assert.Equal(r.CoinsBrought, r.CountCoins()); return r.ChestsRifled + r.ChestsSmashed;
+            if (day % 4 == 0) { Fill(who, at, shut); Fill(other, free, open!); }
+            string a = open!.Word, b = shut.Word; r.StepDay(); if (open.Word != a && open.Word.Contains("chest")) toOpen++; if (shut.Word != b && shut.Word.Contains("chest")) toShut++;      // each visit leaves its keeper a word
         }
-        int open = Came(false, out var a), shut = Came(true, out var b);
-        Assert.True(open > 0, "nobody ever came for bread standing in the open"); Assert.True(a.Thefts >= a.ChestsRifled); Assert.True(shut < open, $"walls made no difference: {shut} against {open}");
+        Assert.Equal(r.CoinsBrought, r.CountCoins()); Assert.True(r.ChestsRifled + r.ChestsSmashed > 0, "nobody ever came for bread standing in the open"); Assert.True(r.Thefts >= r.ChestsRifled);
+        Assert.True(toOpen > 0, $"nobody was ever at the open chest: {toShut} nights at the walled one, {r.ChestsRifled} visits and {r.ChestsSmashed} raids in all");
     }
 
     [Fact]

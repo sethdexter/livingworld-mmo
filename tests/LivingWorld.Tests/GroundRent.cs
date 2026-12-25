@@ -11,7 +11,7 @@ public class GroundRent
     /// <summary>A free patch of so many squares a side, as near the middle of the place as there is one.</summary>
     static Point[] Room(Realm r, Settler who, Settlement s, int side, double from = 10)
     {
-        for (int i = 0; i < 600; i++) { var p = new Point(s.Centre.X + (from + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (from + i * 0.2) * Math.Sin(i * 2.4)); var all = Square(p, side).ToArray(); if (all.All(c => r.WhyNotBuild(who, c) == null && r.GroundRent(c) > 0)) return all; }
+        for (int i = 0; i < 600; i++) { var p = new Point(s.Centre.X + (from + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (from + i * 0.2) * Math.Sin(i * 2.4)); var all = Square(p, side).ToArray(); if (all.All(c => r.WhyNotBuild(who, c) == null && r.GroundRent(c) > 0) && r.WouldBeInTheWay(who, all) == null) return all; }
         throw new Exception("no room in the village");
     }
 

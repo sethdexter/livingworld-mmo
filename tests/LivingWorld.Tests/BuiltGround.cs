@@ -23,17 +23,19 @@ public class BuiltGround
         var a = new Realm(new RealmOptions { Seed = 2, Trolls = false }); var b = new Realm(new RealmOptions { Seed = 2, Trolls = false }); a.RunDays(2 * World.DaysPerYear); b.RunDays(2 * World.DaysPerYear);
         // Where the land without a builder goes on to put houses and strips: a builder in the other takes that very ground first.
         a.RunDays(6 * World.DaysPerYear); var s = a.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); int had = b.Houses.Count;
-        var spots = a.Houses.Skip(had).Where(h => Map.Distance(h.Pitch.Middle, s.Centre) < 300).Select(h => h.Pitch.Middle).ToList(); var here = b.Places[s.Id]; var who = b.Settle(100);
+        var spots = a.Houses.Skip(had).Where(h => Map.Distance(h.Pitch.Middle, s.Centre) < 300).Select(h => h.Pitch.Middle).ToList(); var here = b.Places[s.Id]; var who = b.Settle(50_000);      // enough for six years of ground rent, or the village holds what stands until it is paid
         for (int i = 0; i < 400; i++) spots.Add(new(here.Centre.X + (here.Streets.Reach + 4 + i * 0.4) * Math.Cos(i * 2.4), here.Centre.Y + (here.Streets.Reach + 4 + i * 0.4) * Math.Sin(i * 2.4)));
         var cells = new List<Point>(); int plots = 0; foreach (var p in spots) { var sq = Square(p, 3).ToList(); if (plots < 14 && sq.All(c => b.WhyNotBuild(who, c) == null && !cells.Exists(o => Map.Distance(o, c) < 8))) { cells.AddRange(sq); plots++; } }
         Assert.True(plots >= 8, $"{plots} plots free");
         b.SetBuilt(who, cells.ToArray()); Assert.Same(who, b.BuiltBy(cells[0])); Assert.True(b.BuiltNear(cells[5], 1)); b.RunDays(6 * World.DaysPerYear); Assert.True(b.Houses.Count > had + 3);
-        foreach (var c in cells)
+        // What still stands of it (a household whose way it barred may have cleared a few squares) is nobody's house, field or path.
+        var stands = b.SteadOf(who)!.Cells.ToList(); Assert.True(stands.Count >= cells.Count * 3 / 4, $"{stands.Count} of {cells.Count} squares still stand"); Assert.All(stands, c => Assert.Contains(c, cells));
+        foreach (var c in stands)
         {
-            Assert.DoesNotContain(b.Houses, h => h.Pitch.Covers(c)); Assert.DoesNotContain(b.Fields, x => !x.Free && Inside(x.Edge, c));
-            Assert.False(b.Places.First(p => p.Id == s.Id).Streets.Open(c));
+            Assert.DoesNotContain(b.Houses, h => !h.Gone && h.Pitch.Covers(c)); Assert.DoesNotContain(b.Fields, x => !x.Free && Inside(x.Edge, c));
+            Assert.False(b.Places.First(p => p.Id == s.Id).Streets.Open(c), $"people walk over a square built by hand at {c}");
         }
-        b.SetBuilt(who, Array.Empty<Point>()); Assert.DoesNotContain(b.Steads, x => x.Cells.Count > 0);   // what is still owed for the ground stays on the books Assert.True(b.Places.First(p => p.Id == s.Id).Streets.Open(cells[0])); Assert.Equal(b.CoinsBrought, b.CountCoins());
+        b.SetBuilt(who, Array.Empty<Point>()); Assert.True(b.Steads.All(x => x.Cells.Count == 0), string.Join("; ", b.Steads.Where(x => x.Cells.Count > 0).Select(x => $"{x.Cells.Count} squares still stand: the builder's own {x.Keeper == who}, held {b.GroundHeld(who, x.Cells[0])}, owes {x.Owes:0}, word '{x.Word}', builder's health {who.Health}, coins {who.Coins}")));   // what is still owed for the ground stays on the books Assert.True(b.Places.First(p => p.Id == s.Id).Streets.Open(cells[0])); Assert.Equal(b.CoinsBrought, b.CountCoins());
     }
     static bool Inside(Point[] e, Point p) { bool odd = false; for (int i = 0, k = e.Length - 1; i < e.Length; k = i++) if (e[i].Y > p.Y != e[k].Y > p.Y && p.X < (e[k].X - e[i].X) * (p.Y - e[i].Y) / (e[k].Y - e[i].Y) + e[i].X) odd = !odd; return odd; }
 

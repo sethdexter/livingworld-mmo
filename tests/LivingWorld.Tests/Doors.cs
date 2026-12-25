@@ -90,8 +90,8 @@ public class Doors
         var deed = r.BrokeIn(thief, at, saw); Assert.NotNull(deed); Assert.True(deed!.Value.Done); Assert.Equal(0, deed.Value.Coins); Assert.Equal(saw.Count, deed.Value.Seen); Assert.Equal(guard ? 1 : 0, deed.Value.GuardsSaw);
         var wrong = Assert.Single(r.Wrongs); Assert.Equal(CrimeKind.BreakingIn, wrong.Kind); Assert.Same(thief, wrong.By); Assert.Same(who, wrong.Harmed); Assert.Equal(lockWorth, wrong.Value); Assert.Equal(50 + 2 * lockWorth, wrong.Fine);
         Assert.Null(door.HarmedBy); Assert.Empty(r.HarmDone(thief, at)); Assert.Null(r.BrokeIn(thief, at, saw)); Assert.Single(r.Wrongs);
-        // The door broken in the day after: another wrong, worth the mending.
-        r.StepDay(); Assert.True(r.BreakDoor(thief, at)); Assert.Equal(mend, r.HarmDone(thief, at)[who]); Assert.NotNull(r.BrokeIn(thief, at, saw)); Assert.Equal(2, r.Wrongs.Count); Assert.Equal(mend, r.Wrongs[1].Value);
+        // The door broken in the day after: another wrong, worth the mending at that day's prices.
+        r.StepDay(); mend = r.MendWorth(at); Assert.True(r.BreakDoor(thief, at)); Assert.Equal(mend, r.HarmDone(thief, at)[who]); Assert.NotNull(r.BrokeIn(thief, at, saw)); Assert.Equal(2, r.Wrongs.Count); Assert.Equal(mend, r.Wrongs[1].Value);
         // Taken by the guards of the place, they pay the fines; the keeper gets what the damage costs, the village the rest.
         r.StepDay(); int place = wrong.Place; Assert.Equal(there.Id, place); Assert.All(r.Wrongs, w => Assert.Contains(place, w.Told)); Assert.True(r.LookedFor(thief, place));
         long owed = r.Wrongs.Sum(w => w.Fine), mine = who.Coins, theirs = thief.Coins, chest = r.Places[place].Treasury; var (paid, days) = r.Arrest(thief, place);
