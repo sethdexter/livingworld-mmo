@@ -107,6 +107,23 @@ public class SharedBuilding
         var pace = (HostOptions)typeof(Host).GetField("_o", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; pace.SecondsPerHour = 0.4; Assert.True(Until(host, both, () => told.Any(t => t.Contains("You slept in the bed you paid for")), 30), string.Join(" / ", told)); pace.SecondsPerHour = 600; Assert.True(inn.Guests >= 1); Assert.Equal(inn.Id, bob.SleptUnder);
     }
 
+    /// <summary>A bar put up from the build menu, finished over some days, and cheer served over it out of the ale in a chest beside it.</summary>
+    [Fact]
+    public void CheerIsServedOverABarOfOnesOwn()
+    {
+        var (host, a, b, both, ann, bob, _, _) = Site(); using var h = host; using var p = a; using var q = b; var r = host.Realm; bool Can(string id) => a.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == id && k.Can)) == true; Point? spot = null;
+        foreach (var s in r.Places.Where(s => s.Living && s.Market.Seat == s.Id)) for (int i = 0; i < 4000 && spot == null; i++) { var c = new Point(Math.Round((s.Centre.X + (9 + i * 0.02) * Math.Cos(i * 2.4)) / 2) * 2 + 1, Math.Round((s.Centre.Y + (9 + i * 0.02) * Math.Sin(i * 2.4)) / 2) * 2 + 1); if (new[] { 0, 2 }.All(d => r.WhyNotBuild(ann, new(c.X + d, c.Y)) == null && r.PlaceAt(new(c.X + d, c.Y)) == s)) spot = c; } Assert.True(spot != null, "no ground by a market"); var at = spot!.Value;
+        Place(host, a, at); foreach (int d in new[] { 0, 2 }) a.PutUp(a.Who, "floor_plank", (float)at.X + d, (float)-at.Y, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 2))); ann.Take(Ware.Tool, 1); while (ann.Has(Ware.Plank) < Realm.PlanksForABar + Realm.PlanksForAChest) ann.Take(Ware.Plank, 1); ann.Take(Ware.Pot, Realm.PotsForABar); ann.Take(Ware.Bread, 12);
+        a.PutUp(a.Who, "chest_ironbound", (float)at.X + 2, (float)-at.Y, 0, 0); a.PutUp(a.Who, "bar_counter", (float)at.X, (float)-at.Y, 0, 0); Assert.True(Until(host, both, () => a.Things.Any(t => t.Own == Own.Bar && t.Built < 1))); var bar = Assert.Single(r.Bars); Assert.False(bar.Ready); Assert.Equal(0, ann.Has(Ware.Pot));
+        Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("your bar"))); a.Do("use"); Assert.True(Until(host, both, () => a.Page?.Title == "Your bar")); Assert.False(Can("barserve:1"));
+        // Days of work, each as the day allows.
+        lock (Lock(host)) for (int d = 0; d < 8 && !bar.Ready; d++) { r.Drink(ann, at); r.StepDay(); r.WorkOnBar(ann, at); } Assert.True(bar.Ready); Assert.True(Until(host, both, () => Can("barserve:1") && b.Things.Any(t => t.Own == Own.Bar && t.Built >= 1)));
+        a.Do("barserve:1"); Assert.True(Until(host, both, () => Can("cheerprice:1"))); var inn = Assert.Single(r.Hostels); int asks = inn.CheerAsks; a.Do("cheerprice:-1"); Assert.True(Until(host, both, () => inn.CheerAsks < asks || asks == 1)); Assert.Equal(0, r.CheerToServe(inn));
+        ann.Take(Ware.Ale, 20); int ale = ann.Has(Ware.Ale); lock (Lock(host)) r.PutIn(ann, new(at.X + 2, at.Y), Ware.Ale, ale); Assert.True(Until(host, both, () => a.Page!.Lines.Any(l => l.Text.Contains($"{ale} ale laid by")))); lock (Lock(host)) for (int d = 0; d < 12 && inn.Served < 1; d++) { ann.Take(Ware.Bread, 2); r.Drink(ann, at); r.StepDay(); }
+        Assert.True(inn.Served >= 1, "nobody came in twelve days"); Assert.True(Until(host, both, () => Can("bedbox:-1"))); long had = ann.Coins, box = inn.Till; a.Do("bedbox:-1"); Assert.True(Until(host, both, () => ann.Coins == had + box)); Assert.Equal(r.CoinsBrought, r.CountCoins());
+        a.TakeDown(a.Who, (float)at.X, (float)-at.Y, 0, "bar_counter"); Assert.True(Until(host, both, () => b.Things.All(t => t.Own != Own.Bar))); Assert.Equal(Realm.PotsForABar, ann.Has(Ware.Pot)); Assert.True(Pieces(b, 2));
+    }
+
     [Fact]
     public void WhatIsBuiltIsThereAfterTheServerHasStopped()
     {

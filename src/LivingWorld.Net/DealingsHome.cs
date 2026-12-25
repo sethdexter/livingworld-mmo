@@ -4,8 +4,8 @@ namespace LivingWorld.Net;
 // A bed and a hearth on a floor of a player's own. The rules are in RealmHome.cs.
 sealed partial class Dealings
 {
-    /// <summary>True if they stand at a bed of theirs, and no chest of theirs is nearer.</summary>
-    bool ByBed() => _realm.BedOf(Me, At) is { } b && !(_realm.ChestOf(Me, At) is { } c && Map.Distance(c.At, At) < Map.Distance(b.At, At));
+    /// <summary>Which of their own chest, bed and bar they stand nearest to, of those within reach.</summary>
+    Own Nearest() => new (Own Own, Point? At)[] { (Own.Chest, _realm.ChestOf(Me, At)?.At), (Own.Bed, _realm.BedOf(Me, At)?.At), (Own.Bar, _realm.BarOf(Me, At)?.At) }.Where(x => x.At != null).OrderBy(x => Map.Distance(x.At!.Value, At)).Select(x => x.Own).FirstOrDefault();
     /// <summary>A bed somebody else lets by the night, if they can lay a hand on it: within reach, and with no wall in between.</summary>
     BedToHave? ToLet() => _realm.LetBedAt(Me, At) is { } o && !Yards.Between(At, o.Bed.At, 0, true) ? o : null;
     Sheet? LodgePage() => ToLet() is not { } o ? null : new("A bed to let", $"{Me.Coins:N0} coins on you.", new Line[]
@@ -31,9 +31,11 @@ sealed partial class Dealings
             GuestRows(rows, bed);
         }
         if (hearth != null) rows.Add(new($"Your hearth.{(hearth.LitOn >= _realm.Day - 1 ? " The ashes are still warm." : " It is cold.")} A fire in it keeps its heat in the room.", new Knob("hearthbreak", "Take it down", true)));
-        if (bed != null || hearth != null || _realm.ChestOf(Me, At) != null) return;
+        var bar = _realm.BarOf(Me, At); if (bar != null) BarRows(rows, bar, bed != null);
+        if (bed != null || hearth != null || bar != null || _realm.ChestOf(Me, At) != null) return;
         string? noBed = _realm.WhyNoBed(Me, At), noHearth = _realm.WhyNoHearth(Me, At); if (noBed != null && noBed.StartsWith("A bed wants") || noBed == "Something stands here already.") return;
         rows.Add(new($"A bed on this floor: {Realm.PlanksForABed} planks, a length of cloth, a tool and a quarter of the day. A hearth: {Realm.BlocksForAHearth} dressed blocks and a plank.{(noBed != null ? "\n" + Faint(noBed) : "")}{(noHearth != null ? "\n" + Faint(noHearth) : "")}", new Knob("bedmake", "Make a bed", noBed == null), new Knob("hearthmake", "Lay a hearth", noHearth == null)));
+        string? noBar = _realm.WhyNoBar(Me, At); if (noBar == null || !noBar.StartsWith("People go")) rows.Add(new($"A bar on this floor, to serve cheer over out of your ale: {Realm.PlanksForABar} planks, {Realm.PotsForABar} pots, a tool and {Realm.BarDays:0} days of work.{(noBar != null ? "\n" + Faint(noBar) : "")}", new Knob("barmake", "Build a bar", noBar == null)));
     }
     /// <summary>Letting the bed they stand at to travellers: its price, who opens the door, the box.</summary>
     void GuestRows(List<Line> rows, Berth bed)
@@ -73,17 +75,19 @@ sealed partial class Dealings
         Own.Chest => _realm.WhyNoChest(Me, at) ?? (_realm.MakeChest(Me, at) != null ? "You knock a chest together. J shows what is in it." : "No chest could be made there."),
         Own.Bed => _realm.WhyNoBed(Me, at) ?? (_realm.MakeBed(Me, at) != null ? "It is made. Night will find you in it if you are near." : "No bed could be made there."),
         Own.Hearth => _realm.WhyNoHearth(Me, at) ?? (_realm.MakeHearth(Me, at) != null ? "The hearth is laid." : "No hearth could be laid there."),
+        Own.Bar => _realm.WhyNoBar(Me, at) ?? (_realm.MakeBar(Me, at) is { } made ? $"The bar is laid out. {Math.Max(0, Realm.BarDays - made.Done):0.#} days of work are still to do." : "No bar could be built there."),
         _ => ""
     };
     /// <summary>Takes such a thing apart again, if one of theirs is there. Null if there is none.</summary>
     public string? Unfurnish(Own own, Point at, Point from)
     {
-        Point? there = own switch { Own.Chest => _realm.ChestOf(Me, at)?.At, Own.Bed => _realm.BedOf(Me, at)?.At, Own.Hearth => _realm.HearthOf(Me, at)?.At, _ => null }; if (there is not { } spot) return null;
+        Point? there = own switch { Own.Chest => _realm.ChestOf(Me, at)?.At, Own.Bed => _realm.BedOf(Me, at)?.At, Own.Hearth => _realm.HearthOf(Me, at)?.At, Own.Bar => _realm.BarOf(Me, at)?.At, _ => null }; if (there is not { } spot) return null;
         if (Map.Distance(spot, from) > Yards.Reach + Yards.Slack) return "Too far away. Walk closer.";
         return own switch
         {
             Own.Chest => _realm.BreakUp(Me, spot) ? "You take the chest apart and keep the planks." : "The chest must be empty before it comes apart.",
             Own.Bed => _realm.BreakUpBed(Me, spot) ? "You take it apart and keep the planks and the tick." : Owing,
+            Own.Bar => _realm.BreakUpBar(Me, spot) ? "You take it down and keep the pots and most of the planks." : null,
             _ => _realm.BreakUpHearth(Me, spot) ? "You take it down and keep the blocks." : null
         };
     }

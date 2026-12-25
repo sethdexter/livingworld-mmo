@@ -148,7 +148,7 @@ public partial class OnlineMain : Node3D
         if (train == null) { if (a == default) return null; AddChild(train = new Train()); }
         train.Go(delta, feet, feet - was, a.Led, a.Cart, a.Horse && !a.ByHorse, a.ByHorse, a.Riding, facing); return train;
     }
-    /// <summary>The players' workshops, as far as they are built, their heaps, and their chests, beds and hearths.</summary>
+    /// <summary>The players' workshops, as far as they are built, their heaps, and their chests, beds, hearths and bars.</summary>
     void LayOut()
     {
         if (_laid == _visit.Things) return; _laid = _visit.Things; foreach (var batch in _gear.Values) batch.Clear(); int heaps = 0;
