@@ -295,17 +295,19 @@ public partial class RealmMain
                 took++;
                 if (piece.Paid && Lots.PartOf(piece.Piece) is { } part) { lies.TryGetValue(cell, out var had); lies[cell] = (had.Planks + part.Planks, had.Blocks + part.Blocks); }
             }
-        bool fell;
+        bool fell; int broke = 0;
         lock (_gate)
         {
             fell = _realm.FellIn(_self!);
             // The planks and blocks lie where the pieces stood, still the builder's, as they do online.
             foreach (var (cell, (planks, blocks)) in lies) _realm.LeaveLying(_self!, Middle(cell), planks, blocks);
             _realm.ClearedAway(_self!);
+            if (_self!.BrokeOn == _realm.Day) broke = _self.BrokeWithHome;
         }
-        if (took > 0) { KeepBuilt(); _hud.Flash(fell
+        if (took > 0) { KeepBuilt(); _hud.Flash((fell
             ? $"Your house fell in: nobody set a plank in it for years, and {took} pieces came down. What was sound of the planks and blocks lies there."
-            : $"The people here pulled down {took} of your pieces that stood in their way. The planks and blocks lie there."); }
+            : $"The people here pulled down {took} of your pieces that stood in their way. The planks and blocks lie there.")
+            + (broke > 0 ? $" {broke} of what stood inside came apart with it; stand on the heap and open J to take it up." : "")); }
     }
 
     void KeepBuilt() { if (_keeps) { DirAccess.MakeDirRecursiveAbsolute("user://lands"); _built.Save(); } }
