@@ -143,6 +143,30 @@ public class SharedFights
         a.Stand(new(put!.Value.X + 2, put.Value.Y), 0, 0, Gait.Walk); Until(host, both, () => false, 0.5); if (Mate(host, b, a) is { } m) Assert.True(Map.Distance(new(m.X, m.Y), put.Value) < 0.1);
     }
 
+    /// <summary>Leaving the game does not get anybody out of the stocks, nor does a server started afresh: what was left is still left.</summary>
+    [Fact]
+    public void WhoeverLeavesTheStocksComesBackToThem()
+    {
+        string dir = Directory.CreateTempSubdirectory().FullName, file = Path.Combine(dir, "land"), secret = Visit.NewSecret(); HostOptions Same() => new() { Port = 0, Years = 1, File = file };
+        try
+        {
+            object Guest(Host h) => ((System.Collections.IEnumerable)h.GetType().GetField("_guests", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(h)!.GetType().GetProperty("Values")!.GetValue(Of<object>(h, "_guests"))!).Cast<object>().Single(); FieldInfo until(object brawl) => brawl.GetType().GetField("HeldUntil")!;
+            object Brawl(Host h) { var g = Guest(h); return g.GetType().GetField("Brawl") is { } f ? f.GetValue(g)! : g.GetType().GetProperty("Brawl")!.GetValue(g)!; } double Left(Host h) => (double)until(Brawl(h)).GetValue(Brawl(h))! - Of<double>(h, "_time");
+            (Visit, List<Blow>, List<string>) Join(Host h) { var v = new Visit("127.0.0.1", h.Port, secret); var felt = new List<Blow>(); var told = new List<string>(); v.Felt += felt.Add; v.Told += told.Add; Assert.True(Until(h, new[] { v }, () => v.Now != null && felt.Count > 0, 40)); return (v, felt, told); }
+            Point at;
+            using (var host = new Host(Same()))
+            {
+                var (a, felt, _) = Join(host); Assert.Equal(Blow.Freed, felt[0]); until(Brawl(host)).SetValue(Brawl(host), Of<double>(host, "_time") + 30); Until(host, new[] { a }, () => false, 1); a.Dispose(); Until(host, Array.Empty<Visit>(), () => false, 2);
+                var (b, felt2, told) = Join(host); Assert.Equal(Blow.Held, felt2[0]); Assert.True(Until(host, new[] { b }, () => told.Any(t => t.Contains("back in the stocks")), 5)); Assert.InRange(Left(host), 20, 29.5); at = b.At; b.Stand(new(at.X + 2, at.Y), 0, 0, Gait.Walk); Until(host, new[] { b }, () => false, 0.5); var g = Guest(host); Assert.True(Map.Distance((Point)g.GetType().GetField("At")!.GetValue(g)!, at) < 0.1); b.Dispose(); Until(host, Array.Empty<Visit>(), () => false, 1); var stop = new CancellationTokenSource(); stop.Cancel(); host.Run(stop.Token);
+            }
+            using (var host = new Host(Same()))
+            {
+                var (c, felt, told) = Join(host); using var _ = c; Assert.Equal(Blow.Held, felt[0]); Assert.InRange(Left(host), 10, 29); until(Brawl(host)).SetValue(Brawl(host), Of<double>(host, "_time") + 0.5); Assert.True(Until(host, new[] { c }, () => felt.Contains(Blow.Freed) && told.Any(t => t.Contains("let you out")), 5));
+            }
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     /// <summary>A camp sees whoever comes near, as it does somebody who plays alone: some make off, and those who stay fight once they are cornered.</summary>
     [Fact]
     public void ACampOfTrollsRunsFromAPlayerOrStandsAgainstThem()

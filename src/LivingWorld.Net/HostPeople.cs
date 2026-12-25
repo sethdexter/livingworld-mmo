@@ -12,27 +12,33 @@ public sealed partial class Host
 {
     /// <summary>What everybody new comes with. Counted as brought into the land, like what any newcomer brings.</summary>
     public const long NewcomersCoins = 500;
-    /// <summary>A player who has been here before: which of the land's settlers they are, and where they stood.</summary>
-    sealed record Known(int Who, double X, double Y);
+    /// <summary>A player who has been here before: which of the land's settlers they are, where they stood, and the real seconds they still had to stand in the stocks.</summary>
+    sealed record Known(int Who, double X, double Y, double Stocks = 0);
     static string Hidden(string secret) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
 
     Guest Enter(NetPeer peer, int id)
     {
-        string secret = _knocked[peer].Who!; Settler who; Point at;
+        string secret = _knocked[peer].Who!; Settler who; Point at; double stocks = 0;
         lock (_gate)
         {
             // A land put back from an older copy may not know somebody any more. They begin again.
-            if (_known.TryGetValue(secret, out var k) && k.Who < Realm.Settlers.Count) { who = Realm.Settlers[k.Who]; at = new Point(k.X, k.Y); }
+            if (_known.TryGetValue(secret, out var k) && k.Who < Realm.Settlers.Count) { who = Realm.Settlers[k.Who]; at = new Point(k.X, k.Y); stocks = k.Stocks; }
             else { who = Realm.Settle(NewcomersCoins); at = Arrival(); }
             who.Lodges = false; who.ComeRound();       // if they left while they lay there
         }
-        int self = Realm.Settlers.ToList().IndexOf(who); var guest = new Guest { Peer = peer, Line = _knocked[peer].Line!, Id = id, Who = self, At = at, Secret = secret, Deals = new Dealings(_frames, who) { Yards = _yards, Who = self }, Brawl = new Brawl { Fray = new Fray(who) } };
+        int self = Realm.Settlers.ToList().IndexOf(who); var guest = new Guest { Peer = peer, Line = _knocked[peer].Line!, Id = id, Who = self, At = at, Secret = secret, Deals = new Dealings(_frames, who) { Yards = _yards, Who = self }, Brawl = new Brawl { Fray = new Fray(who), HeldUntil = stocks > 0 ? _time + stocks : 0 } };
         guest.Deals.ShutIn = () => ShutIn(guest); guest.Deals.ClimbOut = () => ClimbOut(guest); return guest;
+    }
+
+    /// <summary>What is left of a day in the stocks is waited out in the land, not away from it. A game whose line broke hears as well that they are free, if the last it knew was otherwise.</summary>
+    void Stocks(Guest g)
+    {
+        bool held = g.Brawl.HeldUntil > _time; Tell(g, held ? Blow.Held : Blow.Freed); if (held) g.Deals.Say($"The guards put you back in the stocks. {Math.Ceiling(g.Brawl.HeldUntil - _time):0} seconds are left.");
     }
 
     /// <summary>Whoever is away is taken to have found bed and board: nobody starves or freezes because they went to work.</summary>
     void Leaves(Guest g) { lock (_gate) { Quits(g); g.Deals.Forsake(); g.Deals.Me.Lodges = true; Note(g); } }
-    void Note(Guest g) => _known[g.Secret] = new(Realm.Settlers.ToList().IndexOf(g.Deals.Me), g.At.X, g.At.Y);
+    void Note(Guest g) => _known[g.Secret] = new(Realm.Settlers.ToList().IndexOf(g.Deals.Me), g.At.X, g.At.Y, Math.Max(0, g.Brawl.HeldUntil - _time));
 
     string Book() { lock (_gate) foreach (var g in _guests.Values) Note(g); return JsonSerializer.Serialize(_known); }
     void Remember()

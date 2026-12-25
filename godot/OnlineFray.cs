@@ -34,8 +34,8 @@ public partial class OnlineMain
             case Blow.Struck: _hud.Wince(0.6f); if (!Swinging) _reelAt = _time; break;
             case Blow.Caught: _hud.Wince(0.2f); break;
             case Blow.Down: _downAt = _time; _swungAt = _reelAt = -9; _me.Goal = null; break;
-            case Blow.Held: _held = true; _me.Goal = null; break;
-            case Blow.Freed: _held = false; break;
+            case Blow.Held: _held = true; if (_me != null) _me.Goal = null; break;
+            case Blow.Freed: _held = false; if (_downAt >= 0) { _downAt = -1; _me.Rest(); } break;      // also said on coming back after the line broke, when they lay there
         }
     }
 
