@@ -62,7 +62,12 @@ public sealed class Wrong
     public required IReadOnlyList<int> Witnesses { get; init; } internal readonly HashSet<int> Knew = new();
     /// <summary>The places whose guards have been told, and those that were given a name. News goes with whoever travels.</summary>
     public readonly HashSet<int> Told = new(), Named = new(); public bool Settled { get; internal set; }
-    public long Fine => Justice.Fine[(int)Kind] + 2 * Value;
+    /// <summary>
+    /// The player it was done to has called it settled between the two of them (<see cref="Realm.Forgive"/>). Nothing is owed for the harm any
+    /// more. It is only still remembered where people of the land saw it themselves: that is their village's matter, and its own fine stands.
+    /// </summary>
+    public bool Forgiven { get; internal set; }
+    public long Fine => Justice.Fine[(int)Kind] + (Forgiven ? 0 : 2 * Value);
 }
 
 /// <summary>
@@ -270,7 +275,23 @@ public sealed partial class Realm
     }
 
     /// <summary>What has been done to somebody played by others who are played, and is not settled or forgotten.</summary>
-    public IEnumerable<Wrong> WrongsDoneTo(Settler harmed) => _wrongs.Where(c => c.Harmed == harmed && !c.Settled);
+    public IEnumerable<Wrong> WrongsDoneTo(Settler harmed) => _wrongs.Where(c => c.Harmed == harmed && !c.Settled && !c.Forgiven);
+    /// <summary>What one who is played has taken from another or broken of theirs, as far as it is not settled: what would make the harm good.</summary>
+    public long HarmDoneTo(Settler harmed, Settler by) => WrongsDoneTo(harmed).Where(c => c.By == by).Sum(c => c.Value);
+    /// <summary>
+    /// The one it was done to stands by the one who did it and calls it settled between them, for whatever has passed from hand to hand
+    /// (<see cref="GiveCoins"/>, <see cref="Give"/>): that is theirs to agree. What the land knew of only through them is over: no village
+    /// looks for the other any more or keeps away from them for it. What people of the land saw with their own eyes stays their village's
+    /// matter: its fine for the peace broken stands, but nothing is owed for the harm, and nothing comes back to the harmed from an arrest.
+    /// </summary>
+    /// <returns>How many wrongs are over, how many stay a village's matter, and words for the one who forgave.</returns>
+    public (int Over, int Stays, string Say) Forgive(Settler harmed, Settler by)
+    {
+        if (!Beside(harmed, by)) return (0, 0, "Stand by them to say it."); int over = 0, stays = 0;
+        foreach (var c in _wrongs) { if (c.Harmed != harmed || c.By != by || c.Settled || c.Forgiven) continue; c.Forgiven = true; if (c.Witnesses.Count == 0) { c.Settled = true; over++; } else stays++; }
+        if (over + stays == 0) return (0, 0, "You have nothing against them that is not settled or forgotten."); _wrongs.RemoveAll(c => c.Settled); harmed.Touch(); by.Touch();
+        return (over, stays, stays == 0 ? "It is settled between you. Nobody looks for them on your word any more." : $"It is settled between you.{(over > 0 ? " What only you could tell of is over." : "")} {(stays == 1 ? "One thing was" : $"{stays} things were")} seen by people of the land: that stays between them and the village, though nothing is owed for your loss.");
+    }
     /// <summary>
     /// Somebody played tells the village they stand in what was done to them. What they saw themselves the place is told of as by any witness:
     /// the clothes if the face was hidden, the face too if it was not, and then guards know the one who did it whatever they wear. What they
@@ -298,7 +319,7 @@ public sealed partial class Realm
     public (long Paid, int Days) Arrest(Settler who, int place)
     {
         var mine = _wrongs.Where(c => c.By == who && !c.Settled && (c.Named.Contains(place) || c.Told.Contains(place) && c.Look == who.Look)).ToList(); long owed = mine.Sum(c => c.Fine), paid = Math.Min(owed, who.Coins), left = paid; if (owed == 0) return (0, 0); who.Pay(-paid);
-        foreach (var c in mine) { c.Settled = true; if (c.Harmed == null && Families[c.Family].Gone) continue; long back = Math.Min(left, c.Value); if (c.Harmed is { } h) h.Pay(back); else Families[c.Family].Coins += back; left -= back; }
+        foreach (var c in mine) { c.Settled = true; if (c.Harmed == null && Families[c.Family].Gone) continue; long back = c.Forgiven ? 0 : Math.Min(left, c.Value); if (c.Harmed is { } h) h.Pay(back); else Families[c.Family].Coins += back; left -= back; }
         Places[place].Treasury += left; _wrongs.RemoveAll(c => c.Settled); who.Touch(); return (paid, (int)Math.Min(Justice.MostDays, (owed - paid + Justice.DayWorksOff - 1) / Justice.DayWorksOff));
     }
     /// <summary>Whether a family will have nothing to do with a settler.</summary>
