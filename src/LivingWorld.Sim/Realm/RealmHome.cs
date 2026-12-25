@@ -156,7 +156,7 @@ public sealed partial class Realm
     /// <summary>The logs within reach of the bed at night: in the pack, and in their chests a few steps off.</summary>
     public int LogsInReach(Berth b) => b.Keeper.Has(Ware.Log) + _chests.Where(c => c.Keeper == b.Keeper && Map.Distance(c.At, b.At) < LogsWithin).Sum(c => c.Has(Ware.Log));
     /// <summary>The bed of their own they sleep in tonight: the nearest to where they were last seen, if that is near enough.</summary>
-    public Berth? SleepsAt(Settler who) => who.Stood is { } at ? _berths.Where(b => b.Keeper == who && !b.Let && Map.Distance(b.At, at) < HomeWithin).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault() : null;
+    public Berth? SleepsAt(Settler who) => who.Stood is { } at ? _berths.Where(b => b.Keeper == who && !b.Let && b.FullOn != Day && LentTonight(b) == null && Map.Distance(b.At, at) < HomeWithin).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault() : null;
 
     /// <summary>A night in a bed of their own. Nobody is paid. In winter it is as warm as the walls and the fire make it.</summary>
     void SleepsAtHome(Settler who, Berth bed)
@@ -164,11 +164,9 @@ public sealed partial class Realm
         who.SleptHomeOn = Day; void Mend() { if (who.DaysHungry == 0) who.Restore(Math.Min(100, who.Health + BedMends)); }
         if (Season != 3) { who.Slept = Night.Home; who.NightWord = "You slept in your own bed."; Mend(); return; }
         int need = LogsANight(bed); double walled = Walled(who, bed.At);
-        if (LogsInReach(bed) >= need)
+        if (Burns(who, bed, need))
         {
-            int left = need - Math.Min(need, who.Has(Ware.Log)); who.Spend(Ware.Log, need - left);
-            foreach (var c in _chests) { if (left == 0) break; if (c.Keeper != who || Map.Distance(c.At, bed.At) >= LogsWithin) continue; int n = Math.Min(left, c.Has(Ware.Log)); c.Books.Stock[(int)Ware.Log] -= n; left -= n; }
-            var hearth = HearthBy(bed); if (hearth != null) hearth.LitOn = Day; who.Slept = Night.Home; Mend();
+            var hearth = HearthBy(bed); who.Slept = Night.Home; Mend();
             who.NightWord = $"You slept in your own bed. {(need == 1 ? "One log" : $"{need} logs")} {(hearth != null ? "on the hearth" : "on the fire")} kept the frost out."; return;
         }
         int bites = (int)Math.Round(ColdBites * (1 - WallsKeepOff * walled)); who.Slept = Night.Cold; who.Weaken(bites, ColdLeaves);

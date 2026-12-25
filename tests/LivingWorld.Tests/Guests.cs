@@ -77,6 +77,27 @@ public class Guests
     }
 
     [Fact]
+    public void ALentBedCostsAFriendNothingAndTheKeeperSleepsInAnother()
+    {
+        var (r, who, _, patch, h) = Inn(3); who.Spend(Ware.Log, who.Has(Ware.Log)); foreach (int k in new[] { 0, 2 }) Assert.True(r.LetBed(who, patch[k], false)); var bed = r.BedOf(who, patch[0])!; var friend = r.Settle(100); var other = r.Settle(100);
+        foreach (var x in new[] { who, friend, other }) x.Take(Ware.Bread, 8); r.Drink(who, patch[4]); r.StepDay(); who.Take(Ware.Plank, Realm.PlanksForAChest); r.Drink(who, patch[4]); var chest = r.MakeChest(who, patch[4])!; int need = r.LogsANight(bed);
+        void Night(Point at) { r.Drink(who, patch[0]); r.Drink(friend, at); r.StepDay(); }
+        // Not lent, or let to travellers, there is none to borrow; its keeper cannot borrow it either.
+        Assert.Null(r.LentBedAt(friend, patch[0])); Assert.False(r.TakeLentBed(friend, patch[0])); Assert.True(r.Lend(who, patch[0], true)); Assert.False(r.Lend(friend, patch[0], true)); Assert.Null(r.LentBedAt(who, patch[0])); Assert.Same(bed, r.LentBedAt(friend, patch[0]));
+        // Taken, nobody else has it, and its keeper lies in the other one. No logs: the cold gets in.
+        Assert.True(r.TakeLentBed(friend, patch[0])); Assert.False(r.TakeLentBed(other, patch[0])); Assert.False(r.TakeLentBed(friend, patch[0])); Assert.Same(friend, r.LentTonight(bed)); Assert.NotSame(bed, r.SleepsAt(who));
+        Night(patch[0]); Assert.Equal(LivingWorld.Sim.Night.Cold, friend.Slept); Assert.Contains("no fire", friend.NightWord); Assert.Null(r.LentTonight(bed)); Assert.Same(bed, r.SleepsAt(who)); Assert.Equal(100, friend.Coins);
+        // Logs in the chest by it feed the fire, once for the friend; the keeper brings their own.
+        friend.Restore(50); who.Take(Ware.Log, need); r.PutIn(who, patch[4], Ware.Log, need); who.Take(Ware.Log, need); Assert.True(r.TakeLentBed(friend, patch[0])); int hurt = friend.Health; Night(patch[0]);
+        Assert.Equal(LivingWorld.Sim.Night.Home, friend.Slept); Assert.True(friend.Health > hurt); Assert.Equal(LivingWorld.Sim.Night.Home, who.Slept); Assert.True(chest.Has(Ware.Log) + who.Has(Ware.Log) < 2 * need);
+        // Far off when night comes, the friend does not sleep in it, and it is free again.
+        Assert.True(r.TakeLentBed(friend, patch[0])); Night(new(patch[0].X + 400, patch[0].Y)); Assert.DoesNotContain("friend", friend.Slept == LivingWorld.Sim.Night.Home ? friend.NightWord : ""); Assert.NotEqual(LivingWorld.Sim.Night.Home, friend.Slept); Assert.Null(r.LentTonight(bed));
+        // Saved and read again it is still lent. Lent no more, there is none to borrow. No coin has moved.
+        Assert.True(r.TakeLentBed(friend, patch[0])); var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })).Land.Realm; var bb = back.OwnBeds.First(b => b.Id == bed.Id); Assert.True(bb.Shared); Assert.NotNull(back.LentTonight(bb));
+        Assert.True(r.Lend(who, patch[0], false)); Assert.Null(r.LentBedAt(friend, patch[0])); Assert.Equal(100, friend.Coins); Assert.Equal(r.CoinsBrought, r.CountCoins()); Assert.NotNull(h);
+    }
+
+    [Fact]
     public void SomebodyWhoWalksInPaysForTheNightAndSleepsThere()
     {
         var (r, who, place, patch, h) = Inn(); var guest = r.Settle(50_000); var other = r.Settle(50_000); guest.Take(Ware.Bread, 20);

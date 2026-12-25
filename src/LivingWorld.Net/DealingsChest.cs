@@ -8,7 +8,9 @@ sealed partial class Dealings
     Chest? AtHand() => _realm.ChestAt(At) is { } c && !Yards.Between(At, c.At, 0, true) ? c : null;
 
     /// <summary>Whether a chest that is not theirs is shared with them: its keeper lets them build there, and has said so of the chest.</summary>
-    bool Shares(Chest c) => c.Shared && c.Keeper != Me && Yards.Find(_realm.Settlers.ToList().IndexOf(c.Keeper))?.Helpers.Contains(Who) == true;
+    bool Shares(Chest c) => c.Shared && LetIn(c.Keeper);
+    /// <summary>Whether somebody else has let them build on what is theirs.</summary>
+    bool LetIn(Settler by) => by != Me && Yards.Find(_realm.Settlers.ToList().IndexOf(by))?.Helpers.Contains(Who) == true;
     /// <summary>The chest they stand at and may use: their own, or a friend's.</summary>
     Chest? InUse(Point at) => _realm.ChestOf(Me, at) ?? (AtHand() is { } c && Shares(c) ? c : null);
 

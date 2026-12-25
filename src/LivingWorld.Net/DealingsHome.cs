@@ -13,6 +13,17 @@ sealed partial class Dealings
         new($"A night here, at {_realm.Places[o.Hostel.Place].Name}, is {Coin(o.Price)} coins, paid now and for tonight only.{(o.Why is { Length: > 0 } why ? "\n" + Faint(why) : "")}", new Knob("guestbed:" + o.Price, "Take it for tonight", o.Free)),
         new(Faint($"It mends you like any bed, if night finds you within {Realm.HomeWithin:0} m of it or you have left the game."))
     });
+    /// <summary>The bed a friend lends them that they stand at, with no wall in between.</summary>
+    Berth? Lent() => _realm.LentBedAt(Me, At) is { } b && LetIn(b.Keeper) && !Yards.Between(At, b.At, 0, true) ? b : null;
+    Sheet? BunkPage()
+    {
+        if (Lent() is not { } b) return null; string? why = _realm.WhyNotLent(Me, b); int need = _realm.LogsANight(b);
+        return new("A friend's bed", $"{Me.Coins:N0} coins on you.", new Line[]
+        {
+            new($"They lend it to you, for nothing. {Stands(_realm.Walled(b.Keeper, b.At), _realm.RoofOver(b.Keeper, b.At))} A winter night takes [color=#e3a857]{(need == 1 ? "one log" : $"{need} logs")}[/color], from your pack or a chest of theirs by the bed.{(why is { Length: > 0 } ? "\n" + Faint(why) : "")}", new Knob("bunk", "Take it for tonight", why == null)),
+            new(Faint($"It mends you like any bed, if night finds you within {Realm.HomeWithin:0} m of it or you have left the game. They sleep in another."))
+        });
+    }
     /// <summary>The bed or hearth of theirs they stand at, by itself.</summary>
     Sheet? HomePage()
     {
@@ -28,6 +39,7 @@ sealed partial class Dealings
             var roof = _realm.RoofOver(Me, bed.At); string room = Stands(walled, roof) + (roof < 0.99 ? " A whole roof would spare logs." : "");
             if (bed.Let) rows.Add(new($"A bed of yours, let to travellers. {room} A winter night takes [color=#e3a857]{(need == 1 ? "one log" : $"{need} logs")}[/color] {(fire ? "on the hearth" : "on an open fire")}.", new Knob("bedbreak", "Take it apart", true)));
             else rows.Add(new($"Your bed. Sleeping here costs you nothing, and mends you like any bed. {room} A winter night takes [color=#e3a857]{(need == 1 ? "one log" : $"{need} logs")}[/color] {(fire ? "on the hearth" : "on an open fire")}; you have {have} within reach.{(fire ? "" : " A hearth in the room would spare some.")}\n{Faint($"You sleep here when night finds you within {Realm.HomeWithin:0} m of it.{(Me.Bed >= 0 ? " The bed you pay for stands empty those nights." : "")}")}{(Me.SleptHomeOn >= _realm.Day - 1 && Me.NightWord != "" ? $"\n[color=#c9a227]{Me.NightWord}[/color]" : "")}", new Knob("bedbreak", "Take it apart", true)));
+            if (!bed.Let && (bed.Shared || Yards.Find(Who)?.Helpers.Count > 0)) rows.Add(new((bed.Shared ? "Those you let build with you may take this bed for a night, for nothing. When one of them does, you sleep in another." : "You could lend this bed to those you let build with you.") + (_realm.LentTonight(bed) != null ? "\n[color=#c9a227]A friend has it tonight.[/color]" : ""), new Knob($"bedshare:{(bed.Shared ? 0 : 1)}", bed.Shared ? "Lend it no more" : "Lend it", true)));
             GuestRows(rows, bed);
         }
         if (hearth != null) rows.Add(new($"Your hearth.{(hearth.LitOn >= _realm.Day - 1 ? " The ashes are still warm." : " It is cold.")} A fire in it keeps its heat in the room.", new Knob("hearthbreak", "Take it down", true)));
@@ -78,6 +90,8 @@ sealed partial class Dealings
         "bedmake" => Furnish(Own.Bed, at), "hearthmake" => Furnish(Own.Hearth, at),
         "bedbreak" => Unfurnish(Own.Bed, at, at) ?? "It is gone.", "hearthbreak" => Unfurnish(Own.Hearth, at, at) ?? "It is gone.",
         "bedlet" => N(1) > 0 ? _realm.LetBed(Me, at, true) ? "It is let. Travellers who ask in the village will hear of it." : _realm.WhyNotLet(Me, at) ?? "It cannot be let." : _realm.LetBed(Me, at, false) ? "You keep it for yourself again." : _realm.BedOf(Me, at) != null ? Owing : "It is gone.",
+        "bedshare" => !_realm.Lend(Me, at, N(1) > 0) ? "It is gone." : N(1) > 0 ? "Those you let build with you may sleep in it now." : "You lend it no more.",
+        "bunk" => Lent() == null ? "It is gone." : _realm.TakeLentBed(Me, at) ? "It is yours for tonight. Be near it when night comes." : _realm.WhyNotLent(Me, Lent()!) ?? "That has changed.",
         "patch" => Patch(at), "patchhire" => PatchFor(at, N(1), N(2)),
         "guestbed" => ToLet() is not { } o ? "It is gone." : _realm.TakeLetBed(Me, at, N(1)) ? "It is yours for tonight. Be near it when night comes." : o.Why is { Length: > 0 } why ? why : "The price has changed.",
         "bedprice" => _realm.HostelAt(Me, at) is { } h ? $"A night is {_realm.SetBedPrice(Me, at, h.Asks + N(1) * Math.Max(1, h.Asks / 10))} now." : "It is gone.",

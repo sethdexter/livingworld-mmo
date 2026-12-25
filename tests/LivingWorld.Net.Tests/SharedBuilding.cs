@@ -117,6 +117,20 @@ public class SharedBuilding
         a.TakeDown(a.Who, x + 3, z + 1, 0, "fireplace_stone"); a.TakeDown(a.Who, x + 1, z + 1, 0, "bed"); Assert.True(Until(host, both, () => !Seen(b, Own.Bed) && !Seen(b, Own.Hearth))); Assert.Equal(1, ann.Has(Ware.Cloth)); Assert.Equal(8, ann.Has(Stuff.Block)); Assert.True(Pieces(b, 2));
     }
 
+    /// <summary>A bed is lent to those let in to build and to nobody else. A friend sleeps in it for nothing, and its keeper elsewhere that night.</summary>
+    [Fact]
+    public void ABedIsLentToAFriendForTheNight()
+    {
+        var (host, a, b, both, ann, bob, x, z) = Site(); using var h = host; using var p = a; using var q = b; var r = host.Realm; bool Can(Visit v, string id) => v.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == id && k.Can)) == true; bool Says(Visit v, string what) => v.Page?.Lines.Any(l => l.Text.Contains(what)) == true;
+        foreach (int dx in new[] { 1, 3 }) a.PutUp(a.Who, "floor_plank", x + dx, z + 1, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 2))); ann.Take(Ware.Tool, 1); ann.Take(Ware.Cloth, 1); Place(host, a, new(x + 1, -(z + 1))); a.PutUp(a.Who, "bed", x + 1, z + 1, 0, 0); Assert.True(Until(host, both, () => r.OwnBeds.Count == 1)); var bed = r.OwnBeds[0]; long all = r.CountCoins(), his = bob.Coins;
+        // Lent, but not to somebody who has not been let in.
+        a.Do("use"); Assert.True(Until(host, both, () => a.Page?.Title == "Your bed")); Assert.False(Can(a, "bedshare:1")); r.Lend(ann, bed.At, true); Place(host, b, new(x + 1, -(z + 2.4))); Until(host, both, () => false, 0.6); Assert.DoesNotContain("friend's bed", b.Stands.Prompt); b.Do("bunk"); Until(host, both, () => false, 0.4); Assert.Null(bed.Guest); r.Lend(ann, bed.At, false);
+        var yards = (Yards)typeof(Host).GetField("_yards", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; yards.Of(a.Who).Helpers.Add(b.Who); Assert.True(Until(host, both, () => Can(a, "bedshare:1"))); Assert.DoesNotContain("friend's bed", b.Stands.Prompt); a.Do("bedshare:1");
+        Assert.True(Until(host, both, () => b.Stands.Prompt.Contains("friend's bed"))); b.Do("use"); Assert.True(Until(host, both, () => Can(b, "bunk"))); Assert.False(Can(b, "bedbreak")); b.Do("bunk"); Assert.True(Until(host, both, () => bed.Guest == bob && Says(b, "It is yours for tonight") && Says(a, "A friend has it tonight"))); Assert.False(Can(b, "bunk")); Assert.Null(r.SleepsAt(ann));
+        var told = new List<string>(); b.Told += told.Add; var pace = (HostOptions)typeof(Host).GetField("_o", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; pace.SecondsPerHour = 0.4; Assert.True(Until(host, both, () => told.Any(t => t.Contains("You slept in a friend's bed")), 30), string.Join(" / ", told)); pace.SecondsPerHour = 600;
+        Assert.True(ann.Slept is not (Night.Home or Night.Cold)); Assert.Null(bed.Guest); Assert.Equal(bed, r.SleepsAt(ann)); Assert.Equal(his, bob.Coins); a.Do("use"); Assert.True(Until(host, both, () => Can(b, "bunk") || Can(a, "bedshare:0")));
+    }
+
     /// <summary>The keeper's side of a bed let to travellers: its price, the box, and somebody hired. Another player finds none of these buttons there, but may pay for a night and sleep in it.</summary>
     [Fact]
     public void ABedIsLetFromItsPageByItsKeeperOnly()
