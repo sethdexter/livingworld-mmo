@@ -15,6 +15,8 @@ public sealed class Hearth
 
 public sealed partial class Settler
 {
+    /// <summary>How many beds, hearths and bars of theirs last came down with what they stood in, and the day they did, or -1.</summary>
+    public int BrokeWithHome { get; internal set; } public int BrokeOn { get; internal set; } = -1;
     /// <summary>The day they last slept in a bed of their own, or -1, and what that night was like, in words for them.</summary>
     public int SleptHomeOn { get; internal set; } = -1; public string NightWord { get; internal set; } = "";
 }
@@ -71,6 +73,29 @@ public sealed partial class Realm
     }
     /// <summary>Takes their hearth down. The blocks come back as far as they can be carried; the mantel is firewood.</summary>
     public bool BreakUpHearth(Settler who, Point at) { if (HearthOf(who, at) is not { } h) return false; _hearths.Remove(h); who.Take(Stuff.Block, BlocksForAHearth); who.Touch(); return true; }
+
+    /// <summary>
+    /// What stood on squares that have come down, pulled down by people or fallen in, once the building is off them (<see cref="ClearedAway"/>).
+    /// A hearth and a bar were built into the house and a bed does not outlast a roof coming down on it: they come apart, and what breaking
+    /// them up gives lies there, still the keeper's. Whoever had paid for the bed has the coins back. A chest is a box: it stands where it
+    /// stood, in the open, with all that is in it.
+    /// </summary>
+    void WentWith(Stead st)
+    {
+        var on = new HashSet<Point>(st.Down.Select(Stead.Square)); var who = st.Keeper; bool down(Point at) => on.Contains(Stead.Square(at));
+        int had = _berths.Count + _hearths.Count + _bars.Count;
+        foreach (var b in _berths.Where(b => b.Keeper == who && down(b.At)).ToList()) { if (!GivesBack(b)) b.Guest = null; b.Let = false; _berths.Remove(b); Lies(who, b.At, 0, (Ware.Plank, PlanksForABed - 1), (Ware.Cloth, ClothForABed)); }
+        foreach (var h in _hearths.Where(h => h.Keeper == who && down(h.At)).ToList()) { _hearths.Remove(h); Lies(who, h.At, BlocksForAHearth); }
+        foreach (var b in _bars.Where(b => b.Keeper == who && down(b.At)).ToList()) { b.Serves = false; _bars.Remove(b); Lies(who, b.At, 0, (Ware.Plank, PlanksForABar - 2), (Ware.Pot, PotsForABar)); }
+        int gone = had - (_berths.Count + _hearths.Count + _bars.Count); if (gone > 0) { who.BrokeWithHome = (who.BrokeOn == Day ? who.BrokeWithHome : 0) + gone; who.BrokeOn = Day; }
+    }
+    /// <summary>Things of theirs lie on the ground there, with what of theirs came to lie on that square today.</summary>
+    void Lies(Settler of, Point at, int blocks, params (Ware W, int N)[] goods)
+    {
+        var sq = Stead.Square(at); var s = _spills.Find(x => x.Of == of && x.Day == Day && !x.Free && Stead.Square(x.At) == sq);
+        if (s == null) _spills.Add(s = new Spill { Of = of, At = at, Day = Day, Free = false });
+        s.Blocks += blocks; foreach (var (w, n) in goods) s.Goods[(int)w] += n;
+    }
 
     /// <summary>
     /// The room a spot on somebody's building lies in, where the walls are known: every square of theirs one can walk to from it without stepping

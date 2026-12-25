@@ -845,6 +845,11 @@ public partial class RealmMain
             Check(found != null, "there is open ground by the village for a hut"); if (found == null) return; var spot = found.Value; var at = Main.V(spot); To(new Point(spot.X - 1, spot.Y - 6)); await Frames(5); var me = _self!;
             var (up, _) = Hut(at.X, at.Z); TellBuilt(); await Frames(5); var st = _realm.SteadOf(me); var home = new Point(spot.X + 1, spot.Y + 1); void Stand(Point p) { _me.Teleport(Main.V(p)); _realm.Drink(me, p); }
             int timber = st?.Timber ?? 0, pieces = _built.Lots.All.Sum(l => l.Pieces.Count); double first = _realm.DaysToFallIn(me) ?? 0; Check(up > 20 && timber > 50 && Math.Abs(first - 7.5 * World.DaysPerYear) < 1, $"a new hut of {pieces} pieces with {timber} planks in it has {first / World.DaysPerYear:0.#} years before it if nobody sets a plank"); if (st == null) return;
+            // What stands in it: a chest with coins, a bed, a hearth, and a bar where a market is held.
+            var cells = st.Cells.OrderBy(p => Map.Distance(p, home)).Take(4).ToArray(); void Morning() { do Hour(); while (_frame.Hour != 8); Stand(home); }
+            Morning(); me.Take(Ware.Tool, 1); me.Take(Ware.Plank, Realm.PlanksForAChest + Realm.PlanksForABed); me.Take(Ware.Cloth, Realm.ClothForABed); Stand(cells[0]); var chest = _realm.MakeChest(me, cells[0]); long put = _realm.MoveCoins(me, cells[0], 200); Stand(cells[1]); bool bed = _realm.MakeBed(me, cells[1]) != null;
+            Morning(); me.Take(Ware.Plank, Realm.PlanksForAHearth + Realm.PlanksForABar); me.Take(Stuff.Block, Realm.BlocksForAHearth); me.Take(Ware.Pot, Realm.PotsForABar); Stand(cells[2]); bool hearth = _realm.MakeHearth(me, cells[2]) != null; Stand(cells[3]); string? noBar = _realm.WhyNoBar(me, cells[3]); bool bar = _realm.MakeBar(me, cells[3]) != null;
+            Check(chest != null && put == 200 && bed && hearth && bar, $"in it stand a chest with {put} coins, a bed, a hearth and a bar{(bar ? "" : $" (no bar: {noBar})")}"); Stand(home); await Frames(5); await Snap("01w-what-stands-inside");
             // Seven years away.
             me.Lodges = true; _frames.Skip(24 * World.DaysPerYear * 7); me.Lodges = false; Stand(home); do Hour(); while (_frame.Hour != 11); Stand(home); await Frames(5);
             double left = _realm.DaysToFallIn(me) ?? -1, leaks = _realm.Leaks(me); Check(left is > 0 and < 70 && leaks > 0.75 && _built.Lots.All.Sum(l => l.Pieces.Count) == pieces, $"seven years on it still stands: {st.Worn:0.#} planks spoiled, the roof lets in {leaks:P0} of the weather, {left:0} days are left");
@@ -854,6 +859,12 @@ public partial class RealmMain
             int standing = _built.Lots.All.Sum(l => l.Pieces.Count); Check(me.HomeFellOn >= 0 && standing == 0 && _realm.PulledDown(me).Count == 0 && (_realm.SteadOf(me)?.Cells.Count ?? 0) == 0, $"on day {me.HomeFellOn} it fell in: {pieces - standing} pieces are off the ground, and nothing of it is left to the land");
             Check(_realm.Events.Any(e => e.Text.Contains("has fallen in")), _realm.Events.LastOrDefault(e => e.Text.Contains("has fallen in"))?.Text ?? "the land was not told");
             Open("mine"); await Snap("01v-fallen-in"); ClosePage();
+            // What stood in it: bed, hearth and bar are down and lie there; the chest stands in the open.
+            var lies = cells.Skip(1).Select(p => _realm.SpillAt(p, 1)).ToArray(); bool chestStands = chest != null && _realm.ChestOf(me, cells[0]) == chest;
+            Check(_realm.BedOf(me, cells[1]) == null && _realm.HearthOf(me, cells[2]) == null && _realm.BarOf(me, cells[3]) == null && me.BrokeWithHome == 3 && me.BrokeOn >= me.HomeFellOn, $"{me.BrokeWithHome} things came down with it on day {me.BrokeOn}; {lies.Count(x => x != null)} heaps of what they were made of lie there{(lies[0] is { } l ? $" (where the bed stood: {l.Has(Ware.Plank)} planks, {l.Has(Ware.Cloth)} cloth)" : " (somebody has found them already)")}");
+            Check(chestStands && _realm.Hard(chest!) < 0.01, chestStands ? $"the chest stands in the open with {chest!.Coins} of the 200 coins in it, {_realm.Hard(chest):P0} safe from a night visit" : "the chest is gone");
+            Stand(cells[1]); await Frames(10); Open("mine"); await Snap("01x-what-is-left"); int had = me.Has(Ware.Plank); FolkDo("folk:takeup"); ClosePage();
+            Check(me.Has(Ware.Plank) - had == Realm.PlanksForABed - 1 && me.Has(Ware.Cloth) == Realm.ClothForABed, $"standing where the bed stood they take up {me.Has(Ware.Plank) - had} planks and {me.Has(Ware.Cloth)} cloth");
         }
         // A hood and other clothes: things one has to have, and what hiding one's face costs.
         async Task PlayGuise()

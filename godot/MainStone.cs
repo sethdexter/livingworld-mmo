@@ -21,7 +21,9 @@ public partial class RealmMain
     /// <summary>How the timber of what they built is weathering, and a button to see to it where they stand on it. At the head of the page once something wants doing, with the rest about the ground otherwise.</summary>
     void WearRows(List<TownRow> rows, Settler me, bool first)
     {
-        if (first && me.HomeFellOn >= 0 && _realm.Day - me.HomeFellOn < 30) rows.Add(new($"[color=#c9a227]What you built has fallen in{(_realm.Day == me.HomeFellOn ? " today" : $", {_realm.Day - me.HomeFellOn} {(_realm.Day - me.HomeFellOn == 1 ? "day" : "days")} ago")}. Nobody had set a plank in it for years. What was still sound of it lies where it stood, and whatever stood inside stands in the open.[/color]"));
+        if (first && me.HomeFellOn >= 0 && _realm.Day - me.HomeFellOn < 30) rows.Add(new($"[color=#c9a227]What you built has fallen in{(_realm.Day == me.HomeFellOn ? " today" : $", {_realm.Day - me.HomeFellOn} {(_realm.Day - me.HomeFellOn == 1 ? "day" : "days")} ago")}. Nobody had set a plank in it for years. What was still sound of it lies where it stood.[/color]"));
+        if (first && me.BrokeOn >= 0 && _realm.Day - me.BrokeOn < 30) rows.Add(new($"[color=#c9a227]{(me.BrokeWithHome == 1 ? "A bed, hearth or bar of yours" : $"{me.BrokeWithHome} of your beds, hearths and bars")} came down with what {(me.BrokeWithHome == 1 ? "it" : "they")} stood in{(_realm.Day == me.BrokeOn ? " today" : $", {_realm.Day - me.BrokeOn} {(_realm.Day - me.BrokeOn == 1 ? "day" : "days")} ago")}. What breaking {(me.BrokeWithHome == 1 ? "it" : "them")} up gives lies there, yours to pick up until somebody else finds it. A chest stays where it stood, in the open.[/color]"));
+        if (first && _realm.SpillAt(MyPoint, 3) is { } lies && (lies.Of == me || lies.Free)) rows.Add(new($"On the ground here lies {(lies.Of == me ? "what is yours" : "what nobody has a claim to")}: {_realm.WhatLies(lies)}.", ("folk:takeup", "Take it up", true)));
         if (_realm.SteadOf(me) is not { Timber: > 0 } st) return; double leaks = _realm.Leaks(me); int worn = (int)System.Math.Floor(st.Worn); string? why = _realm.WhyNotPatch(me, MyPoint); if (first != worn >= 1) return;
         string roof = leaks > 0.66 ? "[color=#c9a227]The roof lets the weather in nearly as if there were none.[/color]" : leaks > 0.2 ? "[color=#c9a227]The roof has begun to let the weather in: a winter night under it takes more wood.[/color]" : leaks > 0 ? "The roof is no longer quite tight." : "The roof is tight.";
         double years = (_realm.DaysToFallIn(me) ?? 0) / World.DaysPerYear; string falls = worn < 1 ? "" : years < 1 ? " [color=#d08770]Left as it is, it falls in within the year.[/color]" : $" Left as it is, it falls in in about {years:0} {(years < 1.5 ? "year" : "years")}.";
@@ -45,6 +47,7 @@ public partial class RealmMain
     /// <summary>What a button for that does. Null if it is none of these.</summary>
     string? StoneDo(string what, System.Func<int, int> num, Point at) => what switch
     {
+        "takeup" => _realm.SpillAt(at, 3) is { } s && (s.Of == _self || s.Free) && _realm.PickUp(_self!, s) is { What.Length: > 0 } got ? $"You take up {got.What}." : "There is nothing here that you can carry.",
         "makegood" => _realm.MakeGood(_self!, num(2)) is > 0 and var paid ? $"You pay them {paid:N0}." : "You have nothing to pay them with.",
         "dress" => _realm.DressStone(_self!).Say,
         "patch" => _realm.PatchUp(_self!, at) is > 0 and var set ? $"You set {set} sound {(set == 1 ? "plank" : "planks")} where the old had gone soft." : _realm.WhyNotPatch(_self!, at) ?? "Nothing came of it.",

@@ -24,6 +24,10 @@ public class Ruin
         var r = new Realm(new RealmOptions { Seed = 1 }); r.RunDays(2); var place = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First();
         var gone = r.Settle(5000); var left = Nine(r, gone, place); var wallsLeft = left.SelectMany(p => Round(p).Where(q => !left.Contains(q)).Select(q => (p, q))).ToArray(); r.SetBuilt(gone, left, wallsLeft, null, left, 200);
         var stays = r.Settle(5000); var kept = Nine(r, stays, place); var wallsKept = kept.SelectMany(p => Round(p).Where(q => !kept.Contains(q)).Select(q => (p, q))).ToArray(); r.SetBuilt(stays, kept, wallsKept, null, kept, 200);
+        // In the one nobody will see to stand a bed, a hearth and a chest with coins and bread in it.
+        gone.Take(Ware.Tool, 1); gone.Take(Ware.Plank, Realm.PlanksForABed + Realm.PlanksForAHearth + Realm.PlanksForAChest); gone.Take(Ware.Cloth, Realm.ClothForABed); gone.Take(Stuff.Block, Realm.BlocksForAHearth); gone.Take(Ware.Bread, 6);
+        Assert.NotNull(r.MakeBed(gone, left[1])); Assert.NotNull(r.MakeHearth(gone, left[2])); var chest = r.MakeChest(gone, left[3]); Assert.NotNull(chest); Assert.Equal(300L, r.MoveCoins(gone, left[3], 300)); Assert.Equal(6, r.PutIn(gone, left[3], Ware.Bread, 6));
+        Assert.Equal(0, gone.Has(Ware.Plank)); Assert.True(r.Hard(chest!) > 0.3);
         // New, each has seven and a half years before it: three tenths of the timber at a twenty-fifth a year.
         Assert.Equal(7.5 * World.DaysPerYear, r.DaysToFallIn(gone)!.Value, 6); Assert.Null(r.DaysToFallIn(r.Settle(0))); int years = 0; gone.Lodges = true; stays.Lodges = true;       // both are away, as the server has it for whoever is not playing; one comes by once a year
         void Year() { for (int d = 0; d < World.DaysPerYear; d++) r.StepDay(); years++; if (stays.Has(Ware.Tool) < 1) stays.Take(Ware.Tool, 1); stays.Take(Ware.Plank, 12 - stays.Has(Ware.Plank)); while (r.PatchUp(stays, kept[4]) > 0) { } }
@@ -38,6 +42,12 @@ public class Ruin
         var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = gone })); Assert.True(back.Land.Realm.FellIn(back.You)); Assert.Equal(9, back.Land.Realm.PulledDown(back.You).Count);
         // Whoever shows the building takes the pieces off and leaves their planks and blocks lying, as for anything pulled down. Of a hundred planks the three tenths that were rotten are good for nothing; the blocks are whole.
         var lying = r.LeaveLying(gone, left[0], 100, 10); Assert.NotNull(lying); r.ClearedAway(gone); Assert.False(r.FellIn(gone)); Assert.Empty(r.PulledDown(gone)); Assert.InRange(lying!.Has(Ware.Plank), 69, 70); Assert.Null(r.WhyNotBuild(gone, left[4]));
+        // What was built into the house came down with it: the bed and the hearth are no more, and what breaking them up gives lies where each stood, still theirs.
+        Assert.Null(r.BedOf(gone, left[1])); Assert.Null(r.HearthOf(gone, left[2])); Assert.Equal(2, gone.BrokeWithHome); Assert.Equal(r.Day, gone.BrokeOn);
+        var bed = r.SpillAt(left[1], 1)!; Assert.Equal(Realm.PlanksForABed - 1, bed.Has(Ware.Plank)); Assert.Equal(Realm.ClothForABed, bed.Has(Ware.Cloth)); Assert.Same(gone, bed.Of); Assert.False(bed.Free);
+        gone.Lodges = false; int blocks = gone.Has(Stuff.Block); r.PickUp(gone, r.SpillAt(left[2], 1)!); Assert.Equal(Realm.BlocksForAHearth, gone.Has(Stuff.Block) - blocks); gone.Lodges = true;
+        // The chest is a box: it stands where it stood with all that is in it, in the open now, where nothing but a lock keeps anybody out.
+        Assert.Same(chest, r.ChestOf(gone, left[3])); Assert.Equal(300L, chest!.Coins); Assert.Equal(0, r.Hard(chest)); Assert.Equal(0, r.Within(chest));
         // Told that nothing stands there any more, the land forgets the place.
         r.SetBuilt(gone, Array.Empty<Point>(), Array.Empty<(Point, Point)>(), null, Array.Empty<Point>(), 0); r.StepDay(); Assert.Null(r.SteadOf(gone));
     }

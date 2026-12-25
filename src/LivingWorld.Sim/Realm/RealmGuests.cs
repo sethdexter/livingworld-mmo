@@ -124,7 +124,7 @@ public sealed partial class Realm
     /// (<see cref="Walled"/>). A bed with nothing round or over it is no lodging; they can lie under the sky for nothing. Where the builder
     /// has not said what is roofed, a bed counts whole, as it did.
     /// </summary>
-    public double Shelters(Berth b) => SteadOf(b.Keeper) is { Said: true, RoofSaid: true } ? Walled(b.Keeper, b.At) : 1;
+    public double Shelters(Berth b) => SteadOf(b.Keeper) is not { } st ? 0 : st is { Said: true, RoofSaid: true } ? Walled(b.Keeper, b.At) : 1;
     /// <summary>
     /// The let bed of somebody else they stand at, and whether it can be had tonight: a bed must be free of travellers and of others who paid,
     /// somebody must be there to open the door, and in winter there must be logs for its fire. Null where there is none within reach.

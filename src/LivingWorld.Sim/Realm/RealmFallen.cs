@@ -52,6 +52,12 @@ public sealed partial class Realm
     {
         if (!_settlers.Contains(of) || planks <= 0 && blocks <= 0) return null; var s = new Spill { Of = of, At = at, Day = Day, Free = false, Blocks = Math.Max(0, blocks) }; s.Goods[(int)Ware.Plank] = Math.Max(0, planks); _spills.Add(s); return s;
     }
+    /// <summary>What lies there, in words.</summary>
+    public string WhatLies(Spill s)
+    {
+        var all = new List<string>(); if (s.Coins > 0) all.Add($"{s.Coins:N0} coins"); foreach (var a in s.Arms) all.Add(Combat.Of(a.Arm).Name); if (s.Clothes > 0) all.Add("clothes");
+        for (int w = 0; w < Callings.Wares; w++) if (s.Goods[w] > 0) all.Add($"{s.Goods[w]} {Named((Ware)w)}"); if (s.Blocks > 0) all.Add(Labour.Count(Stuff.Block, s.Blocks)); return string.Join(", ", all);
+    }
     public Spill? SpillAt(Point at, double within) => _spills.Where(s => Map.Distance(s.At, at) < within).OrderBy(s => Map.Distance(s.At, at)).FirstOrDefault();
 
     /// <summary>Takes what they can carry and have a use for. The rest stays where it is.</summary>
