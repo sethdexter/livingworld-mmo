@@ -40,7 +40,7 @@ public partial class RealmMain
             _buildPanel.Fill(_built.Parts); _toldBuilt = -1;
         }
         // The land is told what ground is taken once there is somebody to have taken it, and again whenever it changes.
-        if (_self != null && _skip == null) PulledDown();
+        if (_self != null && _skip == null) { PulledDown(); LyingFound(); }
         if (_self != null && _skip == null) BrokenDoors();
         if (_self != null && _toldBuilt != _built.Lots.Version && _skip == null) TellBuilt();
         if (_building && !_afoot) SetBuilding(false);
@@ -309,6 +309,10 @@ public partial class RealmMain
             : $"The people here pulled down {took} of your pieces that stood in their way. The planks and blocks lie there.")
             + (broke > 0 ? $" {broke} of what stood inside came apart with it; stand on the heap and open J to take it up." : "")); }
     }
+
+    int _spillDay = -1;
+    /// <summary>When the day turns, what has lain about for days is found by whoever near by is worst off, as it is online.</summary>
+    void LyingFound() { lock (_gate) { if (_spillDay == _realm.Day) return; if (_spillDay >= 0) _realm.FindSpills(); _spillDay = _realm.Day; } }
 
     void KeepBuilt() { if (_keeps) { DirAccess.MakeDirRecursiveAbsolute("user://lands"); _built.Save(); } }
 }
