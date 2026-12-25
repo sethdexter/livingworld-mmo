@@ -184,6 +184,31 @@ public class SharedDealings
         Assert.Fail("no march was won. " + string.Join("; ", why));
     }
 
+    /// <summary>Where too many of those who said they would come stay away, nobody strikes a blow. Whoever came is told, and is still counted on; whoever did not is told that they are not.</summary>
+    [Fact]
+    public void WhenAMarchTurnsBackBothWhoeverCameAndWhoeverStayedAwayAreTold()
+    {
+        var why = new List<string>(); foreach (int seed in Enumerable.Range(1, 10))
+        {
+            var t = new Two(8, seed); var r = t.Realm;
+            foreach (var n in r.Places.Where(p => p.Living).SelectMany(p => r.Threats(p.Id).Where(x => !x.Road && x.Trolls > 4 && r.MusterFor(p.Id, x.Clan, false) == null).Select(x => (S: p, x.Clan, x.At))).ToList())
+            {
+                r.CallOut(r.Settle(3_000_000), n.S.Centre, n.Clan, false, 0); if (r.MusterFor(n.S.Id, n.Clan, false) is not { Asks: >= 0, Out: < 0 } m) { why.Add($"{seed}: nobody would go"); continue; }
+                var well = r.Works.Concat(n.S.Works).Where(w => w.Plan == "well").Select(w => w.Place.At).OrderBy(p => Map.Distance(p, n.S.Centre)).FirstOrDefault(); foreach (var d in new[] { t.A, t.B }) { d.At = well; t.Do(d, "close"); t.Do(d, "use"); t.Do(d, "muster"); t.Do(d, $"goalong:{n.Clan}:0:1"); d.Word(); } if (m.With.Count != 2) { why.Add($"{seed}: nobody at the well to ask"); continue; }
+                foreach (var f in Enumerable.Range(0, 40).Select(_ => r.Settle(0)).ToList()) { r.GoAlong(f, m, true); r.Stands(f, new(0, 0)); } r.CallOut(r.Settlers[2], n.S.Centre, n.Clan, false, m.Asks + 2000); int turned = r.MarchesTurnedBack; string a = "", b = ""; int hour = -1, seen = -1;
+                for (int h = 0; h < 24 * 7 && r.Musters.Contains(m) && (a == "" || b == ""); h++)
+                {
+                    t.A.At = n.At; t.B.At = well; t.Wait(t.A, 2); t.Wait(t.B, 2); if (m.Out >= 0) hour = m.Hour; a += t.A.Word(); b += t.B.Word(); if (a != "" && seen < 0) seen = t.A.Now.Hour; t.Turn();
+                }
+                if (r.MarchesTurnedBack == turned) { why.Add($"{seed}: they did not turn back, told '{a}'"); continue; }
+                Assert.Contains("turn back without a blow", a); Assert.Contains("still count on you", a); Assert.Contains("turn back without a blow", b); Assert.Contains("You were not there", b); Assert.Equal((hour + 1) % 24, seen); Assert.Contains(t.A.Me, m.With); Assert.DoesNotContain(t.B.Me, m.With);
+                // Once is enough.
+                for (int h = 0; h < 5; h++) { t.B.At = well; t.Wait(t.A, 2); t.Wait(t.B, 2); Assert.DoesNotContain("turn back", t.A.Word() ?? ""); Assert.Null(t.B.Word()); t.Turn(); } return;
+            }
+        }
+        Assert.Fail("no march turned back. " + string.Join("; ", why));
+    }
+
     [Fact]
     public void AVillagerHelpsAtAPlayersBenchForWages()
     {

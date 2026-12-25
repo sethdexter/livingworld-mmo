@@ -120,7 +120,7 @@ sealed partial class Dealings
         switch (what)
         {
             case "callout": return _realm.CallOut(me, at, N(1), N(2) == 1, N(3)) == null ? "Nobody will hear of it." : N(3) > 0 ? $"{N(3):N0} coins are put up. People will sleep on it." : "The word goes round.";
-            case "goalong": if (m == null) return "It has come to nothing."; bool goes = N(3) == 1; _realm.GoAlong(me, m, goes); if (goes) _march = m; else if (_march == m) _march = null; return goes ? "They count on you. The arrow shows the way on the day." : "They will do without you.";
+            case "goalong": if (m == null) return "It has come to nothing."; bool goes = N(3) == 1; _realm.GoAlong(me, m, goes); if (goes) _march = m; else if (_march == m) _march = null; _turned = null; return goes ? "They count on you. The arrow shows the way on the day." : "They will do without you.";
             default: return m != null && _realm.TakeBack(me, m) ? "You have your coin back." : "It is too late for that.";
         }
     }
@@ -135,15 +135,28 @@ sealed partial class Dealings
     void March()
     {
         if (_march is not { } m) return;
-        if (_realm.Musters.Contains(m)) { if (!m.With.Contains(Me)) { _march = null; return; } _realm.Stands(Me, At); _marchAt = m.Out >= 0 ? Lair(m) ?? _marchAt : null; _marchPurse = Me.Coins; _marchShare = null; _marchThere = _marchAt is { } lair && Map.Distance(lair, At) < 150; _marchDay = Now.Day; return; }
+        if (TurnedBack(m)) return;
+        if (_realm.Musters.Contains(m)) { if (!m.With.Contains(Me)) { _march = null; return; } _realm.Stands(Me, At); _marchAt = m.Out >= 0 ? Lair(m) ?? _marchAt : null; _marchPurse = Me.Coins; _marchShare = null; _marchThere = _marchAt is { } lair && Map.Distance(lair, At) < 150; _marchDay = Now.Day; _marchHour = m.Hour; return; }
         // It is settled as soon as the hour of it is worked out, but it has not happened until that hour is over.
         _marchShare ??= Me.Coins - _marchPurse; if (_marchAt != null && Now.Day == _marchDay && Now.Hour <= m.Hour) return; _march = null;
         if (_marchAt == null || _realm.Events.LastOrDefault(e => e.Kind == "battle" && e.Hour == m.Hour + 1 && e.Day >= _marchDay) is not { } tale) { Say("Nobody is going out against the trolls after all."); _marchAt = null; return; }
         Say(tale.Text + (_marchShare > 0 ? $" Your share is {_marchShare:N0} coins." : _marchThere ? " Once the others had what they asked for, nothing was left to share." : " You were not there.")); _marchAt = null;
     }
+    /// <summary>Some of those who said they would be there were not, and the rest went home. The call stands, without whoever stayed away. True while that is being told.</summary>
+    bool TurnedBack(Muster m)
+    {
+        if (_turned == null)
+        {
+            if (_marchAt == null || !_realm.Musters.Contains(m)) return false; string from = $"from {_realm.Places[m.Place].Name} ", whom = m.Road ? "the trolls on the road" : $"{_realm.Clans[m.Clan].Name}'s camp";
+            _turned = _realm.Events.LastOrDefault(e => e.Kind == "battle" && e.Hour == _marchHour + 1 && e.Day >= _marchDay && e.Text.Contains(from) && e.Text.Contains(whom) && (e.Text.Contains("turn back without a blow") || e.Text.StartsWith("Nobody goes out"))); if (_turned == null || _turned == _toldOf) { _turned = null; return false; }
+        }
+        if (Now.Day == _marchDay && Now.Hour <= _marchHour) return true;
+        bool counted = m.With.Contains(Me); Say(_turned.Text + (counted ? " The call stands, and they still count on you." : " You were not there, and they do not count on you any more.")); _toldOf = _turned; _turned = null; _marchAt = null; if (!counted) _march = null; return true;
+    }
+    WorldEvent? _turned, _toldOf; int _marchHour;
     Point? _marchAt; long _marchPurse; long? _marchShare; bool _marchThere; int _marchDay;
     /// <summary>They have gone, so nobody counts on them.</summary>
-    public void Forsake() { foreach (var m in _realm.Musters.Where(m => m.With.Contains(Me)).ToList()) _realm.GoAlong(Me, m, false); _march = null; }
+    public void Forsake() { foreach (var m in _realm.Musters.Where(m => m.With.Contains(Me)).ToList()) _realm.GoAlong(Me, m, false); _march = null; _turned = null; }
 
     // ---- stone ----
 
