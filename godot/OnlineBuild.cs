@@ -106,6 +106,16 @@ public partial class OnlineMain
         (Lot Lot, Laid Piece) Now() { foreach (var b in _visit.Built.Values) if (b.Lot.X == d.Lot.X && b.Lot.Z == d.Lot.Z) foreach (var p in b.Lot.Pieces) if (p == d.Piece) return (b.Lot, p); return d; }
     }
 
+    /// <summary>For trying it without hands, with somebody at the server who has wronged us: to the well, and the village is told.</summary>
+    async Task Telling(Func<double, Task> wait, Func<string, Task> snap)
+    {
+        async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.1); }
+        Knob? Tell() => _visit.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Id == "tellof").Cast<Knob?>().FirstOrDefault();
+        await wait(6); var wells = _visit.Now!.Works.Where(w => w.Plan == "well").Select(w => w.Place.At).OrderBy(p => Map.Distance(p, MyPoint)).ToList(); if (wells.Count == 0) { GD.PrintErr("tell: no well"); return; }
+        var by = new Point(wells[0].X + 2.5, wells[0].Y - 2.5); foreach (var p in Round(MyPoint, by).Append(by)) { _me.Goal = Main.V(p); await Till(() => Map.Distance(p, MyPoint) < 0.6, 5); } _me.Goal = null;
+        _visit.Do("mine"); await Till(() => Tell() != null, 5); await wait(0.4); await snap("1-to-tell"); if (Tell() is { Can: true }) _visit.Do("tellof"); await Till(() => Tell() is { Can: false }, 4); await wait(0.4); await snap("2-told"); GD.PrintErr($"tell: told '{string.Join(" / ", _told)}'");
+    }
+
     /// <summary>For trying it without hands, with somebody at the server who keeps a bar near by: in at the door, and an evening at it.</summary>
     async Task Evening(Func<double, Task> wait, Func<string, Task> snap)
     {

@@ -94,6 +94,19 @@ public class SharedFights
         Assert.True(Until(host, both, () => b.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id.StartsWith("buyat:")) == true)); b.Do($"buyat:{stall.Id}:{(int)Ware.Bread}:1:7"); Assert.True(Until(host, both, () => bob.Coins == his - 7)); Assert.Equal(6, bob.Has(Ware.Bread)); Assert.Equal(3, stall.Has(Ware.Bread)); Assert.Equal(all, realm.CountCoins());
     }
 
+    /// <summary>Struck down with nobody of the land about, they tell a village themselves, and its guards then know who did it.</summary>
+    [Fact]
+    public void WhoeverWasStruckDownTellsAVillageWhoDidIt()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var realm = host.Realm; bool Can(Visit v) => v.Page?.Lines.Any(l => l.Knobs.Any(k => k is { Id: "tellof", Can: true })) == true;
+        Until(host, both, () => { a.Strike(0); return bob.Health <= 0; }, 15); var wrong = Assert.Single(realm.Wrongs); Assert.True(wrong.HarmedSawFace); Assert.True(Until(host, both, () => bob.Health > 0, 40));
+        // Out in the country there is nobody to tell, whatever their game asks.
+        Place(host, b, Field(host)); b.Do("mine"); Assert.True(Until(host, both, () => b.Page?.Lines.Any(l => l.Text.Contains("You were struck down") && l.Text.Contains("saw their face")) == true)); Assert.False(Can(b)); b.Do("tellof"); Until(host, both, () => false, 0.4); Assert.Empty(wrong.Named); b.Do("close");
+        // At a village they are heard, once. The one who did it is wanted there and is not heard, and has nothing to tell.
+        var well = Of<Frame>(host, "_now").Works.First(w => w.Plan == "well" && realm.PlaceAt(w.Place.At) != null).Place.At; int heard = realm.PlaceAt(well)!.Id; Place(host, b, new(well.X + 3, well.Y)); b.Do("mine"); Assert.True(Until(host, both, () => Can(b))); b.Do("tellof"); Assert.True(Until(host, both, () => wrong.Named.Contains(heard) && !Can(b)));
+        Assert.True(realm.FineOn(ann, heard) > 0); a.Do("mine"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Text.Contains("Guards have your name in one place")) == true)); Assert.DoesNotContain(a.Page!.Lines, l => l.Knobs.Any(k => k.Id == "tellof"));
+    }
+
     [Fact]
     public void AGuardWhoKnowsAKillerRunsThemDownAndTheyStandInTheStocks()
     {
