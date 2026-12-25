@@ -88,13 +88,15 @@ public sealed partial class Realm
     public Deed Wronged(CrimeKind kind, Settler who, Settler harmed, Point at, long value, List<int> saw)
     {
         // Robbed or struck down they were there. Otherwise they saw it only if the land was told that day that they stood within sight of it, at the short reach of a night.
-        bool there = kind is CrimeKind.Robbery or CrimeKind.Killing || !harmed.Lodges && harmed.Stood is { } stood && harmed.StoodOn == Day && Map.Distance(stood, at) <= Justice.SeesByNight;
+        bool there = kind is CrimeKind.Robbery or CrimeKind.Killing or CrimeKind.Blows || !harmed.Lodges && harmed.Stood is { } stood && harmed.StoodOn == Day && Map.Distance(stood, at) <= Justice.SeesByNight;
         int place = Nearest(at).Id, guards = 0; var c = new Wrong { Kind = kind, By = who, Victim = -1, Family = -1, Harmed = harmed, HarmedSaw = there, HarmedSawFace = there && !who.Hooded, Day = Day, Place = place, Look = who.Look, Value = value, Witnesses = saw };
         foreach (int id in saw)
         {
             var p = Souls[id]; if (_rng.Chance(Math.Min(1, who.DealingsWith(p.Family) / (double)Justice.KnowsWell) * (who.Hooded ? 1 - Justice.HoodHides : 1))) c.Knew.Add(id);
             if (p.Calling == Job.Guard) { guards++; c.Told.Add(place); if (c.Knew.Contains(id)) c.Named.Add(place); }
         }
+        // A killing takes the place of the blows it began with, for everybody who saw both. Whoever saw only the blows, or has heard of them, still knows of those.
+        if (kind == CrimeKind.Killing) _wrongs.RemoveAll(o => o.Kind == CrimeKind.Blows && o.By == who && o.Harmed == harmed && Day - o.Day <= 1 && !o.Settled && !o.Forgiven && o.Complained.Count == 0 && (there && !who.Hooded || !o.HarmedSawFace) && o.Witnesses.All(saw.Contains));
         _wrongs.Add(c); who.Touch(); return new(true, saw.Count == 0 ? "Nobody of the land saw." : guards > 0 ? "A guard saw you." : saw.Count == 1 ? "Somebody saw you." : $"{saw.Count} people saw you.", kind == CrimeKind.BreakingIn ? 0 : value, 0, saw.Count, guards);
     }
 

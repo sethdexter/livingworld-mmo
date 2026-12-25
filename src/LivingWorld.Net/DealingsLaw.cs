@@ -13,7 +13,7 @@ sealed partial class Dealings
         var all = _realm.WrongsDoneTo(Me).OrderByDescending(w => w.Day).ToList(); if (all.Count == 0) return; var here = Hears();
         string One(Wrong w)
         {
-            int ago = _realm.Day - w.Day; string what = w.Kind switch { CrimeKind.Theft => "Something of yours was taken", CrimeKind.Robbery => "You were robbed", CrimeKind.Killing => "You were struck down", _ => "Something of yours was broken into" };
+            int ago = _realm.Day - w.Day; string what = w.Kind switch { CrimeKind.Theft => "Something of yours was taken", CrimeKind.Robbery => "You were robbed", CrimeKind.Killing => "You were struck down", CrimeKind.Blows => "Somebody set about you", _ => "Something of yours was broken into" };
             return $"{what} near {_realm.Places[w.Place].Name} {(ago == 0 ? "today" : ago == 1 ? "yesterday" : $"{ago} days ago")}. {(w.HarmedSawFace ? "You saw their face." : w.HarmedSaw ? "They had a hood up, and you saw only their clothes." : "You did not see who did it.")}";
         }
         string? why = here == null ? "Tell people of it in a village, by the well or wherever somebody stands." : _realm.FineOn(Me, here.Id) > 0 ? $"Nobody at {here.Name} will hear you while you are wanted here yourself." : all.All(w => w.Complained.Contains(here.Id)) ? $"{here.Name} has heard it from you." : null;

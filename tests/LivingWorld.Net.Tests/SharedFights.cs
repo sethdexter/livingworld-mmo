@@ -35,6 +35,19 @@ public class SharedFights
         Place(host, b, new(b.At.X + 4, b.At.Y)); Until(host, both, () => false, 0.5); had = bob.Health; a.Strike(0); Until(host, both, () => false, 1.2); Assert.Equal(had, bob.Health); Assert.Equal(100, ann.Health);
     }
 
+    /// <summary>Whoever strikes first has done a wrong, once for the whole fight. Whoever strikes back has not. A killing takes its place.</summary>
+    [Fact]
+    public void WhoeverStrikesFirstIsInTheWrongEvenIfNobodyDies()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var r = host.Realm; b.Do("arm"); Assert.True(Until(host, both, () => b.Stands.Arm == Arm.Axe));
+        a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3)); var wrong = Assert.Single(r.Wrongs); Assert.Equal((CrimeKind.Blows, ann, bob), (wrong.Kind, wrong.By, wrong.Harmed)); Assert.True(wrong.HarmedSawFace); Assert.Equal(Justice.Fine[(int)CrimeKind.Blows], wrong.Fine);
+        b.Strike((float)Math.PI); Assert.True(Until(host, both, () => ann.Health < 100, 3)); int had = bob.Health; Until(host, both, () => false, 1); a.Strike(0); Assert.True(Until(host, both, () => bob.Health < had, 3)); Assert.Same(wrong, Assert.Single(r.Wrongs));
+        b.Do("mine"); Assert.True(Until(host, both, () => b.Page?.Lines.Any(l => l.Text.Contains("Somebody set about you") && l.Text.Contains("saw their face")) == true)); b.Do("close");
+        // Beaten to death after all, it is one killing and no more, unless a village has heard of the blows already.
+        Until(host, both, () => { a.Strike(0); return bob.Health <= 0; }, 15); Assert.Equal(CrimeKind.Killing, Assert.Single(r.Wrongs).Kind);
+        r.Wronged(CrimeKind.Blows, bob, ann, a.At, 0, new List<int>()); r.Wrongs[1].Complained.Add(0); r.Wronged(CrimeKind.Killing, bob, ann, a.At, 0, new List<int>()); Assert.Equal(3, r.Wrongs.Count);
+    }
+
     [Fact]
     public void AShieldTurnedToTheBlowTakesMostOfIt()
     {
@@ -64,7 +77,8 @@ public class SharedFights
     {
         var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; b.Do("arm"); Assert.True(Until(host, both, () => b.Stands.Arm == Arm.Axe));
         b.Strike((float)Math.PI); Assert.True(Until(host, both, () => ann.Health < 100, 3)); a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3));
-        int number = Mate(host, a, b)!.Value.Id; b.Dispose(); Assert.True(Until(host, new[] { a }, () => !a.About.ContainsKey(number))); var s = Assert.Single(host.Realm.Spills); Assert.True(s.Free); Assert.Empty(host.Realm.Wrongs); Assert.Equal(0, bob.Coins);
+        int number = Mate(host, a, b)!.Value.Id; b.Dispose(); Assert.True(Until(host, new[] { a }, () => !a.About.ContainsKey(number))); var s = Assert.Single(host.Realm.Spills); Assert.True(s.Free); var first = Assert.Single(host.Realm.Wrongs); Assert.Equal((CrimeKind.Blows, bob), (first.Kind, first.By));       // their own first blow, and nothing against whoever killed them
+        Assert.Equal(0, bob.Coins);
     }
 
     [Fact]
