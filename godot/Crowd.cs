@@ -335,7 +335,7 @@ public partial class Crowd : Node3D
             if (near) round++;
             var kind = near ? _near[(int)dress] : _far[(int)dress];
             var moves = troll ? _trolls : _people;
-            float size = SizeOf(dress, h), scale = Drawn(dress, size, near) * Grown(dress, grow);
+            float size = SizeOf(dress, h) * (IsTroll(dress) && w.Size > 0 ? w.Size : 1), scale = Drawn(dress, size, near) * Grown(dress, grow);
             var tint = TintOf(dress, h, near);
             int held = HeldBy(dress, h);
 

@@ -40,6 +40,7 @@ public partial class RealmMain
             _buildPanel.Fill(_built.Parts); _toldBuilt = -1;
         }
         // The land is told what ground is taken once there is somebody to have taken it, and again whenever it changes.
+        if (_self != null && _skip == null) PulledDown();
         if (_self != null && _toldBuilt != _built.Lots.Version && _skip == null) TellBuilt();
         if (_building && !_afoot) SetBuilding(false);
         if (_building)
@@ -101,7 +102,14 @@ public partial class RealmMain
         if (part == null) return;
         if (_self == null) { _hud.Flash("There is nobody here to build yet."); return; }
         if (!_self.CanPutUp(part)) { _hud.Flash($"{part.Label} takes {part.Planks} planks and {part.Blocks} blocks, and you carry {_self.Has(Stuff.Plank)} and {_self.Has(Stuff.Block)}."); return; }
-        if (_built.Put(true)) { lock (_gate) _self.PutUp(part); KeepBuilt(); }
+        if (_built.Put(true))
+        {
+            lock (_gate) _self.PutUp(part);
+            KeepBuilt();
+            // Ground newly taken may lie on somebody's way to the well. They say so before they act on it.
+            var more = GroundCells().Where(c => !_toldCells.Contains(c)).Select(Middle).ToArray();
+            if (more.Length > 0) { string? warn; lock (_gate) warn = _realm.WouldBeInTheWay(_self, more); if (warn != null) _hud.Flash(warn); }
+        }
         else if (_built.Problem is { } why) _hud.Flash(why);
     }
 
@@ -180,15 +188,43 @@ public partial class RealmMain
 
     int _toldBuilt = -1;
     /// <summary>Tells the land which ground has something built on it: the middle of every two-metre cell with a piece on the ground floor.</summary>
-    void TellBuilt()
+    HashSet<(int, int)> _toldCells = new();
+    static Point Middle((int X, int Z) c) => new(c.X * 2 + 1, -(c.Z * 2 + 1));
+    static (int, int) CellOf(Lot lot, Laid piece) => ((int)MathF.Floor((lot.X + piece.X) / 2), (int)MathF.Floor((lot.Z + piece.Z) / 2));
+
+    /// <summary>The two-metre squares of ground that carry something the player built.</summary>
+    HashSet<(int, int)> GroundCells()
     {
-        _toldBuilt = _built.Lots.Version;
         var cells = new HashSet<(int, int)>();
         foreach (var lot in _built.Lots.All)
             foreach (var piece in lot.Pieces)
-                if (Lots.FloorOf(piece) == 0) cells.Add(((int)MathF.Floor((lot.X + piece.X) / 2), (int)MathF.Floor((lot.Z + piece.Z) / 2)));
-        var middles = cells.OrderBy(c => c).Select(c => new Point(c.Item1 * 2 + 1, -(c.Item2 * 2 + 1))).ToArray();
+                if (Lots.FloorOf(piece) == 0) cells.Add(CellOf(lot, piece));
+        return cells;
+    }
+
+    void TellBuilt()
+    {
+        _toldBuilt = _built.Lots.Version;
+        _toldCells = GroundCells();
+        var middles = _toldCells.OrderBy(c => c).Select(Middle).ToArray();
         lock (_gate) _realm.SetBuilt(_self!, middles);
+    }
+
+    /// <summary>What the people of a village pulled down because it stood in their way comes off the screen, on every floor, and its stuff goes back to the builder: it lies where it fell.</summary>
+    void PulledDown()
+    {
+        Point[] down; lock (_gate) { var d = _realm.PulledDown(_self!); if (d.Count == 0) return; down = d.ToArray(); }
+        var gone = new HashSet<(int, int)>(down.Select(p => ((int)Math.Floor(p.X / 2), (int)Math.Floor(-p.Y / 2))));
+        int took = 0;
+        foreach (var lot in _built.Lots.All.ToArray())
+            foreach (var piece in lot.Pieces.ToArray())
+                if (gone.Contains(CellOf(lot, piece)) && _built.Lots.Take(lot, piece))
+                {
+                    took++;
+                    if (piece.Paid && Lots.PartOf(piece.Piece) is { } part) lock (_gate) _self!.TakeDown(part);
+                }
+        lock (_gate) _realm.ClearedAway(_self!);
+        if (took > 0) { KeepBuilt(); _hud.Flash($"The people here pulled down {took} of your pieces that stood in their way."); }
     }
 
     void KeepBuilt() { if (_keeps) { DirAccess.MakeDirRecursiveAbsolute("user://lands"); _built.Save(); } }
