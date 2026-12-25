@@ -233,11 +233,11 @@ public partial class OnlineMain : Node3D
         {
             var home = _frame!.Homes.Where(h => h.Design.Drawn && !tried.Contains(h.Place.At)).Select(h => h.Place.At).OrderBy(p => Map.Distance(p, MyPoint)).First(); tried.Add(home); int had = Stands(); double cx = Math.Floor(home.X / 2) * 2 + 1, cy = Math.Floor(home.Y / 2) * 2 + 1;
             foreach (var p in Round(MyPoint, home)) { _me.Goal = Main.V(p); for (int i = 0; i < 10 && Map.Distance(p, MyPoint) > 0.6 && _me.Goal != null; i++) await wait(0.05); } _me.Goal = null; if (Map.Distance(home, MyPoint) > 8) continue;
-            for (int far = 3; far <= 4 && !Objects(); far++) for (int y = -far; y <= far && !Objects(); y++) for (int x = -far; x <= far && !Objects(); x++) if (Math.Max(Math.Abs(x), Math.Abs(y)) == far) { var q = new Point(cx + 2 * x, cy + 2 * y); if (Map.Distance(q, MyPoint) < 13) _visit.PutUp(_visit.Who, "floor_plank", (float)q.X, (float)-q.Y, 0, 0); await wait(0.12); }
-            await wait(0.5); GD.PrintErr($"wayward: {tried.Count} houses, {Stands() - had} squares laid, told '{_told.LastOrDefault()}'");
+            for (int far = 3; far <= 4 && !Objects(); far++) for (int y = -far; y <= far && !Objects(); y++) for (int x = -far; x <= far && !Objects(); x++) if (Math.Max(Math.Abs(x), Math.Abs(y)) == far) { var q = new Point(cx + 2 * x, cy + 2 * y); if (Map.Distance(q, MyPoint) >= 13) continue; if (Math.Abs(x) == far) { _visit.PutUp(_visit.Who, "wall_timber", (float)q.X + Math.Sign(x), (float)-q.Y, 0, 0); await wait(0.12); } if (Math.Abs(y) == far) { _visit.PutUp(_visit.Who, "wall_timber", (float)q.X, (float)-q.Y - Math.Sign(y), 0, 0); await wait(0.12); } }
+            await wait(0.5); GD.PrintErr($"wayward: {tried.Count} houses, {Stands() - had} walls up, told '{_told.LastOrDefault()}'");
         }
         await snap("1-laid"); int up = Stands(); await wait(3); _visit.Do("mine"); await wait(1); await snap("2-they-ask"); _visit.Do("close"); while (Time.GetTicksMsec() < until + 45_000 && !Said("pulled down")) await wait(0.3); await wait(0.3); await snap("3-pulled-down"); _visit.Do("mine"); await wait(0.8); await snap("4-you");
-        GD.PrintErr($"wayward: {up} squares, {Stands()} left, told '{string.Join(" / ", _told)}', page '{string.Join(" | ", _visit.Page?.Lines.Select(l => l.Text) ?? Array.Empty<string>())}'");
+        GD.PrintErr($"wayward: {up} walls, {Stands()} left, told '{string.Join(" / ", _told)}', page '{string.Join(" | ", _visit.Page?.Lines.Select(l => l.Text) ?? Array.Empty<string>())}'");
     }
 
     /// <summary>For trying it without hands: walks up to whoever is nearest, whoever they are, and gives them ten coins.</summary>

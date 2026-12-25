@@ -48,10 +48,10 @@ public sealed partial class Host
         if (_guests.Values.Any(o => o != g && Yards.Through(aim, o.At, o.Up))) return "Somebody is standing in the way.";
         if (yard.Lots.Count >= Yards.MostPieces) return "You have as much standing as one person can keep up.";
         if (!_o.FreeBuilding && !me.PutUp(part)) return $"{part.Label} takes {part.Planks} planks and {part.Blocks} blocks, and you carry {me.Has(Stuff.Plank)} and {me.Has(Stuff.Block)}.";
-        // On new ground it may be in the way of somebody who lives there. That is the builder's to weigh, so they are told and not stopped.
-        string? way = null; if (aim.Floor == 0) { var square = new Point(Math.Floor(aim.X / 2) * 2 + 1, -(Math.Floor(aim.Z / 2) * 2 + 1)); if (!Yards.Ground(yard).Contains(square)) way = Realm.WouldBeInTheWay(Realm.Settlers[yard.Keeper], new[] { square }); }
         yard.Lots.Put(aim, !_o.FreeBuilding); var lot = aim.Lot ?? yard.Lots.All[^1]; var piece = lot.Pieces[^1];
         if (g.Who != yard.Keeper) yard.By[(lot.X, lot.Z, piece)] = g.Who; g.Built.Add((yard, lot, piece)); if (g.Built.Count > 200) g.Built.RemoveAt(0);
+        // A new wall may be in the way of somebody who lives there. That is the builder's to weigh, so they are told and not stopped.
+        string? way = null; if (aim.Floor == 0 && Lots.IsWall(piece.Piece)) { var keeper = Realm.Settlers[yard.Keeper]; var more = Lots.Shut(new[] { lot }).Except(Realm.SteadOf(keeper)?.Shut ?? new()).ToArray(); if (more.Length > 0) way = Realm.WouldBeInTheWay(keeper, more.SelectMany(e => new[] { e.A, e.B }).Distinct().ToArray(), more); }
         Built(yard, lot); return way;
     }
 
@@ -81,7 +81,9 @@ public sealed partial class Host
         var key = (lot.X, lot.Z, piece); if (g.Who != yard.Keeper && yard.By.GetValueOrDefault(key, -1) != g.Who || !yard.Lots.Take(lot, piece)) return false;
         yard.By.Remove(key); if (piece.Paid && Lots.PartOf(piece.Piece) is { } part) g.Deals.Me.TakeDown(part); Built(yard, lot); return true;
     }
-    void Built(Yard yard, Lot lot) { _yards.Changed(lot); _yards.Version++; _yardsAt = 0; Realm.SetBuilt(Realm.Settlers[yard.Keeper], Yards.Ground(yard)); }
+    void Built(Yard yard, Lot lot) { _yards.Changed(lot); _yards.Version++; _yardsAt = 0; TellLand(yard); }
+    /// <summary>Tells the land which squares somebody has built on, and between which of them there are walls.</summary>
+    void TellLand(Yard yard) => Realm.SetBuilt(Realm.Settlers[yard.Keeper], Yards.Ground(yard), Lots.Shut(yard.Lots.All));
 
     /// <summary>What people have pulled down because it stood in their way comes off, on every floor. The planks and blocks lie where it stood, and are still the builder's. The gate is held.</summary>
     void PulledApart()
@@ -128,6 +130,6 @@ public sealed partial class Host
         string file = _o.File + ".built"; if (_o.File == null || !File.Exists(file)) return;
         try { _yards.Load(File.ReadAllText(file), Realm.Settlers.Count); }
         catch (Exception e) when (e is JsonException or NullReferenceException) { File.Copy(file, file + ".unreadable", true); _log($"What was built could not be read. The file is kept as {file}.unreadable."); return; }
-        foreach (var y in _yards.All) Realm.SetBuilt(Realm.Settlers[y.Keeper], Yards.Ground(y));
+        foreach (var y in _yards.All) TellLand(y);
     }
 }
