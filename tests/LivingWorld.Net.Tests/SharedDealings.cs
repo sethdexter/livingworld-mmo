@@ -39,6 +39,23 @@ public class SharedDealings
     }
 
     [Fact]
+    public void WhoeverKeepsAStallCanBeSpokenToThereAndNobodyIsOnceTheyHaveGone()
+    {
+        var t = new Two(); int spoke = 0;
+        for (int hour = 0; hour < 24 && spoke == 0; hour++, t.Turn())
+            foreach (var c in t.A.Now.Counters.Where(c => c.Family >= 0))
+            {
+                // From the front of it, as anybody comes to a stall; the stalls stand close, so it may be the next one that is looked over.
+                t.A.At = new(c.At.X + Math.Cos(c.Facing) * 2, c.At.Y + Math.Sin(c.Facing) * 2); t.Do(t.A, "close"); if (Find(t.Do(t.A, "use"), k => k.Id.StartsWith("person:")) is not { } knob) continue;
+                int id = int.Parse(knob.Id.Split(':')[1]), family = t.Realm.Souls[id].Family; var page = t.Do(t.A, knob.Id); Assert.NotNull(page); Assert.Contains(t.Realm.Souls[id].Name, page!.Title);
+                Assert.NotNull(Find(page, k => k.Can && k.Id == $"gift:{id}")); Assert.NotNull(Find(page, k => k.Id == $"rob:{id}")); Assert.NotNull(Find(page, k => k.Id == $"trade:{family}")); spoke++;
+                // With the stall still up but nobody behind it, there is nobody to speak to.
+                var there = t.Do(t.A, $"trade:{family}"); Assert.NotNull(Find(there, k => k.Id == knob.Id)); int count = t.A.Now.Count; t.A.Now.Count = 0; Assert.Null(Find(t.A.Write(), k => k.Id == knob.Id)); t.A.Now.Count = count; break;
+            }
+        Assert.True(spoke > 0, "no stall was kept all day");
+    }
+
+    [Fact]
     public void TwoAfterTheSameGoodsAreServedOneAfterTheOther()
     {
         var t = new Two(); long all = t.Coins; int tried = 0;

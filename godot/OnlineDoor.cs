@@ -108,10 +108,10 @@ public partial class OnlineMain
     public override void _Notification(int what) { if (what == NotificationWMCloseRequest && Sharing.Runs) Sharing.Stop(); }
 }
 
-/// <summary>For trying the page without hands ("--together folder"): opens a land to others from the page, goes in, comes home, and says what it saw. With "--join address" it joins there instead.</summary>
+/// <summary>For trying the page without hands ("--together folder"): opens a land to others from the page, goes in, comes home, and says what it saw. With "--join address" it joins there instead, and with "--closes" it shuts the window while the land is open.</summary>
 public partial class DoorRun : Node
 {
-    public required string Dir; public string? Join;
+    public required string Dir; public string? Join; public bool Closes;
     public override async void _Ready()
     {
         Directory.CreateDirectory(Dir); bool well = true;
@@ -133,6 +133,7 @@ public partial class DoorRun : Node
         }
         Check(home.Where == was, "the land behind stands still"); Hit("Open a land to others"); await Wait(4); await Snap("4-made-ready");
         var there = await Until(() => Find<OnlineMain>(GetTree().Root, o => o.In), 420); Check(there != null, "the player is in the shared land"); await Wait(3); await Snap("5-shared");
+        if (there != null && Closes) { GD.Print($"together: the window is shut at {DateTime.Now:HH:mm:ss}"); GetTree().Root.PropagateNotification((int)NotificationWMCloseRequest); Check(!Sharing.Runs, "shutting the window shuts the server"); GetTree().Quit(well ? 0 : 1); return; }
         if (there != null) { Hit("Back to your own land"); await Wait(1); Check(IsInstanceValid(there) && Sharing.Open, "one press only warns"); await Snap("6-sure"); Hit("Back to your own land"); }
         var back = await Until(() => Find<RealmMain>(GetTree().Root), 60); await Wait(2); Check(back != null && !Sharing.Runs, "home again, with the server shut"); Check(Sharing.HasLand, "the shared land is saved"); GD.Print($"together: left at {was}, home at {back?.Where}"); await Snap("7-home");
         GetTree().Quit(well ? 0 : 1);
