@@ -31,11 +31,12 @@ public partial class OnlineMain : Node3D
         var args = OS.GetCmdlineUserArgs(); string host = "127.0.0.1", name = "first"; int port = Protocol.Port;
         for (int i = 0; i + 1 < args.Length; i++)
         {
-            if (args[i] == "--online" && !args[i + 1].StartsWith("--")) { var parts = args[i + 1].Split(':'); host = parts[0]; if (parts.Length > 1) port = int.Parse(parts[1]); }
+            if (args[i] == "--online" && !args[i + 1].StartsWith("--")) { if (!Address.Read(args[i + 1], out host, out port)) { GD.PrintErr($"{args[i + 1]} is not an address."); host = "127.0.0.1"; port = Protocol.Port; } }
             if (args[i] == "--as") name = args[i + 1];
             if (args[i] == "--online-shots") _shots = args[i + 1];
             if (args[i] == "--lean") _lean = args[i + 1] == "east" ? new(1, 0) : new(0, 1);
         }
+        if (To is { } to) (host, port) = to;
         AddChild(_hud = new RealmHud { Visible = false }); _hud.BeOnline(); _hud.Command = id => _visit.Do(id == "folk:close" ? "close" : id);
         var layer = new CanvasLayer(); AddChild(layer);
         var root = new Control { Theme = new Theme { DefaultFont = GD.Load<FontFile>("res://fonts/Alegreya.ttf"), DefaultFontSize = 18 }, MouseFilter = Control.MouseFilterEnum.Ignore };
@@ -50,6 +51,8 @@ public partial class OnlineMain : Node3D
         _speak = new LineEdit { PlaceholderText = "Say something to those near you", MaxLength = Protocol.SayAtMost, CustomMinimumSize = new Vector2(420, 0), Visible = false }; root.AddChild(_speak);
         _speak.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.Minsize, 14);
         _speak.TextSubmitted += text => { if (text.Trim() != "") _visit.Say(text); _speak.Clear(); _speak.Visible = false; _speak.ReleaseFocus(); };
+
+        if (_shots == null) AddAway(root);
 
         string at = host is "127.0.0.1" or "localhost" ? "" : Named(name, host, port) + ".server";       // nobody stands between two programs on one computer
         _visit = new Visit(host, port, Secret(name, host, port), at != "" && System.IO.File.Exists(at) ? System.IO.File.ReadAllBytes(at) : null); _keepServer = at;
@@ -90,7 +93,7 @@ public partial class OnlineMain : Node3D
         {
             _wait.Text = _visit.Dropped ? why + " Trying to get back…" : why; _wait.Visible = true; if (_goneAt < 0) _goneAt = _time;
             // Everything is asked for afresh: much may have happened meanwhile.
-            if (_visit.Dropped && _shots == null && _time > _goneAt + 2) { SetProcess(false); GetParent().AddChild(new OnlineMain { Name = "Online again" }); QueueFree(); return; }
+            if (_visit.Dropped && _shots == null && _time > _goneAt + 2) { SetProcess(false); GetParent().AddChild(new OnlineMain { Name = "Online again", To = To }); QueueFree(); return; }
         }
         if (_frame == null) return;
         if (!_begun) Begin();
@@ -166,7 +169,7 @@ public partial class OnlineMain : Node3D
     {
         int day = Math.Max(0, _frame!.Day);
         PointTheWay();
-        string top = $"[font_size=26]Year {day / World.DaysPerYear + 1}  ·  {Seasons[Math.Clamp(_frame.Season, 0, 3)]}, day {day % 30 + 1}  ·  {_frame.Hour:00}:{(int)(Math.Min(_visit.Part, 0.999) * 60):00}[/font_size]\n{_visit.Ping} ms";
+        string top = $"[font_size=26]Year {day / World.DaysPerYear + 1}  ·  {Seasons[Math.Clamp(_frame.Season, 0, 3)]}, day {day % 30 + 1}  ·  {_frame.Hour:00}:{(int)(Math.Min(_visit.Part, 0.999) * 60):00}[/font_size]\n{(Sharing.Runs ? _openAt : $"{_visit.Ping} ms")}";
         _hud.SetStatus(top);
         _talk.RemoveAll(t => _time > t.At + 20); string said = string.Join("\n", _talk.TakeLast(8).Select(t => t.Text)); if (_said.Text != said) _said.Text = said;
     }

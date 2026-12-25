@@ -139,6 +139,7 @@ public partial class RealmMain : Node3D
                 break;
             case "unfollow": Follow(-1); break;
             case "earlier": Earlier(); return;
+            case "together": Together(); return;
             case "new":
                 // Another land, from its own first day. This one can be come back to.
                 if (!KeepNow()) { _hud.Flash("This land could not be saved, so it stays open. See the log."); return; }
@@ -979,6 +980,7 @@ public partial class RealmHud : CanvasLayer
         status.AddChild(_top = Rich(430));
         var speeds = new HBoxContainer();
         foreach (var (id, text) in new[] { ("pause", "Pause"), ("speed0", "Slow"), ("speed1", "Steady"), ("speed2", "Fast"), ("speed3", "Fastest") }) speeds.AddChild(Make(id, text, true));
+        speeds.AddChild(Make("together", "Play with others", false));
         status.AddChild(speeds);
         left.AddChild(Panel(status));
 
