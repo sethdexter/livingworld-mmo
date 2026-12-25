@@ -24,6 +24,11 @@ public partial class RealmMain
         if (first && me.HomeFellOn >= 0 && _realm.Day - me.HomeFellOn < 30) rows.Add(new($"[color=#c9a227]What you built has fallen in{(_realm.Day == me.HomeFellOn ? " today" : $", {_realm.Day - me.HomeFellOn} {(_realm.Day - me.HomeFellOn == 1 ? "day" : "days")} ago")}. Nobody had set a plank in it for years. What was still sound of it lies where it stood.[/color]"));
         if (first && me.BrokeOn >= 0 && _realm.Day - me.BrokeOn < 30) rows.Add(new($"[color=#c9a227]{(me.BrokeWithHome == 1 ? "A bed, hearth or bar of yours" : $"{me.BrokeWithHome} of your beds, hearths and bars")} came down with what {(me.BrokeWithHome == 1 ? "it" : "they")} stood in{(_realm.Day == me.BrokeOn ? " today" : $", {_realm.Day - me.BrokeOn} {(_realm.Day - me.BrokeOn == 1 ? "day" : "days")} ago")}. What breaking {(me.BrokeWithHome == 1 ? "it" : "them")} up gives lies there, yours to pick up until somebody else finds it. A chest stays where it stood, in the open.[/color]"));
         if (first && _realm.SpillAt(MyPoint, 3) is { } lies && (lies.Of == me || lies.Free)) rows.Add(new($"On the ground here lies {(lies.Of == me ? "what is yours" : "what nobody has a claim to")}: {_realm.WhatLies(lies)}.", ("folk:takeup", "Take it up", true)));
+        if (first && _realm.RuinBy(MyPoint) is { } ruin)
+        {
+            int asks = _realm.OldTimberAsks(ruin), stand = ruin.Standing().Count; string? no = _realm.WhyNotTakeTimber(me, MyPoint);
+            rows.Add(new($"A ruin: {stand} {(stand == 1 ? "piece" : "pieces")} of it still {(stand == 1 ? "stands" : "stand")}, and nobody has made a home of it. Its timber can be taken apart from the top, seven planks in ten still sound. {(asks > 0 ? $"The village asks [color=#e3a857]{asks}[/color] a plank." : "Nobody lives here to ask anything for it.")}{(no is { Length: > 0 } ? $"\n[color=#998c75]{no}[/color]" : "")}", ("folk:taketimber", "Take timber from it", no == null)));
+        }
         if (_realm.SteadOf(me) is not { Timber: > 0 } st) return; double leaks = _realm.Leaks(me); int worn = (int)System.Math.Floor(st.Worn); string? why = _realm.WhyNotPatch(me, MyPoint); if (first != worn >= 1) return;
         string roof = leaks > 0.66 ? "[color=#c9a227]The roof lets the weather in nearly as if there were none.[/color]" : leaks > 0.2 ? "[color=#c9a227]The roof has begun to let the weather in: a winter night under it takes more wood.[/color]" : leaks > 0 ? "The roof is no longer quite tight." : "The roof is tight.";
         double years = (_realm.DaysToFallIn(me) ?? 0) / World.DaysPerYear; string falls = worn < 1 ? "" : years < 1 ? " [color=#d08770]Left as it is, it falls in within the year.[/color]" : $" Left as it is, it falls in in about {years:0} {(years < 1.5 ? "year" : "years")}.";
@@ -44,12 +49,20 @@ public partial class RealmMain
             rows.Add(owed >= 1 ? new(says, ($"folk:makegood:{h.Family}", $"Pay them {owed:N0}", me.Coins > 0)) : new(says));
         }
     }
+    /// <summary>A spell at the ruin where they stand, and the screen shows at once what came down.</summary>
+    string TookTimber(Point at)
+    {
+        var t = _realm.TakeTimber(_self!, at); if (t.Down == 0) return _realm.WhyNotTakeTimber(_self!, at) is { Length: > 0 } why ? why : "Nothing came of it.";
+        if (_frames.HomesNow(_frame)) _houses.Take(_frame);
+        return t.Planks > 0 ? $"You take {t.Planks} sound {(t.Planks == 1 ? "plank" : "planks")} out of the ruin{(t.Paid > 0 ? $" and pay the village {t.Paid:N0}" : "")}." : "You bring down what stood on top. There was no sound timber in it.";
+    }
     /// <summary>What a button for that does. Null if it is none of these.</summary>
     string? StoneDo(string what, System.Func<int, int> num, Point at) => what switch
     {
         "takeup" => _realm.SpillAt(at, 3) is { } s && (s.Of == _self || s.Free) && _realm.PickUp(_self!, s) is { What.Length: > 0 } got ? $"You take up {got.What}." : "There is nothing here that you can carry.",
         "makegood" => _realm.MakeGood(_self!, num(2)) is > 0 and var paid ? $"You pay them {paid:N0}." : "You have nothing to pay them with.",
         "dress" => _realm.DressStone(_self!).Say,
+        "taketimber" => TookTimber(at),
         "patch" => _realm.PatchUp(_self!, at) is > 0 and var set ? $"You set {set} sound {(set == 1 ? "plank" : "planks")} where the old had gone soft." : _realm.WhyNotPatch(_self!, at) ?? "Nothing came of it.",
         "havepatched" => _realm.HavePatched(_self!, at) is > 0 and var done ? $"They come over with their tools. {done} sound {(done == 1 ? "plank is" : "planks are")} set by evening." : "Nobody has the time for it today.",
         "havedressed" => _realm.HaveDressed(_self!, at) is > 0 and var n ? $"They sit down to it. You have {n} more blocks." : "Nobody has the time for it today.",

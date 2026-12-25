@@ -101,6 +101,41 @@ public sealed partial class Realm
         if (ruin.Standing().Count == 0) { Cleared(ruin, s); if (s.Living) Tell("building", $"The last of a ruin at {s.Name} has been carried off for its timber. The ground is anybody's again."); }
         return sound;
     }
+    // ---- somebody played at a ruin ----
+
+    /// <summary>The ruin somebody stands at: on its plot or a few steps from it. Null where there is none.</summary>
+    public House? RuinBy(Point at) { House? best = null; double near = double.MaxValue; foreach (var s in Places) foreach (var h in s.Vacant) if (h.FellOn >= 0 && h.Pitch.Covers(at, RuinNear) && Map.Distance(h.Pitch.Middle, at) is var d && d < near) { best = h; near = d; } return best; }
+    /// <summary>How many steps from a ruin's plot one can still work on it.</summary>
+    public const double RuinNear = 4;
+    Settlement PlaceOf(House ruin) => Places.First(s => s.Vacant.Contains(ruin));
+    /// <summary>What a plank out of that ruin costs: what its village asks, or nothing where nobody lives any more.</summary>
+    public int OldTimberAsks(House ruin) => PlaceOf(ruin) is { Living: true } s ? Math.Max(1, (int)Math.Ceiling(OldTimber(ruin, s))) : 0;
+    /// <summary>Days until its village lets anybody take timber from a ruin: none once it has stood its year, or where nobody lives any more.</summary>
+    public int DaysUntilTimber(House ruin) => PlaceOf(ruin).Living ? Math.Max(0, ruin.FellOn + RuinLeftAlone - Day) : 0;
+    /// <summary>Why somebody cannot take timber from a ruin where they stand, in words for them. Null if they can.</summary>
+    public string? WhyNotTakeTimber(Settler who, Point at)
+    {
+        if (!_settlers.Contains(who)) return ""; if (RuinBy(at) is not { } ruin) return "There is no ruin here.";
+        var s = PlaceOf(ruin); if (s.Living && Shuns(s, who)) return $"{s.Name} wants nothing to do with you.";
+        if (DaysUntilTimber(ruin) is > 0 and var days) return $"{s.Name} leaves a ruin standing a year for somebody to make a home of. {days} {(days == 1 ? "day" : "days")} more.";
+        if (who.Has(Ware.Tool) < 1) return "You need a tool to take it apart."; if (who.RoomFor(Ware.Plank) < 1) return "You cannot carry another plank.";
+        if (who.Coins < OldTimberAsks(ruin)) return $"{s.Name} asks {OldTimberAsks(ruin)} for a plank of it, and you have not got that.";
+        if (who.DayLeft(Day) < 0.01) return "The day is done."; return null;
+    }
+    /// <summary>
+    /// Somebody played takes a ruin apart for a spell, as its neighbours do: from the top down, seven planks in ten still sound, as many as
+    /// they can carry and pay its village for. Stone on top comes down first and gives no timber. With the last piece down the ground is
+    /// anybody's. Returns the planks got, what was paid and how many pieces came down.
+    /// </summary>
+    public (int Planks, long Paid, int Down) TakeTimber(Settler who, Point at)
+    {
+        if (WhyNotTakeTimber(who, at) != null || RuinBy(at) is not { } ruin) return (0, 0, 0); var s = PlaceOf(ruin); int ask = OldTimberAsks(ruin);
+        int most = Math.Min(who.RoomFor(Ware.Plank), ask > 0 ? (int)(who.Coins / ask) : int.MaxValue); double hand = Strength(who); if (hand <= 0 || most < 1) return (0, 0, 0);
+        int stood = ruin.Standing().Count, sound = Math.Min(most, (int)Math.Round(ruin.TakeDown(hand, (int)Math.Ceiling(most / (1 - FallsIn))) * (1 - FallsIn))), got = who.Take(Ware.Plank, sound); long price = (long)got * ask;
+        who.Pay(-price); s.Treasury += price; TimberTaken += got; who.Touch(); int left = ruin.Standing().Count;
+        if (left == 0) { Cleared(ruin, s); if (s.Living) Tell("building", $"The last of a ruin at {s.Name} has been carried off for its timber. The ground is anybody's again."); }
+        return (got, price, stood - left);
+    }
     static double SoundShare(House h) => h.FellOn >= 0 || !h.Complete ? h.StandingShare : h.Timber > 0 ? Math.Clamp(1 - h.Worn / h.Timber, 0, 1) : 1;
     /// <summary>How badly a family's roof lets the weather in, from 0 to 1.</summary>
     static double Leaks(Family f) => f.Home is { Complete: true, Timber: > 0 } h ? Leaking(f.Worn, h.Timber) : 0;

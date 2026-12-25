@@ -465,6 +465,24 @@ public sealed class RealmFrames
         }).ToArray();
         if (_strips.Count > r.Commons.Count + 50) foreach (var gone in _strips.Keys.Except(r.Commons).ToList()) _strips.Remove(gone);
     }
+    /// <summary>Every house whose pieces changed since it was last looked at is looked at again. True if any had.</summary>
+    bool KnowHomes()
+    {
+        var r = Realm; List<int>? changed = null;
+        for (int i = 0; i < r.Houses.Count; i++) if (i >= _homes.Length || _homes[i].Version != r.Houses[i].Version) (changed ??= new()).Add(i);
+        if (changed != null)
+        {
+            var homes = new Home[r.Houses.Count]; Array.Copy(_homes, homes, Math.Min(_homes.Length, homes.Length));
+            foreach (int i in changed) { var h = r.Houses[i]; homes[i] = new Home(h.Pitch.Place, h.Design, h.Complete ? null : h.Standing().ToArray(), h.Version, h.Stage == House.Finished); }
+            _homes = homes;
+        }
+        _still.Homes = _homes; return changed != null;
+    }
+    /// <summary>
+    /// The houses as they stand this moment, into a frame already made. Houses are otherwise looked at as the day turns, which is when villagers
+    /// work on them; somebody played changes one by hand in the middle of a day, and should see it. True if any house had changed.
+    /// </summary>
+    public bool HomesNow(Frame f) { bool any = KnowHomes(); f.Homes = _homes; return any; }
     void Settle(int day)
     {
         var r = Realm;
@@ -487,15 +505,7 @@ public sealed class RealmFrames
         _still.Works = r.Works.Where(w => w.Plan != "wall").Select(w => new Work(w.Id, w.Place, w.Plan, w.Standing, w.Pieces, w.Version)).ToArray();
         _still.Crossings = r.Works.Where(w => w.Plan == "bridge" && w.Done).Select(Span).ToArray();
         Sown(day);
-        List<int>? changed = null;
-        for (int i = 0; i < r.Houses.Count; i++) if (i >= _homes.Length || _homes[i].Version != r.Houses[i].Version) (changed ??= new()).Add(i);
-        if (changed != null)
-        {
-            var homes = new Home[r.Houses.Count]; Array.Copy(_homes, homes, Math.Min(_homes.Length, homes.Length));
-            foreach (int i in changed) { var h = r.Houses[i]; homes[i] = new Home(h.Pitch.Place, h.Design, h.Complete ? null : h.Standing().ToArray(), h.Version, h.Stage == House.Finished); }
-            _homes = homes;
-        }
-        _still.Homes = _homes;
+        KnowHomes();
         _still.HouseStages = r.Houses.Select(h => (byte)h.Stage).ToArray(); _still.HouseWork = r.Houses.Select(h => (byte)Math.Clamp(h.Work / House.StageWork * 255, 0, 255)).ToArray(); _still.HouseLived = r.Houses.Select(h => h.Household >= 0).ToArray();
         var big = r.Markets.OrderByDescending(m => r.Places[m.Seat].People).First(); _still.WarePrices = big.Price.ToArray();
         foreach (var (good, ware) in new[] { (Good.Grain, Ware.Grain), (Good.Bread, Ware.Bread), (Good.Wood, Ware.Log), (Good.Ore, Ware.Ore), (Good.Tool, Ware.Tool), (Good.Cloth, Ware.Cloth) }) _still.Prices[(int)good] = big.Price[(int)ware];

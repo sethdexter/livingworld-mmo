@@ -898,6 +898,22 @@ public partial class RealmMain
             }
             Check(taken != null, taken != null ? $"after {more} days more a ruin at {whose!.Name} (fallen on day {taken.FellOn}) is being taken apart by its neighbours: {taken.Standing().Count} pieces still stand; {_realm.TimberTaken} planks of old timber have been carried off in the land and {_realm.RuinsGone} ruins are gone altogether" : $"nobody took timber from a ruin in {more} days");
             if (taken != null) { var spot = taken.Pitch.Place.At; Before(spot); do Hour(); while (_frame.Hour != 11); Before(spot); await Frames(20); await Snap("02c-being-taken-apart"); }
+            // Somebody played does as the neighbours do: a spell at a ruin with a tool, planks into the pack, the village paid by the plank.
+            if (_realm.Places.Where(p => p.Living).SelectMany(p => p.Vacant).Where(h => h.FellOn >= 0 && _realm.DaysUntilTimber(h) == 0).OrderByDescending(h => h == taken).ThenByDescending(h => h.Standing().Count).FirstOrDefault() is { } mine)
+            {
+                var front = mine.Pitch.Place.At; var from = new Point(front.X, front.Y - 7); var mid = mine.Pitch.Middle; var stand = mid;
+                for (int k = 0; k <= 20; k++) { var p = new Point(from.X + (mid.X - from.X) * k / 20, from.Y + (mid.Y - from.Y) * k / 20); if (_realm.RuinBy(p) == mine) { stand = p; break; } }
+                void At() { _me.Teleport(Main.V(stand)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); }
+                me.Spend(Ware.Plank, me.Has(Ware.Plank)); me.Spend(Ware.Tool, me.Has(Ware.Tool)); if (me.Coins < 2000) _realm.Bring(me, 2000 - me.Coins); if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12);
+                At(); do Hour(); while (_frame.Hour != 9); At(); await Frames(10); string? none = _realm.WhyNotTakeTimber(me, MyPoint); me.Take(Ware.Tool, 1);
+                int was = mine.Standing().Count, asks = _realm.OldTimberAsks(mine); long coins = me.Coins; var village = _realm.Places.First(p => p.Vacant.Contains(mine)); long chest = village.Treasury; Open("mine"); await Snap("02e-a-ruin-with-timber-to-take");
+                int spells = 0; for (; spells < 4 && _realm.WhyNotTakeTimber(me, MyPoint) == null; spells++) FolkDo("folk:taketimber");
+                int got = me.Has(Ware.Plank); Open("mine"); await Frames(5); await Snap("02f-planks-in-the-pack"); ClosePage(); At(); await Frames(20); await Snap("02g-less-of-it-stands");
+                Check(none != null && none.Contains("tool"), $"without a tool: \"{none}\"");
+                Check(got > 0 && coins - me.Coins == (long)got * asks && village.Treasury - chest == (long)got * asks && mine.Standing().Count < was, $"in {spells} spells at a ruin at {village.Name} (fallen on day {mine.FellOn}) {was - mine.Standing().Count} of its {was} pieces came down, {got} sound planks went into the pack and {village.Name} was paid {coins - me.Coins} ({asks} a plank; a new plank costs {village.Market.Price[(int)Ware.Plank]:0.#} at its market)");
+                { int n = _realm.Houses.IndexOf(mine); var seen = n < _frame.Homes.Length ? _frame.Homes[n].Standing : null; Check(seen != null && seen.Length == mine.Standing().Count, $"the screen is told at once the {seen?.Length} pieces that still stand, in the same hour"); }
+                Check(_realm.WhyNotTakeTimber(me, MyPoint) is { } why, $"then: \"{_realm.WhyNotTakeTimber(me, MyPoint)}\"");
+            }
             if (_realm.Houses.LastOrDefault(h => h.Gone) is { } gone)
             {
                 var place = _realm.Places.OrderBy(p => Map.Distance(p.Centre, gone.Pitch.Middle)).First(); var spot = gone.Pitch.Place.At; Before(spot); await Frames(20); await Snap("02d-ground-free-again");
