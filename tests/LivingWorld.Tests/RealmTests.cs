@@ -195,6 +195,30 @@ public class TrollsOfTheRealm : IClassFixture<HauntedRealm>
     }
 
     [Fact]
+    public void EveryGateCanBeWalkedThrough()
+    {
+        // From twelve metres outside each gate to the open ground in the middle of its village: on open ground at every step, and through no stretch of the wall. However the gate stands to the squares people walk on.
+        int gates = 0;
+        foreach (var s in _r.Places.Where(s => s.Living && s.Wall != null))
+        {
+            var wall = s.Wall!; Point? middle = null; for (int k = 0; k < 400 && middle == null; k++) { var q = new Point(s.Centre.X + Math.Cos(k * 0.7) * k * 0.05, s.Centre.Y + Math.Sin(k * 0.7) * k * 0.05); if (s.Streets.Open(q)) middle = q; }
+            Assert.True(middle != null, $"{s.Name} has no open ground in the middle");
+            foreach (var g in wall.Gates)
+            {
+                var beyond = new Point(g.At.X + 12 * Math.Cos(g.Facing), g.At.Y + 12 * Math.Sin(g.Facing)); if (!s.Streets.Open(beyond)) continue; gates++;
+                var way = s.Streets.Way(beyond, middle!.Value);
+                for (int i = 1; i < way.Count; i++)
+                {
+                    foreach (var (a, b) in wall.Runs) Assert.False(Crosses(way[i - 1], way[i], a, b), $"{s.Name}: the way in from the gate at {g.At.X:0},{g.At.Y:0} goes through the wall");
+                    double d = Map.Distance(way[i - 1], way[i]); for (double t = 0.5; t < d - 0.5; t += 0.5) Assert.True(s.Streets.Open(Map.Between(way[i - 1], way[i], t / d)), $"{s.Name}: the way in from the gate at {g.At.X:0},{g.At.Y:0} leaves open ground");
+                }
+            }
+        }
+        Assert.True(gates >= 6, $"only {gates} gates in the land");
+        static bool Crosses(Point a, Point b, Point c, Point d) { double S(Point p, Point q, Point r) => (q.X - p.X) * (r.Y - p.Y) - (q.Y - p.Y) * (r.X - p.X); return S(a, b, c) * S(a, b, d) < -1e-9 && S(c, d, a) * S(c, d, b) < -1e-9; }
+    }
+
+    [Fact]
     public void EveryDoorInsideAWallCanBeReachedThroughAGate()
     {
         foreach (var s in _r.Places.Where(s => s.Wall != null))

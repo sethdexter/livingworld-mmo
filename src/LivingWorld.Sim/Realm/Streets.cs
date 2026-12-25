@@ -41,7 +41,7 @@ public sealed class Streets
         _floor = new bool[side * side];
         foreach (var p in _hand) if (_field.At(p) is >= 0 and var c) { _solid[c] = true; if (_floors.Contains(p)) _floor[c] = true; }
         foreach (var (a, b) in _shut) _field.SetShut(_field.At(a), _field.At(b), true);
-        foreach (var (a, b) in _wall) Stakes(a, b);
+        var gateways = Gateways(); foreach (var (a, b) in _wall) Stakes(a, b, gateways);
         Think();
     }
 
@@ -113,10 +113,26 @@ public sealed class Streets
     }, walls);
     IReadOnlyList<(Point A, Point B)> _wall = Array.Empty<(Point, Point)>();
     /// <summary>A little broader than the timber, so that no straight step slips between two cells of a slanting wall.</summary>
-    void Stakes(Point a, Point b)
+    void Stakes(Point a, Point b, HashSet<int> gateways)
     {
         double d = Math.Max(Map.Distance(a, b), 0.01), x = -(b.Y - a.Y) / d * 0.7, y = (b.X - a.X) / d * 0.7;
-        for (int side = -1; side <= 1; side++) for (double at = 0; at <= d; at += 0.5) { var p = Map.Between(a, b, at / d); if (_field.At(new(p.X + x * side, p.Y + y * side)) is >= 0 and var c) _solid[c] = true; }
+        for (int side = -1; side <= 1; side++) for (double at = 0; at <= d; at += 0.5) { var p = Map.Between(a, b, at / d); if (_field.At(new(p.X + x * side, p.Y + y * side)) is >= 0 and var c && !gateways.Contains(c)) _solid[c] = true; }
+    }
+    /// <summary>
+    /// The squares a gateway goes through: wherever one stretch of the wall does not join the next, those on a pace-wide strip through the middle of the gap, out and in.
+    /// The posts on either side take up their squares whole, and a gate that stands at a slant to the squares would have none left to walk through.
+    /// </summary>
+    HashSet<int> Gateways()
+    {
+        var open = new HashSet<int>();
+        for (int i = 0; i < _wall.Count; i++)
+        {
+            Point a = _wall[i].B, b = _wall[(i + 1) % _wall.Count].A; double gap = Map.Distance(a, b); if (gap < 1) continue;
+            double ux = (b.X - a.X) / gap, uy = (b.Y - a.Y) / gap; var m = Map.Between(a, b, 0.5);
+            for (double across = -0.5; across <= 0.5; across += 0.25) for (double along = -4; along <= 4; along += 0.2)
+                if (_field.At(new(m.X + ux * across - uy * along, m.Y + uy * across + ux * along)) is >= 0 and var c) open.Add(c);
+        }
+        return open;
     }
     /// <summary>From now on there is a wall to go round, in place of any other.</summary>
     internal void Enclose(IReadOnlyList<(Point A, Point B)> wall) { _wall = wall; Spread(Math.Max(_half, (int)(wall.Max(r => Map.Distance(r.A, Centre)) / 2) * 2 + 40)); }

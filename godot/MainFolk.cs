@@ -944,6 +944,40 @@ public partial class RealmMain
         }
         // A hood and other clothes: things one has to have, and what hiding one's face costs.
         // More of them than the house has beds for: with ten days' living laid by, in coin or in the larder, they add to it with their own hands.
+        // In at a walled village's gate on foot: the gate that stands most askew to the squares people walk on, from outside it to the middle of the village.
+        async Task PlayGate()
+        {
+            static bool Crosses(Point a, Point b, Point c, Point d) { double S(Point p, Point q, Point r) => (q.X - p.X) * (r.Y - p.Y) - (q.Y - p.Y) * (r.X - p.X); return S(a, b, c) * S(a, b, d) < -1e-9 && S(c, d, a) * S(c, d, b) < -1e-9; }
+            Point? Middle(Settlement s) { for (int k = 0; k < 400; k++) { var q = new Point(s.Centre.X + Math.Cos(k * 0.7) * k * 0.05, s.Centre.Y + Math.Sin(k * 0.7) * k * 0.05); if (s.Streets.Open(q)) return q; } return null; }
+            Gate? found = null; Settlement? where = null; double askew = -1; int gates = 0;
+            for (int year = 0; year < 8 && found == null; year++)
+            {
+                foreach (var s in _realm.Places.Where(s => s.Living && s.Wall is { Whole: true })) foreach (var g in s.Wall!.Gates)
+                {
+                    gates++; var from = new Point(g.At.X + 12 * Math.Cos(g.Facing), g.At.Y + 12 * Math.Sin(g.Facing)); if (!s.Streets.Open(from) || Middle(s) is not { } mid) continue;
+                    // Not a gate the village has grown houses across the way in from: there people go round by another.
+                    if (TownPlan.Length(s.Streets.Way(from, mid)) > 2 * Map.Distance(from, mid) + 10) continue;
+                    double a = Math.Abs(Math.Sin(2 * g.Facing)); if (a > askew) { askew = a; found = g; where = s; }
+                }
+                if (found == null) _frames.Skip(24 * World.DaysPerYear);
+            }
+            Check(found != null, $"a walled village with a gate to walk in at ({gates} gates in the land)"); if (found == null || where == null) return;
+            do Hour(); while (_frame.Hour != 11);
+            var gate = found.Value; var place = where; var wall = place.Wall!; var beyond = new Point(gate.At.X + 12 * Math.Cos(gate.Facing), gate.At.Y + 12 * Math.Sin(gate.Facing)); var middle = Middle(place)!.Value;
+            var way = place.Streets.Way(beyond, middle); var steps = new List<Point>(); int through = 0, off = 0; double nearest = double.MaxValue; int at = 0;
+            for (int i = 1; i < way.Count; i++)
+            {
+                foreach (var (a, b) in wall.Runs) if (Crosses(way[i - 1], way[i], a, b)) through++;
+                double d = Map.Distance(way[i - 1], way[i]);
+                for (double t = 0; t < d; t += 0.5) { var q = Map.Between(way[i - 1], way[i], t / d); if (t >= 0.5 && t < d - 0.5 && !place.Streets.Open(q)) off++; if (Map.Distance(q, gate.At) < nearest) { nearest = Map.Distance(q, gate.At); at = steps.Count; } steps.Add(q); }
+            }
+            double degrees = Math.Abs(Math.Asin(Math.Sin(2 * gate.Facing))) * 90 / Math.PI;
+            Check(through == 0 && off == 0 && nearest < Rampart.Wide / 2, $"in at the gate of {place.Name} ({place.People} people) that stands {degrees:0} degrees askew: {TownPlan.Length(way):0} m to the middle of the village, {through} steps through the wall, {off} off open ground, {nearest:0.0} m from the middle of the gateway at the nearest");
+            // Walked, with a look from outside, in the gateway and inside.
+            _rig.Zoom(1.7f); _me.Teleport(Main.V(beyond)); _realm.Drink(_self!, beyond); await Frames(20); await Snap("01-outside-the-gate");
+            for (int i = 0; i < steps.Count; i++) { _me.Teleport(Main.V(steps[i])); if (i % 4 == 0) await Frames(1); if (i == at) { _realm.Drink(_self!, steps[i]); await Frames(10); await Snap("02-in-the-gateway"); } }
+            _realm.Drink(_self!, middle); await Frames(10); await Snap("03-in-the-middle-of-the-village"); _rig.Zoom(1 / 1.7f);
+        }
         async Task PlayCrowded()
         {
             var me = _self!; do Hour(); while (_frame.Hour != 11);
@@ -1061,11 +1095,11 @@ public partial class RealmMain
             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
             if (OS.GetCmdlineUserArgs().Contains("--guise-only")) await PlayGuise();
             if (OS.GetCmdlineUserArgs().Contains("--camp-only")) await PlayCamp();
             if (OS.GetCmdlineUserArgs().Contains("--chest-only")) await PlayChest();
@@ -1080,7 +1114,8 @@ public partial class RealmMain
             if (OS.GetCmdlineUserArgs().Contains("--ruin-only")) await PlayRuin();
             if (OS.GetCmdlineUserArgs().Contains("--empty-only")) await PlayEmpty();
             if (OS.GetCmdlineUserArgs().Contains("--crowded-only")) await PlayCrowded();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+            if (OS.GetCmdlineUserArgs().Contains("--gate-only")) await PlayGate();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
             {
             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
 

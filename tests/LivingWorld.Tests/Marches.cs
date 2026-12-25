@@ -54,6 +54,26 @@ public class Marches
     public void SomeMarchesAreLostAndTownsPayForSome()
     {
         int won = 0, lost = 0, paid = 0; Parallel.For(1, 5, seed => { var r = new Realm(new RealmOptions { Seed = seed }); int p = 0; for (int d = 0; d < 18 * World.DaysPerYear; d++) { r.StepDay(); foreach (var m in r.Musters) if (m.Out == r.Day && m.Purse > 0) p++; } Assert.Equal(r.CoinsBrought, r.CountCoins()); Interlocked.Add(ref won, r.MarchesWon); Interlocked.Add(ref lost, r.MarchesLost); Interlocked.Add(ref paid, p); });
-        Assert.True(won > lost && lost > 0 && paid > 0, $"{won} won, {lost} lost, {paid} for coin");
+        Assert.True(won > lost && paid > 0, $"{won} won, {lost} lost, {paid} for coin");
+    }
+
+    /// People set out only when they reckon themselves strong enough, so of their own marches about one in a hundred is lost: too few to look for in four lands. Here one is lost for a reason: sixty strangers say they will come and stay away.
+    [Fact]
+    public void AMarchThatThoseWhoSaidTheyWouldComeStayAwayFromIsThrownBackAndTheCoinGoesHomeBarWhatTheDeadWereOwed()
+    {
+        for (int seed = 1; seed <= 6; seed++)
+        {
+            var r = new Realm(new RealmOptions { Seed = seed }); r.RunDays(8 * World.DaysPerYear); var here = r.Settle(3_000_000); var friends = Enumerable.Range(0, 60).Select(_ => r.Settle(0)).ToList();
+            foreach (var c in (from s in r.Places.Where(p => p.Living) from t in r.Threats(s.Id) where !t.Road && t.Trolls > 4 orderby t.Trolls descending, s.Id select (S: s, t.Clan)).ToList())
+            {
+                if (r.Musters.Any(o => o.Place == c.S.Id) || r.CallOut(here, c.S.Centre, c.Clan, false, 0) is not { } m) continue;
+                foreach (var f in friends) { r.GoAlong(f, m, true); r.Stands(f, new(0, 0)); } r.Stands(here, new(0, 0)); long purse = Math.Max(0, m.Asks) + 2000; r.CallOut(here, c.S.Centre, c.Clan, false, purse);
+                long had = here.Coins; int won = r.MarchesWon, lost = r.MarchesLost; var party = new List<int>(); for (int d = 0; d < 6 && r.Musters.Contains(m); d++) { r.StepDay(); if (m.Party.Count > 0) party = m.Party.ToList(); }
+                if (party.Count == 0) continue;
+                Assert.False(r.Musters.Contains(m)); Assert.Equal(won, r.MarchesWon); Assert.Equal(lost + 1, r.MarchesLost); Assert.Contains(r.Events, e => e.Text.Contains($"from {c.S.Name} go out") && e.Text.Contains("thrown back"));
+                bool dead = party.Any(i => !r.Souls[i].Alive); Assert.InRange(here.Coins - had, dead ? 2000 : purse, purse); Assert.All(friends, f => Assert.Equal(0, f.Coins)); Assert.Equal(r.CoinsBrought, r.CountCoins()); return;
+            }
+        }
+        Assert.Fail("no camp anybody went out against");
     }
 }
