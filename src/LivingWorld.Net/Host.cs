@@ -77,7 +77,7 @@ public sealed partial class Host : IDisposable
             if (key != Protocol.Key || theirs is not { Length: > 0 and < 200 }) { Refuse(r, "This game and the server are different versions."); return; }
             _knocked[r.Accept()] = new Knock { Key = theirs, At = _time };
         };
-        _ears.PeerConnectedEvent += p => { try { Greet(p); } catch (CryptographicException) { p.Disconnect(); } }; _ears.PeerDisconnectedEvent += (p, why) => { if (_guests.Remove(p, out var g)) { Leaves(g); _log($"Player {g.Id} has left ({why.Reason}). {_guests.Count} here."); } if (_knocked.Remove(p, out var k)) k.Line?.Dispose(); };
+        _ears.PeerConnectedEvent += p => { try { Greet(p); } catch (CryptographicException) { p.Disconnect(); } }; _ears.PeerDisconnectedEvent += (p, why) => Drop(p, why.Reason.ToString());
         _ears.NetworkReceiveEvent += (p, from, _, how) => { try { if (_knocked.GetValueOrDefault(p)?.Line is { } line && line.Open(from.GetRemainingBytesSpan(), how) is { } said) { var words = new NetDataReader(said); if (_guests.TryGetValue(p, out var g)) Hear(g, words); else Admit(p, words); } } catch (Exception e) { _log($"A message made no sense, so its sender is out: {e.Message}"); p.Disconnect(); } };
         Remember(); RememberBuilt(); if (!_net.Start(_o.Port)) throw new InvalidOperationException($"Port {_o.Port} is taken. Is a server running already?");
         _log($"{Realm.People} people in {_now.Places.Length} places. Listening on port {Port}. An hour lasts {_o.SecondsPerHour:0.#} seconds.");
@@ -122,10 +122,13 @@ public sealed partial class Host : IDisposable
         if (!_knocked.TryGetValue(peer, out var k)) return; using var mine = Sealed.NewKey(); byte[] shown = Sealed.Shown(mine), said = Sealed.Said(k.Key, shown); k.Line = Sealed.Agree(mine, k.Key, said, true);
         var w = new NetDataWriter(); w.PutBytesWithLength(shown); w.PutBytesWithLength(_self.ExportSubjectPublicKeyInfo()); w.PutBytesWithLength(_self.SignHash(said)); peer.Send(w, DeliveryMethod.ReliableOrdered);
     }
+    void Drop(NetPeer p, string why) { if (_guests.Remove(p, out var g)) { Leaves(g); _log($"Player {g.Id} has left ({why}). {_guests.Count} here."); } if (_knocked.Remove(p, out var k)) k.Line?.Dispose(); }
     /// <summary>The first thing anybody says is who they are.</summary>
     void Admit(NetPeer peer, NetDataReader from)
     {
         string secret = from.GetString(64); if (secret.Length < 16) throw new InvalidDataException("nobody"); string who = Hidden(secret);
+        // Somebody whose line broke is back before the server has given up the old one. It has been silent for a while, or it would be another window.
+        if (_knocked.FirstOrDefault(k => k.Value.Who == who).Key is { } old && old.TimeSinceLastPacket > 3000) { Drop(old, "they came back"); old.Disconnect(); }
         if (_knocked.Values.Any(k => k.Who == who)) { var w = new NetDataWriter(); w.Put("You are in this land already, from another window."); peer.Disconnect(w); return; }
         _knocked[peer].Who = who; Come(peer);
     }

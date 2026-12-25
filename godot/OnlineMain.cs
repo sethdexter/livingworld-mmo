@@ -18,7 +18,7 @@ public partial class OnlineMain : Node3D
     Visit _visit = null!;
     Rig _rig = null!; Houses _houses = null!; Crowd _crowd = null!; Land _land = null!; Player _me = null!;
     RealmHud _hud = null!; Label _said = null!, _wait = null!; LineEdit _speak = null!;
-    Frame? _frame; bool _begun; double _time, _stoodAt; string? _shots; Vector2 _lean; bool _shield;
+    Frame? _frame; double _goneAt = -1; bool _begun; double _time, _stoodAt; string? _shots; Vector2 _lean; bool _shield;
     readonly List<(double At, string Text)> _talk = new(); readonly List<Crowd.Extra> _extras = new();
 
     static readonly string[] Seasons = { "Spring", "Summer", "Autumn", "Winter" };
@@ -86,7 +86,12 @@ public partial class OnlineMain : Node3D
     public override void _Process(double delta)
     {
         _time += delta; _visit.Step(delta);
-        if (_visit.Gone is { } why) { _wait.Text = why; _wait.Visible = true; }
+        if (_visit.Gone is { } why)
+        {
+            _wait.Text = _visit.Dropped ? why + " Trying to get back…" : why; _wait.Visible = true; if (_goneAt < 0) _goneAt = _time;
+            // Everything is asked for afresh: much may have happened meanwhile.
+            if (_visit.Dropped && _shots == null && _time > _goneAt + 2) { SetProcess(false); GetParent().AddChild(new OnlineMain { Name = "Online again" }); QueueFree(); return; }
+        }
         if (_frame == null) return;
         if (!_begun) Begin();
 

@@ -23,6 +23,10 @@ public sealed class Visit : IDisposable
     void Forget(int id) { _heardAt.Remove(id); if (_about.Remove(id)) Lost?.Invoke(id); }
     /// <summary>Why we are not there, once we are not.</summary>
     public string? Gone { get; private set; }
+    /// <summary>True if we are gone only because the line broke or the server stopped, so that it is worth coming back.</summary>
+    public bool Dropped { get; private set; }
+    /// <summary>How much longer than it should the next word of those near by sometimes keeps us waiting, in seconds. Whoever draws them that much later sees them move without a stop.</summary>
+    public double Unsteady { get; private set; } double _folkAt = -1;
     public int Ping => _peer?.Ping ?? 0; public long BytesIn { get; private set; }
     /// <summary>A new hour has begun; the server has put us back; somebody has spoken: the number they go by, or 0 for ourselves.</summary>
     public event Action<Frame>? Turned; public event Action<Point>? Put; public event Action<int, string>? Said;
@@ -87,7 +91,7 @@ public sealed class Visit : IDisposable
             // A server that is still growing its land does not answer yet, so go on knocking.
             if (why.Reason == DisconnectReason.ConnectionFailed && Now == null && _tries++ < Tries) { Knock(); return; }
             string? said = null; try { if (why.AdditionalData is { AvailableBytes: > 0 } d) said = d.GetString(200); } catch (Exception) { }
-            Gone ??= said ?? (why.Reason == DisconnectReason.ConnectionFailed ? "No server answers there." : "The line to the server is lost.");
+            Dropped = Gone == null && said == null && why.Reason != DisconnectReason.ConnectionFailed; Gone ??= said ?? (why.Reason == DisconnectReason.ConnectionFailed ? "No server answers there." : "The line to the server is lost.");
         };
         _host = host; _port = port; _secret = secret ?? NewSecret(); _net.Start(); Knock();
     }
@@ -137,6 +141,8 @@ public sealed class Visit : IDisposable
                 if (Now == null) { _hour = hour; Turn(_last); }
                 return;
             case Tells.Folk:
+                // It goes up at once with a wait and comes down slowly. Long breaks are something else.
+                if (_folkAt >= 0) { double late = Math.Min(_time - _folkAt - 0.1, 0.3); Unsteady = late > Unsteady ? late : Math.Max(0, Unsteady - (_time - _folkAt) * 0.01); } _folkAt = _time;
                 long on = from.GetLong(); double part = from.GetFloat(); int x = from.GetInt(), y = from.GetInt(); for (int n = from.GetByte(); n > 0; n--) Forget(from.GetUShort());
                 while (from.AvailableBytes > 0) { var s = Glimpse.Read(from, x, y); _about[s.Id] = s; _heardAt[s.Id] = _time; Saw?.Invoke(s); }
                 // Our clock leans toward the server's, and jumps only if it is far out.

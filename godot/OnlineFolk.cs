@@ -25,7 +25,7 @@ public partial class OnlineMain
     /// <summary>For trying it without hands: whoever spoke to us last, which only a player does.</summary>
     Body? Friend => _folkSeen.GetValueOrDefault(_spoke);
     /// <summary>How late somebody this far off is drawn. Those farther off are told of less often, so there is longer to wait for the next word.</summary>
-    static double LateAt(float far) => Folk.Every(far) * 0.115 + 0.085;
+    double LateAt(float far) => Folk.Every(far) * 0.115 + 0.085 + _visit.Unsteady;
 
     void Hears(Seen s)
     {
