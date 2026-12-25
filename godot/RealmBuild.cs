@@ -49,7 +49,7 @@ public partial class RealmMain
             _built.Point(_rig.Cam.ProjectRayOrigin(mouse), _rig.Cam.ProjectRayNormal(mouse), _me.Feet);
             var part = _built.Part;
             string has = _self == null ? "" : $"You carry {_self.Has(Stuff.Plank)} planks and {_self.Has(Stuff.Block)} dressed blocks.";
-            string takes = part == null ? "" : part.Planks + part.Blocks == 0 ? $"{part.Label} takes nothing." : $"{part.Label} takes {(part.Planks > 0 ? $"{part.Planks} planks" : "")}{(part.Planks > 0 && part.Blocks > 0 ? " and " : "")}{(part.Blocks > 0 ? $"{part.Blocks} blocks" : "")}.";
+            string takes = part == null ? "" : OwnCost(part.Piece) is { } own ? $"{part.Label} takes {own}." : part.Planks + part.Blocks == 0 ? $"{part.Label} takes nothing." : $"{part.Label} takes {(part.Planks > 0 ? $"{part.Planks} planks" : "")}{(part.Planks > 0 && part.Blocks > 0 ? " and " : "")}{(part.Blocks > 0 ? $"{part.Blocks} blocks" : "")}.";
             string rent = "";
             if (_self != null && _built.Pointed is { } on)
             {
@@ -132,7 +132,7 @@ public partial class RealmMain
             KeepBuilt();
             // Ground newly taken may lie on somebody's way to the well. They say so before they act on it.
             var more = GroundCells().Where(c => !_toldCells.Contains(c)).Select(Middle).ToArray();
-            if (more.Length > 0) { string? warn; var walls = Lots.Shut(_built.Lots.All); lock (_gate) warn = _realm.WouldBeInTheWay(_self, more, walls); if (warn != null) _hud.Flash(warn); }
+            if (more.Length > 0) { string? warn; var walls = Lots.Shut(_built.Lots.All); var doors = Realm.DoorsIn(_built.Lots.All); lock (_gate) warn = _realm.WouldBeInTheWay(_self, more, walls, doors); if (warn != null) _hud.Flash(warn); }
         }
         else if (_built.Problem is { } why) _hud.Flash(why);
     }
@@ -147,6 +147,15 @@ public partial class RealmMain
     }
 
     const string ChestPiece = "chest_ironbound", BedPiece = "bed", HearthPiece = "fireplace_stone", BarPiece = "bar_counter";
+    /// <summary>What the land's own things really take, which is more than planks and blocks.</summary>
+    static string? OwnCost(string piece) => piece switch
+    {
+        ChestPiece => "4 planks and a tool",
+        BedPiece => "4 planks, 1 cloth and a tool",
+        HearthPiece => "8 blocks and 1 plank",
+        BarPiece => "14 planks, 8 pots, a tool and 3 days of work",
+        _ => null,
+    };
     static bool OwnThing(string piece) => piece is ChestPiece or BedPiece or HearthPiece or BarPiece;
 
     /// <summary>With a chest, bed, hearth or bar chosen, the right button breaks up the player's own where the hand points.</summary>
@@ -251,8 +260,8 @@ public partial class RealmMain
         _toldBuilt = _built.Lots.Version;
         _toldCells = GroundCells();
         var middles = _toldCells.OrderBy(c => c).Select(Middle).ToArray();
-        var shut = Lots.Shut(_built.Lots.All);
-        lock (_gate) _realm.SetBuilt(_self!, middles, shut);
+        var shut = Lots.Shut(_built.Lots.All); var doors = Realm.DoorsIn(_built.Lots.All);
+        lock (_gate) _realm.SetBuilt(_self!, middles, shut, doors);
     }
 
     /// <summary>What the people of a village pulled down because it stood in their way comes off the screen, on every floor, and its planks and blocks lie where they fell, still the builder's.</summary>
