@@ -290,7 +290,7 @@ public sealed partial class Realm
     void PlayersDay()
     {
         if (_settlers.Count == 0) return;
-        foreach (var who in _settlers) { Sup(who); Drinks(who); Stables(who); GoesOff(who); Sleep(who); }
+        foreach (var who in _settlers) { Sup(who); Drinks(who); Stables(who); GoesOff(who); Sleep(who); Longs(who); }
         HoldingsDay(); LentBack(); WaysDay(); GroundDay(); ChestsDay(); GuestsDay();
         foreach (var b in _booths)
         {

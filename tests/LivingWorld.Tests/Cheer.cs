@@ -49,4 +49,39 @@ public class Cheer
         var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })); var br = back.Land.Realm; var bb = Assert.Single(br.Bars); Assert.True(bb.Ready && bb.Serves); Assert.Equal(h.Served, Assert.Single(br.Hostels).Served); Assert.Equal(r.AleBy(bar), br.AleBy(bb));
         Days(r, who, at, 1); Assert.True(r.BreakUpBar(who, at)); Assert.Equal(Realm.PotsForABar, who.Has(Ware.Pot)); Assert.Equal(Realm.PlanksForABar - 2, who.Has(Ware.Plank)); Assert.Empty(r.Bars); Assert.Equal(0, r.CheerToServe(h));
     }
+    [Fact]
+    public void TheWantOfCheerGrowsByTheDayAndAnEveningAtSomebodysBarOrAnInnStillsIt()
+    {
+        var (r, who, place, patch) = House(); var at = patch[4]; var bar = r.MakeBar(who, at)!; for (int d = 0; d < 6 && !bar.Ready; d++) { Days(r, who, at, 1); r.WorkOnBar(who, at); } Assert.True(bar.Ready);
+        who.Take(Ware.Plank, Realm.PlanksForAChest); Days(r, who, patch[5], 1); Assert.NotNull(r.MakeChest(who, patch[5])); who.Take(Ware.Ale, 60); r.PutIn(who, patch[5], Ware.Ale, 60); Assert.True(r.ServeCheer(who, at, true)); var h = r.HostelAt(who, at)!;
+        // Ten times the going price, so that nobody of the village drinks here in between and every evening served is the guest's.
+        int price = r.SetCheerPrice(who, at, h.CheerAsks * 10);
+        // Somebody whose days are told to the land comes to want an evening's cheer as a villager of a middling nature does; whoever nobody plays looks after themselves.
+        var guest = r.Settle(50_000); var idle = r.Settle(0); guest.Lodges = false; Assert.Equal(0, guest.CheerDue); Assert.Equal(1, Realm.Heart(guest));
+        void Both(int days) { for (int d = 0; d < days; d++) { if (guest.Has(Ware.Bread) < 3) guest.Take(Ware.Bread, 10); r.Drink(guest, at); Days(r, who, at, 1); } }
+        Both(5); Assert.Equal(5 * Realm.CheerWantedADay, guest.CheerDue, 6); Assert.Equal(0, idle.CheerDue); Assert.Equal(1, Realm.Heart(guest)); Assert.Equal(0, h.Served);
+        // Past one it is felt: work goes heavier, a tenth at the most, when the want has stopped growing.
+        Both(10); Assert.True(guest.CheerDue > 1); Assert.InRange(Realm.Heart(guest), 0.98, 0.9999); Both(30); Assert.Equal(Realm.CheerDueAtMost, guest.CheerDue, 6); Assert.Equal(0.9, Realm.Heart(guest), 6);
+        // At somebody's bar: the price shown and no other. The coin goes into the box less the village's dues; one evening a day, and the want is one less.
+        Assert.Null(r.CheerAt(who, at)?.Bar); var o = r.CheerAt(guest, at); Assert.NotNull(o); Assert.True(o!.Value.Free); Assert.Same(bar, o.Value.Bar); Assert.Same(h, o.Value.Hostel); Assert.Equal(price, o.Value.Price); long till = h.Till, chest = place.Treasury, dues = (long)(price * place.Dues);
+        Assert.False(r.TakeCheer(guest, at, price + 1)); Assert.False(r.TakeCheer(guest, new Point(at.X + 500, at.Y), price)); Assert.True(r.TakeCheer(guest, at, price)); Assert.Equal(50_000 - price, guest.Coins); Assert.Equal(till + price - dues, h.Till); Assert.Equal(chest + dues, place.Treasury);
+        Assert.Equal(Realm.CheerDueAtMost - 1, guest.CheerDue, 6); Assert.Equal(0.95, Realm.Heart(guest), 6); Assert.Equal(r.Day, guest.CheeredOn); Assert.Contains("had your evening", r.CheerAt(guest, at)!.Value.Why); Assert.False(r.TakeCheer(guest, at, price)); Assert.Equal(r.CoinsBrought, r.CountCoins());
+        // The keeper reads of it the day after, and the ale goes down by an innkeeper's measure: three mugs in four evenings.
+        Both(1); Assert.Equal(1, h.Served, 6); Assert.Contains("Your bar served 1 evening's cheer", h.Word); Assert.Equal(0, h.AleDrawn); Assert.True(r.TakeCheer(guest, at, price)); Both(1); Assert.Equal(2, h.Served, 6); Assert.Equal(1, h.AleDrawn); Assert.Equal(59, r.AleBy(bar));
+        // Saved between sitting down and the reckoning, the evening is not lost.
+        Assert.True(r.TakeCheer(guest, at, price)); var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = guest })); var br = back.Land.Realm; Assert.Equal(guest.CheerDue, back.You.CheerDue, 6); Assert.Equal(guest.CheeredOn, back.You.CheeredOn); br.StepDay(); Assert.Equal(3, Assert.Single(br.Hostels).Served, 6);
+        // Not served, no ale, or nobody at the door: nothing to be had, and why.
+        Both(1); Assert.True(r.ServeCheer(who, at, false)); Assert.Contains("Nothing is served", r.CheerAt(guest, at)!.Value.Why); r.ServeCheer(who, at, true); Assert.True(r.CheerAt(guest, at)!.Value.Free);
+        int took = r.TakeOut(who, patch[5], Ware.Ale, 100); Assert.True(took > 50); Assert.Contains("ale has run out", r.CheerAt(guest, at)!.Value.Why); Assert.False(r.TakeCheer(guest, at, price)); r.PutIn(who, patch[5], Ware.Ale, took);
+        var away = new Point(at.X + 800, at.Y); for (int d = 0; d < 3; d++) { r.Drink(guest, at); Days(r, who, away, 1); } Assert.Contains("Nobody is here", r.CheerAt(guest, at)!.Value.Why); Assert.False(r.TakeCheer(guest, at, price));
+        // At a village innkeeper's: their own price, their ale, their purse.
+        foreach (var s in r.Places.Where(p => p.Living)) foreach (int i in s.Families)
+        {
+            var f = r.Families[i]; if (f.Gone || r.CheerAt(guest, r.HomeOf(f)) is not { Bar: null, Free: true } inn || inn.Family != f.Id) continue;
+            var seat = r.Places[s.Market.Seat]; long had = f.Coins, purse = guest.Coins, box = seat.Treasury; float ale = f.Stock[(int)Ware.Ale]; double due = guest.CheerDue; long levy = (long)(inn.Price * seat.Dues);
+            Assert.True(r.TakeCheer(guest, r.HomeOf(f), inn.Price)); Assert.Equal(purse - inn.Price, guest.Coins); Assert.Equal(had + inn.Price - levy, f.Coins); Assert.Equal(box + levy, seat.Treasury); Assert.Equal(ale - Realm.AleInCheer, f.Stock[(int)Ware.Ale], 3);
+            Assert.Equal(Math.Max(0, due - 1), guest.CheerDue, 6); Assert.Equal(r.CoinsBrought, r.CountCoins()); return;
+        }
+        throw new Xunit.Sdk.XunitException("no innkeeper in the land has ale to serve");
+    }
 }

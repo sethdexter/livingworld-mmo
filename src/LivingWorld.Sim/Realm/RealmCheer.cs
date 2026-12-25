@@ -19,7 +19,23 @@ public sealed partial class Hostel
     public double CheerOffered { get; internal set; } public double ServedLast { get; internal set; } public double Served { get; internal set; }
     /// <summary>Ale drawn since the first, and the part of a mug still owed to the reckoning.</summary>
     public int AleDrawn { get; internal set; } internal double AleOwed;
+    /// <summary>Evenings served today to people who walked in and paid at the bar, not yet in the reckoning.</summary>
+    internal double CheerWalked;
 }
+
+public sealed partial class Settler
+{
+    /// <summary>
+    /// How much they feel the want of an evening's cheer. It grows by the day as a villager's does and stops at three; an evening among
+    /// people takes one off. Past one, their work goes heavier (<see cref="Realm.Heart"/>).
+    /// </summary>
+    public double CheerDue { get; internal set; }
+    /// <summary>The day they last sat down to an evening's cheer.</summary>
+    public int CheeredOn { get; internal set; } = -1;
+}
+
+/// <summary>An evening's cheer to be had where somebody stands: at a bar somebody keeps, or at a village innkeeper's (then <see cref="Family"/> says whose). Why not, if not.</summary>
+public readonly record struct CheerToHave(Bar? Bar, Hostel? Hostel, int Family, int Price, string? Why) { public bool Free => Why == null; }
 
 // Cheer in a house somebody played keeps: the innkeeper's other ware, out of the same ale, over the same sort of bar, to the same people.
 public sealed partial class Realm
@@ -78,6 +94,54 @@ public sealed partial class Realm
     /// <summary>Sets what an evening's cheer costs at their bar there. Returns the price now.</summary>
     public int SetCheerPrice(Settler who, Point at, int price) { if (HostelAt(who, at) is not { } h) return 0; h.CheerAsks = Math.Clamp(price, 1, 100_000); who.Touch(); return h.CheerAsks; }
 
+    // ---- the want of it, and having it ----
+
+    /// <summary>The evenings of cheer an adult comes to want in a day, by how sociable they are: the villagers' measure.</summary>
+    internal static double CheerWanted(double sociable) => 0.02 + 0.12 * sociable;
+    /// <summary>What somebody played comes to want in a day: a villager's of a middling nature. And where the want stops growing, as a villager's does.</summary>
+    public static readonly double CheerWantedADay = CheerWanted(0.5); public const double CheerDueAtMost = 3;
+    /// <summary>How much of their work is lost to a heavy heart at the most, when they have gone without for as long as it can be felt.</summary>
+    const double Heavy = 0.1;
+    /// <summary>What part of their strength they put into work: all of it until they feel the want of company, less as it grows.</summary>
+    public static double Heart(Settler who) => 1 - Heavy * Math.Clamp((who.CheerDue - 1) / (CheerDueAtMost - 1), 0, 1);
+    /// <summary>A day without: the want grows. Whoever nobody plays, or whose whereabouts nobody has told, looks after themselves.</summary>
+    void Longs(Settler who) { if (who.Lodges || who.Stood == null) { who.CheerDue = 0; return; } who.CheerDue = Math.Min(CheerDueAtMost, who.CheerDue + CheerWantedADay); }
+
+    /// <summary>Ale by their serving bars that is not spoken for by what was served today.</summary>
+    double AleLeft(Hostel h) { double ale = 0; foreach (var b in BarsOf(h)) if (b is { Ready: true, Serves: true }) ale += AleBy(b); return ale - h.AleOwed - (ServedToday(h) + h.CheerWalked) * AleInCheer; }
+    double ServedToday(Hostel h) => Math.Clamp(h.CheerOffered - h.Books.Stock[(int)Ware.Cheer], 0, h.CheerOffered);
+    /// <summary>
+    /// An evening's cheer to be had where they stand: over a bar somebody else keeps, a few steps off, or else at the nearest village
+    /// innkeeper's within <see cref="HomeWithin"/> metres, who serves as long as they have ale. Null if there is neither. <c>Why</c> says why not, if not.
+    /// </summary>
+    public CheerToHave? CheerAt(Settler guest, Point at)
+    {
+        if (!_settlers.Contains(guest)) return null; string? had = guest.CheeredOn == Day ? "You have had your evening's cheer today." : null;
+        var b = _bars.Where(b => b.Keeper != guest && b.Ready && Map.Distance(b.At, at) < Chest.Near).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault();
+        if (b != null && PlaceAt(b.At) is { } s && _hostels.Find(x => x.Keeper == b.Keeper && x.Place == s.Id) is { } h)
+        {
+            string? why = had ?? (!b.Serves ? "Nothing is served here now." : !DoorKept(h) ? "Nobody is here to serve you." : AleLeft(h) < AleInCheer ? "The ale has run out."
+                : ServedToday(h) + h.CheerWalked > CheerADay - 1 ? "They have served all they can today." : guest.Coins < h.CheerAsks ? $"An evening's cheer is {h.CheerAsks} coins." : null);
+            return new(b, h, -1, h.CheerAsks, why);
+        }
+        if (PlaceAt(at, 400) is not { } v) return null; Family? inn = null; double near = HomeWithin;
+        foreach (int i in v.Families) { var f = Families[i]; if (f.Gone || !f.Members.Exists(k => Souls[k].Calling == Job.Innkeeper) || Map.Distance(HomeOf(f), at) is var far && far >= near) continue; near = far; inn = f; }
+        if (inn == null) return null; var m = Places[v.Market.Seat].Market; int price = Math.Max(1, (int)Math.Ceiling(Math.Max(inn.Ask[(int)Ware.Cheer], m.Price[(int)Ware.Cheer])));
+        string? no = had ?? (Shuns(inn, guest) ? "They will not serve you." : inn.Stock[(int)Ware.Ale] < AleInCheer ? "Their ale has run out." : guest.Coins < price ? $"An evening's cheer is {price} coins." : null);
+        return new(null, null, inn.Id, price, no);
+    }
+    /// <summary>
+    /// Sits down to an evening's cheer where they stand, at the price they were shown: refused if it has changed since. The coin goes into the
+    /// keeper's box or to the innkeeper, less the village's dues, as a villager's does, and the ale comes out of theirs. One evening a day.
+    /// </summary>
+    public bool TakeCheer(Settler guest, Point at, int price)
+    {
+        if (CheerAt(guest, at) is not { Why: null } o || o.Price != price || guest.Coins < price) return false;
+        if (o.Hostel is { } h) { var s = Places[Places[h.Place].Market.Seat]; guest.Pay(-price); long got = Levy(s, price); h.Books.Coins += got; h.Books.Took += got; s.Market.SoldToday[(int)Ware.Cheer]++; s.Market.PaidToday[(int)Ware.Cheer] += price; h.CheerWalked += 1; h.Keeper.Touch(); }
+        else { var f = Families[o.Family]; var s = Places[Places[f.Place].Market.Seat]; guest.Pay(-price); long got = Levy(s, price); f.Coins += got; f.Took += got; Serve(f, Ware.Cheer, 1); s.Market.SoldToday[(int)Ware.Cheer]++; s.Market.PaidToday[(int)Ware.Cheer] += price; Know(guest, f.Id); }
+        guest.CheeredOn = Day; guest.CheerDue = Math.Max(0, guest.CheerDue - 1); guest.Touch(); return true;
+    }
+
     /// <summary>The evenings of cheer their bars there could serve today: what one person serves in a day, as far as the ale laid by goes.</summary>
     public double CheerToServe(Hostel h)
     {
@@ -93,7 +157,7 @@ public sealed partial class Realm
     /// <summary>The day after: what was served, and the ale it took out of the chests by the bar. Returns words for the keeper, or null if nobody came.</summary>
     string? CheerDay(Hostel h)
     {
-        double served = Math.Clamp(h.CheerOffered - h.Books.Stock[(int)Ware.Cheer], 0, h.CheerOffered); h.Books.Stock[(int)Ware.Cheer] = 0; h.CheerOffered = 0; h.ServedLast = served; if (served < 0.01) return null;
+        double served = ServedToday(h) + h.CheerWalked; h.Books.Stock[(int)Ware.Cheer] = 0; h.CheerOffered = 0; h.CheerWalked = 0; h.ServedLast = served; if (served < 0.01) return null;
         h.Served += served; double owed = h.AleOwed + served * AleInCheer; int draw = (int)Math.Floor(owed), drawn = 0;
         foreach (var b in BarsOf(h)) foreach (var c in _chests) { if (drawn == draw) break; if (c.Keeper != h.Keeper || Map.Distance(c.At, b.At) >= LogsWithin) continue; int n = Math.Min(draw - drawn, c.Has(Ware.Ale)); c.Books.Stock[(int)Ware.Ale] -= n; drawn += n; }
         h.AleOwed = drawn < draw ? 0 : owed - draw; h.AleDrawn += drawn;       // ale taken away during the day cannot be drawn; what was served is served

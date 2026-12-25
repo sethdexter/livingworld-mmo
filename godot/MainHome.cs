@@ -13,6 +13,7 @@ public partial class RealmMain
         var at = MyPoint; var bed = _realm.BedOf(me, at); var hearth = _realm.HearthOf(me, at);
         if (_realm.LetBedAt(me, at) is { } o)
             rows.Add(new($"A bed let by the night under somebody's roof at {_realm.Places[o.Hostel.Place].Name}: [color=#e3a857]{o.Price}[/color] coins, paid now, for tonight only. It mends you like any bed if night finds you within {Realm.HomeWithin:0} m of it.{(o.Why is { Length: > 0 } why ? $"\n[color=#998c75]{why}[/color]" : "")}", ($"folk:guestbed:{o.Price}", "Take it for tonight", o.Free)));
+        CheerRows(rows, me, at);
         if (bed != null)
         {
             int need = _realm.LogsANight(bed), have = _realm.LogsInReach(bed); double walled = _realm.Walled(me, bed.At); bool fire = _realm.HearthBy(bed) != null;
@@ -28,6 +29,17 @@ public partial class RealmMain
         string? noBed = _realm.WhyNoBed(me, at), noHearth = _realm.WhyNoHearth(me, at); if (noBed != null && noBed.StartsWith("A bed wants") || noBed == "Something stands here already.") return;
         rows.Add(new($"A bed on this floor: {Realm.PlanksForABed} planks, a length of cloth, a tool and a quarter of the day. A hearth: {Realm.BlocksForAHearth} dressed blocks and a plank.{(noBed != null ? $"\n[color=#998c75]{noBed}[/color]" : "")}{(noHearth != null ? $"\n[color=#998c75]{noHearth}[/color]" : "")}", ("folk:bedmake", "Make a bed", noBed == null), ("folk:hearthmake", "Lay a hearth", noHearth == null)));
         string? noBar = _realm.WhyNoBar(me, at); if (noBar == null || !noBar.StartsWith("People go")) rows.Add(new($"A bar on this floor, to serve cheer over out of your ale: {Realm.PlanksForABar} planks, {Realm.PotsForABar} pots, a tool and {Realm.BarDays:0} days of work.{(noBar != null ? $"\n[color=#998c75]{noBar}[/color]" : "")}", ("folk:barmake", "Build a bar", noBar == null)));
+    }
+    /// <summary>An evening's cheer to be had where the player stands, at somebody's bar or a village innkeeper's, and how much they feel the want of it.</summary>
+    void CheerRows(List<TownRow> rows, Settler me, Point at)
+    {
+        string want = me.CheerDue >= Realm.CheerDueAtMost - 0.01 ? "It is long since you had an evening among people, and your work goes a tenth heavier for it." : me.CheerDue > 1 ? $"You feel the want of an evening among people; your work goes {(1 - Realm.Heart(me)) * 100:0.#} parts in a hundred heavier for it." : "You do not feel the want of it yet.";
+        if (_realm.CheerAt(me, at) is { } o)
+        {
+            string where = o.Hostel is { } h ? $"Cheer is served over a bar under somebody's roof at {_realm.Places[h.Place].Name}" : $"The {_realm.NameOf(_realm.Families[o.Family])} family keep an inn here";
+            rows.Add(new($"{where}: an evening's cheer for [color=#e3a857]{o.Price}[/color] coins. {want}{(o.Why is { Length: > 0 } why ? $"\n[color=#998c75]{why}[/color]" : "")}", ($"folk:cheer:{o.Price}", "Sit down for the evening", o.Free)));
+        }
+        else if (me.CheerDue > 1) rows.Add(new($"[color=#998c75]{want} An inn, or a bar somebody keeps, would mend that.[/color]"));
     }
     /// <summary>The door the player stands at: their own with its lock and mending, or somebody else's.</summary>
     void DoorRows(List<TownRow> rows, Settler me, Point at)
@@ -82,6 +94,7 @@ public partial class RealmMain
         switch (what)
         {
             case "guestbed": return _realm.TakeLetBed(me, at, num(2)) ? "It is yours for tonight. Be near it when night comes." : _realm.LetBedAt(me, at) is { } o ? o.Why ?? "The price has changed." : "";
+            case "cheer": return _realm.TakeCheer(me, at, num(2)) ? "You sit down among people for the evening. It does you good." : _realm.CheerAt(me, at) is { } c ? c.Why ?? "The price has changed." : "";
             case "doorlock": return _realm.FitDoorLock(me, at) ? "The smith fits a lock to your door." : "They cannot do it now.";
             case "doormend": return _realm.MendDoor(me, at) ? "You mend the door. It shuts again." : _realm.WhyNotMend(me, at) ?? "";
             case "doorbreak": return _realm.BreakDoor(me, at) ? "The door gives. The doorway stands open." : "You cannot break it in now.";
