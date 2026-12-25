@@ -12,7 +12,7 @@ sealed partial class Dealings
     {
         if (AtHand() is not { } c || c.Id != id) return null; var lines = new List<Line>();
         if (c.Keeper == Me) { ChestRows(lines, c); return new("Your chest", $"{Me.Coins:N0} coins on you.", lines.ToArray()); }
-        bool shut = _realm.LockedIn(c.Keeper, c.At), tool = Me.Has(Ware.Tool) >= 1, day = Me.DayLeft(_realm.Day) >= Realm.LockTakes - 0.01;
+        bool shut = _realm.LockedOut(Me, c.Keeper, c.At), tool = Me.Has(Ware.Tool) >= 1, day = Me.DayLeft(_realm.Day) >= Realm.LockTakes - 0.01;
         lines.Add(c.Locked || shut ? new($"{(c.Locked ? "There is a lock on it" : "The door here is locked, and what is behind it does not go out by itself")}. To break it takes a quarter of the day, and the edge off a tool.{(!tool ? "\n" + Faint("You have no tool.") : !day ? "\n" + Faint("There is not enough of the day left.") : "")}", new Knob("chestrob:" + id, "Break it open and take what is in it", tool && day))
             : new("There is no lock on it.", new Knob("chestrob:" + id, "Take what is in it", true)));
         lines.Add(new(Faint(c.Locked || shut ? "It is breaking in and theft, if anybody sees it." : "It is theft, if anybody sees it.")));
@@ -64,7 +64,7 @@ sealed partial class Dealings
     string Robbed(int id)
     {
         if (AtHand() is not { } c || c.Id != id || c.Keeper == Me) return "That has changed.";
-        bool locked = c.Locked, shut = _realm.LockedIn(c.Keeper, c.At); var (what, value, of) = _realm.Rifle(Me, c.At); if (locked && c.Locked || shut && _realm.LockedIn(c.Keeper, c.At)) return "You do not get it open."; Open("");
+        bool locked = c.Locked, shut = _realm.LockedOut(Me, c.Keeper, c.At); var (what, value, of) = _realm.Rifle(Me, c.At); if (locked && c.Locked || shut && _realm.LockedOut(Me, c.Keeper, c.At)) return "You do not get it open."; Open("");
         // The lock is one wrong and what was taken another. Whoever saw the one saw the other, so it is said once.
         var saw = Saw(); string seen = _realm.BrokeIn(Me, At, saw)?.Say ?? ""; if (what != "") seen = _realm.Wronged(CrimeKind.Theft, Me, of, At, value, saw).Say;
         return $"{(locked || shut ? "The lock gives. " : "")}{(what == "" ? "There is nothing in it that you can carry or use." : $"You take {what}.")} {seen}".TrimEnd();

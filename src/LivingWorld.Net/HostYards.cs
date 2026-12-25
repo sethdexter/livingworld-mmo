@@ -93,9 +93,10 @@ public sealed partial class Host
 
     /// <summary>The door the land knows at that very spot.</summary>
     (Door Door, Settler Keeper)? DoorAt(BuiltWall w) => w.Door is { } at && Realm.DoorAt(at) is { } x && Map.Distance(x.Door.Middle, at) < 0.1 ? x : null;
-    bool Lets(Settler keeper, int who) => _yards.Find(Realm.Settlers.ToList().IndexOf(keeper)) is { } yard && yard.Lets(who);
-    /// <summary>Whether a locked door is shut to somebody who comes from a spot. It opens to its keeper and to those who may build there, and from within to anybody, so that nobody is locked in.</summary>
-    bool Bars(BuiltWall w, Point from, int who) => DoorAt(w) is { Door: { Locked: true, Broken: false } } x && (who < 0 || !Lets(x.Keeper, who) && (w.Beside || !Within(w, x, from)));
+    /// <summary>Whether a door opens to somebody from outside: to those who may build there, and to whom the land says, its keeper, a guest who has paid, or anybody while the house serves.</summary>
+    bool Lets((Door Door, Settler Keeper) x, int who) => _yards.Find(Realm.Settlers.ToList().IndexOf(x.Keeper)) is { } yard && yard.Lets(who) || Realm.OpensTo(x.Door, Realm.Settlers[who]);
+    /// <summary>Whether a locked door is shut to somebody who comes from a spot. From within it opens to anybody, so that nobody is locked in.</summary>
+    bool Bars(BuiltWall w, Point from, int who) => DoorAt(w) is { Door: { Locked: true, Broken: false } } x && (who < 0 || !Lets(x, who) && (w.Beside || !Within(w, x, from)));
     /// <summary>Whether a spot is on the inner side of a door that leads out of a room.</summary>
     bool Within(BuiltWall w, (Door Door, Settler Keeper) x, Point from)
     {
@@ -104,8 +105,8 @@ public sealed partial class Host
     /// <summary>How a door is to a player where they stand, for their game to show and to stop them at.</summary>
     DoorIs Seems(BuiltWall w, Guest g)
     {
-        if (DoorAt(w) is not { } x) return DoorIs.Opens; if (x.Door.Broken) return DoorIs.Broken; if (!x.Door.Locked || Lets(x.Keeper, g.Who)) return DoorIs.Opens;
-        double far = Map.Distance(x.Door.Middle, g.At); return far < 30 && (far < 1.2 || Realm.DoorsBefore(x.Keeper, g.At).Contains(x.Door)) && Within(w, x, g.At) ? DoorIs.Opens : DoorIs.Barred;
+        if (DoorAt(w) is not { } x) return DoorIs.Opens; if (x.Door.Broken) return DoorIs.Broken; if (!x.Door.Locked) return DoorIs.Opens;
+        double far = Map.Distance(x.Door.Middle, g.At); if (far > 60) return DoorIs.Barred; if (Lets(x, g.Who)) return DoorIs.Opens; return far < 30 && (far < 1.2 || Realm.DoorsBefore(x.Keeper, g.At).Contains(x.Door)) && Within(w, x, g.At) ? DoorIs.Opens : DoorIs.Barred;
     }
     /// <summary>All the doors of a house as they are to a player, in one number. Nought if every one of them opens.</summary>
     int Doors(Lot lot, Guest g) { int all = 0; foreach (var (_, w) in _yards.DoorsOf(lot)) all = unchecked(all * 3 + (int)Seems(w, g)); return all; }

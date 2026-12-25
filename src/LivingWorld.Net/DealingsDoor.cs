@@ -19,7 +19,7 @@ sealed partial class Dealings
             string? why = _realm.WhyNotMend(Me, At);
             rows.Add(new($"Your door, broken in. The doorway stands open to the weather and to anybody until it is mended, which takes {(Realm.PlanksToMendADoor == 1 ? "a plank" : $"{Realm.PlanksToMendADoor} planks")}, a tool and a quarter of the day.{(why != null ? "\n" + Faint(why) : "")}{News(here)}", new Knob("doormend", "Mend it", why == null)));
         }
-        else if (here is { Locked: true }) rows.Add(new($"Your door, with a lock on it. It opens to you and to those you let build here, and to nobody else unless they break it in. It keeps out the weather and the neighbours as a wall does.{News(here)}"));
+        else if (here is { Locked: true }) rows.Add(new($"Your door, with a lock on it. {(_realm.OpenHouse(here) ? "While somebody keeps the house it opens to whoever comes for a bed or an evening. What you would keep from them wants a lock of its own." : "It opens to you, to those you let build here and to a guest who has paid for a bed behind it, and to nobody else unless they break it in.")} It keeps out the weather and the neighbours as a wall does.{News(here)}"));
         else if (here != null)
         {
             var offer = _realm.DoorLockOffer(Me, At); string says = "Your door. It keeps out the weather and the neighbours as a wall does, but anybody else may lift the latch.";
@@ -28,7 +28,7 @@ sealed partial class Dealings
         else if (_realm.DoorAt(At) is { } x)
         {
             bool tool = Me.Has(Ware.Tool) >= 1, day = Me.DayLeft(_realm.Day) >= Realm.LockTakes - 0.01;
-            rows.Add(x.Door.Broken ? new("Somebody's door, broken in. The doorway stands open.") : new($"Somebody's door. {(x.Door.Locked ? "It is locked." : "It is on the latch, and opens to anybody.")} To break it in takes a quarter of the day, and the edge off a tool.{(!tool ? "\n" + Faint("You have no tool.") : !day ? "\n" + Faint("There is not enough of the day left.") : "")}", new Knob("doorbreak", "Break it in", tool && day)));
+            rows.Add(x.Door.Broken ? new("Somebody's door, broken in. The doorway stands open.") : new($"Somebody's door. {(x.Door.Locked ? !_realm.OpensTo(x.Door, Me) ? "It is locked." : _realm.OpenHouse(x.Door) ? "It has a lock, but the house is open, and somebody lets you in." : "It is locked, and opens to you: you have a bed here tonight." : "It is on the latch, and opens to anybody.")} To break it in takes a quarter of the day, and the edge off a tool.{(!tool ? "\n" + Faint("You have no tool.") : !day ? "\n" + Faint("There is not enough of the day left.") : "")}", new Knob("doorbreak", "Break it in", tool && day)));
         }
         if (_realm.DoorOf(Me, At) == null && _realm.DoorAt(At) is { Door.Broken: false }) rows.Add(new(Faint("Breaking it in is a crime, if anybody sees it.")));
         if (all) foreach (var d in _realm.SteadOf(Me)?.Doors.Where(d => d != here && (d.Broken || News(d) != "")) ?? Array.Empty<Door>())
