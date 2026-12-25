@@ -94,6 +94,23 @@ public class SharedFights
         Assert.True(Until(host, both, () => b.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id.StartsWith("buyat:")) == true)); b.Do($"buyat:{stall.Id}:{(int)Ware.Bread}:1:7"); Assert.True(Until(host, both, () => bob.Coins == his - 7)); Assert.Equal(6, bob.Has(Ware.Bread)); Assert.Equal(3, stall.Has(Ware.Bread)); Assert.Equal(all, realm.CountCoins());
     }
 
+    /// <summary>The one who was wronged calls it settled, face to face. Who was under a hood they learn only if that one owns up.</summary>
+    [Fact]
+    public void WhoeverWasWrongedCallsItSettledFaceToFace()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var realm = host.Realm; var told = new List<string>(); a.Told += told.Add; bool Says(Visit v, string what) => v.Page?.Lines.Any(l => l.Text.Contains(what)) == true; string? On(Visit v, string id) => v.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Id.StartsWith(id) && k.Can).Id;
+        void Opens(Visit v) { v.Do("close"); Until(host, both, () => false, 0.4); v.Do("use"); Assert.True(Until(host, both, () => v.Page?.Title == "Somebody stands before you"), v.Stands.Prompt); }
+        void Hood(bool up) => typeof(Settler).GetProperty("Hooded")!.SetValue(ann, up);
+        // Robbed by somebody in a hood: speaking to them does not tell who it was, with the hood up or down, and there is nothing to forgive.
+        realm.Drink(ann, a.At); realm.Drink(bob, b.At); Hood(true); realm.Wronged(CrimeKind.Robbery, ann, bob, a.At, 60, new List<int>()); Hood(false); var wrong = Assert.Single(realm.Wrongs); Assert.False(wrong.HarmedSawFace);
+        Opens(b); Assert.False(Says(b, "done you wrong")); b.Do("forgive:" + On(b, "help:")!.Split(':')[1]); Until(host, both, () => false, 0.4); Assert.False(wrong.Forgiven);
+        // They own up, hand over what was taken, and it is over. Only the one it was done to can say so.
+        Opens(a); Assert.True(Says(a, "You have done them wrong")); Assert.Null(On(a, "forgive:")); a.Do(On(a, "ownup:")!); Assert.True(Until(host, both, () => Says(b, "They have done you wrong") && Says(b, "60"))); Assert.True(Until(host, both, () => Says(a, "They know that it was you"))); Assert.Null(On(a, "ownup:"));
+        b.Do(On(b, "forgive:")!); Assert.True(Until(host, both, () => realm.Wrongs.Count == 0 && told.Any(t => t.Contains("settled between you")))); Assert.True(Until(host, both, () => !Says(b, "done you wrong") && !Says(a, "done them wrong")));
+        // Somebody whose face they saw they know again, though not under a hood.
+        realm.Wronged(CrimeKind.Theft, ann, bob, a.At, 20, new List<int>()); Assert.True(Until(host, both, () => On(b, "forgive:") != null)); Hood(true); Assert.True(Until(host, both, () => On(b, "forgive:") == null)); Hood(false); Assert.True(Until(host, both, () => On(b, "forgive:") != null)); b.Do(On(b, "forgive:")!); Assert.True(Until(host, both, () => realm.Wrongs.Count == 0));
+    }
+
     /// <summary>Struck down with nobody of the land about, they tell a village themselves, and its guards then know who did it.</summary>
     [Fact]
     public void WhoeverWasStruckDownTellsAVillageWhoDidIt()

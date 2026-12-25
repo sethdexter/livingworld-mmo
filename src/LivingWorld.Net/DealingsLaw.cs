@@ -20,6 +20,28 @@ sealed partial class Dealings
         rows.Add(new($"{string.Join("\n", all.Take(5).Select(One))}{(all.Count > 5 ? $"\nAnd {all.Count - 5} more." : "")}{(why != null ? "\n" + Faint(why) : "")}", new Knob("tellof", here != null ? $"Tell {here.Name}" : "Tell people", why == null)));
     }
 
+    /// <summary>Those who have owned up to this one, to their face. It stands for as long as this one is in the land.</summary>
+    readonly HashSet<Settler> _ownedUp = new();
+    /// <summary>What another has done to this one that this one can hold against whoever stands before them: they saw the face and see it now, or the other has owned up.</summary>
+    List<Wrong> Knows(Settler by) => _realm.WrongsDoneTo(Me).Where(w => w.By == by && (_ownedUp.Contains(by) || w.HarmedSawFace && !by.Hooded)).ToList();
+    /// <summary>
+    /// On the page of whoever stands before them: what lies between the two. The one it was done to is told of nothing they do not know,
+    /// so that nobody finds out who was under a hood by speaking to people. The one who did it always knows, and may own up.
+    /// </summary>
+    void PeaceRows(List<Line> rows, int id, Dealings them)
+    {
+        string Worth(IEnumerable<Wrong> all) => all.Sum(w => w.Value) is > 0 and var sum ? $" What was taken or broken comes to about {Coin(sum)}." : "";
+        if (Knows(them.Me) is { Count: > 0 } theirs) rows.Add(new($"[color=#d08770]They have done you wrong{(theirs.Count > 1 ? $", {theirs.Count} times" : "")}.[/color]{Worth(theirs)} What would make it good is between the two of you. Once you call it settled, nobody looks for them on your word any more.", new Knob("forgive:" + id, "Call it settled", true)));
+        var mine = _realm.WrongsDoneTo(them.Me).Where(w => w.By == Me).ToList(); if (mine.Count == 0) return; bool known = them.Knows(Me).Count == mine.Count;
+        rows.Add(new($"You have done them wrong{(mine.Count > 1 ? $", {mine.Count} times" : "")}.{Worth(mine)} {(known ? "They know that it was you. Hand them what they will take for it: only they can call it settled." : "They do not know all of it. Only once they do can they call it settled.")}", known ? Array.Empty<Knob>() : new[] { new Knob("ownup:" + id, "Own up to it", true) }));
+    }
+    string Peace(string what, int id)
+    {
+        if (Near.FirstOrDefault(n => n.Id == id).Deals is not { } them || !_realm.Beside(Me, them.Me)) return "They are too far away.";
+        if (what == "ownup") { if (!_realm.WrongsDoneTo(them.Me).Any(w => w.By == Me)) return "There is nothing to own up to."; them._ownedUp.Add(Me); them.Say("Whoever stands before you owns up to having done you wrong. F shows what it was."); return "You own up to it. What comes of it is theirs to say."; }
+        if (Knows(them.Me).Count == 0) return "That has changed."; string say = _realm.Forgive(Me, them.Me).Say; _ownedUp.Remove(them.Me); them.Say("They call it settled between you."); return say;
+    }
+
     /// <summary>What a button for that does. Null if it is none of these.</summary>
     string? LawDo(string what, Point at) => what == "tellof" ? Hears() == null ? "There is nobody here to tell." : _realm.TellOf(Me, at).Say : null;
 }

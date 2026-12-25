@@ -127,6 +127,14 @@ public partial class OnlineMain
     }
 
     /// <summary>For trying it without hands, with somebody at the server who sees to it that there is something to put by, and that the chest is then another's: three walls and a floor, a chest on it, and a hand in it.</summary>
+    async Task Peace(Func<double, Task> wait, Func<string, Task> snap)
+    {
+        // Whoever robbed this one stands before them, owns up, and is forgiven.
+        async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.1); } string? Offered() => _visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Id.StartsWith("forgive:")).Id;
+        await Till(() => _told.Any(t => t.Contains("owns up")), 60); await wait(1); await snap("1-they-own-up"); _visit.Do("use"); await Till(() => Offered() != null, 6); await wait(0.5); await snap("2-to-settle"); if (Offered() is { } id) _visit.Do(id); await wait(1.5); await snap("3-settled");
+        GD.Print($"chest: peace, prompt '{_visit.Stands.Prompt}', told '{string.Join(" / ", _told)}'");
+    }
+
     async Task Coffer(Func<double, Task> wait, Func<string, Task> snap)
     {
         ulong began = Time.GetTicksMsec(); int Stands() => _visit.Built.Values.Sum(b => b.Lot.Pieces.Count); Knob? Offered(string id) => _visit.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Can && k.Id.StartsWith(id)).Cast<Knob?>().FirstOrDefault();
