@@ -83,4 +83,54 @@ public class Marches
         }
         Assert.Fail("no camp anybody went out against");
     }
+
+    /// A village remembers who was there when it went out counting on them, and counts on a word by how it was kept. Another village knows nothing of it.
+    [Fact]
+    public void AVillageCountsOnAWordByHowItWasKeptThere()
+    {
+        for (int seed = 1; seed <= 6; seed++)
+        {
+            var r = new Realm(new RealmOptions { Seed = seed }); r.RunDays(8 * World.DaysPerYear); var frames = new RealmFrames(r); var here = r.Settle(3_000_000); var friends = Enumerable.Range(0, 20).Select(_ => r.Settle(0)).ToList(); var early = r.Settle(0);
+            foreach (var c in (from s in r.Places.Where(p => p.Living) from t in r.Threats(s.Id) where !t.Road && t.Trolls > 4 orderby t.Trolls descending, s.Id select (S: s, t.Clan)).ToList())
+            {
+                if (r.Musters.Any(o => o.Place == c.S.Id) || r.CallOut(here, c.S.Centre, c.Clan, false, 0) is not { } m) continue;
+                // Twenty say they will come and stay away. One comes. One takes their word back the same evening, before anybody has set out.
+                foreach (var f in friends) { r.GoAlong(f, m, true); r.Stands(f, new(0, 0)); Assert.Equal(1, r.WordCounts(c.S, f)); } r.GoAlong(here, m, true); r.Stands(here, r.Clans[c.Clan].Camp); r.GoAlong(early, m, true); Assert.False(r.OnTheRoad(m)); r.GoAlong(early, m, false);
+                if (m.Asks < 0) continue; r.CallOut(here, c.S.Centre, c.Clan, false, m.Asks + 2000);
+                int turned = r.MarchesTurnedBack, first = 0; for (int h = 0; h < 24 * 6 && r.MarchesTurnedBack == turned && r.Musters.Contains(m); h++) { frames.Next(); if (m.Party.Count > 0) first = m.Party.Count; }
+                if (r.MarchesTurnedBack == turned) continue;
+                Assert.All(friends, f => { Assert.Equal(1, r.WordBroken(c.S, f)); Assert.Equal(0, r.WordKept(c.S, f)); Assert.Equal(1 / 3.0, r.WordCounts(c.S, f), 6); Assert.DoesNotContain(f, m.With); });
+                Assert.Equal(1, r.WordKept(c.S, here)); Assert.Equal(0, r.WordBroken(c.S, here)); Assert.Equal(1, r.WordCounts(c.S, here)); Assert.Contains(here, m.With); Assert.Equal(0, r.WordBroken(c.S, early)); Assert.Equal(1, r.WordCounts(c.S, early));
+                var other = r.Places.First(p => p.Living && p.Id != c.S.Id); Assert.Equal(1, r.WordCounts(other, friends[0]));
+                // They say so again, and whatever it lacks is put up. The village now sends more of its own than the first time, or does not go on their word.
+                foreach (var f in friends) r.GoAlong(f, m, true); if (m.Asks > m.Purse) r.CallOut(here, c.S.Centre, c.Clan, false, m.Asks - m.Purse);
+                int second = 0; turned = r.MarchesTurnedBack; for (int h = 0; h < 24 * 6 && r.MarchesTurnedBack == turned && r.Musters.Contains(m); h++) { frames.Next(); if (m.Party.Count > 0) second = m.Party.Count; }
+                Assert.True(second == 0 || second > first, $"{first} went the first time and {second} the second");
+                if (r.MarchesTurnedBack > turned) Assert.All(friends, f => Assert.Equal(1 / 5.0, r.WordCounts(c.S, f), 6));
+                Assert.Equal(r.CoinsBrought, r.CountCoins()); return;
+            }
+        }
+        Assert.Fail("no march turned back");
+    }
+
+    /// Whoever takes their word back once the others are on the road has broken it: the others turn back all the same, and it is remembered.
+    [Fact]
+    public void TakingOnesWordBackOnceTheOthersAreOnTheRoadIsBreakingIt()
+    {
+        for (int seed = 1; seed <= 6; seed++)
+        {
+            var r = new Realm(new RealmOptions { Seed = seed }); r.RunDays(8 * World.DaysPerYear); var frames = new RealmFrames(r); var here = r.Settle(3_000_000); var friends = Enumerable.Range(0, 60).Select(_ => r.Settle(0)).ToList();
+            foreach (var c in (from s in r.Places.Where(p => p.Living) from t in r.Threats(s.Id) where !t.Road && t.Trolls > 4 orderby t.Trolls descending, s.Id select (S: s, t.Clan)).ToList())
+            {
+                if (r.Musters.Any(o => o.Place == c.S.Id) || r.CallOut(here, c.S.Centre, c.Clan, false, 0) is not { } m) continue;
+                foreach (var f in friends) { r.GoAlong(f, m, true); r.Stands(f, new(0, 0)); } r.Stands(here, new(0, 0)); if (m.Asks < 0) continue; r.CallOut(here, c.S.Centre, c.Clan, false, m.Asks + 2000);
+                for (int h = 0; h < 24 * 6 && r.Musters.Contains(m) && !r.OnTheRoad(m); h++) frames.Next(); if (!r.OnTheRoad(m)) continue;
+                var party = m.Party.ToList(); int turned = r.MarchesTurnedBack; foreach (var f in friends) r.GoAlong(f, m, false); Assert.Empty(m.With); Assert.All(friends, f => Assert.Equal(0, r.WordBroken(c.S, f)));
+                for (int h = 0; h < 24 && r.MarchesTurnedBack == turned; h++) frames.Next();
+                Assert.Equal(turned + 1, r.MarchesTurnedBack); Assert.All(party, i => Assert.True(r.Souls[i].Alive)); Assert.All(friends, f => { Assert.Equal(1, r.WordBroken(c.S, f)); Assert.Equal(1 / 3.0, r.WordCounts(c.S, f), 6); });
+                Assert.Contains(m, r.Musters); Assert.False(r.OnTheRoad(m)); return;
+            }
+        }
+        Assert.Fail("nobody set out");
+    }
 }

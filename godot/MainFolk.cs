@@ -584,8 +584,14 @@ public partial class RealmMain
                     string tale = _realm.Events.LastOrDefault(e => e.Kind == "battle" && e.Text.Contains($"from {place.Name} go out"))?.Text ?? "";
                     Check(_realm.MarchesTurnedBack == turned + 1 && _realm.MarchesLost == lost && !fought && party.All(i => _realm.Souls[i].Alive) && _self!.Health > 50, $"at the camp nobody strikes a blow, all {party.Count} are alive and the player is whole ({_self!.Health:0} of 100): {tale}");
                     Check(_realm.Musters.Contains(m) && m.With.Count == 1 && m.With.Contains(_self!) && m.Purse == put && m.Out < 0, $"the call stands with the one who came, {m.Purse} coins still lie ready, and it now wants about {m.Wants} and {(m.Asks < 0 ? "more than would go" : $"{m.Asks} coins")}");
-                    for (int h = 0; h < 3; h++) Hour(); To(place.Centre); await Frames(5); Open("muster"); await Snap("03-the-call-stands-without-them"); ClosePage(); long had = _self!.Coins; FolkDo($"folk:goalong:{clan}:0"); FolkDo($"folk:takeback:{clan}:0");
-                    Check(_self.Coins == had + put && !m.With.Contains(_self), $"the player takes their {put} coins back"); return;
+                    for (int h = 0; h < 3; h++) Hour(); To(place.Centre); await Frames(5); Open("muster"); await Snap("03-the-call-stands-without-them"); ClosePage();
+                    Check(friends.All(f => _realm.WordBroken(place, f) == 1 && Math.Abs(_realm.WordCounts(place, f) - 1 / 3.0) < 1e-6) && _realm.WordKept(place, _self!) == 1 && _realm.WordCounts(place, _self) == 1, $"{place.Name} remembers: the twenty count for {_realm.WordCounts(place, friends[0]):P0} of a hand each from now on, the player in full");
+                    // The player has said they will come and stands by it, the coin it lacks is put up, and once the others are on the road the player stays behind.
+                    long lacks = Math.Max(0, m.Asks - m.Purse) + 2000; _realm.Bring(_self, lacks); FolkDo($"folk:callout:{clan}:0:{lacks}");
+                    for (int h = 0; h < 24 * 6 && _realm.Musters.Contains(m) && !_realm.OnTheRoad(m); h++) Hour(); if (!_realm.Musters.Contains(m) || !_realm.OnTheRoad(m)) { Check(false, $"nobody set out a second time, though {m.Purse} coins lie ready and {m.Asks} are asked"); return; }
+                    int second = m.Party.Count, wonBefore = _realm.MarchesWon; Open("muster"); await Snap("04-on-the-road-and-counting-on-the-player"); ClosePage(); FolkDo($"folk:goalong:{clan}:0"); for (int h = 0; h < 24 && _realm.Musters.Contains(m) && _realm.OnTheRoad(m); h++) Hour();
+                    Check(second > party.Count && _realm.WordBroken(place, _self) == 1 && _realm.WordKept(place, _self) == 1 && _realm.WordCounts(place, _self) == 0.5, $"{second} go the second time ({party.Count} the first). The player stays behind once they are on the road: {place.Name} holds it against them and counts their word for {_realm.WordCounts(place, _self):P0}. {_realm.MarchesWon - wonBefore} won without the player");
+                    To(place.Centre); await Frames(5); Open("muster"); await Snap("05-the-village-remembers"); ClosePage(); return;
                 }
             }
             GD.Print("folk --   nobody would go against any trolls");
@@ -1141,6 +1147,8 @@ public partial class RealmMain
             if (OS.GetCmdlineUserArgs().Contains("--crowded-only")) await PlayCrowded();
             if (OS.GetCmdlineUserArgs().Contains("--gate-only")) await PlayGate();
             if (OS.GetCmdlineUserArgs().Contains("--away-only")) await PlayAway();
+            // These two are whole in themselves: the fighting and the saving further down are not run after them.
+            if (OS.GetCmdlineUserArgs().Any(x => x is "--gate-only" or "--away-only")) { GetTree().Quit(bad == 0 ? 0 : 1); return; }
             if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
             {
             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");

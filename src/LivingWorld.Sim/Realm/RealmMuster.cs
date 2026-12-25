@@ -16,6 +16,8 @@ public sealed class Muster
     public readonly List<int> Party = new(); internal readonly List<long> Owed = new(); public int Out = -1, Hour; internal int At = -1;
     /// <summary>Played people who have said they will be there.</summary>
     public readonly List<Settler> With = new();
+    /// <summary>Those of them the others counted on when they set out. Whoever takes their word back after that is still one of these.</summary>
+    internal readonly List<Settler> Promised = new();
 }
 /// <summary>Coin somebody has put up: a family, a place, or somebody who is played.</summary>
 public sealed class Gift { public int Family = -1, Place = -1; public Settler? Who; public long Coins; }
@@ -24,6 +26,8 @@ public sealed partial class Settler
 {
     /// <summary>Where they were last seen to stand.</summary>
     internal Point? StoodAt;
+    /// <summary>How often they were there when a place went out counting on them, and how often not, by place.</summary>
+    internal readonly Dictionary<int, int> WordKept = new(), WordBroken = new();
 }
 
 /// <summary>
@@ -71,6 +75,14 @@ public sealed partial class Realm
     public void GoAlong(Settler who, Muster m, bool goes) { if (!_musters.Contains(m)) return; m.With.Remove(who); if (goes) m.With.Add(who); Reckon(m); who.Touch(); }
     /// <summary>Takes back what they put up, as long as nobody has set out for it.</summary>
     public bool TakeBack(Settler who, Muster m) { if (m.Out >= 0 || m.Gifts.Find(g => g.Who == who) is not { } mine) return false; m.Gifts.Remove(mine); who.Pay(mine.Coins); if (m.By == who && m.Gifts.Count == 0) _musters.Remove(m); else Reckon(m); who.Touch(); return true; }
+    /// <summary>How far a place counts on somebody who says they will be there: in full until they have stayed away from a march of its own, and after that by how often they came and how often they did not.</summary>
+    public double WordCounts(Settlement s, Settler who) { int kept = WordKept(s, who), broke = WordBroken(s, who); return (1.0 + kept) / (1 + kept + 2 * broke); }
+    public int WordKept(Settlement s, Settler who) => who.WordKept.GetValueOrDefault(s.Id);
+    public int WordBroken(Settlement s, Settler who) => who.WordBroken.GetValueOrDefault(s.Id);
+    /// <summary>Whether those who go are on the road. Whoever takes their word back now has broken it.</summary>
+    public bool OnTheRoad(Muster m) => m.Out >= 0 && m.At >= 0;
+    /// <summary>What those who have said they will be there come to, as the place counts on each.</summary>
+    double Counted(Muster m) { var s = Places[m.Place]; double all = 0; foreach (var w in m.With) all += Might(w) * WordCounts(s, w); return all; }
     /// <summary>They are here now. Whoever has said they would be at a fight has to be.</summary>
     public void Stands(Settler who, Point at) => who.StoodAt = at;
 
@@ -92,7 +104,7 @@ public sealed partial class Realm
     /// <summary>Everybody who hears of it thinks it over, and it comes out what it would take.</summary>
     List<(Soul P, long Asks)> Reckon(Muster m)
     {
-        double theirs = Rumour(m), goal = theirs * WantsOdds, ours = m.With.Sum(Might); var place = Places[m.Place]; m.Wants = (int)Math.Ceiling(goal / FolkStrength); m.Asks = -1; m.Willing = 0;
+        double theirs = Rumour(m), goal = theirs * WantsOdds, ours = Counted(m); var place = Places[m.Place]; m.Wants = (int)Math.Ceiling(goal / FolkStrength); m.Asks = -1; m.Willing = 0;
         var all = new List<(Soul P, double Asks)>();
         foreach (var s in Places) if (s.Living && Map.Distance(s.Centre, place.Centre) < HearsOf) foreach (var p in Able(s)) if (Larder(Families[p.Family]) > 1.5 && !_musters.Exists(o => o != m && o.Party.Contains(p.Id))) all.Add((p, GoesFor(p, m, m.Wants)));
         all.Sort((a, b) => a.Asks != b.Asks ? a.Asks.CompareTo(b.Asks) : a.P.Id.CompareTo(b.P.Id)); long purse = m.Purse; int go = 0; double least = double.MaxValue, sum = 0;
@@ -147,7 +159,8 @@ public sealed partial class Realm
         var clan = Clans[m.Clan]; var foes = Against(m).Where(i => !_strikes.Exists(x => x.Clan == clan && x.Fight.Trolls.Contains(i))).ToList();
         if (foes.Count == 0) { Disband(m); return; }
         var party = m.Party.Select(i => Souls[i]).Where(p => p.Alive && !p.Sick && p.Health > 0.5).ToList(); var owed = party.Select(p => m.Owed[m.Party.IndexOf(p.Id)]).ToList(); m.Party.Clear(); m.Party.AddRange(party.Select(p => p.Id)); m.Owed.Clear(); m.Owed.AddRange(owed);
-        if (party.Sum(Strength) + m.With.Sum(Might) < Rumour(m) * 1.1) { m.Party.Clear(); m.Owed.Clear(); m.Out = -1; return; }
+        if (party.Sum(Strength) + Counted(m) < Rumour(m) * 1.1) { m.Party.Clear(); m.Owed.Clear(); m.Out = -1; return; }
+        m.Promised.Clear(); m.Promised.AddRange(m.With);
         foreach (var p in party) Eaten(Families[p.Family], 1);
         // At a camp the warriors stand. Each of the others stands by its hut or runs, as its own mettle has it against what it sees coming.
         if (!m.Road) { double coming = party.Sum(Strength) + m.With.Sum(Might); var all = Stand(clan.Id, coming, m.Place); var stand = foes.Where(all.Contains).ToList(); Ran += foes.Count - stand.Count; Stood += stand.Count(i => Souls[i].Calling != Job.Warrior); foes = stand; }
@@ -163,10 +176,14 @@ public sealed partial class Realm
     {
         var fight = Fights[m.At]; var fallen = (List<int>)fight.Fallen; var clan = Clans[m.Clan]; var s = Places[m.Place]; int day = fight.Day;
         var trolls = fight.Trolls.Select(i => Souls[i]).Where(p => p.Alive).ToList(); var party = fight.Defenders.Select(i => Souls[i]).Where(p => p.Alive).ToList(); var there = m.With.Where(w => w.StoodAt is { } at && Map.Distance(at, fight.At) < 150).ToList();
-        // At the camp they see who has come. If some who said they would be there are not, and without them they are fewer than they would have set out as, nobody strikes a blow: they go home, and the call stands without those who stayed away.
-        if (m.With.Count > there.Count && trolls.Count > 0 && party.Sum(Strength) + there.Sum(Might) < Rumour(m) * 1.1)
+        // At the camp they see who has come, and remember it. If some they counted on are not there, and without them they are fewer than they would have set out as, nobody strikes a blow:
+        // they go home, and the call stands without those who stayed away.
+        var absent = m.Promised.Where(w => !there.Contains(w)).ToList();
+        foreach (var w in m.Promised) { var word = absent.Contains(w) ? w.WordBroken : w.WordKept; word[s.Id] = word.GetValueOrDefault(s.Id) + 1; w.Touch(); }
+        m.Promised.Clear();
+        if (absent.Count > 0 && trolls.Count > 0 && party.Sum(Strength) + there.Sum(Might) < Rumour(m) * 1.1)
         {
-            int away = m.With.Count - there.Count; m.With.RemoveAll(w => !there.Contains(w)); fight.CalledOff = true; m.Party.Clear(); m.Owed.Clear(); m.Out = -1; m.At = -1; MarchesTurnedBack++; Reckon(m);
+            int away = absent.Count; m.With.RemoveAll(absent.Contains); fight.CalledOff = true; m.Party.Clear(); m.Owed.Clear(); m.Out = -1; m.At = -1; MarchesTurnedBack++; Reckon(m);
             string against = m.Road ? "the trolls on the road" : $"{clan.Name}'s camp", stayed = away == 1 ? "One who said they would be there is not" : $"{away} who said they would be there are not";
             Tell("battle", party.Count + there.Count == 0 ? $"Nobody goes out from {s.Name} against {against}. {stayed}." : $"{party.Count + there.Count} from {s.Name} go out against {against}. {stayed}, and they turn back without a blow struck.", fight.Hour + 1, day); return;
         }
