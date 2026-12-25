@@ -121,6 +121,14 @@ public sealed partial class Host
             if (o.Brawl.DownAt < 0 && d < least && Math.Abs(o.Up - g.Up) < OutOfReach && Ahead(g.At, toward, o.At, with.Reach, Combat.StrikeArc) && Between(g.At, o.At, Math.Min(g.Up, o.Up))) { least = d; hit = o; troll = -1; }
             foreach (var f in o.Brawl.Fray.Foes) if (Map.Distance(f.At, g.At) is var e && e < least && g.Up < OutOfReach && Ahead(g.At, toward, f.At, with.Reach, Combat.StrikeArc) && Open(g.At, f.At)) { least = e; hit = o; troll = f.Id; }
         }
+        int soul = -1; var stood = default(Point); double turned = 0;
+        for (int i = 0; i < _now.Count; i++)
+        {
+            // Nobody strikes a child, and whoever is in a fight of their own already looks after themselves.
+            ref readonly var w = ref _now.Walkers[i]; if (w.Look is Look.Child or Look.Troll or Look.TrollWarrior || _part >= w.FallsAt || !w.At(_part, out var p, out double facing, out _) || Map.Distance(p, g.At) is var d && d >= least || g.Up >= OutOfReach) continue;
+            if (Realm.Souls[w.Id] is { Alive: true, Clan: < 0, Family: >= 0 } && !Loose(w.Id) && Ahead(g.At, toward, p, with.Reach, Combat.StrikeArc) && Between(g.At, p)) { least = Map.Distance(p, g.At); soul = w.Id; stood = p; turned = facing; }
+        }
+        if (soul >= 0) { Beats(g, soul, stood, turned, with); return; }
         if (hit == null) return;
         if (troll >= 0) { if (hit.Brawl.Fray.Meddle(troll, with, -1) is { What: FrayNews.FoeKilled } n) Slain(g, n.Foe, n.At, n.Facing); return; }
         var v = hit.Brawl; bool caught = Shielded(hit) && Math.Abs(Turn(hit.Facing, Math.Atan2(g.At.Y - hit.At.Y, g.At.X - hit.At.X))) <= Combat.ShieldArc;
@@ -136,6 +144,26 @@ public sealed partial class Host
         if (!caught && (with.Fells || with.Breaks)) { v.ShakenUntil = _time + (with.Fells ? Duel.Flat : Duel.Shaken); v.Spoilt = v.Fray.Swinging; }
         if (them.Health <= 0) Down(hit, g, -1);
     }
+    /// <summary>One of the land's people is struck. A guard stands and may know who did it; anybody else who lives runs for home, and stays in for the hour after.</summary>
+    void Beats(Guest g, int id, Point at, double facing, Weapon with)
+    {
+        var me = g.Deals.Me; var p = Realm.Souls[id]; string name = p.Name; bool first = !(_set.TryGetValue((me, id), out double began) && _time - began < Duel.Began);
+        if (_frames.Strike(me, id, Math.Max(1, (int)Math.Round(with.Harm * Duel.PersonTakes)), first, g.Deals.Saw()) is not { } came) return; _set[(me, id)] = _time;
+        if (came.Died) { _set.Remove((me, id)); g.Deals.Do("close", _time); Dies(id, at, facing, true); g.Deals.Say($"{name} is dead. {came.Deed?.Say}"); return; }
+        if (came.Deed is { } deed) g.Deals.Say($"You have struck {name}. {deed.Say}"); if (p.Calling != Job.Guard && Map.Distance(at, Realm.HomeOf(Realm.Families[p.Family])) < ByHome) Bolts(id, at);
+    }
+    readonly Dictionary<(Settler By, int To), double> _set = new();
+    /// <summary>From where they stand they run home by the lanes, as fast as they can, and in at the door.</summary>
+    void Bolts(int id, Point at)
+    {
+        var home = Realm.HomeOf(Realm.Families[Realm.Souls[id].Family]); var way = Realm.Way(at, home); double far = TownPlan.Length(way), start = _part + 0.5 / _o.SecondsPerHour, takes = far / Runs / _o.SecondsPerHour;
+        for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i] is var w && w.Id == id)
+            _now.Walkers[i] = far < 1 || start >= 0.999 ? new Walker { Id = id, Look = w.Look, Job = w.Job, From = at, To = at, Facing = w.Facing, FallsAt = 2, Size = w.Size }
+                : new Walker { Id = id, Look = w.Look, Job = w.Job, From = at, To = start + takes > 1 ? TownPlan.Along(way, far * (1 - start) / takes) : home, Path = way, Metres1 = Math.Min(far, far * (1 - start) / takes), Start = (float)start, Stop = (float)Math.Min(1, start + takes), HiddenAfter = start + takes <= 1, FallsAt = 2, Size = w.Size };
+        if (_hasReady) for (int i = 0; i < _ready.Count; i++) if (_ready.Walkers[i] is var w && w.Id == id) _ready.Walkers[i] = new Walker { Id = id, Look = w.Look, Job = w.Job, From = home, To = home, HiddenBefore = true, HiddenAfter = true, FallsAt = 2, Size = w.Size };
+    }
+    /// <summary>Metres a second somebody makes who is running from a blow, and how far from home they still make for it. Whoever is out on the roads has only the road.</summary>
+    const double Runs = 4.6, ByHome = 600;
     bool Recently(Settler by, Settler to) => _began.TryGetValue((by, to), out double at) && _time - at < Duel.Began;
 
     void Slain(Guest g, int troll, Point at, double facing) { Dies(troll, at, facing, true); long had = Realm.Slay(g.Deals.Me, troll); g.Deals.Say(had > 0 ? $"The troll is down. It had {had:N0} coins on it." : "The troll is down."); }

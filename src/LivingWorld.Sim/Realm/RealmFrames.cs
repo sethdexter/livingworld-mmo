@@ -538,6 +538,15 @@ public sealed class RealmFrames
     public Deed Rob(Settler who, int victim, Point at, double hourPart = 1, Frame? shown = null) { var (no, saw) = Eyes(who, victim, at, hourPart, shown); return no ?? Realm.TakePurse(who, victim, saw); }
     /// <summary>Kills somebody, for good.</summary>
     public Deed Kill(Settler who, int victim, Point at, double hourPart = 1, Frame? shown = null) { var (no, saw) = Eyes(who, victim, at, hourPart, shown); if (no is { } n) return n; _beings.Remove(victim); return Realm.Murder(who, victim, saw); }
+    /// <summary>
+    /// A blow has met one of the land's people. It wounds them as it would anybody, and may be their death. The first blow of a fight is a
+    /// wrong, and so is a killing; <paramref name="first"/> says whether this one began it. Null if there was nobody alive to meet.
+    /// </summary>
+    public (bool Died, Deed? Deed)? Strike(Settler who, int victim, int harm, bool first, List<int> saw)
+    {
+        if (!Realm.Settlers.Contains(who) || victim < 0 || victim >= Realm.Souls.Count || Realm.Souls[victim] is not { Alive: true, Clan: < 0, Family: >= 0 }) return null;
+        var (died, deed) = Realm.Beats(who, victim, harm, first, saw); if (died) _beings.Remove(victim); return (died, deed);
+    }
     /// <summary>The guards near enough to know somebody for one their place wants.</summary>
     public List<int> GuardsWhoKnow(Settler who, Point at, double hourPart = 1, Frame? shown = null)
     {

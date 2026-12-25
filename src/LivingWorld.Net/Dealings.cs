@@ -51,8 +51,6 @@ sealed partial class Dealings
     public void Say(string word) => _news = _news == "" ? word : _news + " " + word;
     /// <summary>Gives up what they were busy with.</summary>
     public void Stop() => _busy = Busy.None;
-    /// <summary>One of the land's people whom this player has just killed, for the server to lay them where they fell.</summary>
-    public (int Id, Point At)? Killed;
     /// <summary>The other players within reach of a hand. Set before each call.</summary>
     public List<(int Id, Dealings Deals)> Near = new();
     /// <summary>What the players have built, and which of the land's settlers this one is.</summary>
@@ -237,7 +235,7 @@ sealed partial class Dealings
         if (id < 0 || id >= _realm.Souls.Count || _realm.Souls[id] is not { Alive: true, Clan: < 0, Family: >= 0 } p || _frames.Where(id, Part, Now) is not { Indoors: false } there || Map.Distance(there.At, At) > HireBoard.Near) return null;
         var (name, line, facts) = _frames.Describe(id);
         return new(name, Faint(line) + "\n" + string.Join("\n", facts), new[] { new Line("", new Knob($"trade:{p.Family}", "Trade with their family", !_realm.Shuns(_realm.Families[p.Family], Me)), new Knob("jobs", "Ask who needs work done", true), new Knob("beds", "Ask for a bed", true), new Knob($"gift:{id}", "Give them something", true)),
-            new Line(Faint("Against the law, if anybody sees and tells:"), new Knob($"rob:{id}", "Demand their purse", InHand != Arm.None), new Knob($"steal:{id}", "Take what they have", true), new Knob($"kill:{id}", "Kill them", InHand != Arm.None)) });
+            new Line(Faint("Against the law, if anybody sees and tells:"), new Knob($"rob:{id}", "Demand their purse", InHand != Arm.None), new Knob($"steal:{id}", "Take what they have", true)) });
     }
 
     Sheet? Jobs()
@@ -361,7 +359,6 @@ sealed partial class Dealings
             case "coat": _word = _realm.ChangeClothes(Me).Say; break;
             case "rob": _word = Said(_frames.Rob(Me, N(1), At, Part, Now)); break;
             case "steal": _word = Said(_frames.Steal(Me, N(1), 5, At, Part, Now)); break;
-            case "kill": var body = _frames.Where(N(1), Part, Now); var deed = _frames.Kill(Me, N(1), At, Part, Now); _word = deed.Say; if (deed.Done && body is { } lay) { Killed = (N(1), lay.At); Open(""); } break;
             case "head": _heading = Mine().FirstOrDefault(t => "head:" + Name(t.Job) == what) ?? _heading; break;
             case "drop": if (Mine().FirstOrDefault(t => "drop:" + Name(t.Job) == what) is { } off) _realm.GiveUp(off); break;
             case "bed": _word = _realm.TakeBed(Me, N(1)) ? $"The bed is yours from tonight, for {Me.BedCosts} a night." : "They cannot take you in now."; break;

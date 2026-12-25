@@ -48,6 +48,23 @@ public class SharedFights
         r.Wronged(CrimeKind.Blows, bob, ann, a.At, 0, new List<int>()); r.Wrongs[1].Complained.Add(0); r.Wronged(CrimeKind.Killing, bob, ann, a.At, 0, new List<int>()); Assert.Equal(3, r.Wrongs.Count);
     }
 
+    /// <summary>A weapon meets the land's own people as it meets a player: it wounds, they run home, and it can be their death. There is no button that kills, and a child is not struck.</summary>
+    [Fact]
+    public void ATownspersonIsWoundedRunsHomeAndMayDieOfIt()
+    {
+        var (host, a, b, both, ann, _) = Pair(); using var _1 = host; using var x = a; using var y = b; var r = host.Realm; var now = Of<Frame>(host, "_now"); var told = new List<string>(); a.Told += told.Add; long all = r.CountCoins();
+        var field = a.At; Place(host, b, new(field.X + 40, field.Y)); int Of1(Func<Soul, bool> so) => Enumerable.Range(0, now.Count).First(i => now.Walkers[i].Look is Look.Commoner or Look.Child && r.Souls[now.Walkers[i].Id] is { Alive: true, Clan: < 0, Family: >= 0 } p && so(p));
+        void Stands(int i, Point at) => now.Walkers[i] = new Walker { Id = now.Walkers[i].Id, Look = now.Walkers[i].Look, Job = now.Walkers[i].Job, From = at, To = at, FallsAt = 2 };
+        int c = Of1(p => p.Years(r.Day) is > 5 and < 10); var child = r.Souls[now.Walkers[c].Id]; double well = child.Health; Stands(c, new(field.X + 1.2, field.Y)); a.Strike(0); Until(host, both, () => false, 1.5); Assert.Equal(well, child.Health); Assert.Empty(r.Wrongs); Stands(c, new(field.X + 90, field.Y));
+        int i = Of1(p => p.Years(r.Day) is > 20 and < 50 && p.Calling != Job.Guard && Map.Distance(r.HomeOf(r.Families[p.Family]), field) is > 40 and < 400); var one = r.Souls[now.Walkers[i].Id]; typeof(Soul).GetProperty("Health")?.SetValue(one, 1.0); typeof(Soul).GetField("Health")?.SetValue(one, 1.0); Stands(i, new(field.X + 1.2, field.Y));
+        a.Do("use"); Assert.True(Until(host, both, () => a.Page != null, 5)); Assert.DoesNotContain(a.Page!.Lines, l => l.Knobs.Any(k => k.Id.StartsWith("kill"))); a.Do("close"); a.Strike(0); Assert.True(Until(host, both, () => one.Health < 1, 3)); Assert.Equal(1 - Math.Round(27 * Duel.PersonTakes) / 100, one.Health, 6);
+        var wrong = Assert.Single(r.Wrongs); Assert.Equal((CrimeKind.Blows, one.Id, ann), (wrong.Kind, wrong.Victim, wrong.By)); Assert.True(Until(host, both, () => told.Any(t => t.Contains($"You have struck {one.Name}")), 3));
+        Point Where() { now.Walkers[i].At(host.Clock.Part, out var p, out double _, out bool _); return p; } var home = r.HomeOf(r.Families[one.Family]); double far = Map.Distance(Where(), home); Until(host, both, () => false, 5); Assert.True(Map.Distance(Where(), home) < far - 8, $"{far:0} m from home, now {Map.Distance(Where(), home):0}"); Assert.True(Until(host, both, () => !now.Walkers[i].At(host.Clock.Part, out _, out _, out _), 60), "never went in");
+        // Caught again and again, they die of it. It is one killing, and they lie where they fell.
+        for (int n = 0; n < 12 && one.Alive; n++) { double had = one.Health; Stands(i, new(a.At.X + 1.2, a.At.Y)); a.Strike(0); Until(host, both, () => one.Health < had || !one.Alive, 3); Until(host, both, () => false, 1); }
+        Assert.False(one.Alive); Assert.Equal(CrimeKind.Killing, Assert.Single(r.Wrongs).Kind); Assert.True(Until(host, both, () => told.Any(t => t.Contains($"{one.Name} is dead")), 3)); Assert.Equal(all, r.CountCoins()); Assert.True(now.Walkers[i].FallsAt <= 1);
+    }
+
     [Fact]
     public void AShieldTurnedToTheBlowTakesMostOfIt()
     {

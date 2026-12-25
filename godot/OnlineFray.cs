@@ -53,6 +53,21 @@ public partial class OnlineMain
         _posed = posed; if (_visit.Stands.Doing == Busy.None || posed) _me.Held = ToolOf(arm);
     }
 
+    /// <summary>For trying it without hands: goes up to somebody of the land with an axe and strikes, then watches them run.</summary>
+    async System.Threading.Tasks.Task Assault(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap)
+    {
+        await wait(1); if (_visit.Stands.Arm == Arm.None) _visit.Do("arm"); await wait(1); ulong until = Time.GetTicksMsec() + 100_000; int blows = 0; bool Struck() => _told.Any(t => t.Contains("You have struck")); ulong ran = 0;
+        IEnumerable<Seen> Folks() => _visit.About.Values.Where(q => q.Figure is not (LivingWorld.Net.Figure.Girl or LivingWorld.Net.Figure.Boy or LivingWorld.Net.Figure.Guard) && q.Does != Does.Fall && !q.Troll).OrderBy(q => Map.Distance(new(q.X, q.Y), MyPoint));
+        while (Time.GetTicksMsec() < until && !Struck())
+        {
+            if (Folks().Cast<Seen?>().FirstOrDefault() is not { } to) { await wait(0.3); continue; } var at = new Point(to.X, to.Y); double far = Map.Distance(at, MyPoint);
+            if (far > 1.7) { var way = Round(MyPoint, at); _me.Goal = Main.V(way.Count == 0 || far < 6 ? at : way[0]); await wait(0.1); continue; }
+            _me.Goal = null; if (blows == 0) await snap("1-before"); if (!Swinging) { Strike(Math.Atan2(at.Y - MyPoint.Y, at.X - MyPoint.X)); blows++; } await wait(0.1);
+        }
+        await snap("2-struck"); for (ran = Time.GetTicksMsec(); Time.GetTicksMsec() < ran + 6000; ) { await wait(1); await snap($"3-they-run-{(Time.GetTicksMsec() - ran) / 1000}"); }
+        GD.Print($"chest: assault, {blows} blows, running {Folks().Count(q => q.Does == Does.Run)}, told '{string.Join(" / ", _told)}'");
+    }
+
     /// <summary>For trying it without hands: walks up to the other player and strikes until one of them is down. The first strikes harder; the second holds up what shield they have.</summary>
     async System.Threading.Tasks.Task Bout(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap, bool first)
     {
