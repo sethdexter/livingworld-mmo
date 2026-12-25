@@ -98,6 +98,7 @@ public sealed partial class Realm
 
     void Sleep(Settler who)
     {
+        who.SleptUnder = -1; if (_hostels.Count > 0 && SleepsAsGuest(who)) return;
         if (who.Lodges) return;
         // Under their own roof nobody is paid, and a bed kept elsewhere stands empty for the night.
         if (_berths.Count > 0 && SleepsAt(who) is { } own) { SleepsAtHome(who, own); return; }

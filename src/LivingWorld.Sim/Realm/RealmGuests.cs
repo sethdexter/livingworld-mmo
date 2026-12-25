@@ -15,12 +15,24 @@ public sealed class Hostel
     public int Offered { get; internal set; } public int LastNight { get; internal set; } public int Guests { get; internal set; }
     /// <summary>What happened last, in words for the keeper, and the day it did.</summary>
     public string Word { get; internal set; } = ""; public int WordOn { get; internal set; } = -1;
+    /// <summary>Guests who took a bed themselves and slept in it tonight; counted with the travellers when the night is reckoned.</summary>
+    internal int Walked;
+}
+/// <summary>A let bed as somebody who might sleep in it finds it: whose letting, the price of a night, and why it cannot be had tonight, or null if it can.</summary>
+public readonly record struct BedToHave(Berth Bed, Hostel Hostel, int Price, string? Why) { public bool Free => Why == null; }
+
+public sealed partial class Settler
+{
+    /// <summary>The letting (<see cref="Hostel.Id"/>) under whose roof they slept last night in a bed they paid for, or -1.</summary>
+    public int SleptUnder { get; internal set; } = -1;
 }
 
 public sealed partial class Berth
 {
     /// <summary>True if it is kept for travellers who pay. Its keeper does not sleep in it.</summary>
     public bool Let { get; internal set; }
+    /// <summary>Somebody who has paid for it themselves, the day they did (it is theirs for that night only), what they paid and what of it reached the box.</summary>
+    public Settler? Guest { get; internal set; } public int GuestOn { get; internal set; } = -1; public int GuestPaid { get; internal set; } public long GuestGot { get; internal set; }
 }
 
 // Beds let by the night: travellers who need one away from home choose among every bed on offer in the village, a player's with the innkeepers'.
@@ -49,7 +61,7 @@ public sealed partial class Realm
     /// <summary>Puts the bed they stand at before travellers, or takes it back for themselves. The first bed let in a village asks what a bed goes for there.</summary>
     public bool LetBed(Settler who, Point at, bool let)
     {
-        if (BedOf(who, at) is not { } b) return false; if (!let) { b.Let = false; who.Touch(); return true; } if (WhyNotLet(who, at) != null || PlaceAt(b.At) is not { } s) return false;
+        if (BedOf(who, at) is not { } b) return false; if (!let) { if (!GivesBack(b)) return false; b.Let = false; who.Touch(); return true; } if (WhyNotLet(who, at) != null || PlaceAt(b.At) is not { } s) return false;
         var h = _hostels.Find(x => x.Keeper == who && x.Place == s.Id); if (h == null) _hostels.Add(h = new Hostel { Id = _hostelIds++, Keeper = who, Place = s.Id, Asks = GoesFor(s) });
         b.Let = true; who.Touch(); return true;
     }
@@ -100,6 +112,65 @@ public sealed partial class Realm
     /// <summary>How many of their let beds there could take a guest tonight.</summary>
     public int BedsFit(Hostel h) => Fit(h).Beds.Count;
 
+    // ---- a guest who walks in ----
+
+    /// <summary>True if somebody has paid for that bed for tonight.</summary>
+    bool Spoken(Berth b) => b.Guest != null && b.GuestOn == Day;
+    /// <summary>Beds of that letting travellers took at this morning's market, for tonight.</summary>
+    int Promised(Hostel h) => Math.Clamp((int)Math.Ceiling(h.Offered - h.Books.Stock[(int)Ware.Lodging] - 0.05), 0, h.Offered);
+    /// <summary>
+    /// The let bed of somebody else they stand at, and whether it can be had tonight: a bed must be free of travellers and of others who paid,
+    /// somebody must be there to open the door, and in winter there must be logs for its fire. Null where there is none within reach.
+    /// </summary>
+    public BedToHave? LetBedAt(Settler guest, Point at)
+    {
+        var b = _berths.Where(b => b.Let && b.Keeper != guest && Map.Distance(b.At, at) < Chest.Near).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault(); if (b == null || PlaceAt(b.At) is not { } s || _hostels.Find(x => x.Keeper == b.Keeper && x.Place == s.Id) is not { } h) return null;
+        string? why = null; var fit = Fit(h).Beds;
+        if (!_settlers.Contains(guest)) why = "";
+        else if (Spoken(b)) why = b.Guest == guest ? "It is yours for tonight." : "Somebody has paid for this bed tonight.";
+        else if (_berths.Exists(o => o.Guest == guest && Spoken(o))) why = "You have paid for a bed tonight already.";
+        else if (!DoorKept(h)) why = "Nobody is here to let you in.";
+        else if (!fit.Contains(b)) why = "There are no logs laid by for a fire. Nobody would sleep here in this cold.";
+        else if (fit.Count - Promised(h) - fit.Count(Spoken) < 1) why = "Every bed here is taken tonight.";
+        else if (guest.Coins < h.Asks) why = $"A night is {h.Asks} coins.";
+        return new BedToHave(b, h, h.Asks, why);
+    }
+    /// <summary>
+    /// Pays for tonight in the let bed they stand at, at the price they were shown: refused if it has changed since. The coin goes into the
+    /// keeper's box, less the village's dues, as a traveller's does. It is theirs for this one night.
+    /// </summary>
+    public bool TakeLetBed(Settler guest, Point at, int price)
+    {
+        if (LetBedAt(guest, at) is not { Why: null } o || o.Price != price || guest.Coins < price) return false; var (b, h) = (o.Bed, o.Hostel); var s = Places[Places[h.Place].Market.Seat];
+        guest.Pay(-price); long got = Levy(s, price); h.Books.Coins += got; h.Books.Took += got; s.Market.SoldToday[(int)Ware.Lodging]++; s.Market.PaidToday[(int)Ware.Lodging] += price;
+        b.Guest = guest; b.GuestOn = Day; b.GuestPaid = price; b.GuestGot = got; guest.Touch(); h.Keeper.Touch(); return true;
+    }
+    /// <summary>
+    /// Before a bed somebody has paid for tonight is taken back or apart, they get their coin again: out of the box, then out of the keeper's
+    /// purse, and the dues from the village. False, and nothing moves, if the keeper cannot make it good.
+    /// </summary>
+    bool GivesBack(Berth b)
+    {
+        if (!Spoken(b)) { b.Guest = null; return true; } var guest = b.Guest!; var h = PlaceAt(b.At) is { } at ? _hostels.Find(x => x.Keeper == b.Keeper && x.Place == at.Id) : null; long box = h?.Books.Coins ?? 0;
+        if (box + b.Keeper.Coins < b.GuestGot) return false; long fromBox = Math.Min(box, b.GuestGot); if (h != null) { h.Books.Coins -= fromBox; h.Books.Took = Math.Max(0, h.Books.Took - fromBox); } b.Keeper.Pay(-(b.GuestGot - fromBox));
+        long dues = b.GuestPaid - b.GuestGot; if (h != null) { var s = Places[Places[h.Place].Market.Seat]; dues = Math.Min(dues, s.Treasury); s.Treasury -= dues; } else dues = 0;
+        guest.Pay(b.GuestGot + dues); guest.Touch(); b.Guest = null; return true;
+    }
+    /// <summary>
+    /// The night of somebody who paid for a let bed. Near it when night comes, or away from the game, they sleep in it: it mends as any bed, and in
+    /// winter is warm if its fire can be fed. Elsewhere the bed stood empty and the coin is the keeper's all the same. True if they slept there.
+    /// </summary>
+    bool SleepsAsGuest(Settler who)
+    {
+        var b = _berths.Find(b => b.Guest == who); if (b == null) return false; bool tonight = b.GuestOn == Day; b.Guest = null; if (!tonight) return false;
+        var h = PlaceAt(b.At) is { } s ? _hostels.Find(x => x.Keeper == b.Keeper && x.Place == s.Id) : null; if (h == null) return false;
+        if (!who.Lodges && !(who.Stood is { } at && Map.Distance(at, b.At) < HomeWithin)) return false;
+        h.Walked++; who.SleptUnder = h.Id; if (who.Lodges) return true; bool warm = Season != 3 || Fit(h).Beds.Contains(b) || b.Keeper.SleptHomeOn == Day && b.Keeper.Slept == Night.Home && SleepsAt(b.Keeper) is { } own && Map.Distance(own.At, b.At) < LogsWithin;
+        if (warm) { who.Slept = Night.Bed; who.NightWord = $"You slept in the bed you paid for. {b.GuestPaid} coins."; if (who.DaysHungry == 0) who.Restore(Math.Min(100, who.Health + BedMends)); }
+        else { who.Slept = Night.Cold; who.Weaken((int)Math.Round(ColdBites * (1 - WallsKeepOff * Walled(b.Keeper, b.At))), ColdLeaves); who.NightWord = "You had paid for the bed, but nobody had laid logs by, and the cold got in."; }
+        who.Touch(); return true;
+    }
+
     /// <summary>In the morning the beds that are fit and have somebody to open the door stand on offer with every other bed in the village.</summary>
     void GuestBeds(Market m)
     {
@@ -114,7 +185,7 @@ public sealed partial class Realm
     {
         for (int i = _hostels.Count - 1; i >= 0; i--)
         {
-            var h = _hostels[i]; int came = Math.Clamp((int)Math.Ceiling(h.Offered - h.Books.Stock[(int)Ware.Lodging] - 0.05), 0, h.Offered);       // a bed taken for part of a night is a guest all the same h.Books.Stock[(int)Ware.Lodging] = 0; h.Offered = 0;
+            var h = _hostels[i]; int came = Promised(h) + h.Walked; h.Walked = 0;      // a bed taken for part of a night is a guest all the same; one who walked in reads like any other h.Books.Stock[(int)Ware.Lodging] = 0; h.Offered = 0;
             h.LastNight = came; h.Guests += came; h.TookToday = h.Books.Took; h.Books.Took = 0; int burnt = 0;
             if (came > 0 && Season == 3)
             {
@@ -134,7 +205,7 @@ public sealed partial class Realm
                 else if (h.Books.Coins < h.Wage) { h.Host = -1; h.Word = $"There were not {h.Wage} coins in the box for {p.Name}'s day. They have gone home."; h.WordOn = Day; h.Keeper.Touch(); }
                 else { h.Books.Coins -= h.Wage; f.Coins += h.Wage; f.Took += h.Wage; }
             }
-            if (h.Host < 0 && h.Books.Coins == 0 && !BedsOf(h).Any()) _hostels.RemoveAt(i);
+            if (h.Host < 0 && h.Books.Coins == 0 && !BedsOf(h).Any() && !_berths.Exists(b => b.Guest != null && b.Keeper == h.Keeper)) _hostels.RemoveAt(i);
         }
     }
 }

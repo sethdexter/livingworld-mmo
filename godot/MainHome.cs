@@ -11,6 +11,8 @@ public partial class RealmMain
     void HomeRows(List<TownRow> rows, Settler me)
     {
         var at = MyPoint; var bed = _realm.BedOf(me, at); var hearth = _realm.HearthOf(me, at);
+        if (_realm.LetBedAt(me, at) is { } o)
+            rows.Add(new($"A bed let by the night under somebody's roof at {_realm.Places[o.Hostel.Place].Name}: [color=#e3a857]{o.Price}[/color] coins, paid now, for tonight only. It mends you like any bed if night finds you within {Realm.HomeWithin:0} m of it.{(o.Why is { Length: > 0 } why ? $"\n[color=#998c75]{why}[/color]" : "")}", ($"folk:guestbed:{o.Price}", "Take it for tonight", o.Free)));
         if (bed != null)
         {
             int need = _realm.LogsANight(bed), have = _realm.LogsInReach(bed); double walled = _realm.Walled(me, bed.At); bool fire = _realm.HearthBy(bed) != null;
@@ -48,6 +50,7 @@ public partial class RealmMain
         var me = _self!;
         switch (what)
         {
+            case "guestbed": return _realm.TakeLetBed(me, at, num(2)) ? "It is yours for tonight. Be near it when night comes." : _realm.LetBedAt(me, at) is { } o ? o.Why ?? "The price has changed." : "";
             case "bedlet": return num(2) > 0 ? _realm.LetBed(me, at, true) ? "It is let. Travellers who ask in the village will hear of it." : _realm.WhyNotLet(me, at) ?? "" : _realm.LetBed(me, at, false) ? "You keep it for yourself again." : "";
             case "bedprice": { var h = _realm.HostelAt(me, at); if (h == null) return ""; int step = System.Math.Max(1, h.Asks / 10); return $"A night is {_realm.SetBedPrice(me, at, h.Asks + num(2) * step)} now."; }
             case "bedbox": { var h = _realm.HostelAt(me, at); if (h == null) return ""; long moved = _realm.MoveTakings(me, at, num(2) > 0 ? 100 : -h.Till); return moved > 0 ? $"{moved:N0} coins into the box." : moved < 0 ? $"{-moved:N0} coins out of the box." : ""; }

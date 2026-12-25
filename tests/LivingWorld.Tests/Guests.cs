@@ -69,8 +69,42 @@ public class Guests
         Days(r, who, away, 30, () => h.Guests > came, logs: need); Assert.True(h.Guests > came, "no guest in 30 winter days with a host"); Assert.Equal(5 - need, chest.Has(Ware.Log)); Assert.Contains("on the fire", h.Word);
         // Two logs left do not make a fire: the beds are not fit again until more are laid by.
         Assert.Equal(0, r.BedsFit(h)); Assert.Equal(r.CoinsBrought, r.CountCoins());
+        // Nor would somebody who walks in take one: with the host at the door it is the cold that keeps them out.
+        var walker = r.Settle(500); var cold = r.LetBedAt(walker, patch[0]); Assert.NotNull(cold); Assert.Contains("logs", cold!.Value.Why); Assert.False(r.TakeLetBed(walker, patch[0], h.Asks)); Assert.Equal(500, walker.Coins);
         // Saved and read again, the letting is as it was.
         var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })); var br = back.Land.Realm; var hb = Assert.Single(br.Hostels); Assert.Same(back.You, hb.Keeper); Assert.Equal(h.Asks, hb.Asks); Assert.Equal(h.Till, hb.Till);
         Assert.Equal(h.Guests, hb.Guests); Assert.Equal(3, br.BedsLet(hb)); Assert.Equal(h.Word, hb.Word); Assert.Equal(r.CountCoins(), br.CountCoins());
+    }
+
+    [Fact]
+    public void SomebodyWhoWalksInPaysForTheNightAndSleepsThere()
+    {
+        var (r, who, place, patch, h) = Inn(); var guest = r.Settle(50_000); var other = r.Settle(50_000); guest.Take(Ware.Bread, 20);
+        // Ten times what travellers would give, so that none of them takes a bed in between and every night here is the guest's own.
+        int price = r.SetBedPrice(who, patch[0], h.Asks * 10); long dues = (long)(price * place.Dues);
+        // Nothing to be had away from a let bed, at one's own, or with nobody at the door.
+        Assert.Null(r.LetBedAt(guest, new Point(patch[0].X + 20, patch[0].Y))); Assert.Null(r.LetBedAt(who, patch[0])); Assert.Null(r.LetBedAt(guest, patch[8]));
+        Assert.Contains("Nobody is here", r.LetBedAt(guest, patch[0])!.Value.Why); Assert.False(r.TakeLetBed(guest, patch[0], price)); r.Drink(who, patch[4]);
+        // The keeper about: the bed can be had at the price shown and at no other. The coin goes into the box, less the village's dues.
+        var o = r.LetBedAt(guest, patch[0]); Assert.NotNull(o); Assert.True(o!.Value.Free); Assert.Equal(price, o.Value.Price); Assert.Same(h, o.Value.Hostel); long till = h.Till, chest = place.Treasury;
+        Assert.False(r.TakeLetBed(guest, patch[0], price + 1)); Assert.Equal(50_000, guest.Coins); Assert.True(r.TakeLetBed(guest, patch[0], price)); Assert.Equal(50_000 - price, guest.Coins); Assert.Equal(till + price - dues, h.Till); Assert.Equal(chest + dues, place.Treasury);
+        Assert.Same(guest, r.BedOf(who, patch[0])!.Guest); Assert.Equal(r.CoinsBrought, r.CountCoins());
+        // One bed a night each, and one guest a bed.
+        Assert.Contains("yours", r.LetBedAt(guest, patch[0])!.Value.Why); Assert.Contains("already", r.LetBedAt(guest, patch[2])!.Value.Why); Assert.Contains("Somebody has paid", r.LetBedAt(other, patch[0])!.Value.Why); Assert.False(r.TakeLetBed(other, patch[0], price));
+        // Night finds them by it: a bed like any other, and the keeper reads of a guest as of any traveller.
+        guest.Restore(50); int before = h.Guests; r.Drink(guest, patch[0]); Days(r, who, patch[4], 1); Assert.Equal(Night.Bed, guest.Slept); Assert.Equal(75, guest.Health); Assert.Equal(h.Id, guest.SleptUnder); Assert.Contains("paid for", guest.NightWord);
+        Assert.Equal(before + 1, h.Guests); Assert.Equal(1, h.LastNight); Assert.Contains("slept under your roof", h.Word); Assert.Null(r.BedOf(who, patch[0])!.Guest); Assert.True(r.LetBedAt(guest, patch[0])!.Value.Free);
+        // Paid for, and the keeper takes the bed back that evening: the guest has their coin again, dues and all. The bed gone, there is nothing to take.
+        long had = guest.Coins; till = h.Till; chest = place.Treasury; Assert.True(r.TakeLetBed(guest, patch[0], price)); Assert.True(r.LetBed(who, patch[0], false)); Assert.Equal(had, guest.Coins); Assert.Equal(till, h.Till); Assert.Equal(chest, place.Treasury);
+        Assert.Null(r.LetBedAt(guest, patch[0])); Assert.Equal(r.CoinsBrought, r.CountCoins());
+        // With the box emptied the keeper makes it good out of their own purse; the bed taken apart, the same.
+        Assert.True(r.TakeLetBed(guest, patch[2], price)); r.MoveTakings(who, patch[2], -h.Till); long purse = who.Coins; Assert.True(r.BreakUpBed(who, patch[2])); Assert.Equal(had, guest.Coins); Assert.Equal(purse - (price - dues), who.Coins); Assert.Equal(r.CoinsBrought, r.CountCoins());
+        // Paid for and slept elsewhere: the coin is the keeper's, and the night is whatever it was out there.
+        Assert.True(r.TakeLetBed(guest, patch[6], price)); r.Drink(guest, new Point(patch[6].X + 300, patch[6].Y)); Days(r, who, patch[4], 1); Assert.NotEqual(Night.Bed, guest.Slept); Assert.Equal(-1, guest.SleptUnder); Assert.Equal(had - price, guest.Coins);
+        // Away from the game after paying: they are taken to have slept there.
+        Assert.True(r.TakeLetBed(guest, patch[6], price)); guest.Lodges = true; before = h.Guests; Days(r, who, patch[4], 1); Assert.Equal(h.Id, guest.SleptUnder); Assert.Equal(before + 1, h.Guests); Assert.Equal(r.CoinsBrought, r.CountCoins());
+        // Saved between paying and the night, the bed is still theirs.
+        guest.Lodges = false; r.Drink(guest, patch[6]); Assert.True(r.TakeLetBed(guest, patch[6], price)); var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = guest })); var br = back.Land.Realm;
+        var taken = Assert.Single(br.OwnBeds, b => b.Guest != null); Assert.Same(back.You, taken.Guest); Assert.Equal(price, taken.GuestPaid); br.StepDay(); Assert.Equal(Night.Bed, back.You!.Slept);
     }
 }

@@ -53,7 +53,7 @@ public sealed partial class Realm
         Blunts(who, 0.1); var b = new Berth { Id = _homeIds++, Keeper = who, At = on }; _berths.Add(b); who.Touch(); return b;
     }
     /// <summary>Takes their bed apart. The tick comes away whole; one plank is lost to the sawing.</summary>
-    public bool BreakUpBed(Settler who, Point at) { if (BedOf(who, at) is not { } b) return false; _berths.Remove(b); b.Let = false; who.Take(Ware.Plank, PlanksForABed - 1); who.Take(Ware.Cloth, ClothForABed); who.Touch(); return true; }
+    public bool BreakUpBed(Settler who, Point at) { if (BedOf(who, at) is not { } b || !GivesBack(b)) return false; _berths.Remove(b); b.Let = false; who.Take(Ware.Plank, PlanksForABed - 1); who.Take(Ware.Cloth, ClothForABed); who.Touch(); return true; }
 
     public string? WhyNoHearth(Settler who, Point at)
     {
