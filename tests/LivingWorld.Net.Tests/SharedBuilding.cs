@@ -148,6 +148,19 @@ public class SharedBuilding
         Place(host, b, new(at.X, at.Y - 9)); Place(host, a, at); a.TakeDown(a.Who, (float)at.X, (float)-at.Y, 0, "bar_counter"); Assert.True(Until(host, both, () => b.Things.All(t => t.Own != Own.Bar))); Assert.Equal(Realm.PotsForABar, ann.Has(Ware.Pot)); Assert.True(Pieces(b, 2));
     }
 
+    /// <summary>What nobody sets a plank in falls in, for everybody who sees it. The keeper is warned on the page, and is told of it as a fall.</summary>
+    [Fact]
+    public void WhatNobodySeesToFallsInForEverybody()
+    {
+        var (host, a, b, both, ann, _, x, z) = Site(); using var h = host; using var p = a; using var q = b; var r = host.Realm; var told = new List<string>(); a.Told += told.Add; bool Says(string what) => a.Page?.Lines.Any(l => l.Text.Contains(what)) == true;
+        foreach (int i in new[] { 1, 3 }) { a.PutUp(a.Who, "floor_plank", x + i, z + 1, 0, 0); a.PutUp(a.Who, "wall_timber", x + i, z, 0, 0); } Assert.True(Until(host, both, () => Pieces(a, 4) && Pieces(b, 4))); var stead = r.SteadOf(ann)!; int timber = stead.Timber; Assert.True(timber > 0);
+        // Half a day's weather short of it: the page says how long is left, and the next day it is down.
+        double limit = stead.Worn + r.DaysToFallIn(ann)!.Value * timber * 0.04 / World.DaysPerYear; typeof(Stead).GetProperty("Worn")!.SetValue(stead, limit - timber * 0.02 / World.DaysPerYear); a.Do("mine"); Assert.True(Until(host, both, () => Says("falls in within the year")));
+        var pace = (HostOptions)typeof(Host).GetField("_o", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; pace.SecondsPerHour = 0.4; Assert.True(Until(host, both, () => a.Built.Values.All(l => l.Lot.Pieces.Count == 0) && b.Built.Values.All(l => l.Lot.Pieces.Count == 0), 30), "it still stands"); pace.SecondsPerHour = 600;
+        Assert.True(Until(host, both, () => told.Any(t => t.Contains("has fallen in")))); Assert.DoesNotContain(told, t => t.Contains("People have pulled down")); Assert.False(r.FellIn(ann)); Assert.Empty(r.PulledDown(ann)); Assert.InRange(r.Spills.Where(s => s.Of == ann).Sum(s => s.Has(Ware.Plank)), 1, timber - 1);
+        Assert.True(Until(host, both, () => Says("has fallen in")), a.Page?.Title ?? "no page"); a.Do("close"); Until(host, both, () => false, 0.3); a.PutUp(a.Who, "floor_plank", x + 1, z + 1, 0, 0); Assert.True(Until(host, both, () => Pieces(b, 1)), string.Join(" / ", told));
+    }
+
     /// <summary>What one has built weathers by the year, and its keeper sets new planks, standing on it with planks and a tool.</summary>
     [Fact]
     public void WhatIsBuiltWeathersAndIsPatchedByItsKeeper()
