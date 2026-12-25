@@ -68,7 +68,7 @@ sealed partial class Dealings
         if (_realm.SpillAt(At, SpillReach) is { } lies) return (Hand.Spill, 0, null, lies.Of == Me ? "F  take up what you dropped" : lies.Free ? "F  take what lies here" : "F  take what lies here, which is not yours");
         if (Mine().FirstOrDefault(t => Map.Distance(t.Job.At, At) <= HireBoard.Near && Ready(t)) is { } job) return (Hand.Job, 0, job, "F  " + What(job.Job));
         // Their own chest before whoever and whatever is about; somebody else's only from close by, or if nobody is nearer.
-        var chest = AtHand(); if (chest?.Keeper == Me) return (Hand.Chest, chest.Id, null, "F  open your chest");
+        var chest = AtHand(); if (ByBed()) return (Hand.Home, 0, null, "F  see to your bed"); if (chest?.Keeper == Me) return (Hand.Chest, chest.Id, null, "F  open your chest");
         (Hand, int, Undertaking?, string) Theirs(Chest c) => (Hand.Chest, c.Id, null, "F  look at the chest, which is not yours"); if (chest != null && Map.Distance(chest.At, At) < 1.2) return Theirs(chest);
         if (_realm.ShopAt(Me, At) is { } x) { var c = Callings.Of(x.Job)!; return (Hand.Shop, 0, null, (x.Gear.Ready ? $"F  work as a {c.Name}" : $"F  work on {c.KitName}") + "  ·  K  your workshop"); }
         if (Now.Counters.Where(c => Map.Distance(c.At, At) < StallReach && (c.Family >= 0 || _realm.Booths[-1 - c.Family] is { Stands: true })).OrderBy(c => Map.Distance(c.At, At)).Cast<Counter?>().FirstOrDefault() is { } s)
@@ -92,7 +92,7 @@ sealed partial class Dealings
             Footing.Yours => (g.Strip!.Rough > 0 ? "F  clear your strip" : _realm.Season switch { 0 => "F  plough and sow your strip", 1 => "F  weed your strip", 2 => "F  reap your strip", _ => "This strip is yours" }) + "  ·  L  your land and beasts",
             Footing.Taken => g.No ?? "", _ => g.No ?? (g.What == Footing.Free ? "L  this strip is nobody's" : "L  there is room for one more strip here"),
         });
-        if (_realm.BedOf(Me, At) != null) return (Hand.Home, 0, null, "F  see to your bed"); if (_realm.HearthOf(Me, At) != null) return (Hand.Home, 0, null, "F  see to your hearth");
+        if (_realm.HearthOf(Me, At) != null) return (Hand.Home, 0, null, "F  see to your hearth");
         if (_realm.ByWater(At)) return (Hand.Water, 0, null, "F  fish  ·  C  gather what grows");
         if (Sim.Land.At(At) is >= 0 and var c2 && c2 < Now.Trees.Length && Now.Trees[c2] >= WoodToFell) return (Hand.Tree, 0, null, "F  fell a tree  ·  H  hunt  ·  C  gather what grows");
         return (Hand.Nothing, 0, null, "");
@@ -154,7 +154,7 @@ sealed partial class Dealings
     public Sheet? Write()
     {
         if (_page == "") return null; var parts = _page.Split(':'); int id = parts.Length > 1 ? int.Parse(parts[1]) : -1;
-        var sheet = parts[0] switch { "trade" => Trade(id), "chest" => ChestPage(id), "booth" => Theirs(id), "hand" => Hands(id), "person" => Person(id), "gift" => Gift(id), "jobs" => Jobs(), "beds" => Beds(), "stall" => Stall(), "mine" => MyPage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => ByWell(Slack) || BySomebody() || _realm.ShopAt(Me, At) != null ? Of(GuildPage) : null, "muster" => ByWell(Slack) || BySomebody() ? Of(MusterPage) : null, _ => null };
+        var sheet = parts[0] switch { "trade" => Trade(id), "chest" => ChestPage(id), "home" => HomePage(), "booth" => Theirs(id), "hand" => Hands(id), "person" => Person(id), "gift" => Gift(id), "jobs" => Jobs(), "beds" => Beds(), "stall" => Stall(), "mine" => MyPage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => ByWell(Slack) || BySomebody() || _realm.ShopAt(Me, At) != null ? Of(GuildPage) : null, "muster" => ByWell(Slack) || BySomebody() ? Of(MusterPage) : null, _ => null };
         if (sheet == null) { _page = ""; _offered.Clear(); return null; }
         foreach (var l in sheet.Lines) foreach (var k in l.Knobs) if (k.Can) _offered.Add(k.Id);
         return sheet;
@@ -267,7 +267,7 @@ sealed partial class Dealings
         lines.Add(new($"To fight with you have {string.Join(", ", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => w.Name).DefaultIfEmpty("nothing"))}."));
         lines.Add(Guise());
         StoneRows(lines);
-        ChestRows(lines); HomeRows(lines);
+        if (ByBed()) { HomeRows(lines); ChestRows(lines); } else { ChestRows(lines); HomeRows(lines); }
         for (int n = 0; n < _realm.Tasks.Count; n++)
             if (_realm.Tasks[n] is { State: JobState.Open } t && t.Who == Me) lines.Add(new($"{t.Job.Text}\n{t.Did} of {t.Job.Count} done  ·  {Coin(t.Held)} coins  ·  {Math.Max(0, t.Due - _realm.Day)} days left", new Knob("head:" + Name(t.Job), "Point the way", _heading != t), new Knob("drop:" + Name(t.Job), "Give it up", true)));
         if (Me.Bed >= 0) lines.Add(new($"You sleep with the {_realm.NameOf(_realm.Families[Me.Bed])} family of {_realm.Places[_realm.Families[Me.Bed].Place].Name}, for {Me.BedCosts} coins a night.", new Knob("leavebed", "Leave it", true)));
@@ -359,7 +359,7 @@ sealed partial class Dealings
             case "ask": if (stall != null) _realm.SetAsk(stall, (Ware)N(1), N(2)); break;
             case "bid": if (stall != null) _realm.SetBid(stall, (Ware)N(1), N(2), N(3)); break;
             case "shut": if (stall != null) { _realm.CloseBooth(stall); Open(""); } break;
-            default: _word = LandDo(w[0], N, At) ?? ShopDo(w[0], N, At) ?? GuildDo(w[0], N) ?? MusterDo(w[0], N, At) ?? StoneDo(w[0], N, At) ?? ChestDo(w[0], N, At) ?? HomeDo(w[0], At) ?? _word; break;
+            default: _word = LandDo(w[0], N, At) ?? ShopDo(w[0], N, At) ?? GuildDo(w[0], N) ?? MusterDo(w[0], N, At) ?? StoneDo(w[0], N, At) ?? ChestDo(w[0], N, At) ?? HomeDo(w[0], N, At) ?? _word; break;
         }
     }
 
@@ -385,7 +385,7 @@ sealed partial class Dealings
         {
             case Hand.Spill: TakeUp(); break;
             case Hand.Chest: Open("chest:" + id); break;
-            case Hand.Home: Open("mine"); break;
+            case Hand.Home: Open("home"); break;
             case Hand.Job: _word = _realm.Work(job!, At).Say; break;
             case Hand.Person: Open("person:" + id); break;
             case Hand.Player: Open("hand:" + id); break;
