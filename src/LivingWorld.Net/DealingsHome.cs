@@ -37,6 +37,15 @@ sealed partial class Dealings
         rows.Add(new($"A bed on this floor: {Realm.PlanksForABed} planks, a length of cloth, a tool and a quarter of the day. A hearth: {Realm.BlocksForAHearth} dressed blocks and a plank.{(noBed != null ? "\n" + Faint(noBed) : "")}{(noHearth != null ? "\n" + Faint(noHearth) : "")}", new Knob("bedmake", "Make a bed", noBed == null), new Knob("hearthmake", "Lay a hearth", noHearth == null)));
         string? noBar = _realm.WhyNoBar(Me, At); if (noBar == null || !noBar.StartsWith("People go")) rows.Add(new($"A bar on this floor, to serve cheer over out of your ale: {Realm.PlanksForABar} planks, {Realm.PotsForABar} pots, a tool and {Realm.BarDays:0} days of work.{(noBar != null ? "\n" + Faint(noBar) : "")}", new Knob("barmake", "Build a bar", noBar == null)));
     }
+    /// <summary>What weather has done to all they have built: first on the page once the roof suffers, otherwise after the rest.</summary>
+    void WearRows(List<Line> rows, bool first)
+    {
+        if (_realm.SteadOf(Me) is not { Timber: > 0, Cells.Count: > 0 } st) return; double leaks = _realm.Leaks(Me); if (leaks > 0 != first) return; string? why = _realm.WhyNotPatch(Me, At); bool there = _realm.BuiltBy(At) == Me; int wants = (int)Math.Floor(st.Worn); if (wants < 1 && !there) return;
+        string roof = leaks <= 0 ? "The roof is sound." : leaks < 0.3 ? "The roof lets in a little of the weather." : leaks < 0.7 ? "[color=#d08770]The roof lets the weather in, and a winter night there takes more logs.[/color]" : "[color=#d08770]There is little roof left to speak of.[/color]";
+        rows.Add(new($"There are {st.Timber} planks in what you have built, and weather spoils about one in twenty-five a year. {(wants < 1 ? "None wants replacing yet." : wants == 1 ? "One wants replacing." : $"{wants} want replacing.")} {roof}{(wants >= 1 && why != null ? "\n" + Faint(why) : "")}", wants < 1 ? Array.Empty<Knob>() : new[] { new Knob("patch", "Set new planks", why == null) }));
+    }
+    string Patch(Point at) { string? why = _realm.WhyNotPatch(Me, at); int n = _realm.PatchUp(Me, at); return n > 0 ? $"You take out what is rotten and set {(n == 1 ? "a new plank" : $"{n} new planks")}." : why ?? "You have not the strength for it."; }
+
     /// <summary>Letting the bed they stand at to travellers: its price, who opens the door, the box.</summary>
     void GuestRows(List<Line> rows, Berth bed)
     {
@@ -61,6 +70,7 @@ sealed partial class Dealings
         "bedmake" => Furnish(Own.Bed, at), "hearthmake" => Furnish(Own.Hearth, at),
         "bedbreak" => Unfurnish(Own.Bed, at, at) ?? "It is gone.", "hearthbreak" => Unfurnish(Own.Hearth, at, at) ?? "It is gone.",
         "bedlet" => N(1) > 0 ? _realm.LetBed(Me, at, true) ? "It is let. Travellers who ask in the village will hear of it." : _realm.WhyNotLet(Me, at) ?? "It cannot be let." : _realm.LetBed(Me, at, false) ? "You keep it for yourself again." : _realm.BedOf(Me, at) != null ? Owing : "It is gone.",
+        "patch" => Patch(at),
         "guestbed" => ToLet() is not { } o ? "It is gone." : _realm.TakeLetBed(Me, at, N(1)) ? "It is yours for tonight. Be near it when night comes." : o.Why is { Length: > 0 } why ? why : "The price has changed.",
         "bedprice" => _realm.HostelAt(Me, at) is { } h ? $"A night is {_realm.SetBedPrice(Me, at, h.Asks + N(1) * Math.Max(1, h.Asks / 10))} now." : "It is gone.",
         "bedbox" => _realm.HostelAt(Me, at) is not { } h ? "It is gone." : _realm.MoveTakings(Me, at, N(1) > 0 ? 100 : -h.Till) switch { > 0 and var n => $"{n:N0} coins into the box.", < 0 and var n => $"{-n:N0} coins out of the box.", _ => "There is nothing to move." },

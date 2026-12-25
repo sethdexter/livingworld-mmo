@@ -272,10 +272,11 @@ sealed partial class Dealings
         var pack = Enum.GetValues<Ware>().Where(w => Me.Has(w) > 0).Select(w => $"{Me.Has(w)} {Realm.Named(w)}").ToList(); var lines = new List<Line>();
         if (Me.Health < 100) lines.Add(new($"You are hurt, {Me.Health} of 100. It mends by itself if you eat, slowly, and faster with herbs on it.", new Knob("bind", "Bind it with a bundle of herbs", Me.Has(Ware.Herb) > 0)));
         lines.Add(new($"To fight with you have {string.Join(", ", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => w.Name).DefaultIfEmpty("nothing"))}."));
-        lines.Add(Guise()); WrongRows(lines);
+        WearRows(lines, true); lines.Add(Guise()); WrongRows(lines);
         StoneRows(lines);
         DoorRows(lines, true); CheerRows(lines);
         if (Nearest() is Own.Bed or Own.Bar) { HomeRows(lines); ChestRows(lines); } else { ChestRows(lines); HomeRows(lines); }
+        WearRows(lines, false);
         for (int n = 0; n < _realm.Tasks.Count; n++)
             if (_realm.Tasks[n] is { State: JobState.Open } t && t.Who == Me) lines.Add(new($"{t.Job.Text}\n{t.Did} of {t.Job.Count} done  ·  {Coin(t.Held)} coins  ·  {Math.Max(0, t.Due - _realm.Day)} days left", new Knob("head:" + Name(t.Job), "Point the way", _heading != t), new Knob("drop:" + Name(t.Job), "Give it up", true)));
         if (Me.Bed >= 0) lines.Add(new($"You sleep with the {_realm.NameOf(_realm.Families[Me.Bed])} family of {_realm.Places[_realm.Families[Me.Bed].Place].Name}, for {Me.BedCosts} coins a night.", new Knob("leavebed", "Leave it", true)));

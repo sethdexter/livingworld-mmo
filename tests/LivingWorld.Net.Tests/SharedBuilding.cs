@@ -131,6 +131,19 @@ public class SharedBuilding
         Place(host, b, new(at.X, at.Y - 9)); Place(host, a, at); a.TakeDown(a.Who, (float)at.X, (float)-at.Y, 0, "bar_counter"); Assert.True(Until(host, both, () => b.Things.All(t => t.Own != Own.Bar))); Assert.Equal(Realm.PotsForABar, ann.Has(Ware.Pot)); Assert.True(Pieces(b, 2));
     }
 
+    /// <summary>What one has built weathers by the year, and its keeper sets new planks, standing on it with planks and a tool.</summary>
+    [Fact]
+    public void WhatIsBuiltWeathersAndIsPatchedByItsKeeper()
+    {
+        var (host, a, b, both, ann, bob, x, z) = Site(); using var h = host; using var p = a; using var q = b; var r = host.Realm; Line? Row(Visit v) => v.Page?.Lines.FirstOrDefault(l => l.Knobs.Any(k => k.Id == "patch")); ann.Take(Stuff.Plank, 60);
+        foreach (int i in new[] { 1, 3 }) foreach (int j in new[] { 1, 3 }) { a.PutUp(a.Who, "floor_plank", x + i, z + j, 0, 0); a.PutUp(a.Who, "roof_thatch_slope", x + i, z + j, 1, 0); } a.PutUp(a.Who, "wall_timber", x + 1, z, 0, 0); a.PutUp(a.Who, "wall_timber", x + 3, z, 0, 0);
+        Assert.True(Until(host, both, () => Pieces(b, 10))); var stead = r.SteadOf(ann)!; Assert.Equal(4 * 3 + 4 * 2 + 2 * 4, stead.Timber); Point on = new(x + 1, -(z + 1)); Place(host, a, on); a.Do("mine"); Assert.True(Until(host, both, () => a.Page != null)); Assert.Null(Row(a));
+        // Four years go by.
+        typeof(Stead).GetProperty("Worn")!.SetValue(stead, stead.Timber * 0.16); double worn = stead.Worn; ann.Spend(Stuff.Plank, ann.Has(Stuff.Plank)); if (ann.Has(Ware.Tool) == 0) ann.Take(Ware.Tool, 1); ann.Take(Ware.Bread, 4); Assert.True(r.Leaks(ann) > 0.3);
+        Assert.True(Until(host, both, () => Row(a) is { } l && l.Text.Contains("lets the weather in") && !l.Knobs[0].Can)); ann.Take(Stuff.Plank, 20); Assert.True(Until(host, both, () => Row(a)?.Knobs[0].Can == true)); b.Do("mine"); b.Do("patch"); Until(host, both, () => false, 0.4); Assert.Equal(worn, stead.Worn, 1);
+        a.Do("patch"); Assert.True(Until(host, both, () => stead.Worn < worn - 0.9)); Assert.Equal(20 - (int)Math.Round(worn - stead.Worn), ann.Has(Stuff.Plank));
+    }
+
     /// <summary>A hut of two squares with a chest in it. Its locked door opens to its keeper and to a friend, to a stranger only from within, until they break it in.</summary>
     [Fact]
     public void ALockedDoorStopsWhomeverItIsNotOpenedTo()

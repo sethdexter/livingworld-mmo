@@ -86,8 +86,8 @@ public sealed partial class Host
         yard.By.Remove(key); if (piece.Paid && Lots.PartOf(piece.Piece) is { } part) g.Deals.Me.TakeDown(part); Built(yard, lot); return true;
     }
     void Built(Yard yard, Lot lot) { _yards.Changed(lot); _yards.Version++; _yardsAt = 0; TellLand(yard); }
-    /// <summary>Tells the land which squares somebody has built on, and between which of them there are walls and doors, and what has a roof over it.</summary>
-    void TellLand(Yard yard) => Realm.SetBuilt(Realm.Settlers[yard.Keeper], Yards.Ground(yard), Lots.Shut(yard.Lots.All), Realm.DoorsIn(yard.Lots.All), Realm.RoofsIn(yard.Lots.All));
+    /// <summary>Tells the land which squares somebody has built on, and between which of them there are walls and doors, what has a roof over it, and how much timber weathers in it. What cost nothing does not weather.</summary>
+    void TellLand(Yard yard) => Realm.SetBuilt(Realm.Settlers[yard.Keeper], Yards.Ground(yard), Lots.Shut(yard.Lots.All), Realm.DoorsIn(yard.Lots.All), Realm.RoofsIn(yard.Lots.All), _o.FreeBuilding ? 0 : Realm.TimberIn(yard.Lots.All));
 
     // ---- doors ----
 
