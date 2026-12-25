@@ -64,7 +64,14 @@ public partial class OnlineMain
             if (far > 1.7) { var way = Round(MyPoint, at); _me.Goal = Main.V(way.Count == 0 || far < 6 ? at : way[0]); await wait(0.1); continue; }
             _me.Goal = null; if (blows == 0) await snap("1-before"); if (!Swinging) { Strike(Math.Atan2(at.Y - MyPoint.Y, at.X - MyPoint.X)); blows++; } await wait(0.1);
         }
-        await snap("2-struck"); for (ran = Time.GetTicksMsec(); Time.GetTicksMsec() < ran + 6000; ) { await wait(1); await snap($"3-they-run-{(Time.GetTicksMsec() - ran) / 1000}"); }
+        await snap("2-struck"); bool down = false; _visit.Felt += b => { if (b == Blow.Down) down = true; }; int shot = 0;
+        // They stay where they are and strike whoever is nearest, until somebody has had enough.
+        for (ran = Time.GetTicksMsec(); Time.GetTicksMsec() < ran + 40_000 && !down; await wait(0.1))
+        {
+            if (Folks().Cast<Seen?>().FirstOrDefault() is { } near && Map.Distance(new(near.X, near.Y), MyPoint) < 2 && !Swinging) Strike(Math.Atan2(near.Y - MyPoint.Y, near.X - MyPoint.X));
+            if (shot < 8 && Time.GetTicksMsec() > ran + 800 + (ulong)shot * 1800) await snap($"3-after-{++shot}");
+        }
+        await wait(0.6); await snap("4-end"); await wait(5); await snap("5-later");
         GD.Print($"chest: assault, {blows} blows, running {Folks().Count(q => q.Does == Does.Run)}, told '{string.Join(" / ", _told)}'");
     }
 

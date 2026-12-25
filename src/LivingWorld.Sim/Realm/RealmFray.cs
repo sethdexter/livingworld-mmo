@@ -81,6 +81,30 @@ public sealed partial class Realm
     public bool StandsBy(int person, double whole, int trolls, IReadOnlyCollection<int> beside, int about, Settler who, Arm arm, Point at) => Heart(person, whole, trolls, beside, about, who, arm, at) > Helps;
     public bool Falter(int person, double whole, int trolls, IReadOnlyCollection<int> beside, int about, Settler who, Arm arm, Point at) => Heart(person, whole, trolls, beside, about, who, arm, at) < Falters;
 
+    /// <summary>
+    /// How much somebody would risk to strike back at a settler who sets about people here, from about 0 to 1: the odds as they see them, whether
+    /// it was they who were struck or one of their own, their own door near by, what the settler is to them, and what they are like. Alone they
+    /// mostly run. Among neighbours they mostly do not.
+    /// </summary>
+    /// <param name="struck">Everybody the settler has struck in this fight.</param>
+    /// <param name="with">Others with something in hand who stand with the settler.</param>
+    public double Spite(int person, IReadOnlyCollection<int> struck, IReadOnlyCollection<int> beside, int about, Settler who, Arm arm, int with, Point at)
+    {
+        if (person < 0 || person >= Souls.Count || Souls[person] is not { Alive: true, Clan: < 0, Family: >= 0, Sick: false } p || p.Years(Day) is < 16 or > 62) return 0;
+        var f = Families[p.Family]; double sound = 0.3 + 0.7 * p.Health; bool kin = struck.Any(i => i != person && Souls[i].Family == p.Family);
+        double ours = FolkStrength * sound + beside.Sum(i => i == person ? 0 : Strength(Souls[i])) + 0.35 * FolkStrength * Math.Min(12, about), theirs = Math.Max(0.1, (arm == Arm.None ? 0.3 : 1.1) * (0.4 + 0.6 * who.Health / 100.0) + 0.9 * with), odds = ours * ours / (ours * ours + theirs * theirs);
+        double door = Math.Clamp(1 - Map.Distance(at, HomeOf(f)) / 220, 0, 1); bool alone = f.Members.Any(i => Souls[i].Years(Day) < 14) && Adults(f) == 1;
+        return 0.5 * odds + 0.15 * door + (struck.Contains(person) ? 0.2 : 0) + (kin ? 0.3 : 0) - (alone ? 0.15 : 0) - Math.Min(0.2, 0.03 * who.DealingsWith(f.Id)) + (Shuns(f, who) ? 0.1 : 0) + 0.2 * p.Nature.Restless - 0.3 * p.Nature.Careful - 0.35 * (1 - sound);
+    }
+    public bool StrikesBack(int person, IReadOnlyCollection<int> struck, IReadOnlyCollection<int> beside, int about, Settler who, Arm arm, int with, Point at) => Spite(person, struck, beside, about, who, arm, with, at) > Helps;
+    public bool GivesOver(int person, IReadOnlyCollection<int> struck, IReadOnlyCollection<int> beside, int about, Settler who, Arm arm, int with, Point at) => Spite(person, struck, beside, about, who, arm, with, at) < Falters;
+    /// <summary>People have beaten a settler down and have hold of them. Their place knows now who it was that did what they saw, hood or no hood, and deals with it.</summary>
+    public (Settlement Where, long Paid, int Days) HandedOver(Settler who, int by)
+    {
+        var place = Places[Families[Souls[by].Family].Place]; foreach (var c in _wrongs) if (c.By == who && !c.Settled && (c.Victim >= 0 && Families[c.Family].Place == place.Id || c.Witnesses.Contains(by))) c.Named.Add(place.Id);
+        var (paid, days) = Arrest(who, place.Id); return (place, paid, days);
+    }
+
     /// <summary>Somebody who stood with a settler has brought a troll down. What it had on it is theirs.</summary>
     public void SlainBy(int person, int troll, Settler who)
     {

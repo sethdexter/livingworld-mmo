@@ -65,6 +65,29 @@ public class SharedFights
         Assert.False(one.Alive); Assert.Equal(CrimeKind.Killing, Assert.Single(r.Wrongs).Kind); Assert.True(Until(host, both, () => told.Any(t => t.Contains($"{one.Name} is dead")), 3)); Assert.Equal(all, r.CountCoins()); Assert.True(now.Walkers[i].FallsAt <= 1);
     }
 
+    /// <summary>Among neighbours people do not take it: some of them turn on whoever does this, beat them down and hold them to answer for it. Nobody is robbed by it, and whoever gets away is let go.</summary>
+    [Fact]
+    public void ACrowdTurnsOnWhoeverStrikesOneOfThem()
+    {
+        var (host, a, b, both, ann, _) = Pair(); using var _1 = host; using var x = a; using var y = b; var r = host.Realm; var now = Of<Frame>(host, "_now"); var told = new List<string>(); a.Told += told.Add; long all = r.CountCoins(); var felt = new List<Blow>(); a.Felt += felt.Add; var field = a.At; Place(host, b, new(field.X + 200, field.Y));
+        var folk = Enumerable.Range(0, now.Count).Where(i => now.Walkers[i].Look == Look.Commoner && now.Walkers[i].Job != Job.Guard && r.Souls[now.Walkers[i].Id] is { Alive: true, Clan: < 0, Family: >= 0, Sick: false } p && p.Years(r.Day) is > 18 and < 55 && Map.Distance(r.HomeOf(r.Families[p.Family]), field) < 500).Take(9).ToArray(); Assert.Equal(9, folk.Length);
+        for (int k = 0; k < folk.Length; k++) { ref var w = ref now.Walkers[folk[k]]; r.Souls[w.Id].Health = 1; var at = k == 0 ? new Point(field.X + 1.2, field.Y) : new Point(field.X + 7 * Math.Cos(k), field.Y + 7 * Math.Sin(k)); w = new Walker { Id = w.Id, Look = w.Look, Job = w.Job, From = at, To = at, FallsAt = 2 }; }
+        // The same person who would strike back here would not have done so alone, and whoever stands well with them has more leave.
+        int one = now.Walkers[folk[0]].Id; int[] none = { }, hit = { one }; Assert.True(r.Spite(one, hit, none, 8, ann, Arm.Axe, 0, field) > r.Spite(one, hit, none, 0, ann, Arm.Axe, 0, field)); Assert.True(r.Spite(one, hit, none, 8, ann, Arm.Axe, 2, field) < r.Spite(one, hit, none, 8, ann, Arm.Axe, 0, field)); Assert.True(r.Spite(one, none, none, 8, ann, Arm.Axe, 0, field) < r.Spite(one, hit, none, 8, ann, Arm.Axe, 0, field));
+        System.Collections.IDictionary Rivals() => Of2<System.Collections.IDictionary>(Of2<object>(Guest(host, a), "Brawl"), "Rivals");
+        a.Strike(0); Assert.True(Until(host, both, () => Rivals().Count > 0, 4), string.Join(" / ", told)); Assert.InRange(Rivals().Count, 1, 3); int angry = Rivals().Keys.Cast<int>().First(); Assert.True(Until(host, both, () => ann.Health < 100 && felt.Contains(Blow.Struck), 8)); Assert.True(Until(host, both, () => told.Any(t => t.Contains("turns on you") || t.Contains("takes their side")), 3)); Assert.True(Until(host, both, () => Soul(host, a, angry) is { Figure: Figure.Woodcutter }, 3));
+        // Out of their reach, they give it up.
+        Place(host, a, new(field.X + 60, field.Y)); Assert.True(Until(host, both, () => Rivals().Count == 0, 3)); Assert.False(Rivals().Contains(angry)); Until(host, both, () => false, 0.5);
+        // Back among them, and at it again, they are beaten down. It is no robbery: they keep what they carry but for the fine, and it is settled.
+        ann.Take(Ware.Bread, 3); int bread = ann.Has(Ware.Bread); long had = ann.Coins; bool was = false; for (int n = 0; n < 40 && !was; n++)
+        {
+            for (int k = 0; k < folk.Length; k++) if (r.Souls[now.Walkers[folk[k]].Id].Alive && !Rivals().Contains(now.Walkers[folk[k]].Id)) { ref var w = ref now.Walkers[folk[k]]; var at = k == 0 ? new Point(a.At.X + 1.2, a.At.Y) : new Point(a.At.X + 6 * Math.Cos(k), a.At.Y + 6 * Math.Sin(k)); w = new Walker { Id = w.Id, Look = w.Look, Job = w.Job, From = at, To = at, FallsAt = 2 }; }
+            if (Rivals().Count == 0) a.Strike(0); was = Until(host, both, () => felt.Contains(Blow.Down), 1.5);
+        }
+        Assert.True(was, $"still at {ann.Health}"); Assert.True(Until(host, both, () => told.Any(t => t.Contains("beaten you down")), 6)); Assert.True(ann.Coins < had); Assert.Equal(bread, ann.Has(Ware.Bread)); Assert.True(ann.Owns(Arm.Axe)); Assert.Empty(r.Spills); Assert.Empty(r.Wrongs); Assert.Equal(Combat.WakesWith, ann.Health); Assert.Empty(Rivals()); Assert.Equal(all, r.CountCoins());
+    }
+    static T Of2<T>(object from, string name) => (T)from.GetType().GetField(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(from)!;
+
     [Fact]
     public void AShieldTurnedToTheBlowTakesMostOfIt()
     {
