@@ -40,14 +40,15 @@ sealed partial class Dealings
     readonly RealmFrames _frames; readonly Realm _realm; public readonly Settler Me;
     /// <summary>Where they are now, and the hour that is on for everybody. Set before each call.</summary>
     public Point At; public double Facing; public Frame Now = null!; public double Part; public Arm InHand;
-    string _page = "", _word = ""; List<RealmJob> _board = new(); Undertaking? _heading; readonly HashSet<string> _offered = new();
+    string _page = "", _word = "", _news = ""; List<RealmJob> _board = new(); Undertaking? _heading; readonly HashSet<string> _offered = new();
     Busy _busy; double _busyUntil; Point _busyAt; int _day = -1;
 
     public Dealings(RealmFrames frames, Settler me) { _frames = frames; _realm = frames.Realm; Me = me; }
 
     /// <summary>Something to tell the player once, or null.</summary>
-    public string? Word() { if (_word == "") return null; string w = _word; _word = ""; return w; }
-    public void Say(string word) => _word = _word == "" ? word : _word + " " + word;
+    public string? Word() { string w = $"{_news} {_word}".Trim(); _news = _word = ""; return w == "" ? null : w; }
+    /// <summary>News for them. It is kept apart from the answer to what they do themselves, which may come in the same moment and must not take its place.</summary>
+    public void Say(string word) => _news = _news == "" ? word : _news + " " + word;
     /// <summary>Gives up what they were busy with.</summary>
     public void Stop() => _busy = Busy.None;
     /// <summary>One of the land's people whom this player has just killed, for the server to lay them where they fell.</summary>

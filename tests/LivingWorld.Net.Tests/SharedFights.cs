@@ -94,6 +94,14 @@ public class SharedFights
         Assert.True(Until(host, both, () => b.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id.StartsWith("buyat:")) == true)); b.Do($"buyat:{stall.Id}:{(int)Ware.Bread}:1:7"); Assert.True(Until(host, both, () => bob.Coins == his - 7)); Assert.Equal(6, bob.Has(Ware.Bread)); Assert.Equal(3, stall.Has(Ware.Bread)); Assert.Equal(all, realm.CountCoins());
     }
 
+    /// <summary>News that comes in the same moment as the answer to something they did themselves is not lost for it.</summary>
+    [Fact]
+    public void NewsIsNotLostToAnAnswer()
+    {
+        var (host, a, b, both, _, _) = Pair(); using var h = host; using var x = a; using var y = b; var told = new List<string>(); a.Told += told.Add; var deals = (Dealings)Guest(host, a).GetType().GetField("Deals")!.GetValue(Guest(host, a))!;
+        deals.Say("Your house is on fire."); deals.Do("nonsense", 0); deals.Say("So is the barn."); Assert.True(Until(host, both, () => told.Any(t => t.Contains("on fire") && t.Contains("barn") && t.Contains("That has changed."))), string.Join(" / ", told));
+    }
+
     /// <summary>The one who was wronged calls it settled, face to face. Who was under a hood they learn only if that one owns up.</summary>
     [Fact]
     public void WhoeverWasWrongedCallsItSettledFaceToFace()
