@@ -30,6 +30,7 @@ public partial class OnlineMain
     /// <summary>Call every frame, after the walker has moved.</summary>
     void Building(float delta)
     {
+        _built.DoorIs ??= _visit.Door;
         int yard = YardInHand();
         if (yard != _yard || _builtSeen != _visit.BuiltVersion)
         {
@@ -89,6 +90,20 @@ public partial class OnlineMain
         if (click.ButtonIndex == MouseButton.Left) { PutPiece(); return true; }
         if (click.ButtonIndex == MouseButton.Right) { if (_built.Pointed is { } spot) _visit.TakeDown(_yard, spot.X, spot.Z, _built.Floor, _built.Part?.Piece); return true; }
         return false;
+    }
+
+    /// <summary>For trying it without hands, with somebody at the server who puts up a hut near by and locks its door: up to the door, against it, and in once it is broken.</summary>
+    async Task Doorstep(Func<double, Task> wait, Func<string, Task> snap)
+    {
+        int puts = 0; _visit.Put += _ => puts++;
+        async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.1); }
+        (Lot Lot, Laid Piece)? Barred() { foreach (var b in _visit.Built.Values) foreach (var p in b.Lot.Pieces) if (_visit.Door(b.Lot, p) == DoorIs.Barred) return (b.Lot, p); return null; }
+        await Till(() => Barred() != null, 40); if (Barred() is not { } d) { GD.PrintErr("door: no locked door in sight"); return; } var door = new Vector3(d.Lot.X + d.Piece.X, 0, d.Lot.Z + d.Piece.Z); var before = door + new Vector3(0, 0, 1.4f); var inside = door - new Vector3(0, 0, 1.6f);
+        async Task Go(Vector3 to, double seconds) { _me.Goal = to; await Till(() => _me.Feet.DistanceTo(to) < 0.4f, seconds); _me.Goal = null; await wait(0.3); }
+        foreach (var p in Round(MyPoint, new(before.X, -before.Z))) await Go(Main.V(p), 3); await Go(before, 8); puts = 0; await snap("1-locked"); await Go(inside, 3); bool held = _me.Feet.Z > door.Z; GD.PrintErr($"door: walked at it and {(held ? "stayed out" : "went through")}, {_me.Feet - door}, put back {puts} times"); await Go(before, 3);
+        await Till(() => _visit.Stands.Prompt.Contains("the door"), 4); _visit.Do("use"); await Till(() => _visit.Page?.Title == "A door", 4); await wait(0.3); await snap("2-its-page"); _visit.Do("doorbreak"); await Till(() => _visit.Door(Now().Lot, Now().Piece) == DoorIs.Broken, 5); await wait(0.5); _visit.Do("close"); await snap("3-broken-in"); await Go(inside, 4); await snap("4-inside");
+        GD.PrintErr($"door: then {(_me.Feet.Z < door.Z ? "went in" : "did not get in")}, prompt '{_visit.Stands.Prompt}', told '{string.Join(" / ", _told)}'");
+        (Lot Lot, Laid Piece) Now() { foreach (var b in _visit.Built.Values) if (b.Lot.X == d.Lot.X && b.Lot.Z == d.Lot.Z) foreach (var p in b.Lot.Pieces) if (p == d.Piece) return (b.Lot, p); return d; }
     }
 
     /// <summary>For trying it without hands, with somebody at the server who sees to it that there is something to put by, and that the chest is then another's: three walls and a floor, a chest on it, and a hand in it.</summary>

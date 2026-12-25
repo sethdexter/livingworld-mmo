@@ -15,9 +15,18 @@ sealed class Yard
     public bool Lets(int who) => who == Keeper || Helpers.Contains(who);
 }
 
+/// <summary>How a door in a player's house is to somebody: it opens to them, it is locked against them, or it has been broken in.</summary>
+public enum DoorIs : byte { Opens, Barred, Broken }
+
 /// <summary>A wall somebody has built, where it really stands once its house has bent. On the map, with the heights it stands between.</summary>
 sealed record BuiltWall(Lot? Lot, Point A, Point B, double Bottom, double Top)
 {
+    /// <summary>For a door, the spot on the map the land knows it by. It stops only those it is locked against.</summary>
+    public Point? Door;
+    /// <summary>True for the bit of a side wall that gives way beside an open doorway, and must not beside a locked one.</summary>
+    public bool Beside;
+    /// <summary>Which side of it a spot is on: above nought, below it, or on it.</summary>
+    public double Side(Point p) => (B.X - A.X) * (p.Y - A.Y) - (B.Y - A.Y) * (p.X - A.X);
     /// <summary>Whether going from one spot to another goes through it. At its ends it gives way a little, unless another wall goes on from there.</summary>
     public bool Crosses(Point from, Point to)
     {
@@ -51,7 +60,10 @@ sealed class Yards
 
     /// <summary>Goes up with every change, to what stands or to who may build.</summary>
     public int Version;
-    readonly Dictionary<int, Yard> _all = new(); readonly Dictionary<Lot, List<BuiltWall>> _ofLot = new(); readonly Dictionary<(int, int), List<BuiltWall>> _walls = new();
+    readonly Dictionary<int, Yard> _all = new(); readonly Dictionary<Lot, List<BuiltWall>> _ofLot = new(); readonly Dictionary<Lot, List<(Laid Piece, BuiltWall Wall)>> _doors = new();
+    /// <summary>Whether a door is locked against somebody who comes from a spot. With nobody named, whether it is locked at all. The land knows; until it is asked, every door opens.</summary>
+    public Func<BuiltWall, Point, int, bool> Bars = (_, _, _) => false;
+    readonly Dictionary<(int, int), List<BuiltWall>> _walls = new();
     public IEnumerable<Yard> All => _all.Values;
     public Yard Of(int keeper) => _all.TryGetValue(keeper, out var y) ? y : _all[keeper] = new Yard { Keeper = keeper };
     public Yard? Find(int keeper) => _all.GetValueOrDefault(keeper);
@@ -69,21 +81,33 @@ sealed class Yards
     public void Changed(Lot lot)
     {
         if (_ofLot.Remove(lot, out var had)) foreach (var w in had) if (_walls.TryGetValue(In(w), out var here)) { here.Remove(w); if (here.Count == 0) _walls.Remove(In(w)); }
-        var wonk = new Wonk(lot.Seed, HalfWidth, Eaves); var now = Standing(lot, lot.Pieces, v => { var bent = wonk.Bend(v); return new(lot.X + bent.X, -(lot.Z + bent.Z)); }); if (now.Count == 0) return; _ofLot[lot] = now;
+        var wonk = new Wonk(lot.Seed, HalfWidth, Eaves); var doors = new List<(Laid, BuiltWall)>(); var now = Standing(lot, lot.Pieces, v => { var bent = wonk.Bend(v); return new(lot.X + bent.X, -(lot.Z + bent.Z)); }, doors);
+        if (doors.Count > 0) _doors[lot] = doors; else _doors.Remove(lot); if (now.Count == 0) return; _ofLot[lot] = now;
         foreach (var w in now) { if (!_walls.TryGetValue(In(w), out var here)) _walls[In(w)] = here = new(); here.Add(w); }
     }
     /// <summary>The walls among some pieces of one building, each a little shorter where somebody may pass its end.</summary>
     /// <param name="at">Where on the map a spot of the straight plan ends up.</param>
-    internal static List<BuiltWall> Standing(Lot? lot, IEnumerable<Laid> pieces, Func<Vector3, Point> at)
+    /// <param name="doors">Filled with the doors at ground level, which are then among the walls too, each with what gives way beside it.</param>
+    internal static List<BuiltWall> Standing(Lot? lot, IEnumerable<Laid> pieces, Func<Vector3, Point> at, List<(Laid Piece, BuiltWall Wall)>? doors = null)
     {
         var ends = new Dictionary<(int, int, int), List<Vector2>>(); var plan = new List<(Laid P, Vector2 A, Vector2 B)>(); var now = new List<BuiltWall>();
         foreach (var p in pieces) if (Lots.IsWall(p.Piece)) { var (a, b) = Line(p); plan.Add((p, a, b)); Ends(p, a).Add(b - a); Ends(p, b).Add(a - b); }
         foreach (var (p, a, b) in plan) { var way = Vector2.Normalize(b - a); now.Add(new BuiltWall(lot, At(a + way * Gives(p, a, b - a), p.Y), At(b - way * Gives(p, b, a - b), p.Y), Footing + p.Y, Footing + p.Y + (Lots.IsLow(p.Piece) ? 1.1 : Lots.Storey))); }
+        if (lot != null && doors != null) foreach (var p in pieces) if (IsDoor(p))
+        {
+            var (a, b) = Line(p); var knows = new Point(lot.X + p.X, -(lot.Z + p.Z)); BuiltWall Shut(Vector2 from, Vector2 to, bool beside) => new(lot, At(from, p.Y), At(to, p.Y), Footing + p.Y, Footing + p.Y + Lots.Storey) { Door = knows, Beside = beside };
+            var door = Shut(a, b, false); doors.Add((p, door)); now.Add(door);
+            foreach (var (end, along) in new[] { (a, b - a), (b, a - b) }) if (ends.TryGetValue(Key(p, end), out var next)) foreach (var o in next) now.Add(Shut(end, end + Vector2.Normalize(o) * (float)FreeEnd, Vector2.Dot(Vector2.Normalize(o), Vector2.Normalize(along)) > -0.99f));
+        }
         return now;
-        List<Vector2> Ends(in Laid p, Vector2 at) { var key = ((int)MathF.Round(at.X * 4), (int)MathF.Round(at.Y * 4), (int)MathF.Round(p.Y * 4)); return ends.TryGetValue(key, out var l) ? l : ends[key] = new(); }
+        static (int, int, int) Key(in Laid p, Vector2 at) => ((int)MathF.Round(at.X * 4), (int)MathF.Round(at.Y * 4), (int)MathF.Round(p.Y * 4));
+        List<Vector2> Ends(in Laid p, Vector2 at) { var key = Key(p, at); return ends.TryGetValue(key, out var l) ? l : ends[key] = new(); }
         float Gives(in Laid p, Vector2 at, Vector2 away) { var there = Ends(p, at); return (float)(there.Count < 2 ? FreeEnd : there.Any(o => Vector2.Dot(Vector2.Normalize(o), Vector2.Normalize(away)) < -0.99f) ? 0 : Corner); }
         Point At(Vector2 v, float y) => at(new Vector3(v.X, y + 1, v.Y));
     }
+    /// <summary>A door at ground level, as the land counts them (Realm.DoorsIn).</summary>
+    public static bool IsDoor(in Laid p) => Lots.FloorOf(p) == 0 && p.Piece.Contains("_door") && !p.Piece.StartsWith("partition") && Lots.PartOf(p.Piece) is { Role: Role.Wall, Fit: Fit.Edge };
+    public IReadOnlyList<(Laid Piece, BuiltWall Wall)> DoorsOf(Lot lot) => _doors.TryGetValue(lot, out var some) ? some : Array.Empty<(Laid, BuiltWall)>();
     /// <summary>A wall's two ends on its lot's straight plan.</summary>
     static (Vector2 A, Vector2 B) Line(in Laid p)
     {
@@ -93,10 +117,11 @@ sealed class Yards
 
     /// <summary>Whether a wall stands between two spots for somebody whose feet are so high up.</summary>
     /// <param name="over">True for what goes over a fence: a blow, or a troll.</param>
-    public bool Between(Point a, Point b, double up, bool over)
+    /// <param name="who">Whose feet they are: a locked door opens to some. Nobody's, for a blow or a hand held out.</param>
+    public bool Between(Point a, Point b, double up, bool over, int who = -1)
     {
         if (_walls.Count == 0) return false; int x0 = (int)Math.Floor((Math.Min(a.X, b.X) - 2) / Square), x1 = (int)Math.Floor((Math.Max(a.X, b.X) + 2) / Square), y0 = (int)Math.Floor((Math.Min(a.Y, b.Y) - 2) / Square), y1 = (int)Math.Floor((Math.Max(a.Y, b.Y) + 2) / Square);
-        for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) if (_walls.TryGetValue((x, y), out var here)) foreach (var w in here) if (w.Stops(a, b, up, over)) return true;
+        for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) if (_walls.TryGetValue((x, y), out var here)) foreach (var w in here) if (w.Stops(a, b, up, over) && (w.Door == null || Bars(w, a, who))) return true;
         return false;
     }
     /// <summary>Whether a piece put up here would go through somebody who stands there.</summary>
@@ -110,16 +135,16 @@ sealed class Yards
     // ---- over the line ----
 
     /// <summary>One lot as a player is told of it. With no pieces, it is gone.</summary>
-    public static void Write(BinaryWriter to, int yard, bool may, Lot lot, bool gone)
+    public static void Write(BinaryWriter to, int yard, bool may, Lot lot, bool gone, Func<Laid, DoorIs>? door = null)
     {
         to.Write(yard); to.Write(may); to.Write(lot.X); to.Write(lot.Z); to.Write((ushort)(gone ? 0 : lot.Pieces.Count)); if (gone) return;
-        foreach (var p in lot.Pieces) { to.Write((ushort)Numbers[p.Piece]); to.Write((short)MathF.Round(p.X * 4)); to.Write(p.Y); to.Write((short)MathF.Round(p.Z * 4)); to.Write((byte)(p.Turn / 45)); to.Write((byte)Lots.FloorOf(p)); }
+        foreach (var p in lot.Pieces) { to.Write((ushort)Numbers[p.Piece]); to.Write((short)MathF.Round(p.X * 4)); to.Write(p.Y); to.Write((short)MathF.Round(p.Z * 4)); to.Write((byte)(p.Turn / 45 | (door != null && IsDoor(p) ? (int)door(p) : 0) << 4)); to.Write((byte)Lots.FloorOf(p)); }
     }
-    public static (int Yard, bool May, Lot Lot) Read(BinaryReader from)
+    public static (int Yard, bool May, Lot Lot, List<(Laid Piece, DoorIs Is)> Doors) Read(BinaryReader from)
     {
-        int yard = from.ReadInt32(); bool may = from.ReadBoolean(); var lot = new Lot { X = from.ReadInt32(), Z = from.ReadInt32() }; int n = from.ReadUInt16();
-        for (int i = 0; i < n; i++) { string name = Names[from.ReadUInt16()]; float x = from.ReadInt16() / 4f, y = from.ReadSingle(), z = from.ReadInt16() / 4f; lot.Pieces.Add(new Laid(name, x, y, z, from.ReadByte() * 45, from.ReadByte(), true)); }
-        return (yard, may, lot);
+        int yard = from.ReadInt32(); bool may = from.ReadBoolean(); var lot = new Lot { X = from.ReadInt32(), Z = from.ReadInt32() }; int n = from.ReadUInt16(); var doors = new List<(Laid, DoorIs)>();
+        for (int i = 0; i < n; i++) { string name = Names[from.ReadUInt16()]; float x = from.ReadInt16() / 4f, y = from.ReadSingle(), z = from.ReadInt16() / 4f; int turn = from.ReadByte(); lot.Pieces.Add(new Laid(name, x, y, z, (turn & 7) * 45, from.ReadByte(), true)); if (turn >> 4 != 0) doors.Add((lot.Pieces[^1], (DoorIs)(turn >> 4))); }
+        return (yard, may, lot, doors);
     }
 
     // ---- keeping ----

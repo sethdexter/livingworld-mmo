@@ -43,6 +43,9 @@ public sealed class Visit : IDisposable
 
     /// <summary>Everything built by hand near us: whose yard it is in, and whether we may build on it. The number goes up when it changes. A lot is a new one each time it has changed.</summary>
     public IReadOnlyDictionary<(int Yard, int X, int Z), (bool May, Lot Lot)> Built => _built; public int BuiltVersion { get; private set; } readonly Dictionary<(int Yard, int X, int Z), (bool May, Lot Lot)> _built = new();
+    readonly Dictionary<(Lot Lot, Laid Piece), DoorIs> _doors = new();
+    /// <summary>How a door of a house in <see cref="Built"/> is to us.</summary>
+    public DoorIs Door(Lot lot, Laid piece) => _doors.GetValueOrDefault((lot, piece));
     /// <summary>The number of our own yard.</summary>
     public int Who { get; private set; } = -1;
     /// <summary>The land's answer to whether a spot may be built on: where, why not, or nothing, and what the village wants for the square by the day.</summary>
@@ -156,7 +159,7 @@ public sealed class Visit : IDisposable
             case Tells.Page: Page = Protocol.UnpackPage(from.GetRemainingBytesMemory()); Paged?.Invoke(Page); return;
             case Tells.Blow: Felt?.Invoke((Blow)from.GetByte()); return;
             case Tells.Built:
-                using (var lots = new BinaryReader(Protocol.Open(from.GetRemainingBytesMemory()))) for (int i = lots.ReadInt32(); i > 0; i--) { var (yard, may, lot) = Yards.Read(lots); if (lot.Pieces.Count == 0) _built.Remove((yard, lot.X, lot.Z)); else _built[(yard, lot.X, lot.Z)] = (may, lot); }
+                using (var lots = new BinaryReader(Protocol.Open(from.GetRemainingBytesMemory()))) for (int i = lots.ReadInt32(); i > 0; i--) { var (yard, may, lot, doors) = Yards.Read(lots); if (_built.TryGetValue((yard, lot.X, lot.Z), out var was)) foreach (var k in _doors.Keys.Where(k => k.Lot == was.Lot).ToList()) _doors.Remove(k); foreach (var d in doors) _doors[(lot, d.Piece)] = d.Is; if (lot.Pieces.Count == 0) _built.Remove((yard, lot.X, lot.Z)); else _built[(yard, lot.X, lot.Z)] = (may, lot); }
                 BuiltVersion++; return;
             case Tells.Site: Site?.Invoke(from.GetFloat(), from.GetFloat(), from.GetString(), from.GetFloat()); return;
             case Tells.Word: Told?.Invoke(from.GetString()); return;

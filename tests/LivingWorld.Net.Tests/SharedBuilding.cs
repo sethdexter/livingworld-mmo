@@ -124,6 +124,32 @@ public class SharedBuilding
         a.TakeDown(a.Who, (float)at.X, (float)-at.Y, 0, "bar_counter"); Assert.True(Until(host, both, () => b.Things.All(t => t.Own != Own.Bar))); Assert.Equal(Realm.PotsForABar, ann.Has(Ware.Pot)); Assert.True(Pieces(b, 2));
     }
 
+    /// <summary>A hut of one square with a chest in it. Its locked door opens to its keeper and to a friend, to a stranger only from within, until they break it in.</summary>
+    [Fact]
+    public void ALockedDoorStopsWhomeverItIsNotOpenedTo()
+    {
+        var (host, a, b, both, ann, bob, _, _) = Site(); using var h = host; using var p = a; using var q = b; var r = host.Realm; bool Can(Visit v, string id) => v.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id.StartsWith(id) && k.Can)) == true; Point? spot = null;
+        foreach (var s in r.Places.Where(s => s.Living && s.Market.Seat == s.Id)) for (int i = 0; i < 4000 && spot == null; i++) { var c = new Point(Math.Round((s.Centre.X + (9 + i * 0.02) * Math.Cos(i * 2.4)) / 2) * 2 + 1, Math.Round((s.Centre.Y + (9 + i * 0.02) * Math.Sin(i * 2.4)) / 2) * 2 + 1); if (new[] { -2, 0, 2 }.All(d => r.WhyNotBuild(ann, new(c.X, c.Y + d)) == null)) spot = c; } Assert.True(spot != null, "no ground by a market");
+        var at = spot!.Value; float x = (float)at.X, z = (float)-at.Y; Point Out = new(at.X, at.Y - 1.9), Far = new(at.X, at.Y - 4); ann.Take(Stuff.Plank, 30); ann.Take(Ware.Tool, 1); Place(host, a, at); Place(host, b, Far);
+        a.PutUp(a.Who, "floor_plank", x, z, 0, 0); a.PutUp(a.Who, "wall_timber", x, z - 1, 0, 0); a.PutUp(a.Who, "wall_timber", x - 1, z, 0, 2); a.PutUp(a.Who, "wall_timber", x + 1, z, 0, 2); a.PutUp(a.Who, "wall_timber_door", x, z + 1, 0, 0); a.PutUp(a.Who, "chest_ironbound", x, z, 0, 0);
+        Assert.True(Until(host, both, () => Pieces(b, 5) && b.Things.Any(t => t.Own == Own.Chest))); var door = Assert.Single(r.SteadOf(ann)!.Doors); Assert.Equal(1, r.Walled(ann, at), 3); DoorIs Is(Visit v) { var l = v.Built.Values.Single().Lot; return v.Door(l, l.Pieces.Single(k => k.Piece.Contains("_door"))); }
+        bool Walks(Visit v, Point from, Point to) { Place(host, v, from); Until(host, both, () => false, 0.4); v.Stand(to, 0, 0, Gait.Walk); Until(host, both, () => false, 0.5); var guest = Guest(host, v); return Map.Distance((Point)guest.GetType().GetField("At")!.GetValue(guest)!, to) < 0.3; }
+        // On the latch it lets anybody by. The smith fits a lock for the price on the page.
+        Assert.Equal(DoorIs.Opens, Is(b)); Assert.True(Walks(b, Out, at)); Place(host, b, Far); r.Bring(ann, 500);
+        // So young a village has no smith yet: one of them takes it up, with a tool in stock.
+        var near = r.PlaceAt(at, 400)!.Families.Select(i => r.Families[i]).First(f => !f.Gone && f.Members.Any(k => r.Souls[k] is { Sick: false, Spouse: >= 0 })); near.Stock[(int)Ware.Tool] = 3; var smith = r.Souls[near.Members.First(k => r.Souls[k] is { Sick: false, Spouse: >= 0 })]; smith.Calling = Job.Smith;
+        Place(host, a, new(at.X, at.Y - 0.6)); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("your door")), a.Stands.Prompt); a.Do("use"); Assert.True(Until(host, both, () => a.Page?.Title == "Your door" && Can(a, "doorlock")), $"{a.Stands.Prompt} | {a.Page?.Title}: {a.Page?.Lines[0].Text}"); long purse = ann.Coins; a.Do(a.Page!.Lines.SelectMany(l => l.Knobs).First(k => k.Id.StartsWith("doorlock")).Id); Assert.True(Until(host, both, () => door.Locked)); Assert.True(ann.Coins < purse);
+        // Now it is a wall to the other, and to a blow or a hand held out; to its keeper it is not.
+        Assert.True(Until(host, both, () => Is(b) == DoorIs.Barred)); Assert.Equal(DoorIs.Opens, Is(a)); Assert.False(Walks(b, Out, at)); Assert.DoesNotContain("chest", b.Stands.Prompt); Assert.True(Walks(a, Out, at)); Assert.True(Walks(a, at, Out));
+        // From within it opens to anybody, once; and to a friend from either side for as long as they are one.
+        Place(host, a, Far); Place(host, b, at); Assert.True(Until(host, both, () => Is(b) == DoorIs.Opens)); Assert.True(Walks(b, at, Out)); Assert.True(Until(host, both, () => Is(b) == DoorIs.Barred)); Assert.False(Walks(b, Out, at));
+        var yards = (Yards)typeof(Host).GetField("_yards", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; yards.Of(a.Who).Helpers.Add(b.Who); Assert.True(Until(host, both, () => Is(b) == DoorIs.Opens)); Assert.True(Walks(b, Out, at)); yards.Of(a.Who).Helpers.Clear();
+        // Broken in, with a tool and part of the day, it is open ground until it is mended, and the lock is gone.
+        Place(host, a, new(at.X, at.Y - 12)); Place(host, b, Out); if (bob.Has(Ware.Tool) > 0) bob.Spend(Ware.Tool, bob.Has(Ware.Tool)); Assert.True(Until(host, both, () => b.Stands.Prompt.Contains("the door, which is not yours")), b.Stands.Prompt); b.Do("use"); Assert.True(Until(host, both, () => b.Page?.Title == "A door")); Assert.False(Can(b, "doorbreak")); b.Do("doorbreak"); Until(host, both, () => false, 0.4); Assert.False(door.Broken);
+        bob.Take(Ware.Tool, 1); bob.Take(Ware.Bread, 4); Assert.True(Until(host, both, () => Can(b, "doorbreak"))); b.Do("doorbreak"); Assert.True(Until(host, both, () => door.Broken && Is(a) == DoorIs.Broken && Is(b) == DoorIs.Broken)); Assert.True(Walks(b, Out, at)); Assert.True(Until(host, both, () => b.Stands.Prompt.Contains("chest")));
+        Place(host, b, Far); a.Do("mine"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Text.Contains("broke your door in")) == true)); a.Do("close"); Place(host, a, new(at.X, at.Y - 0.6)); ann.Take(Ware.Bread, 4); a.Do("mine"); Assert.True(Until(host, both, () => Can(a, "doormend"))); int planks = ann.Has(Ware.Plank); a.Do("doormend"); Assert.True(Until(host, both, () => !door.Broken && Is(b) == DoorIs.Opens)); Assert.False(door.Locked); Assert.Equal(planks - Realm.PlanksToMendADoor, ann.Has(Ware.Plank));
+    }
+
     [Fact]
     public void WhatIsBuiltIsThereAfterTheServerHasStopped()
     {

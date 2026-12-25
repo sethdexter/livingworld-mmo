@@ -33,6 +33,8 @@ public partial class Built : Node3D
     public bool Town = true;
     /// <summary>Asks the land whether a spot is free to build on: a sentence saying why not, or null. Asked once for each spot the hand moves to.</summary>
     public Func<Point, string?>? Ground;
+    /// <summary>Online: how a door in what has been built is to whoever plays. Null where every door opens.</summary>
+    public Func<Lot, Laid, LivingWorld.Net.DoorIs>? DoorIs;
     (int X, int Z) _askedAt = (int.MinValue, 0); string? _askedSaid;
     /// <summary>Forgets everything built, without touching its file: for when another land is opened.</summary>
     public void Clear() { Lots = new Lots(); _drawn = -1; }
@@ -348,13 +350,15 @@ public partial class Built : Node3D
                 var at = new Vector3(p.X, p.Y, p.Z);
                 int id = _kit.PieceId(p.Piece);
                 Batch(id).Put(xf, seed, BendSize, cut, LightsAt, at, turn + (_kit.Pieces[id].Spins ? Kit.Spinning : 0));
-                if (LeafOf(p, at, turn) is { } leaf) Batch(_doorLeaf).Put(xf, seed, BendSize, cut, LightsAt, leaf.At, leaf.Turn);
+                var door = Yields(lot, p); if (door == LivingWorld.Net.DoorIs.Broken) continue;       // the leaf is gone
+                bool shut = door == LivingWorld.Net.DoorIs.Barred;
+                if (LeafOf(p, at, turn) is { } leaf) Batch(_doorLeaf).Put(xf, seed, BendSize, cut, LightsAt, leaf.At, shut ? turn : leaf.Turn);
                 else if (_barnLeaf >= 0 && p.Piece.StartsWith("wall_") && p.Piece.EndsWith("_door_wide"))
                 {
                     // A wide doorway has two leaves, each standing open on its own side, as the kit's barn has them.
                     var facing = new Basis(Vector3.Up, turn);
-                    Batch(_barnLeaf).Put(xf, seed, BendSize, cut, LightsAt, at + facing * new Vector3(-0.9f, 0, 0), turn - Mathf.DegToRad(50));
-                    Batch(_barnLeaf).Put(xf, seed, BendSize, cut, LightsAt, at + facing * new Vector3(0.9f, 0, 0), turn + Mathf.DegToRad(230));
+                    Batch(_barnLeaf).Put(xf, seed, BendSize, cut, LightsAt, at + facing * new Vector3(-0.9f, 0, 0), shut ? turn : turn - Mathf.DegToRad(50));
+                    Batch(_barnLeaf).Put(xf, seed, BendSize, cut, LightsAt, at + facing * new Vector3(0.9f, 0, 0), turn + Mathf.DegToRad(shut ? 180 : 230));
                 }
             }
         }
@@ -370,6 +374,8 @@ public partial class Built : Node3D
         return (at + new Basis(Vector3.Up, turn) * new Vector3(-0.5f, 0, 0), turn - Mathf.DegToRad(35));
     }
 
+    LivingWorld.Net.DoorIs Yields(Lot lot, in Laid p) => DoorIs != null && p.Piece.Contains("_door") ? DoorIs(lot, p) : LivingWorld.Net.DoorIs.Opens;
+
     /// <summary>Walls, floors and furniture to bump into and stairs to climb, bent as the lot is drawn.</summary>
     Node3D? Solid(Lot lot)
     {
@@ -382,6 +388,12 @@ public partial class Built : Node3D
             if (!_kit.Has(p.Piece)) continue;
             var piece = _kit.Pieces[_kit.PieceId(p.Piece)];
             if (piece.Ladder) ladders.Add(Kit.Climb(piece, new Vector3(p.X, p.Y, p.Z), Mathf.DegToRad(p.Turn), wonk, xf));
+            if (Yields(lot, p) == LivingWorld.Net.DoorIs.Barred)
+            {
+                // A door that does not open to us is a wall from post to post, to be bumped into from either side.
+                var facing = new Basis(Vector3.Up, Mathf.DegToRad(p.Turn)); var middle = new Vector3(p.X, p.Y, p.Z); Vector3 At(float x, float y) => Real(lot, middle + facing * new Vector3(x, y, 0));
+                Vector3 a = At(-1, 0), b = At(1, 0), c = At(1, 2.4f), d = At(-1, 2.4f); walls.AddRange(new[] { a, b, c, a, c, d, a, c, b, a, d, c });
+            }
             if (!piece.Solid) continue;
             Kit.Corners(piece.Steps ? steps : walls, piece, new Vector3(p.X, p.Y, p.Z), Mathf.DegToRad(p.Turn), wonk, xf);
         }

@@ -4,8 +4,8 @@ namespace LivingWorld.Net;
 // A bed and a hearth on a floor of a player's own. The rules are in RealmHome.cs.
 sealed partial class Dealings
 {
-    /// <summary>Which of their own chest, bed and bar they stand nearest to, of those within reach.</summary>
-    Own Nearest() => new (Own Own, Point? At)[] { (Own.Chest, _realm.ChestOf(Me, At)?.At), (Own.Bed, _realm.BedOf(Me, At)?.At), (Own.Bar, _realm.BarOf(Me, At)?.At) }.Where(x => x.At != null).OrderBy(x => Map.Distance(x.At!.Value, At)).Select(x => x.Own).FirstOrDefault();
+    /// <summary>Which of their own chest, bed, bar and door they stand nearest to, of those within reach.</summary>
+    Own Nearest() => new (Own Own, Point? At)[] { (Own.Chest, _realm.ChestOf(Me, At)?.At), (Own.Bed, _realm.BedOf(Me, At)?.At), (Own.Bar, _realm.BarOf(Me, At)?.At), (Own.Door, _realm.DoorOf(Me, At) is { } d && Map.Distance(d.Middle, At) < 1.2 ? d.Middle : null) }.Where(x => x.At != null).OrderBy(x => Map.Distance(x.At!.Value, At)).Select(x => x.Own).FirstOrDefault();
     /// <summary>A bed somebody else lets by the night, if they can lay a hand on it: within reach, and with no wall in between.</summary>
     BedToHave? ToLet() => _realm.LetBedAt(Me, At) is { } o && !Yards.Between(At, o.Bed.At, 0, true) ? o : null;
     Sheet? LodgePage() => ToLet() is not { } o ? null : new("A bed to let", $"{Me.Coins:N0} coins on you.", new Line[]

@@ -44,7 +44,7 @@ public sealed partial class Host : IDisposable
         public Standing? Stood; public string? Shown; public Thing[] Laid = Array.Empty<Thing>(); public required Brawl Brawl; public float? Blow;
         public double PagedAt, Asks = 10; public readonly Queue<string> Wants = new();
         /// <summary>Which of the land's settlers they are, what they have asked of the builder's hand, what they have put up on this visit, and what they have been told stands.</summary>
-        public required int Who; public double Hands = 12; public readonly Queue<Wish> Wishes = new(); public readonly List<(Yard Yard, Lot Lot, Laid Piece)> Built = new(); public readonly Dictionary<Lot, (int Keeper, int Version, bool May)> Shows = new();
+        public required int Who; public double Hands = 12; public readonly Queue<Wish> Wishes = new(); public readonly List<(Yard Yard, Lot Lot, Laid Piece)> Built = new(); public readonly Dictionary<Lot, (int Keeper, int Version, bool May, int Doors)> Shows = new();
     }
 
     readonly HostOptions _o; readonly Action<string> _log; readonly NetManager _net; readonly EventBasedNetListener _ears = new();
@@ -61,7 +61,7 @@ public sealed partial class Host : IDisposable
 
     public Host(HostOptions options, Action<string>? log = null)
     {
-        _o = options; _log = log ?? (_ => { });
+        _o = options; _log = log ?? (_ => { }); _yards.Bars = Bars;
         Kept? kept = _o.File != null ? Keeping.Load(_o.File, out _) : null;
         if (kept != null) { _frames = kept.Land; _now = kept.Shown; _part = kept.Part; if (kept.Ahead != null) _next = Task.FromResult(kept.Ahead); _o.Seed = kept.Seed; _log($"The land of seed {_o.Seed} goes on, in year {Realm.Year + 1}."); }
         else
@@ -163,7 +163,7 @@ public sealed partial class Host : IDisposable
     bool Steps(Guest g, Point at, float up)
     {
         double far = Map.Distance(at, g.At); g.Leave -= far; _houses.Take(_now.Homes); double feet = Math.Min(up, g.Up);
-        if (g.Leave >= 0 && !(Protocol.Deep(Realm.Land, _now, at) && !Protocol.Deep(Realm.Land, _now, g.At)) && !_yards.Between(g.At, at, feet, false) && !_houses.Between(g.At, at, feet)) { g.At = at; g.Up = Math.Clamp(up, 0, 40); return true; }
+        if (g.Leave >= 0 && !(Protocol.Deep(Realm.Land, _now, at) && !Protocol.Deep(Realm.Land, _now, g.At)) && !_yards.Between(g.At, at, feet, false, g.Who) && !_houses.Between(g.At, at, feet)) { g.At = at; g.Up = Math.Clamp(up, 0, 40); return true; }
         g.Leave = Math.Max(g.Leave + far, 0); g.Puts++; g.Stepped = 0; PutBack++; var w = new NetDataWriter(); w.Put((byte)Tells.Put); w.Put(g.Puts); w.Put((float)g.At.X); w.Put((float)g.At.Y); Send(g, w); return false;
     }
     readonly HouseWalls _houses = new();

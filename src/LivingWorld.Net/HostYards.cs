@@ -51,7 +51,11 @@ public sealed partial class Host
         yard.Lots.Put(aim, !_o.FreeBuilding); var lot = aim.Lot ?? yard.Lots.All[^1]; var piece = lot.Pieces[^1];
         if (g.Who != yard.Keeper) yard.By[(lot.X, lot.Z, piece)] = g.Who; g.Built.Add((yard, lot, piece)); if (g.Built.Count > 200) g.Built.RemoveAt(0);
         // A new wall may be in the way of somebody who lives there. That is the builder's to weigh, so they are told and not stopped.
-        string? way = null; if (aim.Floor == 0 && Lots.IsWall(piece.Piece)) { var keeper = Realm.Settlers[yard.Keeper]; var more = Lots.Shut(new[] { lot }).Except(Realm.SteadOf(keeper)?.Shut ?? new()).ToArray(); if (more.Length > 0) way = Realm.WouldBeInTheWay(keeper, more.SelectMany(e => new[] { e.A, e.B }).Distinct().ToArray(), more); }
+        string? way = null; if (aim.Floor == 0 && (Lots.IsWall(piece.Piece) || Yards.IsDoor(piece)))
+        {
+            var keeper = Realm.Settlers[yard.Keeper]; var had = Realm.SteadOf(keeper); var one = new[] { lot }; var walls = Lots.Shut(one).Except(had?.Shut ?? new()).ToArray(); var doors = Realm.DoorsIn(one).Except(had?.Doors.Select(d => (d.A, d.B)) ?? Array.Empty<(Point, Point)>()).ToArray();
+            if (walls.Length + doors.Length > 0) way = Realm.WouldBeInTheWay(keeper, walls.Concat(doors).SelectMany(e => new[] { e.A, e.B }).Distinct().ToArray(), walls, doors);
+        }
         Built(yard, lot); return way;
     }
 
@@ -82,8 +86,29 @@ public sealed partial class Host
         yard.By.Remove(key); if (piece.Paid && Lots.PartOf(piece.Piece) is { } part) g.Deals.Me.TakeDown(part); Built(yard, lot); return true;
     }
     void Built(Yard yard, Lot lot) { _yards.Changed(lot); _yards.Version++; _yardsAt = 0; TellLand(yard); }
-    /// <summary>Tells the land which squares somebody has built on, and between which of them there are walls.</summary>
-    void TellLand(Yard yard) => Realm.SetBuilt(Realm.Settlers[yard.Keeper], Yards.Ground(yard), Lots.Shut(yard.Lots.All));
+    /// <summary>Tells the land which squares somebody has built on, and between which of them there are walls and doors.</summary>
+    void TellLand(Yard yard) => Realm.SetBuilt(Realm.Settlers[yard.Keeper], Yards.Ground(yard), Lots.Shut(yard.Lots.All), Realm.DoorsIn(yard.Lots.All));
+
+    // ---- doors ----
+
+    /// <summary>The door the land knows at that very spot.</summary>
+    (Door Door, Settler Keeper)? DoorAt(BuiltWall w) => w.Door is { } at && Realm.DoorAt(at) is { } x && Map.Distance(x.Door.Middle, at) < 0.1 ? x : null;
+    bool Lets(Settler keeper, int who) => _yards.Find(Realm.Settlers.ToList().IndexOf(keeper)) is { } yard && yard.Lets(who);
+    /// <summary>Whether a locked door is shut to somebody who comes from a spot. It opens to its keeper and to those who may build there, and from within to anybody, so that nobody is locked in.</summary>
+    bool Bars(BuiltWall w, Point from, int who) => DoorAt(w) is { Door: { Locked: true, Broken: false } } x && (who < 0 || !Lets(x.Keeper, who) && (w.Beside || !Within(w, x, from)));
+    /// <summary>Whether a spot is on the inner side of a door that leads out of a room.</summary>
+    bool Within(BuiltWall w, (Door Door, Settler Keeper) x, Point from)
+    {
+        var (inner, outer) = w.Side(from) * w.Side(x.Door.A) > 0 ? (x.Door.A, x.Door.B) : (x.Door.B, x.Door.A); return Realm.DoorsBefore(x.Keeper, inner).Contains(x.Door) && Realm.DoorsBefore(x.Keeper, outer).Count == 0;
+    }
+    /// <summary>How a door is to a player where they stand, for their game to show and to stop them at.</summary>
+    DoorIs Seems(BuiltWall w, Guest g)
+    {
+        if (DoorAt(w) is not { } x) return DoorIs.Opens; if (x.Door.Broken) return DoorIs.Broken; if (!x.Door.Locked || Lets(x.Keeper, g.Who)) return DoorIs.Opens;
+        double far = Map.Distance(x.Door.Middle, g.At); return far < 30 && (far < 1.2 || Realm.DoorsBefore(x.Keeper, g.At).Contains(x.Door)) && Within(w, x, g.At) ? DoorIs.Opens : DoorIs.Barred;
+    }
+    /// <summary>All the doors of a house as they are to a player, in one number. Nought if every one of them opens.</summary>
+    int Doors(Lot lot, Guest g) { int all = 0; foreach (var (_, w) in _yards.DoorsOf(lot)) all = unchecked(all * 3 + (int)Seems(w, g)); return all; }
 
     /// <summary>What people have pulled down because it stood in their way comes off, on every floor. The planks and blocks lie where it stood, and are still the builder's. The gate is held.</summary>
     void PulledApart()
@@ -113,13 +138,17 @@ public sealed partial class Host
             List<(Yard? Yard, Lot Lot, int Of, bool May)>? fresh = null;
             foreach (var y in _yards.All)
             {
-                bool may = y.Lets(g.Who);
-                foreach (var lot in y.Lots.All) if (Map.Distance(new(lot.X, -lot.Z), g.At) < SeesBuilt && (!g.Shows.TryGetValue(lot, out var had) || had != (y.Keeper, lot.Version, may))) { g.Shows[lot] = (y.Keeper, lot.Version, may); (fresh ??= new()).Add((y, lot, y.Keeper, may)); }
+                bool may = y.Lets(g.Who), doors = Realm.SteadOf(Realm.Settlers[y.Keeper])?.Doors.Exists(d => d.Locked || d.Broken) == true;
+                foreach (var lot in y.Lots.All)
+                {
+                    if (Map.Distance(new(lot.X, -lot.Z), g.At) >= SeesBuilt) continue; var now = (y.Keeper, lot.Version, may, doors ? Doors(lot, g) : 0); if (g.Shows.TryGetValue(lot, out var had) && had == now) continue;
+                    g.Shows[lot] = now; (fresh ??= new()).Add((y, lot, y.Keeper, may));
+                }
             }
             foreach (var (lot, had) in g.Shows) if (!stands.Contains(lot)) (fresh ??= new()).Insert(0, (null, lot, had.Keeper, false)); if (fresh == null) continue;
             foreach (var x in fresh) if (x.Yard == null) g.Shows.Remove(x.Lot);
             var bytes = new MemoryStream(); bytes.WriteByte((byte)Tells.Built);
-            using (var zip = new BrotliStream(bytes, CompressionLevel.Fastest, true)) using (var to = new BinaryWriter(new BufferedStream(zip, 1 << 14))) { to.Write(fresh.Count); foreach (var x in fresh) Yards.Write(to, x.Of, x.May, x.Lot, x.Yard == null); }
+            using (var zip = new BrotliStream(bytes, CompressionLevel.Fastest, true)) using (var to = new BinaryWriter(new BufferedStream(zip, 1 << 14))) { to.Write(fresh.Count); foreach (var x in fresh) Yards.Write(to, x.Of, x.May, x.Lot, x.Yard == null, p => _yards.DoorsOf(x.Lot).FirstOrDefault(d => d.Piece == p).Wall is { } w ? Seems(w, g) : DoorIs.Opens); }
             Send(g, bytes.ToArray());
         }
     }
