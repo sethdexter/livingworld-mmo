@@ -324,11 +324,13 @@ public sealed partial class Realm
     /// <summary>Whether the guards of a place would stop them: for a name and a face they can see, or for clothes they were told of.</summary>
     public bool LookedFor(Settler who, int place) => _wrongs.Exists(c => c.By == who && !c.Settled && (c.Named.Contains(place) && (!who.Hooded || GuardsLook(place)) || c.Told.Contains(place) && c.Look == who.Look && Day - c.Day <= Justice.DescriptionFades));
     /// <summary>The guards of a place have them. They pay, or work off what they cannot in gaol, and whoever was robbed gets it back.</summary>
-    public (long Paid, int Days) Arrest(Settler who, int place)
+    public (long Paid, int Days) Arrest(Settler who, int place) => Arrest(who, place, null);
+    /// <summary>The same, with the place's own part of what is paid going to whoever brought them in (<see cref="BringIn"/>).</summary>
+    (long Paid, int Days) Arrest(Settler who, int place, Settler? broughtBy)
     {
         var mine = _wrongs.Where(c => c.By == who && !c.Settled && (c.Named.Contains(place) || c.Told.Contains(place) && c.Look == who.Look)).ToList(); long owed = mine.Sum(c => c.Fine), paid = Math.Min(owed, who.Coins), left = paid; if (owed == 0) return (0, 0); who.Pay(-paid);
         foreach (var c in mine) { c.Settled = true; if (c.Harmed == null && Families[c.Family].Gone) continue; long back = c.Forgiven ? 0 : Math.Min(left, c.Value); if (c.Harmed is { } h) h.Pay(back); else Families[c.Family].Coins += back; left -= back; }
-        Places[place].Treasury += left; _wrongs.RemoveAll(c => c.Settled); who.Touch(); return (paid, (int)Math.Min(Justice.MostDays, (owed - paid + Justice.DayWorksOff - 1) / Justice.DayWorksOff));
+        if (broughtBy != null) broughtBy.Pay(left); else Places[place].Treasury += left; _wrongs.RemoveAll(c => c.Settled); who.Touch(); return (paid, (int)Math.Min(Justice.MostDays, (owed - paid + Justice.DayWorksOff - 1) / Justice.DayWorksOff));
     }
     /// <summary>Whether a family will have nothing to do with a settler.</summary>
     public bool Shuns(Family f, Settler who)
