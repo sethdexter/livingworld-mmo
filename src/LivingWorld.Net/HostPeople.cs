@@ -45,7 +45,7 @@ public sealed partial class Host
     {
         if (_o.File == null || !File.Exists(_o.File + ".players")) return;
         try { foreach (var (secret, k) in JsonSerializer.Deserialize<Dictionary<string, Known>>(File.ReadAllText(_o.File + ".players"))!) if (k.Who >= 0) _known[secret] = k; } catch (JsonException) { _log("Nobody can be known again: the list of players could not be read."); }
-        foreach (var k in _known.Values) if (k.Who < Realm.Settlers.Count) Realm.Settlers[k.Who].Lodges = true;
+        foreach (var k in _known.Values) if (k.Who < Realm.Settlers.Count) { Realm.Settlers[k.Who].Lodges = true; Realm.Stands(Realm.Settlers[k.Who], Dealings.Nowhere); }
     }
 
     double _seenAt;

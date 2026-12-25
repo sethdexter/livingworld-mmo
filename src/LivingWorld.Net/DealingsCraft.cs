@@ -98,7 +98,7 @@ sealed partial class Dealings
 
     bool MusterPage(List<Line> rows, out string title, out string note)
     {
-        title = note = ""; if (_realm.PlaceAt(At) is not { } s) return false; var me = Me; title = $"Trolls near {s.Name}"; note = "Nobody is sent. People go when the coin and what they fear outweigh the risk. Each gets what they asked for, and all who were there share what is over and what they find in a camp.";
+        title = note = ""; if (_realm.PlaceAt(At) is not { } s) return false; var me = Me; title = $"Trolls near {s.Name}"; note = "Nobody is sent. People go when the coin and what they fear outweigh the risk. Each gets what they asked for, and all who were there share what is over and what they find in a camp." + Remembered(s);
         foreach (var (clan, road, _, at) in _realm.Threats(s.Id))
         {
             var m = _realm.MusterFor(s.Id, clan, road); var c = _realm.Clans[clan]; string key = $"{clan}:{(road ? 1 : 0)}", what = $"{(road ? $"{c.Name}'s trolls are watching a road" : $"{c.Name}'s camp")}, {Map.Distance(at, s.Centre) / 1000:0.0} km off.";
@@ -107,7 +107,7 @@ sealed partial class Dealings
             string state = m.Out >= 0 ? $"{m.Party.Count} {(m.Party.Count == 1 ? "goes" : "go")} {(m.Out > _realm.Day - 1 ? "in the morning" : "today")}. Whoever goes with them has to be there by {By(m)}."
                 : m.Asks < 0 ? $"It wants about {m.Wants} people, and there are not that many here who would go for any money." : m.Asks == 0 ? "Enough people would go for nothing, to be rid of them." : $"{(m.Willing == 0 ? "Nobody" : m.Willing)} would go for that. It wants about {m.Wants}, and they would come for [color=#e3a857]{m.Asks:N0}[/color] in all.";
             if (m.Out < 0) { long lacks = Math.Max(0, m.Asks - m.Purse); if (lacks > 0) row.Add(($"callout:{key}:{lacks}", $"Put up the {lacks:N0} it lacks", me.Coins >= lacks)); row.Add(($"callout:{key}:500", "Put up 500", me.Coins >= 500)); if (mine > 0) row.Add(($"takeback:{key}", $"Take back your {mine:N0}", true)); }
-            row.Add(($"goalong:{key}:{(going ? 0 : 1)}", going ? "Stay behind after all" : "Go with them", true));
+            bool away = _realm.OnTheRoad(m); row.Add(($"goalong:{key}:{(going ? away ? 2 : 0 : 1)}", going ? away ? "Stay behind and break your word" : "Stay behind after all" : "Go with them", true));
             rows.Add(new($"{what} There are said to be {_realm.SaidToBe(m)} of them. [color=#e3a857]{m.Purse:N0}[/color] coins lie ready. {state}{(others == 0 ? "" : $" {others} more {(others == 1 ? "stranger has" : "strangers have")} said they will be there.")}{(going ? " So have you." : "")}", row.ToArray()));
         }
         if (rows.Count == 0) rows.Add(new("Nobody has seen any trolls within a day's walk."));
@@ -120,11 +120,21 @@ sealed partial class Dealings
         switch (what)
         {
             case "callout": return _realm.CallOut(me, at, N(1), N(2) == 1, N(3)) == null ? "Nobody will hear of it." : N(3) > 0 ? $"{N(3):N0} coins are put up. People will sleep on it." : "The word goes round.";
-            case "goalong": if (m == null) return "It has come to nothing."; bool goes = N(3) == 1; _realm.GoAlong(me, m, goes); if (goes) _march = m; else if (_march == m) _march = null; _turned = null; return goes ? "They count on you. The arrow shows the way on the day." : "They will do without you.";
+            case "goalong": if (m == null) return "It has come to nothing."; bool goes = N(3) == 1, away = _realm.OnTheRoad(m);
+                // The page may be a moment old. Nobody breaks their word without having been told that they would.
+                if (N(3) == 0 && away) return "They have just set out, and count on you. To stay behind now is to break your word."; _realm.GoAlong(me, m, goes); if (goes) _march = m; else if (_march == m) _march = null; _turned = null;
+                return goes ? _realm.WordCounts(s, me) < 0.99 ? "They have not forgotten, and count on you for less than on another. The arrow shows the way on the day." : "They count on you. The arrow shows the way on the day." : away ? "They are on the road and were counting on you. It will be remembered." : "They will do without you.";
             default: return m != null && _realm.TakeBack(me, m) ? "You have your coin back." : "It is too late for that.";
         }
     }
 
+
+    /// <summary>What a place remembers of their word, in a line for the page.</summary>
+    string Remembered(Settlement s)
+    {
+        int kept = _realm.WordKept(s, Me), broke = _realm.WordBroken(s, Me); if (broke == 0) return ""; static string Times(int n) => n == 1 ? "once" : $"{n} times";
+        return $" {s.Name} remembers that you said you would be there and stayed away {Times(broke)}{(kept > 0 ? $", and came {Times(kept)}" : "")}. Your word counts for {_realm.WordCounts(s, Me) * 100:0}% of a hand here.";
+    }
 
     /// <summary>The fight they have said they would be at.</summary>
     Muster? _march;
@@ -134,7 +144,8 @@ sealed partial class Dealings
     /// <summary>Lets the land know that they are where they said they would be, and tells them how it went once the hour of it is on.</summary>
     void March()
     {
-        if (_march is not { } m) return;
+        // Whoever has been away, or whose line broke, is still expected where they said they would be.
+        if ((_march ??= _realm.Musters.FirstOrDefault(x => x.With.Contains(Me))) is not { } m) return;
         if (TurnedBack(m)) return;
         if (_realm.Musters.Contains(m)) { if (!m.With.Contains(Me)) { _march = null; return; } _realm.Stands(Me, At); _marchAt = m.Out >= 0 ? Lair(m) ?? _marchAt : null; _marchPurse = Me.Coins; _marchShare = null; _marchThere = _marchAt is { } lair && Map.Distance(lair, At) < 150; _marchDay = Now.Day; _marchHour = m.Hour; return; }
         // It is settled as soon as the hour of it is worked out, but it has not happened until that hour is over.
@@ -155,8 +166,10 @@ sealed partial class Dealings
     }
     WorldEvent? _turned, _toldOf; int _marchHour;
     Point? _marchAt; long _marchPurse; long? _marchShare; bool _marchThere; int _marchDay;
-    /// <summary>They have gone, so nobody counts on them.</summary>
-    public void Forsake() { foreach (var m in _realm.Musters.Where(m => m.With.Contains(Me)).ToList()) _realm.GoAlong(Me, m, false); _march = null; _turned = null; }
+    /// <summary>Where whoever is away stands: at no fight.</summary>
+    internal static readonly Point Nowhere = new(1e6, 1e6);
+    /// <summary>They have left the land, so nobody counts on them. Those already on the road do. A line may break, so they are still in time if they come back and are there when it begins; if not, they have broken their word.</summary>
+    public void Forsake() { _realm.Stands(Me, Nowhere); foreach (var m in _realm.Musters.Where(m => m.With.Contains(Me) && !_realm.OnTheRoad(m)).ToList()) _realm.GoAlong(Me, m, false); _march = null; _turned = null; }
 
     // ---- stone ----
 

@@ -209,6 +209,30 @@ public class SharedDealings
         Assert.Fail("no march turned back. " + string.Join("; ", why));
     }
 
+    /// <summary>Three have said they will come. Once the village is on the road one loses their line, and is back in time; one stays where they are; one says that they will not come after all, and is told first what that is.</summary>
+    [Fact]
+    public void WhoeverComesBackInTimeHasKeptTheirWordAndWhoeverStaysAwayHasNot()
+    {
+        var why = new List<string>(); foreach (int seed in new[] { 8, 21, 17 }.Concat(Enumerable.Range(1, 7)))
+        {
+            var t = new Two(8, seed); var r = t.Realm; var c = new Dealings(t.Frames, r.Settle(0)) { Now = t.A.Now, Part = 0.5 };
+            foreach (var n in r.Places.Where(p => p.Living).SelectMany(p => r.Threats(p.Id).Where(x => !x.Road && x.Trolls is > 2 and < 40 && r.MusterFor(p.Id, x.Clan, false) == null).Select(x => (S: p, x.Clan, x.At))).ToList())
+            {
+                r.CallOut(r.Settle(3_000_000), n.S.Centre, n.Clan, false, 0); if (r.MusterFor(n.S.Id, n.Clan, false) is not { Asks: >= 0, Out: < 0 } m) { why.Add($"{seed}: nobody would go"); continue; } r.CallOut(r.Settlers[^1], n.S.Centre, n.Clan, false, m.Asks + 5000);
+                var well = r.Works.Concat(n.S.Works).Where(w => w.Plan == "well").Select(w => w.Place.At).OrderBy(p => Map.Distance(p, n.S.Centre)).FirstOrDefault(); var key = $"{n.Clan}:0"; void Reads(Dealings d) { d.At = well; t.Do(d, "close"); t.Do(d, "use"); t.Do(d, "muster"); }
+                foreach (var d in new[] { t.A, t.B, c }) { Reads(d); t.Do(d, $"goalong:{key}:1"); d.Word(); } if (m.With.Count != 3) { why.Add($"{seed}: nobody at the well to ask"); continue; }
+                for (int h = 0; h < 24 * 7 && r.Musters.Contains(m) && !r.OnTheRoad(m); h++) { Reads(c); t.Turn(); c.Now = t.A.Now; } if (!r.Musters.Contains(m) || !r.OnTheRoad(m)) { why.Add($"{seed}: nobody set out"); continue; }
+                // What was read before they set out does not break a word. What is read now does, and says so.
+                t.Do(c, $"goalong:{key}:0"); Assert.Contains("break your word", c.Word()); Assert.Contains(c.Me, m.With); Reads(c); Assert.Equal("Stay behind and break your word", Find(c.Write()!, k => k.Id == $"goalong:{key}:2")?.Label); t.Do(c, $"goalong:{key}:2"); Assert.Contains("It will be remembered", c.Word()); Assert.DoesNotContain(c.Me, m.With);
+                t.A.At = n.At; t.Wait(t.A, 1); t.A.Forsake(); t.B.At = n.At; t.Wait(t.B, 1); t.B.Forsake(); Assert.Contains(t.A.Me, m.With);
+                var back = new Dealings(t.Frames, t.A.Me) { Now = t.A.Now, Part = 0.5, At = n.At }; for (int h = 0; h < 24 && r.WordKept(n.S, t.A.Me) + r.WordBroken(n.S, t.A.Me) == 0; h++) { t.Wait(back, 2); t.Turn(); back.Now = c.Now = t.A.Now; }
+                Assert.Equal((1, 0), (r.WordKept(n.S, back.Me), r.WordBroken(n.S, back.Me))); foreach (var d in new[] { t.B, c }) Assert.Equal((0, 1), (r.WordKept(n.S, d.Me), r.WordBroken(n.S, d.Me)));
+                Reads(c); Assert.Contains("stayed away once. Your word counts for 33%", string.Join(" ", c.Write()!.Title, c.Write()!.Note)); return;
+            }
+        }
+        Assert.Fail("nobody set out. " + string.Join("; ", why));
+    }
+
     [Fact]
     public void AVillagerHelpsAtAPlayersBenchForWages()
     {
