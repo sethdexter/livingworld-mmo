@@ -90,7 +90,7 @@ public partial class RealmMain
         if (_building && e is InputEventMouseButton { Pressed: true } click)
         {
             if (click.ButtonIndex == MouseButton.Left) { PutPiece(); return true; }
-            if (click.ButtonIndex == MouseButton.Right) { if (Held()) _hud.Flash("The village holds this for the rent you owe."); else Reclaim(_built.TakeDown(_me.Feet)); return true; }
+            if (click.ButtonIndex == MouseButton.Right) { if (Held()) _hud.Flash("The village holds this for the rent you owe."); else if (!BreakChest()) Reclaim(_built.TakeDown(_me.Feet)); return true; }
         }
         return false;
     }
@@ -101,6 +101,14 @@ public partial class RealmMain
         var part = _built.Part;
         if (part == null) return;
         if (_self == null) { _hud.Flash("There is nobody here to build yet."); return; }
+        // The chest is the land's own thing, so that there is one chest and not two: it holds what is put in it, and the land draws it.
+        if (part.Piece == ChestPiece)
+        {
+            if (_built.Pointed is not { } on) return;
+            var spot = new Point(on.X, -on.Z); string? no; lock (_gate) { no = _realm.WhyNoChest(_self, spot); if (no == null && _realm.MakeChest(_self, spot) == null) no = "No chest could be made there."; }
+            _hud.Flash(no ?? "You knock a chest together. J shows what is in it.");
+            return;
+        }
         if (!_self.CanPutUp(part)) { _hud.Flash($"{part.Label} takes {part.Planks} planks and {part.Blocks} blocks, and you carry {_self.Has(Stuff.Plank)} and {_self.Has(Stuff.Block)}."); return; }
         if (_built.Put(true))
         {
@@ -120,6 +128,18 @@ public partial class RealmMain
         if (_self == null) return false;
         var at = _built.Pointed ?? _me.Feet;
         lock (_gate) return _realm.GroundHeld(_self, new Point(at.X, -at.Z)) || _realm.GroundHeld(_self, new Point(_me.Feet.X, -_me.Feet.Z));
+    }
+
+    const string ChestPiece = "chest_ironbound";
+
+    /// <summary>With the chest chosen, the right button breaks up the player's chest where the hand points.</summary>
+    bool BreakChest()
+    {
+        if (_self == null || _built.Part?.Piece != ChestPiece || _built.Pointed is not { } on) return false;
+        var spot = new Point(on.X, -on.Z); bool had, broke;
+        lock (_gate) { had = _realm.ChestOf(_self, spot) != null; broke = had && _realm.BreakUp(_self, spot); }
+        if (had) _hud.Flash(broke ? "You break the chest up." : "The chest must be empty before it is broken up.");
+        return had;
     }
 
     void Reclaim((BuildPart Part, bool Paid)? down)
