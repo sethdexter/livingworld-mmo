@@ -106,7 +106,7 @@ public sealed partial class Realm
                 // Pulling it down is work too. Whoever is shut in does not weigh it. The others do it when they are owed as much as it would cost them.
                 var ways = here.ToDictionary(h => h, h => s.Streets.InTheWay(mine, HomeOf(Families[h.Family]), Families[h.Family].Id, walls)); var all = ways.Values.SelectMany(x => x).Distinct().ToList(); if (all.Count == 0) continue;
                 double cost = all.Count / PulledADay * s.Market.DaysPay; var shut = here.Where(h => h.Shut).ToList();
-                var down = shut.Count > 0 && here.Sum(h => h.Owed) < cost ? shut.SelectMany(h => ways[h]).Distinct().ToList() : here.All(h => h.Told) && here.Sum(h => h.Owed) >= cost ? all : null; if (down == null || down.Count == 0) continue;
+                var down = here.All(h => h.Told) && here.Sum(h => h.Owed) >= cost ? all : shut.Count > 0 ? shut.SelectMany(h => ways[h]).Distinct().ToList() : null; if (down == null || down.Count == 0) continue;
                 var doers = shut.Count > 0 && down.Count < all.Count ? shut : here; cost = down.Count / PulledADay * s.Market.DaysPay; bool walledIn = doers.Any(h => h.Shut);
                 foreach (var c in down) { st.Cells.Remove(c); st.Down.Add(c); } pulled = true; HandChanged(down);
                 // Their way is open again. Whether anything of it is left to go round shows tomorrow.

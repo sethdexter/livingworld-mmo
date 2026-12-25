@@ -16,6 +16,12 @@ public class Walls
         double Far(Point p) => Math.Max(Math.Abs(p.X - from.X), Math.Abs(p.Y - from.Y)); var set = new HashSet<Point>(squares);
         return squares.SelectMany(p => Round(p).Where(q => !set.Contains(q) && Far(q) >= Far(p)).Select(q => (p, q))).ToArray();
     }
+    /// <summary>True if the walls would still shut them in after two days on the floors alone: a household adds to its house and neighbours give ground up, so what holds today may not then. The same land, run on by itself, says.</summary>
+    static bool StillTwoDaysOn(Realm r, Settler who, Family f, List<Point> ring, Point mid)
+    {
+        var kept = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })); var ahead = kept.Land.Realm; ahead.SetBuilt(kept.You!, ring.ToArray(), None); ahead.StepDay(); ahead.StepDay();
+        return ahead.Hindered(kept.You!, f.Id) == null && ahead.WouldBeInTheWay(kept.You!, ring.ToArray(), Outer(ring, mid)) is { } said && said.Contains("shut") && said.Contains(ahead.NameOf(ahead.Families[f.Id]));
+    }
     /// <summary>A household that a ring of squares round its house would shut in if each were a wall, the ring, and the middle of it.</summary>
     static (Realm R, Settler Who, Family F, List<Point> Ring, Point Middle) ShutIn(int from)
     {
@@ -30,7 +36,7 @@ public class Walls
                     var ring = new List<Point>(); for (int y = -out_; y <= out_; y++) for (int x = -out_; x <= out_; x++) if (Math.Max(Math.Abs(x), Math.Abs(y)) == out_ && new Point(mid.X + 2 * x, mid.Y + 2 * y) is var p && r.WhyNotBuild(who, p) == null) ring.Add(p);
                     if (ring.Count < 4 || r.WouldBeInTheWay(who, ring.ToArray()) is not { } said || !said.Contains("shut") || !said.Contains(r.NameOf(f))) continue;
                     // With walls along the far side only they are shut in as well, and nobody else is named before them.
-                    if (r.WouldBeInTheWay(who, ring.ToArray(), Outer(ring, mid)) is { } walled && walled.Contains("shut") && walled.Contains(r.NameOf(f))) return (r, who, f, ring, mid);
+                    if (r.WouldBeInTheWay(who, ring.ToArray(), Outer(ring, mid)) is { } walled && walled.Contains("shut") && walled.Contains(r.NameOf(f)) && StillTwoDaysOn(r, who, f, ring, mid)) return (r, who, f, ring, mid);
                 }
             }
         }

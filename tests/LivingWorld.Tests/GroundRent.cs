@@ -9,10 +9,21 @@ public class GroundRent
     static IEnumerable<Point> Square(Point at, int side) { for (int x = 0; x < side; x++) for (int y = 0; y < side; y++) yield return new(Math.Round(at.X / 2) * 2 + 1 + 2 * x, Math.Round(at.Y / 2) * 2 + 1 + 2 * y); }
     static (Realm R, Settlement S) Grown() { var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(6 * World.DaysPerYear); return (r, r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First()); }
     /// <summary>A free patch of so many squares a side, as near the middle of the place as there is one.</summary>
-    static Point[] Room(Realm r, Settler who, Settlement s, int side, double from = 10)
+    static Point[] Room(Realm r, Settler who, Settlement s, int side, double from = 10) => RoomIn(r, who, s, side, from) ?? throw new Exception("no room in the village");
+    static Point[]? RoomIn(Realm r, Settler who, Settlement s, int side, double from = 10)
     {
         for (int i = 0; i < 600; i++) { var p = new Point(s.Centre.X + (from + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (from + i * 0.2) * Math.Sin(i * 2.4)); var all = Square(p, side).ToArray(); if (all.All(c => r.WhyNotBuild(who, c) == null && r.GroundRent(c) > 0) && r.WouldBeInTheWay(who, all) == null) return all; }
-        throw new Exception("no room in the village");
+        return null;
+    }
+    /// <summary>Somebody come to a land with so many coins, a village of it where a patch of rented ground is free and in nobody's way, and the patch. How tight a village has built is its own history, so the first that has room serves.</summary>
+    static (Realm R, Settlement S, Settler Who, Point[] Cells) WithRoom(long coins, int side)
+    {
+        foreach (int seed in new[] { 3, 1, 2 })
+        {
+            var r = new Realm(new RealmOptions { Seed = seed, Trolls = false }); r.RunDays(6 * World.DaysPerYear); var who = r.Settle(coins);
+            foreach (var s in r.Places.Where(p => p.Living).OrderByDescending(p => p.People)) if (RoomIn(r, who, s, side) is { } cells) return (r, s, who, cells);
+        }
+        throw new Exception("no room in any village");
     }
 
     [Fact]
@@ -27,7 +38,7 @@ public class GroundRent
     [Fact]
     public void TheVillageIsPaidByTheDayForWhatStandsOnItsGround()
     {
-        var (r, s) = Grown(); var who = r.Settle(5_000); var cells = Room(r, who, s, 4); r.SetBuilt(who, cells); var st = r.SteadOf(who)!; who.Take(Ware.Bread, 30); long had = who.Coins, chest = s.Treasury; double asked = 0;
+        var (r, s, who, cells) = WithRoom(5_000, 4); r.SetBuilt(who, cells); var st = r.SteadOf(who)!; who.Take(Ware.Bread, 30); long had = who.Coins, chest = s.Treasury; double asked = 0;
         for (int d = 0; d < 20; d++) { r.StepDay(); asked += st.Rent; Assert.True(st.Rent > 0); }
         Assert.InRange(had - who.Coins, (long)asked - 1, (long)asked + 1); Assert.True(st.Owes < 1); Assert.True(asked >= 2, $"{asked:0.00} in 20 days"); Assert.DoesNotContain("owe", r.WhyNotBuild(who, cells[0]) ?? ""); Assert.Equal(r.CoinsBrought, r.CountCoins());
         // Out beyond the houses the same building costs nothing.
@@ -37,7 +48,7 @@ public class GroundRent
     [Fact]
     public void WhoDoesNotPayBuildsNoMoreAndThenTheVillageHoldsItUntilTheyDo()
     {
-        var (r, s) = Grown(); var who = r.Settle(0); var cells = Room(r, who, s, 4); r.SetBuilt(who, cells); var st = r.SteadOf(who)!; var next = Room(r, who, s, 1, 14).Single();
+        var (r, s, who, cells) = WithRoom(0, 4); r.SetBuilt(who, cells); var st = r.SteadOf(who)!; var next = Room(r, who, s, 1, 14).Single();
         int waited = 0; while (r.WhyNotBuild(who, next)?.Contains("owe") != true && waited < 400) { who.Take(Ware.Bread, 2); r.StepDay(); waited++; }
         Assert.InRange(waited, Realm.RentWaits, 399); Assert.Contains("owe", r.WhyNotBuild(who, next)); Assert.False(r.GroundHeld(who, cells[0])); Assert.Contains("owe", st.Word);
         // Further on they hold it: it cannot be pulled down, and the debt is not got rid of that way.

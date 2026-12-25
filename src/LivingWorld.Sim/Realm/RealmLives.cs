@@ -222,8 +222,11 @@ public sealed partial class Realm
     /// <summary>Now and then a family asks itself whether it is well where it is: house, room and place.</summary>
     void Settle(Family f)
     {
-        var s = Places[f.Place]; var head = Head(f)!; if (f.Trip != null) return;
-        if (f.Home is { Complete: true } h && f.Members.Count > h.Design.Beds * 2 && f.Coins > 10 * s.Market.DaysPay && Architect.Larger(h.Design, NeedsOf(f), h.Pitch) is { } larger) h.Redraw(larger);
+        var s = Places[f.Place]; var head = Head(f)!;
+        // More of them than there are beds for: they add to the house once ten days' living is laid by, in coin or in the larder. It is their own
+        // hands that build, and those at home see to it while one of them is away with the cart.
+        if (f.Home is { Complete: true } h && f.Members.Count > h.Design.Beds * 2 && (f.Coins > 10 * s.Market.DaysPay || Larder(f) > 10 * Eats(f)) && Architect.Larger(h.Design, NeedsOf(f), h.Pitch) is { } larger) h.Redraw(larger);
+        if (f.Trip != null) return;
         if (Day - f.MovedDay < 150) return;
         // Those who walk far to their work think of living beside it.
         foreach (int i in f.Members)

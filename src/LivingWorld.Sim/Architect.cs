@@ -83,6 +83,13 @@ public static class Architect
         Try(now with { Wide = now.Wide + 1 });
         Try(now with { Wide = now.Wide + 1, Left = now.Left - 1 });
         if (now.Behind == Behind.Nothing) { Try(now with { Behind = Behind.LeanTo, BackWide = BackFor(now) }); Try(now with { Behind = Behind.Wing, BackWide = 2 }); }
+        // Where no one step makes room for a bed (a low house with a bench in it gains none from a floor or a bay alone), two at once.
+        if (best == null)
+        {
+            var up = now with { Storeys = now.Storeys + 1 };
+            Try(up with { Wide = now.Wide + 1 }); Try(up with { Wide = now.Wide + 1, Left = now.Left - 1 });
+            if (now.Behind == Behind.Nothing) { Try(up with { Behind = Behind.LeanTo, BackWide = BackFor(up) }); Try(up with { Behind = Behind.Wing, BackWide = 2 }); }
+        }
         return best;
     }
 

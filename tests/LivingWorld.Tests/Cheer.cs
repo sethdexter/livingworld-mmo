@@ -55,8 +55,8 @@ public class Cheer
     {
         var (r, who, place, patch) = House(); var at = patch[4]; var bar = r.MakeBar(who, at)!; for (int d = 0; d < 6 && !bar.Ready; d++) { Days(r, who, at, 1); r.WorkOnBar(who, at); } Assert.True(bar.Ready);
         who.Take(Ware.Plank, Realm.PlanksForAChest); Days(r, who, patch[5], 1); Assert.NotNull(r.MakeChest(who, patch[5])); who.Take(Ware.Ale, 60); r.PutIn(who, patch[5], Ware.Ale, 60); Assert.True(r.ServeCheer(who, at, true)); var h = r.HostelAt(who, at)!;
-        // Ten times the going price, so that nobody of the village drinks here in between and every evening served is the guest's.
-        int price = r.SetCheerPrice(who, at, h.CheerAsks * 10);
+        // A hundred times the going price, which no villager gives however long they have gone without and whatever cheer comes to be worth in these weeks: every evening served is the guest's.
+        int price = r.SetCheerPrice(who, at, Math.Clamp(h.CheerAsks * 100, 1000, 10_000));
         // Somebody whose days are told to the land comes to want an evening's cheer as a villager of a middling nature does; whoever nobody plays looks after themselves.
         var guest = r.Settle(50_000); var idle = r.Settle(0); guest.Lodges = false; Assert.Equal(0, guest.CheerDue); Assert.Equal(1, Realm.Heart(guest));
         void Both(int days) { for (int d = 0; d < days; d++) { if (guest.Has(Ware.Bread) < 3) guest.Take(Ware.Bread, 10); r.Drink(guest, at); Days(r, who, at, 1); } }

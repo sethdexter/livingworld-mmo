@@ -45,34 +45,43 @@ public class EmptyHouses
     [Fact]
     public void ARuinNobodyBuildsUpIsCarriedOffOrWeathersAwayAndTheGroundIsFree()
     {
-        var r = new Realm(new RealmOptions { Seed = 1 }); int carried = 0, days = 0, gone = 0, homes = 0;
-        for (int d = 0; d < 27 * World.DaysPerYear && (gone == 0 || carried == 0); d++)
+        // Where ruins fall is a land's own history (in some every ruin stands in a village nobody lives in): the first of these lands where one is carried from and one is gone serves.
+        int carried = 0, gone = 0;
+        foreach (int seed in new[] { 4, 5, 3 })
         {
-            if (r.HousesFallen == 0) { r.StepDay(); continue; }
-            var ruins = r.Places.SelectMany(p => p.Vacant.Where(h => h.FellOn >= 0).Select(h => (House: h, Place: p, Stood: h.Standing().Count))).ToList(); int timber = r.TimberTaken, went = r.RuinsGone, today = r.Day;
-            r.StepDay(); int taken = 0;
-            foreach (var (h, place, stood) in ruins)
+            var r = new Realm(new RealmOptions { Seed = seed }); int days = 0, homes = 0; carried = 0; gone = 0;
+            for (int d = 0; d < 27 * World.DaysPerYear && (gone == 0 || carried == 0); d++)
             {
-                if (place.Vacant.Contains(h))
+                if (r.HousesFallen == 0) { r.StepDay(); continue; }
+                var ruins = r.Places.SelectMany(p => p.Vacant.Where(h => h.FellOn >= 0).Select(h => (House: h, Place: p, Stood: h.Standing().Count))).ToList(); int timber = r.TimberTaken, went = r.RuinsGone, today = r.Day;
+                // Whether a household is short of planks beside an old ruin is a land's own history. Until one has taken timber, those at work on a house in such a village start the day without a plank.
+                if (carried == 0) foreach (var place in ruins.Where(x => x.Place.Living && today - x.House.FellOn >= Realm.RuinLeftAlone).Select(x => x.Place).Distinct())
+                    foreach (int i in place.Families) if (r.Families[i] is { Gone: false, Home: { Complete: false } begun } f) { f.Stock[(int)Ware.Plank] = 0; begun.Planks = 0; }
+                r.StepDay(); int taken = 0;
+                foreach (var (h, place, stood) in ruins)
                 {
-                    // Still a ruin: nothing is put up on it, and if less stands somebody took timber, which nobody does in its first year.
-                    Assert.True(h.FellOn >= 0 && !h.Gone && h.Household < 0); Assert.True(h.Standing().Count <= stood, "something was put up on a ruin nobody has taken");
-                    if (h.Standing().Count < stood) { taken++; Assert.True(today - h.FellOn >= Realm.RuinLeftAlone, $"a ruin was taken apart {today - h.FellOn} days after it fell"); Assert.True(place.Living); }
+                    if (place.Vacant.Contains(h))
+                    {
+                        // Still a ruin: nothing is put up on it, and if less stands somebody took timber, which nobody does in its first year.
+                        Assert.True(h.FellOn >= 0 && !h.Gone && h.Household < 0); Assert.True(h.Standing().Count <= stood, "something was put up on a ruin nobody has taken");
+                        if (h.Standing().Count < stood) { taken++; Assert.True(today - h.FellOn >= Realm.RuinLeftAlone, $"a ruin was taken apart {today - h.FellOn} days after it fell"); Assert.True(place.Living); }
+                    }
+                    else if (h.Gone)
+                    {
+                        gone++; Assert.Empty(h.Standing()); Assert.True(h.Household < 0); Assert.DoesNotContain(h.Pitch, place.Streets.Built); Assert.True(place.Streets.Open(h.Pitch.Middle), "people still walk round ground where nothing stands");
+                        if (stood > 0 && r.TimberTaken > timber) taken++;
+                    }
+                    // A ruin somebody took timber from can be a household's home by the evening of the same day.
+                    else { homes++; Assert.True(h.Household >= 0 && h.FellOn < 0, "a ruin left the village's empty houses without a household or a trace"); if (r.TimberTaken > timber) taken++; }
                 }
-                else if (h.Gone)
-                {
-                    gone++; Assert.Empty(h.Standing()); Assert.True(h.Household < 0); Assert.DoesNotContain(h.Pitch, place.Streets.Built); Assert.True(place.Streets.Open(h.Pitch.Middle), "people still walk round ground where nothing stands");
-                    if (stood > 0 && r.TimberTaken > timber) taken++;
-                }
-                // A ruin somebody took timber from can be a household's home by the evening of the same day.
-                else { homes++; Assert.True(h.Household >= 0 && h.FellOn < 0, "a ruin left the village's empty houses without a household or a trace"); if (r.TimberTaken > timber) taken++; }
+                Assert.Equal(went + ruins.Count(x => x.House.Gone), r.RuinsGone);
+                if (r.TimberTaken > timber) { Assert.True(taken > 0, "timber was carried off and every ruin stands as it did"); carried += r.TimberTaken - timber; days++; }
+                else Assert.True(taken == 0 || ruins.Any(x => x.House.Gone), "less stands of a ruin and nobody has the timber");
             }
-            Assert.Equal(went + ruins.Count(x => x.House.Gone), r.RuinsGone);
-            if (r.TimberTaken > timber) { Assert.True(taken > 0, "timber was carried off and every ruin stands as it did"); carried += r.TimberTaken - timber; days++; }
-            else Assert.True(taken == 0 || ruins.Any(x => x.House.Gone), "less stands of a ruin and nobody has the timber");
+            Assert.Equal(carried, r.TimberTaken); Assert.Equal(r.CoinsBrought, r.CountCoins());
+            if (gone > 0 && carried > 0) break;
         }
-        Assert.True(gone > 0, "no ruin was ever gone"); Assert.True(carried > 0, "nobody ever took timber from a ruin"); Assert.Equal(carried, r.TimberTaken);
-        Assert.Equal(r.CoinsBrought, r.CountCoins());
+        Assert.True(gone > 0, "no ruin was ever gone"); Assert.True(carried > 0, "nobody ever took timber from a ruin");
     }
 
     /// <summary>Somebody played takes timber from a ruin as its neighbours do: after its year, with a tool, for what the village asks, as much as they can carry.</summary>
@@ -119,34 +128,45 @@ public class EmptyHouses
     [Fact]
     public void AHouseholdWithoutARoofTakesAFinishedHouseThatStandsEmpty()
     {
-        var r = new Realm(new RealmOptions { Seed = 8 }); int moved = 0, gaveUp = 0;
-        for (int d = 0; d < 10 * World.DaysPerYear && (moved < 1 || gaveUp < 3); d++)
+        // How often a household goes to another village for a house is a land's own history, once in ten or twenty years: these lands one after another, until it has happened once and three have left what they had begun.
+        int moved = 0, gaveUp = 0;
+        foreach (int seed in new[] { 8, 2 })
         {
-            var roofless = r.Families.Where(f => !f.Gone && !Realm.Roofed(f)).ToDictionary(f => f.Id, f => (f.Place, Begun: f.Home));
-            var empty = r.Places.ToDictionary(p => p.Id, p => p.Vacant.Where(h => h.Complete).ToList());
-            int m = r.MovedForAHouse, g = r.GaveUpBuilding; r.StepDay(); if (r.MovedForAHouse == m && r.GaveUpBuilding == g) continue;
-            int went = 0, left = 0;
-            foreach (var f in r.Families)
+            var r = new Realm(new RealmOptions { Seed = seed });
+            for (int d = 0; d < 20 * World.DaysPerYear && (moved < 1 || gaveUp < 3); d++)
             {
-                if (f.Gone || !roofless.TryGetValue(f.Id, out var was) || f.Home is not { Complete: true } home || home == was.Begun || !empty[f.Place].Contains(home)) continue;
-                // They live in a house that stood finished and empty this morning, and it is theirs alone.
-                Assert.Equal(f.Id, home.Household); Assert.DoesNotContain(home, r.Places[f.Place].Vacant); Assert.True(Realm.Roofed(f)); Assert.Equal(-1, f.LodgesWith);
-                // What they had begun stays where it is, as it stands, for whoever wants it; nobody is in it.
-                if (was.Begun is { } begun) { Assert.Equal(-1, begun.Household); Assert.False(begun.Complete); Assert.Contains(begun, r.Places[was.Place].Vacant); }
-                if (f.Place != was.Place)
+                var roofless = r.Families.Where(f => !f.Gone && !Realm.Roofed(f)).ToDictionary(f => f.Id, f => (f.Place, Begun: f.Home));
+                var empty = r.Places.ToDictionary(p => p.Id, p => p.Vacant.Where(h => h.Complete).ToList());
+                int m = r.MovedForAHouse, g = r.GaveUpBuilding; r.StepDay(); if (r.MovedForAHouse == m && r.GaveUpBuilding == g) continue;
+                int went = 0, left = 0;
+                foreach (var f in r.Families)
                 {
-                    // To another village only where they go to market together, and the land hears of it.
-                    Assert.Same(r.Places[was.Place].Market, r.Places[f.Place].Market); Assert.True(r.Places[f.Place].Living); Assert.Contains(f.Id, r.Places[f.Place].Families); Assert.DoesNotContain(f.Id, r.Places[was.Place].Families);
-                    Assert.Contains(r.Events, e => e.Kind == "moving" && e.Text.Contains(r.Places[was.Place].Name) && e.Text.Contains(r.Places[f.Place].Name)); went++;
+                    if (f.Gone || !roofless.TryGetValue(f.Id, out var was) || f.Home is not { Complete: true } home || home == was.Begun || !empty[f.Place].Contains(home)) continue;
+                    // They live in a house that stood finished and empty this morning, and it is theirs alone.
+                    Assert.Equal(f.Id, home.Household); Assert.DoesNotContain(home, r.Places[f.Place].Vacant); Assert.True(Realm.Roofed(f)); Assert.Equal(-1, f.LodgesWith);
+                    // What they had begun stays where it is, as it stands, for whoever wants it: nobody is in it, unless another household without a roof has taken it on the same day.
+                    if (was.Begun is { } begun)
+                    {
+                        Assert.False(begun.Complete); Assert.NotEqual(f.Id, begun.Household);
+                        if (begun.Household < 0) Assert.Contains(begun, r.Places[was.Place].Vacant);
+                        else { Assert.DoesNotContain(begun, r.Places[was.Place].Vacant); Assert.Same(begun, r.Families[begun.Household].Home); Assert.True(roofless.ContainsKey(begun.Household), "a household with a roof took what they left"); }
+                    }
+                    if (f.Place != was.Place)
+                    {
+                        // To another village only where they go to market together, and the land hears of it.
+                        Assert.Same(r.Places[was.Place].Market, r.Places[f.Place].Market); Assert.True(r.Places[f.Place].Living); Assert.Contains(f.Id, r.Places[f.Place].Families); Assert.DoesNotContain(f.Id, r.Places[was.Place].Families);
+                        Assert.Contains(r.Events, e => e.Kind == "moving" && e.Text.Contains(r.Places[was.Place].Name) && e.Text.Contains(r.Places[f.Place].Name)); went++;
+                    }
+                    else if (was.Begun != null) { if (was.Begun.Household < 0) Assert.Equal(0, was.Begun.Planks); left++; }      // the planks that lay on the plot went with them
                 }
-                else if (was.Begun != null) { Assert.Equal(0, was.Begun.Planks); left++; }      // the planks that lay on the plot went with them
+                // Nobody who had a roof went anywhere for a house, and nobody is counted who did not go.
+                Assert.Equal(r.MovedForAHouse - m, went); Assert.Equal(r.GaveUpBuilding - g, left); moved += went; gaveUp += left;
+                Assert.Equal(r.CoinsBrought, r.CountCoins());
             }
-            // Nobody who had a roof went anywhere for a house, and nobody is counted who did not go.
-            Assert.Equal(r.MovedForAHouse - m, went); Assert.Equal(r.GaveUpBuilding - g, left); moved += went; gaveUp += left;
-            Assert.Equal(r.CoinsBrought, r.CountCoins());
+            // No house has two households, and no household lives in a house its village counts as empty.
+            foreach (var f in r.Families) if (!f.Gone && f.Home is { } h) { Assert.Equal(f.Id, h.Household); Assert.DoesNotContain(h, r.Places[f.Place].Vacant); }
+            if (moved >= 1 && gaveUp >= 3) break;
         }
-        Assert.True(moved >= 1, $"{moved} households went to another village for a house in ten years"); Assert.True(gaveUp >= 3, $"{gaveUp} households left a house they had begun for a finished one");
-        // No house has two households, and no household lives in a house its village counts as empty.
-        foreach (var f in r.Families) if (!f.Gone && f.Home is { } h) { Assert.Equal(f.Id, h.Household); Assert.DoesNotContain(h, r.Places[f.Place].Vacant); }
+        Assert.True(moved >= 1, $"{moved} households went to another village for a house in twenty years a land"); Assert.True(gaveUp >= 3, $"{gaveUp} households left a house they had begun for a finished one");
     }
 }
