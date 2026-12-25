@@ -99,7 +99,7 @@ public partial class Crowd : Node3D
     const double TrollStride = 1.7, PorterStride = 1.2, WalkTurns = 2.2, RunTurns = 2.8;
 
     /// <summary>Someone drawn from outside the hour's frame: a troll that has left its ranks to go for the player, or one the player brought down.</summary>
-    public readonly record struct Extra(int Id, Look Look, Job Job, Vector3 At, float Facing, Clip Clip, float Phase, Clip Other = Clip.Idle, float OtherPhase = 0, float Mixed = 0, Arm? Arms = null, int Worn = -1);
+    public readonly record struct Extra(int Id, Look Look, Job Job, Vector3 At, float Facing, Clip Clip, float Phase, Clip Other = Clip.Idle, float OtherPhase = 0, float Mixed = 0, Arm? Arms = null, int Worn = -1, float Size = 1);
     /// <summary>The number of a dress by its name, for <see cref="Extra.Worn"/>, and those of somebody's whole cart.</summary>
     public static int WornOf(string dress) => (int)System.Enum.Parse<Dress>(dress);
     public const int Wagon = 100, HorseWagon = 101;
@@ -396,7 +396,7 @@ public partial class Crowd : Node3D
                 var dress = x.Worn >= 0 ? (Dress)x.Worn : x.Arms is { } arm ? DressWith(arm, h) : DressOf(x.Look, x.Job, h, true);
                 bool near = x.At.DistanceSquaredTo(eye) < within;
                 if (near) round++;
-                float scale = Drawn(dress, SizeOf(dress, h), near) * Grown(dress, grow);
+                float scale = Drawn(dress, SizeOf(dress, h), near) * Grown(dress, grow) * x.Size;
                 (near ? _near : _far)[(int)dress].Put(Stand(x.Facing, scale), x.At, TintOf(dress, h, near), Moving(x.Clip, x.Phase, HeldBy(dress, h), x.Other, x.OtherPhase, x.Mixed));
             }
         foreach (var batch in _kinds) batch.Upload();

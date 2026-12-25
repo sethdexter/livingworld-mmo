@@ -166,7 +166,7 @@ public sealed partial class Host
         _warriors.RemoveAll(w => w.Id == id); Lay(_now, (float)_part); if (dead && _hasReady) Lay(_ready, 0);
         void Lay(Frame f, float falls)
         {
-            for (int i = 0; i < f.Count; i++) if (f.Walkers[i].Id == id) { ref var w = ref f.Walkers[i]; w = new Walker { Id = id, Look = w.Look, Job = w.Job, From = at, To = at, Facing = (float)facing, FallsAt = falls }; }
+            for (int i = 0; i < f.Count; i++) if (f.Walkers[i].Id == id) { ref var w = ref f.Walkers[i]; w = new Walker { Id = id, Look = w.Look, Job = w.Job, From = at, To = at, Facing = (float)facing, FallsAt = falls, Size = w.Size }; }
         }
     }
 

@@ -47,6 +47,11 @@ public sealed partial class Realm
         }
         if (s.Empty) return null; _spills.Add(s); return s;
     }
+    /// <summary>Planks and blocks that somebody owns lie on the ground, as when what they were built into has been pulled down.</summary>
+    public Spill? LeaveLying(Settler of, Point at, int planks, int blocks)
+    {
+        if (!_settlers.Contains(of) || planks <= 0 && blocks <= 0) return null; var s = new Spill { Of = of, At = at, Day = Day, Free = false, Blocks = Math.Max(0, blocks) }; s.Goods[(int)Ware.Plank] = Math.Max(0, planks); _spills.Add(s); return s;
+    }
     public Spill? SpillAt(Point at, double within) => _spills.Where(s => Map.Distance(s.At, at) < within).OrderBy(s => Map.Distance(s.At, at)).FirstOrDefault();
 
     /// <summary>Takes what they can carry and have a use for. The rest stays where it is.</summary>

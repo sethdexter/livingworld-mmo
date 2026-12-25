@@ -154,15 +154,28 @@ sealed partial class Dealings
             rows.Add(new($"What you have built stands on {st.Cells.Count} squares. {(st.Rent > 0 ? $"The village wants [color=#e3a857]{(st.Rent < 10 ? $"{st.Rent:0.#}" : $"{st.Rent:N0}")}[/color] a day for the ground, since whoever would have built there now walks further." : "No village wants anything for the ground.")}{(st.Owes >= 1 ? $" You owe [color=#c9a227]{st.Owes:N0}[/color]." : "")}{(st.Word.Length > 0 ? $"\n[color=#c9a227]{st.Word}[/color]" : "")}"));
         double here = _realm.GroundRent(At) * 10; if (here > 0) rows.Add(new($"[color=#998c75]Building here would cost about {(here < 10 ? $"{here:0.#}" : $"{here:N0}")} a day in ground rent for every ten squares. Beyond the last house ground is free.[/color]"));
     }
+    /// <summary>The households what they built is in the way of: what each says, and a button to make it good.</summary>
+    void WayRows(List<Line> rows, Settler me)
+    {
+        if (_realm.SteadOf(me) is not { } st) return;
+        foreach (var h in st.Hinders)
+        {
+            string name = $"The {_realm.NameOf(_realm.Families[h.Family])} family of {_realm.Places[h.Place].Name}"; long owed = (long)Math.Ceiling(h.Owed);
+            string says = h.Shut ? $"{name} cannot get out for what you have built." : h.Extra >= Realm.FeltFurther ? $"{name} walk {Coin((long)h.Extra)} m further to the well round what you have built. That costs them {(h.ADay < 10 ? $"{h.ADay:0.#}" : $"{h.ADay:N0}")} a day in work not done.{(h.Told ? " They have told the village and will not deal with you." : " They ask you to take it away or pay for the trouble.")}"
+                : $"{name} are still owed for the way you blocked{(h.Pulled > 0 ? $" and for pulling down {h.Pulled} {(h.Pulled == 1 ? "square" : "squares")} of it" : "")}.";
+            rows.Add(owed >= 1 ? new(says, ($"makegood:{h.Family}", $"Pay them {Math.Min(owed, Math.Max(me.Coins, 1)):N0}", me.Coins > 0)) : new(says));
+        }
+    }
     void StoneRows(List<Line> rows)
     {
-        var me = Me; GroundRows(rows, me); int rough = me.Has(Stuff.Stone); if (rough < 1) return; bool tool = me.Has(Ware.Tool) > 0; double left = me.DayLeft(_realm.Day);
+        var me = Me; GroundRows(rows, me); WayRows(rows, me); int rough = me.Has(Stuff.Stone); if (rough < 1) return; bool tool = me.Has(Ware.Tool) > 0; double left = me.DayLeft(_realm.Day);
         rows.Add(new($"You carry {rough} rough stone. Dressed into blocks it builds walls and chimneys. {(tool ? "A whole day dresses about ten." : "[color=#998c75]You need a tool for that.[/color]")}", ("dress", "Dress stone for a while", tool && left >= 0.01)));
         if (_realm.DressingOffer(me, At) is { } o) { var p = _realm.Souls[o.Who]; rows.Add(new($"{p.Name} would leave other work today and dress {o.Blocks} of them for [color=#e3a857]{o.Price:N0}[/color].", ("havedressed", "Have it done", me.Coins >= o.Price))); }
     }
     /// <summary>What a button for that does. Null if it is none of these.</summary>
-    string? StoneDo(string what, Point at) => what switch
+    string? StoneDo(string what, Func<int, int> N, Point at) => what switch
     {
+        "makegood" => _realm.MakeGood(Me, N(1)) is > 0 and var paid ? $"You pay them {paid:N0}." : "There is nothing to pay.",
         "dress" => _realm.DressStone(Me).Say,
         "havedressed" => _realm.HaveDressed(Me, at) is > 0 and var n ? $"They sit down to it. You have {n} more blocks." : "Nobody has the time for it today.",
         _ => null

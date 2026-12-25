@@ -45,7 +45,7 @@ public sealed partial class Host
             if (_part >= w.FallsAt) { does = Does.Fall; through = (_part - w.FallsAt) * _o.SecondsPerHour; }
             else if (moving) does = w.Look is not (Look.Troll or Look.TrollWarrior or Look.Carter) && (w.Fights || w.Speed / _o.SecondsPerHour > Hurries) ? Does.Run : Does.Walk;
             else does = w.Fights && _part >= w.Stop ? Does.Fray : w.Works ? Folk.WorkOf(figure) : Does.Stand;
-            Put(w.Id, figure, seed, at, facing, does, through);
+            Put(w.Id, figure, seed, at, facing, does, through, w.Size > 0 ? w.Size : 1);
         }
         // The dead lie as they fell, in what they wore. One who fell this hour is among the walkers still.
         foreach (var d in _now.Bodies) { long who = d.Id >= 0 ? d.Id : -1L - (Glimpse.Whole(d.At.X) * 1_000_003L ^ Glimpse.Whole(d.At.Y) & 0xFFFFFF); ushort seed = SeedOf(who); Put(who, Folk.Of(d.Look, d.Job, seed, true), seed, d.At, d.Facing, Does.Fall, 5); }
@@ -55,7 +55,7 @@ public sealed partial class Host
             var does = act != Does.Stand ? act : g.Deals.Doing != Busy.None ? Folk.At(g.Deals.Doing) : g.Gait switch { Gait.Walk => Does.Walk, Gait.Run => Does.Run, Gait.Climb => Does.Climb, _ => Does.Stand };
             Lay(g.Face, Glimpse.Of(Folk.With(arm, seed), seed, g.At, g.Up, g.Facing, does, through, along), g.At);
         }
-        void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through), at);
+        void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size = 1) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size), at);
         void Lay(long key, Glimpse g, Point at) { var c = ((int)Math.Floor(at.X / Cell), (int)Math.Floor(at.Y / Cell)); if (!_about.TryGetValue(c, out var some)) _about[c] = some = new(); some.Add((key, g, at)); }
     }
     /// <summary>Metres a second above which somebody is running, as the game draws it.</summary>

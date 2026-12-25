@@ -15,31 +15,31 @@ public enum Does : byte { Stand, Walk, Run, Climb, Chop, Mine, Hammer, Fork, Kne
 /// The number is theirs only for as long as they are in sight, and only for whoever sees them. The seed gives their height and colours.
 /// </summary>
 /// <param name="Through">Of a blow or a troll knocked down, the share that is done; of a stagger or a fall, seconds.</param>
-public readonly record struct Seen(int Id, Figure Figure, int Seed, float X, float Y, float Up, float Facing, Does Does, float Through, Along Along)
+public readonly record struct Seen(int Id, Figure Figure, int Seed, float X, float Y, float Up, float Facing, Does Does, float Through, Along Along, float Size = 1)
 {
     public bool Troll => Figure is Figure.Troll or Figure.TrollWarrior;
 }
 
 /// <summary>What goes over the line of one body at one moment, in whole numbers, so that it is easy to tell whether anything has changed.</summary>
-readonly record struct Glimpse(Figure Figure, ushort Seed, int X, int Y, short Up, byte Facing, Does Does, ushort Through, byte Led, byte Flags)
+readonly record struct Glimpse(Figure Figure, ushort Seed, int X, int Y, short Up, byte Facing, Does Does, ushort Through, byte Led, byte Flags, byte Size = 100)
 {
     /// <summary>Places are told to two centimetres.</summary>
     const double Fine = 50; const int Rises = 32, Goes = 64, Far = 128;
     public static int Whole(double metres) => (int)Math.Round(metres * Fine);
-    public static Glimpse Of(Figure figure, ushort seed, Point at, double up, double facing, Does does, double through = 0, Along along = default) =>
-        new(figure, seed, Whole(at.X), Whole(at.Y), Math.Abs(up) < 0.05 ? (short)0 : (short)Math.Clamp(up * 100, -30_000, 30_000), (byte)(int)Math.Round(facing / (2 * Math.PI) * 256), does, does < Does.Strike ? (ushort)0 : (ushort)Math.Clamp(through * 1000, 0, 5000), along.Led, along.Flags);
+    public static Glimpse Of(Figure figure, ushort seed, Point at, double up, double facing, Does does, double through = 0, Along along = default, double size = 1) =>
+        new(figure, seed, Whole(at.X), Whole(at.Y), Math.Abs(up) < 0.05 ? (short)0 : (short)Math.Clamp(up * 100, -30_000, 30_000), (byte)(int)Math.Round(facing / (2 * Math.PI) * 256), does, does < Does.Strike ? (ushort)0 : (ushort)Math.Clamp(through * 1000, 0, 5000), along.Led, along.Flags, (byte)Math.Clamp(Math.Round(size * 100), 10, 100));
 
-    public const int Most = 17;
+    public const int Most = 18;
     public void Write(NetDataWriter to, int id, int x, int y)
     {
-        to.Put((ushort)id); to.Put((byte)((int)Does | (Up != 0 ? Rises : 0) | (Led != 0 || Flags != 0 ? Goes : 0))); to.Put((byte)Figure); to.Put(Seed); to.Put((short)(X - x)); to.Put((short)(Y - y)); to.Put(Facing);
+        to.Put((ushort)id); to.Put((byte)((int)Does | (Up != 0 ? Rises : 0) | (Led != 0 || Flags != 0 ? Goes : 0))); to.Put((byte)Figure); to.Put(Seed); to.Put((short)(X - x)); to.Put((short)(Y - y)); to.Put(Facing); if (Figure == Figure.Troll) to.Put(Size);
         if (Does >= Does.Strike) to.Put(Through); if (Up != 0) to.Put(Up); if (Led != 0 || Flags != 0) { to.Put(Led); to.Put(Flags); }
     }
     public static Seen Read(NetDataReader from, int x, int y)
     {
-        int id = from.GetUShort(), what = from.GetByte(); var does = (Does)(what & 31); var figure = (Figure)from.GetByte(); int seed = from.GetUShort(); int ex = x + from.GetShort(), ey = y + from.GetShort(); float facing = (float)(from.GetByte() / 256.0 * 2 * Math.PI);
+        int id = from.GetUShort(), what = from.GetByte(); var does = (Does)(what & 31); var figure = (Figure)from.GetByte(); int seed = from.GetUShort(); int ex = x + from.GetShort(), ey = y + from.GetShort(); float facing = (float)(from.GetByte() / 256.0 * 2 * Math.PI), size = figure == Figure.Troll ? from.GetByte() / 100f : 1;
         float through = does >= Does.Strike ? from.GetUShort() / 1000f : 0, up = (what & Rises) != 0 ? from.GetShort() / 100f : 0; var along = (what & Goes) != 0 ? Along.Of(from.GetByte(), from.GetByte()) : default;
-        return new(id, figure, seed, (float)(ex / Fine), (float)(ey / Fine), up, facing, does, through, along);
+        return new(id, figure, seed, (float)(ex / Fine), (float)(ey / Fine), up, facing, does, through, along, size);
     }
 }
 

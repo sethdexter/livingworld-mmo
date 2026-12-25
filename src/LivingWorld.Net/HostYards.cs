@@ -46,9 +46,11 @@ public sealed partial class Host
         if (_guests.Values.Any(o => o != g && Yards.Through(aim, o.At, o.Up))) return "Somebody is standing in the way.";
         if (yard.Lots.Count >= Yards.MostPieces) return "You have as much standing as one person can keep up.";
         if (!_o.FreeBuilding && !me.PutUp(part)) return $"{part.Label} takes {part.Planks} planks and {part.Blocks} blocks, and you carry {me.Has(Stuff.Plank)} and {me.Has(Stuff.Block)}.";
+        // On new ground it may be in the way of somebody who lives there. That is the builder's to weigh, so they are told and not stopped.
+        string? way = null; if (aim.Floor == 0) { var square = new Point(Math.Floor(aim.X / 2) * 2 + 1, -(Math.Floor(aim.Z / 2) * 2 + 1)); if (!Yards.Ground(yard).Contains(square)) way = Realm.WouldBeInTheWay(Realm.Settlers[yard.Keeper], new[] { square }); }
         yard.Lots.Put(aim, !_o.FreeBuilding); var lot = aim.Lot ?? yard.Lots.All[^1]; var piece = lot.Pieces[^1];
         if (g.Who != yard.Keeper) yard.By[(lot.X, lot.Z, piece)] = g.Who; g.Built.Add((yard, lot, piece)); if (g.Built.Count > 200) g.Built.RemoveAt(0);
-        Built(yard, lot); return null;
+        Built(yard, lot); return way;
     }
 
     string? TakeDown(Guest g, Yard yard, Wish w)
@@ -75,6 +77,24 @@ public sealed partial class Host
         yard.By.Remove(key); if (piece.Paid && Lots.PartOf(piece.Piece) is { } part) g.Deals.Me.TakeDown(part); Built(yard, lot); return true;
     }
     void Built(Yard yard, Lot lot) { _yards.Changed(lot); _yards.Version++; _yardsAt = 0; Realm.SetBuilt(Realm.Settlers[yard.Keeper], Yards.Ground(yard)); }
+
+    /// <summary>What people have pulled down because it stood in their way comes off, on every floor. The planks and blocks lie where it stood, and are still the builder's. The gate is held.</summary>
+    void PulledApart()
+    {
+        foreach (var yard in _yards.All.ToList())
+        {
+            var keeper = Realm.Settlers[yard.Keeper]; if (Realm.PulledDown(keeper) is not { Count: > 0 } squares) continue;
+            var down = squares.Select(p => ((int)Math.Floor(p.X / 2), (int)Math.Floor(-p.Y / 2))).ToHashSet(); var lies = new Dictionary<(int, int), (int Planks, int Blocks)>(); var changed = new List<Lot>();
+            foreach (var lot in yard.Lots.All.ToList()) foreach (var piece in lot.Pieces.ToList())
+            {
+                var square = ((int)MathF.Floor((lot.X + piece.X) / 2), (int)MathF.Floor((lot.Z + piece.Z) / 2)); if (!down.Contains(square) || !yard.Lots.Take(lot, piece)) continue; yard.By.Remove((lot.X, lot.Z, piece)); if (!changed.Contains(lot)) changed.Add(lot);
+                if (piece.Paid && Lots.PartOf(piece.Piece) is { } part) { var had = lies.GetValueOrDefault(square); lies[square] = (had.Planks + part.Planks, had.Blocks + part.Blocks); }
+            }
+            foreach (var ((x, z), (planks, blocks)) in lies) Realm.LeaveLying(keeper, new(x * 2 + 1, -(z * 2 + 1)), planks, blocks);
+            foreach (var lot in changed) Built(yard, lot); Realm.ClearedAway(keeper); if (changed.Count == 0) continue;
+            foreach (var g in _guests.Values) if (g.Who == yard.Keeper) g.Deals.Say("People have pulled down what you built in their way. The planks and blocks lie where it stood. J tells you who.");
+        }
+    }
 
     /// <summary>Tells each player of what stands near them and has changed since they were last told.</summary>
     void ShowBuilt()

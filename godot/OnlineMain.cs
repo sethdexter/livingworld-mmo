@@ -193,8 +193,9 @@ public partial class OnlineMain : Node3D
     {
         System.IO.Directory.CreateDirectory(dir); var lean = _lean; _lean = Vector2.Zero;
         async Task Wait(double s) { double until = _time + s; while (_time < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
-        async Task Snap(string name) { await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f); }
+        async Task Snap(string name) { if (DisplayServer.GetName() == "headless") return; await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f); }
         if (OS.GetCmdlineUserArgs().Contains("--blunder")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Blunder(Wait, Snap); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--wayward")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wayward(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--gift")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Gift(Wait, Snap); GetTree().Quit(0); return; }
         for (int i = 0; i < 240 && (!_begun || Friend == null) && _visit.Gone == null; i++) { if (_begun) { _visit.Say("Is anybody there?"); if (i % 8 == 7) _me.Goal = Main.V(_frame!.Places.OrderByDescending(p => p.People).First().Centre); } await Wait(0.6); } _me.Goal = null; _visit.Say("Here."); await Wait(0.6);
         if (!_begun) { GD.PrintErr("online: never got in: " + _visit.Gone); GetTree().Quit(1); return; }
@@ -221,6 +222,21 @@ public partial class OnlineMain : Node3D
             foreach (float side in new[] { -1f, 0, 1 }) { var q = PhysicsRayQueryParameters3D.Create(new(a.X + x * side, 1.2f, -a.Y + z * side), new(b.X + (b.X - a.X) * 0.4f + x * side, 1.2f, -b.Y - (b.Y - a.Y) * 0.4f + z * side)); q.CollisionMask = Kit.WallLayer; if (space.IntersectRay(q).Count > 0) return false; }
             return true;
         }
+    }
+
+    /// <summary>For trying it without hands, with a server started with --free-building yes and short hours: fences a house in and waits for what its people say and do.</summary>
+    async Task Wayward(Func<double, Task> wait, Func<string, Task> snap)
+    {
+        ulong until = Time.GetTicksMsec() + 110_000; await wait(1); var tried = new HashSet<Point>(); int Stands() => _visit.Built.Values.Sum(b => b.Lot.Pieces.Count); bool Said(string what) => _told.Any(t => t.Contains(what)); bool Objects() => Said("shut the") || Said("further to the well");
+        while (Time.GetTicksMsec() < until && !Objects())
+        {
+            var home = _frame!.Homes.Where(h => h.Design.Drawn && !tried.Contains(h.Place.At)).Select(h => h.Place.At).OrderBy(p => Map.Distance(p, MyPoint)).First(); tried.Add(home); int had = Stands(); double cx = Math.Floor(home.X / 2) * 2 + 1, cy = Math.Floor(home.Y / 2) * 2 + 1;
+            foreach (var p in Round(MyPoint, home)) { _me.Goal = Main.V(p); for (int i = 0; i < 10 && Map.Distance(p, MyPoint) > 0.6 && _me.Goal != null; i++) await wait(0.05); } _me.Goal = null; if (Map.Distance(home, MyPoint) > 8) continue;
+            for (int far = 3; far <= 4 && !Objects(); far++) for (int y = -far; y <= far && !Objects(); y++) for (int x = -far; x <= far && !Objects(); x++) if (Math.Max(Math.Abs(x), Math.Abs(y)) == far) { var q = new Point(cx + 2 * x, cy + 2 * y); if (Map.Distance(q, MyPoint) < 13) _visit.PutUp(_visit.Who, "floor_plank", (float)q.X, (float)-q.Y, 0, 0); await wait(0.12); }
+            await wait(0.5); GD.PrintErr($"wayward: {tried.Count} houses, {Stands() - had} squares laid, told '{_told.LastOrDefault()}'");
+        }
+        await snap("1-laid"); int up = Stands(); await wait(3); _visit.Do("mine"); await wait(1); await snap("2-they-ask"); _visit.Do("close"); while (Time.GetTicksMsec() < until + 45_000 && !Said("pulled down")) await wait(0.3); await wait(0.3); await snap("3-pulled-down"); _visit.Do("mine"); await wait(0.8); await snap("4-you");
+        GD.PrintErr($"wayward: {up} squares, {Stands()} left, told '{string.Join(" / ", _told)}', page '{string.Join(" | ", _visit.Page?.Lines.Select(l => l.Text) ?? Array.Empty<string>())}'");
     }
 
     /// <summary>For trying it without hands: walks up to whoever is nearest, whoever they are, and gives them ten coins.</summary>

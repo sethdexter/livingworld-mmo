@@ -84,4 +84,25 @@ public class SharedBuilding
         a.TakeDown(a.Who, (float)at.X, (float)-at.Y, 0); a.TakeBack(); Assert.True(Until(host, both, () => told.Any(t => t.Contains("holds this")))); Assert.True(Pieces(a, 1)); Assert.NotNull(host.Realm.BuiltBy(at));
     }
     static object Lock(Host host) => typeof(Host).GetField("_gate", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!;
+
+    /// <summary>What shuts a household in they pull down the same day. It comes off for whoever sees it, and lies there for the builder to pick up.</summary>
+    [Fact]
+    public void WhatPeoplePullDownComesOffForEverybodyAndLiesThere()
+    {
+        for (int seed = 1; seed <= 6; seed++)
+        {
+            using var host = new Host(new HostOptions { Port = 0, Seed = seed, Years = 2, SecondsPerHour = 600 }); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b }; Assert.True(Until(host, both, () => Met(host, a, b), 60)); var r = host.Realm; var ann = r.Settlers[a.Me - 1];
+            List<Point> Ring(Point home, int far) { var all = new List<Point>(); double cx = Math.Floor(home.X / 2) * 2 + 1, cy = Math.Floor(home.Y / 2) * 2 + 1; for (int y = -far; y <= far; y++) for (int x = -far; x <= far; x++) if (Math.Max(Math.Abs(x), Math.Abs(y)) == far && new Point(cx + 2 * x, cy + 2 * y) is var p && r.WhyNotBuild(ann, p) == null) all.Add(p); return all; }
+            var found = r.Places.Where(p => p.Living).SelectMany(p => p.Families).Select(i => r.Families[i]).Where(f => !f.Gone && f.Members.Count > 0).SelectMany(f => new[] { 3, 4, 5, 6, 7, 8 }.Select(far => (F: f, Ring: Ring(r.HomeOf(f), far)))).FirstOrDefault(x => x.Ring.Count >= 4 && r.WouldBeInTheWay(ann, x.Ring.ToArray()) is { } said && said.Contains("shut") && said.Contains(r.NameOf(x.F))); if (found.F == null) continue;
+            var (home, ring) = (r.HomeOf(found.F), found.Ring); Place(host, b, home); var told = new List<string>(); a.Told += told.Add; int up = 0;
+            foreach (var q in ring) { Place(host, a, new(q.X + 1.5, q.Y)); while (ann.Has(Stuff.Plank) < 6 && ann.Take(Stuff.Plank, 1) > 0) { } a.PutUp(a.Who, "floor_plank", (float)q.X, (float)-q.Y, 0, 0); up++; Assert.True(Until(host, both, () => Pieces(a, up) && Pieces(b, up), 5), $"{up} of {ring.Count}: {string.Join(" / ", told)}"); }
+            Assert.Contains(told, t => t.Contains("shut") || t.Contains("further")); int had = ann.Has(Stuff.Plank); long coins = ann.Coins;
+            // The rest of the day goes by, at half a second an hour.
+            var pace = (HostOptions)typeof(Host).GetField("_o", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; pace.SecondsPerHour = 0.5; Assert.True(Until(host, both, () => r.Spills.Count > 0, 40), "nobody pulled anything down"); pace.SecondsPerHour = 600; int fell = r.Spills.Sum(s => s.Has(Ware.Plank)) / 3; Assert.InRange(fell, 1, up - 1); Assert.True(Until(host, both, () => Pieces(a, up - fell) && Pieces(b, up - fell), 5)); Assert.Empty(r.PulledDown(ann)); Assert.True(Until(host, both, () => told.Any(t => t.Contains("pulled down")), 3));
+            Assert.All(r.Spills, s => Assert.Equal(ann, s.Of)); a.Do("mine"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == $"makegood:{found.F.Id}" && k.Can)) == true, 5)); a.Do($"makegood:{found.F.Id}"); Assert.True(Until(host, both, () => ann.Coins < coins, 3));
+            // Its place can be built on again when the way is free, and the planks taken up.
+            Place(host, a, r.Spills[0].At); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("take up what you dropped"), 3)); a.Do("close"); a.Do("use"); Assert.True(Until(host, both, () => ann.Has(Stuff.Plank) > had, 3)); return;
+        }
+        Assert.Fail("no household could be shut in");
+    }
 }
