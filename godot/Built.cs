@@ -38,6 +38,8 @@ public partial class Built : Node3D
     (int X, int Z) _askedAt = (int.MinValue, 0); string? _askedSaid;
     /// <summary>Forgets everything built, without touching its file: for when another land is opened.</summary>
     public void Clear() { Lots = new Lots(); _drawn = -1; }
+    /// <summary>Draws what is built afresh: for when something about it changed that its pieces do not say, such as a door broken in.</summary>
+    public void Redraw() => _drawn = -1;
     /// <summary>For a guest of a server: what stands in the yard in hand, and all that stands in others'. A house that has only changed keeps the height it was drawn at.</summary>
     public void Bring(IEnumerable<Lot> mine, IEnumerable<Lot> others)
     {

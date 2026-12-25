@@ -41,6 +41,7 @@ public partial class RealmMain
         }
         // The land is told what ground is taken once there is somebody to have taken it, and again whenever it changes.
         if (_self != null && _skip == null) PulledDown();
+        if (_self != null && _skip == null) BrokenDoors();
         if (_self != null && _toldBuilt != _built.Lots.Version && _skip == null) TellBuilt();
         if (_building && !_afoot) SetBuilding(false);
         if (_building)
@@ -241,6 +242,22 @@ public partial class RealmMain
 
     int _toldBuilt = -1;
     /// <summary>Tells the land which ground has something built on it: the middle of every two-metre cell with a piece on the ground floor.</summary>
+    Point[] _brokenDoors = System.Array.Empty<Point>();
+
+    /// <summary>A door of the player's that was broken in is drawn without its leaf until it is mended.</summary>
+    void BrokenDoors()
+    {
+        _built.DoorIs ??= (lot, piece) =>
+        {
+            if (Lots.FloorOf(piece) != 0) return LivingWorld.Net.DoorIs.Opens;
+            double x = lot.X + piece.X, y = -(lot.Z + piece.Z);
+            foreach (var d in _brokenDoors) if ((d.X - x) * (d.X - x) + (d.Y - y) * (d.Y - y) < 0.7 * 0.7) return LivingWorld.Net.DoorIs.Broken;
+            return LivingWorld.Net.DoorIs.Opens;
+        };
+        Point[] now; lock (_gate) now = _realm.SteadOf(_self!)?.Doors.Where(d => d.Broken).Select(d => d.Middle).ToArray() ?? System.Array.Empty<Point>();
+        if (!now.SequenceEqual(_brokenDoors)) { _brokenDoors = now; _built.Redraw(); }
+    }
+
     HashSet<(int, int)> _toldCells = new();
     static Point Middle((int X, int Z) c) => new(c.X * 2 + 1, -(c.Z * 2 + 1));
     static (int, int) CellOf(Lot lot, Laid piece) => ((int)MathF.Floor((lot.X + piece.X) / 2), (int)MathF.Floor((lot.Z + piece.Z) / 2));
