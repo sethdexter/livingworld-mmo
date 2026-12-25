@@ -14,8 +14,14 @@ public readonly record struct Along(byte Led, bool Horse, bool Riding, bool Cart
     internal byte Flags => (byte)((Horse ? 1 : 0) | (Riding ? 2 : 0) | (Cart ? 4 : 0) | (ByHorse ? 8 : 0));
     internal static Along Of(byte led, byte flags) => new(led, (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, (flags & 8) != 0);
 }
-/// <summary>Something of a player's that stands on the ground: the gear of a workshop as far as it is built, or, with no craft, a heap of grain and logs, or a chest.</summary>
-public readonly record struct Thing(Job Craft, float X, float Y, float Built, int Grain, int Logs, bool Chest = false);
+/// <summary>What a player has made for a home of their own: things of the land, and no pieces of the building they stand in.</summary>
+public enum Own : byte { None, Chest, Bed, Hearth }
+/// <summary>Something of a player's that stands on the ground: the gear of a workshop as far as it is built, or, with no craft, a heap of grain and logs, or something of their home.</summary>
+public readonly record struct Thing(Job Craft, float X, float Y, float Built, int Grain, int Logs, Own Own = Own.None)
+{
+    /// <summary>The kit's pieces for the things of a home, by <see cref="Own"/>.</summary>
+    public static readonly string[] Kit = { "", "chest_ironbound", "bed", "fireplace_stone" };
+}
 /// <summary>How things stand with a player: what F would do here, their purse and pack, the way to a job, and what they are busy with.</summary>
 public sealed record Standing(string Prompt, string Purse, string Way, Point To, Busy Doing, Along Along, float Swifter, Arm Arm, bool Limps, int Planks, int Blocks);
 
@@ -55,7 +61,7 @@ sealed partial class Dealings
 
     // ---- what is at hand ----
 
-    enum Hand { Nothing, Spill, Chest, Player, Job, Shop, Stall, Person, Door, Board, Herd, Ground, Water, Tree }
+    enum Hand { Nothing, Spill, Chest, Home, Player, Job, Shop, Stall, Person, Door, Board, Herd, Ground, Water, Tree }
 
     (Hand What, int Id, Undertaking? Job, string Prompt) Look()
     {
@@ -86,6 +92,7 @@ sealed partial class Dealings
             Footing.Yours => (g.Strip!.Rough > 0 ? "F  clear your strip" : _realm.Season switch { 0 => "F  plough and sow your strip", 1 => "F  weed your strip", 2 => "F  reap your strip", _ => "This strip is yours" }) + "  ·  L  your land and beasts",
             Footing.Taken => g.No ?? "", _ => g.No ?? (g.What == Footing.Free ? "L  this strip is nobody's" : "L  there is room for one more strip here"),
         });
+        if (_realm.BedOf(Me, At) != null) return (Hand.Home, 0, null, "F  see to your bed"); if (_realm.HearthOf(Me, At) != null) return (Hand.Home, 0, null, "F  see to your hearth");
         if (_realm.ByWater(At)) return (Hand.Water, 0, null, "F  fish  ·  C  gather what grows");
         if (Sim.Land.At(At) is >= 0 and var c2 && c2 < Now.Trees.Length && Now.Trees[c2] >= WoodToFell) return (Hand.Tree, 0, null, "F  fell a tree  ·  H  hunt  ·  C  gather what grows");
         return (Hand.Nothing, 0, null, "");
@@ -139,7 +146,7 @@ sealed partial class Dealings
     {
         if (!Me.HasHorse || up && _busy != Busy.None) return ""; return _realm.Mount(Me, up) || !up ? "" : Me.Hitched ? "Not with a cart behind you." : "Your horse is too weak to carry you.";
     }
-    void Woken() => _word = Me.Slept switch { Night.Frozen => $"You slept out in the frost, and it has got into your bones. A bed, or {Realm.FireLogs} logs for a fire, would keep it off.", Night.Fire => "A fire kept the frost off you.", Night.Bed when Me.Bed >= 0 => $"You slept in a bed. {Me.BedCosts} coins.", _ => _word };
+    void Woken() => _word = Me.Slept switch { Night.Frozen => $"You slept out in the frost, and it has got into your bones. A bed, or {Realm.FireLogs} logs for a fire, would keep it off.", Night.Fire => "A fire kept the frost off you.", Night.Bed when Me.Bed >= 0 => $"You slept in a bed. {Me.BedCosts} coins.", Night.Home or Night.Cold => Me.NightWord, _ => _word };
 
     // ---- the page ----
 
@@ -260,7 +267,7 @@ sealed partial class Dealings
         lines.Add(new($"To fight with you have {string.Join(", ", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => w.Name).DefaultIfEmpty("nothing"))}."));
         lines.Add(Guise());
         StoneRows(lines);
-        ChestRows(lines);
+        ChestRows(lines); HomeRows(lines);
         for (int n = 0; n < _realm.Tasks.Count; n++)
             if (_realm.Tasks[n] is { State: JobState.Open } t && t.Who == Me) lines.Add(new($"{t.Job.Text}\n{t.Did} of {t.Job.Count} done  ·  {Coin(t.Held)} coins  ·  {Math.Max(0, t.Due - _realm.Day)} days left", new Knob("head:" + Name(t.Job), "Point the way", _heading != t), new Knob("drop:" + Name(t.Job), "Give it up", true)));
         if (Me.Bed >= 0) lines.Add(new($"You sleep with the {_realm.NameOf(_realm.Families[Me.Bed])} family of {_realm.Places[_realm.Families[Me.Bed].Place].Name}, for {Me.BedCosts} coins a night.", new Knob("leavebed", "Leave it", true)));
@@ -352,7 +359,7 @@ sealed partial class Dealings
             case "ask": if (stall != null) _realm.SetAsk(stall, (Ware)N(1), N(2)); break;
             case "bid": if (stall != null) _realm.SetBid(stall, (Ware)N(1), N(2), N(3)); break;
             case "shut": if (stall != null) { _realm.CloseBooth(stall); Open(""); } break;
-            default: _word = LandDo(w[0], N, At) ?? ShopDo(w[0], N, At) ?? GuildDo(w[0], N) ?? MusterDo(w[0], N, At) ?? StoneDo(w[0], N, At) ?? ChestDo(w[0], N, At) ?? _word; break;
+            default: _word = LandDo(w[0], N, At) ?? ShopDo(w[0], N, At) ?? GuildDo(w[0], N) ?? MusterDo(w[0], N, At) ?? StoneDo(w[0], N, At) ?? ChestDo(w[0], N, At) ?? HomeDo(w[0], At) ?? _word; break;
         }
     }
 
@@ -378,6 +385,7 @@ sealed partial class Dealings
         {
             case Hand.Spill: TakeUp(); break;
             case Hand.Chest: Open("chest:" + id); break;
+            case Hand.Home: Open("mine"); break;
             case Hand.Job: _word = _realm.Work(job!, At).Say; break;
             case Hand.Person: Open("person:" + id); break;
             case Hand.Player: Open("hand:" + id); break;

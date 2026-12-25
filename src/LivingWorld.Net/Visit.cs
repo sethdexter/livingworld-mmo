@@ -152,7 +152,7 @@ public sealed class Visit : IDisposable
                 return;
             case Tells.Put: _puts = from.GetInt(); _steps.Clear(); _stepped = 0; At = new Point(from.GetFloat(), from.GetFloat()); Put?.Invoke(At); return;
             case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat(), (Arm)from.GetByte(), from.GetBool(), from.GetInt(), from.GetInt()); return;
-            case Tells.Things: var things = new Thing[from.GetByte()]; for (int i = 0; i < things.Length; i++) things[i] = new((Job)from.GetShort(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetInt(), from.GetInt(), from.GetBool()); Things = things; return;
+            case Tells.Things: var things = new Thing[from.GetByte()]; for (int i = 0; i < things.Length; i++) things[i] = new((Job)from.GetShort(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetInt(), from.GetInt(), (Own)from.GetByte()); Things = things; return;
             case Tells.Page: Page = Protocol.UnpackPage(from.GetRemainingBytesMemory()); Paged?.Invoke(Page); return;
             case Tells.Blow: Felt?.Invoke((Blow)from.GetByte()); return;
             case Tells.Built:

@@ -41,8 +41,8 @@ public sealed partial class Host
     {
         var part = Lots.PartOf(Yards.Names[w.Piece])!; var aim = yard.Lots.AimAt(part, w.X, w.Z, w.Floor, w.Turns); part = aim.Part; var at = new Point(aim.X, -aim.Z); var me = g.Deals.Me;
         if (Map.Distance(at, g.At) > Yards.Reach + Yards.Slack) return "Too far away. Walk closer.";
-        // A chest is the land's own thing and no part of the building: it holds what is put in it, and only on a floor of their own.
-        if (part.Piece == ChestPiece) return aim.Floor > 0 ? "A chest stands on the ground floor." : Realm.WhyNoChest(me, at) ?? (Realm.MakeChest(me, at) != null ? "You knock a chest together. J shows what is in it." : "No chest could be made there.");
+        // A chest, a bed and a hearth are the land's own things and no part of the building: each has its rules, and stands only on a floor of their own.
+        if (Homely(part.Piece) is not Own.None and var own) return aim.Floor > 0 ? "That stands on the ground floor." : g.Deals.Furnish(own, new(w.X, -w.Z));
         if (yard.Lots.Refusal(aim) is { } refusal) return refusal;
         if (Realm.WhyNotBuild(Realm.Settlers[yard.Keeper], at) is { } why) return why;
         if (_guests.Values.Any(o => o != g && Yards.Through(aim, o.At, o.Up))) return "Somebody is standing in the way.";
@@ -55,11 +55,11 @@ public sealed partial class Host
         Built(yard, lot); return way;
     }
 
-    const string ChestPiece = "chest_ironbound";
+    static Own Homely(string piece) => (Own)Math.Max(0, Array.IndexOf(Thing.Kit, piece));
     string? TakeDown(Guest g, Yard yard, Wish w)
     {
-        // With a chest in hand it is the chest that comes apart, not the floor under it.
-        if (Yards.Names[w.Piece] == ChestPiece && Realm.ChestOf(g.Deals.Me, new(w.X, -w.Z)) is { } chest) return Map.Distance(chest.At, g.At) > Yards.Reach + Yards.Slack ? "Too far away. Walk closer." : Realm.BreakUp(g.Deals.Me, chest.At) ? "You take the chest apart and keep the planks." : "The chest must be empty before it comes apart.";
+        // With a chest, a bed or a hearth in hand it is that which comes apart, not the floor under it.
+        if (Homely(Yards.Names[w.Piece]) is not Own.None and var own && g.Deals.Unfurnish(own, new(w.X, -w.Z), g.At) is { } came) return came;
         if (yard.Lots.Near(w.X, w.Z, w.Floor) is not { } found) return null; if (Map.Distance(new(found.Lot.X + found.Piece.X, -(found.Lot.Z + found.Piece.Z)), g.At) > Yards.Reach + Yards.Slack) return "Too far away. Walk closer.";
         if (Held(yard, found.Lot, found.Piece)) return Holds; return Remove(g, yard, found.Lot, found.Piece) ? null : "You did not put that up. Whoever it belongs to can take it down.";
     }

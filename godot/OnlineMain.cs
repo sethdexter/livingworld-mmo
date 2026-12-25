@@ -148,15 +148,15 @@ public partial class OnlineMain : Node3D
         if (train == null) { if (a == default) return null; AddChild(train = new Train()); }
         train.Go(delta, feet, feet - was, a.Led, a.Cart, a.Horse && !a.ByHorse, a.ByHorse, a.Riding, facing); return train;
     }
-    /// <summary>The players' workshops, as far as they are built, their heaps and their chests.</summary>
+    /// <summary>The players' workshops, as far as they are built, their heaps, and their chests, beds and hearths.</summary>
     void LayOut()
     {
         if (_laid == _visit.Things) return; _laid = _visit.Things; foreach (var batch in _gear.Values) batch.Clear(); int heaps = 0;
         foreach (var t in _laid)
         {
             var at = new Vector3(t.X, 0, -t.Y);
-            if (t.Craft == Job.None && !t.Chest) { if (heaps == _heaps.Count) { var heap = new Train(); AddChild(heap); _heaps.Add(heap); } _heaps[heaps++].Heap((at, t.Grain, t.Logs)); continue; }
-            int piece = t.Chest ? _houses.Kit.Pieces.FindIndex(p => p.Name == "chest_ironbound") : Callings.Of(t.Craft) is { } c ? _houses.Kit.Pieces.FindIndex(p => p.Name == c.Bench) : -1; if (piece < 0) continue;
+            if (t.Craft == Job.None && t.Own == Own.None) { if (heaps == _heaps.Count) { var heap = new Train(); AddChild(heap); _heaps.Add(heap); } _heaps[heaps++].Heap((at, t.Grain, t.Logs)); continue; }
+            int piece = t.Own != Own.None ? _houses.Kit.Pieces.FindIndex(p => p.Name == Thing.Kit[(int)t.Own]) : Callings.Of(t.Craft) is { } c ? _houses.Kit.Pieces.FindIndex(p => p.Name == c.Bench) : -1; if (piece < 0) continue;
             if (!_gear.TryGetValue(piece, out var batch)) _gear[piece] = batch = new KitBatch(this, _houses.Kit.Pieces[piece].Mesh); batch.Put(new Transform3D(Basis.Identity, at), 0.5f, 1, t.Built >= 1 ? Kit.AllBuilt : t.Built, 1);
         }
         while (heaps < _heaps.Count) _heaps[heaps++].Heap(null); foreach (var batch in _gear.Values) batch.Upload();

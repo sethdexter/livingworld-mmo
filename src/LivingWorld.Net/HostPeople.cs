@@ -75,11 +75,12 @@ public sealed partial class Host
             .Concat(Realm.Settlers.Select(Realm.HoldingOf).Where(h => h is { Strips.Count: > 0 }).Select(h => new Thing(Job.None, (float)h!.At.X, (float)h.At.Y, 0, h.Has(Ware.Grain), h.Has(Ware.Log))).Where(t => t.Grain + t.Logs > 0))
             // What somebody dropped lies there as a heap: a sack for so much of it, and one at least.
             .Concat(Realm.Spills.Select(s => new Thing(Job.None, (float)s.At.X, (float)s.At.Y, 0, 1 + (int)(s.Weight / 5), 0)))
-            .Concat(Realm.Chests.Select(c => new Thing(Job.None, (float)c.At.X, (float)c.At.Y, 1, 0, 0, true))).ToList();
+            .Concat(Realm.Chests.Select(c => new Thing(Job.None, (float)c.At.X, (float)c.At.Y, 1, 0, 0, Own.Chest)))
+            .Concat(Realm.OwnBeds.Select(b => new Thing(Job.None, (float)b.At.X, (float)b.At.Y, 1, 0, 0, Own.Bed))).Concat(Realm.Hearths.Select(h => new Thing(Job.None, (float)h.At.X, (float)h.At.Y, 1, 0, 0, Own.Hearth))).ToList();
         foreach (var g in _guests.Values)
         {
             var near = all.Where(t => Map.Distance(new(t.X, t.Y), g.At) <= Protocol.SeesThings).Take(200).ToArray(); if (near.SequenceEqual(g.Laid)) continue; g.Laid = near;
-            var w = new NetDataWriter(); w.Put((byte)Tells.Things); w.Put((byte)near.Length); foreach (var t in near) { w.Put((short)t.Craft); w.Put(t.X); w.Put(t.Y); w.Put(t.Built); w.Put(t.Grain); w.Put(t.Logs); w.Put(t.Chest); } Send(g, w);
+            var w = new NetDataWriter(); w.Put((byte)Tells.Things); w.Put((byte)near.Length); foreach (var t in near) { w.Put((short)t.Craft); w.Put(t.X); w.Put(t.Y); w.Put(t.Built); w.Put(t.Grain); w.Put(t.Logs); w.Put((byte)t.Own); } Send(g, w);
         }
     }
     void ShowPage(Guest g)

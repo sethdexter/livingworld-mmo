@@ -23,7 +23,7 @@ sealed partial class Dealings
     void ChestRows(List<Line> rows)
     {
         if (_realm.ChestOf(Me, At) is { } here) { ChestRows(rows, here); return; }
-        string? why = _realm.WhyNoChest(Me, At); bool floor = why == null || !why.StartsWith("A chest wants") && !why.StartsWith("A chest stands");
+        string? why = _realm.WhyNoChest(Me, At); bool floor = why == null || !why.StartsWith("A chest wants") && !why.StartsWith("A chest stands") && !why.StartsWith("Something stands");
         if (floor) rows.Add(new($"A chest on this floor would keep what you put in it off your back: {Realm.PlanksForAChest} planks, a tool and a quarter of the day.{(why != null ? "\n" + Faint(why) : "")}", new Knob("chestmake", "Make a chest", why == null)));
         foreach (var far in _realm.Chests.Where(x => x.Keeper == Me)) rows.Add(new($"You have a chest {Map.Distance(far.At, At):N0} m from here{(_realm.PlaceAt(far.At, 400) is { } s ? $", at {s.Name}" : "")}.{News(far)}"));
     }

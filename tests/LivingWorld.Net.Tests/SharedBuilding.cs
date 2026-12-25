@@ -58,7 +58,7 @@ public class SharedBuilding
     {
         var (host, a, b, both, ann, bob, x, z) = Site(); using var h = host; using var p = a; using var q = b; var told = new List<string>(); b.Told += told.Add; bool Can(Visit v, string id) => v.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id.StartsWith(id) && k.Can)) == true;
         a.PutUp(a.Who, "floor_plank", x + 1, z + 1, 0, 0); a.PutUp(a.Who, "wall_timber", x + 1, z, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 2))); ann.Take(Ware.Tool, 1); ann.Take(Ware.Bread, 5); Place(host, a, new(x + 1, -(z + 1)));
-        int planks = ann.Has(Ware.Plank); a.Do("mine"); Assert.True(Until(host, both, () => Can(a, "chestmake"))); a.Do("chestmake"); Assert.True(Until(host, both, () => a.Things.Any(t => t.Chest) && b.Things.Any(t => t.Chest))); Assert.Equal(planks - Realm.PlanksForAChest, ann.Has(Ware.Plank)); var chest = Assert.Single(host.Realm.Chests);
+        int planks = ann.Has(Ware.Plank); a.Do("mine"); Assert.True(Until(host, both, () => Can(a, "chestmake"))); a.Do("chestmake"); Assert.True(Until(host, both, () => a.Things.Any(t => t.Own == Own.Chest) && b.Things.Any(t => t.Own == Own.Chest))); Assert.Equal(planks - Realm.PlanksForAChest, ann.Has(Ware.Plank)); var chest = Assert.Single(host.Realm.Chests);
         a.Do("mine"); Assert.True(Until(host, both, () => a.Page == null && a.Stands.Prompt.Contains("your chest"))); a.Do("use"); Assert.True(Until(host, both, () => Can(a, "chestin") && a.Page!.Title == "Your chest"));
         long all = host.Realm.CountCoins(), hers = ann.Coins, his = bob.Coins; Assert.True(hers > 0); a.Do("chestcoins:1"); a.Do("chestin:" + (int)Ware.Bread); Assert.True(Until(host, both, () => chest.Coins == hers && chest.Has(Ware.Bread) == 5)); Assert.Equal(0, ann.Coins);
         // From the far side of the wall it is out of reach, however near. Round it, it is not.
@@ -70,10 +70,23 @@ public class SharedBuilding
         bob.Take(Ware.Tool, 1); Assert.True(Until(host, both, () => Can(b, "chestrob"))); b.Do("chestrob:" + chest.Id); Assert.True(Until(host, both, () => bob.Coins == his + hers && told.Any(t => t.Contains("The lock gives")))); Assert.Equal(5, bob.Has(Ware.Bread)); Assert.False(chest.Locked); Assert.Equal(all, host.Realm.CountCoins());
         Assert.Contains(host.Realm.Wrongs, w => w.Kind == CrimeKind.Theft && w.By == bob && w.Harmed == ann);
         // Its keeper finds it empty, and may take it apart.
-        Place(host, b, new(x + 1, -(z + 12))); Place(host, a, new(x + 1, -(z + 1))); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("your chest"))); a.Do("use"); Assert.True(Until(host, both, () => Can(a, "chestbreak"))); Assert.Contains(a.Page!.Lines, l => l.Text.Contains("been through your chest")); a.Do("chestbreak"); Assert.True(Until(host, both, () => !a.Things.Any(t => t.Chest))); Assert.Empty(host.Realm.Chests);
+        Place(host, b, new(x + 1, -(z + 12))); Place(host, a, new(x + 1, -(z + 1))); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("your chest"))); a.Do("use"); Assert.True(Until(host, both, () => Can(a, "chestbreak"))); Assert.Contains(a.Page!.Lines, l => l.Text.Contains("been through your chest")); a.Do("chestbreak"); Assert.True(Until(host, both, () => !a.Things.Any(t => t.Own == Own.Chest))); Assert.Empty(host.Realm.Chests);
         // The one in the build menu is the same chest, on their own floor and on no other, and no piece of the building.
-        a.Do("close"); a.PutUp(a.Who, "chest_ironbound", x + 7, z + 1, 0, 0); Until(host, both, () => false, 0.5); Assert.Empty(host.Realm.Chests); ann.Take(Ware.Plank, 8); int before = ann.Has(Ware.Plank); a.PutUp(a.Who, "chest_ironbound", x + 1, z + 1, 0, 0); Assert.True(Until(host, both, () => b.Things.Any(t => t.Chest))); Assert.Equal(before - Realm.PlanksForAChest, ann.Has(Ware.Plank)); Assert.True(Pieces(b, 2));
-        a.TakeDown(a.Who, x + 1, z + 1, 0, "chest_ironbound"); Assert.True(Until(host, both, () => !b.Things.Any(t => t.Chest))); Assert.True(Pieces(b, 2));
+        a.Do("close"); a.PutUp(a.Who, "chest_ironbound", x + 7, z + 1, 0, 0); Until(host, both, () => false, 0.5); Assert.Empty(host.Realm.Chests); ann.Take(Ware.Plank, 8); int before = ann.Has(Ware.Plank); a.PutUp(a.Who, "chest_ironbound", x + 1, z + 1, 0, 0); Assert.True(Until(host, both, () => b.Things.Any(t => t.Own == Own.Chest))); Assert.Equal(before - Realm.PlanksForAChest, ann.Has(Ware.Plank)); Assert.True(Pieces(b, 2));
+        a.TakeDown(a.Who, x + 1, z + 1, 0, "chest_ironbound"); Assert.True(Until(host, both, () => !b.Things.Any(t => t.Own == Own.Chest))); Assert.True(Pieces(b, 2));
+    }
+
+    /// <summary>A bed from the page and a hearth from the build menu, seen by both. Night finds its keeper in it, and nobody else may take it apart.</summary>
+    [Fact]
+    public void ABedAndAHearthOfOnesOwnAreSleptBy()
+    {
+        var (host, a, b, both, ann, bob, x, z) = Site(); using var h = host; using var p = a; using var q = b; var told = new List<string>(); a.Told += told.Add; bool Can(string id) => a.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == id && k.Can)) == true; bool Seen(Visit v, Own own) => v.Things.Any(t => t.Own == own);
+        foreach (int dx in new[] { 1, 3 }) a.PutUp(a.Who, "floor_plank", x + dx, z + 1, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 2))); ann.Take(Ware.Tool, 1); ann.Take(Ware.Cloth, 1); ann.Take(Stuff.Block, 8); Place(host, a, new(x + 1, -(z + 1))); Place(host, b, new(x + 3, -(z + 4)));
+        a.PutUp(a.Who, "bed", x + 9, z + 1, 0, 0); a.Do("mine"); Assert.True(Until(host, both, () => Can("bedmake"))); Assert.Empty(host.Realm.OwnBeds); a.Do("bedmake"); Assert.True(Until(host, both, () => Seen(a, Own.Bed) && Seen(b, Own.Bed) && Can("bedbreak"))); Assert.Equal(0, ann.Has(Ware.Cloth));
+        a.PutUp(a.Who, "fireplace_stone", x + 3, z + 1, 0, 0); Assert.True(Until(host, both, () => Seen(b, Own.Hearth))); Assert.Equal(0, ann.Has(Stuff.Block)); Assert.True(Pieces(b, 2)); a.Do("mine"); Assert.True(Until(host, both, () => a.Page == null && a.Stands.Prompt.Contains("your bed")));
+        b.TakeDown(a.Who, x + 1, z + 1, 0, "bed"); b.TakeDown(b.Who, x + 1, z + 1, 0, "bed"); Until(host, both, () => false, 0.6); Assert.Single(host.Realm.OwnBeds);
+        var pace = (HostOptions)typeof(Host).GetField("_o", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; pace.SecondsPerHour = 0.4; Assert.True(Until(host, both, () => ann.Slept is Night.Home or Night.Cold, 30)); string word = ann.NightWord; Assert.NotEqual("", word); Assert.True(Until(host, both, () => told.Any(t => t.Contains(word)), 5), $"not told '{word}': {string.Join(" / ", told)}"); pace.SecondsPerHour = 600; Assert.True(bob.Slept is not (Night.Home or Night.Cold));
+        a.TakeDown(a.Who, x + 3, z + 1, 0, "fireplace_stone"); a.TakeDown(a.Who, x + 1, z + 1, 0, "bed"); Assert.True(Until(host, both, () => !Seen(b, Own.Bed) && !Seen(b, Own.Hearth))); Assert.Equal(1, ann.Has(Ware.Cloth)); Assert.Equal(8, ann.Has(Stuff.Block)); Assert.True(Pieces(b, 2));
     }
 
     [Fact]
