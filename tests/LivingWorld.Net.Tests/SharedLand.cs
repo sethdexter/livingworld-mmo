@@ -58,9 +58,10 @@ public class SharedLand
     [Fact]
     public void AGameCannotTellAPlayerFromAVillager()
     {
-        using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b }; Assert.True(Until(host, both, () => Met(host, a, b), 40)); SharedFights.Place(host, a, host.Realm.Places.Where(p => p.Living).OrderByDescending(p => p.People).First().Centre);
-        // Everybody within sight is there, under a number that is not their own.
-        var now = (Frame)typeof(Host).GetField("_now", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; Until(host, both, () => false, 0.5);
+        using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b }; Assert.True(Until(host, both, () => Met(host, a, b), 40));         // Everybody within sight is there, under a number that is not their own.
+        var now = (Frame)typeof(Host).GetField("_now", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!;
+        // Where most people are about this hour, wherever that is.
+        var about = Enumerable.Range(0, now.Count).Select(i => now.Walkers[i].At(host.Clock.Part, out var p, out _, out _) ? p : (Point?)null).OfType<Point>().ToList(); SharedFights.Place(host, a, about.MaxBy(p => about.Count(q => Map.Distance(p, q) < Protocol.SeesPeople - 60))); Until(host, both, () => false, 0.5);
         var here = Enumerable.Range(0, now.Count).Where(i => now.Walkers[i].At(host.Clock.Part, out var p, out _, out _) && Map.Distance(p, a.At) < Protocol.SeesPeople - 60).Select(i => now.Walkers[i].Id).ToList(); Assert.True(here.Count > 2, $"only {here.Count} near");
         Assert.InRange(here.Count(id => !a.About.ContainsKey(host.NumberOfSoul(a.Me, id))), 0, 1); Assert.InRange(here.Count(id => host.NumberOfSoul(a.Me, id) == id), 0, 1);       // one may come out of a door this moment
         // A villager and the other player go the same way at the same pace, side by side: near by, and then farther off. Both are in plain clothes with nothing in hand.
