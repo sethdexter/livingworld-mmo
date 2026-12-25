@@ -59,8 +59,9 @@ public sealed partial class Realm
     }
     /// <summary>What building on these squares as well would do to somebody's way to the well, in words, or null if nobody would feel it.</summary>
     /// <remarks>With the walls that would stand between them, only those count and the squares stay open to walk on. Without, each square counts as a wall.</remarks>
-    public string? WouldBeInTheWay(Settler who, Point[] more, (Point A, Point B)[]? shut = null)
+    public string? WouldBeInTheWay(Settler who, Point[] more, (Point A, Point B)[]? shut = null, (Point A, Point B)[]? doors = null)
     {
+        if (shut != null && doors is { Length: > 0 }) shut = shut.Concat(doors).ToArray();   // a door is shut to the neighbours as a wall is
         string? worst = null; double most = FeltFurther;
         foreach (var s in Places)
         {

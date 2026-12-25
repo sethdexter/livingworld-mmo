@@ -89,9 +89,13 @@ public sealed partial class Realm
     }
 
     /// <summary>A smith here who would put a lock on the chest they stand at: out of a tool's worth of their own iron, for that and their time.</summary>
-    public (int Who, long Price)? LockOffer(Settler who, Point at)
+    public (int Who, long Price)? LockOffer(Settler who, Point at) => ChestOf(who, at) is { Locked: false } ? LockFrom(who, at) : null;
+    /// <summary>True if any stead has a door: so that lands without one do not go looking.</summary>
+    bool _steadDoors => _steads.Exists(st => st.Doors.Count > 0);
+    /// <summary>The smith near a spot who would make a lock cheapest, and for what.</summary>
+    (int Who, long Price)? LockFrom(Settler who, Point at)
     {
-        if (ChestOf(who, at) is not { Locked: false } || PlaceAt(at, 400) is not { } s || Shuns(s, who)) return null; (int, long)? best = null; var m = s.Market;
+        if (PlaceAt(at, 400) is not { } s || Shuns(s, who)) return null; (int, long)? best = null; var m = s.Market;
         foreach (int i in s.Families)
         {
             var f = Families[i]; if (f.Gone || Shuns(f, who) || f.Stock[(int)Ware.Tool] < 1 || f.Members.Select(k => Souls[k]).FirstOrDefault(p => p.Calling == Job.Smith && !p.Sick) is not { } smith) continue;
@@ -111,7 +115,9 @@ public sealed partial class Realm
     /// <summary>How far inside what its keeper has built the chest stands, 0 to 1: how its spot is walled in (<see cref="Walled"/>).</summary>
     public double Within(Chest c) => Walled(c.Keeper, c.At);
     /// <summary>How likely somebody who comes for it by night gets nothing for their trouble: walls round it, and a lock.</summary>
-    public double Hard(Chest c) => Math.Min(0.9, 0.5 * Within(c) + (c.Locked ? 0.4 : 0));
+    public double Hard(Chest c) { double hard = Math.Min(0.9, 0.5 * Within(c) + (c.Locked ? ALock : 0)); return LockedIn(c.Keeper, c.At) ? Math.Min(HardAtMost, 1 - (1 - hard) * (1 - ALock)) : hard; }
+    /// <summary>What a lock adds to the chance that somebody who comes by night gets nothing: on a chest, and again on the door before it.</summary>
+    const double ALock = 0.4;
     /// <summary>True if its keeper was about the place today, as far as the land has been told.</summary>
     /// <summary>True if its keeper is about: seen near it today, or asleep in a bed of their own near it last night.</summary>
     public bool KeeperAbout(Chest c) => Minded(c);
@@ -135,12 +141,13 @@ public sealed partial class Realm
         Chest? best = null; double most = 0;
         foreach (var c in _chests)
         {
-            if (!InPlace(c, s) || !KnowsOf(f, c) || c.Locked && f.Stock[(int)Ware.Tool] < 0.05 || c.CaughtAt.TryGetValue(f.Id, out int on) && Day - on < KeepsOff) continue; double has = FoodIn(c) > 0.5 ? 1 : c.Coins > 0 ? 0.7 : 0; if (has <= 0) continue;
+            if (!InPlace(c, s) || !KnowsOf(f, c) || (c.Locked || _steadDoors && LockedIn(c.Keeper, c.At)) && f.Stock[(int)Ware.Tool] < 0.05 || c.CaughtAt.TryGetValue(f.Id, out int on) && Day - on < KeepsOff) continue; double has = FoodIn(c) > 0.5 ? 1 : c.Coins > 0 ? 0.7 : 0; if (has <= 0) continue;
             double pull = need * has * (1 - Hard(c)) - p.Nature.Careful * SeenAt(c, s); if (pull > most) { most = pull; best = c; }
         }
         if (best == null) return false; var x = best; ChestsRifled++; bool seen = _rng.Chance(SeenAt(x, s)), through = !_rng.Chance(Hard(x)); if (seen) x.CaughtAt[f.Id] = Day; string who = $"{p.Name} of the {NameOf(f)} family";
         if (!through) { Tell(x, seen ? $"{who} was seen trying your chest in the night, and got nothing." : x.Locked ? "Somebody tried the lock on your chest in the night. It held." : "Somebody was about your chest in the night."); return true; }
         bool broke = x.Locked; if (x.Locked) { x.Locked = false; f.Stock[(int)Ware.Tool] = Math.Max(0, f.Stock[(int)Ware.Tool] - 0.05f); }
+        if (_steadDoors && LockedIn(x.Keeper, x.At)) { foreach (var d in DoorsBefore(x.Keeper, x.At).Take(1)) Forced(d, "The lock on your door was forced in the night."); f.Stock[(int)Ware.Tool] = Math.Max(0, f.Stock[(int)Ware.Tool] - 0.05f); }
         var m = s.Market; string took; double worth;
         if (FoodIn(x) > 0.5)
         {
@@ -165,6 +172,7 @@ public sealed partial class Realm
             if (!InPlace(c, s) || c.Coins == 0 && FoodIn(c) < 0.5 || Own(c.Id, day, 46) >= 1 - 0.6 * Within(c)) continue; double food = 0;
             for (int w = 0; w <= (int)Ware.Cheese; w++) { float n = (float)Math.Min(c.Books.Stock[w], Math.Max(0, carry - carried) / Callings.Feeds[w]); c.Books.Stock[w] -= n; carried += n * Callings.Feeds[w]; food += n; }
             long coins = c.Coins / 2; c.Books.Coins -= coins; clan.Coins += coins; c.Locked = false; ChestsSmashed++;
+            if (_steadDoors && SteadOf(c.Keeper) is { } home) foreach (var d in DoorsBefore(c.Keeper, c.At).Take(1)) BreakIn(home, d, "Trolls broke your door in.");
             Tell(c, $"Trolls broke your chest open.{(coins > 0 ? $" {coins:N0} coins are gone." : "")}{(food >= 1 ? " They carried off the food in it." : coins == 0 ? " They had their arms full already, and left what was in it." : "")}");
         }
     }
@@ -181,15 +189,15 @@ public sealed partial class Realm
             // The village that holds what they built for the ground rent has the chest open before witnesses and counts out its due.
             if (Crowds(c.At) is { } s && Late(st, s, RentHolds))
             {
-                long due = Math.Min(c.Coins, (long)st.OwesTo(s.Id)); if (due > 0) { c.Books.Coins -= due; s.Treasury += due; st.Owed[s.Id] -= due; c.Locked = false; ChestsDistrained++; Tell(c, $"{s.Name} had your chest opened and counted out {due:N0} for the ground you owe on."); }
+                long due = Math.Min(c.Coins, (long)st.OwesTo(s.Id)); if (due > 0) { c.Books.Coins -= due; s.Treasury += due; st.Owed[s.Id] -= due; c.Locked = false; ChestsDistrained++; if (LockedIn(c.Keeper, c.At)) foreach (var d in DoorsBefore(c.Keeper, c.At).Take(1)) Forced(d, $"{s.Name} had the lock on your door forced."); Tell(c, $"{s.Name} had your chest opened and counted out {due:N0} for the ground you owe on."); }
             }
             // A household that has told the village they are owed for the way round takes it where it lies, if they dare.
             foreach (var h in st.Ways)
             {
-                if (!h.Told || h.Owed < 1 || c.Coins == 0 || !InPlace(c, Places[h.Place])) continue; var f = Families[h.Family]; if (f.Gone || Head(f) is not { } p || c.Locked && f.Stock[(int)Ware.Tool] < 0.05) continue;
+                if (!h.Told || h.Owed < 1 || c.Coins == 0 || !InPlace(c, Places[h.Place])) continue; var f = Families[h.Family]; if (f.Gone || Head(f) is not { } p || (c.Locked || LockedIn(c.Keeper, c.At)) && f.Stock[(int)Ware.Tool] < 0.05) continue;
                 var at = Places[h.Place]; double need = Math.Min(1, h.Owed / (3.0 * Math.Max(1, at.Market.DaysPay)));
                 if (need * (1 - Hard(c)) <= 0.5 * p.Nature.Careful * SeenAt(c, at) || !_rng.Chance(0.3) || _rng.Chance(Hard(c))) continue;
-                long due = Math.Min(c.Coins, (long)Math.Ceiling(h.Owed)); c.Books.Coins -= due; f.Coins += due; h.Owed = Math.Max(0, h.Owed - due); if (c.Locked) { c.Locked = false; f.Stock[(int)Ware.Tool] = Math.Max(0, f.Stock[(int)Ware.Tool] - 0.05f); } ChestsDistrained++;
+                long due = Math.Min(c.Coins, (long)Math.Ceiling(h.Owed)); c.Books.Coins -= due; f.Coins += due; h.Owed = Math.Max(0, h.Owed - due); if (LockedIn(c.Keeper, c.At)) foreach (var d in DoorsBefore(c.Keeper, c.At).Take(1)) Forced(d, "The lock on your door was forced."); if (c.Locked) { c.Locked = false; f.Stock[(int)Ware.Tool] = Math.Max(0, f.Stock[(int)Ware.Tool] - 0.05f); } ChestsDistrained++;
                 Tell(c, $"The {NameOf(f)} family took {due:N0} out of your chest for the way you have made them walk.");
             }
         }
@@ -203,6 +211,7 @@ public sealed partial class Realm
     public (string What, long Value, Settler? Of) Rifle(Settler who, Point at)
     {
         if (!_settlers.Contains(who) || ChestAt(at) is not { } c || c.Keeper == who) return ("", 0, null);
+        if (LockedIn(c.Keeper, c.At)) { if (who.Has(Ware.Tool) < 1 || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return ("", 0, c.Keeper); Blunts(who, 0.3); foreach (var d in DoorsBefore(c.Keeper, c.At).OrderBy(d => Map.Distance(d.Middle, who.Stood ?? c.At)).Take(1)) Forced(d, "The lock on your door was forced."); c.Keeper.Touch(); }
         if (c.Locked) { if (who.Has(Ware.Tool) < 1 || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return ("", 0, c.Keeper); Blunts(who, 0.3); c.Locked = false; }
         var got = new List<string>(); long value = c.Coins; var price = Nearest(c.At).Market.Price;
         if (c.Coins > 0) { got.Add($"{c.Coins:N0} coins"); who.Pay(c.Coins); c.Books.Coins = 0; }

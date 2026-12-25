@@ -23,10 +23,25 @@ public partial class RealmMain
         if (bed != null) GuestRows(rows, me, bed);
         if (hearth != null) rows.Add(new($"Your hearth.{(hearth.LitOn >= _realm.Day - 1 ? " The ashes are still warm." : " It is cold.")} A fire in it keeps its heat in the room.", ("folk:hearthbreak", "Take it down", true)));
         var bar = _realm.BarOf(me, at); if (bar != null) BarRows(rows, me, bar, bed != null);
+        DoorRows(rows, me, at);
         if (bed != null || hearth != null || bar != null || _realm.ChestOf(me, at) != null) return;
         string? noBed = _realm.WhyNoBed(me, at), noHearth = _realm.WhyNoHearth(me, at); if (noBed != null && noBed.StartsWith("A bed wants") || noBed == "Something stands here already.") return;
         rows.Add(new($"A bed on this floor: {Realm.PlanksForABed} planks, a length of cloth, a tool and a quarter of the day. A hearth: {Realm.BlocksForAHearth} dressed blocks and a plank.{(noBed != null ? $"\n[color=#998c75]{noBed}[/color]" : "")}{(noHearth != null ? $"\n[color=#998c75]{noHearth}[/color]" : "")}", ("folk:bedmake", "Make a bed", noBed == null), ("folk:hearthmake", "Lay a hearth", noHearth == null)));
         string? noBar = _realm.WhyNoBar(me, at); if (noBar == null || !noBar.StartsWith("People go")) rows.Add(new($"A bar on this floor, to serve cheer over out of your ale: {Realm.PlanksForABar} planks, {Realm.PotsForABar} pots, a tool and {Realm.BarDays:0} days of work.{(noBar != null ? $"\n[color=#998c75]{noBar}[/color]" : "")}", ("folk:barmake", "Build a bar", noBar == null)));
+    }
+    /// <summary>The door the player stands at: their own with its lock and mending, or somebody else's.</summary>
+    void DoorRows(List<TownRow> rows, Settler me, Point at)
+    {
+        if (_realm.DoorOf(me, at) is { } d)
+        {
+            string said = d.WordOn >= _realm.Day - 2 && d.Word != "" ? $"\n[color=#c9735a]{d.Word}[/color]" : "";
+            if (d.Broken) { string? why = _realm.WhyNotMend(me, at); rows.Add(new($"Your door, broken in. The doorway stands open to weather and to anybody until it is mended: {Realm.PlanksToMendADoor} plank, a tool and a quarter of the day. A lock it had is gone.{(why != null ? $"\n[color=#998c75]{why}[/color]" : "")}{said}", ("folk:doormend", "Mend it", why == null))); }
+            else if (d.Locked) rows.Add(new($"Your door, with a lock on it. Shut, it is a wall to the weather and to the neighbours. Nobody gets to what lies behind it without a tool to force the lock.{said}"));
+            else rows.Add(_realm.DoorLockOffer(me, at) is { } o ? new($"Your door. Shut, it is a wall to the weather and to the neighbours, but anybody may lift the latch. {_realm.Souls[o.Who].Name} the smith would put a lock on it for [color=#e3a857]{o.Price:N0}[/color], out of a tool's worth of iron.{said}", ("folk:doorlock", "Have a lock fitted", me.Coins >= o.Price))
+                : new($"Your door. Shut, it is a wall to the weather and to the neighbours, but anybody may lift the latch. [color=#998c75]No smith near has iron to spare for a lock.[/color]{said}"));
+        }
+        else if (_realm.DoorAt(at) is { } x)
+            rows.Add(new($"Somebody's door{(x.Door.Broken ? ", broken in." : x.Door.Locked ? ", locked. What is behind it takes a tool to get at." : ". The latch lifts.")}{(x.Door.Broken ? "" : " With a tool and a quarter of the day it could be broken in.")}", ("folk:doorbreak", "Break it in", !x.Door.Broken && me.Has(Ware.Tool) >= 1)));
     }
     /// <summary>The bar the player stands at: building it, serving cheer over it, its price, the ale laid by.</summary>
     void BarRows(List<TownRow> rows, Settler me, Bar bar, bool boxShown)
@@ -67,6 +82,9 @@ public partial class RealmMain
         switch (what)
         {
             case "guestbed": return _realm.TakeLetBed(me, at, num(2)) ? "It is yours for tonight. Be near it when night comes." : _realm.LetBedAt(me, at) is { } o ? o.Why ?? "The price has changed." : "";
+            case "doorlock": return _realm.FitDoorLock(me, at) ? "The smith fits a lock to your door." : "They cannot do it now.";
+            case "doormend": return _realm.MendDoor(me, at) ? "You mend the door. It shuts again." : _realm.WhyNotMend(me, at) ?? "";
+            case "doorbreak": return _realm.BreakDoor(me, at) ? "The door gives. The doorway stands open." : "You cannot break it in now.";
             case "barmake": return _realm.MakeBar(me, at) is { } made ? $"The bar is laid out. {System.Math.Max(0, Realm.BarDays - made.Done):0.#} days of work are still to do." : _realm.WhyNoBar(me, at) ?? "";
             case "barwork": { double left = _realm.WorkOnBar(me, at); return left > 0.01 ? $"You work on it for the rest of the day. {left:0.#} days are still to do." : "The bar is finished."; }
             case "barbreak": return _realm.BreakUpBar(me, at) ? "You take it down and keep the pots and most of the planks." : "";

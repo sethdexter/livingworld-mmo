@@ -10,7 +10,7 @@ public sealed partial class Stead
     /// </summary>
     public readonly List<(Point A, Point B)> Shut = new(); public bool Said { get; internal set; }
     /// <summary>The walls that still stand: not those of squares others have pulled down.</summary>
-    internal List<(Point A, Point B)> Walls() { var mine = Squares(); var down = new HashSet<Point>(Down.Select(Square)); return Shut.Where(e => (mine.Contains(e.A) || mine.Contains(e.B)) && !down.Contains(e.A) && !down.Contains(e.B)).ToList(); }
+    internal List<(Point A, Point B)> Walls() { var mine = Squares(); var down = new HashSet<Point>(Down.Select(Square)); return Shut.Concat(Doors.Where(d => !d.Broken).Select(d => (d.A, d.B))).Where(e => (mine.Contains(e.A) || mine.Contains(e.B)) && !down.Contains(e.A) && !down.Contains(e.B)).ToList(); }
     /// <summary>The middle of the two-metre square a spot lies in.</summary>
     internal static Point Square(Point p) => new(Math.Floor(p.X / 2) * 2 + 1, Math.Floor(p.Y / 2) * 2 + 1);
     internal HashSet<Point> Squares() => new(Cells.Select(Square));
@@ -35,12 +35,14 @@ public sealed partial class Realm
     /// squares side by side with a wall between them at ground level, doorways and gaps left out. Then people walk over what is only a floor
     /// and through a doorway, and go round walls. Left out, every square is taken to be in the way, as before; an empty list is floors only.
     /// </summary>
-    public void SetBuilt(Settler who, Point[] cells, (Point A, Point B)[]? shut = null)
+    public void SetBuilt(Settler who, Point[] cells, (Point A, Point B)[]? shut = null, (Point A, Point B)[]? doors = null)
     {
         var st = _steads.Find(x => x.Keeper == who); if (st == null) { if (cells.Length == 0) return; _steads.Add(st = new Stead { Keeper = who }); }
         // Each wall as the two squares it stands between, whichever way round and however exactly the caller put it. What is not two squares side by side is no wall.
         var pairs = shut?.Select(e => (A: Stead.Square(e.A), B: Stead.Square(e.B))).Where(e => Math.Abs(e.A.X - e.B.X) + Math.Abs(e.A.Y - e.B.Y) == 2).Distinct().ToList();
-        bool walls = st.Said != (pairs != null) || pairs != null && !st.Shut.SequenceEqual(pairs);
+        // A door is a wall with a way through it for those it opens to: it stands where the builder says one does, and only where walls are said at all.
+        var ways = pairs == null ? null : doors?.Select(e => (A: Stead.Square(e.A), B: Stead.Square(e.B))).Where(e => Math.Abs(e.A.X - e.B.X) + Math.Abs(e.A.Y - e.B.Y) == 2 && !pairs.Contains(e) && !pairs.Contains((e.B, e.A))).ToList();
+        bool walls = st.Said != (pairs != null) || pairs != null && !st.Shut.SequenceEqual(pairs); if (SetDoors(st, ways)) walls = true;
         if (walls) { st.Said = pairs != null; st.Shut.Clear(); if (pairs != null) st.Shut.AddRange(pairs); if (st.Cells.Count == cells.Length && st.Cells.SequenceEqual(cells)) { HandChanged(st.Cells); who.Touch(); return; } }
         if (st.Cells.Count == cells.Length && st.Cells.SequenceEqual(cells)) return;
         var was = new HashSet<Point>(st.Cells); var now = new HashSet<Point>(cells);
