@@ -7,13 +7,17 @@ public class SharedRuins
 {
     static T Of<T>(object from, string name) => (T)from.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(from)!;
 
+    /// <summary>The empty house farthest from the middle of its village, where the stalls are: at one of those, F is for the stall.</summary>
+    static House FarOut(Realm r) => r.Places.Where(p => p.Living).SelectMany(p => p.Vacant.Where(h => h.Complete && h.Design.Drawn).Select(h => (House: h, Off: Map.Distance(h.Pitch.Place.At, p.Centre)))).MaxBy(x => x.Off).House;
+
     /// <summary>One player takes old timber from a ruin, and pays for it. Everybody sees at once what came down, and goes on seeing it so when the hour turns.</summary>
-    [Fact]
-    public void TimberTakenFromARuinIsGoneForEverybodyAtOnce()
+    [Theory]
+    [InlineData(3)] [InlineData(6)]      // as the lands stand now, one with a stall before the ruin and one with a neighbour's door
+    public void TimberTakenFromARuinIsGoneForEverybodyAtOnce(int seed)
     {
-        using var host = new Host(new HostOptions { Port = 0, Seed = 3, Years = 2, SecondsPerHour = 6 }); var r = host.Realm;
+        using var host = new Host(new HostOptions { Port = 0, Seed = seed, Years = 2, SecondsPerHour = 6 }); var r = host.Realm;
         // An empty house of the village falls in, a year ago and more.
-        var ruin = r.Places.Where(p => p.Living).SelectMany(p => p.Vacant).First(h => h.Complete && h.Design.Drawn); typeof(House).GetMethod("Unroof", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(ruin, null); ruin.FellOn = r.Day - Realm.RuinLeftAlone - 2; Assert.True(ruin.FellOn >= 0); int at = r.Houses.IndexOf(ruin);
+        var ruin = FarOut(r); typeof(House).GetMethod("Unroof", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(ruin, null); ruin.FellOn = r.Day - Realm.RuinLeftAlone - 2; Assert.True(ruin.FellOn >= 0); int at = r.Houses.IndexOf(ruin);
         Of<RealmFrames>(host, "_frames").HomesNow(Of<Frame>(host, "_now"));
         using var a = new Visit("127.0.0.1", host.Port); Assert.True(Until(host, new[] { a }, () => a.Now != null, 40)); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b }; Assert.True(Until(host, both, () => b.Now != null && a.Stands.Purse != "", 40));
         var ann = r.Settlers[a.Who]; ann.Take(Ware.Tool, 1); int stood = ruin.Standing().Count, turned = 0; Assert.Equal(stood, a.Now!.Homes[at].Standing!.Length); Assert.Equal(stood, b.Now!.Homes[at].Standing!.Length); long all = r.CountCoins();
@@ -31,7 +35,7 @@ public class SharedRuins
     [Fact]
     public void TakenAtAnyPartOfTheHourItStaysTaken()
     {
-        using var host = new Host(new HostOptions { Port = 0, Seed = 3, Years = 2, SecondsPerHour = 4 }); var r = host.Realm; var ruin = r.Places.Where(p => p.Living).SelectMany(p => p.Vacant).First(h => h.Complete && h.Design.Drawn); typeof(House).GetMethod("Unroof", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(ruin, null); ruin.FellOn = r.Day - Realm.RuinLeftAlone - 2; int at = r.Houses.IndexOf(ruin);
+        using var host = new Host(new HostOptions { Port = 0, Seed = 6, Years = 2, SecondsPerHour = 4 }); var r = host.Realm; var ruin = FarOut(r); typeof(House).GetMethod("Unroof", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(ruin, null); ruin.FellOn = r.Day - Realm.RuinLeftAlone - 2; int at = r.Houses.IndexOf(ruin);
         using var a = new Visit("127.0.0.1", host.Port); var one = new[] { a }; Assert.True(Until(host, one, () => a.Now != null && a.Stands.Purse != "", 40)); var tell = typeof(Host).GetMethod("TellHomes", BindingFlags.NonPublic | BindingFlags.Instance)!; var down = typeof(House).GetMethod("TakeDown", BindingFlags.NonPublic | BindingFlags.Instance)!; var gate = Of<object>(host, "_gate"); int least = int.MaxValue;
         foreach (double part in new[] { 0.1, 0.38, 0.405, 0.42, 0.6, 0.95 })
         {
