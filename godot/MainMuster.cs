@@ -44,7 +44,7 @@ public partial class RealmMain
     string Word(Settlement s, Settler me)
     {
         int kept = _realm.WordKept(s, me), broke = _realm.WordBroken(s, me); if (broke == 0) return "";
-        return $" {s.Name} remembers that you said you would be there and stayed away {(broke == 1 ? "once" : $"{broke} times")}{(kept > 0 ? $", and came {(kept == 1 ? "once" : $"{kept} times")}" : "")}. Your word counts for {_realm.WordCounts(s, me):P0} of a hand here.";
+        return $" {s.Name} knows that you said you would be there and stayed away {(broke == 1 ? "once" : $"{broke} times")}{(kept > 0 ? $", and came {(kept == 1 ? "once" : $"{kept} times")}" : "")}. Your word counts for {_realm.WordCounts(s, me):P0} of a hand here.";
     }
 
     double _stoodAt = -9;

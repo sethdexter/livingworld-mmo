@@ -78,8 +78,8 @@ public sealed partial class Realm
         if (t.Gone >= t.Metres)
         {
             Tread.Walk(t.Path, 0.12f); Wade(t.Path);
-            if (t.Homeward) { for (int w = 0; w < Callings.Wares; w++) { if (t.Cargo[w] > 0) f.Ask[w] = Math.Max(1, (int)Places[f.Place].Market.Price[w]); f.Stock[w] += t.Cargo[w]; } f.Trip = null; if (f.CartWorn >= 1) { f.HasCart = false; f.CartWorn = 0; } }
-            else { t.Stays = 2; var m = Places[t.To].Market; for (int w = 0; w < Callings.Wares; w++) if (t.Cargo[w] > 0) f.Ask[w] = Math.Max(1, (int)(m.Price[w] * 0.97)); }
+            if (t.Homeward) { for (int w = 0; w < Callings.Wares; w++) { if (t.Cargo[w] > 0) f.Ask[w] = Math.Max(1, (int)Places[f.Place].Market.Price[w]); f.Stock[w] += t.Cargo[w]; } WordWith(f, t.Who, t.To, t.From); f.Trip = null; if (f.CartWorn >= 1) { f.HasCart = false; f.CartWorn = 0; } }
+            else { t.Stays = 2; WordWith(f, t.Who, t.From, t.To); var m = Places[t.To].Market; for (int w = 0; w < Callings.Wares; w++) if (t.Cargo[w] > 0) f.Ask[w] = Math.Max(1, (int)(m.Price[w] * 0.97)); }
         }
         else Benighted(f, TownPlan.Along(t.Path, t.Gone));
     }

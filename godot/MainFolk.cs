@@ -591,7 +591,13 @@ public partial class RealmMain
                     for (int h = 0; h < 24 * 6 && _realm.Musters.Contains(m) && !_realm.OnTheRoad(m); h++) Hour(); if (!_realm.Musters.Contains(m) || !_realm.OnTheRoad(m)) { Check(false, $"nobody set out a second time, though {m.Purse} coins lie ready and {m.Asks} are asked"); return; }
                     int second = m.Party.Count, wonBefore = _realm.MarchesWon; Open("muster"); await Snap("04-on-the-road-and-counting-on-the-player"); ClosePage(); FolkDo($"folk:goalong:{clan}:0"); for (int h = 0; h < 24 && _realm.Musters.Contains(m) && _realm.OnTheRoad(m); h++) Hour();
                     Check(second > party.Count && _realm.WordBroken(place, _self) == 1 && _realm.WordKept(place, _self) == 1 && _realm.WordCounts(place, _self) == 0.5, $"{second} go the second time ({party.Count} the first). The player stays behind once they are on the road: {place.Name} holds it against them and counts their word for {_realm.WordCounts(place, _self):P0}. {_realm.MarchesWon - wonBefore} won without the player");
-                    To(place.Centre); await Frames(5); Open("muster"); await Snap("05-the-village-remembers"); ClosePage(); return;
+                    To(place.Centre); await Frames(5); Open("muster"); await Snap("05-the-village-remembers"); ClosePage();
+                    // Word of it goes round: those who marched tell it at home, and whoever walks in to market or drives a cart between two markets carries it on.
+                    int Know() => _realm.Places.Count(p => p.Living && _realm.WordBroken(p, _self) == 1); int first = Know(), days = 0; Settlement? heard = null;
+                    for (; days < 60 && heard == null; days++) { _frames.Skip(24); heard = _realm.Places.Where(p => p.Living && p != place && _realm.WordBroken(p, _self) == 1 && Map.Distance(p.Centre, place.Centre) > 1500).OrderByDescending(p => _realm.Threats(p.Id).Count() > 0).ThenByDescending(p => Map.Distance(p.Centre, place.Centre)).FirstOrDefault(); }
+                    Hour(); Check(heard != null && _realm.Places.All(p => _realm.WordBroken(p, _self) <= 1), heard == null ? $"after 60 days only {Know()} villages know of it ({first} the day it happened)" : $"{days} days on {heard.Name}, {Map.Distance(heard.Centre, place.Centre) / 1000:0.0} km from {place.Name}, has heard of it and counts the player's word for {_realm.WordCounts(heard, _self):P0}; {Know()} of {_realm.Places.Count(p => p.Living)} villages know ({first} the day it happened), none counts it twice");
+                    if (heard != null) { To(heard.Centre); await Frames(5); Open("muster"); await Snap("06-heard-of-in-another-village"); ClosePage(); }
+                    return;
                 }
             }
             GD.Print("folk --   nobody would go against any trolls");

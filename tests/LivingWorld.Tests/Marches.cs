@@ -128,7 +128,13 @@ public class Marches
                 var party = m.Party.ToList(); int turned = r.MarchesTurnedBack; foreach (var f in friends) r.GoAlong(f, m, false); Assert.Empty(m.With); Assert.All(friends, f => Assert.Equal(0, r.WordBroken(c.S, f)));
                 for (int h = 0; h < 24 && r.MarchesTurnedBack == turned; h++) frames.Next();
                 Assert.Equal(turned + 1, r.MarchesTurnedBack); Assert.All(party, i => Assert.True(r.Souls[i].Alive)); Assert.All(friends, f => { Assert.Equal(1, r.WordBroken(c.S, f)); Assert.Equal(1 / 3.0, r.WordCounts(c.S, f), 6); });
-                Assert.Contains(m, r.Musters); Assert.False(r.OnTheRoad(m)); return;
+                Assert.Contains(m, r.Musters); Assert.False(r.OnTheRoad(m));
+                // Everybody who walked out tells it at home, and from there it goes round with those who walk in to market and with the carters: told many times, counted once.
+                var homes = party.Select(i => r.Families[r.Souls[i].Family].Place).Distinct().ToList(); Assert.All(homes, h => Assert.Equal(1, r.WordBroken(r.Places[h], friends[0])));
+                int Know() => r.Places.Count(p => p.Living && r.WordBroken(p, friends[0]) == 1); int first = Know(), days = 0; for (; days < 60 && Know() <= first; days++) frames.Skip(24);
+                Assert.True(days < 60, $"after 60 days it is known in no more villages than the {first} that knew it the day it happened");
+                frames.Skip(24 * 30); Assert.All(r.Places, p => Assert.InRange(r.WordBroken(p, friends[0]), 0, 1)); Assert.All(friends, f => Assert.Equal(Know(), r.Places.Count(p => p.Living && r.WordBroken(p, f) == 1)));
+                return;
             }
         }
         Assert.Fail("nobody set out");

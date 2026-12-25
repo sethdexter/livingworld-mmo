@@ -76,6 +76,21 @@ public sealed partial class Realm
     /// <summary>Takes back what they put up, as long as nobody has set out for it.</summary>
     public bool TakeBack(Settler who, Muster m) { if (m.Out >= 0 || m.Gifts.Find(g => g.Who == who) is not { } mine) return false; m.Gifts.Remove(mine); who.Pay(mine.Coins); if (m.By == who && m.Gifts.Count == 0) _musters.Remove(m); else Reckon(m); who.Touch(); return true; }
     /// <summary>How far a place counts on somebody who says they will be there: in full until they have stayed away from a march of its own, and after that by how often they came and how often they did not.</summary>
+    /// <summary>
+    /// What a village holds of people's word goes with whoever travels from it and comes home again: a household that walks in to market, a
+    /// carter between two markets. One who likes to talk tells it, a quiet one seldom does (<see cref="Nature.Sociable"/> is the share of
+    /// their journeys on which they do).
+    /// The other village then knows as much as the first, of the word kept and of the word broken. What it hears twice it does not count twice.
+    /// </summary>
+    void WordWith(Family f, int who, int from, int to)
+    {
+        if (_settlers.Count == 0 || from == to || Own(f.Id, Day, 35) >= Souls[who].Nature.Sociable) return;
+        foreach (var w in _settlers)
+        {
+            bool news = false; foreach (var word in new[] { w.WordKept, w.WordBroken }) if (word.GetValueOrDefault(from) > word.GetValueOrDefault(to)) { word[to] = word[from]; news = true; }
+            if (news) w.Touch();
+        }
+    }
     public double WordCounts(Settlement s, Settler who) { int kept = WordKept(s, who), broke = WordBroken(s, who); return (1.0 + kept) / (1 + kept + 2 * broke); }
     public int WordKept(Settlement s, Settler who) => who.WordKept.GetValueOrDefault(s.Id);
     public int WordBroken(Settlement s, Settler who) => who.WordBroken.GetValueOrDefault(s.Id);
@@ -179,7 +194,9 @@ public sealed partial class Realm
         // At the camp they see who has come, and remember it. If some they counted on are not there, and without them they are fewer than they would have set out as, nobody strikes a blow:
         // they go home, and the call stands without those who stayed away.
         var absent = m.Promised.Where(w => !there.Contains(w)).ToList();
-        foreach (var w in m.Promised) { var word = absent.Contains(w) ? w.WordBroken : w.WordKept; word[s.Id] = word.GetValueOrDefault(s.Id) + 1; w.Touch(); }
+        // Everybody who walked out saw it, and tells it at home: the village that called, and every village somebody in the party came from.
+        var saw = new HashSet<int> { s.Id }; foreach (var p in party) saw.Add(Families[p.Family].Place);
+        foreach (var w in m.Promised) { var word = absent.Contains(w) ? w.WordBroken : w.WordKept; foreach (int place in saw) word[place] = word.GetValueOrDefault(place) + 1; w.Touch(); }
         m.Promised.Clear();
         if (absent.Count > 0 && trolls.Count > 0 && party.Sum(Strength) + there.Sum(Might) < Rumour(m) * 1.1)
         {

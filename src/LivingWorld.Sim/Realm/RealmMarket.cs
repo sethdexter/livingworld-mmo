@@ -45,7 +45,7 @@ public sealed partial class Realm
                     for (int w = (int)Ware.Building + 1; w < Callings.Wares; w++) if (Callings.Service((Ware)w) && f.Stock[w] - Keep(f, (Ware)w, eats, false) is var over && over >= 0.1) Put(f, f.Stock, w, over, false);
                     continue;
                 }
-                f.Marketed = Day; if (s.Id != m.Seat) m.CameToday++;
+                f.Marketed = Day; if (s.Id != m.Seat) { m.CameToday++; if (Head(f) is { } talks) { WordWith(f, talks.Id, s.Id, m.Seat); WordWith(f, talks.Id, m.Seat, s.Id); } }      // and at market people talk
                 here.Add(f);
                 bool farms = f.Fields.Count > 0, raises = f.Members.Exists(i => Callings.Of(Souls[i].Calling) is { Raises: true }), stands = !raises || feast || Own(f.Id, Day, 91) < 0.4;
                 double most = 0; Ware sells = Ware.Grain;
