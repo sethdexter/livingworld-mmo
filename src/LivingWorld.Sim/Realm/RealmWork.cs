@@ -287,8 +287,9 @@ public sealed partial class Realm
         f.HouseThink = Day + 4;
         if (s.Vacant.Count > 0)
         {
-            var old = s.Vacant.OrderBy(h => Math.Abs(h.Design.Beds * 2 - f.Members.Count)).First(); long price = Math.Min(f.Coins / 2, (long)(Architect.Cost(old.Design) * 0.25 * s.Market.Level));
-            s.Vacant.Remove(old); f.Coins -= price; s.Treasury += price; f.Home = old; old.Household = f.Id; f.LodgesWith = -1; return true;
+            // One that can be lived in before one that is half built or a ruin; and it is worth what is still sound of it.
+            var old = s.Vacant.OrderBy(h => h.Complete ? 0 : 1).ThenBy(h => Math.Abs(h.Design.Beds * 2 - f.Members.Count)).First(); long price = Math.Min(f.Coins / 2, (long)(Architect.Cost(old.Design) * 0.25 * s.Market.Level * SoundShare(old)));
+            s.Vacant.Remove(old); f.Coins -= price; s.Treasury += price; f.Home = old; old.Household = f.Id; f.LodgesWith = -1; f.Worn = old.Complete ? old.Worn : 0; old.Worn = 0; if (old.FellOn >= 0) { old.FellOn = -1; RuinsTaken++; } return true;
         }
         var needs = NeedsOf(f); var known = new List<Point>();
         foreach (int i in f.Members) foreach (int parent in new[] { Souls[i].Mother, Souls[i].Father }) if (parent >= 0 && Souls[parent] is { Alive: true } q && q.Family != f.Id && Families[q.Family].Place == s.Id && Families[q.Family].Home is { } their) known.Add(their.Pitch.Place.At);

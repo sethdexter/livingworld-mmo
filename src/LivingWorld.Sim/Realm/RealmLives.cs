@@ -78,7 +78,7 @@ public sealed partial class Realm
     /// <summary>What cannot be carried away stays for whoever comes next.</summary>
     void Leave(Family f, Settlement s)
     {
-        if (f.Home != null) { f.Home.Household = -1; s.Vacant.Add(f.Home); f.Home = null; }
+        if (f.Home != null) { if (f.Home.Complete) f.Home.Worn = f.Worn; f.Worn = 0; f.Home.Household = -1; s.Vacant.Add(f.Home); f.Home = null; }   // the state they left it in stays with the house
         foreach (var x in f.Fields.ToList()) GiveUp(x);
         foreach (var w in s.Works) if (w.Owner == f.Id) w.Owner = -1;
     }

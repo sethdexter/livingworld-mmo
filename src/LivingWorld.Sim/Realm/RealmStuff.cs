@@ -41,6 +41,7 @@ public sealed partial class Realm
     void Weathers()
     {
         foreach (var f in Families) if (!f.Gone && f.Home is { Complete: true } h) f.Worn = Math.Min(h.Timber * SpoilsAtMost, f.Worn + h.Timber * RotsAYear / World.DaysPerYear * (0.7 + 0.6 * Own(h.Id, Year, 81)));
+        EmptyHousesWeather();
         SteadsWeather();
         foreach (var w in Works)
         {
@@ -51,6 +52,25 @@ public sealed partial class Realm
             if (Places[w.Settlement].Living) Tell("building", $"{(w.Plan == "wall" ? "The wall" : "The " + w.Plan.Replace('_', ' '))} of {Places[w.Settlement].Name} has fallen into ruin.");
         }
     }
+    /// <summary>How many houses have fallen into ruin with nobody living in them, and how many ruins a household has taken to build up again.</summary>
+    public int HousesFallen, RuinsTaken;
+    /// <summary>
+    /// A house nobody lives in weathers like any other, and nobody sets a plank in it. Whoever moves in finds it as it is by then. When as
+    /// much of its timber is gone as ruins any building nobody mends, the roof comes down and what stood under it is spoiled: the walls
+    /// that still stand are a start for a household that builds there again, and no home for anybody until then.
+    /// </summary>
+    void EmptyHousesWeather()
+    {
+        foreach (var s in Places) foreach (var h in s.Vacant)
+        {
+            if (!h.Complete || h.Timber <= 0) continue; h.Worn += h.Timber * RotsAYear / World.DaysPerYear * (0.7 + 0.6 * Own(h.Id, Year, 81));
+            if (h.Worn < h.Timber * FallsIn) continue;
+            if (h.Unroof() == 0 || h.Complete) h.RaisedTo(1 - FallsIn); h.Worn = 0; h.FellOn = Day; HousesFallen++;
+            if (s.Living) Tell("building", $"A house at {s.Name} that stood empty for years has fallen into ruin.");
+        }
+    }
+    /// <summary>How much of an empty house is still good: what has not spoiled of one that stands, what is left standing of a ruin.</summary>
+    static double SoundShare(House h) => h.FellOn >= 0 ? 1 - FallsIn : h.Complete && h.Timber > 0 ? Math.Clamp(1 - h.Worn / h.Timber, 0, 1) : 1;
     /// <summary>How badly a family's roof lets the weather in, from 0 to 1.</summary>
     static double Leaks(Family f) => f.Home is { Complete: true, Timber: > 0 } h ? Leaking(f.Worn, h.Timber) : 0;
 

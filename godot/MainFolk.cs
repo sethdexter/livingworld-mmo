@@ -874,6 +874,22 @@ public partial class RealmMain
             Check(_realm.ChestOf(me, cells[0]) == null && me.ChestLostOn >= 0, me.ChestLostOn >= 0 ? $"on day {me.ChestLostOn}: {me.ChestLost} ({inIt} planks were in it)" : "the chest still stands");
             Open("mine"); await Snap("01z-chest-broken-up"); ClosePage();
         }
+        // A villager's house that stands empty weathers, and after years with nobody in it falls into ruin.
+        async Task PlayEmpty()
+        {
+            var me = _self!; House? ruin = null; Settlement? where = null; int years = 0;
+            for (int i = 0; i < 100 && ruin == null; i++)
+            {
+                me.Lodges = true; _frames.Skip(24 * 60); me.Lodges = false; years = i + 1;
+                foreach (var p in _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People)) if (p.Vacant.Where(h => h.FellOn >= 0).OrderByDescending(h => h.FellOn).FirstOrDefault() is { } h) { ruin = h; where = p; break; }
+            }
+            Check(ruin != null, ruin != null ? $"after {years * 60} days more a house at {where!.Name} has fallen into ruin (on day {ruin.FellOn}): {ruin.Standing().Count} pieces of it still stand, {ruin.Standing().Count(x => Lots.PartOf(x.Piece)?.Role is Role.Roof or Role.Ridge)} of them roof; {_realm.HousesFallen} have fallen in the land and {_realm.RuinsTaken} ruins were built up again" : "no house fell into ruin in sixteen years"); if (ruin == null) return;
+            var at = ruin.Pitch.Place.At; void Before(Point p) { _me.Teleport(Main.V(new Point(p.X, p.Y - 7))); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); } _rig.Zoom(1.7f); Before(at); do Hour(); while (_frame.Hour != 11); Before(at); await Frames(20); await Snap("02a-fallen-into-ruin");
+            { int n = _realm.Houses.IndexOf(ruin); var seen = n < _frame.Homes.Length ? _frame.Homes[n].Standing : null; Check(seen != null && seen.Length == ruin.Standing().Count, $"the screen is told the {seen?.Length} pieces that stand (house {n} at {at.X:0},{at.Y:0}, facing {ruin.Pitch.Place.Facing:0.00}; {_realm.Houses.Count(h => h != ruin && Map.Distance(h.Pitch.Place.At, at) < 12)} other houses within 12 m)"); }
+            var empty = _realm.Places.Where(p => p.Living).SelectMany(p => p.Vacant).Where(h => h.Complete && h.Timber > 0).OrderByDescending(h => h.Worn / h.Timber).FirstOrDefault();
+            Check(empty != null, empty != null ? $"another stands empty with {empty.Worn:0.#} of its {empty.Timber} planks spoiled ({empty.Worn / empty.Timber:P0}); whoever moves in has that to make good" : "no house stands empty just now"); if (empty == null) return;
+            var by = empty.Pitch.Place.At; Before(by); await Frames(20); await Snap("02b-standing-empty"); _rig.Zoom(1 / 1.7f);
+        }
         // A hood and other clothes: things one has to have, and what hiding one's face costs.
         async Task PlayGuise()
         {
@@ -952,11 +968,11 @@ public partial class RealmMain
             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
             if (OS.GetCmdlineUserArgs().Contains("--guise-only")) await PlayGuise();
             if (OS.GetCmdlineUserArgs().Contains("--camp-only")) await PlayCamp();
             if (OS.GetCmdlineUserArgs().Contains("--chest-only")) await PlayChest();
@@ -969,7 +985,8 @@ public partial class RealmMain
             if (OS.GetCmdlineUserArgs().Contains("--cheer-only")) await PlayCheer();
             if (OS.GetCmdlineUserArgs().Contains("--wear-only")) await PlayWear();
             if (OS.GetCmdlineUserArgs().Contains("--ruin-only")) await PlayRuin();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+            if (OS.GetCmdlineUserArgs().Contains("--empty-only")) await PlayEmpty();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
             {
             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
 

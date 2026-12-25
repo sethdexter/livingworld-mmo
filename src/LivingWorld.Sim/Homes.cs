@@ -35,6 +35,10 @@ public sealed class House
     /// <summary>How far through its stage it is, up to <see cref="StageWork"/>.</summary>
     public double Work;
     public int Household = -1;
+    /// <summary>Planks of its timber that have spoiled while nobody lived in it. Whoever moves in has them to make good.</summary>
+    public double Worn;
+    /// <summary>The day it fell into ruin for want of anybody to see to it, or -1. What still stands of it is a start for whoever builds there again.</summary>
+    public int FellOn = -1;
     /// <summary>The ground it stands on: where, which way its door looks, and how much room there is.</summary>
     public Pitch Pitch { get; internal set; }
     /// <summary>Planks brought to the plot and not used yet.</summary>
@@ -90,6 +94,14 @@ public sealed class House
         double goal = share * ShellEffort(all: true), done = 0;
         for (int i = 0; i < _shell && done < goal; i++) { _up![i] = true; done += Architect.Effort(_plan![i].Piece); }
         Settle(true);
+    }
+
+    /// <summary>The roof comes down, and with it what stood inside: walls, floors, stairs and chimney stand as they were. Returns how many pieces fell.</summary>
+    internal int Unroof()
+    {
+        int stood = Standing().Count; Begin(_design);
+        for (int i = 0; i < _shell; i++) _up![i] = Lots.PartOf(_plan![i].Piece)?.Role is not (Role.Roof or Role.Ridge);
+        Settle(true); return stood - Standing().Count;
     }
 
     double ShellEffort(bool all)
