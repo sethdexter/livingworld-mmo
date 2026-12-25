@@ -40,7 +40,9 @@ public sealed partial class Host : IDisposable
         /// <summary>Whether there was no way out on foot from where they are, when that was last looked at.</summary>
         public bool ShutIn; public double ShutInAt = -9;
         /// <summary>The last hour they have been sent.</summary>
-        public Frame Sent = new();
+        public Frame Sent = Nothing;
+        /// <summary>What everybody has been sent who has just come. One for all, so that the land is packed once for whoever comes in the same hour.</summary>
+        static readonly Frame Nothing = new();
         /// <summary>What they themselves go by in <see cref="LookAbout"/>, everybody they see, the numbers those go by, and who has just gone out of sight.</summary>
         public long Face; public readonly Dictionary<long, Beheld> Sees = new(); public readonly HashSet<ushort> Taken = new(); public readonly List<(ushort Id, int At)> Lost = new();
         /// <summary>Who they are in the land, and the secret by which they are known again.</summary>
@@ -55,7 +57,7 @@ public sealed partial class Host : IDisposable
     readonly Dictionary<NetPeer, Guest> _guests = new(); readonly Dictionary<NetPeer, Knock> _knocked = new(); readonly ECDsa _self; readonly Dictionary<string, Known> _known = new(); readonly object _gate = new(); readonly Random _dice = new();
     readonly RealmFrames _frames; Frame _now, _ready = null!; Task<Frame>? _next; bool _hasReady; double _part; int _ids;
     double _time, _savedAt; Task? _saving; readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew(); double _last;
-    (Frame Was, Frame Now, byte[] Bytes)? _packed;
+    readonly List<(Frame Was, Frame Now, byte[] Bytes)> _packed = new();
 
     public Realm Realm => _frames.Realm;
     /// <summary>For looking on from outside: what goes out, how long the busiest hour took to work out, how many are here.</summary>
@@ -250,8 +252,10 @@ public sealed partial class Host : IDisposable
     void SendHour(Guest g, Frame f)
     {
         // Everybody who was here an hour ago needs the same difference, so it is worked out once.
-        if (_packed is not { } p || p.Was != g.Sent || p.Now != f) _packed = p = (g.Sent, f, Protocol.Pack(g.Sent, f));
-        LargestJoin = Math.Max(LargestJoin, p.Bytes.Length); Send(g, p.Bytes); g.Sent = f;
+        // Newcomers need the whole of it, and that is kept beside the difference. What leads to an hour that is over is of no more use.
+        int at = _packed.FindIndex(x => x.Was == g.Sent && x.Now == f);
+        if (at < 0) { _packed.RemoveAll(x => x.Now != _now && x.Now != _ready && x.Now != f); at = _packed.Count; _packed.Add((g.Sent, f, Protocol.Pack(g.Sent, f))); }
+        byte[] all = _packed[at].Bytes; LargestJoin = Math.Max(LargestJoin, all.Length); Send(g, all); g.Sent = f;
     }
 
     // ---- keeping it ----
@@ -260,10 +264,12 @@ public sealed partial class Host : IDisposable
     {
         if (_o.File == null) return;
         if (wait) { _saving?.Wait(); if (_next != null) { _ready = _next.GetAwaiter().GetResult(); _next = null; _hasReady = true; } }
-        byte[] all; lock (_gate) all = Keeping.Write(new Kept { Land = _frames, Shown = _now, Ahead = _hasReady ? _ready : null, Part = _part, Seed = _o.Seed });
-        string file = _o.File, book = Book(), deeds = Deeds(); _saving = Task.Run(() => { Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!); Keeping.Save(all, file); File.WriteAllText(file + ".players.new", book); File.Move(file + ".players.new", file + ".players", true); File.WriteAllText(file + ".built.new", deeds); File.Move(file + ".built.new", file + ".built", true); });
+        // Writing down a large land takes a third of a second. The gate is held for it, as for working out an hour: people walk on, and what they ask for waits.
+        // This waits only until the gate is held, so that nothing happens between what the land says, who is known and what is built.
+        string file = _o.File, book = Book(), deeds = Deeds(); var kept = new Kept { Land = _frames, Shown = _now, Ahead = _hasReady ? _ready : null, Part = _part, Seed = _o.Seed }; var held = new ManualResetEventSlim();
+        _saving = Task.Run(() => { byte[] all; lock (_gate) { held.Set(); all = Keeping.Write(kept); } Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!); Keeping.Save(all, file); File.WriteAllText(file + ".players.new", book); File.Move(file + ".players.new", file + ".players", true); File.WriteAllText(file + ".built.new", deeds); File.Move(file + ".built.new", file + ".built", true); });
         _saving.ContinueWith(t => _log("The land could not be saved: " + t.Exception!.InnerException?.Message), TaskContinuationOptions.OnlyOnFaulted);
-        if (wait) { _saving.Wait(); _log("The land is saved."); }
+        held.Wait(); if (wait) { _saving.Wait(); _log("The land is saved."); }
     }
     public void Dispose() { _net.Stop(); foreach (var k in _knocked.Values) k.Line?.Dispose(); _self.Dispose(); }
 }
