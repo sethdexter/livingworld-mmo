@@ -89,7 +89,7 @@ public class SharedBuilding
         a.TakeDown(a.Who, x + 3, z + 1, 0, "fireplace_stone"); a.TakeDown(a.Who, x + 1, z + 1, 0, "bed"); Assert.True(Until(host, both, () => !Seen(b, Own.Bed) && !Seen(b, Own.Hearth))); Assert.Equal(1, ann.Has(Ware.Cloth)); Assert.Equal(8, ann.Has(Stuff.Block)); Assert.True(Pieces(b, 2));
     }
 
-    /// <summary>The keeper's side of a bed let to travellers: its price, the box, and somebody hired. Another player finds none of these buttons there.</summary>
+    /// <summary>The keeper's side of a bed let to travellers: its price, the box, and somebody hired. Another player finds none of these buttons there, but may pay for a night and sleep in it.</summary>
     [Fact]
     public void ABedIsLetFromItsPageByItsKeeperOnly()
     {
@@ -99,6 +99,12 @@ public class SharedBuilding
         long all = r.CountCoins(); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("your bed"))); a.Do("use"); Assert.True(Until(host, both, () => Can("bedlet:1") && a.Page!.Title == "Your bed")); a.Do("bedlet:1"); Assert.True(Until(host, both, () => Can("bedprice:1") && Can("bedbox:1"))); var inn = Assert.Single(r.Hostels); int asks = inn.Asks; a.Do("bedprice:1"); Assert.True(Until(host, both, () => inn.Asks > asks)); a.Do("bedbox:1"); Assert.True(Until(host, both, () => inn.Till == 100));
         Place(host, b, new(at.X + 0.6, at.Y)); b.Do("mine"); Assert.True(Until(host, both, () => b.Page != null)); Assert.Null(On(b, "bedbox:-1")); b.Do("bedbox:-1"); b.Do("bedlet:0"); Until(host, both, () => false, 0.5); Assert.Equal(100, inn.Till); Assert.Equal(1, r.BedsLet(inn));
         a.Do("bedhost:1"); Assert.True(Until(host, both, () => inn.Host >= 0 && Can("bedhost:0")), "nobody to hire"); a.Do("bedhost:0"); Assert.True(Until(host, both, () => inn.Host < 0)); Assert.True(Until(host, both, () => Can("bedbox:-1"))); a.Do("bedbox:-1"); Assert.True(Until(host, both, () => inn.Till == 0)); a.Do("bedlet:0"); Assert.True(Until(host, both, () => r.BedsLet(inn) == 0)); Assert.Equal(all, r.CountCoins());
+        // Let again, another player pays for the night, once, and has the coins back if the keeper changes their mind.
+        a.Do("bedlet:1"); Assert.True(Until(host, both, () => r.BedsLet(inn) == 1)); b.Do("close"); bool Of(string id) => On(b, id) is { Can: true }; Place(host, b, new(at.X + 0.6, at.Y)); Assert.True(Until(host, both, () => b.Page == null && b.Stands.Prompt.Contains("to let"))); b.Do("use"); string night = $"guestbed:{inn.Asks}"; Assert.True(Until(host, both, () => Of(night)), b.Page?.Lines[0].Text);
+        long his = bob.Coins; int price = inn.Asks; b.Do(night); b.Do(night); Assert.True(Until(host, both, () => bob.Coins == his - price)); Assert.True(Until(host, both, () => !Of(night))); Assert.Equal(his - price, bob.Coins); a.Do("bedlet:0"); Assert.True(Until(host, both, () => bob.Coins == his)); Assert.Equal(0, r.BedsLet(inn));
+        // A price that has changed since is not paid. Paid for, night finds them in it.
+        a.Do("bedlet:1"); Assert.True(Until(host, both, () => Of(night))); a.Do("bedprice:1"); Assert.True(Until(host, both, () => inn.Asks > price)); b.Do(night); Until(host, both, () => false, 0.6); Assert.Equal(his, bob.Coins); b.Do($"guestbed:{inn.Asks}"); Assert.True(Until(host, both, () => bob.Coins == his - inn.Asks)); var told = new List<string>(); b.Told += told.Add;
+        var pace = (HostOptions)typeof(Host).GetField("_o", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; pace.SecondsPerHour = 0.4; Assert.True(Until(host, both, () => told.Any(t => t.Contains("You slept in the bed you paid for")), 30), string.Join(" / ", told)); pace.SecondsPerHour = 600; Assert.True(inn.Guests >= 1); Assert.Equal(inn.Id, bob.SleptUnder);
     }
 
     [Fact]

@@ -6,6 +6,13 @@ sealed partial class Dealings
 {
     /// <summary>True if they stand at a bed of theirs, and no chest of theirs is nearer.</summary>
     bool ByBed() => _realm.BedOf(Me, At) is { } b && !(_realm.ChestOf(Me, At) is { } c && Map.Distance(c.At, At) < Map.Distance(b.At, At));
+    /// <summary>A bed somebody else lets by the night, if they can lay a hand on it: within reach, and with no wall in between.</summary>
+    BedToHave? ToLet() => _realm.LetBedAt(Me, At) is { } o && !Yards.Between(At, o.Bed.At, 0, true) ? o : null;
+    Sheet? LodgePage() => ToLet() is not { } o ? null : new("A bed to let", $"{Me.Coins:N0} coins on you.", new Line[]
+    {
+        new($"A night here, at {_realm.Places[o.Hostel.Place].Name}, is {Coin(o.Price)} coins, paid now and for tonight only.{(o.Why is { Length: > 0 } why ? "\n" + Faint(why) : "")}", new Knob("guestbed:" + o.Price, "Take it for tonight", o.Free)),
+        new(Faint($"It mends you like any bed, if night finds you within {Realm.HomeWithin:0} m of it or you have left the game."))
+    });
     /// <summary>The bed or hearth of theirs they stand at, by itself.</summary>
     Sheet? HomePage()
     {
@@ -51,13 +58,15 @@ sealed partial class Dealings
     {
         "bedmake" => Furnish(Own.Bed, at), "hearthmake" => Furnish(Own.Hearth, at),
         "bedbreak" => Unfurnish(Own.Bed, at, at) ?? "It is gone.", "hearthbreak" => Unfurnish(Own.Hearth, at, at) ?? "It is gone.",
-        "bedlet" => N(1) > 0 ? _realm.LetBed(Me, at, true) ? "It is let. Travellers who ask in the village will hear of it." : _realm.WhyNotLet(Me, at) ?? "It cannot be let." : _realm.LetBed(Me, at, false) ? "You keep it for yourself again." : "It is gone.",
+        "bedlet" => N(1) > 0 ? _realm.LetBed(Me, at, true) ? "It is let. Travellers who ask in the village will hear of it." : _realm.WhyNotLet(Me, at) ?? "It cannot be let." : _realm.LetBed(Me, at, false) ? "You keep it for yourself again." : _realm.BedOf(Me, at) != null ? Owing : "It is gone.",
+        "guestbed" => ToLet() is not { } o ? "It is gone." : _realm.TakeLetBed(Me, at, N(1)) ? "It is yours for tonight. Be near it when night comes." : o.Why is { Length: > 0 } why ? why : "The price has changed.",
         "bedprice" => _realm.HostelAt(Me, at) is { } h ? $"A night is {_realm.SetBedPrice(Me, at, h.Asks + N(1) * Math.Max(1, h.Asks / 10))} now." : "It is gone.",
         "bedbox" => _realm.HostelAt(Me, at) is not { } h ? "It is gone." : _realm.MoveTakings(Me, at, N(1) > 0 ? 100 : -h.Till) switch { > 0 and var n => $"{n:N0} coins into the box.", < 0 and var n => $"{-n:N0} coins out of the box.", _ => "There is nothing to move." },
         "bedhost" => N(1) > 0 ? _realm.HireHost(Me, at) ? $"{_realm.Souls[_realm.HostelAt(Me, at)!.Host].Name} will keep the house." : "Nobody there will do it." : _realm.SendHostHome(Me, at) ? "You send them home." : "They have gone already.",
         _ => null
     };
 
+    const string Owing = "Somebody has paid for this bed tonight, and you have not the coins to give them back.";
     /// <summary>Makes one of the things of a home on a square of their own, from the page or with the build menu, and says what came of it.</summary>
     public string Furnish(Own own, Point at) => own switch
     {
@@ -74,7 +83,7 @@ sealed partial class Dealings
         return own switch
         {
             Own.Chest => _realm.BreakUp(Me, spot) ? "You take the chest apart and keep the planks." : "The chest must be empty before it comes apart.",
-            Own.Bed => _realm.BreakUpBed(Me, spot) ? "You take it apart and keep the planks and the tick." : null,
+            Own.Bed => _realm.BreakUpBed(Me, spot) ? "You take it apart and keep the planks and the tick." : Owing,
             _ => _realm.BreakUpHearth(Me, spot) ? "You take it down and keep the blocks." : null
         };
     }
