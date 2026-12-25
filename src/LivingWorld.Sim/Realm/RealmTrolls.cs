@@ -252,6 +252,7 @@ public sealed partial class Realm
             }
             // What a played person has lying in the open here is the easiest of all.
             foreach (var h in _holdings) if (h.Place == s.Id && carried < carry) { float n = (float)Math.Min(h.Books.Stock[0] * 0.5, (carry - carried) / Callings.Feeds[0]); h.Books.Stock[0] -= n; carried += n * Callings.Feeds[0]; if (h.Beasts > 0 && carry - carried >= 30) { h.Books.Herd--; carried += 30; } }
+            if (_chests.Count > 0) Smashes(clan, s, fight.Day, ref carried, carry);
             clan.Food += carried; if (Season is 1 or 2) foreach (var y in Fields.Where(y => (y.Family >= 0 && Families[y.Family].Place == s.Id || y.Holder?.Place == s.Id) && y.Reaped < 1 && Own((int)y.At.X, fight.Day, 9) < 0.25)) { y.Tended = 0; y.Sown *= 0.4; burnt++; }
         }
         clan.Wary[s.Id] = Math.Min(1, clan.Wary.GetValueOrDefault(s.Id) + (won ? 0.15 : 0.7)); Alarm(s, won ? 0.6 : 0.4);

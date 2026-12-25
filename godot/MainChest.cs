@@ -1,0 +1,60 @@
+using Godot;
+using LivingWorld.Sim;
+using System.Collections.Generic;
+using System.Linq;
+namespace LivingWorld.View;
+
+// A chest on a floor of the player's own: what is in it is not on them. The rules are in RealmChest.
+public partial class RealmMain
+{
+    static string Amount(double x) => x < 10 ? $"{x:0.#}" : $"{x:N0}";
+    /// <summary>The chest the player stands at, or what one would take here, or where theirs stand.</summary>
+    void ChestRows(List<TownRow> rows, Settler me)
+    {
+        var at = MyPoint;
+        if (_realm.ChestOf(me, at) is not { } c)
+        {
+            string? why = _realm.WhyNoChest(me, at); bool floor = why == null || !why.StartsWith("A chest wants") && !why.StartsWith("A chest stands");
+            if (floor) rows.Add(new($"A chest on this floor would keep what you put in it off your back: {Realm.PlanksForAChest} planks, a tool and a quarter of the day.{(why != null ? $"\n[color=#998c75]{why}[/color]" : "")}", ("folk:chestmake", "Make a chest", why == null)));
+            foreach (var far in _realm.Chests.Where(x => x.Keeper == me)) rows.Add(new($"You have a chest {Map.Distance(far.At, at):N0} m from here{(_realm.PlaceAt(far.At, 400) is { } s ? $", at {s.Name}" : "")}.{(far.Word != "" ? $"\n[color=#c9a227]{far.Word}[/color]" : "")}"));
+            return;
+        }
+        var inside = System.Enum.GetValues<Ware>().Where(w => c.Has(w) > 0).ToList(); double within = _realm.Within(c);
+        string stands = within > 0.99 ? "It stands well inside what you have built." : within > 0.3 ? "Part of what you have built stands round it." : "It stands in the open, for anybody to come at.";
+        rows.Add(new($"Your chest: [color=#e3a857]{c.Coins:N0}[/color] coins{(inside.Count > 0 ? ", " + string.Join(", ", inside.Select(w => $"{c.Has(w)} {Realm.Named(w)}")) : "")}{(c.Stowed.Any() ? ", " + string.Join(", ", c.Stowed.Select(a => Combat.Of(a).Name)) : "")}. {c.Weight:0} of {Chest.Holds:0} kg. {(c.Locked ? "It is locked." : "It has no lock.")} {stands}\n[color=#998c75]What is in it does not fall with you. Food in it still goes off, and a hungry neighbour or a troll may come for it.[/color]{(c.Word != "" ? $"\n[color=#c9a227]{c.Word}[/color]" : "")}",
+            ("folk:chestcoins:1", "Put your coins in", me.Coins > 0), ("folk:chestcoins:-1", "Take the coins out", c.Coins > 0)));
+        var pack = System.Enum.GetValues<Ware>().Where(w => me.Has(w) > 0 && !Callings.Service(w) && w != Ware.Beast).ToList();
+        if (pack.Count > 0) rows.Add(new("Put in from your pack", pack.Select(w => ($"folk:chestin:{(int)w}", $"{me.Has(w)} {Realm.Named(w)}", c.Weight + Callings.Weighs[(int)w] <= Chest.Holds)).ToArray()));
+        if (inside.Count > 0) rows.Add(new("Take out", inside.Select(w => ($"folk:chestout:{(int)w}", $"{c.Has(w)} {Realm.Named(w)}", true)).ToArray()));
+        var arms = Combat.Weapons.Where(x => x.Arm != Arm.None && me.Owns(x.Arm)).Select(x => ($"folk:cheststow:{(int)x.Arm}", $"Lay by {x.Name}", true)).Concat(c.Stowed.Distinct().Select(a => ($"folk:chestarm:{(int)a}", $"Take {Combat.Of(a).Name}", !me.Owns(a)))).ToArray();
+        if (arms.Length > 0) rows.Add(new("Weapons", arms));
+        if (!c.Locked) rows.Add(_realm.LockOffer(me, at) is { } o ? new($"{_realm.Souls[o.Who].Name} the smith would put a lock on it for [color=#e3a857]{o.Price:N0}[/color], out of a tool's worth of iron. Without a tool of their own nobody gets through a lock.", ("folk:chestlock", "Have it fitted", me.Coins >= o.Price)) : new("[color=#998c75]No smith near here has the iron to spare for a lock.[/color]"));
+        if (c.Coins == 0 && inside.Count == 0 && !c.Stowed.Any()) rows.Add(new("It is empty.", ("folk:chestbreak", "Take it apart", true)));
+    }
+    /// <summary>What a button for that does. Null if it is none of these.</summary>
+    string? ChestDo(string what, System.Func<int, int> num, Point at)
+    {
+        var me = _self!;
+        switch (what)
+        {
+            case "chestmake": return _realm.MakeChest(me, at) != null ? "It is made, and stands where you stood." : _realm.WhyNoChest(me, at) ?? "";
+            case "chestbreak": return _realm.BreakUp(me, at) ? "You take it apart and keep the planks." : "It is not empty.";
+            case "chestcoins": long moved = _realm.MoveCoins(me, at, num(2) > 0 ? me.Coins : -(_realm.ChestOf(me, at)?.Coins ?? 0)); return moved > 0 ? $"{moved:N0} coins into the chest." : moved < 0 ? $"{-moved:N0} coins out of it." : "";
+            case "chestin": int n = _realm.PutIn(me, at, (Ware)num(2), 10_000); return n > 0 ? $"{n} {Realm.Named((Ware)num(2))} into the chest." : "It will not hold any more.";
+            case "chestout": int m = _realm.TakeOut(me, at, (Ware)num(2), 10_000); return m > 0 ? $"{m} {Realm.Named((Ware)num(2))}." : "You cannot carry any more.";
+            case "cheststow": return _realm.Stow(me, at, (Arm)num(2)) ? "You lay it in the chest." : "It will not hold any more.";
+            case "chestarm": return _realm.Unstow(me, at, (Arm)num(2)) ? "You take it up again." : "You have one on you.";
+            case "chestlock": return _realm.FitLock(me, at) ? "The smith fits a hasp and a lock." : "They cannot do it now.";
+        }
+        return null;
+    }
+
+    KitBatch? _chestsShown; double _chestsAt = -9;
+    /// <summary>Chests stand where they were made.</summary>
+    void DrawChests()
+    {
+        if (_time < _chestsAt + 1) return; _chestsAt = _time; List<Point>? all = null; Ask(() => all = _realm.Chests.Select(c => c.At).ToList(), wait: false); if (all == null) return;
+        int piece = _houses.Kit.Pieces.FindIndex(p => p.Name == "chest_ironbound"); if (piece < 0 || _chestsShown == null && all.Count == 0) return;
+        _chestsShown ??= new KitBatch(this, _houses.Kit.Pieces[piece].Mesh); _chestsShown.Clear(); foreach (var at in all) _chestsShown.Put(new Transform3D(Basis.Identity, Main.V(at)), 0.5f, 1, Kit.AllBuilt, 1); _chestsShown.Upload();
+    }
+}

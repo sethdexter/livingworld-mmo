@@ -66,7 +66,7 @@ public sealed partial class Realm
 {
     readonly List<Settler> _settlers = new(); readonly List<Undertaking> _tasks = new(); readonly List<Booth> _booths = new(); readonly List<Wrong> _wrongs = new();
     public IReadOnlyList<Settler> Settlers => _settlers; public IReadOnlyList<Undertaking> Tasks => _tasks; public IReadOnlyList<Booth> Booths => _booths; public IReadOnlyList<Wrong> Wrongs => _wrongs;
-    long PlayersCoins => _settlers.Sum(s => s.Coins) + _tasks.Sum(t => t.Held) + _booths.Sum(b => b.Books.Coins) + _holdings.Sum(h => h.Purse) + _benches.Sum(b => b.Till) + _musters.Sum(m => m.Purse) + _spills.Sum(s => s.Coins);
+    long PlayersCoins => _settlers.Sum(s => s.Coins) + _tasks.Sum(t => t.Held) + _booths.Sum(b => b.Books.Coins) + _holdings.Sum(h => h.Purse) + _benches.Sum(b => b.Till) + _musters.Sum(m => m.Purse) + _spills.Sum(s => s.Coins) + _chests.Sum(c => c.Coins);
 
     /// <summary>A settler comes into the land with whatever coin they bring.</summary>
     /// <summary>Coin that reaches somebody from beyond the hills. It is counted like what newcomers bring.</summary>
@@ -291,7 +291,7 @@ public sealed partial class Realm
     {
         if (_settlers.Count == 0) return;
         foreach (var who in _settlers) { Sup(who); Drinks(who); Stables(who); GoesOff(who); Sleep(who); }
-        HoldingsDay(); LentBack(); WaysDay(); GroundDay();
+        HoldingsDay(); LentBack(); WaysDay(); GroundDay(); ChestsDay();
         foreach (var b in _booths)
         {
             if (!b.Stands) continue; for (int w = 0; w <= (int)Ware.Cheese; w++) b.Books.Stock[w] *= (float)Callings.Lasts[w];

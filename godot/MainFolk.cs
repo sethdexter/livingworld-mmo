@@ -122,7 +122,7 @@ public partial class RealmMain
     {
         _unseen.Clear(); _others.Clear();
         _dead.RemoveWhere(id => { for (int i = 0; i < _frame.Count; i++) if (_frame.Walkers[i].Id == id) return false; return true; });
-        _unseen.UnionWith(_dead); DrawAlong(delta); DrawGear(); GoesWith();
+        _unseen.UnionWith(_dead); DrawAlong(delta); DrawGear(); DrawChests(); GoesWith();
         if (!_afoot) return;
         var wish = Rooted ? Vector3.Zero : Wish(); if (Rooted) _me.Goal = null; var before = _me.Feet;
         if (wish != Vector3.Zero || _me.Goal != null) { StopFelling(); StopSeeking(); StopTilling(); }
@@ -412,7 +412,7 @@ public partial class RealmMain
     {
         var me = _self!; title = "You"; var pack = Enum.GetValues<Ware>().Where(w => me.Has(w) > 0).Select(w => $"{me.Has(w)} {Realm.Named(w)}").ToList(); if (me.Has(Stuff.Block) > 0) pack.Add(Labour.Count(Stuff.Block, me.Has(Stuff.Block)));
         note = $"{me.Coins:N0} coins. In your pack: {(pack.Count == 0 ? "nothing" : string.Join(", ", pack))}.";
-        StoneRows(rows);
+        ChestRows(rows, me); StoneRows(rows);
         foreach (var t in _realm.Tasks.Where(t => t.Who == me && t.State == JobState.Open))
         {
             int n = _realm.Tasks.ToList().IndexOf(t);
@@ -495,7 +495,7 @@ public partial class RealmMain
                 case "rob": deed = _frames.Rob(me, N(2), at, Part, _frame); break;
                 case "steal": deed = _frames.Steal(me, N(2), 5, at, Part, _frame); break;
                 case "kill": deed = _frames.Kill(me, N(2), at, Part, _frame); if (deed is { Done: true }) { _dead.Add(N(2)); next = ""; } break;
-                default: say = LandDo(w[1], N, at) ?? ShopDo(w[1], N, at) ?? MusterDo(w[1], N, at) ?? GuildDo(w[1], N) ?? StoneDo(w[1], N, at) ?? ""; break;
+                default: say = LandDo(w[1], N, at) ?? ShopDo(w[1], N, at) ?? MusterDo(w[1], N, at) ?? GuildDo(w[1], N) ?? StoneDo(w[1], N, at) ?? ChestDo(w[1], N, at) ?? ""; break;
             }
         }, wait: true);
         if (arm is { } a) TakeUp(a);
@@ -595,6 +595,28 @@ public partial class RealmMain
             Check(up == posts.Count && down > 0 && _realm.SteadOf(_self)?.Cells.Count == up - down && hind is { Told: true, Owed: > 0 }, $"all {up} squares built on shuts them in: the same day they pull down {down}, hold {hind?.Owed:0} against the builder, and the builder's own list does not put them up again");
             _realm.MakeGood(_self, fam.Id); _realm.SetBuilt(_self, Array.Empty<Point>()); _realm.ClearedAway(_self);
         }
+        // A chest on a floor of one's own: made, filled, locked, kept through being killed, and come for by a hungry neighbour.
+        async Task PlayChest()
+        {
+            var place = _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); To(place.Centre); await Frames(5); while (_self!.DayLeft(_realm.Day) < 0.9 || _frame.Hour != 11) Hour();
+            Point[] Nine(Point p) => Enumerable.Range(0, 9).Select(k => new Point(Math.Floor(p.X / 2) * 2 + 1 + 2 * (k % 3 - 1), Math.Floor(p.Y / 2) * 2 + 1 + 2 * (k / 3 - 1))).ToArray();
+            Point[]? patch = null; for (int i = 0; i < 900 && patch == null; i++) { var p = new Point(place.Centre.X + (10 + i * 0.2) * Math.Cos(i * 2.4), place.Centre.Y + (10 + i * 0.2) * Math.Sin(i * 2.4)); var all = Nine(p); if (all.All(c => _realm.WhyNotBuild(_self, c) == null) && _realm.WouldBeInTheWay(_self, all) == null) { To(all[4]); await Frames(5); all = Nine(MyPoint); if (all.All(c => _realm.WhyNotBuild(_self, c) == null) && _realm.WouldBeInTheWay(_self, all) == null) patch = all; } }
+            Check(patch != null, "there is room for nine squares in the village"); if (patch == null) return; var mid = patch[4]; string? before = _realm.WhyNoChest(_self, MyPoint); _realm.SetBuilt(_self, patch);
+            _self.Take(Ware.Plank, Realm.PlanksForAChest); if (_self.Has(Ware.Tool) < 1) _self.Take(Ware.Tool, 1); _self.Take(Ware.Bread, 20); _realm.Bring(_self, 3000);
+            Open("mine"); await Snap("00p-a-floor-of-your-own"); FolkDo("folk:chestmake"); var chest = _realm.ChestOf(_self, MyPoint); Check(chest != null && _self.Has(Ware.Plank) == 0 && before != null, $"makes a chest of {Realm.PlanksForAChest} planks in the middle of nine squares {Map.Distance(mid, place.Centre):0} m from the well of {place.Name}. Before the floor was there: {before}"); if (chest == null) return;
+            long coins = _self.Coins; FolkDo("folk:chestcoins:1"); FolkDo($"folk:chestin:{(int)Ware.Bread}"); Check(chest.Coins == coins && _self.Coins == 0 && chest.Has(Ware.Bread) == 20 && _self.Has(Ware.Bread) == 0 && _realm.Within(chest) == 1, $"puts {chest.Coins} coins and {chest.Has(Ware.Bread)} bread in it: {chest.Weight:0} kg, {_realm.Within(chest):P0} walled round, {_realm.Hard(chest):P0} of tries by night would fail");
+            Open("mine"); await Snap("00q-in-the-chest"); FolkDo("folk:chestcoins:-1"); var offer = _realm.LockOffer(_self, MyPoint); double open = _realm.Hard(chest); FolkDo("folk:chestlock"); FolkDo("folk:chestcoins:1");
+            Check(offer == null || chest.Locked && _realm.Hard(chest) > open, offer == null ? "no smith here has iron to spare for a lock" : $"{_realm.Souls[offer.Value.Who].Name} the smith fits a lock for {offer.Value.Price}: {_realm.Hard(chest):P0} of tries would fail now"); Open("mine"); await Snap("00r-locked");
+            // Killed beside it: everything on them falls, nothing in it.
+            _self.Take(Ware.Meat, 3); _realm.Bring(_self, 40); long kept = chest.Coins; var spill = _realm.Fall(_self, MyPoint, Falls.Everything, true);
+            Check(spill != null && _self.Coins == 0 && _self.Has(Ware.Meat) == 0 && chest.Coins == kept && chest.Has(Ware.Bread) == 20, $"struck down they drop {spill?.Coins} coins and {spill?.Has(Ware.Meat)} meat; the chest still holds {chest.Coins} coins and {chest.Has(Ware.Bread)} bread"); Open("mine"); await Snap("00s-struck-down-chest-kept");
+            ClosePage(); FolkDo("folk:chestcoins:-1"); _frames.Skip(24 * 6); Hour(); Check(chest.Has(Ware.Bread) < 20, $"six days on {chest.Has(Ware.Bread)} of the 20 bread are still good");
+            // The walls taken away and the keeper gone: the chest stands in the open with bread in it until somebody wants it enough.
+            _realm.SetBuilt(_self, new[] { mid }); int near = place.Families.Select(i => _realm.Families[i]).Count(f => !f.Gone && f.Members.Count > 0 && Map.Distance(_realm.HomeOf(f), mid) < 80); _realm.Bring(_self, 2000);
+            Check(_realm.Within(chest) == 0 && near > 0, $"with the other squares gone it stands in the open; {near} households live within 80 m. {_realm.Hard(chest):P0} of tries would fail"); int tried = _realm.ChestsRifled + _realm.ChestsSmashed, days = 0;
+            for (; days < 3 * World.DaysPerYear && _realm.ChestsRifled + _realm.ChestsSmashed == tried; days += 2) { if (chest.Has(Ware.Bread) < 20) { _self.Take(Ware.Bread, 30); _realm.PutIn(_self, mid, Ware.Bread, 30); } _self.Take(Ware.Bread, 4 - Math.Min(4, _self.Has(Ware.Bread))); _frames.Skip(48); }
+            Hour(); To(mid); await Frames(5); Open("mine"); await Snap("00t-somebody-came-for-it"); ClosePage(); Check(_realm.ChestsRifled + _realm.ChestsSmashed > tried && chest.Word != "", $"after {days} days in the open: {chest.Word}");
+        }
         // A hood and other clothes: things one has to have, and what hiding one's face costs.
         async Task PlayGuise()
         {
@@ -673,14 +695,15 @@ public partial class RealmMain
             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
             if (OS.GetCmdlineUserArgs().Contains("--guise-only")) await PlayGuise();
             if (OS.GetCmdlineUserArgs().Contains("--camp-only")) await PlayCamp();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+            if (OS.GetCmdlineUserArgs().Contains("--chest-only")) await PlayChest();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
             {
             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
 
