@@ -1007,7 +1007,27 @@ public partial class RealmMain
             // Walked, with a look from outside, in the gateway and inside.
             _rig.Zoom(1.7f); _me.Teleport(Main.V(beyond)); _realm.Drink(_self!, beyond); await Frames(20); await Snap("01-outside-the-gate");
             for (int i = 0; i < steps.Count; i++) { _me.Teleport(Main.V(steps[i])); if (i % 4 == 0) await Frames(1); if (i == at) { _realm.Drink(_self!, steps[i]); await Frames(10); await Snap("02-in-the-gateway"); } }
-            _realm.Drink(_self!, middle); await Frames(10); await Snap("03-in-the-middle-of-the-village"); _rig.Zoom(1 / 1.7f);
+            _realm.Drink(_self!, middle); await Frames(10); await Snap("03-in-the-middle-of-the-village");
+            // Every gate in the land leads on in: nobody has built across the way from one, and none was put where houses already stood across it.
+            int fair = 0, looked = 0; string round = ""; Gate? crowded = null; Settlement? crowdedAt = null; int most = -1;
+            foreach (var s in _realm.Places.Where(s => s.Living && s.Wall != null)) foreach (var g in s.Wall!.Gates)
+            {
+                var from = new Point(g.At.X + 12 * Math.Cos(g.Facing), g.At.Y + 12 * Math.Sin(g.Facing)); if (!s.Streets.Open(from) || Middle(s) is not { } mid) continue; looked++;
+                double walk = TownPlan.Length(s.Streets.Way(from, mid)); if (walk > 2 * Map.Distance(from, mid) + 10) { round += $" {s.Name} {walk:0} m for {Map.Distance(from, mid):0} m;"; continue; }
+                fair++; var within = new Point(g.At.X - 16 * Math.Cos(g.Facing), g.At.Y - 16 * Math.Sin(g.Facing)); int houses = s.Streets.Built.Count(b => Map.Distance(b.Middle, within) < 24);
+                if (houses > most) { most = houses; crowded = g; crowdedAt = s; }
+            }
+            Check(looked >= 6 && fair * 100 >= looked * 95, $"{fair} of {looked} gates in the land have a way in that is not twice as far as it looks{(round == "" ? "" : ":" + round)}");
+            if (crowded is { } cg && crowdedAt is { } cs && Middle(cs) is { } cm)
+            {
+                var from = new Point(cg.At.X + 12 * Math.Cos(cg.Facing), cg.At.Y + 12 * Math.Sin(cg.Facing)); var within = new Point(cg.At.X - 16 * Math.Cos(cg.Facing), cg.At.Y - 16 * Math.Sin(cg.Facing));
+                var walk = cs.Streets.Way(from, cm); Point stand = from; double best = double.MaxValue;
+                for (int i = 1; i < walk.Count; i++) { double d = Map.Distance(walk[i - 1], walk[i]); for (double t = 0; t < d; t += 0.5) { var q = Map.Between(walk[i - 1], walk[i], t / d); if (Map.Distance(q, within) < best) { best = Map.Distance(q, within); stand = q; } } }
+                Check(cs.Streets.Open(stand), $"the gate with most built round it is {cs.Name}'s ({cs.People} people): {most} plots within 24 m of the way in, and the way is {TownPlan.Length(walk):0} m for {Map.Distance(from, cm):0} m");
+                _me.Teleport(Main.V(stand)); _realm.Drink(_self!, stand); await Frames(20); await Snap("04-the-way-in-between-the-houses");
+                _rig.Zoom(1 / 1.7f); await Frames(10); await Snap("05-the-same-from-close-by"); _rig.Zoom(1.7f);
+            }
+            _rig.Zoom(1 / 1.7f);
         }
         async Task PlayCrowded()
         {

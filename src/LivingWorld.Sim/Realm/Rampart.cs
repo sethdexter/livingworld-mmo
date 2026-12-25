@@ -39,7 +39,15 @@ public sealed class Rampart
         var ring = w.Line.Append(w.Line[0]).ToList(); var worn = new List<(double At, double Worn)>();
         for (double at = 6; at < all - 6; at += 2) { var p = TownPlan.Along(ring, at); if (land.Wet(p) || w.Line.Exists(q => Map.Distance(p, q) < 4)) continue; worn.Add((at, tread.At(p) + 0.5 * tread.At(TownPlan.Along(ring, at - 2)) + 0.5 * tread.At(TownPlan.Along(ring, at + 2)))); }
         var gates = new List<double>(); int most = 2 + (int)(all / 170);
-        foreach (var (at, how) in worn.OrderByDescending(x => x.Worn)) { if (gates.Count >= most || gates.Count > 1 && how < 0.12) break; if (gates.All(g => Math.Min(Math.Abs(g - at), all - Math.Abs(g - at)) > 38)) gates.Add(at); }
+        // A gate is put where people can walk on in to the well: not where houses stand across the way and the well is twice as far on foot as it looks. Only if that leaves fewer than two is a gate put anywhere.
+        bool LeadsIn(double at)
+        {
+            var p = TownPlan.Along(ring, at); double far = Map.Distance(p, c); if (far < 12) return true;
+            var way = s.Streets.WayToWell(Map.Between(p, c, 3 / far), 0); double walked = 0; for (int i = 1; i < way.Count; i++) walked += Map.Distance(way[i - 1], way[i]);
+            return way.Count > 1 && Map.Distance(way[^1], c) < 12 && walked <= 2 * far + 10;
+        }
+        for (int pass = 0; pass < 2 && gates.Count < 2; pass++)
+            foreach (var (at, how) in worn.OrderByDescending(x => x.Worn)) { if (gates.Count >= most || gates.Count > 1 && how < 0.12) break; if (gates.All(g => Math.Min(Math.Abs(g - at), all - Math.Abs(g - at)) > 38) && (pass == 1 || LeadsIn(at))) gates.Add(at); }
         if (gates.Count == 0) return null;
         double done = 0;
         for (int i = 0; i < w.Line.Count; i++)

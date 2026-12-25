@@ -297,6 +297,21 @@ public sealed class Streets
             int h = Here(_field.At(pitch.On(x, z)));
             if (h >= 0 && h < steps.Length && steps[h] > GoesRound / Fine) return false;
         }
+        // A gate is everybody's way in and out. Whatever is built in sight of one may not cut it off from the well, nor make the way between them much longer:
+        // the step inside the gate, the step outside it, and where people come up to it from.
+        List<int>? gates = null;
+        for (int i = 0; i < _wall.Count; i++)
+        {
+            Point a = _wall[i].B, b = _wall[(i + 1) % _wall.Count].A; double gap = Map.Distance(a, b); if (gap < 1 || gap > 12) continue;
+            var m = Map.Between(a, b, 0.5); int at = _field.At(m); if (at < 0 || Math.Abs(at % side - mx) > Half || Math.Abs(at / side - my) > Half) continue;
+            double ux = (b.X - a.X) / gap, uy = (b.Y - a.Y) / gap, outward = (m.X - Centre.X) * -uy + (m.Y - Centre.Y) * ux < 0 ? -1 : 1;
+            foreach (double off in new[] { -3.0, 3, 12 }) if (_field.At(new(m.X - uy * off * outward, m.Y + ux * off * outward)) is >= 0 and var c) (gates ??= new()).Add(c);
+        }
+        if (gates != null)
+        {
+            var well = _toWell!; var built = new List<Point>(); foreach (int c in CellsOf(pitch)) built.Add(_field.Middle(c));
+            if (!Supposing(built, false, far => { foreach (int c in gates) if (well[c] != int.MaxValue && (far[c] == int.MaxValue || (far[c] - well[c]) * Fine / 100.0 > GoesRound)) return false; return true; })) return false;
+        }
         return true;
     }
 
