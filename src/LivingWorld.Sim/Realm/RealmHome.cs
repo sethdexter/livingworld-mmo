@@ -34,7 +34,7 @@ public sealed partial class Realm
     public Berth? BedOf(Settler who, Point at) => _berths.Where(b => b.Keeper == who && Map.Distance(b.At, at) < Chest.Near).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault();
     public Hearth? HearthOf(Settler who, Point at) => _hearths.Where(h => h.Keeper == who && Map.Distance(h.At, at) < Chest.Near).OrderBy(h => Map.Distance(h.At, at)).FirstOrDefault();
     /// <summary>True if a bed, a hearth or a chest already stands on that square.</summary>
-    bool Furnished(Point on) => _chests.Exists(c => Map.Distance(c.At, on) < 1.5) || _berths.Exists(b => Map.Distance(b.At, on) < 1.5) || _hearths.Exists(h => Map.Distance(h.At, on) < 1.5);
+    bool Furnished(Point on) => _chests.Exists(c => Map.Distance(c.At, on) < 1.5) || _berths.Exists(b => Map.Distance(b.At, on) < 1.5) || _hearths.Exists(h => Map.Distance(h.At, on) < 1.5) || _bars.Exists(b => Map.Distance(b.At, on) < 1.5);
 
     /// <summary>Why they cannot make a bed where they stand, in words for them, or null if they can.</summary>
     public string? WhyNoBed(Settler who, Point at)

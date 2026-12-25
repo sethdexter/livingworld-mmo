@@ -22,9 +22,25 @@ public partial class RealmMain
         }
         if (bed != null) GuestRows(rows, me, bed);
         if (hearth != null) rows.Add(new($"Your hearth.{(hearth.LitOn >= _realm.Day - 1 ? " The ashes are still warm." : " It is cold.")} A fire in it keeps its heat in the room.", ("folk:hearthbreak", "Take it down", true)));
-        if (bed != null || hearth != null || _realm.ChestOf(me, at) != null) return;
+        var bar = _realm.BarOf(me, at); if (bar != null) BarRows(rows, me, bar, bed != null);
+        if (bed != null || hearth != null || bar != null || _realm.ChestOf(me, at) != null) return;
         string? noBed = _realm.WhyNoBed(me, at), noHearth = _realm.WhyNoHearth(me, at); if (noBed != null && noBed.StartsWith("A bed wants") || noBed == "Something stands here already.") return;
         rows.Add(new($"A bed on this floor: {Realm.PlanksForABed} planks, a length of cloth, a tool and a quarter of the day. A hearth: {Realm.BlocksForAHearth} dressed blocks and a plank.{(noBed != null ? $"\n[color=#998c75]{noBed}[/color]" : "")}{(noHearth != null ? $"\n[color=#998c75]{noHearth}[/color]" : "")}", ("folk:bedmake", "Make a bed", noBed == null), ("folk:hearthmake", "Lay a hearth", noHearth == null)));
+        string? noBar = _realm.WhyNoBar(me, at); if (noBar == null || !noBar.StartsWith("People go")) rows.Add(new($"A bar on this floor, to serve cheer over out of your ale: {Realm.PlanksForABar} planks, {Realm.PotsForABar} pots, a tool and {Realm.BarDays:0} days of work.{(noBar != null ? $"\n[color=#998c75]{noBar}[/color]" : "")}", ("folk:barmake", "Build a bar", noBar == null)));
+    }
+    /// <summary>The bar the player stands at: building it, serving cheer over it, its price, the ale laid by.</summary>
+    void BarRows(List<TownRow> rows, Settler me, Bar bar, bool boxShown)
+    {
+        var at = MyPoint;
+        if (!bar.Ready) { rows.Add(new($"Your bar, not finished: {bar.Done:0.#} of {Realm.BarDays:0} days of work are in it.", ("folk:barwork", "Work on it", me.DayLeft(_realm.Day) > 0.05), ("folk:barbreak", "Take it down", true))); return; }
+        var h = _realm.HostelAt(me, at); int ale = _realm.AleBy(bar); var place = _realm.PlaceAt(bar.At); int goes = place != null ? _realm.CheerGoesFor(place) : 0;
+        string laid = ale > 0 ? $"{ale} ale laid by, enough for {System.Math.Floor(ale / Realm.AleInCheer):0} evenings." : "[color=#d08770]No ale is laid by. It is drawn from a chest of yours within a few steps of the bar.[/color]";
+        if (!bar.Serves || h == null) { rows.Add(new($"Your bar stands ready. An evening's cheer goes for about [color=#e3a857]{goes}[/color] {(place != null ? $"at {place.Name}" : "here")}, and takes {Realm.AleInCheer:0.##} of an ale. {laid}", ("folk:barserve:1", "Serve cheer", place != null), ("folk:barbreak", "Take it down", true))); return; }
+        bool door = _realm.DoorKept(h); string who = h.Host >= 0 ? $"{_realm.Souls[h.Host].Name} serves for {h.Wage} a day out of the box." : door ? "You serve yourself while you are about." : "[color=#d08770]Nobody serves while you are away.[/color]";
+        rows.Add(new($"Cheer is served over your bar at [color=#e3a857]{h.CheerAsks}[/color] an evening; it goes for about {goes} at {place?.Name}. {laid} {who}\n{h.Served:0.#} evenings served so far{(h.ServedLast > 0.05 ? $", {h.ServedLast:0.#} yesterday" : "")}.{(boxShown ? "" : $" In the box: [color=#e3a857]{h.Till:N0}[/color] coins.")}{(h.Word != "" && h.WordOn >= _realm.Day - 3 ? $"\n[color=#c9a227]{h.Word}[/color]" : "")}",
+            ("folk:cheerprice:-1", "Ask less", h.CheerAsks > 1), ("folk:cheerprice:1", "Ask more", true), ("folk:barserve:0", "Stop serving", true)));
+        if (!boxShown) rows.Add(h.Host >= 0 ? new("[color=#998c75]With too little in the box for their day they go home.[/color]", ("folk:bedbox:-1", "Empty the box", h.Till > 0), ("folk:bedbox:1", "Put 100 in", me.Coins >= 100), ("folk:bedhost:0", "Send them home", true))
+            : new($"Somebody of {place?.Name} would serve for about [color=#e3a857]{_realm.HostAsks(h)}[/color] a day while you are away.", ("folk:bedbox:-1", "Empty the box", h.Till > 0), ("folk:bedbox:1", "Put 100 in", me.Coins >= 100), ("folk:bedhost:1", "Hire them", true)));
     }
     /// <summary>Letting the bed the player stands at to travellers: its price, who opens the door, the box.</summary>
     void GuestRows(List<TownRow> rows, Settler me, Berth bed)
@@ -51,6 +67,11 @@ public partial class RealmMain
         switch (what)
         {
             case "guestbed": return _realm.TakeLetBed(me, at, num(2)) ? "It is yours for tonight. Be near it when night comes." : _realm.LetBedAt(me, at) is { } o ? o.Why ?? "The price has changed." : "";
+            case "barmake": return _realm.MakeBar(me, at) is { } made ? $"The bar is laid out. {System.Math.Max(0, Realm.BarDays - made.Done):0.#} days of work are still to do." : _realm.WhyNoBar(me, at) ?? "";
+            case "barwork": { double left = _realm.WorkOnBar(me, at); return left > 0.01 ? $"You work on it for the rest of the day. {left:0.#} days are still to do." : "The bar is finished."; }
+            case "barbreak": return _realm.BreakUpBar(me, at) ? "You take it down and keep the pots and most of the planks." : "";
+            case "barserve": return num(2) > 0 ? _realm.ServeCheer(me, at, true) ? "Cheer is served here from tomorrow, as long as there is ale and somebody to serve it." : "It is not ready." : _realm.ServeCheer(me, at, false) ? "You stop serving." : "";
+            case "cheerprice": { var h = _realm.HostelAt(me, at); if (h == null) return ""; int step = System.Math.Max(1, h.CheerAsks / 10); return $"An evening's cheer is {_realm.SetCheerPrice(me, at, h.CheerAsks + num(2) * step)} now."; }
             case "bedlet": return num(2) > 0 ? _realm.LetBed(me, at, true) ? "It is let. Travellers who ask in the village will hear of it." : _realm.WhyNotLet(me, at) ?? "" : _realm.LetBed(me, at, false) ? "You keep it for yourself again." : "";
             case "bedprice": { var h = _realm.HostelAt(me, at); if (h == null) return ""; int step = System.Math.Max(1, h.Asks / 10); return $"A night is {_realm.SetBedPrice(me, at, h.Asks + num(2) * step)} now."; }
             case "bedbox": { var h = _realm.HostelAt(me, at); if (h == null) return ""; long moved = _realm.MoveTakings(me, at, num(2) > 0 ? 100 : -h.Till); return moved > 0 ? $"{moved:N0} coins into the box." : moved < 0 ? $"{-moved:N0} coins out of the box." : ""; }
@@ -68,7 +89,7 @@ public partial class RealmMain
     void DrawHome()
     {
         if (_time < _homeAt + 1) return; _homeAt = _time; List<(string, Point)>? all = null;
-        Ask(() => all = _realm.OwnBeds.Select(b => ("bed", b.At)).Concat(_realm.Hearths.Select(h => ("fireplace_stone", h.At))).ToList(), wait: false); if (all == null || all.Count == 0 && _homeShown.Count == 0) return;
+        Ask(() => all = _realm.OwnBeds.Select(b => ("bed", b.At)).Concat(_realm.Hearths.Select(h => ("fireplace_stone", h.At))).Concat(_realm.Bars.Select(b => ("bar_counter", b.At))).ToList(), wait: false); if (all == null || all.Count == 0 && _homeShown.Count == 0) return;
         foreach (var batch in _homeShown.Values) batch.Clear();
         foreach (var (name, at) in all)
         {

@@ -1,7 +1,7 @@
 namespace LivingWorld.Sim;
 
 /// <summary>The letting of one keeper's beds in one village: what a night costs, who opens the door, and the box the coin goes into.</summary>
-public sealed class Hostel
+public sealed partial class Hostel
 {
     public required int Id { get; init; } public required Settler Keeper { get; init; } public required int Place { get; init; }
     internal readonly Family Books = new() { Id = -1 };
@@ -44,7 +44,7 @@ public sealed partial class Realm
     public const double OpensWithin = 60;
 
     /// <summary>The letting their bed here belongs to, if they have let any in that village.</summary>
-    public Hostel? HostelAt(Settler who, Point at) => BedOf(who, at) is { } b && PlaceAt(b.At) is { } s ? _hostels.Find(h => h.Keeper == who && h.Place == s.Id) : null;
+    public Hostel? HostelAt(Settler who, Point at) => (BedOf(who, at)?.At ?? BarOf(who, at)?.At) is { } p && PlaceAt(p) is { } s ? _hostels.Find(h => h.Keeper == who && h.Place == s.Id) : null;
     IEnumerable<Berth> BedsOf(Hostel h) => _berths.Where(b => b.Keeper == h.Keeper && b.Let && PlaceAt(b.At)?.Id == h.Place);
     public int BedsLet(Hostel h) => BedsOf(h).Count();
     /// <summary>True if that person keeps somebody's stall or house for pay.</summary>
@@ -62,8 +62,7 @@ public sealed partial class Realm
     public bool LetBed(Settler who, Point at, bool let)
     {
         if (BedOf(who, at) is not { } b) return false; if (!let) { if (!GivesBack(b)) return false; b.Let = false; who.Touch(); return true; } if (WhyNotLet(who, at) != null || PlaceAt(b.At) is not { } s) return false;
-        var h = _hostels.Find(x => x.Keeper == who && x.Place == s.Id); if (h == null) _hostels.Add(h = new Hostel { Id = _hostelIds++, Keeper = who, Place = s.Id, Asks = GoesFor(s) });
-        b.Let = true; who.Touch(); return true;
+        HostelFor(who, s); b.Let = true; who.Touch(); return true;
     }
     /// <summary>What a night in a bed has lately gone for in that village: what travellers are used to paying, not what is asked.</summary>
     public int GoesFor(Settlement s) => Math.Max(1, (int)Math.Round(s.Market.Worth[(int)Ware.Lodging]));
@@ -90,7 +89,7 @@ public sealed partial class Realm
     public bool DoorKept(Hostel h)
     {
         if (h.Host >= 0 && Souls[h.Host] is { Alive: true, Sick: false } p && Families[p.Family].Place == h.Place) return true; var k = h.Keeper; if (k.Lodges) return false;
-        return k.SleptHomeOn >= Day - 1 && SleepsAt(k) is { } own && PlaceAt(own.At)?.Id == h.Place || k.Stood is { } at && k.StoodOn >= Day - 1 && BedsOf(h).Any(b => Map.Distance(b.At, at) < OpensWithin);
+        return k.SleptHomeOn >= Day - 1 && SleepsAt(k) is { } own && PlaceAt(own.At)?.Id == h.Place || k.Stood is { } at && k.StoodOn >= Day - 1 && (BedsOf(h).Any(b => Map.Distance(b.At, at) < OpensWithin) || BarsOf(h).Any(b => Map.Distance(b.At, at) < OpensWithin));
     }
     /// <summary>
     /// The let beds that can be slept in tonight, and the logs it takes. Out of winter all of them. In winter a bed needs a fire: one fire does for
@@ -176,7 +175,7 @@ public sealed partial class Realm
     {
         foreach (var h in _hostels)
         {
-            if (h.Place != m.Seat) continue; h.Offered = 0; h.Books.Stock[(int)Ware.Lodging] = 0; if (!Places[h.Place].Living || !DoorKept(h)) continue; int n = BedsFit(h); if (n == 0) continue;
+            if (h.Place != m.Seat) continue; CheerOffer(h); h.Offered = 0; h.Books.Stock[(int)Ware.Lodging] = 0; if (!Places[h.Place].Living || !DoorKept(h)) continue; int n = BedsFit(h); if (n == 0) continue;
             h.Offered = n; h.Books.Stock[(int)Ware.Lodging] = n; _offers[(int)Ware.Lodging].Add(new Offer { F = h.Books, From = h.Books.Stock, Qty = n, Had = n, Ask = Math.Max(1, h.Asks) });
         }
     }
@@ -186,7 +185,7 @@ public sealed partial class Realm
         for (int i = _hostels.Count - 1; i >= 0; i--)
         {
             var h = _hostels[i]; int came = Promised(h) + h.Walked; h.Walked = 0;      // a bed taken for part of a night is a guest all the same; one who walked in reads like any other h.Books.Stock[(int)Ware.Lodging] = 0; h.Offered = 0;
-            h.LastNight = came; h.Guests += came; h.TookToday = h.Books.Took; h.Books.Took = 0; int burnt = 0;
+            string? bar = CheerDay(h); h.LastNight = came; h.Guests += came; h.TookToday = h.Books.Took; h.Books.Took = 0; int burnt = 0;
             if (came > 0 && Season == 3)
             {
                 var (beds, fires) = Fit(h); var used = beds.Take(came).ToList(); var k = h.Keeper;
@@ -197,7 +196,11 @@ public sealed partial class Realm
                     foreach (var c in _chests) { if (take == 0) break; if (c.Keeper != h.Keeper || Map.Distance(c.At, by.At) >= LogsWithin) continue; int n = Math.Min(take, c.Has(Ware.Log)); c.Books.Stock[(int)Ware.Log] -= n; take -= n; }
                 }
             }
-            if (came > 0) { h.Word = $"{(came == 1 ? "A traveller" : $"{came} travellers")} slept under your roof and left {h.TookToday} coins in the box.{(burnt > 0 ? $" {(burnt == 1 ? "One log" : $"{burnt} logs")} went on the fire for them." : "")}"; h.WordOn = Day; h.Keeper.Touch(); }
+            if (came > 0 || bar != null)
+            {
+                string beds = came > 0 ? $"{(came == 1 ? "A traveller" : $"{came} travellers")} slept under your roof.{(burnt > 0 ? $" {(burnt == 1 ? "One log" : $"{burnt} logs")} went on the fire for them." : "")}" : "";
+                h.Word = $"{beds}{(beds != "" && bar != null ? " " : "")}{bar}{(h.TookToday > 0 ? $" {h.TookToday} coins came into the box." : "")}"; h.WordOn = Day; h.Keeper.Touch();
+            }
             if (h.Host >= 0)
             {
                 var p = Souls[h.Host]; var f = Families[p.Family];
@@ -205,7 +208,7 @@ public sealed partial class Realm
                 else if (h.Books.Coins < h.Wage) { h.Host = -1; h.Word = $"There were not {h.Wage} coins in the box for {p.Name}'s day. They have gone home."; h.WordOn = Day; h.Keeper.Touch(); }
                 else { h.Books.Coins -= h.Wage; f.Coins += h.Wage; f.Took += h.Wage; }
             }
-            if (h.Host < 0 && h.Books.Coins == 0 && !BedsOf(h).Any() && !_berths.Exists(b => b.Guest != null && b.Keeper == h.Keeper)) _hostels.RemoveAt(i);
+            if (h.Host < 0 && h.Books.Coins == 0 && !BedsOf(h).Any() && !BarsOf(h).Any() && !_berths.Exists(b => b.Guest != null && b.Keeper == h.Keeper)) _hostels.RemoveAt(i);
         }
     }
 }
