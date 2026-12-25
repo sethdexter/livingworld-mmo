@@ -53,11 +53,12 @@ public partial class OnlineMain
         _posed = posed; if (_visit.Stands.Doing == Busy.None || posed) _me.Held = ToolOf(arm);
     }
 
-    /// <summary>For trying it without hands: goes up to somebody of the land with an axe and strikes, then watches them run.</summary>
+    /// <summary>For trying it without hands: goes up to somebody of the land with an axe and strikes, a guard if told to, and stays to see what comes of it.</summary>
     async System.Threading.Tasks.Task Assault(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap)
     {
         await wait(1); if (_visit.Stands.Arm == Arm.None) _visit.Do("arm"); await wait(1); ulong until = Time.GetTicksMsec() + 100_000; int blows = 0; bool Struck() => _told.Any(t => t.Contains("You have struck")); ulong ran = 0;
-        IEnumerable<Seen> Folks() => _visit.About.Values.Where(q => q.Figure is not (LivingWorld.Net.Figure.Girl or LivingWorld.Net.Figure.Boy or LivingWorld.Net.Figure.Guard) && q.Does != Does.Fall && !q.Troll).OrderBy(q => Map.Distance(new(q.X, q.Y), MyPoint));
+        bool guards = OS.GetCmdlineUserArgs().Contains("--guards");
+        IEnumerable<Seen> Folks() => _visit.About.Values.Where(q => (guards ? q.Figure == LivingWorld.Net.Figure.Guard : q.Figure is not (LivingWorld.Net.Figure.Girl or LivingWorld.Net.Figure.Boy or LivingWorld.Net.Figure.Guard)) && q.Does != Does.Fall && !q.Troll).OrderBy(q => Map.Distance(new(q.X, q.Y), MyPoint));
         while (Time.GetTicksMsec() < until && !Struck())
         {
             if (Folks().Cast<Seen?>().FirstOrDefault() is not { } to) { await wait(0.3); continue; } var at = new Point(to.X, to.Y); double far = Map.Distance(at, MyPoint);

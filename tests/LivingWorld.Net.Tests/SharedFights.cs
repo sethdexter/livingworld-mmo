@@ -65,6 +65,24 @@ public class SharedFights
         Assert.False(one.Alive); Assert.Equal(CrimeKind.Killing, Assert.Single(r.Wrongs).Kind); Assert.True(Until(host, both, () => told.Any(t => t.Contains($"{one.Name} is dead")), 3)); Assert.Equal(all, r.CountCoins()); Assert.True(now.Walkers[i].FallsAt <= 1);
     }
 
+    /// <summary>A guard who is struck needs no name to go by: they reel, come on, and take whoever did it. One who is after somebody can be struck too, and killed.</summary>
+    [Fact]
+    public void AGuardWhoIsStruckComesForWhoeverDidIt()
+    {
+        var (host, a, b, both, ann, _) = Pair(); using var _1 = host; using var x = a; using var y = b; var r = host.Realm; var now = Of<Frame>(host, "_now"); long all = r.CountCoins(); var felt = new List<Blow>(); a.Felt += felt.Add; var told = new List<string>(); a.Told += told.Add; var field = a.At; Place(host, b, new(field.X + 200, field.Y));
+        int[] some = Enumerable.Range(0, now.Count).Where(i => now.Walkers[i].Look == Look.Commoner && r.Souls[now.Walkers[i].Id] is { Alive: true, Clan: < 0, Family: >= 0, Sick: false } p && p.Years(r.Day) is > 20 and < 50).Take(2).ToArray();
+        void Guards(int i, Point at) { int id = now.Walkers[i].Id; r.Souls[id].Health = 1; typeof(Soul).GetField("Calling")?.SetValue(r.Souls[id], Job.Guard); typeof(Soul).GetProperty("Calling")?.SetValue(r.Souls[id], Job.Guard); now.Walkers[i] = new Walker { Id = id, Look = Look.Guard, Job = Job.Guard, From = at, To = at, FallsAt = 2 }; }
+        var chasers = Of2<System.Collections.IDictionary>(Of2<object>(Guest(host, a), "Brawl"), "Chasers"); Guards(some[0], new(field.X + 2.1, field.Y)); var one = r.Souls[now.Walkers[some[0]].Id]; Until(host, both, () => false, 1.2); Assert.Empty(chasers);
+        long had = ann.Coins; a.Strike(0); Assert.True(Until(host, both, () => one.Health < 1, 3), "missed");
+        Assert.True(chasers.Contains(one.Id), "does not come"); Assert.True(Until(host, both, () => Soul(host, a, one.Id)?.Does == Does.Reel, 1), "does not reel"); Assert.True(Until(host, both, () => told.Any(t => t.Contains("have you")), 5), string.Join(" / ", told)); Assert.True(ann.Coins < had, string.Join(" / ", told)); Assert.Empty(r.Wrongs); Assert.Empty(chasers);
+        // The next is killed while he is after them.
+        Until(host, both, () => Of2<double>(Of2<object>(Guest(host, a), "Brawl"), "HeldUntil") <= 0, 40); Place(host, a, field); Until(host, both, () => false, 0.6); ann.Rest(100);
+        // A fine is no leave to go on: the next blow is another wrong.
+        Guards(some[0], new(field.X + 2.1, field.Y)); a.Strike(0); Assert.True(Until(host, both, () => one.Health < 1, 3)); Assert.Equal((CrimeKind.Blows, one.Id), (r.Wrongs.Single().Kind, r.Wrongs.Single().Victim)); Until(host, both, () => chasers.Count == 0, 5); Until(host, both, () => Of2<double>(Of2<object>(Guest(host, a), "Brawl"), "HeldUntil") <= 0, 60); Place(host, a, field); Until(host, both, () => false, 0.6); Guards(some[0], new(field.X + 90, field.Y)); Guards(some[1], new(field.X + 2.1, field.Y)); var two = r.Souls[now.Walkers[some[1]].Id]; a.Strike(0); Assert.True(Until(host, both, () => chasers.Contains(two.Id), 3));
+        for (int n = 0; n < 14 && two.Alive; n++) { double was = two.Health; if (chasers.Contains(two.Id)) { var c = chasers[two.Id]!; c.GetType().GetField("At")!.SetValue(c, new Point(a.At.X + 2.1, a.At.Y)); c.GetType().GetField("ReelsUntil")!.SetValue(c, 1e9); } a.Strike(0); Until(host, both, () => two.Health < was || !two.Alive, 2); Until(host, both, () => false, 0.4); }
+        Assert.False(two.Alive); Assert.False(chasers.Contains(two.Id)); Assert.Contains(r.Wrongs, w => w.Kind == CrimeKind.Killing && w.Victim == two.Id); Assert.True(Until(host, both, () => Soul(host, a, two.Id)?.Does == Does.Fall, 2)); Assert.Equal(all, r.CountCoins());
+    }
+
     /// <summary>Among neighbours people do not take it: some of them turn on whoever does this, beat them down and hold them to answer for it. Nobody is robbed by it, and whoever gets away is let go.</summary>
     [Fact]
     public void ACrowdTurnsOnWhoeverStrikesOneOfThem()

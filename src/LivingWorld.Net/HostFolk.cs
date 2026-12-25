@@ -41,7 +41,7 @@ public sealed partial class Host
                 var (does, k) = r.Doing switch { AllyDoing.Swinging => (Does.Strike, r.Clock / Combat.Of(r.Arm).Seconds), AllyDoing.Reeling => (Does.Reel, r.Clock), AllyDoing.Resting => (Does.Stand, 0), _ => (Does.Run, 0) };
                 loose.Add(id); Put(id, Folk.With(r.Arm, SeedOf(id)), SeedOf(id), r.Goes.At, r.Goes.Facing, does, k);
             }
-            foreach (var (id, c) in b.Chasers) { loose.Add(id); Put(id, Figure.Guard, SeedOf(id), c.At, c.Facing, Does.Run, 0); }
+            foreach (var (id, c) in b.Chasers) { loose.Add(id); bool reels = _time < c.ReelsUntil; Put(id, Figure.Guard, SeedOf(id), c.At, c.Facing, reels ? Does.Reel : Does.Run, reels ? Combat.Winded - (c.ReelsUntil - _time) : 0); }
         }
         for (int i = 0; i < _now.Count; i++)
         {
