@@ -1,0 +1,96 @@
+using LivingWorld.Sim;
+using Xunit;
+
+namespace LivingWorld.Tests;
+
+/// <summary>A bed and a hearth on a floor of one's own: what they take, and what a night at home is like by season, walls and fire.</summary>
+public class Home
+{
+    static Realm Grown(int seed, int days) { var r = new Realm(new RealmOptions { Seed = seed }); r.RunDays(days); return r; }
+    static readonly (Point A, Point B)[] None = Array.Empty<(Point, Point)>();
+    static IEnumerable<Point> Round(Point p) => new[] { new Point(p.X + 2, p.Y), new Point(p.X - 2, p.Y), new Point(p.X, p.Y + 2), new Point(p.X, p.Y - 2) };
+    /// <summary>Nine free squares in a block, as near the well as there is room and in nobody's way.</summary>
+    static Point[] Nine(Realm r, Settler who, Settlement place)
+    {
+        for (int i = 0; i < 900; i++)
+        {
+            var p = new Point(place.Centre.X + (10 + i * 0.2) * Math.Cos(i * 2.4), place.Centre.Y + (10 + i * 0.2) * Math.Sin(i * 2.4));
+            var all = Enumerable.Range(0, 9).Select(k => new Point(Math.Round(p.X / 2) * 2 + 1 + 2 * (k % 3), Math.Round(p.Y / 2) * 2 + 1 + 2 * (k / 3))).ToArray();
+            if (all.All(c => r.WhyNotBuild(who, c) == null) && r.WouldBeInTheWay(who, all) == null) return all;
+        }
+        throw new Xunit.Sdk.XunitException("no room for nine squares");
+    }
+    /// <summary>A wall along every outer side of these squares but one: the doorway, on the south side of the second square.</summary>
+    static (Point A, Point B)[] Hut(Point[] squares) => squares.SelectMany(p => Round(p).Where(q => !squares.Contains(q)).Select(q => (p, q))).Where(e => !(e.p == squares[1] && e.q.Y < e.p.Y)).ToArray();
+    /// <summary>A land on a day of that season, somebody in its biggest village with nine squares of their own, a tool, and what a bed takes.</summary>
+    static (Realm R, Settler Who, Point[] Patch) AtHome(int seed, int season)
+    {
+        var r = Grown(seed, 2 * World.DaysPerYear + season * 30 + 2); Assert.Equal(season, r.Season); var who = r.Settle(5000); var place = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var patch = Nine(r, who, place);
+        r.SetBuilt(who, patch, None); who.Take(Ware.Plank, Realm.PlanksForABed); who.Take(Ware.Cloth, Realm.ClothForABed); if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); who.Take(Ware.Bread, 30); return (r, who, patch);
+    }
+    static void Night(Realm r, Settler who, Point at) { r.Drink(who, at); r.StepDay(); }
+
+    [Fact]
+    public void ABedWantsAFloorPlanksClothAndATool()
+    {
+        var r = Grown(1, 2 * World.DaysPerYear); var who = r.Settle(5000); var place = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var patch = Nine(r, who, place); var at = patch[4];
+        who.Take(Ware.Plank, Realm.PlanksForABed); who.Take(Ware.Cloth, 1); if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1);
+        Assert.Contains("floor of your own", r.WhyNoBed(who, at)); Assert.Null(r.MakeBed(who, at)); r.SetBuilt(who, patch, None);
+        who.Spend(Ware.Cloth, 1); Assert.Contains("cloth", r.WhyNoBed(who, at)); Assert.Null(r.MakeBed(who, at)); who.Take(Ware.Cloth, 1); Assert.Null(r.WhyNoBed(who, at)); double day = who.DayLeft(r.Day);
+        var bed = r.MakeBed(who, at); Assert.NotNull(bed); Assert.Equal(0, who.Has(Ware.Plank)); Assert.Equal(0, who.Has(Ware.Cloth)); Assert.True(who.DayLeft(r.Day) < day); Assert.Same(bed, r.BedOf(who, at)); Assert.Single(r.OwnBeds);
+        // One thing to a square: no second bed, no chest, no hearth where it stands. Nobody else's hands on it.
+        who.Take(Ware.Plank, 9); who.Take(Ware.Cloth, 1); who.Take(Stuff.Block, Realm.BlocksForAHearth); Assert.Contains("already", r.WhyNoBed(who, at)); Assert.Contains("already", r.WhyNoChest(who, at)); Assert.Contains("already", r.WhyNoHearth(who, at));
+        var other = r.Settle(0); Assert.False(r.BreakUpBed(other, at)); Assert.Null(r.BedOf(other, at));
+        // A hearth beside it takes dressed blocks and a plank.
+        int planks = who.Has(Ware.Plank); var hearth = r.MakeHearth(who, patch[5]); Assert.NotNull(hearth); Assert.Equal(0, who.Has(Stuff.Block)); Assert.Equal(planks - Realm.PlanksForAHearth, who.Has(Ware.Plank)); Assert.Same(hearth, r.HearthBy(bed!));
+        // Both come apart again: the tick whole, a plank short; the blocks back.
+        planks = who.Has(Ware.Plank); Assert.True(r.BreakUpBed(who, at)); Assert.Equal(planks + Realm.PlanksForABed - 1, who.Has(Ware.Plank)); Assert.Equal(2, who.Has(Ware.Cloth)); Assert.Empty(r.OwnBeds);
+        Assert.True(r.BreakUpHearth(who, patch[5])); Assert.Equal(Realm.BlocksForAHearth, who.Has(Stuff.Block)); Assert.Empty(r.Hearths);
+    }
+
+    [Fact]
+    public void ANightAtHomeMendsAndNobodyIsPaidForIt()
+    {
+        var (r, who, patch) = AtHome(1, 1); var bed = r.MakeBed(who, patch[4]); Assert.NotNull(bed); long all = r.CountCoins();
+        // Near the bed when night comes: they sleep in it, and a wound mends as in any bed.
+        who.Restore(50); Night(r, who, patch[3]); Assert.Equal(LivingWorld.Sim.Night.Home, who.Slept); Assert.Equal(50 + 25, who.Health); Assert.Equal(r.Day - 1, who.SleptHomeOn); Assert.Contains("own bed", who.NightWord); Assert.Equal(-1, who.Bed); Assert.Equal(all, r.CountCoins());
+        // Far from it: under the sky, and nothing mends.
+        int health = who.Health; Night(r, who, new Point(patch[4].X + 2 * Realm.HomeWithin, patch[4].Y)); Assert.Equal(LivingWorld.Sim.Night.Sky, who.Slept); Assert.Equal(health, who.Health);
+        // Hungry, no bed mends.
+        who.Spend(Ware.Bread, who.Has(Ware.Bread)); foreach (Ware w in Enum.GetValues<Ware>()) if (Callings.Feeds[(int)w] > 0) who.Spend(w, who.Has(w)); health = who.Health; Night(r, who, patch[4]); Assert.Equal(LivingWorld.Sim.Night.Home, who.Slept); Assert.True(who.Health <= health);
+    }
+
+    [Fact]
+    public void InWinterItIsAsWarmAsTheWallsAndTheFireMakeIt()
+    {
+        var (r, who, patch) = AtHome(1, 3); var bed = r.MakeBed(who, patch[4])!; who.Spend(Ware.Log, who.Has(Ware.Log));
+        // A bed on a bare floor is out of doors: all the logs a fire in the open takes, and all the cold without them.
+        Assert.Equal(0, r.Walled(who, bed.At)); Assert.Equal(Realm.FireLogs, r.LogsANight(bed)); who.Restore(90); Night(r, who, patch[4]); Assert.Equal(LivingWorld.Sim.Night.Cold, who.Slept); Assert.Equal(90 - 8, who.Health); Assert.Contains("cold", who.NightWord);
+        // Walls round the nine squares with a doorway: fewer logs, and less of the cold gets in where there are none.
+        r.SetBuilt(who, patch, Hut(patch)); double walled = r.Walled(who, bed.At); Assert.InRange(walled, 0.6, 0.99); int need = r.LogsANight(bed); Assert.InRange(need, 1, Realm.FireLogs - 1);
+        who.Restore(90); Night(r, who, patch[4]); Assert.Equal(LivingWorld.Sim.Night.Cold, who.Slept); Assert.InRange(90 - who.Health, 1, 8 - 1);
+        // With logs in the pack the fire burns just what the room takes, and the bed mends.
+        who.Take(Ware.Log, 10); who.Restore(60); Night(r, who, patch[4]); Assert.Equal(LivingWorld.Sim.Night.Home, who.Slept); Assert.Equal(10 - need, who.Has(Ware.Log)); Assert.Equal(60 + 25, who.Health); Assert.Contains("frost", who.NightWord);
+        // A hearth in the room spares more of them. One behind a wall would not: here the room is all nine squares.
+        who.Take(Stuff.Block, Realm.BlocksForAHearth); who.Take(Ware.Plank, Realm.PlanksForAHearth); r.Drink(who, patch[8]); var hearth = r.MakeHearth(who, patch[8]); Assert.NotNull(hearth); Assert.Same(hearth, r.HearthBy(bed)); int by = r.LogsANight(bed); Assert.True(by < need);
+        int logs = who.Has(Ware.Log); Night(r, who, patch[4]); Assert.Equal(logs - by, who.Has(Ware.Log)); Assert.Equal(r.Day - 1, hearth!.LitOn);
+        // No logs in the pack, but some in a chest a few steps from the bed: they are fetched from there.
+        who.Take(Ware.Plank, Realm.PlanksForAChest); r.Drink(who, patch[0]); var chest = r.MakeChest(who, patch[0]); Assert.NotNull(chest); int put = r.PutIn(who, patch[0], Ware.Log, 3); Assert.Equal(3, put); who.Spend(Ware.Log, who.Has(Ware.Log)); Assert.Equal(3, r.LogsInReach(bed));
+        Night(r, who, patch[4]); Assert.Equal(LivingWorld.Sim.Night.Home, who.Slept); Assert.Equal(3 - by, chest!.Has(Ware.Log));
+        // Saved and read again, bed, hearth and last night are as they were.
+        var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })); var br = back.Land.Realm; var bedBack = Assert.Single(br.OwnBeds); Assert.Same(back.You, bedBack.Keeper); Assert.Equal(bed.At, bedBack.At);
+        Assert.Equal(hearth.LitOn, Assert.Single(br.Hearths).LitOn); Assert.Equal(by, br.LogsANight(bedBack)); Assert.Equal(who.SleptHomeOn, back.You!.SleptHomeOn); Assert.Equal(who.NightWord, back.You.NightWord);
+        // A winter night away from home is a fire in the open, as before.
+        who.Take(Ware.Log, Realm.FireLogs); Night(r, who, new Point(patch[4].X + 2 * Realm.HomeWithin, patch[4].Y)); Assert.Equal(LivingWorld.Sim.Night.Fire, who.Slept); Assert.Equal(0, who.Has(Ware.Log));
+    }
+
+    [Fact]
+    public void WhoSleepsAtHomeMindsTheirChest()
+    {
+        var (r, who, patch) = AtHome(1, 1); var bed = r.MakeBed(who, patch[4]); Assert.NotNull(bed); who.Take(Ware.Plank, Realm.PlanksForAChest); r.StepDay(); r.Drink(who, patch[0]); var chest = r.MakeChest(who, patch[0]); Assert.NotNull(chest);
+        // Seen by it today. Then two nights at home with nobody telling the land where they are by day: still about.
+        Assert.True(r.KeeperAbout(chest!)); r.StepDay(); r.StepDay(); Assert.Equal(LivingWorld.Sim.Night.Home, who.Slept); Assert.True(r.KeeperAbout(chest!));
+        // Two nights away: nobody minds it.
+        var away = new Point(patch[4].X + 500, patch[4].Y); Night(r, who, away); Night(r, who, away); Assert.NotEqual(LivingWorld.Sim.Night.Home, who.Slept); Assert.False(r.KeeperAbout(chest!));
+    }
+}

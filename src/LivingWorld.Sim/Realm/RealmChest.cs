@@ -42,6 +42,7 @@ public sealed partial class Realm
         if (!_settlers.Contains(who)) return "";
         if (OwnSquare(who, at) is not { } on) return "A chest wants a floor of your own under it. Build something here first (B).";
         if (_chests.Exists(c => Map.Distance(c.At, on) < 1.5)) return "A chest stands here already.";
+        if (Furnished(on)) return "Something stands here already.";
         if (who.Has(Ware.Tool) < 1) return "You need a tool to make one.";
         if (who.Has(Ware.Plank) < PlanksForAChest) return $"A chest takes {PlanksForAChest} planks.";
         if (who.DayLeft(Day) < ChestTakes - 0.01) return "There is not enough of the day left to make one.";
@@ -107,35 +108,15 @@ public sealed partial class Realm
 
     // ---- what stands between it and whoever wants what is in it ----
 
-    /// <summary>
-    /// How far inside what its keeper has built the chest stands, 0 to 1. Where the walls are known: the room it stands in is all the squares
-    /// of theirs one can walk to from it without stepping through a wall or out to the rim, and what counts is how much of the way round that
-    /// room is wall. A doorway is open, and so is the edge of a floor with nothing on it. Where they are not known: the part of the eight squares round it built on.
-    /// </summary>
-    public double Within(Chest c)
-    {
-        if (SteadOf(c.Keeper) is not { } st) return 0; int n = 0;
-        if (st.Said)
-        {
-            var mine = st.Squares(); var at = Stead.Square(c.At); if (!mine.Contains(at)) return 0; var walls = new HashSet<(Point, Point)>(); foreach (var (a, b) in st.Walls()) { walls.Add((a, b)); walls.Add((b, a)); }
-            static Point[] Round(Point p) => new[] { new Point(p.X + 2, p.Y), new Point(p.X - 2, p.Y), new Point(p.X, p.Y + 2), new Point(p.X, p.Y - 2) };
-            // A square of theirs with open ground beside it and no wall between is as good as outside: the rim of a floor, or where the wall itself stands.
-            bool Outside(Point p) => !mine.Contains(p) || Round(p).Any(q => !mine.Contains(q) && !walls.Contains((p, q)));
-            var room = new HashSet<Point> { at }; var next = new Queue<Point>(); next.Enqueue(at); int shut = 0, open = 0;
-            while (next.Count > 0 && room.Count < 400)
-            {
-                var p = next.Dequeue();
-                foreach (var q in Round(p)) { if (walls.Contains((p, q))) { shut++; continue; } if (Outside(q)) { open++; continue; } if (room.Add(q)) next.Enqueue(q); }
-            }
-            return shut + open == 0 ? 0 : shut / (double)(shut + open);
-        }
-        for (int dx = -2; dx <= 2; dx += 2) for (int dy = -2; dy <= 2; dy += 2) { if (dx == 0 && dy == 0) continue; double x = c.At.X + dx, y = c.At.Y + dy; foreach (var p in st.Cells) if (Math.Abs(p.X - x) <= 1 && Math.Abs(p.Y - y) <= 1) { n++; break; } }
-        return n / 8.0;
-    }
+    /// <summary>How far inside what its keeper has built the chest stands, 0 to 1: how its spot is walled in (<see cref="Walled"/>).</summary>
+    public double Within(Chest c) => Walled(c.Keeper, c.At);
     /// <summary>How likely somebody who comes for it by night gets nothing for their trouble: walls round it, and a lock.</summary>
     public double Hard(Chest c) => Math.Min(0.9, 0.5 * Within(c) + (c.Locked ? 0.4 : 0));
     /// <summary>True if its keeper was about the place today, as far as the land has been told.</summary>
-    bool Minded(Chest c) => c.Keeper.Stood is { } p && c.Keeper.StoodOn == Day && Map.Distance(p, c.At) < MindsWithin;
+    /// <summary>True if its keeper is about: seen near it today, or asleep in a bed of their own near it last night.</summary>
+    public bool KeeperAbout(Chest c) => Minded(c);
+    bool Minded(Chest c) => c.Keeper.Stood is { } p && c.Keeper.StoodOn == Day && Map.Distance(p, c.At) < MindsWithin
+        || !c.Keeper.Lodges && c.Keeper.SleptHomeOn >= Day - 1 && _berths.Exists(b => b.Keeper == c.Keeper && Map.Distance(b.At, c.At) < MindsWithin);
     const double MindsWithin = 60, KnownWithin = 80; const int KeepsOff = 30, WordStays = 10;
     /// <summary>How likely somebody at it by night is seen: the guards of the place as for any larder, the longer it takes the likelier, and its keeper if they are there.</summary>
     double SeenAt(Chest c, Settlement s) { double seen = 1 - 0.75 * Math.Pow(0.6, s.Market.Hands[(int)Job.Guard]) * (1 - 0.5 * Hard(c)); return Minded(c) ? Math.Max(seen, 0.85) : seen; }

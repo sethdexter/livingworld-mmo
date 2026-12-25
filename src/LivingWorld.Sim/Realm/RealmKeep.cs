@@ -8,8 +8,8 @@ public sealed partial class Settler
     public int Bed { get; internal set; } = -1; public int BedCosts { get; internal set; }
     public Night Slept { get; internal set; }
 }
-/// <summary>How a settler spent the night: not at all yet, in a bed, by a fire, under the sky, or out in the winter cold.</summary>
-public enum Night { None, Bed, Fire, Sky, Frozen }
+/// <summary>How a settler spent the night: not at all yet, in a bed they pay for, by a fire, under the sky, out in the winter cold, in a bed of their own, or in one the cold got into.</summary>
+public enum Night { None, Bed, Fire, Sky, Frozen, Home, Cold }
 
 public sealed partial class Booth
 {
@@ -99,6 +99,8 @@ public sealed partial class Realm
     void Sleep(Settler who)
     {
         if (who.Lodges) return;
+        // Under their own roof nobody is paid, and a bed kept elsewhere stands empty for the night.
+        if (_berths.Count > 0 && SleepsAt(who) is { } own) { SleepsAtHome(who, own); return; }
         if (who.Bed >= 0)
         {
             var f = Families[who.Bed];
