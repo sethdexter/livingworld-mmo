@@ -91,6 +91,23 @@ public class SharedLand
     }
 
     [Fact]
+    public void NobodyWalksThroughAHouseButEverybodyThroughItsDoor()
+    {
+        using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); Assert.True(Until(host, new[] { a }, () => a.Now != null, 40)); var one = new[] { a }; var homes = a.Now!.Homes; int tried = 0;
+        for (int i = 0; i < homes.Length && tried < 6; i++)
+        {
+            var h = homes[i]; if (!h.Design.Drawn || h.Standing != null) continue; var laid = Architect.Draw(h.Design, out _); var door = laid.First(p => p.Piece.StartsWith("wall_") && p.Piece.Contains("_door") && Lots.FloorOf(p) == 0); double turn = h.Place.Facing + Math.PI / 2, c = Math.Cos(turn), s = Math.Sin(turn);
+            Point At(double x, double z) => new(h.Place.At.X + x * c + z * s, h.Place.At.Y + x * s - z * c); double lx = Math.Sin(door.Turn * Math.PI / 180), lz = Math.Cos(door.Turn * Math.PI / 180); if (Math.Abs(lx) > 0.01) continue; tried++;
+            Point Before(double off) => At(door.X, door.Z + off); int puts = host.PutBack;
+            SharedFights.Place(host, a, Before(1.2)); Until(host, one, () => Map.Distance(a.At, Before(1.2)) < 0.01); foreach (double off in new[] { 0.6, 0.0, -0.6, -1.0, -0.4, 0.4, 1.2 }) { a.Stand(Before(off), 0.16f, 0, Gait.Walk); Until(host, one, () => false, 0.12); }
+            Assert.Equal(puts, host.PutBack);       // in and out again
+            var wall = laid.First(p => p.Piece.StartsWith("wall_") && !p.Piece.Contains("_door") && !p.Piece.Contains("shopfront") && Lots.FloorOf(p) == 0 && p.Turn % 180 == door.Turn % 180 && p.Z == laid.Where(q => q.Piece.StartsWith("wall_") && Lots.FloorOf(q) == 0 && q.Turn % 180 == door.Turn % 180).Min(q => q.Z));
+            SharedFights.Place(host, a, At(wall.X, wall.Z - 0.7)); Until(host, one, () => Map.Distance(a.At, At(wall.X, wall.Z - 0.7)) < 0.01); a.Stand(At(wall.X, wall.Z + 0.7), 0.16f, 0, Gait.Walk); Assert.True(Until(host, one, () => host.PutBack == puts + 1, 2), $"through the back wall of house {i}");
+        }
+        Assert.Equal(6, tried);
+    }
+
+    [Fact]
     public void NobodyLeapsAcrossTheLand()
     {
         using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };

@@ -157,7 +157,7 @@ public sealed partial class Host
         if (by != null && g.Brawl.DownAt < 0 && _time - g.Brawl.HitByAt < Duel.Fresh) { Realm.Hurt(me, 1000); Down(g, by, -1); }
         if (me.Health <= 0) g.At = Clear(Realm.PlaceAt(g.At, 1e9)!.Centre);
     }
-    void Move(Guest g, Point to) { if (Map.Distance(to, g.At) > 8) NewFace(g); g.At = to; g.Up = 0; g.Leave = 4; g.Puts++; var w = new NetDataWriter(); w.Put((byte)Tells.Put); w.Put(g.Puts); w.Put((float)to.X); w.Put((float)to.Y); Send(g, w); }
+    void Move(Guest g, Point to) { if (Map.Distance(to, g.At) > 8) NewFace(g); g.At = to; g.Up = 0; g.Leave = 4; g.Puts++; g.Stepped = 0; var w = new NetDataWriter(); w.Put((byte)Tells.Put); w.Put(g.Puts); w.Put((float)to.X); w.Put((float)to.Y); Send(g, w); }
     void Tell(Guest g, Blow what) { var w = new NetDataWriter(); w.Put((byte)Tells.Blow); w.Put((byte)what); Send(g, w); }
 
     /// <summary>Somebody of the land falls here and now. They lie as they fell for the rest of this hour, and the next if they are dead.</summary>

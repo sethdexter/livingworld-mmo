@@ -16,7 +16,7 @@ sealed class Yard
 }
 
 /// <summary>A wall somebody has built, where it really stands once its house has bent. On the map, with the heights it stands between.</summary>
-sealed record BuiltWall(Lot Lot, Point A, Point B, double Bottom, double Top)
+sealed record BuiltWall(Lot? Lot, Point A, Point B, double Bottom, double Top)
 {
     /// <summary>Whether going from one spot to another goes through it. At its ends it gives way a little, unless another wall goes on from there.</summary>
     public bool Crosses(Point from, Point to)
@@ -24,6 +24,11 @@ sealed record BuiltWall(Lot Lot, Point A, Point B, double Bottom, double Top)
         double rx = to.X - from.X, ry = to.Y - from.Y, sx = B.X - A.X, sy = B.Y - A.Y, over = rx * sy - ry * sx; if (Math.Abs(over) < 1e-9) return false;
         double t = ((A.X - from.X) * sy - (A.Y - from.Y) * sx) / over, u = ((A.X - from.X) * ry - (A.Y - from.Y) * rx) / over; return t is >= 0 and <= 1 && u is >= 0 and <= 1;
     }
+    // As tall as somebody is over what they can step on, as the game has it (Player).
+    const double Steps = 0.6, Tall = 1.3;
+    /// <summary>Whether it stops somebody whose feet are so high up.</summary>
+    /// <param name="over">True for what goes over a fence.</param>
+    public bool Stops(Point from, Point to, double up, bool over) => (!over || Top - Bottom > 2) && up + Steps < Top && up + Tall > Bottom && Crosses(from, to);
     public double Off(Point p) { double dx = B.X - A.X, dy = B.Y - A.Y, t = Math.Clamp(((p.X - A.X) * dx + (p.Y - A.Y) * dy) / Math.Max(1e-9, dx * dx + dy * dy), 0, 1); return Map.Distance(p, new(A.X + t * dx, A.Y + t * dy)); }
 }
 
@@ -34,8 +39,8 @@ sealed class Yards
     public const double Reach = 14, Slack = 2;
     /// <summary>More than this one player cannot have standing: some pieces cost nothing.</summary>
     public const int MostPieces = 4000;
-    // As the view stands and bends a hand-built house (Houses.Footing, Built.Bend), and as tall as somebody is over what they can step on (Player).
-    const float Footing = 0.16f, HalfWidth = 10, Eaves = 8 * Lots.Storey; const double Steps = 0.6, Tall = 1.3;
+    // As the view stands and bends a hand-built house (Houses.Footing, Built.Bend).
+    const float Footing = 0.16f, HalfWidth = 10, Eaves = 8 * Lots.Storey; const double Tall = 1.3;
     /// <summary>Walls give way this much at an end where nothing goes on, and at a corner, so that nobody who went round is taken to have gone through.</summary>
     const double FreeEnd = 0.35, Corner = 0.15;
     const int Square = 16;
@@ -67,17 +72,20 @@ sealed class Yards
     public void Changed(Lot lot)
     {
         if (_ofLot.Remove(lot, out var had)) foreach (var w in had) if (_walls.TryGetValue(In(w), out var here)) { here.Remove(w); if (here.Count == 0) _walls.Remove(In(w)); }
-        var wonk = new Wonk(lot.Seed, HalfWidth, Eaves); var ends = new Dictionary<(int, int, int), List<Vector2>>(); var plan = new List<(Laid P, Vector2 A, Vector2 B)>();
-        foreach (var p in lot.Pieces) if (IsWall(p.Piece)) { var (a, b) = Line(p); plan.Add((p, a, b)); Ends(p, a).Add(b - a); Ends(p, b).Add(a - b); }
-        if (plan.Count == 0) return; var now = _ofLot[lot] = new();
-        foreach (var (p, a, b) in plan)
-        {
-            var way = Vector2.Normalize(b - a); var w = new BuiltWall(lot, At(a + way * Gives(p, a, b - a), p.Y), At(b - way * Gives(p, b, a - b), p.Y), Footing + p.Y, Footing + p.Y + (IsLow(p.Piece) ? 1.1 : Lots.Storey)); now.Add(w);
-            if (!_walls.TryGetValue(In(w), out var here)) _walls[In(w)] = here = new(); here.Add(w);
-        }
+        var wonk = new Wonk(lot.Seed, HalfWidth, Eaves); var now = Standing(lot, lot.Pieces, v => { var bent = wonk.Bend(v); return new(lot.X + bent.X, -(lot.Z + bent.Z)); }); if (now.Count == 0) return; _ofLot[lot] = now;
+        foreach (var w in now) { if (!_walls.TryGetValue(In(w), out var here)) _walls[In(w)] = here = new(); here.Add(w); }
+    }
+    /// <summary>The walls among some pieces of one building, each a little shorter where somebody may pass its end.</summary>
+    /// <param name="at">Where on the map a spot of the straight plan ends up.</param>
+    internal static List<BuiltWall> Standing(Lot? lot, IEnumerable<Laid> pieces, Func<Vector3, Point> at)
+    {
+        var ends = new Dictionary<(int, int, int), List<Vector2>>(); var plan = new List<(Laid P, Vector2 A, Vector2 B)>(); var now = new List<BuiltWall>();
+        foreach (var p in pieces) if (IsWall(p.Piece)) { var (a, b) = Line(p); plan.Add((p, a, b)); Ends(p, a).Add(b - a); Ends(p, b).Add(a - b); }
+        foreach (var (p, a, b) in plan) { var way = Vector2.Normalize(b - a); now.Add(new BuiltWall(lot, At(a + way * Gives(p, a, b - a), p.Y), At(b - way * Gives(p, b, a - b), p.Y), Footing + p.Y, Footing + p.Y + (IsLow(p.Piece) ? 1.1 : Lots.Storey))); }
+        return now;
         List<Vector2> Ends(in Laid p, Vector2 at) { var key = ((int)MathF.Round(at.X * 4), (int)MathF.Round(at.Y * 4), (int)MathF.Round(p.Y * 4)); return ends.TryGetValue(key, out var l) ? l : ends[key] = new(); }
         float Gives(in Laid p, Vector2 at, Vector2 away) { var there = Ends(p, at); return (float)(there.Count < 2 ? FreeEnd : there.Any(o => Vector2.Dot(Vector2.Normalize(o), Vector2.Normalize(away)) < -0.99f) ? 0 : Corner); }
-        Point At(Vector2 v, float y) { var bent = wonk.Bend(new Vector3(v.X, y + 1, v.Y)); return new(lot.X + bent.X, -(lot.Z + bent.Z)); }
+        Point At(Vector2 v, float y) => at(new Vector3(v.X, y + 1, v.Y));
     }
     /// <summary>A wall's two ends on its lot's straight plan.</summary>
     static (Vector2 A, Vector2 B) Line(in Laid p)
@@ -91,7 +99,7 @@ sealed class Yards
     public bool Between(Point a, Point b, double up, bool over)
     {
         if (_walls.Count == 0) return false; int x0 = (int)Math.Floor((Math.Min(a.X, b.X) - 2) / Square), x1 = (int)Math.Floor((Math.Max(a.X, b.X) + 2) / Square), y0 = (int)Math.Floor((Math.Min(a.Y, b.Y) - 2) / Square), y1 = (int)Math.Floor((Math.Max(a.Y, b.Y) + 2) / Square);
-        for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) if (_walls.TryGetValue((x, y), out var here)) foreach (var w in here) if ((!over || w.Top - w.Bottom > 2) && up + Steps < w.Top && up + Tall > w.Bottom && w.Crosses(a, b)) return true;
+        for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) if (_walls.TryGetValue((x, y), out var here)) foreach (var w in here) if (w.Stops(a, b, up, over)) return true;
         return false;
     }
     /// <summary>Whether a piece put up here would go through somebody who stands there.</summary>
@@ -99,7 +107,7 @@ sealed class Yards
     {
         if (aim.Part.Role is not (Role.Wall or Role.Thing or Role.Chimney or Role.Stairs) || up + Tall < Footing + aim.Y || up > Footing + aim.Y + 2.4) return false;
         if (aim.Part.Role != Role.Wall) return Map.Distance(who, new(aim.X, -aim.Z)) < 0.9;
-        var (a, b) = Line(new Laid(aim.Part.Piece, aim.X, aim.Y, aim.Z, aim.Turn)); return new BuiltWall(null!, new(a.X, -a.Y), new(b.X, -b.Y), 0, 0).Off(who) < 0.6;
+        var (a, b) = Line(new Laid(aim.Part.Piece, aim.X, aim.Y, aim.Z, aim.Turn)); return new BuiltWall(null, new(a.X, -a.Y), new(b.X, -b.Y), 0, 0).Off(who) < 0.6;
     }
 
     // ---- over the line ----

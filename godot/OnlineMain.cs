@@ -95,7 +95,7 @@ public partial class OnlineMain : Node3D
         if (_frame == null) return;
         if (!_begun) Begin();
 
-        var before = _me.Feet; var wish = _speak.Visible || Rooted ? Vector3.Zero : Wish(); bool run = !_speak.Visible && Input.IsKeyPressed(Key.Shift);
+        var before = _me.Feet; var wish = _speak.Visible || Rooted ? Vector3.Zero : Wish(); bool run = !_speak.Visible && Input.IsKeyPressed(Key.Shift) || _blunders;
         Busying(wish); Fighting((float)delta); _me.Swifter = _visit.Stands.Swifter; _me.Seat = _visit.Stands.Along.Riding ? Saddle : 0;
         if (_visit.Gone == null) _me.Step((float)delta, wish, run);
         if (Protocol.Deep(_visit.Land, _frame, MyPoint) && !Protocol.Deep(_visit.Land, _frame, new Point(before.X, -before.Z))) { _me.GlobalPosition = before; _me.Goal = null; }
@@ -194,6 +194,7 @@ public partial class OnlineMain : Node3D
         System.IO.Directory.CreateDirectory(dir); var lean = _lean; _lean = Vector2.Zero;
         async Task Wait(double s) { double until = _time + s; while (_time < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
         async Task Snap(string name) { await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f); }
+        if (OS.GetCmdlineUserArgs().Contains("--blunder")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Blunder(Wait, Snap); GetTree().Quit(0); return; }
         for (int i = 0; i < 240 && (!_begun || Friend == null) && _visit.Gone == null; i++) { if (_begun) { _visit.Say("Is anybody there?"); if (i % 8 == 7) _me.Goal = Main.V(_frame!.Places.OrderByDescending(p => p.People).First().Centre); } await Wait(0.6); } _me.Goal = null; _visit.Say("Here."); await Wait(0.6);
         if (!_begun) { GD.PrintErr("online: never got in: " + _visit.Gone); GetTree().Quit(1); return; }
         await Wait(1); if (OS.GetCmdlineUserArgs().Contains("--trolls")) { await Errand(Wait, Snap); GetTree().Quit(0); return; } await Wait(2); await Snap("1-met"); if (OS.GetCmdlineUserArgs().Contains("--duel")) { await Bout(Wait, Snap, lean.X > 0); return; } if (OS.GetCmdlineUserArgs().Contains("--raise")) { await Raise(Wait, Snap, lean.X > 0); return; } _visit.Say(lean.X > 0 ? "Well met. Is there work here?" : "Ask at the well."); await Wait(1); _lean = lean; var from = MyPoint; await Wait(2); await Snap("2-walking"); await Wait(2); _lean = Vector2.Zero; await Wait(2); await Snap("3-after");
@@ -219,6 +220,23 @@ public partial class OnlineMain : Node3D
             foreach (float side in new[] { -1f, 0, 1 }) { var q = PhysicsRayQueryParameters3D.Create(new(a.X + x * side, 1.2f, -a.Y + z * side), new(b.X + (b.X - a.X) * 0.4f + x * side, 1.2f, -b.Y - (b.Y - a.Y) * 0.4f + z * side)); q.CollisionMask = Kit.WallLayer; if (space.IntersectRay(q).Count > 0) return false; }
             return true;
         }
+    }
+
+    bool _blunders;
+    /// <summary>Runs into, along, round and through the houses near by for a while, as nobody would who looks where they go. The server should never have to put them back.</summary>
+    async Task Blunder(Func<double, Task> wait, Func<string, Task> snap)
+    {
+        GD.PrintErr("blunder: begins"); var dice = new Random(_visit.Me); int puts = 0, inside = 0, goals = 0; double went = 0; _visit.Put += at => { puts++; GD.PrintErr($"blunder: put back to {at.X:0.00} {at.Y:0.00}, feet {_me.Feet.Y:0.00}"); }; double until = _time + 45; var was = MyPoint; _blunders = true; int which = -1;
+        while (_time < until)
+        {
+            var near = _frame!.Homes.Where(h => h.Design.Drawn).OrderBy(h => Map.Distance(h.Place.At, MyPoint)).Take(8).ToArray(); if (goals % 7 == 0) which = Array.IndexOf(_frame.Homes, near[dice.Next(near.Length)]); var home = _frame.Homes[which]; var at = home.Place.At; double turn = home.Place.Facing + Math.PI / 2, c = Math.Cos(turn), s = Math.Sin(turn); Vector3 On(double x, double z) => Main.V(new Point(at.X + x * c + z * s, at.Y + x * s - z * c));
+            bool Inside() { var d = _me.Feet - Main.V(at); double lx = d.X * c - d.Z * s, lz = d.X * s + d.Z * c; return lx > home.Design.Left * 2 && lx < (home.Design.Left + home.Design.Wide) * 2 && lz is > 0 and < 4; } goals++;
+            // Now and then up to the front door and in, or else anywhere at all about the house.
+            if (dice.Next(3) > 0 && Architect.Draw(home.Design, out _).FirstOrDefault(p => p.Piece.Contains("_door") && Lots.FloorOf(p) == 0) is { Piece: not null } door) foreach (var (off, secs) in new[] { (2.2, 2.0), (0.3, 0.6), (-1.4, 0.6), (dice.NextDouble() * -2, 0.5), (dice.NextDouble() * -3, 0.5), (0.0, 0.7), (2.0, 0.6) }) { _me.Goal = On(door.X + (off < -1 ? dice.NextDouble() * 3 - 1.5 : 0), door.Z + off); for (double t = 0; t < secs && _me.Goal != null; t += 0.1) await wait(0.1); if (off == -1.4 && Inside()) { inside++; if (inside == 3 && DisplayServer.GetName() != "headless") await snap("in-a-house"); } }
+            else { _me.Goal = On(dice.NextDouble() * 12 - 6, dice.NextDouble() * 12 - 6); for (double t = 0; t < 2.5 && _me.Goal != null; t += 0.1) await wait(0.1); }
+            went += Map.Distance(was, MyPoint); was = MyPoint;
+        }
+        GD.PrintErr($"blunder: {goals} goals, {inside} times inside, {went:0} m, put back {puts} times");
     }
 
     /// <summary>Asks at the well about trolls near by, and says to those who mean to drive them off that this one comes too.</summary>

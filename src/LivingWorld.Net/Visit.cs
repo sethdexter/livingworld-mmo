@@ -9,7 +9,7 @@ public sealed class Visit : IDisposable
 {
     readonly EventBasedNetListener _ears = new(); readonly NetManager _net; NetPeer? _peer;
     readonly Dictionary<long, Frame> _hours = new(); Frame _last = new(); long _hour = -1;
-    int _puts;
+    int _puts, _stepped; readonly List<(Point At, float Up)> _steps = new();
 
     public int Me { get; private set; } = -1; public Land Land { get; private set; } = null!; public double SecondsPerHour { get; private set; } = 600;
     /// <summary>Where the server says this player is: on arrival, and whenever it puts them back.</summary>
@@ -112,7 +112,8 @@ public sealed class Visit : IDisposable
     /// <summary>Says where we are now. The server believes it if it can be.</summary>
     public void Stand(Point at, float up, float facing, Gait gait)
     {
-        var w = new NetDataWriter(); w.Put((byte)Asks.At); w.Put(_puts); w.Put((float)at.X); w.Put((float)at.Y); w.Put(up); w.Put(facing); w.Put((byte)gait); Send(w, DeliveryMethod.Sequenced);
+        var w = new NetDataWriter(); w.Put((byte)Asks.At); w.Put(_puts); _steps.Add((at, up)); _stepped++; if (_steps.Count > Protocol.Steps) _steps.RemoveAt(0);
+        w.Put(_stepped); w.Put((byte)_steps.Count); foreach (var (p, high) in _steps) { w.Put((float)p.X); w.Put((float)p.Y); w.Put(high); } w.Put(facing); w.Put((byte)gait); Send(w, DeliveryMethod.Sequenced);
     }
     public void Say(string text) { var w = new NetDataWriter(); w.Put((byte)Asks.Say); w.Put(text.Length > Protocol.SayAtMost ? text[..Protocol.SayAtMost] : text); Send(w, DeliveryMethod.ReliableOrdered); }
 
@@ -149,7 +150,7 @@ public sealed class Visit : IDisposable
                 if (on == _hour) { double off = part - Part; Part = Math.Abs(off) * SecondsPerHour > 1 ? part : Part + off * 0.1; }
                 else if (on > _hour && _hours.ContainsKey(on) && Now != null) { foreach (long old in _hours.Keys.Where(h => h < on).ToList()) _hours.Remove(old); _hour = on; Part = part; Turn(_hours[on]); }
                 return;
-            case Tells.Put: _puts = from.GetInt(); At = new Point(from.GetFloat(), from.GetFloat()); Put?.Invoke(At); return;
+            case Tells.Put: _puts = from.GetInt(); _steps.Clear(); _stepped = 0; At = new Point(from.GetFloat(), from.GetFloat()); Put?.Invoke(At); return;
             case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat(), (Arm)from.GetByte(), from.GetBool(), from.GetInt(), from.GetInt()); return;
             case Tells.Things: var things = new Thing[from.GetByte()]; for (int i = 0; i < things.Length; i++) things[i] = new((Job)from.GetShort(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetInt(), from.GetInt()); Things = things; return;
             case Tells.Page: Page = Protocol.UnpackPage(from.GetRemainingBytesMemory()); Paged?.Invoke(Page); return;

@@ -34,7 +34,7 @@ public sealed partial class Host : IDisposable
         public required NetPeer Peer; public required int Id; public required Sealed Line;
         public Point At; public float Up, Facing; public Gait Gait;
         /// <summary>How far they may still go before they have gone too fast, in metres.</summary>
-        public double Leave = 4; public int Puts; public double SaidAt = -10;
+        public double Leave = 4; public int Puts, Stepped; public double SaidAt = -10;
         /// <summary>The last hour they have been sent.</summary>
         public Frame Sent = new();
         /// <summary>What they themselves go by in <see cref="LookAbout"/>, everybody they see, the numbers those go by, and who has just gone out of sight.</summary>
@@ -156,18 +156,29 @@ public sealed partial class Host : IDisposable
 
     // ---- what a player's game says ----
 
+    /// <summary>
+    /// One step of a player's. What is known here: how far anybody can go, where the deep water is, and every wall that players or
+    /// villagers have built. If it cannot be, they are put back where they were.
+    /// </summary>
+    bool Steps(Guest g, Point at, float up)
+    {
+        double far = Map.Distance(at, g.At); g.Leave -= far; _houses.Take(_now.Homes); double feet = Math.Min(up, g.Up);
+        if (g.Leave >= 0 && !(Protocol.Deep(Realm.Land, _now, at) && !Protocol.Deep(Realm.Land, _now, g.At)) && !_yards.Between(g.At, at, feet, false) && !_houses.Between(g.At, at, feet)) { g.At = at; g.Up = Math.Clamp(up, 0, 40); return true; }
+        g.Leave = Math.Max(g.Leave + far, 0); g.Puts++; g.Stepped = 0; PutBack++; var w = new NetDataWriter(); w.Put((byte)Tells.Put); w.Put(g.Puts); w.Put((float)g.At.X); w.Put((float)g.At.Y); Send(g, w); return false;
+    }
+    readonly HouseWalls _houses = new();
+
     void Hear(Guest g, NetDataReader from)
     {
         switch ((Asks)from.GetByte())
         {
             case Asks.At:
-                int puts = from.GetInt(); var at = new Point(from.GetFloat(), from.GetFloat()); float up = from.GetFloat(), facing = from.GetFloat(); var gait = (Gait)from.GetByte();
+                int puts = from.GetInt(), last = from.GetInt(), n = from.GetByte(); if (n is 0 or > Protocol.Steps) throw new InvalidDataException("no steps"); var steps = new (Point At, float Up)[n]; for (int i = 0; i < n; i++) steps[i] = (new(from.GetFloat(), from.GetFloat()), from.GetFloat());
+                float facing = from.GetFloat(); var gait = (Gait)from.GetByte(); if (steps.Any(s => !double.IsFinite(s.At.X) || !double.IsFinite(s.At.Y) || !float.IsFinite(s.Up)) || !float.IsFinite(facing) || gait > Gait.Climb) throw new InvalidDataException("nowhere");
                 if (puts != g.Puts || g.Brawl.Rooted(_time)) return;       // sent before they knew that they had been put back, or struck down
-                if (!double.IsFinite(at.X) || !double.IsFinite(at.Y) || !float.IsFinite(up) || !float.IsFinite(facing) || gait > Gait.Climb) throw new InvalidDataException("nowhere");
-                double far = Map.Distance(at, g.At); g.Leave -= far;
-                // Known here: how far anybody can go, where the deep water is, and the walls that players have built. The town's own houses are not known well enough to put anybody back.
-                if (g.Leave < 0 || Protocol.Deep(Realm.Land, _now, at) && !Protocol.Deep(Realm.Land, _now, g.At) || _yards.Between(g.At, at, Math.Min(up, g.Up), false)) { g.Leave = Math.Max(g.Leave + far, 0); g.Puts++; PutBack++; var w = new NetDataWriter(); w.Put((byte)Tells.Put); w.Put(g.Puts); w.Put((float)g.At.X); w.Put((float)g.At.Y); Send(g, w); return; }
-                g.At = at; g.Up = Math.Clamp(up, 0, 40); g.Facing = facing; g.Gait = gait; return;
+                // The last few steps come each time, so that one that was lost on the way does not look like a leap through a corner.
+                for (int i = Math.Max(0, n - Math.Max(0, last - g.Stepped)); i < n; i++) if (!Steps(g, steps[i].At, steps[i].Up)) return;
+                g.Stepped = Math.Max(g.Stepped, last); g.Facing = facing; g.Gait = gait; return;
             case Asks.Say:
                 string text = from.GetString(Protocol.SayAtMost * 2).Trim(); if (text.Length == 0 || text.Length > Protocol.SayAtMost || _time < g.SaidAt + 0.5) return; g.SaidAt = _time;
                 text = new string(text.Where(c => !char.IsControl(c)).ToArray());
