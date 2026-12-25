@@ -17,6 +17,17 @@ internal sealed class Grid
     public int At(Point p) => Has(p) ? Math.Min(H - 1, (int)((p.Y - Y0) / Size)) * W + Math.Min(W - 1, (int)((p.X - X0) / Size)) : -1;
     public Point Middle(int c) => new(X0 + (c % W + 0.5) * Size, Y0 + (c / W + 0.5) * Size);
     public bool Open(Point p) { int c = At(p); return c >= 0 && Cost[c] > 0; }
+    /// <summary>Walls that stand between two cells and on neither: East[c] between c and the cell to its right, South[c] between c and the one below it. Null while there are none.</summary>
+    public bool[]? East, South;
+    /// <summary>True if a wall stands between two cells that lie side by side.</summary>
+    public bool Shut(int a, int b) { if (East == null) return false; int d = b - a; return d == 1 ? East[a] : d == -1 ? East[b] : d == W ? South![a] : d == -W && South![b]; }
+    /// <summary>Puts a wall between two cells that lie side by side, or takes it away. False if they do not.</summary>
+    public bool SetShut(int a, int b, bool shut)
+    {
+        if (a < 0 || b < 0 || a >= W * H || b >= W * H) return false; int d = Math.Abs(b - a), low = Math.Min(a, b); if (d != W && !(d == 1 && low % W < W - 1)) return false;
+        if (East == null) { if (!shut) return true; East = new bool[W * H]; South = new bool[W * H]; }
+        if (d == 1) East[low] = shut; else South![low] = shut; return true;
+    }
 
     /// <summary>The open cell nearest a spot, or -1 if there is none about.</summary>
     public int Near(Point p)
@@ -71,10 +82,17 @@ internal sealed class Grid
         if (k >= 8)
         {
             // The two cells it passes between.
-            int hx = DX[k] / 2, hy = DY[k] / 2;
-            if (Cost[c + hy * W + hx] == 0 || Cost[n - hy * W - hx] == 0) return -1;
+            int hx = DX[k] / 2, hy = DY[k] / 2, m1 = c + hy * W + hx, m2 = n - hy * W - hx;
+            if (Cost[m1] == 0 || Cost[m2] == 0) return -1;
+            if (East != null && (Shut(c, m1) || Shut(m1, m2) || Shut(m2, n))) return -1;
         }
-        else if (k >= 4 && (Cost[y * W + c % W] == 0 || Cost[c / W * W + x] == 0)) return -1;
+        else if (k >= 4)
+        {
+            int a = y * W + c % W, b = c / W * W + x; if (Cost[a] == 0 || Cost[b] == 0) return -1;
+            // Past a corner no wall may touch it on any side.
+            if (East != null && (Shut(c, a) || Shut(c, b) || Shut(a, n) || Shut(b, n))) return -1;
+        }
+        else if (East != null && Shut(c, n)) return -1;
         return n;
     }
     public int Price(int a, int b, int k) => k < 4 ? (Cost[a] + Cost[b]) >> 1 : (Cost[a] + Cost[b]) * (k < 8 ? 181 : 286) >> 8;
@@ -136,7 +154,8 @@ internal sealed class Grid
             if (x < 0 || y < 0 || x >= W || y >= H || Cost[y * W + x] == 0) return -1;
             double to = Math.Min(1, Math.Min(nextX, nextY)); sum += Cost[y * W + x] * (to - at); at = to;
             if (to >= 1) return sum * Map.Distance(a, b) / Size;
-            if (nextX < nextY) { x += sx; nextX += stepX; } else { y += sy; nextY += stepY; }
+            if (nextX < nextY) { if (East != null && x + sx >= 0 && x + sx < W && Shut(y * W + x, y * W + x + sx)) return -1; x += sx; nextX += stepX; }
+            else { if (East != null && y + sy >= 0 && y + sy < H && Shut(y * W + x, (y + sy) * W + x)) return -1; y += sy; nextY += stepY; }
         }
     }
 

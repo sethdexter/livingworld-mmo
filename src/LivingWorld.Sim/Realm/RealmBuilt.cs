@@ -1,7 +1,20 @@
 namespace LivingWorld.Sim;
 
 /// <summary>What a played person has built by hand: the middles of the 2 m squares it stands on.</summary>
-public sealed partial class Stead { public required Settler Keeper { get; init; } public readonly List<Point> Cells = new(); }
+public sealed partial class Stead
+{
+    public required Settler Keeper { get; init; } public readonly List<Point> Cells = new();
+    /// <summary>
+    /// Where walls stand at ground level, if whoever built has said: each pair is the middles of two squares side by side with a wall between
+    /// them. Doorways and gaps are not in it. While nobody has said, every square built on is taken to be in the way like a wall.
+    /// </summary>
+    public readonly List<(Point A, Point B)> Shut = new(); public bool Said { get; internal set; }
+    /// <summary>The walls that still stand: not those of squares others have pulled down.</summary>
+    internal List<(Point A, Point B)> Walls() { var mine = Squares(); var down = new HashSet<Point>(Down.Select(Square)); return Shut.Where(e => (mine.Contains(e.A) || mine.Contains(e.B)) && !down.Contains(e.A) && !down.Contains(e.B)).ToList(); }
+    /// <summary>The middle of the two-metre square a spot lies in.</summary>
+    internal static Point Square(Point p) => new(Math.Floor(p.X / 2) * 2 + 1, Math.Floor(p.Y / 2) * 2 + 1);
+    internal HashSet<Point> Squares() => new(Cells.Select(Square));
+}
 
 public sealed partial class Settler { /// <summary>How far the block in hand is dressed.</summary>
     internal double Dressing; }
@@ -17,22 +30,34 @@ public sealed partial class Realm
     /// <summary>How near to what somebody has built the plough and the spade keep off.</summary>
     const double OffBuilt = 4;
 
-    /// <summary>All that somebody has standing on the ground, the whole list each time.</summary>
-    public void SetBuilt(Settler who, Point[] cells)
+    /// <summary>
+    /// All that somebody has standing on the ground, the whole list each time. With it, if the caller knows, where the walls are: pairs of
+    /// squares side by side with a wall between them at ground level, doorways and gaps left out. Then people walk over what is only a floor
+    /// and through a doorway, and go round walls. Left out, every square is taken to be in the way, as before; an empty list is floors only.
+    /// </summary>
+    public void SetBuilt(Settler who, Point[] cells, (Point A, Point B)[]? shut = null)
     {
         var st = _steads.Find(x => x.Keeper == who); if (st == null) { if (cells.Length == 0) return; _steads.Add(st = new Stead { Keeper = who }); }
+        // Each wall as the two squares it stands between, whichever way round and however exactly the caller put it. What is not two squares side by side is no wall.
+        var pairs = shut?.Select(e => (A: Stead.Square(e.A), B: Stead.Square(e.B))).Where(e => Math.Abs(e.A.X - e.B.X) + Math.Abs(e.A.Y - e.B.Y) == 2).Distinct().ToList();
+        bool walls = st.Said != (pairs != null) || pairs != null && !st.Shut.SequenceEqual(pairs);
+        if (walls) { st.Said = pairs != null; st.Shut.Clear(); if (pairs != null) st.Shut.AddRange(pairs); if (st.Cells.Count == cells.Length && st.Cells.SequenceEqual(cells)) { HandChanged(st.Cells); who.Touch(); return; } }
         if (st.Cells.Count == cells.Length && st.Cells.SequenceEqual(cells)) return;
         var was = new HashSet<Point>(st.Cells); var now = new HashSet<Point>(cells);
         // What a village holds against the ground rent stays where it is.
         foreach (var c in st.Cells) if (!now.Contains(c) && GroundHeld(who, c)) now.Add(c);
         // What others have pulled down is down, whatever the builder's list still says, until they have cleared it away.
-        now.ExceptWith(st.Down); was.SymmetricExceptWith(now); st.Cells.Clear(); st.Cells.AddRange(now); if (st.Cells.Count == 0 && st.Owes < 1 && st.Ways.Count == 0 && st.Down.Count == 0) _steads.Remove(st);   // what is owed for the ground is not got rid of by pulling it down
+        now.ExceptWith(st.Down); if (walls) was.UnionWith(now); else was.SymmetricExceptWith(now); st.Cells.Clear(); st.Cells.AddRange(now); if (st.Cells.Count == 0 && st.Owes < 1 && st.Ways.Count == 0 && st.Down.Count == 0) _steads.Remove(st);   // what is owed for the ground is not got rid of by pulling it down
         HandChanged(was); who.Touch();
     }
     /// <summary>The streets round these squares learn afresh what stands on them.</summary>
     void HandChanged(IReadOnlyCollection<Point> changed)
     {
-        foreach (var s in Places) if (changed.Any(p => Map.Distance(p, s.Centre) < s.Streets.Reach + HandNear)) s.Streets.SetHand(_steads.SelectMany(x => x.Cells).Where(p => Map.Distance(p, s.Centre) < s.Streets.Reach + HandNear).ToList());
+        foreach (var s in Places)
+        {
+            bool Near(Point p) => Map.Distance(p, s.Centre) < s.Streets.Reach + HandNear; if (!changed.Any(Near)) continue;
+            s.Streets.SetHand(_steads.SelectMany(x => x.Cells).Where(Near).ToList(), _steads.Where(x => x.Said).SelectMany(x => x.Cells).Where(Near), _steads.Where(x => x.Said).SelectMany(x => x.Walls()).Where(e => Near(e.A)));
+        }
     }
     const double HandNear = 400;
     /// <summary>True if anything built by hand stands within so many metres.</summary>

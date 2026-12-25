@@ -58,7 +58,8 @@ public sealed partial class Realm
         who.Pay(-pays); f.Coins += pays; f.Took += pays; h.Owed = Math.Max(0, h.Owed - pays); Know(who, family); who.Touch(); return pays;
     }
     /// <summary>What building on these squares as well would do to somebody's way to the well, in words, or null if nobody would feel it.</summary>
-    public string? WouldBeInTheWay(Settler who, Point[] more)
+    /// <remarks>With the walls that would stand between them, only those count and the squares stay open to walk on. Without, each square counts as a wall.</remarks>
+    public string? WouldBeInTheWay(Settler who, Point[] more, (Point A, Point B)[]? shut = null)
     {
         string? worst = null; double most = FeltFurther;
         foreach (var s in Places)
@@ -72,7 +73,7 @@ public sealed partial class Realm
                     most = far; worst = double.IsInfinity(far) ? $"That would shut the {NameOf(f)} family in. They would pull it down." : $"The {NameOf(f)} family would walk {far:N0} m further to the well, and hold you to it.";
                 }
                 return 0;
-            });
+            }, shut);
         }
         return worst;
     }
@@ -89,7 +90,8 @@ public sealed partial class Realm
             foreach (var s in Places)
             {
                 if (!s.Living || st.Cells.Count == 0) continue; var mine = st.Cells.Where(s.Streets.Knows).ToList(); if (mine.Count == 0) continue;
-                var was = s.Streets.Supposing(mine, true, far => s.Families.Select(i => s.Streets.Felt(far, s.Streets.DoorCell(HomeOf(Families[i])))).ToArray()); var now = s.Streets.WellFlow; var here = new List<Hindrance>();
+                var walls = st.Said ? st.Walls() : null; if (walls is { Count: 0 }) continue;       // floors only: in nobody's way
+                var was = s.Streets.Supposing(mine, true, far => s.Families.Select(i => s.Streets.Felt(far, s.Streets.DoorCell(HomeOf(Families[i])))).ToArray(), walls); var now = s.Streets.WellFlow; var here = new List<Hindrance>();
                 for (int k = 0; k < s.Families.Count; k++)
                 {
                     var f = Families[s.Families[k]]; if (f.Gone || f.Members.Count == 0 || double.IsNaN(was[k]) || double.IsInfinity(was[k])) continue;
@@ -101,7 +103,7 @@ public sealed partial class Realm
                 }
                 if (here.Count == 0) continue;
                 // Pulling it down is work too. Whoever is shut in does not weigh it. The others do it when they are owed as much as it would cost them.
-                var ways = here.ToDictionary(h => h, h => s.Streets.InTheWay(mine, HomeOf(Families[h.Family]), Families[h.Family].Id)); var all = ways.Values.SelectMany(x => x).Distinct().ToList(); if (all.Count == 0) continue;
+                var ways = here.ToDictionary(h => h, h => s.Streets.InTheWay(mine, HomeOf(Families[h.Family]), Families[h.Family].Id, walls)); var all = ways.Values.SelectMany(x => x).Distinct().ToList(); if (all.Count == 0) continue;
                 double cost = all.Count / PulledADay * s.Market.DaysPay; var shut = here.Where(h => h.Shut).ToList();
                 var down = shut.Count > 0 && here.Sum(h => h.Owed) < cost ? shut.SelectMany(h => ways[h]).Distinct().ToList() : here.All(h => h.Told) && here.Sum(h => h.Owed) >= cost ? all : null; if (down == null || down.Count == 0) continue;
                 var doers = shut.Count > 0 && down.Count < all.Count ? shut : here; cost = down.Count / PulledADay * s.Market.DaysPay; bool walledIn = doers.Any(h => h.Shut);

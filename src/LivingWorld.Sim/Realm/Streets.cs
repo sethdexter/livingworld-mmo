@@ -38,7 +38,9 @@ public sealed class Streets
         _field = new Grid(side, side, Fine, Centre.X - half, Centre.Y - half); _solid = new bool[side * side];
         for (int c = 0; c < _solid.Length; c++) _solid[c] = _land.KindAt(_field.Middle(c)) is Terrain.Sea or Terrain.River;
         foreach (var pitch in _all) foreach (int c in CellsOf(pitch)) _solid[c] = true;
-        foreach (var p in _hand) if (_field.At(p) is >= 0 and var c) _solid[c] = true;
+        _floor = new bool[side * side];
+        foreach (var p in _hand) if (_field.At(p) is >= 0 and var c) { _solid[c] = true; if (_floors.Contains(p)) _floor[c] = true; }
+        foreach (var (a, b) in _shut) _field.SetShut(_field.At(a), _field.At(b), true);
         foreach (var (a, b) in _wall) Stakes(a, b);
         Think();
     }
@@ -46,7 +48,18 @@ public sealed class Streets
     List<Point> _hand = new();
     /// <summary>The squares somebody has built on by hand. People go round them, and nobody builds there.</summary>
     public IReadOnlyList<Point> Hand => _hand;
-    internal void SetHand(List<Point> cells) { _hand = cells; Spread(_half); }
+    internal void SetHand(List<Point> cells) => SetHand(cells, null, null);
+    /// <summary>
+    /// The same, where whoever built has said where the walls are: on those squares people walk, since a floor stops nobody, and between
+    /// each pair of squares that lie side by side a wall stands that nobody steps through. The squares are taken ground all the same.
+    /// </summary>
+    internal void SetHand(List<Point> cells, IEnumerable<Point>? floors, IEnumerable<(Point A, Point B)>? shut)
+    {
+        _hand = cells; _floors = floors == null ? new() : new(floors); _shut = shut?.ToList() ?? new(); Spread(_half);
+    }
+    HashSet<Point> _floors = new(); List<(Point A, Point B)> _shut = new(); bool[] _floor = Array.Empty<bool>();
+    /// <summary>True if something stands on the cell that feet cannot cross. A floor somebody has laid is taken ground, and walked over.</summary>
+    bool Stands(int c) => _solid[c] && !_floor[c];
     /// <summary>The cell of a household's door, or -1 if it lies off this ground.</summary>
     internal int DoorCell(Point home) => _field.At(Door(home));
     /// <summary>How far every cell is from the well as things stand.</summary>
@@ -60,28 +73,44 @@ public sealed class Streets
         return best == int.MaxValue ? double.PositiveInfinity : best * Fine / 100.0;
     }
     /// <summary>Reckons the ground as it would be without some of what has been built by hand, or with more of it, and hands that reckoning on.</summary>
-    internal T Supposing<T>(IEnumerable<Point> cells, bool gone, Func<int[], T> then)
+    internal T Supposing<T>(IEnumerable<Point> cells, bool gone, Func<int[], T> then, IEnumerable<(Point A, Point B)>? walls = null)
     {
-        var changed = new List<(int, ushort)>();
+        var changed = new List<(int, ushort)>(); var edges = new List<(int, int, bool)>();
+        // Walls between squares: gone with the rest, or put up between squares that are otherwise left to walk on.
+        if (walls != null) foreach (var (a, b) in walls) { int ca = _field.At(a), cb = _field.At(b); if (ca < 0 || cb < 0) continue; bool was = _field.Shut(ca, cb); if (was == !gone || !_field.SetShut(ca, cb, !gone)) continue; edges.Add((ca, cb, was)); }
         foreach (var p in cells)
         {
             int c = _field.At(p); if (c < 0) continue;
             if (gone) { if (_field.Cost[c] == 0 && _hand.Contains(p) && !OnPlot(p) && _land.KindAt(p) is not (Terrain.Sea or Terrain.River)) { changed.Add((c, 0)); _field.Cost[c] = 100; } }
-            else if (_field.Cost[c] > 0) { changed.Add((c, _field.Cost[c])); _field.Cost[c] = 0; }
+            else if (walls == null && _field.Cost[c] > 0) { changed.Add((c, _field.Cost[c])); _field.Cost[c] = 0; }
         }
-        try { int well = _field.Near(Centre); return then(well < 0 ? WellFlow : _field.Flow(well)); } finally { foreach (var (c, was) in changed) _field.Cost[c] = was; }
+        try { int well = _field.Near(Centre); return then(well < 0 ? WellFlow : _field.Flow(well)); } finally { foreach (var (c, was) in changed) _field.Cost[c] = was; foreach (var (a, b, was) in edges) _field.SetShut(a, b, was); }
     }
     /// <summary>The squares built by hand that lie on the way a household would take to the well if they were not there.</summary>
-    internal List<Point> InTheWay(IReadOnlyCollection<Point> cells, Point home, int who) => Supposing(cells, true, far =>
+    internal List<Point> InTheWay(IReadOnlyCollection<Point> cells, Point home, int who, IReadOnlyCollection<(Point A, Point B)>? walls = null) => Supposing(cells, true, far =>
     {
         var found = new List<Point>(); int c = DoorCell(home), w = _field.W; if (c < 0) return found; var on = new HashSet<int>(); foreach (var p in cells) if (_field.At(p) is >= 0 and var k) on.Add(k);
         if (far[c] == int.MaxValue) { int best = -1; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { int cx = c % w + x, cy = c / w + y; if (cx >= 0 && cy >= 0 && cx < w && cy < w && far[cy * w + cx] != int.MaxValue && (best < 0 || far[cy * w + cx] < far[best])) best = cy * w + cx; } if (best < 0) return found; c = best; }
         var way = _field.Downhill(far, c, who, p => Map.Distance(p, Centre) < 3); if (way == null) return found; var need = new HashSet<int>(way);
         // And the squares a slanting step passes between.
         for (int i = 1; i < way.Count; i++) { int a = way[i - 1], b = way[i], dx = b % w - a % w, dy = b / w - a / w; if (Math.Abs(dx) == 2 || Math.Abs(dy) == 2) { int hx = dx / 2, hy = dy / 2; need.Add(a + hy * w + hx); need.Add(b - hy * w - hx); } else if (dx != 0 && dy != 0) { need.Add(a + dx); need.Add(a + dy * w); } }
+        if (walls != null)
+        {
+            // Only walls are in anybody's way: the squares on either side of each wall the way goes through.
+            var shut = new HashSet<(int, int)>(); foreach (var (a, b) in walls) { int ca = _field.At(a), cb = _field.At(b); if (ca >= 0 && cb >= 0) { shut.Add((ca, cb)); shut.Add((cb, ca)); } }
+            var beside = new HashSet<int>(); void Through(int a, int b) { if (shut.Contains((a, b))) { beside.Add(a); beside.Add(b); } }
+            for (int i = 1; i < way.Count; i++)
+            {
+                int a = way[i - 1], b = way[i], dx = b % w - a % w, dy = b / w - a / w;
+                if (Math.Abs(dx) == 2 || Math.Abs(dy) == 2) { int hx = dx / 2, hy = dy / 2, m1 = a + hy * w + hx, m2 = b - hy * w - hx; Through(a, m1); Through(m1, m2); Through(m2, b); }
+                else if (dx != 0 && dy != 0) { int s1 = a + dx, s2 = a + dy * w; Through(a, s1); Through(a, s2); Through(s1, b); Through(s2, b); }
+                else Through(a, b);
+            }
+            need = beside;
+        }
         foreach (int k in need) if (on.Contains(k)) found.Add(cells.First(p => _field.At(p) == k));
         return found;
-    });
+    }, walls);
     IReadOnlyList<(Point A, Point B)> _wall = Array.Empty<(Point, Point)>();
     /// <summary>A little broader than the timber, so that no straight step slips between two cells of a slanting wall.</summary>
     void Stakes(Point a, Point b)
@@ -141,9 +170,9 @@ public sealed class Streets
             for (int x = 0; x < side; x++)
             {
                 int c = y * side + x;
-                if (_solid[c]) { cost[c] = 0; continue; }
+                if (Stands(c)) { cost[c] = 0; continue; }
                 var p = _field.Middle(c); int land = Land.At(p);
-                bool beside = x == 0 || y == 0 || x == side - 1 || y == side - 1 || _solid[c - 1] || _solid[c + 1] || _solid[c - side] || _solid[c + side];      // nobody walks along a house wall by choice
+                bool beside = x == 0 || y == 0 || x == side - 1 || y == side - 1 || Stands(c - 1) || Stands(c + 1) || Stands(c - side) || Stands(c + side);      // nobody walks along a house wall by choice
                 double rough = 0.8 + 0.4 * World.Own(x / 9, y / 9, _seed);
                 cost[c] = (ushort)((_land.Kind[land] == Terrain.Brook ? 230 : 100 * rough * (1 - 0.45 * _tread.At(p))) + (beside ? 18 : 0));
             }
