@@ -53,7 +53,7 @@ public partial class OnlineMain : Node3D
 
         string at = host is "127.0.0.1" or "localhost" ? "" : Named(name, host, port) + ".server";       // nobody stands between two programs on one computer
         _visit = new Visit(host, port, Secret(name, host, port), at != "" && System.IO.File.Exists(at) ? System.IO.File.ReadAllBytes(at) : null); _keepServer = at;
-        _visit.Turned += f => { _frame = f; if (_begun) { _houses.Take(f); _land.Take(f); } };
+        _visit.Turned += f => { bool again = _frame is { } was && was.Day == f.Day && was.Hour == f.Hour; _frame = f; if (_begun) { _houses.Take(f); if (!again) _land.Take(f); } };
         _visit.Put += at => { if (!_begun) return; if (_downAt >= 0) { _downAt = -1; _me.Rest(); } _me.Teleport(Main.V(at), _me.Facing); };
         _visit.Said += (who, text) => { if (who > 0) _spoke = who; _talk.Add((_time, who == 0 ? $"You say: {text}" : $"Somebody near you says: {text}")); };
         _visit.Paged += _hud.SetSheet; _visit.Told += text => { _hud.Flash(text); _told.Add(text); };
@@ -195,6 +195,7 @@ public partial class OnlineMain : Node3D
         async Task Wait(double s) { double until = _time + s; while (_time < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
         async Task Snap(string name) { if (DisplayServer.GetName() == "headless") return; await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f); }
         if (OS.GetCmdlineUserArgs().Contains("--blunder")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Blunder(Wait, Snap); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--old-timber")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await OldTimber(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--assault")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Assault(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--chest")) { while (!_begun && _visit.Gone == null) await Wait(0.5); if (OS.GetCmdlineUserArgs().Contains("--tell")) await Telling(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--peace")) await Peace(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--evening")) await Evening(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--door")) await Doorstep(Wait, Snap); else await Coffer(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--wayward")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wayward(Wait, Snap); GetTree().Quit(0); return; }

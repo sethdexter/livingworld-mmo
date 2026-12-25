@@ -68,6 +68,8 @@ public readonly record struct Home(Plot Place, Design Design, Laid[]? Standing, 
 /// <summary>Everything visible in the world for one hour, copied out so the simulation can run ahead on another thread.</summary>
 public sealed class Frame
 {
+    /// <summary>The same moment again, to be changed in part. What is not changed is shared.</summary>
+    public Frame Copy() => (Frame)MemberwiseClone();
     public int Day, Hour, Season;
     public Walker[] Walkers = Array.Empty<Walker>();
     public int Count;

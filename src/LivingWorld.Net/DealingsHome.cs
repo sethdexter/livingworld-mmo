@@ -87,6 +87,7 @@ sealed partial class Dealings
     /// <summary>What a button for that does. Null if it is none of these.</summary>
     string? HomeDo(string what, Func<int, int> N, Point at) => what switch
     {
+        "taketimber" => TakeTimber(at, N(1)),
         "bedmake" => Furnish(Own.Bed, at), "hearthmake" => Furnish(Own.Hearth, at),
         "bedbreak" => Unfurnish(Own.Bed, at, at) ?? "It is gone.", "hearthbreak" => Unfurnish(Own.Hearth, at, at) ?? "It is gone.",
         "bedlet" => N(1) > 0 ? _realm.LetBed(Me, at, true) ? "It is let. Travellers who ask in the village will hear of it." : _realm.WhyNotLet(Me, at) ?? "It cannot be let." : _realm.LetBed(Me, at, false) ? "You keep it for yourself again." : _realm.BedOf(Me, at) != null ? Owing : "It is gone.",

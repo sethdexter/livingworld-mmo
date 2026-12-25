@@ -126,6 +126,18 @@ public partial class OnlineMain
         _visit.Do("use"); await Till(() => _visit.Page?.Title == "A bar", 4); await wait(0.3); await snap("2-the-price"); if (_visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Can && k.Id.StartsWith("cheer:")) is { Id: { } id }) _visit.Do(id); await wait(1); await snap("3-an-evening"); GD.PrintErr($"evening: prompt '{_visit.Stands.Prompt}', told '{string.Join(" / ", _told)}'");
     }
 
+    /// <summary>For trying it without hands: put down by a ruin with a tool, they look it over and take timber from it until the day is done.</summary>
+    async Task OldTimber(Func<double, Task> wait, Func<string, Task> snap)
+    {
+        async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.1); } Knob? Take() => _visit.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Can && k.Id.StartsWith("taketimber")).Cast<Knob?>().FirstOrDefault();
+        await Till(() => _visit.Stands.Prompt.Contains("ruin"), 60); await wait(4); await snap("1-a-ruin"); int stood = Pieces(), spells = 0; string first = ""; _visit.Paged += p => first += (p?.Title ?? "none") + "; ";
+        for (int i = 0; i < 8 && Take() == null; i++) { if (_visit.Page != null) { _visit.Do("close"); await wait(0.5); } if (!_visit.Stands.Prompt.Contains("ruin")) { await wait(1); continue; } _visit.Do("use"); await Till(() => _visit.Page != null, 2); }
+        GD.Print($"chest: pages {first}"); await wait(0.5); await snap("2-its-page");
+        for (; spells < 4 && Take() is { } k; spells++) { _visit.Do(k.Id); await wait(1.2); } await snap("3-after"); _visit.Do("close"); await wait(2); await snap("4-what-is-left");
+        GD.Print($"chest: old timber, {spells} spells, {stood} pieces before and {Pieces()} after, planks {_visit.Stands.Planks}, told '{string.Join(" / ", _told)}'");
+        int Pieces() => _frame!.Homes.Where(h => h.Standing != null).OrderBy(h => Map.Distance(h.Place.At, MyPoint)).First().Standing!.Length;
+    }
+
     /// <summary>For trying it without hands, with somebody at the server who sees to it that there is something to put by, and that the chest is then another's: three walls and a floor, a chest on it, and a hand in it.</summary>
     async Task Peace(Func<double, Task> wait, Func<string, Task> snap)
     {

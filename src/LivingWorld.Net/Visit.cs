@@ -142,7 +142,8 @@ public sealed class Visit : IDisposable
             case Tells.Ground: Protocol.UnpackGround(Land, from.GetRemainingBytesMemory()); return;
             case Tells.Hour:
                 _last = Protocol.Unpack(_last, from.GetRemainingBytesMemory()); long hour = Protocol.HourOf(_last); _hours[hour] = _last;
-                if (Now == null) { _hour = hour; Turn(_last); }
+                // The hour that is now, sent again: something in it was changed by hand.
+                if (Now == null || hour == _hour) { _hour = hour; Turn(_last); }
                 return;
             case Tells.Folk:
                 // It goes up at once with a wait and comes down slowly. Long breaks are something else.

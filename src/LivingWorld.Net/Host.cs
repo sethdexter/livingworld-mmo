@@ -97,7 +97,7 @@ public sealed partial class Host : IDisposable
         _part += delta / _o.SecondsPerHour;
         if (!_hasReady && _next == null && _part > 0.4) _next = Task.Run(() => { var t = System.Diagnostics.Stopwatch.StartNew(); Frame f; lock (_gate) f = _frames.Next(); WorstHour = Math.Max(WorstHour, t.Elapsed.TotalMilliseconds); return f; });
         // The coming hour goes out as soon as it is known, so that every game has it when the hour turns.
-        if (_next is { IsCompleted: true }) { _ready = _next.GetAwaiter().GetResult(); _next = null; _hasReady = true; foreach (var g in _guests.Values) SendHour(g, _ready); }
+        if (_next is { IsCompleted: true }) { _ready = _next.GetAwaiter().GetResult(); _next = null; _hasReady = true; if (_rebuilt) { _rebuilt = false; lock (_gate) _frames.HomesNow(_ready); } foreach (var g in _guests.Values) SendHour(g, _ready); }
         if (_part >= 1)
         {
             if (_hasReady) { _now = _ready; _hasReady = false; _part = Math.Min(_part - 1, 0.3); }
@@ -223,6 +223,17 @@ public sealed partial class Host : IDisposable
     void Send(Guest g, NetDataWriter w, DeliveryMethod how = DeliveryMethod.ReliableOrdered) { var made = g.Line.Seal(w.AsReadOnlySpan(), how); g.Peer.Send(made, how); BytesOut += made.Length; }
     void Send(Guest g, byte[] all) { var made = g.Line.Seal(all, DeliveryMethod.ReliableOrdered); g.Peer.Send(made, DeliveryMethod.ReliableOrdered); BytesOut += made.Length; }
 
+    /// <summary>
+    /// Somebody has changed a house in the middle of an hour. Everybody is sent this hour again with the house as it stands now, and the one
+    /// after it, which was looked at before. Only what differs goes over the line. The gate is held.
+    /// </summary>
+    void TellHomes()
+    {
+        var now = _now.Copy(); _frames.HomesNow(now); _now = now; _rebuilt = _next != null; if (_hasReady) { _ready = _ready.Copy(); _frames.HomesNow(_ready); }
+        foreach (var g in _guests.Values) { SendHour(g, _now); if (_hasReady) SendHour(g, _ready); }
+    }
+    /// <summary>A house was changed while the coming hour was being worked out, which may not know of it.</summary>
+    bool _rebuilt;
     void SendHour(Guest g, Frame f)
     {
         // Everybody who was here an hour ago needs the same difference, so it is worked out once.
