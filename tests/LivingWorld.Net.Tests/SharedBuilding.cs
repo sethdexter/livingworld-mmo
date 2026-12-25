@@ -93,6 +93,17 @@ public class SharedBuilding
         b.Do("chestin:" + (int)Ware.Bread); Assert.True(Until(host, both, () => chest.Has(Ware.Bread) == 5)); a.Do("chestshare:0"); Assert.True(Until(host, both, () => !chest.Shared)); b.Do("chestout:" + (int)Ware.Bread); Until(host, both, () => false, 0.5); Assert.Equal(5, chest.Has(Ware.Bread)); Assert.True(Until(host, both, () => b.Page?.Title != "A friend's chest"));
     }
 
+    /// <summary>A chest in the way of a household that has taken the ground into use: its keeper reads whose and how long, near it and from afar, and afterwards who has it.</summary>
+    [Fact]
+    public void AKeeperIsWarnedOfAChestInSomebodysWay()
+    {
+        var (host, a, b, both, ann, _, x, z) = Site(); using var h = host; using var p = a; using var q = b; var r = host.Realm; bool Says(Visit v, string what) => v.Page?.Lines.Any(l => l.Text.Contains(what)) == true;
+        a.PutUp(a.Who, "floor_plank", x + 1, z + 1, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 1))); ann.Take(Ware.Tool, 1); Place(host, a, new(x + 1, -(z + 1))); a.PutUp(a.Who, "chest_ironbound", x + 1, z + 1, 0, 0); Assert.True(Until(host, both, () => r.Chests.Count == 1)); var chest = r.Chests[0];
+        a.Do("mine"); Assert.True(Until(host, both, () => Says(a, "In your chest"))); Assert.False(Says(a, "in their way")); void Set(object on, string what, object to) => on.GetType().GetProperty(what)!.SetValue(on, to); var f = r.Families.First(k => !k.Gone);
+        Set(chest, "InWaySince", r.Day - 10); Set(chest, "InWayOf", f.Id); string warns = $"The {r.NameOf(f)} family use the ground"; Assert.True(Until(host, both, () => Says(a, warns) && Says(a, $"In {r.DaysToClear(chest)} days"))); a.Do("close"); Place(host, a, new(x + 1, -(z + 12))); Until(host, both, () => false, 0.4); a.Do("mine"); Assert.True(Until(host, both, () => Says(a, "You have a chest") && Says(a, warns)));
+        b.Do("mine"); Assert.True(Until(host, both, () => b.Page != null)); Assert.False(Says(b, "in their way")); Set(ann, "ChestLost", "Broken up by somebody."); Set(ann, "ChestLostOn", r.Day); Assert.True(Until(host, both, () => Says(a, "Broken up by somebody."))); Assert.False(Says(b, "Broken up"));
+    }
+
     /// <summary>A bed from the page and a hearth from the build menu, seen by both. Night finds its keeper in it, and nobody else may take it apart.</summary>
     [Fact]
     public void ABedAndAHearthOfOnesOwnAreSleptBy()

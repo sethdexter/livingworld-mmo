@@ -28,6 +28,7 @@ sealed partial class Dealings
     /// <summary>On the page about themselves: the chest they stand at, or what one would take here, and where theirs stand.</summary>
     void ChestRows(List<Line> rows)
     {
+        if (Me.ChestLostOn >= 0 && _realm.Day - Me.ChestLostOn is >= 0 and < 30) rows.Add(new($"[color=#c9a227]{Me.ChestLost}[/color]"));
         if (_realm.ChestOf(Me, At) is { } here) { ChestRows(rows, here); return; }
         string? why = _realm.WhyNoChest(Me, At); bool floor = why == null || !why.StartsWith("A chest wants") && !why.StartsWith("A chest stands") && !why.StartsWith("Something stands");
         if (floor) rows.Add(new($"A chest on this floor would keep what you put in it off your back: {Realm.PlanksForAChest} planks, a tool and a quarter of the day.{(why != null ? "\n" + Faint(why) : "")}", new Knob("chestmake", "Make a chest", why == null)));
@@ -41,7 +42,7 @@ sealed partial class Dealings
         > 0.01 => "Part of the room is open to the sky.",
         _ => shut > 0.2 ? "Walls stand by it, but it is open to the sky." : "Nothing stands round it or over it."
     };
-    static string News(Chest c) => c.Word != "" ? $"\n[color=#c9a227]{c.Word}[/color]" : "";
+    string News(Chest c) => (c.Word != "" ? $"\n[color=#c9a227]{c.Word}[/color]" : "") + (_realm.DaysToClear(c) is { } days ? $"\n[color=#c9a227]The {_realm.NameOf(_realm.Families[c.InWayOf])} family use the ground it stands on now, and it is in their way. {(days > 1 ? $"In {days} days" : days == 1 ? "Tomorrow" : "Today")} they break it up and keep what is in it. Empty it and take it apart before then.[/color]" : "");
     void ChestRows(List<Line> rows, Chest c)
     {
         var inside = Enum.GetValues<Ware>().Where(w => c.Has(w) > 0).ToList(); var stowed = c.Stowed.ToList(); double within = _realm.Within(c);
