@@ -277,8 +277,8 @@ public partial class RealmMain
         _toldBuilt = _built.Lots.Version;
         _toldCells = GroundCells();
         var middles = _toldCells.OrderBy(c => c).Select(Middle).ToArray();
-        var shut = Lots.Shut(_built.Lots.All); var doors = Realm.DoorsIn(_built.Lots.All);
-        lock (_gate) _realm.SetBuilt(_self!, middles, shut, doors);
+        var shut = Lots.Shut(_built.Lots.All); var doors = Realm.DoorsIn(_built.Lots.All); var roofed = Realm.RoofsIn(_built.Lots.All);
+        lock (_gate) _realm.SetBuilt(_self!, middles, shut, doors, roofed);
     }
 
     /// <summary>What the people of a village pulled down because it stood in their way comes off the screen, on every floor, and its planks and blocks lie where they fell, still the builder's.</summary>
