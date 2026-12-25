@@ -65,9 +65,6 @@ sealed class Yards
 
     // ---- walls ----
 
-    static bool IsWall(string piece) => Lots.PartOf(piece)?.Role == Role.Wall && !piece.Contains("_door") && !piece.Contains("shopfront") && !piece.EndsWith("_gap") && piece is not ("fence_gate" or "hitching_post" or "washing_line");
-    static bool IsLow(string piece) => piece.StartsWith("fence_") || piece is "hedge" or "wall_drystone";
-
     /// <summary>A lot has changed: works out its walls anew. One that is gone has none.</summary>
     public void Changed(Lot lot)
     {
@@ -80,8 +77,8 @@ sealed class Yards
     internal static List<BuiltWall> Standing(Lot? lot, IEnumerable<Laid> pieces, Func<Vector3, Point> at)
     {
         var ends = new Dictionary<(int, int, int), List<Vector2>>(); var plan = new List<(Laid P, Vector2 A, Vector2 B)>(); var now = new List<BuiltWall>();
-        foreach (var p in pieces) if (IsWall(p.Piece)) { var (a, b) = Line(p); plan.Add((p, a, b)); Ends(p, a).Add(b - a); Ends(p, b).Add(a - b); }
-        foreach (var (p, a, b) in plan) { var way = Vector2.Normalize(b - a); now.Add(new BuiltWall(lot, At(a + way * Gives(p, a, b - a), p.Y), At(b - way * Gives(p, b, a - b), p.Y), Footing + p.Y, Footing + p.Y + (IsLow(p.Piece) ? 1.1 : Lots.Storey))); }
+        foreach (var p in pieces) if (Lots.IsWall(p.Piece)) { var (a, b) = Line(p); plan.Add((p, a, b)); Ends(p, a).Add(b - a); Ends(p, b).Add(a - b); }
+        foreach (var (p, a, b) in plan) { var way = Vector2.Normalize(b - a); now.Add(new BuiltWall(lot, At(a + way * Gives(p, a, b - a), p.Y), At(b - way * Gives(p, b, a - b), p.Y), Footing + p.Y, Footing + p.Y + (Lots.IsLow(p.Piece) ? 1.1 : Lots.Storey))); }
         return now;
         List<Vector2> Ends(in Laid p, Vector2 at) { var key = ((int)MathF.Round(at.X * 4), (int)MathF.Round(at.Y * 4), (int)MathF.Round(p.Y * 4)); return ends.TryGetValue(key, out var l) ? l : ends[key] = new(); }
         float Gives(in Laid p, Vector2 at, Vector2 away) { var there = Ends(p, at); return (float)(there.Count < 2 ? FreeEnd : there.Any(o => Vector2.Dot(Vector2.Normalize(o), Vector2.Normalize(away)) < -0.99f) ? 0 : Corner); }

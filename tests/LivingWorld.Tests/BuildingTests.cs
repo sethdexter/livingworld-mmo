@@ -14,6 +14,27 @@ public class BuildingByHand
     }
 
     [Fact]
+    public void Walls_shut_the_way_between_two_squares_and_doors_do_not()
+    {
+        // A room of two squares by two with a door to the south, and a floor before it. Aimed at from inside or outside, a wall shuts the same way.
+        var lots = new Lots(); foreach (int x in new[] { -1, 1 }) foreach (int z in new[] { -1, 1, 3 }) Put(lots, "floor_plank", x, z);
+        Put(lots, "wall_timber", -1, 2.2f); Put(lots, "wall_timber_door", 1, 2.2f); Put(lots, "wall_timber", -1, -1.8f); Put(lots, "wall_stone_window", 1, -2.2f);
+        Put(lots, "wall_timber", -2.2f, 1); Put(lots, "wall_timber", -1.8f, -1); Put(lots, "wall_timber", 2.2f, 1); Put(lots, "wall_timber", 2.2f, -1); Put(lots, "wall_timber", 2.2f, 1, 1);
+        var shut = Lots.Shut(lots.All); Assert.Equal(7, shut.Length); bool Between(double ax, double ay, double bx, double by) => shut.Contains((new Point(ax, ay), new Point(bx, by)));
+        Assert.True(Between(-1, -3, -1, -1)); Assert.False(Between(1, -3, 1, -1));       // the wall and the door to the south, y being north
+        Assert.True(Between(1, 1, 1, 3)); Assert.True(Between(-3, 1, -1, 1)); Assert.True(Between(1, -1, 3, -1)); Assert.False(Between(-1, -1, 1, -1)); Assert.False(Between(-1, -1, -1, 1));
+        Assert.All(shut, s => Assert.Equal(2, Map.Distance(s.A, s.B)));
+    }
+
+    [Theory, InlineData(0.8f, 0.8f), InlineData(0.8f, -0.8f), InlineData(-0.8f, 0.8f), InlineData(-0.8f, -0.8f)]
+    public void A_corner_cut_off_joins_the_walls_on_either_side(float dx, float dz)
+    {
+        // One square closed by an angled wall and the two sides behind it: nothing leads out of it.
+        var lots = new Lots(); Put(lots, "wall_timber_diagonal", 1 + dx, 1 + dz); Put(lots, "wall_timber", 1 - Math.Sign(dx) * 1.2f, 1); Put(lots, "wall_timber", 1, 1 - Math.Sign(dz) * 1.2f);
+        var here = new Point(1, -1); var shut = Lots.Shut(lots.All); Assert.Equal(4, shut.Length); Assert.All(shut, s => Assert.True(s.A == here || s.B == here));
+    }
+
+    [Fact]
     public void Pieces_jump_to_the_grid_each_in_its_own_way()
     {
         var lots = new Lots();

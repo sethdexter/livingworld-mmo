@@ -558,6 +558,29 @@ public sealed class Lots
         return found;
     }
 
+    /// <summary>A piece that nobody walks through. Doors, gates, shop fronts and gaps let people by, and so do the things that only stand on a wall's line.</summary>
+    public static bool IsWall(string piece) => PartOf(piece)?.Role == Role.Wall && !piece.Contains("_door") && !piece.Contains("shopfront") && !piece.EndsWith("_gap") && piece is not ("fence_gate" or "hitching_post" or "washing_line");
+    /// <summary>A wall that stops feet but not a blow, nor a look.</summary>
+    public static bool IsLow(string piece) => piece.StartsWith("fence_") || piece is "hedge" or "wall_drystone";
+
+    /// <summary>
+    /// Where walls stand at ground level, as pairs of neighbouring squares nobody can step between: the middles of both, on the map (y north).
+    /// Each pair comes once, the western or southern square first, in the same order whatever order the pieces went up in.
+    /// A wall across a square from corner to corner shuts the two sides of it that lie before the wall.
+    /// </summary>
+    public static (Point A, Point B)[] Shut(IEnumerable<Lot> lots)
+    {
+        var shut = new HashSet<(int X, int Y, bool East)>();        // by the western or southern square, and whether the other lies east or north of it
+        foreach (var lot in lots) foreach (var p in lot.Pieces)
+        {
+            if (FloorOf(p) != 0 || !IsWall(p.Piece)) continue; int turn = (p.Turn % 360 + 360) % 360; float x = (lot.X + p.X) / Cell, y = -(lot.Z + p.Z) / Cell;
+            if (PartOf(p.Piece)!.Fit != Fit.Diagonal) { if (turn % 180 == 0) shut.Add(((int)MathF.Floor(x), (int)MathF.Round(y) - 1, false)); else shut.Add(((int)MathF.Round(x) - 1, (int)MathF.Floor(y), true)); continue; }
+            int cx = (int)MathF.Floor(x), cy = (int)MathF.Floor(y); bool east = turn is 0 or 90, south = turn is 0 or 270; shut.Add((east ? cx : cx - 1, cy, true)); shut.Add((cx, south ? cy - 1 : cy, false));
+        }
+        return shut.OrderBy(s => s).Select(s => (Middle(s.X, s.Y), s.East ? Middle(s.X + 1, s.Y) : Middle(s.X, s.Y + 1))).ToArray();
+        static Point Middle(int x, int y) => new(x * Cell + Cell / 2, y * Cell + Cell / 2);
+    }
+
     /// <summary>The floor a piece belongs to. A beam belongs to the floor whose walls it tops.</summary>
     public static int FloorOf(in Laid piece)
     {
