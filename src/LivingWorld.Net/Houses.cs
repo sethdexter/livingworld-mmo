@@ -26,6 +26,11 @@ sealed class HouseWalls
         double turn = h.Place.Facing + Math.PI / 2, c = Math.Cos(turn), s = Math.Sin(turn); var at = h.Place.At; var wonk = new Wonk((int)(Hash((uint)i) % Wonk.Seeds), HalfWidth, h.Design.Storeys * Lots.Storey);
         var walls = Yards.Standing(null, h.Standing ?? Architect.Draw(h.Design, out _), v => { var b = wonk.Bend(v); return new(at.X + b.X * c + b.Z * s, at.Y + b.X * s - b.Z * c); }); _known[i] = (h, walls); return walls;
     }
+    /// <summary>Whether a spot is on the plot of a house.</summary>
+    public bool Near(Point p)
+    {
+        for (int x = In(p.X - Reach); x <= In(p.X + Reach); x++) for (int y = In(p.Y - Reach); y <= In(p.Y + Reach); y++) if (_near.TryGetValue((x, y), out var some)) foreach (int i in some) if (Map.Distance(_homes[i].Place.At, p) < Reach) return true; return false;
+    }
     /// <summary>Whether a wall of a house stands between two spots.</summary>
     public bool Between(Point a, Point b, double up)
     {

@@ -148,6 +148,22 @@ public class SharedBuilding
         Place(host, b, new(at.X, at.Y - 9)); Place(host, a, at); a.TakeDown(a.Who, (float)at.X, (float)-at.Y, 0, "bar_counter"); Assert.True(Until(host, both, () => b.Things.All(t => t.Own != Own.Bar))); Assert.Equal(Realm.PotsForABar, ann.Has(Ware.Pot)); Assert.True(Pieces(b, 2));
     }
 
+    /// <summary>A game that says it is high up is believed where a floor could bear it and stairs lead there, and nowhere else.</summary>
+    [Fact]
+    public void NobodyFloatsOverAWallOrOutOfReach()
+    {
+        var (host, a, b, both, ann, _, x, z) = Site(); using var h = host; using var p = a; using var q = b; int backs = 0; b.Put += _ => backs++; ann.Take(Stuff.Plank, 60); float Up() => (float)typeof(Host).GetNestedType("Guest", BindingFlags.NonPublic)!.GetField("Up")!.GetValue(SharedFights.Guest(host, b))!;
+        void Goes(Point to, float up, double seconds = 0.5) { b.Stand(to, up, 0, Gait.Walk); Until(host, both, () => false, seconds); }
+        // In the open nothing bears them, so a wall stops them as it stops anybody.
+        for (int i = -1; i <= 1; i++) a.PutUp(a.Who, "wall_timber", x + 1 + 2 * i, z, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 3))); Place(host, b, new(x + 1, -(z - 0.8))); Until(host, both, () => false, 0.4); backs = 0;
+        Goes(new(x + 1, -(z - 0.8)), 6); Assert.InRange(Up(), 0, 0.7f); Assert.Equal(0, backs); Goes(new(x + 1, -(z + 0.8)), 6); Assert.Equal(1, backs);
+        // With a floor over there and stairs to it behind the wall, they still do not get up from this side of it.
+        a.PutUp(a.Who, "floor_plank", x + 1, z + 1, 0, 0); a.PutUp(a.Who, "ladder_plank", x + 1, z + 1, 0, 0); a.PutUp(a.Who, "floor_plank_hatch", x + 1, z + 1, 1, 0); Assert.True(Until(host, both, () => Pieces(a, 6)), string.Join(" ", a.Built.Values.SelectMany(l => l.Lot.Pieces).Select(k => k.Piece)));
+        Goes(new(x + 1, -(z - 0.8)), 3.2f); Assert.InRange(Up(), 0, 0.7f); Goes(new(x + 1, -(z + 0.8)), 3.2f); Assert.Equal(2, backs);
+        // From within they climb it, are up there, and come down again, and nobody puts them back.
+        Place(host, b, new(x + 1, -(z + 1.2))); Until(host, both, () => false, 0.4); backs = 0; for (int i = 1; i <= 8; i++) Goes(new(x + 1, -(z + 1.2)), i * 0.4f, 0.15); Assert.Equal(3.2f, Up(), 1); Goes(new(x + 1.4, -(z + 1)), 3.2f); Assert.Equal(3.2f, Up(), 1); Goes(new(x + 1, -(z + 1.2)), 0); Assert.Equal(0, Up()); Assert.Equal(0, backs);
+    }
+
     /// <summary>Four walls round somebody, and they can climb out into the open. With a way out on foot, or from outside, there is nothing to climb.</summary>
     [Fact]
     public void WhoeverIsWalledInClimbsOutAndNobodyClimbsIn()

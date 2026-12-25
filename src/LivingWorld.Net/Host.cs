@@ -164,11 +164,32 @@ public sealed partial class Host : IDisposable
     /// </summary>
     bool Steps(Guest g, Point at, float up)
     {
-        double far = Map.Distance(at, g.At); g.Leave -= far; _houses.Take(_now.Homes); double feet = Math.Min(up, g.Up);
+        double far = Map.Distance(at, g.At); g.Leave -= far; _houses.Take(_now.Homes); up = Bears(g, at, up); double feet = Math.Min(up, g.Up);
         if (g.Leave >= 0 && !(Protocol.Deep(Realm.Land, _now, at) && !Protocol.Deep(Realm.Land, _now, g.At)) && !_yards.Between(g.At, at, feet, false, g.Who) && !_houses.Between(g.At, at, feet)) { g.At = at; g.Up = Math.Clamp(up, 0, 40); return true; }
         g.Leave = Math.Max(g.Leave + far, 0); g.Puts++; g.Stepped = 0; PutBack++; var w = new NetDataWriter(); w.Put((byte)Tells.Put); w.Put(g.Puts); w.Put((float)g.At.X); w.Put((float)g.At.Y); Send(g, w); return false;
     }
     readonly HouseWalls _houses = new();
+    /// <summary>As high as anybody gets in the open, on a step or a stone; how far from the middle of a building of the land's it may still bear them; and how far from a piece somebody built.</summary>
+    const float OnFoot = 0.65f; const double WorkBears = 24, PieceBears = 3;
+    /// <summary>
+    /// How high up somebody can be who says so. High up there is a building under them, and in what players have built they got there by
+    /// stairs or a ladder with no wall in between. Otherwise they are taken to stand lower, where walls stop them and blows reach them.
+    /// </summary>
+    float Bears(Guest g, Point at, float up)
+    {
+        if (up <= OnFoot) return Math.Max(0, up); if (_houses.Near(at) || _now.Works.Any(w => w.Standing > 0 && Map.Distance(w.Place.At, at) < WorkBears)) return up;
+        bool floor = false, stairs = false; float top = 0;
+        foreach (var yard in _yards.All) foreach (var lot in yard.Lots.All)
+        {
+            if (Math.Abs(lot.X - at.X) > Lot.Reach + PieceBears || Math.Abs(-lot.Z - at.Y) > Lot.Reach + PieceBears) continue;
+            foreach (var p in lot.Pieces)
+            {
+                var spot = new Point(lot.X + p.X, -(lot.Z + p.Z)); if (Map.Distance(spot, at) > PieceBears) continue; bool climbs = Lots.PartOf(p.Piece)?.Role is Role.Stairs or Role.Ladder; if (!climbs && Lots.FloorOf(p) == 0) continue;
+                floor = true; top = Math.Max(top, p.Y + (climbs ? Lots.Storey : 0) + 1); stairs |= climbs && up > p.Y - 0.5f && !_yards.Between(at, spot, p.Y, false, g.Who);
+            }
+        }
+        return !floor ? OnFoot : Math.Min(up, stairs ? top : Math.Max(OnFoot, Math.Min(top, g.Up)));
+    }
 
     void Hear(Guest g, NetDataReader from)
     {
