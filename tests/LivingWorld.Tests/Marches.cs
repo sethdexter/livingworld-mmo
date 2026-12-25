@@ -57,21 +57,28 @@ public class Marches
         Assert.True(won > lost && paid > 0, $"{won} won, {lost} lost, {paid} for coin");
     }
 
-    /// People set out only when they reckon themselves strong enough, so of their own marches about one in a hundred is lost: too few to look for in four lands. Here one is lost for a reason: sixty strangers say they will come and stay away.
+    /// People set out only when they reckon themselves strong enough, so of their own marches about one in a hundred is lost: too few to look for in four lands.
+    /// Here sixty strangers say they will come and stay away. The village counts on them and sends few of its own. At the camp those few see that nobody has come, and go home without a blow struck.
     [Fact]
-    public void AMarchThatThoseWhoSaidTheyWouldComeStayAwayFromIsThrownBackAndTheCoinGoesHomeBarWhatTheDeadWereOwed()
+    public void AMarchThatThoseWhoSaidTheyWouldComeStayAwayFromTurnsBackWithoutABlowAndTheCallStandsWithoutThem()
     {
         for (int seed = 1; seed <= 6; seed++)
         {
-            var r = new Realm(new RealmOptions { Seed = seed }); r.RunDays(8 * World.DaysPerYear); var here = r.Settle(3_000_000); var friends = Enumerable.Range(0, 60).Select(_ => r.Settle(0)).ToList();
+            var r = new Realm(new RealmOptions { Seed = seed }); r.RunDays(8 * World.DaysPerYear); var frames = new RealmFrames(r); var here = r.Settle(3_000_000); var friends = Enumerable.Range(0, 60).Select(_ => r.Settle(0)).ToList();
             foreach (var c in (from s in r.Places.Where(p => p.Living) from t in r.Threats(s.Id) where !t.Road && t.Trolls > 4 orderby t.Trolls descending, s.Id select (S: s, t.Clan)).ToList())
             {
                 if (r.Musters.Any(o => o.Place == c.S.Id) || r.CallOut(here, c.S.Centre, c.Clan, false, 0) is not { } m) continue;
                 foreach (var f in friends) { r.GoAlong(f, m, true); r.Stands(f, new(0, 0)); } r.Stands(here, new(0, 0)); long purse = Math.Max(0, m.Asks) + 2000; r.CallOut(here, c.S.Centre, c.Clan, false, purse);
-                long had = here.Coins; int won = r.MarchesWon, lost = r.MarchesLost; var party = new List<int>(); for (int d = 0; d < 6 && r.Musters.Contains(m); d++) { r.StepDay(); if (m.Party.Count > 0) party = m.Party.ToList(); }
+                long had = here.Coins; int turned = r.MarchesTurnedBack; var party = new List<int>(); bool fought = false;
+                for (int h = 0; h < 24 * 6 && r.MarchesTurnedBack == turned && r.Musters.Contains(m); h++) { var f = frames.Next(); if (m.Party.Count > 0) party = m.Party.ToList(); fought |= f.Fights.Any(x => x.Defenders.Intersect(party).Any()); }
                 if (party.Count == 0) continue;
-                Assert.False(r.Musters.Contains(m)); Assert.Equal(won, r.MarchesWon); Assert.Equal(lost + 1, r.MarchesLost); Assert.Contains(r.Events, e => e.Text.Contains($"from {c.S.Name} go out") && e.Text.Contains("thrown back"));
-                bool dead = party.Any(i => !r.Souls[i].Alive); Assert.InRange(here.Coins - had, dead ? 2000 : purse, purse); Assert.All(friends, f => Assert.Equal(0, f.Coins)); Assert.Equal(r.CoinsBrought, r.CountCoins()); return;
+                for (int h = 0; h < 24 && frames.Next() is var f; h++) fought |= f.Fights.Any(x => x.Defenders.Intersect(party).Any());
+                Assert.Equal(turned + 1, r.MarchesTurnedBack); Assert.False(fought, "they were shown fighting"); Assert.All(party, i => Assert.True(r.Souls[i].Alive)); Assert.InRange(party.Count, 1, m.Wants / 2);
+                Assert.Contains(r.Events, e => e.Kind == "battle" && e.Text.Contains($"from {c.S.Name} go out") && e.Text.Contains("60 who said they would be there are not") && e.Text.Contains("turn back"));
+                // The call stands, without the sixty, and the coin still lies ready for whoever goes in their place.
+                Assert.Contains(m, r.Musters); Assert.Empty(m.With); Assert.Equal(had, here.Coins); Assert.Equal(purse, m.Purse); Assert.Equal(r.CoinsBrought, r.CountCoins());
+                if (m.Out < 0) { Assert.True(r.TakeBack(here, m)); Assert.Equal(had + purse, here.Coins); Assert.Equal(r.CoinsBrought, r.CountCoins()); }
+                return;
             }
         }
         Assert.Fail("no camp anybody went out against");

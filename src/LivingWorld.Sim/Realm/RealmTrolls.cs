@@ -27,6 +27,8 @@ public sealed record Fight(int Day, int Hour, Point At, double Facing, int Clan,
 {
     /// <summary>Who had the better of it. A raid knows only when its hour is over.</summary>
     public bool TrollsWon { get; internal set; }
+    /// <summary>Nobody struck a blow: those who went out turned back.</summary>
+    public bool CalledOff { get; internal set; }
 }
 
 /// <summary>

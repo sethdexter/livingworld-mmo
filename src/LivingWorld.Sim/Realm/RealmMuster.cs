@@ -37,6 +37,8 @@ public sealed partial class Realm
     /// <summary>People will not go unless they are this much stronger than the trolls; how long a call stands; and how far people come from to join.</summary>
     const double WantsOdds = 1.3, HearsOf = 5000; const int CallStands = 20;
     public int MarchesWon { get; private set; } public int MarchesLost { get; private set; }
+    /// <summary>How often people went out and came home without a blow struck, because some who had said they would be there were not.</summary>
+    public int MarchesTurnedBack { get; private set; }
 
     /// <summary>How strong they take the trolls to be. They go by what somebody saw from a hill, and it may be a good way off.</summary>
     double Rumour(Muster m) => Against(m).Sum(i => Strength(Souls[i])) * (0.6 + 0.7 * Own(m.Clan * 61 + m.Place, m.Begun, 98));
@@ -161,6 +163,13 @@ public sealed partial class Realm
     {
         var fight = Fights[m.At]; var fallen = (List<int>)fight.Fallen; var clan = Clans[m.Clan]; var s = Places[m.Place]; int day = fight.Day;
         var trolls = fight.Trolls.Select(i => Souls[i]).Where(p => p.Alive).ToList(); var party = fight.Defenders.Select(i => Souls[i]).Where(p => p.Alive).ToList(); var there = m.With.Where(w => w.StoodAt is { } at && Map.Distance(at, fight.At) < 150).ToList();
+        // At the camp they see who has come. If some who said they would be there are not, and without them they are fewer than they would have set out as, nobody strikes a blow: they go home, and the call stands without those who stayed away.
+        if (m.With.Count > there.Count && trolls.Count > 0 && party.Sum(Strength) + there.Sum(Might) < Rumour(m) * 1.1)
+        {
+            int away = m.With.Count - there.Count; m.With.RemoveAll(w => !there.Contains(w)); fight.CalledOff = true; m.Party.Clear(); m.Owed.Clear(); m.Out = -1; m.At = -1; MarchesTurnedBack++; Reckon(m);
+            string against = m.Road ? "the trolls on the road" : $"{clan.Name}'s camp", stayed = away == 1 ? "One who said they would be there is not" : $"{away} who said they would be there are not";
+            Tell("battle", party.Count + there.Count == 0 ? $"Nobody goes out from {s.Name} against {against}. {stayed}." : $"{party.Count + there.Count} from {s.Name} go out against {against}. {stayed}, and they turn back without a blow struck.", fight.Hour + 1, day); return;
+        }
         int breaks = fight.Trolls.Count * 2 / 3; double folk = party.Sum(Strength); var went = party.ToList();
         bool lost = trolls.Count > breaks && (party.Count == 0 || Blows(trolls, party, 1 + there.Sum(Might) / Math.Max(0.1, folk), fallen, breaks)); fight.TrollsWon = lost; int slain = fight.Trolls.Count(i => _downed.Contains(i)); Bury(fallen, day); _musters.Remove(m);
         int heads = went.Count + there.Count; long purse = m.Purse; string who = $"{went.Count} from {s.Name}{(there.Count > 0 ? there.Count == 1 ? " and a stranger" : $" and {there.Count} strangers" : "")}";
