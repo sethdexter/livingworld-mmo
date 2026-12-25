@@ -67,7 +67,7 @@ sealed partial class Dealings
 
     (Hand What, int Id, Undertaking? Job, string Prompt) Look()
     {
-        if (_realm.SpillAt(At, SpillReach) is { } lies) return (Hand.Spill, 0, null, lies.Of == Me ? "F  take up what you dropped" : lies.Free ? "F  take what lies here" : "F  take what lies here, which is not yours");
+        if (_realm.SpillAt(At, SpillReach) is { } lies) return (Hand.Spill, 0, null, lies.Of == Me ? "F  take up what is yours here" : lies.Free ? "F  take what lies here" : "F  take what lies here, which is not yours");
         if (Mine().FirstOrDefault(t => Map.Distance(t.Job.At, At) <= HireBoard.Near && Ready(t)) is { } job) return (Hand.Job, 0, job, "F  " + What(job.Job));
         // Their own chest before whoever and whatever is about; somebody else's only from close by, or if nobody is nearer.
         var chest = AtHand(); var mine = Nearest(); if (mine == Own.Bed) return (Hand.Home, 0, null, "F  see to your bed"); if (mine == Own.Bar) return (Hand.Bar, 0, null, "F  see to your bar"); if (mine == Own.Door) return (Hand.HouseDoor, 0, null, "F  see to your door"); if (chest?.Keeper == Me) return (Hand.Chest, chest.Id, null, "F  open your chest"); if (chest != null && Shares(chest)) return (Hand.Chest, chest.Id, null, "F  open your friend's chest");

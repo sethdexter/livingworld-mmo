@@ -165,8 +165,8 @@ public sealed partial class Host
                 if (piece.Paid && Lots.PartOf(piece.Piece) is { } part) { var had = lies.GetValueOrDefault(square); lies[square] = (had.Planks + part.Planks, had.Blocks + part.Blocks); }
             }
             foreach (var ((x, z), (planks, blocks)) in lies) Realm.LeaveLying(keeper, new(x * 2 + 1, -(z * 2 + 1)), planks, blocks);
-            foreach (var lot in changed) Built(yard, lot); bool fell = Realm.FellIn(keeper); Realm.ClearedAway(keeper); if (changed.Count == 0) continue;
-            foreach (var g in _guests.Values) if (g.Who == yard.Keeper) g.Deals.Say(fell ? "What you built has fallen in. Nobody had set a plank in it for years. What is still sound of it lies where it stood." : "People have pulled down what you built in their way. The planks and blocks lie where it stood. J tells you who.");
+            foreach (var lot in changed) Built(yard, lot); bool fell = Realm.FellIn(keeper); int broke = keeper.BrokeOn == Realm.Day ? keeper.BrokeWithHome : 0; Realm.ClearedAway(keeper); broke = keeper.BrokeOn == Realm.Day ? keeper.BrokeWithHome - broke : 0; if (changed.Count == 0) continue;
+            foreach (var g in _guests.Values) if (g.Who == yard.Keeper) g.Deals.Say((fell ? "What you built has fallen in. Nobody had set a plank in it for years. What is still sound of it lies where it stood." : "People have pulled down what you built in their way. The planks and blocks lie where it stood. J tells you who.") + (broke > 0 ? $" {(broke == 1 ? "One thing" : $"{broke} things")} that stood inside came apart with it, and what is left of {(broke == 1 ? "it" : "them")} lies there too." : ""));
         }
     }
 
