@@ -712,6 +712,14 @@ public partial class RealmMain
             Stand(mid); await Frames(20); Open("mine"); await Snap("01h-a-door-of-your-own"); var door = _realm.DoorOf(me, MyPoint); var offer = _realm.DoorLockOffer(me, MyPoint); long had = me.Coins; FolkDo("folk:doorlock");
             Check(door != null && (offer == null || door.Locked && me.Coins == had - offer.Value.Price && _realm.LockedIn(me, chestAt) && _realm.Hard(chest) > open), offer == null ? "no smith here has iron to spare for a lock on the door" : $"{_realm.Souls[offer.Value.Who].Name} the smith fits a lock to the door for {offer.Value.Price}; the chest behind it is {_realm.Hard(chest):P0} safe from a night visit, {open:P0} before"); if (door == null) return;
             Open("mine"); await Snap("01i-a-lock-on-the-door"); ClosePage();
+            // A bed let behind the locked door: while the keeper is about the house is open, and whoever comes is let in. Kept for oneself again, it is shut to them.
+            if (door.Locked)
+            {
+                me.Take(Ware.Plank, Realm.PlanksForABed); me.Take(Ware.Cloth, Realm.ClothForABed); Stand(inside); bool bed = _realm.MakeBed(me, inside) != null && _realm.LetBed(me, inside, true); var caller = _realm.Settle(0);
+                bool isOpen = _realm.OpenHouse(door) && _realm.OpensTo(door, caller) && !_realm.LockedOut(caller, me, chestAt); Stand(mid); await Frames(10); Open("mine"); await Snap("01i-b-an-open-house"); ClosePage();
+                bool isShut = _realm.LetBed(me, inside, false) && !_realm.OpenHouse(door) && !_realm.OpensTo(door, caller) && _realm.OpensTo(door, me) && _realm.LockedOut(caller, me, chestAt);
+                Check(bed && isOpen && isShut, $"with a bed let behind the locked door and the keeper about the house is open and a caller is let in ({isOpen}); the bed kept for oneself again, the door is shut to them ({isShut})");
+            }
             // Somebody else comes for the chest: nothing without a tool; with one the lock is forced and the chest emptied.
             var thief = _realm.Settle(0); thief.Take(Ware.Bread, 12); thief.Lodges = false; _realm.Drink(thief, mid); var none = _realm.Rifle(thief, chestAt); bool held = !door.Locked || none.What == "" && chest.Coins == 300;
             thief.Take(Ware.Tool, 1); var got = _realm.Rifle(thief, chestAt); Check(held && got.Value == 300 && !door.Locked && !door.Broken, $"a stranger without a tool gets nothing from behind the locked door; with one they force it and take {got.What}. The keeper reads: {door.Word}");

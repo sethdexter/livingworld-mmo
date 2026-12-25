@@ -48,12 +48,12 @@ public partial class RealmMain
         {
             string said = d.WordOn >= _realm.Day - 2 && d.Word != "" ? $"\n[color=#c9735a]{d.Word}[/color]" : "";
             if (d.Broken) { string? why = _realm.WhyNotMend(me, at); rows.Add(new($"Your door, broken in. The doorway stands open to weather and to anybody until it is mended: {Realm.PlanksToMendADoor} plank, a tool and a quarter of the day. A lock it had is gone.{(why != null ? $"\n[color=#998c75]{why}[/color]" : "")}{said}", ("folk:doormend", "Mend it", why == null))); }
-            else if (d.Locked) rows.Add(new($"Your door, with a lock on it. Shut, it is a wall to the weather and to the neighbours. Nobody gets to what lies behind it without a tool to force the lock.{said}"));
+            else if (d.Locked) rows.Add(new($"Your door, with a lock on it. Shut, it is a wall to the weather and to the neighbours. {(_realm.OpenHouse(d) ? "While somebody keeps the house it opens to whoever comes for a bed or an evening's cheer; what you would keep from them wants a lock of its own." : "It opens to you, and to a guest who has paid for a bed behind it. Nobody else gets to what lies behind it without a tool to force the lock.")}{said}"));
             else rows.Add(_realm.DoorLockOffer(me, at) is { } o ? new($"Your door. Shut, it is a wall to the weather and to the neighbours, but anybody may lift the latch. {_realm.Souls[o.Who].Name} the smith would put a lock on it for [color=#e3a857]{o.Price:N0}[/color], out of a tool's worth of iron.{said}", ("folk:doorlock", "Have a lock fitted", me.Coins >= o.Price))
                 : new($"Your door. Shut, it is a wall to the weather and to the neighbours, but anybody may lift the latch. [color=#998c75]No smith near has iron to spare for a lock.[/color]{said}"));
         }
         else if (_realm.DoorAt(at) is { } x)
-            rows.Add(new($"Somebody's door{(x.Door.Broken ? ", broken in." : x.Door.Locked ? ", locked. What is behind it takes a tool to get at." : ". The latch lifts.")}{(x.Door.Broken ? "" : " With a tool and a quarter of the day it could be broken in.")}", ("folk:doorbreak", "Break it in", !x.Door.Broken && me.Has(Ware.Tool) >= 1)));
+            rows.Add(new($"Somebody's door{(x.Door.Broken ? ", broken in." : x.Door.Locked ? _realm.OpensTo(x.Door, me) ? (_realm.OpenHouse(x.Door) ? ", with a lock on it. The house is open, and somebody lets you in." : ", locked. It opens to you: you have a bed here tonight.") : ", locked. What is behind it takes a tool to get at." : ". The latch lifts.")}{(x.Door.Broken ? "" : " With a tool and a quarter of the day it could be broken in.")}", ("folk:doorbreak", "Break it in", !x.Door.Broken && me.Has(Ware.Tool) >= 1)));
     }
     /// <summary>The bar the player stands at: building it, serving cheer over it, its price, the ale laid by.</summary>
     void BarRows(List<TownRow> rows, Settler me, Bar bar, bool boxShown)

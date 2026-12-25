@@ -102,6 +102,32 @@ public sealed partial class Realm
         if (x.Keeper != who) Harms(x.Door, who, MendWorth(at) + (x.Door.Locked ? LockWorth(at) : 0));
         Blunts(who, 0.3); BreakIn(SteadOf(x.Keeper)!, x.Door, x.Keeper == who ? "You broke your door in." : "Somebody broke your door in."); who.Touch(); return true;
     }
+    // ---- who a locked door opens to ----
+
+    /// <summary>Whose door it is.</summary>
+    public Settler? KeeperOf(Door d) => _steads.Find(st => st.Doors.Contains(d))?.Keeper;
+    bool Behind(Settler keeper, Door d, Point at) => DoorsBefore(keeper, at).Contains(d);
+    /// <summary>
+    /// True if the house behind a door is open to whoever comes: there is a bed let or a bar serving in the room it leads to, and somebody
+    /// keeps the door (<see cref="DoorKept"/>: the keeper about, or a host hired for it) to let people in.
+    /// </summary>
+    public bool OpenHouse(Door d)
+    {
+        if (_hostels.Count == 0 || d.Broken || KeeperOf(d) is not { } k || PlaceAt(d.Middle) is not { } s || _hostels.Find(h => h.Keeper == k && h.Place == s.Id) is not { } house || !DoorKept(house)) return false;
+        return _berths.Exists(b => b.Keeper == k && b.Let && Behind(k, d, b.At)) || _bars.Exists(b => b.Keeper == k && b is { Ready: true, Serves: true } && Behind(k, d, b.At));
+    }
+    /// <summary>
+    /// Whether a door opens to somebody who comes to it from outside. One that is not locked, or is broken in, opens to anybody. A locked one
+    /// opens to its keeper, to a guest who has paid for a bed behind it tonight, and to whoever comes while the house is open.
+    /// </summary>
+    public bool OpensTo(Door d, Settler who)
+    {
+        if (!d.Locked || d.Broken || KeeperOf(d) is not { } k || k == who) return true;
+        return _berths.Exists(b => b.Keeper == k && b.Guest == who && Spoken(b) && Behind(k, d, b.At)) || OpenHouse(d);
+    }
+    /// <summary>True if every way to that spot is through a locked door that does not open to them: they would have to force one.</summary>
+    public bool LockedOut(Settler who, Settler keeper, Point at) => LockedIn(keeper, at) && !DoorsBefore(keeper, at).Any(d => OpensTo(d, who));
+
     // ---- breaking in as a wrong ----
 
     /// <summary>What a lock costs to have again where that is: a tool's worth of iron and the smith's part of a day.</summary>

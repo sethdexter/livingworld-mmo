@@ -19,12 +19,12 @@ public class Doors
         throw new Xunit.Sdk.XunitException("no room for nine squares");
     }
     /// <summary>A house of nine squares walled all round but for a doorway on the south side of the second square, a chest in the middle, in a village where a smith has a tool to make a lock of.</summary>
-    static (Realm R, Settler Who, Point[] Patch, (Point A, Point B)[] Walls, (Point A, Point B) Doorway, Chest C) House()
+    static (Realm R, Settler Who, Point[] Patch, (Point A, Point B)[] Walls, (Point A, Point B) Doorway, Chest C) House(bool market = false)
     {
         foreach (int seed in new[] { 1, 2, 3, 4 })
         {
             var r = Grown(seed, 4 * World.DaysPerYear + 2); var who = r.Settle(50_000);
-            foreach (var place in r.Places.Where(p => p.Living).OrderByDescending(p => p.People))
+            foreach (var place in r.Places.Where(p => p.Living && (!market || p.Market.Seat == p.Id)).OrderByDescending(p => p.People))
             {
                 Point[] patch; try { patch = Nine(r, who, place); } catch (Xunit.Sdk.XunitException) { continue; }
                 var doorway = (patch[1], new Point(patch[1].X, patch[1].Y - 2));
@@ -98,6 +98,26 @@ public class Doors
         Assert.Equal(owed, paid); Assert.Equal(0, days); Assert.Equal(theirs - owed, thief.Coins); Assert.Equal(mine + lockWorth + mend, who.Coins); Assert.Equal(chest + owed - lockWorth - mend, r.Places[place].Treasury); Assert.Empty(r.Wrongs); Assert.Equal(r.CoinsBrought, r.CountCoins());
         // Mended, and broken in by its own keeper: no wrong.
         int wrongs = r.Wrongs.Count; Assert.True(r.MendDoor(who, at)); Assert.True(r.BreakDoor(who, at)); Assert.Null(door.HarmedBy); Assert.Empty(r.HarmDone(who, at)); Assert.Null(r.BrokeIn(who, at, saw)); Assert.Equal(wrongs, r.Wrongs.Count);
+    }
+
+    [Fact]
+    public void ALockedDoorOpensToItsKeeperToAGuestWhoPaidAndToAnybodyWhileTheHouseIsOpen()
+    {
+        var (r, who, patch, walls, doorway, c) = House(market: true); var at = Mid(doorway); r.SetBuilt(who, patch, walls, new[] { doorway }); var door = r.DoorOf(who, at)!; var guest = r.Settle(50_000); var stranger = r.Settle(0); var away = new Point(at.X + 800, at.Y);
+        Assert.NotEqual(3, r.Season); Assert.Same(who, r.KeeperOf(door)); r.MoveCoins(who, patch[4], 800);
+        // On the latch it opens to anybody. Locked, to its keeper only: whoever else goes for the chest has to force it.
+        Assert.True(r.OpensTo(door, stranger)); Assert.False(r.LockedOut(stranger, who, patch[4])); Assert.True(r.FitDoorLock(who, at)); Assert.True(r.OpensTo(door, who)); Assert.False(r.OpensTo(door, stranger)); Assert.False(r.OpensTo(door, guest));
+        Assert.False(r.OpenHouse(door)); Assert.True(r.LockedOut(stranger, who, patch[4])); Assert.False(r.LockedOut(who, who, patch[4])); Assert.Equal("", r.Rifle(stranger, patch[4]).What);
+        // A bed let behind it, at ten times what travellers give so that none comes, and the keeper about: the house is open, and somebody lets in whoever comes.
+        who.Take(Ware.Plank, Realm.PlanksForABed); who.Take(Ware.Cloth, Realm.ClothForABed); r.Drink(who, patch[4]); Assert.NotNull(r.MakeBed(who, patch[0])); Assert.False(r.OpenHouse(door)); Assert.True(r.LetBed(who, patch[0], true));
+        var h = r.HostelAt(who, patch[0])!; int price = r.SetBedPrice(who, patch[0], h.Asks * 10); Assert.True(r.DoorKept(h)); Assert.True(r.OpenHouse(door)); Assert.True(r.OpensTo(door, stranger)); Assert.True(r.LockedIn(who, patch[4])); Assert.False(r.LockedOut(stranger, who, patch[4]));
+        // The keeper gone with nobody hired: shut to strangers again. A guest who paid for tonight while it was open still gets in, until the night is over.
+        Assert.True(r.TakeLetBed(guest, patch[0], price)); r.Drink(who, away); Assert.False(r.DoorKept(h)); Assert.False(r.OpenHouse(door)); Assert.False(r.OpensTo(door, stranger)); Assert.True(r.OpensTo(door, guest)); Assert.False(r.LockedOut(guest, who, patch[4]));
+        guest.Take(Ware.Bread, 10); who.Take(Ware.Bread, 10); r.Drink(guest, patch[0]); r.StepDay(); Assert.Equal(Night.Bed, guest.Slept); Assert.False(r.OpensTo(door, guest)); Assert.True(r.LockedOut(guest, who, patch[4]));
+        // In an open house a chest wants a lock of its own: a stranger who is let in takes what lies in an open one, and forces nothing.
+        r.Drink(who, patch[4]); Assert.True(r.OpenHouse(door)); var got = r.Rifle(stranger, patch[4]); Assert.Equal(800, got.Value); Assert.True(door.Locked); Assert.Null(door.HarmedBy); Assert.Empty(r.HarmDone(stranger, at));
+        // The bed kept for themselves again: no open house. The door broken in opens to anybody, and is no open house either.
+        Assert.True(r.LetBed(who, patch[0], false)); Assert.False(r.OpenHouse(door)); Assert.False(r.OpensTo(door, stranger)); stranger.Take(Ware.Tool, 1); stranger.Take(Ware.Bread, 5); Assert.True(r.BreakDoor(stranger, at)); Assert.True(r.OpensTo(door, stranger)); Assert.False(r.OpenHouse(door));
     }
 
     [Fact]
