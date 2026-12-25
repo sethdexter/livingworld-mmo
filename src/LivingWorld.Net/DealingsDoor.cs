@@ -30,6 +30,7 @@ sealed partial class Dealings
             bool tool = Me.Has(Ware.Tool) >= 1, day = Me.DayLeft(_realm.Day) >= Realm.LockTakes - 0.01;
             rows.Add(x.Door.Broken ? new("Somebody's door, broken in. The doorway stands open.") : new($"Somebody's door. {(x.Door.Locked ? "It is locked." : "It is on the latch, and opens to anybody.")} To break it in takes a quarter of the day, and the edge off a tool.{(!tool ? "\n" + Faint("You have no tool.") : !day ? "\n" + Faint("There is not enough of the day left.") : "")}", new Knob("doorbreak", "Break it in", tool && day)));
         }
+        if (_realm.DoorOf(Me, At) == null && _realm.DoorAt(At) is { Door.Broken: false }) rows.Add(new(Faint("Breaking it in is a crime, if anybody sees it.")));
         if (all) foreach (var d in _realm.SteadOf(Me)?.Doors.Where(d => d != here && (d.Broken || News(d) != "")) ?? Array.Empty<Door>())
             rows.Add(new($"A door of yours {Map.Distance(d.Middle, At):N0} m from here{(_realm.PlaceAt(d.Middle, 400) is { } s ? $", at {s.Name}," : "")} {(d.Broken ? "has been broken in, and stands open until you mend it." : "has had something happen to it.")}{News(d)}"));
     }
@@ -39,7 +40,7 @@ sealed partial class Dealings
     {
         "doorlock" => _realm.DoorLockOffer(Me, at)?.Price != N(1) ? "The price has changed." : _realm.FitDoorLock(Me, at) ? "The smith fits a lock to your door." : "They cannot do it now.",
         "doormend" => _realm.MendDoor(Me, at) ? "You mend the door. It shuts again." : _realm.WhyNotMend(Me, at) ?? "You are too weak for it.",
-        "doorbreak" => _realm.DoorAt(at) is not { } x || x.Keeper == Me ? "That has changed." : _realm.BreakDoor(Me, at) ? "The door gives. The doorway stands open." : "You cannot break it in now.",
+        "doorbreak" => _realm.DoorAt(at) is not { } x || x.Keeper == Me ? "That has changed." : _realm.BreakDoor(Me, at) ? $"The door gives. The doorway stands open. {_realm.BrokeIn(Me, at, Saw())?.Say}".TrimEnd() : "You cannot break it in now.",
         _ => null
     };
 }
