@@ -123,11 +123,10 @@ public class SharedLand
     {
         using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };
         Assert.True(Until(host, both, () => Met(host, a, b) && a.Stands.Purse != "", 40)); var me = host.Realm.Settlers[a.Me - 1]; void Is(string what, object to) => typeof(Settler).GetProperty(what)!.SetValue(me, to); Is("HasHorse", true); Is("HorseFed", 1.0);
-        // Out from between the houses first: nobody rides at somebody's door.
-        var from = a.At; double far = 0; var t = System.Diagnostics.Stopwatch.StartNew(); double last = 0; a.Do("horse");
-        Assert.True(Until(host, both, () => { if (!a.Stands.Along.Riding) { a.Do("horse"); far = Math.Min(60, t.Elapsed.TotalSeconds * 5); a.Stand(new(from.X, from.Y + far), 0, 0, Gait.Run); return false; } return Mate(host, b, a)?.Along.Riding == true && a.Stands.Swifter > 0.9; }));
-        double start = far; t.Restart(); int puts = host.PutBack;
-        Assert.True(Until(host, both, () => { double now = t.Elapsed.TotalSeconds; far = Math.Min(start + 60, start + now * 13); if (now > last + 0.05) { last = now; a.Stand(new(from.X, from.Y + far), 0, 0, Gait.Run); } return far >= start + 60 && Mate(host, b, a) is { } m && Math.Abs(m.Y - from.Y - far) < 0.1; })); Assert.Equal(puts, host.PutBack);
+        // Out in the open, and away from the houses: nobody rides at somebody's door, nor through their walls.
+        var from = SharedFights.Field(host); SharedFights.Place(host, a, from); SharedFights.Place(host, b, new(from.X + 2, from.Y)); var well = host.Realm.Places.First(p => p.Living).Centre; double off = Map.Distance(from, well); Point Out(double far) => new(from.X + (from.X - well.X) / off * far, from.Y + (from.Y - well.Y) / off * far);
+        Until(host, both, () => false, 0.5); a.Do("horse"); Assert.True(Until(host, both, () => Mate(host, b, a)?.Along.Riding == true && a.Stands.Swifter > 0.9)); double far = 0, last = 0; var t = System.Diagnostics.Stopwatch.StartNew(); int puts = host.PutBack;
+        Assert.True(Until(host, both, () => { double now = t.Elapsed.TotalSeconds; far = Math.Min(60, now * 13); if (now > last + 0.05) { last = now; var to = Out(far); a.Stand(to, 0, 0, Gait.Run); } return far >= 60 && Mate(host, b, a) is { } m && Map.Distance(new(m.X, m.Y), Out(60)) < 0.1; }), $"from {from}, meant {far:0.0}, at {a.At}, put back {host.PutBack - puts}"); Assert.Equal(puts, host.PutBack);
     }
 
     [Fact]

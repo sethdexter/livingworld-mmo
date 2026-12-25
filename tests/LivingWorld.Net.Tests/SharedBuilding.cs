@@ -54,6 +54,29 @@ public class SharedBuilding
     }
 
     [Fact]
+    public void AChestIsItsKeepersUntilSomebodyGetsAtIt()
+    {
+        var (host, a, b, both, ann, bob, x, z) = Site(); using var h = host; using var p = a; using var q = b; var told = new List<string>(); b.Told += told.Add; bool Can(Visit v, string id) => v.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id.StartsWith(id) && k.Can)) == true;
+        a.PutUp(a.Who, "floor_plank", x + 1, z + 1, 0, 0); a.PutUp(a.Who, "wall_timber", x + 1, z, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 2))); ann.Take(Ware.Tool, 1); ann.Take(Ware.Bread, 5); Place(host, a, new(x + 1, -(z + 1)));
+        int planks = ann.Has(Ware.Plank); a.Do("mine"); Assert.True(Until(host, both, () => Can(a, "chestmake"))); a.Do("chestmake"); Assert.True(Until(host, both, () => a.Things.Any(t => t.Chest) && b.Things.Any(t => t.Chest))); Assert.Equal(planks - Realm.PlanksForAChest, ann.Has(Ware.Plank)); var chest = Assert.Single(host.Realm.Chests);
+        a.Do("mine"); Assert.True(Until(host, both, () => a.Page == null && a.Stands.Prompt.Contains("your chest"))); a.Do("use"); Assert.True(Until(host, both, () => Can(a, "chestin") && a.Page!.Title == "Your chest"));
+        long all = host.Realm.CountCoins(), hers = ann.Coins, his = bob.Coins; Assert.True(hers > 0); a.Do("chestcoins:1"); a.Do("chestin:" + (int)Ware.Bread); Assert.True(Until(host, both, () => chest.Coins == hers && chest.Has(Ware.Bread) == 5)); Assert.Equal(0, ann.Coins);
+        // From the far side of the wall it is out of reach, however near. Round it, it is not.
+        a.Do("close"); Place(host, a, new(x + 1, -(z + 12))); Place(host, b, new(x + 1, -z + 0.7)); Until(host, both, () => false, 0.8); Assert.DoesNotContain("chest", b.Stands.Prompt); b.Do("chestrob:" + chest.Id); Until(host, both, () => false, 0.4); Assert.Equal(hers, chest.Coins);
+        Place(host, b, new(x + 1, -(z + 2.5))); Assert.True(Until(host, both, () => b.Stands.Prompt.Contains("not yours")));
+        // A lock keeps out whoever has no tool. What is inside is not told.
+        typeof(Chest).GetProperty("Locked")!.SetValue(chest, true); if (bob.Has(Ware.Tool) > 0) bob.Spend(Ware.Tool, bob.Has(Ware.Tool)); b.Do("use"); Assert.True(Until(host, both, () => b.Page?.Title == "A chest")); Assert.False(Can(b, "chestrob")); Assert.DoesNotContain(b.Page!.Lines, l => l.Text.Contains("bread") || l.Text.Contains("coins"));
+        b.Do("chestrob:" + chest.Id); b.Do("chestcoins:-1"); Until(host, both, () => false, 0.5); Assert.Equal(hers, chest.Coins); Assert.True(chest.Locked);
+        bob.Take(Ware.Tool, 1); Assert.True(Until(host, both, () => Can(b, "chestrob"))); b.Do("chestrob:" + chest.Id); Assert.True(Until(host, both, () => bob.Coins == his + hers && told.Any(t => t.Contains("The lock gives")))); Assert.Equal(5, bob.Has(Ware.Bread)); Assert.False(chest.Locked); Assert.Equal(all, host.Realm.CountCoins());
+        Assert.Contains(host.Realm.Wrongs, w => w.Kind == CrimeKind.Theft && w.By == bob && w.Harmed == ann);
+        // Its keeper finds it empty, and may take it apart.
+        Place(host, b, new(x + 1, -(z + 12))); Place(host, a, new(x + 1, -(z + 1))); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("your chest"))); a.Do("use"); Assert.True(Until(host, both, () => Can(a, "chestbreak"))); Assert.Contains(a.Page!.Lines, l => l.Text.Contains("been through your chest")); a.Do("chestbreak"); Assert.True(Until(host, both, () => !a.Things.Any(t => t.Chest))); Assert.Empty(host.Realm.Chests);
+        // The one in the build menu is the same chest, on their own floor and on no other, and no piece of the building.
+        a.Do("close"); a.PutUp(a.Who, "chest_ironbound", x + 7, z + 1, 0, 0); Until(host, both, () => false, 0.5); Assert.Empty(host.Realm.Chests); ann.Take(Ware.Plank, 8); int before = ann.Has(Ware.Plank); a.PutUp(a.Who, "chest_ironbound", x + 1, z + 1, 0, 0); Assert.True(Until(host, both, () => b.Things.Any(t => t.Chest))); Assert.Equal(before - Realm.PlanksForAChest, ann.Has(Ware.Plank)); Assert.True(Pieces(b, 2));
+        a.TakeDown(a.Who, x + 1, z + 1, 0, "chest_ironbound"); Assert.True(Until(host, both, () => !b.Things.Any(t => t.Chest))); Assert.True(Pieces(b, 2));
+    }
+
+    [Fact]
     public void WhatIsBuiltIsThereAfterTheServerHasStopped()
     {
         string dir = Directory.CreateTempSubdirectory().FullName, file = Path.Combine(dir, "land"), secret = Visit.NewSecret(); var o = new HostOptions { Port = 0, Years = 1, File = file }; Lot had; int who;

@@ -1,0 +1,70 @@
+using LivingWorld.Sim;
+namespace LivingWorld.Net;
+
+// A chest on a floor of a player's own, and what another player may do at it. The rules are in RealmChest.cs.
+sealed partial class Dealings
+{
+    /// <summary>The nearest chest they can lay a hand on: within reach, and with no wall somebody built in between.</summary>
+    Chest? AtHand() => _realm.ChestAt(At) is { } c && !Yards.Between(At, c.At, 0, true) ? c : null;
+
+    /// <summary>One chest: their own, with all that is in it, or somebody's of which only the lid is to be seen.</summary>
+    Sheet? ChestPage(int id)
+    {
+        if (AtHand() is not { } c || c.Id != id) return null; var lines = new List<Line>();
+        if (c.Keeper == Me) { ChestRows(lines, c); return new("Your chest", $"{Me.Coins:N0} coins on you.", lines.ToArray()); }
+        bool tool = Me.Has(Ware.Tool) >= 1, day = Me.DayLeft(_realm.Day) >= Realm.LockTakes - 0.01;
+        lines.Add(c.Locked ? new($"There is a lock on it. To break it takes a quarter of the day, and the edge off a tool.{(!tool ? "\n" + Faint("You have no tool.") : !day ? "\n" + Faint("There is not enough of the day left.") : "")}", new Knob("chestrob:" + id, "Break it open and take what is in it", tool && day))
+            : new("There is no lock on it.", new Knob("chestrob:" + id, "Take what is in it", true)));
+        lines.Add(new(Faint("It is theft, if anybody sees it.")));
+        return new("A chest", "It is not yours.", lines.ToArray());
+    }
+
+    /// <summary>On the page about themselves: the chest they stand at, or what one would take here, and where theirs stand.</summary>
+    void ChestRows(List<Line> rows)
+    {
+        if (_realm.ChestOf(Me, At) is { } here) { ChestRows(rows, here); return; }
+        string? why = _realm.WhyNoChest(Me, At); bool floor = why == null || !why.StartsWith("A chest wants") && !why.StartsWith("A chest stands");
+        if (floor) rows.Add(new($"A chest on this floor would keep what you put in it off your back: {Realm.PlanksForAChest} planks, a tool and a quarter of the day.{(why != null ? "\n" + Faint(why) : "")}", new Knob("chestmake", "Make a chest", why == null)));
+        foreach (var far in _realm.Chests.Where(x => x.Keeper == Me)) rows.Add(new($"You have a chest {Map.Distance(far.At, At):N0} m from here{(_realm.PlaceAt(far.At, 400) is { } s ? $", at {s.Name}" : "")}.{News(far)}"));
+    }
+    static string News(Chest c) => c.Word != "" ? $"\n[color=#c9a227]{c.Word}[/color]" : "";
+    void ChestRows(List<Line> rows, Chest c)
+    {
+        var inside = Enum.GetValues<Ware>().Where(w => c.Has(w) > 0).ToList(); var stowed = c.Stowed.ToList(); double within = _realm.Within(c);
+        string stands = within > 0.99 ? "It stands well inside what you have built." : within > 0.3 ? "Part of what you have built stands round it." : "It stands in the open, for anybody to come at.";
+        rows.Add(new($"In your chest: {string.Join(", ", new[] { $"{Coin(c.Coins)} coins" }.Concat(inside.Select(w => $"{c.Has(w)} {Realm.Named(w)}")).Concat(stowed.Select(a => Combat.Of(a).Name)))}. {c.Weight:0} of {Chest.Holds:0} kg. {(c.Locked ? "It is locked." : "It has no lock.")} {stands}\n{Faint("What is in it does not fall with you. Food in it still goes off, and a hungry neighbour, a troll or another player may come for it.")}{News(c)}",
+            new Knob("chestcoins:1", "Put your coins in", Me.Coins > 0), new Knob("chestcoins:-1", "Take the coins out", c.Coins > 0)));
+        var pack = Enum.GetValues<Ware>().Where(w => Me.Has(w) > 0 && !Callings.Service(w) && w != Ware.Beast).ToList();
+        if (pack.Count > 0) rows.Add(new("Put in from your pack", pack.Select(w => new Knob($"chestin:{(int)w}", $"{Me.Has(w)} {Realm.Named(w)}", c.Weight + Callings.Weighs[(int)w] <= Chest.Holds)).ToArray()));
+        if (inside.Count > 0) rows.Add(new("Take out", inside.Select(w => new Knob($"chestout:{(int)w}", $"{c.Has(w)} {Realm.Named(w)}", true)).ToArray()));
+        var arms = Combat.Weapons.Where(x => x.Arm != Arm.None && Me.Owns(x.Arm)).Select(x => new Knob($"cheststow:{(int)x.Arm}", $"Lay by {x.Name}", true)).Concat(stowed.Distinct().Select(a => new Knob($"chestarm:{(int)a}", $"Take {Combat.Of(a).Name}", !Me.Owns(a)))).ToArray();
+        if (arms.Length > 0) rows.Add(new("Weapons", arms));
+        if (!c.Locked) rows.Add(_realm.LockOffer(Me, At) is { } o ? new($"{_realm.Souls[o.Who].Name} the smith would put a lock on it for {Coin(o.Price)}, out of a tool's worth of iron. Without a tool of their own nobody gets through a lock.", new Knob("chestlock:" + o.Price, "Have it fitted", Me.Coins >= o.Price)) : new(Faint("No smith near here has the iron to spare for a lock.")));
+        if (c.Coins == 0 && inside.Count == 0 && stowed.Count == 0) rows.Add(new("It is empty.", new Knob("chestbreak", "Take it apart", true)));
+    }
+
+    /// <summary>What a button for that does. Null if it is none of these.</summary>
+    string? ChestDo(string what, Func<int, int> N, Point at)
+    {
+        switch (what)
+        {
+            case "chestmake": return _realm.MakeChest(Me, at) != null ? "It is made, and stands where you stood." : _realm.WhyNoChest(Me, at) ?? "It cannot be made here.";
+            case "chestbreak": return _realm.BreakUp(Me, at) ? "You take it apart and keep the planks." : "It is not empty.";
+            case "chestcoins": long moved = _realm.MoveCoins(Me, at, N(1) > 0 ? Me.Coins : -(_realm.ChestOf(Me, at)?.Coins ?? 0)); return moved > 0 ? $"{moved:N0} coins into the chest." : moved < 0 ? $"{-moved:N0} coins out of it." : "There is nothing to move.";
+            case "chestin": int n = _realm.PutIn(Me, at, (Ware)N(1), 10_000); return n > 0 ? $"{n} {Realm.Named((Ware)N(1))} into the chest." : "It will not hold any more.";
+            case "chestout": int m = _realm.TakeOut(Me, at, (Ware)N(1), 10_000); return m > 0 ? $"{m} {Realm.Named((Ware)N(1))}." : "You cannot carry any more.";
+            case "cheststow": return _realm.Stow(Me, at, (Arm)N(1)) ? "You lay it in the chest." : "It will not hold any more.";
+            case "chestarm": return _realm.Unstow(Me, at, (Arm)N(1)) ? "You take it up again." : "You have one on you.";
+            case "chestlock": return _realm.LockOffer(Me, at)?.Price != N(1) ? "The price has changed." : _realm.FitLock(Me, at) ? "The smith fits a hasp and a lock." : "They cannot do it now.";
+            case "chestrob": return Robbed(N(1));
+        }
+        return null;
+    }
+    /// <summary>Goes through somebody's chest. Whoever sees it knows it for theft, unless there was nothing to take.</summary>
+    string Robbed(int id)
+    {
+        if (AtHand() is not { } c || c.Id != id || c.Keeper == Me) return "That has changed.";
+        bool locked = c.Locked; var (what, value, of) = _realm.Rifle(Me, c.At); if (locked && c.Locked) return "You do not get it open."; Open("");
+        return (locked ? "The lock gives. " : "") + (what == "" ? "There is nothing in it that you can carry or use." : $"You take {what}. {_realm.Wronged(CrimeKind.Theft, Me, of, At, value, Saw()).Say}");
+    }
+}

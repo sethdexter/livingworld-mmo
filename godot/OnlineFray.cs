@@ -65,7 +65,7 @@ public partial class OnlineMain
             await wait(0.05);
         }
         await wait(0.7); await snap("c-down"); await wait(4); await snap("d-after");
-        if (!down) { for (int i = 0; i < 60 && !_visit.Stands.Prompt.Contains("take"); i++) { if (_visit.Things.Where(t => t.Craft == Job.None).OrderBy(t => Map.Distance(new(t.X, t.Y), MyPoint)).FirstOrDefault() is { Grain: > 0 } heap) _me.Goal = Main.V(new Point(heap.X, heap.Y)); await wait(0.1); } _me.Goal = null; string prompt = _visit.Stands.Prompt; _visit.Do("use"); await wait(1); await snap("e-taken"); GD.Print($"duel: prompt '{prompt}'"); }
+        if (!down) { for (int i = 0; i < 60 && !_visit.Stands.Prompt.Contains("take"); i++) { if (_visit.Things.Where(t => t.Craft == Job.None && !t.Chest).OrderBy(t => Map.Distance(new(t.X, t.Y), MyPoint)).FirstOrDefault() is { Grain: > 0 } heap) _me.Goal = Main.V(new Point(heap.X, heap.Y)); await wait(0.1); } _me.Goal = null; string prompt = _visit.Stands.Prompt; _visit.Do("use"); await wait(1); await snap("e-taken"); GD.Print($"duel: prompt '{prompt}'"); }
         GD.Print($"duel: struck {struck}, felt {felt}, down {down}, told '{string.Join(" / ", _told)}', purse '{_visit.Stands.Purse}', gone {_visit.Gone ?? "no"}"); GetTree().Quit(0);
     }
 }

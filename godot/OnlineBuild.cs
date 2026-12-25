@@ -87,8 +87,30 @@ public partial class OnlineMain
         }
         if (!_building || e is not InputEventMouseButton { Pressed: true } click) return false;
         if (click.ButtonIndex == MouseButton.Left) { PutPiece(); return true; }
-        if (click.ButtonIndex == MouseButton.Right) { if (_built.Pointed is { } spot) _visit.TakeDown(_yard, spot.X, spot.Z, _built.Floor); return true; }
+        if (click.ButtonIndex == MouseButton.Right) { if (_built.Pointed is { } spot) _visit.TakeDown(_yard, spot.X, spot.Z, _built.Floor, _built.Part?.Piece); return true; }
         return false;
+    }
+
+    /// <summary>For trying it without hands, with somebody at the server who sees to it that there is something to put by, and that the chest is then another's: three walls and a floor, a chest on it, and a hand in it.</summary>
+    async Task Coffer(Func<double, Task> wait, Func<string, Task> snap)
+    {
+        ulong began = Time.GetTicksMsec(); int Stands() => _visit.Built.Values.Sum(b => b.Lot.Pieces.Count); Knob? Offered(string id) => _visit.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Can && k.Id.StartsWith(id)).Cast<Knob?>().FirstOrDefault();
+        async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.1); }
+        Vector3? site = null; var from = MyPoint; await wait(1);
+        for (int ring = 1; ring < 14 && site == null; ring++) for (int k = 0; k < 12 && site == null; k++)
+        {
+            var c = new Vector3(Mathf.Round((float)(from.X + ring * 6 * Math.Cos(k * 0.5236)) / 2) * 2 + 1, 0, Mathf.Round((float)(-from.Y + ring * 6 * Math.Sin(k * 0.5236)) / 2) * 2 + 1); if (_houses.OnPlot(new(c.X, -c.Z), 6) || Round(MyPoint, new(c.X, -c.Z)).Count == 0) continue;
+            _sites.Clear(); foreach (int dx in new[] { -2, 0, 2 }) foreach (int dz in new[] { -2, 0, 2 }) _visit.AskSite(_visit.Who, c.X + dx, c.Z + dz); await Till(() => _sites.Count == 9, 1.5); if (_sites.Count == 9 && _sites.Values.All(s => s.Why == null)) site = c;
+        }
+        if (site is not { } at) { GD.PrintErr("chest: no ground to build on"); return; }
+        foreach (var p in Round(MyPoint, new(at.X, -at.Z))) { _me.Goal = Main.V(p); await Till(() => Map.Distance(p, MyPoint) < 0.6, 2); } _me.Goal = at; await Till(() => _me.Feet.DistanceTo(at) < 0.5f, 6); _me.Goal = null;
+        foreach (int x in new[] { -2, 0, 2 }) foreach (int z in new[] { -2, 0, 2 }) { _visit.PutUp(_visit.Who, "floor_plank", at.X + x, at.Z + z, 0, 0); await wait(0.1); }
+        foreach (int i in new[] { -2, 0, 2 }) { _visit.PutUp(_visit.Who, "wall_timber", at.X + i, at.Z - 3.2f, 0, 0); await wait(0.1); _visit.PutUp(_visit.Who, "wall_stone", at.X - 3.2f, at.Z + i, 0, 0); await wait(0.1); }
+        await Till(() => Stands() >= 15, 8); _visit.Do("mine"); await Till(() => Offered("chestmake") != null, 5); await snap("1-you"); _visit.Do("chestmake"); await Till(() => _visit.Things.Any(t => t.Chest), 5); _visit.Do("close"); await wait(0.5);
+        _me.Goal = at + new Vector3(2.1f, 0, -0.6f); await Till(() => _me.Feet.DistanceTo(at) > 2, 4); _me.Goal = null; await wait(0.5); await snap("2-it-stands"); _visit.Do("use"); await Till(() => Offered("chestin") != null, 5); await wait(0.3); await snap("3-opened");
+        if (Offered("chestin") is { } food) _visit.Do(food.Id); await wait(0.3); _visit.Do("chestcoins:1"); await Till(() => Offered("chestout") != null && Offered("chestcoins:-1") != null, 5); await wait(0.3); await snap("4-put-by"); _visit.Do("close");
+        await Till(() => _visit.Stands.Prompt.Contains("not yours"), 30); await wait(0.3); await snap("5-not-yours"); _visit.Do("use"); await Till(() => _visit.Page?.Title == "A chest", 5); await wait(0.3); await snap("6-the-lock"); if (Offered("chestrob") is { } rob) _visit.Do(rob.Id); await wait(1); await snap("7-taken");
+        GD.PrintErr($"chest: {(Time.GetTicksMsec() - began) / 1000} s, {Stands()} pieces, prompt '{_visit.Stands.Prompt}', told '{string.Join(" / ", _told)}'");
     }
 
     /// <summary>For trying it without hands, with a server started with --free-building: the first lays out a cottage and lets the other in on it, and they put it up between them, the walls by one and the roof by the other.</summary>
