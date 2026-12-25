@@ -104,4 +104,16 @@ public class SharedFights
         // They stay where they were put, whatever their game says.
         a.Stand(new(put!.Value.X + 2, put.Value.Y), 0, 0, Gait.Walk); Until(host, both, () => false, 0.5); if (Mate(host, b, a) is { } m) Assert.True(Map.Distance(new(m.X, m.Y), put.Value) < 0.1);
     }
+
+    /// <summary>A camp sees whoever comes near, as it does somebody who plays alone: some make off, and those who stay fight once they are cornered.</summary>
+    [Fact]
+    public void ACampOfTrollsRunsFromAPlayerOrStandsAgainstThem()
+    {
+        using var host = new Host(new HostOptions { Port = 0, Seed = 7, Years = 8, SecondsPerHour = 12 }); using var a = new Visit("127.0.0.1", host.Port); var one = new[] { a }; Assert.True(Until(host, one, () => a.Now != null, 60)); var r = host.Realm; var ann = r.Settlers[a.Me - 1]; var clan = r.Clans.Where(c => c.Members.Count > 0).OrderByDescending(c => r.Stand(c.Id, r.Menace(ann), -1, ann).Count).First(); var frames = Of<RealmFrames>(host, "_frames");
+        List<int> Alive() => clan.Members.Where(i => r.Souls[i].Alive).ToList(); int Ran() => Alive().Count(frames.HasRun); int Stay() => Alive().Count(frames.StaysBy); int Fighters() => a.About.Values.Count(q => q.Figure == Figure.TrollWarrior); void There(double off) { ann.Restore(100); if (Map.Distance(a.At, clan.Camp) is var d && Math.Abs(d - off) > 3) Place(host, a, new(clan.Camp.X + off, clan.Camp.Y)); }
+        There(300); Until(host, one, () => false, 14); Assert.Equal(0, Ran()); Assert.Equal(0, Stay());
+        Assert.True(Until(host, one, () => { There(85); return Ran() + Stay() > 0; }, 40), $"nobody of {Alive().Count} took notice"); int ran = Ran(), stay = Stay();
+        Assert.True(stay > 0, $"all {ran} ran"); Assert.True(Until(host, one, () => { There(25); return Fighters() > 0; }, 40), $"{stay} stayed and none took up a club");
+        Assert.True(ran > 0, $"nobody ran of {Alive().Count}, {stay} stayed");
+    }
 }
