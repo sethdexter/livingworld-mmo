@@ -22,6 +22,11 @@ public sealed partial class Realm
 
     /// <summary>What the cheapest stall is asking this morning, where that is under the usual price. Shoppers look before they choose.</summary>
     readonly double[] _cheapest = new double[Callings.Wares];
+    /// <summary>How much of a thing stood on offer at a market when it last opened: what was brought, and what is served at home in its villages.</summary>
+    public double OnOffer(Market m, Ware w) => m.OnSale[(int)w];
+    /// <summary>True if the household has been to its market today.</summary>
+    public bool WentToMarket(Family f) => f.Marketed == Day;
+
     void Trade(Market m)
     {
         GearFair(m); foreach (var l in _offers) l.Clear();
@@ -34,7 +39,13 @@ public sealed partial class Realm
             {
                 var f = Families[id]; if (f.Gone) continue;
                 double eats = Eats(f); m.FoodWant += eats; int farmers = f.Members.Count(i => Souls[i].Calling == Job.Farmer); if (farmers > 0) fields += Math.Max(farmers * m.FieldsPer * 0.8, f.Fields.Sum(x => x.Size)) * (f.Fields.Count > 0 ? f.Fields.Average(x => x.Soil) : 0.8);
-                if (!GoesToMarket(f, s, m, eats)) continue; f.Marketed = Day; if (s.Id != m.Seat) m.CameToday++;
+                if (!GoesToMarket(f, s, m, eats))
+                {
+                    // What a household serves at home (a bed for the night, an evening's cheer, a blessing) is to be had there whether or not they go to market today.
+                    for (int w = (int)Ware.Building + 1; w < Callings.Wares; w++) if (Callings.Service((Ware)w) && f.Stock[w] - Keep(f, (Ware)w, eats, false) is var over && over >= 0.1) Put(f, f.Stock, w, over, false);
+                    continue;
+                }
+                f.Marketed = Day; if (s.Id != m.Seat) m.CameToday++;
                 here.Add(f);
                 bool farms = f.Fields.Count > 0, raises = f.Members.Exists(i => Callings.Of(Souls[i].Calling) is { Raises: true }), stands = !raises || feast || Own(f.Id, Day, 91) < 0.4;
                 double most = 0; Ware sells = Ware.Grain;

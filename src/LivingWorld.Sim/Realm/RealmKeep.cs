@@ -121,7 +121,7 @@ public sealed partial class Realm
     /// <summary>The beds a household has to let for a night: those under its own roof that nobody of theirs or lodging with them sleeps in, and a houseful more if it has built an inn. Without any, an innkeeper has only cheer to sell.</summary>
     public int BedsToLet(Family f)
     {
-        int beds = Roofed(f) ? Math.Max(0, f.Home!.Design.Beds * 2 - f.Members.Count - 2 * Families.Count(g => !g.Gone && g.LodgesWith == f.Id && !Roofed(g))) : 0;
+        int beds = Roofed(f) ? Math.Max(0, f.Home!.Beds * 2 - f.Members.Count - 2 * Families.Count(g => !g.Gone && g.LodgesWith == f.Id && !Roofed(g))) : 0;
         if (Works.Exists(w => w.Owner == f.Id && w.Done && w.Plan is "inn" or "waystation")) beds += InnBeds;
         return beds;
     }

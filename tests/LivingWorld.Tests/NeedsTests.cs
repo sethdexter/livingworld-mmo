@@ -141,7 +141,9 @@ public class WhatPeopleNeed
         // A bad roof is mended out of what they have, and what they used is gone.
         f.Worn = h.Timber * 0.3; f.Stock[(int)Ware.Plank] = 60; double worn = f.Worn; r.RunDays(8); Assert.True(f.Worn < worn - 5, $"{worn} and then {f.Worn}"); Assert.True(f.Stock[(int)Ware.Plank] < 60);
         // A building nobody sees to comes down in the end.
-        var w = r.Works.First(w => w.Done && w.NeedPlanks > 0); for (int i = 0; i < 12 && w.Done; i++) { w.Rotten = w.NeedPlanks * 0.95; w.Owner = -1; r.StepDay(); } Assert.False(w.Done);
+        // (A well is everybody's and the village sees to it whoever dug it, so not a well. Those who need the thing may have made it good again by the evening, so go by the word of its fall.)
+        var w = r.Works.First(w => w.Done && w.NeedPlanks > 0 && w.Plan != "well" && r.Places[w.Settlement].Living); int Fallen() => r.Events.Count(e => e.Text.Contains("has fallen into ruin")); int fallen = Fallen();
+        for (int i = 0; i < 12 && Fallen() == fallen; i++) { w.Rotten = w.NeedPlanks * 0.95; w.Owner = -1; r.StepDay(); } Assert.True(Fallen() > fallen, $"the {w.Plan} of {r.Places[w.Settlement].Name} still stands");
     }
 
     [Fact]

@@ -31,4 +31,48 @@ public class Inns
         }
         Assert.True(let > 0, "no innkeeper has a bed to let");
     }
+
+    /// <summary>The households of a market that keep an inn, and whether any of them kept the house today: somebody of them at the innkeeper's work.</summary>
+    static (List<Family> Keep, bool Kept, int Beds) InnsOf(Realm r, Market m)
+    {
+        var keep = r.Families.Where(f => !f.Gone && r.Places[f.Place].Market == m && f.Members.Exists(k => r.Souls[k].Calling == Job.Innkeeper)).ToList();
+        return (keep, keep.Exists(f => r.BedsToLet(f) >= 1 && f.Members.Exists(k => r.Souls[k] is { Doing: Doing.Work, Acting: Job.Innkeeper })), keep.Sum(r.BedsToLet));
+    }
+
+    /// <summary>A night's bed takes no ale. With not a mug in the land, whoever keeps an inn still keeps the house and lets what beds stand empty; no evening's cheer is to be had.</summary>
+    [Fact]
+    public void AnInnkeeperWhoHasRunDryStillLetsTheirBeds()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(8 * World.DaysPerYear); int let = 0;
+        for (int d = 0; d < 20; d++)
+        {
+            // Every morning the ale is gone from every house and every cart, so that nobody has any to serve or to sell.
+            foreach (var f in r.Families) { f.Stock[(int)Ware.Ale] = 0; if (f.Trip is { } t) t.Cargo[(int)Ware.Ale] = 0; }
+            r.StepDay(); if (d == 0) continue;
+            foreach (var m in r.Markets)
+            {
+                var (keep, kept, beds) = InnsOf(r, m); Assert.True(r.OnOffer(m, Ware.Cheer) < 0.1, $"{r.OnOffer(m, Ware.Cheer):0.0} evenings of cheer on offer in a land without ale");
+                Assert.True(r.OnOffer(m, Ware.Lodging) <= beds + 0.01, $"{r.OnOffer(m, Ware.Lodging):0.0} nights on offer and {beds} beds to let");
+                if (kept) { let++; Assert.True(r.OnOffer(m, Ware.Lodging) > 0.5, $"an innkeeper with a bed to let kept the house at {r.Places[m.Seat].Name} and no bed was on offer"); }
+            }
+        }
+        Assert.True(let >= 10, $"only {let} days on which an innkeeper without ale kept the house");
+    }
+
+    /// <summary>What a household serves at home is to be had there on the days it does not go to market too.</summary>
+    [Fact]
+    public void AnInnIsOpenOnDaysItsKeepersDoNotGoToMarket()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(8 * World.DaysPerYear); int home = 0;
+        for (int d = 0; d < 40; d++)
+        {
+            r.StepDay();
+            foreach (var m in r.Markets)
+            {
+                var (keep, kept, _) = InnsOf(r, m); if (!kept || keep.Exists(r.WentToMarket)) continue;
+                home++; Assert.True(r.OnOffer(m, Ware.Lodging) + r.OnOffer(m, Ware.Cheer) > 0.5, $"day {r.Day}: the innkeepers of {r.Places[m.Seat].Name} kept the house, none of them went to market, and nothing of theirs was to be had");
+            }
+        }
+        Assert.True(home >= 10, $"only {home} days on which innkeepers stayed at home"); Assert.Equal(r.CoinsBrought, r.CountCoins());
+    }
 }

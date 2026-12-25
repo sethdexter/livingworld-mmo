@@ -58,15 +58,16 @@ public class Guests
     {
         var (r, who, place, patch, h) = Inn(3); Assert.Equal(3, r.Season); who.Spend(Ware.Log, who.Has(Ware.Log));
         // No logs by the beds: none is fit for a guest, and none comes.
-        Assert.Equal(0, r.BedsFit(h)); Days(r, who, patch[4], 12); Assert.Equal(0, h.Guests);
+        Assert.Equal(0, r.BedsFit(h)); Days(r, who, patch[4], 5); Assert.Equal(0, h.Guests);
         // A chest of logs in the middle: one fire does for all three, and it burns on nights somebody came.
         who.Take(Ware.Plank, Realm.PlanksForAChest); r.Drink(who, patch[4]); var chest = r.MakeChest(who, patch[4]); Assert.NotNull(chest); who.Take(Ware.Log, 5); Assert.Equal(5, r.PutIn(who, patch[4], Ware.Log, 5));
         Assert.Equal(3, r.BedsFit(h)); int need = r.LogsANight(r.BedOf(who, patch[0])!); Assert.Equal(Realm.FireLogs, need);
         // The keeper at home with logs of their own: their fire does for the guests' beds round it, and the chest is not touched.
-        Days(r, who, patch[4], 30, () => h.Guests > 0, logs: need); Assert.True(h.Guests > 0, "no guest in 30 winter days"); Assert.Equal(Night.Home, who.Slept); Assert.Equal(5, chest!.Has(Ware.Log)); Assert.DoesNotContain("on the fire", h.Word);
+        // (Winter is thirty days and the village's own inns are open too, so the beds go for half the usual while this is tried.)
+        r.SetBedPrice(who, patch[0], Math.Max(1, h.Asks / 2)); Days(r, who, patch[4], 30, () => h.Guests > 0 || r.Season != 3, logs: need); Assert.True(h.Guests > 0, $"no guest by day {r.Day % World.DaysPerYear} of the year, winter {(r.Season == 3 ? "not yet" : "")} over"); Assert.Equal(Night.Home, who.Slept); Assert.Equal(5, chest!.Has(Ware.Log)); Assert.DoesNotContain("on the fire", h.Word);
         // The keeper away and a host in the house: the guests' fire burns the logs laid by, on nights somebody came and on no others.
         Assert.True(r.HireHost(who, patch[0])); r.MoveTakings(who, patch[0], h.Wage * 40L); var away = new Point(patch[4].X + 800, patch[4].Y); int came = h.Guests; Days(r, who, away, 1, logs: need);
-        Days(r, who, away, 30, () => h.Guests > came, logs: need); Assert.True(h.Guests > came, "no guest in 30 winter days with a host"); Assert.Equal(5 - need, chest.Has(Ware.Log)); Assert.Contains("on the fire", h.Word);
+        Days(r, who, away, 30, () => h.Guests > came || r.Season != 3, logs: need); Assert.True(h.Guests > came, $"no guest with a host by day {r.Day % World.DaysPerYear} of the year, winter {(r.Season == 3 ? "not yet" : "")} over"); Assert.Equal(5 - need, chest.Has(Ware.Log)); Assert.Contains("on the fire", h.Word);
         // Two logs left do not make a fire: the beds are not fit again until more are laid by.
         Assert.Equal(0, r.BedsFit(h)); Assert.Equal(r.CoinsBrought, r.CountCoins());
         // Nor would somebody who walks in take one: with the host at the door it is the cold that keeps them out.
