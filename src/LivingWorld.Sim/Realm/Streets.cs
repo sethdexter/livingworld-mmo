@@ -162,6 +162,17 @@ public sealed class Streets
         if (far > _half - 70) Spread(_half + 80);
     }
 
+    /// <summary>Nothing stands on a plot any more: people walk over it and may build there again.</summary>
+    public void Leave(Pitch pitch)
+    {
+        if (!_all.Remove(pitch)) return;
+        Changed = true; _plotAt.Remove(pitch.Place.At); if (_pinned.TryGetValue(Square(pitch.Middle), out var here)) here.Remove(pitch);
+        foreach (int c in CellsOf(pitch)) _solid[c] = _land.KindAt(_field.Middle(c)) is Terrain.Sea or Terrain.River;
+        foreach (var other in _all) if (Map.Distance(other.Middle, pitch.Middle) < other.Reach + pitch.Reach + 4) foreach (int c in CellsOf(other)) _solid[c] = true;
+        foreach (var p in _hand) if (_field.At(p) is >= 0 and var c) _solid[c] = true;
+        _known.Clear();
+    }
+
     /// <summary>Works out afresh what each cell costs to cross and how far everything is from the well.</summary>
     public void Think()
     {

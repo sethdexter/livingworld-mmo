@@ -36,7 +36,7 @@ public sealed partial class Realm
     {
         if (PlaceAt(at) is not { } s) return "A workshop wants people about it. Look for a spot in a village.";
         if (Shuns(s, who)) return "They will not have you here.";
-        if (Land.Wet(at) || StripAt(at) != null || Houses.Any(h => h.Pitch.Covers(at)) || _benches.Exists(x => Map.Distance(x.At, at) < 4) || s.Works.Exists(w => Map.Distance(w.Place.At, at) < 5)) return "There is no room for it on this spot.";
+        if (Land.Wet(at) || StripAt(at) != null || Houses.Any(h => !h.Gone && h.Pitch.Covers(at)) || _benches.Exists(x => Map.Distance(x.At, at) < 4) || s.Works.Exists(w => Map.Distance(w.Place.At, at) < 5)) return "There is no room for it on this spot.";
         return null;
     }
     bool Shuns(Settlement s, Settler who) => FineOn(who, s.Id) > 0;

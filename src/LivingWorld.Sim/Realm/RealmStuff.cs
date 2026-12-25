@@ -54,23 +54,54 @@ public sealed partial class Realm
     }
     /// <summary>How many houses have fallen into ruin with nobody living in them, and how many ruins a household has taken to build up again.</summary>
     public int HousesFallen, RuinsTaken;
+    /// <summary>How many ruins are gone altogether, their ground free again, and how many planks neighbours have carried off from ruins for their own houses.</summary>
+    public int RuinsGone, TimberTaken;
+    /// <summary>A ruin is left standing this long for somebody to make a home of before its neighbours take timber from it.</summary>
+    public const int RuinLeftAlone = World.DaysPerYear;
     /// <summary>
     /// A house nobody lives in weathers like any other, and nobody sets a plank in it. Whoever moves in finds it as it is by then. When as
-    /// much of its timber is gone as ruins any building nobody mends, the roof comes down and what stood under it is spoiled: the walls
-    /// that still stand are a start for a household that builds there again, and no home for anybody until then.
+    /// much of its timber is gone as ruins any building nobody mends, the roof comes down with the floors upstairs and what stood under
+    /// them is spoiled: the walls that still stand are a start for a household that builds there again, and no home for anybody until
+    /// then. A ruin goes on weathering, and after as long again nothing stands and the ground is anybody's. A house left half built
+    /// goes the same way.
     /// </summary>
     void EmptyHousesWeather()
     {
-        foreach (var s in Places) foreach (var h in s.Vacant)
+        foreach (var s in Places) for (int n = s.Vacant.Count - 1; n >= 0; n--)
         {
-            if (!h.Complete || h.Timber <= 0) continue; h.Worn += h.Timber * RotsAYear / World.DaysPerYear * (0.7 + 0.6 * Own(h.Id, Year, 81));
+            var h = s.Vacant[n]; if (h.Timber <= 0) continue;
+            h.Worn += h.Timber * RotsAYear / World.DaysPerYear * (0.7 + 0.6 * Own(h.Id, Year, 81));
             if (h.Worn < h.Timber * FallsIn) continue;
-            if (h.Unroof() == 0 || h.Complete) h.RaisedTo(1 - FallsIn); h.Worn = 0; h.FellOn = Day; HousesFallen++;
-            if (s.Living) Tell("building", $"A house at {s.Name} that stood empty for years has fallen into ruin.");
+            h.Worn = 0;
+            if (h.FellOn >= 0) { h.Crumble(); Cleared(h, s); if (s.Living) Tell("building", $"Nothing stands any more of a ruin at {s.Name}. The ground is anybody's again."); continue; }
+            bool whole = h.Complete; if (h.Unroof() == 0 && whole) h.RaisedTo(1 - FallsIn);
+            h.FellOn = Day; HousesFallen++;
+            if (s.Living) Tell("building", whole ? $"A house at {s.Name} that stood empty for years has fallen into ruin." : $"A house at {s.Name} that was never finished has fallen into ruin.");
         }
     }
-    /// <summary>How much of an empty house is still good: what has not spoiled of one that stands, what is left standing of a ruin.</summary>
-    static double SoundShare(House h) => h.FellOn >= 0 ? 1 - FallsIn : h.Complete && h.Timber > 0 ? Math.Clamp(1 - h.Worn / h.Timber, 0, 1) : 1;
+    /// <summary>Nothing stands of it: it is no house of the village any more, and people walk and build over the ground.</summary>
+    void Cleared(House h, Settlement s) { s.Vacant.Remove(h); h.Gone = true; s.Streets.Leave(h.Pitch); RuinsGone++; }
+    /// <summary>What the village asks for a plank out of a ruin: the rate at which it would sell the ruin whole.</summary>
+    static double OldTimber(House ruin, Settlement s) => Architect.Cost(ruin.Design) * 0.25 * s.Market.Level / Math.Max(1, ruin.Timber);
+    /// <summary>
+    /// A household that wants planks for its own house and has none goes to a ruin of its village that nobody has made a home of, if
+    /// the village asks less for old timber than the market does for new: a day taking it apart from the top, seven planks in ten
+    /// still sound. When the last piece is down the ground is free. Returns the planks brought away.
+    /// </summary>
+    int Salvage(Soul p, Family f, Settlement s, double rate, int want)
+    {
+        if (want <= 0 || s.Vacant.Count == 0) return 0;
+        House? ruin = null; double near = double.MaxValue; var from = f.Home?.Pitch.Middle ?? s.Centre;
+        foreach (var h in s.Vacant) if (h.FellOn >= 0 && Day - h.FellOn >= RuinLeftAlone && Map.Distance(h.Pitch.Middle, from) is var d && d < near) { ruin = h; near = d; }
+        if (ruin == null) return 0;
+        double ask = OldTimber(ruin, s); if (ask >= s.Market.Price[(int)Ware.Plank] || f.Coins < ask * 2) return 0;
+        int most = (int)Math.Min(want / (1 - FallsIn) + 1, f.Coins / ask), sound = (int)Math.Round(ruin.TakeDown(rate, most) * (1 - FallsIn));
+        long price = (long)Math.Ceiling(sound * ask); f.Coins -= price; s.Treasury += price; TimberTaken += sound;
+        p.AtHome = false; p.At = ruin.Pitch.On(3 * (Own(p.Id, Day, 4) - 0.5), Pitch.Front + 1); p.Doing = Doing.Build; p.Acting = Job.Builder;
+        if (ruin.Standing().Count == 0) { Cleared(ruin, s); if (s.Living) Tell("building", $"The last of a ruin at {s.Name} has been carried off for its timber. The ground is anybody's again."); }
+        return sound;
+    }
+    static double SoundShare(House h) => h.FellOn >= 0 || !h.Complete ? h.StandingShare : h.Timber > 0 ? Math.Clamp(1 - h.Worn / h.Timber, 0, 1) : 1;
     /// <summary>How badly a family's roof lets the weather in, from 0 to 1.</summary>
     static double Leaks(Family f) => f.Home is { Complete: true, Timber: > 0 } h ? Leaking(f.Worn, h.Timber) : 0;
 
@@ -79,7 +110,8 @@ public sealed partial class Realm
     {
         if (f.Home is not { Complete: true } h || f.Worn < 3 + 9 * (1 - Head(f)!.Nature.Careful)) return false;
         double most = Math.Min(f.Worn, Carpentry.PlanksPerDay * Math.Max(0.45, p.SkillAt(Job.Builder))), sawn = Math.Min(most, f.Stock[(int)Ware.Plank]), logs = Math.Min((most - sawn) / Labour.PlanksPerLog, Math.Max(0, f.Stock[(int)Ware.Log] - (Season == 3 ? 3 : 1)));
-        double done = sawn + logs * Labour.PlanksPerLog; if (done < 2) return false;
+        double done = sawn + logs * Labour.PlanksPerLog;
+        if (done < 2) { int got = Salvage(p, f, Places[f.Place], Math.Max(0.45, p.SkillAt(Job.Builder)) * Math.Clamp(p.Health, 0.3, 1), (int)Math.Ceiling(f.Worn)); if (got <= 0) return false; f.Stock[(int)Ware.Plank] += got; WearTool(f); return true; }
         f.Stock[(int)Ware.Plank] -= (float)sawn; f.Stock[(int)Ware.Log] -= (float)logs; f.Worn -= done; WearTool(f); Learn(p, Job.Builder);
         p.Doing = Doing.Build; p.Acting = Job.Builder; p.AtHome = false; p.At = h.Pitch.On(3 * (Own(p.Id, Day, 4) - 0.5), Pitch.Front + 1); return true;
     }

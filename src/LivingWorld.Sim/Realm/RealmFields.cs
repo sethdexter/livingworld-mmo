@@ -96,7 +96,7 @@ public sealed partial class Realm
         return true;
     }
     static double Off(Point p, Point a, Point b) { double x = b.X - a.X, y = b.Y - a.Y, t = Math.Clamp(((p.X - a.X) * x + (p.Y - a.Y) * y) / Math.Max(1e-9, x * x + y * y), 0, 1); return Map.Distance(p, new(a.X + x * t, a.Y + y * t)); }
-    (List<Common>, List<House>, List<Settlement>) Round(Point p) => (CommonsNear(p, 130).ToList(), Houses.Where(h => Map.Distance(h.Pitch.Middle, p) < 150).ToList(), Places.Where(s => s.Living && s.Wall != null && Map.Distance(s.Centre, p) < s.Streets.Reach + 220).ToList());
+    (List<Common>, List<House>, List<Settlement>) Round(Point p) => (CommonsNear(p, 130).ToList(), Houses.Where(h => !h.Gone && Map.Distance(h.Pitch.Middle, p) < 150).ToList(), Places.Where(s => s.Living && s.Wall != null && Map.Distance(s.Centre, p) < s.Streets.Reach + 220).ToList());
     static double Lumpy(Point p, double size, int which)
     {
         double x = p.X / size, y = p.Y / size; int i = (int)Math.Floor(x), k = (int)Math.Floor(y); x -= i; y -= k; x = x * x * (3 - 2 * x); y = y * y * (3 - 2 * y);

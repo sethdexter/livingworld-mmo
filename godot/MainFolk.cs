@@ -888,7 +888,22 @@ public partial class RealmMain
             { int n = _realm.Houses.IndexOf(ruin); var seen = n < _frame.Homes.Length ? _frame.Homes[n].Standing : null; Check(seen != null && seen.Length == ruin.Standing().Count, $"the screen is told the {seen?.Length} pieces that stand (house {n} at {at.X:0},{at.Y:0}, facing {ruin.Pitch.Place.Facing:0.00}; {_realm.Houses.Count(h => h != ruin && Map.Distance(h.Pitch.Place.At, at) < 12)} other houses within 12 m)"); }
             var empty = _realm.Places.Where(p => p.Living).SelectMany(p => p.Vacant).Where(h => h.Complete && h.Timber > 0).OrderByDescending(h => h.Worn / h.Timber).FirstOrDefault();
             Check(empty != null, empty != null ? $"another stands empty with {empty.Worn:0.#} of its {empty.Timber} planks spoiled ({empty.Worn / empty.Timber:P0}); whoever moves in has that to make good" : "no house stands empty just now"); if (empty == null) return;
-            var by = empty.Pitch.Place.At; Before(by); await Frames(20); await Snap("02b-standing-empty"); _rig.Zoom(1 / 1.7f);
+            var by = empty.Pitch.Place.At; Before(by); await Frames(20); await Snap("02b-standing-empty");
+            // A ruin nobody makes a home of: neighbours short of planks take it apart, and in the end the ground is free.
+            var stood = new Dictionary<int, int>(); House? taken = null; Settlement? whose = null; int more = 0;
+            for (int i = 0; i < 480 && taken == null; i++)
+            {
+                foreach (var p in _realm.Places.Where(p => p.Living)) foreach (var h in p.Vacant.Where(h => h.FellOn >= 0)) { int n = h.Standing().Count; if (stood.TryGetValue(h.Id, out int was) && n < was && n > 0) { taken = h; whose = p; } stood[h.Id] = n; }
+                if (taken == null) { me.Lodges = true; _frames.Skip(24 * 5); me.Lodges = false; more += 5; }
+            }
+            Check(taken != null, taken != null ? $"after {more} days more a ruin at {whose!.Name} (fallen on day {taken.FellOn}) is being taken apart by its neighbours: {taken.Standing().Count} pieces still stand; {_realm.TimberTaken} planks of old timber have been carried off in the land and {_realm.RuinsGone} ruins are gone altogether" : $"nobody took timber from a ruin in {more} days");
+            if (taken != null) { var spot = taken.Pitch.Place.At; Before(spot); do Hour(); while (_frame.Hour != 11); Before(spot); await Frames(20); await Snap("02c-being-taken-apart"); }
+            if (_realm.Houses.LastOrDefault(h => h.Gone) is { } gone)
+            {
+                var place = _realm.Places.OrderBy(p => Map.Distance(p.Centre, gone.Pitch.Middle)).First(); var spot = gone.Pitch.Place.At; Before(spot); await Frames(20); await Snap("02d-ground-free-again");
+                Check(gone.Standing().Count == 0 && !place.Streets.Built.Contains(gone.Pitch), $"nothing stands of a house at {place.Name} that fell on day {gone.FellOn}, and its ground is free");
+            }
+            _rig.Zoom(1 / 1.7f);
         }
         // A hood and other clothes: things one has to have, and what hiding one's face costs.
         async Task PlayGuise()

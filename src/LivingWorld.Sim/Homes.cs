@@ -96,13 +96,43 @@ public sealed class House
         Settle(true);
     }
 
-    /// <summary>The roof comes down, and with it what stood inside: walls, floors, stairs and chimney stand as they were. Returns how many pieces fell.</summary>
+    /// <summary>
+    /// The roof comes down, and with it the floors upstairs and what stood inside: walls, the floor on the ground, stairs and chimney stand
+    /// as they were. Only what stood can stay standing. Returns how many pieces fell.
+    /// </summary>
     internal int Unroof()
     {
-        int stood = Standing().Count; Begin(_design);
-        for (int i = 0; i < _shell; i++) _up![i] = Lots.PartOf(_plan![i].Piece)?.Role is not (Role.Roof or Role.Ridge);
-        Settle(true); return stood - Standing().Count;
+        int stood = Standing().Count; var plan = Plan; var up = _up ?? Array.ConvertAll(plan, _ => true);
+        for (int i = 0; i < plan.Length; i++) up[i] = up[i] && i < _shell && !(Lots.PartOf(plan[i].Piece)?.Role is Role.Roof or Role.Ridge || Lots.PartOf(plan[i].Piece)?.Role == Role.Floor && plan[i].Y > 1);
+        _up = up; _old = null; _begun = 0; Stage = 0; Work = 0; Settle(true); return stood - Standing().Count;
     }
+
+    /// <summary>
+    /// Somebody takes it apart for its timber, from the top down, as far as their day goes and no more planks than they asked for;
+    /// one piece at least if any stands. Returns the planks that were in what came down.
+    /// </summary>
+    internal int TakeDown(double days, int most)
+    {
+        if (_up == null) return 0;
+        double left = days * Carpentry.PlanksPerDay; int planks = 0, down = 0;
+        for (int i = _up.Length - 1; i >= 0 && planks < most; i--)
+        {
+            if (!_up[i]) continue;
+            double need = Architect.Effort(Plan[i].Piece) * Carpentry.TakingDown; if (need > left && down > 0) break;
+            left -= need; _up[i] = false; down++; planks += Lots.PartOf(Plan[i].Piece)?.Planks ?? 0;
+        }
+        if (down > 0) { _old = null; _begun = 0; Settle(true); }
+        return planks;
+    }
+
+    /// <summary>What is left of it comes down: nothing stands on the plot any more.</summary>
+    internal void Crumble() { Array.Fill(_up ??= new bool[Plan.Length], false); _old = null; _begun = 0; Planks = 0; Stage = 0; Work = 0; Settle(true); }
+
+    /// <summary>True once nothing stands of it and the ground it stood on is anybody's again.</summary>
+    public bool Gone { get; internal set; }
+
+    /// <summary>How much of the work of putting it up still stands, from nothing to all of it.</summary>
+    public double StandingShare => _up == null ? 1 : ShellEffort(all: true) is > 0 and var all ? 1 - ShellEffort(all: false) / all : 0;
 
     double ShellEffort(bool all)
     {

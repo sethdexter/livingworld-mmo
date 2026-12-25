@@ -99,7 +99,7 @@ public sealed partial class Realm
         }
         if (Village(at) is not { } s) return new(Footing.None, null, null, false, 0, -1, "This is too far from any village. Nobody here would plough with you, or buy what you grew.");
         if (Map.Distance(at, s.Centre) < s.Streets.Reach + 8) return new(Footing.None, null, null, false, 0, -1, "This is where people build.");
-        if (!Ploughable(at, null, CommonsNear(at, 130).ToList(), Houses.Where(h => Map.Distance(h.Pitch.Middle, at) < 150).ToList(), Places.Where(p => p.Living && p.Wall != null).ToList())) return new(Footing.None, null, null, false, 0, -1, "Nothing would grow here, or it is in the way.");
+        if (!Ploughable(at, null, CommonsNear(at, 130).ToList(), Houses.Where(h => !h.Gone && Map.Distance(h.Pitch.Middle, at) < 150).ToList(), Places.Where(p => p.Living && p.Wall != null).ToList())) return new(Footing.None, null, null, false, 0, -1, "Nothing would grow here, or it is in the way.");
         return Offer(Footing.New, null, null, false, 0.4, 0.4 * Thick(at), 0);
 
         Turf Offer(Footing what, Croft? x, Common? c, bool high, double size, double rough, double yields)
