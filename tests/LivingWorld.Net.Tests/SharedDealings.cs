@@ -1,3 +1,4 @@
+using System.Reflection;
 using LivingWorld.Net;
 using LivingWorld.Sim;
 
@@ -129,8 +130,9 @@ public class SharedDealings
         finally { File.Delete(file); File.Delete(file + ".players"); }
     }
 
-    [Fact]
-    public void TwoGoAlongAgainstTrollsAndShareAndOneWhoLeftDoesNot()
+    /// <summary>What a camp has laid by is what there is to share once those of the village have what they asked for. With none, whoever was there is told so.</summary>
+    [Theory, InlineData(50_000), InlineData(0)]
+    public void TwoGoAlongAgainstTrollsAndShareAndOneWhoLeftDoesNot(long hoard)
     {
         for (int seed = 1; seed <= 6; seed++)
         {
@@ -140,9 +142,9 @@ public class SharedDealings
             var page = t.Do(t.A, "use"); if (Find(page, k => k.Id == "muster") is null) continue; t.Do(t.A, "muster"); t.Do(t.A, $"callout:{key}:0"); var m = r.MusterFor(n.S.Id, n.Clan, false); if (m == null || m.Asks < 0) continue; r.CallOut(t.A.Me, n.S.Centre, n.Clan, false, 0);
             r.CallOut(r.Settle(m.Asks + 5000), n.S.Centre, n.Clan, false, m.Asks + 5000);
             foreach (var d in new[] { t.A, t.B, c }) { t.Do(d, "close"); t.Do(d, "use"); t.Do(d, "muster"); t.Do(d, $"goalong:{key}:1"); d.Word(); } Assert.Equal(3, m.With.Count); Assert.Contains("2 more strangers", string.Join(" ", t.A.Write()!.Lines.Select(l => l.Text)));
-            c.Forsake(); Assert.Equal(2, m.With.Count); long a = t.A.Me.Coins, b = t.B.Me.Coins; int won = r.MarchesWon; string said = ""; bool way = false;
-            for (int h = 0; h < 24 * 8 && !said.Contains("share"); h++) { foreach (var d in new[] { t.A, t.B, c }) { d.At = n.At; t.Wait(d, 2); } way |= t.A.Stands().Way.Contains("trolls"); said += t.A.Word(); t.Turn(); c.Now = t.A.Now; }
-            if (r.MarchesWon == won) continue; Assert.True(way); Assert.Contains("Your share is", said); Assert.Contains("2 strangers", said); Assert.True(t.A.Me.Coins > a); Assert.Equal(t.A.Me.Coins - a, t.B.Me.Coins - b); Assert.Equal(0, c.Me.Coins); return;
+            c.Forsake(); Assert.Equal(2, m.With.Count); var coins = typeof(Clan).GetMember("Coins", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)[0]; if (coins is FieldInfo q) q.SetValue(r.Clans[n.Clan], hoard); else ((PropertyInfo)coins).SetValue(r.Clans[n.Clan], hoard); long a = t.A.Me.Coins, b = t.B.Me.Coins; int won = r.MarchesWon; string said = ""; bool way = false;
+            for (int h = 0; h < 24 * 8 && said == ""; h++) { foreach (var d in new[] { t.A, t.B, c }) { d.At = n.At; t.Wait(d, 2); } way |= t.A.Stands().Way.Contains("trolls"); said += t.A.Word(); t.Turn(); c.Now = t.A.Now; }
+            if (r.MarchesWon == won) continue; Assert.True(way); Assert.Contains("2 strangers", said); Assert.Contains(t.A.Me.Coins > a ? "Your share is" : "nothing was left to share", said); if (hoard > 0) Assert.True(t.A.Me.Coins > a); Assert.Equal(t.A.Me.Coins - a, t.B.Me.Coins - b); Assert.Equal(0, c.Me.Coins); return;
         }
         Assert.Fail("no march was won");
     }

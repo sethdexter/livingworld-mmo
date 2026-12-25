@@ -135,13 +135,13 @@ sealed partial class Dealings
     void March()
     {
         if (_march is not { } m) return;
-        if (_realm.Musters.Contains(m)) { if (!m.With.Contains(Me)) { _march = null; return; } _realm.Stands(Me, At); _marchAt = m.Out >= 0 ? Lair(m) ?? _marchAt : null; _marchPurse = Me.Coins; _marchShare = null; _marchDay = Now.Day; return; }
+        if (_realm.Musters.Contains(m)) { if (!m.With.Contains(Me)) { _march = null; return; } _realm.Stands(Me, At); _marchAt = m.Out >= 0 ? Lair(m) ?? _marchAt : null; _marchPurse = Me.Coins; _marchShare = null; _marchThere = _marchAt is { } lair && Map.Distance(lair, At) < 150; _marchDay = Now.Day; return; }
         // It is settled as soon as the hour of it is worked out, but it has not happened until that hour is over.
         _marchShare ??= Me.Coins - _marchPurse; if (_marchAt != null && Now.Day == _marchDay && Now.Hour <= m.Hour) return; _march = null;
         if (_marchAt == null || _realm.Events.LastOrDefault(e => e.Kind == "battle" && e.Hour == m.Hour + 1 && e.Day >= _marchDay) is not { } tale) { Say("Nobody is going out against the trolls after all."); _marchAt = null; return; }
-        Say(tale.Text + (_marchShare > 0 ? $" Your share is {_marchShare:N0} coins." : "")); _marchAt = null;
+        Say(tale.Text + (_marchShare > 0 ? $" Your share is {_marchShare:N0} coins." : _marchThere ? " Once the others had what they asked for, nothing was left to share." : " You were not there.")); _marchAt = null;
     }
-    Point? _marchAt; long _marchPurse; long? _marchShare; int _marchDay;
+    Point? _marchAt; long _marchPurse; long? _marchShare; bool _marchThere; int _marchDay;
     /// <summary>They have gone, so nobody counts on them.</summary>
     public void Forsake() { foreach (var m in _realm.Musters.Where(m => m.With.Contains(Me)).ToList()) _realm.GoAlong(Me, m, false); _march = null; }
 
