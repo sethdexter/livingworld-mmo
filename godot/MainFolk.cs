@@ -847,7 +847,7 @@ public partial class RealmMain
             int timber = st?.Timber ?? 0, pieces = _built.Lots.All.Sum(l => l.Pieces.Count); double first = _realm.DaysToFallIn(me) ?? 0; Check(up > 20 && timber > 50 && Math.Abs(first - 7.5 * World.DaysPerYear) < 1, $"a new hut of {pieces} pieces with {timber} planks in it has {first / World.DaysPerYear:0.#} years before it if nobody sets a plank"); if (st == null) return;
             // What stands in it: a chest with coins, a bed, a hearth, and a bar where a market is held.
             var cells = st.Cells.OrderBy(p => Map.Distance(p, home)).Take(4).ToArray(); void Morning() { do Hour(); while (_frame.Hour != 8); Stand(home); }
-            Morning(); me.Take(Ware.Tool, 1); me.Take(Ware.Plank, Realm.PlanksForAChest + Realm.PlanksForABed); me.Take(Ware.Cloth, Realm.ClothForABed); Stand(cells[0]); var chest = _realm.MakeChest(me, cells[0]); long put = _realm.MoveCoins(me, cells[0], 200); Stand(cells[1]); bool bed = _realm.MakeBed(me, cells[1]) != null;
+            Morning(); me.Take(Ware.Tool, 1); me.Take(Ware.Plank, Realm.PlanksForAChest + Realm.PlanksForABed); me.Take(Ware.Cloth, Realm.ClothForABed); Stand(cells[0]); var chest = _realm.MakeChest(me, cells[0]); long put = _realm.MoveCoins(me, cells[0], 200); me.Take(Ware.Plank, 6); _realm.PutIn(me, cells[0], Ware.Plank, 6); Stand(cells[1]); bool bed = _realm.MakeBed(me, cells[1]) != null;
             Morning(); me.Take(Ware.Plank, Realm.PlanksForAHearth + Realm.PlanksForABar); me.Take(Stuff.Block, Realm.BlocksForAHearth); me.Take(Ware.Pot, Realm.PotsForABar); Stand(cells[2]); bool hearth = _realm.MakeHearth(me, cells[2]) != null; Stand(cells[3]); string? noBar = _realm.WhyNoBar(me, cells[3]); bool bar = _realm.MakeBar(me, cells[3]) != null;
             Check(chest != null && put == 200 && bed && hearth && bar, $"in it stand a chest with {put} coins, a bed, a hearth and a bar{(bar ? "" : $" (no bar: {noBar})")}"); Stand(home); await Frames(5); await Snap("01w-what-stands-inside");
             // Seven years away.
@@ -865,6 +865,14 @@ public partial class RealmMain
             Check(chestStands && _realm.Hard(chest!) < 0.01, chestStands ? $"the chest stands in the open with {chest!.Coins} of the 200 coins in it, {_realm.Hard(chest):P0} safe from a night visit" : "the chest is gone");
             Stand(cells[1]); await Frames(10); Open("mine"); await Snap("01x-what-is-left"); int had = me.Has(Ware.Plank); FolkDo("folk:takeup"); ClosePage();
             Check(me.Has(Ware.Plank) - had == Realm.PlanksForABed - 1 && me.Has(Ware.Cloth) == Realm.ClothForABed, $"standing where the bed stood they take up {me.Has(Ware.Plank) - had} planks and {me.Has(Ware.Cloth)} cloth");
+            // The ground is nobody's now. Whoever takes it into use finds the chest in their way, waits, and then breaks it up.
+            if (chest == null) return; for (int d = 0; d < 60 && chest.InWayOf < 0; d++) { me.Lodges = true; _frames.Skip(24); me.Lodges = false; }
+            Stand(cells[0]); do Hour(); while (_frame.Hour != 11); Stand(cells[0]); await Frames(10); int inWay = chest.InWayOf, wait = _realm.DaysToClear(chest) ?? -1;
+            Check(inWay >= 0 && wait > 30, inWay >= 0 ? $"the {_realm.NameOf(_realm.Families[inWay])} family use the ground the chest stands on since day {chest.InWaySince}: they leave it be for {wait} days more ({chest.Has(Ware.Plank)} planks in it)" : "nobody took the ground into use in sixty days"); if (inWay < 0) return;
+            Open("mine"); await Snap("01y-chest-in-their-way"); ClosePage(); var fam = _realm.Families[inWay]; float theirs = fam.Stock[(int)Ware.Plank]; int inIt = chest.Has(Ware.Plank);
+            me.Lodges = true; _frames.Skip(24 * (wait + 1)); me.Lodges = false; Stand(cells[0]); do Hour(); while (_frame.Hour != 11); Stand(cells[0]); await Frames(10);
+            Check(_realm.ChestOf(me, cells[0]) == null && me.ChestLostOn >= 0, me.ChestLostOn >= 0 ? $"on day {me.ChestLostOn}: {me.ChestLost} ({inIt} planks were in it)" : "the chest still stands");
+            Open("mine"); await Snap("01z-chest-broken-up"); ClosePage();
         }
         // A hood and other clothes: things one has to have, and what hiding one's face costs.
         async Task PlayGuise()

@@ -12,16 +12,18 @@ public partial class RealmMain
     void ChestRows(List<TownRow> rows, Settler me)
     {
         var at = MyPoint;
+        if (me.ChestLostOn >= 0 && _realm.Day - me.ChestLostOn < 30) rows.Add(new($"[color=#c9a227]{me.ChestLost}[/color]"));
+        string InWay(Chest x) => _realm.DaysToClear(x) is { } days && x.InWayOf >= 0 ? $"\n[color=#c9a227]The {_realm.NameOf(_realm.Families[x.InWayOf])} family use the ground it stands on now, and it is in their way. {(days > 1 ? $"In {days} days" : days == 1 ? "Tomorrow" : "Today")} they break it up and keep what is in it. Empty it and take it apart before then.[/color]" : "";
         if (_realm.ChestOf(me, at) is not { } c)
         {
             string? why = _realm.WhyNoChest(me, at); bool floor = why == null || !why.StartsWith("A chest wants") && !why.StartsWith("A chest stands") && !why.StartsWith("Something stands");
             if (floor) rows.Add(new($"A chest on this floor would keep what you put in it off your back: {Realm.PlanksForAChest} planks, a tool and a quarter of the day.{(why != null ? $"\n[color=#998c75]{why}[/color]" : "")}", ("folk:chestmake", "Make a chest", why == null)));
-            foreach (var far in _realm.Chests.Where(x => x.Keeper == me)) rows.Add(new($"You have a chest {Map.Distance(far.At, at):N0} m from here{(_realm.PlaceAt(far.At, 400) is { } s ? $", at {s.Name}" : "")}.{(far.Word != "" ? $"\n[color=#c9a227]{far.Word}[/color]" : "")}"));
+            foreach (var far in _realm.Chests.Where(x => x.Keeper == me)) rows.Add(new($"You have a chest {Map.Distance(far.At, at):N0} m from here{(_realm.PlaceAt(far.At, 400) is { } s ? $", at {s.Name}" : "")}.{(far.Word != "" ? $"\n[color=#c9a227]{far.Word}[/color]" : "")}{InWay(far)}"));
             return;
         }
         var inside = System.Enum.GetValues<Ware>().Where(w => c.Has(w) > 0).ToList(); double within = _realm.Within(c);
         string stands = within > 0.99 ? "It stands walled in on every side." : within >= 0.6 ? "Walls stand round it, with a way in." : within > 0.2 ? "There is a wall or two by it, no more." : "It stands in the open, for anybody to come at.";
-        rows.Add(new($"Your chest: [color=#e3a857]{c.Coins:N0}[/color] coins{(inside.Count > 0 ? ", " + string.Join(", ", inside.Select(w => $"{c.Has(w)} {Realm.Named(w)}")) : "")}{(c.Stowed.Any() ? ", " + string.Join(", ", c.Stowed.Select(a => Combat.Of(a).Name)) : "")}. {c.Weight:0} of {Chest.Holds:0} kg. {(c.Locked ? "It is locked." : "It has no lock.")} {stands}\n[color=#998c75]What is in it does not fall with you. Food in it still goes off, and a hungry neighbour or a troll may come for it.[/color]{(c.Word != "" ? $"\n[color=#c9a227]{c.Word}[/color]" : "")}",
+        rows.Add(new($"Your chest: [color=#e3a857]{c.Coins:N0}[/color] coins{(inside.Count > 0 ? ", " + string.Join(", ", inside.Select(w => $"{c.Has(w)} {Realm.Named(w)}")) : "")}{(c.Stowed.Any() ? ", " + string.Join(", ", c.Stowed.Select(a => Combat.Of(a).Name)) : "")}. {c.Weight:0} of {Chest.Holds:0} kg. {(c.Locked ? "It is locked." : "It has no lock.")} {stands}\n[color=#998c75]What is in it does not fall with you. Food in it still goes off, and a hungry neighbour or a troll may come for it.[/color]{(c.Word != "" ? $"\n[color=#c9a227]{c.Word}[/color]" : "")}{InWay(c)}",
             ("folk:chestcoins:1", "Put your coins in", me.Coins > 0), ("folk:chestcoins:-1", "Take the coins out", c.Coins > 0)));
         var pack = System.Enum.GetValues<Ware>().Where(w => me.Has(w) > 0 && !Callings.Service(w) && w != Ware.Beast).ToList();
         if (pack.Count > 0) rows.Add(new("Put in from your pack", pack.Select(w => ($"folk:chestin:{(int)w}", $"{me.Has(w)} {Realm.Named(w)}", c.Weight + Callings.Weighs[(int)w] <= Chest.Holds)).ToArray()));

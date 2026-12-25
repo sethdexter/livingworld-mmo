@@ -21,6 +21,11 @@ public sealed class Chest
     public double Weight { get { double sum = Arms.Count * Callings.Weighs[(int)Ware.Tool]; for (int w = 0; w < Callings.Wares; w++) sum += Books.Stock[w] * Callings.Weighs[w]; return sum; } }
     /// <summary>What happened to it lately, in words for its keeper.</summary>
     public string Word { get; internal set; } = ""; internal int WordOn = -1;
+    /// <summary>
+    /// The household that has taken the ground it stands on into use since its keeper had nothing built there any more, and the day they
+    /// found it in their way, or -1. They wait as long as a village waits for its rent (<see cref="Realm.DaysToClear"/>).
+    /// </summary>
+    public int InWayOf { get; internal set; } = -1; public int InWaySince { get; internal set; } = -1;
     /// <summary>Who was caught at it, and on what day. They keep off it for a while.</summary>
     internal readonly Dictionary<int, int> CaughtAt = new();
     /// <summary>How much it holds, in kilograms, and how near somebody must stand to reach into it.</summary>
@@ -33,7 +38,7 @@ public sealed partial class Realm
     /// <summary>What a chest takes to make: planks, a tool to work them with, and a part of the day. And how many days they take to notice a lock is on it.</summary>
     public const int PlanksForAChest = 4; public const double ChestTakes = 0.25, LockTakes = 0.25;
     /// <summary>How many chests have been broken into or emptied by people of the land, by trolls, and for what was owed.</summary>
-    public int ChestsRifled, ChestsSmashed, ChestsDistrained;
+    public int ChestsRifled, ChestsSmashed, ChestsDistrained, ChestsCleared;
 
     public Chest? ChestAt(Point at, double within = Chest.Near) => _chests.Where(c => Map.Distance(c.At, at) < within).OrderBy(c => Map.Distance(c.At, at)).FirstOrDefault();
     /// <summary>Their own chest, if they stand at it.</summary>
@@ -192,10 +197,42 @@ public sealed partial class Realm
         }
     }
 
+    /// <summary>The household that uses the ground a spot lies on: ploughs it as their strip, has their garden on it, or their house. -1 if none does.</summary>
+    public int UsesGround(Point at) => GroundOf(at)?.Id ?? -1;
+    Family? GroundOf(Point at)
+    {
+        if (StripAt(at) is { Family: >= 0 } strip && !Families[strip.Family].Gone) return Families[strip.Family];
+        foreach (var g in _gardens) if (Map.Distance(g.At, at) < Math.Max(4, Math.Sqrt(g.Size) * 0.75) && Families.Find(x => !x.Gone && x.Garden == g) is { } f) return f;
+        foreach (var h in Houses) if (h.Pitch.Covers(at) && Families.Find(x => !x.Gone && x.Home == h) is { } f) return f;
+        return null;
+    }
+    /// <summary>True while something of its keeper's is built under it, or was and has not been cleared away yet.</summary>
+    bool OnOwnFloor(Chest c) { if (SteadOf(c.Keeper) is not { } st) return false; bool by(Point p) => Math.Abs(p.X - c.At.X) <= 1 && Math.Abs(p.Y - c.At.Y) <= 1; return st.Cells.Any(by) || st.Down.Any(by); }
+    /// <summary>The days a household that has taken the ground under a chest into use will still leave it be. Null where it is in nobody's way.</summary>
+    public int? DaysToClear(Chest c) => c.InWayOf >= 0 ? Math.Max(0, RentHolds - (Day - c.InWaySince)) : null;
+    /// <summary>
+    /// A chest whose keeper has nothing built under it any more stands on ground that is free again. While nobody uses that ground it stands.
+    /// A household that takes it under the plough, into their garden or under their house finds it in their way; they leave it be as long as
+    /// a village waits for its rent, and then break it up: what is in it is theirs, as what lies about is the finder's.
+    /// </summary>
+    void ChestsInTheWay()
+    {
+        foreach (var c in _chests.ToList())
+        {
+            var f = OnOwnFloor(c) ? null : GroundOf(c.At);
+            if (f == null) { if (c.InWayOf >= 0) { c.InWayOf = -1; c.InWaySince = -1; c.Keeper.Touch(); } continue; }
+            if (c.InWayOf != f.Id) { c.InWayOf = f.Id; c.InWaySince = Day; c.Keeper.Touch(); continue; }
+            if (Day - c.InWaySince < RentHolds) continue;
+            long coins = c.Coins; f.Coins += coins; c.Books.Coins = 0; for (int w = 0; w < Callings.Wares; w++) { f.Stock[w] += c.Books.Stock[w]; c.Books.Stock[w] = 0; }
+            f.Stock[(int)Ware.Tool] += c.Arms.Count; c.Arms.Clear(); f.Stock[(int)Ware.Plank] += PlanksForAChest - 1; _chests.Remove(c); ChestsCleared++;
+            c.Keeper.ChestLost = $"The {NameOf(f)} family{(PlaceAt(c.At, 400) is { } s ? $" of {s.Name}" : "")} broke up the chest you left on ground they use now. What was in it is theirs{(coins > 0 ? $", {coins:N0} coins with it" : "")}."; c.Keeper.ChestLostOn = Day; c.Keeper.Touch();
+        }
+    }
+
     /// <summary>Food in a chest goes off as in any larder. And those the keeper owes do not wait for ever while coin lies in a box on their own ground.</summary>
     void ChestsDay()
     {
-        if (_chests.Count == 0) return;
+        if (_chests.Count == 0) return; ChestsInTheWay();
         foreach (var c in _chests)
         {
             for (int w = 0; w <= (int)Ware.Cheese; w++) c.Books.Stock[w] *= (float)Callings.Lasts[w];

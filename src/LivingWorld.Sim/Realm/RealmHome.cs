@@ -17,6 +17,8 @@ public sealed partial class Settler
 {
     /// <summary>How many beds, hearths and bars of theirs last came down with what they stood in, and the day they did, or -1.</summary>
     public int BrokeWithHome { get; internal set; } public int BrokeOn { get; internal set; } = -1;
+    /// <summary>What became of a chest they left on ground somebody else took into use, in words, and the day, or -1.</summary>
+    public string ChestLost { get; internal set; } = ""; public int ChestLostOn { get; internal set; } = -1;
     /// <summary>The day they last slept in a bed of their own, or -1, and what that night was like, in words for them.</summary>
     public int SleptHomeOn { get; internal set; } = -1; public string NightWord { get; internal set; } = "";
 }
