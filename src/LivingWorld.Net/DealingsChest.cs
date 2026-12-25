@@ -27,11 +27,19 @@ sealed partial class Dealings
         if (floor) rows.Add(new($"A chest on this floor would keep what you put in it off your back: {Realm.PlanksForAChest} planks, a tool and a quarter of the day.{(why != null ? "\n" + Faint(why) : "")}", new Knob("chestmake", "Make a chest", why == null)));
         foreach (var far in _realm.Chests.Where(x => x.Keeper == Me)) rows.Add(new($"You have a chest {Map.Distance(far.At, At):N0} m from here{(_realm.PlaceAt(far.At, 400) is { } s ? $", at {s.Name}" : "")}.{News(far)}"));
     }
+    /// <summary>How something of theirs stands, in words: how far it is shut in, and how much of the room has a roof, if that is known.</summary>
+    static string Stands(double shut, double? roof) => roof switch
+    {
+        null => shut > 0.99 ? "It stands walled in on every side." : shut >= 0.6 ? "Walls stand round it, with a way in." : shut > 0.2 ? "There is a wall or two by it, no more." : "It stands in the open, for anybody to come at.",
+        > 0.99 => shut > 0.99 ? "It stands walled in on every side, under a roof." : shut >= 0.6 ? "It stands under a roof with walls round it, and a way in." : "It stands under a roof, with little wall round it.",
+        > 0.01 => "Part of the room is open to the sky.",
+        _ => shut > 0.2 ? "Walls stand by it, but it is open to the sky." : "Nothing stands round it or over it."
+    };
     static string News(Chest c) => c.Word != "" ? $"\n[color=#c9a227]{c.Word}[/color]" : "";
     void ChestRows(List<Line> rows, Chest c)
     {
         var inside = Enum.GetValues<Ware>().Where(w => c.Has(w) > 0).ToList(); var stowed = c.Stowed.ToList(); double within = _realm.Within(c);
-        string stands = within > 0.99 ? "It stands walled in on every side." : within >= 0.6 ? "Walls stand round it, with a way in." : within > 0.2 ? "There is a wall or two by it, no more." : "It stands in the open, for anybody to come at.";
+        string stands = Stands(within, _realm.RoofOver(Me, c.At));
         rows.Add(new($"In your chest: {string.Join(", ", new[] { $"{Coin(c.Coins)} coins" }.Concat(inside.Select(w => $"{c.Has(w)} {Realm.Named(w)}")).Concat(stowed.Select(a => Combat.Of(a).Name)))}. {c.Weight:0} of {Chest.Holds:0} kg. {(c.Locked ? "It is locked." : "It has no lock.")} {stands}\n{Faint("What is in it does not fall with you. Food in it still goes off, and a hungry neighbour, a troll or another player may come for it.")}{News(c)}",
             new Knob("chestcoins:1", "Put your coins in", Me.Coins > 0), new Knob("chestcoins:-1", "Take the coins out", c.Coins > 0)));
         var pack = Enum.GetValues<Ware>().Where(w => Me.Has(w) > 0 && !Callings.Service(w) && w != Ware.Beast).ToList();

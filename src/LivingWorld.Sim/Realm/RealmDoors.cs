@@ -78,6 +78,12 @@ public sealed partial class Realm
     public IReadOnlyList<Door> DoorsBefore(Settler keeper, Point at)
     {
         if (SteadOf(keeper) is not { Said: true } st || st.Doors.Count == 0 || Room(st, at) is not { Open: 0 } room || OpenToTheSky(st, room.Squares) > 0) return Array.Empty<Door>();     // over a wall with no roof behind it, nobody needs the door
+        return DoorsRound(keeper, at);
+    }
+    /// <summary>The doors in the walls of the room a spot lies in, if it is walled all round, roof or none: the ways in and out for whoever goes on their feet.</summary>
+    public IReadOnlyList<Door> DoorsRound(Settler keeper, Point at)
+    {
+        if (SteadOf(keeper) is not { Said: true } st || st.Doors.Count == 0 || Room(st, at) is not { Open: 0 } room) return Array.Empty<Door>();
         return st.Doors.Where(d => !d.Broken && room.Squares.Contains(d.A) != room.Squares.Contains(d.B)).ToList();
     }
     /// <summary>True if every way in to that spot is through a locked door.</summary>
@@ -121,7 +127,7 @@ public sealed partial class Realm
 
     /// <summary>Whose door it is.</summary>
     public Settler? KeeperOf(Door d) => _steads.Find(st => st.Doors.Contains(d))?.Keeper;
-    bool Behind(Settler keeper, Door d, Point at) => DoorsBefore(keeper, at).Contains(d);
+    bool Behind(Settler keeper, Door d, Point at) => DoorsRound(keeper, at).Contains(d);
     /// <summary>
     /// True if the house behind a door is open to whoever comes: there is a bed let or a bar serving in the room it leads to, and somebody
     /// keeps the door (<see cref="DoorKept"/>: the keeper about, or a host hired for it) to let people in.

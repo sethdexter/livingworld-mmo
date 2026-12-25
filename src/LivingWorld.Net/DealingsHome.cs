@@ -25,7 +25,7 @@ sealed partial class Dealings
         if (bed != null)
         {
             int need = _realm.LogsANight(bed), have = _realm.LogsInReach(bed); double walled = _realm.Walled(Me, bed.At); bool fire = _realm.HearthBy(bed) != null;
-            string room = walled > 0.99 ? "The room is walled in on every side." : walled >= 0.6 ? "Walls stand round it, with a way in." : walled > 0.2 ? "There is a wall or two by it, no more." : "Nothing stands round it.";
+            var roof = _realm.RoofOver(Me, bed.At); string room = Stands(walled, roof) + (roof < 0.99 ? " A whole roof would spare logs." : "");
             if (bed.Let) rows.Add(new($"A bed of yours, let to travellers. {room} A winter night takes [color=#e3a857]{(need == 1 ? "one log" : $"{need} logs")}[/color] {(fire ? "on the hearth" : "on an open fire")}.", new Knob("bedbreak", "Take it apart", true)));
             else rows.Add(new($"Your bed. Sleeping here costs you nothing, and mends you like any bed. {room} A winter night takes [color=#e3a857]{(need == 1 ? "one log" : $"{need} logs")}[/color] {(fire ? "on the hearth" : "on an open fire")}; you have {have} within reach.{(fire ? "" : " A hearth in the room would spare some.")}\n{Faint($"You sleep here when night finds you within {Realm.HomeWithin:0} m of it.{(Me.Bed >= 0 ? " The bed you pay for stands empty those nights." : "")}")}{(Me.SleptHomeOn >= _realm.Day - 1 && Me.NightWord != "" ? $"\n[color=#c9a227]{Me.NightWord}[/color]" : "")}", new Knob("bedbreak", "Take it apart", true)));
             GuestRows(rows, bed);

@@ -86,8 +86,8 @@ public sealed partial class Host
         yard.By.Remove(key); if (piece.Paid && Lots.PartOf(piece.Piece) is { } part) g.Deals.Me.TakeDown(part); Built(yard, lot); return true;
     }
     void Built(Yard yard, Lot lot) { _yards.Changed(lot); _yards.Version++; _yardsAt = 0; TellLand(yard); }
-    /// <summary>Tells the land which squares somebody has built on, and between which of them there are walls and doors.</summary>
-    void TellLand(Yard yard) => Realm.SetBuilt(Realm.Settlers[yard.Keeper], Yards.Ground(yard), Lots.Shut(yard.Lots.All), Realm.DoorsIn(yard.Lots.All));
+    /// <summary>Tells the land which squares somebody has built on, and between which of them there are walls and doors, and what has a roof over it.</summary>
+    void TellLand(Yard yard) => Realm.SetBuilt(Realm.Settlers[yard.Keeper], Yards.Ground(yard), Lots.Shut(yard.Lots.All), Realm.DoorsIn(yard.Lots.All), Realm.RoofsIn(yard.Lots.All));
 
     // ---- doors ----
 
@@ -100,13 +100,13 @@ public sealed partial class Host
     /// <summary>Whether a spot is on the inner side of a door that leads out of a room.</summary>
     bool Within(BuiltWall w, (Door Door, Settler Keeper) x, Point from)
     {
-        var (inner, outer) = w.Side(from) * w.Side(x.Door.A) > 0 ? (x.Door.A, x.Door.B) : (x.Door.B, x.Door.A); return Realm.DoorsBefore(x.Keeper, inner).Contains(x.Door) && Realm.DoorsBefore(x.Keeper, outer).Count == 0;
+        var (inner, outer) = w.Side(from) * w.Side(x.Door.A) > 0 ? (x.Door.A, x.Door.B) : (x.Door.B, x.Door.A); return Realm.DoorsRound(x.Keeper, inner).Contains(x.Door) && Realm.DoorsRound(x.Keeper, outer).Count == 0;
     }
     /// <summary>How a door is to a player where they stand, for their game to show and to stop them at.</summary>
     DoorIs Seems(BuiltWall w, Guest g)
     {
         if (DoorAt(w) is not { } x) return DoorIs.Opens; if (x.Door.Broken) return DoorIs.Broken; if (!x.Door.Locked) return DoorIs.Opens;
-        double far = Map.Distance(x.Door.Middle, g.At); if (far > 60) return DoorIs.Barred; if (Lets(x, g.Who)) return DoorIs.Opens; return far < 30 && (far < 1.2 || Realm.DoorsBefore(x.Keeper, g.At).Contains(x.Door)) && Within(w, x, g.At) ? DoorIs.Opens : DoorIs.Barred;
+        double far = Map.Distance(x.Door.Middle, g.At); if (far > 60) return DoorIs.Barred; if (Lets(x, g.Who)) return DoorIs.Opens; return far < 30 && (far < 1.2 || Realm.DoorsRound(x.Keeper, g.At).Contains(x.Door)) && Within(w, x, g.At) ? DoorIs.Opens : DoorIs.Barred;
     }
     /// <summary>All the doors of a house as they are to a player, in one number. Nought if every one of them opens.</summary>
     int Doors(Lot lot, Guest g) { int all = 0; foreach (var (_, w) in _yards.DoorsOf(lot)) all = unchecked(all * 3 + (int)Seems(w, g)); return all; }
