@@ -210,21 +210,27 @@ public partial class RealmMain
         lock (_gate) _realm.SetBuilt(_self!, middles);
     }
 
-    /// <summary>What the people of a village pulled down because it stood in their way comes off the screen, on every floor, and its stuff goes back to the builder: it lies where it fell.</summary>
+    /// <summary>What the people of a village pulled down because it stood in their way comes off the screen, on every floor, and its planks and blocks lie where they fell, still the builder's.</summary>
     void PulledDown()
     {
         Point[] down; lock (_gate) { var d = _realm.PulledDown(_self!); if (d.Count == 0) return; down = d.ToArray(); }
         var gone = new HashSet<(int, int)>(down.Select(p => ((int)Math.Floor(p.X / 2), (int)Math.Floor(-p.Y / 2))));
-        int took = 0;
+        int took = 0; var lies = new Dictionary<(int, int), (int Planks, int Blocks)>();
         foreach (var lot in _built.Lots.All.ToArray())
             foreach (var piece in lot.Pieces.ToArray())
-                if (gone.Contains(CellOf(lot, piece)) && _built.Lots.Take(lot, piece))
-                {
-                    took++;
-                    if (piece.Paid && Lots.PartOf(piece.Piece) is { } part) lock (_gate) _self!.TakeDown(part);
-                }
-        lock (_gate) _realm.ClearedAway(_self!);
-        if (took > 0) { KeepBuilt(); _hud.Flash($"The people here pulled down {took} of your pieces that stood in their way."); }
+            {
+                var cell = CellOf(lot, piece);
+                if (!gone.Contains(cell) || !_built.Lots.Take(lot, piece)) continue;
+                took++;
+                if (piece.Paid && Lots.PartOf(piece.Piece) is { } part) { lies.TryGetValue(cell, out var had); lies[cell] = (had.Planks + part.Planks, had.Blocks + part.Blocks); }
+            }
+        lock (_gate)
+        {
+            // The planks and blocks lie where the pieces stood, still the builder's, as they do online.
+            foreach (var (cell, (planks, blocks)) in lies) _realm.LeaveLying(_self!, Middle(cell), planks, blocks);
+            _realm.ClearedAway(_self!);
+        }
+        if (took > 0) { KeepBuilt(); _hud.Flash($"The people here pulled down {took} of your pieces that stood in their way. The planks and blocks lie there."); }
     }
 
     void KeepBuilt() { if (_keeps) { DirAccess.MakeDirRecursiveAbsolute("user://lands"); _built.Save(); } }
