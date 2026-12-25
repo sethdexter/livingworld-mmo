@@ -24,8 +24,9 @@ public class Horses
         {
             r.StepDay(); if (r.Families.Find(f => f.Trip is { Packed: true, Stays: < 0, Homeward: false, Gone: 0 } t && t.Metres > 17_000 / 2.0 && f.Horses == 0) is not { } f) continue;
             Realm slow = Again(r), quick = Again(r); quick.Families[f.Id].Horses = 1; quick.Families[f.Id].Stock[(int)Ware.Grain] += 50; slow.Families[f.Id].Stock[(int)Ware.Grain] += 50; slow.StepDay(); quick.StepDay();
-            if (slow.Families[f.Id].Trip is not { Homeward: false } a || quick.Families[f.Id].Trip is not { Homeward: false } b || a.Gone >= a.Metres) continue;
-            seen++; Assert.True(b.Gone > a.Gone * 1.02, $"{b.Gone:0} m against {a.Gone:0}"); Assert.True(quick.Families[f.Id].Stock[(int)Ware.Grain] < slow.Families[f.Id].Stock[(int)Ware.Grain] - 1);
+            if (slow.Families[f.Id].Trip is not { Homeward: false } a || quick.Families[f.Id].Trip is not { Homeward: false } b || a.Gone >= a.Metres - 1) continue;      // the one on foot is not there yet: a day's going can be compared
+            // Where the horse has brought them all the way, they are further by what the one on foot still has to go.
+            seen++; Assert.True(b.Gone >= b.Metres - 1 ? b.Gone > a.Gone : b.Gone > a.Gone * 1.02, $"{b.Gone:0} m against {a.Gone:0}"); Assert.True(quick.Families[f.Id].Stock[(int)Ware.Grain] < slow.Families[f.Id].Stock[(int)Ware.Grain] - 1);
         }
         Assert.True(seen > 0);
     }

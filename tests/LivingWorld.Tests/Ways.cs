@@ -14,6 +14,11 @@ public class Ways
         for (int y = -out_; y <= out_; y++) for (int x = -out_; x <= out_; x++) if (Math.Max(Math.Abs(x), Math.Abs(y)) == out_ && new Point(cx + 2 * x, cy + 2 * y) is var p && r.WhyNotBuild(who, p) == null) all.Add(p);
         return all;
     }
+    /// <summary>True if the ring still shuts them in the day after: where a neighbour's ground closes part of it, that ground may be given up overnight. The same land, run on a day by itself, says.</summary>
+    static bool Holds(Realm r, Settler who, Family f, List<Point> ring)
+    {
+        var kept = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })); var ahead = kept.Land.Realm; ahead.SetBuilt(kept.You!, ring.ToArray()); ahead.StepDay(); return ahead.Hindered(kept.You!, f.Id) != null;
+    }
     /// <summary>A household that such a ring would shut in, and the ring. With a gap: the same ring with one square left open, so that their way is longer and nobody is shut in.</summary>
     static (Realm R, Settler Who, Family F, List<Point> Ring)? ShutIn(int from, bool gap = false)
     {
@@ -23,7 +28,7 @@ public class Ways
             foreach (var s in r.Places.Where(p => p.Living)) foreach (int i in s.Families)
             {
                 var f = r.Families[i]; if (f.Gone || f.Members.Count == 0) continue;
-                foreach (int out_ in new[] { 3, 4, 5, 6, 7, 8 }) { var ring = Ring(r, who, r.HomeOf(f), out_); if (ring.Count < 4 || r.WouldBeInTheWay(who, ring.ToArray()) is not { } said || !said.Contains("shut") || !said.Contains(r.NameOf(f))) continue; if (!gap) return (r, who, f, ring);
+                foreach (int out_ in new[] { 3, 4, 5, 6, 7, 8 }) { var ring = Ring(r, who, r.HomeOf(f), out_); if (ring.Count < 4 || r.WouldBeInTheWay(who, ring.ToArray()) is not { } said || !said.Contains("shut") || !said.Contains(r.NameOf(f))) continue; if (!gap) { if (Holds(r, who, f, ring)) return (r, who, f, ring); continue; }
                     foreach (var open in ring.OrderByDescending(p => Map.Distance(p, s.Centre))) { var wall = ring.Where(p => p != open).ToList(); if (r.WouldBeInTheWay(who, wall.ToArray()) is { } then && then.Contains("further") && then.Contains(r.NameOf(f))) return (r, who, f, wall); } }
             }
         }

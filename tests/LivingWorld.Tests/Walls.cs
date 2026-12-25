@@ -28,7 +28,9 @@ public class Walls
                 foreach (int out_ in new[] { 3, 4, 5, 6, 7, 8 })
                 {
                     var ring = new List<Point>(); for (int y = -out_; y <= out_; y++) for (int x = -out_; x <= out_; x++) if (Math.Max(Math.Abs(x), Math.Abs(y)) == out_ && new Point(mid.X + 2 * x, mid.Y + 2 * y) is var p && r.WhyNotBuild(who, p) == null) ring.Add(p);
-                    if (ring.Count >= 4 && r.WouldBeInTheWay(who, ring.ToArray()) is { } said && said.Contains("shut") && said.Contains(r.NameOf(f))) return (r, who, f, ring, mid);
+                    if (ring.Count < 4 || r.WouldBeInTheWay(who, ring.ToArray()) is not { } said || !said.Contains("shut") || !said.Contains(r.NameOf(f))) continue;
+                    // With walls along the far side only they are shut in as well, and nobody else is named before them.
+                    if (r.WouldBeInTheWay(who, ring.ToArray(), Outer(ring, mid)) is { } walled && walled.Contains("shut") && walled.Contains(r.NameOf(f))) return (r, who, f, ring, mid);
                 }
             }
         }

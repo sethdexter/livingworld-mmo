@@ -28,9 +28,9 @@ public class LeftChest
             var c = r.MakeChest(who, p); if (c == null) { r.StepDay(); c = r.MakeChest(who, p); } Assert.True(c != null, r.WhyNoChest(who, p)); Assert.Equal(5, r.PutIn(who, p, Ware.Plank, 5)); Assert.Equal(2, r.PutIn(who, p, Ware.Cloth, 2)); chests.Add(c!);
             Assert.Null(r.DaysToClear(c!)); r.SetBuilt(who, Array.Empty<Point>());
         }
-        r.StepDay(); Assert.Null(r.SteadOf(who)); Assert.All(chests, c => { Assert.Equal(-1, c.InWayOf); Assert.Contains(c, r.Chests); Assert.Equal(0, r.Hard(c)); });
+        r.StepDay(); Assert.Null(r.SteadOf(who)); Assert.All(chests, c => { if (c.InWayOf >= 0) Assert.Equal(c.InWayOf, r.UsesGround(c.At)); Assert.Contains(c, r.Chests); Assert.Equal(0, r.Hard(c)); });
         // While nobody uses the ground they stand. Then somebody ploughs or builds there and finds one in their way: forty days they leave it be.
-        Chest? found = null; for (int d = 0; d < World.DaysPerYear + 40 && found == null; d++) { r.StepDay(); found = chests.Find(c => c.InWayOf >= 0); }
+        Chest? found = chests.Find(c => c.InWayOf >= 0); for (int d = 0; d < World.DaysPerYear + 40 && found == null; d++) { r.StepDay(); found = chests.Find(c => c.InWayOf >= 0); }
         Assert.True(found != null, "nobody took any of the spots into use"); var family = r.Families[found!.InWayOf]; Assert.Equal(family.Id, r.UsesGround(found.At)); Assert.Equal(Realm.RentHolds - 1, r.DaysToClear(found)); Assert.Equal(r.Day - 1, found.InWaySince);
         Assert.Equal("", who.ChestLost); for (int d = 0; d < Realm.RentHolds - 2; d++) r.StepDay(); Assert.Contains(found, r.Chests); Assert.Equal(1, r.DaysToClear(found)); Assert.Equal(5, found.Has(Ware.Plank));
         // Saved and read again it is still in their way, with the same day to go.

@@ -85,4 +85,24 @@ public class Cheer
         }
         throw new Xunit.Sdk.XunitException("no innkeeper in the land has ale to serve");
     }
+
+    /// <summary>
+    /// What somebody who would serve goes by: what is paid for, and what is asked for beyond what is on offer. Beds asked for and left, with
+    /// more beds on offer than are taken, are no custom for one more innkeeper.
+    /// </summary>
+    [Fact]
+    public void TheCustomForAServiceIsWhatIsBoughtAndWhatIsAskedForBeyondWhatIsOnOffer()
+    {
+        var m = new Market(); int w = (int)Ware.Lodging;
+        // Nobody serves yet: what people ask for is all there is to go by.
+        m.Want[w] = 6; m.Made[w] = 0; m.Sold[w] = 0; Assert.Equal(6, Realm.Custom(m, Ware.Lodging), 6);
+        // Too little on offer, all of it taken: the rest of what is asked for is custom still.
+        m.Made[w] = 2; m.Sold[w] = 2; Assert.Equal(6, Realm.Custom(m, Ware.Lodging), 6);
+        // More on offer than is asked for, and little taken: what is taken is the custom.
+        m.Made[w] = 10; m.Sold[w] = 1.4; Assert.Equal(1.4, Realm.Custom(m, Ware.Lodging), 6);
+        // Some on offer, some of that left: what was left counts for nothing, what nobody offered still counts.
+        m.Made[w] = 4; m.Sold[w] = 1; Assert.Equal(3, Realm.Custom(m, Ware.Lodging), 6);
+        // Never more than is asked for.
+        m.Made[w] = 3; m.Sold[w] = 5; Assert.Equal(6, Realm.Custom(m, Ware.Lodging), 6);
+    }
 }

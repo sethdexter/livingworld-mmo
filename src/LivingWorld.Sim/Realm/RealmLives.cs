@@ -137,6 +137,11 @@ public sealed partial class Realm
     /// <summary>The food there will be in a day once those who have just turned to making it are at work.</summary>
     static double FoodSoon(Market m) { double all = m.FoodMade; for (int w = 1; w <= (int)Ware.Cheese; w++) if ((Ware)w is not (Ware.Flour or Ware.Bread)) all += m.Coming[w] * Callings.Feeds[w]; return all; }
 
+    /// <summary>
+    /// The custom there is for a service in a day: what people pay for, and what they ask for beyond what is on offer. What they ask for and
+    /// leave, with more on offer than they take, is no custom for one more who would serve.
+    /// </summary>
+    public static double Custom(Market m, Ware w) => Math.Min(m.Want[(int)w], m.Sold[(int)w] + Math.Max(0, m.Want[(int)w] - m.Made[(int)w]));
     /// <summary>What somebody could expect a calling to bring them, in coins a day, as far as they can tell from the market they know.</summary>
     double Prospect(Soul p, Family f, Settlement s, Livelihood c, out double busy)
     {
@@ -161,7 +166,7 @@ public sealed partial class Realm
         {
             double out_ = n * hand; if (w == Ware.Lodging && (out_ = Math.Min(out_, BedsToLet(f))) <= 0) continue;       // nobody lets a bed they have not got
             double others = Math.Max(m.Made[(int)w] + m.Coming[(int)w] - (p.Calling == c.Job ? out_ : 0), (hands - 1) * n * plenty * 0.6), sells = (m.Want[(int)w] * 1.15 - others) / out_;
-            if (Callings.Service(w)) sells = m.Want[(int)w] * 1.1 / hands / out_;
+            if (Callings.Service(w)) sells = Custom(m, w) * 1.1 / hands / out_;
             if (Callings.Food(w) && w is not Ware.Bread and not Ware.Flour) sells = Math.Max(sells, (m.FoodWant * 1.15 - FoodSoon(m)) / Callings.Feeds[(int)w] / out_ * 0.8);
             sells = Math.Clamp(sells, 0, 1); busy = Math.Max(busy, sells); make += out_ * m.Price[(int)w] * sells;
         }
@@ -179,7 +184,8 @@ public sealed partial class Realm
         double aside = idle; foreach (var c in Callings.All) if (!c.Craft && c.Job != Job.Farmer && !Callings.Service(c.Makes[0].W)) aside = Math.Max(aside, Prospect(p, f, s, c, out _) * 0.8);
         foreach (var c in Callings.All)
         {
-            double felt = Prospect(p, f, s, c, out double busy); if (c.Craft && c.Makes.Length > 0 && felt > 0) felt += (1 - busy) * aside; felt *= (0.82 + 0.36 * Own(p.Seed, (int)c.Job, 52));
+            // Whoever serves waits for custom all day, as the healer and the priest do: an idle bar leaves no day for anything else.
+            double felt = Prospect(p, f, s, c, out double busy); if (c.Craft && c.Makes.Length > 0 && felt > 0 && !Callings.Service(c.Makes[0].W)) felt += (1 - busy) * aside; felt *= (0.82 + 0.36 * Own(p.Seed, (int)c.Job, 52));
             if (c.Job == p.Calling) { now = felt; felt *= (c.Job == Job.Farmer ? 1.5 : 1.25) + 0.5 * p.Nature.Steady; }          // better the trade you know
             if (felt > best) { (second, spare) = (first, best); best = felt; first = c.Job; } else if (felt > spare) { spare = felt; second = c.Job; }
             if (!c.Craft && c.Job != Job.Farmer && (c.Job == Job.Builder || !Callings.Service(c.Makes[0].W)) && felt > plain) { plain = felt; simple = c.Job; }

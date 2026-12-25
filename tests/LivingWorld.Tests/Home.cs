@@ -51,9 +51,9 @@ public class Home
     [Fact]
     public void ANightAtHomeMendsAndNobodyIsPaidForIt()
     {
-        var (r, who, patch) = AtHome(1, 1); var bed = r.MakeBed(who, patch[4]); Assert.NotNull(bed); long all = r.CountCoins();
-        // Near the bed when night comes: they sleep in it, and a wound mends as in any bed.
-        who.Restore(50); Night(r, who, patch[3]); Assert.Equal(LivingWorld.Sim.Night.Home, who.Slept); Assert.Equal(50 + 25, who.Health); Assert.Equal(r.Day - 1, who.SleptHomeOn); Assert.Contains("own bed", who.NightWord); Assert.Equal(-1, who.Bed); Assert.Equal(all, r.CountCoins());
+        var (r, who, patch) = AtHome(1, 1); var bed = r.MakeBed(who, patch[4]); Assert.NotNull(bed); long all = r.CountCoins() - r.CoinsBrought;
+        // Near the bed when night comes: they sleep in it, and a wound mends as in any bed. No coin is made or lost over it (a family come to the land that night brings its own).
+        who.Restore(50); Night(r, who, patch[3]); Assert.Equal(LivingWorld.Sim.Night.Home, who.Slept); Assert.Equal(50 + 25, who.Health); Assert.Equal(r.Day - 1, who.SleptHomeOn); Assert.Contains("own bed", who.NightWord); Assert.Equal(-1, who.Bed); Assert.Equal(all, r.CountCoins() - r.CoinsBrought);
         // Far from it: under the sky, and nothing mends.
         int health = who.Health; Night(r, who, new Point(patch[4].X + 2 * Realm.HomeWithin, patch[4].Y)); Assert.Equal(LivingWorld.Sim.Night.Sky, who.Slept); Assert.Equal(health, who.Health);
         // Hungry, no bed mends.

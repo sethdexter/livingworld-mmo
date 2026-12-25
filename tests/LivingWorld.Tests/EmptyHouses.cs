@@ -78,8 +78,15 @@ public class EmptyHouses
     [Fact]
     public void SomebodyPlayedTakesOldTimberFromARuinForWhatTheVillageAsks()
     {
-        var r = new Realm(new RealmOptions { Seed = 4 }); while (r.HousesFallen == 0 && r.Day < 14 * World.DaysPerYear) r.StepDay();
-        var first = r.Places.Where(p => p.Living).SelectMany(p => p.Vacant).First(h => h.FellOn >= 0); var who = r.Settle(5000); who.Lodges = true; if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1);
+        // A land in which a house of a village where people live has just fallen into ruin: the first of a few lands where one does.
+        Realm r = null!; House first = null!;
+        foreach (int seed in new[] { 4, 1, 3, 2 })
+        {
+            var land = new Realm(new RealmOptions { Seed = seed }); int fallen = 0; House? fresh = null;
+            while (fresh == null && land.Day < 24 * World.DaysPerYear) { land.StepDay(); if (land.HousesFallen == fallen) continue; fallen = land.HousesFallen; fresh = land.Places.Where(p => p.Living).SelectMany(p => p.Vacant).FirstOrDefault(h => h.FellOn == land.Day - 1); }
+            if (fresh != null) { r = land; first = fresh; break; }
+        }
+        Assert.True(first != null, "no house of a living village fell into ruin in four lands"); var who = r.Settle(5000); who.Lodges = true; if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1);
         // Fresh fallen: its village leaves it a year for somebody to make a home of. Away from it there is nothing to take.
         Assert.Same(first, r.RuinBy(first.Pitch.Middle)); Assert.Null(r.RuinBy(new Point(first.Pitch.Middle.X + 60, first.Pitch.Middle.Y))); Assert.Contains("no ruin", r.WhyNotTakeTimber(who, new Point(first.Pitch.Middle.X + 60, first.Pitch.Middle.Y)));
         Assert.InRange(r.DaysUntilTimber(first), Realm.RuinLeftAlone - 1, Realm.RuinLeftAlone); Assert.Contains("a year", r.WhyNotTakeTimber(who, first.Pitch.Middle)); Assert.Equal((0, 0L, 0), r.TakeTimber(who, first.Pitch.Middle)); Assert.Equal(0, who.Has(Ware.Plank));
