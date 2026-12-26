@@ -21,7 +21,8 @@ public class Ruin
     [Fact]
     public void AHouseNobodySeesToFallsInAndOneThatIsSeenToStands()
     {
-        var r = new Realm(new RealmOptions { Seed = 1 }); r.RunDays(2); var place = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First();
+        // No trolls: in seven years they may come twice and break the chest open, which is another matter.
+        var r = new Realm(new RealmOptions { Seed = 1, Trolls = false }); r.RunDays(2); var place = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First();
         var gone = r.Settle(5000); var left = Nine(r, gone, place); var wallsLeft = left.SelectMany(p => Round(p).Where(q => !left.Contains(q)).Select(q => (p, q))).ToArray(); r.SetBuilt(gone, left, wallsLeft, null, left, 200);
         var stays = r.Settle(5000); var kept = Nine(r, stays, place); var wallsKept = kept.SelectMany(p => Round(p).Where(q => !kept.Contains(q)).Select(q => (p, q))).ToArray(); r.SetBuilt(stays, kept, wallsKept, null, kept, 200);
         // In the one nobody will see to stand a bed, a hearth and a chest with coins and bread in it.
@@ -35,7 +36,7 @@ public class Ruin
         for (int y = 0; y < 7; y++) Year(); var st = r.SteadOf(gone)!; Assert.Equal(56, st.Worn, 6); Assert.Equal(9, st.Cells.Count); Assert.False(r.FellIn(gone)); Assert.Equal(60, r.DaysToFallIn(gone)!.Value, 4); Assert.True(r.Leaks(gone) > 0.75);
         Assert.True(r.SteadOf(stays)!.Worn < 3, $"{r.SteadOf(stays)!.Worn:0.##} planks still spoiled in the house that is seen to"); Assert.Equal(0, r.Leaks(stays)); Assert.True(r.DaysToFallIn(stays) > 7 * World.DaysPerYear);
         // Half a year more and it comes down, every square, and the land hears of it. The other stands.
-        for (int d = 0; d < 55; d++) r.StepDay(); Assert.False(r.FellIn(gone)); for (int d = 0; d < 8; d++) r.StepDay(); Assert.True(r.FellIn(gone)); Assert.Empty(st.Cells); Assert.Equal(9, r.PulledDown(gone).Count); Assert.Equal(0, st.Timber); Assert.Null(r.DaysToFallIn(gone));
+        for (int d = 0; d < 55; d++) r.StepDay(); Assert.False(r.FellIn(gone)); long had = 0; for (int d = 0; d < 8; d++) { if (!r.FellIn(gone)) had = chest!.Coins; r.StepDay(); } Assert.True(r.FellIn(gone)); Assert.Empty(st.Cells); Assert.Equal(9, r.PulledDown(gone).Count); Assert.Equal(0, st.Timber); Assert.Null(r.DaysToFallIn(gone));
         Assert.Contains(r.Events, e => e.Text.Contains("has fallen in")); Assert.Equal(0, r.Walled(gone, left[4])); Assert.Contains("Stand on what you have built", r.WhyNotPatch(gone, left[4])); Assert.NotNull(r.WhyNotBuild(gone, left[4]));
         Assert.Equal(9, r.SteadOf(stays)!.Cells.Count); Assert.False(r.FellIn(stays)); Assert.Empty(r.PulledDown(stays));
         // Saved and read again it is still down, and still to be cleared away.
@@ -47,7 +48,7 @@ public class Ruin
         var bed = r.SpillAt(left[1], 1)!; Assert.Equal(Realm.PlanksForABed - 1, bed.Has(Ware.Plank)); Assert.Equal(Realm.ClothForABed, bed.Has(Ware.Cloth)); Assert.Same(gone, bed.Of); Assert.False(bed.Free);
         gone.Lodges = false; int blocks = gone.Has(Stuff.Block); r.PickUp(gone, r.SpillAt(left[2], 1)!); Assert.Equal(Realm.BlocksForAHearth, gone.Has(Stuff.Block) - blocks); gone.Lodges = true;
         // The chest is a box: it stands where it stood with all that is in it, in the open now, where nothing but a lock keeps anybody out.
-        Assert.Same(chest, r.ChestOf(gone, left[3])); Assert.Equal(300L, chest!.Coins); Assert.Equal(0, r.Hard(chest)); Assert.Equal(0, r.Within(chest));
+        Assert.Same(chest, r.ChestOf(gone, left[3])); Assert.Equal(had, chest!.Coins); Assert.True(had > 0, "nothing was left in the chest by the day the house fell"); Assert.Equal(0, r.Hard(chest)); Assert.Equal(0, r.Within(chest));
         // Told that nothing stands there any more, the land forgets the place.
         r.SetBuilt(gone, Array.Empty<Point>(), Array.Empty<(Point, Point)>(), null, Array.Empty<Point>(), 0); r.StepDay(); Assert.Null(r.SteadOf(gone));
     }

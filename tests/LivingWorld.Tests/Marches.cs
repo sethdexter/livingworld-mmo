@@ -103,11 +103,15 @@ public class Marches
                 if (r.MarchesTurnedBack == turned) continue;
                 Assert.All(friends, f => { Assert.Equal(1, r.WordBroken(c.S, f)); Assert.Equal(0, r.WordKept(c.S, f)); Assert.Equal(1 / 3.0, r.WordCounts(c.S, f), 6); Assert.DoesNotContain(f, m.With); });
                 Assert.Equal(1, r.WordKept(c.S, here)); Assert.Equal(0, r.WordBroken(c.S, here)); Assert.Equal(1, r.WordCounts(c.S, here)); Assert.Contains(here, m.With); Assert.Equal(0, r.WordBroken(c.S, early)); Assert.Equal(1, r.WordCounts(c.S, early));
-                var other = r.Places.First(p => p.Living && p.Id != c.S.Id); Assert.Equal(1, r.WordCounts(other, friends[0]));
-                // They say so again, and whatever it lacks is put up. The village now sends more of its own than the first time, or does not go on their word.
-                foreach (var f in friends) r.GoAlong(f, m, true); if (m.Asks > m.Purse) r.CallOut(here, c.S.Centre, c.Clan, false, m.Asks - m.Purse);
-                int second = 0; turned = r.MarchesTurnedBack; for (int h = 0; h < 24 * 6 && r.MarchesTurnedBack == turned && r.Musters.Contains(m); h++) { frames.Next(); if (m.Party.Count > 0) second = m.Party.Count; }
-                Assert.True(second == 0 || second > first, $"{first} went the first time and {second} the second");
+                // Elsewhere it is known only where somebody of the party came from: a village that has not heard counts on them in full.
+                var others = r.Places.Where(p => p.Living && p.Id != c.S.Id).ToList(); Assert.Contains(others, p => r.WordCounts(p, friends[0]) == 1); Assert.All(others, p => Assert.True(r.WordCounts(p, friends[0]) is 1 or < 0.34, $"{r.WordCounts(p, friends[0])} at {p.Name}"));
+                // Twenty strangers nobody has cause to doubt say they will come, and then these twenty in their place. With these the village wants more of its own, so it takes more coin, or cannot be done at all.
+                // (How many walk out is no measure: that goes by what lies in the purse as well.)
+                var trusted = Enumerable.Range(0, 20).Select(_ => r.Settle(0)).ToList(); foreach (var f in trusted) r.GoAlong(f, m, true); long onTheirWord = m.Asks; foreach (var f in trusted) r.GoAlong(f, m, false);
+                foreach (var f in friends) r.GoAlong(f, m, true); Assert.True(m.Asks < 0 || onTheirWord >= 0 && m.Asks > onTheirWord, $"it takes {onTheirWord} with twenty who are trusted and {m.Asks} with twenty who stayed away; {first} went the first time");
+                // They have said so again, and whatever it lacks is put up.
+                if (m.Asks > m.Purse) r.CallOut(here, c.S.Centre, c.Clan, false, m.Asks - m.Purse);
+                turned = r.MarchesTurnedBack; for (int h = 0; h < 24 * 6 && r.MarchesTurnedBack == turned && r.Musters.Contains(m); h++) frames.Next();
                 if (r.MarchesTurnedBack > turned) Assert.All(friends, f => Assert.Equal(1 / 5.0, r.WordCounts(c.S, f), 6));
                 Assert.Equal(r.CoinsBrought, r.CountCoins()); return;
             }

@@ -1,6 +1,6 @@
 namespace LivingWorld.Sim;
 
-/// <summary>Seed corn one household gave another on trust in spring, to be made good from the harvest.</summary>
+/// <summary>Corn one household gave another on trust, to sow in spring or to eat, to be made good from the harvest.</summary>
 public sealed class SeedDebt
 {
     /// <summary>The household that sowed it, and the one that gave it.</summary>
@@ -17,7 +17,8 @@ public sealed class SeedDebt
 /// beyond what they keep to eat and to sow themselves: kin first (parents, children, brothers and sisters), then whoever has most lying. What
 /// they are given is what they eat while they sow the ground they hold, and the seed for it. It is as if sold on trust at the day's price, and
 /// nobody is trusted with more than their ground should bear. As the corn is reaped the giver has their part first, worth for worth at the
-/// price of that day. Nobody is trusted who still owes for an earlier year. There is no coin in it, and no number of its own.
+/// price of that day. Nobody is trusted who still owes for an earlier crop. There is no coin in it, and no number of its own.
+/// The same goes for the evening's meal at any time of year: whoever holds ground and has an empty pot is given what is lacking, against the harvest.
 /// </summary>
 public sealed partial class Realm
 {
@@ -46,11 +47,18 @@ public sealed partial class Realm
         if (lacks > 0.05) SeedOnTrust(f, s, lacks);
     }
 
+    /// <summary>
+    /// The pot is short this evening, after all they found and bought. Whoever holds ground is good for the meal: a neighbour gives what is
+    /// lacking, against the harvest like seed corn. Returns what they were given, in measures of grain.
+    /// </summary>
+    double BreadOnTrust(Family f, Settlement s, double lacks) => f.Fields.Count == 0 || lacks < 0.05 ? 0 : SeedOnTrust(f, s, lacks / Callings.Feeds[(int)Ware.Grain]);
+
     /// <summary>They are short of so much corn for the ground they are sowing. Returns how much of it they were given.</summary>
     double SeedOnTrust(Family f, Settlement s, double needs)
     {
         _seedDebts.RemoveAll(d => Families[d.Who].Gone || Families[d.To].Gone);
-        int spring = Day - DayOfYear; if (needs < 0.05 || _seedDebts.Exists(d => d.Who == f.Id && d.Day < spring)) return 0;       // nobody trusts who still owes for another year
+        // A crop's year runs from the end of one harvest to the end of the next. Nobody trusts who still owes for another crop.
+        int spring = Day - (DayOfYear + World.DaysPerYear / 4) % World.DaysPerYear; if (needs < 0.05 || _seedDebts.Exists(d => d.Who == f.Id && d.Day < spring)) return 0;
         double price = Math.Max(1e-6, s.Market.Price[(int)Ware.Grain]), got = 0, bears = 0; foreach (var x in f.Fields) if (x.Rough <= 0) bears += Bears(x);
         needs = Math.Min(needs, bears - SeedOwedBy(f) / price); if (needs < 0.05) return 0;       // nor with more than their ground should bear
         while (needs - got > 0.05)

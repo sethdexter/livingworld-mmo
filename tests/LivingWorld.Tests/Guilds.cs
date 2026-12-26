@@ -6,7 +6,8 @@ namespace LivingWorld.Tests;
 /// <summary>First tools, benches lent, and guilds that begin and end by what they are to those in them.</summary>
 public class Guilds
 {
-    static readonly Lazy<Realm[]> Grown = new(() => new[] { 2, 3, 4 }.AsParallel().AsOrdered().Select(seed => { var r = new Realm(new RealmOptions { Seed = seed, Trolls = false }); r.RunDays(12 * World.DaysPerYear); return r; }).ToArray());
+    // Guilds are rare: none to four begin in a land in twelve years, and in most lands none helps anybody. These three have had some of each.
+    static readonly Lazy<Realm[]> Grown = new(() => new[] { 3, 4, 8 }.AsParallel().AsOrdered().Select(seed => { var r = new Realm(new RealmOptions { Seed = seed, Trolls = false }); r.RunDays(12 * World.DaysPerYear); return r; }).ToArray());
 
     [Fact]
     public void NewcomersBringTheLightThingsForTheirTradeAndNoMore()

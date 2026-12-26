@@ -13,6 +13,7 @@ public sealed partial class Realm
             if (f.Stock[w] <= 0) continue;
             double n = Math.Min(f.Stock[w], need / Callings.Feeds[w]); f.Stock[w] -= (float)n; need -= n * Callings.Feeds[w];
         }
+        if (need > 0.05 && BreadOnTrust(f, Places[f.Place], need) is > 0 and var given) { f.Stock[(int)Ware.Grain] -= (float)given; need -= given * Callings.Feeds[(int)Ware.Grain]; }
         double went = Math.Clamp(need / eats, 0, 1); f.Hunger += 0.12 * (went - f.Hunger);
         bool barn = f.Stock[0] > 200 && Works.Exists(w => w.Owner == f.Id && w.Plan == "barn" && w.Done);        // dry, and out of reach of mice
         for (int w = 0; w < Callings.Wares; w++) { if (w <= (int)Ware.Ale) f.Stock[w] *= (float)(w == 0 && barn ? 0.9998 : Callings.Lasts[w]); else if (w >= (int)Ware.Building) f.Stock[w] = 0; }

@@ -27,6 +27,7 @@ public class Doors
             foreach (var place in r.Places.Where(p => p.Living && (!market || p.Market.Seat == p.Id)).OrderByDescending(p => p.People))
             {
                 Point[] patch; try { patch = Nine(r, who, place); } catch (Xunit.Sdk.XunitException) { continue; }
+                if (market && r.PlaceAt(patch[0]) == null) continue;        // free ground only out beyond the village: no traveller asks for a bed there
                 var doorway = (patch[1], new Point(patch[1].X, patch[1].Y - 2));
                 var walls = patch.SelectMany(p => Round(p).Where(q => !patch.Contains(q)).Select(q => (p, q))).Where(e => e != doorway).ToArray();
                 r.SetBuilt(who, patch, walls); who.Take(Ware.Plank, Realm.PlanksForAChest + 2); who.Take(Ware.Tool, 1); who.Take(Ware.Bread, 30);
@@ -111,7 +112,7 @@ public class Doors
         Assert.True(r.OpensTo(door, stranger)); Assert.False(r.LockedOut(stranger, who, patch[4])); Assert.True(r.FitDoorLock(who, at)); Assert.True(r.OpensTo(door, who)); Assert.False(r.OpensTo(door, stranger)); Assert.False(r.OpensTo(door, guest));
         Assert.False(r.OpenHouse(door)); Assert.True(r.LockedOut(stranger, who, patch[4])); Assert.False(r.LockedOut(who, who, patch[4])); Assert.Equal("", r.Rifle(stranger, patch[4]).What);
         // A bed let behind it, at ten times what travellers give so that none comes, and the keeper about: the house is open, and somebody lets in whoever comes.
-        who.Take(Ware.Plank, Realm.PlanksForABed); who.Take(Ware.Cloth, Realm.ClothForABed); r.Drink(who, patch[4]); Assert.True(r.MakeBed(who, patch[0]) != null, r.WhyNoBed(who, patch[0])); Assert.False(r.OpenHouse(door)); Assert.True(r.LetBed(who, patch[0], true));
+        who.Take(Ware.Plank, Realm.PlanksForABed); who.Take(Ware.Cloth, Realm.ClothForABed); r.Drink(who, patch[4]); Assert.True(r.MakeBed(who, patch[0]) != null, r.WhyNoBed(who, patch[0]) ?? "no bed was made"); Assert.False(r.OpenHouse(door), "the house is open before a bed is let"); Assert.True(r.LetBed(who, patch[0], true), r.WhyNotLet(who, patch[0]) ?? "the bed was not let");
         var h = r.HostelAt(who, patch[0])!; int price = r.SetBedPrice(who, patch[0], h.Asks * 10); Assert.True(r.DoorKept(h)); Assert.True(r.OpenHouse(door)); Assert.True(r.OpensTo(door, stranger)); Assert.True(r.LockedIn(who, patch[4])); Assert.False(r.LockedOut(stranger, who, patch[4]));
         // The keeper gone with nobody hired: shut to strangers again. A guest who paid for tonight while it was open still gets in, until the night is over.
         Assert.True(r.TakeLetBed(guest, patch[0], price)); r.Drink(who, away); Assert.False(r.DoorKept(h)); Assert.False(r.OpenHouse(door)); Assert.False(r.OpensTo(door, stranger)); Assert.True(r.OpensTo(door, guest)); Assert.False(r.LockedOut(guest, who, patch[4]));

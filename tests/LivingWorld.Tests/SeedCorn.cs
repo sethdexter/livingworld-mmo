@@ -57,6 +57,29 @@ public class SeedCorn
         Assert.Equal(debts, r.SeedDebts.Count(d => d.Who == f.Id)); Assert.True(r.SeedOwedBy(f) <= old + 1e-6); Assert.All(r.SeedDebts.Where(d => d.Who == f.Id), d => Assert.True(d.Day < r.Day - 1));
     }
 
+    /// Winter, the pot is empty and nobody in the house has a coin: whoever holds ground is given the evening's meal by a neighbour, against the harvest.
+    [Fact]
+    public void WhoeverHoldsGroundIsGivenTheMealOnTrustWhenThePotIsEmpty()
+    {
+        var r = new Realm(new RealmOptions { Seed = 1, Trolls = false }); r.RunDays(5 * World.DaysPerYear + 3 * World.DaysPerYear / 4 + 5); int G = (int)Ware.Grain;
+        Family? f = null, landless = null, rich = null; Settlement? s = null;
+        foreach (var place in r.Places.Where(p => p.Living).OrderByDescending(p => p.People))
+        {
+            var here = place.Families.Select(i => r.Families[i]).Where(x => !x.Gone && x.Members.Count > 1 && x.Trip == null && r.SeedOwedBy(x) == 0).ToList();
+            f = here.Where(x => Ground(r, x) is { Count: > 0 } g && g.All(c => c.Rough <= 0)).OrderByDescending(x => Bears(r, x)).Skip(1).FirstOrDefault(); landless = here.FirstOrDefault(x => Ground(r, x).Count == 0 && x != f);
+            rich = here.Where(x => x != f && x != landless && Ground(r, x).Count > 0).OrderByDescending(x => x.Stock[G]).FirstOrDefault(); if (f != null && landless != null && rich != null) { s = place; break; }
+        }
+        Assert.True(s != null, "no village with a household on ground, one without and a third"); Empty(f!); Empty(landless!); f!.Coins = 0; landless!.Coins = 0; r.CoinsBrought = r.CountCoins(); rich!.Stock[G] += 3000;
+        double hunger = f.Hunger, other = landless.Hunger; for (int d = 0; d < 6; d++) { r.StepDay(); Empty(landless); landless.Coins = 0; r.CoinsBrought = r.CountCoins(); }
+        // Those on ground owe for what they ate and went to bed fed; those without ground were given nothing, and what they found in the woods did not fill the pot.
+        Assert.True(r.SeedOwedBy(f) > 0, $"{r.Head(f)!.Name}'s household of {s!.Name}, with ground that should bear {Bears(r, f):0} measures, was given no meal"); Assert.True(f.Hunger <= hunger + 0.05, $"they went hungry all the same: {hunger:0.00} to {f.Hunger:0.00}");
+        Assert.Equal(0, r.SeedOwedBy(landless)); Assert.DoesNotContain(r.SeedDebts, d => d.Who == landless.Id); Assert.True(landless.Gone || landless.Hunger > other, "the household without ground did not go hungry on an empty pot");
+        Assert.All(r.SeedDebts.Where(d => d.Who == f.Id), d => Assert.Equal(s.Id, r.Families[d.To].Place)); Assert.True(r.SeedOwedBy(f) / s.Market.Price[G] <= Bears(r, f) * 1.05);
+        // What was given in winter is this crop's: they are still trusted with seed in spring, and the harvest makes it good.
+        while (r.Day % World.DaysPerYear != 0) r.StepDay(); Assert.False(f.Gone); double winter = r.SeedOwedBy(f); if (winter / r.Places[f.Place].Market.Price[G] < Bears(r, f) * 0.5) { for (int w = 0; w <= (int)Ware.Cheese; w++) f.Stock[w] = 0; double lent = r.SeedLent; r.StepDay(); Assert.True(r.SeedLent > lent && r.SeedOwedBy(f) > winter, "owing for a winter's bread, they were refused corn to sow on"); }
+        while (r.Day % World.DaysPerYear != 3 * World.DaysPerYear / 4 + 5) r.StepDay(); Assert.False(f.Gone); Assert.True(r.SeedOwedBy(f) < 0.5, $"still {r.SeedOwedBy(f):0} coins' worth owed after the harvest");
+    }
+
     [Fact]
     public void OverYearsMostOfWhatIsGivenOnTrustComesBack()
     {

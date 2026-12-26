@@ -1065,6 +1065,18 @@ public partial class RealmMain
             Check(!f.Gone && _realm.SeedOwedBy(f) < 0.5, $"day {_realm.Day % World.DaysPerYear + 1} of the year: {sown:0.00} strips sown, {reaped:0.00} reaped so far, and {(_realm.SeedOwedBy(f) < 0.5 ? "the corn is made good" : $"{_realm.SeedOwedBy(f):0} coins' worth is still owed")}; they have {f.Stock[(int)Ware.Grain]:0} measures in the house");
             await ADay(); var reaper = f.Members.Select(i => _realm.Souls[i]).FirstOrDefault(p => p.Doing == LivingWorld.Sim.Doing.Work && p.Acting == Job.Farmer) ?? head;
             if (_frames.Where(reaper.Id, Part, _frame) is { Indoors: false } rat) { To(rat.At); await Frames(5); Open("person:" + reaper.Id); await Frames(5); await Snap("03-made-good-at-harvest"); ClosePage(); }
+            // Winter: whoever holds ground and comes to an empty pot is given the evening's meal against next year's harvest.
+            int winter = spring + 3 * World.DaysPerYear / 4; if (_realm.Day < winter) Days(winter - _realm.Day); SeedDebt? bread = null;
+            for (int d = 0; d < 22 && bread == null; d++) { Days(1); bread = _realm.SeedDebts.Where(x => x.Day >= winter && !_realm.Families[x.Who].Gone).OrderByDescending(x => x.Worth).FirstOrDefault(); }
+            if (bread == null) GD.Print("folk ok   (nobody on ground came to an empty pot in three weeks of this winter)");
+            else
+            {
+                var hungry = _realm.Families[bread.Who]; var gave = _realm.Families[bread.To]; var one = _realm.Head(hungry)!; await ADay();
+                string says = _frames.Describe(one.Id).Facts.FirstOrDefault(x => x.Contains("owes")) ?? "the page does not say so";
+                Check(says.Contains("corn given on trust") && hungry.Place == gave.Place, $"winter, day {_realm.Day % World.DaysPerYear + 1} of the year, at {_realm.Places[hungry.Place].Name}: {one.Name}'s household ({hungry.Members.Count} people, {_realm.Fields.Where(x => x.Family == hungry.Id).Sum(x => x.Size):0.00} strips, {hungry.Coins} coins) had nothing for the pot and was given {bread.Grain:0.0} measures by {(_realm.Head(gave)?.Name ?? "a neighbour")}'s household. \"{says}\"");
+                var seen = hungry.Members.Select(i => _realm.Souls[i]).FirstOrDefault(p => _frames.Where(p.Id, Part, _frame) is { Indoors: false }) ?? one;
+                if (_frames.Where(seen.Id, Part, _frame) is { Indoors: false } wat) { To(wat.At); await Frames(5); Open("person:" + seen.Id); await Frames(5); await Snap("04-a-meal-on-trust-in-winter"); ClosePage(); }
+            }
             Days(Math.Max(1, spring + World.DaysPerYear - 15 - _realm.Day));
             Check(_realm.CountCoins() == _realm.CoinsBrought, $"that year in this land: {_realm.SeedLent - lent0:0} measures given on trust, {_realm.SeedMadeGood - good0:0} given back, {_realm.SeedDebts.Count} households still owe as winter ends, and no coin made or lost");
         }
