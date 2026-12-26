@@ -529,7 +529,9 @@ public sealed class RealmFrames
     }
     static Field Seen(Croft x, byte state) { var (along, across) = x.Spread; return new(x.At, x.Facing, (float)along, (float)across, state, x.Edge); }
     /// <summary>What a played person has done to their strips so far, as far as it can be seen.</summary>
-    int Held() { int sum = 0; foreach (var h in Realm.Holdings) foreach (var x in h.Strips) sum = sum * 31 + (x.Sown > 0 ? 1 : 0) + (x.Reaped >= 1 ? 2 : 0) + 4; return sum; }
+    int Held() { int sum = 0; foreach (var h in Realm.Holdings) foreach (var x in h.Strips) sum = sum * 1009 + (int)Math.Ceiling(x.Sown * 20) + 21 * (int)(x.Reaped * 20) + 1; return sum; }
+    /// <summary>Lays the fields of an hour that is being shown afresh if a played person has worked on theirs since. True if anything had changed.</summary>
+    public bool SeesFields(Frame now) { if (Held() == _held) return false; Sown(now.Day); now.Fields = _still.Fields; now.Commons = _still.Commons; return true; }
     int _held;
     /// <summary>The fields as they lie. It is looked at each morning, and again within the day when a played person has ploughed or reaped.</summary>
     void Sown(int day)
@@ -538,7 +540,13 @@ public sealed class RealmFrames
         _still.Fields = r.Fields.Select(x => Seen(x, State(x))).ToArray();
         _still.Commons = r.Commons.Select(c =>
         {
-            var strips = c.Strips.Select(x => new Strip(x.Holder != null ? -2 : x.Family, (float)(x.K * c.Broad), (float)((x.K + 1) * c.Broad), x.Sown <= 0 && (x.Idle > 0 || spring is >= 40 and < 90) ? (byte)4 : State(x))).ToArray();
+            var strips = c.Strips.SelectMany(x =>
+            {
+                float from = (float)(x.K * c.Broad), to = (float)((x.K + 1) * c.Broad); byte state = x.Sown <= 0 && (x.Idle > 0 || spring is >= 40 and < 90) ? (byte)4 : State(x);
+                // Where a played person has got half way with theirs, that much of it lies differently from the rest.
+                double part = x.Holder == null || spring >= 90 ? 0 : spring < 30 ? x.Sown : x.Reaped; if (part <= 0.001 || part >= 0.999) return new[] { new Strip(x.Holder != null ? -2 : x.Family, from, to, state) };
+                float half = from + (to - from) * (float)part; return new[] { new Strip(-2, from, half, spring < 30 ? state : (byte)0), new Strip(-2, half, to, spring < 30 ? (byte)0 : state) };
+            }).ToArray();
             if (_strips.TryGetValue(c, out var old) && old.AsSpan().SequenceEqual(strips)) strips = old; else _strips[c] = strips;
             var by = c.Strips.Find(x => x.Family >= 0); return new OpenField(c.Id, by == null ? c.Strips.Find(x => x.Holder != null)?.Holder!.Place ?? -1 : r.Families[by.Family].Place, c.At, c.Facing, c.Edge, strips);
         }).ToArray();

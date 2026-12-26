@@ -107,7 +107,7 @@ public partial class RealmMain : Node3D
 
     public override void _ExitTree() => _gone = true;
 
-    void StartSkip(int hours)
+    void StartSkip(int hours, Func<Realm, bool>? until = null)
     {
         if (_skip != null || _broken) return;
         var pending = _next; _next = null;
@@ -117,7 +117,7 @@ public partial class RealmMain : Node3D
         _skip = Task.Run(() =>
         {
             try { pending?.Wait(); } catch (Exception) { }
-            lock (_gate) { _frames.Skip(rest, _ => _gone); return _frames.Next(); }
+            lock (_gate) { _frames.Skip(rest, r => _gone || (until?.Invoke(r) ?? false)); return _frames.Next(); }
         });
     }
 
@@ -570,6 +570,9 @@ public partial class Land : Node3D
         }
         Fill(_oaks, oaks); Fill(_pines, pines); Fill(_farOaks, farOaks); Fill(_farPines, farPines);
     }
+
+    /// <summary>Draws the fields again when somebody has worked on them within the hour.</summary>
+    public void Fields() { if (_frame.Commons.Length > 0) Commons(); }
 
     /// <summary>
     /// The shared fields: each is one piece of ploughland that several families hold in strips. Every furrow runs from

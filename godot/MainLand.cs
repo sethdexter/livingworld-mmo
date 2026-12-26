@@ -16,13 +16,14 @@ public partial class RealmMain
     bool LookAtLand(Point at)
     {
         var me = _self!;
-        if (_realm.HoldingOf(me) is { Beasts: > 0 } h && _realm.Pasture(h.Place) is { } grass && Map.Distance(grass, at) < 150) { _hand = Hand.Herd; _prompt = Busy ? "" : $"F  mind your {Beasts(h.Beasts)}  ·  L  your land and beasts"; return true; }
-        if (_realm.GroundAt(me, at) is not { What: not (Footing.None or Footing.New) } g || g.What != Footing.Yours && _realm.ByWater(at)) return false;
+        if (_realm.HoldingOf(me) is { Beasts: > 0 } h && _realm.Pasture(h.Place) is { } grass && Map.Distance(grass, at) < 150) { _hand = Hand.Herd; _pegged = null; _prompt = Busy ? "" : $"F  mind your {Beasts(h.Beasts)}  ·  L  your land and beasts"; return true; }
+        var g = _realm.GroundAt(me, at); bool seeks = me.HeartOn == "land" && _realm.HoldingOf(me) is not { Strips.Count: > 0 }; _pegged = g.No == null && (seeks || g.What is Footing.Free or Footing.Beside) ? g.Edge : null;
+        if (g.What == Footing.None || g.What == Footing.New && !seeks || g is { What: Footing.Beside or Footing.New, No: not null } || g.What != Footing.Yours && _realm.ByWater(at)) return false;
         _hand = Hand.Ground;
         _prompt = Busy ? "" : g.What switch
         {
-            Footing.Yours => (g.Strip!.Rough > 0 ? "F  clear your strip" : _realm.Season switch { 0 => "F  plough and sow your strip", 1 => "F  weed your strip", 2 => "F  reap your strip", _ => "This strip is yours" }) + "  ·  L  your land and beasts",
-            Footing.Taken => g.No, _ => g.No ?? (g.What == Footing.Free ? "L  this strip is nobody's" : "L  there is room for one more strip here"),
+            Footing.Yours => (_realm.AsksHere(me, at) is not { } asks ? "F  let the days go by until something wants you" : me.DayLeft(_realm.Day) < 0.01 ? "F  let the time go by until morning" : $"F  {asks} your strip") + "  ·  L  your land and beasts",
+            Footing.Taken => g.No, _ => g.No ?? (g.What == Footing.Free ? "L  this strip is nobody's" : g.What == Footing.New ? "L  you could break new ground here" : "L  there is room for one more strip here"),
         };
         return true;
     }
@@ -44,7 +45,7 @@ public partial class RealmMain
 
     void StartTilling()
     {
-        if (Busy || Rooted) return;
+        if (Busy || Rooted || _hand == Hand.Ground && Idles()) return;
         bool rough = false; Ask(() => rough = _realm.GroundAt(_self!, MyPoint).Strip is { Rough: > 0 }, wait: true);
         _tillingWhat = _hand; _tilling = TillSeconds; _me.Goal = null; _tillingAs = _hand == Hand.Herd ? Clip.Knead : rough ? Clip.Chop : Clip.Fork; _me.Held = rough && _hand == Hand.Ground ? Tool.Axe : Tool.None;
     }
@@ -53,7 +54,7 @@ public partial class RealmMain
     {
         if (_tilling <= 0) return;
         _tilling -= delta; _me.Work(_tillingAs, (TillSeconds - _tilling) / 1.5f % 1); if (_tilling > 0) return;
-        _me.Rest(); _me.Held = ToolOf(_arm); Spell did = default; Ask(() => did = _tillingWhat == Hand.Shop ? _realm.WorkShop(_self!, MyPoint) : _tillingWhat == Hand.Herd ? _realm.Mind(_self!, MyPoint) : _realm.TillHere(_self!, MyPoint), wait: true); _hud.Flash(did.Say);
+        _me.Rest(); _me.Held = ToolOf(_arm); Spell did = default; Ask(() => did = _tillingWhat == Hand.Shop ? _realm.WorkShop(_self!, MyPoint) : _tillingWhat == Hand.Herd ? _realm.Mind(_self!, MyPoint) : _realm.TillHere(_self!, MyPoint), wait: true); _hud.Flash(did.Say); KeepsAt(did);
     }
 
     // ---- the page ----

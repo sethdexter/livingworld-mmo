@@ -92,8 +92,8 @@ public partial class BodyMarks : Control
         if (Health < 0.995f || ShowBreath) Bar(y, 7, Health, _health, Limps ? new Color(0.72f, 0.1f, 0.06f) : new Color(0.52f, 0.1f, 0.07f));
         if (ShowBreath) Bar(y + 12, 4, _breath, 0, SpentFor > 0 ? new Color(0.85f, 0.3f, 0.2f) : new Color(0.68f, 0.7f, 0.62f));
         var font = GetThemeFont("font", "Label");
-        if (Opening > 0) { float w = 120 * Opening; DrawRect(new Rect2(mid - w / 2, Size.Y * 0.66f + 10, w, 3), new Color(0.95f, 0.85f, 0.55f, 0.9f)); }
-        if (SaidFor > 0) DrawString(font, new Vector2(0, Size.Y * 0.66f), Said, HorizontalAlignment.Center, Size.X, 22, new Color(0.96f, 0.88f, 0.66f, Mathf.Min(1, SaidFor * 3)));
+        if (Opening > 0) { float w = 120 * Opening; DrawRect(new Rect2(mid - w / 2, y - 10, w, 3), new Color(0.95f, 0.85f, 0.55f, 0.9f)); }
+        if (SaidFor > 0) DrawString(font, new Vector2(0, y - 17), Said, HorizontalAlignment.Center, Size.X, 22, new Color(0.96f, 0.88f, 0.66f, Mathf.Min(1, SaidFor * 3)));
         if (Part < 0) return;
         // The stroke: a mark runs along, and the pale stretch is where the axe bites.
         float left = mid - 110, top = Size.Y - 192, W = 220; DrawRect(new Rect2(left - 3, top - 3, W + 6, 16), back); DrawRect(new Rect2(left + W * (Bites - Near), top, W * Near * 2, 10), CleanFor > 0 ? new Color(1, 0.88f, 0.5f) : new Color(0.62f, 0.54f, 0.36f, 0.85f));

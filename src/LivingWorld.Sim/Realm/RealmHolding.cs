@@ -48,7 +48,11 @@ public sealed class Holding
 /// <summary>What the ground under somebody's feet is to them.</summary>
 public enum Footing { None, Yours, Taken, Free, Beside, New }
 /// <summary>A piece of ground: whose it is, and what taking it would cost. <paramref name="No"/> says why they cannot have it.</summary>
-public readonly record struct Turf(Footing What, Croft? Strip, Common? In, bool High, long Price, int PaidTo, string? No);
+public readonly record struct Turf(Footing What, Croft? Strip, Common? In, bool High, long Price, int PaidTo, string? No)
+{
+    /// <summary>The corners of a strip that could be had, in order round it.</summary>
+    public Point[]? Edge { get; init; }
+}
 /// <summary>The neighbours' oxen that somebody could have before their plough for a day, whose they are, and what those want for it.</summary>
 public readonly record struct Loan(double Oxen, long Price, IReadOnlyList<(int Family, long Asks)> From);
 /// <summary>What came of a spell of work.</summary>
@@ -88,19 +92,20 @@ public sealed partial class Realm
         {
             if (on.Holder != null) return new(on.Holder.Keeper == who ? Footing.Yours : Footing.Taken, on, on.In, false, 0, -1, on.Holder.Keeper == who ? null : "Somebody else has this strip.");
             if (on.Family >= 0) return new(Footing.Taken, on, on.In, false, 0, -1, $"The {NameOf(Families[on.Family])} family ploughs this.");
-            return Offer(Footing.Free, on, on.In, false, on.Size, on.Rough, YieldOfFull(on));
+            return Offer(Footing.Free, on, on.In, false, on.Size, on.Rough, YieldOfFull(on)) with { Edge = on.Edge };
         }
         foreach (var c in CommonsNear(at, 12))
         {
             var (along, across) = c.Local(at); double top = (c.Low + c.Lines.Count - 1) * c.Broad, low = c.Low * c.Broad; bool high = across > top; double off = high ? across - top : low - across; if (off < 0 || off > c.Broad) continue;
             var (a, b) = high ? c.Lines[^1] : c.Lines[0]; if (along < a || along > b) continue;
-            if (c.Strips.Count >= c.Most || (high ? c.ShutHigh : c.ShutLow)) return new(Footing.Beside, null, c, high, 0, -1, "The field can grow no further on this side.");
-            double size = (b - a) * c.Broad / Croft.Acre; return Offer(Footing.Beside, null, c, high, size, Thick(at) * size, Croft.Yields * size * (0.3 + Land.Soil[Land.At(at)] / 255.0));
+            var room = RoomBeside(c, high); if (room == null) return new(Footing.Beside, null, c, high, 0, -1, "The field can grow no further on this side.");
+            double size = room.Size; return Offer(Footing.Beside, null, c, high, size, Thick(at) * size, Croft.Yields * size * (0.3 + Land.Soil[Land.At(at)] / 255.0)) with { Edge = room.Edge };
         }
         if (Village(at) is not { } s) return new(Footing.None, null, null, false, 0, -1, "This is too far from any village. Nobody here would plough with you, or buy what you grew.");
         if (Map.Distance(at, s.Centre) < s.Streets.Reach + 8) return new(Footing.None, null, null, false, 0, -1, "This is where people build.");
         if (!Ploughable(at, null, CommonsNear(at, 130).ToList(), Houses.Where(h => !h.Gone && Map.Distance(h.Pitch.Middle, at) < 150).ToList(), Places.Where(p => p.Living && p.Wall != null).ToList())) return new(Footing.None, null, null, false, 0, -1, "Nothing would grow here, or it is in the way.");
-        return Offer(Footing.New, null, null, false, 0.4, 0.4 * Thick(at), 0);
+        if (RoomFor(at) is not { } fresh) return new(Footing.None, null, null, false, 0, -1, "There is not room enough here to turn a plough.");
+        return Offer(Footing.New, null, null, false, fresh.Size, fresh.Size * Thick(at), 0) with { Edge = fresh.Edge };
 
         Turf Offer(Footing what, Croft? x, Common? c, bool high, double size, double rough, double yields)
         {

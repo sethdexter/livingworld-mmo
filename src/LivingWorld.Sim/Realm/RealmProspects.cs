@@ -43,7 +43,12 @@ public sealed partial class Realm
         void Needs()
         {
             int food = 0; for (int w = 0; w < Callings.Wares; w++) if (Callings.Food((Ware)w)) food += (int)(who.Has((Ware)w) * Callings.Feeds[w]);
-            if (food < 1)
+            // Their own land comes before other people's work, and their own grain before other people's.
+            var land = HoldingOf(who); bool heaped = food < 1 && land is { Strips.Count: > 0 } && land.Has(Ware.Grain) > 0;
+            if (heaped) Put("food", ProspectKind.Need, "Fetch grain from your heap", $"{(who.DaysHungry > 0 ? "You are hungry" : "You have nothing in your pack to eat")}, and {land!.Has(Ware.Grain)} grain of your own lie there.", land.At, 5 + 3 * who.DaysHungry);
+            if (LandAsks(who) is { } own && who.DayLeft(Day) > 0.01) Put("land", ProspectKind.Need, $"{char.ToUpper(own.What[0])}{own.What[1..]} your strip", $"About {Math.Max(1, DaysOn(land!, own.Strip)):0} {(DaysOn(land!, own.Strip) < 1.5 ? "day" : "days")} of work, and nobody does it for you.", own.Strip.At, 4);
+            else if (who.HeartOn == "land" && land is not { Strips.Count: > 0 } && LandFor(who, at) is { } tract) Put("land", ProspectKind.Need, "Look at ground you could have", tract.Price > 0 ? $"The {NameOf(Families[tract.PaidTo])} family want {tract.Price:N0} coins for it. It brings about {tract.Brings} grain a year." : $"Nobody wants anything for it. It brings about {tract.Brings} grain a year.", tract.At, 4);
+            if (food < 1 && !heaped)
             {
                 var sold = open.SelectMany(f => Dealing(who, f.Id).Where(b => b.Sells && Callings.Food(b.What) && b.What != Ware.Flour && b.Price <= who.Coins).Select(b => (f, b, Each: b.Price / Math.Max(0.1, Callings.Feeds[(int)b.What])))).OrderBy(x => x.Each).FirstOrDefault();
                 double worth = 5 + 3 * who.DaysHungry; string word = who.DaysHungry > 0 ? "You are hungry, and no wound mends on an empty stomach." : "You have nothing in your pack to eat.";

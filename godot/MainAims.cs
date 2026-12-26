@@ -15,7 +15,7 @@ public partial class RealmMain
         if (!open || _self is not { } me) { _hud.Aims(null, ""); return; }
         if (_page != "") ClosePage(); Ask(() => _longer = _realm.Ambitions(me, MyPoint), wait: true); _hud.ClearFlash(); _hud.Aims(_longer, me.HeartOn);
     }
-    void SetsHeart(string id) { if (_self is not { } me) return; Ask(() => _realm.SetHeart(me, id), wait: true); Prospecting(true); }
+    void SetsHeart(string id) { if (_self is not { } me) return; Ask(() => _realm.SetHeart(me, id), wait: true); Prospecting(true); TowardLand(id); }
 
     /// <summary>Says so when a step is done. What was done before they came to this land's door is taken as known.</summary>
     void Reached(Settler me)

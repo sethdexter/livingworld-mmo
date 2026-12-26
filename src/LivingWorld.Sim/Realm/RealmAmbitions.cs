@@ -78,12 +78,19 @@ public sealed partial class Realm
             var h = HoldingOf(who); var x = h?.Strips; double sown = x is { Count: > 0 } ? x.Max(s => s.Sown) : 0, reaped = x is { Count: > 0 } ? x.Max(s => s.Sown > 0 ? s.Reaped : 0) : 0;
             all.Add(new("land", "Bread from your own field", "Whoever has land does not have to buy what they eat.", new Rung[]
             {
-                new("A strip of land", "Walk out to the fields and ask what the ground there would cost.", Once("strip", x is { Count: > 0 })),
-                new("Ploughed and sown", Season == 0 ? "Seed goes in now, while it is spring." : "That is for spring, and it takes seed corn.", Once("sown", sown >= 1), sown),
-                new("A harvest brought in", Season == 2 ? "Reap it now, before winter." : "It is ripe in autumn.", Once("reaped", reaped > 0.95), reaped),
+                new("A strip of land", x is { Count: > 0 } ? "" : LandFor(who, at) is { } land ? $"{Map.Distance(land.At, at):0} m from here. {Told(land, who)}" : "Nobody near has ground to spare.", Once("strip", x is { Count: > 0 })),
+                new("Ploughed and sown", (Season == 0 ? $"Seed goes in now: spring has {30 - DayOfYear} days left." : $"That is for spring, {World.DaysPerYear - DayOfYear} days off.") + Seed(), Once("sown", sown >= 1), sown),
+                new("A harvest brought in", Season == 2 ? $"Reap it now: winter is {90 - DayOfYear} days off." : Season < 2 ? $"It is ripe in autumn, {60 - DayOfYear} days from now. Weed it in summer. When it wants nothing, F there lets the days go by." : "It is ripe in autumn.", Once("reaped", reaped > 0.95), reaped),
                 new("Beasts on the grass", "Buy one, and lead it to your land.", Once("beasts", h is { Beasts: > 0 } or { Oxen: > 0 })),
                 new("An ox before the plough", "A beast can be broken in. It ploughs several times as fast as you dig.", Once("ox", h is { Oxen: > 0 })),
             }));
+        }
+
+        // What seed they still lack, and who has it.
+        string Seed()
+        {
+            if (HoldingOf(who) is not { Strips.Count: > 0 } h) return " It takes seed corn."; int lacks = h.Strips.Min(x => Grows(x).Seed) - who.Has(Ware.Grain) - h.Has(Ware.Grain);
+            return lacks <= 0 ? " You have the grain for it. Ask on the land page for the neighbours' oxen: with them it goes far quicker." : $" You want {lacks} more grain for seed. {Sold(Ware.Grain, lacks)}";
         }
 
         void Trade()

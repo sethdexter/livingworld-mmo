@@ -108,44 +108,47 @@ public sealed partial class Realm
     /// Follows a furrow both ways from a spot to where the plough has to turn. If another field lies a little further on, it goes on to meet it.
     /// Null if it would be too short to be worth it.
     /// </summary>
-    (double A, double B)? Furrow(Common x, int k, double from, double back, double on, int side)
+    (double A, double B)? Furrow(Common x, int k, double from, double back, double on, int side, Common? own = null)
     {
+        own ??= x;
         var (about, homes, walled) = Round(x.On(from, k * x.Broad)); double y = k * x.Broad, half = side * x.Broad / 2;
-        bool Good(double at) => Ploughable(x.On(at, y), x, about, homes, walled) && (side == 0 || Ploughable(x.On(at, y - half), x, about, homes, walled));
+        bool Good(double at) => Ploughable(x.On(at, y), own, about, homes, walled) && (side == 0 || Ploughable(x.On(at, y - half), own, about, homes, walled));
         if (!Good(from)) return null; double a = Run(-1, back), b = Run(1, on); return b - a < Shortest ? null : (a, b);
         double Run(int way, double goal)
         {
             double at = from; const double Step = 0.5; while (way * (goal - at) > 0) { if (!Good(at + way * Step)) return at; at += way * Step; }
-            for (double more = Step; more <= 16; more += Step) if (!Good(at + way * more)) { var p = x.On(at + way * more, y); return about.Exists(q => q != x && q.Covers(p, 0.3)) ? at + way * (more - Step) : at; }
+            for (double more = Step; more <= 16; more += Step) if (!Good(at + way * more)) { var p = x.On(at + way * more, y); return about.Exists(q => q != own && q.Covers(p, 0.3)) ? at + way * (more - Step) : at; }
             return at;
         }
     }
 
     /// <summary>One more strip at one side of a field, if there is ground for it.</summary>
-    Croft? Append(Common x, bool high)
+    Croft? Append(Common x, bool high) { if (Draws(x, high) is not { } strip) return null; Break(strip); return strip; }
+    /// <summary>Marks the strip out on the ground, with nothing cleared yet. A field that is only a sketch of one that is there names that one, so as not to be in its own way.</summary>
+    Croft? Draws(Common x, bool high, Common? own = null)
     {
         if (high ? x.ShutHigh : x.ShutLow) return null; int k = high ? x.Low + x.Lines.Count : x.Low - 1; var (a, b) = high ? x.Lines[^1] : x.Lines[0];
         // The ends wander a little from one strip to the next, as the ground and the ploughman have it.
         double Drift(int n) => 9 * (Own(x.Id * 131 + k, n, 26) - 0.5);
         double mid = (a + b) / 2, back = Math.Clamp(a + Drift(1), mid - x.Long * 1.2, mid - 9), on = Math.Clamp(b + Drift(2), mid + 9, mid + x.Long * 1.2);
-        (double A, double B)? line = null; foreach (double t in new[] { 0.5, 0.25, 0.75 }) if ((line = Furrow(x, k, a + (b - a) * t, back, on, high ? 1 : -1)) != null) break;
+        (double A, double B)? line = null; foreach (double t in new[] { 0.5, 0.25, 0.75 }) if ((line = Furrow(x, k, a + (b - a) * t, back, on, high ? 1 : -1, own)) != null) break;
         if (line is not { } l || l.A > b - 6 || l.B < a + 6) { if (high) x.ShutHigh = true; else x.ShutLow = true; return null; }
         var strip = new Croft { In = x, K = high ? k - 1 : k };
         if (high) { x.Lines.Add(l); x.Strips.Add(strip); } else { x.Lines.Insert(0, l); x.Low--; x.Strips.Insert(0, strip); }
         // A corner of the field beyond may stick in between two furrows that both miss it. Then the new one stops short of it.
-        for (x.Measure(); Pokes(x) is { } p; x.Measure())
+        for (x.Measure(); Pokes(x, own) is { } p; x.Measure())
         {
             var (along, _) = x.Local(p); int i = high ? x.Lines.Count - 1 : 0; l = x.Lines[i]; if (along > (l.A + l.B) / 2) l.B = Math.Min(l.B - 2, along - 1); else l.A = Math.Max(l.A + 2, along + 1);
             if (l.B - l.A >= Shortest) { x.Lines[i] = l; continue; }
             if (high) { x.Lines.RemoveAt(i); x.Strips.RemoveAt(x.Strips.Count - 1); x.ShutHigh = true; } else { x.Lines.RemoveAt(0); x.Strips.RemoveAt(0); x.Low++; x.ShutLow = true; }
             x.Measure(); return null;
         }
-        Break(strip); return strip;
+        return strip;
     }
     /// <summary>A corner of another field that lies inside this one, or of this one inside another.</summary>
-    Point? Pokes(Common x)
+    Point? Pokes(Common x, Common? own = null)
     {
-        foreach (var o in CommonsNear(x.At, x.Reach)) if (o != x) { foreach (var p in o.Edge) if (x.Covers(p, -1)) return p; foreach (var p in x.Edge) if (o.Covers(p, -1)) return p; }
+        foreach (var o in CommonsNear(x.At, x.Reach)) if (o != x && o != own) { foreach (var p in o.Edge) if (x.Covers(p, -1)) return p; foreach (var p in x.Edge) if (o.Covers(p, -1)) return p; }
         return null;
     }
     /// <summary>How many logs a day a pair of hands gets down, with the stumps out and the brush burnt.</summary>
@@ -206,12 +209,17 @@ public sealed partial class Realm
     }
     Croft? Begin(Point at, double facing)
     {
-        int key = (int)(at.X * 7 + at.Y * 13); var x = new Common { Id = _commons, At = at, Facing = facing, Broad = 5.5 + 3.5 * Own(key, 1, 27), Long = 26 + 26 * Own(key, 2, 27), Most = 8 + (int)(26 * Own(key, 3, 27)) };
-        if (Furrow(x, 0, 0, -x.Long, x.Long, 0) is not { } first) return null; x.Lines.Add(first); x.Measure();
-        if ((Append(x, true) ?? Append(x, false)) is not { } strip) return null; _commons++; Commons.Add(x);
+        if (Lays(at, facing) is not { } n) return null; var (x, strip) = n; Break(strip); _commons++; Commons.Add(x);
         // Whoever ploughs beside it takes the ends of their furrows up to the new one.
         foreach (var o in CommonsNear(at, 60).ToList()) if (o != x) Meet(o);
         return strip;
+    }
+    /// <summary>A new field of one strip as it would lie here, not yet broken. Null if there is no room.</summary>
+    (Common Field, Croft Strip)? Lays(Point at, double facing)
+    {
+        int key = (int)(at.X * 7 + at.Y * 13); var x = new Common { Id = _commons, At = at, Facing = facing, Broad = 5.5 + 3.5 * Own(key, 1, 27), Long = 26 + 26 * Own(key, 2, 27), Most = 8 + (int)(26 * Own(key, 3, 27)) };
+        if (Furrow(x, 0, 0, -x.Long, x.Long, 0) is not { } first) return null; x.Lines.Add(first); x.Measure();
+        return (Draws(x, true) ?? Draws(x, false)) is { } strip ? (x, strip) : null;
     }
     /// <summary>Takes the ends of the furrows on to another field that lies just beyond them.</summary>
     void Meet(Common x)

@@ -19,7 +19,7 @@ public partial class RealmMain
     void BeginFeel(string[] args)
     {
         AddChild(_sounds = new Sounds { Name = "Sounds" }); _hud.AddFeel(Picks); _land.Landed = (at, size) => { float far = at.DistanceTo(_me.Feet); _sounds.Play(Noise.Crash, 1, far); Shake(0.35f * size / (1 + far / 12)); Puff(at, new Color(0.24f, 0.27f, 0.13f), 40, Vector3.Up * 2.5f, 0.12f, 1.2f, 3); };
-        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--roof-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunRoofShots(_shots)).CallDeferred(); } else if (args[i] == "--wild-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWildShots(_shots)).CallDeferred(); }
+        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--land-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunLandShots(_shots)).CallDeferred(); } else if (args[i] == "--roof-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunRoofShots(_shots)).CallDeferred(); } else if (args[i] == "--wild-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWildShots(_shots)).CallDeferred(); }
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--feel-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunFeelShots(_shots)).CallDeferred(); }
     }
 
@@ -103,6 +103,7 @@ public partial class RealmMain
         if (_coinsHad >= 0 && me.Coins != _coinsHad && _downFor < 0) _sounds.Play(Noise.Coin, me.Coins > _coinsHad ? 0.9f : 0.5f, pitch: me.Coins > _coinsHad ? 1 : 0.85f); _coinsHad = me.Coins;
         _hud.Body(me.Health / 100f, me.Limps, (float)(fray?.Breath ?? 1), _arm != Arm.None || fray is { Breath: < 0.99 }, (float)((fray?.Opening ?? 0) / Combat.OpeningSeconds));
         if (_time >= _aimedAt + 2.5) Prospecting(false);
+        Bides();
     }
     Vector3 _walkedFrom;
 
