@@ -59,12 +59,13 @@ public class Water
     [Theory, InlineData(3), InlineData(5)]
     public void AWellIsDugWhereTheCarryingIsFarAndNotWhereABrookRunsByTheDoor(int seed)
     {
-        var r = new Realm(new RealmOptions { Seed = seed, Trolls = false }); var first = r.Places.Where(s => s.Living).Select(s => s.Id).ToHashSet(); r.RunDays(12 * World.DaysPerYear + 100);
+        var r = new Realm(new RealmOptions { Seed = seed, Trolls = false }); var first = r.Places.Where(s => s.Living).Select(s => s.Id).ToHashSet(); var most = new Dictionary<int, int>();
+        for (int d = 0; d < 12 * World.DaysPerYear + 100; d++) { r.StepDay(); if (d % 30 == 0) foreach (var s in r.Places) most[s.Id] = Math.Max(most.GetValueOrDefault(s.Id), s.People); }
         var later = r.Places.Where(s => s.Living && !first.Contains(s.Id) && s.Families.Count >= 3).ToList(); Assert.NotEmpty(later);
         // Those who have none do not miss it: their water is near.
         foreach (var s in later.Where(s => !s.Works.Any(w => w.Plan == "well"))) Assert.All(s.Families.Select(i => r.Families[i]).Where(f => !f.Gone), f => Assert.True(f.WaterFar < 260, $"{s.Name}: {f.WaterFar:0} m with no well"));
-        // And nobody digs more of them than there are people to draw from them.
-        Assert.All(r.Places.Where(s => s.Living), s => Assert.True(Wells(s) <= 2 + s.People / 10, $"{s.Name}: {Wells(s)} wells for {s.People} people"));
+        // And nobody digs more of them than there are people to draw from them. A well stays when people leave, so it is the most a place ever had that counts.
+        Assert.All(r.Places.Where(s => s.Living), s => Assert.True(Wells(s) <= 2 + Math.Max(s.People, most.GetValueOrDefault(s.Id)) / 10, $"{s.Name}: {Wells(s)} wells for {s.People} people, {most.GetValueOrDefault(s.Id)} at most"));
         Assert.True(r.Places.Where(s => s.Living).Sum(Wells) > first.Count, "nobody dug a well");
     }
 }

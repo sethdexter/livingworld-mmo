@@ -244,9 +244,11 @@ public sealed partial class Realm
     /// <summary>Somebody else has need of a spot. The field draws back from it, and whoever worked that ground is paid for what they lose.</summary>
     void MakeWay(Settlement s, Point p, double clear)
     {
+        // A field whose end runs at a slant is nearer than its furrows say: what counts is how far its edge is.
+        bool Close(Common x) { var e = x.Edge; for (int i = 0; i < e.Length; i++) if (Off(p, e[i], e[(i + 1) % e.Length]) < clear) return true; return false; }
         foreach (var x in CommonsNear(p, clear).ToList())
         {
-            if (!x.Covers(p, clear)) continue; var (along, across) = x.Local(p); var had = x.Strips.ToDictionary(q => q, q => q.Size); double before = 0, after = 0; var hit = new List<int>();
+            if (!x.Covers(p, clear) && !Close(x)) continue; var (along, across) = x.Local(p); var had = x.Strips.ToDictionary(q => q, q => q.Size); double before = 0, after = 0; var hit = new List<int>();
             for (int i = 0; i < x.Lines.Count; i++) { var (a, b) = x.Lines[i]; if (Math.Abs((x.Low + i) * x.Broad - across) > clear + x.Broad || a > along + clear || b < along - clear) continue; hit.Add(i); before += Math.Max(0, along - clear - a); after += Math.Max(0, b - along - clear); }
             if (hit.Count == 0) continue; var dead = new HashSet<int>();
             foreach (int i in hit) { var (a, b) = x.Lines[i]; if (before >= after) b = along - clear; else a = along + clear; x.Lines[i] = (Math.Min(a, b), b); if (b - a < Shortest) dead.Add(i); }

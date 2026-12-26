@@ -40,9 +40,9 @@ public class Marches
         for (int seed = 1; seed <= 12; seed++)
         {
             var frames = new RealmFrames(new Realm(new RealmOptions { Seed = seed })); var r = frames.Realm; frames.Skip(24 * 8 * World.DaysPerYear); var here = r.Settle(3_000_000); var away = r.Settle(0);
-            // Any village with a camp in reach where nobody musters yet and enough people hear of it, the weakest camp first.
+            // Any village with a camp in reach where nobody musters yet and enough people hear of it, the weakest camp first. A camp with nothing in its hoard leaves nothing to share.
             Muster? m = null; (Settlement S, int Clan) n = default;
-            foreach (var c in (from s in r.Places.Where(p => p.Living) from t in r.Threats(s.Id) where !t.Road && t.Trolls is > 2 and < 40 orderby t.Trolls, s.People descending select (S: s, t.Clan)).ToList())
+            foreach (var c in (from s in r.Places.Where(p => p.Living) from t in r.Threats(s.Id) where !t.Road && t.Trolls is > 2 and < 40 && r.Clans[t.Clan].Coins > 0 orderby t.Trolls, s.People descending select (S: s, t.Clan)).ToList())
             {
                 if (r.Musters.Any(o => o.Place == c.S.Id)) continue; var call = r.CallOut(here, c.S.Centre, c.Clan, false, 0); if (call != null && call.Asks >= 0) { m = call; n = c; break; }
             }

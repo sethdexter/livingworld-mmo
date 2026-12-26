@@ -39,7 +39,10 @@ public class Cheer
         // Ale in a chest by the bar: people come, the ale goes down by what an innkeeper's would, and their coin lies in the box.
         // How many come turns on the land (how many innkeepers it has, who has coin to spare); that some do is the bar's doing.
         who.Take(Ware.Plank, Realm.PlanksForAChest); r.Drink(who, patch[5]); Days(r, who, patch[5], 1); Assert.NotNull(r.MakeChest(who, patch[5])); who.Take(Ware.Ale, 60); Assert.Equal(60, r.PutIn(who, patch[5], Ware.Ale, 60)); Assert.Equal(60, r.AleBy(bar));
-        Assert.Equal(Realm.CheerADay, r.CheerToServe(h)); Days(r, who, at, 60, () => h.Served >= 2); Assert.True(h.Served >= 2, $"{h.Served:0.0} evenings' cheer served in 60 days at {h.CheerAsks}"); Assert.True(h.Till > 0); Assert.Contains("Your bar served", h.Word);
+        Assert.Equal(Realm.CheerADay, r.CheerToServe(h));
+        // Where the village's own inns have ale and ask less, nobody comes at the first price: a keeper who sees an empty house asks less, as theirs do.
+        for (int week = 0; week < 6 && h.Served < 2; week++) { Days(r, who, at, 10, () => h.Served >= 2); if (h.Served < 2) r.SetCheerPrice(who, at, Math.Max(1, Math.Min(h.CheerAsks * 3 / 4, r.CheerGoesFor(place) - 1))); }
+        Assert.True(h.Served >= 2, $"{h.Served:0.0} evenings' cheer served in 60 days at {h.CheerAsks}"); Assert.True(h.Till > 0); Assert.Contains("Your bar served", h.Word);
         Assert.Equal(60 - h.AleDrawn, r.AleBy(bar)); Assert.InRange(h.AleDrawn, (int)Math.Floor(h.Served * Realm.AleInCheer) - 1, (int)Math.Ceiling(h.Served * Realm.AleInCheer)); Assert.Equal(r.CoinsBrought, r.CountCoins());
         // At ten times the going price nobody comes; nor with the keeper away and nobody hired; with a host they come again.
         int usual = h.CheerAsks; Assert.Equal(usual * 10, r.SetCheerPrice(who, at, usual * 10)); Days(r, who, at, 1); double served = h.Served; Days(r, who, at, 15); Assert.Equal(served, h.Served); r.SetCheerPrice(who, at, usual);

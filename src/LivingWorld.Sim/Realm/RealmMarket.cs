@@ -146,6 +146,9 @@ public sealed partial class Realm
                 double busy = Math.Clamp((m.Sold[(int)c.Makes[0].W] + m.Unmet[(int)c.Makes[0].W] + 0.15 * c.Makes[0].N) / c.Makes[0].N / Math.Max(1, m.Hands[(int)c.Job]), 0.05, 1);
                 double left = value * 0.85 - m.DaysPay - c.Takes.Sum(x => x.N * m.Price[(int)x.W]);          // what the work would bring them beyond a day's pay: they would give up to half of it to have the stuff
                 foreach (var (w, n) in c.Takes) { double want = n * busy * (away ? 6 : 3) - f.Stock[(int)w]; if (want <= 0) continue; double before = m.UnmetToday[(int)w]; Buy(f, null, m, w, want, Math.Max(m.Worth[(int)w] * Math.Clamp(value * 0.85 / cost, 0.3, 4), m.Price[(int)w] + left * 0.5 / (n * c.Takes.Length))); m.UnmetToday[(int)w] = Math.Min(m.UnmetToday[(int)w], before + n * busy); }
+                // No ale to be had for the bar: grain to brew some at home, as an alehouse does where no brewer is.
+                if (c.Job == Job.Innkeeper && f.Stock[(int)Ware.Ale] < CheerADay * AleInCheer * busy && Math.Min(f.Stock[(int)Ware.Grain], (Larder(f) - 3 * Eats(f)) / Callings.Feeds[(int)Ware.Grain]) < 3 * CheerADay * AleInCheer * busy * GrainInAle)
+                    Buy(f, null, m, Ware.Grain, 3 * CheerADay * AleInCheer * busy * GrainInAle, m.Worth[(int)Ware.Grain] * 1.5);
             }
 
         // Clothes, shoes, pots and the rest: each when the old one is done for.

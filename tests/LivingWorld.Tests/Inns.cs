@@ -39,7 +39,7 @@ public class Inns
         return (keep, keep.Exists(f => r.BedsToLet(f) >= 1 && f.Members.Exists(k => r.Souls[k] is { Doing: Doing.Work, Acting: Job.Innkeeper })), keep.Sum(r.BedsToLet));
     }
 
-    /// <summary>A night's bed takes no ale. With not a mug in the land, whoever keeps an inn still keeps the house and lets what beds stand empty; no evening's cheer is to be had.</summary>
+    /// <summary>A night's bed takes no ale. With not a mug in the land and no grain to brew from, whoever keeps an inn still keeps the house and lets what beds stand empty; no evening's cheer is to be had.</summary>
     [Fact]
     public void AnInnkeeperWhoHasRunDryStillLetsTheirBeds()
     {
@@ -47,7 +47,12 @@ public class Inns
         for (int d = 0; d < 20; d++)
         {
             // Every morning the ale is gone from every house and every cart, so that nobody has any to serve or to sell.
-            foreach (var f in r.Families) { f.Stock[(int)Ware.Ale] = 0; if (f.Trip is { } t) t.Cargo[(int)Ware.Ale] = 0; }
+            // Whoever keeps an inn would brew their own out of spare grain, so their grain is baked into bread: they eat, and have nothing to brew from.
+            foreach (var f in r.Families)
+            {
+                f.Stock[(int)Ware.Ale] = 0; if (f.Trip is { } t) t.Cargo[(int)Ware.Ale] = 0;
+                if (!f.Gone && f.Members.Exists(k => r.Souls[k].Calling == Job.Innkeeper || r.Souls[k].Spare == Job.Innkeeper)) { f.Stock[(int)Ware.Bread] += f.Stock[(int)Ware.Grain]; f.Stock[(int)Ware.Grain] = 0; }
+            }
             r.StepDay(); if (d == 0) continue;
             foreach (var m in r.Markets)
             {
@@ -118,7 +123,8 @@ public class Inns
             var r = new Realm(new RealmOptions { Seed = seed }); r.RunDays(5 * World.DaysPerYear); int inns = r.NightsAtAnInn, households = r.NightsWithAHousehold, carts = r.NightsUnderTheCart, seenInn = 0, seenHousehold = 0, seenCart = 0, seenFelt = 0;
             for (int d = 0; d < 2 * World.DaysPerYear; d++)
             {
-                var before = new Dictionary<int, double>(); foreach (var f in r.Families) if (!f.Gone && f.Trip is { } t) before[t.Who] = r.Souls[t.Who].Health;
+                // Whoever is sick may be tended that day, which mends more than any bed: only the hale show what the night did.
+                var before = new Dictionary<int, double>(); foreach (var f in r.Families) if (!f.Gone && f.Trip is { } t && !r.Souls[t.Who].Sick) before[t.Who] = r.Souls[t.Who].Health;
                 var size = r.Families.Where(f => !f.Gone).ToDictionary(f => f.Id, f => f.Members.Count);       // orphans or a wedding can fill a house the same night
                 r.StepDay(); if (r.CountCoins() != r.CoinsBrought) say.Add($"seed {seed}, day {r.Day}: {r.CountCoins() - r.CoinsBrought} coins made out of nothing");
                 var guests = new Dictionary<int, int>();
@@ -143,5 +149,29 @@ public class Inns
         Assert.True(say.IsEmpty, string.Join("\n", say.Take(8)));
         Assert.True(inn > 0 && household > 0 && cart > 0, $"two lands, two years: {inn} nights at an inn, {household} with a household, {cart} under the cart");
         Assert.True(felt > 0, $"none of {cart} nights under the cart cost anybody their rest");
+    }
+
+    [Fact]
+    public void AnInnkeeperWithNoAleToBeHadBrewsTheirOwnOutOfSpareGrain()
+    {
+        // Land 7: before innkeepers brewed, their houses were without ale on more than half their days there.
+        var r = new Realm(new RealmOptions { Seed = 7 }); int ale = (int)Ware.Ale, grain = (int)Ware.Grain; long days = 0, dry = 0, dryOnGrain = 0;
+        for (int d = 0; d < 8 * World.DaysPerYear; d++)
+        {
+            r.StepDay(); if (d < 4 * World.DaysPerYear) continue;
+            foreach (var f in r.Families)
+            {
+                if (f.Gone || !f.Members.Exists(i => r.Souls[i] is { Alive: true, Calling: Job.Innkeeper })) continue; days++;
+                if (f.Stock[ale] >= 1) continue; dry++;
+                // Dry with a full granary: grain for more than the household eats in three days, and some ten mugs in it besides.
+                if (f.Stock[grain] * Callings.Feeds[grain] > 3 * f.Members.Count + 2) dryOnGrain++;
+            }
+        }
+        Assert.True(days > 500, $"only {days} innkeeper days");
+        Assert.True(r.HomeBrewed > 50, $"{r.HomeBrewed:0} mugs brewed at home in eight years");
+        Assert.True(dry < 0.4 * days, $"without ale on {dry} of {days} innkeeper days");
+        // What was brewed in the morning may be drunk by evening, so some days still end dry on a full granary. Not most of them.
+        Assert.True(dryOnGrain < 0.25 * dry + 5, $"{dryOnGrain} of {dry} dry days with grain to spare in the house");
+        Assert.Equal(r.CoinsBrought, r.CountCoins());
     }
 }

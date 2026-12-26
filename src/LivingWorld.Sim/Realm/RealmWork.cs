@@ -167,11 +167,12 @@ public sealed partial class Realm
         double done = Hand(p, f, job, Tooled(c)) * plenty * Tired(far, c.Loads) * (lent is { } l ? l.Gear.Worn < 1 ? 1 : WornOut : Geared(f, c));
         if (job == Job.Miller && !Mill(f)) done *= 0.25;        // by hand, between two stones
         if (job == Job.Sawyer && Works.Any(w => w.Owner == f.Id && w.Plan == "sawmill" && w.Done)) done *= 1.5;
-        double hand = done;
+        // What a day's brewing takes comes off the evenings served, not off the beds: the house is kept either way.
+        double hand = done, brewed = job == Job.Innkeeper ? BrewsOwn(f, m, done) : 0; done = Math.Max(0, done - brewed / OwnBrewADay);
         foreach (var (w, n) in c.Takes) done = Math.Min(done, f.Stock[(int)w] / n);
         // A night's bed takes no ale. Whoever keeps an inn and has run dry still keeps the house, and lets what beds stand empty.
         bool lets = false; if (hand >= 0.1) foreach (var (w, n) in c.Makes) if (w == Ware.Lodging && BedsToLet(f) - f.Stock[(int)w] >= 1) lets = true;
-        if (done < 0.1 && !lets) return false;
+        if (done < 0.1 && !lets && brewed <= 0) return false;
         if (job == Job.Woodcutter) return Fell(p, f, s, first.N);
         if (WildOf(c) is { } wild && GroundFor(s, wild, f.Id) is { } ground) { done = WildStock.Take(wild, ground.Stretch, done * Uses(c)) / Uses(c); if (done < 0.05) return false; }
         if (job == Job.Quarryman) { done = Math.Min(done, s.Lie.Rock!.Left / first.N); s.Lie.Rock.Left -= done * first.N; if (s.Lie.Rock.Left <= 1) { s.Lie.Rock.Left = 0; Tell("mine", $"The quarry by {s.Name} is worked out."); Survey(s); } }
@@ -294,6 +295,24 @@ public sealed partial class Realm
     /// on their own is worth more than the village asks for that, they leave theirs as it stands and move in. In their own village first;
     /// else they set their mind on a village of their market. True if they moved in today.
     /// </summary>
+    /// <summary>What an alehouse brews in its own pots in a day: a quarter of what a brewer's vat gives, out of as much grain to the mug.</summary>
+    public static readonly double OwnBrewADay = Callings.Of(Job.Brewer)!.Makes[0].N / 4, GrainInAle = Callings.Of(Job.Brewer)!.Takes[0].N / Callings.Of(Job.Brewer)!.Makes[0].N;
+    /// <summary>
+    /// An innkeeper who has not the ale for the day's custom, because none was to be had or there was nothing to buy it with, brews their own
+    /// out of grain in the house that the household will not need to eat these three days. No more than three days' custom, and it takes its share of the day.
+    /// Returns the ale brewed.
+    /// </summary>
+    double BrewsOwn(Family f, Market m, double day)
+    {
+        int ale = (int)Ware.Ale, grain = (int)Ware.Grain, cheer = (int)Ware.Cheer;
+        double busy = Math.Clamp((m.Sold[cheer] + m.Unmet[cheer] + 0.15 * CheerADay) / CheerADay / Math.Max(1, m.Hands[(int)Job.Innkeeper]), 0.05, 1), needs = CheerADay * AleInCheer * busy;
+        if (f.Stock[ale] >= needs) return 0;
+        double spare = Math.Min(f.Stock[grain], (Larder(f) - 3 * Eats(f)) / Callings.Feeds[grain]), brews = Math.Min(Math.Min(3 * needs - f.Stock[ale], OwnBrewADay * day), spare / GrainInAle); if (brews < 0.25) return 0;
+        f.Stock[grain] -= (float)(brews * GrainInAle); f.Stock[ale] += (float)brews; m.UsedToday[grain] += brews * GrainInAle; m.MadeToday[ale] += brews; HomeBrewed += brews; return brews;
+    }
+    /// <summary>Mugs of ale innkeepers have brewed for their own house, since the beginning.</summary>
+    public double HomeBrewed;
+
     bool GivesUpBuilding(Family f, Settlement s, House own)
     {
         if ((Day + f.Id) % 4 != 0) return false;

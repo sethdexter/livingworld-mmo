@@ -187,9 +187,10 @@ public sealed class RealmFrames
         _fights = r.Fights.AsEnumerable().Reverse().TakeWhile(x => x.Day == day).ToList();
         Settle(day);
         var counters = new List<Counter>(); var minding = new Dictionary<int, Counter>();
-        foreach (var m in r.Markets) { var coming = m.Stalls.Select(x => x.Family).ToHashSet(); foreach (var (family, sells) in m.Stalls) if (Minder(r.Families[family], day) is >= 0 and var who && !minding.ContainsKey(who) && SetUp(r.Places[m.Seat], family, sells, day, coming) is { } c) { counters.Add(c); minding[who] = c; } }
+        // A clerk is paid to stand at the stall that hired them: it is set up first, and their own household's goes without them that day.
         foreach (var b in r.Booths)
             if (b is { Stands: true, Clerk: >= 0 } && !minding.ContainsKey(b.Clerk)) { int best = 0; for (int w = 1; w < Callings.Wares; w++) if (b.Books.Stock[w] * b.Books.Ask[w] > b.Books.Stock[best] * b.Books.Ask[best]) best = w; if (SetUp(r.Places[b.Place], -1 - b.Id, (Ware)best, day) is { } c) { counters.Add(c); minding[b.Clerk] = c; } }
+        foreach (var m in r.Markets) { var coming = m.Stalls.Select(x => x.Family).ToHashSet(); foreach (var (family, sells) in m.Stalls) if (Minder(r.Families[family], day) is >= 0 and var who && !minding.ContainsKey(who) && SetUp(r.Places[m.Seat], family, sells, day, coming) is { } c) { counters.Add(c); minding[who] = c; } }
         _counters = minding.Select(x => (x.Key, x.Value)).ToList();
         foreach (var k in _pitches.Where(x => day - x.Value.Day > 25).Select(x => x.Key).ToList()) _pitches.Remove(k);
         var shops = r.Families.Where(f => !f.Gone && f.Members.Exists(i => Sells(r.Souls[i].Calling))).ToLookup(f => f.Place);

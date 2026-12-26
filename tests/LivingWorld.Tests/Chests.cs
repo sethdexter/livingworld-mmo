@@ -8,20 +8,20 @@ public class Chests
 {
     static Realm Grown(int seed, int years) { var r = new Realm(new RealmOptions { Seed = seed }); r.RunDays(years * World.DaysPerYear); return r; }
     /// <summary>Nine free squares in a block, as near the well as there is room and in nobody's way.</summary>
-    static Point[] Nine(Realm r, Settler who, Settlement place)
+    static Point[] Nine(Realm r, Settler who, Settlement place, bool rented = false)
     {
         for (int i = 0; i < 900; i++)
         {
             var p = new Point(place.Centre.X + (10 + i * 0.2) * Math.Cos(i * 2.4), place.Centre.Y + (10 + i * 0.2) * Math.Sin(i * 2.4));
             var all = Enumerable.Range(0, 9).Select(k => new Point(Math.Round(p.X / 2) * 2 + 1 + 2 * (k % 3), Math.Round(p.Y / 2) * 2 + 1 + 2 * (k / 3))).ToArray();
-            if (all.All(c => r.WhyNotBuild(who, c) == null) && r.WouldBeInTheWay(who, all) == null) return all;
+            if (all.All(c => r.WhyNotBuild(who, c) == null) && r.WouldBeInTheWay(who, all) == null && (!rented || r.GroundRent(all[4]) > 0)) return all;
         }
         throw new Xunit.Sdk.XunitException("no room for nine squares");
     }
     /// <summary>A land, somebody in it, and their chest in its biggest village: in the middle of nine squares of their own, or on one square by itself.</summary>
-    static (Realm R, Settler Who, Settlement Place, Point At, Chest C) WithChest(int seed, bool walled, long coins = 5000, int years = 2)
+    static (Realm R, Settler Who, Settlement Place, Point At, Chest C) WithChest(int seed, bool walled, long coins = 5000, int years = 2, bool rented = false)
     {
-        var r = Grown(seed, years); var who = r.Settle(coins); var place = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var patch = Nine(r, who, place); var mid = patch[4];
+        var r = Grown(seed, years); var who = r.Settle(coins); var place = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var patch = Nine(r, who, place, rented); var mid = patch[4];
         r.SetBuilt(who, walled ? patch : new[] { mid }); who.Take(Ware.Plank, Realm.PlanksForAChest); if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); var c = r.MakeChest(who, mid); Assert.NotNull(c); return (r, who, place, mid, c!);
     }
 
@@ -112,7 +112,7 @@ public class Chests
     public void TheVillageCountsItsRentOutOfTheChest()
     {
         // Coin in a box on ground the village is owed for does not stay there for ever.
-        var (r, who, place, at, c) = WithChest(1, walled: true, coins: 3000); Assert.True(r.GroundRent(at) > 0, "the chest does not stand on village ground"); Assert.Equal(3000, r.MoveCoins(who, at, 9999)); long chest = place.Treasury;
+        var (r, who, place, at, c) = WithChest(1, walled: true, coins: 3000, rented: true); Assert.True(r.GroundRent(at) > 0, "the chest does not stand on village ground"); Assert.Equal(3000, r.MoveCoins(who, at, 9999)); long chest = place.Treasury;
         for (int day = 0; day < Realm.RentWaits; day++) r.StepDay(); Assert.Equal(3000, c.Coins); Assert.True(r.SteadOf(who)!.Owes > 0); Assert.Equal(0, r.ChestsDistrained);
         for (int day = 0; day < Realm.RentHolds && r.ChestsDistrained == 0; day++) r.StepDay();
         Assert.True(r.ChestsDistrained > 0, "the village never took its due"); Assert.True(c.Coins < 3000); Assert.Contains("counted out", c.Word); Assert.True(r.GroundHeld(who, at) || r.SteadOf(who)!.Owes < r.SteadOf(who)!.Rent * Realm.RentHolds + 1); Assert.Equal(r.CoinsBrought, r.CountCoins());
