@@ -1,0 +1,25 @@
+PLAY WITH FRIENDS
+
+One of you opens a land, the others join it. Everybody needs the same build of the game.
+
+YOUR FRIEND
+1. Send them the whole "Living World" folder as a zip. They unpack all of it and start LivingWorld.exe. Nothing is installed.
+2. The game is not signed yet, so Windows may show "Windows protected your PC". If they got the game from you, they choose "More info" and then "Run anyway".
+
+WHOEVER OPENS THE LAND
+1. Press "Play with others", at the top left.
+2. Type a password.
+3. If friends come from another house, tick "Let friends in from the internet too". The game asks your router to let UDP port 24610 through, and to shut it again when you leave.
+4. Press "Open this land to others". If Windows asks whether the game may use the network, allow it.
+5. The address for friends stands at the top left. "Copy the address for friends" copies it. Send it to them with the password.
+The land is open for as long as you are in it. "Back to your own land" saves and shuts it.
+
+WHOEVER JOINS
+1. Press "Play with others".
+2. In the same house, the land is listed there by itself: press it. Otherwise type the address and the password, and press "Join".
+
+IF IT DOES NOT WORK
+"Nobody answers": the land is not open, the address is wrong, or something stops the game on the way to it. On the computer that opened the land, look in Windows Security, Firewall & network protection, "Allow an app through firewall": Living World has to be ticked for the network you are on.
+"No router answered": switch on UPnP in the router's own settings, or let UDP port 24610 through to that computer by hand.
+"Your internet provider shares one address": nobody can reach you from outside. Let a friend open the land instead.
+"Different versions": one of you has an older copy. Send the folder again.

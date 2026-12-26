@@ -81,7 +81,7 @@ public sealed partial class Host : IDisposable
             if (_knocked.Count >= _o.MostPlayers) { Refuse(r, "The land is full."); return; }
             if (_wrong.TryGetValue(r.RemoteEndPoint.Address, out var bad) && bad.Times >= Guesses && _time < bad.At + ShutOut) { Refuse(r, "Too many wrong passwords. Try again in a minute."); return; }
             string? key = null; byte[]? theirs = null; try { key = r.Data.GetString(100); theirs = r.Data.GetBytesWithLength(); } catch (Exception) { }
-            if (key != Protocol.Key || theirs is not { Length: > 0 and < 200 }) { Refuse(r, "This game and the server are different versions."); return; }
+            if (key != Protocol.Key || theirs is not { Length: > 0 and < 200 }) { Refuse(r, "This game and the land you want to join are different versions. You both need the same build."); return; }
             _knocked[r.Accept()] = new Knock { Key = theirs, At = _time };
         };
         _ears.NetworkReceiveUnconnectedEvent += (from, said, how) => { if (Nearby.Answer(from, said, how, Realm.Year + 1, _guests.Count) is { } back) _net.SendUnconnectedMessage(back, from); };
