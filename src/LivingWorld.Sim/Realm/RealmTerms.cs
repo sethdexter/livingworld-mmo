@@ -1,7 +1,7 @@
 namespace LivingWorld.Sim;
 
 /// <summary>What people can be spoken to about, besides goods.</summary>
-public enum Talk { All, Work, Beds, Horses, Oxen, Benches, Hands, Guilds, March }
+public enum Talk { All, Work, Beds, Horses, Oxen, Benches, Hands, Guilds, March, Crafts, Land, Debts, Lodging, Cheer }
 
 /// <summary>Something people deal in that is neither goods nor coins: work they need done, a bed, a horse, an evening, their help, a promise.</summary>
 /// <param name="Yours">Whether it is the player who gives it, as a job is their work.</param>
@@ -75,6 +75,37 @@ public sealed partial class Realm
                 var c = Callings.Of(g.Job)!; if (GuildOf(who) == g) { if (GuildGives(who) is > 0 and var gives) all.Add(new($"guildhelp.{g.Id}", Talk.Guilds, "Help towards new gear", $"{gives:N0} coins out of the {c.Name}s' chest", false, -gives, "They help you out of the chest.", -gives) { Do = () => AskGuild(who) > 0 }); continue; }
                 all.Add(new($"guild.{g.Id}", Talk.Guilds, $"A place in the {c.Name}s' guild", $"{g.Due:N0} coins into the chest now, and every thirty days", false, g.Due, "They shake your hand. You are one of them.", g.Due, NotInGuild(who, g)) { Do = () => JoinGuild(who, g) });
             }
+        // What somebody puts their own work down for today, to do it where the player stands.
+        if (On(Talk.Crafts))
+        {
+            void Lock(string id, string on, (int Who, long Price)? offer, Func<bool> fit)
+            {
+                if (offer is { } o && Theirs(Souls[o.Who].Family)) all.Add(new($"{id}.{o.Who}.{o.Price}", Talk.Crafts, $"A lock on {on}", $"{Souls[o.Who].Name} the smith would fit it for {o.Price:N0}, out of a tool's worth of iron", false, o.Price, "The smith fits a hasp and a lock.", Dues(o.Price)) { Do = fit });
+            }
+            Lock("chestlock", "your chest", LockOffer(who, at), () => FitLock(who, at)); Lock("doorlock", "your door", DoorLockOffer(who, at), () => FitDoorLock(who, at));
+            if (PatchOffer(who, at) is { } p && Theirs(Souls[p.Who].Family)) all.Add(new($"patch.{p.Who}.{p.Planks}.{p.Price}", Talk.Crafts, $"{(p.Planks == 1 ? "One plank" : $"{p.Planks} planks")} set in what you have built", $"{Souls[p.Who].Name} would do it today for {p.Price:N0}, with planks of yours", false, p.Price, $"{Souls[p.Who].Name} comes over with their tools and sets {(p.Planks == 1 ? "one plank" : $"{p.Planks} planks")}.") { Do = () => PatchOffer(who, at) == p && HavePatched(who, at) > 0 });
+            if (DressingOffer(who, at) is { } d && Theirs(Souls[d.Who].Family)) all.Add(new($"dress.{d.Who}.{d.Blocks}.{d.Price}", Talk.Crafts, $"{d.Blocks} of your stones dressed into blocks", $"{Souls[d.Who].Name} would do it today for {d.Price:N0}", false, d.Price, $"{Souls[d.Who].Name} sits down to it. You have {(d.Blocks == 1 ? "a block" : $"{d.Blocks} blocks")} more.") { Do = () => DressingOffer(who, at) == d && HaveDressed(who, at) > 0 });
+        }
+        if (On(Talk.Land) && GroundAt(who, at) is { No: null, Price: > 0 } turf && Theirs(turf.PaidTo))
+            all.Add(new($"ground.{turf.Price}", Talk.Land, "The strip you stand on", $"{By(turf.PaidTo)} had an eye on it, and would let it go for {turf.Price:N0}", false, turf.Price, "It is yours to work.") { Do = () => GroundAt(who, at).Price == turf.Price && TakeGround(who, at) != null });
+        if (On(Talk.Debts) && SteadOf(who) is { } stead)
+            foreach (var x in stead.Hinders.Where(x => x.Place == place && Theirs(x.Family) && x.Owed > 0).ToList())
+                if (Math.Min((long)Math.Ceiling(x.Owed), Math.Max(1, who.Coins)) is var pays) all.Add(new($"good.{x.Family}.{pays}", Talk.Debts, $"What you owe {(family >= 0 ? "them" : $"the {NameOf(Families[x.Family])} family")} for being in their way", $"{pays:N0} coins{(pays < x.Owed ? $" of {Math.Ceiling(x.Owed):N0}" : "")}", true, pays, pays < x.Owed ? "They take it, and wait for the rest." : "They have nothing more to ask of you for it.") { Do = () => MakeGood(who, x.Family) == pays });
+        // These are one place's matter as a whole, or another player's, and nothing to lay among a household's goods.
+        if (about == Talk.Debts && FineOn(who, place) is > 0 and var fine)
+            all.Add(new($"fine.{fine}", Talk.Debts, $"What {s.Name} holds against you", $"{fine:N0} coins. Those you harmed have their loss back out of it", true, fine, "It is settled. No guard comes after you for it any more.", fine, who.Hooded ? "They would have to see your face." : null) { Do = () => FineOn(who, place) == fine && PayFine(who, place) });
+        if (about == Talk.Lodging && LetBedAt(who, at) is { } let)
+            all.Add(new($"guestbed.{let.Price}", about, "This bed for tonight", $"{let.Price:N0} coins", false, let.Price, "It is yours for tonight. Be near it when night comes.", 0, let.Why) { Do = () => TakeLetBed(who, at, let.Price) });
+        if (about == Talk.Cheer && CheerAt(who, at) is { Bar: not null } bar)
+            all.Add(new($"cheer.{bar.Price}", about, "An evening among people", $"{bar.Price:N0} coins", false, bar.Price, "You sit down among people for the evening. It does you good.", 0, bar.Why) { Do = () => TakeCheer(who, at, bar.Price) });
+        if (about == Talk.Hands)
+        {
+            // Whoever comes for a day in the field or at a bench is whoever wants it that morning. What is agreed is what the day is worth, and that it is put by.
+            if (HoldingOf(who) is { Hands: < 12, Strips.Count: > 0 } own && own.Place == place && (own.Most > 0 ? own.Most : (long)(HandsAsk(s) * 1.3)) is > 0 and var day)
+                all.Add(new($"fieldhand.{own.Hands}.{day}", about, own.Hands == 0 ? "Somebody to work your land" : "One more to work your land", $"up to {day:N0} for each day there is work. The first day's pay is put by now", false, day, "Word goes round. Whoever wants the work comes in the morning.", day) { Do = () => SeekHands(who, own.Hands + 1, day) && FillPurse(who, day) == day });
+            foreach (var x in _benches.Where(x => x.Keeper == who && x.Place == place && x.Lent < 0 && x.Gear.Ready && x.Most == 0).ToList())
+                if (HandAsks(x) is var asks && asks + Math.Max(1, asks / 5) is var most) all.Add(new($"benchhand.{(int)x.Job}.{most}", about, $"Somebody to work at your {Callings.Of(x.Job)!.Name}'s bench", $"up to {most:N0} a day. The first day's pay is put in the till now", false, most, "Word goes round. Whoever wants the work comes in the morning.", most) { Do = () => SeekHand(who, x.At, most) && FillTill(who, x.At, most) == most });
+        }
         // Whom a village sends against trolls is the village's to say, not one household's.
         if (about == Talk.March)
             foreach (var (clan, road, _, there) in Threats(place))
@@ -100,6 +131,7 @@ public sealed partial class Realm
         var all = terms.Where(t => swap.Terms.Contains(t.Id)).ToList(); no = all.Count < swap.Terms.Count ? "Something you asked for is no longer to be had." : all.Find(t => t.No != null)?.No;
         int jobs = all.Count(t => t.Job != null); if (jobs > 1 && _tasks.Count(t => t.Who == who && t.State == JobState.Open) + jobs > who.Career.JobsAtOnce(Day)) no ??= "That is more work than you can see to at once.";
         if (all.Count(t => t.About == Talk.Beds) > 1) no ??= "You can sleep in only one bed."; if (all.Count(t => t.Id.StartsWith("horse")) > 1) no ??= "You can look after only one horse."; if (all.Count(t => t.Id.StartsWith("guild.")) > 1) no ??= "You can be in only one guild.";
+        if (all.Where(t => t.Id.StartsWith("patch.") || t.Id.StartsWith("dress.")).GroupBy(t => t.Id.Split('.')[1]).Any(g => g.Count() > 1)) no ??= "They can do only one of the two today.";
         if (all.Where(t => t.Id.StartsWith("clerk") || t.Id.StartsWith("host")).GroupBy(t => string.Join('.', t.Id.Split('.')[..2])).Any(g => g.Count() > 1)) no ??= "One of them is enough."; return all;
     }
     /// <summary>What a village makes of what was picked: coins only, and all at the price that was named.</summary>

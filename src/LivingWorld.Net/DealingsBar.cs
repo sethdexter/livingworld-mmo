@@ -24,21 +24,14 @@ sealed partial class Dealings
     }
     /// <summary>The evening to be had at the bar of somebody else's that they stand at, with no wall in between.</summary>
     CheerToHave? AtBar() => _realm.CheerAt(Me, At) is { Bar: { } bar } o && !Yards.Between(At, bar.At, 0, true) ? o : null;
-    Sheet? EveningPage() => AtBar() is not { } o ? null : new("A bar", $"{Me.Coins:N0} coins on you.", new[] { Evening(o, $"Cheer is served here, at {_realm.Places[o.Hostel!.Place].Name}") });
+    Sheet? EveningPage() => AtBar() is not { } o ? null : new("A bar", $"{Me.Coins:N0} coins on you.", new[] { new Line($"Cheer is served here, at {_realm.Places[o.Hostel!.Place].Name}. {Longing()}") }, Village(Talk.Cheer));
     /// <summary>On the page about themselves: an evening to be had where they stand, or that they feel the want of one.</summary>
     void CheerRows(List<Line> rows)
     {
-        if (_realm.CheerAt(Me, At) is { } o && (o.Bar == null || AtBar() != null)) rows.Add(o.Bar != null ? Evening(o, "Cheer is served over a bar here") : new($"The {_realm.NameOf(_realm.Families[o.Family])} family keep an inn here, and an evening among people is {Coin(o.Price)} coins. Speak to them, or knock. {Longing()}"));
+        if (_realm.CheerAt(Me, At) is { } o && (o.Bar == null || AtBar() != null)) rows.Add(o.Bar != null ? new($"Cheer is served over a bar here, at {Coin(o.Price)} coins for an evening. {Longing()}", new Knob("evening", "Speak to them", true)) : new($"The {_realm.NameOf(_realm.Families[o.Family])} family keep an inn here, and an evening among people is {Coin(o.Price)} coins. Speak to them, or knock. {Longing()}"));
         else if (Me.CheerDue > 1) rows.Add(new(Faint($"{Longing()} An inn, or a bar that somebody keeps, would mend that.")));
     }
-    Line Evening(CheerToHave o, string where) => new($"{where}. An evening among people is {Coin(o.Price)} coins. {Longing()}{(o.Why is { Length: > 0 } why ? "\n" + Faint(why) : "")}", new Knob("cheer:" + o.Price, "Sit down for the evening", o.Free));
     string Longing() => Me.CheerDue >= Realm.CheerDueAtMost - 0.01 ? "It is long since you had one, and your work goes a tenth heavier for it." : Me.CheerDue > 1 ? $"You feel the want of one, and your work goes {Math.Max(1, (1 - Realm.Heart(Me)) * 100):0} in a hundred heavier for it." : "You do not feel the want of one yet.";
-    /// <summary>Sits down to it, if it is still to be had at that price.</summary>
-    string SitDown(Point at, int price)
-    {
-        if (_realm.CheerAt(Me, at) is not { } o || o.Bar != null && AtBar() == null) return "It is gone.";
-        return _realm.TakeCheer(Me, at, price) ? "You sit down among people for the evening. It does you good." : o.Why is { Length: > 0 } why ? why : "The price has changed.";
-    }
     /// <summary>What a button for that does. Null if it is none of these.</summary>
     string? BarDo(string what, Func<int, int> N, Point at) => what switch
     {
@@ -46,7 +39,6 @@ sealed partial class Dealings
         "barwork" => _realm.BarOf(Me, at) == null ? "It is gone." : _realm.WorkOnBar(Me, at) is > 0.01 and var left ? $"You work on it for the rest of the day. {left:0.#} days are still to do." : "The bar is finished.",
         "barserve" => N(1) > 0 ? _realm.ServeCheer(Me, at, true) ? "Cheer is served here from tomorrow, as long as there is ale and somebody to serve it." : "It is not ready." : _realm.ServeCheer(Me, at, false) ? "You stop serving." : "It is gone.",
         "cheerprice" => _realm.HostelAt(Me, at) is { } h ? $"An evening's cheer is {_realm.SetCheerPrice(Me, at, h.CheerAsks + N(1) * Math.Max(1, h.CheerAsks / 10))} now." : "It is gone.",
-        "cheer" => SitDown(at, N(1)),
         _ => null
     };
 }

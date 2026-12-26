@@ -23,7 +23,7 @@ public static class Duel
 public sealed partial class Host
 {
     /// <summary>A guard of the land who is after a player.</summary>
-    sealed class Chaser { public Point At; public double Facing; public List<Point> Round = new(); public double Looked = -9, ReelsUntil; public bool Struck; }
+    sealed class Chaser { public Point At; public double Facing; public List<Point> Round = new(); public double Looked = -9, ReelsUntil; public bool Struck, Knew; }
     /// <summary>Somebody of the land who has had enough of a player's blows, and gives them back. Struck says whether it was they who were hit.</summary>
     sealed class Rival { public Chaser Goes = new(); public Look Look; public Job Job; public AllyDoing Doing; public double Clock, Since, Toward, Rests = 1.4; public bool Landed; public Arm Arm = Arm.Axe; }
     sealed class Brawl
@@ -375,12 +375,14 @@ public sealed partial class Host
     void Sought(Guest g)
     {
         var b = g.Brawl; if (b.Rooted(_time)) return;
-        foreach (int id in _frames.GuardsWhoKnow(g.Deals.Me, g.At, _part, _now)) if (!Loose(id) && _frames.Where(id, _part, _now) is { } from) { if (b.Chasers.Count == 0) g.Deals.Say("A guard knows you, and is coming."); b.Chasers[id] = new() { At = from.At }; }
+        foreach (int id in _frames.GuardsWhoKnow(g.Deals.Me, g.At, _part, _now)) if (!Loose(id) && _frames.Where(id, _part, _now) is { } from) { if (b.Chasers.Count == 0) g.Deals.Say("A guard knows you, and is coming."); b.Chasers[id] = new() { At = from.At, Knew = true }; }
     }
     void Chase(Guest g, double delta)
     {
         foreach (var (id, c) in g.Brawl.Chasers.ToArray())
         {
+            // They have paid, or it is settled some other way: whoever only came for that goes back to their round.
+            if (c is { Knew: true, Struck: false } && !Realm.LookedFor(g.Deals.Me, Realm.Families[Realm.Souls[id].Family].Place)) { g.Brawl.Chasers.Remove(id); continue; }
             double far = Map.Distance(c.At, g.At); if (far > LosesThem) { g.Brawl.Chasers.Remove(id); if (g.Brawl.Chasers.Count == 0) g.Deals.Say("You have lost them, for now."); continue; }
             if (_time < c.ReelsUntil) { Stays(id, c.At, c.Facing); continue; }
             if (far < Seizes && g.Up < OutOfReach && Between(c.At, g.At)) { Seize(g, id); return; }

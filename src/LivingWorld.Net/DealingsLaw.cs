@@ -7,6 +7,8 @@ sealed partial class Dealings
     /// <summary>The village they could tell: they are in it, by the well or with somebody there to hear them.</summary>
     Settlement? Hears() => _realm.PlaceAt(At) is { } s && (ByWell(Slack) || BySomebody()) ? s : null;
 
+    /// <summary>Whether there is anybody about to speak to: at the well, or close by.</summary>
+    bool Tells => ByWell(Slack) || BySomebody();
     /// <summary>What has been done to them and is neither settled nor forgotten, and whom they can tell.</summary>
     void WrongRows(List<Line> rows)
     {

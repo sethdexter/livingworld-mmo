@@ -23,7 +23,7 @@ sealed partial class Dealings
         else if (here != null)
         {
             var offer = _realm.DoorLockOffer(Me, At); string says = "Your door. It keeps out the weather and the neighbours as a wall does, but anybody else may lift the latch.";
-            rows.Add(offer is { } o ? new($"{says} {_realm.Souls[o.Who].Name} the smith would put a lock on it for {Coin(o.Price)}, out of a tool's worth of iron.{News(here)}", new Knob("doorlock:" + o.Price, "Have it fitted", Me.Coins >= o.Price)) : new($"{says} {Faint("No smith near here has the iron to spare for a lock.")}{News(here)}"));
+            rows.Add(offer is { } o ? new($"{says} {_realm.Souls[o.Who].Name} the smith would put a lock on it for {Coin(o.Price)}, out of a tool's worth of iron.{News(here)}", new Knob("crafts", "Speak to them", true)) : new($"{says} {Faint("No smith near here has the iron to spare for a lock.")}{News(here)}"));
         }
         else if (_realm.DoorAt(At) is { } x)
         {
@@ -38,7 +38,6 @@ sealed partial class Dealings
     /// <summary>What a button for that does. Null if it is none of these.</summary>
     string? DoorDo(string what, Func<int, int> N, Point at) => what switch
     {
-        "doorlock" => _realm.DoorLockOffer(Me, at)?.Price != N(1) ? "The price has changed." : _realm.FitDoorLock(Me, at) ? "The smith fits a lock to your door." : "They cannot do it now.",
         "doormend" => _realm.MendDoor(Me, at) ? "You mend the door. It shuts again." : _realm.WhyNotMend(Me, at) ?? "You are too weak for it.",
         "doorbreak" => _realm.DoorAt(at) is not { } x || x.Keeper == Me ? "That has changed." : _realm.BreakDoor(Me, at) ? $"The door gives. The doorway stands open. {_realm.BrokeIn(Me, at, Saw())?.Say}".TrimEnd() : "You cannot break it in now.",
         _ => null

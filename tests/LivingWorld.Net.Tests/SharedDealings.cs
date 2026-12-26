@@ -66,7 +66,7 @@ public class SharedDealings
         {
             if (t.Call(t.A, f) is not { } a || t.Call(t.B, f) is not { } b) continue;
             // Both put their hand on all there is, and agree one after the other.
-            if (a.Box!.Theirs.FirstOrDefault(g => (long)g.Have * int.Parse(g.Worth.Split(' ')[0]) < 4000 && t.A.Me.RoomFor(g.What) >= g.Have) is not { Have: > 0 } g) continue; int ware = (int)g.What, had = g.Have; foreach (var d in new[] { t.A, t.B }) { t.Do(d, $"lift:{ware}:{had}"); t.Do(d, "even"); Assert.True(d.Write()!.Box!.Can); } string late = $"shake:{t.B.Write()!.Box!.Stamp}";
+            if (a.Box!.Theirs.FirstOrDefault(g => (long)g.Have * int.Parse(g.Worth.Split(' ')[0]) < Math.Min(t.A.Me.Coins, t.B.Me.Coins) && Math.Min(t.A.Me.RoomFor(g.What), t.B.Me.RoomFor(g.What)) >= g.Have) is not { Have: > 0 } g) continue; int ware = (int)g.What, had = g.Have; foreach (var d in new[] { t.A, t.B }) { t.Do(d, $"lift:{ware}:{had}"); t.Do(d, "even"); Assert.True(d.Write()!.Box!.Can, d.Write()!.Box!.Says); } string late = $"shake:{t.B.Write()!.Box!.Stamp}";
             double stock = f.Stock[ware]; int bHad = t.B.Me.Has((Ware)ware), aHad = t.A.Me.Has((Ware)ware); long purse = t.B.Me.Coins; t.Shake(t.A); t.Do(t.B, late);
             Assert.Equal(aHad + had, t.A.Me.Has((Ware)ware)); Assert.Equal(stock - had, f.Stock[ware], 3); Assert.Equal(bHad, t.B.Me.Has((Ware)ware)); Assert.Equal(purse, t.B.Me.Coins); Assert.False(t.B.Write()?.Box?.Can ?? false); Assert.Equal(all, t.Coins); if (++tried == 3) break;
         }
@@ -113,7 +113,7 @@ public class SharedDealings
             var r = new Realm(new RealmOptions { Seed = seed }); for (int d = 0; d < 9 * World.DaysPerYear; d++) r.StepDay();
             foreach (var s in r.Places.Where(p => p.Living))
             {
-                var me = r.Settle(400_000); me.Take(Ware.Plank, Realm.StallPlanks); var at = s.Centre; var stall = r.OpenBooth(me, s.Id); if (stall != null) { r.MoveCoins(stall, 2000); }
+                var me = r.Settle(400_000); me.Take(Ware.Plank, Realm.StallPlanks); me.Take(Ware.Stone, 4); var at = s.Centre; var stall = r.OpenBooth(me, s.Id); if (stall != null) { r.MoveCoins(stall, 2000); }
                 foreach (var x in r.Fields.Where(x => r.PlaceAt(x.At, 1600)?.Id == s.Id).OrderBy(x => x.Free ? 0 : 1).Take(3)) if (r.TakeGround(me, x.At) != null) break;
                 if (seed == 2) typeof(Settler).GetProperty("HasHorse")!.SetValue(me, true);
                 foreach (var about in Enum.GetValues<Talk>().Where(t => t != Talk.All)) for (int round = 0; round < 6; round++) foreach (int f in new[] { -1 }.Concat(round == 0 ? s.Families.ToArray() : Array.Empty<int>()))
@@ -121,7 +121,8 @@ public class SharedDealings
                     if (f >= 0 && about != Talk.Work) continue; var terms = f < 0 ? r.Terms(me, s.Id, about, at) : r.Terms(me, f, at);
                     foreach (var t in terms.Where(t => t.No == null && (round == 0 || t.About != Talk.Work)))
                     {
-                        string kind = (f < 0 ? "village " : "household ") + t.Id.Split('.')[0]; if (done.Contains(kind)) continue; var swap = new Swap(); swap.Terms.Add(t.Id); long all = r.CountCoins(), purse = me.Coins;
+                        string kind = (f < 0 ? "village " : "household ") + t.Id.Split('.')[0]; if (done.Contains(kind)) continue; if (!(f < 0 ? r.Terms(me, s.Id, about, at) : r.Terms(me, f, at)).Exists(x => x.Id == t.Id && x.No == null)) continue;      // what was agreed to a moment ago may have changed it
+                        var swap = new Swap(); swap.Terms.Add(t.Id); long all = r.CountCoins(), purse = me.Coins;
                         if (f >= 0) { var one = r.Weigh(me, f, swap, at); swap.Coins = one.Wanting; if (!r.Weigh(me, f, swap, at).Fair) continue; }
                         string? no = f < 0 ? r.Trade(me, r.Terms(me, s.Id, about, at), swap) : r.Trade(me, f, swap, at); if (no != null) { odd.Add($"{kind}: {no}"); continue; }
                         Assert.True(all == r.CountCoins(), $"{kind}: {r.CountCoins() - all} coins too many"); Assert.True(purse - t.Price == me.Coins, $"{kind}: {purse - me.Coins} paid, not {t.Price}"); done.Add(kind);
@@ -129,7 +130,7 @@ public class SharedDealings
                 }
             }
         }
-        foreach (string kind in new[] { "village job", "household job", "village bed", "village horse", "village sellhorse", "village bench", "village oxen", "household oxen", "village clerk", "village call", "village purse", "village back", "village go", "household horse", "household sellhorse", "household clerk", "household evening", "household arm" }) Assert.True(done.Contains(kind), $"no {kind}. Done: {string.Join(", ", done)}. Not: {string.Join("; ", odd.Distinct())}");
+        foreach (string kind in new[] { "village job", "household job", "village bed", "village horse", "village sellhorse", "village bench", "village oxen", "household oxen", "village clerk", "village call", "village purse", "village back", "village go", "village dress", "village fieldhand", "household horse", "household sellhorse", "household clerk", "household evening", "household arm" }) Assert.True(done.Contains(kind), $"no {kind}. Done: {string.Join(", ", done)}. Not: {string.Join("; ", odd.Distinct())}");
         Assert.Empty(odd);
     }
 
@@ -198,11 +199,13 @@ public class SharedDealings
     {
         var t = new Two(); var spots = t.Realm.Fields.Select(x => x.At).Concat(t.Realm.Places.Where(p => p.Living).SelectMany(p => Enumerable.Range(0, 300).Select(i => new Point(p.Centre.X + (80 + i) * Math.Cos(i * 2.4), p.Centre.Y + (80 + i) * Math.Sin(i * 2.4))))); Knob? take = null; long all = t.Coins;
         // Ground may look free from where they stand and turn out too narrow for a furrow. Then nothing is paid, and they walk on.
-        Knob? Take(Dealings d) { t.Do(d, "close"); return Find(t.Do(d, "land"), k => k.Can && k.Id.StartsWith("ground:")); }
-        foreach (var at in spots) { t.A.At = t.B.At = at; if ((take = Take(t.A)) != null && Find(t.Do(t.B, "land"), k => k.Can && k.Id == take.Value.Id) != null) { t.Do(t.A, take.Value.Id); if (t.Realm.HoldingOf(t.A.Me) != null) break; Assert.Contains("no room", t.A.Word()); Assert.Equal(all, t.Coins); } t.Do(t.B, "close"); take = null; }
-        Assert.NotNull(take); t.Do(t.B, take.Value.Id); var h = t.Realm.HoldingOf(t.A.Me)!; Assert.Single(h.Strips); Assert.DoesNotContain(h.Strips[0], t.Realm.HoldingOf(t.B.Me)?.Strips ?? Array.Empty<Croft>()); Assert.Equal(all, t.Coins);
+        Knob? Take(Dealings d) { t.Do(d, "close"); return Find(t.Do(d, "land"), k => k.Can && (k.Id == "strip" || k.Id.StartsWith("ground:"))); }
+        // What somebody else had an eye on is come to terms about; what nobody wants is simply taken.
+        void Press(Dealings d, Knob k) { t.Do(d, k.Id); if (k.Id == "strip" && d.Write()?.Box is { Pledges: { Length: > 0 } p }) t.Agree(d, p[0].Id); }
+        foreach (var at in spots) { t.A.At = t.B.At = at; if ((take = Take(t.A)) != null && Find(t.Do(t.B, "land"), k => k.Can && k.Id == take.Value.Id) != null) { Press(t.A, take.Value); if (t.Realm.HoldingOf(t.A.Me) != null) break; Assert.NotEqual("", t.A.Word()); Assert.Equal(all, t.Coins); } t.Do(t.B, "close"); take = null; }
+        Assert.NotNull(take); Press(t.B, take.Value); var h = t.Realm.HoldingOf(t.A.Me)!; Assert.Single(h.Strips); Assert.DoesNotContain(h.Strips[0], t.Realm.HoldingOf(t.B.Me)?.Strips ?? Array.Empty<Croft>()); Assert.Equal(all, t.Coins);
         // One more for the first of them, close by, and then both presses on "Let it go" for the same one.
-        for (int i = 0; i < 400 && h.Strips.Count < 2; i++) { t.A.At = new(h.At.X + i * 0.5 * Math.Cos(i * 2.4), h.At.Y + i * 0.5 * Math.Sin(i * 2.4)); if (Take(t.A) is { } more) t.Do(t.A, more.Id); }
+        for (int i = 0; i < 400 && h.Strips.Count < 2; i++) { t.A.At = new(h.At.X + i * 0.5 * Math.Cos(i * 2.4), h.At.Y + i * 0.5 * Math.Sin(i * 2.4)); if (Take(t.A) is { } more) Press(t.A, more); t.Do(t.A, "close"); t.Do(t.A, "land"); }
         Assert.Equal(2, h.Strips.Count); var go = Find(t.A.Write(), k => k.Id.StartsWith("leaveland:"))!.Value; t.Do(t.A, go.Id); t.Do(t.A, go.Id); Assert.Single(h.Strips);
     }
 
@@ -217,7 +220,14 @@ public class SharedDealings
             foreach (var d in new[] { t.A, t.B })
             {
                 if (dice.Next(3) == 0) d.At = spots[dice.Next(spots.Count)]; t.Do(d, new[] { "close", "use", "mine", "land", "shop", "hunt", "gather", "horse" }[dice.Next(8)]); t.Wait(d, 8);
-                for (int i = 0; i < 4 && d.Write() is { } page; i++) { var all2 = page.Lines.SelectMany(l => l.Knobs).Where(k => k.Can).ToList(); if (all2.Count == 0) break; var k = all2[dice.Next(all2.Count)]; pressed.Add(k.Id.Split(':')[0]); t.Do(d, k.Id); t.Wait(d, 8); _ = d.Stands(); d.Word(); }
+                for (int i = 0; i < 6 && d.Write() is { } page; i++)
+                {
+                    if (page.Box is { } box && dice.Next(2) == 0)
+                    {
+                        string say = dice.Next(7) switch { 0 when box.Yours.Length > 0 => $"put:{(int)box.Yours[dice.Next(box.Yours.Length)].What}:{dice.Next(4)}", 1 when box.Theirs.Length > 0 => $"lift:{(int)box.Theirs[dice.Next(box.Theirs.Length)].What}:{dice.Next(4)}", 2 or 3 when box.Pledges.Length > 0 => "want:" + box.Pledges[dice.Next(box.Pledges.Length)].Id, 4 => $"coins:{dice.Next(-20, 60)}", _ => "even" };
+                        t.Do(d, say); pressed.Add(say.StartsWith("want:") ? say.Split('.')[0] : say.Split(':')[0]); if (dice.Next(2) == 0 && d.Write()?.Box is { Can: true }) { t.Shake(d); pressed.Add("shake"); } d.Word(); continue;
+                    }
+                    var all2 = page.Lines.SelectMany(l => l.Knobs).Where(k => k.Can).ToList(); if (all2.Count == 0) break; var k = all2[dice.Next(all2.Count)]; pressed.Add(k.Id.Split(':')[0]); t.Do(d, k.Id); t.Wait(d, 8); _ = d.Stands(); d.Word(); }
             }
             Assert.True(all == Whole(), $"{all - Whole()} coins gone in hour {hour}, after {string.Join(" ", pressed)}"); t.Turn();
         }
@@ -326,8 +336,19 @@ public class SharedDealings
         var t = new Two(); var r = t.Realm; var c = r.Places.OrderByDescending(p => p.People).First().Centre; Point? spot = null; for (int i = 0; i < 600 && spot == null; i++) { var p = new Point(c.X + (9 + i * 0.25) * Math.Cos(i * 2.4), c.Y + (9 + i * 0.25) * Math.Sin(i * 2.4)); if (r.NoShop(t.A.Me, p) == null) spot = p; } t.A.At = spot!.Value;
         t.A.Me.Take(Ware.Plank, 10); t.A.Me.Take(Ware.Tool, 2); t.Do(t.A, "shop"); t.Do(t.A, $"beginshop:{(int)Job.Weaver}"); var x = r.ShopAt(t.A.Me, t.A.At)!; for (int d = 0; d < 20 && !x.Gear.Ready; d++) { while (r.WorkShop(t.A.Me, t.A.At).Done && !x.Gear.Ready) { } for (int h = 0; h < 24; h++) t.Turn(); } Assert.True(x.Gear.Ready);
         t.A.Me.Take(Ware.Wool, 12); long all = r.CountCoins(); if (Find(t.A.Write(), _ => true) == null) t.Do(t.A, "shop"); t.A.Write(); t.Do(t.A, "layby"); t.Do(t.A, "benchtill:1000"); Assert.Equal(1000, x.Till); Assert.True(x.Has(Ware.Wool) >= 12);
-        for (int i = 0; i < 6; i++) if (Find(t.A.Write(), k => k.Id.StartsWith("seekhand:") && !k.Id.EndsWith(":0") && k.Label != "Offer less") is { } more) t.Do(t.A, more.Id); Assert.True(x.Most > 0);
+        for (int i = 0; i < 6; i++) if (Find(t.A.Write(), k => (k.Id == "hands" || k.Id.StartsWith("seekhand:")) && !k.Id.EndsWith(":0") && k.Label != "Offer less") is { } more) { t.Do(t.A, more.Id); if (more.Id != "hands") continue; long till = x.Till; t.Agree(t.A, t.A.Write()!.Box!.Pledges.First(p => p.Id.StartsWith("benchhand.")).Id); Assert.True(x.Most > 0 && x.Till == till + x.Most); t.Do(t.A, "shop"); t.Do(t.A, "benchtillout"); t.Do(t.A, "benchtill:1000"); } Assert.True(x.Most > 0);
         t.Do(t.A, "benchtill:-500"); Assert.Equal(1000, x.Till);       // not a button of the page
         int cloth = x.Has(Ware.Cloth); for (int h = 0; h < 72 && x.HandOn < 0; h++) t.Turn(); Assert.True(x.HandOn >= 0, x.Word); Assert.True(x.Has(Ware.Cloth) > cloth && x.Till < 1000); Assert.Equal(all, r.CountCoins());
+    }
+
+    /// <summary>Whoever is wanted by name pays for it at the well of their own accord, once, with their face bare; those they harmed have their loss back.</summary>
+    [Fact]
+    public void AFineIsPaidOfOnesOwnAccord()
+    {
+        var t = new Two(); var r = t.Realm; var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var well = r.Works.First(w => w.Plan == "well" && r.PlaceAt(w.Place.At) == s).Place.At; foreach (var d in new[] { t.A, t.B }) d.At = new(well.X + 1, well.Y); var (me, harmed) = (t.A.Me, t.B.Me);
+        r.Wronged(CrimeKind.Robbery, me, harmed, t.A.At, 300, new()); var wrong = Assert.Single(r.WrongsDoneTo(harmed)); wrong.Named.Add(s.Id); long fine = r.FineOn(me, s.Id), all = t.Coins, had = harmed.Coins, chest = s.Treasury; Assert.True(fine > 300);
+        t.Do(t.A, "jobs"); t.Do(t.A, "use"); if (t.A.Write() == null) t.Do(t.A, "use"); var page = t.A.Write(); Assert.NotNull(Find(page, k => k.Id == "debts")); page = t.Do(t.A, "debts"); var one = Assert.Single(page!.Box!.Pledges); Assert.Equal($"fine.{fine}", one.Id);
+        me.Take(Ware.Cloth, 1); r.MakeHood(me); r.Hood(me, true); t.Agree(t.A, one.Id); Assert.Equal(5000, me.Coins); r.Hood(me, false); t.Do(t.A, "clear"); t.Agree(t.A, one.Id);
+        Assert.Equal(5000 - fine, me.Coins); Assert.Equal(had + 300, harmed.Coins); Assert.Equal(chest + fine - 300, s.Treasury); Assert.Equal(all, t.Coins); Assert.Equal(0, r.FineOn(me, s.Id)); Assert.False(r.LookedFor(me, s.Id)); Assert.Empty(t.A.Write()!.Box!.Pledges);
     }
 }

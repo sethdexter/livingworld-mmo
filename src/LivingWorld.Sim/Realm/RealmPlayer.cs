@@ -5,6 +5,8 @@ public sealed partial class Settler
     readonly int[] _goods = new int[Callings.Wares];
     int GoodsWeight { get { double sum = 0; for (int w = 0; w < _goods.Length; w++) if (w != (int)Ware.Beast) sum += _goods[w] * Callings.Weighs[w]; return (int)Math.Ceiling(sum); } }
     static Stuff? StuffOf(Ware w) => w switch { Ware.Log => Stuff.Log, Ware.Plank => Stuff.Plank, Ware.Stone => Stuff.Stone, Ware.Ore => Stuff.Ore, Ware.Grain => Stuff.Grain, Ware.Bread => Stuff.Bread, Ware.Tool => Stuff.Tool, Ware.Cloth => Stuff.Cloth, _ => null };
+    /// <summary>What one of a ware weighs on somebody who carries it. What is gathered and built with weighs as in <see cref="Carries"/>, and a beast walks by itself.</summary>
+    internal static double Heft(Ware w) => w == Ware.Beast || Callings.Service(w) ? 0 : StuffOf(w) is { } s ? Labour.Weight[(int)s] : Callings.Weighs[(int)w];
     /// <summary>How many of a ware they carry. What can be gathered or built with is the same thing as in <see cref="Carries"/>.</summary>
     public int Has(Ware w) => StuffOf(w) is { } s ? Has(s) : _goods[(int)w];
     public int RoomFor(Ware w) => Callings.Service(w) ? 0 : w == Ware.Beast ? Math.Max(0, OnTheRope - _goods[(int)w]) : StuffOf(w) is { } s ? RoomFor(s) : Math.Max(0, (int)((Limit - Weight) / Math.Max(0.1, Callings.Weighs[(int)w])));
@@ -340,8 +342,20 @@ public sealed partial class Realm
     (long Paid, int Days) Arrest(Settler who, int place, Settler? broughtBy)
     {
         var mine = _wrongs.Where(c => c.By == who && !c.Settled && (c.Named.Contains(place) || c.Told.Contains(place) && c.Look == who.Look)).ToList(); long owed = mine.Sum(c => c.Fine), paid = Math.Min(owed, who.Coins), left = paid; if (owed == 0) return (0, 0); who.Pay(-paid);
-        foreach (var c in mine) { c.Settled = true; if (c.Harmed == null && Families[c.Family].Gone) continue; long back = c.Forgiven ? 0 : Math.Min(left, c.Value); if (c.Harmed is { } h) h.Pay(back); else Families[c.Family].Coins += back; left -= back; }
+        left = Settle(mine, left);
         if (broughtBy != null) broughtBy.Pay(left); else Places[place].Treasury += left; _wrongs.RemoveAll(c => c.Settled); who.Touch(); return (paid, (int)Math.Min(Justice.MostDays, (owed - paid + Justice.DayWorksOff - 1) / Justice.DayWorksOff));
+    }
+    /// <summary>Those who were harmed have back what they lost, as far as the coins go. Returns what is left of them.</summary>
+    long Settle(List<Wrong> all, long left)
+    {
+        foreach (var c in all) { c.Settled = true; if (c.Harmed == null && Families[c.Family].Gone) continue; long back = c.Forgiven ? 0 : Math.Min(left, c.Value); if (c.Harmed is { } h) h.Pay(back); else Families[c.Family].Coins += back; left -= back; }
+        return left;
+    }
+    /// <summary>They come of their own accord and pay all that a place holds against them by name, before a guard has them. It is settled everywhere then. False if there is nothing, or not coins enough.</summary>
+    public bool PayFine(Settler who, int place)
+    {
+        var mine = _wrongs.Where(c => c.By == who && !c.Settled && c.Named.Contains(place)).ToList(); long owed = mine.Sum(c => c.Fine); if (owed <= 0 || who.Coins < owed) return false;
+        who.Pay(-owed); Places[place].Treasury += Settle(mine, owed); _wrongs.RemoveAll(c => c.Settled); who.Touch(); return true;
     }
     /// <summary>Whether a family will have nothing to do with a settler.</summary>
     public bool Shuns(Family f, Settler who)

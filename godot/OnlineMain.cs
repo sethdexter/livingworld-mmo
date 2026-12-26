@@ -201,6 +201,7 @@ public partial class OnlineMain : Node3D
         if (OS.GetCmdlineUserArgs().Contains("--assault")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Assault(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--chest")) { while (!_begun && _visit.Gone == null) await Wait(0.5); if (OS.GetCmdlineUserArgs().Contains("--tell")) await Telling(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--bounty")) await Bounty(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--peace")) await Peace(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--evening")) await Evening(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--door")) await Doorstep(Wait, Snap); else await Coffer(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--wayward")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wayward(Wait, Snap); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--hired")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(8); await Hired(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--gift")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Gift(Wait, Snap); GetTree().Quit(0); return; }
         for (int i = 0; i < 240 && (!_begun || Friend == null && !OS.GetCmdlineUserArgs().Contains("--trolls")) && _visit.Gone == null; i++) { if (_begun) { _visit.Say("Is anybody there?"); if (i % 8 == 7) _me.Goal = Main.V(_frame!.Places.OrderByDescending(p => p.People).First().Centre); } await Wait(0.6); } _me.Goal = null; _visit.Say("Here."); await Wait(0.6);
         if (!_begun) { GD.PrintErr("online: never got in: " + _visit.Gone); GetTree().Quit(1); return; }
@@ -292,6 +293,18 @@ var to = _visit.About.Values.Where(q => q.Does is not (Does.Walk or Does.Run) &&
         bool Offered(string start, out string id) { id = _visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Can && k.Id.StartsWith(start)).Id ?? ""; return id != ""; }
         _visit.Do("close"); await wait(0.3); _visit.Do("use"); await wait(0.7); if (!Offered("muster", out var trolls)) return; _visit.Do(trolls); await wait(0.7);
         await Agree(wait, "call."); await Agree(wait, "go."); await wait(5); await snap("5b-trolls");
+    }
+
+    /// <summary>For trying it without hands: put down by a well with rough stone, land and a fine to pay, has the stone dressed, pays, and asks for somebody to work the land.</summary>
+    async Task Hired(Func<double, Task> wait, Func<string, Task> snap)
+    {
+        async Task Speaks(string open, string page, string kind, string name)
+        {
+            _visit.Do("close"); await wait(0.3); _visit.Do(open); await wait(0.8); if (_visit.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == page && k.Can)) != true) { GD.PrintErr($"hired: no {page} on {_visit.Page?.Title}: {string.Join(" | ", _visit.Page?.Lines.Select(l => l.Text) ?? Array.Empty<string>())}"); return; }
+            _visit.Do(page); await wait(0.8); if (_visit.Page?.Box?.Pledges.FirstOrDefault(p => p.Id.StartsWith(kind)).Id is { } id) _visit.Do("want:" + id); await wait(0.8); await snap(name);
+            if (_visit.Page?.Box is { Can: true } box) _visit.Do($"shake:{box.Stamp}"); await wait(1); GD.PrintErr($"hired: {name}, told '{_told.LastOrDefault()}', {_visit.Stands.Purse}");
+        }
+        await Speaks("use", "debts", "fine.", "1-fine"); await Speaks("mine", "crafts", "dress.", "2-stone"); await Speaks("land", "hands", "fieldhand.", "3-hands");
     }
 
     /// <summary>Goes to the nearest well, asks for work there, and takes the best paid job on the page. Two who do it at once are after the same one.</summary>

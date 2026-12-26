@@ -89,7 +89,7 @@ sealed partial class Dealings
         if (Topic(_page) is not Talk.All and var about)
         {
             if (!what.StartsWith("shake:")) { Box.Lay(what, box, _swap); return true; } if (!box.Can) return true; if (what != $"shake:{box.Stamp}") { _word = "That has changed. Look at it once more."; return true; }
-            var all = _realm.Terms(Me, _realm.PlaceAt(At)!.Id, about, At); var picked = all.Where(t => _swap.Terms.Contains(t.Id)).ToList(); _word = _realm.Trade(Me, all, _swap) ?? Agreed(picked); _swap.Clear(); return true;
+            var all = _realm.Terms(Me, Here()!.Id, about, At); var picked = all.Where(t => _swap.Terms.Contains(t.Id)).ToList(); _word = _realm.Trade(Me, all, _swap) ?? Agreed(picked); _swap.Clear(); return true;
         }
         var parts = _page.Split(':'); int id = int.Parse(parts[1]); var them = With; var stall = parts[0] == "booth" ? _realm.Booths[id] : null; int family = parts[0] == "person" ? _realm.Souls[id].Family : id;
         if (what.StartsWith("shake:"))
@@ -120,11 +120,13 @@ sealed partial class Dealings
         return string.Join("\n", terms.Select(t => t.Said).Distinct());
     }
     /// <summary>The matter a page is about, if it is one the whole village is spoken to on.</summary>
-    static Talk Topic(string page) => page switch { "jobs" => Talk.Work, "beds" => Talk.Beds, "horses" => Talk.Horses, "oxen" => Talk.Oxen, "benches" => Talk.Benches, "hands" => Talk.Hands, "guild" => Talk.Guilds, "muster" => Talk.March, _ => Talk.All };
+    static Talk Topic(string page) => page switch { "jobs" => Talk.Work, "beds" => Talk.Beds, "horses" => Talk.Horses, "oxen" => Talk.Oxen, "benches" => Talk.Benches, "hands" => Talk.Hands, "guild" => Talk.Guilds, "muster" => Talk.March, "crafts" => Talk.Crafts, "strip" => Talk.Land, "debts" => Talk.Debts, "lodge" => Talk.Lodging, "evening" => Talk.Cheer, _ => Talk.All };
+    /// <summary>The village they are in, or the one by which they stand: whoever fits a lock or ploughs beside somebody comes out that far.</summary>
+    Settlement? Here() => _realm.PlaceAt(At) ?? _realm.PlaceAt(At, 400);
     /// <summary>What the village around them has to say on a matter. Null if there is none.</summary>
-    Box? Village(Talk about) => _realm.PlaceAt(At) is { } s ? Box.With(_realm, Me, _realm.Terms(Me, s.Id, about, At), _swap) : null;
+    Box? Village(Talk about) => Here() is { } s ? Box.With(_realm, Me, _realm.Terms(Me, s.Id, about, At), _swap) : null;
     /// <summary>A page that is nothing but that.</summary>
-    Sheet? Asked(Talk about, string title, string note) => _realm.PlaceAt(At) is { } s ? new(title + s.Name, note, Array.Empty<Line>(), Village(about)) : null;
+    Sheet? Asked(Talk about, string title, string note) => Here() is { } s ? new(title + s.Name, note, Array.Empty<Line>(), Village(about)) : null;
     static string Told(string gave, string got) => gave == "" ? $"You are given {got}." : got == "" ? $"You hand over {gave}." : $"You give {gave} for {got}.";
     static string List(int[] goods, long coins)
     {

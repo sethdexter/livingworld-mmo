@@ -10,9 +10,9 @@ sealed partial class Dealings
     BedToHave? ToLet() => _realm.LetBedAt(Me, At) is { } o && !Yards.Between(At, o.Bed.At, 0, true) ? o : null;
     Sheet? LodgePage() => ToLet() is not { } o ? null : new("A bed to let", $"{Me.Coins:N0} coins on you.", new Line[]
     {
-        new($"A night here, at {_realm.Places[o.Hostel.Place].Name}, is {Coin(o.Price)} coins, paid now and for tonight only.{(o.Why is { Length: > 0 } why ? "\n" + Faint(why) : "")}", new Knob("guestbed:" + o.Price, "Take it for tonight", o.Free)),
+        new($"A night here, at {_realm.Places[o.Hostel.Place].Name}, is {Coin(o.Price)} coins, paid now and for tonight only."),
         new(Faint($"It mends you like any bed, if night finds you within {Realm.HomeWithin:0} m of it or you have left the game."))
-    });
+    }, Village(Talk.Lodging));
     /// <summary>The bed a friend lends them that they stand at, with no wall in between.</summary>
     Berth? Lent() => _realm.LentBedAt(Me, At) is { } b && LetIn(b.Keeper) && !Yards.Between(At, b.At, 0, true) ? b : null;
     Sheet? BunkPage()
@@ -58,11 +58,9 @@ sealed partial class Dealings
         string roof = leaks <= 0 ? "The roof is sound." : leaks < 0.3 ? "The roof lets in a little of the weather." : leaks < 0.7 ? "[color=#d08770]The roof lets the weather in, and a winter night there takes more logs.[/color]" : "[color=#d08770]There is little roof left to speak of.[/color]";
         double years = (_realm.DaysToFallIn(Me) ?? 0) / World.DaysPerYear; string falls = wants < 1 ? "" : years < 1 ? " [color=#d08770]Left as it is, it falls in within the year.[/color]" : $" Left as it is, it falls in in about {years:0} {(years < 1.5 ? "year" : "years")}.";
         rows.Add(new($"There are {st.Timber} planks in what you have built, and weather spoils about one in twenty-five a year. {(wants < 1 ? "None wants replacing yet." : wants == 1 ? "One wants replacing." : $"{wants} want replacing.")} {roof}{falls}{(wants >= 1 && why != null ? "\n" + Faint(why) : "")}", wants < 1 ? Array.Empty<Knob>() : new[] { new Knob("patch", "Set new planks", why == null) }));
-        if (_realm.PatchOffer(Me, At) is { } o) rows.Add(new($"{_realm.Souls[o.Who].Name} would leave their own work today and set {(o.Planks == 1 ? "one" : o.Planks)} of your planks for {Coin(o.Price)}.", new Knob($"patchhire:{o.Planks}:{o.Price}", "Have it done", Me.Coins >= o.Price)));
+        if (_realm.PatchOffer(Me, At) is { } o) rows.Add(new($"{_realm.Souls[o.Who].Name} would leave their own work today and set {(o.Planks == 1 ? "one" : o.Planks)} of your planks for {Coin(o.Price)}.", new Knob("crafts", "Speak to them", true)));
         else if (wants >= 1 && there && _realm.PlanksBy(Me, At) < 1) rows.Add(new(Faint("With planks on you, or in a chest of yours a few steps off, somebody of the village might do it for pay.")));
     }
-    /// <summary>Has a villager do it, for no more and no less than the page said.</summary>
-    string PatchFor(Point at, int planks, int price) => _realm.PatchOffer(Me, at) is not { } o || o.Planks != planks || o.Price != price ? "That has changed." : _realm.HavePatched(Me, at) is > 0 and var n ? $"{_realm.Souls[o.Who].Name} comes over with their tools and sets {(n == 1 ? "one plank" : $"{n} planks")}." : "They cannot do it now.";
     string Patch(Point at) { string? why = _realm.WhyNotPatch(Me, at); int n = _realm.PatchUp(Me, at); return n > 0 ? $"You take out what is rotten and set {(n == 1 ? "a new plank" : $"{n} new planks")}." : why ?? "You have not the strength for it."; }
 
     /// <summary>Letting the bed they stand at to travellers: its price, who opens the door, the box.</summary>
@@ -93,8 +91,7 @@ sealed partial class Dealings
         "bedlet" => N(1) > 0 ? _realm.LetBed(Me, at, true) ? "It is let. Travellers who ask in the village will hear of it." : _realm.WhyNotLet(Me, at) ?? "It cannot be let." : _realm.LetBed(Me, at, false) ? "You keep it for yourself again." : _realm.BedOf(Me, at) != null ? Owing : "It is gone.",
         "bedshare" => !_realm.Lend(Me, at, N(1) > 0) ? "It is gone." : N(1) > 0 ? "Those you let build with you may sleep in it now." : "You lend it no more.",
         "bunk" => Lent() == null ? "It is gone." : _realm.TakeLentBed(Me, at) ? "It is yours for tonight. Be near it when night comes." : _realm.WhyNotLent(Me, Lent()!) ?? "That has changed.",
-        "patch" => Patch(at), "patchhire" => PatchFor(at, N(1), N(2)),
-        "guestbed" => ToLet() is not { } o ? "It is gone." : _realm.TakeLetBed(Me, at, N(1)) ? "It is yours for tonight. Be near it when night comes." : o.Why is { Length: > 0 } why ? why : "The price has changed.",
+        "patch" => Patch(at),
         "bedprice" => _realm.HostelAt(Me, at) is { } h ? $"A night is {_realm.SetBedPrice(Me, at, h.Asks + N(1) * Math.Max(1, h.Asks / 10))} now." : "It is gone.",
         "bedbox" => _realm.HostelAt(Me, at) is not { } h ? "It is gone." : _realm.MoveTakings(Me, at, N(1) > 0 ? 100 : -h.Till) switch { > 0 and var n => $"{n:N0} coins into the box.", < 0 and var n => $"{-n:N0} coins out of the box.", _ => "There is nothing to move." },
         "bedhost" => _realm.SendHostHome(Me, at) ? "You send them home." : "They have gone already.",
