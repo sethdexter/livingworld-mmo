@@ -40,6 +40,8 @@ public sealed class Visit : IDisposable
 
     /// <summary>Something has happened to our own body.</summary>
     public event Action<Blow>? Felt;
+    /// <summary>How our own body is, as last told.</summary>
+    public Body Body { get; private set; } = new(1, 1, 0, 0, 1); public event Action? BodyTold;
 
     /// <summary>Everything built by hand near us: whose yard it is in, and whether we may build on it. The number goes up when it changes. A lot is a new one each time it has changed.</summary>
     public IReadOnlyDictionary<(int Yard, int X, int Z), (bool May, Lot Lot)> Built => _built; public int BuiltVersion { get; private set; } readonly Dictionary<(int Yard, int X, int Z), (bool May, Lot Lot)> _built = new();
@@ -132,6 +134,8 @@ public sealed class Visit : IDisposable
 
     /// <summary>Strikes with what is in hand, toward an angle on the map. Whether it meets anything is for the server to say.</summary>
     public void Strike(float toward) { var w = new NetDataWriter(); w.Put((byte)Asks.Strike); w.Put(toward); Send(w, DeliveryMethod.ReliableOrdered); }
+    /// <summary>Springs out of the way, toward an angle on the map.</summary>
+    public void Spring(float toward) { var w = new NetDataWriter(); w.Put((byte)Asks.Spring); w.Put(toward); Send(w, DeliveryMethod.ReliableOrdered); }
     /// <summary>Raises a shield, or lets it down.</summary>
     public void Guard(bool up) { var w = new NetDataWriter(); w.Put((byte)Asks.Guard); w.Put(up); Send(w, DeliveryMethod.ReliableOrdered); }
 
@@ -165,6 +169,7 @@ public sealed class Visit : IDisposable
             case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat(), (Arm)from.GetByte(), from.GetBool(), from.GetInt(), from.GetInt(), from.GetBool()); return;
             case Tells.Things: var things = new Thing[from.GetByte()]; for (int i = 0; i < things.Length; i++) things[i] = new((Job)from.GetShort(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetInt(), from.GetInt(), (Own)from.GetByte()); Things = things; return;
             case Tells.Page: Page = Protocol.UnpackPage(from.GetRemainingBytesMemory()); Paged?.Invoke(Page); return;
+            case Tells.Body: Body = new(from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetFloat()); BodyTold?.Invoke(); return;
             case Tells.Blow: Felt?.Invoke((Blow)from.GetByte()); return;
             case Tells.Built:
                 using (var lots = new BinaryReader(Protocol.Open(from.GetRemainingBytesMemory()))) for (int i = lots.ReadInt32(); i > 0; i--) { var (yard, may, lot, doors) = Yards.Read(lots); if (_built.TryGetValue((yard, lot.X, lot.Z), out var was)) foreach (var k in _doors.Keys.Where(k => k.Lot == was.Lot).ToList()) _doors.Remove(k); foreach (var d in doors) _doors[(lot, d.Piece)] = d.Is; if (lot.Pieces.Count == 0) _built.Remove((yard, lot.X, lot.Z)); else _built[(yard, lot.X, lot.Z)] = (may, lot); }

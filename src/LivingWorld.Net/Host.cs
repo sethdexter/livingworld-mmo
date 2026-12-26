@@ -49,7 +49,7 @@ public sealed partial class Host : IDisposable
         public long Face; public readonly Dictionary<long, Beheld> Sees = new(); public readonly HashSet<ushort> Taken = new(); public readonly List<(ushort Id, int At)> Lost = new();
         /// <summary>Who they are in the land, and the secret by which they are known again.</summary>
         public required string Secret; public required Dealings Deals;
-        public Standing? Stood; public string? Shown; public Thing[] Laid = Array.Empty<Thing>(); public required Brawl Brawl; public float? Blow;
+        public Standing? Stood; public string? Shown; public Thing[] Laid = Array.Empty<Thing>(); public required Brawl Brawl; public float? Blow; public double BlowAt;
         public double PagedAt, Asks = 10; public readonly Queue<string> Wants = new();
         /// <summary>Which of the land's settlers they are, what they have asked of the builder's hand, what they have put up on this visit, and what they have been told stands.</summary>
         public required int Who; public double Hands = 12; public readonly Queue<Wish> Wishes = new(); public readonly List<(Yard Yard, Lot Lot, Laid Piece)> Built = new(); public readonly Dictionary<Lot, (int Keeper, int Version, bool May, int Doors)> Shows = new();
@@ -256,6 +256,7 @@ public sealed partial class Host : IDisposable
                 string what = from.GetString(Protocol.DoAtMost); if (what.Length == 0 || g.Asks < 1 || g.Wants.Count >= 8) return; g.Asks--; g.Wants.Enqueue(what); return;
             case Asks.Note: NoteDown(g, from.GetString(Protocol.NoteAtMost * 2)); return;
             case Asks.Strike: Strike(g, from.GetFloat()); return;
+            case Asks.Spring: Spring(g, from.GetFloat()); return;
             case Asks.Hand: HearHand(g, from); return;
             case Asks.Guard: g.Brawl.Guards = from.GetBool(); return;
             default: throw new InvalidDataException("nothing we know");

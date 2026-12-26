@@ -13,7 +13,7 @@ public partial class OnlineMain
 
     static Tool ToolOf(Arm arm) => arm switch { Arm.Spear => Tool.Spear, Arm.SwordAndShield => Tool.Sword, Arm.Maul => Tool.Maul, Arm.Axe => Tool.Axe, Arm.Pick => Tool.Pick, Arm.Hammer => Tool.Hammer, _ => Tool.None };
     static (Clip Clip, float Share) SwingOf(Arm arm) => arm switch { Arm.Spear => (Clip.Thrust, 1), Arm.SwordAndShield => (Clip.Attack, 1), Arm.Pick => (Clip.Mine, 1), Arm.Hammer => (Clip.Hammer, 0.5f), _ => (Clip.Chop, 1) };
-    bool Swinging => _time < _swungAt + Combat.Of(_swung).Seconds;
+    bool Swinging => _time < _swungAt + _visit.Body.Seconds;
     /// <summary>True while they cannot walk: a blow is on its way, they are down, or in the stocks.</summary>
     bool Rooted => Swinging || _downAt >= 0 || _held;
 
@@ -24,11 +24,15 @@ public partial class OnlineMain
     }
     void Strike(double toward)
     {
-        var arm = _visit.Stands.Arm; if (arm == Arm.None || Rooted || _speak.Visible) return;
+        var arm = _visit.Stands.Arm; if (arm == Arm.None || _downAt >= 0 || _held || _speak.Visible) return;
+        // One asked for a moment too soon follows as soon as it can, and without the breath for it there is none.
+        if (Swinging || Springing || _breath < _visit.Body.Costs * 0.5f) { if (_heldAt < 0 || _time - _heldAt > 0.35) _heldAt = _time; _heldTo = toward; if (!Swinging && !Springing) OutOfBreath(); return; }
+        _heldAt = -9; _breath = Mathf.Max(0, _breath - _visit.Body.Costs); _sounds.Play(Noise.Swish, 0.7f, pitch: arm == Arm.Maul ? 0.7f : arm is Arm.Axe or Arm.Pick ? 0.85f : 1.1f);
         _swung = arm; _swungAt = _time; _me.Goal = null; _me.Face(_me.Feet + new Vector3((float)Math.Cos(toward), 0, (float)-Math.Sin(toward))); _visit.Strike((float)toward);
     }
     void Feel(Blow what)
     {
+        if (_begun) Sounded(what);
         switch (what)
         {
             case Blow.Struck: _hud.Wince(0.6f); if (!Swinging) _reelAt = _time; break;
@@ -46,7 +50,7 @@ public partial class OnlineMain
         bool up = arm == Arm.SwordAndShield && _downAt < 0 && !_speak.Visible && !_building && (_shield || _shots == null && (Input.IsMouseButtonPressed(MouseButton.Right) || Input.IsKeyPressed(Key.Ctrl))); if (up != _guarding) { _guarding = up; _visit.Guard(up); } _me.Slow = up;
         bool posed = true;
         if (_downAt >= 0) { double gone = _time - _downAt; _me.Work(Clip.Fall, Mathf.Min(1, (float)(gone / _folk.Length(Clip.Fall)))); _hud.Wince(Mathf.Clamp((float)(gone - 0.6) / 1.4f, 0, 1)); }
-        else if (Swinging) { var (clip, share) = SwingOf(_swung); _me.Work(clip, (float)((_time - _swungAt) / Combat.Of(_swung).Seconds) * share); }
+        else if (Swinging) { var (clip, share) = SwingOf(_swung); _me.Work(clip, (float)((_time - _swungAt) / _visit.Body.Seconds) * share); }
         else if (_time < _reelAt + _folk.Length(Clip.Hit)) _me.Work(Clip.Hit, (float)((_time - _reelAt) / _folk.Length(Clip.Hit)));
         else if (up) _me.Work(Clip.Guard, (float)(_time / _folk.Length(Clip.Guard) % 1));
         else { posed = false; if (_posed) _me.Rest(); }

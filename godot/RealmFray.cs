@@ -68,15 +68,22 @@ public partial class RealmMain
     void StandInTheWay()
     {
         var me = MyPoint; if (_solidFor == _frame && Map.Distance(me, _solidAt) < 120) return; _solidFor = _frame; _solidAt = me;
-        _solid?.QueueFree(); AddChild(_solid = new StaticBody3D { CollisionLayer = Kit.WallLayer, CollisionMask = 0 });
+        _solid?.QueueFree(); AddChild(_solid = InTheWay(_frame, me));
+    }
+
+    /// <summary>The stalls and wells about somebody, as something to run into. Online play uses it too.</summary>
+    internal static StaticBody3D InTheWay(Frame frame, Point me)
+    {
+        var solid = new StaticBody3D { CollisionLayer = Kit.WallLayer, CollisionMask = 0 };
         void Put(Point at, double facing, Vector3 size)
         {
             // Not on top of the player: if one goes up round them they can step out of it.
             if (Map.Distance(at, me) is < 1.9 or > 300) return;
-            _solid!.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = size }, Transform = new Transform3D(new Basis(Vector3.Up, (float)facing + Mathf.Pi / 2), Main.V(at, size.Y / 2)) });
+            solid.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = size }, Transform = new Transform3D(new Basis(Vector3.Up, (float)facing + Mathf.Pi / 2), Main.V(at, size.Y / 2)) });
         }
-        foreach (var c in _frame.Counters) Put(c.At, c.Facing, new Vector3(2.3f, 2.2f, 1.6f));
-        foreach (var w in _frame.Works) if (w.Plan == "well" && w.Standing > 0) Put(w.Place.At, w.Place.Facing, new Vector3(1.7f, 2, 1.7f));
+        foreach (var c in frame.Counters) Put(c.At, c.Facing, new Vector3(2.3f, 2.2f, 1.6f));
+        foreach (var w in frame.Works) if (w.Plan == "well" && w.Standing > 0) Put(w.Place.At, w.Place.Facing, new Vector3(1.7f, 2, 1.7f));
+        return solid;
     }
 
     void Lay(int id, Point at, double facing) { _downed.Add(id); _shownFoe.Remove(id); _lying.Add((id, Main.V(at, 0.02f), (float)facing, _time, _frame.Day * 24 + _frame.Hour + LieHours)); }

@@ -280,8 +280,18 @@ public sealed class Fray
         if (!Winds || _spring >= 0 || _winded > 0 || _who.Health <= 0 || _who.Limps && Breath < 0.6 || Breath < Combat.SpringBreath || _swing >= 0 && _landed && SwingPart < 0.8) return false;
         _swing = -1; _spring = 0; _springs = toward; Breath -= Combat.SpringBreath; _restIn = Combat.BreathAfter; return true;
     }
+    /// <summary>
+    /// A blow that this fight knows nothing of, another player's or a villager's, comes down where they stood. True if they have just sprung from
+    /// there: it does nothing, and there is an opening.
+    /// </summary>
+    public bool Slips()
+    {
+        if (!Winds || _spring < 0 || _spring >= Combat.SpringClear) return false; _opening = Combat.OpeningSeconds; _who.Practise(_arm, Mastery.PerSlip); return true;
+    }
+    /// <summary>How much harder than usual a blow lands that this fight did not see land, because of an opening. The opening is used up by it.</summary>
+    public double Opened() { double by = _opening > 0 ? Combat.OpeningHarm : 1; _opening = 0; return by; }
     /// <summary>What a blow with this takes out of them.</summary>
-    double Costs(Arm arm) => Combat.BlowBreath * Combat.Of(arm).Seconds * Mastery.Breath(_who.ArmSkill(arm));
+    public double Costs(Arm arm) => Combat.BlowBreath * Combat.Of(arm).Seconds * Mastery.Breath(_who.ArmSkill(arm));
     void Breathe(double seconds)
     {
         _opening = Math.Max(0, _opening - seconds); if (_spring >= 0 && (_spring += seconds) >= Combat.SpringSeconds) _spring = -1;

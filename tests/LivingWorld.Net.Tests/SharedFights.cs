@@ -25,13 +25,35 @@ public class SharedFights
     internal static object Guest(Host host, Visit v) { foreach (var g in (System.Collections.IEnumerable)Of<object>(host, "_guests").GetType().GetProperty("Values")!.GetValue(Of<object>(host, "_guests"))!) if ((int)g.GetType().GetField("Id")!.GetValue(g)! == v.Me) return g; throw new Exception("not here"); }
     internal static void Place(Host host, Visit v, Point at) => typeof(Host).GetMethod("Move", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(host, new[] { Guest(host, v), at });
 
+    static Fray FrayOf(Host host, Visit v) { var g = Guest(host, v); var brawl = g.GetType().GetProperty("Brawl")?.GetValue(g) ?? g.GetType().GetField("Brawl")!.GetValue(g)!; return (Fray)(brawl.GetType().GetProperty("Fray")?.GetValue(brawl) ?? brawl.GetType().GetField("Fray")!.GetValue(brawl)!); }
+    /// <summary>What somebody who has never fought does to another player with the axe.</summary>
+    static readonly int Unskilled = (int)Math.Round((int)Math.Round(27 * Mastery.Harm(Mastery.Least)) * Duel.PersonTakes);
+
+    /// <summary>Whoever springs from under a blow is not touched by it, and their own next blow is a heavy one. Nobody springs or strikes without breath.</summary>
+    [Fact]
+    public void ABlowCanBeSprungFromAndLeavesAnOpening()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var felt = new List<Blow>(); b.Felt += felt.Add; b.Do("arm"); Assert.True(Until(host, both, () => b.Stands.Arm == Arm.Axe));
+        var spot = b.At; bool slipped = false;
+        for (int i = 0; i < 12 && !slipped; i++)
+        {
+            // The server sees the spring a moment before the axe comes down.
+            Place(host, b, new(a.At.X + 1.3, a.At.Y)); Until(host, both, () => b.Body.Breath > 0.95 && a.Body.Breath > 0.95, 4); var fray = FrayOf(host, a); int had = bob.Health;
+            a.Strike(0); Assert.True(Until(host, both, () => fray.Swinging && fray.SwingPart > Combat.Of(Arm.Axe).LandsAt - 0.15, 3)); b.Spring(0); Until(host, both, () => !fray.Swinging, 2); slipped = felt.Contains(Blow.Slipped); if (slipped) Assert.Equal(had, bob.Health);
+        }
+        Assert.True(slipped); int was = ann.Health; b.Strike((float)Math.PI); Assert.True(Until(host, both, () => ann.Health < was, 3)); Assert.InRange(was - ann.Health, (int)(Unskilled * Combat.OpeningHarm) - 1, (int)(Unskilled * Combat.OpeningHarm) + 2);
+        // One after another they are out of breath, and it comes back.
+        for (int i = 0; i < 8; i++) { a.Spring((float)(i % 2 * Math.PI)); Until(host, both, () => false, 0.4); } Assert.True(a.Body.Breath < 0.6, $"{a.Body.Breath}"); Assert.True(Until(host, both, () => a.Body.Breath == 1, 6));
+        Assert.True(bob.ArmSkill(Arm.Axe) > Mastery.Least);
+    }
+
     [Fact]
     public void ABlowLandsWithinReachAndNowhereElse()
     {
         var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var felt = new List<Blow>(); b.Felt += felt.Add;
         a.Strike((float)Math.PI); Until(host, both, () => false, 1.2); Assert.Equal(100, bob.Health);       // the other way
-        a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3)); Assert.Equal(100 - (int)Math.Round(27 * Duel.PersonTakes), bob.Health); Assert.True(Until(host, both, () => felt.Contains(Blow.Struck), 2));
-        Until(host, both, () => false, 1); int had = bob.Health; for (int i = 0; i < 20; i++) a.Strike(0); Until(host, both, () => false, 0.8); Assert.Equal(had - (int)Math.Round(27 * Duel.PersonTakes), bob.Health);       // twenty clicks are one blow
+        a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3)); Assert.Equal(100 - Unskilled, bob.Health); Assert.True(Until(host, both, () => felt.Contains(Blow.Struck), 2));
+        Until(host, both, () => false, 1); int had = bob.Health; for (int i = 0; i < 20; i++) a.Strike(0); Until(host, both, () => false, 0.8); Assert.Equal(had - Unskilled, bob.Health);       // twenty clicks are one blow
         Place(host, b, new(b.At.X + 4, b.At.Y)); Until(host, both, () => false, 0.5); had = bob.Health; a.Strike(0); Until(host, both, () => false, 1.2); Assert.Equal(had, bob.Health); Assert.Equal(100, ann.Health);
     }
 
@@ -55,7 +77,7 @@ public class SharedFights
         var (host, a, b, both, ann, _) = Pair(); using var _1 = host; using var x = a; using var y = b; var r = host.Realm; var now = Of<Frame>(host, "_now"); var told = new List<string>(); a.Told += told.Add; long all = r.CountCoins();
         var field = a.At; Place(host, b, new(field.X + 40, field.Y)); int Of1(Func<Soul, bool> so) => Enumerable.Range(0, now.Count).First(i => now.Walkers[i].Look is Look.Commoner or Look.Child && r.Souls[now.Walkers[i].Id] is { Alive: true, Clan: < 0, Family: >= 0 } p && so(p));
         void Stands(int i, Point at) => now.Walkers[i] = new Walker { Id = now.Walkers[i].Id, Look = now.Walkers[i].Look, Job = now.Walkers[i].Job, From = at, To = at, FallsAt = 2 };
-        int c = Of1(p => p.Years(r.Day) is > 5 and < 10); var child = r.Souls[now.Walkers[c].Id]; double well = child.Health; Stands(c, new(field.X + 1.2, field.Y)); a.Strike(0); Until(host, both, () => false, 1.5); Assert.Equal(well, child.Health); Assert.Empty(r.Wrongs); Stands(c, new(field.X + 90, field.Y));
+        int c = Of1(p => p.Years(r.Day) is > 5 and < 10); var child = r.Souls[now.Walkers[c].Id]; double well = child.Health; Stands(c, new(field.X + 1.2, field.Y)); Of<Dictionary<Arm, double>>(ann, "Arms")[Arm.Axe] = 0.8; a.Strike(0); Until(host, both, () => false, 1.5); Assert.Equal(well, child.Health); Assert.Empty(r.Wrongs); Stands(c, new(field.X + 90, field.Y));
         // Not one of those who turn and fight: that is another test.
         int i = Of1(p => p.Years(r.Day) is > 20 and < 50 && p.Calling != Job.Guard && r.AnswerTo(ann, p.Id, 0, Arm.Axe, 0, field) != Answer.Fights && Map.Distance(r.HomeOf(r.Families[p.Family]), field) is > 40 and < 400); var one = r.Souls[now.Walkers[i].Id]; typeof(Soul).GetProperty("Health")?.SetValue(one, 1.0); typeof(Soul).GetField("Health")?.SetValue(one, 1.0); Stands(i, new(field.X + 1.2, field.Y));
         a.Do("use"); Assert.True(Until(host, both, () => a.Page != null, 5)); Assert.DoesNotContain(a.Page!.Lines, l => l.Knobs.Any(k => k.Id.StartsWith("kill"))); a.Do("close"); a.Strike(0); Assert.True(Until(host, both, () => one.Health < 1, 3)); Assert.Equal(1 - Math.Round(27 * Duel.PersonTakes) / 100, one.Health, 6);
