@@ -35,7 +35,7 @@ public class Cheer
         Assert.Contains("already", r.WhyNoBar(who, at)); Assert.False(r.ServeCheer(who, at, true)); Assert.Empty(r.Hostels); Assert.Equal(bar.Done, 3 - r.WorkOnBar(who, at), 6);      // no more of today to give
         for (int d = 0; d < 6 && !bar.Ready; d++) { Days(r, who, at, 1); r.WorkOnBar(who, at); } Assert.True(bar.Ready); Assert.Equal(0, r.WorkOnBar(who, at));
         // Served: it asks what an evening's cheer goes for there. With no ale laid by there is nothing to serve.
-        Assert.True(r.ServeCheer(who, at, true)); var h = r.HostelAt(who, at); Assert.NotNull(h); Assert.Equal(r.CheerGoesFor(place), h!.CheerAsks); Assert.Equal(0, r.CheerToServe(h)); Days(r, who, at, 5); Assert.Equal(0, h.Served);
+        Assert.True(r.ServeCheer(who, at, true)); var h = r.HostelAt(who, at); Assert.NotNull(h); Assert.Equal(r.CheerGoesFor(place), h!.CheerAsks); { var inns = r.CheerAsked(place); if (inns.Count > 0) Assert.InRange(h.CheerAsks, inns[0], inns[^1]); } Assert.Equal(0, r.CheerToServe(h)); Days(r, who, at, 5); Assert.Equal(0, h.Served);
         // Ale in a chest by the bar: people come, the ale goes down by what an innkeeper's would, and their coin lies in the box.
         // How many come turns on the land (how many innkeepers it has, who has coin to spare); that some do is the bar's doing.
         who.Take(Ware.Plank, Realm.PlanksForAChest); r.Drink(who, patch[5]); Days(r, who, patch[5], 1); Assert.NotNull(r.MakeChest(who, patch[5])); who.Take(Ware.Ale, 60); Assert.Equal(60, r.PutIn(who, patch[5], Ware.Ale, 60)); Assert.Equal(60, r.AleBy(bar));
@@ -47,11 +47,11 @@ public class Cheer
         // At ten times the going price nobody comes; nor with the keeper away and nobody hired; with a host they come again.
         int usual = h.CheerAsks; Assert.Equal(usual * 10, r.SetCheerPrice(who, at, usual * 10)); Days(r, who, at, 1); double served = h.Served; Days(r, who, at, 15); Assert.Equal(served, h.Served);
         // The keeper is told what anybody there could tell them: what an evening goes for, or that few go out at all.
-        if (r.CheerToServe(h) >= 1) { Assert.StartsWith("Nobody came to your bar.", h.Word); Assert.True(h.Word.Contains($"you ask {usual * 10}") || h.Word.Contains("Hardly anybody"), h.Word); }
+        if (r.CheerToServe(h) >= 1) { Assert.StartsWith("Nobody came to your bar.", h.Word); Assert.True(h.Word.Contains($"you ask {usual * 10}") || h.Word.Contains("Hardly anybody"), h.Word); if (r.CheerAsked(place) is { Count: > 0 } inns && !h.Word.Contains("Hardly anybody")) Assert.Contains("round", h.Word.Split(" ask")[0]); }
         r.SetCheerPrice(who, at, usual);
         var away = new Point(at.X + 800, at.Y); Days(r, who, away, 3); served = h.Served; Assert.False(r.DoorKept(h)); Days(r, who, away, 15); Assert.Equal(served, h.Served);
-        // What an evening goes for moves in the weeks between, and a bar asking a coin over it may get nobody. At half of it the bar is the cheapest, so that whether anybody comes turns on the host alone.
-        Days(r, who, at, 1); r.SetCheerPrice(who, at, Math.Max(1, r.CheerGoesFor(place) / 2)); r.MoveTakings(who, at, -h.Till); Assert.True(r.HireHost(who, at)); long put = Math.Min(who.Coins, h.Wage * 40L); r.MoveTakings(who, at, put); served = h.Served; Days(r, who, away, 40, () => h.Served > served + 1);
+        // What the inns ask moves in the weeks between, and a bar asking a coin over the cheapest may get nobody. At half of that the bar is the cheapest, so that whether anybody comes turns on the host alone.
+        Days(r, who, at, 1); r.SetCheerPrice(who, at, Math.Max(1, r.CheerAsked(place).DefaultIfEmpty(r.CheerGoesFor(place)).First() / 2)); r.MoveTakings(who, at, -h.Till); Assert.True(r.HireHost(who, at)); long put = Math.Min(who.Coins, h.Wage * 40L); r.MoveTakings(who, at, put); served = h.Served; Days(r, who, away, 40, () => h.Served > served + 1);
         Assert.True(h.Served > served + 1, $"{h.Served - served:0.0} evenings served in 40 days with a host at {place.Name} ({place.People} people): asks {h.CheerAsks}, goes for {r.CheerGoesFor(place)}, ale by {r.AleBy(bar)}, host {h.Host}, till {h.Till}, wage {h.Wage}, season {r.Season}, said \"{h.Word}\""); Assert.True(h.Host >= 0); Assert.Equal(r.CoinsBrought, r.CountCoins());
         // Saved and read again it is as it was. Taken down, the pots come back and the serving is over.
         var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })); var br = back.Land.Realm; var bb = Assert.Single(br.Bars); Assert.True(bb.Ready && bb.Serves); Assert.Equal(h.Served, Assert.Single(br.Hostels).Served); Assert.Equal(r.AleBy(bar), br.AleBy(bb));

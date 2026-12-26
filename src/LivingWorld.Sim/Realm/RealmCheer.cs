@@ -52,7 +52,17 @@ public sealed partial class Realm
     public Bar? BarOf(Settler who, Point at) => _bars.Where(b => b.Keeper == who && Map.Distance(b.At, at) < Chest.Near).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault();
     IEnumerable<Bar> BarsOf(Hostel h) => _bars.Where(b => b.Keeper == h.Keeper && PlaceAt(b.At)?.Id == h.Place);
     /// <summary>What an evening's cheer has lately gone for in that village.</summary>
-    public int CheerGoesFor(Settlement s) => Math.Max(1, (int)Math.Round(s.Market.Worth[(int)Ware.Cheer]));
+    public int CheerGoesFor(Settlement s) => CheerAsked(s) is { Count: > 0 } asks ? asks[(asks.Count - 1) / 2] : Math.Max(1, (int)Math.Round(s.Market.Sold[(int)Ware.Cheer] >= 0.5 ? s.Market.Price[(int)Ware.Cheer] : s.Market.Worth[(int)Ware.Cheer]));
+    /// <summary>
+    /// What the inns that share a place's market ask for an evening today, the cheapest first: what anybody could learn by going round them.
+    /// It is often well under what an evening costs to give, since an innkeeper who needs the coin takes what they can get.
+    /// </summary>
+    public IReadOnlyList<int> CheerAsked(Settlement s)
+    {
+        int cheer = (int)Ware.Cheer; var asks = new List<int>();
+        foreach (var f in Families) if (!f.Gone && f.Ask[cheer] > 0 && Places[f.Place].Market == s.Market && f.Members.Any(i => Souls[i] is { Alive: true, Calling: Job.Innkeeper })) asks.Add(f.Ask[cheer]);
+        asks.Sort(); return asks;
+    }
     /// <summary>The ale laid by for a bar: in its keeper's chests a few steps from it.</summary>
     public int AleBy(Bar b) => _chests.Where(c => c.Keeper == b.Keeper && Map.Distance(c.At, b.At) < LogsWithin).Sum(c => c.Has(Ware.Ale));
 
@@ -157,9 +167,11 @@ public sealed partial class Realm
     /// <summary>Cheer stood on offer all day and nobody sat down. The keeper hears what anybody in the village could tell them: what an evening goes for there, or that few go out at all.</summary>
     string NobodyCame(Hostel h)
     {
-        var m = Places[h.Place].Market; int cheer = (int)Ware.Cheer; string seat = Places[m.Seat].Name; int goes = CheerGoesFor(Places[h.Place]);
+        var m = Places[h.Place].Market; int cheer = (int)Ware.Cheer; string seat = Places[m.Seat].Name; var asked = CheerAsked(Places[h.Place]); int goes = CheerGoesFor(Places[h.Place]);
+        // People look in at two or three houses and sit down in the cheapest, so it is the others' asking that tells why nobody came.
         return m.Sold[cheer] < 0.5 ? $"Nobody came to your bar. Hardly anybody round {seat} goes out of an evening these days."
-            : goes < h.CheerAsks ? $"Nobody came to your bar. An evening goes for about {goes} round {seat}; you ask {h.CheerAsks}."
+            : asked.Count > 0 && asked[0] < h.CheerAsks ? $"Nobody came to your bar. {(asked.Count == 1 ? $"The inn round {seat} asks {asked[0]}" : asked[0] == asked[^1] ? $"The inns round {seat} ask {asked[0]}" : $"The inns round {seat} ask {asked[0]} to {asked[^1]}")} for an evening; you ask {h.CheerAsks}."
+            : asked.Count == 0 && goes < h.CheerAsks ? $"Nobody came to your bar. An evening goes for about {goes} round {seat}; you ask {h.CheerAsks}."
             : "Nobody came to your bar today.";
     }
     /// <summary>The day after: what was served, and the ale it took out of the chests by the bar. Returns words for the keeper, or null if nothing stood on offer.</summary>

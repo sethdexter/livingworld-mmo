@@ -94,8 +94,6 @@ public partial class RealmHud
         label.Text = text; panel.ResetSize();
     }
 
-    /// <summary>How wide a line of what is said in the middle is where it has the room, and the column of panels down the left.</summary>
-    const float FlashWide = 620; VBoxContainer? _leftSide;
     /// <summary>Keeps what is said in the middle in the middle of the land that can still be seen, clear of a wide page at the side.</summary>
     void Middle()
     {
