@@ -67,7 +67,7 @@ public sealed partial class Host
                 var d = g.Deals; d.At = g.At; d.Now = _now; d.Part = _part; d.InHand = g.Brawl.Arm; Build(g); bool did = g.Wants.Count > 0; if (!did && !look) continue;
                 while (g.Wants.TryDequeue(out var what)) if (what == "arm") NextArm(g); else if (!g.Brawl.Rooted(_time)) d.Do(what, _time);
                 d.Goes(_time);
-                if (did || d.Reading && _time >= g.PagedAt + 1 || !d.Reading && g.Shown != null) ShowPage(g);
+                if (did || d.Stale || d.Reading && _time >= g.PagedAt + 1 || !d.Reading && g.Shown != null) { d.Stale = false; ShowPage(g); }
                 var s = d.Stands(); if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); w.Put((byte)s.Arm); w.Put(s.Limps); w.Put(s.Planks); w.Put(s.Blocks); Send(g, w); }
                 if (d.Word() is { } word) { var w = new NetDataWriter(); w.Put((byte)Tells.Word); w.Put(word); Send(g, w); }
             }
@@ -94,7 +94,7 @@ public sealed partial class Host
     }
     void ShowPage(Guest g)
     {
-        g.PagedAt = _time; var page = g.Deals.Write(); string? now = page == null ? null : page.Title + "\n" + page.Note + "\n" + string.Join("\n", page.Lines.Select(l => l.Text + "|" + string.Join("|", l.Knobs)));
+        g.PagedAt = _time; var page = g.Deals.Write(); string? now = page == null ? null : page.Title + "\n" + page.Note + "\n" + string.Join("\n", page.Lines.Select(l => l.Text + "|" + string.Join("|", l.Knobs))) + (page.Box is { } b ? $"\n{b}{string.Join("|", b.Yours)}/{string.Join("|", b.Theirs)}/{string.Join("|", b.Pledges)}" : "");
         if (now == g.Shown) return; g.Shown = now; Send(g, Protocol.PackPage(page));
     }
 }

@@ -171,16 +171,20 @@ public class SharedFights
     public void TwoPlayersHandThingsOverAndBuyAtEachOthersStalls()
     {
         var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; ann.Take(Ware.Bread, 9); long all = host.Realm.CountCoins(), hers = ann.Coins;
-        Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("speak to whoever"))); a.Do("use"); Assert.True(Until(host, both, () => a.Page != null)); a.Do($"give:{b.Me}:{(int)Ware.Bread}:5"); a.Do($"givecoins:{b.Me}:100");
-        Assert.True(Until(host, both, () => bob.Has(Ware.Bread) == 5 && ann.Coins == hers - 100)); Assert.Equal(4, ann.Has(Ware.Bread)); Assert.Equal(all, host.Realm.CountCoins());
+        Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("speak to whoever"))); a.Do("use"); Assert.True(Until(host, both, () => a.Page != null)); Assert.True(Until(host, both, () => b.Stands.Prompt.Contains("speak to whoever"))); b.Do("use"); Assert.True(Until(host, both, () => b.Page?.Box != null));
+        bob.Take(Ware.Log, 2); a.Do($"put:{(int)Ware.Bread}:5"); a.Do("coins:100"); b.Do($"put:{(int)Ware.Log}:2"); Assert.True(Until(host, both, () => a.Page?.Box is { Can: true } x && x.Theirs.Any(g => g.What == Ware.Log && g.Put == 2) && b.Page?.Box is { TheirCoins: 100 } y && y.Theirs.Any(g => g.Put == 5)));
+        // One alone settles nothing, and a change undoes it: nobody is held to what they did not see.
+        a.Do($"shake:{a.Page!.Box!.Stamp}"); Assert.True(Until(host, both, () => b.Page!.Box!.TheyShook)); int seen = b.Page!.Box!.Stamp; Assert.Equal(hers, ann.Coins); a.Do("coins:40"); Assert.True(Until(host, both, () => b.Page!.Box is { TheirCoins: 40, TheyShook: false })); b.Do($"shake:{seen}"); Until(host, both, () => false, 0.5); Assert.Equal(hers, ann.Coins); Assert.False(b.Page!.Box!.Shook);
+        a.Do("coins:100"); Assert.True(Until(host, both, () => b.Page!.Box!.TheirCoins == 100)); b.Do($"shake:{b.Page!.Box!.Stamp}"); Assert.True(Until(host, both, () => a.Page!.Box!.TheyShook)); a.Do($"shake:{a.Page!.Box!.Stamp}");
+        Assert.True(Until(host, both, () => bob.Has(Ware.Bread) == 5 && ann.Coins == hers - 100)); Assert.Equal(2, ann.Has(Ware.Log)); Assert.Equal(0, bob.Has(Ware.Log)); Assert.Equal(4, ann.Has(Ware.Bread)); Assert.Equal(all, host.Realm.CountCoins());
         // The other walks off, and the page with them.
-        Place(host, b, new(b.At.X + 30, b.At.Y)); Assert.True(Until(host, both, () => a.Page == null)); a.Do($"givecoins:{b.Me}:100"); Until(host, both, () => false, 0.6); Assert.Equal(hers - 100, ann.Coins);
+        Place(host, b, new(b.At.X + 30, b.At.Y)); Assert.True(Until(host, both, () => a.Page == null)); a.Do("coins:100"); a.Do("shake:0"); Until(host, both, () => false, 0.6); Assert.Equal(hers - 100, ann.Coins);
         // A stall of the first one's, with somebody to mind it.
         var realm = host.Realm; var town = realm.Places.First(p => p.Living && p.Market.Seat == p.Id && p.Families.Count > 3); ann.Take(Ware.Plank, Realm.StallPlanks); var stall = realm.OpenBooth(ann, town.Id); Assert.NotNull(stall); Assert.True(realm.HireClerk(stall!)); realm.Shelve(stall!, Ware.Bread, 4); realm.SetAsk(stall!, Ware.Bread, 7);
         var now = Of<Frame>(host, "_now"); now.Counters = now.Counters.Append(new Counter(town.Centre, 0, Ware.Bread, -1 - stall!.Id)).ToArray(); Place(host, b, new(town.Centre.X + 1, town.Centre.Y)); long his = bob.Coins; all = realm.CountCoins();
         // Whatever else is nearer by the well, the stall's own page is what is wanted here.
         Until(host, both, () => false, 0.4); var deals = Guest(host, b).GetType().GetField("Deals")!.GetValue(Guest(host, b))!; deals.GetType().GetField("_page", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(deals, $"booth:{stall.Id}");
-        Assert.True(Until(host, both, () => b.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id.StartsWith("buyat:")) == true)); b.Do($"buyat:{stall.Id}:{(int)Ware.Bread}:1:7"); Assert.True(Until(host, both, () => bob.Coins == his - 7)); Assert.Equal(6, bob.Has(Ware.Bread)); Assert.Equal(3, stall.Has(Ware.Bread)); Assert.Equal(all, realm.CountCoins());
+        Assert.True(Until(host, both, () => b.Page?.Box?.Theirs.Any(g => g.What == Ware.Bread) == true)); b.Do($"lift:{(int)Ware.Bread}:1"); b.Do("even"); Assert.True(Until(host, both, () => b.Page?.Box is { Can: true, Coins: 7 })); b.Do($"shake:{b.Page!.Box!.Stamp}"); Assert.True(Until(host, both, () => bob.Coins == his - 7)); Assert.Equal(6, bob.Has(Ware.Bread)); Assert.Equal(3, stall.Has(Ware.Bread)); Assert.Equal(all, realm.CountCoins());
     }
 
     /// <summary>News that comes in the same moment as the answer to something they did themselves is not lost for it.</summary>

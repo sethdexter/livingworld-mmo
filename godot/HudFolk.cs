@@ -13,7 +13,7 @@ public partial class RealmHud
     VBoxContainer _folkRows = null!;
     ScrollContainer _folkScroll = null!;
     Hud.WayMark _folkMark = null!;
-    string _folkWas = "";
+    string _folkWas = ""; TradeBox _trade = null!;
     const float FolkWide = 440, FolkTall = 520;
 
     Pain _pain = null!;
@@ -32,6 +32,7 @@ public partial class RealmHud
         _folkTitle.AddThemeFontSizeOverride("font_size", 22);
         box.AddChild(_folkTitle);
         box.AddChild(_folkNote = Rich(FolkWide));
+        box.AddChild(_trade = new TradeBox { Visible = false }); _trade.Say = id => Command?.Invoke(id);
         _folkRows = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
         _folkRows.AddThemeConstantOverride("separation", 10);
         _folkScroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(FolkWide, 0) };
@@ -93,15 +94,26 @@ public partial class RealmHud
         label.Text = text; panel.ResetSize();
     }
 
+    /// <summary>Keeps what is said in the middle in the middle of the land that can still be seen, clear of a wide page at the side.</summary>
+    void Middle()
+    {
+        foreach (var c in new Control[] { _flash, _prompt, _purse, _folkWay })
+        {
+            if (!c.Visible || c.GetParentOrNull<Control>() is not { } all) continue; float room = _folk.Visible && _trade.Visible ? _folk.Position.X : all.Size.X, x = Mathf.Max(c == _folkWay ? 464 : 8, (room - c.Size.X) / 2); if (Mathf.Abs(c.Position.X - x) > 0.5f) c.Position = c.Position with { X = x };
+        }
+    }
+
     /// <summary>Points the way to a job. The turn is as seen on the screen, clockwise from straight up. Null text hides it.</summary>
     public void SetWay(string? text, float turn = 0) { Say(_folkWay, _folkWayText, text); _folkMark.Turn = turn; }
 
     public void HideFolk() { _folk.Visible = false; _folkWas = ""; }
 
-    /// <summary>Shows a page, or brings the open one up to date. Nothing is rebuilt if it says the same as before, so a button is never pulled from under the mouse.</summary>
-    public void SetFolk(string title, string note, IReadOnlyList<TownRow> rows)
+    /// <summary>Shows a page, with the trade box on it if it is with somebody, or brings the open one up to date. Nothing is rebuilt if it says the same as before, so a button is never pulled from under the mouse.</summary>
+    public void SetFolk(string title, string note, IReadOnlyList<TownRow> rows, LivingWorld.Net.Box? trade = null)
     {
         _personPanel.Visible = false;
+        // The trade box sees to its own changes, so that typing in it is not cut short when a word beside it changes.
+        if (trade != null) _trade.Lay(trade); if (_trade.Visible != (trade != null)) { _trade.Visible = trade != null; _folk.CallDeferred(Control.MethodName.ResetSize); }
         var sum = new StringBuilder(title).Append('|').Append(note);
         foreach (var r in rows) { sum.Append('\n').Append(r.Text); foreach (var b in r.Buttons) sum.Append('|').Append(b.Id).Append(b.Label).Append(b.Can); }
         string now = sum.ToString();

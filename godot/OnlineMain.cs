@@ -244,20 +244,22 @@ public partial class OnlineMain : Node3D
         GD.PrintErr($"wayward: {up} walls, {Stands()} left, told '{string.Join(" / ", _told)}', page '{string.Join(" | ", _visit.Page?.Lines.Select(l => l.Text) ?? Array.Empty<string>())}'");
     }
 
-    /// <summary>For trying it without hands: walks up to whoever is nearest, whoever they are, and gives them ten coins.</summary>
+    /// <summary>For trying it without hands: walks up to whoever is nearest, whoever they are, and trades with them.</summary>
     async Task Gift(Func<double, Task> wait, Func<string, Task> snap)
     {
-        Knob? Offered(string id) => _visit.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Can && k.Id.StartsWith(id)).Cast<Knob?>().FirstOrDefault(); ulong until = Time.GetTicksMsec() + 90_000; int frames = Engine.GetFramesDrawn(), tries = 0; await wait(1);       // by the clock on the wall: a slow machine draws few frames, and each counts for little
-        while (Time.GetTicksMsec() < until && Offered("givecoins") == null)
+        ulong until = Time.GetTicksMsec() + 90_000; int frames = Engine.GetFramesDrawn(), tries = 0; await wait(1);       // by the clock on the wall: a slow machine draws few frames, and each counts for little
+        while (Time.GetTicksMsec() < until && _visit.Page?.Box == null)
         {
             tries++;
-            if (Offered("gift:") is { } gift) { await snap("2-spoken-to"); _visit.Do(gift.Id); await wait(0.6); continue; }
             if (_visit.Page != null) { _visit.Do("close"); await wait(0.4); }
             if (_visit.Stands.Prompt.Contains("speak to")) { _me.Goal = null; await snap("1-prompt"); _visit.Do("use"); await wait(0.5); continue; }
 var to = _visit.About.Values.Where(q => q.Does is not (Does.Walk or Does.Run) && !_frame!.Counters.Any(c => Map.Distance(c.At, new(q.X, q.Y)) < 9)).Select(q => new Point(q.X, q.Y)).OrderBy(q => Map.Distance(q, MyPoint)).Skip(tries % 3).Cast<Point?>().FirstOrDefault(); if (to == null) { await wait(0.3); continue; }
             foreach (var p in Round(MyPoint, to.Value).Append(to.Value)) { _me.Goal = Main.V(p); for (int i = 0; i < 12 && Map.Distance(p, MyPoint) > 0.6 && _me.Goal != null && Map.Distance(MyPoint, to.Value) > 1.4; i++) await wait(0.1); } _me.Goal = null; await wait(0.3);
         }
-        await snap("3-gift"); GD.PrintErr($"gift: {tries} tries, {Engine.GetFramesDrawn() - frames} frames, page {_visit.Page?.Title}, purse {_visit.Stands.Purse}"); if (Offered("givecoins") is { } ten) { _visit.Do(ten.Id); await wait(0.8); } await snap("4-given"); GD.PrintErr($"gift: gave {Offered("givecoins")?.Id}, purse {_visit.Stands.Purse}");
+        await snap("2-box"); var box = _visit.Page?.Box; GD.PrintErr($"gift: {tries} tries, {Engine.GetFramesDrawn() - frames} frames, page {_visit.Page?.Title}, purse {_visit.Stands.Purse}, box {box}"); if (box == null) return;
+        // With a household: one of what they have, and coins for it. With another player: something of one's own, and wait for them.
+        if (box.Take) { if (box.Theirs.Length > 0) _visit.Do($"lift:{(int)box.Theirs[0].What}:2"); if (box.Pledges.Length > 0) _visit.Do($"want:{box.Pledges[0].Id}"); await wait(0.8); await snap("3-wanted"); _visit.Do("even"); } else { if (box.Yours.Length > 0) _visit.Do($"put:{(int)box.Yours[0].What}:1"); _visit.Do(_visit.Me % 2 == 0 ? "coins:25" : "coins:0"); await wait(8); }
+        await wait(0.8); await snap("4-even"); if (_visit.Page?.Box is { Can: true } last) _visit.Do($"shake:{last.Stamp}"); await wait(0.3); await snap("5-agreed"); await wait(1.5); await snap("6-done"); GD.PrintErr($"gift: told '{string.Join(" / ", _told)}', purse {_visit.Stands.Purse}");
     }
 
     bool _blunders;

@@ -1094,5 +1094,6 @@ public partial class RealmHud : CanvasLayer
     public override void _Process(double delta)
     {
         if (_flashLeft > 0 && (_flashLeft -= delta) <= 0) _flash.Visible = false;
+        Middle();
     }
 }

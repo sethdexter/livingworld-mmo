@@ -17,6 +17,7 @@ public class SharedDealings
         public Sheet? Do(Dealings d, string what) { d.Do(what, _now); return d.Write(); }
         /// <summary>Puts somebody at a family's door and opens the page there, past anybody who stands nearer.</summary>
         public Sheet? Call(Dealings d, Family f) { d.At = f.Home!.Pitch.Door; d.Do("close", _now); var p = Do(d, "use"); if (p != null && p.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Id == $"trade:{f.Id}") is { Can: true } k2) p = Do(d, k2.Id); return p != null && p.Title.Contains(Realm.NameOf(f) + " family") ? p : null; }
+        public void Shake(Dealings d) => Do(d, $"shake:{d.Write()!.Box!.Stamp}");
         public long Coins => Realm.Families.Sum(f => f.Coins) + Realm.Places.Sum(p => p.Treasury) + Realm.Settlers.Sum(s => s.Coins) + Realm.Tasks.Sum(t => t.Held);
         public IEnumerable<Family> Housed => Realm.Families.Where(f => !f.Gone && Realm.Roofed(f) && f.Home!.Household == f.Id);
     }
@@ -29,8 +30,8 @@ public class SharedDealings
         foreach (var w in walkers)
         {
             if (!w.At(0.5, out var there, out _, out _)) continue; t.A.At = new(there.X - 1, there.Y); t.A.Facing = 0; t.A.Near.Clear(); t.Do(t.A, "close"); if (t.A.Stands().Prompt != words) continue;
-            if (Find(t.Do(t.A, "use"), k => k.Can && k.Id.StartsWith("gift:")) is not { } gift || Find(t.Do(t.A, gift.Id), k => k.Can && k.Id.StartsWith("givecoinsto:")) is not { } ten) continue;
-            var f = t.Realm.Families[t.Realm.Souls[int.Parse(gift.Id.Split(':')[1])].Family]; long theirs = f.Coins, hers = t.A.Me.Coins; t.Do(t.A, ten.Id); Assert.Equal(theirs + 10, f.Coins); Assert.Equal(hers - 10, t.A.Me.Coins); gifts++;
+            if (t.Do(t.A, "use") is not { Box: not null } page || Find(page, k => k.Id.StartsWith("rob:")) is not { } who) continue;
+            var f = t.Realm.Families[t.Realm.Souls[int.Parse(who.Id.Split(':')[1])].Family]; long theirs = f.Coins, hers = t.A.Me.Coins; t.Do(t.A, "coins:10"); t.Shake(t.A); Assert.Equal(theirs + 10, f.Coins); Assert.Equal(hers - 10, t.A.Me.Coins); gifts++;
             // Another player as near on the other side: whichever is faced is spoken to.
             t.B.At = new(there.X - 2, there.Y); t.A.Near = new() { (2, t.B) }; t.Do(t.A, "close"); Assert.Equal(words, t.A.Stands().Prompt); Assert.Null(Find(t.Do(t.A, "use"), k => k.Id == "help:2"));
             t.A.Facing = Math.PI; t.Do(t.A, "close"); Assert.Equal(words, t.A.Stands().Prompt); if (Find(t.Do(t.A, "use"), k => k.Id == "help:2") != null) players++; if (gifts == 3) break;
@@ -48,9 +49,9 @@ public class SharedDealings
                 // From the front of it, as anybody comes to a stall; the stalls stand close, so it may be the next one that is looked over.
                 t.A.At = new(c.At.X + Math.Cos(c.Facing) * 2, c.At.Y + Math.Sin(c.Facing) * 2); t.Do(t.A, "close"); if (Find(t.Do(t.A, "use"), k => k.Id.StartsWith("person:")) is not { } knob) continue;
                 int id = int.Parse(knob.Id.Split(':')[1]), family = t.Realm.Souls[id].Family; var page = t.Do(t.A, knob.Id); Assert.NotNull(page); Assert.Contains(t.Realm.Souls[id].Name, page!.Title);
-                Assert.NotNull(Find(page, k => k.Can && k.Id == $"gift:{id}")); Assert.NotNull(Find(page, k => k.Id == $"rob:{id}")); Assert.NotNull(Find(page, k => k.Id == $"trade:{family}")); spoke++;
+                Assert.NotNull(page.Box); Assert.NotNull(Find(page, k => k.Id == $"rob:{id}")); spoke++;
                 // With the stall still up but nobody behind it, there is nobody to speak to.
-                var there = t.Do(t.A, $"trade:{family}"); Assert.NotNull(Find(there, k => k.Id == knob.Id)); int count = t.A.Now.Count; t.A.Now.Count = 0; Assert.Null(Find(t.A.Write(), k => k.Id == knob.Id)); t.A.Now.Count = count; break;
+                t.Do(t.A, "close"); var there = t.Do(t.A, "use"); Assert.NotNull(Find(there, k => k.Id == knob.Id)); int count = t.A.Now.Count; t.A.Now.Count = 0; Assert.Null(Find(t.A.Write(), k => k.Id == knob.Id)); t.A.Now.Count = count; break;
             }
         Assert.True(spoke > 0, "no stall was kept all day");
     }
@@ -62,13 +63,44 @@ public class SharedDealings
         foreach (var f in t.Housed.ToList())
         {
             if (t.Call(t.A, f) is not { } a || t.Call(t.B, f) is not { } b) continue;
-            // The button that takes all there is, on both pages at once.
-            if (Find(a, k => k.Can && k.Id.StartsWith("buy:")) is not { } first) continue; int ware = int.Parse(first.Id.Split(':')[2]); int had = (int)t.Realm.Dealing(t.A.Me, f.Id).First(x => (int)x.What == ware && x.Sells).Count;
-            var most = a.Lines.SelectMany(l => l.Knobs).Where(k => k.Can && k.Id.StartsWith($"buy:{f.Id}:{ware}:")).Last(); if (int.Parse(most.Id.Split(':')[3]) != had || Find(b, k => k.Can && k.Id == most.Id) == null) continue;
-            double stock = f.Stock[ware]; int bHad = t.B.Me.Has((Ware)ware), aHad = t.A.Me.Has((Ware)ware); long purse = t.B.Me.Coins; t.Do(t.A, most.Id); t.Do(t.B, most.Id);
-            Assert.Equal(aHad + had, t.A.Me.Has((Ware)ware)); Assert.Equal(stock - had, f.Stock[ware], 3); Assert.Equal(bHad, t.B.Me.Has((Ware)ware)); Assert.Equal(purse, t.B.Me.Coins); Assert.Contains("no longer", t.B.Word()); Assert.Equal(all, t.Coins); if (++tried == 3) break;
+            // Both put their hand on all there is, and agree one after the other.
+            if (a.Box!.Theirs.FirstOrDefault(g => (long)g.Have * int.Parse(g.Worth.Split(' ')[0]) < 4000 && t.A.Me.RoomFor(g.What) >= g.Have) is not { Have: > 0 } g) continue; int ware = (int)g.What, had = g.Have; foreach (var d in new[] { t.A, t.B }) { t.Do(d, $"lift:{ware}:{had}"); t.Do(d, "even"); Assert.True(d.Write()!.Box!.Can); } string late = $"shake:{t.B.Write()!.Box!.Stamp}";
+            double stock = f.Stock[ware]; int bHad = t.B.Me.Has((Ware)ware), aHad = t.A.Me.Has((Ware)ware); long purse = t.B.Me.Coins; t.Shake(t.A); t.Do(t.B, late);
+            Assert.Equal(aHad + had, t.A.Me.Has((Ware)ware)); Assert.Equal(stock - had, f.Stock[ware], 3); Assert.Equal(bHad, t.B.Me.Has((Ware)ware)); Assert.Equal(purse, t.B.Me.Coins); Assert.False(t.B.Write()?.Box?.Can ?? false); Assert.Equal(all, t.Coins); if (++tried == 3) break;
         }
         Assert.True(tried > 0, "nobody had anything to sell");
+    }
+
+    [Fact]
+    public void GoodsAreSwappedForGoodsAndOnlyWhenBothSidesAreContent()
+    {
+        var t = new Two(); long all = t.Coins; int swapped = 0, refused = 0;
+        foreach (var f in t.Housed.ToList())
+        {
+            if (t.Call(t.A, f)?.Box is not { Theirs.Length: > 0 } box || t.Realm.Trading(t.A.Me, f.Id).Where(b => !b.Sells).Cast<Bargain?>().FirstOrDefault() is not { } want) continue; var me = t.A.Me; var get = box.Theirs[0];
+            // Nothing is had for nothing.
+            t.Do(t.A, $"lift:{(int)get.What}:1"); Assert.False(t.A.Write()!.Box!.Can); int had = me.Has(get.What); t.Shake(t.A); Assert.Equal(had, me.Has(get.What)); refused++;
+            int n = Math.Min(want.Count, me.RoomFor(want.What) / 2); me.Take(want.What, n); if (!t.Do(t.A, $"put:{(int)want.What}:{n}")!.Box!.Can) { t.Do(t.A, "clear"); me.Spend(want.What, n); continue; }
+            double theirs = f.Stock[(int)want.What]; long purse = me.Coins; t.Shake(t.A); Assert.Equal(had + 1, me.Has(get.What)); Assert.Equal(purse, me.Coins); Assert.Contains("You give", t.A.Word()); Assert.Empty(t.A.Write()!.Box!.Yours.Where(g => g.Put > 0)); if (++swapped == 3) break;
+        }
+        Assert.True(swapped > 0, "no swap was found"); Assert.True(refused > 0); Assert.Equal(all, t.Coins);
+    }
+
+    [Fact]
+    public void WorkABedAndAnArmGoIntoTheSameBox()
+    {
+        var t = new Two(6); long all = t.Coins; var done = new HashSet<string>(); var me = t.A.Me;
+        foreach (var f in t.Housed.ToList())
+        {
+            if (t.Call(t.A, f)?.Box is not { } box) continue;
+            foreach (var p in box.Pledges)
+            {
+                string kind = p.Id.Split('.')[0]; if (done.Contains(kind)) continue; var now = t.Do(t.A, $"want:{p.Id}")!.Box!; Assert.True(now.Pledges.First(q => q.Id == p.Id).Put); long purse = me.Coins; if (kind == "arm") { Assert.False(now.Can); now = t.Do(t.A, "even")!.Box!; } if (!now.Can) { t.Do(t.A, "clear"); continue; }
+                t.Shake(t.A); done.Add(kind); Assert.Equal(all, t.Coins); if (kind == "job") { Assert.Single(t.Realm.Tasks, x => x.Who == me && x.State == JobState.Open); Assert.NotEqual("", t.A.Stands().Way); } else if (kind == "bed") Assert.Equal(f.Id, me.Bed); else { Assert.True(me.Owns((Arm)int.Parse(p.Id.Split('.')[1]))); Assert.True(me.Coins < purse); }
+            }
+            if (done.Count == 3) break;
+        }
+        Assert.Contains("job", done); Assert.Contains("bed", done); Assert.Contains("arm", done);
     }
 
     [Fact]
@@ -93,9 +125,10 @@ public class SharedDealings
     {
         var t = new Two(); foreach (var f in t.Housed.ToList())
         {
-            if (Find(t.Call(t.A, f), k => k.Can && k.Id.StartsWith("buy:")) is not { } buy) continue; long coins = t.A.Me.Coins; var there = t.A.At;
-            t.A.At = new Point(there.X + 400, there.Y); Assert.Null(t.Do(t.A, buy.Id)); Assert.Equal(coins, t.A.Me.Coins); Assert.Contains("too far", t.A.Word());
-            t.B.At = there; foreach (string odd in new[] { buy.Id, "buy", "buy:", "buy:-1:0:1:1", "buy:0:9999:99999999999:1", "take:0", "bed:x", "till:-1", "trade:" + f.Id, "::::", "\0", "head:" }) { t.Do(t.B, odd); Assert.Contains("changed", t.B.Word()); }
+            if (t.Call(t.A, f)?.Box?.Theirs is not { Length: > 0 } sold) continue; t.Do(t.A, $"lift:{(int)sold[0].What}:1"); t.Do(t.A, "even"); string buy = $"shake:{t.A.Write()!.Box!.Stamp}"; long coins = t.A.Me.Coins; var there = t.A.At;
+            t.A.At = new Point(there.X + 400, there.Y); Assert.Null(t.Do(t.A, buy)); Assert.Equal(coins, t.A.Me.Coins); Assert.Contains("too far", t.A.Word());
+            t.B.At = there; foreach (string odd in new[] { "buy", "buy:", "buy:-1:0:1:1", "buy:0:9999:99999999999:1", "take:0", "bed:x", "till:-1", "trade:" + f.Id, "::::", "\0", "head:" }) { t.Do(t.B, odd); Assert.Contains("changed", t.B.Word()); }
+            foreach (string odd in new[] { buy, "put:0:5", "lift:0:5", "coins:-100", "want:bed", "even" }) { t.Do(t.B, odd); Assert.Contains("too far", t.B.Word()); }
             Assert.Equal(5000, t.B.Me.Coins); return;
         }
         Assert.Fail("nobody had anything to sell");

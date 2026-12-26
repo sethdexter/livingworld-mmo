@@ -92,7 +92,8 @@ public sealed partial class Realm
     // ---- buying and selling ----
 
     /// <summary>What a family would sell and buy today, at their stall or their door. They sell what is over and buy what they need, or what they can sell on.</summary>
-    public List<Bargain> Dealing(Settler who, int family)
+    public List<Bargain> Dealing(Settler who, int family) => Dealing(who, family, false);
+    List<Bargain> Dealing(Settler who, int family, bool barter)
     {
         var all = new List<Bargain>(); if (family < 0 || family >= Families.Count || Families[family] is not { Gone: false } f || Shuns(f, who)) return all;
         var m = Places[f.Place].Market; double eats = Eats(f); bool farms = f.Fields.Count > 0;
@@ -100,7 +101,7 @@ public sealed partial class Realm
         {
             int over = (int)(f.Stock[w] - Keep(f, (Ware)w, eats, farms)); int ask = f.Ask[w] > 0 ? f.Ask[w] : Math.Max(1, (int)m.Price[w]);
             if (over >= 1) all.Add(new((Ware)w, true, over, ask));
-            var (room, pays) = Wanted(f, (Ware)w, m, eats); room = Math.Min(room, f.Coins / Math.Max(1.0, pays)); if (room >= 1 && pays > 0 && over < 1) all.Add(new((Ware)w, false, (int)room, pays));
+            var (room, pays) = Wanted(f, (Ware)w, m, eats); if (!barter) room = Math.Min(room, f.Coins / Math.Max(1.0, pays)); if (room >= 1 && pays > 0 && over < 1) all.Add(new((Ware)w, false, (int)room, pays));
         }
         return all;
     }
