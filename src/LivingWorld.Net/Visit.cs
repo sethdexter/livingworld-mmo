@@ -65,7 +65,9 @@ public sealed class Visit : IDisposable
     }
 
     /// <summary>The key by which this server is known, once it has shown it. Keep it and give it to the next visit, which then talks to no other.</summary>
-    public byte[]? ServerKey { get; private set; } readonly byte[]? _known; readonly ECDiffieHellman _key = Sealed.NewKey(); Sealed? _line;
+    public byte[]? ServerKey { get; private set; } readonly byte[]? _known; readonly Func<byte[], string?>? _who;
+    /// <summary>True if we turned round because it is not the land that was at this address before.</summary>
+    public bool Another { get; private set; } readonly ECDiffieHellman _key = Sealed.NewKey(); Sealed? _line;
     void Send(NetDataWriter w, DeliveryMethod how) { if (_line != null) _peer?.Send(_line.Seal(w.AsReadOnlySpan(), how), how); }
     void Leave(string why) { Gone ??= why; _peer?.Disconnect(); }
     /// <summary>The server's half of the keys. Who we are is said only to the server we know, and only once nobody else can hear it.</summary>
@@ -74,14 +76,16 @@ public sealed class Visit : IDisposable
         byte[] theirs, self, sign; try { theirs = from.GetBytesWithLength(); self = from.GetBytesWithLength(); sign = from.GetBytesWithLength(); } catch (Exception e) when (e is not CryptographicException) { throw new CryptographicException("Not a greeting."); }
         byte[] said = Sealed.Said(Sealed.Shown(_key), theirs); using (var its = ECDsa.Create()) { its.ImportSubjectPublicKeyInfo(self, out _); if (!its.VerifyHash(said, sign)) throw new CryptographicException("Not signed by them."); }
         if (_known != null && !_known.AsSpan().SequenceEqual(self)) { Leave("This is not the server you played on before, so nothing was told to it."); return; }
+        if (_who != null) { if (_who(self) is { } secret) _secret = secret; else { Another = true; Leave("Another land answers here than the last time, so it was told nothing. If your friend has opened another land, join it all the same. If they have not, somebody may be passing for them to get at the password."); return; } }
         ServerKey = self; _line = Sealed.Agree(_key, theirs, said, false); var w = new NetDataWriter(); w.Put(_secret); w.Put(_password); Send(w, DeliveryMethod.ReliableOrdered);
     }
 
     /// <param name="server">The key the server had last time, or null if we have not been there.</param>
+    /// <param name="who">Says by the server's key what it knows this player by, in place of the secret, or null to turn round without a word.</param>
     /// <param name="secret">What this player is known by on this server, from one visit to the next. Whoever has it is them. Leave it out to come as a stranger.</param>
-    public Visit(string host, int port = Protocol.Port, string? secret = null, byte[]? server = null, string password = "")
+    public Visit(string host, int port = Protocol.Port, string? secret = null, byte[]? server = null, string password = "", Func<byte[], string?>? who = null)
     {
-        _known = server;
+        _known = server; _who = who;
         _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000 };
         _ears.NetworkReceiveEvent += (_, from, _, how) =>
         {
@@ -101,7 +105,7 @@ public sealed class Visit : IDisposable
     }
     public static string NewSecret() => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24));
     /// <summary>One try takes about five seconds.</summary>
-    const int Tries = 24; readonly string _host, _secret, _password; readonly int _port; int _tries;
+    const int Tries = 24; readonly string _host, _password; string _secret; readonly int _port; int _tries;
     void Knock() { var w = new NetDataWriter(); w.Put(Protocol.Key); w.PutBytesWithLength(Sealed.Shown(_key)); _peer = _net.Connect(_host, _port, w); }
 
     /// <summary>Takes in whatever has come and moves the clock on. Call it every frame.</summary>

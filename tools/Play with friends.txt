@@ -24,3 +24,4 @@ Start "Check playing online" in the game's folder. In a few seconds it says, lin
 "No router answered": switch on UPnP in the router's own settings, or let UDP port 24610 through to that computer by hand.
 "Your internet provider shares one address": nobody can reach you from outside. Let a friend open the land instead.
 "Different versions": one of you has an older copy. Send the folder again.
+"Another land answers here": your friend has opened another land than the one you were in. Ask them, then press "Join it all the same". Each land knows you again.

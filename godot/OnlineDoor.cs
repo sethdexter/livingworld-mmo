@@ -52,7 +52,7 @@ public partial class OnlineDoor : CanvasLayer
     void Join()
     {
         if (_waits) return; if (!Address.Read(_address.Text, out string host, out int port)) { Tell("That is not an address. It looks like 192.168.1.20, or 192.168.1.20:24610."); return; }
-        try { Directory.CreateDirectory(Path.GetDirectoryName(LastFile)!); File.WriteAllText(LastFile, _address.Text.Trim()); } catch (IOException e) { GD.PrintErr(e); }
+        try { Directory.CreateDirectory(Path.GetDirectoryName(LastFile)!); File.WriteAllText(LastFile, _address.Text.Trim()); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { GD.PrintErr(e); }
         Go(host, port, _tried = _password.Text.Trim());
     }
     void Wait() { Still(true); try { Sharing.Password = _ours.Text; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { GD.PrintErr(e); } Tell("The land is being made ready…"); }
@@ -134,7 +134,7 @@ public partial class OnlineMain
     }
 
     /// <summary>What the player is known by at a server of their own.</summary>
-    public static string SecretHere() { var args = OS.GetCmdlineUserArgs(); int at = Array.IndexOf(args, "--as"); return Secret(at >= 0 && at + 1 < args.Length ? args[at + 1] : "first", "127.0.0.1", Protocol.Port); }
+    public static string SecretHere() { var args = OS.GetCmdlineUserArgs(); int at = Array.IndexOf(args, "--as"); return new KnownLands(Kept, at >= 0 && at + 1 < args.Length ? args[at + 1] : "first", "127.0.0.1", Protocol.Port).Here(); }
 
     /// <summary>What to tell others so that they can come.</summary>
     public static string HowToReach()
@@ -153,6 +153,13 @@ public partial class OnlineMain
         _copy.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight, Control.LayoutPresetMode.Minsize, 14); _copy.GrowHorizontal = _copy.GrowVertical = Control.GrowDirection.Begin; _copy.OffsetTop -= 80; _copy.OffsetBottom -= 80;
         _copy.Pressed += () => { if (_outside is { } at) { DisplayServer.ClipboardSet(at); _hud.Flash($"{at} is copied. Paste it to your friends, and tell them the password."); } };
         _away.Pressed += () => { if (Sharing.Runs && _begun && _time > _sure) { _sure = _time + 6; _hud.Flash("This shuts your land to everybody who is in it. It is saved. Press again to go."); return; } GoHome(); };
+    }
+    /// <summary>Another land is at this address than the last time. Only the player can know whether their friend has opened another.</summary>
+    void AddAnyway()
+    {
+        var b = new Button { Text = "Join it all the same", FocusMode = Control.FocusModeEnum.None, Theme = _hud.Look }; _wait.GetParent().AddChild(b);
+        b.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center); b.GrowHorizontal = Control.GrowDirection.Both; b.OffsetTop += 130; b.OffsetBottom += 130;
+        b.Pressed += () => { SetProcess(false); _visit.Dispose(); GetParent().AddChild(new OnlineMain { Name = "Online again", To = To, Anyway = true }); QueueFree(); };
     }
     void GoHome()
     {
@@ -192,6 +199,8 @@ public partial class DoorRun : Node
                 await Until(() => Find<RealmMain>(GetTree().Root), 60); await Wait(2); Hit("Play with others"); await Wait(1); Find<LineEdit>(Find<OnlineDoor>(GetTree().Root)!, e => e.PlaceholderText.StartsWith("Password"))!.Text = Password; await Wait(3); await Snap("3-with-it");
                 Hit(Join == "found" ? Find<Button>(GetTree().Root, b => b.Text.StartsWith("Join the land at"))?.Text ?? "Join" : "Join");
             }
+            await Until(() => Find<OnlineMain>(GetTree().Root, o => o.In || o.Away != null), 60);
+            if (Knob("Join it all the same") != null) { await Wait(0.5); await Snap("3-another-land"); Hit("Join it all the same"); }
             var guest = await Until(() => Find<OnlineMain>(GetTree().Root, o => o.In), 60); Check(guest != null && !Sharing.Runs, $"joined at {Join}"); await Wait(3); await Snap("4-joined");
             Hit("Back to your own land"); Check(await Until(() => Find<RealmMain>(GetTree().Root), 60) is { } own && own.Where == was, "home again at one press"); GetTree().Quit(well ? 0 : 1); return;
         }

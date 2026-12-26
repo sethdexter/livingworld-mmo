@@ -57,8 +57,7 @@ public partial class OnlineMain : Node3D
 
         if (_shots == null) AddAway(root);
 
-        string at = host is "127.0.0.1" or "localhost" ? "" : Named(name, host, port) + ".server";       // nobody stands between two programs on one computer
-        _visit = new Visit(host, port, Secret(name, host, port), at != "" && System.IO.File.Exists(at) ? System.IO.File.ReadAllBytes(at) : null, password); _keepServer = at;
+        _lands = new(Kept, name, host, port); _visit = new Visit(host, port, password: password, who: key => _lands.For(key, Anyway));
         _visit.Turned += f => { bool again = _frame is { } was && was.Day == f.Day && was.Hour == f.Hour; _frame = f; if (_begun) { _houses.Take(f); if (!again) _land.Take(f); } };
         _visit.Put += at => { if (!_begun) return; if (_downAt >= 0) { _downAt = -1; _me.Rest(); } _me.Teleport(Main.V(at), _me.Facing); };
         _visit.Said += (who, text) => { if (who > 0) _spoke = who; _talk.Add((_time, who == 0 ? $"You say: {text}" : $"Somebody near you says: {text}")); };
@@ -67,20 +66,15 @@ public partial class OnlineMain : Node3D
         if (_shots != null) RunShots(_shots);
     }
 
-    static string Named(string name, string host, int port) => ProjectSettings.GlobalizePath("user://online/" + string.Concat($"{name}@{host}_{port}".Select(c => char.IsLetterOrDigit(c) || c is '@' or '.' or '-' ? c : '_')));
-    /// <summary>Where the key of this server is to be kept once it has let us in, so that no other can pass for it the next time.</summary>
-    string _keepServer = "";
-    /// <summary>What the server knows this player by. One for each server, so that none of them can pass itself off as us at another.</summary>
-    static string Secret(string name, string host, int port)
-    {
-        string file = Named(name, host, port) + ".secret";
-        if (System.IO.File.Exists(file) && System.IO.File.ReadAllText(file).Trim() is { Length: >= 16 and < 64 } had) return had;
-        System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file)!); string made = Visit.NewSecret(); System.IO.File.WriteAllText(file, made); return made;
-    }
+    /// <summary>Where it is kept which lands the player has been to, and what each knows them by.</summary>
+    static string Kept => ProjectSettings.GlobalizePath("user://online");
+    KnownLands _lands = null!;
+    /// <summary>Whether to go in although another land was at this address the last time.</summary>
+    public bool Anyway;
 
     void Begin()
     {
-        if (_keepServer != "" && _visit.ServerKey is { } key && !System.IO.File.Exists(_keepServer)) System.IO.File.WriteAllBytes(_keepServer, key);
+        if (_visit.ServerKey is { } key) _lands.LetIn(key);
         AddChild(_rig = new Rig { Name = "Rig", MaxDist = 160, Bounds = new Vector4(-8200, 8200, -8200, 8200) });
         AddChild(_houses = new Houses { Name = "Houses", Wider = true });
         AddChild(_land = new Land { Name = "Land" }); _land.Begin(_visit.Land, _houses.Kit); _land.Blocked = p => _houses.OnPlot(p, 1.5);
@@ -94,9 +88,9 @@ public partial class OnlineMain : Node3D
         _time += delta; _visit.Step(delta);
         if (_visit.Gone is { } why)
         {
-            _wait.Text = _visit.Dropped ? why + " Trying to get back…" : why; _wait.Visible = true; if (_goneAt < 0) _goneAt = _time;
+            _wait.Text = _visit.Dropped ? why + " Trying to get back…" : why; _wait.Visible = true; if (_goneAt < 0) { _goneAt = _time; if (_visit.Another && _shots == null) AddAnyway(); }
             // Everything is asked for afresh: much may have happened meanwhile.
-            if (_visit.Dropped && _shots == null && _time > _goneAt + 2) { SetProcess(false); GetParent().AddChild(new OnlineMain { Name = "Online again", To = To }); QueueFree(); return; }
+            if (_visit.Dropped && _shots == null && _time > _goneAt + 2) { SetProcess(false); GetParent().AddChild(new OnlineMain { Name = "Online again", To = To, Anyway = Anyway }); QueueFree(); return; }
         }
         // It goes on trying for a while, since a land may still be growing. Whoever waits is told meanwhile what may be wrong.
         else if (!_begun && _visit.ServerKey == null && _time > 8) _wait.Text = "Still looking. " + Address.NoAnswer(_sought.Host, _sought.Port);
