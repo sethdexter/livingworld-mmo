@@ -287,14 +287,21 @@ sealed partial class Dealings
 
     Sheet? Stall()
     {
-        if (OwnStall() is not { } b) return null; var s = _realm.Places[b.Place]; var lines = new List<Line>();
-        lines.Add(new("", new Knob("hands", "Ask who would mind it", b.Clerk < 0), new Knob("till:100", "Put in 100", Me.Coins >= 100), new Knob("till:-1", "Empty the till", b.Till > 0), new Knob("shut", "Give up the stall", true)));
+        if (OwnStall() is not { } b) return null; var s = _realm.Places[b.Place]; var lines = new List<Line>(); long spare = b.Till - _realm.StallCosts(s) * 3;
+        lines.Add(new("", new Knob("hands", "Ask who would mind it", b.Clerk < 0), new Knob("till:100", "Put in 100", Me.Coins >= 100), new Knob($"till:{-Math.Max(2, spare)}", spare < 2 ? "Take the takings" : $"Take {spare:N0}, leaving three days' pay", spare >= 2), new Knob("till:-1", "Empty the till", b.Till > 0), new Knob("shut", "Give up the stall", true)));
         foreach (var w in Enum.GetValues<Ware>())
         {
-            if (Callings.Service(w) || b.Has(w) == 0 && Me.Has(w) == 0) continue; int k = (int)w, ask = b.Ask(w), step = Math.Max(1, ask / 10);
-            lines.Add(new($"{Large(Realm.Named(w))}  ·  {b.Has(w)} on the stall{(ask > 0 ? $" at {Coin(ask)}" : "")}, {Me.Has(w)} in your pack. They go for about {s.Market.Price[k]:0} here.",
-                new Knob($"shelve:{k}", "Put out all", Me.Has(w) > 0), new Knob($"back:{k}", "Take back", b.Has(w) > 0), new Knob($"ask:{k}:{Math.Max(1, ask - step)}", "Cheaper", ask > 1), new Knob($"ask:{k}:{ask + step}", "Dearer", ask > 0),
-                b.Wanted(w) > 0 ? new Knob($"bid:{k}:0:0", $"Stop buying at {b.Bid(w)}", true) : new Knob($"bid:{k}:20:{Math.Max(1, (int)(s.Market.Price[k] * 0.8))}", $"Buy in, up to 20 at {Math.Max(1, (int)(s.Market.Price[k] * 0.8))}", true)));
+            if (Callings.Service(w) || b.Has(w) == 0 && Me.Has(w) == 0) continue; int k = (int)w, ask = b.Ask(w), step = Math.Max(1, ask / 10), goes = _realm.GoesFor(s.Market, w), some = _realm.ToSpare(Me, w); double aDay = Realm.WouldGo(s.Market, w);
+            lines.Add(new($"{Large(Realm.Named(w))}  ·  {b.Has(w)} on the stall{(ask > 0 ? $" at {Coin(ask)}" : "")}, {Me.Has(w)} in your pack. {(aDay < 0.2 ? "Hardly anybody here buys them." : $"For {goes} about {Math.Max(1, aDay):0} a day would go.")}",
+                some > 0 && some < Me.Has(w) ? new Knob($"shelve:{k}:{some}", $"Put out {some}, keep {Me.Has(w) - some}", true) : new Knob($"shelve:{k}:{Me.Has(w)}", "Put out all", Me.Has(w) > 0), new Knob($"back:{k}", "Take back", b.Has(w) > 0),
+                new Knob($"ask:{k}:{goes}", $"Ask {goes}", ask != goes), new Knob($"ask:{k}:{Math.Max(1, ask - step)}", "Cheaper", ask > 1), new Knob($"ask:{k}:{ask + step}", "Dearer", ask > 0)));
+        }
+        // What the stall buys: what is already dealt in, and what the market here sells most of.
+        foreach (var w in Enum.GetValues<Ware>().Where(w => !Callings.Service(w) && (b.Wanted(w) > 0 || b.Has(w) > 0)).Concat(Enum.GetValues<Ware>().Where(w => !Callings.Service(w)).OrderByDescending(w => s.Market.Sold[(int)w] * s.Market.Price[(int)w]).Take(8)).Distinct())
+        {
+            int k = (int)w, upTo = b.Wanted(w), bid = b.Bid(w), usual = Math.Max(1, (int)(s.Market.Price[k] * 0.9)), step = Math.Max(1, bid / 10);
+            lines.Add(upTo > 0 ? new($"Buys {Realm.Named(w)} until there are {upTo}, for up to {Coin(bid)} each", new Knob($"bid:{k}:{upTo + 10}:{bid}", "10 more", true), new Knob($"bid:{k}:{upTo}:{Math.Max(1, bid - step)}", "Give less", bid > 1), new Knob($"bid:{k}:{upTo}:{bid + step}", "Give more", true), new Knob($"bid:{k}:0:0", "Stop buying", true))
+                : new($"{Large(Realm.Named(w))} could be bought in for about {usual}", new Knob($"bid:{k}:10:{usual}", "Buy up to 10", true)));
         }
         return new($"Your stall in {s.Name}", $"{b.Till:N0} coins in the till. {(b.Clerk >= 0 ? $"{_realm.Souls[b.Clerk].Name} minds it for {b.Wage} a day." : $"Nobody minds it, so it is shut. A helper wants about {_realm.ClerkAsks(s)} a day out of the till.")}", lines.ToArray());
     }
@@ -342,8 +349,8 @@ sealed partial class Dealings
             case "drop": if (Mine().FirstOrDefault(t => "drop:" + Name(t.Job) == what) is { } off) _realm.GiveUp(off); break;
             case "leavebed": _realm.LeaveBed(Me); _word = "You give up the bed."; break;
             case "open": if (here != null && _realm.OpenBooth(Me, here.Id) != null) Open("stall"); else _word = "There is no room for a stall of yours here."; break;
-            case "till": if (stall != null) _realm.MoveCoins(stall, N(1) < 0 ? -stall.Till : N(1)); break;
-            case "shelve": if (stall != null && _realm.Shelve(stall, (Ware)N(1), Me.Has((Ware)N(1))) == 0) _word = "The stall will not hold any more."; break;
+            case "till": if (stall != null) _realm.MoveCoins(stall, N(1) == -1 ? -stall.Till : N(1)); break;
+            case "shelve": if (stall != null && _realm.Shelve(stall, (Ware)N(1), N(2)) == 0) _word = "The stall will not hold any more."; break;
             case "back": if (stall != null) _realm.Unshelve(stall, (Ware)N(1), stall.Has((Ware)N(1))); break;
             case "ask": if (stall != null) _realm.SetAsk(stall, (Ware)N(1), N(2)); break;
             case "bid": if (stall != null) _realm.SetBid(stall, (Ware)N(1), N(2), N(3)); break;

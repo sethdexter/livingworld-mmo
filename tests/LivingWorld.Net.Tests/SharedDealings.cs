@@ -295,6 +295,52 @@ public class SharedDealings
         Assert.True(kept && broken, $"{raids} raids, kept {kept}, broken {broken}. {string.Join("; ", why)}");
     }
 
+    /// <summary>A baker with bread to spare is led to a stall of their own, and lives from what it takes: the ground, a helper, goods on it, and its coins without losing the helper.</summary>
+    [Fact]
+    public void AStallOfOnesOwnEarnsWhileItsKeeperIsAway()
+    {
+        var said = new List<string>(); for (int nth = 0; nth < 3; nth++)
+        {
+            var t = new Two(8, 2); var r = t.Realm; var d = t.A; var me = d.Me; me.Lodges = true; var home = r.Places.Where(p => p.Living && p.Market.Seat == p.Id).OrderByDescending(p => p.People).ElementAt(nth); d.At = home.Centre; d.Aims();
+            t.Do(d, "heart:stall"); r.Bring(me, 1500); me.Take(Ware.Tool, 2); me.Take(Ware.Grain, 20); Bench? oven = null;
+            for (int i = 0; i < 900 && oven == null; i++) { double q = 6 + i * .3; oven = r.BeginShop(me, new Point(home.Centre.X + q * Math.Cos(i * 2.4), home.Centre.Y + q * Math.Sin(i * 2.4)), Job.Baker); }
+            if (oven == null) continue; foreach (var (w, n) in Callings.Of(Job.Baker)!.Kit) me.Take(w, (int)Math.Ceiling(n));
+            for (int day = 0; day < 12 && !oven.Gear.Ready; day++) { while (r.WorkShop(me, oven.At).Done) { } Tomorrow(); }
+            Assert.True(oven.Gear.Ready); me.Take(Ware.Bread, 40); me.Take(Ware.Plank, Realm.StallPlanks); if (r.StallFor(me) == null) { said.Add($"no stall would pay in {home.Name}"); continue; }
+            long fetched = 0; int days = 0; Booth? stall = null; for (; days < 12 && fetched == 0; days++)
+            {
+                for (int step = 0; step < 6 && d.Aims().Here.FirstOrDefault(p => p.Id == "stall.best") is { } p; step++)
+                {
+                    said.Add($"{nth}.{days}: {p.What}"); d.At = p.At; long all = r.CountCoins();
+                    if (p.What.StartsWith("Take a stall")) { t.Do(d, "close"); t.Do(d, "mine"); Assert.Contains("open", d.Write()!.Lines.SelectMany(l => l.Knobs).Where(k => k.Can).Select(k => k.Id)); t.Do(d, "open"); stall = r.Booths.Last(b => b.Keeper == me); }
+                    else if (p.What.StartsWith("Find somebody"))
+                    {
+                        Seen(); t.Do(d, "till:100"); var box = t.Do(d, "hands")!.Box!; t.Do(d, $"want:{box.Pledges.First(x => x.Id.StartsWith($"clerk.{stall.Id}.")).Id}"); t.Shake(d); Assert.True(stall.Clerk >= 0);
+                    }
+                    else if (p.What.StartsWith("Put your"))
+                    {
+                        var what = Enum.GetValues<Ware>().First(w => !Callings.Service(w) && me.Has(w) > 0 && p.What.Contains(Realm.Named(w))); int had = me.Has(what) + stall!.Has(what); bool first = stall.Ask(what) == 0; var page = Seen();
+                        if (Find(page, k => k.Can && k.Id.StartsWith($"shelve:{(int)what}:")) is not { } puts) { Assert.Fail($"{p.What}, but the page has\n{string.Join("\n", page.Lines.Select(l => $"{l.Text} [{string.Join(", ", l.Knobs.Select(k => k.Id))}]"))}"); return; }
+                        t.Do(d, puts.Id); Assert.True(stall.Has(what) > 0); Assert.Equal(had, me.Has(what) + stall.Has(what)); if (first) Assert.Equal(r.GoesFor(home.Market, what), stall.Ask(what));
+                    }
+                    else if (p.What.StartsWith("Fetch"))
+                    {
+                        long purse = me.Coins; int clerk = stall!.Clerk; Assert.True(stall.Till > 100, "there is more in the till than was put in"); var take = Seen().Lines.SelectMany(l => l.Knobs).First(k => k.Label.Contains("leaving three days")); Assert.True(take.Can); t.Do(d, take.Id); fetched = me.Coins - purse;
+                        Assert.Equal(p.Pay, fetched); Assert.Equal(r.StallCosts(home) * 3, stall.Till); Tomorrow(); Assert.Equal(clerk, stall.Clerk); break;
+                    }
+                    else break;
+                    Assert.Equal(all, r.CountCoins());
+                }
+                if (stall != null && fetched == 0) { me.Take(Ware.Bread, 6); }      // what their oven makes in the day
+                Tomorrow();
+            }
+            said.Add($"{nth}: {fetched} fetched after {days} days"); if (fetched > 0) return;
+
+            Sheet Seen() { t.Do(d, "close"); t.Do(d, "mine"); return t.Do(d, "stall")!; } void Tomorrow() { do t.Turn(); while (t.A.Now.Hour != 9); d.Now = t.A.Now; }
+        }
+        Assert.Fail(string.Join("\n", said));
+    }
+
     /// <summary>Whoever does what the list says, and nothing else, hires a bench, buys what it takes, works at it spell after spell and sells what they made, all through the pages a guest of a server has.</summary>
     [Fact]
     public void SomebodyLivesByACraftDoingWhatTheListSays()

@@ -27,4 +27,34 @@ public partial class OnlineMain
         }
         GD.Print($"craft: told '{string.Join(" / ", _told)}'");
     }
+
+    /// <summary>A stall of one's own, from taking it to fetching what it took. The server that is run for it has given the player a bakery, and lets days go by once there are goods on the stall.</summary>
+    async Task Stalling(Func<double, Task> wait, Func<string, Task> snap)
+    {
+        async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.05); }
+        async Task Press(Func<Knob, bool> which) { if (_visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Can && which(k)) is { Id: not null } k) { _visit.Do(k.Id); await wait(0.8); } }
+        await Till(() => _visit.Aims.Long.Length > 0, 60); Picks("heart:stall"); await Till(() => _visit.Aims.Heart == "stall" && _visit.Aims.Here.Any(p => p.Id == "stall.best"), 30); await wait(3); await snap("1-what-the-list-says"); string last = ""; ulong stocked = 0;
+        for (int step = 0; step < 40; step++)
+        {
+            // What it has taken can be fetched whenever its keeper comes by, whatever the list says is to be done next.
+            if (stocked > 0 && Time.GetTicksMsec() > stocked + 16000)
+            {
+                _visit.Do("mine"); await Till(() => _visit.Page != null, 4); await wait(0.5); await Press(k => k.Id == "stall");
+                if (_visit.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Can && k.Label.Contains("leaving three days")) == true) { await snap("7-what-it-took"); await Press(k => k.Label.Contains("leaving three days")); await wait(0.5); await snap("8-fetched"); break; }
+                _visit.Do("close"); stocked = Time.GetTicksMsec(); await wait(1);
+            }
+            if (_visit.Aims.Here.FirstOrDefault(p => p.Id == "stall.best") is not { } p || p.What == last) { await wait(2); continue; }
+            last = p.What; _aim = p.Id; await Till(() => Map.Distance(MyPoint, p.At) < 20, 8); await wait(1); _visit.Do("mine"); await Till(() => _visit.Page != null, 4); await wait(0.5);
+            if (p.What.StartsWith("Take a stall")) { await snap("2-taking-the-ground"); await Press(k => k.Id == "open"); await snap("3-an-empty-stall"); }
+            else
+            {
+                await Press(k => k.Id == "stall");
+                if (p.What.StartsWith("Find")) { await Press(k => k.Id == "till:100"); await Press(k => k.Id == "hands"); if (_visit.Page?.Box?.Pledges.Select(x => x.Id).FirstOrDefault(i => i.StartsWith("clerk.")) is { } id) { _visit.Do($"want:{id}"); await wait(0.8); await snap("4-a-helper"); if (_visit.Page?.Box is { } box) _visit.Do($"shake:{box.Stamp}"); await wait(0.8); } }
+                else if (p.What.StartsWith("Put your")) { foreach (var w in Enum.GetValues<Ware>().Where(w => p.What.Contains(Realm.Named(w)))) await Press(k => k.Id.StartsWith($"shelve:{(int)w}:")); await snap("5-goods-on-the-stall"); _visit.Do("close"); await wait(1.5); await snap("6-the-stall"); if (stocked == 0) stocked = Time.GetTicksMsec(); }
+                else if (p.What.StartsWith("Fetch")) { await snap("7-what-it-took"); await Press(k => k.Label.Contains("leaving three days")); await wait(0.5); await snap("8-fetched"); break; }
+            }
+            _visit.Do("close"); await wait(2);
+        }
+        GD.Print($"craft: told '{string.Join(" / ", _told)}'");
+    }
 }

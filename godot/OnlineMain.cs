@@ -225,6 +225,7 @@ public partial class OnlineMain : Node3D
         if (OS.GetCmdlineUserArgs().Contains("--plot")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Plotting(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--axe")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Axing(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--craft")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); await Crafting(Wait, Snap); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--stall")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); await Stalling(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--bell")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); await Belling(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--wild")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Hunting(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--hoods")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(9); await Hoods(Wait, Snap); GetTree().Quit(0); return; }
