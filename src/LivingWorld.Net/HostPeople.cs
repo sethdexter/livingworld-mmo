@@ -27,7 +27,8 @@ public sealed partial class Host
             who.Lodges = false; who.ComeRound();       // if they left while they lay there
         }
         int self = Realm.Settlers.ToList().IndexOf(who); var guest = new Guest { Peer = peer, Line = _knocked[peer].Line!, Id = id, Who = self, At = at, Secret = secret, Deals = new Dealings(_frames, who) { Yards = _yards, Who = self }, Brawl = new Brawl { Fray = new Fray(who) { Winds = true }, HeldUntil = stocks > 0 ? _time + stocks : 0 } };
-        guest.Deals.ShutIn = () => ShutIn(guest); guest.Deals.ClimbOut = () => ClimbOut(guest); guest.Deals.Demand = id => Demand(guest, id); return guest;
+        guest.Deals.ShutIn = () => ShutIn(guest); guest.Deals.ClimbOut = () => ClimbOut(guest); guest.Deals.Demand = id => Demand(guest, id);
+        guest.Deals.Free = _o.FreeBuilding; guest.Deals.Standing = (p, yard) => YardFor(guest, yard) is var y && y.Lots.Refusal(Aimed(y, p)) != null; guest.Deals.PutUp = (p, yard) => PutUp(guest, YardFor(guest, yard), new(Hand.Put, yard, Array.IndexOf(Yards.Names, p.Piece), p.X, p.Z, p.Floor, p.Turns)); return guest;
     }
 
     /// <summary>What is left of a day in the stocks is waited out in the land, not away from it. A game whose line broke hears as well that they are free, if the last it knew was otherwise.</summary>
@@ -68,7 +69,7 @@ public sealed partial class Host
                 while (g.Wants.TryDequeue(out var what)) if (what == "arm") NextArm(g); else if (!g.Brawl.Rooted(_time)) d.Do(what, _time);
                 d.Goes(_time);
                 if (did || d.Stale || d.Reading && _time >= g.PagedAt + 1 || !d.Reading && g.Shown != null) { d.Stale = false; ShowPage(g); }
-                var s = d.Stands(); if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); w.Put((byte)s.Arm); w.Put(s.Limps); w.Put(s.Planks); w.Put(s.Blocks); w.Put(s.Hooded); Send(g, w); }
+                var s = d.Stands(); if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); w.Put((byte)s.Arm); w.Put(s.Limps); w.Put(s.Planks); w.Put(s.Blocks); w.Put(s.Hooded); w.Put(s.Chalk.Plan); w.Put(s.Chalk.Yard); w.Put(s.Chalk.X); w.Put(s.Chalk.Z); w.Put(s.Chalk.Turns); Send(g, w); }
                 if (d.Word() is { } word) { var w = new NetDataWriter(); w.Put((byte)Tells.Word); w.Put(word); Send(g, w); }
             }
             if (_guests.Values.Any(g => g.Deals.Rebuilt)) { foreach (var g in _guests.Values) g.Deals.Rebuilt = false; TellHomes(); }

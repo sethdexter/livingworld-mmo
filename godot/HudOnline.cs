@@ -14,7 +14,7 @@ public partial class RealmHud
     {
         new($"{K("W A S D")} walk, {K("Shift")} runs, {K("Q E")} turn the view, the wheel zooms. {K("F")} does what is nearest: the words at the bottom say what."),
         new($"First, drink at a brook or a well, and get bread. Press {K("F")} at a village's well to hear who needs work done and who has a bed. An arrow then shows the way."),
-        new($"{K("J")} is you, {K("L")} your land and beasts, {K("K")} your workshop. {K("B")} builds, {K("H")} hunts, {K("C")} gathers, {K("X")} rides."),
+        new($"{K("J")} is you, {K("L")} your land and beasts, {K("K")} your workshop. {K("B")} builds, {K("H")} hunts, {K("C")} gathers, {K("U")} splits logs into planks, {K("X")} rides."),
         new("You deal with everybody alike: put down what you give, pick what you want for it, and agree."),
         new($"{K("G")} takes up a weapon, a click strikes, the right button holds up a shield, {K("Space")} springs aside. Blows and springs take breath, and a blow is heaviest just after you have slipped one. Guards come for whoever does wrong. Whoever is killed drops all they carry."),
         new($"{K("Enter")} speaks to those near. {K("F2")} sends a note about the game, if something breaks or makes no sense, to whoever opened this land."),

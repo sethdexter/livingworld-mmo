@@ -7,7 +7,7 @@ public readonly record struct Knob(string Id, string Label, bool Can) { public s
 /// <summary>A page as the server has written it. The game shows it and sends back which button was pressed; it knows nothing of the rules.</summary>
 public sealed record Sheet(string Title, string Note, Line[] Lines, Box? Box = null);
 /// <summary>What a player is in the middle of. It takes a while, and walking off gives it up.</summary>
-public enum Busy : byte { None, Fell, Fish, Hunt, Gather, Till, Clear, Mind, Craft }
+public enum Busy : byte { None, Fell, Fish, Hunt, Gather, Till, Clear, Mind, Craft, Raise, Split }
 /// <summary>What goes along with somebody on the road, for everybody to see: beasts on a rope, a horse led or ridden, a cart and what draws it.</summary>
 public readonly record struct Along(byte Led, bool Horse, bool Riding, bool Cart, bool ByHorse)
 {
@@ -23,7 +23,7 @@ public readonly record struct Thing(Job Craft, float X, float Y, float Built, in
     public static readonly string[] Kit = { "", "chest_ironbound", "bed", "fireplace_stone", "bar_counter" };
 }
 /// <summary>How things stand with a player: what F would do here, their purse and pack, the way to a job, and what they are busy with.</summary>
-public sealed record Standing(string Prompt, string Purse, string Way, Point To, Busy Doing, Along Along, float Swifter, Arm Arm, bool Limps, int Planks, int Blocks, bool Hooded);
+public sealed record Standing(string Prompt, string Purse, string Way, Point To, Busy Doing, Along Along, float Swifter, Arm Arm, bool Limps, int Planks, int Blocks, bool Hooded, Chalk Chalk = default);
 
 /// <summary>
 /// What a player does with the people of the land: buying, selling, jobs, beds, a stall, wood and wild food. Everything is worked out
@@ -64,7 +64,7 @@ sealed partial class Dealings
 
     // ---- what is at hand ----
 
-    enum Hand { Nothing, Spill, Chest, Home, Bar, Lodge, Bunk, Evening, HouseDoor, Ruin, Player, Job, Shop, Stall, Person, Door, Board, Herd, Ground, Water, Tree }
+    enum Hand { Nothing, Site, Spill, Chest, Home, Bar, Lodge, Bunk, Evening, HouseDoor, Ruin, Player, Job, Shop, Stall, Person, Door, Board, Herd, Ground, Water, Tree }
 
     (Hand What, int Id, Undertaking? Job, string Prompt) Look()
     {
@@ -76,6 +76,7 @@ sealed partial class Dealings
         var bed = ToLet(); (Hand, int, Undertaking?, string) Lodge = (Hand.Lodge, 0, null, "F  look at the bed, which is to let"); if (bed != null && Map.Distance(bed.Value.Bed.At, At) < 1.2) return Lodge;
         var bar = AtBar()?.Bar; (Hand, int, Undertaking?, string) Evening = (Hand.Evening, 0, null, "F  look at the bar, which is somebody else's"); if (bar != null && Map.Distance(bar.At, At) < 1.6) return Evening;
         if (_realm.ShopAt(Me, At) is { } x) { var c = Callings.Of(x.Job)!; return (Hand.Shop, 0, null, (x.Gear.Ready ? $"F  work as a {c.Name}" : $"F  work on {c.KitName}") + "  ·  K  your workshop"); }
+        if (_chalk.Plan > 0 && SitePrompt(false) is { } site) return (Hand.Site, 0, null, site);
         // A ruin in a village has stalls and neighbours close by. Whoever stands on its plot, or nearer to its door than to theirs, means the ruin.
         var ruin = _realm.RuinBy(At); double toRuin = ruin == null ? double.MaxValue : ruin.Pitch.Covers(At, 0) ? 0 : Map.Distance(ruin.Pitch.Door, At);
         if (Now.Counters.Where(c => Map.Distance(c.At, At) is var off && off < StallReach && off <= toRuin && (c.Family >= 0 || _realm.Booths[-1 - c.Family] is { Stands: true })).OrderBy(c => Map.Distance(c.At, At)).Cast<Counter?>().FirstOrDefault() is { } s)
@@ -95,7 +96,7 @@ sealed partial class Dealings
         // Somebody may stand at their work beside a ruin all day. The ruin is meant when it is nearer than they are, unless they are close enough to touch.
         if (ruin != null && toRuin < near && near >= 1.2) who = -1;
         if (who >= 0) return (plays ? Hand.Player : Hand.Person, who, null, "F  speak to whoever stands here");
-        if (_realm.DoorAt(At) is { } door && Map.Distance(door.Door.Middle, At) < 1.8) return (Hand.HouseDoor, 0, null, "F  look at the door, which is not yours");
+        if (_realm.DoorAt(At) is { } door && Map.Distance(door.Door.Middle, At) < 1.8) return (Hand.HouseDoor, 0, null, door.Keeper == Me ? "F  see to your door" : "F  look at the door, which is not yours");
         foreach (var h in _realm.Houses) if (h is { Household: >= 0, Complete: true } && Map.Distance(h.Pitch.Door, At) is var off && off < DoorReach && off <= toRuin) return (Hand.Door, h.Household, null, $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door");
         if (ruin != null) return (Hand.Ruin, 0, null, "F  look over the ruin");
         if (ByWell(0)) return (Hand.Board, 0, null, "F  ask at the well who needs work done");
@@ -107,7 +108,7 @@ sealed partial class Dealings
         });
         if (_realm.HearthOf(Me, At) != null) return (Hand.Home, 0, null, "F  see to your hearth");
         if (_realm.ByWater(At)) return (Hand.Water, 0, null, "F  fish  ·  C  gather what grows");
-        if (Sim.Land.At(At) is >= 0 and var c2 && c2 < Now.Trees.Length && Now.Trees[c2] >= WoodToFell) return (Hand.Tree, 0, null, "F  fell a tree  ·  H  hunt  ·  C  gather what grows");
+        if (Sim.Land.At(At) is >= 0 and var c2 && c2 < Now.Trees.Length && Now.Trees[c2] >= WoodToFell) return (Hand.Tree, 0, null, "F  fell a tree  ·  H  hunt  ·  C  gather what grows" + (Me.Has(Ware.Log) > 0 ? "  ·  U  split logs into planks" : ""));
         return (Hand.Nothing, 0, null, "");
     }
     IEnumerable<Undertaking> Mine() => _realm.Tasks.Where(t => t.Who == Me && t.State == JobState.Open);
@@ -133,19 +134,20 @@ sealed partial class Dealings
         if (_toLand is { } to && (to.Holder?.Keeper != Me || Map.Distance(to.At, At) < 6)) _toLand = null;
         string way = _toLand != null ? "your strip" : _marchAt != null && _march != null ? $"the trolls, by {By(_march)}" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {Realm.Counted(t.Job.Count - t.Did, t.Job.What)}" : "";
         string purse = $"{Me.Coins:N0} coins  ·  {Me.Weight} of {Me.Limit} kg{(Me.DaysHungry > 0 ? $"  ·  hungry, {Me.DaysHungry} {(Me.DaysHungry == 1 ? "day" : "days")}" : "")}{(Me.DaysDry > 0 ? Me.DaysDry == 1 ? "  ·  thirsty" : $"  ·  parched, {Me.DaysDry} days" : "")}{(Me.Health < 100 ? $"  ·  {(Me.Limps ? "badly hurt" : "hurt")}, {Me.Health} of 100" : "")}{(Me.Hooded ? "  ·  hood up" : "")}";
-        return new(_busy != Busy.None ? "" : Look().Prompt, purse, way, _toLand?.At ?? (_march != null ? _marchAt : null) ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse), (float)Me.Swifter, InHand, Me.Limps, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded);
+        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy != Busy.None ? "" : Look().Prompt, purse, way, _toLand?.At ?? (_march != null ? _marchAt : null) ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse), (float)Me.Swifter, InHand, Me.Limps, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk);
     }
 
     // ---- what takes a while ----
 
-    void Begin(Busy what, double now, double takes) { if (_busy != Busy.None) return; _page = ""; _busy = what; _busyUntil = now + takes; _busyAt = At; _word = what switch { Busy.Fish => "You wait over the water.", Busy.Hunt => "You go quietly, and look for tracks.", Busy.Gather => "You look through what grows here.", _ => "" }; }
+    void Begin(Busy what, double now, double takes) { if (_busy != Busy.None) return; _page = ""; _busy = what; _busyUntil = now + takes; _busyAt = At; _word = what switch { Busy.Fish => "You wait over the water.", Busy.Hunt => "You go quietly, and look for tracks.", Busy.Gather => "You look through what grows here.", Busy.Split => "You split your logs into planks. Walk off to stop.", _ => "" }; }
     public void Goes(double now)
     {
         _clock = now; if (now >= _drankAt + 1) { _drankAt = now; Drink(); March(); }
         if (_day != Now.Day) { if (_day >= 0) Woken(); _day = Now.Day; }
         if (_busy == Busy.None) return; if (Map.Distance(At, _busyAt) > Strays) { _busy = Busy.None; return; } if (now < _busyUntil) return;
         var what = _busy; _busy = Busy.None;
-        if (what == Busy.Fell) { int logs = _realm.CutTree(Me, At, 3); _word = logs > 0 ? $"{logs} logs." : Me.RoomFor(Ware.Log) == 0 ? "You cannot carry any more." : "There is nothing left here worth felling."; }
+        if (what == Busy.Raise) OnePiece(now); else if (what == Busy.Split) OnePlank(now);
+        else if (what == Busy.Fell) { int logs = _realm.CutTree(Me, At, 3); _word = logs > 0 ? $"{logs} logs." : Me.RoomFor(Ware.Log) == 0 ? "You cannot carry any more." : "There is nothing left here worth felling."; }
         else if (what is Busy.Till or Busy.Clear) _word = _realm.TillHere(Me, At).Say; else if (what == Busy.Mind) _word = _realm.Mind(Me, At).Say; else if (what == Busy.Craft) _word = _realm.WorkShop(Me, At).Say;
         else _word = _realm.Seek(Me, what switch { Busy.Fish => Wild.Fish, Busy.Hunt => Wild.Game, _ => Wild.Greens }, At).Say;
     }
@@ -312,6 +314,8 @@ sealed partial class Dealings
             case "horse": _word = Ride(!Me.Riding); return;
             case "use": if (_page != "") Open(""); else Use(now); return;
             case "hunt": Begin(Busy.Hunt, now, SeekSeconds); return;
+            case "split": Split(now); return;
+            case "raise": Raise(now); return;
             case "gather": Begin(Busy.Gather, now, SeekSeconds); return;
         }
         if (SwapDo(what)) return;
@@ -368,6 +372,7 @@ sealed partial class Dealings
         switch (what)
         {
             case Hand.Spill: TakeUp(); break;
+            case Hand.Site: Raise(now); break;
             case Hand.Chest: Open("chest:" + id); break;
             case Hand.Home: Open("home"); break;
             case Hand.Bar: Open("bar"); break;

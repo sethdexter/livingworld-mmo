@@ -372,6 +372,9 @@ public partial class BuildPanel : PanelContainer
         Chosen += _ => { foreach (var o in _plans.GetChildren()) if (o is Button ob) ob.ButtonPressed = false; };
     }
 
+    /// <summary>Takes a plan in hand, as its button does.</summary>
+    public void Press(string plan) { Planned?.Invoke(plan); _inHand = ""; }
+
     void Show(string group)
     {
         _group = group;

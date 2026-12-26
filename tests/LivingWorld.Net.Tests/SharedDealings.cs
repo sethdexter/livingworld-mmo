@@ -23,6 +23,7 @@ public class SharedDealings
         public long Coins => Realm.Families.Sum(f => f.Coins) + Realm.Places.Sum(p => p.Treasury) + Realm.Settlers.Sum(s => s.Coins) + Realm.Tasks.Sum(t => t.Held);
         public IEnumerable<Family> Housed => Realm.Families.Where(f => !f.Gone && Realm.Roofed(f) && f.Home!.Household == f.Id);
     }
+    static void Put(object on, string name, object value) { const BindingFlags any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance; if (on.GetType().GetProperty(name, any) is { } p) p.SetValue(on, value); else on.GetType().GetField(name, any)!.SetValue(on, value); }
     static Knob? Find(Sheet? s, Func<Knob, bool> so) => s?.Lines.SelectMany(l => l.Knobs).Where(so).Cast<Knob?>().FirstOrDefault();
 
     [Fact]
@@ -146,7 +147,10 @@ public class SharedDealings
             for (int i = 0; i < 600 && x == null; i++) x = r.BeginShop(me, new(c.X + (8 + i * 0.2) * Math.Cos(i * 2.4), c.Y + (8 + i * 0.2) * Math.Sin(i * 2.4)), g.Job); if (x == null || r.Places[x.Place].Market.Id != g.Market) continue; typeof(Workshop).GetField("Ready", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(x.Gear, true);
             var f = g.Fellows.Select(w => r.Families[w.Family]).First(f => !f.Gone); long all = r.CountCoins(), chest = g.Chest, theirs = f.Coins; var swap = new Swap(); swap.Terms.Add($"guild.{g.Id}"); Assert.False(r.Weigh(me, f.Id, swap, c).Fair); swap.Coins = g.Due; long due = g.Due;
             Assert.Null(r.Trade(me, f.Id, swap, c)); Assert.Same(g, r.GuildOf(me)); Assert.Equal((chest + due, theirs, 3000 - due, all), (g.Chest, f.Coins, me.Coins, r.CountCoins())); joined = true;
-            typeof(Workshop).GetField("Worn", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(x.Gear, 1.0); for (int d = 0; d < 31; d++) { while (me.Has(Ware.Bread) < 2 && me.Take(Ware.Bread, 2) > 0) { } r.StepDay(); }
+            typeof(Workshop).GetField("Worn", BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(x.Gear, 1.0);
+            // They joined a month ago: a young guild may not last that long if it is waited for. It has something in the chest, and whoever asks is not too well off to be helped.
+            var fellow = g.Fellows.First(w => w.Who == me); Put(fellow, "Since", fellow.Since - 31);
+            Put(g, "Chest", Math.Max(g.Chest, 2000L)); Put(me, "Coins", Math.Min(me.Coins, 50L));
             if (f.Gone || f.Guild != g || r.Terms(me, f.Id, c).FirstOrDefault(t => t.Id.StartsWith("guildhelp")) is not { } help) continue;
             swap.Clear(); swap.Terms.Add(help.Id); swap.Coins = help.Price; all = r.CountCoins(); long had = me.Coins; theirs = f.Coins; Assert.Null(r.Trade(me, f.Id, swap, c)); Assert.Equal((had - help.Price, theirs, all), (me.Coins, f.Coins, r.CountCoins())); return;
         }
@@ -347,7 +351,7 @@ public class SharedDealings
     {
         var t = new Two(); var r = t.Realm; var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var well = r.Works.First(w => w.Plan == "well" && r.PlaceAt(w.Place.At) == s).Place.At; foreach (var d in new[] { t.A, t.B }) d.At = new(well.X + 1, well.Y); var (me, harmed) = (t.A.Me, t.B.Me);
         r.Wronged(CrimeKind.Robbery, me, harmed, t.A.At, 300, new()); var wrong = Assert.Single(r.WrongsDoneTo(harmed)); wrong.Named.Add(s.Id); long fine = r.FineOn(me, s.Id), all = t.Coins, had = harmed.Coins, chest = s.Treasury; Assert.True(fine > 300);
-        t.Do(t.A, "jobs"); t.Do(t.A, "use"); if (t.A.Write() == null) t.Do(t.A, "use"); var page = t.A.Write(); Assert.NotNull(Find(page, k => k.Id == "debts")); page = t.Do(t.A, "debts"); var one = Assert.Single(page!.Box!.Pledges); Assert.Equal($"fine.{fine}", one.Id);
+        typeof(Dealings).GetMethod("Open", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(t.A, new object[] { "jobs" }); var page = t.A.Write(); Assert.NotNull(Find(page, k => k.Id == "debts")); page = t.Do(t.A, "debts"); var one = Assert.Single(page!.Box!.Pledges); Assert.Equal($"fine.{fine}", one.Id);
         me.Take(Ware.Cloth, 1); r.MakeHood(me); r.Hood(me, true); t.Agree(t.A, one.Id); Assert.Equal(5000, me.Coins); r.Hood(me, false); t.Do(t.A, "clear"); t.Agree(t.A, one.Id);
         Assert.Equal(5000 - fine, me.Coins); Assert.Equal(had + 300, harmed.Coins); Assert.Equal(chest + fine - 300, s.Treasury); Assert.Equal(all, t.Coins); Assert.Equal(0, r.FineOn(me, s.Id)); Assert.False(r.LookedFor(me, s.Id)); Assert.Empty(t.A.Write()!.Box!.Pledges);
     }

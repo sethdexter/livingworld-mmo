@@ -1,0 +1,59 @@
+using LivingWorld.Sim;
+namespace LivingWorld.Net;
+
+/// <summary>A house marked out and not finished: which plan (one more than its place in <see cref="HousePlan.All"/>, or 0 for none), in whose yard, its middle in metres east and south, and how it is turned.</summary>
+public readonly record struct Chalk(byte Plan, int Yard, float X, float Z, byte Turns)
+{
+    public HousePlan? House => Plan > 0 && Plan <= HousePlan.All.Count ? HousePlan.All[Plan - 1] : null;
+    public IEnumerable<Planned> Pieces => House?.At(X, Z, Turns) ?? Array.Empty<Planned>();
+}
+
+// Raising a house from a plan, and splitting logs into planks. Both go on for as long as whoever began stays there and has what it takes. What a
+// piece costs and where it may stand is as for any piece put up by hand (HostYards.cs).
+sealed partial class Dealings
+{
+    /// <summary>Three blows of a hammer for each piece, and two of an axe for each plank, as when somebody plays alone.</summary>
+    const double PieceSeconds = 1.86, SplitSeconds = 1.6; const double SiteReach = 7;
+    Chalk _chalk; int _split;
+    /// <summary>What is marked out. It is only chalk on the ground, and is forgotten when they leave.</summary>
+    public Chalk Marked { get => _chalk; set { if (_busy == Busy.Raise) _busy = Busy.None; _chalk = value; } }
+    /// <summary>Whether a piece of a plan stands already in a yard, and puts one up there, or says why not.</summary>
+    public Func<Planned, int, bool> Standing = (_, _) => true; public Func<Planned, int, string?> PutUp = (_, _) => null;
+    /// <summary>True where building costs nothing.</summary>
+    public bool Free;
+
+    List<Planned> Left() { var left = _chalk.Pieces.Where(p => !Standing(p, _chalk.Yard)).ToList(); if (left.Count == 0) _chalk = default; return left; }
+    bool BySite(double reach) => _chalk.House is { } plan && Map.Distance(At, new(_chalk.X, -_chalk.Z)) < Math.Max(reach, plan.Half + 3);
+    static int Planks(IEnumerable<Planned> all) => all.Sum(p => Lots.PartOf(p.Piece)!.Planks);
+
+    string? SitePrompt(bool atWork)
+    {
+        if (!BySite(atWork ? SiteReach : 0)) return null; var left = Left(); if (left.Count == 0 || _chalk.House is not { } plan) return null; string up = $"{plan.Pieces.Count - left.Count} of {plan.Pieces.Count} pieces up";
+        return atWork ? up : $"F  go on with {plan.Label.ToLower()}: {up}, {Planks(left)} planks still to go{(Me.Has(Ware.Log) > 0 ? "  ·  U  split your logs into planks" : "")}";
+    }
+    string? Lacks(List<Planned> left)
+    {
+        var part = Lots.PartOf(left[0].Piece)!; if (Free || Me.CanPutUp(part)) return null;
+        return $"You are out of planks: {part.Label.ToLower()} takes {part.Planks} and you carry {Me.Has(Stuff.Plank)}. The rest of it wants {Planks(left)}. It stays marked out here.{(Me.Has(Ware.Log) > 0 ? " U splits your logs into planks." : "")}";
+    }
+
+    void Raise(double now)
+    {
+        if (!BySite(SiteReach)) return; var left = Left(); if (left.Count == 0) return; if (Lacks(left) is { } lacks) { _word = lacks; return; } Begin(Busy.Raise, now, PieceSeconds);
+    }
+    /// <summary>The next piece goes up. They go on to the one after it by themselves.</summary>
+    void OnePiece(double now)
+    {
+        var left = Left(); if (left.Count == 0 || !BySite(SiteReach) || _chalk.House is not { } plan) return; if (Lacks(left) is { } lacks) { _word = lacks; return; }
+        string? said = PutUp(left[0], _chalk.Yard); if (!Standing(left[0], _chalk.Yard)) { _word = said ?? "It would not go up."; return; }
+        if (left.Count == 1) { _chalk = default; _word = $"{plan.Label} of your own stands. Go in, and make a bed in it."; return; }
+        left.RemoveAt(0); if (Lacks(left) is { } more) { _word = more; return; } _busy = Busy.Raise; _busyUntil = now + PieceSeconds;
+    }
+
+    void Split(double now) { if (_busy != Busy.None) return; if (_realm.WhyNotCleave(Me) is { } no) { _word = no; return; } _split = 0; Begin(Busy.Split, now, SplitSeconds); }
+    void OnePlank(double now)
+    {
+        var did = _realm.Cleave(Me); if (did.Done) _split++; string? no = did.Done ? _realm.WhyNotCleave(Me) : did.Say; if (no == null) { _busy = Busy.Split; _busyUntil = now + SplitSeconds; return; }
+        _word = $"{_split} {(_split == 1 ? "plank" : "planks")} split. {no}";
+    }
+}

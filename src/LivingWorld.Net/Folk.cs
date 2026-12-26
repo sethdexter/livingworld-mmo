@@ -78,5 +78,5 @@ public static class Folk
     public static Arm Holds(Figure figure) => figure switch { Figure.Militia => Arm.Spear, Figure.MilitiaSword or Figure.Guard => Arm.SwordAndShield, Figure.MilitiaMaul => Arm.Maul, Figure.Woodcutter => Arm.Axe, Figure.Miner => Arm.Pick, Figure.Builder or Figure.Smith => Arm.Hammer, _ => Arm.None };
     /// <summary>What they are seen to do at their work.</summary>
     internal static Does WorkOf(Figure figure) => figure switch { Figure.Woodcutter => Does.Chop, Figure.Miner => Does.Mine, Figure.Smith or Figure.Builder => Does.Hammer, Figure.Farmer or Figure.Farmwife => Does.Fork, Figure.Baker => Does.Knead, Figure.Innkeeper => Does.Serve, _ => Does.Stand };
-    public static Does At(Busy what) => what switch { Busy.Fell or Busy.Clear => Does.Chop, Busy.Gather or Busy.Till => Does.Fork, Busy.Mind or Busy.Craft => Does.Knead, Busy.Fish or Busy.Hunt => Does.Stab, _ => Does.Stand };
+    public static Does At(Busy what) => what switch { Busy.Fell or Busy.Clear or Busy.Split => Does.Chop, Busy.Raise => Does.Hammer, Busy.Gather or Busy.Till => Does.Fork, Busy.Mind or Busy.Craft => Does.Knead, Busy.Fish or Busy.Hunt => Does.Stab, _ => Does.Stand };
 }

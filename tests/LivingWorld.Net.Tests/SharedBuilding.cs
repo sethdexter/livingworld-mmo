@@ -36,6 +36,20 @@ public class SharedBuilding
         a.TakeDown(a.Who, x + 1, z, 0); Assert.True(Until(host, both, () => Pieces(a, 1) && Pieces(b, 1))); Assert.Equal(had - 3, ann.Has(Stuff.Plank)); a.TakeBack(); Assert.True(Until(host, both, () => a.Built.Count == 0 && b.Built.Count == 0)); Assert.Equal(had, ann.Has(Stuff.Plank)); Assert.Null(host.Realm.BuiltBy(new(x + 1, -(z + 1))));
     }
 
+    /// <summary>A hut is marked out from a plan and goes up piece by piece while they stand at it, stops when they walk off or the planks run out, and goes on from there; logs are split for the rest.</summary>
+    [Fact]
+    public void AHutIsRaisedFromAPlan()
+    {
+        var (host, a, b, both, ann, bob, x, z) = Site(); using var h = host; using var p = a; using var q = b; var told = new List<string>(); a.Told += told.Add; ann.Spend(Stuff.Plank, ann.Has(Stuff.Plank)); ann.Take(Stuff.Plank, 11); ann.Spend(Ware.Log, ann.Has(Ware.Log)); int all = HousePlan.Hut.Pieces.Count, takes = HousePlan.Hut.Planks; bool Says(string what) => told.Any(t => t.Contains(what)); int n = 0;
+        a.Do("raise"); a.MarkOut(a.Who, HousePlan.Hut, x + 61, z + 1, 0); Assert.True(Until(host, both, () => Says("Too far away"), 3)); Assert.Equal(0, a.Stands.Chalk.Plan);
+        a.MarkOut(a.Who, HousePlan.Hut, x + 1, z + 1, 0); Assert.True(Until(host, both, () => a.Stands.Chalk.House == HousePlan.Hut, 3)); Assert.Equal((x + 1f, z + 1f), (a.Stands.Chalk.X, a.Stands.Chalk.Z)); Assert.Equal(11, ann.Has(Stuff.Plank)); Assert.True(Pieces(b, 0));
+        Place(host, b, new(x + 9, -(z + 3))); Place(host, a, new(x + 1, -(z + 3.5))); a.Do("use"); Assert.True(Until(host, both, () => a.Stands.Doing == Busy.Raise && b.About.Values.Any(s => s.Does == Does.Hammer), 3)); Assert.True(Until(host, both, () => Pieces(a, 1) && Pieces(b, 1), 4)); Assert.Contains($"1 of {all} pieces up", a.Stands.Prompt);
+        Place(host, a, new(x + 1, -(z + 4.5))); Until(host, both, () => false, 2.5); Assert.Equal(Busy.None, a.Stands.Doing); Assert.True(Pieces(a, 1)); Place(host, a, new(x + 1, -(z + 3.5)));       // walked off
+        a.Do("raise"); Assert.True(Until(host, both, () => Says("You are out of planks"), 12)); n = a.Built.Values.Sum(l => l.Lot.Pieces.Count); Assert.InRange(n, 2, all - 1); Assert.Equal(11 - HousePlan.Hut.Pieces.Take(n).Sum(k => Lots.PartOf(k.Piece)!.Planks), ann.Has(Stuff.Plank)); Assert.Equal(HousePlan.Hut, a.Stands.Chalk.House);
+        int had = ann.Has(Stuff.Plank); ann.Take(Ware.Log, 2); a.Do("split"); Assert.True(Until(host, both, () => b.About.Values.Any(s => s.Does == Does.Chop), 3)); Assert.True(Until(host, both, () => Says("2 planks split"), 6)); Assert.Equal((had + 2, 0), (ann.Has(Stuff.Plank), ann.Has(Ware.Log)));
+        ann.Take(Stuff.Plank, takes); a.Do("raise"); Assert.True(Until(host, both, () => Says("of your own stands"), 14)); Assert.True(Until(host, both, () => Pieces(b, all) && a.Stands.Chalk.Plan == 0, 3)); Assert.Equal(11 + 2 + takes - takes, ann.Has(Stuff.Plank)); Assert.Equal("F  see to your door", a.Stands.Prompt);
+    }
+
     [Fact]
     public void AFriendBuildsOnItOnceTheyAreLet()
     {
@@ -321,7 +335,7 @@ public class SharedBuilding
             // A wall along the outside of each of those squares, where one can stand.
             (Point A, Point B)[] Round(Point home, int far) { double cx = Math.Floor(home.X / 2) * 2 + 1, cy = Math.Floor(home.Y / 2) * 2 + 1; return Ring(home, far).SelectMany(q => new[] { (2, 0), (-2, 0), (0, 2), (0, -2) }.Select(d => (A: q, B: new Point(q.X + d.Item1, q.Y + d.Item2)))).Where(e => Math.Max(Math.Abs(e.B.X - cx), Math.Abs(e.B.Y - cy)) > 2 * far + 1 && r.WhyNotBuild(ann, Mid(e)) == null).ToArray(); }
             static Point Mid((Point A, Point B) e) => new((e.A.X + e.B.X) / 2, (e.A.Y + e.B.Y) / 2);
-            var found = r.Places.Where(p => p.Living).SelectMany(p => p.Families).Select(i => r.Families[i]).Where(f => !f.Gone && f.Members.Count > 0).SelectMany(f => new[] { 3, 4, 5, 6, 7, 8 }.Select(far => (F: f, Ring: Round(r.HomeOf(f), far)))).FirstOrDefault(x => x.Ring.Length >= 4 && r.WouldBeInTheWay(ann, x.Ring.SelectMany(e => new[] { e.A, e.B }).Distinct().ToArray(), x.Ring) is { } said && said.Contains("shut") && said.Contains(r.NameOf(x.F))); if (found.F == null) continue;
+            var found = r.Places.Where(p => p.Living).SelectMany(p => p.Families).Select(i => r.Families[i]).Where(f => !f.Gone && f.Members.Count > 0 && r.Works.Any(w => w.Plan == "well" && Map.Distance(w.Place.At, r.HomeOf(f)) < 400)).SelectMany(f => new[] { 3, 4, 5, 6, 7, 8 }.Select(far => (F: f, Ring: Round(r.HomeOf(f), far)))).FirstOrDefault(x => x.Ring.Length >= 4 && r.WouldBeInTheWay(ann, x.Ring.SelectMany(e => new[] { e.A, e.B }).Distinct().ToArray(), x.Ring) is { } said && said.Contains("shut") && said.Contains(r.NameOf(x.F))); if (found.F == null) continue;
             var (home, ring) = (r.HomeOf(found.F), found.Ring); Place(host, b, home); var told = new List<string>(); a.Told += told.Add; int up = 0;
             foreach (var q in ring.Select(Mid)) { Place(host, a, new(q.X + 1.2, q.Y + 1.2)); while (ann.Has(Stuff.Plank) < 8 && ann.Take(Stuff.Plank, 1) > 0) { } a.PutUp(a.Who, "wall_timber", (float)q.X, (float)-q.Y, 0, 0); up++; Assert.True(Until(host, both, () => Pieces(a, up) && Pieces(b, up), 5), $"{up} of {ring.Length}: {string.Join(" / ", told)}"); Until(host, both, () => false, 0.12); }       // no faster than a hand may ask
             Assert.Contains(told, t => t.Contains("shut") || t.Contains("further")); int had = ann.Has(Stuff.Plank); long coins = ann.Coins;

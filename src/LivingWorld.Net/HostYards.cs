@@ -5,7 +5,7 @@ using LivingWorld.Sim;
 namespace LivingWorld.Net;
 
 /// <summary>What a player's game asks of the builder's hand.</summary>
-enum Hand : byte { Put, Take, Undo, May }
+enum Hand : byte { Put, Take, Undo, May, Mark }
 
 // What the players build by hand. A game says which piece it would like where; whether it can stand there, whether it is paid for and
 // what comes of it is worked out here, by the same rules as when somebody plays alone (Building.cs, RealmBuilt.cs).
@@ -20,7 +20,7 @@ public sealed partial class Host
     void HearHand(Guest g, NetDataReader from)
     {
         var w = new Wish((Hand)from.GetByte(), from.GetInt(), from.GetUShort(), from.GetFloat(), from.GetFloat(), from.GetByte(), from.GetByte());
-        if (w.Hand > Hand.May || w.Piece >= Yards.Names.Length || !float.IsFinite(w.X) || !float.IsFinite(w.Z) || Math.Abs(w.X) > 20_000 || Math.Abs(w.Z) > 20_000 || w.Floor > Lots.TopFloor) throw new InvalidDataException("no such piece");
+        if (w.Hand > Hand.Mark || w.Hand == Hand.Mark && w.Piece >= HousePlan.All.Count || w.Piece >= Yards.Names.Length || !float.IsFinite(w.X) || !float.IsFinite(w.Z) || Math.Abs(w.X) > 20_000 || Math.Abs(w.Z) > 20_000 || w.Floor > Lots.TopFloor) throw new InvalidDataException("no such piece");
         if (g.Hands < 1 || g.Wishes.Count >= 16) return; g.Hands--; g.Wishes.Enqueue(w);
     }
 
@@ -30,11 +30,22 @@ public sealed partial class Host
         while (g.Wishes.TryDequeue(out var w))
         {
             // Whoever is not let build there has the ground looked at for a yard of their own.
-            var yard = _yards.Find(w.Yard) is { } y && y.Lets(g.Who) ? y : _yards.Of(g.Who);
+            var yard = YardFor(g, w.Yard);
             if (w.Hand == Hand.May) { string why = Realm.WhyNotBuild(Realm.Settlers[yard.Keeper], new(w.X, -w.Z)) ?? ""; var to = new NetDataWriter(); to.Put((byte)Tells.Site); to.Put(w.X); to.Put(w.Z); to.Put(why); to.Put((float)Realm.GroundRent(new(w.X, -w.Z))); Send(g, to); continue; }
             if (g.Brawl.Rooted(_time)) continue;
-            string? said = w.Hand switch { Hand.Put => PutUp(g, yard, w), Hand.Take => TakeDown(g, yard, w), _ => TakeBack(g) }; if (said != null) g.Deals.Say(said);
+            string? said = w.Hand switch { Hand.Put => PutUp(g, yard, w), Hand.Take => TakeDown(g, yard, w), Hand.Mark => MarkOut(g, yard, w), _ => TakeBack(g) }; if (said != null) g.Deals.Say(said);
         }
+    }
+
+    Yard YardFor(Guest g, int asked) => _yards.Find(asked) is { } y && y.Lets(g.Who) ? y : _yards.Of(g.Who);
+    static Aim Aimed(Yard yard, in Planned p) => yard.Lots.AimAt(Lots.PartOf(p.Piece)!, p.X, p.Z, p.Floor, p.Turns);
+
+    /// <summary>Marks a house out from a plan, if every piece of it could stand there. Nothing is paid for until it goes up.</summary>
+    string? MarkOut(Guest g, Yard yard, Wish w)
+    {
+        var plan = HousePlan.All[w.Piece]; var (x, z) = plan.MiddleAt(w.X, w.Z); if (Map.Distance(new(x, -z), g.At) > Yards.Reach + 6) return "Too far away. Walk closer."; var chalk = new Chalk((byte)(w.Piece + 1), yard.Keeper, x, z, (byte)(w.Turns % 4)); var keeper = Realm.Settlers[yard.Keeper];
+        foreach (var p in chalk.Pieces) { var aim = Aimed(yard, p); if ((yard.Lots.Refusal(aim) ?? Realm.WhyNotBuild(keeper, new(aim.X, -aim.Z))) is { } no) return no; }
+        g.Deals.Marked = chalk; return Realm.WouldBeInTheWay(keeper, chalk.Pieces.Where(p => p.Floor == 0 && p.Piece.StartsWith("floor")).Select(p => new Point(p.X, -p.Z)).ToArray());
     }
 
     string? PutUp(Guest g, Yard yard, Wish w)
