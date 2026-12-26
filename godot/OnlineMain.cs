@@ -193,7 +193,7 @@ public partial class OnlineMain : Node3D
     /// <summary>For trying it without hands: waits for another player, takes pictures while both walk, says a word, and leaves.</summary>
     async void RunShots(string dir)
     {
-        System.IO.Directory.CreateDirectory(dir); var lean = _lean; _lean = Vector2.Zero;
+        dir = System.IO.Path.GetFullPath(dir); System.IO.Directory.CreateDirectory(dir); var lean = _lean; _lean = Vector2.Zero;
         async Task Wait(double s) { double until = _time + s; while (_time < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
         async Task Snap(string name) { if (DisplayServer.GetName() == "headless") return; await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f); }
         if (OS.GetCmdlineUserArgs().Contains("--blunder")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Blunder(Wait, Snap); GetTree().Quit(0); return; }

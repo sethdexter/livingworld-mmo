@@ -83,7 +83,7 @@ public partial class Houses : Node3D
 
     public override void _Ready()
     {
-        _kit = Kit.Load();
+        _kit = Kit.Shared;
         _long = _kit.Plans["house_long"]; _inn = _kit.Plans["inn"]; _shop = _kit.Plans["shop"];
         // A plan the kit does not have is left out, so an older kit still makes a town.
         (KitPlan, float)[] Shares(params (string Plan, float Share)[] shares)

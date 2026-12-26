@@ -176,7 +176,7 @@ public partial class DoorRun : Node
     public required string Dir; public string? Join; public bool Closes, Own, Far; public string Password = "";
     public override async void _Ready()
     {
-        Directory.CreateDirectory(Dir); bool well = true;
+        Dir = Path.GetFullPath(Dir); Directory.CreateDirectory(Dir); bool well = true;
         async Task Wait(double s) => await ToSignal(GetTree().CreateTimer(s), SceneTreeTimer.SignalName.Timeout);
         async Task Snap(string name) { if (DisplayServer.GetName() == "headless") return; await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(Path.Combine(Dir, name + ".jpg"), 0.9f); }
         async Task<T?> Until<T>(Func<T?> what, double s) where T : class { for (ulong end = Time.GetTicksMsec() + (ulong)(s * 1000); Time.GetTicksMsec() < end;) { if (what() is { } got) return got; await Wait(0.2); } return null; }

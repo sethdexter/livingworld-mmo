@@ -409,7 +409,14 @@ public sealed class Kit
     }
     Vector4 _sight;
 
-    public static Kit Load()
+    static Kit? _one;
+    /// <summary>
+    /// The kit, read once for as long as the game runs: every land is built of the same pieces. Reading it again on the way from one land to
+    /// another took its time, and could meet the engine putting away the last one.
+    /// </summary>
+    public static Kit Shared { get { var kit = _one ??= Load(); kit.SetSight(Vector4.Zero); return kit; } }
+
+    static Kit Load()
     {
         var kit = new Kit();
         using var doc = JsonDocument.Parse(FileAccess.GetFileAsString("res://kit/kit.json"));
