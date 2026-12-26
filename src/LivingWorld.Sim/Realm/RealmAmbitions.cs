@@ -121,6 +121,14 @@ public sealed partial class Realm
             var c = Callings.Of(l.Job)!; var set = GearHere(who, s.Centre).FirstOrDefault(g => g.Job == l.Job);
             return $"What {s.Name} pays best for is a {c.Name}: about {l.Gain + l.Hire:N0} coins a day with your own gear. For {c.KitName} it takes {string.Join(", ", c.Kit.Select(k => Counted(Math.Ceiling(k.N), k.W)))} and about {ADays(c.KitDays / 0.7)}{(set.Price > 0 ? $", or {set.Price:N0} coins for the {NameOf(Families[set.Family])} family's" : "")}. K where you want it.";
         }
+        // Where a stall would pay, and what it would live on.
+        string Pitch()
+        {
+            string planks = $"It takes {StallPlanks} planks, and you carry {who.Has(Ware.Plank)}.";
+            if (StallFor(who) is not { } best) return _benches.Exists(x => x.Keeper == who && x.Lent < 0 && x.Gear.Ready) ? $"Have a day's goods from your workshop in hand and three days' pay for a helper and the ground. Bread, meat, flour and ale go fastest. {planks}" : $"Get a workshop first. A helper and the ground cost {(Nearest() is { } by ? $"about {StallCosts(by):N0} coins" : "coins")} every day, and only goods you make yourself pay for that. {planks}";
+            string of = best.Of.Count > 0 ? $" {Large(Named(best.Of[0].What))} at {best.Of[0].Price:N0} from the {NameOf(Families[best.Of[0].Family])} family in {Places[Families[best.Of[0].Family].Place].Name} would go for about {best.Of[0].Sells:N0} there." : "";
+            return $"One in {best.Seat.Name} would bring about {best.ADay:N0} coins a day, with a helper and the ground paid.{of} {planks} J opens it.";
+        }
         string Short() { if (Nearest() is not { } s) return ""; var m = s.Market; var all = Enumerable.Range(0, (int)Ware.Building).Where(w => m.Unmet[w] >= 0.5).OrderByDescending(w => m.Unmet[w] * m.Price[w]).Take(3).Select(w => Named((Ware)w)).ToList(); return all.Count == 0 ? "" : $" In {s.Name} there is not enough {string.Join(", ", all)}."; }
         Settlement? Nearest() => Places.Where(p => p.Living && !Shuns(p, who)).OrderBy(p => Map.Distance(p.Centre, at)).FirstOrDefault();
 
@@ -129,7 +137,7 @@ public sealed partial class Realm
             var stalls = _booths.Where(b => b.Keeper == who && b.Stands).ToList(); bool helped = _benches.Exists(b => b.Keeper == who && b.HandOn >= 0) || HoldingOf(who) is { Came: > 0 } || _hostels.Exists(h => h.Keeper == who && h.Host >= 0);
             all.Add(new("stall", "A business that runs without you", "Coin that comes in while you are off in the woods.", new Rung[]
             {
-                new("A stall at the market", $"Open one in a village with a market. It takes {StallPlanks} planks, and you carry {who.Has(Ware.Plank)}.", stalls.Count > 0, who.Has(Ware.Plank) / (double)StallPlanks),
+                new("A stall at the market", Pitch(), stalls.Count > 0, who.Has(Ware.Plank) / (double)StallPlanks),
                 new("Something sold from it", $"Put on it what people are short of, for less than the others ask.{Short()}", Once("sold", stalls.Exists(b => b.TookToday > 0))),
                 new("Somebody to mind it", "Whoever has no work of their own will do it for a wage.", Once("clerk", stalls.Exists(b => b.Clerk >= 0))),
                 new("Hands for other work", "At your bench, on your land or at your door: they come if the pay is right.", Once("hands", helped)),

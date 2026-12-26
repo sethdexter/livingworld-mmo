@@ -9,9 +9,9 @@ namespace LivingWorld.View;
 // Some days lived by a craft by a new life, doing what the list says and nothing else: --fixed-fps 20 -- --trade-shots <dir> [--seed n]
 public partial class RealmMain
 {
-    async void RunTradeShots(string dir)
+    async void RunTradeShots(string dir, string heart = "trade", int days = 14)
     {
-        DirAccess.MakeDirRecursiveAbsolute(dir); int bad = 0; _asked = false; double played = 0; var snapped = new HashSet<string>(); var stepsSaid = new List<string>();
+        DirAccess.MakeDirRecursiveAbsolute(dir); int bad = 0; _asked = false; double played = 0; long fetched = 0; var snapped = new HashSet<string>(); var stepsSaid = new List<string>();
         async Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
         async Task Snap(string name) { if (!snapped.Add(name)) return; RenderingServer.RenderLoopEnabled = true; await Frames(2); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png"); RenderingServer.RenderLoopEnabled = false; }
         void Check(bool ok, string what) { GD.Print($"trade {(ok ? "ok  " : "FAIL")} {what}"); if (!ok) bad++; }
@@ -22,15 +22,27 @@ public partial class RealmMain
         try
         {
             _shots = null; Opening(false); await Frames(3); _card!.FindChildren("*", "Button", true, false).OfType<Button>().First(b => b.Text == "Begin a new life").EmitSignal(BaseButton.SignalName.Pressed); while (_growTo >= 0) await Frames(1); _shots = dir;
-            await Frames(20); var me = _self!; long had = me.Coins; Picks("heart:trade"); await Frames(3); Prospecting(true); foreach (var p in _prospects) GD.Print($"trade --   {p.Id}: {p.What}. {p.Why}"); GD.Print($"trade --   {_realm.Ambitions(me, MyPoint).First(a => a.Id == "trade").Next?.How}");
+            await Frames(20); var me = _self!; if (heart == "stall") _realm.Bring(me, 1000); long had = me.Coins; // A stall comes after some weeks of earning.
+            Picks("heart:" + heart); await Frames(3); Prospecting(true); foreach (var p in _prospects) GD.Print($"trade --   {p.Id}: {p.What}. {p.Why}"); GD.Print($"trade --   {_realm.Ambitions(me, MyPoint).First(a => a.Id == heart).Next?.How}");
             Check(_prospects.Exists(p => p.Id is "craft.day.best" or "tool"), "a day at a craft, or the tool for it, is on the list"); await Snap("01-what-pays-here"); int worked = 0;
-            for (int day = 1; day <= 14; day++)
+            for (int day = 1; day <= days; day++)
             {
-                long morning = me.Coins; stepsSaid.Clear(); string did = ""; int stuck = 0, moves = 0; int today = _realm.Day;
+                long morning = me.Coins; stepsSaid.Clear(); var doneToday = new HashSet<string>(); string did = ""; int stuck = 0, moves = 0; int today = _realm.Day;
                 for (int step = 0; step < 30 && stuck < 2; step++)
                 {
-                    Prospecting(true); var p = _prospects.FirstOrDefault(p => p.Id == "food" && p.What.StartsWith("Buy") && me.DaysHungry > 0) ?? _prospects.FirstOrDefault(p => p.Id == "tool") ?? _prospects.FirstOrDefault(p => p.Id == "craft.day.best") ?? _prospects.FirstOrDefault(p => p.Id == "sell.here.best"); if (p == null) break;
+                    Prospecting(true); var p = _prospects.FirstOrDefault(p => p.Id == "food" && p.What.StartsWith("Buy") && me.DaysHungry > 0) ?? _prospects.FirstOrDefault(p => p.Id == "stall.best" && !doneToday.Contains(p.What)) ?? _prospects.FirstOrDefault(p => p.Id == "tool") ?? _prospects.FirstOrDefault(p => p.Id == "craft.day.best") ?? _prospects.FirstOrDefault(p => p.Id == "sell.here.best"); if (p == null) break;
                     stepsSaid.Add(p.What); if (_aim != p.Id) Picks(p.Id); await Go(p.At); string was = $"{me.Coins} {me.Weight:0.0} {me.DayLeft(_realm.Day):0.00} {_realm.Benches.Count}"; int family = -1; Ask(() => family = _realm.Families.Where(f => !f.Gone).OrderBy(f => Map.Distance(Realm.Roofed(f) ? f.Home!.Pitch.Door : _realm.HomeOf(f), p.At)).First().Id, wait: true);
+                    if (p.Id == "stall.best" && !p.What.StartsWith("Buy"))
+                    {
+                        doneToday.Add(p.What); GD.Print($"trade --   {p.What}: {p.Why}"); var place = _realm.Places.Where(s => s.Living).OrderBy(s => Map.Distance(s.Centre, p.At)).First(); var b = MyStall(place.Id); played += 8;
+                        if (p.What.StartsWith("Take a")) { FolkDo("folk:open"); Check(MyStall(place.Id) != null, "the stall is yours"); await Snap("11-a-stall-of-ones-own"); }
+                        else if (b == null) { Check(false, $"{p.What}: no stall there"); break; }
+                        else if (p.What.StartsWith("Find somebody")) { Open("stall"); for (int i = 0; i < 2 && b.Till < 200 && me.Coins >= 100; i++) FolkDo("folk:till:100"); Open("hands"); await Frames(3); await Snap("12-who-would-mind-it"); Agree("hands", t => t.Id.StartsWith($"clerk.{b.Id}.")); GD.Print($"trade --   minded by {(b.Clerk < 0 ? "nobody" : _realm.Souls[b.Clerk].Name)}, till {b.Till}"); }
+                        else if (p.What.StartsWith("Put your")) { Open("stall"); foreach (var w in Enum.GetValues<Ware>()) if (!Callings.Service(w) && me.Has(w) > 0 && p.What.Contains(Realm.Named(w))) { FolkDo($"folk:shelve:{(int)w}:{_realm.ToSpare(me, w)}"); FolkDo($"folk:ask:{(int)w}:{_realm.GoesFor(place.Market, w)}"); } await Frames(3); await Snap("13-goods-on-the-stall"); }
+                        else if (p.What.StartsWith("Fetch")) { Open("stall"); await Frames(3); await Snap("14-what-it-took"); fetched += p.Pay; FolkDo($"folk:till:{-p.Pay}"); }
+                        else if (p.What.StartsWith("Give up")) { Open("stall"); FolkDo("folk:shut"); }
+                        ClosePage(); continue;
+                    }
                     if (p.What.StartsWith("Work as") && p.What.EndsWith("for a day"))
                     {
                         did += p.What[8..^10] + " "; Open($"trade:{family}"); var t = _realm.Terms(me, family, MyPoint).FirstOrDefault(t => t.Id.StartsWith("bench.") && _realm.LivingsHere(me, _realm.PlaceAt(MyPoint, 1000)!, me.DayLeft(_realm.Day)).First(l => l.Family == family).Job == (Job)int.Parse(t.Id.Split('.')[2]));
@@ -57,7 +69,7 @@ public partial class RealmMain
                 Prospecting(true); GD.Print($"trade --   day {day}: {string.Join("; ", stepsSaid)}: {me.Coins - morning:+#,0;-#,0;0} coins, {me.DayLeft(_realm.Day) * 100:0}% of the day left, carries {string.Join(", ", Enum.GetValues<Ware>().Where(w => me.Has(w) > 0).Select(w => $"{me.Has(w)} {Realm.Named(w)}"))}"); if (day == 1) await Snap("05-the-day-after-the-work");
                 FolkDo("folk:morning"); while (_skip != null) await Frames(1); await Frames(5);
             }
-            Check(worked > 0 && me.Coins > had / 4, $"fourteen days by a craft: {had:N0} coins became {me.Coins:N0}, about {played / 60:0.0} minutes at the keyboard, walking included; {string.Join(", ", me.Learnt().Select(l => $"{l.What} {Mastery.Level(l.Skill)}"))}"); GD.Print($"trade --   {_realm.Ambitions(me, MyPoint).First(a => a.Id == "trade").Next?.How}"); ShowAims(true); await Frames(3); await Snap("06-what-comes-next");
+            Check(worked > 0 && me.Coins > had / 4, $"{days} days: {had:N0} coins became {me.Coins:N0}{(heart == "stall" ? $", {fetched:N0} fetched from the stall, {_realm.Booths.Where(b => b.Stands && b.Keeper == me).Sum(b => b.Till):N0} in its till" : "")}, about {played / 60:0.0} minutes at the keyboard, walking included; {string.Join(", ", me.Learnt().Select(l => $"{l.What} {Mastery.Level(l.Skill)}"))}"); GD.Print($"trade --   {_realm.Ambitions(me, MyPoint).First(a => a.Id == heart).Next?.How}"); ShowAims(true); await Frames(3); await Snap("06-what-comes-next");
         }
         catch (Exception e) { GD.PrintErr(e); bad++; }
         finally { RenderingServer.RenderLoopEnabled = true; GD.Print($"trade done, {bad} failing"); GetTree().Quit(bad == 0 ? 0 : 1); }

@@ -242,7 +242,7 @@ public sealed partial class Realm
         if (!b.Stands || b.Clerk >= 0) return false; var who = WouldMind(Places[b.Place], b.Keeper).FirstOrDefault(p => soul < 0 || p.Id == soul);
         if (who == null) return false; b.Clerk = who.Id; b.Wage = (int)Math.Ceiling(Asks(who)); who.Doing = Doing.Work; Know(b.Keeper, who.Family); b.Keeper.Touch(); return true;
     }
-    public int Shelve(Booth b, Ware w, int count) { if (!b.Stands || Callings.Service(w)) return 0; int n = Math.Min(Math.Min(count, b.Keeper.Has(w)), (int)((Booth.Holds - b.Weight) / Math.Max(0.1, Callings.Weighs[(int)w]))); if (n <= 0 || !b.Keeper.Spend(w, n)) return 0; b.Books.Stock[(int)w] += n; if (b.Books.Ask[(int)w] == 0) b.Books.Ask[(int)w] = Math.Max(1, (int)Places[b.Place].Market.Price[(int)w]); return n; }
+    public int Shelve(Booth b, Ware w, int count) { if (!b.Stands || Callings.Service(w)) return 0; int n = Math.Min(Math.Min(count, b.Keeper.Has(w)), (int)((Booth.Holds - b.Weight) / Math.Max(0.1, Callings.Weighs[(int)w]))); if (n <= 0 || !b.Keeper.Spend(w, n)) return 0; b.Books.Stock[(int)w] += n; if (b.Books.Ask[(int)w] == 0) b.Books.Ask[(int)w] = GoesFor(Places[b.Place].Market, w); return n; }
     public int Unshelve(Booth b, Ware w, int count) { int n = b.Keeper.Take(w, Math.Min(count, b.Has(w))); b.Books.Stock[(int)w] -= n; return n; }
     public bool SetAsk(Booth b, Ware w, int price) { if (!b.Stands || price < 1 || price > 1_000_000) return false; b.Books.Ask[(int)w] = price; b.Keeper.Touch(); return true; }
     /// <summary>Puts coins in the till, or takes them out if the number is negative. Returns what was moved.</summary>

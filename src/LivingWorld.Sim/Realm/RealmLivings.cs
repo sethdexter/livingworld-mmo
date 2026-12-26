@@ -95,7 +95,9 @@ public sealed partial class Realm
         double Until(Living l) => l.Stuff + Math.Max(0, Callings.Of(l.Job)!.KitDays / 0.7 / Able(who) + 4 - Fare(who)) * s.Market.Plain;
         // One day's work finds buyers more easily than twenty: what the village goes through in a day, and is short of, says how long it lasts.
         double Lasts(Livelihood c) => Math.Min(1, c.Makes.Max(m => (s.Market.Sold[(int)m.W] * 0.5 + s.Market.Unmet[(int)m.W]) / Math.Max(0.5, m.N * HandAt(who, c.Job))));
-        return LivingsHere(who, s).Select(l => Steady(l, s)).Where(l => l.Gain + l.Hire >= 15 && Comes(l) > 0 && Costs(l) + Until(l) <= who.Coins).OrderByDescending(l => Comes(l) * (1 + 2 * Math.Max(0, Has(l)))).Cast<Living?>().FirstOrDefault();
+        // Whoever has their heart on a stall looks first for a craft that could keep one.
+        double Keeps(Living l) => who.HeartOn == "stall" && ADayOnAStall(who, s, l.Job) - StallCosts(s) >= 10 ? 2 : 1;
+        return LivingsHere(who, s).Select(l => Steady(l, s)).Where(l => l.Gain + l.Hire >= 15 && Comes(l) > 0 && Costs(l) + Until(l) <= who.Coins).OrderByDescending(l => Comes(l) * (1 + 2 * Math.Max(0, Has(l))) * Keeps(l)).Cast<Living?>().FirstOrDefault();
     }
     /// <summary>What they still have to buy before they can put that gear together here, and who has it. What is null they have, or nobody sells.</summary>
     (Ware What, int Count, int Family, int Price)? KitFor(Settler who, Livelihood c, Settlement s)
@@ -113,11 +115,16 @@ public sealed partial class Realm
     /// <summary>Whether they have enough by them for a spell at it.</summary>
     static bool CanWork(Settler who, Bench x) => x.Gear.Ready ? Callings.Of(x.Job)!.Takes.All(t => x.Stock[(int)t.W] + who.Has(t.W) >= t.N * HandAt(who, x.Job) * ASpell * 0.1) : Lacks(x).All(l => who.Has(l.W) >= l.N);
 
+    /// <summary>Whether somebody means to live by what they make. Whoever wants a stall does too: there is seldom a living in only buying and selling.</summary>
+    static bool WantsTrade(Settler who) => who.HeartOn is "trade" or "stall";
+    /// <summary>What they are gathering for gear of their own, and will not part with.</summary>
+    HashSet<Ware> Plans(Settler who, Settlement s) => WantsTrade(who) && who.Coins >= 50 && !_benches.Exists(b => b.Keeper == who && b.Lent < 0) && SetsUpAs(who, s) is { } up ? Callings.Of(up.Job)!.Kit.Select(k => k.W).ToHashSet() : new();
+
     /// <summary>The household here that would give most for what they carry and can spare, and what for.</summary>
     (int Family, long Coins, List<(Ware What, int Count)> For)? Buyer(Settler who, Settlement s)
     {
         (int, long, List<(Ware, int)>)? best = null; double fare = Fare(who);
-        var plans = who.HeartOn == "trade" && who.Coins >= 50 && !_benches.Exists(b => b.Keeper == who && b.Lent < 0) && SetsUpAs(who, s) is { } up ? Callings.Of(up.Job)!.Kit.Select(k => k.W).ToHashSet() : new();
+        var plans = Plans(who, s);
         foreach (int i in s.Families) if (!Families[i].Gone)
         {
             long sum = 0; var what = new List<(Ware, int)>(); long purse = Families[i].Coins;

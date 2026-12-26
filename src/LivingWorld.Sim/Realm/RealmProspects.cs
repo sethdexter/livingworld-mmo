@@ -31,7 +31,7 @@ public sealed partial class Realm
         if (near.Count == 0 && Places.Where(s => s.Living).OrderBy(s => Map.Distance(s.Centre, at)).FirstOrDefault() is { } far) return new() { new($"place.{far.Id}", ProspectKind.Need, $"Find your way to {far.Name}", $"{far.People} people live there. Nobody is nearer.", far.Centre, 0, 0, Map.Distance(far.Centre, at)) };
         if (near.Count == 0) return all;
         var here = near[0]; var open = here.Families.Select(i => Families[i]).Where(f => !f.Gone && f.Members.Count > 0 && !Shuns(f, who)).ToList();
-        Needs(); Craft(); foreach (var s in near) Work(s); Fights();
+        Needs(); Craft(); if (StallAsks(who, at) is { } booth) Put("stall.best", ProspectKind.Need, booth.What, booth.Why, booth.To, who.HeartOn == "stall" ? 4.6 : 3, booth.Pay); foreach (var s in near) Work(s); Fights();
         var needs = all.Where(a => a.Kind == ProspectKind.Need).OrderByDescending(a => a.Worth).Take(2).ToList(); var fight = all.Where(a => a.Kind == ProspectKind.Fight).OrderByDescending(a => a.Worth).Take(1).ToList(); var gain = all.Where(a => a.Kind == ProspectKind.Gain).OrderByDescending(a => a.Worth).Take(1).ToList();
         // Not three of a kind: of work of one sort for one village only the best is worth a line.
         var work = all.Where(a => a.Kind == ProspectKind.Work).GroupBy(a => string.Join('.', a.Id.Split('.')[..3])).Select(g => g.MaxBy(a => a.Worth)!).OrderByDescending(a => a.Worth).Take(Math.Max(1, most - needs.Count - gain.Count - fight.Count));
@@ -80,7 +80,7 @@ public sealed partial class Realm
                         { led = true; Put(Id, ProspectKind.Need, $"Fetch {Named(none)} from {s.Name}", $"Nobody in {here.Name} can spare any for {c.KitName}. There they ask {has.Price:N0} each, {Map.Distance(at, s.Centre) / 1000:0.0} km off.{(none == Ware.Log ? " Or fell a few trees yourself." : "")}", s.Centre, 4.5); break; }
             }
             // Whoever has tried a craft and wants to live by one is better off with gear of their own.
-            bool heart = who.HeartOn == "trade"; var offer = led || left < 0.5 || bench is { Gear.Ready: true } ? default : LivingsHere(who, here, left).FirstOrDefault(x => x.Family >= 0 && x.Gain >= (heart && !who.Done.Contains("craft") ? 1 : 15));
+            bool heart = WantsTrade(who); var offer = led || left < 0.5 || bench is { Gear.Ready: true } ? default : LivingsHere(who, here, left).FirstOrDefault(x => x.Family >= 0 && x.Gain >= (heart && !who.Done.Contains("craft") ? 1 : 15));
             // Bare hands get little more than half as much done, at a bench as on the land.
             if (who.Has(Ware.Tool) == 0 && (heart || bench != null || HoldingOf(who) is { Strips.Count: > 0 }) && open.SelectMany(f => Dealing(who, f.Id).Where(b => b.Sells && b.What == Ware.Tool && b.Price <= who.Coins * 0.5).Select(b => (f, b))).OrderBy(x => x.b.Price).FirstOrDefault() is { f: not null } t)
                 Put("tool", ProspectKind.Need, $"Buy a tool from the {NameOf(t.f)} family", $"They ask {t.b.Price:N0}. With bare hands you get little more than half as much done in a day, on the land or at a bench.", Door(t.f), 4.8);

@@ -448,12 +448,12 @@ public partial class RealmMain
     {
         title = note = ""; if (_realm.PlaceAt(MyPoint) is not { } s || MyStall(s.Id) is not { } b) return false; var me = _self!;
         title = $"Your stall in {s.Name}"; note = $"{b.Till:N0} coins in the till. {(b.Clerk >= 0 ? $"{_realm.Souls[b.Clerk].Name} minds it for {b.Wage} a day." : $"Nobody minds it, so it is shut. A helper wants about {_realm.ClerkAsks(s)} a day out of the till.")}";
-        rows.Add(new("", ("folk:hands", "Ask who would mind it", b.Clerk < 0), ("folk:till:100", "Put in 100", me.Coins >= 100), ("folk:till:-1", "Empty the till", b.Till > 0), ("folk:shut", "Give up the stall", true)));
+        rows.Add(new("", ("folk:hands", "Ask who would mind it", b.Clerk < 0), ("folk:till:100", "Put in 100", me.Coins >= 100), ($"folk:till:{-Math.Max(2, b.Till - _realm.StallCosts(s) * 3)}", b.Till <= _realm.StallCosts(s) * 3 + 1 ? "Take the takings" : $"Take {Math.Max(0, b.Till - _realm.StallCosts(s) * 3):N0}, leaving three days' pay", b.Till > _realm.StallCosts(s) * 3 + 1), ("folk:till:-1", "Empty the till", b.Till > 0), ("folk:shut", "Give up the stall", true)));
         foreach (var w in Enum.GetValues<Ware>())
         {
             if (Callings.Service(w) || b.Has(w) == 0 && me.Has(w) == 0) continue; int k = (int)w, ask = b.Ask(w), step = Math.Max(1, ask / 10);
-            rows.Add(new($"{Large(Realm.Named(w))}  ·  {b.Has(w)} on the stall{(ask > 0 ? $" at [color=#e3a857]{ask}[/color]" : "")}, {me.Has(w)} in your pack. They go for about {s.Market.Price[k]:0} here.",
-                ($"folk:shelve:{k}", "Put out all", me.Has(w) > 0), ($"folk:back:{k}", "Take back", b.Has(w) > 0), ($"folk:ask:{k}:{Math.Max(1, ask - step)}", "Cheaper", ask > 1), ($"folk:ask:{k}:{ask + step}", "Dearer", ask > 0)));
+            rows.Add(new($"{Large(Realm.Named(w))}  ·  {b.Has(w)} on the stall{(ask > 0 ? $" at [color=#e3a857]{ask}[/color]" : "")}, {me.Has(w)} in your pack. {(Realm.WouldGo(s.Market, w) < 0.2 ? "Hardly anybody here buys them." : $"For {_realm.GoesFor(s.Market, w)} about {Math.Max(1, Realm.WouldGo(s.Market, w)):0} a day would go.")}",
+                _realm.ToSpare(me, w) is > 0 and var spare && spare < me.Has(w) ? ($"folk:shelve:{k}:{spare}", $"Put out {spare}, keep {me.Has(w) - spare}", true) : ($"folk:shelve:{k}", "Put out all", me.Has(w) > 0), ($"folk:back:{k}", "Take back", b.Has(w) > 0), ($"folk:ask:{k}:{_realm.GoesFor(s.Market, w)}", $"Ask {_realm.GoesFor(s.Market, w)}", ask != _realm.GoesFor(s.Market, w)), ($"folk:ask:{k}:{Math.Max(1, ask - step)}", "Cheaper", ask > 1), ($"folk:ask:{k}:{ask + step}", "Dearer", ask > 0)));
         }
         // What the stall buys: what is already dealt in, and what the market here sells most of.
         var deals = Enum.GetValues<Ware>().Where(w => !Callings.Service(w) && (b.Wanted(w) > 0 || b.Has(w) > 0)).Concat(Enum.GetValues<Ware>().Where(w => !Callings.Service(w)).OrderByDescending(w => s.Market.Sold[(int)w] * s.Market.Price[(int)w]).Take(8)).Distinct();
@@ -554,8 +554,8 @@ public partial class RealmMain
                 case "makehood": say = _realm.MakeHood(me).Say; break;
                 case "coat": say = _realm.ChangeClothes(me).Say; break;
                 case "open": if (here != null && _realm.OpenBooth(me, here.Id) != null) next = "stall"; else say = "There is no room for a stall of yours here."; break;
-                case "till": if (stall != null) _realm.MoveCoins(stall, N(2) < 0 ? -stall.Till : N(2)); break;
-                case "shelve": if (stall != null && _realm.Shelve(stall, (Ware)N(2), me.Has((Ware)N(2))) == 0) say = "The stall will not hold any more."; break;
+                case "till": if (stall != null) _realm.MoveCoins(stall, N(2) == -1 ? -stall.Till : N(2)); break;
+                case "shelve": if (stall != null && _realm.Shelve(stall, (Ware)N(2), w.Length > 3 ? N(3) : me.Has((Ware)N(2))) == 0) say = "The stall will not hold any more."; break;
                 case "back": if (stall != null) _realm.Unshelve(stall, (Ware)N(2), stall.Has((Ware)N(2))); break;
                 case "ask": if (stall != null) _realm.SetAsk(stall, (Ware)N(2), N(3)); break;
                 case "shut": if (stall != null) { _realm.CloseBooth(stall); next = ""; } break;
