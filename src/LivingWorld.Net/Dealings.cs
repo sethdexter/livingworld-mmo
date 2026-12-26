@@ -167,7 +167,7 @@ sealed partial class Dealings
     public Sheet? Write()
     {
         if (_page == "") return null; var parts = _page.Split(':'); int id = parts.Length > 1 ? int.Parse(parts[1]) : -1;
-        var sheet = parts[0] switch { "trade" => Trade(id), "chest" => ChestPage(id), "home" => HomePage(), "lodge" => LodgePage(), "ruin" => RuinPage(), "bunk" => BunkPage(), "bar" => BarPage(), "door" => DoorPage(), "evening" => EveningPage(), "booth" => Theirs(id), "hand" => Hands(id), "person" => Person(id), "gift" => Gift(id), "jobs" => Jobs(), "beds" => Beds(), "stall" => Stall(), "mine" => MyPage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => ByWell(Slack) || BySomebody() || _realm.ShopAt(Me, At) != null ? Of(GuildPage) : null, "muster" => ByWell(Slack) || BySomebody() ? Of(MusterPage) : null, _ => null };
+        var sheet = parts[0] switch { "trade" => Trade(id), "chest" => ChestPage(id), "home" => HomePage(), "lodge" => LodgePage(), "ruin" => RuinPage(), "bunk" => BunkPage(), "bar" => BarPage(), "door" => DoorPage(), "evening" => EveningPage(), "booth" => Theirs(id), "hand" => Hands(id), "person" => Person(id), "gift" => Gift(id), "jobs" => Jobs(), "wanted" => WantedPage(), "beds" => Beds(), "stall" => Stall(), "mine" => MyPage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => ByWell(Slack) || BySomebody() || _realm.ShopAt(Me, At) != null ? Of(GuildPage) : null, "muster" => ByWell(Slack) || BySomebody() ? Of(MusterPage) : null, _ => null };
         if (sheet == null) { _page = ""; _offered.Clear(); return null; }
         foreach (var l in sheet.Lines) foreach (var k in l.Knobs) if (k.Can) _offered.Add(k.Id);
         return sheet;
@@ -228,6 +228,7 @@ sealed partial class Dealings
     {
         if (Near.FirstOrDefault(n => n.Id == id).Deals is not { } them) return null; Drink(); them.Drink();       // so that the land knows where both of them stand
         if (!_realm.Beside(Me, them.Me)) return null; var lines = new List<Line>();
+        if (SoughtHere(them.Me, them.At) is { } w) lines.Add(new($"[color=#d08770]{w.Place.Name} is looking for them, for {w.For}.[/color] {Worth(w.Price)} They are brought in by being struck down here."));
         bool lets = Yards.Find(Who)?.Helpers.Contains(them.Who) == true, letsMe = Yards.Find(them.Who)?.Helpers.Contains(Who) == true;
         lines.Add(new((lets ? "They may build on your houses, and take down what they put up themselves." : "You could let them build on your houses. They pay for what they put up, and can take down nothing of yours. Rent for the ground is yours to pay.") + (letsMe ? " You may build on theirs." : ""), new Knob($"{(lets ? "nohelp" : "help")}:{id}", lets ? "No more" : "Let them build", true)));
         PeaceRows(lines, id, them); var offers = Offers(id, "give", "givecoins", w => them.Me.RoomFor(w) > 0); lines.AddRange(offers);
@@ -261,6 +262,7 @@ sealed partial class Dealings
         if (_realm.PlaceAt(At) is not { } s || !ByWell(Slack) && !BySomebody()) return null;
         _board = _realm.Board(s.Id).OrderByDescending(j => j.Pay).Take(20).ToList(); var lines = new List<Line>();
         if (_realm.Threats(s.Id).Count > 0) lines.Add(new("People talk of trolls near by.", new Knob("muster", "Hear what they say", true)));
+        if (_realm.WantedIn(s.Id).Count > 0) lines.Add(new("People talk of somebody the village is looking for.", new Knob("wanted", "Hear whom", true)));
         if (_realm.Guilds.Any(g => g.Market == s.Market.Id)) lines.Add(new("Some of the crafts here keep a guild.", new Knob("guild", "Ask about them", true)));
         WrongRows(lines);
         lines.Add(new("", new Knob("beds", "Ask who has a bed for the night", true)));
@@ -344,7 +346,7 @@ sealed partial class Dealings
         var w = what.Split(':'); int N(int i) => int.Parse(w[i]); var stall = OwnStall(); var here = _realm.PlaceAt(At);
         switch (w[0])
         {
-            case "trade" or "jobs" or "beds" or "stall" or "land" or "shop" or "guild" or "muster": Open(what); break;
+            case "trade" or "jobs" or "beds" or "stall" or "land" or "shop" or "guild" or "muster" or "wanted": Open(what); break;
             case "buy" or "sell":
                 bool buys = w[0] == "buy"; var ware = (Ware)N(2);
                 if (_realm.Dealing(Me, N(1)).FirstOrDefault(b => b.What == ware && b.Sells == buys) is not { Count: > 0 } deal || (buys ? deal.Price > N(4) : deal.Price < N(4))) { _word = buys ? "They no longer have it at that price." : "They will not take it at that price now."; break; }

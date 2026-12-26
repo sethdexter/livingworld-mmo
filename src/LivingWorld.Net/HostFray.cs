@@ -32,6 +32,8 @@ public sealed partial class Host
         public readonly Dictionary<int, Chaser> Chasers = new(); public readonly Dictionary<int, (Look Look, Job Job)> Beside = new();
         /// <summary>Those who are striking back at them, whom they have struck of late, and who had hold of them when they went down.</summary>
         public readonly Dictionary<int, Rival> Rivals = new(); public readonly HashSet<int> Struck = new(); public double RouseAt, StruckAt = -999; public int TakenBy = -1;
+        /// <summary>Where they were brought in when they went down, and what is said to them of it.</summary>
+        public (Settlement Place, string Say)? BroughtTo;
         public bool Rooted(double now) => DownAt >= 0 || now < HeldUntil;
     }
     /// <summary>A troll this near has no choice but to fight; people this near count as company; from this far they see a fight; from this near those who will not fight run.</summary>
@@ -139,7 +141,12 @@ public sealed partial class Host
         var v = hit.Brawl; bool caught = Shielded(hit) && Math.Abs(Turn(hit.Facing, Math.Atan2(g.At.Y - hit.At.Y, g.At.X - hit.At.X))) <= Combat.ShieldArc;
         int harm = Math.Max(1, (int)Math.Round(with.Harm * Duel.PersonTakes * (caught ? Combat.ShieldLets : 1))); var me = g.Deals.Me; var them = hit.Deals.Me;
         // Whoever strikes first does wrong, whether or not anybody dies of it. Whoever strikes back does not, nor is every blow of one fight another wrong.
-        if (!Recently(them, me))
+        if (!Recently(them, me) && g.Deals.SoughtHere(them, hit.At) is { } sought)
+        {
+            // The village would have done the same. If they strike back they begin it.
+            if (!(_forTheVillage.TryGetValue((me, them), out double told) && _time - told < Duel.Began)) g.Deals.Say($"{sought.Place.Name} is looking for them, and nobody here holds it against you."); _forTheVillage[(me, them)] = _time;
+        }
+        else if (!Recently(them, me))
         {
             if (!Recently(me, them) && them.Health > harm) { var deed = Realm.Wronged(CrimeKind.Blows, me, them, g.At, 0, g.Deals.Saw()); if (deed.Seen > 0) g.Deals.Say($"You struck first. {deed.Say}"); }
             _began[(me, them)] = _time;
@@ -248,6 +255,8 @@ public sealed partial class Host
     }
     /// <summary>Metres a second somebody makes who is running from a blow, and how far from home they still make for it. Whoever is out on the roads has only the road.</summary>
     const double Runs = 4.6, ByHome = 600;
+    /// <summary>Blows on somebody a village is looking for, struck in that village, and when.</summary>
+    readonly Dictionary<(Settler By, Settler To), double> _forTheVillage = new();
     bool Recently(Settler by, Settler to) => _began.TryGetValue((by, to), out double at) && _time - at < Duel.Began;
 
     void Slain(Guest g, int troll, Point at, double facing) { Dies(troll, at, facing, true); long had = Realm.Slay(g.Deals.Me, troll); g.Deals.Say(had > 0 ? $"The troll is down. It had {had:N0} coins on it." : "The troll is down."); }
@@ -256,8 +265,20 @@ public sealed partial class Host
     {
         var b = g.Brawl; var me = g.Deals.Me; b.DownAt = _time; b.DownBy = troll; b.Fray.Break(); b.Chasers.Clear(); g.Blow = null; g.Deals.Stop(); g.Deals.Do("close", _time); if (me.Riding) Realm.Mount(me, false); Tell(g, Blow.Down);
         if (by == null) { g.Deals.Say("You are struck down."); return; }
-        bool fair = Recently(me, by.Deals.Me); Realm.Fall(me, g.At, _o.Falls, fair); g.Deals.Say("You are killed.");
+        bool fair = Recently(me, by.Deals.Me);
+        if (BroughtIn(g, by) is { } said) { Realm.Fall(me, g.At, _o.Falls, fair); by.Deals.Say(said); _began.Remove((me, by.Deals.Me)); _began.Remove((by.Deals.Me, me)); return; }
+        Realm.Fall(me, g.At, _o.Falls, fair); g.Deals.Say("You are killed.");
         by.Deals.Say(fair ? "They are dead. They began it, and nobody can hold it against you." : "They are dead. " + Realm.Wronged(CrimeKind.Killing, by.Deals.Me, me, g.At, 0, by.Deals.Saw()).Say); _began.Remove((me, by.Deals.Me)); _began.Remove((by.Deals.Me, me));
+    }
+    /// <summary>
+    /// If the village they fall in is looking for them, its people take them from whoever struck them down, and give the price for it.
+    /// They pay out of their purse before it falls, and stand in the stocks for the rest. Returns what is said to whoever did it.
+    /// </summary>
+    string? BroughtIn(Guest g, Guest by)
+    {
+        var b = g.Brawl; var me = g.Deals.Me; Realm.Drink(me, g.At); Realm.Drink(by.Deals.Me, by.At); if (Realm.PlaceAt(g.At) is not { } place || Realm.WhyNotBringIn(by.Deals.Me, me, place.Id) != null) return null;
+        var (paid, _, days, say) = Realm.BringIn(by.Deals.Me, me, place.Id); Answers(g); if (days > 0) b.HeldUntil = _time + Duel.Dark + days * Duel.StocksADay;
+        b.BroughtTo = (place, $"{place.Name} was looking for you, and you have been brought in. {Answered(paid, days)}"); g.Deals.Say($"You are struck down, and {place.Name} was looking for you."); return say;
     }
     /// <summary>The people they set about have beaten them down. They keep what they carry, and answer for what they did where those people live.</summary>
     void HandedOver(Guest g)
@@ -269,7 +290,13 @@ public sealed partial class Host
     /// <summary>They come round where the nearest people live, badly hurt, and with whatever they were left.</summary>
     void Rise(Guest g)
     {
-        var b = g.Brawl; var me = g.Deals.Me; if (b.TakenBy >= 0) { HandedOver(g); return; } var place = Realm.PlaceAt(g.At, 1e9)!; string lost = _o.Falls == Falls.Nothing ? "" : _o.Falls == Falls.Goods ? "Your coins and goods lie where you fell. " : "All you had on you lies where you fell. ";
+        var b = g.Brawl; var me = g.Deals.Me; if (b.TakenBy >= 0) { HandedOver(g); return; }
+        if (b.BroughtTo is { } to)
+        {
+            me.ComeRound(); b.BroughtTo = null; b.DownAt = -1; b.HitBy = null; b.Fray.Foes.Clear(); b.Fray.Allies.Clear(); b.Beside.Clear(); Move(g, Clear(to.Place.Centre)); if (b.HeldUntil > _time) Tell(g, Blow.Held);
+            g.Deals.Say(to.Say + (_o.Falls == Falls.Nothing ? "" : " What else you had on you lies where you fell.")); return;
+        }
+        var place = Realm.PlaceAt(g.At, 1e9)!; string lost = _o.Falls == Falls.Nothing ? "" : _o.Falls == Falls.Goods ? "Your coins and goods lie where you fell. " : "All you had on you lies where you fell. ";
         if (b.DownBy >= 0) { var (where, coins, food) = Realm.Beaten(me, b.DownBy, g.At); place = where; lost = coins > 0 && food > 0 ? $"The trolls took {coins:N0} coins and your food. " : coins > 0 ? $"The trolls took {coins:N0} coins. " : food > 0 ? "The trolls took your food. " : ""; } else me.ComeRound();
         b.DownAt = -1; b.HitBy = null; b.Fray.Foes.Clear(); b.Fray.Allies.Clear(); b.Beside.Clear(); var spot = place.Centre; if (Map.Distance(spot, g.At) < Aside) { double way = 2 * Math.PI * _dice.NextDouble(); spot = Enumerable.Range(0, 16).Select(i => new Point(g.At.X + Aside * Math.Cos(way + i * Math.PI / 8), g.At.Y + Aside * Math.Sin(way + i * Math.PI / 8))).Where(p => !Realm.Land.Wet(p) && !Solid(p)).DefaultIfEmpty(spot).First(); }
         Move(g, Clear(spot)); g.Deals.Say($"You come round in {place.Name}, where they carried you. {lost}Time mends a wound, and herbs help.");

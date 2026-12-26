@@ -20,6 +20,24 @@ sealed partial class Dealings
         rows.Add(new($"{string.Join("\n", all.Take(5).Select(One))}{(all.Count > 5 ? $"\nAnd {all.Count - 5} more." : "")}{(why != null ? "\n" + Faint(why) : "")}", new Knob("tellof", here != null ? $"Tell {here.Name}" : "Tell people", why == null)));
     }
 
+    /// <summary>How near its houses a village still takes somebody in.</summary>
+    const double InTheVillage = 40;
+    /// <summary>What the village somebody stands in holds against them by name, if their face shows and this one may bring them in there. Null if it holds nothing, or it is not to be seen.</summary>
+    internal (Settlement Place, long Price, string For)? SoughtHere(Settler who, Point at)
+    {
+        if (who == Me || who.Hooded || _realm.PlaceAt(at, InTheVillage) is not { } s || _realm.FineOn(Me, s.Id) > 0) return null;
+        foreach (var w in _realm.WantedIn(s.Id)) if (w.Who == who) return (s, w.Price, w.For);
+        return null;
+    }
+    static string Worth(long price) => price > 0 ? $"{Coin(price)} coins of the fine to whoever brings them in, if they have it on them." : "There is nothing in it for whoever brings them in.";
+    /// <summary>Whom the village is looking for, what for, and what it gives for them. The rules are in RealmBounty.cs.</summary>
+    Sheet? WantedPage()
+    {
+        if (Hears() is not { } s) return null; var rows = new List<Line>(); var all = _realm.WantedIn(s.Id);
+        foreach (var (who, price, what) in all) rows.Add(new(who == Me ? $"You, for {what}. {s.Name} holds {Coin(_realm.FineOn(Me, s.Id))} coins against you." : $"A stranger, for {what}. {Worth(price)}"));
+        return new($"Looked for at {s.Name}", all.Count == 0 ? $"{s.Name} is looking for nobody." : $"Whoever strikes one of them down in {s.Name} has brought them in, and has done no wrong. The village gives its own part of what they pay. Those they harmed have their loss back first, so somebody with an empty purse is worth nothing. F beside somebody shows whether it is they, unless they hide their face.{(_realm.FineOn(Me, s.Id) > 0 ? "\n" + Faint("While you are looked for here yourself you can bring nobody in.") : "")}", rows.ToArray());
+    }
+
     /// <summary>Those who have owned up to this one, to their face. It stands for as long as this one is in the land.</summary>
     readonly HashSet<Settler> _ownedUp = new();
     /// <summary>What another has done to this one that this one can hold against whoever stands before them: they saw the face and see it now, or the other has owned up.</summary>

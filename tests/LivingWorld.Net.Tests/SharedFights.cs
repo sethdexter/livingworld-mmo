@@ -232,6 +232,47 @@ public class SharedFights
         a.Stand(new(put!.Value.X + 2, put.Value.Y), 0, 0, Gait.Walk); Until(host, both, () => false, 0.5); if (Mate(host, b, a) is { } m) Assert.True(Map.Distance(new(m.X, m.Y), put.Value) < 0.1);
     }
 
+    static void Purse(Settler who, long coins) => typeof(Settler).GetMethod("Pay", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(who, new object[] { coins - who.Coins });
+    /// <summary>A spot at the edge of a village, open and with nobody near, where the village still takes somebody in.</summary>
+    static Point Edge(Host host)
+    {
+        var now = Of<Frame>(host, "_now"); var c = host.Realm.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); bool Solid(Point p) => (bool)typeof(Host).GetMethod("Solid", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(host, new object[] { p })!;
+        for (int i = 0; i < 4000; i++) { double r = 10 + i * 0.05, t = i * 2.4; var p = new Point(c.Centre.X + r * Math.Cos(t), c.Centre.Y + r * Math.Sin(t)); if (host.Realm.PlaceAt(p, 40) == c && !host.Realm.Land.Wet(p) && !Solid(p) && !Solid(new(p.X + 1.5, p.Y)) && !now.Homes.Any(h => Map.Distance(h.Place.At, p) < 12) && !Enumerable.Range(0, now.Count).Any(j => { now.Walkers[j].At(host.Clock.Part, out var q, out _, out _); return Map.Distance(p, q) < 25; })) return p; }
+        throw new Exception("no such spot");
+    }
+
+    /// <summary>
+    /// Whoever strikes down somebody the village is looking for, in that village, is given its part of the fine and has done no wrong. The one brought in pays out of
+    /// their purse, works off the rest in the stocks, and what else they carried lies there by the rule for whoever is killed.
+    /// </summary>
+    [Theory, InlineData(1000), InlineData(150)]
+    public void WhoeverStrikesDownSomebodyWantedHasThePriceOnTheirHead(int purse)
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var r = host.Realm; var spot = Edge(host); var place = r.PlaceAt(spot, 40)!; Place(host, a, spot); Place(host, b, new(spot.X + 1.5, spot.Y)); Until(host, both, () => false, 0.5);
+        var harmed = r.Settle(1000); r.Drink(harmed, spot); Purse(bob, purse); r.Wronged(CrimeKind.Robbery, bob, harmed, spot, 200, new List<int>()); r.TellOf(harmed, spot); Assert.Equal(700, r.FineOn(bob, place.Id)); long all = r.CountCoins(), had = ann.Coins;
+        var told = new List<string>(); a.Told += told.Add; var heard = new List<string>(); b.Told += heard.Add; var felt = new List<Blow>(); b.Felt += felt.Add;
+        // Whoever speaks to them sees that it is they, unless they have a hood up. They see nothing of the kind on the other's page.
+        a.Do("use"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Text.Contains("is looking for them, for robbery") && l.Text.Contains("500")) == true), string.Join("|", a.Page?.Lines.Select(l => l.Text) ?? new[] { a.Stands.Prompt })); a.Do("close"); Assert.True(Until(host, both, () => a.Page == null));
+        b.Do("use"); Assert.True(Until(host, both, () => b.Page != null)); Assert.DoesNotContain(b.Page!.Lines, l => l.Text.Contains("is looking for")); b.Do("close");
+        a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3)); Assert.True(Until(host, both, () => told.Any(t => t.Contains("nobody here holds it against you")), 2)); Assert.Empty(r.WrongsDoneTo(bob));
+        Assert.True(Until(host, both, () => { a.Strike(0); return bob.Coins == 0; }, 15)); Assert.Equal(0, r.FineOn(bob, place.Id)); Assert.Empty(r.Wrongs); Assert.Equal(1, r.BroughtIn); Assert.Equal(all, r.CountCoins());
+        Assert.Equal(purse == 1000 ? 500 : 0, ann.Coins - had); Assert.Equal(1000 + Math.Min(purse, 200), harmed.Coins); var lies = r.Spills.SingleOrDefault(s => s.Of == bob); Assert.Equal(purse == 1000 ? 300 : 0, lies?.Coins ?? 0); if (lies != null) Assert.False(lies.Free);
+        Assert.True(Until(host, both, () => told.Any(t => t.Contains($"{place.Name} takes them")), 2)); Assert.True(Until(host, both, () => heard.Any(t => t.Contains("you have been brought in")), 6)); Assert.Equal(100 > bob.Health && bob.Health > 0, true);
+        Assert.Equal(purse == 150, felt.Contains(Blow.Held)); Assert.Equal(purse == 150, heard.Any(t => t.Contains("you stand in the stocks: 60 seconds"))); if (purse == 150) { var at = b.At; b.Stand(new(at.X + 2, at.Y), 0, 0, Gait.Walk); Until(host, both, () => false, 0.6); Assert.True(Mate(host, a, b) is not { } m || Map.Distance(new(m.X, m.Y), at) < 0.2); }
+    }
+
+    /// <summary>A hood hides who they are, from whoever would have the price as from anybody: striking them is a wrong like any other until they are down and seen.</summary>
+    [Fact]
+    public void WhoeverHidesTheirFaceIsNotPointedOutAndOneWhoLeavesPaysAllTheSame()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; var r = host.Realm; var spot = Edge(host); var place = r.PlaceAt(spot, 40)!; Place(host, a, spot); Place(host, b, new(spot.X + 1.5, spot.Y)); Until(host, both, () => false, 0.5);
+        var harmed = r.Settle(1000); r.Drink(harmed, spot); Purse(bob, 150); r.Wronged(CrimeKind.Robbery, bob, harmed, spot, 200, new List<int>()); r.TellOf(harmed, spot); bob.Take(Ware.Cloth, 1); r.MakeHood(bob); r.Hood(bob, true); Assert.True(bob.Hooded);
+        a.Do("use"); Assert.True(Until(host, both, () => a.Page != null)); Assert.DoesNotContain(a.Page!.Lines, l => l.Text.Contains("is looking for")); a.Do("close"); Assert.True(Until(host, both, () => a.Page == null));
+        a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3)); Assert.Single(r.WrongsDoneTo(bob));
+        // They pull the plug with the blow still fresh. They are brought in, and the stocks wait for them.
+        b.Dispose(); Assert.True(Until(host, new[] { a }, () => host.Players == 1, 10)); Assert.Equal(1, r.BroughtIn); Assert.Empty(r.Wrongs); Assert.Equal(0, bob.Coins); Assert.Contains(Of<System.Collections.IDictionary>(host, "_known").Values.Cast<object>(), k => (double)k.GetType().GetProperty("Stocks")!.GetValue(k)! > 50);
+    }
+
     /// <summary>Leaving the game does not get anybody out of the stocks, nor does a server started afresh: what was left is still left.</summary>
     [Fact]
     public void WhoeverLeavesTheStocksComesBackToThem()
