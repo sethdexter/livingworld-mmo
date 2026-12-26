@@ -10,6 +10,8 @@ public sealed class Soul
     /// <summary>The day they fell in a fight.</summary>
     internal int FellDay = -1;
     public int Id, Seed, BornDay, Family = -1, Spouse = -1, Mother = -1, Father = -1;
+    /// <summary>The household that took them in when their own could not feed them, the one they came from and the day, or -1. They are in service while the first is still their household.</summary>
+    public int Service = -1, ServiceFrom = -1, ServiceDay = -1;
     public string Name = "";
     public bool Woman, Alive = true, Sick;
     public Nature Nature;

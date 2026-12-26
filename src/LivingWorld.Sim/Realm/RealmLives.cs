@@ -14,6 +14,7 @@ public sealed partial class Realm
             double n = Math.Min(f.Stock[w], need / Callings.Feeds[w]); f.Stock[w] -= (float)n; need -= n * Callings.Feeds[w];
         }
         if (need > 0.05 && BreadOnTrust(f, Places[f.Place], need) is > 0 and var given) { f.Stock[(int)Ware.Grain] -= (float)given; need -= given * Callings.Feeds[(int)Ware.Grain]; }
+        if (need > 0.05 && IntoService(f, Places[f.Place])) return;
         double went = Math.Clamp(need / eats, 0, 1); f.Hunger += 0.12 * (went - f.Hunger);
         bool barn = f.Stock[0] > 200 && Works.Exists(w => w.Owner == f.Id && w.Plan == "barn" && w.Done);        // dry, and out of reach of mice
         for (int w = 0; w < Callings.Wares; w++) { if (w <= (int)Ware.Ale) f.Stock[w] *= (float)(w == 0 && barn ? 0.9998 : Callings.Lasts[w]); else if (w >= (int)Ware.Building) f.Stock[w] = 0; }
@@ -264,6 +265,7 @@ public sealed partial class Realm
             }
         // Those who go hungry, or have nothing to do, look for somewhere better, or leave the land.
         bool want = f.Hunger + 0.3 * f.Short > 0.22 || f.Income < 0.06 * s.Market.DaysPay && f.Coins < 2.4 * s.Market.DaysPay && f.Fields.Count == 0;
+        if (want && f.Thirst <= 0.1 && f.Hunger + 0.3 * f.Short > 0.22 && StaysForService(f, s)) return;
         if (want || f.Thirst > 0.1)
         {
             var better = Places.Where(o => o.Living && o != s && Map.Distance(o.Centre, s.Centre) < 9000).Select(o => (o, d: Draw(o) - Map.Distance(o.Centre, s.Centre) / 15000)).OrderByDescending(x => x.d).FirstOrDefault();

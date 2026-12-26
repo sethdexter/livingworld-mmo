@@ -1039,6 +1039,33 @@ public partial class RealmMain
         }
         // Somebody a village is looking for, heard of at the well, struck down and handed over.
         // Corn on trust in spring: a household with ground to sow and an empty larder is given corn by a neighbour, and makes it good from the harvest.
+        async Task PlayService()
+        {
+            var me = _self!; do Hour(); while (_frame.Hour != 11);
+            void Days(int n) { me.Lodges = true; _frames.Skip(24 * n - 1); me.Lodges = false; Hour(); }
+            // From year five on, until a household without ground cannot feed its children and one of them goes to a neighbour.
+            int from = Math.Max(5 * World.DaysPerYear, _realm.Day); if (_realm.Day < from) Days(from - _realm.Day); int out0 = _realm.PutOut; Soul? child = null;
+            for (int d = 0; d < 2 * World.DaysPerYear && child == null; d++) { Days(1); child = _realm.Souls.Where(p => p.Alive && p.Service >= 0 && p.Service == p.Family && p.ServiceDay >= from && !p.Grown(_realm.Day) && p.ServiceFrom >= 0 && !_realm.Families[p.ServiceFrom].Gone).OrderByDescending(p => p.ServiceDay).FirstOrDefault(); }
+            Check(child != null, child == null ? "in two years nobody was put out to a neighbour" : "found");
+            if (child == null) return;
+            var host = _realm.Families[child.Family]; var own = _realm.Families[child.ServiceFrom]; var s = _realm.Places[host.Place]; var keeps = _realm.Head(host)!;
+            string told = _realm.Events.LastOrDefault(e => e.Kind == "service" && e.Text.Contains(child.Name))?.Text ?? "nothing was told of it";
+            // A day hour by hour, so that everybody is where they are; the page is opened at the first hour the child is out of doors.
+            me.Lodges = true; do Hour(); while (_frame.Hour != 23); do Hour(); while (_frame.Hour != 7); me.Lodges = false; await Frames(2);
+            string says = _frames.Describe(child.Id).Facts.FirstOrDefault(x => x.StartsWith("Has lived with")) ?? "the page does not say so";
+            Check(says.Contains("could not feed them") && host.Place == own.Place && _realm.Fields.Any(x => x.Family == host.Id) && !_realm.Fields.Any(x => x.Family == own.Id) && host.Members.Count <= host.Home!.Design.Beds * 2,
+                $"year {_realm.Day / World.DaysPerYear + 1}, day {_realm.Day % World.DaysPerYear + 1}, at {s.Name}: \"{told}\" {child.Name}'s page: \"{says}\". {keeps.Name}'s household: {host.Members.Count} people, {host.Home!.Design.Beds * 2} places to sleep, {_realm.Fields.Where(x => x.Family == host.Id).Sum(x => x.Size):0.00} strips, {host.Stock[(int)Ware.Grain]:0} measures of corn. The household the child came from: {own.Members.Count} people left, no ground, {own.Coins} coins, {own.Stock[(int)Ware.Grain]:0} measures");
+            bool shown = false;
+            for (int h = 0; h < 13 && !shown; h++)
+            {
+                if (_frames.Where(child.Id, Part, _frame) is { Indoors: false } at) { To(at.At); await Frames(5); Open("person:" + child.Id); await Frames(5); await Snap("01-a-child-put-out-to-a-neighbour"); ClosePage(); shown = true; }
+                else { me.Lodges = true; Hour(); me.Lodges = false; await Frames(2); }
+            }
+            if (!shown) GD.Print("folk ok   (the child stayed indoors all day; no picture of them)");
+            if (_frames.Where(keeps.Id, Part, _frame) is { Indoors: false } kat) { To(kat.At); await Frames(5); Open("person:" + keeps.Id); await Frames(5); await Snap("02-the-household-that-took-them-in"); ClosePage(); }
+            if (_realm.Head(own) is { } parent && _frames.Where(parent.Id, Part, _frame) is { Indoors: false } pat) { To(pat.At); await Frames(5); Open("person:" + parent.Id); await Frames(5); await Snap("03-the-household-they-came-from"); ClosePage(); }
+            Check(_realm.CountCoins() == _realm.CoinsBrought, $"since year five in this land {_realm.PutOut - out0} went to live with a neighbour because their own could not feed them, {_realm.TakenIn} households ended that way since the start, and no coin was made or lost");
+        }
         async Task PlayTrust()
         {
             var me = _self!; do Hour(); while (_frame.Hour != 11);
@@ -1256,11 +1283,11 @@ public partial class RealmMain
             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
             if (OS.GetCmdlineUserArgs().Contains("--guise-only")) await PlayGuise();
             if (OS.GetCmdlineUserArgs().Contains("--camp-only")) await PlayCamp();
             if (OS.GetCmdlineUserArgs().Contains("--chest-only")) await PlayChest();
@@ -1279,10 +1306,11 @@ public partial class RealmMain
             if (OS.GetCmdlineUserArgs().Contains("--bounty-only")) await PlayBounty();
             if (OS.GetCmdlineUserArgs().Contains("--road-only")) await PlayRoad();
             if (OS.GetCmdlineUserArgs().Contains("--trust-only")) await PlayTrust();
+            if (OS.GetCmdlineUserArgs().Contains("--service-only")) await PlayService();
             if (OS.GetCmdlineUserArgs().Contains("--away-only")) await PlayAway();
             // These two are whole in themselves: the fighting and the saving further down are not run after them.
-            if (OS.GetCmdlineUserArgs().Any(x => x is "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--away-only")) { GetTree().Quit(bad == 0 ? 0 : 1); return; }
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+            if (OS.GetCmdlineUserArgs().Any(x => x is "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--away-only")) { GetTree().Quit(bad == 0 ? 0 : 1); return; }
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
             {
             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
 
