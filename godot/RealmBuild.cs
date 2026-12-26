@@ -25,6 +25,7 @@ public partial class RealmMain
         _built.Ground = at => { if (_self == null) return null; lock (_gate) return _realm.WhyNotBuild(_self, at); };
         _hud.AddChild(_buildPanel = new BuildPanel { Theme = _hud.Look, Visible = false });
         _buildPanel.Chosen += piece => { _built.Part = _built.Parts.Find(p => p.Piece == piece) ?? _built.Part; _built.Turns = 0; };
+        BeginRaise();
     }
 
     string BuiltFile => $"user://lands/built-{_seed}.json";
@@ -58,8 +59,9 @@ public partial class RealmMain
                 if (aDay > 0) rent = $" Ground here costs {aDay:0.#} coins a day for each square.";
             }
             string said = $"{takes} {has}\nFloor {_built.Floor}.{rent} {_built.Problem ?? ""}";
-            if (said != _buildSaid) _buildPanel.Say(_buildSaid = said);
+            if (_plan == null && said != _buildSaid) _buildPanel.Say(_buildSaid = said);
         }
+        Planning(); Raising(delta);
         _built.Look(_afoot ? _me.Feet : null, delta);
     }
 
@@ -90,7 +92,7 @@ public partial class RealmMain
         }
         if (_building && e is InputEventMouseButton { Pressed: true } click)
         {
-            if (click.ButtonIndex == MouseButton.Left) { PutPiece(); return true; }
+            if (click.ButtonIndex == MouseButton.Left) { if (_plan != null) MarkOut(); else PutPiece(); return true; }
             if (click.ButtonIndex == MouseButton.Right) { if (Held()) _hud.Flash("The village holds this for the rent you owe."); else if (!BreakChest()) Reclaim(_built.TakeDown(_me.Feet)); return true; }
         }
         return false;
@@ -320,7 +322,9 @@ public partial class RealmMain
 /// <summary>The builder's choice of pieces: the kinds along the top, the pieces of the kind chosen below.</summary>
 public partial class BuildPanel : PanelContainer
 {
-    public event Action<string>? Chosen;
+    public event Action<string>? Chosen, Planned;
+    readonly HFlowContainer _plans = new() { CustomMinimumSize = new Vector2(420, 0), Visible = false };
+    readonly Label _planHead = new() { Text = "Build from a plan", Visible = false }, _pieceHead = new() { Text = "Build" };
     readonly HFlowContainer _groups = new() { CustomMinimumSize = new Vector2(420, 0) };
     readonly GridContainer _pieces = new() { Columns = 2 };
     readonly Label _says = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(420, 0) };
@@ -333,7 +337,9 @@ public partial class BuildPanel : PanelContainer
         GrowHorizontal = GrowDirection.Begin;
         var box = new VBoxContainer();
         box.AddThemeConstantOverride("separation", 8);
-        box.AddChild(new Label { Text = "Build" });
+        box.AddChild(_planHead);
+        box.AddChild(_plans);
+        box.AddChild(_pieceHead);
         box.AddChild(_groups);
         box.AddChild(_pieces);
         box.AddChild(_says);
@@ -352,6 +358,18 @@ public partial class BuildPanel : PanelContainer
             _groups.AddChild(b);
         }
         if (parts.Count > 0) { _inHand = parts[0].Piece; Show(parts[0].Group); }
+    }
+
+    /// <summary>The houses there is a plan for. Only one thing is in hand at a time: a plan or a piece.</summary>
+    public void Plans(IReadOnlyList<HousePlan> all)
+    {
+        _plans.Visible = _planHead.Visible = true; _pieceHead.Text = "Or piece by piece";
+        foreach (var plan in all)
+        {
+            var b = new Button { Text = $"{plan.Label}  ({plan.Planks} planks)", ToggleMode = true, FocusMode = FocusModeEnum.None }; b.AddThemeFontSizeOverride("font_size", 15); _plans.AddChild(b); string id = plan.Id;
+            b.Pressed += () => { Planned?.Invoke(id); _inHand = ""; Show(_group); foreach (var o in _plans.GetChildren()) if (o is Button ob) ob.ButtonPressed = ob == b; };
+        }
+        Chosen += _ => { foreach (var o in _plans.GetChildren()) if (o is Button ob) ob.ButtonPressed = false; };
     }
 
     void Show(string group)

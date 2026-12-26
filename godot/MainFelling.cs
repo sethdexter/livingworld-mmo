@@ -13,7 +13,7 @@ public partial class RealmMain
     /// <summary>Where in a stroke the axe bites, how near to that a press counts as clean, and how far off a tree is still walked up to.</summary>
     const float Bites = 0.625f, Near = 0.13f, TreeReach = 17, ArmsLength = 1.25f;
 
-    void StopFelling() { if (_felling <= 0) return; _felling = 0; _hud.Stroke(-1, 0, 0, 0); _me.Rest(); _me.Held = ToolOf(_arm); }
+    void StopFelling() { StopRaising(); if (_felling <= 0) return; _felling = 0; _hud.Stroke(-1, 0, 0, 0); _me.Rest(); _me.Held = ToolOf(_arm); }
 
     void SetToTree()
     {

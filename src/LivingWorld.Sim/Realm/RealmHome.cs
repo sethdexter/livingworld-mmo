@@ -4,6 +4,8 @@ namespace LivingWorld.Sim;
 public sealed partial class Berth
 {
     public required int Id { get; init; } public required Settler Keeper { get; init; } public required Point At { get; init; }
+    /// <summary>True if a hide lies on it and not a tick of cloth.</summary>
+    public bool Hide { get; internal set; } internal Ware On => Hide ? Ware.Hide : Ware.Cloth;
 }
 /// <summary>A hearth of dressed stone on a floor of their own. A fire in it keeps its heat in the room and sends its smoke up, so fewer logs do.</summary>
 public sealed class Hearth
@@ -47,17 +49,17 @@ public sealed partial class Realm
         if (OwnSquare(who, at) is not { } on) return "A bed wants a floor of your own under it. Build something here first (B).";
         if (Furnished(on)) return "Something stands here already.";
         if (who.Has(Ware.Tool) < 1) return "You need a tool to make one.";
-        if (who.Has(Ware.Plank) < PlanksForABed || who.Has(Ware.Cloth) < ClothForABed) return $"A bed takes {PlanksForABed} planks, and a length of cloth for the tick.";
+        if (who.Has(Ware.Plank) < PlanksForABed || who.Has(Ware.Cloth) < ClothForABed && who.Has(Ware.Hide) < ClothForABed) return $"A bed takes {PlanksForABed} planks, and a length of cloth for the tick, or a hide to lie on.";
         if (who.DayLeft(Day) < ChestTakes - 0.01) return "There is not enough of the day left to make one.";
         return null;
     }
     public Berth? MakeBed(Settler who, Point at)
     {
-        if (WhyNoBed(who, at) != null || OwnSquare(who, at) is not { } on || Strength(who, ChestTakes) <= 0 || !who.Spend(Ware.Plank, PlanksForABed)) return null; who.Spend(Ware.Cloth, ClothForABed);
-        Blunts(who, 0.1); var b = new Berth { Id = _homeIds++, Keeper = who, At = on }; _berths.Add(b); who.Touch(); return b;
+        if (WhyNoBed(who, at) != null || OwnSquare(who, at) is not { } on || Strength(who, ChestTakes) <= 0 || !who.Spend(Ware.Plank, PlanksForABed)) return null; bool hide = !who.Spend(Ware.Cloth, ClothForABed) && who.Spend(Ware.Hide, ClothForABed);
+        Blunts(who, 0.1); var b = new Berth { Id = _homeIds++, Keeper = who, At = on, Hide = hide }; _berths.Add(b); who.Touch(); return b;
     }
     /// <summary>Takes their bed apart. The tick comes away whole; one plank is lost to the sawing.</summary>
-    public bool BreakUpBed(Settler who, Point at) { if (BedOf(who, at) is not { } b || !GivesBack(b)) return false; _berths.Remove(b); b.Let = false; who.Take(Ware.Plank, PlanksForABed - 1); who.Take(Ware.Cloth, ClothForABed); who.Touch(); return true; }
+    public bool BreakUpBed(Settler who, Point at) { if (BedOf(who, at) is not { } b || !GivesBack(b)) return false; _berths.Remove(b); b.Let = false; who.Take(Ware.Plank, PlanksForABed - 1); who.Take(b.On, ClothForABed); who.Touch(); return true; }
 
     public string? WhyNoHearth(Settler who, Point at)
     {
@@ -86,7 +88,7 @@ public sealed partial class Realm
     {
         var on = new HashSet<Point>(st.Down.Select(Stead.Square)); var who = st.Keeper; bool down(Point at) => on.Contains(Stead.Square(at));
         int had = _berths.Count + _hearths.Count + _bars.Count;
-        foreach (var b in _berths.Where(b => b.Keeper == who && down(b.At)).ToList()) { if (!GivesBack(b)) b.Guest = null; b.Let = false; _berths.Remove(b); Lies(who, b.At, 0, (Ware.Plank, PlanksForABed - 1), (Ware.Cloth, ClothForABed)); }
+        foreach (var b in _berths.Where(b => b.Keeper == who && down(b.At)).ToList()) { if (!GivesBack(b)) b.Guest = null; b.Let = false; _berths.Remove(b); Lies(who, b.At, 0, (Ware.Plank, PlanksForABed - 1), (b.On, ClothForABed)); }
         foreach (var h in _hearths.Where(h => h.Keeper == who && down(h.At)).ToList()) { _hearths.Remove(h); Lies(who, h.At, BlocksForAHearth); }
         foreach (var b in _bars.Where(b => b.Keeper == who && down(b.At)).ToList()) { b.Serves = false; _bars.Remove(b); Lies(who, b.At, 0, (Ware.Plank, PlanksForABar - 2), (Ware.Pot, PotsForABar)); }
         int gone = had - (_berths.Count + _hearths.Count + _bars.Count); if (gone > 0) { who.BrokeWithHome = (who.BrokeOn == Day ? who.BrokeWithHome : 0) + gone; who.BrokeOn = Day; }

@@ -19,7 +19,7 @@ public partial class RealmMain
     void BeginFeel(string[] args)
     {
         AddChild(_sounds = new Sounds { Name = "Sounds" }); _hud.AddFeel(Picks); _land.Landed = (at, size) => { float far = at.DistanceTo(_me.Feet); _sounds.Play(Noise.Crash, 1, far); Shake(0.35f * size / (1 + far / 12)); Puff(at, new Color(0.24f, 0.27f, 0.13f), 40, Vector3.Up * 2.5f, 0.12f, 1.2f, 3); };
-        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--wild-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWildShots(_shots)).CallDeferred(); }
+        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--roof-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunRoofShots(_shots)).CallDeferred(); } else if (args[i] == "--wild-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWildShots(_shots)).CallDeferred(); }
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--feel-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunFeelShots(_shots)).CallDeferred(); }
     }
 
@@ -55,7 +55,7 @@ public partial class RealmMain
     bool Springs(ref Vector3 wish)
     {
         if (_card != null) { wish = Vector3.Zero; return false; }
-        if (_fray is not { Springing: true } fray) return ToTree(ref wish); wish = new Vector3((float)Math.Cos(fray.SpringsToward), 0, -(float)Math.Sin(fray.SpringsToward)); _me.Swifter = (float)(Combat.SpringPace / Player.RunSpeed) - 1; _me.Slow = false; return true;
+        if (_fray is not { Springing: true } fray) return _raising > 0 ? ToSite(ref wish) : ToTree(ref wish); wish = new Vector3((float)Math.Cos(fray.SpringsToward), 0, -(float)Math.Sin(fray.SpringsToward)); _me.Swifter = (float)(Combat.SpringPace / Player.RunSpeed) - 1; _me.Slow = false; return true;
     }
     /// <summary>A blow asked for a moment too soon is not lost: it follows as soon as it can.</summary>
     void Holds(double toward) { if (_arm == Arm.None || _fray == null) return; _held = toward; _heldAt = _time; if (!_fray.Swinging && !_fray.Springing && _fray.Winded <= 0) OutOfBreath(); }
@@ -117,6 +117,7 @@ public partial class RealmMain
             case Key.Space: Dodge(); return true;
             case Key.P: Do("pause"); return true;
             case Key.O: NextProspect(); return true;
+            case Key.U: Cleaves(); return true;
             case Key.I: ShowAims(!_hud.AimsOpen); return true;
             case Key.Escape when _hud.AimsOpen: ShowAims(false); return true;
             case Key.F when _felling > 0: Presses(); return true;

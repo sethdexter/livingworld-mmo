@@ -21,7 +21,7 @@ public partial class RealmHud
         var two = new GridContainer { Columns = 2 }; two.AddThemeConstantOverride("h_separation", 14); two.AddThemeConstantOverride("v_separation", 12); box.AddChild(two); foreach (var a in all) two.AddChild(Aim(a, a.Id == heart));
         // Beside what is worth doing today, not over it, and solid enough to read against anything.
         _longer = Panel(box); var solid = new StyleBoxFlat { BgColor = new Color(0.055f, 0.045f, 0.04f, 0.97f), BorderColor = new Color(0.4f, 0.3f, 0.18f) }; solid.SetBorderWidthAll(1); solid.SetCornerRadiusAll(3); solid.SetContentMarginAll(14); _longer.AddThemeStyleboxOverride("panel", solid);
-        _prompt.GetParent().AddChild(_longer); _longer.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterRight, Control.LayoutPresetMode.Minsize, 40); _longer.GrowHorizontal = Control.GrowDirection.Begin; _longer.GrowVertical = Control.GrowDirection.Both;
+        _prompt.GetParent().AddChild(_longer); _longer.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterRight, Control.LayoutPresetMode.Minsize, 40); _longer.GrowHorizontal = Control.GrowDirection.Begin; _longer.GrowVertical = Control.GrowDirection.Both; _longer.OffsetTop -= 28; _longer.OffsetBottom -= 28;
     }
 
     /// <summary>The key that sets about each of them.</summary>

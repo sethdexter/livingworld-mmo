@@ -30,9 +30,8 @@ public sealed record Ambition(string Id, string What, string Why, IReadOnlyList<
 /// </summary>
 public sealed partial class Realm
 {
-    /// <summary>What a hut of one square takes in planks: a floor, three walls, one with a door in it, and thatch.</summary>
-    public static readonly int PlanksForAHut = Planks("floor_plank") + 3 * Planks("wall_timber") + Planks("wall_timber_door") + Planks("roof_thatch_slope");
-    static int Planks(string piece) => Lots.Parts.First(p => p.Piece == piece).Planks;
+    /// <summary>What the smallest house there is a plan for takes in planks.</summary>
+    public static readonly int PlanksForAHut = HousePlan.Hut.Planks;
     /// <summary>The level at which others would call somebody able.</summary>
     const int AbleAt = 5;
 
@@ -44,6 +43,21 @@ public sealed partial class Realm
         // What they have done once stays done. What they only have can be lost again.
         bool Once(string id, bool now) { if (now) who.Done.Add(id); return who.Done.Contains(id); }
 
+        // What they lack for a bed, and who has it.
+        string BedWants()
+        {
+            if (Lacking(Ware.Tool, 1)) return "You want a tool to make one. " + Sold(Ware.Tool, 1); if (Lacking(Ware.Plank, PlanksForABed)) return $"It takes {PlanksForABed} planks, and you carry {who.Has(Ware.Plank)}. " + Sold(Ware.Plank, PlanksForABed - who.Has(Ware.Plank));
+            return Lacking(Ware.Cloth, ClothForABed) && Lacking(Ware.Hide, ClothForABed) ? "It wants a length of cloth to lie on, or a hide. Hunt for one, or buy it. " + Sold(Ware.Cloth, ClothForABed) : "You have all it takes. Make it where you stand, in your own room."; bool Lacking(Ware w, int n) => who.Has(w) < n;
+        }
+        // Who would sell them some, the nearest village first, as anybody asked would say.
+        string Sold(Ware w, int lacks)
+        {
+            if (lacks <= 0) return ""; foreach (var s in Places.Where(p => p.Living).OrderBy(p => Map.Distance(p.Centre, at)).Take(5))
+                if (s.Families.SelectMany(i => Dealing(who, i).Where(b => b.Sells && b.What == w && b.Count > 0).Select(b => (Family: i, b.Price, Enough: b.Count >= lacks))).OrderByDescending(x => x.Enough).ThenBy(x => x.Price).FirstOrDefault() is { Price: > 0 } x)
+                    return $"The {NameOf(Families[x.Family])} family of {s.Name} sell {Named(w)} at {x.Price:N0}{(Map.Distance(s.Centre, at) > s.Streets.Reach + 100 ? $", {Map.Distance(s.Centre, at) / 1000:0.0} km off" : "")}.";
+            return $"Nobody near has {Named(w)} to sell just now.";
+        }
+
         void Roof()
         {
             var st = SteadOf(who); bool walls = false, roof = false;
@@ -51,10 +65,10 @@ public sealed partial class Realm
             int planks = who.Has(Ware.Plank); bool bed = _berths.Exists(b => b.Keeper == who);
             all.Add(new("roof", "A roof of your own", "A bed that costs nothing, and a door to shut on what is yours.", new Rung[]
             {
-                new("Timber for it", $"A hut of one small room takes about {PlanksForAHut} planks. You carry {planks}.", st is { Cells.Count: > 0 } || planks >= PlanksForAHut, planks / (double)PlanksForAHut),
-                new("Four walls and a door", "Put them up a piece at a time, with no gap left between them.", walls, st is { Cells.Count: > 0 } ? 0.5 : 0),
+                new("Timber for it", $"The smallest hut takes {PlanksForAHut} planks. You carry {planks}. {Sold(Ware.Plank, PlanksForAHut - planks)} Or fell trees: every log splits into a plank.", st is { Cells.Count: > 0 } || planks >= PlanksForAHut, planks / (double)PlanksForAHut),
+                new("Four walls and a door", "Mark a hut out from a plan and raise it, or put up walls of your own with no gap between them.", walls, st is { Cells.Count: > 0 } ? 0.5 : 0),
                 new("A roof over it", "Every square of the room wants covering.", roof),
-                new("A bed in it", $"{PlanksForABed} planks and a length of cloth make one.", bed),
+                new("A bed in it", BedWants(), bed),
                 new("A night slept at home", "Be there when night falls, and stay.", Once("home", who.SleptHomeOn >= 0)),
             }));
         }

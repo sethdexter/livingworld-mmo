@@ -35,3 +35,25 @@ public class Longer
         land.SetHeart(me, "land"); Assert.Equal("", me.HeartOn);
     }
 }
+
+/// <summary>Planks split by hand, and houses there is a plan for.</summary>
+public class ByHand
+{
+    [Fact]
+    public void A_day_splits_so_many_logs_and_no_more()
+    {
+        var land = new Realm(new RealmOptions { Seed = 1 }); var me = land.Settle(0); me.Take(Ware.Log, 20); int planks = 0; while (land.Cleave(me).Done) planks++;
+        Assert.Equal(Realm.CleavesADay, planks); Assert.Equal(planks, me.Has(Ware.Plank)); Assert.Equal(20 - planks, me.Has(Ware.Log)); Assert.NotNull(land.WhyNotCleave(me)); land.StepDay(); Assert.True(land.Cleave(me).Done);
+    }
+
+    [Fact]
+    public void Every_plan_goes_together_whichever_way_it_is_turned_and_is_shut_in()
+    {
+        foreach (var plan in HousePlan.All)
+            for (int turns = 0; turns < 4; turns++)
+            {
+                var lots = new Lots(); var (x, z) = plan.MiddleAt(40.3f, -17.2f); foreach (var p in plan.At(x, z, turns)) Assert.True(lots.Put(lots.AimAt(Lots.PartOf(p.Piece)!, p.X, p.Z, p.Floor, p.Turns), true), $"{plan.Id} turned {turns}: {p}");
+                int squares = plan.Pieces.Count(p => p.Piece.StartsWith("floor")); Assert.Equal(squares, Realm.RoofsIn(lots.All).Length); Assert.Equal(squares == 1 ? 4 : 8, Lots.Shut(lots.All).Length + Realm.DoorsIn(lots.All).Length);
+            }
+    }
+}

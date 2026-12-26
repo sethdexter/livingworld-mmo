@@ -28,7 +28,7 @@ public partial class RealmMain
     const float GuardSpeed = 5.6f, LosesThemAt = 45, CatchesAt = 1.5f;
 
     /// <summary>What F would do here.</summary>
-    enum Hand { Nothing, Job, Person, Stall, Door, Board, Tree, Water, Ground, Herd, Shop }
+    enum Hand { Nothing, Job, Person, Stall, Door, Board, Tree, Water, Ground, Herd, Shop, Site, Bed }
     Hand _hand;
     int _handId;
     Undertaking? _handJob, _heading;
@@ -155,7 +155,7 @@ public partial class RealmMain
             var mine = _realm.Tasks.Where(t => t.Who == _self && t.State == JobState.Open).ToList();
             if (_heading == null || !mine.Contains(_heading)) _heading = mine.FirstOrDefault();
             if (mine.FirstOrDefault(t => Map.Distance(t.Job.At, at) <= HireBoard.Near && Ready(t)) is { } job) { _hand = Hand.Job; _handJob = job; _prompt = "F  " + Doing(job.Job); return; }
-            if (LookAtShop(at)) return;
+            if (LookAtShop(at) || LookAtOwn(at)) return;
             var stall = _frame.Counters.Where(c => Map.Distance(c.At, at) < StallReach).OrderBy(c => Map.Distance(c.At, at)).Cast<Counter?>().FirstOrDefault();
             if (stall is { } s) { _hand = Hand.Stall; _handId = s.Family; _prompt = s.Family < 0 ? "F  see to your stall" : $"F  look over the stall ({Realm.Named(s.Sells)})"; return; }
             float near = PersonReach; int who = -1;
@@ -169,7 +169,7 @@ public partial class RealmMain
             if (_houses.Inside >= 0) return;
             if (LookAtLand(at)) return;
             if (_realm.ByWater(at)) { _hand = Hand.Water; _prompt = Busy ? "" : "F  fish  ·  C  gather what grows"; return; }
-            if (WoodHere(at) >= 12) { _hand = Hand.Tree; _prompt = Busy ? "" : "F  fell a tree  ·  H  hunt  ·  C  gather what grows"; }
+            if (WoodHere(at) >= 12) { _hand = Hand.Tree; _prompt = Busy ? "" : "F  fell a tree  ·  H  hunt  ·  C  gather what grows" + (_self is { } me0 && me0.Has(Ware.Log) > 0 ? "  ·  U  split logs into planks" : ""); }
         }, wait: false);
         _hud.SetPrompt(_prompt == "" ? null : _prompt);
         _me.Hooded = _self is { Hooded: true };
@@ -206,6 +206,8 @@ public partial class RealmMain
             case Hand.Ground: bool mine = false; Ask(() => mine = _realm.GroundAt(_self!, MyPoint).What == Footing.Yours, wait: true); if (mine) StartTilling(); else Open("land"); break;
             case Hand.Herd: StartTilling(); break;
             case Hand.Shop: StartAtBench(); break;
+            case Hand.Site: Raise(); break;
+            case Hand.Bed: LiesDown(); break;
         }
     }
 
@@ -217,7 +219,7 @@ public partial class RealmMain
 
     const float SeekSeconds = 7;
     float _seeking; Wild _sought;
-    bool Busy => _felling > 0 || _seeking > 0 || _tilling > 0;
+    bool Busy => _raising > 0 || _cleaving > 0 || _felling > 0 || _seeking > 0 || _tilling > 0;
     /// <summary>Sets about looking for food. It takes a while, and walking off gives it up.</summary>
     void Seek(Wild what)
     {
