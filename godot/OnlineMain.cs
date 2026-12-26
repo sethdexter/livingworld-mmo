@@ -65,7 +65,7 @@ public partial class OnlineMain : Node3D
         _visit.Turned += f => { bool again = _frame is { } was && was.Day == f.Day && was.Hour == f.Hour; _frame = f; if (_begun) { _houses.Take(f); if (!again) _land.Take(f); } };
         _visit.Put += at => { if (!_begun) return; if (_downAt >= 0) { _downAt = -1; _me.Rest(); } _me.Teleport(Main.V(at), _me.Facing); };
         _visit.Said += (who, text) => { if (who > 0) _spoke = who; _talk.Add((_time, who == 0 ? $"You say: {text}" : $"Somebody near you says: {text}")); };
-        _visit.Paged += page => { if (page == null && _guide) return; _guide = false; _hud.SetSheet(page); }; _visit.Told += text => { _hud.Flash(text); _told.Add(text); };
+        _visit.Paged += page => { if (page == null && _guide) return; _guide = false; if (page != null && _longOpen) { _longOpen = false; _hud.Aims(null, ""); } _hud.SetSheet(page); }; _visit.Told += text => { _hud.Flash(text); _told.Add(text); };
         _visit.Felt += Feel; _visit.Saw += Hears; _visit.Lost += Loses; _visit.Site += Answered;
         if (_shots != null) RunShots(_shots);
     }
@@ -143,9 +143,9 @@ public partial class OnlineMain : Node3D
     }
     void PointTheWay()
     {
-        var s = _visit.Stands; _me.Hooded = s.Hooded; _hud.SetPrompt(s.Prompt == "" ? null : s.Prompt); _hud.SetPurse(s.Purse == "" ? null : s.Purse); if (s.Way == "") { _hud.SetWay(null); return; }
-        var to = Main.V(s.To) - _me.Feet; to.Y = 0; float yaw = _rig.Yaw, far = to.Length(), right = to.X * Mathf.Cos(yaw) - to.Z * Mathf.Sin(yaw), ahead = -to.X * Mathf.Sin(yaw) - to.Z * Mathf.Cos(yaw);
-        _hud.SetWay($"{(far < 1000 ? $"{far:0} m" : $"{far / 1000:0.0} km")}  ·  {s.Way}", Mathf.Atan2(right, ahead));
+        var s = _visit.Stands; _me.Hooded = s.Hooded; _hud.SetPrompt(s.Prompt == "" ? null : s.Prompt); _hud.SetPurse(s.Purse == "" ? null : s.Purse); var (at, what) = Heading(); if (what == "") { _hud.SetWay(null); return; }
+        var to = Main.V(at) - _me.Feet; to.Y = 0; float yaw = _rig.Yaw, far = to.Length(), right = to.X * Mathf.Cos(yaw) - to.Z * Mathf.Sin(yaw), ahead = -to.X * Mathf.Sin(yaw) - to.Z * Mathf.Cos(yaw);
+        _hud.SetWay($"{(far < 1000 ? $"{far:0} m" : $"{far / 1000:0.0} km")}  ·  {what}", Mathf.Atan2(right, ahead));
     }
 
     Vector3 Wish()
@@ -182,7 +182,7 @@ public partial class OnlineMain : Node3D
     void Words()
     {
         int day = Math.Max(0, _frame!.Day);
-        PointTheWay();
+        Aiming(); PointTheWay();
         string top = $"[font_size=26]Year {day / World.DaysPerYear + 1}  ·  {Seasons[Math.Clamp(_frame.Season, 0, 3)]}, day {day % 30 + 1}  ·  {_frame.Hour:00}:{(int)(Math.Min(_visit.Part, 0.999) * 60):00}[/font_size]\n{(Sharing.Runs ? _openAt : $"{_visit.Ping} ms")}";
         _hud.SetStatus(top);
         _talk.RemoveAll(t => _time > t.At + 20); string said = string.Join("\n", _talk.TakeLast(8).Select(t => t.Text)); if (_said.Text != said) _said.Text = said;
@@ -197,10 +197,10 @@ public partial class OnlineMain : Node3D
         else if (e is InputEventKey { Pressed: true, Echo: false } key)
         {
             if (key.Keycode is Key.Enter or Key.KpEnter && !Typing) { _speak.Visible = true; _speak.GrabFocus(); GetViewport().SetInputAsHandled(); }
-            else if (key.Keycode == Key.Escape) { if (_speak.Visible) { _speak.Visible = false; _speak.ReleaseFocus(); } else if (_note.Visible) { _note.Visible = false; _note.ReleaseFocus(); } else if (_guide) Guide(false); else _visit.Do("close"); }
+            else if (key.Keycode == Key.Escape) { if (_speak.Visible) { _speak.Visible = false; _speak.ReleaseFocus(); } else if (_note.Visible) { _note.Visible = false; _note.ReleaseFocus(); } else if (_longOpen) LongRun(false); else if (_guide) Guide(false); else _visit.Do("close"); }
             else if (key.Keycode == Key.F1) Guide(!_guide);
             else if (key.Keycode == Key.F2 && !Typing) { _note.Visible = true; _note.GrabFocus(); GetViewport().SetInputAsHandled(); }
-            else if (key.Keycode == Key.F) _visit.Do("use"); else if (key.Keycode == Key.J) _visit.Do("mine"); else if (key.Keycode == Key.H) _visit.Do("hunt"); else if (key.Keycode == Key.C) _visit.Do("gather"); else if (key.Keycode == Key.U) _visit.Do("split"); else if (key.Keycode == Key.L) _visit.Do("land"); else if (key.Keycode == Key.K) _visit.Do("shop"); else if (key.Keycode == Key.X) _visit.Do("horse"); else if (key.Keycode == Key.G) _visit.Do("arm"); else if (key.Keycode == Key.V) Strike(_me.Facing); else if (key.Keycode == Key.Space && !Typing) Dodge(); else if (key.Keycode == Key.F9) { _sounds.On = !_sounds.On; _hud.Flash(_sounds.On ? "Sound is on." : "Sound is off."); }
+            else if (key.Keycode == Key.F) _visit.Do("use"); else if (key.Keycode == Key.J) _visit.Do("mine"); else if (key.Keycode == Key.H) _visit.Do("hunt"); else if (key.Keycode == Key.C) _visit.Do("gather"); else if (key.Keycode == Key.U) _visit.Do("split"); else if (key.Keycode == Key.I) LongRun(!_longOpen); else if (key.Keycode == Key.O) NextAim(); else if (key.Keycode == Key.L) _visit.Do("land"); else if (key.Keycode == Key.K) _visit.Do("shop"); else if (key.Keycode == Key.X) _visit.Do("horse"); else if (key.Keycode == Key.G) _visit.Do("arm"); else if (key.Keycode == Key.V) Strike(_me.Facing); else if (key.Keycode == Key.Space && !Typing) Dodge(); else if (key.Keycode == Key.F9) { _sounds.On = !_sounds.On; _hud.Flash(_sounds.On ? "Sound is on." : "Sound is off."); }
             else if (key.Keycode == Key.F11) DisplayServer.WindowSetMode(DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
         }
     }
@@ -221,6 +221,7 @@ public partial class OnlineMain : Node3D
         if (OS.GetCmdlineUserArgs().Contains("--hired")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(8); await Hired(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--breath")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(9); await Breathless(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--raising")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Raising(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--hut") ? "hut" : "house"); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--aims")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Aimless(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--hoods")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(9); await Hoods(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--guide")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); Guide(true); await Wait(1); await Snap("1-guide"); Guide(false); _note.Visible = true; _note.Text = "I could not find the well."; await Wait(0.5); await Snap("2-note"); _note.EmitSignal(LineEdit.SignalName.TextSubmitted, _note.Text); await Wait(1.5); await Snap("3-noted"); GD.PrintErr($"guide: told '{string.Join(" / ", _told)}'"); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--gift")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Gift(Wait, Snap); GetTree().Quit(0); return; }

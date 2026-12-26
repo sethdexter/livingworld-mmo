@@ -21,7 +21,7 @@ public partial class OnlineMain
 
     void BeginFeel()
     {
-        AddChild(_sounds = new Sounds { Name = "Sounds" }); _hud.AddFeel(_ => { }); _walkedFrom = _me.Feet;
+        AddChild(_sounds = new Sounds { Name = "Sounds" }); _hud.AddFeel(Picks); _visit.Aimed += () => _aimed = true; _aimed = true; _walkedFrom = _me.Feet;
         _visit.BodyTold += () => { _breath = _visit.Body.Breath; _openedAt = _time; };
     }
 

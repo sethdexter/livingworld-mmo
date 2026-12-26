@@ -46,7 +46,7 @@ public partial class RealmHud
     }
     static string Far(double metres) => metres < 1000 ? $"{Math.Round(metres / 25) * 25:0} m" : $"{metres / 1000:0.0} km";
     /// <summary>Put away while they are not on foot, or have a wide page open.</summary>
-    void ShowFeel() { if (_aims == null) return;     // playing online, where these are not told yet
+    void ShowFeel() { if (_aims == null) return;     // before the player is there
         bool on = _footHelp.Visible; _aims.Visible = on && _aimRows.GetChildCount() > 0; if (!on) { _marks.Visible = false; Aims(null, ""); } }
 
     // ---- the card the game opens with ----

@@ -334,4 +334,14 @@ public class SharedFights
         Assert.True(stay > 0, $"all {ran} ran"); Assert.True(Until(host, one, () => { There(25); return Fighters() > 0; }, 40), $"{stay} stayed and none took up a club");
         Assert.True(ran > 0, $"nobody ran of {Alive().Count}, {stay} stayed");
     }
+
+    /// <summary>A newcomer is told what is worth doing where they are and what to work towards, can set their heart on one, and hears of it when a step is done.</summary>
+    [Fact]
+    public void WhatThereIsToDoIsTold()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var h = host; using var p = a; using var q = b; var r = host.Realm; var s = r.Places.Where(x => x.Living).OrderByDescending(x => x.People).First(); Place(host, a, new(s.Centre.X + 3, s.Centre.Y));
+        Assert.True(Until(host, both, () => a.Aims.Long.Length == 6 && a.Aims.Here.Length > 0 && a.Aims.Here.All(x => Map.Distance(x.At, s.Centre) < 3000), 12)); Assert.Equal("", a.Aims.Heart); Assert.False(a.Aims.Long.First(x => x.Id == "roof").Rungs[0].Done);
+        a.Do("heart:land"); Assert.True(Until(host, both, () => a.Aims.Heart == "land", 3)); Assert.Equal("land", a.Aims.Foremost!.Id); Assert.Equal("", b.Aims.Heart); a.Do("heart:nonsense"); Until(host, both, () => false, 1); Assert.Equal("land", ann.HeartOn);
+        a.Do("heart:land"); Assert.True(Until(host, both, () => a.Aims.Heart == "", 3)); ann.Take(Stuff.Plank, Realm.PlanksForAHut); Assert.True(Until(host, both, () => a.Aims.Long.First(x => x.Id == "roof").Rungs[0].Done, 8));
+    }
 }
