@@ -63,7 +63,7 @@ public partial class RealmMain
         switch (what)
         {
             case "beginshop": return _realm.BeginShop(me, at, (Job)N(2)) is { } b ? Realm.Lacks(b).Count == 0 ? "Everything is here. Now it has to be put together." : "The spot is yours. What you had with you is laid down." : "There is no room for it here.";
-            case "callguild": { var (made, would, craft) = _realm.CallGuild(me, at); return made != null ? $"{would} of the {craft} families will keep a chest with you. The guild begins." : craft == 0 ? "Nobody else here follows the craft." : $"{(would == 0 ? "None" : $"Only {would}")} of the {craft} families would join. It takes three with you, and each has to be better off for it."; }
+            case "callguild": { long due = _realm.GuildWouldAsk(me, at); if (due > me.Coins && _realm.GuildOf(me) == null) return $"Each would put {due:N0} coins into the chest to begin with, and you have {me.Coins:N0}. Nobody keeps a chest with somebody who cannot."; var (made, would, craft) = _realm.CallGuild(me, at); return made != null ? $"{would} of the {craft} families will keep a chest with you. The guild begins." : craft == 0 ? "Nobody else here follows the craft." : $"{(would == 0 ? "None" : $"Only {would}")} of the {craft} families would join. It takes three with you, and each has to be better off for it."; }
             case "atwork": ClosePage(); StartAtBench(); return "";
             case "layby": { int n = 0; if (x != null) foreach (var (w, _) in Callings.Of(x.Job)!.Takes) n += _realm.LayBy(me, at, w, me.Has(w)); return n > 0 ? "It lies by the bench." : "You have nothing for it with you."; }
             case "benchtill": return _realm.FillTill(me, at, N(2)) > 0 ? "It is in the till." : "You have not that much.";

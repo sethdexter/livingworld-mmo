@@ -119,6 +119,8 @@ public sealed partial class Realm
     /// Somebody with a workshop of their own asks the others of the craft whether they would keep a chest together. Each reckons as they would among
     /// themselves, with the one who asks counted in. Gives the guild if it begins, how many families would come, and how many of the craft there are.
     /// </summary>
+    /// <summary>What each would put into the chest to begin a guild of the craft whose bench stands here, or 0 where there is no bench of theirs. Whoever asks must have it.</summary>
+    public long GuildWouldAsk(Settler who, Point at) => ShopAt(who, at) is { Lent: < 0 } x ? FairDue(Callings.Of(x.Job)!, Places[x.Place].Market) : 0;
     public (Guild? Made, int Would, int Craft) CallGuild(Settler who, Point at)
     {
         if (ShopAt(who, at) is not { Lent: < 0, Gear.Ready: true } x || GuildOf(who) != null) return (null, 0, 0); var m = Places[x.Place].Market; var c = Callings.Of(x.Job)!; if (_guilds.Exists(g => g.Market == m.Id && g.Job == x.Job) || Shuns(Places[m.Seat], who)) return (null, 0, 0);
@@ -212,7 +214,8 @@ public sealed partial class Realm
             if (f.Coins < g.Due * 2) continue; if (GuildBrings(f, c, m, g.Due, g.Least, g.Best, part) < -0.25 * m.DaysPay) { Out(g, x); continue; }
             f.Coins -= g.Due; x.Paid += g.Due; g.Chest += g.Due;
         }
-        if (g.Fellows.Count(x => x.Family >= 0) < Enough) { Ends(g, m); return; }
+        // Somebody played who has put their part in is a fellow like any household.
+        if (g.Fellows.Count < Enough) { Ends(g, m); return; }
         g.Best = BestOf(g.Fellows.Where(x => x.Family >= 0).Select(x => Families[x.Family]), g.Job);
         // More in the chest than anybody has asked for in a long while, and they put in less. When it has run low they put in more.
         long fair = FairDue(c, m) * g.Fellows.Count; g.Due = Math.Max(1, (long)(g.Chest > 6 * Math.Max(fair, g.Asked) ? g.Due * 0.7 : g.Chest < g.Asked + fair ? Math.Max(g.Due * 1.15, FairDue(c, m)) : g.Due + 0.3 * (FairDue(c, m) - g.Due))); g.Asked = g.PaidOut = 0;
