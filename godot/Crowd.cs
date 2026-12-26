@@ -29,8 +29,9 @@ public partial class Crowd : Node3D
             parent.AddChild(new MultiMeshInstance3D { Multimesh = _mm, MaterialOverride = material, CustomAabb = everywhere });
         }
 
+        /// <param name="hooded">With the hood up. The figure shader reads it where the colour has no other use for a fourth number.</param>
         /// <param name="move">What they are doing, as <see cref="Moving"/> writes it for the figure shader.</param>
-        public void Put(in Basis m, Vector3 at, Color tint, Vector4 move = default)
+        public void Put(in Basis m, Vector3 at, Color tint, Vector4 move = default, bool hooded = false)
         {
             if (Count >= _room) System.Array.Resize(ref _buffer, (_room *= 2) * Stride);     // a bigger crowd than this batch has held before
             int k = Count++ * Stride;
@@ -38,7 +39,7 @@ public partial class Crowd : Node3D
             b[k] = m.X.X; b[k + 1] = m.Y.X; b[k + 2] = m.Z.X; b[k + 3] = at.X;
             b[k + 4] = m.X.Y; b[k + 5] = m.Y.Y; b[k + 6] = m.Z.Y; b[k + 7] = at.Y;
             b[k + 8] = m.X.Z; b[k + 9] = m.Y.Z; b[k + 10] = m.Z.Z; b[k + 11] = at.Z;
-            b[k + 12] = tint.R; b[k + 13] = tint.G; b[k + 14] = tint.B; b[k + 15] = 1;
+            b[k + 12] = tint.R; b[k + 13] = tint.G; b[k + 14] = tint.B; b[k + 15] = hooded ? 0 : 1;
             b[k + 16] = move.X; b[k + 17] = move.Y; b[k + 18] = move.Z; b[k + 19] = move.W;
         }
 
@@ -99,7 +100,7 @@ public partial class Crowd : Node3D
     const double TrollStride = 1.7, PorterStride = 1.2, WalkTurns = 2.2, RunTurns = 2.8;
 
     /// <summary>Someone drawn from outside the hour's frame: a troll that has left its ranks to go for the player, or one the player brought down.</summary>
-    public readonly record struct Extra(int Id, Look Look, Job Job, Vector3 At, float Facing, Clip Clip, float Phase, Clip Other = Clip.Idle, float OtherPhase = 0, float Mixed = 0, Arm? Arms = null, int Worn = -1, float Size = 1);
+    public readonly record struct Extra(int Id, Look Look, Job Job, Vector3 At, float Facing, Clip Clip, float Phase, Clip Other = Clip.Idle, float OtherPhase = 0, float Mixed = 0, Arm? Arms = null, int Worn = -1, float Size = 1, bool Hooded = false);
     /// <summary>The number of a dress by its name, for <see cref="Extra.Worn"/>, and those of somebody's whole cart.</summary>
     public static int WornOf(string dress) => (int)System.Enum.Parse<Dress>(dress);
     public const int Wagon = 100, HorseWagon = 101;
@@ -374,7 +375,7 @@ public partial class Crowd : Node3D
                 float settled = w.Path != null && does != Clip.Idle ? (float)((part - w.Stop) * hourSeconds / Ease) : 1;
                 move = Moving(does, phase, held, Clip.Idle, Loop(Clip.Idle), 1 - settled);
             }
-            kind.Put(Stand((float)facing, scale), at, tint, move);
+            kind.Put(Stand((float)facing, scale), at, tint, move, w.Hooded && part < w.FallsAt);
         }
         // The fallen lie as they fell, in what they wore: nothing about them changes when the hour turns.
         foreach (var body in frame.Bodies)
@@ -397,7 +398,7 @@ public partial class Crowd : Node3D
                 bool near = x.At.DistanceSquaredTo(eye) < within;
                 if (near) round++;
                 float scale = Drawn(dress, SizeOf(dress, h), near) * Grown(dress, grow) * x.Size;
-                (near ? _near : _far)[(int)dress].Put(Stand(x.Facing, scale), x.At, TintOf(dress, h, near), Moving(x.Clip, x.Phase, HeldBy(dress, h), x.Other, x.OtherPhase, x.Mixed));
+                (near ? _near : _far)[(int)dress].Put(Stand(x.Facing, scale), x.At, TintOf(dress, h, near), Moving(x.Clip, x.Phase, HeldBy(dress, h), x.Other, x.OtherPhase, x.Mixed), x.Hooded);
             }
         foreach (var batch in _kinds) batch.Upload();
 

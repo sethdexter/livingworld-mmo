@@ -18,6 +18,7 @@ public struct Walker
     public float Across, Behind;            // place in a marching column
     public float Facing;                    // when standing still, radians
     public bool Fights, Works;
+    public bool Hooded;                     // their hood is up
     public bool ByHorse;                    // a horse, and not an ox, before a carter's cart
     public float FallsAt;                   // above 1 when they live
     public float Size;                      // 1 for the full-grown, less for troll young; 0 where nobody has said, which is drawn as 1

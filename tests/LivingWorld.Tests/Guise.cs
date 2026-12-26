@@ -29,6 +29,19 @@ public class Guise
     }
 
     [Fact]
+    public void PeopleOfTheLandPutTheirHoodsUpAgainstTheCold()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3 }); var f = new RealmFrames(r); f.Skip(24 * 2 * World.DaysPerYear); var share = new double[4, 2];
+        for (int season = 0; season < 4; season++)
+        {
+            foreach (var (night, hours) in new[] { (0, 12), (1, 10) }) { f.Skip(hours); var now = f.Next(); Assert.Equal(season, now.Season); var them = now.Walkers.Take(now.Count).Where(w => w.Look is Look.Commoner or Look.Child).ToList(); share[season, night] = them.Count(w => w.Hooded) / (double)them.Count; Assert.DoesNotContain(now.Walkers.Take(now.Count), w => w.Hooded && w.Look is Look.Guard or Look.Troll && w.Hooded); }
+            f.Skip(24 * 30 - 24);
+        }
+        // In winter most of them, but never all; on a summer's day a few. So whoever has a hood up is nobody out of the way.
+        Assert.InRange(share[3, 0], 0.5, 0.97); Assert.InRange(share[1, 0], 0.005, 0.15); for (int s = 0; s < 4; s++) Assert.True(share[s, 1] >= share[s, 0]);
+    }
+
+    [Fact]
     public void WhatStrangersSawSticksToTheClothesAndGoesWithThem()
     {
         var (f, r, who) = Start(); var (victim, at) = Somebody(f, r, who); var deed = f.Rob(who, victim, at); Assert.True(deed.Done && deed.Seen >= 1); var home = r.Families[r.Souls[victim].Family]; f.Skip(24);

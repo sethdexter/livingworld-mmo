@@ -32,7 +32,7 @@ public sealed class Visit : IDisposable
     public event Action<Frame>? Turned; public event Action<Point>? Put; public event Action<int, string>? Said;
 
     /// <summary>What the server last said of us: what F does here, our purse, the way to a job; and the page it has open for us, or null.</summary>
-    public Standing Stands { get; private set; } = new("", "", "", default, Busy.None, default, 0, Arm.None, false, 0, 0); public Sheet? Page { get; private set; }
+    public Standing Stands { get; private set; } = new("", "", "", default, Busy.None, default, 0, Arm.None, false, 0, 0, false); public Sheet? Page { get; private set; }
     /// <summary>Workshops and heaps of the players' within sight.</summary>
     public Thing[] Things { get; private set; } = Array.Empty<Thing>();
     /// <summary>The page has changed, or closed; the server has something to tell us.</summary>
@@ -162,7 +162,7 @@ public sealed class Visit : IDisposable
                 else if (on > _hour && _hours.ContainsKey(on) && Now != null) { foreach (long old in _hours.Keys.Where(h => h < on).ToList()) _hours.Remove(old); _hour = on; Part = part; Turn(_hours[on]); }
                 return;
             case Tells.Put: _puts = from.GetInt(); _steps.Clear(); _stepped = 0; At = new Point(from.GetFloat(), from.GetFloat()); Put?.Invoke(At); return;
-            case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat(), (Arm)from.GetByte(), from.GetBool(), from.GetInt(), from.GetInt()); return;
+            case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat(), (Arm)from.GetByte(), from.GetBool(), from.GetInt(), from.GetInt(), from.GetBool()); return;
             case Tells.Things: var things = new Thing[from.GetByte()]; for (int i = 0; i < things.Length; i++) things[i] = new((Job)from.GetShort(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetInt(), from.GetInt(), (Own)from.GetByte()); Things = things; return;
             case Tells.Page: Page = Protocol.UnpackPage(from.GetRemainingBytesMemory()); Paged?.Invoke(Page); return;
             case Tells.Blow: Felt?.Invoke((Blow)from.GetByte()); return;

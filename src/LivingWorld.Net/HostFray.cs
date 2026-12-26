@@ -238,7 +238,7 @@ public sealed partial class Host
         if (b.Rivals.Count == 0) b.Struck.Clear();
     }
     /// <summary>For the rest of this hour they are where the fight has brought them, so that whatever looks for them finds them there.</summary>
-    void Stays(int id, Point at, double facing) { for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i] is var w && w.Id == id) { _now.Walkers[i] = new Walker { Id = id, Look = w.Look, Job = w.Job, From = at, To = at, Facing = (float)facing, FallsAt = 2, Size = w.Size }; return; } }
+    void Stays(int id, Point at, double facing) { for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i] is var w && w.Id == id) { _now.Walkers[i] = new Walker { Id = id, Look = w.Look, Job = w.Job, Hooded = w.Hooded, From = at, To = at, Facing = (float)facing, FallsAt = 2, Size = w.Size }; return; } }
     /// <summary>The share of a weapon's harm that people do who do not fight for a living, how far they will follow, and for how many seconds without getting a blow in.</summary>
     const double Unhandy = 0.6, GivesUpFar = 30, GivesUpIn = 12;
     readonly Dictionary<(Settler By, int To), double> _set = new();
@@ -249,9 +249,9 @@ public sealed partial class Host
     {
         var home = Realm.HomeOf(Realm.Families[Realm.Souls[id].Family]); var way = Realm.Way(at, home); double far = TownPlan.Length(way), start = _part + 0.5 / _o.SecondsPerHour, takes = far / Runs / _o.SecondsPerHour;
         for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i] is var w && w.Id == id)
-            _now.Walkers[i] = far < 1 || start >= 0.999 ? new Walker { Id = id, Look = w.Look, Job = w.Job, From = at, To = at, Facing = w.Facing, FallsAt = 2, Size = w.Size }
-                : new Walker { Id = id, Look = w.Look, Job = w.Job, From = at, To = start + takes > 1 ? TownPlan.Along(way, far * (1 - start) / takes) : home, Path = way, Metres1 = Math.Min(far, far * (1 - start) / takes), Start = (float)start, Stop = (float)Math.Min(1, start + takes), HiddenAfter = start + takes <= 1, FallsAt = 2, Size = w.Size };
-        if (_hasReady) for (int i = 0; i < _ready.Count; i++) if (_ready.Walkers[i] is var w && w.Id == id) _ready.Walkers[i] = new Walker { Id = id, Look = w.Look, Job = w.Job, From = home, To = home, HiddenBefore = true, HiddenAfter = true, FallsAt = 2, Size = w.Size };
+            _now.Walkers[i] = far < 1 || start >= 0.999 ? new Walker { Id = id, Look = w.Look, Job = w.Job, Hooded = w.Hooded, From = at, To = at, Facing = w.Facing, FallsAt = 2, Size = w.Size }
+                : new Walker { Id = id, Look = w.Look, Job = w.Job, Hooded = w.Hooded, From = at, To = start + takes > 1 ? TownPlan.Along(way, far * (1 - start) / takes) : home, Path = way, Metres1 = Math.Min(far, far * (1 - start) / takes), Start = (float)start, Stop = (float)Math.Min(1, start + takes), HiddenAfter = start + takes <= 1, FallsAt = 2, Size = w.Size };
+        if (_hasReady) for (int i = 0; i < _ready.Count; i++) if (_ready.Walkers[i] is var w && w.Id == id) _ready.Walkers[i] = new Walker { Id = id, Look = w.Look, Job = w.Job, Hooded = w.Hooded, From = home, To = home, HiddenBefore = true, HiddenAfter = true, FallsAt = 2, Size = w.Size };
     }
     /// <summary>Metres a second somebody makes who is running from a blow, and how far from home they still make for it. Whoever is out on the roads has only the road.</summary>
     const double Runs = 4.6, ByHome = 600;
@@ -318,7 +318,7 @@ public sealed partial class Host
         _warriors.RemoveAll(w => w.Id == id); Lay(_now, (float)_part); if (dead && _hasReady) Lay(_ready, 0);
         void Lay(Frame f, float falls)
         {
-            for (int i = 0; i < f.Count; i++) if (f.Walkers[i].Id == id) { ref var w = ref f.Walkers[i]; w = new Walker { Id = id, Look = w.Look, Job = w.Job, From = at, To = at, Facing = (float)facing, FallsAt = falls, Size = w.Size }; }
+            for (int i = 0; i < f.Count; i++) if (f.Walkers[i].Id == id) { ref var w = ref f.Walkers[i]; w = new Walker { Id = id, Look = w.Look, Job = w.Job, Hooded = w.Hooded, From = at, To = at, Facing = (float)facing, FallsAt = falls, Size = w.Size }; }
         }
     }
 

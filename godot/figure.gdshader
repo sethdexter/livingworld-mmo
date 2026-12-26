@@ -9,6 +9,8 @@ render_mode cull_disabled;
 uniform sampler2D atlas : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2D clips : filter_linear, repeat_disable;       // a column for each joint, a block of rows for each movement
 uniform vec3 pivot[10];             // where the body, head, arms, legs, forearms and shins turn, in the figure's own space
+uniform vec3 hood_at;               // the middle of the hood, and how far from it the head may reach while it is up; nothing for whoever has none
+uniform vec3 hood_wide = vec3(0.0);
 uniform float cloth_gain = 1.0;
 uniform float dye_all = 0.0;        // 1 for a body that takes its colour all over, as a troll's hide does
 uniform vec3 livery : source_color = vec3(0.52, 0.17, 0.15);       // the town's colour, worn by its guards
@@ -64,6 +66,12 @@ void vertex() {
 	// The forearm or shin about its elbow or knee, the limb about its joint, then everything with the body, then
 	// the whole figure about the spot between its feet.
 	vec3 p = VERTEX, n = NORMAL;
+	// Under a hood that is up, whatever stands out from the head is pressed in: hair, and the brim of a hat.
+	bool hooded = COLOR.a < 0.5 && hood_wide.x > 0.0, hood = carried > 14.5;
+	if (hooded && part == 1 && !hood) {
+		vec3 from = (p - hood_at) / hood_wide;
+		p = hood_at + hood_wide * from / max(1.0, length(from));
+	}
 	if (hangs) {
 		bend = normalize(bend);
 		p = pivot[part] + turned(bend, p - pivot[part]);
@@ -79,7 +87,7 @@ void vertex() {
 	p = turned(whole, pivot[0] + turned(body, p - pivot[0])) + shift;
 	n = turned(whole, turned(body, n));
 	// Whatever is not in hand just now shrinks to nothing.
-	if (carried > 0.5 && abs(carried - held) > 0.5) p = shift;
+	if (hood ? !hooded : carried > 0.5 && abs(carried - held) > 0.5) p = shift;
 	VERTEX = p;
 	NORMAL = n;
 
@@ -87,6 +95,7 @@ void vertex() {
 	dyed = vec2(max(marks - town * 2.0, dye_all), town);
 	// Colours are given as they look. The renderers that light in linear colour need them turned; the older one does not.
 	tint = OUTPUT_IS_SRGB ? COLOR.rgb : pow(COLOR.rgb, vec3(2.2));
+	if (hood) tint *= 0.72;      // thicker cloth than the rest, and darker for it
 }
 
 void fragment() {

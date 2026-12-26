@@ -23,10 +23,13 @@ public sealed partial class Host
     readonly Dictionary<(long, int), ushort> _seeds = new();
     ushort SeedOf(long who, int clothes = 0) => _seeds.TryGetValue((who, clothes), out ushort s) ? s : _seeds[(who, clothes)] = Seed(who, clothes);
 
+    /// <summary>Whose hood is up in the hour on show, whatever they are about.</summary>
+    readonly HashSet<int> _hoods = new(); Frame? _hoodsOf;
     /// <summary>Everybody who is about, at this moment.</summary>
     void LookAbout()
     {
         foreach (var some in _about.Values) some.Clear(); if (_seeds.Count > 100_000) _seeds.Clear(); var loose = new HashSet<int>();
+        if (_hoodsOf != _now) { _hoodsOf = _now; _hoods.Clear(); for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i].Hooded) _hoods.Add(_now.Walkers[i].Id); }
         foreach (var g in _guests.Values)
         {
             var b = g.Brawl;
@@ -58,9 +61,9 @@ public sealed partial class Host
         {
             var arm = g.Deals.Doing is Busy.Fell or Busy.Clear ? Arm.Axe : g.Deals.Doing is Busy.Fish or Busy.Hunt ? Arm.Spear : g.Brawl.Arm; ushort seed = SeedOf(-2L - g.Who - (1L << 41), g.Deals.Me.Look); var act = ActOf(g, out float through); var along = g.Stood?.Along ?? default;
             var does = act != Does.Stand ? act : g.Deals.Doing != Busy.None ? Folk.At(g.Deals.Doing) : g.Gait switch { Gait.Walk => Does.Walk, Gait.Run => Does.Run, Gait.Climb => Does.Climb, _ => Does.Stand };
-            Lay(g.Face, Glimpse.Of(Folk.With(arm, seed), seed, g.At, g.Up, g.Facing, does, through, along), g.At);
+            Lay(g.Face, Glimpse.Of(Folk.With(arm, seed), seed, g.At, g.Up, g.Facing, does, through, along, hooded: g.Deals.Me.Hooded), g.At);
         }
-        void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size = 1) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size), at);
+        void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size = 1) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size, hooded: key is >= 0 and <= int.MaxValue && _hoods.Contains((int)key)), at);
         void Lay(long key, Glimpse g, Point at) { var c = ((int)Math.Floor(at.X / Cell), (int)Math.Floor(at.Y / Cell)); if (!_about.TryGetValue(c, out var some)) _about[c] = some = new(); some.Add((key, g, at)); }
     }
     /// <summary>Metres a second above which somebody is running, as the game draws it.</summary>

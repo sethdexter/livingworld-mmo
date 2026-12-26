@@ -101,7 +101,7 @@ public sealed class RealmFrames
         foreach (var (id, b) in _beings)
         {
             var p = r.Souls[id]; bool grown = p.Grown(day), troll = p.Clan >= 0; var job = !grown ? Job.None : p.Doing == Doing.Rest || p.Acting == Job.None ? p.Calling : p.Acting;
-            walkers[n++] = Hour(b, _hour, new Walker { Id = id, Job = job, Look = troll ? p.Calling == Job.Warrior || _stays.Contains(id) && _cornered.Contains(p.Clan) ? Look.TrollWarrior : Look.Troll : !grown ? Look.Child : p.Calling == Job.Guard ? Look.Guard : Look.Commoner, FallsAt = 2, Lane = true, Size = troll && p.Years(day) < 14 ? 0.4f + 0.6f * p.Years(day) / 14 : 1, Across = (float)((World.Own(p.Seed, 15) - 0.5) * 2.2) }, id == following ? _diary : null);
+            walkers[n++] = Hour(b, _hour, new Walker { Id = id, Job = job, Hooded = r.HoodUp(p, _hour), Look = troll ? p.Calling == Job.Warrior || _stays.Contains(id) && _cornered.Contains(p.Clan) ? Look.TrollWarrior : Look.Troll : !grown ? Look.Child : p.Calling == Job.Guard ? Look.Guard : Look.Commoner, FallsAt = 2, Lane = true, Size = troll && p.Years(day) < 14 ? 0.4f + 0.6f * p.Years(day) / 14 : 1, Across = (float)((World.Own(p.Seed, 15) - 0.5) * 2.2) }, id == following ? _diary : null);
         }
         foreach (var x in f.Fights)
         {

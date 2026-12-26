@@ -35,6 +35,8 @@ public partial class Player : CharacterBody3D
     public Tool Held;
     /// <summary>Hurt badly enough to limp: slower, and no running. And moving with care behind a raised shield.</summary>
     public bool Wounded, Slow;
+    /// <summary>With the hood up.</summary>
+    public bool Hooded;
     /// <summary>In the saddle: how much faster than on foot, as a part of it, and how high the body sits. Both are nought on foot.</summary>
     public float Swifter, Seat;
     /// <summary>How fast the feet go behind a raised shield, in metres a second, and how much a wound slows them.</summary>
@@ -333,7 +335,7 @@ public partial class Player : CharacterBody3D
         b[0] = m.X.X; b[1] = m.Y.X; b[2] = m.Z.X; b[3] = 0;
         b[4] = m.X.Y; b[5] = m.Y.Y; b[6] = m.Z.Y; b[7] = _lift + Seat;
         b[8] = m.X.Z; b[9] = m.Y.Z; b[10] = m.Z.Z; b[11] = 0;
-        b[12] = Clothes.R; b[13] = Clothes.G; b[14] = Clothes.B; b[15] = 1;
+        b[12] = Clothes.R; b[13] = Clothes.G; b[14] = Clothes.B; b[15] = Hooded ? 0 : 1;
         var move = Crowd.Moving(_clip, _phase, (int)Held, _was, _wasPhase, _fade);
         b[16] = move.X; b[17] = move.Y; b[18] = move.Z; b[19] = move.W;
         _body.Buffer = b;

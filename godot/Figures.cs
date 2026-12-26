@@ -200,6 +200,8 @@ public static class Figures
     /// <summary>The set drawn near the camera. Starting the game with "-- --straight-limbs" switches back to the figures without elbows and knees.</summary>
     public static string Near { get; set; } = Array.IndexOf(OS.GetCmdlineUserArgs(), "--straight-limbs") >= 0 ? Straight : Jointed;
 
+    /// <summary>What the corners of a hood are marked with, where a tool has its number. The figure shader has the same.</summary>
+    const int HoodUp = 15;
     static Shader? _shader;
     static readonly Dictionary<string, Texture2D> Atlases = new();
 
@@ -218,8 +220,11 @@ public static class Figures
         List<Vector3> corners = new(), normals = new();
         List<Vector2> uv = new(), tags = new();
         var index = new List<int>();
+        Vector3 hoodAt = Vector3.Zero, hoodWide = Vector3.Zero;
 
         var own = Take(name, null, 0, null);
+        bool person = moves == Moves.Of("human") && name != "raven";
+        if (person) Hood();
         foreach (var (from, node, tool) in borrowed) Take(from, node, (int)tool, own);
 
         var built = new Godot.Collections.Array();
@@ -240,8 +245,43 @@ public static class Figures
         material.SetShaderParameter("clips", moves.Texture);
         material.SetShaderParameter("pivot", pivots);
         material.SetShaderParameter("cloth_gain", clothGain);
+        material.SetShaderParameter("hood_at", hoodAt); material.SetShaderParameter("hood_wide", person ? hoodWide : Vector3.Zero);
         material.SetShaderParameter("dye_all", dyeAll ? 1f : 0f);
         return new Figure(mesh, material, index.Count / 3, moves);
+
+        // Sews a hood to the clothes, which is there whenever the shader is told that it is up: a cowl that turns with the head, and a
+        // cape about the shoulders. What stands out of the cowl, as a hat does, is pressed in by the shader.
+        void Hood()
+        {
+            float grown = pivots[1].Y > 1 ? 1 : 0.8f;       // a child's head is less by a fifth
+            Vector2 cloth = Vector2.Zero; for (int i = 0; i < tags.Count; i++) if (tags[i] == new Vector2(0, 1)) { cloth = uv[i]; break; }
+            var neck = pivots[1]; hoodAt = neck + new Vector3(0.02f, 0.29f, 0) * grown; hoodWide = new Vector3(0.38f, 0.30f, 0.265f) * grown;
+            // Rings from the edge before the face to the tip behind: how far forward, how high its middle is, how tall and how wide.
+            Rings(1, hoodAt, new[] { (0.29f, 0.02f, 0.30f, 0.22f), (0.32f, 0.02f, 0.35f, 0.26f), (0.16f, 0.02f, 0.37f, 0.305f), (-0.04f, 0.01f, 0.37f, 0.31f), (-0.21f, -0.03f, 0.32f, 0.27f), (-0.35f, -0.09f, 0.20f, 0.16f), (-0.46f, -0.19f, 0.03f, 0.03f) }, false);
+            // The cape, from the neck down: how high, how far forward its middle is, how deep and how wide.
+            Rings(0, new Vector3(neck.X * 0.5f, neck.Y, 0), new[] { (0.15f, 0.07f, 0.24f, 0.22f), (0.10f, 0.05f, 0.33f, 0.42f), (0.0f, 0.03f, 0.42f, 0.54f), (-0.16f, 0.01f, 0.46f, 0.58f) }, true);
+
+            void Rings(int part, Vector3 middle, (float Along, float Off, float Tall, float Wide)[] rings, bool down)
+            {
+                const int Round = 14; int first = corners.Count;
+                for (int r = 0; r < rings.Length; r++)
+                    for (int i = 0; i < Round; i++)
+                    {
+                        var (along, off, tall, wide) = rings[r]; var (sin, cos) = Mathf.SinCos(Mathf.Tau * i / Round);
+                        var before = rings[Math.Max(r - 1, 0)]; var after = rings[Math.Min(r + 1, rings.Length - 1)];
+                        float slope = (before.Wide - after.Wide) / Mathf.Max(0.02f, Mathf.Abs(before.Along - after.Along)) * (down ? 1 : -1);      // how far the cloth faces along the row of rings
+                        corners.Add(middle + (down ? new Vector3(off + cos * tall, along, sin * wide) : new Vector3(along, off + cos * tall, sin * wide)) * grown);
+                        normals.Add((down ? new Vector3(cos, -slope, sin) : new Vector3(-slope, cos, sin)).Normalized());
+                        uv.Add(cloth); tags.Add(new Vector2(part + 16 * HoodUp, 1));
+                    }
+                for (int r = 0; r + 1 < rings.Length; r++)
+                    for (int i = 0; i < Round; i++)
+                    {
+                        int a = first + r * Round + i, b = first + r * Round + (i + 1) % Round, c = a + Round, d = b + Round;
+                        index.AddRange(down ? new[] { a, c, b, b, c, d } : new[] { a, b, c, b, d, c });
+                    }
+            }
+        }
 
         // Adds a figure file's parts to the mesh: all of them, or only the one called <paramref name="only"/>, hung on
         // this figure's own arm as it hung on the arm it came from. Returns where each of the file's own parts is, in

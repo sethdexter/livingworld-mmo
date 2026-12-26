@@ -34,6 +34,18 @@ public sealed partial class Realm
         who.Dress(who.Look + 1, who.Hooded); who.Touch(); return new(true, "You put the other clothes on and leave the old ones behind. Whoever was told what you had on will not know you by it.");
     }
 
+    /// <summary>
+    /// Whether somebody of the land has their hood up when out of doors at this hour. Everybody has cut one out of
+    /// clothes that were past mending. They put it up against the cold: the old and the careful first, more by night than by day, and in
+    /// summer hardly anybody. And a few never like to be looked at, whatever the season. Guards have to be known, and wear their hats.
+    /// </summary>
+    public bool HoodUp(Soul p, int hour)
+    {
+        if (p.Clan >= 0 || p.Family < 0 || p.Calling == Job.Guard) return false;
+        double cold = Season switch { 3 => 0.6, 1 => 0, _ => 0.2 } + (hour < 6 || hour >= 20 ? 0.25 : 0), minds = 0.75 * p.Nature.Careful + (p.Years(Day) >= 55 ? 0.2 : 0);
+        return minds > 0.62 || cold + minds > 0.8;
+    }
+
     /// <summary>How afraid of strangers a place is just now, from 0 to 1: by what has been stolen there lately and by what it fears from outside.</summary>
     public double FearOfStrangers(Settlement s) => Math.Clamp(s.Dread + s.Stolen / Math.Max(1, 3 * s.Market.DaysPay), 0, 1);
     /// <summary>
