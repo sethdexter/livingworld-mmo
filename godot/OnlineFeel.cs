@@ -32,7 +32,7 @@ public partial class OnlineMain
         if (_breath < Combat.SpringBreath || _visit.Stands.Limps && _breath < 0.6f) { OutOfBreath(); return; }
         var wish = Wish(); double toward = _me.Facing + Math.PI;
         if (wish != Vector3.Zero) toward = Math.Atan2(-wish.Z, wish.X);
-        else if (_visit.About.Values.Where(s => s.Troll && s.Does != Does.Fall && Map.Distance(new(s.X, s.Y), MyPoint) < 8).OrderBy(s => Map.Distance(new(s.X, s.Y), MyPoint)).Cast<Seen?>().FirstOrDefault() is { } foe) toward = Math.Atan2(MyPoint.Y - foe.Y, MyPoint.X - foe.X);
+        else if (_visit.About.Values.Where(s => (s.Troll || s.Beast) && s.Does != Does.Fall && Map.Distance(new(s.X, s.Y), MyPoint) < 8).OrderBy(s => Map.Distance(new(s.X, s.Y), MyPoint)).Cast<Seen?>().FirstOrDefault() is { } foe) toward = Math.Atan2(MyPoint.Y - foe.Y, MyPoint.X - foe.X);
         Spring(toward);
     }
     void Spring(double toward) { _springs = toward; _springAt = _time; _swungAt = _heldAt = -9; _breath -= (float)Combat.SpringBreath; _me.Goal = null; _visit.Spring((float)toward); _sounds.Play(Noise.Spring, 0.8f); }
@@ -49,6 +49,8 @@ public partial class OnlineMain
             case Blow.Struck: _sounds.Play(Noise.Hurt); Shake(0.4f); break;
             case Blow.Caught: _sounds.Play(Noise.Guard); Shake(0.16f); break;
             case Blow.Down: _sounds.Play(Noise.Hurt, 1, pitch: 0.75f); _sounds.Play(Noise.HeavyHit); Shake(0.5f); break;
+            case Blow.Howls: _sounds.Play(Noise.Howl, 0.35f); break;
+            case Blow.Hunted: _sounds.Play(Noise.Howl, 0.9f, 0, 1.1f); _foughtAt = _time + 6; break;
             case Blow.TreeDown: TreeDown(); break;
             case Blow.NoTree: if (_tree is { } none) { _land.Spent(none.Cell); LeaveTree(); } break;
             case Blow.Better: _sounds.Play(Noise.Better, 0.9f); break;
@@ -64,7 +66,7 @@ public partial class OnlineMain
         if (Springing) { wish = new Vector3((float)Math.Cos(_springs), 0, -(float)Math.Sin(_springs)); run = true; _me.Swifter = (float)(Combat.SpringPace / Player.RunSpeed) - 1; _me.Slow = false; }
         if (_breath > 0.45f) _winded = false;
         // A troll gives itself away as it lifts its club.
-        foreach (var s in _visit.About.Values) if (s.Troll) { if (s.Does == Does.Strike) { if (_lifting.Add(s.Id)) _sounds.Play(Noise.Growl, 0.9f, (float)Map.Distance(new(s.X, s.Y), MyPoint)); } else _lifting.Remove(s.Id); }
+        foreach (var s in _visit.About.Values) if (s.Troll || s.Beast) { if (s.Does == Does.Strike) { if (_lifting.Add(s.Id)) _sounds.Play(s.Figure == LivingWorld.Net.Figure.Wolf ? Noise.Snarl : s.Beast ? Noise.Grunt : Noise.Growl, 0.9f, (float)Map.Distance(new(s.X, s.Y), MyPoint)); } else _lifting.Remove(s.Id); }
         _lifting.RemoveWhere(id => !_visit.About.ContainsKey(id));
         float went = _walkedFrom.DistanceTo(_me.Feet); _walkedFrom = _me.Feet; if (went < 3 && _me.Seat <= 0) _strode += went; if (_strode > 1.05f) { _strode = 0; _sounds.Play(Noise.Step, 0.55f); }
         _shake = _shake < 0.002f ? 0 : _shake * Mathf.Exp(-9 * delta); _rig.Cam.HOffset = _shake * Mathf.Sin((float)_time * 71) * _rig.Dist / 24; _rig.Cam.VOffset = _shake * Mathf.Sin((float)_time * 89 + 1) * _rig.Dist / 24;

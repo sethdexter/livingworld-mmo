@@ -33,18 +33,18 @@ public sealed partial class Host
         foreach (var g in _guests.Values)
         {
             var b = g.Brawl;
-            foreach (var f in b.Fray.Foes) { var (does, k) = f.Doing switch { FoeDoing.Swinging => (Does.Strike, f.Clock / Combat.TrollSwing), FoeDoing.Reeling => (Does.Reel, f.Clock), FoeDoing.Down => (Does.Down, f.Clock / Combat.TrollDown), FoeDoing.Resting => (Does.Stand, 0), _ => (Does.Walk, 0) }; loose.Add(f.Id); Put(f.Id, Figure.TrollWarrior, SeedOf(f.Id), f.At, f.Facing, does, k); }
+            foreach (var f in b.Fray.Foes) { if (IsBeast(f.Id)) continue; var (does, k) = f.Doing switch { FoeDoing.Swinging => (Does.Strike, f.Clock / Combat.TrollSwing), FoeDoing.Reeling => (Does.Reel, f.Clock), FoeDoing.Down => (Does.Down, f.Clock / Combat.TrollDown), FoeDoing.Resting => (Does.Stand, 0), _ => (Does.Walk, 0) }; loose.Add(f.Id); Put(f.Id, Figure.TrollWarrior, SeedOf(f.Id), f.At, f.Facing, does, k, 1); }
             foreach (var a in b.Fray.Allies)
             {
                 var (look, job) = b.Beside.GetValueOrDefault(a.Id); var (does, k) = a.Doing switch { AllyDoing.Swinging => (Does.Strike, a.Clock / Combat.Of(a.Arm).Seconds), AllyDoing.Reeling => (Does.Reel, a.Clock), AllyDoing.Resting => (Does.Stand, 0), AllyDoing.Leaving => (Does.Walk, 0), _ => (Does.Run, 0) };
-                ushort seed = SeedOf(a.Id); var figure = Folk.Of(look, job, seed); if (a.Doing is not (AllyDoing.Running or AllyDoing.Leaving) && Folk.Holds(figure) != a.Arm) figure = Folk.With(a.Arm, seed); loose.Add(a.Id); Put(a.Id, figure, seed, a.At, a.Facing, does, k);
+                ushort seed = SeedOf(a.Id); var figure = Folk.Of(look, job, seed); if (a.Doing is not (AllyDoing.Running or AllyDoing.Leaving) && Folk.Holds(figure) != a.Arm) figure = Folk.With(a.Arm, seed); loose.Add(a.Id); Put(a.Id, figure, seed, a.At, a.Facing, does, k, 1);
             }
             foreach (var (id, r) in b.Rivals)
             {
                 var (does, k) = r.Doing switch { AllyDoing.Swinging => (Does.Strike, r.Clock / Combat.Of(r.Arm).Seconds), AllyDoing.Reeling => (Does.Reel, r.Clock), AllyDoing.Resting => (Does.Stand, 0), _ => (Does.Run, 0) };
-                loose.Add(id); Put(id, Folk.With(r.Arm, SeedOf(id)), SeedOf(id), r.Goes.At, r.Goes.Facing, does, k);
+                loose.Add(id); Put(id, Folk.With(r.Arm, SeedOf(id)), SeedOf(id), r.Goes.At, r.Goes.Facing, does, k, 1);
             }
-            foreach (var (id, c) in b.Chasers) { loose.Add(id); bool reels = _time < c.ReelsUntil; Put(id, Figure.Guard, SeedOf(id), c.At, c.Facing, reels ? Does.Reel : Does.Run, reels ? Combat.Winded - (c.ReelsUntil - _time) : 0); }
+            foreach (var (id, c) in b.Chasers) { loose.Add(id); bool reels = _time < c.ReelsUntil; Put(id, Figure.Guard, SeedOf(id), c.At, c.Facing, reels ? Does.Reel : Does.Run, reels ? Combat.Winded - (c.ReelsUntil - _time) : 0, 1); }
         }
         for (int i = 0; i < _now.Count; i++)
         {
@@ -55,15 +55,16 @@ public sealed partial class Host
             else does = w.Fights && _part >= w.Stop ? Does.Fray : w.Works ? Folk.WorkOf(figure) : Does.Stand;
             Put(w.Id, figure, seed, at, facing, does, through, w.Size > 0 ? w.Size : 1);
         }
+        SeeWild(Put);
         // The dead lie as they fell, in what they wore. One who fell this hour is among the walkers still.
-        foreach (var d in _now.Bodies) { long who = d.Id >= 0 ? d.Id : -1L - (Glimpse.Whole(d.At.X) * 1_000_003L ^ Glimpse.Whole(d.At.Y) & 0xFFFFFF); ushort seed = SeedOf(who); Put(who, Folk.Of(d.Look, d.Job, seed, true), seed, d.At, d.Facing, Does.Fall, 5); }
+        foreach (var d in _now.Bodies) { long who = d.Id >= 0 ? d.Id : -1L - (Glimpse.Whole(d.At.X) * 1_000_003L ^ Glimpse.Whole(d.At.Y) & 0xFFFFFF); ushort seed = SeedOf(who); Put(who, Folk.Of(d.Look, d.Job, seed, true), seed, d.At, d.Facing, Does.Fall, 5, 1); }
         foreach (var g in _guests.Values)
         {
             var arm = g.Deals.Doing is Busy.Fell or Busy.Clear or Busy.Split ? Arm.Axe : g.Deals.Doing == Busy.Raise ? Arm.Hammer : g.Deals.Doing is Busy.Fish or Busy.Hunt ? Arm.Spear : g.Brawl.Arm; ushort seed = SeedOf(-2L - g.Who - (1L << 41), g.Deals.Me.Look); var act = ActOf(g, out float through); var along = g.Stood?.Along ?? default;
             var does = act != Does.Stand ? act : g.Deals.Doing != Busy.None ? Folk.At(g.Deals.Doing) : g.Gait switch { Gait.Walk => Does.Walk, Gait.Run => Does.Run, Gait.Climb => Does.Climb, _ => Does.Stand };
             Lay(g.Face, Glimpse.Of(Folk.With(arm, seed), seed, g.At, g.Up, g.Facing, does, through, along, hooded: g.Deals.Me.Hooded), g.At);
         }
-        void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size = 1) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size, hooded: key is >= 0 and <= int.MaxValue && _hoods.Contains((int)key)), at);
+        void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size, hooded: key is >= 0 and <= int.MaxValue && _hoods.Contains((int)key)), at);
         void Lay(long key, Glimpse g, Point at) { var c = ((int)Math.Floor(at.X / Cell), (int)Math.Floor(at.Y / Cell)); if (!_about.TryGetValue(c, out var some)) _about[c] = some = new(); some.Add((key, g, at)); }
     }
     /// <summary>Metres a second above which somebody is running, as the game draws it.</summary>

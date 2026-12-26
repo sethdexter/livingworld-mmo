@@ -18,7 +18,7 @@ public partial class OnlineMain
         public Clip Clip, Before; public float BeforePhase, LastPhase; public double Since = -9;
     }
     readonly Dictionary<int, Body> _folkSeen = new(); readonly Dictionary<int, double> _going = new(); int _spoke = -1; Moves? _trolls;
-    static readonly int[] Worn = Enum.GetValues<Looks>().Select(f => f switch { Looks.Wagon => Crowd.Wagon, Looks.HorseWagon => Crowd.HorseWagon, _ => Crowd.WornOf(f.ToString()) }).ToArray();
+    static readonly int[] Worn = Enum.GetValues<Looks>().Select(f => f switch { Looks.Wagon => Crowd.Wagon, Looks.HorseWagon => Crowd.HorseWagon, Looks.Wolf or Looks.Boar => 0, _ => Crowd.WornOf(f.ToString()) }).ToArray();
     /// <summary>How long one thing somebody does takes to give way to the next, in seconds.</summary>
     const float Gives = 0.25f;
 
@@ -41,7 +41,7 @@ public partial class OnlineMain
     void Everybody(float delta)
     {
         foreach (var (id, at) in _going) if (_time >= at) { if (_folkSeen.Remove(id, out var b)) b.Train?.QueueFree(); _going.Remove(id); }
-        _extras.Clear(); foreach (var b in _folkSeen.Values) if (b.Heard.Count > 0) Show(b, delta);
+        _extras.Clear(); foreach (var b in _folkSeen.Values) if (b.Heard.Count > 0) Show(b, delta); Wilds();
     }
 
     void Show(Body b, float delta)
@@ -53,6 +53,7 @@ public partial class OnlineMain
         b.Is = a; b.Shown = Spot(a); b.Facing = a.Facing;
         if (b.Heard.Count > 1 && when > t0) { var (t1, c) = b.Heard[1]; float k = (float)((when - t0) / Math.Max(t1 - t0, 0.001)); b.Shown = Spot(a).Lerp(Spot(c), k); b.Facing = Mathf.LerpAngle(a.Facing, c.Facing, k); if (c.Does < Does.Fray) b.Is = c; }
         if (!b.Placed) { b.Placed = true; was = b.Shown; } int worn = Worn[(int)b.Is.Figure]; bool troll = b.Is.Troll; float went = new Vector2(b.Shown.X - was.X, b.Shown.Z - was.Z).Length();
+        if (b.Is.Beast) { ShowBeast(b, went, Math.Max(0, when - t0)); return; }
         var moves = troll ? _trolls ??= Moves.Of("troll") : _folk ??= Moves.Of("human"); double since = Math.Max(0, when - t0), own = b.Is.Id * 0.618034 % 1; Clip clip; float phase;
         float Loop(Clip c, float rest = 0) => (float)((_time / (moves.Length(c) + rest) + own) % 1);
         // A movement done once, then a breath, then again.

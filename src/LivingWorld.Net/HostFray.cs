@@ -11,6 +11,8 @@ public enum Blow : byte
     Lands, LandsHard, Slipped, Better,
     /// <summary>The tree we cut at has come down; there is no wood left where we would cut.</summary>
     TreeDown, NoTree,
+    /// <summary>Wolves are heard a long way off; and a pack has our scent.</summary>
+    Howls, Hunted,
 }
 /// <summary>How a player's body is: health and breath from 0 to 1, the seconds left of an opening, and what the next blow takes of breath and time.</summary>
 public readonly record struct Body(float Health, float Breath, float Opening, float Costs, float Seconds);
@@ -114,6 +116,7 @@ public sealed partial class Host
             _aboutAt = _time; _warriors.Clear();
             for (int i = 0; i < _now.Count; i++) { ref readonly var w = ref _now.Walkers[i]; if (w.Look != Look.TrollWarrior || _part >= w.FallsAt || !w.At(_part, out var p, out double f, out _)) continue; foreach (var g in _guests.Values) if (Map.Distance(p, g.At) < 60) { _warriors.Add((w.Id, p, f)); break; } }
         }
+        Wilds(delta);
         if (_spillDay != Realm.Day) { if (_spillDay >= 0) Realm.FindSpills(); _spillDay = Realm.Day; }
         int hour = _now.Day * 24 + _now.Hour;
         foreach (var g in _guests.Values)
@@ -135,6 +138,7 @@ public sealed partial class Host
                     case FrayNews.Swished when n.By < 0: missed = b.Fray.SwungWith; way = b.Fray.SwungToward; break;
                     case FrayNews.FoeStruck or FrayNews.FoeFelled when n.By < 0: Landed(g, n.Harm, n.What == FrayNews.FoeFelled); break;
                     case FrayNews.Slipped: Tell(g, Blow.Slipped); break;
+                    case FrayNews.FoeKilled when IsBeast(n.Foe): if (n.By < 0) Landed(g, n.Harm, true); Killed(g, n.Foe, n.At, n.Facing, n.By); break;
                     case FrayNews.FoeKilled when n.By >= 0: Dies(n.Foe, n.At, n.Facing, true); Realm.SlainBy(n.By, n.Foe, me); g.Deals.Say($"{Realm.Souls[n.By].Name} brings the troll down."); break;
                     case FrayNews.FoeKilled: Landed(g, n.Harm, true); Slain(g, n.Foe, n.At, n.Facing); break;
                     case FrayNews.AllyDown: bool dies = Realm.Struck(n.By, me); b.Beside.Remove(n.By); Dies(n.By, n.At, n.Facing, dies); g.Deals.Say($"{Realm.Souls[n.By].Name} is struck down."); break;
@@ -297,7 +301,7 @@ public sealed partial class Host
     readonly Dictionary<(Settler By, Settler To), double> _forTheVillage = new();
     bool Recently(Settler by, Settler to) => _began.TryGetValue((by, to), out double at) && _time - at < Duel.Began;
 
-    void Slain(Guest g, int troll, Point at, double facing) { Dies(troll, at, facing, true); long had = Realm.Slay(g.Deals.Me, troll); g.Deals.Say(had > 0 ? $"The troll is down. It had {had:N0} coins on it." : "The troll is down."); }
+    void Slain(Guest g, int troll, Point at, double facing) { if (IsBeast(troll)) { Killed(g, troll, at, facing, -1); return; } Dies(troll, at, facing, true); long had = Realm.Slay(g.Deals.Me, troll); g.Deals.Say(had > 0 ? $"The troll is down. It had {had:N0} coins on it." : "The troll is down."); }
 
     void Down(Guest g, Guest? by, int troll)
     {
@@ -335,7 +339,8 @@ public sealed partial class Host
             g.Deals.Say(to.Say + (_o.Falls == Falls.Nothing ? "" : " What else you had on you lies where you fell.")); return;
         }
         var place = Realm.PlaceAt(g.At, 1e9)!; string lost = _o.Falls == Falls.Nothing ? "" : _o.Falls == Falls.Goods ? "Your coins and goods lie where you fell. " : "All you had on you lies where you fell. ";
-        if (b.DownBy >= 0) { var (where, coins, food) = Realm.Beaten(me, b.DownBy, g.At); place = where; lost = coins > 0 && food > 0 ? $"The trolls took {coins:N0} coins and your food. " : coins > 0 ? $"The trolls took {coins:N0} coins. " : food > 0 ? "The trolls took your food. " : ""; } else me.ComeRound();
+        if (IsBeast(b.DownBy)) { var (where, meat) = Realm.Mauled(me, b.DownBy, g.At); place = where; lost = meat > 0 ? "The wolves had the meat out of your pack. " : ""; }
+        else if (b.DownBy >= 0) { var (where, coins, food) = Realm.Beaten(me, b.DownBy, g.At); place = where; lost = coins > 0 && food > 0 ? $"The trolls took {coins:N0} coins and your food. " : coins > 0 ? $"The trolls took {coins:N0} coins. " : food > 0 ? "The trolls took your food. " : ""; } else me.ComeRound();
         b.DownAt = -1; b.HitBy = null; b.Fray.Foes.Clear(); b.Fray.Allies.Clear(); b.Beside.Clear(); var spot = place.Centre; if (Map.Distance(spot, g.At) < Aside) { double way = 2 * Math.PI * _dice.NextDouble(); spot = Enumerable.Range(0, 16).Select(i => new Point(g.At.X + Aside * Math.Cos(way + i * Math.PI / 8), g.At.Y + Aside * Math.Sin(way + i * Math.PI / 8))).Where(p => !Realm.Land.Wet(p) && !Solid(p)).DefaultIfEmpty(spot).First(); }
         Move(g, Clear(spot)); g.Deals.Say($"You come round in {place.Name}, where they carried you. {lost}Time mends a wound, and herbs help.");
     }
@@ -378,8 +383,8 @@ public sealed partial class Host
 
     void Nerves(Guest g)
     {
-        var b = g.Brawl; var fray = b.Fray; var me = g.Deals.Me; int trolls = fray.Foes.Count(f => f.Doing != FoeDoing.Leaving); if (trolls == 0) return; int folk = With(g);
-        foreach (var f in fray.Foes) if (f.Doing == FoeDoing.Coming && Realm.LosesHeart(f.Id, f.Health / (double)Combat.TrollHealth, Math.Max(0, trolls - 1), me, b.Arm, folk, f.Home)) { f.Doing = FoeDoing.Leaving; f.Clock = 0; f.Wary = Combat.LeavesAlone; }
+        var b = g.Brawl; var fray = b.Fray; var me = g.Deals.Me; int trolls = Weigh(fray), foes = fray.Foes.Count(f => f.Doing != FoeDoing.Leaving); if (trolls == 0) return; int folk = With(g); NerveOfBeasts(g);
+        foreach (var f in fray.Foes) if (!IsBeast(f.Id) && f.Doing == FoeDoing.Coming && Realm.LosesHeart(f.Id, f.Health / (double)Combat.TrollHealth, Math.Max(0, foes - 1), me, b.Arm, folk, f.Home)) { f.Doing = FoeDoing.Leaving; f.Clock = 0; f.Wary = Combat.LeavesAlone; }
         // Everybody who can see it makes up their own mind: to help, to keep away, or to run. Those in it may think again.
         var beside = fray.Allies.Where(a => a.Stands).Select(a => a.Id).ToList(); var look = new List<(int Id, Point At, double Facing, Look Look, Job Job, double Far)>();
         for (int i = 0; i < _now.Count; i++)
@@ -404,7 +409,7 @@ public sealed partial class Host
     void Meet(Brawl b)
     {
         if (b.Fray.Foes.Count == 0 && b.Fray.Allies.Count == 0 && b.Chasers.Count == 0 && b.Rivals.Count == 0) return; var here = new HashSet<int>(); for (int i = 0; i < _now.Count; i++) here.Add(_now.Walkers[i].Id);
-        b.Fray.Foes.RemoveAll(f => !here.Contains(f.Id)); b.Fray.Allies.RemoveAll(a => !here.Contains(a.Id)); foreach (int id in b.Chasers.Keys.Where(id => !here.Contains(id)).ToList()) b.Chasers.Remove(id);
+        b.Fray.Foes.RemoveAll(f => !IsBeast(f.Id) && !here.Contains(f.Id)); b.Fray.Allies.RemoveAll(a => !here.Contains(a.Id)); foreach (int id in b.Chasers.Keys.Where(id => !here.Contains(id)).ToList()) b.Chasers.Remove(id);
         foreach (int id in b.Rivals.Keys.Where(id => !here.Contains(id)).ToList()) b.Rivals.Remove(id);
     }
 

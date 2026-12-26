@@ -344,4 +344,60 @@ public class SharedFights
         a.Do("heart:land"); Assert.True(Until(host, both, () => a.Aims.Heart == "land", 3)); Assert.Equal("land", a.Aims.Foremost!.Id); Assert.Equal("", b.Aims.Heart); a.Do("heart:nonsense"); Until(host, both, () => false, 1); Assert.Equal("land", ann.HeartOn);
         a.Do("heart:land"); Assert.True(Until(host, both, () => a.Aims.Heart == "", 3)); ann.Take(Stuff.Plank, Realm.PlanksForAHut); Assert.True(Until(host, both, () => a.Aims.Long.First(x => x.Id == "roof").Rungs[0].Done, 8));
     }
+
+    /// <summary>A hungry pack comes for one player, and both see it. The other can strike at it too. A skin, a dead wolf on the ground and pay from the village come of it.</summary>
+    [Fact]
+    public void APackComesForOneAndBothCanFightIt()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var h = host; using var x = a; using var y = b; var r = host.Realm; r.Wolves = true; typeof(Realm).GetMethod("WolvesDay", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(r, null);
+        var said = new List<string>(); a.Told += said.Add; b.Told += said.Add; int hunted = 0; a.Felt += w => { if (w == Blow.Hunted) hunted++; }; b.Felt += w => { if (w == Blow.Hunted) hunted++; }; b.Do("arm"); Assert.True(Until(host, both, () => b.Stands.Arm == Arm.Axe));
+        var village = r.Places.Where(p => p.Living).OrderByDescending(p => p.Treasury).First(); var pack = r.Packs.Where(p => p.Wolves.Count >= 3).OrderBy(p => Map.Distance(p.At, village.Centre)).First(); pack.Fed = 0; pack.Robbed = village.Id; village.Wolfed = 3; int many = pack.Wolves.Count;
+        var stand = Near(host, pack); Place(host, a, stand); Place(host, b, new(stand.X + 1.5, stand.Y)); bool Sees(Visit v) => v.About.Values.Count(s => s.Figure == Figure.Wolf) == many; Assert.True(Until(host, both, () => Sees(a) && Sees(b), 5)); Assert.True(Until(host, both, () => hunted == 1, 10)); Assert.True(Until(host, both, () => said.Any(t => t.Contains("they have your scent")), 3));
+        // Both strike at whichever is nearest. They are kept on their feet, since this is not about how well they fight.
+        double[] next = { 0, 0 }; bool fell = false; void Hacks()
+        {
+            foreach (var (v, i, who) in new[] { (a, 0, ann), (b, 1, bob) })
+            {
+                who.Restore(100); if (v.About.Values.Any(s => s is { Figure: Figure.Wolf, Does: Does.Fall })) fell = true; if (v.Clock() < next[i] || v.About.Values.Where(s => s.Figure == Figure.Wolf && s.Does != Does.Fall && Map.Distance(new(s.X, s.Y), v.At) < 2.6).OrderBy(s => Map.Distance(new(s.X, s.Y), v.At)).Cast<Seen?>().FirstOrDefault() is not { } wolf) continue;
+                next[i] = v.Clock() + 0.3; v.Strike((float)Math.Atan2(wolf.Y - v.At.Y, wolf.X - v.At.X));
+            }
+        }
+        Assert.True(Until(host, both, () => { Hacks(); return ann.WolvesKilled + bob.WolvesKilled > 0 && fell; }, 60), $"{string.Join(" / ", said)}"); Assert.Equal(many - ann.WolvesKilled - bob.WolvesKilled, pack.Wolves.Count); Assert.Equal(ann.WolvesKilled + bob.WolvesKilled, ann.Has(Ware.Hide) + bob.Has(Ware.Hide));
+        // What the village owes for it is had at its well, once.
+        var (killer, hers) = ann.WolvesKilled > 0 ? (a, ann) : (b, bob); var well = Of<Frame>(host, "_now").Works.Where(w => w.Plan == "well").MinBy(w => Map.Distance(w.Place.At, village.Centre))!.Place.At; hers.Restore(100); village.Treasury += 2000; long had = hers.Coins; Assert.True(r.WolfReward(hers, village.Id) > 0);
+        // On whichever side of the well no stall is nearer.
+        bool Asks() => killer.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id == "wolfpay") == true; Assert.Contains(Enumerable.Range(0, 12), i =>
+        {
+            killer.Do("close"); Place(host, killer, new(well.X + 3 * Math.Cos(i), well.Y + 3 * Math.Sin(i))); Until(host, both, () => false, 0.4); killer.Do("use"); if (!Until(host, both, () => killer.Page != null, 0.5)) return false;
+            killer.Do("jobs"); return Until(host, both, Asks, 0.5);
+        });
+        killer.Do("wolfpay"); Assert.True(Until(host, both, () => hers.Coins > had, 3)); Assert.Equal(0, r.WolfReward(hers, village.Id));
+    }
+
+    /// <summary>Dry ground a pack takes notice of.</summary>
+    static Point Near(Host host, Pack pack)
+    {
+        var r = host.Realm; var den = r.Creatures(pack.At, 1600, Of<Frame>(host, "_now").Hour).First(c => c.Pack == pack.Id).At; bool Good(Point p) => !r.Land.Wet(p) && !r.Land.Wet(new(p.X + 2, p.Y));
+        return Enumerable.Range(0, 24).Select(i => new Point(den.X + 35 * Math.Cos(i * 0.26), den.Y + 35 * Math.Sin(i * 0.26))).First(Good);
+    }
+
+    /// <summary>Whoever is pulled down comes round among people, without the meat they had, and the pack leaves them be.</summary>
+    [Fact]
+    public void WhoeverThePackPullsDownIsCarriedHome()
+    {
+        var (host, a, b, both, ann, _) = Pair(); using var h = host; using var x = a; using var y = b; var r = host.Realm; r.Wolves = true; typeof(Realm).GetMethod("WolvesDay", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(r, null);
+        var said = new List<string>(); a.Told += said.Add; bool down = false; a.Felt += w => { if (w == Blow.Down) down = true; }; ann.Take(Ware.Meat, 3); var pack = r.Packs.Where(p => p.Wolves.Count >= 3).OrderBy(p => Map.Distance(p.At, r.Places.First(p => p.Living).Centre)).First(); pack.Fed = 0;
+        var stand = Near(host, pack); Place(host, a, stand); var health = typeof(Settler).GetProperty("Health")!; Assert.True(Until(host, both, () => { if (!down) health.SetValue(ann, 1); return down; }, 40), string.Join(" / ", said));
+        Assert.True(Until(host, both, () => said.Any(t => t.Contains("The wolves had the meat out of your pack")), 10), string.Join(" / ", said)); Assert.Equal(0, ann.Has(Ware.Meat)); Assert.True(ann.Health > 0); Assert.True(Until(host, both, () => Map.Distance(a.At, stand) > 100, 5)); Assert.Empty(Of<System.Collections.IDictionary>(host, "_hunts"));
+    }
+
+    [Fact]
+    public void ABoarIsFollowedByItsTracks()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var h = host; using var x = a; using var y = b; var r = host.Realm; r.Wolves = true; string? told = null; a.Told += t => told = t;
+        var village = r.Places.First(p => p.Living).Centre; var boar = r.Creatures(village, 2500, 12).Where(c => Realm.IsBoar(c.Id) && r.BoarStands(c.Id)).OrderBy(c => Map.Distance(c.At, village)).First(); var from = Enumerable.Range(0, 24).Select(i => new Point(boar.At.X + 60 * Math.Cos(i * 0.26), boar.At.Y + 60 * Math.Sin(i * 0.26))).First(p => !r.Land.Wet(p)); Place(host, a, from); Until(host, both, () => false, 0.5);
+        a.Do("hunt"); Assert.True(Until(host, both, () => a.Stands.Way == "Boar tracks", 3), told); Assert.True(Map.Distance(a.Stands.To, boar.At) < 40); Assert.Contains("They lead", told); Assert.Equal(Busy.None, a.Stands.Doing);
+        Place(host, a, new(boar.At.X + 5, boar.At.Y)); bool struck = false; a.Felt += w => { if (w == Blow.Struck) struck = true; }; Assert.True(Until(host, both, () => { ann.Restore(100); return struck; }, 15)); Assert.Contains(a.About.Values, s => s.Figure == Figure.Boar); Assert.Equal("", a.Stands.Way);
+    }
 }
+file static class Clocks { static readonly System.Diagnostics.Stopwatch All = System.Diagnostics.Stopwatch.StartNew(); public static double Clock(this Visit _) => All.Elapsed.TotalSeconds; }

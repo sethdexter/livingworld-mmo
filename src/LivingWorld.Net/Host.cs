@@ -20,6 +20,8 @@ public sealed class HostOptions
     public Falls Falls = Falls.Everything;
     /// <summary>True if building by hand takes nothing from the pack. For trying things out.</summary>
     public bool FreeBuilding;
+    /// <summary>Whether there are wolves and boar in the woods. A land that had none has them from the day it is opened with this.</summary>
+    public bool Wolves;
 }
 
 /// <summary>
@@ -50,7 +52,7 @@ public sealed partial class Host : IDisposable
         /// <summary>Who they are in the land, and the secret by which they are known again.</summary>
         public required string Secret; public required Dealings Deals;
         public Standing? Stood; public string? Shown; public Thing[] Laid = Array.Empty<Thing>(); public required Brawl Brawl; public float? Blow; public double BlowAt;
-        public double PagedAt, AimedAt = -9, Asks = 10; public byte[]? Aims; public Point[][] Pegged = Array.Empty<Point[]>(); public double PeggedAt = -9; public readonly Queue<string> Wants = new();
+        public double PagedAt, AimedAt = -9, Asks = 10; public byte[]? Aims; public Point[][] Pegged = Array.Empty<Point[]>(); public double PeggedAt = -9; public Point WildAt; public int HowledAt = -9; public readonly Queue<string> Wants = new();
         /// <summary>Which of the land's settlers they are, what they have asked of the builder's hand, what they have put up on this visit, and what they have been told stands.</summary>
         public required int Who; public double Hands = 12; public readonly Queue<Wish> Wishes = new(); public readonly List<(Yard Yard, Lot Lot, Laid Piece)> Built = new(); public readonly Dictionary<Lot, (int Keeper, int Version, bool May, int Doors)> Shows = new();
     }
@@ -74,10 +76,10 @@ public sealed partial class Host : IDisposable
         if (kept != null) { _frames = kept.Land; _now = kept.Shown; _part = kept.Part; if (kept.Ahead != null) _next = Task.FromResult(kept.Ahead); _o.Seed = kept.Seed; _log($"The land of seed {_o.Seed} goes on, in year {Realm.Year + 1}."); }
         else
         {
-            var realm = new Realm(new RealmOptions { Seed = _o.Seed }); _frames = new RealmFrames(realm); _log($"A new land, seed {_o.Seed}. Letting {_o.Years} years go by.");
+            var realm = new Realm(new RealmOptions { Seed = _o.Seed, Wolves = _o.Wolves }); _frames = new RealmFrames(realm); _log($"A new land, seed {_o.Seed}. Letting {_o.Years} years go by.");
             _frames.Skip(_o.Years * World.DaysPerYear * 24 + 7); _now = _frames.Next();
         }
-        _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000, BroadcastReceiveEnabled = true, UnconnectedMessagesEnabled = true };
+        if (_o.Wolves) Realm.Wolves = true; _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000, BroadcastReceiveEnabled = true, UnconnectedMessagesEnabled = true };
         _ears.ConnectionRequestEvent += r =>
         {
             if (_knocked.Count >= _o.MostPlayers) { Refuse(r, "The land is full."); return; }

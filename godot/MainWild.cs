@@ -21,7 +21,7 @@ public partial class RealmMain
     readonly HashSet<int> _hunting = new(); readonly Dictionary<int, double> _shy = new();
     readonly List<(bool Wolf, Point At, double Facing, float Size, double Since, int Until)> _carcasses = new();
     readonly HashSet<int> _slain = new();
-    MultiMesh[]? _wildMesh; Moves _wildMoves = null!; int _roamHour = -1, _howled = -1; Point _roamAt; double _mindAt; int _tracked = -1;
+    Moves _wildMoves = null!; int _roamHour = -1, _howled = -1; Point _roamAt; double _mindAt; int _tracked = -1;
     /// <summary>How far off they are kept up with, how near a pack takes notice of somebody, and how near they let anybody come whom they do not want.</summary>
     const double KeepsUp = 420, Scents = 75, Shies = 24;
 
@@ -151,38 +151,15 @@ public partial class RealmMain
         return n == 0 ? Vector3.Zero : (sum / n * 0.35f).LimitLength(2.6f);
     }
     float _calm = -1; const float Back = 22;
-    /// <summary>Eyes grow used to the dark: at night whoever is on foot makes out what is close about them, and no more.</summary>
-    OmniLight3D? _eyes;
-    void EyesToTheDark()
-    {
-        if (_eyes == null) _me.AddChild(_eyes = new OmniLight3D { TopLevel = true, OmniRange = 26, OmniAttenuation = 0.7f, LightColor = new Color(0.55f, 0.66f, 0.9f), ShadowEnabled = false, LightSpecular = 0 });
-        float h = _frame.Hour + (float)Part, dark = Mathf.Clamp(h > 12 ? (h - 18.5f) / 2 : (6.5f - h) / 2, 0, 1); _eyes.Visible = dark > 0; _land.Eyes(_me.Shown, dark * 0.6f); _eyes.LightEnergy = 1.6f * dark; _eyes.GlobalPosition = _me.Shown + new Vector3(0, 9, 0);
-    }
+    NightEyes? _eyes; Beasts _beasts = null!;
+    void EyesToTheDark() { if (_eyes == null) _me.AddChild(_eyes = new NightEyes()); _eyes.Look(_me.Shown, _frame.Hour + (float)Part, _land); }
 
     void DrawWild()
     {
-        if (_wildMesh == null)
-        {
-            var everywhere = new Aabb(new Vector3(-40000, -50, -40000), new Vector3(80000, 300, 80000)); _wildMesh = new MultiMesh[2];
-            for (int i = 0; i < 2; i++)
-            {
-                var figure = Figures.Load(Figures.Jointed, i == 0 ? "wolf" : "boar", 1f); _wildMoves = figure.Moves;
-                _wildMesh[i] = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = figure.Mesh, CustomAabb = everywhere };
-                _me.AddChild(new MultiMeshInstance3D { TopLevel = true, Multimesh = _wildMesh[i], MaterialOverride = figure.Material, CustomAabb = everywhere });
-            }
-        }
-        for (int i = 0; i < 2; i++)
-        {
-            var b = new List<float>(); bool wolf = i == 0;
-            foreach (var r in _roam.Values) if (r.Wolf == wolf) { var (clip, phase) = Movement(r); Put(r.At, r.Facing, r.Size, clip, phase, 0.84f + 0.16f * Pal.Unit(Pal.Hash((uint)r.Id))); }
-            foreach (var c in _carcasses) if (c.Wolf == wolf) Put(c.At, c.Facing, c.Size, Clip.Fall, Mathf.Min(0.999f, (float)((_time - c.Since) / _wildMoves.Length(Clip.Fall))), 0.8f);
-            int n = b.Count / 20; if (_wildMesh[i].InstanceCount != n) _wildMesh[i].InstanceCount = n; if (n > 0) _wildMesh[i].Buffer = b.ToArray();
-            void Put(Point at, double facing, float size, Clip clip, float phase, float shade)
-            {
-                var m = new Basis(Vector3.Up, (float)facing).Scaled(Vector3.One * size); var v = Main.V(at, 0.02f);
-                b.AddRange(new[] { m.X.X, m.Y.X, m.Z.X, v.X, m.X.Y, m.Y.Y, m.Z.Y, v.Y, m.X.Z, m.Y.Z, m.Z.Z, v.Z, shade, shade, shade, 1, (int)clip, phase, 0, 0 });
-            }
-        }
+        if (_beasts == null) { _me.AddChild(_beasts = new Beasts()); _wildMoves = _beasts.Moves; }
+        foreach (var r in _roam.Values) { var (clip, phase) = Movement(r); _beasts.Put(r.Wolf, Main.V(r.At, 0.02f), (float)r.Facing, r.Size, clip, phase, 0.84f + 0.16f * Pal.Unit(Pal.Hash((uint)r.Id))); }
+        foreach (var c in _carcasses) _beasts.Put(c.Wolf, Main.V(c.At, 0.02f), (float)c.Facing, c.Size, Clip.Fall, Mathf.Min(0.999f, (float)((_time - c.Since) / _wildMoves.Length(Clip.Fall))), 0.8f);
+        _beasts.Draw();
     }
     (Clip, float) Movement(Roamer r)
     {
