@@ -40,7 +40,7 @@ public sealed partial class Host
     void Leaves(Guest g) { lock (_gate) { Quits(g); g.Deals.Forsake(); g.Deals.Me.Lodges = true; Note(g); } }
     void Note(Guest g) => _known[g.Secret] = new(Realm.Settlers.ToList().IndexOf(g.Deals.Me), g.At.X, g.At.Y, Math.Max(0, g.Brawl.HeldUntil - _time));
 
-    string Book() { lock (_gate) foreach (var g in _guests.Values) Note(g); return JsonSerializer.Serialize(_known); }
+    string Book() { lock (_gate) { GoneNow(); foreach (var g in _guests.Values) Note(g); } return JsonSerializer.Serialize(_known); }
     void Remember()
     {
         if (_o.File == null || !File.Exists(_o.File + ".players")) return;

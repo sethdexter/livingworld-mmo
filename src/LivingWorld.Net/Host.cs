@@ -34,6 +34,8 @@ public sealed partial class Host : IDisposable
     sealed class Guest
     {
         public required NetPeer Peer; public required int Id; public required Sealed Line;
+        /// <summary>Their line is gone, and there is nobody left to tell anything.</summary>
+        public bool Gone;
         public Point At; public float Up, Facing; public Gait Gait;
         /// <summary>How far they may still go before they have gone too fast, in metres.</summary>
         public double Leave = 4; public int Puts, Stepped; public double Says = 4, NotedAt = -99;
@@ -42,7 +44,7 @@ public sealed partial class Host : IDisposable
         /// <summary>The last hour they have been sent.</summary>
         public Frame Sent = Nothing;
         /// <summary>What everybody has been sent who has just come. One for all, so that the land is packed once for whoever comes in the same hour.</summary>
-        static readonly Frame Nothing = new();
+        internal static readonly Frame Nothing = new();
         /// <summary>What they themselves go by in <see cref="LookAbout"/>, everybody they see, the numbers those go by, and who has just gone out of sight.</summary>
         public long Face; public readonly Dictionary<long, Beheld> Sees = new(); public readonly HashSet<ushort> Taken = new(); public readonly List<(ushort Id, int At)> Lost = new();
         /// <summary>Who they are in the land, and the secret by which they are known again.</summary>
@@ -86,7 +88,7 @@ public sealed partial class Host : IDisposable
         };
         _ears.NetworkReceiveUnconnectedEvent += (from, said, how) => { if (Nearby.Answer(from, said, how, Realm.Year + 1, _guests.Count) is { } back) _net.SendUnconnectedMessage(back, from); };
         _ears.PeerConnectedEvent += p => { try { Greet(p); } catch (CryptographicException) { p.Disconnect(); } }; _ears.PeerDisconnectedEvent += (p, why) => Drop(p, why.Reason.ToString());
-        _ears.NetworkReceiveEvent += (p, from, _, how) => { try { if (_knocked.GetValueOrDefault(p)?.Line is { } line && line.Open(from.GetRemainingBytesSpan(), how) is { } said) { var words = new NetDataReader(said); if (_guests.TryGetValue(p, out var g)) Hear(g, words); else Admit(p, words); } } catch (Exception e) { _log($"A message made no sense, so its sender is out: {e.Message}"); p.Disconnect(); } };
+        _ears.NetworkReceiveEvent += (p, from, _, how) => { try { if (_knocked.GetValueOrDefault(p)?.Line is { } line && line.Open(from.GetRemainingBytesSpan(), how) is { } said) { var words = new NetDataReader(said); if (_guests.TryGetValue(p, out var g)) Hear(g, words); else if (_knocked[p].Who == null) Admit(p, words); } } catch (Exception e) { _log($"A message made no sense, so its sender is out: {e.Message}"); p.Disconnect(); } };
         Remember(); RememberBuilt(); if (!_net.Start(_o.Port)) throw new InvalidOperationException($"Port {_o.Port} is taken. Is a server running already?");
         _log($"{Realm.People} people in {_now.Places.Length} places. Listening on port {Port}. An hour lasts {_o.SecondsPerHour:0.#} seconds.");
     }
@@ -110,7 +112,7 @@ public sealed partial class Host : IDisposable
             else _part = 1;
         }
         foreach (var g in _guests.Values) if (!g.Brawl.Fray.Swinging) g.Leave = Math.Min(g.Leave + delta * Protocol.Fastest * (1 + (g.Stood?.Swifter ?? 0)) * 1.1, 12);
-        See(delta); TellOfFolk(); ShowBuilt();
+        ComeAndGo(); See(delta); TellOfFolk(); ShowBuilt();
         if (_o.File != null && _time >= _savedAt + _o.SaveEvery && _next == null && _saving is not { IsCompleted: false }) { _savedAt = _time; Save(false); }
     }
 
@@ -130,7 +132,7 @@ public sealed partial class Host : IDisposable
         if (!_knocked.TryGetValue(peer, out var k)) return; using var mine = Sealed.NewKey(); byte[] shown = Sealed.Shown(mine), said = Sealed.Said(k.Key, shown); k.Line = Sealed.Agree(mine, k.Key, said, true);
         var w = new NetDataWriter(); w.PutBytesWithLength(shown); w.PutBytesWithLength(_self.ExportSubjectPublicKeyInfo()); w.PutBytesWithLength(_self.SignHash(said)); peer.Send(w, DeliveryMethod.ReliableOrdered);
     }
-    void Drop(NetPeer p, string why) { if (_guests.Remove(p, out var g)) { Leaves(g); _log($"Player {g.Id} has left ({why}). {_guests.Count} here."); } if (_knocked.Remove(p, out var k)) k.Line?.Dispose(); }
+    void Drop(NetPeer p, string why) { if (_guests.Remove(p, out var g)) { g.Gone = true; _leaving.Add(g); _log($"Player {g.Id} has left ({why}). {_guests.Count} here."); } if (_knocked.Remove(p, out var k)) k.Line?.Dispose(); }
     /// <summary>After so many wrong passwords from one address, nobody is let in from there for a while (seconds).</summary>
     const int Guesses = 5; const double ShutOut = 60; readonly Dictionary<System.Net.IPAddress, (int Times, double At)> _wrong = new();
     bool Knows(NetPeer peer, string password)
@@ -147,8 +149,34 @@ public sealed partial class Host : IDisposable
         // Somebody whose line broke is back before the server has given up the old one. It has been silent for a while, or it would be another window.
         if (_knocked.FirstOrDefault(k => k.Value.Who == who).Key is { } old && old.TimeSinceLastPacket > 3000) { Drop(old, "they came back"); old.Disconnect(); }
         if (_knocked.Values.Any(k => k.Who == who)) { var w = new NetDataWriter(); w.Put("You are in this land already, from another window."); peer.Disconnect(w); return; }
-        _knocked[peer].Who = who; Come(peer);
+        _knocked[peer].Who = who; _coming.Enqueue(peer);
     }
+
+    /// <summary>Those who have been let in and are not in the land yet, and those whose line is gone and who are not out of it yet.</summary>
+    readonly Queue<NetPeer> _coming = new(); readonly List<Guest> _leaving = new();
+    /// <summary>All of an hour, as newcomers need it, packed away from everybody else's feet.</summary>
+    (Frame Of, Task<byte[]> Bytes)? _whole;
+    /// <summary>
+    /// Whoever comes or goes changes the land, and so has to wait while an hour is worked out or the land is written down. They wait by
+    /// themselves, a moment or two, and nobody else does.
+    /// </summary>
+    void ComeAndGo()
+    {
+        while (_coming.TryPeek(out var gone) && !_knocked.ContainsKey(gone)) _coming.Dequeue();
+        if (_coming.Count == 0 && _leaving.Count == 0) return;
+        if (_coming.Count > 0 && _whole?.Of != _now) { var now = _now; _whole = (now, Task.Run(() => Protocol.Pack(Guest.Nothing, now))); }
+        if (!Monitor.TryEnter(_gate)) return;
+        try
+        {
+            GoneNow(); if (_coming.Count == 0 || !_whole!.Value.Bytes.IsCompleted) return;
+            if (!_packed.Exists(x => x.Was == Guest.Nothing && x.Now == _now)) _packed.Add((Guest.Nothing, _now, _whole.Value.Bytes.GetAwaiter().GetResult()));
+            // One at a time, so that many who come at once do not make a long step between them.
+            Come(_coming.Dequeue());
+        }
+        finally { Monitor.Exit(_gate); }
+    }
+    /// <summary>Those who have left are out of the land from here on. The gate is held.</summary>
+    void GoneNow() { foreach (var g in _leaving) Leaves(g); _leaving.Clear(); }
 
     void Come(NetPeer peer)
     {
@@ -255,8 +283,8 @@ public sealed partial class Host : IDisposable
 
     // ---- what is sent ----
 
-    void Send(Guest g, NetDataWriter w, DeliveryMethod how = DeliveryMethod.ReliableOrdered) { var made = g.Line.Seal(w.AsReadOnlySpan(), how); g.Peer.Send(made, how); BytesOut += made.Length; }
-    void Send(Guest g, byte[] all) { var made = g.Line.Seal(all, DeliveryMethod.ReliableOrdered); g.Peer.Send(made, DeliveryMethod.ReliableOrdered); BytesOut += made.Length; }
+    void Send(Guest g, NetDataWriter w, DeliveryMethod how = DeliveryMethod.ReliableOrdered) { if (g.Gone) return; var made = g.Line.Seal(w.AsReadOnlySpan(), how); g.Peer.Send(made, how); BytesOut += made.Length; }
+    void Send(Guest g, byte[] all) { if (g.Gone) return; var made = g.Line.Seal(all, DeliveryMethod.ReliableOrdered); g.Peer.Send(made, DeliveryMethod.ReliableOrdered); BytesOut += made.Length; }
 
     /// <summary>
     /// Somebody has changed a house in the middle of an hour. Everybody is sent this hour again with the house as it stands now, and the one
