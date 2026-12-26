@@ -94,6 +94,8 @@ public partial class RealmHud
         label.Text = text; panel.ResetSize();
     }
 
+    /// <summary>How wide a line of what is said in the middle is where it has the room, and the column of panels down the left.</summary>
+    const float FlashWide = 620; VBoxContainer? _leftSide;
     /// <summary>Keeps what is said in the middle in the middle of the land that can still be seen, clear of a wide page at the side.</summary>
     void Middle()
     {
@@ -109,6 +111,8 @@ public partial class RealmHud
     }
 
     /// <summary>Points the way to a job. The turn is as seen on the screen, clockwise from straight up. Null text hides it.</summary>
+    /// <summary>What the arrow's line and the words in the middle say just now, for a play-through to read.</summary>
+    public string WayText => _folkWay.Visible ? _folkWayText.Text : ""; public string FlashText => _flash.Visible ? _flash.Text : "";
     public void SetWay(string? text, float turn = 0) { Say(_folkWay, _folkWayText, text); _folkMark.Turn = turn; }
 
     public void HideFolk() { _folk.Visible = false; _folkWas = ""; }

@@ -169,6 +169,15 @@ public sealed partial class Realm
     /// <summary>Whether somebody is on the march today.</summary>
     bool Marches(int id) { foreach (var m in _musters) if (m.Out == Day && m.Party.Contains(id)) return true; return false; }
 
+    /// <summary>
+    /// About the hour those who go leave their village so as to be at the fight at its hour: what the walk takes, as the hours of that day are
+    /// laid out (<see cref="RealmFrames"/>). Less than nothing while nobody is to go.
+    /// </summary>
+    public double LeavesAt(Muster m)
+    {
+        if (!_musters.Contains(m) || m.Out < 0) return -1; var from = Places[m.Place].Centre; var at = TargetOf(m);
+        double far = Map.Distance(from, at) > 300 ? TownPlan.Length(Way(from, at)) : 300; return Math.Max(0.5, m.Hour - 0.35 - far / Map.WalkMetresPerHour);
+    }
     void SetsOut(Muster m)
     {
         var clan = Clans[m.Clan]; var foes = Against(m).Where(i => !_strikes.Exists(x => x.Clan == clan && x.Fight.Trolls.Contains(i))).ToList();

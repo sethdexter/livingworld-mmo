@@ -134,6 +134,8 @@ public class Marches
                 if (r.Musters.Any(o => o.Place == c.S.Id) || r.CallOut(here, c.S.Centre, c.Clan, false, 0) is not { } m) continue;
                 foreach (var f in friends) { r.GoAlong(f, m, true); r.Stands(f, new(0, 0)); } r.Stands(here, new(0, 0)); if (m.Asks < 0) continue; r.CallOut(here, c.S.Centre, c.Clan, false, m.Asks + 2000);
                 for (int h = 0; h < 24 * 6 && r.Musters.Contains(m) && !r.OnTheRoad(m); h++) frames.Next(); if (!r.OnTheRoad(m)) continue;
+                // Whoever goes with them can be told when they leave: in time to be there at their hour, by the length of the walk, and not before the day has begun.
+                double leaves = r.LeavesAt(m), walk = Map.Distance(c.S.Centre, r.Clans[c.Clan].Camp) / Map.WalkMetresPerHour; Assert.True(leaves >= 0.5 && (leaves == 0.5 || leaves <= m.Hour - 0.35 - walk + 1e-6), $"land {seed}, {c.S.Name}: they leave at {leaves:0.00} to be {walk:0.00} hours away at {m.Hour}");
                 var party = m.Party.ToList(); int turned = r.MarchesTurnedBack; foreach (var f in friends) r.GoAlong(f, m, false); Assert.Empty(m.With); Assert.All(friends, f => Assert.Equal(0, r.WordBroken(c.S, f)));
                 for (int h = 0; h < 24 && r.MarchesTurnedBack == turned; h++) frames.Next();
                 Assert.Equal(turned + 1, r.MarchesTurnedBack); Assert.All(party, i => Assert.True(r.Souls[i].Alive)); Assert.All(friends, f => { Assert.Equal(1, r.WordBroken(c.S, f)); Assert.Equal(1 / 3.0, r.WordCounts(c.S, f), 6); });

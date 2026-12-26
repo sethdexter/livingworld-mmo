@@ -9,6 +9,8 @@ namespace LivingWorld.View;
 public partial class RealmMain
 {
     static string Hours(int h) => $"{h}:00";
+    /// <summary>An hour of the day to the quarter, as people say when they mean to leave.</summary>
+    static string About(double h) => $"{(int)h}:{(int)(h * 4) % 4 * 15:00}";
 
     bool MusterPage(List<TownRow> rows, out string title, out string note)
     {
@@ -19,7 +21,7 @@ public partial class RealmMain
             var m = _realm.MusterFor(s.Id, clan, road); var c = _realm.Clans[clan]; string key = $"{clan}:{(road ? 1 : 0)}", what = $"{(road ? $"{c.Name}'s trolls are watching a road" : $"{c.Name}'s camp")}, {Map.Distance(at, s.Centre) / 1000:0.0} km off.";
             if (m == null) { rows.Add(new(what)); continue; }
             bool going = m.With.Contains(me); var row = new List<(string, string, bool)>();
-            string state = m.Out >= 0 ? $"{m.Party.Count} {(m.Party.Count == 1 ? "goes" : "go")} {(m.Out > _realm.Day - 1 ? "in the morning" : "today")}. They mean to be there at {Hours(m.Hour)}."
+            string state = m.Out >= 0 ? $"{m.Party.Count} {(m.Party.Count == 1 ? "goes" : "go")} {(m.Out > _realm.Day - 1 ? "in the morning" : "today")}. They set out from here about {About(_realm.LeavesAt(m))} and mean to be there at {Hours(m.Hour)}."
                 : m.Asks < 0 ? $"It wants about {m.Wants} people, and there are not that many here who would go for any money." : m.Asks == 0 ? "Enough people would go for nothing, to be rid of them." : $"{(m.Willing == 0 ? "Nobody" : m.Willing)} would go for that. It wants about {m.Wants}, and they would come for [color=#e3a857]{m.Asks:N0}[/color] in all.";
             if (going) row.Add(($"folk:goalong:{key}", _realm.OnTheRoad(m) ? "Stay behind and break your word" : "Stay behind after all", true));
             rows.Add(new($"{what} There are said to be {_realm.SaidToBe(m)} of them. [color=#e3a857]{m.Purse:N0}[/color] coins lie ready. {state}{(going ? " You have said you will be there." : "")}", row.ToArray()));
@@ -66,11 +68,21 @@ public partial class RealmMain
     {
         if (!_afoot || _self is not { } me || _realm.Musters.Count == 0 && !_realm.RaidsAfoot) return; if (_time >= _stoodAt + 0.5) { var here = MyPoint; if (Ask(() => _realm.Stands(me, here), wait: false)) _stoodAt = _time; }
     }
-    /// <summary>Shows the way to a fight they have said they would be at.</summary>
+    (Muster Go, int Out, double At) _leaves; int _earlyOn = -1;
+    /// <summary>When those who go on a march leave the village. The walk is found once for each day they mean to go.</summary>
+    double Leaves(Muster go) { if (_leaves.Go != go || _leaves.Out != go.Out) { double at = -1; Ask(() => at = _realm.LeavesAt(go), wait: true); _leaves = (go, go.Out, at); } return _leaves.At; }
+    /// <summary>
+    /// Shows the way to a fight they have said they would be at: to the village until the others set out, so that they go together, and to the
+    /// trolls after. Whoever comes near the trolls before the others are there is told to keep off.
+    /// </summary>
     void PointToFight()
     {
         if (_self is not { } me || _toLand != null || _realm.Musters.FirstOrDefault(m => m.With.Contains(me) && m.Out >= 0) is not { } go) return;
-        var fight = _realm.Clans[go.Clan] is { } c && go.Road ? c.Lurk?.At : _realm.Clans[go.Clan].Camp; if (fight is not { } at) return; var to = Main.V(at) - _me.Feet; to.Y = 0; float yaw = _rig.Yaw, far = to.Length();
-        _hud.SetWay($"{(far < 1000 ? $"{far:0} m" : $"{far / 1000:0.0} km")}  ·  the trolls, at {Hours(go.Hour)}", Mathf.Atan2(to.X * Mathf.Cos(yaw) - to.Z * Mathf.Sin(yaw), -to.X * Mathf.Sin(yaw) - to.Z * Mathf.Cos(yaw)));
+        var fight = _realm.Clans[go.Clan] is { } c && go.Road ? c.Lurk?.At : _realm.Clans[go.Clan].Camp; if (fight is not { } at) return; var s = _realm.Places[go.Place];
+        bool today = _realm.OnTheRoad(go); double now = _frame.Hour + Part, leaves = Leaves(go); bool gone = today && now >= leaves; var goal = gone ? at : s.Centre;
+        var to = Main.V(goal) - _me.Feet; to.Y = 0; float yaw = _rig.Yaw, far = to.Length(); string how = far < 1000 ? $"{far:0} m" : $"{far / 1000:0.0} km";
+        string says = gone ? $"{how}  ·  the trolls, at {Hours(go.Hour)}. Keep with the others" : far < s.Streets.Reach + 60 ? today ? $"They set out from here about {About(leaves)}. Go with them" : "They go from here in the morning. Be here" : $"{how}  ·  {s.Name}: {(today ? $"they set out about {About(leaves)}" : "they go in the morning")}";
+        _hud.SetWay(says, Mathf.Atan2(to.X * Mathf.Cos(yaw) - to.Z * Mathf.Sin(yaw), -to.X * Mathf.Sin(yaw) - to.Z * Mathf.Cos(yaw)));
+        if (today && now < go.Hour - 0.3 && _earlyOn != _frame.Day && Map.Distance(MyPoint, at) < 350) { _earlyOn = _frame.Day; _hud.Flash($"The others are not here yet. They mean to be here at {Hours(go.Hour)}: keep off until they come."); }
     }
 }
