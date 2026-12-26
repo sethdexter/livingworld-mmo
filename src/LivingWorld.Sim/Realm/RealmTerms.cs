@@ -106,6 +106,18 @@ public sealed partial class Realm
             foreach (var x in _benches.Where(x => x.Keeper == who && x.Place == place && x.Lent < 0 && x.Gear.Ready && x.Most == 0).ToList())
                 if (HandAsks(x) is var asks && asks + Math.Max(1, asks / 5) is var most) all.Add(new($"benchhand.{(int)x.Job}.{most}", about, $"Somebody to work at your {Callings.Of(x.Job)!.Name}'s bench", $"up to {most:N0} a day. The first day's pay is put in the till now", false, most, "Word goes round. Whoever wants the work comes in the morning.", most) { Do = () => SeekHand(who, x.At, most) && FillTill(who, x.At, most) == most });
         }
+        // Trolls on their way here today. Those who turned out have counted themselves; whoever says they will stand with them is counted too, and they count again.
+        if (about == Talk.March && RaidOn(place) is { } on)
+        {
+            if (StandsWith(who, place)) all.Add(new($"standback.{place}", Talk.March, "Your word back, that you would stand with them", "They will count again without you", false, 0, "They count again without you.") { Do = () => { StandWith(who, place, false); return !StandsWith(who, place); } });
+            else
+            {
+                int would = WouldStandWith(who, place); bool less = WordCounts(s, who) < 0.99;
+                string? no = Shuns(s, who) ? "They want nothing of you here until you have made good what is held against you." : on.TurnedOut == 0 ? "Nobody here has turned out against them." : would == 0 ? $"Even with you beside them they would be the first to give way.{(less ? " And they have not forgotten that you stayed away before." : "")}" : null;
+                string said = on.Stand > 0 ? "They are glad of it. Be there when the trolls come: it is remembered either way." : $"With you beside them they stand: {would} of them. Be there when the trolls come: it is remembered either way.";
+                all.Add(new($"stand.{place}", Talk.March, $"Your word that you will stand with them against the {on.Trolls} trolls coming {ByWhen(on.Hour)}", "They count on it, and will remember", true, 0, said, 0, no) { Do = () => { StandWith(who, place); return StandsWith(who, place); } });
+            }
+        }
         // Whom a village sends against trolls is the village's to say, not one household's.
         if (about == Talk.March)
             foreach (var (clan, road, _, there) in Threats(place))

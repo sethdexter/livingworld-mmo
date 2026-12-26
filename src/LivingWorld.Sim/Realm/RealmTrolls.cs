@@ -221,10 +221,10 @@ public sealed partial class Realm
     void Raid(Clan clan, Settlement s, List<int> fighters, List<Point> path, double metres)
     {
         clan.StruckDay = Day; Tread.Walk(path, 0.06f); var band = fighters.Take(60).ToList();
-        var defence = TurnOut(s, 1, 0.3 + 0.55 * s.Dread + (s.Has("watchtower") ? 0.15 : 0)); if (Hopeless(band, defence, s)) defence.Clear(); int hour = (int)Math.Clamp(8 + metres / Map.WarbandMetresPerHour + 1, 15, 19);
-        var from = TownPlan.Along(path, Math.Max(0, metres - s.Streets.Reach - 25)); var fallen = new List<int>();
-        var fight = new Fight(Day, hour, from, Math.Atan2(from.Y - s.Centre.Y, from.X - s.Centre.X), clan.Id, s.Id, band.ToArray(), defence.Select(p => p.Id).ToArray(), fallen);
-        Fights.Add(fight); _warpath[clan.Id] = (Day, path); _strikes.Add(new Strike(clan, s, fight, fallen));
+        var defence = TurnOut(s, 1, 0.3 + 0.55 * s.Dread + (s.Has("watchtower") ? 0.15 : 0)); var out_ = defence.ToList(); if (Hopeless(band, defence, s)) defence.Clear(); int hour = (int)Math.Clamp(8 + metres / Map.WarbandMetresPerHour + 1, 15, 19);
+        var from = TownPlan.Along(path, Math.Max(0, metres - s.Streets.Reach - 25)); var fallen = new List<int>(); var stand = defence.Select(p => p.Id).ToList();
+        var fight = new Fight(Day, hour, from, Math.Atan2(from.Y - s.Centre.Y, from.X - s.Centre.X), clan.Id, s.Id, band.ToArray(), stand, fallen);
+        Fights.Add(fight); _warpath[clan.Id] = (Day, path); _strikes.Add(new Strike(clan, s, fight, fallen) { TurnedOut = out_, Stand = stand });
     }
 
     /// <summary>
@@ -234,10 +234,10 @@ public sealed partial class Realm
     /// and nobody stands: they keep out of the way and let the trolls take what they came for. So a household alone does not die for its barn,
     /// and a village with enough people afraid enough to turn out, or guards, or a wall, does stand. There is no number of its own in it.
     /// </summary>
-    bool Hopeless(List<int> band, List<Soul> defence, Settlement s)
+    bool Hopeless(List<int> band, List<Soul> defence, Settlement s, double beside = 0)
     {
         if (defence.Count == 0) return false;
-        double theirs = band.Sum(i => Strength(Souls[i])), ours = defence.Sum(Strength) * WallHelps(s);
+        double theirs = band.Sum(i => Strength(Souls[i])), ours = (defence.Sum(Strength) + beside) * WallHelps(s);
         double toBreakThem = (band.Count - band.Count * 2 / 3) / (ours * FolkBlows), toBreakUs = (defence.Count - defence.Count * 2 / 3) / (theirs * TrollBlows);
         return toBreakUs < toBreakThem;
     }
@@ -248,6 +248,10 @@ public sealed partial class Realm
         public bool Met, Over, Won;
         /// <summary>The trolls still on their feet, and how few of them there can be before the rest run.</summary>
         public List<int> Standing = new(); public int Breaks;
+        /// <summary>Who turned out that morning, whether or not they then reckoned they could stand, and who of them stands: the fight's own list of defenders.</summary>
+        public List<Soul> TurnedOut = new(); public List<int> Stand = new();
+        /// <summary>Whoever played has said they will stand with the place, who of them was there when it came to it, and how many were not.</summary>
+        public readonly List<Settler> With = new(); public List<Settler> There = new(); public int Absent;
         /// <summary>Who is carrying the haul home, and whose it was.</summary>
         public List<int> Carriers = new(); public readonly List<(int Family, float Grain, float Beasts, long Coins)> Haul = new();
     }
@@ -267,8 +271,9 @@ public sealed partial class Realm
 
     void Close(Strike x)
     {
-        x.Met = true; var trolls = x.Fight.Trolls.Select(i => Souls[i]).Where(p => p.Alive).ToList(); var town = x.Fight.Defenders.Select(i => Souls[i]).Where(p => p.Alive).ToList();
-        x.Breaks = x.Fight.Trolls.Count * 2 / 3; x.Won = Blows(trolls, town, WallHelps(x.Place), x.Fallen, x.Breaks); x.Standing = trolls.Select(p => p.Id).ToList(); Bury(x.Fallen, x.Fight.Day);
+        x.Met = true; if (x.With.Count > 0) Counts(x); var trolls = x.Fight.Trolls.Select(i => Souls[i]).Where(p => p.Alive).ToList(); var town = x.Fight.Defenders.Select(i => Souls[i]).Where(p => p.Alive).ToList();
+        double helps = WallHelps(x.Place); if (x.There.Count > 0) helps *= 1 + x.There.Sum(Might) / Math.Max(0.1, town.Sum(Strength));
+        x.Breaks = x.Fight.Trolls.Count * 2 / 3; x.Won = Blows(trolls, town, helps, x.Fallen, x.Breaks); x.Standing = trolls.Select(p => p.Id).ToList(); Bury(x.Fallen, x.Fight.Day);
     }
 
     void CarryOff(Strike x)
@@ -290,8 +295,71 @@ public sealed partial class Realm
         }
         clan.Wary[s.Id] = Math.Min(1, clan.Wary.GetValueOrDefault(s.Id) + (won ? 0.15 : 0.7)); Alarm(s, won ? 0.6 : 0.4);
         foreach (var o in Places) if (o != s && o.Living && Map.Distance(o.Centre, s.Centre) < 7000) Alarm(o, 0.12);
-        Tell("raid", $"{fight.Trolls.Count} trolls fall on {s.Name}. {(fight.Defenders.Count == 0 ? "Nobody stands against so many: people keep out of their way." : $"{fight.Defenders.Count} stand against them.")} {(won ? $"The trolls carry off what they can{(burnt > 0 ? " and burn the fields" : "")}." : "They are driven off.")} {fell} lie dead.", fight.Hour + 1, fight.Day);
+        Tell("raid", $"{fight.Trolls.Count} trolls fall on {s.Name}. {(fight.Defenders.Count == 0 ? x.Absent > 0 ? $"{(x.Absent == 1 ? "One who said they would stand with them is" : $"{x.Absent} who said they would stand with them are")} not there, and nobody stands against so many: people keep out of their way." : "Nobody stands against so many: people keep out of their way." : $"{fight.Defenders.Count} stand against them{(x.There.Count == 0 ? "" : x.There.Count == 1 ? ", and a stranger with them" : $", and {x.There.Count} strangers with them")}.")} {(won ? $"The trolls carry off what they can{(burnt > 0 ? " and burn the fields" : "")}." : "They are driven off.")} {fell} lie dead.", fight.Hour + 1, fight.Day);
         if (won && s.People < 25 && s.Market.Seat != s.Id && _rng.Chance(0.5)) { var refuge = Places[s.Market.Seat]; if (refuge.Living) { foreach (int i in s.Families.ToArray()) if (Families[i] is { Gone: false, Trip: null } f) Move(f, s, refuge); Tell("leaving", $"The people of {s.Name} take what is left and flee to {refuge.Name}."); } }
+    }
+
+    // ---- somebody played who stands with them ----
+
+    /// <summary>Trolls on their way to a place today, as its people have known since the morning: how many, the hour they will be there, how many of the place turned out, and how many of those stand.</summary>
+    public sealed record Onset(int Place, int Clan, int Trolls, int Hour, int TurnedOut, int Stand);
+    /// <summary>The raid a place is waiting for today, if there is one and it has not yet come to blows.</summary>
+    public Onset? RaidOn(int place) => _strikes.FirstOrDefault(x => x.Place.Id == place && !x.Met) is { } x ? new(place, x.Clan.Id, x.Fight.Trolls.Count(i => Souls[i].Alive), x.Fight.Hour, x.TurnedOut.Count(p => p.Alive), x.Stand.Count) : null;
+    /// <summary>Whether trolls are on their way to any place today.</summary>
+    public bool RaidsAfoot => _strikes.Exists(x => !x.Met);
+    /// <summary>About when in the day, as people say it.</summary>
+    public static string ByWhen(int hour) => hour <= 16 ? "this afternoon" : "towards evening";
+    /// <summary>Whether somebody played has said they will stand with a place against the trolls coming today.</summary>
+    public bool StandsWith(Settler who, int place) => _strikes.Any(x => x.Place.Id == place && !x.Met && x.With.Contains(who));
+    /// <summary>How many of the place would stand if somebody played stood with them, as the place counts on that one's word. Nought if even so they would be the first to give way.</summary>
+    public int WouldStandWith(Settler who, int place)
+    {
+        if (_strikes.FirstOrDefault(x => x.Place.Id == place && !x.Met) is not { } x) return 0;
+        var with = x.With.Contains(who) ? x.With : x.With.Append(who).ToList(); return Reckons(x, with, out var all) ? all.Count : 0;
+    }
+    /// <summary>
+    /// Somebody played gives a place their word that they will stand with it against the trolls coming today, or takes it back. Those who
+    /// turned out count again with that one beside them (<see cref="Hopeless"/>), by what the word of that one has been worth here before, and
+    /// stand if they would no longer be the first to give way. Whoever gave their word has to be there at the hour: it is remembered either way.
+    /// </summary>
+    /// <returns>How many stand now.</returns>
+    public int StandWith(Settler who, int place, bool stands = true)
+    {
+        if (!_settlers.Contains(who) || _strikes.FirstOrDefault(x => x.Place.Id == place && !x.Met) is not { } x) return 0;
+        x.With.Remove(who); if (stands && !Shuns(x.Place, who)) x.With.Add(who); Rallies(x, x.With); who.Touch(); return x.Stand.Count;
+    }
+    /// <summary>
+    /// Who of a place would be there with somebody played beside them: those who turned out in the morning, and whoever else would stand by
+    /// that one as they would in any fight with trolls (<see cref="Heart"/>): for their door and their kin already in it, for what that one is
+    /// to their household, and less for somebody whose word was not kept here before. Each who comes makes it easier for the next.
+    /// </summary>
+    List<Soul> Rallied(Strike x, IReadOnlyList<Settler> with)
+    {
+        var all = x.TurnedOut.Where(p => p.Alive).ToList(); if (with.Count == 0) return all;
+        var ids = all.Select(p => p.Id).ToHashSet(); var rest = Able(x.Place).Where(p => !ids.Contains(p.Id)).ToList(); int trolls = x.Fight.Trolls.Count(i => Souls[i].Alive);
+        for (bool more = true; more;)
+        {
+            more = false;
+            foreach (var p in rest)
+                if (!ids.Contains(p.Id) && with.Any(w => Heart(p.Id, 1, trolls, ids, rest.Count - (ids.Count - all.Count) - 1, w, Arm.Axe, x.Fight.At) - WordDoubted * (1 - WordCounts(x.Place, w)) > Helps)) { ids.Add(p.Id); more = true; }
+        }
+        all.AddRange(rest.Where(p => ids.Contains(p.Id))); return all;
+    }
+    /// <summary>How much less heart people have to come out for somebody whose word has counted for nothing here.</summary>
+    const double WordDoubted = 0.4;
+    bool Reckons(Strike x, IReadOnlyList<Settler> with, out List<Soul> all)
+    {
+        var band = x.Fight.Trolls.Where(i => Souls[i].Alive).ToList(); all = Rallied(x, with);
+        return all.Count > 0 && band.Count > 0 && !Hopeless(band, all, x.Place, with.Sum(w => Might(w) * WordCounts(x.Place, w)));
+    }
+    void Rallies(Strike x, IReadOnlyList<Settler> with) { bool stand = Reckons(x, with, out var all); x.Stand.Clear(); if (stand) x.Stand.AddRange(all.Select(p => p.Id)); }
+    /// <summary>The trolls are here. Those who stand see who has come of those who said they would, and remember it. If they counted on somebody who is not there they count again without.</summary>
+    void Counts(Strike x)
+    {
+        var s = x.Place; bool Here(Point? at) => at is { } p && (Map.Distance(p, x.Fight.At) < 150 || Map.Distance(p, s.Centre) < s.Streets.Reach + 150);
+        x.There = x.With.Where(w => w.Health > 0 && (Here(w.StoodAt) || w.StoodOn == Day && Here(w.Stood))).ToList(); x.Absent = x.With.Count - x.There.Count;
+        foreach (var w in x.With) { var word = x.There.Contains(w) ? w.WordKept : w.WordBroken; word[s.Id] = word.GetValueOrDefault(s.Id) + 1; w.Touch(); }
+        if (x.Absent > 0) Rallies(x, x.There);
     }
 
     /// <summary>A troll dies on its way home from a raid, and what it was carrying goes back to those it was taken from.</summary>

@@ -59,7 +59,7 @@ public sealed class RealmFrames
     readonly Dictionary<int, Being> _beings = new();
     readonly Dictionary<(int Place, int Family), (Point At, double Facing, int Day)> _pitches = new();
     readonly List<string> _diary = new();
-    List<(int Who, Counter At)> _counters = new(); List<Fight> _fights = new(); readonly List<Body> _bodies = new(); readonly List<WorldEvent> _heard = new(); int _wallAt = -1; WallRun[] _wall = Array.Empty<WallRun>(); Gate[] _gates = Array.Empty<Gate>();
+    List<(int Who, Counter At)> _counters = new(); List<Fight> _fights = new(); List<int> _mustered = new(); readonly List<Body> _bodies = new(); readonly List<WorldEvent> _heard = new(); int _wallAt = -1; WallRun[] _wall = Array.Empty<WallRun>(); Gate[] _gates = Array.Empty<Gate>();
     int _news, _hour, _treesAt = -1, _treesDay = -99;
     Home[] _homes = Array.Empty<Home>(); byte[] _trees = Array.Empty<byte>();
     Frame _still = new();        // what does not change within a day
@@ -88,7 +88,9 @@ public sealed class RealmFrames
         int following = Follow; _diary.Clear();
         if (_hour == 0) Dawn();
         Realm.StrikesBy(_hour);
-        var r = Realm; int day = r.Day - 1; if (_held != Held()) Sown(day);
+        var r = Realm; int day = r.Day - 1;
+        // Where a place has thought again since the morning about standing, because somebody said they would stand with it or took that back, people go where they now mean to be.
+        for (int i = 0; i < _fights.Count && i < _mustered.Count; i++) if (_fights[i].Hour > _hour && _fights[i].Defenders.Count != _mustered[i]) { Muster(_fights[i], day, true); _mustered[i] = _fights[i].Defenders.Count; } if (_held != Held()) Sown(day);
         var f = new Frame
         {
             Day = day, Hour = _hour, Season = day % World.DaysPerYear / 30, Population = r.People, DiaryOf = following,
@@ -197,7 +199,7 @@ public sealed class RealmFrames
         foreach (var f in r.Families) if (!f.Gone) Plan(f, day, counters, minding, shops);
         _roused.Clear(); _cornered.Clear(); _stays.Clear(); _ran.Clear();
         _trolls = 0; foreach (var c in r.Clans) for (int i = 0; i < c.Members.Count; i++) { _trolls++; TrollDay(c, i, day); }
-        foreach (var x in _fights) Muster(x, day);
+        foreach (var x in _fights) Muster(x, day); _mustered = _fights.Select(x => x.Defenders.Count).ToList();
     }
     static bool Sells(Job job) => job is Job.Baker or Job.Butcher or Job.Grocer or Job.Tailor or Job.Shoemaker or Job.Smith or Job.Chandler or Job.Potter or Job.Brewer or Job.Joiner or Job.Weaver or Job.Tanner;
 
@@ -252,10 +254,10 @@ public sealed class RealmFrames
     }
 
     /// <summary>Whoever fights today drops what they are at and goes, stands in line with the rest, and goes home after. The others bar their doors.</summary>
-    void Muster(Fight x, int day)
+    void Muster(Fight x, int day, bool again = false)
     {
         var r = Realm; var place = r.Places[x.Place]; bool away = Map.Distance(x.At, place.Centre) > place.Streets.Reach + 200; var in_ = new HashSet<int>(x.Trolls.Concat(x.Defenders));
-        Side_(x.Trolls, 1); Side_(x.Defenders, -1);
+        if (!again) Side_(x.Trolls, 1); Side_(x.Defenders, -1);
         if (!away)
             foreach (int k in place.Families) foreach (int id in r.Families[k].Members)
                 if (!in_.Contains(id) && _beings.TryGetValue(id, out var b) && r.Souls[id].Doing != Doing.Travel)

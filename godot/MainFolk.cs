@@ -134,6 +134,7 @@ public partial class RealmMain
         Seeking(delta);
         Tilling(delta);
         Woken();
+        Alarmed();
         Chased(delta);
         Wilding(delta);
         Fraying(delta);
@@ -401,7 +402,8 @@ public partial class RealmMain
         title = $"Work in {s.Name}"; note = "What people here need and can pay for. The pay is set aside when you take it on.";
         if (_self!.Trophies > 0 && _realm.RewardIn(_self, s.Id) is > 0 and var reward) rows.Add(new($"You have brought down trolls who trouble {s.Name}. They would give [color=#e3a857]{reward:N0} coins[/color] for it.", ("folk:reward", "Take it", true)));
         if (_realm.WolfReward(_self, s.Id) is > 0 and var skins) rows.Add(new($"You have killed wolves that were at the beasts of {s.Name}. They would give [color=#e3a857]{skins:N0} coins[/color] for it.", ("folk:wolfpay", "Take it", true)));
-        if (_realm.Threats(s.Id).Count > 0) rows.Add(new("People talk of trolls near by.", ("folk:muster", "Hear what they say", true)));
+        if (_realm.RaidOn(s.Id) is { } on) rows.Add(new($"[color=#e0744a]Trolls are coming for {s.Name} {Realm.ByWhen(on.Hour)}.[/color]", ("folk:muster", "Hear what people mean to do", true)));
+        else if (_realm.Threats(s.Id).Count > 0) rows.Add(new("People talk of trolls near by.", ("folk:muster", "Hear what they say", true)));
         if (_realm.WantedIn(s.Id).Count > 0) rows.Add(new("People talk of somebody the village is looking for.", ("folk:wanted", "Hear what they say", true)));
         if (_realm.Guilds.Any(g => g.Market == s.Market.Id)) rows.Add(new("Some of the crafts here keep a guild.", ("folk:guild", "Ask about them", true)));
         if (_realm.FineOn(_self!, s.Id) > 0) rows.Add(new($"[color=#d08770]{s.Name} holds something against you.[/color] Paid of your own accord, no guard need fetch you for it.", ("folk:debts", "Hear what it is", true)));
@@ -1173,6 +1175,41 @@ public partial class RealmMain
             var all = _realm.Fights.Skip(raids0).Where(x => Raid(x) && x.Day <= _realm.Day - 1).ToList(); var fought = all.Where(x => x.Defenders.Count > 0).ToList();
             Check(_realm.CountCoins() == _realm.CoinsBrought, $"since year five in this land: {all.Count} raids, {all.Count - fought.Count} that nobody stood against, {fought.Count} that a village stood against and {fought.Count(x => !x.TrollsWon)} of those driven off; {_realm.Killed - killed0} people killed by trolls; no coin made or lost");
         }
+        // Trolls come for a village that would keep out of their way. The player says they will stand with it, and it stands.
+        async Task PlayStand()
+        {
+            var me = _self!; do Hour(); while (_frame.Hour != 9);
+            void Days(int n) { me.Lodges = true; _frames.Skip(24 * n - 1); me.Lodges = false; Hour(); }
+            int from = Math.Max(4 * World.DaysPerYear, _realm.Day); if (_realm.Day < from) Days(from - _realm.Day); Settlement? s = null; Realm.Onset? on = null; int no = 0, would = 0; string refused = "";
+            for (int d = 0; d < 6 * World.DaysPerYear && s == null; d++)
+            {
+                Days(1);
+                foreach (var x in _realm.Places)
+                {
+                    if (_realm.RaidOn(x.Id) is not { Stand: 0 } o) continue; would = _realm.WouldStandWith(me, x.Id); if (would > 0) { s = x; on = o; break; }
+                    if (no++ == 0) refused = _realm.Terms(me, x.Id, Talk.March, x.Centre).FirstOrDefault(t => t.Id == $"stand.{x.Id}")?.No is { } why ? $"{x.Name}, {x.People} people, {o.TurnedOut} turned out against {o.Trolls} trolls: \"{why}\"" : "";
+                }
+            }
+            Check(refused != "", refused == "" ? "no place was asked that said no" : $"a place that would not stand even with the player says so. {refused}");
+            Check(s != null, s == null ? $"in six years no raid came that the player's word would have turned ({no} that it would not)" : $"year {_realm.Day / World.DaysPerYear + 1}, day {_realm.Day % World.DaysPerYear + 1}: {on!.Trolls} trolls are coming for {s.Name} ({s.People} people). {on.TurnedOut} turned out and nobody stands; with the player {would} would ({no} raids before this where even so they would not)");
+            if (s == null || on == null) return;
+            // The player walks into the village in the morning and hears the bell.
+            To(new Point(s.Centre.X + 6, s.Centre.Y + 4)); await Frames(50); await Snap("01-the-bell-rings");
+            Open("jobs"); await Frames(4); await Snap("02-trolls-are-coming-on-the-village-page"); ClosePage();
+            bool agreed = await AgreeShown("muster", t => t.Id == $"stand.{s.Id}", "03-your-word-that-you-will-stand"); int stand = _realm.RaidOn(s.Id)?.Stand ?? 0;
+            Check(agreed && _realm.StandsWith(me, s.Id) && stand == would, $"the word is given in the trade box: {stand} of {s.Name} now stand, where {on.TurnedOut} had turned out and none stood");
+            Open("muster"); await Frames(4); await Snap("04-they-stand-now"); ClosePage(); await Frames(50); await Snap("05-the-bell-again");
+            // At the hour they are where the trolls come in, and the player a little behind them.
+            var raid = _realm.Fights.Last(x => x.Place == s.Id && x.Day == _realm.Day - 1); double off = Math.Max(1, Map.Distance(raid.At, s.Centre)); Point Off(double far) => new(raid.At.X + far * (s.Centre.X - raid.At.X) / off, raid.At.Y + far * (s.Centre.Y - raid.At.Y) / off);
+            To(Off(30)); await Frames(110); me.Lodges = true; while (_frame.Hour < raid.Hour) Hour(); me.Lodges = false; await Frames(3);
+            int there = 0; for (int i = 0; i < _frame.Count; i++) if (_frame.Walkers[i].Fights && raid.Defenders.Contains(_frame.Walkers[i].Id)) there++;
+            Check(there > 0 && raid.Defenders.Count == stand, $"at {raid.Hour}:00 {there} of the {raid.Defenders.Count} who stand are in the line where the trolls come in");
+            To(Off(6)); await Frames(8); await Snap("06-the-village-stands-and-the-player-with-it"); To(Off(30)); await Frames(30);
+            me.Lodges = true; Hour(); Hour(); me.Lodges = false;
+            string tale = _realm.Events.LastOrDefault(e => e.Kind == "raid" && e.Text.Contains($"fall on {s.Name}"))?.Text ?? "nothing was told of it";
+            Check(tale.Contains("a stranger with them") && _realm.WordKept(s, me) == 1 && _realm.WordBroken(s, me) == 0, $"\"{tale}\" {s.Name} remembers that the player came: word kept {_realm.WordKept(s, me)}, broken {_realm.WordBroken(s, me)}");
+            To(s.Centre); await Frames(8); await Snap("07-after");
+        }
         // Every dealing with a villager is in the one trade box, the same as between two players: buying for coin, goods for goods, and work agreed to.
         async Task PlayBox()
         {
@@ -1568,11 +1605,11 @@ public partial class RealmMain
             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--stand-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--stand-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--stand-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--stand-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--stand-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
             if (OS.GetCmdlineUserArgs().Contains("--guise-only")) await PlayGuise();
             if (OS.GetCmdlineUserArgs().Contains("--camp-only")) await PlayCamp();
             if (OS.GetCmdlineUserArgs().Contains("--chest-only")) await PlayChest();
@@ -1593,13 +1630,14 @@ public partial class RealmMain
             if (OS.GetCmdlineUserArgs().Contains("--trust-only")) await PlayTrust();
             if (OS.GetCmdlineUserArgs().Contains("--service-only")) await PlayService();
             if (OS.GetCmdlineUserArgs().Contains("--raid-only")) await PlayRaid();
+            if (OS.GetCmdlineUserArgs().Contains("--stand-only")) await PlayStand();
             if (OS.GetCmdlineUserArgs().Contains("--clan-only")) await PlayClan();
             if (OS.GetCmdlineUserArgs().Contains("--stalls-only")) await PlayStalls();
             if (OS.GetCmdlineUserArgs().Contains("--box-only")) await PlayBox();
             if (OS.GetCmdlineUserArgs().Contains("--away-only")) await PlayAway();
             // These two are whole in themselves: the fighting and the saving further down are not run after them.
-            if (OS.GetCmdlineUserArgs().Any(x => x is "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only")) { GetTree().Quit(bad == 0 ? 0 : 1); return; }
-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+            if (OS.GetCmdlineUserArgs().Any(x => x is "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--stand-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only")) { GetTree().Quit(bad == 0 ? 0 : 1); return; }
+            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--stand-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
             {
             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
 
