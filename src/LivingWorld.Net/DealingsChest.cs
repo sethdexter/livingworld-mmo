@@ -49,11 +49,11 @@ sealed partial class Dealings
     {
         var inside = Enum.GetValues<Ware>().Where(w => c.Has(w) > 0).ToList(); var stowed = c.Stowed.ToList(); double within = _realm.Within(c);
         string stands = Stands(within, _realm.RoofOver(c.Keeper, c.At)); bool mine = c.Keeper == Me;
-        rows.Add(new($"In {(mine ? "your" : "the")} chest: {string.Join(", ", new[] { $"{Coin(c.Coins)} coins" }.Concat(inside.Select(w => $"{c.Has(w)} {Realm.Named(w)}")).Concat(stowed.Select(a => Combat.Of(a).Name)))}. {c.Weight:0} of {Chest.Holds:0} kg. {(c.Locked ? "It is locked." : "It has no lock.")} {stands}\n{Faint("What is in it does not fall with you. Food in it still goes off, and a hungry neighbour, a troll or another player may come for it.")}{(mine ? News(c) : "")}",
+        rows.Add(new($"In {(mine ? "your" : "the")} chest: {string.Join(", ", new[] { $"{Coin(c.Coins)} coins" }.Concat(inside.Select(w => $"{Realm.Counted(c.Has(w), w)}")).Concat(stowed.Select(a => Combat.Of(a).Name)))}. {c.Weight:0} of {Chest.Holds:0} kg. {(c.Locked ? "It is locked." : "It has no lock.")} {stands}\n{Faint("What is in it does not fall with you. Food in it still goes off, and a hungry neighbour, a troll or another player may come for it.")}{(mine ? News(c) : "")}",
             new Knob("chestcoins:1", "Put your coins in", Me.Coins > 0), new Knob("chestcoins:-1", "Take the coins out", c.Coins > 0)));
         var pack = Enum.GetValues<Ware>().Where(w => Me.Has(w) > 0 && !Callings.Service(w) && w != Ware.Beast).ToList();
-        if (pack.Count > 0) rows.Add(new("Put in from your pack", pack.Select(w => new Knob($"chestin:{(int)w}", $"{Me.Has(w)} {Realm.Named(w)}", c.Weight + Callings.Weighs[(int)w] <= Chest.Holds)).ToArray()));
-        if (inside.Count > 0) rows.Add(new("Take out", inside.Select(w => new Knob($"chestout:{(int)w}", $"{c.Has(w)} {Realm.Named(w)}", true)).ToArray()));
+        if (pack.Count > 0) rows.Add(new("Put in from your pack", pack.Select(w => new Knob($"chestin:{(int)w}", $"{Realm.Counted(Me.Has(w), w)}", c.Weight + Callings.Weighs[(int)w] <= Chest.Holds)).ToArray()));
+        if (inside.Count > 0) rows.Add(new("Take out", inside.Select(w => new Knob($"chestout:{(int)w}", $"{Realm.Counted(c.Has(w), w)}", true)).ToArray()));
         var arms = Combat.Weapons.Where(x => x.Arm != Arm.None && Me.Owns(x.Arm)).Select(x => new Knob($"cheststow:{(int)x.Arm}", $"Lay by {x.Name}", true)).Concat(stowed.Distinct().Select(a => new Knob($"chestarm:{(int)a}", $"Take {Combat.Of(a).Name}", !Me.Owns(a)))).ToArray();
         if (arms.Length > 0) rows.Add(new("Weapons", arms));
         if (!mine) return;
@@ -70,8 +70,8 @@ sealed partial class Dealings
             case "chestmake": return _realm.MakeChest(Me, at) != null ? "It is made, and stands where you stood." : _realm.WhyNoChest(Me, at) ?? "It cannot be made here.";
             case "chestbreak": return _realm.BreakUp(Me, at) ? "You take it apart and keep the planks." : "It is not empty.";
             case "chestcoins": long moved = _realm.MoveCoins(InUse(at), Me, N(1) > 0 ? Me.Coins : -(InUse(at)?.Coins ?? 0)); return moved > 0 ? $"{moved:N0} coins into the chest." : moved < 0 ? $"{-moved:N0} coins out of it." : "There is nothing to move.";
-            case "chestin": int n = _realm.PutIn(InUse(at), Me, (Ware)N(1), 10_000); return n > 0 ? $"{n} {Realm.Named((Ware)N(1))} into the chest." : "It will not hold any more.";
-            case "chestout": int m = _realm.TakeOut(InUse(at), Me, (Ware)N(1), 10_000); return m > 0 ? $"{m} {Realm.Named((Ware)N(1))}." : "You cannot carry any more.";
+            case "chestin": int n = _realm.PutIn(InUse(at), Me, (Ware)N(1), 10_000); return n > 0 ? $"{Realm.Counted(n, (Ware)N(1))} into the chest." : "It will not hold any more.";
+            case "chestout": int m = _realm.TakeOut(InUse(at), Me, (Ware)N(1), 10_000); return m > 0 ? $"{Realm.Counted(m, (Ware)N(1))}." : "You cannot carry any more.";
             case "cheststow": return _realm.Stow(InUse(at), Me, (Arm)N(1)) ? "You lay it in the chest." : "It will not hold any more.";
             case "chestarm": return _realm.Unstow(InUse(at), Me, (Arm)N(1)) ? "You take it up again." : "You have one on you.";
             case "chestshare": return !_realm.Share(Me, at, N(1) > 0) ? "That has changed." : N(1) > 0 ? "Those you let build with you may use it now." : "It is yours alone again.";

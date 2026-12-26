@@ -123,6 +123,8 @@ public sealed class Visit : IDisposable
         var w = new NetDataWriter(); w.Put((byte)Asks.At); w.Put(_puts); _steps.Add((at, up)); _stepped++; if (_steps.Count > Protocol.Steps) _steps.RemoveAt(0);
         w.Put(_stepped); w.Put((byte)_steps.Count); foreach (var (p, high) in _steps) { w.Put((float)p.X); w.Put((float)p.Y); w.Put(high); } w.Put(facing); w.Put((byte)gait); Send(w, DeliveryMethod.Sequenced);
     }
+    /// <summary>Tells whoever keeps the land something about the game itself: what went wrong, what was not clear. No other player hears it.</summary>
+    public void Note(string text) { var w = new NetDataWriter(); w.Put((byte)Asks.Note); w.Put(text.Length > Protocol.NoteAtMost ? text[..Protocol.NoteAtMost] : text); Send(w, DeliveryMethod.ReliableOrdered); }
     public void Say(string text) { var w = new NetDataWriter(); w.Put((byte)Asks.Say); w.Put(text.Length > Protocol.SayAtMost ? text[..Protocol.SayAtMost] : text); Send(w, DeliveryMethod.ReliableOrdered); }
 
     /// <summary>Asks the server for something: "use" for whatever is at hand, "mine", "hunt", "gather", "close", or a button of the page by its id.</summary>

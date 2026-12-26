@@ -130,7 +130,7 @@ sealed partial class Dealings
     static string Told(string gave, string got) => gave == "" ? $"You are given {got}." : got == "" ? $"You hand over {gave}." : $"You give {gave} for {got}.";
     static string List(int[] goods, long coins)
     {
-        var all = new List<string>(); for (int w = 0; w < goods.Length; w++) if (goods[w] > 0) all.Add($"{goods[w]} {Realm.Named((Ware)w)}"); if (coins > 0) all.Add($"{coins:N0} coins");
+        var all = new List<string>(); for (int w = 0; w < goods.Length; w++) if (goods[w] > 0) all.Add($"{Realm.Counted(goods[w], (Ware)w)}"); if (coins > 0) all.Add($"{coins:N0} coins");
         return all.Count > 1 ? string.Join(", ", all.SkipLast(1)) + " and " + all[^1] : all.FirstOrDefault() ?? "";
     }
 }

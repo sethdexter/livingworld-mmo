@@ -178,6 +178,8 @@ public sealed partial class Realm
         void Add(RealmJob j, long purse) { if (j.Pay > 0 && purse >= j.Pay + 100 && !_tasks.Exists(t => t.State == JobState.Open && t.Job.Kind == j.Kind && t.Job.Place == j.Place && t.Job.Client == j.Client && t.Job.Target == j.Target && t.Job.What == j.What)) all.Add(j); }
     }
     public static string Named(Ware w) => w switch { Ware.Log => "logs", Ware.Plank => "planks", Ware.Stone => "stones", Ware.Beast => "beasts", Ware.Hide => "hides", Ware.Pot => "pots", Ware.Tool => "tools", Ware.Herb => "bundles of herbs", Ware.Candle => "candles", _ => w.ToString().ToLowerInvariant() };
+    /// <summary>So many of a ware, in words: one log, two logs.</summary>
+    public static string Counted(double n, Ware w) => $"{n:0} {(n != 1 ? Named(w) : w switch { Ware.Herb => "bundle of herbs", Ware.Shoes => "pair of shoes", Ware.Clothes => "set of clothes", Ware.Log or Ware.Plank or Ware.Stone or Ware.Beast or Ware.Hide or Ware.Pot or Ware.Tool or Ware.Candle => Named(w)[..^1], _ => Named(w) })}";
 
     public bool TakeUp(Settler who, Profession p) { if (!_settlers.Contains(who) || !who.Career.TakeUp(p, Day)) return false; who.Touch(); return true; }
     /// <summary>Why a settler cannot have a job, or null if they can. Say <paramref name="listed"/> for one read off the <see cref="Board"/> this moment, which saves reading it again.</summary>

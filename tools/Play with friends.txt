@@ -18,6 +18,11 @@ WHOEVER JOINS
 1. Press "Play with others".
 2. In the same house, the land is listed there by itself: press it. Otherwise type the address and the password, and press "Join".
 
+WHILE YOU PLAY
+F1 shows how to play. It opens by itself the first time.
+F2 writes a note about the game: what broke, or what made no sense. It is kept on the computer of whoever opened the land, with the time and the place. They read all of them with "Read what players have noted down", under "Play with others".
+If the game shuts by itself, press Windows and R, type %APPDATA%\Godot\app_userdata\Living World\logs and press Enter. The newest file there says what happened: send it to whoever opened the land.
+
 IF IT DOES NOT WORK
 Start "Check playing online" in the game's folder. In a few seconds it says, line by line, what works on that computer by itself. It cannot tell whether a friend gets through to it.
 "Nobody answers": the land is not open, the address is wrong, or something stops the game on the way to it. On the computer that opened the land, look in Windows Security, Firewall & network protection, "Allow an app through firewall": Living World has to be ticked for the network you are on.

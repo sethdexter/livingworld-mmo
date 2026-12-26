@@ -6,9 +6,21 @@ namespace LivingWorld.View;
 // The same panels for somebody playing on a server: a clock nobody can stop, and pages the server has written.
 public partial class RealmHud
 {
-    const string OnlineHelp = "WASD walks  ·  Shift runs  ·  F does what is nearest  ·  J you and your jobs  ·  L land and beasts  ·  K workshop  ·  X rides  ·  G takes up a weapon, then click or V strikes and the right button holds up a shield  ·  B builds  ·  Enter speaks to those near  ·  Q and E turn  ·  wheel zooms";
+    const string OnlineHelp = "F1 how to play  ·  F2 a note about the game  ·  WASD walks  ·  F does what is nearest  ·  J you and your jobs  ·  L land and beasts  ·  K workshop  ·  B builds  ·  G takes up a weapon  ·  Enter speaks to those near";
     /// <summary>Puts away what only the master of a land has a use for: the pace, the skips, the chronicle.</summary>
     public void BeOnline() { SetAfoot(true); _buttons["pause"].GetParent<Control>().Visible = false; _footHelp.Text = OnlineHelp; }
+    /// <summary>The page that tells somebody new what there is to do and which key does it. It is the game's own, and the server knows nothing of it.</summary>
+    public void SetGuide() => SetSheet(new("How to play", "Nobody gives you a task here. The people of this land live their own lives, and you live among them.", new Line[]
+    {
+        new($"{K("W A S D")} walk, {K("Shift")} runs, {K("Q E")} turn the view, the wheel zooms. {K("F")} does what is nearest: the words at the bottom say what."),
+        new($"First, drink at a brook or a well, and get bread. Press {K("F")} at a village's well to hear who needs work done and who has a bed. An arrow then shows the way."),
+        new($"{K("J")} is you, {K("L")} your land and beasts, {K("K")} your workshop. {K("B")} builds, {K("H")} hunts, {K("C")} gathers, {K("X")} rides."),
+        new("You deal with everybody alike: put down what you give, pick what you want for it, and agree."),
+        new($"{K("G")} takes up a weapon, a click strikes, the right button holds up a shield. Guards come for whoever does wrong. Whoever is killed drops all they carry."),
+        new($"{K("Enter")} speaks to those near. {K("F2")} sends a note about the game, if something breaks or makes no sense, to whoever opened this land."),
+        new($"An hour here is ten minutes of yours, and the land goes on without you. {K("F1")} shows this again.")
+    }));
+    static string K(string key) => $"[color=#e3a857]{key}[/color]";
     public void SetStatus(string text) { if (_top.Text != text) _top.Text = text; }
     public void SetSheet(Sheet? page) { if (page == null) HideFolk(); else SetFolk(page.Title, page.Note, page.Lines.Select(l => new TownRow(l.Text, l.Knobs.Select(k => (k.Id, k.Label, k.Can)).ToArray())).ToList(), page.Box); }
 }

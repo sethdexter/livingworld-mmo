@@ -31,7 +31,7 @@ sealed partial class Dealings
                 rows.Add(new($"Your strip of {x.Size * Croft.Acre:0} square metres by {s.Name}: {state}.{(x.Tired ? " The ground is tired and wants a year of grass." : "")} In a fair year it brings about {brings} grain.", row.ToArray()));
             }
             bool near = _realm.AtHolding(me, at); var lies = Enum.GetValues<Ware>().Where(w => h.Has(w) > 0).ToList();
-            if (lies.Count > 0 || near) rows.Add(new($"On your heap: {(lies.Count == 0 ? "nothing" : string.Join(", ", lies.Select(w => $"{h.Has(w)} {Realm.Named(w)}")))}.{(near ? "" : " [color=#998c75]You have to be there to take anything off it.[/color]")}",
+            if (lies.Count > 0 || near) rows.Add(new($"On your heap: {(lies.Count == 0 ? "nothing" : string.Join(", ", lies.Select(w => $"{Realm.Counted(h.Has(w), w)}")))}.{(near ? "" : " [color=#998c75]You have to be there to take anything off it.[/color]")}",
                 lies.Where(_ => near).Select(w => new Knob($"heapup:{(int)w}", $"Take {Realm.Named(w)}", me.RoomFor(w) > 0)).Concat(near && me.Has(Ware.Grain) > 0 ? new Knob[] { ($"heapdown:{(int)Ware.Grain}", $"Put down {me.Has(Ware.Grain)} grain", true) } : Array.Empty<Knob>()).ToArray()));
             if (h.Strips.Count > 0)
             {
@@ -78,8 +78,8 @@ sealed partial class Dealings
             case "ground": if (_realm.GroundAt(me, at).Price > 0) return "This is another strip, and it costs more."; return _realm.TakeGround(me, at) is { } x ? x.Rough > 0 ? $"It is yours to work. First it has to be cleared: about {x.Rough:0.#} days." : "It is yours to work." : "There is no room to plough here after all.";
             case "leaveland": if (Mine() is { } z) { _realm.LeaveGround(me, z); if (_toLand == z) _toLand = null; } return "You let it go.";
             case "toland": _toLand = Mine(); return "The arrow shows the way.";
-            case "heapup": int up = _realm.PickUp(me, at, (Ware)N(1), 10_000); return up > 0 ? $"{up} {Realm.Named((Ware)N(1))}." : "You cannot carry any more.";
-            case "heapdown": int down = _realm.PutDown(me, at, (Ware)N(1), 10_000); return $"{down} {Realm.Named((Ware)N(1))} on the heap.";
+            case "heapup": int up = _realm.PickUp(me, at, (Ware)N(1), 10_000); return up > 0 ? $"{Realm.Counted(up, (Ware)N(1))}." : "You cannot carry any more.";
+            case "heapdown": int down = _realm.PutDown(me, at, (Ware)N(1), 10_000); return $"{Realm.Counted(down, (Ware)N(1))} on the heap.";
             case "fieldhands": _realm.SeekHands(me, N(1), N(2)); return h!.Purse == 0 && N(1) > 0 ? "Nobody will come until you have put coins by to pay them." : "";
             case "purse": _realm.FillPurse(me, N(1) < 0 ? -h!.Purse : N(1)); return "";
             case "turnout": int out_ = _realm.TurnOut(me, at, 99); return out_ > 0 ? $"{(out_ == 1 ? "It goes" : "They go")} to graze with the rest." : _realm.PlaceAt(at, 1000) is { } v && _realm.NoGrass(me, v) is { } why ? why : "There is no village here to graze with.";

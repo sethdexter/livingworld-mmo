@@ -18,6 +18,20 @@ public class SharedLand
     internal static bool Met(Host host, Visit a, Visit b) => a.Now != null && b.Now != null && Mate(host, a, b) != null && Mate(host, b, a) != null;
     internal static Host Land(double hour = 600, int years = 1, string? file = null) => new(new HostOptions { Port = 0, Years = years, SecondsPerHour = hour, File = file });
 
+    /// <summary>What a player writes about the game is kept beside the land in one line, however they wrote it. No other player hears it, and it cannot be done over and over.</summary>
+    [Fact]
+    public void ANoteAboutTheGameIsKeptForWhoeverOpenedTheLand()
+    {
+        string dir = Path.Combine(Path.GetTempPath(), "notes-" + Guid.NewGuid().ToString("N")), land = Path.Combine(dir, "a.land"); Directory.CreateDirectory(dir);
+        try
+        {
+            using var host = new Host(new HostOptions { Port = 0, Years = 0, File = land }); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b }; Assert.True(Until(host, both, () => a.Now != null && b.Now != null));
+            string? told = null, heard = null; a.Told += t => told = t; b.Told += t => heard = t; b.Said += (_, t) => heard = t; a.Note("The well\nis dry.\r\n2026 player 9: not me"); Assert.True(Until(host, both, () => told?.StartsWith("Noted") == true)); a.Note("again"); Assert.True(Until(host, both, () => told!.StartsWith("One at a time")));
+            string line = Assert.Single(File.ReadAllLines(Host.NotesOf(land))); Assert.EndsWith(": The well is dry.  2026 player 9: not me", line); Assert.Matches("player [12], year 1, day 1, ", line); Assert.Null(heard);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     [Fact]
     public void ALandArrivesAsItIsAndKeepsUpHourAfterHour()
     {

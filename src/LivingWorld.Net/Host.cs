@@ -36,7 +36,7 @@ public sealed partial class Host : IDisposable
         public required NetPeer Peer; public required int Id; public required Sealed Line;
         public Point At; public float Up, Facing; public Gait Gait;
         /// <summary>How far they may still go before they have gone too fast, in metres.</summary>
-        public double Leave = 4; public int Puts, Stepped; public double Says = 4;
+        public double Leave = 4; public int Puts, Stepped; public double Says = 4, NotedAt = -99;
         /// <summary>Whether there was no way out on foot from where they are, when that was last looked at.</summary>
         public bool ShutIn; public double ShutInAt = -9;
         /// <summary>The last hour they have been sent.</summary>
@@ -226,11 +226,31 @@ public sealed partial class Host : IDisposable
             case Asks.Do:
                 // Nobody presses more than this many buttons in a second. What is asked for is seen to in Step, in the order it came.
                 string what = from.GetString(Protocol.DoAtMost); if (what.Length == 0 || g.Asks < 1 || g.Wants.Count >= 8) return; g.Asks--; g.Wants.Enqueue(what); return;
+            case Asks.Note: NoteDown(g, from.GetString(Protocol.NoteAtMost * 2)); return;
             case Asks.Strike: Strike(g, from.GetFloat()); return;
             case Asks.Hand: HearHand(g, from); return;
             case Asks.Guard: g.Brawl.Guards = from.GetBool(); return;
             default: throw new InvalidDataException("nothing we know");
         }
+    }
+
+    /// <summary>Where the notes of a land's players are kept, beside the land.</summary>
+    public static string NotesOf(string land) => land + ".notes.txt";
+    /// <summary>The most that is kept of notes, in bytes, so that nobody fills the disk with them.</summary>
+    const long NotesAtMost = 1_000_000;
+    /// <summary>What a player has to say about the game goes into a file for whoever keeps the land, with where and when in the land it was.</summary>
+    void NoteDown(Guest g, string text)
+    {
+        text = new string(text.Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim(); if (text.Length == 0 || text.Length > Protocol.NoteAtMost) return;
+        if (_time < g.NotedAt + 2) { g.Deals.Say("One at a time. Try again in a moment."); return; } g.NotedAt = _time;
+        int day = Math.Max(0, _now.Day); string where = Realm.Places.Where(p => p.Living).OrderBy(p => Map.Distance(p.Centre, g.At)).FirstOrDefault() is { } near ? $"{Map.Distance(near.Centre, g.At):0} m from {near.Name}" : "far from anybody";
+        string line = FormattableString.Invariant($"{DateTime.Now:yyyy-MM-dd HH:mm}  player {g.Who + 1}, year {day / World.DaysPerYear + 1}, day {day % World.DaysPerYear + 1}, {_now.Hour}:00, {where} ({g.At.X:0}, {g.At.Y:0}), line {g.Peer.Ping} ms: {text}");
+        try
+        {
+            if (_o.File is not { } land || new FileInfo(NotesOf(land)) is { Exists: true, Length: > NotesAtMost }) { g.Deals.Say("This land keeps no more notes."); return; }
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(land))!); File.AppendAllText(NotesOf(land), line + Environment.NewLine); g.Deals.Say("Noted. Whoever keeps this land can read it.");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _log($"A note could not be kept: {e.Message}"); g.Deals.Say("It could not be written down."); }
     }
 
     // ---- what is sent ----

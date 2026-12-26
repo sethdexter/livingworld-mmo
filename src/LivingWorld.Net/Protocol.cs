@@ -6,7 +6,7 @@ namespace LivingWorld.Net;
 /// <summary>What the server tells a player's game.</summary>
 enum Tells : byte { Welcome, Ground, Hour, Folk, Put, Heard, Stands, Page, Word, Things, Blow, Built, Site }
 /// <summary>What a player's game tells the server. It may ask for anything; the server decides.</summary>
-enum Asks : byte { At, Say, Do, Strike, Guard, Hand }
+enum Asks : byte { At, Say, Do, Strike, Guard, Hand, Note }
 
 /// <summary>How somebody is moving, for others to see.</summary>
 public enum Gait : byte { Stand, Walk, Run, Climb }
@@ -14,7 +14,7 @@ public enum Gait : byte { Stand, Walk, Run, Climb }
 /// <summary>What both ends agree on.</summary>
 public static class Protocol
 {
-    public const int Port = 24610, SayAtMost = 200, DoAtMost = 120;
+    public const int Port = 24610, SayAtMost = 200, NoteAtMost = 600, DoAtMost = 120;
     /// <summary>How far off people are told of, and workshops and heaps, and how far a voice carries, in metres.</summary>
     public const double SeesPeople = 500, SeesThings = 300, Hears = 25;
     /// <summary>The fastest anybody goes on foot, in metres a second, as the game has it.</summary>
@@ -22,7 +22,7 @@ public static class Protocol
     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
     /// <summary>The longest password a land can have, in letters.</summary>
     public const int PasswordAtMost = 64;
-    const int Version = 17;
+    const int Version = 18;
     /// <summary>How many of the last steps a player's game tells of each time.</summary>
     internal const int Steps = 6;
 

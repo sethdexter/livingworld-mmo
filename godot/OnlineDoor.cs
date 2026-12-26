@@ -45,6 +45,7 @@ public partial class OnlineDoor : CanvasLayer
         _own = Press(copied ? "Open the copy of this land" : "Open this land to others", OpenThis, all);
         _open = Press(kept ? "Open the other shared land, as it was left" : "Open a new land (sixteen years are grown first, which takes a few minutes)", () => { if (Guarded()) { Wait(); Sharing.Start(Sharing.LandFile, null, _far.ButtonPressed); } }, all);
         all.AddChild(new HSeparator()); _says = Say("", 17, all); _says.Visible = false;
+        if (new[] { Sharing.CopyOf(Behind.Seed), Sharing.LandFile }.Select(Host.NotesOf).Where(File.Exists).OrderByDescending(File.GetLastWriteTime).FirstOrDefault() is { } notes) Press("Read what players have noted down", () => { if (OS.ShellOpen(notes) != Error.Ok) Tell("The notes are in " + notes); }, all);
         Press("Back", Back, all);
     }
 
