@@ -129,9 +129,9 @@ sealed partial class Dealings
         // Nobody works, or goes in at a door, from the saddle.
         if (Me.Riding && (_busy != Busy.None || _realm.Houses.Exists(h => h.Household >= 0 && Map.Distance(h.Pitch.Door, At) < 1.6))) _realm.Mount(Me, false);
         if (_toLand is { } to && (to.Holder?.Keeper != Me || Map.Distance(to.At, At) < 6)) _toLand = null;
-        var trail = Trail(); string way = trail != null ? "Boar tracks" : _toLand != null ? "your strip" : _marchAt != null && _march != null ? $"the trolls, by {By(_march)}" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {Realm.Counted(t.Job.Count - t.Did, t.Job.What)}" : "";
+        var trail = Trail(); var stand = Stand() ?? (_toLand == null ? Along() : null); string way = trail != null ? "Boar tracks" : stand is { } st ? st.Way : _toLand != null ? "your strip" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {Realm.Counted(t.Job.Count - t.Did, t.Job.What)}" : "";
         string purse = $"{Me.Coins:N0} coins  ·  {Me.Weight} of {Me.Limit} kg{(Me.DaysHungry > 0 ? $"  ·  hungry, {Me.DaysHungry} {(Me.DaysHungry == 1 ? "day" : "days")}" : "")}{(Me.DaysDry > 0 ? Me.DaysDry == 1 ? "  ·  thirsty" : $"  ·  parched, {Me.DaysDry} days" : "")}{(Me.Health < 100 ? $"  ·  {(Me.Limps ? "badly hurt" : "hurt")}, {Me.Health} of 100" : "")}{(Me.Hooded ? "  ·  hood up" : "")}";
-        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy != Busy.None ? "" : Look().Prompt, purse, way, trail ?? _toLand?.At ?? (_march != null ? _marchAt : null) ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse), (float)Me.Swifter, InHand, Me.Limps, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace);
+        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy != Busy.None ? "" : Look().Prompt, purse, way, trail ?? stand?.To ?? _toLand?.At ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse), (float)Me.Swifter, InHand, Me.Limps, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace);
     }
 
     // ---- what takes a while ----
@@ -139,7 +139,7 @@ sealed partial class Dealings
     void Begin(Busy what, double now, double takes) { if (_busy != Busy.None) return; _page = ""; _busy = what; _busyUntil = now + takes; _busyAt = At; _word = what switch { Busy.Fish => "You wait over the water.", Busy.Hunt => "You go quietly, and look for tracks.", Busy.Gather => "You look through what grows here.", Busy.Split => "You split your logs into planks. Walk off to stop.", _ => "" }; }
     public void Goes(double now)
     {
-        _clock = now; if (now >= _drankAt + 1) { _drankAt = now; Drink(); March(); }
+        _clock = now; if (now >= _drankAt + 1) { _drankAt = now; Drink(); March(); Alarmed(); }
         if (_day != Now.Day) { if (_day >= 0) Woken(); _day = Now.Day; }
         if (_busy == Busy.None) return; if (Map.Distance(At, _busyAt) > Strays) { _busy = Busy.None; return; } if (now < _busyUntil) return;
         var what = _busy; _busy = Busy.None;
@@ -235,7 +235,8 @@ sealed partial class Dealings
     {
         if (_realm.PlaceAt(At) is not { } s || !ByWell(Slack) && !BySomebody()) return null;
         var lines = new List<Line>();
-        if (_realm.Threats(s.Id).Count > 0) lines.Add(new("People talk of trolls near by.", new Knob("muster", "Hear what they say", true)));
+        if (_realm.RaidOn(s.Id) is { } on) lines.Add(new($"[color=#e0744a]Trolls are coming for {s.Name} {Realm.ByWhen(on.Hour)}.[/color]", new Knob("muster", "Hear what people mean to do", true)));
+        else if (_realm.Threats(s.Id).Count > 0) lines.Add(new("People talk of trolls near by.", new Knob("muster", "Hear what they say", true)));
         if (_realm.WolfReward(Me, s.Id) is > 0 and var skins) lines.Add(new($"You have killed wolves that were at the beasts of {s.Name}. They would give [color=#e3a857]{skins:N0} coins[/color] for it.", new Knob("wolfpay", "Take it", true)));
         if (_realm.WantedIn(s.Id).Count > 0) lines.Add(new("People talk of somebody the village is looking for.", new Knob("wanted", "Hear whom", true)));
         if (_realm.Guilds.Any(g => g.Market == s.Market.Id)) lines.Add(new("Some of the crafts here keep a guild.", new Knob("guild", "Ask about them", true)));

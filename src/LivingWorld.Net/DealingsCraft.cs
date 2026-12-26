@@ -92,13 +92,13 @@ sealed partial class Dealings
 
     bool MusterPage(List<Line> rows, out string title, out string note)
     {
-        title = note = ""; if (_realm.PlaceAt(At) is not { } s) return false; var me = Me; title = $"Trolls near {s.Name}"; note = "Nobody is sent. People go when the coin and what they fear outweigh the risk. Each gets what they asked for, and all who were there share what is over and what they find in a camp." + Known(s);
+        title = note = ""; if (_realm.PlaceAt(At) is not { } s) return false; var me = Me; title = $"Trolls near {s.Name}"; note = "Nobody is sent. People go when the coin and what they fear outweigh the risk. Each gets what they asked for, and all who were there share what is over and what they find in a camp." + Known(s); if (_realm.RaidOn(s.Id) is { } on) rows.Add(new(Onset(s, on)));
         foreach (var (clan, road, _, at) in _realm.Threats(s.Id))
         {
             var m = _realm.MusterFor(s.Id, clan, road); var c = _realm.Clans[clan]; string key = $"{clan}:{(road ? 1 : 0)}", what = $"{(road ? $"{c.Name}'s trolls are watching a road" : $"{c.Name}'s camp")}, {Map.Distance(at, s.Centre) / 1000:0.0} km off.";
             if (m == null) { rows.Add(new(what)); continue; }
             bool going = m.With.Contains(me); int others = m.With.Count(w => w != me); var row = new List<Knob>();
-            string state = m.Out >= 0 ? $"{m.Party.Count} {(m.Party.Count == 1 ? "goes" : "go")} {(m.Out > _realm.Day - 1 ? "in the morning" : "today")}. Whoever goes with them has to be there by {By(m)}."
+            string state = m.Out >= 0 ? $"{m.Party.Count} {(m.Party.Count == 1 ? "goes" : "go")} {(m.Out > _realm.Day - 1 ? "in the morning" : "today")}. They set out from here about {About(Leaves(m))}. Whoever goes along keeps with them, or is there by {By(m)}."
                 : m.Asks < 0 ? $"It wants about {m.Wants} people, and there are not that many here who would go for any money." : m.Asks == 0 ? "Enough people would go for nothing, to be rid of them." : $"{(m.Willing == 0 ? "Nobody" : m.Willing)} would go for that. It wants about {m.Wants}, and they would come for [color=#e3a857]{m.Asks:N0}[/color] in all.";
             bool away = _realm.OnTheRoad(m); if (going) row.Add(($"goalong:{key}:{(away ? 2 : 0)}", away ? "Stay behind and break your word" : "Stay behind after all", true));
             rows.Add(new($"{what} There are said to be {_realm.SaidToBe(m)} of them. [color=#e3a857]{m.Purse:N0}[/color] coins lie ready. {state}{(others == 0 ? "" : $" {others} more {(others == 1 ? "stranger has" : "strangers have")} said they will be there.")}{(!going ? "" : others == 0 ? " You have said you will be there." : " So have you.")}", row.ToArray()));
@@ -127,6 +127,26 @@ sealed partial class Dealings
     Muster? _march;
     /// <summary>When whoever goes along has to be there. The coming hour is worked out a little before the half of this one, and with it how the fight ends.</summary>
     static string By(Muster m) => $"{m.Hour - 1}:20";
+    static string About(double h) => $"{(int)h}:{(int)(h * 4) % 4 * 15:00}";
+    (Muster Go, int Out, double At) _leaves; int _earlyOn = -1;
+    /// <summary>When those who go leave the village. The walk is found once for each day they mean to go.</summary>
+    double Leaves(Muster m) { if (_leaves.Go != m || _leaves.Out != m.Out) _leaves = (m, m.Out, _realm.LeavesAt(m)); return _leaves.At; }
+    /// <summary>Whether they are walking with those who go. How the fight ends is worked out while these are still on the last of the way, so whoever is among them then is there.</summary>
+    bool Among(Muster m) => _realm.OnTheRoad(m) && _realm.Day - 1 == Now.Day && Now.Hour + Part >= Leaves(m) && m.Party.Any(i => _frames.Where(i, Part, Now) is { Indoors: false } w && Map.Distance(w.At, At) < 60);
+    void TooSoon(Muster m, bool among)
+    {
+        if (among || !_realm.OnTheRoad(m) || _earlyOn == Now.Day || Now.Hour >= m.Hour - 1 || _marchAt is not { } lair || Map.Distance(lair, At) > 350) return;
+        _earlyOn = Now.Day; Say($"The others are not here yet. They mean to be here at {m.Hour}:00: keep off until they come.");
+    }
+    /// <summary>The way to a fight they have said they would be at: to the village until the others set out, so that they go together, and to the trolls after.</summary>
+    (string Way, Point To)? Along()
+    {
+        if (_march is not { } m || _marchAt is not { } lair) return null; var s = _realm.Places[m.Place];
+        // Once it is settled they are at it, until the hour is over.
+        if (!_realm.Musters.Contains(m)) return ($"the trolls, by {By(m)}", lair); bool today = _realm.OnTheRoad(m); double leaves = Leaves(m);
+        if (today && Now.Hour + Part >= leaves) return ($"the trolls, by {By(m)}, or keep with the others", lair);
+        return (Map.Distance(At, s.Centre) < s.Streets.Reach + 60 ? today ? $"they set out from here about {About(leaves)}. Go with them" : "they go from here in the morning. Be here" : $"{s.Name}: {(today ? $"they set out about {About(leaves)}" : "they go in the morning")}", s.Centre);
+    }
     Point? Lair(Muster m) => _realm.Clans[m.Clan] is var c && m.Road ? c.Lurk?.At : c.Camp;
     /// <summary>Lets the land know that they are where they said they would be, and tells them how it went once the hour of it is on.</summary>
     void March()
@@ -134,7 +154,7 @@ sealed partial class Dealings
         // Whoever has been away, or whose line broke, is still expected where they said they would be.
         if ((_march ??= _realm.Musters.FirstOrDefault(x => x.With.Contains(Me))) is not { } m) return;
         if (TurnedBack(m)) return;
-        if (_realm.Musters.Contains(m)) { if (!m.With.Contains(Me)) { _march = null; return; } _realm.Stands(Me, At); _marchAt = m.Out >= 0 ? Lair(m) ?? _marchAt : null; _marchPurse = Me.Coins; _marchShare = null; _marchThere = _marchAt is { } lair && Map.Distance(lair, At) < 150; _marchDay = Now.Day; _marchHour = m.Hour; return; }
+        if (_realm.Musters.Contains(m)) { if (!m.With.Contains(Me)) { _march = null; return; } _marchAt = m.Out >= 0 ? Lair(m) ?? _marchAt : null; bool among = Among(m); _realm.Stands(Me, among && _marchAt is { } goal ? goal : At); TooSoon(m, among); _marchPurse = Me.Coins; _marchShare = null; _marchThere = among || _marchAt is { } lair && Map.Distance(lair, At) < 150; _marchDay = Now.Day; _marchHour = m.Hour; return; }
         // It is settled as soon as the hour of it is worked out, but it has not happened until that hour is over.
         _marchShare ??= Me.Coins - _marchPurse; if (_marchAt != null && Now.Day == _marchDay && Now.Hour <= m.Hour) return; _march = null;
         if (_marchAt == null || _realm.Events.LastOrDefault(e => e.Kind == "battle" && e.Hour == m.Hour + 1 && e.Day >= _marchDay) is not { } tale) { Say("Nobody is going out against the trolls after all."); _marchAt = null; return; }
@@ -155,8 +175,8 @@ sealed partial class Dealings
     Point? _marchAt; long _marchPurse; long? _marchShare; bool _marchThere; int _marchDay;
     /// <summary>Where whoever is away stands: at no fight.</summary>
     internal static readonly Point Nowhere = new(1e6, 1e6);
-    /// <summary>They have left the land, so nobody counts on them. Those already on the road do. A line may break, so they are still in time if they come back and are there when it begins; if not, they have broken their word.</summary>
-    public void Forsake() { _realm.Stands(Me, Nowhere); foreach (var m in _realm.Musters.Where(m => m.With.Contains(Me) && !_realm.OnTheRoad(m)).ToList()) _realm.GoAlong(Me, m, false); _march = null; _turned = null; }
+    /// <summary>They have left the land, so nobody counts on them. Those already on the road do. A line may break, so they are still in time if they come back and are there when it begins; if not, they have broken their word. A place that trolls are coming for counts again without them.</summary>
+    public void Forsake() { _realm.Stands(Me, Nowhere); foreach (var m in _realm.Musters.Where(m => m.With.Contains(Me) && !_realm.OnTheRoad(m)).ToList()) _realm.GoAlong(Me, m, false); foreach (var p in _realm.Places) if (_realm.StandsWith(Me, p.Id)) _realm.StandWith(Me, p.Id, false); _march = null; _turned = null; }
 
     // ---- stone ----
 

@@ -58,7 +58,7 @@ public partial class RealmMain
     void Alarmed()
     {
         if (!_afoot || _self is not { } me || _time < _alarmAt + 1) return; _alarmAt = _time; if (!_realm.RaidsAfoot || _realm.PlaceAt(MyPoint, 250) is not { } s || _realm.RaidOn(s.Id) is not { } on) return;
-        int key = (_frame.Day * 1000 + s.Id) * 2 + (on.Stand > 0 ? 1 : 0); if (key == _alarmed) return; _alarmed = key;
+        int key = (_frame.Day * 1000 + s.Id) * 2 + (on.Stand > 0 ? 1 : 0); if (key == _alarmed) return; _alarmed = key; _sounds.Play(Noise.Bell, 0.8f);
         _hud.Flash($"The bell rings. {System.Text.RegularExpressions.Regex.Replace(Onset(s, on, me), @"\[/?color[^\]]*\]", "")}{(on.Stand == 0 && on.TurnedOut > 0 && !_realm.StandsWith(me, s.Id) ? " Ask in the village what people mean to do." : "")}");
     }
 

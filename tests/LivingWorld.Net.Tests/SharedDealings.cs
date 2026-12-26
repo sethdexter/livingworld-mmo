@@ -268,7 +268,37 @@ public class SharedDealings
         finally { File.Delete(file); File.Delete(file + ".players"); }
     }
 
-    /// <summary>What a camp has laid by is what there is to share once those of the village have what they asked for. With none, whoever was there is told so.</summary>
+    /// <summary>
+    /// Trolls set out for a village. Both players in it hear the bell once. One gives their word in the trade box, the village stands and the other
+    /// hears of that; it is told afterwards how it went, and remembered who came. One who leaves the land is not counted on.
+    /// </summary>
+    [Fact]
+    public void TheBellIsHeardAndAVillageStandsWithWhoeverGivesTheirWord()
+    {
+        var t = new Two(4, 1); var r = t.Realm; bool kept = false, broken = false; int raids = 0; var why = new List<string>(); foreach (var d in new[] { t.A, t.B }) d.Me.Lodges = true;
+        for (int day = 0; day < 8 * World.DaysPerYear && !(kept && broken); day++)
+        {
+            t.Frames.Skip(24 - t.A.Now.Hour - 1 + 9); t.Turn(); if (r.Places.FirstOrDefault(p => r.RaidOn(p.Id) is { Stand: 0 } && r.WouldStandWith(t.A.Me, p.Id) > 0) is not { } s) continue; raids++; var on = r.RaidOn(s.Id)!;
+            var well = r.Works.Concat(s.Works).Where(w => w.Plan == "well").Select(w => w.Place.At).OrderBy(p => Map.Distance(p, s.Centre)).First(); foreach (var d in new[] { t.A, t.B }) { d.Do("close", 0); d.At = Dealings.Nowhere; t.Wait(d, 2); d.Word(); d.Bell = false; d.At = well; t.Wait(d, 2); }
+            string a = t.A.Word(), b = t.B.Word(); Assert.StartsWith("The bell rings.", a); Assert.Contains($"{on.Trolls} trolls of", b); Assert.DoesNotContain("[", a); Assert.True(t.A.Bell && t.B.Bell); t.A.Bell = t.B.Bell = false; Assert.Equal("", t.A.Stands().Way);
+            for (int i = 0; i < 3; i++) { t.Wait(t.A, 2); t.Wait(t.B, 2); } Assert.False(t.A.Bell || t.B.Bell); Assert.DoesNotContain("bell", t.A.Word());
+            // The word is given as anything else is agreed to, wherever somebody is at the well to give it to.
+            Enumerable.Range(0, 12).Any(i => { t.A.At = new(well.X + 4 * Math.Cos(i), well.Y + 4 * Math.Sin(i)); t.Do(t.A, "close"); return Find(t.Do(t.A, "use"), k => k.Id == "muster") != null; }); if (t.Do(t.A, "muster")?.Box?.Pledges.Any(p => p.Id == $"stand.{s.Id}") != true) { why.Add($"{s.Name}: nobody to give it to"); continue; }
+            t.Agree(t.A, $"stand.{s.Id}"); Assert.True(r.StandsWith(t.A.Me, s.Id)); int stand = r.RaidOn(s.Id)!.Stand; Assert.True(stand > 0); t.A.Word();
+            t.Wait(t.B, 2); string heard = t.B.Word(); Assert.Contains($"{stand} of {s.Name} stand against them. A stranger has said they will stand with them.", heard); Assert.True(t.B.Bell); t.Wait(t.A, 2); Assert.Contains("You have said you will stand with them", t.A.Word()); Assert.Contains($"by {on.Hour - 1}:20", t.A.Stands().Way);
+            // B leaves after giving their word too: nobody counts on them, and nothing is held against them.
+            r.StandWith(t.B.Me, s.Id); Assert.True(r.StandsWith(t.B.Me, s.Id)); t.B.Forsake(); Assert.False(r.StandsWith(t.B.Me, s.Id)); Assert.Equal(stand, r.RaidOn(s.Id)!.Stand);
+            // The first time they stay. The next time they go off, and it is found out.
+            if (kept) t.A.At = new(s.Centre.X + 3000, s.Centre.Y); int had = r.WordKept(s, t.A.Me), broke = r.WordBroken(s, t.A.Me); string told = ""; int today = t.A.Now.Day; for (int h = 0; h < 24 && t.A.Now.Day == today; h++) { t.Turn(); t.Wait(t.A, 2); told += t.A.Word(); if (t.A.Now.Day == today && t.A.Now.Hour <= on.Hour) Assert.DoesNotContain("fall on", told); }
+            Assert.Contains($"trolls fall on {s.Name}.", told); Assert.Equal(0, r.WordBroken(s, t.B.Me)); if (kept) { Assert.Contains("You were not there, and it will be remembered.", told); Assert.Equal(broke + 1, r.WordBroken(s, t.A.Me)); broken = true; } else { Assert.Contains("a stranger with them", told); Assert.Contains("will remember that you came", told); Assert.Equal(had + 1, r.WordKept(s, t.A.Me)); kept = true; }
+        }
+        Assert.True(kept && broken, $"{raids} raids, kept {kept}, broken {broken}. {string.Join("; ", why)}");
+    }
+
+    /// <summary>What is said to them, but for being told that they are at the camp before the others.</summary>
+    static string Heard(Dealings d) => d.Word() is { } w && !w.Contains("keep off until they come") ? w : "";
+
+    /// <summary>One waits at the camp and the other goes with those of the village, and both are there. What a camp has laid by is what there is to share once those of the village have what they asked for. With none, whoever was there is told so.</summary>
     [Theory, InlineData(50_000), InlineData(0)]
     public void TwoGoAlongAgainstTrollsAndShareAndOneWhoLeftDoesNot(long hoard)
     {
@@ -286,7 +316,7 @@ public class SharedDealings
                 r.CallOut(r.Settle(m.Asks + 5000), n.S.Centre, n.Clan, false, m.Asks + 5000);
                 foreach (var d in new[] { t.A, t.B, c }) { t.Do(d, "close"); t.Do(d, "use"); t.Do(d, "muster"); t.Agree(d, $"go.{key.Replace(':', '.')}"); d.Word(); } Assert.Equal(3, m.With.Count); Assert.Contains("2 more strangers", string.Join(" ", t.A.Write()!.Lines.Select(l => l.Text)));
                 c.Forsake(); Assert.Equal(2, m.With.Count); var coins = typeof(Clan).GetMember("Coins", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)[0]; if (coins is FieldInfo q) q.SetValue(r.Clans[n.Clan], hoard); else ((PropertyInfo)coins).SetValue(r.Clans[n.Clan], hoard); long a = t.A.Me.Coins, b = t.B.Me.Coins; int won = r.MarchesWon; string said = ""; bool way = false;
-                for (int h = 0; h < 24 * 8 && said == ""; h++) { foreach (var d in new[] { t.A, t.B, c }) { d.At = n.At; t.Wait(d, 2); } way |= t.A.Stands().Way.Contains("trolls"); said += t.A.Word(); t.Turn(); c.Now = t.A.Now; }
+                for (int h = 0; h < 24 * 8 && said == ""; h++) { foreach (var d in new[] { t.A, t.B, c }) { d.At = d != t.B ? n.At : m.Party.Select(i => t.Frames.Where(i, d.Part, d.Now)).FirstOrDefault(w => w is { Indoors: false })?.At ?? well; t.Wait(d, 2); } way |= t.A.Stands().Way.Contains("trolls"); said += Heard(t.A); t.Turn(); c.Now = t.A.Now; }
                 if (r.MarchesWon == won) { why.Add($"{seed}: not won, lost {r.MarchesLost}, told '{said}'"); continue; } Assert.True(way); Assert.Contains("2 strangers", said); Assert.Contains(t.A.Me.Coins > a ? "Your share is" : "nothing was left to share", said); if (hoard > 0) Assert.True(t.A.Me.Coins > a); Assert.Equal(t.A.Me.Coins - a, t.B.Me.Coins - b); Assert.Equal(0, c.Me.Coins); return;
             }
         }
@@ -307,7 +337,7 @@ public class SharedDealings
                 foreach (var f in Enumerable.Range(0, 40).Select(_ => r.Settle(0)).ToList()) { r.GoAlong(f, m, true); r.Stands(f, new(0, 0)); } r.CallOut(r.Settlers[2], n.S.Centre, n.Clan, false, m.Asks + 2000); int turned = r.MarchesTurnedBack; string a = "", b = ""; int hour = -1, seen = -1;
                 for (int h = 0; h < 24 * 7 && r.Musters.Contains(m) && (a == "" || b == ""); h++)
                 {
-                    t.A.At = n.At; t.B.At = well; t.Wait(t.A, 2); t.Wait(t.B, 2); if (m.Out >= 0) hour = m.Hour; a += t.A.Word(); b += t.B.Word(); if (a != "" && seen < 0) seen = t.A.Now.Hour; t.Turn();
+                    t.A.At = n.At; t.B.At = well; t.Wait(t.A, 2); t.Wait(t.B, 2); if (m.Out >= 0) hour = m.Hour; a += Heard(t.A); b += Heard(t.B); if (a != "" && seen < 0) seen = t.A.Now.Hour; t.Turn();
                 }
                 if (r.MarchesTurnedBack == turned) { why.Add($"{seed}: they did not turn back, told '{a}'"); continue; }
                 Assert.Contains("turn back without a blow", a); Assert.Contains("still count on you", a); Assert.Contains("turn back without a blow", b); Assert.Contains("You were not there", b); Assert.Equal((hour + 1) % 24, seen); Assert.Contains(t.A.Me, m.With); Assert.DoesNotContain(t.B.Me, m.With);

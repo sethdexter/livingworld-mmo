@@ -13,6 +13,8 @@ public enum Blow : byte
     TreeDown, NoTree,
     /// <summary>Wolves are heard a long way off; and a pack has our scent.</summary>
     Howls, Hunted,
+    /// <summary>The bell of the place we are in: trolls are coming.</summary>
+    Bell,
 }
 /// <summary>How a player's body is: health and breath from 0 to 1, the seconds left of an opening, and what the next blow takes of breath and time.</summary>
 public readonly record struct Body(float Health, float Breath, float Opening, float Costs, float Seconds);

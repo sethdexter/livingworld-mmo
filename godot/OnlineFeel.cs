@@ -49,6 +49,7 @@ public partial class OnlineMain
             case Blow.Struck: _sounds.Play(Noise.Hurt); Shake(0.4f); break;
             case Blow.Caught: _sounds.Play(Noise.Guard); Shake(0.16f); break;
             case Blow.Down: _sounds.Play(Noise.Hurt, 1, pitch: 0.75f); _sounds.Play(Noise.HeavyHit); Shake(0.5f); break;
+            case Blow.Bell: _sounds.Play(Noise.Bell, 0.8f); break;
             case Blow.Howls: _sounds.Play(Noise.Howl, 0.35f); break;
             case Blow.Hunted: _sounds.Play(Noise.Howl, 0.9f, 0, 1.1f); _foughtAt = _time + 6; break;
             case Blow.TreeDown: TreeDown(); break;

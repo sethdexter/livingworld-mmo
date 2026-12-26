@@ -69,7 +69,7 @@ public sealed partial class Host
                 while (g.Wants.TryDequeue(out var what)) if (what == "arm") NextArm(g); else if (!g.Brawl.Rooted(_time)) { d.Do(what, _time); if (what.StartsWith("heart:") || what.StartsWith("way:")) g.AimedAt = -9; }
                 d.Goes(_time);
                 if (did || d.Stale || d.Reading && _time >= g.PagedAt + 1 || !d.Reading && g.Shown != null) { d.Stale = false; ShowPage(g); }
-                if (d.Downed) { d.Downed = false; Tell(g, Blow.TreeDown); } if (d.Barren) { d.Barren = false; Tell(g, Blow.NoTree); } if (d.Bettered) { d.Bettered = false; Tell(g, Blow.Better); }
+                if (d.Downed) { d.Downed = false; Tell(g, Blow.TreeDown); } if (d.Barren) { d.Barren = false; Tell(g, Blow.NoTree); } if (d.Bell) { d.Bell = false; Tell(g, Blow.Bell); } if (d.Bettered) { d.Bettered = false; Tell(g, Blow.Better); }
                 var s = d.Stands(); if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); w.Put((byte)s.Arm); w.Put(s.Limps); w.Put(s.Planks); w.Put(s.Blocks); w.Put(s.Hooded); w.Put(s.Chalk.Plan); w.Put(s.Chalk.Yard); w.Put(s.Chalk.X); w.Put(s.Chalk.Z); w.Put(s.Chalk.Turns); w.Put(s.Pace); Send(g, w); }
                 if (_time >= g.PeggedAt + 0.4) TellPegs(g);
                 if (d.Word() is { } word) { var w = new NetDataWriter(); w.Put((byte)Tells.Word); w.Put(word); Send(g, w); }

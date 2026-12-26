@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 namespace LivingWorld.View;
 
-public enum Noise { Step, Chop, CleanChop, Creak, Crash, Swish, Hit, HeavyHit, Guard, Hurt, Spring, Growl, Coin, Better, Down, Winded, Howl, Snarl, Yelp, Grunt }
+public enum Noise { Step, Chop, CleanChop, Creak, Crash, Swish, Hit, HeavyHit, Guard, Hurt, Spring, Growl, Coin, Better, Down, Winded, Howl, Snarl, Yelp, Grunt, Bell }
 
 /// <summary>
 /// Everything that is heard on foot. No sound comes from a file: each is worked out from noise and plucked strings when the game starts, so there
@@ -71,6 +71,7 @@ public partial class Sounds : Node
         Three(Noise.Snarl, r => Voice(r, 0.5, 118, 92, 0.95), 0.6f);
         Three(Noise.Yelp, r => Howling(r, 0.34, 900, 480), 0.55f);
         Three(Noise.Grunt, r => Mixed(0.7, (Voice(r, 0.2, 70, 52, 0.7), 1, 0), (Voice(r, 0.34, 84, 48, 0.8), 0.9f, 0.26)), 0.75f);
+        Three(Noise.Bell, r => { double h = 392 * (0.98 + 0.04 * r.NextDouble()); float[] Struck() => Mixed(3.2, (Ring(r, 3.2, h, 1.3), 1, 0), (Ring(r, 3.2, h / 2, 0.9), 0.6f, 0), (Ring(r, 1.6, h * 1.19, 2.4), 0.5f, 0), (Ring(r, 0.8, h * 2.6, 6), 0.35f, 0), (Knock(r, 0.1, 900, 50), 0.3f, 0)); return Mixed(6.4, (Struck(), 1, 0), (Struck(), 0.9f, 1.15), (Struck(), 1, 2.3), (Struck(), 0.85f, 3.2)); }, 0.7f);      // a cracked village bell, struck four times
         Three(Noise.Coin, r => Mixed(0.5, (Ring(r, 0.3, 2900 + r.Next(300), 16), 0.7f, 0), (Ring(r, 0.35, 3700 + r.Next(300), 14), 0.6f, 0.07), (Ring(r, 0.3, 3300, 16), 0.4f, 0.13)), 0.35f);
         Three(Noise.Better, r => Mixed(2.2, (Pluck(r, 1.9, 196), 0.8f, 0), (Pluck(r, 1.8, 293.7), 0.7f, 0.13), (Pluck(r, 1.8, 392), 0.7f, 0.27)), 0.5f);      // three strings of a lute: g, d, g
         return all;
