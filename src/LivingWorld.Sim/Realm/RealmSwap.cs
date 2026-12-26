@@ -15,11 +15,6 @@ public sealed class Swap
     public void Clear() { Array.Clear(Gives); Array.Clear(Gets); Coins = 0; Terms.Clear(); }
 }
 
-/// <summary>Something a household deals in that is neither goods nor coins: work it needs done, a bed for the night, an arm its smith would make.</summary>
-/// <param name="Yours">Whether it is the player who gives it, as a job is their work.</param>
-/// <param name="Price">What it costs at once, in coins. What is paid later, by the night or when the work is done, is only in the words.</param>
-public sealed record Term(string Id, string Name, string Worth, bool Yours, long Price, RealmJob? Job = null, Arm Arm = Arm.None);
-
 /// <summary>What the other side makes of a swap: what is asked of them and what they are given for it, in coins, and why it cannot be done even if that is fair.</summary>
 public readonly record struct Weighed(long Asked, long Given, string? No)
 {
@@ -40,24 +35,17 @@ public sealed partial class Realm
     public List<Bargain> Trading(Settler who, int family) => Dealing(who, family, true);
 
     /// <summary>What a household makes of it.</summary>
-    public Weighed Weigh(Settler who, int family, Swap swap) => Weigh(who, family, swap, swap.Terms.Count == 0 ? new() : Terms(who, family));
+    public Weighed Weigh(Settler who, int family, Swap swap, Point? at = null) => Weigh(who, family, swap, swap.Terms.Count == 0 ? new() : Terms(who, family, at));
     /// <summary>The same, with what else it deals in already known.</summary>
     public Weighed Weigh(Settler who, int family, Swap swap, List<Term> terms)
     {
-        var f = Families[family]; var wanted = swap.Terms.Select(id => terms.Find(t => t.Id == id)).ToList(); long held = wanted.Sum(t => t?.Job?.Pay ?? 0);
-        var made = Weigh(who, Trading(who, family), Math.Max(0, f.Coins - held), swap); string? no = made.No; if (wanted.Contains(null)) no ??= "Something you asked for is no longer to be had.";
-        if (who.Coins - Math.Max(0, swap.Coins) < 1 && wanted.Exists(t => t?.Id == "bed")) no ??= "You would have nothing left to pay for the bed.";
-        foreach (var t in wanted) if (t is { Arm: not Arm.None }) { var (_, iron, wood, _) = Forged.First(q => q.Arm == t.Arm); if (f.Stock[(int)Ware.Tool] - swap.Gets[(int)Ware.Tool] < iron || f.Stock[(int)Ware.Log] - swap.Gets[(int)Ware.Log] < wood) no ??= "Their smith needs what you are taking to make that."; }
-        return new(made.Asked + wanted.Sum(t => t?.Price ?? 0), made.Given, no);
-    }
-    /// <summary>What else a household has to offer somebody, or wants of them, today.</summary>
-    public List<Term> Terms(Settler who, int family)
-    {
-        var all = new List<Term>(); if (family < 0 || family >= Families.Count || Families[family] is not { Gone: false } f || Shuns(f, who)) return all;
-        foreach (var j in Board(f.Place)) if (j.Client == family && WhyNot(who, j, listed: true) == null) all.Add(new($"job.{(int)j.Kind}.{(int)j.What}.{j.Target}.{j.Count}.{j.Pay}", j.Text, $"they pay {j.Pay:N0} when it is done, within {j.Days} days", true, 0, j));
-        if (who.Bed != family && Beds(who, f.Place).FirstOrDefault(b => b.Family == family) is { Price: > 0 } bed) all.Add(new("bed", "A bed from tonight", $"{bed.Price:N0} a night, until you leave it", false, 0));
-        foreach (var x in Forges(who, family)) all.Add(new($"arm.{(int)x.Arm}", Combat.Of(x.Arm).Name, $"made by their smith for {x.Price:N0}", false, x.Price, null, x.Arm));
-        return all;
+        var f = Families[family]; var wanted = Wanted(terms, swap, who, out string? no); long held = wanted.Sum(t => t.Job?.Pay ?? 0), passes = wanted.Sum(t => Math.Max(0, t.Passes));
+        var made = Weigh(who, Trading(who, family), Math.Max(0, f.Coins - held + wanted.Sum(t => Math.Max(0, -t.Passes))), swap); no = made.No ?? no;
+        if (passes > 0 && f.Coins - held + Math.Max(0, swap.Coins) < passes) no ??= "They would have to find coins for that themselves. Give them coins for it.";
+        if (who.Coins - Math.Max(0, swap.Coins) < 1 && wanted.Exists(t => t.About == Talk.Beds)) no ??= "You would have nothing left to pay for the bed.";
+        foreach (var t in wanted) if (t.Arm != Arm.None) { var (_, iron, wood, _) = Forged.First(q => q.Arm == t.Arm); if (f.Stock[(int)Ware.Tool] - swap.Gets[(int)Ware.Tool] < iron || f.Stock[(int)Ware.Log] - swap.Gets[(int)Ware.Log] < wood) no ??= "Their smith needs what you are taking to make that."; }
+        double load = who.Weight; for (int w = 0; w < swap.Gives.Length; w++) load += (swap.Gets[w] - swap.Gives[w]) * Callings.Weighs[w]; if (load > who.Limit - (wanted.Exists(t => t.Id.StartsWith("sellhorse")) ? Settler.InTheBags : 0) + 0.01 && load > who.Weight) no ??= "You cannot carry all that.";
+        return new(made.Asked + wanted.Sum(t => Math.Max(0, t.Price)), made.Given + wanted.Sum(t => Math.Max(0, -t.Price)), no);
     }
     /// <summary>What a stall of somebody else's makes of it. It takes in no more than its till is good for.</summary>
     public Weighed Weigh(Settler who, Booth stall, Swap swap) => Weigh(who, DealingAt(who, stall), Math.Max(0, stall.Books.Coins - stall.Wage), swap);
@@ -74,21 +62,23 @@ public sealed partial class Realm
     }
 
     /// <summary>Makes a swap with a household, if it is fair to them. Returns why not, or null once it is done.</summary>
-    public string? Trade(Settler who, int family, Swap swap)
+    public string? Trade(Settler who, int family, Swap swap, Point? at = null)
     {
         if (!_settlers.Contains(who) || family < 0 || family >= Families.Count || Families[family] is not { Gone: false } f || Shuns(f, who)) return "They want nothing to do with you.";
-        if (swap.Empty) return "Nothing has been put down."; var terms = swap.Terms.Count == 0 ? new() : Terms(who, family); var made = Weigh(who, family, swap, terms); if (!made.Fair) return made.No ?? "They would be the loser by it.";
-        var prices = Trading(who, family); var agreed = terms.Where(t => swap.Terms.Contains(t.Id)).ToList(); var taken = new List<Undertaking>();
-        // Work first, since what is handed over may be the very thing somebody was to be sent for. It is as if never taken if the rest falls through.
-        foreach (var t in agreed) if (t.Job != null) { if (TakeJob(who, t.Job) is { } job) taken.Add(job); else return Undo("You have as many jobs in hand as you can see to."); }
-        if (Pass(who, f, swap) is { } no) return Undo(no);
-        string Undo(string why) { foreach (var t in taken) { f.Coins += t.Held; _tasks.Remove(t); } who.Touch(); return why; }
+        if (swap.Empty) return "Nothing has been put down."; var terms = swap.Terms.Count == 0 ? new() : Terms(who, family, at); var made = Weigh(who, family, swap, terms); if (!made.Fair) return made.No ?? "They would be the loser by it.";
+        var prices = Trading(who, family); if (!Fits(who, swap)) return "You cannot carry all that."; string? not = null; long short_ = 0;
+        // Each of these is paid for by its own rule, dues and all, with coins that are lent for it. What was agreed for the whole is settled after.
+        foreach (var t in terms.Where(t => swap.Terms.Contains(t.Id)).OrderBy(t => t.Job != null))
+        {
+            long loan = Math.Max(0, t.Price), had = who.Coins; who.Pay(loan); if (!t.Do()) { not = "Not all of it could be done after all. You have kept what that was to cost."; short_ += t.Price; }
+            long paid = had + loan - who.Coins; who.Pay(paid - loan); f.Coins -= paid;
+        }
+        if (Pass(who, f, swap) is { } no) not = no;
         // What they had put by to use or to put on is used at once.
         for (int w = 0; w < swap.Gives.Length; w++) if (swap.Gives[w] > 0 && f.Due[w] >= 1) { float used = Math.Min(swap.Gives[w], (float)f.Due[w]); f.Due[w] -= used; f.Stock[w] -= used; }
-        Reckon(who, f, Places[Places[f.Place].Market.Seat], swap, prices, agreed.Sum(t => t.Price));
-        foreach (var t in agreed) if (t.Arm != Arm.None) { var (_, iron, wood, _) = Forged.First(q => q.Arm == t.Arm); f.Stock[(int)Ware.Tool] -= iron; f.Stock[(int)Ware.Log] -= wood; who.Gain(t.Arm); } else if (t.Id == "bed" && !TakeBed(who, family)) return "They cannot take you in now. The rest is done.";
+        Reckon(who, f, Places[Places[f.Place].Market.Seat], swap, prices); who.Pay(short_); f.Coins -= short_;
         if (swap.Gift) { double worth = swap.Coins; for (int w = 0; w < swap.Gives.Length; w++) worth += swap.Gives[w] * Places[f.Place].Market.Price[w]; Thank(who, f, worth); } else Know(who, family);
-        return null;
+        return not;
     }
     /// <summary>Makes a swap at somebody else's stall, if it is fair by what its keeper asks and gives.</summary>
     public string? Trade(Settler who, Booth stall, Swap swap)
@@ -98,6 +88,12 @@ public sealed partial class Realm
         if (stall.Weight + more > Booth.Holds) return "The stall will not hold so much."; if (Pass(who, stall.Books, swap) is { } no) return no;
         var s = Places[stall.Place]; for (int w = 0; w < swap.Gives.Length; w++) if (swap.Gives[w] > 0 && stall.Books.Ask[w] == 0) stall.Books.Ask[w] = Math.Max(1, (int)(s.Market.Price[w] * 1.2));
         Reckon(who, stall.Books, s, swap, prices); Know(who, Souls[stall.Clerk].Family); stall.Keeper.Touch(); return null;
+    }
+
+    static bool Fits(Settler who, Swap swap)
+    {
+        double load = who.Weight; bool more = false; for (int w = 0; w < swap.Gives.Length; w++) { load += (swap.Gets[w] - swap.Gives[w]) * Callings.Weighs[w]; if (swap.Gets[w] == 0) continue; more = true; if (Callings.Service((Ware)w)) return false; }
+        return !more || load <= who.Limit && who.Has(Ware.Beast) - swap.Gives[(int)Ware.Beast] + swap.Gets[(int)Ware.Beast] <= Settler.OnTheRope;
     }
 
     /// <summary>The goods go from hand to hand, all of them or none.</summary>
@@ -113,9 +109,9 @@ public sealed partial class Realm
         for (int w = 0; w < n; w++) f.Stock[w] += swap.Gives[w] - swap.Gets[w]; return null;
     }
     /// <summary>The coins follow the goods, less the market's dues on what was paid for them, and the market hears what was bought.</summary>
-    void Reckon(Settler who, Family f, Settlement s, Swap swap, List<Bargain> prices, long made = 0)
+    void Reckon(Settler who, Family f, Settlement s, Swap swap, List<Bargain> prices)
     {
-        long goods = made, back = 0;
+        long goods = 0, back = 0;
         foreach (var b in prices)
         {
             int k = (int)b.What, n = b.Sells ? swap.Gets[k] : Math.Min(swap.Gives[k], b.Count); if (n <= 0) continue;

@@ -202,7 +202,7 @@ public partial class OnlineMain : Node3D
         if (OS.GetCmdlineUserArgs().Contains("--chest")) { while (!_begun && _visit.Gone == null) await Wait(0.5); if (OS.GetCmdlineUserArgs().Contains("--tell")) await Telling(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--bounty")) await Bounty(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--peace")) await Peace(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--evening")) await Evening(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--door")) await Doorstep(Wait, Snap); else await Coffer(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--wayward")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wayward(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--gift")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Gift(Wait, Snap); GetTree().Quit(0); return; }
-        for (int i = 0; i < 240 && (!_begun || Friend == null) && _visit.Gone == null; i++) { if (_begun) { _visit.Say("Is anybody there?"); if (i % 8 == 7) _me.Goal = Main.V(_frame!.Places.OrderByDescending(p => p.People).First().Centre); } await Wait(0.6); } _me.Goal = null; _visit.Say("Here."); await Wait(0.6);
+        for (int i = 0; i < 240 && (!_begun || Friend == null && !OS.GetCmdlineUserArgs().Contains("--trolls")) && _visit.Gone == null; i++) { if (_begun) { _visit.Say("Is anybody there?"); if (i % 8 == 7) _me.Goal = Main.V(_frame!.Places.OrderByDescending(p => p.People).First().Centre); } await Wait(0.6); } _me.Goal = null; _visit.Say("Here."); await Wait(0.6);
         if (!_begun) { GD.PrintErr("online: never got in: " + _visit.Gone); GetTree().Quit(1); return; }
         await Wait(1); if (OS.GetCmdlineUserArgs().Contains("--trolls")) { await Errand(Wait, Snap); GetTree().Quit(0); return; } await Wait(2); await Snap("1-met"); if (OS.GetCmdlineUserArgs().Contains("--duel")) { await Bout(Wait, Snap, lean.X > 0); return; } if (OS.GetCmdlineUserArgs().Contains("--raise")) { await Raise(Wait, Snap, lean.X > 0); return; } _visit.Say(lean.X > 0 ? "Well met. Is there work here?" : "Ask at the well."); await Wait(1); _lean = lean; var from = MyPoint; await Wait(2); await Snap("2-walking"); await Wait(2); _lean = Vector2.Zero; await Wait(2); await Snap("3-after");
         await Errand(Wait, Snap);
@@ -242,6 +242,13 @@ public partial class OnlineMain : Node3D
         }
         await snap("1-laid"); int up = Stands(); await wait(3); _visit.Do("mine"); await wait(1); await snap("2-they-ask"); _visit.Do("close"); while (Time.GetTicksMsec() < until + 45_000 && !Said("pulled down")) await wait(0.3); await wait(0.3); await snap("3-pulled-down"); _visit.Do("mine"); await wait(0.8); await snap("4-you");
         GD.PrintErr($"wayward: {up} walls, {Stands()} left, told '{string.Join(" / ", _told)}', page '{string.Join(" | ", _visit.Page?.Lines.Select(l => l.Text) ?? Array.Empty<string>())}'");
+    }
+
+    /// <summary>Picks the first thing of a kind in the box that is open and agrees to it. Gives what it was.</summary>
+    async Task<string?> Agree(Func<double, Task> wait, string kind)
+    {
+        if (_visit.Page?.Box?.Pledges.Where(p => p.Id.StartsWith(kind)).Select(p => p.Id).FirstOrDefault() is not { } id) return null;
+        _visit.Do($"want:{id}"); await wait(0.7); if (_visit.Page?.Box is { Can: true } box) _visit.Do($"shake:{box.Stamp}"); await wait(0.7); return id;
     }
 
     /// <summary>For trying it without hands: walks up to whoever is nearest, whoever they are, and trades with them.</summary>
@@ -284,7 +291,7 @@ var to = _visit.About.Values.Where(q => q.Does is not (Does.Walk or Does.Run) &&
     {
         bool Offered(string start, out string id) { id = _visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Can && k.Id.StartsWith(start)).Id ?? ""; return id != ""; }
         _visit.Do("close"); await wait(0.3); _visit.Do("use"); await wait(0.7); if (!Offered("muster", out var trolls)) return; _visit.Do(trolls); await wait(0.7);
-        if (Offered("callout:", out var call)) { _visit.Do(call); await wait(0.7); } if (Offered("goalong:", out var along)) { _visit.Do(along); await wait(6); } await snap("5b-trolls");
+        await Agree(wait, "call."); await Agree(wait, "go."); await wait(5); await snap("5b-trolls");
     }
 
     /// <summary>Goes to the nearest well, asks for work there, and takes the best paid job on the page. Two who do it at once are after the same one.</summary>
@@ -294,8 +301,8 @@ var to = _visit.About.Values.Where(q => q.Does is not (Does.Walk or Does.Run) &&
         var way = Round(MyPoint, well); int lost = 0; foreach (var p in way) { if (lost > 3) break; _me.Goal = Main.V(p); for (int i = 0; i < 30 && Map.Distance(p, MyPoint) > 0.5 && _me.Goal != null; i++) await wait(0.1); if (Map.Distance(p, MyPoint) > 1) lost++; }
         _me.Goal = null; await wait(0.5); string prompt = _visit.Stands.Prompt; _visit.Do("use"); await wait(0.7);
         if (_visit.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == "jobs")) == true) { _visit.Do("jobs"); await wait(0.7); }
-        await snap("4-page"); var job = _visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Can && k.Id.StartsWith("take:")); if (job is { Id: not null } j) { _visit.Do(j.Id); await wait(1); }
-        await snap("5-taken"); GD.Print($"online: well {from:0} m off, now {Map.Distance(well, MyPoint):0}, prompt '{prompt}', page '{_visit.Page?.Title}', pressed '{job?.Id}', told '{string.Join(" / ", _told)}', way '{_visit.Stands.Way}', purse '{_visit.Stands.Purse}'");
+        await snap("4-page"); string? job = await Agree(wait, "job."); await wait(1);
+        await snap("5-taken"); GD.Print($"online: well {from:0} m off, now {Map.Distance(well, MyPoint):0}, prompt '{prompt}', page '{_visit.Page?.Title}', agreed '{job}', told '{string.Join(" / ", _told)}', way '{_visit.Stands.Way}', purse '{_visit.Stands.Purse}'");
         await Trolls(wait, snap); if (OS.GetCmdlineUserArgs().Contains("--trolls")) return;
         _visit.Do("mine"); await wait(0.7); await snap("6-you"); _visit.Do("land"); await wait(0.7); await snap("7-land"); _visit.Do("shop"); await wait(0.7);
         // Farther and farther from the well, until there is room to begin a workshop.

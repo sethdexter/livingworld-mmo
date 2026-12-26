@@ -26,7 +26,7 @@ sealed partial class Dealings
                     1 => x.Sown > 0 ? "growing" : "not sown this year", 2 => x.Sown <= 0 ? "not sown this year" : x.Reaped >= 1 ? "all in" : $"ripe, about {days:0.#} days to bring in", _ => "asleep for the winter",
                 };
                 var row = new List<Knob> { ($"toland:{Spot(x)}", "Point the way", _toLand != x) };
-                if (_realm.Season == 0 && x.Rough <= 0 && x.Sown < 1 && h.Strips.Count > 0 && _realm.Lends(me, x) is { Oxen: > 0 } loan && !_borrowed) row.Add(($"borrow:{Spot(x)}", $"Borrow {loan.Oxen:0.#} oxen for the day, {(loan.Price > 0 ? $"{loan.Price:N0} coins" : "for the help of yours")}", me.Coins >= loan.Price));
+                if (_realm.Season == 0 && x.Rough <= 0 && x.Sown < 1 && h.Strips.Count > 0 && _realm.Lends(me, x) is { Oxen: > 0 } loan && !_borrowed) row.Add(("oxen", $"Ask for the neighbours' oxen ({loan.Oxen:0.#})", true));
                 row.Add(($"leaveland:{Spot(x)}", "Let it go", true));
                 rows.Add(new($"Your strip of {x.Size * Croft.Acre:0} square metres by {s.Name}: {state}.{(x.Tired ? " The ground is tired and wants a year of grass." : "")} In a fair year it brings about {brings} grain.", row.ToArray()));
             }
@@ -52,13 +52,13 @@ sealed partial class Dealings
         if (me.HasHorse)
         {
             var bid = _realm.HorseFetches(me, at); string fed = me.HorseFed > 0.75 ? "well fed" : me.HorseFed > 0.4 ? "thin" : "starving"; var row = new List<Knob> { (me.Riding ? "dismount" : "mount", me.Riding ? "Get down" : "Get in the saddle", me.Riding || !me.Hitched) };
-            if (bid is { } b) row.Add(("sellhorse", $"Sell it to the {_realm.NameOf(_realm.Families[b.Family])} family for {b.Price:N0}", me.Weight <= me.Limit - Settler.InTheBags));
+            if (bid is { } b) row.Add(("horses", $"The {_realm.NameOf(_realm.Families[b.Family])} family would have it", true));
             rows.Add(new($"You have a horse, {fed}. It eats 3 grain from your pack on a day you ride, and 1 on a winter's day in any case. It drinks at any brook, river or well you lead it to. {me.HorseWord}".TrimEnd(), row.ToArray()));
         }
         else
         {
             var sold = _realm.HorsesFor(me, at).Take(3).ToList();
-            if (sold.Count > 0) rows.Add(new("A horse carries you about twice as fast as your feet, and 60 kg more. It wants grain when you ride it.", sold.Select(x => new Knob($"buyhorse:{x.Family}", $"Buy one from the {_realm.NameOf(_realm.Families[x.Family])} family for {x.Price:N0}", me.Coins >= x.Price)).ToArray()));
+            if (sold.Count > 0) rows.Add(new("A horse carries you about twice as fast as your feet, and 60 kg more. It wants grain when you ride it.", new Knob("horses", "Ask who would sell one", true)));
             else if (_realm.Families.Where(f => f is { Gone: false, Horses: > 0, Trip: null }).Select(f => _realm.Places[f.Place]).OrderBy(p => Map.Distance(p.Centre, at)).FirstOrDefault() is { } where) rows.Add(new($"[color=#998c75]Nobody here has a horse to sell. The nearest is in {where.Name}, {Map.Distance(where.Centre, at) / 1000:0.0} km off.[/color]"));
         }
         if (!me.HasCart) rows.Add(new($"A cart would carry {Settler.OnTheCart} kg more behind an ox. It takes {Realm.PlanksForACart} planks and wears a tool.", ("cart", "Make a cart", me.Has(Ware.Plank) >= Realm.PlanksForACart && me.Has(Ware.Tool) > 0)));
@@ -76,7 +76,6 @@ sealed partial class Dealings
         switch (what)
         {
             case "ground": if (_realm.GroundAt(me, at).Price > N(1)) return "This is another strip, and it costs more."; return _realm.TakeGround(me, at) is { } x ? x.Rough > 0 ? $"It is yours to work. First it has to be cleared: about {x.Rough:0.#} days." : "It is yours to work." : "There is no room to plough here after all.";
-            case "borrow": return Mine() is { } y && _realm.Borrow(me, y) ? $"You have {_realm.TeamOf(h!):0.#} oxen before your plough today." : "They cannot spare them now.";
             case "leaveland": if (Mine() is { } z) { _realm.LeaveGround(me, z); if (_toLand == z) _toLand = null; } return "You let it go.";
             case "toland": _toLand = Mine(); return "The arrow shows the way.";
             case "heapup": int up = _realm.PickUp(me, at, (Ware)N(1), 10_000); return up > 0 ? $"{up} {Realm.Named((Ware)N(1))}." : "You cannot carry any more.";
@@ -88,8 +87,6 @@ sealed partial class Dealings
             case "breakin": return _realm.BreakIn(me, at) ? "It takes half the day, and then it walks in the yoke." : "Not today.";
             case "unyoke": return _realm.Unyoke(me, at) ? "It goes back to the grass." : "";
             case "butcher": return _realm.Butcher(me, at) ? "Meat and a hide lie on your heap." : "";
-            case "buyhorse": return _realm.BuyHorse(me, at, N(1)) ? "It is yours. X gets you in the saddle." : "They will not sell it now.";
-            case "sellhorse": return _realm.SellHorse(me, at) ? "It has a new master." : "Not with so much on you.";
             case "mount": Open(""); return Ride(true); case "dismount": return Ride(false);
             case "cart": return _realm.MakeCart(me) ? "You have a cart. It wants an ox." : "You have not the wood for it.";
             case "hitch": return _realm.Hitch(me, at) ? "The ox leans into the yoke." : "";

@@ -20,7 +20,7 @@ sealed partial class Dealings
             new Knob("cheerprice:-1", "Ask less", h.CheerAsks > 1), new Knob("cheerprice:1", "Ask more", true), new Knob("barserve:0", "Stop serving", true)));
         if (boxShown) return; var empty = new Knob("bedbox:-1", "Empty the box", h.Till > 0); var fill = new Knob("bedbox:1", "Put 100 in", Me.Coins >= 100);
         rows.Add(h.Host >= 0 ? new(Faint("With too little in the box for their day they go home."), empty, fill, new Knob("bedhost:0", "Send them home", true))
-            : new($"Somebody of {place?.Name} would serve for about {Coin(_realm.HostAsks(h))} a day while you are away or out of the game.", empty, fill, new Knob("bedhost:1", "Hire them", true)));
+            : new($"Somebody of {place?.Name} would serve for about {Coin(_realm.HostAsks(h))} a day while you are away or out of the game.", empty, fill, new Knob("hands", "Ask who would", true)));
     }
     /// <summary>The evening to be had at the bar of somebody else's that they stand at, with no wall in between.</summary>
     CheerToHave? AtBar() => _realm.CheerAt(Me, At) is { Bar: { } bar } o && !Yards.Between(At, bar.At, 0, true) ? o : null;
@@ -28,7 +28,7 @@ sealed partial class Dealings
     /// <summary>On the page about themselves: an evening to be had where they stand, or that they feel the want of one.</summary>
     void CheerRows(List<Line> rows)
     {
-        if (_realm.CheerAt(Me, At) is { } o && (o.Bar == null || AtBar() != null)) rows.Add(Evening(o, o.Bar != null ? "Cheer is served over a bar here" : $"The {_realm.NameOf(_realm.Families[o.Family])} family keep an inn here"));
+        if (_realm.CheerAt(Me, At) is { } o && (o.Bar == null || AtBar() != null)) rows.Add(o.Bar != null ? Evening(o, "Cheer is served over a bar here") : new($"The {_realm.NameOf(_realm.Families[o.Family])} family keep an inn here, and an evening among people is {Coin(o.Price)} coins. Speak to them, or knock. {Longing()}"));
         else if (Me.CheerDue > 1) rows.Add(new(Faint($"{Longing()} An inn, or a bar that somebody keeps, would mend that.")));
     }
     Line Evening(CheerToHave o, string where) => new($"{where}. An evening among people is {Coin(o.Price)} coins. {Longing()}{(o.Why is { Length: > 0 } why ? "\n" + Faint(why) : "")}", new Knob("cheer:" + o.Price, "Sit down for the evening", o.Free));

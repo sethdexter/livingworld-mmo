@@ -73,10 +73,10 @@ public sealed partial class Realm
     /// <summary>What somebody there would ask for a day of keeping the house.</summary>
     public int HostAsks(Hostel h) => ClerkAsks(Places[h.Place]);
     /// <summary>Hires somebody of the village who could do with the work to open the door and see to the guests. False if nobody will.</summary>
-    public bool HireHost(Settler who, Point at)
+    public bool HireHost(Settler who, Point at) => HostelAt(who, at) is { } h && HireHost(h, -1);
+    bool HireHost(Hostel h, int soul)
     {
-        if (HostelAt(who, at) is not { Host: < 0 } h) return false; var s = Places[h.Place];
-        var p = Able(s).Where(p => p.Calling is not Job.Guard && !Shuns(Families[p.Family], who) && Families[p.Family].Trip?.Who != p.Id && Callings.Of(p.Calling) is not { Craft: true } && !KeepsFor(p.Id)).OrderBy(Asks).FirstOrDefault();
+        if (h.Host >= 0) return false; var who = h.Keeper; var p = WouldMind(Places[h.Place], who).FirstOrDefault(p => soul < 0 || p.Id == soul);
         if (p == null) return false; h.Host = p.Id; h.Wage = (int)Math.Ceiling(Asks(p)); p.Doing = Doing.Work; Know(who, p.Family); who.Touch(); return true;
     }
     public bool SendHostHome(Settler who, Point at) { if (HostelAt(who, at) is not { Host: >= 0 } h) return false; h.Host = -1; who.Touch(); return true; }

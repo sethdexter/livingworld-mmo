@@ -13,33 +13,36 @@ public readonly record struct Pledge(string Id, string Name, string Worth, bool 
 /// <param name="TheirPurse">What coins they have, or less than nothing if that is not to be known.</param>
 /// <param name="Take">Whether the player may take up what is on the other side, as from a household. Another player puts down their own.</param>
 /// <param name="Even">Whether coins would make it even.</param>
+/// <param name="Named">Whether everything is had at the price that is named, as from a village at its well: the coins follow what is picked, and there are no goods.</param>
 /// <param name="Can">Whether the player can agree to it as it lies.</param>
 /// <param name="Stamp">What was agreed to: whoever shakes hands does so on what they saw, not on what it has become since.</param>
-public sealed record Box(Good[] Yours, Good[] Theirs, long Purse, long Coins, long TheirPurse, long TheirCoins, bool Take, string Says, bool Even, bool Can, bool Shook, bool TheyShook, int Stamp, Pledge[] Pledges)
+public sealed record Box(Good[] Yours, Good[] Theirs, long Purse, long Coins, long TheirPurse, long TheirCoins, bool Take, string Says, bool Even, bool Can, bool Shook, bool TheyShook, int Stamp, Pledge[] Pledges, bool Named = false)
 {
     /// <summary>The box for a household, for a server and for a land played alone.</summary>
-    public static Box With(Realm r, Settler me, int family, Swap swap)
+    public static Box With(Realm r, Settler me, int family, Swap swap, Point? at = null)
     {
         // What is no longer to be had is taken out of it.
-        var terms = r.Terms(me, family); swap.Terms.RemoveAll(id => !terms.Exists(t => t.Id == id));
+        var terms = r.Terms(me, family, at); swap.Terms.RemoveAll(id => !terms.Exists(t => t.Id == id));
         return With(me, r.Trading(me, family), r.Families[family].Coins, swap, r.Weigh(me, family, swap, terms), terms);
     }
+    /// <summary>The box for a whole village and one matter, as people talk of it at the well: <see cref="Realm.Terms(Settler, int, Talk, Point, int)"/>.</summary>
+    public static Box With(Realm r, Settler me, List<Term> terms, Swap swap) { swap.Terms.RemoveAll(id => !terms.Exists(t => t.Id == id)); return With(me, new(), -1, swap, r.Weigh(me, terms, swap), terms, true); }
     /// <summary>The box for somebody else's stall.</summary>
     public static Box With(Realm r, Settler me, Booth stall, Swap swap) => With(me, r.DealingAt(me, stall), -1, swap, r.Weigh(me, stall, swap), new());
-    static Box With(Settler me, List<Bargain> all, long purse, Swap swap, Weighed made, List<Term> terms)
+    static Box With(Settler me, List<Bargain> all, long purse, Swap swap, Weighed made, List<Term> terms, bool named = false)
     {
-        var yours = Enum.GetValues<Ware>().Where(w => (int)w < swap.Gives.Length && me.Has(w) > 0).Select(w => { var b = all.Find(b => b.What == w && !b.Sells); return new Good(w, me.Has(w), swap.Gives[(int)w], b.Count > 0 ? $"{b.Price} each, up to {b.Count}" : "no use to them"); })
+        var yours = named ? Array.Empty<Good>() : Enum.GetValues<Ware>().Where(w => (int)w < swap.Gives.Length && me.Has(w) > 0).Select(w => { var b = all.Find(b => b.What == w && !b.Sells); return new Good(w, me.Has(w), swap.Gives[(int)w], b.Count > 0 ? $"{b.Price} each, up to {b.Count}" : "no use to them"); })
             .Concat(all.Where(b => !b.Sells && me.Has(b.What) == 0).Select(b => new Good(b.What, 0, 0, $"{b.Price}"))).OrderBy(g => g.Have == 0).ThenBy(g => g.Worth.StartsWith("no use")).ToArray();
         var theirs = all.Where(b => b.Sells).Select(b => new Good(b.What, b.Count, swap.Gets[(int)b.What], $"{b.Price} each")).ToArray();
-        string says = swap.Empty ? "Put down what you would give, and choose what you would have for it." : made.No ?? (swap.Gift ? "You ask for nothing in return. They will gladly take it." : made.Wanting > 0 ? $"They want {made.Wanting:N0} coins' worth more for it." : made.Wanting == 0 ? "They agree to that." : $"They gladly agree: it is {-made.Wanting:N0} coins more than they ask.");
-        return new(yours, theirs, me.Coins, Math.Max(0, swap.Coins), purse, Math.Max(0, -swap.Coins), true, says, !swap.Empty && !swap.Gift && made.Wanting != 0, !swap.Empty && made.Fair, false, !swap.Empty && made.Fair, StampOf(swap, null, made.Wanting), terms.Select(t => new Pledge(t.Id, t.Name, t.Worth, t.Yours, swap.Terms.Contains(t.Id))).ToArray());
+        string says = named && swap.Empty ? terms.Count == 0 ? "There is nothing to be had today." : "Pick what you would agree to." : swap.Empty ? "Put down what you would give, and choose what you would have for it." : made.No ?? (swap.Gift ? "You ask for nothing in return. They will gladly take it." : made.Wanting > 0 ? $"They want {made.Wanting:N0} coins' worth more for it." : made.Wanting == 0 ? "They agree to that." : $"They gladly agree: it is {-made.Wanting:N0} coins more than they ask.");
+        return new(yours, theirs, me.Coins, Math.Max(0, swap.Coins), purse, Math.Max(0, -swap.Coins), !named, says, !named && !swap.Empty && !swap.Gift && made.Wanting != 0, !swap.Empty && made.Fair, false, !swap.Empty && made.Fair, StampOf(swap, null, made.Wanting), terms.Select(t => new Pledge(t.Id, t.Name, t.No != null ? $"{t.Worth}. {t.No}" : t.Worth, t.Yours, swap.Terms.Contains(t.Id))).ToArray(), named);
     }
     internal static int StampOf(Swap mine, Swap? theirs, long wanting) { var h = new HashCode(); foreach (var s in new[] { mine, theirs }) if (s != null) { foreach (int n in s.Gives) h.Add(n); foreach (int n in s.Gets) h.Add(n); h.Add(s.Coins); foreach (var t in s.Terms) h.Add(t); } h.Add(wanting); return h.ToHashCode(); }
 
     /// <summary>Does to a swap what the window sent back, as far as there is so much to put down or take up. False if it is none of its words, or makes no sense.</summary>
     public static bool Lay(string what, Box box, Swap swap)
     {
-        var w = what.Split(':'); long N(int i) => w.Length > i && long.TryParse(w[i], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out long n) ? n : long.MinValue;
+        var w = what.Split(':'); if (box.Named && w[0] is not ("want" or "clear")) return false; long N(int i) => w.Length > i && long.TryParse(w[i], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out long n) ? n : long.MinValue;
         switch (w[0])
         {
             case "clear" when w.Length == 1: swap.Clear(); return true;
@@ -83,6 +86,11 @@ sealed partial class Dealings
     {
         if (what.Split(':')[0] is not ("put" or "lift" or "want" or "coins" or "even" or "clear" or "shake")) return false;
         if (Write()?.Box is not { } box) { _word = "You are too far away."; return true; }
+        if (Topic(_page) is not Talk.All and var about)
+        {
+            if (!what.StartsWith("shake:")) { Box.Lay(what, box, _swap); return true; } if (!box.Can) return true; if (what != $"shake:{box.Stamp}") { _word = "That has changed. Look at it once more."; return true; }
+            var all = _realm.Terms(Me, _realm.PlaceAt(At)!.Id, about, At); var picked = all.Where(t => _swap.Terms.Contains(t.Id)).ToList(); _word = _realm.Trade(Me, all, _swap) ?? Agreed(picked); _swap.Clear(); return true;
+        }
         var parts = _page.Split(':'); int id = int.Parse(parts[1]); var them = With; var stall = parts[0] == "booth" ? _realm.Booths[id] : null; int family = parts[0] == "person" ? _realm.Souls[id].Family : id;
         if (what.StartsWith("shake:"))
         {
@@ -93,17 +101,30 @@ sealed partial class Dealings
                 if (_realm.Trade(Me, _swap, p.Me, p._swap) is { } not) { _word = not; p.Say(not); _shook = p._shook = false; p.Stale = true; return true; }
                 string mine = List(_swap.Gives, _swap.Coins), theirs = List(p._swap.Gives, p._swap.Coins); _word = Told(mine, theirs); p.Say(Told(theirs, mine)); p._swap.Clear(); _swap.Clear(); _shook = p._shook = false; p.Stale = true; return true;
             }
-            string gave = List(_swap.Gives, _swap.Coins), got = List(_swap.Gets, -_swap.Coins); var also = box.Pledges.Where(p => p.Put).ToList(); string? no = stall != null ? _realm.Trade(Me, stall, _swap) : _realm.Trade(Me, family, _swap);
-            _word = no ?? (gave + got == "" ? "" : Told(gave, got)) + string.Concat(also.Select(p => p.Yours ? "\nThe work is yours. The arrow shows the way." : p.Id == "bed" ? "\nThe bed is yours from tonight." : $"\n{Large(p.Name)} is yours. G takes it in hand.")); _word = _word.TrimStart('\n'); if (no == null && also.Exists(p => p.Yours)) _heading = Mine().LastOrDefault() ?? _heading; if (no == null) _swap.Clear(); return true;
+            string gave = List(_swap.Gives, _swap.Coins), got = List(_swap.Gets, -_swap.Coins); var also = _realm.Terms(Me, stall != null ? -1 : family, At).Where(t => _swap.Terms.Contains(t.Id)).ToList(); string? no = stall != null ? _realm.Trade(Me, stall, _swap) : _realm.Trade(Me, family, _swap, At);
+            _word = no ?? string.Join("\n", new[] { gave + got == "" ? "" : Told(gave, got), Agreed(also) }.Where(x => x != "")); if (no == null) _swap.Clear(); return true;
         }
         if (what == "even")
         {
-            if (them != null) return true; _swap.Coins += (stall != null ? _realm.Weigh(Me, stall, _swap) : _realm.Weigh(Me, family, _swap)).Wanting; _swap.Coins = Math.Clamp(_swap.Coins, box.TheirPurse >= 0 ? -box.TheirPurse : _swap.Coins, Me.Coins); return true;
+            if (them != null) return true; _swap.Coins += (stall != null ? _realm.Weigh(Me, stall, _swap) : _realm.Weigh(Me, family, _swap, At)).Wanting; _swap.Coins = Math.Clamp(_swap.Coins, box.TheirPurse >= 0 ? -box.TheirPurse : _swap.Coins, Me.Coins); return true;
         }
         if (!Box.Lay(what, box, _swap)) return true;
         if (them != null) { _shook = false; if (Partner is { } p) { p._shook = false; p.Stale = true; } else if (!_called && !_swap.Empty) { _called = true; them.Say("Somebody holds something out to you. F turns to them."); } }
         return true;
     }
+    /// <summary>What is said of what was agreed to, and what the arrow should point to now.</summary>
+    string Agreed(List<Term> terms)
+    {
+        if (terms.Exists(t => t.Job != null)) _heading = Mine().LastOrDefault() ?? _heading;
+        foreach (var t in terms) if (t.Id.StartsWith("go.") && t.Id.Split('.') is { Length: 3 } w && _realm.PlaceAt(At) is { } s && _realm.MusterFor(s.Id, int.Parse(w[1]), w[2] == "1") is { } m) { _march = m; _turned = null; }
+        return string.Join("\n", terms.Select(t => t.Said).Distinct());
+    }
+    /// <summary>The matter a page is about, if it is one the whole village is spoken to on.</summary>
+    static Talk Topic(string page) => page switch { "jobs" => Talk.Work, "beds" => Talk.Beds, "horses" => Talk.Horses, "oxen" => Talk.Oxen, "benches" => Talk.Benches, "hands" => Talk.Hands, "guild" => Talk.Guilds, "muster" => Talk.March, _ => Talk.All };
+    /// <summary>What the village around them has to say on a matter. Null if there is none.</summary>
+    Box? Village(Talk about) => _realm.PlaceAt(At) is { } s ? Box.With(_realm, Me, _realm.Terms(Me, s.Id, about, At), _swap) : null;
+    /// <summary>A page that is nothing but that.</summary>
+    Sheet? Asked(Talk about, string title, string note) => _realm.PlaceAt(At) is { } s ? new(title + s.Name, note, Array.Empty<Line>(), Village(about)) : null;
     static string Told(string gave, string got) => gave == "" ? $"You are given {got}." : got == "" ? $"You hand over {gave}." : $"You give {gave} for {got}.";
     static string List(int[] goods, long coins)
     {

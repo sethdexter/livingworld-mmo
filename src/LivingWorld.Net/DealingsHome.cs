@@ -82,7 +82,7 @@ sealed partial class Dealings
             new Knob("bedprice:-1", "Ask less", h.Asks > 1), new Knob("bedprice:1", "Ask more", true), new Knob("bedbox:-1", "Empty the box", h.Till > 0), new Knob("bedbox:1", "Put 100 in", Me.Coins >= 100)));
         var keep = new Knob("bedlet:0", "Keep this bed for yourself", bed.Let);
         rows.Add(h.Host >= 0 ? new(Faint("With too little in the box for their day they go home."), new Knob("bedhost:0", "Send them home", true), keep)
-            : new($"Somebody of {place.Name} would keep the house for about {Coin(_realm.HostAsks(h))} a day, so that guests are let in while you are away or out of the game.", new Knob("bedhost:1", "Hire them", true), keep));
+            : new($"Somebody of {place.Name} would keep the house for about {Coin(_realm.HostAsks(h))} a day, so that guests are let in while you are away or out of the game.", new Knob("hands", "Ask who would", true), keep));
     }
     /// <summary>What a button for that does. Null if it is none of these.</summary>
     string? HomeDo(string what, Func<int, int> N, Point at) => what switch
@@ -97,7 +97,7 @@ sealed partial class Dealings
         "guestbed" => ToLet() is not { } o ? "It is gone." : _realm.TakeLetBed(Me, at, N(1)) ? "It is yours for tonight. Be near it when night comes." : o.Why is { Length: > 0 } why ? why : "The price has changed.",
         "bedprice" => _realm.HostelAt(Me, at) is { } h ? $"A night is {_realm.SetBedPrice(Me, at, h.Asks + N(1) * Math.Max(1, h.Asks / 10))} now." : "It is gone.",
         "bedbox" => _realm.HostelAt(Me, at) is not { } h ? "It is gone." : _realm.MoveTakings(Me, at, N(1) > 0 ? 100 : -h.Till) switch { > 0 and var n => $"{n:N0} coins into the box.", < 0 and var n => $"{-n:N0} coins out of the box.", _ => "There is nothing to move." },
-        "bedhost" => N(1) > 0 ? _realm.HireHost(Me, at) ? $"{_realm.Souls[_realm.HostelAt(Me, at)!.Host].Name} will keep the house." : "Nobody there will do it." : _realm.SendHostHome(Me, at) ? "You send them home." : "They have gone already.",
+        "bedhost" => _realm.SendHostHome(Me, at) ? "You send them home." : "They have gone already.",
         _ => null
     };
 

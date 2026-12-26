@@ -45,7 +45,7 @@ public partial class TradeBox : VBoxContainer
         if (kinds != _kinds)
         {
             _kinds = kinds; var had = _rows.ToDictionary(r => r.Key, r => r.Value); _rows.Clear(); _pledges.Clear(); foreach (var side in _sides) foreach (var c in side.GetChildren()) { side.RemoveChild(c); c.QueueFree(); }
-            Add(0, "coins", "coins", true, had); foreach (var p in box.Pledges) if (p.Yours) Pledge(p); foreach (var g in box.Yours) if (g.Have > 0) Add(0, $"put:{(int)g.What}", Large(Realm.Named(g.What)), true, had);
+            Add(0, "coins", "coins", !box.Named, had); foreach (var p in box.Pledges) if (p.Yours) Pledge(p); foreach (var g in box.Yours) if (g.Have > 0) Add(0, $"put:{(int)g.What}", Large(Realm.Named(g.What)), true, had);
             Add(1, "theirs", "coins", box.Take, had); foreach (var p in box.Pledges) if (!p.Yours) Pledge(p); foreach (var g in box.Theirs) Add(1, $"lift:{(int)g.What}", Large(Realm.Named(g.What)), box.Take, had);
             _sides[0].AddChild(_wants = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(200, 0) }); _wants.AddThemeFontSizeOverride("font_size", 13); _wants.AddThemeColorOverride("font_color", Dim);
         }
@@ -54,7 +54,7 @@ public partial class TradeBox : VBoxContainer
         Set("coins", "Coins", $"you have {box.Purse:N0}", box.Coins, box.Purse); foreach (var g in box.Yours) Set($"put:{(int)g.What}", $"{g.Have} {Realm.Named(g.What)}", g.Worth, g.Put, g.Have);
         var wants = box.Yours.Where(g => g.Have == 0).Select(g => $"{Realm.Named(g.What)} ({g.Worth})").ToArray(); _wants.Text = wants.Length == 0 ? "" : $"They would also take {string.Join(", ", wants)}."; _wants.Visible = wants.Length > 0;
         Set("theirs", "Coins", box.TheirPurse >= 0 ? $"they have {box.TheirPurse:N0}" : "", box.TheirCoins, box.TheirPurse >= 0 ? box.TheirPurse : 1_000_000); foreach (var g in box.Theirs) Set($"lift:{(int)g.What}", box.Take ? $"{g.Have} {Realm.Named(g.What)}" : Large(Realm.Named(g.What)), box.Take ? g.Worth : "", g.Put, g.Have);
-        _says.Text = box.Says; _shake.Disabled = !box.Can; _even.Visible = box.Take; _even.Disabled = !box.Even; _clear.Disabled = box.Coins == 0 && box.TheirCoins == 0 && !box.Yours.Any(g => g.Put > 0) && !(box.Take && box.Theirs.Any(g => g.Put > 0)) && !box.Pledges.Any(p => p.Put);
+        _says.Text = box.Says; _shake.Disabled = !box.Can; _even.Visible = !box.Named && box.Take; _even.Disabled = !box.Even; _clear.Disabled = box.Coins == 0 && box.TheirCoins == 0 && !box.Yours.Any(g => g.Put > 0) && !(box.Take && box.Theirs.Any(g => g.Put > 0)) && !box.Pledges.Any(p => p.Put);
         void Lamp(Label l, bool on, string who) { l.Text = on ? $"{who} agree" : ""; l.AddThemeColorOverride("font_color", Agreed); } Lamp(_you, box.Shook, "You"); Lamp(_they, box.TheyShook, "They");
         for (int i = 0; i < 2; i++) { float tall = Mathf.Clamp(_sides[i].GetCombinedMinimumSize().Y, 60, Tall); if (Mathf.Abs(_scrolls[i].CustomMinimumSize.Y - tall) > 0.5f) _scrolls[i].CustomMinimumSize = new Vector2(Side, tall); }
     }
