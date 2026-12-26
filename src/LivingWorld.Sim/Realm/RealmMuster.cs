@@ -84,7 +84,7 @@ public sealed partial class Realm
     /// </summary>
     void WordWith(Family f, int who, int from, int to)
     {
-        if (_settlers.Count == 0 || from == to || Own(f.Id, Day, 35) >= Souls[who].Nature.Sociable) return;
+        if (_settlers.Count == 0 || from == to) return; WrongsWith(f, from, to); if (Own(f.Id, Day, 35) >= Souls[who].Nature.Sociable) return;
         foreach (var w in _settlers)
         {
             bool news = false; foreach (var word in new[] { w.WordKept, w.WordBroken }) if (word.GetValueOrDefault(from) > word.GetValueOrDefault(to)) { word[to] = word[from]; news = true; }

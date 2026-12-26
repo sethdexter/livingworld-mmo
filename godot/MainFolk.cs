@@ -1051,6 +1051,12 @@ public partial class RealmMain
             _realm.Wronged(CrimeKind.Blows, me, robber, MyPoint, 0, new List<int> { saw }); _realm.Hurt(robber, 100); Open("wanted"); await Snap("03-struck-down-by-the-well"); FolkDo("folk:bringin:0"); await Frames(10);
             Check(me.Coins == had + 500 && robber.Coins == 300 && harmed.Coins == 1200 && _realm.WantedIn(place.Id).Count == 0 && _realm.FineOn(me, place.Id) == 0 && !_realm.LookedFor(me, place.Id) && _realm.BroughtIn == 1, $"struck down in front of a villager and handed over: the robber pays 700 (has {robber.Coins} left), the one robbed has {harmed.Coins - 1000} back, the player has {me.Coins - had} of the fine, and {place.Name} holds nothing against the player for the blows");
             await Snap("04-handed-over"); ClosePage();
+            // News of a wrong goes where people go: a second stranger kills at the same well, and days later another village is looking for them too.
+            var killer = _realm.Settle(3000); var dead = _realm.Settle(0); _realm.Drink(killer, MyPoint); _realm.Drink(dead, MyPoint); _realm.Wronged(CrimeKind.Killing, killer, dead, MyPoint, 0, new List<int>()); _realm.TellOf(dead, MyPoint);
+            int days = 0; Settlement? heard = null; for (; days < 40 && heard == null; days++) { _frames.Skip(24); heard = _realm.Places.Where(p => p.Living && p != place && _realm.FineOn(killer, p.Id) > 0).OrderByDescending(p => Map.Distance(p.Centre, place.Centre)).FirstOrDefault(); }
+            Hour(); int know = _realm.Places.Count(p => p.Living && _realm.FineOn(killer, p.Id) > 0);
+            Check(heard != null, heard == null ? $"after 40 days only {place.Name} is looking for the killer" : $"a killing by the well at {place.Name}: {days} days on {heard.Name}, {Map.Distance(heard.Centre, place.Centre) / 1000:0.0} km off, is looking for them too, for {_realm.PriceOn(killer, heard.Id):N0} coins; {know} of {_realm.Places.Count(p => p.Living)} villages know");
+            if (heard != null) { To(heard.Centre); await Frames(5); Open("wanted"); await Snap("05-looked-for-in-another-village"); ClosePage(); }
         }
         async Task PlayCrowded()
         {

@@ -56,4 +56,22 @@ public class Complaint
     }
     static (int, int) Both((int Over, int Stays, string Say) t) => (t.Over, t.Stays);
     static (int, int, int) Counts((int Named, int Described, int Unseen, string Say) t) => (t.Named, t.Described, t.Unseen);
+
+    /// News of a wrong goes where people go: from a village to its market with whoever walks in, and from the market out to the villages again.
+    [Fact]
+    public void NewsOfAWrongGoesToMarketAndHomeAgainWithThoseWhoWalkThere()
+    {
+        var r = new Realm(new RealmOptions { Seed = 1 }); r.RunDays(3 * World.DaysPerYear);
+        var village = r.Places.Where(p => p.Living && p.Market.Seat != p.Id && r.Places[p.Market.Seat].Living).OrderByDescending(p => p.People).First(); var seat = r.Places[village.Market.Seat];
+        var harmed = r.Settle(1000); var killer = r.Settle(1000); var robber = r.Settle(1000); foreach (var who in new[] { harmed, killer }) r.Drink(who, village.Centre);
+        // Done in a village that has no market of its own, and told there: nobody else knows yet.
+        r.Wronged(CrimeKind.Killing, killer, harmed, village.Centre, 0, Nobody); r.TellOf(harmed, village.Centre); Assert.True(r.FineOn(killer, village.Id) > 0); Assert.Equal(0, r.FineOn(killer, seat.Id));
+        // And one done at the market.
+        r.Drink(harmed, seat.Centre); r.Drink(robber, seat.Centre); r.Wronged(CrimeKind.Killing, robber, harmed, seat.Centre, 0, Nobody); r.TellOf(harmed, seat.Centre); Assert.True(r.FineOn(robber, seat.Id) > 0); Assert.Equal(0, r.FineOn(robber, village.Id));
+        int days = 0; for (; days < 40 && (r.FineOn(killer, seat.Id) == 0 || r.FineOn(robber, village.Id) == 0); days++) r.StepDay();
+        Assert.True(r.FineOn(killer, seat.Id) > 0, $"after 40 days {seat.Name} has not heard what was done at {village.Name}, though {village.Families.Count} households walk in to its market");
+        Assert.True(r.FineOn(robber, village.Id) > 0, $"after 40 days {village.Name} has not heard what was done at its market in {seat.Name}");
+        // What is settled is told no further.
+        Assert.True(r.Arrest(killer, seat.Id).Paid > 0); for (int i = 0; i < 30; i++) r.StepDay(); Assert.All(r.Places, p => Assert.Equal(0, r.FineOn(killer, p.Id)));
+    }
 }
