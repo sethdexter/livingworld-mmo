@@ -1,0 +1,83 @@
+using Godot;
+using LivingWorld.Net;
+using LivingWorld.Sim;
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+namespace LivingWorld.View;
+
+// Bringing a tree down as a guest of a server, stroke by stroke as when playing alone: they walk up to a tree and cut at it, and F just as the
+// axe bites cuts clean. The strokes are shown and judged here, and the server counts them. Anybody else who is seen cutting at a tree for long
+// enough brings it down as well, villager or player, and by the look of it alone, so that a falling tree says nothing of who felled it.
+public partial class OnlineMain
+{
+    StandingTree? _tree; Puffs _puffs = null!; double _walksUntil, _strokeAt; float _cut, _needs; bool _atTree, _bitten, _pressed, _clean; Vector3 _treeSide; readonly Dictionary<int, (StandingTree Tree, double Since)> _cutters = new();
+
+    void BeginFelling()
+    {
+        AddChild(_puffs = new Puffs { Name = "Puffs" });
+        _land.Landed = (at, size) => { float far = at.DistanceTo(_me.Feet); _sounds.Play(Noise.Crash, 1, far); Shake(0.35f * size / (1 + far / 12)); _puffs.Leaves(at); };
+    }
+    /// <summary>F, if it has to do with a tree. False if it is for the server.</summary>
+    bool AtTree()
+    {
+        if (_tree != null) { Presses(); return true; }
+        if (!_visit.Stands.Prompt.StartsWith("F  fell a tree") || _visit.Page != null || Rooted || _land.TreeNear(_me.Feet, RealmMain.TreeReach) is not { } tree) return false;
+        _treeSide = RealmMain.SideOf(tree, _me.Feet, _rig.Yaw); (_tree, _walksUntil, _atTree, _cut, _needs) = (tree, _time + 9, false, 0, Realm.StrokesFor(tree.Size)); _me.Goal = null; _me.Held = Tool.Axe; return true;
+    }
+    void LeaveTree() { if (_tree == null) return; _tree = null; _hud.Stroke(-1, 0, 0, 0); _me.Rest(); if (_visit.Stands.Doing != Busy.Fell) _me.Held = Tool.None; }
+
+    /// <summary>Every frame, once it is known where the keys point: on to the tree, and then stroke after stroke.</summary>
+    void Felling(float delta, ref Vector3 wish, ref bool run)
+    {
+        _land.Fall(delta); Cutters(); if (_tree is not { } tree) return; if (wish != Vector3.Zero || _me.Goal != null || Rooted || Springing || _visit.Gone != null) { LeaveTree(); return; }
+        if (!_atTree)
+        {
+            var to = _treeSide - _me.Feet; to.Y = 0; float far = to.Length(); if (far > 0.25f && _time < _walksUntil) { wish = to.Normalized() * Mathf.Min(1, far * 2.5f); run = far > 5; return; }
+            if (far > 1.2f) { LeaveTree(); _hud.Flash("Something is in the way."); return; }
+            _atTree = true; _asked = _time; _strokeAt = 0; _bitten = _pressed = _clean = false; _me.Face(tree.At); return;
+        }
+        // The server hears where they stand a moment after they do, so it is asked once they have stood still.
+        if (_asked > 0) { if (_time < _asked + 0.25) return; _asked = -_time; _visit.Do(string.Create(CultureInfo.InvariantCulture, $"tree:{tree.Size:0.000}:{tree.At.X:0.00}:{-tree.At.Z:0.00}")); return; }
+        if (_visit.Stands.Doing != Busy.Fell) { if (_cut > 0 || _time > -_asked + 2) LeaveTree(); return; }
+        _strokeAt += delta * _visit.Stands.Pace / (Labour.StrokeSeconds * Realm.FellingEase); float part = (float)_strokeAt; _me.Work(Clip.Chop, Mathf.Min(part, 0.999f)); _hud.Stroke(part, RealmMain.Bites, RealmMain.Near, Mathf.Min(1, _cut / _needs));
+        if (!_bitten && part >= RealmMain.Bites + (_pressed ? 0 : RealmMain.Near * 0.9f)) Bite(tree); if (part >= 1) { _strokeAt = 0; _bitten = _pressed = _clean = false; }
+    }
+    double _asked; int _others;
+    void Presses() { if (!_atTree || _pressed || _bitten || _visit.Stands.Doing != Busy.Fell) return; _pressed = true; _clean = Mathf.Abs((float)_strokeAt - RealmMain.Bites) <= RealmMain.Near; if (!_clean) _hud.Mistimed(); else if (_strokeAt >= RealmMain.Bites && _tree is { } tree) Bite(tree); }
+    void Bite(StandingTree tree) { _bitten = true; _cut += _clean ? 2 : 1; _visit.Do(_clean ? "cut:1" : "cut:0"); _sounds.Play(_clean ? Noise.CleanChop : Noise.Chop, 0.9f); Shake(_clean ? 0.1f : 0.04f); if (_clean) _hud.Clean(); _puffs.Chips(tree, _me.Feet, _clean); }
+    /// <summary>The server says that it is down.</summary>
+    void TreeDown() { if (_tree is not { } tree) return; _land.Topple(tree, _me.Feet); _sounds.Play(Noise.Creak, 0.9f); LeaveTree(); }
+
+    /// <summary>Those near by who cut at a tree, whoever they are.</summary>
+    void Cutters()
+    {
+        foreach (var s in _visit.About.Values)
+        {
+            var at = Main.V(new Point(s.X, s.Y)); float far = at.DistanceTo(_me.Feet); if (s.Does != Does.Chop || far > 90) { _cutters.Remove(s.Id); continue; }
+            if (!_cutters.TryGetValue(s.Id, out var cuts))
+            {
+                // The one they face, if there is one.
+                if (_land.TreeNear(at, 4) is not { } tree || (tree.At - at).Normalized().Dot(new Vector3(Mathf.Cos(s.Facing), 0, -Mathf.Sin(s.Facing))) < 0.5f) continue; _cutters[s.Id] = cuts = (tree, _time);
+            }
+            if (_time < cuts.Since + Realm.StrokesFor(cuts.Tree.Size) * Labour.StrokeSeconds) continue; _cutters.Remove(s.Id); if (_tree?.At == cuts.Tree.At) continue; _land.Topple(cuts.Tree, at); _others++; _sounds.Play(Noise.Creak, 0.9f, far);
+        }
+        if (_cutters.Count > 0) foreach (int id in _cutters.Keys.Where(id => !_visit.About.ContainsKey(id)).ToList()) _cutters.Remove(id);
+    }
+
+    /// <summary>For trying it without hands: a tree felled with clean strokes, and what stands there afterwards.</summary>
+    async Task Axing(Func<double, Task> wait, Func<string, Task> snap)
+    {
+        async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.01); }
+        _rig.Zoom(0.6f); await Till(() => _visit.Stands.Prompt.StartsWith("F  fell"), 25); await wait(0.5); int felled = 0; double took = 0;
+        for (int n = 0; n < 2; n++)
+        {
+            string prompt = _visit.Stands.Prompt; if (!AtTree()) { GD.Print($"axe: no tree, '{prompt}'"); break; } await Till(() => _visit.Stands.Doing == Busy.Fell, 20); double from = _time; int clean = 0; bool shot = n > 0;
+            while (_tree != null && _time < from + 30) { if (!_pressed && !_bitten && _strokeAt > RealmMain.Bites - 0.08) { Presses(); if (_clean) clean++; } if (!shot && _cut >= 4) { shot = true; await snap("1-cutting"); } await wait(0.005); }
+            took = _time - from; await wait(1.1); if (n == 0) await snap("2-falling"); await wait(1.5); if (n == 0) await snap("3-down"); felled++; GD.Print($"axe: tree {n + 1} in {took:0.0} s with {clean} clean strokes, told '{string.Join(" / ", _told)}'"); await wait(1);
+        }
+        await wait(0.5); await snap("4-after"); await Till(() => _others > 0, 30); await wait(1); await snap("5-somebody-else"); GD.Print($"axe: {felled} felled, {_others} seen felled by others, {_visit.Stands.Purse}");
+    }
+}

@@ -21,7 +21,7 @@ public partial class OnlineMain
 
     void BeginFeel()
     {
-        AddChild(_sounds = new Sounds { Name = "Sounds" }); _hud.AddFeel(Picks); _visit.Aimed += () => _aimed = true; _aimed = true; _walkedFrom = _me.Feet;
+        AddChild(_sounds = new Sounds { Name = "Sounds" }); BeginFelling(); _hud.AddFeel(Picks); _visit.Aimed += () => _aimed = true; _aimed = true; _walkedFrom = _me.Feet;
         _visit.BodyTold += () => { _breath = _visit.Body.Breath; _openedAt = _time; };
     }
 
@@ -49,6 +49,8 @@ public partial class OnlineMain
             case Blow.Struck: _sounds.Play(Noise.Hurt); Shake(0.4f); break;
             case Blow.Caught: _sounds.Play(Noise.Guard); Shake(0.16f); break;
             case Blow.Down: _sounds.Play(Noise.Hurt, 1, pitch: 0.75f); _sounds.Play(Noise.HeavyHit); Shake(0.5f); break;
+            case Blow.TreeDown: TreeDown(); break;
+            case Blow.NoTree: if (_tree is { } none) { _land.Spent(none.Cell); LeaveTree(); } break;
             case Blow.Better: _sounds.Play(Noise.Better, 0.9f); break;
         }
     }

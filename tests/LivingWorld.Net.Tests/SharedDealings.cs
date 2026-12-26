@@ -192,8 +192,16 @@ public class SharedDealings
     public void ATreeTakesAWhileAndWalkingOffLeavesItStanding()
     {
         var t = new Two(); var land = t.Realm.Land; int c = Enumerable.Range(0, t.A.Now.Trees.Length).First(i => t.A.Now.Trees[i] > 60 && Clear(i)); t.A.At = Sim_(c);
-        Assert.Contains("fell a tree", t.A.Stands().Prompt); t.Do(t.A, "use"); Assert.Equal(Busy.Fell, t.A.Doing); t.Wait(t.A, 3); Assert.Equal(0, t.A.Me.Has(Ware.Log)); t.A.At = new(t.A.At.X + 2, t.A.At.Y); t.Wait(t.A, 4); Assert.Equal(Busy.None, t.A.Doing); Assert.Equal(0, t.A.Me.Has(Ware.Log));
-        t.A.At = Sim_(c); t.Do(t.A, "use"); t.Do(t.A, "use"); t.Wait(t.A, 7); Assert.Equal(3, t.A.Me.Has(Ware.Log)); t.Wait(t.A, 7); Assert.Equal(3, t.A.Me.Has(Ware.Log));
+        var tree = new Point(t.A.At.X + 1.5, t.A.At.Y); string ask = FormattableString.Invariant($"tree:1.5:{tree.X}:{tree.Y}"); int logs = Realm.LogsOf(1.5f); Assert.Contains("fell a tree", t.A.Stands().Prompt);
+        // Not one a long way off, nor one larger than trees are.
+        foreach (string odd in new[] { FormattableString.Invariant($"tree:1.5:{tree.X + 9}:{tree.Y}"), FormattableString.Invariant($"tree:9:{tree.X}:{tree.Y}"), "tree:NaN:0:0", "tree:1.5", "tree:::", "cut:1", "cut:7" }) { t.Do(t.A, odd); Assert.Equal(Busy.None, t.A.Doing); }
+        // Hacking away without a pause gets nobody further than their arms allow, and a step away ends it.
+        t.Do(t.A, ask); Assert.Equal(Busy.Fell, t.A.Doing); Assert.True(t.A.Stands().Pace > 0.5); for (int i = 0; i < 50; i++) t.Do(t.A, "cut:1"); Assert.Equal(Busy.Fell, t.A.Doing); Assert.Equal(0, t.A.Me.Has(Ware.Log)); t.A.At = new(t.A.At.X + 2, t.A.At.Y); t.Wait(t.A, 1); Assert.Equal(Busy.None, t.A.Doing); t.A.At = Sim_(c);
+        // Seven strokes, or four clean ones.
+        foreach (var (cut, least, most) in new[] { ("cut:0", 6, 8), ("cut:1", 3, 5) })
+        {
+            int had = t.A.Me.Has(Ware.Log), n = 0; t.Do(t.A, ask); while (t.A.Doing == Busy.Fell && n < 20) { t.Wait(t.A, 1.2); t.Do(t.A, cut); n++; } Assert.InRange(n, least, most); Assert.Equal(had + logs, t.A.Me.Has(Ware.Log)); Assert.True(t.A.Downed); t.A.Downed = false;
+        }
         bool Clear(int i) { t.A.At = Sim_(i); return t.A.Stands().Prompt.Contains("fell a tree"); }
         static Point Sim_(int i) => LivingWorld.Sim.Land.Middle(i);
     }

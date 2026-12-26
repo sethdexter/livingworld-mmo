@@ -13,6 +13,9 @@ public partial class Land
 {
     /// <summary>Trees the player has brought down since the land was opened. The land has that much less wood in the cell as well.</summary>
     readonly HashSet<(int Cell, int K)> _felled = new();
+    /// <summary>Cells where there was no wood left to take, although trees are still drawn there: how much was drawn. They are passed over until that changes.</summary>
+    readonly Dictionary<int, int> _spent = new();
+    public void Spent(int cell) => _spent[cell] = _trees[cell];
     readonly List<(StandingTree Tree, Node3D Pivot, ShaderMaterial Look, Vector3 Over, double Age, bool Down)> _falling = new();
     readonly Queue<Node3D> _stumps = new();
     ArrayMesh? _stump;
@@ -35,7 +38,7 @@ public partial class Land
         int cx = (int)((feet.X - corner) / cell), cy = (int)((-feet.Z - corner) / cell); StandingTree? best = null; float least = reach;
         for (int y = Math.Max(0, cy - 1); y <= Math.Min(side - 1, cy + 1); y++) for (int x = Math.Max(0, cx - 1); x <= Math.Min(side - 1, cx + 1); x++)
         {
-            int c = y * side + x, wood = _trees[c]; if (wood < 12) continue; uint h = Mix(x, y); int count = 9 + (int)(Mathf.Sqrt(wood / 255f) * 14);
+            int c = y * side + x, wood = _trees[c]; if (wood < 12 || _spent.TryGetValue(c, out int then) && then == wood) continue; uint h = Mix(x, y); int count = 9 + (int)(Mathf.Sqrt(wood / 255f) * 14);
             for (int k = 0; k < count; k++)
             {
                 var (px, py, size, turn, pine, small) = OneTree(x, y, c, k, true, 1, ref h); if (small || _felled.Contains((c, k))) continue; var at = new Vector3(px, 0, -py); float far = new Vector2(px - feet.X, -py - feet.Z).Length();

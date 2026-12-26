@@ -48,6 +48,10 @@ public sealed partial class Realm
         return found.Tried && who.Practise(craft, found.Count > 0 ? Mastery.PerFind : Mastery.PerMiss) is > 0 and var level ? found with { Say = $"{found.Say} You are getting better at this: {Mastery.InWords(who.CraftSkill(craft))} (level {level})." } : found;
     }
     /// <summary>Brings a tree down that somebody has cut through, for so many logs out of the wood here. Returns the logs in the pack and the level it brought them to, or 0.</summary>
+    /// <summary>How much slower a stroke at a tree is than one at a log, how many ordinary strokes a tree so large takes, and the logs that are in it. A tree is large from 1 to 2.</summary>
+    public const float FellingEase = 1.15f;
+    public static float StrokesFor(float size) => 3 + 2.5f * size;
+    public static int LogsOf(float size) => (int)MathF.Round(1.4f + 1.8f * size);
     public (int Logs, int Level) BringDown(Settler who, Point at, int logs) { int got = CutTree(who, at, logs); return (got, got > 0 ? who.Practise(Job.Woodcutter, Mastery.PerTree) : 0); }
 
     Find Look(Settler who, Wild what, Point at)

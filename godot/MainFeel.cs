@@ -13,12 +13,12 @@ public partial class RealmMain
     Sounds _sounds = null!;
     /// <summary>Seconds for which everything stands still because a blow has landed, and seconds for which it goes slowly because one has missed.</summary>
     float _stop, _slow, _shake; double _heldAt = -9, _held, _aimedAt = -9; float _strode; long _coinsHad = -1; bool _winded;
-    readonly Dictionary<int, FoeDoing> _foeWas = new(); readonly Queue<CpuParticles3D> _puffs = new();
+    readonly Dictionary<int, FoeDoing> _foeWas = new(); Puffs _puffs = null!;
     List<Prospect> _prospects = new(); string? _aim; Prospect? _toward; int _aimPart;
 
     void BeginFeel(string[] args)
     {
-        AddChild(_sounds = new Sounds { Name = "Sounds" }); _hud.AddFeel(Picks); _land.Landed = (at, size) => { float far = at.DistanceTo(_me.Feet); _sounds.Play(Noise.Crash, 1, far); Shake(0.35f * size / (1 + far / 12)); Puff(at, new Color(0.24f, 0.27f, 0.13f), 40, Vector3.Up * 2.5f, 0.12f, 1.2f, 3); };
+        AddChild(_sounds = new Sounds { Name = "Sounds" }); AddChild(_puffs = new Puffs { Name = "Puffs" }); _hud.AddFeel(Picks); _land.Landed = (at, size) => { float far = at.DistanceTo(_me.Feet); _sounds.Play(Noise.Crash, 1, far); Shake(0.35f * size / (1 + far / 12)); _puffs.Leaves(at); };
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--land-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunLandShots(_shots)).CallDeferred(); } else if (args[i] == "--roof-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunRoofShots(_shots)).CallDeferred(); } else if (args[i] == "--wild-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWildShots(_shots)).CallDeferred(); }
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--feel-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunFeelShots(_shots)).CallDeferred(); }
     }
@@ -34,12 +34,7 @@ public partial class RealmMain
     }
     void Shake(float by) => _shake = Mathf.Min(0.6f, Mathf.Max(_shake, by));
 
-    /// <summary>A burst of something: blood, chips of wood, leaves.</summary>
-    void Puff(Vector3 at, Color colour, int count, Vector3 toward, float size, float seconds, float wide = 0.1f)
-    {
-        CpuParticles3D p; if (_puffs.Count < 10) AddChild(p = new CpuParticles3D { OneShot = true, Emitting = false, Explosiveness = 0.95f, LocalCoords = false, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Gravity = new Vector3(0, -11, 0), Spread = 32, EmissionShape = CpuParticles3D.EmissionShapeEnum.Sphere, Mesh = new BoxMesh { Size = Vector3.One, Material = new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.6f } } }); else p = _puffs.Dequeue();
-        _puffs.Enqueue(p); p.GlobalPosition = at; p.Amount = count; p.Lifetime = seconds; p.Color = colour; p.EmissionSphereRadius = wide; p.Direction = toward.Normalized(); p.InitialVelocityMin = toward.Length() * 0.5f; p.InitialVelocityMax = toward.Length() * 1.4f; p.ScaleAmountMin = size * 0.5f; p.ScaleAmountMax = size * 1.3f; p.Restart();
-    }
+    void Puff(Vector3 at, Color colour, int count, Vector3 toward, float size, float seconds, float wide = 0.1f) => _puffs.Burst(at, colour, count, toward, size, seconds, wide);
 
     // ---- fighting ----
 

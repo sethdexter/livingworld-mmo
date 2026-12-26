@@ -9,6 +9,8 @@ public enum Blow : byte
     Struck, Caught, Down, Held, Freed,
     /// <summary>A blow of ours has landed; one has landed that was a heavy one; one of theirs came down where we had just sprung from; and we are better with what is in hand than we were.</summary>
     Lands, LandsHard, Slipped, Better,
+    /// <summary>The tree we cut at has come down; there is no wood left where we would cut.</summary>
+    TreeDown, NoTree,
 }
 /// <summary>How a player's body is: health and breath from 0 to 1, the seconds left of an opening, and what the next blow takes of breath and time.</summary>
 public readonly record struct Body(float Health, float Breath, float Opening, float Costs, float Seconds);
