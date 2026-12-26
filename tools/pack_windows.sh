@@ -18,6 +18,8 @@ printf '@echo off\r\nstart "" "%%~dp0LivingWorld.exe" -- --straight-limbs\r\n' >
   printf 'start "" "%%~dp0LivingWorld.exe" -- --online\r\n'
   printf 'start "" "%%~dp0LivingWorld.exe" -- --online --as second\r\n'
 } > "out/windows/Two players.cmd"
+# Whether playing online works on this computer, said line by line; it needs no friend and touches no land of the player's.
+printf '@echo off\r\n"%%~dp0LivingWorld.console.exe" --headless -- --net-check\r\npause\r\n' > "out/windows/Check playing online.cmd"
 # How to get a friend in, for whoever opens the folder. Notepad wants its own kind of line ends.
 sed 's/$/\r/' "tools/Play with friends.txt" > "out/windows/Play with friends.txt"
 cp -r out/windows "out/Living World"

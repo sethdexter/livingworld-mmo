@@ -19,6 +19,7 @@ WHOEVER JOINS
 2. In the same house, the land is listed there by itself: press it. Otherwise type the address and the password, and press "Join".
 
 IF IT DOES NOT WORK
+Start "Check playing online" in the game's folder. In a few seconds it says, line by line, what works on that computer by itself. It cannot tell whether a friend gets through to it.
 "Nobody answers": the land is not open, the address is wrong, or something stops the game on the way to it. On the computer that opened the land, look in Windows Security, Firewall & network protection, "Allow an app through firewall": Living World has to be ticked for the network you are on.
 "No router answered": switch on UPnP in the router's own settings, or let UDP port 24610 through to that computer by hand.
 "Your internet provider shares one address": nobody can reach you from outside. Let a friend open the land instead.
