@@ -302,6 +302,34 @@ public partial class RealmMain : Node3D
         Settled Largest() => _frame.Places.OrderByDescending(p => p.People).First();
         try
         {
+            if (OS.GetCmdlineUserArgs().Contains("--realm-crowd"))
+            {
+                // Where most people stand together out of doors in the ninth year: the spots to look at for people standing inside one another.
+                Ahead(World.DaysPerYear * 9, 10); int shots = 0; var seen = new List<Point>();
+                var out_ = Enumerable.Range(0, _frame.Count).Select(i => _frame.Walkers[i]).Where(w => !w.HiddenAfter && w.Path == null && w.Look is not (LivingWorld.Sim.Look.Troll or LivingWorld.Sim.Look.TrollWarrior)).ToList();
+                async Task Busiest(string name, List<Point> still, int most)
+                {
+                    int taken = 0;
+                    foreach (var at in still.OrderByDescending(q => still.Count(o => Map.Distance(o, q) < 5)).ToList())
+                    {
+                        if (seen.Any(o => Map.Distance(o, at) < 40)) continue; seen.Add(at);
+                        var here = out_.Select(w => w.To).Where(o => Map.Distance(o, at) < 5).ToList(); double least = 99; for (int i = 0; i < here.Count; i++) for (int j = i + 1; j < here.Count; j++) least = Math.Min(least, Map.Distance(here[i], here[j]));
+                        _rig.Jump(Main.V(at), 19, 0.6f, false); await Snap($"crowd-{++shots}-{name}"); GD.Print($"crowd {shots} {name}: {here.Count} people within 5 m, the nearest two {least:0.00} m apart");
+                        if (++taken == most) break;
+                    }
+                }
+                await Busiest("anywhere", out_.Select(w => w.To).ToList(), 2);
+                // Then on through the days to the hours when most hands are on one house.
+                for (int h = 0, found = 0; h < 24 * 8 && found < 3; h++)
+                {
+                    var f = _frames.Next(); if (f.Hour is < 8 or > 15) continue;
+                    var at_ = Enumerable.Range(0, f.Count).Select(i => f.Walkers[i]).Where(w => !w.HiddenAfter && w.Path == null && w.Job == Job.Builder && w.Works).Select(w => w.To).ToList();
+                    if (!at_.Any(q => !seen.Any(o => Map.Distance(o, q) < 40) && at_.Count(o => Map.Distance(o, q) < 6) >= 4 - found / 2)) continue;
+                    Take(f); _hourPart = 0.5; out_ = Enumerable.Range(0, f.Count).Select(i => f.Walkers[i]).Where(w => !w.HiddenAfter && w.Path == null).ToList(); found++;
+                    await Busiest("building", at_, 1);
+                }
+                GetTree().Quit(0); return;
+            }
             if (OS.GetCmdlineUserArgs().Contains("--realm-late"))
             {
                 Ahead(World.DaysPerYear * 30, 12);
