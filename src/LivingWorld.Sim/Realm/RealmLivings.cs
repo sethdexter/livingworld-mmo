@@ -62,6 +62,8 @@ public sealed partial class Realm
     public static string ADays(double n) => n < 1.5 ? "1 day" : $"{n:0} days";
     static string Makings(Livelihood c) => string.Join(" and ", c.Makes.Select(m => Named(m.W)));
 
+    /// <summary>How much of what the rest of the day takes is enough to stay at the bench for.</summary>
+    const double NearlyAll = 0.8;
     /// <summary>What somebody at a craft still has to fetch for the rest of today, and who has it cheapest. Null if they have what they need or nobody has it.</summary>
     (Ware What, int Count, int Family, int Price)? StuffFor(Settler who, Bench x, Settlement s)
     {
@@ -69,6 +71,8 @@ public sealed partial class Realm
         foreach (var (w, n) in x.Gear.Ready ? c.Takes.Select(t => (t.W, N: Math.Ceiling(t.N * most) - x.Stock[(int)t.W])) : Lacks(x).Select(l => (l.W, N: (double)l.N)))
         {
             int lacks = (int)Math.Ceiling(n - 0.01) - who.Has(w); if (lacks <= 0) continue;
+            // They get better as they work, and use a little more. Nobody leaves the bench for the last crumb.
+            if (x.Gear.Ready && who.Has(w) + x.Stock[(int)w] >= (n + x.Stock[(int)w]) * NearlyAll) continue;
             if (s.Families.Where(i => !Families[i].Gone).SelectMany(i => Dealing(who, i).Where(b => b.Sells && b.What == w && b.Count > 0 && b.Price <= who.Coins).Select(b => (i, b))).OrderBy(q => q.b.Price).FirstOrDefault() is { b.Count: > 0 } q) return (w, Math.Min(lacks, Math.Min(q.b.Count, (int)(who.Coins / Math.Max(1, q.b.Price)))), q.i, q.b.Price);
         }
         return null;

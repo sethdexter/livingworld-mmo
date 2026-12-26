@@ -30,7 +30,7 @@ public partial class RealmMain
                 else if (_realm.BenchesToHire(me, at).Where(b => b.Family == x.Lent && b.Job == x.Job).ToList() is { Count: > 0 } again) rows.Add(new($"It stands idle today. They want [color=#e3a857]{again[0].Price:N0}[/color] for the day.", ("folk:benches", "Ask for it", true)));
                 else rows.Add(new("[color=#998c75]They need it themselves today.[/color]"));
                 var lying = Enum.GetValues<Ware>().Where(w => !Callings.Service(w) && x.Has(w) > 0).ToList(); if (lying.Count > 0) rows.Add(new($"By the bench: {string.Join(", ", lying.Select(w => $"{x.Has(w)} {Realm.Named(w)}"))}.", ("folk:clearbench", "Take it", lying.Any(w => me.RoomFor(w) > 0))));
-                rows.Add(new("", ("folk:leaveshop", "Give it back", true))); return;
+                rows.Add(new("", ($"folk:trade:{x.Lent}", $"Deal with the {whose} family", true), ("folk:leaveshop", "Give it back", true))); return;
             }
             if (!x.Gear.Ready) { var lacks = Realm.Lacks(x); rows.Add(new(lacks.Count > 0 ? $"For {c.KitName} you still need {string.Join(", ", lacks.Select(k => $"{k.N} {Realm.Named(k.W)}"))}." : $"Everything for {c.KitName} is here. It takes some days to put together.", ("folk:atwork", "Work on it (F)", left >= 0.01))); }
             else

@@ -91,7 +91,7 @@ public sealed partial class Realm
             }
             if (!led && offer is { Share: > 0 } l && Callings.Of(l.Job) is { } o)
             {
-                led = true; var to = Door(Families[l.Family]); Put(Id, heart ? ProspectKind.Need : ProspectKind.Work, $"Work as a {o.Name} for a day", $"About {l.Gain:N0} coins clear. {char.ToUpper(o.KitName[0])}{o.KitName[1..]} of the {NameOf(Families[l.Family])} family {(o.KitName.StartsWith("a ") || o.KitName.StartsWith("an ") ? "stands" : "stand")} idle: {l.Hire:N0} for the day. {(o.Takes.Length > 0 ? $"{string.Join(" and ", o.Takes.Select(t => Named(t.W)))} for about {l.Stuff:N0}, " : "")}{Makings(o)} sold for about {l.Sells:N0}.", to, heart ? 4 : l.Gain / (330 + Map.Distance(at, to) / Afoot), l.Gain);
+                led = true; var to = Door(Families[l.Family]); Put(Id, heart ? ProspectKind.Need : ProspectKind.Work, $"Work as a {o.Name} for a day", $"About {l.Gain:N0} coins clear. {char.ToUpper(o.KitName[0])}{o.KitName[1..]} of the {NameOf(Families[l.Family])} family {(o.KitName.StartsWith("a ") || o.KitName.StartsWith("an ") ? "stands" : "stand")} idle: {l.Hire:N0} for the day{(o.Takes.Length > 0 ? $", {string.Join(" and ", o.Takes.Select(t => Named(t.W)))} for about {l.Stuff:N0}" : "")}, and {Makings(o)} sold for about {l.Sells:N0}.", to, heart ? 4 : l.Gain / (330 + Map.Distance(at, to) / Afoot), l.Gain);
             }
             if (!led && heart && bench == null && left >= 0.5 && !_benches.Exists(b => b.Keeper == who && b.Lent < 0)) foreach (var s in WalkFrom(who, here))
             {

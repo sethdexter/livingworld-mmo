@@ -295,6 +295,38 @@ public class SharedDealings
         Assert.True(kept && broken, $"{raids} raids, kept {kept}, broken {broken}. {string.Join("; ", why)}");
     }
 
+    /// <summary>Whoever does what the list says, and nothing else, hires a bench, buys what it takes, works at it spell after spell and sells what they made, all through the pages a guest of a server has.</summary>
+    [Fact]
+    public void SomebodyLivesByACraftDoingWhatTheListSays()
+    {
+        var said = new List<string>(); foreach (int seed in new[] { 1, 2, 4 })
+        {
+            var t = new Two(8, seed); var r = t.Realm; var d = t.A; var me = d.Me; me.Lodges = true; d.At = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First().Centre; d.Aims(); t.Do(d, "heart:trade"); Assert.Equal("trade", me.HeartOn); int hired = 0, bought = 0, spells = 0, sold = 0;
+            for (int day = 0; day < 8 && sold == 0; day++)
+            {
+                for (int step = 0, stuck = 0; step < 25 && stuck < 2 && sold == 0; step++)
+                {
+                    var all = d.Aims().Here; var p = all.FirstOrDefault(p => p.Id == "tool") ?? all.FirstOrDefault(p => p.Id == "craft.day.best") ?? (spells > 0 ? all.FirstOrDefault(p => p.Id == "sell.here.best") : null); if (p == null) break; said.Add($"{seed}.{day}: {p.What}"); d.At = p.At; string was = State(); t.Do(d, "close");
+                    int family = r.Families.Where(f => !f.Gone).OrderBy(f => Map.Distance(Realm.Roofed(f) ? f.Home!.Pitch.Door : r.HomeOf(f), p.At)).First().Id;
+                    if (p.What.StartsWith("Work as") && p.What.EndsWith("for a day")) { Knocks(family); if (r.Terms(me, family, d.At).FirstOrDefault(x => x.Id.StartsWith("bench.")) is not { } term) { said.Add("no bench at that door"); break; } t.Do(d, $"want:{term.Id}"); Even(); if (State() != was) hired++; }
+                    else if (p.What.StartsWith("Work as") || p.What.StartsWith("Put ")) { t.Do(d, "use"); Assert.Equal(Busy.Craft, d.Stands().Doing); double left = me.DayLeft(r.Day); int n = 0; while (d.Stands().Doing == Busy.Craft && n++ < 40) t.Wait(d, 10); spells += n; if (left > 0.5 && p.What.StartsWith("Work as") && me.DayLeft(r.Day) < 0.01) Assert.True(n > 1, "one press goes on until the day is done"); }
+                    else if (p.What.StartsWith("Buy"))
+                    {
+                        Knocks(family); foreach (var b in r.Dealing(me, family).Where(b => b.Sells && (p.Id == "tool" ? b.What == Ware.Tool : p.What.Contains($"{Realm.Named(b.What)}") || p.What.Contains(Realm.Counted(1, b.What)))).Take(1)) t.Do(d, $"lift:{(int)b.What}:{(int.TryParse(p.What.Split(' ')[1], out int n) ? n : 1)}"); Even(); if (State() != was) bought++;
+                    }
+                    else if (p.What.StartsWith("Set up as")) { t.Do(d, "shop"); var page = d.Write()!; Assert.Contains("A day at it would leave you about", string.Join(" ", page.Lines.Select(l => l.Text))); var craft = Realm.OwnCrafts.First(c => p.What.EndsWith(" " + c.Name)); t.Do(d, $"beginshop:{(int)craft.Job}"); }
+                    else if (p.What.StartsWith("Sell")) { long had = me.Coins; Knocks(family); foreach (var b in r.Dealing(me, family).Where(b => !b.Sells && me.Has(b.What) > 0 && b.What != Ware.Tool)) t.Do(d, $"put:{(int)b.What}:{Math.Min(b.Count, me.Has(b.What))}"); Even(); if (me.Coins > had) sold++; }
+                    stuck = State() == was ? stuck + 1 : 0;
+                }
+                if (sold == 0) { do t.Turn(); while (t.A.Now.Hour != 9); d.Now = t.A.Now; }
+            }
+            said.Add($"{seed}: hired {hired}, bought {bought}, spells {spells}, sold {sold}, {me.Coins} coins"); if (hired > 0 && spells > 0 && sold > 0) return;
+
+            void Knocks(int family) { var p = t.Do(d, "use"); if (p?.Title.StartsWith($"The {r.NameOf(r.Families[family])} family") == true) return; if (Find(p, k => k.Id == $"trade:{family}") is { Can: true } k) t.Do(d, k.Id); else if (Find(t.Do(d, "shop"), k => k.Id == $"trade:{family}") is { Can: true } bench) t.Do(d, bench.Id); } string State() => $"{me.Coins} {me.Weight} {me.DayLeft(r.Day):0.00} {r.Benches.Count}"; void Even() { t.Do(d, "even"); if (d.Write()?.Box is { } b) t.Do(d, $"shake:{b.Stamp}"); }
+        }
+        Assert.Fail(string.Join("\n", said));
+    }
+
     /// <summary>What is said to them, but for being told that they are at the camp before the others.</summary>
     static string Heard(Dealings d) => d.Word() is { } w && !w.Contains("keep off until they come") ? w : "";
 

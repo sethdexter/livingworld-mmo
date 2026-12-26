@@ -81,11 +81,13 @@ public sealed partial class Host
     }
     double _thingsAt;
     /// <summary>How long what somebody could do is left as it was told, in seconds.</summary>
-    const double AimsHold = 3;
+    const double AimsHold = 3, AimsShare = 0.05;
+    /// <summary>When it may next be found out for anybody. Every door of a village is asked, so with many players it takes no more than that share of the time, and each is told less often.</summary>
+    double _aimsAt;
     /// <summary>Tells one player at a time what they could do, whoever has waited longest, and only if it has changed.</summary>
     void TellAims()
     {
-        if (_guests.Values.Where(g => _time >= g.AimedAt + AimsHold && !g.Brawl.Rooted(_time)).MinBy(g => g.AimedAt) is not { } g) return; g.AimedAt = _time; var packed = g.Deals.Aims().Pack(); if (g.Aims != null && packed.AsSpan().SequenceEqual(g.Aims)) return;
+        if (_time < _aimsAt || _guests.Values.Where(g => _time >= g.AimedAt + AimsHold && !g.Brawl.Rooted(_time)).MinBy(g => g.AimedAt) is not { } g) return; g.AimedAt = _time; long began = System.Diagnostics.Stopwatch.GetTimestamp(); var packed = g.Deals.Aims().Pack(); _aimsAt = _time + System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalSeconds / AimsShare; if (g.Aims != null && packed.AsSpan().SequenceEqual(g.Aims)) return;
         g.Aims = packed; var w = new NetDataWriter(); w.Put(packed); Send(g, w);
     }
     /// <summary>Tells somebody of the ground that is pegged out for them, if it is other ground than before.</summary>

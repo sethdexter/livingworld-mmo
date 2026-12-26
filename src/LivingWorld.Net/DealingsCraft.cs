@@ -20,7 +20,7 @@ sealed partial class Dealings
                 else if (_realm.BenchesToHire(me, at).Where(b => b.Family == x.Lent && b.Job == x.Job).ToList() is { Count: > 0 } again) rows.Add(new($"It stands idle today. They want [color=#e3a857]{again[0].Price:N0}[/color] for the day.", ("benches", "Ask for it", true)));
                 else rows.Add(new("[color=#998c75]They need it themselves today.[/color]"));
                 var lying = Enum.GetValues<Ware>().Where(w => !Callings.Service(w) && x.Has(w) > 0).ToList(); if (lying.Count > 0) rows.Add(new($"By the bench: {string.Join(", ", lying.Select(w => $"{Realm.Counted(x.Has(w), w)}"))}.", ("clearbench", "Take it", lying.Any(w => me.RoomFor(w) > 0))));
-                rows.Add(new("", ("leaveshop", "Give it back", true))); return;
+                rows.Add(new("", ($"trade:{x.Lent}", $"Deal with {whose}", Within(x.Lent)), ("leaveshop", "Give it back", true))); return;
             }
             if (!x.Gear.Ready) { var lacks = Realm.Lacks(x); rows.Add(new(lacks.Count > 0 ? $"For {c.KitName} you still need {string.Join(", ", lacks.Select(k => $"{Realm.Counted(k.N, k.W)}"))}." : $"Everything for {c.KitName} is here. It takes some days to put together.", ("atwork", "Work on it", left >= 0.01))); }
             else
@@ -43,7 +43,22 @@ sealed partial class Dealings
         foreach (var y in _realm.Benches.Where(b => b.Keeper == me)) rows.Add(new($"You have {(y.Lent >= 0 ? "the use of " : y.Gear.Ready ? "" : "the beginnings of ")}{Callings.Of(y.Job)!.KitName} in {_realm.Places[y.Place].Name}, {Map.Distance(y.At, at):N0} m from here."));
         string? no = _realm.NoShop(me, at); if (no != null) { rows.Add(new($"[color=#998c75]{no}[/color]")); return; }
         rows.Add(new("There is room for a workshop here. You can build your own gear."));
-        foreach (var c in Realm.OwnCrafts) rows.Add(new($"{Large(c.Name)}: {c.KitName} takes {Stuffs(c.Kit)} and about {c.KitDays / 0.7:0} days.", ($"beginshop:{(int)c.Job}", "Begin here", true)));
+        // What pays best here comes first, by what the households would give for it today.
+        foreach (var c in Realm.OwnCrafts.OrderByDescending(Pays)) rows.Add(new($"{Large(c.Name)}: {c.KitName} takes {Stuffs(c.Kit)} and about {Realm.ADays(c.KitDays / 0.7)}. {(Pays(c) > 0 ? $"A day at it would leave you about [color=#e3a857]{Pays(c):N0}[/color] here." : Pays(c) > -1e5 ? "[color=#998c75]It would cost you more than it brought today.[/color]" : "[color=#998c75]The stuff for it is not to be had here, or not for your coins.[/color]")}", ($"beginshop:{(int)c.Job}", "Begin here", true)));
+    }
+
+    (int Place, double At, List<Living> All)? _pays;
+    /// <summary>What a day at a craft would leave them here with gear of their own. Every door is asked for it, so the answer is kept for a while.</summary>
+    double Pays(Livelihood c)
+    {
+        if (_realm.PlaceAt(At) is not { } s) return -1e6; if (_pays is not { } p || p.Place != s.Id || _clock > p.At + 10) _pays = p = (s.Id, _clock, _realm.LivingsHere(Me, s).Select(l => Realm.Steady(l, s)).ToList());
+        return p.All.Where(l => l.Job == c.Job).Select(l => (double)(l.Gain + l.Hire)).DefaultIfEmpty(-1e6).First();
+    }
+    /// <summary>One spell at the bench, and on with the next, until the day or the stuff is done or they walk off.</summary>
+    void OneTurn(double now)
+    {
+        var did = _realm.WorkShop(Me, At); _word = did.Say; if (!did.Done || _realm.ShopAt(Me, At) == null) return; if (Me.DayLeft(_realm.Day) < 0.01) { _word += " That is a day's work."; return; }
+        _busy = Busy.Craft; _busyUntil = now + SpellSeconds;
     }
 
     /// <summary>What a button on the workshop page does. Null if it is none of these.</summary>

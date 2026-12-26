@@ -47,7 +47,7 @@ sealed partial class Dealings
     public Dealings(RealmFrames frames, Settler me) { _frames = frames; _realm = frames.Realm; Me = me; }
 
     /// <summary>Something to tell the player once, or null.</summary>
-    public string? Word() { string w = $"{_news} {_word}".Trim(); _news = _word = ""; return w == "" ? null : w; }
+    public string? Word() { string w = $"{_news}\n{_word}".Trim(); _news = _word = ""; return w == "" ? null : w; }
     /// <summary>News for them. It is kept apart from the answer to what they do themselves, which may come in the same moment and must not take its place.</summary>
     public void Say(string word) => _news = _news == "" ? word : _news + " " + word;
     /// <summary>Gives up what they were busy with.</summary>
@@ -145,7 +145,7 @@ sealed partial class Dealings
         var what = _busy; _busy = Busy.None;
         if (what == Busy.Raise) OnePiece(now); else if (what == Busy.Split) OnePlank(now);
         else if (what == Busy.Fell) return;       // they have stopped cutting
-        else if (what is Busy.Till or Busy.Clear) OneSpell(now); else if (what == Busy.Mind) _word = _realm.Mind(Me, At).Say; else if (what == Busy.Craft) _word = _realm.WorkShop(Me, At).Say;
+        else if (what is Busy.Till or Busy.Clear) OneSpell(now); else if (what == Busy.Mind) _word = _realm.Mind(Me, At).Say; else if (what == Busy.Craft) OneTurn(now);
         else _word = _realm.Seek(Me, what switch { Busy.Fish => Wild.Fish, Busy.Hunt => Wild.Game, _ => Wild.Greens }, At).Say;
     }
     double _clock, _drankAt = -9; Croft? _toLand;
