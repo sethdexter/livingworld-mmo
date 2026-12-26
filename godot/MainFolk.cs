@@ -351,9 +351,14 @@ public partial class RealmMain
                 case "oxen": gone = !Asked("Oxen in ", "Those who share your field lend you theirs for a day.", out title, out note); break;
                 case "benches": gone = !Asked("Workshops in ", "A bench is hired for the day. A kit is yours for good, and is set up where you stand.", out title, out note); break;
                 case "hands": gone = !Asked("Who would work for you in ", "Whoever could do with the work, those who ask least first.", out title, out note); break;
+                case "crafts": gone = !Asked("Craftsmen of ", "Whoever would put their own work down today to do yours, where you stand.", out title, out note); break;
+                case "strip": gone = !Asked("Ground by ", "Somebody had an eye on this strip, and would let it go.", out title, out note); break;
+                case "debts": gone = !Asked("What is owed in ", "Paid of your own accord, nobody need come after you for it.", out title, out note); break;
+                case "lodge": gone = !Asked("A night under a roof by ", "Paid now, and for tonight only.", out title, out note); break;
+                case "evening": gone = !Asked("A bar by ", "", out title, out note); break;
             }
             // What the whole village is spoken to about lies in the same box, one matter at a time.
-            if (!gone && Topic(_page) is not Talk.All and var about && _realm.PlaceAt(MyPoint) is { } s) _box = LivingWorld.Net.Box.With(_realm, _self!, _realm.Terms(_self!, s.Id, about, MyPoint), _swap);
+            if (!gone && Topic(_page) is not Talk.All and var about && Here() is { } s) _box = LivingWorld.Net.Box.With(_realm, _self!, _realm.Terms(_self!, s.Id, about, MyPoint), _swap);
         }, wait)) return;
         _pagedAt = _time;
         box = _box; if (gone) ClosePage(); else _hud.SetFolk(title, note, rows, box);
@@ -389,9 +394,11 @@ public partial class RealmMain
     }
 
     /// <summary>The matter a page is about, if it is one the whole village is spoken to on. The same pages as on a server.</summary>
-    static Talk Topic(string page) => page switch { "jobs" => Talk.Work, "beds" => Talk.Beds, "horses" => Talk.Horses, "oxen" => Talk.Oxen, "benches" => Talk.Benches, "hands" => Talk.Hands, "guild" => Talk.Guilds, "muster" => Talk.March, _ => Talk.All };
+    static Talk Topic(string page) => page switch { "jobs" => Talk.Work, "beds" => Talk.Beds, "horses" => Talk.Horses, "oxen" => Talk.Oxen, "benches" => Talk.Benches, "hands" => Talk.Hands, "guild" => Talk.Guilds, "muster" => Talk.March, "crafts" => Talk.Crafts, "strip" => Talk.Land, "debts" => Talk.Debts, "lodge" => Talk.Lodging, "evening" => Talk.Cheer, _ => Talk.All };
+    /// <summary>The village the player is in, or the one by which they stand: whoever fits a lock or ploughs beside somebody comes out that far. As on a server.</summary>
+    Settlement? Here() => _realm.PlaceAt(MyPoint) ?? _realm.PlaceAt(MyPoint, 400);
     /// <summary>A page that is nothing but what the village has to say on one matter.</summary>
-    bool Asked(string about, string says, out string title, out string note) { title = note = ""; if (_realm.PlaceAt(MyPoint) is not { } s) return false; title = about + s.Name; note = says; return true; }
+    bool Asked(string about, string says, out string title, out string note) { title = note = ""; if (Here() is not { } s) return false; title = about + s.Name; note = says; return true; }
 
     bool JobsPage(List<TownRow> rows, out string title, out string note)
     {
@@ -401,6 +408,7 @@ public partial class RealmMain
         if (_realm.Threats(s.Id).Count > 0) rows.Add(new("People talk of trolls near by.", ("folk:muster", "Hear what they say", true)));
         if (_realm.WantedIn(s.Id).Count > 0) rows.Add(new("People talk of somebody the village is looking for.", ("folk:wanted", "Hear what they say", true)));
         if (_realm.Guilds.Any(g => g.Market == s.Market.Id)) rows.Add(new("Some of the crafts here keep a guild.", ("folk:guild", "Ask about them", true)));
+        if (_realm.FineOn(_self!, s.Id) > 0) rows.Add(new($"[color=#d08770]{s.Name} holds something against you.[/color] Paid of your own accord, no guard need fetch you for it.", ("folk:debts", "Hear what it is", true)));
         rows.Add(new("", ("folk:beds", "Ask who has a bed for the night", true)));
         return true;
     }
@@ -474,7 +482,7 @@ public partial class RealmMain
         {
             if (about != Talk.All)
             {
-                if (_realm.PlaceAt(at) is not { } s) return; var all = _realm.Terms(me, s.Id, about, at); var asked = LivingWorld.Net.Box.With(_realm, me, all, _swap);
+                if (Here() is not { } s) return; var all = _realm.Terms(me, s.Id, about, at); var asked = LivingWorld.Net.Box.With(_realm, me, all, _swap);
                 if (!what.StartsWith("shake:")) { LivingWorld.Net.Box.Lay(what, asked, _swap); return; } if (!asked.Can) return; if (what != $"shake:{asked.Stamp}") { say = "That has changed. Look at it once more."; return; }
                 var picked = all.Where(t => _swap.Terms.Contains(t.Id)).ToList(); say = _realm.Trade(me, all, _swap) ?? Agreed(me, picked); _swap.Clear(); return;
             }
@@ -497,7 +505,7 @@ public partial class RealmMain
     bool Agree(string page, Func<Term, bool> which)
     {
         Open(page); if (_box == null || _self is not { } me) return false; var about = Topic(page); var at = MyPoint; var terms = new List<Term>();
-        Ask(() => terms = about != Talk.All ? _realm.PlaceAt(at) is { } s ? _realm.Terms(me, s.Id, about, at) : new() : _realm.Terms(me, page.StartsWith("person:") ? _realm.Souls[int.Parse(page[7..])].Family : int.Parse(page[6..]), at), wait: true);
+        Ask(() => terms = about != Talk.All ? Here() is { } s ? _realm.Terms(me, s.Id, about, at) : new() : _realm.Terms(me, page.StartsWith("person:") ? _realm.Souls[int.Parse(page[7..])].Family : int.Parse(page[6..]), at), wait: true);
         if (terms.FirstOrDefault(which) is not { } t) return false; FolkDo($"want:{t.Id}"); if (about == Talk.All) FolkDo("even"); FolkDo($"shake:{_box?.Stamp}"); return true;
     }
     /// <summary>Puts coin up for a march in the box: what it lacks first, then purses of 500 until that much lies there from this hand. Returns what lies ready.</summary>
@@ -534,7 +542,7 @@ public partial class RealmMain
             switch (w[1])
             {
                 case "trade": next = "trade:" + w[2]; break;
-                case "jobs" or "stall" or "beds" or "land" or "shop" or "muster" or "guild" or "wanted" or "horses" or "oxen" or "benches": next = w[1]; break;
+                case "jobs" or "stall" or "beds" or "land" or "shop" or "muster" or "guild" or "wanted" or "horses" or "oxen" or "benches" or "crafts" or "strip" or "debts" or "lodge" or "evening": next = w[1]; break;
                 // "hands" alone asks who would mind a stall or keep a house. With a number and a wage it is the land page's call for field hands, further down.
                 case "hands" when w.Length == 2: next = w[1]; break;
                 case "leavebed": _realm.LeaveBed(me); say = "You give up the bed."; break;
@@ -608,6 +616,8 @@ public partial class RealmMain
         async Task Frames(int n) { for (int i = 0; i < n; i++) { Present(0.05f); _time += 0.05; await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); } }
         // A picture at once, for a page that will not wait: the box is laid in the three frames before it.
         async Task Quick(string picture) { await Frames(3); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng($"{dir}/{picture}.png"); }
+        // Agrees to something in the trade box as Agree does, with a picture of the box once the line is ticked and before hands are shaken.
+        async Task<bool> AgreeShown(string page, Func<Term, bool> which, string picture) { Open(page); if (_box == null || _self is not { } me) return false; var about = Topic(page); var at = MyPoint; var terms = new List<Term>(); Ask(() => terms = about != Talk.All ? Here() is { } s ? _realm.Terms(me, s.Id, about, at) : new() : _realm.Terms(me, page.StartsWith("person:") ? _realm.Souls[int.Parse(page[7..])].Family : int.Parse(page[6..]), at), wait: true); if (terms.FirstOrDefault(which) is not { } t) return false; FolkDo($"want:{t.Id}"); if (about == Talk.All) FolkDo("even"); await Quick(picture); FolkDo($"shake:{_box?.Stamp}"); return true; }
         async Task Snap(string name) { await Frames(14); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png"); }
         void Check(bool ok, string what) { GD.Print($"folk {(ok ? "ok  " : "FAIL")} {what}"); if (!ok) bad++; }
         void To(Point p) { _me.Teleport(Main.V(Clear(p) ?? p)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); }
@@ -669,7 +679,7 @@ public partial class RealmMain
         {
             var place = _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); To(place.Centre); await Frames(5); while (_self!.DayLeft(_realm.Day) < 0.9 || _frame.Hour != 11) Hour();
             _self.Take(Ware.Stone, 8); if (_self.Has(Ware.Tool) < 1) _self.Take(Ware.Tool, 1); _realm.Bring(_self, 2000); Open("mine"); await Snap("00i-rough-stone"); int had = _self.Has(Stuff.Block); FolkDo("folk:dress"); FolkDo("folk:dress"); int own = _self.Has(Stuff.Block) - had;
-            long coins = _self.Coins; FolkDo("folk:havedressed"); int theirs = _self.Has(Stuff.Block) - had - own; Open("mine"); await Snap("00j-blocks"); ClosePage(); Check(own > 0 && theirs > 0, $"dresses {own} blocks in half a day, and a neighbour {theirs} for {coins - _self.Coins} coins");
+            long coins = _self.Coins; await AgreeShown("crafts", t => t.Id.StartsWith("dress."), "00i-a-neighbour-dresses-stone-in-the-box"); ClosePage(); int theirs = _self.Has(Stuff.Block) - had - own; Open("mine"); await Snap("00j-blocks"); ClosePage(); Check(own > 0 && theirs > 0, $"dresses {own} blocks in half a day, and a neighbour {theirs} for {coins - _self.Coins} coins");
             string? well = _realm.WhyNotBuild(_self, place.Centre), strip = _realm.Fields.FirstOrDefault(x => x.Family >= 0) is { } x ? _realm.WhyNotBuild(_self, x.At) : "no field"; Check(well != null && strip != null, $"may not build by the well ({well}) or on a strip ({strip})");
             // Ground rent: a patch of squares as near the middle as there is room, a day on, and the page that says what it costs.
             Point[]? patch = null; for (int i = 0; i < 600 && patch == null; i++) { var p = new Point(place.Centre.X + (10 + i * 0.2) * Math.Cos(i * 2.4), place.Centre.Y + (10 + i * 0.2) * Math.Sin(i * 2.4)); var all = Enumerable.Range(0, 16).Select(k => new Point(Math.Round(p.X / 2) * 2 + 1 + 2 * (k % 4), Math.Round(p.Y / 2) * 2 + 1 + 2 * (k / 4))).ToArray(); if (all.All(c => _realm.WhyNotBuild(_self, c) == null && _realm.GroundRent(c) > 0)) patch = all; }
@@ -687,7 +697,7 @@ public partial class RealmMain
             for (int d = 0; d < 12 && _realm.Hindered(_self, fam.Id) is { Told: false }; d++) { _frames.Skip(23); Hour(); } hind = _realm.Hindered(_self, fam.Id); Open("mine"); await Snap("00n-told-the-village"); ClosePage();
             string? more = _realm.WhyNotBuild(_self, gap); Check(hind is { Told: true } && _realm.Shuns(fam, _self) && more != null, $"unpaid for {_realm.Day - (hind?.Since ?? 0)} days they have told the village and will not deal; owed {hind?.Owed:0}. More building: {more}");
             // Paid, and the posts taken away again. Then the ring all round.
-            long had2 = _self.Coins; FolkDo("folk:makegood:" + fam.Id); Check(_self.Coins < had2 && _realm.Hindered(_self, fam.Id) is { Owed: < 1 }, $"pays them {had2 - _self.Coins}"); _realm.SetBuilt(_self, Array.Empty<Point>()); _frames.Skip(23); Hour();
+            long had2 = _self.Coins; await AgreeShown("debts", t => t.Id.StartsWith($"good.{fam.Id}."), "00p-making-good-in-the-box"); ClosePage(); Check(_self.Coins < had2 && _realm.Hindered(_self, fam.Id) is { Owed: < 1 }, $"pays them {had2 - _self.Coins}"); _realm.SetBuilt(_self, Array.Empty<Point>()); _frames.Skip(23); Hour();
             Check(_realm.Hindered(_self, fam.Id) == null && !_realm.Shuns(fam, _self) && fam.GoesRound == 0, "paid and the posts gone, nothing is held against them");
             up = posts.Count; _realm.SetBuilt(_self, posts.ToArray()); _frames.Skip(23); Hour(); hind = _realm.Hindered(_self, fam.Id); int down = _realm.PulledDown(_self).Count;
             To(new Point(home.X + 5, home.Y + 4)); await Frames(5); Open("mine"); await Snap("00o-pulled-down"); ClosePage(); _realm.SetBuilt(_self, posts.ToArray());
@@ -704,7 +714,7 @@ public partial class RealmMain
             _self.Take(Ware.Plank, Realm.PlanksForAChest); if (_self.Has(Ware.Tool) < 1) _self.Take(Ware.Tool, 1); _self.Take(Ware.Bread, 20); _realm.Bring(_self, 3000);
             Open("mine"); await Snap("00p-a-floor-of-your-own"); FolkDo("folk:chestmake"); var chest = _realm.ChestOf(_self, MyPoint); Check(chest != null && _self.Has(Ware.Plank) == 0 && before != null, $"makes a chest of {Realm.PlanksForAChest} planks in the middle of nine squares {Map.Distance(mid, place.Centre):0} m from the well of {place.Name}. Before the floor was there: {before}"); if (chest == null) return;
             long coins = _self.Coins; FolkDo("folk:chestcoins:1"); FolkDo($"folk:chestin:{(int)Ware.Bread}"); Check(chest.Coins == coins && _self.Coins == 0 && chest.Has(Ware.Bread) == 20 && _self.Has(Ware.Bread) == 0 && _realm.Within(chest) == 1, $"puts {chest.Coins} coins and {chest.Has(Ware.Bread)} bread in it: {chest.Weight:0} kg, {_realm.Within(chest):P0} walled round, {_realm.Hard(chest):P0} of tries by night would fail");
-            Open("mine"); await Snap("00q-in-the-chest"); FolkDo("folk:chestcoins:-1"); var offer = _realm.LockOffer(_self, MyPoint); double open = _realm.Hard(chest); FolkDo("folk:chestlock"); FolkDo("folk:chestcoins:1");
+            Open("mine"); await Snap("00q-in-the-chest"); FolkDo("folk:chestcoins:-1"); var offer = _realm.LockOffer(_self, MyPoint); double open = _realm.Hard(chest); await AgreeShown("crafts", t => t.Id.StartsWith("chestlock."), "00r-a-lock-agreed-with-the-smith"); Open("mine"); FolkDo("folk:chestcoins:1");
             Check(offer == null || chest.Locked && _realm.Hard(chest) > open, offer == null ? "no smith here has iron to spare for a lock" : $"{_realm.Souls[offer.Value.Who].Name} the smith fits a lock for {offer.Value.Price}: {_realm.Hard(chest):P0} of tries would fail now"); Open("mine"); await Snap("00r-locked");
             // Killed beside it: everything on them falls, nothing in it.
             _self.Take(Ware.Meat, 3); _realm.Bring(_self, 40); long kept = chest.Coins; var spill = _realm.Fall(_self, MyPoint, Falls.Everything, true);
@@ -781,7 +791,7 @@ public partial class RealmMain
             Check(early > 0 && early < 1 && me.CheerDue > 1 && Realm.Heart(me) < 1, $"after {_realm.Day - came} days here the newcomer's want of an evening's cheer has grown from {early:0.00} to {me.CheerDue:0.00}; their work goes {(1 - Realm.Heart(me)) * 100:0.0}% heavier");
             // At the bar: the offer, refused at another price, paid into the box less the village's dues, and the want is one less. One evening a day.
             Hour(); Stand(floor[0]); _realm.Drink(keeper, floor[3]); await Frames(5); Open("mine"); var o = _realm.CheerAt(me, MyPoint); await Snap("01l-an-evening-to-be-had"); long coins = me.Coins, till = h.Till, box = place.Treasury; int price = h.CheerAsks; long dues = (long)(price * place.Dues); double due = me.CheerDue;
-            FolkDo($"folk:cheer:{price + 1}"); bool refused = me.Coins == coins; FolkDo($"folk:cheer:{price}"); var after = _realm.CheerAt(me, MyPoint);
+            Open("evening"); FolkDo($"want:cheer.{price + 1}"); FolkDo($"shake:{_box?.Stamp}"); bool refused = me.Coins == coins; Agree("evening", t => t.Id == $"cheer.{price}"); ClosePage(); var after = _realm.CheerAt(me, MyPoint);
             Check(o is { Free: true, Bar: not null } && refused && me.Coins == coins - price && h.Till == till + price - dues && place.Treasury == box + dues && System.Math.Abs(me.CheerDue - (due - 1)) < 1e-6 && after is { Free: false }, $"refused at {price + 1}; at {price} the guest pays {coins - me.Coins}, {h.Till - till} into the box and {place.Treasury - box} to {place.Name}; the want falls from {due:0.00} to {me.CheerDue:0.00}. {o?.Why} Asked again: {after?.Why}");
             Open("mine"); await Snap("01m-had-for-today"); ClosePage();
             // The day after the keeper reads of it.
@@ -808,7 +818,7 @@ public partial class RealmMain
             // A chest in the far corner with coins in it, and a lock on the door.
             Stand(chestAt); await Frames(5); while (me.DayLeft(_realm.Day) < 0.9 || _frame.Hour != 11) Hour(); Stand(chestAt); me.Take(Ware.Plank, Realm.PlanksForAChest); if (me.Has(Ware.Tool) < 1) me.Take(Ware.Tool, 1); me.Take(Ware.Bread, 12); _realm.Bring(me, 3000);
             var chest = _realm.MakeChest(me, chestAt); Check(chest != null, "a chest in the far corner"); if (chest == null) return; _realm.MoveCoins(me, chestAt, 300); double open = _realm.Hard(chest);
-            Stand(mid); await Frames(20); Open("mine"); await Snap("01h-a-door-of-your-own"); var door = _realm.DoorOf(me, MyPoint); var offer = _realm.DoorLockOffer(me, MyPoint); long had = me.Coins; FolkDo("folk:doorlock");
+            Stand(mid); await Frames(20); Open("mine"); await Snap("01h-a-door-of-your-own"); var door = _realm.DoorOf(me, MyPoint); var offer = _realm.DoorLockOffer(me, MyPoint); long had = me.Coins; Agree("crafts", t => t.Id.StartsWith("doorlock.")); Open("mine");
             Check(door != null && (offer == null || door.Locked && me.Coins == had - offer.Value.Price && _realm.LockedIn(me, chestAt) && _realm.Hard(chest) > open), offer == null ? "no smith here has iron to spare for a lock on the door" : $"{_realm.Souls[offer.Value.Who].Name} the smith fits a lock to the door for {offer.Value.Price}; the chest behind it is {_realm.Hard(chest):P0} safe from a night visit, {open:P0} before"); if (door == null) return;
             Open("mine"); await Snap("01i-a-lock-on-the-door"); ClosePage();
             // A bed let behind the locked door: while the keeper is about the house is open, and whoever comes is let in. Kept for oneself again, it is shut to them.
@@ -842,7 +852,7 @@ public partial class RealmMain
             Check(up > 20 && made && h != null, $"somebody else keeps a hut at {place.Name} with two beds let at {h?.Asks} a night"); if (h == null) return;
             // Standing at one of them: the offer, the price paid into their box less the village's dues, and the bed is the guest's for tonight.
             Stand(floor[0]); await Frames(5); Open("mine"); var o = _realm.LetBedAt(me, MyPoint); await Snap("01c-a-bed-to-be-had"); long coins = me.Coins, till = h.Till, chest = place.Treasury; int price = h.Asks; long dues = (long)(price * place.Dues);
-            FolkDo($"folk:guestbed:{price + 1}"); bool refused = me.Coins == coins; FolkDo($"folk:guestbed:{price}"); var mine = _realm.LetBedAt(me, MyPoint);
+            Open("lodge"); FolkDo($"want:guestbed.{price + 1}"); FolkDo($"shake:{_box?.Stamp}"); bool refused = me.Coins == coins; Agree("lodge", t => t.Id == $"guestbed.{price}"); ClosePage(); var mine = _realm.LetBedAt(me, MyPoint);
             Check(o is { Free: true } && refused && me.Coins == coins - price && h.Till == till + price - dues && place.Treasury == chest + dues && mine is { Free: false }, $"refused at {price + 1}; at {price} the guest pays {coins - me.Coins}, {h.Till - till} into the box and {place.Treasury - chest} to {place.Name}. {mine?.Why}");
             Open("mine"); await Snap("01d-yours-for-tonight"); ClosePage();
             // The night, with the keeper at home.
@@ -930,7 +940,7 @@ public partial class RealmMain
             double leaks = _realm.Leaks(me), slack = _realm.Walled(me, home), worn = st.Worn; Check(worn > timber * 0.15 && leaks > 0.3 && slack < tight, $"four years on, {worn:0.#} of its {timber} planks are spoiled; the roof lets in {leaks:P0} of the weather and the room is {slack:P0} shut");
             me.Spend(Ware.Plank, me.Has(Ware.Plank)); string? none = _realm.WhyNotPatch(me, MyPoint); me.Take(Ware.Plank, (int)worn + 2); if (me.Has(Ware.Tool) < 1) me.Take(Ware.Tool, 1); Open("mine"); await Snap("01q-the-roof-lets-the-weather-in");
             // Somebody from the village does part of it for their day's asking, with the keeper's planks.
-            var offer = _realm.PatchOffer(me, MyPoint); long purse = me.Coins; double wornThen = st.Worn; int hired = 0; if (offer is { } o) { FolkDo("folk:havepatched"); hired = o.Planks; }
+            var offer = _realm.PatchOffer(me, MyPoint); long purse = me.Coins; double wornThen = st.Worn; int hired = 0; if (offer is { } o) { Agree("crafts", t => t.Id.StartsWith("patch.")); ClosePage(); hired = o.Planks; }
             Check(offer != null && hired > 0 && Math.Abs(st.Worn - (wornThen - hired)) < 1e-6 && me.Coins == purse - (offer?.Price ?? 0), offer is { } got ? $"{_realm.Souls[got.Who].Name} leaves other work for the day and sets {got.Planks} of the planks for {got.Price} coins" : "nobody in the village would come");
             await Frames(5); Open("mine"); await Snap("01r-somebody-from-the-village");
             // Seeing to it: planks, a tool and days of work.
@@ -1198,6 +1208,20 @@ public partial class RealmMain
                 long coins2 = me.Coins; Open("horses"); FolkDo($"want:{nag.Id}"); string asks = _box?.Says ?? ""; await Quick("07-a-horse-in-the-box"); FolkDo($"shake:{_box?.Stamp}");
                 Check(me.HasHorse && me.Coins == coins2 - nag.Price && Whole(), $"{p.Name}: \"{nag.Name}\" ({nag.Worth}) ticked: \"{asks}\" Shaken on: the horse is the player's for {coins2 - me.Coins} coins"); ClosePage(); break;
             }
+            // A wrong done in the open, and made good of one's own accord: the fine is paid at the well, in the box, before a guard comes for it.
+            // A village has a name for it only if somebody who saw it knows the player, so the player first deals with that household six times, in the box.
+            int victim = -1; Bargain small = default; for (int h = 0; h < 40 && victim < 0; h++) { Hour(); if (_frame.Hour is < 9 or > 16) continue; for (int i = 0; i < _frame.Count; i++) if (_realm.Souls[_frame.Walkers[i].Id] is { Clan: < 0, Alive: true, Calling: not Job.Guard } p && p.Grown(_realm.Day) && p.Family != me.Bed && _realm.Families[p.Family].Place == town.Id && _realm.Families[p.Family].Coins > 200 && _realm.TakesFrom(me, p.Id) && _frames.Where(p.Id, Part, _frame) is { Indoors: false } w && Map.Distance(w.At, town.Centre) < town.Streets.Reach && _realm.Trading(me, p.Family).Where(x => x.Sells && x.Count >= Justice.KnowsWell && x.Price * Justice.KnowsWell <= me.Coins && me.RoomFor(x.What) >= Justice.KnowsWell).OrderBy(x => x.Price).FirstOrDefault() is { Count: > 0 } cheap) { victim = p.Id; small = cheap; break; } }
+            if (victim < 0) { GD.Print("folk --   nobody with a purse and something to sell was about"); return; }
+            var harmed = _realm.Families[_realm.Souls[victim].Family]; To(_frames.Where(victim, Part, _frame)!.Value.At); await Frames(3); Open("person:" + victim);
+            for (int k = 0; k < Justice.KnowsWell; k++) { FolkDo($"lift:{(int)small.What}:1"); FolkDo("even"); FolkDo($"shake:{_box?.Stamp}"); }
+            long mine0 = me.Coins; int wrongs = _realm.Wrongs.Count; FolkDo("folk:rob:" + victim); ClosePage(); long took = me.Coins - mine0;
+            if (_realm.Wrongs.Count == wrongs || took <= 0) { GD.Print("folk --   the robbery came to nothing"); return; }
+            // Out of the guards' way until the village has the name, then straight to the well.
+            var away = new Point(town.Centre.X + town.Streets.Reach + 500, town.Centre.Y); for (int h = 0; h < 72 && _realm.FineOn(me, town.Id) <= 0; h++) { To(away); Hour(); } if (_realm.FineOn(me, town.Id) > 0) while (_frame.Hour != 10) { To(away); Hour(); }
+            long fine = _realm.FineOn(me, town.Id); if (fine <= 0) { GD.Print($"folk --   robbed {_realm.Souls[victim].Name} of {took} after {me.DealingsWith(harmed.Id)} dealings with them, and after three days {town.Name} still has no name for it"); return; }
+            if (me.Coins < fine) _realm.Bring(me, fine - me.Coins); To(town.Centre); Open("jobs"); await Quick("09-the-village-holds-something-against-you"); Open("debts"); long theirs0 = harmed.Coins, chest0 = town.Treasury, purse0 = me.Coins; FolkDo($"want:fine.{fine}"); string owes = _box?.Says ?? ""; await Quick("10-a-fine-paid-at-the-well"); FolkDo($"shake:{_box?.Stamp}");
+            Check(_realm.FineOn(me, town.Id) == 0 && !_realm.LookedFor(me, town.Id) && me.Coins == purse0 - fine && harmed.Coins > theirs0 && Whole(), $"after six dealings in the box with the {_realm.NameOf(harmed)} family ({Realm.Named(small.What)}) the player robs {_realm.Souls[victim].Name} of {took} in {town.Name}; they know who it was, the village has the name and holds {fine} against the player. Paid at the well in the box: \"{owes}\" The {_realm.NameOf(harmed)} family have {harmed.Coins - theirs0} back, {town.Name} keeps {town.Treasury - chest0}, and no guard looks for the player any more");
+            ClosePage();
         }
 
         async Task PlayClan()
@@ -1546,7 +1570,7 @@ public partial class RealmMain
             if (strip != null)
             {
                 To(strip.At); Look(); Check(_hand == Hand.Ground, $"on it: {_prompt}"); while (_self.Has(Ware.Grain) < 20 && _self.Take(Ware.Grain, 20) > 0) { } var hold = _realm.HoldingOf(_self)!; double was = strip.Rough + 1 - strip.Sown; for (int k = 0; k < 4; k++) { Use(); await Frames(40); if (k == 0) await Snap("06b-at-the-plough"); await Frames(110); } Check(_realm.Season != 0 && strip.Rough <= 0 || strip.Rough + 1 - strip.Sown < was, $"works it: {strip.Rough:0.0} days to clear, {strip.Sown:0.00} sown"); Check(_self.DayLeft(_realm.Day) < 0.01, "until the day's work is done");
-                _self.Take(Ware.Beast, 4); _self.Take(Ware.Tool, 1); _self.Take(Ware.Plank, Realm.PlanksForACart); _me.Goal = _me.Feet + new Vector3(9, 0, 3); await Frames(60); await Snap("06c-beasts-on-the-rope"); Do("folk:cart"); Check(_self.HasCart, "makes a cart"); Do("folk:turnout"); Check(hold.Beasts == 4 && _self.Has(Ware.Beast) == 0, $"{hold.Beasts} beasts at grass"); Do("folk:purse:100"); Do($"folk:hands:1:{_realm.HandsAsk(_realm.Places[hold.Place]) * 2}"); Check(hold.Purse is > 0 and <= 100 && hold.Hands == 1, "asks for somebody to help"); Open("land"); await Snap("06d-land-and-beasts"); ClosePage();
+                _self.Take(Ware.Beast, 4); _self.Take(Ware.Tool, 1); _self.Take(Ware.Plank, Realm.PlanksForACart); _me.Goal = _me.Feet + new Vector3(9, 0, 3); await Frames(60); await Snap("06c-beasts-on-the-rope"); Do("folk:cart"); Check(_self.HasCart, "makes a cart"); Do("folk:turnout"); Check(hold.Beasts == 4 && _self.Has(Ware.Beast) == 0, $"{hold.Beasts} beasts at grass"); var field = MyPoint; To(_realm.Places[hold.Place].Centre); bool asked = Agree("hands", t => t.Id.StartsWith("fieldhand.")); ClosePage(); To(field); if (!asked) GD.Print($"folk --   no field hand was to be asked for in {_realm.Places[hold.Place].Name}: {_self.Coins} coins on the player"); Check(hold.Purse > 0 && hold.Hands == 1, $"asks in the box for somebody to help, at up to {hold.Most} a day, and {hold.Purse} are put by"); Open("land"); await Snap("06d-land-and-beasts"); ClosePage();
                 int day = _realm.Day; while (_realm.Day == day) Hour(); Hour(); Do("folk:breakin"); Check(hold.Oxen == 1, "next day an ox is broken in"); Do("folk:hitch"); Check(_self.Hitched, "and put before the cart"); _me.Goal = _me.Feet + new Vector3(-12, 0, 5); await Frames(60); await Snap("06e-ox-and-cart"); Do("folk:unhitch"); while (_frame.Hour != 11) Hour(); To(hold.At); await Frames(30); await Snap("06f-the-heap"); GD.Print($"folk --   {hold.Came} came to help, {hold.Purse} left to pay them, {hold.Word}");
             }
 

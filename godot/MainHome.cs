@@ -12,7 +12,7 @@ public partial class RealmMain
     {
         var at = MyPoint; var bed = _realm.BedOf(me, at); var hearth = _realm.HearthOf(me, at);
         if (_realm.LetBedAt(me, at) is { } o)
-            rows.Add(new($"A bed let by the night under somebody's roof at {_realm.Places[o.Hostel.Place].Name}: [color=#e3a857]{o.Price}[/color] coins, paid now, for tonight only. It mends you like any bed if night finds you within {Realm.HomeWithin:0} m of it.{(o.Why is { Length: > 0 } why ? $"\n[color=#998c75]{why}[/color]" : "")}", ($"folk:guestbed:{o.Price}", "Take it for tonight", o.Free)));
+            rows.Add(new($"A bed let by the night under somebody's roof at {_realm.Places[o.Hostel.Place].Name}: [color=#e3a857]{o.Price}[/color] coins, paid now, for tonight only. It mends you like any bed if night finds you within {Realm.HomeWithin:0} m of it.{(o.Why is { Length: > 0 } why ? $"\n[color=#998c75]{why}[/color]" : "")}", ("folk:lodge", "Speak to them", true)));
         CheerRows(rows, me, at);
         if (bed != null)
         {
@@ -39,7 +39,7 @@ public partial class RealmMain
         {
             string where = o.Hostel is { } h ? $"Cheer is served over a bar under somebody's roof at {_realm.Places[h.Place].Name}" : $"The {_realm.NameOf(_realm.Families[o.Family])} family keep an inn here";
             // An evening at a villager's inn is agreed with them, in the trade box. Over a bar somebody keeps it is had as before.
-            rows.Add(o.Bar != null ? new($"{where}: an evening's cheer for [color=#e3a857]{o.Price}[/color] coins. {want}{(o.Why is { Length: > 0 } why ? $"\n[color=#998c75]{why}[/color]" : "")}", ($"folk:cheer:{o.Price}", "Sit down for the evening", o.Free))
+            rows.Add(o.Bar != null ? new($"{where}: an evening's cheer for [color=#e3a857]{o.Price}[/color] coins. {want}{(o.Why is { Length: > 0 } why ? $"\n[color=#998c75]{why}[/color]" : "")}", ("folk:evening", "Speak to them", true))
                 : new($"{where}, and an evening among people is [color=#e3a857]{o.Price}[/color] coins. Speak to them, or knock. {want}"));
         }
         else if (me.CheerDue > 1) rows.Add(new($"[color=#998c75]{want} An inn, or a bar somebody keeps, would mend that.[/color]"));
@@ -52,7 +52,7 @@ public partial class RealmMain
             string said = d.WordOn >= _realm.Day - 2 && d.Word != "" ? $"\n[color=#c9735a]{d.Word}[/color]" : "";
             if (d.Broken) { string? why = _realm.WhyNotMend(me, at); rows.Add(new($"Your door, broken in. The doorway stands open to weather and to anybody until it is mended: {Realm.PlanksToMendADoor} plank, a tool and a quarter of the day. A lock it had is gone.{(why != null ? $"\n[color=#998c75]{why}[/color]" : "")}{said}", ("folk:doormend", "Mend it", why == null))); }
             else if (d.Locked) rows.Add(new($"Your door, with a lock on it. Shut, it is a wall to the weather and to the neighbours. {(_realm.OpenHouse(d) ? "While somebody keeps the house it opens to whoever comes for a bed or an evening's cheer; what you would keep from them wants a lock of its own." : "It opens to you, and to a guest who has paid for a bed behind it. Nobody else gets to what lies behind it without a tool to force the lock.")}{said}"));
-            else rows.Add(_realm.DoorLockOffer(me, at) is { } o ? new($"Your door. Shut, it is a wall to the weather and to the neighbours, but anybody may lift the latch. {_realm.Souls[o.Who].Name} the smith would put a lock on it for [color=#e3a857]{o.Price:N0}[/color], out of a tool's worth of iron.{said}", ("folk:doorlock", "Have a lock fitted", me.Coins >= o.Price))
+            else rows.Add(_realm.DoorLockOffer(me, at) is { } o ? new($"Your door. Shut, it is a wall to the weather and to the neighbours, but anybody may lift the latch. {_realm.Souls[o.Who].Name} the smith would put a lock on it for [color=#e3a857]{o.Price:N0}[/color], out of a tool's worth of iron.{said}", ("folk:crafts", "Speak to them", true))
                 : new($"Your door. Shut, it is a wall to the weather and to the neighbours, but anybody may lift the latch. [color=#998c75]No smith near has iron to spare for a lock.[/color]{said}"));
         }
         else if (_realm.DoorAt(at) is { } x)
@@ -97,9 +97,6 @@ public partial class RealmMain
         var me = _self!;
         switch (what)
         {
-            case "guestbed": return _realm.TakeLetBed(me, at, num(2)) ? "It is yours for tonight. Be near it when night comes." : _realm.LetBedAt(me, at) is { } o ? o.Why ?? "The price has changed." : "";
-            case "cheer": return _realm.TakeCheer(me, at, num(2)) ? "You sit down among people for the evening. It does you good." : _realm.CheerAt(me, at) is { } c ? c.Why ?? "The price has changed." : "";
-            case "doorlock": return _realm.FitDoorLock(me, at) ? "The smith fits a lock to your door." : "They cannot do it now.";
             case "doormend": return _realm.MendDoor(me, at) ? "You mend the door. It shuts again." : _realm.WhyNotMend(me, at) ?? "";
             case "doorbreak": return _realm.BreakDoor(me, at) ? "The door gives. The doorway stands open." + (_realm.BrokeIn(me, at, _frames.Onlookers(at, Part, _frame)) is { } deed ? " " + deed.Say : "") : "You cannot break it in now.";
             case "barmake": return _realm.MakeBar(me, at) is { } made ? $"The bar is laid out. {System.Math.Max(0, Realm.BarDays - made.Done):0.#} days of work are still to do." : _realm.WhyNoBar(me, at) ?? "";

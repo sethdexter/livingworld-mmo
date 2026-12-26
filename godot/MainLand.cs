@@ -66,7 +66,7 @@ public partial class RealmMain
         if (g.What is Footing.Free or Footing.Beside or Footing.New)
         {
             string what = g.What switch { Footing.Free => "This strip is nobody's.", Footing.Beside => "There is room for one more strip at the side of this field.", _ => "Nobody has ploughed here. You could break new ground, but you would plough alone." };
-            rows.Add(new(g.No != null ? $"{what}\n[color=#998c75]{g.No}[/color]" : g.Price > 0 ? $"{what} The {_realm.NameOf(_realm.Families[g.PaidTo])} family had an eye on it, and want [color=#e3a857]{g.Price:N0}[/color] to let it go." : what, ("folk:ground", g.Price > 0 ? $"Pay {g.Price:N0} and take it" : "Take it", g.No == null && me.Coins >= g.Price)));
+            rows.Add(new(g.No != null ? $"{what}\n[color=#998c75]{g.No}[/color]" : g.Price > 0 ? $"{what} The {_realm.NameOf(_realm.Families[g.PaidTo])} family had an eye on it, and want [color=#e3a857]{g.Price:N0}[/color] to let it go." : what, (g.Price > 0 ? "folk:strip" : "folk:ground", g.Price > 0 ? "Speak to them" : "Take it", g.No == null)));
         }
         else if (g.No != null) rows.Add(new($"[color=#998c75]{g.No}[/color]"));
         if (h != null)
@@ -92,7 +92,7 @@ public partial class RealmMain
             {
                 int asks = _realm.HandsAsk(s), step = Math.Max(1, asks / 10); long most = h.Most > 0 ? h.Most : (long)(asks * 1.3);
                 rows.Add(new($"{(h.Hands == 0 ? "Nobody works for you." : $"You want {(h.Hands == 1 ? "one person" : $"{h.Hands} people")} to work your land each day there is work, for up to [color=#e3a857]{h.Most}[/color] each. {(h.Came == 0 ? "Nobody" : h.Came)} came today.")} A day in the fields goes for about {asks} here. {h.Purse:N0} coins are put by for it{(h.Hands > 0 && h.Purse < asks ? ", which is not enough for one day" : "")}.",
-                    ($"folk:hands:{h.Hands + 1}:{most}", h.Hands == 0 ? $"Ask for somebody, at up to {most}" : "One more", h.Hands < 12), ($"folk:hands:{h.Hands - 1}:{h.Most}", "One fewer", h.Hands > 0), ($"folk:hands:{h.Hands}:{Math.Max(1, h.Most - step)}", "Offer less", h.Hands > 0), ($"folk:hands:{h.Hands}:{h.Most + step}", "Offer more", h.Hands > 0),
+                    ("folk:hands", h.Hands == 0 ? "Ask for somebody in the village" : "One more", h.Hands < 12 && Here()?.Id == h.Place), ($"folk:fieldhands:{h.Hands - 1}:{h.Most}", "One fewer", h.Hands > 0), ($"folk:fieldhands:{h.Hands}:{Math.Max(1, h.Most - step)}", "Offer less", h.Hands > 0), ($"folk:fieldhands:{h.Hands}:{h.Most + step}", "Offer more", h.Hands > 0),
                     ("folk:purse:100", "Put 100 by", me.Coins >= 100), ("folk:purse:1000", "1,000", me.Coins >= 1000), ("folk:purse:-1", "Take it back", h.Purse > 0)));
             }
         }
@@ -129,12 +129,12 @@ public partial class RealmMain
         var me = _self!; var h = _realm.HoldingOf(me); Croft? Mine() => h != null && N(2) < h.Strips.Count ? h.Strips[N(2)] : null;
         switch (what)
         {
-            case "ground": return _realm.TakeGround(me, at) is { } x ? x.Rough > 0 ? $"It is yours to work. First it has to be cleared: about {x.Rough:0.#} days." : "It is yours to work." : "There is no room to plough here after all.";
+            case "ground": if (_realm.GroundAt(me, at).Price > 0) return "This is another strip, and it costs more."; return _realm.TakeGround(me, at) is { } x ? x.Rough > 0 ? $"It is yours to work. First it has to be cleared: about {x.Rough:0.#} days." : "It is yours to work." : "There is no room to plough here after all.";
             case "leaveland": if (Mine() is { } z) { _realm.LeaveGround(me, z); if (_toLand == z) _toLand = null; } return "You let it go.";
             case "toland": _toLand = Mine(); return "The arrow shows the way.";
             case "heapup": int up = _realm.PickUp(me, at, (Ware)N(2), 10_000); return up > 0 ? $"{up} {Realm.Named((Ware)N(2))}." : "You cannot carry any more.";
             case "heapdown": int down = _realm.PutDown(me, at, (Ware)N(2), 10_000); return $"{down} {Realm.Named((Ware)N(2))} on the heap.";
-            case "hands": _realm.SeekHands(me, N(2), N(3)); return h!.Purse == 0 && N(2) > 0 ? "Nobody will come until you have put coins by to pay them." : "";
+            case "fieldhands": _realm.SeekHands(me, N(2), N(3)); return h!.Purse == 0 && N(2) > 0 ? "Nobody will come until you have put coins by to pay them." : "";
             case "purse": _realm.FillPurse(me, N(2) < 0 ? -h!.Purse : N(2)); return "";
             case "turnout": int out_ = _realm.TurnOut(me, at, 99); return out_ > 0 ? $"{(out_ == 1 ? "It goes" : "They go")} to graze with the rest." : _realm.PlaceAt(at, 1000) is { } v && _realm.NoGrass(me, v) is { } why ? why : "There is no village here to graze with.";
             case "lead": return _realm.Lead(me, at, 1) > 0 ? "It comes along on the rope." : "It will not come.";

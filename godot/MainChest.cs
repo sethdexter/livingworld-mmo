@@ -30,7 +30,7 @@ public partial class RealmMain
         if (inside.Count > 0) rows.Add(new("Take out", inside.Select(w => ($"folk:chestout:{(int)w}", $"{c.Has(w)} {Realm.Named(w)}", true)).ToArray()));
         var arms = Combat.Weapons.Where(x => x.Arm != Arm.None && me.Owns(x.Arm)).Select(x => ($"folk:cheststow:{(int)x.Arm}", $"Lay by {x.Name}", true)).Concat(c.Stowed.Distinct().Select(a => ($"folk:chestarm:{(int)a}", $"Take {Combat.Of(a).Name}", !me.Owns(a)))).ToArray();
         if (arms.Length > 0) rows.Add(new("Weapons", arms));
-        if (!c.Locked) rows.Add(_realm.LockOffer(me, at) is { } o ? new($"{_realm.Souls[o.Who].Name} the smith would put a lock on it for [color=#e3a857]{o.Price:N0}[/color], out of a tool's worth of iron. Without a tool of their own nobody gets through a lock.", ("folk:chestlock", "Have it fitted", me.Coins >= o.Price)) : new("[color=#998c75]No smith near here has the iron to spare for a lock.[/color]"));
+        if (!c.Locked) rows.Add(_realm.LockOffer(me, at) is { } o ? new($"{_realm.Souls[o.Who].Name} the smith would put a lock on it for [color=#e3a857]{o.Price:N0}[/color], out of a tool's worth of iron. Without a tool of their own nobody gets through a lock.", ("folk:crafts", "Speak to them", true)) : new("[color=#998c75]No smith near here has the iron to spare for a lock.[/color]"));
         if (c.Coins == 0 && inside.Count == 0 && !c.Stowed.Any()) rows.Add(new("It is empty.", ("folk:chestbreak", "Take it apart", true)));
     }
     /// <summary>What a button for that does. Null if it is none of these.</summary>
@@ -46,7 +46,6 @@ public partial class RealmMain
             case "chestout": int m = _realm.TakeOut(me, at, (Ware)num(2), 10_000); return m > 0 ? $"{m} {Realm.Named((Ware)num(2))}." : "You cannot carry any more.";
             case "cheststow": return _realm.Stow(me, at, (Arm)num(2)) ? "You lay it in the chest." : "It will not hold any more.";
             case "chestarm": return _realm.Unstow(me, at, (Arm)num(2)) ? "You take it up again." : "You have one on you.";
-            case "chestlock": return _realm.FitLock(me, at) ? "The smith fits a hasp and a lock." : "They cannot do it now.";
         }
         return null;
     }
