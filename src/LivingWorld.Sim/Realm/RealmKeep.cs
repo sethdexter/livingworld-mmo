@@ -81,13 +81,23 @@ public sealed partial class Realm
         {
             var f = Families[i]; if (f.Gone || !Roofed(f) || Shuns(f, who)) continue; double usual = Math.Max(m.Price[(int)Ware.Lodging], Trouble * m.DaysPay);
             if (f.Members.Exists(k => Souls[k].Calling == Job.Innkeeper)) { if (Taken(i) < BedsToLet(f)) all.Add(new(i, true, Math.Max(1, (int)Math.Max(f.Ask[(int)Ware.Lodging], usual)))); continue; }
-            int spare = f.Home!.Design.Beds * 2 - f.Members.Count - Families.Count(g => !g.Gone && g.LodgesWith == i && !Roofed(g)) * 2 - Taken(i); if (spare < 1) continue;
-            double purse = f.Coins / (Comfort * m.DaysPay * Math.Max(1, Adults(f))), wants = 0.45 + 0.5 * Math.Min(1, purse) - 0.05 * Math.Min(5, who.DealingsWith(i)); if (purse > 1.5 && who.DealingsWith(i) < 2) continue;      // those who are well off do not take in strangers
-            all.Add(new(i, false, Math.Max(1, (int)(usual * wants))));
+            int asks = SpareBed(f, m, Taken(i) + OffTheRoad(i), who.DealingsWith(i)); if (asks > 0) all.Add(new(i, false, asks));
         }
         return all.OrderBy(b => b.Price).ToList();
         int Taken(int family) => _settlers.Count(o => o != who && o.Bed == family);
     }
+    /// <summary>
+    /// What a household with room asks of somebody for the night, or nothing where it has no bed to spare or takes no strangers in. It asks
+    /// less the more it could do with the coin and the better it knows them. The same for a played person and for a villager on the road.
+    /// </summary>
+    int SpareBed(Family f, Market m, int taken, int dealings)
+    {
+        int spare = f.Home!.Design.Beds * 2 - f.Members.Count - Families.Count(g => !g.Gone && g.LodgesWith == f.Id && !Roofed(g)) * 2 - taken; if (spare < 1) return 0;
+        double usual = Math.Max(m.Price[(int)Ware.Lodging], Trouble * m.DaysPay), purse = f.Coins / (Comfort * m.DaysPay * Math.Max(1, Adults(f))), wants = 0.45 + 0.5 * Math.Min(1, purse) - 0.05 * Math.Min(5, dealings);
+        return purse > 1.5 && dealings < 2 ? 0 : Math.Max(1, (int)(usual * wants));      // those who are well off do not take in strangers
+    }
+    /// <summary>Villagers on the road who sleep in this household's spare beds tonight.</summary>
+    int OffTheRoad(int family) { int n = 0; foreach (var g in Families) if (g.Trip is { } t && t.Host == family && t.BedDay == Day) n++; return n; }
     /// <summary>Takes a bed from tonight, paid each night until they leave it or cannot pay.</summary>
     public bool TakeBed(Settler who, int family)
     {

@@ -97,8 +97,48 @@ public class Inns
             Reckoned($"after a month of {(w == L ? "beds" : "cheer")} for nothing");
         }
         // Left alone, the keepers ask a fair part of that worth again within two months, wherever a bed is to be had.
+        // (On a day when every bed in the land is let there is none on offer to look at: then the next day, for up to a month.)
         r.RunDays(60); Reckoned("two months on"); int had = 0;
-        foreach (var m in markets) { if (r.OnOffer(m, Ware.Lodging) < 0.5) continue; had++; Assert.True(m.Price[L] > m.Worth[L] * 0.15, $"a bed at {r.Places[m.Seat].Name} goes for {m.Price[L]:0.0}, reckoned at {m.Worth[L]:0.0}"); }
-        Assert.True(had > 0, "no bed on offer anywhere"); Assert.Equal(r.CoinsBrought, r.CountCoins());
+        for (int d = 0; d < 30 && had == 0; d++)
+        {
+            if (d > 0) r.StepDay();
+            foreach (var m in markets) { if (r.OnOffer(m, Ware.Lodging) < 0.5) continue; had++; Assert.True(m.Price[L] > m.Worth[L] * 0.15, $"a bed at {r.Places[m.Seat].Name} goes for {m.Price[L]:0.0}, reckoned at {m.Worth[L]:0.0}"); }
+        }
+        Assert.True(had > 0, "no bed on offer anywhere in a month"); Assert.Equal(r.CoinsBrought, r.CountCoins());
+    }
+
+    /// A villager away at a far market who finds no bed at an inn is taken in by a household with a bed to spare, as a played person would be. Failing that they sleep under the cart, and are the worse for it.
+    [Fact]
+    public void WhoeverIsAwayAtAFarMarketSleepsAtTheInnOrWithAHouseholdThatHasABedToSpareOrUnderTheCart()
+    {
+        int inn = 0, household = 0, cart = 0, felt = 0; var say = new System.Collections.Concurrent.ConcurrentBag<string>();
+        Parallel.ForEach(new[] { 1, 2 }, seed =>
+        {
+            var r = new Realm(new RealmOptions { Seed = seed }); r.RunDays(5 * World.DaysPerYear); int inns = r.NightsAtAnInn, households = r.NightsWithAHousehold, carts = r.NightsUnderTheCart, seenInn = 0, seenHousehold = 0, seenCart = 0, seenFelt = 0;
+            for (int d = 0; d < 2 * World.DaysPerYear; d++)
+            {
+                var before = new Dictionary<int, double>(); foreach (var f in r.Families) if (!f.Gone && f.Trip is { } t) before[t.Who] = r.Souls[t.Who].Health;
+                r.StepDay(); if (r.CountCoins() != r.CoinsBrought) say.Add($"seed {seed}, day {r.Day}: {r.CountCoins() - r.CoinsBrought} coins made out of nothing");
+                var guests = new Dictionary<int, int>();
+                foreach (var f in r.Families)
+                {
+                    if (f.Gone || f.Trip is not { Stays: >= 0, Homeward: false } t || !r.Souls[t.Who].Alive) continue; var p = r.Souls[t.Who]; var village = r.Places[r.Places[t.To].Market.Seat];
+                    if (t.BedDay != r.Day - 1) { seenCart++; if (before.TryGetValue(p.Id, out double was)) { if (p.Health > Math.Max(was, Realm.RestedWithoutABed) + 1e-9) say.Add($"seed {seed}, day {r.Day}: {p.Name} slept under the cart at {village.Name} and is better rested for it ({was:0.000} to {p.Health:0.000})"); if (was > Realm.RestedWithoutABed && p.Health < was) seenFelt++; } continue; }
+                    if (t.Host < 0) { seenInn++; continue; }
+                    seenHousehold++; var host = r.Families[t.Host]; guests[t.Host] = guests.GetValueOrDefault(t.Host) + 1;
+                    if (host.Gone || host.Id == f.Id || host.Place != village.Id || !Realm.Roofed(host)) say.Add($"seed {seed}, day {r.Day}: {p.Name} is said to sleep with a household that is not one of {village.Name}'s under a roof");
+                    if (host.Members.Any(i => r.Souls[i].Calling == Job.Innkeeper)) say.Add($"seed {seed}, day {r.Day}: {p.Name} sleeps at an innkeeper's as if it were anybody's house");
+                }
+                // Nobody lets a bed they have not got (a child born that night may have taken one since).
+                foreach (var (h, n) in guests) { var host = r.Families[h]; if (n > host.Home!.Design.Beds * 2 - host.Members.Count + 1) say.Add($"seed {seed}, day {r.Day}: {n} off the road sleep with a household of {host.Members.Count} that has {host.Home.Design.Beds * 2} places"); }
+            }
+            // What the land counts is what could be seen, but for whoever died or was waylaid before the day was out.
+            foreach (var (name, seen, counted) in new[] { ("at an inn", seenInn, r.NightsAtAnInn - inns), ("with a household", seenHousehold, r.NightsWithAHousehold - households), ("under the cart", seenCart, r.NightsUnderTheCart - carts) })
+                if (seen > counted || seen < counted * 0.9 - 2) say.Add($"seed {seed}: {seen} nights {name} seen, {counted} counted");
+            Interlocked.Add(ref inn, seenInn); Interlocked.Add(ref household, seenHousehold); Interlocked.Add(ref cart, seenCart); Interlocked.Add(ref felt, seenFelt);
+        });
+        Assert.True(say.IsEmpty, string.Join("\n", say.Take(8)));
+        Assert.True(inn > 0 && household > 0 && cart > 0, $"two lands, two years: {inn} nights at an inn, {household} with a household, {cart} under the cart");
+        Assert.True(felt > 0, $"none of {cart} nights under the cart cost anybody their rest");
     }
 }

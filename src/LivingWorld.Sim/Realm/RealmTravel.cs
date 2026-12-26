@@ -124,10 +124,31 @@ public sealed partial class Realm
     /// <summary>A place near by that nobody lives in any more. Its walls and wells still stand.</summary>
     Settlement? Deserted(Point at, double near) => Places.Where(o => !o.Living && Map.Distance(o.Centre, at) < near).OrderBy(o => Map.Distance(o.Centre, at)).FirstOrDefault();
 
+    /// <summary>Nights villagers away at a far market slept at an inn, in a household's spare bed, and under the cart.</summary>
+    public int NightsAtAnInn, NightsWithAHousehold, NightsUnderTheCart;
+
+    /// <summary>
+    /// Where somebody away at a far market sleeps. The inn first. Where it has no bed for what they will give, a household in the market
+    /// village with a bed to spare takes them in, the one that asks least first, for what it would ask of any stranger. Failing that they
+    /// sleep under the cart, which rests nobody (the evening reckons it like a night on the floor).
+    /// </summary>
+    void Lodge(Family f, Journey t, Market m, double inn)
+    {
+        if (inn >= 0.5) { t.BedDay = Day; t.Host = -1; NightsAtAnInn++; return; }
+        var s = Places[m.Seat]; long most = Math.Min(f.Coins, (long)(m.Worth[(int)Ware.Lodging] * 2)); int host = -1, asks = 0;
+        foreach (int i in s.Families)
+        {
+            var h = Families[i]; if (h.Gone || i == f.Id || !Roofed(h) || h.Members.Exists(k => Souls[k].Calling == Job.Innkeeper)) continue;
+            int a = SpareBed(h, m, _settlers.Count(o => o.Bed == i) + OffTheRoad(i), 0); if (a > 0 && a <= most && (host < 0 || a < asks)) { host = i; asks = a; }
+        }
+        if (host < 0) { NightsUnderTheCart++; return; }
+        f.Coins -= asks; long got = Levy(s, asks); Families[host].Coins += got; Families[host].Took += got; t.BedDay = Day; t.Host = host; t.BedCost = asks; NightsWithAHousehold++;
+    }
+
     /// <summary>At a market away from home: buys what will sell back there.</summary>
     void LoadUp(Family f, Journey t, Market m)
     {
-        Buy(f, null, m, Ware.Lodging, 1, m.Worth[(int)Ware.Lodging] * 2);
+        Lodge(f, t, m, Buy(f, null, m, Ware.Lodging, 1, m.Worth[(int)Ware.Lodging] * 2));
         if (t.Stays > 1) return;
         var home = Places[t.From].Market; Load(m, home, (long)(f.Coins * 0.8), t.Means, Room(f));
         for (int w = 0; w < (int)Ware.Building; w++) if (t.Means[w] > 0.3) Buy(f, null, m, (Ware)w, t.Means[w], home.Price[w] * 0.9, dealer: true, into: t.Cargo);

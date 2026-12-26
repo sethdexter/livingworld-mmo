@@ -343,7 +343,7 @@ public sealed class RealmFrames
             if (minding.TryGetValue(id, out var c))
             {
                 Go(at + 0.2 + 0.5 * R(7), new(c.At.X - 1.1 * Math.Cos(c.Facing), c.At.Y - 1.1 * Math.Sin(c.Facing)), false, $"Sets up the stall with {c.Sells.ToString().ToLowerInvariant()}", true, new(c.At.X + 3 * Math.Cos(c.Facing), c.At.Y + 3 * Math.Sin(c.Facing)));
-                at = Math.Max(at + 4, 13.5 + 3 * who.Diligent + R(8)); if (f.Trip?.Who == id) { Go(at, Bed(r.Places[f.Trip.To], p), true, "Puts up for the night"); continue; } Go(at, home, true, "Packs up and goes home");
+                at = Math.Max(at + 4, 13.5 + 3 * who.Diligent + R(8)); if (f.Trip?.Who == id) { var night = Night(f.Trip, p); Go(at, night.At, night.Inside, night.Says); continue; } Go(at, home, true, "Packs up and goes home");
             }
             else if (age < 14) { int games = 1 + (int)(R(7) * 3 * (0.4 + who.Restless)); for (int g = 0; g < games; g++) { Go(at + 0.6 + 2.5 * R(10 + g), Out(s, home, 12 + 40 * who.Restless, p.Seed + day * 5 + g), false, "Plays outside"); Go(at + 0.4 + 1.6 * R(14 + g), home, true, ""); } }
             else if (p.Doing == Doing.Work && p.Acting == Job.Guard && World.Own(p.Seed, day / 6, 89) < 0.4) { Go(wake, home, true, "Comes off the night watch"); Go(18.5 + 1.5 * R(7), p.At, false, "Goes on the night watch", true, Map.About(p.At, 9, p.Seed + day)); continue; }
@@ -381,13 +381,27 @@ public sealed class RealmFrames
         return s.Centre;
     }
     /// <summary>Where a stranger sleeps in a place: at its inn, or in somebody's house.</summary>
+    /// <summary>Where somebody away at a far market spends the night: with the household that took them in, at the inn, or by the cart on the market.</summary>
+    (Point At, bool Inside, string Says) Night(Journey t, Soul p)
+    {
+        var r = Realm; var s = r.Places[r.Places[t.To].Market.Seat]; bool bed = t.BedDay >= r.Day - 1;
+        if (bed && t.Host >= 0 && !r.Families[t.Host].Gone) return (r.HomeOf(r.Families[t.Host]), true, "Puts up for the night with a household");
+        if (!bed) return (Map.About(s.Centre, 9, p.Seed), false, "Beds down under the cart");
+        var inns = s.Families.Where(i => r.Families[i] is { Gone: false } x && x.Members.Exists(k => r.Souls[k].Calling == Job.Innkeeper)).ToList();
+        return (inns.Count > 0 ? r.HomeOf(r.Families[inns[p.Seed % inns.Count]]) : Bed(r.Places[t.To], p), true, "Puts up for the night at the inn");
+    }
     Point Bed(Settlement s, Soul p) => s.Works.FirstOrDefault(w => w.Plan is "inn" or "waystation" && w.Done) is { } inn ? inn.Place.At : s.Families.Count == 0 ? s.Centre : Realm.HomeOf(Realm.Families[s.Families[p.Seed % s.Families.Count]]);
 
     /// <summary>A trader's day: a stretch of road from morning till dusk, and then an inn if there is one near.</summary>
     void Road(Being b, Family f, int id, double wake, Point home)
     {
         var r = Realm; var p = r.Souls[id]; double leaves = wake + 0.5;
-        if (f.Went is not { } w) { if (f.Trip is { Stays: >= 0 } t) b.Day.Enqueue(new Errand { Leaves = 8, To = Bed(r.Places[t.To], p), Inside = true, Says = "Waits for buyers" }); return; }
+        if (f.Went is not { } w)
+        {
+            // Away at the far market they are where they found a bed: the household that took them in, the inn, or by the cart on the market.
+            if (f.Trip is { Stays: >= 0 } t) { var night = Night(t, p); b.Day.Enqueue(new Errand { Leaves = 8, To = night.At, Inside = night.Inside, Says = "Waits for buyers" }); }
+            return;
+        }
         var from = TownPlan.Along(w.Path, w.From); b.Pace = Math.Max(1050, (w.To - w.From) / 9.5);
         if (Map.Distance(b.At, from) > 3) b.Day.Enqueue(new Errand { Leaves = leaves, To = from, Cart = f.HasCart && f.Draws });
         double all = TownPlan.Length(w.Path); bool there = w.To >= all - 1;
@@ -584,6 +598,7 @@ public sealed class RealmFrames
         if (!p.Alive || p.Family < 0) return (p.Name, line, new[] { "Dead or gone." });
         var f = r.Families[p.Family]; var s = r.Places[f.Place]; var facts = new List<string>();
         facts.Add(f.Trip is { } t && t.Who == id ? t.Stays >= 0 && !t.Homeward ? $"Trading in {r.Places[t.To].Name}" : t.Homeward ? $"On the road home from {r.Places[t.To].Name}" : $"On the road to {r.Places[t.To].Name}" : p.Sick ? $"Sick at home in {s.Name}" : $"Lives in {s.Name}");
+        if (f.Trip is { Stays: >= 0, Homeward: false } far && far.Who == id) facts.Add(far.BedDay < day - 1 ? "Sleeps under the cart: no bed to be had for what they can give" : far.Host >= 0 && r.Head(r.Families[far.Host]) is { } host ? $"Has a bed for the night with {host.Name}'s household, for {far.BedCost} {(far.BedCost == 1 ? "coin" : "coins")}" : "Has a bed at the inn");
         if (p.Nature.InWords() is { Length: > 0 } like) facts.Add(like);
         facts.Add($"Family of {f.Members.Count} with {f.Coins:N0} coins"); if (f.Thirst > 0.1) facts.Add("They go short of water"); else if (f.WaterFrom != Spring.None && f.WaterFar > 150) facts.Add($"They carry water {f.WaterFar:N0} m from the {(f.WaterFrom == Spring.Well ? "well" : f.WaterFrom == Spring.Brook ? "brook" : "river")}");
         if (f.Hunger > 0.15) facts.Add("They go hungry"); else if (f.Fields.Count > 0) facts.Add($"They work {f.Fields.Count} strip{(f.Fields.Count == 1 ? "" : "s")} in the fields");

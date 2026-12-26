@@ -95,6 +95,8 @@ public sealed class Journey
     public readonly float[] Cargo = new float[Callings.Wares];
     /// <summary>Days left to stay where they are, once there.</summary>
     public int Stays = -1; public bool Homeward, Packed;
+    /// <summary>The last day they had a bed for the night at the far market, the household that gave it (none: an inn) and what it asked.</summary>
+    public int BedDay = -1, Host = -1, BedCost;
     /// <summary>What they mean to load, and how much.</summary>
     internal readonly float[] Means = new float[Callings.Wares];
 }

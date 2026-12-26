@@ -19,6 +19,16 @@ public class Ways
     {
         var kept = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })); var ahead = kept.Land.Realm; ahead.SetBuilt(kept.You!, ring.ToArray()); ahead.StepDay(); return ahead.Hindered(kept.You!, f.Id) != null;
     }
+    /// <summary>
+    /// True if the longer way stays longer until somebody lays hands on the wall. Where a neighbour gives ground up a week later the way round is
+    /// short again, nobody is hindered any more and nothing is ever pulled down. The same land, run on by itself, says.
+    /// </summary>
+    static bool Lasts(Realm r, Settler who, List<Point> wall)
+    {
+        var kept = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })); var ahead = kept.Land.Realm; ahead.SetBuilt(kept.You!, wall.ToArray());
+        for (int d = 0; d < 300; d++) { ahead.StepDay(); if (ahead.PulledDown(kept.You!).Count > 0) return true; }
+        return false;
+    }
     /// <summary>A household that such a ring would shut in, and the ring. With a gap: the same ring with one square left open, so that their way is longer and nobody is shut in.</summary>
     static (Realm R, Settler Who, Family F, List<Point> Ring)? ShutIn(int from, bool gap = false)
     {
@@ -29,7 +39,7 @@ public class Ways
             {
                 var f = r.Families[i]; if (f.Gone || f.Members.Count == 0) continue;
                 foreach (int out_ in new[] { 3, 4, 5, 6, 7, 8 }) { var ring = Ring(r, who, r.HomeOf(f), out_); if (ring.Count < 4 || r.WouldBeInTheWay(who, ring.ToArray()) is not { } said || !said.Contains("shut") || !said.Contains(r.NameOf(f))) continue; if (!gap) { if (Holds(r, who, f, ring)) return (r, who, f, ring); continue; }
-                    foreach (var open in ring.OrderByDescending(p => Map.Distance(p, s.Centre))) { var wall = ring.Where(p => p != open).ToList(); if (r.WouldBeInTheWay(who, wall.ToArray()) is { } then && then.Contains("further") && then.Contains(r.NameOf(f))) return (r, who, f, wall); } }
+                    foreach (var open in ring.OrderByDescending(p => Map.Distance(p, s.Centre))) { var wall = ring.Where(p => p != open).ToList(); if (r.WouldBeInTheWay(who, wall.ToArray()) is { } then && then.Contains("further") && then.Contains(r.NameOf(f)) && Lasts(r, who, wall)) return (r, who, f, wall); } }
             }
         }
         return null;

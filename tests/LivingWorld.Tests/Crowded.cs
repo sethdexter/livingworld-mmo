@@ -81,7 +81,9 @@ public class Crowded
                 foreach (int i in members)
                 {
                     var p = r.Souls[i]; double was = health[i]; if (!p.Alive) continue;
-                    if (floor.Contains(i)) { onFloor++; Assert.Equal(was < Realm.RestedWithoutABed ? Math.Min(was + 0.02, Realm.RestedWithoutABed) : Math.Max(was - 0.01, Realm.RestedWithoutABed), p.Health, 9); if (Math.Abs(p.Health - Realm.RestedWithoutABed) < 1e-9) atNineTenths++; }
+                    // Whoever is away at a far market is rested by the bed they found there, or by none under the cart, not by the one at home.
+                    bool lay = f.Trip is { Stays: >= 0, Homeward: false } away && away.Who == i ? away.BedDay != r.Day - 1 : floor.Contains(i);
+                    if (lay) { onFloor++; Assert.Equal(was < Realm.RestedWithoutABed ? Math.Min(was + 0.02, Realm.RestedWithoutABed) : Math.Max(was - 0.01, Realm.RestedWithoutABed), p.Health, 9); if (Math.Abs(p.Health - Realm.RestedWithoutABed) < 1e-9) atNineTenths++; }
                     else { inBed++; Assert.Equal(Math.Min(1, was + 0.02), p.Health, 9); }
                 }
             }
