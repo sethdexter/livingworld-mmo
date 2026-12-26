@@ -23,7 +23,7 @@ public partial class RealmMain
     readonly HashSet<int> _unseen = new(), _dead = new();
     readonly List<Crowd.Extra> _others = new();
 
-    const float PersonReach = 3, StallReach = 4.5f, DoorReach = 3.5f, WellReach = 8, TreeSeconds = 6;
+    const float PersonReach = 3, StallReach = 4.5f, DoorReach = 3.5f, WellReach = 8;
     const long NewcomersCoins = 500;
     const float GuardSpeed = 5.6f, LosesThemAt = 45, CatchesAt = 1.5f;
 
@@ -38,7 +38,7 @@ public partial class RealmMain
 
     void BeginFolk(string[] args)
     {
-        AddChild(_me = new Player { Name = "Player", Visible = false });
+        AddChild(_me = new Player { Name = "Player", Visible = false }); BeginFeel(args);
         _me.Ladders = _houses.Ladders = new Ladders();
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--folk-shots" && !_opened) { _shots = args[i + 1]; Callable.From(() => RunFolkShots(_shots)).CallDeferred(); }      // once everything else is set up
     }
@@ -72,7 +72,7 @@ public partial class RealmMain
             _paceAbove = _speed; _speed = 0; _running = false;
             _rig.Tactical = false;
             _houses.SetPlayer(_me.Feet); _houses.MakeSolid();
-            _rig.Fly(_me.Feet + new Vector3(0, 1.1f, 0), 24);
+            _rig.Fly(_me.Feet + new Vector3(0, 1.1f, 0), 30);
         }
         else
         {
@@ -120,15 +120,15 @@ public partial class RealmMain
     /// <summary>Call every frame, before anyone is drawn.</summary>
     void Afoot(float delta)
     {
-        _unseen.Clear(); _others.Clear();
+        _unseen.Clear(); _others.Clear(); Growing(delta); delta = Felt(delta);
         _dead.RemoveWhere(id => { for (int i = 0; i < _frame.Count; i++) if (_frame.Walkers[i].Id == id) return false; return true; });
         _unseen.UnionWith(_dead); DrawAlong(delta); DrawGear(); DrawChests(); DrawHome(); GoesWith();
         if (!_afoot) return;
         var wish = Rooted ? Vector3.Zero : Wish(); if (Rooted) _me.Goal = null; var before = _me.Feet;
         if (wish != Vector3.Zero || _me.Goal != null) { StopFelling(); StopSeeking(); StopTilling(); }
         InTheSaddle();
-        StandInTheWay();
-        _me.Step(delta, wish, Input.IsKeyPressed(Key.Shift));
+        StandInTheWay(); bool springs = Springs(ref wish);
+        _me.Step(delta, wish, springs || Input.IsKeyPressed(Key.Shift));
         if (Deep(MyPoint) && !Deep(new Point(before.X, -before.Z))) { _me.GlobalPosition = before; _me.Goal = null; }
         Felling(delta);
         Seeking(delta);
@@ -140,7 +140,7 @@ public partial class RealmMain
         _houses.SetPlayer(_me.Feet);
         if (_time >= _lookedAt + 0.2) { _lookedAt = _time; Look(); }
         if (_page != "" && _time >= _pagedAt + 1) ShowPage(wait: false);
-        PointTheWay();
+        PointTheWay(); Feel(delta);
     }
 
     // ---- what is at hand ----
@@ -200,7 +200,7 @@ public partial class RealmMain
             case Hand.Stall: Open(_handId < 0 ? "stall" : "trade:" + _handId); break;
             case Hand.Door: int family = -1; Ask(() => family = _realm.FamilyIn(_handId), wait: true); if (family >= 0) Open("trade:" + family); break;
             case Hand.Board: Open("jobs"); break;
-            case Hand.Tree: if (!Busy) { _felling = TreeSeconds; _me.Goal = null; _me.Held = Tool.Axe; } break;
+            case Hand.Tree: if (!Busy) SetToTree(); break;
             case Hand.Water: Seek(Wild.Fish); break;
             case Hand.Ground: bool mine = false; Ask(() => mine = _realm.GroundAt(_self!, MyPoint).What == Footing.Yours, wait: true); if (mine) StartTilling(); else Open("land"); break;
             case Hand.Herd: StartTilling(); break;
@@ -210,19 +210,7 @@ public partial class RealmMain
 
     // ---- felling ----
 
-    float _felling;
-    void StopFelling() { if (_felling <= 0) return; _felling = 0; _me.Rest(); _me.Held = ToolOf(_arm); }
-    void Felling(float delta)
-    {
-        if (_felling <= 0) return;
-        _felling -= delta;
-        _me.Work(Clip.Chop, (TreeSeconds - _felling) / Labour.StrokeSeconds % 1);
-        if (_felling > 0) return;
-        _me.Rest(); _me.Held = ToolOf(_arm);
-        int logs = 0;
-        Ask(() => logs = _realm.CutTree(_self!, MyPoint, 3), wait: true);
-        _hud.Flash(logs > 0 ? $"{logs} logs." : _self!.RoomFor(Ware.Log) == 0 ? "You cannot carry any more." : "There is nothing left here worth felling.");
-    }
+    // How a tree is brought down, stroke by stroke, is in MainFelling.cs.
 
     // ---- fishing, hunting, gathering ----
 
@@ -312,6 +300,7 @@ public partial class RealmMain
 
     void PointTheWay()
     {
+        if (PointToProspect()) return;
         if (_heading is not { State: JobState.Open } job) { _hud.SetWay(null); PointToLand(); PointToFight(); return; }
         if (_toLand != null) { PointToLand(); return; }
         var to = Main.V(job.Job.At) - _me.Feet; to.Y = 0; float yaw = _rig.Yaw, far = to.Length();
@@ -341,7 +330,7 @@ public partial class RealmMain
                 case "jobs": gone = !JobsPage(rows, out title, out note); break;
                 case "beds": gone = !BedsPage(rows, out title, out note); break;
                 case "stall": gone = !StallPage(rows, out title, out note); break;
-                case "mine": MyPage(rows, out title, out note); break;
+                case "mine": MyPage(rows, out title, out note); LearntRow(rows); break;
                 case "land": LandPage(rows, out title, out note); break;
                 case "muster": gone = !MusterPage(rows, out title, out note); break;
                 case "wanted": gone = !WantedPage(rows, out title, out note); break;
@@ -613,12 +602,13 @@ public partial class RealmMain
     async void RunFolkShots(string dir)
     {
         DirAccess.MakeDirRecursiveAbsolute(dir); int bad = 0;
+        // Between pictures nothing is drawn, which makes a run without a graphics card several times quicker. It needs --fixed-fps.
         async Task Frames(int n) { for (int i = 0; i < n; i++) { Present(0.05f); _time += 0.05; await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); } }
         // A picture at once, for a page that will not wait: the box is laid in the three frames before it.
-        async Task Quick(string picture) { await Frames(3); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng($"{dir}/{picture}.png"); }
+        async Task Quick(string picture) { RenderingServer.RenderLoopEnabled = true; await Frames(3); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng($"{dir}/{picture}.png"); }
         // Agrees to something in the trade box as Agree does, with a picture of the box once the line is ticked and before hands are shaken.
         async Task<bool> AgreeShown(string page, Func<Term, bool> which, string picture) { Open(page); if (_box == null || _self is not { } me) return false; var about = Topic(page); var at = MyPoint; var terms = new List<Term>(); Ask(() => terms = about != Talk.All ? Here() is { } s ? _realm.Terms(me, s.Id, about, at) : new() : _realm.Terms(me, page.StartsWith("person:") ? _realm.Souls[int.Parse(page[7..])].Family : int.Parse(page[6..]), at), wait: true); if (terms.FirstOrDefault(which) is not { } t) return false; FolkDo($"want:{t.Id}"); if (about == Talk.All) FolkDo("even"); await Quick(picture); FolkDo($"shake:{_box?.Stamp}"); return true; }
-        async Task Snap(string name) { await Frames(14); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png"); }
+        async Task Snap(string name) { await Frames(12); RenderingServer.RenderLoopEnabled = true; await Frames(2); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png"); RenderingServer.RenderLoopEnabled = false; }
         void Check(bool ok, string what) { GD.Print($"folk {(ok ? "ok  " : "FAIL")} {what}"); if (!ok) bad++; }
         void To(Point p) { _me.Teleport(Main.V(Clear(p) ?? p)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); }
         void Hour() { Take(_frames.Next()); _hourPart = 0.5; }
@@ -1310,7 +1300,7 @@ public partial class RealmMain
                 // A young troll makes for its hut when a stranger comes, and its page shuts when it is in: the picture is taken at once.
                 Open($"person:{id}"); await Frames(3); bool open = _page != ""; var (who, what, facts) = _frames.Describe(id);
                 Check(open && facts.Any(f => f.Contains(says)), $"{who}, {what.ToLowerInvariant()}, strength {_realm.Souls[id].Health * 100:0} of 100{(open ? "" : ", and its page would not stay open")}: \"{string.Join(". ", facts.Take(2))}\"");
-                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng($"{dir}/{picture}.png"); if (_page == "") GD.Print($"folk --   (the page had closed by the time of the picture {picture})"); ClosePage(); me.Lodges = true; To(Off(150)); me.Lodges = false; await Frames(2);
+                RenderingServer.RenderLoopEnabled = true; await Frames(1); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng($"{dir}/{picture}.png"); if (_page == "") GD.Print($"folk --   (the page had closed by the time of the picture {picture})"); ClosePage(); me.Lodges = true; To(Off(150)); me.Lodges = false; await Frames(2);
             }
             Open("mine"); await Frames(3); ClosePage(); await Frames(2);
             await Look(i => Young(i) && Thin(i), "01-a-thin-young-troll-at-a-hungry-camp", "the youngest eat last");
@@ -1612,7 +1602,7 @@ public partial class RealmMain
             var towns = _frame.Places.OrderByDescending(p => p.People).ToList(); var town = towns[0]; int can = -1, going = 0; foreach (var p in towns) { town = p; To(p.Centre); Open("jobs"); var work = _realm.Terms(_self, p.Id, Talk.Work, MyPoint); going = work.Count; can = work.FindIndex(t => t.No == null); if (can >= 0) break; } await Snap("03-work"); Check(can >= 0, $"{going} jobs going in {town.Name}, all in the trade box");
             if (can >= 0) { Agree("jobs", t => t.No == null); Check(_heading != null, $"takes one: {_heading?.Job.Text}"); Open("mine"); await Snap("04-you"); ClosePage(); }
 
-            int c = Enumerable.Range(0, _frame.Trees.Length).Where(i => _frame.Trees[i] > 120 && !_realm.ByWater(LivingWorld.Sim.Land.Middle(i))).OrderBy(i => Map.Distance(LivingWorld.Sim.Land.Middle(i), town.Centre)).First(); To(LivingWorld.Sim.Land.Middle(c)); Look(); Check(_hand == Hand.Tree, $"in the wood: {_prompt}"); Use(); await Frames(30); await Snap("05-felling"); await Frames(150); Check(_self.Has(Ware.Log) > 0, $"{_self.Has(Ware.Log)} logs");
+            int c = Enumerable.Range(0, _frame.Trees.Length).Where(i => _frame.Trees[i] > 120 && !_realm.ByWater(LivingWorld.Sim.Land.Middle(i))).OrderBy(i => Map.Distance(LivingWorld.Sim.Land.Middle(i), town.Centre)).First(); To(LivingWorld.Sim.Land.Middle(c)); Look(); Check(_hand == Hand.Tree, $"in the wood: {_prompt}"); Use(); await Frames(90); await Snap("05-felling"); await Frames(240); Check(_self.Has(Ware.Log) > 0, $"{_self.Has(Ware.Log)} logs");
             int greens = _self.Has(Ware.Greens); for (int k = 0; k < 4 && _self.Has(Ware.Greens) == greens; k++) { Seek(Wild.Greens); await Frames(40); if (k == 0) await Snap("05b-gathering"); await Frames(120); } Check(_self.Has(Ware.Greens) > greens, $"gathers {_self.Has(Ware.Greens) - greens} greens"); Seek(Wild.Game); await Frames(150); Check(!Busy, $"hunts: {_self.Has(Ware.Meat)} meat, {_self.Has(Ware.Hide)} hides");
             Point? bank = null; foreach (int k in LivingWorld.Sim.Land.Round(town.Centre, 2400).Where(k => _realm.Land.Kind[k] is Terrain.River or Terrain.Brook).OrderBy(k => Map.Distance(LivingWorld.Sim.Land.Middle(k), town.Centre)).Take(60)) { var q = LivingWorld.Sim.Land.Middle(k); for (int a = 0; a < 8 && bank == null; a++) { var e = new Point(q.X + 19 * Math.Cos(a * 0.785), q.Y + 19 * Math.Sin(a * 0.785)); if (!_realm.Land.Wet(e) && _realm.ByWater(e)) bank = e; } if (bank != null) break; }
             if (bank is { } edge) { _me.Teleport(Main.V(edge)); Look(); Check(_hand == Hand.Water, $"at the water: {_prompt}"); for (int k = 0; k < 5 && _self.Has(Ware.Fish) == 0; k++) { Seek(Wild.Fish); await Frames(50); if (k == 0) await Snap("05c-fishing"); await Frames(110); } Check(_self.Has(Ware.Fish) > 0, $"catches {_self.Has(Ware.Fish)} fish"); }

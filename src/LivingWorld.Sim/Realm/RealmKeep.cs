@@ -21,7 +21,11 @@ public sealed partial class Booth
 /// <summary>A bed somebody would let a settler have, and what they ask for a night.</summary>
 public readonly record struct Lodging(int Family, bool Inn, int Price);
 /// <summary>What came of a while spent fishing, hunting or gathering, and what to say about it.</summary>
-public readonly record struct Find(Ware What, int Count, string Say);
+public readonly record struct Find(Ware What, int Count, string Say)
+{
+    /// <summary>Whether there was anything to try for: only then is something learnt by it.</summary>
+    internal bool Tried { get; init; }
+}
 
 /// <summary>How a player keeps body and soul together: off the same water and woods as everybody, and under somebody's roof.</summary>
 public sealed partial class Realm
@@ -35,26 +39,37 @@ public sealed partial class Realm
     public bool ByWater(Point at) { for (int i = 0; i < 8; i++) { double a = i * Math.PI / 4; if (Land.Wet(new Point(at.X + 12 * Math.Cos(a), at.Y + 12 * Math.Sin(a)))) return true; } return Land.Wet(at); }
 
     /// <summary>A while spent looking for food in the wild, out of what is left there for everybody.</summary>
+    /// <summary>How much more somebody finds who has done it often: nothing for a beginner, half as much again and a little for the best.</summary>
+    static double Knack(Settler who, Job craft) => 1 + 0.75 * (who.CraftSkill(craft) - Mastery.Least);
     public Find Seek(Settler who, Wild what, Point at)
+    {
+        var found = Look(who, what, at); var craft = what switch { Wild.Fish => Job.Fisher, Wild.Game => Job.Hunter, _ => Job.Forager };
+        // Whoever stood where there was nothing to look for has learnt nothing by it.
+        return found.Tried && who.Practise(craft, found.Count > 0 ? Mastery.PerFind : Mastery.PerMiss) is > 0 and var level ? found with { Say = $"{found.Say} You are getting better at this: {Mastery.InWords(who.CraftSkill(craft))} (level {level})." } : found;
+    }
+    /// <summary>Brings a tree down that somebody has cut through, for so many logs out of the wood here. Returns the logs in the pack and the level it brought them to, or 0.</summary>
+    public (int Logs, int Level) BringDown(Settler who, Point at, int logs) { int got = CutTree(who, at, logs); return (got, got > 0 ? who.Practise(Job.Woodcutter, Mastery.PerTree) : 0); }
+
+    Find Look(Settler who, Wild what, Point at)
     {
         int stretch = WildStock.Of(at); if (stretch < 0 || !_settlers.Contains(who) || what is Wild.Grass or Wild.Clay) return new(Ware.Fish, 0, "There is nothing here for you.");
         double finds = WildStock.Finds(what, stretch); if (WildStock.Left(what, stretch) < 5) finds = 0;
         if (what == Wild.Fish)
         {
-            if (!ByWater(at)) return new(Ware.Fish, 0, "You are too far from the water."); return Got(Ware.Fish, Chanced(Catch * finds), finds, "Nothing bites.", "This water is nearly fished out.");
+            if (!ByWater(at)) return new(Ware.Fish, 0, "You are too far from the water."); return Got(Ware.Fish, Chanced(Catch * finds * Knack(who, Job.Fisher)), finds, "Nothing bites.", "This water is nearly fished out.");
         }
         if (what == Wild.Game)
         {
             if (Land.Trees[Land.At(at)] < 40) return new(Ware.Meat, 0, "Game keeps to the woods."); if (!Combat.Weapons.Any(x => x.Arm != Arm.None && who.Owns(x.Arm))) return new(Ware.Meat, 0, "You have nothing to hunt with.");
-            var hunt = Got(Ware.Meat, _rng.Chance(Stalks * finds * (who.Owns(Arm.Spear) ? 1.4 : 1)) ? MeatOfOne : 0, finds, "Something breaks away through the brush. You lose it.", "The tracks here are old. This wood is nearly hunted out."); if (hunt.Count > 0) who.Take(Ware.Hide, 1); return hunt;
+            var hunt = Got(Ware.Meat, _rng.Chance(Stalks * finds * (who.Owns(Arm.Spear) ? 1.4 : 1) * Knack(who, Job.Hunter)) ? MeatOfOne : 0, finds, "Something breaks away through the brush. You lose it.", "The tracks here are old. This wood is nearly hunted out."); if (hunt.Count > 0) who.Take(Ware.Hide, 1); return hunt;
         }
-        var got = Got(Ware.Greens, Chanced(Pick * finds * (Season == 3 ? 0.4 : 1)), finds, "You find nothing fit to eat.", "Others have been over this ground before you."); if (got.Count > 0 && _rng.Chance(HerbsAPick * finds) && who.Take(Ware.Herb, 1) > 0) return got with { Say = got.Say + " And a bundle of herbs." }; return got;
+        var got = Got(Ware.Greens, Chanced(Pick * finds * (Season == 3 ? 0.4 : 1) * Knack(who, Job.Forager)), finds, "You find nothing fit to eat.", "Others have been over this ground before you."); if (got.Count > 0 && _rng.Chance(HerbsAPick * finds) && who.Take(Ware.Herb, 1) > 0) return got with { Say = got.Say + " And a bundle of herbs." }; return got;
 
         int Chanced(double n) { int whole = (int)n; return whole + (_rng.Chance(n - whole) ? 1 : 0); }
         Find Got(Ware w, int n, double left, string none, string bare)
         {
-            n = Math.Min(n, who.RoomFor(w)); if (n <= 0) return new(w, 0, who.RoomFor(w) == 0 ? "You cannot carry any more." : left < 0.35 ? bare : none);
-            n = who.Take(w, (int)Math.Round(WildStock.Take(what, stretch, n))); return new(w, n, $"{n} {Named(w)}.");
+            n = Math.Min(n, who.RoomFor(w)); if (n <= 0) return new(w, 0, who.RoomFor(w) == 0 ? "You cannot carry any more." : left < 0.35 ? bare : none) { Tried = who.RoomFor(w) > 0 };
+            n = who.Take(w, (int)Math.Round(WildStock.Take(what, stretch, n))); return new(w, n, $"{n} {Named(w)}.") { Tried = true };
         }
     }
 

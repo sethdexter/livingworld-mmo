@@ -51,7 +51,7 @@ public partial class RealmMain
     }
     void Strike(double toward)
     {
-        if (!_afoot || _downFor >= 0 || _fray == null || !_fray.Strike(_arm, toward)) return;
+        if (!_afoot || _downFor >= 0 || _fray == null) return; if (!_fray.Strike(_arm, toward)) { Holds(toward); return; } Swung();
         StopFelling(); _me.Goal = null; _me.Face(_me.Feet + new Vector3((float)Math.Cos(toward), 0, (float)-Math.Sin(toward)));
     }
     /// <summary>True while the player cannot walk: a blow is on its way, or they are down.</summary>
@@ -86,7 +86,7 @@ public partial class RealmMain
     void Fraying(float delta)
     {
         if (_self is not { } me) return;
-        _folkMoves ??= Moves.Of("human"); _trollMoves ??= Moves.Of("troll"); _fray ??= new Fray(me);
+        _folkMoves ??= Moves.Of("human"); _trollMoves ??= Moves.Of("troll"); _fray ??= new Fray(me) { Winds = true };
         int hour = _frame.Day * 24 + _frame.Hour; if (_restedTo >= 0 && hour > _restedTo) { me.Rest(hour - _restedTo); Meet(); if (me.DaysHungry > 0 && _toldHungry != me.DaysHungry) _hud.Flash(me.DaysHungry > 2 ? "You are weak with hunger. Buy something to eat." : "You have nothing to eat. No wound mends on an empty stomach."); _toldHungry = me.DaysHungry; } _restedTo = hour;
         var at = MyPoint; bool awake = me.Health > 0 && _downFor < 0, within = _me.Feet.Y < OutOfReach; int folk = 0;
         for (int i = 0; i < _crowd.SeenIds.Count; i++) if (_crowd.SeenAt[i].DistanceTo(_me.Feet) < Stands && _realm.Souls[_crowd.SeenIds[i]] is { Clan: < 0, Calling: Job.Guard } && _fray.Side(_crowd.SeenIds[i]) == null) folk++;
@@ -112,7 +112,7 @@ public partial class RealmMain
         }
 
         _guarding = _arm == Arm.SwordAndShield && awake && (_guardAsked || _shots == null && (Input.IsMouseButtonPressed(MouseButton.Right) || Input.IsKeyPressed(Key.Ctrl)));
-        foreach (var n in _fray.Step(delta, at, _me.Facing, _guarding, within, Free))
+        foreach (var n in Told(_fray.Step(delta, at, _me.Facing, _guarding, within, Free)))
             switch (n.What)
             {
                 case FrayNews.FoeKilled when n.By >= 0:

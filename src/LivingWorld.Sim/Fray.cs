@@ -68,6 +68,18 @@ public static class Combat
     public const int WakesWith = 20, MendsPerHour = 3, MendsAfterHours = 2;
     /// <summary>Below this, a person limps and cannot run.</summary>
     public const int Limps = 40;
+
+    /// <summary>
+    /// A spring out of the way, for whoever fights with their breath in mind (<see cref="Fray.Winds"/>): how long it lasts, for how much of that
+    /// nothing touches them, how fast it carries them, and the breath it takes out of a chestful of 1.
+    /// </summary>
+    public const double SpringSeconds = 0.38, SpringClear = 0.3, SpringPace = 8, SpringBreath = 0.3;
+    /// <summary>How far beyond a club's reach a spring may already have carried somebody for it still to have been that club they sprang from.</summary>
+    public const double SpringNear = 1.8;
+    /// <summary>The breath a blow takes for each second it lasts, what comes back in a second, and how long after an effort it starts to.</summary>
+    public const double BlowBreath = 0.16, BreathBack = 0.5, BreathAfter = 0.35;
+    /// <summary>How long an opening lasts after a club has been slipped, and how much harder a blow into it lands.</summary>
+    public const double OpeningSeconds = 1.5, OpeningHarm = 1.7;
 }
 
 public enum FoeDoing { Coming, Swinging, Resting, Reeling, Down, Leaving }
@@ -157,6 +169,10 @@ public enum FrayNews
     AllyDown,
     /// <summary>They have gone back to what they were at.</summary>
     AllyLeft,
+    /// <summary>A club comes down where the person has just sprung from. For a moment there is an opening.</summary>
+    Slipped,
+    /// <summary>A blow has taught the person something: Harm is the level it brought them to with what is in hand.</summary>
+    Learnt,
 }
 
 public readonly record struct FrayEvent(FrayNews What, int Foe, int Harm, Point At, double Facing, int By = -1);
@@ -224,11 +240,48 @@ public sealed class Fray
         return n;
     }
 
+    // ---- breath, and springing out of the way ----
+
+    /// <summary>
+    /// Whether this person fights with their breath in mind, can spring out of the way, and fights as well as they have learnt to. Off, a fight goes
+    /// as it did before there was such a thing: every blow alike, as fast as they can be struck.
+    /// </summary>
+    public bool Winds;
+    /// <summary>How much breath they have, from 1 down to nothing.</summary>
+    public double Breath { get; private set; } = 1;
+    double _spring = -1, _springs, _restIn, _opening; Arm _arm;
+    /// <summary>True while they are springing out of the way, and which way, as an angle on the map.</summary>
+    public bool Springing => _spring >= 0;
+    public double SpringsToward => _springs;
+    /// <summary>How far through it, from 0 to 1.</summary>
+    public double SpringPart => _spring < 0 ? 0 : Math.Min(1, _spring / Combat.SpringSeconds);
+    /// <summary>Seconds left of an opening: a blow landed in it is a heavy one.</summary>
+    public double Opening => _opening;
+    /// <summary>Springs out of the way. A blow that has not landed yet is given up for it. False without the breath, or while they reel.</summary>
+    public bool Spring(double toward)
+    {
+        if (!Winds || _spring >= 0 || _winded > 0 || _who.Health <= 0 || _who.Limps && Breath < 0.6 || Breath < Combat.SpringBreath || _swing >= 0 && _landed && SwingPart < 0.8) return false;
+        _swing = -1; _spring = 0; _springs = toward; Breath -= Combat.SpringBreath; _restIn = Combat.BreathAfter; return true;
+    }
+    /// <summary>What a blow with this takes out of them.</summary>
+    double Costs(Arm arm) => Combat.BlowBreath * Combat.Of(arm).Seconds * Mastery.Breath(_who.ArmSkill(arm));
+    void Breathe(double seconds)
+    {
+        _opening = Math.Max(0, _opening - seconds); if (_spring >= 0 && (_spring += seconds) >= Combat.SpringSeconds) _spring = -1;
+        if (_swing < 0 && _spring < 0 && (_restIn -= seconds) <= 0) Breath = Math.Min(1, Breath + Combat.BreathBack * (_who.DaysHungry > 0 ? 0.6 : 1) * seconds);
+    }
+
     /// <summary>Starts a blow with what is in hand, toward an angle on the map. False if one is already on its way, or there is nothing to strike with.</summary>
     public bool Strike(Arm arm, double toward)
     {
         var with = Combat.Of(arm);
         if (_swing >= 0 || _winded > 0 || with.Harm <= 0 || _who.Health <= 0) return false;
+        if (Winds)
+        {
+            // Out of breath nobody can lift it. What is left is enough for one more blow, and then there is none.
+            _arm = arm; if (_spring >= 0 || Breath < Costs(arm) * 0.5) return false; Breath = Math.Max(0, Breath - Costs(arm)); _restIn = Combat.BreathAfter;
+            double skill = _who.ArmSkill(arm); with = with with { Harm = (int)Math.Round(with.Harm * Mastery.Harm(skill)), Seconds = with.Seconds * Mastery.Pace(skill) };
+        }
         // A dull edge bites less, and every blow dulls it.
         if (Upkeep.Of(arm) is { } gear) { with = with with { Harm = (int)Math.Round(with.Harm * _who.Keenness(gear)) }; _who.Stroke(gear); }
         _with = with; _toward = toward; _swing = 0; _landed = false;
@@ -384,6 +437,7 @@ public sealed class Fray
         bool awake = _who.Health > 0, reached = inReach; var at = person;
         bool alive = awake;
         _winded = Math.Max(0, _winded - seconds);
+        if (Winds) Breathe(seconds);
         if (!alive) _swing = -1;
 
         // The person's own blow.
@@ -408,7 +462,8 @@ public sealed class Fray
                 if (best == null) _news.Add(new(FrayNews.Swished, -1, 0, at, _toward));
                 else
                 {
-                    Lands(best, _with, _with.Harm, -1);
+                    Lands(best, _with, _opening > 0 ? (int)Math.Round(_with.Harm * Combat.OpeningHarm) : _with.Harm, -1); _opening = 0;
+                    if (Winds && _who.Practise(_with.Arm, Mastery.PerBlow) is > 0 and var level) _news.Add(new(FrayNews.Learnt, -1, level, at, _toward));
                 }
             }
             if (_swing >= _with.Seconds) _swing = -1;
@@ -458,7 +513,8 @@ public sealed class Fray
                         f.Swung = true;
                         // Whoever has stepped out of reach, out of the arc or behind a wall since it was aimed is missed.
                         bool lands = alive && inReach && gap <= Combat.TrollReach && Math.Abs(Turn(f.Facing, toPerson)) <= Combat.TrollArc && (clear == null || clear(f.At, at));
-                        if (!lands) _news.Add(new(FrayNews.Dodged, f.Id, 0, f.At, f.Facing));
+                        if (ally == null && _spring >= 0 && _spring < Combat.SpringClear && gap <= Combat.TrollReach + Combat.SpringNear) { _opening = Combat.OpeningSeconds; _news.Add(new(FrayNews.Slipped, f.Id, 0, f.At, f.Facing)); if (_arm != Arm.None && _who.Practise(_arm, Mastery.PerSlip) is > 0 and var level) _news.Add(new(FrayNews.Learnt, -1, level, at, _toward)); }
+                        else if (!lands) _news.Add(new(FrayNews.Dodged, f.Id, 0, f.At, f.Facing));
                         else if (ally != null)
                         {
                             bool caught = Combat.Of(ally.Arm).Guards && ally.Doing is AllyDoing.Coming or AllyDoing.Resting && Math.Abs(Turn(ally.Facing, toPerson + Math.PI)) <= Combat.ShieldArc; int harm = caught ? (int)Math.Ceiling(Combat.TrollHarm * Combat.ShieldLets) : Combat.TrollHarm;

@@ -39,6 +39,8 @@ public partial class Player : CharacterBody3D
     public bool Hooded;
     /// <summary>In the saddle: how much faster than on foot, as a part of it, and how high the body sits. Both are nought on foot.</summary>
     public float Swifter, Seat;
+    /// <summary>How fast time goes for them, as a part of what the clock says: less in the moment a blow lands.</summary>
+    public float Tempo = 1;
     /// <summary>How fast the feet go behind a raised shield, in metres a second, and how much a wound slows them.</summary>
     const float GuardSpeed = 1.8f, WoundedPace = 0.7f;
     /// <summary>Which way the body faces, as an angle on the map: 0 is east and a quarter turn is north.</summary>
@@ -243,7 +245,7 @@ public partial class Player : CharacterBody3D
         for (int i = 0; i < steps; i++)
         {
             float y = GlobalPosition.Y;
-            Velocity = wish * (speed / steps);      // MoveAndSlide moves by a whole frame's worth each call
+            Velocity = wish * (speed * Tempo / steps);      // MoveAndSlide moves by a whole frame's worth each call
             MoveAndSlide();
             var at = GlobalPosition;
             at.Y = Settle(at with { Y = y }, part);

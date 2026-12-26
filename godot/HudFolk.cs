@@ -17,8 +17,8 @@ public partial class RealmHud
     const float FolkWide = 440, FolkTall = 520;
 
     Pain _pain = null!;
-    const string FootHelp = "WASD or a click walks  ·  Shift runs  ·  F does what is nearest  ·  J you and your jobs  ·  L land and beasts  ·  G take up arms  ·  Q and E turn  ·  wheel zooms  ·  Tab back up";
-    const string ArmedHelp = "click or V strikes toward the pointer  ·  hold right mouse or Ctrl to raise a shield  ·  step back out of a club's reach  ·  G changes what is in hand  ·  WASD walks  ·  Shift runs";
+    const string FootHelp = "WASD or a click walks  ·  Shift runs  ·  Space springs aside  ·  F does what is nearest  ·  O what to do next  ·  J you and your jobs  ·  L land and beasts  ·  G take up arms  ·  Q and E turn  ·  wheel zooms  ·  Tab back up";
+    const string ArmedHelp = "click or V strikes toward the pointer  ·  Space springs aside: do it as the club falls, then strike  ·  right mouse or Ctrl raises a shield  ·  G changes what is in hand  ·  WASD walks  ·  Shift runs";
     public void SetArmed(bool armed) => _footHelp.Text = armed ? ArmedHelp : FootHelp;
     /// <summary>A wince of red, from 0 to 1, that fades by itself.</summary>
     public void Wince(float strength) => _pain.Left = Mathf.Max(_pain.Left, Mathf.Clamp(strength, 0, 1));

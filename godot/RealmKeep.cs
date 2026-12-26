@@ -25,7 +25,7 @@ public partial class RealmMain
     /// <summary>The land to go on with, or null for a new one. Runs that take pictures or measure neither open one nor leave one behind.</summary>
     Kept? OpenKept(string[] args)
     {
-        string? file = _openNext; _openNext = null; _opened = file != null; _keeps = !args.Any(a => a is "--folk-shots" or "--realm-shots" or "--realm-fps");
+        string? file = _openNext; _openNext = null; _opened = file != null; _keeps = !args.Any(a => a is "--folk-shots" or "--feel-shots" or "--realm-shots" or "--realm-fps");
         if (file == null) { if (!_keeps || _nextSeed != 1) return null; file = args.Contains("--seed") ? LandFile : Lands().FirstOrDefault(); }
         if (file == null) return null;
         try
@@ -57,6 +57,7 @@ public partial class RealmMain
             _hud.SetButtons(_speed, _paused, _running); _hud.Flash("The land is as you left it.");
         }
         if (_told != null) _hud.Flash(_told);
+        Opening(kept != null);
     }
 
     Kept Now() => new()
@@ -104,7 +105,7 @@ public partial class RealmMain
         string file = Path.Combine(ProjectSettings.GlobalizePath(dir), "kept.land"); File.Delete(file); await snap("13-before-saving"); ulong t0 = Time.GetTicksMsec(); var all = Keeping.Write(Now()); ulong t1 = Time.GetTicksMsec(); Keeping.Save(all, file); ulong t2 = Time.GetTicksMsec();
         _openNext = file; var it = new RealmMain { Name = "Opened" }; Visible = false; _hud.Visible = false; GetTree().Root.AddChild(it); check(it._opened && it._self != null, $"the land opens again: {all.Length / 1e6:0} MB, {new FileInfo(file).Length / 1e6:0} MB in the file, {t1 - t0} ms to take down, {t2 - t1} ms to write, {Time.GetTicksMsec() - t2} ms to open");
         for (int i = 0; i < 20; i++) { it.Present(0.05f); await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
-        await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); it.GetViewport().GetTexture().GetImage().SavePng($"{dir}/14-opened-again.png");
+        RenderingServer.RenderLoopEnabled = true; await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); it.GetViewport().GetTexture().GetImage().SavePng($"{dir}/14-opened-again.png");
         check(it._afoot && it._me.Feet.DistanceTo(_me.Feet) < 0.5f && it._self!.Coins == _self!.Coins && it._arm == _arm && it._frame.Day == _frame.Day && it._frame.Hour == _frame.Hour, $"with the player where they were ({it._me.Feet.DistanceTo(_me.Feet):0.00} m off), {it._self!.Coins} coins, day {it._frame.Day}, {it._frame.Hour}:00");
         // The one on screen has a player standing about in it, whom people see and trolls come for. So it is a third, that nobody has looked at, that has to go on as this one does.
         // Written down afresh: since the first writing frames have gone by, in which the game told this land once more where the player stands, and far out on the map that place wobbles by its last digit.

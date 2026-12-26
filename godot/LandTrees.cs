@@ -1,0 +1,74 @@
+using Godot;
+using LivingWorld.Sim;
+using System;
+using System.Collections.Generic;
+namespace LivingWorld.View;
+
+/// <summary>One tree as it is drawn: which cell of the land it stands in, which of the trees there it is, where its foot is and how large it is.</summary>
+public readonly record struct StandingTree(int Cell, int K, Vector3 At, float Size, float Turn, bool Pine);
+
+// The land says how much wood stands in a cell; where each tree of it stands is only drawn. For somebody with an axe the tree in front of
+// them has to be one tree, that can be walked up to, falls, and is gone.
+public partial class Land
+{
+    /// <summary>Trees the player has brought down since the land was opened. The land has that much less wood in the cell as well.</summary>
+    readonly HashSet<(int Cell, int K)> _felled = new();
+    readonly List<(StandingTree Tree, Node3D Pivot, ShaderMaterial Look, Vector3 Over, double Age, bool Down)> _falling = new();
+    readonly Queue<Node3D> _stumps = new();
+    ArrayMesh? _stump;
+    /// <summary>How long a tree takes to come down, and how long it then lies before it is only logs, in seconds.</summary>
+    const float FallSeconds = 1.7f, LiesSeconds = 5;
+    /// <summary>A tree has struck the ground: where, and how large it was.</summary>
+    public Action<Vector3, float>? Landed;
+
+    /// <summary>The next tree of a cell, from the cell's own numbers: always the same one for the same place in the row.</summary>
+    (float X, float Y, float Size, float Turn, bool Pine, bool Small) OneTree(int x, int y, int c, int k, bool thick, float larger, ref uint h)
+    {
+        const int cell = LivingWorld.Sim.Land.Cell; const float corner = LivingWorld.Sim.Land.Corner; h = Pal.Hash(h + 977u * (uint)(k + 1)); bool small = thick && k % 3 == 2;
+        return (corner + (x + Pal.Unit(h)) * cell, corner + (y + Pal.Unit(h >> 9)) * cell, (small ? 0.35f + 0.35f * Pal.Unit(h >> 17) : 1.0f + 1.0f * Pal.Unit(h >> 17)) * larger, Pal.Unit(h >> 4) * Mathf.Tau, _map.Height[c] > 0.5f ? Pal.Unit(h >> 13) < 0.8f : Pal.Unit(h >> 13) < 0.25f, small);
+    }
+
+    /// <summary>The nearest tree worth an axe that stands within reach of somebody's feet, or null. Undergrowth does not count.</summary>
+    public StandingTree? TreeNear(Vector3 feet, float reach)
+    {
+        if (_trees.Length == 0) return null; const int side = LivingWorld.Sim.Land.Side, cell = LivingWorld.Sim.Land.Cell; const float corner = LivingWorld.Sim.Land.Corner;
+        int cx = (int)((feet.X - corner) / cell), cy = (int)((-feet.Z - corner) / cell); StandingTree? best = null; float least = reach;
+        for (int y = Math.Max(0, cy - 1); y <= Math.Min(side - 1, cy + 1); y++) for (int x = Math.Max(0, cx - 1); x <= Math.Min(side - 1, cx + 1); x++)
+        {
+            int c = y * side + x, wood = _trees[c]; if (wood < 12) continue; uint h = Mix(x, y); int count = 9 + (int)(Mathf.Sqrt(wood / 255f) * 14);
+            for (int k = 0; k < count; k++)
+            {
+                var (px, py, size, turn, pine, small) = OneTree(x, y, c, k, true, 1, ref h); if (small || _felled.Contains((c, k))) continue; var at = new Vector3(px, 0, -py); float far = new Vector2(px - feet.X, -py - feet.Z).Length();
+                if (far < least) { least = far; best = new(c, k, at, size, turn, pine); }
+            }
+        }
+        return best;
+    }
+
+    /// <summary>Brings a tree down, away from somewhere, and leaves a stump.</summary>
+    public void Topple(StandingTree tree, Vector3 from)
+    {
+        if (!_felled.Add((tree.Cell, tree.K))) return; _treesStale = true;
+        var away = tree.At - from; away.Y = 0; if (away.LengthSquared() < 0.01f) away = Vector3.Right; away = away.Normalized();
+        // A copy of the wood's own look, because the crown of a tree that falls is seen, however near the walker stands.
+        var look = (ShaderMaterial)_solid.Duplicate(); var pivot = new Node3D { Position = tree.At + new Vector3(0, 0.35f, 0) }; AddChild(pivot);
+        pivot.AddChild(new MeshInstance3D { Mesh = (tree.Pine ? _pines : _oaks).Mesh, MaterialOverride = look, Transform = new Transform3D(new Basis(Vector3.Up, tree.Turn).Scaled(Vector3.One * tree.Size), Vector3.Zero) });
+        _falling.Add((tree, pivot, look, Vector3.Up.Cross(away), 0, false));
+        if (_stump == null) { var b = new MeshBuilder(); b.Lathe(Vector3.Zero, 7, Pal.Bark, (0.4f, 0), (0.31f, 0.36f)); b.Lathe(new Vector3(0, 0.36f, 0), 7, new Color(0.62f, 0.47f, 0.29f), (0.31f, 0), (0, 0.03f)); _stump = b.Build(); }
+        var stump = new MeshInstance3D { Mesh = _stump, MaterialOverride = _solid, Position = tree.At, Scale = Vector3.One * tree.Size }; AddChild(stump); _stumps.Enqueue(stump); if (_stumps.Count > 80) _stumps.Dequeue().QueueFree();
+    }
+
+    /// <summary>Carries falling trees on. Call every frame.</summary>
+    public void Fall(float delta)
+    {
+        for (int i = _falling.Count - 1; i >= 0; i--)
+        {
+            var f = _falling[i]; f.Age += delta; float part = Mathf.Clamp((float)f.Age / FallSeconds, 0, 1), tilt = Mathf.Pow(part, 2.6f);
+            // It gives a little when it strikes, and lies on its branches.
+            float bounce = f.Age > FallSeconds ? 0.05f * Mathf.Exp(-(float)(f.Age - FallSeconds) * 6) * Mathf.Sin((float)(f.Age - FallSeconds) * 16) : 0;
+            f.Pivot.Basis = new Basis(f.Over, tilt * 1.46f - Mathf.Abs(bounce)); float leaf = Mathf.Clamp((float)f.Age * 2.5f, 0, 1); f.Look.SetShaderParameter("clearing", leaf >= 1 ? Vector4.Zero : new Vector4(f.Tree.At.X, f.Tree.At.Z, 0.01f - leaf, 1.01f - leaf));
+            if (!f.Down && part >= 1) { f.Down = true; Landed?.Invoke(f.Tree.At + Vector3.Up.Cross(f.Over) * -4 * f.Tree.Size, f.Tree.Size); }
+            if (f.Age > FallSeconds + LiesSeconds) { f.Pivot.QueueFree(); _falling.RemoveAt(i); } else _falling[i] = f;
+        }
+    }
+}

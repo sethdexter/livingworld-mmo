@@ -13,7 +13,7 @@ public class LivingOffTheLand
     public void WhatTheyCatchComesOutOfTheWater()
     {
         var r = new Realm(new RealmOptions { Seed = 3 }); var who = r.Settle(0); var at = Bank(r); int s = WildStock.Of(at); double left = r.WildStock.Left(Wild.Fish, s);
-        int all = 0; for (int i = 0; i < 20; i++) all += r.Seek(who, Wild.Fish, at).Count; Assert.InRange(all, 25, 40); Assert.Equal(all, who.Has(Ware.Fish)); Assert.Equal(left - all, r.WildStock.Left(Wild.Fish, s), 0);
+        int all = 0; for (int i = 0; i < 20; i++) all += r.Seek(who, Wild.Fish, at).Count; Assert.InRange(all, 25, 52); Assert.Equal(all, who.Has(Ware.Fish)); Assert.Equal(left - all, r.WildStock.Left(Wild.Fish, s), 0);
         r.WildStock.Take(Wild.Fish, s, 1e9); Assert.Equal(0, r.Seek(who, Wild.Fish, at).Count); Assert.Equal(all, who.Has(Ware.Fish));
     }
 

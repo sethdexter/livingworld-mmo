@@ -208,7 +208,7 @@ public partial class RealmMain : Node3D
 
     public override void _UnhandledInput(InputEvent e)
     {
-        if (BuildInput(e) || FolkInput(e)) return;
+        if (BuildInput(e) || FeelInput(e) || FolkInput(e)) return;
         if (e is InputEventMouseButton { Pressed: true } click)
         {
             if (click.ButtonIndex == MouseButton.WheelUp) _rig.Zoom(1 / 1.12f);
@@ -554,10 +554,8 @@ public partial class Land : Node3D
                 float larger = thick ? 1 : 1.6f;
                 for (int k = 0; k < count; k++)
                 {
-                    h = Pal.Hash(h + 977u * (uint)(k + 1));
-                    float px = corner + (x + Pal.Unit(h)) * cell, py = corner + (y + Pal.Unit(h >> 9)) * cell, size = (thick && k % 3 == 2 ? 0.35f + 0.35f * Pal.Unit(h >> 17) : 1.0f + 1.0f * Pal.Unit(h >> 17)) * larger, turn = Pal.Unit(h >> 4) * Mathf.Tau;
-                    bool pine = _map.Height[c] > 0.5f ? Pal.Unit(h >> 13) < 0.8f : Pal.Unit(h >> 13) < 0.25f;
-                    bool small = thick && k % 3 == 2;
+                    var (px, py, size, turn, pine, small) = OneTree(x, y, c, k, thick, larger, ref h);
+                    if (_felled.Contains((c, k))) continue;
                     var into = near && !small ? pine ? pines : oaks : pine ? farPines : farOaks;
                     float cs = Mathf.Cos(turn) * size, sn = Mathf.Sin(turn) * size;
                     into.AddRange(new[] { cs, 0, sn, px, 0, size, 0, 0, -sn, 0, cs, -py });
@@ -1089,11 +1087,12 @@ public partial class RealmHud : CanvasLayer
     }
 
     public void SetWaiting(bool waiting) => _wait.Visible = waiting;
+    public void ClearFlash() { _flashLeft = 0; _flash.Visible = false; }
     public void Flash(string text) { _flash.Text = text; _flash.Visible = true; _flashLeft = 6; }
 
     public override void _Process(double delta)
     {
         if (_flashLeft > 0 && (_flashLeft -= delta) <= 0) _flash.Visible = false;
-        Middle();
+        Middle(); ShowFeel();
     }
 }
