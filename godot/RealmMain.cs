@@ -572,6 +572,7 @@ public partial class Land : Node3D
     }
 
     /// <summary>Draws the fields again when somebody has worked on them within the hour.</summary>
+    public void Fields(Frame f) { _frame = f; Fields(); }
     public void Fields() { if (_frame.Commons.Length > 0) Commons(); }
 
     /// <summary>

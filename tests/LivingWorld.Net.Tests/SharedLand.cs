@@ -166,4 +166,21 @@ public class SharedLand
         }
         finally { File.Delete(file); }
     }
+
+    /// <summary>Whoever looks for land is shown where it is, one key sets them to work on their strip until something stops them, and everybody sees it turned within the hour.</summary>
+    [Fact]
+    public void AStripIsPeggedOutWorkedOnAndSeenByAll()
+    {
+        var (host, a, b, both, ann, bob) = SharedFights.Pair(); using var h = host; using var p = a; using var q = b; var r = host.Realm; Assert.Equal(0, r.Season); ann.Take(Ware.Grain, 400); typeof(Settler).GetProperty("Coins")!.SetValue(ann, 100000L);
+        var s = r.Places.Where(x => x.Living).OrderByDescending(x => x.People).First(); SharedFights.Place(host, a, new(s.Centre.X + 3, s.Centre.Y)); Until(host, both, () => false, 0.5); Assert.Empty(a.Pegs);
+        a.Do("heart:land"); Assert.True(Until(host, both, () => a.Pegs.Length == 1 && a.Aims.Here.Any(x => x.Id == "land"), 12)); Assert.Empty(b.Pegs); Assert.DoesNotContain("days go by", string.Join(" ", a.Aims.Long.SelectMany(x => x.Rungs).Select(x => x.How)));
+        var to = a.Aims.Here.First(x => x.Id == "land").At; SharedFights.Place(host, a, to); Assert.True(Until(host, both, () => a.Stands.Prompt.StartsWith("L  "), 5), a.Stands.Prompt);
+        var strip = r.TakeGround(ann, to); Assert.NotNull(strip); typeof(Croft).GetProperty("Rough")!.SetValue(strip, 0.0); SharedFights.Place(host, a, strip.At); Assert.True(Until(host, both, () => a.Stands.Prompt.StartsWith("F  plough and sow"), 5), a.Stands.Prompt); long hour = host.Clock.Hour;
+        // One press, and the second spell follows the first by itself. Then they walk off, and it ends.
+        a.Do("use"); double first = 0; Assert.True(Until(host, both, () => { if (first == 0) first = strip.Sown; return first > 0 && strip.Sown > first; }, 25), $"{strip.Sown} {a.Stands.Prompt}");
+        Assert.True(Until(host, both, () => b.Now!.Commons.Any(c => c.Strips.Any(x => x.Family == -2 && x.State == 1)), 5)); Assert.Equal(hour, host.Clock.Hour); Assert.Single(a.Pegs); Assert.Empty(b.Pegs);
+        SharedFights.Place(host, a, new(strip.At.X + 90, strip.At.Y)); double left = strip.Sown; Until(host, both, () => false, 8); Assert.Equal(left, strip.Sown);
+        // With the day's work done F does nothing more, and says so.
+        SharedFights.Place(host, a, strip!.At); typeof(Settler).GetField("Worked", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(ann, 1.0); Assert.True(Until(host, both, () => a.Stands.Prompt.StartsWith("You have done a day's work"), 5), a.Stands.Prompt); string? told = null; a.Told += t => told = t; a.Do("use"); Assert.True(Until(host, both, () => told?.Contains("day's work") == true, 3));
+    }
 }

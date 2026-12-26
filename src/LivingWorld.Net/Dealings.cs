@@ -101,11 +101,7 @@ sealed partial class Dealings
         if (ruin != null) return (Hand.Ruin, 0, null, "F  look over the ruin");
         if (ByWell(0)) return (Hand.Board, 0, null, "F  ask at the well who needs work done");
         if (_realm.HoldingOf(Me) is { Beasts: > 0 } h2 && _realm.Pasture(h2.Place) is { } grass && Map.Distance(grass, At) < 150) return (Hand.Herd, 0, null, $"F  mind your {(h2.Beasts == 1 ? "beast" : $"{h2.Beasts} beasts")}  ·  L  your land and beasts");
-        if (_realm.GroundAt(Me, At) is { What: not (Footing.None or Footing.New) } g && (g.What == Footing.Yours || !_realm.ByWater(At))) return (g.What == Footing.Yours ? Hand.Ground : Hand.Nothing, 0, null, g.What switch
-        {
-            Footing.Yours => (g.Strip!.Rough > 0 ? "F  clear your strip" : _realm.Season switch { 0 => "F  plough and sow your strip", 1 => "F  weed your strip", 2 => "F  reap your strip", _ => "This strip is yours" }) + "  ·  L  your land and beasts",
-            Footing.Taken => g.No ?? "", _ => g.No ?? (g.What == Footing.Free ? "L  this strip is nobody's" : "L  there is room for one more strip here"),
-        });
+        if (OnGround() is { } on) return (on.Works ? Hand.Ground : Hand.Nothing, 0, null, on.Prompt);
         if (_realm.HearthOf(Me, At) != null) return (Hand.Home, 0, null, "F  see to your hearth");
         if (_realm.ByWater(At)) return (Hand.Water, 0, null, "F  fish  ·  C  gather what grows");
         if (Sim.Land.At(At) is >= 0 and var c2 && c2 < Now.Trees.Length && Now.Trees[c2] >= WoodToFell) return (Hand.Tree, 0, null, "F  fell a tree  ·  H  hunt  ·  C  gather what grows" + (Me.Has(Ware.Log) > 0 ? "  ·  U  split logs into planks" : ""));
@@ -148,7 +144,7 @@ sealed partial class Dealings
         var what = _busy; _busy = Busy.None;
         if (what == Busy.Raise) OnePiece(now); else if (what == Busy.Split) OnePlank(now);
         else if (what == Busy.Fell) { int logs = _realm.CutTree(Me, At, 3); _word = logs > 0 ? $"{logs} logs." : Me.RoomFor(Ware.Log) == 0 ? "You cannot carry any more." : "There is nothing left here worth felling."; }
-        else if (what is Busy.Till or Busy.Clear) _word = _realm.TillHere(Me, At).Say; else if (what == Busy.Mind) _word = _realm.Mind(Me, At).Say; else if (what == Busy.Craft) _word = _realm.WorkShop(Me, At).Say;
+        else if (what is Busy.Till or Busy.Clear) OneSpell(now); else if (what == Busy.Mind) _word = _realm.Mind(Me, At).Say; else if (what == Busy.Craft) _word = _realm.WorkShop(Me, At).Say;
         else _word = _realm.Seek(Me, what switch { Busy.Fish => Wild.Fish, Busy.Hunt => Wild.Game, _ => Wild.Greens }, At).Say;
     }
     double _clock, _drankAt = -9; Croft? _toLand;
@@ -305,6 +301,7 @@ sealed partial class Dealings
     /// <summary>A key they have pressed, or a button of the page. Anything else is met with a shrug.</summary>
     public void Do(string what, double now)
     {
+        _turfOn = -9;
         switch (what)
         {
             case "close": Open(""); return;
@@ -389,7 +386,7 @@ sealed partial class Dealings
             case Hand.Board: Open("jobs"); break;
             case Hand.Shop: Begin(Busy.Craft, now, SpellSeconds); break;
             case Hand.Herd: Begin(Busy.Mind, now, SpellSeconds); break;
-            case Hand.Ground: Begin(_realm.GroundAt(Me, At).Strip is { Rough: > 0 } ? Busy.Clear : Busy.Till, now, SpellSeconds); break;
+            case Hand.Ground: Till(now); break;
             case Hand.Water: Begin(Busy.Fish, now, SeekSeconds); break;
             case Hand.Tree: Begin(Busy.Fell, now, FellSeconds); break;
         }

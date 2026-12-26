@@ -42,7 +42,10 @@ public sealed class Visit : IDisposable
     public event Action<Blow>? Felt;
     /// <summary>How our own body is, as last told.</summary>
     /// <summary>What we could do, as last told: our jobs, what is worth doing near by, and what to work towards. "heart:" and "way:" with an id pick one.</summary>
-    public Aims Aims { get; private set; } = Aims.None; public event Action? Aimed;
+    public Aims Aims { get; private set; } = Aims.None;
+    /// <summary>The strips of ground that stand pegged out for us: ours while they are bare, and what we could have.</summary>
+    public Point[][] Pegs { get; private set; } = Array.Empty<Point[]>();
+    public event Action? Aimed;
     public Body Body { get; private set; } = new(1, 1, 0, 0, 1); public event Action? BodyTold;
 
     /// <summary>Everything built by hand near us: whose yard it is in, and whether we may build on it. The number goes up when it changes. A lot is a new one each time it has changed.</summary>
@@ -174,6 +177,7 @@ public sealed class Visit : IDisposable
             case Tells.Things: var things = new Thing[from.GetByte()]; for (int i = 0; i < things.Length; i++) things[i] = new((Job)from.GetShort(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetInt(), from.GetInt(), (Own)from.GetByte()); Things = things; return;
             case Tells.Page: Page = Protocol.UnpackPage(from.GetRemainingBytesMemory()); Paged?.Invoke(Page); return;
             case Tells.Aims: Aims = Aims.Unpack(from.GetRemainingBytesMemory()); Aimed?.Invoke(); return;
+            case Tells.Pegs: { var all = new Point[from.GetByte()][]; for (int i = 0; i < all.Length; i++) { all[i] = new Point[from.GetByte()]; for (int k = 0; k < all[i].Length; k++) all[i][k] = new(from.GetFloat(), from.GetFloat()); } Pegs = all; return; }
             case Tells.Body: Body = new(from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetFloat()); BodyTold?.Invoke(); return;
             case Tells.Blow: Felt?.Invoke((Blow)from.GetByte()); return;
             case Tells.Built:

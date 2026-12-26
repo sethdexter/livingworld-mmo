@@ -70,10 +70,11 @@ public sealed partial class Host
                 d.Goes(_time);
                 if (did || d.Stale || d.Reading && _time >= g.PagedAt + 1 || !d.Reading && g.Shown != null) { d.Stale = false; ShowPage(g); }
                 var s = d.Stands(); if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); w.Put((byte)s.Arm); w.Put(s.Limps); w.Put(s.Planks); w.Put(s.Blocks); w.Put(s.Hooded); w.Put(s.Chalk.Plan); w.Put(s.Chalk.Yard); w.Put(s.Chalk.X); w.Put(s.Chalk.Z); w.Put(s.Chalk.Turns); Send(g, w); }
+                if (_time >= g.PeggedAt + 0.4) TellPegs(g);
                 if (d.Word() is { } word) { var w = new NetDataWriter(); w.Put((byte)Tells.Word); w.Put(word); Send(g, w); }
             }
             TellAims();
-            if (_guests.Values.Any(g => g.Deals.Rebuilt)) { foreach (var g in _guests.Values) g.Deals.Rebuilt = false; TellHomes(); }
+            if (_guests.Values.Any(g => g.Deals.Rebuilt || g.Deals.Tilled)) { foreach (var g in _guests.Values) g.Deals.Rebuilt = g.Deals.Tilled = false; TellHomes(); }
         }
         finally { Monitor.Exit(_gate); }
     }
@@ -85,6 +86,12 @@ public sealed partial class Host
     {
         if (_guests.Values.Where(g => _time >= g.AimedAt + AimsHold && !g.Brawl.Rooted(_time)).MinBy(g => g.AimedAt) is not { } g) return; g.AimedAt = _time; var packed = g.Deals.Aims().Pack(); if (g.Aims != null && packed.AsSpan().SequenceEqual(g.Aims)) return;
         g.Aims = packed; var w = new NetDataWriter(); w.Put(packed); Send(g, w);
+    }
+    /// <summary>Tells somebody of the ground that is pegged out for them, if it is other ground than before.</summary>
+    void TellPegs(Guest g)
+    {
+        g.PeggedAt = _time; var all = g.Deals.Pegs().Take(50).ToArray(); if (all.Length == g.Pegged.Length && all.Zip(g.Pegged).All(p => p.First.AsSpan().SequenceEqual(p.Second))) return; g.Pegged = all.Select(e => e.ToArray()).ToArray();
+        var w = new NetDataWriter(); w.Put((byte)Tells.Pegs); w.Put((byte)all.Length); foreach (var e in all) { int n = Math.Min(e.Length, 255); w.Put((byte)n); for (int i = 0; i < n; i++) { w.Put((float)e[i].X); w.Put((float)e[i].Y); } } Send(g, w);
     }
     /// <summary>Tells everybody of the workshops and heaps within sight, when anything about them has changed.</summary>
     void LayOut()

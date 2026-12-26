@@ -62,7 +62,7 @@ public partial class OnlineMain : Node3D
         if (_shots == null) AddAway(root);
 
         _lands = new(Kept, name, host, port); _visit = new Visit(host, port, password: password, who: key => _lands.For(key, Anyway));
-        _visit.Turned += f => { bool again = _frame is { } was && was.Day == f.Day && was.Hour == f.Hour; _frame = f; if (_begun) { _houses.Take(f); if (!again) _land.Take(f); } };
+        _visit.Turned += f => { bool again = _frame is { } was && was.Day == f.Day && was.Hour == f.Hour, tilled = again && !ReferenceEquals(_frame!.Commons, f.Commons); _frame = f; if (_begun) { _houses.Take(f); if (!again) _land.Take(f); else if (tilled) _land.Fields(f); } };
         _visit.Put += at => { if (!_begun) return; if (_downAt >= 0) { _downAt = -1; _me.Rest(); } _me.Teleport(Main.V(at), _me.Facing); };
         _visit.Said += (who, text) => { if (who > 0) _spoke = who; _talk.Add((_time, who == 0 ? $"You say: {text}" : $"Somebody near you says: {text}")); };
         _visit.Paged += page => { if (page == null && _guide) return; _guide = false; if (page != null && _longOpen) { _longOpen = false; _hud.Aims(null, ""); } _hud.SetSheet(page); }; _visit.Told += text => { _hud.Flash(text); _told.Add(text); };
@@ -222,6 +222,7 @@ public partial class OnlineMain : Node3D
         if (OS.GetCmdlineUserArgs().Contains("--breath")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(9); await Breathless(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--raising")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Raising(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--hut") ? "hut" : "house"); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--aims")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Aimless(Wait, Snap); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--plot")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Plotting(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--hoods")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(9); await Hoods(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--guide")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); Guide(true); await Wait(1); await Snap("1-guide"); Guide(false); _note.Visible = true; _note.Text = "I could not find the well."; await Wait(0.5); await Snap("2-note"); _note.EmitSignal(LineEdit.SignalName.TextSubmitted, _note.Text); await Wait(1.5); await Snap("3-noted"); GD.PrintErr($"guide: told '{string.Join(" / ", _told)}'"); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--gift")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Gift(Wait, Snap); GetTree().Quit(0); return; }

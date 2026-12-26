@@ -9,12 +9,15 @@ namespace LivingWorld.View;
 // What there is to do, as a guest of a server: the server says what, and this lists it, points the way to what is picked and says when a step is done.
 public partial class OnlineMain
 {
-    string? _aim; Prospect? _toward; bool _aimed, _longOpen; HashSet<string>? _behind;
+    string? _aim; Prospect? _toward; bool _aimed, _longOpen, _wantsLand; Pegs? _pegs; HashSet<string>? _behind;
 
     /// <summary>Every frame: lays the lists out anew when they have changed. The panels themselves leave alone what says the same.</summary>
     void Aiming()
     {
+        if (_pegs == null) AddChild(_pegs = new Pegs()); _pegs.Round(_visit.Pegs.ToList());
         if (!_aimed) return; _aimed = false; var a = _visit.Aims; var here = a.Here.Select(p => p with { Metres = Map.Distance(p.At, MyPoint) }).ToList();
+        // With their heart newly set on land, the ground they could have is what the arrow shows, unless they are after something else.
+        if (_wantsLand && a.Heart == "land") { _wantsLand = false; if (_aim == null && here.Exists(p => p.Id == "land")) _aim = "land"; }
         if (_aim != null) { _toward = here.FirstOrDefault(p => p.Id == _aim); if (_toward == null) _aim = null; }
         if (a.Long.Length > 0 && RealmMain.NewStep(a.Long, ref _behind) is { } step) { _sounds.Play(Noise.Better, 1, pitch: step.Whole ? 0.8f : 1); _hud.Flash(step.Say); }
         _hud.SetProspects(a.Jobs.Select(j => (j.Id, j.What, j.Why, j.On && _aim == null)).ToList(), here, _aim, a.Foremost); if (_longOpen) _hud.Aims(a.Long, a.Heart);
@@ -23,7 +26,7 @@ public partial class OnlineMain
     void Picks(string id)
     {
         if (id == "longer") { LongRun(!_longOpen); return; }
-        if (id.StartsWith("heart:")) _visit.Do(id); else if (id.StartsWith("way:")) { _aim = null; _toward = null; _visit.Do(id); } else if (_aim == id) { _aim = null; _toward = null; } else _aim = id; _aimed = true;
+        if (id.StartsWith("heart:")) { _wantsLand = id == "heart:land" && _visit.Aims.Heart != "land"; _visit.Do(id); } else if (id.StartsWith("way:")) { _aim = null; _toward = null; _visit.Do(id); } else if (_aim == id) { _aim = null; _toward = null; } else _aim = id; _aimed = true;
     }
     void NextAim() { var all = _visit.Aims.Here; if (all.Length == 0) return; int i = Array.FindIndex(all, p => p.Id == _aim) + 1; if (i >= all.Length) { _aim = null; _toward = null; _aimed = true; } else Picks(all[i].Id); }
 

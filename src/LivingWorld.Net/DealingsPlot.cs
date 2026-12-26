@@ -1,0 +1,48 @@
+using LivingWorld.Sim;
+namespace LivingWorld.Net;
+
+// Working their own strip spell after spell, and what is pegged out on the ground for them. As when somebody plays alone, only that the days
+// belong to everybody here: nobody can let them go by.
+sealed partial class Dealings
+{
+    Turf _turf; Point _turfAt; double _turfOn = -9; Frame? _turfIn; Point[]? _couldHave;
+    /// <summary>The fields look other than they did, by this player's doing.</summary>
+    public bool Tilled { get; set; }
+
+    /// <summary>What the ground under their feet is to them. To find whether a strip would fit takes a while, so it is kept while they stay about there.</summary>
+    Turf Ground()
+    {
+        if (_turfIn == Now && _clock < _turfOn + 1 && Map.Distance(At, _turfAt) < 0.5) return _turf; (_turfAt, _turfOn, _turfIn) = (At, _clock, Now); return _turf = _realm.GroundAt(Me, At);
+    }
+    bool Seeks => Me.HeartOn == "land" && _realm.HoldingOf(Me) is not { Strips.Count: > 0 };
+
+    /// <summary>What to say of the ground here, and whether F works it. Null if there is nothing to be said of it.</summary>
+    (bool Works, string Prompt)? OnGround()
+    {
+        var g = Ground(); if (g.What == Footing.None || g.What == Footing.New && !Seeks || g is { What: Footing.Beside or Footing.New, No: not null } || g.What != Footing.Yours && _realm.ByWater(At)) return null;
+        return g.What switch
+        {
+            Footing.Yours => (true, (_realm.AsksHere(Me, At) is not { } asks ? "Your strip wants nothing just now" : Me.DayLeft(_realm.Day) < 0.01 ? "You have done a day's work here" : $"F  {asks} your strip") + "  ·  L  your land and beasts"),
+            Footing.Taken => (false, g.No ?? ""), _ => (false, g.No ?? (g.What == Footing.Free ? "L  this strip is nobody's" : g.What == Footing.New ? "L  you could break new ground here" : "L  there is room for one more strip here")),
+        };
+    }
+    void Till(double now)
+    {
+        // With nothing to do here, or no strength left for it, the land says so at once.
+        if (_realm.AsksHere(Me, At) == null || Me.DayLeft(_realm.Day) < 0.01) { _word = _realm.TillHere(Me, At).Say; return; }
+        Begin(_realm.GroundAt(Me, At).Strip is { Rough: > 0 } ? Busy.Clear : Busy.Till, now, SpellSeconds);
+    }
+    /// <summary>One spell done, and on with the next, until the day or the work is done or they walk off.</summary>
+    void OneSpell(double now)
+    {
+        var did = _realm.TillHere(Me, At); _word = did.Say; if (!did.Done) return; Tilled = true; _turfOn = -9; if (_realm.AsksHere(Me, At) == null) return; if (Me.DayLeft(_realm.Day) < 0.01) { _word += " That is a day's work."; return; }
+        _busy = _realm.GroundAt(Me, At).Strip is { Rough: > 0 } ? Busy.Clear : Busy.Till; _busyUntil = now + SpellSeconds;
+    }
+
+    /// <summary>What stands pegged out for them and nobody else: what is theirs and still bare, the strip they stand on if they could have it, or else the one that would be least trouble to come by, if they are looking for land.</summary>
+    public List<Point[]> Pegs()
+    {
+        var all = new List<Point[]>(); if (_realm.HoldingOf(Me) is { } h) foreach (var x in h.Strips) if (x.Sown < 1 && x.Reaped <= 0) all.Add(x.Edge); if (!Seeks) _couldHave = null;
+        var g = Ground(); if (g.No == null && (Seeks && g.What == Footing.New || g.What is Footing.Free or Footing.Beside) && g.Edge != null) all.Add(g.Edge); else if (_couldHave != null) all.Add(_couldHave); return all;
+    }
+}

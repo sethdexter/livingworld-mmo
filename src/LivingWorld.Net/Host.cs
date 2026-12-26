@@ -50,7 +50,7 @@ public sealed partial class Host : IDisposable
         /// <summary>Who they are in the land, and the secret by which they are known again.</summary>
         public required string Secret; public required Dealings Deals;
         public Standing? Stood; public string? Shown; public Thing[] Laid = Array.Empty<Thing>(); public required Brawl Brawl; public float? Blow; public double BlowAt;
-        public double PagedAt, AimedAt = -9, Asks = 10; public byte[]? Aims; public readonly Queue<string> Wants = new();
+        public double PagedAt, AimedAt = -9, Asks = 10; public byte[]? Aims; public Point[][] Pegged = Array.Empty<Point[]>(); public double PeggedAt = -9; public readonly Queue<string> Wants = new();
         /// <summary>Which of the land's settlers they are, what they have asked of the builder's hand, what they have put up on this visit, and what they have been told stands.</summary>
         public required int Who; public double Hands = 12; public readonly Queue<Wish> Wishes = new(); public readonly List<(Yard Yard, Lot Lot, Laid Piece)> Built = new(); public readonly Dictionary<Lot, (int Keeper, int Version, bool May, int Doors)> Shows = new();
     }
@@ -105,7 +105,7 @@ public sealed partial class Host : IDisposable
         _part += delta / _o.SecondsPerHour;
         if (!_hasReady && _next == null && _part > 0.4) _next = Task.Run(() => { var t = System.Diagnostics.Stopwatch.StartNew(); Frame f; lock (_gate) f = _frames.Next(); WorstHour = Math.Max(WorstHour, t.Elapsed.TotalMilliseconds); return f; });
         // The coming hour goes out as soon as it is known, so that every game has it when the hour turns.
-        if (_next is { IsCompleted: true }) { _ready = _next.GetAwaiter().GetResult(); _next = null; _hasReady = true; if (_rebuilt) { _rebuilt = false; lock (_gate) _frames.HomesNow(_ready); } foreach (var g in _guests.Values) SendHour(g, _ready); }
+        if (_next is { IsCompleted: true }) { _ready = _next.GetAwaiter().GetResult(); _next = null; _hasReady = true; if (_rebuilt) { _rebuilt = false; lock (_gate) { _frames.HomesNow(_ready); _frames.FieldsNow(_ready); } } foreach (var g in _guests.Values) SendHour(g, _ready); }
         if (_part >= 1)
         {
             if (_hasReady) { _now = _ready; _hasReady = false; _part = Math.Min(_part - 1, 0.3); }
@@ -293,7 +293,7 @@ public sealed partial class Host : IDisposable
     /// </summary>
     void TellHomes()
     {
-        var now = _now.Copy(); _frames.HomesNow(now); _now = now; _rebuilt = _next != null; if (_hasReady) { _ready = _ready.Copy(); _frames.HomesNow(_ready); }
+        var now = _now.Copy(); _frames.HomesNow(now); _frames.FieldsNow(now); _now = now; _rebuilt = _next != null; if (_hasReady) { _ready = _ready.Copy(); _frames.HomesNow(_ready); _frames.FieldsNow(_ready); }
         foreach (var g in _guests.Values) { SendHour(g, _now); if (_hasReady) SendHour(g, _ready); }
     }
     /// <summary>A house was changed while the coming hour was being worked out, which may not know of it.</summary>

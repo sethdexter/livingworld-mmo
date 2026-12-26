@@ -39,7 +39,9 @@ sealed partial class Dealings
     public Aims Aims()
     {
         var jobs = Mine().Take(20).Select(t => { int left = t.Due - _realm.Day; return new InHand("way:" + Name(t.Job), t.Job.Text.TrimEnd('.'), $"{t.Job.Pay:N0} coins, {(left <= 0 ? "due today" : left == 1 ? "1 day left" : $"{left} days left")}. {(Ready(t) ? "Go and " + What(t.Job) : $"You need {t.Job.Count - t.Did} {Realm.Named(t.Job.What)}")}.", _heading == t); }).ToArray();
-        return new(jobs, _realm.Prospects(Me, At, Now.Hour).ToArray(), _realm.Ambitions(Me, At).ToArray(), Me.HeartOn);
+        // The days belong to everybody here, so nobody can let them go by.
+        var far = _realm.Ambitions(Me, At).Select(a => a.Id != "land" ? a : a with { Rungs = a.Rungs.Select(r => r with { How = r.How.Replace(" When it wants nothing, F there lets the days go by.", "") }).ToArray() }).ToArray();
+        _couldHave = Seeks ? _realm.LandFor(Me, At)?.Edge : null; return new(jobs, _realm.Prospects(Me, At, Now.Hour).ToArray(), far, Me.HeartOn);
     }
     /// <summary>Something picked from those lists. True if it was that.</summary>
     bool AimDo(string what)
