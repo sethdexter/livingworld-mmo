@@ -99,13 +99,30 @@ public sealed partial class Realm
             foreach (var b in own) { if (b.Gear.Ready) kit = 1; else { var need = Callings.Of(b.Job)!.Kit; kit = Math.Max(kit, 1 - Lacks(b).Sum(l => (double)l.N) / Math.Max(1, need.Sum(k => k.N))); } }
             all.Add(new("trade", "A trade and a workshop", "What you make with your hands is worth more than what you carry.", new Rung[]
             {
-                new("A day at a craft", "Ask in a village whose bench stands idle. They let it by the day.", Once("craft", who.Crafts.Keys.Any(k => OwnCrafts.Any(o => o.Job == k)))),
-                new("A workshop of your own", "Mark one out in a village, or buy a set somebody has done with.", own.Count > 0),
-                new("All the gear in it", own.Count > 0 && kit < 1 ? "It still wants " + string.Join(", ", Lacks(own[0]).Select(l => $"{l.N} {Named(l.W)}")) + "." : "Bring what it lacks, and put it together.", own.Exists(b => b.Gear.Ready), kit),
+                new("A day at a craft", ADay(), Once("craft", who.Crafts.Keys.Any(k => OwnCrafts.Any(o => o.Job == k)))),
+                new("A workshop of your own", Begins(), own.Count > 0),
+                new("All the gear in it", own.Count > 0 && kit < 1 ? "It still wants " + string.Join(", ", Lacks(own[0]).Select(l => $"{l.N} {Named(l.W)}")) + ". " + (Lacks(own[0]) is { Count: > 0 } wants ? Sold(wants[0].W, wants[0].N) : "") : "Bring what it lacks, and put it together.", own.Exists(b => b.Gear.Ready), kit),
                 new("Able at your craft", $"Level {AbleAt} of {Mastery.Levels}. You are at {level}.", Once("able", level >= AbleAt), (level - 1 + Mastery.Towards(skill)) / AbleAt),
                 new("A guild behind you", "Three or more of one craft keep a chest between them. Ask to join, or call them together.", GuildOf(who) != null),
             }));
         }
+
+        // The best that a day at somebody's bench would come to here, with what it takes and what it brings.
+        string ADay()
+        {
+            if (_benches.Exists(b => b.Keeper == who && (b.Lent < 0 || b.PaidOn == Day))) return "You have a bench to work at. F there, with what it takes in your pack.";
+            Settlement? s = null; Living l = default; foreach (var p in Places.Where(p => p.Living && !Shuns(p, who)).OrderBy(p => Map.Distance(p.Centre, at)).Take(4)) if (LivingsHere(who, p).FirstOrDefault(x => x.Family >= 0 && x.Gain > 0) is { Share: > 0 } x) { (s, l) = (p, x); break; }
+            if (s == null) return "Nobody near has a bench standing idle today that would pay. Ask again tomorrow, or set up with gear of your own (K in a village).";
+            var c = Callings.Of(l.Job)!; return $"In {s.Name}{(Map.Distance(s.Centre, at) > s.Streets.Reach + 100 ? $", {Map.Distance(s.Centre, at) / 1000:0.0} km off," : "")} a day as a {c.Name} would leave you about {l.Gain:N0} coins. The {NameOf(Families[l.Family])} family let {c.KitName} for {l.Hire:N0}. Ask at their door.{(who.Has(Ware.Tool) == 0 ? " With a tool of your own you would get far more done." : "")}";
+        }
+        string Begins()
+        {
+            const string Any = "Earn enough first for the gear, food while you put it together and the first day's stuff: a hired bench or a job will do. Then mark it out in a village (K), or buy a set somebody has done with."; if (Nearest() is not { } s) return Any; if (SetsUpAs(who, s) is not { } l) return Any;
+            var c = Callings.Of(l.Job)!; var set = GearHere(who, s.Centre).FirstOrDefault(g => g.Job == l.Job);
+            return $"What {s.Name} pays best for is a {c.Name}: about {l.Gain + l.Hire:N0} coins a day with your own gear. For {c.KitName} it takes {string.Join(", ", c.Kit.Select(k => Counted(Math.Ceiling(k.N), k.W)))} and about {ADays(c.KitDays / 0.7)}{(set.Price > 0 ? $", or {set.Price:N0} coins for the {NameOf(Families[set.Family])} family's" : "")}. K where you want it.";
+        }
+        string Short() { if (Nearest() is not { } s) return ""; var m = s.Market; var all = Enumerable.Range(0, (int)Ware.Building).Where(w => m.Unmet[w] >= 0.5).OrderByDescending(w => m.Unmet[w] * m.Price[w]).Take(3).Select(w => Named((Ware)w)).ToList(); return all.Count == 0 ? "" : $" In {s.Name} there is not enough {string.Join(", ", all)}."; }
+        Settlement? Nearest() => Places.Where(p => p.Living && !Shuns(p, who)).OrderBy(p => Map.Distance(p.Centre, at)).FirstOrDefault();
 
         void Others()
         {
@@ -113,7 +130,7 @@ public sealed partial class Realm
             all.Add(new("stall", "A business that runs without you", "Coin that comes in while you are off in the woods.", new Rung[]
             {
                 new("A stall at the market", $"Open one in a village with a market. It takes {StallPlanks} planks, and you carry {who.Has(Ware.Plank)}.", stalls.Count > 0, who.Has(Ware.Plank) / (double)StallPlanks),
-                new("Something sold from it", "Put on it what people here are short of, for less than the others ask.", Once("sold", stalls.Exists(b => b.TookToday > 0))),
+                new("Something sold from it", $"Put on it what people are short of, for less than the others ask.{Short()}", Once("sold", stalls.Exists(b => b.TookToday > 0))),
                 new("Somebody to mind it", "Whoever has no work of their own will do it for a wage.", Once("clerk", stalls.Exists(b => b.Clerk >= 0))),
                 new("Hands for other work", "At your bench, on your land or at your door: they come if the pay is right.", Once("hands", helped)),
             }));

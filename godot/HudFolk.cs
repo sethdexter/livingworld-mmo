@@ -101,7 +101,10 @@ public partial class RealmHud
         if (_folk.Visible && _folk.GetParentOrNull<Control>() is { } whole) { float right = whole.Size.X - 14 - _folk.Size.X; if (Mathf.Abs(_folk.Position.X - right) > 0.5f) _folk.Position = _folk.Position with { X = right }; }
         foreach (var c in new Control[] { _flash, _prompt, _purse, _folkWay })
         {
-            if (!c.Visible || c.GetParentOrNull<Control>() is not { } all) continue; float room = _folk.Visible && _trade.Visible ? _folk.Position.X : all.Size.X, x = Mathf.Max(c == _folkWay ? 464 : 8, (room - c.Size.X) / 2); if (Mathf.Abs(c.Position.X - x) > 0.5f) c.Position = c.Position with { X = x };
+            if (!c.Visible || c.GetParentOrNull<Control>() is not { } all) continue; float room = _folk.Visible && _trade.Visible ? _folk.Position.X : all.Size.X;
+            // What is said stands between the panel at the left and whatever is open at the right, and takes more lines where there is less room.
+            if (c == _flash) { float wide = Mathf.Clamp(room - 474 - 12, 300, 620); if (Mathf.Abs(c.CustomMinimumSize.X - wide) > 0.5f) { c.CustomMinimumSize = new(wide, 0); c.Size = new(wide, 0); } }
+            float x = Mathf.Max(c == _folkWay ? 464 : c == _flash ? 474 : 8, (room - c.Size.X) / 2); if (Mathf.Abs(c.Position.X - x) > 0.5f) c.Position = c.Position with { X = x };
         }
     }
 

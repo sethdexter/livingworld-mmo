@@ -21,7 +21,7 @@ public sealed record Prospect(string Id, ProspectKind Kind, string What, string 
 public sealed partial class Realm
 {
     /// <summary>How far off people know what is wanted, in metres, how fast somebody walks and how many seconds of walking a day's work is thought worth.</summary>
-    const double Hears = 1800, Afoot = 4.2;
+    const double Hears = 1800, Afoot = 4.2, Carries = 4000;
 
     /// <param name="most">How many at most. What the player needs comes first, then what pays best for the trouble, and one thing to be wary of.</param>
     public List<Prospect> Prospects(Settler who, Point at, int hour, int most = 5)
@@ -31,7 +31,7 @@ public sealed partial class Realm
         if (near.Count == 0 && Places.Where(s => s.Living).OrderBy(s => Map.Distance(s.Centre, at)).FirstOrDefault() is { } far) return new() { new($"place.{far.Id}", ProspectKind.Need, $"Find your way to {far.Name}", $"{far.People} people live there. Nobody is nearer.", far.Centre, 0, 0, Map.Distance(far.Centre, at)) };
         if (near.Count == 0) return all;
         var here = near[0]; var open = here.Families.Select(i => Families[i]).Where(f => !f.Gone && f.Members.Count > 0 && !Shuns(f, who)).ToList();
-        Needs(); foreach (var s in near) Work(s); Fights();
+        Needs(); Craft(); foreach (var s in near) Work(s); Fights();
         var needs = all.Where(a => a.Kind == ProspectKind.Need).OrderByDescending(a => a.Worth).Take(2).ToList(); var fight = all.Where(a => a.Kind == ProspectKind.Fight).OrderByDescending(a => a.Worth).Take(1).ToList(); var gain = all.Where(a => a.Kind == ProspectKind.Gain).OrderByDescending(a => a.Worth).Take(1).ToList();
         // Not three of a kind: of work of one sort for one village only the best is worth a line.
         var work = all.Where(a => a.Kind == ProspectKind.Work).GroupBy(a => string.Join('.', a.Id.Split('.')[..3])).Select(g => g.MaxBy(a => a.Worth)!).OrderByDescending(a => a.Worth).Take(Math.Max(1, most - needs.Count - gain.Count - fight.Count));
@@ -63,6 +63,57 @@ public sealed partial class Realm
                 foreach (var f in open) if (Forges(who, f.Id).Where(x => x.Arm is Arm.Spear or Arm.SwordAndShield or Arm.Maul).OrderBy(x => x.Price).FirstOrDefault() is { Price: > 0 } x) { Put("arm", ProspectKind.Gain, $"Have the {NameOf(f)} smith make you {Combat.Of(x.Arm).Name}", who.Coins >= x.Price ? $"{x.Price:N0} coins. You have only an axe to defend yourself." : $"You have {who.Coins:N0} of the {x.Price:N0} coins for it, and only an axe to defend yourself.", Door(f), 2); break; }
         }
 
+        // ---- a day at a craft, and what comes of it ----
+        void Craft()
+        {
+            // One thing after another under one name, so that whoever sets out to do it is led all the way: the bench, the stuff, the work, and whoever buys it.
+            const string Id = "craft.day.best"; bool led = false; double left = who.DayLeft(Day);
+            var bench = _benches.Where(x => x.Keeper == who && x.Place == here.Id && (x.Lent < 0 || x.PaidOn == Day)).OrderByDescending(x => x.Lent >= 0).FirstOrDefault();
+            if (bench != null && left > 0.01 && WorthMaking(who, bench, here) && Callings.Of(bench.Job) is { } c)
+            {
+                if (StuffFor(who, bench, here) is { } q) { led = true; Put(Id, ProspectKind.Need, $"Buy {Counted(q.Count, q.What)} from the {NameOf(Families[q.Family])} family", $"{(bench.Gear.Ready ? "To work with" : "It goes into")}{(bench.Gear.Ready ? $" at {c.KitName}" : $" {c.KitName}")}. They ask {q.Price:N0} each.", Door(Families[q.Family]), 4.5); }
+                else if (CanWork(who, bench)) { led = true; Put(Id, ProspectKind.Need, bench.Gear.Ready ? $"Work as a {c.Name}" : $"Put {c.KitName} together", bench.Gear.Ready ? $"You have what you need. It makes {Makings(c)}." : $"Everything for it is here. About {ADays((c.KitDays - bench.Gear.Built) / 0.7)} of work.", bench.At, 4.5); }
+                // Nobody in the village can spare any today, but somebody a walk away can.
+                else if ((bench.Gear.Ready ? c.Takes.Select(t => t.W) : Lacks(bench).Select(l => l.W)).FirstOrDefault(w => who.Has(w) == 0, Ware.Building) is not Ware.Building and var none)
+                    foreach (var s in WalkFrom(who, here))
+                        if (s.Families.Where(i => !Families[i].Gone).SelectMany(i => Dealing(who, i)).Where(b => b.Sells && b.What == none && b.Price <= who.Coins).OrderBy(b => b.Price).FirstOrDefault() is { Count: > 0 } has)
+                        { led = true; Put(Id, ProspectKind.Need, $"Fetch {Named(none)} from {s.Name}", $"Nobody in {here.Name} can spare any for {c.KitName}. There they ask {has.Price:N0} each, {Map.Distance(at, s.Centre) / 1000:0.0} km off.{(none == Ware.Log ? " Or fell a few trees yourself." : "")}", s.Centre, 4.5); break; }
+            }
+            // Whoever has tried a craft and wants to live by one is better off with gear of their own.
+            bool heart = who.HeartOn == "trade"; var offer = led || left < 0.5 || bench is { Gear.Ready: true } ? default : LivingsHere(who, here, left).FirstOrDefault(x => x.Family >= 0 && x.Gain >= (heart && !who.Done.Contains("craft") ? 1 : 15));
+            // Bare hands get little more than half as much done, at a bench as on the land.
+            if (who.Has(Ware.Tool) == 0 && (heart || bench != null || HoldingOf(who) is { Strips.Count: > 0 }) && open.SelectMany(f => Dealing(who, f.Id).Where(b => b.Sells && b.What == Ware.Tool && b.Price <= who.Coins * 0.5).Select(b => (f, b))).OrderBy(x => x.b.Price).FirstOrDefault() is { f: not null } t)
+                Put("tool", ProspectKind.Need, $"Buy a tool from the {NameOf(t.f)} family", $"They ask {t.b.Price:N0}. With bare hands you get little more than half as much done in a day, on the land or at a bench.", Door(t.f), 4.8);
+            if (!led && heart && (who.Done.Contains("craft") || offer.Share <= 0) && !_benches.Exists(b => b.Keeper == who && b.Lent < 0) && SetsUpAs(who, here) is { } up && Callings.Of(up.Job) is { } own)
+            {
+                if (KitFor(who, own, here) is { } k) { led = true; Put(Id, ProspectKind.Need, $"Buy {Counted(k.Count, k.What)} from the {NameOf(Families[k.Family])} family", $"For {own.KitName} of your own. They ask {k.Price:N0} each. With it a {own.Name} makes about {up.Gain + up.Hire:N0} coins a day here.", Door(Families[k.Family]), 4.5); }
+                else if (own.Kit.All(q => who.Has(q.W) >= q.N) && RoomForShop(who, here) is { } spot) { led = true; Put(Id, ProspectKind.Need, $"Set up as a {own.Name}", $"You have all it takes for {own.KitName}. There is room here: K marks it out.", spot, 4.5); }
+            }
+            if (!led && offer is { Share: > 0 } l && Callings.Of(l.Job) is { } o)
+            {
+                led = true; var to = Door(Families[l.Family]); Put(Id, heart ? ProspectKind.Need : ProspectKind.Work, $"Work as a {o.Name} for a day", $"About {l.Gain:N0} coins clear. {char.ToUpper(o.KitName[0])}{o.KitName[1..]} of the {NameOf(Families[l.Family])} family {(o.KitName.StartsWith("a ") || o.KitName.StartsWith("an ") ? "stands" : "stand")} idle: {l.Hire:N0} for the day. {(o.Takes.Length > 0 ? $"{string.Join(" and ", o.Takes.Select(t => Named(t.W)))} for about {l.Stuff:N0}, " : "")}{Makings(o)} sold for about {l.Sells:N0}.", to, heart ? 4 : l.Gain / (330 + Map.Distance(at, to) / Afoot), l.Gain);
+            }
+            if (!led && heart && bench == null && left >= 0.5 && !_benches.Exists(b => b.Keeper == who && b.Lent < 0)) foreach (var s in WalkFrom(who, here))
+            {
+                var far = LivingsHere(who, s).FirstOrDefault(x => x.Family >= 0 && x.Gain >= 15); bool hire = far.Share > 0; if (!hire && SetsUpAs(who, s) is { } would) far = would; if (far.Share <= 0) continue;
+                led = true; string name = Callings.Of(far.Job)!.Name; Put(Id, ProspectKind.Need, hire ? $"Look for work at a bench in {s.Name}" : $"Try your trade in {s.Name}", hire ? $"Nothing would pay here today. There a day as a {name} would leave you about {far.Gain:N0} coins, {Map.Distance(at, s.Centre) / 1000:0.0} km off." : $"Nothing would pay here today. There a {name} with gear of their own makes about {far.Gain + far.Hire:N0} coins a day, {Map.Distance(at, s.Centre) / 1000:0.0} km off.", s.Centre, 4); break;
+            }
+            var sold = Buyer(who, here);
+            // What nobody here wants any more may still be wanted a walk away, and whoever has carried it there goes home to the bench after.
+            if (!led && sold is not { Coins: >= 10 })
+            {
+                (Settlement S, long Coins, List<(Ware What, int Count)> For)? best = null; double Way(Settlement s) => 60 + Map.Distance(at, s.Centre) / Afoot;
+                foreach (var s in WalkFrom(who, here)) if (Buyer(who, s) is { Coins: >= 30 } far && far.Coins / Way(s) > (best is { } b ? b.Coins / Way(b.S) : 0)) best = (s, far.Coins, far.For);
+                if (best is { } go) { led = true; string what = string.Join(" and ", go.For.OrderByDescending(f => f.Count).Take(2).Select(f => Named(f.What))); Put(Id, ProspectKind.Need, $"Carry your {what} to {go.S.Name}", $"Nobody in {here.Name} wants more of them. One household there would give about {go.Coins:N0} coins, {Map.Distance(at, go.S.Centre) / 1000:0.0} km off.", go.S.Centre, 4.5, go.Coins); }
+                else if (heart && _benches.FirstOrDefault(b => b.Keeper == who && b.Lent < 0 && b.Place != here.Id) is { Gear.Ready: true } away && StuffFor(who, away, here) is { } q && WorthMaking(who, away, Places[away.Place])) { led = true; Put(Id, ProspectKind.Need, $"Buy {Counted(q.Count, q.What)} from the {NameOf(Families[q.Family])} family", $"To take home to {Callings.Of(away.Job)!.KitName} in {Places[away.Place].Name}. They ask {q.Price:N0} each.", Door(Families[q.Family]), 4.5); }
+                else if (heart && _benches.FirstOrDefault(b => b.Keeper == who && b.Lent < 0 && b.Place != here.Id) is { } home && Callings.Of(home.Job) is { } mine) { led = true; Put(Id, ProspectKind.Need, $"Go home to {mine.KitName} in {Places[home.Place].Name}", $"That is where you work as a {mine.Name}.", home.At, 4.5); }
+            }
+            if (sold is { Coins: >= 10 } to_)
+            {
+                var door = Door(Families[to_.Family]); Put(led ? "sell.here.best" : Id, ProspectKind.Work, $"Sell your {string.Join(" and ", to_.For.OrderByDescending(f => f.Count).Take(2).Select(f => Named(f.What)))} to the {NameOf(Families[to_.Family])} family", $"They would give about {to_.Coins:N0} coins for {string.Join(", ", to_.For.Select(f => Counted(f.Count, f.What)))}.", door, to_.Coins / (30 + Map.Distance(at, door) / Afoot), to_.Coins);
+            }
+        }
+
         // ---- what others would pay for ----
         void Work(Settlement s)
         {
@@ -92,6 +143,7 @@ public sealed partial class Realm
         {
             foreach (var s in near)
             {
+                if (RaidOn(s.Id) is { } raid) Put($"raid.{s.Id}", ProspectKind.Fight, $"Trolls are coming for {s.Name} {ByWhen(raid.Hour)}", raid.Stand > 0 ? $"{raid.Trolls} of them. {raid.Stand} of {s.Name} will stand." : $"{raid.Trolls} of them. Nobody means to stand yet. Ask at the well what they would do if you stood with them.", s.Centre, 9, 0, 3);
                 if (WolfReward(who, s.Id) is > 0 and var skins) Put($"wolfpay.{s.Id}", ProspectKind.Need, $"Ask at the well in {s.Name} for what they owe you", $"{skins:N0} coins for the wolves you have killed.", s.Centre, 8, skins);
                 if (s.Wolfed > 0.9 && _packs.Where(p => p.Robbed == s.Id && p.Wolves.Count > 0).OrderBy(p => Map.Distance(PackAt(p, hour), at)).FirstOrDefault() is { } pack && WolfPay(s) is > 0 and var each)
                     Put($"wolves.{pack.Id}", ProspectKind.Fight, $"Wolves are at the beasts of {s.Name}", $"{pack.Wolves.Count} in the pack. {s.Name} gives {each:N0} coins for each one killed.", PackAt(pack, hour), 0.6 + Math.Min(1, s.Wolfed / 8), each, pack.Wolves.Count > 3 ? 3 : 2);

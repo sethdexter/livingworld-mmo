@@ -16,9 +16,9 @@ public partial class RealmMain
     /// <summary>One spell done, and on with the next, until the day or the work is done or they walk off.</summary>
     void KeepsAt(Spell did)
     {
-        bool lies = false; Ask(() => lies = _frames.SeesFields(_frame), wait: true); if (lies) _land.Fields(); if (!did.Done || _tillingWhat != Hand.Ground) return; bool more = false, spent = false;
-        Ask(() => { bool asks = _realm.AsksHere(_self!, MyPoint) != null; spent = _self!.DayLeft(_realm.Day) < 0.01; more = asks && !spent; }, wait: true);
-        if (more) StartTilling(); else if (spent) _hud.Flash(did.Say + " That is a day's work.");
+        bool lies = false; Ask(() => lies = _frames.SeesFields(_frame), wait: true); if (lies) _land.Fields(); if (!did.Done || _tillingWhat is not (Hand.Ground or Hand.Shop)) return; bool more = false, spent = false;
+        Ask(() => { bool asks = _tillingWhat == Hand.Shop ? _realm.ShopAt(_self!, MyPoint) != null : _realm.AsksHere(_self!, MyPoint) != null; spent = _self!.DayLeft(_realm.Day) < 0.01; more = asks && !spent; }, wait: true);
+        if (more && _tillingWhat == Hand.Shop) StartAtBench(); else if (more) StartTilling(); else if (spent) _hud.Flash(did.Say + " That is a day's work.");
     }
 
     /// <summary>With nothing to do here today they let time go by. True if that is what F does now.</summary>

@@ -14,7 +14,7 @@ public partial class RealmMain
         _hand = Hand.Shop; var c = Callings.Of(x.Job)!; _prompt = Busy ? "" : x.Gear.Ready ? $"F  work as a {c.Name}  ·  K  your workshop" : $"F  work on {c.KitName}  ·  K  your workshop"; return true;
     }
 
-    static string Stuffs(IEnumerable<(Ware W, double N)> all) => string.Join(", ", all.Select(k => $"{Math.Ceiling(k.N - 0.01):0} {Realm.Named(k.W)}"));
+    static string Stuffs(IEnumerable<(Ware W, double N)> all) => string.Join(", ", all.Select(k => Realm.Counted(Math.Ceiling(k.N - 0.01), k.W)));
 
     void ShopPage(List<TownRow> rows, out string title, out string note)
     {
@@ -53,7 +53,9 @@ public partial class RealmMain
         foreach (var y in _realm.Benches.Where(b => b.Keeper == me)) rows.Add(new($"You have {(y.Lent >= 0 ? "the use of " : y.Gear.Ready ? "" : "the beginnings of ")}{Callings.Of(y.Job)!.KitName} in {_realm.Places[y.Place].Name}, {Map.Distance(y.At, at):N0} m from here."));
         string? no = _realm.NoShop(me, at); if (no != null) { rows.Add(new($"[color=#998c75]{no}[/color]")); return; }
         rows.Add(new("There is room for a workshop here. You can build your own gear."));
-        foreach (var c in Realm.OwnCrafts) rows.Add(new($"{Large(c.Name)}: {c.KitName} takes {Stuffs(c.Kit)} and about {c.KitDays / 0.7:0} days.", ($"folk:beginshop:{(int)c.Job}", "Begin here", true)));
+        // What pays best here comes first, by what the households would give for it today.
+        var pays = _realm.PlaceAt(at) is { } village ? _realm.LivingsHere(me, village).Select(l => Realm.Steady(l, village)).ToList() : new(); double Pays(Livelihood c) => pays.Where(l => l.Job == c.Job).Select(l => (double)(l.Gain + l.Hire)).DefaultIfEmpty(-1e6).First();
+        foreach (var c in Realm.OwnCrafts.OrderByDescending(Pays)) rows.Add(new($"{Large(c.Name)}: {c.KitName} takes {Stuffs(c.Kit)} and about {Realm.ADays(c.KitDays / 0.7)}. {(Pays(c) > 0 ? $"A day at it would leave you about [color=#e3a857]{Pays(c):N0}[/color] here." : Pays(c) > -1e5 ? "[color=#998c75]It would cost you more than it brought today.[/color]" : "[color=#998c75]The stuff for it is not to be had here, or not for your coins.[/color]")}", ($"folk:beginshop:{(int)c.Job}", "Begin here", true)));
     }
 
     /// <summary>What a button on the workshop page does. Null if it is none of these.</summary>
