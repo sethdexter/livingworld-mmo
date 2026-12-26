@@ -254,12 +254,15 @@ public partial class RealmMain
         return new(f.Id, Sim.Look.TrollWarrior, Job.Warrior, Main.V(f.At, 0.02f), (float)f.Facing, clip, phase, was, wasPhase, mixed);
     }
 
+    /// <summary>Puts the player on their feet near a spot, where there is room to stand and walk off.</summary>
+    void SetDownBy(Point to) { _me.Rest(); _me.Teleport(Main.V(Clear(to) ?? to)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); _rig.Jump(_me.Shown + new Vector3(0, 1.1f, 0), _rig.GoalDist, _rig.Yaw, false); }
+
     /// <summary>The trolls take what they want and go. Somebody from the nearest place finds the player and brings them in.</summary>
     void ComeRound()
     {
         if (IsBeast(_struckBy)) { ComeRoundFrom(_struckBy); return; } string where = ""; long coins = 0; int food = 0; Point to = default;
         Ask(() => { var (s, c, n) = _realm.Beaten(_self!, _struckBy, MyPoint); where = s.Name; to = s.Centre; coins = c; food = n; }, wait: true);
-        _downFor = -1; EndFray(); _me.Rest(); _me.Teleport(Main.V(Clear(to) ?? to)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); _rig.Jump(_me.Shown + new Vector3(0, 1.1f, 0), _rig.GoalDist, _rig.Yaw, false);
+        _downFor = -1; EndFray(); SetDownBy(to);
         string lost = coins > 0 && food > 0 ? $"The trolls took {coins:N0} coins and your food. " : coins > 0 ? $"The trolls took {coins:N0} coins. " : food > 0 ? "The trolls took your food. " : "";
         _hud.Flash($"You come round by the well in {where}, where they carried you. {lost}Only time mends a wound.");
     }

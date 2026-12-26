@@ -120,7 +120,7 @@ public partial class RealmMain
     void ComeRoundFrom(int by)
     {
         string where = ""; int meat = 0; Point to = default; Ask(() => { var (s, n) = _realm.Mauled(_self!, by, MyPoint); where = s.Name; to = s.Centre; meat = n; }, wait: true);
-        _downFor = -1; EndFray(); _hunting.Clear(); _roam.Clear(); _roamHour = -1; _me.Rest(); _me.Teleport(Main.V(Clear(to) ?? to)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); _rig.Jump(_me.Shown + new Vector3(0, 1.1f, 0), _rig.GoalDist, _rig.Yaw, false);
+        _downFor = -1; EndFray(); _hunting.Clear(); _roam.Clear(); _roamHour = -1; SetDownBy(to);
         _hud.Flash($"You come round by the well in {where}, where they carried you. {(meat > 0 ? "The wolves had the meat out of your pack. " : "")}Only time mends a wound.");
     }
 
