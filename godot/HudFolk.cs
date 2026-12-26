@@ -97,6 +97,8 @@ public partial class RealmHud
     /// <summary>Keeps what is said in the middle in the middle of the land that can still be seen, clear of a wide page at the side.</summary>
     void Middle()
     {
+        // A page that changes width while it is open keeps to the right edge. Resetting its size holds its left corner, which pushed a page that got the trade box off the screen and left one that lost it standing out in the land.
+        if (_folk.Visible && _folk.GetParentOrNull<Control>() is { } whole) { float right = whole.Size.X - 14 - _folk.Size.X; if (Mathf.Abs(_folk.Position.X - right) > 0.5f) _folk.Position = _folk.Position with { X = right }; }
         foreach (var c in new Control[] { _flash, _prompt, _purse, _folkWay })
         {
             if (!c.Visible || c.GetParentOrNull<Control>() is not { } all) continue; float room = _folk.Visible && _trade.Visible ? _folk.Position.X : all.Size.X, x = Mathf.Max(c == _folkWay ? 464 : 8, (room - c.Size.X) / 2); if (Mathf.Abs(c.Position.X - x) > 0.5f) c.Position = c.Position with { X = x };

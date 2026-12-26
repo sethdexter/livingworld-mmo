@@ -38,7 +38,9 @@ public partial class RealmMain
         if (_realm.CheerAt(me, at) is { } o)
         {
             string where = o.Hostel is { } h ? $"Cheer is served over a bar under somebody's roof at {_realm.Places[h.Place].Name}" : $"The {_realm.NameOf(_realm.Families[o.Family])} family keep an inn here";
-            rows.Add(new($"{where}: an evening's cheer for [color=#e3a857]{o.Price}[/color] coins. {want}{(o.Why is { Length: > 0 } why ? $"\n[color=#998c75]{why}[/color]" : "")}", ($"folk:cheer:{o.Price}", "Sit down for the evening", o.Free)));
+            // An evening at a villager's inn is agreed with them, in the trade box. Over a bar somebody keeps it is had as before.
+            rows.Add(o.Bar != null ? new($"{where}: an evening's cheer for [color=#e3a857]{o.Price}[/color] coins. {want}{(o.Why is { Length: > 0 } why ? $"\n[color=#998c75]{why}[/color]" : "")}", ($"folk:cheer:{o.Price}", "Sit down for the evening", o.Free))
+                : new($"{where}, and an evening among people is [color=#e3a857]{o.Price}[/color] coins. Speak to them, or knock. {want}"));
         }
         else if (me.CheerDue > 1) rows.Add(new($"[color=#998c75]{want} An inn, or a bar somebody keeps, would mend that.[/color]"));
     }
@@ -68,7 +70,7 @@ public partial class RealmMain
         rows.Add(new($"Cheer is served over your bar at [color=#e3a857]{h.CheerAsks}[/color] an evening; it goes for about {goes} at {place?.Name}. {laid} {who}\n{h.Served:0.#} evenings served so far{(h.ServedLast > 0.05 ? $", {h.ServedLast:0.#} yesterday" : "")}.{(boxShown ? "" : $" In the box: [color=#e3a857]{h.Till:N0}[/color] coins.")}{(h.Word != "" && h.WordOn >= _realm.Day - 3 ? $"\n[color=#c9a227]{h.Word}[/color]" : "")}",
             ("folk:cheerprice:-1", "Ask less", h.CheerAsks > 1), ("folk:cheerprice:1", "Ask more", true), ("folk:barserve:0", "Stop serving", true)));
         if (!boxShown) rows.Add(h.Host >= 0 ? new("[color=#998c75]With too little in the box for their day they go home.[/color]", ("folk:bedbox:-1", "Empty the box", h.Till > 0), ("folk:bedbox:1", "Put 100 in", me.Coins >= 100), ("folk:bedhost:0", "Send them home", true))
-            : new($"Somebody of {place?.Name} would serve for about [color=#e3a857]{_realm.HostAsks(h)}[/color] a day while you are away.", ("folk:bedbox:-1", "Empty the box", h.Till > 0), ("folk:bedbox:1", "Put 100 in", me.Coins >= 100), ("folk:bedhost:1", "Hire them", true)));
+            : new($"Somebody of {place?.Name} would serve for about [color=#e3a857]{_realm.HostAsks(h)}[/color] a day while you are away.", ("folk:bedbox:-1", "Empty the box", h.Till > 0), ("folk:bedbox:1", "Put 100 in", me.Coins >= 100), ("folk:hands", "Ask who would", true)));
     }
     /// <summary>Letting the bed the player stands at to travellers: its price, who opens the door, the box.</summary>
     void GuestRows(List<TownRow> rows, Settler me, Berth bed)
@@ -87,7 +89,7 @@ public partial class RealmMain
         rows.Add(new($"{(bed.Let ? "This bed is let. " : "")}{(let == 1 ? "One bed" : $"{let} beds")} of yours at {place.Name} {(let == 1 ? "is" : "are")} let at [color=#e3a857]{h.Asks}[/color] a night; a bed goes for about {usual} there.{shelter}{warm} {who}\nIn the box: [color=#e3a857]{h.Till:N0}[/color] coins. {h.Guests} guests so far{(h.LastNight > 0 ? $", {h.LastNight} last night" : "")}.{(h.Word != "" && h.WordOn >= _realm.Day - 3 ? $"\n[color=#c9a227]{h.Word}[/color]" : "")}",
             ("folk:bedprice:-1", "Ask less", h.Asks > 1), ("folk:bedprice:1", "Ask more", true), ("folk:bedbox:-1", "Empty the box", h.Till > 0), ("folk:bedbox:1", "Put 100 in", me.Coins >= 100)));
         rows.Add(h.Host >= 0 ? new($"[color=#998c75]With too little in the box for their day they go home.[/color]", ("folk:bedhost:0", "Send them home", true), ("folk:bedlet:0", "Keep this bed for yourself", bed.Let))
-            : new($"Somebody of {place.Name} would keep the house for about [color=#e3a857]{_realm.HostAsks(h)}[/color] a day, so that guests are let in while you are away.", ("folk:bedhost:1", "Hire them", true), ("folk:bedlet:0", "Keep this bed for yourself", bed.Let)));
+            : new($"Somebody of {place.Name} would keep the house for about [color=#e3a857]{_realm.HostAsks(h)}[/color] a day, so that guests are let in while you are away.", ("folk:hands", "Ask who would", true), ("folk:bedlet:0", "Keep this bed for yourself", bed.Let)));
     }
     /// <summary>What a button for that does. Null if it is none of these.</summary>
     string? HomeDo(string what, System.Func<int, int> num, Point at)
@@ -108,7 +110,7 @@ public partial class RealmMain
             case "bedlet": return num(2) > 0 ? _realm.LetBed(me, at, true) ? "It is let. Travellers who ask in the village will hear of it." : _realm.WhyNotLet(me, at) ?? "" : _realm.LetBed(me, at, false) ? "You keep it for yourself again." : "";
             case "bedprice": { var h = _realm.HostelAt(me, at); if (h == null) return ""; int step = System.Math.Max(1, h.Asks / 10); return $"A night is {_realm.SetBedPrice(me, at, h.Asks + num(2) * step)} now."; }
             case "bedbox": { var h = _realm.HostelAt(me, at); if (h == null) return ""; long moved = _realm.MoveTakings(me, at, num(2) > 0 ? 100 : -h.Till); return moved > 0 ? $"{moved:N0} coins into the box." : moved < 0 ? $"{-moved:N0} coins out of the box." : ""; }
-            case "bedhost": return num(2) > 0 ? _realm.HireHost(me, at) ? $"{_realm.Souls[_realm.HostelAt(me, at)!.Host].Name} will keep the house." : "Nobody there will do it." : _realm.SendHostHome(me, at) ? "You send them home." : "";
+            case "bedhost": return _realm.SendHostHome(me, at) ? "You send them home." : "";
             case "bedmake": return _realm.MakeBed(me, at) != null ? "It is made. Night will find you in it if you are near." : _realm.WhyNoBed(me, at) ?? "";
             case "bedbreak": return _realm.BreakUpBed(me, at) ? "You take it apart and keep the planks and the tick." : "";
             case "hearthmake": return _realm.MakeHearth(me, at) != null ? "The hearth is laid." : _realm.WhyNoHearth(me, at) ?? "";
