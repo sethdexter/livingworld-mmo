@@ -42,6 +42,8 @@ public sealed partial class Realm
     readonly Dictionary<(int, int), double> _peril = new();
     /// <summary>How far trolls go to strike and be there by evening, in metres.</summary>
     const double Strikes = 10_000; const double Forages = 1500;
+    /// <summary>How many of the other side a side's strength fells or hurts in one clash: trolls hit harder than they are hit.</summary>
+    const double TrollBlows = 0.07, FolkBlows = 0.055;
     const double TrollStrength = 1.8, GuardStrength = 1.3, FolkStrength = 0.6, StaveStrength = 0.8;
 
     static bool Untilled(Terrain t) => t is Terrain.Forest or Terrain.Heath or Terrain.Rock or Terrain.Marsh;
@@ -205,10 +207,25 @@ public sealed partial class Realm
     void Raid(Clan clan, Settlement s, List<int> fighters, List<Point> path, double metres)
     {
         clan.StruckDay = Day; Tread.Walk(path, 0.06f); var band = fighters.Take(60).ToList();
-        var defence = TurnOut(s, 1, 0.3 + 0.55 * s.Dread + (s.Has("watchtower") ? 0.15 : 0)); int hour = (int)Math.Clamp(8 + metres / Map.WarbandMetresPerHour + 1, 15, 19);
+        var defence = TurnOut(s, 1, 0.3 + 0.55 * s.Dread + (s.Has("watchtower") ? 0.15 : 0)); if (Hopeless(band, defence, s)) defence.Clear(); int hour = (int)Math.Clamp(8 + metres / Map.WarbandMetresPerHour + 1, 15, 19);
         var from = TownPlan.Along(path, Math.Max(0, metres - s.Streets.Reach - 25)); var fallen = new List<int>();
         var fight = new Fight(Day, hour, from, Math.Atan2(from.Y - s.Centre.Y, from.X - s.Centre.X), clan.Id, s.Id, band.ToArray(), defence.Select(p => p.Id).ToArray(), fallen);
         Fights.Add(fight); _warpath[clan.Id] = (Day, path); _strikes.Add(new Strike(clan, s, fight, fallen));
+    }
+
+    /// <summary>
+    /// People can count as well as trolls can. A band runs when a third of it is down and those who stand give way when a third of them are
+    /// (<see cref="Blows"/>). Those who have turned out reckon by that: how many clashes it would take them, with their wall, to bring a third
+    /// of the band down, and how many clashes the band needs to do the same to them. If they would give way first there is no fight to be had,
+    /// and nobody stands: they keep out of the way and let the trolls take what they came for. So a household alone does not die for its barn,
+    /// and a village with enough people afraid enough to turn out, or guards, or a wall, does stand. There is no number of its own in it.
+    /// </summary>
+    bool Hopeless(List<int> band, List<Soul> defence, Settlement s)
+    {
+        if (defence.Count == 0) return false;
+        double theirs = band.Sum(i => Strength(Souls[i])), ours = defence.Sum(Strength) * WallHelps(s);
+        double toBreakThem = (band.Count - band.Count * 2 / 3) / (ours * FolkBlows), toBreakUs = (defence.Count - defence.Count * 2 / 3) / (theirs * TrollBlows);
+        return toBreakUs < toBreakThem;
     }
 
     /// <summary>A raid under way. The band sets out in the morning, the sides meet at their hour, and what is carried off is settled when that hour is over, so whoever takes a hand in it changes how it ends.</summary>
@@ -259,7 +276,7 @@ public sealed partial class Realm
         }
         clan.Wary[s.Id] = Math.Min(1, clan.Wary.GetValueOrDefault(s.Id) + (won ? 0.15 : 0.7)); Alarm(s, won ? 0.6 : 0.4);
         foreach (var o in Places) if (o != s && o.Living && Map.Distance(o.Centre, s.Centre) < 7000) Alarm(o, 0.12);
-        Tell("raid", $"{fight.Trolls.Count} trolls fall on {s.Name}. {fight.Defenders.Count} stand against them. {(won ? $"The trolls carry off what they can{(burnt > 0 ? " and burn the fields" : "")}." : "They are driven off.")} {fell} lie dead.", fight.Hour + 1, fight.Day);
+        Tell("raid", $"{fight.Trolls.Count} trolls fall on {s.Name}. {(fight.Defenders.Count == 0 ? "Nobody stands against so many: people keep out of their way." : $"{fight.Defenders.Count} stand against them.")} {(won ? $"The trolls carry off what they can{(burnt > 0 ? " and burn the fields" : "")}." : "They are driven off.")} {fell} lie dead.", fight.Hour + 1, fight.Day);
         if (won && s.People < 25 && s.Market.Seat != s.Id && _rng.Chance(0.5)) { var refuge = Places[s.Market.Seat]; if (refuge.Living) { foreach (int i in s.Families.ToArray()) if (Families[i] is { Gone: false, Trip: null } f) Move(f, s, refuge); Tell("leaving", $"The people of {s.Name} take what is left and flee to {refuge.Name}."); } }
     }
 
@@ -299,7 +316,7 @@ public sealed partial class Realm
         for (int round = 0; round < 40 && trolls.Count > breaks && town.Count > yields; round++)
         {
             double a = trolls.Sum(Strength) * luck * (0.8 + 0.4 * _rng.Unit()), d = town.Sum(Strength) * helps * (0.8 + 0.4 * _rng.Unit());
-            Hits(town, a * 0.07); Hits(trolls, d * 0.055);
+            Hits(town, a * TrollBlows); Hits(trolls, d * FolkBlows);
         }
         return trolls.Count > breaks;
 

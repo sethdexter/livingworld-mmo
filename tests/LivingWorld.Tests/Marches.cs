@@ -12,8 +12,8 @@ public class Marches
     [Fact]
     public void PeopleComeWhenThePurseIsWhatTheyAskAndNotBefore()
     {
-        int tried = 0;
-        for (int seed = 1; seed <= 12 && tried < 2; seed++)
+        int tried = 0, marched = 0;
+        for (int seed = 1; seed <= 12 && (tried < 2 || marched == 0); seed++)
         {
             // Any village with a camp in reach where nobody musters yet, and where enough people hear of it that a purse could bring them out.
             var r = Grown(seed, 8); var who = r.Settle(3_000_000); Muster? m = null; (Settlement S, int Clan) n = default;
@@ -26,9 +26,12 @@ public class Marches
             long asks = m.Asks; Assert.Same(m, r.CallOut(who, n.S.Centre, n.Clan, false, asks)); Assert.Equal(3_000_000 - asks, who.Coins); Assert.Equal(r.CoinsBrought, r.CountCoins()); Assert.True(r.TakeBack(who, m)); Assert.Equal(3_000_000, who.Coins); Assert.DoesNotContain(m, r.Musters);
             m = r.CallOut(who, n.S.Centre, n.Clan, false, asks + 500)!; int won = r.MarchesWon + r.MarchesLost; for (int d = 0; d < 12 && r.Musters.Contains(m); d++) r.StepDay();
             // It is over within twelve days one way or another: won, lost, the camp gone, or called off because nobody was at the camp to meet.
-            Assert.True(r.MarchesWon + r.MarchesLost > won || !r.Clans[n.Clan].Living || !r.Musters.Contains(m)); Assert.Equal(r.CoinsBrought, r.CountCoins());
+            // Or it waits, with the coin still lying there, because no troll at that camp is fit to fight any more: a clan grown past what its valley feeds starves, and there is nobody to march on.
+            bool nobodyFit = r.Threats(n.S.Id).Where(t => !t.Road && t.Clan == n.Clan).All(t => t.Trolls == 0);
+            Assert.True(r.MarchesWon + r.MarchesLost > won || !r.Clans[n.Clan].Living || !r.Musters.Contains(m) || nobodyFit && m.Party.Count == 0 && m.Purse == asks + 500); Assert.Equal(r.CoinsBrought, r.CountCoins());
+            if (r.MarchesWon + r.MarchesLost > won) marched++;
         }
-        Assert.True(tried > 0);
+        Assert.True(tried > 0); Assert.True(marched > 0, "no purse brought a march out");
     }
 
     [Fact]

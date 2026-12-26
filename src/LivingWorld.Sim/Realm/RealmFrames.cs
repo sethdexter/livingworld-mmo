@@ -403,10 +403,12 @@ public sealed class RealmFrames
             return;
         }
         var from = TownPlan.Along(w.Path, w.From); b.Pace = Math.Max(1050, (w.To - w.From) / 9.5);
-        if (Map.Distance(b.At, from) > 3) b.Day.Enqueue(new Errand { Leaves = leaves, To = from, Cart = f.HasCart && f.Draws });
         double all = TownPlan.Length(w.Path); bool there = w.To >= all - 1;
-        // Their own copy: the road itself may be moved while they are on it.
-        b.Day.Enqueue(new Errand { Leaves = leaves, Path = new(w.Path), From = w.From, Until = Math.Min(all, w.To), Cart = f.HasCart && f.Draws, Says = f.Trip == null || f.Trip.Homeward ? $"Drives on toward {r.Places[f.Place].Name} and home" : $"Drives on toward {r.Places[f.Trip.To].Name}" });
+        // Their own copy: the road itself may be moved while they are on it. Whoever stands a step or two off the road sets out from where they stand, and not from the road's own first stone.
+        var road = new List<Point>(w.Path); double gone = w.From, until = Math.Min(all, w.To), lead = Map.Distance(b.At, from);
+        if (lead > 3) b.Day.Enqueue(new Errand { Leaves = leaves, To = from, Cart = f.HasCart && f.Draws });
+        else if (lead > 0.01 && until > gone + 0.01) { road = Part(w.Path, gone, until); road.Insert(0, b.At); until = until - gone + lead; gone = 0; }
+        b.Day.Enqueue(new Errand { Leaves = leaves, Path = road, From = gone, Until = until, Cart = f.HasCart && f.Draws, Says = f.Trip == null || f.Trip.Homeward ? $"Drives on toward {r.Places[f.Place].Name} and home" : $"Drives on toward {r.Places[f.Trip.To].Name}" });
         if (f.Trip == null) b.Day.Enqueue(new Errand { Leaves = leaves, To = home, Inside = true, Says = "Is home from the road" });
         else if (there) b.Day.Enqueue(new Errand { Leaves = leaves, To = Bed(r.Places[f.Trip.To], p), Inside = true, Says = "Puts up for the night" });
         else { var stop = TownPlan.Along(w.Path, w.To); if (r.Works.Where(x => x.Plan == "waystation" && x.Done && Map.Distance(x.Place.At, stop) < 2500).OrderBy(x => Map.Distance(x.Place.At, stop)).FirstOrDefault() is { } inn) b.Day.Enqueue(new Errand { Leaves = leaves, To = inn.Place.At, Inside = true, Says = $"Stops for the night at {r.Places[inn.Settlement].Name}" }); }
