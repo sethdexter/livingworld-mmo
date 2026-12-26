@@ -70,9 +70,11 @@ public class Marches
                 if (r.Musters.Any(o => o.Place == c.S.Id) || r.CallOut(here, c.S.Centre, c.Clan, false, 0) is not { } m) continue;
                 foreach (var f in friends) { r.GoAlong(f, m, true); r.Stands(f, new(0, 0)); } r.Stands(here, new(0, 0)); long purse = Math.Max(0, m.Asks) + 2000; r.CallOut(here, c.S.Centre, c.Clan, false, purse);
                 long had = here.Coins; int turned = r.MarchesTurnedBack; var party = new List<int>(); bool fought = false;
-                for (int h = 0; h < 24 * 6 && r.MarchesTurnedBack == turned && r.Musters.Contains(m); h++) { var f = frames.Next(); if (m.Party.Count > 0) party = m.Party.ToList(); fought |= f.Fights.Any(x => x.Defenders.Intersect(party).Any()); }
+                // A blow at the camp, that is: trolls may come to the home village of one of them the day before, and that is another fight.
+                bool AtTheCamp(Fight x) => x.Place == m.Place && x.Clan == c.Clan && Map.Distance(x.At, r.Clans[c.Clan].Camp) < 400 && x.Defenders.Intersect(party).Any();
+                for (int h = 0; h < 24 * 6 && r.MarchesTurnedBack == turned && r.Musters.Contains(m); h++) { var f = frames.Next(); if (m.Party.Count > 0) party = m.Party.ToList(); fought |= f.Fights.Any(AtTheCamp); }
                 if (party.Count == 0) continue;
-                for (int h = 0; h < 24 && frames.Next() is var f; h++) fought |= f.Fights.Any(x => x.Defenders.Intersect(party).Any());
+                for (int h = 0; h < 24 && frames.Next() is var f; h++) fought |= f.Fights.Any(AtTheCamp);
                 Assert.Equal(turned + 1, r.MarchesTurnedBack); Assert.False(fought, "they were shown fighting"); Assert.All(party, i => Assert.True(r.Souls[i].Alive)); Assert.InRange(party.Count, 1, m.Wants / 2);
                 Assert.Contains(r.Events, e => e.Kind == "battle" && e.Text.Contains($"from {c.S.Name} go out") && e.Text.Contains("60 who said they would be there are not") && e.Text.Contains("turn back"));
                 // The call stands, without the sixty, and the coin still lies ready for whoever goes in their place.

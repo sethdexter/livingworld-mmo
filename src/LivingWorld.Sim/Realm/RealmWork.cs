@@ -61,7 +61,7 @@ public sealed partial class Realm
 
     void Work(Family f)
     {
-        var s = Places[f.Place]; var m = s.Market; double eats = Eats(f), days = Larder(f) / eats; bool winter = Season == 3;
+        var s = Places[f.Place]; var m = s.Market; if (Season == 0) CornToSowOn(f, s); double eats = Eats(f), days = Larder(f) / eats; bool winter = Season == 3;
         Array.Clear(f.Uses); f.Went = null; f.CameBy = null;
         int adults = Adults(f), foraging = 0, building = 0; bool fuel = f.Stock[(int)Ware.Log] < (winter ? 2.5 : 1) && f.Cold > 0.15;
         bool roofless = !Roofed(f);
@@ -204,7 +204,7 @@ public sealed partial class Realm
                 if (on == null && DayOfYear < 27 && MoreLand(f, s)) { on = Clear(f, s); if (on is { Heart: >= 1 }) left *= 0.8; }
                 if (on == null) break;
                 if (on.Rough > 0 && (left = Grub(on, left, f)) <= 0.05) { last = on; break; }
-                double team = Yoked(on.In, f, left), pace = PloughPace(team) * Tired(Map.Distance(on.At, s.Centre), 1) / (Croft.SowDays * on.Size), part = Seeds(f, on, Math.Min(1 - on.Sown, left * pace)); if (part < 1e-4) break; Drew(on.In, f, p.Id, team * part / pace); on.Sown = Math.Min(1, on.Sown + part + 1e-9); left -= part / pace;
+                double team = Yoked(on.In, f, left), pace = PloughPace(team) * Tired(Map.Distance(on.At, s.Centre), 1) / (Croft.SowDays * on.Size), means = Math.Min(1 - on.Sown, left * pace), short_ = means * on.Size * SeedCorn - f.Stock[(int)Ware.Grain], part = Seeds(f, on, short_ > 0 && SeedOnTrust(f, s, short_) < 0 ? 0 : means); if (part < 1e-4) break; Drew(on.In, f, p.Id, team * part / pace); on.Sown = Math.Min(1, on.Sown + part + 1e-9); left -= part / pace;
             }
             else if (Season == 1)
             {
@@ -224,7 +224,7 @@ public sealed partial class Realm
                 foreach (var x in f.Fields) if (x.Sown > 0 && x.Reaped < 1) { on = x; break; }
                 if (on == null) { if (f.Fields.Find(x => x.Rough > 0) is { } wood) { left = Grub(wood, left, f); last = wood; } break; }
                 double pace = Tired(Map.Distance(on.At, s.Centre), 1.5) / (Croft.ReapDays * on.Size), part = Math.Min(1 - on.Reaped, left * pace), grain = part * YieldOf(on);
-                on.Reaped = Math.Min(1, on.Reaped + part + 1e-9); left -= part / pace; f.Stock[(int)Ware.Grain] += (float)grain; s.Market.MadeToday[(int)Ware.Grain] += grain;
+                on.Reaped = Math.Min(1, on.Reaped + part + 1e-9); left -= part / pace; f.Stock[(int)Ware.Grain] += (float)grain; s.Market.MadeToday[(int)Ware.Grain] += grain; MakeGoodSeed(f, s, grain);
             }
             else
             {
