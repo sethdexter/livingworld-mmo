@@ -59,7 +59,7 @@ public partial class Main : Node3D
             SetProcess(false); SetProcessUnhandledInput(false);
             Node3D land = HostMain.Wanted(args) ? new HostMain { Name = "Host" } : OnlineMain.Wanted(args) ? new OnlineMain { Name = "Online" } : new RealmMain { Name = "Realm" };
             GetTree().Root.CallDeferred(Node.MethodName.AddChild, land);
-            if (Array.IndexOf(args, "--together") is >= 0 and var run && run + 1 < args.Length) GetTree().Root.CallDeferred(Node.MethodName.AddChild, new DoorRun { Name = "Door run", Dir = args[run + 1], Closes = args.Contains("--closes"), Own = args.Contains("--own"), Password = Array.IndexOf(args, "--password") is >= 0 and var pw && pw + 1 < args.Length ? args[pw + 1] : "", Join = Array.IndexOf(args, "--join") is >= 0 and var j && j + 1 < args.Length ? args[j + 1] : null });
+            if (Array.IndexOf(args, "--together") is >= 0 and var run && run + 1 < args.Length) GetTree().Root.CallDeferred(Node.MethodName.AddChild, new DoorRun { Name = "Door run", Dir = args[run + 1], Closes = args.Contains("--closes"), Own = args.Contains("--own"), Far = args.Contains("--far"), Password = Array.IndexOf(args, "--password") is >= 0 and var pw && pw + 1 < args.Length ? args[pw + 1] : "", Join = Array.IndexOf(args, "--join") is >= 0 and var j && j + 1 < args.Length ? args[j + 1] : null });
             QueueFree();
             return;
         }

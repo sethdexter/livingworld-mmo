@@ -21,6 +21,8 @@ public static class Sharing
     public static string? Failed => _runs?.Exception?.InnerException?.Message;
     /// <summary>The last thing the server said of itself.</summary>
     public static string Says => _says;
+    /// <summary>The router that has been asked to let others in from the internet. Null if nobody wanted that, or nothing is open.</summary>
+    public static Router? Router => _router; static volatile Router? _router;
 
     /// <summary>The same land that "--host" opens, apart from those somebody plays by themselves.</summary>
     public static string LandFile => ProjectSettings.GlobalizePath("user://shared/land-1.land");
@@ -39,7 +41,8 @@ public static class Sharing
 
     /// <param name="file">The land to open. A new one is grown if there is none there.</param>
     /// <param name="first">What has to be done before, away from the screen.</param>
-    public static void Start(string file, Action? first = null)
+    /// <param name="outside">Whether the router is to be asked to let friends in from the internet, for as long as the land is open.</param>
+    public static void Start(string file, Action? first = null, bool outside = false)
     {
         // One that was called off while it grew goes on to the end of that, and saves it. The next waits for it, and finds the land there.
         if (Runs && !_stop!.IsCancellationRequested) return; var before = _runs; var stop = _stop = new(); _open = false; _says = "";
@@ -49,7 +52,7 @@ public static class Sharing
             try { before?.Wait(); } catch (AggregateException) { }       // said already
             first?.Invoke(); if (stop.IsCancellationRequested) return;
             using var host = new Host(o, s => { _says = s; Console.WriteLine($"{DateTime.Now:HH:mm:ss}  {s}"); });
-            _open = !stop.IsCancellationRequested; try { host.Run(stop.Token); } finally { _open = false; }
+            _open = !stop.IsCancellationRequested; if (outside && _open) _router = new(o.Port); try { host.Run(stop.Token); } finally { _open = false; _router?.Dispose(); _router = null; }
         });
     }
     /// <summary>Shuts it and waits until the land is saved. One that is still growing has nothing to save, and is left to itself. Says what went wrong, if anything did.</summary>

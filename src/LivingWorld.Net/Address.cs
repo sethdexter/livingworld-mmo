@@ -13,6 +13,15 @@ public static class Address
         return Uri.CheckHostName(host) != UriHostNameType.Unknown;
     }
 
+    /// <summary>What to look into when nobody answers at an address, for whoever tried it.</summary>
+    public static string NoAnswer(string host, int port)
+    {
+        string where = port == Protocol.Port ? host : $"{host}:{port}", from; bool known = System.Net.IPAddress.TryParse(host, out var a); if (known && System.Net.IPAddress.IsLoopback(a!)) return "No server answers there.";
+        from = known && Nearby.IsNear(a!) ? "That is an address in your own house: it works only on the same network. Ask whoever opened the land whether it is still open, and whether Windows on their computer lets the game through its firewall."
+            : $"Ask whoever opened the land whether it is still open, whether their router lets UDP port {port} through (the page \"Play with others\" can ask the router for it), and whether Windows on their computer lets the game through its firewall.";
+        return $"Nobody answers at {where}. {from}";
+    }
+
     /// <summary>The addresses other computers in the same house can reach this one at.</summary>
     public static string[] Here() => System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
         .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up && n.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Loopback)

@@ -15,7 +15,7 @@ namespace LivingWorld.View;
 public partial class OnlineDoor : CanvasLayer
 {
     public required Theme Look; public required RealmMain Behind;
-    LineEdit _address = null!, _password = null!, _ours = null!; static string _tried = ""; Label _says = null!; Button _join = null!, _open = null!, _own = null!; bool _waits; Nearby? _nearby; VBoxContainer _found = null!; IReadOnlyList<OpenLand>? _shown;
+    LineEdit _address = null!, _password = null!, _ours = null!; CheckBox _far = null!; static string _tried = ""; Label _says = null!; Button _join = null!, _open = null!, _own = null!; bool _waits; Nearby? _nearby; VBoxContainer _found = null!; IReadOnlyList<OpenLand>? _shown;
     static string LastFile => ProjectSettings.GlobalizePath("user://online/last.address");
 
     public override void _Ready()
@@ -40,8 +40,10 @@ public partial class OnlineDoor : CanvasLayer
         Say(copied ? "Or open a land of your own to others. The copy of this one that you have shared goes on as it was left." : "Or open a land of your own to others. This one is copied first, with you and all you have built in it: what you do there together stays in the copy, and this land waits as it is.", 17, all);
         Say(OnlineMain.HowToReach(), 15, all);
         var ask = new HBoxContainer(); all.AddChild(ask); ask.AddChild(new Label { Text = "Only those who know this password can come in:" }); _ours = Password("nobody is asked", Sharing.Password, ask); _ours.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        _far = new CheckBox { Text = FarOff, FocusMode = Control.FocusModeEnum.None }; all.AddChild(_far); _far.Toggled += on => _far.Text = on ? "Let friends in from the internet too: yes" : FarOff;
+        Say($"The game then asks your router to let UDP port {Protocol.Port} through to this computer, and to shut it again when you leave. It needs a password. Anybody on the internet could knock there while your land is open.", 15, all);
         _own = Press(copied ? "Open the copy of this land" : "Open this land to others", OpenThis, all);
-        _open = Press(kept ? "Open the other shared land, as it was left" : "Open a new land (sixteen years are grown first, which takes a few minutes)", () => { Wait(); Sharing.Start(Sharing.LandFile); }, all);
+        _open = Press(kept ? "Open the other shared land, as it was left" : "Open a new land (sixteen years are grown first, which takes a few minutes)", () => { if (Guarded()) { Wait(); Sharing.Start(Sharing.LandFile, null, _far.ButtonPressed); } }, all);
         all.AddChild(new HSeparator()); _says = Say("", 17, all); _says.Visible = false;
         Press("Back", Back, all);
     }
@@ -55,11 +57,14 @@ public partial class OnlineDoor : CanvasLayer
     }
     void Wait() { Still(true); try { Sharing.Password = _ours.Text; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { GD.PrintErr(e); } Tell("The land is being made ready…"); }
     void Still(bool waits) => _waits = _own.Disabled = _open.Disabled = _join.Disabled = waits;
+    const string FarOff = "Let friends in from the internet too: no";
+    /// <summary>A land that the whole internet can knock at has a password, or is not opened.</summary>
+    bool Guarded() { if (!_far.ButtonPressed || _ours.Text.Trim() != "") return true; Tell("To let friends in from the internet, first set a password, and tell it only to them."); return false; }
     void OpenThis()
     {
-        string to = Sharing.CopyOf(Behind.Seed); if (Carrying.Is(to)) { Wait(); Sharing.Start(to); return; }
+        if (!Guarded()) return; string to = Sharing.CopyOf(Behind.Seed); if (Carrying.Is(to)) { Wait(); Sharing.Start(to, null, _far.ButtonPressed); return; }
         if (!Behind.KeepAsItIs(out string land, out string? built)) { Tell(NotSaved); return; }
-        string me = OnlineMain.SecretHere(); Wait(); Sharing.Start(to, () => Carrying.Copy(land, built, me, to));
+        string me = OnlineMain.SecretHere(); Wait(); Sharing.Start(to, () => Carrying.Copy(land, built, me, to), _far.ButtonPressed);
     }
     const string NotSaved = "Your own land could not be saved, so it stays open. See the log.";
     void Back() { if (_waits) Sharing.Stop(); Behind.ProcessMode = ProcessModeEnum.Inherit; QueueFree(); }
@@ -119,7 +124,14 @@ public partial class OnlineMain
 {
     /// <summary>Where to go, when it was chosen in the game and not on the command line.</summary>
     public (string Host, int Port, string Password)? To;
-    Button _away = null!; double _sure = -1; readonly string _openAt = Address.Here() is { Length: > 0 } here ? $"Open to others at {here[0]}" : "Open to others, but this computer is on no network";
+    Button _away = null!; double _sure = -1; Button _copy = null!; string? _outside; bool _toldOfRouter; readonly string _openHere = Address.Here() is { Length: > 0 } here ? $"Open to others at {here[0]}" : "Open to others, but this computer is on no network";
+    string _openAt => _openHere + (Sharing.Router is not { } r ? "" : r.Outside is { } out_ ? $"\nFrom the internet at {out_}" : r.Known ? "\nNot open to the internet" : "\nAsking your router…");
+    /// <summary>Says once what has come of asking the router, and offers the address to be sent to friends.</summary>
+    void Outside()
+    {
+        var r = Sharing.Router; string? now = r?.Outside; if (now != _outside) { _outside = now; _copy.Visible = now != null; }
+        if (_toldOfRouter || r is not { Known: true }) return; _toldOfRouter = true; _hud.Flash(r.Says + (now != null ? $" They join at {now} with your password." : ""));
+    }
 
     /// <summary>What the player is known by at a server of their own.</summary>
     public static string SecretHere() { var args = OS.GetCmdlineUserArgs(); int at = Array.IndexOf(args, "--as"); return Secret(at >= 0 && at + 1 < args.Length ? args[at + 1] : "first", "127.0.0.1", Protocol.Port); }
@@ -127,8 +139,8 @@ public partial class OnlineMain
     /// <summary>What to tell others so that they can come.</summary>
     public static string HowToReach()
     {
-        string port = Protocol.Port.ToString(); var here = Address.Here();
-        return (here.Length == 0 ? "This computer is on no network, so nobody else can reach it." : $"Others in the same house join at {here[0]}{(here.Length > 1 ? $" (or {string.Join(", ", here.Skip(1).Take(2))})" : "")}.") + $" From further away, your router has to let UDP port {port} through to this computer, and they join at your address on the internet. Windows may ask whether to allow it: say yes.";
+        var here = Address.Here();
+        return (here.Length == 0 ? "This computer is on no network, so nobody else can reach it." : $"Others in the same house join at {here[0]}{(here.Length > 1 ? $" (or {string.Join(", ", here.Skip(1).Take(2))})" : "")}.") + $" Windows may ask whether the game may use the network: allow it, or nobody can come in.";
     }
 
     /// <summary>The button that leads home again. It asks once more if others would be sent away by it.</summary>
@@ -137,6 +149,9 @@ public partial class OnlineMain
         _away = new Button { Text = "Back to your own land", FocusMode = Control.FocusModeEnum.None, Theme = _hud.Look }; root.AddChild(_away);
         _away.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight, Control.LayoutPresetMode.Minsize, 14); _away.GrowHorizontal = _away.GrowVertical = Control.GrowDirection.Begin;
         _away.OffsetTop -= 34; _away.OffsetBottom -= 34;       // above the line that says which key does what
+        _copy = new Button { Text = "Copy the address for friends", FocusMode = Control.FocusModeEnum.None, Theme = _hud.Look, Visible = false }; root.AddChild(_copy);
+        _copy.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight, Control.LayoutPresetMode.Minsize, 14); _copy.GrowHorizontal = _copy.GrowVertical = Control.GrowDirection.Begin; _copy.OffsetTop -= 80; _copy.OffsetBottom -= 80;
+        _copy.Pressed += () => { if (_outside is { } at) { DisplayServer.ClipboardSet(at); _hud.Flash($"{at} is copied. Paste it to your friends, and tell them the password."); } };
         _away.Pressed += () => { if (Sharing.Runs && _begun && _time > _sure) { _sure = _time + 6; _hud.Flash("This shuts your land to everybody who is in it. It is saved. Press again to go."); return; } GoHome(); };
     }
     void GoHome()
@@ -151,7 +166,7 @@ public partial class OnlineMain
 /// <summary>For trying the page without hands ("--together folder"): opens a land to others from the page, goes in, comes home, and says what it saw. With "--join address" it joins there instead (or, with "found", the first one listed), and with "--closes" it shuts the window while the land is open. "--own" opens the land played alone, with a house in it.</summary>
 public partial class DoorRun : Node
 {
-    public required string Dir; public string? Join; public bool Closes, Own; public string Password = "";
+    public required string Dir; public string? Join; public bool Closes, Own, Far; public string Password = "";
     public override async void _Ready()
     {
         Directory.CreateDirectory(Dir); bool well = true;
@@ -181,9 +196,15 @@ public partial class DoorRun : Node
             Hit("Back to your own land"); Check(await Until(() => Find<RealmMain>(GetTree().Root), 60) is { } own && own.Where == was, "home again at one press"); GetTree().Quit(well ? 0 : 1); return;
         }
         Check(home.Where == was, "the land behind stands still"); if (Own && Password != "") Find<LineEdit>(Find<OnlineDoor>(GetTree().Root)!, e => e.PlaceholderText == "nobody is asked")!.Text = Password;
+        if (Far)
+        {
+            Find<CheckBox>(Find<OnlineDoor>(GetTree().Root)!)!.ButtonPressed = true; string was_ = Password; var ours = Find<LineEdit>(Find<OnlineDoor>(GetTree().Root)!, e => e.PlaceholderText == "nobody is asked")!; ours.Text = "";
+            Hit(Own ? "Open this land to others" : "Open a new land (sixteen years are grown first, which takes a few minutes)"); await Wait(0.5); await Snap("3-wants-a-password"); Check(!Sharing.Runs, "without a password it is not opened to the internet"); ours.Text = was_;
+        }
         if (Own) Hit(Carrying.Is(Sharing.CopyOf(home.Seed)) ? "Open the copy of this land" : "Open this land to others"); else Hit(Carrying.Is(Sharing.LandFile) ? "Open the other shared land, as it was left" : "Open a new land (sixteen years are grown first, which takes a few minutes)"); await Wait(Own ? 0.3 : 4); await Snap("4-made-ready");
         var there = await Until(() => Find<OnlineMain>(GetTree().Root, o => o.In), 420); Check(there != null, "the player is in the shared land"); await Wait(3); await Snap("5-shared"); if (Own) GD.Print($"together: {there?.Has}, alone {home_}, password {(Sharing.Password == Password ? "as set" : "WRONG")}");
         if (Password != "") { using var stranger = new Visit("127.0.0.1"); for (int i = 0; i < 100 && stranger.Gone == null && stranger.Now == null; i++) { stranger.Step(0.1); await Wait(0.1); } Check(stranger.Gone?.Contains("password") == true, $"a stranger without it hears: {stranger.Gone}"); }
+        if (Far) { await Until(() => Sharing.Router is { Known: true } r ? r : null, 15); await Wait(0.5); await Snap("5-from-the-internet"); Check(Sharing.Router?.Outside != null, $"friends join at {Sharing.Router?.Outside}: {Sharing.Router?.Says}"); Hit("Copy the address for friends"); await Wait(0.5); await Snap("5-copied"); }
         if (there != null && Closes) { GD.Print($"together: the window is shut at {DateTime.Now:HH:mm:ss}"); GetTree().Root.PropagateNotification((int)NotificationWMCloseRequest); Check(!Sharing.Runs, "shutting the window shuts the server"); GetTree().Quit(well ? 0 : 1); return; }
         if (there != null) { Hit("Back to your own land"); await Wait(1); Check(IsInstanceValid(there) && Sharing.Open, "one press only warns"); await Snap("6-sure"); Hit("Back to your own land"); }
         var back = await Until(() => Find<RealmMain>(GetTree().Root), 60); await Wait(2); Check(back != null && !Sharing.Runs, "home again, with the server shut"); Check(Carrying.Is(Own ? Sharing.CopyOf(back!.Seed) : Sharing.LandFile), "the shared land is saved"); GD.Print($"together: left at {was}, home at {back?.Where}"); await Snap("7-home");

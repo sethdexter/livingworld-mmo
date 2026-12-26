@@ -17,7 +17,7 @@ public partial class OnlineMain : Node3D
 {
     Visit _visit = null!;
     Rig _rig = null!; Houses _houses = null!; Crowd _crowd = null!; Land _land = null!; Player _me = null!;
-    RealmHud _hud = null!; Label _said = null!, _wait = null!; ColorRect _dark = null!; LineEdit _speak = null!;
+    (string Host, int Port) _sought; RealmHud _hud = null!; Label _said = null!, _wait = null!; ColorRect _dark = null!; LineEdit _speak = null!;
     Frame? _frame; double _goneAt = -1; bool _begun; double _time, _stoodAt; string? _shots; Vector2 _lean; bool _shield;
     readonly List<(double At, string Text)> _talk = new(); readonly List<Crowd.Extra> _extras = new();
 
@@ -48,7 +48,8 @@ public partial class OnlineMain : Node3D
             var l = new Label(); l.AddThemeFontSizeOverride("font_size", size); l.AddThemeColorOverride("font_color", new Color(0.9f, 0.85f, 0.74f)); l.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, 0.8f)); root.AddChild(l);
             l.SetAnchorsAndOffsetsPreset(where, Control.LayoutPresetMode.Minsize, margin); l.GrowHorizontal = where == Control.LayoutPreset.Center ? Control.GrowDirection.Both : Control.GrowDirection.End; return l;
         }
-        _wait = Text(28, Control.LayoutPreset.Center, 0); _wait.Text = $"Looking for the land at {host}…";
+        _wait = Text(28, Control.LayoutPreset.Center, 0); _sought = (host, port); _wait.Text = $"Looking for the land at {host}…"; _wait.AutowrapMode = TextServer.AutowrapMode.WordSmart; _wait.HorizontalAlignment = HorizontalAlignment.Center;
+        _wait.CustomMinimumSize = new Vector2(820, 0); _wait.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center); _wait.GrowVertical = Control.GrowDirection.Both;
         _said = Text(18, Control.LayoutPreset.BottomLeft, 60); _said.GrowVertical = Control.GrowDirection.Begin;
         _speak = new LineEdit { PlaceholderText = "Say something to those near you", MaxLength = Protocol.SayAtMost, CustomMinimumSize = new Vector2(420, 0), Visible = false }; root.AddChild(_speak);
         _speak.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.Minsize, 14);
@@ -97,8 +98,10 @@ public partial class OnlineMain : Node3D
             // Everything is asked for afresh: much may have happened meanwhile.
             if (_visit.Dropped && _shots == null && _time > _goneAt + 2) { SetProcess(false); GetParent().AddChild(new OnlineMain { Name = "Online again", To = To }); QueueFree(); return; }
         }
+        // It goes on trying for a while, since a land may still be growing. Whoever waits is told meanwhile what may be wrong.
+        else if (!_begun && _visit.ServerKey == null && _time > 8) _wait.Text = "Still looking. " + Address.NoAnswer(_sought.Host, _sought.Port);
         if (_frame == null) return;
-        if (!_begun) Begin();
+        if (!_begun) Begin(); if (_shots == null) Outside();
 
         var before = _me.Feet; var wish = _speak.Visible || Rooted ? Vector3.Zero : Wish(); bool run = !_speak.Visible && Input.IsKeyPressed(Key.Shift) || _blunders;
         Busying(wish); Fighting((float)delta); _me.Swifter = _visit.Stands.Swifter; _me.Seat = _visit.Stands.Along.Riding ? Saddle : 0;

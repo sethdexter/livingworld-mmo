@@ -93,8 +93,9 @@ public sealed class Visit : IDisposable
         {
             // A server that is still growing its land does not answer yet, so go on knocking.
             if (why.Reason == DisconnectReason.ConnectionFailed && Now == null && _tries++ < Tries) { Knock(); return; }
+            if (why.Reason == DisconnectReason.UnknownHost) { Gone ??= $"There is no computer called {_host}. Look at the address once more."; return; }
             string? said = null; try { if (why.AdditionalData is { AvailableBytes: > 0 } d) said = d.GetString(200); } catch (Exception) { }
-            Dropped = Gone == null && said == null && why.Reason != DisconnectReason.ConnectionFailed; Gone ??= said ?? (why.Reason == DisconnectReason.ConnectionFailed ? "No server answers there." : "The line to the server is lost.");
+            Dropped = Gone == null && said == null && why.Reason != DisconnectReason.ConnectionFailed; Gone ??= said ?? (why.Reason == DisconnectReason.ConnectionFailed ? Address.NoAnswer(_host, _port) : "The line to the server is lost.");
         };
         _host = host; _port = port; _secret = secret ?? NewSecret(); _password = password.Length > Protocol.PasswordAtMost ? password[..Protocol.PasswordAtMost] : password; _net.Start(); Knock();
     }
