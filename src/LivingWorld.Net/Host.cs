@@ -75,7 +75,7 @@ public sealed partial class Host : IDisposable
             var realm = new Realm(new RealmOptions { Seed = _o.Seed }); _frames = new RealmFrames(realm); _log($"A new land, seed {_o.Seed}. Letting {_o.Years} years go by.");
             _frames.Skip(_o.Years * World.DaysPerYear * 24 + 7); _now = _frames.Next();
         }
-        _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000, BroadcastReceiveEnabled = true };
+        _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000, BroadcastReceiveEnabled = true, UnconnectedMessagesEnabled = true };
         _ears.ConnectionRequestEvent += r =>
         {
             if (_knocked.Count >= _o.MostPlayers) { Refuse(r, "The land is full."); return; }
@@ -120,7 +120,7 @@ public sealed partial class Host : IDisposable
     ECDsa Self()
     {
         string? file = _o.File == null ? null : _o.File + ".key"; var key = ECDsa.Create(ECCurve.NamedCurves.nistP256); if (file == null) return key;
-        if (File.Exists(file)) { key.ImportPkcs8PrivateKey(File.ReadAllBytes(file), out _); return key; }
+        if (File.Exists(file)) { key.ImportParameters(Sealed.ReadKey(File.ReadAllBytes(file))); return key; }
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!); var how = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write }; if (!OperatingSystem.IsWindows()) how.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
         using (var to = new FileStream(file, how)) to.Write(key.ExportPkcs8PrivateKey()); return key;
     }

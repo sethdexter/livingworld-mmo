@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using LiteNetLib;
 using LiteNetLib.Utils;
@@ -14,7 +15,7 @@ public readonly record struct OpenLand(string Host, int Port, int Year, int Here
 public sealed class Nearby : IDisposable
 {
     const string Calls = "living-world?", Answers = "living-world!"; const double Every = 2, Silent = 7;
-    readonly EventBasedNetListener _ears = new(); readonly NetManager _net; readonly int _port; double _time, _askAt; readonly Dictionary<(string, int), (OpenLand Land, double At)> _lands = new();
+    readonly EventBasedNetListener _ears = new(); readonly NetManager _net; readonly int _port; double _time, _askAt, _lookAt; volatile IPAddress[] _all = Array.Empty<IPAddress>(); volatile string[]? _own; readonly Dictionary<(string, int), (OpenLand Land, double At)> _lands = new();
 
     /// <summary>Those that have answered of late.</summary>
     public IReadOnlyList<OpenLand> Lands { get; private set; } = Array.Empty<OpenLand>();
@@ -34,16 +35,25 @@ public sealed class Nearby : IDisposable
     /// <summary>Call it every frame.</summary>
     public void Step(double delta)
     {
-        _time += delta; _net.PollEvents(); if (_time >= _askAt) { _askAt = _time + Every; var w = new NetDataWriter(); w.Put(Calls); w.Put(Protocol.Key); try { _net.SendBroadcast(w, _port); } catch (SocketException) { } }       // on no network
+        _time += delta; _net.PollEvents();
+        // Which networks there are is asked away from the screen, since Windows may take its time over it.
+        if (_time >= _lookAt) { _lookAt = _time + 20; Task.Run(() => { try { _own = Address.Here(); _all = Address.Everybody(); } catch (NetworkInformationException) { _own ??= Array.Empty<string>(); } }); }
+        if (_time >= _askAt)
+        {
+            _askAt = _time + Every; var w = new NetDataWriter(); w.Put(Calls); w.Put(Protocol.Key); try { _net.SendBroadcast(w, _port); } catch (SocketException) { }       // on no network
+            foreach (var a in _all.Append(IPAddress.Loopback)) try { _net.SendUnconnectedMessage(w, new IPEndPoint(a, _port)); } catch (SocketException) { }
+        }
         foreach (var (key, l) in _lands) if (_time > l.At + Silent) _lands.Remove(key);
-        var now = _lands.Values.Select(l => l.Land).OrderBy(l => l.Host, StringComparer.Ordinal).ThenBy(l => l.Port).ToArray(); if (!now.SequenceEqual(Lands)) Lands = now;
+        // A land on this very computer answers once for each of its addresses. It is listed once, by the one that others can use, if there is one.
+        if (_own is not { } own) return; int Rank(string at) => Array.IndexOf(own, at) is >= 0 and var i ? i : own.Length; bool Own(OpenLand l) => own.Contains(l.Host) || IPAddress.Parse(l.Host) is var a && IPAddress.IsLoopback(a);
+        var now = _lands.Values.Select(l => l.Land).GroupBy(l => Own(l) ? (":", l.Port) : (l.Host, l.Port)).Select(g => g.MinBy(l => Rank(l.Host))).OrderBy(l => l.Host, StringComparer.Ordinal).ThenBy(l => l.Port).ToArray(); if (!now.SequenceEqual(Lands)) Lands = now;
     }
     public void Dispose() => _net.Stop();
 
     /// <summary>The server's half: what to say to whoever calls, or null for nothing.</summary>
     internal static NetDataWriter? Answer(IPEndPoint from, NetDataReader said, UnconnectedMessageType how, int year, int here)
     {
-        if (how != UnconnectedMessageType.Broadcast || !IsNear(from.Address)) return null; string key; try { if (said.GetString(20) != Calls) return null; key = said.GetString(100); } catch (Exception) { return null; }
+        if (how is not (UnconnectedMessageType.Broadcast or UnconnectedMessageType.BasicMessage) || !IsNear(from.Address)) return null; string key; try { if (said.GetString(20) != Calls) return null; key = said.GetString(100); } catch (Exception) { return null; }
         if (key.Length < 12) return null; var w = new NetDataWriter(); w.Put(Answers); w.Put(key == Protocol.Key); w.Put(year); w.Put((ushort)here); return w;
     }
 

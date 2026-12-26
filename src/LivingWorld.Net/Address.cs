@@ -23,8 +23,17 @@ public static class Address
     }
 
     /// <summary>The addresses other computers in the same house can reach this one at.</summary>
-    public static string[] Here() => System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+    public static string[] Here() => Nets().Select(a => a.Address.ToString()).Distinct().ToArray();
+    /// <summary>
+    /// Where a call reaches everybody on each network this computer is on. A call to everybody at once leaves Windows by one network only,
+    /// which may be one that only programs on the computer use.
+    /// </summary>
+    internal static System.Net.IPAddress[] Everybody() => Nets().Select(a =>
+    {
+        byte[] b = a.Address.GetAddressBytes(), m = a.IPv4Mask.GetAddressBytes(); for (int i = 0; i < 4; i++) b[i] |= (byte)~m[i]; return new System.Net.IPAddress(b);
+    }).Distinct().ToArray();
+    static IEnumerable<System.Net.NetworkInformation.UnicastIPAddressInformation> Nets() => System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
         .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up && n.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
         .Select(n => n.GetIPProperties()).OrderByDescending(p => p.GatewayAddresses.Count)        // what leads to the outside comes first, what only programs on this computer use comes last
-        .SelectMany(p => p.UnicastAddresses).Select(a => a.Address).Where(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !a.ToString().StartsWith("169.254.")).Select(a => a.ToString()).Distinct().ToArray();
+        .SelectMany(p => p.UnicastAddresses).Where(a => a.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !a.Address.ToString().StartsWith("169.254."));
 }

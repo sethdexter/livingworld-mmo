@@ -53,7 +53,7 @@ public static class SelfCheck
                 Step("it opens again, and the player is back where they left", Until(() => a.Now != null, 40, a) && again.Year == year && Map.Distance(a.At, left) < 2, a.Gone ?? $"year {again.Year + 1}, {Map.Distance(a.At, left):0} m off");
             }
         }
-        catch (Exception e) { Step("the check itself", false, e.GetBaseException().Message); }
+        catch (Exception e) { Step("the check itself", false, $"{e.GetBaseException().GetType().Name}, {e.GetBaseException().Message}\n{e}"); }
         finally { try { if (Directory.Exists(home)) Directory.Delete(home, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Note($"its folder {home} could not be taken away: {e.Message}"); } }
         say(all ? "online check passed" : "online check FAILED"); return all;
     }

@@ -1,3 +1,4 @@
+using System.Formats.Asn1;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
@@ -15,6 +16,21 @@ sealed class Sealed : IDisposable
     Sealed(byte[] ours, byte[] theirs) { _ours = new(ours, Tag); _theirs = new(theirs, Tag); }
 
     /// <summary>A key for this visit only, so that nobody who takes the server's own key later can read what was said before.</summary>
+    /// <summary>
+    /// A server's own key as its file has it (PKCS#8, P-256). Taken apart here, because Windows hands such a file to its key store, which
+    /// cannot be reached where nobody is properly signed in, as on a rented server or in a walled-off program.
+    /// </summary>
+    internal static ECParameters ReadKey(byte[] file)
+    {
+        try
+        {
+            var all = new AsnReader(file, AsnEncodingRules.BER).ReadSequence(); all.ReadInteger(); var kind = all.ReadSequence(); if (kind.ReadObjectIdentifier() != "1.2.840.10045.2.1" || kind.ReadObjectIdentifier() != ECCurve.NamedCurves.nistP256.Oid.Value) throw new CryptographicException("Another kind of key.");
+            var key = new AsnReader(all.ReadOctetString(), AsnEncodingRules.BER).ReadSequence(); key.ReadInteger(); var read = new ECParameters { Curve = ECCurve.NamedCurves.nistP256, D = key.ReadOctetString() };
+            while (key.HasData) { var tag = key.PeekTag(); if (tag.TagValue != 1) { key.ReadEncodedValue(); continue; } byte[] both = key.ReadSequence(tag).ReadBitString(out _); if (both.Length != 65 || both[0] != 4) throw new CryptographicException("Another kind of key."); read.Q = new ECPoint { X = both[1..33], Y = both[33..] }; }
+            return read;
+        }
+        catch (AsnContentException e) { throw new CryptographicException("The server's key could not be read.", e); }
+    }
     public static ECDiffieHellman NewKey() => ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
     public static byte[] Shown(ECDiffieHellman key) => key.ExportSubjectPublicKeyInfo();
     /// <summary>What both ends have said so far. The server signs it with its own key, so nobody can stand between them and pass for it.</summary>
