@@ -187,7 +187,7 @@ public sealed class RealmFrames
         _fights = r.Fights.AsEnumerable().Reverse().TakeWhile(x => x.Day == day).ToList();
         Settle(day);
         var counters = new List<Counter>(); var minding = new Dictionary<int, Counter>();
-        foreach (var m in r.Markets) foreach (var (family, sells) in m.Stalls) if (SetUp(r.Places[m.Seat], family, sells, day) is { } c && Minder(r.Families[family], day) is >= 0 and var who && !minding.ContainsKey(who)) { counters.Add(c); minding[who] = c; }
+        foreach (var m in r.Markets) { var coming = m.Stalls.Select(x => x.Family).ToHashSet(); foreach (var (family, sells) in m.Stalls) if (Minder(r.Families[family], day) is >= 0 and var who && !minding.ContainsKey(who) && SetUp(r.Places[m.Seat], family, sells, day, coming) is { } c) { counters.Add(c); minding[who] = c; } }
         foreach (var b in r.Booths)
             if (b is { Stands: true, Clerk: >= 0 } && !minding.ContainsKey(b.Clerk)) { int best = 0; for (int w = 1; w < Callings.Wares; w++) if (b.Books.Stock[w] * b.Books.Ask[w] > b.Books.Stock[best] * b.Books.Ask[best]) best = w; if (SetUp(r.Places[b.Place], -1 - b.Id, (Ware)best, day) is { } c) { counters.Add(c); minding[b.Clerk] = c; } }
         _counters = minding.Select(x => (x.Key, x.Value)).ToList();
@@ -292,23 +292,85 @@ public sealed class RealmFrames
         return best;
     }
 
-    /// <summary>Where somebody sets up their stall: where they had it last time, or a free spot on the square that is out of the way.</summary>
-    Counter? SetUp(Settlement s, int family, Ware sells, int day)
+    /// <summary>From one stall's middle to the next in a row, to the one facing it across the way, and to the one behind it, back to back.</summary>
+    public const double StallApart = 2.6, StallAcross = 5.2, StallBehind = 3.2;
+
+    /// <summary>
+    /// Where somebody sets up their stall this morning. Whoever finds their usual place free and next to a neighbour who is selling today takes it
+    /// again. The rest go where the buyers are: beside a stall, in its row, across the way from one front to front, or behind one back to back,
+    /// and rather in the thick of the market than at the far end of a long row. Nobody keeps a place for a neighbour who has stayed at home.
+    /// With nowhere of their own and nobody to stand beside, they go to the edge of the ground people tread and face it. So rows grow outward
+    /// from the first stall, double up, and break where a house or the well is in the way. A few households keep to themselves in a corner of
+    /// their own, and others join them there.
+    /// </summary>
+    Counter? SetUp(Settlement s, int family, Ware sells, int day, HashSet<int>? coming = null)
     {
-        var key = (s.Id, family);
-        if (_pitches.TryGetValue(key, out var had)) { _pitches[key] = had with { Day = day }; return new Counter(had.At, had.Facing, sells, family); }
-        Point? at = null; double best = double.MaxValue;
-        for (int i = 0; i < 90 && (i < 40 || at == null); i++)
+        // Those who stand already, and the usual places of those who are on their way: everybody knows whose they are.
+        var key = (s.Id, family); var stand = new List<(int Family, Point At, double Facing)>();
+        foreach (var (k, o) in _pitches) if (k.Place == s.Id && k.Family != family && (o.Day == day || coming != null && coming.Contains(k.Family) && !stand.Exists(x => Map.Distance(x.At, o.At) < StallApart - 0.15))) stand.Add((k.Family, o.At, o.Facing));
+        bool apart = World.Own(family, 2, 75) < 0.12, usual = _pitches.TryGetValue(key, out var had) && StallFits(s, had.At, had.Facing, stand, StallApart - 0.15);
+        // Next to somebody, or one place along from them, or facing them across the way.
+        bool joined = usual && (apart || stand.Count == 0 || stand.Exists(o => Map.Distance(o.At, had.At) is var d && (d < 2 * StallApart + 0.6 || d < StallAcross + 0.8 && Math.Cos(o.Facing - had.Facing) < -0.7)));
+        var spot = joined ? (had.At, had.Facing) : (apart ? Corner(s, family, stand, 1.5 * StallAcross, 40) : null) ?? Beside(s, family, stand) ?? (usual ? (had.At, had.Facing) : Corner(s, family, stand, StallApart - 0.15));
+        if (spot is not { } found) return null;
+        _pitches[key] = (found.At, found.Facing, day); return new Counter(found.At, found.Facing, sells, family);
+    }
+
+    /// <summary>True if a stall could stand here facing so: on open ground, clear of the well, of houses and of the other stalls, with room in front for buyers and behind for whoever minds it.</summary>
+    bool StallFits(Settlement s, Point p, double facing, List<(int Family, Point At, double Facing)> others, double clear)
+    {
+        double cos = Math.Cos(facing), sin = Math.Sin(facing); var front = new Point(p.X + 2.2 * cos, p.Y + 2.2 * sin); var back = new Point(p.X - 1.1 * cos, p.Y - 1.1 * sin);
+        if (Map.Distance(p, s.Centre) < 4 || Map.Distance(front, s.Centre) < 1.5 || !s.Streets.Open(p) || s.Streets.OnPlot(p, 1.6) || Realm.Land.Wet(p) || !s.Streets.Open(front) || s.Streets.OnPlot(front, 0.4)) return false;
+        foreach (var o in others)
         {
-            // On the square if there is room, and if not, wherever there is some along the lanes.
-            double a = 2 * Math.PI * World.Own(family, i, 71), r = 4 + Math.Max(1, s.Streets.SquareAt(a) - 6) * World.Own(family, i, 72) + Math.Max(0, i - 30) * 0.8 * World.Own(family, i, 74); var p = new Point(s.Centre.X + r * Math.Cos(a), s.Centre.Y + r * Math.Sin(a));
-            if (!s.Streets.Open(p) || s.Streets.OnPlot(p, 1.6) || Realm.Land.Wet(p)) continue;
-            double near = 99; foreach (var (k, o) in _pitches) if (k.Place == s.Id) near = Math.Min(near, Map.Distance(o.At, p)); if (near < 4.2) continue;
-            double felt = 14 * Realm.Tread.At(p) + 0.12 * Math.Min(near, 30) + 0.2 * r; if (felt < best) { best = felt; at = p; }
+            if (Map.Distance(o.At, p) < clear || Map.Distance(o.At, front) < 1.9 || Map.Distance(o.At, back) < 1.3) return false;
+            double oc = Math.Cos(o.Facing), os = Math.Sin(o.Facing);
+            if (Map.Distance(new Point(o.At.X - 1.1 * oc, o.At.Y - 1.1 * os), p) < 1.3) return false;             // on top of whoever minds that one
+            double along = (p.X - o.At.X) * oc + (p.Y - o.At.Y) * os, across = -(p.X - o.At.X) * os + (p.Y - o.At.Y) * oc;
+            if (along > 0.5 && along < StallAcross - 0.6 && Math.Abs(across) < StallApart - 0.3) return false;      // before their counter, where their buyers stand
         }
-        if (at is not { } spot) return null;
-        double facing = Math.Atan2(s.Centre.Y - spot.Y, s.Centre.X - spot.X) + (World.Own(family, 3, 73) - 0.5) * 1.3;
-        _pitches[key] = (spot, facing, day); return new Counter(spot, facing, sells, family);
+        return true;
+    }
+
+    /// <summary>The best place next to a stall: at either end of its row, across the way from it, or behind it. Off the trodden way with the front on it, near the well and in the thick of the stalls, and each household with its own leaning.</summary>
+    (Point At, double Facing)? Beside(Settlement s, int family, List<(int Family, Point At, double Facing)> others)
+    {
+        (Point At, double Facing)? best = null; double least = double.MaxValue; if (others.Count == 0) return null;
+        var thick = new Point(others.Average(o => o.At.X), others.Average(o => o.At.Y));
+        foreach (var o in others)
+        {
+            double cos = Math.Cos(o.Facing), sin = Math.Sin(o.Facing);
+            for (int slot = 0; slot < 4; slot++)
+            {
+                double own = World.Own(family, o.Family * 3 + slot, 77), wob = World.Own(family, o.Family * 3 + slot, 78) - 0.5;
+                // Not to the inch: a hand further forward or back, a little askew.
+                Point p = slot == 2 ? new(o.At.X + StallAcross * cos - 0.5 * wob * sin, o.At.Y + StallAcross * sin + 0.5 * wob * cos)
+                    : slot == 3 ? new(o.At.X - StallBehind * cos - 0.3 * wob * sin, o.At.Y - StallBehind * sin + 0.3 * wob * cos)
+                    : new(o.At.X - (slot == 0 ? 1 : -1) * StallApart * sin + 0.3 * wob * cos, o.At.Y + (slot == 0 ? 1 : -1) * StallApart * cos + 0.3 * wob * sin);
+                double facing = o.Facing + (slot >= 2 ? Math.PI : 0) + 0.1 * wob;
+                if (!StallFits(s, p, facing, others, StallApart - 0.15)) continue;
+                double felt = 14 * Math.Min(1, Realm.Tread.At(p)) - 5 * Math.Min(1, Realm.Tread.At(new(p.X + 2.6 * Math.Cos(facing), p.Y + 2.6 * Math.Sin(facing)))) + 0.25 * Map.Distance(p, s.Centre) + 0.5 * Map.Distance(p, thick) + 2 * own;
+                if (felt < least) { least = felt; best = (p, facing); }
+            }
+        }
+        return best;
+    }
+
+    /// <summary>A place of one's own on the square, or along the lanes if the square is full: off the trodden way and facing it, so far from any other stall.</summary>
+    (Point At, double Facing)? Corner(Settlement s, int family, List<(int Family, Point At, double Facing)> others, double clear, int tries = 90)
+    {
+        (Point At, double Facing)? best = null; double least = double.MaxValue;
+        for (int i = 0; i < tries && (i < 40 || best == null); i++)
+        {
+            double a = 2 * Math.PI * World.Own(family, i, 71), r = 4 + Math.Max(1, s.Streets.SquareAt(a) - 6) * World.Own(family, i, 72) + Math.Max(0, i - 30) * 0.8 * World.Own(family, i, 74); var p = new Point(s.Centre.X + r * Math.Cos(a), s.Centre.Y + r * Math.Sin(a));
+            // The front looks at where most people pass, and at the well where the grass is the same all round.
+            double facing = Math.Atan2(s.Centre.Y - p.Y, s.Centre.X - p.X), most = Math.Min(1, Realm.Tread.At(new(p.X + 3 * Math.Cos(facing), p.Y + 3 * Math.Sin(facing)))) + 0.05;
+            for (int k = 0; k < 12; k++) { double b = k * Math.PI / 6, worn = Math.Min(1, Realm.Tread.At(new(p.X + 3 * Math.Cos(b), p.Y + 3 * Math.Sin(b)))); if (worn > most) { most = worn; facing = b; } }
+            facing += (World.Own(family, 3, 73) - 0.5) * 0.3;
+            if (!StallFits(s, p, facing, others, clear)) continue;
+            double felt = 14 * Math.Min(1, Realm.Tread.At(p)) - 4 * most + 0.2 * r; if (felt < least) { least = felt; best = (p, facing); }
+        }
+        return best;
     }
 
     /// <summary>What a family's members do with their hours. The day's work is known by now; when they rise, whom they call on and how long they stay is their own.</summary>
