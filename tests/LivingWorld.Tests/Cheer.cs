@@ -45,7 +45,10 @@ public class Cheer
         Assert.True(h.Served >= 2, $"{h.Served:0.0} evenings' cheer served in 60 days at {h.CheerAsks}"); Assert.True(h.Till > 0); Assert.Contains("Your bar served", h.Word);
         Assert.Equal(60 - h.AleDrawn, r.AleBy(bar)); Assert.InRange(h.AleDrawn, (int)Math.Floor(h.Served * Realm.AleInCheer) - 1, (int)Math.Ceiling(h.Served * Realm.AleInCheer)); Assert.Equal(r.CoinsBrought, r.CountCoins());
         // At ten times the going price nobody comes; nor with the keeper away and nobody hired; with a host they come again.
-        int usual = h.CheerAsks; Assert.Equal(usual * 10, r.SetCheerPrice(who, at, usual * 10)); Days(r, who, at, 1); double served = h.Served; Days(r, who, at, 15); Assert.Equal(served, h.Served); r.SetCheerPrice(who, at, usual);
+        int usual = h.CheerAsks; Assert.Equal(usual * 10, r.SetCheerPrice(who, at, usual * 10)); Days(r, who, at, 1); double served = h.Served; Days(r, who, at, 15); Assert.Equal(served, h.Served);
+        // The keeper is told what anybody there could tell them: what an evening goes for, or that few go out at all.
+        if (r.CheerToServe(h) >= 1) { Assert.StartsWith("Nobody came to your bar.", h.Word); Assert.True(h.Word.Contains($"you ask {usual * 10}") || h.Word.Contains("Hardly anybody"), h.Word); }
+        r.SetCheerPrice(who, at, usual);
         var away = new Point(at.X + 800, at.Y); Days(r, who, away, 3); served = h.Served; Assert.False(r.DoorKept(h)); Days(r, who, away, 15); Assert.Equal(served, h.Served);
         // What an evening goes for moves in the weeks between, and a bar asking a coin over it may get nobody. At half of it the bar is the cheapest, so that whether anybody comes turns on the host alone.
         Days(r, who, at, 1); r.SetCheerPrice(who, at, Math.Max(1, r.CheerGoesFor(place) / 2)); r.MoveTakings(who, at, -h.Till); Assert.True(r.HireHost(who, at)); long put = Math.Min(who.Coins, h.Wage * 40L); r.MoveTakings(who, at, put); served = h.Served; Days(r, who, away, 40, () => h.Served > served + 1);

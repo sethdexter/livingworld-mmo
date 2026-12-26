@@ -71,7 +71,7 @@ public sealed partial class Realm
                 foreach (int i in s.Families)
                 {
                     var f = Families[i]; if (f.Gone || f.Members.Count == 0) continue; int door = s.Streets.DoorCell(HomeOf(f)); double was = s.Streets.Felt(now, door), far = s.Streets.Felt(then, door) - was; if (!(far > most) || double.IsInfinity(was)) continue;
-                    most = far; worst = double.IsInfinity(far) ? $"That would shut the {NameOf(f)} family in. They would pull it down." : $"The {NameOf(f)} family would walk {far:N0} m further to the well, and hold you to it.";
+                    most = far; worst = double.IsInfinity(far) ? $"That would shut {Household(f)} in. They would pull it down." : $"{Household(f, true)} would walk {far:N0} m further to the well, and hold you to it.";
                 }
                 return 0;
             }, shut);
@@ -114,7 +114,7 @@ public sealed partial class Realm
                 if (doers.Count == 1)
                 {
                     var h = doers[0]; var f = Families[h.Family]; h.Owed += cost; h.Pulled += down.Count; h.Told = true; st.ToldIn.Add(s.Id); f.GoesRound = Math.Min(1, f.GoesRound + down.Count / PulledADay);
-                    torn = $"{torn} The {NameOf(f)} family of {s.Name} have pulled down {down.Count} {(down.Count == 1 ? "square" : "squares")} of what you built {(walledIn ? "round their door" : "across their way")}.".Trim();
+                    torn = $"{torn} {Household(f, true)} of {s.Name} have pulled down {down.Count} {(down.Count == 1 ? "square" : "squares")} of what you built {(walledIn ? "round their door" : "across their way")}.".Trim();
                 }
                 else
                 {
@@ -131,7 +131,7 @@ public sealed partial class Realm
             st.WayWord = torn.Trim();
             foreach (var h in st.Ways)
             {
-                var f = Families[h.Family]; string name = $"The {NameOf(f)} family of {Places[h.Place].Name}";
+                var f = Families[h.Family]; string name = $"{Household(f, true)} of {Places[h.Place].Name}";
                 st.WayWord = $"{st.WayWord} {(h.Extra >= FeltFurther ? h.Shut ? $"{name} cannot get out for what you have built." : $"{name} walk {h.Extra:N0} m further to the well round what you have built{(h.Told ? ", and have told the village" : ". They ask you to take it away or pay for the trouble")}." : $"{name} are still owed for the way you blocked.")} They hold {Math.Ceiling(h.Owed):N0} against you.".Trim();
             }
             if (st.Ways.Count > 0 || pulled) who.Touch();

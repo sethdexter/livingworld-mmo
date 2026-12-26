@@ -154,10 +154,19 @@ public sealed partial class Realm
         h.CheerOffered = 0; h.Books.Stock[(int)Ware.Cheer] = 0; if (_bars.Count == 0 || !Places[h.Place].Living || !DoorKept(h)) return; double n = CheerToServe(h); if (n < 1) return;
         h.CheerOffered = n; h.Books.Stock[(int)Ware.Cheer] = (float)n; _offers[(int)Ware.Cheer].Add(new Offer { F = h.Books, From = h.Books.Stock, Qty = (float)n, Had = (float)n, Ask = Math.Max(1, h.CheerAsks) });
     }
-    /// <summary>The day after: what was served, and the ale it took out of the chests by the bar. Returns words for the keeper, or null if nobody came.</summary>
+    /// <summary>Cheer stood on offer all day and nobody sat down. The keeper hears what anybody in the village could tell them: what an evening goes for there, or that few go out at all.</summary>
+    string NobodyCame(Hostel h)
+    {
+        var m = Places[h.Place].Market; int cheer = (int)Ware.Cheer; string seat = Places[m.Seat].Name; int goes = CheerGoesFor(Places[h.Place]);
+        return m.Sold[cheer] < 0.5 ? $"Nobody came to your bar. Hardly anybody round {seat} goes out of an evening these days."
+            : goes < h.CheerAsks ? $"Nobody came to your bar. An evening goes for about {goes} round {seat}; you ask {h.CheerAsks}."
+            : "Nobody came to your bar today.";
+    }
+    /// <summary>The day after: what was served, and the ale it took out of the chests by the bar. Returns words for the keeper, or null if nothing stood on offer.</summary>
     string? CheerDay(Hostel h)
     {
-        double served = ServedToday(h) + h.CheerWalked; h.Books.Stock[(int)Ware.Cheer] = 0; h.CheerOffered = 0; h.CheerWalked = 0; h.ServedLast = served; if (served < 0.01) return null;
+        double served = ServedToday(h) + h.CheerWalked, offered = h.CheerOffered; h.Books.Stock[(int)Ware.Cheer] = 0; h.CheerOffered = 0; h.CheerWalked = 0; h.ServedLast = served;
+        if (served < 0.01) return offered < 1 ? null : NobodyCame(h);
         h.Served += served; double owed = h.AleOwed + served * AleInCheer; int draw = (int)Math.Floor(owed), drawn = 0;
         foreach (var b in BarsOf(h)) foreach (var c in _chests) { if (drawn == draw) break; if (c.Keeper != h.Keeper || Map.Distance(c.At, b.At) >= LogsWithin) continue; int n = Math.Min(draw - drawn, c.Has(Ware.Ale)); c.Books.Stock[(int)Ware.Ale] -= n; drawn += n; }
         h.AleOwed = drawn < draw ? 0 : owed - draw; h.AleDrawn += drawn;       // ale taken away during the day cannot be drawn; what was served is served

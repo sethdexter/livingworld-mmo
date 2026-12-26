@@ -238,12 +238,15 @@ public partial class RealmMain
         _me.Rest(); _me.Held = ToolOf(_arm); Find found = default; Ask(() => found = _realm.Seek(_self!, _sought, MyPoint), wait: true); _hud.Flash(found.Say);
     }
 
-    int _nightOf = -1;
+    int _nightOf = -1; string _innSaid = "";
     /// <summary>How the night was, the morning after.</summary>
     void Woken()
     {
         if (_nightOf == _frame.Day || _self is not { } me) return; bool first = _nightOf < 0; _nightOf = _frame.Day; if (first) return;
-        string say = (_realm.HoldingOf(me)?.Word is { Length: > 0 } word ? word + " " : "") + me.Slept switch { Night.Frozen => $"You slept out in the frost, and it has got into your bones. A bed, or {Realm.FireLogs} logs for a fire, would keep it off.", Night.Fire => "A fire kept the frost off you.", Night.Bed when me.SleptUnder >= 0 => me.NightWord, Night.Bed when me.Bed >= 0 => $"You slept in a bed. {me.BedCosts} coins.", Night.Home or Night.Cold => me.NightWord, _ => "" }; if (say != "") _hud.Flash(say.Trim());
+        string say = (_realm.HoldingOf(me)?.Word is { Length: > 0 } word ? word + " " : "") + me.Slept switch { Night.Frozen => $"You slept out in the frost, and it has got into your bones. A bed, or {Realm.FireLogs} logs for a fire, would keep it off.", Night.Fire => "A fire kept the frost off you.", Night.Bed when me.SleptUnder >= 0 => me.NightWord, Night.Bed when me.Bed >= 0 => $"You slept in a bed. {me.BedCosts} coins.", Night.Home or Night.Cold => me.NightWord, _ => "" };
+        // What a bar or beds of one's own did yesterday, said once: the same words are not said again morning after morning.
+        string inn = string.Join(" ", _realm.Hostels.Where(h => h.Keeper == me && h.Word != "" && h.WordOn >= _realm.Day - 1).Select(h => h.Word)); if (inn == _innSaid) inn = ""; else _innSaid = inn;
+        say = $"{say} {inn}".Trim(); if (say != "") _hud.Flash(say);
     }
 
     // ---- the guards ----
@@ -801,6 +804,9 @@ public partial class RealmMain
             for (int d = 0; d < 60 && h.Served < 5; d++) Day(floor[0]);
             Check(h.Served >= 5 && h.Till > 0 && _realm.AleBy(bar) == 60 - h.AleDrawn && h.AleDrawn >= 3, $"{h.Served:0.#} evenings' cheer served by day {_realm.Day}, {h.AleDrawn} ale drawn, {h.Till} coins in the box. {h.Word}");
             Hour(); Stand(floor[0]); await Frames(5); Open("mine"); await Snap("01g-cheer-is-served"); ClosePage();
+            // Far too dear: nobody comes, and the keeper is told what anybody there could tell them.
+            int usual = h.CheerAsks; _realm.SetCheerPrice(me, MyPoint, usual * 10); Day(floor[0]); Day(floor[0]); Hour(); Stand(floor[0]); await Frames(5); Open("mine"); await Snap("01h-nobody-came");
+            Check(h.Word.StartsWith("Nobody came to your bar."), $"at {usual * 10} an evening: {h.Word}"); _realm.SetCheerPrice(me, MyPoint, usual); ClosePage();
             // The ale taken away: nothing more is served.
             Stand(floor[3]); int took = _realm.TakeOut(me, MyPoint, Ware.Ale, 10_000); Day(floor[0]); double served = h.Served; for (int d = 0; d < 6; d++) Day(floor[0]); Check(took > 0 && _realm.AleBy(bar) == 0 && h.Served == served, $"with the {took} ale taken out of the chest nothing was served for six days");
         }

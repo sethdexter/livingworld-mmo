@@ -60,6 +60,12 @@ public sealed partial class Realm
     static double Own(int a, int b, int c = 0) => World.Own(a, b, c);
     public Soul? Head(Family f) => f.Members.Count == 0 ? null : f.Members.Select(i => Souls[i]).OrderBy(p => p.BornDay).First();
     public string NameOf(Family f) => Head(f)?.Name.Split(' ')[^1] ?? "nobody";
+    /// <summary>A household as its neighbours would name it to a stranger: by the family, or by its eldest where two families of the village share the name.</summary>
+    public string Household(Family f, bool first = false)
+    {
+        string name = NameOf(f); bool two = f.Place >= 0 && f.Place < Places.Count && Places[f.Place].Families.Any(i => i != f.Id && !Families[i].Gone && NameOf(Families[i]) == name);
+        return two && Head(f) is { } head ? $"{head.Name}'s household" : $"{(first ? "The" : "the")} {name} family";
+    }
 
     /// <summary>Good places to stop for people with carts: water to drink, soil to plough, wood to burn. They do not know of each other.</summary>
     List<Point> Beginnings()

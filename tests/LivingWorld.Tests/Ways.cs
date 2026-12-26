@@ -7,6 +7,29 @@ namespace LivingWorld.Tests;
 public class Ways
 {
     static Realm Grown(int seed, int years) { var r = new Realm(new RealmOptions { Seed = seed }); r.RunDays(years * World.DaysPerYear); return r; }
+
+    /// <summary>A household is named to a builder by its family, and by its eldest where two families of the village share the name, so that the builder knows whose way it is.</summary>
+    [Fact]
+    public void TwoFamiliesOfOneNameInAVillageAreToldApartByTheirEldest()
+    {
+        foreach (int seed in new[] { 3, 1, 2 })
+        {
+            var r = Grown(seed, 6); int shared = 0;
+            foreach (var s in r.Places.Where(p => p.Living))
+            {
+                var here = s.Families.Select(i => r.Families[i]).Where(f => !f.Gone && f.Members.Count > 0).ToList();
+                foreach (var f in here)
+                {
+                    bool two = here.Exists(o => o != f && r.NameOf(o) == r.NameOf(f)); string said = r.Household(f), first = r.Household(f, true);
+                    if (!two) { Assert.Equal($"the {r.NameOf(f)} family", said); Assert.Equal($"The {r.NameOf(f)} family", first); continue; }
+                    shared++; Assert.Equal($"{r.Head(f)!.Name}'s household", said); Assert.Equal(said, first);
+                    Assert.All(here.Where(o => o != f && r.NameOf(o) == r.NameOf(f)), o => Assert.NotEqual(said, r.Household(o)));
+                }
+            }
+            if (shared > 0) return;
+        }
+        Assert.Fail("no village in three lands where two families share a name");
+    }
     /// <summary>The squares round a home, so many squares out, that may be built on. Houses in the ring close it as well as a wall does.</summary>
     static List<Point> Ring(Realm r, Settler who, Point home, int out_)
     {
