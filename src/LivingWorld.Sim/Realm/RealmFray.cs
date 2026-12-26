@@ -49,7 +49,7 @@ public sealed partial class Realm
         // One that is to fall in today's battle is dead already as far as the day goes. They were only quicker.
         if (!p.Alive && p.FellDay < Day - 1) { return -1; }
         var clan = Clans[p.Clan]; long had = p.Alive && clan.Members.Count > 0 ? clan.Coins / clan.Members.Count : 0; bool lair = clan.Lurk?.Members.Contains(troll) == true;
-        clan.Coins -= had; who.Pay(had); who.Slain[clan.Id] = who.Slain.GetValueOrDefault(clan.Id) + 1; clan.Fears[who] = Math.Min(1, clan.Fears.GetValueOrDefault(who) + 0.12);
+        clan.Coins -= had; who.Pay(had); who.Slain[clan.Id] = who.Slain.GetValueOrDefault(clan.Id) + 1; who.TrollsKilled++; clan.Fears[who] = Math.Min(1, clan.Fears.GetValueOrDefault(who) + 0.12);
         if (p.Alive)
         {
             p.FellDay = Day - 1; TrollDies(p); Drops(troll);

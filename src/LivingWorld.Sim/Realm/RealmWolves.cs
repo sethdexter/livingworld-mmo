@@ -210,10 +210,10 @@ public sealed partial class Realm
         if (!_settlers.Contains(who)) return null;
         if (IsBoar(id))
         {
-            int s = (id - BoarIds) / 8; if (s >= WildStock.Side * WildStock.Side || !_boarDown.Add(id)) return null; int meat = (int)Math.Round(WildStock.Take(Wild.Game, s, BoarMeat));
+            int s = (id - BoarIds) / 8; if (s >= WildStock.Side * WildStock.Side || !_boarDown.Add(id)) return null; int meat = (int)Math.Round(WildStock.Take(Wild.Game, s, BoarMeat)); who.BoarKilled++;
             return new(who.Take(Ware.Meat, meat), who.Take(Ware.Hide, BoarHide), -1, who.Practise(Job.Hunter, Mastery.PerFind * 3));
         }
-        if (PackOf(id) is not { } p) return null; p.Wolves.RemoveAll(w => w.Id == id); int place = p.Robbed >= 0 && Places[p.Robbed] is { Living: true, Wolfed: > 0.3 } ? p.Robbed : -1; if (place >= 0) who.WolvesFor[place] = who.WolvesFor.GetValueOrDefault(place) + 1;
+        if (PackOf(id) is not { } p) return null; p.Wolves.RemoveAll(w => w.Id == id); who.WolvesKilled++; int place = p.Robbed >= 0 && Places[p.Robbed] is { Living: true, Wolfed: > 0.3 } ? p.Robbed : -1; if (place >= 0) who.WolvesFor[place] = who.WolvesFor.GetValueOrDefault(place) + 1;
         return new(0, who.Take(Ware.Hide, 1), place, who.Practise(Job.Hunter, Mastery.PerFind * 2));
     }
     /// <summary>Somebody who came to stand by the player has killed one: the skin is theirs.</summary>

@@ -201,7 +201,7 @@ public partial class RealmMain : Node3D
         _rig.Cam.Far = _rig.Dist * 7 + 9000;
         _houses.SetTime(hour % 24, _rig.Day);
         _houses.Look(_rig.Cam, delta);
-        _land.Look(_rig.Goal, _rig.Dist, _frame.Season, _afoot);
+        _land.Look(_rig.Goal, _rig.Dist, _frame.Season, _afoot); _land.Sees(_afoot ? _me.Feet : null);
         _land.Graze(_paused ? 0 : delta);
         _hud.SetClock(_frame, _realm, _skip != null);
     }
@@ -379,7 +379,7 @@ public partial class Land : Node3D
     Field[] _fieldsShown = Array.Empty<Field>();
     readonly List<(Point[] Edge, Strip[] Strips)> _commonsShown = new();
     Crossing[] _crossingsShown = Array.Empty<Crossing>();
-    ShaderMaterial _solid = null!;
+    ShaderMaterial _solid = null!, _wooden = null!;
     readonly Dictionary<string, KitBatch> _props = new();
     Frame _frame = new();
     bool _propsStale = true;
@@ -391,7 +391,7 @@ public partial class Land : Node3D
         AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new Vector2(60000, 60000) }, MaterialOverride = _ground, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
         Paint();
         _solid = new ShaderMaterial { Shader = GD.Load<Shader>("res://solid.gdshader") };
-        _solid.SetShaderParameter("rough", 0.9f);
+        _solid.SetShaderParameter("rough", 0.9f); _wooden = (ShaderMaterial)_solid.Duplicate();
 
         var oak = new MeshBuilder();
         oak.Lathe(Vector3.Zero, 5, Pal.Bark, (0.34f, 0), (0.22f, 3.2f), (0, 5.8f));
@@ -407,7 +407,7 @@ public partial class Land : Node3D
         MultiMesh Wood(MeshBuilder b, bool shadows = true)
         {
             var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = b.Build() };
-            AddChild(new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = _solid, ExtraCullMargin = 4000, CastShadow = shadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off });
+            AddChild(new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = _wooden, ExtraCullMargin = 4000, CastShadow = shadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off });
             return mm;
         }
         _oaks = Wood(oak); _pines = Wood(pine);
@@ -501,6 +501,8 @@ public partial class Land : Node3D
         if (_farTex == null) _ground.SetShaderParameter("worn_far", _farTex = ImageTexture.CreateFromImage(image)); else _farTex.Update(image);
     }
 
+    /// <summary>Where whoever is on foot stands, so that no trunk hides them. Null while nobody is.</summary>
+    public void Sees(Vector3? feet) => _wooden.SetShaderParameter("sight", feet is { } f ? new Vector4(f.X, f.Y + 1.1f, f.Z, 1.9f) : default);
     /// <summary>Call every frame with where the camera looks and from how far.</summary>
     Vector4 _clearing;
     public void Look(Vector3 goal, float dist, int season, bool afoot = false)
@@ -508,7 +510,7 @@ public partial class Land : Node3D
         // On foot, crowns that stand between the camera and the walker go bare, so the walker is never hidden.
         float bare = 0.64f * dist + 7;
         var clearing = afoot ? new Vector4(goal.X, goal.Z, bare, bare + 7) : new Vector4(0, 0, 0, 0);
-        if (clearing != _clearing) { _clearing = clearing; _solid.SetShaderParameter("clearing", clearing); }
+        if (clearing != _clearing) { _clearing = clearing; _solid.SetShaderParameter("clearing", clearing); _wooden.SetShaderParameter("clearing", clearing); }
         _ground.SetShaderParameter("season", (float)season);
         // The fine picture of worn ground follows the camera, a tile at a time.
         const float Tile = 128, Corner = LivingWorld.Sim.Land.Corner;

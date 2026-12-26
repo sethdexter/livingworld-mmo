@@ -117,6 +117,8 @@ public partial class RealmMain
             case Key.Space: Dodge(); return true;
             case Key.P: Do("pause"); return true;
             case Key.O: NextProspect(); return true;
+            case Key.I: ShowAims(!_hud.AimsOpen); return true;
+            case Key.Escape when _hud.AimsOpen: ShowAims(false); return true;
             case Key.F when _felling > 0: Presses(); return true;
         }
         return false;
@@ -129,14 +131,16 @@ public partial class RealmMain
         if (_self is not { } me || _frame.Places.Length == 0) return; _aimedAt = _time; var jobs = new List<(string, string, string, bool)>();
         if (!Ask(() =>
         {
-            _prospects = _realm.Prospects(me, MyPoint, _frame.Hour);
+            _prospects = _realm.Prospects(me, MyPoint, _frame.Hour); _longer = _realm.Ambitions(me, MyPoint);
             foreach (var t in _realm.Tasks.Where(t => t.Who == me && t.State == JobState.Open)) { int left = t.Due - _realm.Day; jobs.Add(($"job:{_realm.Tasks.ToList().IndexOf(t)}", t.Job.Text.TrimEnd('.'), $"{t.Job.Pay:N0} coins, {(left <= 0 ? "due today" : left == 1 ? "1 day left" : $"{left} days left")}. {(Ready2(t) ? "Go and " + Doing(t.Job) : $"You need {t.Job.Count - t.Did} {Realm.Named(t.Job.What)}")}.", _aim == null && _heading == t)); }
         }, wait)) return;
         if (_aim != null) { _toward = _prospects.FirstOrDefault(p => p.Id == _aim) ?? _toward; if (_toward != null && _prospects.All(p => p.Id != _aim)) { _aim = null; _toward = null; } }
-        _hud.SetProspects(jobs, _prospects, _aim);
+        Reached(me); _hud.SetProspects(jobs, _prospects, _aim, Realm.Foremost(_longer, me));
     }
     void Picks(string id)
     {
+        if (id.StartsWith("heart:")) { SetsHeart(id[6..]); return; }
+        if (id == "longer") { ShowAims(!_hud.AimsOpen); return; }
         if (id.StartsWith("job:")) { _aim = null; _toward = null; Ask(() => { int n = int.Parse(id[4..]); if (n >= 0 && n < _realm.Tasks.Count) _heading = _realm.Tasks[n]; }, wait: true); }
         else if (_aim == id) { _aim = null; _toward = null; } else { _aim = id; _toward = _prospects.FirstOrDefault(p => p.Id == id); }
         Prospecting(false);

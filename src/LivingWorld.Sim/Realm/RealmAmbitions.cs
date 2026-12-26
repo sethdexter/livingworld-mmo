@@ -1,0 +1,132 @@
+namespace LivingWorld.Sim;
+
+public sealed partial class Settler
+{
+    /// <summary>What they have brought down in their life, paid for or not.</summary>
+    public int BoarKilled { get; internal set; } public int WolvesKilled { get; internal set; } public int TrollsKilled { get; internal set; }
+    /// <summary>What they have once done on the way to something, so that it is not forgotten when the corn is eaten or the till is emptied.</summary>
+    internal readonly HashSet<string> Done = new();
+    /// <summary>What they have set their heart on, by its <see cref="Ambition.Id"/>, or nothing in particular.</summary>
+    public string HeartOn { get; internal set; } = "";
+}
+
+/// <summary>One step on the way: what it is, how to come by it, whether they have it, and how far along it they are.</summary>
+public readonly record struct Rung(string What, string How, bool Done, double Part = 0);
+
+/// <summary>Something to work towards for a season or a year.</summary>
+public sealed record Ambition(string Id, string What, string Why, IReadOnlyList<Rung> Rungs)
+{
+    public int Steps => Rungs.Count(r => r.Done);
+    public bool Whole => Rungs.All(r => r.Done);
+    /// <summary>What is still to do first, if anything is.</summary>
+    public Rung? Next => Whole ? null : Rungs.First(r => !r.Done);
+    /// <summary>From 0 to 1, the part of the step they are at counted in.</summary>
+    public double Part => (Steps + (Next is { } n ? Math.Clamp(n.Part, 0, 0.95) : 0)) / Rungs.Count;
+}
+
+/// <summary>
+/// What a life here can come to, as somebody would say it who has seen others make their way. Every line is read off what the player has and has
+/// done by the rules everybody lives by. Nothing is given for getting there but the thing itself, and nobody has to want any of it.
+/// </summary>
+public sealed partial class Realm
+{
+    /// <summary>What a hut of one square takes in planks: a floor, three walls, one with a door in it, and thatch.</summary>
+    public static readonly int PlanksForAHut = Planks("floor_plank") + 3 * Planks("wall_timber") + Planks("wall_timber_door") + Planks("roof_thatch_slope");
+    static int Planks(string piece) => Lots.Parts.First(p => p.Piece == piece).Planks;
+    /// <summary>The level at which others would call somebody able.</summary>
+    const int AbleAt = 5;
+
+    /// <summary>What they could work towards, and how far they have come with each, seen from where they are.</summary>
+    public List<Ambition> Ambitions(Settler who, Point at)
+    {
+        var all = new List<Ambition>(); if (!_settlers.Contains(who)) return all; Roof(); Bread(); Trade(); Others(); Name(); Feared(); return all;
+
+        // What they have done once stays done. What they only have can be lost again.
+        bool Once(string id, bool now) { if (now) who.Done.Add(id); return who.Done.Contains(id); }
+
+        void Roof()
+        {
+            var st = SteadOf(who); bool walls = false, roof = false;
+            if (st is { Said: true }) foreach (var c in st.Cells) if (Room(st, c) is { Open: 0, Shut: > 0 } r) { walls = true; if (st.RoofSaid && OpenToTheSky(st, r.Squares) == 0) { roof = true; break; } }
+            int planks = who.Has(Ware.Plank); bool bed = _berths.Exists(b => b.Keeper == who);
+            all.Add(new("roof", "A roof of your own", "A bed that costs nothing, and a door to shut on what is yours.", new Rung[]
+            {
+                new("Timber for it", $"A hut of one small room takes about {PlanksForAHut} planks. You carry {planks}.", st is { Cells.Count: > 0 } || planks >= PlanksForAHut, planks / (double)PlanksForAHut),
+                new("Four walls and a door", "Put them up a piece at a time, with no gap left between them.", walls, st is { Cells.Count: > 0 } ? 0.5 : 0),
+                new("A roof over it", "Every square of the room wants covering.", roof),
+                new("A bed in it", $"{PlanksForABed} planks and a length of cloth make one.", bed),
+                new("A night slept at home", "Be there when night falls, and stay.", Once("home", who.SleptHomeOn >= 0)),
+            }));
+        }
+
+        void Bread()
+        {
+            var h = HoldingOf(who); var x = h?.Strips; double sown = x is { Count: > 0 } ? x.Max(s => s.Sown) : 0, reaped = x is { Count: > 0 } ? x.Max(s => s.Sown > 0 ? s.Reaped : 0) : 0;
+            all.Add(new("land", "Bread from your own field", "Whoever has land does not have to buy what they eat.", new Rung[]
+            {
+                new("A strip of land", "Walk out to the fields and ask what the ground there would cost.", Once("strip", x is { Count: > 0 })),
+                new("Ploughed and sown", Season == 0 ? "Seed goes in now, while it is spring." : "That is for spring, and it takes seed corn.", Once("sown", sown >= 1), sown),
+                new("A harvest brought in", Season == 2 ? "Reap it now, before winter." : "It is ripe in autumn.", Once("reaped", reaped > 0.95), reaped),
+                new("Beasts on the grass", "Buy one, and lead it to your land.", Once("beasts", h is { Beasts: > 0 } or { Oxen: > 0 })),
+                new("An ox before the plough", "A beast can be broken in. It ploughs several times as fast as you dig.", Once("ox", h is { Oxen: > 0 })),
+            }));
+        }
+
+        void Trade()
+        {
+            var own = _benches.Where(b => b.Keeper == who && b.Lent < 0).ToList(); var best = who.Crafts.Where(c => OwnCrafts.Any(o => o.Job == c.Key)).OrderByDescending(c => c.Value).FirstOrDefault(); double skill = best.Value > 0 ? best.Value : Mastery.Least; int level = Mastery.Level(skill); double kit = 0;
+            foreach (var b in own) { if (b.Gear.Ready) kit = 1; else { var need = Callings.Of(b.Job)!.Kit; kit = Math.Max(kit, 1 - Lacks(b).Sum(l => (double)l.N) / Math.Max(1, need.Sum(k => k.N))); } }
+            all.Add(new("trade", "A trade and a workshop", "What you make with your hands is worth more than what you carry.", new Rung[]
+            {
+                new("A day at a craft", "Ask in a village whose bench stands idle. They let it by the day.", Once("craft", who.Crafts.Keys.Any(k => OwnCrafts.Any(o => o.Job == k)))),
+                new("A workshop of your own", "Mark one out in a village, or buy a set somebody has done with.", own.Count > 0),
+                new("All the gear in it", own.Count > 0 && kit < 1 ? "It still wants " + string.Join(", ", Lacks(own[0]).Select(l => $"{l.N} {Named(l.W)}")) + "." : "Bring what it lacks, and put it together.", own.Exists(b => b.Gear.Ready), kit),
+                new("Able at your craft", $"Level {AbleAt} of {Mastery.Levels}. You are at {level}.", Once("able", level >= AbleAt), (level - 1 + Mastery.Towards(skill)) / AbleAt),
+                new("A guild behind you", "Three or more of one craft keep a chest between them. Ask to join, or call them together.", GuildOf(who) != null),
+            }));
+        }
+
+        void Others()
+        {
+            var stalls = _booths.Where(b => b.Keeper == who && b.Stands).ToList(); bool helped = _benches.Exists(b => b.Keeper == who && b.HandOn >= 0) || HoldingOf(who) is { Came: > 0 } || _hostels.Exists(h => h.Keeper == who && h.Host >= 0);
+            all.Add(new("stall", "A business that runs without you", "Coin that comes in while you are off in the woods.", new Rung[]
+            {
+                new("A stall at the market", $"Open one in a village with a market. It takes {StallPlanks} planks, and you carry {who.Has(Ware.Plank)}.", stalls.Count > 0, who.Has(Ware.Plank) / (double)StallPlanks),
+                new("Something sold from it", "Put on it what people here are short of, for less than the others ask.", Once("sold", stalls.Exists(b => b.TookToday > 0))),
+                new("Somebody to mind it", "Whoever has no work of their own will do it for a wage.", Once("clerk", stalls.Exists(b => b.Clerk >= 0))),
+                new("Hands for other work", "At your bench, on your land or at your door: they come if the pay is right.", Once("hands", helped)),
+            }));
+        }
+
+        void Name()
+        {
+            var s = Places.Where(p => p.Living).OrderByDescending(p => p.Families.Count(i => who.DealingsWith(i) > 0)).ThenBy(p => Map.Distance(p.Centre, at)).FirstOrDefault(); if (s == null) return;
+            var open = s.Families.Where(i => !Families[i].Gone).ToList(); int met = open.Count(i => who.DealingsWith(i) > 0), well = open.Count(i => who.DealingsWith(i) >= Justice.KnowsWell), few = Math.Min(3, open.Count), many = Math.Max(1, (open.Count + 1) / 2); string how = "Buy from them, sell to them, do what they need done.";
+            all.Add(new("name", $"A name in {s.Name}", "People who know you speak up for you, and lend where they would not to a stranger.", new Rung[]
+            {
+                new($"Dealings with {few} households", $"{how} {met} so far.", Once($"met.{s.Id}", met >= few), met / (double)few),
+                new("One that knows you well", $"It takes {Justice.KnowsWell} dealings with the same people.", Once($"well.{s.Id}", well >= 1), open.Count == 0 ? 0 : open.Max(who.DealingsWith) / (double)Justice.KnowsWell),
+                new($"Dealings with half of {s.Name}", $"{met} of {many} households so far.", Once($"half.{s.Id}", met >= many), met / (double)many),
+                new($"{few} that know you well", $"{well} so far.", Once($"few.{s.Id}", well >= few), well / (double)few),
+            }));
+        }
+
+        void Feared()
+        {
+            var arms = who.Arms.OrderByDescending(a => a.Value).FirstOrDefault(); double skill = arms.Value > 0 ? arms.Value : Mastery.Least; int level = Mastery.Level(skill);
+            all.Add(new("feared", "One the trolls tell of", "They think twice about whoever has beaten them, and villages pay for it.", new Rung[]
+            {
+                new("A weapon that is no tool", "A smith makes a spear, a sword or a maul to order.", Once("weapon", who.Owns(Arm.Spear) || who.Owns(Arm.SwordAndShield) || who.Owns(Arm.Maul))),
+                new("A boar brought down", "Follow their tracks in the woods. Step aside when one charges.", who.BoarKilled > 0),
+                new("A wolf brought down", "They come where beasts have been taken. Look out for the rest of the pack.", who.WolvesKilled > 0),
+                new("A troll brought down", "One alone, watching a road. Spring aside as the club falls.", who.TrollsKilled > 0),
+                new("Able with a weapon", $"Level {AbleAt} of {Mastery.Levels}. You are at {level}.", Once("arms", level >= AbleAt), (level - 1 + Mastery.Towards(skill)) / AbleAt),
+            }));
+        }
+    }
+
+    /// <summary>Sets their heart on one of these, or on nothing in particular if it is the one they had.</summary>
+    public void SetHeart(Settler who, string id) { who.HeartOn = who.HeartOn == id ? "" : id; who.Touch(); }
+    /// <summary>What to show somebody who wants to see one: what they set their heart on, or else what they are furthest along with and have not finished.</summary>
+    public static Ambition? Foremost(IReadOnlyList<Ambition> all, Settler who) => all.FirstOrDefault(a => a.Id == who.HeartOn && !a.Whole) ?? all.Where(a => !a.Whole).MaxBy(a => a.Steps + a.Part);
+}

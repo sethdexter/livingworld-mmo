@@ -312,7 +312,7 @@ public partial class RealmMain
 
     // ---- the page ----
 
-    void Open(string page) { if (page != _page) _swap.Clear(); _page = page; StopFelling(); _me.Goal = null; ShowPage(wait: true); }
+    void Open(string page) { _hud.Aims(null, ""); if (page != _page) _swap.Clear(); _page = page; StopFelling(); _me.Goal = null; ShowPage(wait: true); }
     void ClosePage() { _page = ""; _swap.Clear(); _box = null; _hud.HideFolk(); }
     /// <summary>What lies in the trade box of the open page, and the box as it was last shown. One box for everybody: the same a server lays between two players.</summary>
     readonly Swap _swap = new(); LivingWorld.Net.Box? _box;

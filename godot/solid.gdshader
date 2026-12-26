@@ -9,12 +9,16 @@ uniform float glow = 0.0;
 // For someone on foot among trees: where they stand (x, z), then how near a tree must be for its leaves to be left
 // out altogether, and how far for them to be whole. Nothing is left out while the last number is 0.
 uniform vec4 clearing = vec4(0.0);
+// From trees alone, whatever stands between the walker and the camera is left out: where the walker is (x, y, z), and how
+// far round the line of sight it is clear. The foot of a trunk stays, and so does its shade.
+uniform vec4 sight = vec4(0.0);
+varying vec3 spot;
 varying float flag;
 varying float ember;
 varying float gone;
 
 void vertex() {
-	flag = UV.x; ember = UV.y;
+	flag = UV.x; ember = UV.y; spot = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	// Leaves are the faces whose colour has no alpha. A tree's leaves thin out all together, by how far its foot is
 	// from the walker, so that treetops never stand between the walker and the camera.
 	float away = distance(MODEL_MATRIX[3].xz, clearing.xy);
@@ -26,6 +30,11 @@ void fragment() {
 		// Leaves that are left out cast no shade either, so the walker stands in a glade and can see the ground.
 		float grain = IN_SHADOW_PASS ? 0.5 : fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
 		if (gone > grain) discard;
+	}
+	if (sight.w > 0.0 && !IN_SHADOW_PASS) {
+		vec3 to = CAMERA_POSITION_WORLD - sight.xyz; vec3 off = spot - sight.xyz; float along = dot(off, to) / dot(to, to);
+		float near = 1.0 - smoothstep(sight.w * 0.6, sight.w, length(off - to * along));
+		if (along > 0.02 && spot.y > sight.y - 0.9 && near > fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))))) discard;
 	}
 	// Colours are given as they look. The renderers that light in linear colour need them turned; the older one does not.
 	vec3 c = mix(OUTPUT_IS_SRGB ? COLOR.rgb : pow(COLOR.rgb, vec3(2.2)), second_color, flag);
