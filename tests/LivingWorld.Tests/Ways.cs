@@ -17,7 +17,9 @@ public class Ways
     /// <summary>True if the ring still shuts them in the day after: where a neighbour's ground closes part of it, that ground may be given up overnight. The same land, run on a day by itself, says.</summary>
     static bool Holds(Realm r, Settler who, Family f, List<Point> ring)
     {
-        var kept = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })); var ahead = kept.Land.Realm; ahead.SetBuilt(kept.You!, ring.ToArray()); ahead.StepDay(); return ahead.Hindered(kept.You!, f.Id) != null;
+        var kept = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })); var ahead = kept.Land.Realm; ahead.SetBuilt(kept.You!, ring.ToArray()); ahead.StepDay();
+        // Shut in still, or it has been pulled down for them. A way that has opened overnight and is only a few steps longer is another matter, and no ring for this.
+        return ahead.Hindered(kept.You!, f.Id) is { } h && (h.Shut || ahead.PulledDown(kept.You!).Count > 0);
     }
     /// <summary>
     /// True if the longer way stays longer until somebody lays hands on the wall. Where a neighbour gives ground up a week later the way round is

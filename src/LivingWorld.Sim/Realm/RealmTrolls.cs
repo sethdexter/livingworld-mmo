@@ -15,6 +15,8 @@ public sealed class Clan
     /// <summary>How much they have come to fear somebody who has killed their own. It fades with the months.</summary>
     public readonly Dictionary<Settler, double> Fears = new();
     internal double Room; internal int StruckDay = -60, MovedDay;
+    /// <summary>The days of food a mouth they had when they last took stock, a month back at most, and whether they had as much again by then: a clan that is living its store down does not whelp.</summary>
+    internal double Kept; public bool Thrives = true;
     public Lair? Lurk;
     public bool Living => Members.Count > 0;
 }
@@ -81,6 +83,16 @@ public sealed partial class Realm
         var p = new Soul { Id = Souls.Count, Clan = clan.Id, Seed = (int)(_rng.NextU64() >> 33), Woman = _rng.Chance(0.5), BornDay = Day - age * World.DaysPerYear - _rng.Next(World.DaysPerYear), Name = $"{TrollFirst[_rng.Next(TrollFirst.Length)]} of {clan.Name}", Calling = Job.Forager };
         p.Nature = Nature.Of(p.Seed); Souls.Add(p); clan.Members.Add(p.Id);
     }
+    /// <summary>
+    /// Who goes without when the pot is so many meals short. Those who bring the food in eat first: the warriors, then the other grown,
+    /// then the young from the eldest down. So a clan that has outgrown what it brings in loses its youngest, and those who could mend it stay on their feet.
+    /// </summary>
+    HashSet<int> GoShort(Clan clan, double meals)
+    {
+        int n = Math.Min(clan.Members.Count, (int)Math.Ceiling(meals - 1e-9)); var last = new HashSet<int>(); if (n <= 0) return last;
+        foreach (int i in clan.Members.OrderBy(i => Souls[i].Years(Day) >= 14 ? Souls[i].Calling == Job.Warrior ? 1 : 2 : 3).ThenBy(i => Souls[i].BornDay).ThenBy(i => i).Skip(clan.Members.Count - n)) last.Add(i);
+        return last;
+    }
     bool Fit(int id) => Souls[id] is var p && p.Alive && p.Health > 0.6 && p.Years(Day) >= 14;
 
     // ---- a clan's day ----
@@ -101,17 +113,19 @@ public sealed partial class Realm
         // Each finds what is there to find, and the more of them look the less that is.
         int away = clan.Lurk?.Members.Count ?? 0, seek = Math.Max(0, grown - away - (int)(warriors * 0.6));
         clan.Food += Gleans(clan, seek) * (Season == 3 ? 0.65 : Season == 2 ? 1.25 : 1) - n * 0.92;
-        clan.Food = Math.Min(clan.Food, n * 60.0); bool starving = clan.Food < 0; if (starving) clan.Food = 0;
+        clan.Food = Math.Min(clan.Food, n * 60.0); bool starving = clan.Food < 0; var unfed = starving ? GoShort(clan, -clan.Food / 0.92) : null; if (starving) clan.Food = 0;
         double days = clan.Food / n, hunger = Math.Clamp(1 - days / 18, 0, 1);
+        // Once a month they take stock. A clan that is living its store down does not whelp, however much of the store is left.
+        if (Day % 30 == clan.Id % 30) { clan.Thrives = days >= clan.Kept - 1e-9; clan.Kept = days; }
         foreach (int i in clan.Members.ToArray())
         {
-            var p = Souls[i]; p.Health = Math.Clamp(p.Health + (starving ? -0.02 : 0.015), 0, 1); p.Doing = Doing.Rest; p.At = default; p.AtHome = true;
+            var p = Souls[i]; p.Health = Math.Clamp(p.Health + (unfed?.Contains(i) == true ? -0.02 : 0.015), 0, 1); p.Doing = Doing.Rest; p.At = default; p.AtHome = true;
             if (clan.Lurk?.Members.Contains(i) == true) { p.Doing = Doing.Travel; p.At = Near(clan.Lurk.At, 14, p.Seed); p.AtHome = false; }
             else if (p.Years(Day) >= 14 && Own(p.Seed, Day, 5) < 0.75) { p.Doing = Doing.Forage; p.AtHome = false; p.At = Near(clan.Camp, 700, p.Seed + Day); }
             if (p.Health <= 0 && _rng.Chance(0.1) || _rng.Chance((p.Years(Day) > 55 ? 0.15 : 0.012) / World.DaysPerYear)) { TrollDies(p); continue; }
         }
         if ((n = clan.Members.Count) == 0) return;
-        if (!starving && days > 6 && _rng.Chance(n * 0.12 / World.DaysPerYear * (days > 25 ? 1.6 : 1))) Whelp(clan, 0);
+        if (!starving && days > 6 && clan.Thrives && _rng.Chance(n * 0.12 / World.DaysPerYear * (days > 25 ? 1.6 : 1))) Whelp(clan, 0);
         // Hungry or beset, more of them take up the club.
         if (Day % 6 == clan.Id % 6) TakeUpOrLayDown(clan, hunger);
         while (clan.Huts.Count < (n + 2) / 4 && Poles(clan) && PutUpHut(clan)) { }
