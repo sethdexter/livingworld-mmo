@@ -120,7 +120,7 @@ public partial class RealmMain
     void ComeRoundFrom(int by)
     {
         string where = ""; int meat = 0; Point to = default; Ask(() => { var (s, n) = _realm.Mauled(_self!, by, MyPoint); where = s.Name; to = s.Centre; meat = n; }, wait: true);
-        _downFor = -1; EndFray(); _hunting.Clear(); _roam.Clear(); _roamHour = -1; _me.Rest(); _me.Teleport(Main.V(Clear(to) ?? to)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid();
+        _downFor = -1; EndFray(); _hunting.Clear(); _roam.Clear(); _roamHour = -1; _me.Rest(); _me.Teleport(Main.V(Clear(to) ?? to)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); _rig.Jump(_me.Shown + new Vector3(0, 1.1f, 0), _rig.GoalDist, _rig.Yaw, false);
         _hud.Flash($"You come round by the well in {where}, where they carried you. {(meat > 0 ? "The wolves had the meat out of your pack. " : "")}Only time mends a wound.");
     }
 
@@ -142,12 +142,21 @@ public partial class RealmMain
 
     // ---- drawing them ----
 
+    /// <summary>In a fight the view draws back and leans toward those who are in it, so that nobody comes from out of sight. Afterwards it is as it was.</summary>
+    Vector3 Regards()
+    {
+        var sum = Vector3.Zero; int n = 0; var at = MyPoint; void Add(Point p) { if (Map.Distance(p, at) < 22) { sum += Main.V(p) - Main.V(at); n++; } }
+        if (_fray != null) foreach (var f in _fray.Foes) if (f.Doing != FoeDoing.Leaving && !_roam.ContainsKey(f.Id)) Add(f.At); foreach (var r in _roam.Values) if (r.Wolf ? _hunting.Contains(r.Pack) : _fray?.Find(r.Id) != null) Add(r.At);
+        if (n > 0 && _calm < 0 && _rig.GoalDist < Back) { _calm = _rig.GoalDist; _rig.GoalDist = Back; } else if (n == 0 && _calm >= 0) { if (Math.Abs(_rig.GoalDist - Back) < 0.1f) _rig.GoalDist = _calm; _calm = -1; }
+        return n == 0 ? Vector3.Zero : (sum / n * 0.35f).LimitLength(2.6f);
+    }
+    float _calm = -1; const float Back = 22;
     /// <summary>Eyes grow used to the dark: at night whoever is on foot makes out what is close about them, and no more.</summary>
     OmniLight3D? _eyes;
     void EyesToTheDark()
     {
         if (_eyes == null) _me.AddChild(_eyes = new OmniLight3D { TopLevel = true, OmniRange = 26, OmniAttenuation = 0.7f, LightColor = new Color(0.55f, 0.66f, 0.9f), ShadowEnabled = false, LightSpecular = 0 });
-        float h = _frame.Hour + (float)Part, dark = Mathf.Clamp(h > 12 ? (h - 18.5f) / 2 : (6.5f - h) / 2, 0, 1); _eyes.Visible = dark > 0; _eyes.LightEnergy = 2.2f * dark; _eyes.GlobalPosition = _me.Shown + new Vector3(0, 9, 0);
+        float h = _frame.Hour + (float)Part, dark = Mathf.Clamp(h > 12 ? (h - 18.5f) / 2 : (6.5f - h) / 2, 0, 1); _eyes.Visible = dark > 0; _land.Eyes(_me.Shown, dark * 0.6f); _eyes.LightEnergy = 1.6f * dark; _eyes.GlobalPosition = _me.Shown + new Vector3(0, 9, 0);
     }
 
     void DrawWild()
@@ -228,11 +237,11 @@ public partial class RealmMain
             // A small pack at dusk, in its own woods.
             while (_downFor >= 0) await Frames(1); me.Restore(100); int night = (19 - _frame.Hour + 24) % 24; StartSkip(night); while (_skip != null) await Frames(1); await Frames(5); var pack = _realm.Packs.Where(p => p.Wolves.Count is 3 or 4).OrderByDescending(p => p.Wolves.Count).FirstOrDefault() ?? _realm.Packs[0]; Creature wolf = default; double fed = pack.Fed;
             Ask(() => { pack.Fed = 0.2; wolf = _realm.Creatures(pack.At, 5, _frame.Hour).First(c => c.Pack == pack.Id); }, wait: true); _me.Teleport(Main.V(Clear(new Point(wolf.At.X + 38, wolf.At.Y)) ?? new Point(wolf.At.X + 38, wolf.At.Y))); _roamHour = -1; EndFray();
-            int before = pack.Wolves.Count; await Frames(4); _rig.Jump(_me.Shown, 20, _rig.Yaw, false); Check(_roam.Values.Count(r => r.Wolf) >= before, $"a pack of {before}, {fed:0.00} fed and starved to 0.2 for the picture"); int wait = 0; for (; wait < 200 && _hunting.Count == 0; wait++) await Frames(1); Check(_hunting.Count > 0, "hungry, they come"); await Frames(20); await Snap("05-wolves");
+            int before = pack.Wolves.Count; await Frames(4); _rig.Jump(_me.Shown, 20, _rig.Yaw, false); Check(_roam.Values.Count(r => r.Wolf) >= before, $"a pack of {before}, {fed:0.00} fed and starved to 0.2 for the picture"); int wait = 0; for (; wait < 200 && _hunting.Count == 0; wait++) await Frames(1); Check(_hunting.Count > 0, "hungry, they come"); await Frames(45); await Snap("05-wolves");
             var fought = await Fight(() => _hunting.Count > 0 || _fray.Foes.Count > 0, "06-wolves", 2400); int left = pack.Wolves.Count; Check(left < before || _downFor >= 0, $"{before - left} wolves down after {fought.Blows} blows in {fought.Frames / 20.0:0} s, {fought.Slips} slipped, {me.Health} of 100 left{(_downFor >= 0 ? ", and the player is down" : left > 0 ? ", the rest have gone" : "")}"); await Snap("07-after-the-wolves");
             if (_downFor >= 0) { for (int i = 0; i < 200 && _downFor >= 0; i++) await Frames(1); await Frames(5); Check(_downFor < 0 && me.Health > 0, "they are carried to a village and come round"); }
 
-            StartSkip((23 - _frame.Hour + 24) % 24); while (_skip != null) await Frames(1); await Frames(5); await Snap("07b-night");
+            StartSkip((23 - _frame.Hour + 24) % 24); while (_skip != null) await Frames(1); await Frames(5); await Snap("07b-night"); Check(_downFor < 0 && _me.Feet.Y < 0.5f && !_frame.Homes.Any(h => Map.Distance(h.Place.At, MyPoint) < 5), $"on the ground and out of doors, {_me.Feet.Y:0.0} m up");
             // And fed ones, that want nothing to do with anybody.
             me.Restore(100); _hunting.Clear(); _shy.Clear(); EndFray(); if (_realm.Packs.Where(p => p != pack).OrderByDescending(p => p.Fed).FirstOrDefault() is { } calm)
             {

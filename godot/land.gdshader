@@ -9,6 +9,7 @@ uniform sampler2D worn_near : filter_linear, repeat_disable;   // round the came
 uniform vec4 near_box = vec4(0.0);                             // west, south, and how far it reaches east and north
 uniform float span = 16000.0;
 uniform float season = 0.0;
+uniform vec4 eyes = vec4(0.0);                                 // where somebody on foot stands, and how much they need eyes used to the dark
 varying vec3 world;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -53,6 +54,8 @@ void fragment() {
 	float road = smoothstep(0.07, 0.42, trodden + (noise(p * 1.7) - 0.5) * 0.16);
 	vec3 earth = vec3(0.3, 0.25, 0.185) * (0.85 + 0.3 * tuft);
 	col = mix(col, earth, road * (1.0 - water) * 0.92);
+	// At night the ground close about whoever is on foot can be made out, and past that there is only the dark.
+	if (eyes.w > 0.0) col = max(col, vec3(0.0)) + vec3(0.055, 0.07, 0.065) * (0.6 + 0.8 * tuft) * eyes.w * smoothstep(24.0, 5.0, distance(world.xz, eyes.xz)) * (1.0 - road);
 	ALBEDO = col;
 	ROUGHNESS = mix(0.96, 0.25, water);
 	SPECULAR = mix(0.2, 0.6, water);

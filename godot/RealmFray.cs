@@ -231,7 +231,7 @@ public partial class RealmMain
     {
         if (IsBeast(_struckBy)) { ComeRoundFrom(_struckBy); return; } string where = ""; long coins = 0; int food = 0; Point to = default;
         Ask(() => { var (s, c, n) = _realm.Beaten(_self!, _struckBy, MyPoint); where = s.Name; to = s.Centre; coins = c; food = n; }, wait: true);
-        _downFor = -1; EndFray(); _me.Rest(); _me.Teleport(Main.V(Clear(to) ?? to)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid();
+        _downFor = -1; EndFray(); _me.Rest(); _me.Teleport(Main.V(Clear(to) ?? to)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); _rig.Jump(_me.Shown + new Vector3(0, 1.1f, 0), _rig.GoalDist, _rig.Yaw, false);
         string lost = coins > 0 && food > 0 ? $"The trolls took {coins:N0} coins and your food. " : coins > 0 ? $"The trolls took {coins:N0} coins. " : food > 0 ? "The trolls took your food. " : "";
         _hud.Flash($"You come round by the well in {where}, where they carried you. {lost}Only time mends a wound.");
     }

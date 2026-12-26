@@ -723,6 +723,8 @@ public partial class Land : Node3D
         Graze(0);
     }
 
+    /// <summary>Lets the ground be made out about somebody on foot at night.</summary>
+    public void Eyes(Vector3 at, float dark) => _ground.SetShaderParameter("eyes", new Vector4(at.X, 0, at.Z, dark));
     /// <summary>Moves the beasts on by a moment: each goes on with what it is doing, out of step with the others.</summary>
     public void Graze(double seconds)
     {

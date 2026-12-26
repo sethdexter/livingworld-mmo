@@ -93,7 +93,7 @@ public partial class RealmMain
         {
             double r = 0.7 * Math.Sqrt(i) * 1.6, a = i * 2.4;
             var q = new Point(p.X + r * Math.Cos(a), p.Y + r * Math.Sin(a));
-            if (!Deep(q) && !_frame.Homes.Any(h => Map.Distance(h.Place.At, q) < 9) && !_frame.Works.Any(w => Map.Distance(w.Place.At, q) < 3) && !_frame.Counters.Any(c => Map.Distance(c.At, q) < 2.1)) return q;
+            if (!Deep(q) && !_frame.Homes.Any(h => Map.Distance(h.Place.At, q) < 9) && !_frame.Works.Any(w => Map.Distance(w.Place.At, q) < (w.Plan == "well" ? 3 : 11)) && !_frame.Counters.Any(c => Map.Distance(c.At, q) < 2.1)) return q;
         }
         return null;
     }
@@ -137,7 +137,7 @@ public partial class RealmMain
         Chased(delta);
         Wilding(delta);
         Fraying(delta);
-        _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0);
+        _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0) + Regards();
         _houses.SetPlayer(_me.Feet);
         if (_time >= _lookedAt + 0.2) { _lookedAt = _time; Look(); }
         if (_page != "" && _time >= _pagedAt + 1) ShowPage(wait: false);
