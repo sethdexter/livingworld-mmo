@@ -25,7 +25,7 @@ public partial class RealmMain
     /// <summary>The land to go on with, or null for a new one. Runs that take pictures or measure neither open one nor leave one behind.</summary>
     Kept? OpenKept(string[] args)
     {
-        string? file = _openNext; _openNext = null; _opened = file != null; _keeps = !args.Any(a => a is "--folk-shots" or "--feel-shots" or "--realm-shots" or "--realm-fps");
+        string? file = _openNext; _openNext = null; _opened = file != null; _keeps = !args.Any(a => a is "--folk-shots" or "--feel-shots" or "--wild-shots" or "--realm-shots" or "--realm-fps");
         if (file == null) { if (!_keeps || _nextSeed != 1) return null; file = args.Contains("--seed") ? LandFile : Lands().FirstOrDefault(); }
         if (file == null) return null;
         try

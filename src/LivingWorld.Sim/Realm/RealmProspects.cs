@@ -87,6 +87,9 @@ public sealed partial class Realm
         {
             foreach (var s in near)
             {
+                if (WolfReward(who, s.Id) is > 0 and var skins) Put($"wolfpay.{s.Id}", ProspectKind.Need, $"Ask at the well in {s.Name} for what they owe you", $"{skins:N0} coins for the wolves you have killed.", s.Centre, 8, skins);
+                if (s.Wolfed > 0.9 && _packs.Where(p => p.Robbed == s.Id && p.Wolves.Count > 0).OrderBy(p => Map.Distance(PackAt(p, hour), at)).FirstOrDefault() is { } pack && WolfPay(s) is > 0 and var each)
+                    Put($"wolves.{pack.Id}", ProspectKind.Fight, $"Wolves are at the beasts of {s.Name}", $"{pack.Wolves.Count} in the pack. {s.Name} gives {each:N0} coins for each one killed.", PackAt(pack, hour), 0.6 + Math.Min(1, s.Wolfed / 8), each, pack.Wolves.Count > 3 ? 3 : 2);
                 if (who.Trophies > 0 && RewardIn(who, s.Id) is > 0 and var reward) Put($"reward.{s.Id}", ProspectKind.Need, $"Ask at the well in {s.Name} for your reward", $"{reward:N0} coins for the trolls you have brought down.", s.Centre, 8, reward);
                 foreach (var (clan, road, trolls, there) in Threats(s.Id)) if (trolls > 0) Put($"trolls.{clan}.{(road ? 1 : 0)}", ProspectKind.Fight, road ? $"{trolls} trolls of {Clans[clan].Name} watch the road" : $"The trolls of {Clans[clan].Name}: {trolls} who would fight", $"{s.Name} fears them. Ask at the well who would go with you.", s.Centre, road ? 2 : 1, 0, 3);
             }

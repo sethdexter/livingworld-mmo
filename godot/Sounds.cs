@@ -4,7 +4,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 namespace LivingWorld.View;
 
-public enum Noise { Step, Chop, CleanChop, Creak, Crash, Swish, Hit, HeavyHit, Guard, Hurt, Spring, Growl, Coin, Better, Down, Winded }
+public enum Noise { Step, Chop, CleanChop, Creak, Crash, Swish, Hit, HeavyHit, Guard, Hurt, Spring, Growl, Coin, Better, Down, Winded, Howl, Snarl, Yelp, Grunt }
 
 /// <summary>
 /// Everything that is heard on foot. No sound comes from a file: each is worked out from noise and plucked strings when the game starts, so there
@@ -67,6 +67,10 @@ public partial class Sounds : Node
         Three(Noise.Growl, r => Voice(r, 0.62, 78, 58, 0.75), 0.75f);
         Three(Noise.Down, r => Mixed(1.4, (Voice(r, 0.9, 88, 40, 0.8), 0.9f, 0), (Thud(r, 0.6, 48, 8), 1, 0.62)), 0.9f);
         Three(Noise.Winded, r => Mixed(0.6, (Whoosh(r, 0.26, 500, 900), 0.7f, 0), (Whoosh(r, 0.3, 900, 450), 0.6f, 0.28)), 0.3f);
+        Three(Noise.Howl, r => Howling(r, 3.4), 0.6f);
+        Three(Noise.Snarl, r => Voice(r, 0.5, 118, 92, 0.95), 0.6f);
+        Three(Noise.Yelp, r => Howling(r, 0.34, 900, 480), 0.55f);
+        Three(Noise.Grunt, r => Mixed(0.7, (Voice(r, 0.2, 70, 52, 0.7), 1, 0), (Voice(r, 0.34, 84, 48, 0.8), 0.9f, 0.26)), 0.75f);
         Three(Noise.Coin, r => Mixed(0.5, (Ring(r, 0.3, 2900 + r.Next(300), 16), 0.7f, 0), (Ring(r, 0.35, 3700 + r.Next(300), 14), 0.6f, 0.07), (Ring(r, 0.3, 3300, 16), 0.4f, 0.13)), 0.35f);
         Three(Noise.Better, r => Mixed(2.2, (Pluck(r, 1.9, 196), 0.8f, 0), (Pluck(r, 1.8, 293.7), 0.7f, 0.13), (Pluck(r, 1.8, 392), 0.7f, 0.27)), 0.5f);      // three strings of a lute: g, d, g
         return all;
@@ -112,6 +116,18 @@ public partial class Sounds : Node
     {
         var s = new float[(int)(seconds * Rate)]; var a = new Band(from * 5.2, 3); var b = new Band(from * 10.5, 4); double at = 0, shake = 0;
         for (int i = 0; i < s.Length; i++) { double p = i / (double)s.Length; if (i % 160 == 0) shake = (r.NextDouble() - 0.5) * rough * 0.5; at += (from + (to - from) * p) * (1 + shake) / Rate; at %= 1; float buzz = (float)(1 - 2 * at) + White(r) * (float)rough * 0.55f; double swell = Math.Min(1, p * 9) * Math.Pow(1 - p, 0.8); s[i] = (a.Next(buzz) + 0.6f * b.Next(buzz) + 0.25f * buzz) * (float)swell; } return s;
+    }
+    /// <summary>A howl: it climbs, is held, wavers and sinks. Short and high it is a yelp.</summary>
+    static float[] Howling(Random r, double seconds, double top = 0, double end = 0)
+    {
+        var s = new float[(int)(seconds * Rate)]; double hertz = top > 0 ? top : 430 + 90 * r.NextDouble(), low = top > 0 ? end : hertz * 0.6, at = 0; var breath = new Band(1500, 1.2);
+        for (int i = 0; i < s.Length; i++)
+        {
+            double p = i / (double)s.Length, rise = top > 0 ? 1 : 0.55 + 0.45 * Math.Min(1, p / 0.18), sinks = Math.Max(0, (p - (top > 0 ? 0 : 0.6)) / (top > 0 ? 1 : 0.4));
+            at += (hertz * rise + (low - hertz) * sinks * sinks + hertz * 0.012 * Math.Sin(p * seconds * 2 * Math.PI * 4.5)) / Rate; double w = 2 * Math.PI * at;
+            s[i] = (float)((Math.Sin(w) + 0.32 * Math.Sin(2 * w) + 0.12 * Math.Sin(3 * w) + 0.05 * breath.Next(White(r))) * Math.Min(1, p / 0.08) * Math.Min(1, (1 - p) / 0.25));
+        }
+        return s;
     }
     /// <summary>A gut string, plucked.</summary>
     static float[] Pluck(Random r, double seconds, double hertz) { var s = new float[(int)(seconds * Rate)]; int n = (int)(Rate / hertz); var line = new float[n]; float was = 0; for (int i = 0; i < n; i++) line[i] = was = 0.5f * was + 0.5f * White(r); for (int i = 0; i < s.Length; i++) { int k = i % n; s[i] = line[k]; line[k] = 0.4985f * (line[k] + line[(k + 1) % n]); } return s; }

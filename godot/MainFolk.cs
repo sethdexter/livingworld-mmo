@@ -135,6 +135,7 @@ public partial class RealmMain
         Tilling(delta);
         Woken();
         Chased(delta);
+        Wilding(delta);
         Fraying(delta);
         _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0);
         _houses.SetPlayer(_me.Feet);
@@ -220,7 +221,7 @@ public partial class RealmMain
     /// <summary>Sets about looking for food. It takes a while, and walking off gives it up.</summary>
     void Seek(Wild what)
     {
-        if (Busy || Rooted || _houses.Inside >= 0) return;
+        if (Busy || Rooted || _houses.Inside >= 0 || what == Wild.Game && Track()) return;
         _sought = what; _seeking = SeekSeconds; _me.Goal = null; _me.Held = what == Wild.Greens ? Tool.None : Tool.Spear;
         _hud.Flash(what switch { Wild.Fish => "You wait over the water.", Wild.Game => "You go quietly, and look for tracks.", _ => "You look through what grows here." });
     }
@@ -300,7 +301,7 @@ public partial class RealmMain
 
     void PointTheWay()
     {
-        if (PointToProspect()) return;
+        if (PointToTrail() || PointToProspect()) return;
         if (_heading is not { State: JobState.Open } job) { _hud.SetWay(null); PointToLand(); PointToFight(); return; }
         if (_toLand != null) { PointToLand(); return; }
         var to = Main.V(job.Job.At) - _me.Feet; to.Y = 0; float yaw = _rig.Yaw, far = to.Length();
@@ -394,6 +395,7 @@ public partial class RealmMain
         title = note = ""; if (_realm.PlaceAt(MyPoint) is not { } s) return false;
         title = $"Work in {s.Name}"; note = "What people here need and can pay for. The pay is set aside when you take it on.";
         if (_self!.Trophies > 0 && _realm.RewardIn(_self, s.Id) is > 0 and var reward) rows.Add(new($"You have brought down trolls who trouble {s.Name}. They would give [color=#e3a857]{reward:N0} coins[/color] for it.", ("folk:reward", "Take it", true)));
+        if (_realm.WolfReward(_self, s.Id) is > 0 and var skins) rows.Add(new($"You have killed wolves that were at the beasts of {s.Name}. They would give [color=#e3a857]{skins:N0} coins[/color] for it.", ("folk:wolfpay", "Take it", true)));
         if (_realm.Threats(s.Id).Count > 0) rows.Add(new("People talk of trolls near by.", ("folk:muster", "Hear what they say", true)));
         if (_realm.WantedIn(s.Id).Count > 0) rows.Add(new("People talk of somebody the village is looking for.", ("folk:wanted", "Hear what they say", true)));
         if (_realm.Guilds.Any(g => g.Market == s.Market.Id)) rows.Add(new("Some of the crafts here keep a guild.", ("folk:guild", "Ask about them", true)));
@@ -538,6 +540,7 @@ public partial class RealmMain
                 case "bid": if (stall != null) _realm.SetBid(stall, (Ware)N(2), N(3), N(4)); break;
                 case "head": if (N(2) < tasks.Count) _heading = tasks[N(2)]; break;
                 case "drop": if (N(2) < tasks.Count && tasks[N(2)].Who == me) _realm.GiveUp(tasks[N(2)]); break;
+                case "wolfpay": if (here != null) say = $"{here.Name} gives you {_realm.ClaimWolves(me, here.Id):N0} coins."; break;
                 case "reward": if (here != null) say = $"{here.Name} gives you {_realm.ClaimReward(me, here.Id):N0} coins."; break;
                 case "arm": arm = (Arm)N(2); break;
                 case "hood": say = _realm.Hood(me, !me.Hooded).Say; break;

@@ -135,9 +135,9 @@ public partial class Rig : Node3D
 
     static readonly Color SkyDay = new(0.38f, 0.41f, 0.46f), SkyNight = new(0.02f, 0.026f, 0.045f), SkyDusk = new(0.3f, 0.24f, 0.3f);
     static readonly Color SunDay = new(0.95f, 0.93f, 0.9f), Moon = new(0.45f, 0.55f, 0.9f), SunLow = new(0.95f, 0.66f, 0.52f);
-    static readonly Color AmbientDay = new(0.6f, 0.62f, 0.67f), AmbientNight = new(0.24f, 0.3f, 0.52f);
+    static readonly Color AmbientDay = new(0.6f, 0.62f, 0.67f), AmbientNight = new(0.24f, 0.3f, 0.52f), AmbientNear = new(0.42f, 0.5f, 0.66f);
 
-    /// <summary>Sets the light for an hour of the day. It is always overcast, so days are grey and nights are blue.</summary>
+    /// <summary>Sets the light for an hour of the day. It is always overcast, so days are grey and nights are blue. Whoever is on foot has eyes used to the dark.</summary>
     public void SetTime(float hour)
     {
         hour %= 24;
@@ -146,8 +146,8 @@ public partial class Rig : Node3D
         var sky = SkyNight.Lerp(SkyDay, Day).Lerp(SkyDusk, low * 0.3f);
         _env.BackgroundColor = sky;
         _env.FogLightColor = sky;
-        _env.AmbientLightColor = AmbientNight.Lerp(AmbientDay, Day);
-        _env.AmbientLightEnergy = Mathf.Lerp(0.55f, 0.58f, Day);
+        _env.AmbientLightColor = (OnFoot ? AmbientNear : AmbientNight).Lerp(AmbientDay, Day);
+        _env.AmbientLightEnergy = Mathf.Lerp(OnFoot ? 1.9f : 0.55f, 0.58f, Day);
         _sun.LightColor = Moon.Lerp(SunDay, Day).Lerp(SunLow, low * 0.35f);
         _sun.LightEnergy = Mathf.Lerp(0.3f, 0.66f, Day);
         float across = Mathf.Clamp((hour - 6) / 12f, 0, 1);

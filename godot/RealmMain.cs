@@ -49,7 +49,7 @@ public partial class RealmMain : Node3D
             if (args[i] == "--realm-fps") { _shots = args[i + 1]; _fps = true; }
         }
         var kept = OpenKept(args);
-        if (kept == null) { _realm = new Realm(new RealmOptions { Seed = _seed }); _frames = new RealmFrames(_realm); }
+        if (kept == null) { _realm = new Realm(new RealmOptions { Seed = _seed }); _frames = new RealmFrames(_realm); } _realm.Wolves = true;
         _nextSeed = _seed + 1;
 
         AddChild(_rig = new Rig { Name = "Rig", MaxDist = 30000, Bounds = new Vector4(-8200, 8200, -8200, 8200) });

@@ -10,6 +10,8 @@ public sealed class RealmOptions
     public int FirstHouses = 2;
     /// <summary>Whether there are trolls, and how many come first.</summary>
     public bool Trolls = true; public int FirstTrolls = 22;
+    /// <summary>Whether there are wolves and boar to be met with. See <see cref="Realm.Wolves"/>.</summary>
+    public bool Wolves;
 }
 
 /// <summary>
@@ -199,7 +201,7 @@ public sealed partial class Realm
         foreach (var f in Families) if (f.Trip != null) Travel(f);
         foreach (var s in Places) if (s.Living) Beasts(s);
         HorsesDay();
-        WildStock.Grow(Season); GardensGrow();
+        WildStock.Grow(Season); GardensGrow(); WolvesDay();
         PlayersDay();
         foreach (var m in Markets) { Trade(m); HorseFair(m); }
         Trolls(); if (Options.Trolls) MustersDay();

@@ -84,6 +84,20 @@ public static class Combat
 
 public enum FoeDoing { Coming, Swinging, Resting, Reeling, Down, Leaving }
 
+/// <summary>
+/// How something that goes for people fights: what it can take and what it deals, how near it comes, how long its blow takes and when in that
+/// it lands, and the breath it needs. A beast also gathers itself and rushes, and goes round its quarry between one time and the next.
+/// </summary>
+/// <param name="Notice">How near somebody has to be for it to turn on them, how far it follows (<paramref name="Leash"/>), and how far from its own.</param>
+public sealed record Breed(string Name, int Health, int Harm, double Reach, double StandsOff, double Swing, double LandsAt, double Rests, double Pace, double Arc, double Down, double Apart, double Notice, double Leash, double FromHome, double Gathers = 0, double Rush = 0, double Circles = 0)
+{
+    public static readonly Breed Troll = new("troll", Combat.TrollHealth, Combat.TrollHarm, Combat.TrollReach, Combat.TrollStandsOff, Combat.TrollSwing, Combat.TrollLandsAt, Combat.TrollRests, Combat.TrollPace, Combat.TrollArc, Combat.TrollDown, Combat.Apart, Combat.Notice, Combat.Leash, Combat.FromRanks);
+    /// <summary>Quick and soon hurt: in, a bite, and out again. One is no great matter. It is never one.</summary>
+    public static readonly Breed Wolf = new("wolf", 40, 10, 1.8, 3.4, 0.75, 0.62, 2.1, 8, 0.95, 1.4, 1.2, 16, 45, 140, 0.22, 8.5, 4.2);
+    /// <summary>Paws the ground, puts its head down and comes straight. Whoever steps aside has its flank.</summary>
+    public static readonly Breed Boar = new("boar", 80, 27, 1.8, 6.5, 1.35, 0.8, 2.2, 4.4, 0.8, 1.8, 1.4, 7, 30, 60, 0.45, 9.5, 6);
+}
+
 /// <summary>A troll that has left its band's ranks to go for someone.</summary>
 public sealed class Foe
 {
@@ -92,17 +106,20 @@ public sealed class Foe
     /// <summary>Where its band has it stand. It goes back there when the fight is over.</summary>
     public Point Home;
     public double Facing;
+    public Breed Breed = Breed.Troll;
     public int Health = Combat.TrollHealth;
     public FoeDoing Doing;
     /// <summary>Seconds into what it is doing now, and how long that lasts when it is reeling.</summary>
     public double Clock, Lasts;
     /// <summary>Whether the swing in hand has already landed or missed.</summary>
     public bool Swung;
+    /// <summary>Whether it threw itself at somebody and met nothing: then it has to find its feet before it goes on.</summary>
+    public bool Off;
     /// <summary>Metres walked, for whoever draws its stride.</summary>
     public double Walked;
     /// <summary>Seconds it has been unable to get any nearer, and seconds for which it will leave its quarry alone.</summary>
     public double Stuck, Wary;
-    public bool Hurt => Health < Combat.Limps;
+    public bool Hurt => Health * Combat.TrollHealth < Combat.Limps * Breed.Health;
     /// <summary>Who it is after: one of those who stand with the person, by number, or -1 for the person.</summary>
     public int Against = -1;
 
@@ -112,14 +129,14 @@ public sealed class Foe
     /// </summary>
     public double ClubIn(Point at)
     {
-        double lands = Combat.TrollSwing * Combat.TrollLandsAt;
-        double walk = Math.Max(0, Map.Distance(At, at) - Combat.TrollStandsOff) / (Combat.TrollPace * (Hurt ? 0.7 : 1));
+        double lands = Breed.Swing * Breed.LandsAt;
+        double walk = Math.Max(0, Map.Distance(At, at) - Breed.StandsOff) / (Breed.Pace * (Hurt ? 0.7 : 1));
         return Doing switch
         {
-            FoeDoing.Swinging => Swung ? Combat.TrollSwing - Clock + Combat.TrollRests + lands : lands - Clock,
-            FoeDoing.Resting => Combat.TrollRests - Clock + lands,
+            FoeDoing.Swinging => Swung ? Breed.Swing - Clock + Breed.Rests + lands : lands - Clock,
+            FoeDoing.Resting => Breed.Rests - Clock + lands,
             FoeDoing.Reeling => Lasts - Clock + walk + lands,
-            FoeDoing.Down => Combat.TrollDown - Clock + walk + lands,
+            FoeDoing.Down => Breed.Down - Clock + walk + lands,
             FoeDoing.Leaving => double.PositiveInfinity,
             _ => walk + lands,
         };
@@ -212,11 +229,11 @@ public sealed class Fray
     }
 
     /// <summary>A troll notices the person and comes for them, if fewer than can get at one person are doing so already.</summary>
-    public bool Join(int id, Point at, double facing)
+    public bool Join(int id, Point at, double facing, Breed? breed = null)
     {
         if (_who.Health <= 0 || Find(id) != null) return false;
         if (AtThem() >= Combat.AtOnce) return false;
-        Foes.Add(new Foe { Id = id, At = at, Home = at, Facing = facing, Health = _hurt.TryGetValue(id, out int left) ? left : Combat.TrollHealth });
+        Foes.Add(new Foe { Id = id, At = at, Home = at, Facing = facing, Breed = breed ??= Breed.Troll, Health = _hurt.TryGetValue(id, out int left) ? left : breed.Health });
         return true;
     }
 
@@ -352,7 +369,7 @@ public sealed class Fray
                 // A blow never brings the next club sooner. A troll struck while it gets its breath reels
                 // and then has the rest of its breath still to get, and one struck while it reels goes on
                 // reeling for whichever is longer.
-                double owed = f.Doing == FoeDoing.Resting ? Combat.TrollRests - f.Clock : f.Doing == FoeDoing.Reeling ? f.Lasts - f.Clock - with.Reel : 0;
+                double owed = f.Doing == FoeDoing.Resting ? f.Breed.Rests - f.Clock : f.Doing == FoeDoing.Reeling ? f.Lasts - f.Clock - with.Reel : 0;
                 f.Doing = FoeDoing.Reeling; f.Clock = 0; f.Lasts = with.Reel + Math.Max(0, owed);
             }
             _news.Add(new(FrayNews.FoeStruck, f.Id, harm, f.At, f.Facing, by));
@@ -485,39 +502,43 @@ public sealed class Fray
             {
                 case FoeDoing.Leaving:
                     // Anyone who comes close again, or strikes it, has its attention back.
-                    if (alive && inReach && f.Wary <= 0 && gap < Combat.Notice * 0.7 && Map.Distance(f.At, f.Home) < Combat.FromRanks && AtThem() < Combat.AtOnce) { f.Doing = FoeDoing.Coming; f.Clock = 0; f.Stuck = 0; break; }
+                    if (alive && inReach && f.Wary <= 0 && gap < f.Breed.Notice * 0.7 && Map.Distance(f.At, f.Home) < f.Breed.FromHome && AtThem() < Combat.AtOnce) { f.Doing = FoeDoing.Coming; f.Clock = 0; f.Stuck = 0; break; }
                     // Back in its place, or its band has gone on faster than it can follow and it is taken to have caught up.
                     if (Walk(f, f.Home, seconds, null) < 0.6 || f.Clock > Combat.CatchesUpIn)
                     {
-                        if (f.Health < Combat.TrollHealth) _hurt[f.Id] = f.Health;
+                        if (f.Health < f.Breed.Health) _hurt[f.Id] = f.Health;
                         Foes.RemoveAt(i);
                         _news.Add(new(FrayNews.FoeLeft, f.Id, 0, f.At, f.Facing));
                     }
                     break;
 
                 case FoeDoing.Coming:
-                    if (!alive || gap > Combat.Leash || Map.Distance(f.At, f.Home) > Combat.FromRanks) { f.Doing = FoeDoing.Leaving; f.Clock = 0; break; }
+                    if (!alive || gap > f.Breed.Leash || Map.Distance(f.At, f.Home) > f.Breed.FromHome) { f.Doing = FoeDoing.Leaving; f.Clock = 0; break; }
                     f.Facing += Turn(f.Facing, toPerson) * Math.Min(1, seconds * 8);
                     // Near enough to swing, if nothing solid stands between.
-                    if (gap <= Combat.TrollStandsOff && inReach && (clear == null || clear(f.At, at))) { f.Doing = FoeDoing.Swinging; f.Clock = 0; f.Swung = false; f.Facing = toPerson; f.Stuck = 0; break; }
+                    if (gap <= f.Breed.StandsOff && inReach && (clear == null || clear(f.At, at))) { f.Doing = FoeDoing.Swinging; f.Clock = 0; f.Swung = false; f.Facing = toPerson; f.Stuck = 0; break; }
                     double before = gap;
-                    if (inReach && gap > Combat.TrollStandsOff) Walk(f, at, seconds, clear, Combat.TrollStandsOff * 0.9);
+                    if (inReach && gap > f.Breed.StandsOff) Walk(f, at, seconds, clear, f.Breed.StandsOff * 0.9);
                     // A wall in the way, or a quarry out of reach overhead: it pushes for a while and then gives it up.
-                    if (Map.Distance(f.At, at) > before - Combat.TrollPace * seconds * 0.2) f.Stuck += seconds; else f.Stuck = 0;
+                    if (Map.Distance(f.At, at) > before - f.Breed.Pace * seconds * 0.2) f.Stuck += seconds; else f.Stuck = 0;
                     if (f.Stuck > Combat.GivesUpAfter) { f.Doing = FoeDoing.Leaving; f.Clock = 0; f.Wary = Combat.LeavesAlone; }
                     break;
 
                 case FoeDoing.Swinging:
-                    if (!f.Swung && f.Clock >= Combat.TrollSwing * Combat.TrollLandsAt)
+                    // A beast throws itself at whoever it is after, and straight on past them if they are no longer there.
+                    if (f.Breed.Rush > 0 && f.Clock > f.Breed.Gathers) { Rushes(f, seconds, clear, f.Swung ? 0 : 0.7, at); gap = Map.Distance(f.At, at); toPerson = Math.Atan2(at.Y - f.At.Y, at.X - f.At.X); }
+                    if (!f.Swung && (f.Clock >= f.Breed.Swing * f.Breed.LandsAt || f.Breed.Rush > 0 && f.Clock > f.Breed.Gathers && (gap <= f.Breed.Reach * 0.75 || Math.Abs(Turn(f.Facing, toPerson)) > Math.PI / 2)))
                     {
-                        f.Swung = true;
+                        f.Swung = f.Off = true;
                         // Whoever has stepped out of reach, out of the arc or behind a wall since it was aimed is missed.
-                        bool lands = alive && inReach && gap <= Combat.TrollReach && Math.Abs(Turn(f.Facing, toPerson)) <= Combat.TrollArc && (clear == null || clear(f.At, at));
-                        if (ally == null && _spring >= 0 && _spring < Combat.SpringClear && gap <= Combat.TrollReach + Combat.SpringNear) { _opening = Combat.OpeningSeconds; _news.Add(new(FrayNews.Slipped, f.Id, 0, f.At, f.Facing)); if (_arm != Arm.None && _who.Practise(_arm, Mastery.PerSlip) is > 0 and var level) _news.Add(new(FrayNews.Learnt, -1, level, at, _toward)); }
+                        bool lands = alive && inReach && gap <= f.Breed.Reach && Math.Abs(Turn(f.Facing, toPerson)) <= f.Breed.Arc && (clear == null || clear(f.At, at));
+                        // A charge that has gone by leaves an opening however it was got out of the way of.
+                        bool sprung = _spring >= 0 && _spring < Combat.SpringClear && gap <= f.Breed.Reach + Combat.SpringNear;
+                        if (ally == null && (sprung || Winds && !lands && awake && f.Breed.Rush > 0 && gap <= f.Breed.Reach + Combat.SpringNear)) { _opening = Combat.OpeningSeconds; _news.Add(new(FrayNews.Slipped, f.Id, 0, f.At, f.Facing)); if (_arm != Arm.None && _who.Practise(_arm, Mastery.PerSlip) is > 0 and var level) _news.Add(new(FrayNews.Learnt, -1, level, at, _toward)); }
                         else if (!lands) _news.Add(new(FrayNews.Dodged, f.Id, 0, f.At, f.Facing));
                         else if (ally != null)
                         {
-                            bool caught = Combat.Of(ally.Arm).Guards && ally.Doing is AllyDoing.Coming or AllyDoing.Resting && Math.Abs(Turn(ally.Facing, toPerson + Math.PI)) <= Combat.ShieldArc; int harm = caught ? (int)Math.Ceiling(Combat.TrollHarm * Combat.ShieldLets) : Combat.TrollHarm;
+                            bool caught = Combat.Of(ally.Arm).Guards && ally.Doing is AllyDoing.Coming or AllyDoing.Resting && Math.Abs(Turn(ally.Facing, toPerson + Math.PI)) <= Combat.ShieldArc; int harm = caught ? (int)Math.Ceiling(f.Breed.Harm * Combat.ShieldLets) : f.Breed.Harm;
                             ally.Health -= harm; if (!caught && ally.Stands) { ally.Doing = AllyDoing.Reeling; ally.Clock = 0; }
                             if (ally.Health > 0) _news.Add(new(FrayNews.AllyStruck, f.Id, harm, ally.At, ally.Facing, ally.Id)); else { Allies.Remove(ally); _news.Add(new(FrayNews.AllyDown, f.Id, harm, ally.At, ally.Facing, ally.Id)); }
                         }
@@ -525,10 +546,10 @@ public sealed class Fray
                         {
                             // A shield covers the front: it has to be turned toward the blow.
                             bool caught = shield && Math.Abs(Turn(facing, toPerson + Math.PI)) <= Combat.ShieldArc;
-                            int harm = caught ? (int)Math.Ceiling(Combat.TrollHarm * Combat.ShieldLets) : Combat.TrollHarm;
+                            int harm = caught ? (int)Math.Ceiling(f.Breed.Harm * Combat.ShieldLets) : f.Breed.Harm;
                             _who.Wound(harm);
                             if (!caught) { _swing = -1; _winded = Combat.Winded; }       // a blow in the making is lost
-                            _news.Add(new(caught ? FrayNews.Guarded : FrayNews.Struck, f.Id, harm, f.At, f.Facing));
+                            f.Off = caught; _news.Add(new(caught ? FrayNews.Guarded : FrayNews.Struck, f.Id, harm, f.At, f.Facing));
                             if (_who.Health <= 0)
                             {
                                 alive = awake = false;
@@ -536,12 +557,12 @@ public sealed class Fray
                             }
                         }
                     }
-                    if (f.Clock >= Combat.TrollSwing) { f.Doing = FoeDoing.Resting; f.Clock = 0; }
+                    if (f.Clock >= f.Breed.Swing) { f.Doing = FoeDoing.Resting; f.Clock = 0; }
                     break;
 
                 case FoeDoing.Resting:
-                    f.Facing += Turn(f.Facing, toPerson) * Math.Min(1, seconds * 4);
-                    if (f.Clock >= Combat.TrollRests) { f.Doing = FoeDoing.Coming; f.Clock = 0; }
+                    if (f.Breed.Circles > 0) { if (f.Clock > (f.Off ? 1.1 : 0.4)) Circles(f, at, seconds, clear); } else f.Facing += Turn(f.Facing, toPerson) * Math.Min(1, seconds * 4);
+                    if (f.Clock >= f.Breed.Rests) { f.Doing = FoeDoing.Coming; f.Clock = 0; }
                     break;
 
                 case FoeDoing.Reeling:
@@ -549,7 +570,7 @@ public sealed class Fray
                     break;
 
                 case FoeDoing.Down:
-                    if (f.Clock >= Combat.TrollDown) { f.Doing = FoeDoing.Coming; f.Clock = 0; }
+                    if (f.Clock >= f.Breed.Down) { f.Doing = FoeDoing.Coming; f.Clock = 0; }
                     break;
             }
         }
@@ -561,9 +582,9 @@ public sealed class Fray
             {
                 Foe a = Foes[i], b = Foes[k];
                 double dx = b.At.X - a.At.X, dy = b.At.Y - a.At.Y, d = Math.Sqrt(dx * dx + dy * dy);
-                if (d >= Combat.Apart) continue;
+                double apart = Math.Min(a.Breed.Apart, b.Breed.Apart); if (d >= apart) continue;
                 if (d < 0.01) { dx = 1; dy = 0; d = 1; }
-                double push = (Combat.Apart - d) / 2 * Math.Min(1, seconds * 6);
+                double push = (apart - d) / 2 * Math.Min(1, seconds * 6);
                 Shove(a, new(a.At.X - dx / d * push, a.At.Y - dy / d * push));
                 Shove(b, new(b.At.X + dx / d * push, b.At.Y + dy / d * push));
             }
@@ -577,11 +598,27 @@ public sealed class Fray
         }
     }
 
+    /// <summary>Metres a second for a beast going round somebody, neither running nor walking.</summary>
+    const double Round = 3.6;
+    /// <summary>A beast goes round whoever it is after, near enough to come in again and too far to be struck, each its own way about.</summary>
+    static void Circles(Foe f, Point round, double seconds, Func<Point, Point, bool>? clear)
+    {
+        double dx = f.At.X - round.X, dy = f.At.Y - round.Y, d = Math.Max(0.01, Math.Sqrt(dx * dx + dy * dy)), side = f.Id % 2 == 0 ? 1 : -1, out_ = Math.Clamp(f.Breed.Circles - d, -1, 1);
+        double x = dx / d * out_ - dy / d * side * (1 - Math.Abs(out_) * 0.6), y = dy / d * out_ + dx / d * side * (1 - Math.Abs(out_) * 0.6), n = Math.Max(0.01, Math.Sqrt(x * x + y * y)), step = Round * (f.Hurt ? 0.7 : 1) * seconds;
+        var next = new Point(f.At.X + x / n * step, f.At.Y + y / n * step); if (!Passes(clear, f.At, next)) return; f.Facing += Turn(f.Facing, Math.Atan2(y, x)) * Math.Min(1, seconds * 9); f.At = next; f.Walked += step;
+    }
+    /// <summary>Straight on the way it threw itself, checking itself once it has missed, and stopping short of whoever is still in front of it.</summary>
+    static void Rushes(Foe f, double seconds, Func<Point, Point, bool>? clear, double shortOf, Point at)
+    {
+        double step = f.Breed.Rush * (f.Swung ? 0.4 : 1) * seconds; if (shortOf > 0 && Map.Distance(f.At, at) - step < shortOf) return;
+        var next = new Point(f.At.X + step * Math.Cos(f.Facing), f.At.Y + step * Math.Sin(f.Facing)); if (!Passes(clear, f.At, next)) return; f.At = next; f.Walked += step;
+    }
+
     /// <summary>Takes a troll a moment's walk toward a spot, stopping a little short of it. Returns how far it still has to go.</summary>
     static double Walk(Foe f, Point to, double seconds, Func<Point, Point, bool>? clear, double shortOf = 0)
     {
         double dx = to.X - f.At.X, dy = to.Y - f.At.Y, d = Math.Sqrt(dx * dx + dy * dy);
-        double step = Math.Min(Math.Max(0, d - shortOf), Combat.TrollPace * (f.Hurt ? 0.7 : 1) * seconds);
+        double step = Math.Min(Math.Max(0, d - shortOf), f.Breed.Pace * (f.Hurt ? 0.7 : 1) * seconds);
         if (step <= 0 || d < 0.001) return d;
         var next = new Point(f.At.X + dx / d * step, f.At.Y + dy / d * step);
         if (!Passes(clear, f.At, next)) return d;

@@ -164,9 +164,9 @@ public sealed partial class Realm
         foreach (var f in owners)
         {
             if (f.Id < 0) { Kept(_holdings.Find(h => h.Books == f)!, s, young, dies, seen, herders.Count > 0, parts); continue; }
-            // A few can stay about the house, where the children see to them. Those that go out with nobody by them stray, and wolves and thieves have them.
+            // A few can stay about the house, where the children see to them. Those that go out with nobody by them stray, and thieves have them, and wolves (see Lives) or, in a land that has none, what stands for them here.
             double yard = Yard(f), loose = f.Herd - yard, kept = yard * Milk(s) / Minds * 0.5 * s.Fat * (Season == 3 ? 0.4 : 1.2); f.Stock[(int)Ware.Cheese] += (float)kept; f.Stock[(int)Ware.Wool] += (float)(yard * Fleece(s) / Minds * 0.5); m.MadeToday[(int)Ware.Cheese] += kept; m.MadeToday[(int)Ware.Wool] += yard * Fleece(s) / Minds * 0.5;
-            f.Herd = Math.Max(0, f.Herd - f.Herd * dies - loose * 0.004 * (1 - s.Minded) + yard * young + loose * seen * young * (herders.Count > 0 ? 1 - HerdersPart : 1));
+            f.Herd = Math.Max(0, f.Herd - f.Herd * dies - loose * (Options.Wolves ? 0.0015 : 0.004) * (1 - s.Minded) + yard * young + loose * seen * young * (herders.Count > 0 ? 1 - HerdersPart : 1));
             // They part with one when they are hungry or out of coin, when it fetches more than it would bring them, or when nobody has time for so many.
             double eats = Eats(f), larder = Larder(f);
             Ages(f, m, dies, larder < eats * 0.5 && f.Hunger > 0.15);

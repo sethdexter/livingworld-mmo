@@ -19,6 +19,7 @@ public partial class RealmMain
     void BeginFeel(string[] args)
     {
         AddChild(_sounds = new Sounds { Name = "Sounds" }); _hud.AddFeel(Picks); _land.Landed = (at, size) => { float far = at.DistanceTo(_me.Feet); _sounds.Play(Noise.Crash, 1, far); Shake(0.35f * size / (1 + far / 12)); Puff(at, new Color(0.24f, 0.27f, 0.13f), 40, Vector3.Up * 2.5f, 0.12f, 1.2f, 3); };
+        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--wild-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWildShots(_shots)).CallDeferred(); }
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--feel-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunFeelShots(_shots)).CallDeferred(); }
     }
 
@@ -72,7 +73,7 @@ public partial class RealmMain
                 case FrayNews.FoeStruck or FrayNews.FoeFelled or FrayNews.FoeKilled:
                     bool mine = n.By < 0, heavy = n.What != FrayNews.FoeStruck || n.Harm > Combat.Of(_arm).Harm * 1.35; _sounds.Play(heavy ? Noise.HeavyHit : Noise.Hit, 1, far);
                     Puff(at, new Color(0.3f, 0.015f, 0.012f), heavy ? 34 : 16, out_ * 2.4f + Vector3.Up * 2.2f, 0.1f, 0.7f); if (mine) { _stop = heavy ? 0.12f : 0.06f; Shake(heavy ? 0.24f : 0.11f); if (n.What == FrayNews.FoeStruck && heavy) _hud.Word("Into the opening"); }
-                    if (n.What == FrayNews.FoeKilled) _sounds.Play(Noise.Down, 1, far); break;
+                    if (n.What == FrayNews.FoeKilled) _sounds.Play(IsBeast(n.Foe) ? Noise.Yelp : Noise.Down, 1, far); else if (Realm.IsWolf(n.Foe)) _sounds.Play(Noise.Yelp, 0.5f, far, 1.15f); break;
                 case FrayNews.Slipped: _slow = 0.3f; _sounds.Play(Noise.Swish, 1, pitch: 0.55f); Shake(0.06f); _hud.Word("Past you. Strike now"); break;
                 case FrayNews.Dodged: _sounds.Play(Noise.Swish, 0.8f, far, 0.6f); break;
                 case FrayNews.Struck: _stop = 0.09f; Shake(0.4f); _sounds.Play(Noise.Hurt, 1); Puff(_me.Feet + new Vector3(0, 1.3f, 0), new Color(0.38f, 0.02f, 0.015f), 14, -out_ * 2 + Vector3.Up * 2, 0.08f, 0.6f); break;
@@ -95,7 +96,7 @@ public partial class RealmMain
             if (_time - _heldAt < 0.35 && !fray.Swinging && !fray.Springing) Strike(_held);
             if (fray.Breath > 0.45) _winded = false;
             // A troll gives itself away as it lifts its club.
-            foreach (var f in fray.Foes) { if (f.Doing == FoeDoing.Swinging && _foeWas.GetValueOrDefault(f.Id) != FoeDoing.Swinging) _sounds.Play(Noise.Growl, 0.9f, (float)Map.Distance(f.At, MyPoint)); _foeWas[f.Id] = f.Doing; }
+            foreach (var f in fray.Foes) { if (f.Doing == FoeDoing.Swinging && _foeWas.GetValueOrDefault(f.Id) != FoeDoing.Swinging) _sounds.Play(Realm.IsWolf(f.Id) ? Noise.Snarl : Realm.IsBoar(f.Id) ? Noise.Grunt : Noise.Growl, 0.9f, (float)Map.Distance(f.At, MyPoint)); _foeWas[f.Id] = f.Doing; }
             if (fray.Foes.Count == 0) _foeWas.Clear();
         }
         _strode += _walkedFrom.DistanceTo(_me.Feet) is < 3 and var went && _me.Seat <= 0 ? went : 0; _walkedFrom = _me.Feet; if (_strode > 1.05f) { _strode = 0; _sounds.Play(Noise.Step, 0.55f); }
