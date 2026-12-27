@@ -27,6 +27,7 @@ public sealed partial class RealmFrames
         return false;
     }
 
+    bool _roofsKnown;
     /// <summary>Every roof there is this morning: each household's house or tent with all who sleep there, the owners first, and what people have built together.</summary>
     void Roofs()
     {
@@ -46,7 +47,7 @@ public sealed partial class RealmFrames
         foreach (var w in r.Works) if (w.Done && Rooms.OfPlan(w.Plan) is { } rooms) _roofs[w.Place.At] = new Roof { Place = w.Place, Rooms = rooms };
         // A household that has moved on still lies where it lay down last night, until it rises and goes.
         foreach (var b in _beings.Values) if (b.Hidden && !_roofs.ContainsKey(b.At) && were.TryGetValue(b.At, out var left)) _roofs[b.At] = left;
-        this._roofs = _roofs;
+        this._roofs = _roofs; _roofsKnown = true;
     }
 
     /// <summary>
@@ -57,6 +58,7 @@ public sealed partial class RealmFrames
     Nook? Place(int id, Being b, double when)
     {
         var r = Realm; if (id < 0 || id >= r.Souls.Count || r.Souls[id] is not { Clan: < 0 } p) return null;
+        if (!_roofsKnown) Roofs();      // a land kept from before rooms knows none until now; without this nobody is seen indoors until its next morning
         if (!_roofs.TryGetValue(b.At, out var roof)) foreach (var (at, o) in _roofs) if (Map.Distance(at, b.At) < 1.6) { roof = o; break; }
         if (roof == null) return null;
         var pose = b.Pose; bool works = b.Works; int day = r.Day - 1, slot = roof.Slot(id, out bool dwells);
