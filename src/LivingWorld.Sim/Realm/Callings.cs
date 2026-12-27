@@ -66,7 +66,10 @@ public static class Callings
         new(Job.Scribe, "scribe", Haunt.Home, 0, L((Ware.Writing, 4)), L((Ware.Hide, 0.4)), 0, "writing_desk") { Kit = L((Ware.Plank, 4)), KitDays = 1, KitName = "a writing desk" },
         new(Job.Grocer, "grocer", Haunt.Home, 0, L(), L(), 3000, "crate"),
         new(Job.Merchant, "merchant", Haunt.Round, 0, L(), L(), 5000, "chest_ironbound"),
+        new(Job.Coachman, "coachman", Haunt.Round, 0, L(), L()) { Kit = L((Ware.Plank, 30), (Ware.Tool, 4), (Ware.Leather, 5)), KitDays = 8, KitName = "a coach" },
     };
+    /// <summary>What newcomers may have learned where they come from. Nobody drove a coach there.</summary>
+    public static readonly Livelihood[] Learned = All.Where(c => c.Job != Job.Coachman).ToArray();
     static readonly Livelihood?[] ByJob = Enum.GetValues<Job>().Select(j => All.FirstOrDefault(c => c.Job == j)).ToArray();
     public static Livelihood? Of(Job job) => ByJob[(int)job];
     /// <summary>The callings that make a thing.</summary>

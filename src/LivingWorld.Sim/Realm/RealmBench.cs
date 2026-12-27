@@ -29,7 +29,7 @@ public sealed partial class Realm
     public const double AtTheBench = 2.6;
     public Bench? ShopAt(Settler who, Point at) => _benches.Where(x => x.Keeper == who && Map.Distance(x.At, at) <= AtTheBench).OrderBy(x => Map.Distance(x.At, at)).FirstOrDefault();
     /// <summary>The crafts somebody can follow by themselves: those that make a thing, with gear.</summary>
-    public static readonly IReadOnlyList<Livelihood> OwnCrafts = Callings.All.Where(c => c.Kit.Length > 0 && !Callings.Service(c.Makes[0].W)).ToArray();
+    public static readonly IReadOnlyList<Livelihood> OwnCrafts = Callings.All.Where(c => c.Kit.Length > 0 && c.Makes.Length > 0 && !Callings.Service(c.Makes[0].W)).ToArray();
 
     /// <summary>Why no workshop can stand here, or null.</summary>
     public string? NoShop(Settler who, Point at)

@@ -18,6 +18,8 @@ public sealed class Soul
     /// <summary>What they mostly do, and what they turn to when there is none of that to be done.</summary>
     public Job Calling, Spare;
     public int SinceDay, ThinkDay;
+    /// <summary>The day they last went to see kin in another market's villages.</summary>
+    internal int Called;
     /// <summary>How long and how badly they have felt that something else would suit them better.</summary>
     internal double Restive;
     /// <summary>What work for others has lately brought them in a day, how much of the time they are asked, what for, and whom they worked for last.</summary>

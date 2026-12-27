@@ -28,7 +28,7 @@ public sealed partial class Realm
             var p = Souls[id];
             // A night in a bed mends. Whoever has none is never quite rested: fed, they come to nine tenths of their strength and no further.
             // Whoever is away at a far market is rested by the bed they found there, not by the one at home.
-            bool bed = f.Trip is { Stays: >= 0, Homeward: false } away && away.Who == id ? away.BedDay == Day : !floor.Contains(id);
+            bool bed = f.Trip is { Stays: >= 0, Homeward: false } away && away.Who == id ? away.BedDay == Day : Abroad(id) is { } far ? far.BedDay == Day : !floor.Contains(id);
             double mends = bed ? 0.02 : p.Health < RestedWithoutABed ? Math.Min(0.02, RestedWithoutABed - p.Health) : Math.Max(-0.01, RestedWithoutABed - p.Health);
             p.Health = Math.Clamp(p.Health + (went > 0.35 ? -0.035 * went : mends) - (p.Sick ? 0.03 : 0), 0, 1);
             if (p.Sick) { if (_rng.Chance(0.11)) p.Sick = false; else if (p.Health < 0.3 && _rng.Chance(0.05)) { Die(p, f.Hunger > 0.3 ? "of hunger" : "of a fever"); continue; } }
@@ -76,6 +76,7 @@ public sealed partial class Realm
         if (p.Spouse >= 0) Souls[p.Spouse].Spouse = -1;
         if (p.Years(Day) >= 14) Tell("death", $"{p.Name} of {Places[f.Place].Name} dies {how}, aged {p.Years(Day)}.");
         if (f.Trip?.Who == p.Id) { for (int w = 0; w < Callings.Wares; w++) f.Stock[w] += f.Trip.Cargo[w]; f.Trip = null; }
+        if (_wayfarers.Find(w => w.Who == p.Id) is { } away) { for (int w = 0; w < Callings.Wares; w++) f.Stock[w] += away.Bag[w]; _wayfarers.Remove(away); }
         Orphans(f);
     }
 
@@ -164,12 +165,13 @@ public sealed partial class Realm
     /// <summary>What somebody could expect a calling to bring them, in coins a day, as far as they can tell from the market they know.</summary>
     double Prospect(Soul p, Family f, Settlement s, Livelihood c, out double busy)
     {
-        busy = 1; var m = s.Market; int hands = m.Hands[(int)c.Job] + (p.Calling == c.Job ? 0 : 1); bool tried = p.Skills.ContainsKey(c.Job);
+        busy = 1; var m = s.Market; if (c.Job == Job.Coachman && !Coaches) return 0; int hands = m.Hands[(int)c.Job] + (p.Calling == c.Job ? 0 : 1); bool tried = p.Skills.ContainsKey(c.Job);
         if (c.Capital > 0 && f.Coins < c.Capital * m.Level * (tried ? 0.4 : 1) && p.Calling != c.Job) return 0;
         // The gear has to come out of what they have, and what it costs comes off what the craft brings.
         double kit = GearFor(f, c, m); if (kit > 0 && p.Calling != c.Job && f.Coins < kit * 1.1 && !(f.Coins > 2 * m.DaysPay && s.Idle.Exists(x => x.Job == c.Job && x.Family != f.Id))) return 0;        // or they begin at a bench somebody else is not using
         double skill = tried ? p.SkillAt(c.Job) : 0.62; foreach (int k in new[] { p.Mother, p.Father }) if (!tried && k >= 0 && Souls[k].Calling == c.Job) skill = 0.85;
         if (c.Job == Job.Grocer) return m.RawTurnover * 0.16 / hands * (s.Id == m.Seat ? 1 : 0.2);
+        if (c.Job == Job.Coachman) return CoachProspect(p, f, s);
         if (c.Job == Job.Merchant) return Rounds(s) / hands * (0.7 + 0.6 * p.Nature.Restless);
         if (c.Job == Job.Farmer)
         {
@@ -210,7 +212,7 @@ public sealed partial class Realm
             if (!c.Craft && c.Job != Job.Farmer && (c.Job == Job.Builder || !Callings.Service(c.Makes[0].W)) && felt > plain) { plain = felt; simple = c.Job; }
         }
         // A farmer in the middle of the year does not walk off the field.
-        bool tied = p.Calling == Job.Farmer && f.Fields.Exists(x => x.Sown > 0 && x.Reaped < 1) || f.Trip?.Who == p.Id;
+        bool tied = p.Calling == Job.Farmer && f.Fields.Exists(x => x.Sown > 0 && x.Reaped < 1) || f.Trip?.Who == p.Id || OnTheRoad(p.Id);
         // One bad week is no reason to throw a trade over. It has to go on, and how long somebody bears it is their own affair: steady people bear more, and an empty purse or a hungry house bears nothing.
         double better = best / Math.Max(now, 0.05 * s.Market.DaysPay) - 1; if (first == p.Calling || first == Job.None) p.Restive *= 0.6; else p.Restive += Math.Min(1.5, better);
         double bears = p.Calling == Job.None ? 0 : (0.2 + 1.1 * p.Nature.Steady) * Math.Clamp(f.Coins / (15 * s.Market.DaysPay), 0.1, 1.3) * (1 - Math.Min(0.9, 2 * f.Hunger));
@@ -245,7 +247,7 @@ public sealed partial class Realm
         // More of them than there are beds for: they add to the house once ten days' living is laid by, in coin or in the larder. It is their own
         // hands that build, and those at home see to it while one of them is away with the cart.
         if (f.Home is { Complete: true } h && f.Members.Count > h.Design.Beds * 2 && (f.Coins > 10 * s.Market.DaysPay || Larder(f) > 10 * Eats(f)) && Architect.Larger(h.Design, NeedsOf(f), h.Pitch) is { } larger) h.Redraw(larger);
-        if (f.Trip != null) return;
+        if (f.Trip != null || Harnessed(f)) return;
         if (Day - f.MovedDay < 150) return;
         // Those who walk far to their work think of living beside it.
         foreach (int i in f.Members)

@@ -62,6 +62,7 @@ public sealed partial class Realm
         }
         foreach (var f in Families)
             if (f.Trip is { Stays: >= 0, Homeward: false } trip && trip.To == m.Seat) { for (int w = 0; w < Callings.Wares; w++) if (trip.Cargo[w] > 0.1) Put(f, trip.Cargo, w, trip.Cargo[w], false); m.Stalls.Add((f.Id, Biggest(trip.Cargo, m))); }
+        if (_wayfarers.Count > 0) BundlesOnOffer(m, Put);
         foreach (var b in _booths)
             if (b is { Stands: true, Clerk: >= 0 } && b.Place == m.Seat) for (int w = 0; w < (int)Ware.Building; w++) if (b.Books.Stock[w] >= 1) _offers[w].Add(new Offer { F = b.Books, From = b.Books.Stock, Qty = b.Books.Stock[w], Had = b.Books.Stock[w], Ask = Math.Max(1, b.Books.Ask[w]) });
         if (_hostels.Count > 0) GuestBeds(m);
@@ -75,6 +76,7 @@ public sealed partial class Realm
         for (int i = 0; i < n; i++) { var f = here[(from + i) % n]; if (Dealer(f)) Stockup(f, m); }
         for (int i = 0; i < n; i++) Shop(here[(from + i) % n], m);
         foreach (var f in Families) if (f.Trip is { Stays: >= 0, Homeward: false } trip && trip.To == m.Seat) LoadUp(f, trip, m);
+        if (_wayfarers.Count + _coaches.Count > 0) StrangersBuy(m);
         foreach (var b in _booths) if (b is { Stands: true, Clerk: >= 0 } && b.Place == m.Seat) StallBuys(b, m);
         foreach (var w in Works) if (Places[w.Settlement].Market == m) { if (w.Done) Upkeep_(w, m); else Fund(w, m); }
         foreach (var s in Places) if (s.Market == m) Arms(s, m);

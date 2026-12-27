@@ -382,7 +382,7 @@ public sealed partial class Realm
     static void Alarm(Settlement s, double by) => s.Dread += (1 - s.Dread) * by;
     static void Soothe(Settlement s, double by) => s.Dread = Math.Max(0, s.Dread - by);
     double Strength(Soul p) => (p.Clan >= 0 ? TrollStrength : p.Calling == Job.Guard ? p.Armed ? GuardStrength : StaveStrength : FolkStrength) * (0.7 + 0.3 * p.Health);
-    IEnumerable<Soul> Able(Settlement s) { foreach (int i in s.Families) foreach (int k in Families[i].Members) if (Souls[k] is var p && !p.Sick && p.Health > 0.55 && p.Years(Day) is >= 16 and <= 58 && Families[i].Trip?.Who != k) yield return p; }
+    IEnumerable<Soul> Able(Settlement s) { foreach (int i in s.Families) foreach (int k in Families[i].Members) if (Souls[k] is var p && !p.Sick && p.Health > 0.55 && p.Years(Day) is >= 16 and <= 58 && Families[i].Trip?.Who != k && !OnTheRoad(k)) yield return p; }
     List<Soul> TurnOut(Settlement s, double guards, double folk) => Able(s).Where(p => _rng.Chance(p.Calling == Job.Guard ? guards : folk * (0.55 + 0.9 * p.Nature.Restless))).ToList();
     /// <summary>What trolls would reckon with if they came.</summary>
     double Holding(Settlement s) => Able(s).Sum(p => p.Calling == Job.Guard ? GuardStrength : FolkStrength * (0.3 + 0.55 * s.Dread)) * WallHelps(s);

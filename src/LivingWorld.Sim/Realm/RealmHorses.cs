@@ -43,13 +43,13 @@ public sealed partial class Realm
     const double CornAtWork = 3, CornInWinter = 1, GrazesFor = 2, HorseYears = 14, FoalsAYear = 0.5; const int FoalDays = 2 * World.DaysPerYear;
     /// <summary>Horses that came with newcomers, were foaled here, died, and left with those who gave up.</summary>
     public int HorsesCame { get; private set; } public int HorsesFoaled { get; private set; } public int HorsesDied { get; private set; } public int HorsesLeft { get; private set; }
-    public int Horses => Families.Where(f => !f.Gone).Sum(f => f.Horses + f.Foals.Count) + _settlers.Count(w => w.HasHorse);
+    public int Horses => Families.Where(f => !f.Gone).Sum(f => f.Horses + f.Foals.Count) + _settlers.Count(w => w.HasHorse) + CoachHorses;
 
     /// <summary>What a family's beasts and horses eat of the grass, as so many heads.</summary>
     static double Mouths(Family f) => f.Herd + f.Oxen + GrazesFor * f.Horses + f.Foals.Count;
     /// <summary>How far they get in a day with what they have before the cart, or beside them if they have no cart.</summary>
     static double RoadDay(Family f) => f.Horses > 0 ? CartDay + (HorseDay - CartDay) * f.Fed : CartDay;
-    double HorsePull(Family f) => f.Trip != null ? 0 : f.Horses * HorsePulls * f.Fed;
+    double HorsePull(Family f) => f.Trip != null || Harnessed(f) ? 0 : f.Horses * HorsePulls * f.Fed;
 
     /// <summary>Somebody well off comes with a horse. It is a part of what they own, like their coin.</summary>
     void ComesOnHorse(Family f) { if (Own(f.Id, 4, 94) < (f.Coins - 5000) / 8000.0) { f.Horses = 1; HorsesCame++; } }
@@ -79,6 +79,7 @@ public sealed partial class Realm
             }
             if (f.Members.Exists(i => Souls[i].Calling == Job.Herder)) { saves += (FromTheSaddle - 1) * m.DaysPay * year * 0.6; works += year * 0.3; }
         }
+        if (PullsCoach(f, nth) is > 0 and var fares) { saves += fares; works += year * 0.4; }
         double corn = (Math.Min(works, year * 0.75) * CornAtWork + 30 * CornInWinter) * m.Price[(int)Ware.Grain], grass = GrazesFor * CheeseAHead * year * m.Price[(int)Ware.Cheese] * Math.Clamp(1.2 - s.Fat, 0, 1);
         return (saves - corn - grass) * (2 + 3 * (1 - (Head(f)?.Nature.Careful ?? 0.5)));
     }
@@ -97,7 +98,7 @@ public sealed partial class Realm
         // A horse walks to wherever it is wanted, if that is worth the days it takes to lead it there.
         var further = seat.Living ? Known(seat).Select(x => (x.M, Way: 2 * Math.Ceiling(x.Metres / HorseDay) * m.DaysPay)).ToList() : new(); var others = new List<(Family F, double Way)>();
         foreach (var (o, way) in further) foreach (var s in Places) if (s.Living && s.Market == o) foreach (int i in s.Families) if (Families[i] is { Gone: false } f && f.Worth > way + meat && f.Members.Count > 0) others.Add((f, way));
-        foreach (var f in all.Where(f => f.Horses > 0 && f.Trip == null).ToList())
+        foreach (var f in all.Where(f => f.Horses > 0 && f.Trip == null && !Harnessed(f)).ToList())
         {
             // What they would let it go for. Whoever is out of coin or of bread cannot wait for the right price.
             double keeps = WorthOfAHorse(f, f.Horses, rounds), wants = Math.Max(meat, keeps * (f.Coins < 2 * m.DaysPay || f.Hunger > 0.1 ? 0.5 : 1)); Family? to = null; double most = 0, led = 0;
@@ -127,7 +128,7 @@ public sealed partial class Realm
     }
 
     /// <summary>What corn their horses want on a day like today.</summary>
-    double Corn(Family f) => f.Horses * (f.Trip != null || f.Drawn > 0 || f.Horses > 0 && f.Members.Exists(i => Souls[i].Acting == Job.Herder) ? CornAtWork : Season == 3 ? CornInWinter : 0);
+    double Corn(Family f) => f.Horses * (f.Trip != null || f.Drawn > 0 || Harnessed(f) || f.Horses > 0 && f.Members.Exists(i => Souls[i].Acting == Job.Herder) ? CornAtWork : Season == 3 ? CornInWinter : 0);
     /// <summary>They are fed after the people are, foals grow up, mares foal in spring where there is a stallion about, and the old ones die.</summary>
     void HorsesDay()
     {

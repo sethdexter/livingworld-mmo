@@ -12,6 +12,8 @@ public sealed class RealmOptions
     public bool Trolls = true; public int FirstTrolls = 22;
     /// <summary>Whether there are wolves and boar to be met with. See <see cref="Realm.Wolves"/>.</summary>
     public bool Wolves;
+    /// <summary>Whether people travel between markets for their own reasons and may live by driving them. See <see cref="Realm.Coaches"/>.</summary>
+    public bool Coaches;
 }
 
 /// <summary>
@@ -142,7 +144,7 @@ public sealed partial class Realm
         foreach (var p in new[] { a, b })
         {
             p.Skills[Job.Farmer] = 0.8f + 0.3f * (float)_rng.Unit(); p.Skills[Job.Woodcutter] = 0.7f;
-            if (_rng.Chance(0.55)) p.Skills[Callings.All[_rng.Next(Callings.All.Length)].Job] = 0.9f + 0.4f * (float)_rng.Unit();
+            if (_rng.Chance(0.55)) p.Skills[Callings.Learned[_rng.Next(Callings.Learned.Length)].Job] = 0.9f + 0.4f * (float)_rng.Unit();
         }
         f.Coins = 2500 + (long)(9000 * Math.Pow(_rng.Unit(), 1.6)); BringsTools(f, s); CoinsBrought += f.Coins;
         double eats = Eats(f);
@@ -187,7 +189,7 @@ public sealed partial class Realm
         foreach (var f in Families) { People += f.Members.Count; Places[f.Place].People += f.Members.Count; }
     }
 
-    public long CountCoins() => Families.Sum(f => f.Coins) + Places.Sum(s => s.Treasury) + Clans.Sum(c => c.Coins) + PlayersCoins + _guilds.Sum(g => g.Chest);
+    public long CountCoins() => Families.Sum(f => f.Coins) + Places.Sum(s => s.Treasury) + Clans.Sum(c => c.Coins) + PlayersCoins + CoachCoins + _guilds.Sum(g => g.Chest);
 
     // ---- a day ----
 
@@ -202,11 +204,12 @@ public sealed partial class Realm
         Outspan();
         WaterDay();
         foreach (var s in Places) if (s.Living) Drive(s);
+        KnowsKin(); RoadsDay();
         HireOut();
         foreach (var f in Families) if (!f.Gone) Work(f);
         foreach (var f in Families) if (f.Trip != null) Travel(f);
         foreach (var s in Places) if (s.Living) Beasts(s);
-        HorsesDay();
+        HorsesDay(); CoachHorsesEat();
         WildStock.Grow(Season); GardensGrow(); WolvesDay();
         PlayersDay();
         foreach (var m in Markets) { Trade(m); HorseFair(m); }
