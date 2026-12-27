@@ -84,7 +84,7 @@ public class LandOfYourOwn
         // By the shafts it takes less and goes slowly, wants no ox and gives none back; it is not set down with more on it than a back carries.
         int bare = who.Limit; Assert.True(r.TakeShafts(who)); Assert.Equal(bare + Settler.ByHandOnTheCart, who.Limit); Assert.True(who.Swifter < 0); Assert.False(r.Hitch(who, s.Centre));
         who.Take(Ware.Log, who.RoomFor(Ware.Log)); Assert.True(who.Weight > bare); Assert.False(r.Unhitch(who, s.Centre)); who.Spend(Ware.Log, who.Has(Ware.Log)); Assert.True(r.Unhitch(who, s.Centre)); Assert.Equal(bare, who.Limit); Assert.Equal(0, who.Swifter);
-        who.Take(Ware.Beast, 1); if (r.TurnOut(who, s.Centre, 1) == 0) return; Assert.True(r.BreakIn(who, s.Centre)); int limit = who.Limit; Assert.True(r.Hitch(who, s.Centre)); Assert.Equal(limit + Settler.OnTheCart, who.Limit);
+        who.Take(Ware.Beast, 1); if (r.TurnOut(who, s.Centre, 1) == 0) return; Assert.Single(r.AnimalsOf(r.HoldingOf(who)!)); Assert.StartsWith("A ", r.TellsHerd(r.AnimalsOf(r.HoldingOf(who)!))); Assert.True(r.BreakIn(who, s.Centre)); int limit = who.Limit; Assert.True(r.Hitch(who, s.Centre)); Assert.Equal(limit + Settler.OnTheCart, who.Limit);
         who.Take(Ware.Stone, 1000); Assert.True(who.Weight > limit); Assert.False(r.Unhitch(who, s.Centre)); who.Spend(Ware.Stone, who.Has(Ware.Stone)); Assert.True(r.Unhitch(who, s.Centre)); Assert.Equal(1, r.HoldingOf(who)!.Oxen);
     }
 

@@ -45,6 +45,27 @@ public sealed partial class Realm
     /// <summary>Every animal anybody of the land keeps.</summary>
     public int Animals => Families.Where(f => !f.Gone).Sum(f => f.Animals.Count) + _holdings.Sum(h => h.Books.Animals.Count);
 
+    static readonly string[][] Coats = { new[] { "red", "black", "brindled", "dun", "roan", "white-faced" }, new[] { "white", "black-faced", "grey", "speckled" }, new[] { "bay", "chestnut", "grey", "black", "dun", "piebald" } };
+    /// <summary>One animal in words: its coat, what it is, its age, where it was born, and its dam if she stands in the same herd.</summary>
+    public string Tells(Animal a, IReadOnlyList<Animal>? herd = null)
+    {
+        string Coat(Animal b) => Coats[(int)b.Kind][(int)((b.Marks >> 4) % (uint)Coats[(int)b.Kind].Length)];
+        string What(Animal b) { bool young = b.Years(Day) < 1; return b.Kind switch { AnimalKind.Cattle => young ? "calf" : b.Yoked ? "ox" : b.Male ? "bull" : "cow", AnimalKind.Sheep => young ? "lamb" : b.Male ? "ram" : "ewe", _ => Day - b.Born < FoalDays ? "foal" : b.Male ? "stallion" : "mare" }; }
+        int years = (int)a.Years(Day); Animal? dam = null; if (a.Dam >= 0 && herd != null) foreach (var b in herd) if (b.Id == a.Dam) dam = b;
+        return $"A {Coat(a)} {What(a)}, {(years < 1 ? "born this year" : years == 1 ? "a year old" : $"{years} years old")}, {(a.Bred >= 0 && a.Bred < Places.Count ? $"born in {Places[a.Bred].Name}" : "from beyond the hills")}{(dam != null ? $", out of the {Coat(dam)} {What(dam)}" : "")}.";
+    }
+    /// <summary>A herd, animal by animal, the oldest first; beyond <paramref name="most"/> only how many more.</summary>
+    public string TellsHerd(IReadOnlyList<Animal> all, int most = 10) { var lines = all.OrderBy(a => a.Born).Take(most).Select(a => Tells(a, all)).ToList(); if (all.Count > most) lines.Add($"And {all.Count - most} more."); return string.Join("\n", lines); }
+    /// <summary>How many of each kind, in a few words.</summary>
+    public static string HerdInWords(IReadOnlyList<Animal> all)
+    {
+        int c = all.Count(a => a.Kind == AnimalKind.Cattle), s = all.Count(a => a.Kind == AnimalKind.Sheep), h = all.Count - c - s; var parts = new List<string>();
+        if (c > 0) parts.Add($"{c} cattle"); if (s > 0) parts.Add($"{s} sheep"); if (h > 0) parts.Add(h == 1 ? "a horse" : $"{h} horses"); return parts.Count < 2 ? string.Concat(parts) : string.Join(", ", parts.Take(parts.Count - 1)) + " and " + parts[^1];
+    }
+
+    /// <summary>A played person's animals at their holding, as they stand this moment: what they turned out or butchered today is already told.</summary>
+    public IReadOnlyList<Animal> AnimalsOf(Holding h) { Leave(h.Books); Come(h.Books, h.Place); return h.Books.Animals; }
+
     static uint Mix(uint x) { x ^= x >> 16; x *= 0x7feb352d; x ^= x >> 15; x *= 0x846ca68b; x ^= x >> 16; return x; }
 
     /// <summary>Makes every herd's animals agree with what the day left it: first whatever left a herd, then whatever came to one, so that a beast sold today is the beast bought today.</summary>
