@@ -118,7 +118,7 @@ public sealed partial class Host
         bool wolf = Realm.IsWolf(id); double size = _roam.Remove(id, out var r) ? r.Size : 1; _carcasses.Add((id, at, facing, size, _time, _now.Day * 24 + _now.Hour + 10));
         if (by >= 0) { Realm.KilledBy(by, id); g.Deals.Say($"{Realm.Souls[by].Name} kills the {(wolf ? "wolf" : "boar")}."); return; }
         if (Realm.Kill(g.Deals.Me, id) is not { } got) return; string level = ""; if (got.Level > 0) { level = $" You are getting better at hunting (level {got.Level})."; Tell(g, Blow.Better); }
-        g.Deals.Say(wolf ? $"The wolf is dead.{(got.Hide > 0 ? " You take its skin." : "")}{(got.Place >= 0 ? $" {Realm.Places[got.Place].Name} would pay for that: ask at the well." : "")}{level}" : $"The boar is dead. {(got.Meat + got.Hide > 0 ? $"You take {got.Meat} meat and {got.Hide} hide." : "You cannot carry any of it.")}{level}");
+        g.Deals.Say(wolf ? $"The wolf is dead.{(got.Hide > 0 ? " You take its skin." : "")}{(got.Place >= 0 ? $" {Realm.Places[got.Place].Name} would pay for that: ask anybody there." : "")}{level}" : $"The boar is dead. {(got.Meat + got.Hide > 0 ? $"You take {got.Meat} meat and {got.Hide} hide." : "You cannot carry any of it.")}{level}");
     }
     /// <summary>Where one is that somebody follows, if it is near enough to anybody to be kept up with.</summary>
     Point? RoamsAt(int id) => _roam.TryGetValue(id, out var r) ? r.At : null;

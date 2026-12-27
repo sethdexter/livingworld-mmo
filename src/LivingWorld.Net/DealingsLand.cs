@@ -77,7 +77,7 @@ sealed partial class Dealings
         {
             case "ground": if (_realm.GroundAt(me, at).Price > 0) return "This is another strip, and it costs more."; return _realm.TakeGround(me, at) is { } x ? x.Rough > 0 ? $"It is yours to work. First it has to be cleared: about {x.Rough:0.#} days." : "It is yours to work." : "There is no room to plough here after all.";
             case "leaveland": if (Mine() is { } z) { _realm.LeaveGround(me, z); if (_toLand == z) _toLand = null; } return "You let it go.";
-            case "toland": _toLand = Mine(); return "The arrow shows the way.";
+            case "toland": _toLand = Mine(); _toDoor = -1; return "The arrow shows the way.";
             case "heapup": int up = _realm.PickUp(me, at, (Ware)N(1), 10_000); return up > 0 ? $"{Realm.Counted(up, (Ware)N(1))}." : "You cannot carry any more.";
             case "heapdown": int down = _realm.PutDown(me, at, (Ware)N(1), 10_000); return $"{Realm.Counted(down, (Ware)N(1))} on the heap.";
             case "fieldhands": _realm.SeekHands(me, N(1), N(2)); return h!.Purse == 0 && N(1) > 0 ? "Nobody will come until you have put coins by to pay them." : "";

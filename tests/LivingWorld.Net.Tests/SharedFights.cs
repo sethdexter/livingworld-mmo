@@ -24,6 +24,8 @@ public class SharedFights
     static Seen? Soul(Host host, Visit v, int id) => v.About.TryGetValue(host.NumberOfSoul(v.Me, id), out var s) ? s : null;
     internal static object Guest(Host host, Visit v) { foreach (var g in (System.Collections.IEnumerable)Of<object>(host, "_guests").GetType().GetProperty("Values")!.GetValue(Of<object>(host, "_guests"))!) if ((int)g.GetType().GetField("Id")!.GetValue(g)! == v.Me) return g; throw new Exception("not here"); }
     internal static void Place(Host host, Visit v, Point at) => typeof(Host).GetMethod("Move", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(host, new[] { Guest(host, v), at });
+    /// <summary>A door in a village. Whoever stands at one has somebody to speak to, as they have wherever anybody is about: a well tells nobody anything.</summary>
+    internal static Point DoorIn(Realm r, int place) => r.Houses.First(h => h is { Household: >= 0, Stage: House.Finished } && r.Families[h.Household] is { Gone: false } f && f.Place == place).Pitch.Door;
 
     static Fray FrayOf(Host host, Visit v) { var g = Guest(host, v); var brawl = g.GetType().GetProperty("Brawl")?.GetValue(g) ?? g.GetType().GetField("Brawl")!.GetValue(g)!; return (Fray)(brawl.GetType().GetProperty("Fray")?.GetValue(brawl) ?? brawl.GetType().GetField("Fray")!.GetValue(brawl)!); }
     /// <summary>What somebody who has never fought does to another player with the axe.</summary>
@@ -243,7 +245,7 @@ public class SharedFights
         // Out in the country there is nobody to tell, whatever their game asks.
         Place(host, b, Field(host)); b.Do("mine"); Assert.True(Until(host, both, () => b.Page?.Lines.Any(l => l.Text.Contains("You were struck down") && l.Text.Contains("saw their face")) == true)); Assert.False(Can(b)); b.Do("tellof"); Until(host, both, () => false, 0.4); Assert.Empty(wrong.Named); b.Do("close");
         // At a village they are heard, once. The one who did it is wanted there and is not heard, and has nothing to tell.
-        var well = Of<Frame>(host, "_now").Works.First(w => w.Plan == "well" && realm.PlaceAt(w.Place.At) != null).Place.At; int heard = realm.PlaceAt(well)!.Id; Place(host, b, new(well.X + 3, well.Y)); b.Do("mine"); Assert.True(Until(host, both, () => Can(b))); b.Do("tellof"); Assert.True(Until(host, both, () => wrong.Named.Contains(heard) && !Can(b)));
+        int heard = realm.Places.First(p => p.Living && realm.Houses.Exists(h => h is { Household: >= 0, Stage: House.Finished } && realm.Families[h.Household] is { Gone: false } f && f.Place == p.Id)).Id; Place(host, b, DoorIn(realm, heard)); b.Do("mine"); Assert.True(Until(host, both, () => Can(b))); b.Do("tellof"); Assert.True(Until(host, both, () => wrong.Named.Contains(heard) && !Can(b)));
         Assert.True(realm.FineOn(ann, heard) > 0); a.Do("mine"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Text.Contains("Guards have your name in one place")) == true)); Assert.DoesNotContain(a.Page!.Lines, l => l.Knobs.Any(k => k.Id == "tellof"));
     }
 
@@ -363,14 +365,10 @@ public class SharedFights
             }
         }
         Assert.True(Until(host, both, () => { Hacks(); return ann.WolvesKilled + bob.WolvesKilled > 0 && fell; }, 60), $"{string.Join(" / ", said)}"); Assert.Equal(many - ann.WolvesKilled - bob.WolvesKilled, pack.Wolves.Count); Assert.Equal(ann.WolvesKilled + bob.WolvesKilled, ann.Has(Ware.Hide) + bob.Has(Ware.Hide));
-        // What the village owes for it is had at its well, once.
-        var (killer, hers) = ann.WolvesKilled > 0 ? (a, ann) : (b, bob); var well = Of<Frame>(host, "_now").Works.Where(w => w.Plan == "well").MinBy(w => Map.Distance(w.Place.At, village.Centre))!.Place.At; hers.Restore(100); village.Treasury += 2000; long had = hers.Coins; Assert.True(r.WolfReward(hers, village.Id) > 0);
-        // On whichever side of the well no stall is nearer.
-        bool Asks() => killer.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id == "wolfpay") == true; Assert.Contains(Enumerable.Range(0, 12), i =>
-        {
-            killer.Do("close"); Place(host, killer, new(well.X + 3 * Math.Cos(i), well.Y + 3 * Math.Sin(i))); Until(host, both, () => false, 0.4); killer.Do("use"); if (!Until(host, both, () => killer.Page != null, 0.5)) return false;
-            killer.Do("jobs"); return Until(host, both, Asks, 0.5);
-        });
+        // What the village owes for it is had of whoever is asked there, once: at a door somebody always is.
+        var (killer, hers) = ann.WolvesKilled > 0 ? (a, ann) : (b, bob); hers.Restore(100); village.Treasury += 2000; long had = hers.Coins; Assert.True(r.WolfReward(hers, village.Id) > 0);
+        bool Asks() => killer.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id == "wolfpay") == true; bool Offers(string id) => killer.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id == id && k.Can) == true;
+        killer.Do("close"); Place(host, killer, DoorIn(r, village.Id)); Until(host, both, () => false, 0.4); killer.Do("use"); Assert.True(Until(host, both, () => Offers("jobs"), 3), killer.Page?.Title); killer.Do("jobs"); Assert.True(Until(host, both, Asks, 3), killer.Page?.Title);
         killer.Do("wolfpay"); Assert.True(Until(host, both, () => hers.Coins > had, 3)); Assert.Equal(0, r.WolfReward(hers, village.Id));
     }
 

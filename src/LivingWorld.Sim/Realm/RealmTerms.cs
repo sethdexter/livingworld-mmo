@@ -15,7 +15,7 @@ public sealed record Term(string Id, Talk About, string Name, string Worth, bool
 }
 
 /// <summary>
-/// Everything somebody can come to terms about with a household, or with a village at its well, besides goods. Each ends in the rule that has
+/// Everything somebody can come to terms about with a household, or with a village through whoever is there to ask, besides goods. Each ends in the rule that has
 /// always been there for it. This only says what there is, at what price, and which side of the box it lies on.
 /// </summary>
 public sealed partial class Realm
@@ -25,6 +25,31 @@ public sealed partial class Realm
     public List<Term> Terms(Settler who, int family, Point? at = null)
         => family < 0 || family >= Families.Count || Families[family] is not { Gone: false } f || Shuns(f, who) ? new() : Terms(who, f.Place, Talk.All, at ?? who.Stood ?? Places[f.Place].Centre, family);
 
+    /// <summary>How many jobs are spoken of at once, the best paid first.</summary>
+    const int Jobs = 20;
+    Term JobTerm(Settler who, RealmJob j) => new($"job.{(int)j.Kind}.{j.Client}.{(int)j.What}.{j.Target}.{j.Count}.{j.Pay}", Talk.Work, j.Text, $"{j.Pay:N0} coins when it is done, within {j.Days} days", true, 0, "The work is yours. The arrow shows the way.", 0, WhyNot(who, j, listed: true), j) { Do = () => TakeJob(who, j) != null };
+
+    /// <summary>
+    /// What a village has to say on a matter to whoever asks about in it, of anybody there. Work that one household wants done is that household's to
+    /// agree, at its own door, where <see cref="Terms(Settler, int, Point?)"/> has it: of that the others only tell (<see cref="Hearsay"/>).
+    /// </summary>
+    public List<Term> Said(Settler who, int place, Talk about, Point at)
+    {
+        var all = Terms(who, place, about, at); if (about != Talk.Work) return all; bool cut = all.Count(t => t.Job != null) >= Jobs; all.RemoveAll(t => t.Job is { Client: >= 0 });
+        // Where households want much, the village's own work may not have been among the best paid.
+        if (cut) foreach (var j in Board(place).Where(j => j.Client < 0).OrderByDescending(j => j.Pay).Take(Jobs)) if (JobTerm(who, j) is var t && !all.Exists(x => x.Id == t.Id)) all.Add(t);
+        return all;
+    }
+    /// <summary>What the households of a place are known to want done, the best paid first: the work, where to call on whoever wants it, and why this one could not have it, if they could not.</summary>
+    public List<(RealmJob Job, Point Door, string? No)> Hearsay(Settler who, int place, int most = 10)
+        => Board(place).Where(j => j.Client >= 0 && !Families[j.Client].Gone).OrderByDescending(j => j.Pay).Take(most).Select(j => (j, CalledAt(Families[j.Client]), WhyNot(who, j, listed: true))).ToList();
+    /// <summary>Where a household is called on: at the door of its own house once that has a roof; until then at the door of whoever it lodges with, or at its tent.</summary>
+    public Point CalledAt(Family f)
+    {
+        for (int i = 0; i < 6; i++) { if (Roofed(f)) return f.Home!.Pitch.Door; if (f.LodgesWith < 0 || Families[f.LodgesWith].Gone) break; f = Families[f.LodgesWith]; }
+        return f.Tent.At;
+    }
+
     /// <summary>What there is to come to terms about in a place: with one household, or with all of it on one matter.</summary>
     public List<Term> Terms(Settler who, int place, Talk about, Point at, int family = -1)
     {
@@ -32,8 +57,7 @@ public sealed partial class Realm
         long Dues(long price) => (long)(price * Places[s.Market.Seat].Dues); string From(int f) => family >= 0 ? "" : $" from the {NameOf(Families[f])} family"; string By(int f) => family >= 0 ? "They" : $"The {NameOf(Families[f])} family";
         if (On(Talk.Work))
         {
-            foreach (var j in Board(place).Where(j => family < 0 || j.Client == family).OrderByDescending(j => j.Pay).Take(20))
-                all.Add(new($"job.{(int)j.Kind}.{j.Client}.{(int)j.What}.{j.Target}.{j.Count}.{j.Pay}", Talk.Work, j.Text, $"{j.Pay:N0} coins when it is done, within {j.Days} days", true, 0, "The work is yours. The arrow shows the way.", 0, WhyNot(who, j, listed: true), j) { Do = () => TakeJob(who, j) != null });
+            foreach (var j in Board(place).Where(j => family < 0 || j.Client == family).OrderByDescending(j => j.Pay).Take(Jobs)) all.Add(JobTerm(who, j));
         }
         if (On(Talk.Beds))
             foreach (var b in Beds(who, place).Where(b => Theirs(b.Family) && who.Bed != b.Family).Take(12)) all.Add(new($"bed.{b.Family}", Talk.Beds, family >= 0 ? "A bed from tonight" : b.Inn ? $"A bed at the inn of the {NameOf(Families[b.Family])} family" : $"A corner with the {NameOf(Families[b.Family])} family", $"{b.Price:N0} a night, until you leave it", false, 0, "The bed is yours from tonight. Go to their door of an evening to sleep till morning.", 0, who.Coins < b.Price ? "You could not pay for one night." : null) { Do = () => TakeBed(who, b.Family) });

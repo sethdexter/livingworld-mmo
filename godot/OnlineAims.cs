@@ -30,6 +30,9 @@ public partial class OnlineMain
     }
     void NextAim() { var all = _visit.Aims.Here; if (all.Length == 0) return; int i = Array.FindIndex(all, p => p.Id == _aim) + 1; if (i >= all.Length) { _aim = null; _toward = null; _aimed = true; } else Picks(all[i].Id); }
 
+    /// <summary>They have asked the way to a door. The server points there, so whatever was picked from the list before gives way to it.</summary>
+    void Sought() { _aim = null; _toward = null; _aimed = true; }
+
     /// <summary>Where they are being shown to go, and what for: what they picked from the list, or else what the server points at.</summary>
     (Point To, string What) Heading() => _toward is { } p ? (p.At, p.What) : (_visit.Stands.To, _visit.Stands.Way);
 

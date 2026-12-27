@@ -48,7 +48,7 @@ sealed partial class Dealings
     /// <summary>Something picked from those lists. True if it was that.</summary>
     bool AimDo(string what)
     {
-        if (what.StartsWith("way:")) { _heading = Mine().FirstOrDefault(t => "way:" + Name(t.Job) == what) ?? _heading; return true; }
+        if (what.StartsWith("way:")) { if (Mine().FirstOrDefault(t => "way:" + Name(t.Job) == what) is { } picked) { _heading = picked; _toDoor = -1; _toLand = null; } return true; }
         if (!what.StartsWith("heart:")) return false; string id = what[6..]; if (Longs.Contains(id)) _realm.SetHeart(Me, id); return true;
     }
 }

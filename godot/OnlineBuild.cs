@@ -107,23 +107,22 @@ public partial class OnlineMain
         (Lot Lot, Laid Piece) Now() { foreach (var b in _visit.Built.Values) if (b.Lot.X == d.Lot.X && b.Lot.Z == d.Lot.Z) foreach (var p in b.Lot.Pieces) if (p == d.Piece) return (b.Lot, p); return d; }
     }
 
-    /// <summary>For trying it without hands, with somebody at the server who has wronged us: to the well, and the village is told.</summary>
+    /// <summary>For trying it without hands, with somebody at the server who has wronged us: into the village, up to somebody, and the village is told.</summary>
     async Task Telling(Func<double, Task> wait, Func<string, Task> snap)
     {
         async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.1); }
         Knob? Tell() => _visit.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Id == "tellof").Cast<Knob?>().FirstOrDefault();
         await wait(6); var wells = _visit.Now!.Works.Where(w => w.Plan == "well").Select(w => w.Place.At).OrderBy(p => Map.Distance(p, MyPoint)).ToList(); if (wells.Count == 0) { GD.PrintErr("tell: no well"); return; }
-        var by = new Point(wells[0].X + 2.5, wells[0].Y - 2.5); foreach (var p in Round(MyPoint, by).Append(by)) { _me.Goal = Main.V(p); await Till(() => Map.Distance(p, MyPoint) < 0.6, 5); } _me.Goal = null;
+        var by = new Point(wells[0].X + 2.5, wells[0].Y - 2.5); foreach (var p in Round(MyPoint, by).Append(by)) { _me.Goal = Main.V(p); await Till(() => Map.Distance(p, MyPoint) < 0.6, 5); } _me.Goal = null; await NearSomebody(wait);
         _visit.Do("mine"); await Till(() => Tell() != null, 5); await wait(0.4); await snap("1-to-tell"); if (Tell() is { Can: true }) _visit.Do("tellof"); await Till(() => Tell() is { Can: false }, 4); await wait(0.4); await snap("2-told"); GD.PrintErr($"tell: told '{string.Join(" / ", _told)}'");
     }
 
-    /// <summary>For trying it without hands, with somebody at the server whom the village is looking for: they hear of it at the well, find them, and strike them down.</summary>
+    /// <summary>For trying it without hands, with somebody at the server whom the village is looking for: they hear of it from whoever they ask, find them, and strike them down.</summary>
     async Task Bounty(Func<double, Task> wait, Func<string, Task> snap)
     {
         async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.1); }
         bool Offers(string id) => _visit.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Can && k.Id == id) == true;
-        await wait(5); for (int i = 0; i < 6 && !Offers("jobs") && !Offers("wanted"); i++) { _visit.Do("close"); await wait(0.4); _visit.Do("use"); await Till(() => _visit.Page != null, 3); }
-        if (!Offers("wanted")) { _visit.Do("jobs"); await Till(() => Offers("wanted"), 4); } await wait(0.4); await snap("1-talk-at-the-well"); _visit.Do("wanted"); await Till(() => _visit.Page?.Title.StartsWith("Looked for") == true, 4); await wait(0.4); await snap("2-looked-for");
+        await wait(5); await AskAbout(wait); await Till(() => Offers("wanted"), 4); await wait(0.4); await snap("1-talk-of-the-village"); _visit.Do("wanted"); await Till(() => _visit.Page?.Title.StartsWith("Looked for") == true, 4); await wait(0.4); await snap("2-looked-for");
         _visit.Do("close"); _visit.Say("Where are they?"); var from = MyPoint; await Till(() => Map.Distance(from, MyPoint) > 5, 8); await wait(3); _visit.Do("use"); await Till(() => _visit.Page != null, 4); await wait(0.4); await snap("3-it-is-they"); _visit.Do("close"); _visit.Do("arm"); await wait(1);
         string had = _visit.Stands.Purse; for (int i = 0; i < 14 && !_told.Any(t => t.Contains("takes them")); i++) { _visit.Strike(0); await wait(1.2); if (i == 1) await snap("4-struck"); } await snap("5-brought-in"); await wait(1.5); await snap("6-paid");
         GD.PrintErr($"tell: purse '{had}' then '{_visit.Stands.Purse}', told '{string.Join(" / ", _told)}'");

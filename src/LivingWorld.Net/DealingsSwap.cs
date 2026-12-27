@@ -25,7 +25,7 @@ public sealed record Box(Good[] Yours, Good[] Theirs, long Purse, long Coins, lo
         var terms = r.Terms(me, family, at); swap.Terms.RemoveAll(id => !terms.Exists(t => t.Id == id));
         return With(me, r.Trading(me, family), r.Families[family].Coins, swap, r.Weigh(me, family, swap, terms), terms);
     }
-    /// <summary>The box for a whole village and one matter, as people talk of it at the well: <see cref="Realm.Terms(Settler, int, Talk, Point, int)"/>.</summary>
+    /// <summary>The box for a whole village and one matter, as anybody there tells of it: <see cref="Realm.Said"/>.</summary>
     public static Box With(Realm r, Settler me, List<Term> terms, Swap swap) { swap.Terms.RemoveAll(id => !terms.Exists(t => t.Id == id)); return With(me, new(), -1, swap, r.Weigh(me, terms, swap), terms, true); }
     /// <summary>The box for somebody else's stall.</summary>
     public static Box With(Realm r, Settler me, Booth stall, Swap swap) => With(me, r.DealingAt(me, stall), -1, swap, r.Weigh(me, stall, swap), new());
@@ -89,7 +89,7 @@ sealed partial class Dealings
         if (Topic(_page) is not Talk.All and var about)
         {
             if (!what.StartsWith("shake:")) { Box.Lay(what, box, _swap); return true; } if (!box.Can) return true; if (what != $"shake:{box.Stamp}") { _word = "That has changed. Look at it once more."; return true; }
-            var all = _realm.Terms(Me, Here()!.Id, about, At); var picked = all.Where(t => _swap.Terms.Contains(t.Id)).ToList(); _word = _realm.Trade(Me, all, _swap) ?? Agreed(picked); _swap.Clear(); return true;
+            var all = _realm.Said(Me, Here()!.Id, about, At); var picked = all.Where(t => _swap.Terms.Contains(t.Id)).ToList(); _word = _realm.Trade(Me, all, _swap) ?? Agreed(picked); _swap.Clear(); return true;
         }
         var parts = _page.Split(':'); int id = int.Parse(parts[1]); var them = With; var stall = parts[0] == "booth" ? _realm.Booths[id] : null; int family = parts[0] == "person" ? _realm.Souls[id].Family : id;
         if (what.StartsWith("shake:"))
@@ -115,7 +115,7 @@ sealed partial class Dealings
     /// <summary>What is said of what was agreed to, and what the arrow should point to now.</summary>
     string Agreed(List<Term> terms)
     {
-        if (terms.Exists(t => t.Job != null)) _heading = Mine().LastOrDefault() ?? _heading;
+        if (terms.Exists(t => t.Job != null)) { _heading = Mine().LastOrDefault() ?? _heading; _toDoor = -1; }
         foreach (var t in terms) if (t.Id.StartsWith("go.") && t.Id.Split('.') is { Length: 3 } w && _realm.PlaceAt(At) is { } s && _realm.MusterFor(s.Id, int.Parse(w[1]), w[2] == "1") is { } m) { _march = m; _turned = null; }
         return string.Join("\n", terms.Select(t => t.Said).Distinct());
     }
@@ -124,7 +124,7 @@ sealed partial class Dealings
     /// <summary>The village they are in, or the one by which they stand: whoever fits a lock or ploughs beside somebody comes out that far.</summary>
     Settlement? Here() => _realm.PlaceAt(At) ?? _realm.PlaceAt(At, 400);
     /// <summary>What the village around them has to say on a matter. Null if there is none.</summary>
-    Box? Village(Talk about) => Here() is { } s ? Box.With(_realm, Me, _realm.Terms(Me, s.Id, about, At), _swap) : null;
+    Box? Village(Talk about) => Here() is { } s ? Box.With(_realm, Me, _realm.Said(Me, s.Id, about, At), _swap) : null;
     /// <summary>A page that is nothing but that.</summary>
     Sheet? Asked(Talk about, string title, string note) => Here() is { } s ? new(title + s.Name, note, Array.Empty<Line>(), Village(about)) : null;
     static string Told(string gave, string got) => gave == "" ? $"You are given {got}." : got == "" ? $"You hand over {gave}." : $"You give {gave} for {got}.";

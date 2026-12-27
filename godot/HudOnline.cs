@@ -13,7 +13,7 @@ public partial class RealmHud
     public void SetGuide() => SetSheet(new("How to play", "Nobody tells you what to do here. The people of this land live their own lives, and you live among them.", new Line[]
     {
         new($"{K("W A S D")} walk, {K("Shift")} runs, {K("Q E")} turn the view, the wheel zooms. {K("F")} does what is nearest: the words at the bottom say what."),
-        new($"First, drink at a brook or a well, and get bread. Press {K("F")} at a village's well to hear who needs work done and who has a bed. An arrow then shows the way. {K("O")} goes through what is worth doing near you, {K("I")} shows what to work towards."),
+        new($"First, drink at a brook or a well, and get bread. Speak to anybody in a village with {K("F")}, or knock at a door, and ask what people want done and who has a bed. They show you the way to whoever wants it, and it is agreed with them. {K("O")} goes through what is worth doing near you, {K("I")} shows what to work towards."),
         new($"{K("J")} is you, {K("L")} your land and beasts, {K("K")} your workshop. {K("B")} builds, {K("H")} hunts, {K("C")} gathers, {K("U")} splits logs into planks, {K("X")} rides."),
         new("You deal with everybody alike: put down what you give, pick what you want for it, and agree."),
         new($"{K("G")} takes up a weapon, a click strikes, the right button holds up a shield, {K("Space")} springs aside. Blows and springs take breath, and a blow is heaviest just after you have slipped one. Guards come for whoever does wrong. Whoever is killed drops all they carry."),

@@ -34,7 +34,7 @@ sealed partial class Dealings
         bool word = _realm.StandsWith(Me, s.Id); if (word) _onset = on; if (Now.Hour < RungFrom && !word) return;
         bool rings = _rung is not { } was || was.Day != Now.Day || was.Place != s.Id || was.Stands != on.Stand > 0; if (!rings && _rung!.Word == word) return;
         _rung = new(Now.Day, s.Id, on.Hour, _realm.Fights.LastOrDefault(f => f.Place == s.Id && f.Day == Now.Day)?.At ?? s.Centre, on.Stand > 0, word, _realm.WordKept(s, Me), _realm.WordBroken(s, Me));
-        if (rings) { Bell = true; Say($"The bell rings. {Plain(Onset(s, on))}{(on.Stand == 0 && on.TurnedOut > 0 && !word ? " Ask at the well what people mean to do." : "")}"); }
+        if (rings) { Bell = true; Say($"The bell rings. {Plain(Onset(s, on))}{(on.Stand == 0 && on.TurnedOut > 0 && !word ? " Ask anybody what people mean to do." : "")}"); }
     }
     void Aftermath(Rung r)
     {
