@@ -201,7 +201,7 @@ public partial class RealmMain : Node3D
         _rig.Cam.Far = _rig.Dist * 7 + 9000;
         _houses.SetTime(hour % 24, _rig.Day);
         _houses.Look(_rig.Cam, delta);
-        _land.Look(_rig.Goal, _rig.Dist, _frame.Season, _afoot); _land.Sees(_afoot ? _me.Feet : null, _rig.Dist);
+        _land.Look(_rig.Goal, _rig.Dist, _frame.Season, _afoot); _land.Sees(_afoot ? _me.Feet : null, _rig.Dist); _land.Walker = _afoot ? _me.Feet : _rig.Goal;
         _land.Graze(_paused ? 0 : delta);
         _hud.SetClock(_frame, _realm, _skip != null);
     }
@@ -1007,6 +1007,7 @@ public partial class Land : Node3D
             }
             _camps.Mesh = _campsShown.Length > 0 ? b.Build() : null;
         }
+        LifeProps(Size);
     }
 }
 
