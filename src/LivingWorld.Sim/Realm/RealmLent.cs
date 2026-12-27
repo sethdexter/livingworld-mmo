@@ -41,12 +41,14 @@ public sealed partial class Realm
         else { who.Slept = Night.Cold; who.Weaken((int)Math.Round(ColdBites * (1 - WallsKeepOff * Walled(k, bed.At))), ColdLeaves); who.NightWord = $"You slept in a friend's bed, but with no fire the cold got in. {logs} would have kept it out."; }
         who.Touch(); return true;
     }
-    /// <summary>Feeds a night's fire by that bed out of the pack of whoever sleeps there, then the chests its keeper has a few steps off. False, and nothing burns, if that is too little.</summary>
+    /// <summary>The night's fire by that bed. A hearth in the room burns what was put in it and nothing else, so it must last into the small hours. With no hearth, an open fire is fed
+    /// out of the pack of whoever sleeps there, then the chests its keeper has a few steps off. False, and nothing burns, if that is too little.</summary>
     bool Burns(Settler who, Berth bed, int need)
     {
+        if (HearthBy(bed) is { } lit) { if (lit.Until < Hours(27)) return false; lit.LitOn = Day; return true; }
         var by = _chests.Where(c => c.Keeper == bed.Keeper && Map.Distance(c.At, bed.At) < LogsWithin).ToList(); if (who.Has(Ware.Log) + by.Sum(c => c.Has(Ware.Log)) < need) return false;
         int left = need - Math.Min(need, who.Has(Ware.Log)); who.Spend(Ware.Log, need - left);
         foreach (var c in by) { int n = Math.Min(left, c.Has(Ware.Log)); c.Books.Stock[(int)Ware.Log] -= n; left -= n; }
-        if (HearthBy(bed) is { } hearth) hearth.LitOn = Day; return true;
+        return true;
     }
 }

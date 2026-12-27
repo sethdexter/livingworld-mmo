@@ -103,6 +103,7 @@ public sealed partial class Realm
         foreach (var b in BedsOf(h).OrderBy(b => b.Id))
         {
             if (Season != 3 || fires.Exists(f => Map.Distance(f.Item1.At, b.At) < LogsWithin)) { beds.Add(b); continue; }
+            if (HearthBy(b) is { } lit && lit.Until >= Hours(27)) { fires.Add((b, 0)); beds.Add(b); continue; }      // a hearth that will burn the night through wants nothing more
             int need = LogsANight(b), have = 0; var by = _chests.Where(c => c.Keeper == h.Keeper && Map.Distance(c.At, b.At) < LogsWithin).ToList();
             foreach (var c in by) have += left.TryGetValue(c, out int n) ? n : left[c] = c.Has(Ware.Log); if (have < need) continue;
             int take = need; foreach (var c in by) { int n = Math.Min(take, left[c]); left[c] -= n; take -= n; }

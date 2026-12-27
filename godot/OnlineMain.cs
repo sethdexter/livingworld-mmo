@@ -180,7 +180,7 @@ public partial class OnlineMain : Node3D
             if (!_gear.TryGetValue(piece, out var batch)) _gear[piece] = batch = new KitBatch(this, _houses.Kit.Pieces[piece].Mesh); batch.Put(new Transform3D(Basis.Identity, at), 0.5f, 1, t.Built >= 1 ? Kit.AllBuilt : t.Built, 1);
         }
         while (heaps < _heaps.Count) _heaps[heaps++].Heap(null); foreach (var batch in _gear.Values) batch.Upload();
-        var lit = _laid.Where(t => t.Own == Own.Fire).Take(6).ToList();        // light from the fires in sight
+        var lit = _laid.Where(t => t.Own == Own.Fire || t.Own == Own.Hearth && t.Logs > 0).Take(6).ToList();       // a hearth burns while there are logs in it        // light from the fires in sight
         while (_fireLights.Count < lit.Count) { var l = new OmniLight3D { OmniRange = 9, LightColor = new Color(1f, 0.58f, 0.26f), OmniAttenuation = 1.3f, LightEnergy = 2.2f, ShadowEnabled = false }; AddChild(l); _fireLights.Add(l); }
         for (int i = 0; i < _fireLights.Count; i++) { _fireLights[i].Visible = i < lit.Count; if (i < lit.Count) _fireLights[i].Position = new Vector3(lit[i].X, 0.9f, -lit[i].Y); }
     }

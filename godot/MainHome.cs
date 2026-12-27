@@ -20,10 +20,11 @@ public partial class RealmMain
             string room = walled > 0.99 ? "The room is walled in on every side." : walled >= 0.6 ? "Walls stand round it, with a way in." : walled > 0.2 ? "There is a wall or two by it, no more." : "Nothing stands round it.";
             if (_realm.RoofOver(me, bed.At) is { } roof) room = roof > 0.99 ? walled > 0.99 ? "The room is walled in on every side, under a roof." : walled >= 0.6 ? "Walls stand round it with a way in, under a roof." : "It is under a roof, with little wall round it." : roof > 0.01 ? "Part of the room is open to the sky: a whole roof would spare logs." : walled > 0.2 ? "Walls stand by it, but it is open to the sky: a roof would spare logs." : "Nothing stands round it or over it.";
             if (bed.Let) rows.Add(new($"A bed of yours, let to travellers. {room} A winter night takes [color=#e3a857]{(need == 1 ? "one log" : $"{need} logs")}[/color] {(fire ? "on the hearth" : "on an open fire")}.", ("folk:bedbreak", "Take it apart", true)));
-            else rows.Add(new($"Your bed. Sleeping here costs you nothing, and mends you like any bed. {room} A winter night takes [color=#e3a857]{(need == 1 ? "one log" : $"{need} logs")}[/color] {(fire ? "on the hearth" : "on an open fire")}; you have {have} within reach.{(fire ? "" : " A hearth in the room would spare some.")}\n[color=#998c75]You sleep here when night finds you within {Realm.HomeWithin:0} m of it.{(me.Bed >= 0 ? " The bed you pay for stands empty those nights." : "")}[/color]{(me.SleptHomeOn >= _realm.Day - 1 && me.NightWord != "" ? $"\n[color=#c9a227]{me.NightWord}[/color]" : "")}", ("folk:bedbreak", "Take it apart", true)));
+            else rows.Add(new($"Your bed. Sleeping here costs you nothing, and mends you like any bed. {room} {(fire ? "In winter the hearth in the room keeps the frost off it for as long as the wood put in the hearth burns." : $"A winter night takes [color=#e3a857]{(need == 1 ? "one log" : $"{need} logs")}[/color] on an open fire; you have {have} within reach. A hearth in the room would burn a log twice as long.")}\n[color=#998c75]You sleep here when night finds you within {Realm.HomeWithin:0} m of it.{(me.Bed >= 0 ? " The bed you pay for stands empty those nights." : "")}[/color]{(me.SleptHomeOn >= _realm.Day - 1 && me.NightWord != "" ? $"\n[color=#c9a227]{me.NightWord}[/color]" : "")}", ("folk:bedbreak", "Take it apart", true)));
         }
         if (bed != null) GuestRows(rows, me, bed);
-        if (hearth != null) rows.Add(new($"Your hearth.{(hearth.LitOn >= _realm.Day - 1 ? " The ashes are still warm." : " It is cold.")} A fire in it keeps its heat in the room.", ("folk:hearthbreak", "Take it down", true)));
+        if (hearth != null) { double hour = _frame.Hour + _hourPart; string? why = _realm.WhyNotFeed(me, hearth, hour); rows.Add(new($"{_realm.HearthSays(hearth, hour)}\nYou carry {me.Has(Ware.Log)} logs.", ("folk:hearthfeed:1", "Put a log in", why == null), ($"folk:hearthfeed:{Realm.HearthHolds}", "Put in all it holds", why == null && me.Has(Ware.Log) > 1))); }
+        if (hearth != null) rows.Add(new("Your hearth. A fire in it keeps its heat in the room.", ("folk:hearthbreak", "Take it down", true)));
         var bar = _realm.BarOf(me, at); if (bar != null) BarRows(rows, me, bar, bed != null);
         DoorRows(rows, me, at);
         if (bed != null || hearth != null || bar != null || _realm.ChestOf(me, at) != null) return;
@@ -112,6 +113,7 @@ public partial class RealmMain
             case "bedmake": return _realm.MakeBed(me, at) != null ? "It is made. Night will find you in it if you are near." : _realm.WhyNoBed(me, at) ?? "";
             case "bedbreak": return _realm.BreakUpBed(me, at) ? "You take it apart and keep the planks and the tick." : "";
             case "hearthmake": return _realm.MakeHearth(me, at) != null ? "The hearth is laid." : _realm.WhyNoHearth(me, at) ?? "";
+            case "hearthfeed": { int n = _realm.HearthOf(me, at) is { } h ? _realm.FeedHearth(me, h, _frame.Hour + _hourPart, num(2)) : 0; return n == 0 ? "You cannot." : n == 1 ? "You put a log in." : $"You put {n} logs in."; }
             case "hearthbreak": return _realm.BreakUpHearth(me, at) ? "You take it down and keep the blocks." : "";
         }
         return null;

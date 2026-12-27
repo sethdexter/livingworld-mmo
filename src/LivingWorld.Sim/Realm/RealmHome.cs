@@ -13,6 +13,8 @@ public sealed class Hearth
     public required int Id { get; init; } public required Settler Keeper { get; init; } public required Point At { get; init; }
     /// <summary>The day a fire last burned in it, or -1.</summary>
     public int LitOn { get; internal set; } = -1;
+    /// <summary>The hour, counted from the land's first day, at which the wood put in it is burnt. It burns that wood, whoever put it there, and nothing else.</summary>
+    public double Until { get; internal set; }
 }
 
 public sealed partial class Settler
@@ -38,6 +40,31 @@ public sealed partial class Realm
     const double WallsKeepOff = 0.6, HearthSaves = 0.7, OpenFireSaves = 0.35;
 
     public Berth? BedOf(Settler who, Point at) => _berths.Where(b => b.Keeper == who && Map.Distance(b.At, at) < Chest.Near).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault();
+    /// <summary>How long a log burns on a hearth, which keeps its heat: twice as long as in the open. And how many logs one holds at once.</summary>
+    public const double HearthHoursALog = 2 * HoursALog; public const int HearthHolds = 8;
+    /// <summary>The nearest hearth to there, whoever keeps it: anybody may put wood in one.</summary>
+    public Hearth? HearthAt(Point at, double within = Chest.Near) => _hearths.Where(h => Map.Distance(h.At, at) < within).OrderBy(h => Map.Distance(h.At, at)).FirstOrDefault();
+    public bool Burns(Hearth h, double hour) => h.Until > Hours(hour);
+    public double HoursLeft(Hearth h, double hour) => Math.Max(0, h.Until - Hours(hour));
+    /// <summary>The logs in it still to burn, the one on the fire counted.</summary>
+    public int LogsIn(Hearth h, double hour) => (int)Math.Ceiling(HoursLeft(h, hour) / HearthHoursALog - 1e-9);
+    /// <summary>The logs it still wants to burn through the night ahead, into the small hours.</summary>
+    public int LogsToLast(Hearth h, double hour) => (int)Math.Ceiling(Math.Max(0, Hours(27) - Math.Max(h.Until, Hours(hour))) / HearthHoursALog - 1e-9);
+    public string? WhyNotFeed(Settler who, Hearth h, double hour) => who.Has(Ware.Log) < 1 ? "You have no log to put in." : LogsIn(h, hour) >= HearthHolds ? "It holds no more." : null;
+    /// <summary>Puts logs of theirs in it, whoever they are: as many as asked, as they carry and as it holds. A cold hearth burns again. Says how many went in.</summary>
+    public int FeedHearth(Settler who, Hearth h, double hour, int logs = 1)
+    {
+        int n = Math.Min(Math.Min(logs, who.Has(Ware.Log)), HearthHolds - LogsIn(h, hour)); if (n <= 0 || !who.Spend(Ware.Log, n)) return 0;
+        h.Until = Math.Max(h.Until, Hours(hour)) + n * HearthHoursALog; h.LitOn = Day; who.Touch(); h.Keeper.Touch(); return n;
+    }
+    /// <summary>How its fire stands, in words for anybody who looks at it.</summary>
+    public string HearthSays(Hearth h, double hour)
+    {
+        double left = HoursLeft(h, hour); int more = LogsToLast(h, hour);
+        return (left > 0 ? $"The wood in it will burn about {Math.Max(1, Math.Round(left)):0} hour{(left >= 1.5 ? "s" : "")} more." : "There is no wood in it.")
+            + $" It burns the logs put in it, whoever brings them, and nothing else: up to {HearthHolds} at once, each about {HearthHoursALog:0} hours."
+            + (Season != 3 ? "" : more > 0 ? $" To keep the frost off a bed in the room tonight it wants {(more == 1 ? "one log" : $"{more} logs")} more." : " It will see tonight through.");
+    }
     public Hearth? HearthOf(Settler who, Point at) => _hearths.Where(h => h.Keeper == who && Map.Distance(h.At, at) < Chest.Near).OrderBy(h => Map.Distance(h.At, at)).FirstOrDefault();
     /// <summary>True if a bed, a hearth or a chest already stands on that square.</summary>
     bool Furnished(Point on) => _chests.Exists(c => Map.Distance(c.At, on) < 1.5) || _berths.Exists(b => Map.Distance(b.At, on) < 1.5) || _hearths.Exists(h => Map.Distance(h.At, on) < 1.5) || _bars.Exists(b => Map.Distance(b.At, on) < 1.5);
@@ -166,12 +193,14 @@ public sealed partial class Realm
         who.SleptHomeOn = Day; void Mend() { if (who.DaysHungry == 0) who.Restore(Math.Min(100, who.Health + BedMends)); }
         if (Season != 3) { who.Slept = Night.Home; who.NightWord = "You slept in your own bed."; Mend(); return; }
         int need = LogsANight(bed); double walled = Walled(who, bed.At);
+        var hearth = HearthBy(bed);
         if (Burns(who, bed, need))
         {
-            var hearth = HearthBy(bed); who.Slept = Night.Home; Mend();
-            who.NightWord = $"You slept in your own bed. {(need == 1 ? "One log" : $"{need} logs")} {(hearth != null ? "on the hearth" : "on the fire")} kept the frost out."; return;
+            who.Slept = Night.Home; Mend();
+            who.NightWord = hearth != null ? "You slept in your own bed. The fire on your hearth kept the frost out." : $"You slept in your own bed. {(need == 1 ? "One log" : $"{need} logs")} on the fire kept the frost out."; return;
         }
         int bites = (int)Math.Round(ColdBites * (1 - WallsKeepOff * walled)); who.Slept = Night.Cold; who.Weaken(bites, ColdLeaves);
+        if (hearth != null) { who.NightWord = (RoofOver(who, bed.At) is < 1 ? "There is no roof over your bed, and the fire on your hearth was out before morning." : "The fire on your hearth was out before morning, and the cold got in.") + " It burns only the logs put in it."; return; }
         if (RoofOver(who, bed.At) is < 1) { who.NightWord = $"There is no roof over your bed, and the cold came down on it. {(need == 1 ? "One log" : $"{need} logs")} would have kept the frost off; a roof would spare some."; return; }
         who.NightWord = walled >= 0.6 ? $"The walls kept the wind off your bed, but with no fire the cold got in. {(need == 1 ? "One log" : $"{need} logs")} would have kept it out." : $"Your bed was nearly as cold as the open ground. {need} logs would have kept the frost off; walls round it would spare some.";
     }
