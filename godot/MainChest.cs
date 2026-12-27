@@ -18,7 +18,7 @@ public partial class RealmMain
         {
             string? why = _realm.WhyNoChest(me, at); bool floor = why == null || !why.StartsWith("A chest wants") && !why.StartsWith("A chest stands") && !why.StartsWith("Something stands");
             if (floor) rows.Add(new($"A chest on this floor would keep what you put in it off your back: {Realm.PlanksForAChest} planks, a tool and a quarter of the day.{(why != null ? $"\n[color=#998c75]{why}[/color]" : "")}", ("folk:chestmake", "Make a chest", why == null)));
-            foreach (var far in _realm.Chests.Where(x => x.Keeper == me)) rows.Add(new($"You have a chest {Map.Distance(far.At, at):N0} m from here{(_realm.PlaceAt(far.At, 400) is { } s ? $", at {s.Name}" : "")}.{(far.Word != "" ? $"\n[color=#c9a227]{far.Word}[/color]" : "")}{InWay(far)}"));
+            foreach (var far in _realm.Chests.Where(x => x.Keeper == me)) rows.Add(new($"You have a {far.Name} {Map.Distance(far.At, at):N0} m from here{(_realm.PlaceAt(far.At, 400) is { } s ? $", at {s.Name}" : "")}.{(far.Word != "" ? $"\n[color=#c9a227]{far.Word}[/color]" : "")}{InWay(far)}"));
             return;
         }
         var inside = System.Enum.GetValues<Ware>().Where(w => c.Has(w) > 0).ToList(); double within = _realm.Within(c);

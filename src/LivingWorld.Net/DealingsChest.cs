@@ -38,7 +38,7 @@ sealed partial class Dealings
         if (here != null) return;
         string? why = _realm.WhyNoChest(Me, At); bool floor = why == null || !why.StartsWith("A chest wants") && !why.StartsWith("A chest stands") && !why.StartsWith("Something stands");
         if (floor) rows.Add(new($"A chest on this floor would keep what you put in it off your back: {Realm.PlanksForAChest} planks, a tool and a quarter of the day.{(why != null ? "\n" + Faint(why) : "")}", new Knob("chestmake", "Make a chest", why == null)));
-        foreach (var far in _realm.Chests.Where(x => x.Keeper == Me)) rows.Add(new($"You have a chest {Map.Distance(far.At, At):N0} m from here{(_realm.PlaceAt(far.At, 400) is { } s ? $", at {s.Name}" : "")}.{News(far)}"));
+        foreach (var far in _realm.Chests.Where(x => x.Keeper == Me)) rows.Add(new($"You have a {far.Name} {Map.Distance(far.At, At):N0} m from here{(_realm.PlaceAt(far.At, 400) is { } s ? $", at {s.Name}" : "")}.{News(far)}"));
     }
     /// <summary>How something of theirs stands, in words: how far it is shut in, and how much of the room has a roof, if that is known.</summary>
     static string Stands(double shut, double? roof) => roof switch

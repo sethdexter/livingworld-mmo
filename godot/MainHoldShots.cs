@@ -37,6 +37,13 @@ public partial class RealmMain
             int fits = _realm.PutIn(sack, me, Ware.Plank, 1000); Say(sack.Weight <= sack.Room + 0.01 && fits < me.Has(Ware.Plank) + fits, $"the sack takes {fits} planks, {sack.Weight:0} of {sack.Room:0} kg, and no more");
             while (_frame.Hour != 12) Take(_frames.Next()); _me.Teleport(Main.V(new Point(mid.X, mid.Y - 1))); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); _chestsAt = -9; await Frames(30); _hud.Visible = false; _rig.Jump(Main.V(new Point(mid.X, mid.Y + 1)), 8, _rig.Yaw, false); await Frames(8); await Snap("01-things-that-hold-things");
             _hud.Visible = true; _me.Teleport(Main.V(new Point(barrel.At.X, barrel.At.Y - 0.7))); await Frames(6); Open("mine"); await Frames(20); await Snap("02-your-barrel");
+            // A fireplace on the same floor: it holds the logs put in it, and burns those and nothing else.
+            me.Take(Stuff.Block, Realm.BlocksForAHearth); me.Take(Ware.Log, 4); while (me.DayLeft(_realm.Day) < 0.5) Take(_frames.Next()); string? no = _realm.WhyNoHearth(me, patch[0]); var hearth = _realm.MakeHearth(me, patch[0]); Say(hearth != null, "a hearth laid" + (no != null ? ": " + no : ""));
+            if (hearth != null)
+            {
+                double hour = _frame.Hour + _hourPart; bool cold = !_realm.Burns(hearth, hour); int put = _realm.FeedHearth(me, hearth, hour, 2); Say(cold && put == 2 && _realm.Burns(hearth, hour) && _realm.LogsIn(hearth, hour) == 2, $"cold until two logs are put in. {_realm.HearthSays(hearth, hour)}");
+                _homeAt = -9; _me.Teleport(Main.V(new Point(patch[0].X + 1.1, patch[0].Y - 0.9))); await Frames(30); Open("mine"); await Frames(20); await Snap("03-your-fireplace");
+            }
         }
         catch (Exception e) { GD.PrintErr(e); bad++; }
         finally { RenderingServer.RenderLoopEnabled = true; GD.Print($"hold done, {bad} failing"); GetTree().Quit(bad == 0 ? 0 : 1); }
