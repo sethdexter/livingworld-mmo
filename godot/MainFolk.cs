@@ -28,7 +28,7 @@ public partial class RealmMain
     const float GuardSpeed = 5.6f, LosesThemAt = 45, CatchesAt = 1.5f;
 
     /// <summary>What F would do here.</summary>
-    enum Hand { Nothing, Job, Person, Stall, Door, Board, Tree, Water, Ground, Herd, Shop, Site, Bed }
+    enum Hand { Nothing, Job, Person, Stall, Door, Board, Tree, Water, Ground, Herd, Shop, Site, Bed, Store }
     Hand _hand;
     int _handId;
     Undertaking? _handJob, _heading;
@@ -188,6 +188,8 @@ public partial class RealmMain
             if (LookAtShop(at) || LookAtOwn(at)) return;
             var stall = _frame.Counters.Where(c => Map.Distance(c.At, at) < StallReach).OrderBy(c => Map.Distance(c.At, at)).Cast<Counter?>().FirstOrDefault();
             if (stall is { } s) { _hand = Hand.Stall; _handId = s.Family; _prompt = s.Family < 0 ? "F  see to your stall" : $"F  look over the stall ({Realm.Named(s.Sells)})"; return; }
+            // A household's chest, from right beside it: before whoever is in the room, or nobody could look into it with the family at home.
+            if (_frames.StoreAt(at) is >= 0 and var kept) { _hand = Hand.Store; _handId = kept; _prompt = $"F  look in the {_realm.NameOf(_realm.Families[kept])} family's chest"; return; }
             float near = PersonReach; int who = -1;
             for (int i = 0; i < _crowd.SeenIds.Count; i++) if (_realm.Souls[_crowd.SeenIds[i]].Clan < 0 && _crowd.SeenAt[i].DistanceTo(feet) is var d && d < near) { near = d; who = _crowd.SeenIds[i]; }
             foreach (var (id, there) in _crowd.Indoors) if (_realm.Souls[id].Clan < 0 && there.DistanceTo(feet) is var d && d < near && _frames.SameRoof(at, new Point(there.X, -there.Z))) { near = d; who = id; }
@@ -230,6 +232,7 @@ public partial class RealmMain
                 Ask(() => step = _realm.Work(_handJob!, MyPoint), wait: true);
                 _hud.Flash(step.Say); break;
             case Hand.Person: Open("person:" + _handId); break;
+            case Hand.Store: Open("store:" + _handId); break;
             case Hand.Stall: Open(_handId < 0 ? "stall" : "trade:" + _handId); break;
             case Hand.Door: int family = -1; Ask(() => family = _handId < 0 ? -1 - _handId : _realm.FamilyIn(_handId), wait: true); if (family >= 0) Open("trade:" + family); break;
             case Hand.Board: Open("jobs"); break;
@@ -365,6 +368,7 @@ public partial class RealmMain
             {
                 case "trade": gone = !TradePage(id, rows, out title, out note); break;
                 case "person": gone = !PersonPage(id, rows, out title, out note); break;
+                case "store": gone = _frames.StoreAt(MyPoint, RealmFrames.StoreReach + 1) != id; if (!gone) { title = $"The {_realm.NameOf(_realm.Families[id])} family's chest"; note = "It is not yours."; rows.Add(new(_frames.Keeps(id), ($"folk:steal:{id}", "Take what you can carry", true))); rows.Add(new("[color=#998c75]It is theft, if anybody sees or hears it.[/color]")); } break;
                 case "jobs": gone = !JobsPage(rows, out title, out note); break;
                 case "beds": gone = !BedsPage(rows, out title, out note); break;
                 case "stall": gone = !StallPage(rows, out title, out note); break;
@@ -435,7 +439,7 @@ public partial class RealmMain
         var (name, line, facts) = _frames.Describe(id); title = name; note = $"[color=#998c75]{line}[/color]\n" + string.Join("\n", facts);
         rows.Add(new("", ("folk:jobs", "Ask what people here want done", true), ("folk:beds", "Ask for a bed", true)));
         if (_realm.Shuns(_realm.Families[p.Family], _self!)) { note += "\nThey want nothing to do with you."; Owed(_realm.Families[p.Family], rows); } else if (_realm.TakesFrom(_self!, id)) _box = LivingWorld.Net.Box.With(_realm, _self!, p.Family, _swap, MyPoint);
-        rows.Add(new("[color=#998c75]Against the law, if anybody sees and tells:[/color]", ($"folk:rob:{id}", "Demand their purse", true), ($"folk:steal:{id}", "Take what they have", true), ($"folk:kill:{id}", "Kill them", true)));
+        rows.Add(new("[color=#998c75]Against the law, if anybody sees and tells:[/color]", ($"folk:rob:{id}", "Demand their purse", true), ($"folk:kill:{id}", "Kill them", true)));
         return true;
     }
 
@@ -647,7 +651,7 @@ public partial class RealmMain
                 case "ask": if (stall != null) _realm.SetAsk(stall, (Ware)N(2), N(3)); break;
                 case "shut": if (stall != null) { _realm.CloseBooth(stall); next = ""; } break;
                 case "rob": deed = _frames.Rob(me, N(2), at, Part, _frame); break;
-                case "steal": deed = _frames.Steal(me, N(2), 5, at, Part, _frame); break;
+                case "steal": deed = _frames.StealFrom(me, N(2), 5, at, Part, _frame); break;
                 case "kill": deed = _frames.Kill(me, N(2), at, Part, _frame); if (deed is { Done: true }) { _dead.Add(N(2)); next = ""; } break;
                 default: say = LandDo(w[1], N, at) ?? ShopDo(w[1], N, at) ?? MusterDo(w[1], N, at) ?? WantedDo(w[1], N, at) ?? GuildDo(w[1], N) ?? StoneDo(w[1], N, at) ?? ChestDo(w[1], N, at) ?? HomeDo(w[1], N, at) ?? ""; break;
             }

@@ -15,6 +15,13 @@ sealed partial class Dealings
     Chest? InUse(Point at) => _realm.ChestOf(Me, at) ?? (AtHand() is { } c && Shares(c) ? c : null);
 
     /// <summary>One chest: their own, with all that is in it, or somebody's of which only the lid is to be seen.</summary>
+    /// <summary>A household's chest, looked into from beside it: what it keeps, and the taking of it.</summary>
+    Sheet? StorePage(int family)
+    {
+        if (_frames.StoreAt(At, RealmFrames.StoreReach + 1) != family) return null;
+        return new($"The {_realm.NameOf(_realm.Families[family])} family's chest", "It is not yours.", new Line[] { new(_frames.Keeps(family), new Knob("steal:" + family, "Take what you can carry", true)), new(Faint("It is theft, if anybody sees or hears it.")) });
+    }
+
     Sheet? ChestPage(int id)
     {
         if (AtHand() is not { } c || c.Id != id) return null; var lines = new List<Line>();

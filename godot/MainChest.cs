@@ -54,12 +54,14 @@ public partial class RealmMain
     /// <summary>Chests stand where they were made.</summary>
     void DrawChests()
     {
-        if (_time < _chestsAt + 1) return; _chestsAt = _time; List<(Point At, Vessel Kind)>? all = null; Ask(() => all = _realm.Chests.Select(c => (c.At, c.Kind)).ToList(), wait: false); if (all == null || _chestsShown.Count == 0 && all.Count == 0) return;
+        if (_time < _chestsAt + 1) return; _chestsAt = _time; List<(Point At, Vessel Kind, bool Ground)>? all = null;
+        // Every household's chest with them, drawn as anybody's is; under canvas it stands on the bare ground.
+        Ask(() => all = _realm.Chests.Select(c => (c.At, c.Kind, false)).Concat(_frames.Stores().Select(s => (s.At, Vessel.Chest, s.Tent))).ToList(), wait: false); if (all == null || _chestsShown.Count == 0 && all.Count == 0) return;
         foreach (var b in _chestsShown.Values) b.Clear();
-        foreach (var (at, kind) in all)
+        foreach (var (at, kind, ground) in all)
         {
             if (!_chestsShown.TryGetValue(kind, out var batch)) { int piece = _houses.Kit.Pieces.FindIndex(p => p.Name == Holder.Of(kind).Piece); if (piece < 0) continue; _chestsShown[kind] = batch = new KitBatch(this, _houses.Kit.Pieces[piece].Mesh); }
-            batch.Put(new Transform3D(Basis.Identity, Main.V(at, Houses.Footing)), 0.5f, 1, Kit.AllBuilt, 1);     // on the floor it was made on, which lies a footing above the ground
+            batch.Put(new Transform3D(Basis.Identity, Main.V(at, ground ? 0 : Houses.Footing)), 0.5f, 1, Kit.AllBuilt, 1);     // on the floor it was made on, which lies a footing above the ground
         }
         foreach (var b in _chestsShown.Values) b.Upload();
     }

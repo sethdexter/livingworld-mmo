@@ -11,6 +11,8 @@ public sealed partial class RealmFrames
     sealed class Roof
     {
         public Plot Place; public Rooms Rooms = Rooms.Tent; public readonly List<int> Dwell = new(), Came = new(); public int AtBench = -1;
+        /// <summary>The household whose roof it is, and where the chest stands that it keeps what it has in. -1 for a roof that is nobody's home.</summary>
+        public int Family = -1; public Point Store;
         /// <summary>Their number here: those of the house in their own order, which keeps each in their own bed, and then whoever comes in, as they come.</summary>
         public int Slot(int id, out bool dwells)
         {
@@ -41,6 +43,8 @@ public sealed partial class RealmFrames
                     if (pass == 0) { var d = f.Home!.Design; if (!_drawn.TryGetValue(d, out var rooms)) _drawn[d] = rooms = Rooms.Of(Architect.Draw(d, out int shell), shell); roof = new Roof { Place = f.Home.Pitch.Place, Rooms = rooms }; }
                     else roof = new Roof { Place = new(at, f.Tent.Facing, 0) };
                     _roofs[at] = roof;
+                    // The patch of floor farthest from the hearth: the corner nobody stands in until the house is full.
+                    roof.Family = f.Id; roof.Store = Rooms.On(roof.Place, roof.Rooms.Floor.Length > 0 ? roof.Rooms.Floor[^1] : default).At;
                 }
                 roof.Dwell.AddRange(f.Members);
             }
@@ -48,6 +52,29 @@ public sealed partial class RealmFrames
         // A household that has moved on still lies where it lay down last night, until it rises and goes.
         foreach (var b in _beings.Values) if (b.Hidden && !_roofs.ContainsKey(b.At) && were.TryGetValue(b.At, out var left)) _roofs[b.At] = left;
         this._roofs = _roofs; _roofsKnown = true;
+    }
+
+    /// <summary>How near its chest somebody has to stand to see into it, in metres.</summary>
+    public const double StoreReach = 1.0;
+    /// <summary>Every household's chest: where it stands, and whether under canvas, on the bare ground.</summary>
+    public List<(Point At, bool Tent)> Stores() { if (!_roofsKnown) Roofs(); var all = new List<(Point, bool)>(); foreach (var o in _roofs.Values) if (o.Family >= 0 && !Realm.Families[o.Family].Gone) all.Add((o.Store, o.Rooms == Rooms.Tent)); return all; }
+    /// <summary>The household whose chest is within reach of a spot, or -1.</summary>
+    public int StoreAt(Point at, double within = StoreReach) { if (!_roofsKnown) Roofs(); foreach (var o in _roofs.Values) if (o.Family >= 0 && !Realm.Families[o.Family].Gone && Map.Distance(o.Store, at) <= within) return o.Family; return -1; }
+    /// <summary>Where a household's chest stands. Null for one that lodges under another's roof.</summary>
+    // shortcut: lodgers have no chest of their own and are stolen from as before, where they are; give them one when lodgers get a room.
+    public Point? StoreOf(int family) { if (!_roofsKnown) Roofs(); foreach (var o in _roofs.Values) if (o.Family == family) return o.Store; return null; }
+    /// <summary>What whoever looks into a household's chest sees: the most of what it keeps, by how much there is of it.</summary>
+    public string Keeps(int family)
+    {
+        var f = Realm.Families[family]; var has = Enumerable.Range(0, (int)Ware.Building).Where(w => f.Stock[w] >= 1).OrderByDescending(w => f.Stock[w]).Take(8).Select(w => $"{(int)f.Stock[w]} {Realm.Named((Ware)w)}").ToList();
+        return has.Count == 0 ? "It is empty." : string.Join(", ", has) + ".";
+    }
+    /// <summary>Takes the best of what a household keeps, out of its chest. Whoever is near enough to see or hear it is a witness, at home or not.</summary>
+    public Deed StealFrom(Settler who, int family, int count, Point at, double hourPart = 1, Frame? shown = null)
+    {
+        int victim = family >= 0 && family < Realm.Families.Count && !Realm.Families[family].Gone ? Realm.Families[family].Members.FirstOrDefault(m => Realm.Souls[m].Alive, -1) : -1;
+        if (victim < 0 || !Realm.Settlers.Contains(who) || StoreOf(family) is not { } store || Map.Distance(at, store) > StoreReach + 1) return new(false, "What they have is in the chest under their roof.", 0, 0, 0, 0);
+        return Realm.TakeGoods(who, victim, count, Onlookers(at, hourPart, shown));
     }
 
     /// <summary>

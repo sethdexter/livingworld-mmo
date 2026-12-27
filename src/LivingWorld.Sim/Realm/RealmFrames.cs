@@ -787,7 +787,12 @@ public sealed partial class RealmFrames
         return saw;
     }
     /// <summary>Takes the best of what a family has, where one of them is or at their house.</summary>
-    public Deed Steal(Settler who, int victim, int count, Point at, double hourPart = 1, Frame? shown = null) { var (no, saw) = Eyes(who, victim, at, hourPart, shown); return no ?? Realm.TakeGoods(who, victim, count, saw); }
+    public Deed Steal(Settler who, int victim, int count, Point at, double hourPart = 1, Frame? shown = null)
+    {
+        // What a household has is in its chest, and is taken there and nowhere else.
+        if (victim >= 0 && victim < Realm.Souls.Count && Realm.Souls[victim] is { Alive: true, Clan: < 0, Family: >= 0 } v && StoreOf(v.Family) != null) return StealFrom(who, v.Family, count, at, hourPart, shown);
+        var (no, saw) = Eyes(who, victim, at, hourPart, shown); return no ?? Realm.TakeGoods(who, victim, count, saw);
+    }
     /// <summary>Makes somebody hand over their purse.</summary>
     public Deed Rob(Settler who, int victim, Point at, double hourPart = 1, Frame? shown = null) { var (no, saw) = Eyes(who, victim, at, hourPart, shown); return no ?? Realm.TakePurse(who, victim, saw); }
     /// <summary>Kills somebody, for good.</summary>

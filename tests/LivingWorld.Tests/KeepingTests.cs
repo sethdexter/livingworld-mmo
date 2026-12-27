@@ -16,6 +16,17 @@ public sealed class AKeptLand : IDisposable
         frames.Skip(24 * days + 9); return new Kept { Land = frames, Shown = frames.Next(), Seed = seed, You = you, At = new(12, 34), Afoot = true };
     }
 
+    [Fact]
+    public void WhatAHouseholdHasIsTakenAtItsChestAndNowhereElse()
+    {
+        var land = Land(3, 200); var realm = land.Land.Realm; var you = land.You!;
+        var who = land.Shown.Walkers.Take(land.Shown.Count).First(w => realm.Souls[w.Id] is { Clan: < 0, Family: >= 0 } p && land.Land.StoreOf(p.Family) != null && realm.Families[p.Family].Stock.Any(s => s >= 1));
+        int family = realm.Souls[who.Id].Family; var chest = land.Land.StoreOf(family)!.Value;
+        Assert.False(land.Land.Steal(you, who.Id, 5, new Point(chest.X + 8, chest.Y), 0, land.Shown).Done);      // by the person, or in the yard, there is nothing to take
+        Assert.Equal(family, land.Land.StoreAt(chest)); Assert.NotEqual("It is empty.", land.Land.Keeps(family));
+        var deed = land.Land.StealFrom(you, family, 5, chest, 0, land.Shown); Assert.True(deed.Done); Assert.True(deed.Goods > 0); Assert.NotEmpty(realm.Wrongs);
+    }
+
     [Theory, InlineData(3), InlineData(6)]
     public void GoesOnAsItWouldHave(int seed)
     {
@@ -24,7 +35,7 @@ public sealed class AKeptLand : IDisposable
         var town = realm.Places.OrderByDescending(p => p.Streets.Reach).First(p => p.Living && p.Market.Seat == p.Id); foreach (var w in new[] { Ware.Plank, Ware.Log, Ware.Bread }) you.Take(w, Realm.StallPlanks + 5);      // a stall stands only where a market sits
         if (realm.Beds(you, town.Id) is { Count: > 0 } beds) realm.TakeBed(you, beds[0].Family); if (realm.Board(town.Id).FirstOrDefault(j => realm.WhyNot(you, j) == null) is { } job) land.Heading = realm.TakeJob(you, job);
         if (realm.OpenBooth(you, town.Id) is { } stall) { realm.Shelve(stall, Ware.Log, 4); realm.MoveCoins(stall, 400); realm.HireClerk(stall); realm.SetBid(stall, Ware.Grain, 10, 100); }
-        var who = land.Shown.Walkers.Take(land.Shown.Count).First(w => realm.Souls[w.Id].Clan < 0); land.Land.Steal(you, who.Id, 5, who.From, 0, land.Shown); Assert.NotEmpty(realm.Wrongs); Assert.NotEmpty(realm.Booths);
+        var who = land.Shown.Walkers.Take(land.Shown.Count).First(w => realm.Souls[w.Id].Clan < 0); land.Land.Steal(you, who.Id, 5, land.Land.StoreOf(realm.Souls[who.Id].Family) ?? who.From, 0, land.Shown); Assert.NotEmpty(realm.Wrongs); Assert.NotEmpty(realm.Booths);
 
         var again = Keeping.Read(Keeping.Write(land)); Assert.NotSame(land.Land, again.Land); Assert.Contains(again.You!, again.Land.Realm.Settlers); Assert.Equal(land.Heading == null, again.Heading == null); Assert.True(again.Heading == null || again.Land.Realm.Tasks.Contains(again.Heading));
         Assert.Equal(land.At, again.At); Assert.Equal(you.Coins, again.You!.Coins); Assert.Equal(realm.Booths.Count, again.Land.Realm.Booths.Count);
