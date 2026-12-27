@@ -629,6 +629,9 @@ public sealed partial class RealmFrames
     Herd[] Herds()
     {
         var r = Realm; var all = new List<Herd>();
+        // Whoever has a shed keeps their beasts at its open side, and they draw in under its roof at night.
+        // shortcut: they stand as one knot at the shed, not each in its own stall; give each animal its place when herds are drawn animal by animal.
+        Point? Stands(Family f, Settlement s) => f.Byre is { } shed ? Structure.Before(shed.Place, -0.5) : YardOf(f, s);
         foreach (var s in r.Places) if (s.Living)
         {
             foreach (var (herder, head, at) in s.Out)
@@ -639,10 +642,10 @@ public sealed partial class RealmFrames
                 if (f.Oxen > 0 && f.Trip == null)
                 {
                     // Before the plough of whoever had them last, and home by the house on any other day.
-                    if (f.Drove >= 0 && r.Souls[f.Drove].Alive) all.Add(new(r.Souls[f.Drove].At, f.Oxen, Beast.Ox, f.Id, f.Drove, 3, true)); else if (YardOf(f, s) is { } stands) all.Add(new(stands, f.Oxen, Beast.Ox, f.Id, -1, 2));
+                    if (f.Drove >= 0 && r.Souls[f.Drove].Alive) all.Add(new(r.Souls[f.Drove].At, f.Oxen, Beast.Ox, f.Id, f.Drove, 3, true)); else if (Stands(f, s) is { } stands) all.Add(new(stands, f.Oxen, Beast.Ox, f.Id, -1, 2));
                 }
-                if (f.Horses + f.Foals.Count > 0 && (f.Trip == null || f.Foals.Count + f.Horses > 1) && YardOf(f, s) is { } stable) all.Add(new(stable, f.Horses + f.Foals.Count - (f.Trip == null ? 0 : 1), Beast.Horse, f.Id, -1, 2.5f, false, f.Foals.Count));
-                if (n <= 0 || YardOf(f, s) is not { } at) continue;
+                if (f.Horses + f.Foals.Count > 0 && (f.Trip == null || f.Foals.Count + f.Horses > 1) && Stands(f, s) is { } stable) all.Add(new(stable, f.Horses + f.Foals.Count - (f.Trip == null ? 0 : 1), Beast.Horse, f.Id, -1, 2.5f, false, f.Foals.Count));
+                if (n <= 0 || Stands(f, s) is not { } at) continue;
                 int wood = 0, rock = 0, cells = 0; foreach (int c in Land.Round(at, 120)) { cells++; if (r.Land.Trees[c] > 60) wood++; if (r.Land.Kind[c] == Terrain.Rock) rock++; }
                 double own = World.Own(f.Id, 3, 98) * cells; all.Add(new(at, n, own < rock * 2 ? Beast.Goat : own < rock * 2 + wood * 1.5 ? Beast.Pig : Beast.Cow, f.Id, -1, (float)(1 + 0.8 * Math.Sqrt(n))));
             }

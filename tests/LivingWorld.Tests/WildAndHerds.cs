@@ -61,7 +61,7 @@ public class WildAndHerds
             {
                 Assert.True(h.Beasts > 0 && !r.Land.Wet(h.At));
                 if (h.Herder >= 0 && h.Kind != Beast.Ox) { with++; Assert.Contains(f.Walkers.Take(f.Count), w => w.Id == h.Herder); Assert.Equal(Job.Herder, r.Souls[h.Herder].Acting); Assert.True(Map.Distance(r.Souls[h.Herder].At, h.At) < 1); }
-                if (h.Family >= 0 && h.Herder < 0) { yards++; Assert.True(Map.Distance(r.HomeOf(r.Families[h.Family]), h.At) < 25); Assert.DoesNotContain(r.Houses, x => x.Pitch.Covers(h.At, 2)); }
+                if (h.Family >= 0 && h.Herder < 0) { yards++; Assert.True(r.Families[h.Family].Byre is { } shed ? Map.Distance(shed.Place.At, h.At) < 6 : Map.Distance(r.HomeOf(r.Families[h.Family]), h.At) < 25); Assert.DoesNotContain(r.Houses, x => x.Pitch.Covers(h.At, 2)); }
             }
             Assert.NotSame(last, f.Herds); last = f.Herds; frames.Skip(24 * 9);
         }
