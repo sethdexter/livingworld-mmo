@@ -1,0 +1,532 @@
+From e16c75fad7a4207d6bd9d83c1e6a1820fc42d029 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 18:33:39 +0000
+Subject: [PATCH] Living by a trade: which craft pays, a workshop of one's own,
+ and carrying goods to the next village
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGq4Bhxh4ViAoYgeCE
+---
+ godot/HudFolk.cs                            |   5 +-
+ godot/MainFeel.cs                           |   2 +-
+ godot/MainFolk.cs                           |   2 +-
+ godot/MainPlot.cs                           |   6 +-
+ godot/MainShop.cs                           |   6 +-
+ godot/MainTradeShots.cs                     |  65 ++++++++++
+ godot/RealmKeep.cs                          |   2 +-
+ src/LivingWorld.Sim/Realm/RealmAmbitions.cs |  25 +++-
+ src/LivingWorld.Sim/Realm/RealmLivings.cs   | 133 ++++++++++++++++++++
+ src/LivingWorld.Sim/Realm/RealmProspects.cs |  56 ++++++++-
+ tests/LivingWorld.Tests/Livings.cs          |  57 +++++++++
+ 11 files changed, 344 insertions(+), 15 deletions(-)
+ create mode 100644 godot/MainTradeShots.cs
+ create mode 100644 src/LivingWorld.Sim/Realm/RealmLivings.cs
+ create mode 100644 tests/LivingWorld.Tests/Livings.cs
+
+diff --git a/godot/HudFolk.cs b/godot/HudFolk.cs
+index cac33325..782e65fa 100644
+--- a/godot/HudFolk.cs
++++ b/godot/HudFolk.cs
+@@ -101,7 +101,10 @@ public partial class RealmHud
+         if (_folk.Visible && _folk.GetParentOrNull<Control>() is { } whole) { float right = whole.Size.X - 14 - _folk.Size.X; if (Mathf.Abs(_folk.Position.X - right) > 0.5f) _folk.Position = _folk.Position with { X = right }; }
+         foreach (var c in new Control[] { _flash, _prompt, _purse, _folkWay })
+         {
+-            if (!c.Visible || c.GetParentOrNull<Control>() is not { } all) continue; float room = _folk.Visible && _trade.Visible ? _folk.Position.X : all.Size.X, x = Mathf.Max(c == _folkWay ? 464 : 8, (room - c.Size.X) / 2); if (Mathf.Abs(c.Position.X - x) > 0.5f) c.Position = c.Position with { X = x };
++            if (!c.Visible || c.GetParentOrNull<Control>() is not { } all) continue; float room = _folk.Visible && _trade.Visible ? _folk.Position.X : all.Size.X;
++            // What is said stands between the panel at the left and whatever is open at the right, and takes more lines where there is less room.
++            if (c == _flash) { float wide = Mathf.Clamp(room - 474 - 12, 300, 620); if (Mathf.Abs(c.CustomMinimumSize.X - wide) > 0.5f) { c.CustomMinimumSize = new(wide, 0); c.Size = new(wide, 0); } }
++            float x = Mathf.Max(c == _folkWay ? 464 : c == _flash ? 474 : 8, (room - c.Size.X) / 2); if (Mathf.Abs(c.Position.X - x) > 0.5f) c.Position = c.Position with { X = x };
+         }
+     }
+ 
+diff --git a/godot/MainFeel.cs b/godot/MainFeel.cs
+index 65e069af..5ec330a7 100644
+--- a/godot/MainFeel.cs
++++ b/godot/MainFeel.cs
+@@ -19,7 +19,7 @@ public partial class RealmMain
+     void BeginFeel(string[] args)
+     {
+         AddChild(_sounds = new Sounds { Name = "Sounds" }); AddChild(_puffs = new Puffs { Name = "Puffs" }); _hud.AddFeel(Picks); _land.Landed = (at, size) => { float far = at.DistanceTo(_me.Feet); _sounds.Play(Noise.Crash, 1, far); Shake(0.35f * size / (1 + far / 12)); _puffs.Leaves(at); };
+-        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--land-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunLandShots(_shots)).CallDeferred(); } else if (args[i] == "--roof-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunRoofShots(_shots)).CallDeferred(); } else if (args[i] == "--wild-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWildShots(_shots)).CallDeferred(); }
++        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--trade-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunTradeShots(_shots)).CallDeferred(); } else if (args[i] == "--land-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunLandShots(_shots)).CallDeferred(); } else if (args[i] == "--roof-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunRoofShots(_shots)).CallDeferred(); } else if (args[i] == "--wild-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWildShots(_shots)).CallDeferred(); }
+         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--feel-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunFeelShots(_shots)).CallDeferred(); }
+     }
+ 
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index d79aaf78..96d8fc5e 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -520,7 +520,7 @@ public partial class RealmMain
+     }
+     static string Listed(int[] goods, long coins)
+     {
+-        var all = new List<string>(); for (int w = 0; w < goods.Length; w++) if (goods[w] > 0) all.Add($"{goods[w]} {Realm.Named((Ware)w)}"); if (coins > 0) all.Add($"{coins:N0} coins");
++        var all = new List<string>(); for (int w = 0; w < goods.Length; w++) if (goods[w] > 0) all.Add(Realm.Counted(goods[w], (Ware)w)); if (coins > 0) all.Add($"{coins:N0} coins");
+         return all.Count > 1 ? string.Join(", ", all.SkipLast(1)) + " and " + all[^1] : all.FirstOrDefault() ?? "";
+     }
+ 
+diff --git a/godot/MainPlot.cs b/godot/MainPlot.cs
+index b8a0c9b4..1eff5c10 100644
+--- a/godot/MainPlot.cs
++++ b/godot/MainPlot.cs
+@@ -16,9 +16,9 @@ public partial class RealmMain
+     /// <summary>One spell done, and on with the next, until the day or the work is done or they walk off.</summary>
+     void KeepsAt(Spell did)
+     {
+-        bool lies = false; Ask(() => lies = _frames.SeesFields(_frame), wait: true); if (lies) _land.Fields(); if (!did.Done || _tillingWhat != Hand.Ground) return; bool more = false, spent = false;
+-        Ask(() => { bool asks = _realm.AsksHere(_self!, MyPoint) != null; spent = _self!.DayLeft(_realm.Day) < 0.01; more = asks && !spent; }, wait: true);
+-        if (more) StartTilling(); else if (spent) _hud.Flash(did.Say + " That is a day's work.");
++        bool lies = false; Ask(() => lies = _frames.SeesFields(_frame), wait: true); if (lies) _land.Fields(); if (!did.Done || _tillingWhat is not (Hand.Ground or Hand.Shop)) return; bool more = false, spent = false;
++        Ask(() => { bool asks = _tillingWhat == Hand.Shop ? _realm.ShopAt(_self!, MyPoint) != null : _realm.AsksHere(_self!, MyPoint) != null; spent = _self!.DayLeft(_realm.Day) < 0.01; more = asks && !spent; }, wait: true);
++        if (more && _tillingWhat == Hand.Shop) StartAtBench(); else if (more) StartTilling(); else if (spent) _hud.Flash(did.Say + " That is a day's work.");
+     }
+ 
+     /// <summary>With nothing to do here today they let time go by. True if that is what F does now.</summary>
+diff --git a/godot/MainShop.cs b/godot/MainShop.cs
+index c39d9ed1..17dfc028 100644
+--- a/godot/MainShop.cs
++++ b/godot/MainShop.cs
+@@ -14,7 +14,7 @@ public partial class RealmMain
+         _hand = Hand.Shop; var c = Callings.Of(x.Job)!; _prompt = Busy ? "" : x.Gear.Ready ? $"F  work as a {c.Name}  ·  K  your workshop" : $"F  work on {c.KitName}  ·  K  your workshop"; return true;
+     }
+ 
+-    static string Stuffs(IEnumerable<(Ware W, double N)> all) => string.Join(", ", all.Select(k => $"{Math.Ceiling(k.N - 0.01):0} {Realm.Named(k.W)}"));
++    static string Stuffs(IEnumerable<(Ware W, double N)> all) => string.Join(", ", all.Select(k => Realm.Counted(Math.Ceiling(k.N - 0.01), k.W)));
+ 
+     void ShopPage(List<TownRow> rows, out string title, out string note)
+     {
+@@ -53,7 +53,9 @@ public partial class RealmMain
+         foreach (var y in _realm.Benches.Where(b => b.Keeper == me)) rows.Add(new($"You have {(y.Lent >= 0 ? "the use of " : y.Gear.Ready ? "" : "the beginnings of ")}{Callings.Of(y.Job)!.KitName} in {_realm.Places[y.Place].Name}, {Map.Distance(y.At, at):N0} m from here."));
+         string? no = _realm.NoShop(me, at); if (no != null) { rows.Add(new($"[color=#998c75]{no}[/color]")); return; }
+         rows.Add(new("There is room for a workshop here. You can build your own gear."));
+-        foreach (var c in Realm.OwnCrafts) rows.Add(new($"{Large(c.Name)}: {c.KitName} takes {Stuffs(c.Kit)} and about {c.KitDays / 0.7:0} days.", ($"folk:beginshop:{(int)c.Job}", "Begin here", true)));
++        // What pays best here comes first, by what the households would give for it today.
++        var pays = _realm.PlaceAt(at) is { } village ? _realm.LivingsHere(me, village).Select(l => Realm.Steady(l, village)).ToList() : new(); double Pays(Livelihood c) => pays.Where(l => l.Job == c.Job).Select(l => (double)(l.Gain + l.Hire)).DefaultIfEmpty(-1e6).First();
++        foreach (var c in Realm.OwnCrafts.OrderByDescending(Pays)) rows.Add(new($"{Large(c.Name)}: {c.KitName} takes {Stuffs(c.Kit)} and about {Realm.ADays(c.KitDays / 0.7)}. {(Pays(c) > 0 ? $"A day at it would leave you about [color=#e3a857]{Pays(c):N0}[/color] here." : Pays(c) > -1e5 ? "[color=#998c75]It would cost you more than it brought today.[/color]" : "[color=#998c75]The stuff for it is not to be had here, or not for your coins.[/color]")}", ($"folk:beginshop:{(int)c.Job}", "Begin here", true)));
+     }
+ 
+     /// <summary>What a button on the workshop page does. Null if it is none of these.</summary>
+diff --git a/godot/MainTradeShots.cs b/godot/MainTradeShots.cs
+new file mode 100644
+index 00000000..5fd20568
+--- /dev/null
++++ b/godot/MainTradeShots.cs
+@@ -0,0 +1,65 @@
++using Godot;
++using LivingWorld.Sim;
++using System;
++using System.Collections.Generic;
++using System.Linq;
++using System.Threading.Tasks;
++namespace LivingWorld.View;
++
++// Some days lived by a craft by a new life, doing what the list says and nothing else: --fixed-fps 20 -- --trade-shots <dir> [--seed n]
++public partial class RealmMain
++{
++    async void RunTradeShots(string dir)
++    {
++        DirAccess.MakeDirRecursiveAbsolute(dir); int bad = 0; _asked = false; double played = 0; var snapped = new HashSet<string>(); var stepsSaid = new List<string>();
++        async Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
++        async Task Snap(string name) { if (!snapped.Add(name)) return; RenderingServer.RenderLoopEnabled = true; await Frames(2); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png"); RenderingServer.RenderLoopEnabled = false; }
++        void Check(bool ok, string what) { GD.Print($"trade {(ok ? "ok  " : "FAIL")} {what}"); if (!ok) bad++; }
++        // How long walking there would have taken goes on the count, since here it is a jump.
++        async Task Go(Point to) { played += Map.Distance(MyPoint, to) / 4.2; _me.Teleport(Main.V(to)); _rig.Jump(_me.Feet, 24, _rig.Yaw, false); await Frames(6); Prospecting(true); Look(); }
++        // Only the pictures are drawn. It needs --fixed-fps, so that a frame that is not drawn still lasts as long.
++        RenderingServer.RenderLoopEnabled = false;
++        try
++        {
++            _shots = null; Opening(false); await Frames(3); _card!.FindChildren("*", "Button", true, false).OfType<Button>().First(b => b.Text == "Begin a new life").EmitSignal(BaseButton.SignalName.Pressed); while (_growTo >= 0) await Frames(1); _shots = dir;
++            await Frames(20); var me = _self!; long had = me.Coins; Picks("heart:trade"); await Frames(3); Prospecting(true); foreach (var p in _prospects) GD.Print($"trade --   {p.Id}: {p.What}. {p.Why}"); GD.Print($"trade --   {_realm.Ambitions(me, MyPoint).First(a => a.Id == "trade").Next?.How}");
++            Check(_prospects.Exists(p => p.Id is "craft.day.best" or "tool"), "a day at a craft, or the tool for it, is on the list"); await Snap("01-what-pays-here"); int worked = 0;
++            for (int day = 1; day <= 14; day++)
++            {
++                long morning = me.Coins; stepsSaid.Clear(); string did = ""; int stuck = 0, moves = 0; int today = _realm.Day;
++                for (int step = 0; step < 30 && stuck < 2; step++)
++                {
++                    Prospecting(true); var p = _prospects.FirstOrDefault(p => p.Id == "food" && p.What.StartsWith("Buy") && me.DaysHungry > 0) ?? _prospects.FirstOrDefault(p => p.Id == "tool") ?? _prospects.FirstOrDefault(p => p.Id == "craft.day.best") ?? _prospects.FirstOrDefault(p => p.Id == "sell.here.best"); if (p == null) break;
++                    stepsSaid.Add(p.What); if (_aim != p.Id) Picks(p.Id); await Go(p.At); string was = $"{me.Coins} {me.Weight:0.0} {me.DayLeft(_realm.Day):0.00} {_realm.Benches.Count}"; int family = -1; Ask(() => family = _realm.Families.Where(f => !f.Gone).OrderBy(f => Map.Distance(Realm.Roofed(f) ? f.Home!.Pitch.Door : _realm.HomeOf(f), p.At)).First().Id, wait: true);
++                    if (p.What.StartsWith("Work as") && p.What.EndsWith("for a day"))
++                    {
++                        did += p.What[8..^10] + " "; Open($"trade:{family}"); var t = _realm.Terms(me, family, MyPoint).FirstOrDefault(t => t.Id.StartsWith("bench.") && _realm.LivingsHere(me, _realm.PlaceAt(MyPoint, 1000)!, me.DayLeft(_realm.Day)).First(l => l.Family == family).Job == (Job)int.Parse(t.Id.Split('.')[2]));
++                        if (t == null) { Check(false, $"{p.What}: the bench is not to be had at that door"); break; } FolkDo($"want:{t.Id}"); FolkDo("even"); await Snap("02-a-bench-for-the-day"); FolkDo($"shake:{_box?.Stamp}"); ClosePage(); played += 10;
++                    }
++                    else if (p.What.StartsWith("Set up as"))
++                    {
++                        Open("shop"); await Frames(3); await Snap("03b-a-place-for-it"); var craft = Realm.OwnCrafts.First(c => p.What.EndsWith(" " + c.Name)); GD.Print($"trade --   {ShopDo("beginshop", i => i == 2 ? (int)craft.Job : 0, MyPoint)}"); ClosePage(); did += $"(set up as a {craft.Name}) "; played += 10;
++                    }
++                    else if (p.What.StartsWith("Work as") || p.What.StartsWith("Put "))
++                    {
++                        Look(); if (_hand != Hand.Shop) { Check(false, $"at the bench F does something else: {_prompt}"); break; } Use(); for (int i = 0; i < 4000 && _tilling > 0; i++) { await Frames(1); played += 1 / 20.0; if (i == 60) await Snap("03-at-the-bench"); } worked++;
++                    }
++                    else if (p.What.StartsWith("Carry") || p.What.StartsWith("Go home") || p.What.StartsWith("Look for") || p.What.StartsWith("Fetch") || p.What.StartsWith("Try your")) { GD.Print($"trade --   {p.What}: {p.Why}"); await Snap("04b-to-the-next-village"); if (++moves > 3) break; continue; }
++                    else
++                    {
++                        Open($"trade:{family}"); var deal = _realm.Dealing(me, family);
++                        if (p.What.StartsWith("Buy")) { var words = p.What.Split(' '); foreach (var b in deal.Where(b => b.Sells && (p.Id == "tool" ? b.What == Ware.Tool : p.What.Contains(int.TryParse(words[1], out int m) ? $" {Realm.Counted(m, b.What)} " : Realm.Named(b.What)))).Take(1)) FolkDo($"lift:{(int)b.What}:{(int.TryParse(words[1], out int n) ? n : words[1] == "a" ? 1 : Math.Min(6, Math.Min(b.Count, (int)(me.Coins / b.Price))))}"); }
++                        else foreach (var b in deal.Where(b => !b.Sells && p.Why.Contains($" {Realm.Named(b.What)}") || p.Why.Contains($" {Realm.Counted(1, b.What)}"))) { int n = p.Why.Split(new[] { ' ', ',', '.' }, StringSplitOptions.RemoveEmptyEntries) is var w && Array.IndexOf(w, Realm.Named(b.What).Split(' ')[0]) is > 0 and var at && int.TryParse(w[at - 1], out int k) ? k : 1; FolkDo($"put:{(int)b.What}:{n}"); }
++                        FolkDo("even"); if (!p.What.StartsWith("Buy")) await Snap("04-selling-it"); FolkDo($"shake:{_box?.Stamp}"); string says = _box?.Says ?? ""; ClosePage(); played += 12; if (was == $"{me.Coins} {me.Weight:0.0} {me.DayLeft(_realm.Day):0.00} {_realm.Benches.Count}") GD.Print($"trade --   no deal for \"{p.What}\" ({p.Why}): {says}");
++                    }
++                    if (was == $"{me.Coins} {me.Weight:0.0} {me.DayLeft(_realm.Day):0.00} {_realm.Benches.Count}") stuck++; else stuck = 0;
++                }
++                Prospecting(true); GD.Print($"trade --   day {day}: {string.Join("; ", stepsSaid)}: {me.Coins - morning:+#,0;-#,0;0} coins, {me.DayLeft(_realm.Day) * 100:0}% of the day left, carries {string.Join(", ", Enum.GetValues<Ware>().Where(w => me.Has(w) > 0).Select(w => $"{me.Has(w)} {Realm.Named(w)}"))}"); if (day == 1) await Snap("05-the-day-after-the-work");
++                FolkDo("folk:morning"); while (_skip != null) await Frames(1); await Frames(5);
++            }
++            Check(worked > 0 && me.Coins > had / 4, $"fourteen days by a craft: {had:N0} coins became {me.Coins:N0}, about {played / 60:0.0} minutes at the keyboard, walking included; {string.Join(", ", me.Learnt().Select(l => $"{l.What} {Mastery.Level(l.Skill)}"))}"); GD.Print($"trade --   {_realm.Ambitions(me, MyPoint).First(a => a.Id == "trade").Next?.How}"); ShowAims(true); await Frames(3); await Snap("06-what-comes-next");
++        }
++        catch (Exception e) { GD.PrintErr(e); bad++; }
++        finally { RenderingServer.RenderLoopEnabled = true; GD.Print($"trade done, {bad} failing"); GetTree().Quit(bad == 0 ? 0 : 1); }
++    }
++}
+diff --git a/godot/RealmKeep.cs b/godot/RealmKeep.cs
+index 6994fcc3..711627eb 100644
+--- a/godot/RealmKeep.cs
++++ b/godot/RealmKeep.cs
+@@ -25,7 +25,7 @@ public partial class RealmMain
+     /// <summary>The land to go on with, or null for a new one. Runs that take pictures or measure neither open one nor leave one behind.</summary>
+     Kept? OpenKept(string[] args)
+     {
+-        string? file = _openNext; _openNext = null; _opened = file != null; _keeps = !args.Any(a => a is "--folk-shots" or "--feel-shots" or "--wild-shots" or "--roof-shots" or "--land-shots" or "--realm-shots" or "--realm-fps");
++        string? file = _openNext; _openNext = null; _opened = file != null; _keeps = !args.Any(a => a is "--folk-shots" or "--feel-shots" or "--wild-shots" or "--roof-shots" or "--land-shots" or "--trade-shots" or "--realm-shots" or "--realm-fps");
+         if (file == null) { if (!_keeps || _nextSeed != 1) return null; file = args.Contains("--seed") ? LandFile : Lands().FirstOrDefault(); }
+         if (file == null) return null;
+         try
+diff --git a/src/LivingWorld.Sim/Realm/RealmAmbitions.cs b/src/LivingWorld.Sim/Realm/RealmAmbitions.cs
+index dadf0b71..11cbd8dd 100644
+--- a/src/LivingWorld.Sim/Realm/RealmAmbitions.cs
++++ b/src/LivingWorld.Sim/Realm/RealmAmbitions.cs
+@@ -99,21 +99,38 @@ public sealed partial class Realm
+             foreach (var b in own) { if (b.Gear.Ready) kit = 1; else { var need = Callings.Of(b.Job)!.Kit; kit = Math.Max(kit, 1 - Lacks(b).Sum(l => (double)l.N) / Math.Max(1, need.Sum(k => k.N))); } }
+             all.Add(new("trade", "A trade and a workshop", "What you make with your hands is worth more than what you carry.", new Rung[]
+             {
+-                new("A day at a craft", "Ask in a village whose bench stands idle. They let it by the day.", Once("craft", who.Crafts.Keys.Any(k => OwnCrafts.Any(o => o.Job == k)))),
+-                new("A workshop of your own", "Mark one out in a village, or buy a set somebody has done with.", own.Count > 0),
+-                new("All the gear in it", own.Count > 0 && kit < 1 ? "It still wants " + string.Join(", ", Lacks(own[0]).Select(l => $"{l.N} {Named(l.W)}")) + "." : "Bring what it lacks, and put it together.", own.Exists(b => b.Gear.Ready), kit),
++                new("A day at a craft", ADay(), Once("craft", who.Crafts.Keys.Any(k => OwnCrafts.Any(o => o.Job == k)))),
++                new("A workshop of your own", Begins(), own.Count > 0),
++                new("All the gear in it", own.Count > 0 && kit < 1 ? "It still wants " + string.Join(", ", Lacks(own[0]).Select(l => $"{l.N} {Named(l.W)}")) + ". " + (Lacks(own[0]) is { Count: > 0 } wants ? Sold(wants[0].W, wants[0].N) : "") : "Bring what it lacks, and put it together.", own.Exists(b => b.Gear.Ready), kit),
+                 new("Able at your craft", $"Level {AbleAt} of {Mastery.Levels}. You are at {level}.", Once("able", level >= AbleAt), (level - 1 + Mastery.Towards(skill)) / AbleAt),
+                 new("A guild behind you", "Three or more of one craft keep a chest between them. Ask to join, or call them together.", GuildOf(who) != null),
+             }));
+         }
+ 
++        // The best that a day at somebody's bench would come to here, with what it takes and what it brings.
++        string ADay()
++        {
++            if (_benches.Exists(b => b.Keeper == who && (b.Lent < 0 || b.PaidOn == Day))) return "You have a bench to work at. F there, with what it takes in your pack.";
++            Settlement? s = null; Living l = default; foreach (var p in Places.Where(p => p.Living && !Shuns(p, who)).OrderBy(p => Map.Distance(p.Centre, at)).Take(4)) if (LivingsHere(who, p).FirstOrDefault(x => x.Family >= 0 && x.Gain > 0) is { Share: > 0 } x) { (s, l) = (p, x); break; }
++            if (s == null) return "Nobody near has a bench standing idle today that would pay. Ask again tomorrow, or set up with gear of your own (K in a village).";
++            var c = Callings.Of(l.Job)!; return $"In {s.Name}{(Map.Distance(s.Centre, at) > s.Streets.Reach + 100 ? $", {Map.Distance(s.Centre, at) / 1000:0.0} km off," : "")} a day as a {c.Name} would leave you about {l.Gain:N0} coins. The {NameOf(Families[l.Family])} family let {c.KitName} for {l.Hire:N0}. Ask at their door.{(who.Has(Ware.Tool) == 0 ? " With a tool of your own you would get far more done." : "")}";
++        }
++        string Begins()
++        {
++            const string Any = "Earn enough first for the gear, food while you put it together and the first day's stuff: a hired bench or a job will do. Then mark it out in a village (K), or buy a set somebody has done with."; if (Nearest() is not { } s) return Any; if (SetsUpAs(who, s) is not { } l) return Any;
++            var c = Callings.Of(l.Job)!; var set = GearHere(who, s.Centre).FirstOrDefault(g => g.Job == l.Job);
++            return $"What {s.Name} pays best for is a {c.Name}: about {l.Gain + l.Hire:N0} coins a day with your own gear. For {c.KitName} it takes {string.Join(", ", c.Kit.Select(k => Counted(Math.Ceiling(k.N), k.W)))} and about {ADays(c.KitDays / 0.7)}{(set.Price > 0 ? $", or {set.Price:N0} coins for the {NameOf(Families[set.Family])} family's" : "")}. K where you want it.";
++        }
++        string Short() { if (Nearest() is not { } s) return ""; var m = s.Market; var all = Enumerable.Range(0, (int)Ware.Building).Where(w => m.Unmet[w] >= 0.5).OrderByDescending(w => m.Unmet[w] * m.Price[w]).Take(3).Select(w => Named((Ware)w)).ToList(); return all.Count == 0 ? "" : $" In {s.Name} there is not enough {string.Join(", ", all)}."; }
++        Settlement? Nearest() => Places.Where(p => p.Living && !Shuns(p, who)).OrderBy(p => Map.Distance(p.Centre, at)).FirstOrDefault();
++
+         void Others()
+         {
+             var stalls = _booths.Where(b => b.Keeper == who && b.Stands).ToList(); bool helped = _benches.Exists(b => b.Keeper == who && b.HandOn >= 0) || HoldingOf(who) is { Came: > 0 } || _hostels.Exists(h => h.Keeper == who && h.Host >= 0);
+             all.Add(new("stall", "A business that runs without you", "Coin that comes in while you are off in the woods.", new Rung[]
+             {
+                 new("A stall at the market", $"Open one in a village with a market. It takes {StallPlanks} planks, and you carry {who.Has(Ware.Plank)}.", stalls.Count > 0, who.Has(Ware.Plank) / (double)StallPlanks),
+-                new("Something sold from it", "Put on it what people here are short of, for less than the others ask.", Once("sold", stalls.Exists(b => b.TookToday > 0))),
++                new("Something sold from it", $"Put on it what people are short of, for less than the others ask.{Short()}", Once("sold", stalls.Exists(b => b.TookToday > 0))),
+                 new("Somebody to mind it", "Whoever has no work of their own will do it for a wage.", Once("clerk", stalls.Exists(b => b.Clerk >= 0))),
+                 new("Hands for other work", "At your bench, on your land or at your door: they come if the pay is right.", Once("hands", helped)),
+             }));
+diff --git a/src/LivingWorld.Sim/Realm/RealmLivings.cs b/src/LivingWorld.Sim/Realm/RealmLivings.cs
+new file mode 100644
+index 00000000..a93f50df
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmLivings.cs
+@@ -0,0 +1,133 @@
++namespace LivingWorld.Sim;
++
++/// <summary>What a day at a craft would come to for one person in one village today, by what the households there ask and give.</summary>
++/// <param name="Family">Whose bench stands idle and could be had for the day, or -1 if nobody's does.</param>
++/// <param name="Hire">What they want for it.</param>
++/// <param name="Share">How much of a day's work there is coin and stuff for, from 0 to 1.</param>
++/// <param name="Gain">What is left when the bench and the stuff are paid for.</param>
++public readonly record struct Living(Job Job, int Family, long Hire, double Share, long Stuff, long Sells, long Gain);
++
++/// <summary>What each craft would bring somebody here, what they need for the bench they have today, and who would buy what they carry.</summary>
++public sealed partial class Realm
++{
++    /// <summary>To how many doors somebody would carry a day's work before they called it a day.</summary>
++    const int Doors = 4;
++    /// <summary>How many days ahead somebody looks who thinks of setting up in a craft.</summary>
++    const double Weeks = 20;
++    /// <summary>How far over what a thing is worth its price is likely to stay.</summary>
++    const double Dear = 1.3;
++
++    /// <summary>What a day's work of theirs comes to at a craft, beside that of a master with good gear.</summary>
++    static double HandAt(Settler who, Job job) => who.CraftSkill(job) * Able(who) * (job == Job.Miller ? 0.25 : 1);
++
++    /// <summary>What a day at each craft would bring them in this village, the best first. It is only ever what the households would really give.</summary>
++    public List<Living> LivingsHere(Settler who, Settlement s, double share = 1)
++    {
++        var all = new List<Living>(); var deals = s.Families.Where(i => !Families[i].Gone).Select(i => (Family: i, All: Dealing(who, i))).ToList(); var offers = deals.SelectMany(d => d.All).Where(b => !b.Sells).ToList(); var idle = BenchesToHire(who, s.Centre);
++        foreach (var c in OwnCrafts)
++        {
++            if (WildOf(c) != null) continue; var at = idle.FirstOrDefault(b => b.Job == c.Job); int family = at.Price > 0 ? at.Family : -1; Living best = default; double hand = HandAt(who, c.Job);
++            foreach (double part in new[] { 1, 0.75, 0.5, 0.25 })
++            {
++                if (part > share + 0.01) continue; double stuff = 0; bool can = true;
++                foreach (var (w, n) in c.Takes)
++                {
++                    int left = Math.Max(0, (int)Math.Ceiling(n * hand * part) - who.Has(w));
++                    foreach (var b in deals.SelectMany(d => d.All).Where(b => b.Sells && b.What == w).OrderBy(b => b.Price)) { if (left <= 0) break; int k = Math.Min(left, b.Count); stuff += (double)k * b.Price; left -= k; } can &= left <= 0;
++                }
++                if (!can || stuff + at.Price > who.Coins) continue;
++                double sells = c.Makes.Sum(m => { int by = who.Has(m.W); return Fetches(offers, m.W, by + (int)(m.N * hand * part)) - Fetches(offers, m.W, by); });
++                long gain = (long)(sells - stuff - at.Price); if (best.Share == 0 || gain > best.Gain) best = new(c.Job, family, at.Price, part, (long)stuff, (long)sells, gain);
++            }
++            if (best.Share > 0) all.Add(best);
++        }
++        return all.OrderByDescending(x => x.Gain).ToList();
++    }
++    /// <summary>What so many of a ware would fetch at the few doors that give most for it. The more somebody has by them already, the less another is worth.</summary>
++    static double Fetches(IEnumerable<Bargain> offers, Ware what, int count)
++    {
++        double sum = 0; foreach (var b in offers.Where(b => !b.Sells && b.What == what).OrderByDescending(b => b.Price).Take(Doors)) { int k = Math.Min(count, b.Count); if (k <= 0) break; sum += (double)k * b.Price; count -= k; }
++        return sum;
++    }
++    /// <summary>Whether anybody in this village, or a walk away from it, would give more for another day's work at that bench than the stuff for it costs. False once they have made more than anybody wants.</summary>
++    bool WorthMaking(Settler who, Bench x, Settlement s)
++    {
++        if (!x.Gear.Ready) return true; var c = Callings.Of(x.Job)!; double hand = HandAt(who, x.Job) * Math.Max(0.25, who.DayLeft(Day)), costs = c.Takes.Sum(t => Math.Max(0, t.N * hand - who.Has(t.W) - x.Stock[(int)t.W]) * s.Market.Price[(int)t.W]);
++        bool At(Settlement to) { var all = to.Families.Where(i => !Families[i].Gone).SelectMany(i => Dealing(who, i)).ToList(); return c.Makes.Sum(m => { int by = who.Has(m.W) + (int)x.Stock[(int)m.W]; return Fetches(all, m.W, by + Math.Max(1, (int)(m.N * hand))) - Fetches(all, m.W, by); }) > costs; }
++        return At(s) || WalkFrom(who, s).Any(At);
++    }
++    /// <summary>The villages somebody would carry goods to from here, the nearest first.</summary>
++    IEnumerable<Settlement> WalkFrom(Settler who, Settlement here) => Places.Where(s => s.Living && s != here && !Shuns(s, who) && Map.Distance(s.Centre, here.Centre) < Carries).OrderBy(s => Map.Distance(s.Centre, here.Centre)).Take(4);
++    /// <summary>So many days in words, and never none.</summary>
++    public static string ADays(double n) => n < 1.5 ? "1 day" : $"{n:0} days";
++    static string Makings(Livelihood c) => string.Join(" and ", c.Makes.Select(m => Named(m.W)));
++
++    /// <summary>What somebody at a craft still has to fetch for the rest of today, and who has it cheapest. Null if they have what they need or nobody has it.</summary>
++    (Ware What, int Count, int Family, int Price)? StuffFor(Settler who, Bench x, Settlement s)
++    {
++        var c = Callings.Of(x.Job)!; double most = who.DayLeft(Day) * HandAt(who, x.Job);
++        foreach (var (w, n) in x.Gear.Ready ? c.Takes.Select(t => (t.W, N: Math.Ceiling(t.N * most) - x.Stock[(int)t.W])) : Lacks(x).Select(l => (l.W, N: (double)l.N)))
++        {
++            int lacks = (int)Math.Ceiling(n - 0.01) - who.Has(w); if (lacks <= 0) continue;
++            if (s.Families.Where(i => !Families[i].Gone).SelectMany(i => Dealing(who, i).Where(b => b.Sells && b.What == w && b.Count > 0 && b.Price <= who.Coins).Select(b => (i, b))).OrderBy(q => q.b.Price).FirstOrDefault() is { b.Count: > 0 } q) return (w, Math.Min(lacks, Math.Min(q.b.Count, (int)(who.Coins / Math.Max(1, q.b.Price)))), q.i, q.b.Price);
++        }
++        return null;
++    }
++    /// <summary>The same day when the price is what it usually comes back to. A village short of flour gives five times its worth today, but not for long.</summary>
++    public static Living Steady(Living l, Settlement s)
++    {
++        var makes = Callings.Of(l.Job)!.Makes; double part = makes.Sum(m => m.N * Math.Min(s.Market.Price[(int)m.W], s.Market.Worth[(int)m.W] * Dear)) / Math.Max(0.01, makes.Sum(m => m.N * s.Market.Price[(int)m.W])); long sells = (long)(l.Sells * Math.Min(1, part));
++        return l with { Sells = sells, Gain = l.Gain - l.Sells + sells };
++    }
++    /// <summary>The craft they would set up in here with gear of their own: what pays best, and rather what they have begun to gather for. Null if nothing would.</summary>
++    Living? SetsUpAs(Settler who, Settlement s)
++    {
++        double Has(Living l) { var kit = Callings.Of(l.Job)!.Kit; return kit.Average(k => Math.Min(1, (who.Has(k.W) - (k.W == Ware.Tool ? 1 : 0)) / Math.Ceiling(k.N))); }
++        // What it comes to in the first weeks, with the days that go into the gear and the price of what it is made of.
++        double Comes(Living l) { var c = Callings.Of(l.Job)!; return (l.Gain + l.Hire) * Lasts(c) * Math.Max(0, Weeks - c.KitDays / 0.7 / Able(who)) - Costs(l); }
++        // The gear, and a tool left over to work with.
++        double Costs(Living l) => Callings.Of(l.Job)!.Kit.Append((W: Ware.Tool, N: 1)).GroupBy(k => k.W).Sum(k => Math.Max(0, Math.Ceiling(k.Sum(x => x.N)) - who.Has(k.Key)) * s.Market.Price[(int)k.Key]) * 1.2;
++        // It brings nothing until it stands. Whoever cannot eat until then, and buy the first day's stuff, had better earn some more first.
++        double Until(Living l) => l.Stuff + Math.Max(0, Callings.Of(l.Job)!.KitDays / 0.7 / Able(who) + 4 - Fare(who)) * s.Market.Plain;
++        // One day's work finds buyers more easily than twenty: what the village goes through in a day, and is short of, says how long it lasts.
++        double Lasts(Livelihood c) => Math.Min(1, c.Makes.Max(m => (s.Market.Sold[(int)m.W] * 0.5 + s.Market.Unmet[(int)m.W]) / Math.Max(0.5, m.N * HandAt(who, c.Job))));
++        return LivingsHere(who, s).Select(l => Steady(l, s)).Where(l => l.Gain + l.Hire >= 15 && Comes(l) > 0 && Costs(l) + Until(l) <= who.Coins).OrderByDescending(l => Comes(l) * (1 + 2 * Math.Max(0, Has(l)))).Cast<Living?>().FirstOrDefault();
++    }
++    /// <summary>What they still have to buy before they can put that gear together here, and who has it. What is null they have, or nobody sells.</summary>
++    (Ware What, int Count, int Family, int Price)? KitFor(Settler who, Livelihood c, Settlement s)
++    {
++        foreach (var (w, n) in c.Kit)
++        {
++            int lacks = (int)Math.Ceiling(n) - who.Has(w); if (lacks <= 0) continue;
++            if (s.Families.Where(i => !Families[i].Gone).SelectMany(i => Dealing(who, i).Where(b => b.Sells && b.What == w && b.Count > 0 && b.Price <= who.Coins).Select(b => (i, b))).OrderBy(q => q.b.Price).FirstOrDefault() is { b.Count: > 0 } q) return (w, Math.Min(lacks, Math.Min(q.b.Count, (int)(who.Coins / Math.Max(1, q.b.Price)))), q.i, q.b.Price);
++        }
++        return null;
++    }
++    /// <summary>Somewhere in a village with room for a workshop, as near the middle as it can be had.</summary>
++    Point? RoomForShop(Settler who, Settlement s) { for (int i = 0; i < 260; i++) { double r = 6 + i * 0.35; var p = new Point(s.Centre.X + r * Math.Cos(i * 2.4), s.Centre.Y + r * Math.Sin(i * 2.4)); if (PlaceAt(p) == s && NoShop(who, p) == null && Tread.At(p) < Path && !Houses.Any(h => !h.Gone && h.Pitch.Covers(p, 1.5))) return p; } return null; }
++
++    /// <summary>Whether they have enough by them for a spell at it.</summary>
++    static bool CanWork(Settler who, Bench x) => x.Gear.Ready ? Callings.Of(x.Job)!.Takes.All(t => x.Stock[(int)t.W] + who.Has(t.W) >= t.N * HandAt(who, x.Job) * ASpell * 0.1) : Lacks(x).All(l => who.Has(l.W) >= l.N);
++
++    /// <summary>The household here that would give most for what they carry and can spare, and what for.</summary>
++    (int Family, long Coins, List<(Ware What, int Count)> For)? Buyer(Settler who, Settlement s)
++    {
++        (int, long, List<(Ware, int)>)? best = null; double fare = Fare(who);
++        var plans = who.HeartOn == "trade" && who.Coins >= 50 && !_benches.Exists(b => b.Keeper == who && b.Lent < 0) && SetsUpAs(who, s) is { } up ? Callings.Of(up.Job)!.Kit.Select(k => k.W).ToHashSet() : new();
++        foreach (int i in s.Families) if (!Families[i].Gone)
++        {
++            long sum = 0; var what = new List<(Ware, int)>(); long purse = Families[i].Coins;
++            foreach (var b in Dealing(who, i)) if (!b.Sells && Spares(b.What) is > 0 and var n) { int k = (int)Math.Min(Math.Min(n, b.Count), purse / Math.Max(1, b.Price)); if (k <= 0) continue; sum += (long)k * b.Price; purse -= (long)k * b.Price; what.Add((b.What, k)); }
++            if (sum > (best?.Item2 ?? 0)) best = (i, sum, what);
++        }
++        return best;
++
++        // They keep a tool, something to eat, and what their own plans want.
++        int Spares(Ware w)
++        {
++            int has = who.Has(w); if (has == 0) return 0; if (plans.Contains(w)) return 0; if (w == Ware.Tool) return has - 1; if (w == Ware.Grain && HoldingOf(who) is { Strips.Count: > 0 }) return 0; if (who.HeartOn == "roof" && w is Ware.Plank or Ware.Hide or Ware.Cloth && who.HeartOn == "roof") return 0;
++            if (_benches.Exists(x => x.Keeper == who && (x.Lent < 0 || x.PaidOn == Day) && (Callings.Of(x.Job)!.Takes.Any(t => t.W == w) || !x.Gear.Ready && Callings.Of(x.Job)!.Kit.Any(k => k.W == w)))) return 0;
++            return Callings.Food(w) ? (int)Math.Min(has, Math.Max(0, fare - 8) / Callings.Feeds[(int)w]) : has;
++        }
++    }
++}
+diff --git a/src/LivingWorld.Sim/Realm/RealmProspects.cs b/src/LivingWorld.Sim/Realm/RealmProspects.cs
+index d133f4db..eaa07ee1 100644
+--- a/src/LivingWorld.Sim/Realm/RealmProspects.cs
++++ b/src/LivingWorld.Sim/Realm/RealmProspects.cs
+@@ -21,7 +21,7 @@ public sealed record Prospect(string Id, ProspectKind Kind, string What, string
+ public sealed partial class Realm
+ {
+     /// <summary>How far off people know what is wanted, in metres, how fast somebody walks and how many seconds of walking a day's work is thought worth.</summary>
+-    const double Hears = 1800, Afoot = 4.2;
++    const double Hears = 1800, Afoot = 4.2, Carries = 4000;
+ 
+     /// <param name="most">How many at most. What the player needs comes first, then what pays best for the trouble, and one thing to be wary of.</param>
+     public List<Prospect> Prospects(Settler who, Point at, int hour, int most = 5)
+@@ -31,7 +31,7 @@ public sealed partial class Realm
+         if (near.Count == 0 && Places.Where(s => s.Living).OrderBy(s => Map.Distance(s.Centre, at)).FirstOrDefault() is { } far) return new() { new($"place.{far.Id}", ProspectKind.Need, $"Find your way to {far.Name}", $"{far.People} people live there. Nobody is nearer.", far.Centre, 0, 0, Map.Distance(far.Centre, at)) };
+         if (near.Count == 0) return all;
+         var here = near[0]; var open = here.Families.Select(i => Families[i]).Where(f => !f.Gone && f.Members.Count > 0 && !Shuns(f, who)).ToList();
+-        Needs(); foreach (var s in near) Work(s); Fights();
++        Needs(); Craft(); foreach (var s in near) Work(s); Fights();
+         var needs = all.Where(a => a.Kind == ProspectKind.Need).OrderByDescending(a => a.Worth).Take(2).ToList(); var fight = all.Where(a => a.Kind == ProspectKind.Fight).OrderByDescending(a => a.Worth).Take(1).ToList(); var gain = all.Where(a => a.Kind == ProspectKind.Gain).OrderByDescending(a => a.Worth).Take(1).ToList();
+         // Not three of a kind: of work of one sort for one village only the best is worth a line.
+         var work = all.Where(a => a.Kind == ProspectKind.Work).GroupBy(a => string.Join('.', a.Id.Split('.')[..3])).Select(g => g.MaxBy(a => a.Worth)!).OrderByDescending(a => a.Worth).Take(Math.Max(1, most - needs.Count - gain.Count - fight.Count));
+@@ -63,6 +63,57 @@ public sealed partial class Realm
+                 foreach (var f in open) if (Forges(who, f.Id).Where(x => x.Arm is Arm.Spear or Arm.SwordAndShield or Arm.Maul).OrderBy(x => x.Price).FirstOrDefault() is { Price: > 0 } x) { Put("arm", ProspectKind.Gain, $"Have the {NameOf(f)} smith make you {Combat.Of(x.Arm).Name}", who.Coins >= x.Price ? $"{x.Price:N0} coins. You have only an axe to defend yourself." : $"You have {who.Coins:N0} of the {x.Price:N0} coins for it, and only an axe to defend yourself.", Door(f), 2); break; }
+         }
+ 
++        // ---- a day at a craft, and what comes of it ----
++        void Craft()
++        {
++            // One thing after another under one name, so that whoever sets out to do it is led all the way: the bench, the stuff, the work, and whoever buys it.
++            const string Id = "craft.day.best"; bool led = false; double left = who.DayLeft(Day);
++            var bench = _benches.Where(x => x.Keeper == who && x.Place == here.Id && (x.Lent < 0 || x.PaidOn == Day)).OrderByDescending(x => x.Lent >= 0).FirstOrDefault();
++            if (bench != null && left > 0.01 && WorthMaking(who, bench, here) && Callings.Of(bench.Job) is { } c)
++            {
++                if (StuffFor(who, bench, here) is { } q) { led = true; Put(Id, ProspectKind.Need, $"Buy {Counted(q.Count, q.What)} from the {NameOf(Families[q.Family])} family", $"{(bench.Gear.Ready ? "To work with" : "It goes into")}{(bench.Gear.Ready ? $" at {c.KitName}" : $" {c.KitName}")}. They ask {q.Price:N0} each.", Door(Families[q.Family]), 4.5); }
++                else if (CanWork(who, bench)) { led = true; Put(Id, ProspectKind.Need, bench.Gear.Ready ? $"Work as a {c.Name}" : $"Put {c.KitName} together", bench.Gear.Ready ? $"You have what you need. It makes {Makings(c)}." : $"Everything for it is here. About {ADays((c.KitDays - bench.Gear.Built) / 0.7)} of work.", bench.At, 4.5); }
++                // Nobody in the village can spare any today, but somebody a walk away can.
++                else if ((bench.Gear.Ready ? c.Takes.Select(t => t.W) : Lacks(bench).Select(l => l.W)).FirstOrDefault(w => who.Has(w) == 0, Ware.Building) is not Ware.Building and var none)
++                    foreach (var s in WalkFrom(who, here))
++                        if (s.Families.Where(i => !Families[i].Gone).SelectMany(i => Dealing(who, i)).Where(b => b.Sells && b.What == none && b.Price <= who.Coins).OrderBy(b => b.Price).FirstOrDefault() is { Count: > 0 } has)
++                        { led = true; Put(Id, ProspectKind.Need, $"Fetch {Named(none)} from {s.Name}", $"Nobody in {here.Name} can spare any for {c.KitName}. There they ask {has.Price:N0} each, {Map.Distance(at, s.Centre) / 1000:0.0} km off.{(none == Ware.Log ? " Or fell a few trees yourself." : "")}", s.Centre, 4.5); break; }
++            }
++            // Whoever has tried a craft and wants to live by one is better off with gear of their own.
++            bool heart = who.HeartOn == "trade"; var offer = led || left < 0.5 || bench is { Gear.Ready: true } ? default : LivingsHere(who, here, left).FirstOrDefault(x => x.Family >= 0 && x.Gain >= (heart && !who.Done.Contains("craft") ? 1 : 15));
++            // Bare hands get little more than half as much done, at a bench as on the land.
++            if (who.Has(Ware.Tool) == 0 && (heart || bench != null || HoldingOf(who) is { Strips.Count: > 0 }) && open.SelectMany(f => Dealing(who, f.Id).Where(b => b.Sells && b.What == Ware.Tool && b.Price <= who.Coins * 0.5).Select(b => (f, b))).OrderBy(x => x.b.Price).FirstOrDefault() is { f: not null } t)
++                Put("tool", ProspectKind.Need, $"Buy a tool from the {NameOf(t.f)} family", $"They ask {t.b.Price:N0}. With bare hands you get little more than half as much done in a day, on the land or at a bench.", Door(t.f), 4.8);
++            if (!led && heart && (who.Done.Contains("craft") || offer.Share <= 0) && !_benches.Exists(b => b.Keeper == who && b.Lent < 0) && SetsUpAs(who, here) is { } up && Callings.Of(up.Job) is { } own)
++            {
++                if (KitFor(who, own, here) is { } k) { led = true; Put(Id, ProspectKind.Need, $"Buy {Counted(k.Count, k.What)} from the {NameOf(Families[k.Family])} family", $"For {own.KitName} of your own. They ask {k.Price:N0} each. With it a {own.Name} makes about {up.Gain + up.Hire:N0} coins a day here.", Door(Families[k.Family]), 4.5); }
++                else if (own.Kit.All(q => who.Has(q.W) >= q.N) && RoomForShop(who, here) is { } spot) { led = true; Put(Id, ProspectKind.Need, $"Set up as a {own.Name}", $"You have all it takes for {own.KitName}. There is room here: K marks it out.", spot, 4.5); }
++            }
++            if (!led && offer is { Share: > 0 } l && Callings.Of(l.Job) is { } o)
++            {
++                led = true; var to = Door(Families[l.Family]); Put(Id, heart ? ProspectKind.Need : ProspectKind.Work, $"Work as a {o.Name} for a day", $"About {l.Gain:N0} coins clear. {char.ToUpper(o.KitName[0])}{o.KitName[1..]} of the {NameOf(Families[l.Family])} family {(o.KitName.StartsWith("a ") || o.KitName.StartsWith("an ") ? "stands" : "stand")} idle: {l.Hire:N0} for the day. {(o.Takes.Length > 0 ? $"{string.Join(" and ", o.Takes.Select(t => Named(t.W)))} for about {l.Stuff:N0}, " : "")}{Makings(o)} sold for about {l.Sells:N0}.", to, heart ? 4 : l.Gain / (330 + Map.Distance(at, to) / Afoot), l.Gain);
++            }
++            if (!led && heart && bench == null && left >= 0.5 && !_benches.Exists(b => b.Keeper == who && b.Lent < 0)) foreach (var s in WalkFrom(who, here))
++            {
++                var far = LivingsHere(who, s).FirstOrDefault(x => x.Family >= 0 && x.Gain >= 15); bool hire = far.Share > 0; if (!hire && SetsUpAs(who, s) is { } would) far = would; if (far.Share <= 0) continue;
++                led = true; string name = Callings.Of(far.Job)!.Name; Put(Id, ProspectKind.Need, hire ? $"Look for work at a bench in {s.Name}" : $"Try your trade in {s.Name}", hire ? $"Nothing would pay here today. There a day as a {name} would leave you about {far.Gain:N0} coins, {Map.Distance(at, s.Centre) / 1000:0.0} km off." : $"Nothing would pay here today. There a {name} with gear of their own makes about {far.Gain + far.Hire:N0} coins a day, {Map.Distance(at, s.Centre) / 1000:0.0} km off.", s.Centre, 4); break;
++            }
++            var sold = Buyer(who, here);
++            // What nobody here wants any more may still be wanted a walk away, and whoever has carried it there goes home to the bench after.
++            if (!led && sold is not { Coins: >= 10 })
++            {
++                (Settlement S, long Coins, List<(Ware What, int Count)> For)? best = null; double Way(Settlement s) => 60 + Map.Distance(at, s.Centre) / Afoot;
++                foreach (var s in WalkFrom(who, here)) if (Buyer(who, s) is { Coins: >= 30 } far && far.Coins / Way(s) > (best is { } b ? b.Coins / Way(b.S) : 0)) best = (s, far.Coins, far.For);
++                if (best is { } go) { led = true; string what = string.Join(" and ", go.For.OrderByDescending(f => f.Count).Take(2).Select(f => Named(f.What))); Put(Id, ProspectKind.Need, $"Carry your {what} to {go.S.Name}", $"Nobody in {here.Name} wants more of them. One household there would give about {go.Coins:N0} coins, {Map.Distance(at, go.S.Centre) / 1000:0.0} km off.", go.S.Centre, 4.5, go.Coins); }
++                else if (heart && _benches.FirstOrDefault(b => b.Keeper == who && b.Lent < 0 && b.Place != here.Id) is { Gear.Ready: true } away && StuffFor(who, away, here) is { } q && WorthMaking(who, away, Places[away.Place])) { led = true; Put(Id, ProspectKind.Need, $"Buy {Counted(q.Count, q.What)} from the {NameOf(Families[q.Family])} family", $"To take home to {Callings.Of(away.Job)!.KitName} in {Places[away.Place].Name}. They ask {q.Price:N0} each.", Door(Families[q.Family]), 4.5); }
++                else if (heart && _benches.FirstOrDefault(b => b.Keeper == who && b.Lent < 0 && b.Place != here.Id) is { } home && Callings.Of(home.Job) is { } mine) { led = true; Put(Id, ProspectKind.Need, $"Go home to {mine.KitName} in {Places[home.Place].Name}", $"That is where you work as a {mine.Name}.", home.At, 4.5); }
++            }
++            if (sold is { Coins: >= 10 } to_)
++            {
++                var door = Door(Families[to_.Family]); Put(led ? "sell.here.best" : Id, ProspectKind.Work, $"Sell your {string.Join(" and ", to_.For.OrderByDescending(f => f.Count).Take(2).Select(f => Named(f.What)))} to the {NameOf(Families[to_.Family])} family", $"They would give about {to_.Coins:N0} coins for {string.Join(", ", to_.For.Select(f => Counted(f.Count, f.What)))}.", door, to_.Coins / (30 + Map.Distance(at, door) / Afoot), to_.Coins);
++            }
++        }
++
+         // ---- what others would pay for ----
+         void Work(Settlement s)
+         {
+@@ -92,6 +143,7 @@ public sealed partial class Realm
+         {
+             foreach (var s in near)
+             {
++                if (RaidOn(s.Id) is { } raid) Put($"raid.{s.Id}", ProspectKind.Fight, $"Trolls are coming for {s.Name} {ByWhen(raid.Hour)}", raid.Stand > 0 ? $"{raid.Trolls} of them. {raid.Stand} of {s.Name} will stand." : $"{raid.Trolls} of them. Nobody means to stand yet. Ask at the well what they would do if you stood with them.", s.Centre, 9, 0, 3);
+                 if (WolfReward(who, s.Id) is > 0 and var skins) Put($"wolfpay.{s.Id}", ProspectKind.Need, $"Ask at the well in {s.Name} for what they owe you", $"{skins:N0} coins for the wolves you have killed.", s.Centre, 8, skins);
+                 if (s.Wolfed > 0.9 && _packs.Where(p => p.Robbed == s.Id && p.Wolves.Count > 0).OrderBy(p => Map.Distance(PackAt(p, hour), at)).FirstOrDefault() is { } pack && WolfPay(s) is > 0 and var each)
+                     Put($"wolves.{pack.Id}", ProspectKind.Fight, $"Wolves are at the beasts of {s.Name}", $"{pack.Wolves.Count} in the pack. {s.Name} gives {each:N0} coins for each one killed.", PackAt(pack, hour), 0.6 + Math.Min(1, s.Wolfed / 8), each, pack.Wolves.Count > 3 ? 3 : 2);
+diff --git a/tests/LivingWorld.Tests/Livings.cs b/tests/LivingWorld.Tests/Livings.cs
+new file mode 100644
+index 00000000..29e0ce9f
+--- /dev/null
++++ b/tests/LivingWorld.Tests/Livings.cs
+@@ -0,0 +1,57 @@
++using LivingWorld.Sim;
++namespace LivingWorld.Tests;
++
++/// <summary>What a craft would bring somebody, and being led from the first day at a bench to one of their own.</summary>
++public class Livings
++{
++    static Realm Grown(int seed, int years) { var r = new Realm(new RealmOptions { Seed = seed }); r.RunDays(years * World.DaysPerYear); return r; }
++
++    [Fact]
++    public void What_a_craft_would_bring_is_what_the_households_would_give_and_asking_changes_nothing()
++    {
++        foreach (int seed in new[] { 1, 2, 3 })
++        {
++            var land = new RealmFrames(Grown(seed, 8)); var r = land.Realm; var me = r.Settle(500); string was = Keeping.Write(new Kept { Land = land, You = me }).ToString()!; int said = 0;
++            foreach (var s in r.Places.Where(p => p.Living)) foreach (var l in r.LivingsHere(me, s))
++            {
++                said++; Assert.InRange(l.Share, 0.25, 1); Assert.Equal(l.Sells - l.Stuff - l.Hire, l.Gain, 1.01); Assert.True(l.Stuff + l.Hire <= me.Coins);
++                if (l.Family >= 0) Assert.Contains(r.BenchesToHire(me, s.Centre), b => b.Job == l.Job && b.Price == l.Hire);
++            }
++            Assert.True(said > 0); Assert.Equal(was, Keeping.Write(new Kept { Land = land, You = me }).ToString());
++        }
++    }
++
++    [Fact]
++    public void Another_of_what_somebody_has_plenty_of_brings_them_less()
++    {
++        int less = 0; foreach (int seed in new[] { 1, 2, 3 })
++        {
++            var r = Grown(seed, 8);
++            foreach (var s in r.Places.Where(p => p.Living))
++            {
++                var bare = r.Settle(500); foreach (var l in r.LivingsHere(bare, s)) { var full = r.Settle(500); foreach (var (w, _) in Callings.Of(l.Job)!.Makes) full.Take(w, 200); long now = r.LivingsHere(full, s).Where(x => x.Job == l.Job).Select(x => x.Sells).DefaultIfEmpty(0).Max(); Assert.True(now <= l.Sells); if (now < l.Sells) less++; }
++            }
++        }
++        Assert.True(less > 5);
++    }
++
++    [Fact]
++    public void Nobody_is_led_into_gear_they_cannot_pay_for_and_eat()
++    {
++        foreach (int seed in new[] { 1, 2, 3 })
++        {
++            var r = Grown(seed, 8); foreach (var s in r.Places.Where(p => p.Living)) { var me = r.Settle(60); r.SetHeart(me, "trade"); Assert.DoesNotContain(r.Prospects(me, s.Centre, 9), p => p.Why.Contains("of your own. They ask")); }
++        }
++    }
++
++    [Fact]
++    public void Trolls_on_their_way_to_a_village_stand_on_the_list_there()
++    {
++        int seen = 0; foreach (int seed in new[] { 1, 2, 3, 4 })
++        {
++            var r = Grown(seed, 14); for (int d = 0; d < 200 && seen < 3; d++) { r.StepDay(); foreach (var s in r.Places.Where(p => p.Living).ToList()) if (r.RaidOn(s.Id) is { } raid) { seen++; Assert.Contains(r.Prospects(r.Settle(100), s.Centre, 9), p => p.Id == $"raid.{s.Id}" && p.Why.StartsWith($"{raid.Trolls} of them")); } }
++            if (seen >= 3) break;
++        }
++        Assert.True(seen > 0);
++    }
++}
+-- 
+2.43.0
+

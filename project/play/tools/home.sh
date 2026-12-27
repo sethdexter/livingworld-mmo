@@ -1,0 +1,1 @@
+cd /home/user/src/livingworld; rm -rf /tmp/home$1; timeout 420 xvfb-run -a -s "-screen 0 1600x900x24" godot --path godot --rendering-method gl_compatibility --rendering-driver opengl3 --resolution 1600x900 --fixed-fps 20 -- --home-shots /tmp/home$1 --seed $1 > /tmp/home$1.log 2>&1; echo "exit $?" >> /tmp/home$1.log

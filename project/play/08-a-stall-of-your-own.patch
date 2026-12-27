@@ -1,0 +1,411 @@
+From aae7d73f606bd31031775073368f9090611ca1b4 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 20:22:13 +0000
+Subject: [PATCH] Play 08: a stall of your own that earns while you are away
+
+The list leads from a workshop to a stall by it, with goods, a helper and
+the coins it took. A stall is only suggested where the player's own goods
+would pay for it.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGq4Bhxh4ViAoYgeCE
+---
+ godot/MainFeel.cs                           |   2 +-
+ godot/MainFolk.cs                           |  10 +-
+ godot/MainTradeShots.cs                     |  26 +++--
+ godot/RealmKeep.cs                          |   2 +-
+ src/LivingWorld.Sim/Realm/RealmAmbitions.cs |  10 +-
+ src/LivingWorld.Sim/Realm/RealmLivings.cs   |  11 +-
+ src/LivingWorld.Sim/Realm/RealmPlayer.cs    |   2 +-
+ src/LivingWorld.Sim/Realm/RealmProspects.cs |   4 +-
+ src/LivingWorld.Sim/Realm/RealmStalls.cs    | 109 ++++++++++++++++++++
+ tests/LivingWorld.Tests/StallOfOnesOwn.cs   |  51 +++++++++
+ 10 files changed, 207 insertions(+), 20 deletions(-)
+ create mode 100644 src/LivingWorld.Sim/Realm/RealmStalls.cs
+ create mode 100644 tests/LivingWorld.Tests/StallOfOnesOwn.cs
+
+diff --git a/godot/MainFeel.cs b/godot/MainFeel.cs
+index 5ec330a7..abcec781 100644
+--- a/godot/MainFeel.cs
++++ b/godot/MainFeel.cs
+@@ -19,7 +19,7 @@ public partial class RealmMain
+     void BeginFeel(string[] args)
+     {
+         AddChild(_sounds = new Sounds { Name = "Sounds" }); AddChild(_puffs = new Puffs { Name = "Puffs" }); _hud.AddFeel(Picks); _land.Landed = (at, size) => { float far = at.DistanceTo(_me.Feet); _sounds.Play(Noise.Crash, 1, far); Shake(0.35f * size / (1 + far / 12)); _puffs.Leaves(at); };
+-        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--trade-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunTradeShots(_shots)).CallDeferred(); } else if (args[i] == "--land-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunLandShots(_shots)).CallDeferred(); } else if (args[i] == "--roof-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunRoofShots(_shots)).CallDeferred(); } else if (args[i] == "--wild-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWildShots(_shots)).CallDeferred(); }
++        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--stall-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunTradeShots(_shots, "stall", 30)).CallDeferred(); } else if (args[i] == "--trade-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunTradeShots(_shots)).CallDeferred(); } else if (args[i] == "--land-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunLandShots(_shots)).CallDeferred(); } else if (args[i] == "--roof-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunRoofShots(_shots)).CallDeferred(); } else if (args[i] == "--wild-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWildShots(_shots)).CallDeferred(); }
+         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--feel-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunFeelShots(_shots)).CallDeferred(); }
+     }
+ 
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 36966605..af9d5a50 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -448,12 +448,12 @@ public partial class RealmMain
+     {
+         title = note = ""; if (_realm.PlaceAt(MyPoint) is not { } s || MyStall(s.Id) is not { } b) return false; var me = _self!;
+         title = $"Your stall in {s.Name}"; note = $"{b.Till:N0} coins in the till. {(b.Clerk >= 0 ? $"{_realm.Souls[b.Clerk].Name} minds it for {b.Wage} a day." : $"Nobody minds it, so it is shut. A helper wants about {_realm.ClerkAsks(s)} a day out of the till.")}";
+-        rows.Add(new("", ("folk:hands", "Ask who would mind it", b.Clerk < 0), ("folk:till:100", "Put in 100", me.Coins >= 100), ("folk:till:-1", "Empty the till", b.Till > 0), ("folk:shut", "Give up the stall", true)));
++        rows.Add(new("", ("folk:hands", "Ask who would mind it", b.Clerk < 0), ("folk:till:100", "Put in 100", me.Coins >= 100), ($"folk:till:{-Math.Max(2, b.Till - _realm.StallCosts(s) * 3)}", b.Till <= _realm.StallCosts(s) * 3 + 1 ? "Take the takings" : $"Take {Math.Max(0, b.Till - _realm.StallCosts(s) * 3):N0}, leaving three days' pay", b.Till > _realm.StallCosts(s) * 3 + 1), ("folk:till:-1", "Empty the till", b.Till > 0), ("folk:shut", "Give up the stall", true)));
+         foreach (var w in Enum.GetValues<Ware>())
+         {
+             if (Callings.Service(w) || b.Has(w) == 0 && me.Has(w) == 0) continue; int k = (int)w, ask = b.Ask(w), step = Math.Max(1, ask / 10);
+-            rows.Add(new($"{Large(Realm.Named(w))}  ·  {b.Has(w)} on the stall{(ask > 0 ? $" at [color=#e3a857]{ask}[/color]" : "")}, {me.Has(w)} in your pack. They go for about {s.Market.Price[k]:0} here.",
+-                ($"folk:shelve:{k}", "Put out all", me.Has(w) > 0), ($"folk:back:{k}", "Take back", b.Has(w) > 0), ($"folk:ask:{k}:{Math.Max(1, ask - step)}", "Cheaper", ask > 1), ($"folk:ask:{k}:{ask + step}", "Dearer", ask > 0)));
++            rows.Add(new($"{Large(Realm.Named(w))}  ·  {b.Has(w)} on the stall{(ask > 0 ? $" at [color=#e3a857]{ask}[/color]" : "")}, {me.Has(w)} in your pack. {(Realm.WouldGo(s.Market, w) < 0.2 ? "Hardly anybody here buys them." : $"For {_realm.GoesFor(s.Market, w)} about {Math.Max(1, Realm.WouldGo(s.Market, w)):0} a day would go.")}",
++                _realm.ToSpare(me, w) is > 0 and var spare && spare < me.Has(w) ? ($"folk:shelve:{k}:{spare}", $"Put out {spare}, keep {me.Has(w) - spare}", true) : ($"folk:shelve:{k}", "Put out all", me.Has(w) > 0), ($"folk:back:{k}", "Take back", b.Has(w) > 0), ($"folk:ask:{k}:{_realm.GoesFor(s.Market, w)}", $"Ask {_realm.GoesFor(s.Market, w)}", ask != _realm.GoesFor(s.Market, w)), ($"folk:ask:{k}:{Math.Max(1, ask - step)}", "Cheaper", ask > 1), ($"folk:ask:{k}:{ask + step}", "Dearer", ask > 0)));
+         }
+         // What the stall buys: what is already dealt in, and what the market here sells most of.
+         var deals = Enum.GetValues<Ware>().Where(w => !Callings.Service(w) && (b.Wanted(w) > 0 || b.Has(w) > 0)).Concat(Enum.GetValues<Ware>().Where(w => !Callings.Service(w)).OrderByDescending(w => s.Market.Sold[(int)w] * s.Market.Price[(int)w]).Take(8)).Distinct();
+@@ -554,8 +554,8 @@ public partial class RealmMain
+                 case "makehood": say = _realm.MakeHood(me).Say; break;
+                 case "coat": say = _realm.ChangeClothes(me).Say; break;
+                 case "open": if (here != null && _realm.OpenBooth(me, here.Id) != null) next = "stall"; else say = "There is no room for a stall of yours here."; break;
+-                case "till": if (stall != null) _realm.MoveCoins(stall, N(2) < 0 ? -stall.Till : N(2)); break;
+-                case "shelve": if (stall != null && _realm.Shelve(stall, (Ware)N(2), me.Has((Ware)N(2))) == 0) say = "The stall will not hold any more."; break;
++                case "till": if (stall != null) _realm.MoveCoins(stall, N(2) == -1 ? -stall.Till : N(2)); break;
++                case "shelve": if (stall != null && _realm.Shelve(stall, (Ware)N(2), w.Length > 3 ? N(3) : me.Has((Ware)N(2))) == 0) say = "The stall will not hold any more."; break;
+                 case "back": if (stall != null) _realm.Unshelve(stall, (Ware)N(2), stall.Has((Ware)N(2))); break;
+                 case "ask": if (stall != null) _realm.SetAsk(stall, (Ware)N(2), N(3)); break;
+                 case "shut": if (stall != null) { _realm.CloseBooth(stall); next = ""; } break;
+diff --git a/godot/MainTradeShots.cs b/godot/MainTradeShots.cs
+index 5fd20568..b2bd69a1 100644
+--- a/godot/MainTradeShots.cs
++++ b/godot/MainTradeShots.cs
+@@ -9,9 +9,9 @@ namespace LivingWorld.View;
+ // Some days lived by a craft by a new life, doing what the list says and nothing else: --fixed-fps 20 -- --trade-shots <dir> [--seed n]
+ public partial class RealmMain
+ {
+-    async void RunTradeShots(string dir)
++    async void RunTradeShots(string dir, string heart = "trade", int days = 14)
+     {
+-        DirAccess.MakeDirRecursiveAbsolute(dir); int bad = 0; _asked = false; double played = 0; var snapped = new HashSet<string>(); var stepsSaid = new List<string>();
++        DirAccess.MakeDirRecursiveAbsolute(dir); int bad = 0; _asked = false; double played = 0; long fetched = 0; var snapped = new HashSet<string>(); var stepsSaid = new List<string>();
+         async Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+         async Task Snap(string name) { if (!snapped.Add(name)) return; RenderingServer.RenderLoopEnabled = true; await Frames(2); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png"); RenderingServer.RenderLoopEnabled = false; }
+         void Check(bool ok, string what) { GD.Print($"trade {(ok ? "ok  " : "FAIL")} {what}"); if (!ok) bad++; }
+@@ -22,15 +22,27 @@ public partial class RealmMain
+         try
+         {
+             _shots = null; Opening(false); await Frames(3); _card!.FindChildren("*", "Button", true, false).OfType<Button>().First(b => b.Text == "Begin a new life").EmitSignal(BaseButton.SignalName.Pressed); while (_growTo >= 0) await Frames(1); _shots = dir;
+-            await Frames(20); var me = _self!; long had = me.Coins; Picks("heart:trade"); await Frames(3); Prospecting(true); foreach (var p in _prospects) GD.Print($"trade --   {p.Id}: {p.What}. {p.Why}"); GD.Print($"trade --   {_realm.Ambitions(me, MyPoint).First(a => a.Id == "trade").Next?.How}");
++            await Frames(20); var me = _self!; if (heart == "stall") _realm.Bring(me, 1000); long had = me.Coins; // A stall comes after some weeks of earning.
++            Picks("heart:" + heart); await Frames(3); Prospecting(true); foreach (var p in _prospects) GD.Print($"trade --   {p.Id}: {p.What}. {p.Why}"); GD.Print($"trade --   {_realm.Ambitions(me, MyPoint).First(a => a.Id == heart).Next?.How}");
+             Check(_prospects.Exists(p => p.Id is "craft.day.best" or "tool"), "a day at a craft, or the tool for it, is on the list"); await Snap("01-what-pays-here"); int worked = 0;
+-            for (int day = 1; day <= 14; day++)
++            for (int day = 1; day <= days; day++)
+             {
+-                long morning = me.Coins; stepsSaid.Clear(); string did = ""; int stuck = 0, moves = 0; int today = _realm.Day;
++                long morning = me.Coins; stepsSaid.Clear(); var doneToday = new HashSet<string>(); string did = ""; int stuck = 0, moves = 0; int today = _realm.Day;
+                 for (int step = 0; step < 30 && stuck < 2; step++)
+                 {
+-                    Prospecting(true); var p = _prospects.FirstOrDefault(p => p.Id == "food" && p.What.StartsWith("Buy") && me.DaysHungry > 0) ?? _prospects.FirstOrDefault(p => p.Id == "tool") ?? _prospects.FirstOrDefault(p => p.Id == "craft.day.best") ?? _prospects.FirstOrDefault(p => p.Id == "sell.here.best"); if (p == null) break;
++                    Prospecting(true); var p = _prospects.FirstOrDefault(p => p.Id == "food" && p.What.StartsWith("Buy") && me.DaysHungry > 0) ?? _prospects.FirstOrDefault(p => p.Id == "stall.best" && !doneToday.Contains(p.What)) ?? _prospects.FirstOrDefault(p => p.Id == "tool") ?? _prospects.FirstOrDefault(p => p.Id == "craft.day.best") ?? _prospects.FirstOrDefault(p => p.Id == "sell.here.best"); if (p == null) break;
+                     stepsSaid.Add(p.What); if (_aim != p.Id) Picks(p.Id); await Go(p.At); string was = $"{me.Coins} {me.Weight:0.0} {me.DayLeft(_realm.Day):0.00} {_realm.Benches.Count}"; int family = -1; Ask(() => family = _realm.Families.Where(f => !f.Gone).OrderBy(f => Map.Distance(Realm.Roofed(f) ? f.Home!.Pitch.Door : _realm.HomeOf(f), p.At)).First().Id, wait: true);
++                    if (p.Id == "stall.best" && !p.What.StartsWith("Buy"))
++                    {
++                        doneToday.Add(p.What); GD.Print($"trade --   {p.What}: {p.Why}"); var place = _realm.Places.Where(s => s.Living).OrderBy(s => Map.Distance(s.Centre, p.At)).First(); var b = MyStall(place.Id); played += 8;
++                        if (p.What.StartsWith("Take a")) { FolkDo("folk:open"); Check(MyStall(place.Id) != null, "the stall is yours"); await Snap("11-a-stall-of-ones-own"); }
++                        else if (b == null) { Check(false, $"{p.What}: no stall there"); break; }
++                        else if (p.What.StartsWith("Find somebody")) { Open("stall"); for (int i = 0; i < 2 && b.Till < 200 && me.Coins >= 100; i++) FolkDo("folk:till:100"); Open("hands"); await Frames(3); await Snap("12-who-would-mind-it"); Agree("hands", t => t.Id.StartsWith($"clerk.{b.Id}.")); GD.Print($"trade --   minded by {(b.Clerk < 0 ? "nobody" : _realm.Souls[b.Clerk].Name)}, till {b.Till}"); }
++                        else if (p.What.StartsWith("Put your")) { Open("stall"); foreach (var w in Enum.GetValues<Ware>()) if (!Callings.Service(w) && me.Has(w) > 0 && p.What.Contains(Realm.Named(w))) { FolkDo($"folk:shelve:{(int)w}:{_realm.ToSpare(me, w)}"); FolkDo($"folk:ask:{(int)w}:{_realm.GoesFor(place.Market, w)}"); } await Frames(3); await Snap("13-goods-on-the-stall"); }
++                        else if (p.What.StartsWith("Fetch")) { Open("stall"); await Frames(3); await Snap("14-what-it-took"); fetched += p.Pay; FolkDo($"folk:till:{-p.Pay}"); }
++                        else if (p.What.StartsWith("Give up")) { Open("stall"); FolkDo("folk:shut"); }
++                        ClosePage(); continue;
++                    }
+                     if (p.What.StartsWith("Work as") && p.What.EndsWith("for a day"))
+                     {
+                         did += p.What[8..^10] + " "; Open($"trade:{family}"); var t = _realm.Terms(me, family, MyPoint).FirstOrDefault(t => t.Id.StartsWith("bench.") && _realm.LivingsHere(me, _realm.PlaceAt(MyPoint, 1000)!, me.DayLeft(_realm.Day)).First(l => l.Family == family).Job == (Job)int.Parse(t.Id.Split('.')[2]));
+@@ -57,7 +69,7 @@ public partial class RealmMain
+                 Prospecting(true); GD.Print($"trade --   day {day}: {string.Join("; ", stepsSaid)}: {me.Coins - morning:+#,0;-#,0;0} coins, {me.DayLeft(_realm.Day) * 100:0}% of the day left, carries {string.Join(", ", Enum.GetValues<Ware>().Where(w => me.Has(w) > 0).Select(w => $"{me.Has(w)} {Realm.Named(w)}"))}"); if (day == 1) await Snap("05-the-day-after-the-work");
+                 FolkDo("folk:morning"); while (_skip != null) await Frames(1); await Frames(5);
+             }
+-            Check(worked > 0 && me.Coins > had / 4, $"fourteen days by a craft: {had:N0} coins became {me.Coins:N0}, about {played / 60:0.0} minutes at the keyboard, walking included; {string.Join(", ", me.Learnt().Select(l => $"{l.What} {Mastery.Level(l.Skill)}"))}"); GD.Print($"trade --   {_realm.Ambitions(me, MyPoint).First(a => a.Id == "trade").Next?.How}"); ShowAims(true); await Frames(3); await Snap("06-what-comes-next");
++            Check(worked > 0 && me.Coins > had / 4, $"{days} days: {had:N0} coins became {me.Coins:N0}{(heart == "stall" ? $", {fetched:N0} fetched from the stall, {_realm.Booths.Where(b => b.Stands && b.Keeper == me).Sum(b => b.Till):N0} in its till" : "")}, about {played / 60:0.0} minutes at the keyboard, walking included; {string.Join(", ", me.Learnt().Select(l => $"{l.What} {Mastery.Level(l.Skill)}"))}"); GD.Print($"trade --   {_realm.Ambitions(me, MyPoint).First(a => a.Id == heart).Next?.How}"); ShowAims(true); await Frames(3); await Snap("06-what-comes-next");
+         }
+         catch (Exception e) { GD.PrintErr(e); bad++; }
+         finally { RenderingServer.RenderLoopEnabled = true; GD.Print($"trade done, {bad} failing"); GetTree().Quit(bad == 0 ? 0 : 1); }
+diff --git a/godot/RealmKeep.cs b/godot/RealmKeep.cs
+index 711627eb..fda9dca1 100644
+--- a/godot/RealmKeep.cs
++++ b/godot/RealmKeep.cs
+@@ -25,7 +25,7 @@ public partial class RealmMain
+     /// <summary>The land to go on with, or null for a new one. Runs that take pictures or measure neither open one nor leave one behind.</summary>
+     Kept? OpenKept(string[] args)
+     {
+-        string? file = _openNext; _openNext = null; _opened = file != null; _keeps = !args.Any(a => a is "--folk-shots" or "--feel-shots" or "--wild-shots" or "--roof-shots" or "--land-shots" or "--trade-shots" or "--realm-shots" or "--realm-fps");
++        string? file = _openNext; _openNext = null; _opened = file != null; _keeps = !args.Any(a => a is "--folk-shots" or "--feel-shots" or "--wild-shots" or "--roof-shots" or "--land-shots" or "--trade-shots" or "--stall-shots" or "--realm-shots" or "--realm-fps");
+         if (file == null) { if (!_keeps || _nextSeed != 1) return null; file = args.Contains("--seed") ? LandFile : Lands().FirstOrDefault(); }
+         if (file == null) return null;
+         try
+diff --git a/src/LivingWorld.Sim/Realm/RealmAmbitions.cs b/src/LivingWorld.Sim/Realm/RealmAmbitions.cs
+index 11cbd8dd..06db805e 100644
+--- a/src/LivingWorld.Sim/Realm/RealmAmbitions.cs
++++ b/src/LivingWorld.Sim/Realm/RealmAmbitions.cs
+@@ -121,6 +121,14 @@ public sealed partial class Realm
+             var c = Callings.Of(l.Job)!; var set = GearHere(who, s.Centre).FirstOrDefault(g => g.Job == l.Job);
+             return $"What {s.Name} pays best for is a {c.Name}: about {l.Gain + l.Hire:N0} coins a day with your own gear. For {c.KitName} it takes {string.Join(", ", c.Kit.Select(k => Counted(Math.Ceiling(k.N), k.W)))} and about {ADays(c.KitDays / 0.7)}{(set.Price > 0 ? $", or {set.Price:N0} coins for the {NameOf(Families[set.Family])} family's" : "")}. K where you want it.";
+         }
++        // Where a stall would pay, and what it would live on.
++        string Pitch()
++        {
++            string planks = $"It takes {StallPlanks} planks, and you carry {who.Has(Ware.Plank)}.";
++            if (StallFor(who) is not { } best) return _benches.Exists(x => x.Keeper == who && x.Lent < 0 && x.Gear.Ready) ? $"Have a day's goods from your workshop in hand and three days' pay for a helper and the ground. Bread, meat, flour and ale go fastest. {planks}" : $"Get a workshop first. A helper and the ground cost {(Nearest() is { } by ? $"about {StallCosts(by):N0} coins" : "coins")} every day, and only goods you make yourself pay for that. {planks}";
++            string of = best.Of.Count > 0 ? $" {Large(Named(best.Of[0].What))} at {best.Of[0].Price:N0} from the {NameOf(Families[best.Of[0].Family])} family in {Places[Families[best.Of[0].Family].Place].Name} would go for about {best.Of[0].Sells:N0} there." : "";
++            return $"One in {best.Seat.Name} would bring about {best.ADay:N0} coins a day, with a helper and the ground paid.{of} {planks} J opens it.";
++        }
+         string Short() { if (Nearest() is not { } s) return ""; var m = s.Market; var all = Enumerable.Range(0, (int)Ware.Building).Where(w => m.Unmet[w] >= 0.5).OrderByDescending(w => m.Unmet[w] * m.Price[w]).Take(3).Select(w => Named((Ware)w)).ToList(); return all.Count == 0 ? "" : $" In {s.Name} there is not enough {string.Join(", ", all)}."; }
+         Settlement? Nearest() => Places.Where(p => p.Living && !Shuns(p, who)).OrderBy(p => Map.Distance(p.Centre, at)).FirstOrDefault();
+ 
+@@ -129,7 +137,7 @@ public sealed partial class Realm
+             var stalls = _booths.Where(b => b.Keeper == who && b.Stands).ToList(); bool helped = _benches.Exists(b => b.Keeper == who && b.HandOn >= 0) || HoldingOf(who) is { Came: > 0 } || _hostels.Exists(h => h.Keeper == who && h.Host >= 0);
+             all.Add(new("stall", "A business that runs without you", "Coin that comes in while you are off in the woods.", new Rung[]
+             {
+-                new("A stall at the market", $"Open one in a village with a market. It takes {StallPlanks} planks, and you carry {who.Has(Ware.Plank)}.", stalls.Count > 0, who.Has(Ware.Plank) / (double)StallPlanks),
++                new("A stall at the market", Pitch(), stalls.Count > 0, who.Has(Ware.Plank) / (double)StallPlanks),
+                 new("Something sold from it", $"Put on it what people are short of, for less than the others ask.{Short()}", Once("sold", stalls.Exists(b => b.TookToday > 0))),
+                 new("Somebody to mind it", "Whoever has no work of their own will do it for a wage.", Once("clerk", stalls.Exists(b => b.Clerk >= 0))),
+                 new("Hands for other work", "At your bench, on your land or at your door: they come if the pay is right.", Once("hands", helped)),
+diff --git a/src/LivingWorld.Sim/Realm/RealmLivings.cs b/src/LivingWorld.Sim/Realm/RealmLivings.cs
+index a93f50df..337503fc 100644
+--- a/src/LivingWorld.Sim/Realm/RealmLivings.cs
++++ b/src/LivingWorld.Sim/Realm/RealmLivings.cs
+@@ -91,7 +91,9 @@ public sealed partial class Realm
+         double Until(Living l) => l.Stuff + Math.Max(0, Callings.Of(l.Job)!.KitDays / 0.7 / Able(who) + 4 - Fare(who)) * s.Market.Plain;
+         // One day's work finds buyers more easily than twenty: what the village goes through in a day, and is short of, says how long it lasts.
+         double Lasts(Livelihood c) => Math.Min(1, c.Makes.Max(m => (s.Market.Sold[(int)m.W] * 0.5 + s.Market.Unmet[(int)m.W]) / Math.Max(0.5, m.N * HandAt(who, c.Job))));
+-        return LivingsHere(who, s).Select(l => Steady(l, s)).Where(l => l.Gain + l.Hire >= 15 && Comes(l) > 0 && Costs(l) + Until(l) <= who.Coins).OrderByDescending(l => Comes(l) * (1 + 2 * Math.Max(0, Has(l)))).Cast<Living?>().FirstOrDefault();
++        // Whoever has their heart on a stall looks first for a craft that could keep one.
++        double Keeps(Living l) => who.HeartOn == "stall" && ADayOnAStall(who, s, l.Job) - StallCosts(s) >= 10 ? 2 : 1;
++        return LivingsHere(who, s).Select(l => Steady(l, s)).Where(l => l.Gain + l.Hire >= 15 && Comes(l) > 0 && Costs(l) + Until(l) <= who.Coins).OrderByDescending(l => Comes(l) * (1 + 2 * Math.Max(0, Has(l))) * Keeps(l)).Cast<Living?>().FirstOrDefault();
+     }
+     /// <summary>What they still have to buy before they can put that gear together here, and who has it. What is null they have, or nobody sells.</summary>
+     (Ware What, int Count, int Family, int Price)? KitFor(Settler who, Livelihood c, Settlement s)
+@@ -109,11 +111,16 @@ public sealed partial class Realm
+     /// <summary>Whether they have enough by them for a spell at it.</summary>
+     static bool CanWork(Settler who, Bench x) => x.Gear.Ready ? Callings.Of(x.Job)!.Takes.All(t => x.Stock[(int)t.W] + who.Has(t.W) >= t.N * HandAt(who, x.Job) * ASpell * 0.1) : Lacks(x).All(l => who.Has(l.W) >= l.N);
+ 
++    /// <summary>Whether somebody means to live by what they make. Whoever wants a stall does too: there is seldom a living in only buying and selling.</summary>
++    static bool WantsTrade(Settler who) => who.HeartOn is "trade" or "stall";
++    /// <summary>What they are gathering for gear of their own, and will not part with.</summary>
++    HashSet<Ware> Plans(Settler who, Settlement s) => WantsTrade(who) && who.Coins >= 50 && !_benches.Exists(b => b.Keeper == who && b.Lent < 0) && SetsUpAs(who, s) is { } up ? Callings.Of(up.Job)!.Kit.Select(k => k.W).ToHashSet() : new();
++
+     /// <summary>The household here that would give most for what they carry and can spare, and what for.</summary>
+     (int Family, long Coins, List<(Ware What, int Count)> For)? Buyer(Settler who, Settlement s)
+     {
+         (int, long, List<(Ware, int)>)? best = null; double fare = Fare(who);
+-        var plans = who.HeartOn == "trade" && who.Coins >= 50 && !_benches.Exists(b => b.Keeper == who && b.Lent < 0) && SetsUpAs(who, s) is { } up ? Callings.Of(up.Job)!.Kit.Select(k => k.W).ToHashSet() : new();
++        var plans = Plans(who, s);
+         foreach (int i in s.Families) if (!Families[i].Gone)
+         {
+             long sum = 0; var what = new List<(Ware, int)>(); long purse = Families[i].Coins;
+diff --git a/src/LivingWorld.Sim/Realm/RealmPlayer.cs b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+index 69036b89..b62152c0 100644
+--- a/src/LivingWorld.Sim/Realm/RealmPlayer.cs
++++ b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+@@ -242,7 +242,7 @@ public sealed partial class Realm
+         if (!b.Stands || b.Clerk >= 0) return false; var who = WouldMind(Places[b.Place], b.Keeper).FirstOrDefault(p => soul < 0 || p.Id == soul);
+         if (who == null) return false; b.Clerk = who.Id; b.Wage = (int)Math.Ceiling(Asks(who)); who.Doing = Doing.Work; Know(b.Keeper, who.Family); b.Keeper.Touch(); return true;
+     }
+-    public int Shelve(Booth b, Ware w, int count) { if (!b.Stands || Callings.Service(w)) return 0; int n = Math.Min(Math.Min(count, b.Keeper.Has(w)), (int)((Booth.Holds - b.Weight) / Math.Max(0.1, Callings.Weighs[(int)w]))); if (n <= 0 || !b.Keeper.Spend(w, n)) return 0; b.Books.Stock[(int)w] += n; if (b.Books.Ask[(int)w] == 0) b.Books.Ask[(int)w] = Math.Max(1, (int)Places[b.Place].Market.Price[(int)w]); return n; }
++    public int Shelve(Booth b, Ware w, int count) { if (!b.Stands || Callings.Service(w)) return 0; int n = Math.Min(Math.Min(count, b.Keeper.Has(w)), (int)((Booth.Holds - b.Weight) / Math.Max(0.1, Callings.Weighs[(int)w]))); if (n <= 0 || !b.Keeper.Spend(w, n)) return 0; b.Books.Stock[(int)w] += n; if (b.Books.Ask[(int)w] == 0) b.Books.Ask[(int)w] = GoesFor(Places[b.Place].Market, w); return n; }
+     public int Unshelve(Booth b, Ware w, int count) { int n = b.Keeper.Take(w, Math.Min(count, b.Has(w))); b.Books.Stock[(int)w] -= n; return n; }
+     public bool SetAsk(Booth b, Ware w, int price) { if (!b.Stands || price < 1 || price > 1_000_000) return false; b.Books.Ask[(int)w] = price; b.Keeper.Touch(); return true; }
+     /// <summary>Puts coins in the till, or takes them out if the number is negative. Returns what was moved.</summary>
+diff --git a/src/LivingWorld.Sim/Realm/RealmProspects.cs b/src/LivingWorld.Sim/Realm/RealmProspects.cs
+index eaa07ee1..119b1ee6 100644
+--- a/src/LivingWorld.Sim/Realm/RealmProspects.cs
++++ b/src/LivingWorld.Sim/Realm/RealmProspects.cs
+@@ -31,7 +31,7 @@ public sealed partial class Realm
+         if (near.Count == 0 && Places.Where(s => s.Living).OrderBy(s => Map.Distance(s.Centre, at)).FirstOrDefault() is { } far) return new() { new($"place.{far.Id}", ProspectKind.Need, $"Find your way to {far.Name}", $"{far.People} people live there. Nobody is nearer.", far.Centre, 0, 0, Map.Distance(far.Centre, at)) };
+         if (near.Count == 0) return all;
+         var here = near[0]; var open = here.Families.Select(i => Families[i]).Where(f => !f.Gone && f.Members.Count > 0 && !Shuns(f, who)).ToList();
+-        Needs(); Craft(); foreach (var s in near) Work(s); Fights();
++        Needs(); Craft(); if (StallAsks(who, at) is { } booth) Put("stall.best", ProspectKind.Need, booth.What, booth.Why, booth.To, who.HeartOn == "stall" ? 4.6 : 3, booth.Pay); foreach (var s in near) Work(s); Fights();
+         var needs = all.Where(a => a.Kind == ProspectKind.Need).OrderByDescending(a => a.Worth).Take(2).ToList(); var fight = all.Where(a => a.Kind == ProspectKind.Fight).OrderByDescending(a => a.Worth).Take(1).ToList(); var gain = all.Where(a => a.Kind == ProspectKind.Gain).OrderByDescending(a => a.Worth).Take(1).ToList();
+         // Not three of a kind: of work of one sort for one village only the best is worth a line.
+         var work = all.Where(a => a.Kind == ProspectKind.Work).GroupBy(a => string.Join('.', a.Id.Split('.')[..3])).Select(g => g.MaxBy(a => a.Worth)!).OrderByDescending(a => a.Worth).Take(Math.Max(1, most - needs.Count - gain.Count - fight.Count));
+@@ -80,7 +80,7 @@ public sealed partial class Realm
+                         { led = true; Put(Id, ProspectKind.Need, $"Fetch {Named(none)} from {s.Name}", $"Nobody in {here.Name} can spare any for {c.KitName}. There they ask {has.Price:N0} each, {Map.Distance(at, s.Centre) / 1000:0.0} km off.{(none == Ware.Log ? " Or fell a few trees yourself." : "")}", s.Centre, 4.5); break; }
+             }
+             // Whoever has tried a craft and wants to live by one is better off with gear of their own.
+-            bool heart = who.HeartOn == "trade"; var offer = led || left < 0.5 || bench is { Gear.Ready: true } ? default : LivingsHere(who, here, left).FirstOrDefault(x => x.Family >= 0 && x.Gain >= (heart && !who.Done.Contains("craft") ? 1 : 15));
++            bool heart = WantsTrade(who); var offer = led || left < 0.5 || bench is { Gear.Ready: true } ? default : LivingsHere(who, here, left).FirstOrDefault(x => x.Family >= 0 && x.Gain >= (heart && !who.Done.Contains("craft") ? 1 : 15));
+             // Bare hands get little more than half as much done, at a bench as on the land.
+             if (who.Has(Ware.Tool) == 0 && (heart || bench != null || HoldingOf(who) is { Strips.Count: > 0 }) && open.SelectMany(f => Dealing(who, f.Id).Where(b => b.Sells && b.What == Ware.Tool && b.Price <= who.Coins * 0.5).Select(b => (f, b))).OrderBy(x => x.b.Price).FirstOrDefault() is { f: not null } t)
+                 Put("tool", ProspectKind.Need, $"Buy a tool from the {NameOf(t.f)} family", $"They ask {t.b.Price:N0}. With bare hands you get little more than half as much done in a day, on the land or at a bench.", Door(t.f), 4.8);
+diff --git a/src/LivingWorld.Sim/Realm/RealmStalls.cs b/src/LivingWorld.Sim/Realm/RealmStalls.cs
+new file mode 100644
+index 00000000..910984fe
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmStalls.cs
+@@ -0,0 +1,109 @@
++namespace LivingWorld.Sim;
++
++/// <summary>Goods that would go on a stall at a market, and who near it has them cheap.</summary>
++/// <param name="Family">Who sells them, <paramref name="Price"/> being what they ask for one.</param>
++/// <param name="Sells">What one would go for on the stall.</param>
++/// <param name="ADay">About how many of them a day the people there would take from one more stall.</param>
++public readonly record struct Freight(Ware What, int Family, int Count, int Price, int Sells, double ADay);
++
++/// <summary>What a stall of a player's could live on.</summary>
++public sealed partial class Realm
++{
++    /// <summary>For how many days ahead a stall is filled.</summary>
++    const double Stocked = 4;
++    /// <summary>How far from their bench somebody would keep a stall, in metres.</summary>
++    const double Nearby = 1500;
++
++    /// <summary>About how many of a ware a day would go from one more stall at this market. Of food they buy whatever they are short of; for the rest they do not go looking. Most fell their own logs and make do with an old tool.</summary>
++    public static double WouldGo(Market m, Ware w) => w is Ware.Tool or Ware.Log ? m.Sold[(int)w] * 0.1 : m.Sold[(int)w] * 0.4 + (Callings.Food(w) && w != Ware.Flour ? m.Unmet[(int)w] * 0.5 : 0);
++    /// <summary>What a thing would have to be on a stall for to go: a little under what others ask.</summary>
++    public int GoesFor(Market m, Ware w)
++    {
++        double least = m.Price[(int)w]; foreach (int i in Places[m.Seat].Families) if (!Families[i].Gone && Families[i].Ask[(int)w] > 0 && Families[i].Stock[(int)w] >= 5) least = Math.Min(least, Families[i].Ask[(int)w]);
++        return Math.Max(1, (int)(Math.Max(least, m.Price[(int)w] * 0.7) * 0.96));
++    }
++    static string Large(string s) => s.Length == 0 ? s : char.ToUpper(s[0]) + s[1..];
++    /// <summary>What a day at a stall here costs before anything is sold.</summary>
++    public long StallCosts(Settlement s) => RentAt(s) + ClerkAsks(s);
++
++    /// <summary>What somebody could buy from the households in and round a market and sell on a stall there for more, what would earn most first.</summary>
++    public List<Freight> FreightFor(Settler who, Settlement seat)
++    {
++        var all = new List<Freight>(); var m = seat.Market; var from = WalkFrom(who, seat).Prepend(seat).SelectMany(p => p.Families).Where(i => !Families[i].Gone).SelectMany(i => Dealing(who, i).Where(b => b.Sells).Select(b => (Family: i, b))).ToList();
++        foreach (var g in from.GroupBy(x => x.b.What))
++        {
++            double aDay = WouldGo(m, g.Key); if (aDay < 0.2) continue; int sells = GoesFor(m, g.Key), room = (int)Math.Ceiling(WouldGo(m, g.Key) * Stocked); 
++            if (g.Where(x => x.b.Price < sells * 0.85).OrderByDescending(x => (sells - x.b.Price) * Math.Min(room, x.b.Count)).Select(x => (x.Family, x.b)).FirstOrDefault() is not { b.Count: > 0 } best) continue;
++            if ((sells - best.b.Price) * Math.Min(aDay, Math.Min(room, best.b.Count) / Stocked) < 5) continue;
++            all.Add(new(g.Key, best.Family, Math.Min(room, best.b.Count), best.b.Price, sells, WouldGo(m, g.Key)));
++        }
++        return all.OrderByDescending(f => (f.Sells - f.Price) * Math.Min(f.ADay, f.Count / Stocked)).ToList();
++    }
++
++    /// <summary>What of the goods somebody carries could go on a stall: what they do not need for themselves.</summary>
++    public int ToSpare(Settler who, Ware w)
++    {
++        int has = who.Has(w); if (has == 0 || Callings.Service(w)) return 0; if (w == Ware.Tool) return has - 1;
++        if (_benches.Exists(x => x.Keeper == who && x.Lent < 0 && (Callings.Of(x.Job)!.Takes.Any(t => t.W == w) || !x.Gear.Ready && Callings.Of(x.Job)!.Kit.Any(k => k.W == w)))) return 0;
++        // Grain is what they keep to eat, if they have it: everything else fetches more.
++        if (w == Ware.Grain) return Math.Max(0, has - (int)Math.Ceiling(4 / Callings.Feeds[(int)w]));
++        return Callings.Food(w) ? (int)Math.Min(has, Math.Max(0, Fare(who) - 4) / Callings.Feeds[(int)w]) : has;
++    }
++    /// <summary>What a stall at this market would bring them a day once the helper and the ground are paid: from what they make at a bench of their own near it, and from what they could buy round about and carry there.</summary>
++    public double StallBrings(Settler who, Settlement seat, List<Freight> freight) => OwnGoods(who, seat) - StallCosts(seat) + freight.Take(3).Sum(f => (f.Sells * (1 - seat.Dues) - f.Price) * Math.Min(f.ADay, f.Count / Stocked));
++    /// <summary>What a day's work at their own benches near a market would fetch on a stall there.</summary>
++    double OwnGoods(Settler who, Settlement seat) => _benches.Where(x => x.Keeper == who && x.Lent < 0 && x.Gear.Ready && Map.Distance(x.At, seat.Centre) < Nearby).Sum(x => ADayOnAStall(who, seat, x.Job));
++    // Less what the stuff for them costs: whoever sells half a day's work buys stuff for half a day.
++    double ADayOnAStall(Settler who, Settlement seat, Job job)
++    {
++        var c = Callings.Of(job)!; double hand = HandAt(who, job), share = Math.Min(1, c.Makes.Max(k => WouldGo(seat.Market, k.W) / Math.Max(0.1, k.N * hand)));
++        return c.Makes.Sum(k => Math.Min(WouldGo(seat.Market, k.W), k.N * hand) * GoesFor(seat.Market, k.W)) * (1 - seat.Dues) - share * c.Takes.Sum(t => t.N * hand * seat.Market.Price[(int)t.W]);
++    }
++    /// <summary>What the goods they made themselves and carry now would fetch at a market.</summary>
++    double InHand(Settler who, Settlement seat) => _benches.Where(x => x.Keeper == who && x.Lent < 0).SelectMany(x => Callings.Of(x.Job)!.Makes).Select(k => k.W).Distinct().Sum(w => Math.Min(ToSpare(who, w) - (w == Ware.Plank && !_booths.Exists(b => b.Stands && b.Keeper == who) ? Math.Min(StallPlanks, who.Has(w)) : 0), WouldGo(seat.Market, w) * Stocked) * GoesFor(seat.Market, w));
++    /// <summary>The market near here where a stall would bring them most, and what it would bring in a day. Null if there is none, or it would lose money at all of them.</summary>
++    public (Settlement Seat, double ADay, List<Freight> Of)? StallFor(Settler who)
++    {
++        // Buying and selling alone seldom pays for a helper, and one bad week ruins whoever tries it. What they make themselves has to carry the stall.
++        (Settlement, double, List<Freight>)? best = null; double most = 0;
++        foreach (var s in Places.Where(s => s.Living && s.Market.Seat == s.Id && !Shuns(s, who) && _benches.Exists(x => x.Keeper == who && x.Lent < 0 && x.Gear.Ready && Map.Distance(x.At, s.Centre) < Nearby)))
++        {
++            double own = OwnGoods(who, s) - StallCosts(s); if (own < 10 || own <= most || InHand(who, s) < StallCosts(s) || who.Coins < StallCosts(s) * 3) continue; var of = FreightFor(who, s); most = own; best = (s, StallBrings(who, s, of), of);
++        }
++        return best;
++    }
++
++    /// <summary>The next thing to do for a stall, one after another under one name: the planks, the ground, somebody to mind it, goods on it, and what it has taken.</summary>
++    (string What, string Why, Point To, long Pay)? StallAsks(Settler who, Point at)
++    {
++        var b = _booths.Where(b => b.Stands && b.Keeper == who).OrderBy(b => Map.Distance(Places[b.Place].Centre, at)).FirstOrDefault();
++        if (b == null)
++        {
++            if (StallFor(who) is not { } best || who.HeartOn != "stall" && best.ADay < 40) return null; var seat = best.Seat; int lacks = StallPlanks - who.Has(Ware.Plank); string pays = $"A stall there would bring about {best.ADay:N0} coins a day.";
++            if (lacks <= 0) return ($"Take a stall in {seat.Name}", $"{pays} J opens it.", seat.Centre, 0);
++            if (Cheapest(Ware.Plank, Places.Where(p => p.Living && !Shuns(p, who)).OrderBy(p => Map.Distance(p.Centre, at)).Take(3)) is not { } q || q.B.Price * lacks + StallCosts(seat) * 4 > who.Coins) return null;
++            int n = Math.Min(lacks, q.B.Count); return ($"Buy {Counted(n, Ware.Plank)} from the {NameOf(Families[q.Family])} family", $"For a stall in {seat.Name}. {pays[(pays.IndexOf("would", StringComparison.Ordinal))..].Insert(0, "It ")} They ask {q.B.Price:N0} each.", HomeOf(Families[q.Family]), 0);
++        }
++        var s = Places[b.Place]; var m = s.Market; double far = Map.Distance(s.Centre, at); bool here = far < s.Streets.Reach + 100;
++        long costs = StallCosts(s); double left = Enumerable.Range(0, (int)Ware.Building).Sum(w => Math.Min(b.Has((Ware)w), WouldGo(m, (Ware)w)) * b.Ask((Ware)w));
++        bool worth = b.Till + who.Coins >= costs * 3 && (left + InHand(who, s) >= costs); if (b.Clerk < 0 && worth) return ($"Find somebody to mind your stall in {s.Name}", $"It is shut until then. It costs about {ClerkAsks(s):N0} coins a day out of the till, which holds {b.Till:N0}. J has your stall.", s.Centre, 0);
++        if (b.Clerk < 0) return Shut();
++        var plans = Plans(who, s); var mine = Enumerable.Range(0, (int)Ware.Building).Select(w => (W: (Ware)w, N: Math.Min(ToSpare(who, (Ware)w), (int)Math.Ceiling(WouldGo(m, (Ware)w) * Stocked * 2) - b.Has((Ware)w)))).Where(x => x.N > 0 && !plans.Contains(x.W) && WouldGo(m, x.W) >= 0.2).OrderByDescending(x => x.N * GoesFor(m, x.W)).ToList();
++        if (mine.Count > 0) return ($"Put your {string.Join(" and ", mine.Take(2).Select(x => Named(x.W)))} on the stall in {s.Name}", $"{string.Join(", ", mine.Take(2).Select(x => $"{Large(Named(x.W))} would go for about {GoesFor(m, x.W):N0}, {Math.Max(1, WouldGo(m, x.W)):0} a day"))}.", s.Centre, (long)mine.Sum(x => (double)x.N * GoesFor(m, x.W)));
++        // What it is to earn in a day has to be on it first.
++        if (left < costs * 2 && FreightFor(who, s).Where(f => f.Price * 2 <= who.Coins && b.Has(f.What) < f.ADay * 1.5).Cast<Freight?>().FirstOrDefault() is { } go)
++        {
++            int n = Math.Max(1, (int)Math.Min(go.Count, Math.Min(who.Coins / 2 / go.Price, who.RoomFor(go.What)))); var from = Families[go.Family];
++            return ($"Buy {Counted(n, go.What)} from the {NameOf(from)} family", $"For your stall{(from.Place != s.Id ? $" in {s.Name}" : "")}. They ask {go.Price:N0} each, and it would go for about {go.Sells:N0}.{(from.Place != s.Id ? $" They live in {Places[from.Place].Name}." : "")}", HomeOf(from), (long)n * (go.Sells - go.Price));
++        }
++        long keep = costs * 3;
++        if (b.Till > keep * 2 || who.Coins < 100 && b.Till > keep + 30) return ($"Fetch {b.Till - keep:N0} coins from your stall{(here ? "" : $" in {s.Name}")}", $"{(b.TookToday > 0 ? $"It took {b.TookToday:N0} yesterday. " : "")}The rest pays the helper and the ground for three days.", s.Centre, b.Till - keep);
++        // Sold out is no reason to give it up while there is a bench near that fills it again.
++        if (left < 1 && here && b.Till <= keep && (b.Till < costs || OwnGoods(who, s) <= costs)) return Shut();
++        return null;
++
++        (string, string, Point, long) Shut() => ($"Give up your stall in {s.Name}, or fill it", $"It costs {costs:N0} coins a day, and there is nothing on it now that would bring that in. You get the planks back.", s.Centre, 0);
++
++        (int Family, Bargain B)? Cheapest(Ware w, IEnumerable<Settlement> among) => among.SelectMany(p => p.Families).Where(i => !Families[i].Gone).SelectMany(i => Dealing(who, i).Where(b => b.Sells && b.What == w && b.Price <= who.Coins).Select(b => (i, b))).OrderBy(x => x.b.Price).Select(x => ((int, Bargain)?)x).FirstOrDefault();
++    }
++}
+diff --git a/tests/LivingWorld.Tests/StallOfOnesOwn.cs b/tests/LivingWorld.Tests/StallOfOnesOwn.cs
+new file mode 100644
+index 00000000..0357cd12
+--- /dev/null
++++ b/tests/LivingWorld.Tests/StallOfOnesOwn.cs
+@@ -0,0 +1,51 @@
++using LivingWorld.Sim;
++
++namespace LivingWorld.Tests;
++
++/// <summary>A stall that earns while its keeper is away: who is told to take one, and what they are led to do with it.</summary>
++public class StallOfOnesOwn
++{
++    static (Realm Land, Settler Me, Settlement Home, Bench? Oven) Baker(bool bench, int market = 0)
++    {
++        var land = new Realm(new RealmOptions { Seed = 2 }); land.RunDays(World.DaysPerYear * 8);
++        var home = land.Places.Where(p => p.Living && p.Market.Seat == p.Id).OrderByDescending(p => p.People).ElementAt(market); var me = land.Settle(2000); land.SetHeart(me, "stall"); me.Take(Ware.Tool, 2); me.Take(Ware.Grain, 40);
++        Bench? oven = null;
++        if (bench)
++        {
++            for (int i = 0; i < 900 && oven == null; i++) { double q = 6 + i * .3; oven = land.BeginShop(me, new Point(home.Centre.X + q * Math.Cos(i * 2.4), home.Centre.Y + q * Math.Sin(i * 2.4)), Job.Baker); }
++            Assert.NotNull(oven); foreach (var (w, n) in Callings.Of(Job.Baker)!.Kit) me.Take(w, (int)Math.Ceiling(n));
++            for (int d = 0; d < 12 && !oven!.Gear.Ready; d++) { while (land.WorkShop(me, oven.At).Done) { } land.StepDay(); }
++            Assert.True(oven!.Gear.Ready);
++        }
++        return (land, me, home, oven);
++    }
++
++    [Fact]
++    public void Nobody_is_sent_to_the_market_with_nothing_of_their_own_to_sell()
++    {
++        var (land, me, home, _) = Baker(false); me.Take(Ware.Plank, 8);
++        Assert.Null(land.StallFor(me)); Assert.DoesNotContain(land.Prospects(me, home.Centre, 9, 12), p => p.Id == "stall.best");
++        var (with, baker, seat, _) = Baker(true); Assert.Null(with.StallFor(baker));
++    }
++
++    [Fact]
++    public void A_baker_with_bread_is_led_to_a_stall_that_takes_coins_while_they_are_away()
++    {
++        // Not every village buys enough bread to keep a stall: one of the three largest markets does.
++        var (land, me, home, _) = Enumerable.Range(0, 3).Select(i => { var b = Baker(true, i); b.Me.Take(Ware.Bread, 40); b.Me.Take(Ware.Plank, 8); return b; }).First(b => b.Land.StallFor(b.Me) != null);
++        string Next() => land.Prospects(me, home.Centre, 9, 12).FirstOrDefault(p => p.Id == "stall.best")?.What ?? "";
++        Assert.NotNull(land.StallFor(me)); Assert.StartsWith("Take a stall", Next());
++        var stall = land.OpenBooth(me, home.Id); Assert.NotNull(stall); Assert.StartsWith("Find somebody", Next());
++        land.MoveCoins(stall!, 300); Assert.True(land.HireClerk(stall!)); Assert.StartsWith("Put your", Next());
++        land.Shelve(stall!, Ware.Bread, land.ToSpare(me, Ware.Bread)); land.Shelve(stall!, Ware.Grain, land.ToSpare(me, Ware.Grain));
++        long before = stall!.Till; int bread = stall.Has(Ware.Bread); for (int d = 0; d < 5; d++) land.StepDay();
++        Assert.True(stall.Has(Ware.Bread) < bread, "nobody bought any bread"); Assert.True(stall.Till > before, $"the till went from {before} to {stall.Till}");
++    }
++
++    [Fact]
++    public void They_keep_a_tool_and_something_to_eat()
++    {
++        var land = new Realm(new RealmOptions { Seed = 2 }); land.RunDays(30); var me = land.Settle(100); me.Take(Ware.Tool, 2); me.Take(Ware.Grain, 20); me.Take(Ware.Bread, 10);
++        Assert.Equal(1, land.ToSpare(me, Ware.Tool)); Assert.InRange(land.ToSpare(me, Ware.Grain), 1, 19); Assert.Equal(10, land.ToSpare(me, Ware.Bread));
++    }
++}
+-- 
+2.43.0
+

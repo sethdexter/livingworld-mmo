@@ -1,0 +1,262 @@
+From e168af8e7c00a2bf7273292fb4e42402422a7661 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 08:53:47 +0000
+Subject: [PATCH] Play 10: work is heard of from people and agreed with whoever
+ wants it, not asked of a well
+
+F by a well no longer opens a page. Whoever is spoken to, and any household
+at its door, says what the neighbours want done and shows the way to their
+door; the work is agreed with that household in its own trade box. What the
+village itself wants, its rewards, marches and fines stay on the page that
+anybody opens. The list says 'ask anybody' where it said 'ask at the well'.
+A piece refused on a market place says how a stall of one's own is had (J).
+New run --ask-shots.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFHCzEBGB3FxKoEr8u
+---
+ godot/MainAskShots.cs                       | 48 +++++++++++++++++++++
+ godot/MainFeel.cs                           |  8 ++--
+ godot/MainFolk.cs                           | 38 ++++++++++++----
+ godot/MainWild.cs                           |  2 +-
+ godot/RealmBuild.cs                         |  3 +-
+ src/LivingWorld.Sim/Realm/RealmProspects.cs |  8 ++--
+ 6 files changed, 89 insertions(+), 18 deletions(-)
+ create mode 100644 godot/MainAskShots.cs
+
+diff --git a/godot/MainAskShots.cs b/godot/MainAskShots.cs
+new file mode 100644
+index 0000000..459b8bd
+--- /dev/null
++++ b/godot/MainAskShots.cs
+@@ -0,0 +1,48 @@
++using Godot;
++using LivingWorld.Sim;
++using System;
++using System.Linq;
++using System.Threading.Tasks;
++namespace LivingWorld.View;
++
++// Work is heard of from people and agreed with whoever wants it, never asked of a well: --fixed-fps 20 -- --ask-shots <dir> [--seed n]
++public partial class RealmMain
++{
++    async void RunAskShots(string dir)
++    {
++        DirAccess.MakeDirRecursiveAbsolute(dir); int bad = 0; _asked = false;
++        async Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
++        async Task Snap(string name) { RenderingServer.RenderLoopEnabled = true; await Frames(2); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png"); RenderingServer.RenderLoopEnabled = false; }
++        void Check(bool ok, string what) { GD.Print($"ask {(ok ? "ok  " : "FAIL")} {what}"); if (!ok) bad++; }
++        async Task To(Point p) { _me.Teleport(Main.V(p)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); _rig.Jump(_me.Feet, 22, _rig.Yaw, false); await Frames(6); Look(); }
++        RenderingServer.RenderLoopEnabled = false;
++        try
++        {
++            _shots = null; Opening(false); await Frames(3); _card!.FindChildren("*", "Button", true, false).OfType<Button>().First(b => b.Text == "Begin a new life").EmitSignal(BaseButton.SignalName.Pressed); while (_growTo >= 0) await Frames(1); _shots = dir;
++            await Frames(30); var me = _self!;
++            // A village where some household wants something a newcomer could do.
++            Settlement? s = null; RealmJob? job = null; foreach (var p in _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People)) if (_realm.Board(p.Id).FirstOrDefault(j => j.Client >= 0 && _realm.WhyNot(me, j, listed: true) == null) is { } j) { s = p; job = j; break; }
++            Check(job != null, $"somebody wants something done: {job?.Text} ({s?.Name})"); if (job == null || s == null) return;
++            // By the well, with nobody in reach: nothing is asked of it.
++            var well = s.Works.Where(w => w is { Plan: "well", Done: true }).Select(w => w.Place.At).DefaultIfEmpty(s.Centre).First(); Point? by = null; for (int i = 0; i < 40 && by == null; i++) { var q = new Point(well.X + 3.5 * Math.Cos(i * 0.7), well.Y + 3.5 * Math.Sin(i * 0.7)); await To(q); if (_hand != Hand.Person && _hand != Hand.Stall && _hand != Hand.Door) by = q; }
++            Check(by != null && !(_prompt ?? "").Contains("well"), $"by the well F {(string.IsNullOrEmpty(_prompt) ? "does nothing" : "would: " + _prompt)}"); await Snap("01-by-the-well");
++            // Somebody out of doors is asked what is wanted.
++            int who = -1; Point stood = default; for (int h = 0; h < 30 && who < 0; h++) { for (int i = 0; i < _frame.Count && who < 0; i++) if (_realm.Souls[_frame.Walkers[i].Id] is { Alive: true, Clan: < 0, Family: >= 0 } soul && soul.Years(_realm.Day) >= 14 && _realm.Families[soul.Family].Place == s.Id && soul.Family != job.Client && _frames.Where(soul.Id, Part, _frame) is { Indoors: false } there && Map.Distance(there.At, s.Centre) < s.Streets.Reach && !_frame.Counters.Any(c => Map.Distance(c.At, there.At) < 7)) { who = soul.Id; stood = there.At; } if (who < 0) { Take(_frames.Next()); _hourPart = 0.5; await Frames(2); } }
++            Check(who >= 0, who >= 0 ? $"{_realm.Souls[who].Name} is out of doors at {_frame.Hour}:00" : "nobody is out of doors"); if (who < 0) return;
++            job = _realm.Board(s.Id).FirstOrDefault(j => j.Client >= 0 && _realm.Souls[who].Family != j.Client && _realm.WhyNot(me, j, listed: true) == null) ?? job;
++            await To(new Point(stood.X + 1.2, stood.Y)); for (int i = 0; i < 40 && _hand != Hand.Person; i++) { if (_frames.Where(who, Part, _frame) is { } now) await To(new Point(now.At.X + 1.2, now.At.Y)); await Frames(2); Look(); }
++            Check(_hand == Hand.Person, $"F would: {_prompt}"); Open("person:" + (_hand == Hand.Person ? _handId : who)); await Frames(3); await Snap("02-somebody-to-ask"); FolkDo("folk:jobs"); await Frames(3); await Snap("03-what-is-wanted-here");
++            Check(_page == "jobs" && (_box == null || !_box.Pledges.Any(t => t.Id.StartsWith($"job.{(int)job.Kind}.{job.Client}."))), "what a household wants cannot be agreed behind its back");
++            string key = $"folk:seek:{job.Client}:{(int)job.Kind}:{(int)job.What}:{job.Target}"; FolkDo(key); await Frames(3); var f = _realm.Families[job.Client]; var door = DoorOf(f);
++            Check(_toward != null && Map.Distance(_toward.At, door) < 1, $"the arrow leads to the {_realm.NameOf(f)} family's door, {Map.Distance(door, MyPoint):0} m off"); await Snap("04-the-way-to-their-door");
++            for (int i = 0; i < 5; i++) { Prospecting(true); await Frames(10); } Check(_toward != null && Map.Distance(_toward.At, door) < 1, "and still does a little later");
++            // At their door it is agreed in the one box, as anything is.
++            await To(door); await Frames(10); Prospecting(true); int had = _realm.Tasks.Count(t => t.Who == me && t.State == JobState.Open); Open($"trade:{job.Client}"); await Frames(3);
++            var term = _realm.Terms(me, job.Client, MyPoint).FirstOrDefault(t => t.Job != null && t.Job.Kind == job.Kind && t.Job.What == job.What); Check(term != null, $"the {_realm.NameOf(f)} family ask it themselves: {term?.Name} {term?.Worth}");
++            if (term != null) { FolkDo($"want:{term.Id}"); FolkDo("even"); await Frames(3); await Snap("05-agreed-with-them"); FolkDo($"shake:{_box?.Stamp}"); await Frames(3); Check(_realm.Tasks.Count(t => t.Who == me && t.State == JobState.Open) == had + 1, $"and it is taken on: {_realm.Tasks.LastOrDefault(t => t.Who == me)?.Job.Text}"); }
++            ClosePage(); await Frames(5); await Snap("06-the-work-is-yours");
++        }
++        catch (Exception e) { GD.PrintErr(e); bad++; }
++        finally { RenderingServer.RenderLoopEnabled = true; GD.Print($"ask done, {bad} failing"); GetTree().Quit(bad == 0 ? 0 : 1); }
++    }
++}
+diff --git a/godot/MainFeel.cs b/godot/MainFeel.cs
+index a210625..0544133 100644
+--- a/godot/MainFeel.cs
++++ b/godot/MainFeel.cs
+@@ -14,13 +14,13 @@ public partial class RealmMain
+     /// <summary>Seconds for which everything stands still because a blow has landed, and seconds for which it goes slowly because one has missed.</summary>
+     float _stop, _slow, _shake; double _heldAt = -9, _held, _aimedAt = -9; float _strode; long _coinsHad = -1; bool _winded;
+     readonly Dictionary<int, FoeDoing> _foeWas = new(); Puffs _puffs = null!;
+-    List<Prospect> _prospects = new(); string? _aim; Prospect? _toward; int _aimPart;
++    List<Prospect> _prospects = new(); string? _aim; Prospect? _toward, _doorTold; int _aimPart;
+ 
+     void BeginFeel(string[] args)
+     {
+         AddChild(_sounds = new Sounds { Name = "Sounds" }); AddChild(_puffs = new Puffs { Name = "Puffs" }); _hud.AddFeel(Picks); _land.Landed = (at, size) => { float far = at.DistanceTo(_me.Feet); _sounds.Play(Noise.Crash, 1, far); Shake(0.35f * size / (1 + far / 12)); _puffs.Leaves(at); };
+         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--stall-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunTradeShots(_shots, "stall", 30)).CallDeferred(); } else if (args[i] == "--trade-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunTradeShots(_shots)).CallDeferred(); } else if (args[i] == "--land-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunLandShots(_shots)).CallDeferred(); } else if (args[i] == "--roof-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunRoofShots(_shots)).CallDeferred(); } else if (args[i] == "--wild-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWildShots(_shots)).CallDeferred(); }
+-        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--down-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunDownShots(_shots)).CallDeferred(); } else if (args[i] == "--feel-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunFeelShots(_shots)).CallDeferred(); }
++        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--ask-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunAskShots(_shots)).CallDeferred(); } else if (args[i] == "--down-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunDownShots(_shots)).CallDeferred(); } else if (args[i] == "--feel-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunFeelShots(_shots)).CallDeferred(); }
+     }
+ 
+     // ---- time, and the camera ----
+@@ -131,7 +131,9 @@ public partial class RealmMain
+             _prospects = _realm.Prospects(me, MyPoint, _frame.Hour); _longer = _realm.Ambitions(me, MyPoint);
+             foreach (var t in _realm.Tasks.Where(t => t.Who == me && t.State == JobState.Open)) { int left = t.Due - _realm.Day; jobs.Add(($"job:{_realm.Tasks.ToList().IndexOf(t)}", t.Job.Text.TrimEnd('.'), $"{t.Job.Pay:N0} coins, {(left <= 0 ? "due today" : left == 1 ? "1 day left" : $"{left} days left")}. {(Ready2(t) ? "Go and " + Doing(t.Job) : $"You need {t.Job.Count - t.Did} {Realm.Named(t.Job.What)}")}.", _aim == null && _heading == t)); }
+         }, wait)) return;
+-        if (_aim != null) { _toward = _prospects.FirstOrDefault(p => p.Id == _aim) ?? _toward; if (_toward != null && _prospects.All(p => p.Id != _aim)) { _aim = null; _toward = null; } }
++        // A door somebody was told of is kept to though it is not on the list, until they are at it.
++        if (_doorTold != null && (_aim != _doorTold.Id || Map.Distance(_doorTold.At, MyPoint) < 4)) _doorTold = null;
++        if (_aim != null) { _toward = _prospects.FirstOrDefault(p => p.Id == _aim) ?? _toward; if (_toward != null && _prospects.All(p => p.Id != _aim) && _doorTold == null) { _aim = null; _toward = null; } }
+         Reached(me); _hud.SetProspects(jobs, _prospects, _aim, Realm.Foremost(_longer, me));
+     }
+     void Picks(string id)
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index af9d5a5..b6fdb3a 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -166,7 +166,6 @@ public partial class RealmMain
+             near = TrollSeen; for (int i = 0; i < _crowd.SeenIds.Count; i++) if (_realm.Souls[_crowd.SeenIds[i]].Clan >= 0 && _crowd.SeenAt[i].DistanceTo(feet) is var d && d < near) { near = d; who = _crowd.SeenIds[i]; }
+             if (who >= 0) { _hand = Hand.Person; _handId = who; _prompt = $"F  look at {_realm.Souls[who].Name}"; return; }
+             for (int i = 0; i < _realm.Houses.Count; i++) if (_realm.Houses[i] is { Household: >= 0, Complete: true } h && Map.Distance(h.Pitch.Door, at) < DoorReach) { _hand = Hand.Door; _handId = i; _prompt = $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door"; return; }
+-            foreach (var w in _frame.Works) if (w.Plan == "well" && Map.Distance(w.Place.At, at) < WellReach) { _hand = Hand.Board; _prompt = "F  ask at the well who needs work done"; return; }
+             if (_houses.Inside >= 0) return;
+             if (LookAtLand(at)) return;
+             if (_realm.ByWater(at)) { _hand = Hand.Water; _prompt = Busy ? "" : "F  fish  ·  C  gather what grows"; return; }
+@@ -354,7 +353,7 @@ public partial class RealmMain
+                 case "evening": gone = !Asked("A bar by ", "", out title, out note); break;
+             }
+             // What the whole village is spoken to about lies in the same box, one matter at a time.
+-            if (!gone && Topic(_page) is not Talk.All and var about && Here() is { } s) _box = LivingWorld.Net.Box.With(_realm, _self!, _realm.Terms(_self!, s.Id, about, MyPoint), _swap);
++            if (!gone && Topic(_page) is not Talk.All and var about && Here() is { } s) { var said = Said(s, about, MyPoint); _box = about == Talk.Work && said.Count == 0 ? null : LivingWorld.Net.Box.With(_realm, _self!, said, _swap); }
+         }, wait)) return;
+         _pagedAt = _time;
+         box = _box; if (gone) ClosePage(); else _hud.SetFolk(title, note, rows, box);
+@@ -371,6 +370,7 @@ public partial class RealmMain
+         // Everything they deal in lies in the one box: goods and coins, and what else can be agreed to with them (work, a bed, an arm from their smith).
+         var gear = f.Gear.Select(g => g.Ready ? $"They have {Callings.Of(g.Job)!.KitName}{(g.Worn >= 1 ? ", worn out" : g.Worn > 0.6 ? ", much worn" : "")}." : $"They are getting together {Callings.Of(g.Job)!.KitName}.").Distinct().ToList(); if (gear.Count > 0) note = "[color=#998c75]" + string.Join(" ", gear) + "[/color]";
+         _box = LivingWorld.Net.Box.With(_realm, me, family, _swap, MyPoint);
++        rows.Add(new("", ("folk:jobs", "Ask what their neighbours want done", true)));
+         return true;
+     }
+ 
+@@ -383,7 +383,7 @@ public partial class RealmMain
+         if (_realm.Souls[id] is { Alive: true, Clan: >= 0 }) { if (_frames.Where(id, Part, _frame) is not { Indoors: false } seen || Map.Distance(seen.At, MyPoint) > TrollSeen + 2) return false; var (who, what, known) = _frames.Describe(id); title = who; note = $"[color=#998c75]{what}[/color]\n" + string.Join("\n", known); return true; }
+         if (_realm.Souls[id] is not { Alive: true, Family: >= 0 } p || _frames.Where(id, Part, _frame) is not { Indoors: false } there || Map.Distance(there.At, MyPoint) > HireBoard.Near) return false;
+         var (name, line, facts) = _frames.Describe(id); title = name; note = $"[color=#998c75]{line}[/color]\n" + string.Join("\n", facts);
+-        rows.Add(new("", ("folk:jobs", "Ask who needs work done", true), ("folk:beds", "Ask for a bed", true)));
++        rows.Add(new("", ("folk:jobs", "Ask what people here want done", true), ("folk:beds", "Ask for a bed", true)));
+         if (_realm.Shuns(_realm.Families[p.Family], _self!)) note += "\nThey want nothing to do with you."; else if (_realm.TakesFrom(_self!, id)) _box = LivingWorld.Net.Box.With(_realm, _self!, p.Family, _swap, MyPoint);
+         rows.Add(new("[color=#998c75]Against the law, if anybody sees and tells:[/color]", ($"folk:rob:{id}", "Demand their purse", true), ($"folk:steal:{id}", "Take what they have", true), ($"folk:kill:{id}", "Kill them", true)));
+         return true;
+@@ -396,10 +396,19 @@ public partial class RealmMain
+     /// <summary>A page that is nothing but what the village has to say on one matter.</summary>
+     bool Asked(string about, string says, out string title, out string note) { title = note = ""; if (Here() is not { } s) return false; title = about + s.Name; note = says; return true; }
+ 
++    /// <summary>What a village has to say on a matter to whoever asks about. Work that one household wants done is that household's to agree: it is only told of here.</summary>
++    List<Term> Said(Settlement s, Talk about, Point at) { var all = _realm.Terms(_self!, s.Id, about, at); if (about == Talk.Work) all.RemoveAll(t => t.Job is { Client: >= 0 }); return all; }
++    Point DoorOf(Family f) => Realm.Roofed(f) ? f.Home!.Pitch.Door : _realm.HomeOf(f);
++
+     bool JobsPage(List<TownRow> rows, out string title, out string note)
+     {
+-        title = note = ""; if (_realm.PlaceAt(MyPoint) is not { } s) return false;
+-        title = $"Work in {s.Name}"; note = "What people here need and can pay for. The pay is set aside when you take it on.";
++        title = note = ""; if (_realm.PlaceAt(MyPoint) is not { } s) return false; var me = _self!;
++        title = $"What is wanted in {s.Name}"; note = "What people here say their neighbours need and can pay for. Go to whoever wants it and agree it with them. What the village itself wants done can be taken on here.";
++        foreach (var j in _realm.Board(s.Id).Where(j => j.Client >= 0 && !_realm.Families[j.Client].Gone).OrderByDescending(j => j.Pay).Take(10))
++        {
++            var f = _realm.Families[j.Client]; double far = Map.Distance(DoorOf(f), MyPoint); string no = _realm.WhyNot(me, j, listed: true) is { } why ? $" [color=#998c75]{why}[/color]" : "";
++            rows.Add(new($"{j.Text} [color=#e3a857]{j.Pay:N0} coins[/color], within {j.Days} days.{no}", ($"folk:seek:{j.Client}:{(int)j.Kind}:{(int)j.What}:{j.Target}", far < 6 ? "Knock at their door" : $"Show me their door ({far:0} m)", true)));
++        }
+         if (_self!.Trophies > 0 && _realm.RewardIn(_self, s.Id) is > 0 and var reward) rows.Add(new($"You have brought down trolls who trouble {s.Name}. They would give [color=#e3a857]{reward:N0} coins[/color] for it.", ("folk:reward", "Take it", true)));
+         if (_realm.WolfReward(_self, s.Id) is > 0 and var skins) rows.Add(new($"You have killed wolves that were at the beasts of {s.Name}. They would give [color=#e3a857]{skins:N0} coins[/color] for it.", ("folk:wolfpay", "Take it", true)));
+         if (_realm.RaidOn(s.Id) is { } on) rows.Add(new($"[color=#e0744a]Trolls are coming for {s.Name} {Realm.ByWhen(on.Hour)}.[/color]", ("folk:muster", "Hear what people mean to do", true)));
+@@ -480,7 +489,7 @@ public partial class RealmMain
+         {
+             if (about != Talk.All)
+             {
+-                if (Here() is not { } s) return; var all = _realm.Terms(me, s.Id, about, at); var asked = LivingWorld.Net.Box.With(_realm, me, all, _swap);
++                if (Here() is not { } s) return; var all = Said(s, about, at); var asked = LivingWorld.Net.Box.With(_realm, me, all, _swap);
+                 if (!what.StartsWith("shake:")) { LivingWorld.Net.Box.Lay(what, asked, _swap); return; } if (!asked.Can) return; if (what != $"shake:{asked.Stamp}") { say = "That has changed. Look at it once more."; return; }
+                 var picked = all.Where(t => _swap.Terms.Contains(t.Id)).ToList(); say = _realm.Trade(me, all, _swap) ?? Agreed(me, picked); _swap.Clear(); return;
+             }
+@@ -502,9 +511,11 @@ public partial class RealmMain
+     /// <summary>Agrees in the trade box to the first thing that fits, as a hand on the window would: opens the page, ticks the line, makes it even where the coins are free, and shakes. False if nothing fits. For the play-throughs.</summary>
+     bool Agree(string page, Func<Term, bool> which)
+     {
+-        Open(page); if (_box == null || _self is not { } me) return false; var about = Topic(page); var at = MyPoint; var terms = new List<Term>();
+-        Ask(() => terms = about != Talk.All ? Here() is { } s ? _realm.Terms(me, s.Id, about, at) : new() : _realm.Terms(me, page.StartsWith("person:") ? _realm.Souls[int.Parse(page[7..])].Family : int.Parse(page[6..]), at), wait: true);
+-        if (terms.FirstOrDefault(which) is not { } t) return false; FolkDo($"want:{t.Id}"); if (about == Talk.All) FolkDo("even"); FolkDo($"shake:{_box?.Stamp}"); return true;
++        Open(page); if (_self is not { } me) return false; var about = Topic(page); var at = MyPoint; var terms = new List<Term>();
++        int theirs = -1; string theirId = ""; Ask(() => { terms = about != Talk.All ? Here() is { } s ? Said(s, about, at) : new() : _realm.Terms(me, page.StartsWith("person:") ? _realm.Souls[int.Parse(page[7..])].Family : int.Parse(page[6..]), at); if (about == Talk.Work && !terms.Any(which) && Here() is { } v && _realm.Terms(me, v.Id, about, at).FirstOrDefault(which) is { Job.Client: >= 0 } own) { theirs = own.Job!.Client; theirId = own.Id; } }, wait: true);
++        // Work one household wants is agreed with that household.
++        if (theirs >= 0) { ClosePage(); _me.Teleport(Main.V(DoorOf(_realm.Families[theirs]))); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); return Agree($"trade:{theirs}", t => t.Id == theirId); }
++        if (_box == null || terms.FirstOrDefault(which) is not { } t) return false; FolkDo($"want:{t.Id}"); if (about == Talk.All) FolkDo("even"); FolkDo($"shake:{_box?.Stamp}"); return true;
+     }
+     /// <summary>Puts coin up for a march in the box: what it lacks first, then purses of 500 until that much lies there from this hand. Returns what lies ready.</summary>
+     long PutUp(Muster m, int clan, int kind, long coins)
+@@ -540,6 +551,15 @@ public partial class RealmMain
+             switch (w[1])
+             {
+                 case "trade": next = "trade:" + w[2]; break;
++                case "seek":
++                    if (here != null && N(2) < _realm.Families.Count && _realm.Families[N(2)] is { Gone: false } f2)
++                    {
++                        var door = DoorOf(f2); if (Map.Distance(door, at) < 6) { next = "trade:" + N(2); break; }
++                        var job = _realm.Board(here.Id).FirstOrDefault(j => j.Client == N(2) && (int)j.Kind == N(3) && (int)j.What == N(4) && j.Target == N(5));
++                        _doorTold = new($"job.{here.Id}.{N(3)}.{N(2)}.{N(4)}.{N(5)}", ProspectKind.Work, job != null ? job.Text.TrimEnd('.') : $"The {_realm.NameOf(f2)} family", "", door, job?.Pay ?? 0, 0, Map.Distance(door, at)); _aim = _doorTold.Id; _toward = _doorTold;
++                        say = $"The arrow leads to the door of the {_realm.NameOf(f2)} family."; next = "";
++                    }
++                    break;
+                 case "jobs" or "stall" or "beds" or "land" or "shop" or "muster" or "guild" or "wanted" or "horses" or "oxen" or "benches" or "crafts" or "strip" or "debts" or "lodge" or "evening": next = w[1]; break;
+                 // "hands" alone asks who would mind a stall or keep a house. With a number and a wage it is the land page's call for field hands, further down.
+                 case "hands" when w.Length == 2: next = w[1]; break;
+diff --git a/godot/MainWild.cs b/godot/MainWild.cs
+index 6012d3f..3173e56 100644
+--- a/godot/MainWild.cs
++++ b/godot/MainWild.cs
+@@ -113,7 +113,7 @@ public partial class RealmMain
+         bool wolf = Realm.IsWolf(n.Foe); float size = _roam.TryGetValue(n.Foe, out var r) ? r.Size : 1; _roam.Remove(n.Foe); _slain.Add(n.Foe); if (_tracked == n.Foe) _tracked = -1; _carcasses.Add((wolf, n.At, n.Facing, size, _time, _frame.Day * 24 + _frame.Hour + 10));
+         if (n.By >= 0) { Ask(() => _realm.KilledBy(n.By, n.Foe), wait: true); _hud.Flash($"{_realm.Souls[n.By].Name} kills the {(wolf ? "wolf" : "boar")}."); return; }
+         Realm.Spoils? got = null; Ask(() => got = _realm.Kill(me, n.Foe), wait: true); if (got is not { } g) return; string level = g.Level > 0 ? $" You are getting better at hunting (level {g.Level})." : "";
+-        _hud.Flash(wolf ? $"The wolf is dead.{(g.Hide > 0 ? " You take its skin." : "")}{(g.Place >= 0 ? $" {_realm.Places[g.Place].Name} would pay for that: ask at the well." : "")}{level}" : $"The boar is dead. {(g.Meat + g.Hide > 0 ? $"You take {g.Meat} meat and {g.Hide} hide." : "You cannot carry any of it.")}{level}");
++        _hud.Flash(wolf ? $"The wolf is dead.{(g.Hide > 0 ? " You take its skin." : "")}{(g.Place >= 0 ? $" {_realm.Places[g.Place].Name} would pay for that: ask anybody there." : "")}{level}" : $"The boar is dead. {(g.Meat + g.Hide > 0 ? $"You take {g.Meat} meat and {g.Hide} hide." : "You cannot carry any of it.")}{level}");
+     }
+ 
+     /// <summary>Beasts leave whoever lies still. Somebody finds the player in time.</summary>
+diff --git a/godot/RealmBuild.cs b/godot/RealmBuild.cs
+index 63ce72c..a1f11b8 100644
+--- a/godot/RealmBuild.cs
++++ b/godot/RealmBuild.cs
+@@ -22,7 +22,8 @@ public partial class RealmMain
+     void BeginBuild()
+     {
+         AddChild(_built = new Built { Name = "Built", Town = false, Ladders = _me.Ladders });
+-        _built.Ground = at => { if (_self == null) return null; lock (_gate) return _realm.WhyNotBuild(_self, at); };
++        // The stalls on a market place are the village's to let, and whoever tries to stand one there is told how to have one.
++        _built.Ground = at => { if (_self == null) return null; lock (_gate) return _realm.WhyNotBuild(_self, at) is { } no ? no.StartsWith("That is the market place") ? no + $" A stall of your own there is had from the village: press J and take one ({Realm.StallPlanks} planks)." : no : null; };
+         _hud.AddChild(_buildPanel = new BuildPanel { Theme = _hud.Look, Visible = false });
+         _buildPanel.Chosen += piece => { _built.Part = _built.Parts.Find(p => p.Piece == piece) ?? _built.Part; _built.Turns = 0; };
+         BeginRaise();
+diff --git a/src/LivingWorld.Sim/Realm/RealmProspects.cs b/src/LivingWorld.Sim/Realm/RealmProspects.cs
+index 25bd9f2..262921c 100644
+--- a/src/LivingWorld.Sim/Realm/RealmProspects.cs
++++ b/src/LivingWorld.Sim/Realm/RealmProspects.cs
+@@ -143,12 +143,12 @@ public sealed partial class Realm
+         {
+             foreach (var s in near)
+             {
+-                if (RaidOn(s.Id) is { } raid) Put($"raid.{s.Id}", ProspectKind.Fight, $"Trolls are coming for {s.Name} {ByWhen(raid.Hour)}", raid.Stand > 0 ? $"{raid.Trolls} of them. {raid.Stand} of {s.Name} will stand." : $"{raid.Trolls} of them. Nobody means to stand yet. Ask at the well what they would do if you stood with them.", s.Centre, 9, 0, 3);
+-                if (WolfReward(who, s.Id) is > 0 and var skins) Put($"wolfpay.{s.Id}", ProspectKind.Need, $"Ask at the well in {s.Name} for what they owe you", $"{skins:N0} coins for the wolves you have killed.", s.Centre, 8, skins);
++                if (RaidOn(s.Id) is { } raid) Put($"raid.{s.Id}", ProspectKind.Fight, $"Trolls are coming for {s.Name} {ByWhen(raid.Hour)}", raid.Stand > 0 ? $"{raid.Trolls} of them. {raid.Stand} of {s.Name} will stand." : $"{raid.Trolls} of them. Nobody means to stand yet. Ask anybody there what they would do if you stood with them.", s.Centre, 9, 0, 3);
++                if (WolfReward(who, s.Id) is > 0 and var skins) Put($"wolfpay.{s.Id}", ProspectKind.Need, $"Ask anybody in {s.Name} for what they owe you", $"{skins:N0} coins for the wolves you have killed.", s.Centre, 8, skins);
+                 if (s.Wolfed > 0.9 && _packs.Where(p => p.Robbed == s.Id && p.Wolves.Count > 0).OrderBy(p => Map.Distance(PackAt(p, hour), at)).FirstOrDefault() is { } pack && WolfPay(s) is > 0 and var each)
+                     Put($"wolves.{pack.Id}", ProspectKind.Fight, $"Wolves are at the beasts of {s.Name}", $"{pack.Wolves.Count} in the pack. {s.Name} gives {each:N0} coins for each one killed.", PackAt(pack, hour), 0.6 + Math.Min(1, s.Wolfed / 8), each, pack.Wolves.Count > 3 ? 3 : 2);
+-                if (who.Trophies > 0 && RewardIn(who, s.Id) is > 0 and var reward) Put($"reward.{s.Id}", ProspectKind.Need, $"Ask at the well in {s.Name} for your reward", $"{reward:N0} coins for the trolls you have brought down.", s.Centre, 8, reward);
+-                foreach (var (clan, road, trolls, there) in Threats(s.Id)) if (trolls > 0) Put($"trolls.{clan}.{(road ? 1 : 0)}", ProspectKind.Fight, road ? $"{trolls} trolls of {Clans[clan].Name} watch the road" : $"The trolls of {Clans[clan].Name}: {trolls} who would fight", $"{s.Name} fears them. Ask at the well who would go with you.", s.Centre, road ? 2 : 1, 0, 3);
++                if (who.Trophies > 0 && RewardIn(who, s.Id) is > 0 and var reward) Put($"reward.{s.Id}", ProspectKind.Need, $"Ask anybody in {s.Name} for your reward", $"{reward:N0} coins for the trolls you have brought down.", s.Centre, 8, reward);
++                foreach (var (clan, road, trolls, there) in Threats(s.Id)) if (trolls > 0) Put($"trolls.{clan}.{(road ? 1 : 0)}", ProspectKind.Fight, road ? $"{trolls} trolls of {Clans[clan].Name} watch the road" : $"The trolls of {Clans[clan].Name}: {trolls} who would fight", $"{s.Name} fears them. Ask anybody there who would go with you.", s.Centre, road ? 2 : 1, 0, 3);
+             }
+         }
+         Point Door(Family f) => Roofed(f) ? f.Home!.Pitch.Door : HomeOf(f);
+-- 
+2.43.0
+

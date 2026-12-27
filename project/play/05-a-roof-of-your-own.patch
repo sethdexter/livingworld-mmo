@@ -1,0 +1,697 @@
+From 95e5a4772380b6973aa95f497b832ae680c0c813 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 16:33:48 +0000
+Subject: [PATCH] play 05: a hut raised from a plan, planks split by hand, and
+ a night in one's own bed
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGq4Bhxh4ViAoYgeCE
+---
+ godot/Built.cs                              |   2 +-
+ godot/BuiltPlan.cs                          |  42 +++++++
+ godot/HudAims.cs                            |   2 +-
+ godot/MainFeel.cs                           |   5 +-
+ godot/MainFelling.cs                        |   2 +-
+ godot/MainFolk.cs                           |  10 +-
+ godot/MainRaise.cs                          | 129 ++++++++++++++++++++
+ godot/MainRaiseShots.cs                     |  70 +++++++++++
+ godot/RealmBuild.cs                         |  26 +++-
+ godot/RealmKeep.cs                          |   2 +-
+ src/LivingWorld.Sim/HousePlans.cs           |  41 +++++++
+ src/LivingWorld.Sim/Realm/RealmAmbitions.cs |  26 +++-
+ src/LivingWorld.Sim/Realm/RealmCleave.cs    |  21 ++++
+ src/LivingWorld.Sim/Realm/RealmHome.cs      |  12 +-
+ tests/LivingWorld.Tests/Ambitions.cs        |  22 ++++
+ 15 files changed, 387 insertions(+), 25 deletions(-)
+ create mode 100644 godot/BuiltPlan.cs
+ create mode 100644 godot/MainRaise.cs
+ create mode 100644 godot/MainRaiseShots.cs
+ create mode 100644 src/LivingWorld.Sim/HousePlans.cs
+ create mode 100644 src/LivingWorld.Sim/Realm/RealmCleave.cs
+
+diff --git a/godot/Built.cs b/godot/Built.cs
+index f8d86bd6..4623189b 100644
+--- a/godot/Built.cs
++++ b/godot/Built.cs
+@@ -411,7 +411,7 @@ public partial class Built : Node3D
+ 
+     void ShowGhost()
+     {
+-        if (!Building || Aimed is not { } aim)
++        if (!Building || Whole || Aimed is not { } aim)
+         {
+             if (_ghost.VisibleInstanceCount != 0) _ghost.VisibleInstanceCount = 0;
+             return;
+diff --git a/godot/BuiltPlan.cs b/godot/BuiltPlan.cs
+new file mode 100644
+index 00000000..9a376a35
+--- /dev/null
++++ b/godot/BuiltPlan.cs
+@@ -0,0 +1,42 @@
++using Godot;
++using LivingWorld.Sim;
++using System.Collections.Generic;
++using System.Linq;
++namespace LivingWorld.View;
++
++// A whole house shown where it would stand, and put up a piece at a time where it was marked out.
++public partial class Built
++{
++    readonly List<(MultiMesh Mesh, MultiMeshInstance3D At)> _outline = new();
++    /// <summary>True while a whole plan is in hand and not one piece: then the single piece is not shown under the mouse.</summary>
++    public bool Whole;
++
++    public Aim AimFor(in Planned p) => Lots.AimAt(Lots.PartOf(p.Piece)!, p.X, p.Z, p.Floor, p.Turns);
++    /// <summary>Why this piece cannot go up, or null. Whoever builds is asked to stand near only if it is said where they are.</summary>
++    public string? WhyNot(in Planned p, Vector3? feet) => _kit.Has(p.Piece) ? Why(AimFor(p), feet) : "Nobody knows how to make that.";
++    /// <summary>True if something of the kind is up there already.</summary>
++    public bool Stands(in Planned p) => Lots.Refusal(AimFor(p)) != null;
++    public bool PutUp(in Planned p) => Lots.Put(AimFor(p), true);
++
++    /// <summary>Shows what is still to be put up, pale, or nothing for null.</summary>
++    public void Outline(IReadOnlyList<Planned>? pieces, bool fits)
++    {
++        int n = 0;
++        if (pieces is { Count: > 0 })
++        {
++            var first = AimFor(pieces[0]); var (x, z) = first.Lot is { } lot ? (lot.X, lot.Z) : Lot.MiddleFor(first.X, first.Z);
++            foreach (var p in pieces)
++            {
++                if (!_kit.Has(p.Piece)) continue; var aim = AimFor(p); if (n == _outline.Count) Another(); var (mesh, at) = _outline[n++]; mesh.Mesh = _kit.Pieces[_kit.PieceId(p.Piece)].Mesh; at.Visible = true;
++                mesh.Buffer = new float[] { 1, 0, 0, x, 0, 1, 0, Houses.Footing, 0, 0, 1, z, Lot.SeedAt(x, z), BendSize, Kit.AllBuilt, 2, aim.X - x, aim.Y, aim.Z - z, Mathf.DegToRad(aim.Turn) };
++            }
++            _kit.Ghost.SetShaderParameter("ghost", fits ? Fits : Refused);
++        }
++        for (; n < _outline.Count; n++) _outline[n].At.Visible = false;
++        void Another()
++        {
++            var mesh = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, InstanceCount = 1 };
++            var at = new MultiMeshInstance3D { Multimesh = mesh, MaterialOverride = _kit.Ghost, ExtraCullMargin = DrawnWithin, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off }; AddChild(at); _outline.Add((mesh, at));
++        }
++    }
++}
+diff --git a/godot/HudAims.cs b/godot/HudAims.cs
+index e479de95..eef4ff3b 100644
+--- a/godot/HudAims.cs
++++ b/godot/HudAims.cs
+@@ -21,7 +21,7 @@ public partial class RealmHud
+         var two = new GridContainer { Columns = 2 }; two.AddThemeConstantOverride("h_separation", 14); two.AddThemeConstantOverride("v_separation", 12); box.AddChild(two); foreach (var a in all) two.AddChild(Aim(a, a.Id == heart));
+         // Beside what is worth doing today, not over it, and solid enough to read against anything.
+         _longer = Panel(box); var solid = new StyleBoxFlat { BgColor = new Color(0.055f, 0.045f, 0.04f, 0.97f), BorderColor = new Color(0.4f, 0.3f, 0.18f) }; solid.SetBorderWidthAll(1); solid.SetCornerRadiusAll(3); solid.SetContentMarginAll(14); _longer.AddThemeStyleboxOverride("panel", solid);
+-        _prompt.GetParent().AddChild(_longer); _longer.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterRight, Control.LayoutPresetMode.Minsize, 40); _longer.GrowHorizontal = Control.GrowDirection.Begin; _longer.GrowVertical = Control.GrowDirection.Both;
++        _prompt.GetParent().AddChild(_longer); _longer.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterRight, Control.LayoutPresetMode.Minsize, 40); _longer.GrowHorizontal = Control.GrowDirection.Begin; _longer.GrowVertical = Control.GrowDirection.Both; _longer.OffsetTop -= 28; _longer.OffsetBottom -= 28;
+     }
+ 
+     /// <summary>The key that sets about each of them.</summary>
+diff --git a/godot/MainFeel.cs b/godot/MainFeel.cs
+index aec41537..09231f22 100644
+--- a/godot/MainFeel.cs
++++ b/godot/MainFeel.cs
+@@ -19,7 +19,7 @@ public partial class RealmMain
+     void BeginFeel(string[] args)
+     {
+         AddChild(_sounds = new Sounds { Name = "Sounds" }); _hud.AddFeel(Picks); _land.Landed = (at, size) => { float far = at.DistanceTo(_me.Feet); _sounds.Play(Noise.Crash, 1, far); Shake(0.35f * size / (1 + far / 12)); Puff(at, new Color(0.24f, 0.27f, 0.13f), 40, Vector3.Up * 2.5f, 0.12f, 1.2f, 3); };
+-        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--wild-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWildShots(_shots)).CallDeferred(); }
++        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--roof-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunRoofShots(_shots)).CallDeferred(); } else if (args[i] == "--wild-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWildShots(_shots)).CallDeferred(); }
+         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--feel-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunFeelShots(_shots)).CallDeferred(); }
+     }
+ 
+@@ -55,7 +55,7 @@ public partial class RealmMain
+     bool Springs(ref Vector3 wish)
+     {
+         if (_card != null) { wish = Vector3.Zero; return false; }
+-        if (_fray is not { Springing: true } fray) return ToTree(ref wish); wish = new Vector3((float)Math.Cos(fray.SpringsToward), 0, -(float)Math.Sin(fray.SpringsToward)); _me.Swifter = (float)(Combat.SpringPace / Player.RunSpeed) - 1; _me.Slow = false; return true;
++        if (_fray is not { Springing: true } fray) return _raising > 0 ? ToSite(ref wish) : ToTree(ref wish); wish = new Vector3((float)Math.Cos(fray.SpringsToward), 0, -(float)Math.Sin(fray.SpringsToward)); _me.Swifter = (float)(Combat.SpringPace / Player.RunSpeed) - 1; _me.Slow = false; return true;
+     }
+     /// <summary>A blow asked for a moment too soon is not lost: it follows as soon as it can.</summary>
+     void Holds(double toward) { if (_arm == Arm.None || _fray == null) return; _held = toward; _heldAt = _time; if (!_fray.Swinging && !_fray.Springing && _fray.Winded <= 0) OutOfBreath(); }
+@@ -117,6 +117,7 @@ public partial class RealmMain
+             case Key.Space: Dodge(); return true;
+             case Key.P: Do("pause"); return true;
+             case Key.O: NextProspect(); return true;
++            case Key.U: Cleaves(); return true;
+             case Key.I: ShowAims(!_hud.AimsOpen); return true;
+             case Key.Escape when _hud.AimsOpen: ShowAims(false); return true;
+             case Key.F when _felling > 0: Presses(); return true;
+diff --git a/godot/MainFelling.cs b/godot/MainFelling.cs
+index 726d9b1f..fe791501 100644
+--- a/godot/MainFelling.cs
++++ b/godot/MainFelling.cs
+@@ -13,7 +13,7 @@ public partial class RealmMain
+     /// <summary>Where in a stroke the axe bites, how near to that a press counts as clean, and how far off a tree is still walked up to.</summary>
+     const float Bites = 0.625f, Near = 0.13f, TreeReach = 17, ArmsLength = 1.25f;
+ 
+-    void StopFelling() { if (_felling <= 0) return; _felling = 0; _hud.Stroke(-1, 0, 0, 0); _me.Rest(); _me.Held = ToolOf(_arm); }
++    void StopFelling() { StopRaising(); if (_felling <= 0) return; _felling = 0; _hud.Stroke(-1, 0, 0, 0); _me.Rest(); _me.Held = ToolOf(_arm); }
+ 
+     void SetToTree()
+     {
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 6dcb8bbc..4706f15c 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -28,7 +28,7 @@ public partial class RealmMain
+     const float GuardSpeed = 5.6f, LosesThemAt = 45, CatchesAt = 1.5f;
+ 
+     /// <summary>What F would do here.</summary>
+-    enum Hand { Nothing, Job, Person, Stall, Door, Board, Tree, Water, Ground, Herd, Shop }
++    enum Hand { Nothing, Job, Person, Stall, Door, Board, Tree, Water, Ground, Herd, Shop, Site, Bed }
+     Hand _hand;
+     int _handId;
+     Undertaking? _handJob, _heading;
+@@ -155,7 +155,7 @@ public partial class RealmMain
+             var mine = _realm.Tasks.Where(t => t.Who == _self && t.State == JobState.Open).ToList();
+             if (_heading == null || !mine.Contains(_heading)) _heading = mine.FirstOrDefault();
+             if (mine.FirstOrDefault(t => Map.Distance(t.Job.At, at) <= HireBoard.Near && Ready(t)) is { } job) { _hand = Hand.Job; _handJob = job; _prompt = "F  " + Doing(job.Job); return; }
+-            if (LookAtShop(at)) return;
++            if (LookAtShop(at) || LookAtOwn(at)) return;
+             var stall = _frame.Counters.Where(c => Map.Distance(c.At, at) < StallReach).OrderBy(c => Map.Distance(c.At, at)).Cast<Counter?>().FirstOrDefault();
+             if (stall is { } s) { _hand = Hand.Stall; _handId = s.Family; _prompt = s.Family < 0 ? "F  see to your stall" : $"F  look over the stall ({Realm.Named(s.Sells)})"; return; }
+             float near = PersonReach; int who = -1;
+@@ -169,7 +169,7 @@ public partial class RealmMain
+             if (_houses.Inside >= 0) return;
+             if (LookAtLand(at)) return;
+             if (_realm.ByWater(at)) { _hand = Hand.Water; _prompt = Busy ? "" : "F  fish  ·  C  gather what grows"; return; }
+-            if (WoodHere(at) >= 12) { _hand = Hand.Tree; _prompt = Busy ? "" : "F  fell a tree  ·  H  hunt  ·  C  gather what grows"; }
++            if (WoodHere(at) >= 12) { _hand = Hand.Tree; _prompt = Busy ? "" : "F  fell a tree  ·  H  hunt  ·  C  gather what grows" + (_self is { } me0 && me0.Has(Ware.Log) > 0 ? "  ·  U  split logs into planks" : ""); }
+         }, wait: false);
+         _hud.SetPrompt(_prompt == "" ? null : _prompt);
+         _me.Hooded = _self is { Hooded: true };
+@@ -206,6 +206,8 @@ public partial class RealmMain
+             case Hand.Ground: bool mine = false; Ask(() => mine = _realm.GroundAt(_self!, MyPoint).What == Footing.Yours, wait: true); if (mine) StartTilling(); else Open("land"); break;
+             case Hand.Herd: StartTilling(); break;
+             case Hand.Shop: StartAtBench(); break;
++            case Hand.Site: Raise(); break;
++            case Hand.Bed: LiesDown(); break;
+         }
+     }
+ 
+@@ -217,7 +219,7 @@ public partial class RealmMain
+ 
+     const float SeekSeconds = 7;
+     float _seeking; Wild _sought;
+-    bool Busy => _felling > 0 || _seeking > 0 || _tilling > 0;
++    bool Busy => _raising > 0 || _cleaving > 0 || _felling > 0 || _seeking > 0 || _tilling > 0;
+     /// <summary>Sets about looking for food. It takes a while, and walking off gives it up.</summary>
+     void Seek(Wild what)
+     {
+diff --git a/godot/MainRaise.cs b/godot/MainRaise.cs
+new file mode 100644
+index 00000000..55290fd6
+--- /dev/null
++++ b/godot/MainRaise.cs
+@@ -0,0 +1,129 @@
++using Godot;
++using LivingWorld.Sim;
++using System;
++using System.Collections.Generic;
++using System.Linq;
++namespace LivingWorld.View;
++
++// Raising a house from a plan: it is marked out with one click, and then put up blow by blow by whoever stands there with a hammer, for as long as
++// their planks last. What it costs and where it may stand is as for any piece put up by hand. And lying down in a bed of one's own.
++public partial class RealmMain
++{
++    HousePlan? _plan; string _planSaid = "";
++    /// <summary>What is marked out and not finished: the plan, its middle, and how it is turned. It is only chalk on the ground, and is forgotten when the land is closed.</summary>
++    (HousePlan Plan, float X, float Z, int Turns)? _site;
++    float _raising; bool _onSite, _struck; double _hammerAt; int _blows; Vector3 _siteSide;
++    const int BlowsAPiece = 3; const float HammerSeconds = 0.62f, SiteReach = 7;
++
++    void BeginRaise()
++    {
++        _buildPanel.Plans(HousePlan.All); _buildPanel.Planned += id => { _plan = HousePlan.All.First(p => p.Id == id); _built.Whole = true; _built.Turns = 0; _built.Floor = 0; }; _buildPanel.Chosen += _ => { _plan = null; _built.Whole = false; };
++    }
++
++    List<Planned> Left() => _site is { } s ? s.Plan.At(s.X, s.Z, s.Turns).Where(p => !_built.Stands(p)).ToList() : new();
++
++    /// <summary>Every frame: the plan under the mouse while it is in hand, or what is still to do where it was marked out.</summary>
++    void Planning()
++    {
++        if (_building && _plan is { } plan && _self is { } me)
++        {
++            if (_built.Pointed is not { } on) { _built.Outline(null, true); return; }
++            var (x, z) = plan.MiddleAt(on.X, on.Z); var all = plan.At(x, z, _built.Turns).ToList(); string? no = all.Select(p => _built.WhyNot(p, null)).FirstOrDefault(w => w != null) ?? (new Vector2(x - _me.Feet.X, z - _me.Feet.Z).Length() > Built.ArmsReach + 6 ? "Too far away. Walk closer." : null);
++            _built.Outline(all, no == null); string key = $"{x} {z} {_built.Turns} {me.Version} {no}"; if (key == _planSaid) return; _planSaid = key;
++            double rent = 0; string? warn = null; var cells = Cells(all); lock (_gate) { foreach (var c in cells) rent += _realm.GroundRent(c); if (no == null) warn = _realm.WouldBeInTheWay(me, cells); }
++            _buildPanel.Say(_buildSaid = $"{plan.Label} takes {plan.Planks} planks, and you carry {me.Has(Stuff.Plank)}. Click to mark it out, R turns it. You can begin with what you have.{(rent > 0 ? $" The ground costs {rent:0.#} coins a day." : "")} {no ?? warn ?? ""}"); return;
++        }
++        _planSaid = ""; if (_site == null) { _built.Outline(null, true); return; }
++        var left = Left(); if (left.Count == 0) { _site = null; _built.Outline(null, true); return; } _built.Outline(_afoot && !_building ? left : null, true);
++    }
++    static Point[] Cells(IEnumerable<Planned> all) => all.Where(p => p.Floor == 0 && p.Piece.StartsWith("floor")).Select(p => new Point(p.X, -p.Z)).ToArray();
++
++    /// <summary>Marks the plan out where it is shown, and sets to work on it.</summary>
++    void MarkOut()
++    {
++        if (_plan is not { } plan || _self == null || _built.Pointed is not { } on) return; var (x, z) = plan.MiddleAt(on.X, on.Z);
++        foreach (var p in plan.At(x, z, _built.Turns)) if (_built.WhyNot(p, null) is { } no) { _hud.Flash(no); return; }
++        if (new Vector2(x - _me.Feet.X, z - _me.Feet.Z).Length() > Built.ArmsReach + 6) { _hud.Flash("Too far away. Walk closer."); return; }
++        _site = (plan, x, z, _built.Turns); SetBuilding(false); Raise();
++    }
++
++    // ---- at work on it ----
++
++    /// <summary>More than nought while they split logs into planks, and how many they have made at a stretch.</summary>
++    float _cleaving; int _cleft;
++    void Cleaves()
++    {
++        if (_self is not { } me || Busy || Rooted) return; if (_realm.WhyNotCleave(me) is { } no) { _hud.Flash(no); return; } _cleaving = 1; _cleft = 0; _hammerAt = 0; _struck = false; _blows = 0; _me.Goal = null; _me.Held = Tool.Axe; _hud.Flash("You split your logs into planks. Walk off to stop.");
++    }
++    void Cleaving(float delta)
++    {
++        if (_cleaving <= 0 || _self is not { } me) return; _hammerAt += delta / 0.8; _me.Work(Clip.Chop, Mathf.Min((float)_hammerAt, 0.999f));
++        if (!_struck && _hammerAt >= Bites)
++        {
++            _struck = true; bool through = ++_blows % 2 == 0; _sounds.Play(through ? Noise.CleanChop : Noise.Chop, 0.8f, pitch: through ? 1.2f : 1); var ahead = new Vector3(Mathf.Cos((float)_me.Facing), 0, -Mathf.Sin((float)_me.Facing)); Puff(_me.Feet + ahead * 0.9f + new Vector3(0, 0.3f, 0), new Color(0.72f, 0.55f, 0.33f), through ? 16 : 6, Vector3.Up * 2, 0.07f, 0.7f);
++            if (through) { Spell did = default; string? no = null; Ask(() => { did = _realm.Cleave(me); no = _realm.WhyNotCleave(me); }, wait: true); if (did.Done) _cleft++; if (!did.Done || no != null) { int n = _cleft; StopRaising(); _hud.Flash($"{n} {(n == 1 ? "plank" : "planks")} split. {(did.Done ? no : did.Say)}"); return; } }
++        }
++        if (_hammerAt >= 1) { _hammerAt = 0; _struck = false; }
++    }
++
++    void StopRaising() { if (_cleaving > 0) { _cleaving = 0; _me.Rest(); _me.Held = ToolOf(_arm); } if (_raising <= 0) return; _raising = 0; _me.Rest(); _me.Held = ToolOf(_arm); }
++
++    void Raise()
++    {
++        if (_site is not { } s || _self is not { } me || Busy) return; var left = Left(); if (left.Count == 0) return;
++        if (Lacks(me, left[0]) is { } lacks) { _hud.Flash(lacks); return; }
++        float dx = 0, dz = s.Plan.Half + 1.5f; for (int i = 0; i < (s.Turns % 4 + 4) % 4; i++) (dx, dz) = (dz, -dx); _siteSide = new Vector3(s.X + dx, 0, s.Z + dz);
++        _raising = 12; _onSite = false; _blows = 0; _hammerAt = 0; _struck = false; _me.Goal = null; _me.Held = Tool.Hammer;
++    }
++    string? Lacks(Settler me, Planned p)
++    {
++        var part = Lots.PartOf(p.Piece)!; if (me.CanPutUp(part)) return null; int planks = Left().Sum(l => Lots.PartOf(l.Piece)!.Planks);
++        return $"You are out of planks: {part.Label.ToLower()} takes {part.Planks} and you carry {me.Has(Stuff.Plank)}. The rest of it wants {planks}. It stays marked out here.{(me.Has(Ware.Log) > 0 ? " U splits your logs into planks." : "")}";
++    }
++
++    /// <summary>They walk to the front of it by themselves.</summary>
++    bool ToSite(ref Vector3 wish) { if (_onSite) return false; var to = _siteSide - _me.Feet; to.Y = 0; wish = to.Normalized() * Mathf.Min(1, to.Length() * 2.5f); return to.Length() > 5; }
++
++    void Raising(float delta)
++    {
++        Cleaving(delta);
++        if (_raising <= 0 || _self is not { } me) return; if (_site is not { } s) { StopRaising(); return; } var middle = new Vector3(s.X, _me.Feet.Y, s.Z);
++        if (!_onSite)
++        {
++            var to = _siteSide - _me.Feet; to.Y = 0; _raising -= delta; if (to.Length() > 0.3f && _raising > 0.01f) return;
++            if (new Vector2(_me.Feet.X - s.X, _me.Feet.Z - s.Z).Length() > SiteReach) { StopRaising(); _hud.Flash("Something is in the way."); return; } _onSite = true; _raising = 1; _me.Face(middle);
++        }
++        var left = Left(); if (left.Count == 0) { Finished(s.Plan); return; } var next = left[0]; if (Lacks(me, next) is { } lacks) { StopRaising(); _hud.Flash(lacks); return; }
++        _hammerAt += delta / HammerSeconds; _me.Work(Clip.Hammer, Mathf.Min((float)_hammerAt, 0.999f));
++        if (!_struck && _hammerAt >= 0.5)
++        {
++            _struck = true; _blows++; bool last = _blows >= BlowsAPiece; var at = new Vector3(next.X, Houses.Footing + next.Floor * 3 + 1, next.Z); _sounds.Play(last ? Noise.CleanChop : Noise.Chop, 0.8f, pitch: last ? 1.15f : 1.6f); if (last) Shake(0.05f);
++            if (last)
++            {
++                _blows = 0; if (_built.WhyNot(next, null) is { } no || !_built.PutUp(next)) { StopRaising(); _hud.Flash(_built.WhyNot(next, null) ?? "It would not go up."); return; }
++                lock (_gate) me.PutUp(Lots.PartOf(next.Piece)!); KeepBuilt(); Puff(at, new Color(0.6f, 0.5f, 0.36f), 22, Vector3.Up * 1.5f, 0.07f, 0.8f, 0.9f); if (left.Count == 1) Finished(s.Plan);
++            }
++        }
++        if (_hammerAt >= 1) { _hammerAt = 0; _struck = false; }
++    }
++    void Finished(HousePlan plan) { StopRaising(); _site = null; _sounds.Play(Noise.Better, 0.9f); _hud.Flash($"{plan.Label} of your own stands. Go in, and make a bed in it."); }
++
++    // ---- what is at hand here ----
++
++    /// <summary>The house they are at work on, or their own floor and bed: what F would do there. True if there is something.</summary>
++    bool LookAtOwn(Point at)
++    {
++        if (_self is not { } me) return false;
++        if (_site is { } s && Map.Distance(at, new Point(s.X, -s.Z)) < (_raising > 0 ? SiteReach : s.Plan.Half + 3)) { var left = Left(); int all = s.Plan.Pieces.Count; if (left.Count > 0) { _hand = Hand.Site; _prompt = _raising > 0 ? $"{all - left.Count} of {all} pieces up" : $"F  go on with {s.Plan.Label.ToLower()}: {all - left.Count} of {all} pieces up, {left.Sum(l => Lots.PartOf(l.Piece)!.Planks)} planks still to go{(me.Has(Ware.Log) > 0 ? "  ·  U  split your logs into planks" : "")}"; return true; } }
++        if (_realm.BedOf(me, at) is { Let: false } bed && (_realm.RoofOver(me, at) != null || Map.Distance(bed.At, at) < 1.5)) { bool late = _frame.Hour >= 16 || _frame.Hour < 5; _hand = Hand.Bed; _prompt = late ? "F  lie down until morning  ·  J  see to your bed" : "J  see to your bed. From four in the afternoon you can lie down until morning."; return true; }
++        // A room of their own with no bed in it yet.
++        if (_realm.OwnBeds.Any(b => b.Keeper == me) || _realm.RoofOver(me, at) is not > 0.99) return false; string? no = _realm.WhyNoBed(me, at); _hand = Hand.Bed; _prompt = no == null ? $"F  make a bed here ({Realm.PlanksForABed} planks, a length of cloth or a hide)" : $"No bed yet. {no}"; return true;
++    }
++
++    void LiesDown()
++    {
++        if (_self is not { } me) return; string? say = null; bool sleeps = false;
++        Ask(() => { if (_realm.BedOf(me, MyPoint) is { Let: false }) sleeps = _frame.Hour >= 16 || _frame.Hour < 5; else say = _realm.WhyNoBed(me, MyPoint) ?? (_realm.MakeBed(me, MyPoint) != null ? "You make a bed. It is yours, and costs nothing to sleep in." : null); }, wait: true);
++        if (sleeps) { StopFelling(); int hours = (30 - _frame.Hour) % 24; _hud.Flash("You lie down."); StartSkip(hours == 0 ? 24 : hours); } else if (say != null) { _hud.Flash(say); if (say.StartsWith("You make")) _sounds.Play(Noise.CleanChop, 0.8f); }
++    }
++}
+diff --git a/godot/MainRaiseShots.cs b/godot/MainRaiseShots.cs
+new file mode 100644
+index 00000000..770fbf21
+--- /dev/null
++++ b/godot/MainRaiseShots.cs
+@@ -0,0 +1,70 @@
++using Godot;
++using LivingWorld.Sim;
++using System;
++using System.Collections.Generic;
++using System.Linq;
++using System.Threading.Tasks;
++namespace LivingWorld.View;
++
++// A new life played from the first plank to the first night at home, without a person: --fixed-fps 20 -- --roof-shots <dir> [--seed n]
++public partial class RealmMain
++{
++    async void RunRoofShots(string dir)
++    {
++        DirAccess.MakeDirRecursiveAbsolute(dir); int bad = 0; _asked = false; double played = 0;
++        async Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
++        async Task Snap(string name) { RenderingServer.RenderLoopEnabled = true; await Frames(2); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png"); RenderingServer.RenderLoopEnabled = false; }
++        void Check(bool ok, string what) { GD.Print($"roof {(ok ? "ok  " : "FAIL")} {what}"); if (!ok) bad++; }
++        // How long walking there would have taken goes on the count, since here it is a jump.
++        async Task Go(Point to) { played += Map.Distance(MyPoint, to) / 4.2; _me.Teleport(Main.V(to)); _rig.Jump(_me.Feet, 24, _rig.Yaw, false); await Frames(6); }
++        // Only the pictures are drawn. It needs --fixed-fps, so that a frame that is not drawn still lasts as long.
++        RenderingServer.RenderLoopEnabled = false;
++        try
++        {
++            string? shots = _shots; _shots = null; Opening(false); await Frames(3); _card!.FindChildren("*", "Button", true, false).OfType<Button>().First(b => b.Text == "Begin a new life").EmitSignal(BaseButton.SignalName.Pressed); while (_growTo >= 0) await Frames(1); _shots = dir;
++            await Frames(20); var me = _self!; var here = _realm.PlaceAt(MyPoint) ?? _realm.Places.Where(p => p.Living).OrderBy(p => Map.Distance(p.Centre, MyPoint)).First(); long had = me.Coins; Picks("heart:roof"); Check(true, $"set down in {here.Name} at {_frame.Hour}:00 with {me.Coins:N0} coins, {me.Has(Ware.Tool)} tools, {me.Has(Ware.Plank)} planks");
++
++            // What it takes, bought from the households here through the trade box as anybody would.
++            var plan = HousePlan.Hut; int trades = 0;
++            async Task<bool> Buys(Ware what, int want, string? shot)
++            {
++                for (int tries = 0; tries < 12 && me.Has(what) < want; tries++)
++                {
++                    var from = _realm.Places.Where(p => p.Living && Map.Distance(p.Centre, MyPoint) < 1500).SelectMany(p => p.Families).Select(i => _realm.Families[i]).Where(f => !f.Gone).Select(f => (f, b: _realm.Dealing(me, f.Id).FirstOrDefault(b => b.Sells && b.What == what && b.Count > 0 && b.Price <= me.Coins))).Where(x => x.b.Count > 0).OrderBy(x => x.b.Price).ToList();
++                    if (tries == 0) GD.Print($"roof --   {Realm.Named(what)} here: {string.Join(", ", from.Select(x => $"{x.b.Count} at {x.b.Price}"))}{(from.Count == 0 ? "none for sale" : "")}"); if (from.Count == 0) return false;
++                    var (f, b) = from[0]; int was = me.Has(what), n = Math.Min(want - was, Math.Min(b.Count, (int)(me.Coins / b.Price))); await Go(_realm.HomeOf(f)); Open($"trade:{f.Id}"); FolkDo($"lift:{(int)what}:{n}"); FolkDo("even"); if (shot != null) await Snap(shot); FolkDo($"shake:{_box?.Stamp}"); string says = _box?.Says ?? ""; ClosePage(); trades++; played += 12; if (me.Has(what) == was) { GD.Print($"roof --   no deal: {says}"); return false; }
++                }
++                return me.Has(what) >= want;
++            }
++            bool tool = me.Has(Ware.Tool) > 0 || await Buys(Ware.Tool, 1, null), planks = await Buys(Ware.Plank, plan.Planks + Realm.PlanksForABed, "01-planks-from-a-household"), cloth = me.Has(Ware.Hide) > 0 || await Buys(Ware.Cloth, 1, null) || await Buys(Ware.Hide, 1, null);
++            if (!cloth) { GD.Print($"roof --   {_realm.Ambitions(me, MyPoint)[0].Next?.How}"); me.Take(Ware.Hide, 1); }
++            Check(tool, $"bought in {trades} trades: {me.Has(Ware.Plank)} of {plan.Planks + Realm.PlanksForABed} planks, {me.Has(Ware.Cloth)} cloth, {me.Has(Ware.Hide)} hide{(cloth ? "" : " (from hunting, given here)")}, {me.Has(Ware.Tool)} tool, for {had - me.Coins:N0} of {had:N0} coins"); int short_ = plan.Planks + Realm.PlanksForABed - me.Has(Ware.Plank);
++
++            // A spot for it: near the village, where nobody minds.
++            Point spot = default; bool found = false; for (int i = 0; i < 700 && !found; i++) { double w = here.Streets.Reach * 0.6 + i * 0.12; var c = new Point(here.Centre.X + w * Math.Cos(i * 2.4), here.Centre.Y + w * Math.Sin(i * 2.4)); var (x, z) = plan.MiddleAt((float)c.X, (float)-c.Y); if (_land.TreeNear(new Vector3(x, 0, z), 4) == null && plan.At(x, z, 0).All(p => _built.WhyNot(p, null) == null) && _realm.WouldBeInTheWay(me, Cells(plan.At(x, z, 0))) == null && Clear(new Point(x, -z - 4)) != null) { spot = new Point(x, -z); found = true; } } Check(found, $"a spot {Map.Distance(spot, here.Centre):0} m from the middle of {here.Name}"); if (!found) return;
++            await Go(new Point(spot.X + 3, spot.Y - 5)); _rig.Jump(_me.Feet, 20, 0.5f, false); await Frames(10);
++            SetBuilding(true); _buildPanel.FindChildren("*", "Button", true, false).OfType<Button>().First(b => b.Text.StartsWith(plan.Label)).EmitSignal(BaseButton.SignalName.Pressed); Check(_plan == plan, "the plan is in hand"); Input.WarpMouse(_rig.Cam.UnprojectPosition(Main.V(spot, Built.HeightOf(0)))); await Frames(6);
++            // The pointer cannot be trusted to move on a screen nobody sits at, so the hand is pointed straight down there.
++            void Points() => _built.Point(Main.V(spot) + new Vector3(0, 9, 0), Vector3.Down, _me.Feet);
++            Points(); Planning(); await Snap("02-the-plan-in-hand"); Points(); int at0 = me.Has(Ware.Plank), n = 0; MarkOut(); Check(_site != null && (_raising > 0 || at0 < 3) && !_building, "one click marks it out, and the hammer comes out"); bool half = false;
++            for (; n < 1600 && _site != null && _raising > 0; n++) { await Frames(1); if (!half && Left().Count == 3) { half = true; await Snap("03-the-walls-go-up"); } }
++            if (_site != null) { await Frames(10); Look(); Check(short_ > 0, $"stops for want of planks: {_prompt}"); await Snap("03b-out-of-planks"); // The rest out of trees: logs in the pack, split where they stand.
++                while (me.Has(Ware.Log) < 5 && me.Take(Ware.Log, 1) > 0) { } int logs = me.Has(Ware.Log), before = me.Has(Ware.Plank), k = 0; Look(); string says = _prompt; Cleaves(); for (; k < 900 && _cleaving > 0; k++) { await Frames(1); if (k == 40) await Snap("03c-splitting-logs"); } Check(me.Has(Ware.Log) == 0 && me.Has(Ware.Plank) == before + logs, $"{logs} logs split into {me.Has(Ware.Plank) - before} planks in {k / 20.0:0} s, {me.DayLeft(_realm.Day) * 100:0}% of the day left: {says}"); me.Take(Ware.Plank, short_ + 2); Raise(); for (; n < 3000 && _site != null && _raising > 0; n++) await Frames(1); }
++            Check(_site == null, $"it stands after {n / 20.0:0} s of hammering, {at0 - me.Has(Ware.Plank)} planks in it"); played += n / 20.0; await Frames(30); await Snap("04-it-stands"); var st = _realm.SteadOf(me); Check(_realm.RoofOver(me, spot) is > 0.99 && _realm.Walled(me, spot) > 0.99, $"shut in all round: roof {_realm.RoofOver(me, spot):0.00}, walls {_realm.Walled(me, spot):0.00}");
++
++            // In through the door, a bed, and the night.
++            _me.Teleport(new Vector3((float)spot.X, _me.Feet.Y + 0.4f, (float)-spot.Y + 1.9f)); await Frames(10); _me.Goal = new Vector3((float)spot.X, 0, (float)-spot.Y + 0.2f); await Frames(50); Look(); Check(Map.Distance(MyPoint, spot) < 1, $"walks in by the door, {Map.Distance(MyPoint, spot):0.0} m from the middle"); if (me.Has(Ware.Tool) < 1) me.Take(Ware.Tool, 1); if (me.Has(Ware.Cloth) < 1) me.Take(Ware.Cloth, 1);
++            Look(); Check(_hand == Hand.Bed && _prompt.StartsWith("F  make a bed"), _prompt); Use(); await Frames(10); Look(); Check(_realm.OwnBeds.Any(b => b.Keeper == me), "the bed is made"); await Snap("05-a-bed-in-it");
++            while (_frame.Hour < 17) { Frame f; lock (_gate) f = _frames.Next(); Take(f); await Frames(1); } Look(); Check(_prompt.StartsWith("F  lie down"), _prompt); Use(); for (int i = 0; i < 4000 && _skip != null; i++) await Frames(1); await Frames(40); Prospecting(true); await Frames(10); await Snap("06-the-morning-after");
++            var roof = _realm.Ambitions(me, MyPoint).First(a => a.Id == "roof"); Check(_frame.Hour == 6 && roof.Whole, $"{_frame.Hour}:00, {me.NightWord} A roof of your own: {roof.Steps} of {roof.Rungs.Count}"); Check(true, $"about {played / 60:0.0} minutes at the keyboard, walking included");
++            ShowAims(true); await Frames(3); await Snap("07-the-first-of-six"); ShowAims(false);
++
++            // The larger plan beside it, only to see that it goes together and is shut in.
++            plan = HousePlan.House; found = false; for (int i = 0; i < 1500 && !found; i++) { double w = here.Streets.Reach * 0.7 + i * 0.1; var (x, z) = plan.MiddleAt((float)(here.Centre.X + w * Math.Cos(i * 2.4)), (float)-(here.Centre.Y + w * Math.Sin(i * 2.4))); if (_land.TreeNear(new Vector3(x, 0, z), 7) == null && plan.At(x, z, 1).All(p => _built.WhyNot(p, null) == null)) { spot = new Point(x, -z); found = true; } } Check(found, "a spot for the larger plan"); if (!found) return;
++            await Go(new Point(spot.X + 5.5, spot.Y - 1)); _rig.Jump(_me.Feet, 26, 0.9f, false); me.Take(Ware.Plank, plan.Planks); _site = (plan, (float)spot.X, (float)-spot.Y, 1); Raise(); for (n = 0; n < 2400 && _site != null && _raising > 0; n++) await Frames(1);
++            Check(_site == null, $"the larger one stands after {n / 20.0:0} s"); await Frames(30); _me.Teleport(_me.Feet + new Vector3(2, 0, 2)); await Frames(20); await Snap("08-the-larger-plan"); var room = new Point(spot.X + 1, spot.Y + 1); Check(_realm.RoofOver(me, room) is > 0.99 && _realm.Walled(me, room) > 0.99, $"and is shut in: roof {_realm.RoofOver(me, room):0.00}, walls {_realm.Walled(me, room):0.00}");
++        }
++        catch (Exception e) { GD.PrintErr(e); bad++; }
++        finally { RenderingServer.RenderLoopEnabled = true; GD.Print($"roof done, {bad} failing"); GetTree().Quit(bad == 0 ? 0 : 1); }
++    }
++}
+diff --git a/godot/RealmBuild.cs b/godot/RealmBuild.cs
+index 3d011a44..b33f415d 100644
+--- a/godot/RealmBuild.cs
++++ b/godot/RealmBuild.cs
+@@ -25,6 +25,7 @@ public partial class RealmMain
+         _built.Ground = at => { if (_self == null) return null; lock (_gate) return _realm.WhyNotBuild(_self, at); };
+         _hud.AddChild(_buildPanel = new BuildPanel { Theme = _hud.Look, Visible = false });
+         _buildPanel.Chosen += piece => { _built.Part = _built.Parts.Find(p => p.Piece == piece) ?? _built.Part; _built.Turns = 0; };
++        BeginRaise();
+     }
+ 
+     string BuiltFile => $"user://lands/built-{_seed}.json";
+@@ -58,8 +59,9 @@ public partial class RealmMain
+                 if (aDay > 0) rent = $" Ground here costs {aDay:0.#} coins a day for each square.";
+             }
+             string said = $"{takes} {has}\nFloor {_built.Floor}.{rent} {_built.Problem ?? ""}";
+-            if (said != _buildSaid) _buildPanel.Say(_buildSaid = said);
++            if (_plan == null && said != _buildSaid) _buildPanel.Say(_buildSaid = said);
+         }
++        Planning(); Raising(delta);
+         _built.Look(_afoot ? _me.Feet : null, delta);
+     }
+ 
+@@ -90,7 +92,7 @@ public partial class RealmMain
+         }
+         if (_building && e is InputEventMouseButton { Pressed: true } click)
+         {
+-            if (click.ButtonIndex == MouseButton.Left) { PutPiece(); return true; }
++            if (click.ButtonIndex == MouseButton.Left) { if (_plan != null) MarkOut(); else PutPiece(); return true; }
+             if (click.ButtonIndex == MouseButton.Right) { if (Held()) _hud.Flash("The village holds this for the rent you owe."); else if (!BreakChest()) Reclaim(_built.TakeDown(_me.Feet)); return true; }
+         }
+         return false;
+@@ -320,7 +322,9 @@ public partial class RealmMain
+ /// <summary>The builder's choice of pieces: the kinds along the top, the pieces of the kind chosen below.</summary>
+ public partial class BuildPanel : PanelContainer
+ {
+-    public event Action<string>? Chosen;
++    public event Action<string>? Chosen, Planned;
++    readonly HFlowContainer _plans = new() { CustomMinimumSize = new Vector2(420, 0), Visible = false };
++    readonly Label _planHead = new() { Text = "Build from a plan", Visible = false }, _pieceHead = new() { Text = "Build" };
+     readonly HFlowContainer _groups = new() { CustomMinimumSize = new Vector2(420, 0) };
+     readonly GridContainer _pieces = new() { Columns = 2 };
+     readonly Label _says = new() { AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(420, 0) };
+@@ -333,7 +337,9 @@ public partial class BuildPanel : PanelContainer
+         GrowHorizontal = GrowDirection.Begin;
+         var box = new VBoxContainer();
+         box.AddThemeConstantOverride("separation", 8);
+-        box.AddChild(new Label { Text = "Build" });
++        box.AddChild(_planHead);
++        box.AddChild(_plans);
++        box.AddChild(_pieceHead);
+         box.AddChild(_groups);
+         box.AddChild(_pieces);
+         box.AddChild(_says);
+@@ -354,6 +360,18 @@ public partial class BuildPanel : PanelContainer
+         if (parts.Count > 0) { _inHand = parts[0].Piece; Show(parts[0].Group); }
+     }
+ 
++    /// <summary>The houses there is a plan for. Only one thing is in hand at a time: a plan or a piece.</summary>
++    public void Plans(IReadOnlyList<HousePlan> all)
++    {
++        _plans.Visible = _planHead.Visible = true; _pieceHead.Text = "Or piece by piece";
++        foreach (var plan in all)
++        {
++            var b = new Button { Text = $"{plan.Label}  ({plan.Planks} planks)", ToggleMode = true, FocusMode = FocusModeEnum.None }; b.AddThemeFontSizeOverride("font_size", 15); _plans.AddChild(b); string id = plan.Id;
++            b.Pressed += () => { Planned?.Invoke(id); _inHand = ""; Show(_group); foreach (var o in _plans.GetChildren()) if (o is Button ob) ob.ButtonPressed = ob == b; };
++        }
++        Chosen += _ => { foreach (var o in _plans.GetChildren()) if (o is Button ob) ob.ButtonPressed = false; };
++    }
++
+     void Show(string group)
+     {
+         _group = group;
+diff --git a/godot/RealmKeep.cs b/godot/RealmKeep.cs
+index 5f56dbfa..a20d19ca 100644
+--- a/godot/RealmKeep.cs
++++ b/godot/RealmKeep.cs
+@@ -25,7 +25,7 @@ public partial class RealmMain
+     /// <summary>The land to go on with, or null for a new one. Runs that take pictures or measure neither open one nor leave one behind.</summary>
+     Kept? OpenKept(string[] args)
+     {
+-        string? file = _openNext; _openNext = null; _opened = file != null; _keeps = !args.Any(a => a is "--folk-shots" or "--feel-shots" or "--wild-shots" or "--realm-shots" or "--realm-fps");
++        string? file = _openNext; _openNext = null; _opened = file != null; _keeps = !args.Any(a => a is "--folk-shots" or "--feel-shots" or "--wild-shots" or "--roof-shots" or "--realm-shots" or "--realm-fps");
+         if (file == null) { if (!_keeps || _nextSeed != 1) return null; file = args.Contains("--seed") ? LandFile : Lands().FirstOrDefault(); }
+         if (file == null) return null;
+         try
+diff --git a/src/LivingWorld.Sim/HousePlans.cs b/src/LivingWorld.Sim/HousePlans.cs
+new file mode 100644
+index 00000000..dbe6290a
+--- /dev/null
++++ b/src/LivingWorld.Sim/HousePlans.cs
+@@ -0,0 +1,41 @@
++namespace LivingWorld.Sim;
++
++/// <summary>One piece of a plan: where it goes, measured in metres from the middle of the building, on which floor and turned how.</summary>
++public readonly record struct Planned(string Piece, float X, float Z, int Floor = 0, int Turns = 0);
++
++/// <summary>
++/// A small house laid out beforehand, for whoever would sooner swing a hammer than draw. It is made of the same pieces, by the same rules and at the
++/// same cost as anything put up piece by piece, and can be added to or taken apart like that. The pieces are in the order they go up.
++/// </summary>
++/// <param name="Half">How far it reaches from its middle, in metres. The door is on the side toward +z.</param>
++public sealed record HousePlan(string Id, string Label, float Half, IReadOnlyList<Planned> Pieces)
++{
++    public int Planks => Pieces.Sum(p => Lots.PartOf(p.Piece)!.Planks);
++    public int Blocks => Pieces.Sum(p => Lots.PartOf(p.Piece)!.Blocks);
++
++    /// <summary>Where its middle would be if somebody pointed here: in the middle of a square, or on a corner between four.</summary>
++    public (float X, float Z) MiddleAt(float x, float z) => Half < Lots.Cell ? (MathF.Floor(x / Lots.Cell) * Lots.Cell + 1, MathF.Floor(z / Lots.Cell) * Lots.Cell + 1) : (MathF.Round(x / Lots.Cell) * Lots.Cell, MathF.Round(z / Lots.Cell) * Lots.Cell);
++
++    /// <summary>The pieces where they would stand with the house's middle here, turned so many quarters.</summary>
++    public IEnumerable<Planned> At(float x, float z, int turns)
++    {
++        turns = (turns % 4 + 4) % 4;
++        foreach (var p in Pieces) { float px = p.X, pz = p.Z; for (int i = 0; i < turns; i++) (px, pz) = (pz, -px); yield return p with { X = x + px, Z = z + pz, Turns = p.Turns + turns }; }
++    }
++
++    public static readonly HousePlan Hut = new("hut", "A hut", 1, new Planned[]
++    {
++        new("floor_plank", 0, 0), new("wall_timber_window_small", 0, -1.2f), new("wall_timber", -1.2f, 0), new("wall_timber", 1.2f, 0), new("wall_timber_door", 0, 1.2f), new("roof_thatch_spire", 0, 0, 1),
++    });
++
++    public static readonly HousePlan House = new("house", "A small house", 2, new Planned[]
++    {
++        new("floor_plank", -1, -1), new("floor_plank", 1, -1), new("floor_plank", -1, 1), new("floor_plank", 1, 1),
++        new("wall_timber", -1, -2.2f), new("wall_timber_window", 1, -2.2f), new("wall_timber", -2.2f, -1), new("wall_timber_window", -2.2f, 1), new("wall_timber", 2.2f, -1), new("wall_timber_window", 2.2f, 1), new("wall_timber_door", -1, 2.2f), new("wall_timber_window", 1, 2.2f),
++        new("gable_timber", -2.1f, 1, 1), new("gable_timber", -2.1f, -1, 1), new("gable_timber", 2.1f, 1, 1), new("gable_timber", 2.1f, -1, 1),
++        new("roof_thatch_slope_end_l", -1, 1, 1), new("roof_thatch_slope_end_r", 1, 1, 1), new("roof_thatch_slope_end_r", -1, -1, 1, 2), new("roof_thatch_slope_end_l", 1, -1, 1, 2),
++        new("roof_ridge_thatch", -1, 0.1f, 1), new("roof_ridge_thatch", 1, 0.1f, 1),
++    });
++
++    public static readonly IReadOnlyList<HousePlan> All = new[] { Hut, House };
++}
+diff --git a/src/LivingWorld.Sim/Realm/RealmAmbitions.cs b/src/LivingWorld.Sim/Realm/RealmAmbitions.cs
+index 93b43b5c..90baa7c0 100644
+--- a/src/LivingWorld.Sim/Realm/RealmAmbitions.cs
++++ b/src/LivingWorld.Sim/Realm/RealmAmbitions.cs
+@@ -30,9 +30,8 @@ public sealed record Ambition(string Id, string What, string Why, IReadOnlyList<
+ /// </summary>
+ public sealed partial class Realm
+ {
+-    /// <summary>What a hut of one square takes in planks: a floor, three walls, one with a door in it, and thatch.</summary>
+-    public static readonly int PlanksForAHut = Planks("floor_plank") + 3 * Planks("wall_timber") + Planks("wall_timber_door") + Planks("roof_thatch_slope");
+-    static int Planks(string piece) => Lots.Parts.First(p => p.Piece == piece).Planks;
++    /// <summary>What the smallest house there is a plan for takes in planks.</summary>
++    public static readonly int PlanksForAHut = HousePlan.Hut.Planks;
+     /// <summary>The level at which others would call somebody able.</summary>
+     const int AbleAt = 5;
+ 
+@@ -44,6 +43,21 @@ public sealed partial class Realm
+         // What they have done once stays done. What they only have can be lost again.
+         bool Once(string id, bool now) { if (now) who.Done.Add(id); return who.Done.Contains(id); }
+ 
++        // What they lack for a bed, and who has it.
++        string BedWants()
++        {
++            if (Lacking(Ware.Tool, 1)) return "You want a tool to make one. " + Sold(Ware.Tool, 1); if (Lacking(Ware.Plank, PlanksForABed)) return $"It takes {PlanksForABed} planks, and you carry {who.Has(Ware.Plank)}. " + Sold(Ware.Plank, PlanksForABed - who.Has(Ware.Plank));
++            return Lacking(Ware.Cloth, ClothForABed) && Lacking(Ware.Hide, ClothForABed) ? "It wants a length of cloth to lie on, or a hide. Hunt for one, or buy it. " + Sold(Ware.Cloth, ClothForABed) : "You have all it takes. Make it where you stand, in your own room."; bool Lacking(Ware w, int n) => who.Has(w) < n;
++        }
++        // Who would sell them some, the nearest village first, as anybody asked would say.
++        string Sold(Ware w, int lacks)
++        {
++            if (lacks <= 0) return ""; foreach (var s in Places.Where(p => p.Living).OrderBy(p => Map.Distance(p.Centre, at)).Take(5))
++                if (s.Families.SelectMany(i => Dealing(who, i).Where(b => b.Sells && b.What == w && b.Count > 0).Select(b => (Family: i, b.Price, Enough: b.Count >= lacks))).OrderByDescending(x => x.Enough).ThenBy(x => x.Price).FirstOrDefault() is { Price: > 0 } x)
++                    return $"The {NameOf(Families[x.Family])} family of {s.Name} sell {Named(w)} at {x.Price:N0}{(Map.Distance(s.Centre, at) > s.Streets.Reach + 100 ? $", {Map.Distance(s.Centre, at) / 1000:0.0} km off" : "")}.";
++            return $"Nobody near has {Named(w)} to sell just now.";
++        }
++
+         void Roof()
+         {
+             var st = SteadOf(who); bool walls = false, roof = false;
+@@ -51,10 +65,10 @@ public sealed partial class Realm
+             int planks = who.Has(Ware.Plank); bool bed = _berths.Exists(b => b.Keeper == who);
+             all.Add(new("roof", "A roof of your own", "A bed that costs nothing, and a door to shut on what is yours.", new Rung[]
+             {
+-                new("Timber for it", $"A hut of one small room takes about {PlanksForAHut} planks. You carry {planks}.", st is { Cells.Count: > 0 } || planks >= PlanksForAHut, planks / (double)PlanksForAHut),
+-                new("Four walls and a door", "Put them up a piece at a time, with no gap left between them.", walls, st is { Cells.Count: > 0 } ? 0.5 : 0),
++                new("Timber for it", $"The smallest hut takes {PlanksForAHut} planks. You carry {planks}. {Sold(Ware.Plank, PlanksForAHut - planks)} Or fell trees: every log splits into a plank.", st is { Cells.Count: > 0 } || planks >= PlanksForAHut, planks / (double)PlanksForAHut),
++                new("Four walls and a door", "Mark a hut out from a plan and raise it, or put up walls of your own with no gap between them.", walls, st is { Cells.Count: > 0 } ? 0.5 : 0),
+                 new("A roof over it", "Every square of the room wants covering.", roof),
+-                new("A bed in it", $"{PlanksForABed} planks and a length of cloth make one.", bed),
++                new("A bed in it", BedWants(), bed),
+                 new("A night slept at home", "Be there when night falls, and stay.", Once("home", who.SleptHomeOn >= 0)),
+             }));
+         }
+diff --git a/src/LivingWorld.Sim/Realm/RealmCleave.cs b/src/LivingWorld.Sim/Realm/RealmCleave.cs
+new file mode 100644
+index 00000000..322274f3
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmCleave.cs
+@@ -0,0 +1,21 @@
++namespace LivingWorld.Sim;
++
++/// <summary>
++/// Planks without a saw pit. With an axe and wedges anybody can split boards out of a log. Half of it goes to waste, so a sawyer gets twice as many,
++/// and it takes strength out of the day like other work. It is for whoever has more time than coin, or lives where nobody saws.
++/// </summary>
++public sealed partial class Realm
++{
++    /// <summary>How many logs somebody can split in a whole day.</summary>
++    public const int CleavesADay = 12;
++
++    /// <summary>Why they cannot split a log now, or null.</summary>
++    public string? WhyNotCleave(Settler who) => who.Has(Ware.Log) < 1 ? "You have no log to split." : who.DayLeft(Day) < 0.9 / CleavesADay ? "You have done a day's work. Your back will have no more of it." : null;
++
++    /// <summary>Splits one log into one plank.</summary>
++    public Spell Cleave(Settler who)
++    {
++        if (!_settlers.Contains(who)) return new(false, ""); if (WhyNotCleave(who) is { } no) return new(false, no);
++        if (!who.Spend(Ware.Log, 1)) return new(false, "You have no log to split."); Strength(who, 1.0 / CleavesADay); who.Take(Ware.Plank, 1); return new(true, "");
++    }
++}
+diff --git a/src/LivingWorld.Sim/Realm/RealmHome.cs b/src/LivingWorld.Sim/Realm/RealmHome.cs
+index cf027fcf..807e3f08 100644
+--- a/src/LivingWorld.Sim/Realm/RealmHome.cs
++++ b/src/LivingWorld.Sim/Realm/RealmHome.cs
+@@ -4,6 +4,8 @@ namespace LivingWorld.Sim;
+ public sealed partial class Berth
+ {
+     public required int Id { get; init; } public required Settler Keeper { get; init; } public required Point At { get; init; }
++    /// <summary>True if a hide lies on it and not a tick of cloth.</summary>
++    public bool Hide { get; internal set; } internal Ware On => Hide ? Ware.Hide : Ware.Cloth;
+ }
+ /// <summary>A hearth of dressed stone on a floor of their own. A fire in it keeps its heat in the room and sends its smoke up, so fewer logs do.</summary>
+ public sealed class Hearth
+@@ -47,17 +49,17 @@ public sealed partial class Realm
+         if (OwnSquare(who, at) is not { } on) return "A bed wants a floor of your own under it. Build something here first (B).";
+         if (Furnished(on)) return "Something stands here already.";
+         if (who.Has(Ware.Tool) < 1) return "You need a tool to make one.";
+-        if (who.Has(Ware.Plank) < PlanksForABed || who.Has(Ware.Cloth) < ClothForABed) return $"A bed takes {PlanksForABed} planks, and a length of cloth for the tick.";
++        if (who.Has(Ware.Plank) < PlanksForABed || who.Has(Ware.Cloth) < ClothForABed && who.Has(Ware.Hide) < ClothForABed) return $"A bed takes {PlanksForABed} planks, and a length of cloth for the tick, or a hide to lie on.";
+         if (who.DayLeft(Day) < ChestTakes - 0.01) return "There is not enough of the day left to make one.";
+         return null;
+     }
+     public Berth? MakeBed(Settler who, Point at)
+     {
+-        if (WhyNoBed(who, at) != null || OwnSquare(who, at) is not { } on || Strength(who, ChestTakes) <= 0 || !who.Spend(Ware.Plank, PlanksForABed)) return null; who.Spend(Ware.Cloth, ClothForABed);
+-        Blunts(who, 0.1); var b = new Berth { Id = _homeIds++, Keeper = who, At = on }; _berths.Add(b); who.Touch(); return b;
++        if (WhyNoBed(who, at) != null || OwnSquare(who, at) is not { } on || Strength(who, ChestTakes) <= 0 || !who.Spend(Ware.Plank, PlanksForABed)) return null; bool hide = !who.Spend(Ware.Cloth, ClothForABed) && who.Spend(Ware.Hide, ClothForABed);
++        Blunts(who, 0.1); var b = new Berth { Id = _homeIds++, Keeper = who, At = on, Hide = hide }; _berths.Add(b); who.Touch(); return b;
+     }
+     /// <summary>Takes their bed apart. The tick comes away whole; one plank is lost to the sawing.</summary>
+-    public bool BreakUpBed(Settler who, Point at) { if (BedOf(who, at) is not { } b || !GivesBack(b)) return false; _berths.Remove(b); b.Let = false; who.Take(Ware.Plank, PlanksForABed - 1); who.Take(Ware.Cloth, ClothForABed); who.Touch(); return true; }
++    public bool BreakUpBed(Settler who, Point at) { if (BedOf(who, at) is not { } b || !GivesBack(b)) return false; _berths.Remove(b); b.Let = false; who.Take(Ware.Plank, PlanksForABed - 1); who.Take(b.On, ClothForABed); who.Touch(); return true; }
+ 
+     public string? WhyNoHearth(Settler who, Point at)
+     {
+@@ -86,7 +88,7 @@ public sealed partial class Realm
+     {
+         var on = new HashSet<Point>(st.Down.Select(Stead.Square)); var who = st.Keeper; bool down(Point at) => on.Contains(Stead.Square(at));
+         int had = _berths.Count + _hearths.Count + _bars.Count;
+-        foreach (var b in _berths.Where(b => b.Keeper == who && down(b.At)).ToList()) { if (!GivesBack(b)) b.Guest = null; b.Let = false; _berths.Remove(b); Lies(who, b.At, 0, (Ware.Plank, PlanksForABed - 1), (Ware.Cloth, ClothForABed)); }
++        foreach (var b in _berths.Where(b => b.Keeper == who && down(b.At)).ToList()) { if (!GivesBack(b)) b.Guest = null; b.Let = false; _berths.Remove(b); Lies(who, b.At, 0, (Ware.Plank, PlanksForABed - 1), (b.On, ClothForABed)); }
+         foreach (var h in _hearths.Where(h => h.Keeper == who && down(h.At)).ToList()) { _hearths.Remove(h); Lies(who, h.At, BlocksForAHearth); }
+         foreach (var b in _bars.Where(b => b.Keeper == who && down(b.At)).ToList()) { b.Serves = false; _bars.Remove(b); Lies(who, b.At, 0, (Ware.Plank, PlanksForABar - 2), (Ware.Pot, PotsForABar)); }
+         int gone = had - (_berths.Count + _hearths.Count + _bars.Count); if (gone > 0) { who.BrokeWithHome = (who.BrokeOn == Day ? who.BrokeWithHome : 0) + gone; who.BrokeOn = Day; }
+diff --git a/tests/LivingWorld.Tests/Ambitions.cs b/tests/LivingWorld.Tests/Ambitions.cs
+index a1ca7747..d39eb0a8 100644
+--- a/tests/LivingWorld.Tests/Ambitions.cs
++++ b/tests/LivingWorld.Tests/Ambitions.cs
+@@ -35,3 +35,25 @@ public class Longer
+         land.SetHeart(me, "land"); Assert.Equal("", me.HeartOn);
+     }
+ }
++
++/// <summary>Planks split by hand, and houses there is a plan for.</summary>
++public class ByHand
++{
++    [Fact]
++    public void A_day_splits_so_many_logs_and_no_more()
++    {
++        var land = new Realm(new RealmOptions { Seed = 1 }); var me = land.Settle(0); me.Take(Ware.Log, 20); int planks = 0; while (land.Cleave(me).Done) planks++;
++        Assert.Equal(Realm.CleavesADay, planks); Assert.Equal(planks, me.Has(Ware.Plank)); Assert.Equal(20 - planks, me.Has(Ware.Log)); Assert.NotNull(land.WhyNotCleave(me)); land.StepDay(); Assert.True(land.Cleave(me).Done);
++    }
++
++    [Fact]
++    public void Every_plan_goes_together_whichever_way_it_is_turned_and_is_shut_in()
++    {
++        foreach (var plan in HousePlan.All)
++            for (int turns = 0; turns < 4; turns++)
++            {
++                var lots = new Lots(); var (x, z) = plan.MiddleAt(40.3f, -17.2f); foreach (var p in plan.At(x, z, turns)) Assert.True(lots.Put(lots.AimAt(Lots.PartOf(p.Piece)!, p.X, p.Z, p.Floor, p.Turns), true), $"{plan.Id} turned {turns}: {p}");
++                int squares = plan.Pieces.Count(p => p.Piece.StartsWith("floor")); Assert.Equal(squares, Realm.RoofsIn(lots.All).Length); Assert.Equal(squares == 1 ? 4 : 8, Lots.Shut(lots.All).Length + Realm.DoorsIn(lots.All).Length);
++            }
++    }
++}
+-- 
+2.43.0
+

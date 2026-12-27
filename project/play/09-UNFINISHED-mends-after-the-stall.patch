@@ -1,0 +1,77 @@
+From 1954259e3ea60eadffdb2baf5f621b7d04a84955 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 20:43:50 +0000
+Subject: [PATCH] Play 09, UNFINISHED: mends after the stall
+
+Work at a bench is weighed against what the stuff is really asked for,
+the arrow leads to one's own stall where it stands, and the stall run
+says when it never came to a stall. Played on three lands only.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGq4Bhxh4ViAoYgeCE
+---
+ godot/MainFeel.cs                         | 8 +++++++-
+ godot/MainTradeShots.cs                   | 4 +++-
+ src/LivingWorld.Sim/Realm/RealmLivings.cs | 4 +++-
+ 3 files changed, 13 insertions(+), 3 deletions(-)
+
+diff --git a/godot/MainFeel.cs b/godot/MainFeel.cs
+index abcec781e..831bc4291 100644
+--- a/godot/MainFeel.cs
++++ b/godot/MainFeel.cs
+@@ -128,7 +128,7 @@ public partial class RealmMain
+         if (_self is not { } me || _frame.Places.Length == 0) return; _aimedAt = _time; var jobs = new List<(string, string, string, bool)>();
+         if (!Ask(() =>
+         {
+-            _prospects = _realm.Prospects(me, MyPoint, _frame.Hour); _longer = _realm.Ambitions(me, MyPoint);
++            _prospects = _realm.Prospects(me, MyPoint, _frame.Hour); AtMyStall(me); _longer = _realm.Ambitions(me, MyPoint);
+             foreach (var t in _realm.Tasks.Where(t => t.Who == me && t.State == JobState.Open)) { int left = t.Due - _realm.Day; jobs.Add(($"job:{_realm.Tasks.ToList().IndexOf(t)}", t.Job.Text.TrimEnd('.'), $"{t.Job.Pay:N0} coins, {(left <= 0 ? "due today" : left == 1 ? "1 day left" : $"{left} days left")}. {(Ready2(t) ? "Go and " + Doing(t.Job) : $"You need {t.Job.Count - t.Did} {Realm.Named(t.Job.What)}")}.", _aim == null && _heading == t)); }
+         }, wait)) return;
+         if (_aim != null) { _toward = _prospects.FirstOrDefault(p => p.Id == _aim) ?? _toward; if (_toward != null && _prospects.All(p => p.Id != _aim)) { _aim = null; _toward = null; } }
+@@ -154,4 +154,10 @@ public partial class RealmMain
+ 
+     /// <summary>On the page about themselves: what they have learnt by doing it.</summary>
+     void LearntRow(List<TownRow> rows) { var all = _self!.Learnt(); if (all.Count > 0) rows.Insert(0, new TownRow("What you have learnt: " + string.Join(", ", all.Select(l => $"{l.What} {Mastery.Level(l.Skill)} of {Mastery.Levels} ({Mastery.InWords(l.Skill)})")) + ".")); }
++    /// <summary>The arrow leads to where one's own stall stands today, if it is set up, and not to the middle of the village.</summary>
++    void AtMyStall(Settler me)
++    {
++        int i = _prospects.FindIndex(p => p.Id == "stall.best" && !p.What.StartsWith("Buy")); if (i < 0) return;
++        foreach (var b in _realm.Booths) if (b.Stands && b.Keeper == me) foreach (var c in _frame.Counters) if (c.Family == -1 - b.Id && Map.Distance(c.At, _prospects[i].At) < 150) { _prospects[i] = _prospects[i] with { At = c.At, Metres = Map.Distance(c.At, MyPoint) }; return; }
++    }
+ }
+diff --git a/godot/MainTradeShots.cs b/godot/MainTradeShots.cs
+index b2bd69a15..ce828b392 100644
+--- a/godot/MainTradeShots.cs
++++ b/godot/MainTradeShots.cs
+@@ -66,10 +66,12 @@ public partial class RealmMain
+                     }
+                     if (was == $"{me.Coins} {me.Weight:0.0} {me.DayLeft(_realm.Day):0.00} {_realm.Benches.Count}") stuck++; else stuck = 0;
+                 }
+-                Prospecting(true); GD.Print($"trade --   day {day}: {string.Join("; ", stepsSaid)}: {me.Coins - morning:+#,0;-#,0;0} coins, {me.DayLeft(_realm.Day) * 100:0}% of the day left, carries {string.Join(", ", Enum.GetValues<Ware>().Where(w => me.Has(w) > 0).Select(w => $"{me.Has(w)} {Realm.Named(w)}"))}"); if (day == 1) await Snap("05-the-day-after-the-work");
++                Prospecting(true); GD.Print($"trade --   day {day}: {string.Join("; ", stepsSaid)}: {me.Coins - morning:+#,0;-#,0;0} coins, {me.DayLeft(_realm.Day) * 100:0}% of the day left, carries {string.Join(", ", Enum.GetValues<Ware>().Where(w => me.Has(w) > 0).Select(w => $"{me.Has(w)} {Realm.Named(w)}"))}"); if (me.DayLeft(_realm.Day) > 0.9) foreach (var q in _prospects) GD.Print($"trade --     idle, on the list: {q.Id}: {q.What}. {q.Why}"); if (day == 1) await Snap("05-the-day-after-the-work");
+                 FolkDo("folk:morning"); while (_skip != null) await Frames(1); await Frames(5);
+             }
+             Check(worked > 0 && me.Coins > had / 4, $"{days} days: {had:N0} coins became {me.Coins:N0}{(heart == "stall" ? $", {fetched:N0} fetched from the stall, {_realm.Booths.Where(b => b.Stands && b.Keeper == me).Sum(b => b.Till):N0} in its till" : "")}, about {played / 60:0.0} minutes at the keyboard, walking included; {string.Join(", ", me.Learnt().Select(l => $"{l.What} {Mastery.Level(l.Skill)}"))}"); GD.Print($"trade --   {_realm.Ambitions(me, MyPoint).First(a => a.Id == heart).Next?.How}"); ShowAims(true); await Frames(3); await Snap("06-what-comes-next");
++            // A run that never came to a stall has tried nothing of it, and says so. One that was told a stall would pay and has none is a fault.
++            if (heart == "stall" && !snapped.Contains("11-a-stall-of-ones-own")) { GD.Print($"trade SKIP no stall was opened, so nothing about stalls was tried: {_realm.Ambitions(me, MyPoint).First(a => a.Id == heart).Next?.How}"); Check(_realm.StallFor(me) == null, "nobody was told that a stall would pay and left without one"); }
+         }
+         catch (Exception e) { GD.PrintErr(e); bad++; }
+         finally { RenderingServer.RenderLoopEnabled = true; GD.Print($"trade done, {bad} failing"); GetTree().Quit(bad == 0 ? 0 : 1); }
+diff --git a/src/LivingWorld.Sim/Realm/RealmLivings.cs b/src/LivingWorld.Sim/Realm/RealmLivings.cs
+index 09d7f818e..7299401f8 100644
+--- a/src/LivingWorld.Sim/Realm/RealmLivings.cs
++++ b/src/LivingWorld.Sim/Realm/RealmLivings.cs
+@@ -52,7 +52,9 @@ public sealed partial class Realm
+     /// <summary>Whether anybody in this village, or a walk away from it, would give more for another day's work at that bench than the stuff for it costs. False once they have made more than anybody wants.</summary>
+     bool WorthMaking(Settler who, Bench x, Settlement s)
+     {
+-        if (!x.Gear.Ready) return true; var c = Callings.Of(x.Job)!; double hand = HandAt(who, x.Job) * Math.Max(0.25, who.DayLeft(Day)), costs = c.Takes.Sum(t => Math.Max(0, t.N * hand - who.Has(t.W) - x.Stock[(int)t.W]) * s.Market.Price[(int)t.W]);
++        if (!x.Gear.Ready) return true; var c = Callings.Of(x.Job)!; double hand = HandAt(who, x.Job) * Math.Max(0.25, who.DayLeft(Day)), costs = c.Takes.Sum(t => Math.Max(0, t.N * hand - who.Has(t.W) - x.Stock[(int)t.W]) * Asked(t.W));
++        // What the cheapest here asks for it, which can be a good deal more than what it usually goes for.
++        double Asked(Ware w) => s.Families.Where(i => !Families[i].Gone).SelectMany(i => Dealing(who, i)).Where(b => b.Sells && b.What == w && b.Count > 0).Select(b => (double)b.Price).DefaultIfEmpty(s.Market.Price[(int)w]).Min();
+         bool At(Settlement to) { var all = to.Families.Where(i => !Families[i].Gone).SelectMany(i => Dealing(who, i)).ToList(); return c.Makes.Sum(m => { int by = who.Has(m.W) + (int)x.Stock[(int)m.W]; return Fetches(all, m.W, by + Math.Max(1, (int)(m.N * hand))) - Fetches(all, m.W, by); }) > costs; }
+         return At(s) || WalkFrom(who, s).Any(At);
+     }
+-- 
+2.43.0
+

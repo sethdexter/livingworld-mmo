@@ -1,0 +1,1112 @@
+From 6714a169e7e8d1193efd7fea438f874d247d27e8 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 15:35:44 +0000
+Subject: [PATCH] play 02: wolves and boar
+
+Packs live on the same game as hunters, breed, starve and take beasts at grass. Boar are part of the game and are hunted by their tracks.
+Both fight on foot: wolves leap and circle, boar charge. Only in a land played alone; a server has none.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGq4Bhxh4ViAoYgeCE
+---
+ godot/MainFeel.cs                           |   5 +-
+ godot/MainFolk.cs                           |   7 +-
+ godot/MainWild.cs                           | 246 ++++++++++++++++++++
+ godot/RealmFray.cs                          |  11 +-
+ godot/RealmKeep.cs                          |   2 +-
+ godot/RealmMain.cs                          |   2 +-
+ godot/Rig.cs                                |   8 +-
+ godot/Sounds.cs                             |  18 +-
+ src/LivingWorld.Sim/Fray.cs                 |  95 +++++---
+ src/LivingWorld.Sim/Realm/Realm.cs          |   4 +-
+ src/LivingWorld.Sim/Realm/RealmProspects.cs |   3 +
+ src/LivingWorld.Sim/Realm/RealmWild.cs      |   4 +-
+ src/LivingWorld.Sim/Realm/RealmWolves.cs    | 241 +++++++++++++++++++
+ tests/LivingWorld.Tests/Wild.cs             |  69 ++++++
+ 14 files changed, 667 insertions(+), 48 deletions(-)
+ create mode 100644 godot/MainWild.cs
+ create mode 100644 src/LivingWorld.Sim/Realm/RealmWolves.cs
+ create mode 100644 tests/LivingWorld.Tests/Wild.cs
+
+diff --git a/godot/MainFeel.cs b/godot/MainFeel.cs
+index 45c2bca..329e8b9 100644
+--- a/godot/MainFeel.cs
++++ b/godot/MainFeel.cs
+@@ -19,6 +19,7 @@ public partial class RealmMain
+     void BeginFeel(string[] args)
+     {
+         AddChild(_sounds = new Sounds { Name = "Sounds" }); _hud.AddFeel(Picks); _land.Landed = (at, size) => { float far = at.DistanceTo(_me.Feet); _sounds.Play(Noise.Crash, 1, far); Shake(0.35f * size / (1 + far / 12)); Puff(at, new Color(0.24f, 0.27f, 0.13f), 40, Vector3.Up * 2.5f, 0.12f, 1.2f, 3); };
++        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--wild-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWildShots(_shots)).CallDeferred(); }
+         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--feel-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunFeelShots(_shots)).CallDeferred(); }
+     }
+ 
+@@ -72,7 +73,7 @@ public partial class RealmMain
+                 case FrayNews.FoeStruck or FrayNews.FoeFelled or FrayNews.FoeKilled:
+                     bool mine = n.By < 0, heavy = n.What != FrayNews.FoeStruck || n.Harm > Combat.Of(_arm).Harm * 1.35; _sounds.Play(heavy ? Noise.HeavyHit : Noise.Hit, 1, far);
+                     Puff(at, new Color(0.3f, 0.015f, 0.012f), heavy ? 34 : 16, out_ * 2.4f + Vector3.Up * 2.2f, 0.1f, 0.7f); if (mine) { _stop = heavy ? 0.12f : 0.06f; Shake(heavy ? 0.24f : 0.11f); if (n.What == FrayNews.FoeStruck && heavy) _hud.Word("Into the opening"); }
+-                    if (n.What == FrayNews.FoeKilled) _sounds.Play(Noise.Down, 1, far); break;
++                    if (n.What == FrayNews.FoeKilled) _sounds.Play(IsBeast(n.Foe) ? Noise.Yelp : Noise.Down, 1, far); else if (Realm.IsWolf(n.Foe)) _sounds.Play(Noise.Yelp, 0.5f, far, 1.15f); break;
+                 case FrayNews.Slipped: _slow = 0.3f; _sounds.Play(Noise.Swish, 1, pitch: 0.55f); Shake(0.06f); _hud.Word("Past you. Strike now"); break;
+                 case FrayNews.Dodged: _sounds.Play(Noise.Swish, 0.8f, far, 0.6f); break;
+                 case FrayNews.Struck: _stop = 0.09f; Shake(0.4f); _sounds.Play(Noise.Hurt, 1); Puff(_me.Feet + new Vector3(0, 1.3f, 0), new Color(0.38f, 0.02f, 0.015f), 14, -out_ * 2 + Vector3.Up * 2, 0.08f, 0.6f); break;
+@@ -95,7 +96,7 @@ public partial class RealmMain
+             if (_time - _heldAt < 0.35 && !fray.Swinging && !fray.Springing) Strike(_held);
+             if (fray.Breath > 0.45) _winded = false;
+             // A troll gives itself away as it lifts its club.
+-            foreach (var f in fray.Foes) { if (f.Doing == FoeDoing.Swinging && _foeWas.GetValueOrDefault(f.Id) != FoeDoing.Swinging) _sounds.Play(Noise.Growl, 0.9f, (float)Map.Distance(f.At, MyPoint)); _foeWas[f.Id] = f.Doing; }
++            foreach (var f in fray.Foes) { if (f.Doing == FoeDoing.Swinging && _foeWas.GetValueOrDefault(f.Id) != FoeDoing.Swinging) _sounds.Play(Realm.IsWolf(f.Id) ? Noise.Snarl : Realm.IsBoar(f.Id) ? Noise.Grunt : Noise.Growl, 0.9f, (float)Map.Distance(f.At, MyPoint)); _foeWas[f.Id] = f.Doing; }
+             if (fray.Foes.Count == 0) _foeWas.Clear();
+         }
+         _strode += _walkedFrom.DistanceTo(_me.Feet) is < 3 and var went && _me.Seat <= 0 ? went : 0; _walkedFrom = _me.Feet; if (_strode > 1.05f) { _strode = 0; _sounds.Play(Noise.Step, 0.55f); }
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 5eb1f7b..f565913 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -135,6 +135,7 @@ public partial class RealmMain
+         Tilling(delta);
+         Woken();
+         Chased(delta);
++        Wilding(delta);
+         Fraying(delta);
+         _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0);
+         _houses.SetPlayer(_me.Feet);
+@@ -220,7 +221,7 @@ public partial class RealmMain
+     /// <summary>Sets about looking for food. It takes a while, and walking off gives it up.</summary>
+     void Seek(Wild what)
+     {
+-        if (Busy || Rooted || _houses.Inside >= 0) return;
++        if (Busy || Rooted || _houses.Inside >= 0 || what == Wild.Game && Track()) return;
+         _sought = what; _seeking = SeekSeconds; _me.Goal = null; _me.Held = what == Wild.Greens ? Tool.None : Tool.Spear;
+         _hud.Flash(what switch { Wild.Fish => "You wait over the water.", Wild.Game => "You go quietly, and look for tracks.", _ => "You look through what grows here." });
+     }
+@@ -300,7 +301,7 @@ public partial class RealmMain
+ 
+     void PointTheWay()
+     {
+-        if (PointToProspect()) return;
++        if (PointToTrail() || PointToProspect()) return;
+         if (_heading is not { State: JobState.Open } job) { _hud.SetWay(null); PointToLand(); PointToFight(); return; }
+         if (_toLand != null) { PointToLand(); return; }
+         var to = Main.V(job.Job.At) - _me.Feet; to.Y = 0; float yaw = _rig.Yaw, far = to.Length();
+@@ -394,6 +395,7 @@ public partial class RealmMain
+         title = note = ""; if (_realm.PlaceAt(MyPoint) is not { } s) return false;
+         title = $"Work in {s.Name}"; note = "What people here need and can pay for. The pay is set aside when you take it on.";
+         if (_self!.Trophies > 0 && _realm.RewardIn(_self, s.Id) is > 0 and var reward) rows.Add(new($"You have brought down trolls who trouble {s.Name}. They would give [color=#e3a857]{reward:N0} coins[/color] for it.", ("folk:reward", "Take it", true)));
++        if (_realm.WolfReward(_self, s.Id) is > 0 and var skins) rows.Add(new($"You have killed wolves that were at the beasts of {s.Name}. They would give [color=#e3a857]{skins:N0} coins[/color] for it.", ("folk:wolfpay", "Take it", true)));
+         if (_realm.Threats(s.Id).Count > 0) rows.Add(new("People talk of trolls near by.", ("folk:muster", "Hear what they say", true)));
+         if (_realm.WantedIn(s.Id).Count > 0) rows.Add(new("People talk of somebody the village is looking for.", ("folk:wanted", "Hear what they say", true)));
+         if (_realm.Guilds.Any(g => g.Market == s.Market.Id)) rows.Add(new("Some of the crafts here keep a guild.", ("folk:guild", "Ask about them", true)));
+@@ -538,6 +540,7 @@ public partial class RealmMain
+                 case "bid": if (stall != null) _realm.SetBid(stall, (Ware)N(2), N(3), N(4)); break;
+                 case "head": if (N(2) < tasks.Count) _heading = tasks[N(2)]; break;
+                 case "drop": if (N(2) < tasks.Count && tasks[N(2)].Who == me) _realm.GiveUp(tasks[N(2)]); break;
++                case "wolfpay": if (here != null) say = $"{here.Name} gives you {_realm.ClaimWolves(me, here.Id):N0} coins."; break;
+                 case "reward": if (here != null) say = $"{here.Name} gives you {_realm.ClaimReward(me, here.Id):N0} coins."; break;
+                 case "arm": arm = (Arm)N(2); break;
+                 case "hood": say = _realm.Hood(me, !me.Hooded).Say; break;
+diff --git a/godot/MainWild.cs b/godot/MainWild.cs
+new file mode 100644
+index 0000000..5308c0d
+--- /dev/null
++++ b/godot/MainWild.cs
+@@ -0,0 +1,246 @@
++using Godot;
++using LivingWorld.Sim;
++using System;
++using System.Collections.Generic;
++using System.Linq;
++using System.Threading.Tasks;
++namespace LivingWorld.View;
++
++// Wolves and boar as they are met with on foot. Where they are, how many, how hungry, and whether they come for somebody is the land's own
++// business (RealmWolves.cs), and how they fight is Fray's. This part walks them from where they were to where they are, and draws them.
++public partial class RealmMain
++{
++    /// <summary>One of them near the player: where it stands just now, and where it has a mind to be.</summary>
++    sealed class Roamer
++    {
++        public int Id, Pack; public Point At, Home; public double Facing, Walked, Drawn, Pace, Bolts; public float Size; public bool Gone;
++        public bool Wolf => Realm.IsWolf(Id);
++    }
++    readonly Dictionary<int, Roamer> _roam = new();
++    /// <summary>Packs that have made up their minds to come for the player, and until when those that have not will not think of it again.</summary>
++    readonly HashSet<int> _hunting = new(); readonly Dictionary<int, double> _shy = new();
++    readonly List<(bool Wolf, Point At, double Facing, float Size, double Since, int Until)> _carcasses = new();
++    readonly HashSet<int> _slain = new();
++    MultiMesh[]? _wildMesh; Moves _wildMoves = null!; int _roamHour = -1, _howled = -1; Point _roamAt; double _mindAt; int _tracked = -1;
++    /// <summary>How far off they are kept up with, how near a pack takes notice of somebody, and how near they let anybody come whom they do not want.</summary>
++    const double KeepsUp = 420, Scents = 75, Shies = 24;
++
++    static bool IsBeast(int id) => Realm.IsWolf(id) || Realm.IsBoar(id);
++    static bool IsBeast(Foe f) => f.Breed != Breed.Troll;
++    /// <summary>What those in a fight amount to, in trolls, for whoever is thinking of joining it.</summary>
++    static int Weigh(Fray fray) => (int)Math.Ceiling(fray.Foes.Where(f => f.Doing != FoeDoing.Leaving).Sum(f => f.Breed == Breed.Wolf ? 0.35 : f.Breed == Breed.Boar ? 0.5 : 1));
++
++    /// <summary>Call every frame while on foot, before the fight.</summary>
++    void Wilding(float delta)
++    {
++        if (_self is not { } me || _fray == null) return; int hour = _frame.Day * 24 + _frame.Hour; var at = MyPoint;
++        if (hour != _roamHour || Map.Distance(at, _roamAt) > 80) Look();
++        bool there = me.Health > 0 && _downFor < 0 && _houses.Inside < 0 && _me.Feet.Y < OutOfReach;
++        if (_time >= _mindAt) { _mindAt = _time + 0.7; Minds(me, at, there); }
++        int close = _fray.Foes.Count(f => f.Doing != FoeDoing.Leaving);
++        foreach (var r in _roam.Values.ToArray())
++        {
++            if (_fray.Find(r.Id) is { } foe) { r.At = foe.At; r.Facing = foe.Facing; r.Pace = delta > 0 ? (foe.Walked - r.Drawn) / delta : 0; r.Walked += foe.Walked - r.Drawn; r.Drawn = foe.Walked; r.Home = r.Wolf ? r.Home : foe.At; continue; }
++            r.Drawn = 0; double far = Map.Distance(r.At, at), away = Math.Atan2(r.At.Y - at.Y, r.At.X - at.X); var to = r.Home; double pace = 1.6; if (r.Gone && far > 130) { _roam.Remove(r.Id); continue; }
++            if (r.Wolf && there && _hunting.Contains(r.Pack))
++            {
++                // They come on together and spread out, and those there is no room for go round and wait.
++                if (far < Breed.Wolf.Notice * 0.75 && _fray.Join(r.Id, r.At, r.Facing, Breed.Wolf)) { close++; if (_page != "") ClosePage(); continue; }
++                double a = r.Id * 2.4 + _time * 0.45 * (r.Id % 2 == 0 ? 1 : -1), off = far > 26 ? 0 : 9; to = new Point(at.X + off * Math.Cos(a), at.Y + off * Math.Sin(a)); pace = 6.5;
++            }
++            else if (!r.Wolf && there && far < Breed.Boar.Notice && (r.Bolts > 0 ? far < 2.6 : HoldsGround(r)) && _fray.Join(r.Id, r.At, away + Math.PI, Breed.Boar)) { if (_page != "") ClosePage(); continue; }
++            else if (r.Wolf ? far < Shies : r.Bolts > 0 || far < 10.5 && !HoldsGround(r)) { if (!r.Wolf && r.Bolts <= 0) { r.Bolts = 5; _sounds.Play(Noise.Grunt, 0.8f, (float)far, 1.2f); } to = new Point(r.At.X + 20 * Math.Cos(away), r.At.Y + 20 * Math.Sin(away)); pace = r.Wolf ? 5 : 6.4; }
++            else if (Map.Distance(r.At, r.Home) > 25) pace = r.Wolf ? 4.5 : 3;
++            if (r.Bolts > 0 && (r.Bolts -= delta) <= 0) { r.Home = r.At; r.Bolts = 0; }
++            Goes(r, to, pace * delta, delta);
++        }
++        EyesToTheDark(); _hunting.RemoveWhere(p => !_roam.Values.Any(r => r.Pack == p && r.Wolf)); _carcasses.RemoveAll(c => c.Until <= hour); DrawWild();
++
++        void Look()
++        {
++            List<Creature>? all = null; double howls = 0; int h = _frame.Hour; if (!Ask(() => { all = _realm.Creatures(at, KeepsUp, h); howls = _realm.NearestPack(at, h); }, wait: false)) return;
++            bool first = _roamHour < 0; _roamHour = hour; _roamAt = at; var here = new HashSet<int>();
++            foreach (var c in all!)
++            {
++                if (_slain.Contains(c.Id) && Realm.IsWolf(c.Id)) continue; here.Add(c.Id);
++                if (_roam.TryGetValue(c.Id, out var r)) { if (r.Wolf) r.Home = c.At; r.Gone = false; r.Size = (float)c.Size; }
++                else _roam[c.Id] = new Roamer { Id = c.Id, Pack = c.Pack, At = c.At, Home = c.At, Size = (float)c.Size, Facing = c.Id * 2.4 % (2 * Math.PI) };
++            }
++            // One that the land now has elsewhere walks off, and is let go once it is out of sight.
++            foreach (var r in _roam.Values) if (!here.Contains(r.Id) && !r.Gone) { r.Gone = true; double a = Math.Atan2(r.At.Y - at.Y, r.At.X - at.X); r.Home = new Point(r.At.X + 200 * Math.Cos(a), r.At.Y + 200 * Math.Sin(a)); }
++            if (h is < 5 or >= 20 && howls < 2200 && hour >= _howled + 2 && !first) { _howled = hour; _sounds.Play(Noise.Howl, Mathf.Lerp(0.7f, 0.12f, (float)(howls / 2200))); }
++        }
++    }
++    bool HoldsGround(Roamer r) => _realm.BoarStands(r.Id);
++
++    void Goes(Roamer r, Point to, double step, double delta)
++    {
++        double dx = to.X - r.At.X, dy = to.Y - r.At.Y, d = Math.Sqrt(dx * dx + dy * dy); r.Pace = 0; if (d < 0.7 || step <= 0) return; step = Math.Min(step, d); double way = Math.Atan2(dy, dx);
++        foreach (double turn in new[] { 0, 0.7, -0.7, 1.4, -1.4 })
++        {
++            var next = new Point(r.At.X + step * Math.Cos(way + turn), r.At.Y + step * Math.Sin(way + turn)); if (_realm.Land.Wet(next) && !_realm.Land.Wet(r.At) && Deep(next) || !Free(r.At, new Point(next.X + 0.6 * Math.Cos(way + turn), next.Y + 0.6 * Math.Sin(way + turn)))) continue;
++            double t = Mathf.AngleDifference((float)r.Facing, (float)(way + turn)); r.Facing += t * Math.Min(1, delta * 7); r.At = next; r.Walked += step; r.Pace = step / delta; return;
++        }
++    }
++
++    /// <summary>Whether each pack near by has a mind to come for the player, now and then thought over again.</summary>
++    void Minds(Settler me, Point at, bool there)
++    {
++        int folk = Backers(), h = _frame.Hour;
++        foreach (var pack in _roam.Values.Where(r => r.Wolf && !r.Gone).GroupBy(r => r.Pack))
++        {
++            var near = pack.OrderBy(r => Map.Distance(r.At, at)).First(); if (Map.Distance(near.At, at) > Scents || !there) { _hunting.Remove(pack.Key); continue; } if (_hunting.Contains(pack.Key) || _shy.GetValueOrDefault(pack.Key) > _time) continue;
++            int mates = pack.Count(r => Map.Distance(r.At, near.At) < 30) - 1; bool comes = false; if (!Ask(() => comes = _realm.WolfComes(near.Id, 1, mates, me, _arm, folk, at, h), wait: false)) continue;
++            if (!comes) { _shy[pack.Key] = _time + 3; continue; } _hunting.Add(pack.Key); _sounds.Play(Noise.Howl, 0.9f, 0, 1.1f); _hud.Flash($"Wolves. {(mates == 0 ? "One, and it has" : $"{mates + 1} of them, and they have")} your scent.");
++        }
++    }
++    /// <summary>People close enough for a wolf to think of them as with the player.</summary>
++    int Backers() { int n = 0; foreach (var v in _crowd.SeenAt) if (v.DistanceTo(_me.Feet) < Stands) n++; return n; }
++
++    /// <summary>In a fight each thinks again as it is hurt and as the others fall. When one of a pack has had enough, so have the rest before long. Only with the land held still.</summary>
++    void NerveOfBeasts(Settler me, int folk)
++    {
++        foreach (var f in _fray!.Foes)
++        {
++            if (f.Breed != Breed.Wolf || f.Doing is FoeDoing.Leaving or FoeDoing.Swinging || !_roam.TryGetValue(f.Id, out var r)) continue; int mates = _roam.Values.Count(o => o.Wolf && o.Pack == r.Pack && o.Id != r.Id && Map.Distance(o.At, r.At) < 30);
++            if (!_realm.WolfGoes(f.Id, f.Health / (double)f.Breed.Health, mates, me, _arm, folk, MyPoint, _frame.Hour)) continue; f.Doing = FoeDoing.Leaving; f.Clock = 0; f.Wary = 20; if (f.Hurt && mates > 0) continue;
++            if (_hunting.Remove(r.Pack)) { _shy[r.Pack] = _time + 40; _hud.Flash("The wolves have had enough."); }
++        }
++    }
++
++    void Killed(Settler me, FrayEvent n)
++    {
++        bool wolf = Realm.IsWolf(n.Foe); float size = _roam.TryGetValue(n.Foe, out var r) ? r.Size : 1; _roam.Remove(n.Foe); _slain.Add(n.Foe); if (_tracked == n.Foe) _tracked = -1; _carcasses.Add((wolf, n.At, n.Facing, size, _time, _frame.Day * 24 + _frame.Hour + 10));
++        if (n.By >= 0) { Ask(() => _realm.KilledBy(n.By, n.Foe), wait: true); _hud.Flash($"{_realm.Souls[n.By].Name} kills the {(wolf ? "wolf" : "boar")}."); return; }
++        Realm.Spoils? got = null; Ask(() => got = _realm.Kill(me, n.Foe), wait: true); if (got is not { } g) return; string level = g.Level > 0 ? $" You are getting better at hunting (level {g.Level})." : "";
++        _hud.Flash(wolf ? $"The wolf is dead.{(g.Hide > 0 ? " You take its skin." : "")}{(g.Place >= 0 ? $" {_realm.Places[g.Place].Name} would pay for that: ask at the well." : "")}{level}" : $"The boar is dead. {(g.Meat + g.Hide > 0 ? $"You take {g.Meat} meat and {g.Hide} hide." : "You cannot carry any of it.")}{level}");
++    }
++
++    /// <summary>Beasts leave whoever lies still. Somebody finds the player in time.</summary>
++    void ComeRoundFrom(int by)
++    {
++        string where = ""; int meat = 0; Point to = default; Ask(() => { var (s, n) = _realm.Mauled(_self!, by, MyPoint); where = s.Name; to = s.Centre; meat = n; }, wait: true);
++        _downFor = -1; EndFray(); _hunting.Clear(); _roam.Clear(); _roamHour = -1; _me.Rest(); _me.Teleport(Main.V(Clear(to) ?? to)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid();
++        _hud.Flash($"You come round by the well in {where}, where they carried you. {(meat > 0 ? "The wolves had the meat out of your pack. " : "")}Only time mends a wound.");
++    }
++
++    // ---- hunting ----
++
++    /// <summary>Looks for tracks. True if there are any fresh ones, and then an arrow follows them; where there are none it is a matter of patience and snares, as before.</summary>
++    bool Track()
++    {
++        if (_self is not { } me || LivingWorld.Sim.Land.At(MyPoint) < 0) return false; Creature? got = null; int h = _frame.Hour; Ask(() => got = _realm.Tracks(MyPoint, h), wait: true); if (got is not { } c) return false; _tracked = c.Id; var at = Trail(c.At);
++        double way = Math.Atan2(at.Y - MyPoint.Y, at.X - MyPoint.X); string[] winds = { "east", "north-east", "north", "north-west", "west", "south-west", "south", "south-east" };
++        _hud.Flash($"Boar tracks, and fresh. They lead {winds[((int)Math.Round(way / (Math.PI / 4)) + 8) % 8]}. {(_arm == Arm.None ? "Take something in your hand first." : "It will come straight at you: step aside, then strike.")}"); _trailAt = c.At; return true;
++    }
++    Point _trailAt; Point Trail(Point known) => _roam.TryGetValue(_tracked, out var r) ? r.At : known;
++    bool PointToTrail()
++    {
++        if (_tracked < 0) return false; var at = Trail(_trailAt); if (Map.Distance(at, MyPoint) is < 14 or > 900) { _tracked = -1; return false; }
++        var to = Main.V(at) - _me.Feet; float yaw = _rig.Yaw; _hud.SetWay("Boar tracks", Mathf.Atan2(to.X * Mathf.Cos(yaw) - to.Z * Mathf.Sin(yaw), -to.X * Mathf.Sin(yaw) - to.Z * Mathf.Cos(yaw))); return true;
++    }
++
++    // ---- drawing them ----
++
++    /// <summary>Eyes grow used to the dark: at night whoever is on foot makes out what is close about them, and no more.</summary>
++    OmniLight3D? _eyes;
++    void EyesToTheDark()
++    {
++        if (_eyes == null) _me.AddChild(_eyes = new OmniLight3D { TopLevel = true, OmniRange = 26, OmniAttenuation = 0.7f, LightColor = new Color(0.55f, 0.66f, 0.9f), ShadowEnabled = false, LightSpecular = 0 });
++        float h = _frame.Hour + (float)Part, dark = Mathf.Clamp(h > 12 ? (h - 18.5f) / 2 : (6.5f - h) / 2, 0, 1); _eyes.Visible = dark > 0; _eyes.LightEnergy = 2.2f * dark; _eyes.GlobalPosition = _me.Shown + new Vector3(0, 9, 0);
++    }
++
++    void DrawWild()
++    {
++        if (_wildMesh == null)
++        {
++            var everywhere = new Aabb(new Vector3(-40000, -50, -40000), new Vector3(80000, 300, 80000)); _wildMesh = new MultiMesh[2];
++            for (int i = 0; i < 2; i++)
++            {
++                var figure = Figures.Load(Figures.Jointed, i == 0 ? "wolf" : "boar", 1f); _wildMoves = figure.Moves;
++                _wildMesh[i] = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = figure.Mesh, CustomAabb = everywhere };
++                _me.AddChild(new MultiMeshInstance3D { TopLevel = true, Multimesh = _wildMesh[i], MaterialOverride = figure.Material, CustomAabb = everywhere });
++            }
++        }
++        for (int i = 0; i < 2; i++)
++        {
++            var b = new List<float>(); bool wolf = i == 0;
++            foreach (var r in _roam.Values) if (r.Wolf == wolf) { var (clip, phase) = Movement(r); Put(r.At, r.Facing, r.Size, clip, phase, 0.84f + 0.16f * Pal.Unit(Pal.Hash((uint)r.Id))); }
++            foreach (var c in _carcasses) if (c.Wolf == wolf) Put(c.At, c.Facing, c.Size, Clip.Fall, Mathf.Min(0.999f, (float)((_time - c.Since) / _wildMoves.Length(Clip.Fall))), 0.8f);
++            int n = b.Count / 20; if (_wildMesh[i].InstanceCount != n) _wildMesh[i].InstanceCount = n; if (n > 0) _wildMesh[i].Buffer = b.ToArray();
++            void Put(Point at, double facing, float size, Clip clip, float phase, float shade)
++            {
++                var m = new Basis(Vector3.Up, (float)facing).Scaled(Vector3.One * size); var v = Main.V(at, 0.02f);
++                b.AddRange(new[] { m.X.X, m.Y.X, m.Z.X, v.X, m.X.Y, m.Y.Y, m.Z.Y, v.Y, m.X.Z, m.Y.Z, m.Z.Z, v.Z, shade, shade, shade, 1, (int)clip, phase, 0, 0 });
++            }
++        }
++    }
++    (Clip, float) Movement(Roamer r)
++    {
++        if (_fray?.Find(r.Id) is { } f)
++            switch (f.Doing)
++            {
++                case FoeDoing.Swinging: return f.Clock < f.Breed.Gathers ? (Clip.Idle, 0.3f) : (Clip.Attack, (float)Math.Min(0.999, (f.Clock - f.Breed.Gathers) / (f.Breed.Swing - f.Breed.Gathers)));
++                case FoeDoing.Down: return (Clip.Fall, Mathf.Min(0.999f, (float)(f.Clock / _wildMoves.Length(Clip.Fall)))); case FoeDoing.Reeling: return (Clip.Attack, (float)(0.9 - 0.9 * Math.Min(1, f.Clock / Math.Max(0.1, f.Lasts))));
++            }
++        if (r.Pace > 0.3) { var clip = r.Pace > 2.8 ? Clip.Run : Clip.Walk; return (clip, (float)(r.Walked / (clip == Clip.Run ? 1.9 : 0.95) % 1)); }
++        bool lies = r.Wolf && _frame.Hour is >= 9 and < 16 && !_hunting.Contains(r.Pack), roots = !r.Wolf && r.Id % 3 != 0; var still = lies ? Figures.Rest : roots ? Figures.Graze : Clip.Idle;
++        return (still, (float)((_time / _wildMoves.Length(still) + r.Id * 0.618) % 1));
++    }
++
++    // ---- without a person, checked and pictured: --fixed-fps 20 -- --wild-shots <dir> [--seed n] ----
++
++    async void RunWildShots(string dir)
++    {
++        DirAccess.MakeDirRecursiveAbsolute(dir); int bad = 0; _asked = true;
++        async Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
++        async Task Snap(string name) { RenderingServer.RenderLoopEnabled = true; await Frames(2); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png"); RenderingServer.RenderLoopEnabled = false; }
++        void Check(bool ok, string what) { GD.Print($"wild {(ok ? "ok  " : "FAIL")} {what}"); if (!ok) bad++; }
++        // Fights as somebody does who watches them: aside as they come, and a blow when one is near and has just missed.
++        async Task<(int Blows, int Slips, int Frames)> Fight(Func<bool> goes, string shot, int most)
++        {
++            var fray = _fray!; int blows = 0, slips = 0, n = 0; double was = 0; bool leap = false, open = false, round = false;
++            for (; n < most && _downFor < 0 && goes(); n++)
++            {
++                var foes = fray.Foes.Where(f => f.Doing != FoeDoing.Leaving).OrderBy(f => Map.Distance(f.At, MyPoint)).ToList(); _me.Goal = null;
++                var comes = foes.FirstOrDefault(f => f.Doing == FoeDoing.Swinging && !f.Swung && f.Clock > f.Breed.Gathers && Map.Distance(f.At, MyPoint) < f.Breed.Reach + 1.1);
++                if (comes != null && !leap) { leap = true; await Snap(shot + "-comes"); }
++                if (comes != null && !fray.Springing && fray.Spring(Math.Atan2(MyPoint.Y - comes.At.Y, MyPoint.X - comes.At.X) + 1.4)) { } if (fray.Opening > was) { slips++; if (!open) { open = true; await Snap(shot + "-past-you"); } }
++                if (foes.Count > 0 && Map.Distance(foes[0].At, MyPoint) is var gap && (gap < 2.4 || gap < 3.2 && foes[0].Doing == FoeDoing.Swinging && foes[0].Breed == Breed.Wolf) && !fray.Springing && !fray.Swinging) { Strike(Math.Atan2(foes[0].At.Y - MyPoint.Y, foes[0].At.X - MyPoint.X)); if (fray.Swinging) blows++; }
++                else if (foes.Count > 0 && (fray.Opening > 0.3 || foes[0] is { Doing: FoeDoing.Resting, Off: true }) && !fray.Springing && !fray.Swinging) _me.Goal = Main.V(foes[0].At);
++                was = fray.Opening; if (n % 80 == 0 && fray.Foes.Count > 0) GD.Print($"wild --   {n}: {string.Join(", ", fray.Foes.Select(f => $"{f.Doing} {Map.Distance(f.At, MyPoint):0.0} m, {f.Health}, stuck {f.Stuck:0.0}, clear {Free(f.At, MyPoint)}"))}; player {_self!.Health}, breath {fray.Breath:0.00}"); if (n == 60 && !round) { round = true; await Snap(shot); } await Frames(1);
++            }
++            return (blows, slips, n);
++        }
++        RenderingServer.RenderLoopEnabled = false;
++        try
++        {
++            await Frames(5); BeginLife(); _growTo = 3 * World.DaysPerYear; while (_growTo >= 0) await Frames(1); await Frames(30); var me = _self!; GD.Print($"wild --   {_realm.Packs.Count} packs of {string.Join(" ", _realm.Packs.Select(p => p.Wolves.Count))}, {_realm.WolfKills} beasts taken"); Check(_realm.Packs.Count > 3, "there are packs in the land");
++            foreach (var e in _realm.Events.Where(e => e.Kind == "wolves").TakeLast(3)) GD.Print($"wild --   {e.Text}"); foreach (var p in _prospects) GD.Print($"wild --   {p.Kind}: {p.What}: {p.Why}"); TakeUp(Arm.Axe); _rig.Jump(_me.Shown, 17, _rig.Yaw, false);
++
++            // A boar: its tracks, and then the thing itself.
++            Seek(Wild.Game); Check(_tracked >= 0 && _seeking <= 0, $"there are tracks to follow from the village, {Map.Distance(Trail(_trailAt), MyPoint):0} m off"); await Frames(3); await Snap("01-tracks");
++            Creature boar = default; Ask(() => boar = _realm.Creatures(MyPoint, 900, _frame.Hour).Where(c => Realm.IsBoar(c.Id) && _realm.BoarStands(c.Id)).OrderBy(c => Map.Distance(c.At, MyPoint)).First(), wait: true);
++            _me.Teleport(Main.V(new Point(boar.At.X + 12, boar.At.Y + 3))); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); await Frames(25); Check(_roam.ContainsKey(boar.Id), "it is there"); _rig.Jump(_me.Shown, 14, _rig.Yaw, false); await Snap("02-boar"); int meat = me.Has(Ware.Meat);
++            _me.Goal = Main.V(boar.At); for (int i = 0; i < 200 && _fray!.Foes.Count == 0; i++) { _me.Goal = Main.V(_roam.TryGetValue(boar.Id, out var r) ? r.At : boar.At); await Frames(1); } Check(_fray!.Foes.Exists(f => f.Breed == Breed.Boar), "it turns on whoever comes near");
++            var (blows, slips, took) = await Fight(() => _fray.Foes.Count > 0, "03-boar", 1600); Check(_downFor < 0 && me.Has(Ware.Meat) > meat, $"dead after {blows} blows in {took / 20.0:0} s with {slips} charges slipped, {me.Health} of 100 left and {me.Has(Ware.Meat) - meat} meat in the pack"); await Frames(30); await Snap("04-boar-down");
++
++            // A small pack at dusk, in its own woods.
++            while (_downFor >= 0) await Frames(1); me.Restore(100); int night = (19 - _frame.Hour + 24) % 24; StartSkip(night); while (_skip != null) await Frames(1); await Frames(5); var pack = _realm.Packs.Where(p => p.Wolves.Count is 3 or 4).OrderByDescending(p => p.Wolves.Count).FirstOrDefault() ?? _realm.Packs[0]; Creature wolf = default; double fed = pack.Fed;
++            Ask(() => { pack.Fed = 0.2; wolf = _realm.Creatures(pack.At, 5, _frame.Hour).First(c => c.Pack == pack.Id); }, wait: true); _me.Teleport(Main.V(Clear(new Point(wolf.At.X + 38, wolf.At.Y)) ?? new Point(wolf.At.X + 38, wolf.At.Y))); _roamHour = -1; EndFray();
++            int before = pack.Wolves.Count; await Frames(4); _rig.Jump(_me.Shown, 20, _rig.Yaw, false); Check(_roam.Values.Count(r => r.Wolf) >= before, $"a pack of {before}, {fed:0.00} fed and starved to 0.2 for the picture"); int wait = 0; for (; wait < 200 && _hunting.Count == 0; wait++) await Frames(1); Check(_hunting.Count > 0, "hungry, they come"); await Frames(20); await Snap("05-wolves");
++            var fought = await Fight(() => _hunting.Count > 0 || _fray.Foes.Count > 0, "06-wolves", 2400); int left = pack.Wolves.Count; Check(left < before || _downFor >= 0, $"{before - left} wolves down after {fought.Blows} blows in {fought.Frames / 20.0:0} s, {fought.Slips} slipped, {me.Health} of 100 left{(_downFor >= 0 ? ", and the player is down" : left > 0 ? ", the rest have gone" : "")}"); await Snap("07-after-the-wolves");
++            if (_downFor >= 0) { for (int i = 0; i < 200 && _downFor >= 0; i++) await Frames(1); await Frames(5); Check(_downFor < 0 && me.Health > 0, "they are carried to a village and come round"); }
++
++            StartSkip((23 - _frame.Hour + 24) % 24); while (_skip != null) await Frames(1); await Frames(5); await Snap("07b-night");
++            // And fed ones, that want nothing to do with anybody.
++            me.Restore(100); _hunting.Clear(); _shy.Clear(); EndFray(); if (_realm.Packs.Where(p => p != pack).OrderByDescending(p => p.Fed).FirstOrDefault() is { } calm)
++            {
++                int day = (12 - _frame.Hour + 24) % 24; StartSkip(day); while (_skip != null) await Frames(1); Ask(() => calm.Fed = 1, wait: true); _me.Teleport(Main.V(new Point(calm.Den.X + 32, calm.Den.Y))); _roamHour = -1; await Frames(30); await Snap("08-by-the-den"); bool young = calm.Wolves.Exists(w => _realm.Day - w.Born < 60);
++                for (int i = 0; i < 120; i++) { if (_roam.Values.Where(r => r.Wolf).OrderBy(r => Map.Distance(r.At, MyPoint)).FirstOrDefault() is { } near) _me.Goal = Main.V(near.At); await Frames(1); } Check(young || _hunting.Count == 0 && _fray.Foes.Count == 0 && _roam.Values.Where(r => r.Wolf).All(r => Map.Distance(r.At, MyPoint) > 8), "fed wolves keep away by day");
++            }
++        }
++        catch (Exception e) { GD.PrintErr(e); RenderingServer.RenderLoopEnabled = true; GetTree().Quit(1); return; }
++        GD.Print($"wild done, {bad} failing"); GetTree().Quit(bad == 0 ? 0 : 1);
++    }
++}
+diff --git a/godot/RealmFray.cs b/godot/RealmFray.cs
+index bd7a7ab..780c58a 100644
+--- a/godot/RealmFray.cs
++++ b/godot/RealmFray.cs
+@@ -107,7 +107,7 @@ public partial class RealmMain
+             _nerveAt = _time; Gather(me, at);
+             Ask(() =>
+             {
+-                foreach (var f in _fray.Foes) if (f.Doing == FoeDoing.Coming && _realm.LosesHeart(f.Id, f.Health / (double)Combat.TrollHealth, Math.Max(0, _fray.Foes.Count(o => o.Doing != FoeDoing.Leaving) - 1), me, _arm, folk, f.Home)) { f.Doing = FoeDoing.Leaving; f.Clock = 0; f.Wary = Combat.LeavesAlone; }
++                NerveOfBeasts(me, folk); foreach (var f in _fray.Foes) if (!IsBeast(f) && f.Doing == FoeDoing.Coming && _realm.LosesHeart(f.Id, f.Health / (double)Combat.TrollHealth, Math.Max(0, _fray.Foes.Count(o => o.Doing != FoeDoing.Leaving) - 1), me, _arm, folk, f.Home)) { f.Doing = FoeDoing.Leaving; f.Clock = 0; f.Wary = Combat.LeavesAlone; }
+             }, wait: false);
+         }
+ 
+@@ -115,6 +115,7 @@ public partial class RealmMain
+         foreach (var n in Told(_fray.Step(delta, at, _me.Facing, _guarding, within, Free)))
+             switch (n.What)
+             {
++                case FrayNews.FoeKilled when IsBeast(n.Foe): Killed(me, n); break;
+                 case FrayNews.FoeKilled when n.By >= 0:
+                     Lay(n.Foe, n.At, n.Facing); Ask(() => _realm.SlainBy(n.By, n.Foe, me), wait: true); _hud.Flash($"{_realm.Souls[n.By].Name} brings the troll down."); break;
+                 case FrayNews.AllyDown:
+@@ -144,7 +145,7 @@ public partial class RealmMain
+         else { posed = false; _reel = -1; if (_posed) _me.Rest(); }
+         _posed = posed; if (_felling <= 0) _me.Held = ToolOf(_arm);
+ 
+-        foreach (var f in _fray.Foes) { _unseen.Add(f.Id); _others.Add(Show(f)); }
++        foreach (var f in _fray.Foes) if (!IsBeast(f)) { _unseen.Add(f.Id); _others.Add(Show(f)); }
+         foreach (var a in _fray.Allies) { _unseen.Add(a.Id); _others.Add(Show(a)); }
+         foreach (var b in _hurt) { _unseen.Add(b.Id); _others.Add(new(b.Id, b.Look, b.Job, b.At, b.Facing, Clip.Fall, Mathf.Min(1, (float)((_time - b.Since) / _folkMoves.Length(Clip.Fall))))); }
+         _unseen.UnionWith(_downed); float falls = _trollMoves.Length(Clip.Fall);
+@@ -154,7 +155,7 @@ public partial class RealmMain
+     /// <summary>Everybody who can see the fight makes up their own mind: to come and help, to keep away, or to run. Those in it may think again.</summary>
+     void Gather(Settler me, Point at)
+     {
+-        var fray = _fray!; var beside = fray.Allies.Where(a => a.Stands).Select(a => a.Id).ToList(); int trolls = fray.Foes.Count(f => f.Doing != FoeDoing.Leaving); if (trolls == 0) return;
++        var fray = _fray!; var beside = fray.Allies.Where(a => a.Stands).Select(a => a.Id).ToList(); int trolls = Weigh(fray); if (trolls == 0) return;
+         var look = new List<(int Id, Point At, double Facing, Sim.Look Look, Job Job, double Far)>(); var near = new Dictionary<int, Vector3>();
+         for (int i = 0; i < _crowd.SeenIds.Count; i++) if (_crowd.SeenAt[i].DistanceTo(_me.Feet) < Sees + 10) near[_crowd.SeenIds[i]] = _crowd.SeenAt[i];
+         for (int i = 0; i < _frame.Count; i++)
+@@ -200,7 +201,7 @@ public partial class RealmMain
+     {
+         if (_fray == null || _fray.Foes.Count == 0) return; var here = new HashSet<int>(); for (int i = 0; i < _frame.Count; i++) here.Add(_frame.Walkers[i].Id);
+         foreach (var a in _fray.Allies.ToArray()) if (!here.Contains(a.Id)) { _fray.Allies.Remove(a); _besides.Remove(a.Id); _shownFoe.Remove(a.Id); }
+-        foreach (var f in _fray.Foes.ToArray()) if (!here.Contains(f.Id)) { _fray.Foes.Remove(f); Lay(f.Id, f.At, f.Facing); }
++        foreach (var f in _fray.Foes.ToArray()) if (!IsBeast(f) && !here.Contains(f.Id)) { _fray.Foes.Remove(f); Lay(f.Id, f.At, f.Facing); }
+     }
+ 
+     /// <summary>The movement a foe is in, from what it is doing.</summary>
+@@ -228,7 +229,7 @@ public partial class RealmMain
+     /// <summary>The trolls take what they want and go. Somebody from the nearest place finds the player and brings them in.</summary>
+     void ComeRound()
+     {
+-        string where = ""; long coins = 0; int food = 0; Point to = default;
++        if (IsBeast(_struckBy)) { ComeRoundFrom(_struckBy); return; } string where = ""; long coins = 0; int food = 0; Point to = default;
+         Ask(() => { var (s, c, n) = _realm.Beaten(_self!, _struckBy, MyPoint); where = s.Name; to = s.Centre; coins = c; food = n; }, wait: true);
+         _downFor = -1; EndFray(); _me.Rest(); _me.Teleport(Main.V(Clear(to) ?? to)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid();
+         string lost = coins > 0 && food > 0 ? $"The trolls took {coins:N0} coins and your food. " : coins > 0 ? $"The trolls took {coins:N0} coins. " : food > 0 ? "The trolls took your food. " : "";
+diff --git a/godot/RealmKeep.cs b/godot/RealmKeep.cs
+index 3fd6a95..5f56dbf 100644
+--- a/godot/RealmKeep.cs
++++ b/godot/RealmKeep.cs
+@@ -25,7 +25,7 @@ public partial class RealmMain
+     /// <summary>The land to go on with, or null for a new one. Runs that take pictures or measure neither open one nor leave one behind.</summary>
+     Kept? OpenKept(string[] args)
+     {
+-        string? file = _openNext; _openNext = null; _opened = file != null; _keeps = !args.Any(a => a is "--folk-shots" or "--feel-shots" or "--realm-shots" or "--realm-fps");
++        string? file = _openNext; _openNext = null; _opened = file != null; _keeps = !args.Any(a => a is "--folk-shots" or "--feel-shots" or "--wild-shots" or "--realm-shots" or "--realm-fps");
+         if (file == null) { if (!_keeps || _nextSeed != 1) return null; file = args.Contains("--seed") ? LandFile : Lands().FirstOrDefault(); }
+         if (file == null) return null;
+         try
+diff --git a/godot/RealmMain.cs b/godot/RealmMain.cs
+index 61279d0..bea6b76 100644
+--- a/godot/RealmMain.cs
++++ b/godot/RealmMain.cs
+@@ -49,7 +49,7 @@ public partial class RealmMain : Node3D
+             if (args[i] == "--realm-fps") { _shots = args[i + 1]; _fps = true; }
+         }
+         var kept = OpenKept(args);
+-        if (kept == null) { _realm = new Realm(new RealmOptions { Seed = _seed }); _frames = new RealmFrames(_realm); }
++        if (kept == null) { _realm = new Realm(new RealmOptions { Seed = _seed }); _frames = new RealmFrames(_realm); } _realm.Wolves = true;
+         _nextSeed = _seed + 1;
+ 
+         AddChild(_rig = new Rig { Name = "Rig", MaxDist = 30000, Bounds = new Vector4(-8200, 8200, -8200, 8200) });
+diff --git a/godot/Rig.cs b/godot/Rig.cs
+index bfc0d37..7578856 100644
+--- a/godot/Rig.cs
++++ b/godot/Rig.cs
+@@ -135,9 +135,9 @@ public partial class Rig : Node3D
+ 
+     static readonly Color SkyDay = new(0.38f, 0.41f, 0.46f), SkyNight = new(0.02f, 0.026f, 0.045f), SkyDusk = new(0.3f, 0.24f, 0.3f);
+     static readonly Color SunDay = new(0.95f, 0.93f, 0.9f), Moon = new(0.45f, 0.55f, 0.9f), SunLow = new(0.95f, 0.66f, 0.52f);
+-    static readonly Color AmbientDay = new(0.6f, 0.62f, 0.67f), AmbientNight = new(0.24f, 0.3f, 0.52f);
++    static readonly Color AmbientDay = new(0.6f, 0.62f, 0.67f), AmbientNight = new(0.24f, 0.3f, 0.52f), AmbientNear = new(0.42f, 0.5f, 0.66f);
+ 
+-    /// <summary>Sets the light for an hour of the day. It is always overcast, so days are grey and nights are blue.</summary>
++    /// <summary>Sets the light for an hour of the day. It is always overcast, so days are grey and nights are blue. Whoever is on foot has eyes used to the dark.</summary>
+     public void SetTime(float hour)
+     {
+         hour %= 24;
+@@ -146,8 +146,8 @@ public partial class Rig : Node3D
+         var sky = SkyNight.Lerp(SkyDay, Day).Lerp(SkyDusk, low * 0.3f);
+         _env.BackgroundColor = sky;
+         _env.FogLightColor = sky;
+-        _env.AmbientLightColor = AmbientNight.Lerp(AmbientDay, Day);
+-        _env.AmbientLightEnergy = Mathf.Lerp(0.55f, 0.58f, Day);
++        _env.AmbientLightColor = (OnFoot ? AmbientNear : AmbientNight).Lerp(AmbientDay, Day);
++        _env.AmbientLightEnergy = Mathf.Lerp(OnFoot ? 1.9f : 0.55f, 0.58f, Day);
+         _sun.LightColor = Moon.Lerp(SunDay, Day).Lerp(SunLow, low * 0.35f);
+         _sun.LightEnergy = Mathf.Lerp(0.3f, 0.66f, Day);
+         float across = Mathf.Clamp((hour - 6) / 12f, 0, 1);
+diff --git a/godot/Sounds.cs b/godot/Sounds.cs
+index 0979f7b..05f69ae 100644
+--- a/godot/Sounds.cs
++++ b/godot/Sounds.cs
+@@ -4,7 +4,7 @@ using System.Collections.Generic;
+ using System.Threading.Tasks;
+ namespace LivingWorld.View;
+ 
+-public enum Noise { Step, Chop, CleanChop, Creak, Crash, Swish, Hit, HeavyHit, Guard, Hurt, Spring, Growl, Coin, Better, Down, Winded }
++public enum Noise { Step, Chop, CleanChop, Creak, Crash, Swish, Hit, HeavyHit, Guard, Hurt, Spring, Growl, Coin, Better, Down, Winded, Howl, Snarl, Yelp, Grunt }
+ 
+ /// <summary>
+ /// Everything that is heard on foot. No sound comes from a file: each is worked out from noise and plucked strings when the game starts, so there
+@@ -67,6 +67,10 @@ public partial class Sounds : Node
+         Three(Noise.Growl, r => Voice(r, 0.62, 78, 58, 0.75), 0.75f);
+         Three(Noise.Down, r => Mixed(1.4, (Voice(r, 0.9, 88, 40, 0.8), 0.9f, 0), (Thud(r, 0.6, 48, 8), 1, 0.62)), 0.9f);
+         Three(Noise.Winded, r => Mixed(0.6, (Whoosh(r, 0.26, 500, 900), 0.7f, 0), (Whoosh(r, 0.3, 900, 450), 0.6f, 0.28)), 0.3f);
++        Three(Noise.Howl, r => Howling(r, 3.4), 0.6f);
++        Three(Noise.Snarl, r => Voice(r, 0.5, 118, 92, 0.95), 0.6f);
++        Three(Noise.Yelp, r => Howling(r, 0.34, 900, 480), 0.55f);
++        Three(Noise.Grunt, r => Mixed(0.7, (Voice(r, 0.2, 70, 52, 0.7), 1, 0), (Voice(r, 0.34, 84, 48, 0.8), 0.9f, 0.26)), 0.75f);
+         Three(Noise.Coin, r => Mixed(0.5, (Ring(r, 0.3, 2900 + r.Next(300), 16), 0.7f, 0), (Ring(r, 0.35, 3700 + r.Next(300), 14), 0.6f, 0.07), (Ring(r, 0.3, 3300, 16), 0.4f, 0.13)), 0.35f);
+         Three(Noise.Better, r => Mixed(2.2, (Pluck(r, 1.9, 196), 0.8f, 0), (Pluck(r, 1.8, 293.7), 0.7f, 0.13), (Pluck(r, 1.8, 392), 0.7f, 0.27)), 0.5f);      // three strings of a lute: g, d, g
+         return all;
+@@ -113,6 +117,18 @@ public partial class Sounds : Node
+         var s = new float[(int)(seconds * Rate)]; var a = new Band(from * 5.2, 3); var b = new Band(from * 10.5, 4); double at = 0, shake = 0;
+         for (int i = 0; i < s.Length; i++) { double p = i / (double)s.Length; if (i % 160 == 0) shake = (r.NextDouble() - 0.5) * rough * 0.5; at += (from + (to - from) * p) * (1 + shake) / Rate; at %= 1; float buzz = (float)(1 - 2 * at) + White(r) * (float)rough * 0.55f; double swell = Math.Min(1, p * 9) * Math.Pow(1 - p, 0.8); s[i] = (a.Next(buzz) + 0.6f * b.Next(buzz) + 0.25f * buzz) * (float)swell; } return s;
+     }
++    /// <summary>A howl: it climbs, is held, wavers and sinks. Short and high it is a yelp.</summary>
++    static float[] Howling(Random r, double seconds, double top = 0, double end = 0)
++    {
++        var s = new float[(int)(seconds * Rate)]; double hertz = top > 0 ? top : 430 + 90 * r.NextDouble(), low = top > 0 ? end : hertz * 0.6, at = 0; var breath = new Band(1500, 1.2);
++        for (int i = 0; i < s.Length; i++)
++        {
++            double p = i / (double)s.Length, rise = top > 0 ? 1 : 0.55 + 0.45 * Math.Min(1, p / 0.18), sinks = Math.Max(0, (p - (top > 0 ? 0 : 0.6)) / (top > 0 ? 1 : 0.4));
++            at += (hertz * rise + (low - hertz) * sinks * sinks + hertz * 0.012 * Math.Sin(p * seconds * 2 * Math.PI * 4.5)) / Rate; double w = 2 * Math.PI * at;
++            s[i] = (float)((Math.Sin(w) + 0.32 * Math.Sin(2 * w) + 0.12 * Math.Sin(3 * w) + 0.05 * breath.Next(White(r))) * Math.Min(1, p / 0.08) * Math.Min(1, (1 - p) / 0.25));
++        }
++        return s;
++    }
+     /// <summary>A gut string, plucked.</summary>
+     static float[] Pluck(Random r, double seconds, double hertz) { var s = new float[(int)(seconds * Rate)]; int n = (int)(Rate / hertz); var line = new float[n]; float was = 0; for (int i = 0; i < n; i++) line[i] = was = 0.5f * was + 0.5f * White(r); for (int i = 0; i < s.Length; i++) { int k = i % n; s[i] = line[k]; line[k] = 0.4985f * (line[k] + line[(k + 1) % n]); } return s; }
+     /// <summary>Rain on leaves and mud, eleven seconds that end where they began.</summary>
+diff --git a/src/LivingWorld.Sim/Fray.cs b/src/LivingWorld.Sim/Fray.cs
+index b8e0d83..c850ef5 100644
+--- a/src/LivingWorld.Sim/Fray.cs
++++ b/src/LivingWorld.Sim/Fray.cs
+@@ -84,6 +84,20 @@ public static class Combat
+ 
+ public enum FoeDoing { Coming, Swinging, Resting, Reeling, Down, Leaving }
+ 
++/// <summary>
++/// How something that goes for people fights: what it can take and what it deals, how near it comes, how long its blow takes and when in that
++/// it lands, and the breath it needs. A beast also gathers itself and rushes, and goes round its quarry between one time and the next.
++/// </summary>
++/// <param name="Notice">How near somebody has to be for it to turn on them, how far it follows (<paramref name="Leash"/>), and how far from its own.</param>
++public sealed record Breed(string Name, int Health, int Harm, double Reach, double StandsOff, double Swing, double LandsAt, double Rests, double Pace, double Arc, double Down, double Apart, double Notice, double Leash, double FromHome, double Gathers = 0, double Rush = 0, double Circles = 0)
++{
++    public static readonly Breed Troll = new("troll", Combat.TrollHealth, Combat.TrollHarm, Combat.TrollReach, Combat.TrollStandsOff, Combat.TrollSwing, Combat.TrollLandsAt, Combat.TrollRests, Combat.TrollPace, Combat.TrollArc, Combat.TrollDown, Combat.Apart, Combat.Notice, Combat.Leash, Combat.FromRanks);
++    /// <summary>Quick and soon hurt: in, a bite, and out again. One is no great matter. It is never one.</summary>
++    public static readonly Breed Wolf = new("wolf", 40, 10, 1.8, 3.4, 0.75, 0.62, 2.1, 8, 0.95, 1.4, 1.2, 16, 45, 140, 0.22, 8.5, 4.2);
++    /// <summary>Paws the ground, puts its head down and comes straight. Whoever steps aside has its flank.</summary>
++    public static readonly Breed Boar = new("boar", 80, 27, 1.8, 6.5, 1.35, 0.8, 2.2, 4.4, 0.8, 1.8, 1.4, 7, 30, 60, 0.45, 9.5, 6);
++}
++
+ /// <summary>A troll that has left its band's ranks to go for someone.</summary>
+ public sealed class Foe
+ {
+@@ -92,17 +106,20 @@ public sealed class Foe
+     /// <summary>Where its band has it stand. It goes back there when the fight is over.</summary>
+     public Point Home;
+     public double Facing;
++    public Breed Breed = Breed.Troll;
+     public int Health = Combat.TrollHealth;
+     public FoeDoing Doing;
+     /// <summary>Seconds into what it is doing now, and how long that lasts when it is reeling.</summary>
+     public double Clock, Lasts;
+     /// <summary>Whether the swing in hand has already landed or missed.</summary>
+     public bool Swung;
++    /// <summary>Whether it threw itself at somebody and met nothing: then it has to find its feet before it goes on.</summary>
++    public bool Off;
+     /// <summary>Metres walked, for whoever draws its stride.</summary>
+     public double Walked;
+     /// <summary>Seconds it has been unable to get any nearer, and seconds for which it will leave its quarry alone.</summary>
+     public double Stuck, Wary;
+-    public bool Hurt => Health < Combat.Limps;
++    public bool Hurt => Health * Combat.TrollHealth < Combat.Limps * Breed.Health;
+     /// <summary>Who it is after: one of those who stand with the person, by number, or -1 for the person.</summary>
+     public int Against = -1;
+ 
+@@ -112,14 +129,14 @@ public sealed class Foe
+     /// </summary>
+     public double ClubIn(Point at)
+     {
+-        double lands = Combat.TrollSwing * Combat.TrollLandsAt;
+-        double walk = Math.Max(0, Map.Distance(At, at) - Combat.TrollStandsOff) / (Combat.TrollPace * (Hurt ? 0.7 : 1));
++        double lands = Breed.Swing * Breed.LandsAt;
++        double walk = Math.Max(0, Map.Distance(At, at) - Breed.StandsOff) / (Breed.Pace * (Hurt ? 0.7 : 1));
+         return Doing switch
+         {
+-            FoeDoing.Swinging => Swung ? Combat.TrollSwing - Clock + Combat.TrollRests + lands : lands - Clock,
+-            FoeDoing.Resting => Combat.TrollRests - Clock + lands,
++            FoeDoing.Swinging => Swung ? Breed.Swing - Clock + Breed.Rests + lands : lands - Clock,
++            FoeDoing.Resting => Breed.Rests - Clock + lands,
+             FoeDoing.Reeling => Lasts - Clock + walk + lands,
+-            FoeDoing.Down => Combat.TrollDown - Clock + walk + lands,
++            FoeDoing.Down => Breed.Down - Clock + walk + lands,
+             FoeDoing.Leaving => double.PositiveInfinity,
+             _ => walk + lands,
+         };
+@@ -212,11 +229,11 @@ public sealed class Fray
+     }
+ 
+     /// <summary>A troll notices the person and comes for them, if fewer than can get at one person are doing so already.</summary>
+-    public bool Join(int id, Point at, double facing)
++    public bool Join(int id, Point at, double facing, Breed? breed = null)
+     {
+         if (_who.Health <= 0 || Find(id) != null) return false;
+         if (AtThem() >= Combat.AtOnce) return false;
+-        Foes.Add(new Foe { Id = id, At = at, Home = at, Facing = facing, Health = _hurt.TryGetValue(id, out int left) ? left : Combat.TrollHealth });
++        Foes.Add(new Foe { Id = id, At = at, Home = at, Facing = facing, Breed = breed ??= Breed.Troll, Health = _hurt.TryGetValue(id, out int left) ? left : breed.Health });
+         return true;
+     }
+ 
+@@ -352,7 +369,7 @@ public sealed class Fray
+                 // A blow never brings the next club sooner. A troll struck while it gets its breath reels
+                 // and then has the rest of its breath still to get, and one struck while it reels goes on
+                 // reeling for whichever is longer.
+-                double owed = f.Doing == FoeDoing.Resting ? Combat.TrollRests - f.Clock : f.Doing == FoeDoing.Reeling ? f.Lasts - f.Clock - with.Reel : 0;
++                double owed = f.Doing == FoeDoing.Resting ? f.Breed.Rests - f.Clock : f.Doing == FoeDoing.Reeling ? f.Lasts - f.Clock - with.Reel : 0;
+                 f.Doing = FoeDoing.Reeling; f.Clock = 0; f.Lasts = with.Reel + Math.Max(0, owed);
+             }
+             _news.Add(new(FrayNews.FoeStruck, f.Id, harm, f.At, f.Facing, by));
+@@ -485,39 +502,43 @@ public sealed class Fray
+             {
+                 case FoeDoing.Leaving:
+                     // Anyone who comes close again, or strikes it, has its attention back.
+-                    if (alive && inReach && f.Wary <= 0 && gap < Combat.Notice * 0.7 && Map.Distance(f.At, f.Home) < Combat.FromRanks && AtThem() < Combat.AtOnce) { f.Doing = FoeDoing.Coming; f.Clock = 0; f.Stuck = 0; break; }
++                    if (alive && inReach && f.Wary <= 0 && gap < f.Breed.Notice * 0.7 && Map.Distance(f.At, f.Home) < f.Breed.FromHome && AtThem() < Combat.AtOnce) { f.Doing = FoeDoing.Coming; f.Clock = 0; f.Stuck = 0; break; }
+                     // Back in its place, or its band has gone on faster than it can follow and it is taken to have caught up.
+                     if (Walk(f, f.Home, seconds, null) < 0.6 || f.Clock > Combat.CatchesUpIn)
+                     {
+-                        if (f.Health < Combat.TrollHealth) _hurt[f.Id] = f.Health;
++                        if (f.Health < f.Breed.Health) _hurt[f.Id] = f.Health;
+                         Foes.RemoveAt(i);
+                         _news.Add(new(FrayNews.FoeLeft, f.Id, 0, f.At, f.Facing));
+                     }
+                     break;
+ 
+                 case FoeDoing.Coming:
+-                    if (!alive || gap > Combat.Leash || Map.Distance(f.At, f.Home) > Combat.FromRanks) { f.Doing = FoeDoing.Leaving; f.Clock = 0; break; }
++                    if (!alive || gap > f.Breed.Leash || Map.Distance(f.At, f.Home) > f.Breed.FromHome) { f.Doing = FoeDoing.Leaving; f.Clock = 0; break; }
+                     f.Facing += Turn(f.Facing, toPerson) * Math.Min(1, seconds * 8);
+                     // Near enough to swing, if nothing solid stands between.
+-                    if (gap <= Combat.TrollStandsOff && inReach && (clear == null || clear(f.At, at))) { f.Doing = FoeDoing.Swinging; f.Clock = 0; f.Swung = false; f.Facing = toPerson; f.Stuck = 0; break; }
++                    if (gap <= f.Breed.StandsOff && inReach && (clear == null || clear(f.At, at))) { f.Doing = FoeDoing.Swinging; f.Clock = 0; f.Swung = false; f.Facing = toPerson; f.Stuck = 0; break; }
+                     double before = gap;
+-                    if (inReach && gap > Combat.TrollStandsOff) Walk(f, at, seconds, clear, Combat.TrollStandsOff * 0.9);
++                    if (inReach && gap > f.Breed.StandsOff) Walk(f, at, seconds, clear, f.Breed.StandsOff * 0.9);
+                     // A wall in the way, or a quarry out of reach overhead: it pushes for a while and then gives it up.
+-                    if (Map.Distance(f.At, at) > before - Combat.TrollPace * seconds * 0.2) f.Stuck += seconds; else f.Stuck = 0;
++                    if (Map.Distance(f.At, at) > before - f.Breed.Pace * seconds * 0.2) f.Stuck += seconds; else f.Stuck = 0;
+                     if (f.Stuck > Combat.GivesUpAfter) { f.Doing = FoeDoing.Leaving; f.Clock = 0; f.Wary = Combat.LeavesAlone; }
+                     break;
+ 
+                 case FoeDoing.Swinging:
+-                    if (!f.Swung && f.Clock >= Combat.TrollSwing * Combat.TrollLandsAt)
++                    // A beast throws itself at whoever it is after, and straight on past them if they are no longer there.
++                    if (f.Breed.Rush > 0 && f.Clock > f.Breed.Gathers) { Rushes(f, seconds, clear, f.Swung ? 0 : 0.7, at); gap = Map.Distance(f.At, at); toPerson = Math.Atan2(at.Y - f.At.Y, at.X - f.At.X); }
++                    if (!f.Swung && (f.Clock >= f.Breed.Swing * f.Breed.LandsAt || f.Breed.Rush > 0 && f.Clock > f.Breed.Gathers && (gap <= f.Breed.Reach * 0.75 || Math.Abs(Turn(f.Facing, toPerson)) > Math.PI / 2)))
+                     {
+-                        f.Swung = true;
++                        f.Swung = f.Off = true;
+                         // Whoever has stepped out of reach, out of the arc or behind a wall since it was aimed is missed.
+-                        bool lands = alive && inReach && gap <= Combat.TrollReach && Math.Abs(Turn(f.Facing, toPerson)) <= Combat.TrollArc && (clear == null || clear(f.At, at));
+-                        if (ally == null && _spring >= 0 && _spring < Combat.SpringClear && gap <= Combat.TrollReach + Combat.SpringNear) { _opening = Combat.OpeningSeconds; _news.Add(new(FrayNews.Slipped, f.Id, 0, f.At, f.Facing)); if (_arm != Arm.None && _who.Practise(_arm, Mastery.PerSlip) is > 0 and var level) _news.Add(new(FrayNews.Learnt, -1, level, at, _toward)); }
++                        bool lands = alive && inReach && gap <= f.Breed.Reach && Math.Abs(Turn(f.Facing, toPerson)) <= f.Breed.Arc && (clear == null || clear(f.At, at));
++                        // A charge that has gone by leaves an opening however it was got out of the way of.
++                        bool sprung = _spring >= 0 && _spring < Combat.SpringClear && gap <= f.Breed.Reach + Combat.SpringNear;
++                        if (ally == null && (sprung || Winds && !lands && awake && f.Breed.Rush > 0 && gap <= f.Breed.Reach + Combat.SpringNear)) { _opening = Combat.OpeningSeconds; _news.Add(new(FrayNews.Slipped, f.Id, 0, f.At, f.Facing)); if (_arm != Arm.None && _who.Practise(_arm, Mastery.PerSlip) is > 0 and var level) _news.Add(new(FrayNews.Learnt, -1, level, at, _toward)); }
+                         else if (!lands) _news.Add(new(FrayNews.Dodged, f.Id, 0, f.At, f.Facing));
+                         else if (ally != null)
+                         {
+-                            bool caught = Combat.Of(ally.Arm).Guards && ally.Doing is AllyDoing.Coming or AllyDoing.Resting && Math.Abs(Turn(ally.Facing, toPerson + Math.PI)) <= Combat.ShieldArc; int harm = caught ? (int)Math.Ceiling(Combat.TrollHarm * Combat.ShieldLets) : Combat.TrollHarm;
++                            bool caught = Combat.Of(ally.Arm).Guards && ally.Doing is AllyDoing.Coming or AllyDoing.Resting && Math.Abs(Turn(ally.Facing, toPerson + Math.PI)) <= Combat.ShieldArc; int harm = caught ? (int)Math.Ceiling(f.Breed.Harm * Combat.ShieldLets) : f.Breed.Harm;
+                             ally.Health -= harm; if (!caught && ally.Stands) { ally.Doing = AllyDoing.Reeling; ally.Clock = 0; }
+                             if (ally.Health > 0) _news.Add(new(FrayNews.AllyStruck, f.Id, harm, ally.At, ally.Facing, ally.Id)); else { Allies.Remove(ally); _news.Add(new(FrayNews.AllyDown, f.Id, harm, ally.At, ally.Facing, ally.Id)); }
+                         }
+@@ -525,10 +546,10 @@ public sealed class Fray
+                         {
+                             // A shield covers the front: it has to be turned toward the blow.
+                             bool caught = shield && Math.Abs(Turn(facing, toPerson + Math.PI)) <= Combat.ShieldArc;
+-                            int harm = caught ? (int)Math.Ceiling(Combat.TrollHarm * Combat.ShieldLets) : Combat.TrollHarm;
++                            int harm = caught ? (int)Math.Ceiling(f.Breed.Harm * Combat.ShieldLets) : f.Breed.Harm;
+                             _who.Wound(harm);
+                             if (!caught) { _swing = -1; _winded = Combat.Winded; }       // a blow in the making is lost
+-                            _news.Add(new(caught ? FrayNews.Guarded : FrayNews.Struck, f.Id, harm, f.At, f.Facing));
++                            f.Off = caught; _news.Add(new(caught ? FrayNews.Guarded : FrayNews.Struck, f.Id, harm, f.At, f.Facing));
+                             if (_who.Health <= 0)
+                             {
+                                 alive = awake = false;
+@@ -536,12 +557,12 @@ public sealed class Fray
+                             }
+                         }
+                     }
+-                    if (f.Clock >= Combat.TrollSwing) { f.Doing = FoeDoing.Resting; f.Clock = 0; }
++                    if (f.Clock >= f.Breed.Swing) { f.Doing = FoeDoing.Resting; f.Clock = 0; }
+                     break;
+ 
+                 case FoeDoing.Resting:
+-                    f.Facing += Turn(f.Facing, toPerson) * Math.Min(1, seconds * 4);
+-                    if (f.Clock >= Combat.TrollRests) { f.Doing = FoeDoing.Coming; f.Clock = 0; }
++                    if (f.Breed.Circles > 0) { if (f.Clock > (f.Off ? 1.1 : 0.4)) Circles(f, at, seconds, clear); } else f.Facing += Turn(f.Facing, toPerson) * Math.Min(1, seconds * 4);
++                    if (f.Clock >= f.Breed.Rests) { f.Doing = FoeDoing.Coming; f.Clock = 0; }
+                     break;
+ 
+                 case FoeDoing.Reeling:
+@@ -549,7 +570,7 @@ public sealed class Fray
+                     break;
+ 
+                 case FoeDoing.Down:
+-                    if (f.Clock >= Combat.TrollDown) { f.Doing = FoeDoing.Coming; f.Clock = 0; }
++                    if (f.Clock >= f.Breed.Down) { f.Doing = FoeDoing.Coming; f.Clock = 0; }
+                     break;
+             }
+         }
+@@ -561,9 +582,9 @@ public sealed class Fray
+             {
+                 Foe a = Foes[i], b = Foes[k];
+                 double dx = b.At.X - a.At.X, dy = b.At.Y - a.At.Y, d = Math.Sqrt(dx * dx + dy * dy);
+-                if (d >= Combat.Apart) continue;
++                double apart = Math.Min(a.Breed.Apart, b.Breed.Apart); if (d >= apart) continue;
+                 if (d < 0.01) { dx = 1; dy = 0; d = 1; }
+-                double push = (Combat.Apart - d) / 2 * Math.Min(1, seconds * 6);
++                double push = (apart - d) / 2 * Math.Min(1, seconds * 6);
+                 Shove(a, new(a.At.X - dx / d * push, a.At.Y - dy / d * push));
+                 Shove(b, new(b.At.X + dx / d * push, b.At.Y + dy / d * push));
+             }
+@@ -577,11 +598,27 @@ public sealed class Fray
+         }
+     }
+ 
++    /// <summary>Metres a second for a beast going round somebody, neither running nor walking.</summary>
++    const double Round = 3.6;
++    /// <summary>A beast goes round whoever it is after, near enough to come in again and too far to be struck, each its own way about.</summary>
++    static void Circles(Foe f, Point round, double seconds, Func<Point, Point, bool>? clear)
++    {
++        double dx = f.At.X - round.X, dy = f.At.Y - round.Y, d = Math.Max(0.01, Math.Sqrt(dx * dx + dy * dy)), side = f.Id % 2 == 0 ? 1 : -1, out_ = Math.Clamp(f.Breed.Circles - d, -1, 1);
++        double x = dx / d * out_ - dy / d * side * (1 - Math.Abs(out_) * 0.6), y = dy / d * out_ + dx / d * side * (1 - Math.Abs(out_) * 0.6), n = Math.Max(0.01, Math.Sqrt(x * x + y * y)), step = Round * (f.Hurt ? 0.7 : 1) * seconds;
++        var next = new Point(f.At.X + x / n * step, f.At.Y + y / n * step); if (!Passes(clear, f.At, next)) return; f.Facing += Turn(f.Facing, Math.Atan2(y, x)) * Math.Min(1, seconds * 9); f.At = next; f.Walked += step;
++    }
++    /// <summary>Straight on the way it threw itself, checking itself once it has missed, and stopping short of whoever is still in front of it.</summary>
++    static void Rushes(Foe f, double seconds, Func<Point, Point, bool>? clear, double shortOf, Point at)
++    {
++        double step = f.Breed.Rush * (f.Swung ? 0.4 : 1) * seconds; if (shortOf > 0 && Map.Distance(f.At, at) - step < shortOf) return;
++        var next = new Point(f.At.X + step * Math.Cos(f.Facing), f.At.Y + step * Math.Sin(f.Facing)); if (!Passes(clear, f.At, next)) return; f.At = next; f.Walked += step;
++    }
++
+     /// <summary>Takes a troll a moment's walk toward a spot, stopping a little short of it. Returns how far it still has to go.</summary>
+     static double Walk(Foe f, Point to, double seconds, Func<Point, Point, bool>? clear, double shortOf = 0)
+     {
+         double dx = to.X - f.At.X, dy = to.Y - f.At.Y, d = Math.Sqrt(dx * dx + dy * dy);
+-        double step = Math.Min(Math.Max(0, d - shortOf), Combat.TrollPace * (f.Hurt ? 0.7 : 1) * seconds);
++        double step = Math.Min(Math.Max(0, d - shortOf), f.Breed.Pace * (f.Hurt ? 0.7 : 1) * seconds);
+         if (step <= 0 || d < 0.001) return d;
+         var next = new Point(f.At.X + dx / d * step, f.At.Y + dy / d * step);
+         if (!Passes(clear, f.At, next)) return d;
+diff --git a/src/LivingWorld.Sim/Realm/Realm.cs b/src/LivingWorld.Sim/Realm/Realm.cs
+index d97f53f..55f69e8 100644
+--- a/src/LivingWorld.Sim/Realm/Realm.cs
++++ b/src/LivingWorld.Sim/Realm/Realm.cs
+@@ -10,6 +10,8 @@ public sealed class RealmOptions
+     public int FirstHouses = 2;
+     /// <summary>Whether there are trolls, and how many come first.</summary>
+     public bool Trolls = true; public int FirstTrolls = 22;
++    /// <summary>Whether there are wolves and boar to be met with. See <see cref="Realm.Wolves"/>.</summary>
++    public bool Wolves;
+ }
+ 
+ /// <summary>
+@@ -199,7 +201,7 @@ public sealed partial class Realm
+         foreach (var f in Families) if (f.Trip != null) Travel(f);
+         foreach (var s in Places) if (s.Living) Beasts(s);
+         HorsesDay();
+-        WildStock.Grow(Season); GardensGrow();
++        WildStock.Grow(Season); GardensGrow(); WolvesDay();
+         PlayersDay();
+         foreach (var m in Markets) { Trade(m); HorseFair(m); }
+         Trolls(); if (Options.Trolls) MustersDay();
+diff --git a/src/LivingWorld.Sim/Realm/RealmProspects.cs b/src/LivingWorld.Sim/Realm/RealmProspects.cs
+index e1687ae..2916a03 100644
+--- a/src/LivingWorld.Sim/Realm/RealmProspects.cs
++++ b/src/LivingWorld.Sim/Realm/RealmProspects.cs
+@@ -87,6 +87,9 @@ public sealed partial class Realm
+         {
+             foreach (var s in near)
+             {
++                if (WolfReward(who, s.Id) is > 0 and var skins) Put($"wolfpay.{s.Id}", ProspectKind.Need, $"Ask at the well in {s.Name} for what they owe you", $"{skins:N0} coins for the wolves you have killed.", s.Centre, 8, skins);
++                if (s.Wolfed > 0.9 && _packs.Where(p => p.Robbed == s.Id && p.Wolves.Count > 0).OrderBy(p => Map.Distance(PackAt(p, hour), at)).FirstOrDefault() is { } pack && WolfPay(s) is > 0 and var each)
++                    Put($"wolves.{pack.Id}", ProspectKind.Fight, $"Wolves are at the beasts of {s.Name}", $"{pack.Wolves.Count} in the pack. {s.Name} gives {each:N0} coins for each one killed.", PackAt(pack, hour), 0.6 + Math.Min(1, s.Wolfed / 8), each, pack.Wolves.Count > 3 ? 3 : 2);
+                 if (who.Trophies > 0 && RewardIn(who, s.Id) is > 0 and var reward) Put($"reward.{s.Id}", ProspectKind.Need, $"Ask at the well in {s.Name} for your reward", $"{reward:N0} coins for the trolls you have brought down.", s.Centre, 8, reward);
+                 foreach (var (clan, road, trolls, there) in Threats(s.Id)) if (trolls > 0) Put($"trolls.{clan}.{(road ? 1 : 0)}", ProspectKind.Fight, road ? $"{trolls} trolls of {Clans[clan].Name} watch the road" : $"The trolls of {Clans[clan].Name}: {trolls} who would fight", $"{s.Name} fears them. Ask at the well who would go with you.", s.Centre, road ? 2 : 1, 0, 3);
+             }
+diff --git a/src/LivingWorld.Sim/Realm/RealmWild.cs b/src/LivingWorld.Sim/Realm/RealmWild.cs
+index 6eed6fe..ad40b14 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWild.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWild.cs
+@@ -164,9 +164,9 @@ public sealed partial class Realm
+         foreach (var f in owners)
+         {
+             if (f.Id < 0) { Kept(_holdings.Find(h => h.Books == f)!, s, young, dies, seen, herders.Count > 0, parts); continue; }
+-            // A few can stay about the house, where the children see to them. Those that go out with nobody by them stray, and wolves and thieves have them.
++            // A few can stay about the house, where the children see to them. Those that go out with nobody by them stray, and thieves have them, and wolves (see Lives) or, in a land that has none, what stands for them here.
+             double yard = Yard(f), loose = f.Herd - yard, kept = yard * Milk(s) / Minds * 0.5 * s.Fat * (Season == 3 ? 0.4 : 1.2); f.Stock[(int)Ware.Cheese] += (float)kept; f.Stock[(int)Ware.Wool] += (float)(yard * Fleece(s) / Minds * 0.5); m.MadeToday[(int)Ware.Cheese] += kept; m.MadeToday[(int)Ware.Wool] += yard * Fleece(s) / Minds * 0.5;
+-            f.Herd = Math.Max(0, f.Herd - f.Herd * dies - loose * 0.004 * (1 - s.Minded) + yard * young + loose * seen * young * (herders.Count > 0 ? 1 - HerdersPart : 1));
++            f.Herd = Math.Max(0, f.Herd - f.Herd * dies - loose * (Options.Wolves ? 0.0015 : 0.004) * (1 - s.Minded) + yard * young + loose * seen * young * (herders.Count > 0 ? 1 - HerdersPart : 1));
+             // They part with one when they are hungry or out of coin, when it fetches more than it would bring them, or when nobody has time for so many.
+             double eats = Eats(f), larder = Larder(f);
+             Ages(f, m, dies, larder < eats * 0.5 && f.Hunger > 0.15);
+diff --git a/src/LivingWorld.Sim/Realm/RealmWolves.cs b/src/LivingWorld.Sim/Realm/RealmWolves.cs
+new file mode 100644
+index 0000000..e7627ea
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmWolves.cs
+@@ -0,0 +1,241 @@
++namespace LivingWorld.Sim;
++
++/// <summary>One wolf. It is grown the winter after the spring it was born in.</summary>
++public sealed class Wolf { public int Id, Born; }
++
++/// <summary>Wolves that hunt together, and the ground they think of as theirs.</summary>
++public sealed class Pack
++{
++    public int Id; public Point Den, At;
++    public readonly List<Wolf> Wolves = new();
++    /// <summary>How well fed they are, from 0 for starving to 1.</summary>
++    public double Fed = 0.8;
++    /// <summary>The place whose beasts they last took, and how many they have had from it lately. -1 for none.</summary>
++    public int Robbed = -1;
++    /// <summary>Where they killed today, if it was somebody's beast.</summary>
++    public bool Raids; public Point Kill; internal double Carcass;
++}
++
++public sealed partial class Settlement
++{
++    /// <summary>How many beasts wolves have lately had from here. It is forgotten in time.</summary>
++    public double Wolfed; internal int WolfTold = -99, WolfPaid = -99;
++}
++public sealed partial class Settler
++{
++    /// <summary>How many wolves they have killed that had taken a place's beasts, and not yet been paid for, by the place's number.</summary>
++    internal readonly Dictionary<int, int> WolvesFor = new();
++}
++
++/// <summary>What there is to be met with in the woods: which it is of its kind, where, and whose.</summary>
++/// <param name="Id">Its own number, above those of people. <see cref="Realm.IsWolf"/> and <see cref="Realm.IsBoar"/> tell them apart.</param>
++/// <param name="Pack">The pack's number, or for boar the stretch of land they root in.</param>
++public readonly record struct Creature(int Id, int Pack, Point At, double Size);
++
++/// <summary>
++/// Wolves and boar. A pack lives on the same game as hunters and trolls do. Where there is plenty it stays in its woods, breeds and sends its
++/// young off to find woods of their own. Where people and trolls have hunted the game out it goes hungry, and then it goes for the beasts at
++/// grass, those nobody minds first. A place that loses beasts will pay to be rid of them. Boar are part of the game itself: one killed is so much less of it.
++/// </summary>
++public sealed partial class Realm
++{
++    /// <summary>Whether there are any. A land that was made without them, or before there were such, has them from the day this is set.</summary>
++    public bool Wolves { get => Options.Wolves; set => Options.Wolves = value; }
++    public IReadOnlyList<Pack> Packs => _packs;
++    readonly List<Pack> _packs = new(); int _nextPack, _nextWolf; bool _wolvesCame;
++    public int WolfKills, WolvesStarved, WolvesHunted;
++    readonly HashSet<int> _boarDown = new(); int _boarOf = -1;
++
++    const int WolfIds = 2_000_000, BoarIds = 3_000_000;
++    public static bool IsWolf(int id) => id is >= WolfIds and < BoarIds;
++    public static bool IsBoar(int id) => id >= BoarIds;
++
++    /// <summary>What a wolf eats in a day, in meat, how far a pack goes from its den for it, how far apart packs live and how near to people they will den.</summary>
++    const double WolfEats = 0.4, Ranges = 1500, PacksApart = 3200, FromPeople = 900;
++    /// <summary>The game, in meat, that a pack wants about its den, and the most that will stay together.</summary>
++    const double PackNeeds = 900; const int PackMost = 7;
++    /// <summary>How a winter's hunt goes against one in summer, when the young deer are gone and the rest have gathered where the snow is thin, and how often they take what stands about unminded on their way.</summary>
++    const double WinterHunt = 0.5, InPassing = 0.05;
++    /// <summary>What a beast killed at grass feeds, in meat, and a boar's meat and hide.</summary>
++    const double BeastFeeds = 14; public const int BoarMeat = 7, BoarHide = 2;
++
++    // ---- the year of a pack ----
++
++    void WolvesDay()
++    {
++        if (!Options.Wolves) return; if (!_wolvesCame) { _wolvesCame = true; Settle(); }
++        foreach (var s in Places) { s.Wolfed *= 0.985; if (s.Wolfed > 0.5) HuntsWolves(s); }
++        foreach (var p in _packs.ToArray()) if (p.Wolves.Count > 0) Lives(p); _packs.RemoveAll(p => p.Wolves.Count == 0);
++        // Wolves come in over the hills to woods that have none.
++        if (DayOfYear == 100 && _packs.Count < 3 && Dens().FirstOrDefault() is { Room: > PackNeeds } den) Den(den.At, 3);
++    }
++    void Settle() { while (_packs.Count < 16 && Dens().FirstOrDefault() is { Room: > PackNeeds } den) Den(den.At, 3 + (int)(4 * Own(_packs.Count, Options.Seed, 201))); }
++    Pack Den(Point at, int wolves) { var p = new Pack { Id = _nextPack++, Den = at, At = at }; for (int i = 0; i < wolves; i++) p.Wolves.Add(new Wolf { Id = WolfIds + _nextWolf++, Born = Day - 200 - 100 * i }); _packs.Add(p); return p; }
++
++    /// <summary>Woods where another pack could live, those with the most game first.</summary>
++    IEnumerable<(Point At, double Room)> Dens()
++    {
++        const int n = WildStock.Side; var all = new List<(Point At, double Room)>();
++        for (int i = 0; i < n * n; i++)
++        {
++            if (WildStock.Left(Wild.Game, i) < 60) continue; double room = 0; foreach (int k in Around(i, 2)) room += WildStock.Left(Wild.Game, k); if (room < PackNeeds) continue;
++            if (Thicket(i, 7) is not { } at || _packs.Exists(p => Map.Distance(p.Den, at) < PacksApart) || Places.Exists(s => s.Living && Map.Distance(s.Centre, at) < FromPeople) || Clans.Exists(c => c.Living && Map.Distance(c.Camp, at) < 700)) continue;
++            all.Add((at, room));
++        }
++        return all.OrderByDescending(d => d.Room);
++    }
++    static IEnumerable<int> Around(int stretch, int reach)
++    {
++        const int n = WildStock.Side; int x = stretch % n, y = stretch / n;
++        for (int j = Math.Max(0, y - reach); j <= Math.Min(n - 1, y + reach); j++) for (int i = Math.Max(0, x - reach); i <= Math.Min(n - 1, x + reach); i++) yield return j * n + i;
++    }
++    /// <summary>A spot under the trees in a stretch of land, away from where people live, or null if there is none to speak of.</summary>
++    Point? Thicket(int stretch, int seed)
++    {
++        const int n = WildStock.Cells; int x0 = stretch % WildStock.Side * n, y0 = stretch / WildStock.Side * n;
++        for (int k = 0; k < 14; k++)
++        {
++            int c = (y0 + (int)(n * Own(stretch, seed + k * 131, 202))) * Land.Side + x0 + (int)(n * Own(stretch, seed + k * 131, 203)); if (Land.Trees[c] < 70 || !Untilled(Land.Kind[c])) continue;
++            var at = Land.Middle(c); bool near = false; foreach (var s in Places) if (s.Living && Map.Distance(s.Centre, at) < s.Streets.Reach + 80) { near = true; break; } if (!near) return at;
++        }
++        return null;
++    }
++
++    void Lives(Pack p)
++    {
++        double wants = p.Wolves.Count * WolfEats, hunger = 1 - p.Fed, got = 0; p.Raids = false;
++        // They go where there is game, and not twice running where they have just been. Woods near people they leave alone until they are hungry.
++        // A beast that size lasts them for days, and as long as there is some of it left they lie up and hunt nothing.
++        if (p.Carcass > 0) { double eats = Math.Min(p.Carcass, wants * 1.15); p.Carcass -= eats; got = eats; p.Raids = p.Carcass > 0; }
++        int best = -1; double most = 0; if (got < wants)
++        foreach (int k in Around(WildStock.Of(p.Den), (int)(Ranges / (WildStock.Cells * 20.0))))
++        {
++            if (WildStock.Left(Wild.Game, k) < 8) continue; double worth = WildStock.Finds(Wild.Game, k) * (0.7 + 0.6 * Own(p.Id * 1600 + k, Day / 2, 204));
++            foreach (var s in Places) if (s.Living && Map.Distance(s.Centre, StretchAt(k)) < 700) worth *= 0.3 + 0.7 * hunger; if (worth > most) { most = worth; best = k; }
++        }
++        if (best >= 0) { got += WildStock.Take(Wild.Game, best, wants * Math.Min(1.3, 1.4 * WildStock.Finds(Wild.Game, best) * (Season == 3 ? WinterHunt : 1))); p.At = Thicket(best, Day / 2) ?? p.Den; }
++        if (p.Carcass <= 0 && (got < wants * 0.95 || hunger > 0.3 || Own(p.Id, Day, 219) < InPassing) && Raid(p, hunger) is > 0 and var beast) { got += Math.Min(beast, wants * 1.15); p.Carcass = Math.Max(0, beast - wants * 1.15); }
++        p.Fed = Math.Clamp(p.Fed + 0.09 * (Math.Min(1.15, got / wants) - p.Fed), 0, 1);
++
++        // Age, hunger, and the young of the year.
++        foreach (var w in p.Wolves.ToArray())
++        {
++            double dies = (Day - w.Born < World.DaysPerYear ? 0.35 : Day - w.Born > 7 * World.DaysPerYear ? 0.6 : 0.12) / World.DaysPerYear + (p.Fed < 0.35 ? 0.05 * (0.35 - p.Fed) / 0.35 : 0);
++            if (Own(w.Id, Day, 205) < dies) { p.Wolves.Remove(w); if (p.Fed < 0.35) WolvesStarved++; }
++        }
++        if (DayOfYear == 12 && p.Fed > 0.6 && p.Wolves.Count(w => Day - w.Born > World.DaysPerYear) >= 2) { int young = (int)Math.Round(5 * (p.Fed - 0.4) * (0.6 + 0.8 * Own(p.Id, Year, 206))); for (int i = 0; i < young; i++) p.Wolves.Add(new Wolf { Id = WolfIds + _nextWolf++, Born = Day }); }
++        // When there are too many for one den some go to look for woods of their own. Most who go alone are not heard of again.
++        if (DayOfYear == 95 && p.Wolves.Count > (p.Fed > 0.7 ? PackMost : 5))
++        {
++            int go = Math.Max(2, p.Wolves.Count / 3); var gone = p.Wolves.OrderBy(w => w.Born).Skip(1).Take(go).ToList(); p.Wolves.RemoveAll(gone.Contains);
++            if (Dens().FirstOrDefault(d => Map.Distance(d.At, p.Den) < 7000) is { Room: > PackNeeds } den) { var q = Den(den.At, 0); q.Wolves.AddRange(gone); q.Fed = p.Fed; }
++        }
++    }
++    static Point StretchAt(int k) => Land.Middle((k / WildStock.Side * WildStock.Cells + WildStock.Cells / 2) * Land.Side + k % WildStock.Side * WildStock.Cells + WildStock.Cells / 2);
++
++    /// <summary>Hungry wolves among the beasts at grass. What nobody minds is easily had. With a herder by it takes a worse hunger.</summary>
++    double Raid(Pack p, double hunger)
++    {
++        foreach (var s in Places) if (s.Living && Map.Distance(s.Centre, p.Den) < Ranges * 2 + s.Streets.Reach) foreach (var (herder, head, at) in s.Out)
++        {
++            if (head < 1 || Map.Distance(at, p.Den) > Ranges * 2 || Own(p.Id * 97 + s.Id, Day, 207) > (herder < 0 ? 0.15 + 0.6 * hunger : hunger > 0.45 ? 0.35 * hunger : 0)) continue;
++            double takes = Math.Min(head, p.Wolves.Count > 6 ? 2 : 1), loose = s.Families.Sum(i => Math.Max(0, Families[i].Herd - Yard(Families[i]))); if (loose < takes) continue;
++            foreach (int i in s.Families) { var f = Families[i]; double out_ = Math.Max(0, f.Herd - Yard(f)); f.Herd = Math.Max(0, f.Herd - takes * out_ / loose); }
++            s.Wolfed += takes; WolfKills += (int)takes; p.Robbed = s.Id; p.Raids = true; p.Kill = at;
++            if (Day - s.WolfTold > 25) { s.WolfTold = Day; Tell("wolves", $"Wolves have had {(takes > 1 ? "two" : "one")} of the beasts at {s.Name}{(herder < 0 ? ", with nobody by them" : ", from under the herder's nose")}.", 5); }
++            return takes * BeastFeeds;
++        }
++        return 0;
++    }
++
++    /// <summary>Where a place has lost beasts its hunters go after the pack, for what the place will give for a wolf.</summary>
++    void HuntsWolves(Settlement s)
++    {
++        int hunters = s.Families.Sum(i => Families[i].Members.Count(m => Souls[m].Alive && !Souls[m].Sick && Souls[m].Calling is Job.Hunter)); if (hunters == 0) return;
++        if (_packs.Where(p => p.Robbed == s.Id && p.Wolves.Count > 0).OrderBy(p => Map.Distance(p.At, s.Centre)).FirstOrDefault() is not { } pack || Map.Distance(pack.At, s.Centre) > 2500 || Own(s.Id, Day, 208) > Math.Min(0.12, 0.012 * hunters * Math.Min(4, s.Wolfed))) return;
++        var who = s.Families.Select(i => Families[i]).Where(f => f.Members.Exists(m => Souls[m].Calling == Job.Hunter)).OrderBy(f => Own(f.Id, Day, 209)).First(); long pay = WolfPay(s); s.Treasury -= pay; who.Coins += pay; who.Stock[(int)Ware.Hide] += 1;
++        pack.Wolves.RemoveAt((int)(Own(pack.Id, Day, 210) * pack.Wolves.Count)); WolvesHunted++; s.Wolfed = Math.Max(0, s.Wolfed - 1);
++        if (Day - s.WolfPaid > 40) { s.WolfPaid = Day; Tell("wolves", $"The {NameOf(who)} hunters bring a wolf's skin to {s.Name}."); }
++    }
++    /// <summary>What a place gives for one wolf of a pack that has been at its beasts: a share of what it stands to lose, and no more than it can spare.</summary>
++    long WolfPay(Settlement s) => (long)Math.Max(0, Math.Min(s.Treasury * 0.15, s.Market.Price[(int)Ware.Beast] * 0.35 * Math.Min(3, s.Wolfed)));
++
++    // ---- one person on foot among them ----
++
++    /// <summary>
++    /// Everything wild within so many metres of a point, at an hour. By day a pack lies up under the trees. By night it is about, and where it has killed
++    /// a beast it is by that until the morning.
++    /// </summary>
++    public List<Creature> Creatures(Point at, double within, int hour)
++    {
++        var all = new List<Creature>(); if (!Options.Wolves) return all;
++        foreach (var p in _packs)
++        {
++            var where = PackAt(p, hour); if (Map.Distance(where, at) > within) continue; int k = 0;
++            foreach (var w in p.Wolves) { double a = 2.4 * k + Own(w.Id, Day, 211) * 1.5, r = k == 0 ? 0 : 2.5 + 1.8 * Math.Sqrt(k) + 2 * Own(w.Id, Day * 24 + hour, 212); k++; all.Add(new(w.Id, p.Id, new Point(where.X + r * Math.Cos(a), where.Y + r * Math.Sin(a)), Day - w.Born < 60 ? 0.6 : Day - w.Born < 120 ? 0.85 : 1)); }
++        }
++        int root = Day / 2; if (_boarOf != root) { _boarOf = root; _boarDown.Clear(); } int mid = WildStock.Of(at); if (mid < 0) return all;
++        foreach (int s in Around(mid, Math.Max(1, (int)Math.Ceiling(within / 400))))
++        {
++            int n = (int)Math.Min(4, WildStock.Left(Wild.Game, s) / 30); if (n == 0 || Own(s, root, 213) > 0.75 || Thicket(s, 5000 + root) is not { } den || Map.Distance(den, at) > within) continue;
++            for (int i = 0; i < n; i++) { int id = BoarIds + s * 8 + i; if (_boarDown.Contains(id)) continue; double a = 2 * Math.PI * Own(id, root, 214), r = i == 0 ? 0 : 3 + 7 * Own(id, root, 215); all.Add(new(id, s, new Point(den.X + r * Math.Cos(a), den.Y + r * Math.Sin(a)), i == 0 ? 1.05 : 0.8 + 0.2 * Own(id, root, 216))); }
++        }
++        return all;
++    }
++    static Point PackAt(Pack p, int hour) => hour is >= 8 and < 17 ? p.Den : p.Raids && hour is < 6 or >= 22 && p.Raids ? p.Kill : p.At;
++    Pack? PackOf(int wolf) => _packs.Find(p => p.Wolves.Exists(w => w.Id == wolf));
++
++    /// <summary>
++    /// How ready a wolf is to go for somebody, from about 0 to 1. Fed wolves keep away from people. Hunger, the dark, blood, and young in the den
++    /// bring them on, and each one down makes the rest think again.
++    /// </summary>
++    /// <param name="whole">How sound it is, and <paramref name="mates"/> how many others of its pack are about it.</param>
++    public double WolfNerve(int wolf, double whole, int mates, Settler who, Arm arm, int folk, Point at, int hour)
++    {
++        if (PackOf(wolf) is not { } p) return 0; double ours = 0.4 * (1 + mates) * (0.3 + 0.7 * whole), theirs = (arm == Arm.None ? 0.4 : 1) * (0.3 + 0.7 * who.Health / 100.0) + folk * 0.8, odds = ours * ours / (ours * ours + theirs * theirs);
++        bool night = hour is < 6 or >= 20, young = p.Wolves.Exists(w => Day - w.Born < 60);
++        return odds * (0.05 + 0.8 * (1 - p.Fed) + (night ? 0.2 : 0) + (who.Health < 50 ? 0.15 : 0) + 0.15 * Own(wolf, 0, 217)) + (young && Map.Distance(at, p.Den) < 70 ? 0.3 : 0);
++    }
++    public bool WolfComes(int wolf, double whole, int mates, Settler who, Arm arm, int folk, Point at, int hour) => WolfNerve(wolf, whole, mates, who, arm, folk, at, hour) > 0.35;
++    public bool WolfGoes(int wolf, double whole, int mates, Settler who, Arm arm, int folk, Point at, int hour) => WolfNerve(wolf, whole, mates, who, arm, folk, at, hour) < 0.16;
++    /// <summary>Whether a boar stands its ground when somebody comes near: most do. One that is hurt always turns.</summary>
++    public bool BoarStands(int boar) => Own(boar, Day / 2, 218) < 0.7;
++
++    /// <summary>What somebody has off a wolf or a boar they have killed.</summary>
++    public readonly record struct Spoils(int Meat, int Hide, int Place, int Level);
++    /// <summary>A settler has killed one. A boar is so much game out of these woods. A wolf leaves its pack one fewer, and a place that has lost beasts to them will want to hear of it.</summary>
++    /// <returns>What they have of it, or null if there was no such creature.</returns>
++    public Spoils? Kill(Settler who, int id)
++    {
++        if (!_settlers.Contains(who)) return null;
++        if (IsBoar(id))
++        {
++            int s = (id - BoarIds) / 8; if (s >= WildStock.Side * WildStock.Side || !_boarDown.Add(id)) return null; int meat = (int)Math.Round(WildStock.Take(Wild.Game, s, BoarMeat));
++            return new(who.Take(Ware.Meat, meat), who.Take(Ware.Hide, BoarHide), -1, who.Practise(Job.Hunter, Mastery.PerFind * 3));
++        }
++        if (PackOf(id) is not { } p) return null; p.Wolves.RemoveAll(w => w.Id == id); int place = p.Robbed >= 0 && Places[p.Robbed] is { Living: true, Wolfed: > 0.3 } ? p.Robbed : -1; if (place >= 0) who.WolvesFor[place] = who.WolvesFor.GetValueOrDefault(place) + 1;
++        return new(0, who.Take(Ware.Hide, 1), place, who.Practise(Job.Hunter, Mastery.PerFind * 2));
++    }
++    /// <summary>Somebody who came to stand by the player has killed one: the skin is theirs.</summary>
++    public void KilledBy(int person, int id)
++    {
++        if (person < 0 || person >= Souls.Count) return; var f = Families[Souls[person].Family]; if (IsBoar(id)) { int s = (id - BoarIds) / 8; if (s < WildStock.Side * WildStock.Side && _boarDown.Add(id)) f.Stock[(int)Ware.Meat] += (float)WildStock.Take(Wild.Game, s, BoarMeat); return; }
++        if (PackOf(id) is not { } p) return; p.Wolves.RemoveAll(w => w.Id == id); f.Stock[(int)Ware.Hide] += 1;
++    }
++    /// <summary>How far off the nearest pack is at an hour, in metres: near enough, and people hear them at night.</summary>
++    public double NearestPack(Point at, int hour) { double d = double.MaxValue; if (Options.Wolves) foreach (var p in _packs) d = Math.Min(d, Map.Distance(PackAt(p, hour), at)); return d; }
++    public long WolfReward(Settler who, int place) => who.WolvesFor.GetValueOrDefault(place) is > 0 and var n ? Math.Min(Places[place].Treasury / 2, n * WolfPay(Places[place])) : 0;
++    public long ClaimWolves(Settler who, int place)
++    {
++        long pay = WolfReward(who, place); if (pay <= 0 || !_settlers.Contains(who)) return 0; var s = Places[place]; int n = who.WolvesFor[place]; who.WolvesFor.Remove(place); s.Treasury -= pay; who.Pay(pay); s.Wolfed = Math.Max(0, s.Wolfed - n);
++        Tell("wolves", $"{s.Name} pays for {n} dead {(n == 1 ? "wolf" : "wolves")}."); return pay;
++    }
++    /// <summary>Pulled down by a beast. Wolves have the meat they were carrying, and nothing else that they own is any use to one.</summary>
++    public (Settlement Where, int Meat) Mauled(Settler who, int by, Point at)
++    {
++        int meat = 0; if (IsWolf(by)) foreach (var w in new[] { Ware.Meat, Ware.Fish }) if (who.Has(w) is > 0 and var n && who.Spend(w, n)) meat += n; if (meat > 0 && PackOf(by) is { } p) p.Fed = Math.Min(1, p.Fed + 0.02 * meat);
++        who.ComeRound(); return (Nearest(at), meat);
++    }
++    /// <summary>What a hunter reads off the ground: the nearest boar that is worth following up, or null where there is no sign of any.</summary>
++    public Creature? Tracks(Point at, int hour, double within = 700) { Creature? got = null; foreach (var c in Creatures(at, within, hour)) if (IsBoar(c.Id) && (got == null || Map.Distance(c.At, at) < Map.Distance(got.Value.At, at))) got = c; return got; }
++}
+diff --git a/tests/LivingWorld.Tests/Wild.cs b/tests/LivingWorld.Tests/Wild.cs
+new file mode 100644
+index 0000000..97b27cd
+--- /dev/null
++++ b/tests/LivingWorld.Tests/Wild.cs
+@@ -0,0 +1,69 @@
++using LivingWorld.Sim;
++namespace LivingWorld.Tests;
++
++/// <summary>Wolves and boar: what they live on, whom they go for, and how they fight.</summary>
++public class WildBeasts
++{
++    const double Tick = 1 / 60.0;
++    static Realm Grown(int years, bool wolves = true) { var land = new Realm(new RealmOptions { Seed = 2, Wolves = wolves }); land.RunDays(years * World.DaysPerYear); return land; }
++
++    [Fact]
++    public void Packs_live_on_the_game_breed_and_have_beasts_when_the_winter_is_hard()
++    {
++        var land = Grown(3); Assert.InRange(land.Packs.Count, 4, 24); Assert.True(land.Packs.Max(p => p.Wolves.Max(w => w.Born)) > World.DaysPerYear); Assert.True(land.WolfKills > 0); Assert.Contains(land.Events, e => e.Kind == "wolves");
++        double left = 0, full = 0; for (int i = 0; i < WildStock.Side * WildStock.Side; i++) { left += land.WildStock.Left(Wild.Game, i); full += land.WildStock.Full(Wild.Game, i); } Assert.InRange(left / full, 0.5, 0.98);
++        Assert.InRange(land.People, Grown(3, false).People * 0.6, 1e9);
++        // With the game gone they starve.
++        int wolves = land.Packs.Sum(p => p.Wolves.Count); for (int d = 0; d < 200; d++) { for (int i = 0; i < WildStock.Side * WildStock.Side; i++) land.WildStock.Take(Wild.Game, i, 1e9); land.RunDays(1); }
++        Assert.True(land.WolvesStarved > 5); Assert.True(land.Packs.Sum(p => p.Wolves.Count) < wolves * 0.7);
++    }
++
++    [Fact]
++    public void A_land_from_before_there_were_wolves_has_them_once_it_is_told_to_and_keeps_them()
++    {
++        var land = new Realm(new RealmOptions { Seed = 1 }); var frames = new RealmFrames(land); frames.Skip(48); Assert.Empty(land.Packs); Assert.Empty(land.Creatures(land.Places[0].Centre, 2000, 12));
++        land.Wolves = true; frames.Skip(48); Assert.NotEmpty(land.Packs); var again = Keeping.Read(Keeping.Write(new Kept { Land = frames })).Land;
++        frames.Skip(24 * 20); again.Skip(24 * 20); Assert.Equal(land.Packs.Select(p => (p.Id, p.At, p.Fed, p.Wolves.Count)), again.Realm.Packs.Select(p => (p.Id, p.At, p.Fed, p.Wolves.Count)));
++    }
++
++    [Fact]
++    public void A_boar_killed_is_so_much_less_game_and_a_wolf_killed_is_paid_for_where_it_had_beasts()
++    {
++        var land = Grown(2); var me = land.Settle(100); var at = land.Places.First(p => p.Living).Centre; var boar = land.Tracks(at, 12, 1500)!.Value; double was = land.WildStock.Left(Wild.Game, boar.Pack);
++        var got = land.Kill(me, boar.Id)!.Value; Assert.Equal(Realm.BoarMeat, got.Meat); Assert.Equal(Realm.BoarMeat, me.Has(Ware.Meat)); Assert.InRange(was - land.WildStock.Left(Wild.Game, boar.Pack), 6.9, 7.1);
++        Assert.Null(land.Kill(me, boar.Id)); Assert.DoesNotContain(land.Creatures(at, 1500, 12), c => c.Id == boar.Id);
++        var pack = land.Packs.First(p => p.Robbed >= 0 && land.Places[p.Robbed].Wolfed > 0.5 && land.Places[p.Robbed].Treasury > 100); int n = pack.Wolves.Count; long all = land.CountCoins(), had = me.Coins;
++        var skin = land.Kill(me, pack.Wolves[0].Id)!.Value; Assert.Equal(n - 1, pack.Wolves.Count); Assert.Equal(pack.Robbed, skin.Place); long pay = land.ClaimWolves(me, skin.Place); Assert.True(pay > 0); Assert.Equal(had + pay, me.Coins); Assert.Equal(all, land.CountCoins()); Assert.Equal(0, land.ClaimWolves(me, skin.Place));
++    }
++
++    [Fact]
++    public void Fed_wolves_keep_away_by_day_and_hungry_ones_come_and_lose_heart_as_they_fall()
++    {
++        var land = Grown(1); var me = land.Settle(0); var pack = land.Packs.First(p => p.Wolves.Count >= 4); int wolf = pack.Wolves[0].Id; var at = new Point(pack.Den.X + 300, pack.Den.Y);
++        pack.Fed = 1; Assert.False(land.WolfComes(wolf, 1, 3, me, Arm.Axe, 0, at, 12)); pack.Fed = 0.2; Assert.True(land.WolfComes(wolf, 1, 3, me, Arm.Axe, 0, at, 12)); Assert.False(land.WolfComes(wolf, 1, 3, me, Arm.Axe, 5, at, 12));
++        Assert.True(land.WolfGoes(wolf, 0.4, 0, me, Arm.Axe, 0, at, 12));
++    }
++
++    [Fact]
++    public void A_charge_goes_past_whoever_steps_aside_and_strikes_whoever_stands()
++    {
++        foreach (bool aside in new[] { false, true })
++        {
++            var who = new Settler(); var fray = new Fray(who) { Winds = true }; var at = new Point(0, 0); fray.Join(7, new(5, 0), Math.PI, Breed.Boar); var news = new List<FrayEvent>();
++            for (double t = 0; t < 2 && !news.Exists(n => n.What is FrayNews.Struck or FrayNews.Slipped); t += Tick)
++            {
++                if (aside && !fray.Springing && fray.Foes[0].Clock > Breed.Boar.Gathers + 0.1 && fray.Foes[0].Doing == FoeDoing.Swinging) fray.Spring(Math.PI / 2); if (fray.Springing) at = new(at.X, at.Y + Combat.SpringPace * Tick);
++                news.AddRange(fray.Step(Tick, at, 0, false));
++            }
++            Assert.Contains(news, n => n.What == (aside ? FrayNews.Slipped : FrayNews.Struck)); Assert.Equal(aside ? 100 : 100 - Breed.Boar.Harm, who.Health); Assert.Equal(aside, fray.Opening > 0);
++        }
++    }
++
++    [Fact]
++    public void Wolves_go_in_and_out_and_do_not_stand_to_be_hit()
++    {
++        var who = new Settler(); var fray = new Fray(who) { Winds = true }; for (int i = 0; i < 3; i++) Assert.True(fray.Join(20 + i, new(6, i * 3), 0, Breed.Wolf)); Assert.False(fray.Join(30, new(6, 0), 0, Breed.Wolf)); double near = 0, all = 0; int bites = 0;
++        for (double t = 0; t < 8; t += Tick) { bites += fray.Step(Tick, new(0, 0), 0, false).Count(n => n.What == FrayNews.Struck); foreach (var f in fray.Foes) { all++; if (Map.Distance(f.At, new(0, 0)) < 2.3) near++; } }
++        Assert.InRange(bites, 3, 10); Assert.InRange(near / all, 0.05, 0.7);
++    }
++}
+-- 
+2.43.0
+

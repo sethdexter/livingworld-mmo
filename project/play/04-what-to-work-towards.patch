@@ -1,0 +1,564 @@
+From e65159deacb18130ffb2ee5deb9be6dbca380514 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 16:08:00 +0000
+Subject: [PATCH] play 04: what to work towards, and trunks that do not hide
+ the walker
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGq4Bhxh4ViAoYgeCE
+---
+ godot/HudAims.cs                            |  62 +++++++++
+ godot/HudFeel.cs                            |   7 +-
+ godot/HudFolk.cs                            |   2 +-
+ godot/MainAims.cs                           |  29 +++++
+ godot/MainFeel.cs                           |   8 +-
+ godot/MainFolk.cs                           |   2 +-
+ godot/MainOpening.cs                        |   8 +-
+ godot/OnlineMain.cs                         |   2 +-
+ godot/RealmMain.cs                          |  12 +-
+ godot/solid.gdshader                        |  11 +-
+ src/LivingWorld.Sim/Realm/RealmAmbitions.cs | 132 ++++++++++++++++++++
+ src/LivingWorld.Sim/Realm/RealmFray.cs      |   2 +-
+ src/LivingWorld.Sim/Realm/RealmWolves.cs    |   4 +-
+ tests/LivingWorld.Tests/Ambitions.cs        |  37 ++++++
+ 14 files changed, 300 insertions(+), 18 deletions(-)
+ create mode 100644 godot/HudAims.cs
+ create mode 100644 godot/MainAims.cs
+ create mode 100644 src/LivingWorld.Sim/Realm/RealmAmbitions.cs
+ create mode 100644 tests/LivingWorld.Tests/Ambitions.cs
+
+diff --git a/godot/HudAims.cs b/godot/HudAims.cs
+new file mode 100644
+index 0000000..e479de9
+--- /dev/null
++++ b/godot/HudAims.cs
+@@ -0,0 +1,62 @@
++using Godot;
++using LivingWorld.Sim;
++using System;
++using System.Collections.Generic;
++using System.Linq;
++namespace LivingWorld.View;
++
++// What the player could work towards for a season or a year: a page with how far they have come with each, and which one they have set their heart on.
++public partial class RealmHud
++{
++    PanelContainer? _longer; string _longerWas = "";
++    static readonly Color Steel = new(0.62f, 0.72f, 0.8f), Reached = new(0.72f, 0.66f, 0.4f);
++    public bool AimsOpen => _longer != null;
++
++    /// <summary>Lays the page out, or puts it away if there is nothing to lay out.</summary>
++    public void Aims(IReadOnlyList<Ambition>? all, string heart)
++    {
++        if (all == null) { _longer?.QueueFree(); _longer = null; _longerWas = ""; return; }
++        string now = heart + string.Join('\n', all.Select(a => a.What + string.Join('|', a.Rungs.Select(r => $"{r.What}{r.How}{r.Done}{r.Part:0.00}")))); if (_longer != null && now == _longerWas) return; _longerWas = now; _longer?.QueueFree();
++        var box = new VBoxContainer(); box.AddThemeConstantOverride("separation", 10); box.AddChild(Line("What to work towards", 26, new Color(0.88f, 0.8f, 0.62f), 900)); box.AddChild(Line("Nobody asks any of this of you. Click one to keep it in sight, and again to let it go.", 14, Dim, 900));
++        var two = new GridContainer { Columns = 2 }; two.AddThemeConstantOverride("h_separation", 14); two.AddThemeConstantOverride("v_separation", 12); box.AddChild(two); foreach (var a in all) two.AddChild(Aim(a, a.Id == heart));
++        // Beside what is worth doing today, not over it, and solid enough to read against anything.
++        _longer = Panel(box); var solid = new StyleBoxFlat { BgColor = new Color(0.055f, 0.045f, 0.04f, 0.97f), BorderColor = new Color(0.4f, 0.3f, 0.18f) }; solid.SetBorderWidthAll(1); solid.SetCornerRadiusAll(3); solid.SetContentMarginAll(14); _longer.AddThemeStyleboxOverride("panel", solid);
++        _prompt.GetParent().AddChild(_longer); _longer.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterRight, Control.LayoutPresetMode.Minsize, 40); _longer.GrowHorizontal = Control.GrowDirection.Begin; _longer.GrowVertical = Control.GrowDirection.Both;
++    }
++
++    /// <summary>The key that sets about each of them.</summary>
++    static string Key(Ambition a) => a.Id switch { "roof" => " B builds.", "land" => " L shows the land about you.", "trade" => " K is for workshops.", "stall" => " J has your stall.", _ => "" };
++    static string Small(string s) => char.ToLower(s[0]) + s[1..];
++    static Label Line(string text, int size, Color colour, float wide)
++    {
++        var l = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(wide, 0), MouseFilter = Control.MouseFilterEnum.Ignore }; l.AddThemeFontSizeOverride("font_size", size); l.AddThemeColorOverride("font_color", colour); return l;
++    }
++
++    Control Aim(Ambition a, bool heart)
++    {
++        const float Wide = 440; var card = new PanelContainer { MouseFilter = Control.MouseFilterEnum.Stop, MouseDefaultCursorShape = Control.CursorShape.PointingHand, SizeFlagsVertical = Control.SizeFlags.Fill };
++        var plain = new StyleBoxFlat { BgColor = heart ? new Color(0.17f, 0.2f, 0.23f, 0.9f) : new Color(0.1f, 0.085f, 0.07f, 0.6f), BorderColor = heart ? Steel : new Color(0.3f, 0.25f, 0.18f) }; plain.SetBorderWidthAll(1); plain.SetCornerRadiusAll(3); plain.SetContentMarginAll(10); card.AddThemeStyleboxOverride("panel", plain);
++        var box = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore }; box.AddThemeConstantOverride("separation", 3); card.AddChild(box);
++        box.AddChild(Line(a.What, 19, a.Whole ? Reached : Steel, Wide)); box.AddChild(Line(a.Why, 13, Dim, Wide)); box.AddChild(new StepBar { Aim = a, CustomMinimumSize = new Vector2(Wide, 12), MouseFilter = Control.MouseFilterEnum.Ignore });
++        // All that is done in one line, then the step they are at in full, then what comes after it.
++        var done = a.Rungs.Where(r => r.Done).Select(r => Small(r.What)).ToList(); if (done.Count > 0) box.AddChild(Line($"Done: {string.Join(", ", done)}.", 13, Reached, Wide));
++        if (a.Next is { } next) { box.AddChild(Line(next.What, 16, new Color(0.9f, 0.86f, 0.76f), Wide)); box.AddChild(Line(next.How + Key(a), 14, new Color(0.76f, 0.7f, 0.6f), Wide)); }
++        var after = a.Rungs.Where(r => !r.Done).Skip(1).Select(r => Small(r.What)).ToList(); if (after.Count > 0) box.AddChild(Line($"Then: {string.Join(", ", after)}.", 13, Dim, Wide));
++        card.GuiInput += e => { if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left }) { card.AcceptEvent(); _picks("heart:" + a.Id); } }; return card;
++    }
++}
++
++/// <summary>How far somebody has come with something, a stretch for each step.</summary>
++public partial class StepBar : Control
++{
++    public Ambition Aim = null!;
++    public override void _Draw()
++    {
++        var rungs = Aim.Rungs.OrderByDescending(r => r.Done).ToList(); int n = rungs.Count; const float Gap = 3; float wide = (Size.X - Gap * (n - 1)) / n, top = (Size.Y - 6) / 2; bool next = true;
++        for (int i = 0; i < n; i++)
++        {
++            var r = rungs[i]; float left = i * (wide + Gap); DrawRect(new Rect2(left, top, wide, 6), new Color(0.03f, 0.025f, 0.02f, 0.9f)); float part = r.Done ? 1 : next ? Mathf.Clamp((float)r.Part, 0, 0.95f) : 0; if (!r.Done) next = false;
++            if (part > 0) DrawRect(new Rect2(left, top, wide * part, 6), r.Done ? new Color(0.72f, 0.66f, 0.4f) : new Color(0.5f, 0.6f, 0.68f));
++        }
++    }
++}
+diff --git a/godot/HudFeel.cs b/godot/HudFeel.cs
+index 7a0c172..8b9e6d1 100644
+--- a/godot/HudFeel.cs
++++ b/godot/HudFeel.cs
+@@ -27,12 +27,13 @@ public partial class RealmHud
+     public void Word(string text) { _marks.Said = text; _marks.SaidFor = 0.9f; }
+ 
+     /// <summary>The jobs in hand, and what is worth doing near by. Rebuilt only when it says something else, so that no line moves from under the mouse.</summary>
+-    public void SetProspects(List<(string Id, string What, string Why, bool On)> jobs, List<Prospect> all, string? picked)
++    public void SetProspects(List<(string Id, string What, string Why, bool On)> jobs, List<Prospect> all, string? picked, Ambition? longer = null)
+     {
+-        var sum = new StringBuilder(picked); foreach (var j in jobs) sum.Append('\n').Append(j.What).Append(j.Why).Append(j.On); foreach (var p in all) sum.Append('\n').Append(p.What).Append(p.Why).Append(Far(p.Metres)); string now = sum.ToString(); if (now == _aimsWas) return; _aimsWas = now;
++        var sum = new StringBuilder(picked); foreach (var j in jobs) sum.Append('\n').Append(j.What).Append(j.Why).Append(j.On); foreach (var p in all) sum.Append('\n').Append(p.What).Append(p.Why).Append(Far(p.Metres)); if (longer != null) sum.Append('\n').Append(longer.What).Append(longer.Next?.How).Append(longer.Part); string now = sum.ToString(); if (now == _aimsWas) return; _aimsWas = now;
+         foreach (var c in _aimRows.GetChildren()) { _aimRows.RemoveChild(c); c.QueueFree(); }
+         if (jobs.Count > 0) { Head("In hand"); foreach (var j in jobs) Row(j.Id, j.What, j.Why, j.On, new Color(0.84f, 0.72f, 0.44f)); }
+         if (all.Count > 0) { Head("Worth doing here"); foreach (var p in all) Row(p.Id, p.What, $"{p.Why}{(p.Metres > 60 ? $" {Far(p.Metres)} off." : "")}", p.Id == picked, p.Kind switch { ProspectKind.Need => new Color(0.86f, 0.62f, 0.42f), ProspectKind.Fight => new Color(0.82f, 0.4f, 0.34f), ProspectKind.Gain => new Color(0.66f, 0.74f, 0.8f), _ => new Color(0.84f, 0.76f, 0.5f) }); }
++        if (longer is { Next: { } next }) { Head("In the long run (I)"); Row("longer", longer.What, $"{next.What}. {next.How}", false, Steel); _aimRows.AddChild(new StepBar { Aim = longer, CustomMinimumSize = new Vector2(430, 9), MouseFilter = Control.MouseFilterEnum.Ignore }); }
+         _aims.CallDeferred(Control.MethodName.ResetSize);
+         void Head(string text) { var l = new Label { Text = text }; l.AddThemeFontSizeOverride("font_size", 14); l.AddThemeColorOverride("font_color", Dim); _aimRows.AddChild(l); }
+         void Row(string id, string what, string why, bool on, Color colour)
+@@ -45,7 +46,7 @@ public partial class RealmHud
+     }
+     static string Far(double metres) => metres < 1000 ? $"{Math.Round(metres / 25) * 25:0} m" : $"{metres / 1000:0.0} km";
+     /// <summary>Put away while they are not on foot, or have a wide page open.</summary>
+-    void ShowFeel() { bool on = _footHelp.Visible; _aims.Visible = on && _aimRows.GetChildCount() > 0; if (!on) _marks.Visible = false; }
++    void ShowFeel() { bool on = _footHelp.Visible; _aims.Visible = on && _aimRows.GetChildCount() > 0; if (!on) { _marks.Visible = false; Aims(null, ""); } }
+ 
+     // ---- the card the game opens with ----
+ 
+diff --git a/godot/HudFolk.cs b/godot/HudFolk.cs
+index d126ac0..cac3332 100644
+--- a/godot/HudFolk.cs
++++ b/godot/HudFolk.cs
+@@ -17,7 +17,7 @@ public partial class RealmHud
+     const float FolkWide = 440, FolkTall = 520;
+ 
+     Pain _pain = null!;
+-    const string FootHelp = "WASD or a click walks  ·  Shift runs  ·  Space springs aside  ·  F does what is nearest  ·  O what to do next  ·  J you and your jobs  ·  L land and beasts  ·  G take up arms  ·  Q and E turn  ·  wheel zooms  ·  Tab back up";
++    const string FootHelp = "WASD or a click walks  ·  Shift runs  ·  Space springs aside  ·  F does what is nearest  ·  O what to do next  ·  I what to work towards  ·  J you and your jobs  ·  L land and beasts  ·  G take up arms  ·  Q and E turn  ·  wheel zooms  ·  Tab back up";
+     const string ArmedHelp = "click or V strikes toward the pointer  ·  Space springs aside: do it as the club falls, then strike  ·  right mouse or Ctrl raises a shield  ·  G changes what is in hand  ·  WASD walks  ·  Shift runs";
+     public void SetArmed(bool armed) => _footHelp.Text = armed ? ArmedHelp : FootHelp;
+     /// <summary>A wince of red, from 0 to 1, that fades by itself.</summary>
+diff --git a/godot/MainAims.cs b/godot/MainAims.cs
+new file mode 100644
+index 0000000..8701cec
+--- /dev/null
++++ b/godot/MainAims.cs
+@@ -0,0 +1,29 @@
++using Godot;
++using LivingWorld.Sim;
++using System;
++using System.Collections.Generic;
++using System.Linq;
++namespace LivingWorld.View;
++
++// What the player works towards: the page with all of it, the one they keep in sight, and a word when a step is behind them.
++public partial class RealmMain
++{
++    List<Ambition> _longer = new(); HashSet<string>? _behind;
++
++    void ShowAims(bool open)
++    {
++        if (!open || _self is not { } me) { _hud.Aims(null, ""); return; }
++        if (_page != "") ClosePage(); Ask(() => _longer = _realm.Ambitions(me, MyPoint), wait: true); _hud.ClearFlash(); _hud.Aims(_longer, me.HeartOn);
++    }
++    void SetsHeart(string id) { if (_self is not { } me) return; Ask(() => _realm.SetHeart(me, id), wait: true); Prospecting(true); }
++
++    /// <summary>Says so when a step is done. What was done before they came to this land's door is taken as known.</summary>
++    void Reached(Settler me)
++    {
++        if (_hud.AimsOpen) _hud.Aims(_longer, me.HeartOn);
++        var now = _longer.SelectMany(a => a.Rungs.Where(r => r.Done).Select((r, _) => (Aim: a, Step: r, Key: $"{a.Id}.{a.Rungs.ToList().IndexOf(r)}{(a.Id == "name" ? a.What : "")}"))).ToList();
++        if (_behind == null) { _behind = now.Select(n => n.Key).ToHashSet(); return; }
++        var fresh = now.Where(n => _behind.Add(n.Key)).ToList(); if (fresh.Count == 0) return; var f = fresh.OrderByDescending(n => n.Aim.Whole).First();
++        _sounds.Play(Noise.Better, 1, pitch: f.Aim.Whole ? 0.8f : 1); _hud.Flash(f.Aim.Whole ? $"{f.Aim.What}. It took some doing, and it is yours." : $"{f.Step.What}. That is {f.Aim.Steps} of {f.Aim.Rungs.Count} toward “{f.Aim.What}”.{(f.Aim.Next is { } n ? $" Next: {char.ToLower(n.What[0])}{n.What[1..]}." : "")}");
++    }
++}
+diff --git a/godot/MainFeel.cs b/godot/MainFeel.cs
+index 329e8b9..aec4153 100644
+--- a/godot/MainFeel.cs
++++ b/godot/MainFeel.cs
+@@ -117,6 +117,8 @@ public partial class RealmMain
+             case Key.Space: Dodge(); return true;
+             case Key.P: Do("pause"); return true;
+             case Key.O: NextProspect(); return true;
++            case Key.I: ShowAims(!_hud.AimsOpen); return true;
++            case Key.Escape when _hud.AimsOpen: ShowAims(false); return true;
+             case Key.F when _felling > 0: Presses(); return true;
+         }
+         return false;
+@@ -129,14 +131,16 @@ public partial class RealmMain
+         if (_self is not { } me || _frame.Places.Length == 0) return; _aimedAt = _time; var jobs = new List<(string, string, string, bool)>();
+         if (!Ask(() =>
+         {
+-            _prospects = _realm.Prospects(me, MyPoint, _frame.Hour);
++            _prospects = _realm.Prospects(me, MyPoint, _frame.Hour); _longer = _realm.Ambitions(me, MyPoint);
+             foreach (var t in _realm.Tasks.Where(t => t.Who == me && t.State == JobState.Open)) { int left = t.Due - _realm.Day; jobs.Add(($"job:{_realm.Tasks.ToList().IndexOf(t)}", t.Job.Text.TrimEnd('.'), $"{t.Job.Pay:N0} coins, {(left <= 0 ? "due today" : left == 1 ? "1 day left" : $"{left} days left")}. {(Ready2(t) ? "Go and " + Doing(t.Job) : $"You need {t.Job.Count - t.Did} {Realm.Named(t.Job.What)}")}.", _aim == null && _heading == t)); }
+         }, wait)) return;
+         if (_aim != null) { _toward = _prospects.FirstOrDefault(p => p.Id == _aim) ?? _toward; if (_toward != null && _prospects.All(p => p.Id != _aim)) { _aim = null; _toward = null; } }
+-        _hud.SetProspects(jobs, _prospects, _aim);
++        Reached(me); _hud.SetProspects(jobs, _prospects, _aim, Realm.Foremost(_longer, me));
+     }
+     void Picks(string id)
+     {
++        if (id.StartsWith("heart:")) { SetsHeart(id[6..]); return; }
++        if (id == "longer") { ShowAims(!_hud.AimsOpen); return; }
+         if (id.StartsWith("job:")) { _aim = null; _toward = null; Ask(() => { int n = int.Parse(id[4..]); if (n >= 0 && n < _realm.Tasks.Count) _heading = _realm.Tasks[n]; }, wait: true); }
+         else if (_aim == id) { _aim = null; _toward = null; } else { _aim = id; _toward = _prospects.FirstOrDefault(p => p.Id == id); }
+         Prospecting(false);
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 61e7fe6..6dcb8bb 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -312,7 +312,7 @@ public partial class RealmMain
+ 
+     // ---- the page ----
+ 
+-    void Open(string page) { if (page != _page) _swap.Clear(); _page = page; StopFelling(); _me.Goal = null; ShowPage(wait: true); }
++    void Open(string page) { _hud.Aims(null, ""); if (page != _page) _swap.Clear(); _page = page; StopFelling(); _me.Goal = null; ShowPage(wait: true); }
+     void ClosePage() { _page = ""; _swap.Clear(); _box = null; _hud.HideFolk(); }
+     /// <summary>What lies in the trade box of the open page, and the box as it was last shown. One box for everybody: the same a server lays between two players.</summary>
+     readonly Swap _swap = new(); LivingWorld.Net.Box? _box;
+diff --git a/godot/MainOpening.cs b/godot/MainOpening.cs
+index 1926687..bef3801 100644
+--- a/godot/MainOpening.cs
++++ b/godot/MainOpening.cs
+@@ -77,6 +77,9 @@ public partial class RealmMain
+             var slow = await Fell(false, "04-cutting"); await Frames(26); await Snap("05-it-falls"); await Frames(30); await Snap("06-down"); Check(slow.Logs > 0, $"a tree comes down by itself in {slow.Frames / 20.0:0.0} s for {slow.Logs} logs"); var quick = await Fell(true, null); Check(quick.Logs > 0 && _cut >= _needs, $"the next with every stroke timed in {quick.Frames / 20.0:0.0} s, walk and all, for {quick.Logs} logs");
+             float size = _tree.Size; await Frames(10); Check(_land.TreeNear(_tree.At, 0.05f) == null, "and it is gone from where it stood");
+ 
++            // Right behind a trunk, as the camera sees it.
++            if (_land.TreeNear(_me.Feet, 40) is { } trunk) { var back = _rig.Cam.GlobalPosition - _me.Feet; back.Y = 0; _me.Teleport(trunk.At - back.Normalized() * 1.5f); await Frames(60); await Snap("06b-behind-a-trunk"); Check(_me.Feet.DistanceTo(trunk.At) < 4, "stands behind a trunk"); } else Check(false, "there is a trunk to stand behind");
++
+             // A fight with one troll of the nearest camp: struck at, sprung from, and answered in the opening.
+             var warrior = _realm.Souls.FirstOrDefault(s => s.Alive && s.Clan >= 0 && s.Calling == Job.Warrior); var fray = _fray!; if (warrior == null) { Check(false, "there is a troll to fight"); return; }
+             TakeUp(Arm.Axe); var me = MyPoint; fray.Join(warrior.Id, new Point(me.X + 5, me.Y + 1), Math.PI); int slips = 0, struck = 100, blows = 0; _hud.ClearFlash(); bool one = false, two = false;
+@@ -87,7 +90,10 @@ public partial class RealmMain
+                 if (fray.Opening > 0 && !fray.Springing && gap > 2.2) _me.Goal = Main.V(foe.At); else if (gap < 2.3 && (fray.Opening > 0 || fray.Breath > 0.55) && foe.Doing is FoeDoing.Resting or FoeDoing.Reeling && !fray.Swinging && !fray.Springing) { int h = foe.Health; Strike(toward); if (fray.Swinging) blows++; } else if (gap > 2.2 && foe.Doing == FoeDoing.Resting && !fray.Springing) _me.Goal = Main.V(foe.At); else if (foe.Doing != FoeDoing.Resting) _me.Goal = null;
+                 if (n % 100 == 0) GD.Print($"feel --   {n}: {foe.Doing} {gap:0.0} m, troll {foe.Health}, player {_self!.Health}, breath {fray.Breath:0.00}, stuck {foe.Stuck:0.0}, clear {Free(foe.At, MyPoint)}, troll at {foe.At.X:0.0} {foe.At.Y:0.0}, player at {MyPoint.X:0.0} {MyPoint.Y:0.0} up {_me.Feet.Y:0.0}, home {Map.Distance(foe.At, foe.Home):0.0}"); int was = foe.Health; await Frames(1); if (foe.Health < was && !two) { two = true; await Snap("08-a-blow-lands"); }
+             }
+-            struck = _self!.Health; Check(fray.Foes.Count == 0 && _downFor < 0, $"the troll is down after {blows} blows, the player has {struck} of 100 left"); Check(one, "a club was slipped and left an opening"); await Frames(30); await Snap("09-after"); Open("mine"); await Frames(4); await Snap("10-what-you-have-learnt"); ClosePage(); Check(_self.Learnt().Count >= 2, $"learnt: {string.Join(", ", _self.Learnt().Select(l => $"{l.What} {l.Skill:0.00}"))}");
++            struck = _self!.Health; Check(fray.Foes.Count == 0 && _downFor < 0, $"the troll is down after {blows} blows, the player has {struck} of 100 left"); Check(one, "a club was slipped and left an opening"); await Frames(30); await Snap("09-after"); Open("mine"); await Frames(4); await Snap("10-what-you-have-learnt"); ClosePage();
++            // What to work towards: the page, one of them picked, and it alone beside the day's work.
++            ShowAims(true); await Frames(3); await Snap("11-what-to-work-towards"); Check(_hud.AimsOpen && _longer.Count == 6, $"{_longer.Count} things to work towards: {string.Join(" | ", _longer.Select(a => $"{a.What} {a.Steps} of {a.Rungs.Count}"))}");
++            Check(_longer.First(a => a.Id == "feared").Rungs[3].Done, "the troll that fell counts"); Picks("heart:land"); Check(_self.HeartOn == "land", "one can be picked"); _self.Take(Ware.Plank, 10); ShowAims(false); Prospecting(true); await Frames(20); await Snap("12-kept-in-sight"); Check(!_hud.AimsOpen && Realm.Foremost(_longer, _self) is { Id: "land" }, "and stays in sight with the page put away"); Check(_self.Learnt().Count >= 2, $"learnt: {string.Join(", ", _self.Learnt().Select(l => $"{l.What} {l.Skill:0.00}"))}");
+             // And from a land that is already there: a new one beside it, that begins to grow.
+             _liveNext = true; Do("new"); for (int i = 0; i < 6; i++) await tree.ToSignal(tree, SceneTree.SignalName.ProcessFrame); var next = tree.Root.GetChildren().OfType<RealmMain>().LastOrDefault(r => r != this); if (next is not { _growTo: > 0 }) { GD.Print("feel FAIL a new life from an old land begins in a land of its own"); bad++; } else GD.Print($"feel ok   a new life from an old land begins in a land of its own, seed {next._seed}"); GD.Print($"feel done, {bad} failing"); tree.Quit(bad == 0 ? 0 : 1); return;
+         }
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index 72b1fd3..b570713 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -126,7 +126,7 @@ public partial class OnlineMain : Node3D
+         double part = Math.Min(_visit.Part, 1); float hour = _frame.Hour + (float)part;
+         _crowd.Draw(_frame, part, _time, Mathf.Clamp(_rig.Dist / 90f, 1, 4), -1, _rig.Cam.GlobalPosition, _visit.SecondsPerHour, _me.Feet, null, _extras);
+         _rig.SetTime(hour); _rig.Cam.Far = _rig.Dist * 7 + 9000; _houses.SetTime(hour % 24, _rig.Day); _houses.Look(_rig.Cam, (float)delta);
+-        _land.Look(_rig.Goal, _rig.Dist, _frame.Season, true); _land.Graze(delta);
++        _land.Look(_rig.Goal, _rig.Dist, _frame.Season, true); _land.Sees(_me.Feet); _land.Graze(delta);
+         Words();
+     }
+ 
+diff --git a/godot/RealmMain.cs b/godot/RealmMain.cs
+index 7770c5c..56b098e 100644
+--- a/godot/RealmMain.cs
++++ b/godot/RealmMain.cs
+@@ -201,7 +201,7 @@ public partial class RealmMain : Node3D
+         _rig.Cam.Far = _rig.Dist * 7 + 9000;
+         _houses.SetTime(hour % 24, _rig.Day);
+         _houses.Look(_rig.Cam, delta);
+-        _land.Look(_rig.Goal, _rig.Dist, _frame.Season, _afoot);
++        _land.Look(_rig.Goal, _rig.Dist, _frame.Season, _afoot); _land.Sees(_afoot ? _me.Feet : null);
+         _land.Graze(_paused ? 0 : delta);
+         _hud.SetClock(_frame, _realm, _skip != null);
+     }
+@@ -379,7 +379,7 @@ public partial class Land : Node3D
+     Field[] _fieldsShown = Array.Empty<Field>();
+     readonly List<(Point[] Edge, Strip[] Strips)> _commonsShown = new();
+     Crossing[] _crossingsShown = Array.Empty<Crossing>();
+-    ShaderMaterial _solid = null!;
++    ShaderMaterial _solid = null!, _wooden = null!;
+     readonly Dictionary<string, KitBatch> _props = new();
+     Frame _frame = new();
+     bool _propsStale = true;
+@@ -391,7 +391,7 @@ public partial class Land : Node3D
+         AddChild(new MeshInstance3D { Mesh = new PlaneMesh { Size = new Vector2(60000, 60000) }, MaterialOverride = _ground, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
+         Paint();
+         _solid = new ShaderMaterial { Shader = GD.Load<Shader>("res://solid.gdshader") };
+-        _solid.SetShaderParameter("rough", 0.9f);
++        _solid.SetShaderParameter("rough", 0.9f); _wooden = (ShaderMaterial)_solid.Duplicate();
+ 
+         var oak = new MeshBuilder();
+         oak.Lathe(Vector3.Zero, 5, Pal.Bark, (0.34f, 0), (0.22f, 3.2f), (0, 5.8f));
+@@ -407,7 +407,7 @@ public partial class Land : Node3D
+         MultiMesh Wood(MeshBuilder b, bool shadows = true)
+         {
+             var mm = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, Mesh = b.Build() };
+-            AddChild(new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = _solid, ExtraCullMargin = 4000, CastShadow = shadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off });
++            AddChild(new MultiMeshInstance3D { Multimesh = mm, MaterialOverride = _wooden, ExtraCullMargin = 4000, CastShadow = shadows ? GeometryInstance3D.ShadowCastingSetting.On : GeometryInstance3D.ShadowCastingSetting.Off });
+             return mm;
+         }
+         _oaks = Wood(oak); _pines = Wood(pine);
+@@ -501,6 +501,8 @@ public partial class Land : Node3D
+         if (_farTex == null) _ground.SetShaderParameter("worn_far", _farTex = ImageTexture.CreateFromImage(image)); else _farTex.Update(image);
+     }
+ 
++    /// <summary>Where whoever is on foot stands, so that no trunk hides them. Null while nobody is.</summary>
++    public void Sees(Vector3? feet) => _wooden.SetShaderParameter("sight", feet is { } f ? new Vector4(f.X, f.Y + 1.1f, f.Z, 1.9f) : default);
+     /// <summary>Call every frame with where the camera looks and from how far.</summary>
+     Vector4 _clearing;
+     public void Look(Vector3 goal, float dist, int season, bool afoot = false)
+@@ -508,7 +510,7 @@ public partial class Land : Node3D
+         // On foot, crowns that stand between the camera and the walker go bare, so the walker is never hidden.
+         float bare = 0.64f * dist + 7;
+         var clearing = afoot ? new Vector4(goal.X, goal.Z, bare, bare + 7) : new Vector4(0, 0, 0, 0);
+-        if (clearing != _clearing) { _clearing = clearing; _solid.SetShaderParameter("clearing", clearing); }
++        if (clearing != _clearing) { _clearing = clearing; _solid.SetShaderParameter("clearing", clearing); _wooden.SetShaderParameter("clearing", clearing); }
+         _ground.SetShaderParameter("season", (float)season);
+         // The fine picture of worn ground follows the camera, a tile at a time.
+         const float Tile = 128, Corner = LivingWorld.Sim.Land.Corner;
+diff --git a/godot/solid.gdshader b/godot/solid.gdshader
+index 799358c..9dd78e7 100644
+--- a/godot/solid.gdshader
++++ b/godot/solid.gdshader
+@@ -9,12 +9,16 @@ uniform float glow = 0.0;
+ // For someone on foot among trees: where they stand (x, z), then how near a tree must be for its leaves to be left
+ // out altogether, and how far for them to be whole. Nothing is left out while the last number is 0.
+ uniform vec4 clearing = vec4(0.0);
++// From trees alone, whatever stands between the walker and the camera is left out: where the walker is (x, y, z), and how
++// far round the line of sight it is clear. The foot of a trunk stays, and so does its shade.
++uniform vec4 sight = vec4(0.0);
++varying vec3 spot;
+ varying float flag;
+ varying float ember;
+ varying float gone;
+ 
+ void vertex() {
+-	flag = UV.x; ember = UV.y;
++	flag = UV.x; ember = UV.y; spot = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+ 	// Leaves are the faces whose colour has no alpha. A tree's leaves thin out all together, by how far its foot is
+ 	// from the walker, so that treetops never stand between the walker and the camera.
+ 	float away = distance(MODEL_MATRIX[3].xz, clearing.xy);
+@@ -27,6 +31,11 @@ void fragment() {
+ 		float grain = IN_SHADOW_PASS ? 0.5 : fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
+ 		if (gone > grain) discard;
+ 	}
++	if (sight.w > 0.0 && !IN_SHADOW_PASS) {
++		vec3 to = CAMERA_POSITION_WORLD - sight.xyz; vec3 off = spot - sight.xyz; float along = dot(off, to) / dot(to, to);
++		float near = 1.0 - smoothstep(sight.w * 0.6, sight.w, length(off - to * along));
++		if (along > 0.02 && spot.y > sight.y - 0.9 && near > fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))))) discard;
++	}
+ 	// Colours are given as they look. The renderers that light in linear colour need them turned; the older one does not.
+ 	vec3 c = mix(OUTPUT_IS_SRGB ? COLOR.rgb : pow(COLOR.rgb, vec3(2.2)), second_color, flag);
+ 	ALBEDO = c * (1.0 - ember);
+diff --git a/src/LivingWorld.Sim/Realm/RealmAmbitions.cs b/src/LivingWorld.Sim/Realm/RealmAmbitions.cs
+new file mode 100644
+index 0000000..93b43b5
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmAmbitions.cs
+@@ -0,0 +1,132 @@
++namespace LivingWorld.Sim;
++
++public sealed partial class Settler
++{
++    /// <summary>What they have brought down in their life, paid for or not.</summary>
++    public int BoarKilled { get; internal set; } public int WolvesKilled { get; internal set; } public int TrollsKilled { get; internal set; }
++    /// <summary>What they have once done on the way to something, so that it is not forgotten when the corn is eaten or the till is emptied.</summary>
++    internal readonly HashSet<string> Done = new();
++    /// <summary>What they have set their heart on, by its <see cref="Ambition.Id"/>, or nothing in particular.</summary>
++    public string HeartOn { get; internal set; } = "";
++}
++
++/// <summary>One step on the way: what it is, how to come by it, whether they have it, and how far along it they are.</summary>
++public readonly record struct Rung(string What, string How, bool Done, double Part = 0);
++
++/// <summary>Something to work towards for a season or a year.</summary>
++public sealed record Ambition(string Id, string What, string Why, IReadOnlyList<Rung> Rungs)
++{
++    public int Steps => Rungs.Count(r => r.Done);
++    public bool Whole => Rungs.All(r => r.Done);
++    /// <summary>What is still to do first, if anything is.</summary>
++    public Rung? Next => Whole ? null : Rungs.First(r => !r.Done);
++    /// <summary>From 0 to 1, the part of the step they are at counted in.</summary>
++    public double Part => (Steps + (Next is { } n ? Math.Clamp(n.Part, 0, 0.95) : 0)) / Rungs.Count;
++}
++
++/// <summary>
++/// What a life here can come to, as somebody would say it who has seen others make their way. Every line is read off what the player has and has
++/// done by the rules everybody lives by. Nothing is given for getting there but the thing itself, and nobody has to want any of it.
++/// </summary>
++public sealed partial class Realm
++{
++    /// <summary>What a hut of one square takes in planks: a floor, three walls, one with a door in it, and thatch.</summary>
++    public static readonly int PlanksForAHut = Planks("floor_plank") + 3 * Planks("wall_timber") + Planks("wall_timber_door") + Planks("roof_thatch_slope");
++    static int Planks(string piece) => Lots.Parts.First(p => p.Piece == piece).Planks;
++    /// <summary>The level at which others would call somebody able.</summary>
++    const int AbleAt = 5;
++
++    /// <summary>What they could work towards, and how far they have come with each, seen from where they are.</summary>
++    public List<Ambition> Ambitions(Settler who, Point at)
++    {
++        var all = new List<Ambition>(); if (!_settlers.Contains(who)) return all; Roof(); Bread(); Trade(); Others(); Name(); Feared(); return all;
++
++        // What they have done once stays done. What they only have can be lost again.
++        bool Once(string id, bool now) { if (now) who.Done.Add(id); return who.Done.Contains(id); }
++
++        void Roof()
++        {
++            var st = SteadOf(who); bool walls = false, roof = false;
++            if (st is { Said: true }) foreach (var c in st.Cells) if (Room(st, c) is { Open: 0, Shut: > 0 } r) { walls = true; if (st.RoofSaid && OpenToTheSky(st, r.Squares) == 0) { roof = true; break; } }
++            int planks = who.Has(Ware.Plank); bool bed = _berths.Exists(b => b.Keeper == who);
++            all.Add(new("roof", "A roof of your own", "A bed that costs nothing, and a door to shut on what is yours.", new Rung[]
++            {
++                new("Timber for it", $"A hut of one small room takes about {PlanksForAHut} planks. You carry {planks}.", st is { Cells.Count: > 0 } || planks >= PlanksForAHut, planks / (double)PlanksForAHut),
++                new("Four walls and a door", "Put them up a piece at a time, with no gap left between them.", walls, st is { Cells.Count: > 0 } ? 0.5 : 0),
++                new("A roof over it", "Every square of the room wants covering.", roof),
++                new("A bed in it", $"{PlanksForABed} planks and a length of cloth make one.", bed),
++                new("A night slept at home", "Be there when night falls, and stay.", Once("home", who.SleptHomeOn >= 0)),
++            }));
++        }
++
++        void Bread()
++        {
++            var h = HoldingOf(who); var x = h?.Strips; double sown = x is { Count: > 0 } ? x.Max(s => s.Sown) : 0, reaped = x is { Count: > 0 } ? x.Max(s => s.Sown > 0 ? s.Reaped : 0) : 0;
++            all.Add(new("land", "Bread from your own field", "Whoever has land does not have to buy what they eat.", new Rung[]
++            {
++                new("A strip of land", "Walk out to the fields and ask what the ground there would cost.", Once("strip", x is { Count: > 0 })),
++                new("Ploughed and sown", Season == 0 ? "Seed goes in now, while it is spring." : "That is for spring, and it takes seed corn.", Once("sown", sown >= 1), sown),
++                new("A harvest brought in", Season == 2 ? "Reap it now, before winter." : "It is ripe in autumn.", Once("reaped", reaped > 0.95), reaped),
++                new("Beasts on the grass", "Buy one, and lead it to your land.", Once("beasts", h is { Beasts: > 0 } or { Oxen: > 0 })),
++                new("An ox before the plough", "A beast can be broken in. It ploughs several times as fast as you dig.", Once("ox", h is { Oxen: > 0 })),
++            }));
++        }
++
++        void Trade()
++        {
++            var own = _benches.Where(b => b.Keeper == who && b.Lent < 0).ToList(); var best = who.Crafts.Where(c => OwnCrafts.Any(o => o.Job == c.Key)).OrderByDescending(c => c.Value).FirstOrDefault(); double skill = best.Value > 0 ? best.Value : Mastery.Least; int level = Mastery.Level(skill); double kit = 0;
++            foreach (var b in own) { if (b.Gear.Ready) kit = 1; else { var need = Callings.Of(b.Job)!.Kit; kit = Math.Max(kit, 1 - Lacks(b).Sum(l => (double)l.N) / Math.Max(1, need.Sum(k => k.N))); } }
++            all.Add(new("trade", "A trade and a workshop", "What you make with your hands is worth more than what you carry.", new Rung[]
++            {
++                new("A day at a craft", "Ask in a village whose bench stands idle. They let it by the day.", Once("craft", who.Crafts.Keys.Any(k => OwnCrafts.Any(o => o.Job == k)))),
++                new("A workshop of your own", "Mark one out in a village, or buy a set somebody has done with.", own.Count > 0),
++                new("All the gear in it", own.Count > 0 && kit < 1 ? "It still wants " + string.Join(", ", Lacks(own[0]).Select(l => $"{l.N} {Named(l.W)}")) + "." : "Bring what it lacks, and put it together.", own.Exists(b => b.Gear.Ready), kit),
++                new("Able at your craft", $"Level {AbleAt} of {Mastery.Levels}. You are at {level}.", Once("able", level >= AbleAt), (level - 1 + Mastery.Towards(skill)) / AbleAt),
++                new("A guild behind you", "Three or more of one craft keep a chest between them. Ask to join, or call them together.", GuildOf(who) != null),
++            }));
++        }
++
++        void Others()
++        {
++            var stalls = _booths.Where(b => b.Keeper == who && b.Stands).ToList(); bool helped = _benches.Exists(b => b.Keeper == who && b.HandOn >= 0) || HoldingOf(who) is { Came: > 0 } || _hostels.Exists(h => h.Keeper == who && h.Host >= 0);
++            all.Add(new("stall", "A business that runs without you", "Coin that comes in while you are off in the woods.", new Rung[]
++            {
++                new("A stall at the market", $"Open one in a village with a market. It takes {StallPlanks} planks, and you carry {who.Has(Ware.Plank)}.", stalls.Count > 0, who.Has(Ware.Plank) / (double)StallPlanks),
++                new("Something sold from it", "Put on it what people here are short of, for less than the others ask.", Once("sold", stalls.Exists(b => b.TookToday > 0))),
++                new("Somebody to mind it", "Whoever has no work of their own will do it for a wage.", Once("clerk", stalls.Exists(b => b.Clerk >= 0))),
++                new("Hands for other work", "At your bench, on your land or at your door: they come if the pay is right.", Once("hands", helped)),
++            }));
++        }
++
++        void Name()
++        {
++            var s = Places.Where(p => p.Living).OrderByDescending(p => p.Families.Count(i => who.DealingsWith(i) > 0)).ThenBy(p => Map.Distance(p.Centre, at)).FirstOrDefault(); if (s == null) return;
++            var open = s.Families.Where(i => !Families[i].Gone).ToList(); int met = open.Count(i => who.DealingsWith(i) > 0), well = open.Count(i => who.DealingsWith(i) >= Justice.KnowsWell), few = Math.Min(3, open.Count), many = Math.Max(1, (open.Count + 1) / 2); string how = "Buy from them, sell to them, do what they need done.";
++            all.Add(new("name", $"A name in {s.Name}", "People who know you speak up for you, and lend where they would not to a stranger.", new Rung[]
++            {
++                new($"Dealings with {few} households", $"{how} {met} so far.", Once($"met.{s.Id}", met >= few), met / (double)few),
++                new("One that knows you well", $"It takes {Justice.KnowsWell} dealings with the same people.", Once($"well.{s.Id}", well >= 1), open.Count == 0 ? 0 : open.Max(who.DealingsWith) / (double)Justice.KnowsWell),
++                new($"Dealings with half of {s.Name}", $"{met} of {many} households so far.", Once($"half.{s.Id}", met >= many), met / (double)many),
++                new($"{few} that know you well", $"{well} so far.", Once($"few.{s.Id}", well >= few), well / (double)few),
++            }));
++        }
++
++        void Feared()
++        {
++            var arms = who.Arms.OrderByDescending(a => a.Value).FirstOrDefault(); double skill = arms.Value > 0 ? arms.Value : Mastery.Least; int level = Mastery.Level(skill);
++            all.Add(new("feared", "One the trolls tell of", "They think twice about whoever has beaten them, and villages pay for it.", new Rung[]
++            {
++                new("A weapon that is no tool", "A smith makes a spear, a sword or a maul to order.", Once("weapon", who.Owns(Arm.Spear) || who.Owns(Arm.SwordAndShield) || who.Owns(Arm.Maul))),
++                new("A boar brought down", "Follow their tracks in the woods. Step aside when one charges.", who.BoarKilled > 0),
++                new("A wolf brought down", "They come where beasts have been taken. Look out for the rest of the pack.", who.WolvesKilled > 0),
++                new("A troll brought down", "One alone, watching a road. Spring aside as the club falls.", who.TrollsKilled > 0),
++                new("Able with a weapon", $"Level {AbleAt} of {Mastery.Levels}. You are at {level}.", Once("arms", level >= AbleAt), (level - 1 + Mastery.Towards(skill)) / AbleAt),
++            }));
++        }
++    }
++
++    /// <summary>Sets their heart on one of these, or on nothing in particular if it is the one they had.</summary>
++    public void SetHeart(Settler who, string id) { who.HeartOn = who.HeartOn == id ? "" : id; who.Touch(); }
++    /// <summary>What to show somebody who wants to see one: what they set their heart on, or else what they are furthest along with and have not finished.</summary>
++    public static Ambition? Foremost(IReadOnlyList<Ambition> all, Settler who) => all.FirstOrDefault(a => a.Id == who.HeartOn && !a.Whole) ?? all.Where(a => !a.Whole).MaxBy(a => a.Steps + a.Part);
++}
+diff --git a/src/LivingWorld.Sim/Realm/RealmFray.cs b/src/LivingWorld.Sim/Realm/RealmFray.cs
+index b8112ed..16c7865 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFray.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFray.cs
+@@ -49,7 +49,7 @@ public sealed partial class Realm
+         // One that is to fall in today's battle is dead already as far as the day goes. They were only quicker.
+         if (!p.Alive && p.FellDay < Day - 1) { return -1; }
+         var clan = Clans[p.Clan]; long had = p.Alive && clan.Members.Count > 0 ? clan.Coins / clan.Members.Count : 0; bool lair = clan.Lurk?.Members.Contains(troll) == true;
+-        clan.Coins -= had; who.Pay(had); who.Slain[clan.Id] = who.Slain.GetValueOrDefault(clan.Id) + 1; clan.Fears[who] = Math.Min(1, clan.Fears.GetValueOrDefault(who) + 0.12);
++        clan.Coins -= had; who.Pay(had); who.Slain[clan.Id] = who.Slain.GetValueOrDefault(clan.Id) + 1; who.TrollsKilled++; clan.Fears[who] = Math.Min(1, clan.Fears.GetValueOrDefault(who) + 0.12);
+         if (p.Alive)
+         {
+             p.FellDay = Day - 1; TrollDies(p); Drops(troll);
+diff --git a/src/LivingWorld.Sim/Realm/RealmWolves.cs b/src/LivingWorld.Sim/Realm/RealmWolves.cs
+index e7627ea..1baf981 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWolves.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWolves.cs
+@@ -210,10 +210,10 @@ public sealed partial class Realm
+         if (!_settlers.Contains(who)) return null;
+         if (IsBoar(id))
+         {
+-            int s = (id - BoarIds) / 8; if (s >= WildStock.Side * WildStock.Side || !_boarDown.Add(id)) return null; int meat = (int)Math.Round(WildStock.Take(Wild.Game, s, BoarMeat));
++            int s = (id - BoarIds) / 8; if (s >= WildStock.Side * WildStock.Side || !_boarDown.Add(id)) return null; int meat = (int)Math.Round(WildStock.Take(Wild.Game, s, BoarMeat)); who.BoarKilled++;
+             return new(who.Take(Ware.Meat, meat), who.Take(Ware.Hide, BoarHide), -1, who.Practise(Job.Hunter, Mastery.PerFind * 3));
+         }
+-        if (PackOf(id) is not { } p) return null; p.Wolves.RemoveAll(w => w.Id == id); int place = p.Robbed >= 0 && Places[p.Robbed] is { Living: true, Wolfed: > 0.3 } ? p.Robbed : -1; if (place >= 0) who.WolvesFor[place] = who.WolvesFor.GetValueOrDefault(place) + 1;
++        if (PackOf(id) is not { } p) return null; p.Wolves.RemoveAll(w => w.Id == id); who.WolvesKilled++; int place = p.Robbed >= 0 && Places[p.Robbed] is { Living: true, Wolfed: > 0.3 } ? p.Robbed : -1; if (place >= 0) who.WolvesFor[place] = who.WolvesFor.GetValueOrDefault(place) + 1;
+         return new(0, who.Take(Ware.Hide, 1), place, who.Practise(Job.Hunter, Mastery.PerFind * 2));
+     }
+     /// <summary>Somebody who came to stand by the player has killed one: the skin is theirs.</summary>
+diff --git a/tests/LivingWorld.Tests/Ambitions.cs b/tests/LivingWorld.Tests/Ambitions.cs
+new file mode 100644
+index 0000000..a1ca774
+--- /dev/null
++++ b/tests/LivingWorld.Tests/Ambitions.cs
+@@ -0,0 +1,37 @@
++using LivingWorld.Sim;
++namespace LivingWorld.Tests;
++
++/// <summary>What a player could work towards: read off what they have and have done, and nothing else.</summary>
++public class Longer
++{
++    static Ambition Of(Realm land, Settler me, Point at, string id) => land.Ambitions(me, at).Single(a => a.Id == id);
++
++    [Fact]
++    public void A_roof_of_ones_own_goes_from_timber_to_a_night_at_home_and_can_be_lost()
++    {
++        var land = new Realm(new RealmOptions { Seed = 1 }); land.RunDays(60); var s = land.Places.First(p => p.Living); var me = land.Settle(500); var at = s.Centre;
++        Assert.All(land.Ambitions(me, at), a => { Assert.Equal(0, a.Steps); Assert.NotNull(a.Next); }); Assert.Equal(6, land.Ambitions(me, at).Count);
++        me.Take(Ware.Plank, Realm.PlanksForAHut / 2); var roof = Of(land, me, at, "roof"); Assert.Equal(0, roof.Steps); Assert.InRange(roof.Part, 0.05, 0.15); me.Take(Ware.Plank, Realm.PlanksForAHut); Assert.Equal(1, Of(land, me, at, "roof").Steps);
++        Point c = default; for (int i = 0; i < 900; i++) { double w = s.Streets.Reach + 30 + i * 0.2; var p = new Point(Math.Round((at.X + w * Math.Cos(i * 2.4)) / 2) * 2 + 1, Math.Round((at.Y + w * Math.Sin(i * 2.4)) / 2) * 2 + 1); if (land.WhyNotBuild(me, p) == null) { c = p; break; } }
++        (Point, Point)[] sides = { (c, new(c.X + 2, c.Y)), (c, new(c.X - 2, c.Y)), (c, new(c.X, c.Y + 2)), (c, new(c.X, c.Y - 2)) };
++        land.SetBuilt(me, new[] { c }, sides[..3], null, Array.Empty<Point>()); Assert.Equal("Four walls and a door", Of(land, me, at, "roof").Next!.Value.What);
++        land.SetBuilt(me, new[] { c }, sides[..3], sides[3..], Array.Empty<Point>()); Assert.Equal("A roof over it", Of(land, me, at, "roof").Next!.Value.What);
++        land.SetBuilt(me, new[] { c }, sides[..3], sides[3..], new[] { c }); Assert.Equal("A bed in it", Of(land, me, at, "roof").Next!.Value.What);
++        me.Take(Ware.Tool, 1); me.Take(Ware.Cloth, 2); me.Take(Ware.Plank, 6); Assert.Null(land.WhyNoBed(me, c)); Assert.NotNull(land.MakeBed(me, c)); Assert.Equal("A night slept at home", Of(land, me, at, "roof").Next!.Value.What);
++        // The roof comes off again, and it says so.
++        land.SetBuilt(me, new[] { c }, sides[..3], sides[3..], Array.Empty<Point>()); Assert.Equal("A roof over it", Of(land, me, at, "roof").Next!.Value.What);
++    }
++
++    [Fact]
++    public void What_was_done_is_remembered_and_kept_with_the_land_and_reading_it_changes_nothing_in_it()
++    {
++        var land = new Realm(new RealmOptions { Seed = 2, Wolves = true }); var frames = new RealmFrames(land); frames.Skip(24 * 60); var at = land.Places.First(p => p.Living).Centre; var me = land.Settle(500);
++        var boar = land.Tracks(at, 12, 1500)!.Value; land.Kill(me, boar.Id); land.Kill(me, land.Packs[0].Wolves[0].Id); me.Practise(Arm.Spear, 0.9); me.Practise(Arm.Spear, 0.9);
++        var feared = Of(land, me, at, "feared"); Assert.Equal(new[] { false, true, true, false, true }, feared.Rungs.Select(r => r.Done)); Assert.Equal("feared", Realm.Foremost(land.Ambitions(me, at), me)!.Id);
++        land.SetHeart(me, "land"); Assert.Equal("land", Realm.Foremost(land.Ambitions(me, at), me)!.Id);
++        var kept = Keeping.Read(Keeping.Write(new Kept { Land = frames, You = me })); var you = kept.You!; Assert.Equal("land", you.HeartOn); Assert.Equal(feared.Rungs.Select(r => r.Done), Of(kept.Land.Realm, you, at, "feared").Rungs.Select(r => r.Done));
++        // One land is asked every day and the other never.
++        for (int d = 0; d < 20; d++) { land.Ambitions(me, at); frames.Skip(24); kept.Land.Skip(24); } Assert.Equal(land.People, kept.Land.Realm.People); Assert.Equal(land.CountCoins(), kept.Land.Realm.CountCoins()); Assert.Equal(land.Families.Select(f => f.Coins), kept.Land.Realm.Families.Select(f => f.Coins));
++        land.SetHeart(me, "land"); Assert.Equal("", me.HeartOn);
++    }
++}
+-- 
+2.43.0
+
