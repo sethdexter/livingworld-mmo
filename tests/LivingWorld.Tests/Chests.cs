@@ -117,4 +117,20 @@ public class Chests
         for (int day = 0; day < Realm.RentHolds && r.ChestsDistrained == 0; day++) r.StepDay();
         Assert.True(r.ChestsDistrained > 0, "the village never took its due"); Assert.True(c.Coins < 3000); Assert.Contains("counted out", c.Word); Assert.True(r.GroundHeld(who, at) || r.SteadOf(who)!.Owes < r.SteadOf(who)!.Rent * Realm.RentHolds + 1); Assert.Equal(r.CoinsBrought, r.CountCoins());
     }
+
+    /// <summary>A thing a smith makes keeps its maker, the fault in it and whose it is, through a chest and a theft. Nothing shows the fault but use.</summary>
+    [Fact]
+    public void AForgedThingKeepsItsMakerItsFaultAndItsOwner()
+    {
+        var (r, who, _, at, _) = WithChest(3, false, 50000);
+        foreach (var f in r.Families.Where(f => !f.Gone)) { f.Stock[(int)Ware.Tool] += 5; f.Stock[(int)Ware.Log] += 5; }
+        var made = r.Families.SelectMany(f => r.Forges(who, f.Id).Select(x => (f.Id, x))).First(x => x.x.Arm == Arm.Spear);
+        Assert.True(r.Forge(who, made.Id, Arm.Spear)); var m = who.MarkOf(Arm.Spear)!; Assert.Same(who, m.Owner); Assert.NotEqual("", m.Maker); Assert.InRange(m.Flaw, 0, 1);
+        Assert.Contains(m.Maker, r.LooksOver(who, Arm.Spear)); Assert.Contains("you cannot tell", r.LooksOver(who, Arm.Spear)); Assert.Contains("Nobody remembers", r.LooksOver(who, Arm.Axe));
+        // A fault through it wears it three times as fast, and only use shows that.
+        m.Flaw = 0; who.Stroke(Gear.Spear); float sound = 100 - who.Condition(Gear.Spear); m.Flaw = 1; float before = who.Condition(Gear.Spear); who.Stroke(Gear.Spear); Assert.Equal(sound * 3, before - who.Condition(Gear.Spear), 3);
+        // Laid in the chest it takes its history with it, and a thief who has it out holds what is known as another's.
+        Assert.True(r.Stow(who, at, Arm.Spear)); Assert.Null(who.MarkOf(Arm.Spear)); var thief = r.Settle(0); r.Rifle(thief, at);
+        Assert.True(thief.Owns(Arm.Spear)); Assert.Same(m, thief.MarkOf(Arm.Spear)); Assert.Contains("not yours", r.LooksOver(thief, Arm.Spear));
+    }
 }
