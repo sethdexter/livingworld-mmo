@@ -9,10 +9,10 @@ public sealed class Spill
     public required Settler Of { get; init; } public required Point At { get; init; } public required int Day { get; init; }
     /// <summary>Nobody has a claim against whoever takes it: they fell to trolls, or began the fight themselves.</summary>
     public required bool Free { get; init; }
-    public long Coins { get; internal set; } internal readonly int[] Goods = new int[Callings.Wares]; internal int Blocks; internal readonly List<(Arm Arm, float Condition, int Mends)> Arms = new(); List<Mark>? _marks; internal List<Mark> Marks => _marks ??= new();
+    public long Coins { get; internal set; } internal readonly int[] Goods = new int[Callings.Wares]; internal int Blocks; internal readonly List<(Arm Arm, float Condition, int Mends)> Arms = new(); List<Mark>? _marks; internal List<Mark> Marks => _marks ??= new(); List<int>? _keys; internal List<int> Keys => _keys ??= new();
     /// <summary>What state the clothes are in, or nought if there are none.</summary>
     public float Clothes { get; internal set; } internal int Mends;
-    public bool Empty => Coins == 0 && Blocks == 0 && Clothes <= 0 && Arms.Count == 0 && Goods.All(n => n == 0);
+    public bool Empty => Coins == 0 && Blocks == 0 && Clothes <= 0 && Arms.Count == 0 && Keys.Count == 0 && Goods.All(n => n == 0);
     public int Has(Ware w) => Goods[(int)w]; public double Weight { get { double sum = Blocks * Labour.Weight[(int)Stuff.Block]; for (int w = 0; w < Goods.Length; w++) sum += Goods[w] * Callings.Weighs[w]; return sum; } }
 }
 
@@ -42,6 +42,7 @@ public sealed partial class Realm
         int blocks = who.Has(Stuff.Block); if (blocks > 0 && who.Spend(Stuff.Block, blocks)) s.Blocks = blocks;
         if (rule == Falls.Everything)
         {
+            foreach (int k in who.Keys.ToArray()) if (who.DropKey(k)) s.Keys.Add(k);
             foreach (var arm in Enum.GetValues<Arm>()) if (arm != Arm.None && who.Owns(arm)) { if (who.Unmark(arm) is { } mark) s.Marks.Add(mark); s.Arms.Add(who.Lose(arm)); }
             (s.Clothes, s.Mends) = who.Wears(0, 0);
         }
@@ -66,6 +67,7 @@ public sealed partial class Realm
     {
         if (!_settlers.Contains(who) || !_spills.Contains(s)) return ("", 0); var got = new List<string>(); long value = s.Coins; var price = Nearest(s.At).Market.Price;
         if (s.Coins > 0) { got.Add($"{s.Coins:N0} coins"); who.Pay(s.Coins); s.Coins = 0; }
+        if (s.Keys.Count > 0) { got.Add(s.Keys.Count == 1 ? "a key" : $"{s.Keys.Count} keys"); foreach (int k in s.Keys) who.TakeKey(k); s.Keys.Clear(); }
         foreach (var a in s.Arms.ToArray()) if (!who.Owns(a.Arm)) { who.Gain(a.Arm, a.Condition, a.Mends); who.SetMark(a.Arm, Pull(s.Marks, a.Arm)); s.Arms.Remove(a); got.Add(Combat.Of(a.Arm).Name); value += (long)price[(int)Ware.Tool]; }
         if (s.Clothes > who.Condition(Gear.Clothes)) { who.Wears(s.Clothes, s.Mends); s.Clothes = 0; got.Add("the clothes"); value += (long)price[(int)Ware.Cloth]; }
         for (int w = 0; w < Callings.Wares; w++) if (s.Goods[w] > 0 && who.Take((Ware)w, s.Goods[w]) is > 0 and var n) { s.Goods[w] -= n; got.Add($"{n} {Named((Ware)w)}"); value += (long)(n * price[w]); }

@@ -133,4 +133,27 @@ public class Chests
         Assert.True(r.Stow(who, at, Arm.Spear)); Assert.Null(who.MarkOf(Arm.Spear)); var thief = r.Settle(0); r.Rifle(thief, at);
         Assert.True(thief.Owns(Arm.Spear)); Assert.Same(m, thief.MarkOf(Arm.Spear)); Assert.Contains("not yours", r.LooksOver(thief, Arm.Spear));
     }
+
+    /// <summary>A lock comes with a key, and opens to whoever carries it: not to its keeper without it, and to a thief with it.</summary>
+    [Fact]
+    public void ALockOpensToItsKeyAndToNobodyElse()
+    {
+        for (int seed = 1; seed <= 8; seed++)
+        {
+            var (r, who, _, at, c) = WithChest(seed, walled: false, coins: 50000, years: 4); if (r.LockOffer(who, at) is null) continue;
+            Assert.True(r.FitLock(who, at)); int key = c.Key; Assert.True(key > 0); Assert.True(who.HasKey(key)); Assert.Contains("your chest", r.KeyTo(who, key)); who.Take(Ware.Log, 2); Assert.Equal(1, r.PutIn(who, at, Ware.Log, 1));
+            // A smith cuts a second from the first.
+            if (r.KeyOffer(who, at) is { } second) { long had = who.Coins; Assert.True(r.CutKey(who, at)); Assert.Equal(had - second.Price, who.Coins); Assert.Equal(2, who.Keys.Count); }
+            // Laid in a basket, every key is off them: the chest is shut to its own keeper.
+            var by = new Point(at.X + 0.9, at.Y); var basket = r.MakeChest(who, by, Vessel.Basket); Assert.NotNull(basket); foreach (int k in who.Keys.ToArray()) Assert.True(r.LayKey(basket, who, k));
+            Assert.False(who.HasKey(key)); Assert.Equal(0, r.PutIn(who, at, Ware.Log, 1)); Assert.Equal(0, r.TakeOut(who, at, Ware.Log, 1));
+            // Whoever lifts the key out of the basket walks into the chest with it, tool or no tool, and the lock is whole after.
+            r.MoveCoins(basket, who, 0); var thief = r.Settle(0); Assert.Contains("key", r.Rifle(thief, by).What); Assert.True(thief.HasKey(key)); Assert.Equal(0, thief.Has(Ware.Tool));
+            Assert.Contains("logs", r.Rifle(thief, at).What); Assert.True(c.Locked);
+            // The keeper breaks their own lock, and the chest is theirs to use again.
+            if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); Assert.Null(r.WhyNotBreakLock(who, at)); Assert.True(r.BreakLock(who, at)); Assert.False(c.Locked); Assert.Equal(1, r.PutIn(who, at, Ware.Log, 1));
+            return;
+        }
+        throw new Xunit.Sdk.XunitException("no smith with iron for a lock in eight lands");
+    }
 }
