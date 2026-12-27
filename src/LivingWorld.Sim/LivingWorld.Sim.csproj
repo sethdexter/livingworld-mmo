@@ -5,4 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- The art kit's own description of every building: the rules read from it where people lie, sit, cook and work indoors (Rooms.cs). -->
+    <EmbeddedResource Include="..\..\godot\kit\kit.json" LogicalName="kit.json" />
+  </ItemGroup>
 </Project>

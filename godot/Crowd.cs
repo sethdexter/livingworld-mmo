@@ -251,8 +251,8 @@ public partial class Crowd : Node3D
         _ => (h >> 9 & 1) != 0 ? Dress.Townswoman : Dress.Townsman,
     };
 
-    /// <summary>What someone at their work is seen to do, if their trade has a movement for it.</summary>
-    static Clip? WorkOf(Dress dress) => dress switch
+    /// <summary>What someone at their work is seen to do, if their trade has a movement for it: by the tool they are dressed with, else by the trade, as the art kit's list of trades has it.</summary>
+    static Clip? WorkOf(Dress dress, Job job) => dress switch
     {
         Dress.Woodcutter => Clip.Chop,
         Dress.Miner => Clip.Mine,
@@ -260,8 +260,21 @@ public partial class Crowd : Node3D
         Dress.Farmer or Dress.Farmwife => Clip.Fork,
         Dress.Baker => Clip.Knead,
         Dress.Innkeeper => Clip.Serve,
-        _ => null,
+        _ => job switch
+        {
+            Job.Butcher => Clip.Chop, Job.Sawyer => Clip.Saw, Job.Joiner or Job.Shoemaker => Clip.Hammer, Job.Weaver or Job.Tailor or Job.Chandler => Clip.Knead,
+            Job.Brewer or Job.Tanner or Job.Miller => Clip.Fork, Job.Grocer or Job.Merchant => Clip.Serve, _ => null,
+        },
     };
+
+    /// <summary>The movement for what somebody is at where they stay. The same for everybody who draws people, so that they are seen alike alone and with others.</summary>
+    public static Clip ClipOf(Pose pose, int id) => pose switch
+    {
+        Pose.Sits => (id & 1) == 0 ? Clip.SitGround : Clip.TalkGround, Pose.Eats => Clip.EatGround, Pose.Warms => Clip.WarmHands, Pose.Sleeps => Clip.Sleep, Pose.Cooks => Clip.Stir, Pose.Tends => Clip.Fork,
+        Pose.Talks => Clip.Talk, Pose.Plays => Clip.Play, Pose.Seated => Clip.Sit, Pose.Dines => Clip.Eat, Pose.Chats => Clip.TalkSeated, Pose.Drinks => Clip.Drink, _ => Clip.Idle,
+    };
+    /// <summary>How fast somebody crosses a room, in metres a second.</summary>
+    const double IndoorPace = 1.3;
 
     /// <summary>How big someone is beside a grown body. No two are quite the same height.</summary>
     static float SizeOf(Dress dress, uint h) => dress switch
@@ -296,7 +309,7 @@ public partial class Crowd : Node3D
     /// <summary>The numbers the figure shader wants: a movement and how far through it, what is held, and a second movement mixed in.</summary>
     /// <param name="mixed">How much of the second movement shows, from 0 to 1.</param>
     public static Vector4 Moving(Clip clip, float phase, int held = 0, Clip other = Clip.Idle, float otherPhase = 0, float mixed = 0) =>
-        new((int)clip + 32 * held, phase, (int)other + 32 * Mathf.RoundToInt(31 * Mathf.Clamp(mixed, 0, 1)), otherPhase);
+        new((int)clip + 64 * held, phase, (int)other + 64 * Mathf.RoundToInt(31 * Mathf.Clamp(mixed, 0, 1)), otherPhase);       // 64 as in figure.gdshader: room for that many movements
 
     /// <summary>Draws one moment: <paramref name="part"/> of the way through the frame's hour.</summary>
     /// <param name="eye">Where the camera is: those near it are drawn as the round figures.</param>
@@ -318,12 +331,16 @@ public partial class Crowd : Node3D
             ref readonly Walker w = ref walkers[i];
             bool seen = w.At(part, out var where, out double facing, out bool moving);
             var at = Main.V(where, 0.02f);
+            // Out of sight under a roof they are still somewhere, at whatever they are doing, and drawn there for whoever walks near enough to look in:
+            // up to the storey they stand on, since the house they are in is opened above that.
+            Nook nook = default; bool indoors = !seen && watch is { } feet && w.Inside(part, 1 / (IndoorPace * hourSeconds), out nook, out moving) && nook.Up < feet.Y + 2 && Main.V(nook.At, feet.Y).DistanceSquaredTo(feet) < 60 * 60;
+            if (indoors) { at = Main.V(nook.At, 0.02f + nook.Up); facing = nook.Facing; }
             if (w.Id == follow) { FollowAt = at; FollowIndoors = !seen; }
-            if (!seen) continue;
+            if (!seen && !indoors) continue;
             if (watch is { } spot && w.Look == Look.TrollWarrior && at.DistanceSquaredTo(spot) < WatchWithin * WatchWithin)
                 Warriors.Add(new(w.Id, where, (float)facing, part >= w.FallsAt));
             if (hidden != null && hidden.Contains(w.Id)) continue;
-            SeenIds.Add(w.Id); SeenAt.Add(at);
+            if (!indoors) { SeenIds.Add(w.Id); SeenAt.Add(at); }
             uint h = Pal.Hash((uint)w.Id);
             if (w.Look == Look.Carter)
             {
@@ -348,6 +365,7 @@ public partial class Crowd : Node3D
 
             Vector4 move;
             if (part >= w.FallsAt) move = Moving(Clip.Fall, (float)System.Math.Min(1, (part - w.FallsAt) * hourSeconds / moves.Length(Clip.Fall)), held);
+            else if (moving && indoors) move = Moving(Clip.Walk, (float)((time * IndoorPace / (WalkStride * size) + own) % 1), held);       // across the room, at a walk
             else if (moving)
             {
                 // The feet keep step with the ground: so many metres to a turn of the stride, for legs of this length.
@@ -368,12 +386,13 @@ public partial class Crowd : Node3D
             {
                 Clip does = Clip.Idle;
                 float phase;
-                if (w.Fights && part >= w.Stop) { does = Clip.Attack; phase = Again(does, troll ? 0.9f : 0.55f); }
-                else if (w.Works && WorkOf(dress) is { } work) { does = work; phase = moves.Loops(work) ? Loop(work) : Again(work, 0.5f); }
-                else if (!troll && (part >= w.Stop || w.Path == null) && w.PoseAt(part) is var pose && pose != Pose.None)
+                var pose = indoors ? nook.Pose : w.PoseAt(part);
+                if (!indoors && w.Fights && part >= w.Stop) { does = Clip.Attack; phase = Again(does, troll ? 0.9f : 0.55f); }
+                else if ((indoors ? nook.Works : w.Works) && WorkOf(dress, w.Job) is { } work) { does = work; phase = moves.Loops(work) ? Loop(work) : Again(work, 0.5f); }
+                else if (!troll && (indoors || part >= w.Stop || w.Path == null) && pose != Pose.None)
                 {
-                    // Out of doors people sit on the ground by a fire, on a doorstep or at a meal, and whoever cooks stirs the pot.
-                    does = pose switch { Pose.Sits => (w.Id & 1) == 0 ? Clip.SitGround : Clip.TalkGround, Pose.Eats => Clip.EatGround, Pose.Warms => Clip.WarmHands, Pose.Sleeps => Clip.Sleep, Pose.Cooks => Clip.Stir, Pose.Tends => Clip.Fork, Pose.Talks => Clip.Talk, Pose.Plays => Clip.Play, _ => Clip.Idle };
+                    // People sit on the ground by a fire, on a doorstep or at a meal, and on the bench at their own table; whoever cooks stirs the pot.
+                    does = ClipOf(pose, w.Id);
                     phase = Loop(does); held = 0;
                 }
                 else phase = Loop(Clip.Idle);

@@ -163,7 +163,9 @@ public sealed partial class RealmFrames
     void Small(Family f, Soul p, Being b, Hearthside h, int id, int age, int day, bool winter)
     {
         double R(int n) => World.Own(p.Seed, day, 80 + n); double at = 0, wake = 6 + 1.5 * R(1) + (winter ? 0.5 : 0), bed = 18.4 + 1.2 * R(2) - (winter ? 0.8 : 0); bool walks = age >= 2; var seat = walks ? Seat(h, id) : h.Home; bool outside = walks && h.Out;
-        Put(b, ref at, wake, seat, !outside, "", faces: h.Fire, pose: outside ? Pose.Sits : Pose.None);
+        // Within doors a child that walks plays on the floor, and one that does not lies in the bed.
+        var indoors = walks ? Pose.Plays : Pose.Sleeps;
+        Put(b, ref at, wake, seat, !outside, "", faces: h.Fire, pose: outside ? Pose.Sits : indoors);
         if (walks && h.Minded && (!winter || R(3) < 0.3))
         {
             var step = Doorstep(f, id); var s = Realm.Places[f.Place]; int spells = 2 + (int)(R(4) * 3);
@@ -171,7 +173,7 @@ public sealed partial class RealmFrames
             {
                 var mid = h.Out ? h.Fire : step is { } d ? new Point((d.At.X + d.Faces.X) / 2, (d.At.Y + d.Faces.Y) / 2) : h.Home; var to = Map.About(mid, 2.4, p.Seed + day * 3 + k); if (Realm.Land.Wet(to) || !s.Streets.Open(to) || Map.Distance(to, h.Fire) < 1.3 && h.Out) to = step?.At ?? seat;
                 Put(b, ref at, at + 0.3 + 1.4 * R(5 + k), to, false, h.Out ? "Plays by the tent" : "Plays by the door", pose: Pose.Plays); at += 0.6 + 1.6 * R(11 + k);
-                Put(b, ref at, at, seat, !outside, "", faces: h.Fire, pose: outside ? Pose.Sits : Pose.None);
+                Put(b, ref at, at, seat, !outside, "", faces: h.Fire, pose: outside ? Pose.Sits : indoors);
             }
         }
         Put(b, ref at, Math.Max(at, bed), h.Home, true, "", pose: Pose.Sleeps);
@@ -271,12 +273,12 @@ public sealed partial class RealmFrames
                 if (lights) green.Lit = Math.Max(green.Lit, at + walk);
                 at = Math.Min(Math.Max(at + walk + 0.5 + 2.4 * who.Sociable * (0.4 + R(67)), lights ? green.Lit + 1.2 : 0), bed + 0.4); green.Until = Math.Max(green.Until, at);
             }
-            else if ((x -= toInn) < 0 && inn != null) { Put(b, ref at, at + 0.1, inn.Place.At, true, "Goes to sit in the inn", pose: Pose.Sits); at += 1 + 2.5 * R(37); }
+            else if ((x -= toInn) < 0 && inn != null) { Put(b, ref at, at + 0.1, inn.Place.At, true, "Goes to sit in the inn", pose: Pose.Drinks); at += 1 + 2.5 * R(37); }
             else if ((x -= toCall) < 0 && host != null && hers != null) { Put(b, ref at, at + 0.1, Seat(hers, id), !hers.Out, cold && hers.Wood ? $"Goes to sit by the {r.NameOf(host)} family's fire" : $"Calls on the {r.NameOf(host)} family", faces: hers.Fire, pose: Pose.Talks); at += 0.8 + 1.6 * R(40); hers.Last = Math.Max(hers.Last, Math.Min(at, 23)); }
             else if ((x -= toDoor) < 0 && step is { } d) { Put(b, ref at, at + 0.1, d.At, false, "Sits by the door", faces: d.Faces, pose: Pose.Sits); at += 0.5 + 1.6 * R(68); }
-            else if ((x -= toWell) < 0) { Put(b, ref at, at + 0.1, Map.About(s.Centre, 3.4, p.Seed + day * 7 + 5), false, "Stands talking by the well", faces: s.Centre, pose: Pose.Talks); at += 0.3 + 1.3 * who.Sociable * (0.4 + R(69)); Put(b, ref at, at, seat, !h.Out, "", faces: h.Fire, pose: h.Wood ? Pose.Warms : Pose.Sits); }
-            else if ((x -= toWalk) < 0) { Put(b, ref at, at + 0.1, Out(s, h.Home, 60 + 160 * who.Restless, p.Seed + day), false, "Takes a turn outside"); at += 0.1 + 0.4 * R(42); Put(b, ref at, at, seat, !h.Out, "", faces: h.Fire, pose: h.Wood ? Pose.Warms : Pose.Sits); }
-            else Put(b, ref at, at, seat, !h.Out, h.Out ? "Sits by the fire" : "", faces: h.Fire, pose: h.Wood ? Pose.Warms : Pose.Sits);
+            else if ((x -= toWell) < 0) { Put(b, ref at, at + 0.1, Map.About(s.Centre, 3.4, p.Seed + day * 7 + 5), false, "Stands talking by the well", faces: s.Centre, pose: Pose.Talks); at += 0.3 + 1.3 * who.Sociable * (0.4 + R(69)); Put(b, ref at, at, seat, !h.Out, "", faces: h.Fire, pose: h.Wood && (h.Out || winter) ? Pose.Warms : Pose.Sits); }
+            else if ((x -= toWalk) < 0) { Put(b, ref at, at + 0.1, Out(s, h.Home, 60 + 160 * who.Restless, p.Seed + day), false, "Takes a turn outside"); at += 0.1 + 0.4 * R(42); Put(b, ref at, at, seat, !h.Out, "", faces: h.Fire, pose: h.Wood && (h.Out || winter) ? Pose.Warms : Pose.Sits); }
+            else Put(b, ref at, at, seat, !h.Out, h.Out ? "Sits by the fire" : "", faces: h.Fire, pose: h.Wood && (h.Out || winter) ? Pose.Warms : Pose.Sits);       // within doors they draw up to the hearth only when it is cold
         }
         Put(b, ref at, Math.Max(at, bed), h.Home, true, "Goes to bed", pose: Pose.Sleeps);
     }

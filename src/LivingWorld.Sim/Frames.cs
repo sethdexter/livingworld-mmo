@@ -2,8 +2,17 @@ namespace LivingWorld.Sim;
 
 public enum Look { Commoner, Child, Guard, Carter, Troll, TrollWarrior }
 
-/// <summary>What somebody is doing where they are, for how they are to be drawn while they stay there. None: they stand, or work if <see cref="Walker.Works"/> says so.</summary>
-public enum Pose : byte { None, Sits, Cooks, Eats, Sleeps, Talks, Warms, Plays, Tends }
+/// <summary>
+/// What somebody is doing where they are, for how they are to be drawn while they stay there. None: they stand, or work if <see cref="Walker.Works"/> says so.
+/// Sits, Eats and Talks are done on the ground or standing, as out of doors. Whoever has a bench under them is Seated, Dines or Chats instead, and Drinks with a mug in hand.
+/// </summary>
+public enum Pose : byte { None, Sits, Cooks, Eats, Sleeps, Talks, Warms, Plays, Tends, Drinks, Seated, Dines, Chats }
+
+/// <summary>
+/// Somebody's own place under a roof from a part of the hour on: where it is on the map, how high its floor or bed lies, which way they face there,
+/// what they are at, and whether that is their work. Nobody is nowhere: the bed, the bench, the hearth and the work bench are the ones the building is drawn with.
+/// </summary>
+public readonly record struct Nook(float From, Point At, float Up, float Facing, Pose Pose, bool Works);
 
 /// <summary>One person's movement through one hour. Holds everything a client needs to draw them and nothing more.</summary>
 /// <summary>What somebody takes up where they stand, from a part of the hour on.</summary>
@@ -34,6 +43,22 @@ public struct Walker
 
     /// <summary>Their pose at a given part of the hour: what they were at when it began, until the last change before then. On the way they walk, whatever this says.</summary>
     public readonly Pose PoseAt(double t) { var pose = PoseBefore; if (Stances != null) foreach (var s in Stances) { if (s.From > t) break; pose = s.Pose; } return pose; }
+    public List<Nook>? Nooks;               // every place they take under a roof within the hour, in order; null for whoever is never out of sight, or under no roof anybody knows
+
+    /// <summary>
+    /// Where they are under a roof while <see cref="At"/> says they are out of sight, and what they are at there. False if nobody knows.
+    /// From one place to the next they walk: <paramref name="perMetre"/> is the part of an hour a metre takes them, and <paramref name="moving"/> says they are on the way.
+    /// </summary>
+    public readonly bool Inside(double t, double perMetre, out Nook at, out bool moving)
+    {
+        at = default; moving = false; if (Nooks == null) return false; int i = -1; for (int k = 0; k < Nooks.Count && Nooks[k].From <= t; k++) i = k; if (i < 0) return false;
+        at = Nooks[i];
+        // Setting out, they first cross the room to where the way begins; coming in, from where it ended to their place.
+        if (Path != null && t <= Start && Map.Distance(at.At, From) * perMetre is var leaves && leaves > Start - t) { Walk(ref at, at.At, at.Up, From, 0, 1 - (Start - t) / leaves); moving = true; }
+        else if ((i > 0 || at.From > 0) && (i > 0 ? Nooks[i - 1].At : To) is var from && Map.Distance(from, at.At) * perMetre is var takes && takes > t - at.From) { Walk(ref at, from, i > 0 ? Nooks[i - 1].Up : 0, at.At, at.Up, (t - at.From) / takes); moving = true; }
+        return true;
+        static void Walk(ref Nook s, Point a, float up0, Point b, float up1, double k) => s = s with { At = Map.Between(a, b, k), Up = (float)(up0 + (up1 - up0) * k), Facing = (float)Math.Atan2(b.Y - a.Y, b.X - a.X), Pose = Pose.None, Works = false };
+    }
     public bool Indoors;                    // under a roof at the end of the hour: at home, in somebody's house, in the inn or the chapel
 
     /// <summary>Where they are at a given part of the hour, and which way they face. False if out of sight.</summary>

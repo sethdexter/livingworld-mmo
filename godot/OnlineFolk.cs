@@ -74,6 +74,10 @@ public partial class OnlineMain
             case Does.Reel: clip = Clip.Hit; phase = Done(clip); break;
             case Does.Fall: clip = Clip.Fall; phase = Done(clip); break;
             case Does.Sit: clip = Clip.SitGround; phase = (float)(Time.GetTicksMsec() / 4000.0 % 1); break;
+            // What people are at where they stay: by a fire, at their table, on the floor with the children.
+            case >= Does.Cook and <= Does.Drink:
+                clip = b.Is.Does switch { Does.Cook => Clip.Stir, Does.Eat => Clip.EatGround, Does.Talk => Clip.Talk, Does.Warm => Clip.WarmHands, Does.Play => Clip.Play, Does.Seated => Clip.Sit, Does.Dine => Clip.Eat, Does.Chat => Clip.TalkSeated, _ => Clip.Drink };
+                phase = Loop(clip); break;
             case Does.Sleep: clip = Clip.Sleep; phase = (float)(Time.GetTicksMsec() / 4000.0 % 1); break;
             case Does.Down: clip = Clip.Knockdown; phase = (float)Math.Clamp(b.Is.Through + since / Combat.TrollDown, 0, 1); break;
             default: (clip, phase) = WorkAt(b.Is.Does, _time + own * 7); break;
@@ -87,7 +91,7 @@ public partial class OnlineMain
     static (Clip Clip, float Phase) WorkAt(Does doing, double gone) => doing switch
     {
         Does.Chop => (Clip.Chop, (float)(gone / Labour.StrokeSeconds % 1)), Does.Mine => (Clip.Mine, (float)(gone / Labour.StrokeSeconds % 1)), Does.Hammer => (Clip.Hammer, (float)(gone / 1.5 % 1)),
-        Does.Fork => (Clip.Fork, (float)(gone / 1.6 % 1)), Does.Knead => (Clip.Knead, (float)(gone / 1.5 % 1)), Does.Serve => (Clip.Serve, (float)(gone / 2.5 % 1)),
+        Does.Fork => (Clip.Fork, (float)(gone / 1.6 % 1)), Does.Saw => (Clip.Saw, (float)(gone / 1.6 % 1)), Does.Knead => (Clip.Knead, (float)(gone / 1.5 % 1)), Does.Serve => (Clip.Serve, (float)(gone / 2.5 % 1)),
         Does.Stab when gone % 3.2 > 2.4 => (Clip.Thrust, (float)((gone % 3.2 - 2.4) / 0.8)), _ => (Clip.Idle, (float)(gone / 4 % 1)),
     };
 }

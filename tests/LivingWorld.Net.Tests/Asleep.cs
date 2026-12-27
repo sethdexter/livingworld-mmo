@@ -16,14 +16,15 @@ public class Asleep
         Assert.NotNull(sleeper.LiesAt); var lies = sleeper.LiesAt!.Value;
 
         using var b = new Visit("127.0.0.1", host.Port); Assert.True(SharedLand.Until(host, new[] { b }, () => b.Now != null && b.Stands.Purse.StartsWith("500 coins"), 40), b.Gone);
-        // They walk up to whoever lies there, see them lying, and are offered to bend over them.
+        // They walk up to whoever lies there, see them lying, and are offered to bend over them. Villagers abed near by are seen lying too, so it goes by the place.
+        bool Lies(Seen s) => s.Does == Does.Sleep && Map.Distance(new Point(s.X, s.Y), lies) < 0.5;
         var at = b.At; var clock = System.Diagnostics.Stopwatch.StartNew(); double last = 0;
         Assert.True(SharedLand.Until(host, new[] { b }, () =>
         {
             double now = clock.Elapsed.TotalSeconds, step = Math.Min(0.3, (now - last) * 2.5), far = Map.Distance(at, lies); last = now;
             if (far > 1.2) { step = Math.Min(step, far - 1); at = new Point(at.X + (lies.X - at.X) / far * step, at.Y + (lies.Y - at.Y) / far * step); }
-            b.Stand(at, 0, (float)Math.Atan2(lies.Y - at.Y, lies.X - at.X), Gait.Walk); return b.Stands.Prompt.Contains("asleep") && b.About.Values.Any(s => s.Does == Does.Sleep);
-        }, 40), $"prompt '{b.Stands.Prompt}', {Map.Distance(at, lies):0.0} m off, sees {b.About.Values.Count(s => s.Does == Does.Sleep)} asleep");
+            b.Stand(at, 0, (float)Math.Atan2(lies.Y - at.Y, lies.X - at.X), Gait.Walk); return b.Stands.Prompt.Contains("asleep") && b.About.Values.Any(Lies);
+        }, 40), $"prompt '{b.Stands.Prompt}', {Map.Distance(at, lies):0.0} m off, sees {b.About.Values.Count(Lies)} asleep");
         b.Do("use"); Assert.True(SharedLand.Until(host, new[] { b }, () => b.Page is { Title: "Somebody asleep" }));
         // The purse, as often as it takes: either it comes away or they wake. Nothing is made or lost.
         var thief = host.Realm.Settlers[1]; string told = ""; b.Told += t => told = t; bool woke = false;
@@ -37,6 +38,6 @@ public class Asleep
         // They come back where the body lies, and hear of it.
         string heard = ""; using var back = new Visit("127.0.0.1", host.Port, secret); back.Told += t => heard += t;
         Assert.True(SharedLand.Until(host, new[] { b, back }, () => back.Now != null && heard.Contains("While you slept"), 40), heard);
-        Assert.Null(sleeper.LiesAt); Assert.False(b.About.Values.Any(s => s.Does == Does.Sleep) && SharedLand.Until(host, new[] { b, back }, () => !b.About.Values.Any(s => s.Does == Does.Sleep), 5) == false);
+        Assert.Null(sleeper.LiesAt); Assert.False(b.About.Values.Any(Lies) && SharedLand.Until(host, new[] { b, back }, () => !b.About.Values.Any(Lies), 5) == false);
     }
 }

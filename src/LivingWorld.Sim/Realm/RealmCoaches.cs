@@ -313,8 +313,14 @@ public sealed partial class Realm
     void Walks(Wayfarer w)
     {
         if (w.Waits || w.Coach >= 0 || w.Stays >= 0) return; var p = Souls[w.Who]; if (p.Taken == Day) return; var f = Families[p.Family]; var (a, b) = w.Homeward ? (Places[w.To], Places[f.Place]) : (Places[f.Place], Places[w.To]);
-        // Those bound the same way set out the same morning, every third day, for company on the road. Whoever goes for a healer, and the odd one who will not wait, goes alone.
-        if (w.Path == null && w.Reason != Reason.Healer && (Day + a.Id + b.Id) % 3 != 0 && Own(p.Seed, w.Since, 231) > 0.15) return;
+        // Nobody sets a day for it. Whoever fears the road, by what is told of it and by their own nature, waits a day or two for somebody
+        // else bound the same way and goes with them; the bold, and whoever goes for a healer, go at once and alone.
+        if (w.Path == null && !w.Homeward && w.Reason != Reason.Healer)
+        {
+            int from = StandsIn(w), to = BoundFor(w); double fears = 2 * _peril.GetValueOrDefault((Math.Min(from, to), Math.Max(from, to))) + 0.5 * p.Nature.Careful + 0.3 * p.Nature.Sociable - 0.4 * p.Nature.Restless;
+            bool company = _wayfarers.Exists(o => o != w && !o.Homeward && o.To == w.To && o.Stays < 0 && o.Coach < 0 && Families[Souls[o.Who].Family].Place == f.Place && (o.Path == null || o.Gone <= 0 || o.Before <= 0));
+            if (!company && Day - w.Since < Math.Round(3 * Math.Clamp(fears, 0, 1))) return;
+        }
         if (w.Path == null) { var way = Road(a, b); if (way.Path == null) { Home_(w); return; } w.Path = way.Path; w.Metres = way.Metres; w.Gone = 0; }
         w.Before = w.Gone; _trod[w.Who] = (w.Path, w.Before, Math.Min(w.Metres, w.Gone + Walk * 9 * (f.Horses > 0 && f.Trip == null ? 1.8 : 1)), w.Homeward ? f.Place : w.To); w.Gone = Math.Min(w.Metres, w.Gone + Walk * 9 * (f.Horses > 0 && f.Trip == null ? 1.8 : 1) * (p.Sick ? 0.5 : 1) * (Season == 3 ? 0.8 : 1)); Busy(p); p.At = TownPlan.Along(w.Path, w.Gone); OnFootRobbed(w, f);
         if (!p.Alive) return; if (w.Gone < w.Metres) { Benighted(f, p.At); return; }

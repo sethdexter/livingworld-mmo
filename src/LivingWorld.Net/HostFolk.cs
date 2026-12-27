@@ -13,7 +13,7 @@ public sealed partial class Host
     sealed class Beheld { public ushort Id; public Glimpse Last; public int SaidAt = int.MinValue / 2, SeenAt; }
 
     const double Cell = 100;
-    readonly Dictionary<(int X, int Y), List<(long Key, Glimpse Is, Point At)>> _about = new(); readonly byte[] _salt; int _tick; long _faces = 1L << 40; double _folkAt;
+    readonly Dictionary<(int X, int Y), List<(long Key, Glimpse Is, Point At, bool Indoors)>> _about = new(); readonly byte[] _salt; int _tick; long _faces = 1L << 40; double _folkAt;
 
     /// <summary>
     /// Height and colours, the same for somebody every time and to everybody. There are few enough that thousands share each,
@@ -48,11 +48,17 @@ public sealed partial class Host
         }
         for (int i = 0; i < _now.Count; i++)
         {
-            ref readonly var w = ref _now.Walkers[i]; if (loose.Contains(w.Id) || !w.At(_part, out var at, out double facing, out bool moving)) continue;
+            ref readonly var w = ref _now.Walkers[i]; if (loose.Contains(w.Id)) continue;
+            if (!w.At(_part, out var at, out double facing, out bool moving))
+            {
+                // Out of sight under a roof they are still somewhere, at whatever they are doing: told to whoever is near enough to look in.
+                if (w.Inside(_part, 1 / (1.3 * _o.SecondsPerHour), out var nook, out bool crossing)) { ushort who = SeedOf(w.Id); var worn = Folk.Of(w.Look, w.Job, who, false); Lay(w.Id, Glimpse.Of(worn, who, nook.At, nook.Up, nook.Facing, crossing ? Does.Walk : nook.Works ? Folk.WorkOf(worn, w.Job) : Folk.Of(nook.Pose), size: w.Size > 0 ? w.Size : 1), nook.At, true); }
+                continue;
+            }
             ushort seed = SeedOf(w.Id); var figure = w.Look == Look.Carter && w.ByHorse ? Figure.HorseWagon : Folk.Of(w.Look, w.Job, seed, w.Fights); double through = 0; Does does;
             if (_part >= w.FallsAt) { does = Does.Fall; through = (_part - w.FallsAt) * _o.SecondsPerHour; }
             else if (moving) does = w.Look is not (Look.Troll or Look.TrollWarrior or Look.Carter) && (w.Fights || w.Speed / _o.SecondsPerHour > Hurries) ? Does.Run : Does.Walk;
-            else does = w.Fights && _part >= w.Stop ? Does.Fray : w.Works ? Folk.WorkOf(figure) : Does.Stand;
+            else does = w.Fights && _part >= w.Stop ? Does.Fray : w.Works && Folk.WorkOf(figure, w.Job) is not Does.Stand and var work ? work : _part >= w.Stop || w.Path == null ? Folk.Of(w.PoseAt(_part)) : Does.Stand;
             Put(w.Id, figure, seed, at, facing, does, through, w.Size > 0 ? w.Size : 1);
         }
         SeeWild(Put);
@@ -64,9 +70,9 @@ public sealed partial class Host
             var does = act != Does.Stand ? act : g.Deals.Doing != Busy.None ? Folk.At(g.Deals.Doing) : g.Gait switch { Gait.Walk => Does.Walk, Gait.Run => Does.Run, Gait.Climb => Does.Climb, _ => Does.Stand };
             Lay(g.Face, Glimpse.Of(Folk.With(arm, seed), seed, g.At, g.Up, g.Facing, does, through, along, hooded: g.Deals.Me.Hooded), g.At);
         }
-        SeeAsleep(Lay);
+        SeeAsleep((key, g, at) => Lay(key, g, at));
         void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size, hooded: key is >= 0 and <= int.MaxValue && _hoods.Contains((int)key)), at);
-        void Lay(long key, Glimpse g, Point at) { var c = ((int)Math.Floor(at.X / Cell), (int)Math.Floor(at.Y / Cell)); if (!_about.TryGetValue(c, out var some)) _about[c] = some = new(); some.Add((key, g, at)); }
+        void Lay(long key, Glimpse g, Point at, bool indoors = false) { var c = ((int)Math.Floor(at.X / Cell), (int)Math.Floor(at.Y / Cell)); if (!_about.TryGetValue(c, out var some)) _about[c] = some = new(); some.Add((key, g, at, indoors)); }
     }
     /// <summary>Metres a second above which somebody is running, as the game draws it.</summary>
     const double Hurries = 4.2;
@@ -81,9 +87,10 @@ public sealed partial class Host
             for (int x = cx - reach; x <= cx + reach; x++) for (int y = cy - reach; y <= cy + reach; y++)
             {
                 if (!_about.TryGetValue((x, y), out var some)) continue;
-                foreach (var (key, now, at) in some)
+                foreach (var (key, now, at, indoors) in some)
                 {
-                    double far = Map.Distance(at, g.At); if (key == g.Face || far > Protocol.SeesPeople) continue;
+                    // Somebody under a roof is told of up to the storey the player stands on: the house they are in is opened above that.
+                    double far = Map.Distance(at, g.At); if (key == g.Face || far > (indoors ? Protocol.SeesIndoors : Protocol.SeesPeople) || indoors && now.Up > (g.Up + 2) * 100) continue;
                     if (!g.Sees.TryGetValue(key, out var k)) { ushort id; do id = (ushort)_dice.Next(1, 65536); while (!g.Taken.Add(id)); g.Sees[key] = k = new Beheld { Id = id }; }
                     if (k.SeenAt == _tick) continue; k.SeenAt = _tick;      // somebody who fell is in the hour twice as it turns
                     int every = Folk.Every(far); bool due = k.SaidAt < 0 || (_tick + k.Id) % every == 0; if (!due || now == k.Last && _tick - k.SaidAt < Folk.Again) continue;

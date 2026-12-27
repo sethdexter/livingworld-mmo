@@ -17,12 +17,14 @@ public static class Protocol
     public const int Port = 24610, SayAtMost = 200, NoteAtMost = 600, DoAtMost = 120;
     /// <summary>How far off people are told of, and workshops and heaps, and how far a voice carries, in metres.</summary>
     public const double SeesPeople = 500, SeesThings = 300, Hears = 25;
+    /// <summary>How far off somebody under a roof is told of: near enough to look in at the door or a window, or to be in the room with them.</summary>
+    public const double SeesIndoors = 60;
     /// <summary>The fastest anybody goes on foot, in metres a second, as the game has it.</summary>
     public const double Fastest = 7.5;
     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
     /// <summary>The longest password a land can have, in letters.</summary>
     public const int PasswordAtMost = 64;
-    const int Version = 28;
+    const int Version = 29;
     /// <summary>How many of the last steps a player's game tells of each time.</summary>
     internal const int Steps = 6;
 

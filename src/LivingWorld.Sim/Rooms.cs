@@ -1,0 +1,157 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+
+namespace LivingWorld.Sim;
+
+/// <summary>
+/// A place indoors, measured as the kit measures a building: from its middle, the front toward +z, y up, in metres.
+/// Face is in degrees about the upright as the kit turns its pieces, 0 looking to the front.
+/// </summary>
+public readonly record struct Stand(float X, float Y, float Z, float Face);
+
+/// <summary>
+/// The inside of one kind of building as far as people use it: where they lie, sit, cook and work, and the free floor between.
+/// It is read off the very pieces the building is drawn from, with the art kit's own word (kit.json, use_spots) on where a body
+/// goes at a bed, a bench, a hearth or a work bench. So whoever is under a roof is at a real thing in it.
+/// </summary>
+public sealed class Rooms
+{
+    /// <summary>Two to a bed. Seats are on benches and stools. Floor is every free patch of the ground floor, the nearest to the fire first, facing it.</summary>
+    public Stand[] Beds = Array.Empty<Stand>(), Seats = Array.Empty<Stand>(), Floor = Array.Empty<Stand>();
+    /// <summary>At the hearth with the pot, and at the bench of whatever trade is carried on here.</summary>
+    public Stand? Cook, Work;
+
+    static readonly Dictionary<string, (string Use, Stand At)[]> Uses = new();
+    static readonly Dictionary<string, (Laid[] Pieces, int Shell)> Plans = new();
+    static readonly ConcurrentDictionary<string, Rooms?> Known = new();
+
+    /// <summary>
+    /// How far the view sets a plan off the middle of its plot: it centres what it measures of the models (Kit.Measure), which the rules cannot see.
+    /// shortcut: copied from the view, which checks them against its own in --indoor-shots; work them out here once the rules can read the models' sizes.
+    /// </summary>
+    public static readonly Dictionary<string, (float X, float Z)> Shift = new() { ["market_hall"] = (-0.43f, 0), ["waystation"] = (-0.43f, 0), ["chapel"] = (0.06f, 0) };
+
+    static Rooms()
+    {
+        using var file = typeof(Rooms).Assembly.GetManifestResourceStream("kit.json") ?? throw new InvalidOperationException("The art kit's kit.json is not built into the rules library.");
+        using var doc = JsonDocument.Parse(file); var top = doc.RootElement;
+        foreach (var p in top.GetProperty("use_spots").EnumerateObject())
+            Uses[p.Name] = p.Value.EnumerateArray().Select(u => { var at = u.GetProperty("pos"); return (u.GetProperty("use").GetString() ?? "", new Stand(at[0].GetSingle(), at[1].GetSingle(), at[2].GetSingle(), u.TryGetProperty("face", out var f) ? f.GetSingle() : 0)); }).ToArray();
+        // Only what people put up together and go into: a house of their own they draw themselves (Architect).
+        foreach (var p in top.GetProperty("plans").EnumerateObject())
+        {
+            if (!Structure.Plans.ContainsKey(p.Name)) continue;
+            static Laid Read(JsonElement q, string name) => new(q.GetProperty(name).GetString()!, q.GetProperty("x").GetSingle(), q.GetProperty("y").GetSingle(), q.GetProperty("z").GetSingle(), (int)Math.Round(q.GetProperty("rot_y").GetDouble()));
+            var all = p.Value.GetProperty("placements").EnumerateArray().Select(q => Read(q, "piece")).ToList(); int shell = all.Count;
+            if (p.Value.TryGetProperty("furnish", out var things)) all.AddRange(things.EnumerateArray().Select(q => Read(q, "prop")));
+            Plans[p.Name] = (all.ToArray(), shell);
+        }
+    }
+
+    /// <summary>The rooms of something built to one of the kit's plans, set where the view stands it; null for a plan nobody goes into.</summary>
+    public static Rooms? OfPlan(string plan) => Known.GetOrAdd(plan, name =>
+    {
+        if (!Plans.TryGetValue(name, out var p)) return null; var rooms = Of(p.Pieces, p.Shell); if (!Shift.TryGetValue(name, out var by)) return rooms;
+        Stand Move(Stand s) => s with { X = s.X + by.X, Z = s.Z + by.Z };
+        rooms.Beds = rooms.Beds.Select(Move).ToArray(); rooms.Seats = rooms.Seats.Select(Move).ToArray(); rooms.Floor = rooms.Floor.Select(Move).ToArray();
+        if (rooms.Cook is { } c) rooms.Cook = Move(c); if (rooms.Work is { } w) rooms.Work = Move(w); return rooms;
+    });
+
+    /// <summary>Under canvas there is only the ground: side by side, feet to the mouth of the tent, and where there are many, a second row between the first.</summary>
+    public static readonly Rooms Tent = new() { Floor = new[] { 0f, -0.5f, 0.5f, -0.95f, 0.95f }.Select(x => new Stand(x, 0, 0.4f, 0)).Concat(new[] { -0.25f, 0.25f, -0.75f, 0.75f }.Select(x => new Stand(x, 0, 1.05f, 0))).ToArray() };
+
+    /// <summary>Where a piece's own spot is in its building, and which way a body faces there.</summary>
+    static Stand At(in Laid p, in Stand u, float aside = 0)
+    {
+        double t = p.Turn * Math.PI / 180, c = Math.Cos(t), s = Math.Sin(t); float x = u.X + aside;
+        return new((float)(p.X + x * c + u.Z * s), p.Y + u.Y, (float)(p.Z - x * s + u.Z * c), p.Turn + u.Face);
+    }
+
+    /// <summary>The rooms of a building from its pieces. From <paramref name="shell"/> on they are its furniture.</summary>
+    public static Rooms Of(IReadOnlyList<Laid> pieces, int shell)
+    {
+        var rooms = new Rooms(); var beds = new List<Stand>(); var seats = new List<Stand>(); var keep = new List<(float X, float Z)>(); Stand? warm = null;
+        static bool Ground(in Laid p) => p.Y < 1;
+        var tables = pieces.Where(p => p.Piece == "table").ToList(); var doors = pieces.Where(p => p.Piece.Contains("_door") && (p.Piece.StartsWith("wall_") || p.Piece.StartsWith("partition_"))).ToList();
+        // As a door sees a spot on its own storey: its +z is out of doors. An inner door has a room on either side.
+        bool InDoorway(float x, float y, float z, float deep, bool inner)
+        {
+            foreach (var d in doors)
+            {
+                bool wall = d.Piece.StartsWith("wall_"); if (!wall && !inner || Math.Abs(d.Y - y) > 0.5) continue;
+                double t = d.Turn * Math.PI / 180, c = Math.Cos(t), s = Math.Sin(t), dx = x - d.X, dz = z - d.Z, lx = dx * c - dz * s, lz = dx * s + dz * c;
+                if (lz < (wall ? 0.3 : deep) && lz > -deep && Math.Abs(lx) < (d.Piece.Contains("_wide") ? 1.6 : 1)) return true;
+            }
+            return false;
+        }
+        for (int i = 0; i < pieces.Count; i++)
+        {
+            var p = pieces[i]; bool thing = i >= shell; if (!thing && !p.Piece.StartsWith("fireplace") && !p.Piece.StartsWith("stairs") && !p.Piece.StartsWith("ladder")) continue;
+            if (thing && InDoorway(p.X, p.Y, p.Z, 0.95f, false)) continue;       // the view leaves out what would stand in a doorway (Kit.InDoorway)
+            if (Ground(p)) foreach (var (x, z) in Bulk(p.Piece)) { var q = At(p, new Stand(x, 0, z, 0)); keep.Add((q.X, q.Z)); }
+            if (!Uses.TryGetValue(p.Piece, out var uses)) continue;
+            foreach (var (use, at) in uses)
+                switch (use)
+                {
+                    case "sleep": if (p.Piece == "bed") { beds.Add(At(p, at, -0.22f)); beds.Add(At(p, at, 0.22f)); } else beds.Add(At(p, at)); break;
+                    case "sit":
+                        // Whoever sits at a table faces it.
+                        var seat = At(p, at); double turn = p.Turn * Math.PI / 180;
+                        if (tables.Where(t => Math.Abs(t.Y - p.Y) < 1).OrderBy(t => (t.X - p.X) * (t.X - p.X) + (t.Z - p.Z) * (t.Z - p.Z)).Cast<Laid?>().FirstOrDefault() is { } table && (table.X - p.X) * Math.Sin(turn) + (table.Z - p.Z) * Math.Cos(turn) < 0) seat = seat with { Face = p.Turn + 180 };
+                        seats.Add(seat); break;
+                    case "cook": if (Ground(p)) rooms.Cook ??= At(p, at); break;
+                    case "warm": if (Ground(p)) warm ??= At(p, at); break;
+                    case "work": if (Ground(p) && thing) rooms.Work ??= At(p, at); break;
+                }
+        }
+        // Every free patch of the ground floor, half a metre apart: clear of the furniture, of the places above, and of the way in at each door.
+        // shortcut: the outermost patches are a quarter of a metre from the wall, so a shoulder can touch it; small houses have no floor to spare for more.
+        var focus = rooms.Cook ?? warm ?? (tables.Where(t => Ground(t)).Cast<Laid?>().FirstOrDefault() is { } altar ? new Stand(altar.X, 0, altar.Z, 0) : default);
+        static double Far(float x, float z, float ox, float oz) => Math.Sqrt((x - ox) * (x - ox) + (z - oz) * (z - oz));
+        var floor = new List<Stand>();
+        foreach (var (cx, cz) in pieces.Where(p => p.Piece.StartsWith("floor_") && Math.Abs(p.Y) < 0.5).Select(p => (p.X, p.Z)).Distinct())
+            for (int a = 0; a < 4; a++)
+                for (int b = 0; b < 4; b++)
+                {
+                    float x = cx - 0.75f + a * 0.5f, z = cz - 0.75f + b * 0.5f;
+                    if (InDoorway(x, 0, z, 1.3f, true) || keep.Exists(k => Far(x, z, k.X, k.Z) < 0.56) || seats.Exists(s => s.Y < 1 && Far(x, z, s.X, s.Z) < 0.5)) continue;
+                    if (rooms.Cook is { } cook && Far(x, z, cook.X, cook.Z) < 0.5 || rooms.Work is { } work && Far(x, z, work.X, work.Z) < 0.5) continue;
+                    floor.Add(new Stand(x, 0, z, (float)(Math.Atan2(focus.X - x, focus.Z - z) * 180 / Math.PI)));
+                }
+        rooms.Beds = beds.ToArray(); rooms.Seats = seats.ToArray(); rooms.Floor = floor.OrderBy(s => Far(s.X, s.Z, focus.X, focus.Z)).ToArray();
+        return rooms;
+    }
+
+    /// <summary>Where the bulk of a thing lies about its middle, as the kit models it, so that nobody is put through it.</summary>
+    static (float X, float Z)[] Bulk(string piece) => piece switch
+    {
+        "bed" or "healer_cot" or "straw_pallet" => new[] { (0f, -0.6f), (0f, 0f), (0f, 0.6f) },
+        "table" or "bench" or "workbench" or "tailor_table" or "bar_counter" or "sawmill_frame" => new[] { (-0.6f, 0f), (0f, 0f), (0.6f, 0f) },
+        _ when piece.StartsWith("fireplace") => new[] { (-0.6f, -0.6f), (0f, -0.6f), (0.6f, -0.6f) },
+        _ when piece.StartsWith("stairs") => new[] { (-0.8f, 0f), (0f, 0f), (0.8f, 0f), (0f, -0.5f), (0f, 0.5f) },
+        _ => new[] { (0f, 0f) },
+    };
+
+    /// <summary>A place here on the map: where a building that stands on <paramref name="plot"/> has it, and the way a body faces there.</summary>
+    public static (Point At, float Facing) On(in Plot plot, in Stand s)
+    {
+        double sin = Math.Sin(plot.Facing), cos = Math.Cos(plot.Facing);
+        return (new(plot.At.X - s.X * sin + s.Z * cos, plot.At.Y + s.X * cos + s.Z * sin), (float)(plot.Facing + s.Face * Math.PI / 180));
+    }
+
+    /// <summary>
+    /// Somebody's place here for what they are at, and how they are seen at it. <paramref name="slot"/> is their number among those who live here,
+    /// and after them whoever has come in today: each has a patch of floor of their own, and the first of them a place in a bed and on a bench.
+    /// Whoever lives here sits down on the floor for want of a seat; a caller stands.
+    /// </summary>
+    /// <param name="bench">They are at their trade, and the bench is free for them.</param>
+    public (Stand At, Pose Pose) For(int slot, Pose pose, bool works, bool bench, bool dwells)
+    {
+        var patch = Floor.Length == 0 ? default : Floor[slot % Floor.Length];
+        if (pose == Pose.Sleeps) return slot < Beds.Length ? (Beds[slot], pose) : (patch with { Y = 0.05f }, pose);
+        if (pose == Pose.Cooks && Cook is { } hearth) return (hearth, pose);
+        if (works) return (bench && Work is { } at ? at : patch, Pose.None);
+        if (pose is not (Pose.Warms or Pose.Plays) && slot < Seats.Length) return (Seats[slot], pose switch { Pose.Eats => Pose.Dines, Pose.Talks => Pose.Chats, Pose.Drinks => Pose.Drinks, _ => Pose.Seated });
+        return (patch, pose switch { Pose.Drinks => Pose.Talks, Pose.None when dwells => Pose.Sits, _ => pose });
+    }
+}

@@ -7,8 +7,11 @@ public enum Figure : byte
 {
     Townsman, Townswoman, Boy, Girl, Militia, MilitiaSword, MilitiaMaul, Guard, Builder, Smith, Baker, Innkeeper, Healer, Merchant, Farmer, Farmwife, Woodcutter, Miner, Troll, TrollWarrior, Wagon, HorseWagon, Wolf, Boar,
 }
-/// <summary>What somebody is seen to do. From Strike on it is told how far they are through it.</summary>
-public enum Does : byte { Stand, Walk, Run, Climb, Chop, Mine, Hammer, Fork, Knead, Serve, Stab, Fray, Guard, Strike, Reel, Fall, Down, Sleep, Sit }
+/// <summary>
+/// What somebody is seen to do. From Strike on it is told how far they are through it. Cook to Drink are what people are at where they stay
+/// (<see cref="Pose"/>): Eat and Talk on the ground or standing, Dine and Chat on a bench at a table. Sit is on the ground.
+/// </summary>
+public enum Does : byte { Stand, Walk, Run, Climb, Chop, Mine, Hammer, Fork, Knead, Serve, Saw, Cook, Eat, Talk, Warm, Play, Seated, Dine, Chat, Drink, Stab, Fray, Guard, Strike, Reel, Fall, Down, Sleep, Sit }
 
 /// <summary>
 /// Somebody in sight. Players, the land's own people and trolls all come like this and nothing in it says which they are.
@@ -80,6 +83,17 @@ public static class Folk
     /// <summary>What a figure has in hand.</summary>
     public static Arm Holds(Figure figure) => figure switch { Figure.Militia => Arm.Spear, Figure.MilitiaSword or Figure.Guard => Arm.SwordAndShield, Figure.MilitiaMaul => Arm.Maul, Figure.Woodcutter => Arm.Axe, Figure.Miner => Arm.Pick, Figure.Builder or Figure.Smith => Arm.Hammer, _ => Arm.None };
     /// <summary>What they are seen to do at their work.</summary>
-    internal static Does WorkOf(Figure figure) => figure switch { Figure.Woodcutter => Does.Chop, Figure.Miner => Does.Mine, Figure.Smith or Figure.Builder => Does.Hammer, Figure.Farmer or Figure.Farmwife => Does.Fork, Figure.Baker => Does.Knead, Figure.Innkeeper => Does.Serve, _ => Does.Stand };
+    internal static Does WorkOf(Figure figure, Job job = Job.None) => figure switch
+    {
+        Figure.Woodcutter => Does.Chop, Figure.Miner => Does.Mine, Figure.Smith or Figure.Builder => Does.Hammer, Figure.Farmer or Figure.Farmwife => Does.Fork, Figure.Baker => Does.Knead, Figure.Innkeeper => Does.Serve,
+        // Trades with no dress of their own, as the art kit's list of trades has them.
+        _ => job switch { Job.Butcher => Does.Chop, Job.Sawyer => Does.Saw, Job.Joiner or Job.Shoemaker => Does.Hammer, Job.Weaver or Job.Tailor or Job.Chandler => Does.Knead, Job.Brewer or Job.Tanner or Job.Miller => Does.Fork, Job.Grocer or Job.Merchant => Does.Serve, _ => Does.Stand },
+    };
+    /// <summary>What they are seen to do where they stay.</summary>
+    internal static Does Of(Pose pose) => pose switch
+    {
+        Pose.Sits => Does.Sit, Pose.Cooks => Does.Cook, Pose.Eats => Does.Eat, Pose.Sleeps => Does.Sleep, Pose.Talks => Does.Talk, Pose.Warms => Does.Warm, Pose.Plays => Does.Play, Pose.Tends => Does.Fork,
+        Pose.Drinks => Does.Drink, Pose.Seated => Does.Seated, Pose.Dines => Does.Dine, Pose.Chats => Does.Chat, _ => Does.Stand,
+    };
     public static Does At(Busy what) => what switch { Busy.Fell or Busy.Clear or Busy.Split => Does.Chop, Busy.Raise => Does.Hammer, Busy.Gather or Busy.Till => Does.Fork, Busy.Mind or Busy.Craft => Does.Knead, Busy.Fish or Busy.Hunt => Does.Stab, Busy.Sit => Does.Sit, _ => Does.Stand };
 }

@@ -76,7 +76,7 @@ public sealed partial class RealmFrames
             int run = _hour > 0 ? days - 1 : days; _hour = total % 24;
             for (int i = 0; i < run; i++) { Realm.StepDay(); if (until?.Invoke(Realm) ?? false) break; }
             _beings.Clear(); if (_hour > 0) Dawn();
-            for (int h = 0; h < _hour; h++) foreach (var b in _beings.Values) Hour(b, h, default, null);
+            for (int h = 0; h < _hour; h++) foreach (var b in _beings.Values) Hour(b, h, default, null, false);
             if (_hour > 0) { Realm.StrikesBy(_hour - 1); foreach (var x in _fights) if (x.Hour < _hour) foreach (int i in x.Fallen) _beings.Remove(i); }
         }
         else for (int h = 0; h < hours; h++) Next();
@@ -137,9 +137,10 @@ public sealed partial class RealmFrames
     }
 
     /// <summary>Moves somebody through one hour: on along the way they are on, and out on whatever they next meant to do.</summary>
-    Walker Hour(Being b, int hour, Walker w, List<string>? diary)
+    /// <param name="seen">False when nobody will look at the hour: then nobody's place under a roof is worked out.</param>
+    Walker Hour(Being b, int hour, Walker w, List<string>? diary, bool seen = true)
     {
-        w.From = b.At; w.HiddenBefore = b.Hidden; w.Works = b.Works; w.Facing = b.Facing; w.PoseBefore = b.Going == null ? b.Pose : Pose.None; w.WorksBefore = b.Going == null && b.Works;
+        w.From = b.At; w.HiddenBefore = b.Hidden; if (seen && b.Hidden && Place(w.Id, b, hour) is { } first) (w.Nooks = new()).Add(first); w.Works = b.Works; w.Facing = b.Facing; w.PoseBefore = b.Going == null ? b.Pose : Pose.None; w.WorksBefore = b.Going == null && b.Works;
         double t = hour, end = hour + 1; List<Point>? path = null; double walked = 0, pace = Math.Max(500, b.Pace); bool begun = false;
         if (b.Going != null) { path = b.Path; w.Metres0 = b.Gone; begun = true; }
         while (true)
@@ -178,6 +179,7 @@ public sealed partial class RealmFrames
             if (e.Pose != b.Pose) (w.Stances ??= new()).Add(new Stance((float)Math.Clamp(when - hour, 0, 1), e.Pose));
             b.Hidden = e.Inside; b.Works = e.Works; b.Pose = e.Pose;
             if (e.Faces is { } to) b.Facing = (float)Math.Atan2(to.Y - b.At.Y, to.X - b.At.X);
+            if (seen && b.Hidden && Place(w.Id, b, when) is { } place) (w.Nooks ??= new()).Add(place with { From = (float)Math.Clamp(when - hour, 0, 1) });
         }
     }
 
@@ -188,7 +190,7 @@ public sealed partial class RealmFrames
         var r = Realm; r.StepDay(); int day = r.Day - 1;
         foreach (int id in _beings.Keys.ToArray()) if (r.Souls[id] is { Alive: false } gone && gone.FellDay != day) _beings.Remove(id);
         _fights = r.Fights.AsEnumerable().Reverse().TakeWhile(x => x.Day == day).ToList();
-        Settle(day);
+        Settle(day); Roofs();
         var counters = new List<Counter>(); var minding = new Dictionary<int, Counter>();
         // A clerk is paid to stand at the stall that hired them: it is set up first, and their own household's goes without them that day.
         foreach (var b in r.Booths)
@@ -519,20 +521,21 @@ public sealed partial class RealmFrames
                 Go(at + 0.2 + 0.5 * R(7), new(c.At.X - 1.1 * Math.Cos(c.Facing), c.At.Y - 1.1 * Math.Sin(c.Facing)), false, $"Sets up the stall with {c.Sells.ToString().ToLowerInvariant()}", true, new(c.At.X + 3 * Math.Cos(c.Facing), c.At.Y + 3 * Math.Sin(c.Facing)));
                 at = Math.Max(at + 4, 13.5 + 3 * who.Diligent + R(8)); if (f.Trip?.Who == id) { var night = Night(f.Trip, p); Go(at, night.At, night.Inside, night.Says); continue; } Home("Packs up and goes home");
             }
-            else if (age < 14) { bool ate = false; double until = h.Supper - 0.6 - R(8); for (int g = 0; g < 9 && at < until; g++) { if (!ate && at > h.Noon - 1.2) { Go(Math.Max(at, h.Noon), seat, !h.Out, "Comes in to eat", faces: h.Fire, pose: Pose.Eats); at += 0.25 + 0.2 * R(9); ate = true; Home(""); } Go(at + (0.2 + 1.5 * R(10 + g)) * (winter ? 2 : 1), Playground(s, p, home, day, g), false, "Plays outside", pose: Pose.Plays); at += (0.5 + 1.8 * R(120 + g)) * (winter ? 0.6 : 1); if (at >= until || R(130 + g) < 0.25 + 0.4 * (1 - who.Restless) + (winter ? 0.3 : 0)) Home(""); } }
+            else if (age < 14) { bool ate = false; double until = h.Supper - 0.6 - R(8); for (int g = 0; g < 9 && at < until; g++) { if (!ate && at > h.Noon - 1.2) { Go(Math.Max(at, h.Noon), seat, !h.Out, "Comes in to eat", faces: h.Fire, pose: Pose.Eats); at += 0.25 + 0.2 * R(9); ate = true; Home(""); } Go(at + (0.2 + 1.5 * R(10 + g)) * (winter ? 2 : 1), Playground(s, p, home, day, g), false, "Plays outside", pose: Pose.Plays); at += (0.5 + 1.8 * R(120 + g)) * (winter ? 0.6 : 1); if (at >= until || R(130 + g) < 0.25 + 0.4 * (1 - who.Restless) + (winter ? 0.3 : 0)) Go(at, seat, !h.Out, "", faces: h.Fire, pose: h.Out ? Pose.Sits : R(150 + g) < 0.3 + 0.5 * who.Restless ? Pose.Plays : Pose.None); } }
             else if (watch) { Go(wake, home, true, "Comes off the night watch", pose: Pose.Sleeps); Go(18.5 + 1.5 * R(7), p.At, false, "Goes on the night watch", true, Map.About(p.At, 9, p.Seed + day)); continue; }
             else if (p.Doing == Doing.Travel) Go(at + 0.4 + 1.5 * R(7), Out(s, s.Centre, 16, p.Seed + day), false, f.Trip?.Who == id ? "Makes ready for the road" : "Waits by the well for the others who will march", faces: s.Centre);
             else if (p.Doing != Doing.Rest)
             {
                 string what = p.Doing switch { Doing.Forage => p.Acting == Job.Fisher ? "Goes fishing for supper" : "Goes gathering, for want of food", Doing.CutWood => "Goes to the woods for timber", Doing.Build => "Works on the family's own house", Doing.Boon => "Lends a hand with what the place is building", _ => p.Acting == Job.Farmer ? "Goes to the fields" : $"Goes to work as {(Callings.Of(p.Acting) is { } l ? "aeiou".Contains(l.Name[0]) ? "an " + l.Name : "a " + l.Name : "a hand")}" };
                 if (p.For >= 0 && r.Families[p.For] is { Gone: false } boss) what = $"Goes to {(p.Doing == Doing.CutWood ? "cut wood" : p.Acting == Job.Healer ? "sit with the sick" : p.Acting != Job.Farmer ? $"work as a {Callings.Of(p.Acting)?.Name}" : day % World.DaysPerYear < 30 ? "plough" : "harvest")} for the {r.NameOf(boss)} family";
-                if (p.AtHome) { var own = r.Works.Find(w => w.Owner == f.Id && w.Done && w.Plan is "windmill" or "inn" or "waystation" or "sawmill"); if (p.Acting == Job.Priest) own = s.Works.Find(w => w.Plan == "chapel" && w.Done); if (own != null) { Go(at + 0.5, own.Place.At, true, what); at = quits; Home("Comes home"); } else
+                if (p.AtHome) { var own = r.Works.Find(w => w.Owner == f.Id && w.Done && w.Plan is "windmill" or "inn" or "waystation" or "sawmill"); if (p.Acting == Job.Priest) own = s.Works.Find(w => w.Plan == "chapel" && w.Done); if (own != null) { Go(at + 0.5, own.Place.At, true, what, true); at = quits; Home("Comes home"); } else
                     {
                         // Work that needs no hearth is taken to the door for the light while the days are mild, by those who like to see who goes by.
                         var door = !h.Out && !winter && !ByTheHearth(p.Acting) && R(53) < 0.25 + 0.6 * who.Sociable ? Doorstep(f, id) : null; string by = what.StartsWith("Goes to work as ") ? what[16..] : "";
                         if (h.Out) Go(at + 0.2, seat, false, by != "" ? "Works by the tent as " + by : what, true, h.Fire); else if (door is { } d1 && R(54) < 0.7) Go(at + 0.2 + 0.8 * R(55), d1.At, false, by != "" ? "Takes the work to the door for the light" : what, true, d1.Faces);
-                        if (h.Noon > at + 0.5 && quits > h.Noon + 1) { Go(h.Noon, seat, !h.Out, "Eats at midday", faces: h.Fire, pose: Pose.Eats); at += 0.3 + 0.2 * R(52); if (door is { } d2 && R(57) < 0.7) Go(at, d2.At, false, "Works at the door", true, d2.Faces); else Go(at, seat, !h.Out, "", h.Out, h.Fire); }
-                        at = Math.Max(at, quits); if (door != null) Home("");
+                        else Go(at + 0.2, seat, true, what, true);        // within doors, at the bench of their trade
+                        if (h.Noon > at + 0.5 && quits > h.Noon + 1) { Go(h.Noon, seat, !h.Out, "Eats at midday", faces: h.Fire, pose: Pose.Eats); at += 0.3 + 0.2 * R(52); if (door is { } d2 && R(57) < 0.7) Go(at, d2.At, false, "Works at the door", true, d2.Faces); else Go(at, seat, !h.Out, "", true, h.Fire); }
+                        at = Math.Max(at, quits); Home("");
                     }
                 }
                 else
