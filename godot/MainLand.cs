@@ -117,8 +117,8 @@ public partial class RealmMain
             if (sold.Count > 0) rows.Add(new("A horse carries you about twice as fast as your feet, and 60 kg more. It wants grain when you ride it.", ("folk:horses", "Ask who would sell one", true)));
             else if (_realm.Families.Where(f => f is { Gone: false, Horses: > 0, Trip: null }).Select(f => _realm.Places[f.Place]).OrderBy(p => Map.Distance(p.Centre, at)).FirstOrDefault() is { } where) rows.Add(new($"[color=#998c75]Nobody here has a horse to sell. The nearest is in {where.Name}, {Map.Distance(where.Centre, at) / 1000:0.0} km off.[/color]"));
         }
-        if (!me.HasCart) rows.Add(new($"A cart would carry {Settler.OnTheCart} kg more behind an ox. It takes {Realm.PlanksForACart} planks and wears a tool.", ("folk:cart", "Make a cart", me.Has(Ware.Plank) >= Realm.PlanksForACart && me.Has(Ware.Tool) > 0)));
-        else rows.Add(me.Hitched ? new(me.ByHorse ? "Your horse is before your cart. It eats as on a day you ride." : "Your ox and cart are with you.", ("folk:unhitch", me.ByHorse ? "Take the horse out" : "Take the ox out", me.Weight <= me.Limit - Settler.OnTheCart)) : new("You have a cart.", ("folk:hitch", "Put an ox before it", about && h!.Oxen > 0), ("folk:hitchhorse", "Put your horse before it", me.HasHorse && !me.Riding)));
+        if (!me.HasCart) rows.Add(new($"A cart carries {Settler.ByHandOnTheCart} kg more pulled by hand, slowly, and {Settler.OnTheCart} kg behind an ox or a horse. It takes {Realm.PlanksForACart} planks and wears a tool.", ("folk:cart", "Make a cart", me.Has(Ware.Plank) >= Realm.PlanksForACart && me.Has(Ware.Tool) > 0)));
+        else rows.Add(me.Hitched ? new(me.ByHand ? "You have your cart by the shafts. It is slow going." : me.ByHorse ? "Your horse is before your cart. It eats as on a day you ride." : "Your ox and cart are with you.", ("folk:unhitch", me.ByHand ? "Set the cart down" : me.ByHorse ? "Take the horse out" : "Take the ox out", me.Weight <= me.Limit - me.CartHolds)) : new("You have a cart.", ("folk:shafts", "Pull it yourself", !me.Riding), ("folk:hitch", "Put an ox before it", about && h!.Oxen > 0), ("folk:hitchhorse", "Put your horse before it", me.HasHorse && !me.Riding)));
     }
     /// <summary>Whether the neighbours' oxen are already before the plough today.</summary>
     bool _borrowed => _self is { } me && _realm.HoldingOf(me) is { } h && _realm.BorrowedToday(h);
@@ -143,10 +143,11 @@ public partial class RealmMain
             case "unyoke": return _realm.Unyoke(me, at) ? "It goes back to the grass." : "";
             case "butcher": return _realm.Butcher(me, at) ? "Meat and a hide lie on your heap." : "";
             case "mount": ClosePage(); Mount(true); return ""; case "dismount": Mount(false); return "";
-            case "cart": return _realm.MakeCart(me) ? "You have a cart. It wants an ox." : "You have not the wood for it.";
+            case "cart": return _realm.MakeCart(me) ? "You have a cart. Pull it yourself, or put an ox or a horse before it." : "You have not the wood for it.";
+            case "shafts": return _realm.TakeShafts(me) ? $"You take the cart by the shafts. It holds {Settler.ByHandOnTheCart} kg more, and you go slowly." : "Not from the saddle.";
             case "hitch": return _realm.Hitch(me, at) ? "The ox leans into the yoke." : "";
             case "hitchhorse": return _realm.HitchHorse(me) ? "Your horse takes the weight." : "It is too weak for that.";
-            case "unhitch": return me.ByHorse ? _realm.Unhitch(me, at) ? "Your horse is free of the cart." : "Not with such a load." : _realm.Unhitch(me, at) ? "The ox goes back to the grass." : "Not here, or not with such a load.";
+            case "unhitch": return me.ByHand ? _realm.Unhitch(me, at) ? "You set the cart down." : "Not with such a load." : me.ByHorse ? _realm.Unhitch(me, at) ? "Your horse is free of the cart." : "Not with such a load." : _realm.Unhitch(me, at) ? "The ox goes back to the grass." : "Not here, or not with such a load.";
         }
         return null;
     }
@@ -164,7 +165,7 @@ public partial class RealmMain
     void DrawAlong(float delta)
     {
         if (_train == null) AddChild(_train = new Train()); var me = _self;
-        _train.Go(delta, _me.Feet, _me.Feet - _wasAt, _afoot ? me?.Has(Ware.Beast) ?? 0 : 0, _afoot && me is { Hitched: true }, _afoot && me is { HasHorse: true, ByHorse: false }, me is { ByHorse: true }, _me.Seat > 0, _me.Facing); _wasAt = _me.Feet;
+        _train.Go(delta, _me.Feet, _me.Feet - _wasAt, _afoot ? me?.Has(Ware.Beast) ?? 0 : 0, _afoot && me is { Hitched: true }, _afoot && me is { HasHorse: true, ByHorse: false }, me is { ByHorse: true }, _me.Seat > 0, _me.Facing, me is { ByHand: true }); _wasAt = _me.Feet;
         if (_afoot && me != null && _time >= _drankAt + 1)
         {
             // By a brook, a river or a well they drink and fill the skin, and so does the horse.
@@ -195,7 +196,7 @@ public partial class Train : Node3D
         var last = feet; for (int i = _steps.Count - 1; i >= 0; i--) { float d = last.DistanceTo(_steps[i]); if (d >= far) { var p = last.Lerp(_steps[i], far / d); var on = last - p; return (p, Mathf.Atan2(-on.Z, on.X)); } far -= d; last = _steps[i]; }
         return (last - new Vector3(far, 0, 0), 0);
     }
-    public void Go(float delta, Vector3 feet, Vector3 moved, int led, bool cart, bool horse, bool horseCart, bool ridden, float facing)
+    public void Go(float delta, Vector3 feet, Vector3 moved, int led, bool cart, bool horse, bool horseCart, bool ridden, float facing, bool byHand = false)
     {
         _clock += delta; feet.Y = 0; if (_steps.Count == 0 || moved.Length() > 12) { _steps.Clear(); for (int i = 24; i > 0; i--) _steps.Add(feet - new Vector3(i * 0.5f, 0, 0)); }
         if (feet.DistanceTo(_steps[^1]) > 0.5f) { _steps.Add(feet); if (_steps.Count > 60) _steps.RemoveAt(0); }
@@ -203,7 +204,8 @@ public partial class Train : Node3D
         // A horse goes under its rider, or comes along behind.
         if (ridden) Put(_horse, 1, _ => (feet, facing), walks); else if (!horseCart) { Put(_horse, horse ? 1 : 0, _ => Behind(back, feet), walks); if (horse) back += 2.6f; }
         if (horseCart) Put(_oxen, 0, _ => default, walks);
-        Put(horseCart ? _horse : _oxen, cart ? 1 : 0, _ => { var at = Behind(back, feet); back += 3.0f; return at; }, walks);
+        if (byHand) Put(_oxen, 0, _ => default, walks);      // by the shafts there is nothing before the cart but whoever pulls it
+        else Put(horseCart ? _horse : _oxen, cart ? 1 : 0, _ => { var at = Behind(back, feet); back += 3.0f; return at; }, walks);
         _cart.Visible = cart; if (cart) { var (at, turn) = Behind(back, feet); _cart.Transform = new Transform3D(new Basis(Vector3.Up, turn), at); back += 3.2f; }
         Put(_cows, led, i => { var (at, turn) = Behind(back + i / 2 * 2.5f, feet); return (at + new Vector3(Mathf.Sin(turn), 0, Mathf.Cos(turn)) * (i % 2 == 0 ? -0.6f : 0.6f), turn); }, walks);
     }

@@ -164,7 +164,7 @@ public partial class OnlineMain : Node3D
     Train? Follow(Train? train, float delta, Vector3 feet, Vector3 was, Along a, float facing)
     {
         if (train == null) { if (a == default) return null; AddChild(train = new Train()); }
-        train.Go(delta, feet, feet - was, a.Led, a.Cart, a.Horse && !a.ByHorse, a.ByHorse, a.Riding, facing); return train;
+        train.Go(delta, feet, feet - was, a.Led, a.Cart, a.Horse && !a.ByHorse, a.ByHorse, a.Riding, facing, a.ByHand); return train;
     }
     /// <summary>The players' workshops, as far as they are built, their heaps, and their chests, beds, hearths and bars.</summary>
     readonly List<OmniLight3D> _fireLights = new();

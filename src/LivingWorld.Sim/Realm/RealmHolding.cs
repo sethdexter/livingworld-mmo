@@ -7,11 +7,15 @@ public sealed partial class Settler
     public double DayLeft(int day) => WorkedOn == day ? Math.Max(0, 1 - Worked) : 1;
     /// <summary>A cart of their own, and whether an ox of theirs is before it. Then the cart carries what the back cannot.</summary>
     public bool HasCart { get; internal set; } public bool Hitched { get; internal set; }
+    /// <summary>They have their cart by the shafts themselves: no beast before it, less on it, and slow going.</summary>
+    public bool ByHand { get; internal set; }
     /// <summary>True if what is before the cart is their horse and not an ox.</summary>
     public bool ByHorse { get; internal set; }
-    public const int OnTheCart = 600, OnTheRope = 4;
+    public const int OnTheCart = 600, OnTheRope = 4, ByHandOnTheCart = 250;
+    /// <summary>What their cart takes as it is drawn now, in kilograms.</summary>
+    public int CartHolds => ByHand ? ByHandOnTheCart : OnTheCart;
     /// <summary>How many kilograms they can take along.</summary>
-    public int Limit => Labour.CarryLimit + (Hitched ? OnTheCart : 0) + (HasHorse ? InTheBags : 0);
+    public int Limit => Labour.CarryLimit + (Hitched ? CartHolds : 0) + (HasHorse ? InTheBags : 0);
 }
 
 /// <summary>
@@ -289,7 +293,11 @@ public sealed partial class Realm
     public bool Hitch(Settler who, Point at) { if (!who.HasCart || who.Hitched || who.Riding || !InVillage(who, at, out var h) || h.Oxen < 1) return false; h.Books.Oxen--; who.Hitched = true; who.Touch(); return true; }
     /// <summary>Puts their horse before the cart. It is with them, so that can be done anywhere.</summary>
     public bool HitchHorse(Settler who) { if (!who.HasCart || who.Hitched || who.Riding || !who.HasHorse || who.HorseFed < 0.15 || who.HorseDry > 2) return false; who.Hitched = who.ByHorse = true; who.RodeOn = Day; who.Touch(); return true; }
-    public bool Unhitch(Settler who, Point at) { if (who.ByHorse) { if (who.Weight > who.Limit - Settler.OnTheCart) return false; who.Hitched = who.ByHorse = false; who.Touch(); return true; } if (!who.Hitched || who.Weight > Labour.CarryLimit || Village(at) is not { } s || HoldingOf(who) is { } h && h.Place != s.Id) return false; who.Hitched = false; Hold(who, s, at).Books.Oxen++; who.Touch(); return true; }
+    /// <summary>Takes their cart by the shafts themselves, anywhere: a quarter of a tonne on it and no more, and slowly, so not far.</summary>
+    public bool TakeShafts(Settler who) { if (!who.HasCart || who.Hitched || who.Riding) return false; who.Hitched = who.ByHand = true; who.Touch(); return true; }
+    /// <summary>A cart put together out of the builder's pieces is a cart like any other: theirs, and by the shafts at once.</summary>
+    public bool CartBuilt(Settler who) { if (who.HasCart) return false; who.HasCart = true; return TakeShafts(who); }
+    public bool Unhitch(Settler who, Point at) { if (who.ByHand) { if (who.Weight > who.Limit - Settler.ByHandOnTheCart) return false; who.Hitched = who.ByHand = false; who.Touch(); return true; } if (who.ByHorse) { if (who.Weight > who.Limit - Settler.OnTheCart) return false; who.Hitched = who.ByHorse = false; who.Touch(); return true; } if (!who.Hitched || who.Weight > Labour.CarryLimit || Village(at) is not { } s || HoldingOf(who) is { } h && h.Place != s.Id) return false; who.Hitched = false; Hold(who, s, at).Books.Oxen++; who.Touch(); return true; }
 
     // ---- others' work ----
 
@@ -318,7 +326,7 @@ public sealed partial class Realm
             for (int w = 0; w <= (int)Ware.Cheese; w++) h.Books.Stock[w] *= (float)(Callings.Lasts[w] * Callings.Lasts[w]);
             if (!Places[h.Place].Living && Places.Where(s => s.Living).OrderBy(s => Map.Distance(s.Centre, h.At)).FirstOrDefault() is { } next) { h.Word = $"Nobody lives by your land any more. What you had there is looked after in {next.Name}."; h.Books.Place = next.Id; if (h.Strips.Count == 0) h.At = Near(next.Centre, next.Streets.Reach + 20, h.Books.Place); }
         }
-        foreach (var who in _settlers) if (who.Hitched && !who.ByHorse && _rng.Chance(1 / (OxYears * World.DaysPerYear))) { who.Hitched = false; who.Take(Ware.Meat, (int)MeatAHead); who.Touch(); }
+        foreach (var who in _settlers) if (who.Hitched && !who.ByHorse && !who.ByHand && _rng.Chance(1 / (OxYears * World.DaysPerYear))) { who.Hitched = false; who.Take(Ware.Meat, (int)MeatAHead); who.Touch(); }
         _holdings.RemoveAll(h => h.Empty);
     }
 }

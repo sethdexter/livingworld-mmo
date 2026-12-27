@@ -130,6 +130,12 @@ public partial class RealmMain
             _hud.Flash(no ?? made);
             return;
         }
+        // A cart is no part of a building: whoever puts one together has it by the shafts, and it goes with them.
+        if (part.Piece == "cart")
+        {
+            string said; lock (_gate) { if (_self.HasCart) said = "You have a cart already. L: your cart."; else if (!_self.CanPutUp(part)) said = $"{part.Label} takes {part.Planks} planks, and you carry {_self.Has(Stuff.Plank)}."; else { _self.PutUp(part); said = _realm.CartBuilt(_self) ? $"You have a cart, by the shafts. It holds {Settler.ByHandOnTheCart} kg more. L sets it down." : "You have a cart. L: your cart."; } }
+            _hud.Flash(said); return;
+        }
         if (!_self.CanPutUp(part)) { _hud.Flash($"{part.Label} takes {part.Planks} planks and {part.Blocks} blocks, and you carry {_self.Has(Stuff.Plank)} and {_self.Has(Stuff.Block)}."); return; }
         if (_built.Put(true))
         {

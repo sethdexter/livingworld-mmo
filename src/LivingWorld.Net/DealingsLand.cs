@@ -61,8 +61,8 @@ sealed partial class Dealings
             if (sold.Count > 0) rows.Add(new("A horse carries you about twice as fast as your feet, and 60 kg more. It wants grain when you ride it.", new Knob("horses", "Ask who would sell one", true)));
             else if (_realm.Families.Where(f => f is { Gone: false, Horses: > 0, Trip: null }).Select(f => _realm.Places[f.Place]).OrderBy(p => Map.Distance(p.Centre, at)).FirstOrDefault() is { } where) rows.Add(new($"[color=#998c75]Nobody here has a horse to sell. The nearest is in {where.Name}, {Map.Distance(where.Centre, at) / 1000:0.0} km off.[/color]"));
         }
-        if (!me.HasCart) rows.Add(new($"A cart would carry {Settler.OnTheCart} kg more behind an ox. It takes {Realm.PlanksForACart} planks and wears a tool.", ("cart", "Make a cart", me.Has(Ware.Plank) >= Realm.PlanksForACart && me.Has(Ware.Tool) > 0)));
-        else rows.Add(me.Hitched ? new(me.ByHorse ? "Your horse is before your cart. It eats as on a day you ride." : "Your ox and cart are with you.", ("unhitch", me.ByHorse ? "Take the horse out" : "Take the ox out", me.Weight <= me.Limit - Settler.OnTheCart)) : new("You have a cart.", ("hitch", "Put an ox before it", about && h!.Oxen > 0), ("hitchhorse", "Put your horse before it", me.HasHorse && !me.Riding)));
+        if (!me.HasCart) rows.Add(new($"A cart carries {Settler.ByHandOnTheCart} kg more pulled by hand, slowly, and {Settler.OnTheCart} kg behind an ox or a horse. It takes {Realm.PlanksForACart} planks and wears a tool.", ("cart", "Make a cart", me.Has(Ware.Plank) >= Realm.PlanksForACart && me.Has(Ware.Tool) > 0)));
+        else rows.Add(me.Hitched ? new(me.ByHand ? "You have your cart by the shafts. It is slow going." : me.ByHorse ? "Your horse is before your cart. It eats as on a day you ride." : "Your ox and cart are with you.", ("unhitch", me.ByHand ? "Set the cart down" : me.ByHorse ? "Take the horse out" : "Take the ox out", me.Weight <= me.Limit - me.CartHolds)) : new("You have a cart.", ("shafts", "Pull it yourself", !me.Riding), ("hitch", "Put an ox before it", about && h!.Oxen > 0), ("hitchhorse", "Put your horse before it", me.HasHorse && !me.Riding)));
     }
     /// <summary>A strip by where it lies: a second press on the same button must not reach the next strip in the list.</summary>
     static string Spot(Croft x) => $"{(int)Math.Round(x.At.X)}:{(int)Math.Round(x.At.Y)}";
@@ -88,10 +88,11 @@ sealed partial class Dealings
             case "unyoke": return _realm.Unyoke(me, at) ? "It goes back to the grass." : "";
             case "butcher": return _realm.Butcher(me, at) ? "Meat and a hide lie on your heap." : "";
             case "mount": Open(""); return Ride(true); case "dismount": return Ride(false);
-            case "cart": return _realm.MakeCart(me) ? "You have a cart. It wants an ox." : "You have not the wood for it.";
+            case "cart": return _realm.MakeCart(me) ? "You have a cart. Pull it yourself, or put an ox or a horse before it." : "You have not the wood for it.";
+            case "shafts": return _realm.TakeShafts(me) ? $"You take the cart by the shafts. It holds {Settler.ByHandOnTheCart} kg more, and you go slowly." : "Not from the saddle.";
             case "hitch": return _realm.Hitch(me, at) ? "The ox leans into the yoke." : "";
             case "hitchhorse": return _realm.HitchHorse(me) ? "Your horse takes the weight." : "It is too weak for that.";
-            case "unhitch": return me.ByHorse ? _realm.Unhitch(me, at) ? "Your horse is free of the cart." : "Not with such a load." : _realm.Unhitch(me, at) ? "The ox goes back to the grass." : "Not here, or not with such a load.";
+            case "unhitch": return me.ByHand ? _realm.Unhitch(me, at) ? "You set the cart down." : "Not with such a load." : me.ByHorse ? _realm.Unhitch(me, at) ? "Your horse is free of the cart." : "Not with such a load." : _realm.Unhitch(me, at) ? "The ox goes back to the grass." : "Not here, or not with such a load.";
         }
         return null;
     }
