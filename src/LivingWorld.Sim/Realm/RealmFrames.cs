@@ -495,6 +495,15 @@ public sealed partial class RealmFrames
             void Go(double leaves, Point to, bool inside, string says, bool works = false, Point? faces = null, Pose pose = Pose.None) { at = Math.Max(at, leaves); b.Day.Enqueue(new Errand { Leaves = at, To = to, Inside = inside, Works = works, Faces = faces, Says = says, Pose = pose }); }
             // Home is the fireside: within doors for whoever has a roof, and by the fire before the tent for whoever has not.
             Point seat = default; void Home(string says) => Go(at, seat, !h.Out, says, faces: h.Fire, pose: h.Out ? Pose.Sits : Pose.None);
+            if (r.TrodToday(id) is { } trod)
+            {
+                // On the road for reasons of their own: the day's stretch of it, and then a roof where it ends.
+                b.Pace = Math.Max(1050, (trod.To - trod.From) / 9.5); bool home_ = trod.Toward == f.Place && r.Abroad(id) == null;
+                b.Day.Enqueue(new Errand { Leaves = wake + 0.5, Path = new List<Point>(trod.Path), From = trod.From, Until = trod.To, Says = home_ || trod.Toward == f.Place ? $"Is on the road home to {s.Name}" : $"Is on the road to {r.Places[trod.Toward].Name}" });
+                if (home_) b.Day.Enqueue(new Errand { Leaves = wake + 0.5, To = home, Inside = true, Says = "Is home from the road" }); else if (r.Abroad(id) is { Stays: >= 0 }) b.Day.Enqueue(new Errand { Leaves = wake + 0.5, To = Bed(r.Places[trod.Toward], p), Inside = true, Says = $"Is staying in {r.Places[trod.Toward].Name}" });
+                continue;
+            }
+            if (r.Abroad(id) is { } far) { if (far.Stays >= 0) b.Day.Enqueue(new Errand { Leaves = wake + 0.5, To = Bed(r.Places[far.To], p), Inside = true, Says = $"Is staying in {r.Places[far.To].Name}" }); continue; }
             if (f.Went is { } went && went.Who == id || f.Trip?.Who == id && f.Trip.Packed && !(f.Trip.Stays >= 0 && minding.ContainsKey(id))) { Road(b, f, id, wake, home); continue; }
             if (p.Sick) { Go(wake, home, true, "Lies sick at home", pose: Pose.Sleeps); continue; }
             if (age < 5) { Small(f, p, b, h, id, age, day, winter); continue; }

@@ -131,7 +131,7 @@ public sealed partial class Realm
         _passages.RemoveAll(p => p.Aboard && p.Leaves < Day || !_coaches.Exists(c => c.Id == p.Coach));
         foreach (var w in _wayfarers.ToArray()) Rouses(w);
         foreach (var c in _coaches.ToArray()) Drives(c);
-        foreach (var w in _wayfarers.ToArray()) if (_wayfarers.Contains(w)) Walks(w);
+        _trod.Clear(); foreach (var w in _wayfarers.ToArray()) if (_wayfarers.Contains(w)) Walks(w);
         foreach (var c in _coaches) { c.Brings += 0.04 * (c.TookToday - c.Brings); c.Costs += 0.04 * (c.SpentToday - c.Costs); }
         if (!Coaches) return;
         for (int id = Day % 8; id < Souls.Count; id += 8) Thinks(Souls[id]);
@@ -305,11 +305,16 @@ public sealed partial class Realm
     bool Hale(Soul p) => p.Years(Day) is >= 14 and <= 65 && !p.Sick && p.Health > 0.5;
 
     /// <summary>A day's walk for whoever walks. Most are there by evening.</summary>
+    readonly Dictionary<int, (List<Point> Path, double From, double To, int Toward)> _trod = new();
+    /// <summary>The stretch of road somebody walks today for reasons of their own, and the place it leads to. Null if they are not on the road.</summary>
+    public (List<Point> Path, double From, double To, int Toward)? TrodToday(int soul) => _trod.TryGetValue(soul, out var t) ? t : null;
     void Walks(Wayfarer w)
     {
         if (w.Waits || w.Coach >= 0 || w.Stays >= 0) return; var p = Souls[w.Who]; if (p.Taken == Day) return; var f = Families[p.Family]; var (a, b) = w.Homeward ? (Places[w.To], Places[f.Place]) : (Places[f.Place], Places[w.To]);
+        // Those bound the same way set out the same morning, every third day, for company on the road. Whoever goes for a healer, and the odd one who will not wait, goes alone.
+        if (w.Path == null && w.Reason != Reason.Healer && (Day + a.Id + b.Id) % 3 != 0 && Own(p.Seed, w.Since, 231) > 0.15) return;
         if (w.Path == null) { var way = Road(a, b); if (way.Path == null) { Home_(w); return; } w.Path = way.Path; w.Metres = way.Metres; w.Gone = 0; }
-        w.Before = w.Gone; w.Gone = Math.Min(w.Metres, w.Gone + Walk * 9 * (p.Sick ? 0.5 : 1) * (Season == 3 ? 0.8 : 1)); Busy(p); p.At = TownPlan.Along(w.Path, w.Gone); OnFootRobbed(w, f);
+        w.Before = w.Gone; _trod[w.Who] = (w.Path, w.Before, Math.Min(w.Metres, w.Gone + Walk * 9 * (f.Horses > 0 && f.Trip == null ? 1.8 : 1)), w.Homeward ? f.Place : w.To); w.Gone = Math.Min(w.Metres, w.Gone + Walk * 9 * (f.Horses > 0 && f.Trip == null ? 1.8 : 1) * (p.Sick ? 0.5 : 1) * (Season == 3 ? 0.8 : 1)); Busy(p); p.At = TownPlan.Along(w.Path, w.Gone); OnFootRobbed(w, f);
         if (!p.Alive) return; if (w.Gone < w.Metres) { Benighted(f, p.At); return; }
         Tread.Walk(w.Path, 0.03f); Wade(w.Path); Arrives(w);
     }
@@ -319,7 +324,8 @@ public sealed partial class Realm
         {
             if (clan.Lurk is not { } lair || lair.Members.Count == 0) continue; bool met = false; for (double at = w.Before; at <= w.Gone && !met; at += 120) met = Map.Distance(TownPlan.Along(w.Path!, at), lair.At) < 260; if (!met) continue;
             // Somebody alone goes round, or hides till they have passed, more often than a cart can.
-            if (_rng.Chance(0.5)) continue; var p = Souls[w.Who]; long toll = (long)(Math.Max(0, f.Coins) * 0.12); f.Coins -= toll; clan.Coins += toll; lair.Took += toll / 40.0 + 4; p.Health = Math.Min(p.Health, 0.6);
+            int beside = _wayfarers.Count(o => o != w && o.Path != null && o.Homeward == w.Homeward && o.To == w.To && Math.Abs(o.Gone - w.Gone) < 400);        // a company is let be more often
+            if (_rng.Chance(1 - 0.5 / (1 + beside))) continue; var p = Souls[w.Who]; long toll = (long)(Math.Max(0, f.Coins) * 0.12); f.Coins -= toll; clan.Coins += toll; lair.Took += toll / 40.0 + 4; p.Health = Math.Min(p.Health, 0.6);
             int from = StandsIn(w), to = BoundFor(w); var key = (Math.Min(from, to), Math.Max(from, to)); _peril[key] = Math.Min(0.95, _peril.GetValueOrDefault(key) + 0.2); Tell("robbery", $"{p.Name} of {Places[f.Place].Name} is robbed by trolls on the road."); return;
         }
     }

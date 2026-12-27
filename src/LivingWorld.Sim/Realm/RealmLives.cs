@@ -206,7 +206,7 @@ public sealed partial class Realm
         foreach (var c in Callings.All)
         {
             // Whoever serves waits for custom all day, as the healer and the priest do: an idle bar leaves no day for anything else.
-            double felt = Prospect(p, f, s, c, out double busy); if ((c.Job == Job.Coachman || c.Craft && c.Makes.Length > 0 && !Callings.Service(c.Makes[0].W)) && felt > 0) felt += (1 - busy) * aside; felt *= (0.82 + 0.36 * Own(p.Seed, (int)c.Job, 52));
+            double felt = Prospect(p, f, s, c, out double busy); if ((c.Job == Job.Coachman || c.Craft && c.Makes.Length > 0 && !Callings.Service(c.Makes[0].W)) && felt > 0) felt += (1 - busy) * aside * (c.Job == Job.Coachman ? 1.25 : 1); felt *= (0.82 + 0.36 * Own(p.Seed, (int)c.Job, 52));
             if (c.Job == p.Calling) { now = felt; felt *= (c.Job == Job.Farmer ? 1.5 : 1.25) + 0.5 * p.Nature.Steady; }          // better the trade you know
             if (felt > best) { (second, spare) = (first, best); best = felt; first = c.Job; } else if (felt > spare) { spare = felt; second = c.Job; }
             if (!c.Craft && c.Job != Job.Farmer && (c.Job == Job.Builder || !Callings.Service(c.Makes[0].W)) && felt > plain) { plain = felt; simple = c.Job; }
