@@ -14,6 +14,8 @@ public sealed class WorldOptions
 public sealed partial class World
 {
     public const int DaysPerYear = 120;
+    /// <summary>The age from which anybody, villager or player, may be courted, marry or have a child. Work begins sooner; this does not.</summary>
+    public const int OfAge = 18;
     public const int Goods = 6;
 
     public readonly List<Person> People = new();

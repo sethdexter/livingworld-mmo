@@ -54,7 +54,7 @@ public sealed partial class World
             var a = NewPerson(Side.Town, age); Join(a, h); settled++;
             if (settled < people && _rng.Chance(0.8))
             {
-                var b = NewPerson(Side.Town, Math.Max(16, age - 4 + _rng.Next(8))); Join(b, h); settled++;
+                var b = NewPerson(Side.Town, Math.Max(World.OfAge, age - 4 + _rng.Next(8))); Join(b, h); settled++;
                 a.Spouse = b.Id; b.Spouse = a.Id;
                 for (int k = _rng.Next(4); k > 0 && settled < people; k--) { Join(NewPerson(Side.Town, _rng.Next(Math.Min(14, Math.Max(1, age - 16)))), h); settled++; }
             }
@@ -190,7 +190,7 @@ public sealed partial class World
         if (!o.Alive || o.Side != p.Side || o.Household == p.Household || !o.IsAdult(Day)) return;
         Remember(p, o.Id, 10, MemoryKind.Friend);
         Remember(o, p.Id, 10, MemoryKind.Friend);
-        if (p.Spouse < 0 && o.Spouse < 0 && Math.Abs(p.BornDay - o.BornDay) < 8 * DaysPerYear && _rng.Chance(0.35)) Marry(p, o);
+        if (p.Spouse < 0 && o.Spouse < 0 && (Day - p.BornDay) / DaysPerYear >= World.OfAge && (Day - o.BornDay) / DaysPerYear >= World.OfAge && Math.Abs(p.BornDay - o.BornDay) < 8 * DaysPerYear && _rng.Chance(0.35)) Marry(p, o);
     }
 
     void Marry(Person a, Person b)
@@ -286,7 +286,7 @@ public sealed partial class World
         double yearly = age < 5 ? 0.02 : age < 50 ? 0.004 : age < 65 ? 0.03 : age < 75 ? 0.1 : 0.3;
         if (p.Health <= 0) { if (p.HungryDays > 4) Today.Starved++; Die(p, p.HungryDays > 4 ? "starves" : "dies of illness"); return; }
         if (_rng.Chance(yearly / DaysPerYear)) { Die(p, "dies of old age or misfortune"); return; }
-        if (p.Spouse > p.Id && age is >= 18 and <= 42 && p.HungryDays == 0 && h.Members.Count < 7 && h.House >= 0 && h.Coins > 1000 && _rng.Chance(0.0021))
+        if (p.Spouse > p.Id && age is >= World.OfAge and <= 42 && (Day - People[p.Spouse].BornDay) / DaysPerYear >= World.OfAge && p.HungryDays == 0 && h.Members.Count < 7 && h.House >= 0 && h.Coins > 1000 && _rng.Chance(0.0021))
         {
             var child = NewPerson(Side.Town, 0);
             child.Nature = Nature.Child(p.Nature, People[p.Spouse].Nature, child.Seed);

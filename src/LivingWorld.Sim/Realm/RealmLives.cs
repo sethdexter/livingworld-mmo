@@ -59,12 +59,12 @@ public sealed partial class Realm
             int age = p.Years(Day); var f = Families[p.Family]; double per = Month / (double)World.DaysPerYear;
             double yearly = age < 1 ? 0.07 : age < 5 ? 0.02 : 0.004 + 0.00004 * Math.Exp(0.105 * age);
             if (_rng.Chance(yearly * per * (1.6 - 0.6 * p.Health))) { Die(p, age < 2 ? "in the cradle" : age > 60 ? "of old age" : "after an accident"); continue; }
-            if (p.Woman && p.Spouse >= 0 && age is >= 17 and <= 42 && f.Hunger < 0.15 && f.Members.Count < 9 && !f.Members.Exists(i => Souls[i].Mother == id && Day - Souls[i].BornDay < 1.7 * World.DaysPerYear) && _rng.Chance(0.42 * per * (age > 35 ? 0.5 : 1)))
+            if (p.Woman && p.Spouse >= 0 && age is >= World.OfAge and <= 42 && Souls[p.Spouse].Years(Day) >= World.OfAge && f.Hunger < 0.15 && f.Members.Count < 9 && !f.Members.Exists(i => Souls[i].Mother == id && Day - Souls[i].BornDay < 1.7 * World.DaysPerYear) && _rng.Chance(0.42 * per * (age > 35 ? 0.5 : 1)))
             {
                 var child = Born(p.Name.Split(' ')[^1], 0, f, _rng.Chance(0.5)); child.BornDay = Day; child.Mother = id; child.Father = p.Spouse;
                 child.Nature = Nature.Child(p.Nature, Souls[p.Spouse].Nature, child.Seed); Births++;
             }
-            if (p.Spouse < 0 && age is >= 17 and < 50) Court(p, f);
+            if (p.Spouse < 0 && age is >= World.OfAge and < 50) Court(p, f);
         }
         foreach (var f in Families) if (!f.Gone && (Day + f.Id * 7) % 60 == 0) Settle(f);
         foreach (var f in Families) if (!f.Gone && f.GoesTo >= 0) GoForAHouse(f);
@@ -115,7 +115,7 @@ public sealed partial class Realm
             var where = _rng.Chance(0.85) ? s : Places[_rng.Next(Places.Count)]; if (where.Families.Count == 0 || where.Market != s.Market && !_rng.Chance(0.3)) continue;
             var o = Families[where.Families[_rng.Next(where.Families.Count)]]; if (o == f || o.Members.Count == 0) continue;
             var q = Souls[o.Members[_rng.Next(o.Members.Count)]];
-            if (q.Woman == p.Woman || q.Spouse >= 0 || q.Years(Day) is < 17 or > 50 || Math.Abs(q.BornDay - p.BornDay) > 9 * World.DaysPerYear) continue;
+            if (q.Woman == p.Woman || q.Spouse >= 0 || q.Years(Day) is < World.OfAge or > 50 || Math.Abs(q.BornDay - p.BornDay) > 9 * World.DaysPerYear) continue;
             if (p.Mother >= 0 && (p.Mother == q.Mother || p.Mother == q.Id) || q.Mother == p.Id) continue;
             double likes = Own(p.Seed, q.Seed, 51) * 0.7 + 0.3 * (1 - Math.Abs(p.Nature.Diligent - q.Nature.Diligent)); if (likes > best) { best = likes; match = q; }
         }

@@ -135,7 +135,7 @@ public sealed partial class Realm
         var f = new Family { Id = Families.Count, Place = s.Id, MovedDay = Day }; Families.Add(f); s.Families.Add(f.Id);
         string name = World.Last[_rng.Next(World.Last.Length)];
         int age = 19 + _rng.Next(16);
-        var a = Born(name, age, f, false); var b = Born(name, Math.Max(17, age - 3 + _rng.Next(6)), f, true); a.Spouse = b.Id; b.Spouse = a.Id;
+        var a = Born(name, age, f, false); var b = Born(name, Math.Max(World.OfAge, age - 3 + _rng.Next(6)), f, true); a.Spouse = b.Id; b.Spouse = a.Id;
         int children = Math.Min(_rng.Next(5), Math.Max(0, age - 18));
         for (int i = 0; i < children; i++) { var c = Born(name, _rng.Next(Math.Max(1, Math.Min(13, age - 18))), f, _rng.Chance(0.5)); c.Father = a.Id; c.Mother = b.Id; }
         // Most have worked the land. Some learned a trade where they come from, and hope to live by it.
