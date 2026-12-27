@@ -253,7 +253,12 @@ public sealed partial class RealmFrames
                 }
                 else Claim(b.At, hour, free, room);
             }
-            { var all = b.Day.ToArray(); for (int i = 0; i < all.Length; i++) if (all[i] is { Path: not null } road) Claim(TownPlan.Along(road.Path, road.Until), road.Leaves, i + 1 < all.Length ? all[i + 1].Leaves + 0.01 : 30, room); }
+            { var all = b.Day.ToArray(); for (int i = 0; i < all.Length; i++) if (all[i] is { Path: not null } road)
+                {
+                    // Whoever comes by a way to where somebody already stands stops a step or two short of them.
+                    double till = i + 1 < all.Length ? all[i + 1].Leaves + 0.01 : 30; for (int k = 0; k < 4 && road.Until > 1.5 && Taken(TownPlan.Along(road.Path, road.Until), road.Leaves, till, room); k++) road.Until -= 0.75;
+                    Claim(TownPlan.Along(road.Path, road.Until), road.Leaves, till, room);
+                } }
             if (!fixed_.Contains(id)) continue; var day_ = b.Day.ToArray(); var stall = _counters.First(c => c.Who == id).At; double sx = -Math.Sin(stall.Facing), sy = Math.Cos(stall.Facing);
             for (int i = 0; i < day_.Length; i++)
                 if (day_[i] is { Inside: false, Path: null, Works: true } e)
