@@ -89,6 +89,8 @@ public sealed partial class Realm
         if (Land.At(at) < 0) return "The land ends here.";
         if (Land.Wet(at)) return "That is water.";
         if (BuiltNear(at, 2, who)) return "Somebody else has built there.";
+        // Nobody builds or sets anything down before a household's door.
+        foreach (var h in Houses) if (h.Household >= 0 && Map.Distance(h.Pitch.Middle, at) < 16) { var (x, front, _) = Architect.WayIn(h.Design); if (Map.Distance(h.Pitch.On(x, front + 1.2), at) < 2.2) return $"That is the way in to the {NameOf(Families[h.Household])} family's house."; }
         if (SteadOf(who) is { } stead)
         {
             foreach (var c in stead.Down) if (Math.Abs(c.X - at.X) <= 1 && Math.Abs(c.Y - at.Y) <= 1) return "What stood here was pulled down. Clear away what is left of it first.";

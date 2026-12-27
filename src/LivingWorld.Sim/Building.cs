@@ -489,6 +489,9 @@ public sealed class Lots
         return best;
     }
 
+    /// <summary>How far from the middle of a doorway nothing loose may stand.</summary>
+    public const float WayClear = 0.95f;
+    public static bool Doorway(string piece) => piece.Contains("_door") && !piece.StartsWith("door_");
     /// <summary>Why a piece cannot go where it is aimed, in words for the builder, or null if it can.</summary>
     public string? Refusal(in Aim aim)
     {
@@ -497,6 +500,9 @@ public sealed class Lots
             if (Math.Abs(aim.X - lot.X) > Lot.Reach + Cell || Math.Abs(aim.Z - lot.Z) > Lot.Reach + Cell) continue;
             foreach (var p in lot.Pieces)
             {
+                // Nothing loose is set down in a doorway or on the step either side of it, and no doorway is made where something stands.
+                if (Math.Abs(p.Y - aim.Y) < 0.1f && (aim.Part.Role == Role.Thing && Doorway(p.Piece) || Doorway(aim.Part.Piece) && PartOf(p.Piece) is { Role: Role.Thing }))
+                { float dx = lot.X + p.X - aim.X, dz = lot.Z + p.Z - aim.Z; if (dx * dx + dz * dz < WayClear * WayClear) return aim.Part.Role == Role.Thing ? "That would stand in a doorway. The way in is kept clear." : "Something stands where the way in would be. Move it first."; }
                 if (Math.Abs(lot.X + p.X - aim.X) > 0.1f || Math.Abs(lot.Z + p.Z - aim.Z) > 0.1f || Math.Abs(p.Y - aim.Y) > 0.1f) continue;
                 if (PartOf(p.Piece) is not { } there) continue;
                 bool same = there.Role == aim.Part.Role && aim.Part.Role switch

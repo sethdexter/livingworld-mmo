@@ -121,6 +121,8 @@ public static class Architect
     static int BackFrom(in Design d) => d.Wide - d.BackWide;
 
     /// <summary>The column the front door is in: never the last, where the hearth and the table are.</summary>
+    /// <summary>Where the front door of a design is and the middle of the cell behind it, measured as its pieces are.</summary>
+    public static (float X, float Front, float Inside) WayIn(in Design d) => ((d.Left + DoorAt(d)) * Cell + 1, Front, Front - 1);
     static int DoorAt(in Design d) => d.Wide == 2 ? 0 : (int)(Roll(d, 51) * 2);
 
     /// <summary>
