@@ -171,7 +171,7 @@ public sealed partial class Realm
         double kit = GearFor(f, c, m); if (kit > 0 && p.Calling != c.Job && f.Coins < kit * 1.1 && !(f.Coins > 2 * m.DaysPay && s.Idle.Exists(x => x.Job == c.Job && x.Family != f.Id))) return 0;        // or they begin at a bench somebody else is not using
         double skill = tried ? p.SkillAt(c.Job) : 0.62; foreach (int k in new[] { p.Mother, p.Father }) if (!tried && k >= 0 && Souls[k].Calling == c.Job) skill = 0.85;
         if (c.Job == Job.Grocer) return m.RawTurnover * 0.16 / hands * (s.Id == m.Seat ? 1 : 0.2);
-        if (c.Job == Job.Coachman) return CoachProspect(p, f, s);
+        if (c.Job == Job.Coachman) return CoachProspect(p, f, s, out busy);
         if (c.Job == Job.Merchant) return Rounds(s) / hands * (0.7 + 0.6 * p.Nature.Restless);
         if (c.Job == Job.Farmer)
         {
@@ -206,7 +206,7 @@ public sealed partial class Realm
         foreach (var c in Callings.All)
         {
             // Whoever serves waits for custom all day, as the healer and the priest do: an idle bar leaves no day for anything else.
-            double felt = Prospect(p, f, s, c, out double busy); if (c.Craft && c.Makes.Length > 0 && felt > 0 && !Callings.Service(c.Makes[0].W)) felt += (1 - busy) * aside; felt *= (0.82 + 0.36 * Own(p.Seed, (int)c.Job, 52));
+            double felt = Prospect(p, f, s, c, out double busy); if ((c.Job == Job.Coachman || c.Craft && c.Makes.Length > 0 && !Callings.Service(c.Makes[0].W)) && felt > 0) felt += (1 - busy) * aside; felt *= (0.82 + 0.36 * Own(p.Seed, (int)c.Job, 52));
             if (c.Job == p.Calling) { now = felt; felt *= (c.Job == Job.Farmer ? 1.5 : 1.25) + 0.5 * p.Nature.Steady; }          // better the trade you know
             if (felt > best) { (second, spare) = (first, best); best = felt; first = c.Job; } else if (felt > spare) { spare = felt; second = c.Job; }
             if (!c.Craft && c.Job != Job.Farmer && (c.Job == Job.Builder || !Callings.Service(c.Makes[0].W)) && felt > plain) { plain = felt; simple = c.Job; }
