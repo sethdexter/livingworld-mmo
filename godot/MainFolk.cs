@@ -123,6 +123,26 @@ public partial class RealmMain
     float? Aim() => _arm != Arm.None && _page == "" && !_unattended ? Keys.Toward(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet) : null;
     static readonly bool _unattended = OS.GetCmdlineUserArgs().Length > 0 && System.Linq.Enumerable.Any(OS.GetCmdlineUserArgs(), a => a.EndsWith("-shots"));
 
+    /// <summary>Where a click sent the feet to use what is there, and whom it meant if it was on somebody.</summary>
+    Vector3? _useThere; int _useWho = -1; float _useFor;
+    /// <summary>How near the pointer has to be to somebody to mean them, how near the feet have to come, how long a press is still a click and not walking after the pointer, and when the errand is given up.</summary>
+    const float ClickTakes = 1.7f, UseWithin = 2.2f, ATap = 0.35f, UseGivenUp = 40;
+    static float Flat(Vector3 a, Vector3 b) => new Vector2(a.X - b.X, a.Z - b.Z).Length();
+    /// <summary>A click on a person, a door, a stall or anything else with a use walks up to it and uses it, as F would there. Any key, a page or a weapon in hand calls it off.</summary>
+    void UseOnArrival(float delta, Vector3 wish)
+    {
+        if (_useThere is not { } there) return; _useFor += delta;
+        if (wish != Vector3.Zero || Rooted || _page != "" || _arm != Arm.None || _useFor > UseGivenUp || _walkHeld && _useFor > ATap) { _useThere = null; return; }
+        if (_useWho >= 0)
+        {
+            int i = _crowd.SeenIds.IndexOf(_useWho); if (i < 0) { _useThere = null; return; } there = _crowd.SeenAt[i];
+            if (Flat(there, _me.Feet) > UseWithin - 0.6f && (_me.Goal is not { } goal || Flat(goal, there) > 2.4f)) { WalkTo(there + (_me.Feet - there).Normalized() * 1.1f); _useThere = there; return; }
+        }
+        if (_me.Goal != null && Flat(there, _me.Feet) > (_useWho >= 0 ? UseWithin - 0.6f : 0.5f)) return;
+        _useThere = null; if (Flat(there, _me.Feet) > UseWithin) return;
+        Look(); if (_hand != Hand.Nothing && (_useWho < 0 || _hand == Hand.Person && _handId == _useWho)) { _me.Goal = null; Use(); }
+    }
+
     /// <summary>Call every frame, before anyone is drawn.</summary>
     void Afoot(float delta)
     {
@@ -133,6 +153,7 @@ public partial class RealmMain
         if (Rooted || _page != "") _runOn = false;
         var wish = Rooted ? Vector3.Zero : Wish(); if (Rooted) _me.Goal = null; var before = _me.Feet;
         if (_walkHeld) { if (!Input.IsMouseButtonPressed(MouseButton.Left) || _arm != Arm.None || Rooted || _page != "") _walkHeld = false; else if (Keys.Ground(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet.Y) is { } on && on.DistanceTo(_me.Feet) is > 0.6f and < 400) WalkTo(on); }
+        UseOnArrival(delta, wish);
         if (wish != Vector3.Zero || _me.Goal != null) { StopFelling(); StopSeeking(); StopTilling(); }
         InTheSaddle();
         StandInTheWay(); bool springs = Springs(ref wish);
@@ -667,7 +688,12 @@ public partial class RealmMain
         if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click)
         {
             if (_arm != Arm.None) { _runOn = false; StrikeAt(click.Position); return true; }
-            if (Keys.Ground(_rig.Cam, click.Position, _me.Feet.Y) is { } hit && hit.DistanceTo(_me.Feet) < 400) { WalkTo(hit); _walkHeld = true; _runOn = false; }
+            if (Keys.Ground(_rig.Cam, click.Position, _me.Feet.Y) is { } hit && hit.DistanceTo(_me.Feet) < 400)
+            {
+                WalkTo(hit); _walkHeld = true; _runOn = false; _useThere = hit; _useWho = -1; _useFor = 0;
+                // The pointer on somebody means them, wherever they have walked to by the time the feet get there.
+                float nearest = ClickTakes; for (int i = 0; i < _crowd.SeenIds.Count; i++) if (Flat(_crowd.SeenAt[i], hit) is var off && off < nearest) { nearest = off; _useWho = _crowd.SeenIds[i]; }
+            }
             return true;
         }
         if (e is InputEventMouseMotion drag && (drag.ButtonMask & MouseButtonMask.Middle) != 0) { _rig.Yaw -= drag.Relative.X * 0.006f; return true; }
