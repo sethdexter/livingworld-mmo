@@ -1,0 +1,516 @@
+From 91463c653f4ae8e6cdc0574bbe7dd95af0b29d0f Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 01:37:42 +0000
+Subject: [PATCH] Friends from the internet: the game asks the router to let
+ them in, and says what to look into when nobody answers
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/Main.cs                                 |   2 +-
+ godot/OnlineDoor.cs                           |  37 +++--
+ godot/OnlineMain.cs                           |   9 +-
+ godot/Sharing.cs                              |   7 +-
+ src/LivingWorld.Net/Address.cs                |   9 ++
+ src/LivingWorld.Net/Router.cs                 | 127 ++++++++++++++++++
+ src/LivingWorld.Net/Visit.cs                  |   3 +-
+ tests/LivingWorld.Net.Tests/Addresses.cs      |   9 ++
+ tests/LivingWorld.Net.Tests/Routers.cs        |  82 +++++++++++
+ tests/LivingWorld.Net.Tests/SharedDealings.cs |  21 +--
+ 10 files changed, 283 insertions(+), 23 deletions(-)
+ create mode 100644 src/LivingWorld.Net/Router.cs
+ create mode 100644 tests/LivingWorld.Net.Tests/Routers.cs
+
+diff --git a/godot/Main.cs b/godot/Main.cs
+index 0d35942b5..d955ccf87 100644
+--- a/godot/Main.cs
++++ b/godot/Main.cs
+@@ -59,7 +59,7 @@ public partial class Main : Node3D
+             SetProcess(false); SetProcessUnhandledInput(false);
+             Node3D land = HostMain.Wanted(args) ? new HostMain { Name = "Host" } : OnlineMain.Wanted(args) ? new OnlineMain { Name = "Online" } : new RealmMain { Name = "Realm" };
+             GetTree().Root.CallDeferred(Node.MethodName.AddChild, land);
+-            if (Array.IndexOf(args, "--together") is >= 0 and var run && run + 1 < args.Length) GetTree().Root.CallDeferred(Node.MethodName.AddChild, new DoorRun { Name = "Door run", Dir = args[run + 1], Closes = args.Contains("--closes"), Own = args.Contains("--own"), Password = Array.IndexOf(args, "--password") is >= 0 and var pw && pw + 1 < args.Length ? args[pw + 1] : "", Join = Array.IndexOf(args, "--join") is >= 0 and var j && j + 1 < args.Length ? args[j + 1] : null });
++            if (Array.IndexOf(args, "--together") is >= 0 and var run && run + 1 < args.Length) GetTree().Root.CallDeferred(Node.MethodName.AddChild, new DoorRun { Name = "Door run", Dir = args[run + 1], Closes = args.Contains("--closes"), Own = args.Contains("--own"), Far = args.Contains("--far"), Password = Array.IndexOf(args, "--password") is >= 0 and var pw && pw + 1 < args.Length ? args[pw + 1] : "", Join = Array.IndexOf(args, "--join") is >= 0 and var j && j + 1 < args.Length ? args[j + 1] : null });
+             QueueFree();
+             return;
+         }
+diff --git a/godot/OnlineDoor.cs b/godot/OnlineDoor.cs
+index 0b466874b..6e2a0c8bb 100644
+--- a/godot/OnlineDoor.cs
++++ b/godot/OnlineDoor.cs
+@@ -15,7 +15,7 @@ namespace LivingWorld.View;
+ public partial class OnlineDoor : CanvasLayer
+ {
+     public required Theme Look; public required RealmMain Behind;
+-    LineEdit _address = null!, _password = null!, _ours = null!; static string _tried = ""; Label _says = null!; Button _join = null!, _open = null!, _own = null!; bool _waits; Nearby? _nearby; VBoxContainer _found = null!; IReadOnlyList<OpenLand>? _shown;
++    LineEdit _address = null!, _password = null!, _ours = null!; CheckBox _far = null!; static string _tried = ""; Label _says = null!; Button _join = null!, _open = null!, _own = null!; bool _waits; Nearby? _nearby; VBoxContainer _found = null!; IReadOnlyList<OpenLand>? _shown;
+     static string LastFile => ProjectSettings.GlobalizePath("user://online/last.address");
+ 
+     public override void _Ready()
+@@ -40,8 +40,10 @@ public partial class OnlineDoor : CanvasLayer
+         Say(copied ? "Or open a land of your own to others. The copy of this one that you have shared goes on as it was left." : "Or open a land of your own to others. This one is copied first, with you and all you have built in it: what you do there together stays in the copy, and this land waits as it is.", 17, all);
+         Say(OnlineMain.HowToReach(), 15, all);
+         var ask = new HBoxContainer(); all.AddChild(ask); ask.AddChild(new Label { Text = "Only those who know this password can come in:" }); _ours = Password("nobody is asked", Sharing.Password, ask); _ours.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
++        _far = new CheckBox { Text = FarOff, FocusMode = Control.FocusModeEnum.None }; all.AddChild(_far); _far.Toggled += on => _far.Text = on ? "Let friends in from the internet too: yes" : FarOff;
++        Say($"The game then asks your router to let UDP port {Protocol.Port} through to this computer, and to shut it again when you leave. It needs a password. Anybody on the internet could knock there while your land is open.", 15, all);
+         _own = Press(copied ? "Open the copy of this land" : "Open this land to others", OpenThis, all);
+-        _open = Press(kept ? "Open the other shared land, as it was left" : "Open a new land (sixteen years are grown first, which takes a few minutes)", () => { Wait(); Sharing.Start(Sharing.LandFile); }, all);
++        _open = Press(kept ? "Open the other shared land, as it was left" : "Open a new land (sixteen years are grown first, which takes a few minutes)", () => { if (Guarded()) { Wait(); Sharing.Start(Sharing.LandFile, null, _far.ButtonPressed); } }, all);
+         all.AddChild(new HSeparator()); _says = Say("", 17, all); _says.Visible = false;
+         Press("Back", Back, all);
+     }
+@@ -55,11 +57,14 @@ public partial class OnlineDoor : CanvasLayer
+     }
+     void Wait() { Still(true); try { Sharing.Password = _ours.Text; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { GD.PrintErr(e); } Tell("The land is being made ready…"); }
+     void Still(bool waits) => _waits = _own.Disabled = _open.Disabled = _join.Disabled = waits;
++    const string FarOff = "Let friends in from the internet too: no";
++    /// <summary>A land that the whole internet can knock at has a password, or is not opened.</summary>
++    bool Guarded() { if (!_far.ButtonPressed || _ours.Text.Trim() != "") return true; Tell("To let friends in from the internet, first set a password, and tell it only to them."); return false; }
+     void OpenThis()
+     {
+-        string to = Sharing.CopyOf(Behind.Seed); if (Carrying.Is(to)) { Wait(); Sharing.Start(to); return; }
++        if (!Guarded()) return; string to = Sharing.CopyOf(Behind.Seed); if (Carrying.Is(to)) { Wait(); Sharing.Start(to, null, _far.ButtonPressed); return; }
+         if (!Behind.KeepAsItIs(out string land, out string? built)) { Tell(NotSaved); return; }
+-        string me = OnlineMain.SecretHere(); Wait(); Sharing.Start(to, () => Carrying.Copy(land, built, me, to));
++        string me = OnlineMain.SecretHere(); Wait(); Sharing.Start(to, () => Carrying.Copy(land, built, me, to), _far.ButtonPressed);
+     }
+     const string NotSaved = "Your own land could not be saved, so it stays open. See the log.";
+     void Back() { if (_waits) Sharing.Stop(); Behind.ProcessMode = ProcessModeEnum.Inherit; QueueFree(); }
+@@ -119,7 +124,14 @@ public partial class OnlineMain
+ {
+     /// <summary>Where to go, when it was chosen in the game and not on the command line.</summary>
+     public (string Host, int Port, string Password)? To;
+-    Button _away = null!; double _sure = -1; readonly string _openAt = Address.Here() is { Length: > 0 } here ? $"Open to others at {here[0]}" : "Open to others, but this computer is on no network";
++    Button _away = null!; double _sure = -1; Button _copy = null!; string? _outside; bool _toldOfRouter; readonly string _openHere = Address.Here() is { Length: > 0 } here ? $"Open to others at {here[0]}" : "Open to others, but this computer is on no network";
++    string _openAt => _openHere + (Sharing.Router is not { } r ? "" : r.Outside is { } out_ ? $"\nFrom the internet at {out_}" : r.Known ? "\nNot open to the internet" : "\nAsking your router…");
++    /// <summary>Says once what has come of asking the router, and offers the address to be sent to friends.</summary>
++    void Outside()
++    {
++        var r = Sharing.Router; string? now = r?.Outside; if (now != _outside) { _outside = now; _copy.Visible = now != null; }
++        if (_toldOfRouter || r is not { Known: true }) return; _toldOfRouter = true; _hud.Flash(r.Says + (now != null ? $" They join at {now} with your password." : ""));
++    }
+ 
+     /// <summary>What the player is known by at a server of their own.</summary>
+     public static string SecretHere() { var args = OS.GetCmdlineUserArgs(); int at = Array.IndexOf(args, "--as"); return Secret(at >= 0 && at + 1 < args.Length ? args[at + 1] : "first", "127.0.0.1", Protocol.Port); }
+@@ -127,8 +139,8 @@ public partial class OnlineMain
+     /// <summary>What to tell others so that they can come.</summary>
+     public static string HowToReach()
+     {
+-        string port = Protocol.Port.ToString(); var here = Address.Here();
+-        return (here.Length == 0 ? "This computer is on no network, so nobody else can reach it." : $"Others in the same house join at {here[0]}{(here.Length > 1 ? $" (or {string.Join(", ", here.Skip(1).Take(2))})" : "")}.") + $" From further away, your router has to let UDP port {port} through to this computer, and they join at your address on the internet. Windows may ask whether to allow it: say yes.";
++        var here = Address.Here();
++        return (here.Length == 0 ? "This computer is on no network, so nobody else can reach it." : $"Others in the same house join at {here[0]}{(here.Length > 1 ? $" (or {string.Join(", ", here.Skip(1).Take(2))})" : "")}.") + $" Windows may ask whether the game may use the network: allow it, or nobody can come in.";
+     }
+ 
+     /// <summary>The button that leads home again. It asks once more if others would be sent away by it.</summary>
+@@ -137,6 +149,9 @@ public partial class OnlineMain
+         _away = new Button { Text = "Back to your own land", FocusMode = Control.FocusModeEnum.None, Theme = _hud.Look }; root.AddChild(_away);
+         _away.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight, Control.LayoutPresetMode.Minsize, 14); _away.GrowHorizontal = _away.GrowVertical = Control.GrowDirection.Begin;
+         _away.OffsetTop -= 34; _away.OffsetBottom -= 34;       // above the line that says which key does what
++        _copy = new Button { Text = "Copy the address for friends", FocusMode = Control.FocusModeEnum.None, Theme = _hud.Look, Visible = false }; root.AddChild(_copy);
++        _copy.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight, Control.LayoutPresetMode.Minsize, 14); _copy.GrowHorizontal = _copy.GrowVertical = Control.GrowDirection.Begin; _copy.OffsetTop -= 80; _copy.OffsetBottom -= 80;
++        _copy.Pressed += () => { if (_outside is { } at) { DisplayServer.ClipboardSet(at); _hud.Flash($"{at} is copied. Paste it to your friends, and tell them the password."); } };
+         _away.Pressed += () => { if (Sharing.Runs && _begun && _time > _sure) { _sure = _time + 6; _hud.Flash("This shuts your land to everybody who is in it. It is saved. Press again to go."); return; } GoHome(); };
+     }
+     void GoHome()
+@@ -151,7 +166,7 @@ public partial class OnlineMain
+ /// <summary>For trying the page without hands ("--together folder"): opens a land to others from the page, goes in, comes home, and says what it saw. With "--join address" it joins there instead (or, with "found", the first one listed), and with "--closes" it shuts the window while the land is open. "--own" opens the land played alone, with a house in it.</summary>
+ public partial class DoorRun : Node
+ {
+-    public required string Dir; public string? Join; public bool Closes, Own; public string Password = "";
++    public required string Dir; public string? Join; public bool Closes, Own, Far; public string Password = "";
+     public override async void _Ready()
+     {
+         Directory.CreateDirectory(Dir); bool well = true;
+@@ -181,9 +196,15 @@ public partial class DoorRun : Node
+             Hit("Back to your own land"); Check(await Until(() => Find<RealmMain>(GetTree().Root), 60) is { } own && own.Where == was, "home again at one press"); GetTree().Quit(well ? 0 : 1); return;
+         }
+         Check(home.Where == was, "the land behind stands still"); if (Own && Password != "") Find<LineEdit>(Find<OnlineDoor>(GetTree().Root)!, e => e.PlaceholderText == "nobody is asked")!.Text = Password;
++        if (Far)
++        {
++            Find<CheckBox>(Find<OnlineDoor>(GetTree().Root)!)!.ButtonPressed = true; string was_ = Password; var ours = Find<LineEdit>(Find<OnlineDoor>(GetTree().Root)!, e => e.PlaceholderText == "nobody is asked")!; ours.Text = "";
++            Hit(Own ? "Open this land to others" : "Open a new land (sixteen years are grown first, which takes a few minutes)"); await Wait(0.5); await Snap("3-wants-a-password"); Check(!Sharing.Runs, "without a password it is not opened to the internet"); ours.Text = was_;
++        }
+         if (Own) Hit(Carrying.Is(Sharing.CopyOf(home.Seed)) ? "Open the copy of this land" : "Open this land to others"); else Hit(Carrying.Is(Sharing.LandFile) ? "Open the other shared land, as it was left" : "Open a new land (sixteen years are grown first, which takes a few minutes)"); await Wait(Own ? 0.3 : 4); await Snap("4-made-ready");
+         var there = await Until(() => Find<OnlineMain>(GetTree().Root, o => o.In), 420); Check(there != null, "the player is in the shared land"); await Wait(3); await Snap("5-shared"); if (Own) GD.Print($"together: {there?.Has}, alone {home_}, password {(Sharing.Password == Password ? "as set" : "WRONG")}");
+         if (Password != "") { using var stranger = new Visit("127.0.0.1"); for (int i = 0; i < 100 && stranger.Gone == null && stranger.Now == null; i++) { stranger.Step(0.1); await Wait(0.1); } Check(stranger.Gone?.Contains("password") == true, $"a stranger without it hears: {stranger.Gone}"); }
++        if (Far) { await Until(() => Sharing.Router is { Known: true } r ? r : null, 15); await Wait(0.5); await Snap("5-from-the-internet"); Check(Sharing.Router?.Outside != null, $"friends join at {Sharing.Router?.Outside}: {Sharing.Router?.Says}"); Hit("Copy the address for friends"); await Wait(0.5); await Snap("5-copied"); }
+         if (there != null && Closes) { GD.Print($"together: the window is shut at {DateTime.Now:HH:mm:ss}"); GetTree().Root.PropagateNotification((int)NotificationWMCloseRequest); Check(!Sharing.Runs, "shutting the window shuts the server"); GetTree().Quit(well ? 0 : 1); return; }
+         if (there != null) { Hit("Back to your own land"); await Wait(1); Check(IsInstanceValid(there) && Sharing.Open, "one press only warns"); await Snap("6-sure"); Hit("Back to your own land"); }
+         var back = await Until(() => Find<RealmMain>(GetTree().Root), 60); await Wait(2); Check(back != null && !Sharing.Runs, "home again, with the server shut"); Check(Carrying.Is(Own ? Sharing.CopyOf(back!.Seed) : Sharing.LandFile), "the shared land is saved"); GD.Print($"together: left at {was}, home at {back?.Where}"); await Snap("7-home");
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index 345069e96..3de665f96 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -17,7 +17,7 @@ public partial class OnlineMain : Node3D
+ {
+     Visit _visit = null!;
+     Rig _rig = null!; Houses _houses = null!; Crowd _crowd = null!; Land _land = null!; Player _me = null!;
+-    RealmHud _hud = null!; Label _said = null!, _wait = null!; ColorRect _dark = null!; LineEdit _speak = null!;
++    (string Host, int Port) _sought; RealmHud _hud = null!; Label _said = null!, _wait = null!; ColorRect _dark = null!; LineEdit _speak = null!;
+     Frame? _frame; double _goneAt = -1; bool _begun; double _time, _stoodAt; string? _shots; Vector2 _lean; bool _shield;
+     readonly List<(double At, string Text)> _talk = new(); readonly List<Crowd.Extra> _extras = new();
+ 
+@@ -48,7 +48,8 @@ public partial class OnlineMain : Node3D
+             var l = new Label(); l.AddThemeFontSizeOverride("font_size", size); l.AddThemeColorOverride("font_color", new Color(0.9f, 0.85f, 0.74f)); l.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, 0.8f)); root.AddChild(l);
+             l.SetAnchorsAndOffsetsPreset(where, Control.LayoutPresetMode.Minsize, margin); l.GrowHorizontal = where == Control.LayoutPreset.Center ? Control.GrowDirection.Both : Control.GrowDirection.End; return l;
+         }
+-        _wait = Text(28, Control.LayoutPreset.Center, 0); _wait.Text = $"Looking for the land at {host}…";
++        _wait = Text(28, Control.LayoutPreset.Center, 0); _sought = (host, port); _wait.Text = $"Looking for the land at {host}…"; _wait.AutowrapMode = TextServer.AutowrapMode.WordSmart; _wait.HorizontalAlignment = HorizontalAlignment.Center;
++        _wait.CustomMinimumSize = new Vector2(820, 0); _wait.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center); _wait.GrowVertical = Control.GrowDirection.Both;
+         _said = Text(18, Control.LayoutPreset.BottomLeft, 60); _said.GrowVertical = Control.GrowDirection.Begin;
+         _speak = new LineEdit { PlaceholderText = "Say something to those near you", MaxLength = Protocol.SayAtMost, CustomMinimumSize = new Vector2(420, 0), Visible = false }; root.AddChild(_speak);
+         _speak.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.Minsize, 14);
+@@ -97,8 +98,10 @@ public partial class OnlineMain : Node3D
+             // Everything is asked for afresh: much may have happened meanwhile.
+             if (_visit.Dropped && _shots == null && _time > _goneAt + 2) { SetProcess(false); GetParent().AddChild(new OnlineMain { Name = "Online again", To = To }); QueueFree(); return; }
+         }
++        // It goes on trying for a while, since a land may still be growing. Whoever waits is told meanwhile what may be wrong.
++        else if (!_begun && _visit.ServerKey == null && _time > 8) _wait.Text = "Still looking. " + Address.NoAnswer(_sought.Host, _sought.Port);
+         if (_frame == null) return;
+-        if (!_begun) Begin();
++        if (!_begun) Begin(); if (_shots == null) Outside();
+ 
+         var before = _me.Feet; var wish = _speak.Visible || Rooted ? Vector3.Zero : Wish(); bool run = !_speak.Visible && Input.IsKeyPressed(Key.Shift) || _blunders;
+         Busying(wish); Fighting((float)delta); _me.Swifter = _visit.Stands.Swifter; _me.Seat = _visit.Stands.Along.Riding ? Saddle : 0;
+diff --git a/godot/Sharing.cs b/godot/Sharing.cs
+index 2949936fc..7a9b1d826 100644
+--- a/godot/Sharing.cs
++++ b/godot/Sharing.cs
+@@ -21,6 +21,8 @@ public static class Sharing
+     public static string? Failed => _runs?.Exception?.InnerException?.Message;
+     /// <summary>The last thing the server said of itself.</summary>
+     public static string Says => _says;
++    /// <summary>The router that has been asked to let others in from the internet. Null if nobody wanted that, or nothing is open.</summary>
++    public static Router? Router => _router; static volatile Router? _router;
+ 
+     /// <summary>The same land that "--host" opens, apart from those somebody plays by themselves.</summary>
+     public static string LandFile => ProjectSettings.GlobalizePath("user://shared/land-1.land");
+@@ -39,7 +41,8 @@ public static class Sharing
+ 
+     /// <param name="file">The land to open. A new one is grown if there is none there.</param>
+     /// <param name="first">What has to be done before, away from the screen.</param>
+-    public static void Start(string file, Action? first = null)
++    /// <param name="outside">Whether the router is to be asked to let friends in from the internet, for as long as the land is open.</param>
++    public static void Start(string file, Action? first = null, bool outside = false)
+     {
+         // One that was called off while it grew goes on to the end of that, and saves it. The next waits for it, and finds the land there.
+         if (Runs && !_stop!.IsCancellationRequested) return; var before = _runs; var stop = _stop = new(); _open = false; _says = "";
+@@ -49,7 +52,7 @@ public static class Sharing
+             try { before?.Wait(); } catch (AggregateException) { }       // said already
+             first?.Invoke(); if (stop.IsCancellationRequested) return;
+             using var host = new Host(o, s => { _says = s; Console.WriteLine($"{DateTime.Now:HH:mm:ss}  {s}"); });
+-            _open = !stop.IsCancellationRequested; try { host.Run(stop.Token); } finally { _open = false; }
++            _open = !stop.IsCancellationRequested; if (outside && _open) _router = new(o.Port); try { host.Run(stop.Token); } finally { _open = false; _router?.Dispose(); _router = null; }
+         });
+     }
+     /// <summary>Shuts it and waits until the land is saved. One that is still growing has nothing to save, and is left to itself. Says what went wrong, if anything did.</summary>
+diff --git a/src/LivingWorld.Net/Address.cs b/src/LivingWorld.Net/Address.cs
+index 7ad22e65b..628690182 100644
+--- a/src/LivingWorld.Net/Address.cs
++++ b/src/LivingWorld.Net/Address.cs
+@@ -13,6 +13,15 @@ public static class Address
+         return Uri.CheckHostName(host) != UriHostNameType.Unknown;
+     }
+ 
++    /// <summary>What to look into when nobody answers at an address, for whoever tried it.</summary>
++    public static string NoAnswer(string host, int port)
++    {
++        string where = port == Protocol.Port ? host : $"{host}:{port}", from; bool known = System.Net.IPAddress.TryParse(host, out var a); if (known && System.Net.IPAddress.IsLoopback(a!)) return "No server answers there.";
++        from = known && Nearby.IsNear(a!) ? "That is an address in your own house: it works only on the same network. Ask whoever opened the land whether it is still open, and whether Windows on their computer lets the game through its firewall."
++            : $"Ask whoever opened the land whether it is still open, whether their router lets UDP port {port} through (the page \"Play with others\" can ask the router for it), and whether Windows on their computer lets the game through its firewall.";
++        return $"Nobody answers at {where}. {from}";
++    }
++
+     /// <summary>The addresses other computers in the same house can reach this one at.</summary>
+     public static string[] Here() => System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+         .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up && n.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
+diff --git a/src/LivingWorld.Net/Router.cs b/src/LivingWorld.Net/Router.cs
+new file mode 100644
+index 000000000..0782d2afb
+--- /dev/null
++++ b/src/LivingWorld.Net/Router.cs
+@@ -0,0 +1,127 @@
++using System.Net;
++using System.Net.Sockets;
++using System.Text;
++using System.Xml;
++using System.Xml.Linq;
++namespace LivingWorld.Net;
++
++/// <summary>
++/// Asks the router of the house to let one UDP port through to this computer, so that friends can come from the internet, and takes it back
++/// when it is disposed of. It is done only when a player asks for it. Most home routers understand this (UPnP); it can be switched off there.
++/// Nothing outside the house is asked: the router itself knows the address the house has on the internet.
++/// What a router says is taken from the network, so none of it is trusted: only a router that is near is spoken to, at the address it answered from.
++/// </summary>
++public sealed class Router : IDisposable
++{
++    const int Most = 1 << 18; const string Wants = "urn:schemas-upnp-org:service:";
++    readonly int _port, _lease; readonly IPEndPoint _ask; readonly IPAddress[] _from; readonly CancellationTokenSource _stop = new(); readonly Task _runs;
++    readonly HttpClient _http = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(5), MaxResponseContentBufferSize = Most };
++    volatile string? _outside; volatile string _says = "Asking your router to let others in from the internet…"; volatile bool _known;
++
++    /// <summary>What friends type to come from the internet. Null as long as they cannot, or if the router will not say.</summary>
++    public string? Outside => _outside;
++    /// <summary>How it stands, for whoever asked.</summary>
++    public string Says => _says;
++    /// <summary>Whether the router has answered, or nobody has.</summary>
++    public bool Known => _known;
++
++    /// <param name="port">The port of the server on this computer, and of the house on the internet.</param>
++    /// <param name="ask">Whom to call out to, if not every router on the network, and from which addresses of this computer. For tests.</param>
++    public Router(int port, int lease = 3600, IPEndPoint? ask = null, IPAddress[]? from = null)
++    {
++        _port = port; _lease = lease; _ask = ask ?? new(IPAddress.Parse("239.255.255.250"), 1900); _from = from ?? Address.Here().Select(IPAddress.Parse).ToArray(); _runs = Task.Run(Run);
++    }
++
++    /// <summary>A door in the router: where it takes orders, which kind it is, and which address of this computer it knows.</summary>
++    sealed record Gate(Uri At, string Kind, IPAddress Me);
++    /// <summary>The router has refused, with its own number for why.</summary>
++    sealed class Refused(int code) : Exception($"The router refused ({code}).") { public int Code => code; }
++
++    async Task Run()
++    {
++        Gate? open = null;
++        try
++        {
++            var gate = await Find(); if (gate == null) { Tell(null, "No router answered. If it has a setting called UPnP, switch that on, or let the port through by hand."); return; }
++            var there = await Try(gate, "GetSpecificPortMappingEntry", Which()); if (there != null && there.GetValueOrDefault("NewInternalClient") is { Length: > 0 } other && other != gate.Me.ToString()) { Tell(null, $"Your router already lets port {_port} through to another computer, {(IPAddress.TryParse(other, out var o) ? o.ToString() : "it does not say which")}."); return; }
++            var said = await Try(gate, "GetExternalIPAddress"); string? outside = said != null && IPAddress.TryParse(said.GetValueOrDefault("NewExternalIPAddress"), out var ip) && ip.AddressFamily == AddressFamily.InterNetwork && !ip.Equals(IPAddress.Any) ? ip.ToString() : null;
++            // The provider has put a router of its own before this one, which nobody here can ask for anything.
++            if (outside != null && Shared(IPAddress.Parse(outside))) { Tell(null, "Your internet provider shares one address among several homes, so nobody can reach you from outside this way. Ask the provider for an address of your own, or let a friend open the land."); return; }
++            int lease = _lease;
++            while (true)
++            {
++                try { await Do(gate, "AddPortMapping", Which().Concat(new[] { ("NewInternalPort", _port.ToString()), ("NewInternalClient", gate.Me.ToString()), ("NewEnabled", "1"), ("NewPortMappingDescription", "Living World"), ("NewLeaseDuration", lease.ToString()) }).ToArray()); }
++                catch (Refused e) when (e.Code == 725 && lease > 0) { lease = 0; continue; }       // it knows no hours, only until it is taken back
++                open = gate;
++                Tell(outside == null ? null : _port == Protocol.Port ? outside : $"{outside}:{_port}", outside == null ? "Your router lets friends in from the internet, but does not say at which address. A page that shows your internet address will tell you." : "Your router lets friends in from the internet.");
++                await Task.Delay(lease == 0 ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(lease / 3.0), _stop.Token);
++            }
++        }
++        catch (OperationCanceledException) when (_stop.IsCancellationRequested) { }
++        catch (Refused e) { Tell(null, e.Code == 718 ? $"Your router already lets port {_port} through to another computer." : $"Your router will not let others in when a game asks for it (it says {e.Code}). The port can still be let through by hand."); }
++        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or SocketException or XmlException or UriFormatException or InvalidOperationException) { Tell(null, "Your router could not be made to understand. The port can still be let through by hand."); }
++        finally
++        {
++            // Tried even if the last word with the router went wrong: a door is not left open behind them.
++            if (open != null) try { using var last = new CancellationTokenSource(3000); await Do(open, "DeletePortMapping", Which(), last.Token); } catch (Exception) { }
++            _outside = null;
++        }
++    }
++    void Tell(string? outside, string says) { _outside = outside; _says = says; _known = true; }
++    (string, string)[] Which() => new[] { ("NewRemoteHost", ""), ("NewExternalPort", _port.ToString()), ("NewProtocol", "UDP") };
++    /// <summary>An address that is not the house's own on the internet: one of a network in a house, or of those a provider keeps to itself (100.64 to 100.127).</summary>
++    static bool Shared(IPAddress a) { var b = a.GetAddressBytes(); return b[0] == 100 && b[1] is >= 64 and < 128 || b[0] == 10 || b[0] == 127 || b[0] == 192 && b[1] == 168 || b[0] == 172 && b[1] is >= 16 and < 32 || b[0] == 169 && b[1] == 254; }
++
++    /// <summary>Calls out from every address this computer has, and takes the first router that can do it.</summary>
++    async Task<Gate?> Find()
++    {
++        var calls = new List<Task<Gate?>>(); foreach (var me in _from) calls.Add(Find(me));
++        while (calls.Count > 0) { var done = await Task.WhenAny(calls); calls.Remove(done); if (await done is { } gate) return gate; }
++        return null;
++    }
++    async Task<Gate?> Find(IPAddress me)
++    {
++        try
++        {
++            using var line = new UdpClient(new IPEndPoint(me, 0)); using var enough = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token); enough.CancelAfter(4000); var asked = new HashSet<Uri>();
++            // A call may be lost, so it is made twice.
++            for (int i = 0; i < 2; i++) foreach (int kind in new[] { 1, 2 }) await line.SendAsync(Encoding.ASCII.GetBytes($"M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\nST: urn:schemas-upnp-org:device:InternetGatewayDevice:{kind}\r\n\r\n"), _ask, enough.Token);
++            while (true)
++            {
++                UdpReceiveResult got; try { got = await line.ReceiveAsync(enough.Token); } catch (SocketException e) when (e.SocketErrorCode == SocketError.ConnectionReset) { continue; }
++                string? where = Encoding.ASCII.GetString(got.Buffer).Split('\n').FirstOrDefault(l => l.StartsWith("LOCATION:", StringComparison.OrdinalIgnoreCase))?[9..].Trim();
++                if (!Nearby.IsNear(got.RemoteEndPoint.Address) || !Uri.TryCreate(where, UriKind.Absolute, out var at) || !Of(at, got.RemoteEndPoint.Address) || asked.Count >= 8 || !asked.Add(at)) continue;
++                try { if (Read(await _http.GetStringAsync(at, enough.Token), at) is var (order, kind) && Of(order, got.RemoteEndPoint.Address)) return new(order, kind, me); }
++                catch (Exception e) when (e is HttpRequestException or XmlException or UriFormatException || e is OperationCanceledException && !enough.IsCancellationRequested) { }
++            }
++        }
++        catch (Exception e) when (e is OperationCanceledException or SocketException) { _stop.Token.ThrowIfCancellationRequested(); return null; }
++    }
++    static bool Of(Uri at, IPAddress who) => at.Scheme == "http" && IPAddress.TryParse(at.Host, out var a) && a.Equals(who);
++
++    static XDocument Parse(string text) { using var from = XmlReader.Create(new StringReader(text), new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = Most }); return XDocument.Load(from); }
++    static (Uri, string)? Read(string text, Uri at)
++    {
++        var all = Parse(text); string? root = all.Descendants().FirstOrDefault(e => e.Name.LocalName == "URLBase")?.Value.Trim(); var from = string.IsNullOrEmpty(root) ? at : new Uri(root);
++        foreach (string kind in new[] { "WANIPConnection:2", "WANIPConnection:1", "WANPPPConnection:1" })
++            foreach (var s in all.Descendants().Where(e => e.Name.LocalName == "service"))
++                if (s.Elements().FirstOrDefault(e => e.Name.LocalName == "serviceType")?.Value.Trim() == Wants + kind && s.Elements().FirstOrDefault(e => e.Name.LocalName == "controlURL")?.Value.Trim() is { Length: > 0 } order) return (new Uri(from, order), Wants + kind);
++        return null;
++    }
++
++    /// <summary>As <see cref="Do"/>, for what may well be refused. Null if it was.</summary>
++    async Task<Dictionary<string, string>?> Try(Gate gate, string what, params (string Name, string Value)[] with) { try { return await Do(gate, what, with); } catch (Refused) { return null; } }
++    Task<Dictionary<string, string>> Do(Gate gate, string what, params (string Name, string Value)[] with) => Do(gate, what, with, _stop.Token);
++    async Task<Dictionary<string, string>> Do(Gate gate, string what, (string Name, string Value)[] with, CancellationToken stop)
++    {
++        XNamespace soap = "http://schemas.xmlsoap.org/soap/envelope/", kind = gate.Kind;
++        var order = new XElement(soap + "Envelope", new XAttribute(XNamespace.Xmlns + "s", soap), new XAttribute(soap + "encodingStyle", "http://schemas.xmlsoap.org/soap/encoding/"), new XElement(soap + "Body", new XElement(kind + what, new XAttribute(XNamespace.Xmlns + "u", kind), with.Select(w => new XElement(w.Name, w.Value)))));
++        using var asks = new HttpRequestMessage(HttpMethod.Post, gate.At) { Content = new StringContent("<?xml version=\"1.0\"?>\r\n" + order.ToString(SaveOptions.DisableFormatting), Encoding.UTF8, "text/xml") }; asks.Headers.TryAddWithoutValidation("SOAPAction", $"\"{gate.Kind}#{what}\"");
++        using var back = await _http.SendAsync(asks, stop); string text = await back.Content.ReadAsStringAsync(stop);
++        if (!back.IsSuccessStatusCode) { int code = (int)back.StatusCode; try { if (int.TryParse(Parse(text).Descendants().FirstOrDefault(e => e.Name.LocalName == "errorCode")?.Value, out int own)) code = own; } catch (XmlException) { } throw new Refused(code); }
++        var said = new Dictionary<string, string>(); foreach (var e in Parse(text).Descendants().Where(e => !e.HasElements)) said[e.Name.LocalName] = e.Value.Trim(); return said;
++    }
++
++    /// <summary>Has the router shut the port again, and waits for that a few seconds at most.</summary>
++    public void Dispose() { _stop.Cancel(); try { _runs.Wait(4000); } catch (AggregateException) { } if (_runs.IsCompleted) _http.Dispose(); }
++}
+diff --git a/src/LivingWorld.Net/Visit.cs b/src/LivingWorld.Net/Visit.cs
+index e62e8952a..40064e216 100644
+--- a/src/LivingWorld.Net/Visit.cs
++++ b/src/LivingWorld.Net/Visit.cs
+@@ -93,8 +93,9 @@ public sealed class Visit : IDisposable
+         {
+             // A server that is still growing its land does not answer yet, so go on knocking.
+             if (why.Reason == DisconnectReason.ConnectionFailed && Now == null && _tries++ < Tries) { Knock(); return; }
++            if (why.Reason == DisconnectReason.UnknownHost) { Gone ??= $"There is no computer called {_host}. Look at the address once more."; return; }
+             string? said = null; try { if (why.AdditionalData is { AvailableBytes: > 0 } d) said = d.GetString(200); } catch (Exception) { }
+-            Dropped = Gone == null && said == null && why.Reason != DisconnectReason.ConnectionFailed; Gone ??= said ?? (why.Reason == DisconnectReason.ConnectionFailed ? "No server answers there." : "The line to the server is lost.");
++            Dropped = Gone == null && said == null && why.Reason != DisconnectReason.ConnectionFailed; Gone ??= said ?? (why.Reason == DisconnectReason.ConnectionFailed ? Address.NoAnswer(_host, _port) : "The line to the server is lost.");
+         };
+         _host = host; _port = port; _secret = secret ?? NewSecret(); _password = password.Length > Protocol.PasswordAtMost ? password[..Protocol.PasswordAtMost] : password; _net.Start(); Knock();
+     }
+diff --git a/tests/LivingWorld.Net.Tests/Addresses.cs b/tests/LivingWorld.Net.Tests/Addresses.cs
+index 219533a45..d7ac870d4 100644
+--- a/tests/LivingWorld.Net.Tests/Addresses.cs
++++ b/tests/LivingWorld.Net.Tests/Addresses.cs
+@@ -15,4 +15,13 @@ public class Addresses
+     [Theory]
+     [InlineData("")] [InlineData("my friend")] [InlineData("127.0.0.1:")] [InlineData("127.0.0.1:0")] [InlineData("127.0.0.1:70000")] [InlineData("127.0.0.1:-5")] [InlineData("[fe80::1")] [InlineData(":24610")] [InlineData("http://a.b/c")]
+     public void WhatCannotBeAnAddressIsRefused(string text) => Assert.False(Address.Read(text, out _, out _));
++
++    /// <summary>Whoever gets no answer hears what to look into, which is not the same in the house and from outside it.</summary>
++    [Fact]
++    public void WhoeverGetsNoAnswerHearsWhatToLookInto()
++    {
++        string near = Address.NoAnswer("192.168.1.20", 24610), far = Address.NoAnswer("81.2.69.142", 24611), name = Address.NoAnswer("play.example.org", 24610);
++        Assert.Contains("only on the same network", near); Assert.DoesNotContain("router", near); Assert.Contains("81.2.69.142:24611", far); foreach (string s in new[] { far, name }) Assert.Contains("router", s); Assert.All(new[] { near, far, name }, s => Assert.Contains("firewall", s));
++        using var v = new Visit("no-such-computer.invalid"); for (int i = 0; i < 300 && v.Gone == null; i++) { v.Step(0.02); Thread.Sleep(20); } Assert.Contains("no computer called no-such-computer.invalid", v.Gone); Assert.False(v.Dropped);
++    }
+ }
+diff --git a/tests/LivingWorld.Net.Tests/Routers.cs b/tests/LivingWorld.Net.Tests/Routers.cs
+new file mode 100644
+index 000000000..108ee2100
+--- /dev/null
++++ b/tests/LivingWorld.Net.Tests/Routers.cs
+@@ -0,0 +1,82 @@
++using System.Net;
++using System.Net.Sockets;
++using System.Text;
++using System.Text.RegularExpressions;
++using LivingWorld.Net;
++
++/// <summary>Asking a router to let friends in, tried on one that is made up here and answers as real ones do.</summary>
++public class Routers
++{
++    /// <summary>A router on this computer. Knows says what address it has on the internet; the rest is how it behaves.</summary>
++    sealed class Made : IDisposable
++    {
++        readonly UdpClient _calls = new(new IPEndPoint(IPAddress.Loopback, 0)); readonly TcpListener _orders = new(IPAddress.Loopback, 0); readonly CancellationTokenSource _stop = new();
++        public string Knows = "81.2.69.142", Taken = "", Sends = ""; public bool NoHours, No; public readonly List<string> Asked = new(); public string Open = ""; public int Lease = -1;
++        public IPEndPoint At => (IPEndPoint)_calls.Client.LocalEndPoint!; int Port => ((IPEndPoint)_orders.LocalEndpoint).Port;
++        public Made() { _orders.Start(); _ = Calls(); _ = Orders(); }
++        async Task Calls() { try { while (true) { var c = await _calls.ReceiveAsync(_stop.Token); if (Encoding.ASCII.GetString(c.Buffer).StartsWith("M-SEARCH")) await _calls.SendAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=120\r\nLocation: {(Sends != "" ? Sends : $"http://127.0.0.1:{Port}/root.xml")}\r\nST: x\r\n\r\n"), c.RemoteEndPoint); } } catch (Exception) { } }
++        async Task Orders() { try { while (true) { using var c = await _orders.AcceptTcpClientAsync(_stop.Token); await One(c.GetStream()); } } catch (Exception) { } }
++        async Task One(NetworkStream s)
++        {
++            var got = new StringBuilder(); var b = new byte[4096]; int need = -1; string head = "";
++            while (true) { int n = await s.ReadAsync(b); if (n == 0) break; got.Append(Encoding.UTF8.GetString(b, 0, n)); int end = got.ToString().IndexOf("\r\n\r\n"); if (end < 0) continue; head = got.ToString()[..end]; need = Regex.Match(head, @"Content-Length: (\d+)", RegexOptions.IgnoreCase) is { Success: true } m ? int.Parse(m.Groups[1].Value) : 0; if (got.Length >= end + 4 + need) break; }
++            string all = got.ToString(), say; int code = 200; string Of(string name) => Regex.Match(all, $"<{name}>([^<]*)</{name}>").Groups[1].Value;
++            if (head.StartsWith("GET")) say = "<?xml version=\"1.0\"?><root xmlns=\"urn:schemas-upnp-org:device-1-0\"><device><deviceList><device><serviceList><service><serviceType>urn:schemas-upnp-org:service:WANIPConnection:1</serviceType><controlURL>/ctl/IPConn</controlURL></service></serviceList></device></deviceList></device></root>";
++            else
++            {
++                string what = Regex.Match(head, "SOAPAction: \"urn:schemas-upnp-org:service:WANIPConnection:1#(\\w+)\"").Groups[1].Value; lock (Asked) Asked.Add(what); string inside = ""; int no = 0;
++                switch (what)
++                {
++                    case "GetSpecificPortMappingEntry": if (Taken == "") no = 714; else inside = $"<NewInternalClient>{Taken}</NewInternalClient>"; break;
++                    case "GetExternalIPAddress": inside = $"<NewExternalIPAddress>{Knows}</NewExternalIPAddress>"; break;
++                    case "AddPortMapping": if (No) no = 606; else if (NoHours && Of("NewLeaseDuration") != "0") no = 725; else { Lease = int.Parse(Of("NewLeaseDuration")); Open = $"{Of("NewProtocol")} {Of("NewExternalPort")} to {Of("NewInternalClient")}:{Of("NewInternalPort")}"; } break;
++                    case "DeletePortMapping": Open = ""; break;
++                }
++                code = no == 0 ? 200 : 500; say = no == 0 ? $"<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body><u:{what}Response xmlns:u=\"urn:schemas-upnp-org:service:WANIPConnection:1\">{inside}</u:{what}Response></s:Body></s:Envelope>"
++                    : $"<s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\"><s:Body><s:Fault><detail><UPnPError xmlns=\"urn:schemas-upnp-org:control-1-0\"><errorCode>{no}</errorCode></UPnPError></detail></s:Fault></s:Body></s:Envelope>";
++            }
++            await s.WriteAsync(Encoding.UTF8.GetBytes($"HTTP/1.1 {code} x\r\nContent-Type: text/xml\r\nContent-Length: {Encoding.UTF8.GetByteCount(say)}\r\nConnection: close\r\n\r\n{say}"));
++        }
++        public Router Ask(int lease = 3600) { var r = new Router(24610, lease, At, new[] { IPAddress.Loopback }); for (int i = 0; i < 800 && !r.Known; i++) Thread.Sleep(10); Assert.True(r.Known); return r; }
++        public void Dispose() { _stop.Cancel(); _calls.Dispose(); _orders.Stop(); }
++    }
++
++    [Theory, InlineData(false), InlineData(true)]
++    public void ARouterLetsFriendsInForAsLongAsTheLandIsOpen(bool noHours)
++    {
++        using var made = new Made { NoHours = noHours }; var r = made.Ask(); Assert.Equal("81.2.69.142", r.Outside); Assert.Equal("UDP 24610 to 127.0.0.1:24610", made.Open); Assert.Equal(noHours ? 0 : 3600, made.Lease);
++        r.Dispose(); Assert.Equal("", made.Open); Assert.Null(r.Outside);
++    }
++
++    [Fact]
++    public void ItIsAskedAgainBeforeTheTimeRunsOut()
++    {
++        using var made = new Made(); using var r = made.Ask(1); Thread.Sleep(1200); lock (made.Asked) Assert.InRange(made.Asked.Count(a => a == "AddPortMapping"), 3, 6);
++    }
++
++    [Theory, InlineData("100.72.3.4"), InlineData("192.168.0.2"), InlineData("10.1.1.1")]
++    public void WhereAProviderSharesAnAddressNothingIsOpenedAndTheySaySo(string shared)
++    {
++        using var made = new Made { Knows = shared }; using var r = made.Ask(); Assert.Null(r.Outside); Assert.Contains("shares one address", r.Says); Assert.Equal("", made.Open);
++    }
++
++    [Fact]
++    public void APortThatIsAnotherComputersStaysTheirs()
++    {
++        using var made = new Made { Taken = "192.168.1.44" }; var r = made.Ask(); Assert.Null(r.Outside); Assert.Contains("192.168.1.44", r.Says); r.Dispose(); Assert.DoesNotContain("AddPortMapping", made.Asked); Assert.DoesNotContain("DeletePortMapping", made.Asked);
++    }
++
++    [Fact]
++    public void ARouterThatRefusesOrDoesNotSayIsNotBelieved()
++    {
++        using var no = new Made { No = true }; using (var r = no.Ask()) { Assert.Null(r.Outside); Assert.Contains("606", r.Says); }
++        using var odd = new Made { Knows = "<b>your address</b>" }; using (var r = odd.Ask()) { Assert.Null(r.Outside); Assert.Contains("does not say at which address", r.Says); }
++    }
++
++    /// <summary>Whoever answers cannot send this computer elsewhere.</summary>
++    [Theory, InlineData("http://169.254.169.254/latest"), InlineData("http://localhost:1/root.xml"), InlineData("file:///etc/passwd"), InlineData("nonsense")]
++    public void NobodyIsSentElsewhereByAnAnswer(string elsewhere)
++    {
++        using var made = new Made { Sends = elsewhere }; using var r = made.Ask(); Assert.Null(r.Outside); Assert.Contains("No router answered", r.Says); Assert.Empty(made.Asked);
++    }
++}
+diff --git a/tests/LivingWorld.Net.Tests/SharedDealings.cs b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+index fac15c98b..58043efd7 100644
+--- a/tests/LivingWorld.Net.Tests/SharedDealings.cs
++++ b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+@@ -172,14 +172,19 @@ public class SharedDealings
+         var why = new List<string>(); foreach (int seed in new[] { 8, 21, 17 }.Concat(Enumerable.Range(1, 7)))
+         {
+             var t = new Two(8, seed); var r = t.Realm; var c = new Dealings(t.Frames, r.Settle(0)) { Now = t.A.Now, Part = 0.5 };
+-            if (r.Places.Where(p => p.Living).SelectMany(p => r.Threats(p.Id).Where(x => !x.Road && x.Trolls is > 2 and < 40 && r.MusterFor(p.Id, x.Clan, false) == null).Select(x => (S: p, x.Clan, x.At))).Cast<(Settlement S, int Clan, Point At)?>().FirstOrDefault() is not { } n) { why.Add($"{seed}: no camp to march on, of {string.Join(",", r.Clans.Where(c => c.Members.Count > 0).Select(c => c.Members.Count))}"); continue; }
+-            var well = r.Works.Concat(n.S.Works).Where(w => w.Plan == "well").Select(w => w.Place.At).OrderBy(p => Map.Distance(p, n.S.Centre)).FirstOrDefault(); foreach (var d in new[] { t.A, t.B, c }) d.At = well; var key = $"{n.Clan}:0";
+-            var page = t.Do(t.A, "use"); if (Find(page, k => k.Id == "muster") is null) { why.Add($"{seed}: nobody at the well to ask"); continue; } t.Do(t.A, "muster"); t.Do(t.A, $"callout:{key}:0"); var m = r.MusterFor(n.S.Id, n.Clan, false); if (m == null || m.Asks < 0) { why.Add($"{seed}: {(m == null ? "no call went out" : "nobody will go at any price")}"); continue; } r.CallOut(t.A.Me, n.S.Centre, n.Clan, false, 0);
+-            r.CallOut(r.Settle(m.Asks + 5000), n.S.Centre, n.Clan, false, m.Asks + 5000);
+-            foreach (var d in new[] { t.A, t.B, c }) { t.Do(d, "close"); t.Do(d, "use"); t.Do(d, "muster"); t.Do(d, $"goalong:{key}:1"); d.Word(); } Assert.Equal(3, m.With.Count); Assert.Contains("2 more strangers", string.Join(" ", t.A.Write()!.Lines.Select(l => l.Text)));
+-            c.Forsake(); Assert.Equal(2, m.With.Count); var coins = typeof(Clan).GetMember("Coins", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)[0]; if (coins is FieldInfo q) q.SetValue(r.Clans[n.Clan], hoard); else ((PropertyInfo)coins).SetValue(r.Clans[n.Clan], hoard); long a = t.A.Me.Coins, b = t.B.Me.Coins; int won = r.MarchesWon; string said = ""; bool way = false;
+-            for (int h = 0; h < 24 * 8 && said == ""; h++) { foreach (var d in new[] { t.A, t.B, c }) { d.At = n.At; t.Wait(d, 2); } way |= t.A.Stands().Way.Contains("trolls"); said += t.A.Word(); t.Turn(); c.Now = t.A.Now; }
+-            if (r.MarchesWon == won) { why.Add($"{seed}: not won, lost {r.MarchesLost}, told '{said}'"); continue; } Assert.True(way); Assert.Contains("2 strangers", said); Assert.Contains(t.A.Me.Coins > a ? "Your share is" : "nothing was left to share", said); if (hoard > 0) Assert.True(t.A.Me.Coins > a); Assert.Equal(t.A.Me.Coins - a, t.B.Me.Coins - b); Assert.Equal(0, c.Me.Coins); return;
++            // Every camp of a land is tried, not only the first: which village will go, and for how much, changes with the lands.
++            var camps = r.Places.Where(p => p.Living).SelectMany(p => r.Threats(p.Id).Where(x => !x.Road && x.Trolls is > 2 and < 40 && r.MusterFor(p.Id, x.Clan, false) == null).Select(x => (S: p, x.Clan, x.At))).ToList();
++            if (camps.Count == 0) { why.Add($"{seed}: no camp to march on, of {string.Join(",", r.Clans.Where(c => c.Members.Count > 0).Select(c => c.Members.Count))}"); continue; }
++            foreach (var n in camps)
++            {
++                var well = r.Works.Concat(n.S.Works).Where(w => w.Plan == "well").Select(w => w.Place.At).OrderBy(p => Map.Distance(p, n.S.Centre)).FirstOrDefault(); foreach (var d in new[] { t.A, t.B, c }) d.At = well; var key = $"{n.Clan}:0";
++                var page = t.Do(t.A, "use"); if (Find(page, k => k.Id == "muster") is null) { why.Add($"{seed}: nobody at the well to ask"); continue; } t.Do(t.A, "muster"); t.Do(t.A, $"callout:{key}:0"); var m = r.MusterFor(n.S.Id, n.Clan, false); if (m == null || m.Asks < 0) { why.Add($"{seed}: {(m == null ? "no call went out" : "nobody will go at any price")}"); continue; } r.CallOut(t.A.Me, n.S.Centre, n.Clan, false, 0);
++                r.CallOut(r.Settle(m.Asks + 5000), n.S.Centre, n.Clan, false, m.Asks + 5000);
++                foreach (var d in new[] { t.A, t.B, c }) { t.Do(d, "close"); t.Do(d, "use"); t.Do(d, "muster"); t.Do(d, $"goalong:{key}:1"); d.Word(); } Assert.Equal(3, m.With.Count); Assert.Contains("2 more strangers", string.Join(" ", t.A.Write()!.Lines.Select(l => l.Text)));
++                c.Forsake(); Assert.Equal(2, m.With.Count); var coins = typeof(Clan).GetMember("Coins", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)[0]; if (coins is FieldInfo q) q.SetValue(r.Clans[n.Clan], hoard); else ((PropertyInfo)coins).SetValue(r.Clans[n.Clan], hoard); long a = t.A.Me.Coins, b = t.B.Me.Coins; int won = r.MarchesWon; string said = ""; bool way = false;
++                for (int h = 0; h < 24 * 8 && said == ""; h++) { foreach (var d in new[] { t.A, t.B, c }) { d.At = n.At; t.Wait(d, 2); } way |= t.A.Stands().Way.Contains("trolls"); said += t.A.Word(); t.Turn(); c.Now = t.A.Now; }
++                if (r.MarchesWon == won) { why.Add($"{seed}: not won, lost {r.MarchesLost}, told '{said}'"); continue; } Assert.True(way); Assert.Contains("2 strangers", said); Assert.Contains(t.A.Me.Coins > a ? "Your share is" : "nothing was left to share", said); if (hoard > 0) Assert.True(t.A.Me.Coins > a); Assert.Equal(t.A.Me.Coins - a, t.B.Me.Coins - b); Assert.Equal(0, c.Me.Coins); return;
++            }
+         }
+         Assert.Fail("no march was won. " + string.Join("; ", why));
+     }
+-- 
+2.43.0
+

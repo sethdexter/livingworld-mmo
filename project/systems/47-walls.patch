@@ -1,0 +1,510 @@
+From b89f8184d64adee90c58674bfe38fb1a0265de2c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 02:31:48 +0000
+Subject: [PATCH] The land tells a wall from a floor
+
+SetBuilt takes, beside the squares built on, the pairs of squares side by side
+with a wall between them at ground level; doorways and gaps are left out. Left
+out altogether, every square counts as a wall as before; an empty list is
+floors only.
+
+People walk over a floor, round a wall and through a doorway: the village
+ground has walls between cells as well as things on them (Grid.East, South),
+and a step, a slanting step past a corner and a straight line stop at them.
+A household's way to the well is reckoned over that, so only walls are in
+anybody's way, and what they pull down is the squares beside the walls their
+old way went through. Floors are taken ground all the same.
+
+A chest is walled in by its room: how much of the way round the squares one
+can walk to from it, without a wall or the rim between, is wall.
+
+With nobody playing a land comes out as before.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainChest.cs                      |   2 +-
+ godot/MainFolk.cs                       |  36 +++++++--
+ src/LivingWorld.Sim/Grid.cs             |  27 ++++++-
+ src/LivingWorld.Sim/Realm/RealmBuilt.cs |  35 ++++++--
+ src/LivingWorld.Sim/Realm/RealmChest.cs |  20 ++++-
+ src/LivingWorld.Sim/Realm/RealmWays.cs  |  10 ++-
+ src/LivingWorld.Sim/Realm/Streets.cs    |  49 ++++++++---
+ tests/LivingWorld.Tests/Walls.cs        | 103 ++++++++++++++++++++++++
+ 8 files changed, 251 insertions(+), 31 deletions(-)
+ create mode 100644 tests/LivingWorld.Tests/Walls.cs
+
+diff --git a/godot/MainChest.cs b/godot/MainChest.cs
+index 4e2440570..a159f4147 100644
+--- a/godot/MainChest.cs
++++ b/godot/MainChest.cs
+@@ -20,7 +20,7 @@ public partial class RealmMain
+             return;
+         }
+         var inside = System.Enum.GetValues<Ware>().Where(w => c.Has(w) > 0).ToList(); double within = _realm.Within(c);
+-        string stands = within > 0.99 ? "It stands well inside what you have built." : within > 0.3 ? "Part of what you have built stands round it." : "It stands in the open, for anybody to come at.";
++        string stands = within > 0.99 ? "It stands walled in on every side." : within >= 0.6 ? "Walls stand round it, with a way in." : within > 0.2 ? "There is a wall or two by it, no more." : "It stands in the open, for anybody to come at.";
+         rows.Add(new($"Your chest: [color=#e3a857]{c.Coins:N0}[/color] coins{(inside.Count > 0 ? ", " + string.Join(", ", inside.Select(w => $"{c.Has(w)} {Realm.Named(w)}")) : "")}{(c.Stowed.Any() ? ", " + string.Join(", ", c.Stowed.Select(a => Combat.Of(a).Name)) : "")}. {c.Weight:0} of {Chest.Holds:0} kg. {(c.Locked ? "It is locked." : "It has no lock.")} {stands}\n[color=#998c75]What is in it does not fall with you. Food in it still goes off, and a hungry neighbour or a troll may come for it.[/color]{(c.Word != "" ? $"\n[color=#c9a227]{c.Word}[/color]" : "")}",
+             ("folk:chestcoins:1", "Put your coins in", me.Coins > 0), ("folk:chestcoins:-1", "Take the coins out", c.Coins > 0)));
+         var pack = System.Enum.GetValues<Ware>().Where(w => me.Has(w) > 0 && !Callings.Service(w) && w != Ware.Beast).ToList();
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 5e4d4eabb..14a078377 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -617,6 +617,29 @@ public partial class RealmMain
+             for (; days < 3 * World.DaysPerYear && _realm.ChestsRifled + _realm.ChestsSmashed == tried; days += 2) { if (chest.Has(Ware.Bread) < 20) { _self.Take(Ware.Bread, 30); _realm.PutIn(_self, mid, Ware.Bread, 30); } _self.Take(Ware.Bread, 4 - Math.Min(4, _self.Has(Ware.Bread))); _frames.Skip(48); }
+             Hour(); To(mid); await Frames(5); Open("mine"); await Snap("00t-somebody-came-for-it"); ClosePage(); Check(_realm.ChestsRifled + _realm.ChestsSmashed > tried && chest.Word != "", $"after {days} days in the open: {chest.Word}");
+         }
++        // A hut of real pieces, and the land told where its walls are: a floor is walked over, walls are gone round, a doorway is gone through.
++        async Task PlayWalls()
++        {
++            var place = _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var c = place.Centre; Point? found = null;
++            for (int i = 1; i < 900 && found == null; i++) { var p = new Point(c.X + Math.Cos(i * 0.7) * (24 + i * 0.4), c.Y + Math.Sin(i * 0.7) * (24 + i * 0.4)); var q = new Point(Math.Round(p.X / 2) * 2, Math.Round(p.Y / 2) * 2); if (!_houses.OnPlot(q, 12) && !_realm.ByWater(q) && place.Streets.Knows(q) && Enumerable.Range(0, 100).All(k => place.Streets.Knows(new Point(q.X - 9 + 2 * (k % 10), q.Y - 9 + 2 * (k / 10))) && _realm.WhyNotBuild(_self!, new Point(q.X - 9 + 2 * (k % 10), q.Y - 9 + 2 * (k / 10))) == null)) found = q; }
++            Check(found != null, "there is open ground by the village for a hut"); if (found == null) return; var spot = found.Value; var at = Main.V(spot); To(new Point(spot.X - 1, spot.Y - 6)); await Frames(5);
++            Point a = new(spot.X + 1, spot.Y - 5), b = new(spot.X + 1, spot.Y + 5); double Across() => TownPlan.Length(place.Streets.Way(a, b)); double open = Across();
++            var (up, refused) = Hut(at.X, at.Z); TellBuilt(); await Frames(5); var st = _realm.SteadOf(_self!); var cells = st?.Cells.ToArray() ?? Array.Empty<Point>();
++            var floor = new[] { new Point(spot.X - 1, spot.Y - 1), new Point(spot.X + 1, spot.Y - 1), new Point(spot.X - 1, spot.Y + 1), new Point(spot.X + 1, spot.Y + 1) }; Point door = floor[0], step = new(spot.X - 1, spot.Y - 3);
++            Check(up > 20 && st is { Said: false } && floor.All(cells.Contains), $"a hut of {up} pieces goes up ({refused} refused) on {cells.Length} squares {Map.Distance(spot, c):0} m from the well of {place.Name}"); if (st == null) return; double solid = Across();
++            var all = floor.SelectMany(f => new[] { new Point(f.X + 2, f.Y), new Point(f.X - 2, f.Y), new Point(f.X, f.Y + 2), new Point(f.X, f.Y - 2) }.Where(q => !floor.Contains(q)).Select(q => (f, q))).ToArray(); var byHand = all.Where(e => e != (door, step)).ToArray();
++            // Where the walls stand is worked out from the pieces themselves, as the game will tell it.
++            var walls = Lots.Shut(_built.Lots.All); Check(walls.Length == byHand.Length && walls.All(e => byHand.Contains(e) || byHand.Contains((e.B, e.A))), $"worked out from its pieces the hut has {walls.Length} walls at ground level, and the doorway is not one of them");
++            _realm.SetBuilt(_self!, cells, Array.Empty<(Point, Point)>()); double floors = Across(); _realm.SetBuilt(_self!, cells, walls); double walled = Across();
++            Check(Math.Abs(open - 10) < 0.5 && Math.Abs(floors - open) < 0.5 && walled > floors + 0.5 && solid > walled + 0.5, $"10 m across where the hut stands: {open:0.0} m before; {solid:0.0} m round it while every square counts as a wall; {floors:0.0} m told it is floor only; {walled:0.0} m with its {walls.Length} walls and a doorway told");
++            double inside = TownPlan.Length(place.Streets.Way(a, new Point(spot.X + 1, spot.Y + 1))); Check(inside < 14, $"and {inside:0.0} m from outside to the far corner inside, by the doorway");
++            // A chest in it: walled in by how much of the way round its room is wall.
++            _self!.Take(Ware.Plank, Realm.PlanksForAChest); if (_self.Has(Ware.Tool) < 1) _self.Take(Ware.Tool, 1); _realm.Bring(_self, 800); _me.Teleport(Main.V(floor[3])); await Frames(5); var chest = _realm.MakeChest(_self, floor[3]); if (chest != null) _realm.MoveCoins(_self, floor[3], 800);
++            double within = chest == null ? -1 : _realm.Within(chest); Check(chest != null && within is > 0.8 and < 1, $"a chest in the far corner: {within:P0} of the way round its room is wall, {(chest == null ? 0 : _realm.Hard(chest)):P0} of night visits would fail");
++            Open("mine"); await Snap("00u-walls-and-a-doorway"); ClosePage(); To(new Point(spot.X - 1, spot.Y - 7)); await Frames(5); await Snap("00v-the-hut");
++            _realm.SetBuilt(_self, cells, all); double shut = chest == null ? -1 : _realm.Within(chest); _realm.SetBuilt(_self, cells, Array.Empty<(Point, Point)>()); double bare = chest == null ? -1 : _realm.Within(chest); _realm.SetBuilt(_self, cells, walls);
++            Check(shut == 1 && bare == 0, $"with the doorway walled up too {shut:P0}; told it is floor only {bare:P0}");
++        }
+         // A hood and other clothes: things one has to have, and what hiding one's face costs.
+         async Task PlayGuise()
+         {
+@@ -695,15 +718,16 @@ public partial class RealmMain
+             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
+             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
+             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+             if (OS.GetCmdlineUserArgs().Contains("--guise-only")) await PlayGuise();
+             if (OS.GetCmdlineUserArgs().Contains("--camp-only")) await PlayCamp();
+             if (OS.GetCmdlineUserArgs().Contains("--chest-only")) await PlayChest();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
++            if (OS.GetCmdlineUserArgs().Contains("--walls-only")) await PlayWalls();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+             {
+             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
+ 
+diff --git a/src/LivingWorld.Sim/Grid.cs b/src/LivingWorld.Sim/Grid.cs
+index 5577dd67c..a9d5de480 100644
+--- a/src/LivingWorld.Sim/Grid.cs
++++ b/src/LivingWorld.Sim/Grid.cs
+@@ -17,6 +17,17 @@ internal sealed class Grid
+     public int At(Point p) => Has(p) ? Math.Min(H - 1, (int)((p.Y - Y0) / Size)) * W + Math.Min(W - 1, (int)((p.X - X0) / Size)) : -1;
+     public Point Middle(int c) => new(X0 + (c % W + 0.5) * Size, Y0 + (c / W + 0.5) * Size);
+     public bool Open(Point p) { int c = At(p); return c >= 0 && Cost[c] > 0; }
++    /// <summary>Walls that stand between two cells and on neither: East[c] between c and the cell to its right, South[c] between c and the one below it. Null while there are none.</summary>
++    public bool[]? East, South;
++    /// <summary>True if a wall stands between two cells that lie side by side.</summary>
++    public bool Shut(int a, int b) { if (East == null) return false; int d = b - a; return d == 1 ? East[a] : d == -1 ? East[b] : d == W ? South![a] : d == -W && South![b]; }
++    /// <summary>Puts a wall between two cells that lie side by side, or takes it away. False if they do not.</summary>
++    public bool SetShut(int a, int b, bool shut)
++    {
++        if (a < 0 || b < 0 || a >= W * H || b >= W * H) return false; int d = Math.Abs(b - a), low = Math.Min(a, b); if (d != W && !(d == 1 && low % W < W - 1)) return false;
++        if (East == null) { if (!shut) return true; East = new bool[W * H]; South = new bool[W * H]; }
++        if (d == 1) East[low] = shut; else South![low] = shut; return true;
++    }
+ 
+     /// <summary>The open cell nearest a spot, or -1 if there is none about.</summary>
+     public int Near(Point p)
+@@ -71,10 +82,17 @@ internal sealed class Grid
+         if (k >= 8)
+         {
+             // The two cells it passes between.
+-            int hx = DX[k] / 2, hy = DY[k] / 2;
+-            if (Cost[c + hy * W + hx] == 0 || Cost[n - hy * W - hx] == 0) return -1;
++            int hx = DX[k] / 2, hy = DY[k] / 2, m1 = c + hy * W + hx, m2 = n - hy * W - hx;
++            if (Cost[m1] == 0 || Cost[m2] == 0) return -1;
++            if (East != null && (Shut(c, m1) || Shut(m1, m2) || Shut(m2, n))) return -1;
++        }
++        else if (k >= 4)
++        {
++            int a = y * W + c % W, b = c / W * W + x; if (Cost[a] == 0 || Cost[b] == 0) return -1;
++            // Past a corner no wall may touch it on any side.
++            if (East != null && (Shut(c, a) || Shut(c, b) || Shut(a, n) || Shut(b, n))) return -1;
+         }
+-        else if (k >= 4 && (Cost[y * W + c % W] == 0 || Cost[c / W * W + x] == 0)) return -1;
++        else if (East != null && Shut(c, n)) return -1;
+         return n;
+     }
+     public int Price(int a, int b, int k) => k < 4 ? (Cost[a] + Cost[b]) >> 1 : (Cost[a] + Cost[b]) * (k < 8 ? 181 : 286) >> 8;
+@@ -136,7 +154,8 @@ internal sealed class Grid
+             if (x < 0 || y < 0 || x >= W || y >= H || Cost[y * W + x] == 0) return -1;
+             double to = Math.Min(1, Math.Min(nextX, nextY)); sum += Cost[y * W + x] * (to - at); at = to;
+             if (to >= 1) return sum * Map.Distance(a, b) / Size;
+-            if (nextX < nextY) { x += sx; nextX += stepX; } else { y += sy; nextY += stepY; }
++            if (nextX < nextY) { if (East != null && x + sx >= 0 && x + sx < W && Shut(y * W + x, y * W + x + sx)) return -1; x += sx; nextX += stepX; }
++            else { if (East != null && y + sy >= 0 && y + sy < H && Shut(y * W + x, (y + sy) * W + x)) return -1; y += sy; nextY += stepY; }
+         }
+     }
+ 
+diff --git a/src/LivingWorld.Sim/Realm/RealmBuilt.cs b/src/LivingWorld.Sim/Realm/RealmBuilt.cs
+index 885d5c2ca..0aa629809 100644
+--- a/src/LivingWorld.Sim/Realm/RealmBuilt.cs
++++ b/src/LivingWorld.Sim/Realm/RealmBuilt.cs
+@@ -1,7 +1,20 @@
+ namespace LivingWorld.Sim;
+ 
+ /// <summary>What a played person has built by hand: the middles of the 2 m squares it stands on.</summary>
+-public sealed partial class Stead { public required Settler Keeper { get; init; } public readonly List<Point> Cells = new(); }
++public sealed partial class Stead
++{
++    public required Settler Keeper { get; init; } public readonly List<Point> Cells = new();
++    /// <summary>
++    /// Where walls stand at ground level, if whoever built has said: each pair is the middles of two squares side by side with a wall between
++    /// them. Doorways and gaps are not in it. While nobody has said, every square built on is taken to be in the way like a wall.
++    /// </summary>
++    public readonly List<(Point A, Point B)> Shut = new(); public bool Said { get; internal set; }
++    /// <summary>The walls that still stand: not those of squares others have pulled down.</summary>
++    internal List<(Point A, Point B)> Walls() { var mine = Squares(); var down = new HashSet<Point>(Down.Select(Square)); return Shut.Where(e => (mine.Contains(e.A) || mine.Contains(e.B)) && !down.Contains(e.A) && !down.Contains(e.B)).ToList(); }
++    /// <summary>The middle of the two-metre square a spot lies in.</summary>
++    internal static Point Square(Point p) => new(Math.Floor(p.X / 2) * 2 + 1, Math.Floor(p.Y / 2) * 2 + 1);
++    internal HashSet<Point> Squares() => new(Cells.Select(Square));
++}
+ 
+ public sealed partial class Settler { /// <summary>How far the block in hand is dressed.</summary>
+     internal double Dressing; }
+@@ -17,22 +30,34 @@ public sealed partial class Realm
+     /// <summary>How near to what somebody has built the plough and the spade keep off.</summary>
+     const double OffBuilt = 4;
+ 
+-    /// <summary>All that somebody has standing on the ground, the whole list each time.</summary>
+-    public void SetBuilt(Settler who, Point[] cells)
++    /// <summary>
++    /// All that somebody has standing on the ground, the whole list each time. With it, if the caller knows, where the walls are: pairs of
++    /// squares side by side with a wall between them at ground level, doorways and gaps left out. Then people walk over what is only a floor
++    /// and through a doorway, and go round walls. Left out, every square is taken to be in the way, as before; an empty list is floors only.
++    /// </summary>
++    public void SetBuilt(Settler who, Point[] cells, (Point A, Point B)[]? shut = null)
+     {
+         var st = _steads.Find(x => x.Keeper == who); if (st == null) { if (cells.Length == 0) return; _steads.Add(st = new Stead { Keeper = who }); }
++        // Each wall as the two squares it stands between, whichever way round and however exactly the caller put it. What is not two squares side by side is no wall.
++        var pairs = shut?.Select(e => (A: Stead.Square(e.A), B: Stead.Square(e.B))).Where(e => Math.Abs(e.A.X - e.B.X) + Math.Abs(e.A.Y - e.B.Y) == 2).Distinct().ToList();
++        bool walls = st.Said != (pairs != null) || pairs != null && !st.Shut.SequenceEqual(pairs);
++        if (walls) { st.Said = pairs != null; st.Shut.Clear(); if (pairs != null) st.Shut.AddRange(pairs); if (st.Cells.Count == cells.Length && st.Cells.SequenceEqual(cells)) { HandChanged(st.Cells); who.Touch(); return; } }
+         if (st.Cells.Count == cells.Length && st.Cells.SequenceEqual(cells)) return;
+         var was = new HashSet<Point>(st.Cells); var now = new HashSet<Point>(cells);
+         // What a village holds against the ground rent stays where it is.
+         foreach (var c in st.Cells) if (!now.Contains(c) && GroundHeld(who, c)) now.Add(c);
+         // What others have pulled down is down, whatever the builder's list still says, until they have cleared it away.
+-        now.ExceptWith(st.Down); was.SymmetricExceptWith(now); st.Cells.Clear(); st.Cells.AddRange(now); if (st.Cells.Count == 0 && st.Owes < 1 && st.Ways.Count == 0 && st.Down.Count == 0) _steads.Remove(st);   // what is owed for the ground is not got rid of by pulling it down
++        now.ExceptWith(st.Down); if (walls) was.UnionWith(now); else was.SymmetricExceptWith(now); st.Cells.Clear(); st.Cells.AddRange(now); if (st.Cells.Count == 0 && st.Owes < 1 && st.Ways.Count == 0 && st.Down.Count == 0) _steads.Remove(st);   // what is owed for the ground is not got rid of by pulling it down
+         HandChanged(was); who.Touch();
+     }
+     /// <summary>The streets round these squares learn afresh what stands on them.</summary>
+     void HandChanged(IReadOnlyCollection<Point> changed)
+     {
+-        foreach (var s in Places) if (changed.Any(p => Map.Distance(p, s.Centre) < s.Streets.Reach + HandNear)) s.Streets.SetHand(_steads.SelectMany(x => x.Cells).Where(p => Map.Distance(p, s.Centre) < s.Streets.Reach + HandNear).ToList());
++        foreach (var s in Places)
++        {
++            bool Near(Point p) => Map.Distance(p, s.Centre) < s.Streets.Reach + HandNear; if (!changed.Any(Near)) continue;
++            s.Streets.SetHand(_steads.SelectMany(x => x.Cells).Where(Near).ToList(), _steads.Where(x => x.Said).SelectMany(x => x.Cells).Where(Near), _steads.Where(x => x.Said).SelectMany(x => x.Walls()).Where(e => Near(e.A)));
++        }
+     }
+     const double HandNear = 400;
+     /// <summary>True if anything built by hand stands within so many metres.</summary>
+diff --git a/src/LivingWorld.Sim/Realm/RealmChest.cs b/src/LivingWorld.Sim/Realm/RealmChest.cs
+index cabfb2efa..f8811f9ad 100644
+--- a/src/LivingWorld.Sim/Realm/RealmChest.cs
++++ b/src/LivingWorld.Sim/Realm/RealmChest.cs
+@@ -107,10 +107,28 @@ public sealed partial class Realm
+ 
+     // ---- what stands between it and whoever wants what is in it ----
+ 
+-    /// <summary>How far inside what its keeper has built the chest stands, 0 to 1: the part of the eight squares round it that are built on.</summary>
++    /// <summary>
++    /// How far inside what its keeper has built the chest stands, 0 to 1. Where the walls are known: the room it stands in is all the squares
++    /// of theirs one can walk to from it without stepping through a wall or out to the rim, and what counts is how much of the way round that
++    /// room is wall. A doorway is open, and so is the edge of a floor with nothing on it. Where they are not known: the part of the eight squares round it built on.
++    /// </summary>
+     public double Within(Chest c)
+     {
+         if (SteadOf(c.Keeper) is not { } st) return 0; int n = 0;
++        if (st.Said)
++        {
++            var mine = st.Squares(); var at = Stead.Square(c.At); if (!mine.Contains(at)) return 0; var walls = new HashSet<(Point, Point)>(); foreach (var (a, b) in st.Walls()) { walls.Add((a, b)); walls.Add((b, a)); }
++            static Point[] Round(Point p) => new[] { new Point(p.X + 2, p.Y), new Point(p.X - 2, p.Y), new Point(p.X, p.Y + 2), new Point(p.X, p.Y - 2) };
++            // A square of theirs with open ground beside it and no wall between is as good as outside: the rim of a floor, or where the wall itself stands.
++            bool Outside(Point p) => !mine.Contains(p) || Round(p).Any(q => !mine.Contains(q) && !walls.Contains((p, q)));
++            var room = new HashSet<Point> { at }; var next = new Queue<Point>(); next.Enqueue(at); int shut = 0, open = 0;
++            while (next.Count > 0 && room.Count < 400)
++            {
++                var p = next.Dequeue();
++                foreach (var q in Round(p)) { if (walls.Contains((p, q))) { shut++; continue; } if (Outside(q)) { open++; continue; } if (room.Add(q)) next.Enqueue(q); }
++            }
++            return shut + open == 0 ? 0 : shut / (double)(shut + open);
++        }
+         for (int dx = -2; dx <= 2; dx += 2) for (int dy = -2; dy <= 2; dy += 2) { if (dx == 0 && dy == 0) continue; double x = c.At.X + dx, y = c.At.Y + dy; foreach (var p in st.Cells) if (Math.Abs(p.X - x) <= 1 && Math.Abs(p.Y - y) <= 1) { n++; break; } }
+         return n / 8.0;
+     }
+diff --git a/src/LivingWorld.Sim/Realm/RealmWays.cs b/src/LivingWorld.Sim/Realm/RealmWays.cs
+index f0e31306f..f41c3b9da 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWays.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWays.cs
+@@ -58,7 +58,8 @@ public sealed partial class Realm
+         who.Pay(-pays); f.Coins += pays; f.Took += pays; h.Owed = Math.Max(0, h.Owed - pays); Know(who, family); who.Touch(); return pays;
+     }
+     /// <summary>What building on these squares as well would do to somebody's way to the well, in words, or null if nobody would feel it.</summary>
+-    public string? WouldBeInTheWay(Settler who, Point[] more)
++    /// <remarks>With the walls that would stand between them, only those count and the squares stay open to walk on. Without, each square counts as a wall.</remarks>
++    public string? WouldBeInTheWay(Settler who, Point[] more, (Point A, Point B)[]? shut = null)
+     {
+         string? worst = null; double most = FeltFurther;
+         foreach (var s in Places)
+@@ -72,7 +73,7 @@ public sealed partial class Realm
+                     most = far; worst = double.IsInfinity(far) ? $"That would shut the {NameOf(f)} family in. They would pull it down." : $"The {NameOf(f)} family would walk {far:N0} m further to the well, and hold you to it.";
+                 }
+                 return 0;
+-            });
++            }, shut);
+         }
+         return worst;
+     }
+@@ -89,7 +90,8 @@ public sealed partial class Realm
+             foreach (var s in Places)
+             {
+                 if (!s.Living || st.Cells.Count == 0) continue; var mine = st.Cells.Where(s.Streets.Knows).ToList(); if (mine.Count == 0) continue;
+-                var was = s.Streets.Supposing(mine, true, far => s.Families.Select(i => s.Streets.Felt(far, s.Streets.DoorCell(HomeOf(Families[i])))).ToArray()); var now = s.Streets.WellFlow; var here = new List<Hindrance>();
++                var walls = st.Said ? st.Walls() : null; if (walls is { Count: 0 }) continue;       // floors only: in nobody's way
++                var was = s.Streets.Supposing(mine, true, far => s.Families.Select(i => s.Streets.Felt(far, s.Streets.DoorCell(HomeOf(Families[i])))).ToArray(), walls); var now = s.Streets.WellFlow; var here = new List<Hindrance>();
+                 for (int k = 0; k < s.Families.Count; k++)
+                 {
+                     var f = Families[s.Families[k]]; if (f.Gone || f.Members.Count == 0 || double.IsNaN(was[k]) || double.IsInfinity(was[k])) continue;
+@@ -101,7 +103,7 @@ public sealed partial class Realm
+                 }
+                 if (here.Count == 0) continue;
+                 // Pulling it down is work too. Whoever is shut in does not weigh it. The others do it when they are owed as much as it would cost them.
+-                var ways = here.ToDictionary(h => h, h => s.Streets.InTheWay(mine, HomeOf(Families[h.Family]), Families[h.Family].Id)); var all = ways.Values.SelectMany(x => x).Distinct().ToList(); if (all.Count == 0) continue;
++                var ways = here.ToDictionary(h => h, h => s.Streets.InTheWay(mine, HomeOf(Families[h.Family]), Families[h.Family].Id, walls)); var all = ways.Values.SelectMany(x => x).Distinct().ToList(); if (all.Count == 0) continue;
+                 double cost = all.Count / PulledADay * s.Market.DaysPay; var shut = here.Where(h => h.Shut).ToList();
+                 var down = shut.Count > 0 && here.Sum(h => h.Owed) < cost ? shut.SelectMany(h => ways[h]).Distinct().ToList() : here.All(h => h.Told) && here.Sum(h => h.Owed) >= cost ? all : null; if (down == null || down.Count == 0) continue;
+                 var doers = shut.Count > 0 && down.Count < all.Count ? shut : here; cost = down.Count / PulledADay * s.Market.DaysPay; bool walledIn = doers.Any(h => h.Shut);
+diff --git a/src/LivingWorld.Sim/Realm/Streets.cs b/src/LivingWorld.Sim/Realm/Streets.cs
+index 23bab15dd..219301bde 100644
+--- a/src/LivingWorld.Sim/Realm/Streets.cs
++++ b/src/LivingWorld.Sim/Realm/Streets.cs
+@@ -38,7 +38,9 @@ public sealed class Streets
+         _field = new Grid(side, side, Fine, Centre.X - half, Centre.Y - half); _solid = new bool[side * side];
+         for (int c = 0; c < _solid.Length; c++) _solid[c] = _land.KindAt(_field.Middle(c)) is Terrain.Sea or Terrain.River;
+         foreach (var pitch in _all) foreach (int c in CellsOf(pitch)) _solid[c] = true;
+-        foreach (var p in _hand) if (_field.At(p) is >= 0 and var c) _solid[c] = true;
++        _floor = new bool[side * side];
++        foreach (var p in _hand) if (_field.At(p) is >= 0 and var c) { _solid[c] = true; if (_floors.Contains(p)) _floor[c] = true; }
++        foreach (var (a, b) in _shut) _field.SetShut(_field.At(a), _field.At(b), true);
+         foreach (var (a, b) in _wall) Stakes(a, b);
+         Think();
+     }
+@@ -46,7 +48,18 @@ public sealed class Streets
+     List<Point> _hand = new();
+     /// <summary>The squares somebody has built on by hand. People go round them, and nobody builds there.</summary>
+     public IReadOnlyList<Point> Hand => _hand;
+-    internal void SetHand(List<Point> cells) { _hand = cells; Spread(_half); }
++    internal void SetHand(List<Point> cells) => SetHand(cells, null, null);
++    /// <summary>
++    /// The same, where whoever built has said where the walls are: on those squares people walk, since a floor stops nobody, and between
++    /// each pair of squares that lie side by side a wall stands that nobody steps through. The squares are taken ground all the same.
++    /// </summary>
++    internal void SetHand(List<Point> cells, IEnumerable<Point>? floors, IEnumerable<(Point A, Point B)>? shut)
++    {
++        _hand = cells; _floors = floors == null ? new() : new(floors); _shut = shut?.ToList() ?? new(); Spread(_half);
++    }
++    HashSet<Point> _floors = new(); List<(Point A, Point B)> _shut = new(); bool[] _floor = Array.Empty<bool>();
++    /// <summary>True if something stands on the cell that feet cannot cross. A floor somebody has laid is taken ground, and walked over.</summary>
++    bool Stands(int c) => _solid[c] && !_floor[c];
+     /// <summary>The cell of a household's door, or -1 if it lies off this ground.</summary>
+     internal int DoorCell(Point home) => _field.At(Door(home));
+     /// <summary>How far every cell is from the well as things stand.</summary>
+@@ -60,28 +73,44 @@ public sealed class Streets
+         return best == int.MaxValue ? double.PositiveInfinity : best * Fine / 100.0;
+     }
+     /// <summary>Reckons the ground as it would be without some of what has been built by hand, or with more of it, and hands that reckoning on.</summary>
+-    internal T Supposing<T>(IEnumerable<Point> cells, bool gone, Func<int[], T> then)
++    internal T Supposing<T>(IEnumerable<Point> cells, bool gone, Func<int[], T> then, IEnumerable<(Point A, Point B)>? walls = null)
+     {
+-        var changed = new List<(int, ushort)>();
++        var changed = new List<(int, ushort)>(); var edges = new List<(int, int, bool)>();
++        // Walls between squares: gone with the rest, or put up between squares that are otherwise left to walk on.
++        if (walls != null) foreach (var (a, b) in walls) { int ca = _field.At(a), cb = _field.At(b); if (ca < 0 || cb < 0) continue; bool was = _field.Shut(ca, cb); if (was == !gone || !_field.SetShut(ca, cb, !gone)) continue; edges.Add((ca, cb, was)); }
+         foreach (var p in cells)
+         {
+             int c = _field.At(p); if (c < 0) continue;
+             if (gone) { if (_field.Cost[c] == 0 && _hand.Contains(p) && !OnPlot(p) && _land.KindAt(p) is not (Terrain.Sea or Terrain.River)) { changed.Add((c, 0)); _field.Cost[c] = 100; } }
+-            else if (_field.Cost[c] > 0) { changed.Add((c, _field.Cost[c])); _field.Cost[c] = 0; }
++            else if (walls == null && _field.Cost[c] > 0) { changed.Add((c, _field.Cost[c])); _field.Cost[c] = 0; }
+         }
+-        try { int well = _field.Near(Centre); return then(well < 0 ? WellFlow : _field.Flow(well)); } finally { foreach (var (c, was) in changed) _field.Cost[c] = was; }
++        try { int well = _field.Near(Centre); return then(well < 0 ? WellFlow : _field.Flow(well)); } finally { foreach (var (c, was) in changed) _field.Cost[c] = was; foreach (var (a, b, was) in edges) _field.SetShut(a, b, was); }
+     }
+     /// <summary>The squares built by hand that lie on the way a household would take to the well if they were not there.</summary>
+-    internal List<Point> InTheWay(IReadOnlyCollection<Point> cells, Point home, int who) => Supposing(cells, true, far =>
++    internal List<Point> InTheWay(IReadOnlyCollection<Point> cells, Point home, int who, IReadOnlyCollection<(Point A, Point B)>? walls = null) => Supposing(cells, true, far =>
+     {
+         var found = new List<Point>(); int c = DoorCell(home), w = _field.W; if (c < 0) return found; var on = new HashSet<int>(); foreach (var p in cells) if (_field.At(p) is >= 0 and var k) on.Add(k);
+         if (far[c] == int.MaxValue) { int best = -1; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { int cx = c % w + x, cy = c / w + y; if (cx >= 0 && cy >= 0 && cx < w && cy < w && far[cy * w + cx] != int.MaxValue && (best < 0 || far[cy * w + cx] < far[best])) best = cy * w + cx; } if (best < 0) return found; c = best; }
+         var way = _field.Downhill(far, c, who, p => Map.Distance(p, Centre) < 3); if (way == null) return found; var need = new HashSet<int>(way);
+         // And the squares a slanting step passes between.
+         for (int i = 1; i < way.Count; i++) { int a = way[i - 1], b = way[i], dx = b % w - a % w, dy = b / w - a / w; if (Math.Abs(dx) == 2 || Math.Abs(dy) == 2) { int hx = dx / 2, hy = dy / 2; need.Add(a + hy * w + hx); need.Add(b - hy * w - hx); } else if (dx != 0 && dy != 0) { need.Add(a + dx); need.Add(a + dy * w); } }
++        if (walls != null)
++        {
++            // Only walls are in anybody's way: the squares on either side of each wall the way goes through.
++            var shut = new HashSet<(int, int)>(); foreach (var (a, b) in walls) { int ca = _field.At(a), cb = _field.At(b); if (ca >= 0 && cb >= 0) { shut.Add((ca, cb)); shut.Add((cb, ca)); } }
++            var beside = new HashSet<int>(); void Through(int a, int b) { if (shut.Contains((a, b))) { beside.Add(a); beside.Add(b); } }
++            for (int i = 1; i < way.Count; i++)
++            {
++                int a = way[i - 1], b = way[i], dx = b % w - a % w, dy = b / w - a / w;
++                if (Math.Abs(dx) == 2 || Math.Abs(dy) == 2) { int hx = dx / 2, hy = dy / 2, m1 = a + hy * w + hx, m2 = b - hy * w - hx; Through(a, m1); Through(m1, m2); Through(m2, b); }
++                else if (dx != 0 && dy != 0) { int s1 = a + dx, s2 = a + dy * w; Through(a, s1); Through(a, s2); Through(s1, b); Through(s2, b); }
++                else Through(a, b);
++            }
++            need = beside;
++        }
+         foreach (int k in need) if (on.Contains(k)) found.Add(cells.First(p => _field.At(p) == k));
+         return found;
+-    });
++    }, walls);
+     IReadOnlyList<(Point A, Point B)> _wall = Array.Empty<(Point, Point)>();
+     /// <summary>A little broader than the timber, so that no straight step slips between two cells of a slanting wall.</summary>
+     void Stakes(Point a, Point b)
+@@ -141,9 +170,9 @@ public sealed class Streets
+             for (int x = 0; x < side; x++)
+             {
+                 int c = y * side + x;
+-                if (_solid[c]) { cost[c] = 0; continue; }
++                if (Stands(c)) { cost[c] = 0; continue; }
+                 var p = _field.Middle(c); int land = Land.At(p);
+-                bool beside = x == 0 || y == 0 || x == side - 1 || y == side - 1 || _solid[c - 1] || _solid[c + 1] || _solid[c - side] || _solid[c + side];      // nobody walks along a house wall by choice
++                bool beside = x == 0 || y == 0 || x == side - 1 || y == side - 1 || Stands(c - 1) || Stands(c + 1) || Stands(c - side) || Stands(c + side);      // nobody walks along a house wall by choice
+                 double rough = 0.8 + 0.4 * World.Own(x / 9, y / 9, _seed);
+                 cost[c] = (ushort)((_land.Kind[land] == Terrain.Brook ? 230 : 100 * rough * (1 - 0.45 * _tread.At(p))) + (beside ? 18 : 0));
+             }
+diff --git a/tests/LivingWorld.Tests/Walls.cs b/tests/LivingWorld.Tests/Walls.cs
+new file mode 100644
+index 000000000..665983310
+--- /dev/null
++++ b/tests/LivingWorld.Tests/Walls.cs
+@@ -0,0 +1,103 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>Where the builder has said which squares have walls between them: a floor is walked over, a wall gone round, a doorway gone through.</summary>
++public class Walls
++{
++    static Realm Grown(int seed, int years) { var r = new Realm(new RealmOptions { Seed = seed }); r.RunDays(years * World.DaysPerYear); return r; }
++    static readonly (Point A, Point B)[] None = Array.Empty<(Point, Point)>();
++    static Point Mid(Point p) => new(Math.Floor(p.X / 2) * 2 + 1, Math.Floor(p.Y / 2) * 2 + 1);
++    static IEnumerable<Point> Round(Point p) => new[] { new Point(p.X + 2, p.Y), new Point(p.X - 2, p.Y), new Point(p.X, p.Y + 2), new Point(p.X, p.Y - 2) };
++    /// <summary>A wall along every side of these squares that looks away from a spot in their midst, or along the row to where a square is missing.</summary>
++    static (Point A, Point B)[] Outer(IReadOnlyCollection<Point> squares, Point from)
++    {
++        double Far(Point p) => Math.Max(Math.Abs(p.X - from.X), Math.Abs(p.Y - from.Y)); var set = new HashSet<Point>(squares);
++        return squares.SelectMany(p => Round(p).Where(q => !set.Contains(q) && Far(q) >= Far(p)).Select(q => (p, q))).ToArray();
++    }
++    /// <summary>A household that a ring of squares round its house would shut in if each were a wall, the ring, and the middle of it.</summary>
++    static (Realm R, Settler Who, Family F, List<Point> Ring, Point Middle) ShutIn(int from)
++    {
++        for (int seed = from; seed < from + 6; seed++)
++        {
++            var r = Grown(seed, 2); var who = r.Settle(100_000);
++            foreach (var s in r.Places.Where(p => p.Living)) foreach (int i in s.Families)
++            {
++                var f = r.Families[i]; if (f.Gone || f.Members.Count == 0) continue; var mid = Mid(r.HomeOf(f));
++                foreach (int out_ in new[] { 3, 4, 5, 6, 7, 8 })
++                {
++                    var ring = new List<Point>(); for (int y = -out_; y <= out_; y++) for (int x = -out_; x <= out_; x++) if (Math.Max(Math.Abs(x), Math.Abs(y)) == out_ && new Point(mid.X + 2 * x, mid.Y + 2 * y) is var p && r.WhyNotBuild(who, p) == null) ring.Add(p);
++                    if (ring.Count >= 4 && r.WouldBeInTheWay(who, ring.ToArray()) is { } said && said.Contains("shut") && said.Contains(r.NameOf(f))) return (r, who, f, ring, mid);
++                }
++            }
++        }
++        throw new Xunit.Sdk.XunitException("no household could be walled in");
++    }
++
++    [Fact]
++    public void AFloorIsInNobodysWayAndAWallRoundTheSameSquaresIs()
++    {
++        var (r, who, f, ring, mid) = ShutIn(1); var squares = ring.ToArray(); var walls = Outer(ring, mid);
++        // Floors only: nobody would feel it, and nobody does. The ground is taken all the same.
++        Assert.Null(r.WouldBeInTheWay(who, squares, None)); r.SetBuilt(who, squares, None); var st = r.SteadOf(who)!; Assert.True(st.Said); Assert.Empty(st.Shut); r.StepDay(); r.StepDay();
++        Assert.Null(r.Hindered(who, f.Id)); Assert.Equal(0, f.GoesRound); Assert.Empty(r.PulledDown(who)); Assert.Equal(ring.Count, st.Cells.Count); Assert.NotNull(r.WhyNotBuild(r.Settle(0), ring[0]));
++        // The same squares with a wall along their far side: shut in, and they pull down what is in their way the same day. Only squares with a wall they had to get through.
++        string? said = r.WouldBeInTheWay(who, squares, walls); Assert.NotNull(said); Assert.Contains("shut", said); r.SetBuilt(who, squares, walls); Assert.Equal(walls.Length, st.Shut.Count); r.StepDay();
++        var h = r.Hindered(who, f.Id); Assert.NotNull(h); Assert.True(h!.Told); var down = r.PulledDown(who); Assert.InRange(down.Count, 1, ring.Count - 1); Assert.All(down, p => Assert.Contains(walls, e => e.A == p));
++        // Their way is open from then on, though the caller's list still names the walls.
++        r.SetBuilt(who, squares, walls); r.StepDay(); h = r.Hindered(who, f.Id); Assert.True(h == null || !h.Shut); Assert.Equal(r.CoinsBrought, r.CountCoins());
++        // Said no more, every square counts as a wall again, as before anybody could say.
++        r.MakeGood(who, f.Id); r.ClearedAway(who); r.SetBuilt(who, Array.Empty<Point>()); r.StepDay(); Assert.Contains("shut", r.WouldBeInTheWay(who, squares));
++    }
++
++    [Fact]
++    public void PeopleWalkOverAFloorRoundAWallAndThroughADoorway()
++    {
++        var r = Grown(1, 2); var who = r.Settle(1000); var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); Point[]? block = null;
++        // Nine squares in a row with free ground on both sides, by the village.
++        for (int i = 0; i < 2000 && block == null; i++)
++        {
++            var o = Mid(new Point(s.Centre.X + (14 + i * 0.1) * Math.Cos(i * 2.4), s.Centre.Y + (14 + i * 0.1) * Math.Sin(i * 2.4)));
++            var all = Enumerable.Range(0, 45).Select(k => new Point(o.X + 2 * (k % 9), o.Y + 2 * (k / 9))).ToArray(); if (all.All(p => s.Streets.Knows(p) && r.WhyNotBuild(who, p) == null) && s.Streets.Way(all[4], all[40]).Count == 2) block = all;
++        }
++        Assert.True(block != null, "no free ground by the village"); var row = block![18..27]; Point a = block[13], b = block[31]; double Walk() => TownPlan.Length(s.Streets.Way(a, b));
++        var wall = row.Select(p => (p, new Point(p.X, p.Y + 2))).ToArray(); double open = Walk(); Assert.Equal(4, open, 3);
++        // Nobody has said: every square stands in the way, and they go round the end of the row.
++        r.SetBuilt(who, row); double solid = Walk(); Assert.True(solid > open + 8, $"{solid:0.0} m against {open:0.0} m");
++        // A floor: straight over it. A wall along it: round. A doorway in the middle: through. And a wall told the other way round is the same wall.
++        r.SetBuilt(who, row, None); Assert.Equal(open, Walk(), 3); r.SetBuilt(who, row, wall); double round = Walk(); Assert.True(round > open + 8, $"{round:0.0} m against {open:0.0} m");
++        r.SetBuilt(who, row, wall.Where(e => e.p != row[4]).ToArray()); Assert.Equal(open, Walk(), 3);
++        r.SetBuilt(who, row, wall.Select(e => (new Point(e.Item2.X + 0.4, e.Item2.Y - 0.3), e.p)).ToArray()); Assert.Equal(round, Walk(), 3); Assert.Equal(9, r.SteadOf(who)!.Shut.Count);
++        // What is not two squares side by side is no wall.
++        r.SetBuilt(who, row, new[] { (row[0], row[5]), (row[0], row[0]) }); Assert.Empty(r.SteadOf(who)!.Shut); Assert.Equal(open, Walk(), 3);
++    }
++
++    [Fact]
++    public void AChestIsWalledInByItsRoom()
++    {
++        var r = Grown(1, 2); var who = r.Settle(5000); var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); Point[]? nine = null;
++        for (int i = 0; i < 900 && nine == null; i++) { var o = Mid(new Point(s.Centre.X + (10 + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (10 + i * 0.2) * Math.Sin(i * 2.4))); var all = Enumerable.Range(0, 9).Select(k => new Point(o.X + 2 * (k % 3), o.Y + 2 * (k / 3))).ToArray(); if (all.All(p => r.WhyNotBuild(who, p) == null) && r.WouldBeInTheWay(who, all) == null) nine = all; }
++        Assert.NotNull(nine); var mid = nine![4]; r.SetBuilt(who, nine); who.Take(Ware.Plank, Realm.PlanksForAChest); if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); var c = r.MakeChest(who, mid); Assert.NotNull(c);
++        // Nobody has said where the walls are: as before, by what stands round it. Floors only: in the open.
++        Assert.Equal(1, r.Within(c!)); r.SetBuilt(who, nine, None); Assert.Equal(0, r.Within(c!)); Assert.Equal(0, r.Hard(c!));
++        // Walls all round the nine squares, then with a doorway, then a closet round the chest itself, then the closet with one side open.
++        var outer = Outer(nine, mid); Assert.Equal(12, outer.Length); r.SetBuilt(who, nine, outer); Assert.Equal(1, r.Within(c!)); Assert.Equal(0.5, r.Hard(c!), 6);
++        r.SetBuilt(who, nine, outer[1..]); Assert.InRange(r.Within(c!), 0.6, 0.95); var closet = Round(mid).Select(q => (mid, q)).ToArray();
++        r.SetBuilt(who, nine, closet); Assert.Equal(1, r.Within(c!)); r.SetBuilt(who, nine, closet[1..]); Assert.Equal(0.75, r.Within(c!), 6);
++        // A lean-to: one wall behind it.
++        r.SetBuilt(who, nine, closet[..1]); Assert.Equal(0.25, r.Within(c!), 6);
++    }
++
++    [Fact]
++    public void WallsAreSavedWithTheLand()
++    {
++        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 2 })); var r = frames.Realm; var you = r.Settle(4000); frames.Skip(24 * 200 + 9); var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); Point[]? nine = null;
++        for (int i = 0; i < 900 && nine == null; i++) { var o = Mid(new Point(s.Centre.X + (10 + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (10 + i * 0.2) * Math.Sin(i * 2.4))); var all = Enumerable.Range(0, 9).Select(k => new Point(o.X + 2 * (k % 3), o.Y + 2 * (k / 3))).ToArray(); if (all.All(p => r.WhyNotBuild(you, p) == null) && r.WouldBeInTheWay(you, all) == null) nine = all; }
++        Assert.NotNull(nine); var walls = Outer(nine!, nine![4])[1..]; r.SetBuilt(you, nine, walls); you.Take(Ware.Plank, Realm.PlanksForAChest); if (you.Has(Ware.Tool) < 1) you.Take(Ware.Tool, 1); var c = r.MakeChest(you, nine[4]); Assert.NotNull(c);
++        var land = new Kept { Land = frames, Shown = frames.Next(), Seed = 2, You = you, At = nine[4], Afoot = true }; var again = Keeping.Read(Keeping.Write(land)).Land.Realm; var st = Assert.Single(again.Steads);
++        Assert.True(st.Said); Assert.Equal(walls.Length, st.Shut.Count); Assert.Equal(r.SteadOf(you)!.Shut, st.Shut); Assert.Equal(r.Within(c!), again.Within(again.Chests[0]), 9);
++        // And the land goes on the same from either.
++        var here = again.Places[s.Id]; Point a = new(nine[1].X, nine[1].Y - 4), b = new(nine[7].X, nine[7].Y + 4); Assert.Equal(TownPlan.Length(s.Streets.Way(a, b)), TownPlan.Length(here.Streets.Way(a, b)), 6);
++    }
++}
+-- 
+2.43.0
+

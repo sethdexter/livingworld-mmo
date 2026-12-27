@@ -1,0 +1,105 @@
+From e90af43f220cd91e474bd5a1d418b12483b14bbb Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 07:21:34 +0000
+Subject: [PATCH] The harmed can call a wrong settled, and what only they told
+ of is over
+
+Somebody played who was wronged by another, standing by them, calls it settled
+for whatever has passed between the two. A wrong the land knew of only through
+the harmed is over. One that people of the land saw themselves stays their
+village's matter: its own fine stands, nothing is owed for the harm, and an
+arrest pays nothing back to the harmed.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ src/LivingWorld.Sim/Realm/RealmPlayer.cs | 27 +++++++++++++++++++++---
+ tests/LivingWorld.Tests/Complaint.cs     | 21 ++++++++++++++++++
+ 2 files changed, 45 insertions(+), 3 deletions(-)
+
+diff --git a/src/LivingWorld.Sim/Realm/RealmPlayer.cs b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+index 4b047d71..a17cc2f5 100644
+--- a/src/LivingWorld.Sim/Realm/RealmPlayer.cs
++++ b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+@@ -62,7 +62,12 @@ public sealed class Wrong
+     public required IReadOnlyList<int> Witnesses { get; init; } internal readonly HashSet<int> Knew = new();
+     /// <summary>The places whose guards have been told, and those that were given a name. News goes with whoever travels.</summary>
+     public readonly HashSet<int> Told = new(), Named = new(); public bool Settled { get; internal set; }
+-    public long Fine => Justice.Fine[(int)Kind] + 2 * Value;
++    /// <summary>
++    /// The player it was done to has called it settled between the two of them (<see cref="Realm.Forgive"/>). Nothing is owed for the harm any
++    /// more. It is only still remembered where people of the land saw it themselves: that is their village's matter, and its own fine stands.
++    /// </summary>
++    public bool Forgiven { get; internal set; }
++    public long Fine => Justice.Fine[(int)Kind] + (Forgiven ? 0 : 2 * Value);
+ }
+ 
+ /// <summary>
+@@ -270,7 +275,23 @@ public sealed partial class Realm
+     }
+ 
+     /// <summary>What has been done to somebody played by others who are played, and is not settled or forgotten.</summary>
+-    public IEnumerable<Wrong> WrongsDoneTo(Settler harmed) => _wrongs.Where(c => c.Harmed == harmed && !c.Settled);
++    public IEnumerable<Wrong> WrongsDoneTo(Settler harmed) => _wrongs.Where(c => c.Harmed == harmed && !c.Settled && !c.Forgiven);
++    /// <summary>What one who is played has taken from another or broken of theirs, as far as it is not settled: what would make the harm good.</summary>
++    public long HarmDoneTo(Settler harmed, Settler by) => WrongsDoneTo(harmed).Where(c => c.By == by).Sum(c => c.Value);
++    /// <summary>
++    /// The one it was done to stands by the one who did it and calls it settled between them, for whatever has passed from hand to hand
++    /// (<see cref="GiveCoins"/>, <see cref="Give"/>): that is theirs to agree. What the land knew of only through them is over: no village
++    /// looks for the other any more or keeps away from them for it. What people of the land saw with their own eyes stays their village's
++    /// matter: its fine for the peace broken stands, but nothing is owed for the harm, and nothing comes back to the harmed from an arrest.
++    /// </summary>
++    /// <returns>How many wrongs are over, how many stay a village's matter, and words for the one who forgave.</returns>
++    public (int Over, int Stays, string Say) Forgive(Settler harmed, Settler by)
++    {
++        if (!Beside(harmed, by)) return (0, 0, "Stand by them to say it."); int over = 0, stays = 0;
++        foreach (var c in _wrongs) { if (c.Harmed != harmed || c.By != by || c.Settled || c.Forgiven) continue; c.Forgiven = true; if (c.Witnesses.Count == 0) { c.Settled = true; over++; } else stays++; }
++        if (over + stays == 0) return (0, 0, "You have nothing against them that is not settled or forgotten."); _wrongs.RemoveAll(c => c.Settled); harmed.Touch(); by.Touch();
++        return (over, stays, stays == 0 ? "It is settled between you. Nobody looks for them on your word any more." : $"It is settled between you.{(over > 0 ? " What only you could tell of is over." : "")} {(stays == 1 ? "One thing was" : $"{stays} things were")} seen by people of the land: that stays between them and the village, though nothing is owed for your loss.");
++    }
+     /// <summary>
+     /// Somebody played tells the village they stand in what was done to them. What they saw themselves the place is told of as by any witness:
+     /// the clothes if the face was hidden, the face too if it was not, and then guards know the one who did it whatever they wear. What they
+@@ -298,7 +319,7 @@ public sealed partial class Realm
+     public (long Paid, int Days) Arrest(Settler who, int place)
+     {
+         var mine = _wrongs.Where(c => c.By == who && !c.Settled && (c.Named.Contains(place) || c.Told.Contains(place) && c.Look == who.Look)).ToList(); long owed = mine.Sum(c => c.Fine), paid = Math.Min(owed, who.Coins), left = paid; if (owed == 0) return (0, 0); who.Pay(-paid);
+-        foreach (var c in mine) { c.Settled = true; if (c.Harmed == null && Families[c.Family].Gone) continue; long back = Math.Min(left, c.Value); if (c.Harmed is { } h) h.Pay(back); else Families[c.Family].Coins += back; left -= back; }
++        foreach (var c in mine) { c.Settled = true; if (c.Harmed == null && Families[c.Family].Gone) continue; long back = c.Forgiven ? 0 : Math.Min(left, c.Value); if (c.Harmed is { } h) h.Pay(back); else Families[c.Family].Coins += back; left -= back; }
+         Places[place].Treasury += left; _wrongs.RemoveAll(c => c.Settled); who.Touch(); return (paid, (int)Math.Min(Justice.MostDays, (owed - paid + Justice.DayWorksOff - 1) / Justice.DayWorksOff));
+     }
+     /// <summary>Whether a family will have nothing to do with a settler.</summary>
+diff --git a/tests/LivingWorld.Tests/Complaint.cs b/tests/LivingWorld.Tests/Complaint.cs
+index 9017ba59..b8f61997 100644
+--- a/tests/LivingWorld.Tests/Complaint.cs
++++ b/tests/LivingWorld.Tests/Complaint.cs
+@@ -34,5 +34,26 @@ public class Complaint
+         // Whoever is wanted in a village themselves is not heard there.
+         r.Wronged(CrimeKind.Robbery, harmed, sneak, at, 10, new List<int>()); Assert.Equal((1, 0, 0), Counts(r.TellOf(sneak, at))); Assert.True(r.FineOn(harmed, village.Id) > 0); told = r.TellOf(harmed, at); Assert.Equal((0, 0, 0), Counts(told)); Assert.Contains("will hear you", told.Say);
+     }
++    [Fact]
++    public void TheHarmedCanCallItSettledAndWhatOnlyTheyToldOfIsOver()
++    {
++        var r = new Realm(new RealmOptions { Seed = 1 }); r.RunDays(2); var village = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var at = village.Centre; var away = new Point(at.X + 300, at.Y);
++        var harmed = r.Settle(1000); var robber = r.Settle(1000); var family = r.Families[village.Families.First(i => !r.Families[i].Gone)]; int saw = Enumerable.Range(0, r.Souls.Count).First(i => r.Souls[i].Alive && r.Souls[i].Family == family.Id);
++        r.Drink(harmed, at); r.Drink(robber, at);
++        // Robbed to their face with nobody of the land to see, and the village told: the robber is looked for there, fined, and kept away from.
++        r.Wronged(CrimeKind.Robbery, robber, harmed, at, 200, Nobody); r.TellOf(harmed, at); Assert.True(r.LookedFor(robber, village.Id)); Assert.True(r.Shuns(family, robber)); Assert.Equal(300 + 2 * 200, r.FineOn(robber, village.Id)); Assert.Equal(200, r.HarmDoneTo(harmed, robber)); Assert.Equal(0, r.HarmDoneTo(robber, harmed));
++        // It is for the harmed to say, standing by the other: not for the robber, and not from across the land.
++        Assert.Equal((0, 0), Both(r.Forgive(robber, harmed))); r.Drink(robber, away); var far = r.Forgive(harmed, robber); Assert.Equal((0, 0), Both(far)); Assert.Contains("Stand by them", far.Say); Assert.True(r.LookedFor(robber, village.Id)); r.Drink(robber, at);
++        // What passes between them is theirs to agree. The robber hands back what was taken, and the harmed calls it settled: the village had it from them alone, and it is over.
++        long all = r.CountCoins(); Assert.Equal(200, r.GiveCoins(robber, harmed, 200)); var done = r.Forgive(harmed, robber); Assert.Equal((1, 0), Both(done)); Assert.Contains("settled between you", done.Say); Assert.Empty(r.Wrongs);
++        Assert.False(r.LookedFor(robber, village.Id)); Assert.False(r.Shuns(family, robber)); Assert.Equal(0, r.FineOn(robber, village.Id)); Assert.Equal(0, r.HarmDoneTo(harmed, robber)); Assert.Equal((0, 0), Both(r.Forgive(harmed, robber))); Assert.Equal(all, r.CountCoins());
++        // A theft that one of the village saw as well. Forgiven, nothing is owed for the loss, but the village's own fine for it stands, and those who saw still keep away.
++        r.Wronged(CrimeKind.Theft, robber, harmed, at, 50, new List<int> { saw }); r.TellOf(harmed, at); Assert.Equal(100 + 2 * 50, r.FineOn(robber, village.Id)); done = r.Forgive(harmed, robber); Assert.Equal((0, 1), Both(done)); Assert.Contains("seen by people of the land", done.Say);
++        var left = Assert.Single(r.Wrongs); Assert.True(left.Forgiven); Assert.Equal(100, r.FineOn(robber, village.Id)); Assert.True(r.LookedFor(robber, village.Id)); Assert.True(r.Shuns(family, robber)); Assert.Empty(r.WrongsDoneTo(harmed)); Assert.Equal((0, 0, 0), Counts(r.TellOf(harmed, at)));
++        // Saved and read again it is still forgiven. Arrested, the robber pays the village its fine and the harmed, who has settled, gets nothing more.
++        var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = harmed })).Land.Realm; Assert.True(Assert.Single(back.Wrongs).Forgiven); Assert.Equal(100, back.FineOn(back.Settlers[1], village.Id));
++        long mine = harmed.Coins, chest = village.Treasury; all = r.CountCoins(); var (paid, days) = r.Arrest(robber, village.Id); Assert.Equal(100, paid); Assert.Equal(0, days); Assert.Equal(mine, harmed.Coins); Assert.Equal(chest + 100, village.Treasury); Assert.Equal(all, r.CountCoins()); Assert.Empty(r.Wrongs);
++    }
++    static (int, int) Both((int Over, int Stays, string Say) t) => (t.Over, t.Stays);
+     static (int, int, int) Counts((int Named, int Described, int Unseen, string Say) t) => (t.Named, t.Described, t.Unseen);
+ }
+-- 
+2.43.0
+

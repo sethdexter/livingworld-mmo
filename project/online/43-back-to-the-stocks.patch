@@ -1,0 +1,162 @@
+From c9e16272b5727f2fae9c6b0e1b6e8d2a49dcf12d Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 09:34:56 +0000
+Subject: [PATCH 1/2] The strip test walks on past ground too narrow to plough
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ tests/LivingWorld.Net.Tests/SharedDealings.cs | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/tests/LivingWorld.Net.Tests/SharedDealings.cs b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+index 4f3fdf5a..36acca76 100644
+--- a/tests/LivingWorld.Net.Tests/SharedDealings.cs
++++ b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+@@ -97,10 +97,11 @@ public class SharedDealings
+     [Fact]
+     public void AStripOfLandHasOneMasterAndASecondPressLetsNothingElseGo()
+     {
+-        var t = new Two(); var spots = t.Realm.Fields.Select(x => x.At).Concat(t.Realm.Places.Where(p => p.Living).SelectMany(p => Enumerable.Range(0, 300).Select(i => new Point(p.Centre.X + (80 + i) * Math.Cos(i * 2.4), p.Centre.Y + (80 + i) * Math.Sin(i * 2.4))))); Knob? take = null;
++        var t = new Two(); var spots = t.Realm.Fields.Select(x => x.At).Concat(t.Realm.Places.Where(p => p.Living).SelectMany(p => Enumerable.Range(0, 300).Select(i => new Point(p.Centre.X + (80 + i) * Math.Cos(i * 2.4), p.Centre.Y + (80 + i) * Math.Sin(i * 2.4))))); Knob? take = null; long all = t.Coins;
++        // Ground may look free from where they stand and turn out too narrow for a furrow. Then nothing is paid, and they walk on.
+         Knob? Take(Dealings d) { t.Do(d, "close"); return Find(t.Do(d, "land"), k => k.Can && k.Id.StartsWith("ground:")); }
+-        foreach (var at in spots) { t.A.At = t.B.At = at; if ((take = Take(t.A)) != null && Find(t.Do(t.B, "land"), k => k.Can && k.Id == take.Value.Id) != null) break; t.Do(t.B, "close"); take = null; }
+-        Assert.NotNull(take); long all = t.Coins; t.Do(t.A, take!.Value.Id); t.Do(t.B, take.Value.Id); var h = t.Realm.HoldingOf(t.A.Me)!; Assert.Single(h.Strips); Assert.DoesNotContain(h.Strips[0], t.Realm.HoldingOf(t.B.Me)?.Strips ?? Array.Empty<Croft>()); Assert.Equal(all, t.Coins);
++        foreach (var at in spots) { t.A.At = t.B.At = at; if ((take = Take(t.A)) != null && Find(t.Do(t.B, "land"), k => k.Can && k.Id == take.Value.Id) != null) { t.Do(t.A, take.Value.Id); if (t.Realm.HoldingOf(t.A.Me) != null) break; Assert.Contains("no room", t.A.Word()); Assert.Equal(all, t.Coins); } t.Do(t.B, "close"); take = null; }
++        Assert.NotNull(take); t.Do(t.B, take.Value.Id); var h = t.Realm.HoldingOf(t.A.Me)!; Assert.Single(h.Strips); Assert.DoesNotContain(h.Strips[0], t.Realm.HoldingOf(t.B.Me)?.Strips ?? Array.Empty<Croft>()); Assert.Equal(all, t.Coins);
+         // One more for the first of them, close by, and then both presses on "Let it go" for the same one.
+         for (int i = 0; i < 400 && h.Strips.Count < 2; i++) { t.A.At = new(h.At.X + i * 0.5 * Math.Cos(i * 2.4), h.At.Y + i * 0.5 * Math.Sin(i * 2.4)); if (Take(t.A) is { } more) t.Do(t.A, more.Id); }
+         Assert.Equal(2, h.Strips.Count); var go = Find(t.A.Write(), k => k.Id.StartsWith("leaveland:"))!.Value; t.Do(t.A, go.Id); t.Do(t.A, go.Id); Assert.Single(h.Strips);
+-- 
+2.43.0
+
+
+From 04c8cffb9b9ae379df68e2c076fb7f1b572c09ff Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 09:38:49 +0000
+Subject: [PATCH 2/2] Leaving the game does not get anybody out of the stocks
+
+What was left of the time is kept with the player, also when the server is
+started afresh. A game whose line broke while its player was held or down is
+told how they stand when it comes back, and no longer stays rooted.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/OnlineFray.cs                         |  4 ++--
+ src/LivingWorld.Net/Host.cs                 |  2 +-
+ src/LivingWorld.Net/HostPeople.cs           | 18 ++++++++++------
+ tests/LivingWorld.Net.Tests/SharedFights.cs | 24 +++++++++++++++++++++
+ 4 files changed, 39 insertions(+), 9 deletions(-)
+
+diff --git a/godot/OnlineFray.cs b/godot/OnlineFray.cs
+index ee598718..7eaecd5c 100644
+--- a/godot/OnlineFray.cs
++++ b/godot/OnlineFray.cs
+@@ -34,8 +34,8 @@ public partial class OnlineMain
+             case Blow.Struck: _hud.Wince(0.6f); if (!Swinging) _reelAt = _time; break;
+             case Blow.Caught: _hud.Wince(0.2f); break;
+             case Blow.Down: _downAt = _time; _swungAt = _reelAt = -9; _me.Goal = null; break;
+-            case Blow.Held: _held = true; _me.Goal = null; break;
+-            case Blow.Freed: _held = false; break;
++            case Blow.Held: _held = true; if (_me != null) _me.Goal = null; break;
++            case Blow.Freed: _held = false; if (_downAt >= 0) { _downAt = -1; _me.Rest(); } break;      // also said on coming back after the line broke, when they lay there
+         }
+     }
+ 
+diff --git a/src/LivingWorld.Net/Host.cs b/src/LivingWorld.Net/Host.cs
+index 4234294d..b8eae654 100644
+--- a/src/LivingWorld.Net/Host.cs
++++ b/src/LivingWorld.Net/Host.cs
+@@ -140,7 +140,7 @@ public sealed partial class Host : IDisposable
+         var g = Enter(peer, ++_ids); NewFace(g); _guests[peer] = g;
+         var w = new NetDataWriter(); w.Put((byte)Tells.Welcome); w.Put(g.Id); w.Put(g.Who); w.Put(_o.Seed); w.Put((float)_o.SecondsPerHour); w.Put((float)g.At.X); w.Put((float)g.At.Y); w.Put(Protocol.HourOf(_now)); w.Put((float)_part);
+         Send(g, w); Send(g, Protocol.PackGround(Realm.Land));
+-        SendHour(g, _now); if (_hasReady) SendHour(g, _ready);
++        SendHour(g, _now); if (_hasReady) SendHour(g, _ready); Stocks(g);
+         _log($"Player {g.Id} has come, near {_now.Places.OrderBy(p => Map.Distance(p.Centre, g.At)).First().Name}. {_guests.Count} here.");
+     }
+ 
+diff --git a/src/LivingWorld.Net/HostPeople.cs b/src/LivingWorld.Net/HostPeople.cs
+index 950d6947..cf7b57d1 100644
+--- a/src/LivingWorld.Net/HostPeople.cs
++++ b/src/LivingWorld.Net/HostPeople.cs
+@@ -12,27 +12,33 @@ public sealed partial class Host
+ {
+     /// <summary>What everybody new comes with. Counted as brought into the land, like what any newcomer brings.</summary>
+     public const long NewcomersCoins = 500;
+-    /// <summary>A player who has been here before: which of the land's settlers they are, and where they stood.</summary>
+-    sealed record Known(int Who, double X, double Y);
++    /// <summary>A player who has been here before: which of the land's settlers they are, where they stood, and the real seconds they still had to stand in the stocks.</summary>
++    sealed record Known(int Who, double X, double Y, double Stocks = 0);
+     static string Hidden(string secret) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
+ 
+     Guest Enter(NetPeer peer, int id)
+     {
+-        string secret = _knocked[peer].Who!; Settler who; Point at;
++        string secret = _knocked[peer].Who!; Settler who; Point at; double stocks = 0;
+         lock (_gate)
+         {
+             // A land put back from an older copy may not know somebody any more. They begin again.
+-            if (_known.TryGetValue(secret, out var k) && k.Who < Realm.Settlers.Count) { who = Realm.Settlers[k.Who]; at = new Point(k.X, k.Y); }
++            if (_known.TryGetValue(secret, out var k) && k.Who < Realm.Settlers.Count) { who = Realm.Settlers[k.Who]; at = new Point(k.X, k.Y); stocks = k.Stocks; }
+             else { who = Realm.Settle(NewcomersCoins); at = Arrival(); }
+             who.Lodges = false; who.ComeRound();       // if they left while they lay there
+         }
+-        int self = Realm.Settlers.ToList().IndexOf(who); var guest = new Guest { Peer = peer, Line = _knocked[peer].Line!, Id = id, Who = self, At = at, Secret = secret, Deals = new Dealings(_frames, who) { Yards = _yards, Who = self }, Brawl = new Brawl { Fray = new Fray(who) } };
++        int self = Realm.Settlers.ToList().IndexOf(who); var guest = new Guest { Peer = peer, Line = _knocked[peer].Line!, Id = id, Who = self, At = at, Secret = secret, Deals = new Dealings(_frames, who) { Yards = _yards, Who = self }, Brawl = new Brawl { Fray = new Fray(who), HeldUntil = stocks > 0 ? _time + stocks : 0 } };
+         guest.Deals.ShutIn = () => ShutIn(guest); guest.Deals.ClimbOut = () => ClimbOut(guest); return guest;
+     }
+ 
++    /// <summary>What is left of a day in the stocks is waited out in the land, not away from it. A game whose line broke hears as well that they are free, if the last it knew was otherwise.</summary>
++    void Stocks(Guest g)
++    {
++        bool held = g.Brawl.HeldUntil > _time; Tell(g, held ? Blow.Held : Blow.Freed); if (held) g.Deals.Say($"The guards put you back in the stocks. {Math.Ceiling(g.Brawl.HeldUntil - _time):0} seconds are left.");
++    }
++
+     /// <summary>Whoever is away is taken to have found bed and board: nobody starves or freezes because they went to work.</summary>
+     void Leaves(Guest g) { lock (_gate) { Quits(g); g.Deals.Forsake(); g.Deals.Me.Lodges = true; Note(g); } }
+-    void Note(Guest g) => _known[g.Secret] = new(Realm.Settlers.ToList().IndexOf(g.Deals.Me), g.At.X, g.At.Y);
++    void Note(Guest g) => _known[g.Secret] = new(Realm.Settlers.ToList().IndexOf(g.Deals.Me), g.At.X, g.At.Y, Math.Max(0, g.Brawl.HeldUntil - _time));
+ 
+     string Book() { lock (_gate) foreach (var g in _guests.Values) Note(g); return JsonSerializer.Serialize(_known); }
+     void Remember()
+diff --git a/tests/LivingWorld.Net.Tests/SharedFights.cs b/tests/LivingWorld.Net.Tests/SharedFights.cs
+index 293dbaba..5b319656 100644
+--- a/tests/LivingWorld.Net.Tests/SharedFights.cs
++++ b/tests/LivingWorld.Net.Tests/SharedFights.cs
+@@ -143,6 +143,30 @@ public class SharedFights
+         a.Stand(new(put!.Value.X + 2, put.Value.Y), 0, 0, Gait.Walk); Until(host, both, () => false, 0.5); if (Mate(host, b, a) is { } m) Assert.True(Map.Distance(new(m.X, m.Y), put.Value) < 0.1);
+     }
+ 
++    /// <summary>Leaving the game does not get anybody out of the stocks, nor does a server started afresh: what was left is still left.</summary>
++    [Fact]
++    public void WhoeverLeavesTheStocksComesBackToThem()
++    {
++        string dir = Directory.CreateTempSubdirectory().FullName, file = Path.Combine(dir, "land"), secret = Visit.NewSecret(); HostOptions Same() => new() { Port = 0, Years = 1, File = file };
++        try
++        {
++            object Guest(Host h) => ((System.Collections.IEnumerable)h.GetType().GetField("_guests", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(h)!.GetType().GetProperty("Values")!.GetValue(Of<object>(h, "_guests"))!).Cast<object>().Single(); FieldInfo until(object brawl) => brawl.GetType().GetField("HeldUntil")!;
++            object Brawl(Host h) { var g = Guest(h); return g.GetType().GetField("Brawl") is { } f ? f.GetValue(g)! : g.GetType().GetProperty("Brawl")!.GetValue(g)!; } double Left(Host h) => (double)until(Brawl(h)).GetValue(Brawl(h))! - Of<double>(h, "_time");
++            (Visit, List<Blow>, List<string>) Join(Host h) { var v = new Visit("127.0.0.1", h.Port, secret); var felt = new List<Blow>(); var told = new List<string>(); v.Felt += felt.Add; v.Told += told.Add; Assert.True(Until(h, new[] { v }, () => v.Now != null && felt.Count > 0, 40)); return (v, felt, told); }
++            Point at;
++            using (var host = new Host(Same()))
++            {
++                var (a, felt, _) = Join(host); Assert.Equal(Blow.Freed, felt[0]); until(Brawl(host)).SetValue(Brawl(host), Of<double>(host, "_time") + 30); Until(host, new[] { a }, () => false, 1); a.Dispose(); Until(host, Array.Empty<Visit>(), () => false, 2);
++                var (b, felt2, told) = Join(host); Assert.Equal(Blow.Held, felt2[0]); Assert.True(Until(host, new[] { b }, () => told.Any(t => t.Contains("back in the stocks")), 5)); Assert.InRange(Left(host), 20, 29.5); at = b.At; b.Stand(new(at.X + 2, at.Y), 0, 0, Gait.Walk); Until(host, new[] { b }, () => false, 0.5); var g = Guest(host); Assert.True(Map.Distance((Point)g.GetType().GetField("At")!.GetValue(g)!, at) < 0.1); b.Dispose(); Until(host, Array.Empty<Visit>(), () => false, 1); var stop = new CancellationTokenSource(); stop.Cancel(); host.Run(stop.Token);
++            }
++            using (var host = new Host(Same()))
++            {
++                var (c, felt, told) = Join(host); using var _ = c; Assert.Equal(Blow.Held, felt[0]); Assert.InRange(Left(host), 10, 29); until(Brawl(host)).SetValue(Brawl(host), Of<double>(host, "_time") + 0.5); Assert.True(Until(host, new[] { c }, () => felt.Contains(Blow.Freed) && told.Any(t => t.Contains("let you out")), 5));
++            }
++        }
++        finally { Directory.Delete(dir, true); }
++    }
++
+     /// <summary>A camp sees whoever comes near, as it does somebody who plays alone: some make off, and those who stay fight once they are cornered.</summary>
+     [Fact]
+     public void ACampOfTrollsRunsFromAPlayerOrStandsAgainstThem()
+-- 
+2.43.0
+

@@ -1,0 +1,124 @@
+From b326142303664060234fc9c7b019a15c8361892a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 05:53:30 +0000
+Subject: [PATCH] Somebody from the village sets the planks in a hand-built
+ house for their day's asking
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                      |  8 +++++--
+ godot/MainStone.cs                     |  3 +++
+ src/LivingWorld.Sim/Realm/RealmWear.cs | 29 ++++++++++++++++++++++++++
+ tests/LivingWorld.Tests/Home.cs        | 17 +++++++++++++++
+ 4 files changed, 55 insertions(+), 2 deletions(-)
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 21ea6d2..cb07571 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -820,10 +820,14 @@ public partial class RealmMain
+             me.Lodges = true; _frames.Skip(24 * World.DaysPerYear * 4); me.Lodges = false; Stand(home); do Hour(); while (_frame.Hour != 11); Stand(home); await Frames(5);
+             double leaks = _realm.Leaks(me), slack = _realm.Walled(me, home), worn = st.Worn; Check(worn > timber * 0.15 && leaks > 0.3 && slack < tight, $"four years on, {worn:0.#} of its {timber} planks are spoiled; the roof lets in {leaks:P0} of the weather and the room is {slack:P0} shut");
+             me.Spend(Ware.Plank, me.Has(Ware.Plank)); string? none = _realm.WhyNotPatch(me, MyPoint); me.Take(Ware.Plank, (int)worn + 2); if (me.Has(Ware.Tool) < 1) me.Take(Ware.Tool, 1); Open("mine"); await Snap("01q-the-roof-lets-the-weather-in");
++            // Somebody from the village does part of it for their day's asking, with the keeper's planks.
++            var offer = _realm.PatchOffer(me, MyPoint); long purse = me.Coins; double wornThen = st.Worn; int hired = 0; if (offer is { } o) { FolkDo("folk:havepatched"); hired = o.Planks; }
++            Check(offer != null && hired > 0 && Math.Abs(st.Worn - (wornThen - hired)) < 1e-6 && me.Coins == purse - (offer?.Price ?? 0), offer is { } got ? $"{_realm.Souls[got.Who].Name} leaves other work for the day and sets {got.Planks} of the planks for {got.Price} coins" : "nobody in the village would come");
++            await Frames(5); Open("mine"); await Snap("01r-somebody-from-the-village");
+             // Seeing to it: planks, a tool and days of work.
+-            int had = me.Has(Ware.Plank), first = 0, days = 0; for (; days < 30 && st.Worn >= 1; days++) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(home); Open("mine"); for (int k = 0; k < 4; k++) { double w = st.Worn; FolkDo("folk:patch"); if (days == 0 && k == 0) first = (int)Math.Round(w - st.Worn); } if (days == 0) { await Frames(5); Open("mine"); await Snap("01r-planks-set"); } _frames.Skip(24); }
++            int had = me.Has(Ware.Plank), first = 0, days = 0; for (; days < 30 && st.Worn >= 1; days++) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(home); Open("mine"); for (int k = 0; k < 4; k++) { double w = st.Worn; FolkDo("folk:patch"); if (days == 0 && k == 0) first = (int)Math.Round(w - st.Worn); } if (days == 0) { await Frames(5); Open("mine"); await Snap("01s-planks-set"); } _frames.Skip(24); }
+             Stand(home); Hour(); Stand(home); await Frames(5); int set = had - me.Has(Ware.Plank);
+-            Check(none != null && first is > 0 and < 4 && st.Worn < 2 && set >= (int)worn - 1 && _realm.Leaks(me) == 0 && _realm.Walled(me, home) > tight - 0.001, $"without planks: {none} With them a spell sets {first}; in {days} days {set} planks are set, the roof is tight and the room {_realm.Walled(me, home):P0} shut again");
++            Check(none != null && first is > 0 and < 4 && st.Worn < 2 && set + hired >= (int)worn - 1 && _realm.Leaks(me) == 0 && _realm.Walled(me, home) > tight - 0.001, $"without planks: {none} With them a spell sets {first}; in {days} days {set} more planks are set by their own hand, the roof is tight and the room {_realm.Walled(me, home):P0} shut again");
+             ClosePage();
+         }
+         // A hood and other clothes: things one has to have, and what hiding one's face costs.
+diff --git a/godot/MainStone.cs b/godot/MainStone.cs
+index c0afaee..72ef2d2 100644
+--- a/godot/MainStone.cs
++++ b/godot/MainStone.cs
+@@ -25,6 +25,8 @@ public partial class RealmMain
+         string roof = leaks > 0.66 ? "[color=#c9a227]The roof lets the weather in nearly as if there were none.[/color]" : leaks > 0.2 ? "[color=#c9a227]The roof has begun to let the weather in: a winter night under it takes more wood.[/color]" : leaks > 0 ? "The roof is no longer quite tight." : "The roof is tight.";
+         string says = $"There are {st.Timber} planks in what you have built. Weather spoils about {st.Timber * 0.04:0.#} of them a year. {(worn < 1 ? "Nothing wants a plank yet." : $"[color=#e3a857]{worn}[/color] {(worn == 1 ? "wants" : "want")} making good.")} {roof}";
+         if (worn >= 1) rows.Add(new($"{says}{(why != null ? $"\n[color=#998c75]{why}[/color]" : "")}", ("folk:patch", $"Set sound planks ({System.Math.Min(worn, me.Has(Ware.Plank))} of {worn})", why == null))); else rows.Add(new(says));
++        if (_realm.PatchOffer(me, MyPoint) is { } o) { var p = _realm.Souls[o.Who]; rows.Add(new($"{p.Name} would leave other work today and set {o.Planks} of your planks for [color=#e3a857]{o.Price:N0}[/color].", ("folk:havepatched", "Have it done", me.Coins >= o.Price))); }
++        else if (worn >= 1 && _realm.PlanksBy(me, MyPoint) < 1) rows.Add(new("[color=#998c75]With planks in your pack, or in a chest of yours a few steps off, somebody from the village might do it for pay.[/color]"));
+     }
+     /// <summary>The households what they built is in the way of: what each says, and a button to make it good.</summary>
+     void WayRows(List<TownRow> rows, Settler me)
+@@ -44,6 +46,7 @@ public partial class RealmMain
+         "makegood" => _realm.MakeGood(_self!, num(2)) is > 0 and var paid ? $"You pay them {paid:N0}." : "You have nothing to pay them with.",
+         "dress" => _realm.DressStone(_self!).Say,
+         "patch" => _realm.PatchUp(_self!, at) is > 0 and var set ? $"You set {set} sound {(set == 1 ? "plank" : "planks")} where the old had gone soft." : _realm.WhyNotPatch(_self!, at) ?? "Nothing came of it.",
++        "havepatched" => _realm.HavePatched(_self!, at) is > 0 and var done ? $"They come over with their tools. {done} sound {(done == 1 ? "plank is" : "planks are")} set by evening." : "Nobody has the time for it today.",
+         "havedressed" => _realm.HaveDressed(_self!, at) is > 0 and var n ? $"They sit down to it. You have {n} more blocks." : "Nobody has the time for it today.",
+         _ => null
+     };
+diff --git a/src/LivingWorld.Sim/Realm/RealmWear.cs b/src/LivingWorld.Sim/Realm/RealmWear.cs
+index 4e33ff3..ff3bc38 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWear.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWear.cs
+@@ -46,4 +46,33 @@ public sealed partial class Realm
+         if (WhyNotPatch(who, at) != null || SteadOf(who) is not { } st) return 0; double hand = Strength(who); if (hand <= 0) return 0;
+         int n = Math.Min(Math.Min(who.Has(Ware.Plank), (int)Math.Floor(st.Worn)), Math.Max(1, (int)Math.Round(Carpentry.PlanksPerDay * hand))); who.Spend(Ware.Plank, n); st.Worn = Math.Max(0, st.Worn - n); who.Touch(); return n;
+     }
++
++    /// <summary>The planks at hand for work on their building at a spot: in the pack, and in their chests a few steps off.</summary>
++    public int PlanksBy(Settler who, Point at) => who.Has(Ware.Plank) + _chests.Where(c => c.Keeper == who && Map.Distance(c.At, at) < LogsWithin).Sum(c => c.Has(Ware.Plank));
++    /// <summary>
++    /// Whoever in the village would put their own work down today and see to the timber of a building somebody stands on, with the keeper's
++    /// planks: the one who asks least for each plank set, at their own day's asking and their own pace as a builder. Null where nothing
++    /// wants a plank, there are no planks at hand, no village is near, or nobody will.
++    /// </summary>
++    public (int Who, int Planks, long Price)? PatchOffer(Settler who, Point at)
++    {
++        if (!_settlers.Contains(who) || SteadOf(who) is not { Timber: > 0, Worn: >= 1 } st || OwnSquare(who, at) == null || PlaceAt(at) is not { } s || Shuns(s, who)) return null;
++        int most = Math.Min(PlanksBy(who, at), (int)Math.Floor(st.Worn)); if (most < 1) return null; (int, int, long)? best = null; double least = double.MaxValue;
++        foreach (var p in Able(s))
++        {
++            var f = Families[p.Family]; if (p.Taken == Day || p.Calling == Job.Guard || Shuns(f, who) || KeepsFor(p.Id) || Marches(p.Id)) continue;
++            double pace = Carpentry.PlanksPerDay * Math.Max(0.45, p.SkillAt(Job.Builder)) * (f.Stock[(int)Ware.Tool] >= 0.05 ? 1 : 0.6), each = Asks(p) / pace; if (each >= least) continue;
++            int n = Math.Min(most, (int)pace); if (n < 1) continue; least = each; best = (p.Id, n, Math.Max(1, (long)Math.Ceiling(each * n)));
++        }
++        return best;
++    }
++    /// <summary>They put their own work down for the day and set the planks, out of the keeper's pack first and then the chests by. Returns how many.</summary>
++    public int HavePatched(Settler who, Point at)
++    {
++        if (PatchOffer(who, at) is not { } o || who.Coins < o.Price || SteadOf(who) is not { } st) return 0; var p = Souls[o.Who]; var f = Families[p.Family];
++        who.Pay(-o.Price); f.Coins += o.Price; f.Took += o.Price; p.Hire += 0.02 * o.Price; p.Taken = Day; p.For = -1; p.Doing = Doing.Build; p.Acting = Job.Builder; p.At = at; p.AtHome = false; WearTool(f); Learn(p, Job.Builder); Know(who, f.Id);
++        int left = o.Planks - Math.Min(o.Planks, who.Has(Ware.Plank)); who.Spend(Ware.Plank, o.Planks - left);
++        foreach (var c in _chests) { if (left == 0) break; if (c.Keeper != who || Map.Distance(c.At, at) >= LogsWithin) continue; int n = Math.Min(left, c.Has(Ware.Plank)); c.Books.Stock[(int)Ware.Plank] -= n; left -= n; }
++        st.Worn = Math.Max(0, st.Worn - o.Planks); who.Touch(); return o.Planks;
++    }
+ }
+diff --git a/tests/LivingWorld.Tests/Home.cs b/tests/LivingWorld.Tests/Home.cs
+index 1a0f2ad..2dd7e22 100644
+--- a/tests/LivingWorld.Tests/Home.cs
++++ b/tests/LivingWorld.Tests/Home.cs
+@@ -156,4 +156,21 @@ public class Home
+         var lot = new Lot { X = 0, Z = 0 }; lot.Pieces.Add(new Laid("wall_timber", 1, 0, 0, 0)); lot.Pieces.Add(new Laid("wall_timber_door", 3, 0, 0, 0)); lot.Pieces.Add(new Laid("roof_slate_slope", 1, 3, 1, 0)); lot.Pieces.Add(new Laid("wall_stone", 1, 0, 2, 0));
+         Assert.Equal(4 + 5 + 1 + (Lots.PartOf("wall_stone")?.Planks ?? 0), Realm.TimberIn(new[] { lot }));
+     }
++
++    [Fact]
++    public void SomebodyFromTheVillageSetsThePlanksForTheirDaysAsking()
++    {
++        var (r, who, patch) = AtHome(1, 3); var walls = Hut(patch); r.SetBuilt(who, patch, walls, null, patch, 200); var st = r.SteadOf(who)!; for (int d = 0; d < 2 * World.DaysPerYear; d++) r.StepDay(); Assert.Equal(16, st.Worn, 6);
++        // Nobody comes where there are no planks to set, nor to somebody who does not stand on their building.
++        r.Drink(who, patch[4]); who.Spend(Ware.Plank, who.Has(Ware.Plank)); Assert.Equal(0, r.PlanksBy(who, patch[4])); Assert.Null(r.PatchOffer(who, patch[4])); Assert.Equal(0, r.HavePatched(who, patch[4]));
++        // Six planks in the pack and ten in a chest two steps off: both are at hand.
++        if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); who.Take(Ware.Plank, Realm.PlanksForAChest + 16); var chest = r.MakeChest(who, patch[3]); Assert.NotNull(chest); Assert.Equal(10, r.PutIn(who, patch[3], Ware.Plank, 10)); Assert.Equal(6, who.Has(Ware.Plank)); Assert.Equal(16, r.PlanksBy(who, patch[4]));
++        Assert.Null(r.PatchOffer(who, new Point(patch[4].X + 40, patch[4].Y)));
++        var offer = r.PatchOffer(who, patch[4]); Assert.NotNull(offer); var (id, planks, price) = offer!.Value; Assert.InRange(planks, 4, 16); Assert.True(price >= 1); var p = r.Souls[id]; var f = r.Families[p.Family]; long mine = who.Coins, theirs = f.Coins, all = r.CountCoins(); double day = who.DayLeft(r.Day);
++        // They put their own work down and come: paid what they ask, the planks out of the pack first and then the chest, none of the keeper's own day spent, and no coin made or lost.
++        Assert.Equal(planks, r.HavePatched(who, patch[4])); Assert.Equal(mine - price, who.Coins); Assert.Equal(theirs + price, f.Coins); Assert.Equal(all, r.CountCoins()); Assert.Equal(16 - planks, st.Worn, 6); Assert.Equal(day, who.DayLeft(r.Day));
++        Assert.Equal(Math.Max(0, 6 - planks), who.Has(Ware.Plank)); Assert.Equal(16 - planks, r.PlanksBy(who, patch[4])); Assert.Equal(patch[4], p.At);
++        // The same hands do not come twice in a day.
++        Assert.NotEqual(id, r.PatchOffer(who, patch[4])?.Who ?? -1);
++    }
+ }
+-- 
+2.43.0
+

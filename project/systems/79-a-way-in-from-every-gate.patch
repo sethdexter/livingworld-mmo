@@ -1,0 +1,153 @@
+From 90cc566d29c28f337063c61b7ddbbfcdc16e9a9e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 22:36:28 +0000
+Subject: [PATCH] 79: a way in from every gate
+
+A household no longer picks a plot that cuts a gate in sight off from the well
+or makes that way more than 70 m longer, and a gate is put only where the walk
+on in to the well is not twice as far as it looks.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                    | 22 +++++++++++++-
+ src/LivingWorld.Sim/Realm/Rampart.cs | 10 ++++++-
+ src/LivingWorld.Sim/Realm/Streets.cs | 15 ++++++++++
+ tests/LivingWorld.Tests/Gates.cs     | 45 ++++++++++++++++++++++++++++
+ 4 files changed, 90 insertions(+), 2 deletions(-)
+ create mode 100644 tests/LivingWorld.Tests/Gates.cs
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 6740cd2a5..1582aabdb 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -1007,7 +1007,27 @@ public partial class RealmMain
+             // Walked, with a look from outside, in the gateway and inside.
+             _rig.Zoom(1.7f); _me.Teleport(Main.V(beyond)); _realm.Drink(_self!, beyond); await Frames(20); await Snap("01-outside-the-gate");
+             for (int i = 0; i < steps.Count; i++) { _me.Teleport(Main.V(steps[i])); if (i % 4 == 0) await Frames(1); if (i == at) { _realm.Drink(_self!, steps[i]); await Frames(10); await Snap("02-in-the-gateway"); } }
+-            _realm.Drink(_self!, middle); await Frames(10); await Snap("03-in-the-middle-of-the-village"); _rig.Zoom(1 / 1.7f);
++            _realm.Drink(_self!, middle); await Frames(10); await Snap("03-in-the-middle-of-the-village");
++            // Every gate in the land leads on in: nobody has built across the way from one, and none was put where houses already stood across it.
++            int fair = 0, looked = 0; string round = ""; Gate? crowded = null; Settlement? crowdedAt = null; int most = -1;
++            foreach (var s in _realm.Places.Where(s => s.Living && s.Wall != null)) foreach (var g in s.Wall!.Gates)
++            {
++                var from = new Point(g.At.X + 12 * Math.Cos(g.Facing), g.At.Y + 12 * Math.Sin(g.Facing)); if (!s.Streets.Open(from) || Middle(s) is not { } mid) continue; looked++;
++                double walk = TownPlan.Length(s.Streets.Way(from, mid)); if (walk > 2 * Map.Distance(from, mid) + 10) { round += $" {s.Name} {walk:0} m for {Map.Distance(from, mid):0} m;"; continue; }
++                fair++; var within = new Point(g.At.X - 16 * Math.Cos(g.Facing), g.At.Y - 16 * Math.Sin(g.Facing)); int houses = s.Streets.Built.Count(b => Map.Distance(b.Middle, within) < 24);
++                if (houses > most) { most = houses; crowded = g; crowdedAt = s; }
++            }
++            Check(looked >= 6 && fair * 100 >= looked * 95, $"{fair} of {looked} gates in the land have a way in that is not twice as far as it looks{(round == "" ? "" : ":" + round)}");
++            if (crowded is { } cg && crowdedAt is { } cs && Middle(cs) is { } cm)
++            {
++                var from = new Point(cg.At.X + 12 * Math.Cos(cg.Facing), cg.At.Y + 12 * Math.Sin(cg.Facing)); var within = new Point(cg.At.X - 16 * Math.Cos(cg.Facing), cg.At.Y - 16 * Math.Sin(cg.Facing));
++                var walk = cs.Streets.Way(from, cm); Point stand = from; double best = double.MaxValue;
++                for (int i = 1; i < walk.Count; i++) { double d = Map.Distance(walk[i - 1], walk[i]); for (double t = 0; t < d; t += 0.5) { var q = Map.Between(walk[i - 1], walk[i], t / d); if (Map.Distance(q, within) < best) { best = Map.Distance(q, within); stand = q; } } }
++                Check(cs.Streets.Open(stand), $"the gate with most built round it is {cs.Name}'s ({cs.People} people): {most} plots within 24 m of the way in, and the way is {TownPlan.Length(walk):0} m for {Map.Distance(from, cm):0} m");
++                _me.Teleport(Main.V(stand)); _realm.Drink(_self!, stand); await Frames(20); await Snap("04-the-way-in-between-the-houses");
++                _rig.Zoom(1 / 1.7f); await Frames(10); await Snap("05-the-same-from-close-by"); _rig.Zoom(1.7f);
++            }
++            _rig.Zoom(1 / 1.7f);
+         }
+         async Task PlayCrowded()
+         {
+diff --git a/src/LivingWorld.Sim/Realm/Rampart.cs b/src/LivingWorld.Sim/Realm/Rampart.cs
+index 45f071b63..ca098c533 100644
+--- a/src/LivingWorld.Sim/Realm/Rampart.cs
++++ b/src/LivingWorld.Sim/Realm/Rampart.cs
+@@ -39,7 +39,15 @@ public sealed class Rampart
+         var ring = w.Line.Append(w.Line[0]).ToList(); var worn = new List<(double At, double Worn)>();
+         for (double at = 6; at < all - 6; at += 2) { var p = TownPlan.Along(ring, at); if (land.Wet(p) || w.Line.Exists(q => Map.Distance(p, q) < 4)) continue; worn.Add((at, tread.At(p) + 0.5 * tread.At(TownPlan.Along(ring, at - 2)) + 0.5 * tread.At(TownPlan.Along(ring, at + 2)))); }
+         var gates = new List<double>(); int most = 2 + (int)(all / 170);
+-        foreach (var (at, how) in worn.OrderByDescending(x => x.Worn)) { if (gates.Count >= most || gates.Count > 1 && how < 0.12) break; if (gates.All(g => Math.Min(Math.Abs(g - at), all - Math.Abs(g - at)) > 38)) gates.Add(at); }
++        // A gate is put where people can walk on in to the well: not where houses stand across the way and the well is twice as far on foot as it looks. Only if that leaves fewer than two is a gate put anywhere.
++        bool LeadsIn(double at)
++        {
++            var p = TownPlan.Along(ring, at); double far = Map.Distance(p, c); if (far < 12) return true;
++            var way = s.Streets.WayToWell(Map.Between(p, c, 3 / far), 0); double walked = 0; for (int i = 1; i < way.Count; i++) walked += Map.Distance(way[i - 1], way[i]);
++            return way.Count > 1 && Map.Distance(way[^1], c) < 12 && walked <= 2 * far + 10;
++        }
++        for (int pass = 0; pass < 2 && gates.Count < 2; pass++)
++            foreach (var (at, how) in worn.OrderByDescending(x => x.Worn)) { if (gates.Count >= most || gates.Count > 1 && how < 0.12) break; if (gates.All(g => Math.Min(Math.Abs(g - at), all - Math.Abs(g - at)) > 38) && (pass == 1 || LeadsIn(at))) gates.Add(at); }
+         if (gates.Count == 0) return null;
+         double done = 0;
+         for (int i = 0; i < w.Line.Count; i++)
+diff --git a/src/LivingWorld.Sim/Realm/Streets.cs b/src/LivingWorld.Sim/Realm/Streets.cs
+index a219b7759..27eeef11c 100644
+--- a/src/LivingWorld.Sim/Realm/Streets.cs
++++ b/src/LivingWorld.Sim/Realm/Streets.cs
+@@ -297,6 +297,21 @@ public sealed class Streets
+             int h = Here(_field.At(pitch.On(x, z)));
+             if (h >= 0 && h < steps.Length && steps[h] > GoesRound / Fine) return false;
+         }
++        // A gate is everybody's way in and out. Whatever is built in sight of one may not cut it off from the well, nor make the way between them much longer:
++        // the step inside the gate, the step outside it, and where people come up to it from.
++        List<int>? gates = null;
++        for (int i = 0; i < _wall.Count; i++)
++        {
++            Point a = _wall[i].B, b = _wall[(i + 1) % _wall.Count].A; double gap = Map.Distance(a, b); if (gap < 1 || gap > 12) continue;
++            var m = Map.Between(a, b, 0.5); int at = _field.At(m); if (at < 0 || Math.Abs(at % side - mx) > Half || Math.Abs(at / side - my) > Half) continue;
++            double ux = (b.X - a.X) / gap, uy = (b.Y - a.Y) / gap, outward = (m.X - Centre.X) * -uy + (m.Y - Centre.Y) * ux < 0 ? -1 : 1;
++            foreach (double off in new[] { -3.0, 3, 12 }) if (_field.At(new(m.X - uy * off * outward, m.Y + ux * off * outward)) is >= 0 and var c) (gates ??= new()).Add(c);
++        }
++        if (gates != null)
++        {
++            var well = _toWell!; var built = new List<Point>(); foreach (int c in CellsOf(pitch)) built.Add(_field.Middle(c));
++            if (!Supposing(built, false, far => { foreach (int c in gates) if (well[c] != int.MaxValue && (far[c] == int.MaxValue || (far[c] - well[c]) * Fine / 100.0 > GoesRound)) return false; return true; })) return false;
++        }
+         return true;
+     }
+ 
+diff --git a/tests/LivingWorld.Tests/Gates.cs b/tests/LivingWorld.Tests/Gates.cs
+new file mode 100644
+index 000000000..cc6cda804
+--- /dev/null
++++ b/tests/LivingWorld.Tests/Gates.cs
+@@ -0,0 +1,45 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++public class Gates
++{
++    [Fact]
++    public void AGateKeepsItsWayInWhileTheVillageGrowsRoundIt()
++    {
++        // Every gate of every walled village in two lands, looked at each half year until year twelve: from twelve metres outside it there is a walk on open ground to the middle
++        // of the village that is not twice as far as it looks. A gate is put where one can walk on in, and nobody builds across the way in from one or far lengthens it.
++        // One gate behind a new row of houses for a few years is within what is asked here; two from the day the wall is drawn, as it used to be, is not.
++        var counts = new (int Looks, int Bad, string Worst)[2];
++        System.Threading.Tasks.Parallel.For(0, 2, k =>
++        {
++            var r = new Realm(new RealmOptions { Seed = k == 0 ? 1 : 9 }); r.RunDays(3 * World.DaysPerYear); int looks = 0, bad = 0; string worst = "";
++            for (int half = 6; half < 24; half++)
++            {
++                r.RunDays(World.DaysPerYear / 2);
++                foreach (var s in r.Places.Where(s => s.Living && s.Wall != null))
++                {
++                    Point? middle = null; for (int i = 0; i < 400 && middle == null; i++) { var q = new Point(s.Centre.X + Math.Cos(i * 0.7) * i * 0.05, s.Centre.Y + Math.Sin(i * 0.7) * i * 0.05); if (s.Streets.Open(q)) middle = q; }
++                    if (middle == null) continue;
++                    foreach (var g in s.Wall!.Gates)
++                    {
++                        var beyond = new Point(g.At.X + 12 * Math.Cos(g.Facing), g.At.Y + 12 * Math.Sin(g.Facing)); if (!s.Streets.Open(beyond)) continue; looks++;
++                        var way = s.Streets.Way(beyond, middle.Value); double walked = 0; bool shut = false;
++                        for (int i = 1; i < way.Count && !shut; i++)
++                        {
++                            foreach (var (a, b) in s.Wall.Runs) if (Crosses(way[i - 1], way[i], a, b)) shut = true;
++                            double d = Map.Distance(way[i - 1], way[i]); walked += d; for (double t = 0.5; t < d - 0.5 && !shut; t += 0.5) if (!s.Streets.Open(Map.Between(way[i - 1], way[i], t / d))) shut = true;
++                        }
++                        if (shut || walked > 2 * Map.Distance(beyond, middle.Value) + 10) { bad++; worst = $"{s.Name} in year {r.Day / World.DaysPerYear}, the gate at {g.At.X:0},{g.At.Y:0}: {(shut ? "no way in" : $"{walked:0} m on foot for {Map.Distance(beyond, middle.Value):0} m")}"; }
++                    }
++                }
++            }
++            counts[k] = (looks, bad, worst);
++        });
++        int all = counts.Sum(c => c.Looks), wrong = counts.Sum(c => c.Bad);
++        Assert.True(all >= 150, $"only {all} looks at gates in the two lands");
++        Assert.True(wrong * 100 <= all * 3, $"{wrong} of {all} looks at a gate found no fair way in; the last: {string.Join("; ", counts.Select(c => c.Worst).Where(w => w != ""))}");
++        static bool Crosses(Point a, Point b, Point c, Point d) { double S(Point p, Point q, Point r) => (q.X - p.X) * (r.Y - p.Y) - (q.Y - p.Y) * (r.X - p.X); return S(a, b, c) * S(a, b, d) < -1e-9 && S(c, d, a) * S(c, d, b) < -1e-9; }
++    }
++}
+-- 
+2.43.0
+

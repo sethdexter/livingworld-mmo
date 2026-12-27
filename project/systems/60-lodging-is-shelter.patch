@@ -1,0 +1,116 @@
+From 1c1bb1cf3e15d3965c94ee9b70d37352e0d4007a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 06:04:28 +0000
+Subject: [PATCH] A let bed is as much of a night's lodging to a traveller as
+ its room shelters
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                        |  7 +++++++
+ godot/MainHome.cs                        |  3 ++-
+ src/LivingWorld.Sim/Realm/RealmGuests.cs | 15 ++++++++++++---
+ tests/LivingWorld.Tests/Guests.cs        | 16 ++++++++++++++++
+ 4 files changed, 37 insertions(+), 4 deletions(-)
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index cb075711..d690180f 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -769,6 +769,13 @@ public partial class RealmMain
+             for (int d = 0; d < 90 && h.Guests < 2; d++) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(floor[3]); _frames.Skip(24); }
+             Check(h.Guests >= 2 && h.Till > 0 && me.Slept == Night.Home && _realm.SleepsAt(me)?.Let == false, $"{h.Guests} travellers by day {_realm.Day}, {h.Till} coins in the box; the keeper sleeps in the bed they kept. {h.Word}");
+             Hour(); Stand(floor[0]); await Frames(5); Open("mine"); await Snap("01a-a-bed-let"); long till = h.Till, purse = me.Coins; FolkDo("folk:bedbox:-1"); Check(me.Coins == purse + till && h.Till == 0, $"the box emptied: {till} coins");
++            // What the bed is like counts: under the hut's roof nearly a whole night's lodging each, with the roof gone a good deal less, and travellers pay for as much.
++            {
++                var st = _realm.SteadOf(me); var cells = st?.Cells.ToArray() ?? Array.Empty<Point>(); var walls = Lots.Shut(_built.Lots.All); var doors = Realm.DoorsIn(_built.Lots.All); var roofs = Realm.RoofsIn(_built.Lots.All); var let = _realm.OwnBeds.Where(b => b.Let).ToList();
++                double under = let.Sum(_realm.Shelters); Stand(floor[3]); _frames.Skip(24); double put = h.Lodging; _realm.SetBuilt(me, cells, walls, doors, Array.Empty<Point>()); double bare = let.Sum(_realm.Shelters); Stand(floor[3]); _frames.Skip(24); double less = h.Lodging;
++                Check(let.Count == 2 && under > 1.6 && Math.Abs(put - under) < 0.01 && bare < under - 0.3 && Math.Abs(less - bare) < 0.01, $"two let beds under the hut's roof are {under:0.00} nights' lodging; with the roof gone the same beds are {bare:0.00}, and that is all the market is offered");
++                Hour(); Stand(floor[0]); await Frames(5); Open("mine"); await Snap("01t-a-bed-under-open-sky"); ClosePage(); _realm.SetBuilt(me, cells, walls, doors, roofs);
++            }
+             // Away, the door stays shut. Somebody hired keeps the house out of the box.
+             var off = new Point(spot.X + 600, spot.Y); int came = h.Guests; for (int d = 0; d < 3; d++) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(off); _frames.Skip(24); } came = h.Guests; bool shut = !_realm.DoorKept(h);
+             for (int d = 0; d < 20; d++) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(off); _frames.Skip(24); } Check(shut && h.Guests == came, "twenty days away with nobody at the door: no guests");
+diff --git a/godot/MainHome.cs b/godot/MainHome.cs
+index 3ba116b9..0a79e34c 100644
+--- a/godot/MainHome.cs
++++ b/godot/MainHome.cs
+@@ -82,8 +82,9 @@ public partial class RealmMain
+         }
+         if (h == null) return; var place = _realm.Places[h.Place]; int let = _realm.BedsLet(h), fit = _realm.BedsFit(h), usual = _realm.GoesFor(place); bool door = _realm.DoorKept(h);
+         string who = h.Host >= 0 ? $"{_realm.Souls[h.Host].Name} keeps the house for {h.Wage} a day out of the box." : door ? "You open the door yourself while you are about." : "[color=#d08770]Nobody opens the door while you are away.[/color]";
++        double part = bed.Let ? _realm.Shelters(bed) : 1; string shelter = part >= 0.995 ? "" : part < 0.05 ? " [color=#d08770]With nothing round or over it this bed is no lodging to a traveller: they can lie under the sky for nothing.[/color]" : $" [color=#d08770]To a traveller this bed is {part:P0} of a night's lodging: {(_realm.RoofOver(me, bed.At) is < 0.99 ? "the room is open to the sky" : _realm.Leaks(me) > 0 ? "the roof lets the weather in" : "the room stands open")}. They pay for as much.[/color]";
+         string warm = _realm.Season == 3 && fit < let ? $" [color=#d08770]Only {fit} can be kept warm tonight: a guest's fire wants its logs in a chest by the bed.[/color]" : "";
+-        rows.Add(new($"{(bed.Let ? "This bed is let. " : "")}{(let == 1 ? "One bed" : $"{let} beds")} of yours at {place.Name} {(let == 1 ? "is" : "are")} let at [color=#e3a857]{h.Asks}[/color] a night; a bed goes for about {usual} there.{warm} {who}\nIn the box: [color=#e3a857]{h.Till:N0}[/color] coins. {h.Guests} guests so far{(h.LastNight > 0 ? $", {h.LastNight} last night" : "")}.{(h.Word != "" && h.WordOn >= _realm.Day - 3 ? $"\n[color=#c9a227]{h.Word}[/color]" : "")}",
++        rows.Add(new($"{(bed.Let ? "This bed is let. " : "")}{(let == 1 ? "One bed" : $"{let} beds")} of yours at {place.Name} {(let == 1 ? "is" : "are")} let at [color=#e3a857]{h.Asks}[/color] a night; a bed goes for about {usual} there.{shelter}{warm} {who}\nIn the box: [color=#e3a857]{h.Till:N0}[/color] coins. {h.Guests} guests so far{(h.LastNight > 0 ? $", {h.LastNight} last night" : "")}.{(h.Word != "" && h.WordOn >= _realm.Day - 3 ? $"\n[color=#c9a227]{h.Word}[/color]" : "")}",
+             ("folk:bedprice:-1", "Ask less", h.Asks > 1), ("folk:bedprice:1", "Ask more", true), ("folk:bedbox:-1", "Empty the box", h.Till > 0), ("folk:bedbox:1", "Put 100 in", me.Coins >= 100)));
+         rows.Add(h.Host >= 0 ? new($"[color=#998c75]With too little in the box for their day they go home.[/color]", ("folk:bedhost:0", "Send them home", true), ("folk:bedlet:0", "Keep this bed for yourself", bed.Let))
+             : new($"Somebody of {place.Name} would keep the house for about [color=#e3a857]{_realm.HostAsks(h)}[/color] a day, so that guests are let in while you are away.", ("folk:bedhost:1", "Hire them", true), ("folk:bedlet:0", "Keep this bed for yourself", bed.Let)));
+diff --git a/src/LivingWorld.Sim/Realm/RealmGuests.cs b/src/LivingWorld.Sim/Realm/RealmGuests.cs
+index da043fbb..2e9385d5 100644
+--- a/src/LivingWorld.Sim/Realm/RealmGuests.cs
++++ b/src/LivingWorld.Sim/Realm/RealmGuests.cs
+@@ -13,6 +13,8 @@ public sealed partial class Hostel
+     public int Host { get; internal set; } = -1; public int Wage { get; internal set; }
+     /// <summary>Beds put before travellers this morning, guests last night, and guests since the first.</summary>
+     public int Offered { get; internal set; } public int LastNight { get; internal set; } public int Guests { get; internal set; }
++    /// <summary>The nights' lodging those beds came to this morning: a bed counts for as much of a night as its room shelters (<see cref="Realm.Shelters"/>).</summary>
++    public double Lodging { get; internal set; }
+     /// <summary>What happened last, in words for the keeper, and the day it did.</summary>
+     public string Word { get; internal set; } = ""; public int WordOn { get; internal set; } = -1;
+     /// <summary>Guests who took a bed themselves and slept in it tonight; counted with the travellers when the night is reckoned.</summary>
+@@ -116,7 +118,13 @@ public sealed partial class Realm
+     /// <summary>True if somebody has paid for that bed for tonight.</summary>
+     bool Spoken(Berth b) => b.Guest != null && b.GuestOn == Day;
+     /// <summary>Beds of that letting travellers took at this morning's market, for tonight.</summary>
+-    int Promised(Hostel h) => Math.Clamp((int)Math.Ceiling(h.Offered - h.Books.Stock[(int)Ware.Lodging] - 0.05), 0, h.Offered);
++    int Promised(Hostel h) => Math.Clamp((int)Math.Ceiling(h.Lodging - h.Books.Stock[(int)Ware.Lodging] - 0.05), 0, h.Offered);
++    /// <summary>
++    /// How much of a night's lodging a let bed is to a traveller, 0 to 1: as much as its room is shut by walls and roof
++    /// (<see cref="Walled"/>). A bed with nothing round or over it is no lodging; they can lie under the sky for nothing. Where the builder
++    /// has not said what is roofed, a bed counts whole, as it did.
++    /// </summary>
++    public double Shelters(Berth b) => SteadOf(b.Keeper) is { Said: true, RoofSaid: true } ? Walled(b.Keeper, b.At) : 1;
+     /// <summary>
+     /// The let bed of somebody else they stand at, and whether it can be had tonight: a bed must be free of travellers and of others who paid,
+     /// somebody must be there to open the door, and in winter there must be logs for its fire. Null where there is none within reach.
+@@ -175,8 +183,9 @@ public sealed partial class Realm
+     {
+         foreach (var h in _hostels)
+         {
+-            if (h.Place != m.Seat) continue; CheerOffer(h); h.Offered = 0; h.Books.Stock[(int)Ware.Lodging] = 0; if (!Places[h.Place].Living || !DoorKept(h)) continue; int n = BedsFit(h); if (n == 0) continue;
+-            h.Offered = n; h.Books.Stock[(int)Ware.Lodging] = n; _offers[(int)Ware.Lodging].Add(new Offer { F = h.Books, From = h.Books.Stock, Qty = n, Had = n, Ask = Math.Max(1, h.Asks) });
++            if (h.Place != m.Seat) continue; CheerOffer(h); h.Offered = 0; h.Books.Stock[(int)Ware.Lodging] = 0; h.Lodging = 0; if (!Places[h.Place].Living || !DoorKept(h)) continue; var fit = Fit(h).Beds; int n = fit.Count; if (n == 0) continue;
++            double nights = 0; bool whole = true; foreach (var b in fit) { double part = Shelters(b); nights += part; if (part < 1) whole = false; } if (whole) nights = n; if (nights < 0.05) continue;
++            float put = (float)nights; h.Offered = n; h.Lodging = put; h.Books.Stock[(int)Ware.Lodging] = put; _offers[(int)Ware.Lodging].Add(new Offer { F = h.Books, From = h.Books.Stock, Qty = put, Had = put, Ask = Math.Max(1, h.Asks) });
+         }
+     }
+     /// <summary>The night after: who came, what was burnt for them, and the host's day paid out of the box.</summary>
+diff --git a/tests/LivingWorld.Tests/Guests.cs b/tests/LivingWorld.Tests/Guests.cs
+index ce10a032..c1b4481b 100644
+--- a/tests/LivingWorld.Tests/Guests.cs
++++ b/tests/LivingWorld.Tests/Guests.cs
+@@ -107,4 +107,20 @@ public class Guests
+         guest.Lodges = false; r.Drink(guest, patch[6]); Assert.True(r.TakeLetBed(guest, patch[6], price)); var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = guest })); var br = back.Land.Realm;
+         var taken = Assert.Single(br.OwnBeds, b => b.Guest != null); Assert.Same(back.You, taken.Guest); Assert.Equal(price, taken.GuestPaid); br.StepDay(); Assert.Equal(Night.Bed, back.You!.Slept);
+     }
++
++    [Fact]
++    public void ALetBedIsAsMuchLodgingAsItsRoomShelters()
++    {
++        var (r, who, place, patch, h) = Inn(); static IEnumerable<Point> Round(Point p) => new[] { new Point(p.X + 2, p.Y), new Point(p.X - 2, p.Y), new Point(p.X, p.Y + 2), new Point(p.X, p.Y - 2) };
++        var walls = patch.SelectMany(p => Round(p).Where(q => !patch.Contains(q)).Select(q => (p, q))).ToArray(); var beds = r.OwnBeds.Where(b => b.Let).ToList(); Assert.Equal(3, beds.Count);
++        // Nobody has said what is roofed: three beds are three nights' lodging, as they always were.
++        Days(r, who, patch[4], 1); Assert.Equal(3, h.Offered); Assert.Equal(3, h.Lodging); Assert.All(beds, b => Assert.Equal(1, r.Shelters(b)));
++        // Bare floors and the land told that nothing is over them: no lodging at all, and nobody comes however long the door is kept.
++        r.SetBuilt(who, patch, None, null, Array.Empty<Point>()); Assert.All(beds, b => Assert.Equal(0, r.Shelters(b))); int came = h.Guests; long till = h.Till; Days(r, who, patch[4], 20); Assert.Equal(0, h.Lodging); Assert.Equal(0, h.Offered); Assert.Equal(came, h.Guests); Assert.Equal(till, h.Till);
++        // Walls all round the nine squares and still no roof: twelve sides of twenty-one. Three beds come to twelve sevenths of a night, and the box never takes more than that in a day.
++        r.SetBuilt(who, patch, walls, null, Array.Empty<Point>()); Assert.All(beds, b => Assert.Equal(12 / 21.0, r.Shelters(b), 9)); Days(r, who, patch[4], 1); Assert.Equal(3, h.Offered); Assert.Equal(3 * 12 / 21.0, h.Lodging, 5);
++        for (int d = 0; d < 30; d++) { Days(r, who, patch[4], 1); Assert.True(h.TookToday <= Math.Ceiling(h.Lodging * h.Asks), $"{h.TookToday} coins for {h.Lodging:0.##} nights at {h.Asks}"); Assert.InRange(h.LastNight, 0, 3); }
++        // Roofed over, every bed is a whole night again.
++        r.SetBuilt(who, patch, walls, null, patch); Assert.All(beds, b => Assert.Equal(1, r.Shelters(b), 9)); Days(r, who, patch[4], 1); Assert.Equal(3, h.Lodging); Assert.Equal(r.CoinsBrought, r.CountCoins());
++    }
+ }
+-- 
+2.43.0
+

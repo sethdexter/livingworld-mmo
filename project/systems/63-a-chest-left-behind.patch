@@ -1,0 +1,210 @@
+From af9783be7f7cbb9cb397f61bc20e38e237a0da97 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 07:09:41 +0000
+Subject: [PATCH] A chest left on ground somebody takes into use is in their
+ way, and after forty days theirs
+
+A chest whose keeper has nothing built under it any more stands while nobody uses
+the ground. A household that ploughs the strip, gardens or builds there finds it in
+their way, leaves it be as long as a village waits for its rent, then breaks it up
+and keeps what is in it. The keeper's page names the family and counts the days.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainChest.cs                      |  6 ++--
+ godot/MainFolk.cs                       | 10 +++++-
+ src/LivingWorld.Sim/Realm/RealmChest.cs | 41 +++++++++++++++++++++--
+ src/LivingWorld.Sim/Realm/RealmHome.cs  |  2 ++
+ tests/LivingWorld.Tests/LeftChest.cs    | 44 +++++++++++++++++++++++++
+ 5 files changed, 98 insertions(+), 5 deletions(-)
+ create mode 100644 tests/LivingWorld.Tests/LeftChest.cs
+
+diff --git a/godot/MainChest.cs b/godot/MainChest.cs
+index 130ffc85..d9521fe8 100644
+--- a/godot/MainChest.cs
++++ b/godot/MainChest.cs
+@@ -12,16 +12,18 @@ public partial class RealmMain
+     void ChestRows(List<TownRow> rows, Settler me)
+     {
+         var at = MyPoint;
++        if (me.ChestLostOn >= 0 && _realm.Day - me.ChestLostOn < 30) rows.Add(new($"[color=#c9a227]{me.ChestLost}[/color]"));
++        string InWay(Chest x) => _realm.DaysToClear(x) is { } days && x.InWayOf >= 0 ? $"\n[color=#c9a227]The {_realm.NameOf(_realm.Families[x.InWayOf])} family use the ground it stands on now, and it is in their way. {(days > 1 ? $"In {days} days" : days == 1 ? "Tomorrow" : "Today")} they break it up and keep what is in it. Empty it and take it apart before then.[/color]" : "";
+         if (_realm.ChestOf(me, at) is not { } c)
+         {
+             string? why = _realm.WhyNoChest(me, at); bool floor = why == null || !why.StartsWith("A chest wants") && !why.StartsWith("A chest stands") && !why.StartsWith("Something stands");
+             if (floor) rows.Add(new($"A chest on this floor would keep what you put in it off your back: {Realm.PlanksForAChest} planks, a tool and a quarter of the day.{(why != null ? $"\n[color=#998c75]{why}[/color]" : "")}", ("folk:chestmake", "Make a chest", why == null)));
+-            foreach (var far in _realm.Chests.Where(x => x.Keeper == me)) rows.Add(new($"You have a chest {Map.Distance(far.At, at):N0} m from here{(_realm.PlaceAt(far.At, 400) is { } s ? $", at {s.Name}" : "")}.{(far.Word != "" ? $"\n[color=#c9a227]{far.Word}[/color]" : "")}"));
++            foreach (var far in _realm.Chests.Where(x => x.Keeper == me)) rows.Add(new($"You have a chest {Map.Distance(far.At, at):N0} m from here{(_realm.PlaceAt(far.At, 400) is { } s ? $", at {s.Name}" : "")}.{(far.Word != "" ? $"\n[color=#c9a227]{far.Word}[/color]" : "")}{InWay(far)}"));
+             return;
+         }
+         var inside = System.Enum.GetValues<Ware>().Where(w => c.Has(w) > 0).ToList(); double within = _realm.Within(c);
+         string stands = within > 0.99 ? "It stands walled in on every side." : within >= 0.6 ? "Walls stand round it, with a way in." : within > 0.2 ? "There is a wall or two by it, no more." : "It stands in the open, for anybody to come at.";
+-        rows.Add(new($"Your chest: [color=#e3a857]{c.Coins:N0}[/color] coins{(inside.Count > 0 ? ", " + string.Join(", ", inside.Select(w => $"{c.Has(w)} {Realm.Named(w)}")) : "")}{(c.Stowed.Any() ? ", " + string.Join(", ", c.Stowed.Select(a => Combat.Of(a).Name)) : "")}. {c.Weight:0} of {Chest.Holds:0} kg. {(c.Locked ? "It is locked." : "It has no lock.")} {stands}\n[color=#998c75]What is in it does not fall with you. Food in it still goes off, and a hungry neighbour or a troll may come for it.[/color]{(c.Word != "" ? $"\n[color=#c9a227]{c.Word}[/color]" : "")}",
++        rows.Add(new($"Your chest: [color=#e3a857]{c.Coins:N0}[/color] coins{(inside.Count > 0 ? ", " + string.Join(", ", inside.Select(w => $"{c.Has(w)} {Realm.Named(w)}")) : "")}{(c.Stowed.Any() ? ", " + string.Join(", ", c.Stowed.Select(a => Combat.Of(a).Name)) : "")}. {c.Weight:0} of {Chest.Holds:0} kg. {(c.Locked ? "It is locked." : "It has no lock.")} {stands}\n[color=#998c75]What is in it does not fall with you. Food in it still goes off, and a hungry neighbour or a troll may come for it.[/color]{(c.Word != "" ? $"\n[color=#c9a227]{c.Word}[/color]" : "")}{InWay(c)}",
+             ("folk:chestcoins:1", "Put your coins in", me.Coins > 0), ("folk:chestcoins:-1", "Take the coins out", c.Coins > 0)));
+         var pack = System.Enum.GetValues<Ware>().Where(w => me.Has(w) > 0 && !Callings.Service(w) && w != Ware.Beast).ToList();
+         if (pack.Count > 0) rows.Add(new("Put in from your pack", pack.Select(w => ($"folk:chestin:{(int)w}", $"{me.Has(w)} {Realm.Named(w)}", c.Weight + Callings.Weighs[(int)w] <= Chest.Holds)).ToArray()));
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 108f33f6..dee46484 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -847,7 +847,7 @@ public partial class RealmMain
+             int timber = st?.Timber ?? 0, pieces = _built.Lots.All.Sum(l => l.Pieces.Count); double first = _realm.DaysToFallIn(me) ?? 0; Check(up > 20 && timber > 50 && Math.Abs(first - 7.5 * World.DaysPerYear) < 1, $"a new hut of {pieces} pieces with {timber} planks in it has {first / World.DaysPerYear:0.#} years before it if nobody sets a plank"); if (st == null) return;
+             // What stands in it: a chest with coins, a bed, a hearth, and a bar where a market is held.
+             var cells = st.Cells.OrderBy(p => Map.Distance(p, home)).Take(4).ToArray(); void Morning() { do Hour(); while (_frame.Hour != 8); Stand(home); }
+-            Morning(); me.Take(Ware.Tool, 1); me.Take(Ware.Plank, Realm.PlanksForAChest + Realm.PlanksForABed); me.Take(Ware.Cloth, Realm.ClothForABed); Stand(cells[0]); var chest = _realm.MakeChest(me, cells[0]); long put = _realm.MoveCoins(me, cells[0], 200); Stand(cells[1]); bool bed = _realm.MakeBed(me, cells[1]) != null;
++            Morning(); me.Take(Ware.Tool, 1); me.Take(Ware.Plank, Realm.PlanksForAChest + Realm.PlanksForABed); me.Take(Ware.Cloth, Realm.ClothForABed); Stand(cells[0]); var chest = _realm.MakeChest(me, cells[0]); long put = _realm.MoveCoins(me, cells[0], 200); me.Take(Ware.Plank, 6); _realm.PutIn(me, cells[0], Ware.Plank, 6); Stand(cells[1]); bool bed = _realm.MakeBed(me, cells[1]) != null;
+             Morning(); me.Take(Ware.Plank, Realm.PlanksForAHearth + Realm.PlanksForABar); me.Take(Stuff.Block, Realm.BlocksForAHearth); me.Take(Ware.Pot, Realm.PotsForABar); Stand(cells[2]); bool hearth = _realm.MakeHearth(me, cells[2]) != null; Stand(cells[3]); string? noBar = _realm.WhyNoBar(me, cells[3]); bool bar = _realm.MakeBar(me, cells[3]) != null;
+             Check(chest != null && put == 200 && bed && hearth && bar, $"in it stand a chest with {put} coins, a bed, a hearth and a bar{(bar ? "" : $" (no bar: {noBar})")}"); Stand(home); await Frames(5); await Snap("01w-what-stands-inside");
+             // Seven years away.
+@@ -865,6 +865,14 @@ public partial class RealmMain
+             Check(chestStands && _realm.Hard(chest!) < 0.01, chestStands ? $"the chest stands in the open with {chest!.Coins} of the 200 coins in it, {_realm.Hard(chest):P0} safe from a night visit" : "the chest is gone");
+             Stand(cells[1]); await Frames(10); Open("mine"); await Snap("01x-what-is-left"); int had = me.Has(Ware.Plank); FolkDo("folk:takeup"); ClosePage();
+             Check(me.Has(Ware.Plank) - had == Realm.PlanksForABed - 1 && me.Has(Ware.Cloth) == Realm.ClothForABed, $"standing where the bed stood they take up {me.Has(Ware.Plank) - had} planks and {me.Has(Ware.Cloth)} cloth");
++            // The ground is nobody's now. Whoever takes it into use finds the chest in their way, waits, and then breaks it up.
++            if (chest == null) return; for (int d = 0; d < 60 && chest.InWayOf < 0; d++) { me.Lodges = true; _frames.Skip(24); me.Lodges = false; }
++            Stand(cells[0]); do Hour(); while (_frame.Hour != 11); Stand(cells[0]); await Frames(10); int inWay = chest.InWayOf, wait = _realm.DaysToClear(chest) ?? -1;
++            Check(inWay >= 0 && wait > 30, inWay >= 0 ? $"the {_realm.NameOf(_realm.Families[inWay])} family use the ground the chest stands on since day {chest.InWaySince}: they leave it be for {wait} days more ({chest.Has(Ware.Plank)} planks in it)" : "nobody took the ground into use in sixty days"); if (inWay < 0) return;
++            Open("mine"); await Snap("01y-chest-in-their-way"); ClosePage(); var fam = _realm.Families[inWay]; float theirs = fam.Stock[(int)Ware.Plank]; int inIt = chest.Has(Ware.Plank);
++            me.Lodges = true; _frames.Skip(24 * (wait + 1)); me.Lodges = false; Stand(cells[0]); do Hour(); while (_frame.Hour != 11); Stand(cells[0]); await Frames(10);
++            Check(_realm.ChestOf(me, cells[0]) == null && me.ChestLostOn >= 0, me.ChestLostOn >= 0 ? $"on day {me.ChestLostOn}: {me.ChestLost} ({inIt} planks were in it)" : "the chest still stands");
++            Open("mine"); await Snap("01z-chest-broken-up"); ClosePage();
+         }
+         // A hood and other clothes: things one has to have, and what hiding one's face costs.
+         async Task PlayGuise()
+diff --git a/src/LivingWorld.Sim/Realm/RealmChest.cs b/src/LivingWorld.Sim/Realm/RealmChest.cs
+index 4341b672..54ab4855 100644
+--- a/src/LivingWorld.Sim/Realm/RealmChest.cs
++++ b/src/LivingWorld.Sim/Realm/RealmChest.cs
+@@ -21,6 +21,11 @@ public sealed class Chest
+     public double Weight { get { double sum = Arms.Count * Callings.Weighs[(int)Ware.Tool]; for (int w = 0; w < Callings.Wares; w++) sum += Books.Stock[w] * Callings.Weighs[w]; return sum; } }
+     /// <summary>What happened to it lately, in words for its keeper.</summary>
+     public string Word { get; internal set; } = ""; internal int WordOn = -1;
++    /// <summary>
++    /// The household that has taken the ground it stands on into use since its keeper had nothing built there any more, and the day they
++    /// found it in their way, or -1. They wait as long as a village waits for its rent (<see cref="Realm.DaysToClear"/>).
++    /// </summary>
++    public int InWayOf { get; internal set; } = -1; public int InWaySince { get; internal set; } = -1;
+     /// <summary>Who was caught at it, and on what day. They keep off it for a while.</summary>
+     internal readonly Dictionary<int, int> CaughtAt = new();
+     /// <summary>How much it holds, in kilograms, and how near somebody must stand to reach into it.</summary>
+@@ -33,7 +38,7 @@ public sealed partial class Realm
+     /// <summary>What a chest takes to make: planks, a tool to work them with, and a part of the day. And how many days they take to notice a lock is on it.</summary>
+     public const int PlanksForAChest = 4; public const double ChestTakes = 0.25, LockTakes = 0.25;
+     /// <summary>How many chests have been broken into or emptied by people of the land, by trolls, and for what was owed.</summary>
+-    public int ChestsRifled, ChestsSmashed, ChestsDistrained;
++    public int ChestsRifled, ChestsSmashed, ChestsDistrained, ChestsCleared;
+ 
+     public Chest? ChestAt(Point at, double within = Chest.Near) => _chests.Where(c => Map.Distance(c.At, at) < within).OrderBy(c => Map.Distance(c.At, at)).FirstOrDefault();
+     /// <summary>Their own chest, if they stand at it.</summary>
+@@ -192,10 +197,42 @@ public sealed partial class Realm
+         }
+     }
+ 
++    /// <summary>The household that uses the ground a spot lies on: ploughs it as their strip, has their garden on it, or their house. -1 if none does.</summary>
++    public int UsesGround(Point at) => GroundOf(at)?.Id ?? -1;
++    Family? GroundOf(Point at)
++    {
++        if (StripAt(at) is { Family: >= 0 } strip && !Families[strip.Family].Gone) return Families[strip.Family];
++        foreach (var g in _gardens) if (Map.Distance(g.At, at) < Math.Max(4, Math.Sqrt(g.Size) * 0.75) && Families.Find(x => !x.Gone && x.Garden == g) is { } f) return f;
++        foreach (var h in Houses) if (h.Pitch.Covers(at) && Families.Find(x => !x.Gone && x.Home == h) is { } f) return f;
++        return null;
++    }
++    /// <summary>True while something of its keeper's is built under it, or was and has not been cleared away yet.</summary>
++    bool OnOwnFloor(Chest c) { if (SteadOf(c.Keeper) is not { } st) return false; bool by(Point p) => Math.Abs(p.X - c.At.X) <= 1 && Math.Abs(p.Y - c.At.Y) <= 1; return st.Cells.Any(by) || st.Down.Any(by); }
++    /// <summary>The days a household that has taken the ground under a chest into use will still leave it be. Null where it is in nobody's way.</summary>
++    public int? DaysToClear(Chest c) => c.InWayOf >= 0 ? Math.Max(0, RentHolds - (Day - c.InWaySince)) : null;
++    /// <summary>
++    /// A chest whose keeper has nothing built under it any more stands on ground that is free again. While nobody uses that ground it stands.
++    /// A household that takes it under the plough, into their garden or under their house finds it in their way; they leave it be as long as
++    /// a village waits for its rent, and then break it up: what is in it is theirs, as what lies about is the finder's.
++    /// </summary>
++    void ChestsInTheWay()
++    {
++        foreach (var c in _chests.ToList())
++        {
++            var f = OnOwnFloor(c) ? null : GroundOf(c.At);
++            if (f == null) { if (c.InWayOf >= 0) { c.InWayOf = -1; c.InWaySince = -1; c.Keeper.Touch(); } continue; }
++            if (c.InWayOf != f.Id) { c.InWayOf = f.Id; c.InWaySince = Day; c.Keeper.Touch(); continue; }
++            if (Day - c.InWaySince < RentHolds) continue;
++            long coins = c.Coins; f.Coins += coins; c.Books.Coins = 0; for (int w = 0; w < Callings.Wares; w++) { f.Stock[w] += c.Books.Stock[w]; c.Books.Stock[w] = 0; }
++            f.Stock[(int)Ware.Tool] += c.Arms.Count; c.Arms.Clear(); f.Stock[(int)Ware.Plank] += PlanksForAChest - 1; _chests.Remove(c); ChestsCleared++;
++            c.Keeper.ChestLost = $"The {NameOf(f)} family{(PlaceAt(c.At, 400) is { } s ? $" of {s.Name}" : "")} broke up the chest you left on ground they use now. What was in it is theirs{(coins > 0 ? $", {coins:N0} coins with it" : "")}."; c.Keeper.ChestLostOn = Day; c.Keeper.Touch();
++        }
++    }
++
+     /// <summary>Food in a chest goes off as in any larder. And those the keeper owes do not wait for ever while coin lies in a box on their own ground.</summary>
+     void ChestsDay()
+     {
+-        if (_chests.Count == 0) return;
++        if (_chests.Count == 0) return; ChestsInTheWay();
+         foreach (var c in _chests)
+         {
+             for (int w = 0; w <= (int)Ware.Cheese; w++) c.Books.Stock[w] *= (float)Callings.Lasts[w];
+diff --git a/src/LivingWorld.Sim/Realm/RealmHome.cs b/src/LivingWorld.Sim/Realm/RealmHome.cs
+index 7e14c5be..201772b8 100644
+--- a/src/LivingWorld.Sim/Realm/RealmHome.cs
++++ b/src/LivingWorld.Sim/Realm/RealmHome.cs
+@@ -17,6 +17,8 @@ public sealed partial class Settler
+ {
+     /// <summary>How many beds, hearths and bars of theirs last came down with what they stood in, and the day they did, or -1.</summary>
+     public int BrokeWithHome { get; internal set; } public int BrokeOn { get; internal set; } = -1;
++    /// <summary>What became of a chest they left on ground somebody else took into use, in words, and the day, or -1.</summary>
++    public string ChestLost { get; internal set; } = ""; public int ChestLostOn { get; internal set; } = -1;
+     /// <summary>The day they last slept in a bed of their own, or -1, and what that night was like, in words for them.</summary>
+     public int SleptHomeOn { get; internal set; } = -1; public string NightWord { get; internal set; } = "";
+ }
+diff --git a/tests/LivingWorld.Tests/LeftChest.cs b/tests/LivingWorld.Tests/LeftChest.cs
+new file mode 100644
+index 00000000..49d5a809
+--- /dev/null
++++ b/tests/LivingWorld.Tests/LeftChest.cs
+@@ -0,0 +1,44 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>A chest whose keeper has nothing built under it any more stands until somebody takes that ground into use; they wait, then break it up and keep what is in it.</summary>
++public class LeftChest
++{
++    [Fact]
++    public void WhoeverTakesTheGroundIntoUseFindsItInTheirWayAndWaits()
++    {
++        var r = new Realm(new RealmOptions { Seed = 1 }); r.RunDays(World.DaysPerYear); var who = r.Settle(0); who.Lodges = true;
++        // Where will somebody plough within the year that nobody ploughs now? The same land, run on by itself, says.
++        var ahead = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })).Land.Realm; for (int d = 0; d < World.DaysPerYear; d++) ahead.StepDay();
++        var spots = new List<Point>(); var taken = new HashSet<int>();
++        foreach (var place in r.Places.Where(p => p.Living).OrderByDescending(p => p.People))
++            for (double x = -400; x <= 400 && spots.Count < 6; x += 6) for (double y = -400; y <= 400 && spots.Count < 6; y += 6)
++            {
++                var p = new Point(Math.Floor((place.Centre.X + x) / 2) * 2 + 1, Math.Floor((place.Centre.Y + y) / 2) * 2 + 1); int f = ahead.UsesGround(p);
++                if (f >= 0 && !taken.Contains(f) && r.UsesGround(p) < 0 && r.WhyNotBuild(who, p) == null && r.WouldBeInTheWay(who, new[] { p }) == null && spots.All(q => Map.Distance(p, q) > 30)) { spots.Add(p); taken.Add(f); }
++            }
++        Assert.True(spots.Count >= 3, $"only {spots.Count} spots that somebody takes into use within the year");
++        // A floor and a chest on each, with planks and cloth in it; then the floor is taken away again, and the land forgets that anything was built.
++        var chests = new List<Chest>();
++        foreach (var p in spots)
++        {
++            r.SetBuilt(who, new[] { p }); if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); who.Take(Ware.Plank, Realm.PlanksForAChest + 5); who.Take(Ware.Cloth, 2);
++            var c = r.MakeChest(who, p); if (c == null) { r.StepDay(); c = r.MakeChest(who, p); } Assert.True(c != null, r.WhyNoChest(who, p)); Assert.Equal(5, r.PutIn(who, p, Ware.Plank, 5)); Assert.Equal(2, r.PutIn(who, p, Ware.Cloth, 2)); chests.Add(c!);
++            Assert.Null(r.DaysToClear(c!)); r.SetBuilt(who, Array.Empty<Point>());
++        }
++        r.StepDay(); Assert.Null(r.SteadOf(who)); Assert.All(chests, c => { Assert.Equal(-1, c.InWayOf); Assert.Contains(c, r.Chests); Assert.Equal(0, r.Hard(c)); });
++        // While nobody uses the ground they stand. Then somebody ploughs or builds there and finds one in their way: forty days they leave it be.
++        Chest? found = null; for (int d = 0; d < World.DaysPerYear + 40 && found == null; d++) { r.StepDay(); found = chests.Find(c => c.InWayOf >= 0); }
++        Assert.True(found != null, "nobody took any of the spots into use"); var family = r.Families[found!.InWayOf]; Assert.Equal(family.Id, r.UsesGround(found.At)); Assert.Equal(Realm.RentHolds - 1, r.DaysToClear(found)); Assert.Equal(r.Day - 1, found.InWaySince);
++        Assert.Equal("", who.ChestLost); for (int d = 0; d < Realm.RentHolds - 2; d++) r.StepDay(); Assert.Contains(found, r.Chests); Assert.Equal(1, r.DaysToClear(found)); Assert.Equal(5, found.Has(Ware.Plank));
++        // Saved and read again it is still in their way, with the same day to go.
++        var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })).Land.Realm; var same = back.Chests.Single(c => c.At == found.At); Assert.Equal(family.Id, same.InWayOf); Assert.Equal(1, back.DaysToClear(same));
++        // Then they break it up. What was in it is theirs, and its keeper hears whose it is now.
++        float planks = family.Stock[(int)Ware.Plank], cloth = family.Stock[(int)Ware.Cloth]; int cleared = r.ChestsCleared; r.StepDay(); Assert.Contains(found, r.Chests); Assert.Equal(0, r.DaysToClear(found)); r.StepDay();
++        Assert.DoesNotContain(found, r.Chests); Assert.Equal(cleared + 1, r.ChestsCleared); Assert.Contains(r.NameOf(family), who.ChestLost); Assert.Equal(r.Day - 1, who.ChestLostOn); Assert.Null(r.ChestOf(who, found.At));
++        Assert.True(family.Stock[(int)Ware.Plank] - planks > 5 + Realm.PlanksForAChest - 1 - 3 || family.Stock[(int)Ware.Cloth] - cloth > 0.5, "nothing of it reached the household");
++        Assert.Equal(r.CoinsBrought, r.CountCoins());
++    }
++}
+-- 
+2.43.0
+

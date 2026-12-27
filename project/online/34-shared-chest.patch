@@ -1,0 +1,185 @@
+From cb23ca5a59de01817df91df46002f252d62de752 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 06:23:22 +0000
+Subject: [PATCH] Online, a keeper shares a chest with those they let build
+ there
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ src/LivingWorld.Net/Dealings.cs               |  2 +-
+ src/LivingWorld.Net/DealingsChest.cs          | 23 +++++++++----
+ src/LivingWorld.Sim/Realm/RealmChest.cs       | 33 +++++++++++++------
+ tests/LivingWorld.Net.Tests/SharedBuilding.cs | 17 ++++++++++
+ 4 files changed, 57 insertions(+), 18 deletions(-)
+
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index b331fecf1..a71066276 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -68,7 +68,7 @@ sealed partial class Dealings
+         if (_realm.SpillAt(At, SpillReach) is { } lies) return (Hand.Spill, 0, null, lies.Of == Me ? "F  take up what you dropped" : lies.Free ? "F  take what lies here" : "F  take what lies here, which is not yours");
+         if (Mine().FirstOrDefault(t => Map.Distance(t.Job.At, At) <= HireBoard.Near && Ready(t)) is { } job) return (Hand.Job, 0, job, "F  " + What(job.Job));
+         // Their own chest before whoever and whatever is about; somebody else's only from close by, or if nobody is nearer.
+-        var chest = AtHand(); var mine = Nearest(); if (mine == Own.Bed) return (Hand.Home, 0, null, "F  see to your bed"); if (mine == Own.Bar) return (Hand.Bar, 0, null, "F  see to your bar"); if (mine == Own.Door) return (Hand.HouseDoor, 0, null, "F  see to your door"); if (chest?.Keeper == Me) return (Hand.Chest, chest.Id, null, "F  open your chest");
++        var chest = AtHand(); var mine = Nearest(); if (mine == Own.Bed) return (Hand.Home, 0, null, "F  see to your bed"); if (mine == Own.Bar) return (Hand.Bar, 0, null, "F  see to your bar"); if (mine == Own.Door) return (Hand.HouseDoor, 0, null, "F  see to your door"); if (chest?.Keeper == Me) return (Hand.Chest, chest.Id, null, "F  open your chest"); if (chest != null && Shares(chest)) return (Hand.Chest, chest.Id, null, "F  open your friend's chest");
+         (Hand, int, Undertaking?, string) Theirs(Chest c) => (Hand.Chest, c.Id, null, "F  look at the chest, which is not yours"); if (chest != null && Map.Distance(chest.At, At) < 1.2) return Theirs(chest);
+         var bed = ToLet(); (Hand, int, Undertaking?, string) Lodge = (Hand.Lodge, 0, null, "F  look at the bed, which is to let"); if (bed != null && Map.Distance(bed.Value.Bed.At, At) < 1.2) return Lodge;
+         var bar = AtBar()?.Bar; (Hand, int, Undertaking?, string) Evening = (Hand.Evening, 0, null, "F  look at the bar, which is somebody else's"); if (bar != null && Map.Distance(bar.At, At) < 1.6) return Evening;
+diff --git a/src/LivingWorld.Net/DealingsChest.cs b/src/LivingWorld.Net/DealingsChest.cs
+index 0215060a0..c6669e832 100644
+--- a/src/LivingWorld.Net/DealingsChest.cs
++++ b/src/LivingWorld.Net/DealingsChest.cs
+@@ -7,11 +7,17 @@ sealed partial class Dealings
+     /// <summary>The nearest chest they can lay a hand on: within reach, and with no wall somebody built in between.</summary>
+     Chest? AtHand() => _realm.ChestAt(At) is { } c && !Yards.Between(At, c.At, 0, true) ? c : null;
+ 
++    /// <summary>Whether a chest that is not theirs is shared with them: its keeper lets them build there, and has said so of the chest.</summary>
++    bool Shares(Chest c) => c.Shared && c.Keeper != Me && Yards.Find(_realm.Settlers.ToList().IndexOf(c.Keeper))?.Helpers.Contains(Who) == true;
++    /// <summary>The chest they stand at and may use: their own, or a friend's.</summary>
++    Chest? InUse(Point at) => _realm.ChestOf(Me, at) ?? (AtHand() is { } c && Shares(c) ? c : null);
++
+     /// <summary>One chest: their own, with all that is in it, or somebody's of which only the lid is to be seen.</summary>
+     Sheet? ChestPage(int id)
+     {
+         if (AtHand() is not { } c || c.Id != id) return null; var lines = new List<Line>();
+         if (c.Keeper == Me) { ChestRows(lines, c); return new("Your chest", $"{Me.Coins:N0} coins on you.", lines.ToArray()); }
++        if (Shares(c)) { ChestRows(lines, c); return new("A friend's chest", $"They share it with you. {Me.Coins:N0} coins on you.", lines.ToArray()); }
+         bool shut = _realm.LockedOut(Me, c.Keeper, c.At), tool = Me.Has(Ware.Tool) >= 1, day = Me.DayLeft(_realm.Day) >= Realm.LockTakes - 0.01;
+         lines.Add(c.Locked || shut ? new($"{(c.Locked ? "There is a lock on it" : "The door here is locked, and what is behind it does not go out by itself")}. To break it takes a quarter of the day, and the edge off a tool.{(!tool ? "\n" + Faint("You have no tool.") : !day ? "\n" + Faint("There is not enough of the day left.") : "")}", new Knob("chestrob:" + id, "Break it open and take what is in it", tool && day))
+             : new("There is no lock on it.", new Knob("chestrob:" + id, "Take what is in it", true)));
+@@ -39,14 +45,16 @@ sealed partial class Dealings
+     void ChestRows(List<Line> rows, Chest c)
+     {
+         var inside = Enum.GetValues<Ware>().Where(w => c.Has(w) > 0).ToList(); var stowed = c.Stowed.ToList(); double within = _realm.Within(c);
+-        string stands = Stands(within, _realm.RoofOver(Me, c.At));
+-        rows.Add(new($"In your chest: {string.Join(", ", new[] { $"{Coin(c.Coins)} coins" }.Concat(inside.Select(w => $"{c.Has(w)} {Realm.Named(w)}")).Concat(stowed.Select(a => Combat.Of(a).Name)))}. {c.Weight:0} of {Chest.Holds:0} kg. {(c.Locked ? "It is locked." : "It has no lock.")} {stands}\n{Faint("What is in it does not fall with you. Food in it still goes off, and a hungry neighbour, a troll or another player may come for it.")}{News(c)}",
++        string stands = Stands(within, _realm.RoofOver(c.Keeper, c.At)); bool mine = c.Keeper == Me;
++        rows.Add(new($"In {(mine ? "your" : "the")} chest: {string.Join(", ", new[] { $"{Coin(c.Coins)} coins" }.Concat(inside.Select(w => $"{c.Has(w)} {Realm.Named(w)}")).Concat(stowed.Select(a => Combat.Of(a).Name)))}. {c.Weight:0} of {Chest.Holds:0} kg. {(c.Locked ? "It is locked." : "It has no lock.")} {stands}\n{Faint("What is in it does not fall with you. Food in it still goes off, and a hungry neighbour, a troll or another player may come for it.")}{(mine ? News(c) : "")}",
+             new Knob("chestcoins:1", "Put your coins in", Me.Coins > 0), new Knob("chestcoins:-1", "Take the coins out", c.Coins > 0)));
+         var pack = Enum.GetValues<Ware>().Where(w => Me.Has(w) > 0 && !Callings.Service(w) && w != Ware.Beast).ToList();
+         if (pack.Count > 0) rows.Add(new("Put in from your pack", pack.Select(w => new Knob($"chestin:{(int)w}", $"{Me.Has(w)} {Realm.Named(w)}", c.Weight + Callings.Weighs[(int)w] <= Chest.Holds)).ToArray()));
+         if (inside.Count > 0) rows.Add(new("Take out", inside.Select(w => new Knob($"chestout:{(int)w}", $"{c.Has(w)} {Realm.Named(w)}", true)).ToArray()));
+         var arms = Combat.Weapons.Where(x => x.Arm != Arm.None && Me.Owns(x.Arm)).Select(x => new Knob($"cheststow:{(int)x.Arm}", $"Lay by {x.Name}", true)).Concat(stowed.Distinct().Select(a => new Knob($"chestarm:{(int)a}", $"Take {Combat.Of(a).Name}", !Me.Owns(a)))).ToArray();
+         if (arms.Length > 0) rows.Add(new("Weapons", arms));
++        if (!mine) return;
++        if (c.Shared || Yards.Find(Who)?.Helpers.Count > 0) rows.Add(new(c.Shared ? "Those you let build with you use this chest as their own, lock or no lock. You hear what they take." : "You could share this chest with those you let build with you. They could take anything in it.", new Knob($"chestshare:{(c.Shared ? 0 : 1)}", c.Shared ? "Share it no more" : "Share it", true)));
+         if (!c.Locked) rows.Add(_realm.LockOffer(Me, At) is { } o ? new($"{_realm.Souls[o.Who].Name} the smith would put a lock on it for {Coin(o.Price)}, out of a tool's worth of iron. Without a tool of their own nobody gets through a lock.", new Knob("chestlock:" + o.Price, "Have it fitted", Me.Coins >= o.Price)) : new(Faint("No smith near here has the iron to spare for a lock.")));
+         if (c.Coins == 0 && inside.Count == 0 && stowed.Count == 0) rows.Add(new("It is empty.", new Knob("chestbreak", "Take it apart", true)));
+     }
+@@ -58,11 +66,12 @@ sealed partial class Dealings
+         {
+             case "chestmake": return _realm.MakeChest(Me, at) != null ? "It is made, and stands where you stood." : _realm.WhyNoChest(Me, at) ?? "It cannot be made here.";
+             case "chestbreak": return _realm.BreakUp(Me, at) ? "You take it apart and keep the planks." : "It is not empty.";
+-            case "chestcoins": long moved = _realm.MoveCoins(Me, at, N(1) > 0 ? Me.Coins : -(_realm.ChestOf(Me, at)?.Coins ?? 0)); return moved > 0 ? $"{moved:N0} coins into the chest." : moved < 0 ? $"{-moved:N0} coins out of it." : "There is nothing to move.";
+-            case "chestin": int n = _realm.PutIn(Me, at, (Ware)N(1), 10_000); return n > 0 ? $"{n} {Realm.Named((Ware)N(1))} into the chest." : "It will not hold any more.";
+-            case "chestout": int m = _realm.TakeOut(Me, at, (Ware)N(1), 10_000); return m > 0 ? $"{m} {Realm.Named((Ware)N(1))}." : "You cannot carry any more.";
+-            case "cheststow": return _realm.Stow(Me, at, (Arm)N(1)) ? "You lay it in the chest." : "It will not hold any more.";
+-            case "chestarm": return _realm.Unstow(Me, at, (Arm)N(1)) ? "You take it up again." : "You have one on you.";
++            case "chestcoins": long moved = _realm.MoveCoins(InUse(at), Me, N(1) > 0 ? Me.Coins : -(InUse(at)?.Coins ?? 0)); return moved > 0 ? $"{moved:N0} coins into the chest." : moved < 0 ? $"{-moved:N0} coins out of it." : "There is nothing to move.";
++            case "chestin": int n = _realm.PutIn(InUse(at), Me, (Ware)N(1), 10_000); return n > 0 ? $"{n} {Realm.Named((Ware)N(1))} into the chest." : "It will not hold any more.";
++            case "chestout": int m = _realm.TakeOut(InUse(at), Me, (Ware)N(1), 10_000); return m > 0 ? $"{m} {Realm.Named((Ware)N(1))}." : "You cannot carry any more.";
++            case "cheststow": return _realm.Stow(InUse(at), Me, (Arm)N(1)) ? "You lay it in the chest." : "It will not hold any more.";
++            case "chestarm": return _realm.Unstow(InUse(at), Me, (Arm)N(1)) ? "You take it up again." : "You have one on you.";
++            case "chestshare": return !_realm.Share(Me, at, N(1) > 0) ? "That has changed." : N(1) > 0 ? "Those you let build with you may use it now." : "It is yours alone again.";
+             case "chestlock": return _realm.LockOffer(Me, at)?.Price != N(1) ? "The price has changed." : _realm.FitLock(Me, at) ? "The smith fits a hasp and a lock." : "They cannot do it now.";
+             case "chestrob": return Robbed(N(1));
+         }
+diff --git a/src/LivingWorld.Sim/Realm/RealmChest.cs b/src/LivingWorld.Sim/Realm/RealmChest.cs
+index 10b003225..4341b6728 100644
+--- a/src/LivingWorld.Sim/Realm/RealmChest.cs
++++ b/src/LivingWorld.Sim/Realm/RealmChest.cs
+@@ -14,6 +14,8 @@ public sealed class Chest
+     internal readonly List<(Arm Arm, float Condition, int Mends)> Arms = new();
+     /// <summary>A smith has put a hasp and lock on it. A lock is broken with a tool and time, not with bare hands.</summary>
+     public bool Locked { get; internal set; }
++    /// <summary>Its keeper lets their friends use it as their own. Who is a friend is for whoever runs the land to say.</summary>
++    public bool Shared { get; internal set; }
+     public long Coins => Books.Coins; public int Has(Ware w) => (int)(Books.Stock[(int)w] + 1e-3f);
+     public IEnumerable<Arm> Stowed => Arms.Select(a => a.Arm);
+     public double Weight { get { double sum = Arms.Count * Callings.Weighs[(int)Ware.Tool]; for (int w = 0; w < Callings.Wares; w++) sum += Books.Stock[w] * Callings.Weighs[w]; return sum; } }
+@@ -63,32 +65,43 @@ public sealed partial class Realm
+     }
+ 
+     /// <summary>Puts wares from the pack into their chest, as many as it will hold. Returns how many.</summary>
+-    public int PutIn(Settler who, Point at, Ware w, int count)
++    public int PutIn(Settler who, Point at, Ware w, int count) => PutIn(ChestOf(who, at), who, w, count);
++    /// <summary>The same with a chest they are known to stand at: their own, or one that is shared with them.</summary>
++    public int PutIn(Chest? c, Settler who, Ware w, int count)
+     {
+-        if (ChestOf(who, at) is not { } c || Callings.Service(w) || w == Ware.Beast) return 0;
++        if (!Uses(who, c) || Callings.Service(w) || w == Ware.Beast) return 0;
+         double each = Callings.Weighs[(int)w]; int room = each <= 0 ? count : (int)Math.Floor((Chest.Holds - c.Weight) / each + 1e-6), n = Math.Min(Math.Min(count, who.Has(w)), room);
+         if (n <= 0 || !who.Spend(w, n)) return 0; c.Books.Stock[(int)w] += n; who.Touch(); return n;
+     }
+     /// <summary>Takes wares out of their chest, as many as they can carry. Returns how many.</summary>
+-    public int TakeOut(Settler who, Point at, Ware w, int count)
++    public int TakeOut(Settler who, Point at, Ware w, int count) => TakeOut(ChestOf(who, at), who, w, count);
++    public int TakeOut(Chest? c, Settler who, Ware w, int count)
+     {
+-        if (ChestOf(who, at) is not { } c || count <= 0) return 0; int n = who.Take(w, Math.Min(count, c.Has(w))); c.Books.Stock[(int)w] = Math.Max(0, c.Books.Stock[(int)w] - n); if (n > 0) who.Touch(); return n;
++        if (!Uses(who, c) || count <= 0) return 0; int n = who.Take(w, Math.Min(count, c.Has(w))); c.Books.Stock[(int)w] = Math.Max(0, c.Books.Stock[(int)w] - n); if (n > 0) { who.Touch(); Took(who, c, $"{n} {Named(w)}"); } return n;
+     }
+     /// <summary>Coins into their chest, or out of it if the number is below nought. Returns how many moved.</summary>
+-    public long MoveCoins(Settler who, Point at, long coins)
++    public long MoveCoins(Settler who, Point at, long coins) => MoveCoins(ChestOf(who, at), who, coins);
++    public long MoveCoins(Chest? c, Settler who, long coins)
+     {
+-        if (ChestOf(who, at) is not { } c) return 0; long n = coins > 0 ? Math.Min(coins, who.Coins) : -Math.Min(-coins, c.Coins); if (n == 0) return 0; who.Pay(-n); c.Books.Coins += n; who.Touch(); return n;
++        if (!Uses(who, c)) return 0; long n = coins > 0 ? Math.Min(coins, who.Coins) : -Math.Min(-coins, c.Coins); if (n == 0) return 0; who.Pay(-n); c.Books.Coins += n; who.Touch(); if (n < 0) Took(who, c, $"{-n:N0} coins"); return n;
+     }
+     /// <summary>Lays a weapon of theirs in the chest.</summary>
+-    public bool Stow(Settler who, Point at, Arm arm)
++    public bool Stow(Settler who, Point at, Arm arm) => Stow(ChestOf(who, at), who, arm);
++    public bool Stow(Chest? c, Settler who, Arm arm)
+     {
+-        if (ChestOf(who, at) is not { } c || arm == Arm.None || !who.Owns(arm) || c.Weight + Callings.Weighs[(int)Ware.Tool] > Chest.Holds) return false; c.Arms.Add(who.Lose(arm)); who.Touch(); return true;
++        if (!Uses(who, c) || arm == Arm.None || !who.Owns(arm) || c.Weight + Callings.Weighs[(int)Ware.Tool] > Chest.Holds) return false; c.Arms.Add(who.Lose(arm)); who.Touch(); return true;
+     }
+     /// <summary>Takes a weapon back out, if they have none of that kind on them.</summary>
+-    public bool Unstow(Settler who, Point at, Arm arm)
++    public bool Unstow(Settler who, Point at, Arm arm) => Unstow(ChestOf(who, at), who, arm);
++    public bool Unstow(Chest? c, Settler who, Arm arm)
+     {
+-        if (ChestOf(who, at) is not { } c || who.Owns(arm) || c.Arms.FindIndex(a => a.Arm == arm) is not (>= 0 and var i)) return false; var a = c.Arms[i]; c.Arms.RemoveAt(i); who.Gain(a.Arm, a.Condition, a.Mends); who.Touch(); return true;
++        if (!Uses(who, c) || who.Owns(arm) || c.Arms.FindIndex(a => a.Arm == arm) is not (>= 0 and var i)) return false; var a = c.Arms[i]; c.Arms.RemoveAt(i); who.Gain(a.Arm, a.Condition, a.Mends); who.Touch(); Took(who, c, Combat.Of(a.Arm).Name); return true;
+     }
++    /// <summary>Lets their friends use the chest they stand at, or no longer.</summary>
++    public bool Share(Settler who, Point at, bool shared) { if (ChestOf(who, at) is not { } c) return false; c.Shared = shared; who.Touch(); return true; }
++    static bool Uses(Settler who, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] Chest? c) => c != null && (c.Keeper == who || c.Shared);
++    /// <summary>The keeper hears what a friend has had out of it, as long as the list is worth reading.</summary>
++    void Took(Settler who, Chest c, string what) { if (c.Keeper != who && (c.WordOn != Day || c.Word.Length < 240)) Tell(c, $"A friend took {what} out of your chest."); }
+ 
+     /// <summary>A smith here who would put a lock on the chest they stand at: out of a tool's worth of their own iron, for that and their time.</summary>
+     public (int Who, long Price)? LockOffer(Settler who, Point at) => ChestOf(who, at) is { Locked: false } ? LockFrom(who, at) : null;
+diff --git a/tests/LivingWorld.Net.Tests/SharedBuilding.cs b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+index 964e24d01..fbed86e11 100644
+--- a/tests/LivingWorld.Net.Tests/SharedBuilding.cs
++++ b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+@@ -76,6 +76,23 @@ public class SharedBuilding
+         a.TakeDown(a.Who, x + 1, z + 1, 0, "chest_ironbound"); Assert.True(Until(host, both, () => !b.Things.Any(t => t.Own == Own.Chest))); Assert.True(Pieces(b, 2));
+     }
+ 
++    /// <summary>A chest is a friend's to use only while its keeper shares it and lets them build there. The keeper hears what goes out of it.</summary>
++    [Fact]
++    public void AChestIsSharedWithThoseWhoBuildThereAndWithNobodyElse()
++    {
++        var (host, a, b, both, ann, bob, x, z) = Site(); using var h = host; using var p = a; using var q = b; var r = host.Realm; bool Can(Visit v, string id) => v.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id.StartsWith(id) && k.Can)) == true;
++        a.PutUp(a.Who, "floor_plank", x + 1, z + 1, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 1))); ann.Take(Ware.Tool, 1); ann.Take(Ware.Bread, 5); Place(host, a, new(x + 1, -(z + 1))); a.PutUp(a.Who, "chest_ironbound", x + 1, z + 1, 0, 0); Assert.True(Until(host, both, () => r.Chests.Count == 1)); var chest = r.Chests[0]; r.PutIn(ann, chest.At, Ware.Bread, 5); r.MoveCoins(ann, chest.At, 40); typeof(Chest).GetProperty("Locked")!.SetValue(chest, true); long all = r.CountCoins(), his = bob.Coins;
++        // With nobody let in there is nobody to share it with. Shared, it is still shut to whoever may not build there.
++        a.Do("use"); Assert.True(Until(host, both, () => Can(a, "chestcoins:-1"))); Assert.False(Can(a, "chestshare")); r.Share(ann, chest.At, true); Place(host, b, new(x + 1, -(z + 2.5))); Assert.True(Until(host, both, () => b.Stands.Prompt.Contains("not yours")));
++        b.Do("chestcoins:-1"); Until(host, both, () => false, 0.5); Assert.Equal(40, chest.Coins); r.Share(ann, chest.At, false);
++        // Let in to build, but not to the chest, until its keeper says so.
++        var yards = (Yards)typeof(Host).GetField("_yards", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; yards.Of(a.Who).Helpers.Add(b.Who); Assert.True(Until(host, both, () => Can(a, "chestshare:1"))); Assert.Contains("not yours", b.Stands.Prompt); a.Do("chestshare:1");
++        Assert.True(Until(host, both, () => b.Stands.Prompt.Contains("friend's chest"))); b.Do("use"); Assert.True(Until(host, both, () => b.Page?.Title == "A friend's chest" && Can(b, "chestcoins:-1"))); Assert.False(Can(b, "chestshare")); Assert.False(Can(b, "chestbreak")); Assert.False(Can(b, "chestrob"));
++        b.Do("chestcoins:-1"); b.Do("chestout:" + (int)Ware.Bread); Assert.True(Until(host, both, () => bob.Coins == his + 40 && bob.Has(Ware.Bread) == 5)); Assert.True(Until(host, both, () => a.Page!.Lines.Any(l => l.Text.Contains("A friend took 40 coins") && l.Text.Contains("5 bread")))); Assert.True(chest.Locked); Assert.Empty(r.Wrongs); Assert.Equal(all, r.CountCoins());
++        // They put some back, and no more is to be had once it is the keeper's alone.
++        b.Do("chestin:" + (int)Ware.Bread); Assert.True(Until(host, both, () => chest.Has(Ware.Bread) == 5)); a.Do("chestshare:0"); Assert.True(Until(host, both, () => !chest.Shared)); b.Do("chestout:" + (int)Ware.Bread); Until(host, both, () => false, 0.5); Assert.Equal(5, chest.Has(Ware.Bread)); Assert.True(Until(host, both, () => b.Page?.Title != "A friend's chest"));
++    }
++
+     /// <summary>A bed from the page and a hearth from the build menu, seen by both. Night finds its keeper in it, and nobody else may take it apart.</summary>
+     [Fact]
+     public void ABedAndAHearthOfOnesOwnAreSleptBy()
+-- 
+2.43.0
+

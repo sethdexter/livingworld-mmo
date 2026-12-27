@@ -1,0 +1,183 @@
+From 6535e4bfff0d87bd2dd26eead4e71734a7c8c5ca Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 16:43:30 +0000
+Subject: [PATCH] Herds in the frame: who minds them, how many, where and of
+ what sort
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ src/LivingWorld.Sim/Frames.cs            |  2 ++
+ src/LivingWorld.Sim/Realm/RealmFrames.cs | 45 +++++++++++++++++++++++-
+ src/LivingWorld.Sim/Realm/RealmWild.cs   | 13 ++++---
+ tests/LivingWorld.Tests/WildAndHerds.cs  | 19 ++++++++++
+ 4 files changed, 74 insertions(+), 5 deletions(-)
+
+diff --git a/src/LivingWorld.Sim/Frames.cs b/src/LivingWorld.Sim/Frames.cs
+index 51016ef..585af8a 100644
+--- a/src/LivingWorld.Sim/Frames.cs
++++ b/src/LivingWorld.Sim/Frames.cs
+@@ -105,6 +105,8 @@ public sealed class Frame
+     /// <summary>Palisades, run by run, and the gates in them. The same arrays until one is begun or gets further.</summary>
+     public WallRun[] Wall = Array.Empty<WallRun>(); public Gate[] Gates = Array.Empty<Gate>();
+     public Camp[] Camps = Array.Empty<Camp>();
++    /// <summary>Beasts: those out at grass, and the few each family keeps about the house. The same array until it changes, which is once a day at most.</summary>
++    public Herd[] Herds = Array.Empty<Herd>();
+     /// <summary>Fights in this hour. Whoever is in one has <see cref="Walker.Fights"/> set.</summary>
+     public Fight[] Fights = Array.Empty<Fight>();
+     /// <summary>What each <see cref="Ware"/> goes for in the largest market.</summary>
+diff --git a/src/LivingWorld.Sim/Realm/RealmFrames.cs b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+index 31be162..073a815 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFrames.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+@@ -4,6 +4,12 @@ namespace LivingWorld.Sim;
+ public readonly record struct Settled(int Id, string Name, Point Centre, double Reach, int People);
+ /// <summary>Where a family without a roof sleeps.</summary>
+ public readonly record struct Tent(Point At, double Facing);
++public enum Beast : byte { Sheep, Cow, Goat, Pig }
++/// <summary>
++/// Beasts that keep together. At grass they are everybody's in one herd, so <paramref name="Family"/> is -1 and <paramref name="Herder"/> is the soul who
++/// minds them, or -1 for strays. By a house they are that family's. <paramref name="Reach"/> is how far from the middle they spread, in metres.
++/// </summary>
++public readonly record struct Herd(Point At, int Beasts, Beast Kind, int Family, int Herder, float Reach);
+ /// <summary>A bridge people have built, from bank to bank.</summary>
+ public readonly record struct Crossing(Point A, Point B);
+ /// <summary>A building that is nobody's house. <paramref name="Place"/> is its middle and the way its front looks; the first <paramref name="Standing"/> of its pieces are up.</summary>
+@@ -85,7 +91,7 @@ public sealed class RealmFrames
+         {
+             Day = day, Hour = _hour, Season = day % World.DaysPerYear / 30, Population = r.People, DiaryOf = following,
+             Places = _still.Places, Wear = _still.Wear, Trees = _still.Trees, Tents = _still.Tents, Crossings = _still.Crossings, Works = _still.Works, Fields = _still.Fields, Commons = _still.Commons,
+-            Wall = _still.Wall, Gates = _still.Gates, Camps = _still.Camps, Trolls = _trolls, Fights = _fights.Where(x => x.Hour == _hour).ToArray(),
++            Wall = _still.Wall, Gates = _still.Gates, Camps = _still.Camps, Herds = _still.Herds, Trolls = _trolls, Fights = _fights.Where(x => x.Hour == _hour).ToArray(),
+             Homes = _still.Homes, HouseStages = _still.HouseStages, HouseWork = _still.HouseWork, HouseLived = _still.HouseLived, Prices = _still.Prices, WarePrices = _still.WarePrices,
+         };
+         var walkers = new Walker[_beings.Count]; int n = 0;
+@@ -355,6 +361,42 @@ public sealed class RealmFrames
+     // ---- what stands ----
+ 
+     readonly Dictionary<Common, Strip[]> _strips = new();
++    Herd[] _herds = Array.Empty<Herd>(); readonly Dictionary<int, (Point Home, Point? At)> _yards = new();
++
++    /// <summary>
++    /// The simulation counts beasts without sorts. What they look like follows from what they are kept for: out at grass sheep where the grazing is thin or where
++    /// wool has lately paid, and cows where it is rich, and by a house whatever finds its food nearby, pigs by a wood, goats on rock, or else a cow.
++    /// </summary>
++    Herd[] Herds()
++    {
++        var r = Realm; var all = new List<Herd>(); double richest = 1; for (int i = 0; i < WildStock.Side * WildStock.Side; i++) richest = Math.Max(richest, r.WildStock.Full(Wild.Grass, i));
++        foreach (var s in r.Places) if (s.Living)
++        {
++            var grounds = s.Lie.Grounds[(int)Wild.Grass]; double thin = grounds.Count == 0 ? 1 : s.Woolly + 1 - grounds.Average(g => r.WildStock.Full(Wild.Grass, g.Stretch)) / richest;       // of all their grazing, so that a herd does not change its sort with the field it is in
++            foreach (var (herder, head, at) in s.Out)
++                if ((int)Math.Round(head) is > 0 and var n) all.Add(new(at, n, World.Own(herder >= 0 ? r.Souls[herder].Seed : s.Id, 7, 98) < thin ? Beast.Sheep : Beast.Cow, -1, herder, (float)(3 + 2.2 * Math.Sqrt(n))));
++            foreach (int i in s.Families)
++            {
++                var f = r.Families[i]; int n = (int)Math.Round(Realm.Yard(f)); if (n <= 0 || YardOf(f, s) is not { } at) continue;
++                int wood = 0, rock = 0, cells = 0; foreach (int c in Land.Round(at, 120)) { cells++; if (r.Land.Trees[c] > 60) wood++; if (r.Land.Kind[c] == Terrain.Rock) rock++; }
++                double own = World.Own(f.Id, 3, 98) * cells; all.Add(new(at, n, own < rock * 2 ? Beast.Goat : own < rock * 2 + wood * 1.5 ? Beast.Pig : Beast.Cow, f.Id, -1, (float)(1 + 0.8 * Math.Sqrt(n))));
++            }
++        }
++        if (!_herds.AsSpan().SequenceEqual(all.ToArray())) _herds = all.ToArray(); return _herds;
++    }
++    /// <summary>The nearest open ground to a family's door where a few beasts can stand, or null: then they are in the byre.</summary>
++    Point? YardOf(Family f, Settlement s)
++    {
++        var home = Realm.HomeOf(f); if (_yards.TryGetValue(f.Id, out var y) && y.Home == home && (y.At is { } was ? Free(was) : Realm.Day % 10 != f.Id % 10)) return y.At;
++        Point? got = null; double turn = 2 * Math.PI * World.Own(f.Id, 4, 98);
++        for (int i = 0; i < 48 && got == null; i++) { double far = 7 + i / 12 * 5, a = turn + i % 12 * Math.PI / 6; var q = new Point(home.X + far * Math.Cos(a), home.Y + far * Math.Sin(a)); if (Free(q)) got = q; }
++        _yards[f.Id] = (home, got); return got;
++        bool Free(Point p) => !Realm.Land.Wet(p) && s.Streets.Open(p) && !s.Streets.OnPlot(p, 2.5) && Map.Distance(p, s.Centre) > s.Streets.SquareAt(Math.Atan2(p.Y - s.Centre.Y, p.X - s.Centre.X)) + 2 && !Realm.Fields.Any(x => Within(x.Edge, p)) && !Realm.Families.Any(o => !o.Gone && o.Place == s.Id && !Realm.Roofed(o) && Map.Distance(o.Tent.At, p) < 4);
++    }
++    static bool Within(Point[] edge, Point p)
++    {
++        bool inside = false; for (int i = 0, j = edge.Length - 1; i < edge.Length; j = i++) if (edge[i].Y > p.Y != edge[j].Y > p.Y && p.X < (edge[j].X - edge[i].X) * (p.Y - edge[i].Y) / (edge[j].Y - edge[i].Y) + edge[i].X) inside = !inside; return inside;
++    }
+     static Field Seen(Croft x, byte state) { var (along, across) = x.Spread; return new(x.At, x.Facing, (float)along, (float)across, state, x.Edge); }
+     void Settle(int day)
+     {
+@@ -372,6 +414,7 @@ public sealed class RealmFrames
+         }
+         _still.Wall = _wall; _still.Gates = _gates;
+         _still.Camps = r.Clans.Where(c => c.Living).Select(c => new Camp(c.Id, c.Name, c.Camp, c.Members.Count, c.Huts.ToArray())).ToArray();
++        _still.Herds = Herds();
+         _still.Works = r.Works.Where(w => w.Plan != "wall").Select(w => new Work(w.Id, w.Place, w.Plan, w.Standing, w.Pieces, w.Version)).ToArray();
+         _still.Crossings = r.Works.Where(w => w.Plan == "bridge" && w.Done).Select(Span).ToArray();
+ byte State(Croft x) => (byte)(x.Sown <= 0 || x.Reaped >= 1 || spring >= 90 ? 0 : spring < 22 ? 1 : spring < 60 ? 2 : 3);
+diff --git a/src/LivingWorld.Sim/Realm/RealmWild.cs b/src/LivingWorld.Sim/Realm/RealmWild.cs
+index 53e4589..310c2f8 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWild.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWild.cs
+@@ -81,6 +81,10 @@ public sealed partial class Settlement
+ {
+     /// <summary>All the beasts of the place, the hay put by for them in days for one head, how well fed they are, and what share of those that go out to graze somebody looks after.</summary>
+     public double Flock, Hay, Fat = 1, Minded = 1; internal double Loose, Unminded;
++    /// <summary>Who had how many of them out today, and where. The last are those nobody was by, if there were any (-1).</summary>
++    internal readonly List<(int Herder, double Head, Point At)> Out = new();
++    /// <summary>How much of what a beast out at grass brings is lately its wool, from 0 to 1. The rest is its milk. People keep the sort that pays.</summary>
++    internal double Woolly;
+     /// <summary>What the walls, wells and bridges lately cost to keep up, in coins a day.</summary>
+     internal double Keeps;
+ }
+@@ -119,8 +123,8 @@ public sealed partial class Realm
+     // ---- beasts ----
+ 
+     /// <summary>How many of their beasts stay about the house.</summary>
+-    static double Yard(Family f) => Math.Min(f.Herd, YardAHead * f.Members.Count);
+-    void Drive(Settlement s) { s.Loose = 0; foreach (int i in s.Families) s.Loose += Families[i].Herd - Yard(Families[i]); s.Unminded = s.Loose; }
++    internal static double Yard(Family f) => Math.Min(f.Herd, YardAHead * f.Members.Count);
++    void Drive(Settlement s) { s.Out.Clear(); s.Loose = 0; foreach (int i in s.Families) s.Loose += Families[i].Herd - Yard(Families[i]); s.Unminded = s.Loose; }
+ 
+     /// <summary>What a herder does with a day: minds as many as one can, for the milk, the wool and a part of the young, and mows for the winter.</summary>
+     bool Minding(Soul p, Family f, Settlement s)
+@@ -129,7 +133,7 @@ public sealed partial class Realm
+         var m = s.Market; double hand = Hand(p, f, Job.Herder, true) * Tired(g.Far, 1), can = Minds * hand, minds = Math.Min(can, s.Unminded); s.Unminded -= minds;
+         Gives(Ware.Wool, minds * WoolAHead); Gives(Ware.Cheese, minds * CheeseAHead * s.Fat * (Season == 3 ? 0.4 : 1.2));
+         if (Season is 1 or 2) Mow(s, hand * (0.4 + 0.6 * (1 - minds / can)));
+-        m.WorkedToday++; WearTool(f); Learn(p, Job.Herder); p.Doing = Doing.Work; p.Acting = Job.Herder; p.AtHome = false; p.At = Near(g.At, 120, p.Seed + Day / 3); return true;
++        m.WorkedToday++; WearTool(f); Learn(p, Job.Herder); p.Doing = Doing.Work; p.Acting = Job.Herder; p.AtHome = false; p.At = Near(g.At, 120, p.Seed + Day / 3); s.Out.Add((p.Id, minds, p.At)); return true;
+         void Gives(Ware w, double n) { f.Stock[(int)w] += (float)n; m.MadeToday[(int)w] += n; }
+     }
+ 
+@@ -145,7 +149,8 @@ public sealed partial class Realm
+     {
+         var owners = s.Families.Select(i => Families[i]).Where(f => !f.Gone && f.Herd > 0).ToList(); s.Flock = owners.Sum(f => f.Herd); if (s.Flock < 0.01) return;
+         double seen = s.Loose > 1 ? 1 - s.Unminded / s.Loose : 1; s.Minded = Math.Clamp(s.Minded + 0.1 * (seen - s.Minded), 0, 1);
+-        double needs = s.Flock * (Season == 3 ? WinterGrass : 1), got = 0; GroundFor(s, Wild.Grass, s.Id);
++        double needs = s.Flock * (Season == 3 ? WinterGrass : 1), got = 0; var graze = GroundFor(s, Wild.Grass, s.Id); if (s.Unminded >= 1 && graze is { } stray) s.Out.Add((-1, s.Unminded, Near(stray.At, 200, s.Id + Day / 2)));
++        double wool = WoolAHead * s.Market.Price[(int)Ware.Wool], milk = CheeseAHead * s.Market.Price[(int)Ware.Cheese]; s.Woolly += 0.02 * (wool / Math.Max(1e-6, wool + milk) - s.Woolly);
+         foreach (var g in s.Lie.Grounds[(int)Wild.Grass]) { if (got >= needs) break; got += WildStock.Take(Wild.Grass, g.Stretch, Math.Min(needs - got, WildStock.Left(Wild.Grass, g.Stretch) - 0.12 * WildStock.Full(Wild.Grass, g.Stretch))); }
+         if (Season == 3) { double hay = Math.Min(s.Hay, s.Flock - got); s.Hay -= hay; got += hay; } else if (Season == 0) s.Hay *= 0.98;
+         s.Fat += 0.08 * (Math.Min(1, got / s.Flock) - s.Fat);
+diff --git a/tests/LivingWorld.Tests/WildAndHerds.cs b/tests/LivingWorld.Tests/WildAndHerds.cs
+index 28dcbf9..a630423 100644
+--- a/tests/LivingWorld.Tests/WildAndHerds.cs
++++ b/tests/LivingWorld.Tests/WildAndHerds.cs
+@@ -49,6 +49,25 @@ public class WildAndHerds
+         Assert.True(r.Markets.Sum(m => m.Made[(int)Ware.Beast]) > 0);
+     }
+ 
++    [Theory, InlineData(3), InlineData(5), InlineData(8)]
++    public void HerdsAreSeenWhereTheirHerdersAreAndClearOfHouses(int seed)
++    {
++        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = seed, Trolls = false })); var r = frames.Realm; int with = 0, yards = 0, kinds = 0, same = 0; Herd[]? last = null;
++        for (int year = 0; year < 8; year += 2)
++        {
++            frames.Skip(24 * 230 + 12); var f = frames.Next(); same += ReferenceEquals(f.Herds, frames.Next().Herds) ? 1 : 0; foreach (var h in f.Herds) kinds |= 1 << (int)h.Kind;
++            double head = r.Families.Where(x => !x.Gone).Sum(x => x.Herd); int seen = f.Herds.Sum(h => h.Beasts); Assert.InRange(seen, head * 0.6 - 10, head * 1.25 + 10);
++            foreach (var h in f.Herds)
++            {
++                Assert.True(h.Beasts > 0 && !r.Land.Wet(h.At));
++                if (h.Herder >= 0) { with++; Assert.Contains(f.Walkers.Take(f.Count), w => w.Id == h.Herder); Assert.Equal(Job.Herder, r.Souls[h.Herder].Acting); Assert.True(Map.Distance(r.Souls[h.Herder].At, h.At) < 1); }
++                if (h.Family >= 0) { yards++; Assert.True(Map.Distance(r.HomeOf(r.Families[h.Family]), h.At) < 25); Assert.DoesNotContain(r.Houses, x => x.Pitch.Covers(h.At, 2)); }
++            }
++            Assert.NotSame(last, f.Herds); last = f.Herds; frames.Skip(24 * 9);
++        }
++        Assert.Equal(4, same); Assert.True(with > 0 && yards > 10); Assert.True(System.Numerics.BitOperations.PopCount((uint)kinds) >= 2 && (kinds & 1) != 0);
++    }
++
+     [Fact]
+     public void BeastsWithoutHayAndGrassGoHungryAndDwindle()
+     {
+-- 
+2.43.0
+

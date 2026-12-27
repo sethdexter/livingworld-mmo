@@ -1,0 +1,194 @@
+From 6a4f68d40fe2757e5c55905567908ef252a7da09 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 06:49:52 +0000
+Subject: [PATCH] What stood in a house that comes down: bed, hearth and bar
+ come apart, a chest stands in the open
+
+When squares of a hand-built house are pulled down or fall in and the building is
+cleared off them, a bed, hearth or bar on them comes apart and what breaking it up
+gives lies there, still the keeper's; whoever had paid for the bed has the coins
+back. A chest stays where it stood with what is in it, in the open. A bed with no
+building of its keeper's left is no lodging. The page shows what lies where one
+stands, with a button to take it up.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                        | 11 +++++++++++
+ godot/MainStone.cs                       |  5 ++++-
+ src/LivingWorld.Sim/Realm/RealmFallen.cs |  6 ++++++
+ src/LivingWorld.Sim/Realm/RealmGuests.cs |  2 +-
+ src/LivingWorld.Sim/Realm/RealmHome.cs   | 25 ++++++++++++++++++++++++
+ src/LivingWorld.Sim/Realm/RealmWays.cs   |  2 +-
+ tests/LivingWorld.Tests/Ruin.cs          | 10 ++++++++++
+ 7 files changed, 58 insertions(+), 3 deletions(-)
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index c63deab1..108f33f6 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -845,6 +845,11 @@ public partial class RealmMain
+             Check(found != null, "there is open ground by the village for a hut"); if (found == null) return; var spot = found.Value; var at = Main.V(spot); To(new Point(spot.X - 1, spot.Y - 6)); await Frames(5); var me = _self!;
+             var (up, _) = Hut(at.X, at.Z); TellBuilt(); await Frames(5); var st = _realm.SteadOf(me); var home = new Point(spot.X + 1, spot.Y + 1); void Stand(Point p) { _me.Teleport(Main.V(p)); _realm.Drink(me, p); }
+             int timber = st?.Timber ?? 0, pieces = _built.Lots.All.Sum(l => l.Pieces.Count); double first = _realm.DaysToFallIn(me) ?? 0; Check(up > 20 && timber > 50 && Math.Abs(first - 7.5 * World.DaysPerYear) < 1, $"a new hut of {pieces} pieces with {timber} planks in it has {first / World.DaysPerYear:0.#} years before it if nobody sets a plank"); if (st == null) return;
++            // What stands in it: a chest with coins, a bed, a hearth, and a bar where a market is held.
++            var cells = st.Cells.OrderBy(p => Map.Distance(p, home)).Take(4).ToArray(); void Morning() { do Hour(); while (_frame.Hour != 8); Stand(home); }
++            Morning(); me.Take(Ware.Tool, 1); me.Take(Ware.Plank, Realm.PlanksForAChest + Realm.PlanksForABed); me.Take(Ware.Cloth, Realm.ClothForABed); Stand(cells[0]); var chest = _realm.MakeChest(me, cells[0]); long put = _realm.MoveCoins(me, cells[0], 200); Stand(cells[1]); bool bed = _realm.MakeBed(me, cells[1]) != null;
++            Morning(); me.Take(Ware.Plank, Realm.PlanksForAHearth + Realm.PlanksForABar); me.Take(Stuff.Block, Realm.BlocksForAHearth); me.Take(Ware.Pot, Realm.PotsForABar); Stand(cells[2]); bool hearth = _realm.MakeHearth(me, cells[2]) != null; Stand(cells[3]); string? noBar = _realm.WhyNoBar(me, cells[3]); bool bar = _realm.MakeBar(me, cells[3]) != null;
++            Check(chest != null && put == 200 && bed && hearth && bar, $"in it stand a chest with {put} coins, a bed, a hearth and a bar{(bar ? "" : $" (no bar: {noBar})")}"); Stand(home); await Frames(5); await Snap("01w-what-stands-inside");
+             // Seven years away.
+             me.Lodges = true; _frames.Skip(24 * World.DaysPerYear * 7); me.Lodges = false; Stand(home); do Hour(); while (_frame.Hour != 11); Stand(home); await Frames(5);
+             double left = _realm.DaysToFallIn(me) ?? -1, leaks = _realm.Leaks(me); Check(left is > 0 and < 70 && leaks > 0.75 && _built.Lots.All.Sum(l => l.Pieces.Count) == pieces, $"seven years on it still stands: {st.Worn:0.#} planks spoiled, the roof lets in {leaks:P0} of the weather, {left:0} days are left");
+@@ -854,6 +859,12 @@ public partial class RealmMain
+             int standing = _built.Lots.All.Sum(l => l.Pieces.Count); Check(me.HomeFellOn >= 0 && standing == 0 && _realm.PulledDown(me).Count == 0 && (_realm.SteadOf(me)?.Cells.Count ?? 0) == 0, $"on day {me.HomeFellOn} it fell in: {pieces - standing} pieces are off the ground, and nothing of it is left to the land");
+             Check(_realm.Events.Any(e => e.Text.Contains("has fallen in")), _realm.Events.LastOrDefault(e => e.Text.Contains("has fallen in"))?.Text ?? "the land was not told");
+             Open("mine"); await Snap("01v-fallen-in"); ClosePage();
++            // What stood in it: bed, hearth and bar are down and lie there; the chest stands in the open.
++            var lies = cells.Skip(1).Select(p => _realm.SpillAt(p, 1)).ToArray(); bool chestStands = chest != null && _realm.ChestOf(me, cells[0]) == chest;
++            Check(_realm.BedOf(me, cells[1]) == null && _realm.HearthOf(me, cells[2]) == null && _realm.BarOf(me, cells[3]) == null && me.BrokeWithHome == 3 && me.BrokeOn >= me.HomeFellOn, $"{me.BrokeWithHome} things came down with it on day {me.BrokeOn}; {lies.Count(x => x != null)} heaps of what they were made of lie there{(lies[0] is { } l ? $" (where the bed stood: {l.Has(Ware.Plank)} planks, {l.Has(Ware.Cloth)} cloth)" : " (somebody has found them already)")}");
++            Check(chestStands && _realm.Hard(chest!) < 0.01, chestStands ? $"the chest stands in the open with {chest!.Coins} of the 200 coins in it, {_realm.Hard(chest):P0} safe from a night visit" : "the chest is gone");
++            Stand(cells[1]); await Frames(10); Open("mine"); await Snap("01x-what-is-left"); int had = me.Has(Ware.Plank); FolkDo("folk:takeup"); ClosePage();
++            Check(me.Has(Ware.Plank) - had == Realm.PlanksForABed - 1 && me.Has(Ware.Cloth) == Realm.ClothForABed, $"standing where the bed stood they take up {me.Has(Ware.Plank) - had} planks and {me.Has(Ware.Cloth)} cloth");
+         }
+         // A hood and other clothes: things one has to have, and what hiding one's face costs.
+         async Task PlayGuise()
+diff --git a/godot/MainStone.cs b/godot/MainStone.cs
+index b432fbbb..ca4adc07 100644
+--- a/godot/MainStone.cs
++++ b/godot/MainStone.cs
+@@ -21,7 +21,9 @@ public partial class RealmMain
+     /// <summary>How the timber of what they built is weathering, and a button to see to it where they stand on it. At the head of the page once something wants doing, with the rest about the ground otherwise.</summary>
+     void WearRows(List<TownRow> rows, Settler me, bool first)
+     {
+-        if (first && me.HomeFellOn >= 0 && _realm.Day - me.HomeFellOn < 30) rows.Add(new($"[color=#c9a227]What you built has fallen in{(_realm.Day == me.HomeFellOn ? " today" : $", {_realm.Day - me.HomeFellOn} {(_realm.Day - me.HomeFellOn == 1 ? "day" : "days")} ago")}. Nobody had set a plank in it for years. What was still sound of it lies where it stood, and whatever stood inside stands in the open.[/color]"));
++        if (first && me.HomeFellOn >= 0 && _realm.Day - me.HomeFellOn < 30) rows.Add(new($"[color=#c9a227]What you built has fallen in{(_realm.Day == me.HomeFellOn ? " today" : $", {_realm.Day - me.HomeFellOn} {(_realm.Day - me.HomeFellOn == 1 ? "day" : "days")} ago")}. Nobody had set a plank in it for years. What was still sound of it lies where it stood.[/color]"));
++        if (first && me.BrokeOn >= 0 && _realm.Day - me.BrokeOn < 30) rows.Add(new($"[color=#c9a227]{(me.BrokeWithHome == 1 ? "A bed, hearth or bar of yours" : $"{me.BrokeWithHome} of your beds, hearths and bars")} came down with what {(me.BrokeWithHome == 1 ? "it" : "they")} stood in{(_realm.Day == me.BrokeOn ? " today" : $", {_realm.Day - me.BrokeOn} {(_realm.Day - me.BrokeOn == 1 ? "day" : "days")} ago")}. What breaking {(me.BrokeWithHome == 1 ? "it" : "them")} up gives lies there, yours to pick up until somebody else finds it. A chest stays where it stood, in the open.[/color]"));
++        if (first && _realm.SpillAt(MyPoint, 3) is { } lies && (lies.Of == me || lies.Free)) rows.Add(new($"On the ground here lies {(lies.Of == me ? "what is yours" : "what nobody has a claim to")}: {_realm.WhatLies(lies)}.", ("folk:takeup", "Take it up", true)));
+         if (_realm.SteadOf(me) is not { Timber: > 0 } st) return; double leaks = _realm.Leaks(me); int worn = (int)System.Math.Floor(st.Worn); string? why = _realm.WhyNotPatch(me, MyPoint); if (first != worn >= 1) return;
+         string roof = leaks > 0.66 ? "[color=#c9a227]The roof lets the weather in nearly as if there were none.[/color]" : leaks > 0.2 ? "[color=#c9a227]The roof has begun to let the weather in: a winter night under it takes more wood.[/color]" : leaks > 0 ? "The roof is no longer quite tight." : "The roof is tight.";
+         double years = (_realm.DaysToFallIn(me) ?? 0) / World.DaysPerYear; string falls = worn < 1 ? "" : years < 1 ? " [color=#d08770]Left as it is, it falls in within the year.[/color]" : $" Left as it is, it falls in in about {years:0} {(years < 1.5 ? "year" : "years")}.";
+@@ -45,6 +47,7 @@ public partial class RealmMain
+     /// <summary>What a button for that does. Null if it is none of these.</summary>
+     string? StoneDo(string what, System.Func<int, int> num, Point at) => what switch
+     {
++        "takeup" => _realm.SpillAt(at, 3) is { } s && (s.Of == _self || s.Free) && _realm.PickUp(_self!, s) is { What.Length: > 0 } got ? $"You take up {got.What}." : "There is nothing here that you can carry.",
+         "makegood" => _realm.MakeGood(_self!, num(2)) is > 0 and var paid ? $"You pay them {paid:N0}." : "You have nothing to pay them with.",
+         "dress" => _realm.DressStone(_self!).Say,
+         "patch" => _realm.PatchUp(_self!, at) is > 0 and var set ? $"You set {set} sound {(set == 1 ? "plank" : "planks")} where the old had gone soft." : _realm.WhyNotPatch(_self!, at) ?? "Nothing came of it.",
+diff --git a/src/LivingWorld.Sim/Realm/RealmFallen.cs b/src/LivingWorld.Sim/Realm/RealmFallen.cs
+index b8cc8542..38a51bd0 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFallen.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFallen.cs
+@@ -52,6 +52,12 @@ public sealed partial class Realm
+     {
+         if (!_settlers.Contains(of) || planks <= 0 && blocks <= 0) return null; var s = new Spill { Of = of, At = at, Day = Day, Free = false, Blocks = Math.Max(0, blocks) }; s.Goods[(int)Ware.Plank] = Math.Max(0, planks); _spills.Add(s); return s;
+     }
++    /// <summary>What lies there, in words.</summary>
++    public string WhatLies(Spill s)
++    {
++        var all = new List<string>(); if (s.Coins > 0) all.Add($"{s.Coins:N0} coins"); foreach (var a in s.Arms) all.Add(Combat.Of(a.Arm).Name); if (s.Clothes > 0) all.Add("clothes");
++        for (int w = 0; w < Callings.Wares; w++) if (s.Goods[w] > 0) all.Add($"{s.Goods[w]} {Named((Ware)w)}"); if (s.Blocks > 0) all.Add(Labour.Count(Stuff.Block, s.Blocks)); return string.Join(", ", all);
++    }
+     public Spill? SpillAt(Point at, double within) => _spills.Where(s => Map.Distance(s.At, at) < within).OrderBy(s => Map.Distance(s.At, at)).FirstOrDefault();
+ 
+     /// <summary>Takes what they can carry and have a use for. The rest stays where it is.</summary>
+diff --git a/src/LivingWorld.Sim/Realm/RealmGuests.cs b/src/LivingWorld.Sim/Realm/RealmGuests.cs
+index 2e9385d5..8f43e23d 100644
+--- a/src/LivingWorld.Sim/Realm/RealmGuests.cs
++++ b/src/LivingWorld.Sim/Realm/RealmGuests.cs
+@@ -124,7 +124,7 @@ public sealed partial class Realm
+     /// (<see cref="Walled"/>). A bed with nothing round or over it is no lodging; they can lie under the sky for nothing. Where the builder
+     /// has not said what is roofed, a bed counts whole, as it did.
+     /// </summary>
+-    public double Shelters(Berth b) => SteadOf(b.Keeper) is { Said: true, RoofSaid: true } ? Walled(b.Keeper, b.At) : 1;
++    public double Shelters(Berth b) => SteadOf(b.Keeper) is not { } st ? 0 : st is { Said: true, RoofSaid: true } ? Walled(b.Keeper, b.At) : 1;
+     /// <summary>
+     /// The let bed of somebody else they stand at, and whether it can be had tonight: a bed must be free of travellers and of others who paid,
+     /// somebody must be there to open the door, and in winter there must be logs for its fire. Null where there is none within reach.
+diff --git a/src/LivingWorld.Sim/Realm/RealmHome.cs b/src/LivingWorld.Sim/Realm/RealmHome.cs
+index 5ca65eec..7e14c5be 100644
+--- a/src/LivingWorld.Sim/Realm/RealmHome.cs
++++ b/src/LivingWorld.Sim/Realm/RealmHome.cs
+@@ -15,6 +15,8 @@ public sealed class Hearth
+ 
+ public sealed partial class Settler
+ {
++    /// <summary>How many beds, hearths and bars of theirs last came down with what they stood in, and the day they did, or -1.</summary>
++    public int BrokeWithHome { get; internal set; } public int BrokeOn { get; internal set; } = -1;
+     /// <summary>The day they last slept in a bed of their own, or -1, and what that night was like, in words for them.</summary>
+     public int SleptHomeOn { get; internal set; } = -1; public string NightWord { get; internal set; } = "";
+ }
+@@ -72,6 +74,29 @@ public sealed partial class Realm
+     /// <summary>Takes their hearth down. The blocks come back as far as they can be carried; the mantel is firewood.</summary>
+     public bool BreakUpHearth(Settler who, Point at) { if (HearthOf(who, at) is not { } h) return false; _hearths.Remove(h); who.Take(Stuff.Block, BlocksForAHearth); who.Touch(); return true; }
+ 
++    /// <summary>
++    /// What stood on squares that have come down, pulled down by people or fallen in, once the building is off them (<see cref="ClearedAway"/>).
++    /// A hearth and a bar were built into the house and a bed does not outlast a roof coming down on it: they come apart, and what breaking
++    /// them up gives lies there, still the keeper's. Whoever had paid for the bed has the coins back. A chest is a box: it stands where it
++    /// stood, in the open, with all that is in it.
++    /// </summary>
++    void WentWith(Stead st)
++    {
++        var on = new HashSet<Point>(st.Down.Select(Stead.Square)); var who = st.Keeper; bool down(Point at) => on.Contains(Stead.Square(at));
++        int had = _berths.Count + _hearths.Count + _bars.Count;
++        foreach (var b in _berths.Where(b => b.Keeper == who && down(b.At)).ToList()) { if (!GivesBack(b)) b.Guest = null; b.Let = false; _berths.Remove(b); Lies(who, b.At, 0, (Ware.Plank, PlanksForABed - 1), (Ware.Cloth, ClothForABed)); }
++        foreach (var h in _hearths.Where(h => h.Keeper == who && down(h.At)).ToList()) { _hearths.Remove(h); Lies(who, h.At, BlocksForAHearth); }
++        foreach (var b in _bars.Where(b => b.Keeper == who && down(b.At)).ToList()) { b.Serves = false; _bars.Remove(b); Lies(who, b.At, 0, (Ware.Plank, PlanksForABar - 2), (Ware.Pot, PotsForABar)); }
++        int gone = had - (_berths.Count + _hearths.Count + _bars.Count); if (gone > 0) { who.BrokeWithHome = (who.BrokeOn == Day ? who.BrokeWithHome : 0) + gone; who.BrokeOn = Day; }
++    }
++    /// <summary>Things of theirs lie on the ground there, with what of theirs came to lie on that square today.</summary>
++    void Lies(Settler of, Point at, int blocks, params (Ware W, int N)[] goods)
++    {
++        var sq = Stead.Square(at); var s = _spills.Find(x => x.Of == of && x.Day == Day && !x.Free && Stead.Square(x.At) == sq);
++        if (s == null) _spills.Add(s = new Spill { Of = of, At = at, Day = Day, Free = false });
++        s.Blocks += blocks; foreach (var (w, n) in goods) s.Goods[(int)w] += n;
++    }
++
+     /// <summary>
+     /// The room a spot on somebody's building lies in, where the walls are known: every square of theirs one can walk to from it without stepping
+     /// through a wall or out to the rim, and how many sides of that room are wall and how many open. Null where nobody has said, or off their squares.
+diff --git a/src/LivingWorld.Sim/Realm/RealmWays.cs b/src/LivingWorld.Sim/Realm/RealmWays.cs
+index 5b2242b8..5d314584 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWays.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWays.cs
+@@ -50,7 +50,7 @@ public sealed partial class Realm
+     /// <summary>The squares of theirs that others have pulled down. The view takes its pieces off them and says so with <see cref="ClearedAway"/>.</summary>
+     public IReadOnlyCollection<Point> PulledDown(Settler who) => SteadOf(who)?.Down ?? (IReadOnlyCollection<Point>)Array.Empty<Point>();
+     /// <summary>The builder has cleared away what was left on the squares that were pulled down. They are open ground again.</summary>
+-    public void ClearedAway(Settler who) { if (SteadOf(who) is { Down.Count: > 0 } st) { RotLying(st); st.Down.Clear(); who.Touch(); } }
++    public void ClearedAway(Settler who) { if (SteadOf(who) is { Down.Count: > 0 } st) { RotLying(st); WentWith(st); st.Down.Clear(); who.Touch(); } }
+     /// <summary>Pays a household what it holds against them, as far as their coins go. Returns what was paid.</summary>
+     public long MakeGood(Settler who, int family)
+     {
+diff --git a/tests/LivingWorld.Tests/Ruin.cs b/tests/LivingWorld.Tests/Ruin.cs
+index a956f38c..f669f11d 100644
+--- a/tests/LivingWorld.Tests/Ruin.cs
++++ b/tests/LivingWorld.Tests/Ruin.cs
+@@ -24,6 +24,10 @@ public class Ruin
+         var r = new Realm(new RealmOptions { Seed = 1 }); r.RunDays(2); var place = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First();
+         var gone = r.Settle(5000); var left = Nine(r, gone, place); var wallsLeft = left.SelectMany(p => Round(p).Where(q => !left.Contains(q)).Select(q => (p, q))).ToArray(); r.SetBuilt(gone, left, wallsLeft, null, left, 200);
+         var stays = r.Settle(5000); var kept = Nine(r, stays, place); var wallsKept = kept.SelectMany(p => Round(p).Where(q => !kept.Contains(q)).Select(q => (p, q))).ToArray(); r.SetBuilt(stays, kept, wallsKept, null, kept, 200);
++        // In the one nobody will see to stand a bed, a hearth and a chest with coins and bread in it.
++        gone.Take(Ware.Tool, 1); gone.Take(Ware.Plank, Realm.PlanksForABed + Realm.PlanksForAHearth + Realm.PlanksForAChest); gone.Take(Ware.Cloth, Realm.ClothForABed); gone.Take(Stuff.Block, Realm.BlocksForAHearth); gone.Take(Ware.Bread, 6);
++        Assert.NotNull(r.MakeBed(gone, left[1])); Assert.NotNull(r.MakeHearth(gone, left[2])); var chest = r.MakeChest(gone, left[3]); Assert.NotNull(chest); Assert.Equal(300L, r.MoveCoins(gone, left[3], 300)); Assert.Equal(6, r.PutIn(gone, left[3], Ware.Bread, 6));
++        Assert.Equal(0, gone.Has(Ware.Plank)); Assert.True(r.Hard(chest!) > 0.3);
+         // New, each has seven and a half years before it: three tenths of the timber at a twenty-fifth a year.
+         Assert.Equal(7.5 * World.DaysPerYear, r.DaysToFallIn(gone)!.Value, 6); Assert.Null(r.DaysToFallIn(r.Settle(0))); int years = 0; gone.Lodges = true; stays.Lodges = true;       // both are away, as the server has it for whoever is not playing; one comes by once a year
+         void Year() { for (int d = 0; d < World.DaysPerYear; d++) r.StepDay(); years++; if (stays.Has(Ware.Tool) < 1) stays.Take(Ware.Tool, 1); stays.Take(Ware.Plank, 12 - stays.Has(Ware.Plank)); while (r.PatchUp(stays, kept[4]) > 0) { } }
+@@ -38,6 +42,12 @@ public class Ruin
+         var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = gone })); Assert.True(back.Land.Realm.FellIn(back.You)); Assert.Equal(9, back.Land.Realm.PulledDown(back.You).Count);
+         // Whoever shows the building takes the pieces off and leaves their planks and blocks lying, as for anything pulled down. Of a hundred planks the three tenths that were rotten are good for nothing; the blocks are whole.
+         var lying = r.LeaveLying(gone, left[0], 100, 10); Assert.NotNull(lying); r.ClearedAway(gone); Assert.False(r.FellIn(gone)); Assert.Empty(r.PulledDown(gone)); Assert.InRange(lying!.Has(Ware.Plank), 69, 70); Assert.Null(r.WhyNotBuild(gone, left[4]));
++        // What was built into the house came down with it: the bed and the hearth are no more, and what breaking them up gives lies where each stood, still theirs.
++        Assert.Null(r.BedOf(gone, left[1])); Assert.Null(r.HearthOf(gone, left[2])); Assert.Equal(2, gone.BrokeWithHome); Assert.Equal(r.Day, gone.BrokeOn);
++        var bed = r.SpillAt(left[1], 1)!; Assert.Equal(Realm.PlanksForABed - 1, bed.Has(Ware.Plank)); Assert.Equal(Realm.ClothForABed, bed.Has(Ware.Cloth)); Assert.Same(gone, bed.Of); Assert.False(bed.Free);
++        gone.Lodges = false; int blocks = gone.Has(Stuff.Block); r.PickUp(gone, r.SpillAt(left[2], 1)!); Assert.Equal(Realm.BlocksForAHearth, gone.Has(Stuff.Block) - blocks); gone.Lodges = true;
++        // The chest is a box: it stands where it stood with all that is in it, in the open now, where nothing but a lock keeps anybody out.
++        Assert.Same(chest, r.ChestOf(gone, left[3])); Assert.Equal(300L, chest!.Coins); Assert.Equal(0, r.Hard(chest)); Assert.Equal(0, r.Within(chest));
+         // Told that nothing stands there any more, the land forgets the place.
+         r.SetBuilt(gone, Array.Empty<Point>(), Array.Empty<(Point, Point)>(), null, Array.Empty<Point>(), 0); r.StepDay(); Assert.Null(r.SteadOf(gone));
+     }
+-- 
+2.43.0
+

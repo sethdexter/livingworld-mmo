@@ -1,0 +1,55 @@
+From 70fb7193d00e2ed952e0b8e8010ce1e77bad8353 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 03:42:08 +0000
+Subject: [PATCH] Talk that comes together over a poor line is not dropped
+
+The server took one saying every half second and threw the next away. Sayings
+held up on the way arrive together, so now and then one was lost. Two a second
+still, with a few at once.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ src/LivingWorld.Net/Host.cs       | 5 +++--
+ src/LivingWorld.Net/HostPeople.cs | 2 +-
+ 2 files changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/src/LivingWorld.Net/Host.cs b/src/LivingWorld.Net/Host.cs
+index 21812e1d..81f8c7e5 100644
+--- a/src/LivingWorld.Net/Host.cs
++++ b/src/LivingWorld.Net/Host.cs
+@@ -34,7 +34,7 @@ public sealed partial class Host : IDisposable
+         public required NetPeer Peer; public required int Id; public required Sealed Line;
+         public Point At; public float Up, Facing; public Gait Gait;
+         /// <summary>How far they may still go before they have gone too fast, in metres.</summary>
+-        public double Leave = 4; public int Puts, Stepped; public double SaidAt = -10;
++        public double Leave = 4; public int Puts, Stepped; public double Says = 4;
+         /// <summary>The last hour they have been sent.</summary>
+         public Frame Sent = new();
+         /// <summary>What they themselves go by in <see cref="LookAbout"/>, everybody they see, the numbers those go by, and who has just gone out of sight.</summary>
+@@ -180,7 +180,8 @@ public sealed partial class Host : IDisposable
+                 for (int i = Math.Max(0, n - Math.Max(0, last - g.Stepped)); i < n; i++) if (!Steps(g, steps[i].At, steps[i].Up)) return;
+                 g.Stepped = Math.Max(g.Stepped, last); g.Facing = facing; g.Gait = gait; return;
+             case Asks.Say:
+-                string text = from.GetString(Protocol.SayAtMost * 2).Trim(); if (text.Length == 0 || text.Length > Protocol.SayAtMost || _time < g.SaidAt + 0.5) return; g.SaidAt = _time;
++                // Two a second, and a few at once: over a poor line what was said a second apart may come together, and none of it may be lost for that.
++                string text = from.GetString(Protocol.SayAtMost * 2).Trim(); if (text.Length == 0 || text.Length > Protocol.SayAtMost || g.Says < 1) return; g.Says--;
+                 text = new string(text.Where(c => !char.IsControl(c)).ToArray());
+                 foreach (var o in _guests.Values) if (Map.Distance(o.At, g.At) <= Protocol.Hears) { var w = new NetDataWriter(); w.Put((byte)Tells.Heard); w.Put(o == g ? 0 : NumberOf(o.Id, g.Id)); w.Put(o == g); w.Put(text); Send(o, w); }
+                 return;
+diff --git a/src/LivingWorld.Net/HostPeople.cs b/src/LivingWorld.Net/HostPeople.cs
+index b16db52d..c0536e5b 100644
+--- a/src/LivingWorld.Net/HostPeople.cs
++++ b/src/LivingWorld.Net/HostPeople.cs
+@@ -45,7 +45,7 @@ public sealed partial class Host
+     /// <summary>Does what the players have asked for, and five times a second tells them how they stand.</summary>
+     void See(double delta)
+     {
+-        foreach (var g in _guests.Values) { g.Asks = Math.Min(10, g.Asks + delta * 8); g.Hands = Math.Min(12, g.Hands + delta * 12); }
++        foreach (var g in _guests.Values) { g.Asks = Math.Min(10, g.Asks + delta * 8); g.Hands = Math.Min(12, g.Hands + delta * 12); g.Says = Math.Min(4, g.Says + delta * 2); }
+         _owed = Math.Min(_owed + delta, 0.5); bool look = _time >= _seenAt + 0.2, fight = _owed >= 1 / 60.0; if (!look && !fight && _guests.Values.All(g => g.Wants.Count == 0 && g.Wishes.Count == 0)) return;
+         // If the coming hour is being worked out this moment, it waits for the next step rather than hold up everybody's feet.
+         if (!Monitor.TryEnter(_gate)) return;
+-- 
+2.43.0
+

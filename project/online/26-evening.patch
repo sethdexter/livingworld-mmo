@@ -1,0 +1,184 @@
+From 0aa439004adba3308e6d09306df2fb7a49aec509 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 04:51:29 +0000
+Subject: [PATCH] Online, an evening's cheer at somebody's bar or at a village
+ inn
+
+F at another player's bar opens a page with the price; at an inn it stands on
+the family's page and on one's own. Pages only, the protocol stays at 14.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/OnlineBuild.cs                          | 10 ++++++++++
+ godot/OnlineMain.cs                           |  2 +-
+ src/LivingWorld.Net/Dealings.cs               | 10 +++++++---
+ src/LivingWorld.Net/DealingsBar.cs            | 20 ++++++++++++++++++-
+ tests/LivingWorld.Net.Tests/SharedBuilding.cs |  9 ++++++++-
+ 5 files changed, 45 insertions(+), 6 deletions(-)
+
+diff --git a/godot/OnlineBuild.cs b/godot/OnlineBuild.cs
+index d8631a5f0..bb259276c 100644
+--- a/godot/OnlineBuild.cs
++++ b/godot/OnlineBuild.cs
+@@ -106,6 +106,16 @@ public partial class OnlineMain
+         (Lot Lot, Laid Piece) Now() { foreach (var b in _visit.Built.Values) if (b.Lot.X == d.Lot.X && b.Lot.Z == d.Lot.Z) foreach (var p in b.Lot.Pieces) if (p == d.Piece) return (b.Lot, p); return d; }
+     }
+ 
++    /// <summary>For trying it without hands, with somebody at the server who keeps a bar near by: in at the door, and an evening at it.</summary>
++    async Task Evening(Func<double, Task> wait, Func<string, Task> snap)
++    {
++        async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.1); }
++        async Task Go(Vector3 to, double seconds) { _me.Goal = to; await Till(() => _me.Feet.DistanceTo(to) < 0.4f, seconds); _me.Goal = null; await wait(0.3); }
++        await Till(() => _visit.Things.Any(t => t.Own == Own.Bar && t.Built >= 1), 60); var bar = _visit.Things.FirstOrDefault(t => t.Own == Own.Bar); var way = _visit.Built.Values.SelectMany(b => b.Lot.Pieces.Where(p => p.Piece.Contains("_door")).Select(p => new Vector3(b.Lot.X + p.X, 0, b.Lot.Z + p.Z))).FirstOrDefault(); if (bar.Own != Own.Bar || way == default) { GD.PrintErr("evening: no bar in sight"); return; }
++        var before = way + new Vector3(0, 0, 1.6f); foreach (var p in Round(MyPoint, new(before.X, -before.Z))) await Go(Main.V(p), 3); await Go(before, 8); await Go(way - new Vector3(0, 0, 1.2f), 4); await Go(new Vector3(bar.X, 0, -bar.Y + 1.2f), 4); await Till(() => _visit.Stands.Prompt.Contains("the bar"), 4); await snap("1-at-the-bar");
++        _visit.Do("use"); await Till(() => _visit.Page?.Title == "A bar", 4); await wait(0.3); await snap("2-the-price"); if (_visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Can && k.Id.StartsWith("cheer:")) is { Id: { } id }) _visit.Do(id); await wait(1); await snap("3-an-evening"); GD.PrintErr($"evening: prompt '{_visit.Stands.Prompt}', told '{string.Join(" / ", _told)}'");
++    }
++
+     /// <summary>For trying it without hands, with somebody at the server who sees to it that there is something to put by, and that the chest is then another's: three walls and a floor, a chest on it, and a hand in it.</summary>
+     async Task Coffer(Func<double, Task> wait, Func<string, Task> snap)
+     {
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index 86d54f9fd..6f9b01c82 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -195,7 +195,7 @@ public partial class OnlineMain : Node3D
+         async Task Wait(double s) { double until = _time + s; while (_time < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+         async Task Snap(string name) { if (DisplayServer.GetName() == "headless") return; await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f); }
+         if (OS.GetCmdlineUserArgs().Contains("--blunder")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Blunder(Wait, Snap); GetTree().Quit(0); return; }
+-        if (OS.GetCmdlineUserArgs().Contains("--chest")) { while (!_begun && _visit.Gone == null) await Wait(0.5); if (OS.GetCmdlineUserArgs().Contains("--door")) await Doorstep(Wait, Snap); else await Coffer(Wait, Snap); GetTree().Quit(0); return; }
++        if (OS.GetCmdlineUserArgs().Contains("--chest")) { while (!_begun && _visit.Gone == null) await Wait(0.5); if (OS.GetCmdlineUserArgs().Contains("--evening")) await Evening(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--door")) await Doorstep(Wait, Snap); else await Coffer(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--wayward")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wayward(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--gift")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Gift(Wait, Snap); GetTree().Quit(0); return; }
+         for (int i = 0; i < 240 && (!_begun || Friend == null) && _visit.Gone == null; i++) { if (_begun) { _visit.Say("Is anybody there?"); if (i % 8 == 7) _me.Goal = Main.V(_frame!.Places.OrderByDescending(p => p.People).First().Centre); } await Wait(0.6); } _me.Goal = null; _visit.Say("Here."); await Wait(0.6);
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index 7af9ad0d0..6f29163ca 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -61,7 +61,7 @@ sealed partial class Dealings
+ 
+     // ---- what is at hand ----
+ 
+-    enum Hand { Nothing, Spill, Chest, Home, Bar, Lodge, HouseDoor, Player, Job, Shop, Stall, Person, Door, Board, Herd, Ground, Water, Tree }
++    enum Hand { Nothing, Spill, Chest, Home, Bar, Lodge, Evening, HouseDoor, Player, Job, Shop, Stall, Person, Door, Board, Herd, Ground, Water, Tree }
+ 
+     (Hand What, int Id, Undertaking? Job, string Prompt) Look()
+     {
+@@ -71,6 +71,7 @@ sealed partial class Dealings
+         var chest = AtHand(); var mine = Nearest(); if (mine == Own.Bed) return (Hand.Home, 0, null, "F  see to your bed"); if (mine == Own.Bar) return (Hand.Bar, 0, null, "F  see to your bar"); if (mine == Own.Door) return (Hand.HouseDoor, 0, null, "F  see to your door"); if (chest?.Keeper == Me) return (Hand.Chest, chest.Id, null, "F  open your chest");
+         (Hand, int, Undertaking?, string) Theirs(Chest c) => (Hand.Chest, c.Id, null, "F  look at the chest, which is not yours"); if (chest != null && Map.Distance(chest.At, At) < 1.2) return Theirs(chest);
+         var bed = ToLet(); (Hand, int, Undertaking?, string) Lodge = (Hand.Lodge, 0, null, "F  look at the bed, which is to let"); if (bed != null && Map.Distance(bed.Value.Bed.At, At) < 1.2) return Lodge;
++        var bar = AtBar()?.Bar; (Hand, int, Undertaking?, string) Evening = (Hand.Evening, 0, null, "F  look at the bar, which is somebody else's"); if (bar != null && Map.Distance(bar.At, At) < 1.6) return Evening;
+         if (_realm.ShopAt(Me, At) is { } x) { var c = Callings.Of(x.Job)!; return (Hand.Shop, 0, null, (x.Gear.Ready ? $"F  work as a {c.Name}" : $"F  work on {c.KitName}") + "  ·  K  your workshop"); }
+         if (Now.Counters.Where(c => Map.Distance(c.At, At) < StallReach && (c.Family >= 0 || _realm.Booths[-1 - c.Family] is { Stands: true })).OrderBy(c => Map.Distance(c.At, At)).Cast<Counter?>().FirstOrDefault() is { } s)
+             return (Hand.Stall, s.Family, null, s.Family < 0 ? _realm.Booths[-1 - s.Family].Keeper == Me ? "F  see to your stall" : "F  look over the stall" : $"F  look over the stall ({Realm.Named(s.Sells)})");
+@@ -85,6 +86,7 @@ sealed partial class Dealings
+         }
+         if (chest != null && Map.Distance(chest.At, At) < near) return Theirs(chest);
+         if (bed != null && Map.Distance(bed.Value.Bed.At, At) < near) return Lodge;
++        if (bar != null && Map.Distance(bar.At, At) < near) return Evening;
+         if (who >= 0) return (plays ? Hand.Player : Hand.Person, who, null, "F  speak to whoever stands here");
+         if (_realm.DoorAt(At) is { } door && Map.Distance(door.Door.Middle, At) < 1.8) return (Hand.HouseDoor, 0, null, "F  look at the door, which is not yours");
+         foreach (var h in _realm.Houses) if (h is { Household: >= 0, Complete: true } && Map.Distance(h.Pitch.Door, At) < DoorReach) return (Hand.Door, h.Household, null, $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door");
+@@ -157,7 +159,7 @@ sealed partial class Dealings
+     public Sheet? Write()
+     {
+         if (_page == "") return null; var parts = _page.Split(':'); int id = parts.Length > 1 ? int.Parse(parts[1]) : -1;
+-        var sheet = parts[0] switch { "trade" => Trade(id), "chest" => ChestPage(id), "home" => HomePage(), "lodge" => LodgePage(), "bar" => BarPage(), "door" => DoorPage(), "booth" => Theirs(id), "hand" => Hands(id), "person" => Person(id), "gift" => Gift(id), "jobs" => Jobs(), "beds" => Beds(), "stall" => Stall(), "mine" => MyPage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => ByWell(Slack) || BySomebody() || _realm.ShopAt(Me, At) != null ? Of(GuildPage) : null, "muster" => ByWell(Slack) || BySomebody() ? Of(MusterPage) : null, _ => null };
++        var sheet = parts[0] switch { "trade" => Trade(id), "chest" => ChestPage(id), "home" => HomePage(), "lodge" => LodgePage(), "bar" => BarPage(), "door" => DoorPage(), "evening" => EveningPage(), "booth" => Theirs(id), "hand" => Hands(id), "person" => Person(id), "gift" => Gift(id), "jobs" => Jobs(), "beds" => Beds(), "stall" => Stall(), "mine" => MyPage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => ByWell(Slack) || BySomebody() || _realm.ShopAt(Me, At) != null ? Of(GuildPage) : null, "muster" => ByWell(Slack) || BySomebody() ? Of(MusterPage) : null, _ => null };
+         if (sheet == null) { _page = ""; _offered.Clear(); return null; }
+         foreach (var l in sheet.Lines) foreach (var k in l.Knobs) if (k.Can) _offered.Add(k.Id);
+         return sheet;
+@@ -180,6 +182,7 @@ sealed partial class Dealings
+         foreach (var b in all.Where(b => b.Sells)) lines.Add(new($"{Large(Realm.Named(b.What))}  ·  {b.Count} to sell at {Coin(b.Price)} each", Lots(b, "buy", "Buy", (int)Math.Min(b.Count, Math.Min(Me.Coins / b.Price, Me.RoomFor(b.What))))));
+         foreach (var b in all.Where(b => !b.Sells)) lines.Add(new($"They want {b.Count} {Realm.Named(b.What)} and give {Coin(b.Price)} each. You have {Me.Has(b.What)}.", Lots(b, "sell", "Sell", Math.Min(b.Count, Me.Has(b.What)))));
+         foreach (var x in _realm.Forges(Me, family)) lines.Add(new($"Their smith would make you {Combat.Of(x.Arm).Name} for {Coin(x.Price)}. What it brings: {Combat.Of(x.Arm).Brings}.", new Knob($"forge:{family}:{(int)x.Arm}:{x.Price}", "Have it made", Me.Coins >= x.Price)));
++        if (_realm.CheerAt(Me, At) is { Bar: null } inn && inn.Family == family) lines.Add(Evening(inn, "They keep an inn"));
+         // Stalls crowd round the well, and whoever is at one is within hearing of the talk at it.
+         if (ByWell(0)) lines.Add(new(Faint("People at the well are talking."), new Knob("jobs", "Ask who needs work done", true), new Knob("muster", "Ask about trolls", true)));
+         return new(title, note, lines.ToArray());
+@@ -270,7 +273,7 @@ sealed partial class Dealings
+         lines.Add(new($"To fight with you have {string.Join(", ", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => w.Name).DefaultIfEmpty("nothing"))}."));
+         lines.Add(Guise());
+         StoneRows(lines);
+-        DoorRows(lines, true);
++        DoorRows(lines, true); CheerRows(lines);
+         if (Nearest() is Own.Bed or Own.Bar) { HomeRows(lines); ChestRows(lines); } else { ChestRows(lines); HomeRows(lines); }
+         for (int n = 0; n < _realm.Tasks.Count; n++)
+             if (_realm.Tasks[n] is { State: JobState.Open } t && t.Who == Me) lines.Add(new($"{t.Job.Text}\n{t.Did} of {t.Job.Count} done  ·  {Coin(t.Held)} coins  ·  {Math.Max(0, t.Due - _realm.Day)} days left", new Knob("head:" + Name(t.Job), "Point the way", _heading != t), new Knob("drop:" + Name(t.Job), "Give it up", true)));
+@@ -391,6 +394,7 @@ sealed partial class Dealings
+             case Hand.Chest: Open("chest:" + id); break;
+             case Hand.Home: Open("home"); break;
+             case Hand.Bar: Open("bar"); break;
++            case Hand.Evening: Open("evening"); break;
+             case Hand.HouseDoor: Open("door"); break;
+             case Hand.Lodge: Open("lodge"); break;
+             case Hand.Job: _word = _realm.Work(job!, At).Say; break;
+diff --git a/src/LivingWorld.Net/DealingsBar.cs b/src/LivingWorld.Net/DealingsBar.cs
+index 384ac6d94..50248be0e 100644
+--- a/src/LivingWorld.Net/DealingsBar.cs
++++ b/src/LivingWorld.Net/DealingsBar.cs
+@@ -1,7 +1,7 @@
+ using LivingWorld.Sim;
+ namespace LivingWorld.Net;
+ 
+-// A bar in a player's own house, and the cheer served over it. The rules are in RealmCheer.cs; the box and whoever is hired are the beds' too (DealingsHome.cs).
++// A bar in a player's own house, the cheer served over it, and an evening of it for somebody else, there or at a village inn. The rules are in RealmCheer.cs; the box and whoever is hired are the beds' too (DealingsHome.cs).
+ sealed partial class Dealings
+ {
+     Sheet? BarPage() { if (_realm.BarOf(Me, At) is not { } bar) return null; var lines = new List<Line>(); BarRows(lines, bar, false); return new("Your bar", $"{Me.Coins:N0} coins on you.", lines.ToArray()); }
+@@ -22,6 +22,23 @@ sealed partial class Dealings
+         rows.Add(h.Host >= 0 ? new(Faint("With too little in the box for their day they go home."), empty, fill, new Knob("bedhost:0", "Send them home", true))
+             : new($"Somebody of {place?.Name} would serve for about {Coin(_realm.HostAsks(h))} a day while you are away or out of the game.", empty, fill, new Knob("bedhost:1", "Hire them", true)));
+     }
++    /// <summary>The evening to be had at the bar of somebody else's that they stand at, with no wall in between.</summary>
++    CheerToHave? AtBar() => _realm.CheerAt(Me, At) is { Bar: { } bar } o && !Yards.Between(At, bar.At, 0, true) ? o : null;
++    Sheet? EveningPage() => AtBar() is not { } o ? null : new("A bar", $"{Me.Coins:N0} coins on you.", new[] { Evening(o, $"Cheer is served here, at {_realm.Places[o.Hostel!.Place].Name}") });
++    /// <summary>On the page about themselves: an evening to be had where they stand, or that they feel the want of one.</summary>
++    void CheerRows(List<Line> rows)
++    {
++        if (_realm.CheerAt(Me, At) is { } o && (o.Bar == null || AtBar() != null)) rows.Add(Evening(o, o.Bar != null ? "Cheer is served over a bar here" : $"The {_realm.NameOf(_realm.Families[o.Family])} family keep an inn here"));
++        else if (Me.CheerDue > 1) rows.Add(new(Faint($"{Longing()} An inn, or a bar that somebody keeps, would mend that.")));
++    }
++    Line Evening(CheerToHave o, string where) => new($"{where}. An evening among people is {Coin(o.Price)} coins. {Longing()}{(o.Why is { Length: > 0 } why ? "\n" + Faint(why) : "")}", new Knob("cheer:" + o.Price, "Sit down for the evening", o.Free));
++    string Longing() => Me.CheerDue >= Realm.CheerDueAtMost - 0.01 ? "It is long since you had one, and your work goes a tenth heavier for it." : Me.CheerDue > 1 ? $"You feel the want of one, and your work goes {Math.Max(1, (1 - Realm.Heart(Me)) * 100):0} in a hundred heavier for it." : "You do not feel the want of one yet.";
++    /// <summary>Sits down to it, if it is still to be had at that price.</summary>
++    string SitDown(Point at, int price)
++    {
++        if (_realm.CheerAt(Me, at) is not { } o || o.Bar != null && AtBar() == null) return "It is gone.";
++        return _realm.TakeCheer(Me, at, price) ? "You sit down among people for the evening. It does you good." : o.Why is { Length: > 0 } why ? why : "The price has changed.";
++    }
+     /// <summary>What a button for that does. Null if it is none of these.</summary>
+     string? BarDo(string what, Func<int, int> N, Point at) => what switch
+     {
+@@ -29,6 +46,7 @@ sealed partial class Dealings
+         "barwork" => _realm.BarOf(Me, at) == null ? "It is gone." : _realm.WorkOnBar(Me, at) is > 0.01 and var left ? $"You work on it for the rest of the day. {left:0.#} days are still to do." : "The bar is finished.",
+         "barserve" => N(1) > 0 ? _realm.ServeCheer(Me, at, true) ? "Cheer is served here from tomorrow, as long as there is ale and somebody to serve it." : "It is not ready." : _realm.ServeCheer(Me, at, false) ? "You stop serving." : "It is gone.",
+         "cheerprice" => _realm.HostelAt(Me, at) is { } h ? $"An evening's cheer is {_realm.SetCheerPrice(Me, at, h.CheerAsks + N(1) * Math.Max(1, h.CheerAsks / 10))} now." : "It is gone.",
++        "cheer" => SitDown(at, N(1)),
+         _ => null
+     };
+ }
+diff --git a/tests/LivingWorld.Net.Tests/SharedBuilding.cs b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+index 597da4c44..2d7143363 100644
+--- a/tests/LivingWorld.Net.Tests/SharedBuilding.cs
++++ b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+@@ -121,7 +121,14 @@ public class SharedBuilding
+         a.Do("barserve:1"); Assert.True(Until(host, both, () => Can("cheerprice:1"))); var inn = Assert.Single(r.Hostels); int asks = inn.CheerAsks; a.Do("cheerprice:-1"); Assert.True(Until(host, both, () => inn.CheerAsks < asks || asks == 1)); Assert.Equal(0, r.CheerToServe(inn));
+         ann.Take(Ware.Ale, 20); int ale = ann.Has(Ware.Ale); lock (Lock(host)) r.PutIn(ann, new(at.X + 2, at.Y), Ware.Ale, ale); Assert.True(Until(host, both, () => a.Page!.Lines.Any(l => l.Text.Contains($"{ale} ale laid by")))); lock (Lock(host)) for (int d = 0; d < 12 && inn.Served < 1; d++) { ann.Take(Ware.Bread, 2); r.Drink(ann, at); r.StepDay(); }
+         Assert.True(inn.Served >= 1, "nobody came in twelve days"); Assert.True(Until(host, both, () => Can("bedbox:-1"))); long had = ann.Coins, box = inn.Till; a.Do("bedbox:-1"); Assert.True(Until(host, both, () => ann.Coins == had + box)); Assert.Equal(r.CoinsBrought, r.CountCoins());
+-        a.TakeDown(a.Who, (float)at.X, (float)-at.Y, 0, "bar_counter"); Assert.True(Until(host, both, () => b.Things.All(t => t.Own != Own.Bar))); Assert.Equal(Realm.PotsForABar, ann.Has(Ware.Pot)); Assert.True(Pieces(b, 2));
++        // Another player sits down at it, for the price on the page and once a day. It goes into the box, less the village's dues.
++        bool Offered(string id) => b.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id.StartsWith(id) && k.Can)) == true; bob.Take(Ware.Bread, 4); r.Bring(bob, 200); ann.Take(Ware.Ale, 10); r.PutIn(ann, new(at.X + 2, at.Y), Ware.Ale, 10); Place(host, a, new(at.X, at.Y - 9)); Place(host, b, new(at.X, at.Y - 0.8)); Assert.True(Until(host, both, () => b.Stands.Prompt.Contains("the bar, which is")), b.Stands.Prompt);
++        b.Do("use"); Assert.True(Until(host, both, () => b.Page?.Title == "A bar" && Offered("cheer:")), b.Page?.Lines[0].Text); long his = bob.Coins, till = inn.Till; b.Do("cheer:" + (inn.CheerAsks + 1)); Until(host, both, () => false, 0.4); Assert.Equal(his, bob.Coins); b.Do("cheer:" + inn.CheerAsks);
++        Assert.True(Until(host, both, () => bob.Coins == his - inn.CheerAsks && !Offered("cheer:"))); Assert.InRange(inn.Till, till + 1, till + inn.CheerAsks); Assert.Equal(r.Day, bob.CheeredOn); Assert.Equal(r.CoinsBrought, r.CountCoins());
++        // And at a village inn, from the page about themselves.
++        var inns = r.PlaceAt(at)!.Families.Select(i => r.Families[i]).First(f => !f.Gone && f.Members.Any(k => r.Souls[k] is { Sick: false, Spouse: >= 0 }) && Map.Distance(r.HomeOf(f), at) > 12); r.Souls[inns.Members.First(k => r.Souls[k] is { Sick: false, Spouse: >= 0 })].Calling = Job.Innkeeper; inns.Stock[(int)Ware.Ale] = 10;
++        typeof(Settler).GetProperty("CheeredOn")!.SetValue(bob, -1); b.Do("close"); Place(host, b, r.HomeOf(inns)); b.Do("mine"); Assert.True(Until(host, both, () => Offered("cheer:"))); his = bob.Coins; b.Do(b.Page!.Lines.SelectMany(l => l.Knobs).First(k => k.Id.StartsWith("cheer:")).Id); Assert.True(Until(host, both, () => bob.Coins < his)); Assert.True(inns.Stock[(int)Ware.Ale] < 10);
++        Place(host, b, new(at.X, at.Y - 9)); Place(host, a, at); a.TakeDown(a.Who, (float)at.X, (float)-at.Y, 0, "bar_counter"); Assert.True(Until(host, both, () => b.Things.All(t => t.Own != Own.Bar))); Assert.Equal(Realm.PotsForABar, ann.Has(Ware.Pot)); Assert.True(Pieces(b, 2));
+     }
+ 
+     /// <summary>A hut of one square with a chest in it. Its locked door opens to its keeper and to a friend, to a stranger only from within, until they break it in.</summary>
+-- 
+2.43.0
+

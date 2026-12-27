@@ -1,0 +1,310 @@
+From 8599f49d659985c8045c56f047a8278788f6adab Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 13:58:42 +0000
+Subject: [PATCH] A land played alone can be opened to others, with its player
+ and their houses
+
+"Open this land to others" copies the land into a shared one: the player
+comes in as who they were, where they stood, with what they carry and have
+built. The land they played alone is only read, and waits as it is.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/Main.cs                          |  2 +-
+ godot/OnlineDoor.cs                    | 64 ++++++++++++++++++++------
+ godot/Sharing.cs                       | 14 ++++--
+ src/LivingWorld.Net/Carrying.cs        | 28 +++++++++++
+ src/LivingWorld.Net/HostPeople.cs      |  4 +-
+ tests/LivingWorld.Net.Tests/Carried.cs | 39 ++++++++++++++++
+ 6 files changed, 129 insertions(+), 22 deletions(-)
+ create mode 100644 src/LivingWorld.Net/Carrying.cs
+ create mode 100644 tests/LivingWorld.Net.Tests/Carried.cs
+
+diff --git a/godot/Main.cs b/godot/Main.cs
+index c6e2ac23..a1c3fe32 100644
+--- a/godot/Main.cs
++++ b/godot/Main.cs
+@@ -59,7 +59,7 @@ public partial class Main : Node3D
+             SetProcess(false); SetProcessUnhandledInput(false);
+             Node3D land = HostMain.Wanted(args) ? new HostMain { Name = "Host" } : OnlineMain.Wanted(args) ? new OnlineMain { Name = "Online" } : new RealmMain { Name = "Realm" };
+             GetTree().Root.CallDeferred(Node.MethodName.AddChild, land);
+-            if (Array.IndexOf(args, "--together") is >= 0 and var run && run + 1 < args.Length) GetTree().Root.CallDeferred(Node.MethodName.AddChild, new DoorRun { Name = "Door run", Dir = args[run + 1], Closes = args.Contains("--closes"), Join = Array.IndexOf(args, "--join") is >= 0 and var j && j + 1 < args.Length ? args[j + 1] : null });
++            if (Array.IndexOf(args, "--together") is >= 0 and var run && run + 1 < args.Length) GetTree().Root.CallDeferred(Node.MethodName.AddChild, new DoorRun { Name = "Door run", Dir = args[run + 1], Closes = args.Contains("--closes"), Own = args.Contains("--own"), Join = Array.IndexOf(args, "--join") is >= 0 and var j && j + 1 < args.Length ? args[j + 1] : null });
+             QueueFree();
+             return;
+         }
+diff --git a/godot/OnlineDoor.cs b/godot/OnlineDoor.cs
+index 2c14ed4f..283cad5e 100644
+--- a/godot/OnlineDoor.cs
++++ b/godot/OnlineDoor.cs
+@@ -1,5 +1,6 @@
+ using Godot;
+ using LivingWorld.Net;
++using LivingWorld.Sim;
+ using System;
+ using System.Collections.Generic;
+ using System.IO;
+@@ -14,7 +15,7 @@ namespace LivingWorld.View;
+ public partial class OnlineDoor : CanvasLayer
+ {
+     public required Theme Look; public required RealmMain Behind;
+-    LineEdit _address = null!; Label _says = null!; Button _join = null!, _open = null!; bool _waits; Nearby? _nearby; VBoxContainer _found = null!; IReadOnlyList<OpenLand>? _shown;
++    LineEdit _address = null!; Label _says = null!; Button _join = null!, _open = null!, _own = null!; bool _waits; Nearby? _nearby; VBoxContainer _found = null!; IReadOnlyList<OpenLand>? _shown;
+     static string LastFile => ProjectSettings.GlobalizePath("user://online/last.address");
+ 
+     public override void _Ready()
+@@ -33,9 +34,11 @@ public partial class OnlineDoor : CanvasLayer
+         _address.TextSubmitted += _ => Join(); _join = Press("Join", Join, row);
+         _found = new VBoxContainer(); all.AddChild(_found); try { _nearby = new(); } catch (Exception e) { GD.PrintErr(e); }
+         all.AddChild(new HSeparator());
+-        Say(Sharing.HasLand ? "Or open your shared land to others, as it was left." : "Or open a land of your own to others. A new one is grown first, sixteen years of it, which takes a few minutes.", 17, all);
++        bool copied = Carrying.Is(Sharing.CopyOf(Behind.Seed)), kept = Carrying.Is(Sharing.LandFile);
++        Say(copied ? "Or open a land of your own to others. The copy of this one that you have shared goes on as it was left." : "Or open a land of your own to others. This one is copied first, with you and all you have built in it: what you do there together stays in the copy, and this land waits as it is.", 17, all);
+         Say(OnlineMain.HowToReach(), 15, all);
+-        _open = Press("Open a land to others", OpenOwn, all);
++        _own = Press(copied ? "Open the copy of this land" : "Open this land to others", OpenThis, all);
++        _open = Press(kept ? "Open the other shared land, as it was left" : "Open a new land (sixteen years are grown first, which takes a few minutes)", () => { Wait(); Sharing.Start(Sharing.LandFile); }, all);
+         all.AddChild(new HSeparator()); _says = Say("", 17, all); _says.Visible = false;
+         Press("Back", Back, all);
+     }
+@@ -47,11 +50,19 @@ public partial class OnlineDoor : CanvasLayer
+         try { Directory.CreateDirectory(Path.GetDirectoryName(LastFile)!); File.WriteAllText(LastFile, _address.Text.Trim()); } catch (IOException e) { GD.PrintErr(e); }
+         Go(host, port);
+     }
+-    void OpenOwn() { _waits = true; _open.Disabled = _join.Disabled = true; Tell("The land is being made ready…"); Sharing.Start(); }
++    void Wait() { Still(true); Tell("The land is being made ready…"); }
++    void Still(bool waits) => _waits = _own.Disabled = _open.Disabled = _join.Disabled = waits;
++    void OpenThis()
++    {
++        string to = Sharing.CopyOf(Behind.Seed); if (Carrying.Is(to)) { Wait(); Sharing.Start(to); return; }
++        if (!Behind.KeepAsItIs(out string land, out string? built)) { Tell(NotSaved); return; }
++        string me = OnlineMain.SecretHere(); Wait(); Sharing.Start(to, () => Carrying.Copy(land, built, me, to));
++    }
++    const string NotSaved = "Your own land could not be saved, so it stays open. See the log.";
+     void Back() { if (_waits) Sharing.Stop(); Behind.ProcessMode = ProcessModeEnum.Inherit; QueueFree(); }
+     void Go(string host, int port)
+     {
+-        if (!Behind.LeaveFor(new OnlineMain { Name = "Online", To = (host, port) })) { Tell("Your own land could not be saved, so it stays open. See the log."); _waits = false; _open.Disabled = _join.Disabled = false; return; }
++        if (!Behind.LeaveFor(new OnlineMain { Name = "Online", To = (host, port) })) { Tell(NotSaved); Still(false); return; }
+         QueueFree();
+     }
+ 
+@@ -71,7 +82,7 @@ public partial class OnlineDoor : CanvasLayer
+     {
+         _nearby?.Step(delta); List();
+         if (!_waits) return;
+-        if (Sharing.Failed is { } why) { _waits = false; _open.Disabled = _join.Disabled = false; Tell(why); return; }
++        if (Sharing.Failed is { } why) { Still(false); Tell(why); return; }
+         if (Sharing.Open) { _waits = false; Go("127.0.0.1", Protocol.Port); return; }
+         if (Sharing.Says != "") Tell(Sharing.Says + " You go in as soon as it is ready.");
+     }
+@@ -83,6 +94,14 @@ public partial class RealmMain
+     /// <summary>Puts up the page for playing with others.</summary>
+     void Together() => GetTree().Root.AddChild(new OnlineDoor { Name = "Door", Look = _hud.Look, Behind = this });
+ 
++    public int Seed => _seed;
++    /// <summary>Saves this land and stays in it, and says where it is, and what is built by hand in it. False if it could not be saved, or is one that is not kept.</summary>
++    public bool KeepAsItIs(out string land, out string? built)
++    {
++        land = LandFile; built = null; if (!_keeps || _broken || !KeepNow()) return false; _gone = false; _hud.SetWaiting(false);
++        if (Godot.FileAccess.FileExists(BuiltFile)) built = Godot.FileAccess.GetFileAsString(BuiltFile); return true;
++    }
++
+     /// <summary>Saves this land and goes over to somewhere else. The land is the one that <see cref="Home"/> opens again. False if it could not be saved.</summary>
+     public bool LeaveFor(Node3D there)
+     {
+@@ -99,6 +118,9 @@ public partial class OnlineMain
+     public (string Host, int Port)? To;
+     Button _away = null!; double _sure = -1; readonly string _openAt = Address.Here() is { Length: > 0 } here ? $"Open to others at {here[0]}" : "Open to others, but this computer is on no network";
+ 
++    /// <summary>What the player is known by at a server of their own.</summary>
++    public static string SecretHere() { var args = OS.GetCmdlineUserArgs(); int at = Array.IndexOf(args, "--as"); return Secret(at >= 0 && at + 1 < args.Length ? args[at + 1] : "first", "127.0.0.1", Protocol.Port); }
++
+     /// <summary>What to tell others so that they can come.</summary>
+     public static string HowToReach()
+     {
+@@ -123,10 +145,10 @@ public partial class OnlineMain
+     public override void _Notification(int what) { if (what == NotificationWMCloseRequest && Sharing.Runs) Sharing.Stop(); }
+ }
+ 
+-/// <summary>For trying the page without hands ("--together folder"): opens a land to others from the page, goes in, comes home, and says what it saw. With "--join address" it joins there instead (or, with "found", the first one listed), and with "--closes" it shuts the window while the land is open.</summary>
++/// <summary>For trying the page without hands ("--together folder"): opens a land to others from the page, goes in, comes home, and says what it saw. With "--join address" it joins there instead (or, with "found", the first one listed), and with "--closes" it shuts the window while the land is open. "--own" opens the land played alone, with a house in it.</summary>
+ public partial class DoorRun : Node
+ {
+-    public required string Dir; public string? Join; public bool Closes;
++    public required string Dir; public string? Join; public bool Closes, Own;
+     public override async void _Ready()
+     {
+         Directory.CreateDirectory(Dir); bool well = true;
+@@ -138,7 +160,7 @@ public partial class DoorRun : Node
+         Button? Knob(string text) => Find<Button>(GetTree().Root, b => b.Text == text && b.IsVisibleInTree());
+         void Hit(string text) { var b = Knob(text); Check(b != null, $"the button \"{text}\" is there"); b?.EmitSignal(BaseButton.SignalName.Pressed); }
+ 
+-        var home = await Until(() => Find<RealmMain>(GetTree().Root), 60); await Wait(2); string was = home!.Where; await Snap("1-own-land");
++        var home = await Until(() => Find<RealmMain>(GetTree().Root), 60); await Wait(2); if (Own) { home!.TryHouse(); await Wait(3); } string was = home!.Where; await Snap("1-own-land"); string home_ = Own ? home.Has : "";
+         Hit("Play with others"); await Wait(1); await Snap("2-page");
+         Find<LineEdit>(Find<OnlineDoor>(GetTree().Root)!)!.Text = "my friend"; Hit("Join"); await Wait(0.5); await Snap("3-not-an-address"); Check(Find<OnlineMain>(GetTree().Root) == null, "words that are no address lead nowhere");
+         if (Join != null)
+@@ -148,13 +170,27 @@ public partial class DoorRun : Node
+             var guest = await Until(() => Find<OnlineMain>(GetTree().Root, o => o.In), 60); Check(guest != null && !Sharing.Runs, $"joined at {Join}"); await Wait(3); await Snap("4-joined");
+             Hit("Back to your own land"); Check(await Until(() => Find<RealmMain>(GetTree().Root), 60) is { } own && own.Where == was, "home again at one press"); GetTree().Quit(well ? 0 : 1); return;
+         }
+-        Check(home.Where == was, "the land behind stands still"); Hit("Open a land to others"); await Wait(4); await Snap("4-made-ready");
+-        var there = await Until(() => Find<OnlineMain>(GetTree().Root, o => o.In), 420); Check(there != null, "the player is in the shared land"); await Wait(3); await Snap("5-shared");
++        Check(home.Where == was, "the land behind stands still"); if (Own) { Hit("Open this land to others"); } else Hit(Carrying.Is(Sharing.LandFile) ? "Open the other shared land, as it was left" : "Open a new land (sixteen years are grown first, which takes a few minutes)"); await Wait(Own ? 0.3 : 4); await Snap("4-made-ready");
++        var there = await Until(() => Find<OnlineMain>(GetTree().Root, o => o.In), 420); Check(there != null, "the player is in the shared land"); await Wait(3); await Snap("5-shared"); if (Own) GD.Print($"together: {there?.Has}, alone {home_}");
+         if (there != null && Closes) { GD.Print($"together: the window is shut at {DateTime.Now:HH:mm:ss}"); GetTree().Root.PropagateNotification((int)NotificationWMCloseRequest); Check(!Sharing.Runs, "shutting the window shuts the server"); GetTree().Quit(well ? 0 : 1); return; }
+         if (there != null) { Hit("Back to your own land"); await Wait(1); Check(IsInstanceValid(there) && Sharing.Open, "one press only warns"); await Snap("6-sure"); Hit("Back to your own land"); }
+-        var back = await Until(() => Find<RealmMain>(GetTree().Root), 60); await Wait(2); Check(back != null && !Sharing.Runs, "home again, with the server shut"); Check(Sharing.HasLand, "the shared land is saved"); GD.Print($"together: left at {was}, home at {back?.Where}"); await Snap("7-home");
++        var back = await Until(() => Find<RealmMain>(GetTree().Root), 60); await Wait(2); Check(back != null && !Sharing.Runs, "home again, with the server shut"); Check(Carrying.Is(Own ? Sharing.CopyOf(back!.Seed) : Sharing.LandFile), "the shared land is saved"); GD.Print($"together: left at {was}, home at {back?.Where}"); await Snap("7-home");
+         GetTree().Quit(well ? 0 : 1);
+     }
+ }
+-public partial class RealmMain { public string Where => $"seed {_seed}, day {_frame.Day}, {_frame.Hour}:00"; }
+-public partial class OnlineMain { public bool In => _begun && _visit.Gone == null; }
++public partial class RealmMain
++{
++    public string Has => $"{_self?.Coins} coins, {_built.Lots.All.Sum(l => l.Pieces.Count)} pieces, at {MyPoint.X:0} {MyPoint.Y:0}";
++    /// <summary>Goes on foot and has a whole house of their own near by, to see whether it comes along.</summary>
++    public void TryHouse()
++    {
++        Do("walk"); if (_self == null || _frame.Homes.Where(h => h.Design.Drawn).Select(h => (Home?)h).FirstOrDefault() is not { } like) return; var pieces = Architect.Draw(like.Design, out _);
++        for (int off = 20; off < 300; off += 4)
++        {
++            int x = (int)(MyPoint.X + off) / 2 * 2, z = -(int)MyPoint.Y / 2 * 2; if (Enumerable.Range(-3, 6).Any(i => Enumerable.Range(-3, 6).Any(j => _realm.WhyNotBuild(_self, new(x + i * 2 + 1, -(z + j * 2 + 1))) != null))) continue;
++            var lots = new Lots(); var lot = new Lot { X = x, Z = z }; lot.Pieces.AddRange(pieces); lots.All.Add(lot); DirAccess.MakeDirRecursiveAbsolute("user://lands"); using (var f = Godot.FileAccess.Open(BuiltFile, Godot.FileAccess.ModeFlags.Write)) f.StoreString(lots.Save());
++            _builtFor = int.MinValue; _me.Teleport(new Vector3(x, 0, z + 8)); return;
++        }
++    }
++    public string Where => $"seed {_seed}, day {_frame.Day}, {_frame.Hour}:00"; }
++public partial class OnlineMain { public string Has => $"{_visit.Stands.Purse}, {_visit.Built.Values.Sum(b => b.Lot.Pieces.Count)} pieces, at {MyPoint.X:0} {MyPoint.Y:0}"; public bool In => _begun && _visit.Gone == null; }
+diff --git a/godot/Sharing.cs b/godot/Sharing.cs
+index a51f6f92..0aefcfbf 100644
+--- a/godot/Sharing.cs
++++ b/godot/Sharing.cs
+@@ -22,18 +22,22 @@ public static class Sharing
+     /// <summary>The last thing the server said of itself.</summary>
+     public static string Says => _says;
+ 
+-    // The same land that "--host" opens, apart from those somebody plays by themselves.
+-    static string LandFile => ProjectSettings.GlobalizePath("user://shared/land-1.land");
+-    public static bool HasLand => File.Exists(LandFile) || File.Exists(Sim.Keeping.Older(LandFile));
++    /// <summary>The same land that "--host" opens, apart from those somebody plays by themselves.</summary>
++    public static string LandFile => ProjectSettings.GlobalizePath("user://shared/land-1.land");
++    /// <summary>The shared copy of a land the player has played alone.</summary>
++    public static string CopyOf(int seed) => ProjectSettings.GlobalizePath($"user://shared/own-{seed}.land");
+ 
+-    public static void Start()
++    /// <param name="file">The land to open. A new one is grown if there is none there.</param>
++    /// <param name="first">What has to be done before, away from the screen.</param>
++    public static void Start(string file, Action? first = null)
+     {
+         // One that was called off while it grew goes on to the end of that, and saves it. The next waits for it, and finds the land there.
+         if (Runs && !_stop!.IsCancellationRequested) return; var before = _runs; var stop = _stop = new(); _open = false; _says = "";
+-        var o = new HostOptions { Years = 16, File = LandFile };
++        var o = new HostOptions { Years = 16, File = file };
+         _runs = Task.Run(() =>
+         {
+             try { before?.Wait(); } catch (AggregateException) { }       // said already
++            first?.Invoke(); if (stop.IsCancellationRequested) return;
+             using var host = new Host(o, s => { _says = s; Console.WriteLine($"{DateTime.Now:HH:mm:ss}  {s}"); });
+             _open = !stop.IsCancellationRequested; try { host.Run(stop.Token); } finally { _open = false; }
+         });
+diff --git a/src/LivingWorld.Net/Carrying.cs b/src/LivingWorld.Net/Carrying.cs
+new file mode 100644
+index 00000000..ddd713a9
+--- /dev/null
++++ b/src/LivingWorld.Net/Carrying.cs
+@@ -0,0 +1,28 @@
++using System.Text.Json;
++using LivingWorld.Sim;
++namespace LivingWorld.Net;
++
++/// <summary>Makes a land that somebody has played alone into one a server can open to others, with them, and all they have built, in it.</summary>
++public static class Carrying
++{
++    /// <summary>Whether a server has a land kept there already.</summary>
++    public static bool Is(string file) => File.Exists(file) || File.Exists(Keeping.Older(file));
++
++    /// <summary>Copies the land. The one it is copied from is only read.</summary>
++    /// <param name="land">The land as the game played alone keeps it, and <paramref name="built"/> what was built by hand in it, if anything was.</param>
++    /// <param name="secret">What the player will be known by on the server, so that they come in as who they were.</param>
++    /// <param name="to">The server's file. There must be nothing there yet: what others have done in a shared land is not written over.</param>
++    public static void Copy(string land, string? built, string secret, string to)
++    {
++        if (Is(to)) throw new InvalidOperationException("There is a shared copy of this land already.");
++        var from = Keeping.Load(land, out _) ?? throw new KeepingException("The land is not there to be copied."); var realm = from.Land.Realm; int who = from.You == null ? -1 : realm.Settlers.ToList().IndexOf(from.You);
++        // The land itself goes last. Without it the rest is nothing, and is written again the next time.
++        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(to))!); from.Land.Follow = -1; File.Delete(to + ".players"); File.Delete(to + ".built");
++        if (who >= 0)
++        {
++            File.WriteAllText(to + ".players", JsonSerializer.Serialize(new Dictionary<string, Host.Known> { [Host.Hidden(secret)] = new(who, from.At.X, from.At.Y) }));
++            if (built != null) { var yards = new Yards(); yards.Of(who).Lots = Lots.Load(built); File.WriteAllText(to + ".built", yards.Save()); }
++        }
++        Keeping.Save(Keeping.Write(new Kept { Land = from.Land, Shown = from.Shown, Ahead = from.Ahead, Part = from.Part, Seed = from.Seed }), to);
++    }
++}
+diff --git a/src/LivingWorld.Net/HostPeople.cs b/src/LivingWorld.Net/HostPeople.cs
+index f0a1087b..8dd8f1e2 100644
+--- a/src/LivingWorld.Net/HostPeople.cs
++++ b/src/LivingWorld.Net/HostPeople.cs
+@@ -13,8 +13,8 @@ public sealed partial class Host
+     /// <summary>What everybody new comes with. Counted as brought into the land, like what any newcomer brings.</summary>
+     public const long NewcomersCoins = 500;
+     /// <summary>A player who has been here before: which of the land's settlers they are, where they stood, and the real seconds they still had to stand in the stocks.</summary>
+-    sealed record Known(int Who, double X, double Y, double Stocks = 0);
+-    static string Hidden(string secret) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
++    internal sealed record Known(int Who, double X, double Y, double Stocks = 0);
++    internal static string Hidden(string secret) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
+ 
+     Guest Enter(NetPeer peer, int id)
+     {
+diff --git a/tests/LivingWorld.Net.Tests/Carried.cs b/tests/LivingWorld.Net.Tests/Carried.cs
+new file mode 100644
+index 00000000..0d8a5d4b
+--- /dev/null
++++ b/tests/LivingWorld.Net.Tests/Carried.cs
+@@ -0,0 +1,39 @@
++using LivingWorld.Net;
++using LivingWorld.Sim;
++using static SharedLand;
++
++public class Carried
++{
++    [Fact]
++    public void ALandPlayedAloneIsOpenedToOthersWithItsPlayerAndTheirHouseInIt()
++    {
++        string dir = Directory.CreateTempSubdirectory().FullName, alone = Path.Combine(dir, "alone.land"), shared = Path.Combine(dir, "shared", "own.land");
++        try
++        {
++            var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 1 })); frames.Skip(World.DaysPerYear * 24 + 10); var realm = frames.Realm; realm.Settle(5); var me = realm.Settle(777); me.Take(Ware.Bread, 3);
++            // Clear of the village, on dry ground.
++            var shown = frames.Next(); var centre = realm.Places.First(p => p.Living).Centre; int x = 0, z = 0; for (int out_ = 60; out_ < 400; out_ += 4) { x = (int)(centre.X + out_) / 2 * 2; z = -(int)centre.Y / 2 * 2; if (realm.WhyNotBuild(me, new(x + 1, -(z + 1))) == null) break; }
++            var lots = new Lots(); var lot = new Lot { X = x, Z = z }; lot.Pieces.Add(new Laid(Lots.Parts.First(p => p.Piece.StartsWith("floor")).Piece, 1, 0, 1, 0)); lots.All.Add(lot);
++            Keeping.Save(Keeping.Write(new Kept { Land = frames, Shown = shown, Part = 0.25, Seed = 1, You = me, At = new(x + 3, -(z + 1)) }), alone); byte[] before = File.ReadAllBytes(alone); string secret = Visit.NewSecret();
++            Carrying.Copy(alone, lots.Save(), secret, shared); Assert.Equal(before, File.ReadAllBytes(alone)); Assert.ThrowsAny<InvalidOperationException>(() => Carrying.Copy(alone, null, secret, shared));
++
++            using var host = Land(file: shared); Assert.Equal(realm.Year, host.Realm.Year); Assert.Equal(realm.People, host.Realm.People); Assert.Equal(2, host.Realm.Settlers.Count);
++            using var a = new Visit("127.0.0.1", host.Port, secret); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };
++            Assert.True(Until(host, both, () => a.Now != null && b.Now != null && a.Built.Count > 0, 40), a.Gone ?? b.Gone);
++            Assert.Equal(1, a.Who); Assert.Equal(2, b.Who); Assert.Contains("777", a.Stands.Purse); Assert.Equal(3, host.Realm.Settlers[1].Has(Ware.Bread)); Assert.True(Map.Distance(a.At, new(x + 3, -(z + 1))) < 1); var (key, its) = a.Built.Single(); Assert.Equal((1, x, z), key); Assert.True(its.May);
++        }
++        finally { Directory.Delete(dir, true); }
++    }
++
++    [Fact]
++    public void ALandNobodyHasSetFootInIsOpenedAsItIs()
++    {
++        string dir = Directory.CreateTempSubdirectory().FullName, alone = Path.Combine(dir, "alone.land"), shared = Path.Combine(dir, "own.land");
++        try
++        {
++            var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 2 })); frames.Skip(31); Keeping.Save(Keeping.Write(new Kept { Land = frames, Shown = frames.Next(), Seed = 2 }), alone); Carrying.Copy(alone, null, Visit.NewSecret(), shared);
++            using var host = Land(file: shared); using var a = new Visit("127.0.0.1", host.Port); Assert.True(Until(host, new[] { a }, () => a.Now != null, 40), a.Gone); Assert.Equal(0, a.Who); Assert.Equal(frames.Realm.People, host.Realm.People);
++        }
++        finally { Directory.Delete(dir, true); }
++    }
++}
+-- 
+2.43.0
+

@@ -1,0 +1,388 @@
+From adb184cc02c7bac172b2e00bcf92d2215988e969 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 15:46:43 +0000
+Subject: [PATCH] 93: an innkeeper with no ale to be had brews their own
+
+An innkeeper who starts the day short of ale brews it out of spare grain
+(grain beyond three days' eating, at a brewer's rate, a quarter of a
+brewer's day at most), and buys grain for it when there is none to spare.
+The brewing comes off the evenings served, not off the beds let.
+
+Found on the way and mended: a new village wall could come within a metre
+of a field's slanted end (MakeWay now asks how far the field's edge is);
+a clerk hired for a player's stall stood at their own family's stall and
+the player's stall was not set up (booths are set up first).
+
+Fourteen tests that leaned on one land's history pick their household,
+village or camp by what the test needs. The water play-through walks to
+the nearest well when its village has none.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                        |  3 +-
+ src/LivingWorld.Sim/Realm/RealmFields.cs |  4 ++-
+ src/LivingWorld.Sim/Realm/RealmFrames.cs |  3 +-
+ src/LivingWorld.Sim/Realm/RealmMarket.cs |  3 ++
+ src/LivingWorld.Sim/Realm/RealmWork.cs   | 23 ++++++++++++--
+ tests/LivingWorld.Tests/Cheer.cs         |  5 ++-
+ tests/LivingWorld.Tests/Chests.cs        | 10 +++---
+ tests/LivingWorld.Tests/Inns.cs          | 36 +++++++++++++++++++--
+ tests/LivingWorld.Tests/Marches.cs       |  4 +--
+ tests/LivingWorld.Tests/SeedCorn.cs      |  6 ++--
+ tests/LivingWorld.Tests/Service.cs       | 40 ++++++++++++++----------
+ tests/LivingWorld.Tests/Water.cs         |  7 +++--
+ 12 files changed, 105 insertions(+), 39 deletions(-)
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 4706f15c..fea799b1 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -1523,7 +1523,8 @@ public partial class RealmMain
+             // A full skin is two days' water and each ale is a day's drink: thirst begins the day after the last of them.
+             To(dry); await Frames(100); await Frames(5); double skin = _self!.Skin; int ale = (int)_self.Has(Ware.Ale), away = 1 + (int)skin + ale; _self.Take(Ware.Bread, 3 * away); _frames.Skip(24 * away - 1); Hour(); await Frames(5); await Snap("00m-thirsty");
+             Check(_self.DaysDry > 0, $"{away} days from any water with {skin:0} in the skin{(ale > 0 ? $" and {ale} ale" : "")}: {_self.DaysDry} without a drink, health {_self.Health}");
+-            var well = place.Works.First(w => w is { Plan: "well", Done: true }).Place.At; To(new Point(well.X + 3, well.Y + 2)); await Frames(100); await Snap("00n-at-the-well"); Check(_self.DaysDry == 0 && _self.Skin == Settler.SkinHolds, $"drinks at the well and fills the skin ({Map.Distance(MyPoint, well):0.0} m from it)");
++            // The village they stand in may have no well of its own (a brook by the door): then it is the nearest one anywhere.
++            var well = (place.Works.FirstOrDefault(w => w is { Plan: "well", Done: true }) ?? _realm.Places.SelectMany(p => p.Works).Where(w => w is { Plan: "well", Done: true }).OrderBy(w => Map.Distance(w.Place.At, MyPoint)).First()).Place.At; To(new Point(well.X + 3, well.Y + 2)); await Frames(100); await Snap("00n-at-the-well"); Check(_self.DaysDry == 0 && _self.Skin == Settler.SkinHolds, $"drinks at the well and fills the skin ({Map.Distance(MyPoint, well):0.0} m from it)");
+             var fs = _realm.Families.Where(f => !f.Gone && f.Members.Count > 0).ToList(); var far = fs.Where(f => f.WaterFrom != Spring.None).OrderByDescending(f => f.WaterFar).First();
+             Check(fs.All(f => f.Fetching > 0), $"{fs.Count(f => f.WaterFrom == Spring.Well)} households draw at {_realm.Places.Where(p => p.Living).Sum(p => p.Works.Count(w => w is { Plan: "well", Done: true }))} wells, {fs.Count(f => f.WaterFrom == Spring.Brook)} dip at a brook, {fs.Count(f => f.WaterFrom == Spring.River)} at the river; the farthest carry it {far.WaterFar:0} m, {far.Fetching:P0} of their day");
+             To(far.WaterAt); await Frames(5); while (_frame.Hour != 7) Hour(); await Frames(30); await Snap("00o-where-they-fetch-it");
+diff --git a/src/LivingWorld.Sim/Realm/RealmFields.cs b/src/LivingWorld.Sim/Realm/RealmFields.cs
+index 33095d97..7bcd6b5c 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFields.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFields.cs
+@@ -244,9 +244,11 @@ public sealed partial class Realm
+     /// <summary>Somebody else has need of a spot. The field draws back from it, and whoever worked that ground is paid for what they lose.</summary>
+     void MakeWay(Settlement s, Point p, double clear)
+     {
++        // A field whose end runs at a slant is nearer than its furrows say: what counts is how far its edge is.
++        bool Close(Common x) { var e = x.Edge; for (int i = 0; i < e.Length; i++) if (Off(p, e[i], e[(i + 1) % e.Length]) < clear) return true; return false; }
+         foreach (var x in CommonsNear(p, clear).ToList())
+         {
+-            if (!x.Covers(p, clear)) continue; var (along, across) = x.Local(p); var had = x.Strips.ToDictionary(q => q, q => q.Size); double before = 0, after = 0; var hit = new List<int>();
++            if (!x.Covers(p, clear) && !Close(x)) continue; var (along, across) = x.Local(p); var had = x.Strips.ToDictionary(q => q, q => q.Size); double before = 0, after = 0; var hit = new List<int>();
+             for (int i = 0; i < x.Lines.Count; i++) { var (a, b) = x.Lines[i]; if (Math.Abs((x.Low + i) * x.Broad - across) > clear + x.Broad || a > along + clear || b < along - clear) continue; hit.Add(i); before += Math.Max(0, along - clear - a); after += Math.Max(0, b - along - clear); }
+             if (hit.Count == 0) continue; var dead = new HashSet<int>();
+             foreach (int i in hit) { var (a, b) = x.Lines[i]; if (before >= after) b = along - clear; else a = along + clear; x.Lines[i] = (Math.Min(a, b), b); if (b - a < Shortest) dead.Add(i); }
+diff --git a/src/LivingWorld.Sim/Realm/RealmFrames.cs b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+index c942b0d6..5563106b 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFrames.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+@@ -187,9 +187,10 @@ public sealed class RealmFrames
+         _fights = r.Fights.AsEnumerable().Reverse().TakeWhile(x => x.Day == day).ToList();
+         Settle(day);
+         var counters = new List<Counter>(); var minding = new Dictionary<int, Counter>();
+-        foreach (var m in r.Markets) { var coming = m.Stalls.Select(x => x.Family).ToHashSet(); foreach (var (family, sells) in m.Stalls) if (Minder(r.Families[family], day) is >= 0 and var who && !minding.ContainsKey(who) && SetUp(r.Places[m.Seat], family, sells, day, coming) is { } c) { counters.Add(c); minding[who] = c; } }
++        // A clerk is paid to stand at the stall that hired them: it is set up first, and their own household's goes without them that day.
+         foreach (var b in r.Booths)
+             if (b is { Stands: true, Clerk: >= 0 } && !minding.ContainsKey(b.Clerk)) { int best = 0; for (int w = 1; w < Callings.Wares; w++) if (b.Books.Stock[w] * b.Books.Ask[w] > b.Books.Stock[best] * b.Books.Ask[best]) best = w; if (SetUp(r.Places[b.Place], -1 - b.Id, (Ware)best, day) is { } c) { counters.Add(c); minding[b.Clerk] = c; } }
++        foreach (var m in r.Markets) { var coming = m.Stalls.Select(x => x.Family).ToHashSet(); foreach (var (family, sells) in m.Stalls) if (Minder(r.Families[family], day) is >= 0 and var who && !minding.ContainsKey(who) && SetUp(r.Places[m.Seat], family, sells, day, coming) is { } c) { counters.Add(c); minding[who] = c; } }
+         _counters = minding.Select(x => (x.Key, x.Value)).ToList();
+         foreach (var k in _pitches.Where(x => day - x.Value.Day > 25).Select(x => x.Key).ToList()) _pitches.Remove(k);
+         var shops = r.Families.Where(f => !f.Gone && f.Members.Exists(i => Sells(r.Souls[i].Calling))).ToLookup(f => f.Place);
+diff --git a/src/LivingWorld.Sim/Realm/RealmMarket.cs b/src/LivingWorld.Sim/Realm/RealmMarket.cs
+index 522a21f3..a51c1963 100644
+--- a/src/LivingWorld.Sim/Realm/RealmMarket.cs
++++ b/src/LivingWorld.Sim/Realm/RealmMarket.cs
+@@ -146,6 +146,9 @@ public sealed partial class Realm
+                 double busy = Math.Clamp((m.Sold[(int)c.Makes[0].W] + m.Unmet[(int)c.Makes[0].W] + 0.15 * c.Makes[0].N) / c.Makes[0].N / Math.Max(1, m.Hands[(int)c.Job]), 0.05, 1);
+                 double left = value * 0.85 - m.DaysPay - c.Takes.Sum(x => x.N * m.Price[(int)x.W]);          // what the work would bring them beyond a day's pay: they would give up to half of it to have the stuff
+                 foreach (var (w, n) in c.Takes) { double want = n * busy * (away ? 6 : 3) - f.Stock[(int)w]; if (want <= 0) continue; double before = m.UnmetToday[(int)w]; Buy(f, null, m, w, want, Math.Max(m.Worth[(int)w] * Math.Clamp(value * 0.85 / cost, 0.3, 4), m.Price[(int)w] + left * 0.5 / (n * c.Takes.Length))); m.UnmetToday[(int)w] = Math.Min(m.UnmetToday[(int)w], before + n * busy); }
++                // No ale to be had for the bar: grain to brew some at home, as an alehouse does where no brewer is.
++                if (c.Job == Job.Innkeeper && f.Stock[(int)Ware.Ale] < CheerADay * AleInCheer * busy && Math.Min(f.Stock[(int)Ware.Grain], (Larder(f) - 3 * Eats(f)) / Callings.Feeds[(int)Ware.Grain]) < 3 * CheerADay * AleInCheer * busy * GrainInAle)
++                    Buy(f, null, m, Ware.Grain, 3 * CheerADay * AleInCheer * busy * GrainInAle, m.Worth[(int)Ware.Grain] * 1.5);
+             }
+ 
+         // Clothes, shoes, pots and the rest: each when the old one is done for.
+diff --git a/src/LivingWorld.Sim/Realm/RealmWork.cs b/src/LivingWorld.Sim/Realm/RealmWork.cs
+index cddfadb6..1378c2e0 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWork.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWork.cs
+@@ -167,11 +167,12 @@ public sealed partial class Realm
+         double done = Hand(p, f, job, Tooled(c)) * plenty * Tired(far, c.Loads) * (lent is { } l ? l.Gear.Worn < 1 ? 1 : WornOut : Geared(f, c));
+         if (job == Job.Miller && !Mill(f)) done *= 0.25;        // by hand, between two stones
+         if (job == Job.Sawyer && Works.Any(w => w.Owner == f.Id && w.Plan == "sawmill" && w.Done)) done *= 1.5;
+-        double hand = done;
++        // What a day's brewing takes comes off the evenings served, not off the beds: the house is kept either way.
++        double hand = done, brewed = job == Job.Innkeeper ? BrewsOwn(f, m, done) : 0; done = Math.Max(0, done - brewed / OwnBrewADay);
+         foreach (var (w, n) in c.Takes) done = Math.Min(done, f.Stock[(int)w] / n);
+         // A night's bed takes no ale. Whoever keeps an inn and has run dry still keeps the house, and lets what beds stand empty.
+         bool lets = false; if (hand >= 0.1) foreach (var (w, n) in c.Makes) if (w == Ware.Lodging && BedsToLet(f) - f.Stock[(int)w] >= 1) lets = true;
+-        if (done < 0.1 && !lets) return false;
++        if (done < 0.1 && !lets && brewed <= 0) return false;
+         if (job == Job.Woodcutter) return Fell(p, f, s, first.N);
+         if (WildOf(c) is { } wild && GroundFor(s, wild, f.Id) is { } ground) { done = WildStock.Take(wild, ground.Stretch, done * Uses(c)) / Uses(c); if (done < 0.05) return false; }
+         if (job == Job.Quarryman) { done = Math.Min(done, s.Lie.Rock!.Left / first.N); s.Lie.Rock.Left -= done * first.N; if (s.Lie.Rock.Left <= 1) { s.Lie.Rock.Left = 0; Tell("mine", $"The quarry by {s.Name} is worked out."); Survey(s); } }
+@@ -294,6 +295,24 @@ public sealed partial class Realm
+     /// on their own is worth more than the village asks for that, they leave theirs as it stands and move in. In their own village first;
+     /// else they set their mind on a village of their market. True if they moved in today.
+     /// </summary>
++    /// <summary>What an alehouse brews in its own pots in a day: a quarter of what a brewer's vat gives, out of as much grain to the mug.</summary>
++    public static readonly double OwnBrewADay = Callings.Of(Job.Brewer)!.Makes[0].N / 4, GrainInAle = Callings.Of(Job.Brewer)!.Takes[0].N / Callings.Of(Job.Brewer)!.Makes[0].N;
++    /// <summary>
++    /// An innkeeper who has not the ale for the day's custom, because none was to be had or there was nothing to buy it with, brews their own
++    /// out of grain in the house that the household will not need to eat these three days. No more than three days' custom, and it takes its share of the day.
++    /// Returns the ale brewed.
++    /// </summary>
++    double BrewsOwn(Family f, Market m, double day)
++    {
++        int ale = (int)Ware.Ale, grain = (int)Ware.Grain, cheer = (int)Ware.Cheer;
++        double busy = Math.Clamp((m.Sold[cheer] + m.Unmet[cheer] + 0.15 * CheerADay) / CheerADay / Math.Max(1, m.Hands[(int)Job.Innkeeper]), 0.05, 1), needs = CheerADay * AleInCheer * busy;
++        if (f.Stock[ale] >= needs) return 0;
++        double spare = Math.Min(f.Stock[grain], (Larder(f) - 3 * Eats(f)) / Callings.Feeds[grain]), brews = Math.Min(Math.Min(3 * needs - f.Stock[ale], OwnBrewADay * day), spare / GrainInAle); if (brews < 0.25) return 0;
++        f.Stock[grain] -= (float)(brews * GrainInAle); f.Stock[ale] += (float)brews; m.UsedToday[grain] += brews * GrainInAle; m.MadeToday[ale] += brews; HomeBrewed += brews; return brews;
++    }
++    /// <summary>Mugs of ale innkeepers have brewed for their own house, since the beginning.</summary>
++    public double HomeBrewed;
++
+     bool GivesUpBuilding(Family f, Settlement s, House own)
+     {
+         if ((Day + f.Id) % 4 != 0) return false;
+diff --git a/tests/LivingWorld.Tests/Cheer.cs b/tests/LivingWorld.Tests/Cheer.cs
+index d6d7547d..d058b6be 100644
+--- a/tests/LivingWorld.Tests/Cheer.cs
++++ b/tests/LivingWorld.Tests/Cheer.cs
+@@ -39,7 +39,10 @@ public class Cheer
+         // Ale in a chest by the bar: people come, the ale goes down by what an innkeeper's would, and their coin lies in the box.
+         // How many come turns on the land (how many innkeepers it has, who has coin to spare); that some do is the bar's doing.
+         who.Take(Ware.Plank, Realm.PlanksForAChest); r.Drink(who, patch[5]); Days(r, who, patch[5], 1); Assert.NotNull(r.MakeChest(who, patch[5])); who.Take(Ware.Ale, 60); Assert.Equal(60, r.PutIn(who, patch[5], Ware.Ale, 60)); Assert.Equal(60, r.AleBy(bar));
+-        Assert.Equal(Realm.CheerADay, r.CheerToServe(h)); Days(r, who, at, 60, () => h.Served >= 2); Assert.True(h.Served >= 2, $"{h.Served:0.0} evenings' cheer served in 60 days at {h.CheerAsks}"); Assert.True(h.Till > 0); Assert.Contains("Your bar served", h.Word);
++        Assert.Equal(Realm.CheerADay, r.CheerToServe(h));
++        // Where the village's own inns have ale and ask less, nobody comes at the first price: a keeper who sees an empty house asks less, as theirs do.
++        for (int week = 0; week < 6 && h.Served < 2; week++) { Days(r, who, at, 10, () => h.Served >= 2); if (h.Served < 2) r.SetCheerPrice(who, at, Math.Max(1, Math.Min(h.CheerAsks * 3 / 4, r.CheerGoesFor(place) - 1))); }
++        Assert.True(h.Served >= 2, $"{h.Served:0.0} evenings' cheer served in 60 days at {h.CheerAsks}"); Assert.True(h.Till > 0); Assert.Contains("Your bar served", h.Word);
+         Assert.Equal(60 - h.AleDrawn, r.AleBy(bar)); Assert.InRange(h.AleDrawn, (int)Math.Floor(h.Served * Realm.AleInCheer) - 1, (int)Math.Ceiling(h.Served * Realm.AleInCheer)); Assert.Equal(r.CoinsBrought, r.CountCoins());
+         // At ten times the going price nobody comes; nor with the keeper away and nobody hired; with a host they come again.
+         int usual = h.CheerAsks; Assert.Equal(usual * 10, r.SetCheerPrice(who, at, usual * 10)); Days(r, who, at, 1); double served = h.Served; Days(r, who, at, 15); Assert.Equal(served, h.Served); r.SetCheerPrice(who, at, usual);
+diff --git a/tests/LivingWorld.Tests/Chests.cs b/tests/LivingWorld.Tests/Chests.cs
+index 715b67aa..e5a62012 100644
+--- a/tests/LivingWorld.Tests/Chests.cs
++++ b/tests/LivingWorld.Tests/Chests.cs
+@@ -8,20 +8,20 @@ public class Chests
+ {
+     static Realm Grown(int seed, int years) { var r = new Realm(new RealmOptions { Seed = seed }); r.RunDays(years * World.DaysPerYear); return r; }
+     /// <summary>Nine free squares in a block, as near the well as there is room and in nobody's way.</summary>
+-    static Point[] Nine(Realm r, Settler who, Settlement place)
++    static Point[] Nine(Realm r, Settler who, Settlement place, bool rented = false)
+     {
+         for (int i = 0; i < 900; i++)
+         {
+             var p = new Point(place.Centre.X + (10 + i * 0.2) * Math.Cos(i * 2.4), place.Centre.Y + (10 + i * 0.2) * Math.Sin(i * 2.4));
+             var all = Enumerable.Range(0, 9).Select(k => new Point(Math.Round(p.X / 2) * 2 + 1 + 2 * (k % 3), Math.Round(p.Y / 2) * 2 + 1 + 2 * (k / 3))).ToArray();
+-            if (all.All(c => r.WhyNotBuild(who, c) == null) && r.WouldBeInTheWay(who, all) == null) return all;
++            if (all.All(c => r.WhyNotBuild(who, c) == null) && r.WouldBeInTheWay(who, all) == null && (!rented || r.GroundRent(all[4]) > 0)) return all;
+         }
+         throw new Xunit.Sdk.XunitException("no room for nine squares");
+     }
+     /// <summary>A land, somebody in it, and their chest in its biggest village: in the middle of nine squares of their own, or on one square by itself.</summary>
+-    static (Realm R, Settler Who, Settlement Place, Point At, Chest C) WithChest(int seed, bool walled, long coins = 5000, int years = 2)
++    static (Realm R, Settler Who, Settlement Place, Point At, Chest C) WithChest(int seed, bool walled, long coins = 5000, int years = 2, bool rented = false)
+     {
+-        var r = Grown(seed, years); var who = r.Settle(coins); var place = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var patch = Nine(r, who, place); var mid = patch[4];
++        var r = Grown(seed, years); var who = r.Settle(coins); var place = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var patch = Nine(r, who, place, rented); var mid = patch[4];
+         r.SetBuilt(who, walled ? patch : new[] { mid }); who.Take(Ware.Plank, Realm.PlanksForAChest); if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); var c = r.MakeChest(who, mid); Assert.NotNull(c); return (r, who, place, mid, c!);
+     }
+ 
+@@ -112,7 +112,7 @@ public class Chests
+     public void TheVillageCountsItsRentOutOfTheChest()
+     {
+         // Coin in a box on ground the village is owed for does not stay there for ever.
+-        var (r, who, place, at, c) = WithChest(1, walled: true, coins: 3000); Assert.True(r.GroundRent(at) > 0, "the chest does not stand on village ground"); Assert.Equal(3000, r.MoveCoins(who, at, 9999)); long chest = place.Treasury;
++        var (r, who, place, at, c) = WithChest(1, walled: true, coins: 3000, rented: true); Assert.True(r.GroundRent(at) > 0, "the chest does not stand on village ground"); Assert.Equal(3000, r.MoveCoins(who, at, 9999)); long chest = place.Treasury;
+         for (int day = 0; day < Realm.RentWaits; day++) r.StepDay(); Assert.Equal(3000, c.Coins); Assert.True(r.SteadOf(who)!.Owes > 0); Assert.Equal(0, r.ChestsDistrained);
+         for (int day = 0; day < Realm.RentHolds && r.ChestsDistrained == 0; day++) r.StepDay();
+         Assert.True(r.ChestsDistrained > 0, "the village never took its due"); Assert.True(c.Coins < 3000); Assert.Contains("counted out", c.Word); Assert.True(r.GroundHeld(who, at) || r.SteadOf(who)!.Owes < r.SteadOf(who)!.Rent * Realm.RentHolds + 1); Assert.Equal(r.CoinsBrought, r.CountCoins());
+diff --git a/tests/LivingWorld.Tests/Inns.cs b/tests/LivingWorld.Tests/Inns.cs
+index 4c29746a..b67776bc 100644
+--- a/tests/LivingWorld.Tests/Inns.cs
++++ b/tests/LivingWorld.Tests/Inns.cs
+@@ -39,7 +39,7 @@ public class Inns
+         return (keep, keep.Exists(f => r.BedsToLet(f) >= 1 && f.Members.Exists(k => r.Souls[k] is { Doing: Doing.Work, Acting: Job.Innkeeper })), keep.Sum(r.BedsToLet));
+     }
+ 
+-    /// <summary>A night's bed takes no ale. With not a mug in the land, whoever keeps an inn still keeps the house and lets what beds stand empty; no evening's cheer is to be had.</summary>
++    /// <summary>A night's bed takes no ale. With not a mug in the land and no grain to brew from, whoever keeps an inn still keeps the house and lets what beds stand empty; no evening's cheer is to be had.</summary>
+     [Fact]
+     public void AnInnkeeperWhoHasRunDryStillLetsTheirBeds()
+     {
+@@ -47,7 +47,12 @@ public class Inns
+         for (int d = 0; d < 20; d++)
+         {
+             // Every morning the ale is gone from every house and every cart, so that nobody has any to serve or to sell.
+-            foreach (var f in r.Families) { f.Stock[(int)Ware.Ale] = 0; if (f.Trip is { } t) t.Cargo[(int)Ware.Ale] = 0; }
++            // Whoever keeps an inn would brew their own out of spare grain, so their grain is baked into bread: they eat, and have nothing to brew from.
++            foreach (var f in r.Families)
++            {
++                f.Stock[(int)Ware.Ale] = 0; if (f.Trip is { } t) t.Cargo[(int)Ware.Ale] = 0;
++                if (!f.Gone && f.Members.Exists(k => r.Souls[k].Calling == Job.Innkeeper || r.Souls[k].Spare == Job.Innkeeper)) { f.Stock[(int)Ware.Bread] += f.Stock[(int)Ware.Grain]; f.Stock[(int)Ware.Grain] = 0; }
++            }
+             r.StepDay(); if (d == 0) continue;
+             foreach (var m in r.Markets)
+             {
+@@ -118,7 +123,8 @@ public class Inns
+             var r = new Realm(new RealmOptions { Seed = seed }); r.RunDays(5 * World.DaysPerYear); int inns = r.NightsAtAnInn, households = r.NightsWithAHousehold, carts = r.NightsUnderTheCart, seenInn = 0, seenHousehold = 0, seenCart = 0, seenFelt = 0;
+             for (int d = 0; d < 2 * World.DaysPerYear; d++)
+             {
+-                var before = new Dictionary<int, double>(); foreach (var f in r.Families) if (!f.Gone && f.Trip is { } t) before[t.Who] = r.Souls[t.Who].Health;
++                // Whoever is sick may be tended that day, which mends more than any bed: only the hale show what the night did.
++                var before = new Dictionary<int, double>(); foreach (var f in r.Families) if (!f.Gone && f.Trip is { } t && !r.Souls[t.Who].Sick) before[t.Who] = r.Souls[t.Who].Health;
+                 var size = r.Families.Where(f => !f.Gone).ToDictionary(f => f.Id, f => f.Members.Count);       // orphans or a wedding can fill a house the same night
+                 r.StepDay(); if (r.CountCoins() != r.CoinsBrought) say.Add($"seed {seed}, day {r.Day}: {r.CountCoins() - r.CoinsBrought} coins made out of nothing");
+                 var guests = new Dictionary<int, int>();
+@@ -144,4 +150,28 @@ public class Inns
+         Assert.True(inn > 0 && household > 0 && cart > 0, $"two lands, two years: {inn} nights at an inn, {household} with a household, {cart} under the cart");
+         Assert.True(felt > 0, $"none of {cart} nights under the cart cost anybody their rest");
+     }
++
++    [Fact]
++    public void AnInnkeeperWithNoAleToBeHadBrewsTheirOwnOutOfSpareGrain()
++    {
++        // Land 7: before innkeepers brewed, their houses were without ale on more than half their days there.
++        var r = new Realm(new RealmOptions { Seed = 7 }); int ale = (int)Ware.Ale, grain = (int)Ware.Grain; long days = 0, dry = 0, dryOnGrain = 0;
++        for (int d = 0; d < 8 * World.DaysPerYear; d++)
++        {
++            r.StepDay(); if (d < 4 * World.DaysPerYear) continue;
++            foreach (var f in r.Families)
++            {
++                if (f.Gone || !f.Members.Exists(i => r.Souls[i] is { Alive: true, Calling: Job.Innkeeper })) continue; days++;
++                if (f.Stock[ale] >= 1) continue; dry++;
++                // Dry with a full granary: grain for more than the household eats in three days, and some ten mugs in it besides.
++                if (f.Stock[grain] * Callings.Feeds[grain] > 3 * f.Members.Count + 2) dryOnGrain++;
++            }
++        }
++        Assert.True(days > 500, $"only {days} innkeeper days");
++        Assert.True(r.HomeBrewed > 50, $"{r.HomeBrewed:0} mugs brewed at home in eight years");
++        Assert.True(dry < 0.4 * days, $"without ale on {dry} of {days} innkeeper days");
++        // What was brewed in the morning may be drunk by evening, so some days still end dry on a full granary. Not most of them.
++        Assert.True(dryOnGrain < 0.25 * dry + 5, $"{dryOnGrain} of {dry} dry days with grain to spare in the house");
++        Assert.Equal(r.CoinsBrought, r.CountCoins());
++    }
+ }
+diff --git a/tests/LivingWorld.Tests/Marches.cs b/tests/LivingWorld.Tests/Marches.cs
+index 895c1ab7..61187969 100644
+--- a/tests/LivingWorld.Tests/Marches.cs
++++ b/tests/LivingWorld.Tests/Marches.cs
+@@ -40,9 +40,9 @@ public class Marches
+         for (int seed = 1; seed <= 12; seed++)
+         {
+             var frames = new RealmFrames(new Realm(new RealmOptions { Seed = seed })); var r = frames.Realm; frames.Skip(24 * 8 * World.DaysPerYear); var here = r.Settle(3_000_000); var away = r.Settle(0);
+-            // Any village with a camp in reach where nobody musters yet and enough people hear of it, the weakest camp first.
++            // Any village with a camp in reach where nobody musters yet and enough people hear of it, the weakest camp first. A camp with nothing in its hoard leaves nothing to share.
+             Muster? m = null; (Settlement S, int Clan) n = default;
+-            foreach (var c in (from s in r.Places.Where(p => p.Living) from t in r.Threats(s.Id) where !t.Road && t.Trolls is > 2 and < 40 orderby t.Trolls, s.People descending select (S: s, t.Clan)).ToList())
++            foreach (var c in (from s in r.Places.Where(p => p.Living) from t in r.Threats(s.Id) where !t.Road && t.Trolls is > 2 and < 40 && r.Clans[t.Clan].Coins > 0 orderby t.Trolls, s.People descending select (S: s, t.Clan)).ToList())
+             {
+                 if (r.Musters.Any(o => o.Place == c.S.Id)) continue; var call = r.CallOut(here, c.S.Centre, c.Clan, false, 0); if (call != null && call.Asks >= 0) { m = call; n = c; break; }
+             }
+diff --git a/tests/LivingWorld.Tests/SeedCorn.cs b/tests/LivingWorld.Tests/SeedCorn.cs
+index 587fac36..1c15a282 100644
+--- a/tests/LivingWorld.Tests/SeedCorn.cs
++++ b/tests/LivingWorld.Tests/SeedCorn.cs
+@@ -70,10 +70,10 @@ public class SeedCorn
+             rich = here.Where(x => x != f && x != landless && Ground(r, x).Count > 0).OrderByDescending(x => x.Stock[G]).FirstOrDefault(); if (f != null && landless != null && rich != null) { s = place; break; }
+         }
+         Assert.True(s != null, "no village with a household on ground, one without and a third"); Empty(f!); Empty(landless!); f!.Coins = 0; landless!.Coins = 0; r.CoinsBrought = r.CountCoins(); rich!.Stock[G] += 3000;
+-        double hunger = f.Hunger, other = landless.Hunger; for (int d = 0; d < 6; d++) { r.StepDay(); Empty(landless); landless.Coins = 0; r.CoinsBrought = r.CountCoins(); }
+-        // Those on ground owe for what they ate and went to bed fed; those without ground were given nothing, and what they found in the woods did not fill the pot.
++        double hunger = f.Hunger, other = landless.Hunger; int earned = 0; for (int d = 0; d < 6; d++) { r.StepDay(); if (!landless.Gone && landless.Members.Exists(i => r.Souls[i].Doing is Doing.Work or Doing.Forage or Doing.CutWood)) earned++; Empty(landless); landless.Coins = 0; r.CoinsBrought = r.CountCoins(); }
++        // Those on ground owe for what they ate and went to bed fed; those without ground were given nothing: they went hungry, or lived on the day's work and what the woods gave.
+         Assert.True(r.SeedOwedBy(f) > 0, $"{r.Head(f)!.Name}'s household of {s!.Name}, with ground that should bear {Bears(r, f):0} measures, was given no meal"); Assert.True(f.Hunger <= hunger + 0.05, $"they went hungry all the same: {hunger:0.00} to {f.Hunger:0.00}");
+-        Assert.Equal(0, r.SeedOwedBy(landless)); Assert.DoesNotContain(r.SeedDebts, d => d.Who == landless.Id); Assert.True(landless.Gone || landless.Hunger > other, "the household without ground did not go hungry on an empty pot");
++        Assert.Equal(0, r.SeedOwedBy(landless)); Assert.DoesNotContain(r.SeedDebts, d => d.Who == landless.Id); Assert.True(landless.Gone || landless.Hunger > other || earned >= 4, $"the household without ground did not go hungry on an empty pot, and somebody of theirs was at work on only {earned} of 6 days");
+         Assert.All(r.SeedDebts.Where(d => d.Who == f.Id), d => Assert.Equal(s.Id, r.Families[d.To].Place)); Assert.True(r.SeedOwedBy(f) / s.Market.Price[G] <= Bears(r, f) * 1.05);
+         // What was given in winter is this crop's: they are still trusted with seed in spring, and the harvest makes it good.
+         while (r.Day % World.DaysPerYear != 0) r.StepDay(); Assert.False(f.Gone); double winter = r.SeedOwedBy(f); if (winter / r.Places[f.Place].Market.Price[G] < Bears(r, f) * 0.5) { for (int w = 0; w <= (int)Ware.Cheese; w++) f.Stock[w] = 0; double lent = r.SeedLent; r.StepDay(); Assert.True(r.SeedLent > lent && r.SeedOwedBy(f) > winter, "owing for a winter's bread, they were refused corn to sow on"); }
+diff --git a/tests/LivingWorld.Tests/Service.cs b/tests/LivingWorld.Tests/Service.cs
+index 4470e568..7f6f74e4 100644
+--- a/tests/LivingWorld.Tests/Service.cs
++++ b/tests/LivingWorld.Tests/Service.cs
+@@ -15,21 +15,24 @@ public class Service
+     public void AHouseholdWithoutGroundThatCannotFeedItsChildrenPutsThemOutOneAnEvening()
+     {
+         var r = new Realm(new RealmOptions { Seed = 1, Trolls = false }); r.RunDays(5 * World.DaysPerYear + 3 * World.DaysPerYear / 4 + 5); int G = (int)Ware.Grain;
+-        Family? poor = null; Settlement? s = null;
+-        foreach (var place in r.Places.Where(p => p.Living).OrderByDescending(p => p.People))
++        Family? poor = null; Settlement? s = null; List<Family> farms = new(); List<int> children = new(), grown = new(); int before = 0, free = 0, tried = 0;
++        void Hungry() { if (poor!.Gone) return; Empty(poor); poor.Coins = 0; r.CoinsBrought = r.CountCoins(); poor.Hunger = Math.Max(poor.Hunger, 0.5f); }
++        bool Fit(Family x) => !x.Gone && x.Trip == null && Ground(r, x).Count == 0 && x.Members.Count(i => !r.Souls[i].Grown(r.Day)) >= 2 && x.Members.Exists(i => r.Souls[i].Grown(r.Day));
++        // Whoever finds a day's work or something in the woods every day is never short, and keeps their children. So one household after another is asked, until one's pot is short of an evening.
++        var asked = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).SelectMany(p => p.Families.Select(i => r.Families[i]).Where(Fit).OrderByDescending(x => x.Members.Count).Select(x => (Poor: x, Place: p))).ToList();
++        foreach (var (x, place) in asked)
+         {
+-            var here = place.Families.Select(i => r.Families[i]).Where(x => !x.Gone && x.Trip == null).ToList();
+-            poor = here.Where(x => Ground(r, x).Count == 0 && x.Members.Count(i => !r.Souls[i].Grown(r.Day)) >= 2 && x.Members.Exists(i => r.Souls[i].Grown(r.Day))).OrderByDescending(x => x.Members.Count).FirstOrDefault();
+-            if (poor != null && here.Where(x => x != poor).Sum(x => Free(r, x)) >= 2) { s = place; break; }
++            if (tried >= 6) break; if (!Fit(x) || x.Place != place.Id) continue;
++            var here = place.Families.Select(i => r.Families[i]).Where(o => !o.Gone && o != x).ToList(); if (here.Where(o => o.Trip == null).Sum(o => Free(r, o)) < 2) continue;
++            // Every farm in the village has grain enough; the household has nothing, and has gone hungry for a while.
++            tried++; poor = x; s = place; farms = here.Where(o => Ground(r, o).Count > 0).ToList(); foreach (var g in farms) if (g.Stock[G] < 3000) g.Stock[G] += 3000;
++            children = x.Members.Where(i => !r.Souls[i].Grown(r.Day)).OrderBy(i => r.Souls[i].BornDay).ToList(); grown = x.Members.Except(children).ToList(); before = r.PutOut; free = farms.Sum(o => Free(r, o));
++            // The first evening the pot is short, the eldest goes, and nobody else.
++            for (int d = 0; d < 8 && r.Souls[children[0]].Family == x.Id && r.Souls[children[0]].Alive; d++) { Hungry(); r.StepDay(); }
++            if (r.Souls[children[0]].Alive && r.Souls[children[0]].Family != x.Id) break;
+         }
+-        Assert.True(s != null, "no village with a household without ground that has two children, and two places to sleep free on its farms");
+-        // Every farm in the village has grain enough; the household has nothing, and has gone hungry for a while.
+-        var farms = s!.Families.Select(i => r.Families[i]).Where(x => x != poor && Ground(r, x).Count > 0).ToList(); foreach (var g in farms) g.Stock[G] += 3000;
+-        var children = poor!.Members.Where(i => !r.Souls[i].Grown(r.Day)).OrderBy(i => r.Souls[i].BornDay).ToList(); var grown = poor.Members.Except(children).ToList(); int before = r.PutOut;
+-        void Hungry() { if (poor.Gone) return; Empty(poor); poor.Coins = 0; r.CoinsBrought = r.CountCoins(); poor.Hunger = Math.Max(poor.Hunger, 0.5f); }
+-        // The first evening the pot is short (they may find a day's work or something in the woods), the eldest goes, and nobody else.
+-        int free = farms.Sum(x => Free(r, x)); for (int d = 0; d < 8 && r.PutOut == before; d++) { Hungry(); r.StepDay(); }
+-        var first = r.Souls[children[0]]; Assert.True(first.Alive && first.Family != poor.Id, $"{first.Name}, the eldest of {children.Count}, is still at home; {free} places free in {s.Name}"); Assert.Equal(before + 1, r.PutOut);
++        Assert.True(poor != null && s != null, "no village with a household without ground that has two children, and two places to sleep free on its farms");
++        var first = r.Souls[children[0]]; Assert.True(first.Alive && first.Family != poor!.Id, $"{first.Name}, the eldest of {children.Count}, is still at home; {free} places free in {s!.Name}; {tried} households asked"); Assert.True(r.PutOut > before);
+         var host = r.Families[first.Family]; Assert.Equal(s.Id, host.Place); Assert.True(Ground(r, host).Count > 0 && Realm.Roofed(host)); Assert.True(host.Members.Count <= host.Home!.Design.Beds * 2, "taken in where there was no place to sleep");
+         Assert.Equal(host.Id, first.Service); Assert.Equal(poor.Id, first.ServiceFrom); Assert.InRange(first.ServiceDay, r.Day - 1, r.Day - 1); Assert.Contains(first.Id, host.Members); Assert.DoesNotContain(first.Id, poor.Members);
+         Assert.All(children.Skip(1), i => Assert.Equal(poor.Id, r.Souls[i].Family)); Assert.All(grown, i => Assert.Equal(poor.Id, r.Souls[i].Family)); Assert.False(poor.Gone); Assert.Equal(s.Id, poor.Place);
+@@ -39,7 +42,9 @@ public class Service
+         {
+             int was = r.PutOut; var home = poor.Members.Where(i => !r.Souls[i].Grown(r.Day)).OrderBy(i => r.Souls[i].BornDay).ToList(); bool room = farms.Any(x => Free(r, x) > 0); Hungry(); r.StepDay(); if (poor.Gone) break;
+             if (room) Assert.Equal(s.Id, poor.Place); else if (poor.Place != s.Id) break;
+-            if (home.Count > 0) { Assert.True(r.PutOut - was <= 1, "more than one went in an evening"); if (r.PutOut > was) Assert.True(r.Souls[home[0]].Family != poor.Id || !r.Souls[home[0]].Alive, "a younger one went before the eldest at home"); }
++            // Other households of the land put children out too, so what counts is who left this one.
++            var went = home.Where(i => r.Souls[i].Alive && r.Souls[i].Family != poor.Id).ToList(); Assert.True(went.Count <= 1, "more than one went in an evening"); Assert.True(r.PutOut - was >= went.Count);
++            if (went.Count > 0) Assert.True(went[0] == home[0] || !r.Souls[home[0]].Alive, "a younger one went before the eldest at home");
+         }
+         // Every child that went and is alive lives on a farm of the village, with a place to sleep.
+         foreach (int i in children.Where(i => r.Souls[i].Alive && r.Souls[i].Service >= 0)) { var g = r.Families[r.Souls[i].Family]; Assert.Equal(s.Id, g.Place); Assert.True(Ground(r, g).Count > 0); Assert.True(g.Members.Count <= g.Home!.Design.Beds * 2); }
+@@ -51,11 +56,12 @@ public class Service
+     [Fact]
+     public void AHouseholdOnGroundKeepsItsChildrenHoweverHungry()
+     {
+-        var r = new Realm(new RealmOptions { Seed = 1, Trolls = false }); r.RunDays(5 * World.DaysPerYear + 3 * World.DaysPerYear / 4 + 5); var kids = new List<(int Child, int Family)>(); int looked = 0;
++        var r = new Realm(new RealmOptions { Seed = 1, Trolls = false }); r.RunDays(5 * World.DaysPerYear + 3 * World.DaysPerYear / 4 + 5); var kids = new List<(int Child, int Family, int Service)>(); int looked = 0;
+         foreach (var s in r.Places.Where(p => p.Living))
+             foreach (var f in s.Families.Select(i => r.Families[i]).Where(x => !x.Gone && x.Trip == null && Ground(r, x).Count > 0 && x.Members.Exists(i => !r.Souls[i].Grown(r.Day)) && x.Members.Count(i => r.Souls[i].Grown(r.Day)) > 1).Take(2))
+-            { Empty(f); f.Coins = 0; f.Hunger = 0.5f; looked++; kids.AddRange(f.Members.Where(i => !r.Souls[i].Grown(r.Day)).Select(i => (i, f.Id))); }
++            { Empty(f); f.Coins = 0; f.Hunger = 0.5f; looked++; kids.AddRange(f.Members.Where(i => !r.Souls[i].Grown(r.Day)).Select(i => (i, f.Id, r.Souls[i].Service))); }
+         r.CoinsBrought = r.CountCoins(); Assert.True(looked > 5, $"{looked} households on ground with children"); int before = r.PutOut;
+-        r.StepDay(); Assert.All(kids.Where(k => r.Souls[k.Child].Alive), k => Assert.Equal(k.Family, r.Souls[k.Child].Family)); Assert.All(kids, k => Assert.Equal(-1, r.Souls[k.Child].Service));
++        r.StepDay(); Assert.All(kids.Where(k => r.Souls[k.Child].Alive), k => Assert.Equal(k.Family, r.Souls[k.Child].Family)); // A child already taken in from another household stays in that service: nobody new is put out.
++        Assert.All(kids, k => Assert.Equal(k.Service, r.Souls[k.Child].Service));
+     }
+ }
+diff --git a/tests/LivingWorld.Tests/Water.cs b/tests/LivingWorld.Tests/Water.cs
+index ebbfccd5..fb881b1d 100644
+--- a/tests/LivingWorld.Tests/Water.cs
++++ b/tests/LivingWorld.Tests/Water.cs
+@@ -59,12 +59,13 @@ public class Water
+     [Theory, InlineData(3), InlineData(5)]
+     public void AWellIsDugWhereTheCarryingIsFarAndNotWhereABrookRunsByTheDoor(int seed)
+     {
+-        var r = new Realm(new RealmOptions { Seed = seed, Trolls = false }); var first = r.Places.Where(s => s.Living).Select(s => s.Id).ToHashSet(); r.RunDays(12 * World.DaysPerYear + 100);
++        var r = new Realm(new RealmOptions { Seed = seed, Trolls = false }); var first = r.Places.Where(s => s.Living).Select(s => s.Id).ToHashSet(); var most = new Dictionary<int, int>();
++        for (int d = 0; d < 12 * World.DaysPerYear + 100; d++) { r.StepDay(); if (d % 30 == 0) foreach (var s in r.Places) most[s.Id] = Math.Max(most.GetValueOrDefault(s.Id), s.People); }
+         var later = r.Places.Where(s => s.Living && !first.Contains(s.Id) && s.Families.Count >= 3).ToList(); Assert.NotEmpty(later);
+         // Those who have none do not miss it: their water is near.
+         foreach (var s in later.Where(s => !s.Works.Any(w => w.Plan == "well"))) Assert.All(s.Families.Select(i => r.Families[i]).Where(f => !f.Gone), f => Assert.True(f.WaterFar < 260, $"{s.Name}: {f.WaterFar:0} m with no well"));
+-        // And nobody digs more of them than there are people to draw from them.
+-        Assert.All(r.Places.Where(s => s.Living), s => Assert.True(Wells(s) <= 2 + s.People / 10, $"{s.Name}: {Wells(s)} wells for {s.People} people"));
++        // And nobody digs more of them than there are people to draw from them. A well stays when people leave, so it is the most a place ever had that counts.
++        Assert.All(r.Places.Where(s => s.Living), s => Assert.True(Wells(s) <= 2 + Math.Max(s.People, most.GetValueOrDefault(s.Id)) / 10, $"{s.Name}: {Wells(s)} wells for {s.People} people, {most.GetValueOrDefault(s.Id)} at most"));
+         Assert.True(r.Places.Where(s => s.Living).Sum(Wells) > first.Count, "nobody dug a well");
+     }
+ }
+-- 
+2.43.0
+

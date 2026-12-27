@@ -1,0 +1,133 @@
+From b4a759a39b66f922c13f7bcb9a9c6106a6cdb06a Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 09:45:33 +0000
+Subject: [PATCH] Whoever strikes another player first is in the wrong, even if
+ nobody dies
+
+Once for a fight, and fined like a theft. Striking back is no wrong. A killing
+takes the place of the blows it began with, unless somebody knows only of those.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ src/LivingWorld.Net/DealingsLaw.cs          |  2 +-
+ src/LivingWorld.Net/HostFray.cs             |  7 ++++++-
+ src/LivingWorld.Sim/Law.cs                  | 10 +++++-----
+ src/LivingWorld.Sim/Realm/RealmFallen.cs    |  4 +++-
+ tests/LivingWorld.Net.Tests/SharedFights.cs | 16 +++++++++++++++-
+ 5 files changed, 30 insertions(+), 9 deletions(-)
+
+diff --git a/src/LivingWorld.Net/DealingsLaw.cs b/src/LivingWorld.Net/DealingsLaw.cs
+index 18ed3b81..c035d440 100644
+--- a/src/LivingWorld.Net/DealingsLaw.cs
++++ b/src/LivingWorld.Net/DealingsLaw.cs
+@@ -13,7 +13,7 @@ sealed partial class Dealings
+         var all = _realm.WrongsDoneTo(Me).OrderByDescending(w => w.Day).ToList(); if (all.Count == 0) return; var here = Hears();
+         string One(Wrong w)
+         {
+-            int ago = _realm.Day - w.Day; string what = w.Kind switch { CrimeKind.Theft => "Something of yours was taken", CrimeKind.Robbery => "You were robbed", CrimeKind.Killing => "You were struck down", _ => "Something of yours was broken into" };
++            int ago = _realm.Day - w.Day; string what = w.Kind switch { CrimeKind.Theft => "Something of yours was taken", CrimeKind.Robbery => "You were robbed", CrimeKind.Killing => "You were struck down", CrimeKind.Blows => "Somebody set about you", _ => "Something of yours was broken into" };
+             return $"{what} near {_realm.Places[w.Place].Name} {(ago == 0 ? "today" : ago == 1 ? "yesterday" : $"{ago} days ago")}. {(w.HarmedSawFace ? "You saw their face." : w.HarmedSaw ? "They had a hood up, and you saw only their clothes." : "You did not see who did it.")}";
+         }
+         string? why = here == null ? "Tell people of it in a village, by the well or wherever somebody stands." : _realm.FineOn(Me, here.Id) > 0 ? $"Nobody at {here.Name} will hear you while you are wanted here yourself." : all.All(w => w.Complained.Contains(here.Id)) ? $"{here.Name} has heard it from you." : null;
+diff --git a/src/LivingWorld.Net/HostFray.cs b/src/LivingWorld.Net/HostFray.cs
+index 71407331..93c77a20 100644
+--- a/src/LivingWorld.Net/HostFray.cs
++++ b/src/LivingWorld.Net/HostFray.cs
+@@ -125,7 +125,12 @@ public sealed partial class Host
+         if (troll >= 0) { if (hit.Brawl.Fray.Meddle(troll, with, -1) is { What: FrayNews.FoeKilled } n) Slain(g, n.Foe, n.At, n.Facing); return; }
+         var v = hit.Brawl; bool caught = Shielded(hit) && Math.Abs(Turn(hit.Facing, Math.Atan2(g.At.Y - hit.At.Y, g.At.X - hit.At.X))) <= Combat.ShieldArc;
+         int harm = Math.Max(1, (int)Math.Round(with.Harm * Duel.PersonTakes * (caught ? Combat.ShieldLets : 1))); var me = g.Deals.Me; var them = hit.Deals.Me;
+-        if (!Recently(them, me)) _began[(me, them)] = _time;
++        // Whoever strikes first does wrong, whether or not anybody dies of it. Whoever strikes back does not, nor is every blow of one fight another wrong.
++        if (!Recently(them, me))
++        {
++            if (!Recently(me, them) && them.Health > harm) { var deed = Realm.Wronged(CrimeKind.Blows, me, them, g.At, 0, g.Deals.Saw()); if (deed.Seen > 0) g.Deals.Say($"You struck first. {deed.Say}"); }
++            _began[(me, them)] = _time;
++        }
+         Realm.Hurt(them, harm); v.HitBy = g; v.HitByAt = _time; hit.Deals.Stop(); Tell(hit, caught ? Blow.Caught : Blow.Struck);
+         if (!caught) v.HitAt = _time;
+         if (!caught && (with.Fells || with.Breaks)) { v.ShakenUntil = _time + (with.Fells ? Duel.Flat : Duel.Shaken); v.Spoilt = v.Fray.Swinging; }
+diff --git a/src/LivingWorld.Sim/Law.cs b/src/LivingWorld.Sim/Law.cs
+index be217260..c79f9a39 100644
+--- a/src/LivingWorld.Sim/Law.cs
++++ b/src/LivingWorld.Sim/Law.cs
+@@ -1,15 +1,15 @@
+ namespace LivingWorld.Sim;
+ 
+-public enum CrimeKind { Theft, Robbery, Killing, BreakingIn }
++public enum CrimeKind { Theft, Robbery, Killing, BreakingIn, Blows }
+ 
+ /// <summary>The numbers behind crime and the law.</summary>
+ public static class Justice
+ {
+-    public static readonly string[] Names = { "theft", "robbery", "killing", "breaking in" };
++    public static readonly string[] Names = { "theft", "robbery", "killing", "breaking in", "coming to blows" };
+     /// <summary>What the town fines for each, on top of twice what was taken or what the damage costs to make good.</summary>
+-    public static readonly int[] Fine = { 100, 300, 5000, 50 };
+-    /// <summary>How grave each is to those who saw it: how readily they tell, and how far the news goes. Breaking in is no graver than a theft.</summary>
+-    public static readonly int[] Weighs = { 0, 1, 2, 0 };
++    public static readonly int[] Fine = { 100, 300, 5000, 50, 100 };
++    /// <summary>How grave each is to those who saw it: how readily they tell, and how far the news goes. Breaking in, or a blow that did not kill, is no graver than a theft.</summary>
++    public static readonly int[] Weighs = { 0, 1, 2, 0, 0 };
+     /// <summary>How far people see what goes on, in metres: by day, by night, and from inside a house.</summary>
+     public const double SeesByDay = 28, SeesByNight = 9, HearsIndoors = 6;
+     /// <summary>How many dealings with a household it takes before all of them would know the face anywhere. Fewer give a smaller chance.</summary>
+diff --git a/src/LivingWorld.Sim/Realm/RealmFallen.cs b/src/LivingWorld.Sim/Realm/RealmFallen.cs
+index 38a51bd0..a6ba0b06 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFallen.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFallen.cs
+@@ -88,13 +88,15 @@ public sealed partial class Realm
+     public Deed Wronged(CrimeKind kind, Settler who, Settler harmed, Point at, long value, List<int> saw)
+     {
+         // Robbed or struck down they were there. Otherwise they saw it only if the land was told that day that they stood within sight of it, at the short reach of a night.
+-        bool there = kind is CrimeKind.Robbery or CrimeKind.Killing || !harmed.Lodges && harmed.Stood is { } stood && harmed.StoodOn == Day && Map.Distance(stood, at) <= Justice.SeesByNight;
++        bool there = kind is CrimeKind.Robbery or CrimeKind.Killing or CrimeKind.Blows || !harmed.Lodges && harmed.Stood is { } stood && harmed.StoodOn == Day && Map.Distance(stood, at) <= Justice.SeesByNight;
+         int place = Nearest(at).Id, guards = 0; var c = new Wrong { Kind = kind, By = who, Victim = -1, Family = -1, Harmed = harmed, HarmedSaw = there, HarmedSawFace = there && !who.Hooded, Day = Day, Place = place, Look = who.Look, Value = value, Witnesses = saw };
+         foreach (int id in saw)
+         {
+             var p = Souls[id]; if (_rng.Chance(Math.Min(1, who.DealingsWith(p.Family) / (double)Justice.KnowsWell) * (who.Hooded ? 1 - Justice.HoodHides : 1))) c.Knew.Add(id);
+             if (p.Calling == Job.Guard) { guards++; c.Told.Add(place); if (c.Knew.Contains(id)) c.Named.Add(place); }
+         }
++        // A killing takes the place of the blows it began with, for everybody who saw both. Whoever saw only the blows, or has heard of them, still knows of those.
++        if (kind == CrimeKind.Killing) _wrongs.RemoveAll(o => o.Kind == CrimeKind.Blows && o.By == who && o.Harmed == harmed && Day - o.Day <= 1 && !o.Settled && !o.Forgiven && o.Complained.Count == 0 && (there && !who.Hooded || !o.HarmedSawFace) && o.Witnesses.All(saw.Contains));
+         _wrongs.Add(c); who.Touch(); return new(true, saw.Count == 0 ? "Nobody of the land saw." : guards > 0 ? "A guard saw you." : saw.Count == 1 ? "Somebody saw you." : $"{saw.Count} people saw you.", kind == CrimeKind.BreakingIn ? 0 : value, 0, saw.Count, guards);
+     }
+ 
+diff --git a/tests/LivingWorld.Net.Tests/SharedFights.cs b/tests/LivingWorld.Net.Tests/SharedFights.cs
+index 5b319656..eacbb0d6 100644
+--- a/tests/LivingWorld.Net.Tests/SharedFights.cs
++++ b/tests/LivingWorld.Net.Tests/SharedFights.cs
+@@ -35,6 +35,19 @@ public class SharedFights
+         Place(host, b, new(b.At.X + 4, b.At.Y)); Until(host, both, () => false, 0.5); had = bob.Health; a.Strike(0); Until(host, both, () => false, 1.2); Assert.Equal(had, bob.Health); Assert.Equal(100, ann.Health);
+     }
+ 
++    /// <summary>Whoever strikes first has done a wrong, once for the whole fight. Whoever strikes back has not. A killing takes its place.</summary>
++    [Fact]
++    public void WhoeverStrikesFirstIsInTheWrongEvenIfNobodyDies()
++    {
++        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var r = host.Realm; b.Do("arm"); Assert.True(Until(host, both, () => b.Stands.Arm == Arm.Axe));
++        a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3)); var wrong = Assert.Single(r.Wrongs); Assert.Equal((CrimeKind.Blows, ann, bob), (wrong.Kind, wrong.By, wrong.Harmed)); Assert.True(wrong.HarmedSawFace); Assert.Equal(Justice.Fine[(int)CrimeKind.Blows], wrong.Fine);
++        b.Strike((float)Math.PI); Assert.True(Until(host, both, () => ann.Health < 100, 3)); int had = bob.Health; Until(host, both, () => false, 1); a.Strike(0); Assert.True(Until(host, both, () => bob.Health < had, 3)); Assert.Same(wrong, Assert.Single(r.Wrongs));
++        b.Do("mine"); Assert.True(Until(host, both, () => b.Page?.Lines.Any(l => l.Text.Contains("Somebody set about you") && l.Text.Contains("saw their face")) == true)); b.Do("close");
++        // Beaten to death after all, it is one killing and no more, unless a village has heard of the blows already.
++        Until(host, both, () => { a.Strike(0); return bob.Health <= 0; }, 15); Assert.Equal(CrimeKind.Killing, Assert.Single(r.Wrongs).Kind);
++        r.Wronged(CrimeKind.Blows, bob, ann, a.At, 0, new List<int>()); r.Wrongs[1].Complained.Add(0); r.Wronged(CrimeKind.Killing, bob, ann, a.At, 0, new List<int>()); Assert.Equal(3, r.Wrongs.Count);
++    }
++
+     [Fact]
+     public void AShieldTurnedToTheBlowTakesMostOfIt()
+     {
+@@ -64,7 +77,8 @@ public class SharedFights
+     {
+         var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; b.Do("arm"); Assert.True(Until(host, both, () => b.Stands.Arm == Arm.Axe));
+         b.Strike((float)Math.PI); Assert.True(Until(host, both, () => ann.Health < 100, 3)); a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3));
+-        int number = Mate(host, a, b)!.Value.Id; b.Dispose(); Assert.True(Until(host, new[] { a }, () => !a.About.ContainsKey(number))); var s = Assert.Single(host.Realm.Spills); Assert.True(s.Free); Assert.Empty(host.Realm.Wrongs); Assert.Equal(0, bob.Coins);
++        int number = Mate(host, a, b)!.Value.Id; b.Dispose(); Assert.True(Until(host, new[] { a }, () => !a.About.ContainsKey(number))); var s = Assert.Single(host.Realm.Spills); Assert.True(s.Free); var first = Assert.Single(host.Realm.Wrongs); Assert.Equal((CrimeKind.Blows, bob), (first.Kind, first.By));       // their own first blow, and nothing against whoever killed them
++        Assert.Equal(0, bob.Coins);
+     }
+ 
+     [Fact]
+-- 
+2.43.0
+

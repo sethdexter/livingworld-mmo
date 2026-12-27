@@ -1,0 +1,377 @@
+From a5eb51fab887009f6eb5afeefd834f785cf502cc Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 17:22:30 +0000
+Subject: [PATCH] Online: what is worth doing near by and what to work towards
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/HudFeel.cs                            |  2 +-
+ godot/HudOnline.cs                          |  6 +--
+ godot/MainAims.cs                           | 13 ++++--
+ godot/OnlineAims.cs                         | 40 +++++++++++++++++
+ godot/OnlineFeel.cs                         |  2 +-
+ godot/OnlineMain.cs                         | 15 ++++---
+ src/LivingWorld.Net/Dealings.cs             |  2 +-
+ src/LivingWorld.Net/DealingsAims.cs         | 50 +++++++++++++++++++++
+ src/LivingWorld.Net/Host.cs                 |  2 +-
+ src/LivingWorld.Net/HostPeople.cs           | 11 ++++-
+ src/LivingWorld.Net/Protocol.cs             |  4 +-
+ src/LivingWorld.Net/Visit.cs                |  3 ++
+ tests/LivingWorld.Net.Tests/SharedFights.cs | 10 +++++
+ 13 files changed, 139 insertions(+), 21 deletions(-)
+ create mode 100644 godot/OnlineAims.cs
+ create mode 100644 src/LivingWorld.Net/DealingsAims.cs
+
+diff --git a/godot/HudFeel.cs b/godot/HudFeel.cs
+index 2628782..91f26e7 100644
+--- a/godot/HudFeel.cs
++++ b/godot/HudFeel.cs
+@@ -46,7 +46,7 @@ public partial class RealmHud
+     }
+     static string Far(double metres) => metres < 1000 ? $"{Math.Round(metres / 25) * 25:0} m" : $"{metres / 1000:0.0} km";
+     /// <summary>Put away while they are not on foot, or have a wide page open.</summary>
+-    void ShowFeel() { if (_aims == null) return;     // playing online, where these are not told yet
++    void ShowFeel() { if (_aims == null) return;     // before the player is there
+         bool on = _footHelp.Visible; _aims.Visible = on && _aimRows.GetChildCount() > 0; if (!on) { _marks.Visible = false; Aims(null, ""); } }
+ 
+     // ---- the card the game opens with ----
+diff --git a/godot/HudOnline.cs b/godot/HudOnline.cs
+index 7ea2211..6c06fe7 100644
+--- a/godot/HudOnline.cs
++++ b/godot/HudOnline.cs
+@@ -6,14 +6,14 @@ namespace LivingWorld.View;
+ // The same panels for somebody playing on a server: a clock nobody can stop, and pages the server has written.
+ public partial class RealmHud
+ {
+-    const string OnlineHelp = "F1 how to play  ·  F2 a note about the game  ·  WASD walks  ·  F does what is nearest  ·  J you and your jobs  ·  L land and beasts  ·  K workshop  ·  B builds  ·  G takes up a weapon  ·  Space springs aside  ·  Enter speaks to those near";
++    const string OnlineHelp = "F1 how to play  ·  F2 a note about the game  ·  WASD walks  ·  F does what is nearest  ·  J you and your jobs  ·  I what to work towards  ·  L land and beasts  ·  K workshop  ·  B builds  ·  G takes up a weapon  ·  Space springs aside  ·  Enter speaks to those near";
+     /// <summary>Puts away what only the master of a land has a use for: the pace, the skips, the chronicle.</summary>
+     public void BeOnline() { SetAfoot(true); _buttons["pause"].GetParent<Control>().Visible = false; _footHelp.Text = OnlineHelp; }
+     /// <summary>The page that tells somebody new what there is to do and which key does it. It is the game's own, and the server knows nothing of it.</summary>
+-    public void SetGuide() => SetSheet(new("How to play", "Nobody gives you a task here. The people of this land live their own lives, and you live among them.", new Line[]
++    public void SetGuide() => SetSheet(new("How to play", "Nobody tells you what to do here. The people of this land live their own lives, and you live among them.", new Line[]
+     {
+         new($"{K("W A S D")} walk, {K("Shift")} runs, {K("Q E")} turn the view, the wheel zooms. {K("F")} does what is nearest: the words at the bottom say what."),
+-        new($"First, drink at a brook or a well, and get bread. Press {K("F")} at a village's well to hear who needs work done and who has a bed. An arrow then shows the way."),
++        new($"First, drink at a brook or a well, and get bread. Press {K("F")} at a village's well to hear who needs work done and who has a bed. An arrow then shows the way. {K("O")} goes through what is worth doing near you, {K("I")} shows what to work towards."),
+         new($"{K("J")} is you, {K("L")} your land and beasts, {K("K")} your workshop. {K("B")} builds, {K("H")} hunts, {K("C")} gathers, {K("U")} splits logs into planks, {K("X")} rides."),
+         new("You deal with everybody alike: put down what you give, pick what you want for it, and agree."),
+         new($"{K("G")} takes up a weapon, a click strikes, the right button holds up a shield, {K("Space")} springs aside. Blows and springs take breath, and a blow is heaviest just after you have slipped one. Guards come for whoever does wrong. Whoever is killed drops all they carry."),
+diff --git a/godot/MainAims.cs b/godot/MainAims.cs
+index 8701cec..93676e9 100644
+--- a/godot/MainAims.cs
++++ b/godot/MainAims.cs
+@@ -21,9 +21,14 @@ public partial class RealmMain
+     void Reached(Settler me)
+     {
+         if (_hud.AimsOpen) _hud.Aims(_longer, me.HeartOn);
+-        var now = _longer.SelectMany(a => a.Rungs.Where(r => r.Done).Select((r, _) => (Aim: a, Step: r, Key: $"{a.Id}.{a.Rungs.ToList().IndexOf(r)}{(a.Id == "name" ? a.What : "")}"))).ToList();
+-        if (_behind == null) { _behind = now.Select(n => n.Key).ToHashSet(); return; }
+-        var fresh = now.Where(n => _behind.Add(n.Key)).ToList(); if (fresh.Count == 0) return; var f = fresh.OrderByDescending(n => n.Aim.Whole).First();
+-        _sounds.Play(Noise.Better, 1, pitch: f.Aim.Whole ? 0.8f : 1); _hud.Flash(f.Aim.Whole ? $"{f.Aim.What}. It took some doing, and it is yours." : $"{f.Step.What}. That is {f.Aim.Steps} of {f.Aim.Rungs.Count} toward “{f.Aim.What}”.{(f.Aim.Next is { } n ? $" Next: {char.ToLower(n.What[0])}{n.What[1..]}." : "")}");
++        if (NewStep(_longer, ref _behind) is not { } step) return; _sounds.Play(Noise.Better, 1, pitch: step.Whole ? 0.8f : 1); _hud.Flash(step.Say);
++    }
++    /// <summary>What to say if a step has been done since this was last asked. The first time, all that is done is taken as known.</summary>
++    internal static (string Say, bool Whole)? NewStep(IReadOnlyList<Ambition> longer, ref HashSet<string>? behind)
++    {
++        var now = longer.SelectMany(a => a.Rungs.Where(r => r.Done).Select((r, _) => (Aim: a, Step: r, Key: $"{a.Id}.{a.Rungs.ToList().IndexOf(r)}{(a.Id == "name" ? a.What : "")}"))).ToList();
++        if (behind == null) { behind = now.Select(n => n.Key).ToHashSet(); return null; } var known = behind;
++        var fresh = now.Where(n => known.Add(n.Key)).ToList(); if (fresh.Count == 0) return null; var f = fresh.OrderByDescending(n => n.Aim.Whole).First();
++        return (f.Aim.Whole ? $"{f.Aim.What}. It took some doing, and it is yours." : $"{f.Step.What}. That is {f.Aim.Steps} of {f.Aim.Rungs.Count} toward “{f.Aim.What}”.{(f.Aim.Next is { } n ? $" Next: {char.ToLower(n.What[0])}{n.What[1..]}." : "")}", f.Aim.Whole);
+     }
+ }
+diff --git a/godot/OnlineAims.cs b/godot/OnlineAims.cs
+new file mode 100644
+index 0000000..14d7feb
+--- /dev/null
++++ b/godot/OnlineAims.cs
+@@ -0,0 +1,40 @@
++using Godot;
++using LivingWorld.Net;
++using LivingWorld.Sim;
++using System;
++using System.Collections.Generic;
++using System.Linq;
++namespace LivingWorld.View;
++
++// What there is to do, as a guest of a server: the server says what, and this lists it, points the way to what is picked and says when a step is done.
++public partial class OnlineMain
++{
++    string? _aim; Prospect? _toward; bool _aimed, _longOpen; HashSet<string>? _behind;
++
++    /// <summary>Every frame: lays the lists out anew when they have changed. The panels themselves leave alone what says the same.</summary>
++    void Aiming()
++    {
++        if (!_aimed) return; _aimed = false; var a = _visit.Aims; var here = a.Here.Select(p => p with { Metres = Map.Distance(p.At, MyPoint) }).ToList();
++        if (_aim != null) { _toward = here.FirstOrDefault(p => p.Id == _aim); if (_toward == null) _aim = null; }
++        if (a.Long.Length > 0 && RealmMain.NewStep(a.Long, ref _behind) is { } step) { _sounds.Play(Noise.Better, 1, pitch: step.Whole ? 0.8f : 1); _hud.Flash(step.Say); }
++        _hud.SetProspects(a.Jobs.Select(j => (j.Id, j.What, j.Why, j.On && _aim == null)).ToList(), here, _aim, a.Foremost); if (_longOpen) _hud.Aims(a.Long, a.Heart);
++    }
++    void LongRun(bool open) { if (open) { _visit.Do("close"); _hud.ClearFlash(); } _longOpen = open; _hud.Aims(open ? _visit.Aims.Long : null, _visit.Aims.Heart); }
++    void Picks(string id)
++    {
++        if (id == "longer") { LongRun(!_longOpen); return; }
++        if (id.StartsWith("heart:")) _visit.Do(id); else if (id.StartsWith("way:")) { _aim = null; _toward = null; _visit.Do(id); } else if (_aim == id) { _aim = null; _toward = null; } else _aim = id; _aimed = true;
++    }
++    void NextAim() { var all = _visit.Aims.Here; if (all.Length == 0) return; int i = Array.FindIndex(all, p => p.Id == _aim) + 1; if (i >= all.Length) { _aim = null; _toward = null; _aimed = true; } else Picks(all[i].Id); }
++
++    /// <summary>Where they are being shown to go, and what for: what they picked from the list, or else what the server points at.</summary>
++    (Point To, string What) Heading() => _toward is { } p ? (p.At, p.What) : (_visit.Stands.To, _visit.Stands.Way);
++
++    /// <summary>For trying it without hands: the list beside the view, the page of what to work towards, one picked, and the way to what is worth doing.</summary>
++    async System.Threading.Tasks.Task Aimless(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap)
++    {
++        async System.Threading.Tasks.Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.05); }
++        await Till(() => _visit.Aims.Long.Length > 0, 20); await wait(1); await snap("1-worth-doing"); NextAim(); await wait(1); await snap("2-the-way"); LongRun(true); await wait(0.5); await snap("3-the-long-run"); Picks("heart:land"); await Till(() => _visit.Aims.Heart == "land", 8); await wait(0.5); await snap("4-one-picked"); LongRun(false); await wait(0.5); await snap("5-kept-in-sight");
++        GD.Print($"aims: here {string.Join(" | ", _visit.Aims.Here.Select(p => p.What))}; long {string.Join(" | ", _visit.Aims.Long.Select(a => $"{a.What} {a.Steps} of {a.Rungs.Count}"))}; heart '{_visit.Aims.Heart}', toward '{_toward?.What}'");
++    }
++}
+diff --git a/godot/OnlineFeel.cs b/godot/OnlineFeel.cs
+index 36231c8..acc8bec 100644
+--- a/godot/OnlineFeel.cs
++++ b/godot/OnlineFeel.cs
+@@ -21,7 +21,7 @@ public partial class OnlineMain
+ 
+     void BeginFeel()
+     {
+-        AddChild(_sounds = new Sounds { Name = "Sounds" }); _hud.AddFeel(_ => { }); _walkedFrom = _me.Feet;
++        AddChild(_sounds = new Sounds { Name = "Sounds" }); _hud.AddFeel(Picks); _visit.Aimed += () => _aimed = true; _aimed = true; _walkedFrom = _me.Feet;
+         _visit.BodyTold += () => { _breath = _visit.Body.Breath; _openedAt = _time; };
+     }
+ 
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index 9104297..2a5d6f7 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -65,7 +65,7 @@ public partial class OnlineMain : Node3D
+         _visit.Turned += f => { bool again = _frame is { } was && was.Day == f.Day && was.Hour == f.Hour; _frame = f; if (_begun) { _houses.Take(f); if (!again) _land.Take(f); } };
+         _visit.Put += at => { if (!_begun) return; if (_downAt >= 0) { _downAt = -1; _me.Rest(); } _me.Teleport(Main.V(at), _me.Facing); };
+         _visit.Said += (who, text) => { if (who > 0) _spoke = who; _talk.Add((_time, who == 0 ? $"You say: {text}" : $"Somebody near you says: {text}")); };
+-        _visit.Paged += page => { if (page == null && _guide) return; _guide = false; _hud.SetSheet(page); }; _visit.Told += text => { _hud.Flash(text); _told.Add(text); };
++        _visit.Paged += page => { if (page == null && _guide) return; _guide = false; if (page != null && _longOpen) { _longOpen = false; _hud.Aims(null, ""); } _hud.SetSheet(page); }; _visit.Told += text => { _hud.Flash(text); _told.Add(text); };
+         _visit.Felt += Feel; _visit.Saw += Hears; _visit.Lost += Loses; _visit.Site += Answered;
+         if (_shots != null) RunShots(_shots);
+     }
+@@ -143,9 +143,9 @@ public partial class OnlineMain : Node3D
+     }
+     void PointTheWay()
+     {
+-        var s = _visit.Stands; _me.Hooded = s.Hooded; _hud.SetPrompt(s.Prompt == "" ? null : s.Prompt); _hud.SetPurse(s.Purse == "" ? null : s.Purse); if (s.Way == "") { _hud.SetWay(null); return; }
+-        var to = Main.V(s.To) - _me.Feet; to.Y = 0; float yaw = _rig.Yaw, far = to.Length(), right = to.X * Mathf.Cos(yaw) - to.Z * Mathf.Sin(yaw), ahead = -to.X * Mathf.Sin(yaw) - to.Z * Mathf.Cos(yaw);
+-        _hud.SetWay($"{(far < 1000 ? $"{far:0} m" : $"{far / 1000:0.0} km")}  ·  {s.Way}", Mathf.Atan2(right, ahead));
++        var s = _visit.Stands; _me.Hooded = s.Hooded; _hud.SetPrompt(s.Prompt == "" ? null : s.Prompt); _hud.SetPurse(s.Purse == "" ? null : s.Purse); var (at, what) = Heading(); if (what == "") { _hud.SetWay(null); return; }
++        var to = Main.V(at) - _me.Feet; to.Y = 0; float yaw = _rig.Yaw, far = to.Length(), right = to.X * Mathf.Cos(yaw) - to.Z * Mathf.Sin(yaw), ahead = -to.X * Mathf.Sin(yaw) - to.Z * Mathf.Cos(yaw);
++        _hud.SetWay($"{(far < 1000 ? $"{far:0} m" : $"{far / 1000:0.0} km")}  ·  {what}", Mathf.Atan2(right, ahead));
+     }
+ 
+     Vector3 Wish()
+@@ -182,7 +182,7 @@ public partial class OnlineMain : Node3D
+     void Words()
+     {
+         int day = Math.Max(0, _frame!.Day);
+-        PointTheWay();
++        Aiming(); PointTheWay();
+         string top = $"[font_size=26]Year {day / World.DaysPerYear + 1}  ·  {Seasons[Math.Clamp(_frame.Season, 0, 3)]}, day {day % 30 + 1}  ·  {_frame.Hour:00}:{(int)(Math.Min(_visit.Part, 0.999) * 60):00}[/font_size]\n{(Sharing.Runs ? _openAt : $"{_visit.Ping} ms")}";
+         _hud.SetStatus(top);
+         _talk.RemoveAll(t => _time > t.At + 20); string said = string.Join("\n", _talk.TakeLast(8).Select(t => t.Text)); if (_said.Text != said) _said.Text = said;
+@@ -197,10 +197,10 @@ public partial class OnlineMain : Node3D
+         else if (e is InputEventKey { Pressed: true, Echo: false } key)
+         {
+             if (key.Keycode is Key.Enter or Key.KpEnter && !Typing) { _speak.Visible = true; _speak.GrabFocus(); GetViewport().SetInputAsHandled(); }
+-            else if (key.Keycode == Key.Escape) { if (_speak.Visible) { _speak.Visible = false; _speak.ReleaseFocus(); } else if (_note.Visible) { _note.Visible = false; _note.ReleaseFocus(); } else if (_guide) Guide(false); else _visit.Do("close"); }
++            else if (key.Keycode == Key.Escape) { if (_speak.Visible) { _speak.Visible = false; _speak.ReleaseFocus(); } else if (_note.Visible) { _note.Visible = false; _note.ReleaseFocus(); } else if (_longOpen) LongRun(false); else if (_guide) Guide(false); else _visit.Do("close"); }
+             else if (key.Keycode == Key.F1) Guide(!_guide);
+             else if (key.Keycode == Key.F2 && !Typing) { _note.Visible = true; _note.GrabFocus(); GetViewport().SetInputAsHandled(); }
+-            else if (key.Keycode == Key.F) _visit.Do("use"); else if (key.Keycode == Key.J) _visit.Do("mine"); else if (key.Keycode == Key.H) _visit.Do("hunt"); else if (key.Keycode == Key.C) _visit.Do("gather"); else if (key.Keycode == Key.U) _visit.Do("split"); else if (key.Keycode == Key.L) _visit.Do("land"); else if (key.Keycode == Key.K) _visit.Do("shop"); else if (key.Keycode == Key.X) _visit.Do("horse"); else if (key.Keycode == Key.G) _visit.Do("arm"); else if (key.Keycode == Key.V) Strike(_me.Facing); else if (key.Keycode == Key.Space && !Typing) Dodge(); else if (key.Keycode == Key.F9) { _sounds.On = !_sounds.On; _hud.Flash(_sounds.On ? "Sound is on." : "Sound is off."); }
++            else if (key.Keycode == Key.F) _visit.Do("use"); else if (key.Keycode == Key.J) _visit.Do("mine"); else if (key.Keycode == Key.H) _visit.Do("hunt"); else if (key.Keycode == Key.C) _visit.Do("gather"); else if (key.Keycode == Key.U) _visit.Do("split"); else if (key.Keycode == Key.I) LongRun(!_longOpen); else if (key.Keycode == Key.O) NextAim(); else if (key.Keycode == Key.L) _visit.Do("land"); else if (key.Keycode == Key.K) _visit.Do("shop"); else if (key.Keycode == Key.X) _visit.Do("horse"); else if (key.Keycode == Key.G) _visit.Do("arm"); else if (key.Keycode == Key.V) Strike(_me.Facing); else if (key.Keycode == Key.Space && !Typing) Dodge(); else if (key.Keycode == Key.F9) { _sounds.On = !_sounds.On; _hud.Flash(_sounds.On ? "Sound is on." : "Sound is off."); }
+             else if (key.Keycode == Key.F11) DisplayServer.WindowSetMode(DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
+         }
+     }
+@@ -221,6 +221,7 @@ public partial class OnlineMain : Node3D
+         if (OS.GetCmdlineUserArgs().Contains("--hired")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(8); await Hired(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--breath")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(9); await Breathless(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--raising")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Raising(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--hut") ? "hut" : "house"); GetTree().Quit(0); return; }
++        if (OS.GetCmdlineUserArgs().Contains("--aims")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Aimless(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--hoods")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(9); await Hoods(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--guide")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); Guide(true); await Wait(1); await Snap("1-guide"); Guide(false); _note.Visible = true; _note.Text = "I could not find the well."; await Wait(0.5); await Snap("2-note"); _note.EmitSignal(LineEdit.SignalName.TextSubmitted, _note.Text); await Wait(1.5); await Snap("3-noted"); GD.PrintErr($"guide: told '{string.Join(" / ", _told)}'"); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--gift")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Gift(Wait, Snap); GetTree().Quit(0); return; }
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index 4f3be67..0213244 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -318,7 +318,7 @@ sealed partial class Dealings
+             case "raise": Raise(now); return;
+             case "gather": Begin(Busy.Gather, now, SeekSeconds); return;
+         }
+-        if (SwapDo(what)) return;
++        if (SwapDo(what) || AimDo(what)) return;
+         if (!_offered.Contains(what)) { _word = "That has changed."; return; }
+         // Only what this server wrote on this player's page comes this far, so it can be taken apart as it was put together. They may have walked on since.
+         if (Write() == null) { _word = "You are too far away."; return; }
+diff --git a/src/LivingWorld.Net/DealingsAims.cs b/src/LivingWorld.Net/DealingsAims.cs
+new file mode 100644
+index 0000000..889a029
+--- /dev/null
++++ b/src/LivingWorld.Net/DealingsAims.cs
+@@ -0,0 +1,50 @@
++using System.IO.Compression;
++using LivingWorld.Sim;
++namespace LivingWorld.Net;
++
++/// <summary>A job somebody has taken on: what to send back to be shown the way to it, what it is, how it stands, and whether that is the way being shown.</summary>
++public readonly record struct InHand(string Id, string What, string Why, bool On);
++/// <summary>What a player could do: their jobs, what is worth doing near by, what they could work towards for a season or a year, and which of those they have set their heart on.</summary>
++/// <param name="Here">How far off each is, is left to the game, which knows better where they are.</param>
++public sealed record Aims(InHand[] Jobs, Prospect[] Here, Ambition[] Long, string Heart)
++{
++    public static readonly Aims None = new(Array.Empty<InHand>(), Array.Empty<Prospect>(), Array.Empty<Ambition>(), "");
++    /// <summary>What to keep in sight of the long run: what they set their heart on, or else what they are furthest along with.</summary>
++    public Ambition? Foremost => Long.FirstOrDefault(a => a.Id == Heart && !a.Whole) ?? Long.Where(a => !a.Whole).MaxBy(a => a.Steps + a.Part);
++
++    internal byte[] Pack()
++    {
++        var bytes = new MemoryStream(); bytes.WriteByte((byte)Tells.Aims);
++        using (var zip = new BrotliStream(bytes, CompressionLevel.Fastest, true)) using (var to = new BinaryWriter(zip))
++        {
++            to.Write(Heart); to.Write((byte)Jobs.Length); foreach (var j in Jobs) { to.Write(j.Id); to.Write(j.What); to.Write(j.Why); to.Write(j.On); }
++            to.Write((byte)Here.Length); foreach (var p in Here) { to.Write(p.Id); to.Write((byte)p.Kind); to.Write(p.What); to.Write(p.Why); to.Write((float)p.At.X); to.Write((float)p.At.Y); to.Write(p.Pay); to.Write((byte)p.Danger); }
++            to.Write((byte)Long.Length); foreach (var a in Long) { to.Write(a.Id); to.Write(a.What); to.Write(a.Why); to.Write((byte)a.Rungs.Count); foreach (var r in a.Rungs) { to.Write(r.What); to.Write(r.How); to.Write(r.Done); to.Write((float)Math.Round(r.Part, 2)); } }
++        }
++        return bytes.ToArray();
++    }
++    internal static Aims Unpack(ReadOnlyMemory<byte> packed)
++    {
++        using var from = new BinaryReader(Protocol.Open(packed)); string heart = from.ReadString(); var jobs = new InHand[from.ReadByte()]; for (int i = 0; i < jobs.Length; i++) jobs[i] = new(from.ReadString(), from.ReadString(), from.ReadString(), from.ReadBoolean());
++        var here = new Prospect[from.ReadByte()]; for (int i = 0; i < here.Length; i++) here[i] = new(from.ReadString(), (ProspectKind)from.ReadByte(), from.ReadString(), from.ReadString(), new(from.ReadSingle(), from.ReadSingle()), from.ReadInt64(), from.ReadByte(), 0);
++        var far = new Ambition[from.ReadByte()];
++        for (int i = 0; i < far.Length; i++) { string id = from.ReadString(), what = from.ReadString(), why = from.ReadString(); var rungs = new Rung[from.ReadByte()]; for (int k = 0; k < rungs.Length; k++) rungs[k] = new(from.ReadString(), from.ReadString(), from.ReadBoolean(), from.ReadSingle()); far[i] = new(id, what, why, rungs); }
++        return new(jobs, here, far, heart);
++    }
++}
++
++sealed partial class Dealings
++{
++    /// <summary>What they could do, seen from where they are. It is some work to find out, so it is not asked for at every step.</summary>
++    public Aims Aims()
++    {
++        var jobs = Mine().Take(20).Select(t => { int left = t.Due - _realm.Day; return new InHand("way:" + Name(t.Job), t.Job.Text.TrimEnd('.'), $"{t.Job.Pay:N0} coins, {(left <= 0 ? "due today" : left == 1 ? "1 day left" : $"{left} days left")}. {(Ready(t) ? "Go and " + What(t.Job) : $"You need {t.Job.Count - t.Did} {Realm.Named(t.Job.What)}")}.", _heading == t); }).ToArray();
++        return new(jobs, _realm.Prospects(Me, At, Now.Hour).ToArray(), _realm.Ambitions(Me, At).ToArray(), Me.HeartOn);
++    }
++    /// <summary>Something picked from those lists. True if it was that.</summary>
++    bool AimDo(string what)
++    {
++        if (what.StartsWith("way:")) { _heading = Mine().FirstOrDefault(t => "way:" + Name(t.Job) == what) ?? _heading; return true; }
++        if (!what.StartsWith("heart:")) return false; string id = what[6..]; if (_realm.Ambitions(Me, At).Any(a => a.Id == id)) _realm.SetHeart(Me, id); return true;
++    }
++}
+diff --git a/src/LivingWorld.Net/Host.cs b/src/LivingWorld.Net/Host.cs
+index b39a867..0aa16bc 100644
+--- a/src/LivingWorld.Net/Host.cs
++++ b/src/LivingWorld.Net/Host.cs
+@@ -50,7 +50,7 @@ public sealed partial class Host : IDisposable
+         /// <summary>Who they are in the land, and the secret by which they are known again.</summary>
+         public required string Secret; public required Dealings Deals;
+         public Standing? Stood; public string? Shown; public Thing[] Laid = Array.Empty<Thing>(); public required Brawl Brawl; public float? Blow; public double BlowAt;
+-        public double PagedAt, Asks = 10; public readonly Queue<string> Wants = new();
++        public double PagedAt, AimedAt = -9, Asks = 10; public byte[]? Aims; public readonly Queue<string> Wants = new();
+         /// <summary>Which of the land's settlers they are, what they have asked of the builder's hand, what they have put up on this visit, and what they have been told stands.</summary>
+         public required int Who; public double Hands = 12; public readonly Queue<Wish> Wishes = new(); public readonly List<(Yard Yard, Lot Lot, Laid Piece)> Built = new(); public readonly Dictionary<Lot, (int Keeper, int Version, bool May, int Doors)> Shows = new();
+     }
+diff --git a/src/LivingWorld.Net/HostPeople.cs b/src/LivingWorld.Net/HostPeople.cs
+index e55c0d0..6a56e0c 100644
+--- a/src/LivingWorld.Net/HostPeople.cs
++++ b/src/LivingWorld.Net/HostPeople.cs
+@@ -66,17 +66,26 @@ public sealed partial class Host
+             foreach (var g in _guests.Values)
+             {
+                 var d = g.Deals; d.At = g.At; d.Now = _now; d.Part = _part; d.InHand = g.Brawl.Arm; Build(g); bool did = g.Wants.Count > 0; if (!did && !look) continue;
+-                while (g.Wants.TryDequeue(out var what)) if (what == "arm") NextArm(g); else if (!g.Brawl.Rooted(_time)) d.Do(what, _time);
++                while (g.Wants.TryDequeue(out var what)) if (what == "arm") NextArm(g); else if (!g.Brawl.Rooted(_time)) { d.Do(what, _time); if (what.StartsWith("heart:") || what.StartsWith("way:")) g.AimedAt = -9; }
+                 d.Goes(_time);
+                 if (did || d.Stale || d.Reading && _time >= g.PagedAt + 1 || !d.Reading && g.Shown != null) { d.Stale = false; ShowPage(g); }
+                 var s = d.Stands(); if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); w.Put((byte)s.Arm); w.Put(s.Limps); w.Put(s.Planks); w.Put(s.Blocks); w.Put(s.Hooded); w.Put(s.Chalk.Plan); w.Put(s.Chalk.Yard); w.Put(s.Chalk.X); w.Put(s.Chalk.Z); w.Put(s.Chalk.Turns); Send(g, w); }
+                 if (d.Word() is { } word) { var w = new NetDataWriter(); w.Put((byte)Tells.Word); w.Put(word); Send(g, w); }
+             }
++            TellAims();
+             if (_guests.Values.Any(g => g.Deals.Rebuilt)) { foreach (var g in _guests.Values) g.Deals.Rebuilt = false; TellHomes(); }
+         }
+         finally { Monitor.Exit(_gate); }
+     }
+     double _thingsAt;
++    /// <summary>How long what somebody could do is left as it was told, in seconds.</summary>
++    const double AimsHold = 3;
++    /// <summary>Tells one player at a time what they could do, whoever has waited longest, and only if it has changed.</summary>
++    void TellAims()
++    {
++        if (_guests.Values.Where(g => _time >= g.AimedAt + AimsHold && !g.Brawl.Rooted(_time)).MinBy(g => g.AimedAt) is not { } g) return; g.AimedAt = _time; var packed = g.Deals.Aims().Pack(); if (g.Aims != null && packed.AsSpan().SequenceEqual(g.Aims)) return;
++        g.Aims = packed; var w = new NetDataWriter(); w.Put(packed); Send(g, w);
++    }
+     /// <summary>Tells everybody of the workshops and heaps within sight, when anything about them has changed.</summary>
+     void LayOut()
+     {
+diff --git a/src/LivingWorld.Net/Protocol.cs b/src/LivingWorld.Net/Protocol.cs
+index c120b94..3657121 100644
+--- a/src/LivingWorld.Net/Protocol.cs
++++ b/src/LivingWorld.Net/Protocol.cs
+@@ -4,7 +4,7 @@ using LivingWorld.Sim;
+ namespace LivingWorld.Net;
+ 
+ /// <summary>What the server tells a player's game.</summary>
+-enum Tells : byte { Welcome, Ground, Hour, Folk, Put, Heard, Stands, Page, Word, Things, Blow, Built, Site, Body }
++enum Tells : byte { Welcome, Ground, Hour, Folk, Put, Heard, Stands, Page, Word, Things, Blow, Built, Site, Body, Aims }
+ /// <summary>What a player's game tells the server. It may ask for anything; the server decides.</summary>
+ enum Asks : byte { At, Say, Do, Strike, Guard, Hand, Note, Spring }
+ 
+@@ -22,7 +22,7 @@ public static class Protocol
+     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
+     /// <summary>The longest password a land can have, in letters.</summary>
+     public const int PasswordAtMost = 64;
+-    const int Version = 21;
++    const int Version = 22;
+     /// <summary>How many of the last steps a player's game tells of each time.</summary>
+     internal const int Steps = 6;
+ 
+diff --git a/src/LivingWorld.Net/Visit.cs b/src/LivingWorld.Net/Visit.cs
+index 26272d3..6aca4f5 100644
+--- a/src/LivingWorld.Net/Visit.cs
++++ b/src/LivingWorld.Net/Visit.cs
+@@ -41,6 +41,8 @@ public sealed class Visit : IDisposable
+     /// <summary>Something has happened to our own body.</summary>
+     public event Action<Blow>? Felt;
+     /// <summary>How our own body is, as last told.</summary>
++    /// <summary>What we could do, as last told: our jobs, what is worth doing near by, and what to work towards. "heart:" and "way:" with an id pick one.</summary>
++    public Aims Aims { get; private set; } = Aims.None; public event Action? Aimed;
+     public Body Body { get; private set; } = new(1, 1, 0, 0, 1); public event Action? BodyTold;
+ 
+     /// <summary>Everything built by hand near us: whose yard it is in, and whether we may build on it. The number goes up when it changes. A lot is a new one each time it has changed.</summary>
+@@ -171,6 +173,7 @@ public sealed class Visit : IDisposable
+             case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat(), (Arm)from.GetByte(), from.GetBool(), from.GetInt(), from.GetInt(), from.GetBool(), new Chalk(from.GetByte(), from.GetInt(), from.GetFloat(), from.GetFloat(), from.GetByte())); return;
+             case Tells.Things: var things = new Thing[from.GetByte()]; for (int i = 0; i < things.Length; i++) things[i] = new((Job)from.GetShort(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetInt(), from.GetInt(), (Own)from.GetByte()); Things = things; return;
+             case Tells.Page: Page = Protocol.UnpackPage(from.GetRemainingBytesMemory()); Paged?.Invoke(Page); return;
++            case Tells.Aims: Aims = Aims.Unpack(from.GetRemainingBytesMemory()); Aimed?.Invoke(); return;
+             case Tells.Body: Body = new(from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetFloat()); BodyTold?.Invoke(); return;
+             case Tells.Blow: Felt?.Invoke((Blow)from.GetByte()); return;
+             case Tells.Built:
+diff --git a/tests/LivingWorld.Net.Tests/SharedFights.cs b/tests/LivingWorld.Net.Tests/SharedFights.cs
+index 995b61a..6fd1cbc 100644
+--- a/tests/LivingWorld.Net.Tests/SharedFights.cs
++++ b/tests/LivingWorld.Net.Tests/SharedFights.cs
+@@ -334,4 +334,14 @@ public class SharedFights
+         Assert.True(stay > 0, $"all {ran} ran"); Assert.True(Until(host, one, () => { There(25); return Fighters() > 0; }, 40), $"{stay} stayed and none took up a club");
+         Assert.True(ran > 0, $"nobody ran of {Alive().Count}, {stay} stayed");
+     }
++
++    /// <summary>A newcomer is told what is worth doing where they are and what to work towards, can set their heart on one, and hears of it when a step is done.</summary>
++    [Fact]
++    public void WhatThereIsToDoIsTold()
++    {
++        var (host, a, b, both, ann, bob) = Pair(); using var h = host; using var p = a; using var q = b; var r = host.Realm; var s = r.Places.Where(x => x.Living).OrderByDescending(x => x.People).First(); Place(host, a, new(s.Centre.X + 3, s.Centre.Y));
++        Assert.True(Until(host, both, () => a.Aims.Long.Length == 6 && a.Aims.Here.Length > 0 && a.Aims.Here.All(x => Map.Distance(x.At, s.Centre) < 3000), 12)); Assert.Equal("", a.Aims.Heart); Assert.False(a.Aims.Long.First(x => x.Id == "roof").Rungs[0].Done);
++        a.Do("heart:land"); Assert.True(Until(host, both, () => a.Aims.Heart == "land", 3)); Assert.Equal("land", a.Aims.Foremost!.Id); Assert.Equal("", b.Aims.Heart); a.Do("heart:nonsense"); Until(host, both, () => false, 1); Assert.Equal("land", ann.HeartOn);
++        a.Do("heart:land"); Assert.True(Until(host, both, () => a.Aims.Heart == "", 3)); ann.Take(Stuff.Plank, Realm.PlanksForAHut); Assert.True(Until(host, both, () => a.Aims.Long.First(x => x.Id == "roof").Rungs[0].Done, 8));
++    }
+ }
+-- 
+2.43.0
+

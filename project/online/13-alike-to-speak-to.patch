@@ -1,0 +1,266 @@
+From 68fb387ecfa34bd4289343a63e24c79cd306f704 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 01:06:49 +0000
+Subject: [PATCH] Villagers and players are spoken to alike, and either can be
+ given things
+
+F says "speak to whoever stands here" beside anybody, and goes to whoever
+is nearest and faced. A villager can be given goods and coins, for their
+household to use (Realm.GiveTo, GiveCoinsTo); a gift worth a day's pay is
+remembered as a dealing is. Those who shun somebody take nothing of theirs.
+
+--online --gift walks up to a villager and gives them ten coins.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/OnlineMain.cs                           | 17 +++++++++
+ src/LivingWorld.Net/Dealings.cs               | 38 ++++++++++++++-----
+ src/LivingWorld.Net/HostPeople.cs             |  2 +-
+ src/LivingWorld.Sim/Realm/RealmDeal.cs        | 18 +++++++++
+ tests/LivingWorld.Net.Tests/PoorLine.cs       |  2 +-
+ tests/LivingWorld.Net.Tests/SharedDealings.cs | 16 ++++++++
+ tests/LivingWorld.Net.Tests/SharedFights.cs   |  2 +-
+ tests/LivingWorld.Tests/Dealing.cs            | 10 +++++
+ 8 files changed, 93 insertions(+), 12 deletions(-)
+
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index 0f616325..a1314d2b 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -195,6 +195,7 @@ public partial class OnlineMain : Node3D
+         async Task Wait(double s) { double until = _time + s; while (_time < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+         async Task Snap(string name) { await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f); }
+         if (OS.GetCmdlineUserArgs().Contains("--blunder")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Blunder(Wait, Snap); GetTree().Quit(0); return; }
++        if (OS.GetCmdlineUserArgs().Contains("--gift")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Gift(Wait, Snap); GetTree().Quit(0); return; }
+         for (int i = 0; i < 240 && (!_begun || Friend == null) && _visit.Gone == null; i++) { if (_begun) { _visit.Say("Is anybody there?"); if (i % 8 == 7) _me.Goal = Main.V(_frame!.Places.OrderByDescending(p => p.People).First().Centre); } await Wait(0.6); } _me.Goal = null; _visit.Say("Here."); await Wait(0.6);
+         if (!_begun) { GD.PrintErr("online: never got in: " + _visit.Gone); GetTree().Quit(1); return; }
+         await Wait(1); if (OS.GetCmdlineUserArgs().Contains("--trolls")) { await Errand(Wait, Snap); GetTree().Quit(0); return; } await Wait(2); await Snap("1-met"); if (OS.GetCmdlineUserArgs().Contains("--duel")) { await Bout(Wait, Snap, lean.X > 0); return; } if (OS.GetCmdlineUserArgs().Contains("--raise")) { await Raise(Wait, Snap, lean.X > 0); return; } _visit.Say(lean.X > 0 ? "Well met. Is there work here?" : "Ask at the well."); await Wait(1); _lean = lean; var from = MyPoint; await Wait(2); await Snap("2-walking"); await Wait(2); _lean = Vector2.Zero; await Wait(2); await Snap("3-after");
+@@ -222,6 +223,22 @@ public partial class OnlineMain : Node3D
+         }
+     }
+ 
++    /// <summary>For trying it without hands: walks up to whoever is nearest, whoever they are, and gives them ten coins.</summary>
++    async Task Gift(Func<double, Task> wait, Func<string, Task> snap)
++    {
++        Knob? Offered(string id) => _visit.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Can && k.Id.StartsWith(id)).Cast<Knob?>().FirstOrDefault(); ulong until = Time.GetTicksMsec() + 90_000; int frames = Engine.GetFramesDrawn(), tries = 0; await wait(1);       // by the clock on the wall: a slow machine draws few frames, and each counts for little
++        while (Time.GetTicksMsec() < until && Offered("givecoins") == null)
++        {
++            tries++;
++            if (Offered("gift:") is { } gift) { await snap("2-spoken-to"); _visit.Do(gift.Id); await wait(0.6); continue; }
++            if (_visit.Page != null) { _visit.Do("close"); await wait(0.4); }
++            if (_visit.Stands.Prompt.Contains("speak to")) { _me.Goal = null; await snap("1-prompt"); _visit.Do("use"); await wait(0.5); continue; }
++var to = _visit.About.Values.Where(q => q.Does is not (Does.Walk or Does.Run) && !_frame!.Counters.Any(c => Map.Distance(c.At, new(q.X, q.Y)) < 9)).Select(q => new Point(q.X, q.Y)).OrderBy(q => Map.Distance(q, MyPoint)).Skip(tries % 3).Cast<Point?>().FirstOrDefault(); if (to == null) { await wait(0.3); continue; }
++            foreach (var p in Round(MyPoint, to.Value).Append(to.Value)) { _me.Goal = Main.V(p); for (int i = 0; i < 12 && Map.Distance(p, MyPoint) > 0.6 && _me.Goal != null && Map.Distance(MyPoint, to.Value) > 1.4; i++) await wait(0.1); } _me.Goal = null; await wait(0.3);
++        }
++        await snap("3-gift"); GD.PrintErr($"gift: {tries} tries, {Engine.GetFramesDrawn() - frames} frames, page {_visit.Page?.Title}, purse {_visit.Stands.Purse}"); if (Offered("givecoins") is { } ten) { _visit.Do(ten.Id); await wait(0.8); } await snap("4-given"); GD.PrintErr($"gift: gave {Offered("givecoins")?.Id}, purse {_visit.Stands.Purse}");
++    }
++
+     bool _blunders;
+     /// <summary>Runs into, along, round and through the houses near by for a while, as nobody would who looks where they go. The server should never have to put them back.</summary>
+     async Task Blunder(Func<double, Task> wait, Func<string, Task> snap)
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index 9d401c89..3b293915 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -33,7 +33,7 @@ sealed partial class Dealings
+ 
+     readonly RealmFrames _frames; readonly Realm _realm; public readonly Settler Me;
+     /// <summary>Where they are now, and the hour that is on for everybody. Set before each call.</summary>
+-    public Point At; public Frame Now = null!; public double Part; public Arm InHand;
++    public Point At; public double Facing; public Frame Now = null!; public double Part; public Arm InHand;
+     string _page = "", _word = ""; List<RealmJob> _board = new(); Undertaking? _heading; readonly HashSet<string> _offered = new();
+     Busy _busy; double _busyUntil; Point _busyAt; int _day = -1;
+ 
+@@ -64,14 +64,16 @@ sealed partial class Dealings
+         if (_realm.ShopAt(Me, At) is { } x) { var c = Callings.Of(x.Job)!; return (Hand.Shop, 0, null, (x.Gear.Ready ? $"F  work as a {c.Name}" : $"F  work on {c.KitName}") + "  ·  K  your workshop"); }
+         if (Now.Counters.Where(c => Map.Distance(c.At, At) < StallReach && (c.Family >= 0 || _realm.Booths[-1 - c.Family] is { Stands: true })).OrderBy(c => Map.Distance(c.At, At)).Cast<Counter?>().FirstOrDefault() is { } s)
+             return (Hand.Stall, s.Family, null, s.Family < 0 ? _realm.Booths[-1 - s.Family].Keeper == Me ? "F  see to your stall" : "F  look over the stall" : $"F  look over the stall ({Realm.Named(s.Sells)})");
+-        if (Near.Where(n => Map.Distance(n.Deals.At, At) < PersonReach).OrderBy(n => Map.Distance(n.Deals.At, At)).FirstOrDefault() is { Deals: not null } them) return (Hand.Player, them.Id, null, "F  hand something to whoever stands here");
+-        double near = PersonReach; int who = -1;
++        // Whoever is nearest, those they face before those behind them, and the same words for all: who is a player is not to be read off a prompt.
++        double Off(Point p) => Map.Distance(p, At) is var far && far < PersonReach ? far + (far < 0.1 ? 0 : 1 - Math.Cos(Math.Atan2(p.Y - At.Y, p.X - At.X) - Facing)) : double.MaxValue;
++        double near = double.MaxValue; int who = -1; bool plays = false;
++        foreach (var n in Near) if (Off(n.Deals.At) is var off && off < near) { near = off; who = n.Id; plays = true; }
+         for (int i = 0; i < Now.Count; i++)
+         {
+             ref readonly var w = ref Now.Walkers[i]; if (_realm.Souls[w.Id] is not { Alive: true, Clan: < 0, Family: >= 0 } || !w.At(Part, out var there, out _, out _)) continue;
+-            double d = Map.Distance(there, At); if (d < near) { near = d; who = w.Id; }
++            double d = Off(there); if (d < near) { near = d; who = w.Id; plays = false; }
+         }
+-        if (who >= 0) return (Hand.Person, who, null, $"F  speak to {_realm.Souls[who].Name}");
++        if (who >= 0) return (plays ? Hand.Player : Hand.Person, who, null, "F  speak to whoever stands here");
+         foreach (var h in _realm.Houses) if (h is { Household: >= 0, Complete: true } && Map.Distance(h.Pitch.Door, At) < DoorReach) return (Hand.Door, h.Household, null, $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door");
+         if (ByWell(0)) return (Hand.Board, 0, null, "F  ask at the well who needs work done");
+         if (_realm.HoldingOf(Me) is { Beasts: > 0 } h2 && _realm.Pasture(h2.Place) is { } grass && Map.Distance(grass, At) < 150) return (Hand.Herd, 0, null, $"F  mind your {(h2.Beasts == 1 ? "beast" : $"{h2.Beasts} beasts")}  ·  L  your land and beasts");
+@@ -141,7 +143,7 @@ sealed partial class Dealings
+     public Sheet? Write()
+     {
+         if (_page == "") return null; var parts = _page.Split(':'); int id = parts.Length > 1 ? int.Parse(parts[1]) : -1;
+-        var sheet = parts[0] switch { "trade" => Trade(id), "booth" => Theirs(id), "hand" => Hands(id), "person" => Person(id), "jobs" => Jobs(), "beds" => Beds(), "stall" => Stall(), "mine" => MyPage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => ByWell(Slack) || BySomebody() || _realm.ShopAt(Me, At) != null ? Of(GuildPage) : null, "muster" => ByWell(Slack) || BySomebody() ? Of(MusterPage) : null, _ => null };
++        var sheet = parts[0] switch { "trade" => Trade(id), "booth" => Theirs(id), "hand" => Hands(id), "person" => Person(id), "gift" => Gift(id), "jobs" => Jobs(), "beds" => Beds(), "stall" => Stall(), "mine" => MyPage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => ByWell(Slack) || BySomebody() || _realm.ShopAt(Me, At) != null ? Of(GuildPage) : null, "muster" => ByWell(Slack) || BySomebody() ? Of(MusterPage) : null, _ => null };
+         if (sheet == null) { _page = ""; _offered.Clear(); return null; }
+         foreach (var l in sheet.Lines) foreach (var k in l.Knobs) if (k.Can) _offered.Add(k.Id);
+         return sheet;
+@@ -192,16 +194,29 @@ sealed partial class Dealings
+         if (!_realm.Beside(Me, them.Me)) return null; var lines = new List<Line>();
+         bool lets = Yards.Find(Who)?.Helpers.Contains(them.Who) == true, letsMe = Yards.Find(them.Who)?.Helpers.Contains(Who) == true;
+         lines.Add(new((lets ? "They may build on your houses, and take down what they put up themselves." : "You could let them build on your houses. They pay for what they put up, and can take down nothing of yours. Rent for the ground is yours to pay.") + (letsMe ? " You may build on theirs." : ""), new Knob($"{(lets ? "nohelp" : "help")}:{id}", lets ? "No more" : "Let them build", true)));
+-        if (Me.Coins > 0) lines.Add(new($"You have {Coin(Me.Coins)} coins.", new long[] { 10, 100, 1000 }.Select(n => new Knob($"givecoins:{id}:{n}", $"Give {n:N0}", Me.Coins >= n)).ToArray()));
+-        foreach (var w in Enum.GetValues<Ware>()) if (Me.Has(w) is > 0 and var have) lines.Add(new($"{Large(Realm.Named(w))}  ·  {have} in your pack", new[] { 1, 5, have }.Where(n => n <= have).Distinct().Select(n => new Knob($"give:{id}:{(int)w}:{n}", $"Give {n}", them.Me.RoomFor(w) > 0)).ToArray()));
++        lines.AddRange(Offers(id, "give", "givecoins", w => them.Me.RoomFor(w) > 0));
+         return new("Somebody stands before you", lines.Count == 1 ? "You have nothing to give." : "What you hand over is theirs. Nothing but their word brings anything back.", lines.ToArray());
+     }
+ 
++    /// <summary>What can be given to one of the land's people. It goes to their household.</summary>
++    Sheet? Gift(int id)
++    {
++        if (Person(id) is not { } p) return null; var f = _realm.Families[_realm.Souls[id].Family]; if (!_realm.TakesFrom(Me, id)) return new(p.Title, "They want nothing from you.", Array.Empty<Line>());
++        var lines = Offers(id, "giveto", "givecoinsto", _ => true); return new(p.Title, lines.Count == 0 ? "You have nothing to give." : $"What you give is for the {_realm.NameOf(f)} family to use. Whoever spares them a day's work is remembered.", lines.ToArray());
++    }
++    /// <summary>Everything in the pack, coins first, with a button for each lot of it.</summary>
++    List<Line> Offers(int id, string goods, string coins, Func<Ware, bool> room)
++    {
++        var lines = new List<Line>(); if (Me.Coins > 0) lines.Add(new($"You have {Coin(Me.Coins)} coins.", new long[] { 10, 100, 1000 }.Select(n => new Knob($"{coins}:{id}:{n}", $"Give {n:N0}", Me.Coins >= n)).ToArray()));
++        foreach (var w in Enum.GetValues<Ware>()) if (Me.Has(w) is > 0 and var have) lines.Add(new($"{Large(Realm.Named(w))}  ·  {have} in your pack", new[] { 1, 5, have }.Where(n => n <= have).Distinct().Select(n => new Knob($"{goods}:{id}:{(int)w}:{n}", $"Give {n}", room(w))).ToArray()));
++        return lines;
++    }
++
+     Sheet? Person(int id)
+     {
+         if (id < 0 || id >= _realm.Souls.Count || _realm.Souls[id] is not { Alive: true, Clan: < 0, Family: >= 0 } p || _frames.Where(id, Part, Now) is not { Indoors: false } there || Map.Distance(there.At, At) > HireBoard.Near) return null;
+         var (name, line, facts) = _frames.Describe(id);
+-        return new(name, Faint(line) + "\n" + string.Join("\n", facts), new[] { new Line("", new Knob($"trade:{p.Family}", "Trade with their family", !_realm.Shuns(_realm.Families[p.Family], Me)), new Knob("jobs", "Ask who needs work done", true), new Knob("beds", "Ask for a bed", true)),
++        return new(name, Faint(line) + "\n" + string.Join("\n", facts), new[] { new Line("", new Knob($"trade:{p.Family}", "Trade with their family", !_realm.Shuns(_realm.Families[p.Family], Me)), new Knob("jobs", "Ask who needs work done", true), new Knob("beds", "Ask for a bed", true), new Knob($"gift:{id}", "Give them something", true)),
+             new Line(Faint("Against the law, if anybody sees and tells:"), new Knob($"rob:{id}", "Demand their purse", InHand != Arm.None), new Knob($"steal:{id}", "Take what they have", true), new Knob($"kill:{id}", "Kill them", InHand != Arm.None)) });
+     }
+ 
+@@ -304,6 +319,11 @@ sealed partial class Dealings
+                 if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is not { } other) { _word = "They are too far away."; break; }
+                 string gift = w[0] == "give" ? _realm.Give(Me, other.Me, (Ware)N(2), N(3)) is > 0 and var gave ? $"{gave} {Realm.Named((Ware)N(2))}" : "" : _realm.GiveCoins(Me, other.Me, N(2)) is > 0 and var coin ? $"{coin:N0} coins" : "";
+                 if (gift == "") _word = "They cannot take it."; else { _word = $"You hand over {gift}."; other.Say($"Somebody hands you {gift}."); } break;
++            case "gift": Open(what); break;
++            case "giveto" or "givecoinsto":
++                if (Person(N(1)) == null) { _word = "They are too far away."; break; }
++                string left = w[0] == "giveto" ? _realm.GiveTo(Me, N(1), (Ware)N(2), N(3)) is > 0 and var took ? $"{took} {Realm.Named((Ware)N(2))}" : "" : _realm.GiveCoinsTo(Me, N(1), N(2)) is > 0 and var paid ? $"{paid:N0} coins" : "";
++                _word = left == "" ? "They will not take it." : $"You give {_realm.Souls[N(1)].Name} {left}."; break;
+             case "take":
+                 if (_board.FirstOrDefault(j => "take:" + Name(j) == what) is not { } job) { _word = "That has been seen to."; break; }
+                 var got = _realm.TakeJob(Me, job); if (got != null) _heading = got; _word = got != null ? "It is yours. The arrow shows the way." : _realm.WhyNot(Me, job) ?? "That has been seen to."; break;
+diff --git a/src/LivingWorld.Net/HostPeople.cs b/src/LivingWorld.Net/HostPeople.cs
+index 3b5aed96..0ac03904 100644
+--- a/src/LivingWorld.Net/HostPeople.cs
++++ b/src/LivingWorld.Net/HostPeople.cs
+@@ -54,7 +54,7 @@ public sealed partial class Host
+             if (fight) { Fights(_owed); _owed = 0; }
+             if (look) _seenAt = _time;
+             if (_time >= _thingsAt + 1) { _thingsAt = _time; LayOut(); }
+-            foreach (var g in _guests.Values) { g.Deals.At = g.At; g.Deals.Near = _guests.Values.Where(o => o != g && !o.Brawl.Rooted(_time) && Map.Distance(o.At, g.At) < Realm.HandsReach).Select(o => (o.Id, o.Deals)).ToList(); }
++            foreach (var g in _guests.Values) { g.Deals.At = g.At; g.Deals.Facing = g.Facing; g.Deals.Near = _guests.Values.Where(o => o != g && !o.Brawl.Rooted(_time) && Map.Distance(o.At, g.At) < Realm.HandsReach).Select(o => (o.Id, o.Deals)).ToList(); }
+             foreach (var g in _guests.Values)
+             {
+                 var d = g.Deals; d.At = g.At; d.Now = _now; d.Part = _part; d.InHand = g.Brawl.Arm; Build(g); bool did = g.Wants.Count > 0; if (!did && !look) continue;
+diff --git a/src/LivingWorld.Sim/Realm/RealmDeal.cs b/src/LivingWorld.Sim/Realm/RealmDeal.cs
+index f5308350..8490bc93 100644
+--- a/src/LivingWorld.Sim/Realm/RealmDeal.cs
++++ b/src/LivingWorld.Sim/Realm/RealmDeal.cs
+@@ -60,4 +60,22 @@ public sealed partial class Realm
+     {
+         if (!Beside(from, to)) return 0; long n = Math.Clamp(coins, 0, from.Coins); if (n <= 0) return 0; from.Pay(-n); to.Pay(n); return n;
+     }
++
++    /// <summary>Whether one of the land's people would take a gift from somebody. Those who shun them will not.</summary>
++    public bool TakesFrom(Settler from, int person) =>
++        _settlers.Contains(from) && !from.Lodges && person >= 0 && person < Souls.Count && Souls[person] is { Alive: true, Clan: < 0, Family: >= 0 } p && Families[p.Family] is { Gone: false } f && !Shuns(f, from);
++    /// <summary>Gives goods to one of the land's people, for their household to eat, wear, burn or sell as it does anything else it has. Returns how many they took.</summary>
++    public int GiveTo(Settler from, int person, Ware what, int count)
++    {
++        if (!TakesFrom(from, person) || Callings.Service(what)) return 0; int n = Math.Min(count, from.Has(what)); if (n <= 0 || !from.Spend(what, n)) return 0;
++        var f = Families[Souls[person].Family]; f.Stock[(int)what] += n; if (f.Due[(int)what] >= 1) { double used = Math.Min(n, f.Due[(int)what]); f.Due[(int)what] -= (float)used; f.Stock[(int)what] -= (float)used; }
++        Thank(from, f, n * Places[f.Place].Market.Price[(int)what]); return n;
++    }
++    /// <summary>Gives coins to one of the land's people. Returns how many they took.</summary>
++    public long GiveCoinsTo(Settler from, int person, long coins)
++    {
++        if (!TakesFrom(from, person)) return 0; long n = Math.Clamp(coins, 0, from.Coins); if (n <= 0) return 0; var f = Families[Souls[person].Family]; from.Pay(-n); f.Coins += n; Thank(from, f, n); return n;
++    }
++    // A household remembers whoever spared it a day's work as it does somebody it has dealt with. A crust is taken and forgotten.
++    void Thank(Settler who, Family f, double worth) { if (worth >= Places[f.Place].Market.DaysPay) Know(who, f.Id); }
+ }
+diff --git a/tests/LivingWorld.Net.Tests/PoorLine.cs b/tests/LivingWorld.Net.Tests/PoorLine.cs
+index 461ae52e..bc3196e1 100644
+--- a/tests/LivingWorld.Net.Tests/PoorLine.cs
++++ b/tests/LivingWorld.Net.Tests/PoorLine.cs
+@@ -50,7 +50,7 @@ public class PoorLine
+     {
+         using var host = Land(); using var wa = Bad(host); using var wb = Bad(host); using var a = new Visit("127.0.0.1", wa.Port); using var b = new Visit("127.0.0.1", wb.Port); var both = new[] { a, b };
+         Assert.True(Until(host, both, () => Met(host, a, b) && a.Stands.Purse != "", 60)); var ann = host.Realm.Settlers[a.Me - 1]; var bob = host.Realm.Settlers[b.Me - 1]; var field = SharedFights.Field(host); SharedFights.Place(host, a, field); SharedFights.Place(host, b, new(field.X + 1.5, field.Y));
+-        ann.Take(Ware.Bread, 9); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("hand something"))); a.Do("use"); Assert.True(Until(host, both, () => a.Page != null)); long hers = ann.Coins; a.Do($"givecoins:{b.Me}:100"); Assert.True(Until(host, both, () => ann.Coins == hers - 100)); Until(host, both, () => false, 1.5); Assert.Equal(hers - 100, ann.Coins);
++        ann.Take(Ware.Bread, 9); Until(host, both, () => false, 1.5); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("speak to whoever"))); a.Do("use"); Assert.True(Until(host, both, () => a.Page != null)); long hers = ann.Coins; a.Do($"givecoins:{b.Me}:100"); Assert.True(Until(host, both, () => ann.Coins == hers - 100)); Until(host, both, () => false, 1.5); Assert.Equal(hers - 100, ann.Coins);
+         var heard = new List<string>(); b.Said += (_, x) => heard.Add(x); for (int i = 0; i < 5; i++) { a.Say($"word {i}"); Until(host, both, () => false, 0.8); } Assert.True(Until(host, both, () => heard.Count == 5, 5)); Assert.Equal(new[] { "word 0", "word 1", "word 2", "word 3", "word 4" }, heard);
+         // And a blow falls, once.
+         a.Do("close"); a.Do("arm"); Assert.True(Until(host, both, () => a.Stands.Arm == Arm.Axe)); a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 4)); int left = bob.Health; Until(host, both, () => false, 1.5); Assert.Equal(left, bob.Health);
+diff --git a/tests/LivingWorld.Net.Tests/SharedDealings.cs b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+index 59c74c6a..1ef08949 100644
+--- a/tests/LivingWorld.Net.Tests/SharedDealings.cs
++++ b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+@@ -22,6 +22,22 @@ public class SharedDealings
+     }
+     static Knob? Find(Sheet? s, Func<Knob, bool> so) => s?.Lines.SelectMany(l => l.Knobs).Where(so).Cast<Knob?>().FirstOrDefault();
+ 
++    [Fact]
++    public void AVillagerAndAPlayerAreSpokenToInTheSameWordsAndEitherCanBeGivenThings()
++    {
++        var t = new Two(); long all = t.Coins; int gifts = 0, players = 0; const string words = "F  speak to whoever stands here"; var walkers = t.A.Now.Walkers.Take(t.A.Now.Count).ToList();
++        foreach (var w in walkers)
++        {
++            if (!w.At(0.5, out var there, out _, out _)) continue; t.A.At = new(there.X - 1, there.Y); t.A.Facing = 0; t.A.Near.Clear(); t.Do(t.A, "close"); if (t.A.Stands().Prompt != words) continue;
++            if (Find(t.Do(t.A, "use"), k => k.Can && k.Id.StartsWith("gift:")) is not { } gift || Find(t.Do(t.A, gift.Id), k => k.Can && k.Id.StartsWith("givecoinsto:")) is not { } ten) continue;
++            var f = t.Realm.Families[t.Realm.Souls[int.Parse(gift.Id.Split(':')[1])].Family]; long theirs = f.Coins, hers = t.A.Me.Coins; t.Do(t.A, ten.Id); Assert.Equal(theirs + 10, f.Coins); Assert.Equal(hers - 10, t.A.Me.Coins); gifts++;
++            // Another player as near on the other side: whichever is faced is spoken to.
++            t.B.At = new(there.X - 2, there.Y); t.A.Near = new() { (2, t.B) }; t.Do(t.A, "close"); Assert.Equal(words, t.A.Stands().Prompt); Assert.Null(Find(t.Do(t.A, "use"), k => k.Id == "help:2"));
++            t.A.Facing = Math.PI; t.Do(t.A, "close"); Assert.Equal(words, t.A.Stands().Prompt); if (Find(t.Do(t.A, "use"), k => k.Id == "help:2") != null) players++; if (gifts == 3) break;
++        }
++        Assert.Equal(3, gifts); Assert.True(players > 0); Assert.Equal(all, t.Coins);
++    }
++
+     [Fact]
+     public void TwoAfterTheSameGoodsAreServedOneAfterTheOther()
+     {
+diff --git a/tests/LivingWorld.Net.Tests/SharedFights.cs b/tests/LivingWorld.Net.Tests/SharedFights.cs
+index d70b30a9..527b5cc7 100644
+--- a/tests/LivingWorld.Net.Tests/SharedFights.cs
++++ b/tests/LivingWorld.Net.Tests/SharedFights.cs
+@@ -82,7 +82,7 @@ public class SharedFights
+     public void TwoPlayersHandThingsOverAndBuyAtEachOthersStalls()
+     {
+         var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; ann.Take(Ware.Bread, 9); long all = host.Realm.CountCoins(), hers = ann.Coins;
+-        Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("hand something"))); a.Do("use"); Assert.True(Until(host, both, () => a.Page != null)); a.Do($"give:{b.Me}:{(int)Ware.Bread}:5"); a.Do($"givecoins:{b.Me}:100");
++        Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("speak to whoever"))); a.Do("use"); Assert.True(Until(host, both, () => a.Page != null)); a.Do($"give:{b.Me}:{(int)Ware.Bread}:5"); a.Do($"givecoins:{b.Me}:100");
+         Assert.True(Until(host, both, () => bob.Has(Ware.Bread) == 5 && ann.Coins == hers - 100)); Assert.Equal(4, ann.Has(Ware.Bread)); Assert.Equal(all, host.Realm.CountCoins());
+         // The other walks off, and the page with them.
+         Place(host, b, new(b.At.X + 30, b.At.Y)); Assert.True(Until(host, both, () => a.Page == null)); a.Do($"givecoins:{b.Me}:100"); Until(host, both, () => false, 0.6); Assert.Equal(hers - 100, ann.Coins);
+diff --git a/tests/LivingWorld.Tests/Dealing.cs b/tests/LivingWorld.Tests/Dealing.cs
+index 26e5c58a..e3f08980 100644
+--- a/tests/LivingWorld.Tests/Dealing.cs
++++ b/tests/LivingWorld.Tests/Dealing.cs
+@@ -29,6 +29,16 @@ public class Dealing
+         var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })).Land.Realm; Assert.Equal(20, back.Booths[b.Id].Has(Ware.Grain)); Assert.Equal(coins, back.CountCoins());
+     }
+ 
++    [Fact]
++    public void AVillagersHouseholdHasTheUseOfWhatItIsGiven()
++    {
++        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(20); var a = r.Settle(50_000); a.Take(Ware.Bread, 9); var f = r.Families.First(f => !f.Gone && f.Members.Count > 1); int who = f.Members[0]; long coins = r.CountCoins(), theirs = f.Coins; float had = f.Stock[(int)Ware.Bread];
++        Assert.Equal(1, r.GiveTo(a, who, Ware.Bread, 1)); Assert.Equal(8, a.Has(Ware.Bread)); Assert.Equal(had + 1, f.Stock[(int)Ware.Bread], 3); Assert.Equal(8, r.GiveTo(a, who, Ware.Bread, 99)); Assert.Equal(0, r.GiveTo(a, who, Ware.Bread, 1)); Assert.Equal(0, r.GiveTo(a, who, Ware.Lodging, 1));
++        // A coin is taken and forgotten; a day's pay is remembered.
++        int known = a.DealingsWith(f.Id); Assert.Equal(1, r.GiveCoinsTo(a, who, 1)); Assert.Equal(known, a.DealingsWith(f.Id)); long day = (long)Math.Ceiling((double)r.Places[f.Place].Market.DaysPay); Assert.Equal(day, r.GiveCoinsTo(a, who, day)); Assert.Equal(known + 1, a.DealingsWith(f.Id));
++        Assert.Equal(theirs + 1 + day, f.Coins); Assert.Equal(coins, r.CountCoins()); Assert.Equal(0, r.GiveCoinsTo(a, who, -5)); Assert.Equal(0, r.GiveCoinsTo(a, -1, 5)); a.Lodges = true; Assert.Equal(0, r.GiveCoinsTo(a, who, 5));
++    }
++
+     [Fact]
+     public void TwoWhoStandTogetherHandEachOtherGoodsAndCoins()
+     {
+-- 
+2.43.0
+

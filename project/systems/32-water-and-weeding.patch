@@ -1,0 +1,575 @@
+From 509d74925ff1339ef58c0ce85551694517dae9f4 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 19:35:22 +0000
+Subject: [PATCH] Horses drink, hands weed, ploughing is seen at once, and a
+ horse pulls a cart
+
+A horse goes to any brook, river or well near it. Without one it slows, and dies after some days.
+People are hired to weed where it pays. The strip shows the same day it is ploughed.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/Crowd.cs                            | 28 ++++++---
+ godot/MainFolk.cs                         |  2 +-
+ godot/MainLand.cs                         | 19 +++---
+ godot/RealmMain.cs                        |  2 +-
+ src/LivingWorld.Sim/Frames.cs             |  1 +
+ src/LivingWorld.Sim/Realm/RealmFrames.cs  | 38 +++++++-----
+ src/LivingWorld.Sim/Realm/RealmHire.cs    | 23 +++++--
+ src/LivingWorld.Sim/Realm/RealmHolding.cs | 15 +++--
+ src/LivingWorld.Sim/Realm/RealmHorses.cs  | 39 +++++++++---
+ tests/LivingWorld.Tests/FieldAndRoad.cs   | 74 +++++++++++++++++++++++
+ 10 files changed, 190 insertions(+), 51 deletions(-)
+ create mode 100644 tests/LivingWorld.Tests/FieldAndRoad.cs
+
+diff --git a/godot/Crowd.cs b/godot/Crowd.cs
+index 480bd76f..ca7cff44 100644
+--- a/godot/Crowd.cs
++++ b/godot/Crowd.cs
+@@ -73,7 +73,7 @@ public partial class Crowd : Node3D
+     };
+ 
+     Kind[] _near = System.Array.Empty<Kind>(), _far = System.Array.Empty<Kind>();
+-    Kind _carts = null!;
++    Kind _carts = null!, _horseCarts = null!;
+     readonly List<Kind> _kinds = new();
+     Moves _people = null!, _trolls = null!;
+     MeshInstance3D _ring = null!;
+@@ -144,7 +144,7 @@ public partial class Crowd : Node3D
+             }
+             _far[i] = batch;
+         }
+-        _kinds.Add(_carts = new Kind(this, Cart(), CartStuff(), 256));
++        _kinds.Add(_carts = new Kind(this, Cart(false), CartStuff(), 256)); _kinds.Add(_horseCarts = new Kind(this, Cart(true), CartStuff(), 256));
+ 
+         _ring = new MeshInstance3D
+         {
+@@ -167,14 +167,24 @@ public partial class Crowd : Node3D
+ 
+     // ---- bodies ----
+ 
+-    /// <summary>A covered wagon behind an ox, facing +X.</summary>
+-    static Mesh Cart()
++    /// <summary>A covered wagon behind an ox or a horse, facing +X.</summary>
++    static Mesh Cart(bool horse)
+     {
+         var b = new MeshBuilder();
+-        var ox = new Color(0.3f, 0.23f, 0.17f);
+-        b.Box(new Vector3(2.7f, 0.55f, 0), new Vector3(1.9f, 0.9f, 0.8f), ox);
+-        b.Box(new Vector3(3.8f, 0.85f, 0), new Vector3(0.55f, 0.5f, 0.5f), ox.Mul(0.9f));
+-        foreach (float x in new[] { 2.0f, 3.4f }) foreach (float z in new[] { -0.28f, 0.28f }) b.Box(new Vector3(x, 0, z), new Vector3(0.2f, 0.6f, 0.2f), ox.Mul(0.8f));
++        if (horse)
++        {
++            // Longer in the leg than an ox and narrower, with its neck up.
++            var coat = new Color(0.36f, 0.2f, 0.12f);
++            b.Box(new Vector3(2.7f, 0.95f, 0), new Vector3(1.8f, 0.65f, 0.6f), coat); b.Box(new Vector3(3.65f, 1.4f, 0), new Vector3(0.4f, 0.75f, 0.3f), coat.Mul(0.95f)); b.Box(new Vector3(3.95f, 1.9f, 0), new Vector3(0.65f, 0.32f, 0.28f), coat.Mul(0.9f));
++            foreach (float x in new[] { 2.0f, 3.4f }) foreach (float z in new[] { -0.2f, 0.2f }) b.Box(new Vector3(x, 0, z), new Vector3(0.16f, 1f, 0.16f), coat.Mul(0.75f));
++        }
++        else
++        {
++            var ox = new Color(0.3f, 0.23f, 0.17f);
++            b.Box(new Vector3(2.7f, 0.55f, 0), new Vector3(1.9f, 0.9f, 0.8f), ox);
++            b.Box(new Vector3(3.8f, 0.85f, 0), new Vector3(0.55f, 0.5f, 0.5f), ox.Mul(0.9f));
++            foreach (float x in new[] { 2.0f, 3.4f }) foreach (float z in new[] { -0.28f, 0.28f }) b.Box(new Vector3(x, 0, z), new Vector3(0.2f, 0.6f, 0.2f), ox.Mul(0.8f));
++        }
+         b.Box(new Vector3(1.35f, 0.75f, 0), new Vector3(1.0f, 0.1f, 0.1f), Pal.Wood);                    // shaft
+         b.Box(new Vector3(-0.3f, 0.6f, 0), new Vector3(3.2f, 0.36f, 1.7f), Pal.Wood);
+         foreach (float x in new[] { -1.3f, 0.7f }) foreach (float z in new[] { -0.95f, 0.95f }) b.Box(new Vector3(x, 0, z), new Vector3(1.1f, 1.1f, 0.14f), Pal.Timber, 0.75f);
+@@ -304,7 +314,7 @@ public partial class Crowd : Node3D
+             uint h = Pal.Hash((uint)w.Id);
+             if (w.Look == Look.Carter)
+             {
+-                _carts.Put(Stand((float)facing, grow), at, Plain[h % 3]);
++                (w.ByHorse ? _horseCarts : _carts).Put(Stand((float)facing, grow), at, Plain[h % 3]);
+                 continue;
+             }
+ 
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 130d815b..1e712faa 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -573,7 +573,7 @@ public partial class RealmMain
+             else
+             {
+                 To(from.P.Centre); var (keeps, asks) = from.Has[0]; _realm.Bring(_self, asks - _self.Coins); Open("land"); await Snap("06g-a-horse-for-sale"); FolkDo($"folk:buyhorse:{keeps}"); Check(_self.HasHorse, $"buys a horse in {from.P.Name} for {asks}"); ClosePage(); To(new Point(from.P.Centre.X + from.P.Streets.Reach + 30, from.P.Centre.Y)); await Frames(5);
+-                Vector3 set = _me.Feet; _me.Goal = set + new Vector3(60, 0, 8); await Frames(30); float afoot = set.DistanceTo(_me.Feet); await Snap("06h-leading-it"); Mount(true); set = _me.Feet; _me.Goal = set + new Vector3(60, 0, 8); await Frames(30); float ridden = set.DistanceTo(_me.Feet); await Snap("06i-in-the-saddle"); Check(_self.Riding && ridden > afoot * 1.4, $"rides: {ridden:0.0} m in the time {afoot:0.0} m took on foot"); Mount(false);
++                Vector3 set = _me.Feet; _me.Goal = set + new Vector3(60, 0, 8); await Frames(30); float afoot = set.DistanceTo(_me.Feet); await Snap("06h-leading-it"); Mount(true); set = _me.Feet; _me.Goal = set + new Vector3(60, 0, 8); await Frames(30); float ridden = set.DistanceTo(_me.Feet); await Snap("06i-in-the-saddle"); Check(_self.Riding && ridden > afoot * 1.4, $"rides: {ridden:0.0} m in the time {afoot:0.0} m took on foot"); Mount(false); To(from.P.Centre); Do("folk:hitchhorse"); Check(_self is { Hitched: true, ByHorse: true }, "puts it before the cart"); To(new Point(from.P.Centre.X + from.P.Streets.Reach + 30, from.P.Centre.Y)); _me.Goal = _me.Feet + new Vector3(12, 0, 3); await Frames(60); await Snap("06j-horse-and-cart"); Do("folk:unhitch"); Check(!_self.Hitched, "and takes it out");
+             }
+ 
+             int victim = -1; for (int h = 0; h < 40 && victim < 0; h++) { Hour(); if (_frame.Hour is < 9 or > 16) continue; for (int i = 0; i < _frame.Count; i++) if (_realm.Souls[_frame.Walkers[i].Id] is { Clan: < 0, Alive: true, Calling: not Job.Guard } p && p.Grown(_realm.Day) && _realm.Families[p.Family].Coins > 400 && _frames.Where(p.Id, Part, _frame) is { Indoors: false } w && Map.Distance(w.At, town.Centre) < town.Reach) { victim = p.Id; break; } }
+diff --git a/godot/MainLand.cs b/godot/MainLand.cs
+index b5db0039..edfd8f92 100644
+--- a/godot/MainLand.cs
++++ b/godot/MainLand.cs
+@@ -108,7 +108,7 @@ public partial class RealmMain
+         {
+             var bid = _realm.HorseFetches(me, at); string fed = me.HorseFed > 0.75 ? "well fed" : me.HorseFed > 0.4 ? "thin" : "starving"; var row = new List<(string, string, bool)> { (me.Riding ? "folk:dismount" : "folk:mount", me.Riding ? "Get down (X)" : "Get in the saddle (X)", me.Riding || !me.Hitched) };
+             if (bid is { } b) row.Add(("folk:sellhorse", $"Sell it to the {_realm.NameOf(_realm.Families[b.Family])} family for {b.Price:N0}", me.Weight <= me.Limit - Settler.InTheBags));
+-            rows.Add(new($"You have a horse, {fed}. It eats 3 grain from your pack on a day you ride, and 1 on a winter's day in any case. {me.HorseWord}".TrimEnd(), row.ToArray()));
++            rows.Add(new($"You have a horse, {fed}. It eats 3 grain from your pack on a day you ride, and 1 on a winter's day in any case. It drinks at any brook, river or well you lead it to. {me.HorseWord}".TrimEnd(), row.ToArray()));
+         }
+         else
+         {
+@@ -117,7 +117,7 @@ public partial class RealmMain
+             else if (_realm.Families.Where(f => f is { Gone: false, Horses: > 0, Trip: null }).Select(f => _realm.Places[f.Place]).OrderBy(p => Map.Distance(p.Centre, at)).FirstOrDefault() is { } where) rows.Add(new($"[color=#998c75]Nobody here has a horse to sell. The nearest is in {where.Name}, {Map.Distance(where.Centre, at) / 1000:0.0} km off.[/color]"));
+         }
+         if (!me.HasCart) rows.Add(new($"A cart would carry {Settler.OnTheCart} kg more behind an ox. It takes {Realm.PlanksForACart} planks and wears a tool.", ("folk:cart", "Make a cart", me.Has(Ware.Plank) >= Realm.PlanksForACart && me.Has(Ware.Tool) > 0)));
+-        else rows.Add(me.Hitched ? new("Your ox and cart are with you.", ("folk:unhitch", "Take the ox out", me.Weight <= Labour.CarryLimit)) : new("You have a cart.", ("folk:hitch", "Put an ox before it", about && h!.Oxen > 0)));
++        else rows.Add(me.Hitched ? new(me.ByHorse ? "Your horse is before your cart. It eats as on a day you ride." : "Your ox and cart are with you.", ("folk:unhitch", me.ByHorse ? "Take the horse out" : "Take the ox out", me.Weight <= me.Limit - Settler.OnTheCart)) : new("You have a cart.", ("folk:hitch", "Put an ox before it", about && h!.Oxen > 0), ("folk:hitchhorse", "Put your horse before it", me.HasHorse && !me.Riding)));
+     }
+     /// <summary>Whether the neighbours' oxen are already before the plough today.</summary>
+     bool _borrowed => _self is { } me && _realm.HoldingOf(me) is { } h && _realm.BorrowedToday(h);
+@@ -147,7 +147,8 @@ public partial class RealmMain
+             case "mount": ClosePage(); Mount(true); return ""; case "dismount": Mount(false); return "";
+             case "cart": return _realm.MakeCart(me) ? "You have a cart. It wants an ox." : "You have not the wood for it.";
+             case "hitch": return _realm.Hitch(me, at) ? "The ox leans into the yoke." : "";
+-            case "unhitch": return _realm.Unhitch(me, at) ? "The ox goes back to the grass." : "Not here, or not with such a load.";
++            case "hitchhorse": return _realm.HitchHorse(me) ? "Your horse takes the weight." : "It is too weak for that.";
++            case "unhitch": return me.ByHorse ? _realm.Unhitch(me, at) ? "Your horse is free of the cart." : "Not with such a load." : _realm.Unhitch(me, at) ? "The ox goes back to the grass." : "Not here, or not with such a load.";
+         }
+         return null;
+     }
+@@ -165,10 +166,11 @@ public partial class RealmMain
+     void DrawAlong(float delta)
+     {
+         if (_train == null) AddChild(_train = new Train()); var me = _self;
+-        _train.Go(delta, _me.Feet, _me.Feet - _wasAt, _afoot ? me?.Has(Ware.Beast) ?? 0 : 0, _afoot && me is { Hitched: true }, _afoot && me is { HasHorse: true }, _me.Seat > 0, _me.Facing); _wasAt = _me.Feet;
++        _train.Go(delta, _me.Feet, _me.Feet - _wasAt, _afoot ? me?.Has(Ware.Beast) ?? 0 : 0, _afoot && me is { Hitched: true }, _afoot && me is { HasHorse: true, ByHorse: false }, me is { ByHorse: true }, _me.Seat > 0, _me.Facing); _wasAt = _me.Feet;
++        if (_afoot && me is { HasHorse: true } && _time >= _drankAt + 1) { _drankAt = _time; bool drinks = false; var here = MyPoint; if (Ask(() => drinks = _realm.Water(me, here), wait: false) && drinks) _hud.Flash("Your horse drinks its fill."); }
+         if (_time < _heapAt + 1) return; _heapAt = _time; Ask(() => _train.Heap(me != null && _realm.HoldingOf(me) is { Strips.Count: > 0 } h ? (Main.V(h.At), h.Has(Ware.Grain), h.Has(Ware.Log)) : null), wait: false);
+     }
+-    Vector3 _wasAt; double _heapAt = -9;
++    Vector3 _wasAt; double _heapAt = -9, _drankAt = -9;
+ }
+ 
+ /// <summary>Beasts led on a rope and an ox before a cart, which follow in the steps of whoever leads them, and a heap of sheaves and logs.</summary>
+@@ -190,14 +192,15 @@ public partial class Train : Node3D
+         var last = feet; for (int i = _steps.Count - 1; i >= 0; i--) { float d = last.DistanceTo(_steps[i]); if (d >= far) { var p = last.Lerp(_steps[i], far / d); var on = last - p; return (p, Mathf.Atan2(-on.Z, on.X)); } far -= d; last = _steps[i]; }
+         return (last - new Vector3(far, 0, 0), 0);
+     }
+-    public void Go(float delta, Vector3 feet, Vector3 moved, int led, bool cart, bool horse, bool ridden, float facing)
++    public void Go(float delta, Vector3 feet, Vector3 moved, int led, bool cart, bool horse, bool horseCart, bool ridden, float facing)
+     {
+         _clock += delta; feet.Y = 0; if (_steps.Count == 0 || moved.Length() > 12) { _steps.Clear(); for (int i = 24; i > 0; i--) _steps.Add(feet - new Vector3(i * 0.5f, 0, 0)); }
+         if (feet.DistanceTo(_steps[^1]) > 0.5f) { _steps.Add(feet); if (_steps.Count > 60) _steps.RemoveAt(0); }
+         _walks = Mathf.Max(0, moved.Length() > 0.002f ? 0.3f : _walks - delta); bool walks = _walks > 0; float back = 1.9f;
+         // A horse goes under its rider, or comes along behind.
+-        if (ridden) Put(_horse, 1, _ => (feet, facing), walks); else { Put(_horse, horse ? 1 : 0, _ => Behind(back, feet), walks); if (horse) back += 2.6f; }
+-        Put(_oxen, cart ? 1 : 0, _ => { var at = Behind(back, feet); back += 3.0f; return at; }, walks);
++        if (ridden) Put(_horse, 1, _ => (feet, facing), walks); else if (!horseCart) { Put(_horse, horse ? 1 : 0, _ => Behind(back, feet), walks); if (horse) back += 2.6f; }
++        if (horseCart) Put(_oxen, 0, _ => default, walks);
++        Put(horseCart ? _horse : _oxen, cart ? 1 : 0, _ => { var at = Behind(back, feet); back += 3.0f; return at; }, walks);
+         _cart.Visible = cart; if (cart) { var (at, turn) = Behind(back, feet); _cart.Transform = new Transform3D(new Basis(Vector3.Up, turn), at); back += 3.2f; }
+         Put(_cows, led, i => { var (at, turn) = Behind(back + i / 2 * 2.5f, feet); return (at + new Vector3(Mathf.Sin(turn), 0, Mathf.Cos(turn)) * (i % 2 == 0 ? -0.6f : 0.6f), turn); }, walks);
+     }
+diff --git a/godot/RealmMain.cs b/godot/RealmMain.cs
+index af2932ce..6941c468 100644
+--- a/godot/RealmMain.cs
++++ b/godot/RealmMain.cs
+@@ -711,7 +711,7 @@ public partial class Land : Node3D
+                 // By day most have their heads down, some stand and look about, a few lie down. By night nearly all lie.
+                 float mood = Pal.Unit(now >> 7);
+                 var clip = herd.Ploughs ? Figures.Work : night ? (mood < 0.85f ? Figures.Rest : Clip.Idle) : mood < 0.62f ? Figures.Graze : mood < 0.88f ? Clip.Idle : Figures.Rest;
+-                _herd[kind].Add((kind, Main.V(at), Pal.Unit(now) * Mathf.Tau, 0.88f + 0.26f * Pal.Unit(h >> 20), clip, Pal.Unit(h >> 5) * 4, 0.82f + 0.18f * Pal.Unit(h >> 13)));
++                _herd[kind].Add((kind, Main.V(at), Pal.Unit(now) * Mathf.Tau, (0.88f + 0.26f * Pal.Unit(h >> 20)) * (k >= herd.Beasts - herd.Young ? 0.6f : 1), clip, Pal.Unit(h >> 5) * 4, 0.82f + 0.18f * Pal.Unit(h >> 13)));
+             }
+         }
+         for (int i = 0; i < _beasts.Length; i++)
+diff --git a/src/LivingWorld.Sim/Frames.cs b/src/LivingWorld.Sim/Frames.cs
+index cba1080b..12f6bc90 100644
+--- a/src/LivingWorld.Sim/Frames.cs
++++ b/src/LivingWorld.Sim/Frames.cs
+@@ -18,6 +18,7 @@ public struct Walker
+     public float Across, Behind;            // place in a marching column
+     public float Facing;                    // when standing still, radians
+     public bool Fights, Works;
++    public bool ByHorse;                    // a horse, and not an ox, before a carter's cart
+     public float FallsAt;                   // above 1 when they live
+ 
+     /// <summary>Where they are at a given part of the hour, and which way they face. False if out of sight.</summary>
+diff --git a/src/LivingWorld.Sim/Realm/RealmFrames.cs b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+index de9077b3..c335912e 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFrames.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+@@ -9,9 +9,9 @@ public enum Beast : byte { Sheep, Cow, Goat, Pig, Ox, Horse }
+ public readonly record struct Bed(Point At, double Facing, float Size, byte State, int Family);
+ /// <summary>
+ /// Beasts that keep together. At grass they are everybody's in one herd, so <paramref name="Family"/> is -1 and <paramref name="Herder"/> is the soul who
+-/// minds them, or -1 for strays. By a house they are that family's. Oxen are always a family's: at the plough with the soul who drives them, or by the house. <paramref name="Reach"/> is how far from the middle they spread, in metres.
++/// minds them, or -1 for strays. By a house they are that family's. Oxen are always a family's: at the plough with the soul who drives them, or by the house. <paramref name="Reach"/> is how far from the middle they spread, in metres. The last <paramref name="Young"/> of the beasts are not grown.
+ /// </summary>
+-public readonly record struct Herd(Point At, int Beasts, Beast Kind, int Family, int Herder, float Reach, bool Ploughs = false);
++public readonly record struct Herd(Point At, int Beasts, Beast Kind, int Family, int Herder, float Reach, bool Ploughs = false, int Young = 0);
+ /// <summary>A bridge people have built, from bank to bank.</summary>
+ public readonly record struct Crossing(Point A, Point B);
+ /// <summary>A building that is nobody's house. <paramref name="Place"/> is its middle and the way its front looks; the first <paramref name="Standing"/> of its pieces are up.</summary>
+@@ -88,7 +88,7 @@ public sealed class RealmFrames
+         int following = Follow; _diary.Clear();
+         if (_hour == 0) Dawn();
+         Realm.StrikesBy(_hour);
+-        var r = Realm; int day = r.Day - 1;
++        var r = Realm; int day = r.Day - 1; if (_held != Held()) Sown(day);
+         var f = new Frame
+         {
+             Day = day, Hour = _hour, Season = day % World.DaysPerYear / 30, Population = r.People, DiaryOf = following,
+@@ -165,7 +165,7 @@ public sealed class RealmFrames
+             if (step < left - 1e-6) { b.At = TownPlan.Along(b.Path!, b.Gone); t = end; break; }
+             var there = b.Going; b.At = there.Path != null ? TownPlan.Along(there.Path, there.Until) : there.To; b.Going = null; b.Path = null; Arrive(there);
+         }
+-        if (b.Cart) w.Look = Look.Carter;
++        if (b.Cart) { w.Look = Look.Carter; w.ByHorse = Realm.Families[Realm.Souls[w.Id].Family].Horses > 0; }
+         w.To = b.At; w.HiddenAfter = b.Hidden; if (path == null) { w.Works = b.Works; w.Facing = b.Facing; if (b.Going == null) b.Cart = false; return w; }
+         w.Path = path; w.Metres1 = w.Metres0 + walked; w.Stop = (float)Math.Clamp(t - hour, w.Start + 0.001, 1); w.Works = b.Works && b.Going == null; w.Facing = b.Facing;
+         return w;
+@@ -384,7 +384,7 @@ public sealed class RealmFrames
+                     // Before the plough of whoever had them last, and home by the house on any other day.
+                     if (f.Drove >= 0 && r.Souls[f.Drove].Alive) all.Add(new(r.Souls[f.Drove].At, f.Oxen, Beast.Ox, f.Id, f.Drove, 3, true)); else if (YardOf(f, s) is { } stands) all.Add(new(stands, f.Oxen, Beast.Ox, f.Id, -1, 2));
+                 }
+-                if (f.Horses + f.Foals.Count > 0 && (f.Trip == null || f.Foals.Count + f.Horses > 1) && YardOf(f, s) is { } stable) all.Add(new(stable, f.Horses + f.Foals.Count - (f.Trip == null ? 0 : 1), Beast.Horse, f.Id, -1, 2.5f));
++                if (f.Horses + f.Foals.Count > 0 && (f.Trip == null || f.Foals.Count + f.Horses > 1) && YardOf(f, s) is { } stable) all.Add(new(stable, f.Horses + f.Foals.Count - (f.Trip == null ? 0 : 1), Beast.Horse, f.Id, -1, 2.5f, false, f.Foals.Count));
+                 if (n <= 0 || YardOf(f, s) is not { } at) continue;
+                 int wood = 0, rock = 0, cells = 0; foreach (int c in Land.Round(at, 120)) { cells++; if (r.Land.Trees[c] > 60) wood++; if (r.Land.Kind[c] == Terrain.Rock) rock++; }
+                 double own = World.Own(f.Id, 3, 98) * cells; all.Add(new(at, n, own < rock * 2 ? Beast.Goat : own < rock * 2 + wood * 1.5 ? Beast.Pig : Beast.Cow, f.Id, -1, (float)(1 + 0.8 * Math.Sqrt(n))));
+@@ -411,9 +411,25 @@ public sealed class RealmFrames
+         bool inside = false; for (int i = 0, j = edge.Length - 1; i < edge.Length; j = i++) if (edge[i].Y > p.Y != edge[j].Y > p.Y && p.X < (edge[j].X - edge[i].X) * (p.Y - edge[i].Y) / (edge[j].Y - edge[i].Y) + edge[i].X) inside = !inside; return inside;
+     }
+     static Field Seen(Croft x, byte state) { var (along, across) = x.Spread; return new(x.At, x.Facing, (float)along, (float)across, state, x.Edge); }
++    /// <summary>What a played person has done to their strips so far, as far as it can be seen.</summary>
++    int Held() { int sum = 0; foreach (var h in Realm.Holdings) foreach (var x in h.Strips) sum = sum * 31 + (x.Sown > 0 ? 1 : 0) + (x.Reaped >= 1 ? 2 : 0) + 4; return sum; }
++    int _held;
++    /// <summary>The fields as they lie. It is looked at each morning, and again within the day when a played person has ploughed or reaped.</summary>
++    void Sown(int day)
++    {
++        var r = Realm; int spring = day % World.DaysPerYear; _held = Held(); byte State(Croft x) => (byte)(x.Sown <= 0 || x.Reaped >= 1 || spring >= 90 ? 0 : spring < 22 ? 1 : spring < 60 ? 2 : 3);
++        _still.Fields = r.Fields.Select(x => Seen(x, State(x))).ToArray();
++        _still.Commons = r.Commons.Select(c =>
++        {
++            var strips = c.Strips.Select(x => new Strip(x.Holder != null ? -2 : x.Family, (float)(x.K * c.Broad), (float)((x.K + 1) * c.Broad), x.Sown <= 0 && (x.Idle > 0 || spring is >= 40 and < 90) ? (byte)4 : State(x))).ToArray();
++            if (_strips.TryGetValue(c, out var old) && old.AsSpan().SequenceEqual(strips)) strips = old; else _strips[c] = strips;
++            var by = c.Strips.Find(x => x.Family >= 0); return new OpenField(c.Id, by == null ? c.Strips.Find(x => x.Holder != null)?.Holder!.Place ?? -1 : r.Families[by.Family].Place, c.At, c.Facing, c.Edge, strips);
++        }).ToArray();
++        if (_strips.Count > r.Commons.Count + 50) foreach (var gone in _strips.Keys.Except(r.Commons).ToList()) _strips.Remove(gone);
++    }
+     void Settle(int day)
+     {
+-        var r = Realm; int spring = day % World.DaysPerYear;
++        var r = Realm;
+         _still = new Frame { Places = r.Places.Where(s => s.Living).Select(s => new Settled(s.Id, s.Name, s.Centre, s.Streets.Reach, s.People)).ToArray(), Wear = r.Tread.Show() };
+         // Trees fall every day. It is enough to look now and then.
+         if (_treesAt != r.Land.TreesVersion && (day - _treesDay >= 4 || day < _treesDay)) { _treesAt = r.Land.TreesVersion; _treesDay = day; _trees = (byte[])r.Land.Trees.Clone(); }
+@@ -432,15 +448,7 @@ public sealed class RealmFrames
+         if (_bedsWere.AsSpan().SequenceEqual(_still.Beds)) _still.Beds = _bedsWere; else _bedsWere = _still.Beds;
+         _still.Works = r.Works.Where(w => w.Plan != "wall").Select(w => new Work(w.Id, w.Place, w.Plan, w.Standing, w.Pieces, w.Version)).ToArray();
+         _still.Crossings = r.Works.Where(w => w.Plan == "bridge" && w.Done).Select(Span).ToArray();
+-byte State(Croft x) => (byte)(x.Sown <= 0 || x.Reaped >= 1 || spring >= 90 ? 0 : spring < 22 ? 1 : spring < 60 ? 2 : 3);
+-        _still.Fields = r.Fields.Select(x => Seen(x, State(x))).ToArray();
+-        _still.Commons = r.Commons.Select(c =>
+-        {
+-            var strips = c.Strips.Select(x => new Strip(x.Holder != null ? -2 : x.Family, (float)(x.K * c.Broad), (float)((x.K + 1) * c.Broad), x.Sown <= 0 && (x.Idle > 0 || spring is >= 40 and < 90) ? (byte)4 : State(x))).ToArray();
+-            if (_strips.TryGetValue(c, out var old) && old.AsSpan().SequenceEqual(strips)) strips = old; else _strips[c] = strips;
+-            var by = c.Strips.Find(x => x.Family >= 0); return new OpenField(c.Id, by == null ? c.Strips.Find(x => x.Holder != null)?.Holder!.Place ?? -1 : r.Families[by.Family].Place, c.At, c.Facing, c.Edge, strips);
+-        }).ToArray();
+-        if (_strips.Count > r.Commons.Count + 50) foreach (var gone in _strips.Keys.Except(r.Commons).ToList()) _strips.Remove(gone);
++        Sown(day);
+         List<int>? changed = null;
+         for (int i = 0; i < r.Houses.Count; i++) if (i >= _homes.Length || _homes[i].Version != r.Houses[i].Version) (changed ??= new()).Add(i);
+         if (changed != null)
+diff --git a/src/LivingWorld.Sim/Realm/RealmHire.cs b/src/LivingWorld.Sim/Realm/RealmHire.cs
+index 07878871..bf32397d 100644
+--- a/src/LivingWorld.Sim/Realm/RealmHire.cs
++++ b/src/LivingWorld.Sim/Realm/RealmHire.cs
+@@ -1,7 +1,7 @@
+ namespace LivingWorld.Sim;
+ 
+ /// <summary>What one family pays somebody from another to do.</summary>
+-public enum Chore : byte { Plough, Harvest, Firewood, Nurse, Craft }
++public enum Chore : byte { Plough, Harvest, Firewood, Nurse, Craft, Weed }
+ 
+ /// <summary>
+ /// Work for others by the day, agreed in the morning before anybody sets to their own. A family with more to do than hands, and coin to spare, asks whoever wants least for it.
+@@ -10,9 +10,11 @@ public enum Chore : byte { Plough, Harvest, Firewood, Nurse, Craft }
+ public sealed partial class Realm
+ {
+     readonly record struct Need(Family F, Chore What, double Worth, Croft? Strip, Soul? Sick, Job Trade = Job.None, Holding? By = null);
+-    public int Hired => HiredFor.Sum();
++    public int Hired => HiredFor.Sum() + HiredToWeed;
+     /// <summary>Days of hired work so far, by kind.</summary>
+     public readonly int[] HiredFor = new int[5];
++    /// <summary>Those hired to weed and scare the crows. They are counted by themselves, because older saves know only the five kinds above.</summary>
++    public int HiredToWeed;
+ 
+     void HireOut()
+     {
+@@ -34,7 +36,7 @@ public sealed partial class Realm
+                 if (i < 0) continue; var (p, ask) = idle[i];
+                 // They meet somewhere between what the one wants and what it is worth to the other.
+                 long pay = (long)Math.Ceiling(ask + 0.25 * Math.Max(0, need.Worth - ask)); if (need.Worth < ask || need.F.Coins < pay) continue;
+-                if (!Serve(p, need, s)) continue; idle.RemoveAt(i); HiredFor[(int)need.What]++; if (need.By != null) { need.By.Came++; Know(need.By.Keeper, p.Family); }
++                if (!Serve(p, need, s)) continue; idle.RemoveAt(i); if (need.What == Chore.Weed) HiredToWeed++; else HiredFor[(int)need.What]++; if (need.By != null) { need.By.Came++; Know(need.By.Keeper, p.Family); }
+                 var home = Families[p.Family]; need.F.Coins -= pay; home.Coins += pay; home.Took += pay; p.Hire += 0.02 * pay; p.Asked += 0.02f; p.For = p.LastFor = need.F.Id; p.Taken = Day; if (p.Asked < 0.05f || p.Known == need.What && p.Asked < 0.1f) (p.Known, p.KnownTrade) = (need.What, need.Trade);
+             }
+         }
+@@ -60,6 +62,12 @@ public sealed partial class Realm
+                 for (int n = 0; n < Math.Max(1, most); n++) into.Add(new(f, Season == 0 ? Chore.Plough : Chore.Harvest, worth, next, null));
+             }
+         }
++        // More weeds than the family can keep down. What they choke is not much on any one day, so this is asked for only when corn is dear beside a day's pay.
++        if (Season == 1 && f.Fields.Count > 0)
++        {
++            double behind = 0; Croft? worst = null; foreach (var x in f.Fields) { double lag = Overgrown(x); if (lag <= 0) continue; behind += lag * x.Size; if (worst == null || lag > Overgrown(worst)) worst = x; }
++            if (worst != null && behind > 1.5 * farmers) for (int n = 0; n < Math.Min(3, Math.Ceiling(behind - farmers)); n++) into.Add(new(f, Chore.Weed, YieldOfFull(worst) / worst.Size * worst.Sown * 0.25 / 3 * corn * 0.8, worst, null));
++        }
+         if (f.Stock[(int)Ware.Log] < 1.5 && s.Lie.WoodCell >= 0) into.Add(new(f, Chore.Firewood, 5 * m.Price[(int)Ware.Log] * (1 + 3 * f.Cold), null, null));
+         // More is asked for than the workshop can make: a helper, as long as there is stuff to work with. They learn the trade by it.
+         foreach (int i in f.Members)
+@@ -73,6 +81,8 @@ public sealed partial class Realm
+         // Somebody lies sick and everybody else is out at work.
+         foreach (int i in f.Members) if (Souls[i] is { Sick: true } p) { if (!f.Members.Exists(k => k != i && Souls[k].Grown(Day) && Souls[k].AtHome && !Souls[k].Sick)) into.Add(new(f, Chore.Nurse, m.DaysPay * (0.3 + 0.7 * (1 - p.Health)) * Math.Min(2, f.Coins / (Comfort * m.DaysPay)), null, p)); break; }
+     }
++    /// <summary>How many weedings a strip is behind by now, of the three that corn wants.</summary>
++    double Overgrown(Croft x) => x.Sown <= 0 ? 0 : Math.Max(0, Math.Min(3, DayOfYear * 0.1 - 2.9) - x.Tended);
+     double YieldOfFull(Croft x) => Croft.Yields * x.Size * x.Soil * (0.5 + 0.55 * x.Heart);
+ 
+     /// <summary>A day of it. False if there turns out to be nothing to do.</summary>
+@@ -92,6 +102,11 @@ public sealed partial class Realm
+                 }
+                 if (last == null) { p.Doing = Doing.Rest; p.AtHome = true; return false; }
+                 s.Market.WorkedToday++; p.Acting = Job.Farmer; p.At = On(last, p.Id + Day); Learn(p, Job.Farmer); return true;
++            case Chore.Weed:
++                double hand = Hand(p, home, Job.Farmer, false); Croft? weeded = null;
++                foreach (var x in f.Fields.OrderByDescending(Overgrown).ToList()) { if (hand < 0.05 || Overgrown(x) <= 0) break; double part = Math.Min(1.5, hand / x.Size); x.Tended += part; hand -= part * x.Size; weeded = x; }
++                if (weeded == null) { p.Doing = Doing.Rest; p.AtHome = true; return false; }
++                s.Market.WorkedToday++; p.Acting = Job.Farmer; p.At = On(weeded, p.Id + Day); Learn(p, Job.Farmer); return true;
+             case Chore.Firewood:
+                 float had = home.Stock[(int)Ware.Log]; if (!Fell(p, home, s, 6)) { p.Doing = Doing.Rest; p.AtHome = true; return false; }
+                 float got = home.Stock[(int)Ware.Log] - had; home.Stock[(int)Ware.Log] = had; f.Stock[(int)Ware.Log] += got; return true;
+@@ -103,7 +118,7 @@ public sealed partial class Realm
+     }
+ 
+     /// <summary>What people call somebody who lives by the day, or null if they do not.</summary>
+-    public string? Byname(Soul p) => p.Asked < 0.12f || p.Calling is not (Job.None or Job.Forager) && p.Asked < 0.35f ? null : p.Known switch { Chore.Plough => "ploughman", Chore.Harvest => "harvest hand", Chore.Firewood => "wood carrier", Chore.Nurse => "nurse", _ => (Callings.Of(p.KnownTrade)?.Name ?? "workshop") + "'s hand" };
++    public string? Byname(Soul p) => p.Asked < 0.12f || p.Calling is not (Job.None or Job.Forager) && p.Asked < 0.35f ? null : p.Known switch { Chore.Plough => "ploughman", Chore.Harvest => "harvest hand", Chore.Firewood => "wood carrier", Chore.Nurse => "nurse", Chore.Weed => "field hand", _ => (Callings.Of(p.KnownTrade)?.Name ?? "workshop") + "'s hand" };
+ 
+     // ---- market days ----
+ 
+diff --git a/src/LivingWorld.Sim/Realm/RealmHolding.cs b/src/LivingWorld.Sim/Realm/RealmHolding.cs
+index c28779bf..e6e1de3b 100644
+--- a/src/LivingWorld.Sim/Realm/RealmHolding.cs
++++ b/src/LivingWorld.Sim/Realm/RealmHolding.cs
+@@ -7,6 +7,8 @@ public sealed partial class Settler
+     public double DayLeft(int day) => WorkedOn == day ? Math.Max(0, 1 - Worked) : 1;
+     /// <summary>A cart of their own, and whether an ox of theirs is before it. Then the cart carries what the back cannot.</summary>
+     public bool HasCart { get; internal set; } public bool Hitched { get; internal set; }
++    /// <summary>True if what is before the cart is their horse and not an ox.</summary>
++    public bool ByHorse { get; internal set; }
+     public const int OnTheCart = 600, OnTheRope = 4;
+     /// <summary>How many kilograms they can take along.</summary>
+     public int Limit => Labour.CarryLimit + (Hitched ? OnTheCart : 0) + (HasHorse ? InTheBags : 0);
+@@ -277,7 +279,9 @@ public sealed partial class Realm
+     public bool MakeCart(Settler who) { if (who.HasCart || who.Has(Ware.Tool) < 1 || !who.Spend(Ware.Plank, PlanksForACart)) return false; Blunts(who, 0.5); who.HasCart = true; who.Touch(); return true; }
+     /// <summary>Puts an ox of theirs before the cart, or takes it out again. It must not be loaded with more than a back can carry then.</summary>
+     public bool Hitch(Settler who, Point at) { if (!who.HasCart || who.Hitched || who.Riding || !InVillage(who, at, out var h) || h.Oxen < 1) return false; h.Books.Oxen--; who.Hitched = true; who.Touch(); return true; }
+-    public bool Unhitch(Settler who, Point at) { if (!who.Hitched || who.Weight > Labour.CarryLimit || Village(at) is not { } s || HoldingOf(who) is { } h && h.Place != s.Id) return false; who.Hitched = false; Hold(who, s, at).Books.Oxen++; who.Touch(); return true; }
++    /// <summary>Puts their horse before the cart. It is with them, so that can be done anywhere.</summary>
++    public bool HitchHorse(Settler who) { if (!who.HasCart || who.Hitched || who.Riding || !who.HasHorse || who.HorseFed < 0.15 || who.HorseDry > 2) return false; who.Hitched = who.ByHorse = true; who.RodeOn = Day; who.Touch(); return true; }
++    public bool Unhitch(Settler who, Point at) { if (who.ByHorse) { if (who.Weight > who.Limit - Settler.OnTheCart) return false; who.Hitched = who.ByHorse = false; who.Touch(); return true; } if (!who.Hitched || who.Weight > Labour.CarryLimit || Village(at) is not { } s || HoldingOf(who) is { } h && h.Place != s.Id) return false; who.Hitched = false; Hold(who, s, at).Books.Oxen++; who.Touch(); return true; }
+ 
+     // ---- others' work ----
+ 
+@@ -289,10 +293,11 @@ public sealed partial class Realm
+     /// <summary>What a played person wants done in the fields tomorrow, among what everybody else wants.</summary>
+     void Wants(Holding h, List<Need> into)
+     {
+-        h.Came = 0; if (h.Hands == 0 || h.Purse <= 0) return; Croft? next = null; double left = 0;
+-        foreach (var x in h.Strips) { double part = Season == 0 ? x.Tired ? 0 : 1 - x.Sown : Season == 2 && x.Sown > 0 ? 1 - x.Reaped : 0; if (part * x.Size + x.Rough < 0.02 || Season == 0 && x.Rough <= 0 && h.Books.Stock[(int)Ware.Grain] < 0.5) continue; left += part * x.Size * 6 + x.Rough; next = x; }
++        h.Came = 0; if (h.Hands == 0 || h.Purse <= 0) return; Croft? next = null; double left = 0, weeds = 0;
++        foreach (var x in h.Strips) { double part = Season == 0 ? x.Tired ? 0 : 1 - x.Sown : Season == 2 && x.Sown > 0 ? 1 - x.Reaped : 0; if (Season == 1 && x.Rough <= 0) { if (Overgrown(x) > 0) { weeds += Overgrown(x) * x.Size; next ??= x; } continue; } if (part * x.Size + x.Rough < 0.02 || Season == 0 && x.Rough <= 0 && h.Books.Stock[(int)Ware.Grain] < 0.5) continue; left += part * x.Size * 6 + x.Rough; next = x; }
++        bool weed = left <= 0; if (weed) left = weeds;
+         // There is no sense in more of them than there are days of work.
+-        for (int n = 0; next != null && n < Math.Min(h.Hands, Math.Ceiling(left * 1.4)); n++) into.Add(new(h.Books, Season == 2 && next.Rough <= 0 ? Chore.Harvest : Chore.Plough, h.Most, next, null, Job.None, h));
++        for (int n = 0; next != null && n < Math.Min(h.Hands, Math.Ceiling(left * 1.4)); n++) into.Add(new(h.Books, weed ? Chore.Weed : Season == 2 && next.Rough <= 0 ? Chore.Harvest : Chore.Plough, h.Most, next, null, Job.None, h));
+     }
+ 
+     // ---- a day of it ----
+@@ -305,7 +310,7 @@ public sealed partial class Realm
+             for (int w = 0; w <= (int)Ware.Cheese; w++) h.Books.Stock[w] *= (float)(Callings.Lasts[w] * Callings.Lasts[w]);
+             if (!Places[h.Place].Living && Places.Where(s => s.Living).OrderBy(s => Map.Distance(s.Centre, h.At)).FirstOrDefault() is { } next) { h.Word = $"Nobody lives by your land any more. What you had there is looked after in {next.Name}."; h.Books.Place = next.Id; if (h.Strips.Count == 0) h.At = Near(next.Centre, next.Streets.Reach + 20, h.Books.Place); }
+         }
+-        foreach (var who in _settlers) if (who.Hitched && _rng.Chance(1 / (OxYears * World.DaysPerYear))) { who.Hitched = false; who.Take(Ware.Meat, (int)MeatAHead); who.Touch(); }
++        foreach (var who in _settlers) if (who.Hitched && !who.ByHorse && _rng.Chance(1 / (OxYears * World.DaysPerYear))) { who.Hitched = false; who.Take(Ware.Meat, (int)MeatAHead); who.Touch(); }
+         _holdings.RemoveAll(h => h.Empty);
+     }
+ }
+diff --git a/src/LivingWorld.Sim/Realm/RealmHorses.cs b/src/LivingWorld.Sim/Realm/RealmHorses.cs
+index 289e95d9..f9ab5e1c 100644
+--- a/src/LivingWorld.Sim/Realm/RealmHorses.cs
++++ b/src/LivingWorld.Sim/Realm/RealmHorses.cs
+@@ -21,9 +21,11 @@ public sealed partial class Settler
+     /// <summary>A horse of their own, whether they are in the saddle, how well fed it is from 0 to 1, and what there is to tell about it.</summary>
+     public bool HasHorse { get; internal set; } public bool Riding { get; internal set; } public double HorseFed { get; internal set; } public string HorseWord { get; internal set; } = "";
+     internal int RodeOn = -1;
++    /// <summary>Whole days it has gone without water, whether it has drunk today, and where it was last seen to be.</summary>
++    public int HorseDry { get; internal set; } internal bool HorseDrank; internal Point? HorseAt;
+     public const int InTheBags = 60;
+     /// <summary>How much faster than on foot they go in the saddle, as a part of it: nought on foot.</summary>
+-    public double Swifter => Riding ? 0.35 + 0.65 * HorseFed : 0;
++    public double Swifter => Riding ? (0.35 + 0.65 * HorseFed) * Math.Max(0.3, 1 - 0.35 * HorseDry) : 0;
+ }
+ 
+ /// <summary>
+@@ -110,6 +112,17 @@ public sealed partial class Realm
+     }
+     void Knacker(Family f, Market m) { f.Horses--; HorsesDied++; f.Stock[(int)Ware.Meat] += (float)(1.5 * MeatAHead); f.Stock[(int)Ware.Hide] += 1; m.MadeToday[(int)Ware.Meat] += 1.5 * MeatAHead; }
+ 
++    /// <summary>How far a horse left to itself goes for a drink, how close one that is led has to come, and how far people carry water to a stable.</summary>
++    const double StraysToDrink = 200, DrinksWithin = 14, WaterIsCarried = 900;
++    /// <summary>Whether a horse can drink within so many metres of here: from a brook or a river, or at a well that is dug. The sea is no use to it.</summary>
++    bool FreshWater(Point at, double reach)
++    {
++        foreach (var s in Places) if (s.Living && Map.Distance(s.Centre, at) < reach + 40) foreach (var w in s.Works) if (w is { Plan: "well", Done: true } && Map.Distance(w.Place.At, at) <= reach) return true;
++        if (reach > 60) return Land.Round(at, reach).Any(k => Land.Kind[k] is Terrain.Brook or Terrain.River);
++        for (int i = 0; i < 8; i++) if (Land.KindAt(new(at.X + reach * Math.Cos(i * Math.PI / 4), at.Y + reach * Math.Sin(i * Math.PI / 4))) is Terrain.Brook or Terrain.River) return true;
++        return Land.KindAt(at) is Terrain.Brook or Terrain.River;
++    }
++
+     /// <summary>What corn their horses want on a day like today.</summary>
+     double Corn(Family f) => f.Horses * (f.Trip != null || f.Drawn > 0 || f.Horses > 0 && f.Members.Exists(i => Souls[i].Acting == Job.Herder) ? CornAtWork : Season == 3 ? CornInWinter : 0);
+     /// <summary>They are fed after the people are, foals grow up, mares foal in spring where there is a stallion about, and the old ones die.</summary>
+@@ -118,10 +131,12 @@ public sealed partial class Realm
+         foreach (var s in Places)
+         {
+             if (!s.Living) continue; int about = 0; foreach (int i in s.Families) about += Families[i].Horses; if (about == 0 && s.Families.TrueForAll(i => Families[i].Foals.Count == 0)) continue; var m = s.Market;
++            // Where there is no well and the brook is far, somebody has to carry water to them, and it is never enough.
++            double water = FreshWater(s.Centre, WaterIsCarried) ? 1 : 0.5;
+             foreach (int i in s.Families)
+             {
+                 var f = Families[i]; if (f.Gone || f.Horses + f.Foals.Count == 0) continue;
+-                double wants = Corn(f), has = Math.Clamp(f.Stock[(int)Ware.Grain] - 2 * Eats(f), 0, wants); f.Stock[(int)Ware.Grain] -= (float)has; if (f.Horses > 0) f.Fed += 0.08 * ((wants > 0 ? has / wants : 1) * Math.Min(1, s.Fat * 1.3) - f.Fed);
++                double wants = Corn(f), has = Math.Clamp(f.Stock[(int)Ware.Grain] - 2 * Eats(f), 0, wants); f.Stock[(int)Ware.Grain] -= (float)has; if (f.Horses > 0) f.Fed += 0.08 * ((wants > 0 ? has / wants : 1) * Math.Min(1, s.Fat * 1.3) * water - f.Fed);
+                 if (f.Horses > 0 && Season == 0 && about > 1 && f.Trip == null && _rng.Chance(f.Horses * FoalsAYear / 30 * Math.Clamp(f.Fed * 1.5 - 0.5, 0, 1))) { f.Foals.Add(Day); HorsesFoaled++; }
+                 if (f.Foals.Count > 0 && Day - f.Foals[0] >= FoalDays) { f.Foals.RemoveAt(0); if (f.Horses++ == 0) f.Fed = Math.Max(f.Fed, 0.7); }
+                 if (f.Foals.Count > 0 && _rng.Chance(f.Foals.Count * (0.1 / World.DaysPerYear + (s.Fat < 0.4 ? 0.01 : 0)))) { f.Foals.RemoveAt(f.Foals.Count - 1); HorsesDied++; }
+@@ -142,7 +157,7 @@ public sealed partial class Realm
+     public bool BuyHorse(Settler who, Point at, int family)
+     {
+         if (HorsesFor(who, at).Where(x => x.Family == family).ToList() is not { Count: 1 } one || who.Coins < one[0].Price) return false; var f = Families[family]; who.Pay(-one[0].Price); f.Coins += one[0].Price; f.Horses--; Know(who, family);
+-        who.HasHorse = true; who.Riding = false; who.HorseFed = f.Fed; who.HorseWord = ""; Places[f.Place].Market.HorseWent = one[0].Price; who.Touch(); return true;
++        who.HasHorse = true; who.Riding = false; who.HorseFed = f.Fed; who.HorseWord = ""; who.HorseDry = 0; who.HorseDrank = true; who.HorseAt = at; Places[f.Place].Market.HorseWent = one[0].Price; who.Touch(); return true;
+     }
+     /// <summary>Who would give most for the horse here, or null if nobody has a use for it.</summary>
+     public (int Family, long Price)? HorseFetches(Settler who, Point at)
+@@ -153,17 +168,25 @@ public sealed partial class Realm
+     }
+     public bool SellHorse(Settler who, Point at)
+     {
+-        if (HorseFetches(who, at) is not { } to || who.Weight > who.Limit - Settler.InTheBags) return false; var f = Families[to.Family]; f.Coins -= to.Price; who.Pay(to.Price); f.Fed = (f.Fed * f.Horses + who.HorseFed) / (f.Horses + 1); f.Horses++; Know(who, to.Family);
++        if (who.ByHorse || HorseFetches(who, at) is not { } to || who.Weight > who.Limit - Settler.InTheBags) return false; var f = Families[to.Family]; f.Coins -= to.Price; who.Pay(to.Price); f.Fed = (f.Fed * f.Horses + who.HorseFed) / (f.Horses + 1); f.Horses++; Know(who, to.Family);
+         who.HasHorse = who.Riding = false; who.Touch(); return true;
+     }
+     /// <summary>Gets into the saddle, or out of it. Nobody rides with an ox and cart behind them.</summary>
+-    public bool Mount(Settler who, bool up) { if (up && (!who.HasHorse || who.Hitched || who.HorseFed < 0.15)) return false; who.Riding = up; if (up) who.RodeOn = Day; who.Touch(); return true; }
+-    /// <summary>A day of the horse's. It eats from its rider's pack, and finds its own grass but for the winter.</summary>
++    public bool Mount(Settler who, bool up) { if (up && (!who.HasHorse || who.Hitched || who.HorseFed < 0.15 || who.HorseDry > 2)) return false; who.Riding = up; if (up) who.RodeOn = Day; who.Touch(); return true; }
++    /// <summary>Their horse is here now, led or ridden, and drinks if there is water within reach. True if it was thirsty and has drunk.</summary>
++    public bool Water(Settler who, Point at)
++    {
++        if (!who.HasHorse) return false; who.HorseAt = at; if (who.HorseDrank && who.HorseDry == 0 || !FreshWater(at, DrinksWithin)) return false;
++        bool dry = who.HorseDry > 0; who.HorseDrank = true; who.HorseDry = 0; if (dry) { who.HorseWord = ""; who.Touch(); } return dry;
++    }
++    /// <summary>A day of the horse's. At night it goes to whatever water is near. It eats from its rider's pack, and finds its own grass but for the winter.</summary>
+     void Stables(Settler who)
+     {
+-        if (!who.HasHorse) return; if (who.Riding) who.RodeOn = Day; int wants = (int)(who.RodeOn == Day ? CornAtWork : Season == 3 ? CornInWinter : 0), has = Math.Min(wants, who.Has(Ware.Grain)); if (has > 0) who.Spend(Ware.Grain, has);
++        if (!who.HasHorse) return; if (who.Riding || who.ByHorse) who.RodeOn = Day; int wants = (int)(who.RodeOn == Day ? CornAtWork : Season == 3 ? CornInWinter : 0), has = Math.Min(wants, who.Has(Ware.Grain)); if (has > 0) who.Spend(Ware.Grain, has);
+         double was = who.HorseFed; who.HorseFed += 0.12 * ((wants > 0 ? has / (double)wants : 1) - who.HorseFed); who.HorseWord = has < wants ? who.HorseFed < 0.4 ? "Your horse is starving. It wants grain." : "There was not grain enough in your pack for your horse." : "";
+-        if (_rng.Chance(1 / (HorseYears * World.DaysPerYear) + (who.HorseFed < 0.3 ? 0.15 * (0.3 - who.HorseFed) : 0))) { who.HasHorse = who.Riding = false; HorsesDied++; who.HorseWord = was < 0.35 ? "Your horse has died of want." : "Your horse has died. It was old."; }
++        bool drank = who.HorseDrank || who.HorseAt is not { } stood || FreshWater(stood, StraysToDrink); who.HorseDrank = false; who.HorseDry = drank ? 0 : who.HorseDry + 1;
++        if (who.HorseDry > 0) who.HorseWord = who.HorseDry == 1 ? "Your horse is thirsty. Lead it to a brook, a river or a well." : "Your horse is dying of thirst. It needs a brook, a river or a well today.";
++        if (_rng.Chance(1 / (HorseYears * World.DaysPerYear) + (who.HorseFed < 0.3 ? 0.15 * (0.3 - who.HorseFed) : 0) + (who.HorseDry > 2 ? 0.5 : 0))) { if (who.ByHorse) who.Hitched = who.ByHorse = false; who.HasHorse = who.Riding = false; HorsesDied++; who.HorseWord = who.HorseDry > 2 ? "Your horse has died of thirst." : was < 0.35 ? "Your horse has died of want." : "Your horse has died. It was old."; }
+         who.Touch();
+     }
+ }
+diff --git a/tests/LivingWorld.Tests/FieldAndRoad.cs b/tests/LivingWorld.Tests/FieldAndRoad.cs
+new file mode 100644
+index 00000000..796e802d
+--- /dev/null
++++ b/tests/LivingWorld.Tests/FieldAndRoad.cs
+@@ -0,0 +1,74 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>Weeding by the day, ploughing that is seen at once, and a horse before the cart.</summary>
++public class FieldAndRoad
++{
++    static void Season(Realm r, int day) { while (r.Day % World.DaysPerYear != day) r.StepDay(); }
++
++    [Fact]
++    public void PeopleAreHiredToWeedOnlyInSummerAndForWhatItSaves()
++    {
++        int all = 0;
++        foreach (int seed in new[] { 1, 2 })
++        {
++            var r = new Realm(new RealmOptions { Seed = seed, Trolls = false });
++            for (int day = 0; day < 8 * World.DaysPerYear; day++) { int before = r.HiredToWeed; int season = r.Season; r.StepDay(); if (r.HiredToWeed > before) Assert.Equal(1, season); }
++            all += r.HiredToWeed; Assert.Equal(r.CoinsBrought, r.CountCoins()); Assert.True(r.HiredToWeed < r.Hired);
++        }
++        Assert.True(all > 0);
++    }
++
++    [Fact]
++    public void AStripIsWeededByHandsSomebodyPays()
++    {
++        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(5 * World.DaysPerYear); Season(r, 1); var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var who = r.Settle(900_000); Croft? x = null;
++        for (int i = 0; i < 400 && x == null; i++) { double a = i * 2.4, q = 80 + i * 3; x = r.TakeGround(who, new(s.Centre.X + q * Math.Cos(a), s.Centre.Y + q * Math.Sin(a))); }
++        Assert.NotNull(x); for (int i = 0; i < 40 && x!.Rough > 0; i++) if (!r.TillHere(who, x.At).Done) { who.Take(Ware.Bread, 3); r.StepDay(); }
++        Assert.True(x!.Rough <= 0); Season(r, 20); x.Sown = 1; x.Tended = 0; Season(r, 50); Assert.Equal(0, x.Tended); r.FillPurse(who, 100_000); r.SeekHands(who, 2, r.HandsAsk(s) * 3); int came = 0; for (int i = 0; i < 5; i++) { r.StepDay(); came += r.HoldingOf(who)!.Came; }
++        Assert.True(came > 0); Assert.True(x.Tended > 1, $"{x.Tended}"); Assert.True(r.HoldingOf(who)!.Purse < 100_000);
++    }
++
++    [Fact]
++    public void PloughingIsSeenTheSameDay()
++    {
++        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3, Trolls = false })); var r = frames.Realm; frames.Skip(24 * 4 * World.DaysPerYear + 24 + 8); var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var who = r.Settle(100_000); Croft? x = null;
++        for (int i = 0; i < 400 && x == null; i++) { double a = i * 2.4, q = 80 + i * 3; x = r.TakeGround(who, new(s.Centre.X + q * Math.Cos(a), s.Centre.Y + q * Math.Sin(a))); }
++        Assert.NotNull(x); for (int i = 0; i < 80 && x!.Rough > 0; i++) if (!r.TillHere(who, x.At).Done) { who.Take(Ware.Bread, 3); frames.Skip(24); }
++        frames.Skip(24); Assert.True(x!.Rough <= 0); Assert.Equal(0, r.Season); var before = frames.Next(); Assert.Contains(before.Commons, c => c.Strips.Any(q => q.Family == -2 && q.State is 0 or 4)); who.Take(Ware.Grain, 60); who.Take(Ware.Tool, 1);
++        Assert.True(r.TillHere(who, x.At).Done); Assert.True(x.Sown > 0); var after = frames.Next(); Assert.Equal(before.Day, after.Day); Assert.Contains(after.Commons, c => c.Strips.Any(q => q.Family == -2 && q.State == 1)); Assert.Same(after.Commons, frames.Next().Commons);
++    }
++
++    [Fact]
++    public void AHorseGoesBeforeTheCartAndEatsForIt()
++    {
++        var r = new Realm(new RealmOptions { Seed = 3 }); r.RunDays(2 * World.DaysPerYear); var s = r.Places.First(p => p.Living); var f = r.Families[s.Families.First(i => r.Families[i].Trip == null)]; f.Horses = 1; var who = r.Settle(500_000);
++        Assert.True(r.BuyHorse(who, s.Centre, r.HorsesFor(who, s.Centre).First(x => x.Family == f.Id).Family)); Assert.False(r.HitchHorse(who)); who.Take(Ware.Plank, Realm.PlanksForACart); who.Take(Ware.Tool, 1); Assert.True(r.MakeCart(who));
++        int limit = who.Limit; Assert.True(r.HitchHorse(who)); Assert.Equal(limit + Settler.OnTheCart, who.Limit); Assert.False(r.Mount(who, true)); Assert.False(r.SellHorse(who, s.Centre)); who.Take(Ware.Bread, 5); who.Take(Ware.Grain, 100); int had = who.Has(Ware.Grain); r.StepDay(); Assert.Equal(had - 3, who.Has(Ware.Grain));
++        Assert.True(r.Unhitch(who, new(0, 0)) || who.Weight > who.Limit - Settler.OnTheCart); Assert.True(who.HasHorse);
++    }
++
++    [Fact]
++    public void ACartSaysWhatDrawsIt()
++    {
++        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3, Trolls = false })); var r = frames.Realm; frames.Skip(24 * 2 * World.DaysPerYear); int horse = 0, ox = 0;
++        for (int day = 0; day < 30; day++) { foreach (var f in r.Families) f.Horses = !f.Gone && day < 15 ? 1 : 0; frames.Skip(11); var now = frames.Next(); frames.Skip(12); for (int i = 0; i < now.Count; i++) if (now.Walkers[i] is { Look: Look.Carter } w) { if (w.ByHorse) horse++; else ox++; } }
++        Assert.True(horse > 0 && ox > 0, $"{horse} by horse, {ox} by ox");
++    }
++
++    [Fact]
++    public void AHorseWantsWaterAsWellAsGrain()
++    {
++        // One stands in the driest spot there is, another beside a village's well. Both have grain enough.
++        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(60); var s = r.Places.First(p => p.Living && p.Works.Exists(w => w is { Plan: "well", Done: true })); Point? dry = null;
++        for (int c = 0; c < r.Land.Kind.Length && dry == null; c += 97) { var at = Land.Middle(c); if (r.Land.Kind[c] is Terrain.Meadow or Terrain.Heath or Terrain.Forest && r.Places.All(p => Map.Distance(p.Centre, at) > 600) && !Land.Round(at, 400).Any(k => r.Land.Kind[k] is Terrain.Brook or Terrain.River)) dry = at; }
++        Assert.NotNull(dry); Settler Rider() { var f = r.Families[s.Families.First(i => r.Families[i] is { Gone: false, Trip: null })]; f.Horses = 1; var who = r.Settle(900_000); Assert.True(r.BuyHorse(who, s.Centre, f.Id)); who.Take(Ware.Grain, 60); who.Take(Ware.Bread, 20); return who; }
++        var led = Rider(); var kept = Rider();
++        void Night() { r.Water(led, dry!.Value); r.Water(kept, s.Centre); r.StepDay(); }
++        Night(); Night(); Assert.Equal(1, led.HorseDry); Assert.Contains("thirsty", led.HorseWord); Assert.Equal(0, kept.HorseDry); Assert.True(r.Mount(led, true) && r.Mount(kept, true)); Assert.True(led.Swifter < kept.Swifter * 0.8);
++        Assert.False(r.Water(led, dry!.Value)); Assert.True(r.Water(led, s.Centre)); Assert.Equal(0, led.HorseDry); Assert.False(r.Water(led, s.Centre));
++        for (int i = 0; i < 25 && led.HasHorse; i++) Night(); Assert.False(led.HasHorse); Assert.Contains("thirst", led.HorseWord);
++    }
++}
+-- 
+2.43.0
+

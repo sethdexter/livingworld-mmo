@@ -1,0 +1,222 @@
+From 8f80c684e2adbb7f36981ffbd2993ae507e4474c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 06:19:51 +0000
+Subject: [PATCH] A house built by hand that nobody sets a plank in for years
+ falls in
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                      | 31 ++++++++++++++----
+ godot/MainStone.cs                     |  4 ++-
+ src/LivingWorld.Sim/Realm/RealmWays.cs |  2 +-
+ src/LivingWorld.Sim/Realm/RealmWear.cs | 43 +++++++++++++++++++++++--
+ tests/LivingWorld.Tests/Ruin.cs        | 44 ++++++++++++++++++++++++++
+ 5 files changed, 114 insertions(+), 10 deletions(-)
+ create mode 100644 tests/LivingWorld.Tests/Ruin.cs
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index d690180f..c63deab1 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -837,6 +837,24 @@ public partial class RealmMain
+             Check(none != null && first is > 0 and < 4 && st.Worn < 2 && set + hired >= (int)worn - 1 && _realm.Leaks(me) == 0 && _realm.Walled(me, home) > tight - 0.001, $"without planks: {none} With them a spell sets {first}; in {days} days {set} more planks are set by their own hand, the roof is tight and the room {_realm.Walled(me, home):P0} shut again");
+             ClosePage();
+         }
++        // A hut nobody sets a plank in: seven years on it is all but gone, and half a year later it falls in.
++        async Task PlayRuin()
++        {
++            var place = _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var c = place.Centre; Point? found = null;
++            for (int i = 1; i < 900 && found == null; i++) { var p = new Point(c.X + Math.Cos(i * 0.7) * (24 + i * 0.4), c.Y + Math.Sin(i * 0.7) * (24 + i * 0.4)); var q = new Point(Math.Round(p.X / 2) * 2, Math.Round(p.Y / 2) * 2); if (!_houses.OnPlot(q, 12) && !_realm.ByWater(q) && place.Streets.Knows(q) && Enumerable.Range(0, 100).All(k => place.Streets.Knows(new Point(q.X - 9 + 2 * (k % 10), q.Y - 9 + 2 * (k / 10))) && _realm.WhyNotBuild(_self!, new Point(q.X - 9 + 2 * (k % 10), q.Y - 9 + 2 * (k / 10))) == null)) found = q; }
++            Check(found != null, "there is open ground by the village for a hut"); if (found == null) return; var spot = found.Value; var at = Main.V(spot); To(new Point(spot.X - 1, spot.Y - 6)); await Frames(5); var me = _self!;
++            var (up, _) = Hut(at.X, at.Z); TellBuilt(); await Frames(5); var st = _realm.SteadOf(me); var home = new Point(spot.X + 1, spot.Y + 1); void Stand(Point p) { _me.Teleport(Main.V(p)); _realm.Drink(me, p); }
++            int timber = st?.Timber ?? 0, pieces = _built.Lots.All.Sum(l => l.Pieces.Count); double first = _realm.DaysToFallIn(me) ?? 0; Check(up > 20 && timber > 50 && Math.Abs(first - 7.5 * World.DaysPerYear) < 1, $"a new hut of {pieces} pieces with {timber} planks in it has {first / World.DaysPerYear:0.#} years before it if nobody sets a plank"); if (st == null) return;
++            // Seven years away.
++            me.Lodges = true; _frames.Skip(24 * World.DaysPerYear * 7); me.Lodges = false; Stand(home); do Hour(); while (_frame.Hour != 11); Stand(home); await Frames(5);
++            double left = _realm.DaysToFallIn(me) ?? -1, leaks = _realm.Leaks(me); Check(left is > 0 and < 70 && leaks > 0.75 && _built.Lots.All.Sum(l => l.Pieces.Count) == pieces, $"seven years on it still stands: {st.Worn:0.#} planks spoiled, the roof lets in {leaks:P0} of the weather, {left:0} days are left");
++            Open("mine"); await Snap("01u-about-to-fall-in"); ClosePage();
++            // Seventy days more, and it comes down.
++            me.Lodges = true; _frames.Skip(24 * 70); me.Lodges = false; Stand(home); do Hour(); while (_frame.Hour != 11); Stand(home); await Frames(10);
++            int standing = _built.Lots.All.Sum(l => l.Pieces.Count); Check(me.HomeFellOn >= 0 && standing == 0 && _realm.PulledDown(me).Count == 0 && (_realm.SteadOf(me)?.Cells.Count ?? 0) == 0, $"on day {me.HomeFellOn} it fell in: {pieces - standing} pieces are off the ground, and nothing of it is left to the land");
++            Check(_realm.Events.Any(e => e.Text.Contains("has fallen in")), _realm.Events.LastOrDefault(e => e.Text.Contains("has fallen in"))?.Text ?? "the land was not told");
++            Open("mine"); await Snap("01v-fallen-in"); ClosePage();
++        }
+         // A hood and other clothes: things one has to have, and what hiding one's face costs.
+         async Task PlayGuise()
+         {
+@@ -915,11 +933,11 @@ public partial class RealmMain
+             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
+             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
+             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+             if (OS.GetCmdlineUserArgs().Contains("--guise-only")) await PlayGuise();
+             if (OS.GetCmdlineUserArgs().Contains("--camp-only")) await PlayCamp();
+             if (OS.GetCmdlineUserArgs().Contains("--chest-only")) await PlayChest();
+@@ -931,7 +949,8 @@ public partial class RealmMain
+             if (OS.GetCmdlineUserArgs().Contains("--door-only")) await PlayDoor();
+             if (OS.GetCmdlineUserArgs().Contains("--cheer-only")) await PlayCheer();
+             if (OS.GetCmdlineUserArgs().Contains("--wear-only")) await PlayWear();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
++            if (OS.GetCmdlineUserArgs().Contains("--ruin-only")) await PlayRuin();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+             {
+             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
+ 
+diff --git a/godot/MainStone.cs b/godot/MainStone.cs
+index 72ef2d24..b432fbbb 100644
+--- a/godot/MainStone.cs
++++ b/godot/MainStone.cs
+@@ -21,9 +21,11 @@ public partial class RealmMain
+     /// <summary>How the timber of what they built is weathering, and a button to see to it where they stand on it. At the head of the page once something wants doing, with the rest about the ground otherwise.</summary>
+     void WearRows(List<TownRow> rows, Settler me, bool first)
+     {
++        if (first && me.HomeFellOn >= 0 && _realm.Day - me.HomeFellOn < 30) rows.Add(new($"[color=#c9a227]What you built has fallen in{(_realm.Day == me.HomeFellOn ? " today" : $", {_realm.Day - me.HomeFellOn} {(_realm.Day - me.HomeFellOn == 1 ? "day" : "days")} ago")}. Nobody had set a plank in it for years. What was still sound of it lies where it stood, and whatever stood inside stands in the open.[/color]"));
+         if (_realm.SteadOf(me) is not { Timber: > 0 } st) return; double leaks = _realm.Leaks(me); int worn = (int)System.Math.Floor(st.Worn); string? why = _realm.WhyNotPatch(me, MyPoint); if (first != worn >= 1) return;
+         string roof = leaks > 0.66 ? "[color=#c9a227]The roof lets the weather in nearly as if there were none.[/color]" : leaks > 0.2 ? "[color=#c9a227]The roof has begun to let the weather in: a winter night under it takes more wood.[/color]" : leaks > 0 ? "The roof is no longer quite tight." : "The roof is tight.";
+-        string says = $"There are {st.Timber} planks in what you have built. Weather spoils about {st.Timber * 0.04:0.#} of them a year. {(worn < 1 ? "Nothing wants a plank yet." : $"[color=#e3a857]{worn}[/color] {(worn == 1 ? "wants" : "want")} making good.")} {roof}";
++        double years = (_realm.DaysToFallIn(me) ?? 0) / World.DaysPerYear; string falls = worn < 1 ? "" : years < 1 ? " [color=#d08770]Left as it is, it falls in within the year.[/color]" : $" Left as it is, it falls in in about {years:0} {(years < 1.5 ? "year" : "years")}.";
++        string says = $"There are {st.Timber} planks in what you have built. Weather spoils about {st.Timber * 0.04:0.#} of them a year. {(worn < 1 ? "Nothing wants a plank yet." : $"[color=#e3a857]{worn}[/color] {(worn == 1 ? "wants" : "want")} making good.")} {roof}{falls}";
+         if (worn >= 1) rows.Add(new($"{says}{(why != null ? $"\n[color=#998c75]{why}[/color]" : "")}", ("folk:patch", $"Set sound planks ({System.Math.Min(worn, me.Has(Ware.Plank))} of {worn})", why == null))); else rows.Add(new(says));
+         if (_realm.PatchOffer(me, MyPoint) is { } o) { var p = _realm.Souls[o.Who]; rows.Add(new($"{p.Name} would leave other work today and set {o.Planks} of your planks for [color=#e3a857]{o.Price:N0}[/color].", ("folk:havepatched", "Have it done", me.Coins >= o.Price))); }
+         else if (worn >= 1 && _realm.PlanksBy(me, MyPoint) < 1) rows.Add(new("[color=#998c75]With planks in your pack, or in a chest of yours a few steps off, somebody from the village might do it for pay.[/color]"));
+diff --git a/src/LivingWorld.Sim/Realm/RealmWays.cs b/src/LivingWorld.Sim/Realm/RealmWays.cs
+index ca337426..5b2242b8 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWays.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWays.cs
+@@ -50,7 +50,7 @@ public sealed partial class Realm
+     /// <summary>The squares of theirs that others have pulled down. The view takes its pieces off them and says so with <see cref="ClearedAway"/>.</summary>
+     public IReadOnlyCollection<Point> PulledDown(Settler who) => SteadOf(who)?.Down ?? (IReadOnlyCollection<Point>)Array.Empty<Point>();
+     /// <summary>The builder has cleared away what was left on the squares that were pulled down. They are open ground again.</summary>
+-    public void ClearedAway(Settler who) { if (SteadOf(who) is { Down.Count: > 0 } st) { st.Down.Clear(); who.Touch(); } }
++    public void ClearedAway(Settler who) { if (SteadOf(who) is { Down.Count: > 0 } st) { RotLying(st); st.Down.Clear(); who.Touch(); } }
+     /// <summary>Pays a household what it holds against them, as far as their coins go. Returns what was paid.</summary>
+     public long MakeGood(Settler who, int family)
+     {
+diff --git a/src/LivingWorld.Sim/Realm/RealmWear.cs b/src/LivingWorld.Sim/Realm/RealmWear.cs
+index ff3bc38b..3468a025 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWear.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWear.cs
+@@ -1,11 +1,19 @@
+ namespace LivingWorld.Sim;
+ 
++public sealed partial class Settler
++{
++    /// <summary>The day something they had built last fell in for want of planks, or -1.</summary>
++    public int HomeFellOn { get; internal set; } = -1;
++}
++
+ public sealed partial class Stead
+ {
+     /// <summary>The planks in everything that stands here, if whoever built has said (<see cref="Realm.TimberIn"/>). Nought while nobody has: then nothing of it weathers.</summary>
+     public int Timber { get; internal set; }
+     /// <summary>Planks' worth of it that weather has spoiled and nobody has made good yet.</summary>
+     public double Worn { get; internal set; }
++    /// <summary>The day it fell in for want of planks, or -1, and the share of its timber that was rotten then. Both are forgotten once what was left has been cleared away.</summary>
++    public int FellOn { get; internal set; } = -1; internal double Rotted;
+ }
+ 
+ // What somebody played has built by hand weathers as the villagers' houses do, by the same share of its timber a year, and wants planks now
+@@ -27,8 +35,39 @@ public sealed partial class Realm
+         if (timber is not { } said) return; int now = Math.Max(0, said); if (now == st.Timber) return;
+         if (now < st.Timber) st.Worn *= now / (double)st.Timber; st.Timber = now; st.Keeper.Touch();
+     }
+-    /// <summary>A day of weather on what stands by somebody's own hand.</summary>
+-    void SteadsWeather() { foreach (var st in _steads) if (st.Timber > 0 && st.Cells.Count > 0) st.Worn = Math.Min(st.Timber * SpoilsAtMost, st.Worn + st.Timber * RotsAYear / World.DaysPerYear); }
++    /// <summary>
++    /// A day of weather on what stands by somebody's own hand. With as much of its timber gone as ruins any building nobody mends
++    /// (<see cref="FallsIn"/>), it falls in.
++    /// </summary>
++    void SteadsWeather()
++    {
++        foreach (var st in _steads)
++        {
++            if (st.Timber <= 0 || st.Cells.Count == 0) continue; st.Worn += st.Timber * RotsAYear / World.DaysPerYear;
++            if (st.Worn >= st.Timber * FallsIn) FallIn(st);
++        }
++    }
++    /// <summary>
++    /// What nobody set a plank in for years comes down, every square of it, the way squares come down that people pull down: whoever shows the
++    /// building takes its pieces off (<see cref="PulledDown"/>) and says so (<see cref="ClearedAway"/>). Of the planks left lying then, the
++    /// rotten share is gone. What stood inside stands in the open.
++    /// </summary>
++    void FallIn(Stead st)
++    {
++        var down = st.Cells.ToList(); st.Rotted = Math.Clamp(st.Worn / st.Timber, 0, 1); st.FellOn = Day; foreach (var c in down) st.Down.Add(c); st.Cells.Clear(); st.Worn = 0; st.Timber = 0; st.Keeper.HomeFellOn = Day; HandChanged(down); st.Keeper.Touch();
++        var s = Nearest(down[0]); Tell("building", Map.Distance(s.Centre, down[0]) < 400 ? $"A house by {s.Name} that nobody had seen to for years has fallen in." : "A house out in the wilds that nobody had seen to for years has fallen in.");
++    }
++    /// <summary>True from the day what they built fell in for want of planks until what is left has been cleared away.</summary>
++    public bool FellIn(Settler who) => SteadOf(who) is { FellOn: >= 0 };
++    /// <summary>The days until what they built falls in if nobody sets a plank. Null where nothing of theirs weathers.</summary>
++    public double? DaysToFallIn(Settler keeper) => SteadOf(keeper) is { Timber: > 0, Cells.Count: > 0 } st ? Math.Max(0, (st.Timber * FallsIn - st.Worn) / (st.Timber * RotsAYear / World.DaysPerYear)) : null;
++    /// <summary>Where a house fell in, the rotten share of the planks left lying on its squares today is good for nothing.</summary>
++    void RotLying(Stead st)
++    {
++        if (st.FellOn < 0) return; var on = new HashSet<Point>(st.Down.Select(Stead.Square));
++        foreach (var s in _spills) if (s.Of == st.Keeper && s.Day == Day && !s.Free && s.Coins == 0 && s.Arms.Count == 0 && on.Contains(Stead.Square(s.At))) s.Goods[(int)Ware.Plank] = (int)Math.Floor(s.Goods[(int)Ware.Plank] * (1 - st.Rotted));
++        _spills.RemoveAll(s => s.Of == st.Keeper && s.Empty); st.FellOn = -1; st.Rotted = 0;
++    }
+ 
+     /// <summary>Why they cannot see to their building's timber here and now. Null if they can.</summary>
+     public string? WhyNotPatch(Settler who, Point at)
+diff --git a/tests/LivingWorld.Tests/Ruin.cs b/tests/LivingWorld.Tests/Ruin.cs
+new file mode 100644
+index 00000000..a956f38c
+--- /dev/null
++++ b/tests/LivingWorld.Tests/Ruin.cs
+@@ -0,0 +1,44 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>A house built by hand that nobody sets a plank in falls in when as much of its timber is gone as ruins any building nobody mends.</summary>
++public class Ruin
++{
++    static IEnumerable<Point> Round(Point p) => new[] { new Point(p.X + 2, p.Y), new Point(p.X - 2, p.Y), new Point(p.X, p.Y + 2), new Point(p.X, p.Y - 2) };
++    static Point[] Nine(Realm r, Settler who, Settlement place)
++    {
++        for (int i = 0; i < 900; i++)
++        {
++            var p = new Point(place.Centre.X + (10 + i * 0.2) * Math.Cos(i * 2.4), place.Centre.Y + (10 + i * 0.2) * Math.Sin(i * 2.4));
++            var all = Enumerable.Range(0, 9).Select(k => new Point(Math.Round(p.X / 2) * 2 + 1 + 2 * (k % 3), Math.Round(p.Y / 2) * 2 + 1 + 2 * (k / 3))).ToArray();
++            if (all.All(c => r.WhyNotBuild(who, c) == null) && r.WouldBeInTheWay(who, all) == null) return all;
++        }
++        throw new Xunit.Sdk.XunitException("no room for nine squares");
++    }
++
++    [Fact]
++    public void AHouseNobodySeesToFallsInAndOneThatIsSeenToStands()
++    {
++        var r = new Realm(new RealmOptions { Seed = 1 }); r.RunDays(2); var place = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First();
++        var gone = r.Settle(5000); var left = Nine(r, gone, place); var wallsLeft = left.SelectMany(p => Round(p).Where(q => !left.Contains(q)).Select(q => (p, q))).ToArray(); r.SetBuilt(gone, left, wallsLeft, null, left, 200);
++        var stays = r.Settle(5000); var kept = Nine(r, stays, place); var wallsKept = kept.SelectMany(p => Round(p).Where(q => !kept.Contains(q)).Select(q => (p, q))).ToArray(); r.SetBuilt(stays, kept, wallsKept, null, kept, 200);
++        // New, each has seven and a half years before it: three tenths of the timber at a twenty-fifth a year.
++        Assert.Equal(7.5 * World.DaysPerYear, r.DaysToFallIn(gone)!.Value, 6); Assert.Null(r.DaysToFallIn(r.Settle(0))); int years = 0; gone.Lodges = true; stays.Lodges = true;       // both are away, as the server has it for whoever is not playing; one comes by once a year
++        void Year() { for (int d = 0; d < World.DaysPerYear; d++) r.StepDay(); years++; if (stays.Has(Ware.Tool) < 1) stays.Take(Ware.Tool, 1); stays.Take(Ware.Plank, 12 - stays.Has(Ware.Plank)); while (r.PatchUp(stays, kept[4]) > 0) { } }
++        // Seven years: one is seen to each year and stays tight; the other only weathers, and its roof is nearly none.
++        for (int y = 0; y < 7; y++) Year(); var st = r.SteadOf(gone)!; Assert.Equal(56, st.Worn, 6); Assert.Equal(9, st.Cells.Count); Assert.False(r.FellIn(gone)); Assert.Equal(60, r.DaysToFallIn(gone)!.Value, 4); Assert.True(r.Leaks(gone) > 0.75);
++        Assert.True(r.SteadOf(stays)!.Worn < 3, $"{r.SteadOf(stays)!.Worn:0.##} planks still spoiled in the house that is seen to"); Assert.Equal(0, r.Leaks(stays)); Assert.True(r.DaysToFallIn(stays) > 7 * World.DaysPerYear);
++        // Half a year more and it comes down, every square, and the land hears of it. The other stands.
++        for (int d = 0; d < 55; d++) r.StepDay(); Assert.False(r.FellIn(gone)); for (int d = 0; d < 8; d++) r.StepDay(); Assert.True(r.FellIn(gone)); Assert.Empty(st.Cells); Assert.Equal(9, r.PulledDown(gone).Count); Assert.Equal(0, st.Timber); Assert.Null(r.DaysToFallIn(gone));
++        Assert.Contains(r.Events, e => e.Text.Contains("has fallen in")); Assert.Equal(0, r.Walled(gone, left[4])); Assert.Contains("Stand on what you have built", r.WhyNotPatch(gone, left[4])); Assert.NotNull(r.WhyNotBuild(gone, left[4]));
++        Assert.Equal(9, r.SteadOf(stays)!.Cells.Count); Assert.False(r.FellIn(stays)); Assert.Empty(r.PulledDown(stays));
++        // Saved and read again it is still down, and still to be cleared away.
++        var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = gone })); Assert.True(back.Land.Realm.FellIn(back.You)); Assert.Equal(9, back.Land.Realm.PulledDown(back.You).Count);
++        // Whoever shows the building takes the pieces off and leaves their planks and blocks lying, as for anything pulled down. Of a hundred planks the three tenths that were rotten are good for nothing; the blocks are whole.
++        var lying = r.LeaveLying(gone, left[0], 100, 10); Assert.NotNull(lying); r.ClearedAway(gone); Assert.False(r.FellIn(gone)); Assert.Empty(r.PulledDown(gone)); Assert.InRange(lying!.Has(Ware.Plank), 69, 70); Assert.Null(r.WhyNotBuild(gone, left[4]));
++        // Told that nothing stands there any more, the land forgets the place.
++        r.SetBuilt(gone, Array.Empty<Point>(), Array.Empty<(Point, Point)>(), null, Array.Empty<Point>(), 0); r.StepDay(); Assert.Null(r.SteadOf(gone));
++    }
++}
+-- 
+2.43.0
+

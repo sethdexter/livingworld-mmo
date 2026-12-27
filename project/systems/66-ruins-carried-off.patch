@@ -1,0 +1,343 @@
+From 49012e8c6f6627a70b6a103a0674d5f5b16425ca Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 09:21:25 +0000
+Subject: [PATCH] A ruin nobody builds up is carried off by its neighbours or
+ weathers away, and the ground is free
+
+Upper floors come down with the roof, and only what stood stays standing. A house
+left half built weathers too. A ruin costs what still stands of it. A household
+short of planks for its own house takes old timber from a ruin of its village that
+has stood a year, when the village asks less than the market (Realm.TimberTaken).
+A ruin weathers on, and when nothing stands it is gone and its plot is anybody's
+again (House.Gone, Realm.RuinsGone, Streets.Leave). Play-through --empty-only.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                         | 17 +++++++-
+ src/LivingWorld.Sim/Homes.cs              | 38 +++++++++++++++--
+ src/LivingWorld.Sim/Realm/RealmBench.cs   |  2 +-
+ src/LivingWorld.Sim/Realm/RealmFields.cs  |  2 +-
+ src/LivingWorld.Sim/Realm/RealmHolding.cs |  2 +-
+ src/LivingWorld.Sim/Realm/RealmStuff.cs   | 50 +++++++++++++++++++----
+ src/LivingWorld.Sim/Realm/RealmWork.cs    |  1 +
+ src/LivingWorld.Sim/Realm/Streets.cs      | 11 +++++
+ tests/LivingWorld.Tests/EmptyHouses.cs    | 42 +++++++++++++++++--
+ tests/LivingWorld.Tests/NeedsTests.cs     |  4 +-
+ 10 files changed, 148 insertions(+), 21 deletions(-)
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index f32dbe08..0312bb10 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -888,7 +888,22 @@ public partial class RealmMain
+             { int n = _realm.Houses.IndexOf(ruin); var seen = n < _frame.Homes.Length ? _frame.Homes[n].Standing : null; Check(seen != null && seen.Length == ruin.Standing().Count, $"the screen is told the {seen?.Length} pieces that stand (house {n} at {at.X:0},{at.Y:0}, facing {ruin.Pitch.Place.Facing:0.00}; {_realm.Houses.Count(h => h != ruin && Map.Distance(h.Pitch.Place.At, at) < 12)} other houses within 12 m)"); }
+             var empty = _realm.Places.Where(p => p.Living).SelectMany(p => p.Vacant).Where(h => h.Complete && h.Timber > 0).OrderByDescending(h => h.Worn / h.Timber).FirstOrDefault();
+             Check(empty != null, empty != null ? $"another stands empty with {empty.Worn:0.#} of its {empty.Timber} planks spoiled ({empty.Worn / empty.Timber:P0}); whoever moves in has that to make good" : "no house stands empty just now"); if (empty == null) return;
+-            var by = empty.Pitch.Place.At; Before(by); await Frames(20); await Snap("02b-standing-empty"); _rig.Zoom(1 / 1.7f);
++            var by = empty.Pitch.Place.At; Before(by); await Frames(20); await Snap("02b-standing-empty");
++            // A ruin nobody makes a home of: neighbours short of planks take it apart, and in the end the ground is free.
++            var stood = new Dictionary<int, int>(); House? taken = null; Settlement? whose = null; int more = 0;
++            for (int i = 0; i < 480 && taken == null; i++)
++            {
++                foreach (var p in _realm.Places.Where(p => p.Living)) foreach (var h in p.Vacant.Where(h => h.FellOn >= 0)) { int n = h.Standing().Count; if (stood.TryGetValue(h.Id, out int was) && n < was && n > 0) { taken = h; whose = p; } stood[h.Id] = n; }
++                if (taken == null) { me.Lodges = true; _frames.Skip(24 * 5); me.Lodges = false; more += 5; }
++            }
++            Check(taken != null, taken != null ? $"after {more} days more a ruin at {whose!.Name} (fallen on day {taken.FellOn}) is being taken apart by its neighbours: {taken.Standing().Count} pieces still stand; {_realm.TimberTaken} planks of old timber have been carried off in the land and {_realm.RuinsGone} ruins are gone altogether" : $"nobody took timber from a ruin in {more} days");
++            if (taken != null) { var spot = taken.Pitch.Place.At; Before(spot); do Hour(); while (_frame.Hour != 11); Before(spot); await Frames(20); await Snap("02c-being-taken-apart"); }
++            if (_realm.Houses.LastOrDefault(h => h.Gone) is { } gone)
++            {
++                var place = _realm.Places.OrderBy(p => Map.Distance(p.Centre, gone.Pitch.Middle)).First(); var spot = gone.Pitch.Place.At; Before(spot); await Frames(20); await Snap("02d-ground-free-again");
++                Check(gone.Standing().Count == 0 && !place.Streets.Built.Contains(gone.Pitch), $"nothing stands of a house at {place.Name} that fell on day {gone.FellOn}, and its ground is free");
++            }
++            _rig.Zoom(1 / 1.7f);
+         }
+         // A hood and other clothes: things one has to have, and what hiding one's face costs.
+         async Task PlayGuise()
+diff --git a/src/LivingWorld.Sim/Homes.cs b/src/LivingWorld.Sim/Homes.cs
+index 376341da..bbfdfd12 100644
+--- a/src/LivingWorld.Sim/Homes.cs
++++ b/src/LivingWorld.Sim/Homes.cs
+@@ -96,14 +96,44 @@ public sealed class House
+         Settle(true);
+     }
+ 
+-    /// <summary>The roof comes down, and with it what stood inside: walls, floors, stairs and chimney stand as they were. Returns how many pieces fell.</summary>
++    /// <summary>
++    /// The roof comes down, and with it the floors upstairs and what stood inside: walls, the floor on the ground, stairs and chimney stand
++    /// as they were. Only what stood can stay standing. Returns how many pieces fell.
++    /// </summary>
+     internal int Unroof()
+     {
+-        int stood = Standing().Count; Begin(_design);
+-        for (int i = 0; i < _shell; i++) _up![i] = Lots.PartOf(_plan![i].Piece)?.Role is not (Role.Roof or Role.Ridge);
+-        Settle(true); return stood - Standing().Count;
++        int stood = Standing().Count; var plan = Plan; var up = _up ?? Array.ConvertAll(plan, _ => true);
++        for (int i = 0; i < plan.Length; i++) up[i] = up[i] && i < _shell && !(Lots.PartOf(plan[i].Piece)?.Role is Role.Roof or Role.Ridge || Lots.PartOf(plan[i].Piece)?.Role == Role.Floor && plan[i].Y > 1);
++        _up = up; _old = null; _begun = 0; Stage = 0; Work = 0; Settle(true); return stood - Standing().Count;
+     }
+ 
++    /// <summary>
++    /// Somebody takes it apart for its timber, from the top down, as far as their day goes and no more planks than they asked for;
++    /// one piece at least if any stands. Returns the planks that were in what came down.
++    /// </summary>
++    internal int TakeDown(double days, int most)
++    {
++        if (_up == null) return 0;
++        double left = days * Carpentry.PlanksPerDay; int planks = 0, down = 0;
++        for (int i = _up.Length - 1; i >= 0 && planks < most; i--)
++        {
++            if (!_up[i]) continue;
++            double need = Architect.Effort(Plan[i].Piece) * Carpentry.TakingDown; if (need > left && down > 0) break;
++            left -= need; _up[i] = false; down++; planks += Lots.PartOf(Plan[i].Piece)?.Planks ?? 0;
++        }
++        if (down > 0) { _old = null; _begun = 0; Settle(true); }
++        return planks;
++    }
++
++    /// <summary>What is left of it comes down: nothing stands on the plot any more.</summary>
++    internal void Crumble() { Array.Fill(_up ??= new bool[Plan.Length], false); _old = null; _begun = 0; Planks = 0; Stage = 0; Work = 0; Settle(true); }
++
++    /// <summary>True once nothing stands of it and the ground it stood on is anybody's again.</summary>
++    public bool Gone { get; internal set; }
++
++    /// <summary>How much of the work of putting it up still stands, from nothing to all of it.</summary>
++    public double StandingShare => _up == null ? 1 : ShellEffort(all: true) is > 0 and var all ? 1 - ShellEffort(all: false) / all : 0;
++
+     double ShellEffort(bool all)
+     {
+         double sum = 0; var plan = Plan;
+diff --git a/src/LivingWorld.Sim/Realm/RealmBench.cs b/src/LivingWorld.Sim/Realm/RealmBench.cs
+index c8d98de9..9aecd657 100644
+--- a/src/LivingWorld.Sim/Realm/RealmBench.cs
++++ b/src/LivingWorld.Sim/Realm/RealmBench.cs
+@@ -36,7 +36,7 @@ public sealed partial class Realm
+     {
+         if (PlaceAt(at) is not { } s) return "A workshop wants people about it. Look for a spot in a village.";
+         if (Shuns(s, who)) return "They will not have you here.";
+-        if (Land.Wet(at) || StripAt(at) != null || Houses.Any(h => h.Pitch.Covers(at)) || _benches.Exists(x => Map.Distance(x.At, at) < 4) || s.Works.Exists(w => Map.Distance(w.Place.At, at) < 5)) return "There is no room for it on this spot.";
++        if (Land.Wet(at) || StripAt(at) != null || Houses.Any(h => !h.Gone && h.Pitch.Covers(at)) || _benches.Exists(x => Map.Distance(x.At, at) < 4) || s.Works.Exists(w => Map.Distance(w.Place.At, at) < 5)) return "There is no room for it on this spot.";
+         return null;
+     }
+     bool Shuns(Settlement s, Settler who) => FineOn(who, s.Id) > 0;
+diff --git a/src/LivingWorld.Sim/Realm/RealmFields.cs b/src/LivingWorld.Sim/Realm/RealmFields.cs
+index 0a2f5d27..33095d97 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFields.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFields.cs
+@@ -96,7 +96,7 @@ public sealed partial class Realm
+         return true;
+     }
+     static double Off(Point p, Point a, Point b) { double x = b.X - a.X, y = b.Y - a.Y, t = Math.Clamp(((p.X - a.X) * x + (p.Y - a.Y) * y) / Math.Max(1e-9, x * x + y * y), 0, 1); return Map.Distance(p, new(a.X + x * t, a.Y + y * t)); }
+-    (List<Common>, List<House>, List<Settlement>) Round(Point p) => (CommonsNear(p, 130).ToList(), Houses.Where(h => Map.Distance(h.Pitch.Middle, p) < 150).ToList(), Places.Where(s => s.Living && s.Wall != null && Map.Distance(s.Centre, p) < s.Streets.Reach + 220).ToList());
++    (List<Common>, List<House>, List<Settlement>) Round(Point p) => (CommonsNear(p, 130).ToList(), Houses.Where(h => !h.Gone && Map.Distance(h.Pitch.Middle, p) < 150).ToList(), Places.Where(s => s.Living && s.Wall != null && Map.Distance(s.Centre, p) < s.Streets.Reach + 220).ToList());
+     static double Lumpy(Point p, double size, int which)
+     {
+         double x = p.X / size, y = p.Y / size; int i = (int)Math.Floor(x), k = (int)Math.Floor(y); x -= i; y -= k; x = x * x * (3 - 2 * x); y = y * y * (3 - 2 * y);
+diff --git a/src/LivingWorld.Sim/Realm/RealmHolding.cs b/src/LivingWorld.Sim/Realm/RealmHolding.cs
+index 0a459a23..f09ec604 100644
+--- a/src/LivingWorld.Sim/Realm/RealmHolding.cs
++++ b/src/LivingWorld.Sim/Realm/RealmHolding.cs
+@@ -99,7 +99,7 @@ public sealed partial class Realm
+         }
+         if (Village(at) is not { } s) return new(Footing.None, null, null, false, 0, -1, "This is too far from any village. Nobody here would plough with you, or buy what you grew.");
+         if (Map.Distance(at, s.Centre) < s.Streets.Reach + 8) return new(Footing.None, null, null, false, 0, -1, "This is where people build.");
+-        if (!Ploughable(at, null, CommonsNear(at, 130).ToList(), Houses.Where(h => Map.Distance(h.Pitch.Middle, at) < 150).ToList(), Places.Where(p => p.Living && p.Wall != null).ToList())) return new(Footing.None, null, null, false, 0, -1, "Nothing would grow here, or it is in the way.");
++        if (!Ploughable(at, null, CommonsNear(at, 130).ToList(), Houses.Where(h => !h.Gone && Map.Distance(h.Pitch.Middle, at) < 150).ToList(), Places.Where(p => p.Living && p.Wall != null).ToList())) return new(Footing.None, null, null, false, 0, -1, "Nothing would grow here, or it is in the way.");
+         return Offer(Footing.New, null, null, false, 0.4, 0.4 * Thick(at), 0);
+ 
+         Turf Offer(Footing what, Croft? x, Common? c, bool high, double size, double rough, double yields)
+diff --git a/src/LivingWorld.Sim/Realm/RealmStuff.cs b/src/LivingWorld.Sim/Realm/RealmStuff.cs
+index 723c6684..a5554096 100644
+--- a/src/LivingWorld.Sim/Realm/RealmStuff.cs
++++ b/src/LivingWorld.Sim/Realm/RealmStuff.cs
+@@ -54,23 +54,54 @@ public sealed partial class Realm
+     }
+     /// <summary>How many houses have fallen into ruin with nobody living in them, and how many ruins a household has taken to build up again.</summary>
+     public int HousesFallen, RuinsTaken;
++    /// <summary>How many ruins are gone altogether, their ground free again, and how many planks neighbours have carried off from ruins for their own houses.</summary>
++    public int RuinsGone, TimberTaken;
++    /// <summary>A ruin is left standing this long for somebody to make a home of before its neighbours take timber from it.</summary>
++    public const int RuinLeftAlone = World.DaysPerYear;
+     /// <summary>
+     /// A house nobody lives in weathers like any other, and nobody sets a plank in it. Whoever moves in finds it as it is by then. When as
+-    /// much of its timber is gone as ruins any building nobody mends, the roof comes down and what stood under it is spoiled: the walls
+-    /// that still stand are a start for a household that builds there again, and no home for anybody until then.
++    /// much of its timber is gone as ruins any building nobody mends, the roof comes down with the floors upstairs and what stood under
++    /// them is spoiled: the walls that still stand are a start for a household that builds there again, and no home for anybody until
++    /// then. A ruin goes on weathering, and after as long again nothing stands and the ground is anybody's. A house left half built
++    /// goes the same way.
+     /// </summary>
+     void EmptyHousesWeather()
+     {
+-        foreach (var s in Places) foreach (var h in s.Vacant)
++        foreach (var s in Places) for (int n = s.Vacant.Count - 1; n >= 0; n--)
+         {
+-            if (!h.Complete || h.Timber <= 0) continue; h.Worn += h.Timber * RotsAYear / World.DaysPerYear * (0.7 + 0.6 * Own(h.Id, Year, 81));
++            var h = s.Vacant[n]; if (h.Timber <= 0) continue;
++            h.Worn += h.Timber * RotsAYear / World.DaysPerYear * (0.7 + 0.6 * Own(h.Id, Year, 81));
+             if (h.Worn < h.Timber * FallsIn) continue;
+-            if (h.Unroof() == 0 || h.Complete) h.RaisedTo(1 - FallsIn); h.Worn = 0; h.FellOn = Day; HousesFallen++;
+-            if (s.Living) Tell("building", $"A house at {s.Name} that stood empty for years has fallen into ruin.");
++            h.Worn = 0;
++            if (h.FellOn >= 0) { h.Crumble(); Cleared(h, s); if (s.Living) Tell("building", $"Nothing stands any more of a ruin at {s.Name}. The ground is anybody's again."); continue; }
++            bool whole = h.Complete; if (h.Unroof() == 0 && whole) h.RaisedTo(1 - FallsIn);
++            h.FellOn = Day; HousesFallen++;
++            if (s.Living) Tell("building", whole ? $"A house at {s.Name} that stood empty for years has fallen into ruin." : $"A house at {s.Name} that was never finished has fallen into ruin.");
+         }
+     }
+-    /// <summary>How much of an empty house is still good: what has not spoiled of one that stands, what is left standing of a ruin.</summary>
+-    static double SoundShare(House h) => h.FellOn >= 0 ? 1 - FallsIn : h.Complete && h.Timber > 0 ? Math.Clamp(1 - h.Worn / h.Timber, 0, 1) : 1;
++    /// <summary>Nothing stands of it: it is no house of the village any more, and people walk and build over the ground.</summary>
++    void Cleared(House h, Settlement s) { s.Vacant.Remove(h); h.Gone = true; s.Streets.Leave(h.Pitch); RuinsGone++; }
++    /// <summary>What the village asks for a plank out of a ruin: the rate at which it would sell the ruin whole.</summary>
++    static double OldTimber(House ruin, Settlement s) => Architect.Cost(ruin.Design) * 0.25 * s.Market.Level / Math.Max(1, ruin.Timber);
++    /// <summary>
++    /// A household that wants planks for its own house and has none goes to a ruin of its village that nobody has made a home of, if
++    /// the village asks less for old timber than the market does for new: a day taking it apart from the top, seven planks in ten
++    /// still sound. When the last piece is down the ground is free. Returns the planks brought away.
++    /// </summary>
++    int Salvage(Soul p, Family f, Settlement s, double rate, int want)
++    {
++        if (want <= 0 || s.Vacant.Count == 0) return 0;
++        House? ruin = null; double near = double.MaxValue; var from = f.Home?.Pitch.Middle ?? s.Centre;
++        foreach (var h in s.Vacant) if (h.FellOn >= 0 && Day - h.FellOn >= RuinLeftAlone && Map.Distance(h.Pitch.Middle, from) is var d && d < near) { ruin = h; near = d; }
++        if (ruin == null) return 0;
++        double ask = OldTimber(ruin, s); if (ask >= s.Market.Price[(int)Ware.Plank] || f.Coins < ask * 2) return 0;
++        int most = (int)Math.Min(want / (1 - FallsIn) + 1, f.Coins / ask), sound = (int)Math.Round(ruin.TakeDown(rate, most) * (1 - FallsIn));
++        long price = (long)Math.Ceiling(sound * ask); f.Coins -= price; s.Treasury += price; TimberTaken += sound;
++        p.AtHome = false; p.At = ruin.Pitch.On(3 * (Own(p.Id, Day, 4) - 0.5), Pitch.Front + 1); p.Doing = Doing.Build; p.Acting = Job.Builder;
++        if (ruin.Standing().Count == 0) { Cleared(ruin, s); if (s.Living) Tell("building", $"The last of a ruin at {s.Name} has been carried off for its timber. The ground is anybody's again."); }
++        return sound;
++    }
++    static double SoundShare(House h) => h.FellOn >= 0 || !h.Complete ? h.StandingShare : h.Timber > 0 ? Math.Clamp(1 - h.Worn / h.Timber, 0, 1) : 1;
+     /// <summary>How badly a family's roof lets the weather in, from 0 to 1.</summary>
+     static double Leaks(Family f) => f.Home is { Complete: true, Timber: > 0 } h ? Leaking(f.Worn, h.Timber) : 0;
+ 
+@@ -79,7 +110,8 @@ public sealed partial class Realm
+     {
+         if (f.Home is not { Complete: true } h || f.Worn < 3 + 9 * (1 - Head(f)!.Nature.Careful)) return false;
+         double most = Math.Min(f.Worn, Carpentry.PlanksPerDay * Math.Max(0.45, p.SkillAt(Job.Builder))), sawn = Math.Min(most, f.Stock[(int)Ware.Plank]), logs = Math.Min((most - sawn) / Labour.PlanksPerLog, Math.Max(0, f.Stock[(int)Ware.Log] - (Season == 3 ? 3 : 1)));
+-        double done = sawn + logs * Labour.PlanksPerLog; if (done < 2) return false;
++        double done = sawn + logs * Labour.PlanksPerLog;
++        if (done < 2) { int got = Salvage(p, f, Places[f.Place], Math.Max(0.45, p.SkillAt(Job.Builder)) * Math.Clamp(p.Health, 0.3, 1), (int)Math.Ceiling(f.Worn)); if (got <= 0) return false; f.Stock[(int)Ware.Plank] += got; WearTool(f); return true; }
+         f.Stock[(int)Ware.Plank] -= (float)sawn; f.Stock[(int)Ware.Log] -= (float)logs; f.Worn -= done; WearTool(f); Learn(p, Job.Builder);
+         p.Doing = Doing.Build; p.Acting = Job.Builder; p.AtHome = false; p.At = h.Pitch.On(3 * (Own(p.Id, Day, 4) - 0.5), Pitch.Front + 1); return true;
+     }
+diff --git a/src/LivingWorld.Sim/Realm/RealmWork.cs b/src/LivingWorld.Sim/Realm/RealmWork.cs
+index eb907a39..ea9eec5e 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWork.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWork.cs
+@@ -263,6 +263,7 @@ public sealed partial class Realm
+         double rate = Math.Max(0.45, p.SkillAt(Job.Builder)) * Math.Clamp(p.Health, 0.3, 1);
+         TakePlanks(f, 60); p.AtHome = false; p.At = h.Pitch.On(3 * (Own(p.Id, Day, 4) - 0.5), Pitch.Front + 1); p.Doing = Doing.Build; p.Acting = Job.Builder;
+         if (h.Planks > 0 && h.Build(rate, Roofed(f)) > 0.15) { Learn(p, Job.Builder); WearTool(f); return true; }
++        if (Salvage(p, f, s, rate, h.PlanksWanted(6)) is > 0 and var old) { h.Planks += old; WearTool(f); return true; }      // old timber out of a ruin
+         int logs = (int)Math.Min(5, f.Stock[(int)Ware.Log] - 1);
+         if (logs >= 2) { f.Stock[(int)Ware.Log] -= logs; h.Planks += logs * Labour.PlanksPerLog; WearTool(f); return true; }     // hewn on the plot
+         return Fell(p, f, s, 7);
+diff --git a/src/LivingWorld.Sim/Realm/Streets.cs b/src/LivingWorld.Sim/Realm/Streets.cs
+index 219301bd..2ec63150 100644
+--- a/src/LivingWorld.Sim/Realm/Streets.cs
++++ b/src/LivingWorld.Sim/Realm/Streets.cs
+@@ -162,6 +162,17 @@ public sealed class Streets
+         if (far > _half - 70) Spread(_half + 80);
+     }
+ 
++    /// <summary>Nothing stands on a plot any more: people walk over it and may build there again.</summary>
++    public void Leave(Pitch pitch)
++    {
++        if (!_all.Remove(pitch)) return;
++        Changed = true; _plotAt.Remove(pitch.Place.At); if (_pinned.TryGetValue(Square(pitch.Middle), out var here)) here.Remove(pitch);
++        foreach (int c in CellsOf(pitch)) _solid[c] = _land.KindAt(_field.Middle(c)) is Terrain.Sea or Terrain.River;
++        foreach (var other in _all) if (Map.Distance(other.Middle, pitch.Middle) < other.Reach + pitch.Reach + 4) foreach (int c in CellsOf(other)) _solid[c] = true;
++        foreach (var p in _hand) if (_field.At(p) is >= 0 and var c) _solid[c] = true;
++        _known.Clear();
++    }
++
+     /// <summary>Works out afresh what each cell costs to cross and how far everything is from the well.</summary>
+     public void Think()
+     {
+diff --git a/tests/LivingWorld.Tests/EmptyHouses.cs b/tests/LivingWorld.Tests/EmptyHouses.cs
+index d9b1c45e..3b388dc8 100644
+--- a/tests/LivingWorld.Tests/EmptyHouses.cs
++++ b/tests/LivingWorld.Tests/EmptyHouses.cs
+@@ -10,7 +10,7 @@ public class EmptyHouses
+     public void AnEmptyHouseWeathersIsTakenAsItIsAndFallsIntoRuinInTheEnd()
+     {
+         var r = new Realm(new RealmOptions { Seed = 1 }); var worn = new Dictionary<int, double>(); var pieces = new Dictionary<int, int>(); int rose = 0, movedIn = 0, withWork = 0, fell = 0, rebuilt = 0, heard = 0; double mostTaken = 0;
+-        for (int d = 0; d < 16 * World.DaysPerYear && (fell == 0 || withWork == 0 || d < 9 * World.DaysPerYear); d++)
++        for (int d = 0; d < 24 * World.DaysPerYear && (fell == 0 || withWork == 0 || d < 9 * World.DaysPerYear); d++)
+         {
+             int ruins = r.RuinsTaken; r.StepDay(); var empty = r.Places.SelectMany(p => p.Vacant).ToDictionary(h => h.Id);
+             foreach (var (id, was) in worn.ToList())
+@@ -27,14 +27,50 @@ public class EmptyHouses
+                 {
+                     // Nobody came in time: the roof is down. What stands is no home, and no more than a start.
+                     fell++; Assert.False(h.Complete); Assert.Equal(r.Day - 1, h.FellOn); Assert.Equal(0, h.Worn); Assert.True(h.Stage < House.Finished); Assert.True(was >= h.Timber * 0.29, $"house {id} fell with only {was:0.0} of {h.Timber} planks spoiled");
+-                    Assert.True(h.Standing().Count < pieces[id], "nothing came down"); Assert.True(h.Standing().Count > pieces[id] / 3, "nearly all of it came down"); var place = r.Places.Single(p => p.Vacant.Contains(h)); if (place.Living) { heard++; Assert.Contains(r.Events, e => e.Text.Contains(place.Name) && e.Text.Contains("has fallen into ruin")); }
++                    Assert.True(h.Standing().Count < pieces[id], "nothing came down"); Assert.DoesNotContain(h.Standing(), x => Lots.PartOf(x.Piece)?.Role is Role.Roof or Role.Ridge || Lots.PartOf(x.Piece)?.Role == Role.Floor && x.Y > 1); Assert.True(h.Standing().Count > pieces[id] / 3, "nearly all of it came down"); var place = r.Places.Single(p => p.Vacant.Contains(h)); if (place.Living) { heard++; Assert.Contains(r.Events, e => e.Text.Contains(place.Name) && e.Text.Contains("has fallen into ruin")); }
+                 }
+             }
+             foreach (var h in empty.Values) if (h.Complete) { worn[h.Id] = h.Worn; pieces[h.Id] = h.Standing().Count; }
+             rebuilt += r.RuinsTaken - ruins;
+         }
+         Assert.True(rose > 1000, $"only {rose} days of any house standing empty"); Assert.True(movedIn > 10, $"only {movedIn} empty houses were moved into"); Assert.True(withWork > 0, "nobody moved into a house that had weathered while empty");
+-        Assert.True(fell > 0, "no empty house fell into ruin"); Assert.Equal(fell, r.HousesFallen); Assert.True(mostTaken < 0.3, $"a house was moved into with {mostTaken:P0} of its timber gone");
++        Assert.True(fell > 0, "no empty house fell into ruin"); Assert.True(fell <= r.HousesFallen); Assert.True(mostTaken < 0.3, $"a house was moved into with {mostTaken:P0} of its timber gone");
+         Assert.Equal(rebuilt, r.RuinsTaken); Assert.Equal(r.CoinsBrought, r.CountCoins());
+     }
++
++    /// <summary>
++    /// A ruin nobody makes a home of does not stand for ever: after a year households of the village that are short of planks take it
++    /// apart from the top and pay the village for the old timber, and what nobody carries off weathers away. Then the ground is free.
++    /// </summary>
++    [Fact]
++    public void ARuinNobodyBuildsUpIsCarriedOffOrWeathersAwayAndTheGroundIsFree()
++    {
++        var r = new Realm(new RealmOptions { Seed = 1 }); int carried = 0, days = 0, gone = 0, homes = 0;
++        for (int d = 0; d < 27 * World.DaysPerYear && (gone == 0 || carried == 0); d++)
++        {
++            if (r.HousesFallen == 0) { r.StepDay(); continue; }
++            var ruins = r.Places.SelectMany(p => p.Vacant.Where(h => h.FellOn >= 0).Select(h => (House: h, Place: p, Stood: h.Standing().Count))).ToList(); int timber = r.TimberTaken, went = r.RuinsGone, today = r.Day;
++            r.StepDay(); int taken = 0;
++            foreach (var (h, place, stood) in ruins)
++            {
++                if (place.Vacant.Contains(h))
++                {
++                    // Still a ruin: nothing is put up on it, and if less stands somebody took timber, which nobody does in its first year.
++                    Assert.True(h.FellOn >= 0 && !h.Gone && h.Household < 0); Assert.True(h.Standing().Count <= stood, "something was put up on a ruin nobody has taken");
++                    if (h.Standing().Count < stood) { taken++; Assert.True(today - h.FellOn >= Realm.RuinLeftAlone, $"a ruin was taken apart {today - h.FellOn} days after it fell"); Assert.True(place.Living); }
++                }
++                else if (h.Gone)
++                {
++                    gone++; Assert.Empty(h.Standing()); Assert.True(h.Household < 0); Assert.DoesNotContain(h.Pitch, place.Streets.Built); Assert.True(place.Streets.Open(h.Pitch.Middle), "people still walk round ground where nothing stands");
++                    if (stood > 0 && r.TimberTaken > timber) taken++;
++                }
++                else { homes++; Assert.True(h.Household >= 0 && h.FellOn < 0, "a ruin left the village's empty houses without a household or a trace"); }
++            }
++            Assert.Equal(went + ruins.Count(x => x.House.Gone), r.RuinsGone);
++            if (r.TimberTaken > timber) { Assert.True(taken > 0, "timber was carried off and every ruin stands as it did"); carried += r.TimberTaken - timber; days++; }
++            else Assert.True(taken == 0 || ruins.Any(x => x.House.Gone), "less stands of a ruin and nobody has the timber");
++        }
++        Assert.True(gone > 0, "no ruin was ever gone"); Assert.True(carried > 0, "nobody ever took timber from a ruin"); Assert.Equal(carried, r.TimberTaken);
++        Assert.Equal(r.CoinsBrought, r.CountCoins());
++    }
+ }
+diff --git a/tests/LivingWorld.Tests/NeedsTests.cs b/tests/LivingWorld.Tests/NeedsTests.cs
+index f1374c18..ad1b867e 100644
+--- a/tests/LivingWorld.Tests/NeedsTests.cs
++++ b/tests/LivingWorld.Tests/NeedsTests.cs
+@@ -116,7 +116,9 @@ public class WhatPeopleNeed
+                 if (a.Events.Count(e => e.Kind == "raid") == told) continue;
+                 if (!x.TrollsWon) { b.StrikesBy(14); b.StrikesBy(x.Hour); b.StrikesBy(24); Assert.Equal(a.CountCoins(), b.CountCoins()); Assert.Equal(a.Events[^1].Text, b.Events[^1].Text); continue; }
+                 // The households that were there when the band came, wherever they are after: robbed people may flee the place.
+-                var homes = b.Places[x.Place].Families.ToList(); double Grain(Realm r) => homes.Sum(i => (double)r.Families[i].Stock[0]); var who = b.Settle(0); double before = Grain(b); var same = b.Fights[^1]; Assert.Empty(same.Fallen);
++                var homes = b.Places[x.Place].Families.ToList(); double Grain(Realm r) => homes.Sum(i => (double)r.Families[i].Stock[0]);
++                if (Grain(b) < 10) { b.StrikesBy(24); continue; }       // a village with next to no grain in the house shows nothing either way
++                var who = b.Settle(0); double before = Grain(b); var same = b.Fights[^1]; Assert.Empty(same.Fallen);
+                 foreach (int t in same.Trolls.Take(same.Trolls.Count * 2 / 3 + 1)) b.Slay(who, t);
+                 b.StrikesBy(24); Assert.False(same.TrollsWon); Assert.Equal(before, Grain(b), 1); Assert.True(Grain(a) < before - 1); Assert.Equal(b.CoinsBrought, b.CountCoins());
+                 // In the other the haul is on its way. Whoever is brought down with it gives up their share.
+-- 
+2.43.0
+

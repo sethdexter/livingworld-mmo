@@ -1,0 +1,962 @@
+diff --git a/src/LivingWorld.Sim/Model.cs b/src/LivingWorld.Sim/Model.cs
+index 4aeae61..420e009 100644
+--- a/src/LivingWorld.Sim/Model.cs
++++ b/src/LivingWorld.Sim/Model.cs
+@@ -3,7 +3,7 @@ namespace LivingWorld.Sim;
+ public enum Good { Grain, Bread, Wood, Ore, Tool, Cloth }
+ public enum Job { None, Farmer, Baker, Woodcutter, Miner, Smith, Carter, Builder, Guard, Healer, Innkeeper, Forager, Warrior,
+     // Those of the wider land.
+-    Herder, Gardener, Fisher, Hunter, Quarryman, CharcoalBurner, Sawyer, Potter, Miller, Butcher, Grocer, Brewer, Weaver, Tailor, Tanner, Shoemaker, Chandler, Joiner, Priest, Scribe, Merchant }
++    Herder, Gardener, Fisher, Hunter, Quarryman, CharcoalBurner, Sawyer, Potter, Miller, Butcher, Grocer, Brewer, Weaver, Tailor, Tanner, Shoemaker, Chandler, Joiner, Priest, Scribe, Merchant, Coachman }
+ public enum Side { Town, Trolls }
+ public enum Place { Home, Work, Market, Inn, Road, Jail, Camp, Warband, Out, Visit }
+ public enum Site { EastBridge, NorthBridge, Farms, Town }
+diff --git a/src/LivingWorld.Sim/Realm/Callings.cs b/src/LivingWorld.Sim/Realm/Callings.cs
+index 72db33b..1a7d13d 100644
+--- a/src/LivingWorld.Sim/Realm/Callings.cs
++++ b/src/LivingWorld.Sim/Realm/Callings.cs
+@@ -66,7 +66,10 @@ public static class Callings
+         new(Job.Scribe, "scribe", Haunt.Home, 0, L((Ware.Writing, 4)), L((Ware.Hide, 0.4)), 0, "writing_desk") { Kit = L((Ware.Plank, 4)), KitDays = 1, KitName = "a writing desk" },
+         new(Job.Grocer, "grocer", Haunt.Home, 0, L(), L(), 3000, "crate"),
+         new(Job.Merchant, "merchant", Haunt.Round, 0, L(), L(), 5000, "chest_ironbound"),
++        new(Job.Coachman, "coachman", Haunt.Round, 0, L(), L()) { Kit = L((Ware.Plank, 30), (Ware.Tool, 4), (Ware.Leather, 5)), KitDays = 8, KitName = "a coach" },
+     };
++    /// <summary>What newcomers may have learned where they come from. Nobody drove a coach there.</summary>
++    public static readonly Livelihood[] Learned = All.Where(c => c.Job != Job.Coachman).ToArray();
+     static readonly Livelihood?[] ByJob = Enum.GetValues<Job>().Select(j => All.FirstOrDefault(c => c.Job == j)).ToArray();
+     public static Livelihood? Of(Job job) => ByJob[(int)job];
+     /// <summary>The callings that make a thing.</summary>
+diff --git a/src/LivingWorld.Sim/Realm/Realm.cs b/src/LivingWorld.Sim/Realm/Realm.cs
+index 8ad76a4..f01432f 100644
+--- a/src/LivingWorld.Sim/Realm/Realm.cs
++++ b/src/LivingWorld.Sim/Realm/Realm.cs
+@@ -12,6 +12,8 @@ public sealed class RealmOptions
+     public bool Trolls = true; public int FirstTrolls = 22;
+     /// <summary>Whether there are wolves and boar to be met with. See <see cref="Realm.Wolves"/>.</summary>
+     public bool Wolves;
++    /// <summary>Whether people travel between markets for their own reasons and may live by driving them. See <see cref="Realm.Coaches"/>.</summary>
++    public bool Coaches;
+ }
+ 
+ /// <summary>
+@@ -142,7 +144,7 @@ public sealed partial class Realm
+         foreach (var p in new[] { a, b })
+         {
+             p.Skills[Job.Farmer] = 0.8f + 0.3f * (float)_rng.Unit(); p.Skills[Job.Woodcutter] = 0.7f;
+-            if (_rng.Chance(0.55)) p.Skills[Callings.All[_rng.Next(Callings.All.Length)].Job] = 0.9f + 0.4f * (float)_rng.Unit();
++            if (_rng.Chance(0.55)) p.Skills[Callings.Learned[_rng.Next(Callings.Learned.Length)].Job] = 0.9f + 0.4f * (float)_rng.Unit();
+         }
+         f.Coins = 2500 + (long)(9000 * Math.Pow(_rng.Unit(), 1.6)); BringsTools(f, s); CoinsBrought += f.Coins;
+         double eats = Eats(f);
+@@ -187,7 +189,7 @@ public sealed partial class Realm
+         foreach (var f in Families) { People += f.Members.Count; Places[f.Place].People += f.Members.Count; }
+     }
+ 
+-    public long CountCoins() => Families.Sum(f => f.Coins) + Places.Sum(s => s.Treasury) + Clans.Sum(c => c.Coins) + PlayersCoins + _guilds.Sum(g => g.Chest);
++    public long CountCoins() => Families.Sum(f => f.Coins) + Places.Sum(s => s.Treasury) + Clans.Sum(c => c.Coins) + PlayersCoins + CoachCoins + _guilds.Sum(g => g.Chest);
+ 
+     // ---- a day ----
+ 
+@@ -202,11 +204,12 @@ public sealed partial class Realm
+         Outspan();
+         WaterDay();
+         foreach (var s in Places) if (s.Living) Drive(s);
++        KnowsKin(); RoadsDay();
+         HireOut();
+         foreach (var f in Families) if (!f.Gone) Work(f);
+         foreach (var f in Families) if (f.Trip != null) Travel(f);
+         foreach (var s in Places) if (s.Living) Beasts(s);
+-        HorsesDay();
++        HorsesDay(); CoachHorsesEat();
+         WildStock.Grow(Season); GardensGrow(); WolvesDay();
+         PlayersDay();
+         foreach (var m in Markets) { Trade(m); HorseFair(m); }
+diff --git a/src/LivingWorld.Sim/Realm/RealmBench.cs b/src/LivingWorld.Sim/Realm/RealmBench.cs
+index 9aecd65..a67b296 100644
+--- a/src/LivingWorld.Sim/Realm/RealmBench.cs
++++ b/src/LivingWorld.Sim/Realm/RealmBench.cs
+@@ -29,7 +29,7 @@ public sealed partial class Realm
+     public const double AtTheBench = 2.6;
+     public Bench? ShopAt(Settler who, Point at) => _benches.Where(x => x.Keeper == who && Map.Distance(x.At, at) <= AtTheBench).OrderBy(x => Map.Distance(x.At, at)).FirstOrDefault();
+     /// <summary>The crafts somebody can follow by themselves: those that make a thing, with gear.</summary>
+-    public static readonly IReadOnlyList<Livelihood> OwnCrafts = Callings.All.Where(c => c.Kit.Length > 0 && !Callings.Service(c.Makes[0].W)).ToArray();
++    public static readonly IReadOnlyList<Livelihood> OwnCrafts = Callings.All.Where(c => c.Kit.Length > 0 && c.Makes.Length > 0 && !Callings.Service(c.Makes[0].W)).ToArray();
+ 
+     /// <summary>Why no workshop can stand here, or null.</summary>
+     public string? NoShop(Settler who, Point at)
+diff --git a/src/LivingWorld.Sim/Realm/RealmCoaches.cs b/src/LivingWorld.Sim/Realm/RealmCoaches.cs
+new file mode 100644
+index 0000000..8797820
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmCoaches.cs
+@@ -0,0 +1,492 @@
++namespace LivingWorld.Sim;
++
++/// <summary>Why somebody goes to another market's villages: to see their own people, to buy or sell what is better bought or sold there, or to a healer.</summary>
++public enum Reason : byte { Kin, Trade, Healer }
++
++/// <summary>Somebody away from home, or about to be, who has no cart on the road: on foot, or in a coach.</summary>
++public sealed class Wayfarer
++{
++    public int Who, To; public Reason Reason;
++    /// <summary>The household they stay with, or -1.</summary>
++    public int Host = -1;
++    /// <summary>The coach they sit in today, and whether they have asked for a seat and wait for one to go.</summary>
++    public int Coach = -1; public bool Waits; public int Since;
++    public bool Homeward; public int Stays = -1;
++    /// <summary>The most they would give for a seat, one way.</summary>
++    public double Gives;
++    /// <summary>The road they are on when they walk.</summary>
++    public List<Point>? Path; public double Metres, Gone, Before;
++    public readonly float[] Bag = new float[Callings.Wares];
++    public int BedDay = -1;
++    /// <summary>What they last paid for a seat.</summary>
++    public long Fare;
++    /// <summary>True once they have left their own village.</summary>
++    public bool Away => !Waits || Homeward || Coach >= 0;
++}
++
++/// <summary>A seat somebody who is played has paid for.</summary>
++public sealed class Passage
++{
++    public required Settler Who { get; init; } public required int Coach { get; init; } public required int From { get; init; } public required int To { get; init; } public required long Paid { get; init; }
++    /// <summary>The day the coach leaves with them, or -1 while it still waits, and whether they were there to get in.</summary>
++    public int Leaves { get; internal set; } = -1; public bool Aboard { get; internal set; }
++}
++
++/// <summary>
++/// A coach and the household that lives by it. It stands where it was last driven to. What it takes, eats and wears out is its keeper's:
++/// the horses, the corn and the planks are the same as anybody's, bought at the same market.
++/// </summary>
++public sealed class Coach
++{
++    public int Id, Driver = -1;
++    /// <summary>The household that keeps it, or -1 when somebody who is played does.</summary>
++    public int Family = -1; public Settler? Owner;
++    /// <summary>What a played owner's coach has of its own: its till, its corn and its horses.</summary>
++    internal Family? Books; internal Workshop? Own;
++    /// <summary>The market village it is kept in, the one it is in, and the one it is bound for or -1.</summary>
++    public int Home, At, To = -1;
++    public Point Stand; public double Facing;
++    /// <summary>The day it last set out, the hour, and the stretch it did.</summary>
++    public int Left = -1, Hour; public List<Point>? Path; public double Metres, Gone, Before; public int Came = -1;
++    /// <summary>Who sat in it on the last day it was driven, and what it asks for a seat for each kilometre.</summary>
++    public readonly List<int> Aboard = new(); public double Fare;
++    /// <summary>What it brought and what it cost lately, by the day, and all it ever has: fares, corn, mending, the driver's pay.</summary>
++    public double Brings, Costs; public long Fares, Corn, Mending, Wages; public int Runs, Carried, Begun; public double Driven;
++    /// <summary>What a played owner pays the driver for a day.</summary>
++    public int Wage;
++    internal long TookToday, SpentToday; internal readonly Dictionary<int, double> Back = new();
++    public bool OnTheRoad => To >= 0;
++    public long Till => Books?.Coins ?? 0; public int TeamOf => Books?.Horses ?? 0; public int CornIn => (int)(Books?.Stock[(int)Ware.Grain] ?? 0); public double Worn => Own?.Worn ?? 0;
++}
++
++/// <summary>
++/// Coaches. People have reasons to go to another market: kin who married away, clothes nobody makes at home, a healer. Most of them walk.
++/// Where enough of them would pay to be driven, somebody with the coin builds a coach, buys horses and lives by the fares; where too few do,
++/// nobody does, and whoever has tried it sells up. There is no timetable. A coach goes when those who ask for seats, with what the
++/// way back is likely to bring, pay for the corn, the wear and the day.
++/// </summary>
++public sealed partial class Realm
++{
++    /// <summary>Whether people travel for their own reasons and may live by driving them. Off unless asked for, so a land that began without goes on as it was.</summary>
++    public bool Coaches { get => Options.Coaches; set => Options.Coaches = value; }
++    /// <summary>What a coach does in an hour behind a well fed pair, and at most in a day; how far one is driven before it is past mending.</summary>
++    public const double CoachPace = 4800, CoachDay = 38_000, CoachLasts = 2_500_000; const double AskedLately = 0.97;
++    /// <summary>Kilograms somebody takes with them, and the days they wait for a coach.</summary>
++    const double Bundle = 20; const int Patience = 4;
++
++    readonly List<Coach> _coaches = new(); readonly List<Wayfarer> _wayfarers = new(); readonly List<Passage> _passages = new();
++    readonly Dictionary<(int, int), double[]> _faresSought = new();       // between two markets: journeys thought of lately, and what a seat is worth to them for a kilometre
++    int _coachesBegun;
++    public IReadOnlyList<Coach> CoachList => _coaches; public IReadOnlyList<Wayfarer> Wayfarers => _wayfarers; public IReadOnlyList<Passage> Passages => _passages;
++    /// <summary>Journeys begun on foot and in a coach, those nobody could make for want of a coach, and coaches that were given up.</summary>
++    public int WentOnFoot, WentByCoach, StayedForWant, CoachesGivenUp;
++
++    /// <summary>For whoever measures: between which markets journeys were thought of lately, how many a day, what a seat was worth for a kilometre, how far it is, and what a there and back costs to drive.</summary>
++    public IEnumerable<(string A, string B, double ADay, double Gives, double Metres, double RoundCosts, double DaysPay)> CoachTalk()
++    { foreach (var (k, x) in _faresSought) { var m = Places[k.Item1].Market; double d = Between(k.Item1, k.Item2); yield return (Places[k.Item1].Name, Places[k.Item2].Name, x[0] * (1 - AskedLately), x[1], d, 2 * (2 * CornAtWork * m.Price[(int)Ware.Grain] + d / CoachLasts * CoachWorth(m)), m.DaysPay); } }
++    /// <summary>For whoever measures, as things stand today: households that lack something their market has not and another has, what having it would be worth to them over the price there, the kilograms; and what makers' spare goods would fetch more elsewhere.</summary>
++    public (int Lacking, double Worth, double Kg, int Makers, double Fetch, int Kin) LoadsToday()
++    {
++        int lacking = 0, makers = 0, kin = 0; double worth = 0, kg = 0, fetch = 0;
++        foreach (var f in Families)
++        {
++            if (f.Gone || f.Members.Count == 0) continue; var m = Places[f.Place].Market; double best = 0, bestKg = 0, sells = 0;
++            foreach (var (o, d) in Known(Places[m.Seat]))
++            {
++                double g = 0, k = 0; foreach (var w in Needful) if (Lacks(f, w) is > 0 and var n && o.OnSale[(int)w] >= n) { double each = Math.Max(m.Price[(int)w], m.OnSale[(int)w] < 0.5 ? m.Worth[(int)w] * 1.5 : 0) - o.Price[(int)w] * 1.05; if (each > 0) { g += n * each; k += n * Callings.Weighs[(int)w]; } }
++                if (g > best) { best = g; bestKg = k; } sells = Math.Max(sells, Bundles(f, m, o, null));
++            }
++            if (best > 0) { lacking++; worth += best; kg += bestKg; } if (sells > 0) { makers++; fetch += sells; }
++            if (f.Members.Exists(i => Souls[i] is { Alive: true } p && new[] { p.Mother, p.Father }.Any(k => k >= 0 && Souls[k] is { Alive: true, Family: >= 0 } q && Places[Families[q.Family].Place].Market != m))) kin++;
++        }
++        return (lacking, worth, kg, makers, fetch, kin);
++    }
++    long CoachCoins => _coaches.Sum(c => c.Books?.Coins ?? 0);
++    int CoachHorses => _coaches.Sum(c => c.Books?.Horses ?? 0);
++    public Family KeeperOf(Coach c) => c.Books ?? Families[c.Family];
++    Workshop? BodyOf(Coach c) => c.Own ?? (c.Family >= 0 ? Families[c.Family].GearFor(Job.Coachman) : null);
++    /// <summary>How far gone a coach is, from 0 to 1.</summary>
++    public double WearOf(Coach c) => BodyOf(c)?.Worn ?? 1;
++    public Coach? CoachOf(Family f) => f.Id < 0 ? null : _coaches.Find(c => c.Family == f.Id);
++    public Coach? CoachOf(Settler who) => _coaches.Find(c => c.Owner == who);
++    /// <summary>The coach somebody is driving or sits in today.</summary>
++    public Wayfarer? Abroad(int soul) => _wayfarers.Count == 0 ? null : _wayfarers.Find(w => w.Who == soul && w.Away);
++    /// <summary>Whether a household's horses are out with its coach.</summary>
++    bool Harnessed(Family f) => _coaches.Count > 0 && CoachOf(f) is { } c && (c.At != c.Home || c.Left == Day || c.OnTheRoad);
++    bool OnTheRoad(int soul) => _coaches.Count + _wayfarers.Count > 0 && (_coaches.Exists(c => c.Driver == soul && (c.At != c.Home || c.OnTheRoad)) || Abroad(soul) != null);
++    public static int SeatsOf(int horses) => horses <= 0 ? 0 : horses == 1 ? 3 : 6;
++    double PaceOf(Family f) => CoachPace * (0.45 + 0.55 * f.Fed) * (f.Horses > 1 ? 1 : 0.85) * (Season == 3 ? 0.8 : 1);
++    /// <summary>Metres between two market villages by road, or nothing if there is no way.</summary>
++    double Between(int a, int b) => Over.Way(Places[a].Centre, Places[b].Centre).Metres;
++
++    // ---- the morning: who goes, and what sets out ----
++
++    /// <summary>Before anybody starts work: coaches are begun and given up, those that pay set out, and whoever is walking to another market walks on. They are taken for the day.</summary>
++    void RoadsDay()
++    {
++        if (!Coaches && _coaches.Count + _wayfarers.Count == 0) return;
++        foreach (var x in _faresSought.Values) x[0] *= AskedLately;
++        Keepers(); LoadsDay();
++        foreach (var c in _coaches) { c.Aboard.Clear(); c.TookToday = c.SpentToday = 0; }
++        _passages.RemoveAll(p => p.Aboard && p.Leaves < Day || !_coaches.Exists(c => c.Id == p.Coach));
++        foreach (var w in _wayfarers.ToArray()) Rouses(w);
++        foreach (var c in _coaches.ToArray()) Drives(c);
++        foreach (var w in _wayfarers.ToArray()) if (_wayfarers.Contains(w)) Walks(w);
++        foreach (var c in _coaches) { c.Brings += 0.04 * (c.TookToday - c.Brings); c.Costs += 0.04 * (c.SpentToday - c.Costs); }
++        if (!Coaches) return;
++        for (int id = Day % 8; id < Souls.Count; id += 8) Thinks(Souls[id]);
++    }
++
++    /// <summary>A household with a coach built, a horse for it and somebody whose trade it is lives by it from today; one without any of these no longer does.</summary>
++    void Keepers()
++    {
++        for (int i = _coaches.Count - 1; i >= 0; i--)
++        {
++            var c = _coaches[i]; if (c.Owner != null) continue; var f = Families[c.Family];
++            bool away = c.At != c.Home || c.OnTheRoad, drives = !f.Gone && c.Driver >= 0 && Souls[c.Driver] is { Alive: true } d && d.Family == f.Id;
++            if (!f.Gone && !drives && f.Members.Where(k => Souls[k].Grown(Day) && (Souls[k].Calling == Job.Coachman || away)).OrderBy(k => Souls[k].Calling == Job.Coachman ? 0 : 1).Select(k => (int?)k).FirstOrDefault() is { } other) { c.Driver = other; drives = true; }
++            if (drives && (away || Souls[c.Driver].Calling == Job.Coachman && f.GearFor(Job.Coachman) != null && Places[f.Place].Market.Seat == c.Home)) continue;
++            // Whoever sat waiting for it finds another way.
++            Refund(c); _coaches.RemoveAt(i); CoachesGivenUp++;
++            if (!f.Gone) Tell("coach", $"The {NameOf(f)} family of {Places[f.Place].Name} no longer drive a coach.");
++        }
++        if (Coaches) foreach (var m in Markets) if (m.Hands[(int)Job.Coachman] > 0) foreach (var s in Places) if (s.Living && s.Market == m) foreach (int i in s.Families)
++        {
++            var f = Families[i]; if (f.Gone || f.Horses == 0 || f.Trip != null || f.GearFor(Job.Coachman) == null || CoachOf(f) != null || f.Members.Find(k => Souls[k].Calling == Job.Coachman && Souls[k].Grown(Day)) is var who && (!f.Members.Contains(who) || Souls[who].Calling != Job.Coachman)) continue;
++            var c = new Coach { Id = _coachesBegun++, Family = i, Driver = who, Home = m.Seat, At = m.Seat, Begun = Day }; c.Fare = FirstFare(c); Parks(c); _coaches.Add(c);
++            Tell("coach", $"{Souls[who].Name} of {s.Name} has a coach on the road, at {Seat(c, 10_000):N0} coins a seat for ten kilometres.");
++        }
++    }
++    long Seat(Coach c, double metres) => Math.Max(1, (long)Math.Round(c.Fare * metres / 1000));
++    /// <summary>What a seat from one market to another costs in this coach today.</summary>
++    public long FareTo(Coach c, int to) => Seat(c, Between(c.At, to));
++    /// <summary>What somebody new to it asks: their days, the corn and the wear, spread over a coach half full.</summary>
++    double FirstFare(Coach c)
++    {
++        double least = double.MaxValue; foreach (var (m, d) in Known(Places[c.Home])) least = Math.Min(least, d); if (least > 1e8) least = 10_000; var market = Places[c.Home].Market;
++        return Math.Max(1, (2 * market.DaysPay + 2 * RunCosts(c, least, market)) / (2 * least / 1000) / (0.55 * Math.Max(3, SeatsOf(KeeperOf(c).Horses))));
++    }
++    /// <summary>What it costs to drive so far: a day's corn for the horses above what they eat standing, and what it will take to mend the wear.</summary>
++    double RunCosts(Coach c, double metres, Market m) => KeeperOf(c).Horses * CornAtWork * m.Price[(int)Ware.Grain] + metres / CoachLasts * CoachWorth(m) + (c.Owner != null ? c.Wage : 0);
++    static double CoachWorth(Market m) => GearCosts(Callings.Of(Job.Coachman)!, m);
++
++    /// <summary>It draws up on open ground by the square, on the side it will leave by.</summary>
++    void Parks(Coach c, int towards = -1)
++    {
++        var s = Places[c.At]; double a = towards >= 0 ? Math.Atan2(Places[towards].Centre.Y - s.Centre.Y, Places[towards].Centre.X - s.Centre.X) : 2 * Math.PI * Own(c.Id, c.At, 61);
++        for (int i = 0; i < 90; i++)
++        {
++            double b = a + (i % 2 == 0 ? 1 : -1) * ((i % 18 + 1) / 2) * Math.PI / 9, r = s.Streets.SquareAt(b) + 3 + i / 18 * 5; var q = new Point(s.Centre.X + r * Math.Cos(b), s.Centre.Y + r * Math.Sin(b)); double f = b + Math.PI / 2;
++            bool free = true; for (double k = -4; k <= 4 && free; k += 2) { var end = new Point(q.X + k * Math.Cos(f), q.Y + k * Math.Sin(f)); free = s.Streets.Open(end) && !s.Streets.OnPlot(end, 1.4) && !Land.Wet(end); }
++            if (!free || _coaches.Exists(o => o != c && o.At == c.At && Map.Distance(o.Stand, q) < 8) || s.Works.Exists(w => Map.Distance(w.Place.At, q) < 6)) continue;
++            c.Stand = q; c.Facing = f; return;
++        }
++        c.Stand = Near(s.Centre, 12, c.Id * 31 + c.At); c.Facing = a;
++    }
++
++    /// <summary>Those who would get in for a seat to somewhere, whoever would give most for it first.</summary>
++    List<Wayfarer> Asking(Coach c, int to, double metres)
++    {
++        long seat = Seat(c, metres); var all = new List<Wayfarer>();
++        foreach (var w in _wayfarers) if (w.Waits && w.Coach < 0 && BoundFor(w) == to && StandsIn(w) == c.At && w.Gives >= seat && Families[Souls[w.Who].Family].Coins >= seat * (w.Homeward ? 1 : 2) && w.Who != c.Driver) all.Add(w);
++        return all.OrderByDescending(w => w.Gives).ThenBy(w => w.Who).ToList();
++    }
++    int BoundFor(Wayfarer w) => w.Homeward ? Places[Families[Souls[w.Who].Family].Place].Market.Seat : Places[w.To].Market.Seat;
++    int StandsIn(Wayfarer w) => w.Homeward ? Places[w.To].Market.Seat : Places[Families[Souls[w.Who].Family].Place].Market.Seat;
++
++    /// <summary>A coach's morning. One that was caught by the dark goes on; one that stands goes where the fares pay for the going, if they do anywhere.</summary>
++    void Drives(Coach c)
++    {
++        var f = KeeperOf(c); if (c.OnTheRoad) { Rolls(c, f); return; }
++        if (c.Driver < 0 || !Souls[c.Driver].Alive || Souls[c.Driver].Sick || Souls[c.Driver].Taken == Day || f.Trip != null) return;
++        bool home = c.At == c.Home; var m = Places[c.At].Market; if (f.Horses == 0 && home || WearOf(c) >= 1 && home) return;
++        if (c.Owner != null && home && f.Coins < c.Wage) return;       // nobody drives for nothing
++        int to = -1; double best = 0, far = 0; var most = new List<Wayfarer>(); var freight = new List<(Load? Lies, Family Sends, float[]? Plan, double Kg, long Pays)>(); double day = c.Owner != null ? 0 : m.DaysPay * 0.5;      // what else the driver could do with the day
++        int seats = Math.Max(1, SeatsOf(f.Horses));
++        foreach (var (o, _) in home ? Known(Places[c.At]) : new[] { (Places[c.Home].Market, 0.0) })
++        {
++            double d = Between(c.At, o.Seat); if (d > 1e8) continue; double risk = Peril(c.At, o.Seat); if (home && risk > 0.35 + 0.4 * (1 - Souls[c.Driver].Nature.Careful)) continue;
++            var played = _passages.Where(p => p.Coach == c.Id && p.Leaves < 0 && p.From == c.At && p.To == o.Seat).ToList(); var asks = Asking(c, o.Seat, d).Take(Math.Max(0, seats - played.Count)).ToList();
++            var loads = Freight(c, o.Seat, d, Math.Max(0, seats - played.Count - asks.Count) * SeatKg + 20);
++            double now = asks.Count * Seat(c, d) + played.Sum(p => p.Paid) + loads.Sum(l => l.Pays), costs = RunCosts(c, d, m) + day;
++            // The way back is likely to bring something too, and costs as much again.
++            double gain = home ? now + c.Back.GetValueOrDefault(o.Seat, now * 0.6) - 2 * costs : now - costs; if (home && now <= 0) continue;
++            if (!home) { bool more = Day - c.Came < 3 && _wayfarers.Exists(w => w.Homeward == false && w.Stays is > 0 and < 3 && Places[w.To].Market.Seat == c.At && BackTo(w) == c.Home && w.Fare > 0) && asks.Count < seats; if (more && gain < seats * Seat(c, d) - costs) continue; if (Day - c.Came >= 1 && !more) gain = Math.Max(gain, 1); }
++            if (gain > best || to < 0 && gain > 0) { best = gain; to = o.Seat; most = asks; far = d; freight = loads; }
++        }
++        if (to < 0) { if (home && (Day - Math.Max(c.Left, c.Begun)) % 6 == 5) c.Fare = Math.Max(c.Fare * 0.96, LeastFare(c, m)); return; }
++        SetsOut(c, f, to, most, seats, freight);
++    }
++    int BackTo(Wayfarer w) => Places[Families[Souls[w.Who].Family].Place].Market.Seat;
++    /// <summary>Below this a full coach would not pay for its corn, its wear and its driver.</summary>
++    double LeastFare(Coach c, Market m) => (m.DaysPay * 0.5 + RunCosts(c, 10_000, m)) / 10 / Math.Max(3, SeatsOf(KeeperOf(c).Horses));
++
++    void SetsOut(Coach c, Family f, int to, List<Wayfarer> asks, int seats, List<(Load? Lies, Family Sends, float[]? Plan, double Kg, long Pays)> freight)
++    {
++        var a = Places[c.At]; var b = Places[to]; int from = c.At; var way = Over.Way(a.Centre, b.Centre); if (way.Path == null) return;
++        double d = way.Metres; long seat = Seat(c, d); int left = Asking(c, to, d).Count - asks.Count;
++        // Out from where it stands by the lanes, over the land, and in to where it will stand.
++        var was = c.Stand; c.At = to; Parks(c, from); var mid = TownPlan.Along(way.Path, way.Metres / 2); var path = Way(was, mid, a); path.RemoveAt(path.Count - 1); path.AddRange(Way(mid, c.Stand, b)); c.At = from;
++        c.Path = path; c.Metres = TownPlan.Length(path); c.Gone = c.Before = 0; c.To = to; c.Left = Day; c.Runs++; double latest = 0;
++        foreach (var w in asks)
++        {
++            var home = Families[Souls[w.Who].Family]; home.Coins -= seat; w.Fare = seat; Takes(c, f, seat); w.Coach = c.Id; w.Waits = false; c.Aboard.Add(w.Who); c.Carried++; if (!w.Homeward) WentByCoach++;
++            latest = Math.Max(latest, Map.Distance(w.Homeward ? Places[w.To].Centre : Places[home.Place].Centre, a.Centre) / Walk);
++        }
++        Loaded(c, f, to, freight);
++        foreach (var p in _passages) if (p.Coach == c.Id && p.Leaves < 0 && p.From == from && p.To == to) { p.Leaves = Day; c.TookToday += p.Paid; c.Fares += p.Paid; c.Carried++; }
++        c.Hour = (int)Math.Clamp(Math.Ceiling(7 + latest), 8, 11);
++        if (from != c.Home) c.Back[from] = c.Back.TryGetValue(from, out double had) ? had + 0.3 * (c.TookToday - had) : c.TookToday;
++        // Whoever is left standing would have paid; whoever drives half empty asked too much.
++        c.Fare = left > 0 ? c.Fare * 1.04 : asks.Count * 2 < seats ? Math.Max(c.Fare * 0.97, LeastFare(c, a.Market)) : c.Fare;
++        if (c.Owner != null) { long pay = Math.Min(f.Coins, c.Wage); var own = Families[Souls[c.Driver].Family]; f.Coins -= pay; own.Coins += pay; own.Took += pay; c.Wages += pay; c.SpentToday += pay; }
++        Rolls(c, f);
++    }
++    static void Takes(Coach c, Family f, long coins) { f.Coins += coins; f.Took += coins; c.TookToday += coins; c.Fares += coins; }
++
++    /// <summary>A day on the road, until they are there or it is dark.</summary>
++    void Rolls(Coach c, Family f)
++    {
++        var driver = Souls[c.Driver]; c.Before = c.Gone; double pace = PaceOf(f), can = Math.Min(CoachDay, pace * (19 - (c.Left == Day ? c.Hour : 7))); c.Gone = Math.Min(c.Metres, c.Gone + can); double did = c.Gone - c.Before; c.Driven += did;
++        if (c.Left != Day) foreach (var w in _wayfarers) if (w.Coach == c.Id) c.Aboard.Add(w.Who);
++        if (BodyOf(c) is { } body) { body.Worn += did / CoachLasts; body.UsedOn = Day; }
++        long corn = (long)(f.Horses * CornAtWork * Places[c.At].Market.Price[(int)Ware.Grain]); c.Corn += corn; c.SpentToday += corn;
++        Busy(driver); Learn(driver, Job.Coachman); foreach (int i in c.Aboard) Busy(Souls[i]);
++        Robbed(c, f); Tread.Walk(c.Path!, 0.12f * (float)(did / Math.Max(1, c.Metres)));
++        if (c.Gone < c.Metres) { var at = TownPlan.Along(c.Path!, c.Gone); if (c.Owner == null) Benighted(f, at); foreach (int i in c.Aboard) if (Souls[i].Alive) Benighted(Families[Souls[i].Family], at); driver.At = at; return; }
++        int from = c.At; Wade(c.Path!); WordWith(Families[driver.Family], c.Driver, from, c.To); c.At = c.To; c.To = -1; c.Came = Day; driver.At = c.Stand; Unloaded(c, f, from);
++        foreach (var w in _wayfarers.ToArray()) if (w.Coach == c.Id) { w.Coach = -1; Arrives(w); }
++    }
++    void Busy(Soul p) { p.Taken = Day; p.Doing = Doing.Travel; p.Acting = p.Calling == Job.Coachman ? Job.Coachman : Job.None; p.AtHome = false; p.For = -1; }
++
++    /// <summary>Trolls who watch the road stop a coach as they stop a cart. A full one is harder to stop: the more there are in it, the less they get.</summary>
++    void Robbed(Coach c, Family f)
++    {
++        foreach (var clan in Clans)
++        {
++            if (clan.Lurk is not { } lair || lair.Members.Count == 0) continue; bool met = false; for (double at = c.Before; at <= c.Gone && !met; at += 120) met = Map.Distance(TownPlan.Along(c.Path!, at), lair.At) < 260; if (!met) continue;
++            double part = 0.2 / (1 + 0.25 * c.Aboard.Count); long toll = 0; var them = c.Aboard.Append(c.Driver).Where(i => Souls[i].Alive).ToList();
++            foreach (int i in them) { var home = i == c.Driver ? f : Families[Souls[i].Family]; long n = (long)(Math.Max(0, home.Coins) * part * 0.5); home.Coins -= n; toll += n; }
++            long goods = LoadsRobbed(c, clan, part * 2.5); lair.Took += goods / 40.0;
++            clan.Coins += toll; lair.Took += toll / 40.0 + 10; int to = c.To; var (a, b) = (Math.Min(c.At, to), Math.Max(c.At, to)); _peril[(a, b)] = Math.Min(0.95, _peril.GetValueOrDefault((a, b)) + 0.35); Alarm(Places[c.At], 0.05); Alarm(Places[to], 0.05);
++            Tell("robbery", $"Trolls stop the coach from {Places[c.At].Name} to {Places[to].Name} and take {toll:N0} coins from those in it{(goods > 0 ? $", and {goods:N0} coins' worth of what it carried" : "")}."); return;
++        }
++    }
++
++    // ---- those who travel ----
++
++    /// <summary>Whoever is away sees how they stand this morning: whether they still live, whether it is time to go home, and whether they have waited long enough.</summary>
++    void Rouses(Wayfarer w)
++    {
++        var p = Souls[w.Who]; if (!p.Alive) { _wayfarers.Remove(w); return; }
++        if (w.Coach >= 0 && !_coaches.Exists(c => c.Id == w.Coach)) { w.Coach = -1; Home(w); return; }
++        if (w.Coach >= 0) return; var f = Families[p.Family];
++        if (w.Waits)
++        {
++            if (!w.Homeward && (f.Trip?.Who == w.Who || p.Sick && w.Reason != Reason.Healer || !Places[w.To].Living)) { _wayfarers.Remove(w); return; }
++            if (Day - w.Since < (w.Homeward || w.Reason == Reason.Healer ? Patience : w.Reason == Reason.Kin ? 5 * Patience : 3 * Patience)) { if (w.Homeward) Lies(w); return; }
++            // No coach goes, or none they can pay for. They walk if they can, and those who cannot stay at home.
++            if (!w.Homeward && !Hale(p)) { StayedForWant++; _wayfarers.Remove(w); return; }
++            w.Waits = false; if (!w.Homeward) { if (Places[w.To].Living && FootPays(w, f)) WentOnFoot++; else { StayedForWant++; _wayfarers.Remove(w); } }
++            return;
++        }
++        if (w.Path != null || w.Stays < 0) return;
++        if (w.Stays-- > 0) { Lies(w); return; }
++        Home(w); if (w.Waits) Lies(w);
++    }
++    /// <summary>They are where they are going, and spend the day there.</summary>
++    void Lies(Wayfarer w) { var p = Souls[w.Who]; Busy(p); p.At = w.Host >= 0 && !Families[w.Host].Gone ? HomeOf(Families[w.Host]) : Near(Places[w.To].Centre, 14, p.Seed + Day); }
++    /// <summary>They turn for home: by coach if one that stands here goes there and they would pay what it asks, or else on foot.</summary>
++    void Home(Wayfarer w)
++    {
++        w.Homeward = true; w.Stays = -1; w.Path = null; w.Since = Day; int here = StandsIn(w), home = BoundFor(w); double d = Between(here, home);
++        w.Waits = here != home && _coaches.Exists(c => (c.At == here || c.To == here) && c.Home == home && Seat(c, d) <= Math.Min(w.Gives, Families[Souls[w.Who].Family].Coins));
++    }
++    bool Hale(Soul p) => p.Years(Day) is >= 14 and <= 65 && !p.Sick && p.Health > 0.5;
++
++    /// <summary>A day's walk for whoever walks. Most are there by evening.</summary>
++    void Walks(Wayfarer w)
++    {
++        if (w.Waits || w.Coach >= 0 || w.Stays >= 0) return; var p = Souls[w.Who]; if (p.Taken == Day) return; var f = Families[p.Family]; var (a, b) = w.Homeward ? (Places[w.To], Places[f.Place]) : (Places[f.Place], Places[w.To]);
++        if (w.Path == null) { var way = Road(a, b); if (way.Path == null) { Home_(w); return; } w.Path = way.Path; w.Metres = way.Metres; w.Gone = 0; }
++        w.Before = w.Gone; w.Gone = Math.Min(w.Metres, w.Gone + Walk * 9 * (p.Sick ? 0.5 : 1) * (Season == 3 ? 0.8 : 1)); Busy(p); p.At = TownPlan.Along(w.Path, w.Gone); OnFootRobbed(w, f);
++        if (!p.Alive) return; if (w.Gone < w.Metres) { Benighted(f, p.At); return; }
++        Tread.Walk(w.Path, 0.03f); Wade(w.Path); Arrives(w);
++    }
++    void OnFootRobbed(Wayfarer w, Family f)
++    {
++        foreach (var clan in Clans)
++        {
++            if (clan.Lurk is not { } lair || lair.Members.Count == 0) continue; bool met = false; for (double at = w.Before; at <= w.Gone && !met; at += 120) met = Map.Distance(TownPlan.Along(w.Path!, at), lair.At) < 260; if (!met) continue;
++            // Somebody alone goes round, or hides till they have passed, more often than a cart can.
++            if (_rng.Chance(0.5)) continue; var p = Souls[w.Who]; long toll = (long)(Math.Max(0, f.Coins) * 0.12); f.Coins -= toll; clan.Coins += toll; lair.Took += toll / 40.0 + 4; p.Health = Math.Min(p.Health, 0.6);
++            int from = StandsIn(w), to = BoundFor(w); var key = (Math.Min(from, to), Math.Max(from, to)); _peril[key] = Math.Min(0.95, _peril.GetValueOrDefault(key) + 0.2); Tell("robbery", $"{p.Name} of {Places[f.Place].Name} is robbed by trolls on the road."); return;
++        }
++    }
++    void Arrives(Wayfarer w)
++    {
++        var p = Souls[w.Who]; var f = Families[p.Family]; w.Path = null; w.Gone = w.Before = w.Metres = 0;
++        if (w.Homeward) { Home_(w); WordWith(f, w.Who, w.To, f.Place); return; }
++        w.Stays = w.Reason == Reason.Kin ? 2 : 1; p.At = w.Host >= 0 && !Families[w.Host].Gone ? HomeOf(Families[w.Host]) : Near(Places[w.To].Centre, 14, p.Seed + Day); if (w.Reason == Reason.Kin) p.Called = Day; WordWith(f, w.Who, f.Place, w.To);
++    }
++    /// <summary>They are home, and unpack.</summary>
++    void Home_(Wayfarer w) { var p = Souls[w.Who]; Unpacks(w); _wayfarers.Remove(w); p.At = HomeOf(Families[p.Family]); }
++    void Unpacks(Wayfarer w) { var f = Families[Souls[w.Who].Family]; for (int i = 0; i < Callings.Wares; i++) if (w.Bag[i] > 0) { f.Stock[i] += w.Bag[i]; w.Bag[i] = 0; } }
++
++    /// <summary>Whether somebody has a reason to go to another market that is worth the days, the shoe leather or the fare. They turn it over every week or so.</summary>
++    void Thinks(Soul p)
++    {
++        if (!p.Alive || p.Clan >= 0 || p.Family < 0 || p.Years(Day) is < 16 or > 75 || p.Calling is Job.Guard or Job.Merchant or Job.Coachman or Job.Innkeeper || p.Taken == Day || KeepsFor(p.Id) || Marches(p.Id)) return;
++        var f = Families[p.Family]; if (f.Gone || f.Trip != null || f.Hunger > 0.1 || _wayfarers.Exists(w => Souls[w.Who].Family == f.Id)) return;
++        if (f.Fields.Count > 0 && Season is 0 or 2 && p.Calling == Job.Farmer) return;       // not at sowing or harvest
++        if (Adults(f) < 2 && f.Members.Count > 1) return;        // nobody to leave the children with
++        var s = Places[f.Place]; var m = s.Market; if (!Places[m.Seat].Living || f.Coins < m.DaysPay) return;
++        double hour = m.DaysPay / WorkHours * (p.Calling == Job.None || Season == 3 ? 0.5 : 1), out_ = Map.Distance(s.Centre, Places[m.Seat].Centre);
++        Wayfarer? best = null; double most = 0; bool rides = false; (int A, int B, double Gives) heard = default;
++        foreach (var (o, metres) in Known(Places[m.Seat]))
++        {
++            var (worth, why, to, host) = Reasons(p, f, m, o); if (worth <= 0) continue; double beyond = Map.Distance(Places[to].Centre, Places[o.Seat].Centre), peril = Peril(m.Seat, o.Seat), stay = why == Reason.Kin ? 2 : 1;
++            double bed = host < 0 ? Math.Min(o.Price[(int)Ware.Lodging], o.Worth[(int)Ware.Lodging] * 2) * stay : 0, days = stay * hour * WorkHours * (why == Reason.Kin ? 0.4 : 0.8) + bed, legs = 2 * (out_ + beyond) / Walk * hour;
++            bool able = Hale(p); double risk = peril * (0.1 * f.Coins + m.DaysPay), hours = 2 * metres / Walk; double foot = able ? days + legs + hours * hour * (Season == 3 ? 1.8 : 1.35) + risk : double.MaxValue;
++            double sits = days + legs + 2 * metres / CoachPace * hour + 0.4 * risk;
++            // The most a seat there and back could be worth: what the journey is worth beyond the rest of it, or what it saves them over walking.
++            double gives = (Math.Min(worth, foot) - sits) / 2; gives = Math.Min(gives, f.Coins * 0.2); if (gives > 0 && gives / metres * 1000 > heard.Gives) heard = (Math.Min(m.Seat, o.Seat), Math.Max(m.Seat, o.Seat), gives / metres * 1000);
++            double asks = double.MaxValue; foreach (var c in _coaches) if ((c.Home == m.Seat || c.Home == o.Seat) && Day - Math.Max(c.Left, c.Begun) < 40) asks = Math.Min(asks, Seat(c, metres));
++            bool rides_ = gives >= asks; double cost = rides_ ? sits + 2 * asks : foot, gain = worth - cost; if (gain <= most) continue;
++            most = gain; rides = rides_; best = new Wayfarer { Who = p.Id, To = to, Reason = why, Host = host, Gives = gives, Since = Day, Waits = rides_ };
++        }
++        if (heard.Gives > 0) { var key = (heard.A, heard.B); if (!_faresSought.TryGetValue(key, out var x)) _faresSought[key] = x = new double[2]; x[1] = (x[1] * x[0] + heard.Gives) / (x[0] + 1); x[0]++; if (best == null) StayedForWant++; }
++        if (best == null) return; if (!rides) WentOnFoot++; if (best.Reason == Reason.Trade) TakesAlong(best, f, m, Places[best.To].Market); _wayfarers.Add(best);
++    }
++    /// <summary>What it is worth to somebody to go to another market once: for whom they would see, for what they would bring back and sell, or for a healer.</summary>
++    (double Worth, Reason Why, int To, int Host) Reasons(Soul p, Family f, Market m, Market o)
++    {
++        double kin = 0; int to = o.Seat, host = -1; double since = Math.Clamp((Day - Math.Max(p.Called, p.BornDay)) / (0.6 * World.DaysPerYear), 0, 1.6);
++        if (since > 0.25)
++        {
++            void See(int id, double near) { if (id < 0 || id == p.Id || Souls[id] is not { Alive: true, Family: >= 0 } q || q.Family == p.Family || Places[Families[q.Family].Place].Market != o) return; double w = near * (0.4 + 1.2 * p.Nature.Sociable) * since * m.DaysPay; if (w > kin) { kin = w; to = Families[q.Family].Place; host = q.Family; } }
++            See(p.Mother, 2.6); See(p.Father, 2.4);
++            if (_children.TryGetValue(p.Id, out var own)) foreach (int i in own) See(i, 2.8);
++            foreach (int parent in new[] { p.Mother, p.Father }) if (parent >= 0 && _children.TryGetValue(parent, out var kids)) foreach (int i in kids) See(i, 1.5);
++        }
++        double trade = 0; foreach (var w in Needful) if (Lacks(f, w) is > 0 and var n && o.OnSale[(int)w] >= n) trade += n * Math.Max(0, Math.Max(m.Price[(int)w], m.OnSale[(int)w] < 0.5 ? m.Worth[(int)w] * 1.5 : 0) - o.Price[(int)w] * 1.05);
++        if (trade > 0 || f.Coins < 40 * m.DaysPay) trade += Bundles(f, m, o, null);
++        double heals = 0; if (p.Sick && m.OnSale[(int)Ware.Healing] < 0.5 && o.OnSale[(int)Ware.Healing] >= 1) heals = Math.Min(f.Coins * 0.4, 5 * m.DaysPay * (1.2 - p.Health));
++        return heals >= Math.Max(kin, trade) ? (heals, Reason.Healer, o.Seat, -1) : kin >= trade ? (kin + 0.5 * trade, Reason.Kin, to, host) : (trade, Reason.Trade, o.Seat, -1);
++    }
++    static readonly Ware[] Needful = { Ware.Clothes, Ware.Shoes, Ware.Pot, Ware.Tool, Ware.Candle, Ware.Furniture };
++    static double Lacks(Family f, Ware w) => w == Ware.Tool ? f.Stock[(int)w] < 0.2 ? 1 : 0 : Math.Max(0, Math.Floor(f.Due[(int)w]) - Math.Floor(f.Stock[(int)w]));
++    /// <summary>What a bundle of their own making would fetch there beyond what it does here. With somewhere to put it, it is taken out of the house.</summary>
++    double Bundles(Family f, Market m, Market o, float[]? into)
++    {
++        double room = Bundle, gain = 0, eats = Eats(f);
++        foreach (int i in f.Members)
++        {
++            if (Callings.Of(Souls[i].Calling) is not { Raises: false, Makes.Length: > 0 } c) continue; var w = c.Makes[0].W; if (Callings.Service(w) || Callings.Weighs[(int)w] > 6) continue;
++            double n = Math.Min(Math.Min(f.Stock[(int)w] - Keep(f, w, eats, false) - (into?[(int)w] ?? 0), room / Callings.Weighs[(int)w]), (o.Sold[(int)w] + o.Unmet[(int)w]) * 3), each = o.Price[(int)w] * 0.9 - m.Price[(int)w]; if (n < 0.5 || each <= 0) continue;
++            gain += n * each; room -= n * Callings.Weighs[(int)w]; if (into != null) { into[(int)w] += (float)n; f.Stock[(int)w] -= (float)n; }
++        }
++        return gain;
++    }
++    void TakesAlong(Wayfarer w, Family f, Market m, Market o) => Bundles(f, m, o, w.Bag);
++    bool FootPays(Wayfarer w, Family f) => w.Reason == Reason.Healer || f.Coins > 0;
++    readonly Dictionary<int, List<int>> _children = new();
++    void KnowsKin() { if (!Coaches || Day % 10 != 0 && _children.Count > 0) return; _children.Clear(); foreach (var p in Souls) if (p.Alive && p.Clan < 0) foreach (int k in new[] { p.Mother, p.Father }) if (k >= 0) { if (!_children.TryGetValue(k, out var l)) _children[k] = l = new(); l.Add(p.Id); } }
++
++    // ---- at the market ----
++
++    /// <summary>What those who have come from another market have brought is on offer with the rest.</summary>
++    void BundlesOnOffer(Market m, Action<Family, float[], int, double, bool> put)
++    {
++        LoadsOnOffer(m, put);
++        foreach (var w in _wayfarers) if (w is { Stays: >= 0, Homeward: false } && w.To == m.Seat) for (int i = 0; i < (int)Ware.Building; i++) if (w.Bag[i] > 0.1) put(Families[Souls[w.Who].Family], w.Bag, i, w.Bag[i], false);
++    }
++    /// <summary>They buy what they came for, and a bed for the night. So does the driver of a coach that stands here, and each coach is seen to where it is kept.</summary>
++    void StrangersBuy(Market m)
++    {
++        OrdersBought(m);
++        foreach (var w in _wayfarers)
++        {
++            if (w.Waits && !w.Homeward || w.Coach >= 0 || w.Path != null || Places[w.To].Market != m || w.Stays < 0 && !(w.Homeward && w.Waits)) continue; var p = Souls[w.Who]; var f = Families[p.Family];
++            if (w.Host >= 0 && !Families[w.Host].Gone) w.BedDay = Day; else Bed(f, w);
++            if (w.To != m.Seat || w.Homeward) continue; var home = Places[f.Place].Market;
++            foreach (var x in Needful) if (Lacks(f, x) - w.Bag[(int)x] is > 0 and var n) { double before = m.UnmetToday[(int)x]; Buy(f, null, m, x, n, Math.Max(home.Price[(int)x], home.Worth[(int)x] * 1.5), into: w.Bag); m.UnmetToday[(int)x] = Math.Min(m.UnmetToday[(int)x], before + n * 0.1); }
++            if (p.Sick && Buy(f, null, m, Ware.Healing, 1, Math.Max(m.Worth[(int)Ware.Healing] * 3, f.Coins * 0.3)) >= 0.9) { if (_rng.Chance(0.45)) p.Sick = false; p.Health = Math.Min(1, p.Health + 0.1); }
++        }
++        foreach (var c in _coaches)
++        {
++            if (c.OnTheRoad) continue; var f = KeeperOf(c);
++            if (c.At == m.Seat && c.At != c.Home) Bed(c.Owner != null ? Families[Souls[c.Driver].Family] : f, null);
++            if (c.Home == m.Seat && c.At == c.Home) Mends(c, f, m);
++        }
++        void Bed(Family f, Wayfarer? w) { if (Buy(f, null, m, Ware.Lodging, 1, m.Worth[(int)Ware.Lodging] * 2) >= 0.5) { if (w != null) w.BedDay = Day; if (Souls[w?.Who ?? 0].Nature.Sociable > 0.5 && w != null) Buy(f, null, m, Ware.Cheer, 1, m.Worth[(int)Ware.Cheer] * 1.2); } }
++    }
++    /// <summary>A coach that has been knocked about gets new boards, iron and leather. A played owner's buys its horses' corn out of the till as well.</summary>
++    void Mends(Coach c, Family f, Market m)
++    {
++        long before = f.Coins; if (BodyOf(c) is { Worn: > 0.08 } body && f.Coins > 2 * m.DaysPay)
++        {
++            double part = Math.Min(body.Worn, 0.12), done = 1; var kit = Callings.Of(Job.Coachman)!.Kit;
++            foreach (var (w, n) in kit) { double lack = n * part - f.Stock[(int)w]; if (lack > 0.02) { double asked = m.UnmetToday[(int)w]; Buy(f, null, m, w, lack, m.Worth[(int)w] * 1.8); m.UnmetToday[(int)w] = Math.Min(m.UnmetToday[(int)w], asked + n * 0.02); } done = Math.Min(done, f.Stock[(int)w] / (n * part)); }
++            if (done > 0.15) { foreach (var (w, n) in kit) f.Stock[(int)w] -= (float)(n * part * done); body.Worn -= part * done; }
++        }
++        long mended = before - f.Coins; c.Mending += mended; c.Costs += 0.04 * mended;
++        if (c.Books is not { } own) return; double wants = own.Horses * (CornAtWork * 4) - own.Stock[(int)Ware.Grain]; if (own.Horses > 0 && wants > 0.5) Buy(own, null, m, Ware.Grain, wants, m.Worth[(int)Ware.Grain] * 2);
++    }
++    /// <summary>A played owner's horses eat out of the coach's own sack.</summary>
++    void CoachHorsesEat()
++    {
++        foreach (var c in _coaches) if (c.Books is { Horses: > 0 } f)
++        {
++            double wants = f.Horses * (c.Left == Day || c.OnTheRoad ? CornAtWork : Season == 3 ? CornInWinter : 0), has = Math.Min(wants, f.Stock[(int)Ware.Grain]); f.Stock[(int)Ware.Grain] -= (float)has; f.Fed += 0.08 * ((wants > 0 ? has / wants : 1) - f.Fed);
++            for (int n = f.Horses; n > 0; n--) if (_rng.Chance(1 / (HorseYears * World.DaysPerYear) + (f.Fed < 0.3 ? 0.04 * (0.3 - f.Fed) : 0))) { f.Horses--; HorsesDied++; }
++        }
++    }
++
++    /// <summary>Whoever paid for a seat in a coach that no longer goes has their coins back, from its keeper as far as they have them.</summary>
++    void Refund(Coach c)
++    {
++        foreach (var p in _passages) if (p.Coach == c.Id && p.Leaves < 0) { var f = KeeperOf(c); long back = Math.Min(p.Paid, Math.Max(0, f.Coins)); f.Coins -= back; p.Who.Coins += back; }
++        _passages.RemoveAll(p => p.Coach == c.Id && p.Leaves < 0);
++    }
++
++    // ---- as a living ----
++
++    /// <summary>What there is to be had by driving people and carrying things from a market, in coins a day, as far as anybody can tell: from how many have wanted to go lately and what they would give, and what has been asked for carrying, less corn and wear, shared with those who drive already.</summary>
++    public double Coaching(Settlement s, int besides = 0) => Coaching(s, besides, out _);
++    /// <summary>The same, with the share of their days it would take. Where few ask, a coach goes seldom and with one horse, with whoever has gathered meanwhile.</summary>
++    double Coaching(Settlement s, int besides, out double busy)
++    {
++        busy = 0; if (!Coaches || s.Market.Seat != s.Id) return 0; var m = s.Market; double all = 0;
++        // One coach serves every market round about, each as often as it pays.
++        foreach (var (o, d) in Known(s))
++        {
++            double best = 0, takes = 0;
++            _faresSought.TryGetValue((Math.Min(s.Id, o.Seat), Math.Max(s.Id, o.Seat)), out var x); int others = _coaches.Count(c => c.Home == s.Id || c.Home == o.Seat) - besides; double share = 1.0 / (1 + Math.Max(0, others));
++            double riders = (x?[0] ?? 0) * (1 - AskedLately) * share, seat = (x?[1] ?? 0) * 0.75 * d / 1000, loads = CarryingADay(s.Id, o.Seat) * share * 0.75; if (riders <= 0 && loads <= 0) continue;
++            foreach (int every in new[] { 2, 4, 8, 16 }) for (int h = 1; h <= 2; h++)
++            {
++                double brings = Math.Min(SeatsOf(h), riders * Math.Min(every, 12)) * 2 * seat + loads * every, costs = 2 * (h * CornAtWork * m.Price[(int)Ware.Grain] + d / CoachLasts * CoachWorth(m));
++                if ((brings - costs) / every > best) { best = (brings - costs) / every; takes = 2.0 / every; }
++            }
++            if (busy + takes <= 1) { all += best; busy += takes; }
++        }
++        return all;
++    }
++    /// <summary>What a coachman's trade would bring somebody, or does, and how much of their days it takes. One who has driven for a while goes by the till.</summary>
++    double CoachProspect(Soul p, Family f, Settlement s, out double busy)
++    {
++        var m = s.Market; busy = 0;
++        if (CoachOf(f) is { } c && c.Driver == p.Id) { double tells = Math.Clamp((Day - c.Begun) / 60.0, 0, 1), heard = Coaching(Places[c.Home], 1, out double would); busy = Math.Clamp(tells * c.Runs / Math.Max(20.0, Day - c.Begun) + (1 - tells) * would, 0, 1); return Math.Max(0, tells * (c.Brings - c.Costs) + (1 - tells) * heard); }
++        if (s.Id != m.Seat || CoachOf(f) != null) return 0; double brings = Coaching(s, 0, out busy); if (brings <= 0) return 0;
++        if (f.Horses == 0) { double horse = m.HorseWent > 0 ? m.HorseWent : 3 * Carcass(m); if (!Places.Exists(o => o.Living && o.Market == m && o.Families.Exists(i => Families[i].Horses > 0)) || p.Calling != Job.Coachman && f.Coins < 1.1 * (horse + GearFor(f, Callings.Of(Job.Coachman)!, m))) return 0; brings -= horse / GearAhead; }
++        if (p.Calling == Job.Coachman && Day - p.SinceDay > 90) return 0;       // they never got it on the road
++        return brings - GearFor(f, Callings.Of(Job.Coachman)!, m) / GearAhead;      // and on the days it stands they do what else they can
++    }
++    /// <summary>What one more horse before the coach is worth to a household that lives by one, by the year.</summary>
++    double PullsCoach(Family f, int nth)
++    {
++        if (!Coaches || nth > 2 || !f.Members.Exists(i => Souls[i].Calling == Job.Coachman)) return 0; var s = Places[f.Place]; double brings = CoachOf(f) is { } c && Day - c.Begun > 60 ? Math.Max(0, c.Brings - c.Costs) : Coaching(Places[s.Market.Seat], CoachOf(f) != null ? 1 : 0);
++        return brings * World.DaysPerYear * (nth == 1 ? 0.7 : 0.25);
++    }
++}
+diff --git a/src/LivingWorld.Sim/Realm/RealmHire.cs b/src/LivingWorld.Sim/Realm/RealmHire.cs
+index 9081516..add4b23 100644
+--- a/src/LivingWorld.Sim/Realm/RealmHire.cs
++++ b/src/LivingWorld.Sim/Realm/RealmHire.cs
+@@ -73,7 +73,7 @@ public sealed partial class Realm
+         // More is asked for than the workshop can make: a helper, as long as there is stuff to work with. They learn the trade by it.
+         foreach (int i in f.Members)
+         {
+-            if (Souls[i].Calling is not (not (Job.None or Job.Forager or Job.Farmer or Job.Merchant or Job.Guard or Job.Grocer or Job.Priest or Job.Healer or Job.Innkeeper) and var trade) || Callings.Of(trade) is not { } c) continue;
++            if (Souls[i].Calling is not (not (Job.None or Job.Forager or Job.Farmer or Job.Merchant or Job.Guard or Job.Grocer or Job.Priest or Job.Healer or Job.Innkeeper or Job.Coachman) and var trade) || Callings.Of(trade) is not { } c) continue;
+             var (made, n) = c.Makes[0]; double runs = 3; foreach (var (w, k) in c.Takes) runs = Math.Min(runs, f.Stock[(int)w] / k);
+             double lack = m.Unmet[(int)made]; if (runs < 1.8 || lack < 0.15 * n) continue;
+             double worth = 0; foreach (var (w, k) in c.Makes) worth += k * m.Price[(int)w]; foreach (var (w, k) in c.Takes) worth -= k * m.Price[(int)w];
+diff --git a/src/LivingWorld.Sim/Realm/RealmHorses.cs b/src/LivingWorld.Sim/Realm/RealmHorses.cs
+index 4949496..3ac356d 100644
+--- a/src/LivingWorld.Sim/Realm/RealmHorses.cs
++++ b/src/LivingWorld.Sim/Realm/RealmHorses.cs
+@@ -43,13 +43,13 @@ public sealed partial class Realm
+     const double CornAtWork = 3, CornInWinter = 1, GrazesFor = 2, HorseYears = 14, FoalsAYear = 0.5; const int FoalDays = 2 * World.DaysPerYear;
+     /// <summary>Horses that came with newcomers, were foaled here, died, and left with those who gave up.</summary>
+     public int HorsesCame { get; private set; } public int HorsesFoaled { get; private set; } public int HorsesDied { get; private set; } public int HorsesLeft { get; private set; }
+-    public int Horses => Families.Where(f => !f.Gone).Sum(f => f.Horses + f.Foals.Count) + _settlers.Count(w => w.HasHorse);
++    public int Horses => Families.Where(f => !f.Gone).Sum(f => f.Horses + f.Foals.Count) + _settlers.Count(w => w.HasHorse) + CoachHorses;
+ 
+     /// <summary>What a family's beasts and horses eat of the grass, as so many heads.</summary>
+     static double Mouths(Family f) => f.Herd + f.Oxen + GrazesFor * f.Horses + f.Foals.Count;
+     /// <summary>How far they get in a day with what they have before the cart, or beside them if they have no cart.</summary>
+     static double RoadDay(Family f) => f.Horses > 0 ? CartDay + (HorseDay - CartDay) * f.Fed : CartDay;
+-    double HorsePull(Family f) => f.Trip != null ? 0 : f.Horses * HorsePulls * f.Fed;
++    double HorsePull(Family f) => f.Trip != null || Harnessed(f) ? 0 : f.Horses * HorsePulls * f.Fed;
+ 
+     /// <summary>Somebody well off comes with a horse. It is a part of what they own, like their coin.</summary>
+     void ComesOnHorse(Family f) { if (Own(f.Id, 4, 94) < (f.Coins - 5000) / 8000.0) { f.Horses = 1; HorsesCame++; } }
+@@ -79,6 +79,7 @@ public sealed partial class Realm
+             }
+             if (f.Members.Exists(i => Souls[i].Calling == Job.Herder)) { saves += (FromTheSaddle - 1) * m.DaysPay * year * 0.6; works += year * 0.3; }
+         }
++        if (PullsCoach(f, nth) is > 0 and var fares) { saves += fares; works += year * 0.4; }
+         double corn = (Math.Min(works, year * 0.75) * CornAtWork + 30 * CornInWinter) * m.Price[(int)Ware.Grain], grass = GrazesFor * CheeseAHead * year * m.Price[(int)Ware.Cheese] * Math.Clamp(1.2 - s.Fat, 0, 1);
+         return (saves - corn - grass) * (2 + 3 * (1 - (Head(f)?.Nature.Careful ?? 0.5)));
+     }
+@@ -97,7 +98,7 @@ public sealed partial class Realm
+         // A horse walks to wherever it is wanted, if that is worth the days it takes to lead it there.
+         var further = seat.Living ? Known(seat).Select(x => (x.M, Way: 2 * Math.Ceiling(x.Metres / HorseDay) * m.DaysPay)).ToList() : new(); var others = new List<(Family F, double Way)>();
+         foreach (var (o, way) in further) foreach (var s in Places) if (s.Living && s.Market == o) foreach (int i in s.Families) if (Families[i] is { Gone: false } f && f.Worth > way + meat && f.Members.Count > 0) others.Add((f, way));
+-        foreach (var f in all.Where(f => f.Horses > 0 && f.Trip == null).ToList())
++        foreach (var f in all.Where(f => f.Horses > 0 && f.Trip == null && !Harnessed(f)).ToList())
+         {
+             // What they would let it go for. Whoever is out of coin or of bread cannot wait for the right price.
+             double keeps = WorthOfAHorse(f, f.Horses, rounds), wants = Math.Max(meat, keeps * (f.Coins < 2 * m.DaysPay || f.Hunger > 0.1 ? 0.5 : 1)); Family? to = null; double most = 0, led = 0;
+@@ -127,7 +128,7 @@ public sealed partial class Realm
+     }
+ 
+     /// <summary>What corn their horses want on a day like today.</summary>
+-    double Corn(Family f) => f.Horses * (f.Trip != null || f.Drawn > 0 || f.Horses > 0 && f.Members.Exists(i => Souls[i].Acting == Job.Herder) ? CornAtWork : Season == 3 ? CornInWinter : 0);
++    double Corn(Family f) => f.Horses * (f.Trip != null || f.Drawn > 0 || Harnessed(f) || f.Horses > 0 && f.Members.Exists(i => Souls[i].Acting == Job.Herder) ? CornAtWork : Season == 3 ? CornInWinter : 0);
+     /// <summary>They are fed after the people are, foals grow up, mares foal in spring where there is a stallion about, and the old ones die.</summary>
+     void HorsesDay()
+     {
+diff --git a/src/LivingWorld.Sim/Realm/RealmLives.cs b/src/LivingWorld.Sim/Realm/RealmLives.cs
+index eefddaf..d7fa540 100644
+--- a/src/LivingWorld.Sim/Realm/RealmLives.cs
++++ b/src/LivingWorld.Sim/Realm/RealmLives.cs
+@@ -28,7 +28,7 @@ public sealed partial class Realm
+             var p = Souls[id];
+             // A night in a bed mends. Whoever has none is never quite rested: fed, they come to nine tenths of their strength and no further.
+             // Whoever is away at a far market is rested by the bed they found there, not by the one at home.
+-            bool bed = f.Trip is { Stays: >= 0, Homeward: false } away && away.Who == id ? away.BedDay == Day : !floor.Contains(id);
++            bool bed = f.Trip is { Stays: >= 0, Homeward: false } away && away.Who == id ? away.BedDay == Day : Abroad(id) is { } far ? far.BedDay == Day : !floor.Contains(id);
+             double mends = bed ? 0.02 : p.Health < RestedWithoutABed ? Math.Min(0.02, RestedWithoutABed - p.Health) : Math.Max(-0.01, RestedWithoutABed - p.Health);
+             p.Health = Math.Clamp(p.Health + (went > 0.35 ? -0.035 * went : mends) - (p.Sick ? 0.03 : 0), 0, 1);
+             if (p.Sick) { if (_rng.Chance(0.11)) p.Sick = false; else if (p.Health < 0.3 && _rng.Chance(0.05)) { Die(p, f.Hunger > 0.3 ? "of hunger" : "of a fever"); continue; } }
+@@ -76,6 +76,7 @@ public sealed partial class Realm
+         if (p.Spouse >= 0) Souls[p.Spouse].Spouse = -1;
+         if (p.Years(Day) >= 14) Tell("death", $"{p.Name} of {Places[f.Place].Name} dies {how}, aged {p.Years(Day)}.");
+         if (f.Trip?.Who == p.Id) { for (int w = 0; w < Callings.Wares; w++) f.Stock[w] += f.Trip.Cargo[w]; f.Trip = null; }
++        if (_wayfarers.Find(w => w.Who == p.Id) is { } away) { for (int w = 0; w < Callings.Wares; w++) f.Stock[w] += away.Bag[w]; _wayfarers.Remove(away); }
+         Orphans(f);
+     }
+ 
+@@ -164,12 +165,13 @@ public sealed partial class Realm
+     /// <summary>What somebody could expect a calling to bring them, in coins a day, as far as they can tell from the market they know.</summary>
+     double Prospect(Soul p, Family f, Settlement s, Livelihood c, out double busy)
+     {
+-        busy = 1; var m = s.Market; int hands = m.Hands[(int)c.Job] + (p.Calling == c.Job ? 0 : 1); bool tried = p.Skills.ContainsKey(c.Job);
++        busy = 1; var m = s.Market; if (c.Job == Job.Coachman && !Coaches) return 0; int hands = m.Hands[(int)c.Job] + (p.Calling == c.Job ? 0 : 1); bool tried = p.Skills.ContainsKey(c.Job);
+         if (c.Capital > 0 && f.Coins < c.Capital * m.Level * (tried ? 0.4 : 1) && p.Calling != c.Job) return 0;
+         // The gear has to come out of what they have, and what it costs comes off what the craft brings.
+         double kit = GearFor(f, c, m); if (kit > 0 && p.Calling != c.Job && f.Coins < kit * 1.1 && !(f.Coins > 2 * m.DaysPay && s.Idle.Exists(x => x.Job == c.Job && x.Family != f.Id))) return 0;        // or they begin at a bench somebody else is not using
+         double skill = tried ? p.SkillAt(c.Job) : 0.62; foreach (int k in new[] { p.Mother, p.Father }) if (!tried && k >= 0 && Souls[k].Calling == c.Job) skill = 0.85;
+         if (c.Job == Job.Grocer) return m.RawTurnover * 0.16 / hands * (s.Id == m.Seat ? 1 : 0.2);
++        if (c.Job == Job.Coachman) return CoachProspect(p, f, s, out busy);
+         if (c.Job == Job.Merchant) return Rounds(s) / hands * (0.7 + 0.6 * p.Nature.Restless);
+         if (c.Job == Job.Farmer)
+         {
+@@ -204,13 +206,13 @@ public sealed partial class Realm
+         foreach (var c in Callings.All)
+         {
+             // Whoever serves waits for custom all day, as the healer and the priest do: an idle bar leaves no day for anything else.
+-            double felt = Prospect(p, f, s, c, out double busy); if (c.Craft && c.Makes.Length > 0 && felt > 0 && !Callings.Service(c.Makes[0].W)) felt += (1 - busy) * aside; felt *= (0.82 + 0.36 * Own(p.Seed, (int)c.Job, 52));
++            double felt = Prospect(p, f, s, c, out double busy); if ((c.Job == Job.Coachman || c.Craft && c.Makes.Length > 0 && !Callings.Service(c.Makes[0].W)) && felt > 0) felt += (1 - busy) * aside; felt *= (0.82 + 0.36 * Own(p.Seed, (int)c.Job, 52));
+             if (c.Job == p.Calling) { now = felt; felt *= (c.Job == Job.Farmer ? 1.5 : 1.25) + 0.5 * p.Nature.Steady; }          // better the trade you know
+             if (felt > best) { (second, spare) = (first, best); best = felt; first = c.Job; } else if (felt > spare) { spare = felt; second = c.Job; }
+             if (!c.Craft && c.Job != Job.Farmer && (c.Job == Job.Builder || !Callings.Service(c.Makes[0].W)) && felt > plain) { plain = felt; simple = c.Job; }
+         }
+         // A farmer in the middle of the year does not walk off the field.
+-        bool tied = p.Calling == Job.Farmer && f.Fields.Exists(x => x.Sown > 0 && x.Reaped < 1) || f.Trip?.Who == p.Id;
++        bool tied = p.Calling == Job.Farmer && f.Fields.Exists(x => x.Sown > 0 && x.Reaped < 1) || f.Trip?.Who == p.Id || OnTheRoad(p.Id);
+         // One bad week is no reason to throw a trade over. It has to go on, and how long somebody bears it is their own affair: steady people bear more, and an empty purse or a hungry house bears nothing.
+         double better = best / Math.Max(now, 0.05 * s.Market.DaysPay) - 1; if (first == p.Calling || first == Job.None) p.Restive *= 0.6; else p.Restive += Math.Min(1.5, better);
+         double bears = p.Calling == Job.None ? 0 : (0.2 + 1.1 * p.Nature.Steady) * Math.Clamp(f.Coins / (15 * s.Market.DaysPay), 0.1, 1.3) * (1 - Math.Min(0.9, 2 * f.Hunger));
+@@ -245,7 +247,7 @@ public sealed partial class Realm
+         // More of them than there are beds for: they add to the house once ten days' living is laid by, in coin or in the larder. It is their own
+         // hands that build, and those at home see to it while one of them is away with the cart.
+         if (f.Home is { Complete: true } h && f.Members.Count > h.Design.Beds * 2 && (f.Coins > 10 * s.Market.DaysPay || Larder(f) > 10 * Eats(f)) && Architect.Larger(h.Design, NeedsOf(f), h.Pitch) is { } larger) h.Redraw(larger);
+-        if (f.Trip != null) return;
++        if (f.Trip != null || Harnessed(f)) return;
+         if (Day - f.MovedDay < 150) return;
+         // Those who walk far to their work think of living beside it.
+         foreach (int i in f.Members)
+diff --git a/src/LivingWorld.Sim/Realm/RealmLoads.cs b/src/LivingWorld.Sim/Realm/RealmLoads.cs
+new file mode 100644
+index 0000000..342e90b
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmLoads.cs
+@@ -0,0 +1,194 @@
++namespace LivingWorld.Sim;
++
++/// <summary>What a coach carries besides people: a letter to kin, something ordered from a market that has what one's own has not, or a maker's spare goods sent to where they fetch more.</summary>
++public enum LoadKind : byte { Letter, Parcel, Goods }
++
++/// <summary>Something sent by coach. It lies at a market until a coach goes its way, rides, and is handed over, sold or brought home.</summary>
++public sealed class Load
++{
++    public LoadKind Kind;
++    /// <summary>The household that sends or orders it, the market it is sent from, the one it goes to, and for a letter the household written to.</summary>
++    public int Family, From, To, Kin = -1, Who = -1;
++    /// <summary>What an order asks for, and what is in the bundle now.</summary>
++    public float[]? Order; public readonly float[] Bag = new float[Callings.Wares];
++    /// <summary>The most its sender would give to have it carried, and what was paid.</summary>
++    public double Gives; public long Paid;
++    /// <summary>The market it lies at while no coach has it, the coach that has it, and whether it is on its way back to its sender.</summary>
++    public int At, Coach = -1, Since, Came = -1; public bool Homeward;
++    public int BoundFor => Homeward ? From : To;
++}
++
++public sealed partial class Realm
++{
++    /// <summary>Kilograms a seat's room holds, and the days a letter or an order lies before its sender gives it up.</summary>
++    public const double SeatKg = 80; const int LoadKeeps = 40;
++    readonly List<Load> _loads = new(); readonly Dictionary<(int, int), double> _loadsSought = new(); readonly Dictionary<(int, LoadKind), int> _loadAsked = new();
++    public IReadOnlyList<Load> Loads => _loads;
++    /// <summary>Letters, orders and bundles of goods carried by coach so far, what was paid for the carrying, and bundles trolls took.</summary>
++    public int LettersCarried, ParcelsCarried, GoodsCarried, LoadsLost; public long CarriagePaid;
++
++    static double KgOf(float[] bag) { double kg = 0; for (int i = 0; i < bag.Length && i < Callings.Weighs.Length; i++) kg += bag[i] * Callings.Weighs[i]; return kg; }
++    /// <summary>What a coach asks to carry so many kilograms so far, and for a letter.</summary>
++    long Carriage(Coach c, double kg, double metres) => Math.Max(1, (long)Math.Round(c.Fare * metres / 1000 * kg / SeatKg));
++    long Postage(Coach c, double metres) => Math.Max(1, (long)Math.Round(c.Fare * metres / 1000 / 40));
++    bool Served(int a, int b) => _coaches.Exists(c => (c.Home == a || c.Home == b) && Day - Math.Max(c.Left, c.Begun) < 40);
++    void LoadSought(int a, int b, double coins, int family, LoadKind kind)
++    {
++        // The same want is not counted every week it goes unmet.
++        if (_loadAsked.TryGetValue((family, kind), out int day) && Day - day < 30) return; _loadAsked[(family, kind)] = Day;
++        var key = (Math.Min(a, b), Math.Max(a, b)); _loadsSought[key] = _loadsSought.GetValueOrDefault(key) + coins;
++    }
++
++    /// <summary>The morning's sorting: what nobody fetched is given up, what has lain a day where it was sent may come home.</summary>
++    void LoadsDay()
++    {
++        foreach (var k in _loadsSought.Keys.ToArray()) _loadsSought[k] *= AskedLately;
++        for (int i = _loads.Count - 1; i >= 0; i--)
++        {
++            var l = _loads[i]; var f = Families[l.Family];
++            if (l.Coach >= 0) { if (_coaches.Exists(c => c.Id == l.Coach)) continue; l.Coach = -1; }       // its coach was given up where it stood
++            if (f.Gone || !Places[l.From].Living || !Places[l.To].Living) { if (!f.Gone) Unpack(l); _loads.RemoveAt(i); continue; }
++            if (l.Kind == LoadKind.Goods && !l.Homeward && l.At == l.To && Day > l.Came) l.Homeward = true;
++            if (l.Kind == LoadKind.Goods && l.At == l.To && KgOf(l.Bag) < 0.05) { _loads.RemoveAt(i); continue; }       // all sold
++            if (l.Kind == LoadKind.Parcel && !l.Homeward && l.At == l.To && Day - l.Came >= 3) { _loads.RemoveAt(i); continue; }       // nothing of it was to be had after all
++            if (l.Kind != LoadKind.Goods && !l.Homeward && l.At == l.From && Day - l.Since > LoadKeeps) _loads.RemoveAt(i);
++        }
++        if (!Coaches) return;
++        for (int id = Day % 8; id < Families.Count; id += 8) Sends(Families[id]);
++    }
++    void Unpack(Load l) { var f = Families[l.Family]; for (int i = 0; i < Callings.Wares; i++) if (l.Bag[i] > 0) { f.Stock[i] += l.Bag[i]; l.Bag[i] = 0; } }
++
++    /// <summary>A household thinks of what it would send for or write, about once a week. What it would give for the carrying is heard of whether a coach goes or not.</summary>
++    void Sends(Family f)
++    {
++        if (f.Gone || f.Members.Count == 0) return; var s = Places[f.Place]; var m = s.Market; if (!Places[m.Seat].Living || f.Coins < 0.5 * m.DaysPay) return;
++        // Something their own market has not and another has.
++        if (!_loads.Exists(l => l.Family == f.Id && l.Kind == LoadKind.Parcel))
++        {
++            double best = 0; Market? from = null; float[]? order = null;
++            foreach (var (o, d) in Known(Places[m.Seat]))
++            {
++                double g = 0; float[]? want = null;
++                foreach (var w in Needful) if (Lacks(f, w) is > 0 and var n && o.OnSale[(int)w] >= n) { double each = Math.Max(m.Price[(int)w], m.OnSale[(int)w] < 0.5 ? m.Worth[(int)w] * 1.5 : 0) - o.Price[(int)w] * 1.05; if (each <= 0) continue; g += n * each; (want ??= new float[Callings.Wares])[(int)w] = (float)n; }
++                if (g > best) { best = g; from = o; order = want; }
++            }
++            if (from != null && order != null)
++            {
++                double gives = Math.Min(best * 0.5, f.Coins * 0.2); LoadSought(m.Seat, from.Seat, gives, f.Id, LoadKind.Parcel);
++                if (Served(m.Seat, from.Seat)) _loads.Add(new Load { Kind = LoadKind.Parcel, Family = f.Id, From = m.Seat, To = from.Seat, At = m.Seat, Order = order, Gives = gives, Since = Day });
++            }
++        }
++        // What they make and could spare would fetch more somewhere else.
++        if (!_loads.Exists(l => l.Family == f.Id && l.Kind == LoadKind.Goods))
++        {
++            double best = 0; Market? to = null; foreach (var (o, d) in Known(Places[m.Seat])) if (Spare(f, m, o, null) is var g && g > best) { best = g; to = o; }
++            if (to != null) LoadSought(m.Seat, to.Seat, Math.Min(best * 0.5, f.Coins * 0.2), f.Id, LoadKind.Goods);
++        }
++        // A word to a mother, a father or a child who lives by another market, a few times a year.
++        if (Own(f.Id, Day / 8, 71) < 0.25 && !_loads.Exists(l => l.Family == f.Id && l.Kind == LoadKind.Letter))
++            foreach (int i in f.Members)
++            {
++                var p = Souls[i]; if (!p.Alive || !p.Grown(Day)) continue; int kin = -1;
++                foreach (int k in new[] { p.Mother, p.Father }) if (k >= 0 && Souls[k] is { Alive: true, Family: >= 0 } q && q.Family != f.Id && Places[Families[q.Family].Place].Market != m) kin = q.Family;
++                if (kin < 0 && _children.TryGetValue(i, out var own)) foreach (int k in own) if (Souls[k] is { Alive: true, Family: >= 0 } q && q.Family != f.Id && Places[Families[q.Family].Place].Market != m) kin = q.Family;
++                if (kin < 0) continue; int there = Places[Families[kin].Place].Market.Seat; if (!Places[there].Living) continue; double gives = 0.04 * m.DaysPay * (0.5 + p.Nature.Sociable);
++                LoadSought(m.Seat, there, gives, f.Id, LoadKind.Letter);
++                if (Served(m.Seat, there)) _loads.Add(new Load { Kind = LoadKind.Letter, Family = f.Id, Who = i, Kin = kin, From = m.Seat, To = there, At = m.Seat, Gives = gives, Since = Day });
++                break;
++            }
++    }
++
++    /// <summary>What a bundle of a household's own making would fetch in another market beyond what it does at home, without touching it; with a plan, what would go into it.</summary>
++    double Spare(Family f, Market m, Market o, float[]? plan, double room = Bundle * 3)
++    {
++        double gain = 0, eats = Eats(f);
++        foreach (int i in f.Members)
++        {
++            if (Callings.Of(Souls[i].Calling) is not { Raises: false, Makes.Length: > 0 } c) continue; var w = c.Makes[0].W; if (Callings.Service(w) || Callings.Weighs[(int)w] > 6) continue;
++            double n = Math.Min(Math.Min(f.Stock[(int)w] - Keep(f, w, eats, false) - (plan?[(int)w] ?? 0), room / Callings.Weighs[(int)w]), (o.Sold[(int)w] + o.Unmet[(int)w]) * 3), each = o.Price[(int)w] * 0.9 - m.Price[(int)w]; if (n < 0.5 || each <= 0) continue;
++            gain += n * each; room -= n * Callings.Weighs[(int)w]; if (plan != null) plan[(int)w] += (float)n;
++        }
++        return gain;
++    }
++
++    /// <summary>What there is for a coach to carry from where it stands to another market, best paid for its weight first, as far as there is room: what lies waiting, and what makers there would send with it.</summary>
++    List<(Load? Lies, Family Sends, float[]? Plan, double Kg, long Pays)> Freight(Coach c, int to, double metres, double room)
++    {
++        var all = new List<(Load?, Family, float[]?, double, long)>(); var here = Places[c.At].Market; var there = Places[to].Market;
++        foreach (var l in _loads)
++        {
++            if (l.Coach >= 0 || l.At != c.At || l.BoundFor != to) continue; var f = Families[l.Family];
++            if (l.Kind == LoadKind.Letter) { long post = Postage(c, metres); if (post <= l.Gives && f.Coins >= post) all.Add((l, f, null, 0.1, post)); }
++            else if (l.Kind == LoadKind.Parcel && !l.Homeward) { long post = Postage(c, metres); if (f.Coins >= post) all.Add((l, f, null, 0.1, post)); }
++            else if (l.Kind == LoadKind.Parcel) { double kg = KgOf(l.Bag); long pays = Carriage(c, kg, metres); all.Add((l, f, null, kg, Math.Min(pays, (long)Math.Max(1, l.Gives)))); }
++            else all.Add((l, f, null, KgOf(l.Bag), 0));        // what did not sell comes home with whoever goes
++        }
++        foreach (var s in Places) if (s.Living && s.Market == here) foreach (int i in s.Families)
++        {
++            var f = Families[i]; if (f.Gone || f.Coins <= 0 || _loads.Exists(l => l.Family == i && l.Kind == LoadKind.Goods)) continue; var plan = new float[Callings.Wares];
++            double gain = Spare(f, here, there, plan); if (gain <= 0) continue; double kg = KgOf(plan); long pays = Carriage(c, kg, metres); if (pays > gain * 0.5 || pays > f.Coins) continue;
++            all.Add((null, f, plan, kg, pays));
++        }
++        var takes = new List<(Load?, Family, float[]?, double, long)>();
++        foreach (var x in all.OrderByDescending(x => x.Item5 / Math.Max(0.1, x.Item4)).ThenBy(x => x.Item2.Id)) { if (x.Item4 > room) continue; room -= x.Item4; takes.Add(x); }
++        return takes;
++    }
++
++    /// <summary>It is loaded as the coach sets out. Letters and goods are paid for now, an order when it comes home.</summary>
++    void Loaded(Coach c, Family keeper, int to, List<(Load? Lies, Family Sends, float[]? Plan, double Kg, long Pays)> takes)
++    {
++        foreach (var (lies, f, plan, kg, pays) in takes)
++        {
++            var l = lies;
++            if (l == null)
++            {
++                l = new Load { Kind = LoadKind.Goods, Family = f.Id, From = c.At, To = to, At = c.At, Since = Day };
++                for (int i = 0; i < Callings.Wares; i++) if (plan![i] > 0) { float n = Math.Min(plan[i], f.Stock[i]); f.Stock[i] -= n; l.Bag[i] = n; }
++                _loads.Add(l); GoodsCarried++;
++            }
++            l.Coach = c.Id;
++            if (l.Kind == LoadKind.Parcel && l.Homeward) continue;       // paid for when it is handed over
++            long gives = Math.Min(pays, Math.Max(0, f.Coins)); f.Coins -= gives; l.Paid += gives; Takes(c, keeper, gives); CarriagePaid += gives;
++        }
++    }
++
++    /// <summary>The coach is there, and what it brought is handed over, laid out or kept for the way back.</summary>
++    void Unloaded(Coach c, Family keeper, int from)
++    {
++        for (int i = _loads.Count - 1; i >= 0; i--)
++        {
++            var l = _loads[i]; if (l.Coach != c.Id) continue; l.Coach = -1; l.At = c.At; l.Came = Day; var f = Families[l.Family];
++            if (l.Kind == LoadKind.Letter) { LettersCarried++; if (l.Who >= 0 && Souls[l.Who].Alive) { WordWith(f, l.Who, l.From, l.To); Souls[l.Who].Called = Math.Max(Souls[l.Who].Called, Day - (int)(0.3 * World.DaysPerYear)); } _loads.RemoveAt(i); continue; }
++            if (l.At != l.From) continue;       // an order to be bought here, or goods to be sold
++            if (l.Kind == LoadKind.Parcel) { double kg = KgOf(l.Bag); long pays = Math.Min(Math.Min(Carriage(c, kg, Between(l.To, l.From)), (long)Math.Max(1, l.Gives)), Math.Max(0, f.Coins)); f.Coins -= pays; l.Paid += pays; Takes(c, keeper, pays); CarriagePaid += pays; ParcelsCarried++; }
++            if (!f.Gone) Unpack(l); _loads.RemoveAt(i);
++        }
++    }
++
++    /// <summary>Goods that were sent to a market lie on offer there with the rest, in their maker's name.</summary>
++    void LoadsOnOffer(Market m, Action<Family, float[], int, double, bool> put)
++    {
++        foreach (var l in _loads) if (l.Kind == LoadKind.Goods && l.Coach < 0 && l.At == m.Seat && l.At == l.To) for (int i = 0; i < (int)Ware.Building; i++) if (l.Bag[i] > 0.1) put(Families[l.Family], l.Bag, i, l.Bag[i], false);
++    }
++    /// <summary>What was ordered is bought where it is to be had, with the coins of whoever ordered it, and waits for a coach home.</summary>
++    void OrdersBought(Market m)
++    {
++        foreach (var l in _loads)
++        {
++            if (l.Kind != LoadKind.Parcel || l.Homeward || l.Coach >= 0 || l.At != m.Seat || l.At != l.To || l.Order == null) continue; var f = Families[l.Family]; var home = Places[l.From].Market;
++            for (int w = 0; w < l.Order.Length; w++) if (l.Order[w] - l.Bag[w] is > 0.05f and var n) { double before = m.UnmetToday[w]; Buy(f, null, m, (Ware)w, n, Math.Max(home.Price[w], home.Worth[w] * 1.5), into: l.Bag); m.UnmetToday[w] = Math.Min(m.UnmetToday[w], before + n * 0.1); }
++            if (KgOf(l.Bag) > 0.05) l.Homeward = true;
++        }
++    }
++
++    /// <summary>Trolls who stop a coach go through what it carries as well.</summary>
++    long LoadsRobbed(Coach c, Clan clan, double part)
++    {
++        long worth = 0; var m = Places[c.At].Market;
++        foreach (var l in _loads) if (l.Coach == c.Id && l.Kind != LoadKind.Letter) { bool took = false; for (int i = 0; i < Callings.Wares; i++) if (l.Bag[i] > 0) { float n = (float)(l.Bag[i] * part); if (n <= 0) continue; l.Bag[i] -= n; worth += (long)(n * m.Price[i]); took = true; } if (took) LoadsLost++; }
++        return worth;
++    }
++
++    /// <summary>What there is to be had by carrying things between two markets, in coins a day, as far as anybody has heard.</summary>
++    double CarryingADay(int a, int b) => _loadsSought.GetValueOrDefault((Math.Min(a, b), Math.Max(a, b))) * (1 - AskedLately);
++}
+diff --git a/src/LivingWorld.Sim/Realm/RealmMarket.cs b/src/LivingWorld.Sim/Realm/RealmMarket.cs
+index a51c196..fa94085 100644
+--- a/src/LivingWorld.Sim/Realm/RealmMarket.cs
++++ b/src/LivingWorld.Sim/Realm/RealmMarket.cs
+@@ -62,6 +62,7 @@ public sealed partial class Realm
+         }
+         foreach (var f in Families)
+             if (f.Trip is { Stays: >= 0, Homeward: false } trip && trip.To == m.Seat) { for (int w = 0; w < Callings.Wares; w++) if (trip.Cargo[w] > 0.1) Put(f, trip.Cargo, w, trip.Cargo[w], false); m.Stalls.Add((f.Id, Biggest(trip.Cargo, m))); }
++        if (_wayfarers.Count + _loads.Count > 0) BundlesOnOffer(m, Put);
+         foreach (var b in _booths)
+             if (b is { Stands: true, Clerk: >= 0 } && b.Place == m.Seat) for (int w = 0; w < (int)Ware.Building; w++) if (b.Books.Stock[w] >= 1) _offers[w].Add(new Offer { F = b.Books, From = b.Books.Stock, Qty = b.Books.Stock[w], Had = b.Books.Stock[w], Ask = Math.Max(1, b.Books.Ask[w]) });
+         if (_hostels.Count > 0) GuestBeds(m);
+@@ -75,6 +76,7 @@ public sealed partial class Realm
+         for (int i = 0; i < n; i++) { var f = here[(from + i) % n]; if (Dealer(f)) Stockup(f, m); }
+         for (int i = 0; i < n; i++) Shop(here[(from + i) % n], m);
+         foreach (var f in Families) if (f.Trip is { Stays: >= 0, Homeward: false } trip && trip.To == m.Seat) LoadUp(f, trip, m);
++        if (_wayfarers.Count + _coaches.Count + _loads.Count > 0) StrangersBuy(m);
+         foreach (var b in _booths) if (b is { Stands: true, Clerk: >= 0 } && b.Place == m.Seat) StallBuys(b, m);
+         foreach (var w in Works) if (Places[w.Settlement].Market == m) { if (w.Done) Upkeep_(w, m); else Fund(w, m); }
+         foreach (var s in Places) if (s.Market == m) Arms(s, m);
+diff --git a/src/LivingWorld.Sim/Realm/RealmTrolls.cs b/src/LivingWorld.Sim/Realm/RealmTrolls.cs
+index 88e90a3..eb0e9b9 100644
+--- a/src/LivingWorld.Sim/Realm/RealmTrolls.cs
++++ b/src/LivingWorld.Sim/Realm/RealmTrolls.cs
+@@ -382,7 +382,7 @@ public sealed partial class Realm
+     static void Alarm(Settlement s, double by) => s.Dread += (1 - s.Dread) * by;
+     static void Soothe(Settlement s, double by) => s.Dread = Math.Max(0, s.Dread - by);
+     double Strength(Soul p) => (p.Clan >= 0 ? TrollStrength : p.Calling == Job.Guard ? p.Armed ? GuardStrength : StaveStrength : FolkStrength) * (0.7 + 0.3 * p.Health);
+-    IEnumerable<Soul> Able(Settlement s) { foreach (int i in s.Families) foreach (int k in Families[i].Members) if (Souls[k] is var p && !p.Sick && p.Health > 0.55 && p.Years(Day) is >= 16 and <= 58 && Families[i].Trip?.Who != k) yield return p; }
++    IEnumerable<Soul> Able(Settlement s) { foreach (int i in s.Families) foreach (int k in Families[i].Members) if (Souls[k] is var p && !p.Sick && p.Health > 0.55 && p.Years(Day) is >= 16 and <= 58 && Families[i].Trip?.Who != k && !OnTheRoad(k)) yield return p; }
+     List<Soul> TurnOut(Settlement s, double guards, double folk) => Able(s).Where(p => _rng.Chance(p.Calling == Job.Guard ? guards : folk * (0.55 + 0.9 * p.Nature.Restless))).ToList();
+     /// <summary>What trolls would reckon with if they came.</summary>
+     double Holding(Settlement s) => Able(s).Sum(p => p.Calling == Job.Guard ? GuardStrength : FolkStrength * (0.3 + 0.55 * s.Dread)) * WallHelps(s);
+diff --git a/src/LivingWorld.Sim/Realm/RealmWork.cs b/src/LivingWorld.Sim/Realm/RealmWork.cs
+index 1378c2e..674dae9 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWork.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWork.cs
+@@ -155,6 +155,7 @@ public sealed partial class Realm
+         foreach (var (w, n) in c.Takes) f.Uses[(int)w] += (float)n;
+         if (job == Job.Farmer) return Farm(p, f, s);
+         if (job == Job.Merchant) return Peddle(p, f, s);
++        if (job == Job.Coachman) return false;       // the days the coach stands are for whatever else they do
+         if (job == Job.Herder) return Minding(p, f, s);
+         if (job == Job.Gardener) return Tends(p, f, s);
+         if (job == Job.Grocer) { p.Doing = Doing.Work; p.Acting = job; p.At = HomeOf(f); Learn(p, job); return true; }
+diff --git a/src/LivingWorld.Sim/Realm/Settlers.cs b/src/LivingWorld.Sim/Realm/Settlers.cs
+index 799d1a8..342ec45 100644
+--- a/src/LivingWorld.Sim/Realm/Settlers.cs
++++ b/src/LivingWorld.Sim/Realm/Settlers.cs
+@@ -18,6 +18,8 @@ public sealed class Soul
+     /// <summary>What they mostly do, and what they turn to when there is none of that to be done.</summary>
+     public Job Calling, Spare;
+     public int SinceDay, ThinkDay;
++    /// <summary>The day they last went to see kin in another market's villages.</summary>
++    internal int Called;
+     /// <summary>How long and how badly they have felt that something else would suit them better.</summary>
+     internal double Restive;
+     /// <summary>What work for others has lately brought them in a day, how much of the time they are asked, what for, and whom they worked for last.</summary>

@@ -1,0 +1,549 @@
+From cd8e3402ec32ff75ada2a8940a9a5740b6ce7d08 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 11:00:51 +0000
+Subject: [PATCH] 75: a hood is seen on whoever has it up
+
+Villagers put theirs up against the cold, so a hood does not say who is a player.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/Crowd.cs                            | 11 ++++---
+ godot/Figures.cs                          | 40 +++++++++++++++++++++++
+ godot/MainFolk.cs                         |  1 +
+ godot/OnlineFolk.cs                       |  2 +-
+ godot/OnlineMain.cs                       | 11 ++++++-
+ godot/Player.cs                           |  4 ++-
+ godot/figure.gdshader                     | 11 ++++++-
+ src/LivingWorld.Net/Dealings.cs           |  4 +--
+ src/LivingWorld.Net/Folk.cs               | 17 ++++++----
+ src/LivingWorld.Net/HostFolk.cs           |  7 ++--
+ src/LivingWorld.Net/HostFray.cs           | 10 +++---
+ src/LivingWorld.Net/HostPeople.cs         |  2 +-
+ src/LivingWorld.Net/Protocol.cs           |  2 +-
+ src/LivingWorld.Net/Visit.cs              |  4 +--
+ src/LivingWorld.Sim/Frames.cs             |  1 +
+ src/LivingWorld.Sim/Realm/RealmFrames.cs  |  2 +-
+ src/LivingWorld.Sim/Realm/RealmGuise.cs   | 12 +++++++
+ tests/LivingWorld.Net.Tests/SharedLand.cs |  3 +-
+ tests/LivingWorld.Tests/Guise.cs          | 13 ++++++++
+ 19 files changed, 126 insertions(+), 31 deletions(-)
+
+diff --git a/godot/Crowd.cs b/godot/Crowd.cs
+index 42bf2c6a3..9869b2e82 100644
+--- a/godot/Crowd.cs
++++ b/godot/Crowd.cs
+@@ -29,8 +29,9 @@ public partial class Crowd : Node3D
+             parent.AddChild(new MultiMeshInstance3D { Multimesh = _mm, MaterialOverride = material, CustomAabb = everywhere });
+         }
+ 
++        /// <param name="hooded">With the hood up. The figure shader reads it where the colour has no other use for a fourth number.</param>
+         /// <param name="move">What they are doing, as <see cref="Moving"/> writes it for the figure shader.</param>
+-        public void Put(in Basis m, Vector3 at, Color tint, Vector4 move = default)
++        public void Put(in Basis m, Vector3 at, Color tint, Vector4 move = default, bool hooded = false)
+         {
+             if (Count >= _room) System.Array.Resize(ref _buffer, (_room *= 2) * Stride);     // a bigger crowd than this batch has held before
+             int k = Count++ * Stride;
+@@ -38,7 +39,7 @@ public partial class Crowd : Node3D
+             b[k] = m.X.X; b[k + 1] = m.Y.X; b[k + 2] = m.Z.X; b[k + 3] = at.X;
+             b[k + 4] = m.X.Y; b[k + 5] = m.Y.Y; b[k + 6] = m.Z.Y; b[k + 7] = at.Y;
+             b[k + 8] = m.X.Z; b[k + 9] = m.Y.Z; b[k + 10] = m.Z.Z; b[k + 11] = at.Z;
+-            b[k + 12] = tint.R; b[k + 13] = tint.G; b[k + 14] = tint.B; b[k + 15] = 1;
++            b[k + 12] = tint.R; b[k + 13] = tint.G; b[k + 14] = tint.B; b[k + 15] = hooded ? 0 : 1;
+             b[k + 16] = move.X; b[k + 17] = move.Y; b[k + 18] = move.Z; b[k + 19] = move.W;
+         }
+ 
+@@ -99,7 +100,7 @@ public partial class Crowd : Node3D
+     const double TrollStride = 1.7, PorterStride = 1.2, WalkTurns = 2.2, RunTurns = 2.8;
+ 
+     /// <summary>Someone drawn from outside the hour's frame: a troll that has left its ranks to go for the player, or one the player brought down.</summary>
+-    public readonly record struct Extra(int Id, Look Look, Job Job, Vector3 At, float Facing, Clip Clip, float Phase, Clip Other = Clip.Idle, float OtherPhase = 0, float Mixed = 0, Arm? Arms = null, int Worn = -1, float Size = 1);
++    public readonly record struct Extra(int Id, Look Look, Job Job, Vector3 At, float Facing, Clip Clip, float Phase, Clip Other = Clip.Idle, float OtherPhase = 0, float Mixed = 0, Arm? Arms = null, int Worn = -1, float Size = 1, bool Hooded = false);
+     /// <summary>The number of a dress by its name, for <see cref="Extra.Worn"/>, and those of somebody's whole cart.</summary>
+     public static int WornOf(string dress) => (int)System.Enum.Parse<Dress>(dress);
+     public const int Wagon = 100, HorseWagon = 101;
+@@ -374,7 +375,7 @@ public partial class Crowd : Node3D
+                 float settled = w.Path != null && does != Clip.Idle ? (float)((part - w.Stop) * hourSeconds / Ease) : 1;
+                 move = Moving(does, phase, held, Clip.Idle, Loop(Clip.Idle), 1 - settled);
+             }
+-            kind.Put(Stand((float)facing, scale), at, tint, move);
++            kind.Put(Stand((float)facing, scale), at, tint, move, w.Hooded && part < w.FallsAt);
+         }
+         // The fallen lie as they fell, in what they wore: nothing about them changes when the hour turns.
+         foreach (var body in frame.Bodies)
+@@ -397,7 +398,7 @@ public partial class Crowd : Node3D
+                 bool near = x.At.DistanceSquaredTo(eye) < within;
+                 if (near) round++;
+                 float scale = Drawn(dress, SizeOf(dress, h), near) * Grown(dress, grow) * x.Size;
+-                (near ? _near : _far)[(int)dress].Put(Stand(x.Facing, scale), x.At, TintOf(dress, h, near), Moving(x.Clip, x.Phase, HeldBy(dress, h), x.Other, x.OtherPhase, x.Mixed));
++                (near ? _near : _far)[(int)dress].Put(Stand(x.Facing, scale), x.At, TintOf(dress, h, near), Moving(x.Clip, x.Phase, HeldBy(dress, h), x.Other, x.OtherPhase, x.Mixed), x.Hooded);
+             }
+         foreach (var batch in _kinds) batch.Upload();
+ 
+diff --git a/godot/Figures.cs b/godot/Figures.cs
+index c3edaceea..be0c7e043 100644
+--- a/godot/Figures.cs
++++ b/godot/Figures.cs
+@@ -200,6 +200,8 @@ public static class Figures
+     /// <summary>The set drawn near the camera. Starting the game with "-- --straight-limbs" switches back to the figures without elbows and knees.</summary>
+     public static string Near { get; set; } = Array.IndexOf(OS.GetCmdlineUserArgs(), "--straight-limbs") >= 0 ? Straight : Jointed;
+ 
++    /// <summary>What the corners of a hood are marked with, where a tool has its number. The figure shader has the same.</summary>
++    const int HoodUp = 15;
+     static Shader? _shader;
+     static readonly Dictionary<string, Texture2D> Atlases = new();
+ 
+@@ -218,8 +220,11 @@ public static class Figures
+         List<Vector3> corners = new(), normals = new();
+         List<Vector2> uv = new(), tags = new();
+         var index = new List<int>();
++        Vector3 hoodAt = Vector3.Zero, hoodWide = Vector3.Zero;
+ 
+         var own = Take(name, null, 0, null);
++        bool person = moves == Moves.Of("human") && name != "raven";
++        if (person) Hood();
+         foreach (var (from, node, tool) in borrowed) Take(from, node, (int)tool, own);
+ 
+         var built = new Godot.Collections.Array();
+@@ -240,9 +245,44 @@ public static class Figures
+         material.SetShaderParameter("clips", moves.Texture);
+         material.SetShaderParameter("pivot", pivots);
+         material.SetShaderParameter("cloth_gain", clothGain);
++        material.SetShaderParameter("hood_at", hoodAt); material.SetShaderParameter("hood_wide", person ? hoodWide : Vector3.Zero);
+         material.SetShaderParameter("dye_all", dyeAll ? 1f : 0f);
+         return new Figure(mesh, material, index.Count / 3, moves);
+ 
++        // Sews a hood to the clothes, which is there whenever the shader is told that it is up: a cowl that turns with the head, and a
++        // cape about the shoulders. What stands out of the cowl, as a hat does, is pressed in by the shader.
++        void Hood()
++        {
++            float grown = pivots[1].Y > 1 ? 1 : 0.8f;       // a child's head is less by a fifth
++            Vector2 cloth = Vector2.Zero; for (int i = 0; i < tags.Count; i++) if (tags[i] == new Vector2(0, 1)) { cloth = uv[i]; break; }
++            var neck = pivots[1]; hoodAt = neck + new Vector3(0.02f, 0.29f, 0) * grown; hoodWide = new Vector3(0.38f, 0.30f, 0.265f) * grown;
++            // Rings from the edge before the face to the tip behind: how far forward, how high its middle is, how tall and how wide.
++            Rings(1, hoodAt, new[] { (0.29f, 0.02f, 0.30f, 0.22f), (0.32f, 0.02f, 0.35f, 0.26f), (0.16f, 0.02f, 0.37f, 0.305f), (-0.04f, 0.01f, 0.37f, 0.31f), (-0.21f, -0.03f, 0.32f, 0.27f), (-0.35f, -0.09f, 0.20f, 0.16f), (-0.46f, -0.19f, 0.03f, 0.03f) }, false);
++            // The cape, from the neck down: how high, how far forward its middle is, how deep and how wide.
++            Rings(0, new Vector3(neck.X * 0.5f, neck.Y, 0), new[] { (0.15f, 0.07f, 0.24f, 0.22f), (0.10f, 0.05f, 0.33f, 0.42f), (0.0f, 0.03f, 0.42f, 0.54f), (-0.16f, 0.01f, 0.46f, 0.58f) }, true);
++
++            void Rings(int part, Vector3 middle, (float Along, float Off, float Tall, float Wide)[] rings, bool down)
++            {
++                const int Round = 14; int first = corners.Count;
++                for (int r = 0; r < rings.Length; r++)
++                    for (int i = 0; i < Round; i++)
++                    {
++                        var (along, off, tall, wide) = rings[r]; var (sin, cos) = Mathf.SinCos(Mathf.Tau * i / Round);
++                        var before = rings[Math.Max(r - 1, 0)]; var after = rings[Math.Min(r + 1, rings.Length - 1)];
++                        float slope = (before.Wide - after.Wide) / Mathf.Max(0.02f, Mathf.Abs(before.Along - after.Along)) * (down ? 1 : -1);      // how far the cloth faces along the row of rings
++                        corners.Add(middle + (down ? new Vector3(off + cos * tall, along, sin * wide) : new Vector3(along, off + cos * tall, sin * wide)) * grown);
++                        normals.Add((down ? new Vector3(cos, -slope, sin) : new Vector3(-slope, cos, sin)).Normalized());
++                        uv.Add(cloth); tags.Add(new Vector2(part + 16 * HoodUp, 1));
++                    }
++                for (int r = 0; r + 1 < rings.Length; r++)
++                    for (int i = 0; i < Round; i++)
++                    {
++                        int a = first + r * Round + i, b = first + r * Round + (i + 1) % Round, c = a + Round, d = b + Round;
++                        index.AddRange(down ? new[] { a, c, b, b, c, d } : new[] { a, b, c, b, d, c });
++                    }
++            }
++        }
++
+         // Adds a figure file's parts to the mesh: all of them, or only the one called <paramref name="only"/>, hung on
+         // this figure's own arm as it hung on the arm it came from. Returns where each of the file's own parts is, in
+         // the art's own space.
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index c78d6460c..ca0ce93a2 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -171,6 +171,7 @@ public partial class RealmMain
+             if (WoodHere(at) >= 12) { _hand = Hand.Tree; _prompt = Busy ? "" : "F  fell a tree  ·  H  hunt  ·  C  gather what grows"; }
+         }, wait: false);
+         _hud.SetPrompt(_prompt == "" ? null : _prompt);
++        _me.Hooded = _self is { Hooded: true };
+         if (_self is { } me) _hud.SetPurse($"{me.Coins:N0} coins  ·  {me.Weight} of {me.Limit} kg{(me.DaysHungry > 0 ? $"  ·  hungry, {me.DaysHungry} {(me.DaysHungry == 1 ? "day" : "days")}" : "")}{(me.DaysDry > 0 ? me.DaysDry == 1 ? "  ·  thirsty" : $"  ·  parched, {me.DaysDry} days" : "")}{(me.Health < 100 ? $"  ·  {(me.Limps ? "badly hurt" : "hurt")}, {me.Health} of 100" : "")}{(me.Hooded ? "  ·  hood up" : "")}");
+     }
+     int WoodHere(Point p) => LivingWorld.Sim.Land.At(p) is >= 0 and var c && c < _frame.Trees.Length ? _frame.Trees[c] : 0;
+diff --git a/godot/OnlineFolk.cs b/godot/OnlineFolk.cs
+index f20c7139e..8ec06911c 100644
+--- a/godot/OnlineFolk.cs
++++ b/godot/OnlineFolk.cs
+@@ -77,7 +77,7 @@ public partial class OnlineMain
+         }
+         if (clip != b.Clip) { b.Before = b.Clip; b.BeforePhase = b.LastPhase; b.Since = b.Fresh ? -9 : _time; b.Clip = clip; } b.LastPhase = phase; b.Fresh = false;
+         b.Train = Follow(b.Train, delta, b.Shown, was, b.Is.Along, b.Facing); float mixed = b.Is.Does >= Does.Strike ? 0 : 1 - (float)(_time - b.Since) / Gives;
+-        _extras.Add(new Crowd.Extra(b.Is.Seed, Look.Commoner, Job.None, b.Shown + new Vector3(0, 0.02f + (b.Is.Along.Riding ? Saddle : 0), 0), b.Facing, clip, phase, b.Before, b.BeforePhase, Math.Max(0, mixed), Worn: worn, Size: b.Is.Size));
++        _extras.Add(new Crowd.Extra(b.Is.Seed, Look.Commoner, Job.None, b.Shown + new Vector3(0, 0.02f + (b.Is.Along.Riding ? Saddle : 0), 0), b.Facing, clip, phase, b.Before, b.BeforePhase, Math.Max(0, mixed), Worn: worn, Size: b.Is.Size, Hooded: b.Is.Hooded));
+     }
+ 
+     /// <summary>How somebody looks so far into a piece of work: mostly still over the water, with a quick stab now and then.</summary>
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index a0c4edf74..72b1fd31e 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -142,7 +142,7 @@ public partial class OnlineMain : Node3D
+     }
+     void PointTheWay()
+     {
+-        var s = _visit.Stands; _hud.SetPrompt(s.Prompt == "" ? null : s.Prompt); _hud.SetPurse(s.Purse == "" ? null : s.Purse); if (s.Way == "") { _hud.SetWay(null); return; }
++        var s = _visit.Stands; _me.Hooded = s.Hooded; _hud.SetPrompt(s.Prompt == "" ? null : s.Prompt); _hud.SetPurse(s.Purse == "" ? null : s.Purse); if (s.Way == "") { _hud.SetWay(null); return; }
+         var to = Main.V(s.To) - _me.Feet; to.Y = 0; float yaw = _rig.Yaw, far = to.Length(), right = to.X * Mathf.Cos(yaw) - to.Z * Mathf.Sin(yaw), ahead = -to.X * Mathf.Sin(yaw) - to.Z * Mathf.Cos(yaw);
+         _hud.SetWay($"{(far < 1000 ? $"{far:0} m" : $"{far / 1000:0.0} km")}  ·  {s.Way}", Mathf.Atan2(right, ahead));
+     }
+@@ -218,6 +218,7 @@ public partial class OnlineMain : Node3D
+         if (OS.GetCmdlineUserArgs().Contains("--chest")) { while (!_begun && _visit.Gone == null) await Wait(0.5); if (OS.GetCmdlineUserArgs().Contains("--tell")) await Telling(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--bounty")) await Bounty(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--peace")) await Peace(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--evening")) await Evening(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--door")) await Doorstep(Wait, Snap); else await Coffer(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--wayward")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wayward(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--hired")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(8); await Hired(Wait, Snap); GetTree().Quit(0); return; }
++        if (OS.GetCmdlineUserArgs().Contains("--hoods")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(9); await Hoods(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--guide")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); Guide(true); await Wait(1); await Snap("1-guide"); Guide(false); _note.Visible = true; _note.Text = "I could not find the well."; await Wait(0.5); await Snap("2-note"); _note.EmitSignal(LineEdit.SignalName.TextSubmitted, _note.Text); await Wait(1.5); await Snap("3-noted"); GD.PrintErr($"guide: told '{string.Join(" / ", _told)}'"); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--gift")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Gift(Wait, Snap); GetTree().Quit(0); return; }
+         for (int i = 0; i < 240 && (!_begun || Friend == null && !OS.GetCmdlineUserArgs().Contains("--trolls")) && _visit.Gone == null; i++) { if (_begun) { _visit.Say("Is anybody there?"); if (i % 8 == 7) _me.Goal = Main.V(_frame!.Places.OrderByDescending(p => p.People).First().Centre); } await Wait(0.6); } _me.Goal = null; _visit.Say("Here."); await Wait(0.6);
+@@ -312,6 +313,14 @@ var to = _visit.About.Values.Where(q => q.Does is not (Does.Walk or Does.Run) &&
+         await Agree(wait, "call."); await Agree(wait, "go."); await wait(5); await snap("5b-trolls");
+     }
+ 
++    /// <summary>For looking at hoods: put down among people in winter, sews one and puts it up, from close by, with a spear in hand, and from further off.</summary>
++    async Task Hoods(Func<double, Task> wait, Func<string, Task> snap)
++    {
++        _visit.Do("mine"); await wait(0.5); _visit.Do("makehood"); await wait(0.5); _visit.Do("close"); _rig.Zoom(0.3f); await wait(2); await snap("1-down");
++        _visit.Do("mine"); await wait(0.5); _visit.Do("hood"); await wait(0.5); _visit.Do("close"); await wait(1.5); await snap("2-up"); GD.PrintErr($"hoods: up {_visit.Stands.Hooded}, {_visit.Stands.Purse}");
++        _visit.Do("arm"); await wait(1.5); await snap("3-armed"); _rig.Zoom(2.5f); await wait(2); await snap("4-further");
++    }
++
+     /// <summary>For trying it without hands: put down by a well with rough stone, land and a fine to pay, has the stone dressed, pays, and asks for somebody to work the land.</summary>
+     async Task Hired(Func<double, Task> wait, Func<string, Task> snap)
+     {
+diff --git a/godot/Player.cs b/godot/Player.cs
+index b75279aa3..cfdd9576d 100644
+--- a/godot/Player.cs
++++ b/godot/Player.cs
+@@ -35,6 +35,8 @@ public partial class Player : CharacterBody3D
+     public Tool Held;
+     /// <summary>Hurt badly enough to limp: slower, and no running. And moving with care behind a raised shield.</summary>
+     public bool Wounded, Slow;
++    /// <summary>With the hood up.</summary>
++    public bool Hooded;
+     /// <summary>In the saddle: how much faster than on foot, as a part of it, and how high the body sits. Both are nought on foot.</summary>
+     public float Swifter, Seat;
+     /// <summary>How fast the feet go behind a raised shield, in metres a second, and how much a wound slows them.</summary>
+@@ -333,7 +335,7 @@ public partial class Player : CharacterBody3D
+         b[0] = m.X.X; b[1] = m.Y.X; b[2] = m.Z.X; b[3] = 0;
+         b[4] = m.X.Y; b[5] = m.Y.Y; b[6] = m.Z.Y; b[7] = _lift + Seat;
+         b[8] = m.X.Z; b[9] = m.Y.Z; b[10] = m.Z.Z; b[11] = 0;
+-        b[12] = Clothes.R; b[13] = Clothes.G; b[14] = Clothes.B; b[15] = 1;
++        b[12] = Clothes.R; b[13] = Clothes.G; b[14] = Clothes.B; b[15] = Hooded ? 0 : 1;
+         var move = Crowd.Moving(_clip, _phase, (int)Held, _was, _wasPhase, _fade);
+         b[16] = move.X; b[17] = move.Y; b[18] = move.Z; b[19] = move.W;
+         _body.Buffer = b;
+diff --git a/godot/figure.gdshader b/godot/figure.gdshader
+index 00be24a3b..550a53b41 100644
+--- a/godot/figure.gdshader
++++ b/godot/figure.gdshader
+@@ -9,6 +9,8 @@ render_mode cull_disabled;
+ uniform sampler2D atlas : source_color, filter_linear_mipmap, repeat_disable;
+ uniform sampler2D clips : filter_linear, repeat_disable;       // a column for each joint, a block of rows for each movement
+ uniform vec3 pivot[10];             // where the body, head, arms, legs, forearms and shins turn, in the figure's own space
++uniform vec3 hood_at;               // the middle of the hood, and how far from it the head may reach while it is up; nothing for whoever has none
++uniform vec3 hood_wide = vec3(0.0);
+ uniform float cloth_gain = 1.0;
+ uniform float dye_all = 0.0;        // 1 for a body that takes its colour all over, as a troll's hide does
+ uniform vec3 livery : source_color = vec3(0.52, 0.17, 0.15);       // the town's colour, worn by its guards
+@@ -64,6 +66,12 @@ void vertex() {
+ 	// The forearm or shin about its elbow or knee, the limb about its joint, then everything with the body, then
+ 	// the whole figure about the spot between its feet.
+ 	vec3 p = VERTEX, n = NORMAL;
++	// Under a hood that is up, whatever stands out from the head is pressed in: hair, and the brim of a hat.
++	bool hooded = COLOR.a < 0.5 && hood_wide.x > 0.0, hood = carried > 14.5;
++	if (hooded && part == 1 && !hood) {
++		vec3 from = (p - hood_at) / hood_wide;
++		p = hood_at + hood_wide * from / max(1.0, length(from));
++	}
+ 	if (hangs) {
+ 		bend = normalize(bend);
+ 		p = pivot[part] + turned(bend, p - pivot[part]);
+@@ -79,7 +87,7 @@ void vertex() {
+ 	p = turned(whole, pivot[0] + turned(body, p - pivot[0])) + shift;
+ 	n = turned(whole, turned(body, n));
+ 	// Whatever is not in hand just now shrinks to nothing.
+-	if (carried > 0.5 && abs(carried - held) > 0.5) p = shift;
++	if (hood ? !hooded : carried > 0.5 && abs(carried - held) > 0.5) p = shift;
+ 	VERTEX = p;
+ 	NORMAL = n;
+ 
+@@ -87,6 +95,7 @@ void vertex() {
+ 	dyed = vec2(max(marks - town * 2.0, dye_all), town);
+ 	// Colours are given as they look. The renderers that light in linear colour need them turned; the older one does not.
+ 	tint = OUTPUT_IS_SRGB ? COLOR.rgb : pow(COLOR.rgb, vec3(2.2));
++	if (hood) tint *= 0.72;      // thicker cloth than the rest, and darker for it
+ }
+ 
+ void fragment() {
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index 859d34633..f73bc29fc 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -23,7 +23,7 @@ public readonly record struct Thing(Job Craft, float X, float Y, float Built, in
+     public static readonly string[] Kit = { "", "chest_ironbound", "bed", "fireplace_stone", "bar_counter" };
+ }
+ /// <summary>How things stand with a player: what F would do here, their purse and pack, the way to a job, and what they are busy with.</summary>
+-public sealed record Standing(string Prompt, string Purse, string Way, Point To, Busy Doing, Along Along, float Swifter, Arm Arm, bool Limps, int Planks, int Blocks);
++public sealed record Standing(string Prompt, string Purse, string Way, Point To, Busy Doing, Along Along, float Swifter, Arm Arm, bool Limps, int Planks, int Blocks, bool Hooded);
+ 
+ /// <summary>
+ /// What a player does with the people of the land: buying, selling, jobs, beds, a stall, wood and wild food. Everything is worked out
+@@ -133,7 +133,7 @@ sealed partial class Dealings
+         if (_toLand is { } to && (to.Holder?.Keeper != Me || Map.Distance(to.At, At) < 6)) _toLand = null;
+         string way = _toLand != null ? "your strip" : _marchAt != null && _march != null ? $"the trolls, by {By(_march)}" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {Realm.Counted(t.Job.Count - t.Did, t.Job.What)}" : "";
+         string purse = $"{Me.Coins:N0} coins  ·  {Me.Weight} of {Me.Limit} kg{(Me.DaysHungry > 0 ? $"  ·  hungry, {Me.DaysHungry} {(Me.DaysHungry == 1 ? "day" : "days")}" : "")}{(Me.DaysDry > 0 ? Me.DaysDry == 1 ? "  ·  thirsty" : $"  ·  parched, {Me.DaysDry} days" : "")}{(Me.Health < 100 ? $"  ·  {(Me.Limps ? "badly hurt" : "hurt")}, {Me.Health} of 100" : "")}{(Me.Hooded ? "  ·  hood up" : "")}";
+-        return new(_busy != Busy.None ? "" : Look().Prompt, purse, way, _toLand?.At ?? (_march != null ? _marchAt : null) ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse), (float)Me.Swifter, InHand, Me.Limps, Me.Has(Stuff.Plank), Me.Has(Stuff.Block));
++        return new(_busy != Busy.None ? "" : Look().Prompt, purse, way, _toLand?.At ?? (_march != null ? _marchAt : null) ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse), (float)Me.Swifter, InHand, Me.Limps, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded);
+     }
+ 
+     // ---- what takes a while ----
+diff --git a/src/LivingWorld.Net/Folk.cs b/src/LivingWorld.Net/Folk.cs
+index f32c2a814..22889d9ed 100644
+--- a/src/LivingWorld.Net/Folk.cs
++++ b/src/LivingWorld.Net/Folk.cs
+@@ -14,32 +14,35 @@ public enum Does : byte { Stand, Walk, Run, Climb, Chop, Mine, Hammer, Fork, Kne
+ /// Somebody in sight. Players, the land's own people and trolls all come like this and nothing in it says which they are.
+ /// The number is theirs only for as long as they are in sight, and only for whoever sees them. The seed gives their height and colours.
+ /// </summary>
++/// <param name="Hooded">Their hood is up.</param>
+ /// <param name="Through">Of a blow or a troll knocked down, the share that is done; of a stagger or a fall, seconds.</param>
+-public readonly record struct Seen(int Id, Figure Figure, int Seed, float X, float Y, float Up, float Facing, Does Does, float Through, Along Along, float Size = 1)
++public readonly record struct Seen(int Id, Figure Figure, int Seed, float X, float Y, float Up, float Facing, Does Does, float Through, Along Along, float Size = 1, bool Hooded = false)
+ {
+     public bool Troll => Figure is Figure.Troll or Figure.TrollWarrior;
+ }
+ 
+ /// <summary>What goes over the line of one body at one moment, in whole numbers, so that it is easy to tell whether anything has changed.</summary>
+-readonly record struct Glimpse(Figure Figure, ushort Seed, int X, int Y, short Up, byte Facing, Does Does, ushort Through, byte Led, byte Flags, byte Size = 100)
++readonly record struct Glimpse(Figure Figure, ushort Seed, int X, int Y, short Up, byte Facing, Does Does, ushort Through, byte Led, byte Flags, byte Size = 100, bool Hooded = false)
+ {
+     /// <summary>Places are told to two centimetres.</summary>
+     const double Fine = 50; const int Rises = 32, Goes = 64, Far = 128;
++    /// <summary>Told along with the figure.</summary>
++    const int Hood = 128;
+     public static int Whole(double metres) => (int)Math.Round(metres * Fine);
+-    public static Glimpse Of(Figure figure, ushort seed, Point at, double up, double facing, Does does, double through = 0, Along along = default, double size = 1) =>
+-        new(figure, seed, Whole(at.X), Whole(at.Y), Math.Abs(up) < 0.05 ? (short)0 : (short)Math.Clamp(up * 100, -30_000, 30_000), (byte)(int)Math.Round(facing / (2 * Math.PI) * 256), does, does < Does.Strike ? (ushort)0 : (ushort)Math.Clamp(through * 1000, 0, 5000), along.Led, along.Flags, (byte)Math.Clamp(Math.Round(size * 100), 10, 100));
++    public static Glimpse Of(Figure figure, ushort seed, Point at, double up, double facing, Does does, double through = 0, Along along = default, double size = 1, bool hooded = false) =>
++        new(figure, seed, Whole(at.X), Whole(at.Y), Math.Abs(up) < 0.05 ? (short)0 : (short)Math.Clamp(up * 100, -30_000, 30_000), (byte)(int)Math.Round(facing / (2 * Math.PI) * 256), does, does < Does.Strike ? (ushort)0 : (ushort)Math.Clamp(through * 1000, 0, 5000), along.Led, along.Flags, (byte)Math.Clamp(Math.Round(size * 100), 10, 100), hooded && does != Does.Fall);     // it slips back when they fall
+ 
+     public const int Most = 18;
+     public void Write(NetDataWriter to, int id, int x, int y)
+     {
+-        to.Put((ushort)id); to.Put((byte)((int)Does | (Up != 0 ? Rises : 0) | (Led != 0 || Flags != 0 ? Goes : 0))); to.Put((byte)Figure); to.Put(Seed); to.Put((short)(X - x)); to.Put((short)(Y - y)); to.Put(Facing); if (Figure == Figure.Troll) to.Put(Size);
++        to.Put((ushort)id); to.Put((byte)((int)Does | (Up != 0 ? Rises : 0) | (Led != 0 || Flags != 0 ? Goes : 0))); to.Put((byte)((int)Figure | (Hooded ? Hood : 0))); to.Put(Seed); to.Put((short)(X - x)); to.Put((short)(Y - y)); to.Put(Facing); if (Figure == Figure.Troll) to.Put(Size);
+         if (Does >= Does.Strike) to.Put(Through); if (Up != 0) to.Put(Up); if (Led != 0 || Flags != 0) { to.Put(Led); to.Put(Flags); }
+     }
+     public static Seen Read(NetDataReader from, int x, int y)
+     {
+-        int id = from.GetUShort(), what = from.GetByte(); var does = (Does)(what & 31); var figure = (Figure)from.GetByte(); int seed = from.GetUShort(); int ex = x + from.GetShort(), ey = y + from.GetShort(); float facing = (float)(from.GetByte() / 256.0 * 2 * Math.PI), size = figure == Figure.Troll ? from.GetByte() / 100f : 1;
++        int id = from.GetUShort(), what = from.GetByte(); var does = (Does)(what & 31); byte looks = from.GetByte(); var figure = (Figure)(looks & ~Hood); int seed = from.GetUShort(); int ex = x + from.GetShort(), ey = y + from.GetShort(); float facing = (float)(from.GetByte() / 256.0 * 2 * Math.PI), size = figure == Figure.Troll ? from.GetByte() / 100f : 1;
+         float through = does >= Does.Strike ? from.GetUShort() / 1000f : 0, up = (what & Rises) != 0 ? from.GetShort() / 100f : 0; var along = (what & Goes) != 0 ? Along.Of(from.GetByte(), from.GetByte()) : default;
+-        return new(id, figure, seed, (float)(ex / Fine), (float)(ey / Fine), up, facing, does, through, along, size);
++        return new(id, figure, seed, (float)(ex / Fine), (float)(ey / Fine), up, facing, does, through, along, size, (looks & Hood) != 0);
+     }
+ }
+ 
+diff --git a/src/LivingWorld.Net/HostFolk.cs b/src/LivingWorld.Net/HostFolk.cs
+index 93574a527..795da2079 100644
+--- a/src/LivingWorld.Net/HostFolk.cs
++++ b/src/LivingWorld.Net/HostFolk.cs
+@@ -23,10 +23,13 @@ public sealed partial class Host
+     readonly Dictionary<(long, int), ushort> _seeds = new();
+     ushort SeedOf(long who, int clothes = 0) => _seeds.TryGetValue((who, clothes), out ushort s) ? s : _seeds[(who, clothes)] = Seed(who, clothes);
+ 
++    /// <summary>Whose hood is up in the hour on show, whatever they are about.</summary>
++    readonly HashSet<int> _hoods = new(); Frame? _hoodsOf;
+     /// <summary>Everybody who is about, at this moment.</summary>
+     void LookAbout()
+     {
+         foreach (var some in _about.Values) some.Clear(); if (_seeds.Count > 100_000) _seeds.Clear(); var loose = new HashSet<int>();
++        if (_hoodsOf != _now) { _hoodsOf = _now; _hoods.Clear(); for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i].Hooded) _hoods.Add(_now.Walkers[i].Id); }
+         foreach (var g in _guests.Values)
+         {
+             var b = g.Brawl;
+@@ -58,9 +61,9 @@ public sealed partial class Host
+         {
+             var arm = g.Deals.Doing is Busy.Fell or Busy.Clear ? Arm.Axe : g.Deals.Doing is Busy.Fish or Busy.Hunt ? Arm.Spear : g.Brawl.Arm; ushort seed = SeedOf(-2L - g.Who - (1L << 41), g.Deals.Me.Look); var act = ActOf(g, out float through); var along = g.Stood?.Along ?? default;
+             var does = act != Does.Stand ? act : g.Deals.Doing != Busy.None ? Folk.At(g.Deals.Doing) : g.Gait switch { Gait.Walk => Does.Walk, Gait.Run => Does.Run, Gait.Climb => Does.Climb, _ => Does.Stand };
+-            Lay(g.Face, Glimpse.Of(Folk.With(arm, seed), seed, g.At, g.Up, g.Facing, does, through, along), g.At);
++            Lay(g.Face, Glimpse.Of(Folk.With(arm, seed), seed, g.At, g.Up, g.Facing, does, through, along, hooded: g.Deals.Me.Hooded), g.At);
+         }
+-        void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size = 1) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size), at);
++        void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size = 1) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size, hooded: key is >= 0 and <= int.MaxValue && _hoods.Contains((int)key)), at);
+         void Lay(long key, Glimpse g, Point at) { var c = ((int)Math.Floor(at.X / Cell), (int)Math.Floor(at.Y / Cell)); if (!_about.TryGetValue(c, out var some)) _about[c] = some = new(); some.Add((key, g, at)); }
+     }
+     /// <summary>Metres a second above which somebody is running, as the game draws it.</summary>
+diff --git a/src/LivingWorld.Net/HostFray.cs b/src/LivingWorld.Net/HostFray.cs
+index fe57eef15..322f8e86b 100644
+--- a/src/LivingWorld.Net/HostFray.cs
++++ b/src/LivingWorld.Net/HostFray.cs
+@@ -238,7 +238,7 @@ public sealed partial class Host
+         if (b.Rivals.Count == 0) b.Struck.Clear();
+     }
+     /// <summary>For the rest of this hour they are where the fight has brought them, so that whatever looks for them finds them there.</summary>
+-    void Stays(int id, Point at, double facing) { for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i] is var w && w.Id == id) { _now.Walkers[i] = new Walker { Id = id, Look = w.Look, Job = w.Job, From = at, To = at, Facing = (float)facing, FallsAt = 2, Size = w.Size }; return; } }
++    void Stays(int id, Point at, double facing) { for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i] is var w && w.Id == id) { _now.Walkers[i] = new Walker { Id = id, Look = w.Look, Job = w.Job, Hooded = w.Hooded, From = at, To = at, Facing = (float)facing, FallsAt = 2, Size = w.Size }; return; } }
+     /// <summary>The share of a weapon's harm that people do who do not fight for a living, how far they will follow, and for how many seconds without getting a blow in.</summary>
+     const double Unhandy = 0.6, GivesUpFar = 30, GivesUpIn = 12;
+     readonly Dictionary<(Settler By, int To), double> _set = new();
+@@ -249,9 +249,9 @@ public sealed partial class Host
+     {
+         var home = Realm.HomeOf(Realm.Families[Realm.Souls[id].Family]); var way = Realm.Way(at, home); double far = TownPlan.Length(way), start = _part + 0.5 / _o.SecondsPerHour, takes = far / Runs / _o.SecondsPerHour;
+         for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i] is var w && w.Id == id)
+-            _now.Walkers[i] = far < 1 || start >= 0.999 ? new Walker { Id = id, Look = w.Look, Job = w.Job, From = at, To = at, Facing = w.Facing, FallsAt = 2, Size = w.Size }
+-                : new Walker { Id = id, Look = w.Look, Job = w.Job, From = at, To = start + takes > 1 ? TownPlan.Along(way, far * (1 - start) / takes) : home, Path = way, Metres1 = Math.Min(far, far * (1 - start) / takes), Start = (float)start, Stop = (float)Math.Min(1, start + takes), HiddenAfter = start + takes <= 1, FallsAt = 2, Size = w.Size };
+-        if (_hasReady) for (int i = 0; i < _ready.Count; i++) if (_ready.Walkers[i] is var w && w.Id == id) _ready.Walkers[i] = new Walker { Id = id, Look = w.Look, Job = w.Job, From = home, To = home, HiddenBefore = true, HiddenAfter = true, FallsAt = 2, Size = w.Size };
++            _now.Walkers[i] = far < 1 || start >= 0.999 ? new Walker { Id = id, Look = w.Look, Job = w.Job, Hooded = w.Hooded, From = at, To = at, Facing = w.Facing, FallsAt = 2, Size = w.Size }
++                : new Walker { Id = id, Look = w.Look, Job = w.Job, Hooded = w.Hooded, From = at, To = start + takes > 1 ? TownPlan.Along(way, far * (1 - start) / takes) : home, Path = way, Metres1 = Math.Min(far, far * (1 - start) / takes), Start = (float)start, Stop = (float)Math.Min(1, start + takes), HiddenAfter = start + takes <= 1, FallsAt = 2, Size = w.Size };
++        if (_hasReady) for (int i = 0; i < _ready.Count; i++) if (_ready.Walkers[i] is var w && w.Id == id) _ready.Walkers[i] = new Walker { Id = id, Look = w.Look, Job = w.Job, Hooded = w.Hooded, From = home, To = home, HiddenBefore = true, HiddenAfter = true, FallsAt = 2, Size = w.Size };
+     }
+     /// <summary>Metres a second somebody makes who is running from a blow, and how far from home they still make for it. Whoever is out on the roads has only the road.</summary>
+     const double Runs = 4.6, ByHome = 600;
+@@ -318,7 +318,7 @@ public sealed partial class Host
+         _warriors.RemoveAll(w => w.Id == id); Lay(_now, (float)_part); if (dead && _hasReady) Lay(_ready, 0);
+         void Lay(Frame f, float falls)
+         {
+-            for (int i = 0; i < f.Count; i++) if (f.Walkers[i].Id == id) { ref var w = ref f.Walkers[i]; w = new Walker { Id = id, Look = w.Look, Job = w.Job, From = at, To = at, Facing = (float)facing, FallsAt = falls, Size = w.Size }; }
++            for (int i = 0; i < f.Count; i++) if (f.Walkers[i].Id == id) { ref var w = ref f.Walkers[i]; w = new Walker { Id = id, Look = w.Look, Job = w.Job, Hooded = w.Hooded, From = at, To = at, Facing = (float)facing, FallsAt = falls, Size = w.Size }; }
+         }
+     }
+ 
+diff --git a/src/LivingWorld.Net/HostPeople.cs b/src/LivingWorld.Net/HostPeople.cs
+index 705e3c1d0..2b894bebd 100644
+--- a/src/LivingWorld.Net/HostPeople.cs
++++ b/src/LivingWorld.Net/HostPeople.cs
+@@ -68,7 +68,7 @@ public sealed partial class Host
+                 while (g.Wants.TryDequeue(out var what)) if (what == "arm") NextArm(g); else if (!g.Brawl.Rooted(_time)) d.Do(what, _time);
+                 d.Goes(_time);
+                 if (did || d.Stale || d.Reading && _time >= g.PagedAt + 1 || !d.Reading && g.Shown != null) { d.Stale = false; ShowPage(g); }
+-                var s = d.Stands(); if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); w.Put((byte)s.Arm); w.Put(s.Limps); w.Put(s.Planks); w.Put(s.Blocks); Send(g, w); }
++                var s = d.Stands(); if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); w.Put((byte)s.Arm); w.Put(s.Limps); w.Put(s.Planks); w.Put(s.Blocks); w.Put(s.Hooded); Send(g, w); }
+                 if (d.Word() is { } word) { var w = new NetDataWriter(); w.Put((byte)Tells.Word); w.Put(word); Send(g, w); }
+             }
+             if (_guests.Values.Any(g => g.Deals.Rebuilt)) { foreach (var g in _guests.Values) g.Deals.Rebuilt = false; TellHomes(); }
+diff --git a/src/LivingWorld.Net/Protocol.cs b/src/LivingWorld.Net/Protocol.cs
+index 3575c174e..597399791 100644
+--- a/src/LivingWorld.Net/Protocol.cs
++++ b/src/LivingWorld.Net/Protocol.cs
+@@ -22,7 +22,7 @@ public static class Protocol
+     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
+     /// <summary>The longest password a land can have, in letters.</summary>
+     public const int PasswordAtMost = 64;
+-    const int Version = 18;
++    const int Version = 19;
+     /// <summary>How many of the last steps a player's game tells of each time.</summary>
+     internal const int Steps = 6;
+ 
+diff --git a/src/LivingWorld.Net/Visit.cs b/src/LivingWorld.Net/Visit.cs
+index 7d24073c3..2b583f834 100644
+--- a/src/LivingWorld.Net/Visit.cs
++++ b/src/LivingWorld.Net/Visit.cs
+@@ -32,7 +32,7 @@ public sealed class Visit : IDisposable
+     public event Action<Frame>? Turned; public event Action<Point>? Put; public event Action<int, string>? Said;
+ 
+     /// <summary>What the server last said of us: what F does here, our purse, the way to a job; and the page it has open for us, or null.</summary>
+-    public Standing Stands { get; private set; } = new("", "", "", default, Busy.None, default, 0, Arm.None, false, 0, 0); public Sheet? Page { get; private set; }
++    public Standing Stands { get; private set; } = new("", "", "", default, Busy.None, default, 0, Arm.None, false, 0, 0, false); public Sheet? Page { get; private set; }
+     /// <summary>Workshops and heaps of the players' within sight.</summary>
+     public Thing[] Things { get; private set; } = Array.Empty<Thing>();
+     /// <summary>The page has changed, or closed; the server has something to tell us.</summary>
+@@ -162,7 +162,7 @@ public sealed class Visit : IDisposable
+                 else if (on > _hour && _hours.ContainsKey(on) && Now != null) { foreach (long old in _hours.Keys.Where(h => h < on).ToList()) _hours.Remove(old); _hour = on; Part = part; Turn(_hours[on]); }
+                 return;
+             case Tells.Put: _puts = from.GetInt(); _steps.Clear(); _stepped = 0; At = new Point(from.GetFloat(), from.GetFloat()); Put?.Invoke(At); return;
+-            case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat(), (Arm)from.GetByte(), from.GetBool(), from.GetInt(), from.GetInt()); return;
++            case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat(), (Arm)from.GetByte(), from.GetBool(), from.GetInt(), from.GetInt(), from.GetBool()); return;
+             case Tells.Things: var things = new Thing[from.GetByte()]; for (int i = 0; i < things.Length; i++) things[i] = new((Job)from.GetShort(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetInt(), from.GetInt(), (Own)from.GetByte()); Things = things; return;
+             case Tells.Page: Page = Protocol.UnpackPage(from.GetRemainingBytesMemory()); Paged?.Invoke(Page); return;
+             case Tells.Blow: Felt?.Invoke((Blow)from.GetByte()); return;
+diff --git a/src/LivingWorld.Sim/Frames.cs b/src/LivingWorld.Sim/Frames.cs
+index 3b26ca467..1f3470c2d 100644
+--- a/src/LivingWorld.Sim/Frames.cs
++++ b/src/LivingWorld.Sim/Frames.cs
+@@ -18,6 +18,7 @@ public struct Walker
+     public float Across, Behind;            // place in a marching column
+     public float Facing;                    // when standing still, radians
+     public bool Fights, Works;
++    public bool Hooded;                     // their hood is up
+     public bool ByHorse;                    // a horse, and not an ox, before a carter's cart
+     public float FallsAt;                   // above 1 when they live
+     public float Size;                      // 1 for the full-grown, less for troll young; 0 where nobody has said, which is drawn as 1
+diff --git a/src/LivingWorld.Sim/Realm/RealmFrames.cs b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+index 60a7dfec0..aa9e6a8f0 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFrames.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+@@ -101,7 +101,7 @@ public sealed class RealmFrames
+         foreach (var (id, b) in _beings)
+         {
+             var p = r.Souls[id]; bool grown = p.Grown(day), troll = p.Clan >= 0; var job = !grown ? Job.None : p.Doing == Doing.Rest || p.Acting == Job.None ? p.Calling : p.Acting;
+-            walkers[n++] = Hour(b, _hour, new Walker { Id = id, Job = job, Look = troll ? p.Calling == Job.Warrior || _stays.Contains(id) && _cornered.Contains(p.Clan) ? Look.TrollWarrior : Look.Troll : !grown ? Look.Child : p.Calling == Job.Guard ? Look.Guard : Look.Commoner, FallsAt = 2, Lane = true, Size = troll && p.Years(day) < 14 ? 0.4f + 0.6f * p.Years(day) / 14 : 1, Across = (float)((World.Own(p.Seed, 15) - 0.5) * 2.2) }, id == following ? _diary : null);
++            walkers[n++] = Hour(b, _hour, new Walker { Id = id, Job = job, Hooded = r.HoodUp(p, _hour), Look = troll ? p.Calling == Job.Warrior || _stays.Contains(id) && _cornered.Contains(p.Clan) ? Look.TrollWarrior : Look.Troll : !grown ? Look.Child : p.Calling == Job.Guard ? Look.Guard : Look.Commoner, FallsAt = 2, Lane = true, Size = troll && p.Years(day) < 14 ? 0.4f + 0.6f * p.Years(day) / 14 : 1, Across = (float)((World.Own(p.Seed, 15) - 0.5) * 2.2) }, id == following ? _diary : null);
+         }
+         foreach (var x in f.Fights)
+         {
+diff --git a/src/LivingWorld.Sim/Realm/RealmGuise.cs b/src/LivingWorld.Sim/Realm/RealmGuise.cs
+index 8a4378a18..5c14c6032 100644
+--- a/src/LivingWorld.Sim/Realm/RealmGuise.cs
++++ b/src/LivingWorld.Sim/Realm/RealmGuise.cs
+@@ -34,6 +34,18 @@ public sealed partial class Realm
+         who.Dress(who.Look + 1, who.Hooded); who.Touch(); return new(true, "You put the other clothes on and leave the old ones behind. Whoever was told what you had on will not know you by it.");
+     }
+ 
++    /// <summary>
++    /// Whether somebody of the land has their hood up when out of doors at this hour. Everybody has cut one out of
++    /// clothes that were past mending. They put it up against the cold: the old and the careful first, more by night than by day, and in
++    /// summer hardly anybody. And a few never like to be looked at, whatever the season. Guards have to be known, and wear their hats.
++    /// </summary>
++    public bool HoodUp(Soul p, int hour)
++    {
++        if (p.Clan >= 0 || p.Family < 0 || p.Calling == Job.Guard) return false;
++        double cold = Season switch { 3 => 0.6, 1 => 0, _ => 0.2 } + (hour < 6 || hour >= 20 ? 0.25 : 0), minds = 0.75 * p.Nature.Careful + (p.Years(Day) >= 55 ? 0.2 : 0);
++        return minds > 0.62 || cold + minds > 0.8;
++    }
++
+     /// <summary>How afraid of strangers a place is just now, from 0 to 1: by what has been stolen there lately and by what it fears from outside.</summary>
+     public double FearOfStrangers(Settlement s) => Math.Clamp(s.Dread + s.Stolen / Math.Max(1, 3 * s.Market.DaysPay), 0, 1);
+     /// <summary>
+diff --git a/tests/LivingWorld.Net.Tests/SharedLand.cs b/tests/LivingWorld.Net.Tests/SharedLand.cs
+index 84adec1df..1b056c9f3 100644
+--- a/tests/LivingWorld.Net.Tests/SharedLand.cs
++++ b/tests/LivingWorld.Net.Tests/SharedLand.cs
+@@ -101,7 +101,8 @@ public class SharedLand
+         using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b }; Assert.True(Until(host, both, () => Met(host, a, b) && a.Stands.Purse != "", 40)); var me = host.Realm.Settlers[a.Me - 1];
+         bool Has(string id, bool can) => a.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id == id && k.Can == can) == true;
+         a.Do("mine"); Assert.True(Until(host, both, () => Has("makehood", false) && Has("coat", false))); a.Do("hood"); a.Do("coat"); Until(host, both, () => false, 0.5); Assert.False(me.Hooded);
+-        me.Take(Ware.Cloth, 1); me.Take(Ware.Clothes, 1); Assert.True(Until(host, both, () => Has("makehood", true) && Has("coat", true))); a.Do("makehood"); Assert.True(Until(host, both, () => Has("hood", true))); a.Do("hood"); Assert.True(Until(host, both, () => me.Hooded)); Assert.Equal(0, me.Has(Ware.Cloth));
++        me.Take(Ware.Cloth, 1); me.Take(Ware.Clothes, 1); Assert.True(Until(host, both, () => Has("makehood", true) && Has("coat", true))); a.Do("makehood"); Assert.True(Until(host, both, () => Has("hood", true))); Assert.False(Mate(host, b, a)!.Value.Hooded); a.Do("hood"); Assert.True(Until(host, both, () => me.Hooded)); Assert.Equal(0, me.Has(Ware.Cloth));
++        Assert.True(Until(host, both, () => a.Stands.Hooded && Mate(host, b, a) is { Hooded: true } m && Enum.IsDefined(m.Figure))); Assert.False(Mate(host, a, b)!.Value.Hooded);
+         int seed = Mate(host, b, a)!.Value.Seed; a.Do("coat"); Assert.True(Until(host, both, () => Mate(host, b, a) is { } m && m.Seed != seed)); Assert.Equal(0, me.Has(Ware.Clothes));
+     }
+ 
+diff --git a/tests/LivingWorld.Tests/Guise.cs b/tests/LivingWorld.Tests/Guise.cs
+index ccba258a9..735ee77ac 100644
+--- a/tests/LivingWorld.Tests/Guise.cs
++++ b/tests/LivingWorld.Tests/Guise.cs
+@@ -28,6 +28,19 @@ public class Guise
+         var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })); Assert.True(back.You!.HasHood); Assert.Equal(who.Look, back.You.Look);
+     }
+ 
++    [Fact]
++    public void PeopleOfTheLandPutTheirHoodsUpAgainstTheCold()
++    {
++        var r = new Realm(new RealmOptions { Seed = 3 }); var f = new RealmFrames(r); f.Skip(24 * 2 * World.DaysPerYear); var share = new double[4, 2];
++        for (int season = 0; season < 4; season++)
++        {
++            foreach (var (night, hours) in new[] { (0, 12), (1, 10) }) { f.Skip(hours); var now = f.Next(); Assert.Equal(season, now.Season); var them = now.Walkers.Take(now.Count).Where(w => w.Look is Look.Commoner or Look.Child).ToList(); share[season, night] = them.Count(w => w.Hooded) / (double)them.Count; Assert.DoesNotContain(now.Walkers.Take(now.Count), w => w.Hooded && w.Look is Look.Guard or Look.Troll && w.Hooded); }
++            f.Skip(24 * 30 - 24);
++        }
++        // In winter most of them, but never all; on a summer's day a few. So whoever has a hood up is nobody out of the way.
++        Assert.InRange(share[3, 0], 0.5, 0.97); Assert.InRange(share[1, 0], 0.005, 0.15); for (int s = 0; s < 4; s++) Assert.True(share[s, 1] >= share[s, 0]);
++    }
++
+     [Fact]
+     public void WhatStrangersSawSticksToTheClothesAndGoesWithThem()
+     {
+-- 
+2.43.0
+

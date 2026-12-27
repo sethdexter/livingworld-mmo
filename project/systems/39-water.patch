@@ -1,0 +1,554 @@
+From ec94232fd5ede61f1298b8053fc531d2a30ecd90 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 22:23:24 +0000
+Subject: [PATCH] Water for oxen and people
+
+People and oxen drink every day and the water is carried from the nearest
+dug well, brook or river, which takes part of everybody's day by how far
+it is. Wells give only so much, brooks stop in the summer of a poor year,
+and a village digs a well where the carrying it would spare is worth the
+digging. Whoever plays drinks at water and carries a skin for two days.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                         |  25 ++-
+ godot/MainLand.cs                         |   7 +-
+ src/LivingWorld.Sim/Realm/Realm.cs        |   1 +
+ src/LivingWorld.Sim/Realm/RealmFrames.cs  |   5 +-
+ src/LivingWorld.Sim/Realm/RealmHolding.cs |   2 +-
+ src/LivingWorld.Sim/Realm/RealmHorses.cs  |   9 +-
+ src/LivingWorld.Sim/Realm/RealmLives.cs   |  11 +-
+ src/LivingWorld.Sim/Realm/RealmNeeds.cs   |   2 +-
+ src/LivingWorld.Sim/Realm/RealmPlayer.cs  |   2 +-
+ src/LivingWorld.Sim/Realm/RealmWater.cs   | 194 ++++++++++++++++++++++
+ src/LivingWorld.Sim/Realm/RealmWork.cs    |   2 +-
+ src/LivingWorld.Sim/Realm/Settlers.cs     |   2 +-
+ tests/LivingWorld.Tests/LandOfYourOwn.cs  |   2 +-
+ tests/LivingWorld.Tests/Water.cs          |  70 ++++++++
+ 14 files changed, 311 insertions(+), 23 deletions(-)
+ create mode 100644 src/LivingWorld.Sim/Realm/RealmWater.cs
+ create mode 100644 tests/LivingWorld.Tests/Water.cs
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 44ec8063..1c908afb 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -168,7 +168,7 @@ public partial class RealmMain
+             if (WoodHere(at) >= 12) { _hand = Hand.Tree; _prompt = Busy ? "" : "F  fell a tree  ·  H  hunt  ·  C  gather what grows"; }
+         }, wait: false);
+         _hud.SetPrompt(_prompt == "" ? null : _prompt);
+-        if (_self is { } me) _hud.SetPurse($"{me.Coins:N0} coins  ·  {me.Weight} of {me.Limit} kg{(me.DaysHungry > 0 ? $"  ·  hungry, {me.DaysHungry} {(me.DaysHungry == 1 ? "day" : "days")}" : "")}{(me.Health < 100 ? $"  ·  {(me.Limps ? "badly hurt" : "hurt")}, {me.Health} of 100" : "")}{(me.Hooded ? "  ·  hood up" : "")}");
++        if (_self is { } me) _hud.SetPurse($"{me.Coins:N0} coins  ·  {me.Weight} of {me.Limit} kg{(me.DaysHungry > 0 ? $"  ·  hungry, {me.DaysHungry} {(me.DaysHungry == 1 ? "day" : "days")}" : "")}{(me.DaysDry > 0 ? me.DaysDry == 1 ? "  ·  thirsty" : $"  ·  parched, {me.DaysDry} days" : "")}{(me.Health < 100 ? $"  ·  {(me.Limps ? "badly hurt" : "hurt")}, {me.Health} of 100" : "")}{(me.Hooded ? "  ·  hood up" : "")}");
+     }
+     int WoodHere(Point p) => LivingWorld.Sim.Land.At(p) is >= 0 and var c && c < _frame.Trees.Length ? _frame.Trees[c] : 0;
+ 
+@@ -561,6 +561,18 @@ public partial class RealmMain
+             long coins = _self.Coins; FolkDo("folk:havedressed"); int theirs = _self.Has(Stuff.Block) - had - own; Open("mine"); await Snap("00j-blocks"); ClosePage(); Check(own > 0 && theirs > 0, $"dresses {own} blocks in half a day, and a neighbour {theirs} for {coins - _self.Coins} coins");
+             string? well = _realm.WhyNotBuild(_self, place.Centre), strip = _realm.Fields.FirstOrDefault(x => x.Family >= 0) is { } x ? _realm.WhyNotBuild(_self, x.At) : "no field"; Check(well != null && strip != null, $"may not build by the well ({well}) or on a strip ({strip})");
+         }
++        // Thirst, a drink at the well, and where the households fetch theirs.
++        async Task PlayWater()
++        {
++            var place = _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); Point dry = place.Centre;
++            bool found = false; for (int i = 0; i < 200 && !found; i++) { var p = new Point(place.Centre.X + (260 + i * 12) * Math.Cos(i * 2.4), place.Centre.Y + (260 + i * 12) * Math.Sin(i * 2.4)); if (!_realm.Land.Wet(p) && _realm.Works.All(w => w.Plan != "well" || Map.Distance(w.Place.At, p) > 230) && LivingWorld.Sim.Land.Round(p, 230).All(c => _realm.Land.Kind[c] is not (Terrain.Brook or Terrain.River))) { dry = p; found = true; } }
++            if (!found) { GD.Print("folk --   no dry ground near the biggest place"); return; }
++            To(dry); await Frames(100); await Frames(5); _self!.Take(Ware.Bread, 6); _frames.Skip(24 * 2 - 1); Hour(); await Frames(5); await Snap("00m-thirsty"); Check(_self.DaysDry > 0, $"two days from any water: {_self.DaysDry} without a drink, health {_self.Health}");
++            var well = place.Works.First(w => w is { Plan: "well", Done: true }).Place.At; To(new Point(well.X + 3, well.Y + 2)); await Frames(100); await Snap("00n-at-the-well"); Check(_self.DaysDry == 0 && _self.Skin == Settler.SkinHolds, $"drinks at the well and fills the skin ({Map.Distance(MyPoint, well):0.0} m from it)");
++            var fs = _realm.Families.Where(f => !f.Gone && f.Members.Count > 0).ToList(); var far = fs.Where(f => f.WaterFrom != Spring.None).OrderByDescending(f => f.WaterFar).First();
++            Check(fs.All(f => f.Fetching > 0), $"{fs.Count(f => f.WaterFrom == Spring.Well)} households draw at {_realm.Places.Where(p => p.Living).Sum(p => p.Works.Count(w => w is { Plan: "well", Done: true }))} wells, {fs.Count(f => f.WaterFrom == Spring.Brook)} dip at a brook, {fs.Count(f => f.WaterFrom == Spring.River)} at the river; the farthest carry it {far.WaterFar:0} m, {far.Fetching:P0} of their day");
++            To(far.WaterAt); await Frames(5); while (_frame.Hour != 7) Hour(); await Frames(30); await Snap("00o-where-they-fetch-it");
++        }
+         // What there is of guilds, and joining one where they would have the player.
+         async Task PlayGuild()
+         {
+@@ -591,11 +603,12 @@ public partial class RealmMain
+             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
+             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
+             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+             {
+             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
+ 
+diff --git a/godot/MainLand.cs b/godot/MainLand.cs
+index 65306527..c229bcb3 100644
+--- a/godot/MainLand.cs
++++ b/godot/MainLand.cs
+@@ -167,7 +167,12 @@ public partial class RealmMain
+     {
+         if (_train == null) AddChild(_train = new Train()); var me = _self;
+         _train.Go(delta, _me.Feet, _me.Feet - _wasAt, _afoot ? me?.Has(Ware.Beast) ?? 0 : 0, _afoot && me is { Hitched: true }, _afoot && me is { HasHorse: true, ByHorse: false }, me is { ByHorse: true }, _me.Seat > 0, _me.Facing); _wasAt = _me.Feet;
+-        if (_afoot && me is { HasHorse: true } && _time >= _drankAt + 1) { _drankAt = _time; bool drinks = false; var here = MyPoint; if (Ask(() => drinks = _realm.Water(me, here), wait: false) && drinks) _hud.Flash("Your horse drinks its fill."); }
++        if (_afoot && me != null && _time >= _drankAt + 1)
++        {
++            // By a brook, a river or a well they drink and fill the skin, and so does the horse.
++            _drankAt = _time; bool horse = false, mine = false, was = me.DaysDry > 0; var here = MyPoint;
++            if (Ask(() => { horse = me.HasHorse && _realm.Water(me, here); mine = _realm.Drink(me, here); }, wait: false) && (mine || horse)) _hud.Flash(mine ? was ? "You drink your fill, and fill your waterskin." : horse ? "You fill your waterskin, and your horse drinks its fill." : "You fill your waterskin." : "Your horse drinks its fill.");
++        }
+         if (_time < _heapAt + 1) return; _heapAt = _time; Ask(() => _train.Heap(me != null && _realm.HoldingOf(me) is { Strips.Count: > 0 } h ? (Main.V(h.At), h.Has(Ware.Grain), h.Has(Ware.Log)) : null), wait: false);
+     }
+     Vector3 _wasAt; double _heapAt = -9, _drankAt = -9;
+diff --git a/src/LivingWorld.Sim/Realm/Realm.cs b/src/LivingWorld.Sim/Realm/Realm.cs
+index 7a15f902..d97f53fe 100644
+--- a/src/LivingWorld.Sim/Realm/Realm.cs
++++ b/src/LivingWorld.Sim/Realm/Realm.cs
+@@ -192,6 +192,7 @@ public sealed partial class Realm
+         foreach (var m in Markets) Array.Clear(m.Hands);
+         foreach (var f in Families) if (!f.Gone) foreach (int i in f.Members) Places[f.Place].Market.Hands[(int)Souls[i].Calling]++;
+         Outspan();
++        WaterDay();
+         foreach (var s in Places) if (s.Living) Drive(s);
+         HireOut();
+         foreach (var f in Families) if (!f.Gone) Work(f);
+diff --git a/src/LivingWorld.Sim/Realm/RealmFrames.cs b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+index c335912e..907ae1d1 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFrames.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+@@ -299,7 +299,7 @@ public sealed class RealmFrames
+             if (p.Sick) { Go(wake, home, true, "Lies sick at home"); continue; }
+             if (age < 5) { if (Map.Distance(b.At, home) > 1) Go(wake, home, true, ""); continue; }
+ 
+-            if (id == water) { var well = s.Works.Exists(w => w.Plan == "well" && w.Done) ? s.Centre : s.Lie.Far[(int)Haunt.Water] < 900 ? s.Lie.At[(int)Haunt.Water] : s.Centre; Go(at + 0.1, Map.About(well, 2.2, p.Seed + day), false, "Goes for water", faces: well); Go(at + 0.05 + 0.1 * R(3), home, true, ""); }
++            if (id == water) { var well = f.WaterFrom != Spring.None && f.WaterFar < 1600 ? f.WaterAt : s.Works.Exists(w => w.Plan == "well" && w.Done) ? s.Centre : s.Lie.Far[(int)Haunt.Water] < 900 ? s.Lie.At[(int)Haunt.Water] : s.Centre; Go(at + 0.1, Map.About(well, 2.2, p.Seed + day), false, "Goes for water", faces: well); Go(at + 0.05 + 0.1 * R(3), home, true, ""); }
+             if (feast && age > 6 && !winter | R(4) < 0.7 && s.Works.FirstOrDefault(w => w.Plan == "chapel" && w.Done) is { } chapel && R(5) < 0.75 - 0.4 * who.Restless) { Go(8.6 + 0.6 * R(6), chapel.Place.At, true, "Goes to chapel"); at += 1.2; }
+ 
+             if (minding.TryGetValue(id, out var c))
+@@ -511,7 +511,8 @@ public sealed class RealmFrames
+         var f = r.Families[p.Family]; var s = r.Places[f.Place]; var facts = new List<string>();
+         facts.Add(f.Trip is { } t && t.Who == id ? t.Stays >= 0 && !t.Homeward ? $"Trading in {r.Places[t.To].Name}" : t.Homeward ? $"On the road home from {r.Places[t.To].Name}" : $"On the road to {r.Places[t.To].Name}" : p.Sick ? $"Sick at home in {s.Name}" : $"Lives in {s.Name}");
+         if (p.Nature.InWords() is { Length: > 0 } like) facts.Add(like);
+-        facts.Add($"Family of {f.Members.Count} with {f.Coins:N0} coins"); if (f.Hunger > 0.15) facts.Add("They go hungry"); else if (f.Fields.Count > 0) facts.Add($"They work {f.Fields.Count} strip{(f.Fields.Count == 1 ? "" : "s")} in the fields");
++        facts.Add($"Family of {f.Members.Count} with {f.Coins:N0} coins"); if (f.Thirst > 0.1) facts.Add("They go short of water"); else if (f.WaterFrom != Spring.None && f.WaterFar > 150) facts.Add($"They carry water {f.WaterFar:N0} m from the {(f.WaterFrom == Spring.Well ? "well" : f.WaterFrom == Spring.Brook ? "brook" : "river")}");
++        if (f.Hunger > 0.15) facts.Add("They go hungry"); else if (f.Fields.Count > 0) facts.Add($"They work {f.Fields.Count} strip{(f.Fields.Count == 1 ? "" : "s")} in the fields");
+         facts.Add(Realm.Roofed(f) ? "Has a roof of their own" : r.InATent(f) ? "Sleeps in a tent" : "Lodges with another family");
+         if (p.Spouse >= 0 && r.Souls[p.Spouse].Alive) facts.Add($"Married to {r.Souls[p.Spouse].Name}");
+         return (p.Name, line, facts.ToArray());
+diff --git a/src/LivingWorld.Sim/Realm/RealmHolding.cs b/src/LivingWorld.Sim/Realm/RealmHolding.cs
+index e6e1de3b..dfab6632 100644
+--- a/src/LivingWorld.Sim/Realm/RealmHolding.cs
++++ b/src/LivingWorld.Sim/Realm/RealmHolding.cs
+@@ -134,7 +134,7 @@ public sealed partial class Realm
+     public bool LeaveGround(Settler who, Croft x) { if (x.Holder?.Keeper != who) return false; GiveUp(x); who.Touch(); return true; }
+ 
+     /// <summary>How quick somebody is at rough work today, with how they are and with or without a tool.</summary>
+-    static double Able(Settler who) => Math.Clamp(who.Health / 100.0, 0.2, 1) * (who.DaysHungry > 0 ? 0.8 : 1) * (who.Has(Ware.Tool) > 0 ? 1 : 0.6);
++    static double Able(Settler who) => Math.Clamp(who.Health / 100.0, 0.2, 1) * (who.DaysHungry > 0 ? 0.8 : 1) * (who.DaysDry > 0 ? 0.7 : 1) * (who.Has(Ware.Tool) > 0 ? 1 : 0.6);
+     /// <summary>A spell of work goes out of the day. Nought when the day is done.</summary>
+     double Strength(Settler who, double part = ASpell)
+     {
+diff --git a/src/LivingWorld.Sim/Realm/RealmHorses.cs b/src/LivingWorld.Sim/Realm/RealmHorses.cs
+index f9ab5e1c..dfb5bf74 100644
+--- a/src/LivingWorld.Sim/Realm/RealmHorses.cs
++++ b/src/LivingWorld.Sim/Realm/RealmHorses.cs
+@@ -114,13 +114,14 @@ public sealed partial class Realm
+ 
+     /// <summary>How far a horse left to itself goes for a drink, how close one that is led has to come, and how far people carry water to a stable.</summary>
+     const double StraysToDrink = 200, DrinksWithin = 14, WaterIsCarried = 900;
+-    /// <summary>Whether a horse can drink within so many metres of here: from a brook or a river, or at a well that is dug. The sea is no use to it.</summary>
++    /// <summary>Whether a horse or a person can drink within so many metres of here: from a river, a brook that runs, or a well that is dug. The sea is no use.</summary>
+     bool FreshWater(Point at, double reach)
+     {
+         foreach (var s in Places) if (s.Living && Map.Distance(s.Centre, at) < reach + 40) foreach (var w in s.Works) if (w is { Plan: "well", Done: true } && Map.Distance(w.Place.At, at) <= reach) return true;
+-        if (reach > 60) return Land.Round(at, reach).Any(k => Land.Kind[k] is Terrain.Brook or Terrain.River);
+-        for (int i = 0; i < 8; i++) if (Land.KindAt(new(at.X + reach * Math.Cos(i * Math.PI / 4), at.Y + reach * Math.Sin(i * Math.PI / 4))) is Terrain.Brook or Terrain.River) return true;
+-        return Land.KindAt(at) is Terrain.Brook or Terrain.River;
++        bool dry = BrooksDry; bool Runs(Terrain k) => k == Terrain.River || k == Terrain.Brook && !dry;
++        if (reach > 60) return Land.Round(at, reach).Any(k => Runs(Land.Kind[k]));
++        for (int i = 0; i < 8; i++) if (Runs(Land.KindAt(new(at.X + reach * Math.Cos(i * Math.PI / 4), at.Y + reach * Math.Sin(i * Math.PI / 4))))) return true;
++        return Runs(Land.KindAt(at));
+     }
+ 
+     /// <summary>What corn their horses want on a day like today.</summary>
+diff --git a/src/LivingWorld.Sim/Realm/RealmLives.cs b/src/LivingWorld.Sim/Realm/RealmLives.cs
+index 976c7a4b..649b9a55 100644
+--- a/src/LivingWorld.Sim/Realm/RealmLives.cs
++++ b/src/LivingWorld.Sim/Realm/RealmLives.cs
+@@ -19,7 +19,7 @@ public sealed partial class Realm
+         double burns = Season == 3 ? 0.75 : Season == 1 ? 0.15 : 0.35; burns *= 1 + 0.6 * Leaks(f); s = Math.Min(f.Stock[(int)Ware.Log], burns); f.Stock[(int)Ware.Log] -= (float)s;
+         f.Cold += 0.15 * ((1 - s / burns) - f.Cold);
+         f.Income += 0.03 * (f.Took - f.Income);
+-        double hard = 0.0009 + 0.004 * f.Hunger + (Season == 3 ? 0.003 * f.Cold + (InATent(f) ? 0.002 : 0.0015 * Leaks(f)) + 0.001 * Math.Min(1, f.Due[(int)Ware.Clothes] / 3) : 0) + 0.0000012 * Places[f.Place].People;
++        double hard = 0.0009 + 0.004 * f.Hunger + 0.006 * f.Thirst + (Season == 3 ? 0.003 * f.Cold + (InATent(f) ? 0.002 : 0.0015 * Leaks(f)) + 0.001 * Math.Min(1, f.Due[(int)Ware.Clothes] / 3) : 0) + 0.0000012 * Places[f.Place].People;
+         foreach (int id in f.Members.ToArray())
+         {
+             var p = Souls[id];
+@@ -206,7 +206,9 @@ public sealed partial class Realm
+     {
+         var fs = s.Families.Select(i => Families[i]).Where(f => !f.Gone).ToList(); if (fs.Count == 0) return 0;
+         double hungry = fs.Average(f => f.Hunger + 0.4 * f.Short), wants = fs.Average(f => f.Wants), land = Math.Clamp((1900 - s.Lie.FarField) / 1200, 0, 1), rich = fs.Average(f => Math.Min(3, f.Coins / (12 * s.Market.DaysPay)));
+-        return Math.Clamp(0.55 + 0.55 * land + 0.35 * rich - 5 * hungry - 0.5 * wants, 0, 2.2);
++        // A place where water is far or short is a poor place to live, whatever else it has.
++        double water = fs.Average(f => 1.5 * Math.Max(0, f.Fetching - 0.03) + 4 * f.Thirst);
++        return Math.Clamp(0.55 + 0.55 * land + 0.35 * rich - 5 * hungry - 0.5 * wants - water, 0, 2.2);
+     }
+ 
+     /// <summary>Now and then a family asks itself whether it is well where it is: house, room and place.</summary>
+@@ -232,11 +234,12 @@ public sealed partial class Realm
+                 Move(f, s, there); return;
+             }
+         // Those who go hungry, or have nothing to do, look for somewhere better, or leave the land.
+-        if (f.Hunger + 0.3 * f.Short > 0.22 || f.Income < 0.06 * s.Market.DaysPay && f.Coins < 2.4 * s.Market.DaysPay && f.Fields.Count == 0)
++        bool want = f.Hunger + 0.3 * f.Short > 0.22 || f.Income < 0.06 * s.Market.DaysPay && f.Coins < 2.4 * s.Market.DaysPay && f.Fields.Count == 0;
++        if (want || f.Thirst > 0.1)
+         {
+             var better = Places.Where(o => o.Living && o != s && Map.Distance(o.Centre, s.Centre) < 9000).Select(o => (o, d: Draw(o) - Map.Distance(o.Centre, s.Centre) / 15000)).OrderByDescending(x => x.d).FirstOrDefault();
+             if (better.o != null && better.d > Draw(s) + 0.3 && _rng.Chance(0.5)) Move(f, s, better.o);
+-            else if (_rng.Chance(0.35))
++            else if (want && _rng.Chance(0.35))
+             {
+                 Tell("leaving", $"The {NameOf(f)} family give up and leave {s.Name}."); Left += f.Members.Count; CoinsBrought -= f.Coins; f.Coins = 0; LosesHorses(f, true); LeavesGear(f);
+                 foreach (int i in f.Members) Souls[i].Alive = false; f.Members.Clear(); s.Families.Remove(f.Id); Leave(f, s);
+diff --git a/src/LivingWorld.Sim/Realm/RealmNeeds.cs b/src/LivingWorld.Sim/Realm/RealmNeeds.cs
+index 591b3553..7374ff73 100644
+--- a/src/LivingWorld.Sim/Realm/RealmNeeds.cs
++++ b/src/LivingWorld.Sim/Realm/RealmNeeds.cs
+@@ -85,7 +85,7 @@ public sealed partial class Realm
+     void Together(Settlement s)
+     {
+         if (s.Project is { } on) { var (planks, stone, days) = (on.NeedPlanks - on.Planks, on.NeedStone - on.Stone, on.NeedDays - on.Days); s.Wish = 0.6 * (planks * s.Market.Price[(int)Ware.Plank] + stone * s.Market.Price[(int)Ware.Stone] + days * s.Market.Price[(int)Ware.Building]); return; }
+-        s.Wish = 0; if (!s.Works.Any(w => w.Plan == "well")) { Start(s, "well", -1, new Plot(s.Centre, 0, 0)); return; }
++        s.Wish = 0;
+         const double Ahead = 3 * World.DaysPerYear;
+         var m = s.Market; double most = 1, price = 0; Action? begin = null;
+         void Think(double good, double cost, Action act) { if (good / cost > most) { most = good / cost; price = cost; begin = act; } }
+diff --git a/src/LivingWorld.Sim/Realm/RealmPlayer.cs b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+index ce7cee4d..ec7908f7 100644
+--- a/src/LivingWorld.Sim/Realm/RealmPlayer.cs
++++ b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+@@ -287,7 +287,7 @@ public sealed partial class Realm
+     void PlayersDay()
+     {
+         if (_settlers.Count == 0) return;
+-        foreach (var who in _settlers) { Sup(who); Stables(who); GoesOff(who); Sleep(who); }
++        foreach (var who in _settlers) { Sup(who); Drinks(who); Stables(who); GoesOff(who); Sleep(who); }
+         HoldingsDay(); LentBack();
+         foreach (var b in _booths)
+         {
+diff --git a/src/LivingWorld.Sim/Realm/RealmWater.cs b/src/LivingWorld.Sim/Realm/RealmWater.cs
+new file mode 100644
+index 00000000..d98b2f9c
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmWater.cs
+@@ -0,0 +1,194 @@
++namespace LivingWorld.Sim;
++
++/// <summary>Where a household's water comes from.</summary>
++public enum Spring { None, Well, Brook, River }
++
++public sealed partial class Family
++{
++    /// <summary>Where they fetch their water, how far that is from their door, and the spot they dip or wind it up at.</summary>
++    public Spring WaterFrom; public double WaterFar; public Point WaterAt;
++    /// <summary>The part of each of their days that goes on carrying it, and how far short of water they have lately been, from 0 to 1.</summary>
++    public double Fetching, Thirst;
++    /// <summary>The hours a day that a well at the door would have spared them, as they remember it over a year or so.</summary>
++    internal double Toil;
++    /// <summary>Days running their oxen have not had enough to drink.</summary>
++    internal int OxenDry;
++    // What they last saw of the water about: looked at again when they move, when a well is dug, and now and then.
++    internal int WaterSeen, WellsSeen; internal Point WaterHome; internal Structure? Well; internal double FarWell, FarBrook, FarRiver; internal Point AtBrook, AtRiver;
++}
++
++public sealed partial class Settlement
++{
++    /// <summary>The part of what was asked of its wells today that they gave, 1 when there was enough, and the part of a day its households spend carrying water.</summary>
++    public double WellsGave = 1, Fetching;
++    /// <summary>The nearest brook and river to the middle of the place, looked for once.</summary>
++    internal bool StreamsSeen; internal Point AtBrook, AtRiver; internal bool HasBrook, HasRiver;
++}
++
++public sealed partial class Settler
++{
++    /// <summary>Whole days without a drink, and the days of water in their skin.</summary>
++    public int DaysDry { get; internal set; } public double Skin { get; internal set; } = 1;
++    public const double SkinHolds = 2;
++    /// <summary>Where they were last known to stand, if anybody has said.</summary>
++    internal Point? Stood;
++}
++
++/// <summary>
++/// Water. People and oxen drink every day, and it has to be carried: on a yoke from the well or the brook, so many loads, so far.
++/// That time comes off everybody's work. A place far from water costs its people part of every day, a well gives only so much,
++/// and in the summer of a poor year the brooks stop and the wells stand low. Whether a well is dug, and where, follows from the
++/// carrying it would save those who would do the digging.
++/// </summary>
++public sealed partial class Realm
++{
++    /// <summary>What a person and an ox want in a day, in kg; what two buckets on a yoke hold; what a dug well gives in a day; and the hours it takes to wind a load up or to dip it.</summary>
++    const double WaterAHead = 12, WaterAnOx = 35, Pails = 24, WellGives = 1500, Winds = 0.05, Dips = 0.02;
++    /// <summary>The most of a day anybody gives to carrying water, how far they will go for it at all, how near counts as at the door, and how near a family looks for a stream of its own.</summary>
++    const double FetchesAtMost = 0.35, WaterNoFarther = 3000, AtTheDoor = 30, OwnStream = 300;
++
++    /// <summary>In the summer of a poor year the brooks stop running. Rivers do not.</summary>
++    public bool BrooksDry => Season == 1 && Weather < 0.85;
++    /// <summary>How much of their water the wells give at this time of year: all of it, but for the summer of a poor year.</summary>
++    public double WellsStand => Season == 1 ? Math.Clamp(0.4 + 0.6 * (Weather - 0.72) / 0.28, 0.4, 1) : 1;
++
++    static double Load(double far, double there) => 2 * far / Walk + there;
++
++    void WaterDay()
++    {
++        bool dry = BrooksDry; double stand = WellsStand;
++        if (dry && DayOfYear == World.DaysPerYear / 4) Tell("drought", "No rain for weeks. The brooks have stopped running, and the wells stand low.");
++        var asked = new Dictionary<Structure, double>(); var fs = new List<Family>();
++        foreach (var s in Places)
++        {
++            if (!s.Living) continue; asked.Clear(); fs.Clear(); int wells = 0; foreach (var w in s.Works) if (w is { Plan: "well", Done: true }) wells++;
++            if (!s.StreamsSeen) Streams(s);
++            foreach (int i in s.Families)
++            {
++                var f = Families[i]; if (f.Gone || f.Members.Count == 0) continue; fs.Add(f); Sources(f, s, wells);
++                double stream = dry ? f.FarRiver : Math.Min(f.FarBrook, f.FarRiver); f.WaterFrom = f.Well != null && Load(f.FarWell, Winds) <= Load(stream, Dips) ? Spring.Well : stream <= WaterNoFarther ? f.FarBrook <= f.FarRiver && !dry ? Spring.Brook : Spring.River : f.Well != null ? Spring.Well : Spring.None;
++                if (f.WaterFrom == Spring.Well) asked[f.Well!] = asked.GetValueOrDefault(f.Well!) + Wants(f);
++            }
++            double least = 1, carrying = 0;
++            foreach (var f in fs)
++            {
++                double people = WaterAHead * f.Members.Count, oxen = WaterAnOx * f.Oxen, need = people + oxen, hours = 0, got = 0;
++                double stream = dry ? f.FarRiver : Math.Min(f.FarBrook, f.FarRiver); bool brook = !dry && f.FarBrook <= f.FarRiver;
++                if (f.WaterFrom == Spring.Well)
++                {
++                    // What the well gives is shared out. People carry theirs home, and the oxen are led to it morning and evening and it is wound up for them.
++                    double share = Math.Min(1, WellGives * stand / asked[f.Well!]); least = Math.Min(least, share); got = share;
++                    hours += share * (people / Pails * Load(f.FarWell, Winds) + oxen / Pails * Winds) + (oxen > 0 ? 4 * f.FarWell / Walk : 0);
++                    f.WaterFar = f.FarWell; f.WaterAt = f.Well!.Place.At;
++                }
++                if (got < 1 && stream <= WaterNoFarther)
++                {
++                    // The rest, or all of it, comes from running water, however far that is.
++                    hours += (1 - got) * people / Pails * Load(stream, Dips) + (oxen > 0 ? 4 * stream / Walk : 0);
++                    if (got < 0.5) { f.WaterFar = stream; f.WaterAt = brook ? f.AtBrook : f.AtRiver; if (f.WaterFrom == Spring.Well) f.WaterFrom = brook ? Spring.Brook : Spring.River; }
++                    got = 1;
++                }
++                if (f.WaterFrom == Spring.None) { f.WaterFar = double.MaxValue; f.WaterAt = f.WaterHome; }
++                int carry = 0; foreach (int id in f.Members) if (Souls[id].Years(Day) >= 8) carry++; double day = Math.Max(1, carry) * WorkHours, most = FetchesAtMost * day;
++                if (hours > most) { got *= most / hours; hours = most; }
++                // People drink before the oxen do.
++                double have = got * need, shortP = Math.Max(0, 1 - have / people), shortO = oxen > 0 ? Math.Max(0, 1 - Math.Max(0, have - people) / oxen) : 0;
++                f.Fetching = hours / day; f.Thirst += 0.25 * (shortP - f.Thirst); if (f.Thirst < 0.001) f.Thirst = 0; carrying += f.Fetching;
++                double atDoor = need / Pails * Winds + people / Pails * 2 * AtTheDoor / Walk + (oxen > 0 ? 4 * AtTheDoor / Walk : 0);
++                f.Toil += (Math.Max(0, hours - atDoor) + shortP * day - f.Toil) / World.DaysPerYear;
++                f.OxenDry = shortO > 0.5 ? f.OxenDry + 1 : 0;
++                if (f.OxenDry > 2) for (int n = f.Oxen; n > 0; n--) if (_rng.Chance(0.2)) { f.Oxen--; f.Stock[(int)Ware.Meat] += (float)MeatAHead; f.Stock[(int)Ware.Hide] += 1; s.Market.MadeToday[(int)Ware.Meat] += MeatAHead; }
++            }
++            s.WellsGave = least; s.Fetching = fs.Count > 0 ? carrying / fs.Count : 0;
++            if ((Day + s.Id) % 5 == 0 && s.Project == null) DigsAWell(s, fs);
++        }
++    }
++    double Wants(Family f) => WaterAHead * f.Members.Count + WaterAnOx * f.Oxen;
++
++    /// <summary>The nearest brook and the nearest river to the middle of a place, within the farthest anybody would carry.</summary>
++    void Streams(Settlement s)
++    {
++        s.StreamsSeen = true; double brook = double.MaxValue, river = double.MaxValue;
++        foreach (int c in Land.Round(s.Centre, WaterNoFarther))
++        {
++            var kind = Land.Kind[c]; if (kind is not (Terrain.Brook or Terrain.River)) continue; var p = Land.Middle(c); double d = Map.Distance(p, s.Centre);
++            if (kind == Terrain.Brook) { if (d < brook) { brook = d; s.AtBrook = p; s.HasBrook = true; } } else if (d < river) { river = d; s.AtRiver = p; s.HasRiver = true; }
++        }
++    }
++    /// <summary>What water there is about a household's door: the nearest well of the place that is dug, and the nearest brook and river.</summary>
++    void Sources(Family f, Settlement s, int wells)
++    {
++        var home = HomeOf(f); if (f.WaterSeen > 0 && Day + 1 - f.WaterSeen < 20 && f.WellsSeen == wells && f.WaterHome == home) return;
++        var was = f.Well; bool moved = f.WaterHome != home;
++        f.WaterSeen = Day + 1; f.WellsSeen = wells; f.WaterHome = home; f.Well = null; f.FarWell = f.FarBrook = f.FarRiver = double.MaxValue;
++        foreach (var w in s.Works) if (w is { Plan: "well", Done: true } && Map.Distance(w.Place.At, home) is var d && d < f.FarWell) { f.FarWell = d; f.Well = w; }
++        // With a new door or a new well what they remember of the carrying no longer tells them anything.
++        if (moved || f.Well != was) f.Toil = 0;
++        foreach (int c in Land.Round(home, OwnStream))
++        {
++            var kind = Land.Kind[c]; if (kind is not (Terrain.Brook or Terrain.River)) continue; var p = Land.Middle(c); double d = Map.Distance(p, home);
++            if (kind == Terrain.Brook) { if (d < f.FarBrook) { f.FarBrook = d; f.AtBrook = p; } } else if (d < f.FarRiver) { f.FarRiver = d; f.AtRiver = p; }
++        }
++        if (f.FarBrook == double.MaxValue && s.HasBrook) { f.AtBrook = s.AtBrook; f.FarBrook = Map.Distance(home, s.AtBrook); }
++        if (f.FarRiver == double.MaxValue && s.HasRiver) { f.AtRiver = s.AtRiver; f.FarRiver = Map.Distance(home, s.AtRiver); }
++        // They stand on the bank, not in the middle of the stream.
++        f.AtBrook = Shore(f.AtBrook, home, ref f.FarBrook); f.AtRiver = Shore(f.AtRiver, home, ref f.FarRiver);
++    }
++    Point Shore(Point water, Point home, ref double far)
++    {
++        if (far == double.MaxValue || far < 1) return water;
++        for (double back = Land.Cell * 0.5; back <= Math.Min(far, 3 * Land.Cell); back += Land.Cell * 0.25)
++        {
++            var p = new Point(water.X + (home.X - water.X) * back / far, water.Y + (home.Y - water.Y) * back / far);
++            if (!Land.Wet(p)) { far = Math.Max(1, far - back); return p; }
++        }
++        return water;
++    }
++
++    /// <summary>
++    /// Whether a well is worth digging, and where. Each household remembers the hours a well at its door would have spared it,
++    /// so one near them spares part of that. They dig it themselves, so the hours spared over the years they look ahead are set
++    /// against the days and stuff it takes. A place by a brook does without, until a summer the brook stops.
++    /// </summary>
++    bool DigsAWell(Settlement s, List<Family> fs)
++    {
++        if (fs.Count == 0 || s.Works.Exists(w => w.Plan == "well" && !w.Done)) return false; var m = s.Market;
++        bool none = !s.Works.Exists(w => w.Plan == "well"); var spots = none ? new List<Point> { s.Centre } : fs.OrderByDescending(f => f.Toil).ThenBy(f => f.Id).Take(8).Select(f => f.WaterHome).ToList();
++        Point? best = null; double most = 0;
++        foreach (var at in spots)
++        {
++            double saves = 0; foreach (var f in fs) { double d = Map.Distance(f.WaterHome, at); if (d < WellServes) saves += f.Toil * (1 - d / WellServes); }
++            if (saves > most) { most = saves; best = at; }
++        }
++        const double Ahead = 3 * World.DaysPerYear;
++        if (best is not { } spot || most / WorkHours * m.DaysPay * Ahead < 1.5 * CostOf("well", m)) return false;
++        if (none) { Start(s, "well", -1, new Plot(s.Centre, 0, 0)); return true; }
++        if (s.Streets.Look(ref _rng, Nature.Middling, new[] { spot }, null, 2, 2, false, p => 4 * Map.Distance(p, spot)) is not { } pitch || Map.Distance(pitch.Middle, spot) > 90) return false;
++        TakeGround(pitch, s); Start(s, "well", -1, new Plot(pitch.Middle, pitch.Place.Facing, 0)); return true;
++    }
++    /// <summary>How far round a well it spares people their carrying.</summary>
++    const double WellServes = 160;
++
++    // ---- the player ----
++
++    /// <summary>They drink where they stand and fill their skin, if there is a brook, a river or a dug well within reach of that spot. True if they had any need of it.</summary>
++    public bool Drink(Settler who, Point at)
++    {
++        who.Stood = at; if (who.DaysDry == 0 && who.Skin > Settler.SkinHolds - 0.5 || !FreshWater(at, DrinksWithin)) return false;
++        who.Skin = Settler.SkinHolds; who.DaysDry = 0; who.Touch(); return true;
++    }
++    /// <summary>
++    /// A day's drink. Where water is a short walk off they go to it in the evening, as their horse does, and an inn has it on the table.
++    /// Out in the dry it comes out of the skin, or a mug of ale from the pack. After a day without they work badly, and after two they weaken fast.
++    /// Somebody nobody is walking about as, or whose whereabouts nobody has told, is taken to look after themselves.
++    /// </summary>
++    void Drinks(Settler who)
++    {
++        if (who.Lodges || who.Stood is not { } at) { who.DaysDry = 0; return; }
++        if (who.Slept == Night.Bed || FreshWater(at, StraysToDrink)) who.DaysDry = 0;
++        else if (who.Skin >= 1) { who.Skin -= 1; who.DaysDry = 0; }
++        else if (who.Spend(Ware.Ale, 1)) who.DaysDry = 0;
++        else { who.DaysDry++; if (who.DaysDry > 1) who.Weaken(10, 15); }
++        who.Touch();
++    }
++}
+diff --git a/src/LivingWorld.Sim/Realm/RealmWork.cs b/src/LivingWorld.Sim/Realm/RealmWork.cs
+index 6ab12514..1237fe1e 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWork.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWork.cs
+@@ -97,7 +97,7 @@ public sealed partial class Realm
+         }
+     }
+ 
+-    double Hand(Soul p, Family f, Job job, bool tooled) => p.SkillAt(job) * Math.Clamp(p.Health, 0.2, 1) * (0.85 + 0.3 * p.Nature.Diligent) * (!tooled || f.Stock[(int)Ware.Tool] >= 0.05 ? 1 : 0.6);
++    double Hand(Soul p, Family f, Job job, bool tooled) => p.SkillAt(job) * Math.Clamp(p.Health, 0.2, 1) * (0.85 + 0.3 * p.Nature.Diligent) * (!tooled || f.Stock[(int)Ware.Tool] >= 0.05 ? 1 : 0.6) * (1 - Families[p.Family].Fetching);
+     static void Learn(Soul p, Job job) { float s = (float)p.SkillAt(job); p.Skills[job] = s + 0.0035f * Math.Max(0, 1.4f - s); }
+     static bool Tooled(Livelihood c) => c.Site != Haunt.Home || c.Job is Job.Smith or Job.Sawyer or Job.Joiner;
+ 
+diff --git a/src/LivingWorld.Sim/Realm/Settlers.cs b/src/LivingWorld.Sim/Realm/Settlers.cs
+index 477a11d5..99448d79 100644
+--- a/src/LivingWorld.Sim/Realm/Settlers.cs
++++ b/src/LivingWorld.Sim/Realm/Settlers.cs
+@@ -82,7 +82,7 @@ public sealed class Structure
+     /// <summary>What each asks for: cells across and deep, pieces, planks, blocks and days.</summary>
+     internal static readonly Dictionary<string, (int Wide, int Deep, int Pieces, double Planks, double Stone, double Days)> Plans = new()
+     {
+-        ["well"] = (1, 1, 1, 4, 10, 6), ["windmill"] = (3, 3, 44, 140, 30, 24), ["barn"] = (3, 2, 57, 90, 0, 12), ["inn"] = (4, 4, 183, 380, 60, 60), ["waystation"] = (4, 2, 140, 260, 40, 40),
++        ["well"] = (1, 1, 1, 6, 30, 24), ["windmill"] = (3, 3, 44, 140, 30, 24), ["barn"] = (3, 2, 57, 90, 0, 12), ["inn"] = (4, 4, 183, 380, 60, 60), ["waystation"] = (4, 2, 140, 260, 40, 40),
+         ["sawmill"] = (3, 2, 58, 90, 0, 12), ["market_hall"] = (4, 2, 113, 260, 40, 40), ["chapel"] = (4, 2, 129, 170, 160, 60), ["watchtower"] = (1, 1, 61, 110, 20, 18), ["bridge"] = (3, 4, 6, 90, 40, 20), ["wall"] = (0, 0, 1, 0, 0, 0),
+     };
+ }
+diff --git a/tests/LivingWorld.Tests/LandOfYourOwn.cs b/tests/LivingWorld.Tests/LandOfYourOwn.cs
+index 418d1dc3..f297dd28 100644
+--- a/tests/LivingWorld.Tests/LandOfYourOwn.cs
++++ b/tests/LivingWorld.Tests/LandOfYourOwn.cs
+@@ -27,7 +27,7 @@ public class LandOfYourOwn
+         if (r.Season != 0) return; r.StepDay(); Assert.False(r.TillHere(who, x.At).Done); Assert.Equal(0, x.Sown);
+         var (seed, brings) = r.Grows(x); who.Take(Ware.Grain, seed + 20); int spells = 0, days = 0;
+         while (x.Sown < 1 && days < 25) { if (r.TillHere(who, x.At).Done) spells++; else { who.Take(Ware.Bread, 3); r.StepDay(); days++; } }
+-        Assert.Equal(1, x.Sown, 3); Assert.InRange(who.Has(Ware.Grain) + r.HoldingOf(who)!.Has(Ware.Grain), 0, 21); Assert.True(days >= 1, $"{days} days");
++        Assert.Equal(1, x.Sown, 3); Assert.InRange(who.Has(Ware.Grain) + r.HoldingOf(who)!.Has(Ware.Grain), 0, 21); Assert.True(spells + days >= 2, $"{spells} spells and {days} days");        // a small strip can be ploughed and sown before dark
+         Season(r, 55); Assert.True(r.TillHere(who, x.At).Done); Assert.Equal(Footing.Yours, r.GroundAt(who, x.At).What);
+         Season(r, 60); who.Take(Ware.Bread, 20); double before = r.HoldingOf(who)!.Has(Ware.Grain); for (days = 0; x.Reaped < 1 && days < 25;) if (!r.TillHere(who, x.At).Done) { who.Take(Ware.Bread, 3); r.StepDay(); days++; }
+         double got = r.HoldingOf(who)!.Has(Ware.Grain) - before; Assert.InRange(got, brings * 0.3, brings * 1.5); Assert.True(got > seed);
+diff --git a/tests/LivingWorld.Tests/Water.cs b/tests/LivingWorld.Tests/Water.cs
+new file mode 100644
+index 00000000..f1ae858d
+--- /dev/null
++++ b/tests/LivingWorld.Tests/Water.cs
+@@ -0,0 +1,70 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>People and oxen drink, the water is carried, and wells are dug where the carrying is worth saving.</summary>
++public class Water
++{
++    static IEnumerable<Family> Living(Realm r) => r.Families.Where(f => !f.Gone && f.Members.Count > 0);
++    static int Wells(Settlement s) => s.Works.Count(w => w.Plan == "well" && w.Done);
++
++    [Fact]
++    public void CarryingWaterTakesMoreOfTheDayTheFartherItIs()
++    {
++        var r = new Realm(new RealmOptions { Seed = 2, Trolls = false }); r.RunDays(4 * World.DaysPerYear + 10); var all = Living(r).ToList();
++        Assert.All(all, f => { Assert.NotEqual(Spring.None, f.WaterFrom); Assert.InRange(f.Fetching, 0.0001, 0.35); Assert.True(f.WaterFar < 3000); });
++        // Hours each of them carries, for every person who drinks: the farthest fifth beside the nearest.
++        double Each(Family f) => f.Fetching * f.Members.Count(i => r.Souls[i].Years(r.Day) >= 8) / f.Members.Count; var by = all.OrderBy(f => f.WaterFar).ToList(); int fifth = Math.Max(1, by.Count / 5);
++        Assert.True(by[^1].WaterFar > by[0].WaterFar + 20); Assert.True(by.TakeLast(fifth).Average(Each) > by.Take(fifth).Average(Each) * 1.1, $"{by.TakeLast(fifth).Average(Each):0.0000} against {by.Take(fifth).Average(Each):0.0000}");
++        Assert.All(r.Places.Where(s => s.Living), s => Assert.InRange(s.WellsGave, 0.0, 1.0)); Assert.Equal(r.CoinsBrought, r.CountCoins());
++    }
++
++    [Fact]
++    public void InTheSummerOfAPoorYearTheBrooksStopAndTheWellsStandLow()
++    {
++        for (int seed = 1; seed < 60; seed++)
++        {
++            var r = new Realm(new RealmOptions { Seed = seed, Trolls = false }); r.StepDay(); if (r.Weather >= 0.85) continue;
++            // A stretch of brook with no river and no well anywhere near it.
++            Point? brook = null; for (int c = 0; c < r.Land.Kind.Length && brook == null; c += 7)
++                if (r.Land.Kind[c] == Terrain.Brook && Land.Round(Land.Middle(c), 260).All(k => r.Land.Kind[k] != Terrain.River) && r.Places.All(s => Map.Distance(s.Centre, Land.Middle(c)) > 500)) brook = Land.Middle(c);
++            if (brook is not { } at) continue; var who = r.Settle(100); var town = r.Places.First(s => s.Living);
++            Assert.False(r.BrooksDry); Assert.Equal(1, r.WellsStand); Assert.True(r.Drink(who, at)); Assert.Equal(Settler.SkinHolds, who.Skin);
++            r.RunDays(World.DaysPerYear / 4 + 4); Assert.True(r.BrooksDry); Assert.InRange(r.WellsStand, 0.4, 0.7); Assert.DoesNotContain(Living(r), f => f.WaterFrom == Spring.Brook); Assert.Contains(r.Events, e => e.Kind == "drought");
++            Assert.True(who.DaysDry > 0); Assert.False(r.Drink(who, at)); Assert.True(r.Drink(who, town.Centre));
++            r.RunDays(World.DaysPerYear / 4 + 3); Assert.False(r.BrooksDry); Assert.Equal(0, who.DaysDry); Assert.True(r.Drink(r.Settle(), at)); return;
++        }
++        Assert.Fail("no land began with a poor year");
++    }
++
++    [Fact]
++    public void WhoeverPlaysGoesThirstyWithoutWaterAndDrinksAtAWell()
++    {
++        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(20); var s = r.Places.First(p => p.Living); var who = r.Settle(100); who.Take(Ware.Bread, 12);
++        // Dry ground a long way from any water.
++        Point dry = default; for (int c = 0; c < r.Land.Kind.Length; c += 13) if (r.Land.Kind[c] == Terrain.Meadow && Land.Round(Land.Middle(c), 260).All(k => r.Land.Kind[k] is not (Terrain.Brook or Terrain.River)) && r.Places.All(p => Map.Distance(p.Centre, Land.Middle(c)) > 600)) { dry = Land.Middle(c); break; }
++        // Nobody has said where they are: they are taken to look after themselves. Out in the dry the skin lasts a day.
++        Assert.Equal(1, who.Skin); r.RunDays(3); Assert.Equal(0, who.DaysDry); Assert.Equal(1, who.Skin); Assert.False(r.Drink(who, dry));
++        r.StepDay(); Assert.Equal(0, who.DaysDry); Assert.Equal(0, who.Skin); r.StepDay(); Assert.Equal(1, who.DaysDry); Assert.Equal(100, who.Health); r.StepDay(); Assert.Equal(2, who.DaysDry); Assert.True(who.Health < 100);
++        Assert.False(r.Drink(who, dry)); Assert.Equal(2, who.DaysDry); Assert.True(r.Drink(who, s.Centre)); Assert.Equal(0, who.DaysDry); Assert.Equal(Settler.SkinHolds, who.Skin); Assert.False(r.Drink(who, s.Centre));
++        // By the well they want for nothing and the skin stays full. Away from it again it lasts two days.
++        int health = who.Health; r.RunDays(3); Assert.Equal(0, who.DaysDry); Assert.Equal(health, who.Health); Assert.Equal(Settler.SkinHolds, who.Skin);
++        Assert.False(r.Drink(who, dry)); r.RunDays(2); Assert.Equal(0, who.DaysDry); r.StepDay(); Assert.Equal(1, who.DaysDry);
++        // A mug of ale does as well, for a day.
++        who.Take(Ware.Ale, 1); r.StepDay(); Assert.Equal(0, who.DaysDry); Assert.Equal(0, who.Has(Ware.Ale));
++        var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })); Assert.Equal(who.Skin, back.You!.Skin); Assert.Equal(r.Families.Sum(f => f.Fetching), back.Land.Realm.Families.Sum(f => f.Fetching));
++    }
++
++    [Theory, InlineData(3), InlineData(5)]
++    public void AWellIsDugWhereTheCarryingIsFarAndNotWhereABrookRunsByTheDoor(int seed)
++    {
++        var r = new Realm(new RealmOptions { Seed = seed, Trolls = false }); var first = r.Places.Where(s => s.Living).Select(s => s.Id).ToHashSet(); r.RunDays(12 * World.DaysPerYear + 100);
++        var later = r.Places.Where(s => s.Living && !first.Contains(s.Id) && s.Families.Count >= 3).ToList(); Assert.NotEmpty(later);
++        // Those who have none do not miss it: their water is near.
++        foreach (var s in later.Where(s => !s.Works.Any(w => w.Plan == "well"))) Assert.All(s.Families.Select(i => r.Families[i]).Where(f => !f.Gone), f => Assert.True(f.WaterFar < 260, $"{s.Name}: {f.WaterFar:0} m with no well"));
++        // And nobody digs more of them than there are people to draw from them.
++        Assert.All(r.Places.Where(s => s.Living), s => Assert.True(Wells(s) <= 2 + s.People / 10, $"{s.Name}: {Wells(s)} wells for {s.People} people"));
++        Assert.True(r.Places.Where(s => s.Living).Sum(Wells) > first.Count, "nobody dug a well");
++    }
++}
+-- 
+2.43.0
+

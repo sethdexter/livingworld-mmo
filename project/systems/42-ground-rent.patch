@@ -1,0 +1,244 @@
+From 335a52ee384f47e4b0b3236b53f57f555ccaed77 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 23:39:25 +0000
+Subject: [PATCH] Rent for ground built on inside a village
+
+What a square is worth to the village is the extra walk of whoever would
+have built there. It is paid by the day to the village chest; who does not
+pay builds no more, and later the village holds what stands there.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                        |  4 ++
+ godot/MainStone.cs                       |  9 +++-
+ src/LivingWorld.Sim/Realm/RealmBuilt.cs  |  7 ++-
+ src/LivingWorld.Sim/Realm/RealmGround.cs | 60 ++++++++++++++++++++++++
+ src/LivingWorld.Sim/Realm/RealmPlayer.cs |  2 +-
+ tests/LivingWorld.Tests/BuiltGround.cs   |  2 +-
+ tests/LivingWorld.Tests/GroundRent.cs    | 50 ++++++++++++++++++++
+ 7 files changed, 129 insertions(+), 5 deletions(-)
+ create mode 100644 src/LivingWorld.Sim/Realm/RealmGround.cs
+ create mode 100644 tests/LivingWorld.Tests/GroundRent.cs
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index f2795c73..4a41085b 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -560,6 +560,10 @@ public partial class RealmMain
+             _self.Take(Ware.Stone, 8); if (_self.Has(Ware.Tool) < 1) _self.Take(Ware.Tool, 1); _realm.Bring(_self, 2000); Open("mine"); await Snap("00i-rough-stone"); int had = _self.Has(Stuff.Block); FolkDo("folk:dress"); FolkDo("folk:dress"); int own = _self.Has(Stuff.Block) - had;
+             long coins = _self.Coins; FolkDo("folk:havedressed"); int theirs = _self.Has(Stuff.Block) - had - own; Open("mine"); await Snap("00j-blocks"); ClosePage(); Check(own > 0 && theirs > 0, $"dresses {own} blocks in half a day, and a neighbour {theirs} for {coins - _self.Coins} coins");
+             string? well = _realm.WhyNotBuild(_self, place.Centre), strip = _realm.Fields.FirstOrDefault(x => x.Family >= 0) is { } x ? _realm.WhyNotBuild(_self, x.At) : "no field"; Check(well != null && strip != null, $"may not build by the well ({well}) or on a strip ({strip})");
++            // Ground rent: a patch of squares as near the middle as there is room, a day on, and the page that says what it costs.
++            Point[]? patch = null; for (int i = 0; i < 600 && patch == null; i++) { var p = new Point(place.Centre.X + (10 + i * 0.2) * Math.Cos(i * 2.4), place.Centre.Y + (10 + i * 0.2) * Math.Sin(i * 2.4)); var all = Enumerable.Range(0, 16).Select(k => new Point(Math.Round(p.X / 2) * 2 + 1 + 2 * (k % 4), Math.Round(p.Y / 2) * 2 + 1 + 2 * (k / 4))).ToArray(); if (all.All(c => _realm.WhyNotBuild(_self, c) == null && _realm.GroundRent(c) > 0)) patch = all; }
++            Check(patch != null, "there is room to build inside the village"); if (patch == null) return; To(patch[0]); await Frames(5); long purse = _self.Coins; _realm.SetBuilt(_self, patch); for (int h = 0; h < 72; h++) Hour(); var stead = _realm.SteadOf(_self);
++            Check(stead is { Rent: > 0 } && _self.Coins < purse, $"16 squares {Map.Distance(patch[0], place.Centre):0} m from the well of {place.Name} cost {stead?.Rent:0.00} a day, {purse - _self.Coins} paid in three days"); Open("mine"); await Snap("00k-ground-rent"); ClosePage(); _realm.SetBuilt(_self, Array.Empty<Point>());
+         }
+         // Thirst, a drink at the well, and where the households fetch theirs.
+         async Task PlayWater()
+diff --git a/godot/MainStone.cs b/godot/MainStone.cs
+index 9704740d..382c2b92 100644
+--- a/godot/MainStone.cs
++++ b/godot/MainStone.cs
+@@ -7,10 +7,17 @@ public partial class RealmMain
+ {
+     void StoneRows(List<TownRow> rows)
+     {
+-        var me = _self!; int rough = me.Has(Stuff.Stone); if (rough < 1) return; bool tool = me.Has(Ware.Tool) > 0; double left = me.DayLeft(_realm.Day);
++        var me = _self!; GroundRows(rows, me); int rough = me.Has(Stuff.Stone); if (rough < 1) return; bool tool = me.Has(Ware.Tool) > 0; double left = me.DayLeft(_realm.Day);
+         rows.Add(new($"You carry {rough} rough stone. Dressed into blocks it builds walls and chimneys (B). {(tool ? "A whole day dresses about ten." : "[color=#998c75]You need a tool for that.[/color]")}", ("folk:dress", "Dress stone for a while", tool && left >= 0.01)));
+         if (_realm.DressingOffer(me, MyPoint) is { } o) { var p = _realm.Souls[o.Who]; rows.Add(new($"{p.Name} would leave other work today and dress {o.Blocks} of them for [color=#e3a857]{o.Price:N0}[/color].", ("folk:havedressed", "Have it done", me.Coins >= o.Price))); }
+     }
++    /// <summary>What the ground under the player's own building costs, and what it would cost where they stand.</summary>
++    void GroundRows(List<TownRow> rows, Settler me)
++    {
++        if (_realm.SteadOf(me) is { } st && (st.Rent > 0 || st.Owes >= 1))
++            rows.Add(new($"What you have built stands on {st.Cells.Count} squares. {(st.Rent > 0 ? $"The village wants [color=#e3a857]{(st.Rent < 10 ? $"{st.Rent:0.#}" : $"{st.Rent:N0}")}[/color] a day for the ground, since whoever would have built there now walks further." : "No village wants anything for the ground.")}{(st.Owes >= 1 ? $" You owe [color=#c9a227]{st.Owes:N0}[/color]." : "")}{(st.Word.Length > 0 ? $"\n[color=#c9a227]{st.Word}[/color]" : "")}"));
++        double here = _realm.GroundRent(MyPoint) * 10; if (here > 0) rows.Add(new($"[color=#998c75]Building here would cost about {(here < 10 ? $"{here:0.#}" : $"{here:N0}")} a day in ground rent for every ten squares. Beyond the last house ground is free.[/color]"));
++    }
+     /// <summary>What a button for that does. Null if it is none of these.</summary>
+     string? StoneDo(string what, Point at) => what switch
+     {
+diff --git a/src/LivingWorld.Sim/Realm/RealmBuilt.cs b/src/LivingWorld.Sim/Realm/RealmBuilt.cs
+index b65d8d04..d99d1b62 100644
+--- a/src/LivingWorld.Sim/Realm/RealmBuilt.cs
++++ b/src/LivingWorld.Sim/Realm/RealmBuilt.cs
+@@ -1,7 +1,7 @@
+ namespace LivingWorld.Sim;
+ 
+ /// <summary>What a played person has built by hand: the middles of the 2 m squares it stands on.</summary>
+-public sealed class Stead { public required Settler Keeper { get; init; } public readonly List<Point> Cells = new(); }
++public sealed partial class Stead { public required Settler Keeper { get; init; } public readonly List<Point> Cells = new(); }
+ 
+ public sealed partial class Settler { /// <summary>How far the block in hand is dressed.</summary>
+     internal double Dressing; }
+@@ -22,7 +22,9 @@ public sealed partial class Realm
+     {
+         var st = _steads.Find(x => x.Keeper == who); if (st == null) { if (cells.Length == 0) return; _steads.Add(st = new Stead { Keeper = who }); }
+         if (st.Cells.Count == cells.Length && st.Cells.SequenceEqual(cells)) return;
+-        var was = new HashSet<Point>(st.Cells); var now = new HashSet<Point>(cells); was.SymmetricExceptWith(now); st.Cells.Clear(); st.Cells.AddRange(now); if (st.Cells.Count == 0) _steads.Remove(st);
++        var was = new HashSet<Point>(st.Cells); var now = new HashSet<Point>(cells);
++        // What a village holds against the ground rent stays where it is.
++        foreach (var c in st.Cells) if (!now.Contains(c) && GroundHeld(who, c)) now.Add(c); was.SymmetricExceptWith(now); st.Cells.Clear(); st.Cells.AddRange(now); if (st.Cells.Count == 0 && st.Owes < 1) _steads.Remove(st);   // what is owed for the ground is not got rid of by pulling it down
+         foreach (var s in Places) if (was.Any(p => Map.Distance(p, s.Centre) < s.Streets.Reach + HandNear)) s.Streets.SetHand(_steads.SelectMany(x => x.Cells).Where(p => Map.Distance(p, s.Centre) < s.Streets.Reach + HandNear).ToList());
+         who.Touch();
+     }
+@@ -42,6 +44,7 @@ public sealed partial class Realm
+         if (Land.At(at) < 0) return "The land ends here.";
+         if (Land.Wet(at)) return "That is water.";
+         if (BuiltNear(at, 2, who)) return "Somebody else has built there.";
++        if (SteadOf(who) is { } mine && Crowds(at) is { } owed && Late(mine, owed, RentWaits)) return Late(mine, owed, RentHolds) ? $"{owed.Name} holds what you built here against the {mine.OwesTo(owed.Id):N0} you owe for the ground." : $"You owe {owed.Name} {mine.OwesTo(owed.Id):N0} for the ground you have built on. Pay that first.";
+         if (StripAt(at) is { Free: false } strip) return strip.Holder?.Keeper == who ? "That is your own ploughland. Give the strip up first." : strip.Family >= 0 ? $"The {NameOf(Families[strip.Family])} family ploughs that strip." : "Somebody ploughs that strip.";
+         if (OnField(at, 1)) return "That lies in a field the village ploughs together.";
+         foreach (var g in _gardens) if (Map.Distance(g.At, at) < Math.Max(4, Math.Sqrt(g.Size) * 0.75)) return Families.Find(f => f.Garden == g) is { } f ? $"That is the {NameOf(f)} family's garden." : "That is somebody's garden.";
+diff --git a/src/LivingWorld.Sim/Realm/RealmGround.cs b/src/LivingWorld.Sim/Realm/RealmGround.cs
+new file mode 100644
+index 00000000..b199e435
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmGround.cs
+@@ -0,0 +1,60 @@
++namespace LivingWorld.Sim;
++
++public sealed partial class Stead
++{
++    // What each place wants today for the ground this stands on there, and what it is still owed.
++    internal readonly Dictionary<int, double> Rents = new(), Owed = new();
++    /// <summary>What the ground costs a day, all places together, and what is owed for it.</summary>
++    public double Rent => Rents.Values.Sum(); public double Owes => Owed.Values.Sum();
++    public double RentIn(int place) => Rents.GetValueOrDefault(place); public double OwesTo(int place) => Owed.GetValueOrDefault(place);
++    /// <summary>What the places have to say about it today.</summary>
++    public string Word { get; internal set; } = "";
++}
++
++/// <summary>
++/// Ground rent. Inside a village, a square somebody has built on by hand is a square nobody else's house can stand on, and whoever would
++/// have built there builds further out and walks that much further every day. What those steps are worth at a day's pay here is what
++/// the village wants for the square: much by the well of a big place, next to nothing at its edge, nothing beyond the last house.
++/// It goes to the village chest, so the market there owes that much less in dues. Who does not pay may build no more, and after a
++/// while the village holds what stands there against the debt.
++/// </summary>
++public sealed partial class Realm
++{
++    /// <summary>Walks a grown person makes in a day between their door and the middle of the place, and the squares a house and its yard take.</summary>
++    const double WalksADay = 4, PitchSquares = 16;
++    /// <summary>Days of rent somebody may owe before the village lets them build no more, and before it holds what stands there.</summary>
++    public const int RentWaits = 10, RentHolds = 40;
++
++    /// <summary>The place whose houses stand all round this spot, if there is one.</summary>
++    Settlement? Crowds(Point at) { foreach (var s in Places) if (s.Living && Map.Distance(at, s.Centre) < s.Streets.Reach) return s; return null; }
++    double RentOn(Settlement s, Point at)
++    {
++        double further = Math.Max(0, s.Streets.Reach - Map.Distance(at, s.Centre)), grown = Math.Max(1, s.People / (2.0 * Math.Max(1, s.Families.Count)));
++        return 2 * further * WalksADay / Walk / WorkHours * grown * s.Market.DaysPay / PitchSquares;
++    }
++    /// <summary>What a place would want a day for one 2 m square built on here. 0 where no village stands round it.</summary>
++    public double GroundRent(Point at) => Crowds(at) is { } s ? RentOn(s, at) : 0;
++    public Stead? SteadOf(Settler who) => _steads.Find(x => x.Keeper == who);
++    /// <summary>True if the village round this spot holds what they built there against what they owe. Nothing of it may be taken down then.</summary>
++    public bool GroundHeld(Settler who, Point at) => SteadOf(who) is { } st && Crowds(at) is { } s && Late(st, s, RentHolds);
++    static bool Late(Stead st, Settlement s, int days) => st.OwesTo(s.Id) > Math.Max(1, days * st.RentIn(s.Id));
++
++    void GroundDay()
++    {
++        foreach (var st in _steads)
++        {
++            st.Rents.Clear(); st.Word = ""; var who = st.Keeper;
++            foreach (var c in st.Cells) if (Crowds(c) is { } s) st.Rents[s.Id] = st.Rents.GetValueOrDefault(s.Id) + RentOn(s, c);
++            foreach (var (place, rent) in st.Rents) st.Owed[place] = st.Owed.GetValueOrDefault(place) + rent;
++            foreach (int place in st.Owed.Keys.ToList())
++            {
++                var s = Places[place]; if (!s.Living) { st.Owed.Remove(place); continue; }
++                long pays = Math.Min(who.Coins, (long)st.Owed[place]); if (pays > 0) { who.Pay(-pays); s.Treasury += pays; st.Owed[place] -= pays; who.Touch(); }
++                if (!st.Rents.ContainsKey(place) && st.Owed[place] < 1) { st.Owed.Remove(place); continue; }
++                if (Late(st, s, RentHolds)) st.Word = $"{st.Word} {s.Name} holds what you built there against the {st.Owed[place]:N0} you owe for the ground.".Trim();
++                else if (Late(st, s, RentWaits)) st.Word = $"{st.Word} You owe {s.Name} {st.Owed[place]:N0} for the ground you built on. They will have no more of it until that is paid.".Trim();
++            }
++        }
++        _steads.RemoveAll(st => st.Cells.Count == 0 && st.Owed.Count == 0);
++    }
++}
+diff --git a/src/LivingWorld.Sim/Realm/RealmPlayer.cs b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+index 1f487bb5..d9766b81 100644
+--- a/src/LivingWorld.Sim/Realm/RealmPlayer.cs
++++ b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+@@ -290,7 +290,7 @@ public sealed partial class Realm
+     {
+         if (_settlers.Count == 0) return;
+         foreach (var who in _settlers) { Sup(who); Drinks(who); Stables(who); GoesOff(who); Sleep(who); }
+-        HoldingsDay(); LentBack();
++        HoldingsDay(); LentBack(); GroundDay();
+         foreach (var b in _booths)
+         {
+             if (!b.Stands) continue; for (int w = 0; w <= (int)Ware.Cheese; w++) b.Books.Stock[w] *= (float)Callings.Lasts[w];
+diff --git a/tests/LivingWorld.Tests/BuiltGround.cs b/tests/LivingWorld.Tests/BuiltGround.cs
+index 56303f49..d3f380f0 100644
+--- a/tests/LivingWorld.Tests/BuiltGround.cs
++++ b/tests/LivingWorld.Tests/BuiltGround.cs
+@@ -33,7 +33,7 @@ public class BuiltGround
+             Assert.DoesNotContain(b.Houses, h => h.Pitch.Covers(c)); Assert.DoesNotContain(b.Fields, x => !x.Free && Inside(x.Edge, c));
+             Assert.False(b.Places.First(p => p.Id == s.Id).Streets.Open(c));
+         }
+-        b.SetBuilt(who, Array.Empty<Point>()); Assert.Empty(b.Steads); Assert.True(b.Places.First(p => p.Id == s.Id).Streets.Open(cells[0])); Assert.Equal(b.CoinsBrought, b.CountCoins());
++        b.SetBuilt(who, Array.Empty<Point>()); Assert.DoesNotContain(b.Steads, x => x.Cells.Count > 0);   // what is still owed for the ground stays on the books Assert.True(b.Places.First(p => p.Id == s.Id).Streets.Open(cells[0])); Assert.Equal(b.CoinsBrought, b.CountCoins());
+     }
+     static bool Inside(Point[] e, Point p) { bool odd = false; for (int i = 0, k = e.Length - 1; i < e.Length; k = i++) if (e[i].Y > p.Y != e[k].Y > p.Y && p.X < (e[k].X - e[i].X) * (p.Y - e[i].Y) / (e[k].Y - e[i].Y) + e[i].X) odd = !odd; return odd; }
+ 
+diff --git a/tests/LivingWorld.Tests/GroundRent.cs b/tests/LivingWorld.Tests/GroundRent.cs
+new file mode 100644
+index 00000000..cf24f046
+--- /dev/null
++++ b/tests/LivingWorld.Tests/GroundRent.cs
+@@ -0,0 +1,50 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>Ground somebody builds on inside a village costs what it costs the village to do without it.</summary>
++public class GroundRent
++{
++    static IEnumerable<Point> Square(Point at, int side) { for (int x = 0; x < side; x++) for (int y = 0; y < side; y++) yield return new(Math.Round(at.X / 2) * 2 + 1 + 2 * x, Math.Round(at.Y / 2) * 2 + 1 + 2 * y); }
++    static (Realm R, Settlement S) Grown() { var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(6 * World.DaysPerYear); return (r, r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First()); }
++    /// <summary>A free patch of so many squares a side, as near the middle of the place as there is one.</summary>
++    static Point[] Room(Realm r, Settler who, Settlement s, int side, double from = 10)
++    {
++        for (int i = 0; i < 600; i++) { var p = new Point(s.Centre.X + (from + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (from + i * 0.2) * Math.Sin(i * 2.4)); var all = Square(p, side).ToArray(); if (all.All(c => r.WhyNotBuild(who, c) == null && r.GroundRent(c) > 0)) return all; }
++        throw new Exception("no room in the village");
++    }
++
++    [Fact]
++    public void GroundIsDearByTheWellCheapAtTheEdgeAndFreeBeyondTheLastHouse()
++    {
++        var (r, s) = Grown(); double reach = s.Streets.Reach; Point Out(double d) => new(s.Centre.X + d, s.Centre.Y);
++        double near = r.GroundRent(Out(reach * 0.1)), edge = r.GroundRent(Out(reach * 0.9)); Assert.True(near > edge * 3 && edge > 0, $"{near:0.000} by the well, {edge:0.000} at the edge"); Assert.Equal(0, r.GroundRent(Out(reach + 30))); Assert.Equal(0, r.GroundRent(new(-9000, 0)));
++        // A house's worth of ground by the well costs something a newcomer notices, and less than a day's pay.
++        Assert.InRange(near * 16, 0.2, s.Market.DaysPay);
++    }
++
++    [Fact]
++    public void TheVillageIsPaidByTheDayForWhatStandsOnItsGround()
++    {
++        var (r, s) = Grown(); var who = r.Settle(5_000); var cells = Room(r, who, s, 4); r.SetBuilt(who, cells); var st = r.SteadOf(who)!; who.Take(Ware.Bread, 30); long had = who.Coins, chest = s.Treasury; double asked = 0;
++        for (int d = 0; d < 20; d++) { r.StepDay(); asked += st.Rent; Assert.True(st.Rent > 0); }
++        Assert.InRange(had - who.Coins, (long)asked - 1, (long)asked + 1); Assert.True(st.Owes < 1); Assert.True(asked >= 2, $"{asked:0.00} in 20 days"); Assert.Null(r.WhyNotBuild(who, cells[0])); Assert.Equal(r.CoinsBrought, r.CountCoins());
++        // Out beyond the houses the same building costs nothing.
++        var far = Square(new(s.Centre.X + s.Streets.Reach + 200, s.Centre.Y), 4).ToArray(); r.SetBuilt(who, far); r.StepDay(); Assert.Equal(0, st.Rent, 9);
++    }
++
++    [Fact]
++    public void WhoDoesNotPayBuildsNoMoreAndThenTheVillageHoldsItUntilTheyDo()
++    {
++        var (r, s) = Grown(); var who = r.Settle(0); var cells = Room(r, who, s, 4); r.SetBuilt(who, cells); var st = r.SteadOf(who)!; var next = Room(r, who, s, 1, 14).Single();
++        int waited = 0; while (r.WhyNotBuild(who, next)?.Contains("owe") != true && waited < 400) { who.Take(Ware.Bread, 2); r.StepDay(); waited++; }
++        Assert.InRange(waited, Realm.RentWaits, 399); Assert.Contains("owe", r.WhyNotBuild(who, next)); Assert.False(r.GroundHeld(who, cells[0])); Assert.Contains("owe", st.Word);
++        // Further on they hold it: it cannot be pulled down, and the debt is not got rid of that way.
++        int held = 0; while (!r.GroundHeld(who, cells[0]) && held < 600) { who.Take(Ware.Bread, 2); r.StepDay(); held++; }
++        Assert.True(r.GroundHeld(who, cells[0])); Assert.Contains("holds", st.Word); r.SetBuilt(who, Array.Empty<Point>()); Assert.Equal(cells.Length, st.Cells.Count); Assert.Same(st, r.SteadOf(who));
++        // Paid, it is theirs again.
++        double owed = st.Owes; long chest = s.Treasury; r.Bring(who, (long)owed + 50); r.StepDay(); Assert.True(st.Owes < 1); Assert.True(s.Treasury >= chest + (long)owed - 1 || s.Treasury != chest); Assert.False(r.GroundHeld(who, cells[0])); Assert.DoesNotContain("owe", r.WhyNotBuild(who, next) ?? "");
++        r.SetBuilt(who, Array.Empty<Point>()); Assert.Null(r.SteadOf(who)); Assert.Equal(r.CoinsBrought, r.CountCoins());
++    }
++}
+-- 
+2.43.0
+

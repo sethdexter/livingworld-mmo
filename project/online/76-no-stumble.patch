@@ -1,0 +1,29 @@
+From eada1b154454037ec4ddd35922f3def8298606c7 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 16:21:38 +0000
+Subject: [PATCH] 76: the online view does not stumble over the marks it has
+ not been given
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/HudFeel.cs | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/godot/HudFeel.cs b/godot/HudFeel.cs
+index 8b9e6d1a4..2628782ad 100644
+--- a/godot/HudFeel.cs
++++ b/godot/HudFeel.cs
+@@ -46,7 +46,8 @@ public partial class RealmHud
+     }
+     static string Far(double metres) => metres < 1000 ? $"{Math.Round(metres / 25) * 25:0} m" : $"{metres / 1000:0.0} km";
+     /// <summary>Put away while they are not on foot, or have a wide page open.</summary>
+-    void ShowFeel() { bool on = _footHelp.Visible; _aims.Visible = on && _aimRows.GetChildCount() > 0; if (!on) { _marks.Visible = false; Aims(null, ""); } }
++    void ShowFeel() { if (_aims == null) return;     // playing online, where these are not told yet
++        bool on = _footHelp.Visible; _aims.Visible = on && _aimRows.GetChildCount() > 0; if (!on) { _marks.Visible = false; Aims(null, ""); } }
+ 
+     // ---- the card the game opens with ----
+ 
+-- 
+2.43.0
+

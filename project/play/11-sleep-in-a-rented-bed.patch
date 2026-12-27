@@ -1,0 +1,163 @@
+From 803f0deb01fd51854aa2dd9b6e3134bd78df8de2 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 09:13:55 +0000
+Subject: [PATCH] Play 11: a bed that is paid for is gone to and slept in
+
+At the door of the household whose bed they pay for, from four in the
+afternoon, the player goes in and sleeps till six, the night passing. Their
+own page and the page of beds show the way to that door. New run --bed-shots.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFHCzEBGB3FxKoEr8u
+---
+ godot/MainBedShots.cs                   | 37 +++++++++++++++++++++++++
+ godot/MainFeel.cs                       |  2 +-
+ godot/MainFolk.cs                       | 19 +++++++++++--
+ src/LivingWorld.Sim/Realm/RealmTerms.cs |  2 +-
+ 4 files changed, 55 insertions(+), 5 deletions(-)
+ create mode 100644 godot/MainBedShots.cs
+
+diff --git a/godot/MainBedShots.cs b/godot/MainBedShots.cs
+new file mode 100644
+index 0000000..258cf80
+--- /dev/null
++++ b/godot/MainBedShots.cs
+@@ -0,0 +1,37 @@
++using Godot;
++using LivingWorld.Sim;
++using System;
++using System.Linq;
++using System.Threading.Tasks;
++namespace LivingWorld.View;
++
++// A bed that is paid for is gone to and slept in: --fixed-fps 20 -- --bed-shots <dir> [--seed n]
++public partial class RealmMain
++{
++    async void RunBedShots(string dir)
++    {
++        DirAccess.MakeDirRecursiveAbsolute(dir); int bad = 0; _asked = false;
++        async Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
++        async Task Snap(string name) { RenderingServer.RenderLoopEnabled = true; await Frames(2); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png"); RenderingServer.RenderLoopEnabled = false; }
++        void Check(bool ok, string what) { GD.Print($"bed {(ok ? "ok  " : "FAIL")} {what}"); if (!ok) bad++; }
++        async Task To(Point p) { _me.Teleport(Main.V(p)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); _rig.Jump(_me.Feet, 22, _rig.Yaw, false); await Frames(6); Look(); }
++        async Task Until(int hour) { int h = (hour - _frame.Hour + 24) % 24; if (h > 0) { StartSkip(h); while (_skip != null) await Frames(1); await Frames(5); } }
++        RenderingServer.RenderLoopEnabled = false;
++        try
++        {
++            _shots = null; Opening(false); await Frames(3); _card!.FindChildren("*", "Button", true, false).OfType<Button>().First(b => b.Text == "Begin a new life").EmitSignal(BaseButton.SignalName.Pressed); while (_growTo >= 0) await Frames(1); _shots = dir;
++            await Frames(30); var me = _self!; var s = _realm.PlaceAt(MyPoint, 400)!; var bed = _realm.Beds(me, s.Id).FirstOrDefault(b => b.Price <= me.Coins / 4);
++            Check(bed.Price > 0, $"a bed is to be had in {s.Name}: {bed.Price} a night"); if (bed.Price <= 0) return; var host = _realm.Families[bed.Family]; var door = DoorOf(host);
++            await To(door); Check(Agree($"trade:{bed.Family}", t => t.Id == $"bed.{bed.Family}") && me.Bed == bed.Family, $"taken with the {_realm.NameOf(host)} family"); ClosePage();
++            // Hurt, at noon, a way off: the page about oneself knows the way, and it is too early.
++            _realm.Hurt(me, 40); await Until(12); await To(new Point(door.X + 40, door.Y + 25)); Open("mine"); await Frames(3); await Snap("01-the-bed-on-your-own-page"); FolkDo("folk:sleep"); await Frames(3); Prospecting(true);
++            Check(_toward != null && Map.Distance(_toward.At, door) < 1 && _skip == null, $"from {Map.Distance(door, MyPoint):0} m off the arrow leads to their door"); await Snap("02-the-way-to-bed");
++            await To(door); Check((_prompt ?? "").Contains("where your bed is"), $"at the door: {_prompt}"); Use(); await Frames(3); int day = _frame.Day; FolkDo("folk:sleep"); await Frames(3); Check(_skip == null && _frame.Day == day, "at noon nobody lies down");
++            // In the evening: in at the door, and it is morning.
++            ClosePage(); await Until(19); await To(door); Use(); await Frames(3); await Snap("03-at-their-door-in-the-evening"); int health = me.Health; long coins = me.Coins; day = _frame.Day; FolkDo("folk:sleep"); await Frames(2); Check(_skip != null && _page == "", "in the evening they go in and lie down"); while (_skip != null) await Frames(1); await Frames(30);
++            Check(_frame.Day == day + 1 && _frame.Hour == 6, $"and it is {_frame.Hour}:00 the next day"); Check(me.Slept == Night.Bed && me.Health > health && me.Coins == coins - me.BedCosts, $"slept in the bed: health {health} to {me.Health}, {coins - me.Coins} coins for the night"); await Snap("04-morning");
++        }
++        catch (Exception e) { GD.PrintErr(e); bad++; }
++        finally { RenderingServer.RenderLoopEnabled = true; GD.Print($"bed done, {bad} failing"); GetTree().Quit(bad == 0 ? 0 : 1); }
++    }
++}
+diff --git a/godot/MainFeel.cs b/godot/MainFeel.cs
+index 0544133..9f6cebf 100644
+--- a/godot/MainFeel.cs
++++ b/godot/MainFeel.cs
+@@ -20,7 +20,7 @@ public partial class RealmMain
+     {
+         AddChild(_sounds = new Sounds { Name = "Sounds" }); AddChild(_puffs = new Puffs { Name = "Puffs" }); _hud.AddFeel(Picks); _land.Landed = (at, size) => { float far = at.DistanceTo(_me.Feet); _sounds.Play(Noise.Crash, 1, far); Shake(0.35f * size / (1 + far / 12)); _puffs.Leaves(at); };
+         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--stall-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunTradeShots(_shots, "stall", 30)).CallDeferred(); } else if (args[i] == "--trade-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunTradeShots(_shots)).CallDeferred(); } else if (args[i] == "--land-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunLandShots(_shots)).CallDeferred(); } else if (args[i] == "--roof-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunRoofShots(_shots)).CallDeferred(); } else if (args[i] == "--wild-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWildShots(_shots)).CallDeferred(); }
+-        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--ask-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunAskShots(_shots)).CallDeferred(); } else if (args[i] == "--down-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunDownShots(_shots)).CallDeferred(); } else if (args[i] == "--feel-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunFeelShots(_shots)).CallDeferred(); }
++        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--bed-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunBedShots(_shots)).CallDeferred(); } else if (args[i] == "--ask-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunAskShots(_shots)).CallDeferred(); } else if (args[i] == "--down-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunDownShots(_shots)).CallDeferred(); } else if (args[i] == "--feel-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunFeelShots(_shots)).CallDeferred(); }
+     }
+ 
+     // ---- time, and the camera ----
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index b6fdb3a..9d3f241 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -165,7 +165,7 @@ public partial class RealmMain
+             // Nobody to speak to, but a troll near enough to make out.
+             near = TrollSeen; for (int i = 0; i < _crowd.SeenIds.Count; i++) if (_realm.Souls[_crowd.SeenIds[i]].Clan >= 0 && _crowd.SeenAt[i].DistanceTo(feet) is var d && d < near) { near = d; who = _crowd.SeenIds[i]; }
+             if (who >= 0) { _hand = Hand.Person; _handId = who; _prompt = $"F  look at {_realm.Souls[who].Name}"; return; }
+-            for (int i = 0; i < _realm.Houses.Count; i++) if (_realm.Houses[i] is { Household: >= 0, Complete: true } h && Map.Distance(h.Pitch.Door, at) < DoorReach) { _hand = Hand.Door; _handId = i; _prompt = $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door"; return; }
++            for (int i = 0; i < _realm.Houses.Count; i++) if (_realm.Houses[i] is { Household: >= 0, Complete: true } h && Map.Distance(h.Pitch.Door, at) < DoorReach) { _hand = Hand.Door; _handId = i; _prompt = _self is { Bed: >= 0 } lodger && lodger.Bed == h.Household ? $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door, where your bed is" : $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door"; return; }
+             if (_houses.Inside >= 0) return;
+             if (LookAtLand(at)) return;
+             if (_realm.ByWater(at)) { _hand = Hand.Water; _prompt = Busy ? "" : "F  fish  ·  C  gather what grows"; return; }
+@@ -370,6 +370,7 @@ public partial class RealmMain
+         // Everything they deal in lies in the one box: goods and coins, and what else can be agreed to with them (work, a bed, an arm from their smith).
+         var gear = f.Gear.Select(g => g.Ready ? $"They have {Callings.Of(g.Job)!.KitName}{(g.Worn >= 1 ? ", worn out" : g.Worn > 0.6 ? ", much worn" : "")}." : $"They are getting together {Callings.Of(g.Job)!.KitName}.").Distinct().ToList(); if (gear.Count > 0) note = "[color=#998c75]" + string.Join(" ", gear) + "[/color]";
+         _box = LivingWorld.Net.Box.With(_realm, me, family, _swap, MyPoint);
++        if (me.Bed == family) rows.Add(new($"Your bed is here, for {me.BedCosts} coins a night.{(Bedtime ? "" : " [color=#998c75]It is too early to sleep: come back after four in the afternoon.[/color]")}", ("folk:sleep", "Go in and sleep till morning", Bedtime)));
+         rows.Add(new("", ("folk:jobs", "Ask what their neighbours want done", true)));
+         return true;
+     }
+@@ -396,6 +397,10 @@ public partial class RealmMain
+     /// <summary>A page that is nothing but what the village has to say on one matter.</summary>
+     bool Asked(string about, string says, out string title, out string note) { title = note = ""; if (Here() is not { } s) return false; title = about + s.Name; note = says; return true; }
+ 
++    /// <summary>Late enough to lie down, and not yet morning. As for a bed of one's own.</summary>
++    bool Bedtime => _frame.Hour >= 16 || _frame.Hour < 5;
++    bool _toBed;
++
+     /// <summary>What a village has to say on a matter to whoever asks about. Work that one household wants done is that household's to agree: it is only told of here.</summary>
+     List<Term> Said(Settlement s, Talk about, Point at) { var all = _realm.Terms(_self!, s.Id, about, at); if (about == Talk.Work) all.RemoveAll(t => t.Job is { Client: >= 0 }); return all; }
+     Point DoorOf(Family f) => Realm.Roofed(f) ? f.Home!.Pitch.Door : _realm.HomeOf(f);
+@@ -424,7 +429,7 @@ public partial class RealmMain
+     {
+         title = note = ""; if (_realm.PlaceAt(MyPoint) is not { } s) return false; var me = _self!;
+         title = $"A bed in {s.Name}"; note = $"Paid each night, until you leave it. Wounds mend faster in a bed, and the frost stays out. Without one, a fire of {Realm.FireLogs} logs keeps you from freezing in winter.";
+-        if (me.Bed >= 0) rows.Add(new($"You have a bed with the {_realm.NameOf(_realm.Families[me.Bed])} family, for {me.BedCosts} a night.", ("folk:leavebed", "Leave it", true)));
++        if (me.Bed >= 0) rows.Add(new($"You have a bed with the {_realm.NameOf(_realm.Families[me.Bed])} family, for {me.BedCosts} a night. Go to their door of an evening to sleep till morning.", ("folk:sleep", Map.Distance(DoorOf(_realm.Families[me.Bed]), MyPoint) > 8 ? "Show me the way" : "Go in and sleep till morning", true), ("folk:leavebed", "Leave it", true)));
+         return true;
+     }
+ 
+@@ -439,7 +444,7 @@ public partial class RealmMain
+             rows.Add(new($"{t.Job.Text}\n{t.Did} of {t.Job.Count} done  ·  {t.Held:N0} coins  ·  {Math.Max(0, t.Due - _realm.Day)} days left", ($"folk:head:{n}", "Point the way", _heading != t), ($"folk:drop:{n}", "Give it up", true)));
+         }
+         foreach (var s in _realm.Places) if (_realm.FineOn(me, s.Id) is > 0 and var fine) rows.Add(new($"The guards of {s.Name} have your name, and want {fine:N0} coins of you."));
+-        if (me.Bed >= 0) rows.Add(new($"You sleep with the {_realm.NameOf(_realm.Families[me.Bed])} family of {_realm.Places[_realm.Families[me.Bed].Place].Name}, for {me.BedCosts} coins a night.", ("folk:leavebed", "Leave it", true)));
++        if (me.Bed >= 0) rows.Add(new($"You sleep with the {_realm.NameOf(_realm.Families[me.Bed])} family of {_realm.Places[_realm.Families[me.Bed].Place].Name}, for {me.BedCosts} coins a night. Go to their door of an evening to sleep till morning.", ("folk:sleep", Map.Distance(DoorOf(_realm.Families[me.Bed]), MyPoint) > 8 ? "Show me the way" : "Go in and sleep till morning", true), ("folk:leavebed", "Leave it", true)));
+         rows.Add(new(_realm.HoldingOf(me) is { } hold ? $"You hold {(hold.Strips.Count == 1 ? "one strip" : $"{hold.Strips.Count} strips")} of land by {_realm.Places[hold.Place].Name}, with {hold.Beasts} beasts and {hold.Oxen} oxen." : "You have no land and no beasts.", ("folk:land", "Land and beasts", true)));
+         rows.Add(new(_realm.Benches.Count(b => b.Keeper == me) is > 0 and var shops ? $"You have {(shops == 1 ? "a workshop" : $"{shops} workshops")}." : "You have no workshop.", ("folk:shop", "Your workshop (K)", true)));
+         rows.Add(new("What you have in hand", Combat.Weapons.Where(x => me.Owns(x.Arm)).Select(x => ($"folk:arm:{(int)x.Arm}", x.Arm == Arm.None ? "Nothing" : Large(x.Name), _arm != x.Arm)).ToArray()));
+@@ -564,6 +569,13 @@ public partial class RealmMain
+                 // "hands" alone asks who would mind a stall or keep a house. With a number and a wage it is the land page's call for field hands, further down.
+                 case "hands" when w.Length == 2: next = w[1]; break;
+                 case "leavebed": _realm.LeaveBed(me); say = "You give up the bed."; break;
++                // The bed they pay for: in at the door of an evening, and out again in the morning.
++                case "sleep":
++                    if (me.Bed < 0 || _realm.Families[me.Bed] is not { Gone: false } host) say = "You have no bed.";
++                    else if (Map.Distance(DoorOf(host), at) > 8) { say = $"Your bed is with the {_realm.NameOf(host)} family. The arrow leads to their door."; _doorTold = new("bed", ProspectKind.Need, $"Your bed with the {_realm.NameOf(host)} family", "", DoorOf(host), 0, 0, Map.Distance(DoorOf(host), at)); _aim = "bed"; _toward = _doorTold; next = ""; }
++                    else if (!Bedtime) say = "It is too early to sleep. Come back after four in the afternoon.";
++                    else { _toBed = true; next = ""; }
++                    break;
+                 case "bid": if (stall != null) _realm.SetBid(stall, (Ware)N(2), N(3), N(4)); break;
+                 case "head": if (N(2) < tasks.Count) _heading = tasks[N(2)]; break;
+                 case "drop": if (N(2) < tasks.Count && tasks[N(2)].Who == me) _realm.GiveUp(tasks[N(2)]); break;
+@@ -586,6 +598,7 @@ public partial class RealmMain
+             }
+         }, wait: true);
+         if (arm is { } a) TakeUp(a);
++        if (_toBed) { _toBed = false; StopFelling(); int hours = (30 - _frame.Hour) % 24; _hud.Flash("You go in and lie down."); StartSkip(hours == 0 ? 24 : hours); }
+         if (deed is { } d) say = (d.Coins > 0 ? $"{d.Coins:N0} coins. " : d.Goods > 0 ? $"You take {d.Goods}. " : "") + d.Say;
+         if (say != "") _hud.Flash(say);
+         if (next == "") ClosePage(); else Open(next);
+diff --git a/src/LivingWorld.Sim/Realm/RealmTerms.cs b/src/LivingWorld.Sim/Realm/RealmTerms.cs
+index 2d6150b..f846aa4 100644
+--- a/src/LivingWorld.Sim/Realm/RealmTerms.cs
++++ b/src/LivingWorld.Sim/Realm/RealmTerms.cs
+@@ -36,7 +36,7 @@ public sealed partial class Realm
+                 all.Add(new($"job.{(int)j.Kind}.{j.Client}.{(int)j.What}.{j.Target}.{j.Count}.{j.Pay}", Talk.Work, j.Text, $"{j.Pay:N0} coins when it is done, within {j.Days} days", true, 0, "The work is yours. The arrow shows the way.", 0, WhyNot(who, j, listed: true), j) { Do = () => TakeJob(who, j) != null });
+         }
+         if (On(Talk.Beds))
+-            foreach (var b in Beds(who, place).Where(b => Theirs(b.Family) && who.Bed != b.Family).Take(12)) all.Add(new($"bed.{b.Family}", Talk.Beds, family >= 0 ? "A bed from tonight" : b.Inn ? $"A bed at the inn of the {NameOf(Families[b.Family])} family" : $"A corner with the {NameOf(Families[b.Family])} family", $"{b.Price:N0} a night, until you leave it", false, 0, "The bed is yours from tonight.", 0, who.Coins < b.Price ? "You could not pay for one night." : null) { Do = () => TakeBed(who, b.Family) });
++            foreach (var b in Beds(who, place).Where(b => Theirs(b.Family) && who.Bed != b.Family).Take(12)) all.Add(new($"bed.{b.Family}", Talk.Beds, family >= 0 ? "A bed from tonight" : b.Inn ? $"A bed at the inn of the {NameOf(Families[b.Family])} family" : $"A corner with the {NameOf(Families[b.Family])} family", $"{b.Price:N0} a night, until you leave it", false, 0, "The bed is yours from tonight. Go to their door of an evening to sleep till morning.", 0, who.Coins < b.Price ? "You could not pay for one night." : null) { Do = () => TakeBed(who, b.Family) });
+         if (family >= 0)
+         {
+             foreach (var x in Forges(who, family)) all.Add(new($"arm.{(int)x.Arm}", Talk.All, Large(Combat.Of(x.Arm).Name), $"made by their smith for {x.Price:N0}. It brings {Combat.Of(x.Arm).Brings}", false, x.Price, $"{Large(Combat.Of(x.Arm).Name)} is yours. G takes it in hand.", Dues(x.Price), null, null, x.Arm) { Do = () => Forge(who, family, x.Arm) });
+-- 
+2.43.0
+

@@ -1,0 +1,111 @@
+From af998cc0640a7a2f219fa2bcd56d7533ea31aee4 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 17:34:45 +0000
+Subject: [PATCH] 95: a guild with somebody played in it holds
+
+At its monthly meeting a guild counted only families toward the three it
+needs, so one founded by a player with two families was given up within
+thirty days. Somebody played who has put their part in now counts like any
+household. A player who asks without the coin for the chest is told so.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainShop.cs                       |  2 +-
+ src/LivingWorld.Sim/Realm/RealmGuild.cs |  5 +++-
+ tests/LivingWorld.Tests/HiredBench.cs   | 35 +++++++++++++++++++++++--
+ 3 files changed, 38 insertions(+), 4 deletions(-)
+
+diff --git a/godot/MainShop.cs b/godot/MainShop.cs
+index 361912e7..c39d9ed1 100644
+--- a/godot/MainShop.cs
++++ b/godot/MainShop.cs
+@@ -63,7 +63,7 @@ public partial class RealmMain
+         switch (what)
+         {
+             case "beginshop": return _realm.BeginShop(me, at, (Job)N(2)) is { } b ? Realm.Lacks(b).Count == 0 ? "Everything is here. Now it has to be put together." : "The spot is yours. What you had with you is laid down." : "There is no room for it here.";
+-            case "callguild": { var (made, would, craft) = _realm.CallGuild(me, at); return made != null ? $"{would} of the {craft} families will keep a chest with you. The guild begins." : craft == 0 ? "Nobody else here follows the craft." : $"{(would == 0 ? "None" : $"Only {would}")} of the {craft} families would join. It takes three with you, and each has to be better off for it."; }
++            case "callguild": { long due = _realm.GuildWouldAsk(me, at); if (due > me.Coins && _realm.GuildOf(me) == null) return $"Each would put {due:N0} coins into the chest to begin with, and you have {me.Coins:N0}. Nobody keeps a chest with somebody who cannot."; var (made, would, craft) = _realm.CallGuild(me, at); return made != null ? $"{would} of the {craft} families will keep a chest with you. The guild begins." : craft == 0 ? "Nobody else here follows the craft." : $"{(would == 0 ? "None" : $"Only {would}")} of the {craft} families would join. It takes three with you, and each has to be better off for it."; }
+             case "atwork": ClosePage(); StartAtBench(); return "";
+             case "layby": { int n = 0; if (x != null) foreach (var (w, _) in Callings.Of(x.Job)!.Takes) n += _realm.LayBy(me, at, w, me.Has(w)); return n > 0 ? "It lies by the bench." : "You have nothing for it with you."; }
+             case "benchtill": return _realm.FillTill(me, at, N(2)) > 0 ? "It is in the till." : "You have not that much.";
+diff --git a/src/LivingWorld.Sim/Realm/RealmGuild.cs b/src/LivingWorld.Sim/Realm/RealmGuild.cs
+index 67ac5408..e4ab67cc 100644
+--- a/src/LivingWorld.Sim/Realm/RealmGuild.cs
++++ b/src/LivingWorld.Sim/Realm/RealmGuild.cs
+@@ -119,6 +119,8 @@ public sealed partial class Realm
+     /// Somebody with a workshop of their own asks the others of the craft whether they would keep a chest together. Each reckons as they would among
+     /// themselves, with the one who asks counted in. Gives the guild if it begins, how many families would come, and how many of the craft there are.
+     /// </summary>
++    /// <summary>What each would put into the chest to begin a guild of the craft whose bench stands here, or 0 where there is no bench of theirs. Whoever asks must have it.</summary>
++    public long GuildWouldAsk(Settler who, Point at) => ShopAt(who, at) is { Lent: < 0 } x ? FairDue(Callings.Of(x.Job)!, Places[x.Place].Market) : 0;
+     public (Guild? Made, int Would, int Craft) CallGuild(Settler who, Point at)
+     {
+         if (ShopAt(who, at) is not { Lent: < 0, Gear.Ready: true } x || GuildOf(who) != null) return (null, 0, 0); var m = Places[x.Place].Market; var c = Callings.Of(x.Job)!; if (_guilds.Exists(g => g.Market == m.Id && g.Job == x.Job) || Shuns(Places[m.Seat], who)) return (null, 0, 0);
+@@ -212,7 +214,8 @@ public sealed partial class Realm
+             if (f.Coins < g.Due * 2) continue; if (GuildBrings(f, c, m, g.Due, g.Least, g.Best, part) < -0.25 * m.DaysPay) { Out(g, x); continue; }
+             f.Coins -= g.Due; x.Paid += g.Due; g.Chest += g.Due;
+         }
+-        if (g.Fellows.Count(x => x.Family >= 0) < Enough) { Ends(g, m); return; }
++        // Somebody played who has put their part in is a fellow like any household.
++        if (g.Fellows.Count < Enough) { Ends(g, m); return; }
+         g.Best = BestOf(g.Fellows.Where(x => x.Family >= 0).Select(x => Families[x.Family]), g.Job);
+         // More in the chest than anybody has asked for in a long while, and they put in less. When it has run low they put in more.
+         long fair = FairDue(c, m) * g.Fellows.Count; g.Due = Math.Max(1, (long)(g.Chest > 6 * Math.Max(fair, g.Asked) ? g.Due * 0.7 : g.Chest < g.Asked + fair ? Math.Max(g.Due * 1.15, FairDue(c, m)) : g.Due + 0.3 * (FairDue(c, m) - g.Due))); g.Asked = g.PaidOut = 0;
+diff --git a/tests/LivingWorld.Tests/HiredBench.cs b/tests/LivingWorld.Tests/HiredBench.cs
+index 4b6dc712..fcda00b8 100644
+--- a/tests/LivingWorld.Tests/HiredBench.cs
++++ b/tests/LivingWorld.Tests/HiredBench.cs
+@@ -26,6 +26,37 @@ public class HiredBench
+         Assert.Fail("no bench stood idle anywhere");
+     }
+ 
++    /// <summary>Somebody played who has put their part in counts among a guild's fellows like any household: with two families left and the player, it holds at its next meeting.</summary>
++    [Fact]
++    public void AGuildOfTwoFamiliesAndSomebodyPlayedHolds()
++    {
++        foreach (int seed in new[] { 8, 3, 4, 5, 2 })
++        {
++            var r = new Realm(new RealmOptions { Seed = seed, Trolls = false }); r.RunDays(9 * World.DaysPerYear);
++            bool Fits(Guild k) => Realm.OwnCrafts.Any(c => c.Job == k.Job) && k.Fellows.Count(x => x.Family >= 0) >= 3 && r.Places[r.Markets[k.Market].Seat].Living;
++            for (int d = 0; d < 5 * World.DaysPerYear && !r.Guilds.Any(Fits); d++) r.StepDay();
++            if (r.Guilds.FirstOrDefault(Fits) is not { } g) continue; var s = r.Places[r.Markets[g.Market].Seat]; var who = r.Settle(100_000); Bench? x = null;
++            for (int i = 0; i < 600 && x == null; i++) x = r.BeginShop(who, new(s.Centre.X + (8 + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (8 + i * 0.2) * Math.Sin(i * 2.4)), g.Job);
++            if (x == null || r.Places[x.Place].Market.Id != g.Market) continue; x.Gear.Ready = true; Assert.Null(r.NotInGuild(who, g)); Assert.True(r.JoinGuild(who, g)); Assert.Same(g, r.GuildOf(who));
++            // All but two of its families take up other work. The two that stay are kept short of coin, so that they are let off their part and do not reckon whether to leave.
++            var families = g.Fellows.Where(f => f.Family >= 0).Select(f => r.Families[f.Family]).ToList(); var stay = families.Take(2).ToList(); var banked = stay.ToDictionary(f => f, _ => 0L);
++            // They would be back at the bench within days, so it is said to them again every morning until the guild has met.
++            void Leave() { foreach (var f in families.Skip(2)) foreach (int i in f.Members) if (r.Souls[i].Calling == g.Job) r.Souls[i].Calling = Job.Farmer; }
++            long had = who.Coins; int days = 0, joined = r.Day;
++            for (; days < 45 && who.Coins == had && r.Guilds.Contains(g); days++)
++            {
++                foreach (var f in stay) { long most = Math.Max(0, 2 * g.Due - 1); if (f.Coins > most) { banked[f] += f.Coins - most; f.Coins = most; } }
++                Leave(); r.CoinsBrought = r.CountCoins(); if (who.Has(Ware.Bread) < 3) who.Take(Ware.Bread, 10); r.Drink(who, x.At); r.StepDay(); Assert.Equal(r.CoinsBrought, r.CountCoins());
++            }
++            foreach (var f in stay) f.Coins += banked[f]; r.CoinsBrought = r.CountCoins();
++            if (stay.Any(f => f.Gone || r.Places[f.Place].Market.Id != g.Market || !f.Members.Exists(i => r.Souls[i].Calling == g.Job))) continue;        // one of the two went their own way: another land
++            Assert.True(r.Guilds.Contains(g), $"the guild of {g.Job}s round {s.Name} was given up after {days} days with two families and somebody played in it"); Assert.True(who.Coins < had, "the guild never met"); Assert.Same(g, r.GuildOf(who)); Assert.All(stay, f => Assert.Contains(g.Fellows, k => k.Family == f.Id));
++            // Whoever else is in it now came in after the meeting: when the fellows were counted there were the two families and the one played.
++            if (g.Fellows.Exists(k => k.Family >= 0 && !stay.Contains(r.Families[k.Family]) && k.Since <= joined)) continue; return;
++        }
++        Assert.Fail("no guild of a craft a player can follow in five lands");
++    }
++
+     [Fact]
+     public void AGuildBeginsWhenAskedOnlyIfTheOthersAreBetterOffForIt()
+     {
+@@ -37,9 +68,9 @@ public class HiredBench
+             {
+                 var m = r.Markets.OrderByDescending(k => k.Hands[(int)c.Job]).First(); if (r.Guilds.Any(g => g.Market == m.Id && g.Job == c.Job)) continue; var s = r.Places[m.Seat]; var who = r.Settle(3000); Bench? x = null;
+                 for (int i = 0; i < 600 && x == null; i++) x = r.BeginShop(who, new(s.Centre.X + (8 + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (8 + i * 0.2) * Math.Sin(i * 2.4)), c.Job); if (x == null) continue;
+-                Assert.Null(r.CallGuild(who, x.At).Made); x.Gear.Ready = true; long had = who.Coins; var (made, would, craft) = r.CallGuild(who, x.At);
++                Assert.Null(r.CallGuild(who, x.At).Made); x.Gear.Ready = true; long had = who.Coins; Assert.True(r.GuildWouldAsk(who, x.At) >= 1); Assert.Equal(0, r.GuildWouldAsk(who, new Point(x.At.X + 300, x.At.Y))); var (made, would, craft) = r.CallGuild(who, x.At);
+                 if (made == null) { refused++; Assert.True(would < 2 || craft < 2); Assert.Equal(had, who.Coins); Assert.Null(r.GuildOf(who)); }
+-                else { begun++; Assert.True(would >= 2); Assert.Same(made, r.GuildOf(who)); Assert.Equal(would + 1, made.Fellows.Count); Assert.Equal(had - made.Due, who.Coins); Assert.Equal(made.Due * (would + 1), made.Chest); Assert.Null(r.CallGuild(who, x.At).Made); }
++                else { begun++; Assert.True(would >= 2); Assert.Equal(had - who.Coins, made.Due); Assert.Same(made, r.GuildOf(who)); Assert.Equal(would + 1, made.Fellows.Count); Assert.Equal(had - made.Due, who.Coins); Assert.Equal(made.Due * (would + 1), made.Chest); Assert.Null(r.CallGuild(who, x.At).Made); }
+                 Assert.Equal(r.CoinsBrought, r.CountCoins());
+             }
+         }
+-- 
+2.43.0
+

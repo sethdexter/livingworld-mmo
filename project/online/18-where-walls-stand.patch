@@ -1,0 +1,111 @@
+From 5cfe49b1624aefb5a838d4f20612a7cf28eedb03 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 02:24:32 +0000
+Subject: [PATCH] One list of where walls stand, worked out from the pieces
+
+Lots.Shut gives the pairs of neighbouring squares nobody can step between, for
+Realm.SetBuilt to be told of beside the squares that are built on. What counts
+as a wall moves from the online yards to the building rules.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ src/LivingWorld.Net/Yards.cs             |  7 ++-----
+ src/LivingWorld.Sim/Building.cs          | 23 +++++++++++++++++++++++
+ tests/LivingWorld.Tests/BuildingTests.cs | 21 +++++++++++++++++++++
+ 3 files changed, 46 insertions(+), 5 deletions(-)
+
+diff --git a/src/LivingWorld.Net/Yards.cs b/src/LivingWorld.Net/Yards.cs
+index 2b1d312b..20d3beaa 100644
+--- a/src/LivingWorld.Net/Yards.cs
++++ b/src/LivingWorld.Net/Yards.cs
+@@ -65,9 +65,6 @@ sealed class Yards
+ 
+     // ---- walls ----
+ 
+-    static bool IsWall(string piece) => Lots.PartOf(piece)?.Role == Role.Wall && !piece.Contains("_door") && !piece.Contains("shopfront") && !piece.EndsWith("_gap") && piece is not ("fence_gate" or "hitching_post" or "washing_line");
+-    static bool IsLow(string piece) => piece.StartsWith("fence_") || piece is "hedge" or "wall_drystone";
+-
+     /// <summary>A lot has changed: works out its walls anew. One that is gone has none.</summary>
+     public void Changed(Lot lot)
+     {
+@@ -80,8 +77,8 @@ sealed class Yards
+     internal static List<BuiltWall> Standing(Lot? lot, IEnumerable<Laid> pieces, Func<Vector3, Point> at)
+     {
+         var ends = new Dictionary<(int, int, int), List<Vector2>>(); var plan = new List<(Laid P, Vector2 A, Vector2 B)>(); var now = new List<BuiltWall>();
+-        foreach (var p in pieces) if (IsWall(p.Piece)) { var (a, b) = Line(p); plan.Add((p, a, b)); Ends(p, a).Add(b - a); Ends(p, b).Add(a - b); }
+-        foreach (var (p, a, b) in plan) { var way = Vector2.Normalize(b - a); now.Add(new BuiltWall(lot, At(a + way * Gives(p, a, b - a), p.Y), At(b - way * Gives(p, b, a - b), p.Y), Footing + p.Y, Footing + p.Y + (IsLow(p.Piece) ? 1.1 : Lots.Storey))); }
++        foreach (var p in pieces) if (Lots.IsWall(p.Piece)) { var (a, b) = Line(p); plan.Add((p, a, b)); Ends(p, a).Add(b - a); Ends(p, b).Add(a - b); }
++        foreach (var (p, a, b) in plan) { var way = Vector2.Normalize(b - a); now.Add(new BuiltWall(lot, At(a + way * Gives(p, a, b - a), p.Y), At(b - way * Gives(p, b, a - b), p.Y), Footing + p.Y, Footing + p.Y + (Lots.IsLow(p.Piece) ? 1.1 : Lots.Storey))); }
+         return now;
+         List<Vector2> Ends(in Laid p, Vector2 at) { var key = ((int)MathF.Round(at.X * 4), (int)MathF.Round(at.Y * 4), (int)MathF.Round(p.Y * 4)); return ends.TryGetValue(key, out var l) ? l : ends[key] = new(); }
+         float Gives(in Laid p, Vector2 at, Vector2 away) { var there = Ends(p, at); return (float)(there.Count < 2 ? FreeEnd : there.Any(o => Vector2.Dot(Vector2.Normalize(o), Vector2.Normalize(away)) < -0.99f) ? 0 : Corner); }
+diff --git a/src/LivingWorld.Sim/Building.cs b/src/LivingWorld.Sim/Building.cs
+index 518b5eb8..8e9d8662 100644
+--- a/src/LivingWorld.Sim/Building.cs
++++ b/src/LivingWorld.Sim/Building.cs
+@@ -558,6 +558,29 @@ public sealed class Lots
+         return found;
+     }
+ 
++    /// <summary>A piece that nobody walks through. Doors, gates, shop fronts and gaps let people by, and so do the things that only stand on a wall's line.</summary>
++    public static bool IsWall(string piece) => PartOf(piece)?.Role == Role.Wall && !piece.Contains("_door") && !piece.Contains("shopfront") && !piece.EndsWith("_gap") && piece is not ("fence_gate" or "hitching_post" or "washing_line");
++    /// <summary>A wall that stops feet but not a blow, nor a look.</summary>
++    public static bool IsLow(string piece) => piece.StartsWith("fence_") || piece is "hedge" or "wall_drystone";
++
++    /// <summary>
++    /// Where walls stand at ground level, as pairs of neighbouring squares nobody can step between: the middles of both, on the map (y north).
++    /// Each pair comes once, the western or southern square first, in the same order whatever order the pieces went up in.
++    /// A wall across a square from corner to corner shuts the two sides of it that lie before the wall.
++    /// </summary>
++    public static (Point A, Point B)[] Shut(IEnumerable<Lot> lots)
++    {
++        var shut = new HashSet<(int X, int Y, bool East)>();        // by the western or southern square, and whether the other lies east or north of it
++        foreach (var lot in lots) foreach (var p in lot.Pieces)
++        {
++            if (FloorOf(p) != 0 || !IsWall(p.Piece)) continue; int turn = (p.Turn % 360 + 360) % 360; float x = (lot.X + p.X) / Cell, y = -(lot.Z + p.Z) / Cell;
++            if (PartOf(p.Piece)!.Fit != Fit.Diagonal) { if (turn % 180 == 0) shut.Add(((int)MathF.Floor(x), (int)MathF.Round(y) - 1, false)); else shut.Add(((int)MathF.Round(x) - 1, (int)MathF.Floor(y), true)); continue; }
++            int cx = (int)MathF.Floor(x), cy = (int)MathF.Floor(y); bool east = turn is 0 or 90, south = turn is 0 or 270; shut.Add((east ? cx : cx - 1, cy, true)); shut.Add((cx, south ? cy - 1 : cy, false));
++        }
++        return shut.OrderBy(s => s).Select(s => (Middle(s.X, s.Y), s.East ? Middle(s.X + 1, s.Y) : Middle(s.X, s.Y + 1))).ToArray();
++        static Point Middle(int x, int y) => new(x * Cell + Cell / 2, y * Cell + Cell / 2);
++    }
++
+     /// <summary>The floor a piece belongs to. A beam belongs to the floor whose walls it tops.</summary>
+     public static int FloorOf(in Laid piece)
+     {
+diff --git a/tests/LivingWorld.Tests/BuildingTests.cs b/tests/LivingWorld.Tests/BuildingTests.cs
+index 9d34b58b..c1308443 100644
+--- a/tests/LivingWorld.Tests/BuildingTests.cs
++++ b/tests/LivingWorld.Tests/BuildingTests.cs
+@@ -13,6 +13,27 @@ public class BuildingByHand
+         return aim;
+     }
+ 
++    [Fact]
++    public void Walls_shut_the_way_between_two_squares_and_doors_do_not()
++    {
++        // A room of two squares by two with a door to the south, and a floor before it. Aimed at from inside or outside, a wall shuts the same way.
++        var lots = new Lots(); foreach (int x in new[] { -1, 1 }) foreach (int z in new[] { -1, 1, 3 }) Put(lots, "floor_plank", x, z);
++        Put(lots, "wall_timber", -1, 2.2f); Put(lots, "wall_timber_door", 1, 2.2f); Put(lots, "wall_timber", -1, -1.8f); Put(lots, "wall_stone_window", 1, -2.2f);
++        Put(lots, "wall_timber", -2.2f, 1); Put(lots, "wall_timber", -1.8f, -1); Put(lots, "wall_timber", 2.2f, 1); Put(lots, "wall_timber", 2.2f, -1); Put(lots, "wall_timber", 2.2f, 1, 1);
++        var shut = Lots.Shut(lots.All); Assert.Equal(7, shut.Length); bool Between(double ax, double ay, double bx, double by) => shut.Contains((new Point(ax, ay), new Point(bx, by)));
++        Assert.True(Between(-1, -3, -1, -1)); Assert.False(Between(1, -3, 1, -1));       // the wall and the door to the south, y being north
++        Assert.True(Between(1, 1, 1, 3)); Assert.True(Between(-3, 1, -1, 1)); Assert.True(Between(1, -1, 3, -1)); Assert.False(Between(-1, -1, 1, -1)); Assert.False(Between(-1, -1, -1, 1));
++        Assert.All(shut, s => Assert.Equal(2, Map.Distance(s.A, s.B)));
++    }
++
++    [Theory, InlineData(0.8f, 0.8f), InlineData(0.8f, -0.8f), InlineData(-0.8f, 0.8f), InlineData(-0.8f, -0.8f)]
++    public void A_corner_cut_off_joins_the_walls_on_either_side(float dx, float dz)
++    {
++        // One square closed by an angled wall and the two sides behind it: nothing leads out of it.
++        var lots = new Lots(); Put(lots, "wall_timber_diagonal", 1 + dx, 1 + dz); Put(lots, "wall_timber", 1 - Math.Sign(dx) * 1.2f, 1); Put(lots, "wall_timber", 1, 1 - Math.Sign(dz) * 1.2f);
++        var here = new Point(1, -1); var shut = Lots.Shut(lots.All); Assert.Equal(4, shut.Length); Assert.All(shut, s => Assert.True(s.A == here || s.B == here));
++    }
++
+     [Fact]
+     public void Pieces_jump_to_the_grid_each_in_its_own_way()
+     {
+-- 
+2.43.0
+

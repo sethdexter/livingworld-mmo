@@ -1,0 +1,238 @@
+From 9a557e49630ad59e3a732f0b3297978585c48619 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 21:34:43 +0000
+Subject: [PATCH] 78: a village counts on a word by how it was kept there
+
+After 77 a village turned back when those who said they would come had not, but
+the same people could say so again the next day and send it walking again: up to
+thirteen times in forty days.
+
+- Each place remembers who was there when it went out counting on them and who
+  was not. A promise counts in full until it is broken there, then for
+  (1 + kept) / (1 + kept + 2 broken) of a hand, in what the place reckons it
+  wants of its own and whether it sets out.
+- Whoever takes their word back once the others are on the road has broken it:
+  the others still count on them at the camp. The evening before is in time.
+- Realm.WordCounts, WordKept, WordBroken, OnTheRoad.
+- The page against the trolls says what the village remembers.
+- Tests: two in Marches.cs. Play-through --away-only goes on; it and --gate-only
+  end when they are done.
+- Lands with nobody playing are unchanged.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                        | 12 +++++-
+ godot/MainMuster.cs                      | 14 +++++--
+ src/LivingWorld.Sim/Realm/RealmMuster.cs | 27 ++++++++++---
+ tests/LivingWorld.Tests/Marches.cs       | 50 ++++++++++++++++++++++++
+ 4 files changed, 93 insertions(+), 10 deletions(-)
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index eb673ecb1..6740cd2a5 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -584,8 +584,14 @@ public partial class RealmMain
+                     string tale = _realm.Events.LastOrDefault(e => e.Kind == "battle" && e.Text.Contains($"from {place.Name} go out"))?.Text ?? "";
+                     Check(_realm.MarchesTurnedBack == turned + 1 && _realm.MarchesLost == lost && !fought && party.All(i => _realm.Souls[i].Alive) && _self!.Health > 50, $"at the camp nobody strikes a blow, all {party.Count} are alive and the player is whole ({_self!.Health:0} of 100): {tale}");
+                     Check(_realm.Musters.Contains(m) && m.With.Count == 1 && m.With.Contains(_self!) && m.Purse == put && m.Out < 0, $"the call stands with the one who came, {m.Purse} coins still lie ready, and it now wants about {m.Wants} and {(m.Asks < 0 ? "more than would go" : $"{m.Asks} coins")}");
+-                    for (int h = 0; h < 3; h++) Hour(); To(place.Centre); await Frames(5); Open("muster"); await Snap("03-the-call-stands-without-them"); ClosePage(); long had = _self!.Coins; FolkDo($"folk:goalong:{clan}:0"); FolkDo($"folk:takeback:{clan}:0");
+-                    Check(_self.Coins == had + put && !m.With.Contains(_self), $"the player takes their {put} coins back"); return;
++                    for (int h = 0; h < 3; h++) Hour(); To(place.Centre); await Frames(5); Open("muster"); await Snap("03-the-call-stands-without-them"); ClosePage();
++                    Check(friends.All(f => _realm.WordBroken(place, f) == 1 && Math.Abs(_realm.WordCounts(place, f) - 1 / 3.0) < 1e-6) && _realm.WordKept(place, _self!) == 1 && _realm.WordCounts(place, _self) == 1, $"{place.Name} remembers: the twenty count for {_realm.WordCounts(place, friends[0]):P0} of a hand each from now on, the player in full");
++                    // The player has said they will come and stands by it, the coin it lacks is put up, and once the others are on the road the player stays behind.
++                    long lacks = Math.Max(0, m.Asks - m.Purse) + 2000; _realm.Bring(_self, lacks); FolkDo($"folk:callout:{clan}:0:{lacks}");
++                    for (int h = 0; h < 24 * 6 && _realm.Musters.Contains(m) && !_realm.OnTheRoad(m); h++) Hour(); if (!_realm.Musters.Contains(m) || !_realm.OnTheRoad(m)) { Check(false, $"nobody set out a second time, though {m.Purse} coins lie ready and {m.Asks} are asked"); return; }
++                    int second = m.Party.Count, wonBefore = _realm.MarchesWon; Open("muster"); await Snap("04-on-the-road-and-counting-on-the-player"); ClosePage(); FolkDo($"folk:goalong:{clan}:0"); for (int h = 0; h < 24 && _realm.Musters.Contains(m) && _realm.OnTheRoad(m); h++) Hour();
++                    Check(second > party.Count && _realm.WordBroken(place, _self) == 1 && _realm.WordKept(place, _self) == 1 && _realm.WordCounts(place, _self) == 0.5, $"{second} go the second time ({party.Count} the first). The player stays behind once they are on the road: {place.Name} holds it against them and counts their word for {_realm.WordCounts(place, _self):P0}. {_realm.MarchesWon - wonBefore} won without the player");
++                    To(place.Centre); await Frames(5); Open("muster"); await Snap("05-the-village-remembers"); ClosePage(); return;
+                 }
+             }
+             GD.Print("folk --   nobody would go against any trolls");
+@@ -1141,6 +1147,8 @@ public partial class RealmMain
+             if (OS.GetCmdlineUserArgs().Contains("--crowded-only")) await PlayCrowded();
+             if (OS.GetCmdlineUserArgs().Contains("--gate-only")) await PlayGate();
+             if (OS.GetCmdlineUserArgs().Contains("--away-only")) await PlayAway();
++            // These two are whole in themselves: the fighting and the saving further down are not run after them.
++            if (OS.GetCmdlineUserArgs().Any(x => x is "--gate-only" or "--away-only")) { GetTree().Quit(bad == 0 ? 0 : 1); return; }
+             if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+             {
+             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
+diff --git a/godot/MainMuster.cs b/godot/MainMuster.cs
+index 8ee981341..0bdc64010 100644
+--- a/godot/MainMuster.cs
++++ b/godot/MainMuster.cs
+@@ -12,7 +12,7 @@ public partial class RealmMain
+ 
+     bool MusterPage(List<TownRow> rows, out string title, out string note)
+     {
+-        title = note = ""; if (_realm.PlaceAt(MyPoint) is not { } s) return false; var me = _self!; title = $"Trolls near {s.Name}"; note = "Nobody is sent. People go when the coin and what they fear outweigh the risk. Each gets what they asked for, and all who were there share what is over and what they find in a camp.";
++        title = note = ""; if (_realm.PlaceAt(MyPoint) is not { } s) return false; var me = _self!; title = $"Trolls near {s.Name}"; note = "Nobody is sent. People go when the coin and what they fear outweigh the risk. Each gets what they asked for, and all who were there share what is over and what they find in a camp." + Word(s, me);
+         foreach (var (clan, road, _, at) in _realm.Threats(s.Id))
+         {
+             var m = _realm.MusterFor(s.Id, clan, road); var c = _realm.Clans[clan]; string key = $"{clan}:{(road ? 1 : 0)}", what = $"{(road ? $"{c.Name}'s trolls are watching a road" : $"{c.Name}'s camp")}, {Map.Distance(at, s.Centre) / 1000:0.0} km off.";
+@@ -21,7 +21,7 @@ public partial class RealmMain
+             string state = m.Out >= 0 ? $"{m.Party.Count} {(m.Party.Count == 1 ? "goes" : "go")} {(m.Out > _realm.Day - 1 ? "in the morning" : "today")}. They mean to be there at {Hours(m.Hour)}."
+                 : m.Asks < 0 ? $"It wants about {m.Wants} people, and there are not that many here who would go for any money." : m.Asks == 0 ? "Enough people would go for nothing, to be rid of them." : $"{(m.Willing == 0 ? "Nobody" : m.Willing)} would go for that. It wants about {m.Wants}, and they would come for [color=#e3a857]{m.Asks:N0}[/color] in all.";
+             if (m.Out < 0) { long lacks = Math.Max(0, m.Asks - m.Purse); if (lacks > 0) row.Add(($"folk:callout:{key}:{lacks}", $"Put up the {lacks:N0} it lacks", me.Coins >= lacks)); row.Add(($"folk:callout:{key}:500", "Put up 500", me.Coins >= 500)); if (mine > 0) row.Add(($"folk:takeback:{key}", $"Take back your {mine:N0}", true)); }
+-            row.Add(($"folk:goalong:{key}", going ? "Stay behind after all" : "Go with them", true));
++            row.Add(($"folk:goalong:{key}", going ? _realm.OnTheRoad(m) ? "Stay behind and break your word" : "Stay behind after all" : "Go with them", true));
+             rows.Add(new($"{what} There are said to be {_realm.SaidToBe(m)} of them. [color=#e3a857]{m.Purse:N0}[/color] coins lie ready. {state}{(going ? " You have said you will be there." : "")}", row.ToArray()));
+         }
+         if (rows.Count == 0) rows.Add(new("Nobody has seen any trolls within a day's walk."));
+@@ -35,10 +35,18 @@ public partial class RealmMain
+         {
+             case "callout": return _realm.CallOut(me, at, N(2), N(3) == 1, N(4)) == null ? "Nobody will hear of it." : N(4) > 0 ? $"{N(4):N0} coins are put up. People will sleep on it." : "The word goes round.";
+             case "takeback": return m != null && _realm.TakeBack(me, m) ? "You have your coin back." : "It is too late for that.";
+-            default: if (m == null) return "It has come to nothing."; bool goes = !m.With.Contains(me); _realm.GoAlong(me, m, goes); return goes ? "They count on you. The arrow shows the way on the day." : "They will do without you.";
++            default: if (m == null) return "It has come to nothing."; bool goes = !m.With.Contains(me), road = _realm.OnTheRoad(m); _realm.GoAlong(me, m, goes);
++                return goes ? _realm.WordCounts(s, me) < 0.99 ? "They have not forgotten, and count on you for less than on another. The arrow shows the way on the day." : "They count on you. The arrow shows the way on the day." : road ? "They are on the road and were counting on you. It will be remembered." : "They will do without you.";
+         }
+     }
+ 
++    /// <summary>What a place remembers of somebody's word, in a line for the page.</summary>
++    string Word(Settlement s, Settler me)
++    {
++        int kept = _realm.WordKept(s, me), broke = _realm.WordBroken(s, me); if (broke == 0) return "";
++        return $" {s.Name} remembers that you said you would be there and stayed away {(broke == 1 ? "once" : $"{broke} times")}{(kept > 0 ? $", and came {(kept == 1 ? "once" : $"{kept} times")}" : "")}. Your word counts for {_realm.WordCounts(s, me):P0} of a hand here.";
++    }
++
+     double _stoodAt = -9;
+     /// <summary>Tells the land where the player stands, for whoever counts on them.</summary>
+     void GoesWith()
+diff --git a/src/LivingWorld.Sim/Realm/RealmMuster.cs b/src/LivingWorld.Sim/Realm/RealmMuster.cs
+index 3a5233874..81ec1dd96 100644
+--- a/src/LivingWorld.Sim/Realm/RealmMuster.cs
++++ b/src/LivingWorld.Sim/Realm/RealmMuster.cs
+@@ -16,6 +16,8 @@ public sealed class Muster
+     public readonly List<int> Party = new(); internal readonly List<long> Owed = new(); public int Out = -1, Hour; internal int At = -1;
+     /// <summary>Played people who have said they will be there.</summary>
+     public readonly List<Settler> With = new();
++    /// <summary>Those of them the others counted on when they set out. Whoever takes their word back after that is still one of these.</summary>
++    internal readonly List<Settler> Promised = new();
+ }
+ /// <summary>Coin somebody has put up: a family, a place, or somebody who is played.</summary>
+ public sealed class Gift { public int Family = -1, Place = -1; public Settler? Who; public long Coins; }
+@@ -24,6 +26,8 @@ public sealed partial class Settler
+ {
+     /// <summary>Where they were last seen to stand.</summary>
+     internal Point? StoodAt;
++    /// <summary>How often they were there when a place went out counting on them, and how often not, by place.</summary>
++    internal readonly Dictionary<int, int> WordKept = new(), WordBroken = new();
+ }
+ 
+ /// <summary>
+@@ -71,6 +75,14 @@ public sealed partial class Realm
+     public void GoAlong(Settler who, Muster m, bool goes) { if (!_musters.Contains(m)) return; m.With.Remove(who); if (goes) m.With.Add(who); Reckon(m); who.Touch(); }
+     /// <summary>Takes back what they put up, as long as nobody has set out for it.</summary>
+     public bool TakeBack(Settler who, Muster m) { if (m.Out >= 0 || m.Gifts.Find(g => g.Who == who) is not { } mine) return false; m.Gifts.Remove(mine); who.Pay(mine.Coins); if (m.By == who && m.Gifts.Count == 0) _musters.Remove(m); else Reckon(m); who.Touch(); return true; }
++    /// <summary>How far a place counts on somebody who says they will be there: in full until they have stayed away from a march of its own, and after that by how often they came and how often they did not.</summary>
++    public double WordCounts(Settlement s, Settler who) { int kept = WordKept(s, who), broke = WordBroken(s, who); return (1.0 + kept) / (1 + kept + 2 * broke); }
++    public int WordKept(Settlement s, Settler who) => who.WordKept.GetValueOrDefault(s.Id);
++    public int WordBroken(Settlement s, Settler who) => who.WordBroken.GetValueOrDefault(s.Id);
++    /// <summary>Whether those who go are on the road. Whoever takes their word back now has broken it.</summary>
++    public bool OnTheRoad(Muster m) => m.Out >= 0 && m.At >= 0;
++    /// <summary>What those who have said they will be there come to, as the place counts on each.</summary>
++    double Counted(Muster m) { var s = Places[m.Place]; double all = 0; foreach (var w in m.With) all += Might(w) * WordCounts(s, w); return all; }
+     /// <summary>They are here now. Whoever has said they would be at a fight has to be.</summary>
+     public void Stands(Settler who, Point at) => who.StoodAt = at;
+ 
+@@ -92,7 +104,7 @@ public sealed partial class Realm
+     /// <summary>Everybody who hears of it thinks it over, and it comes out what it would take.</summary>
+     List<(Soul P, long Asks)> Reckon(Muster m)
+     {
+-        double theirs = Rumour(m), goal = theirs * WantsOdds, ours = m.With.Sum(Might); var place = Places[m.Place]; m.Wants = (int)Math.Ceiling(goal / FolkStrength); m.Asks = -1; m.Willing = 0;
++        double theirs = Rumour(m), goal = theirs * WantsOdds, ours = Counted(m); var place = Places[m.Place]; m.Wants = (int)Math.Ceiling(goal / FolkStrength); m.Asks = -1; m.Willing = 0;
+         var all = new List<(Soul P, double Asks)>();
+         foreach (var s in Places) if (s.Living && Map.Distance(s.Centre, place.Centre) < HearsOf) foreach (var p in Able(s)) if (Larder(Families[p.Family]) > 1.5 && !_musters.Exists(o => o != m && o.Party.Contains(p.Id))) all.Add((p, GoesFor(p, m, m.Wants)));
+         all.Sort((a, b) => a.Asks != b.Asks ? a.Asks.CompareTo(b.Asks) : a.P.Id.CompareTo(b.P.Id)); long purse = m.Purse; int go = 0; double least = double.MaxValue, sum = 0;
+@@ -147,7 +159,8 @@ public sealed partial class Realm
+         var clan = Clans[m.Clan]; var foes = Against(m).Where(i => !_strikes.Exists(x => x.Clan == clan && x.Fight.Trolls.Contains(i))).ToList();
+         if (foes.Count == 0) { Disband(m); return; }
+         var party = m.Party.Select(i => Souls[i]).Where(p => p.Alive && !p.Sick && p.Health > 0.5).ToList(); var owed = party.Select(p => m.Owed[m.Party.IndexOf(p.Id)]).ToList(); m.Party.Clear(); m.Party.AddRange(party.Select(p => p.Id)); m.Owed.Clear(); m.Owed.AddRange(owed);
+-        if (party.Sum(Strength) + m.With.Sum(Might) < Rumour(m) * 1.1) { m.Party.Clear(); m.Owed.Clear(); m.Out = -1; return; }
++        if (party.Sum(Strength) + Counted(m) < Rumour(m) * 1.1) { m.Party.Clear(); m.Owed.Clear(); m.Out = -1; return; }
++        m.Promised.Clear(); m.Promised.AddRange(m.With);
+         foreach (var p in party) Eaten(Families[p.Family], 1);
+         // At a camp the warriors stand. Each of the others stands by its hut or runs, as its own mettle has it against what it sees coming.
+         if (!m.Road) { double coming = party.Sum(Strength) + m.With.Sum(Might); var all = Stand(clan.Id, coming, m.Place); var stand = foes.Where(all.Contains).ToList(); Ran += foes.Count - stand.Count; Stood += stand.Count(i => Souls[i].Calling != Job.Warrior); foes = stand; }
+@@ -163,10 +176,14 @@ public sealed partial class Realm
+     {
+         var fight = Fights[m.At]; var fallen = (List<int>)fight.Fallen; var clan = Clans[m.Clan]; var s = Places[m.Place]; int day = fight.Day;
+         var trolls = fight.Trolls.Select(i => Souls[i]).Where(p => p.Alive).ToList(); var party = fight.Defenders.Select(i => Souls[i]).Where(p => p.Alive).ToList(); var there = m.With.Where(w => w.StoodAt is { } at && Map.Distance(at, fight.At) < 150).ToList();
+-        // At the camp they see who has come. If some who said they would be there are not, and without them they are fewer than they would have set out as, nobody strikes a blow: they go home, and the call stands without those who stayed away.
+-        if (m.With.Count > there.Count && trolls.Count > 0 && party.Sum(Strength) + there.Sum(Might) < Rumour(m) * 1.1)
++        // At the camp they see who has come, and remember it. If some they counted on are not there, and without them they are fewer than they would have set out as, nobody strikes a blow:
++        // they go home, and the call stands without those who stayed away.
++        var absent = m.Promised.Where(w => !there.Contains(w)).ToList();
++        foreach (var w in m.Promised) { var word = absent.Contains(w) ? w.WordBroken : w.WordKept; word[s.Id] = word.GetValueOrDefault(s.Id) + 1; w.Touch(); }
++        m.Promised.Clear();
++        if (absent.Count > 0 && trolls.Count > 0 && party.Sum(Strength) + there.Sum(Might) < Rumour(m) * 1.1)
+         {
+-            int away = m.With.Count - there.Count; m.With.RemoveAll(w => !there.Contains(w)); fight.CalledOff = true; m.Party.Clear(); m.Owed.Clear(); m.Out = -1; m.At = -1; MarchesTurnedBack++; Reckon(m);
++            int away = absent.Count; m.With.RemoveAll(absent.Contains); fight.CalledOff = true; m.Party.Clear(); m.Owed.Clear(); m.Out = -1; m.At = -1; MarchesTurnedBack++; Reckon(m);
+             string against = m.Road ? "the trolls on the road" : $"{clan.Name}'s camp", stayed = away == 1 ? "One who said they would be there is not" : $"{away} who said they would be there are not";
+             Tell("battle", party.Count + there.Count == 0 ? $"Nobody goes out from {s.Name} against {against}. {stayed}." : $"{party.Count + there.Count} from {s.Name} go out against {against}. {stayed}, and they turn back without a blow struck.", fight.Hour + 1, day); return;
+         }
+diff --git a/tests/LivingWorld.Tests/Marches.cs b/tests/LivingWorld.Tests/Marches.cs
+index 826945aa8..1b1050307 100644
+--- a/tests/LivingWorld.Tests/Marches.cs
++++ b/tests/LivingWorld.Tests/Marches.cs
+@@ -83,4 +83,54 @@ public class Marches
+         }
+         Assert.Fail("no camp anybody went out against");
+     }
++
++    /// A village remembers who was there when it went out counting on them, and counts on a word by how it was kept. Another village knows nothing of it.
++    [Fact]
++    public void AVillageCountsOnAWordByHowItWasKeptThere()
++    {
++        for (int seed = 1; seed <= 6; seed++)
++        {
++            var r = new Realm(new RealmOptions { Seed = seed }); r.RunDays(8 * World.DaysPerYear); var frames = new RealmFrames(r); var here = r.Settle(3_000_000); var friends = Enumerable.Range(0, 20).Select(_ => r.Settle(0)).ToList(); var early = r.Settle(0);
++            foreach (var c in (from s in r.Places.Where(p => p.Living) from t in r.Threats(s.Id) where !t.Road && t.Trolls > 4 orderby t.Trolls descending, s.Id select (S: s, t.Clan)).ToList())
++            {
++                if (r.Musters.Any(o => o.Place == c.S.Id) || r.CallOut(here, c.S.Centre, c.Clan, false, 0) is not { } m) continue;
++                // Twenty say they will come and stay away. One comes. One takes their word back the same evening, before anybody has set out.
++                foreach (var f in friends) { r.GoAlong(f, m, true); r.Stands(f, new(0, 0)); Assert.Equal(1, r.WordCounts(c.S, f)); } r.GoAlong(here, m, true); r.Stands(here, r.Clans[c.Clan].Camp); r.GoAlong(early, m, true); Assert.False(r.OnTheRoad(m)); r.GoAlong(early, m, false);
++                if (m.Asks < 0) continue; r.CallOut(here, c.S.Centre, c.Clan, false, m.Asks + 2000);
++                int turned = r.MarchesTurnedBack, first = 0; for (int h = 0; h < 24 * 6 && r.MarchesTurnedBack == turned && r.Musters.Contains(m); h++) { frames.Next(); if (m.Party.Count > 0) first = m.Party.Count; }
++                if (r.MarchesTurnedBack == turned) continue;
++                Assert.All(friends, f => { Assert.Equal(1, r.WordBroken(c.S, f)); Assert.Equal(0, r.WordKept(c.S, f)); Assert.Equal(1 / 3.0, r.WordCounts(c.S, f), 6); Assert.DoesNotContain(f, m.With); });
++                Assert.Equal(1, r.WordKept(c.S, here)); Assert.Equal(0, r.WordBroken(c.S, here)); Assert.Equal(1, r.WordCounts(c.S, here)); Assert.Contains(here, m.With); Assert.Equal(0, r.WordBroken(c.S, early)); Assert.Equal(1, r.WordCounts(c.S, early));
++                var other = r.Places.First(p => p.Living && p.Id != c.S.Id); Assert.Equal(1, r.WordCounts(other, friends[0]));
++                // They say so again, and whatever it lacks is put up. The village now sends more of its own than the first time, or does not go on their word.
++                foreach (var f in friends) r.GoAlong(f, m, true); if (m.Asks > m.Purse) r.CallOut(here, c.S.Centre, c.Clan, false, m.Asks - m.Purse);
++                int second = 0; turned = r.MarchesTurnedBack; for (int h = 0; h < 24 * 6 && r.MarchesTurnedBack == turned && r.Musters.Contains(m); h++) { frames.Next(); if (m.Party.Count > 0) second = m.Party.Count; }
++                Assert.True(second == 0 || second > first, $"{first} went the first time and {second} the second");
++                if (r.MarchesTurnedBack > turned) Assert.All(friends, f => Assert.Equal(1 / 5.0, r.WordCounts(c.S, f), 6));
++                Assert.Equal(r.CoinsBrought, r.CountCoins()); return;
++            }
++        }
++        Assert.Fail("no march turned back");
++    }
++
++    /// Whoever takes their word back once the others are on the road has broken it: the others turn back all the same, and it is remembered.
++    [Fact]
++    public void TakingOnesWordBackOnceTheOthersAreOnTheRoadIsBreakingIt()
++    {
++        for (int seed = 1; seed <= 6; seed++)
++        {
++            var r = new Realm(new RealmOptions { Seed = seed }); r.RunDays(8 * World.DaysPerYear); var frames = new RealmFrames(r); var here = r.Settle(3_000_000); var friends = Enumerable.Range(0, 60).Select(_ => r.Settle(0)).ToList();
++            foreach (var c in (from s in r.Places.Where(p => p.Living) from t in r.Threats(s.Id) where !t.Road && t.Trolls > 4 orderby t.Trolls descending, s.Id select (S: s, t.Clan)).ToList())
++            {
++                if (r.Musters.Any(o => o.Place == c.S.Id) || r.CallOut(here, c.S.Centre, c.Clan, false, 0) is not { } m) continue;
++                foreach (var f in friends) { r.GoAlong(f, m, true); r.Stands(f, new(0, 0)); } r.Stands(here, new(0, 0)); if (m.Asks < 0) continue; r.CallOut(here, c.S.Centre, c.Clan, false, m.Asks + 2000);
++                for (int h = 0; h < 24 * 6 && r.Musters.Contains(m) && !r.OnTheRoad(m); h++) frames.Next(); if (!r.OnTheRoad(m)) continue;
++                var party = m.Party.ToList(); int turned = r.MarchesTurnedBack; foreach (var f in friends) r.GoAlong(f, m, false); Assert.Empty(m.With); Assert.All(friends, f => Assert.Equal(0, r.WordBroken(c.S, f)));
++                for (int h = 0; h < 24 && r.MarchesTurnedBack == turned; h++) frames.Next();
++                Assert.Equal(turned + 1, r.MarchesTurnedBack); Assert.All(party, i => Assert.True(r.Souls[i].Alive)); Assert.All(friends, f => { Assert.Equal(1, r.WordBroken(c.S, f)); Assert.Equal(1 / 3.0, r.WordCounts(c.S, f), 6); });
++                Assert.Contains(m, r.Musters); Assert.False(r.OnTheRoad(m)); return;
++            }
++        }
++        Assert.Fail("nobody set out");
++    }
+ }
+-- 
+2.43.0
+

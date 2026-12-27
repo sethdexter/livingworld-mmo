@@ -1,0 +1,475 @@
+From 4dbff49693c624e58db48245990fa94993d9b67e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 11:01:29 +0000
+Subject: [PATCH] Controls 1: weight in the feet, a body turned to the pointer
+ when armed, clicked walking by the lanes and round houses (held button
+ follows), run-on key, one table of walking keys; online gets click walking,
+ middle-button turn and V toward the pointer; --walk-shots
+
+---
+ godot/Keys.cs          |  52 +++++++++++++++
+ godot/MainFeel.cs      |   2 +-
+ godot/MainFolk.cs      |  32 ++++++----
+ godot/MainWalkShots.cs |  49 ++++++++++++++
+ godot/OnlineMain.cs    |  23 ++++---
+ godot/Player.cs        | 142 ++++++++++++++++++++++++++++++++++++++---
+ 6 files changed, 267 insertions(+), 33 deletions(-)
+ create mode 100644 godot/Keys.cs
+ create mode 100644 godot/MainWalkShots.cs
+
+diff --git a/godot/Keys.cs b/godot/Keys.cs
+new file mode 100644
+index 0000000..fba90a5
+--- /dev/null
++++ b/godot/Keys.cs
+@@ -0,0 +1,52 @@
++using Godot;
++using System;
++namespace LivingWorld.View;
++
++/// <summary>
++/// Every key of walking, steering and fighting, in one place for playing alone and with others: what a settings page
++/// will change, and what a controller will be laid over. The pages' own letters are still read where the pages are.
++/// </summary>
++public static class Keys
++{
++    public static Key Forward = Key.W, Back = Key.S, Left = Key.A, Right = Key.D;
++    public static Key ForwardToo = Key.Up, BackToo = Key.Down, LeftToo = Key.Left, RightToo = Key.Right;
++    public static Key Run = Key.Shift, RunOn = Key.Quoteleft, RunOnToo = Key.Numlock;
++    public static Key TurnLeft = Key.Q, TurnRight = Key.E;
++    public static Key Use = Key.F, Strike = Key.V, Spring = Key.Space, Guard = Key.Ctrl, Arm = Key.G;
++    /// <summary>Kept for walking softly, which is not built yet.</summary>
++    public static Key Softly = Key.None;
++
++    public static bool Down(Key key) => key != Key.None && Input.IsKeyPressed(key);
++
++    /// <summary>Which way the walking keys lean: right and forward, each from -1 to 1.</summary>
++    public static Vector2 Lean()
++    {
++        var keys = Vector2.Zero;
++        if (Down(Forward) || Down(ForwardToo)) keys.Y += 1;
++        if (Down(Back) || Down(BackToo)) keys.Y -= 1;
++        if (Down(Right) || Down(RightToo)) keys.X += 1;
++        if (Down(Left) || Down(LeftToo)) keys.X -= 1;
++        return keys;
++    }
++
++    /// <summary>Where the keys send the feet over the ground, by the way the camera looks. Running on goes forward until any walking key is touched.</summary>
++    public static Vector3 Wish(float yaw, Vector2 lean, ref bool runOn)
++    {
++        if (lean != Vector2.Zero) runOn = false; else if (runOn) lean = new Vector2(0, 1);
++        return (new Vector3(Mathf.Cos(yaw), 0, -Mathf.Sin(yaw)) * lean.X + new Vector3(-Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)) * lean.Y).Normalized();
++    }
++
++    /// <summary>The spot of ground under the pointer, at the height of somebody's feet.</summary>
++    public static Vector3? Ground(Camera3D cam, Vector2 mouse, float height)
++    {
++        Vector3 from = cam.ProjectRayOrigin(mouse), way = cam.ProjectRayNormal(mouse);
++        return way.Y < -0.001f ? from + way * ((height - from.Y) / way.Y) : null;
++    }
++
++    /// <summary>Which way the pointer lies from somebody, as an angle on the map, if it is far enough from them to say.</summary>
++    public static float? Toward(Camera3D cam, Vector2 mouse, Vector3 feet)
++    {
++        if (Ground(cam, mouse, feet.Y + 1) is not { } hit) return null; float dx = hit.X - feet.X, dz = hit.Z - feet.Z;
++        return dx * dx + dz * dz < 0.09f ? null : Mathf.Atan2(-dz, dx);
++    }
++}
+diff --git a/godot/MainFeel.cs b/godot/MainFeel.cs
+index 7f5f20c..5dfec79 100644
+--- a/godot/MainFeel.cs
++++ b/godot/MainFeel.cs
+@@ -20,7 +20,7 @@ public partial class RealmMain
+     {
+         AddChild(_sounds = new Sounds { Name = "Sounds" }); AddChild(_puffs = new Puffs { Name = "Puffs" }); _hud.AddFeel(Picks); _land.Landed = (at, size) => { float far = at.DistanceTo(_me.Feet); _sounds.Play(Noise.Crash, 1, far); Shake(0.35f * size / (1 + far / 12)); _puffs.Leaves(at); };
+         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--stall-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunTradeShots(_shots, "stall", 30)).CallDeferred(); } else if (args[i] == "--trade-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunTradeShots(_shots)).CallDeferred(); } else if (args[i] == "--land-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunLandShots(_shots)).CallDeferred(); } else if (args[i] == "--roof-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunRoofShots(_shots)).CallDeferred(); } else if (args[i] == "--wild-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWildShots(_shots)).CallDeferred(); }
+-        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--home-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunHomeShots(_shots)).CallDeferred(); } else if (args[i] == "--wayin-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWayInShots(_shots)).CallDeferred(); } else if (args[i] == "--door-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunDoorShots(_shots)).CallDeferred(); } else if (args[i] == "--bed-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunBedShots(_shots)).CallDeferred(); } else if (args[i] == "--ask-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunAskShots(_shots)).CallDeferred(); } else if (args[i] == "--down-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunDownShots(_shots)).CallDeferred(); } else if (args[i] == "--feel-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunFeelShots(_shots)).CallDeferred(); }
++        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--walk-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWalkShots(_shots)).CallDeferred(); } else if (args[i] == "--home-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunHomeShots(_shots)).CallDeferred(); } else if (args[i] == "--wayin-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWayInShots(_shots)).CallDeferred(); } else if (args[i] == "--door-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunDoorShots(_shots)).CallDeferred(); } else if (args[i] == "--bed-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunBedShots(_shots)).CallDeferred(); } else if (args[i] == "--ask-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunAskShots(_shots)).CallDeferred(); } else if (args[i] == "--down-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunDownShots(_shots)).CallDeferred(); } else if (args[i] == "--feel-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunFeelShots(_shots)).CallDeferred(); }
+     }
+ 
+     // ---- time, and the camera ----
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 9572c6b..7cd022e 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -108,14 +108,20 @@ public partial class RealmMain
+ 
+     Vector3 Wish()
+     {
+-        var keys = Vector2.Zero;
+-        if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up)) keys.Y += 1;
+-        if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down)) keys.Y -= 1;
+-        if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) keys.X += 1;
+-        if (Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left)) keys.X -= 1;
+-        float yaw = _rig.Yaw;
+-        return (new Vector3(Mathf.Cos(yaw), 0, -Mathf.Sin(yaw)) * keys.X + new Vector3(-Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)) * keys.Y).Normalized();
++        return Keys.Wish(_rig.Yaw, Keys.Lean(), ref _runOn);
+     }
++    /// <summary>Running on down a long road with no key held, and walking after the pointer while the button is held.</summary>
++    bool _runOn, _walkHeld;
++    /// <summary>Sends the feet to a spot the pointer is on: by the lanes if it is far or behind houses, and round whatever is in the way.</summary>
++    void WalkTo(Vector3 spot)
++    {
++        var to = new Point(spot.X, -spot.Z); var turnings = new List<Vector3>();
++        if (Map.Distance(MyPoint, to) > 9 && _me.Feet.Y < 0.3f) { var way = _realm.Way(MyPoint, to); for (int i = 1; i + 1 < way.Count; i++) if (Map.Distance(way[i], MyPoint) > 2.5 && Map.Distance(way[i], to) > 2.5) turnings.Add(Main.V(way[i])); }
++        turnings.Add(spot); _me.SendBy(turnings);
++    }
++    /// <summary>With a weapon out the body is turned to the pointer, whatever way the feet go.</summary>
++    float? Aim() => _arm != Arm.None && _page == "" && !_unattended ? Keys.Toward(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet) : null;
++    static readonly bool _unattended = OS.GetCmdlineUserArgs().Length > 0 && System.Linq.Enumerable.Any(OS.GetCmdlineUserArgs(), a => a.EndsWith("-shots"));
+ 
+     /// <summary>Call every frame, before anyone is drawn.</summary>
+     void Afoot(float delta)
+@@ -124,11 +130,13 @@ public partial class RealmMain
+         _dead.RemoveWhere(id => { for (int i = 0; i < _frame.Count; i++) if (_frame.Walkers[i].Id == id) return false; return true; });
+         _unseen.UnionWith(_dead); DrawAlong(delta); DrawGear(); DrawChests(); DrawHome(); GoesWith();
+         if (!_afoot) return;
++        if (Rooted || _page != "") _runOn = false;
+         var wish = Rooted ? Vector3.Zero : Wish(); if (Rooted) _me.Goal = null; var before = _me.Feet;
++        if (_walkHeld) { if (!Input.IsMouseButtonPressed(MouseButton.Left) || _arm != Arm.None || Rooted || _page != "") _walkHeld = false; else if (Keys.Ground(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet.Y) is { } on && on.DistanceTo(_me.Feet) is > 0.6f and < 400) WalkTo(on); }
+         if (wish != Vector3.Zero || _me.Goal != null) { StopFelling(); StopSeeking(); StopTilling(); }
+         InTheSaddle();
+         StandInTheWay(); bool springs = Springs(ref wish);
+-        _me.Step(delta, wish, springs || Input.IsKeyPressed(Key.Shift));
++        _me.Step(delta, wish, springs || Keys.Down(Keys.Run) || _runOn, springs ? null : Aim(), springs);
+         if (Deep(MyPoint) && !Deep(new Point(before.X, -before.Z))) { _me.GlobalPosition = before; _me.Goal = null; }
+         Felling(delta);
+         Seeking(delta);
+@@ -643,7 +651,8 @@ public partial class RealmMain
+                 case Key.G: NextArm(); return true;
+                 case Key.H: Seek(Wild.Game); return true;
+                 case Key.C: Seek(Wild.Greens); return true;
+-                case Key.V: StrikeAt(GetViewport().GetMousePosition()); return true;
++                case Key.V: _runOn = false; StrikeAt(GetViewport().GetMousePosition()); return true;
++                case Key.Quoteleft or Key.Numlock: _runOn = !_runOn && !Rooted; _me.Goal = null; return true;
+                 case Key.X: Mount(_self is { Riding: false }); return true;
+                 case Key.L: if (_page == "land") ClosePage(); else Open("land"); return true;
+                 case Key.K: if (_page == "shop") ClosePage(); else Open("shop"); return true;
+@@ -656,9 +665,8 @@ public partial class RealmMain
+         if (!_afoot) return false;
+         if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click)
+         {
+-            if (_arm != Arm.None) { StrikeAt(click.Position); return true; }
+-            Vector3 from = _rig.Cam.ProjectRayOrigin(click.Position), way = _rig.Cam.ProjectRayNormal(click.Position);
+-            if (way.Y < -0.001f && from + way * ((_me.Feet.Y - from.Y) / way.Y) is var hit && hit.DistanceTo(_me.Feet) < 400) _me.Goal = hit;
++            if (_arm != Arm.None) { _runOn = false; StrikeAt(click.Position); return true; }
++            if (Keys.Ground(_rig.Cam, click.Position, _me.Feet.Y) is { } hit && hit.DistanceTo(_me.Feet) < 400) { WalkTo(hit); _walkHeld = true; _runOn = false; }
+             return true;
+         }
+         if (e is InputEventMouseMotion drag && (drag.ButtonMask & MouseButtonMask.Middle) != 0) { _rig.Yaw -= drag.Relative.X * 0.006f; return true; }
+diff --git a/godot/MainWalkShots.cs b/godot/MainWalkShots.cs
+new file mode 100644
+index 0000000..46a442a
+--- /dev/null
++++ b/godot/MainWalkShots.cs
+@@ -0,0 +1,49 @@
++using Godot;
++using LivingWorld.Sim;
++using System;
++using System.Collections.Generic;
++using System.Linq;
++using System.Threading.Tasks;
++namespace LivingWorld.View;
++
++// The feet: weight in setting off and stopping, and a click that finds its way round houses: --fixed-fps 20 -- --walk-shots <dir> [--seed n]
++public partial class RealmMain
++{
++    async void RunWalkShots(string dir)
++    {
++        DirAccess.MakeDirRecursiveAbsolute(dir); int bad = 0; _asked = false;
++        async Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
++        async Task Snap(string name) { RenderingServer.RenderLoopEnabled = true; await Frames(6); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png"); RenderingServer.RenderLoopEnabled = false; }
++        void Check(bool ok, string what) { GD.Print($"walk {(ok ? "ok  " : "FAIL")} {what}"); if (!ok) bad++; }
++        async Task To(Point p, float dist) { _me.Teleport(Main.V(p)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); _rig.Jump(_me.Feet, dist, _rig.Yaw, false); await Frames(6); }
++        RenderingServer.RenderLoopEnabled = false;
++        try
++        {
++            _shots = null; Opening(false); await Frames(3); _card!.FindChildren("*", "Button", true, false).OfType<Button>().First(b => b.Text == "Begin a new life").EmitSignal(BaseButton.SignalName.Pressed); while (_growTo >= 0) await Frames(1); _shots = dir;
++            await Frames(30); var here = _realm.PlaceAt(MyPoint, 400) ?? _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People).First();
++            // Weight, on open ground: a moment to gather way, and a stop on the spot.
++            Point open = here.Centre; for (int k = 0; k < 400; k++) { var q = new Point(here.Centre.X + here.Streets.Reach + 30 + k, here.Centre.Y); if (!_realm.Land.Wet(q) && !_realm.Land.Wet(new Point(q.X + 12, q.Y))) { open = q; break; } }
++            await To(open, 20); var from = _me.Feet; var spot = from + new Vector3(8, 0, 0); _me.Sent = spot; var paces = new List<float>(); float top = 0, past = 0; var was = _me.Feet;
++            for (int i = 0; i < 80; i++) { await Frames(1); float pace = was.DistanceTo(_me.Feet) * 20; paces.Add(pace); top = Math.Max(top, pace); past = Math.Max(past, _me.Feet.X - spot.X); was = _me.Feet; }
++            Check(paces[0] > 0.2f && paces[0] < Player.WalkSpeed * 0.6f && paces[3] > Player.WalkSpeed * 0.9f, $"sets off with weight: {paces[0]:0.0}, {paces[1]:0.0}, {paces[2]:0.0}, {paces[3]:0.0} m/s in the first four frames");
++            Check(top <= Player.WalkSpeed * 1.01f, $"never faster than a walk: {top:0.00} of {Player.WalkSpeed} m/s");
++            Check(_me.Feet.DistanceTo(spot) < 0.25f && past < 0.1f, $"and stops on the spot: {_me.Feet.DistanceTo(spot):0.00} m off, {Math.Max(0, past):0.00} m past it");
++            // Round the houses: sent from one side of a house to the other, with the house between.
++            int tried = 0, there = 0; double longest = 0; bool shot = false;
++            foreach (var h in _realm.Houses.Where(h => h.Stage == House.Finished && Map.Distance(h.Pitch.Middle, here.Centre) < here.Streets.Reach + 40).OrderBy(h => Map.Distance(h.Pitch.Middle, here.Centre)))
++            {
++                if (tried >= 14) break; var mid = h.Pitch.Middle; Point? a = null, b = null;
++                for (int k = 0; k < 8 && (a == null || b == null); k++) { double w = k * Math.PI / 4; Point p = new(mid.X + 10 * Math.Cos(w), mid.Y + 10 * Math.Sin(w)), q = new(mid.X - 10 * Math.Cos(w), mid.Y - 10 * Math.Sin(w)); if (here.Streets.Open(p) && here.Streets.Open(q) && !_realm.Land.Wet(p) && !_realm.Land.Wet(q)) { a = p; b = q; } }
++                if (a == null || b == null) continue; tried++; await To(a.Value, 30); _rig.Jump(Main.V(mid), 34, _rig.Yaw, false); WalkTo(Main.V(b.Value)); double walked = 0; var last = _me.Feet; int i = 0;
++                for (; i < 500 && Map.Distance(MyPoint, b.Value) > 0.4 && (_me.Goal != null || i < 3); i++) { await Frames(1); _houses.SetPlayer(_me.Feet); walked += last.DistanceTo(_me.Feet); last = _me.Feet; if (i % 20 == 0 && OS.GetCmdlineUserArgs().Contains("--trace")) GD.Print($"trace {tried} {MyPoint.X - mid.X:0.0},{MyPoint.Y - mid.Y:0.0} goal {(_me.Goal is { } gg ? $"{gg.X - mid.X:0.0},{-gg.Z - mid.Y:0.0}" : "none")} to {b.Value.X - mid.X:0.0},{b.Value.Y - mid.Y:0.0}"); if (!shot && i == 40) { shot = true; await Snap("01-on-the-way-round-a-house"); } }
++                bool ok = Map.Distance(MyPoint, b.Value) < 0.6; if (ok) { there++; longest = Math.Max(longest, walked); }
++                GD.Print($"walk --   round the {(h.Household >= 0 ? _realm.NameOf(_realm.Families[h.Household]) + " family's" : "empty")} house: {(ok ? "there" : $"stopped {Map.Distance(MyPoint, b.Value):0.0} m short")} after {walked:0} m in {i / 20.0:0.0} s (20 m as the crow flies)");
++                if (!ok && bad == 0 && tried - there == 1) { _rig.Jump(_me.Feet, 26, _rig.Yaw, false); await Snap("02-where-it-stopped"); }
++            }
++            Check(tried >= 4 && there >= tried - 1, $"sent to the far side of {tried} houses, the feet got there {there} times (longest way {longest:0} m)");
++            await Snap("03-there");
++        }
++        catch (Exception e) { GD.PrintErr(e); bad++; }
++        finally { RenderingServer.RenderLoopEnabled = true; GD.Print($"walk done, {bad} failing"); GetTree().Quit(bad == 0 ? 0 : 1); }
++    }
++}
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index 0fa4739..8634f30 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -111,9 +111,11 @@ public partial class OnlineMain : Node3D
+         if (_frame == null) return;
+         if (!_begun) Begin(); if (_shots == null) Outside();
+ 
+-        var before = _me.Feet; var wish = Typing || Rooted ? Vector3.Zero : Wish(); bool run = !Typing && Input.IsKeyPressed(Key.Shift) || _blunders;
++        if (Typing || Rooted) _runOn = false;
++        var before = _me.Feet; var wish = Typing || Rooted ? Vector3.Zero : Wish(); bool run = !Typing && (Keys.Down(Keys.Run) || _runOn) || _blunders;
++        if (_walkHeld) { if (!Input.IsMouseButtonPressed(MouseButton.Left) || _visit.Stands.Arm != Arm.None || Rooted || _building) _walkHeld = false; else if (Keys.Ground(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet.Y) is { } on && on.DistanceTo(_me.Feet) is > 0.6f and < 400) _me.Sent = on; }
+         Busying(wish); Fighting((float)delta); _me.Swifter = _visit.Stands.Swifter; _me.Seat = _visit.Stands.Along.Riding ? Saddle : 0;
+-        StandInTheWay(); Felling((float)delta, ref wish, ref run); Feeling((float)delta, ref wish, ref run); if (_visit.Gone == null) _me.Step((float)delta, wish, run);
++        StandInTheWay(); Felling((float)delta, ref wish, ref run); Feeling((float)delta, ref wish, ref run); if (_visit.Gone == null) _me.Step((float)delta, wish, run, Springing ? null : Aim(), Springing);
+         if (Protocol.Deep(_visit.Land, _frame, MyPoint) && !Protocol.Deep(_visit.Land, _frame, new Point(before.X, -before.Z))) { _me.GlobalPosition = before; _me.Goal = null; }
+         if (_time >= _stoodAt + 1 / 15.0)
+         {
+@@ -150,13 +152,12 @@ public partial class OnlineMain : Node3D
+ 
+     Vector3 Wish()
+     {
+-        var keys = _lean;
+-        if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up)) keys.Y += 1;
+-        if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down)) keys.Y -= 1;
+-        if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) keys.X += 1;
+-        if (Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left)) keys.X -= 1;
+-        float yaw = _rig.Yaw; return (new Vector3(Mathf.Cos(yaw), 0, -Mathf.Sin(yaw)) * keys.X + new Vector3(-Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)) * keys.Y).Normalized();
++        return Keys.Wish(_rig.Yaw, _lean + Keys.Lean(), ref _runOn);
+     }
++    /// <summary>Running on down a long road with no key held, and walking after the pointer while the button is held.</summary>
++    bool _runOn, _walkHeld;
++    /// <summary>With a weapon out the body is turned to the pointer, whatever way the feet go.</summary>
++    float? Aim() => _visit.Stands.Arm != Arm.None && _shots == null && !Typing && !_building ? Keys.Toward(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet) : null;
+ 
+     const float Saddle = 0.82f; Train? _train; Thing[]? _laid; readonly Dictionary<int, KitBatch> _gear = new(); readonly List<Train> _heaps = new();
+     /// <summary>The beasts, the horse and the cart that go along with somebody. Nothing is made for those who have none.</summary>
+@@ -191,7 +192,9 @@ public partial class OnlineMain : Node3D
+     public override void _UnhandledInput(InputEvent e)
+     {
+         if (!_begun || !Typing && BuildInput(e)) return;
+-        if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click && _visit.Stands.Arm != Arm.None) StrikeAt(click.Position);
++        if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click && _visit.Stands.Arm != Arm.None) { _runOn = false; StrikeAt(click.Position); }
++        else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } walk && !Rooted && _visit.Gone == null) { if (Keys.Ground(_rig.Cam, walk.Position, _me.Feet.Y) is { } hit && hit.DistanceTo(_me.Feet) < 400) { _me.Sent = hit; _walkHeld = true; _runOn = false; } }
++        else if (e is InputEventMouseMotion drag && (drag.ButtonMask & MouseButtonMask.Middle) != 0) _rig.Yaw -= drag.Relative.X * 0.006f;
+         else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp }) _rig.Zoom(1 / 1.12f);
+         else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelDown }) _rig.Zoom(1.12f);
+         else if (e is InputEventKey { Pressed: true, Echo: false } key)
+@@ -200,7 +203,7 @@ public partial class OnlineMain : Node3D
+             else if (key.Keycode == Key.Escape) { if (_speak.Visible) { _speak.Visible = false; _speak.ReleaseFocus(); } else if (_note.Visible) { _note.Visible = false; _note.ReleaseFocus(); } else if (_longOpen) LongRun(false); else if (_guide) Guide(false); else _visit.Do("close"); }
+             else if (key.Keycode == Key.F1) Guide(!_guide);
+             else if (key.Keycode == Key.F2 && !Typing) { _note.Visible = true; _note.GrabFocus(); GetViewport().SetInputAsHandled(); }
+-            else if (key.Keycode == Key.F) { if (!AtTree()) _visit.Do("use"); } else if (key.Keycode == Key.J) _visit.Do("mine"); else if (key.Keycode == Key.H) _visit.Do("hunt"); else if (key.Keycode == Key.C) _visit.Do("gather"); else if (key.Keycode == Key.U) _visit.Do("split"); else if (key.Keycode == Key.I) LongRun(!_longOpen); else if (key.Keycode == Key.O) NextAim(); else if (key.Keycode == Key.L) _visit.Do("land"); else if (key.Keycode == Key.K) _visit.Do("shop"); else if (key.Keycode == Key.X) _visit.Do("horse"); else if (key.Keycode == Key.G) _visit.Do("arm"); else if (key.Keycode == Key.V) Strike(_me.Facing); else if (key.Keycode == Key.Space && !Typing) Dodge(); else if (key.Keycode == Key.F9) { _sounds.On = !_sounds.On; _hud.Flash(_sounds.On ? "Sound is on." : "Sound is off."); }
++            else if (key.Keycode == Key.F) { if (!AtTree()) _visit.Do("use"); } else if (key.Keycode == Key.J) _visit.Do("mine"); else if (key.Keycode == Key.H) _visit.Do("hunt"); else if (key.Keycode == Key.C) _visit.Do("gather"); else if (key.Keycode == Key.U) _visit.Do("split"); else if (key.Keycode == Key.I) LongRun(!_longOpen); else if (key.Keycode == Key.O) NextAim(); else if (key.Keycode == Key.L) _visit.Do("land"); else if (key.Keycode == Key.K) _visit.Do("shop"); else if (key.Keycode == Key.X) _visit.Do("horse"); else if (key.Keycode == Key.G) _visit.Do("arm"); else if (key.Keycode == Key.V) { _runOn = false; StrikeAt(GetViewport().GetMousePosition()); } else if (key.Keycode is Key.Quoteleft or Key.Numlock && !Typing) { _runOn = !_runOn && !Rooted; _me.Goal = null; } else if (key.Keycode == Key.Space && !Typing) Dodge(); else if (key.Keycode == Key.F9) { _sounds.On = !_sounds.On; _hud.Flash(_sounds.On ? "Sound is on." : "Sound is off."); }
+             else if (key.Keycode == Key.F11) DisplayServer.WindowSetMode(DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
+         }
+     }
+diff --git a/godot/Player.cs b/godot/Player.cs
+index 3ae6af7..0342739 100644
+--- a/godot/Player.cs
++++ b/godot/Player.cs
+@@ -50,12 +50,110 @@ public partial class Player : CharacterBody3D
+     public Vector3? Goal
+     {
+         get => _goal;
+-        set { _goal = value; _goalLeft = float.MaxValue; _stalled = 0; }
++        set { _goal = value; _goalLeft = float.MaxValue; _stalled = 0; _sent = null; _vias.Clear(); _viaEnd = null; }
+     }
++    /// <summary>
++    /// A place to walk to round whatever stands in the way: set by a click, and by holding the button down. The feet are
++    /// sent a stretch at a time, and the way is looked for again as they go, since walls are only solid near whoever is played.
++    /// </summary>
++    public Vector3? Sent
++    {
++        get => _sent;
++        set { if (value is { } to) { if (_sent is not { } was || was.DistanceTo(to) > 0.25f) { if (_sent is not { } old || old.DistanceTo(to) > 3) _turned.Clear(); _sent = to; _plannedAt = -1; _lost = false; _route.Clear(); Plan(); } } else if (_sent != null) Goal = null; }
++    }
++    Vector3? _sent; bool _lost;
++    /// <summary>Sends the feet somewhere by a way somebody knows, such as the lanes of a village: each turning in order, and round whatever stands between them.</summary>
++    public void SendBy(System.Collections.Generic.IReadOnlyList<Vector3> turnings)
++    {
++        if (turnings.Count == 0) return; if (_viaEnd is { } end && end.DistanceTo(turnings[^1]) < 0.25f) return;
++        Sent = null; _vias.Clear(); for (int i = 1; i < turnings.Count; i++) _vias.Add(turnings[i]); Sent = turnings[0]; _viaEnd = turnings[^1];
++    }
++    readonly System.Collections.Generic.List<Vector3> _vias = new(); Vector3? _viaEnd;
++    /// <summary>On to the next turning of a known way, once the feet are nearly at this one.</summary>
++    bool NextTurning()
++    {
++        if (_vias.Count == 0) return false; var next = _vias[0]; _vias.RemoveAt(0);
++        _sent = next; _turned.Clear(); _route.Clear(); _lost = false; Plan(); return true;
++    }
++    float _plannedAt, _clock;
++    /// <summary>How far ahead a way is looked for, how wide a square of ground is tried, how thin the body is taken to be in trying it, and how many squares at most are tried in one look.</summary>
++    const float PlanReach = 13, PlanCell = 0.4f, PlanRadius = 0.22f, PlanEvery = 0.35f; const int PlanTries = 2500;
++
++    /// <summary>True if a body a little thinner than the player's fits at a spot: the thinness lets a way through a doorway be found on squares that do not line up with it.</summary>
++    bool Fits(PhysicsDirectSpaceState3D space, Vector3 feet)
++    {
++        _thin ??= new PhysicsShapeQueryParameters3D { Shape = new CylinderShape3D { Radius = PlanRadius, Height = Height - StepHeight - 0.1f }, CollisionMask = Kit.WallLayer };
++        _thin.Transform = new Transform3D(Basis.Identity, feet + new Vector3(0, StepHeight + 0.05f + (Height - StepHeight) / 2, 0));
++        return space.IntersectShape(_thin, 1).Count == 0;
++    }
++    PhysicsShapeQueryParameters3D? _thin;
++
++    /// <summary>True if the body can walk straight from one spot to another on the level.</summary>
++    bool Straight(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 to)
++    {
++        float far = new Vector2(to.X - from.X, to.Z - from.Z).Length(); int n = Mathf.Max(1, Mathf.CeilToInt(far / 0.3f));
++        for (int i = 1; i <= n; i++) if (!Fits(space, from.Lerp(to, i / (float)n) with { Y = from.Y })) return false;
++        return true;
++    }
++
++    /// <summary>Sends the feet the next stretch of the way to where they were sent: straight if nothing stands between, or else round it.</summary>
++    void Plan()
++    {
++        if (_sent is not { } to) return; _plannedAt = _clock;
++        var at = GlobalPosition; var space = GetWorld3D().DirectSpaceState;
++        // A way once found is kept to, a stretch at a time, for as long as it stays open: looking afresh at every step makes for dithering between two ways round.
++        if (_route.Count > 0)
++        {
++            int ahead = -1; for (int i = Mathf.Min(_route.Count - 1, 40); i >= 0; i--) if (Straight(space, at, _route[i] with { Y = at.Y })) { ahead = i; break; }
++            if (ahead >= 0 && (ahead > 0 || new Vector2(_route[0].X - at.X, _route[0].Z - at.Z).Length() > 0.35f)) { var spot = _route[ahead] with { Y = at.Y }; _route.RemoveRange(0, ahead); if (_goal is not { } g || g.DistanceTo(spot) > 0.05f) { _goal = spot; _goalLeft = float.MaxValue; _stalled = 0; } return; }
++            _route.Clear();
++        }
++        var flat = new Vector3(to.X - at.X, 0, to.Z - at.Z); float far = flat.Length();
++        var aim = far > PlanReach ? at + flat * (PlanReach / far) : to with { Y = at.Y };
++        void Send(Vector3 spot) { _goal = spot; _goalLeft = float.MaxValue; _stalled = 0; }
++        if (!OnGround || at.Y > 0.3f || Mathf.Abs(to.Y - at.Y) > 0.3f || Straight(space, at, aim)) { Send(far > PlanReach ? aim : to); return; }
++        // Squares of ground, the same ones wherever the feet are, so that what one look found the next need not try again.
++        if (_triedAt.DistanceTo(at) > 4 || Mathf.Abs(_triedAt.Y - at.Y) > 0.2f) { _tried.Clear(); _triedAt = at; }
++        (int X, int Z) Cell(Vector3 v) => (Mathf.RoundToInt(v.X / PlanCell), Mathf.RoundToInt(v.Z / PlanCell));
++        Vector3 Spot((int X, int Z) c) => new(c.X * PlanCell, at.Y, c.Z * PlanCell);
++        _turned.Add(at); if (_turned.Count > 24) { Goal = null; return; }       // round and round: there is no way
++        var start = Cell(at); var goal = Cell(to); int reach = Mathf.CeilToInt(PlanReach / PlanCell) + 2;
++        var came = new System.Collections.Generic.Dictionary<(int, int), (int, int)> { [start] = start }; var cost = new System.Collections.Generic.Dictionary<(int, int), float> { [start] = 0 };
++        var open = new System.Collections.Generic.PriorityQueue<(int X, int Z), float>(); open.Enqueue(start, 0);
++        float Left((int X, int Z) c) => new Vector2(c.X - goal.X, c.Z - goal.Z).Length();
++        float edge = (PlanReach - 1) / PlanCell; bool Edge((int X, int Z) c) { if (new Vector2(c.X - start.X, c.Z - start.Z).Length() < edge) return false; var s = Spot(c); foreach (var been in _turned) if (new Vector2(been.X - s.X, been.Z - s.Z).Length() < 5) return false; return true; }       // not back to where a way was already looked for
++        bool Free((int X, int Z) c) { if (Mathf.Abs(c.X - start.X) > reach || Mathf.Abs(c.Z - start.Z) > reach) return false; if (!_tried.TryGetValue(c, out bool ok)) _tried[c] = ok = Fits(space, Spot(c)); return ok; }
++        // Where the looking ends: at the place, or at whichever square it would have gone on from, which is the one on the likeliest way round.
++        // The looking ends at the place, or at the rim of what can be told from here, at whichever square there lies on the shortest way.
++        (int X, int Z) best = start; bool found = false, out_ = false; int tries = 0; float least = Left(start);
++        while (open.TryDequeue(out var c, out _))
++        {
++            if (Left(c) < 0.8f / PlanCell) { best = c; found = true; break; } if (Edge(c)) { best = c; out_ = true; break; }
++            if (Left(c) < least) { least = Left(c); best = c; } if (tries++ >= PlanTries) break;
++            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++)
++            {
++                if (dx == 0 && dz == 0) continue; var n = (c.X + dx, c.Z + dz);
++                if (!Free(n) || (dx != 0 && dz != 0 && (!Free((c.X + dx, c.Z)) || !Free((c.X, c.Z + dz))))) continue;      // no cutting a corner
++                float g = cost[c] + (dx != 0 && dz != 0 ? 1.414f : 1); if (cost.TryGetValue(n, out float had) && had <= g) continue;
++                cost[n] = g; came[n] = c; open.Enqueue(n, g + Left(n));
++            }
++        }
++        if (best == start || (!found && !out_ && least > Left(start) - 1)) { Send(far > PlanReach ? aim : to); return; }      // shut in, or shut out: the feet try it, and give up at the wall
++        var way = new System.Collections.Generic.List<(int X, int Z)>(); for (var c = best; c != start; c = came[c]) way.Add(c); way.Reverse();
++        // The furthest square of the way that can be walked to straight.
++        int next = 0; for (int i = Mathf.Min(way.Count - 1, 40); i > 0; i--) if (Straight(space, at, Spot(way[i]))) { next = i; break; }
++        _route.Clear(); for (int i = next; i < way.Count; i++) _route.Add(Spot(way[i])); if (found) _route.Add(to with { Y = at.Y });
++        Send(next == way.Count - 1 && found ? to : Spot(way[next]));
++    }
++    readonly System.Collections.Generic.List<Vector3> _route = new(), _turned = new();
++    readonly System.Collections.Generic.Dictionary<(int, int), bool> _tried = new(); Vector3 _triedAt = new(1e9f, 0, 0);
+     Vector3? _goal;
+     float _goalLeft, _stalled;
+     /// <summary>How long to push at something in the way of a goal before giving it up, in seconds.</summary>
+     const float GiveUpAfter = 0.7f;
++    /// <summary>How long the feet take to gather way and to lose it, in seconds, and how fast they step aside or back with the body turned elsewhere, as a part of the pace forward.</summary>
++    public const float EaseIn = 0.12f, EaseOut = 0.10f, AsidePace = 0.8f;
++    Vector3 _pace;
+     /// <summary>Where the feet are.</summary>
+     public Vector3 Feet => GlobalPosition;
+     /// <summary>Where the feet are drawn: a step up or down is taken at once and shown smoothly.</summary>
+@@ -102,7 +200,7 @@ public partial class Player : CharacterBody3D
+     /// <summary>Puts the player somewhere at once.</summary>
+     public void Teleport(Vector3 feet, float facing = 0)
+     {
+-        GlobalPosition = feet; Velocity = Vector3.Zero;
++        GlobalPosition = feet; Velocity = Vector3.Zero; _pace = Vector3.Zero;
+         _fall = 0; _lift = 0; _facing = facing; Goal = null;
+         _on = null; _offLadder = false;
+         _hold = 3;      // long enough for the floors here to become solid
+@@ -215,9 +313,12 @@ public partial class Player : CharacterBody3D
+ 
+     /// <summary>Moves for one frame.</summary>
+     /// <param name="wish">Which way the keys point, on the flat, up to 1 long. Nothing held walks on toward the goal, if there is one.</param>
+-    public void Step(float delta, Vector3 wish, bool run)
++    /// <param name="aim">Which way the body is turned whatever way the feet go, as with a weapon out and the pointer on a foe. Steps to the side and back are shorter.</param>
++    /// <param name="sharp">True for a spring or anything else that takes no moment to gather way.</param>
++    public void Step(float delta, Vector3 wish, bool run, float? aim = null, bool sharp = false)
+     {
+-        if (_hold > 0) { _hold--; Animate(0, Clip.Idle, 0); return; }
++        if (_hold > 0) { _hold--; _pace = Vector3.Zero; Animate(0, Clip.Idle, 0); return; }
++        _clock += delta;
+         delta = Mathf.Min(delta, 0.25f);        // after a long hitch, walk on from here rather than leap
+         run &= !Wounded && !Slow;
+         float speed = (run ? RunSpeed : WalkSpeed) * (1 + Swifter);
+@@ -227,16 +328,35 @@ public partial class Player : CharacterBody3D
+         if (wish.LengthSquared() > 0.001f) Goal = null;
+         else if (Goal is { } goal)
+         {
++            if (_sent is { } via && _vias.Count > 0 && new Vector2(via.X - GlobalPosition.X, via.Z - GlobalPosition.Z).Length() < 2.2f) NextTurning();
++            if (_sent != null && _clock - _plannedAt > PlanEvery) Plan();
++            if (Goal is not { } still) { wish = Vector3.Zero; goto walk; }
++            goal = still;
+             var to = new Vector3(goal.X - GlobalPosition.X, 0, goal.Z - GlobalPosition.Z);
+             float left = to.Length();
+             if (left < _goalLeft - 0.02f) { _goalLeft = left; _stalled = 0; }
+             else _stalled += delta;
+-            if (left < 0.12f || _stalled > GiveUpAfter) Goal = null;       // there, or a wall is in the way
+-            else { wish = to / left; speed = Mathf.Min(speed, left / Mathf.Max(delta, 0.001f)); }
++            bool last = _vias.Count == 0 && (_sent is not { } end || new Vector2(end.X - goal.X, end.Z - goal.Z).Length() < 0.05f);
++            if (_stalled > GiveUpAfter && _sent != null && !_lost) { _lost = true; _route.Clear(); _tried.Clear(); Plan(); }       // held up: one more look, afresh
++            else if (_stalled > GiveUpAfter) Goal = null;       // a wall is in the way
++            else if (left < (last ? 0.12f : 0.3f)) { if (last) Goal = null; else Plan(); }       // there, or at a turning of the way
++            else
++            {
++                wish = to / left;
++                // Slowing in time to stop on the spot.
++                if (last) speed = Mathf.Min(speed, Mathf.Max(0.6f, Mathf.Sqrt(2 * left * speed / EaseOut)));
++                speed = Mathf.Min(speed, left / Mathf.Max(delta, 0.001f));
++            }
+         }
++        walk:
+         wish.Y = 0;
+         if (wish.LengthSquared() > 1) wish = wish.Normalized();
+-        if (_on != null || TakeLadder(wish, sent)) { Climb(delta, wish); return; }
++        if (_on != null || TakeLadder(wish, sent)) { _pace = Vector3.Zero; Climb(delta, wish); return; }
++        // With the body turned one way and the feet going another, the steps are shorter.
++        if (aim is { } turned && wish.LengthSquared() > 0.01f && wish.Normalized().Dot(new Vector3(Mathf.Cos(turned), 0, -Mathf.Sin(turned))) < 0.5f) speed *= AsidePace;
++        // Weight: a moment to gather way and a moment to lose it, never faster than the pace itself.
++        var want = wish * speed; float top = Mathf.Max(speed, _pace.Length());
++        _pace = sharp || Seat > 0 ? want : _pace.MoveToward(want, top * delta / (want.LengthSquared() > _pace.LengthSquared() ? EaseIn : EaseOut));
+ 
+         // Short steps, so that a slow frame cannot carry the body into a stair before the feet have found it.
+         var before = GlobalPosition;
+@@ -245,7 +365,7 @@ public partial class Player : CharacterBody3D
+         for (int i = 0; i < steps; i++)
+         {
+             float y = GlobalPosition.Y;
+-            Velocity = wish * (speed * Tempo / steps);      // MoveAndSlide moves by a whole frame's worth each call
++            Velocity = _pace * (Tempo / steps);      // MoveAndSlide moves by a whole frame's worth each call
+             MoveAndSlide();
+             var at = GlobalPosition;
+             at.Y = Settle(at with { Y = y }, part);
+@@ -259,8 +379,10 @@ public partial class Player : CharacterBody3D
+         var moved = GlobalPosition - before;
+         moved.Y = 0;
+         float went = moved.Length();
+-        bool going = went > 0.3f * delta && wish.LengthSquared() > 0.01f;
+-        if (going) _facing = Mathf.LerpAngle(_facing, Mathf.Atan2(-wish.Z, wish.X), 1 - Mathf.Exp(-14 * delta));
++        bool going = went > 0.5f * delta && (wish.LengthSquared() > 0.01f || _pace.LengthSquared() > 0.6f);
++        if (went < 0.2f * delta && wish.LengthSquared() > 0.01f) _pace *= 0.5f;       // against a wall there is no way to keep
++        if (aim is { } faces) _facing = Mathf.LerpAngle(_facing, faces, 1 - Mathf.Exp(-18 * delta));
++        else if (going && wish.LengthSquared() > 0.01f) _facing = Mathf.LerpAngle(_facing, Mathf.Atan2(-wish.Z, wish.X), 1 - Mathf.Exp(-14 * delta));
+         Animate(delta, going && Seat <= 0 ? run ? Clip.Run : Wounded ? Clip.Limp : Clip.Walk : Clip.Idle, went);
+     }
+ 
+-- 
+2.43.0
+

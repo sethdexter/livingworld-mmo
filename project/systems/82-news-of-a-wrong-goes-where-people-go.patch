@@ -1,0 +1,106 @@
+From df9f5c32aae89275c1ce124e8297711173ce29fd Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 00:02:47 +0000
+Subject: [PATCH] 82: news of a wrong goes where people go
+
+The carter brings it home as well as out, and a household that walks in to
+market carries it both ways.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                        |  6 ++++++
+ src/LivingWorld.Sim/Realm/RealmMuster.cs |  2 +-
+ src/LivingWorld.Sim/Realm/RealmPlayer.cs | 11 +++++++++--
+ tests/LivingWorld.Tests/Complaint.cs     | 18 ++++++++++++++++++
+ 4 files changed, 34 insertions(+), 3 deletions(-)
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 0067fdf7d..553e16917 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -1051,6 +1051,12 @@ public partial class RealmMain
+             _realm.Wronged(CrimeKind.Blows, me, robber, MyPoint, 0, new List<int> { saw }); _realm.Hurt(robber, 100); Open("wanted"); await Snap("03-struck-down-by-the-well"); FolkDo("folk:bringin:0"); await Frames(10);
+             Check(me.Coins == had + 500 && robber.Coins == 300 && harmed.Coins == 1200 && _realm.WantedIn(place.Id).Count == 0 && _realm.FineOn(me, place.Id) == 0 && !_realm.LookedFor(me, place.Id) && _realm.BroughtIn == 1, $"struck down in front of a villager and handed over: the robber pays 700 (has {robber.Coins} left), the one robbed has {harmed.Coins - 1000} back, the player has {me.Coins - had} of the fine, and {place.Name} holds nothing against the player for the blows");
+             await Snap("04-handed-over"); ClosePage();
++            // News of a wrong goes where people go: a second stranger kills at the same well, and days later another village is looking for them too.
++            var killer = _realm.Settle(3000); var dead = _realm.Settle(0); _realm.Drink(killer, MyPoint); _realm.Drink(dead, MyPoint); _realm.Wronged(CrimeKind.Killing, killer, dead, MyPoint, 0, new List<int>()); _realm.TellOf(dead, MyPoint);
++            int days = 0; Settlement? heard = null; for (; days < 40 && heard == null; days++) { _frames.Skip(24); heard = _realm.Places.Where(p => p.Living && p != place && _realm.FineOn(killer, p.Id) > 0).OrderByDescending(p => Map.Distance(p.Centre, place.Centre)).FirstOrDefault(); }
++            Hour(); int know = _realm.Places.Count(p => p.Living && _realm.FineOn(killer, p.Id) > 0);
++            Check(heard != null, heard == null ? $"after 40 days only {place.Name} is looking for the killer" : $"a killing by the well at {place.Name}: {days} days on {heard.Name}, {Map.Distance(heard.Centre, place.Centre) / 1000:0.0} km off, is looking for them too, for {_realm.PriceOn(killer, heard.Id):N0} coins; {know} of {_realm.Places.Count(p => p.Living)} villages know");
++            if (heard != null) { To(heard.Centre); await Frames(5); Open("wanted"); await Snap("05-looked-for-in-another-village"); ClosePage(); }
+         }
+         async Task PlayCrowded()
+         {
+diff --git a/src/LivingWorld.Sim/Realm/RealmMuster.cs b/src/LivingWorld.Sim/Realm/RealmMuster.cs
+index a9bc29510..3aa4ca52b 100644
+--- a/src/LivingWorld.Sim/Realm/RealmMuster.cs
++++ b/src/LivingWorld.Sim/Realm/RealmMuster.cs
+@@ -84,7 +84,7 @@ public sealed partial class Realm
+     /// </summary>
+     void WordWith(Family f, int who, int from, int to)
+     {
+-        if (_settlers.Count == 0 || from == to || Own(f.Id, Day, 35) >= Souls[who].Nature.Sociable) return;
++        if (_settlers.Count == 0 || from == to) return; WrongsWith(f, from, to); if (Own(f.Id, Day, 35) >= Souls[who].Nature.Sociable) return;
+         foreach (var w in _settlers)
+         {
+             bool news = false; foreach (var word in new[] { w.WordKept, w.WordBroken }) if (word.GetValueOrDefault(from) > word.GetValueOrDefault(to)) { word[to] = word[from]; news = true; }
+diff --git a/src/LivingWorld.Sim/Realm/RealmPlayer.cs b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+index 2ca7edc29..e642d0b6e 100644
+--- a/src/LivingWorld.Sim/Realm/RealmPlayer.cs
++++ b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+@@ -319,6 +319,15 @@ public sealed partial class Realm
+             : string.Join(" ", new[] { named > 0 ? $"{s.Name} knows now who did {(named == 1 ? "it" : $"{named} of these things")} to you, by their face." : "", described > 0 ? $"You could only say what {(described == 1 ? "the one who did it" : "they")} had on: {s.Name} will look for the clothes for {Justice.DescriptionFades} days." : "", unseen > 0 ? $"{(unseen == 1 ? "One thing was" : $"{unseen} things were")} done while you were away. You saw nobody, and can only say that it happened." : "" }.Where(x => x != ""));
+         return (named, described, unseen, say);
+     }
++    /// <summary>
++    /// News of a wrong goes where people go: with a carter to the far market and home again, and with a household that walks in to market and
++    /// back. Of any one wrong a quarter of them have something to say, more of them the graver it is; those tell it wherever they come, the
++    /// name where a name is known and the clothes where only those are.
++    /// </summary>
++    void WrongsWith(Family f, int from, int to)
++    {
++        foreach (var c in _wrongs) if (!c.Settled && Own(f.Id, c.Day, 34) < 0.25 + 0.25 * Justice.Weighs[(int)c.Kind]) { if (c.Named.Contains(from) && c.Named.Add(to)) c.By.Touch(); if (c.Told.Contains(from)) c.Told.Add(to); }
++    }
+     /// <summary>What the guards of a place want of somebody they have a name for.</summary>
+     public long FineOn(Settler who, int place) => _wrongs.Where(c => c.By == who && !c.Settled && c.Named.Contains(place)).Sum(c => c.Fine);
+     /// <summary>Whether the guards of a place would stop them: for a name and a face they can see, or for clothes they were told of.</summary>
+@@ -363,8 +372,6 @@ public sealed partial class Realm
+         {
+             // Those who saw it decide whether to tell. The one it was done to does.
+             if (Day - c.Day <= 3 && !c.Named.Contains(c.Place)) foreach (int id in c.Witnesses) { var p = Souls[id]; if (!p.Alive) continue; bool knew = c.Knew.Contains(id); if (!_rng.Chance(id == c.Victim ? 1 : 0.15 + 0.35 * Justice.Weighs[(int)c.Kind] - (knew ? 0.05 * c.By.DealingsWith(p.Family) : 0))) continue; c.Told.Add(c.Place); if (knew) c.Named.Add(c.Place); }
+-            // And whoever comes from there with a cart brings the news.
+-            foreach (var f in Families) if (f.Trip is { Stays: 2 } t && Own(f.Id, c.Day, 34) < 0.25 + 0.25 * Justice.Weighs[(int)c.Kind]) { int from = t.Homeward ? t.To : t.From, to = t.Homeward ? t.From : t.To; if (c.Named.Contains(from)) c.Named.Add(to); if (c.Told.Contains(from)) c.Told.Add(to); }
+         }
+         _wrongs.RemoveAll(c => c.Settled || c.Named.Count == 0 && Day - c.Day > Justice.DescriptionFades);
+     }
+diff --git a/tests/LivingWorld.Tests/Complaint.cs b/tests/LivingWorld.Tests/Complaint.cs
+index b8f619975..41269a069 100644
+--- a/tests/LivingWorld.Tests/Complaint.cs
++++ b/tests/LivingWorld.Tests/Complaint.cs
+@@ -56,4 +56,22 @@ public class Complaint
+     }
+     static (int, int) Both((int Over, int Stays, string Say) t) => (t.Over, t.Stays);
+     static (int, int, int) Counts((int Named, int Described, int Unseen, string Say) t) => (t.Named, t.Described, t.Unseen);
++
++    /// News of a wrong goes where people go: from a village to its market with whoever walks in, and from the market out to the villages again.
++    [Fact]
++    public void NewsOfAWrongGoesToMarketAndHomeAgainWithThoseWhoWalkThere()
++    {
++        var r = new Realm(new RealmOptions { Seed = 1 }); r.RunDays(3 * World.DaysPerYear);
++        var village = r.Places.Where(p => p.Living && p.Market.Seat != p.Id && r.Places[p.Market.Seat].Living).OrderByDescending(p => p.People).First(); var seat = r.Places[village.Market.Seat];
++        var harmed = r.Settle(1000); var killer = r.Settle(1000); var robber = r.Settle(1000); foreach (var who in new[] { harmed, killer }) r.Drink(who, village.Centre);
++        // Done in a village that has no market of its own, and told there: nobody else knows yet.
++        r.Wronged(CrimeKind.Killing, killer, harmed, village.Centre, 0, Nobody); r.TellOf(harmed, village.Centre); Assert.True(r.FineOn(killer, village.Id) > 0); Assert.Equal(0, r.FineOn(killer, seat.Id));
++        // And one done at the market.
++        r.Drink(harmed, seat.Centre); r.Drink(robber, seat.Centre); r.Wronged(CrimeKind.Killing, robber, harmed, seat.Centre, 0, Nobody); r.TellOf(harmed, seat.Centre); Assert.True(r.FineOn(robber, seat.Id) > 0); Assert.Equal(0, r.FineOn(robber, village.Id));
++        int days = 0; for (; days < 40 && (r.FineOn(killer, seat.Id) == 0 || r.FineOn(robber, village.Id) == 0); days++) r.StepDay();
++        Assert.True(r.FineOn(killer, seat.Id) > 0, $"after 40 days {seat.Name} has not heard what was done at {village.Name}, though {village.Families.Count} households walk in to its market");
++        Assert.True(r.FineOn(robber, village.Id) > 0, $"after 40 days {village.Name} has not heard what was done at its market in {seat.Name}");
++        // What is settled is told no further.
++        Assert.True(r.Arrest(killer, seat.Id).Paid > 0); for (int i = 0; i < 30; i++) r.StepDay(); Assert.All(r.Places, p => Assert.Equal(0, r.FineOn(killer, p.Id)));
++    }
+ }
+-- 
+2.43.0
+

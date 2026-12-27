@@ -1,0 +1,242 @@
+From 0ec8e6e98632a51232a79aed05b96960eb981036 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 12:26:05 +0000
+Subject: [PATCH] 91: stalls gather in rows and clusters, the way houses do
+
+Each morning a stall sets up beside one that stands: in its row, across the
+way from it front to front, or behind it back to back. Whoever finds their
+usual place free and next to a neighbour who is selling today takes it again.
+The first of the day goes to the edge of the trodden way and faces it. A few
+households keep a corner of their own.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                        | 32 +++++++--
+ src/LivingWorld.Sim/Realm/RealmFrames.cs | 90 ++++++++++++++++++++----
+ tests/LivingWorld.Tests/Stalls.cs        | 41 +++++++++++
+ 3 files changed, 142 insertions(+), 21 deletions(-)
+ create mode 100644 tests/LivingWorld.Tests/Stalls.cs
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 177da8d..6707b76 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -1224,6 +1224,23 @@ public partial class RealmMain
+             ClosePage();
+         }
+ 
++        // The market on its busy day: stalls stand in rows and clusters, side by side, across the way from each other and back to back.
++        async Task PlayStalls()
++        {
++            var me = _self!; var m = _realm.Markets.OrderByDescending(x => x.Stalls.Count).First(); var s = _realm.Places[m.Seat];
++            List<Counter> Here() => _frame.Counters.Where(c => Map.Distance(c.At, s.Centre) < 120).ToList();
++            bool Beside(Counter c, List<Counter> all) => all.Any(o => o.Family != c.Family && Map.Distance(o.At, c.At) is var d && (d < 2 * RealmFrames.StallApart + 0.6 || d < RealmFrames.StallAcross + 0.8 && Math.Cos(o.Facing - c.Facing) < -0.7));
++            me.Lodges = true; for (int h = 0; h < 24 * 9 && (_frame.Hour != 11 || _realm.Day % 7 != Realm.MarketDay(m) || Here().Count < 4); h++) Hour(); me.Lodges = false;
++            var all = Here(); int joined = all.Count(c => Beside(c, all)); double closest = all.Count < 2 ? 0 : all.Min(c => all.Where(o => o.Family != c.Family).Min(o => Map.Distance(o.At, c.At)));
++            var mid = new Point(all.Average(c => c.At.X), all.Average(c => c.At.Y)); To(mid); _rig.Zoom(1.5f); await Frames(30); await Snap("01-the-market-from-further-off");
++            Check(all.Count >= 4 && joined >= all.Count - Math.Max(1, all.Count / 4) && closest >= 2.4, $"market day at {s.Name}: {all.Count} stalls, {joined} of them beside, behind or across from another, the closest two {closest:0.0} m apart");
++            _rig.Zoom(1 / 1.5f); _rig.Zoom(0.6f); await Frames(30); await Snap("02-among-the-stalls"); _rig.Zoom(1 / 0.6f);
++            // The day after: whoever comes again stands where they stood.
++            var was = all.ToDictionary(c => c.Family, c => c.At); me.Lodges = true; _frames.Skip(23); Hour(); while (_frame.Hour != 11) Hour(); me.Lodges = false;
++            var next = Here(); int again = next.Count(c => was.ContainsKey(c.Family)), same = next.Count(c => was.TryGetValue(c.Family, out var p) && Map.Distance(p, c.At) < 0.01);
++            To(mid); _rig.Zoom(1.5f); await Frames(30); await Snap("03-the-day-after"); _rig.Zoom(1 / 1.5f);
++            Check(again > 0 && same * 3 >= again * 2, $"the day after {next.Count} stalls stand, {again} of them from yesterday, and {same} of those in the same place");
++        }
+         async Task PlayClan()
+         {
+             var me = _self!; do Hour(); while (_frame.Hour != 11);
+@@ -1510,11 +1527,11 @@ public partial class RealmMain
+             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
+             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
+             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+             if (OS.GetCmdlineUserArgs().Contains("--guise-only")) await PlayGuise();
+             if (OS.GetCmdlineUserArgs().Contains("--camp-only")) await PlayCamp();
+             if (OS.GetCmdlineUserArgs().Contains("--chest-only")) await PlayChest();
+@@ -1536,11 +1553,12 @@ public partial class RealmMain
+             if (OS.GetCmdlineUserArgs().Contains("--service-only")) await PlayService();
+             if (OS.GetCmdlineUserArgs().Contains("--raid-only")) await PlayRaid();
+             if (OS.GetCmdlineUserArgs().Contains("--clan-only")) await PlayClan();
++            if (OS.GetCmdlineUserArgs().Contains("--stalls-only")) await PlayStalls();
+             if (OS.GetCmdlineUserArgs().Contains("--box-only")) await PlayBox();
+             if (OS.GetCmdlineUserArgs().Contains("--away-only")) await PlayAway();
+             // These two are whole in themselves: the fighting and the saving further down are not run after them.
+-            if (OS.GetCmdlineUserArgs().Any(x => x is "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--away-only")) { GetTree().Quit(bad == 0 ? 0 : 1); return; }
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
++            if (OS.GetCmdlineUserArgs().Any(x => x is "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only")) { GetTree().Quit(bad == 0 ? 0 : 1); return; }
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+             {
+             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
+ 
+diff --git a/src/LivingWorld.Sim/Realm/RealmFrames.cs b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+index aa9e6a8..c942b0d 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFrames.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+@@ -187,7 +187,7 @@ public sealed class RealmFrames
+         _fights = r.Fights.AsEnumerable().Reverse().TakeWhile(x => x.Day == day).ToList();
+         Settle(day);
+         var counters = new List<Counter>(); var minding = new Dictionary<int, Counter>();
+-        foreach (var m in r.Markets) foreach (var (family, sells) in m.Stalls) if (SetUp(r.Places[m.Seat], family, sells, day) is { } c && Minder(r.Families[family], day) is >= 0 and var who && !minding.ContainsKey(who)) { counters.Add(c); minding[who] = c; }
++        foreach (var m in r.Markets) { var coming = m.Stalls.Select(x => x.Family).ToHashSet(); foreach (var (family, sells) in m.Stalls) if (Minder(r.Families[family], day) is >= 0 and var who && !minding.ContainsKey(who) && SetUp(r.Places[m.Seat], family, sells, day, coming) is { } c) { counters.Add(c); minding[who] = c; } }
+         foreach (var b in r.Booths)
+             if (b is { Stands: true, Clerk: >= 0 } && !minding.ContainsKey(b.Clerk)) { int best = 0; for (int w = 1; w < Callings.Wares; w++) if (b.Books.Stock[w] * b.Books.Ask[w] > b.Books.Stock[best] * b.Books.Ask[best]) best = w; if (SetUp(r.Places[b.Place], -1 - b.Id, (Ware)best, day) is { } c) { counters.Add(c); minding[b.Clerk] = c; } }
+         _counters = minding.Select(x => (x.Key, x.Value)).ToList();
+@@ -292,23 +292,85 @@ public sealed class RealmFrames
+         return best;
+     }
+ 
+-    /// <summary>Where somebody sets up their stall: where they had it last time, or a free spot on the square that is out of the way.</summary>
+-    Counter? SetUp(Settlement s, int family, Ware sells, int day)
++    /// <summary>From one stall's middle to the next in a row, to the one facing it across the way, and to the one behind it, back to back.</summary>
++    public const double StallApart = 2.6, StallAcross = 5.2, StallBehind = 3.2;
++
++    /// <summary>
++    /// Where somebody sets up their stall this morning. Whoever finds their usual place free and next to a neighbour who is selling today takes it
++    /// again. The rest go where the buyers are: beside a stall, in its row, across the way from one front to front, or behind one back to back,
++    /// and rather in the thick of the market than at the far end of a long row. Nobody keeps a place for a neighbour who has stayed at home.
++    /// With nowhere of their own and nobody to stand beside, they go to the edge of the ground people tread and face it. So rows grow outward
++    /// from the first stall, double up, and break where a house or the well is in the way. A few households keep to themselves in a corner of
++    /// their own, and others join them there.
++    /// </summary>
++    Counter? SetUp(Settlement s, int family, Ware sells, int day, HashSet<int>? coming = null)
++    {
++        // Those who stand already, and the usual places of those who are on their way: everybody knows whose they are.
++        var key = (s.Id, family); var stand = new List<(int Family, Point At, double Facing)>();
++        foreach (var (k, o) in _pitches) if (k.Place == s.Id && k.Family != family && (o.Day == day || coming != null && coming.Contains(k.Family) && !stand.Exists(x => Map.Distance(x.At, o.At) < StallApart - 0.15))) stand.Add((k.Family, o.At, o.Facing));
++        bool apart = World.Own(family, 2, 75) < 0.12, usual = _pitches.TryGetValue(key, out var had) && StallFits(s, had.At, had.Facing, stand, StallApart - 0.15);
++        // Next to somebody, or one place along from them, or facing them across the way.
++        bool joined = usual && (apart || stand.Count == 0 || stand.Exists(o => Map.Distance(o.At, had.At) is var d && (d < 2 * StallApart + 0.6 || d < StallAcross + 0.8 && Math.Cos(o.Facing - had.Facing) < -0.7)));
++        var spot = joined ? (had.At, had.Facing) : (apart ? Corner(s, family, stand, 1.5 * StallAcross, 40) : null) ?? Beside(s, family, stand) ?? (usual ? (had.At, had.Facing) : Corner(s, family, stand, StallApart - 0.15));
++        if (spot is not { } found) return null;
++        _pitches[key] = (found.At, found.Facing, day); return new Counter(found.At, found.Facing, sells, family);
++    }
++
++    /// <summary>True if a stall could stand here facing so: on open ground, clear of the well, of houses and of the other stalls, with room in front for buyers and behind for whoever minds it.</summary>
++    bool StallFits(Settlement s, Point p, double facing, List<(int Family, Point At, double Facing)> others, double clear)
++    {
++        double cos = Math.Cos(facing), sin = Math.Sin(facing); var front = new Point(p.X + 2.2 * cos, p.Y + 2.2 * sin); var back = new Point(p.X - 1.1 * cos, p.Y - 1.1 * sin);
++        if (Map.Distance(p, s.Centre) < 4 || Map.Distance(front, s.Centre) < 1.5 || !s.Streets.Open(p) || s.Streets.OnPlot(p, 1.6) || Realm.Land.Wet(p) || !s.Streets.Open(front) || s.Streets.OnPlot(front, 0.4)) return false;
++        foreach (var o in others)
++        {
++            if (Map.Distance(o.At, p) < clear || Map.Distance(o.At, front) < 1.9 || Map.Distance(o.At, back) < 1.3) return false;
++            double oc = Math.Cos(o.Facing), os = Math.Sin(o.Facing);
++            if (Map.Distance(new Point(o.At.X - 1.1 * oc, o.At.Y - 1.1 * os), p) < 1.3) return false;             // on top of whoever minds that one
++            double along = (p.X - o.At.X) * oc + (p.Y - o.At.Y) * os, across = -(p.X - o.At.X) * os + (p.Y - o.At.Y) * oc;
++            if (along > 0.5 && along < StallAcross - 0.6 && Math.Abs(across) < StallApart - 0.3) return false;      // before their counter, where their buyers stand
++        }
++        return true;
++    }
++
++    /// <summary>The best place next to a stall: at either end of its row, across the way from it, or behind it. Off the trodden way with the front on it, near the well and in the thick of the stalls, and each household with its own leaning.</summary>
++    (Point At, double Facing)? Beside(Settlement s, int family, List<(int Family, Point At, double Facing)> others)
++    {
++        (Point At, double Facing)? best = null; double least = double.MaxValue; if (others.Count == 0) return null;
++        var thick = new Point(others.Average(o => o.At.X), others.Average(o => o.At.Y));
++        foreach (var o in others)
++        {
++            double cos = Math.Cos(o.Facing), sin = Math.Sin(o.Facing);
++            for (int slot = 0; slot < 4; slot++)
++            {
++                double own = World.Own(family, o.Family * 3 + slot, 77), wob = World.Own(family, o.Family * 3 + slot, 78) - 0.5;
++                // Not to the inch: a hand further forward or back, a little askew.
++                Point p = slot == 2 ? new(o.At.X + StallAcross * cos - 0.5 * wob * sin, o.At.Y + StallAcross * sin + 0.5 * wob * cos)
++                    : slot == 3 ? new(o.At.X - StallBehind * cos - 0.3 * wob * sin, o.At.Y - StallBehind * sin + 0.3 * wob * cos)
++                    : new(o.At.X - (slot == 0 ? 1 : -1) * StallApart * sin + 0.3 * wob * cos, o.At.Y + (slot == 0 ? 1 : -1) * StallApart * cos + 0.3 * wob * sin);
++                double facing = o.Facing + (slot >= 2 ? Math.PI : 0) + 0.1 * wob;
++                if (!StallFits(s, p, facing, others, StallApart - 0.15)) continue;
++                double felt = 14 * Math.Min(1, Realm.Tread.At(p)) - 5 * Math.Min(1, Realm.Tread.At(new(p.X + 2.6 * Math.Cos(facing), p.Y + 2.6 * Math.Sin(facing)))) + 0.25 * Map.Distance(p, s.Centre) + 0.5 * Map.Distance(p, thick) + 2 * own;
++                if (felt < least) { least = felt; best = (p, facing); }
++            }
++        }
++        return best;
++    }
++
++    /// <summary>A place of one's own on the square, or along the lanes if the square is full: off the trodden way and facing it, so far from any other stall.</summary>
++    (Point At, double Facing)? Corner(Settlement s, int family, List<(int Family, Point At, double Facing)> others, double clear, int tries = 90)
+     {
+-        var key = (s.Id, family);
+-        if (_pitches.TryGetValue(key, out var had)) { _pitches[key] = had with { Day = day }; return new Counter(had.At, had.Facing, sells, family); }
+-        Point? at = null; double best = double.MaxValue;
+-        for (int i = 0; i < 90 && (i < 40 || at == null); i++)
++        (Point At, double Facing)? best = null; double least = double.MaxValue;
++        for (int i = 0; i < tries && (i < 40 || best == null); i++)
+         {
+-            // On the square if there is room, and if not, wherever there is some along the lanes.
+             double a = 2 * Math.PI * World.Own(family, i, 71), r = 4 + Math.Max(1, s.Streets.SquareAt(a) - 6) * World.Own(family, i, 72) + Math.Max(0, i - 30) * 0.8 * World.Own(family, i, 74); var p = new Point(s.Centre.X + r * Math.Cos(a), s.Centre.Y + r * Math.Sin(a));
+-            if (!s.Streets.Open(p) || s.Streets.OnPlot(p, 1.6) || Realm.Land.Wet(p)) continue;
+-            double near = 99; foreach (var (k, o) in _pitches) if (k.Place == s.Id) near = Math.Min(near, Map.Distance(o.At, p)); if (near < 4.2) continue;
+-            double felt = 14 * Realm.Tread.At(p) + 0.12 * Math.Min(near, 30) + 0.2 * r; if (felt < best) { best = felt; at = p; }
++            // The front looks at where most people pass, and at the well where the grass is the same all round.
++            double facing = Math.Atan2(s.Centre.Y - p.Y, s.Centre.X - p.X), most = Math.Min(1, Realm.Tread.At(new(p.X + 3 * Math.Cos(facing), p.Y + 3 * Math.Sin(facing)))) + 0.05;
++            for (int k = 0; k < 12; k++) { double b = k * Math.PI / 6, worn = Math.Min(1, Realm.Tread.At(new(p.X + 3 * Math.Cos(b), p.Y + 3 * Math.Sin(b)))); if (worn > most) { most = worn; facing = b; } }
++            facing += (World.Own(family, 3, 73) - 0.5) * 0.3;
++            if (!StallFits(s, p, facing, others, clear)) continue;
++            double felt = 14 * Math.Min(1, Realm.Tread.At(p)) - 4 * most + 0.2 * r; if (felt < least) { least = felt; best = (p, facing); }
+         }
+-        if (at is not { } spot) return null;
+-        double facing = Math.Atan2(s.Centre.Y - spot.Y, s.Centre.X - spot.X) + (World.Own(family, 3, 73) - 0.5) * 1.3;
+-        _pitches[key] = (spot, facing, day); return new Counter(spot, facing, sells, family);
++        return best;
+     }
+ 
+     /// <summary>What a family's members do with their hours. The day's work is known by now; when they rise, whom they call on and how long they stay is their own.</summary>
+diff --git a/tests/LivingWorld.Tests/Stalls.cs b/tests/LivingWorld.Tests/Stalls.cs
+new file mode 100644
+index 0000000..e071ee5
+--- /dev/null
++++ b/tests/LivingWorld.Tests/Stalls.cs
+@@ -0,0 +1,41 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>Where the stalls of a market stand: together, in rows and clusters, and mostly where they stood the day before.</summary>
++public class Stalls
++{
++    [Fact]
++    public void StallsGatherInRowsAndKeepTheirPlaces()
++    {
++        var r = new Realm(new RealmOptions { Seed = 2 }); r.RunDays(6 * World.DaysPerYear); var frames = new RealmFrames(r);
++        int stalls = 0, beside = 0, came = 0, same = 0, inRows = 0; var was = new Dictionary<(int Place, int Family), Point>();
++        for (int h = 0; h < 24 * 14; h++)
++        {
++            var f = frames.Next(); if (f.Hour != 11) continue; var now = new Dictionary<(int, int), Point>();
++            foreach (var m in r.Markets)
++            {
++                var s = r.Places[m.Seat]; var here = f.Counters.Where(c => Map.Distance(c.At, s.Centre) < 120).ToList();
++                foreach (var c in here)
++                {
++                    now[(s.Id, c.Family)] = c.At;
++                    // On open ground, clear of the well, and never on top of one another.
++                    Assert.False(s.Streets.OnPlot(c.At, 1)); Assert.False(r.Land.Wet(c.At)); Assert.True(Map.Distance(c.At, s.Centre) >= 4);
++                    foreach (var o in here) if (o.Family != c.Family) Assert.True(Map.Distance(o.At, c.At) >= 2.4, $"two stalls {Map.Distance(o.At, c.At):0.00} m apart at {s.Name}");
++                    if (here.Count < 4) continue; stalls++;
++                    // Next to another or one place along, behind one, or facing one across the way.
++                    if (here.Any(o => o.Family != c.Family && Map.Distance(o.At, c.At) is var d && (d < 2 * RealmFrames.StallApart + 0.6 || d < RealmFrames.StallAcross + 0.8 && Math.Cos(o.Facing - c.Facing) < -0.7))) beside++;
++                    // Side by side with one that looks the same way: a row.
++                    if (here.Any(o => o.Family != c.Family && Map.Distance(o.At, c.At) < RealmFrames.StallApart + 0.6 && Math.Cos(o.Facing - c.Facing) > 0.9)) inRows++;
++                }
++            }
++            foreach (var (k, p) in now) if (was.TryGetValue(k, out var q)) { came++; if (Map.Distance(p, q) < 0.01) same++; }
++            was = now;
++        }
++        Assert.True(stalls > 100, $"only {stalls} stalls seen");
++        Assert.True(beside >= 0.85 * stalls, $"{beside} of {stalls} stalls stand with another");
++        Assert.True(inRows >= 0.5 * stalls, $"{inRows} of {stalls} stalls stand in a row");
++        Assert.True(came > 50 && same >= 0.7 * came, $"{same} of {came} are where they were the day before");
++    }
++}
+-- 
+2.43.0
+

@@ -1,0 +1,199 @@
+From 124131ca1dc3dad1db539f4e4e3bab9a38de7d23 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 05:23:29 +0000
+Subject: [PATCH] A roof the land knows of: what is over a room is one more
+ side of it, for warmth, for a chest and for a door
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                       |  7 ++++++
+ godot/MainHome.cs                       |  1 +
+ src/LivingWorld.Sim/Realm/RealmBuilt.cs | 11 ++++++++-
+ src/LivingWorld.Sim/Realm/RealmDoors.cs | 17 ++++++++++++-
+ src/LivingWorld.Sim/Realm/RealmHome.cs  | 18 +++++++++++---
+ tests/LivingWorld.Tests/Home.cs         | 33 +++++++++++++++++++++++++
+ 6 files changed, 82 insertions(+), 5 deletions(-)
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 694d45f..b0b9a26 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -797,6 +797,13 @@ public partial class RealmMain
+             me.Take(Stuff.Block, Realm.BlocksForAHearth); Stand(floor[1]); while (me.DayLeft(_realm.Day) < 0.5) Hour(); Stand(floor[1]); Open("mine"); FolkDo("folk:hearthmake"); var hearth = _realm.HearthOf(me, MyPoint); int by = _realm.LogsANight(bed); int had = me.Has(Ware.Log);
+             Stand(floor[3]); _frames.Skip(24); Check(hearth != null && by == 1 && had - me.Has(Ware.Log) == 1 && hearth.LitOn >= _realm.Day - 1, $"a hearth of {Realm.BlocksForAHearth} blocks in the room: {by} log a night. {me.NightWord}");
+             Hour(); Stand(floor[3]); await Frames(5); Open("mine"); await Snap("00x-bed-and-hearth"); ClosePage(); Stand(floor[1]); await Frames(5); Open("mine"); await Snap("00y-the-hearth"); ClosePage();
++            // The roof. Read off the hut's pieces and told to the land, the room is shut above as well; said to be gone, the same walls spare less and the cold bites deeper.
++            var roofs = Realm.RoofsIn(_built.Lots.All); _realm.SetBuilt(me, cells, walls, null, roofs); double under = _realm.Walled(me, bed.At); int underLogs = _realm.LogsANight(bed); double? over = _realm.RoofOver(me, bed.At);
++            Stand(floor[3]); await Frames(5); Open("mine"); await Snap("01o-under-a-roof"); ClosePage();
++            _realm.SetBuilt(me, cells, walls, null, Array.Empty<Point>()); double bare = _realm.Walled(me, bed.At); int bareLogs = _realm.LogsANight(bed);
++            Check(roofs.Length >= 4 && over > 0.99 && under > walled && bare < walled && bareLogs > underLogs, $"{roofs.Length} squares of the hut have a roof or a floor over them. Under it the room is {under:P0} shut and a winter night takes {underLogs} log(s) on the hearth; with no roof the same walls make {bare:P0} and {bareLogs} logs");
++            int kept = me.Has(Ware.Log); me.Spend(Ware.Log, kept); me.Restore(90); Stand(floor[3]); _frames.Skip(24); int sky = 90 - me.Health; Check(_realm.Season != 3 || me.Slept == Night.Cold && sky > cold, $"winter, no logs, no roof: the cold takes {sky}, against {cold} under the roof. {me.NightWord}");
++            Hour(); Stand(floor[3]); await Frames(5); Open("mine"); await Snap("01p-open-to-the-sky"); ClosePage(); _realm.SetBuilt(me, cells, walls, null, roofs); me.Take(Ware.Log, kept);
+             // A night away from home in the same winter: a fire in the open takes them all.
+             int logs = me.Has(Ware.Log); me.Take(Ware.Log, 3 - Math.Min(3, logs)); logs = me.Has(Ware.Log); Stand(new Point(spot.X + 300, spot.Y)); _frames.Skip(24); Check(me.Slept == Night.Fire && logs - me.Has(Ware.Log) == Realm.FireLogs, $"a winter night 300 m from home burns {logs - me.Has(Ware.Log)} logs in the open");
+         }
+diff --git a/godot/MainHome.cs b/godot/MainHome.cs
+index b2ced0c..3ba116b 100644
+--- a/godot/MainHome.cs
++++ b/godot/MainHome.cs
+@@ -18,6 +18,7 @@ public partial class RealmMain
+         {
+             int need = _realm.LogsANight(bed), have = _realm.LogsInReach(bed); double walled = _realm.Walled(me, bed.At); bool fire = _realm.HearthBy(bed) != null;
+             string room = walled > 0.99 ? "The room is walled in on every side." : walled >= 0.6 ? "Walls stand round it, with a way in." : walled > 0.2 ? "There is a wall or two by it, no more." : "Nothing stands round it.";
++            if (_realm.RoofOver(me, bed.At) is { } roof) room = roof > 0.99 ? walled > 0.99 ? "The room is walled in on every side, under a roof." : walled >= 0.6 ? "Walls stand round it with a way in, under a roof." : "It is under a roof, with little wall round it." : roof > 0.01 ? "Part of the room is open to the sky: a whole roof would spare logs." : walled > 0.2 ? "Walls stand by it, but it is open to the sky: a roof would spare logs." : "Nothing stands round it or over it.";
+             if (bed.Let) rows.Add(new($"A bed of yours, let to travellers. {room} A winter night takes [color=#e3a857]{(need == 1 ? "one log" : $"{need} logs")}[/color] {(fire ? "on the hearth" : "on an open fire")}.", ("folk:bedbreak", "Take it apart", true)));
+             else rows.Add(new($"Your bed. Sleeping here costs you nothing, and mends you like any bed. {room} A winter night takes [color=#e3a857]{(need == 1 ? "one log" : $"{need} logs")}[/color] {(fire ? "on the hearth" : "on an open fire")}; you have {have} within reach.{(fire ? "" : " A hearth in the room would spare some.")}\n[color=#998c75]You sleep here when night finds you within {Realm.HomeWithin:0} m of it.{(me.Bed >= 0 ? " The bed you pay for stands empty those nights." : "")}[/color]{(me.SleptHomeOn >= _realm.Day - 1 && me.NightWord != "" ? $"\n[color=#c9a227]{me.NightWord}[/color]" : "")}", ("folk:bedbreak", "Take it apart", true)));
+         }
+diff --git a/src/LivingWorld.Sim/Realm/RealmBuilt.cs b/src/LivingWorld.Sim/Realm/RealmBuilt.cs
+index c7bd777..6acb15e 100644
+--- a/src/LivingWorld.Sim/Realm/RealmBuilt.cs
++++ b/src/LivingWorld.Sim/Realm/RealmBuilt.cs
+@@ -9,6 +9,11 @@ public sealed partial class Stead
+     /// them. Doorways and gaps are not in it. While nobody has said, every square built on is taken to be in the way like a wall.
+     /// </summary>
+     public readonly List<(Point A, Point B)> Shut = new(); public bool Said { get; internal set; }
++    /// <summary>
++    /// The squares with something over them, a roof or a floor upstairs, if whoever built has said. While nobody has said, the land does not
++    /// ask: a room counts by its walls alone, as before.
++    /// </summary>
++    public readonly List<Point> Covered = new(); public bool RoofSaid { get; internal set; }
+     /// <summary>The walls that still stand: not those of squares others have pulled down.</summary>
+     internal List<(Point A, Point B)> Walls() { var mine = Squares(); var down = new HashSet<Point>(Down.Select(Square)); return Shut.Concat(Doors.Where(d => !d.Broken).Select(d => (d.A, d.B))).Where(e => (mine.Contains(e.A) || mine.Contains(e.B)) && !down.Contains(e.A) && !down.Contains(e.B)).ToList(); }
+     /// <summary>The middle of the two-metre square a spot lies in.</summary>
+@@ -34,10 +39,14 @@ public sealed partial class Realm
+     /// All that somebody has standing on the ground, the whole list each time. With it, if the caller knows, where the walls are: pairs of
+     /// squares side by side with a wall between them at ground level, doorways and gaps left out. Then people walk over what is only a floor
+     /// and through a doorway, and go round walls. Left out, every square is taken to be in the way, as before; an empty list is floors only.
++    /// And, if the caller knows, the squares with a roof or an upper floor over them (<see cref="RoofsIn"/>): then a room is only as shut
++    /// as its walls and what is over it together. Left out, nothing is asked about roofs.
+     /// </summary>
+-    public void SetBuilt(Settler who, Point[] cells, (Point A, Point B)[]? shut = null, (Point A, Point B)[]? doors = null)
++    public void SetBuilt(Settler who, Point[] cells, (Point A, Point B)[]? shut = null, (Point A, Point B)[]? doors = null, Point[]? roofed = null)
+     {
+         var st = _steads.Find(x => x.Keeper == who); if (st == null) { if (cells.Length == 0) return; _steads.Add(st = new Stead { Keeper = who }); }
++        var over = roofed?.Select(Stead.Square).Distinct().OrderBy(p => p.X).ThenBy(p => p.Y).ToList();
++        if (st.RoofSaid != (over != null) || over != null && !st.Covered.SequenceEqual(over)) { st.RoofSaid = over != null; st.Covered.Clear(); if (over != null) st.Covered.AddRange(over); who.Touch(); }
+         // Each wall as the two squares it stands between, whichever way round and however exactly the caller put it. What is not two squares side by side is no wall.
+         var pairs = shut?.Select(e => (A: Stead.Square(e.A), B: Stead.Square(e.B))).Where(e => Math.Abs(e.A.X - e.B.X) + Math.Abs(e.A.Y - e.B.Y) == 2).Distinct().ToList();
+         // A door is a wall with a way through it for those it opens to: it stands where the builder says one does, and only where walls are said at all.
+diff --git a/src/LivingWorld.Sim/Realm/RealmDoors.cs b/src/LivingWorld.Sim/Realm/RealmDoors.cs
+index 1374127..c7c7a6c 100644
+--- a/src/LivingWorld.Sim/Realm/RealmDoors.cs
++++ b/src/LivingWorld.Sim/Realm/RealmDoors.cs
+@@ -48,6 +48,21 @@ public sealed partial class Realm
+         static Point Middle(int x, int y) => new(x * Lots.Cell + Lots.Cell / 2, y * Lots.Cell + Lots.Cell / 2);
+     }
+ 
++    /// <summary>
++    /// The squares of what has been built by hand that have something over them, as <see cref="SetBuilt"/> wants them: a roof piece at any
++    /// height, or a floor upstairs. The middles of the squares on the map (y north).
++    /// </summary>
++    public static Point[] RoofsIn(IEnumerable<Lot> lots)
++    {
++        var over = new HashSet<(int X, int Y)>();
++        foreach (var lot in lots) foreach (var p in lot.Pieces)
++        {
++            if (Lots.PartOf(p.Piece) is not { } part || part.Fit == LivingWorld.Sim.Fit.Edge || !(part.Role == Role.Roof || part.Role == Role.Floor && Lots.FloorOf(p) > 0)) continue;
++            over.Add(((int)MathF.Floor((lot.X + p.X) / Lots.Cell), (int)MathF.Floor(-(lot.Z + p.Z) / Lots.Cell)));
++        }
++        return over.OrderBy(s => s).Select(s => new Point(s.X * Lots.Cell + Lots.Cell / 2, s.Y * Lots.Cell + Lots.Cell / 2)).ToArray();
++    }
++
+     /// <summary>Takes the doors as the builder now says they stand. A door that is still there keeps its lock and its damage; one that is gone takes them with it. True if anything changed.</summary>
+     bool SetDoors(Stead st, List<(Point A, Point B)>? doors)
+     {
+@@ -62,7 +77,7 @@ public sealed partial class Realm
+     /// <summary>The doors a thief has to get through to a spot on somebody's building: those in the walls of its room, if the room is shut all round. Empty where it stands open anyway.</summary>
+     public IReadOnlyList<Door> DoorsBefore(Settler keeper, Point at)
+     {
+-        if (SteadOf(keeper) is not { Said: true } st || st.Doors.Count == 0 || Room(st, at) is not { Open: 0 } room) return Array.Empty<Door>();
++        if (SteadOf(keeper) is not { Said: true } st || st.Doors.Count == 0 || Room(st, at) is not { Open: 0 } room || OpenToTheSky(st, room.Squares) > 0) return Array.Empty<Door>();     // over a wall with no roof behind it, nobody needs the door
+         return st.Doors.Where(d => !d.Broken && room.Squares.Contains(d.A) != room.Squares.Contains(d.B)).ToList();
+     }
+     /// <summary>True if every way in to that spot is through a locked door.</summary>
+diff --git a/src/LivingWorld.Sim/Realm/RealmHome.cs b/src/LivingWorld.Sim/Realm/RealmHome.cs
+index b81291c..1ff5b17 100644
+--- a/src/LivingWorld.Sim/Realm/RealmHome.cs
++++ b/src/LivingWorld.Sim/Realm/RealmHome.cs
+@@ -90,13 +90,24 @@ public sealed partial class Realm
+         }
+         return (room, shut, open);
+     }
++    /// <summary>How many squares of a room have nothing over them. None where nobody has said what is roofed.</summary>
++    static int OpenToTheSky(Stead st, HashSet<Point> room) => st.RoofSaid ? room.Count(q => !st.Covered.Contains(q)) : 0;
+     /// <summary>
+-    /// How far a spot on somebody's building is walled in, 0 to 1. Where the walls are known: how much of the way round its room is wall; a
+-    /// doorway is open, and so is the edge of a floor with nothing on it. Where they are not: the part of the eight squares round it built on.
++    /// How much of the room a spot on somebody's building lies in has a roof or an upper floor over it, 0 to 1. Null where nobody has said
++    /// what is roofed or where the walls are, or off their squares.
++    /// </summary>
++    public double? RoofOver(Settler keeper, Point at) => SteadOf(keeper) is { Said: true, RoofSaid: true } st && Room(st, at) is { } r ? 1 - OpenToTheSky(st, r.Squares) / (double)r.Squares.Count : null;
++    /// <summary>
++    /// How far a spot on somebody's building is shut in, 0 to 1. Where the walls are known: how much of the way round its room is wall; a
++    /// doorway is open, and so is the edge of a floor with nothing on it. Where what is roofed is known too, the sky over each square of the
++    /// room is one more side, shut where something is over it: walls with no roof keep the wind off a small room and little off a big one.
++    /// Where the walls are not known: the part of the eight squares round it built on.
+     /// </summary>
+     public double Walled(Settler keeper, Point at)
+     {
+-        if (SteadOf(keeper) is not { } st) return 0; if (st.Said) return Room(st, at) is { } r && r.Shut + r.Open > 0 ? r.Shut / (double)(r.Shut + r.Open) : 0; int n = 0;
++        if (SteadOf(keeper) is not { } st) return 0;
++        if (st.Said) { if (Room(st, at) is not { } r || r.Shut + r.Open == 0) return 0; if (!st.RoofSaid) return r.Shut / (double)(r.Shut + r.Open); int sky = OpenToTheSky(st, r.Squares); return (r.Shut + r.Squares.Count - sky) / (double)(r.Shut + r.Open + r.Squares.Count); }
++        int n = 0;
+         for (int dx = -2; dx <= 2; dx += 2) for (int dy = -2; dy <= 2; dy += 2) { if (dx == 0 && dy == 0) continue; double x = at.X + dx, y = at.Y + dy; foreach (var p in st.Cells) if (Math.Abs(p.X - x) <= 1 && Math.Abs(p.Y - y) <= 1) { n++; break; } }
+         return n / 8.0;
+     }
+@@ -133,6 +144,7 @@ public sealed partial class Realm
+             who.NightWord = $"You slept in your own bed. {(need == 1 ? "One log" : $"{need} logs")} {(hearth != null ? "on the hearth" : "on the fire")} kept the frost out."; return;
+         }
+         int bites = (int)Math.Round(ColdBites * (1 - WallsKeepOff * walled)); who.Slept = Night.Cold; who.Weaken(bites, ColdLeaves);
++        if (RoofOver(who, bed.At) is < 1) { who.NightWord = $"There is no roof over your bed, and the cold came down on it. {(need == 1 ? "One log" : $"{need} logs")} would have kept the frost off; a roof would spare some."; return; }
+         who.NightWord = walled >= 0.6 ? $"The walls kept the wind off your bed, but with no fire the cold got in. {(need == 1 ? "One log" : $"{need} logs")} would have kept it out." : $"Your bed was nearly as cold as the open ground. {need} logs would have kept the frost off; walls round it would spare some.";
+     }
+ }
+diff --git a/tests/LivingWorld.Tests/Home.cs b/tests/LivingWorld.Tests/Home.cs
+index 83069d9..ffca343 100644
+--- a/tests/LivingWorld.Tests/Home.cs
++++ b/tests/LivingWorld.Tests/Home.cs
+@@ -93,4 +93,37 @@ public class Home
+         // Two nights away: nobody minds it.
+         var away = new Point(patch[4].X + 500, patch[4].Y); Night(r, who, away); Night(r, who, away); Assert.NotEqual(LivingWorld.Sim.Night.Home, who.Slept); Assert.False(r.KeeperAbout(chest!));
+     }
++
++    [Fact]
++    public void ARoofIsOneMoreSideOfARoomAndWallsWithoutOneAreAYard()
++    {
++        var (r, who, patch) = AtHome(1, 3); var walls = Hut(patch); var bed = r.MakeBed(who, patch[4]); Assert.NotNull(bed); who.Take(Stuff.Block, Realm.BlocksForAHearth); who.Take(Ware.Plank, Realm.PlanksForAHearth + Realm.PlanksForAChest); Assert.NotNull(r.MakeHearth(who, patch[5]));
++        // Nobody has said what is roofed: the room counts by its walls alone, as it always did. The square in the doorway is as good as outside, so the room is eight squares, eleven sides wall and three open.
++        r.SetBuilt(who, patch, walls); Assert.Null(r.RoofOver(who, bed!.At)); Assert.Equal(11 / 14.0, r.Walled(who, bed.At), 9); Assert.Equal(1, r.LogsANight(bed));
++        // Said, and nothing over it: the sky over each of the eight squares is an open side too. The same walls spare a log less.
++        r.SetBuilt(who, patch, walls, null, Array.Empty<Point>()); Assert.Equal(0, r.RoofOver(who, bed.At)); Assert.Equal(11 / 22.0, r.Walled(who, bed.At), 9); Assert.Equal(2, r.LogsANight(bed));
++        who.Restore(90); Night(r, who, patch[4]); Assert.Equal(LivingWorld.Sim.Night.Cold, who.Slept); int bitten = 90 - who.Health; Assert.Contains("no roof", who.NightWord);
++        // Half a roof is half the gain, and the page can say so. A whole one, and the room is shut but for its doorway.
++        r.SetBuilt(who, patch, walls, null, patch.Take(5).ToArray()); Assert.Equal(4 / 8.0, r.RoofOver(who, bed.At)!.Value, 9); Assert.Equal(15 / 22.0, r.Walled(who, bed.At), 9);
++        r.SetBuilt(who, patch, walls, null, patch); Assert.Equal(1, r.RoofOver(who, bed.At)); Assert.Equal(19 / 22.0, r.Walled(who, bed.At), 9); Assert.Equal(1, r.LogsANight(bed));
++        who.Restore(90); Night(r, who, patch[4]); Assert.Equal(LivingWorld.Sim.Night.Cold, who.Slept); Assert.InRange(90 - who.Health, 1, bitten - 1); Assert.DoesNotContain("no roof", who.NightWord);
++        // With a log by the bed the night under the roof is warm.
++        who.Take(Ware.Log, 1); who.Restore(90); Night(r, who, patch[4]); Assert.Equal(LivingWorld.Sim.Night.Home, who.Slept); Assert.Equal(0, who.Has(Ware.Log));
++        // A door in the doorway stands before whoever comes for a chest only while there is a roof: over a wall with none, nobody needs the door.
++        var doors = new[] { (patch[1], new Point(patch[1].X, patch[1].Y - 2)) }; if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); r.StepDay(); var chest = r.MakeChest(who, patch[3]); Assert.NotNull(chest);
++        r.SetBuilt(who, patch, walls, doors, patch); Assert.Single(r.DoorsBefore(who, chest!.At)); double roofed = r.Within(chest); Assert.Equal(1, roofed, 9);
++        r.SetBuilt(who, patch, walls, doors, patch.Skip(1).ToArray()); Assert.Empty(r.DoorsBefore(who, chest.At)); Assert.True(r.Within(chest) < roofed);
++        r.SetBuilt(who, patch, walls, doors); Assert.Single(r.DoorsBefore(who, chest.At)); Assert.Null(r.RoofOver(who, bed.At));
++        // Saved and read again the roof is still there.
++        r.SetBuilt(who, patch, walls, doors, patch.Take(5).ToArray()); var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })); Assert.Equal(5 / 9.0, back.Land.Realm.RoofOver(back.You, bed.At)!.Value, 9);
++    }
++
++    [Fact]
++    public void WhatIsRoofedIsReadOffThePieces()
++    {
++        // Two squares with a floor each. A slate slope over the first, a floor upstairs over the second, and a third square with only a ridge and a beam by it.
++        var lot = new Lot { X = 10, Z = -20 }; foreach (float x in new[] { 1f, 3f, 5f }) lot.Pieces.Add(new Laid("floor_plank", x, 0, 1, 0));
++        lot.Pieces.Add(new Laid("roof_slate_slope", 1, 3, 1, 0)); lot.Pieces.Add(new Laid("floor_plank", 3, 3, 1, 0)); lot.Pieces.Add(new Laid("roof_ridge", 5, 3, 0, 0)); lot.Pieces.Add(new Laid("beam_oak", 5, 3, 0, 0));
++        var over = Realm.RoofsIn(new[] { lot }); Assert.Equal(new[] { new Point(11, 19), new Point(13, 19) }, over);
++    }
+ }
+-- 
+2.43.0
+

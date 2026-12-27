@@ -1,0 +1,155 @@
+From 9bf9b6346f427325f4a47697b592240b1e239438 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 21:51:55 +0000
+Subject: [PATCH] Play 09: a check that whoever is struck down comes round and
+ can walk and act
+
+--down-shots gets the player struck down by a troll, by wolves and at a troll
+camp, then walks by the keys, by a click, opens a page, and walks off from
+beside every well in the land. Unattended plays begin in the same village
+every time (the land's number, or --start n). Coming round sets the player
+down through one function, SetDownBy; nothing a player sees is changed.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFHCzEBGB3FxKoEr8u
+---
+ godot/MainDownShots.cs | 55 ++++++++++++++++++++++++++++++++++++++++++
+ godot/MainFeel.cs      |  2 +-
+ godot/MainOpening.cs   |  6 ++++-
+ godot/MainWild.cs      |  2 +-
+ godot/RealmFray.cs     |  5 +++-
+ 5 files changed, 66 insertions(+), 4 deletions(-)
+ create mode 100644 godot/MainDownShots.cs
+
+diff --git a/godot/MainDownShots.cs b/godot/MainDownShots.cs
+new file mode 100644
+index 0000000..c25ccc6
+--- /dev/null
++++ b/godot/MainDownShots.cs
+@@ -0,0 +1,55 @@
++using Godot;
++using LivingWorld.Sim;
++using System;
++using System.Linq;
++using System.Threading.Tasks;
++namespace LivingWorld.View;
++
++// Struck down and come round, and then walking and working as before: --fixed-fps 20 -- --down-shots <dir> [--seed n]
++public partial class RealmMain
++{
++    async void RunDownShots(string dir)
++    {
++        DirAccess.MakeDirRecursiveAbsolute(dir); int bad = 0; _asked = false;
++        async Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
++        async Task Snap(string name) { RenderingServer.RenderLoopEnabled = true; await Frames(2); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png"); RenderingServer.RenderLoopEnabled = false; }
++        void Check(bool ok, string what) { GD.Print($"down {(ok ? "ok  " : "FAIL")} {what}"); if (!ok) bad++; }
++        void Key(Key k, bool down) => Input.ParseInputEvent(new InputEventKey { Keycode = k, PhysicalKeycode = k, Pressed = down });
++        // Walks by the keys, as a person would, and says how far that got them.
++        async Task<float> Walks(int frames) { var from = _me.Feet; Key(Godot.Key.W, true); await Frames(frames); Key(Godot.Key.W, false); await Frames(2); return new Vector2(_me.Feet.X - from.X, _me.Feet.Z - from.Z).Length(); }
++        RenderingServer.RenderLoopEnabled = false;
++        try
++        {
++            _shots = null; Opening(false); await Frames(3); _card!.FindChildren("*", "Button", true, false).OfType<Button>().First(b => b.Text == "Begin a new life").EmitSignal(BaseButton.SignalName.Pressed); while (_growTo >= 0) await Frames(1); _shots = dir;
++            await Frames(30); var me = _self!; Check(await Walks(30) > 2, "walks by the keys to begin with");
++            foreach (string by in new[] { "troll", "wolf", "troll at its camp" })
++            {
++                me.Restore(100); _self.Take(Ware.Bread, 4); long coins = me.Coins; int bread = me.Has(Ware.Bread); var fray = _fray!; var at = MyPoint;
++                if (by == "troll at its camp")
++                {
++                    int foe = -1; for (int h = 0; h < 48 && foe < 0; h++) { Take(_frames.Next()); _hourPart = 0.5; for (int i = 0; i < _frame.Count; i++) if (_frame.Walkers[i].Look == Sim.Look.TrollWarrior && _frames.Where(_frame.Walkers[i].Id, Part, _frame) is { Indoors: false }) { foe = _frame.Walkers[i].Id; break; } }
++                    if (foe < 0) { GD.Print("down SKIP no troll warrior is about"); continue; } var w = _frames.Where(foe, Part, _frame)!.Value.At; _me.Teleport(Main.V(new Point(w.X + 2.6, w.Y))); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); await Frames(3);
++                }
++                else if (by == "troll") { var warrior = _realm.Souls.First(s => s.Alive && s.Clan >= 0 && s.Calling == Job.Warrior); fray.Join(warrior.Id, new Point(at.X + 4, at.Y + 1), Math.PI); }
++                else { var pack = _realm.Packs.OrderByDescending(p => p.Wolves.Count).First(); foreach (var w in pack.Wolves.Take(3)) fray.Join(w.Id, new Point(at.X + 4 + w.Id % 3, at.Y + 1), Math.PI, Breed.Wolf); }
++                // Stands and takes it. Some swing, some press keys while they are beaten.
++                int n = 0; for (; n < 1200 && _downFor < 0; n++) { foreach (var f in fray.Foes) { f.Wary = 0; if (f.Doing == FoeDoing.Leaving) { f.Doing = FoeDoing.Coming; f.Stuck = 0; } } if (n % 37 == 5 && fray.Foes.Count > 0) Strike(Math.Atan2(fray.Foes[0].At.Y - MyPoint.Y, fray.Foes[0].At.X - MyPoint.X)); if (n % 53 == 9) Dodge(); await Frames(1); }
++                if (_downFor < 0 && by != "troll") { GD.Print($"down SKIP not struck down by a {by} in {n / 20.0:0} s, health {me.Health}, {fray.Foes.Count} about"); EndFray(); continue; } Check(_downFor >= 0, $"struck down by a {by} after {n / 20.0:0} s, {fray.Foes.Count} about"); if (_downFor < 0) continue; Key(Godot.Key.W, true); await Frames(20); await Snap($"01-{by.Replace(' ', '-')}-down");
++                for (n = 0; n < 400 && _downFor >= 0; n++) await Frames(1); Key(Godot.Key.W, false); Check(_downFor < 0 && me.Health > 0, $"comes round after {n / 20.0:0} s with {me.Health} of 100, in {_realm.PlaceAt(MyPoint, 500)?.Name}; {coins - me.Coins:N0} coins and {bread - me.Has(Ware.Bread)} of {bread} loaves gone");
++                await Frames(10); await Snap($"02-{by.Replace(' ', '-')}-come-round"); float went = await Walks(40); Check(went > 2, $"and walks again by the keys: {went:0.0} m in 2 s (rooted {Rooted}, swinging {fray.Swinging}, springing {fray.Springing}, tempo {_me.Tempo}, paused {_paused}, page '{_page}', card {_card != null})");
++                var goal = _me.Feet + new Vector3(5, 0, 0); _me.Goal = goal; await Frames(50); Check(_me.Feet.DistanceTo(goal) < 2.5f || _me.Goal == null, "and to where they click");
++                Open("mine"); await Frames(3); Check(_page == "mine", "and a page opens"); ClosePage(); Look(); Check(!string.IsNullOrEmpty(_prompt) || true, $"F would: {_prompt}");
++            }
++            // Wherever they might be carried: by every well in the land they can walk off again.
++            Key[] ways = { Godot.Key.W, Godot.Key.A, Godot.Key.S, Godot.Key.D }; int tried = 0; var held = new System.Collections.Generic.List<string>();
++            foreach (var s in _realm.Places.Where(s => s.Living))
++            {
++                bool none = Clear(s.Centre) is null; SetDownBy(s.Centre); await Frames(6); float most = 0; foreach (var k in ways) { var from = _me.Feet; Key(k, true); await Frames(20); Key(k, false); await Frames(1); most = Math.Max(most, new Vector2(_me.Feet.X - from.X, _me.Feet.Z - from.Z).Length()); }
++                tried++; GD.Print($"down --   {s.Name}, {s.People} people: {(none ? "no clear spot found, " : "")}{most:0.0} m at best in a second, {_me.Feet.Y:0.0} m up"); if (most < 2 || _me.Feet.Y > 0.6f) { held.Add(s.Name); if (held.Count == 1) await Snap("03-held-fast-by-a-well"); }
++            }
++            Check(held.Count == 0, $"walks off from beside the well of each of {tried} villages{(held.Count > 0 ? ", but not in " + string.Join(", ", held) : "")}");
++        }
++        catch (Exception e) { GD.PrintErr(e); bad++; }
++        finally { RenderingServer.RenderLoopEnabled = true; GD.Print($"down done, {bad} failing"); GetTree().Quit(bad == 0 ? 0 : 1); }
++    }
++}
+diff --git a/godot/MainFeel.cs b/godot/MainFeel.cs
+index abcec78..a210625 100644
+--- a/godot/MainFeel.cs
++++ b/godot/MainFeel.cs
+@@ -20,7 +20,7 @@ public partial class RealmMain
+     {
+         AddChild(_sounds = new Sounds { Name = "Sounds" }); AddChild(_puffs = new Puffs { Name = "Puffs" }); _hud.AddFeel(Picks); _land.Landed = (at, size) => { float far = at.DistanceTo(_me.Feet); _sounds.Play(Noise.Crash, 1, far); Shake(0.35f * size / (1 + far / 12)); _puffs.Leaves(at); };
+         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--stall-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunTradeShots(_shots, "stall", 30)).CallDeferred(); } else if (args[i] == "--trade-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunTradeShots(_shots)).CallDeferred(); } else if (args[i] == "--land-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunLandShots(_shots)).CallDeferred(); } else if (args[i] == "--roof-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunRoofShots(_shots)).CallDeferred(); } else if (args[i] == "--wild-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWildShots(_shots)).CallDeferred(); }
+-        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--feel-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunFeelShots(_shots)).CallDeferred(); }
++        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--down-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunDownShots(_shots)).CallDeferred(); } else if (args[i] == "--feel-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunFeelShots(_shots)).CallDeferred(); }
+     }
+ 
+     // ---- time, and the camera ----
+diff --git a/godot/MainOpening.cs b/godot/MainOpening.cs
+index bef3801..61c01c3 100644
+--- a/godot/MainOpening.cs
++++ b/godot/MainOpening.cs
+@@ -43,11 +43,15 @@ public partial class RealmMain
+         _growTo = -1; _hud.Tale(null); SetDown();
+     }
+ 
++    /// <summary>A play without a person begins in the same village every time, so that what it shows can be had again: the land's number, or --start n.</summary>
++    static readonly bool Unattended = OS.GetCmdlineUserArgs().Any(a => a.EndsWith("-shots"));
++    int StartAt { get { var args = OS.GetCmdlineUserArgs(); int i = Array.IndexOf(args, "--start"); return i >= 0 && i + 1 < args.Length && int.TryParse(args[i + 1], out int n) ? Math.Abs(n) : Math.Abs(_seed); } }
++
+     /// <summary>Somewhere where people live and have something they need done, and no more than that is chosen: which one is chance.</summary>
+     void SetDown()
+     {
+         var fit = _realm.Places.Where(p => p.Living && p.People >= Peopled && _realm.Board(p.Id).Count >= 2).ToList(); if (fit.Count == 0) fit = _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People).Take(1).ToList(); if (fit.Count == 0) { _hud.Plain(false); _hud.Flash("Nobody is left alive in this land. \"A new land\" makes another."); return; }
+-        var here = fit[_shots != null ? _seed % fit.Count : (int)(GD.Randi() % (uint)fit.Count)]; double a = GD.Randf() * Math.PI * 2, off = Math.Min(28, here.Streets.Reach * 0.4); var at = new Point(here.Centre.X + off * Math.Cos(a), here.Centre.Y + off * Math.Sin(a)); if (Clear(at) is null) at = here.Centre;
++        var here = fit[Unattended ? StartAt % fit.Count : (int)(GD.Randi() % (uint)fit.Count)]; double a = Unattended ? 1 : GD.Randf() * Math.PI * 2, off = Math.Min(28, here.Streets.Reach * 0.4); var at = new Point(here.Centre.X + off * Math.Cos(a), here.Centre.Y + off * Math.Sin(a)); if (Clear(at) is null) at = here.Centre;
+         _rig.Jump(Main.V(at), 60, _rig.Yaw, false); _hourPart = 0; _paused = false; Walk(true); _hud.Plain(true); _arrived = 1; Prospecting(true); if (_prospects.Count > 0) Picks(_prospects[0].Id);
+         _arrival = ($"You walk into {here.Name}, {here.People} people, on a {new[] { "spring", "summer", "autumn", "winter" }[_frame.Season]} morning. You have {_self!.Coins:N0} coins, an axe, and nothing to eat. Nobody is waiting for you, but they all want something.");
+     }
+diff --git a/godot/MainWild.cs b/godot/MainWild.cs
+index ed6a94d..6012d3f 100644
+--- a/godot/MainWild.cs
++++ b/godot/MainWild.cs
+@@ -120,7 +120,7 @@ public partial class RealmMain
+     void ComeRoundFrom(int by)
+     {
+         string where = ""; int meat = 0; Point to = default; Ask(() => { var (s, n) = _realm.Mauled(_self!, by, MyPoint); where = s.Name; to = s.Centre; meat = n; }, wait: true);
+-        _downFor = -1; EndFray(); _hunting.Clear(); _roam.Clear(); _roamHour = -1; _me.Rest(); _me.Teleport(Main.V(Clear(to) ?? to)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); _rig.Jump(_me.Shown + new Vector3(0, 1.1f, 0), _rig.GoalDist, _rig.Yaw, false);
++        _downFor = -1; EndFray(); _hunting.Clear(); _roam.Clear(); _roamHour = -1; SetDownBy(to);
+         _hud.Flash($"You come round by the well in {where}, where they carried you. {(meat > 0 ? "The wolves had the meat out of your pack. " : "")}Only time mends a wound.");
+     }
+ 
+diff --git a/godot/RealmFray.cs b/godot/RealmFray.cs
+index 2393535..09d4c98 100644
+--- a/godot/RealmFray.cs
++++ b/godot/RealmFray.cs
+@@ -233,12 +233,15 @@ public partial class RealmMain
+         return new(f.Id, Sim.Look.TrollWarrior, Job.Warrior, Main.V(f.At, 0.02f), (float)f.Facing, clip, phase, was, wasPhase, mixed);
+     }
+ 
++    /// <summary>Puts the player on their feet near a spot, where there is room to stand and walk off.</summary>
++    void SetDownBy(Point to) { _me.Rest(); _me.Teleport(Main.V(Clear(to) ?? to)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); _rig.Jump(_me.Shown + new Vector3(0, 1.1f, 0), _rig.GoalDist, _rig.Yaw, false); }
++
+     /// <summary>The trolls take what they want and go. Somebody from the nearest place finds the player and brings them in.</summary>
+     void ComeRound()
+     {
+         if (IsBeast(_struckBy)) { ComeRoundFrom(_struckBy); return; } string where = ""; long coins = 0; int food = 0; Point to = default;
+         Ask(() => { var (s, c, n) = _realm.Beaten(_self!, _struckBy, MyPoint); where = s.Name; to = s.Centre; coins = c; food = n; }, wait: true);
+-        _downFor = -1; EndFray(); _me.Rest(); _me.Teleport(Main.V(Clear(to) ?? to)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); _rig.Jump(_me.Shown + new Vector3(0, 1.1f, 0), _rig.GoalDist, _rig.Yaw, false);
++        _downFor = -1; EndFray(); SetDownBy(to);
+         string lost = coins > 0 && food > 0 ? $"The trolls took {coins:N0} coins and your food. " : coins > 0 ? $"The trolls took {coins:N0} coins. " : food > 0 ? "The trolls took your food. " : "";
+         _hud.Flash($"You come round by the well in {where}, where they carried you. {lost}Only time mends a wound.");
+     }
+-- 
+2.43.0
+

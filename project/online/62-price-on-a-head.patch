@@ -1,0 +1,249 @@
+From 5d9b70fc17e8d2c6e1425b4412ac99ca9431e1d1 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 00:06:20 +0000
+Subject: [PATCH] Whoever strikes down somebody a village is looking for, in
+ that village, has brought them in
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/OnlineBuild.cs                        | 12 ++++++
+ godot/OnlineMain.cs                         |  2 +-
+ src/LivingWorld.Net/Dealings.cs             |  6 ++-
+ src/LivingWorld.Net/DealingsLaw.cs          | 18 +++++++++
+ src/LivingWorld.Net/HostFray.cs             | 33 +++++++++++++++--
+ tests/LivingWorld.Net.Tests/SharedFights.cs | 41 +++++++++++++++++++++
+ 6 files changed, 106 insertions(+), 6 deletions(-)
+
+diff --git a/godot/OnlineBuild.cs b/godot/OnlineBuild.cs
+index 43f450939..8ffffa9f9 100644
+--- a/godot/OnlineBuild.cs
++++ b/godot/OnlineBuild.cs
+@@ -116,6 +116,18 @@ public partial class OnlineMain
+         _visit.Do("mine"); await Till(() => Tell() != null, 5); await wait(0.4); await snap("1-to-tell"); if (Tell() is { Can: true }) _visit.Do("tellof"); await Till(() => Tell() is { Can: false }, 4); await wait(0.4); await snap("2-told"); GD.PrintErr($"tell: told '{string.Join(" / ", _told)}'");
+     }
+ 
++    /// <summary>For trying it without hands, with somebody at the server whom the village is looking for: they hear of it at the well, find them, and strike them down.</summary>
++    async Task Bounty(Func<double, Task> wait, Func<string, Task> snap)
++    {
++        async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.1); }
++        bool Offers(string id) => _visit.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Can && k.Id == id) == true;
++        await wait(5); for (int i = 0; i < 6 && !Offers("jobs") && !Offers("wanted"); i++) { _visit.Do("close"); await wait(0.4); _visit.Do("use"); await Till(() => _visit.Page != null, 3); }
++        if (!Offers("wanted")) { _visit.Do("jobs"); await Till(() => Offers("wanted"), 4); } await wait(0.4); await snap("1-talk-at-the-well"); _visit.Do("wanted"); await Till(() => _visit.Page?.Title.StartsWith("Looked for") == true, 4); await wait(0.4); await snap("2-looked-for");
++        _visit.Do("close"); _visit.Say("Where are they?"); var from = MyPoint; await Till(() => Map.Distance(from, MyPoint) > 5, 8); await wait(3); _visit.Do("use"); await Till(() => _visit.Page != null, 4); await wait(0.4); await snap("3-it-is-they"); _visit.Do("close"); _visit.Do("arm"); await wait(1);
++        string had = _visit.Stands.Purse; for (int i = 0; i < 14 && !_told.Any(t => t.Contains("takes them")); i++) { _visit.Strike(0); await wait(1.2); if (i == 1) await snap("4-struck"); } await snap("5-brought-in"); await wait(1.5); await snap("6-paid");
++        GD.PrintErr($"tell: purse '{had}' then '{_visit.Stands.Purse}', told '{string.Join(" / ", _told)}'");
++    }
++
+     /// <summary>For trying it without hands, with somebody at the server who keeps a bar near by: in at the door, and an evening at it.</summary>
+     async Task Evening(Func<double, Task> wait, Func<string, Task> snap)
+     {
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index 839e8d8cb..345069e96 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -202,7 +202,7 @@ public partial class OnlineMain : Node3D
+         if (OS.GetCmdlineUserArgs().Contains("--blunder")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Blunder(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--old-timber")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await OldTimber(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--assault")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Assault(Wait, Snap); GetTree().Quit(0); return; }
+-        if (OS.GetCmdlineUserArgs().Contains("--chest")) { while (!_begun && _visit.Gone == null) await Wait(0.5); if (OS.GetCmdlineUserArgs().Contains("--tell")) await Telling(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--peace")) await Peace(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--evening")) await Evening(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--door")) await Doorstep(Wait, Snap); else await Coffer(Wait, Snap); GetTree().Quit(0); return; }
++        if (OS.GetCmdlineUserArgs().Contains("--chest")) { while (!_begun && _visit.Gone == null) await Wait(0.5); if (OS.GetCmdlineUserArgs().Contains("--tell")) await Telling(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--bounty")) await Bounty(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--peace")) await Peace(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--evening")) await Evening(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--door")) await Doorstep(Wait, Snap); else await Coffer(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--wayward")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wayward(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--gift")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Gift(Wait, Snap); GetTree().Quit(0); return; }
+         for (int i = 0; i < 240 && (!_begun || Friend == null) && _visit.Gone == null; i++) { if (_begun) { _visit.Say("Is anybody there?"); if (i % 8 == 7) _me.Goal = Main.V(_frame!.Places.OrderByDescending(p => p.People).First().Centre); } await Wait(0.6); } _me.Goal = null; _visit.Say("Here."); await Wait(0.6);
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index d3096d7b4..31c49ab8c 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -167,7 +167,7 @@ sealed partial class Dealings
+     public Sheet? Write()
+     {
+         if (_page == "") return null; var parts = _page.Split(':'); int id = parts.Length > 1 ? int.Parse(parts[1]) : -1;
+-        var sheet = parts[0] switch { "trade" => Trade(id), "chest" => ChestPage(id), "home" => HomePage(), "lodge" => LodgePage(), "ruin" => RuinPage(), "bunk" => BunkPage(), "bar" => BarPage(), "door" => DoorPage(), "evening" => EveningPage(), "booth" => Theirs(id), "hand" => Hands(id), "person" => Person(id), "gift" => Gift(id), "jobs" => Jobs(), "beds" => Beds(), "stall" => Stall(), "mine" => MyPage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => ByWell(Slack) || BySomebody() || _realm.ShopAt(Me, At) != null ? Of(GuildPage) : null, "muster" => ByWell(Slack) || BySomebody() ? Of(MusterPage) : null, _ => null };
++        var sheet = parts[0] switch { "trade" => Trade(id), "chest" => ChestPage(id), "home" => HomePage(), "lodge" => LodgePage(), "ruin" => RuinPage(), "bunk" => BunkPage(), "bar" => BarPage(), "door" => DoorPage(), "evening" => EveningPage(), "booth" => Theirs(id), "hand" => Hands(id), "person" => Person(id), "gift" => Gift(id), "jobs" => Jobs(), "wanted" => WantedPage(), "beds" => Beds(), "stall" => Stall(), "mine" => MyPage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => ByWell(Slack) || BySomebody() || _realm.ShopAt(Me, At) != null ? Of(GuildPage) : null, "muster" => ByWell(Slack) || BySomebody() ? Of(MusterPage) : null, _ => null };
+         if (sheet == null) { _page = ""; _offered.Clear(); return null; }
+         foreach (var l in sheet.Lines) foreach (var k in l.Knobs) if (k.Can) _offered.Add(k.Id);
+         return sheet;
+@@ -228,6 +228,7 @@ sealed partial class Dealings
+     {
+         if (Near.FirstOrDefault(n => n.Id == id).Deals is not { } them) return null; Drink(); them.Drink();       // so that the land knows where both of them stand
+         if (!_realm.Beside(Me, them.Me)) return null; var lines = new List<Line>();
++        if (SoughtHere(them.Me, them.At) is { } w) lines.Add(new($"[color=#d08770]{w.Place.Name} is looking for them, for {w.For}.[/color] {Worth(w.Price)} They are brought in by being struck down here."));
+         bool lets = Yards.Find(Who)?.Helpers.Contains(them.Who) == true, letsMe = Yards.Find(them.Who)?.Helpers.Contains(Who) == true;
+         lines.Add(new((lets ? "They may build on your houses, and take down what they put up themselves." : "You could let them build on your houses. They pay for what they put up, and can take down nothing of yours. Rent for the ground is yours to pay.") + (letsMe ? " You may build on theirs." : ""), new Knob($"{(lets ? "nohelp" : "help")}:{id}", lets ? "No more" : "Let them build", true)));
+         PeaceRows(lines, id, them); var offers = Offers(id, "give", "givecoins", w => them.Me.RoomFor(w) > 0); lines.AddRange(offers);
+@@ -261,6 +262,7 @@ sealed partial class Dealings
+         if (_realm.PlaceAt(At) is not { } s || !ByWell(Slack) && !BySomebody()) return null;
+         _board = _realm.Board(s.Id).OrderByDescending(j => j.Pay).Take(20).ToList(); var lines = new List<Line>();
+         if (_realm.Threats(s.Id).Count > 0) lines.Add(new("People talk of trolls near by.", new Knob("muster", "Hear what they say", true)));
++        if (_realm.WantedIn(s.Id).Count > 0) lines.Add(new("People talk of somebody the village is looking for.", new Knob("wanted", "Hear whom", true)));
+         if (_realm.Guilds.Any(g => g.Market == s.Market.Id)) lines.Add(new("Some of the crafts here keep a guild.", new Knob("guild", "Ask about them", true)));
+         WrongRows(lines);
+         lines.Add(new("", new Knob("beds", "Ask who has a bed for the night", true)));
+@@ -344,7 +346,7 @@ sealed partial class Dealings
+         var w = what.Split(':'); int N(int i) => int.Parse(w[i]); var stall = OwnStall(); var here = _realm.PlaceAt(At);
+         switch (w[0])
+         {
+-            case "trade" or "jobs" or "beds" or "stall" or "land" or "shop" or "guild" or "muster": Open(what); break;
++            case "trade" or "jobs" or "beds" or "stall" or "land" or "shop" or "guild" or "muster" or "wanted": Open(what); break;
+             case "buy" or "sell":
+                 bool buys = w[0] == "buy"; var ware = (Ware)N(2);
+                 if (_realm.Dealing(Me, N(1)).FirstOrDefault(b => b.What == ware && b.Sells == buys) is not { Count: > 0 } deal || (buys ? deal.Price > N(4) : deal.Price < N(4))) { _word = buys ? "They no longer have it at that price." : "They will not take it at that price now."; break; }
+diff --git a/src/LivingWorld.Net/DealingsLaw.cs b/src/LivingWorld.Net/DealingsLaw.cs
+index c035d440b..0bcf7d222 100644
+--- a/src/LivingWorld.Net/DealingsLaw.cs
++++ b/src/LivingWorld.Net/DealingsLaw.cs
+@@ -20,6 +20,24 @@ sealed partial class Dealings
+         rows.Add(new($"{string.Join("\n", all.Take(5).Select(One))}{(all.Count > 5 ? $"\nAnd {all.Count - 5} more." : "")}{(why != null ? "\n" + Faint(why) : "")}", new Knob("tellof", here != null ? $"Tell {here.Name}" : "Tell people", why == null)));
+     }
+ 
++    /// <summary>How near its houses a village still takes somebody in.</summary>
++    const double InTheVillage = 40;
++    /// <summary>What the village somebody stands in holds against them by name, if their face shows and this one may bring them in there. Null if it holds nothing, or it is not to be seen.</summary>
++    internal (Settlement Place, long Price, string For)? SoughtHere(Settler who, Point at)
++    {
++        if (who == Me || who.Hooded || _realm.PlaceAt(at, InTheVillage) is not { } s || _realm.FineOn(Me, s.Id) > 0) return null;
++        foreach (var w in _realm.WantedIn(s.Id)) if (w.Who == who) return (s, w.Price, w.For);
++        return null;
++    }
++    static string Worth(long price) => price > 0 ? $"{Coin(price)} coins of the fine to whoever brings them in, if they have it on them." : "There is nothing in it for whoever brings them in.";
++    /// <summary>Whom the village is looking for, what for, and what it gives for them. The rules are in RealmBounty.cs.</summary>
++    Sheet? WantedPage()
++    {
++        if (Hears() is not { } s) return null; var rows = new List<Line>(); var all = _realm.WantedIn(s.Id);
++        foreach (var (who, price, what) in all) rows.Add(new(who == Me ? $"You, for {what}. {s.Name} holds {Coin(_realm.FineOn(Me, s.Id))} coins against you." : $"A stranger, for {what}. {Worth(price)}"));
++        return new($"Looked for at {s.Name}", all.Count == 0 ? $"{s.Name} is looking for nobody." : $"Whoever strikes one of them down in {s.Name} has brought them in, and has done no wrong. The village gives its own part of what they pay. Those they harmed have their loss back first, so somebody with an empty purse is worth nothing. F beside somebody shows whether it is they, unless they hide their face.{(_realm.FineOn(Me, s.Id) > 0 ? "\n" + Faint("While you are looked for here yourself you can bring nobody in.") : "")}", rows.ToArray());
++    }
++
+     /// <summary>Those who have owned up to this one, to their face. It stands for as long as this one is in the land.</summary>
+     readonly HashSet<Settler> _ownedUp = new();
+     /// <summary>What another has done to this one that this one can hold against whoever stands before them: they saw the face and see it now, or the other has owned up.</summary>
+diff --git a/src/LivingWorld.Net/HostFray.cs b/src/LivingWorld.Net/HostFray.cs
+index fc4f0d5f0..a466ab3b1 100644
+--- a/src/LivingWorld.Net/HostFray.cs
++++ b/src/LivingWorld.Net/HostFray.cs
+@@ -32,6 +32,8 @@ public sealed partial class Host
+         public readonly Dictionary<int, Chaser> Chasers = new(); public readonly Dictionary<int, (Look Look, Job Job)> Beside = new();
+         /// <summary>Those who are striking back at them, whom they have struck of late, and who had hold of them when they went down.</summary>
+         public readonly Dictionary<int, Rival> Rivals = new(); public readonly HashSet<int> Struck = new(); public double RouseAt, StruckAt = -999; public int TakenBy = -1;
++        /// <summary>Where they were brought in when they went down, and what is said to them of it.</summary>
++        public (Settlement Place, string Say)? BroughtTo;
+         public bool Rooted(double now) => DownAt >= 0 || now < HeldUntil;
+     }
+     /// <summary>A troll this near has no choice but to fight; people this near count as company; from this far they see a fight; from this near those who will not fight run.</summary>
+@@ -139,7 +141,12 @@ public sealed partial class Host
+         var v = hit.Brawl; bool caught = Shielded(hit) && Math.Abs(Turn(hit.Facing, Math.Atan2(g.At.Y - hit.At.Y, g.At.X - hit.At.X))) <= Combat.ShieldArc;
+         int harm = Math.Max(1, (int)Math.Round(with.Harm * Duel.PersonTakes * (caught ? Combat.ShieldLets : 1))); var me = g.Deals.Me; var them = hit.Deals.Me;
+         // Whoever strikes first does wrong, whether or not anybody dies of it. Whoever strikes back does not, nor is every blow of one fight another wrong.
+-        if (!Recently(them, me))
++        if (!Recently(them, me) && g.Deals.SoughtHere(them, hit.At) is { } sought)
++        {
++            // The village would have done the same. If they strike back they begin it.
++            if (!(_forTheVillage.TryGetValue((me, them), out double told) && _time - told < Duel.Began)) g.Deals.Say($"{sought.Place.Name} is looking for them, and nobody here holds it against you."); _forTheVillage[(me, them)] = _time;
++        }
++        else if (!Recently(them, me))
+         {
+             if (!Recently(me, them) && them.Health > harm) { var deed = Realm.Wronged(CrimeKind.Blows, me, them, g.At, 0, g.Deals.Saw()); if (deed.Seen > 0) g.Deals.Say($"You struck first. {deed.Say}"); }
+             _began[(me, them)] = _time;
+@@ -248,6 +255,8 @@ public sealed partial class Host
+     }
+     /// <summary>Metres a second somebody makes who is running from a blow, and how far from home they still make for it. Whoever is out on the roads has only the road.</summary>
+     const double Runs = 4.6, ByHome = 600;
++    /// <summary>Blows on somebody a village is looking for, struck in that village, and when.</summary>
++    readonly Dictionary<(Settler By, Settler To), double> _forTheVillage = new();
+     bool Recently(Settler by, Settler to) => _began.TryGetValue((by, to), out double at) && _time - at < Duel.Began;
+ 
+     void Slain(Guest g, int troll, Point at, double facing) { Dies(troll, at, facing, true); long had = Realm.Slay(g.Deals.Me, troll); g.Deals.Say(had > 0 ? $"The troll is down. It had {had:N0} coins on it." : "The troll is down."); }
+@@ -256,9 +265,21 @@ public sealed partial class Host
+     {
+         var b = g.Brawl; var me = g.Deals.Me; b.DownAt = _time; b.DownBy = troll; b.Fray.Break(); b.Chasers.Clear(); g.Blow = null; g.Deals.Stop(); g.Deals.Do("close", _time); if (me.Riding) Realm.Mount(me, false); Tell(g, Blow.Down);
+         if (by == null) { g.Deals.Say("You are struck down."); return; }
+-        bool fair = Recently(me, by.Deals.Me); Realm.Fall(me, g.At, _o.Falls, fair); g.Deals.Say("You are killed.");
++        bool fair = Recently(me, by.Deals.Me);
++        if (BroughtIn(g, by) is { } said) { Realm.Fall(me, g.At, _o.Falls, fair); by.Deals.Say(said); _began.Remove((me, by.Deals.Me)); _began.Remove((by.Deals.Me, me)); return; }
++        Realm.Fall(me, g.At, _o.Falls, fair); g.Deals.Say("You are killed.");
+         by.Deals.Say(fair ? "They are dead. They began it, and nobody can hold it against you." : "They are dead. " + Realm.Wronged(CrimeKind.Killing, by.Deals.Me, me, g.At, 0, by.Deals.Saw()).Say); _began.Remove((me, by.Deals.Me)); _began.Remove((by.Deals.Me, me));
+     }
++    /// <summary>
++    /// If the village they fall in is looking for them, its people take them from whoever struck them down, and give the price for it.
++    /// They pay out of their purse before it falls, and stand in the stocks for the rest. Returns what is said to whoever did it.
++    /// </summary>
++    string? BroughtIn(Guest g, Guest by)
++    {
++        var b = g.Brawl; var me = g.Deals.Me; Realm.Drink(me, g.At); Realm.Drink(by.Deals.Me, by.At); if (Realm.PlaceAt(g.At) is not { } place || Realm.WhyNotBringIn(by.Deals.Me, me, place.Id) != null) return null;
++        var (paid, _, days, say) = Realm.BringIn(by.Deals.Me, me, place.Id); Answers(g); if (days > 0) b.HeldUntil = _time + Duel.Dark + days * Duel.StocksADay;
++        b.BroughtTo = (place, $"{place.Name} was looking for you, and you have been brought in. {Answered(paid, days)}"); g.Deals.Say($"You are struck down, and {place.Name} was looking for you."); return say;
++    }
+     /// <summary>The people they set about have beaten them down. They keep what they carry, and answer for what they did where those people live.</summary>
+     void HandedOver(Guest g)
+     {
+@@ -269,7 +290,13 @@ public sealed partial class Host
+     /// <summary>They come round where the nearest people live, badly hurt, and with whatever they were left.</summary>
+     void Rise(Guest g)
+     {
+-        var b = g.Brawl; var me = g.Deals.Me; if (b.TakenBy >= 0) { HandedOver(g); return; } var place = Realm.PlaceAt(g.At, 1e9)!; string lost = _o.Falls == Falls.Nothing ? "" : _o.Falls == Falls.Goods ? "Your coins and goods lie where you fell. " : "All you had on you lies where you fell. ";
++        var b = g.Brawl; var me = g.Deals.Me; if (b.TakenBy >= 0) { HandedOver(g); return; }
++        if (b.BroughtTo is { } to)
++        {
++            me.ComeRound(); b.BroughtTo = null; b.DownAt = -1; b.HitBy = null; b.Fray.Foes.Clear(); b.Fray.Allies.Clear(); b.Beside.Clear(); Move(g, Clear(to.Place.Centre)); if (b.HeldUntil > _time) Tell(g, Blow.Held);
++            g.Deals.Say(to.Say + (_o.Falls == Falls.Nothing ? "" : " What else you had on you lies where you fell.")); return;
++        }
++        var place = Realm.PlaceAt(g.At, 1e9)!; string lost = _o.Falls == Falls.Nothing ? "" : _o.Falls == Falls.Goods ? "Your coins and goods lie where you fell. " : "All you had on you lies where you fell. ";
+         if (b.DownBy >= 0) { var (where, coins, food) = Realm.Beaten(me, b.DownBy, g.At); place = where; lost = coins > 0 && food > 0 ? $"The trolls took {coins:N0} coins and your food. " : coins > 0 ? $"The trolls took {coins:N0} coins. " : food > 0 ? "The trolls took your food. " : ""; } else me.ComeRound();
+         b.DownAt = -1; b.HitBy = null; b.Fray.Foes.Clear(); b.Fray.Allies.Clear(); b.Beside.Clear(); var spot = place.Centre; if (Map.Distance(spot, g.At) < Aside) { double way = 2 * Math.PI * _dice.NextDouble(); spot = Enumerable.Range(0, 16).Select(i => new Point(g.At.X + Aside * Math.Cos(way + i * Math.PI / 8), g.At.Y + Aside * Math.Sin(way + i * Math.PI / 8))).Where(p => !Realm.Land.Wet(p) && !Solid(p)).DefaultIfEmpty(spot).First(); }
+         Move(g, Clear(spot)); g.Deals.Say($"You come round in {place.Name}, where they carried you. {lost}Time mends a wound, and herbs help.");
+diff --git a/tests/LivingWorld.Net.Tests/SharedFights.cs b/tests/LivingWorld.Net.Tests/SharedFights.cs
+index 3ef697d62..fd69ddfef 100644
+--- a/tests/LivingWorld.Net.Tests/SharedFights.cs
++++ b/tests/LivingWorld.Net.Tests/SharedFights.cs
+@@ -232,6 +232,47 @@ public class SharedFights
+         a.Stand(new(put!.Value.X + 2, put.Value.Y), 0, 0, Gait.Walk); Until(host, both, () => false, 0.5); if (Mate(host, b, a) is { } m) Assert.True(Map.Distance(new(m.X, m.Y), put.Value) < 0.1);
+     }
+ 
++    static void Purse(Settler who, long coins) => typeof(Settler).GetMethod("Pay", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(who, new object[] { coins - who.Coins });
++    /// <summary>A spot at the edge of a village, open and with nobody near, where the village still takes somebody in.</summary>
++    static Point Edge(Host host)
++    {
++        var now = Of<Frame>(host, "_now"); var c = host.Realm.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); bool Solid(Point p) => (bool)typeof(Host).GetMethod("Solid", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(host, new object[] { p })!;
++        for (int i = 0; i < 4000; i++) { double r = 10 + i * 0.05, t = i * 2.4; var p = new Point(c.Centre.X + r * Math.Cos(t), c.Centre.Y + r * Math.Sin(t)); if (host.Realm.PlaceAt(p, 40) == c && !host.Realm.Land.Wet(p) && !Solid(p) && !Solid(new(p.X + 1.5, p.Y)) && !now.Homes.Any(h => Map.Distance(h.Place.At, p) < 12) && !Enumerable.Range(0, now.Count).Any(j => { now.Walkers[j].At(host.Clock.Part, out var q, out _, out _); return Map.Distance(p, q) < 25; })) return p; }
++        throw new Exception("no such spot");
++    }
++
++    /// <summary>
++    /// Whoever strikes down somebody the village is looking for, in that village, is given its part of the fine and has done no wrong. The one brought in pays out of
++    /// their purse, works off the rest in the stocks, and what else they carried lies there by the rule for whoever is killed.
++    /// </summary>
++    [Theory, InlineData(1000), InlineData(150)]
++    public void WhoeverStrikesDownSomebodyWantedHasThePriceOnTheirHead(int purse)
++    {
++        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var r = host.Realm; var spot = Edge(host); var place = r.PlaceAt(spot, 40)!; Place(host, a, spot); Place(host, b, new(spot.X + 1.5, spot.Y)); Until(host, both, () => false, 0.5);
++        var harmed = r.Settle(1000); r.Drink(harmed, spot); Purse(bob, purse); r.Wronged(CrimeKind.Robbery, bob, harmed, spot, 200, new List<int>()); r.TellOf(harmed, spot); Assert.Equal(700, r.FineOn(bob, place.Id)); long all = r.CountCoins(), had = ann.Coins;
++        var told = new List<string>(); a.Told += told.Add; var heard = new List<string>(); b.Told += heard.Add; var felt = new List<Blow>(); b.Felt += felt.Add;
++        // Whoever speaks to them sees that it is they, unless they have a hood up. They see nothing of the kind on the other's page.
++        a.Do("use"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Text.Contains("is looking for them, for robbery") && l.Text.Contains("500")) == true), string.Join("|", a.Page?.Lines.Select(l => l.Text) ?? new[] { a.Stands.Prompt })); a.Do("close"); Assert.True(Until(host, both, () => a.Page == null));
++        b.Do("use"); Assert.True(Until(host, both, () => b.Page != null)); Assert.DoesNotContain(b.Page!.Lines, l => l.Text.Contains("is looking for")); b.Do("close");
++        a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3)); Assert.True(Until(host, both, () => told.Any(t => t.Contains("nobody here holds it against you")), 2)); Assert.Empty(r.WrongsDoneTo(bob));
++        Assert.True(Until(host, both, () => { a.Strike(0); return bob.Coins == 0; }, 15)); Assert.Equal(0, r.FineOn(bob, place.Id)); Assert.Empty(r.Wrongs); Assert.Equal(1, r.BroughtIn); Assert.Equal(all, r.CountCoins());
++        Assert.Equal(purse == 1000 ? 500 : 0, ann.Coins - had); Assert.Equal(1000 + Math.Min(purse, 200), harmed.Coins); var lies = r.Spills.SingleOrDefault(s => s.Of == bob); Assert.Equal(purse == 1000 ? 300 : 0, lies?.Coins ?? 0); if (lies != null) Assert.False(lies.Free);
++        Assert.True(Until(host, both, () => told.Any(t => t.Contains($"{place.Name} takes them")), 2)); Assert.True(Until(host, both, () => heard.Any(t => t.Contains("you have been brought in")), 6)); Assert.Equal(100 > bob.Health && bob.Health > 0, true);
++        Assert.Equal(purse == 150, felt.Contains(Blow.Held)); Assert.Equal(purse == 150, heard.Any(t => t.Contains("you stand in the stocks: 60 seconds"))); if (purse == 150) { var at = b.At; b.Stand(new(at.X + 2, at.Y), 0, 0, Gait.Walk); Until(host, both, () => false, 0.6); Assert.True(Mate(host, a, b) is not { } m || Map.Distance(new(m.X, m.Y), at) < 0.2); }
++    }
++
++    /// <summary>A hood hides who they are, from whoever would have the price as from anybody: striking them is a wrong like any other until they are down and seen.</summary>
++    [Fact]
++    public void WhoeverHidesTheirFaceIsNotPointedOutAndOneWhoLeavesPaysAllTheSame()
++    {
++        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; var r = host.Realm; var spot = Edge(host); var place = r.PlaceAt(spot, 40)!; Place(host, a, spot); Place(host, b, new(spot.X + 1.5, spot.Y)); Until(host, both, () => false, 0.5);
++        var harmed = r.Settle(1000); r.Drink(harmed, spot); Purse(bob, 150); r.Wronged(CrimeKind.Robbery, bob, harmed, spot, 200, new List<int>()); r.TellOf(harmed, spot); bob.Take(Ware.Cloth, 1); r.MakeHood(bob); r.Hood(bob, true); Assert.True(bob.Hooded);
++        a.Do("use"); Assert.True(Until(host, both, () => a.Page != null)); Assert.DoesNotContain(a.Page!.Lines, l => l.Text.Contains("is looking for")); a.Do("close"); Assert.True(Until(host, both, () => a.Page == null));
++        a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3)); Assert.Single(r.WrongsDoneTo(bob));
++        // They pull the plug with the blow still fresh. They are brought in, and the stocks wait for them.
++        b.Dispose(); Assert.True(Until(host, new[] { a }, () => host.Players == 1, 10)); Assert.Equal(1, r.BroughtIn); Assert.Empty(r.Wrongs); Assert.Equal(0, bob.Coins); Assert.Contains(Of<System.Collections.IDictionary>(host, "_known").Values.Cast<object>(), k => (double)k.GetType().GetProperty("Stocks")!.GetValue(k)! > 50);
++    }
++
+     /// <summary>Leaving the game does not get anybody out of the stocks, nor does a server started afresh: what was left is still left.</summary>
+     [Fact]
+     public void WhoeverLeavesTheStocksComesBackToThem()
+-- 
+2.43.0
+

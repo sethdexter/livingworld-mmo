@@ -1,0 +1,459 @@
+From 74b8eb2e250b89393fde6a056a34d8e42521ed3f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 00:57:16 +0000
+Subject: [PATCH] Trolls that are not warriors make up their own minds
+
+Each grown troll takes up or lays down the club by how pressed the camp is
+against its own mark. When strength comes for a camp, each who is no warrior
+stands by its hut or runs, the boldest first, and each who stays makes staying
+look better to the next. A march meets only those who stand; those who ran
+carry food off. Leaving a camp is each troll's own weighing. A camp takes
+notice of a stranger on foot, and on foot a troll can be looked at.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                        | 41 ++++++++--
+ src/LivingWorld.Sim/Realm/RealmCamp.cs   | 96 ++++++++++++++++++++++++
+ src/LivingWorld.Sim/Realm/RealmFrames.cs | 42 ++++++++++-
+ src/LivingWorld.Sim/Realm/RealmMuster.cs |  6 +-
+ src/LivingWorld.Sim/Realm/RealmTrolls.cs | 10 +--
+ tests/LivingWorld.Tests/Camp.cs          | 76 +++++++++++++++++++
+ tests/LivingWorld.Tests/Marches.cs       |  7 +-
+ tests/LivingWorld.Tests/NeedsTests.cs    |  3 +-
+ 8 files changed, 261 insertions(+), 20 deletions(-)
+ create mode 100644 src/LivingWorld.Sim/Realm/RealmCamp.cs
+ create mode 100644 tests/LivingWorld.Tests/Camp.cs
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 915fff89..a2d7f576 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -160,6 +160,9 @@ public partial class RealmMain
+             float near = PersonReach; int who = -1;
+             for (int i = 0; i < _crowd.SeenIds.Count; i++) if (_realm.Souls[_crowd.SeenIds[i]].Clan < 0 && _crowd.SeenAt[i].DistanceTo(feet) is var d && d < near) { near = d; who = _crowd.SeenIds[i]; }
+             if (who >= 0) { _hand = Hand.Person; _handId = who; _prompt = $"F  speak to {_realm.Souls[who].Name}"; return; }
++            // Nobody to speak to, but a troll near enough to make out.
++            near = TrollSeen; for (int i = 0; i < _crowd.SeenIds.Count; i++) if (_realm.Souls[_crowd.SeenIds[i]].Clan >= 0 && _crowd.SeenAt[i].DistanceTo(feet) is var d && d < near) { near = d; who = _crowd.SeenIds[i]; }
++            if (who >= 0) { _hand = Hand.Person; _handId = who; _prompt = $"F  look at {_realm.Souls[who].Name}"; return; }
+             for (int i = 0; i < _realm.Houses.Count; i++) if (_realm.Houses[i] is { Household: >= 0, Complete: true } h && Map.Distance(h.Pitch.Door, at) < DoorReach) { _hand = Hand.Door; _handId = i; _prompt = $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door"; return; }
+             foreach (var w in _frame.Works) if (w.Plan == "well" && Map.Distance(w.Place.At, at) < WellReach) { _hand = Hand.Board; _prompt = "F  ask at the well who needs work done"; return; }
+             if (_houses.Inside >= 0) return;
+@@ -365,9 +368,13 @@ public partial class RealmMain
+         (string, string, bool)[] Lots(Bargain b, string does, string word, int most) => new[] { 1, 5, most }.Where(n => n == 1 || n <= most && n > 1).Distinct().Select(n => ($"folk:{does}:{family}:{(int)b.What}:{n}", $"{word} {n}", most >= n && n > 0)).ToArray();
+     }
+ 
++    /// <summary>How near a troll has to be to be told from another, in metres.</summary>
++    const float TrollSeen = 14;
+     bool PersonPage(int id, List<TownRow> rows, out string title, out string note)
+     {
+         title = note = "";
++        // A troll is only looked at, from as far as one can tell them apart: what it is, and what it is doing about you.
++        if (_realm.Souls[id] is { Alive: true, Clan: >= 0 }) { if (_frames.Where(id, Part, _frame) is not { Indoors: false } seen || Map.Distance(seen.At, MyPoint) > TrollSeen + 2) return false; var (who, what, known) = _frames.Describe(id); title = who; note = $"[color=#998c75]{what}[/color]\n" + string.Join("\n", known); return true; }
+         if (_realm.Souls[id] is not { Alive: true, Family: >= 0 } p || _frames.Where(id, Part, _frame) is not { Indoors: false } there || Map.Distance(there.At, MyPoint) > HireBoard.Near) return false;
+         var (name, line, facts) = _frames.Describe(id); title = name; note = $"[color=#998c75]{line}[/color]\n" + string.Join("\n", facts);
+         rows.Add(new("", ($"folk:trade:{p.Family}", "Trade with their family", !_realm.Shuns(_realm.Families[p.Family], _self!)), ("folk:jobs", "Ask who needs work done", true), ("folk:beds", "Ask for a bed", true)));
+@@ -582,6 +589,27 @@ public partial class RealmMain
+             for (int h = 0; h < 30; h++) Hour(); var (named, told) = _realm.SoughtIn(_self); Open("mine"); await Snap("00r-looked-for"); FolkDo("folk:coat"); var after = _realm.SoughtIn(_self); Open("mine"); await Snap("00s-other-clothes"); ClosePage();
+             Check(deed != null && _self.Coins > coins && after.Described == 0 && _self.Has(Ware.Clothes) == 0, $"robs somebody of {_self.Coins - coins} with the hood up: {deed?.Witnesses.Count} saw, guards have the name in {named} places and the clothes in {told}; in other clothes the name in {after.Named} and the clothes in {after.Described}");
+         }
++        // A troll camp when a stranger comes: who runs with the young, who stays by the hut, and what the stayers do once the stranger is among the huts.
++        async Task PlayCamp()
++        {
++            var clan = _realm.Clans.Where(x => x.Living && x.Lurk == null).OrderByDescending(x => x.Members.Count(i => _realm.Souls[i].Calling != Job.Warrior)).FirstOrDefault(); Check(clan != null, "there is a troll camp"); if (clan == null) return;
++            while (_frame.Hour != 12) Hour(); var others = clan.Members.Where(i => _realm.Souls[i].Calling != Job.Warrior).ToList(); int young = others.Count(i => _realm.Souls[i].Years(_realm.Day) < 14);
++            To(new Point(clan.Camp.X + 150, clan.Camp.Y)); await Frames(5); await Snap("00t-camp-from-afar"); Check(!others.Any(i => _frames.HasRun(i) || _frames.StaysBy(i)), $"{clan.Name}'s camp, {clan.Members.Count} strong, {others.Count} of them no warriors, {young} young: at 150 m nobody stirs");
++            To(new Point(clan.Camp.X + 85, clan.Camp.Y)); _realm.Drink(_self!, MyPoint); Hour(); int ran = others.Count(_frames.HasRun), stay = others.Count(_frames.StaysBy);
++            Check(ran + stay == others.Count && ran >= young, $"at 85 m they have seen a stranger worth {_realm.Menace(_self!):0.0}: {ran} run, the {young} young among them, {stay} stay by their huts");
++            if (others.Where(_frames.HasRun).Select(i => (i, w: _frames.Where(i, Part, _frame))).Where(k => k.w is { Indoors: false }).OrderBy(k => Map.Distance(k.w!.Value.At, clan.Camp)).Select(k => (int?)k.i).FirstOrDefault() is { } runner)
++            { var at = _frames.Where(runner, Part, _frame)!.Value.At; To(new Point(at.X + 7, at.Y + 4)); await Frames(3); await Snap("00u-they-run"); Look(); Check(_hand == Hand.Person, _prompt); Open("person:" + runner); await Snap("00v-one-who-ran"); ClosePage(); Check(true, $"{_realm.Souls[runner].Name} is {Map.Distance(at, clan.Camp):0} m from the camp and going"); }
++            // Away again, and back as somebody who has killed their kin: more of them run.
++            To(new Point(clan.Camp.X + 3000, clan.Camp.Y)); _realm.Drink(_self!, MyPoint); Hour(); Check(!others.Any(i => _frames.HasRun(i) || _frames.StaysBy(i)), "the stranger gone, nobody is running any more");
++            clan.Fears[_self!] = 1; To(new Point(clan.Camp.X + 85, clan.Camp.Y)); _realm.Drink(_self!, MyPoint); Hour(); int ran2 = others.Count(_frames.HasRun), stay2 = others.Count(_frames.StaysBy);
++            await Frames(3); await Snap("00w-feared"); Check(ran2 >= ran && ran2 + stay2 == others.Count, $"back as somebody they know for a killer of trolls: {ran2} run, {stay2} stay"); clan.Fears.Remove(_self!);
++            To(new Point(clan.Camp.X + 3000, clan.Camp.Y)); _realm.Drink(_self!, MyPoint); Hour();
++            // Last, in among the huts: those who stayed have something in their hands, and use it.
++            To(new Point(clan.Camp.X + 14, clan.Camp.Y + 3)); _realm.Drink(_self!, MyPoint); Hour(); stay = others.Count(_frames.StaysBy); int clubs = 0, plain = 0; for (int i = 0; i < _frame.Count; i++) if (_frames.StaysBy(_frame.Walkers[i].Id)) { if (_frame.Walkers[i].Look == Sim.Look.TrollWarrior) clubs++; else plain++; }
++            int? stayer = others.Where(_frames.StaysBy).Where(i => _frames.Where(i, Part, _frame) is { Indoors: false }).Select(i => (int?)i).FirstOrDefault(); if (stayer is { } near) { var at = _frames.Where(near, Part, _frame)!.Value.At; To(new Point(at.X + 6, at.Y + 3)); }
++            await Frames(2); await Snap("00x-among-the-huts"); Check(stay == 0 || clubs > 0 && plain == 0, $"among the huts {clubs} of the {stay} who stayed have taken up what lay to hand");
++            if (stayer is { } one) { Open("person:" + one); await Snap("00y-one-who-stayed"); ClosePage(); } await Frames(40); Check(true, _self!.Health < 100 ? $"and they use it: health {_self.Health}" : "and nobody has struck yet");
++        }
+         // Thirst, a drink at the well, and where the households fetch theirs.
+         async Task PlayWater()
+         {
+@@ -627,13 +655,14 @@ public partial class RealmMain
+             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
+             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
+             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+             if (OS.GetCmdlineUserArgs().Contains("--guise-only")) await PlayGuise();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
++            if (OS.GetCmdlineUserArgs().Contains("--camp-only")) await PlayCamp();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+             {
+             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
+ 
+diff --git a/src/LivingWorld.Sim/Realm/RealmCamp.cs b/src/LivingWorld.Sim/Realm/RealmCamp.cs
+new file mode 100644
+index 00000000..5c271ca4
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmCamp.cs
+@@ -0,0 +1,96 @@
++namespace LivingWorld.Sim;
++
++/// <summary>
++/// The trolls who are no warriors, each for itself. Whether one takes up the club or lays it down, whether it stands by its hut when
++/// somebody comes or runs with the young and what food it can carry, and whether it stays in a camp that has grown too hungry or
++/// too crowded: each weighs that by its own nature and years, by what there is to lose and by what it has learned to fear. What a
++/// camp does is what enough of them do.
++/// </summary>
++public sealed partial class Realm
++{
++    /// <summary>More mettle than this and a troll that is no warrior stands by its hut. And what one can carry off, in days of food for one.</summary>
++    public const double StandsAt = 0.6, CarriesOff = 12;
++    /// <summary>How near somebody has to come before a camp takes notice, and how near before those who stayed take up what lies to hand.</summary>
++    public const double CampWakes = 110, CampCornered = 40;
++    /// <summary>How few will not go off into the wild by themselves.</summary>
++    const int LeaveTogether = 6;
++    /// <summary>Trolls who were no warriors and ran from a march on their camp, and who stood, since the land began.</summary>
++    public int Ran, Stood;
++
++    static double Hunger(Clan clan) => clan.Living ? Math.Clamp(1 - clan.Food / clan.Members.Count / 18, 0, 1) : 1;
++    /// <summary>How hard pressed a troll has to feel before it takes up the club, from 0 to 1: its own mark, by its nature and its years.</summary>
++    public double ClubAt(Soul p) => Math.Clamp(0.38 + 1.3 * (p.Nature.Careful - p.Nature.Restless) + Math.Max(0, p.Years(Day) - 40) * 0.02, 0, 1);
++
++    /// <summary>Each grown troll makes up its own mind about the club, as hunger presses on the camp.</summary>
++    void TakeUpOrLayDown(Clan clan, double hunger)
++    {
++        double press = 0.25 + 0.5 * hunger;
++        foreach (int i in clan.Members)
++        {
++            var p = Souls[i]; if (p.Years(Day) < 14) continue; bool club = p.Calling == Job.Warrior; double mark = ClubAt(p);
++            if (!club && press > mark + 0.04) p.Calling = Job.Warrior; else if (club && press < mark - 0.04 && clan.Lurk?.Members.Contains(i) != true) p.Calling = Job.Forager;
++        }
++    }
++
++    /// <summary>
++    /// How ready a troll that is no warrior is to stand by its hut against what is coming, from about 0 to 1. The warriors still at
++    /// home against the strength that comes, a full store and young in the camp to stand for, its own nature and years, and what it
++    /// has learned to fear of that place or that person.
++    /// </summary>
++    public double Mettle(int troll, double coming, int place = -1, Settler? who = null, double beside = 0)
++    {
++        if (troll < 0 || troll >= Souls.Count || Souls[troll] is not { Clan: >= 0, Alive: true } p) return 0; var clan = Clans[p.Clan]; int years = p.Years(Day); if (years < 14) return 0;
++        double ours = 0; int young = 0; foreach (int i in clan.Members) { var o = Souls[i]; if (o.Years(Day) < 14) young++; else if (o.Calling == Job.Warrior && Fit(i) && clan.Lurk?.Members.Contains(i) != true) ours += Strength(o); }
++        ours += beside; double odds = ours * ours / (ours * ours + coming * coming + 1e-9), store = Math.Min(1, clan.Food / clan.Members.Count / 30), brood = Math.Min(1, 3.0 * young / clan.Members.Count);
++        return 0.2 + 0.5 * odds + 0.2 * store + 0.2 * brood + 0.3 * (p.Nature.Restless - 0.5) - 0.4 * (p.Nature.Careful - 0.5)
++            - (years > 50 ? 0.3 : 0) - (p.Health < 0.6 ? 0.3 : 0) - 0.3 * (who != null ? clan.Fears.GetValueOrDefault(who) : 0) - 0.2 * (place >= 0 ? clan.Wary.GetValueOrDefault(place) : 0);
++    }
++    /// <summary>
++    /// Who of a camp stands when that much strength comes for it. The warriors who are fit do. Of the others the boldest makes up its
++    /// mind first, and each who stays makes staying look better to the next, so a camp holds together or breaks.
++    /// </summary>
++    public List<int> Stand(int clan, double coming, int place = -1, Settler? who = null)
++    {
++        var c = Clans[clan]; var stand = new List<int>(); var rest = new List<int>(); double beside = 0;
++        foreach (int i in c.Members) { if (c.Lurk?.Members.Contains(i) == true || !Fit(i)) continue; if (Souls[i].Calling == Job.Warrior) stand.Add(i); else rest.Add(i); }
++        for (bool more = true; more && rest.Count > 0;)
++        {
++            more = false; int best = -1; double most = StandsAt;
++            foreach (int i in rest) { double m = Mettle(i, coming, place, who, beside); if (m > most) { most = m; best = i; } }
++            if (best >= 0) { stand.Add(best); rest.Remove(best); beside += Strength(Souls[best]); more = true; }
++        }
++        return stand;
++    }
++    /// <summary>Whether this troll is among those who stand when that much strength comes for its camp.</summary>
++    public bool StandsFor(int troll, double coming, int place = -1, Settler? who = null) => troll >= 0 && troll < Souls.Count && Souls[troll] is { Clan: >= 0, Alive: true } p && Stand(p.Clan, coming, place, who).Contains(troll);
++    /// <summary>What a settler looks like to a camp, as strength.</summary>
++    public double Menace(Settler who) => Might(who);
++
++    /// <summary>
++    /// Once in a while each grown troll weighs going: too many mouths for what the land about the camp feeds, an empty store, a place
++    /// that has hurt them, against its own restlessness and what holds it. A few do not go off alone. Enough of them together do,
++    /// with young and food in their share, and when nearly all would go the camp is left.
++    /// </summary>
++    void WhoWouldGo(Clan clan, double hunger)
++    {
++        int n = clan.Members.Count; double crowd = n / Math.Max(1, clan.Room), beset = 0, settled = Math.Clamp((Day - clan.MovedDay) / 200.0, 0, 1);
++        // A place that has hurt them weighs on them as far as it is near: at an hour's walk wholly, beyond two not at all.
++        foreach (var (k, v) in clan.Wary) if (Places[k].Living) beset = Math.Max(beset, v * Math.Clamp((6000 - Map.Distance(Places[k].Centre, clan.Camp)) / 3000, 0, 1));
++        var go = new List<int>(); int grown = 0;
++        foreach (int i in clan.Members)
++        {
++            var p = Souls[i]; if (p.Years(Day) < 14 || clan.Lurk?.Members.Contains(i) == true) continue; grown++;
++            // Whoever has only just put up a hut does not leave it again for little.
++            double urge = 0.8 * (crowd - 1) + 0.5 * hunger + 0.4 * beset + 0.6 * (p.Nature.Restless - 0.5) - 0.3 * (p.Nature.Careful - 0.5) - (p.Years(Day) > 45 ? 0.2 : 0) - 0.5 * (1 - settled);
++            if (urge > 0.55) go.Add(i);
++        }
++        if (go.Count < LeaveTogether) return; double share = go.Count / (double)grown; bool all = share > 0.8 && clan.Lurk == null;
++        foreach (int i in clan.Members) if (Souls[i].Years(Day) < 14 && (all || Own(Souls[i].Seed, clan.Id, 6) < share)) go.Add(i);
++        if (all) foreach (int i in clan.Members) if (!go.Contains(i)) go.Add(i);
++        double part = go.Count / (double)n; foreach (int i in go) clan.Members.Remove(i);
++        if (SettleClan(go, clan.Camp, 0) is not { } young) { clan.Members.AddRange(go); return; }
++        young.Food = clan.Food * part; clan.Food -= young.Food; clan.MovedDay = young.MovedDay = Day; foreach (var (k, v) in clan.Wary) young.Wary[k] = v;
++        if (clan.Members.Count == 0) { clan.Huts.Clear(); clan.Lurk = null; Tell("trolls", $"{clan.Name}'s trolls have left their camp, all {go.Count} of them."); }
++        else Tell("trolls", $"{go.Count} trolls leave {clan.Name} for a camp of their own.");
++    }
++}
+diff --git a/src/LivingWorld.Sim/Realm/RealmFrames.cs b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+index 907ae1d1..9453861b 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFrames.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+@@ -96,11 +96,12 @@ public sealed class RealmFrames
+             Wall = _still.Wall, Gates = _still.Gates, Camps = _still.Camps, Herds = _still.Herds, Beds = _still.Beds, Trolls = _trolls, Fights = _fights.Where(x => x.Hour == _hour).ToArray(),
+             Homes = _still.Homes, HouseStages = _still.HouseStages, HouseWork = _still.HouseWork, HouseLived = _still.HouseLived, Prices = _still.Prices, WarePrices = _still.WarePrices,
+         };
++        Rouse();
+         var walkers = new Walker[_beings.Count]; int n = 0;
+         foreach (var (id, b) in _beings)
+         {
+             var p = r.Souls[id]; bool grown = p.Grown(day), troll = p.Clan >= 0; var job = !grown ? Job.None : p.Doing == Doing.Rest || p.Acting == Job.None ? p.Calling : p.Acting;
+-            walkers[n++] = Hour(b, _hour, new Walker { Id = id, Job = job, Look = troll ? p.Calling == Job.Warrior ? Look.TrollWarrior : Look.Troll : !grown ? Look.Child : p.Calling == Job.Guard ? Look.Guard : Look.Commoner, FallsAt = 2, Lane = true, Across = (float)((World.Own(p.Seed, 15) - 0.5) * 2.2) }, id == following ? _diary : null);
++            walkers[n++] = Hour(b, _hour, new Walker { Id = id, Job = job, Look = troll ? p.Calling == Job.Warrior || _stays.Contains(id) && _cornered.Contains(p.Clan) ? Look.TrollWarrior : Look.Troll : !grown ? Look.Child : p.Calling == Job.Guard ? Look.Guard : Look.Commoner, FallsAt = 2, Lane = true, Across = (float)((World.Own(p.Seed, 15) - 0.5) * 2.2) }, id == following ? _diary : null);
+         }
+         foreach (var x in f.Fights)
+         {
+@@ -193,6 +194,7 @@ public sealed class RealmFrames
+         foreach (var k in _pitches.Where(x => day - x.Value.Day > 25).Select(x => x.Key).ToList()) _pitches.Remove(k);
+         var shops = r.Families.Where(f => !f.Gone && f.Members.Exists(i => Sells(r.Souls[i].Calling))).ToLookup(f => f.Place);
+         foreach (var f in r.Families) if (!f.Gone) Plan(f, day, counters, minding, shops);
++        _roused.Clear(); _cornered.Clear(); _stays.Clear(); _ran.Clear();
+         _trolls = 0; foreach (var c in r.Clans) for (int i = 0; i < c.Members.Count; i++) { _trolls++; TrollDay(c, i, day); }
+         foreach (var x in _fights) Muster(x, day);
+     }
+@@ -200,6 +202,42 @@ public sealed class RealmFrames
+ 
+     int _trolls;
+ 
++    // Camps a stranger has come near today, and what each troll there that is no warrior has made of it.
++    readonly HashSet<int> _roused = new(), _cornered = new(), _stays = new(), _ran = new();
++    /// <summary>True if this troll has run from a stranger at its camp this day, and true if it has stayed by its hut.</summary>
++    public bool HasRun(int troll) => _ran.Contains(troll);
++    public bool StaysBy(int troll) => _stays.Contains(troll);
++    /// <summary>
++    /// A camp takes notice of a stranger who comes near. The warriors are what they are. Each of the others stays by its hut or makes
++    /// off away from the stranger, the young with them, as its own mettle has it. Those who stayed take up what lies to hand once
++    /// the stranger is among the huts. When the stranger has gone, the others come back.
++    /// </summary>
++    void Rouse()
++    {
++        var r = Realm;
++        foreach (var c in r.Clans)
++        {
++            if (!c.Living) continue; Settler? near = null; double far = Realm.CampWakes;
++            foreach (var w in r.Settlers) if (w.Health > 0 && w.StoodOn == r.Day && w.Stood is { } at && Map.Distance(at, c.Camp) is var d && d < far) { far = d; near = w; }
++            if (near == null)
++            {
++                if (!_roused.Remove(c.Id)) continue; _cornered.Remove(c.Id);
++                for (int k = 0; k < c.Members.Count; k++) { int id = c.Members[k]; _stays.Remove(id); if (_ran.Remove(id) && _beings.TryGetValue(id, out var back)) back.Day.Enqueue(new Errand { Leaves = _hour + 1, To = c.Huts.Count == 0 ? c.Camp : c.Huts[k / 4 % c.Huts.Count].At, Inside = true }); }
++                continue;
++            }
++            if (far < Realm.CampCornered) _cornered.Add(c.Id); else _cornered.Remove(c.Id);
++            if (!_roused.Add(c.Id)) continue;
++            double coming = r.Menace(near); var stand = r.Stand(c.Id, coming, -1, near); var from = near.Stood!.Value; double away = Math.Atan2(c.Camp.Y - from.Y, c.Camp.X - from.X);
++            for (int k = 0; k < c.Members.Count; k++)
++            {
++                int id = c.Members[k]; var p = r.Souls[id]; if (p.Calling == Job.Warrior && p.Years(r.Day) >= 14 || c.Lurk?.Members.Contains(id) == true || !_beings.TryGetValue(id, out var b)) continue;
++                var hut = c.Huts.Count == 0 ? c.Camp : c.Huts[k / 4 % c.Huts.Count].At; b.Day.Clear();
++                if (stand.Contains(id)) { _stays.Add(id); b.Day.Enqueue(new Errand { Leaves = _hour, To = r.Near(hut, 2.5, p.Seed), Inside = false }); }
++                else { _ran.Add(id); double a = away + (World.Own(p.Seed, r.Day, 77) - 0.5) * 1.6, off = 220 + 260 * World.Own(p.Seed, r.Day, 78); b.Day.Enqueue(new Errand { Leaves = _hour, To = new(c.Camp.X + off * Math.Cos(a), c.Camp.Y + off * Math.Sin(a)), Inside = false }); }
++            }
++        }
++    }
++
+     /// <summary>A troll's day: out after food, about the camp, or by the road they are watching.</summary>
+     void TrollDay(Clan c, int number, int day)
+     {
+@@ -506,7 +544,7 @@ public sealed class RealmFrames
+     {
+         var r = Realm; var p = r.Souls[id]; int day = Math.Max(0, r.Day - 1);
+         string trade = !p.Grown(day) ? "child" : r.Byname(p) is { } by ? by : p.Calling == Job.None ? "no trade" : Callings.Of(p.Calling)?.Name ?? "no trade", line = $"{char.ToUpper(trade[0])}{trade[1..]}, aged {p.Years(day)}";
+-        if (p.Alive && p.Clan >= 0) { var clan = r.Clans[p.Clan]; return (p.Name, $"Troll {(p.Calling == Job.Warrior ? "warrior" : "forager")}, aged {p.Years(day)}", new[] { p.Doing == Doing.Travel ? "Lies in wait by the road" : $"Lives at {clan.Name}'s camp, {clan.Members.Count} strong", clan.Food < clan.Members.Count * 4 ? "They are hungry" : "They have enough to eat", p.Nature.InWords() }); }
++        if (p.Alive && p.Clan >= 0) { var clan = r.Clans[p.Clan]; return (p.Name, $"Troll {(p.Calling == Job.Warrior ? "warrior" : p.Years(day) < 14 ? "child" : "forager")}, aged {p.Years(day)}", new[] { p.Doing == Doing.Travel ? "Lies in wait by the road" : _ran.Contains(p.Id) ? $"Has run from {clan.Name}'s camp until the stranger is gone" : _stays.Contains(p.Id) ? $"Stays by its hut at {clan.Name}'s camp, whoever comes" : $"Lives at {clan.Name}'s camp, {clan.Members.Count} strong", clan.Food < clan.Members.Count * 4 ? "They are hungry" : "They have enough to eat", p.Nature.InWords() }); }
+         if (!p.Alive || p.Family < 0) return (p.Name, line, new[] { "Dead or gone." });
+         var f = r.Families[p.Family]; var s = r.Places[f.Place]; var facts = new List<string>();
+         facts.Add(f.Trip is { } t && t.Who == id ? t.Stays >= 0 && !t.Homeward ? $"Trading in {r.Places[t.To].Name}" : t.Homeward ? $"On the road home from {r.Places[t.To].Name}" : $"On the road to {r.Places[t.To].Name}" : p.Sick ? $"Sick at home in {s.Name}" : $"Lives in {s.Name}");
+diff --git a/src/LivingWorld.Sim/Realm/RealmMuster.cs b/src/LivingWorld.Sim/Realm/RealmMuster.cs
+index 71cbcda9..14deae8f 100644
+--- a/src/LivingWorld.Sim/Realm/RealmMuster.cs
++++ b/src/LivingWorld.Sim/Realm/RealmMuster.cs
+@@ -147,6 +147,8 @@ public sealed partial class Realm
+         var party = m.Party.Select(i => Souls[i]).Where(p => p.Alive && !p.Sick && p.Health > 0.5).ToList(); var owed = party.Select(p => m.Owed[m.Party.IndexOf(p.Id)]).ToList(); m.Party.Clear(); m.Party.AddRange(party.Select(p => p.Id)); m.Owed.Clear(); m.Owed.AddRange(owed);
+         if (party.Sum(Strength) + m.With.Sum(Might) < Rumour(m) * 1.1) { m.Party.Clear(); m.Owed.Clear(); m.Out = -1; return; }
+         foreach (var p in party) Eaten(Families[p.Family], 1);
++        // At a camp the warriors stand. Each of the others stands by its hut or runs, as its own mettle has it against what it sees coming.
++        if (!m.Road) { double coming = party.Sum(Strength) + m.With.Sum(Might); var all = Stand(clan.Id, coming, m.Place); var stand = foes.Where(all.Contains).ToList(); Ran += foes.Count - stand.Count; Stood += stand.Count(i => Souls[i].Calling != Job.Warrior); foes = stand; }
+         var at = TargetOf(m); var c = Places[m.Place].Centre; Fights.Add(new Fight(Day, m.Hour, at, Math.Atan2(at.Y - c.Y, at.X - c.X), clan.Id, m.Place, foes, m.Party.ToArray(), new List<int>()) { TrollsWon = false }); _warpath[clan.Id] = (Day, null); m.At = Fights.Count - 1;
+     }
+     /// <summary>Food for the road, out of the larder, what will not keep first.</summary>
+@@ -174,7 +176,9 @@ public sealed partial class Realm
+         clan.Wary[s.Id] = Math.Max(0.8, clan.Wary.GetValueOrDefault(s.Id)); foreach (var w in there) clan.Fears[w] = Math.Min(1, clan.Fears.GetValueOrDefault(w) + 0.1);
+         if (m.Road) { clan.Lurk = null; clan.StruckDay = day + 15; Soothe(s, 0.12); foreach (var k in _peril.Keys.ToArray()) if (k.Item1 == s.Id || k.Item2 == s.Id) _peril[k] *= 0.4; Tell("battle", $"{who} clear the road of trolls. {fallen.Count + slain} lie dead.", fight.Hour + 1, day); return; }
+         // What the trolls had laid in goes home on people's backs, as far as it can be carried.
+-        double food = Math.Min(clan.Food * 0.7, heads * 20.0); clan.Food -= food; if (went.Count > 0) foreach (var p in went) { var f = Families[p.Family]; if (!f.Gone) f.Stock[(int)Ware.Grain] += (float)(food / went.Count / Callings.Feeds[0]); }
++        // Those who ran took what they could carry. The rest of the store is there for the taking.
++        int ran = clan.Members.Count(i => !fight.Trolls.Contains(i) && Souls[i].Years(day) >= 14 && clan.Lurk?.Members.Contains(i) != true); double saved = Math.Min(clan.Food, ran * CarriesOff);
++        double food = Math.Min((clan.Food - saved) * 0.7, heads * 20.0); clan.Food -= food; if (went.Count > 0) foreach (var p in went) { var f = Families[p.Family]; if (!f.Gone) f.Stock[(int)Ware.Grain] += (float)(food / went.Count / Callings.Feeds[0]); }
+         Tell("battle", $"{who} fall on {clan.Name}'s camp and burn it. {fallen.Count + slain} lie dead.", fight.Hour + 1, day); s.Dread *= 0.35; clan.Lurk = null; if (clan.Members.Count == 0) return;
+         // Those who are left go where nobody will follow.
+         var left = clan.Members.ToList(); if (SettleClan(left, clan.Camp, 0) is { } far) { far.Food = clan.Food; far.Wary[s.Id] = 1; far.StruckDay = day + 60; clan.Members.Clear(); clan.Huts.Clear(); clan.Food = 0; }
+diff --git a/src/LivingWorld.Sim/Realm/RealmTrolls.cs b/src/LivingWorld.Sim/Realm/RealmTrolls.cs
+index ee2cada4..da3757e1 100644
+--- a/src/LivingWorld.Sim/Realm/RealmTrolls.cs
++++ b/src/LivingWorld.Sim/Realm/RealmTrolls.cs
+@@ -109,14 +109,10 @@ public sealed partial class Realm
+         if ((n = clan.Members.Count) == 0) return;
+         if (!starving && days > 6 && _rng.Chance(n * 0.12 / World.DaysPerYear * (days > 25 ? 1.6 : 1))) Whelp(clan, 0);
+         // Hungry or beset, more of them take up the club.
+-        if (Day % 6 == clan.Id % 6) { double want = 0.25 + 0.35 * hunger; var who = clan.Members.Select(i => Souls[i]).Where(p => p.Years(Day) >= 14 && (p.Calling == Job.Warrior) != (warriors < want * grown)).OrderByDescending(p => p.Nature.Restless).FirstOrDefault(); if (who != null && Math.Abs(warriors - want * grown) > 1) who.Calling = warriors < want * grown ? Job.Warrior : Job.Forager; }
++        if (Day % 6 == clan.Id % 6) TakeUpOrLayDown(clan, hunger);
+         while (clan.Huts.Count < (n + 2) / 4 && Poles(clan) && PutUpHut(clan)) { }
+-        if (n > 40 && n > clan.Room * 1.15 && Day - clan.MovedDay > 200 && _rng.Chance(0.02))
+-        {
+-            // Too many mouths for one valley.
+-            var go = clan.Members.OrderBy(i => Own(Souls[i].Seed, clan.Id, 6)).Take(n * 2 / 5).Where(i => clan.Lurk?.Members.Contains(i) != true).ToList();
+-            foreach (int i in go) clan.Members.Remove(i); if (SettleClan(go, clan.Camp, 0) is { } young) { young.Food = clan.Food * 0.4; clan.Food *= 0.6; clan.MovedDay = Day; Tell("trolls", $"{go.Count} trolls leave {clan.Name} for a camp of their own."); } else clan.Members.AddRange(go);
+-        }
++        // Too many mouths for one valley, an empty store, a place that has hurt them: each weighs going.
++        if (Day % 30 == (clan.Id + 15) % 30) { WhoWouldGo(clan, hunger); if (!clan.Living) return; }
+         if (clan.Lurk is { } lair) { Watch(clan, lair, hunger); return; }
+         if (Day % 3 != clan.Id % 3) return;
+         Council(clan, hunger);
+diff --git a/tests/LivingWorld.Tests/Camp.cs b/tests/LivingWorld.Tests/Camp.cs
+new file mode 100644
+index 00000000..de82a8d8
+--- /dev/null
++++ b/tests/LivingWorld.Tests/Camp.cs
+@@ -0,0 +1,76 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>The trolls who are no warriors make up their own minds: about the club, about standing or running, about staying.</summary>
++public class Camp
++{
++    static Realm Grown(int seed, int years) { var r = new Realm(new RealmOptions { Seed = seed }); r.RunDays(years * World.DaysPerYear); return r; }
++    static bool GrownUp(Realm r, int i) => r.Souls[i].Years(r.Day) >= 14;
++
++    [Fact]
++    public void TheRestlessTakeUpTheClubAndTheCarefulDoNot()
++    {
++        int camps = 0;
++        for (int seed = 1; seed <= 4; seed++)
++        {
++            var r = Grown(seed, 4);
++            foreach (var c in r.Clans.Where(c => c.Living && c.Lurk == null))
++            {
++                var grown = c.Members.Where(i => GrownUp(r, i)).Select(i => r.Souls[i]).ToList(); var clubs = grown.Where(p => p.Calling == Job.Warrior).ToList(); var others = grown.Where(p => p.Calling != Job.Warrior).ToList();
++                Assert.All(c.Members.Where(i => !GrownUp(r, i)), i => Assert.NotEqual(Job.Warrior, r.Souls[i].Calling)); if (clubs.Count < 2 || others.Count < 2) continue; camps++;
++                // Whoever carries one has a lower mark than anybody who does not, but for the little it takes to change one's mind.
++                Assert.True(clubs.Max(r.ClubAt) < others.Min(r.ClubAt) + 0.09, $"{clubs.Max(r.ClubAt):0.00} against {others.Min(r.ClubAt):0.00}");
++                Assert.True(clubs.Average(p => p.Nature.Restless - p.Nature.Careful) > others.Average(p => p.Nature.Restless - p.Nature.Careful));
++            }
++        }
++        Assert.True(camps >= 2, $"{camps} camps with both");
++    }
++
++    [Fact]
++    public void EachStandsOrRunsByWhatComesAndWhatItHasLearnedToFear()
++    {
++        var r = Grown(3, 4); var c = r.Clans.Where(c => c.Living && c.Lurk == null).OrderByDescending(c => c.Members.Count).First(); var who = r.Settle(100);
++        var others = c.Members.Where(i => GrownUp(r, i) && r.Souls[i].Calling != Job.Warrior).ToList(); Assert.True(others.Count >= 4, $"{others.Count} who are no warriors");
++        Assert.All(c.Members.Where(i => !GrownUp(r, i)), i => Assert.False(r.StandsFor(i, 0.1))); Assert.All(c.Members.Where(i => r.Souls[i].Calling == Job.Warrior && r.Souls[i].Health > 0.6), i => Assert.True(r.StandsFor(i, 1000)));
++        // Against one stranger more of them stay than against a host, and nobody is braver against the host.
++        Assert.All(others, i => Assert.True(r.Mettle(i, 500) <= r.Mettle(i, r.Menace(who)) + 1e-9)); int few = others.Count(i => r.StandsFor(i, r.Menace(who))), host = others.Count(i => r.StandsFor(i, 500)); Assert.True(few > host, $"{few} stand against one, {host} against a host");
++        Assert.InRange(host, 0, others.Count - 1); Assert.True(others.Select(i => r.Mettle(i, 500)).Distinct().Count() > 1);
++        // Somebody who has killed their own is run from sooner, and so is a place that has hurt them.
++        c.Fears[who] = 1; Assert.All(others, i => Assert.True(r.Mettle(i, 2, -1, who) < r.Mettle(i, 2) - 0.2)); Assert.True(others.Count(i => r.StandsFor(i, r.Menace(who), -1, who)) < few || few == 0);
++    }
++
++    [Fact]
++    public void WhenPeopleMarchOnACampSomeStandAndSomeRun()
++    {
++        int marches = 0, ran = 0, stood = 0;
++        for (int seed = 1; seed <= 6 && marches < 3; seed++)
++        {
++            var r = Grown(seed, 8); int before = r.Fights.Count; r.RunDays(4 * World.DaysPerYear); ran += r.Ran; stood += r.Stood;
++            foreach (var f in r.Fights.Skip(before)) if (r.Events.Any(e => e.Day == f.Day && e.Kind == "battle" && e.Text.Contains("camp")))
++            { marches++; Assert.All(f.Trolls, i => Assert.True(r.Souls[i].Years(f.Day) >= 14)); }
++            Assert.Equal(r.CoinsBrought, r.CountCoins());
++        }
++        Assert.True(marches > 0, "nobody marched on a camp"); Assert.True(ran > 0, $"{ran} ran and {stood} stood in {marches} marches");
++    }
++
++    [Fact]
++    public void ACampTakesNoticeOfAStrangerAndThoseWhoRanComeBack()
++    {
++        var f = new RealmFrames(new Realm(new RealmOptions { Seed = 3 })); f.Skip(24 * 4 * World.DaysPerYear + 10); var r = f.Realm; var who = r.Settle(100);
++        var c = r.Clans.Where(c => c.Living && c.Lurk == null).OrderByDescending(c => c.Members.Count(i => r.Souls[i].Calling != Job.Warrior)).First(); var others = c.Members.Where(i => r.Souls[i].Calling != Job.Warrior).ToList();
++        f.Next(); Assert.DoesNotContain(others, i => f.HasRun(i) || f.StaysBy(i));
++        // Somebody they have reason to fear comes within sight of the huts.
++        c.Fears[who] = 1; r.Drink(who, new(c.Camp.X + 80, c.Camp.Y)); var seen = f.Next(); int run = others.Count(f.HasRun), stay = others.Count(f.StaysBy); Assert.True(run > 0, $"{run} run, {stay} stay of {others.Count}"); Assert.Equal(others.Count, run + stay);
++        Assert.All(others.Where(i => !GrownUp(r, i)), i => Assert.True(f.HasRun(i)));
++        // Still only foragers to look at until the stranger is among the huts. Then those who stayed have something in their hands.
++        var looks = Enumerable.Range(0, seen.Count).ToDictionary(i => seen.Walkers[i].Id, i => seen.Walkers[i].Look); Assert.All(others.Where(looks.ContainsKey), i => Assert.Equal(Look.Troll, looks[i]));
++        r.Drink(who, new(c.Camp.X + 12, c.Camp.Y)); seen = f.Next(); looks = Enumerable.Range(0, seen.Count).ToDictionary(i => seen.Walkers[i].Id, i => seen.Walkers[i].Look);
++        Assert.All(others.Where(i => looks.ContainsKey(i)), i => Assert.Equal(f.StaysBy(i) ? Look.TrollWarrior : Look.Troll, looks[i]));
++        // An hour on, those who ran are well away from the camp.
++        seen = f.Next(); var where = Enumerable.Range(0, seen.Count).Where(i => f.HasRun(seen.Walkers[i].Id)).Select(i => seen.Walkers[i].To).ToList(); if (where.Count > 0) Assert.True(where.Average(p => Map.Distance(p, c.Camp)) > 100, $"{where.Average(p => Map.Distance(p, c.Camp)):0} m off");
++        // The stranger goes, and nobody is running any more.
++        r.Drink(who, new(c.Camp.X + 2000, c.Camp.Y)); f.Next(); Assert.DoesNotContain(others, i => f.HasRun(i) || f.StaysBy(i));
++    }
++}
+diff --git a/tests/LivingWorld.Tests/Marches.cs b/tests/LivingWorld.Tests/Marches.cs
+index ff3de714..0c18aee8 100644
+--- a/tests/LivingWorld.Tests/Marches.cs
++++ b/tests/LivingWorld.Tests/Marches.cs
+@@ -13,13 +13,14 @@ public class Marches
+     public void PeopleComeWhenThePurseIsWhatTheyAskAndNotBefore()
+     {
+         int tried = 0;
+-        for (int seed = 1; seed <= 6 && tried < 2; seed++)
++        for (int seed = 1; seed <= 12 && tried < 2; seed++)
+         {
+             var r = Grown(seed, 8); if (Near(r) is not { } n) continue; var who = r.Settle(3_000_000); foreach (var o in r.Musters.ToList()) if (o.Place == n.S.Id) goto next;
+             var m = r.CallOut(who, n.S.Centre, n.Clan, false, 0)!; if (m.Asks <= 0) continue; tried++; Assert.True(m.Willing < m.Wants);
+             long asks = m.Asks; Assert.Same(m, r.CallOut(who, n.S.Centre, n.Clan, false, asks)); Assert.Equal(3_000_000 - asks, who.Coins); Assert.Equal(r.CoinsBrought, r.CountCoins()); Assert.True(r.TakeBack(who, m)); Assert.Equal(3_000_000, who.Coins); Assert.DoesNotContain(m, r.Musters);
+             m = r.CallOut(who, n.S.Centre, n.Clan, false, asks + 500)!; int won = r.MarchesWon + r.MarchesLost; for (int d = 0; d < 12 && r.Musters.Contains(m); d++) r.StepDay();
+-            Assert.True(r.MarchesWon + r.MarchesLost > won || !r.Clans[n.Clan].Living); Assert.Equal(r.CoinsBrought, r.CountCoins()); next: ;
++            // It is over within twelve days one way or another: won, lost, the camp gone, or called off because nobody was at the camp to meet.
++            Assert.True(r.MarchesWon + r.MarchesLost > won || !r.Clans[n.Clan].Living || !r.Musters.Contains(m)); Assert.Equal(r.CoinsBrought, r.CountCoins()); next: ;
+         }
+         Assert.True(tried > 0);
+     }
+@@ -27,7 +28,7 @@ public class Marches
+     [Fact]
+     public void WhoeverIsThereHasTheirShareAndWhoeverIsNotHasNone()
+     {
+-        for (int seed = 1; seed <= 8; seed++)
++        for (int seed = 1; seed <= 12; seed++)
+         {
+             var frames = new RealmFrames(new Realm(new RealmOptions { Seed = seed })); var r = frames.Realm; frames.Skip(24 * 8 * World.DaysPerYear); if (Near(r) is not { } n) continue; var here = r.Settle(3_000_000); var away = r.Settle(0); if (r.MusterFor(n.S.Id, n.Clan, false) != null) continue;
+             var m = r.CallOut(here, n.S.Centre, n.Clan, false, 0)!; if (m.Asks < 0) continue; r.CallOut(here, n.S.Centre, n.Clan, false, m.Asks + 5000); r.GoAlong(here, m, true); r.GoAlong(away, m, true); long had = here.Coins; int won = r.MarchesWon; bool seen = false; r.Stands(here, r.Clans[n.Clan].Camp); r.Stands(away, new(0, 0));
+diff --git a/tests/LivingWorld.Tests/NeedsTests.cs b/tests/LivingWorld.Tests/NeedsTests.cs
+index 0fb7c4c8..f1374c18 100644
+--- a/tests/LivingWorld.Tests/NeedsTests.cs
++++ b/tests/LivingWorld.Tests/NeedsTests.cs
+@@ -115,7 +115,8 @@ public class WhatPeopleNeed
+                 a.StepDay(); b.StepDay(); if (a.Fights.Count == 0 || a.Fights[^1] is not { } x || x.Day != a.Day - 1) continue; int told = a.Events.Count(e => e.Kind == "raid"); a.StrikesBy(24);
+                 if (a.Events.Count(e => e.Kind == "raid") == told) continue;
+                 if (!x.TrollsWon) { b.StrikesBy(14); b.StrikesBy(x.Hour); b.StrikesBy(24); Assert.Equal(a.CountCoins(), b.CountCoins()); Assert.Equal(a.Events[^1].Text, b.Events[^1].Text); continue; }
+-                double Grain(Realm r) => r.Places[x.Place].Families.Sum(i => (double)r.Families[i].Stock[0]); var who = b.Settle(0); double before = Grain(b); var same = b.Fights[^1]; Assert.Empty(same.Fallen);
++                // The households that were there when the band came, wherever they are after: robbed people may flee the place.
++                var homes = b.Places[x.Place].Families.ToList(); double Grain(Realm r) => homes.Sum(i => (double)r.Families[i].Stock[0]); var who = b.Settle(0); double before = Grain(b); var same = b.Fights[^1]; Assert.Empty(same.Fallen);
+                 foreach (int t in same.Trolls.Take(same.Trolls.Count * 2 / 3 + 1)) b.Slay(who, t);
+                 b.StrikesBy(24); Assert.False(same.TrollsWon); Assert.Equal(before, Grain(b), 1); Assert.True(Grain(a) < before - 1); Assert.Equal(b.CoinsBrought, b.CountCoins());
+                 // In the other the haul is on its way. Whoever is brought down with it gives up their share.
+-- 
+2.43.0
+

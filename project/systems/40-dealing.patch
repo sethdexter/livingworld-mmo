@@ -1,0 +1,239 @@
+From ec44d02d9a521fbcbfb94e6e675e290e482cf92a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 22:56:57 +0000
+Subject: [PATCH] Dealing between those who play, and beds to let
+
+One buys and sells at another's stall while a helper minds it, at the
+stall's own ask and bid, with the market town's dues. Two who stand
+together hand each other goods or coins. An innkeeper lets only beds
+that stand empty under their roof, or in an inn they have built.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ src/LivingWorld.Sim/Realm/RealmDeal.cs  | 63 +++++++++++++++++++++++++
+ src/LivingWorld.Sim/Realm/RealmKeep.cs  | 12 ++++-
+ src/LivingWorld.Sim/Realm/RealmLives.cs |  3 +-
+ src/LivingWorld.Sim/Realm/RealmWork.cs  |  2 +-
+ tests/LivingWorld.Tests/Dealing.cs      | 47 ++++++++++++++++++
+ tests/LivingWorld.Tests/Inns.cs         | 27 +++++++++++
+ 6 files changed, 151 insertions(+), 3 deletions(-)
+ create mode 100644 src/LivingWorld.Sim/Realm/RealmDeal.cs
+ create mode 100644 tests/LivingWorld.Tests/Dealing.cs
+ create mode 100644 tests/LivingWorld.Tests/Inns.cs
+
+diff --git a/src/LivingWorld.Sim/Realm/RealmDeal.cs b/src/LivingWorld.Sim/Realm/RealmDeal.cs
+new file mode 100644
+index 00000000..f5308350
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmDeal.cs
+@@ -0,0 +1,63 @@
++namespace LivingWorld.Sim;
++
++/// <summary>
++/// Dealing between those who play. One buys and sells at another's stall while somebody minds it, at the stall's own prices,
++/// and the market town takes its dues as from anybody. And one hands another goods or coins when they stand together:
++/// that is nobody's business but theirs, so no dues are paid on it.
++/// </summary>
++public sealed partial class Realm
++{
++    /// <summary>How near two people have to stand to hand each other something.</summary>
++    public const double HandsReach = 5;
++
++    /// <summary>Whether whoever minds a stall would serve this person at all: it stands, somebody is behind it, it is not their own, and the one behind it does not shun them.</summary>
++    public bool Serves(Booth stall, Settler who) =>
++        _settlers.Contains(who) && _booths.Contains(stall) && stall is { Stands: true, Clerk: >= 0 } && stall.Keeper != who && Souls[stall.Clerk] is { Alive: true } clerk && !Shuns(Families[clerk.Family], who);
++
++    /// <summary>What a stall of somebody else's sells and buys today: what is on it at its ask, and what it still wants at its bid, as far as the till goes once the helper's wage is put by.</summary>
++    public List<Bargain> DealingAt(Settler who, Booth stall)
++    {
++        var all = new List<Bargain>(); if (!Serves(stall, who)) return all; long till = Math.Max(0, stall.Books.Coins - stall.Wage);
++        for (int w = 0; w < (int)Ware.Building; w++)
++        {
++            if (stall.Has((Ware)w) >= 1) all.Add(new((Ware)w, true, stall.Has((Ware)w), Math.Max(1, stall.Books.Ask[w])));
++            if (stall.Gives[w] <= 0) continue;
++            double lacks = Math.Min(stall.Fill[w] - stall.Books.Stock[w], (Booth.Holds - stall.Weight) / Math.Max(0.1, Callings.Weighs[w])); int room = (int)Math.Min(Math.Floor(lacks), till / stall.Gives[w]);
++            if (room >= 1) all.Add(new((Ware)w, false, room, stall.Gives[w]));
++        }
++        return all;
++    }
++    /// <summary>Buys at somebody else's stall at its ask. Returns how many and what they cost. The dues come off what the stall takes.</summary>
++    public (int Count, long Cost) BuyAt(Settler who, Booth stall, Ware what, int count)
++    {
++        if (DealingAt(who, stall).FirstOrDefault(b => b.What == what && b.Sells) is not { Count: > 0 } b) return (0, 0);
++        int n = (int)Math.Min(Math.Min(count, b.Count), Math.Min(who.Coins / b.Price, who.RoomFor(what))); if (n <= 0) return (0, 0); n = who.Take(what, n); if (n <= 0) return (0, 0);
++        var s = Places[stall.Place]; long cost = (long)n * b.Price; who.Pay(-cost); long got = Levy(s, cost); stall.Books.Coins += got; stall.Books.Took += got; stall.Books.Stock[(int)what] -= n;
++        s.Market.SoldToday[(int)what] += n; s.Market.PaidToday[(int)what] += cost; Know(who, Souls[stall.Clerk].Family); stall.Keeper.Touch(); return (n, cost);
++    }
++    /// <summary>Sells to somebody else's stall at its bid. Returns how many and what was paid, after the dues.</summary>
++    public (int Count, long Paid) SellAt(Settler who, Booth stall, Ware what, int count)
++    {
++        if (DealingAt(who, stall).FirstOrDefault(b => b.What == what && !b.Sells) is not { Count: > 0 } b) return (0, 0);
++        int n = Math.Min(Math.Min(count, b.Count), who.Has(what)); if (n <= 0 || !who.Spend(what, n)) return (0, 0);
++        var s = Places[stall.Place]; long cost = (long)n * b.Price, paid = Levy(s, cost); stall.Books.Coins -= cost; stall.Books.Stock[(int)what] += n; who.Pay(paid);
++        if (stall.Books.Ask[(int)what] == 0) stall.Books.Ask[(int)what] = Math.Max(1, (int)(s.Market.Price[(int)what] * 1.2));
++        s.Market.SoldToday[(int)what] += n; s.Market.PaidToday[(int)what] += cost; Know(who, Souls[stall.Clerk].Family); stall.Keeper.Touch(); return (n, paid);
++    }
++
++    /// <summary>Whether two who play stand near enough to hand each other something. Where the land has not been told where one of them stands, it takes the caller's word.</summary>
++    public bool Beside(Settler one, Settler other) =>
++        one != other && _settlers.Contains(one) && _settlers.Contains(other) && !one.Lodges && !other.Lodges && (one.Stood is not { } a || other.Stood is not { } b || Map.Distance(a, b) <= HandsReach);
++    /// <summary>One hands another goods out of their pack, as many as the other can carry. Returns how many changed hands.</summary>
++    public int Give(Settler from, Settler to, Ware what, int count)
++    {
++        if (!Beside(from, to) || Callings.Service(what)) return 0; int n = Math.Min(Math.Min(count, from.Has(what)), to.RoomFor(what)); if (n <= 0) return 0;
++        n = to.Take(what, n); if (n > 0 && !from.Spend(what, n)) { to.Spend(what, n); return 0; }
++        return n;
++    }
++    /// <summary>One hands another coins. Returns how many changed hands.</summary>
++    public long GiveCoins(Settler from, Settler to, long coins)
++    {
++        if (!Beside(from, to)) return 0; long n = Math.Clamp(coins, 0, from.Coins); if (n <= 0) return 0; from.Pay(-n); to.Pay(n); return n;
++    }
++}
+diff --git a/src/LivingWorld.Sim/Realm/RealmKeep.cs b/src/LivingWorld.Sim/Realm/RealmKeep.cs
+index f9889cca..713e362e 100644
+--- a/src/LivingWorld.Sim/Realm/RealmKeep.cs
++++ b/src/LivingWorld.Sim/Realm/RealmKeep.cs
+@@ -80,7 +80,7 @@ public sealed partial class Realm
+         foreach (int i in s.Families)
+         {
+             var f = Families[i]; if (f.Gone || !Roofed(f) || Shuns(f, who)) continue; double usual = Math.Max(m.Price[(int)Ware.Lodging], Trouble * m.DaysPay);
+-            if (f.Members.Exists(k => Souls[k].Calling == Job.Innkeeper)) { if (Taken(i) < 6) all.Add(new(i, true, Math.Max(1, (int)Math.Max(f.Ask[(int)Ware.Lodging], usual)))); continue; }
++            if (f.Members.Exists(k => Souls[k].Calling == Job.Innkeeper)) { if (Taken(i) < BedsToLet(f)) all.Add(new(i, true, Math.Max(1, (int)Math.Max(f.Ask[(int)Ware.Lodging], usual)))); continue; }
+             int spare = f.Home!.Design.Beds * 2 - f.Members.Count - Families.Count(g => !g.Gone && g.LodgesWith == i && !Roofed(g)) * 2 - Taken(i); if (spare < 1) continue;
+             double purse = f.Coins / (Comfort * m.DaysPay * Math.Max(1, Adults(f))), wants = 0.45 + 0.5 * Math.Min(1, purse) - 0.05 * Math.Min(5, who.DealingsWith(i)); if (purse > 1.5 && who.DealingsWith(i) < 2) continue;      // those who are well off do not take in strangers
+             all.Add(new(i, false, Math.Max(1, (int)(usual * wants))));
+@@ -115,6 +115,16 @@ public sealed partial class Realm
+         who.Slept = Night.Frozen; who.Weaken(ColdBites, ColdLeaves);
+     }
+ 
++    /// <summary>The beds a household has to let for a night: those under its own roof that nobody of theirs or lodging with them sleeps in, and a houseful more if it has built an inn. Without any, an innkeeper has only cheer to sell.</summary>
++    public int BedsToLet(Family f)
++    {
++        int beds = Roofed(f) ? Math.Max(0, f.Home!.Design.Beds * 2 - f.Members.Count - 2 * Families.Count(g => !g.Gone && g.LodgesWith == f.Id && !Roofed(g))) : 0;
++        if (Works.Exists(w => w.Owner == f.Id && w.Done && w.Plan is "inn" or "waystation")) beds += InnBeds;
++        return beds;
++    }
++    /// <summary>The beds in a house built to be an inn.</summary>
++    public const int InnBeds = 12;
++
+     // ---- a stall that buys ----
+ 
+     /// <summary>Has whoever minds the stall buy a thing until there are so many of it, at no more than so much each. Nought stops it.</summary>
+diff --git a/src/LivingWorld.Sim/Realm/RealmLives.cs b/src/LivingWorld.Sim/Realm/RealmLives.cs
+index 649b9a55..1dbea9d1 100644
+--- a/src/LivingWorld.Sim/Realm/RealmLives.cs
++++ b/src/LivingWorld.Sim/Realm/RealmLives.cs
+@@ -158,7 +158,8 @@ public sealed partial class Realm
+         foreach (var (w, n) in c.Takes) { take += n * m.Price[(int)w]; there = Math.Min(there, 0.25 + (m.Made[(int)w] + 0.1 * m.OnSale[(int)w]) / n); }
+         foreach (var (w, n) in c.Makes)
+         {
+-            double out_ = n * hand, others = Math.Max(m.Made[(int)w] + m.Coming[(int)w] - (p.Calling == c.Job ? out_ : 0), (hands - 1) * n * plenty * 0.6), sells = (m.Want[(int)w] * 1.15 - others) / out_;
++            double out_ = n * hand; if (w == Ware.Lodging && (out_ = Math.Min(out_, BedsToLet(f))) <= 0) continue;       // nobody lets a bed they have not got
++            double others = Math.Max(m.Made[(int)w] + m.Coming[(int)w] - (p.Calling == c.Job ? out_ : 0), (hands - 1) * n * plenty * 0.6), sells = (m.Want[(int)w] * 1.15 - others) / out_;
+             if (Callings.Service(w)) sells = m.Want[(int)w] * 1.1 / hands / out_;
+             if (Callings.Food(w) && w is not Ware.Bread and not Ware.Flour) sells = Math.Max(sells, (m.FoodWant * 1.15 - FoodSoon(m)) / Callings.Feeds[(int)w] / out_ * 0.8);
+             sells = Math.Clamp(sells, 0, 1); busy = Math.Max(busy, sells); make += out_ * m.Price[(int)w] * sells;
+diff --git a/src/LivingWorld.Sim/Realm/RealmWork.cs b/src/LivingWorld.Sim/Realm/RealmWork.cs
+index 1237fe1e..141ac44f 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWork.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWork.cs
+@@ -172,7 +172,7 @@ public sealed partial class Realm
+         if (job == Job.Miner) { double dug = Math.Min(done * first.N, s.Lie.Ore!.Left); s.Lie.Ore.Left -= dug; if (s.Lie.Ore.Left <= 0) { Tell("mine", $"The mine by {s.Name} is worked out."); Survey(s); } }
+         foreach (var (w, n) in c.Takes) { if (!service) f.Stock[(int)w] -= (float)(n * done); m.UsedToday[(int)w] += n * done; }
+         m.WorkedToday++;
+-        foreach (var (w, n) in c.Makes) { f.Stock[(int)w] += (float)(n * done); m.MadeToday[(int)w] += n * done; }
++        foreach (var (w, n) in c.Makes) { double made = n * done; if (w == Ware.Lodging) made = Math.Max(0, Math.Min(made, BedsToLet(f) - f.Stock[(int)w])); f.Stock[(int)w] += (float)made; m.MadeToday[(int)w] += made; }       // no more beds for the night than stand empty
+         if (Tooled(c)) WearTool(f); if ((lent?.Gear ?? f.GearFor(job)) is { } gear) { gear.Worn += 1 / GearLasts; gear.UsedOn = Day; }
+         p.Doing = Doing.Work; p.Acting = job; p.AtHome = far < 1; Learn(p, job); if (f.Guild is { } guild && guild.Job == job && p.SkillAt(job) < guild.Best) Learn(p, job);          // the others show them how
+         p.At = far < 1 ? at : Near(at, c.Site == Haunt.Pasture ? 120 : c.Site == Haunt.Woods ? 60 : 16, p.Seed + Day / 3);
+diff --git a/tests/LivingWorld.Tests/Dealing.cs b/tests/LivingWorld.Tests/Dealing.cs
+new file mode 100644
+index 00000000..26e5c58a
+--- /dev/null
++++ b/tests/LivingWorld.Tests/Dealing.cs
+@@ -0,0 +1,47 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>Those who play deal with each other: at a stall somebody minds, and from hand to hand.</summary>
++public class Dealing
++{
++    [Fact]
++    public void OneBuysAndSellsAtAnothersStallAtItsOwnPricesAndTheTownTakesItsDues()
++    {
++        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(3 * World.DaysPerYear); var s = r.Places.Where(p => p.Living && p.Market.Seat == p.Id).OrderByDescending(p => p.People).First();
++        var keeper = r.Settle(30_000); keeper.Take(Ware.Plank, Realm.StallPlanks); keeper.Take(Ware.Log, 10); var b = r.OpenBooth(keeper, s.Id)!; Assert.Equal(10, r.Shelve(b, Ware.Log, 10)); Assert.True(r.SetAsk(b, Ware.Log, 40)); r.MoveCoins(b, 5_000);
++        var who = r.Settle(1_000); who.Take(Ware.Grain, 30);
++        // Nobody behind it, nobody served. And nobody buys at their own stall this way.
++        Assert.False(r.Serves(b, who)); Assert.Empty(r.DealingAt(who, b)); Assert.Equal((0, 0L), r.BuyAt(who, b, Ware.Log, 2)); Assert.True(r.HireClerk(b)); Assert.True(r.Serves(b, who)); Assert.False(r.Serves(b, keeper));
++        Assert.True(r.SetBid(b, Ware.Grain, 20, 7)); var deals = r.DealingAt(who, b); Assert.Contains(new Bargain(Ware.Log, true, 10, 40), deals); Assert.Contains(new Bargain(Ware.Grain, false, 20, 7), deals);
++        long coins = r.CountCoins(), till = b.Till, chest = s.Treasury;
++        var (n, cost) = r.BuyAt(who, b, Ware.Log, 3); Assert.Equal((3, 120L), (n, cost)); Assert.Equal(3, who.Has(Ware.Log)); Assert.Equal(7, b.Has(Ware.Log)); Assert.Equal(880, who.Coins);
++        long dues = s.Treasury - chest; Assert.Equal((long)(120 * s.Dues), dues); Assert.Equal(till + 120 - dues, b.Till); Assert.Equal(coins, r.CountCoins());
++        // No more than they can pay for, and no more than is there.
++        Assert.Equal(7, r.BuyAt(who, b, Ware.Log, 50).Count); Assert.Equal(0, b.Has(Ware.Log)); Assert.Equal((0, 0L), r.BuyAt(who, b, Ware.Log, 1));
++        // Selling: at the stall's bid, up to what it wants, and the seller bears the dues.
++        till = b.Till; chest = s.Treasury; long had = who.Coins; var (m, paid) = r.SellAt(who, b, Ware.Grain, 30); Assert.Equal(20, m); Assert.Equal(10, who.Has(Ware.Grain)); Assert.Equal(20, b.Has(Ware.Grain));
++        Assert.Equal(till - 140, b.Till); Assert.Equal(140 - (long)(140 * s.Dues), paid); Assert.Equal(had + paid, who.Coins); Assert.Equal(chest + 140 - paid, s.Treasury); Assert.Equal((0, 0L), r.SellAt(who, b, Ware.Grain, 5)); Assert.True(b.Ask(Ware.Grain) > 0);
++        // A stall with an empty till buys nothing.
++        r.MoveCoins(b, -b.Till); Assert.True(r.SetBid(b, Ware.Grain, 40, 7)); Assert.Equal((0, 0L), r.SellAt(who, b, Ware.Grain, 5)); Assert.Equal(coins, r.CountCoins());
++        // It is all still there after saving.
++        var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })).Land.Realm; Assert.Equal(20, back.Booths[b.Id].Has(Ware.Grain)); Assert.Equal(coins, back.CountCoins());
++    }
++
++    [Fact]
++    public void TwoWhoStandTogetherHandEachOtherGoodsAndCoins()
++    {
++        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(20); var s = r.Places.First(p => p.Living); var a = r.Settle(500); var b = r.Settle(0); a.Take(Ware.Bread, 12); long coins = r.CountCoins();
++        Assert.True(r.Beside(a, b)); Assert.False(r.Beside(a, a)); Assert.Equal(5, r.Give(a, b, Ware.Bread, 5)); Assert.Equal(7, a.Has(Ware.Bread)); Assert.Equal(5, b.Has(Ware.Bread));
++        Assert.Equal(7, r.Give(a, b, Ware.Bread, 99)); Assert.Equal(0, r.Give(a, b, Ware.Bread, 1)); Assert.Equal(0, r.Give(a, b, Ware.Lodging, 1)); Assert.Equal(0, r.Give(a, a, Ware.Bread, 1));
++        Assert.Equal(200, r.GiveCoins(a, b, 200)); Assert.Equal(300, r.GiveCoins(a, b, 5_000)); Assert.Equal(0, r.GiveCoins(a, b, 1)); Assert.Equal(0, r.GiveCoins(b, a, -5)); Assert.Equal(500, b.Coins); Assert.Equal(coins, r.CountCoins());
++        // No more than the other can carry.
++        a.Take(Ware.Stone, 1); while (b.Take(Ware.Stone, 1) == 1) { } Assert.Equal(0, r.Give(a, b, Ware.Stone, 1)); Assert.Equal(1, a.Has(Ware.Stone));
++        // Once the land knows where they stand, they have to stand together. Somebody nobody is playing takes nothing.
++        r.Drink(a, s.Centre); r.Drink(b, new Point(s.Centre.X + 3, s.Centre.Y)); Assert.True(r.Beside(a, b)); Assert.Equal(100, r.GiveCoins(b, a, 100));
++        r.Drink(b, new Point(s.Centre.X + 40, s.Centre.Y)); Assert.False(r.Beside(a, b)); Assert.Equal(0, r.GiveCoins(b, a, 100)); Assert.Equal(0, r.Give(b, a, Ware.Bread, 1));
++        r.Drink(b, s.Centre); b.Lodges = true; Assert.Equal(0, r.GiveCoins(a, b, 10)); b.Lodges = false; Assert.Equal(10, r.GiveCoins(a, b, 10)); Assert.Equal(coins, r.CountCoins());
++        var outsider = new Realm(new RealmOptions { Seed = 4, Trolls = false }).Settle(50); Assert.Equal(0, r.GiveCoins(outsider, a, 10)); Assert.Equal(0, r.GiveCoins(a, outsider, 10));
++    }
++}
+diff --git a/tests/LivingWorld.Tests/Inns.cs b/tests/LivingWorld.Tests/Inns.cs
+new file mode 100644
+index 00000000..9d8d86b7
+--- /dev/null
++++ b/tests/LivingWorld.Tests/Inns.cs
+@@ -0,0 +1,27 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>A bed for the night is a real bed that stands empty.</summary>
++public class Inns
++{
++    [Theory, InlineData(2), InlineData(4)]
++    public void AnInnkeeperLetsOnlyBedsThatStandEmptyUnderTheirRoof(int seed)
++    {
++        var r = new Realm(new RealmOptions { Seed = seed, Trolls = false }); r.RunDays(8 * World.DaysPerYear); var who = r.Settle(5_000); int inns = 0, let = 0;
++        foreach (var s in r.Places.Where(p => p.Living))
++        {
++            var beds = r.Beds(who, s.Id);
++            foreach (int i in s.Families)
++            {
++                var f = r.Families[i]; if (f.Gone || !f.Members.Exists(k => r.Souls[k].Calling == Job.Innkeeper)) continue; inns++; int spare = r.BedsToLet(f);
++                Assert.True(spare >= 0); if (!Realm.Roofed(f) && !r.Works.Exists(w => w.Owner == f.Id && w.Done && w.Plan is "inn" or "waystation")) Assert.Equal(0, spare);
++                if (Realm.Roofed(f)) Assert.True(spare <= Math.Max(0, f.Home!.Design.Beds * 2 - f.Members.Count) + (r.Works.Exists(w => w.Owner == f.Id && w.Done && w.Plan is "inn" or "waystation") ? Realm.InnBeds : 0));
++                // They offer whoever plays a bed only while they have one.
++                if (spare == 0) Assert.DoesNotContain(beds, b => b.Family == i && b.Inn); else { let++; if (!r.Shuns(f, who)) Assert.Contains(beds, b => b.Family == i && b.Inn); }
++            }
++        }
++        Assert.True(inns > 0, "nobody keeps an inn"); Assert.True(let > 0, "no innkeeper has a bed to let"); Assert.Equal(r.CoinsBrought, r.CountCoins());
++    }
++}
+-- 
+2.43.0
+

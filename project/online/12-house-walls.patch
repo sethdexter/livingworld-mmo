@@ -1,0 +1,340 @@
+From f65fb3bd6128854478f7868a5f9c8347feb0e4ff Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 00:44:32 +0000
+Subject: [PATCH] Nobody walks through a villager's house
+
+The server knows the walls of the land's own houses piece for piece, as
+they stand and bend in the game, and puts back whoever steps through one.
+Doors, shop fronts and gaps let anybody by. A house is worked out when
+somebody first comes near it and again when it has changed. A player's
+game tells its last six steps each time, so that a lost one does not look
+like a leap through a corner. Protocol 9.
+
+--online --blunder runs into, along and through houses for 45 seconds and
+says how often the server put it back, which should be never.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/OnlineMain.cs                       | 20 ++++++++++++-
+ src/LivingWorld.Net/Host.cs               | 25 +++++++++++-----
+ src/LivingWorld.Net/HostFray.cs           |  2 +-
+ src/LivingWorld.Net/Houses.cs             | 36 +++++++++++++++++++++++
+ src/LivingWorld.Net/Protocol.cs           |  4 ++-
+ src/LivingWorld.Net/Visit.cs              |  7 +++--
+ src/LivingWorld.Net/Yards.cs              | 36 ++++++++++++++---------
+ tests/LivingWorld.Net.Tests/SharedLand.cs | 17 +++++++++++
+ 8 files changed, 120 insertions(+), 27 deletions(-)
+ create mode 100644 src/LivingWorld.Net/Houses.cs
+
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index d7fb6123..0f616325 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -95,7 +95,7 @@ public partial class OnlineMain : Node3D
+         if (_frame == null) return;
+         if (!_begun) Begin();
+ 
+-        var before = _me.Feet; var wish = _speak.Visible || Rooted ? Vector3.Zero : Wish(); bool run = !_speak.Visible && Input.IsKeyPressed(Key.Shift);
++        var before = _me.Feet; var wish = _speak.Visible || Rooted ? Vector3.Zero : Wish(); bool run = !_speak.Visible && Input.IsKeyPressed(Key.Shift) || _blunders;
+         Busying(wish); Fighting((float)delta); _me.Swifter = _visit.Stands.Swifter; _me.Seat = _visit.Stands.Along.Riding ? Saddle : 0;
+         if (_visit.Gone == null) _me.Step((float)delta, wish, run);
+         if (Protocol.Deep(_visit.Land, _frame, MyPoint) && !Protocol.Deep(_visit.Land, _frame, new Point(before.X, -before.Z))) { _me.GlobalPosition = before; _me.Goal = null; }
+@@ -194,6 +194,7 @@ public partial class OnlineMain : Node3D
+         System.IO.Directory.CreateDirectory(dir); var lean = _lean; _lean = Vector2.Zero;
+         async Task Wait(double s) { double until = _time + s; while (_time < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+         async Task Snap(string name) { await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f); }
++        if (OS.GetCmdlineUserArgs().Contains("--blunder")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Blunder(Wait, Snap); GetTree().Quit(0); return; }
+         for (int i = 0; i < 240 && (!_begun || Friend == null) && _visit.Gone == null; i++) { if (_begun) { _visit.Say("Is anybody there?"); if (i % 8 == 7) _me.Goal = Main.V(_frame!.Places.OrderByDescending(p => p.People).First().Centre); } await Wait(0.6); } _me.Goal = null; _visit.Say("Here."); await Wait(0.6);
+         if (!_begun) { GD.PrintErr("online: never got in: " + _visit.Gone); GetTree().Quit(1); return; }
+         await Wait(1); if (OS.GetCmdlineUserArgs().Contains("--trolls")) { await Errand(Wait, Snap); GetTree().Quit(0); return; } await Wait(2); await Snap("1-met"); if (OS.GetCmdlineUserArgs().Contains("--duel")) { await Bout(Wait, Snap, lean.X > 0); return; } if (OS.GetCmdlineUserArgs().Contains("--raise")) { await Raise(Wait, Snap, lean.X > 0); return; } _visit.Say(lean.X > 0 ? "Well met. Is there work here?" : "Ask at the well."); await Wait(1); _lean = lean; var from = MyPoint; await Wait(2); await Snap("2-walking"); await Wait(2); _lean = Vector2.Zero; await Wait(2); await Snap("3-after");
+@@ -221,6 +222,23 @@ public partial class OnlineMain : Node3D
+         }
+     }
+ 
++    bool _blunders;
++    /// <summary>Runs into, along, round and through the houses near by for a while, as nobody would who looks where they go. The server should never have to put them back.</summary>
++    async Task Blunder(Func<double, Task> wait, Func<string, Task> snap)
++    {
++        GD.PrintErr("blunder: begins"); var dice = new Random(_visit.Me); int puts = 0, inside = 0, goals = 0; double went = 0; _visit.Put += at => { puts++; GD.PrintErr($"blunder: put back to {at.X:0.00} {at.Y:0.00}, feet {_me.Feet.Y:0.00}"); }; double until = _time + 45; var was = MyPoint; _blunders = true; int which = -1;
++        while (_time < until)
++        {
++            var near = _frame!.Homes.Where(h => h.Design.Drawn).OrderBy(h => Map.Distance(h.Place.At, MyPoint)).Take(8).ToArray(); if (goals % 7 == 0) which = Array.IndexOf(_frame.Homes, near[dice.Next(near.Length)]); var home = _frame.Homes[which]; var at = home.Place.At; double turn = home.Place.Facing + Math.PI / 2, c = Math.Cos(turn), s = Math.Sin(turn); Vector3 On(double x, double z) => Main.V(new Point(at.X + x * c + z * s, at.Y + x * s - z * c));
++            bool Inside() { var d = _me.Feet - Main.V(at); double lx = d.X * c - d.Z * s, lz = d.X * s + d.Z * c; return lx > home.Design.Left * 2 && lx < (home.Design.Left + home.Design.Wide) * 2 && lz is > 0 and < 4; } goals++;
++            // Now and then up to the front door and in, or else anywhere at all about the house.
++            if (dice.Next(3) > 0 && Architect.Draw(home.Design, out _).FirstOrDefault(p => p.Piece.Contains("_door") && Lots.FloorOf(p) == 0) is { Piece: not null } door) foreach (var (off, secs) in new[] { (2.2, 2.0), (0.3, 0.6), (-1.4, 0.6), (dice.NextDouble() * -2, 0.5), (dice.NextDouble() * -3, 0.5), (0.0, 0.7), (2.0, 0.6) }) { _me.Goal = On(door.X + (off < -1 ? dice.NextDouble() * 3 - 1.5 : 0), door.Z + off); for (double t = 0; t < secs && _me.Goal != null; t += 0.1) await wait(0.1); if (off == -1.4 && Inside()) { inside++; if (inside == 3 && DisplayServer.GetName() != "headless") await snap("in-a-house"); } }
++            else { _me.Goal = On(dice.NextDouble() * 12 - 6, dice.NextDouble() * 12 - 6); for (double t = 0; t < 2.5 && _me.Goal != null; t += 0.1) await wait(0.1); }
++            went += Map.Distance(was, MyPoint); was = MyPoint;
++        }
++        GD.PrintErr($"blunder: {goals} goals, {inside} times inside, {went:0} m, put back {puts} times");
++    }
++
+     /// <summary>Asks at the well about trolls near by, and says to those who mean to drive them off that this one comes too.</summary>
+     async Task Trolls(Func<double, Task> wait, Func<string, Task> snap)
+     {
+diff --git a/src/LivingWorld.Net/Host.cs b/src/LivingWorld.Net/Host.cs
+index 7d6d6f48..21812e1d 100644
+--- a/src/LivingWorld.Net/Host.cs
++++ b/src/LivingWorld.Net/Host.cs
+@@ -34,7 +34,7 @@ public sealed partial class Host : IDisposable
+         public required NetPeer Peer; public required int Id; public required Sealed Line;
+         public Point At; public float Up, Facing; public Gait Gait;
+         /// <summary>How far they may still go before they have gone too fast, in metres.</summary>
+-        public double Leave = 4; public int Puts; public double SaidAt = -10;
++        public double Leave = 4; public int Puts, Stepped; public double SaidAt = -10;
+         /// <summary>The last hour they have been sent.</summary>
+         public Frame Sent = new();
+         /// <summary>What they themselves go by in <see cref="LookAbout"/>, everybody they see, the numbers those go by, and who has just gone out of sight.</summary>
+@@ -156,18 +156,29 @@ public sealed partial class Host : IDisposable
+ 
+     // ---- what a player's game says ----
+ 
++    /// <summary>
++    /// One step of a player's. What is known here: how far anybody can go, where the deep water is, and every wall that players or
++    /// villagers have built. If it cannot be, they are put back where they were.
++    /// </summary>
++    bool Steps(Guest g, Point at, float up)
++    {
++        double far = Map.Distance(at, g.At); g.Leave -= far; _houses.Take(_now.Homes); double feet = Math.Min(up, g.Up);
++        if (g.Leave >= 0 && !(Protocol.Deep(Realm.Land, _now, at) && !Protocol.Deep(Realm.Land, _now, g.At)) && !_yards.Between(g.At, at, feet, false) && !_houses.Between(g.At, at, feet)) { g.At = at; g.Up = Math.Clamp(up, 0, 40); return true; }
++        g.Leave = Math.Max(g.Leave + far, 0); g.Puts++; g.Stepped = 0; PutBack++; var w = new NetDataWriter(); w.Put((byte)Tells.Put); w.Put(g.Puts); w.Put((float)g.At.X); w.Put((float)g.At.Y); Send(g, w); return false;
++    }
++    readonly HouseWalls _houses = new();
++
+     void Hear(Guest g, NetDataReader from)
+     {
+         switch ((Asks)from.GetByte())
+         {
+             case Asks.At:
+-                int puts = from.GetInt(); var at = new Point(from.GetFloat(), from.GetFloat()); float up = from.GetFloat(), facing = from.GetFloat(); var gait = (Gait)from.GetByte();
++                int puts = from.GetInt(), last = from.GetInt(), n = from.GetByte(); if (n is 0 or > Protocol.Steps) throw new InvalidDataException("no steps"); var steps = new (Point At, float Up)[n]; for (int i = 0; i < n; i++) steps[i] = (new(from.GetFloat(), from.GetFloat()), from.GetFloat());
++                float facing = from.GetFloat(); var gait = (Gait)from.GetByte(); if (steps.Any(s => !double.IsFinite(s.At.X) || !double.IsFinite(s.At.Y) || !float.IsFinite(s.Up)) || !float.IsFinite(facing) || gait > Gait.Climb) throw new InvalidDataException("nowhere");
+                 if (puts != g.Puts || g.Brawl.Rooted(_time)) return;       // sent before they knew that they had been put back, or struck down
+-                if (!double.IsFinite(at.X) || !double.IsFinite(at.Y) || !float.IsFinite(up) || !float.IsFinite(facing) || gait > Gait.Climb) throw new InvalidDataException("nowhere");
+-                double far = Map.Distance(at, g.At); g.Leave -= far;
+-                // Known here: how far anybody can go, where the deep water is, and the walls that players have built. The town's own houses are not known well enough to put anybody back.
+-                if (g.Leave < 0 || Protocol.Deep(Realm.Land, _now, at) && !Protocol.Deep(Realm.Land, _now, g.At) || _yards.Between(g.At, at, Math.Min(up, g.Up), false)) { g.Leave = Math.Max(g.Leave + far, 0); g.Puts++; PutBack++; var w = new NetDataWriter(); w.Put((byte)Tells.Put); w.Put(g.Puts); w.Put((float)g.At.X); w.Put((float)g.At.Y); Send(g, w); return; }
+-                g.At = at; g.Up = Math.Clamp(up, 0, 40); g.Facing = facing; g.Gait = gait; return;
++                // The last few steps come each time, so that one that was lost on the way does not look like a leap through a corner.
++                for (int i = Math.Max(0, n - Math.Max(0, last - g.Stepped)); i < n; i++) if (!Steps(g, steps[i].At, steps[i].Up)) return;
++                g.Stepped = Math.Max(g.Stepped, last); g.Facing = facing; g.Gait = gait; return;
+             case Asks.Say:
+                 string text = from.GetString(Protocol.SayAtMost * 2).Trim(); if (text.Length == 0 || text.Length > Protocol.SayAtMost || _time < g.SaidAt + 0.5) return; g.SaidAt = _time;
+                 text = new string(text.Where(c => !char.IsControl(c)).ToArray());
+diff --git a/src/LivingWorld.Net/HostFray.cs b/src/LivingWorld.Net/HostFray.cs
+index ed217721..0397cf4f 100644
+--- a/src/LivingWorld.Net/HostFray.cs
++++ b/src/LivingWorld.Net/HostFray.cs
+@@ -157,7 +157,7 @@ public sealed partial class Host
+         if (by != null && g.Brawl.DownAt < 0 && _time - g.Brawl.HitByAt < Duel.Fresh) { Realm.Hurt(me, 1000); Down(g, by, -1); }
+         if (me.Health <= 0) g.At = Clear(Realm.PlaceAt(g.At, 1e9)!.Centre);
+     }
+-    void Move(Guest g, Point to) { if (Map.Distance(to, g.At) > 8) NewFace(g); g.At = to; g.Up = 0; g.Leave = 4; g.Puts++; var w = new NetDataWriter(); w.Put((byte)Tells.Put); w.Put(g.Puts); w.Put((float)to.X); w.Put((float)to.Y); Send(g, w); }
++    void Move(Guest g, Point to) { if (Map.Distance(to, g.At) > 8) NewFace(g); g.At = to; g.Up = 0; g.Leave = 4; g.Puts++; g.Stepped = 0; var w = new NetDataWriter(); w.Put((byte)Tells.Put); w.Put(g.Puts); w.Put((float)to.X); w.Put((float)to.Y); Send(g, w); }
+     void Tell(Guest g, Blow what) { var w = new NetDataWriter(); w.Put((byte)Tells.Blow); w.Put((byte)what); Send(g, w); }
+ 
+     /// <summary>Somebody of the land falls here and now. They lie as they fell for the rest of this hour, and the next if they are dead.</summary>
+diff --git a/src/LivingWorld.Net/Houses.cs b/src/LivingWorld.Net/Houses.cs
+new file mode 100644
+index 00000000..0a790e34
+--- /dev/null
++++ b/src/LivingWorld.Net/Houses.cs
+@@ -0,0 +1,36 @@
++using System.Numerics;
++using LivingWorld.Sim;
++namespace LivingWorld.Net;
++
++/// <summary>
++/// Where the walls of the land's own houses are, piece for piece as they stand and bend in the game, so that nobody walks through one.
++/// A house is worked out when somebody first comes near it, and again when it has changed.
++/// </summary>
++sealed class HouseWalls
++{
++    // As the view stands and bends a house (Houses.Stand and Bend, Kit.PlanFor, Pal.Hash). No house reaches farther from the middle of its plot than this.
++    const float HalfWidth = 4; const double Reach = 9; const int Square = 16;
++    Home[] _homes = Array.Empty<Home>(); readonly Dictionary<(int, int), List<int>> _near = new(); readonly Dictionary<int, (Home Is, List<BuiltWall> Walls)> _known = new();
++    static uint Hash(uint x) { x ^= x >> 16; x *= 0x7feb352d; x ^= x >> 15; x *= 0x846ca68b; x ^= x >> 16; return x; }
++    static int In(double x) => (int)Math.Floor(x / Square);
++
++    public void Take(Home[] homes)
++    {
++        if (ReferenceEquals(homes, _homes)) return; _homes = homes; _near.Clear();
++        for (int i = 0; i < homes.Length; i++) { if (!homes[i].Design.Drawn) continue; var key = (In(homes[i].Place.At.X), In(homes[i].Place.At.Y)); if (!_near.TryGetValue(key, out var some)) _near[key] = some = new(); some.Add(i); }
++    }
++    internal List<BuiltWall> Of(int i)
++    {
++        var h = _homes[i]; if (_known.TryGetValue(i, out var k) && k.Is == h) return k.Walls;
++        // The kit's front door is toward +z, and theirs is toward the street.
++        double turn = h.Place.Facing + Math.PI / 2, c = Math.Cos(turn), s = Math.Sin(turn); var at = h.Place.At; var wonk = new Wonk((int)(Hash((uint)i) % Wonk.Seeds), HalfWidth, h.Design.Storeys * Lots.Storey);
++        var walls = Yards.Standing(null, h.Standing ?? Architect.Draw(h.Design, out _), v => { var b = wonk.Bend(v); return new(at.X + b.X * c + b.Z * s, at.Y + b.X * s - b.Z * c); }); _known[i] = (h, walls); return walls;
++    }
++    /// <summary>Whether a wall of a house stands between two spots.</summary>
++    public bool Between(Point a, Point b, double up)
++    {
++        for (int x = In(Math.Min(a.X, b.X) - Reach); x <= In(Math.Max(a.X, b.X) + Reach); x++) for (int y = In(Math.Min(a.Y, b.Y) - Reach); y <= In(Math.Max(a.Y, b.Y) + Reach); y++)
++            if (_near.TryGetValue((x, y), out var some)) foreach (int i in some) foreach (var w in Of(i)) if (w.Stops(a, b, up, false)) return true;
++        return false;
++    }
++}
+diff --git a/src/LivingWorld.Net/Protocol.cs b/src/LivingWorld.Net/Protocol.cs
+index f8a21ad7..44b645f9 100644
+--- a/src/LivingWorld.Net/Protocol.cs
++++ b/src/LivingWorld.Net/Protocol.cs
+@@ -20,7 +20,9 @@ public static class Protocol
+     /// <summary>The fastest anybody goes on foot, in metres a second, as the game has it.</summary>
+     public const double Fastest = 7.5;
+     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
+-    const int Version = 8;
++    const int Version = 9;
++    /// <summary>How many of the last steps a player's game tells of each time.</summary>
++    internal const int Steps = 6;
+ 
+     /// <summary>
+     /// The parts of an hour that everybody is sent, wherever they are. What is left out on purpose: the people and the dead (each player
+diff --git a/src/LivingWorld.Net/Visit.cs b/src/LivingWorld.Net/Visit.cs
+index 1a9e762c..7c24549c 100644
+--- a/src/LivingWorld.Net/Visit.cs
++++ b/src/LivingWorld.Net/Visit.cs
+@@ -9,7 +9,7 @@ public sealed class Visit : IDisposable
+ {
+     readonly EventBasedNetListener _ears = new(); readonly NetManager _net; NetPeer? _peer;
+     readonly Dictionary<long, Frame> _hours = new(); Frame _last = new(); long _hour = -1;
+-    int _puts;
++    int _puts, _stepped; readonly List<(Point At, float Up)> _steps = new();
+ 
+     public int Me { get; private set; } = -1; public Land Land { get; private set; } = null!; public double SecondsPerHour { get; private set; } = 600;
+     /// <summary>Where the server says this player is: on arrival, and whenever it puts them back.</summary>
+@@ -112,7 +112,8 @@ public sealed class Visit : IDisposable
+     /// <summary>Says where we are now. The server believes it if it can be.</summary>
+     public void Stand(Point at, float up, float facing, Gait gait)
+     {
+-        var w = new NetDataWriter(); w.Put((byte)Asks.At); w.Put(_puts); w.Put((float)at.X); w.Put((float)at.Y); w.Put(up); w.Put(facing); w.Put((byte)gait); Send(w, DeliveryMethod.Sequenced);
++        var w = new NetDataWriter(); w.Put((byte)Asks.At); w.Put(_puts); _steps.Add((at, up)); _stepped++; if (_steps.Count > Protocol.Steps) _steps.RemoveAt(0);
++        w.Put(_stepped); w.Put((byte)_steps.Count); foreach (var (p, high) in _steps) { w.Put((float)p.X); w.Put((float)p.Y); w.Put(high); } w.Put(facing); w.Put((byte)gait); Send(w, DeliveryMethod.Sequenced);
+     }
+     public void Say(string text) { var w = new NetDataWriter(); w.Put((byte)Asks.Say); w.Put(text.Length > Protocol.SayAtMost ? text[..Protocol.SayAtMost] : text); Send(w, DeliveryMethod.ReliableOrdered); }
+ 
+@@ -149,7 +150,7 @@ public sealed class Visit : IDisposable
+                 if (on == _hour) { double off = part - Part; Part = Math.Abs(off) * SecondsPerHour > 1 ? part : Part + off * 0.1; }
+                 else if (on > _hour && _hours.ContainsKey(on) && Now != null) { foreach (long old in _hours.Keys.Where(h => h < on).ToList()) _hours.Remove(old); _hour = on; Part = part; Turn(_hours[on]); }
+                 return;
+-            case Tells.Put: _puts = from.GetInt(); At = new Point(from.GetFloat(), from.GetFloat()); Put?.Invoke(At); return;
++            case Tells.Put: _puts = from.GetInt(); _steps.Clear(); _stepped = 0; At = new Point(from.GetFloat(), from.GetFloat()); Put?.Invoke(At); return;
+             case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat(), (Arm)from.GetByte(), from.GetBool(), from.GetInt(), from.GetInt()); return;
+             case Tells.Things: var things = new Thing[from.GetByte()]; for (int i = 0; i < things.Length; i++) things[i] = new((Job)from.GetShort(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetInt(), from.GetInt()); Things = things; return;
+             case Tells.Page: Page = Protocol.UnpackPage(from.GetRemainingBytesMemory()); Paged?.Invoke(Page); return;
+diff --git a/src/LivingWorld.Net/Yards.cs b/src/LivingWorld.Net/Yards.cs
+index b9dc73b1..2b1d312b 100644
+--- a/src/LivingWorld.Net/Yards.cs
++++ b/src/LivingWorld.Net/Yards.cs
+@@ -16,7 +16,7 @@ sealed class Yard
+ }
+ 
+ /// <summary>A wall somebody has built, where it really stands once its house has bent. On the map, with the heights it stands between.</summary>
+-sealed record BuiltWall(Lot Lot, Point A, Point B, double Bottom, double Top)
++sealed record BuiltWall(Lot? Lot, Point A, Point B, double Bottom, double Top)
+ {
+     /// <summary>Whether going from one spot to another goes through it. At its ends it gives way a little, unless another wall goes on from there.</summary>
+     public bool Crosses(Point from, Point to)
+@@ -24,6 +24,11 @@ sealed record BuiltWall(Lot Lot, Point A, Point B, double Bottom, double Top)
+         double rx = to.X - from.X, ry = to.Y - from.Y, sx = B.X - A.X, sy = B.Y - A.Y, over = rx * sy - ry * sx; if (Math.Abs(over) < 1e-9) return false;
+         double t = ((A.X - from.X) * sy - (A.Y - from.Y) * sx) / over, u = ((A.X - from.X) * ry - (A.Y - from.Y) * rx) / over; return t is >= 0 and <= 1 && u is >= 0 and <= 1;
+     }
++    // As tall as somebody is over what they can step on, as the game has it (Player).
++    const double Steps = 0.6, Tall = 1.3;
++    /// <summary>Whether it stops somebody whose feet are so high up.</summary>
++    /// <param name="over">True for what goes over a fence.</param>
++    public bool Stops(Point from, Point to, double up, bool over) => (!over || Top - Bottom > 2) && up + Steps < Top && up + Tall > Bottom && Crosses(from, to);
+     public double Off(Point p) { double dx = B.X - A.X, dy = B.Y - A.Y, t = Math.Clamp(((p.X - A.X) * dx + (p.Y - A.Y) * dy) / Math.Max(1e-9, dx * dx + dy * dy), 0, 1); return Map.Distance(p, new(A.X + t * dx, A.Y + t * dy)); }
+ }
+ 
+@@ -34,8 +39,8 @@ sealed class Yards
+     public const double Reach = 14, Slack = 2;
+     /// <summary>More than this one player cannot have standing: some pieces cost nothing.</summary>
+     public const int MostPieces = 4000;
+-    // As the view stands and bends a hand-built house (Houses.Footing, Built.Bend), and as tall as somebody is over what they can step on (Player).
+-    const float Footing = 0.16f, HalfWidth = 10, Eaves = 8 * Lots.Storey; const double Steps = 0.6, Tall = 1.3;
++    // As the view stands and bends a hand-built house (Houses.Footing, Built.Bend).
++    const float Footing = 0.16f, HalfWidth = 10, Eaves = 8 * Lots.Storey; const double Tall = 1.3;
+     /// <summary>Walls give way this much at an end where nothing goes on, and at a corner, so that nobody who went round is taken to have gone through.</summary>
+     const double FreeEnd = 0.35, Corner = 0.15;
+     const int Square = 16;
+@@ -67,17 +72,20 @@ sealed class Yards
+     public void Changed(Lot lot)
+     {
+         if (_ofLot.Remove(lot, out var had)) foreach (var w in had) if (_walls.TryGetValue(In(w), out var here)) { here.Remove(w); if (here.Count == 0) _walls.Remove(In(w)); }
+-        var wonk = new Wonk(lot.Seed, HalfWidth, Eaves); var ends = new Dictionary<(int, int, int), List<Vector2>>(); var plan = new List<(Laid P, Vector2 A, Vector2 B)>();
+-        foreach (var p in lot.Pieces) if (IsWall(p.Piece)) { var (a, b) = Line(p); plan.Add((p, a, b)); Ends(p, a).Add(b - a); Ends(p, b).Add(a - b); }
+-        if (plan.Count == 0) return; var now = _ofLot[lot] = new();
+-        foreach (var (p, a, b) in plan)
+-        {
+-            var way = Vector2.Normalize(b - a); var w = new BuiltWall(lot, At(a + way * Gives(p, a, b - a), p.Y), At(b - way * Gives(p, b, a - b), p.Y), Footing + p.Y, Footing + p.Y + (IsLow(p.Piece) ? 1.1 : Lots.Storey)); now.Add(w);
+-            if (!_walls.TryGetValue(In(w), out var here)) _walls[In(w)] = here = new(); here.Add(w);
+-        }
++        var wonk = new Wonk(lot.Seed, HalfWidth, Eaves); var now = Standing(lot, lot.Pieces, v => { var bent = wonk.Bend(v); return new(lot.X + bent.X, -(lot.Z + bent.Z)); }); if (now.Count == 0) return; _ofLot[lot] = now;
++        foreach (var w in now) { if (!_walls.TryGetValue(In(w), out var here)) _walls[In(w)] = here = new(); here.Add(w); }
++    }
++    /// <summary>The walls among some pieces of one building, each a little shorter where somebody may pass its end.</summary>
++    /// <param name="at">Where on the map a spot of the straight plan ends up.</param>
++    internal static List<BuiltWall> Standing(Lot? lot, IEnumerable<Laid> pieces, Func<Vector3, Point> at)
++    {
++        var ends = new Dictionary<(int, int, int), List<Vector2>>(); var plan = new List<(Laid P, Vector2 A, Vector2 B)>(); var now = new List<BuiltWall>();
++        foreach (var p in pieces) if (IsWall(p.Piece)) { var (a, b) = Line(p); plan.Add((p, a, b)); Ends(p, a).Add(b - a); Ends(p, b).Add(a - b); }
++        foreach (var (p, a, b) in plan) { var way = Vector2.Normalize(b - a); now.Add(new BuiltWall(lot, At(a + way * Gives(p, a, b - a), p.Y), At(b - way * Gives(p, b, a - b), p.Y), Footing + p.Y, Footing + p.Y + (IsLow(p.Piece) ? 1.1 : Lots.Storey))); }
++        return now;
+         List<Vector2> Ends(in Laid p, Vector2 at) { var key = ((int)MathF.Round(at.X * 4), (int)MathF.Round(at.Y * 4), (int)MathF.Round(p.Y * 4)); return ends.TryGetValue(key, out var l) ? l : ends[key] = new(); }
+         float Gives(in Laid p, Vector2 at, Vector2 away) { var there = Ends(p, at); return (float)(there.Count < 2 ? FreeEnd : there.Any(o => Vector2.Dot(Vector2.Normalize(o), Vector2.Normalize(away)) < -0.99f) ? 0 : Corner); }
+-        Point At(Vector2 v, float y) { var bent = wonk.Bend(new Vector3(v.X, y + 1, v.Y)); return new(lot.X + bent.X, -(lot.Z + bent.Z)); }
++        Point At(Vector2 v, float y) => at(new Vector3(v.X, y + 1, v.Y));
+     }
+     /// <summary>A wall's two ends on its lot's straight plan.</summary>
+     static (Vector2 A, Vector2 B) Line(in Laid p)
+@@ -91,7 +99,7 @@ sealed class Yards
+     public bool Between(Point a, Point b, double up, bool over)
+     {
+         if (_walls.Count == 0) return false; int x0 = (int)Math.Floor((Math.Min(a.X, b.X) - 2) / Square), x1 = (int)Math.Floor((Math.Max(a.X, b.X) + 2) / Square), y0 = (int)Math.Floor((Math.Min(a.Y, b.Y) - 2) / Square), y1 = (int)Math.Floor((Math.Max(a.Y, b.Y) + 2) / Square);
+-        for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) if (_walls.TryGetValue((x, y), out var here)) foreach (var w in here) if ((!over || w.Top - w.Bottom > 2) && up + Steps < w.Top && up + Tall > w.Bottom && w.Crosses(a, b)) return true;
++        for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) if (_walls.TryGetValue((x, y), out var here)) foreach (var w in here) if (w.Stops(a, b, up, over)) return true;
+         return false;
+     }
+     /// <summary>Whether a piece put up here would go through somebody who stands there.</summary>
+@@ -99,7 +107,7 @@ sealed class Yards
+     {
+         if (aim.Part.Role is not (Role.Wall or Role.Thing or Role.Chimney or Role.Stairs) || up + Tall < Footing + aim.Y || up > Footing + aim.Y + 2.4) return false;
+         if (aim.Part.Role != Role.Wall) return Map.Distance(who, new(aim.X, -aim.Z)) < 0.9;
+-        var (a, b) = Line(new Laid(aim.Part.Piece, aim.X, aim.Y, aim.Z, aim.Turn)); return new BuiltWall(null!, new(a.X, -a.Y), new(b.X, -b.Y), 0, 0).Off(who) < 0.6;
++        var (a, b) = Line(new Laid(aim.Part.Piece, aim.X, aim.Y, aim.Z, aim.Turn)); return new BuiltWall(null, new(a.X, -a.Y), new(b.X, -b.Y), 0, 0).Off(who) < 0.6;
+     }
+ 
+     // ---- over the line ----
+diff --git a/tests/LivingWorld.Net.Tests/SharedLand.cs b/tests/LivingWorld.Net.Tests/SharedLand.cs
+index 347e485a..2ad5d667 100644
+--- a/tests/LivingWorld.Net.Tests/SharedLand.cs
++++ b/tests/LivingWorld.Net.Tests/SharedLand.cs
+@@ -90,6 +90,23 @@ public class SharedLand
+         int seed = Mate(host, b, a)!.Value.Seed; a.Do("coat"); Assert.True(Until(host, both, () => Mate(host, b, a) is { } m && m.Seed != seed)); Assert.Equal(0, me.Has(Ware.Clothes));
+     }
+ 
++    [Fact]
++    public void NobodyWalksThroughAHouseButEverybodyThroughItsDoor()
++    {
++        using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); Assert.True(Until(host, new[] { a }, () => a.Now != null, 40)); var one = new[] { a }; var homes = a.Now!.Homes; int tried = 0;
++        for (int i = 0; i < homes.Length && tried < 6; i++)
++        {
++            var h = homes[i]; if (!h.Design.Drawn || h.Standing != null) continue; var laid = Architect.Draw(h.Design, out _); var door = laid.First(p => p.Piece.StartsWith("wall_") && p.Piece.Contains("_door") && Lots.FloorOf(p) == 0); double turn = h.Place.Facing + Math.PI / 2, c = Math.Cos(turn), s = Math.Sin(turn);
++            Point At(double x, double z) => new(h.Place.At.X + x * c + z * s, h.Place.At.Y + x * s - z * c); double lx = Math.Sin(door.Turn * Math.PI / 180), lz = Math.Cos(door.Turn * Math.PI / 180); if (Math.Abs(lx) > 0.01) continue; tried++;
++            Point Before(double off) => At(door.X, door.Z + off); int puts = host.PutBack;
++            SharedFights.Place(host, a, Before(1.2)); Until(host, one, () => Map.Distance(a.At, Before(1.2)) < 0.01); foreach (double off in new[] { 0.6, 0.0, -0.6, -1.0, -0.4, 0.4, 1.2 }) { a.Stand(Before(off), 0.16f, 0, Gait.Walk); Until(host, one, () => false, 0.12); }
++            Assert.Equal(puts, host.PutBack);       // in and out again
++            var wall = laid.First(p => p.Piece.StartsWith("wall_") && !p.Piece.Contains("_door") && !p.Piece.Contains("shopfront") && Lots.FloorOf(p) == 0 && p.Turn % 180 == door.Turn % 180 && p.Z == laid.Where(q => q.Piece.StartsWith("wall_") && Lots.FloorOf(q) == 0 && q.Turn % 180 == door.Turn % 180).Min(q => q.Z));
++            SharedFights.Place(host, a, At(wall.X, wall.Z - 0.7)); Until(host, one, () => Map.Distance(a.At, At(wall.X, wall.Z - 0.7)) < 0.01); a.Stand(At(wall.X, wall.Z + 0.7), 0.16f, 0, Gait.Walk); Assert.True(Until(host, one, () => host.PutBack == puts + 1, 2), $"through the back wall of house {i}");
++        }
++        Assert.Equal(6, tried);
++    }
++
+     [Fact]
+     public void NobodyLeapsAcrossTheLand()
+     {
+-- 
+2.43.0
+

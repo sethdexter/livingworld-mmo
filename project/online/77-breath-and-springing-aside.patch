@@ -1,0 +1,553 @@
+From a939b3f7864a2a5b1ec13e5d969b128940429529 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 16:44:13 +0000
+Subject: [PATCH] Online: breath, springing aside, openings and getting better
+ by doing; stalls and wells are solid
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/HudOnline.cs                          |  4 +-
+ godot/OnlineFeel.cs                         | 89 +++++++++++++++++++++
+ godot/OnlineFray.cs                         | 10 ++-
+ godot/OnlineMain.cs                         |  7 +-
+ godot/RealmFray.cs                          | 15 +++-
+ src/LivingWorld.Net/Host.cs                 |  3 +-
+ src/LivingWorld.Net/HostFray.cs             | 56 ++++++++++---
+ src/LivingWorld.Net/HostPeople.cs           |  2 +-
+ src/LivingWorld.Net/Protocol.cs             |  6 +-
+ src/LivingWorld.Net/Visit.cs                |  5 ++
+ src/LivingWorld.Sim/Fray.cs                 | 12 ++-
+ tests/LivingWorld.Net.Tests/SharedFights.cs | 28 ++++++-
+ 12 files changed, 206 insertions(+), 31 deletions(-)
+ create mode 100644 godot/OnlineFeel.cs
+
+diff --git a/godot/HudOnline.cs b/godot/HudOnline.cs
+index 2d83a069f..917ff035d 100644
+--- a/godot/HudOnline.cs
++++ b/godot/HudOnline.cs
+@@ -6,7 +6,7 @@ namespace LivingWorld.View;
+ // The same panels for somebody playing on a server: a clock nobody can stop, and pages the server has written.
+ public partial class RealmHud
+ {
+-    const string OnlineHelp = "F1 how to play  ·  F2 a note about the game  ·  WASD walks  ·  F does what is nearest  ·  J you and your jobs  ·  L land and beasts  ·  K workshop  ·  B builds  ·  G takes up a weapon  ·  Enter speaks to those near";
++    const string OnlineHelp = "F1 how to play  ·  F2 a note about the game  ·  WASD walks  ·  F does what is nearest  ·  J you and your jobs  ·  L land and beasts  ·  K workshop  ·  B builds  ·  G takes up a weapon  ·  Space springs aside  ·  Enter speaks to those near";
+     /// <summary>Puts away what only the master of a land has a use for: the pace, the skips, the chronicle.</summary>
+     public void BeOnline() { SetAfoot(true); _buttons["pause"].GetParent<Control>().Visible = false; _footHelp.Text = OnlineHelp; }
+     /// <summary>The page that tells somebody new what there is to do and which key does it. It is the game's own, and the server knows nothing of it.</summary>
+@@ -16,7 +16,7 @@ public partial class RealmHud
+         new($"First, drink at a brook or a well, and get bread. Press {K("F")} at a village's well to hear who needs work done and who has a bed. An arrow then shows the way."),
+         new($"{K("J")} is you, {K("L")} your land and beasts, {K("K")} your workshop. {K("B")} builds, {K("H")} hunts, {K("C")} gathers, {K("X")} rides."),
+         new("You deal with everybody alike: put down what you give, pick what you want for it, and agree."),
+-        new($"{K("G")} takes up a weapon, a click strikes, the right button holds up a shield. Guards come for whoever does wrong. Whoever is killed drops all they carry."),
++        new($"{K("G")} takes up a weapon, a click strikes, the right button holds up a shield, {K("Space")} springs aside. Blows and springs take breath, and a blow is heaviest just after you have slipped one. Guards come for whoever does wrong. Whoever is killed drops all they carry."),
+         new($"{K("Enter")} speaks to those near. {K("F2")} sends a note about the game, if something breaks or makes no sense, to whoever opened this land."),
+         new($"An hour here is ten minutes of yours, and the land goes on without you. {K("F1")} shows this again.")
+     }));
+diff --git a/godot/OnlineFeel.cs b/godot/OnlineFeel.cs
+new file mode 100644
+index 000000000..36231c8b9
+--- /dev/null
++++ b/godot/OnlineFeel.cs
+@@ -0,0 +1,89 @@
++using Godot;
++using LivingWorld.Net;
++using LivingWorld.Sim;
++using System;
++using System.Collections.Generic;
++using System.Linq;
++namespace LivingWorld.View;
++
++// What a fight feels like as a guest of a server: breath, springing out of the way, and what is seen and heard of a blow. The server says how
++// much breath there is and whether a blow was slipped. The spring itself is shown at once, since waiting for word of it would be too late.
++public partial class OnlineMain
++{
++    Sounds _sounds = null!; double _springAt = -9, _springs, _heldAt = -9, _heldTo, _openedAt = -9; float _breath = 1, _shake, _strode; bool _winded; Vector3 _walkedFrom; readonly HashSet<int> _lifting = new();
++    StaticBody3D? _solid; Frame? _solidFor; Point _solidAt;
++    void StandInTheWay()
++    {
++        var me = MyPoint; if (_solidFor == _frame && Map.Distance(me, _solidAt) < 120) return; _solidFor = _frame; _solidAt = me;
++        _solid?.QueueFree(); AddChild(_solid = RealmMain.InTheWay(_frame!, me));
++    }
++    bool Springing => _time < _springAt + Combat.SpringSeconds;
++
++    void BeginFeel()
++    {
++        AddChild(_sounds = new Sounds { Name = "Sounds" }); _hud.AddFeel(_ => { }); _walkedFrom = _me.Feet;
++        _visit.BodyTold += () => { _breath = _visit.Body.Breath; _openedAt = _time; };
++    }
++
++    /// <summary>Springs the way the keys point, or else away from the nearest troll, or backwards.</summary>
++    void Dodge()
++    {
++        double part = (_time - _swungAt) / _visit.Body.Seconds; if (_downAt >= 0 || _held || Springing || _visit.Stands.Along.Riding || _time < _reelAt + Combat.Winded || Swinging && part is > 0.5 and < 0.8) return;
++        if (_breath < Combat.SpringBreath || _visit.Stands.Limps && _breath < 0.6f) { OutOfBreath(); return; }
++        var wish = Wish(); double toward = _me.Facing + Math.PI;
++        if (wish != Vector3.Zero) toward = Math.Atan2(-wish.Z, wish.X);
++        else if (_visit.About.Values.Where(s => s.Troll && s.Does != Does.Fall && Map.Distance(new(s.X, s.Y), MyPoint) < 8).OrderBy(s => Map.Distance(new(s.X, s.Y), MyPoint)).Cast<Seen?>().FirstOrDefault() is { } foe) toward = Math.Atan2(MyPoint.Y - foe.Y, MyPoint.X - foe.X);
++        Spring(toward);
++    }
++    void Spring(double toward) { _springs = toward; _springAt = _time; _swungAt = _heldAt = -9; _breath -= (float)Combat.SpringBreath; _me.Goal = null; _visit.Spring((float)toward); _sounds.Play(Noise.Spring, 0.8f); }
++    void OutOfBreath() { _hud.Spent(); if (!_winded) { _winded = true; _sounds.Play(Noise.Winded, 0.9f); } }
++
++    /// <summary>What has come of a blow, for eye and ear.</summary>
++    void Sounded(Blow what)
++    {
++        switch (what)
++        {
++            case Blow.Lands: _sounds.Play(Noise.Hit); Shake(0.11f); break;
++            case Blow.LandsHard: _sounds.Play(Noise.HeavyHit); Shake(0.24f); if (Opening > 0) _hud.Word("Into the opening"); break;
++            case Blow.Slipped: _sounds.Play(Noise.Swish, 1, pitch: 0.55f); Shake(0.06f); _hud.Word("Past you. Strike now"); break;
++            case Blow.Struck: _sounds.Play(Noise.Hurt); Shake(0.4f); break;
++            case Blow.Caught: _sounds.Play(Noise.Guard); Shake(0.16f); break;
++            case Blow.Down: _sounds.Play(Noise.Hurt, 1, pitch: 0.75f); _sounds.Play(Noise.HeavyHit); Shake(0.5f); break;
++            case Blow.Better: _sounds.Play(Noise.Better, 0.9f); break;
++        }
++    }
++    void Shake(float by) => _shake = Mathf.Min(0.6f, Mathf.Max(_shake, by));
++    float Opening => Mathf.Max(0, _visit.Body.Opening - (float)(_time - _openedAt));
++
++    /// <summary>Every frame, before the player's own body moves. While they spring it goes that way and no other.</summary>
++    void Feeling(float delta, ref Vector3 wish, ref bool run)
++    {
++        if (_time - _heldAt < 0.35 && !Rooted && !Springing) Strike(_heldTo);
++        if (Springing) { wish = new Vector3((float)Math.Cos(_springs), 0, -(float)Math.Sin(_springs)); run = true; _me.Swifter = (float)(Combat.SpringPace / Player.RunSpeed) - 1; _me.Slow = false; }
++        if (_breath > 0.45f) _winded = false;
++        // A troll gives itself away as it lifts its club.
++        foreach (var s in _visit.About.Values) if (s.Troll) { if (s.Does == Does.Strike) { if (_lifting.Add(s.Id)) _sounds.Play(Noise.Growl, 0.9f, (float)Map.Distance(new(s.X, s.Y), MyPoint)); } else _lifting.Remove(s.Id); }
++        _lifting.RemoveWhere(id => !_visit.About.ContainsKey(id));
++        float went = _walkedFrom.DistanceTo(_me.Feet); _walkedFrom = _me.Feet; if (went < 3 && _me.Seat <= 0) _strode += went; if (_strode > 1.05f) { _strode = 0; _sounds.Play(Noise.Step, 0.55f); }
++        _shake = _shake < 0.002f ? 0 : _shake * Mathf.Exp(-9 * delta); _rig.Cam.HOffset = _shake * Mathf.Sin((float)_time * 71) * _rig.Dist / 24; _rig.Cam.VOffset = _shake * Mathf.Sin((float)_time * 89 + 1) * _rig.Dist / 24;
++        _hud.Body(_visit.Body.Health, _visit.Stands.Limps, _breath, _visit.Stands.Arm != Arm.None || _breath < 0.99f, Opening / (float)Combat.OpeningSeconds);
++    }
++
++    /// <summary>For trying it without hands: stands by somebody who strikes at them, springs as the axe comes down, strikes back into the opening, and goes on until out of breath.</summary>
++    async System.Threading.Tasks.Task Breathless(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap)
++    {
++        // Drawn in software a frame takes longer than an opening lasts, so only what is looked at is drawn.
++        var takes = snap; snap = async name => { RenderingServer.RenderLoopEnabled = true; await takes(name); RenderingServer.RenderLoopEnabled = false; }; RenderingServer.RenderLoopEnabled = false;
++        var felt = new List<Blow>(); _visit.Felt += felt.Add; _visit.Do("arm"); await wait(1); _rig.Zoom(0.45f); await wait(1); await snap("1-armed"); int springs = 0, puts = 0, blows = 0; bool shot = false; _visit.Put += _ => puts++; Seen? Foe() => _visit.About.Values.OrderBy(s => Map.Distance(new(s.X, s.Y), MyPoint)).Cast<Seen?>().FirstOrDefault();
++        ulong until = Time.GetTicksMsec() + 70_000; double seen = -1;
++        while (Time.GetTicksMsec() < until && blows < 3)
++        {
++            if (Foe() is not { } foe) { await wait(0.2); continue; } var at = new Point(foe.X, foe.Y); double far = Map.Distance(at, MyPoint), toward = Math.Atan2(at.Y - MyPoint.Y, at.X - MyPoint.X);
++            if (Opening > 0 && !Springing) { if (!shot) { shot = true; await snap("3-opening"); } if (far > 1.7) _me.Goal = Main.V(at); else { _me.Goal = null; if (!Swinging) { Strike(toward); blows++; await wait(0.4); await snap($"4-into-it-{blows}"); } } }
++            else if (foe.Does == Does.Strike && far < 2.4) { if (seen < 0) seen = _time; if (foe.Through > 0.2 && !Springing) { Spring(toward + Math.PI / 2); springs++; if (springs == 1) { await wait(0.12); await snap("2-springs"); } } }
++            else { seen = -1; if (far > 1.7 && !Springing) _me.Goal = Main.V(at); else _me.Goal = null; }
++            await wait(0.02);
++        }
++        _me.Goal = null; for (int i = 0; i < 4; i++) { Dodge(); await wait(0.45); } await snap("5-out-of-breath"); GD.Print($"breath: {Engine.GetFramesPerSecond()} frames a second, {springs} springs, {blows} blows into openings, put back {puts}, felt {string.Join(" ", felt.GroupBy(b => b).Select(g => $"{g.Key} {g.Count()}"))}, health {_visit.Body.Health}");
++    }
++}
+diff --git a/godot/OnlineFray.cs b/godot/OnlineFray.cs
+index 72b2973bf..1776c73d6 100644
+--- a/godot/OnlineFray.cs
++++ b/godot/OnlineFray.cs
+@@ -13,7 +13,7 @@ public partial class OnlineMain
+ 
+     static Tool ToolOf(Arm arm) => arm switch { Arm.Spear => Tool.Spear, Arm.SwordAndShield => Tool.Sword, Arm.Maul => Tool.Maul, Arm.Axe => Tool.Axe, Arm.Pick => Tool.Pick, Arm.Hammer => Tool.Hammer, _ => Tool.None };
+     static (Clip Clip, float Share) SwingOf(Arm arm) => arm switch { Arm.Spear => (Clip.Thrust, 1), Arm.SwordAndShield => (Clip.Attack, 1), Arm.Pick => (Clip.Mine, 1), Arm.Hammer => (Clip.Hammer, 0.5f), _ => (Clip.Chop, 1) };
+-    bool Swinging => _time < _swungAt + Combat.Of(_swung).Seconds;
++    bool Swinging => _time < _swungAt + _visit.Body.Seconds;
+     /// <summary>True while they cannot walk: a blow is on its way, they are down, or in the stocks.</summary>
+     bool Rooted => Swinging || _downAt >= 0 || _held;
+ 
+@@ -24,11 +24,15 @@ public partial class OnlineMain
+     }
+     void Strike(double toward)
+     {
+-        var arm = _visit.Stands.Arm; if (arm == Arm.None || Rooted || _speak.Visible) return;
++        var arm = _visit.Stands.Arm; if (arm == Arm.None || _downAt >= 0 || _held || _speak.Visible) return;
++        // One asked for a moment too soon follows as soon as it can, and without the breath for it there is none.
++        if (Swinging || Springing || _breath < _visit.Body.Costs * 0.5f) { if (_heldAt < 0 || _time - _heldAt > 0.35) _heldAt = _time; _heldTo = toward; if (!Swinging && !Springing) OutOfBreath(); return; }
++        _heldAt = -9; _breath = Mathf.Max(0, _breath - _visit.Body.Costs); _sounds.Play(Noise.Swish, 0.7f, pitch: arm == Arm.Maul ? 0.7f : arm is Arm.Axe or Arm.Pick ? 0.85f : 1.1f);
+         _swung = arm; _swungAt = _time; _me.Goal = null; _me.Face(_me.Feet + new Vector3((float)Math.Cos(toward), 0, (float)-Math.Sin(toward))); _visit.Strike((float)toward);
+     }
+     void Feel(Blow what)
+     {
++        if (_begun) Sounded(what);
+         switch (what)
+         {
+             case Blow.Struck: _hud.Wince(0.6f); if (!Swinging) _reelAt = _time; break;
+@@ -46,7 +50,7 @@ public partial class OnlineMain
+         bool up = arm == Arm.SwordAndShield && _downAt < 0 && !_speak.Visible && !_building && (_shield || _shots == null && (Input.IsMouseButtonPressed(MouseButton.Right) || Input.IsKeyPressed(Key.Ctrl))); if (up != _guarding) { _guarding = up; _visit.Guard(up); } _me.Slow = up;
+         bool posed = true;
+         if (_downAt >= 0) { double gone = _time - _downAt; _me.Work(Clip.Fall, Mathf.Min(1, (float)(gone / _folk.Length(Clip.Fall)))); _hud.Wince(Mathf.Clamp((float)(gone - 0.6) / 1.4f, 0, 1)); }
+-        else if (Swinging) { var (clip, share) = SwingOf(_swung); _me.Work(clip, (float)((_time - _swungAt) / Combat.Of(_swung).Seconds) * share); }
++        else if (Swinging) { var (clip, share) = SwingOf(_swung); _me.Work(clip, (float)((_time - _swungAt) / _visit.Body.Seconds) * share); }
+         else if (_time < _reelAt + _folk.Length(Clip.Hit)) _me.Work(Clip.Hit, (float)((_time - _reelAt) / _folk.Length(Clip.Hit)));
+         else if (up) _me.Work(Clip.Guard, (float)(_time / _folk.Length(Clip.Guard) % 1));
+         else { posed = false; if (_posed) _me.Rest(); }
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index b570713af..1db2b1cac 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -94,7 +94,7 @@ public partial class OnlineMain : Node3D
+         AddChild(_land = new Land { Name = "Land" }); _land.Begin(_visit.Land, _houses.Kit); _land.Blocked = p => _houses.OnPlot(p, 1.5);
+         AddChild(_crowd = new Crowd { Name = "Crowd" }); AddChild(_me = new Player { Name = "Player" }); _me.Ladders = _houses.Ladders = new Ladders();
+         _houses.Take(_frame!); _land.Take(_frame!); _me.Teleport(Main.V(_visit.At)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid();
+-        BeginBuild(); _rig.OnFoot = true; _rig.Jump(_me.Feet + new Vector3(0, 1.1f, 0), 24, 0.5f, false); _wait.Visible = _dark.Visible = false; _hud.Visible = true; _begun = true; GuideAtFirst();
++        BeginBuild(); BeginFeel(); _rig.OnFoot = true; _rig.Jump(_me.Feet + new Vector3(0, 1.1f, 0), 24, 0.5f, false); _wait.Visible = _dark.Visible = false; _hud.Visible = true; _begun = true; GuideAtFirst();
+     }
+ 
+     public override void _Process(double delta)
+@@ -113,7 +113,7 @@ public partial class OnlineMain : Node3D
+ 
+         var before = _me.Feet; var wish = Typing || Rooted ? Vector3.Zero : Wish(); bool run = !Typing && Input.IsKeyPressed(Key.Shift) || _blunders;
+         Busying(wish); Fighting((float)delta); _me.Swifter = _visit.Stands.Swifter; _me.Seat = _visit.Stands.Along.Riding ? Saddle : 0;
+-        if (_visit.Gone == null) _me.Step((float)delta, wish, run);
++        StandInTheWay(); Feeling((float)delta, ref wish, ref run); if (_visit.Gone == null) _me.Step((float)delta, wish, run);
+         if (Protocol.Deep(_visit.Land, _frame, MyPoint) && !Protocol.Deep(_visit.Land, _frame, new Point(before.X, -before.Z))) { _me.GlobalPosition = before; _me.Goal = null; }
+         if (_time >= _stoodAt + 1 / 15.0)
+         {
+@@ -199,7 +199,7 @@ public partial class OnlineMain : Node3D
+             else if (key.Keycode == Key.Escape) { if (_speak.Visible) { _speak.Visible = false; _speak.ReleaseFocus(); } else if (_note.Visible) { _note.Visible = false; _note.ReleaseFocus(); } else if (_guide) Guide(false); else _visit.Do("close"); }
+             else if (key.Keycode == Key.F1) Guide(!_guide);
+             else if (key.Keycode == Key.F2 && !Typing) { _note.Visible = true; _note.GrabFocus(); GetViewport().SetInputAsHandled(); }
+-            else if (key.Keycode == Key.F) _visit.Do("use"); else if (key.Keycode == Key.J) _visit.Do("mine"); else if (key.Keycode == Key.H) _visit.Do("hunt"); else if (key.Keycode == Key.C) _visit.Do("gather"); else if (key.Keycode == Key.L) _visit.Do("land"); else if (key.Keycode == Key.K) _visit.Do("shop"); else if (key.Keycode == Key.X) _visit.Do("horse"); else if (key.Keycode == Key.G) _visit.Do("arm"); else if (key.Keycode == Key.V) Strike(_me.Facing);
++            else if (key.Keycode == Key.F) _visit.Do("use"); else if (key.Keycode == Key.J) _visit.Do("mine"); else if (key.Keycode == Key.H) _visit.Do("hunt"); else if (key.Keycode == Key.C) _visit.Do("gather"); else if (key.Keycode == Key.L) _visit.Do("land"); else if (key.Keycode == Key.K) _visit.Do("shop"); else if (key.Keycode == Key.X) _visit.Do("horse"); else if (key.Keycode == Key.G) _visit.Do("arm"); else if (key.Keycode == Key.V) Strike(_me.Facing); else if (key.Keycode == Key.Space && !Typing) Dodge(); else if (key.Keycode == Key.F9) { _sounds.On = !_sounds.On; _hud.Flash(_sounds.On ? "Sound is on." : "Sound is off."); }
+             else if (key.Keycode == Key.F11) DisplayServer.WindowSetMode(DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
+         }
+     }
+@@ -218,6 +218,7 @@ public partial class OnlineMain : Node3D
+         if (OS.GetCmdlineUserArgs().Contains("--chest")) { while (!_begun && _visit.Gone == null) await Wait(0.5); if (OS.GetCmdlineUserArgs().Contains("--tell")) await Telling(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--bounty")) await Bounty(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--peace")) await Peace(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--evening")) await Evening(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--door")) await Doorstep(Wait, Snap); else await Coffer(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--wayward")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wayward(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--hired")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(8); await Hired(Wait, Snap); GetTree().Quit(0); return; }
++        if (OS.GetCmdlineUserArgs().Contains("--breath")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(9); await Breathless(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--hoods")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(9); await Hoods(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--guide")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); Guide(true); await Wait(1); await Snap("1-guide"); Guide(false); _note.Visible = true; _note.Text = "I could not find the well."; await Wait(0.5); await Snap("2-note"); _note.EmitSignal(LineEdit.SignalName.TextSubmitted, _note.Text); await Wait(1.5); await Snap("3-noted"); GD.PrintErr($"guide: told '{string.Join(" / ", _told)}'"); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--gift")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Gift(Wait, Snap); GetTree().Quit(0); return; }
+diff --git a/godot/RealmFray.cs b/godot/RealmFray.cs
+index da9c3a90b..2393535b3 100644
+--- a/godot/RealmFray.cs
++++ b/godot/RealmFray.cs
+@@ -68,15 +68,22 @@ public partial class RealmMain
+     void StandInTheWay()
+     {
+         var me = MyPoint; if (_solidFor == _frame && Map.Distance(me, _solidAt) < 120) return; _solidFor = _frame; _solidAt = me;
+-        _solid?.QueueFree(); AddChild(_solid = new StaticBody3D { CollisionLayer = Kit.WallLayer, CollisionMask = 0 });
++        _solid?.QueueFree(); AddChild(_solid = InTheWay(_frame, me));
++    }
++
++    /// <summary>The stalls and wells about somebody, as something to run into. Online play uses it too.</summary>
++    internal static StaticBody3D InTheWay(Frame frame, Point me)
++    {
++        var solid = new StaticBody3D { CollisionLayer = Kit.WallLayer, CollisionMask = 0 };
+         void Put(Point at, double facing, Vector3 size)
+         {
+             // Not on top of the player: if one goes up round them they can step out of it.
+             if (Map.Distance(at, me) is < 1.9 or > 300) return;
+-            _solid!.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = size }, Transform = new Transform3D(new Basis(Vector3.Up, (float)facing + Mathf.Pi / 2), Main.V(at, size.Y / 2)) });
++            solid.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = size }, Transform = new Transform3D(new Basis(Vector3.Up, (float)facing + Mathf.Pi / 2), Main.V(at, size.Y / 2)) });
+         }
+-        foreach (var c in _frame.Counters) Put(c.At, c.Facing, new Vector3(2.3f, 2.2f, 1.6f));
+-        foreach (var w in _frame.Works) if (w.Plan == "well" && w.Standing > 0) Put(w.Place.At, w.Place.Facing, new Vector3(1.7f, 2, 1.7f));
++        foreach (var c in frame.Counters) Put(c.At, c.Facing, new Vector3(2.3f, 2.2f, 1.6f));
++        foreach (var w in frame.Works) if (w.Plan == "well" && w.Standing > 0) Put(w.Place.At, w.Place.Facing, new Vector3(1.7f, 2, 1.7f));
++        return solid;
+     }
+ 
+     void Lay(int id, Point at, double facing) { _downed.Add(id); _shownFoe.Remove(id); _lying.Add((id, Main.V(at, 0.02f), (float)facing, _time, _frame.Day * 24 + _frame.Hour + LieHours)); }
+diff --git a/src/LivingWorld.Net/Host.cs b/src/LivingWorld.Net/Host.cs
+index 4dd1b6dca..b39a86754 100644
+--- a/src/LivingWorld.Net/Host.cs
++++ b/src/LivingWorld.Net/Host.cs
+@@ -49,7 +49,7 @@ public sealed partial class Host : IDisposable
+         public long Face; public readonly Dictionary<long, Beheld> Sees = new(); public readonly HashSet<ushort> Taken = new(); public readonly List<(ushort Id, int At)> Lost = new();
+         /// <summary>Who they are in the land, and the secret by which they are known again.</summary>
+         public required string Secret; public required Dealings Deals;
+-        public Standing? Stood; public string? Shown; public Thing[] Laid = Array.Empty<Thing>(); public required Brawl Brawl; public float? Blow;
++        public Standing? Stood; public string? Shown; public Thing[] Laid = Array.Empty<Thing>(); public required Brawl Brawl; public float? Blow; public double BlowAt;
+         public double PagedAt, Asks = 10; public readonly Queue<string> Wants = new();
+         /// <summary>Which of the land's settlers they are, what they have asked of the builder's hand, what they have put up on this visit, and what they have been told stands.</summary>
+         public required int Who; public double Hands = 12; public readonly Queue<Wish> Wishes = new(); public readonly List<(Yard Yard, Lot Lot, Laid Piece)> Built = new(); public readonly Dictionary<Lot, (int Keeper, int Version, bool May, int Doors)> Shows = new();
+@@ -256,6 +256,7 @@ public sealed partial class Host : IDisposable
+                 string what = from.GetString(Protocol.DoAtMost); if (what.Length == 0 || g.Asks < 1 || g.Wants.Count >= 8) return; g.Asks--; g.Wants.Enqueue(what); return;
+             case Asks.Note: NoteDown(g, from.GetString(Protocol.NoteAtMost * 2)); return;
+             case Asks.Strike: Strike(g, from.GetFloat()); return;
++            case Asks.Spring: Spring(g, from.GetFloat()); return;
+             case Asks.Hand: HearHand(g, from); return;
+             case Asks.Guard: g.Brawl.Guards = from.GetBool(); return;
+             default: throw new InvalidDataException("nothing we know");
+diff --git a/src/LivingWorld.Net/HostFray.cs b/src/LivingWorld.Net/HostFray.cs
+index 322f8e86b..4084087ae 100644
+--- a/src/LivingWorld.Net/HostFray.cs
++++ b/src/LivingWorld.Net/HostFray.cs
+@@ -4,7 +4,14 @@ using LivingWorld.Sim;
+ namespace LivingWorld.Net;
+ 
+ /// <summary>What has just happened to a player's own body.</summary>
+-public enum Blow : byte { Struck, Caught, Down, Held, Freed }
++public enum Blow : byte
++{
++    Struck, Caught, Down, Held, Freed,
++    /// <summary>A blow of ours has landed; one has landed that was a heavy one; one of theirs came down where we had just sprung from; and we are better with what is in hand than we were.</summary>
++    Lands, LandsHard, Slipped, Better,
++}
++/// <summary>How a player's body is: health and breath from 0 to 1, the seconds left of an opening, and what the next blow takes of breath and time.</summary>
++public readonly record struct Body(float Health, float Breath, float Opening, float Costs, float Seconds);
+ 
+ /// <summary>The numbers for players against each other. Weapons have the same reach, arc and pace as against trolls.</summary>
+ public static class Duel
+@@ -28,7 +35,7 @@ public sealed partial class Host
+     sealed class Rival { public Chaser Goes = new(); public Look Look; public Job Job; public AllyDoing Doing; public double Clock, Since, Toward, Rests = 1.4; public bool Landed; public Arm Arm = Arm.Axe; }
+     sealed class Brawl
+     {
+-        public required Fray Fray; public Arm Arm; public bool Guards; public double DownAt = -1, ShakenUntil, HeldUntil, NerveAt, HitAt = -9, HitByAt; public Guest? HitBy; public int DownBy = -1; public int Hour = -1; public bool Spoilt;
++        public required Fray Fray; public Arm Arm; public bool Guards; public Body Told; public double ToldAt = -9; public (Arm Arm, int Level) Was; public double DownAt = -1, ShakenUntil, HeldUntil, NerveAt, HitAt = -9, HitByAt; public Guest? HitBy; public int DownBy = -1; public int Hour = -1; public bool Spoilt;
+         public readonly Dictionary<int, Chaser> Chasers = new(); public readonly Dictionary<int, (Look Look, Job Job)> Beside = new();
+         /// <summary>Those who are striking back at them, whom they have struck of late, and who had hold of them when they went down.</summary>
+         public readonly Dictionary<int, Rival> Rivals = new(); public readonly HashSet<int> Struck = new(); public double RouseAt, StruckAt = -999; public int TakenBy = -1;
+@@ -65,8 +72,29 @@ public sealed partial class Host
+ 
+     void Strike(Guest g, float toward)
+     {
+-        var b = g.Brawl; if (!float.IsFinite(toward) || b.Rooted(_time) || _time < b.ShakenUntil || b.Fray.Swinging) return; g.Blow = toward;
++        var b = g.Brawl; if (!float.IsFinite(toward) || b.Rooted(_time) || _time < b.ShakenUntil || b.Fray.Swinging && b.Fray.SwingPart < 0.5) return; g.Blow = toward; g.BlowAt = _time;
++    }
++    /// <summary>They mean to spring out of the way. Whether they have the breath for it is known here.</summary>
++    void Spring(Guest g, float toward)
++    {
++        var b = g.Brawl; if (!float.IsFinite(toward) || b.Rooted(_time) || _time < b.ShakenUntil || g.Deals.Me.Riding || !b.Fray.Spring(toward)) return;
++        // A blow holds them where they are. Whoever gives it up for this has to be let go.
++        g.Blow = null; g.Leave = Math.Max(g.Leave, Combat.SpringPace * Combat.SpringSeconds + 1); g.Deals.Stop(); TellBody(g, true);
++    }
++    /// <summary>Tells somebody how their own body is, if it is not as they were last told: ten times a second at most, or at once.</summary>
++    void TellBody(Guest g, bool now = false)
++    {
++        var b = g.Brawl; if (!now && _time < b.ToldAt + 0.1) return; var me = g.Deals.Me; double skill = me.ArmSkill(b.Arm); static float In(double v) => (float)Math.Round(v, 2);
++        var body = new Body(In(me.Health / 100.0), In(b.Fray.Breath), In(b.Fray.Opening), In(b.Fray.Costs(b.Arm)), In(Combat.Of(b.Arm).Seconds * Mastery.Pace(skill))); if (body == b.Told) return; b.Told = body; b.ToldAt = _time;
++        var w = new NetDataWriter(); w.Put((byte)Tells.Body); w.Put(body.Health); w.Put(body.Breath); w.Put(body.Opening); w.Put(body.Costs); w.Put(body.Seconds); Send(g, w);
++    }
++    /// <summary>Whoever has got better with what they hold is told so, whatever taught them.</summary>
++    void Learns(Guest g)
++    {
++        var b = g.Brawl; int level = Mastery.Level(g.Deals.Me.ArmSkill(b.Arm)); var was = b.Was; b.Was = (b.Arm, level); if (was.Arm != b.Arm || was.Level == 0 || level <= was.Level) return;
++        Tell(g, Blow.Better); g.Deals.Say($"You are getting better with {Combat.Of(b.Arm).Name}: {Mastery.InWords(g.Deals.Me.ArmSkill(b.Arm))} (level {level}).");
+     }
++    void Landed(Guest g, double harm, bool hard = false) => Tell(g, hard || harm > Combat.Of(g.Brawl.Arm).Harm * 1.35 ? Blow.LandsHard : Blow.Lands);
+     /// <summary>The next thing they have to fight with, and after the last, nothing.</summary>
+     void NextArm(Guest g)
+     {
+@@ -92,9 +120,10 @@ public sealed partial class Host
+             if (!me.Owns(b.Arm)) b.Arm = Arm.None;
+             if (b.HeldUntil > 0 && _time >= b.HeldUntil) { b.HeldUntil = 0; Tell(g, Blow.Freed); g.Deals.Say("They let you out of the stocks."); }
+             if (b.DownAt >= 0) { if (_time >= b.DownAt + Duel.Dark) Rise(g); }
+-            else if (g.Blow is { } toward) { g.Blow = null; if (_time >= b.HeldUntil && b.Fray.Strike(b.Arm, toward)) { if (me.Riding) Realm.Mount(me, false); g.Deals.Stop(); g.Facing = toward; b.Spoilt = false; g.Leave = Math.Min(g.Leave, 1.5); } }
+-            Notice(g);
+-            if (b.Fray.Foes.Count == 0 && b.Fray.Allies.Count == 0 && !b.Fray.Swinging) continue;
++            // A blow asked for a moment too soon follows as soon as it can.
++            else if (g.Blow is { } toward) { if (_time > g.BlowAt + WaitsFor) g.Blow = null; if (_time >= b.HeldUntil && b.Fray.Strike(b.Arm, toward)) { g.Blow = null; if (me.Riding) Realm.Mount(me, false); g.Deals.Stop(); g.Facing = toward; b.Spoilt = false; g.Leave = Math.Min(g.Leave, 1.5); } }
++            Notice(g); Learns(g); TellBody(g);
++            if (b.Fray.Foes.Count == 0 && b.Fray.Allies.Count == 0 && !b.Fray.Swinging && !b.Fray.Springing && b.Fray.Breath >= 1 && b.Fray.Opening <= 0) continue;
+             if (_time >= b.NerveAt + 0.4) { b.NerveAt = _time; Nerves(g); }
+             // Blows on others are dealt after this one's list has been read, since they may write on it.
+             Weapon? missed = null; double way = 0;
+@@ -102,8 +131,10 @@ public sealed partial class Host
+                 switch (n.What)
+                 {
+                     case FrayNews.Swished when n.By < 0: missed = b.Fray.SwungWith; way = b.Fray.SwungToward; break;
++                    case FrayNews.FoeStruck or FrayNews.FoeFelled when n.By < 0: Landed(g, n.Harm, n.What == FrayNews.FoeFelled); break;
++                    case FrayNews.Slipped: Tell(g, Blow.Slipped); break;
+                     case FrayNews.FoeKilled when n.By >= 0: Dies(n.Foe, n.At, n.Facing, true); Realm.SlainBy(n.By, n.Foe, me); g.Deals.Say($"{Realm.Souls[n.By].Name} brings the troll down."); break;
+-                    case FrayNews.FoeKilled: Slain(g, n.Foe, n.At, n.Facing); break;
++                    case FrayNews.FoeKilled: Landed(g, n.Harm, true); Slain(g, n.Foe, n.At, n.Facing); break;
+                     case FrayNews.AllyDown: bool dies = Realm.Struck(n.By, me); b.Beside.Remove(n.By); Dies(n.By, n.At, n.Facing, dies); g.Deals.Say($"{Realm.Souls[n.By].Name} is struck down."); break;
+                     case FrayNews.AllyLeft: b.Beside.Remove(n.By); break;
+                     case FrayNews.Struck: b.HitAt = _time; Tell(g, Blow.Struck); g.Deals.Stop(); break;
+@@ -121,11 +152,13 @@ public sealed partial class Host
+     /// <summary>The blow met none of their own trolls. It may meet another player, or a troll that is after somebody else.</summary>
+     void Reaches(Guest g, Weapon with, double toward)
+     {
++        // Whoever it was meant for may have sprung from under it, and has an opening then.
++        var slipped = new HashSet<Guest>(); foreach (var o in _guests.Values) if (o != g && o.Brawl.DownAt < 0 && Math.Abs(o.Up - g.Up) < OutOfReach && Ahead(g.At, toward, o.At, with.Reach + Combat.SpringNear, Math.PI / 2) && Between(g.At, o.At, Math.Min(g.Up, o.Up)) && o.Brawl.Fray.Slips()) { slipped.Add(o); Tell(o, Blow.Slipped); }
+         double least = double.MaxValue; Guest? hit = null; int troll = -1;
+         foreach (var o in _guests.Values)
+         {
+             if (o == g) continue; double d = Map.Distance(o.At, g.At);
+-            if (o.Brawl.DownAt < 0 && d < least && Math.Abs(o.Up - g.Up) < OutOfReach && Ahead(g.At, toward, o.At, with.Reach, Combat.StrikeArc) && Between(g.At, o.At, Math.Min(g.Up, o.Up))) { least = d; hit = o; troll = -1; }
++            if (o.Brawl.DownAt < 0 && !slipped.Contains(o) && d < least && Math.Abs(o.Up - g.Up) < OutOfReach && Ahead(g.At, toward, o.At, with.Reach, Combat.StrikeArc) && Between(g.At, o.At, Math.Min(g.Up, o.Up))) { least = d; hit = o; troll = -1; }
+             foreach (var f in o.Brawl.Fray.Foes) if (Map.Distance(f.At, g.At) is var e && e < least && g.Up < OutOfReach && Ahead(g.At, toward, f.At, with.Reach, Combat.StrikeArc) && Open(g.At, f.At)) { least = e; hit = o; troll = f.Id; }
+         }
+         int soul = -1; var stood = default(Point); double turned = 0;
+@@ -136,7 +169,7 @@ public sealed partial class Host
+             if (Realm.Souls[w.Id] is { Alive: true, Clan: < 0, Family: >= 0 } && (!Loose(w.Id) || g.Brawl.Rivals.ContainsKey(w.Id) || g.Brawl.Chasers.ContainsKey(w.Id)) && Ahead(g.At, toward, p, with.Reach, Combat.StrikeArc) && Between(g.At, p)) { least = Map.Distance(p, g.At); soul = w.Id; stood = p; turned = facing; }
+         }
+         if (soul >= 0) { Beats(g, soul, stood, turned, with); return; }
+-        if (hit == null) return;
++        if (hit == null) return; with = with with { Harm = (int)Math.Round(with.Harm * g.Brawl.Fray.Opened()) }; g.Deals.Me.Practise(with.Arm, Mastery.PerBlow); Landed(g, with.Harm);
+         if (troll >= 0) { if (hit.Brawl.Fray.Meddle(troll, with, -1) is { What: FrayNews.FoeKilled } n) Slain(g, n.Foe, n.At, n.Facing); return; }
+         var v = hit.Brawl; bool caught = Shielded(hit) && Math.Abs(Turn(hit.Facing, Math.Atan2(g.At.Y - hit.At.Y, g.At.X - hit.At.X))) <= Combat.ShieldArc;
+         int harm = Math.Max(1, (int)Math.Round(with.Harm * Duel.PersonTakes * (caught ? Combat.ShieldLets : 1))); var me = g.Deals.Me; var them = hit.Deals.Me;
+@@ -159,6 +192,7 @@ public sealed partial class Host
+     /// <summary>One of the land's people is struck. A guard stands and may know who did it; anybody else who lives runs for home, and stays in for the hour after.</summary>
+     void Beats(Guest g, int id, Point at, double facing, Weapon with)
+     {
++        with = with with { Harm = (int)Math.Round(with.Harm * g.Brawl.Fray.Opened()) }; g.Deals.Me.Practise(with.Arm, Mastery.PerBlow); Landed(g, with.Harm);
+         var me = g.Deals.Me; var p = Realm.Souls[id]; string name = p.Name; bool first = !(_set.TryGetValue((me, id), out double began) && _time - began < Duel.Began);
+         if (_frames.Strike(me, id, Math.Max(1, (int)Math.Round(with.Harm * Duel.PersonTakes)), first, g.Deals.Saw()) is not { } came) return; _set[(me, id)] = _time;
+         if (_time - g.Brawl.StruckAt > Duel.Began) g.Brawl.Struck.Clear(); g.Brawl.StruckAt = _time; g.Brawl.Struck.Add(id);
+@@ -225,7 +259,7 @@ public sealed partial class Host
+                 case AllyDoing.Swinging:
+                     if (!r.Landed && r.Clock >= arm.Seconds * arm.LandsAt)
+                     {
+-                        r.Landed = true; r.Since = _time; if (!reach || !Ahead(c.At, r.Toward, g.At, arm.Reach, Combat.StrikeArc)) break; bool caught = Shielded(g) && Math.Abs(Turn(g.Facing, toThem + Math.PI)) <= Combat.ShieldArc;
++                        r.Landed = true; r.Since = _time; if (far <= arm.Reach + Combat.SpringNear && b.Fray.Slips()) { Tell(g, Blow.Slipped); break; } if (!reach || !Ahead(c.At, r.Toward, g.At, arm.Reach, Combat.StrikeArc)) break; bool caught = Shielded(g) && Math.Abs(Turn(g.Facing, toThem + Math.PI)) <= Combat.ShieldArc;
+                         Realm.Hurt(me, Math.Max(1, (int)Math.Round(arm.Harm * Unhandy * Duel.PersonTakes * (caught ? Combat.ShieldLets : 1)))); g.Deals.Stop(); Tell(g, caught ? Blow.Caught : Blow.Struck); if (!caught) b.HitAt = _time;
+                         if (me.Health <= 0) { b.TakenBy = id; Down(g, null, -1); }
+                     }
+@@ -239,6 +273,8 @@ public sealed partial class Host
+     }
+     /// <summary>For the rest of this hour they are where the fight has brought them, so that whatever looks for them finds them there.</summary>
+     void Stays(int id, Point at, double facing) { for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i] is var w && w.Id == id) { _now.Walkers[i] = new Walker { Id = id, Look = w.Look, Job = w.Job, Hooded = w.Hooded, From = at, To = at, Facing = (float)facing, FallsAt = 2, Size = w.Size }; return; } }
++    /// <summary>Seconds for which a blow that cannot begin yet is kept.</summary>
++    const double WaitsFor = 0.35;
+     /// <summary>The share of a weapon's harm that people do who do not fight for a living, how far they will follow, and for how many seconds without getting a blow in.</summary>
+     const double Unhandy = 0.6, GivesUpFar = 30, GivesUpIn = 12;
+     readonly Dictionary<(Settler By, int To), double> _set = new();
+diff --git a/src/LivingWorld.Net/HostPeople.cs b/src/LivingWorld.Net/HostPeople.cs
+index 2b894bebd..c38783fff 100644
+--- a/src/LivingWorld.Net/HostPeople.cs
++++ b/src/LivingWorld.Net/HostPeople.cs
+@@ -26,7 +26,7 @@ public sealed partial class Host
+             else { who = Realm.Settle(NewcomersCoins); at = Arrival(); }
+             who.Lodges = false; who.ComeRound();       // if they left while they lay there
+         }
+-        int self = Realm.Settlers.ToList().IndexOf(who); var guest = new Guest { Peer = peer, Line = _knocked[peer].Line!, Id = id, Who = self, At = at, Secret = secret, Deals = new Dealings(_frames, who) { Yards = _yards, Who = self }, Brawl = new Brawl { Fray = new Fray(who), HeldUntil = stocks > 0 ? _time + stocks : 0 } };
++        int self = Realm.Settlers.ToList().IndexOf(who); var guest = new Guest { Peer = peer, Line = _knocked[peer].Line!, Id = id, Who = self, At = at, Secret = secret, Deals = new Dealings(_frames, who) { Yards = _yards, Who = self }, Brawl = new Brawl { Fray = new Fray(who) { Winds = true }, HeldUntil = stocks > 0 ? _time + stocks : 0 } };
+         guest.Deals.ShutIn = () => ShutIn(guest); guest.Deals.ClimbOut = () => ClimbOut(guest); guest.Deals.Demand = id => Demand(guest, id); return guest;
+     }
+ 
+diff --git a/src/LivingWorld.Net/Protocol.cs b/src/LivingWorld.Net/Protocol.cs
+index 597399791..048733c80 100644
+--- a/src/LivingWorld.Net/Protocol.cs
++++ b/src/LivingWorld.Net/Protocol.cs
+@@ -4,9 +4,9 @@ using LivingWorld.Sim;
+ namespace LivingWorld.Net;
+ 
+ /// <summary>What the server tells a player's game.</summary>
+-enum Tells : byte { Welcome, Ground, Hour, Folk, Put, Heard, Stands, Page, Word, Things, Blow, Built, Site }
++enum Tells : byte { Welcome, Ground, Hour, Folk, Put, Heard, Stands, Page, Word, Things, Blow, Built, Site, Body }
+ /// <summary>What a player's game tells the server. It may ask for anything; the server decides.</summary>
+-enum Asks : byte { At, Say, Do, Strike, Guard, Hand, Note }
++enum Asks : byte { At, Say, Do, Strike, Guard, Hand, Note, Spring }
+ 
+ /// <summary>How somebody is moving, for others to see.</summary>
+ public enum Gait : byte { Stand, Walk, Run, Climb }
+@@ -22,7 +22,7 @@ public static class Protocol
+     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
+     /// <summary>The longest password a land can have, in letters.</summary>
+     public const int PasswordAtMost = 64;
+-    const int Version = 19;
++    const int Version = 20;
+     /// <summary>How many of the last steps a player's game tells of each time.</summary>
+     internal const int Steps = 6;
+ 
+diff --git a/src/LivingWorld.Net/Visit.cs b/src/LivingWorld.Net/Visit.cs
+index 2b583f834..4ed927237 100644
+--- a/src/LivingWorld.Net/Visit.cs
++++ b/src/LivingWorld.Net/Visit.cs
+@@ -40,6 +40,8 @@ public sealed class Visit : IDisposable
+ 
+     /// <summary>Something has happened to our own body.</summary>
+     public event Action<Blow>? Felt;
++    /// <summary>How our own body is, as last told.</summary>
++    public Body Body { get; private set; } = new(1, 1, 0, 0, 1); public event Action? BodyTold;
+ 
+     /// <summary>Everything built by hand near us: whose yard it is in, and whether we may build on it. The number goes up when it changes. A lot is a new one each time it has changed.</summary>
+     public IReadOnlyDictionary<(int Yard, int X, int Z), (bool May, Lot Lot)> Built => _built; public int BuiltVersion { get; private set; } readonly Dictionary<(int Yard, int X, int Z), (bool May, Lot Lot)> _built = new();
+@@ -132,6 +134,8 @@ public sealed class Visit : IDisposable
+ 
+     /// <summary>Strikes with what is in hand, toward an angle on the map. Whether it meets anything is for the server to say.</summary>
+     public void Strike(float toward) { var w = new NetDataWriter(); w.Put((byte)Asks.Strike); w.Put(toward); Send(w, DeliveryMethod.ReliableOrdered); }
++    /// <summary>Springs out of the way, toward an angle on the map.</summary>
++    public void Spring(float toward) { var w = new NetDataWriter(); w.Put((byte)Asks.Spring); w.Put(toward); Send(w, DeliveryMethod.ReliableOrdered); }
+     /// <summary>Raises a shield, or lets it down.</summary>
+     public void Guard(bool up) { var w = new NetDataWriter(); w.Put((byte)Asks.Guard); w.Put(up); Send(w, DeliveryMethod.ReliableOrdered); }
+ 
+@@ -165,6 +169,7 @@ public sealed class Visit : IDisposable
+             case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat(), (Arm)from.GetByte(), from.GetBool(), from.GetInt(), from.GetInt(), from.GetBool()); return;
+             case Tells.Things: var things = new Thing[from.GetByte()]; for (int i = 0; i < things.Length; i++) things[i] = new((Job)from.GetShort(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetInt(), from.GetInt(), (Own)from.GetByte()); Things = things; return;
+             case Tells.Page: Page = Protocol.UnpackPage(from.GetRemainingBytesMemory()); Paged?.Invoke(Page); return;
++            case Tells.Body: Body = new(from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetFloat()); BodyTold?.Invoke(); return;
+             case Tells.Blow: Felt?.Invoke((Blow)from.GetByte()); return;
+             case Tells.Built:
+                 using (var lots = new BinaryReader(Protocol.Open(from.GetRemainingBytesMemory()))) for (int i = lots.ReadInt32(); i > 0; i--) { var (yard, may, lot, doors) = Yards.Read(lots); if (_built.TryGetValue((yard, lot.X, lot.Z), out var was)) foreach (var k in _doors.Keys.Where(k => k.Lot == was.Lot).ToList()) _doors.Remove(k); foreach (var d in doors) _doors[(lot, d.Piece)] = d.Is; if (lot.Pieces.Count == 0) _built.Remove((yard, lot.X, lot.Z)); else _built[(yard, lot.X, lot.Z)] = (may, lot); }
+diff --git a/src/LivingWorld.Sim/Fray.cs b/src/LivingWorld.Sim/Fray.cs
+index c850ef57f..cd23878d1 100644
+--- a/src/LivingWorld.Sim/Fray.cs
++++ b/src/LivingWorld.Sim/Fray.cs
+@@ -280,8 +280,18 @@ public sealed class Fray
+         if (!Winds || _spring >= 0 || _winded > 0 || _who.Health <= 0 || _who.Limps && Breath < 0.6 || Breath < Combat.SpringBreath || _swing >= 0 && _landed && SwingPart < 0.8) return false;
+         _swing = -1; _spring = 0; _springs = toward; Breath -= Combat.SpringBreath; _restIn = Combat.BreathAfter; return true;
+     }
++    /// <summary>
++    /// A blow that this fight knows nothing of, another player's or a villager's, comes down where they stood. True if they have just sprung from
++    /// there: it does nothing, and there is an opening.
++    /// </summary>
++    public bool Slips()
++    {
++        if (!Winds || _spring < 0 || _spring >= Combat.SpringClear) return false; _opening = Combat.OpeningSeconds; _who.Practise(_arm, Mastery.PerSlip); return true;
++    }
++    /// <summary>How much harder than usual a blow lands that this fight did not see land, because of an opening. The opening is used up by it.</summary>
++    public double Opened() { double by = _opening > 0 ? Combat.OpeningHarm : 1; _opening = 0; return by; }
+     /// <summary>What a blow with this takes out of them.</summary>
+-    double Costs(Arm arm) => Combat.BlowBreath * Combat.Of(arm).Seconds * Mastery.Breath(_who.ArmSkill(arm));
++    public double Costs(Arm arm) => Combat.BlowBreath * Combat.Of(arm).Seconds * Mastery.Breath(_who.ArmSkill(arm));
+     void Breathe(double seconds)
+     {
+         _opening = Math.Max(0, _opening - seconds); if (_spring >= 0 && (_spring += seconds) >= Combat.SpringSeconds) _spring = -1;
+diff --git a/tests/LivingWorld.Net.Tests/SharedFights.cs b/tests/LivingWorld.Net.Tests/SharedFights.cs
+index f639b0f24..995b61a9d 100644
+--- a/tests/LivingWorld.Net.Tests/SharedFights.cs
++++ b/tests/LivingWorld.Net.Tests/SharedFights.cs
+@@ -25,13 +25,35 @@ public class SharedFights
+     internal static object Guest(Host host, Visit v) { foreach (var g in (System.Collections.IEnumerable)Of<object>(host, "_guests").GetType().GetProperty("Values")!.GetValue(Of<object>(host, "_guests"))!) if ((int)g.GetType().GetField("Id")!.GetValue(g)! == v.Me) return g; throw new Exception("not here"); }
+     internal static void Place(Host host, Visit v, Point at) => typeof(Host).GetMethod("Move", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(host, new[] { Guest(host, v), at });
+ 
++    static Fray FrayOf(Host host, Visit v) { var g = Guest(host, v); var brawl = g.GetType().GetProperty("Brawl")?.GetValue(g) ?? g.GetType().GetField("Brawl")!.GetValue(g)!; return (Fray)(brawl.GetType().GetProperty("Fray")?.GetValue(brawl) ?? brawl.GetType().GetField("Fray")!.GetValue(brawl)!); }
++    /// <summary>What somebody who has never fought does to another player with the axe.</summary>
++    static readonly int Unskilled = (int)Math.Round((int)Math.Round(27 * Mastery.Harm(Mastery.Least)) * Duel.PersonTakes);
++
++    /// <summary>Whoever springs from under a blow is not touched by it, and their own next blow is a heavy one. Nobody springs or strikes without breath.</summary>
++    [Fact]
++    public void ABlowCanBeSprungFromAndLeavesAnOpening()
++    {
++        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var felt = new List<Blow>(); b.Felt += felt.Add; b.Do("arm"); Assert.True(Until(host, both, () => b.Stands.Arm == Arm.Axe));
++        var spot = b.At; bool slipped = false;
++        for (int i = 0; i < 12 && !slipped; i++)
++        {
++            // The server sees the spring a moment before the axe comes down.
++            Place(host, b, new(a.At.X + 1.3, a.At.Y)); Until(host, both, () => b.Body.Breath > 0.95 && a.Body.Breath > 0.95, 4); var fray = FrayOf(host, a); int had = bob.Health;
++            a.Strike(0); Assert.True(Until(host, both, () => fray.Swinging && fray.SwingPart > Combat.Of(Arm.Axe).LandsAt - 0.15, 3)); b.Spring(0); Until(host, both, () => !fray.Swinging, 2); slipped = felt.Contains(Blow.Slipped); if (slipped) Assert.Equal(had, bob.Health);
++        }
++        Assert.True(slipped); int was = ann.Health; b.Strike((float)Math.PI); Assert.True(Until(host, both, () => ann.Health < was, 3)); Assert.InRange(was - ann.Health, (int)(Unskilled * Combat.OpeningHarm) - 1, (int)(Unskilled * Combat.OpeningHarm) + 2);
++        // One after another they are out of breath, and it comes back.
++        for (int i = 0; i < 8; i++) { a.Spring((float)(i % 2 * Math.PI)); Until(host, both, () => false, 0.4); } Assert.True(a.Body.Breath < 0.6, $"{a.Body.Breath}"); Assert.True(Until(host, both, () => a.Body.Breath == 1, 6));
++        Assert.True(bob.ArmSkill(Arm.Axe) > Mastery.Least);
++    }
++
+     [Fact]
+     public void ABlowLandsWithinReachAndNowhereElse()
+     {
+         var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var felt = new List<Blow>(); b.Felt += felt.Add;
+         a.Strike((float)Math.PI); Until(host, both, () => false, 1.2); Assert.Equal(100, bob.Health);       // the other way
+-        a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3)); Assert.Equal(100 - (int)Math.Round(27 * Duel.PersonTakes), bob.Health); Assert.True(Until(host, both, () => felt.Contains(Blow.Struck), 2));
+-        Until(host, both, () => false, 1); int had = bob.Health; for (int i = 0; i < 20; i++) a.Strike(0); Until(host, both, () => false, 0.8); Assert.Equal(had - (int)Math.Round(27 * Duel.PersonTakes), bob.Health);       // twenty clicks are one blow
++        a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3)); Assert.Equal(100 - Unskilled, bob.Health); Assert.True(Until(host, both, () => felt.Contains(Blow.Struck), 2));
++        Until(host, both, () => false, 1); int had = bob.Health; for (int i = 0; i < 20; i++) a.Strike(0); Until(host, both, () => false, 0.8); Assert.Equal(had - Unskilled, bob.Health);       // twenty clicks are one blow
+         Place(host, b, new(b.At.X + 4, b.At.Y)); Until(host, both, () => false, 0.5); had = bob.Health; a.Strike(0); Until(host, both, () => false, 1.2); Assert.Equal(had, bob.Health); Assert.Equal(100, ann.Health);
+     }
+ 
+@@ -55,7 +77,7 @@ public class SharedFights
+         var (host, a, b, both, ann, _) = Pair(); using var _1 = host; using var x = a; using var y = b; var r = host.Realm; var now = Of<Frame>(host, "_now"); var told = new List<string>(); a.Told += told.Add; long all = r.CountCoins();
+         var field = a.At; Place(host, b, new(field.X + 40, field.Y)); int Of1(Func<Soul, bool> so) => Enumerable.Range(0, now.Count).First(i => now.Walkers[i].Look is Look.Commoner or Look.Child && r.Souls[now.Walkers[i].Id] is { Alive: true, Clan: < 0, Family: >= 0 } p && so(p));
+         void Stands(int i, Point at) => now.Walkers[i] = new Walker { Id = now.Walkers[i].Id, Look = now.Walkers[i].Look, Job = now.Walkers[i].Job, From = at, To = at, FallsAt = 2 };
+-        int c = Of1(p => p.Years(r.Day) is > 5 and < 10); var child = r.Souls[now.Walkers[c].Id]; double well = child.Health; Stands(c, new(field.X + 1.2, field.Y)); a.Strike(0); Until(host, both, () => false, 1.5); Assert.Equal(well, child.Health); Assert.Empty(r.Wrongs); Stands(c, new(field.X + 90, field.Y));
++        int c = Of1(p => p.Years(r.Day) is > 5 and < 10); var child = r.Souls[now.Walkers[c].Id]; double well = child.Health; Stands(c, new(field.X + 1.2, field.Y)); Of<Dictionary<Arm, double>>(ann, "Arms")[Arm.Axe] = 0.8; a.Strike(0); Until(host, both, () => false, 1.5); Assert.Equal(well, child.Health); Assert.Empty(r.Wrongs); Stands(c, new(field.X + 90, field.Y));
+         // Not one of those who turn and fight: that is another test.
+         int i = Of1(p => p.Years(r.Day) is > 20 and < 50 && p.Calling != Job.Guard && r.AnswerTo(ann, p.Id, 0, Arm.Axe, 0, field) != Answer.Fights && Map.Distance(r.HomeOf(r.Families[p.Family]), field) is > 40 and < 400); var one = r.Souls[now.Walkers[i].Id]; typeof(Soul).GetProperty("Health")?.SetValue(one, 1.0); typeof(Soul).GetField("Health")?.SetValue(one, 1.0); Stands(i, new(field.X + 1.2, field.Y));
+         a.Do("use"); Assert.True(Until(host, both, () => a.Page != null, 5)); Assert.DoesNotContain(a.Page!.Lines, l => l.Knobs.Any(k => k.Id.StartsWith("kill"))); a.Do("close"); a.Strike(0); Assert.True(Until(host, both, () => one.Health < 1, 3)); Assert.Equal(1 - Math.Round(27 * Duel.PersonTakes) / 100, one.Health, 6);
+-- 
+2.43.0
+

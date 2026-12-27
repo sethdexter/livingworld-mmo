@@ -1,0 +1,180 @@
+From b40f4f545193e3f425a1a163b94a57853a84fd3b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 18:41:15 +0000
+Subject: [PATCH] 75: a bed and an evening's cheer are each worth their part of
+ the keeper's day
+
+An innkeeper's day makes both, and a market gave each a share of the day
+in proportion to its own price. Whichever was dearer was reckoned to carry
+the whole day and the other to be worth nothing, and keepers and buyers
+both went by that: beds for 1 or 2 coins in some markets, cheer for 1 coin
+in the others, for years.
+
+- Market.Appraise: what is served in one day's keeping carries an equal
+  part of the day each, whatever either goes for; what the day uses up
+  goes to those made of it (Livelihood.Bare: a bed takes no ale).
+- Realm.GoesFor, the price a played person's let bed starts at, is what
+  beds have lately gone for there, never more than their worth.
+- Play-through: the inn is opened where travellers find no bed, and a
+  friend stands the host's pay while waiting for a guest.
+
+24 lands, years 4 to 14: market-days with a bed under a fiftieth of a
+day's pay 35% to 0.4%; as many nights sold, an eighth more cheer, as many
+innkeepers and people.
+
+Tests: one new in Inns; WorkingBeasts reworked. One test still fails and
+is right to (a gate at a slant is shut to walkers): not touched here.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                        |  7 +++++--
+ src/LivingWorld.Sim/Realm/Callings.cs    |  4 +++-
+ src/LivingWorld.Sim/Realm/RealmGuests.cs |  4 ++--
+ src/LivingWorld.Sim/Realm/Settlers.cs    |  7 +++++++
+ tests/LivingWorld.Tests/Inns.cs          | 26 ++++++++++++++++++++++++
+ tests/LivingWorld.Tests/WorkingBeasts.cs | 10 ++++-----
+ 6 files changed, 48 insertions(+), 10 deletions(-)
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 2d5d28467..f7fe9d4c5 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -757,7 +757,8 @@ public partial class RealmMain
+         // Beds let to travellers from a hut of one's own: guests, the box, and somebody hired to keep the house.
+         async Task PlayGuests()
+         {
+-            var place = _realm.Places.Where(p => p.Living && p.Market.Seat == p.Id).OrderByDescending(p => p.People).First(); var c = place.Centre; Point? found = null;
++            // Whoever means to live by letting beds goes where travellers ask for one and find none, not where there are more inns than guests.
++            var place = _realm.Places.Where(p => p.Living && p.Market.Seat == p.Id).OrderByDescending(p => p.Market.Unmet[(int)Ware.Lodging]).ThenByDescending(p => p.People).First(); var c = place.Centre; Point? found = null;
+             for (int i = 1; i < 900 && found == null; i++) { var p = new Point(c.X + Math.Cos(i * 0.7) * (24 + i * 0.4), c.Y + Math.Sin(i * 0.7) * (24 + i * 0.4)); var q = new Point(Math.Round(p.X / 2) * 2, Math.Round(p.Y / 2) * 2); if (!_houses.OnPlot(q, 12) && !_realm.ByWater(q) && place.Streets.Knows(q) && Enumerable.Range(0, 100).All(k => place.Streets.Knows(new Point(q.X - 9 + 2 * (k % 10), q.Y - 9 + 2 * (k / 10))) && _realm.WhyNotBuild(_self!, new Point(q.X - 9 + 2 * (k % 10), q.Y - 9 + 2 * (k / 10))) == null)) found = q; }
+             Check(found != null, "there is open ground by the market village for a hut"); if (found == null) return; var spot = found.Value; var at = Main.V(spot); To(new Point(spot.X - 1, spot.Y - 6)); await Frames(5); var me = _self!;
+             var (up, _) = Hut(at.X, at.Z); TellBuilt(); await Frames(5); var floor = new[] { new Point(spot.X - 1, spot.Y - 1), new Point(spot.X + 1, spot.Y - 1), new Point(spot.X - 1, spot.Y + 1), new Point(spot.X + 1, spot.Y + 1) }; void Stand(Point p) { _me.Teleport(Main.V(p)); _realm.Drink(me, p); }
+@@ -780,7 +781,9 @@ public partial class RealmMain
+             var off = new Point(spot.X + 600, spot.Y); int came = h.Guests; for (int d = 0; d < 3; d++) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(off); _frames.Skip(24); } came = h.Guests; bool shut = !_realm.DoorKept(h);
+             for (int d = 0; d < 20; d++) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(off); _frames.Skip(24); } Check(shut && h.Guests == came, "twenty days away with nobody at the door: no guests");
+             Stand(floor[0]); Open("mine"); int asks = _realm.HostAsks(h); long had = me.Coins, was = h.Till; FolkDo("folk:bedhost:1"); for (int i = 0; i < 8; i++) FolkDo("folk:bedbox:1"); Check(h.Host >= 0 && h.Till - was == Math.Min(800, had) && me.Coins == had - (h.Till - was), $"{(h.Host >= 0 ? _realm.Souls[h.Host].Name : "nobody")} keeps the house for {h.Wage} a day (asked about {asks}); {h.Till} coins put in the box for it");
+-            for (int d = 0; d < 60 && h.Guests <= came; d++) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(off); _frames.Skip(24); if (h.Host >= 0 && h.Till < 3 * h.Wage) { Stand(floor[0]); me.Take(Ware.Bread, 0); _realm.MoveTakings(me, floor[0], Math.Min(me.Coins, 500)); } }
++            // (Where a village has more inns than guests one comes in a month, not in a week: a friend with a purse stands the host's pay until then.)
++            Settler? backer = null;
++            for (int d = 0; d < 60 && h.Guests <= came; d++) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(off); _frames.Skip(24); if (h.Host >= 0 && h.Till < 3 * h.Wage) { Stand(floor[0]); if (me.Coins < 500) { backer ??= _realm.Settle(3000); _realm.Drink(backer, floor[0]); _realm.GiveCoins(backer, me, 500 - me.Coins); } _realm.MoveTakings(me, floor[0], Math.Min(me.Coins, 500)); } }
+             Check(h.Guests > came && h.Host >= 0, $"with the keeper 600 m off, travellers were let in on {h.Guests - came} more night(s), at {h.Asks} a night against {h.Wage} a day for the host. {h.Word}"); Hour(); Stand(floor[0]); await Frames(5); Open("mine"); await Snap("01b-somebody-keeps-the-house"); ClosePage();
+         }
+         // A bed and a hearth in a hut of one's own: nights at home through a winter, with and without a fire.
+diff --git a/src/LivingWorld.Sim/Realm/Callings.cs b/src/LivingWorld.Sim/Realm/Callings.cs
+index 1c484f8b1..72db33bad 100644
+--- a/src/LivingWorld.Sim/Realm/Callings.cs
++++ b/src/LivingWorld.Sim/Realm/Callings.cs
+@@ -18,6 +18,8 @@ public sealed record Livelihood(Job Job, string Name, Haunt Site, double Loads,
+ {
+     /// <summary>What the gear for it is made of, the days that takes, and what it is called. Empty where hands and tools do.</summary>
+     public (Ware W, double N)[] Kit { get; init; } = Array.Empty<(Ware, double)>(); public double KitDays { get; init; } public string KitName { get; init; } = "";
++    /// <summary>What of the things it makes takes none of what the day uses up: a night's bed takes no ale.</summary>
++    public Ware[] Bare { get; init; } = Array.Empty<Ware>();
+     /// <summary>True for a trade nobody can take up with empty hands.</summary>
+     public bool Craft => Kit.Length > 0 || Capital > 0;
+     /// <summary>True for those who bring in raw food, and would sooner be at work than stand at a stall.</summary>
+@@ -50,7 +52,7 @@ public static class Callings
+         new(Job.Baker, "baker", Haunt.Home, 0, L((Ware.Bread, 45)), L((Ware.Flour, 36), (Ware.Log, 1)), 0, "table") { Kit = L((Ware.Stone, 14), (Ware.Log, 2)), KitDays = 4, KitName = "an oven" },
+         new(Job.Butcher, "butcher", Haunt.Home, 0, L((Ware.Meat, 13), (Ware.Hide, 2.5), (Ware.Tallow, 6)), L((Ware.Beast, 2.5)), 0, "butcher_block") { Kit = L((Ware.Log, 2), (Ware.Tool, 2)), KitDays = 1, KitName = "a butcher's block and knives" },
+         new(Job.Brewer, "brewer", Haunt.Home, 0, L((Ware.Ale, 42)), L((Ware.Grain, 10), (Ware.Log, 1)), 0, "brewing_vat") { Kit = L((Ware.Plank, 10), (Ware.Stone, 6), (Ware.Tool, 0.5)), KitDays = 3, KitName = "a brewing vat" },
+-        new(Job.Innkeeper, "innkeeper", Haunt.Home, 0, L((Ware.Cheer, 24), (Ware.Lodging, 6)), L((Ware.Ale, 18)), 0, "bar_counter") { Kit = L((Ware.Plank, 14), (Ware.Pot, 8)), KitDays = 3, KitName = "a bar and pots for it" },
++        new(Job.Innkeeper, "innkeeper", Haunt.Home, 0, L((Ware.Cheer, 24), (Ware.Lodging, 6)), L((Ware.Ale, 18)), 0, "bar_counter") { Kit = L((Ware.Plank, 14), (Ware.Pot, 8)), KitDays = 3, KitName = "a bar and pots for it", Bare = new[] { Ware.Lodging } },
+         new(Job.Weaver, "weaver", Haunt.Home, 0, L((Ware.Cloth, 3)), L((Ware.Wool, 3)), 0, "loom") { Kit = L((Ware.Plank, 10), (Ware.Tool, 0.5)), KitDays = 4, KitName = "a loom" },
+         new(Job.Tailor, "tailor", Haunt.Home, 0, L((Ware.Clothes, 2)), L((Ware.Cloth, 2)), 0, "tailor_table") { Kit = L((Ware.Plank, 4), (Ware.Tool, 1)), KitDays = 1, KitName = "a cutting table" },
+         new(Job.Tanner, "tanner", Haunt.Home, 0, L((Ware.Leather, 5)), L((Ware.Hide, 5)), 0, "tanning_vat") { Kit = L((Ware.Plank, 10), (Ware.Stone, 4)), KitDays = 3, KitName = "tanning vats" },
+diff --git a/src/LivingWorld.Sim/Realm/RealmGuests.cs b/src/LivingWorld.Sim/Realm/RealmGuests.cs
+index 8f43e23d0..a2b7d29b9 100644
+--- a/src/LivingWorld.Sim/Realm/RealmGuests.cs
++++ b/src/LivingWorld.Sim/Realm/RealmGuests.cs
+@@ -66,8 +66,8 @@ public sealed partial class Realm
+         if (BedOf(who, at) is not { } b) return false; if (!let) { if (!GivesBack(b)) return false; b.Let = false; who.Touch(); return true; } if (WhyNotLet(who, at) != null || PlaceAt(b.At) is not { } s) return false;
+         HostelFor(who, s); b.Let = true; who.Touch(); return true;
+     }
+-    /// <summary>What a night in a bed has lately gone for in that village: what travellers are used to paying, not what is asked.</summary>
+-    public int GoesFor(Settlement s) => Math.Max(1, (int)Math.Round(s.Market.Worth[(int)Ware.Lodging]));
++    /// <summary>What a night in a bed has lately gone for in that village: what travellers are used to paying, not what is asked. Never more than a bed is reckoned worth there, which is what holds where none has been let for long.</summary>
++    public int GoesFor(Settlement s) => Math.Max(1, (int)Math.Round(Math.Min(s.Market.Price[(int)Ware.Lodging], s.Market.Worth[(int)Ware.Lodging])));
+     /// <summary>Sets what a night costs in their beds there. Returns the price now.</summary>
+     public int SetBedPrice(Settler who, Point at, int price) { if (HostelAt(who, at) is not { } h) return 0; h.Asks = Math.Clamp(price, 1, 100_000); who.Touch(); return h.Asks; }
+     /// <summary>What somebody there would ask for a day of keeping the house.</summary>
+diff --git a/src/LivingWorld.Sim/Realm/Settlers.cs b/src/LivingWorld.Sim/Realm/Settlers.cs
+index dd8807da7..10d76ea78 100644
+--- a/src/LivingWorld.Sim/Realm/Settlers.cs
++++ b/src/LivingWorld.Sim/Realm/Settlers.cs
+@@ -118,6 +118,13 @@ public sealed partial class Market
+                 foreach (var c in Callings.Makers[w])
+                 {
+                     double stuff = 0, all = 0; foreach (var (t, n) in c.Takes) stuff += n * Math.Min(Worth[(int)t], Price[(int)t] * 1.5); foreach (var (t, n) in c.Makes) all += n * Price[(int)t];
++                    // What is served in one day's keeping (an evening's cheer, a night's bed) is not made out of the other's price, or whichever went for more would carry the whole day and the other be worth nothing.
++                    // Each carries an equal part of the day, and what the day uses up goes to those that are made of it.
++                    if (c.Makes.Length > 1 && Array.TrueForAll(c.Makes, x => Callings.Service(x.W)))
++                    {
++                        double made = 0; int of = 0; foreach (var (t, n) in c.Makes) { if ((int)t == w) made = n; if (Array.IndexOf(c.Bare, t) < 0) of++; }
++                        least = Math.Min(least, (DaysPay / 0.85 / c.Makes.Length + (Array.IndexOf(c.Bare, (Ware)w) < 0 ? stuff / of : 0)) / made); continue;
++                    }
+                     if (all > 0) least = Math.Min(least, (DaysPay / 0.85 + stuff) * Price[w] / all);
+                 }
+                 // Of two things that come of one day's work, neither has a cost of its own. Then a thing is worth what those who make something of it could give, if it is wanted at all.
+diff --git a/tests/LivingWorld.Tests/Inns.cs b/tests/LivingWorld.Tests/Inns.cs
+index dd0972e1f..52d8c4433 100644
+--- a/tests/LivingWorld.Tests/Inns.cs
++++ b/tests/LivingWorld.Tests/Inns.cs
+@@ -75,4 +75,30 @@ public class Inns
+         }
+         Assert.True(home >= 10, $"only {home} days on which innkeepers stayed at home"); Assert.Equal(r.CoinsBrought, r.CountCoins());
+     }
++
++    [Fact]
++    public void ABedAndAnEveningsCheerAreEachWorthTheirPartOfTheKeepersDayWhateverEitherGoesFor()
++    {
++        var r = new Realm(new RealmOptions { Seed = 2 }); r.RunDays(8 * World.DaysPerYear); int L = (int)Ware.Lodging, C = (int)Ware.Cheer; var markets = r.Markets.Where(m => r.Places[m.Seat].Living).ToList(); Assert.NotEmpty(markets);
++        // A keeper's day is half the beds and half the bar: six beds to the one half, twenty-four evenings and the ale in them to the other.
++        void Reckoned(string when)
++        {
++            foreach (var m in markets)
++            {
++                Assert.True(m.Worth[L] / m.DaysPay is > 0.07 and < 0.13, $"{when} a bed at {r.Places[m.Seat].Name} is reckoned at {m.Worth[L]:0.0} with {m.DaysPay:0} a day's pay");
++                Assert.True(m.Worth[C] / m.DaysPay is > 0.02 and < 0.3, $"{when} an evening's cheer at {r.Places[m.Seat].Name} is reckoned at {m.Worth[C]:0.0} with {m.DaysPay:0} a day's pay");
++            }
++        }
++        Reckoned("in a land eight years old");
++        // Beds given away for a month, everywhere: a bed is worth what it was, and so is cheer. Then cheer given away for a month.
++        foreach (int w in new[] { L, C })
++        {
++            for (int d = 0; d < 30; d++) { foreach (var m in markets) m.Price[w] = 0.01; foreach (var f in r.Families) f.Ask[w] = 1; r.StepDay(); }
++            Reckoned($"after a month of {(w == L ? "beds" : "cheer")} for nothing");
++        }
++        // Left alone, the keepers ask a fair part of that worth again within two months, wherever a bed is to be had.
++        r.RunDays(60); Reckoned("two months on"); int had = 0;
++        foreach (var m in markets) { if (r.OnOffer(m, Ware.Lodging) < 0.5) continue; had++; Assert.True(m.Price[L] > m.Worth[L] * 0.15, $"a bed at {r.Places[m.Seat].Name} goes for {m.Price[L]:0.0}, reckoned at {m.Worth[L]:0.0}"); }
++        Assert.True(had > 0, "no bed on offer anywhere"); Assert.Equal(r.CoinsBrought, r.CountCoins());
++    }
+ }
+diff --git a/tests/LivingWorld.Tests/WorkingBeasts.cs b/tests/LivingWorld.Tests/WorkingBeasts.cs
+index 68a82f112..3bdfbad87 100644
+--- a/tests/LivingWorld.Tests/WorkingBeasts.cs
++++ b/tests/LivingWorld.Tests/WorkingBeasts.cs
+@@ -11,14 +11,14 @@ public class WorkingBeasts
+     [Theory, InlineData(3), InlineData(5)]
+     public void WithoutOxenLessIsSown(int seed)
+     {
+-        // The same spring twice, and in one of them every ox is gone and no beast is left to break in.
+-        double Sown(bool none)
++        // The same spring twice, and in one of them every ox is gone and no beast is left to break in. Counted on the strips of those who had oxen that spring, few or many as they are in that land.
++        (double Sown, int Teams) Sown(bool none)
+         {
+-            var r = Grown(3 * World.DaysPerYear, seed);
++            var r = Grown(3 * World.DaysPerYear, seed); var had = r.Families.Where(f => !f.Gone && f.Oxen > 0).Select(f => f.Id).ToHashSet();
+             for (int d = 0; d < 12; d++) { if (none) foreach (var f in r.Families) { f.Oxen = 0; f.Herd = 0; f.Stock[(int)Ware.Beast] = 0; } r.StepDay(); }
+-            return r.Fields.Where(x => x.Family >= 0).Sum(x => x.Sown * x.Size);
++            return (r.Fields.Where(x => had.Contains(x.Family)).Sum(x => x.Sown * x.Size), had.Count);
+         }
+-        double with = Sown(false), without = Sown(true); Assert.True(without < with * 0.9, $"{with:0.0} sown with oxen, {without:0.0} without");
++        var (with, teams) = Sown(false); var (without, _) = Sown(true); Assert.True(teams > 0, "nobody has oxen"); Assert.True(without < with * 0.9, $"{with:0.0} sown with oxen by the {teams} households that had them, {without:0.0} without");
+     }
+ 
+     [Fact]
+-- 
+2.43.0
+

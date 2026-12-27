@@ -1,0 +1,935 @@
+From 9c57f687366de9a9d40172077340dfa3406a629a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 14:50:59 +0000
+Subject: [PATCH] People choose whether to stand beside the player, raids end
+ as their hour ends, and trades change one by one
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                        |  44 ++++--
+ godot/RealmFray.cs                       |  71 ++++++++-
+ src/LivingWorld.Sim/Fray.cs              | 182 ++++++++++++++++++-----
+ src/LivingWorld.Sim/Realm/Realm.cs       |   3 +-
+ src/LivingWorld.Sim/Realm/RealmFrames.cs |   2 +
+ src/LivingWorld.Sim/Realm/RealmFray.cs   |  42 +++++-
+ src/LivingWorld.Sim/Realm/RealmLives.cs  |  24 ++-
+ src/LivingWorld.Sim/Realm/RealmMarket.cs |   2 +-
+ src/LivingWorld.Sim/Realm/RealmTrolls.cs |  91 ++++++++++--
+ src/LivingWorld.Sim/Realm/Settlers.cs    |   4 +
+ tests/LivingWorld.Tests/NeedsTests.cs    |  52 +++++++
+ tests/LivingWorld.Tests/RealmTests.cs    |   8 +-
+ 12 files changed, 446 insertions(+), 79 deletions(-)
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 7d2108f..c5a87b1 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -213,6 +213,8 @@ public partial class RealmMain
+     /// <summary>The way round what stands between a guard and the player, for those who cannot run straight at them.</summary>
+     readonly Dictionary<int, List<Point>> _round = new();
+ 
++    static readonly double[] Alongside = { 0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2 };
++
+     /// <summary>Guards who know the player for somebody they want leave their round and run after them.</summary>
+     void Chased(float delta)
+     {
+@@ -234,13 +236,15 @@ public partial class RealmMain
+             if (far > LosesThemAt) { _chase.Remove(id); if (_chase.Count == 0) _hud.Flash("You have lost them, for now."); continue; }
+             if (far < CatchesAt && Mathf.Abs(_me.Feet.Y) < 1.5f && Free(new Point(_chase[id].X, -_chase[id].Z), MyPoint)) { Taken(id); return; }
+             // Straight at them if nothing stands between, and otherwise by the lanes, like anybody else.
+-            if (_round.TryGetValue(id, out var way) && !Free(new Point(_chase[id].X, -_chase[id].Z), MyPoint))
++            var on = new Point(_chase[id].X, -_chase[id].Z); var goal = MyPoint; double step = Math.Min(GuardSpeed * delta, far);
++            if (_round.TryGetValue(id, out var way) && !Free(on, MyPoint)) { while (way.Count > 0 && Map.Distance(on, way[0]) < 0.6) way.RemoveAt(0); if (way.Count > 0) { goal = way[0]; step = Math.Min(step, Map.Distance(on, goal)); } }
++            // Whatever the way says, never through a wall: along it, until there is room.
++            double toward = Math.Atan2(goal.Y - on.Y, goal.X - on.X);
++            foreach (double turn in Alongside)
+             {
+-                float left = GuardSpeed * delta; var was = _chase[id];
+-                while (left > 0 && way.Count > 0) { var next = Main.V(way[0]); var leg = next - _chase[id]; leg.Y = 0; float n = leg.Length(); if (n <= left) { _chase[id] = next; way.RemoveAt(0); left -= n; } else { _chase[id] += leg / n * left; left = 0; } }
+-                if ((_chase[id] - was) is var gone && gone.LengthSquared() > 1e-6f) to = gone;
++                double c = Math.Cos(toward + turn), n = Math.Sin(toward + turn); if (!Free(on, new(on.X + c * (step + 0.4), on.Y + n * (step + 0.4)))) continue;
++                to = new Vector3((float)c, 0, (float)-n); _chase[id] += to * (float)step; break;
+             }
+-            else _chase[id] += to / Mathf.Max(far, 0.01f) * Mathf.Min(GuardSpeed * delta, far);
+             _unseen.Add(id);
+             _others.Add(new(id, Sim.Look.Guard, Job.Guard, _chase[id] with { Y = 0.02f }, Mathf.Atan2(-to.Z, to.X), Clip.Run, (float)(_time * GuardSpeed / Crowd.RunStride % 1)));
+         }
+@@ -488,7 +492,7 @@ public partial class RealmMain
+                     await Frames(1); fought |= _fray!.Foes.Count > 0; if (n >= 3 && !seen && _fray.Foes.Count > 0) { seen = true; await Snap("09-a-fight"); }
+                     if (_fray.Foes.OrderBy(q => Map.Distance(q.At, MyPoint)).FirstOrDefault() is { } q0) Strike(Math.Atan2(q0.At.Y - MyPoint.Y, q0.At.X - MyPoint.X));
+                 }
+-                Check(fought, "trolls fight when somebody comes at them"); Check(_self.Trophies > fell || _downFor >= 0 || _fray!.Foes.Count == 0, _self.Trophies > fell ? $"one goes down, health {_self.Health}" : _downFor >= 0 ? "the player is struck down" : "the troll has had enough and goes");
++                Check(fought && !Deep(MyPoint), $"trolls fight when somebody comes at them, on {_realm.Land.KindAt(MyPoint)}"); Check(_self.Trophies > fell || _downFor >= 0 || _fray!.Foes.Count == 0, _self.Trophies > fell ? $"one goes down, health {_self.Health}" : _downFor >= 0 ? "the player is struck down" : "the troll has had enough and goes");
+                 // And with nothing in hand, until they are beaten.
+                 TakeUp(Arm.None);
+                 for (int n = 0; n < 200 && _downFor < 0; n++)
+@@ -498,12 +502,30 @@ public partial class RealmMain
+                 }
+                 Check(_downFor >= 0, "and they can be beaten"); if (_downFor >= 0) { for (int n = 0; n < 90 && _downFor >= 0; n++) await Frames(1); Check(_self.Health == Combat.WakesWith && _realm.PlaceAt(MyPoint) != null, $"and comes round in {_realm.PlaceAt(MyPoint)?.Name}"); await Snap("10-come-round"); }
+             }
++            // A starving troll among the houses at midday, and then two: some of those about come to help, and some get away.
++            var fierce = _realm.Clans.SelectMany(x => x.Members).Where(i => _realm.Souls[i].Calling == Job.Warrior && !_downed.Contains(i)).Take(2).ToList();
++            if (fierce.Count == 2)
++            {
++                do Hour(); while (_frame.Hour != 11); _self!.Restore(100); TakeUp(Arm.Axe); var abroad = new List<Point>(); for (int i = 0; i < _frame.Count; i++) if (_realm.Souls[_frame.Walkers[i].Id] is { Clan: < 0 } p && p.Grown(_realm.Day) && _frames.Where(p.Id, Part, _frame) is { Indoors: false } w && _realm.PlaceAt(w.At) != null) abroad.Add(w.At);
++                To(abroad.OrderByDescending(q => abroad.Count(o => Map.Distance(o, q) < 20)).First()); await Frames(3); var me = MyPoint; foreach (var x in _realm.Clans) x.Food = 0; _fray!.Join(fierce[0], new(me.X + 6, me.Y), 0);
++                int came = 0, ran = 0, mostCame = 0, hurt = _hurt.Count; bool shot = false; var ever = new HashSet<int>();
++                for (int n = 0; n < 260 && _downFor < 0 && _fray.Foes.Count > 0; n++)
++                {
++                    if (n == 60) _fray.Join(fierce[1], new(me.X + 5, me.Y + 5), 0);
++                    await Frames(1); foreach (var a in _fray.Allies) if (ever.Add(a.Id)) { if (a.Stands) came++; else ran++; } mostCame = Math.Max(mostCame, _fray.Allies.Count(a => a.Stands));
++                    if (!shot && _fray.Allies.Any(a => a.Doing == AllyDoing.Swinging)) { shot = true; await Snap("11-side-by-side"); }
++                    if (n % 3 == 0 && _fray.Foes.OrderBy(q => Map.Distance(q.At, MyPoint)).FirstOrDefault() is { } q1) Strike(Math.Atan2(q1.At.Y - MyPoint.Y, q1.At.X - MyPoint.X));
++                }
++                await Snap("12-after"); Check(came > 0, $"{came} come to help, {ran} run, {_hurt.Count - hurt} struck down, {_fray.Foes.Count} trolls left, health {_self.Health}"); if (_downFor >= 0) for (int n = 0; n < 90 && _downFor >= 0; n++) await Frames(1); EndFray();
++            }
+             // A guard on the far side of a house comes round it, not through it.
+-            var wall = _frame.Homes.OrderBy(h => Map.Distance(h.Place.At, MyPoint)).First(); var centre = _realm.Houses.First(h => h.Pitch.Place.At == wall.Place.At).Pitch;
+-            To(centre.On(0, 9)); var behind = centre.On(0, -14); int runner = _realm.Souls.First(p => p.Alive && p.Clan < 0).Id; _self!.Restore(100);
+-            _chase.Clear(); _chase[runner] = Main.V(Clear(behind) ?? behind); int through = 0; bool caught = false; double nearest = 99;
+-            for (int n = 0; n < 160 && !caught; n++) { await Frames(1); if (!_chase.TryGetValue(runner, out var g)) { caught = true; break; } var q = new Point(g.X, -g.Z); if (centre.Covers(q, -0.4)) through++; nearest = Math.Min(nearest, Map.Distance(q, MyPoint)); }
+-            Check(through == 0 && (caught || nearest < 4), $"a guard runs round a house: {through} steps inside it, {(caught ? "caught" : $"{nearest:0.0} m off")}");
++            int runner = _realm.Souls.First(p => p.Alive && p.Clan < 0).Id, houses = 0, through = 0, caught = 0; var stood = MyPoint;
++            foreach (var h in _realm.Houses.Where(h => h.Complete).OrderBy(h => Map.Distance(h.Pitch.Place.At, stood)).Take(5))
++            {
++                var pitch = h.Pitch; houses++; To(pitch.On(0, 9)); _self!.Restore(100); await Frames(2); _chase.Clear(); _chase[runner] = Main.V(Clear(pitch.On(0, -14)) ?? pitch.On(0, -14)); var was = new Point(_chase[runner].X, -_chase[runner].Z);
++                for (int n = 0; n < 160; n++) { await Frames(1); if (!_chase.TryGetValue(runner, out var g)) { caught++; break; } var q = new Point(g.X, -g.Z); if (!Free(was, q)) through++; was = q; }
++            }
++            Check(through == 0 && caught >= houses - 1, $"a guard runs round {houses} houses: {through} steps through a wall, catches the player at {caught}");
+             Walk(false); Check(!_afoot, "and back up to the view from above"); Check(_realm.CountCoins() == _realm.CoinsBrought, "no coin made or lost");
+         }
+         catch (Exception e) { GD.PrintErr(e); bad++; }
+diff --git a/godot/RealmFray.cs b/godot/RealmFray.cs
+index 4bb7331..2644869 100644
+--- a/godot/RealmFray.cs
++++ b/godot/RealmFray.cs
+@@ -16,6 +16,12 @@ public partial class RealmMain
+     readonly List<(int Id, Vector3 At, float Facing, double Since, int Until)> _lying = new();
+     readonly HashSet<int> _downed = new();
+     readonly Dictionary<int, (Clip Clip, float Phase, Clip Was, float WasPhase, double Since, double Walked)> _shownFoe = new();
++    /// <summary>What those who have come to help look like, and those lying hurt until somebody carries them off.</summary>
++    readonly Dictionary<int, (Sim.Look Look, Job Job)> _besides = new();
++    readonly List<(int Id, Sim.Look Look, Job Job, Vector3 At, float Facing, double Since, int Until, bool Dead)> _hurt = new();
++    /// <summary>How far off people take notice of a fight, and how near a troll has to be before those who will not fight run from it.</summary>
++    const double Sees = 24, Flees = 9;
++    const int PeopleToATroll = 3;
+     double _reel = -1, _downFor = -1, _nerveAt;
+     int _restedTo = -1, _struckBy = -1;
+     Moves _folkMoves = null!, _trollMoves = null!;
+@@ -58,7 +64,7 @@ public partial class RealmMain
+     }
+ 
+     void Lay(int id, Point at, double facing) { _downed.Add(id); _shownFoe.Remove(id); _lying.Add((id, Main.V(at, 0.02f), (float)facing, _time, _frame.Day * 24 + _frame.Hour + LieHours)); }
+-    void EndFray() { _fray?.Break(); _fray?.Foes.Clear(); _shownFoe.Clear(); _reel = -1; _guarding = _guardAsked = false; if (_posed) { _me.Rest(); _posed = false; } }
++    void EndFray() { _fray?.Break(); _fray?.Foes.Clear(); _fray?.Allies.Clear(); _besides.Clear(); _shownFoe.Clear(); _reel = -1; _guarding = _guardAsked = false; if (_posed) { _me.Rest(); _posed = false; } }
+ 
+     /// <summary>Call every frame while on foot, before anyone is drawn.</summary>
+     void Fraying(float delta)
+@@ -67,13 +73,14 @@ public partial class RealmMain
+         _folkMoves ??= Moves.Of("human"); _trollMoves ??= Moves.Of("troll"); _fray ??= new Fray(me);
+         int hour = _frame.Day * 24 + _frame.Hour; if (_restedTo >= 0 && hour > _restedTo) { me.Rest(hour - _restedTo); Meet(); } _restedTo = hour;
+         var at = MyPoint; bool awake = me.Health > 0 && _downFor < 0, within = _me.Feet.Y < OutOfReach; int folk = 0;
+-        for (int i = 0; i < _crowd.SeenIds.Count; i++) if (_crowd.SeenAt[i].DistanceTo(_me.Feet) < Stands && _realm.Souls[_crowd.SeenIds[i]] is { Clan: < 0, Calling: Job.Guard }) folk++;
++        for (int i = 0; i < _crowd.SeenIds.Count; i++) if (_crowd.SeenAt[i].DistanceTo(_me.Feet) < Stands && _realm.Souls[_crowd.SeenIds[i]] is { Clan: < 0, Calling: Job.Guard } && _fray.Side(_crowd.SeenIds[i]) == null) folk++;
++        foreach (var a in _fray.Allies) if (a.Stands) folk++;
+ 
+         foreach (var w in _crowd.Warriors)
+         {
+             if (_downed.Contains(w.Id)) continue;
+             if (_fray.Find(w.Id) is { } known) { known.Home = w.At; if (w.Falls) { _fray.Foes.Remove(known); Lay(known.Id, known.At, known.Facing); } continue; }
+-            double far = Map.Distance(w.At, at); if (!awake || !within || w.Falls || far > Combat.Notice) continue;
++            double far = Map.Distance(w.At, at); foreach (var a in _fray.Allies) if (a.Stands) far = Math.Min(far, Map.Distance(w.At, a.At)); if (!awake || !within || w.Falls || far > Combat.Notice) continue;
+             int mates = _crowd.Warriors.Count(o => o.Id != w.Id && !o.Falls && !_downed.Contains(o.Id) && Map.Distance(o.At, w.At) < Stands); bool comes = far < Cornered;
+             if (!comes) Ask(() => comes = _realm.ComesFor(w.Id, 1, mates, me, _arm, folk, w.At), wait: false);
+             if (comes && _fray.Join(w.Id, w.At, w.Facing) && _page != "") ClosePage();
+@@ -81,7 +88,7 @@ public partial class RealmMain
+         // Each has its own point at which it has had enough.
+         if (_time >= _nerveAt + 0.4 && _fray.Foes.Count > 0)
+         {
+-            _nerveAt = _time;
++            _nerveAt = _time; Gather(me, at);
+             Ask(() =>
+             {
+                 foreach (var f in _fray.Foes) if (f.Doing == FoeDoing.Coming && _realm.LosesHeart(f.Id, f.Health / (double)Combat.TrollHealth, Math.Max(0, _fray.Foes.Count(o => o.Doing != FoeDoing.Leaving) - 1), me, _arm, folk, f.Home)) { f.Doing = FoeDoing.Leaving; f.Clock = 0; f.Wary = Combat.LeavesAlone; }
+@@ -92,6 +99,13 @@ public partial class RealmMain
+         foreach (var n in _fray.Step(delta, at, _me.Facing, _guarding, within, Free))
+             switch (n.What)
+             {
++                case FrayNews.FoeKilled when n.By >= 0:
++                    Lay(n.Foe, n.At, n.Facing); Ask(() => _realm.SlainBy(n.By, n.Foe, me), wait: true); _hud.Flash($"{_realm.Souls[n.By].Name} brings the troll down."); break;
++                case FrayNews.AllyDown:
++                    bool dies = false; Ask(() => dies = _realm.Struck(n.By, me), wait: true); var (look, job) = _besides.GetValueOrDefault(n.By); _besides.Remove(n.By); _shownFoe.Remove(n.By);
++                    _hurt.Add((n.By, look, job, Main.V(n.At, 0.02f), (float)n.Facing, _time, hour + (dies ? LieHours : 1), dies)); if (dies) _dead.Add(n.By);
++                    _hud.Flash($"{_realm.Souls[n.By].Name} is struck down."); break;
++                case FrayNews.AllyLeft: _besides.Remove(n.By); _shownFoe.Remove(n.By); break;
+                 case FrayNews.FoeKilled:
+                     Lay(n.Foe, n.At, n.Facing); long had = 0; Ask(() => had = _realm.Slay(me, n.Foe), wait: true);
+                     _hud.Flash(had > 0 ? $"The troll is down. It had {had:N0} coins on it." : "The troll is down."); break;
+@@ -100,7 +114,7 @@ public partial class RealmMain
+                 case FrayNews.Guarded: _hud.Wince(0.2f); break;
+                 case FrayNews.StruckDown: _downFor = 0; _reel = -1; _struckBy = n.Foe; StopFelling(); ClosePage(); _me.Goal = null; _hud.Flash("You are struck down."); break;
+             }
+-        _lying.RemoveAll(b => b.Until <= hour);
++        _lying.RemoveAll(b => b.Until <= hour); _hurt.RemoveAll(b => b.Until <= hour);
+ 
+         _me.Wounded = me.Limps; _me.Slow = _guarding; bool posed = true;
+         if (_downFor >= 0)
+@@ -115,14 +129,61 @@ public partial class RealmMain
+         _posed = posed; if (_felling <= 0) _me.Held = ToolOf(_arm);
+ 
+         foreach (var f in _fray.Foes) { _unseen.Add(f.Id); _others.Add(Show(f)); }
++        foreach (var a in _fray.Allies) { _unseen.Add(a.Id); _others.Add(Show(a)); }
++        foreach (var b in _hurt) { _unseen.Add(b.Id); _others.Add(new(b.Id, b.Look, b.Job, b.At, b.Facing, Clip.Fall, Mathf.Min(1, (float)((_time - b.Since) / _folkMoves.Length(Clip.Fall))))); }
+         _unseen.UnionWith(_downed); float falls = _trollMoves.Length(Clip.Fall);
+         foreach (var b in _lying) _others.Add(new(b.Id, Sim.Look.TrollWarrior, Job.Warrior, b.At, b.Facing, Clip.Fall, Mathf.Min(1, (float)((_time - b.Since) / falls))));
+     }
+ 
++    /// <summary>Everybody who can see the fight makes up their own mind: to come and help, to keep away, or to run. Those in it may think again.</summary>
++    void Gather(Settler me, Point at)
++    {
++        var fray = _fray!; var beside = fray.Allies.Where(a => a.Stands).Select(a => a.Id).ToList(); int trolls = fray.Foes.Count(f => f.Doing != FoeDoing.Leaving); if (trolls == 0) return;
++        var look = new List<(int Id, Point At, double Facing, Sim.Look Look, Job Job, double Far)>(); var near = new Dictionary<int, Vector3>();
++        for (int i = 0; i < _crowd.SeenIds.Count; i++) if (_crowd.SeenAt[i].DistanceTo(_me.Feet) < Sees + 10) near[_crowd.SeenIds[i]] = _crowd.SeenAt[i];
++        for (int i = 0; i < _frame.Count; i++)
++        {
++            ref readonly var w = ref _frame.Walkers[i];
++            if (fray.Side(w.Id) is { } known) { if (w.At(Part, out var home, out _, out _)) known.Home = home; continue; }
++            int id = w.Id; if (!near.TryGetValue(id, out var v) || w.Look is Sim.Look.TrollWarrior or Sim.Look.Troll or Sim.Look.Carter || w.FallsAt < 2 || _chase.ContainsKey(w.Id) || _dead.Contains(w.Id) || _hurt.Exists(h => h.Id == id)) continue;
++            w.At(Part, out _, out double facing, out _); var p = new Point(v.X, -v.Z); double far = fray.Foes.Min(f => Map.Distance(f.At, p)); if (far < Sees) look.Add((w.Id, p, facing, w.Look, w.Job, far));
++        }
++        int about = look.Count(w => w.Look != Sim.Look.Child);
++        Ask(() =>
++        {
++            foreach (var a in fray.Allies) if (a.Stands && _realm.Falter(a.Id, a.Health / 100.0, trolls, beside, about, me, _arm, a.At)) { a.Doing = AllyDoing.Running; a.Clock = 0; beside.Remove(a.Id); }
++            foreach (var w in look.OrderBy(x => x.Far))
++            {
++                bool guard = w.Job == Job.Guard, comes = beside.Count < trolls * PeopleToATroll && _realm.StandsBy(w.Id, 1, trolls, beside, about - 1, me, _arm, w.At); if (!comes && (guard || w.Far > Flees)) continue;
++                // What people have to hand is an axe, and they are slower with it than those who fight for a living.
++                if (fray.Stand(w.Id, w.At, w.Facing, guard ? Arm.SwordAndShield : Arm.Axe, guard ? 1 : 0.6, guard ? 0.8 : 1.4, !comes) == null) continue;
++                _besides[w.Id] = (w.Look, w.Job); if (!comes) continue; if (beside.Count == 0) _hud.Flash($"{_realm.Souls[w.Id].Name} comes to your side."); beside.Add(w.Id);
++            }
++        }, wait: false);
++    }
++
++    Crowd.Extra Show(Ally a)
++    {
++        var (look, job) = _besides.GetValueOrDefault(a.Id); _shownFoe.TryGetValue(a.Id, out var last); Clip clip; float phase;
++        switch (a.Doing)
++        {
++            case AllyDoing.Swinging: var (swing, share) = SwingOf(a.Arm); clip = swing; phase = (float)Math.Min(1, a.Clock / Combat.Of(a.Arm).Seconds) * share; break;
++            case AllyDoing.Reeling: clip = Clip.Hit; phase = (float)Math.Min(1, a.Clock / _folkMoves.Length(Clip.Hit)); break;
++            default:
++                if (a.Walked > last.Walked + 1e-5) { clip = a.Doing == AllyDoing.Leaving ? Clip.Walk : Clip.Run; phase = (float)(a.Walked / (clip == Clip.Run ? Crowd.RunStride : Crowd.WalkStride) % 1); }
++                else { clip = Clip.Idle; phase = (float)((_time / _folkMoves.Length(Clip.Idle) + a.Id * 0.618034) % 1); }
++                break;
++        }
++        var was = last.Was; float wasPhase = last.WasPhase; double since = last.Since;
++        if (!_shownFoe.ContainsKey(a.Id)) { was = clip; wasPhase = phase; since = _time - FoeEase; } else if (clip != last.Clip) { was = last.Clip; wasPhase = last.Phase; since = _time; }
++        _shownFoe[a.Id] = (clip, phase, was, wasPhase, since, a.Walked); return new(a.Id, look, job, Main.V(a.At, 0.02f), (float)a.Facing, clip, phase, was, wasPhase, Mathf.Clamp(1 - (float)(_time - since) / FoeEase, 0, 1));
++    }
++
+     /// <summary>The hour has turned. A foe the land no longer has, dead or gone, is let go.</summary>
+     void Meet()
+     {
+         if (_fray == null || _fray.Foes.Count == 0) return; var here = new HashSet<int>(); for (int i = 0; i < _frame.Count; i++) here.Add(_frame.Walkers[i].Id);
++        foreach (var a in _fray.Allies.ToArray()) if (!here.Contains(a.Id)) { _fray.Allies.Remove(a); _besides.Remove(a.Id); _shownFoe.Remove(a.Id); }
+         foreach (var f in _fray.Foes.ToArray()) if (!here.Contains(f.Id)) { _fray.Foes.Remove(f); Lay(f.Id, f.At, f.Facing); }
+     }
+ 
+diff --git a/src/LivingWorld.Sim/Fray.cs b/src/LivingWorld.Sim/Fray.cs
+index 51587b0..814be30 100644
+--- a/src/LivingWorld.Sim/Fray.cs
++++ b/src/LivingWorld.Sim/Fray.cs
+@@ -91,6 +91,8 @@ public sealed class Foe
+     /// <summary>Seconds it has been unable to get any nearer, and seconds for which it will leave its quarry alone.</summary>
+     public double Stuck, Wary;
+     public bool Hurt => Health < Combat.Limps;
++    /// <summary>Who it is after: one of those who stand with the person, by number, or -1 for the person.</summary>
++    public int Against = -1;
+ 
+     /// <summary>
+     /// The soonest its club could land on someone who stays at a spot, in seconds from now. Whoever means to strike
+@@ -112,6 +114,23 @@ public sealed class Foe
+     }
+ }
+ 
++public enum AllyDoing { Coming, Swinging, Resting, Reeling, Running, Leaving }
++
++/// <summary>Somebody who has come to stand beside the person, or who is only getting out of the way.</summary>
++public sealed class Ally
++{
++    public int Id;
++    public Point At, Home;
++    public double Facing, Clock, Walked, Stuck, Toward;
++    public int Health = 100;
++    public Arm Arm;
++    /// <summary>What share of a weapon's harm they do with it, and the breath they need between blows, in seconds.</summary>
++    public double Skill = 1, Rests = 0.9;
++    public AllyDoing Doing;
++    public bool Landed;
++    public bool Stands => Doing is not (AllyDoing.Running or AllyDoing.Leaving);
++}
++
+ public enum FrayNews
+ {
+     /// <summary>A troll is hit and reels.</summary>
+@@ -132,9 +151,15 @@ public enum FrayNews
+     Dodged,
+     /// <summary>The person is struck down.</summary>
+     StruckDown,
++    /// <summary>A club lands on somebody who stands with the person. Foe is the troll, and By is who was hit.</summary>
++    AllyStruck,
++    /// <summary>They are struck down, and no longer among the allies.</summary>
++    AllyDown,
++    /// <summary>They have gone back to what they were at.</summary>
++    AllyLeft,
+ }
+ 
+-public readonly record struct FrayEvent(FrayNews What, int Foe, int Harm, Point At, double Facing);
++public readonly record struct FrayEvent(FrayNews What, int Foe, int Harm, Point At, double Facing, int By = -1);
+ 
+ /// <summary>
+ /// One person on foot and the trolls who have come for them, a moment at a time. It knows nothing of how it is
+@@ -143,6 +168,7 @@ public readonly record struct FrayEvent(FrayNews What, int Foe, int Harm, Point
+ public sealed class Fray
+ {
+     public readonly List<Foe> Foes = new();
++    public readonly List<Ally> Allies = new();
+     readonly Settler _who;
+     readonly List<FrayEvent> _news = new();
+     /// <summary>Trolls that went back to their band hurt. They are no better when they come again.</summary>
+@@ -194,7 +220,7 @@ public sealed class Fray
+     int AtThem()
+     {
+         int n = 0;
+-        foreach (var f in Foes) if (f.Doing != FoeDoing.Leaving) n++;
++        foreach (var f in Foes) if (f.Doing != FoeDoing.Leaving && f.Against < 0) n++;
+         return n;
+     }
+ 
+@@ -247,9 +273,113 @@ public sealed class Fray
+         return _news;
+     }
+ 
+-    void Carry(double seconds, Point at, double facing, bool guarding, bool inReach, Func<Point, Point, bool>? clear)
++    /// <summary>A blow lands on a troll, from the person or from somebody beside them.</summary>
++    void Lands(Foe f, Weapon with, int harm, int by)
++    {
++        f.Health -= harm;
++        f.Stuck = 0; f.Wary = 0;
++        if (f.Health <= 0)
++        {
++            Foes.Remove(f);
++            _news.Add(new(FrayNews.FoeKilled, f.Id, harm, f.At, f.Facing, by));
++        }
++        else if (with.Fells)
++        {
++            f.Doing = FoeDoing.Down; f.Clock = 0;
++            _news.Add(new(FrayNews.FoeFelled, f.Id, harm, f.At, f.Facing, by));
++        }
++        else
++        {
++            // A troll already on its back stays there for as long as it had left, one in mid-swing swings
++            // on unless the blow is heavy enough to stop it, and one on its way back to the band turns
++            // round only if there is room for another at the person.
++            bool turns = f.Doing != FoeDoing.Leaving || AtThem() < Combat.AtOnce;
++            if (turns && f.Doing != FoeDoing.Down && (f.Doing != FoeDoing.Swinging || with.Breaks))
++            {
++                // A blow never brings the next club sooner. A troll struck while it gets its breath reels
++                // and then has the rest of its breath still to get, and one struck while it reels goes on
++                // reeling for whichever is longer.
++                double owed = f.Doing == FoeDoing.Resting ? Combat.TrollRests - f.Clock : f.Doing == FoeDoing.Reeling ? f.Lasts - f.Clock - with.Reel : 0;
++                f.Doing = FoeDoing.Reeling; f.Clock = 0; f.Lasts = with.Reel + Math.Max(0, owed);
++            }
++            _news.Add(new(FrayNews.FoeStruck, f.Id, harm, f.At, f.Facing, by));
++        }
++    }
++
++    /// <summary>Metres a second for somebody hurrying to help or away, and how near each other people will stand.</summary>
++    const double Hurries = 4.4, Elbows = 0.9, Clear = 20;
++
++    /// <summary>Somebody beside the person, a moment further on: they go for the nearest troll, strike, get their breath, or run.</summary>
++    void Carry(Ally a, double seconds, Point person, Func<Point, Point, bool>? clear)
++    {
++        a.Clock += seconds; Foe? foe = null; double gap = double.MaxValue; var with = Combat.Of(a.Arm);
++        foreach (var f in Foes) if (f.Doing != FoeDoing.Leaving && Map.Distance(f.At, a.At) is var d && d < gap) { foe = f; gap = d; }
++        switch (a.Doing)
++        {
++            case AllyDoing.Coming:
++                if (foe == null || a.Stuck > Combat.GivesUpAfter) { a.Doing = AllyDoing.Leaving; a.Clock = 0; break; }
++                double toFoe = Math.Atan2(foe.At.Y - a.At.Y, foe.At.X - a.At.X); a.Facing += Turn(a.Facing, toFoe) * Math.Min(1, seconds * 10);
++                if (gap <= with.Reach * 0.9 && (clear == null || clear(a.At, foe.At))) { a.Doing = AllyDoing.Swinging; a.Clock = 0; a.Landed = false; a.Toward = a.Facing = toFoe; a.Stuck = 0; break; }
++                a.Stuck = Goes(a, foe.At, Math.Min(Hurries * seconds, Math.Max(0, gap - with.Reach * 0.85)), clear) ? 0 : a.Stuck + seconds; break;
++            case AllyDoing.Swinging:
++                if (!a.Landed && a.Clock >= with.Seconds * with.LandsAt)
++                {
++                    a.Landed = true;
++                    if (foe != null && gap <= with.Reach && Math.Abs(Turn(a.Toward, Math.Atan2(foe.At.Y - a.At.Y, foe.At.X - a.At.X))) <= Combat.StrikeArc && (clear == null || clear(a.At, foe.At))) Lands(foe, with, Math.Max(1, (int)Math.Round(with.Harm * a.Skill)), a.Id);
++                }
++                if (a.Clock >= with.Seconds) { a.Doing = AllyDoing.Resting; a.Clock = 0; }
++                break;
++            case AllyDoing.Resting:
++                if (foe != null) a.Facing += Turn(a.Facing, Math.Atan2(foe.At.Y - a.At.Y, foe.At.X - a.At.X)) * Math.Min(1, seconds * 6);
++                if (a.Clock >= a.Rests) { a.Doing = AllyDoing.Coming; a.Clock = 0; } break;
++            case AllyDoing.Reeling: if (a.Clock >= Combat.Winded) { a.Doing = AllyDoing.Coming; a.Clock = 0; } break;
++            case AllyDoing.Running:
++                if (foe == null || gap > Clear) { a.Doing = AllyDoing.Leaving; a.Clock = 0; break; }
++                // Away from the troll, and round whatever is in the way.
++                double away = Math.Atan2(a.At.Y - foe.At.Y, a.At.X - foe.At.X);
++                foreach (double turn in Swerves) if (Goes(a, new Point(a.At.X + 10 * Math.Cos(away + turn), a.At.Y + 10 * Math.Sin(away + turn)), Hurries * seconds, clear)) break;
++                break;
++            case AllyDoing.Leaving:
++                Goes(a, a.Home, Math.Min(Hurries * 0.6 * seconds, Map.Distance(a.At, a.Home)), null);
++                if (Map.Distance(a.At, a.Home) < 0.6 || a.Clock > Combat.CatchesUpIn) { Allies.Remove(a); _news.Add(new(FrayNews.AllyLeft, -1, 0, a.At, a.Facing, a.Id)); }
++                break;
++        }
++        if (a.Doing is not (AllyDoing.Coming or AllyDoing.Resting)) return;
++        foreach (var o in Allies) if (o != a) Room(o.At);
++        Room(person);
++        void Room(Point p) { double dx = a.At.X - p.X, dy = a.At.Y - p.Y, d = Math.Sqrt(dx * dx + dy * dy); if (d >= Elbows || d < 0.01) return; double by = (Elbows - d) * Math.Min(1, seconds * 6); var to = new Point(a.At.X + dx / d * by, a.At.Y + dy / d * by); if (Passes(clear, a.At, to)) a.At = to; }
++    }
++    static readonly double[] Swerves = { 0, 0.6, -0.6, 1.2, -1.2, 1.7, -1.7 };
++    static bool Goes(Ally a, Point to, double step, Func<Point, Point, bool>? clear)
++    {
++        double dx = to.X - a.At.X, dy = to.Y - a.At.Y, d = Math.Sqrt(dx * dx + dy * dy); if (d < 0.001 || step <= 0) return true;
++        var next = new Point(a.At.X + dx / d * step, a.At.Y + dy / d * step); if (!Passes(clear, a.At, next)) return false;
++        a.Facing += Turn(a.Facing, Math.Atan2(dy, dx)) * Math.Min(1, TurnsIn); a.At = next; a.Walked += step; return true;
++    }
++    /// <summary>The share of a turn made in one moment by somebody on the move.</summary>
++    const double TurnsIn = 10 * Moment;
++
++    /// <summary>Somebody comes to stand with the person, or runs from the trolls if <paramref name="runs"/>.</summary>
++    public Ally? Stand(int id, Point at, double facing, Arm arm, double skill, double rests, bool runs)
++    {
++        if (Side(id) != null) return null; var a = new Ally { Id = id, At = at, Home = at, Facing = facing, Arm = arm, Skill = skill, Rests = rests, Doing = runs ? AllyDoing.Running : AllyDoing.Coming }; Allies.Add(a); return a;
++    }
++    public Ally? Side(int id) { foreach (var a in Allies) if (a.Id == id) return a; return null; }
++
++    /// <summary>Whom a troll goes for: whoever is nearest, and it does not change its mind over a step or two.</summary>
++    void Choose(Foe f, Point at, bool person)
++    {
++        if (Allies.Count == 0) { f.Against = -1; return; }
++        int best = -2; double least = double.MaxValue;
++        if (person && (f.Against < 0 || AtThem() < Combat.AtOnce)) { best = -1; least = Map.Distance(f.At, at) - (f.Against < 0 ? 1 : 0); }
++        foreach (var a in Allies) { if (!a.Stands && Map.Distance(f.At, a.At) > 4) continue; double d = Map.Distance(f.At, a.At) - (f.Against == a.Id ? 1 : 0); if (d < least) { best = a.Id; least = d; } }
++        f.Against = Math.Max(best, -1);
++    }
++
++    void Carry(double seconds, Point person, double facing, bool guarding, bool inReach, Func<Point, Point, bool>? clear)
+     {
+-        bool alive = _who.Health > 0;
++        bool awake = _who.Health > 0, reached = inReach; var at = person;
++        bool alive = awake;
+         _winded = Math.Max(0, _winded - seconds);
+         if (!alive) _swing = -1;
+ 
+@@ -275,45 +405,23 @@ public sealed class Fray
+                 if (best == null) _news.Add(new(FrayNews.Swished, -1, 0, at, _toward));
+                 else
+                 {
+-                    best.Health -= _with.Harm;
+-                    best.Stuck = 0; best.Wary = 0;
+-                    if (best.Health <= 0)
+-                    {
+-                        Foes.Remove(best);
+-                        _news.Add(new(FrayNews.FoeKilled, best.Id, _with.Harm, best.At, best.Facing));
+-                    }
+-                    else if (_with.Fells)
+-                    {
+-                        best.Doing = FoeDoing.Down; best.Clock = 0;
+-                        _news.Add(new(FrayNews.FoeFelled, best.Id, _with.Harm, best.At, best.Facing));
+-                    }
+-                    else
+-                    {
+-                        // A troll already on its back stays there for as long as it had left, one in mid-swing swings
+-                        // on unless the blow is heavy enough to stop it, and one on its way back to the band turns
+-                        // round only if there is room for another at the person.
+-                        bool turns = best.Doing != FoeDoing.Leaving || AtThem() < Combat.AtOnce;
+-                        if (turns && best.Doing != FoeDoing.Down && (best.Doing != FoeDoing.Swinging || _with.Breaks))
+-                        {
+-                            // A blow never brings the next club sooner. A troll struck while it gets its breath reels
+-                            // and then has the rest of its breath still to get, and one struck while it reels goes on
+-                            // reeling for whichever is longer.
+-                            double owed = best.Doing == FoeDoing.Resting ? Combat.TrollRests - best.Clock : best.Doing == FoeDoing.Reeling ? best.Lasts - best.Clock - _with.Reel : 0;
+-                            best.Doing = FoeDoing.Reeling; best.Clock = 0; best.Lasts = _with.Reel + Math.Max(0, owed);
+-                        }
+-                        _news.Add(new(FrayNews.FoeStruck, best.Id, _with.Harm, best.At, best.Facing));
+-                    }
++                    Lands(best, _with, _with.Harm, -1);
+                 }
+             }
+             if (_swing >= _with.Seconds) _swing = -1;
+         }
+         bool shield = guarding && _swing < 0 && alive;
++        for (int i = Allies.Count - 1; i >= 0; i--) Carry(Allies[i], seconds, at, clear);
+ 
+         for (int i = Foes.Count - 1; i >= 0; i--)
+         {
+             var f = Foes[i];
+             f.Clock += seconds;
+             f.Wary = Math.Max(0, f.Wary - seconds);
++            // Who it has to do with just now: the person, or somebody beside them.
++            if (f.Doing == FoeDoing.Coming) Choose(f, person, awake && reached);
++            var ally = f.Against < 0 ? null : Side(f.Against); if (ally == null) f.Against = -1;
++            at = ally?.At ?? person; alive = ally != null || awake; inReach = ally != null || reached;
+             double gap = Map.Distance(f.At, at), toPerson = Math.Atan2(at.Y - f.At.Y, at.X - f.At.X);
+             switch (f.Doing)
+             {
+@@ -348,6 +456,12 @@ public sealed class Fray
+                         // Whoever has stepped out of reach, out of the arc or behind a wall since it was aimed is missed.
+                         bool lands = alive && inReach && gap <= Combat.TrollReach && Math.Abs(Turn(f.Facing, toPerson)) <= Combat.TrollArc && (clear == null || clear(f.At, at));
+                         if (!lands) _news.Add(new(FrayNews.Dodged, f.Id, 0, f.At, f.Facing));
++                        else if (ally != null)
++                        {
++                            bool caught = Combat.Of(ally.Arm).Guards && ally.Doing is AllyDoing.Coming or AllyDoing.Resting && Math.Abs(Turn(ally.Facing, toPerson + Math.PI)) <= Combat.ShieldArc; int harm = caught ? (int)Math.Ceiling(Combat.TrollHarm * Combat.ShieldLets) : Combat.TrollHarm;
++                            ally.Health -= harm; if (!caught && ally.Stands) { ally.Doing = AllyDoing.Reeling; ally.Clock = 0; }
++                            if (ally.Health > 0) _news.Add(new(FrayNews.AllyStruck, f.Id, harm, ally.At, ally.Facing, ally.Id)); else { Allies.Remove(ally); _news.Add(new(FrayNews.AllyDown, f.Id, harm, ally.At, ally.Facing, ally.Id)); }
++                        }
+                         else
+                         {
+                             // A shield covers the front: it has to be turned toward the blow.
+@@ -358,7 +472,7 @@ public sealed class Fray
+                             _news.Add(new(caught ? FrayNews.Guarded : FrayNews.Struck, f.Id, harm, f.At, f.Facing));
+                             if (_who.Health <= 0)
+                             {
+-                                alive = false;
++                                alive = awake = false;
+                                 _news.Add(new(FrayNews.StruckDown, f.Id, harm, at, facing));
+                             }
+                         }
+@@ -380,7 +494,7 @@ public sealed class Fray
+                     break;
+             }
+         }
+-        if (!alive && Foes.Count > 0) Break();
++        if (!awake && Foes.Count > 0) Break();
+ 
+         // Trolls do not stand inside one another, and are not shouldered through a wall.
+         for (int i = 0; i < Foes.Count; i++)
+diff --git a/src/LivingWorld.Sim/Realm/Realm.cs b/src/LivingWorld.Sim/Realm/Realm.cs
+index b0d5ee5..3a7a1e3 100644
+--- a/src/LivingWorld.Sim/Realm/Realm.cs
++++ b/src/LivingWorld.Sim/Realm/Realm.cs
+@@ -54,7 +54,7 @@ public sealed partial class Realm
+     }
+ 
+     /// <summary>News goes round at some hour of the day, or when the thing has happened.</summary>
+-    void Tell(string kind, string text, int hour = -1) => Events.Add(new WorldEvent(Day, hour >= 0 ? hour : 7 + Events.Count * 5 % 11, kind, text));
++    void Tell(string kind, string text, int hour = -1, int day = -1) => Events.Add(new WorldEvent(day >= 0 ? day : Day, hour >= 0 ? hour : 7 + Events.Count * 5 % 11, kind, text));
+     static double Own(int a, int b, int c = 0) => World.Own(a, b, c);
+     public Soul? Head(Family f) => f.Members.Count == 0 ? null : f.Members.Select(i => Souls[i]).OrderBy(p => p.BornDay).First();
+     public string NameOf(Family f) => Head(f)?.Name.Split(' ')[^1] ?? "nobody";
+@@ -186,6 +186,7 @@ public sealed partial class Realm
+     /// <summary>One day, from before dawn to midnight.</summary>
+     public void StepDay()
+     {
++        EndStrikes();
+         if (DayOfYear == 40) Neglect();
+         if (DayOfYear == 0) { Weather = 0.72 + 0.56 * (_rng.Unit() + _rng.Unit()) / 2; foreach (var x in Fields) { if (Day > 0) Spend(x); x.Sown = x.Tended = x.Reaped = 0; } }
+         foreach (var m in Markets) Array.Clear(m.Hands);
+diff --git a/src/LivingWorld.Sim/Realm/RealmFrames.cs b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+index ac0e476..71f0507 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFrames.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+@@ -69,6 +69,7 @@ public sealed class RealmFrames
+             for (int i = 0; i < run; i++) { Realm.StepDay(); if (until?.Invoke(Realm) ?? false) break; }
+             _beings.Clear(); if (_hour > 0) Dawn();
+             for (int h = 0; h < _hour; h++) foreach (var b in _beings.Values) Hour(b, h, default, null);
++            if (_hour > 0) { Realm.StrikesBy(_hour - 1); foreach (var x in _fights) if (x.Hour < _hour) foreach (int i in x.Fallen) _beings.Remove(i); }
+         }
+         else for (int h = 0; h < hours; h++) Next();
+         _diary.Clear(); if (days > 0) { _heard.Clear(); _bodies.Clear(); _news = Math.Max(0, Realm.Events.Count - 6); }
+@@ -78,6 +79,7 @@ public sealed class RealmFrames
+     {
+         int following = Follow; _diary.Clear();
+         if (_hour == 0) Dawn();
++        Realm.StrikesBy(_hour);
+         var r = Realm; int day = r.Day - 1;
+         var f = new Frame
+         {
+diff --git a/src/LivingWorld.Sim/Realm/RealmFray.cs b/src/LivingWorld.Sim/Realm/RealmFray.cs
+index d87b5bf..c229a99 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFray.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFray.cs
+@@ -49,13 +49,53 @@ public sealed partial class Realm
+         clan.Coins -= had; who.Pay(had); who.Slain[clan.Id] = who.Slain.GetValueOrDefault(clan.Id) + 1; clan.Fears[who] = Math.Min(1, clan.Fears.GetValueOrDefault(who) + 0.12);
+         if (p.Alive)
+         {
+-            p.FellDay = Day; TrollDies(p);
++            p.FellDay = Day - 1; TrollDies(p); Drops(troll);
+             if (lair && clan.Lurk is { } l && (l.Members.Count < 3 || _rng.Chance(0.15))) { clan.Lurk = null; clan.StruckDay = Day + 10; Tell("battle", "The trolls have left the road."); }
+         }
+         who.Touch(); return had;
+     }
+     readonly HashSet<int> _downed = new();
+ 
++    // ---- those who stand beside them ----
++
++    /// <summary>With more heart than the first somebody comes to help, and with less than the second they get away while they can.</summary>
++    const double Helps = 0.5, Falters = 0.3;
++
++    /// <summary>
++    /// How much somebody would risk just now to stand beside a settler against trolls, from about 0 to 1: the odds as they see them, their
++    /// own door and children near by, kin already in it, what the settler is to them, and what they are like.
++    /// </summary>
++    /// <param name="whole">How sound they are, from 0 to 1.</param>
++    /// <param name="trolls">Trolls in the fight, and <paramref name="beside"/> the people who already stand against them.</param>
++    /// <param name="about">Grown neighbours within sight who have not made up their minds. Nobody likes to be first and alone, and in a crowd some are sure to follow.</param>
++    public double Heart(int person, double whole, int trolls, IReadOnlyCollection<int> beside, int about, Settler who, Arm arm, Point at)
++    {
++        if (person < 0 || person >= Souls.Count || Souls[person] is not { Alive: true, Clan: < 0, Sick: false } p || p.Years(Day) is < 16 or > 62) return 0;
++        var f = Families[p.Family]; var s = Places[f.Place]; bool guard = p.Calling == Job.Guard; double sound = 0.3 + 0.7 * whole * p.Health;
++        double ours = (guard ? GuardStrength : FolkStrength) * sound + beside.Sum(i => i == person ? 0 : Strength(Souls[i])) + (arm == Arm.None ? 0.2 : 1) * (who.Health / 100.0) + 0.35 * FolkStrength * Math.Min(12, about), theirs = Math.Max(1, trolls) * TrollStrength, odds = ours * ours / (ours * ours + theirs * theirs);
++        double door = Math.Clamp(1 - Map.Distance(at, HomeOf(f)) / 220, 0, 1), young = f.Members.Count(i => Souls[i].Years(Day) < 14); bool alone = young > 0 && Adults(f) == 1, kin = beside.Any(i => i != person && Souls[i].Family == p.Family);
++        return 0.5 * odds + door * (0.15 + 0.05 * Math.Min(4, young)) + (kin ? 0.25 : 0) - (alone ? 0.15 : 0) + Math.Min(0.2, 0.03 * who.DealingsWith(f.Id)) - (Shuns(f, who) ? 0.4 : 0)
++            // A guard lives by this, as long as it is the place that pays them.
++            + (guard && Map.Distance(at, s.Centre) < s.Streets.Reach + 300 ? 0.3 : 0) + 0.2 * p.Nature.Restless - 0.3 * p.Nature.Careful - 0.35 * (1 - sound);
++    }
++    public bool StandsBy(int person, double whole, int trolls, IReadOnlyCollection<int> beside, int about, Settler who, Arm arm, Point at) => Heart(person, whole, trolls, beside, about, who, arm, at) > Helps;
++    public bool Falter(int person, double whole, int trolls, IReadOnlyCollection<int> beside, int about, Settler who, Arm arm, Point at) => Heart(person, whole, trolls, beside, about, who, arm, at) < Falters;
++
++    /// <summary>Somebody who stood with a settler has brought a troll down. What it had on it is theirs.</summary>
++    public void SlainBy(int person, int troll, Settler who)
++    {
++        if (person < 0 || troll < 0 || Souls[troll] is not { Clan: >= 0 } p || !_downed.Add(troll) || !p.Alive) return;
++        var clan = Clans[p.Clan]; var f = Families[Souls[person].Family]; long had = clan.Members.Count > 0 ? clan.Coins / clan.Members.Count : 0; clan.Coins -= had; if (f.Gone) Places[f.Place].Treasury += had; else f.Coins += had;
++        clan.Wary[f.Place] = Math.Min(1, clan.Wary.GetValueOrDefault(f.Place) + 0.05); p.FellDay = Day - 1; TrollDies(p); Drops(troll); Tell("battle", $"{Souls[person].Name} of {Places[f.Place].Name} brings down a troll.", -1, Day - 1); Know(who, f.Id);
++    }
++    /// <summary>Trolls have struck down somebody who stood with a settler. Most are carried home; as in any battle, about one in three is not. True if they died.</summary>
++    public bool Struck(int person, Settler who)
++    {
++        if (person < 0 || Souls[person] is not { Alive: true, Clan: < 0 } p) return false; Know(who, p.Family); Alarm(Places[Families[p.Family].Place], 0.03);
++        if (!_rng.Chance(0.35)) { p.Health = Math.Min(p.Health, 0.35); return false; }
++        p.FellDay = Day - 1; Killed++; Die(p, "fighting trolls"); return true;
++    }
++
+     /// <summary>Trolls have struck a settler down. They take food as they are hungry, and coin, and leave them. Somebody from the nearest place finds them.</summary>
+     public (Settlement Where, long Coins, int Food) Beaten(Settler who, int troll, Point at)
+     {
+diff --git a/src/LivingWorld.Sim/Realm/RealmLives.cs b/src/LivingWorld.Sim/Realm/RealmLives.cs
+index e51ddc4..5df64da 100644
+--- a/src/LivingWorld.Sim/Realm/RealmLives.cs
++++ b/src/LivingWorld.Sim/Realm/RealmLives.cs
+@@ -127,6 +127,15 @@ public sealed partial class Realm
+ 
+     // ---- what to live by ----
+ 
++    /// <summary>The word goes round that somebody has taken a trade up, or left it.</summary>
++    void Word(Soul p, Family f, Settlement s, Job job, int sign)
++    {
++        if (Callings.Of(job) is not { } c || job is Job.Farmer or Job.Merchant or Job.Grocer) return; var (_, away, plenty) = PlaceFor(s, f, c, Math.Max(1, s.Market.Hands[(int)job]));
++        double hand = (p.Skills.ContainsKey(job) ? p.SkillAt(job) : 0.62) * plenty * Tired(away, c.Loads); foreach (var (w, n) in c.Makes) s.Market.Coming[(int)w] += sign * n * hand;
++    }
++    /// <summary>The food there will be in a day once those who have just turned to making it are at work.</summary>
++    static double FoodSoon(Market m) { double all = m.FoodMade; for (int w = 1; w <= (int)Ware.Cheese; w++) if ((Ware)w is not (Ware.Flour or Ware.Bread)) all += m.Coming[w] * Callings.Feeds[w]; return all; }
++
+     /// <summary>What somebody could expect a calling to bring them, in coins a day, as far as they can tell from the market they know.</summary>
+     double Prospect(Soul p, Family f, Settlement s, Livelihood c)
+     {
+@@ -137,7 +146,7 @@ public sealed partial class Realm
+         if (c.Job == Job.Merchant) return Rounds(s) / hands * (0.7 + 0.6 * p.Nature.Restless);
+         if (c.Job == Job.Farmer)
+         {
+-            double sells = Math.Clamp((m.FoodWant * 1.35 - m.FoodMade + (p.Calling == Job.Farmer ? 7 : 0)) / 7, 0.03, 1), far = f.Fields.Count > 0 ? Map.Distance(f.Fields[0].At, s.Centre) : s.Lie.FarField;
++            double sells = Math.Clamp((m.FoodWant * 1.35 - FoodSoon(m) + (p.Calling == Job.Farmer ? 7 : 0)) / 7, 0.03, 1), far = f.Fields.Count > 0 ? Map.Distance(f.Fields[0].At, s.Centre) : s.Lie.FarField;
+             // Whatever the market does, corn of their own is bread they need not buy, for the first of them who grows it.
+             double grows = Math.Max(1, m.FieldsPer) * Croft.Yields * 0.8 * Callings.Feeds[0]; if (!f.Members.Exists(i => i != p.Id && Souls[i].Calling == Job.Farmer)) sells = Math.Max(sells, Math.Min(1, Eats(f) * World.DaysPerYear / grows));
+             return Math.Max(1, m.FieldsPer) * Croft.Yields * 0.9 / World.DaysPerYear * Math.Min(1.1, skill + 0.15) * m.Price[0] * sells * Tired(far, 1) + 0.05 * m.DaysPay;       // and half the year for something else
+@@ -147,9 +156,9 @@ public sealed partial class Realm
+         foreach (var (w, n) in c.Takes) { take += n * m.Price[(int)w]; there = Math.Min(there, 0.25 + (m.Made[(int)w] + 0.1 * m.OnSale[(int)w]) / n); }
+         foreach (var (w, n) in c.Makes)
+         {
+-            double out_ = n * hand, others = Math.Max(m.Made[(int)w] - (p.Calling == c.Job ? out_ : 0), (hands - 1) * n * plenty * 0.6), sells = (m.Want[(int)w] * 1.15 - others) / out_;
++            double out_ = n * hand, others = Math.Max(m.Made[(int)w] + m.Coming[(int)w] - (p.Calling == c.Job ? out_ : 0), (hands - 1) * n * plenty * 0.6), sells = (m.Want[(int)w] * 1.15 - others) / out_;
+             if (Callings.Service(w)) sells = m.Want[(int)w] * 1.1 / hands / out_;
+-            if (Callings.Food(w) && w is not Ware.Bread and not Ware.Flour) sells = Math.Max(sells, (m.FoodWant * 1.15 - m.FoodMade) / Callings.Feeds[(int)w] / out_ * 0.8);
++            if (Callings.Food(w) && w is not Ware.Bread and not Ware.Flour) sells = Math.Max(sells, (m.FoodWant * 1.15 - FoodSoon(m)) / Callings.Feeds[(int)w] / out_ * 0.8);
+             make += out_ * m.Price[(int)w] * Math.Clamp(sells, 0, 1);
+         }
+         return Math.Max(0, make - take * hand * Math.Min(1, make / Math.Max(1, c.Makes.Sum(x => x.N * hand * m.Price[(int)x.W])))) * there;
+@@ -171,14 +180,17 @@ public sealed partial class Realm
+         }
+         // A farmer in the middle of the year does not walk off the field.
+         bool tied = p.Calling == Job.Farmer && f.Fields.Exists(x => x.Sown > 0 && x.Reaped < 1) || f.Trip?.Who == p.Id;
+-        if (first != p.Calling && !tied && first != Job.None && (p.Calling == Job.None || Day - p.SinceDay > 25))
++        // One bad week is no reason to throw a trade over. It has to go on, and how long somebody bears it is their own affair: steady people bear more, and an empty purse or a hungry house bears nothing.
++        double better = best / Math.Max(now, 0.05 * s.Market.DaysPay) - 1; if (first == p.Calling || first == Job.None) p.Restive *= 0.6; else p.Restive += Math.Min(1.5, better);
++        double bears = p.Calling == Job.None ? 0 : (0.2 + 1.1 * p.Nature.Steady) * Math.Clamp(f.Coins / (15 * s.Market.DaysPay), 0.1, 1.3) * (1 - Math.Min(0.9, 2 * f.Hunger));
++        if (first != p.Calling && !tied && p.Restive >= bears && first != Job.None && (p.Calling == Job.None || Day - p.SinceDay > 25))
+         {
+             if (p.Calling != Job.None && Callings.Of(first)!.Capital > 0) Tell("trade", $"{p.Name} of {s.Name} gives up being {A(Callings.Of(p.Calling)!.Name)} and turns {Callings.Of(first)!.Name}.");
+             else if (Callings.Of(first)!.Capital > 0) Tell("trade", $"{p.Name} sets up as {A(Callings.Of(first)!.Name)} in {s.Name}.");
+-            s.Market.Hands[(int)p.Calling]--; p.Calling = first; p.SinceDay = Day; s.Market.Hands[(int)first]++;
++            Word(p, f, s, p.Calling, -1); s.Market.Hands[(int)p.Calling]--; p.Calling = first; p.SinceDay = Day; p.Restive = 0; s.Market.Hands[(int)first]++; Word(p, f, s, first, 1);
+         }
+         // Somebody who does better by the day than by any trade lives by the day.
+-        else if (first == Job.None && p.Calling is not (Job.None or Job.Farmer) && p.Hire > now * 1.2 && !tied) { s.Market.Hands[(int)p.Calling]--; p.Calling = Job.None; p.SinceDay = Day; s.Market.Hands[(int)Job.None]++; }
++        else if (first == Job.None && p.Calling is not (Job.None or Job.Farmer) && p.Hire > now * 1.2 && !tied) { Word(p, f, s, p.Calling, -1); p.Restive = 0; s.Market.Hands[(int)p.Calling]--; p.Calling = Job.None; p.SinceDay = Day; s.Market.Hands[(int)Job.None]++; }
+         p.Spare = simple != p.Calling ? simple : second;
+         if (f.Home is { Complete: true } h && Day - p.SinceDay > 40 && Callings.Of(p.Calling)?.Bench != null && h.Design.Trade != p.Calling && !f.Members.Exists(i => Souls[i].Calling == h.Design.Trade)) h.Redraw(h.Design with { Trade = p.Calling });
+     }
+diff --git a/src/LivingWorld.Sim/Realm/RealmMarket.cs b/src/LivingWorld.Sim/Realm/RealmMarket.cs
+index 4e0f026..92afa38 100644
+--- a/src/LivingWorld.Sim/Realm/RealmMarket.cs
++++ b/src/LivingWorld.Sim/Realm/RealmMarket.cs
+@@ -232,7 +232,7 @@ public sealed partial class Realm
+             else if (m.UnmetToday[w] > 0) m.Price[w] += 0.02 * (Math.Max(m.Price[w], m.Worth[w] * 2) - m.Price[w]);
+             else if (_offers[w].Count > 0) m.Price[w] += 0.04 * (_offers[w].Min(o => o.Ask) - m.Price[w]);
+             else m.Price[w] += 0.01 * (m.Worth[w] - m.Price[w]);
+-            m.Sold[w] += 0.06 * (m.SoldToday[w] - m.Sold[w]); m.Unmet[w] += 0.06 * (m.UnmetToday[w] - m.Unmet[w]); m.Made[w] += 0.04 * (m.MadeToday[w] - m.Made[w]);
++            m.Sold[w] += 0.06 * (m.SoldToday[w] - m.Sold[w]); m.Unmet[w] += 0.06 * (m.UnmetToday[w] - m.Unmet[w]); m.Made[w] += 0.04 * (m.MadeToday[w] - m.Made[w]); m.Coming[w] *= 0.96;
+             m.SoldToday[w] = m.PaidToday[w] = m.UnmetToday[w] = m.MadeToday[w] = 0;
+         }
+         m.RawTurnover *= 0.95; m.Plain = double.MaxValue;
+diff --git a/src/LivingWorld.Sim/Realm/RealmTrolls.cs b/src/LivingWorld.Sim/Realm/RealmTrolls.cs
+index 378d9a7..b6cebd5 100644
+--- a/src/LivingWorld.Sim/Realm/RealmTrolls.cs
++++ b/src/LivingWorld.Sim/Realm/RealmTrolls.cs
+@@ -21,7 +21,11 @@ public sealed class Clan
+ public sealed class Lair { public Point At; public readonly List<int> Members = new(); public int Since; internal double Took; }
+ 
+ /// <summary>A fight on a given day and hour: where, who was in it and who fell.</summary>
+-public sealed record Fight(int Day, int Hour, Point At, double Facing, int Clan, int Place, IReadOnlyList<int> Trolls, IReadOnlyList<int> Defenders, IReadOnlyList<int> Fallen, bool TrollsWon);
++public sealed record Fight(int Day, int Hour, Point At, double Facing, int Clan, int Place, IReadOnlyList<int> Trolls, IReadOnlyList<int> Defenders, IReadOnlyList<int> Fallen)
++{
++    /// <summary>Who had the better of it. A raid knows only when its hour is over.</summary>
++    public bool TrollsWon { get; internal set; }
++}
+ 
+ /// <summary>
+ /// The trolls of the wider land. They hunt and forage, and are no trouble as long as that feeds them. When there are too many
+@@ -208,24 +212,74 @@ public sealed partial class Realm
+     {
+         clan.StruckDay = Day; Tread.Walk(path, 0.06f); var band = fighters.Take(60).ToList();
+         var defence = TurnOut(s, 1, 0.3 + 0.55 * s.Dread + (s.Has("watchtower") ? 0.15 : 0)); int hour = (int)Math.Clamp(8 + metres / Map.WarbandMetresPerHour + 1, 15, 19);
+-        var from = TownPlan.Along(path, Math.Max(0, metres - s.Streets.Reach - 25)); bool won = Clash(clan, s, band, defence, from, hour, WallHelps(s), out int fell, path);
+-        double carried = 0; int burnt = 0;
++        var from = TownPlan.Along(path, Math.Max(0, metres - s.Streets.Reach - 25)); var fallen = new List<int>();
++        var fight = new Fight(Day, hour, from, Math.Atan2(from.Y - s.Centre.Y, from.X - s.Centre.X), clan.Id, s.Id, band.ToArray(), defence.Select(p => p.Id).ToArray(), fallen);
++        Fights.Add(fight); _warpath[clan.Id] = (Day, path); _strikes.Add(new Strike(clan, s, fight, fallen));
++    }
++
++    /// <summary>A raid under way. The band sets out in the morning, the sides meet at their hour, and what is carried off is settled when that hour is over, so whoever takes a hand in it changes how it ends.</summary>
++    sealed record Strike(Clan Clan, Settlement Place, Fight Fight, List<int> Fallen)
++    {
++        public bool Met, Over, Won;
++        /// <summary>The trolls still on their feet, and how few of them there can be before the rest run.</summary>
++        public List<int> Standing = new(); public int Breaks;
++        /// <summary>Who is carrying the haul home, and whose it was.</summary>
++        public List<int> Carriers = new(); public readonly List<(int Family, float Grain, float Beasts, long Coins)> Haul = new();
++    }
++    readonly List<Strike> _strikes = new();
++
++    /// <summary>Settles what today's raids have come to by the start of an hour.</summary>
++    public void StrikesBy(int hour)
++    {
++        foreach (var x in _strikes)
++        {
++            if (!x.Met && x.Fight.Hour <= hour) Close(x);
++            if (x.Met && !x.Over && x.Fight.Hour < hour) CarryOff(x);
++        }
++    }
++    void EndStrikes() { StrikesBy(int.MaxValue); _strikes.Clear(); }
++
++    void Close(Strike x)
++    {
++        x.Met = true; var trolls = x.Fight.Trolls.Select(i => Souls[i]).Where(p => p.Alive).ToList(); var town = x.Fight.Defenders.Select(i => Souls[i]).Where(p => p.Alive).ToList();
++        x.Breaks = x.Fight.Trolls.Count * 2 / 3; x.Won = Blows(trolls, town, WallHelps(x.Place), x.Fallen, x.Breaks); x.Standing = trolls.Select(p => p.Id).ToList(); Bury(x.Fallen, x.Fight.Day);
++    }
++
++    void CarryOff(Strike x)
++    {
++        x.Over = true; var (clan, s, fight) = (x.Clan, x.Place, x.Fight); bool won = fight.TrollsWon = x.Won && x.Standing.Count(i => Souls[i].Alive) > x.Breaks;
++        int slain = fight.Trolls.Count(i => _downed.Contains(i) && !x.Fallen.Contains(i)), fell = x.Fallen.Count + slain; double carried = 0; int burnt = 0;
+         if (won)
+         {
+-            double carry = band.Count(i => Souls[i].Alive) * 45;
+-            foreach (int i in s.Families.OrderBy(i => Own(i, Day, 8)))
++            x.Carriers = fight.Trolls.Where(i => Souls[i].Alive).ToList(); double carry = x.Carriers.Count * 45;
++            foreach (int i in s.Families.OrderBy(i => Own(i, fight.Day, 8)))
+             {
+                 var f = Families[i]; if (f.Gone || carried >= carry) continue; float n = (float)Math.Min(f.Stock[0] * 0.5, (carry - carried) / Callings.Feeds[0]); f.Stock[0] -= n; carried += n * Callings.Feeds[0];
+-                float b = f.Stock[(int)Ware.Beast] * 0.5f; f.Stock[(int)Ware.Beast] -= b; carried += b * 30; long c = Math.Max(0, f.Coins) / 6; f.Coins -= c; clan.Coins += c;
++                float b = f.Stock[(int)Ware.Beast] * 0.5f; f.Stock[(int)Ware.Beast] -= b; carried += b * 30; long c = Math.Max(0, f.Coins) / 6; f.Coins -= c; clan.Coins += c; x.Haul.Add((i, n, b, c));
+             }
+-            clan.Food += carried; if (Season is 1 or 2) foreach (var x in Fields.Where(x => x.Family >= 0 && Families[x.Family].Place == s.Id && x.Reaped < 1 && Own((int)x.At.X, Day, 9) < 0.25)) { x.Tended = 0; x.Sown *= 0.4; burnt++; }
++            clan.Food += carried; if (Season is 1 or 2) foreach (var y in Fields.Where(y => y.Family >= 0 && Families[y.Family].Place == s.Id && y.Reaped < 1 && Own((int)y.At.X, fight.Day, 9) < 0.25)) { y.Tended = 0; y.Sown *= 0.4; burnt++; }
+         }
+         clan.Wary[s.Id] = Math.Min(1, clan.Wary.GetValueOrDefault(s.Id) + (won ? 0.15 : 0.7)); Alarm(s, won ? 0.6 : 0.4);
+         foreach (var o in Places) if (o != s && o.Living && Map.Distance(o.Centre, s.Centre) < 7000) Alarm(o, 0.12);
+-        Tell("raid", $"{band.Count} trolls fall on {s.Name}. {defence.Count} stand against them. {(won ? $"The trolls carry off what they can{(burnt > 0 ? " and burn the fields" : "")}." : "They are driven off.")} {fell} lie dead.", hour + 1);
++        Tell("raid", $"{fight.Trolls.Count} trolls fall on {s.Name}. {fight.Defenders.Count} stand against them. {(won ? $"The trolls carry off what they can{(burnt > 0 ? " and burn the fields" : "")}." : "They are driven off.")} {fell} lie dead.", fight.Hour + 1, fight.Day);
+         if (won && s.People < 25 && s.Market.Seat != s.Id && _rng.Chance(0.5)) { var refuge = Places[s.Market.Seat]; if (refuge.Living) { foreach (int i in s.Families.ToArray()) if (Families[i] is { Gone: false, Trip: null } f) Move(f, s, refuge); Tell("leaving", $"The people of {s.Name} take what is left and flee to {refuge.Name}."); } }
+     }
+ 
++    /// <summary>A troll dies on its way home from a raid, and what it was carrying goes back to those it was taken from.</summary>
++    void Drops(int troll)
++    {
++        foreach (var x in _strikes)
++        {
++            if (!x.Carriers.Contains(troll)) continue; double part = 1.0 / x.Carriers.Count; x.Carriers.Remove(troll);
++            for (int i = 0; i < x.Haul.Count; i++)
++            {
++                var (id, grain, beasts, coins) = x.Haul[i]; float g = (float)(grain * part), b = (float)(beasts * part); long c = Math.Min((long)(coins * part), x.Clan.Coins); x.Haul[i] = (id, grain - g, beasts - b, coins - c);
++                var f = Families[id]; x.Clan.Food = Math.Max(0, x.Clan.Food - g * Callings.Feeds[0] - b * 30); x.Clan.Coins -= c;
++                if (f.Gone) { x.Place.Treasury += c; continue; } f.Stock[0] += g; f.Stock[(int)Ware.Beast] += b; f.Coins += c;
++            }
++        }
++    }
++
+     // ---- those who stand against them ----
+ 
+     static void Alarm(Settlement s, double by) => s.Dread += (1 - s.Dread) * by;
+@@ -240,18 +294,23 @@ public sealed partial class Realm
+     /// <summary>They fight until one side has lost a third. True if the trolls have the better of it.</summary>
+     bool Clash(Clan clan, Settlement s, List<int> band, List<Soul> folk, Point at, int hour, double helps, out int dead, List<Point>? path = null)
+     {
+-        var trolls = band.Select(i => Souls[i]).ToList(); var town = folk.ToList(); var fallen = new List<int>(); double luck = 0.75 + 0.5 * _rng.Unit();
+-        int breaks = trolls.Count * 2 / 3, yields = town.Count * 2 / 3;
++        var fallen = new List<int>(); bool won = Blows(band.Select(i => Souls[i]).ToList(), folk.ToList(), helps, fallen, band.Count * 2 / 3); dead = fallen.Count; var c = s.Centre;
++        Fights.Add(new Fight(Day, hour, at, Math.Atan2(at.Y - c.Y, at.X - c.X), clan.Id, s.Id, band.ToArray(), folk.Select(p => p.Id).ToArray(), fallen) { TrollsWon = won }); _warpath[clan.Id] = (Day, path);
++        Bury(fallen, Day); return won;
++    }
++    void Bury(List<int> fallen, int day) { foreach (int i in fallen) { var p = Souls[i]; p.FellDay = day; if (p.Clan >= 0) TrollDies(p); else if (p.Alive) { Killed++; Die(p, "fighting trolls"); } } }
++
++    /// <summary>The blows themselves. Whoever is left in the two lists at the end is still on their feet.</summary>
++    /// <param name="breaks">With no more trolls than this standing, the rest run.</param>
++    bool Blows(List<Soul> trolls, List<Soul> town, double helps, List<int> fallen, int breaks)
++    {
++        double luck = 0.75 + 0.5 * _rng.Unit(); int yields = town.Count * 2 / 3;
+         for (int round = 0; round < 40 && trolls.Count > breaks && town.Count > yields; round++)
+         {
+             double a = trolls.Sum(Strength) * luck * (0.8 + 0.4 * _rng.Unit()), d = town.Sum(Strength) * helps * (0.8 + 0.4 * _rng.Unit());
+             Hits(town, a * 0.07); Hits(trolls, d * 0.055);
+         }
+-        bool won = trolls.Count > breaks; dead = fallen.Count;
+-        var c = s.Centre; double facing = Math.Atan2(at.Y - c.Y, at.X - c.X);
+-        Fights.Add(new Fight(Day, hour, at, facing, clan.Id, s.Id, band.ToArray(), folk.Select(p => p.Id).ToArray(), fallen, won)); _warpath[clan.Id] = (Day, path);
+-        foreach (int i in fallen) { var p = Souls[i]; p.FellDay = Day; if (p.Clan >= 0) TrollDies(p); else if (p.Alive) { Killed++; Die(p, "fighting trolls"); } }
+-        return won;
++        return trolls.Count > breaks;
+ 
+         void Hits(List<Soul> side, double many)
+         {
+@@ -266,7 +325,7 @@ public sealed partial class Realm
+     void MarchOut(Settlement s)
+     {
+         if (s.Dread < 0.45 || s.Market.Seat != s.Id || !_rng.Chance(0.12)) return;
+-        var clan = Clans.Where(c => c.Living && Map.Distance(c.Camp, s.Centre) < 8000).OrderBy(c => Map.Distance(c.Camp, s.Centre)).FirstOrDefault(); if (clan == null) return;
++        var clan = Clans.Where(c => c.Living && Map.Distance(c.Camp, s.Centre) < 8000 && !_strikes.Exists(x => x.Clan == c)).OrderBy(c => Map.Distance(c.Camp, s.Centre)).FirstOrDefault(); if (clan == null) return;
+         double theirs = clan.Members.Where(Fit).Sum(i => Strength(Souls[i])), ours = Able(s).Sum(p => Strength(p) * (p.Calling == Job.Guard ? 0.8 : 0.4)); if (ours < theirs * 1.7) return;
+         var party = TurnOut(s, 0.8, 0.45); if (party.Count < 8 || Over.Way(s.Centre, clan.Camp).Metres > Strikes) return;
+         var home = clan.Members.Where(Fit).ToList(); bool lost = Clash(clan, s, home, party, clan.Camp, 15, 1, out int fell);
+diff --git a/src/LivingWorld.Sim/Realm/Settlers.cs b/src/LivingWorld.Sim/Realm/Settlers.cs
+index dfd0c8d..7c066d3 100644
+--- a/src/LivingWorld.Sim/Realm/Settlers.cs
++++ b/src/LivingWorld.Sim/Realm/Settlers.cs
+@@ -16,6 +16,8 @@ public sealed class Soul
+     /// <summary>What they mostly do, and what they turn to when there is none of that to be done.</summary>
+     public Job Calling, Spare;
+     public int SinceDay, ThinkDay;
++    /// <summary>How long and how badly they have felt that something else would suit them better.</summary>
++    internal double Restive;
+     /// <summary>What work for others has lately brought them in a day, how much of the time they are asked, what for, and whom they worked for last.</summary>
+     public float Share => Asked;
+     internal double Hire; internal float Asked; internal Chore Known; internal Job KnownTrade; internal int Taken = -1, LastFor = -1; public int For = -1;
+@@ -122,6 +124,8 @@ public sealed class Market
+     internal double WorkedToday, Turnover, FieldsPer = 3; internal readonly double[] UsedToday = new double[Callings.Wares];
+     /// <summary>Lately, by the day: sold, wanted and not to be had, made, and all that is wanted, down to what the makers need for it.</summary>
+     public readonly double[] Sold = new double[Callings.Wares], Unmet = new double[Callings.Wares], Made = new double[Callings.Wares], Want = new double[Callings.Wares];
++    /// <summary>What those who have lately changed trade will be making, or have stopped making, that nobody has seen on the stalls yet. Neighbours talk.</summary>
++    internal readonly double[] Coming = new double[Callings.Wares];
+     internal readonly double[] SoldToday = new double[Callings.Wares], PaidToday = new double[Callings.Wares], UnmetToday = new double[Callings.Wares], MadeToday = new double[Callings.Wares];
+     internal readonly double[] OnSale = new double[Callings.Wares];
+     public double FoodWant, FoodMade, RawTurnover;
+diff --git a/tests/LivingWorld.Tests/NeedsTests.cs b/tests/LivingWorld.Tests/NeedsTests.cs
+index 9443056..6b65717 100644
+--- a/tests/LivingWorld.Tests/NeedsTests.cs
++++ b/tests/LivingWorld.Tests/NeedsTests.cs
+@@ -72,4 +72,56 @@ public class WhatPeopleNeed
+         // Coin out of the richest purse, so that none is made.
+         void Give(long coins) { foreach (var f in r.Families.Where(f => !f.Gone).OrderByDescending(f => f.Coins)) { long n = Math.Min(coins, Math.Max(0, f.Coins)); f.Coins -= n; coins -= n; } Assert.Equal(0, coins); }
+     }
++
++    [Fact]
++    public void PeopleComeToHelpWhenTheyHaveReasonTo()
++    {
++        var r = Land(1, true, 3); var who = r.Settle(500); var none = Array.Empty<int>();
++        double H(Soul p, int trolls, double whole = 1, int[]? beside = null, Point? at = null, int about = 0) => r.Heart(p.Id, whole, trolls, beside ?? none, about, who, Arm.Spear, at ?? r.HomeOf(r.Families[p.Family]));
++        var grown = r.Souls.Where(p => p.Alive && p.Clan < 0 && !p.Sick && p.Years(r.Day) is >= 18 and <= 55).ToList(); Assert.NotEmpty(grown);
++        foreach (var p in grown.Take(60))
++        {
++            Assert.True(H(p, 1) > H(p, 3)); Assert.True(H(p, 1) > H(p, 1, 0.3)); Assert.True(H(p, 2, about: 6) > H(p, 2), "a crowd gives no heart"); var home = r.HomeOf(r.Families[p.Family]); Assert.True(H(p, 1) > H(p, 1, 1, null, new(home.X + 900, home.Y)), "their own door means nothing to them");
++            var kin = r.Families[p.Family].Members.FirstOrDefault(i => i != p.Id && r.Souls[i].Years(r.Day) >= 18, -1); if (kin >= 0) Assert.True(H(p, 2, 1, new[] { kin }) > H(p, 2) + 0.2);
++        }
++        Assert.All(r.Souls.Where(p => p.Alive && p.Clan < 0 && p.Years(r.Day) < 14).Take(20), p => Assert.Equal(0, H(p, 1)));
++        int come = grown.Count(p => r.StandsBy(p.Id, 1, 1, none, 4, who, Arm.Spear, r.HomeOf(r.Families[p.Family]))); Assert.InRange(come, 1, grown.Count - 1);       // not all alike
++        Assert.True(come > grown.Count(p => r.StandsBy(p.Id, 1, 3, none, 0, who, Arm.None, new(r.HomeOf(r.Families[p.Family]).X + 900, 0))));
++    }
++
++    [Fact]
++    public void ThoseWhoHelpStrikeAndAreStruck()
++    {
++        var who = Land(1, false, 0).Settle(0); int killed = 0, down = 0, hitPlayer = 0;
++        for (int go = 0; go < 6; go++)
++        {
++            who.Restore(100); var fray = new Fray(who); Assert.True(fray.Join(900, new(6, 0), Math.PI)); if (go % 2 == 1) Assert.True(fray.Join(901, new(6, 3), Math.PI));
++            fray.Stand(1, new(3, 1), 0, Arm.Axe, 0.6, 1.4, false); if (go % 2 == 0) fray.Stand(2, new(2, -2), 0, Arm.SwordAndShield, 1, 0.8, false); var runs = fray.Stand(3, new(5, 2), 0, Arm.Axe, 0.6, 1.4, true)!; double far = 0;
++            for (int i = 0; i < 1800 && fray.Foes.Count > 0; i++) { foreach (var n in fray.Step(1 / 30.0, new(-4, 0), 0, false)) { if (n.What == FrayNews.FoeKilled) { killed++; Assert.True(n.By > 0); } if (n.What == FrayNews.AllyDown) down++; if (n.What == FrayNews.StruckDown) hitPlayer++; } far = Math.Max(far, Map.Distance(runs.At, new(5, 2))); }
++            Assert.True(far > 8, "whoever runs does not get away");
++        }
++        Assert.True(killed > 0, "nobody brings a troll down"); Assert.True(down > 0, "nobody is hurt helping");
++    }
++
++    [Fact]
++    public void ARaidEndsAsItsHourEnds()
++    {
++        // Two lands alike to the day of a raid that the trolls win. In one, somebody cuts the band down before it gets there.
++        foreach (int seed in new[] { 1, 2, 3 })
++        {
++            var a = new Realm(new RealmOptions { Seed = seed }); var b = new Realm(new RealmOptions { Seed = seed });
++            for (int day = 0; day < 1400; day++)
++            {
++                a.StepDay(); b.StepDay(); if (a.Fights.Count == 0 || a.Fights[^1] is not { } x || x.Day != a.Day - 1) continue; int told = a.Events.Count(e => e.Kind == "raid"); a.StrikesBy(24);
++                if (a.Events.Count(e => e.Kind == "raid") == told) continue;
++                if (!x.TrollsWon) { b.StrikesBy(14); b.StrikesBy(x.Hour); b.StrikesBy(24); Assert.Equal(a.CountCoins(), b.CountCoins()); Assert.Equal(a.Events[^1].Text, b.Events[^1].Text); continue; }
++                double Grain(Realm r) => r.Places[x.Place].Families.Sum(i => (double)r.Families[i].Stock[0]); var who = b.Settle(0); double before = Grain(b); var same = b.Fights[^1]; Assert.Empty(same.Fallen);
++                foreach (int t in same.Trolls.Take(same.Trolls.Count * 2 / 3 + 1)) b.Slay(who, t);
++                b.StrikesBy(24); Assert.False(same.TrollsWon); Assert.Equal(before, Grain(b), 1); Assert.True(Grain(a) < before - 1); Assert.Equal(b.CoinsBrought, b.CountCoins());
++                // In the other the haul is on its way. Whoever is brought down with it gives up their share.
++                double left = Grain(a); var me = a.Settle(0); foreach (int t in x.Trolls) a.Slay(me, t); Assert.True(Grain(a) > left + 1, "nothing comes back"); Assert.Equal(a.CoinsBrought, a.CountCoins()); return;
++            }
++        }
++        Assert.Fail("no raid that the trolls won");
++    }
+ }
+diff --git a/tests/LivingWorld.Tests/RealmTests.cs b/tests/LivingWorld.Tests/RealmTests.cs
+index f75dbfe..f35921d 100644
+--- a/tests/LivingWorld.Tests/RealmTests.cs
++++ b/tests/LivingWorld.Tests/RealmTests.cs
+@@ -164,17 +164,17 @@ public class RealmTests : IClassFixture<GrownRealm>
+ }
+ 
+ /// <summary>A land with trolls in it, grown for eight years.</summary>
+-public sealed class HauntedRealm { public readonly Realm Realm = new(new RealmOptions { Seed = 2 }); public HauntedRealm() => Realm.RunDays(8 * World.DaysPerYear); }
++public sealed class HauntedRealm { public readonly Realm Realm = new(new RealmOptions { Seed = 2 }); public int DaysGuarded; public HauntedRealm() { for (int day = 0; day < 8 * World.DaysPerYear; day++) { Realm.StepDay(); if (Realm.Souls.Exists(p => p.Alive && p.Calling == Job.Guard)) DaysGuarded++; } } }
+ 
+ public class TrollsOfTheRealm : IClassFixture<HauntedRealm>
+ {
+-    readonly Realm _r;
+-    public TrollsOfTheRealm(HauntedRealm h) => _r = h.Realm;
++    readonly Realm _r; readonly int _guarded;
++    public TrollsOfTheRealm(HauntedRealm h) { _r = h.Realm; _guarded = h.DaysGuarded; }
+ 
+     [Fact]
+     public void TheyRaidAndRobAndPeopleAnswerWithGuardsAndWalls()
+     {
+-        Assert.NotEmpty(_r.Fights); Assert.Contains(_r.Events, e => e.Kind == "raid"); Assert.Contains(_r.Souls, p => p.Alive && p.Calling == Job.Guard);
++        Assert.NotEmpty(_r.Fights); Assert.Contains(_r.Events, e => e.Kind == "raid"); Assert.True(_guarded > 20, $"guards on {_guarded} days");       // they are let go again when it has been quiet
+         Assert.Contains(_r.Places, s => s.Wall is { Whole: true }); Assert.True(_r.People > 120, $"{_r.People} people are left"); Assert.Equal(_r.CoinsBrought, _r.CountCoins());
+     }
+ 
+-- 
+2.43.0
+

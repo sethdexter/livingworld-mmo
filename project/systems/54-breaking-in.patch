@@ -1,0 +1,220 @@
+From 7f43e2059c7ed3f0d8541783121d02dea71c1808 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 04:55:43 +0000
+Subject: [PATCH] Breaking in a door or forcing a lock that is somebody else's
+ is a wrong, worth what the damage costs
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainHome.cs                        |  2 +-
+ src/LivingWorld.Sim/Law.cs               | 10 ++++---
+ src/LivingWorld.Sim/Realm/RealmChest.cs  |  6 ++--
+ src/LivingWorld.Sim/Realm/RealmDoors.cs  | 35 ++++++++++++++++++++++++
+ src/LivingWorld.Sim/Realm/RealmFallen.cs |  2 +-
+ src/LivingWorld.Sim/Realm/RealmFrames.cs |  7 +++++
+ src/LivingWorld.Sim/Realm/RealmPlayer.cs |  4 +--
+ tests/LivingWorld.Tests/Doors.cs         | 24 ++++++++++++++++
+ 8 files changed, 80 insertions(+), 10 deletions(-)
+
+diff --git a/godot/MainHome.cs b/godot/MainHome.cs
+index 16c609501..2aa7605e2 100644
+--- a/godot/MainHome.cs
++++ b/godot/MainHome.cs
+@@ -97,7 +97,7 @@ public partial class RealmMain
+             case "cheer": return _realm.TakeCheer(me, at, num(2)) ? "You sit down among people for the evening. It does you good." : _realm.CheerAt(me, at) is { } c ? c.Why ?? "The price has changed." : "";
+             case "doorlock": return _realm.FitDoorLock(me, at) ? "The smith fits a lock to your door." : "They cannot do it now.";
+             case "doormend": return _realm.MendDoor(me, at) ? "You mend the door. It shuts again." : _realm.WhyNotMend(me, at) ?? "";
+-            case "doorbreak": return _realm.BreakDoor(me, at) ? "The door gives. The doorway stands open." : "You cannot break it in now.";
++            case "doorbreak": return _realm.BreakDoor(me, at) ? "The door gives. The doorway stands open." + (_realm.BrokeIn(me, at, _frames.Onlookers(at, Part, _frame)) is { } deed ? " " + deed.Say : "") : "You cannot break it in now.";
+             case "barmake": return _realm.MakeBar(me, at) is { } made ? $"The bar is laid out. {System.Math.Max(0, Realm.BarDays - made.Done):0.#} days of work are still to do." : _realm.WhyNoBar(me, at) ?? "";
+             case "barwork": { double left = _realm.WorkOnBar(me, at); return left > 0.01 ? $"You work on it for the rest of the day. {left:0.#} days are still to do." : "The bar is finished."; }
+             case "barbreak": return _realm.BreakUpBar(me, at) ? "You take it down and keep the pots and most of the planks." : "";
+diff --git a/src/LivingWorld.Sim/Law.cs b/src/LivingWorld.Sim/Law.cs
+index aec5b38d8..be2172605 100644
+--- a/src/LivingWorld.Sim/Law.cs
++++ b/src/LivingWorld.Sim/Law.cs
+@@ -1,13 +1,15 @@
+ namespace LivingWorld.Sim;
+ 
+-public enum CrimeKind { Theft, Robbery, Killing }
++public enum CrimeKind { Theft, Robbery, Killing, BreakingIn }
+ 
+ /// <summary>The numbers behind crime and the law.</summary>
+ public static class Justice
+ {
+-    public static readonly string[] Names = { "theft", "robbery", "killing" };
+-    /// <summary>What the town fines for each, on top of twice what was taken.</summary>
+-    public static readonly int[] Fine = { 100, 300, 5000 };
++    public static readonly string[] Names = { "theft", "robbery", "killing", "breaking in" };
++    /// <summary>What the town fines for each, on top of twice what was taken or what the damage costs to make good.</summary>
++    public static readonly int[] Fine = { 100, 300, 5000, 50 };
++    /// <summary>How grave each is to those who saw it: how readily they tell, and how far the news goes. Breaking in is no graver than a theft.</summary>
++    public static readonly int[] Weighs = { 0, 1, 2, 0 };
+     /// <summary>How far people see what goes on, in metres: by day, by night, and from inside a house.</summary>
+     public const double SeesByDay = 28, SeesByNight = 9, HearsIndoors = 6;
+     /// <summary>How many dealings with a household it takes before all of them would know the face anywhere. Fewer give a smaller chance.</summary>
+diff --git a/src/LivingWorld.Sim/Realm/RealmChest.cs b/src/LivingWorld.Sim/Realm/RealmChest.cs
+index b9f3d2b04..054fdafa5 100644
+--- a/src/LivingWorld.Sim/Realm/RealmChest.cs
++++ b/src/LivingWorld.Sim/Realm/RealmChest.cs
+@@ -8,6 +8,8 @@ namespace LivingWorld.Sim;
+ public sealed class Chest
+ {
+     public required int Id { get; init; } public required Settler Keeper { get; init; } public required Point At { get; init; }
++    /// <summary>Whoever else last forced its lock, and what making that good costs, until it is told as a wrong (<see cref="Realm.BrokeIn"/>).</summary>
++    public Settler? HarmedBy { get; internal set; } public long Harm { get; internal set; }
+     internal readonly Family Books = new() { Id = -1 };
+     internal readonly List<(Arm Arm, float Condition, int Mends)> Arms = new();
+     /// <summary>A smith has put a hasp and lock on it. A lock is broken with a tool and time, not with bare hands.</summary>
+@@ -211,8 +213,8 @@ public sealed partial class Realm
+     public (string What, long Value, Settler? Of) Rifle(Settler who, Point at)
+     {
+         if (!_settlers.Contains(who) || ChestAt(at) is not { } c || c.Keeper == who) return ("", 0, null);
+-        if (LockedIn(c.Keeper, c.At)) { if (who.Has(Ware.Tool) < 1 || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return ("", 0, c.Keeper); Blunts(who, 0.3); foreach (var d in DoorsBefore(c.Keeper, c.At).OrderBy(d => Map.Distance(d.Middle, who.Stood ?? c.At)).Take(1)) Forced(d, "The lock on your door was forced."); c.Keeper.Touch(); }
+-        if (c.Locked) { if (who.Has(Ware.Tool) < 1 || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return ("", 0, c.Keeper); Blunts(who, 0.3); c.Locked = false; }
++        if (LockedIn(c.Keeper, c.At)) { if (who.Has(Ware.Tool) < 1 || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return ("", 0, c.Keeper); Blunts(who, 0.3); foreach (var d in DoorsBefore(c.Keeper, c.At).OrderBy(d => Map.Distance(d.Middle, who.Stood ?? c.At)).Take(1)) { Forced(d, "The lock on your door was forced."); Harms(d, who, LockWorth(c.At)); } c.Keeper.Touch(); }
++        if (c.Locked) { if (who.Has(Ware.Tool) < 1 || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return ("", 0, c.Keeper); Blunts(who, 0.3); c.Locked = false; if (c.HarmedBy != who) { c.HarmedBy = who; c.Harm = 0; } c.Harm += LockWorth(c.At); }
+         var got = new List<string>(); long value = c.Coins; var price = Nearest(c.At).Market.Price;
+         if (c.Coins > 0) { got.Add($"{c.Coins:N0} coins"); who.Pay(c.Coins); c.Books.Coins = 0; }
+         foreach (var a in c.Arms.ToArray()) if (!who.Owns(a.Arm)) { who.Gain(a.Arm, a.Condition, a.Mends); c.Arms.Remove(a); got.Add(Combat.Of(a.Arm).Name); value += (long)price[(int)Ware.Tool]; }
+diff --git a/src/LivingWorld.Sim/Realm/RealmDoors.cs b/src/LivingWorld.Sim/Realm/RealmDoors.cs
+index 441efdd7b..e8429cb08 100644
+--- a/src/LivingWorld.Sim/Realm/RealmDoors.cs
++++ b/src/LivingWorld.Sim/Realm/RealmDoors.cs
+@@ -10,6 +10,8 @@ public sealed class Door
+     public bool Broken { get; internal set; } public int BrokenOn { get; internal set; } = -1;
+     /// <summary>What happened to it last, in words for its keeper, and the day it did.</summary>
+     public string Word { get; internal set; } = ""; public int WordOn { get; internal set; } = -1;
++    /// <summary>Whoever else last forced or broke it, and what making that good costs, until it is told as a wrong (<see cref="Realm.BrokeIn"/>).</summary>
++    public Settler? HarmedBy { get; internal set; } public long Harm { get; internal set; }
+     public Point Middle => new((A.X + B.X) / 2, (A.Y + B.Y) / 2);
+ }
+ 
+@@ -97,8 +99,41 @@ public sealed partial class Realm
+     public bool BreakDoor(Settler who, Point at)
+     {
+         if (!_settlers.Contains(who) || DoorAt(at) is not { Door.Broken: false } x || who.Has(Ware.Tool) < 1 || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return false;
++        if (x.Keeper != who) Harms(x.Door, who, MendWorth(at) + (x.Door.Locked ? LockWorth(at) : 0));
+         Blunts(who, 0.3); BreakIn(SteadOf(x.Keeper)!, x.Door, x.Keeper == who ? "You broke your door in." : "Somebody broke your door in."); who.Touch(); return true;
+     }
++    // ---- breaking in as a wrong ----
++
++    /// <summary>What a lock costs to have again where that is: a tool's worth of iron and the smith's part of a day.</summary>
++    public long LockWorth(Point at) { var m = Nearest(at).Market; return (long)Math.Ceiling(m.Price[(int)Ware.Tool] + LockTakes * m.DaysPay); }
++    /// <summary>What mending a door broken in costs there: the plank and the part of a day.</summary>
++    public long MendWorth(Point at) { var m = Nearest(at).Market; return (long)Math.Ceiling(PlanksToMendADoor * m.Price[(int)Ware.Plank] + ChestTakes * m.DaysPay); }
++    static void Harms(Door d, Settler who, long cost) { if (d.HarmedBy != who) { d.HarmedBy = who; d.Harm = 0; } d.Harm += cost; }
++    /// <summary>What they have broken or forced of other people's near a spot and nobody has yet been told of, by whose it is.</summary>
++    public IReadOnlyDictionary<Settler, long> HarmDone(Settler who, Point at)
++    {
++        var all = new Dictionary<Settler, long>();
++        foreach (var st in _steads) foreach (var d in st.Doors) if (d.HarmedBy == who && d.Harm > 0 && Map.Distance(d.Middle, at) < HomeWithin) all[st.Keeper] = all.GetValueOrDefault(st.Keeper) + d.Harm;
++        foreach (var c in _chests) if (c.HarmedBy == who && c.Harm > 0 && Map.Distance(c.At, at) < HomeWithin) all[c.Keeper] = all.GetValueOrDefault(c.Keeper) + c.Harm;
++        return all;
++    }
++    /// <summary>
++    /// Somebody has broken in a door or forced a lock that is not theirs, near that spot. Call it after <see cref="BreakDoor"/> or a
++    /// <see cref="Rifle"/> that went through a lock, with whoever could see: it is a wrong like a theft, worth what the damage costs to
++    /// make good, which the keeper gets when the fine is paid. Null if they did no such thing there, or it has been told already.
++    /// </summary>
++    public Deed? BrokeIn(Settler who, Point at, List<int> saw)
++    {
++        if (!_settlers.Contains(who)) return null; Deed? last = null;
++        foreach (var (keeper, cost) in HarmDone(who, at))
++        {
++            last = Wronged(CrimeKind.BreakingIn, who, keeper, at, cost, saw);
++            foreach (var d in SteadOf(keeper)?.Doors ?? new()) if (d.HarmedBy == who) { d.HarmedBy = null; d.Harm = 0; }
++            foreach (var c in _chests) if (c.Keeper == keeper && c.HarmedBy == who) { c.HarmedBy = null; c.Harm = 0; }
++        }
++        return last;
++    }
++
+     /// <summary>A door is broken in: it stands open until mended, and its lock is gone.</summary>
+     void BreakIn(Stead st, Door d, string word) { d.Broken = true; d.BrokenOn = Day; d.Locked = false; d.Word = word; d.WordOn = Day; DoorsBroken++; HandChanged(st.Cells); st.Keeper.Touch(); }
+     /// <summary>A lock on a door is forced: the door stays whole, the lock does not.</summary>
+diff --git a/src/LivingWorld.Sim/Realm/RealmFallen.cs b/src/LivingWorld.Sim/Realm/RealmFallen.cs
+index a852aae51..968ff091c 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFallen.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFallen.cs
+@@ -87,7 +87,7 @@ public sealed partial class Realm
+             var p = Souls[id]; if (_rng.Chance(Math.Min(1, who.DealingsWith(p.Family) / (double)Justice.KnowsWell) * (who.Hooded ? 1 - Justice.HoodHides : 1))) c.Knew.Add(id);
+             if (p.Calling == Job.Guard) { guards++; c.Told.Add(place); if (c.Knew.Contains(id)) c.Named.Add(place); }
+         }
+-        _wrongs.Add(c); who.Touch(); return new(true, saw.Count == 0 ? "Nobody of the land saw." : guards > 0 ? "A guard saw you." : saw.Count == 1 ? "Somebody saw you." : $"{saw.Count} people saw you.", value, 0, saw.Count, guards);
++        _wrongs.Add(c); who.Touch(); return new(true, saw.Count == 0 ? "Nobody of the land saw." : guards > 0 ? "A guard saw you." : saw.Count == 1 ? "Somebody saw you." : $"{saw.Count} people saw you.", kind == CrimeKind.BreakingIn ? 0 : value, 0, saw.Count, guards);
+     }
+ 
+     /// <summary>Binds a wound with a bundle of herbs. False if there is no wound or no herbs.</summary>
+diff --git a/src/LivingWorld.Sim/Realm/RealmFrames.cs b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+index b56a6d73b..e6e9f78d9 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFrames.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+@@ -525,6 +525,13 @@ public sealed class RealmFrames
+         for (int i = 0; i < f.Count; i++) { ref var w = ref f.Walkers[i]; var p = Realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Years(Realm.Day) < 6) continue; bool seen = w.At(part, out var q, out _, out _); if (Map.Distance(at, q) <= (w.Id == victim ? HireBoard.Near : seen ? far : Justice.HearsIndoors)) saw.Add(w.Id); }
+         return (null, saw);
+     }
++    /// <summary>Whoever of the land could see or hear what is done at a spot at that part of the hour: for wrongs done to nobody of the land's own.</summary>
++    public List<int> Onlookers(Point at, double hourPart = 1, Frame? shown = null)
++    {
++        var saw = new List<int>(); if ((shown ?? _last) is not { } f) return saw; double far = f.Hour is >= 7 and < 19 ? Justice.SeesByDay : Justice.SeesByNight;
++        for (int i = 0; i < f.Count; i++) { ref var w = ref f.Walkers[i]; var p = Realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Years(Realm.Day) < 6) continue; bool seen = w.At(hourPart, out var q, out _, out _); if (Map.Distance(at, q) <= (seen ? far : Justice.HearsIndoors)) saw.Add(w.Id); }
++        return saw;
++    }
+     /// <summary>Takes the best of what a family has, where one of them is or at their house.</summary>
+     public Deed Steal(Settler who, int victim, int count, Point at, double hourPart = 1, Frame? shown = null) { var (no, saw) = Eyes(who, victim, at, hourPart, shown); return no ?? Realm.TakeGoods(who, victim, count, saw); }
+     /// <summary>Makes somebody hand over their purse.</summary>
+diff --git a/src/LivingWorld.Sim/Realm/RealmPlayer.cs b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+index d8ed82d92..e8f8a23a0 100644
+--- a/src/LivingWorld.Sim/Realm/RealmPlayer.cs
++++ b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+@@ -303,9 +303,9 @@ public sealed partial class Realm
+         foreach (var c in _wrongs)
+         {
+             // Those who saw it decide whether to tell. The one it was done to does.
+-            if (Day - c.Day <= 3 && !c.Named.Contains(c.Place)) foreach (int id in c.Witnesses) { var p = Souls[id]; if (!p.Alive) continue; bool knew = c.Knew.Contains(id); if (!_rng.Chance(id == c.Victim ? 1 : 0.15 + 0.35 * (int)c.Kind - (knew ? 0.05 * c.By.DealingsWith(p.Family) : 0))) continue; c.Told.Add(c.Place); if (knew) c.Named.Add(c.Place); }
++            if (Day - c.Day <= 3 && !c.Named.Contains(c.Place)) foreach (int id in c.Witnesses) { var p = Souls[id]; if (!p.Alive) continue; bool knew = c.Knew.Contains(id); if (!_rng.Chance(id == c.Victim ? 1 : 0.15 + 0.35 * Justice.Weighs[(int)c.Kind] - (knew ? 0.05 * c.By.DealingsWith(p.Family) : 0))) continue; c.Told.Add(c.Place); if (knew) c.Named.Add(c.Place); }
+             // And whoever comes from there with a cart brings the news.
+-            foreach (var f in Families) if (f.Trip is { Stays: 2 } t && Own(f.Id, c.Day, 34) < 0.25 + 0.25 * (int)c.Kind) { int from = t.Homeward ? t.To : t.From, to = t.Homeward ? t.From : t.To; if (c.Named.Contains(from)) c.Named.Add(to); if (c.Told.Contains(from)) c.Told.Add(to); }
++            foreach (var f in Families) if (f.Trip is { Stays: 2 } t && Own(f.Id, c.Day, 34) < 0.25 + 0.25 * Justice.Weighs[(int)c.Kind]) { int from = t.Homeward ? t.To : t.From, to = t.Homeward ? t.From : t.To; if (c.Named.Contains(from)) c.Named.Add(to); if (c.Told.Contains(from)) c.Told.Add(to); }
+         }
+         _wrongs.RemoveAll(c => c.Settled || c.Named.Count == 0 && Day - c.Day > Justice.DescriptionFades);
+     }
+diff --git a/tests/LivingWorld.Tests/Doors.cs b/tests/LivingWorld.Tests/Doors.cs
+index 82d11064d..7545dc5e0 100644
+--- a/tests/LivingWorld.Tests/Doors.cs
++++ b/tests/LivingWorld.Tests/Doors.cs
+@@ -76,6 +76,30 @@ public class Doors
+         Assert.Equal(1, r.Walled(who, patch[4]), 3); Assert.Equal("It is whole.", r.WhyNotMend(who, at)); Assert.NotNull(r.DoorLockOffer(who, at));
+     }
+ 
++    [Fact]
++    public void BreakingInIsAWrongWorthWhatMakingItGoodCosts()
++    {
++        var (r, who, patch, walls, doorway, c) = House(); var at = Mid(doorway); r.SetBuilt(who, patch, walls, new[] { doorway }); var door = r.DoorOf(who, at)!; Assert.True(r.FitDoorLock(who, at)); r.MoveCoins(who, patch[4], 800);
++        long lockWorth = r.LockWorth(at), mend = r.MendWorth(at); Assert.True(lockWorth > mend && mend > 0); Assert.Equal(50, Justice.Fine[(int)CrimeKind.BreakingIn]); Assert.Equal("breaking in", Justice.Names[(int)CrimeKind.BreakingIn]);
++        // Seen by a guard, if the land has one: then the place is told at once. Otherwise by every grown person of the village, so that one of them is sure to tell within the day.
++        var there = r.Places.Where(p => p.Living).OrderBy(p => Map.Distance(p.Centre, at)).First(); var guards = r.Souls.Where(p => p.Alive && p.Calling == Job.Guard).Take(1).ToList(); bool guard = guards.Count > 0;
++        var saw = (guard ? guards : there.Families.SelectMany(i => r.Families[i].Members).Select(i => r.Souls[i]).Where(p => p.Alive && p.Grown(r.Day)).ToList()).Select(p => p.Id).ToList(); Assert.True(guard || saw.Count >= 20, $"{saw.Count} to see it");
++        // Forcing the lock on the way to the chest: remembered on the door until somebody is told, then a wrong of its own beside the theft.
++        var thief = r.Settle(5000); thief.Take(Ware.Bread, 10); thief.Take(Ware.Tool, 1); Assert.Empty(r.HarmDone(thief, at)); Assert.Null(r.BrokeIn(thief, at, saw)); Assert.Equal(800, r.Rifle(thief, patch[4]).Value);
++        Assert.Same(thief, door.HarmedBy); Assert.Equal(lockWorth, door.Harm); Assert.Equal(lockWorth, r.HarmDone(thief, at)[who]); Assert.Empty(r.HarmDone(thief, new Point(at.X + 200, at.Y))); Assert.Empty(r.Wrongs);
++        var deed = r.BrokeIn(thief, at, saw); Assert.NotNull(deed); Assert.True(deed!.Value.Done); Assert.Equal(0, deed.Value.Coins); Assert.Equal(saw.Count, deed.Value.Seen); Assert.Equal(guard ? 1 : 0, deed.Value.GuardsSaw);
++        var wrong = Assert.Single(r.Wrongs); Assert.Equal(CrimeKind.BreakingIn, wrong.Kind); Assert.Same(thief, wrong.By); Assert.Same(who, wrong.Harmed); Assert.Equal(lockWorth, wrong.Value); Assert.Equal(50 + 2 * lockWorth, wrong.Fine);
++        Assert.Null(door.HarmedBy); Assert.Empty(r.HarmDone(thief, at)); Assert.Null(r.BrokeIn(thief, at, saw)); Assert.Single(r.Wrongs);
++        // The door broken in the day after: another wrong, worth the mending.
++        r.StepDay(); Assert.True(r.BreakDoor(thief, at)); Assert.Equal(mend, r.HarmDone(thief, at)[who]); Assert.NotNull(r.BrokeIn(thief, at, saw)); Assert.Equal(2, r.Wrongs.Count); Assert.Equal(mend, r.Wrongs[1].Value);
++        // Taken by the guards of the place, they pay the fines; the keeper gets what the damage costs, the village the rest.
++        r.StepDay(); int place = wrong.Place; Assert.Equal(there.Id, place); Assert.All(r.Wrongs, w => Assert.Contains(place, w.Told)); Assert.True(r.LookedFor(thief, place));
++        long owed = r.Wrongs.Sum(w => w.Fine), mine = who.Coins, theirs = thief.Coins, chest = r.Places[place].Treasury; var (paid, days) = r.Arrest(thief, place);
++        Assert.Equal(owed, paid); Assert.Equal(0, days); Assert.Equal(theirs - owed, thief.Coins); Assert.Equal(mine + lockWorth + mend, who.Coins); Assert.Equal(chest + owed - lockWorth - mend, r.Places[place].Treasury); Assert.Empty(r.Wrongs); Assert.Equal(r.CoinsBrought, r.CountCoins());
++        // Mended, and broken in by its own keeper: no wrong.
++        int wrongs = r.Wrongs.Count; Assert.True(r.MendDoor(who, at)); Assert.True(r.BreakDoor(who, at)); Assert.Null(door.HarmedBy); Assert.Empty(r.HarmDone(who, at)); Assert.Null(r.BrokeIn(who, at, saw)); Assert.Equal(wrongs, r.Wrongs.Count);
++    }
++
+     [Fact]
+     public void ADoorIsAWallToTheNeighbours()
+     {
+-- 
+2.43.0
+

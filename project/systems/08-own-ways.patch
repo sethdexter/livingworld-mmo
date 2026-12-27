@@ -1,0 +1,1010 @@
+From c200629f6eb7975a9de72f071f3e02663e78ec92 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 10:33:45 +0000
+Subject: [PATCH] No roads: everyone finds their own way, feet wear the paths,
+ and people stop, wander and meet as they please
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ src/LivingWorld.Sim/Days.cs                |   4 +-
+ src/LivingWorld.Sim/Frames.cs              |  35 +-
+ src/LivingWorld.Sim/Map.cs                 |  28 +-
+ src/LivingWorld.Sim/Outings.cs             | 208 +++++++++
+ src/LivingWorld.Sim/Wayfinding.cs          | 483 +++++++++++++++++++++
+ src/LivingWorld.Sim/World.cs               |   1 +
+ tests/LivingWorld.Tests/WayfindingTests.cs |  95 ++++
+ 7 files changed, 819 insertions(+), 35 deletions(-)
+ create mode 100644 src/LivingWorld.Sim/Outings.cs
+ create mode 100644 src/LivingWorld.Sim/Wayfinding.cs
+ create mode 100644 tests/LivingWorld.Tests/WayfindingTests.cs
+
+diff --git a/src/LivingWorld.Sim/Days.cs b/src/LivingWorld.Sim/Days.cs
+index 390a87b..96e3437 100644
+--- a/src/LivingWorld.Sim/Days.cs
++++ b/src/LivingWorld.Sim/Days.cs
+@@ -224,8 +224,8 @@ public sealed partial class World
+         bool child = !p.IsAdult(Day);
+         if (home.House >= 0 && where < (child ? 0.75 : 0.35))
+         {
+-            var street = TownPlan.Route(HomeOf(p), Map.Market);
+-            if (street.Count > 2) { var along = TownPlan.Along(street, Map.Distance(street[0], street[1]) + _rng.Unit() * 30); return (Map.About(along, 3, _rng.Next(1 << 20)), Map.About(along, 8, _rng.Next(1 << 20))); }
++            for (int i = 0; i < 5; i++)
++                if (Map.About(HomeOf(p), 28, _rng.Next(1 << 20)) is var near && Ground.Open(near)) return (near, Map.About(near, 8, _rng.Next(1 << 20)));
+         }
+         if (where < (child ? 0.8 : 0.55))
+         {
+diff --git a/src/LivingWorld.Sim/Frames.cs b/src/LivingWorld.Sim/Frames.cs
+index 5719223..85251c8 100644
+--- a/src/LivingWorld.Sim/Frames.cs
++++ b/src/LivingWorld.Sim/Frames.cs
+@@ -13,6 +13,7 @@ public struct Walker
+     public List<Point>? Path;               // null when they stay where they are
+     public double Metres0, Metres1;         // the stretch of the path walked this hour
+     public float Start, Stop;               // parts of the hour, 0 to 1
++    public List<Halt>? Halts;               // where they stop on the way, in order
+     public bool Lane;                       // walking by themselves, a little to one side of the way
+     public float Across, Behind;            // place in a marching column
+     public float Facing;                    // when standing still, radians
+@@ -25,7 +26,7 @@ public struct Walker
+         facing = Facing; moving = false;
+         if (Path == null || t >= Stop) { at = To; return !(HiddenAfter && t >= Stop || Path == null && HiddenAfter); }
+         if (t <= Start) { at = From; return !HiddenBefore; }
+-        double part = (t - Start) / (Stop - Start), d = Metres0 + (Metres1 - Metres0) * part - Behind;
++        double d = Gone(t, out var halt) - Behind;
+         at = TownPlan.Along(Path, d);
+         var ahead = TownPlan.Along(Path, d + 2);
+         double dx = ahead.X - at.X, dy = ahead.Y - at.Y, n = Math.Sqrt(dx * dx + dy * dy);
+@@ -39,9 +40,18 @@ public struct Walker
+             if (t < Start + blend) at = Map.Between(From, at, (t - Start) / blend);
+             if (t > Stop - blend) at = Map.Between(at, To, (t - Stop + blend) / blend);
+         }
+-        moving = true;
++        moving = halt == null;
++        if (halt is { } here) facing = here.Facing;
+         return true;
+     }
++
++    /// <summary>How many metres along the path they are at a part of the hour, and the stop they are making there, if any.</summary>
++    public readonly double Gone(double t, out Halt? halt) => Metres0 + Outing.Gone(Metres1 - Metres0, Start, Stop, Halts, t, out halt);
++    /// <summary>How fast they go while they are moving, in metres for a whole hour.</summary>
++    public readonly double Speed
++    {
++        get { double stood = 0; if (Halts != null) foreach (var h in Halts) stood += h.Until - h.From; return (Metres1 - Metres0) / Math.Max(1e-6, Stop - Start - stood); }
++    }
+ }
+ 
+ /// <summary>Someone who fell and lies where they fell, as they were when they fell: who they were says what they wore.</summary>
+@@ -67,6 +77,9 @@ public sealed class Frame
+     public double[] Prices = new double[World.Goods];
+     public int Population, Trolls;
+     public bool NorthHeld, EastHeld;
++    /// <summary>How worn the ground is, cell by cell as <see cref="Tread"/> lays them out: 0 for grass, 255 for bare earth. The same array until the day it changes.</summary>
++    public byte[] Ground = Array.Empty<byte>();
++    public int GroundVersion;
+ }
+ 
+ /// <summary>
+@@ -83,7 +96,8 @@ public sealed class FrameMaker
+     readonly Dictionary<Warband, double> _marched = new();
+     readonly List<Body> _bodies = new();
+     readonly List<string> _diary = new();
+-    int _news, _battles;
++    int _news, _battles, _groundAt = -1;
++    byte[] _groundWas = Array.Empty<byte>();
+ 
+     public FrameMaker(World world)
+     {
+@@ -123,6 +137,7 @@ public sealed class FrameMaker
+         foreach (var gone in _marched.Keys.Where(b => !w.Bands.Contains(b)).ToList()) _marched.Remove(gone);
+         f.Bands = bands.ToArray();
+ 
++        w.WalkEveryone();
+         foreach (var p in w.People)
+         {
+             if (!p.Alive || placed.Contains(p.Id)) continue;
+@@ -134,10 +149,12 @@ public sealed class FrameMaker
+             walker.Facing = (float)w.FacingOf(p);
+             if (Map.Distance(walker.From, to) > 1)
+             {
+-                walker.Path = p.Side == Side.Trolls ? new() { walker.From, to } : TownPlan.Route(walker.From, to);
+-                walker.Metres1 = TownPlan.Length(walker.Path);
+-                var (start, stop) = p.Place == Place.Road ? (0, 1) : w.WalkTime(p, walker.Metres1);
+-                walker.Start = (float)start; walker.Stop = (float)stop;
++                if (p.Place == Place.Road) { walker.Path = w.Ground.Way(walker.From, to, p.Seed); walker.Metres1 = TownPlan.Length(walker.Path); walker.Start = 0; walker.Stop = 1; }
++                else
++                {
++                    var o = w.OutingFrom(p, walker.From);
++                    walker.Path = o.Path; walker.Metres1 = o.Metres; walker.Start = o.Start; walker.Stop = o.Stop; walker.Halts = o.Halts.Count > 0 ? o.Halts : null;
++                }
+                 // Each keeps to a side of the way, and wagons to the middle of their lane.
+                 if (p.Side == Side.Town) { walker.Lane = true; walker.Across = (float)((World.Own(p.Seed, 15) - 0.5) * 2.2); }
+             }
+@@ -163,6 +180,8 @@ public sealed class FrameMaker
+         f.News = w.Events.Skip(_news).ToArray(); _news = w.Events.Count;
+         f.Diary = _diary.ToArray();
+         Array.Copy(w.AveragePrice, f.Prices, World.Goods);
++        if (_groundAt != w.Ground.Version) { _groundAt = w.Ground.Version; _groundWas = w.Ground.Worn(); }
++        f.Ground = _groundWas; f.GroundVersion = _groundAt;
+         f.NorthHeld = w.Held(Site.NorthBridge); f.EastHeld = w.Held(Site.EastBridge);
+         return f;
+ 
+@@ -193,7 +212,7 @@ public sealed class FrameMaker
+                     // Whoever is in their place already stands there; the rest run to it.
+                     if (Map.Distance(x.From, x.To) > 0.5)
+                     {
+-                        x.Path = p.Side == Side.Trolls ? new() { x.From, x.To } : TownPlan.Route(x.From, x.To);
++                        x.Path = p.Side == Side.Trolls ? new() { x.From, x.To } : w.Ground.Way(x.From, x.To, p.Seed);
+                         x.Metres1 = TownPlan.Length(x.Path);
+                         x.Stop = Math.Min(0.3f + 0.08f * (p.Id * 0.618f % 1), (float)(0.02 + x.Metres1 / 400));
+                     }
+diff --git a/src/LivingWorld.Sim/Map.cs b/src/LivingWorld.Sim/Map.cs
+index e01a26a..c9040f4 100644
+--- a/src/LivingWorld.Sim/Map.cs
++++ b/src/LivingWorld.Sim/Map.cs
+@@ -119,31 +119,9 @@ public sealed partial class World
+     public static bool Indoors(Person p) => p.Side == Side.Town && (p.Place is Place.Home or Place.Visit or Place.Inn or Place.Jail
+         || p.Place == Place.Work && p.Job is Job.Baker or Job.Smith or Job.Healer or Job.Innkeeper);
+ 
+-    /// <summary>The walk someone took in the last hour stepped, or null if they stayed put or are on the road.</summary>
+-    public List<Point>? WalkOf(Person p)
+-    {
+-        if (p.Place is Place.Road or Place.Warband) return null;
+-        Point from = p.LastPlace is Place.Road or Place.Warband ? HomeOf(p) : p.WasAt, to = Spot(p, p.Place);
+-        return Map.Distance(from, to) < 1 ? null : TownPlan.Route(from, to);
+-    }
+-
+     /// <summary>How fast someone walks, in metres an hour: their own pace, slower for the old and the very young.</summary>
+     public double PaceOf(Person p) => Map.WalkMetresPerHour * (0.88 + 0.3 * p.Nature.Brisk) * (p.Side == Side.Town && p.AgeYears(Day) is < 10 or > 60 ? 0.8 : 1);
+ 
+-    /// <summary>The part of the hour just lived in which someone made a walk. When they set off is different every time, but all arrive within the hour.</summary>
+-    public (double Start, double Stop) WalkTime(Person p, double length)
+-    {
+-        double takes = Math.Min(1, length / PaceOf(p)), start = (1 - takes) * Own(p.Seed, Now, 14) * 0.95;
+-        return (start, start + takes);
+-    }
+-
+-    /// <summary>How far along a walk they are.</summary>
+-    public double WalkedBy(Person p, double length, double hourPart)
+-    {
+-        var (start, stop) = WalkTime(p, length);
+-        return length * Math.Clamp((hourPart - start) / Math.Max(1e-9, stop - start), 0, 1);
+-    }
+-
+     /// <summary>
+     /// Where someone is, <paramref name="hourPart"/> (0 to 1) of the way through the last hour stepped.
+     /// Works for everyone, seen or not, so a player who meets a person finds them exactly where their day put them.
+@@ -158,11 +136,11 @@ public sealed partial class World
+         if (p.Place == Place.Road)
+         {
+             double t = RoadPart(p, hourPart, out _, out _);
+-            var road = TownPlan.Route(HomeOf(p), Map.RoadEnd);
++            var road = Ground.Way(HomeOf(p), Map.RoadEnd, p.Seed);
+             return TownPlan.Along(road, TownPlan.Length(road) * t);
+         }
+-        var walk = WalkOf(p);
+-        return walk == null ? Spot(p, p.Place) : TownPlan.Along(walk, WalkedBy(p, TownPlan.Length(walk), hourPart));
++        if (hourPart >= 1) return Spot(p, p.Place);
++        return OutingOf(p) is { } walk ? walk.At(hourPart) : Spot(p, p.Place);
+     }
+ 
+     public Point PositionOf(Warband b, double hourPart = 1)
+diff --git a/src/LivingWorld.Sim/Outings.cs b/src/LivingWorld.Sim/Outings.cs
+new file mode 100644
+index 0000000..307da13
+--- /dev/null
++++ b/src/LivingWorld.Sim/Outings.cs
+@@ -0,0 +1,208 @@
++namespace LivingWorld.Sim;
++
++/// <summary>A stop on the way: how far along, from when until when in parts of the hour, and which way they face.</summary>
++public readonly record struct Halt(double Metres, float From, float Until, float Facing);
++
++/// <summary>One person's walk through an hour: the way they chose, when they set off, and where they stopped and why.</summary>
++public sealed class Outing
++{
++    public List<Point> Path = null!;
++    public double Metres;
++    public float Start, Stop;
++    public List<Halt> Halts = new();
++    /// <summary>Who they stopped to talk to, or -1.</summary>
++    public int Met = -1;
++
++    /// <summary>How far along the way they are at a part of the hour, and the stop they are making, if any.</summary>
++    public static double Gone(double metres, float start, float stop, IReadOnlyList<Halt>? halts, double t, out Halt? at)
++    {
++        at = null;
++        if (t <= start) return 0;
++        if (t >= stop) return metres;
++        double stood = 0, waits = 0;
++        if (halts != null)
++            foreach (var h in halts)
++            {
++                stood += h.Until - h.From;
++                if (t >= h.Until) waits += h.Until - h.From;
++                else if (t >= h.From) { at = h; return h.Metres; }
++            }
++        return metres * Math.Clamp((t - start - waits) / Math.Max(1e-6, stop - start - stood), 0, 1);
++    }
++    public Point At(double t) => TownPlan.Along(Path, Gone(Metres, Start, Stop, Halts, t, out _));
++
++    double Speed { get { double stood = 0; foreach (var h in Halts) stood += h.Until - h.From; return Metres / Math.Max(1e-6, Stop - Start - stood); } }
++
++    /// <summary>
++    /// Breaks off at a part of the hour, steps over to a spot near by, stays there for a while and goes on. False if
++    /// there is not the time for it.
++    /// </summary>
++    internal bool StepAside(double t, Point to, float stay, float facing)
++    {
++        double at = Gone(Metres, Start, Stop, Halts, t, out var halt), speed = Speed;
++        if (halt != null || t <= Start || t >= Stop) return false;
++        double extra = 0, left = at; int i = 1;
++        while (i < Path.Count - 1 && left > Map.Distance(Path[i - 1], Path[i])) left -= Map.Distance(Path[i - 1], Path[i++]);
++        var here = TownPlan.Along(Path, at);
++        double there = Map.Distance(here, to);
++        extra = there + Map.Distance(to, Path[i]) - Map.Distance(here, Path[i]);
++        float longer = (float)(extra / speed) + stay;
++        if (Stop + longer > 1) return false;
++        Path.Insert(i, here); Path.Insert(i + 1, to);
++        Metres += extra;
++        for (int k = 0; k < Halts.Count; k++) if (Halts[k].From > t) Halts[k] = Halts[k] with { Metres = Halts[k].Metres + extra, From = Halts[k].From + longer, Until = Halts[k].Until + longer };
++        float arrives = (float)(t + there / speed);
++        Halts.Add(new Halt(at + there, arrives, arrives + stay, facing));
++        Halts.Sort((a, b) => a.From.CompareTo(b.From));
++        Stop += longer;
++        return true;
++    }
++}
++
++public sealed partial class World
++{
++    Ground? _ground;
++    /// <summary>The ground they all walk on, and what their feet have made of it.</summary>
++    public Ground Ground => _ground ??= Ground.Of(Houses.Count + TownPlan.InnPlots);
++
++    Outing?[] _outings = Array.Empty<Outing?>(); int _outingsAt = -1;
++
++    /// <summary>Gates with a warband before them or coming. People go round by another.</summary>
++    int GatesShunned()
++    {
++        int shun = 0;
++        foreach (var b in Bands)
++            if (b.State != BandState.Returning)
++            {
++                var at = PositionOf(b);
++                for (int g = 0; g < TownPlan.Gates.Length; g++) if (Map.Distance(at, TownPlan.Gates[g]) < 450) shun |= 1 << g;
++            }
++        return shun;
++    }
++
++    /// <summary>
++    /// The walk someone took in the hour just lived, or null if they stayed put or are on the far road. They choose the way, what
++    /// to look at in passing and how long to stay over it; all of it follows from who they are and the hour it is.
++    /// </summary>
++    public Outing? OutingOf(Person p)
++    {
++        if (_outingsAt == Now && p.Id < _outings.Length) return _outings[p.Id];
++        if (p.Place is Place.Road or Place.Warband) return null;
++        Point from = p.LastPlace is Place.Road or Place.Warband ? HomeOf(p) : p.WasAt, to = Spot(p, p.Place);
++        return Map.Distance(from, to) < 1 ? null : Outing(p, from, to, _shunned);
++    }
++    int _shunned;
++
++    /// <summary>The same, for somebody who was last seen somewhere else than their day had them, after a fight for one.</summary>
++    internal Outing OutingFrom(Person p, Point from) => OutingOf(p) is { } o && Map.Distance(o.Path[0], from) < 1 ? o : Outing(p, from, Spot(p, p.Place), _shunned);
++
++    Outing Outing(Person p, Point from, Point to, int shun)
++    {
++        if (p.Side != Side.Town) return Plain(new() { from, to });
++        double R(int n) => Own(p.Seed, Now, 40 + n);
++        // What they stop for on the way: other stalls before the one they end at, or a turn round the houses for its own sake.
++        var via = new List<(Point At, double Stay, Point Faces)>();
++        if (p.Place == Place.Market)
++        {
++            int looks = R(0) < 0.3 + 0.5 * p.Nature.Careful ? 1 + (int)(R(1) * 2) : 0;       // the careful compare prices
++            for (int i = 0; i < looks; i++) { var s = TownPlan.Stalls[(int)(R(2 + i) * TownPlan.Stalls.Length)]; via.Add((Map.About(s.Front, 1.5, p.Seed + Now + i), 0.03 + 0.1 * R(5 + i), s.At)); }
++        }
++        else if (p.Place == Place.Out)
++        {
++            int turns = (int)(R(0) * (1 + 2.6 * p.Nature.Restless));
++            for (int i = 0; i < turns; i++) { var at = Map.About(to, 60 + 120 * p.Nature.Restless, p.Seed + Now * 3 + i); if (Ground.Open(at) && TownPlan.InTown(at) == TownPlan.InTown(to)) via.Add((at, 0.02 + 0.08 * R(5 + i), Map.About(at, 9, p.Seed + Now + i))); }
++        }
++        double pace = PaceOf(p);
++        while (true)
++        {
++            var path = new List<Point>(); var stops = new List<(double Metres, double Stay, float Facing)>();
++            var at = from; double metres = 0, stands = 0;
++            foreach (var (stop, stay, faces) in via)
++            {
++                var leg = Ground.Way(at, stop, p.Seed, shun); metres += TownPlan.Length(leg);
++                path.AddRange(path.Count > 0 ? leg.Skip(1) : leg);
++                stops.Add((metres, stay, (float)Math.Atan2(faces.Y - stop.Y, faces.X - stop.X))); stands += stay; at = stop;
++            }
++            var last = Ground.Way(at, to, p.Seed, shun); metres += TownPlan.Length(last); path.AddRange(path.Count > 0 ? last.Skip(1) : last);
++            double takes = metres / pace + stands;
++            if (takes > 0.97 && via.Count > 0) { via.RemoveAt(via.Count - 1); continue; }
++            takes = Math.Min(1, takes);
++            double start = (1 - takes) * Own(p.Seed, Now, 14) * 0.95, moving = Math.Max(1e-6, takes - stands), waited = 0;
++            var o = new Outing { Path = path, Metres = metres, Start = (float)start, Stop = (float)(start + takes) };
++            foreach (var (m, stay, facing) in stops) { double t = start + moving * m / metres + waited; o.Halts.Add(new Halt(m, (float)t, (float)(t + stay), facing)); waited += stay; }
++            return o;
++        }
++        Outing Plain(List<Point> path)
++        {
++            double m = TownPlan.Length(path), t = Math.Min(1, m / PaceOf(p)), s = (1 - t) * Own(p.Seed, Now, 14) * 0.95;
++            return new Outing { Path = path, Metres = m, Start = (float)s, Stop = (float)(s + t) };
++        }
++    }
++
++    /// <summary>How near friends have to pass, in metres, to see each other and stop.</summary>
++    const double InSight = 16;
++
++    /// <summary>
++    /// Works out everybody's walk through the hour just lived, and then who ran into whom: friends and family who pass in sight of one
++    /// another cross over and talk, for as long as the two of them have time for. Only wanted where somebody is watching.
++    /// </summary>
++    internal void WalkEveryone()
++    {
++        if (_outingsAt == Now) return;
++        _outingsAt = -1;
++        var all = new Outing?[People.Count];
++        _ = Ground;        // there before the others want it
++        Parallel.For(0, People.Count, i => { if (People[i].Alive) all[i] = OutingOf(People[i]); });      // nobody's way depends on another's, so the order does not matter
++        foreach (var p in People)
++        {
++            if (all[p.Id] is not { Met: < 0 } mine || p.Side != Side.Town) continue;
++            if (p.Spouse >= 0) Pass(p.Spouse);
++            foreach (var m in p.Memories) if (m.Kind == MemoryKind.Friend && m.Who >= 0 && mine.Met < 0 && FeelingAbout(p, m.Who) > 0) Pass(m.Who);
++
++            void Pass(int id)
++            {
++                var other = People[id];
++                if (!other.Alive || other.Side != Side.Town || other.Place is Place.Road or Place.Warband or Place.Jail) return;
++                var theirs = all[id];
++                if (theirs is { Met: >= 0 } || theirs == null && Indoors(other)) return;
++                // The talkative and the unhurried stop for longer. Some only nod.
++                float talk = (float)((p.Nature.Sociable + other.Nature.Sociable) * (1.3 - 0.5 * (p.Nature.Brisk + other.Nature.Brisk)) * 0.16 * (0.3 + 0.7 * Own(p.Seed, Now, 47)));
++                if (talk < 0.02) return;
++                if (mine.Path is var mp && theirs != null && !Near(mp, theirs.Path)) return;
++                for (float t = Math.Max(mine.Start, theirs?.Start ?? 0) + 0.02f; t < Math.Min(mine.Stop, theirs?.Stop ?? 1); t += 0.02f)
++                {
++                    Point a = mine.At(t), b = theirs?.At(t) ?? Spot(other, other.Place);
++                    double d = Map.Distance(a, b);
++                    if (d > 250) { t += (float)((d - 100) / 7500); continue; }        // they cannot meet for a while yet
++                    if (d > InSight || !Ground.Open(a) || !Ground.Open(b)) continue;
++                    double ux = d < 0.1 ? 1 : (b.X - a.X) / d, uy = d < 0.1 ? 0 : (b.Y - a.Y) / d, facing = Math.Atan2(uy, ux);
++                    talk = Math.Min(talk, 0.985f - mine.Stop - 0.01f); if (theirs != null) talk = Math.Min(talk, 0.985f - theirs.Stop - 0.01f);
++                    if (talk < 0.02) return;
++                    if (theirs == null) { if (mine.StepAside(t, new(b.X - ux * 1.3, b.Y - uy * 1.3), talk, (float)facing)) mine.Met = id; return; }
++                    Point mid = Map.Between(a, b, 0.5);
++                    if (!mine.StepAside(t, new(mid.X - ux * 0.65, mid.Y - uy * 0.65), talk, (float)facing)) return;
++                    mine.Met = id;
++                    if (theirs.StepAside(t, new(mid.X + ux * 0.65, mid.Y + uy * 0.65), talk, (float)(facing + Math.PI))) theirs.Met = p.Id;
++                    return;
++                }
++            }
++        }
++        _outings = all; _outingsAt = Now;
++    }
++
++    /// <summary>Whether two ways come anywhere near each other at all.</summary>
++    static bool Near(List<Point> a, List<Point> b)
++    {
++        double ax0 = a.Min(p => p.X), ax1 = a.Max(p => p.X), ay0 = a.Min(p => p.Y), ay1 = a.Max(p => p.Y);
++        return b.Max(p => p.X) > ax0 - InSight && b.Min(p => p.X) < ax1 + InSight && b.Max(p => p.Y) > ay0 - InSight && b.Min(p => p.Y) < ay1 + InSight;
++    }
++
++    /// <summary>The hour's feet on the ground. A few walks are followed for all the rest; now and then the grass is seen to have grown.</summary>
++    void TreadGround()
++    {
++        _shunned = Bands.Count > 0 ? GatesShunned() : 0;
++        for (int i = (int)(Own(Now, 71) * Tread.OneIn); i < People.Count; i += Tread.OneIn)
++            if (People[i] is { Alive: true, Side: Side.Town } p && p.Place is not (Place.Road or Place.Warband) && Map.Distance(p.WasAt, Spot(p, p.Place)) is > 1 and < 4000) Ground.Walked(Ground.Way(p.WasAt, Spot(p, p.Place), p.Seed, _shunned));
++        if (Hour == 0 && Day % Tread.Every == 0) Ground.Grow(Houses.Count + TownPlan.InnPlots);
++    }
++}
+diff --git a/src/LivingWorld.Sim/Wayfinding.cs b/src/LivingWorld.Sim/Wayfinding.cs
+new file mode 100644
+index 0000000..2fecfe7
+--- /dev/null
++++ b/src/LivingWorld.Sim/Wayfinding.cs
+@@ -0,0 +1,483 @@
++using System.Collections.Concurrent;
++namespace LivingWorld.Sim;
++
++/// <summary>The numbers behind finding a way and wearing the ground.</summary>
++public static class Tread
++{
++    /// <summary>The wear grid: square cells of this many metres, from this corner, so many across and down.</summary>
++    public const int Cell = 4, West = -1800, North = -1700, Wide = 948, Deep = 924;
++    /// <summary>How much of a step bare earth saves, against rough grass.</summary>
++    public const double Easier = 0.45;
++    /// <summary>One walk in so many is followed over the ground. Each stands for the rest.</summary>
++    public const int OneIn = 400;
++    /// <summary>What a followed walk wears off the grass left in a cell, and what is left of the wear a day later.</summary>
++    public const float Wears = 0.18f, Keeps = 0.975f;
++    /// <summary>The ground is looked over again every so many days.</summary>
++    public const int Every = 2;
++    /// <summary>How much harder going the worst of the open ground is than the best: tussocks, hollows and wet patches.</summary>
++    public const double Uneven = 0.4, UnevenOutside = 1.0;
++    /// <summary>The same as <see cref="Easier"/> outside the walls, where the going is rougher and a beaten track worth more.</summary>
++    public const double EasierOutside = 0.62;
++}
++
++/// <summary>
++/// The ground people walk on. There are no roads. Everyone finds their own way round what stands in it, and would
++/// sooner walk where others have trodden the grass down, so paths come where many want to go and grow over when
++/// nobody does. Nothing here is drawn from a plan but the things that are in the way.
++/// </summary>
++public sealed class Ground
++{
++    const int TownSide = 420, TownAt = -840, Coarse = 3;
++    static readonly int TownX = (TownAt - Tread.West) / Tread.Cell, TownY = (TownAt - Tread.North) / Tread.Cell;
++
++    /// <summary>A stretch of ground cut into cells, with what a step over each costs. Nought is something in the way.</summary>
++    sealed class Field
++    {
++        public readonly int W, H, Size; public readonly double X0, Y0; public readonly byte[] Cost;
++        /// <summary>What a search writes down as it goes. Each thread has its own, so many can look for their way at once.</summary>
++        sealed class Notes
++        {
++            public int[] Far = Array.Empty<int>(), From = Array.Empty<int>(), Seen = Array.Empty<int>(), Cells = new int[4096], After = new int[4096];
++            public readonly int[] First = new int[Ring]; public int Run;
++            public const int Ring = 1024;
++        }
++        [ThreadStatic] static Notes? _notes;
++        public Field(int w, int h, int size, double x0, double y0) { W = w; H = h; Size = size; X0 = x0; Y0 = y0; Cost = new byte[w * h]; }
++        public bool Has(Point p) => p.X >= X0 && p.Y >= Y0 && p.X < X0 + W * Size && p.Y < Y0 + H * Size;
++        public int At(Point p) => Has(p) ? (int)((p.Y - Y0) / Size) * W + (int)((p.X - X0) / Size) : -1;
++        public Point Middle(int c) => new(X0 + (c % W + 0.5) * Size, Y0 + (c / W + 0.5) * Size);
++        public bool Open(Point p) { int c = At(p); return c >= 0 && Cost[c] > 0; }
++
++        /// <summary>The open cell nearest a spot, or -1 if there is none about.</summary>
++        public int Near(Point p)
++        {
++            int c = At(p);
++            if (c < 0 || Cost[c] > 0) return c;
++            int best = -1; double far = double.MaxValue; int cx = c % W, cy = c / W;
++            for (int r = 1; r <= 6 && best < 0; r++)
++                for (int y = Math.Max(0, cy - r); y <= Math.Min(H - 1, cy + r); y++)
++                    for (int x = Math.Max(0, cx - r); x <= Math.Min(W - 1, cx + r); x++)
++                        if (Cost[y * W + x] > 0 && Map.Distance(p, Middle(y * W + x)) is var d && d < far) { far = d; best = y * W + x; }
++            return best;
++        }
++
++        /// <summary>What it costs to get to one cell from every other.</summary>
++        public int[] Flow(int goal)
++        {
++            var far = new int[W * H]; Array.Fill(far, int.MaxValue);
++            // No step costs more than a couple of hundred, so a ring of buckets keeps the order.
++            const int Ring = 256; var ring = new List<int>[Ring];
++            for (int i = 0; i < Ring; i++) ring[i] = new();
++            far[goal] = 0; ring[0].Add(goal); int left = 1;
++            for (int d = 0; left > 0; d++)
++            {
++                var now = ring[d % Ring];
++                for (int i = 0; i < now.Count; i++)
++                {
++                    int c = now[i]; left--;
++                    if (far[c] != d) continue;
++                    for (int k = 0; k < 8; k++)
++                    {
++                        int n = Step(c, k); if (n < 0) continue;
++                        int to = d + Price(c, n, k);
++                        if (to < far[n]) { far[n] = to; ring[to % Ring].Add(n); left++; }
++                    }
++                }
++                now.Clear();
++            }
++            return far;
++        }
++
++        static readonly int[] DX = { 1, 0, -1, 0, 1, -1, -1, 1 }, DY = { 0, 1, 0, -1, 1, 1, -1, -1 };
++        /// <summary>The next cell one way, or -1 if it is off the edge, in the way, or past a corner that is.</summary>
++        public int Step(int c, int k)
++        {
++            int x = c % W + DX[k], y = c / W + DY[k];
++            if (x < 0 || y < 0 || x >= W || y >= H) return -1;
++            int n = y * W + x;
++            if (Cost[n] == 0) return -1;
++            if (k >= 4 && (Cost[y * W + c % W] == 0 || Cost[c / W * W + x] == 0)) return -1;
++            return n;
++        }
++        public int Price(int a, int b, int k) => k < 4 ? (Cost[a] + Cost[b]) >> 1 : (Cost[a] + Cost[b]) * 181 >> 8;
++
++        /// <summary>A way from cell to cell, looking mostly toward where it is going, as a person would. Null if there is none.</summary>
++        public List<int>? Way(int start, int goal)
++        {
++            var notes = _notes ??= new Notes();
++            if (notes.Far.Length < W * H) { notes.Far = new int[W * H]; notes.From = new int[W * H]; notes.Seen = new int[W * H]; }
++            int run = ++notes.Run, gx = goal % W, gy = goal / W;
++            int[] far = notes.Far, from = notes.From, seen = notes.Seen, first = notes.First;
++            int Ahead(int c) { int dx = Math.Abs(c % W - gx), dy = Math.Abs(c / W - gy); return 88 * Math.Max(dx, dy) + 36 * Math.Min(dx, dy); }
++            // Steps cost at most a couple of hundred, so what is still open always fits in a ring of buckets, cheapest first.
++            Array.Fill(first, -1); int used = 0, open = 0;
++            void Add(int c, int price)
++            {
++                if (used == notes.Cells.Length) { Array.Resize(ref notes.Cells, used * 2); Array.Resize(ref notes.After, used * 2); }
++                notes.Cells[used] = c; notes.After[used] = first[price % Notes.Ring]; first[price % Notes.Ring] = used++; open++;
++            }
++            far[start] = 0; from[start] = -1; seen[start] = run;
++            int now = Ahead(start); Add(start, now);
++            for (; open > 0; now++)
++            {
++                while (first[now % Notes.Ring] is >= 0 and var e)
++                {
++                    first[now % Notes.Ring] = notes.After[e]; open--;
++                    int c = notes.Cells[e];
++                    if (seen[c] < 0 && -seen[c] == run) continue;
++                    if (c == goal)
++                    {
++                        var way = new List<int>();
++                        for (int x = goal; x >= 0; x = from[x]) way.Add(x);
++                        way.Reverse(); return way;
++                    }
++                    seen[c] = -run;         // settled
++                    for (int k = 0; k < 8; k++)
++                    {
++                        int n = Step(c, k);
++                        if (n < 0 || seen[n] == -run) continue;
++                        int to = far[c] + Price(c, n, k);
++                        if (seen[n] == run && to >= far[n]) continue;
++                        seen[n] = run; far[n] = to; from[n] = c; Add(n, Math.Max(now, to + Ahead(n)));
++                    }
++                }
++            }
++            return null;
++        }
++
++        /// <summary>What it costs to walk straight between two spots, or -1 if something is in the way.</summary>
++        public double Straight(Point a, Point b)
++        {
++            double d = Map.Distance(a, b), sum = 0; int n = Math.Max(1, (int)(d / Size * 1.7));
++            for (int i = 0; i <= n; i++) { int c = At(Map.Between(a, b, i / (double)n)); if (c < 0 || Cost[c] == 0) return -1; sum += Cost[c]; }
++            return sum / (n + 1) * d / Size;
++        }
++
++        /// <summary>Cuts the corners off a way made of cells wherever going straight is no harder.</summary>
++        public void Ease(List<int> way, List<Point> into)
++        {
++            for (int i = 0; i < way.Count;)
++            {
++                var a = Middle(way[i]); into.Add(a);
++                if (i == way.Count - 1) break;
++                int best = i + 1; double cost = 0; var last = a;
++                for (int j = i + 1; j < way.Count && j <= i + 10; j++)
++                {
++                    var b = Middle(way[j]);
++                    cost += Map.Distance(last, b) / Size * (Cost[way[j]] + Cost[way[j - 1]]) / 2; last = b;
++                    double straight = Straight(a, b);
++                    if (straight < 0) { if (j > i + 3) break; continue; }
++                    if (straight <= cost * 1.01) best = j;
++                }
++                i = best;
++            }
++        }
++    }
++
++    // ---- what is in the way ----
++
++    static readonly Point[] Gates = TownPlan.Gates;
++    /// <summary>What stands for good: walls, landmarks, stalls and the river. Shared by every world.</summary>
++    static readonly bool[] Standing = Raise();
++    static readonly Dictionary<Point, Plot> PlotAt = TownPlan.Plots.GroupBy(p => p.At).ToDictionary(g => g.Key, g => g.First());
++
++    static readonly bool[] Within = Enumerable.Range(0, Tread.Wide / Coarse * (Tread.Deep / Coarse)).Select(c => TownPlan.InTown(new(Tread.West + (c % (Tread.Wide / Coarse) + 0.5) * Tread.Cell * Coarse, Tread.North + (c / (Tread.Wide / Coarse) + 0.5) * Tread.Cell * Coarse))).ToArray();
++
++    /// <summary>The lie of the land: how rough each cell is, from 0 to 255. Rises and dips of several sizes, with no pattern to them.</summary>
++    static readonly byte[] Lie = Enumerable.Range(0, Tread.Wide * Tread.Deep).Select(c =>
++    {
++        double x = c % Tread.Wide, y = c / Tread.Wide, sum = 0;
++        foreach (var (size, share) in new[] { (37, 0.5), (15, 0.3), (6, 0.2) })
++        {
++            int ix = (int)(x / size), iy = (int)(y / size); double fx = x / size - ix, fy = y / size - iy;
++            fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
++            double top = World.Own(ix, iy, size) * (1 - fx) + World.Own(ix + 1, iy, size) * fx, bottom = World.Own(ix, iy + 1, size) * (1 - fx) + World.Own(ix + 1, iy + 1, size) * fx;
++            sum += share * (top * (1 - fy) + bottom * fy);
++        }
++        return (byte)(255 * Math.Clamp((sum - 0.25) * 2, 0, 1));
++    }).ToArray();
++
++    static Point MiddleOf(int c) => new(Tread.West + (c % Tread.Wide + 0.5) * Tread.Cell, Tread.North + (c / Tread.Wide + 0.5) * Tread.Cell);
++
++    static bool[] Raise()
++    {
++        var solid = new bool[Tread.Wide * Tread.Deep];
++        for (int c = 0; c < solid.Length; c++)
++        {
++            var p = MiddleOf(c); double r = TownPlan.Radius(p);
++            if (r < TownPlan.WallRadius + 10 && r > 500 && Math.Abs(r - TownPlan.WallAt(Map.Bearing(p))) < 4) solid[c] = Gates.All(g => Map.Distance(g, p) > 9);
++            if (Math.Abs(p.Y - Map.RiverNorth) < 12 && p.X < Map.RiverEast + 12) solid[c] = Math.Abs(p.X) > 6;
++            if (Math.Abs(p.X - Map.RiverEast) < 12 && p.Y < Map.RiverNorth + 12) solid[c] = Math.Abs(p.Y) > 6;
++        }
++        void Round(Point at, double reach)
++        {
++            int n = (int)(reach / Tread.Cell) + 1, cx = (int)((at.X - Tread.West) / Tread.Cell), cy = (int)((at.Y - Tread.North) / Tread.Cell);
++            for (int y = cy - n; y <= cy + n; y++) for (int x = cx - n; x <= cx + n; x++)
++                if (x >= 0 && y >= 0 && x < Tread.Wide && y < Tread.Deep && Map.Distance(MiddleOf(y * Tread.Wide + x), at) < reach) solid[y * Tread.Wide + x] = true;
++        }
++        foreach (var m in TownPlan.Landmarks) if (m.Plan != "market_hall") Round(m.At, m.Reach);       // the hall is open underneath
++        foreach (var s in TownPlan.Stalls) Round(s.At, 2);
++        return solid;
++    }
++
++    // ---- one world's ground ----
++
++    readonly float[] _wear;
++    readonly bool[] _solid;
++    readonly Field _town = new(TownSide, TownSide, Tread.Cell, TownAt, TownAt), _land = new(Tread.Wide / Coarse, Tread.Deep / Coarse, Tread.Cell * Coarse, Tread.West, Tread.North);
++    /// <summary>What it costs to get to the market and to each gate from everywhere in town. Thought over again one at a time.</summary>
++    readonly int[][] _to = new int[Gates.Length + 1][];
++    /// <summary>The same over the open land, to the far side of each gate and of each bridge.</summary>
++    readonly int[][] _out = new int[Gates.Length + 2][];
++    readonly ConcurrentDictionary<(int, int), List<int>?> _known = new();
++    int _built, _next;
++
++    Ground(float[] wear, int built)
++    {
++        _wear = wear; _solid = (bool[])Standing.Clone();
++        while (_built < built) Block(TownPlan.Plots[_built++]);
++        Weigh();
++    }
++
++    void Block(Plot plot)
++    {
++        double cos = Math.Cos(plot.Facing), sin = Math.Sin(plot.Facing);
++        int cx = (int)((plot.At.X - Tread.West) / Tread.Cell), cy = (int)((plot.At.Y - Tread.North) / Tread.Cell);
++        for (int y = cy - 2; y <= cy + 2; y++) for (int x = cx - 2; x <= cx + 2; x++)
++        {
++            var p = MiddleOf(y * Tread.Wide + x); double dx = p.X - plot.At.X, dy = p.Y - plot.At.Y;
++            if (Math.Abs(dx * cos + dy * sin) < 4.6 && Math.Abs(dy * cos - dx * sin) < 4.6) { _solid[y * Tread.Wide + x] = true; _wear[y * Tread.Wide + x] = 0; }
++        }
++    }
++
++    /// <summary>Works out afresh what each cell costs to cross.</summary>
++    void Weigh()
++    {
++        for (int y = 0; y < TownSide; y++)
++            for (int x = 0; x < TownSide; x++)
++            {
++                int c = (y + TownY) * Tread.Wide + x + TownX;
++                bool beside = _solid[c - 1] || _solid[c + 1] || _solid[c - Tread.Wide] || _solid[c + Tread.Wide];      // nobody walks along a house wall by choice
++                _town.Cost[y * TownSide + x] = _solid[c] ? (byte)0 : (byte)(100 * (1 + Tread.Uneven * (Lie[c] / 255.0 - 0.5)) * (1 - Tread.Easier * _wear[c]) + (beside ? 25 : 0));
++            }
++        for (int y = 0; y < _land.H; y++)
++            for (int x = 0; x < _land.W; x++)
++            {
++                int solid = 0; float wear = 0; int lie = Lie[(y * Coarse + 1) * Tread.Wide + x * Coarse + 1];
++                for (int j = 0; j < Coarse; j++) for (int i = 0; i < Coarse; i++) { int c = (y * Coarse + j) * Tread.Wide + x * Coarse + i; if (_solid[c]) solid++; wear = Math.Max(wear, _wear[c]); }
++                _land.Cost[y * _land.W + x] = solid > 1 || Within[y * _land.W + x] ? (byte)0 : (byte)(100 * (1 + Tread.UnevenOutside * (lie / 255.0 - 0.5)) * (1 - Tread.EasierOutside * wear));
++            }
++        _known.Clear();
++    }
++    void Think(int hub) => _to[hub] = _town.Flow(_town.Near(hub == 0 ? Map.Market : InsideOf(hub - 1)));
++
++    void ThinkOut(int hub) => _out[hub] = _land.Flow(_land.Near(hub < Gates.Length ? OutsideOf(hub) : hub == Gates.Length ? FarNorth : FarEast));
++    static readonly Point FarNorth = new(0, Map.RiverNorth + 26), FarEast = new(Map.RiverEast + 26, 0);
++
++    static Point InsideOf(int gate) => TownPlan.InsideWall(Map.Bearing(Gates[gate]), 10);
++    static Point OutsideOf(int gate) => TownPlan.InsideWall(Map.Bearing(Gates[gate]), -18);
++
++    // ---- how old towns begin ----
++
++    static readonly ConcurrentDictionary<int, Lazy<Ground>> Trodden = new();
++    /// <summary>The ground of a town with so many plots built on, already trodden by those who lived there before the story starts.</summary>
++    public static Ground Of(int built)
++    {
++        built = Math.Min(built, TownPlan.Plots.Length);
++        var old = Trodden.GetOrAdd(built, n => new(() => Settle(n))).Value;
++        var ground = new Ground((float[])old._wear.Clone(), built);
++        for (int i = 0; i < ground._to.Length; i++) ground._to[i] = old._to[i];
++        for (int i = 0; i < ground._out.Length; i++) ground._out[i] = old._out[i];
++        return ground;
++    }
++
++    static Ground Settle(int built)
++    {
++        var g = new Ground(new float[Tread.Wide * Tread.Deep], built);
++        var rng = new Rng(20261224);
++        for (int round = 0; round < 6; round++)
++        {
++            for (int i = 0; i < g._wear.Length; i++) g._wear[i] *= 0.7f;
++            ThinkAll();
++            for (int i = 0; i < 700; i++)
++            {
++                Point home = TownPlan.Plots[rng.Next(built)].At; double what = rng.Unit();
++                Point to = what < 0.35 ? TownPlan.Stalls[rng.Next(TownPlan.Stalls.Length)].Front : what < 0.65 ? TownPlan.Plots[rng.Next(built)].At
++                    : what < 0.87 ? Map.Scatter(rng.Next(520), Map.Farms, 25) : what < 0.95 ? Map.Scatter(rng.Next(160), Map.Forest, 27) : Map.Scatter(rng.Next(9), Map.Mine, 17);
++                g.Walked(g.Way(home, to, i), 0.2f);
++            }
++            g.Weigh();
++        }
++        ThinkAll();
++        return g;
++        void ThinkAll() => Parallel.For(0, g._to.Length + g._out.Length, i => { if (i < g._to.Length) g.Think(i); else g.ThinkOut(i - g._to.Length); });
++    }
++
++    // ---- living ground ----
++
++    /// <summary>How worn a spot is: nought for grass, one for bare earth.</summary>
++    public float WearAt(Point p) => p.X < Tread.West || p.Y < Tread.North || p.X >= Tread.West + Tread.Wide * Tread.Cell || p.Y >= Tread.North + Tread.Deep * Tread.Cell ? 0
++        : _wear[(int)((p.Y - Tread.North) / Tread.Cell) * Tread.Wide + (int)((p.X - Tread.West) / Tread.Cell)];
++    /// <summary>The whole wear grid, row by row from the north-west corner, 0 for grass to 255 for bare earth. A fresh copy.</summary>
++    public byte[] Worn() { var all = new byte[_wear.Length]; for (int i = 0; i < all.Length; i++) all[i] = (byte)(_wear[i] * 255); return all; }
++    /// <summary>Goes up by one whenever the grass has grown and the picture of the ground is worth drawing again.</summary>
++    public int Version { get; private set; }
++
++    /// <summary>True where somebody could stand.</summary>
++    public bool Open(Point p) => p.X < Tread.West || p.Y < Tread.North || p.X >= Tread.West + Tread.Wide * Tread.Cell || p.Y >= Tread.North + Tread.Deep * Tread.Cell
++        || !_solid[(int)((p.Y - Tread.North) / Tread.Cell) * Tread.Wide + (int)((p.X - Tread.West) / Tread.Cell)];
++
++    /// <summary>Wears the ground under somebody's feet.</summary>
++    public void Walked(List<Point> path, float wears = Tread.Wears)
++    {
++        int last = -1;
++        for (int i = 1; i < path.Count; i++)
++        {
++            double d = Map.Distance(path[i - 1], path[i]);
++            if (d > 3000) continue;         // the far road is off this ground
++            for (double at = 0; at < d; at += Tread.Cell / 2.0)
++            {
++                var p = Map.Between(path[i - 1], path[i], at / d);
++                if (p.X < Tread.West || p.Y < Tread.North || p.X >= Tread.West + Tread.Wide * Tread.Cell || p.Y >= Tread.North + Tread.Deep * Tread.Cell) continue;
++                int c = (int)((p.Y - Tread.North) / Tread.Cell) * Tread.Wide + (int)((p.X - Tread.West) / Tread.Cell);
++                if (c == last || _solid[c]) continue;
++                last = c; _wear[c] += (1 - _wear[c]) * wears;
++            }
++        }
++    }
++
++    /// <summary>A day or two go by: grass grows, new houses are in the way, and people think again about one of the ways they know.</summary>
++    public void Grow(int built)
++    {
++        float keeps = MathF.Pow(Tread.Keeps, Tread.Every);
++        for (int i = 0; i < _wear.Length; i++) _wear[i] *= keeps;
++        built = Math.Min(built, TownPlan.Plots.Length);
++        while (_built < built) Block(TownPlan.Plots[_built++]);
++        Weigh();
++        if (_next < _to.Length) Think(_next); else ThinkOut(_next - _to.Length);
++        _next = (_next + 1) % (_to.Length + _out.Length);
++        Version++;
++    }
++
++    // ---- finding a way ----
++
++    /// <summary>
++    /// The way one person takes. Two people between the same doors need not agree: where several ways are about as good,
++    /// each has their own liking.
++    /// </summary>
++    /// <param name="who">The walker's own number, for their likings.</param>
++    /// <param name="shun">Gates they will not go near, one bit for each.</param>
++    public List<Point> Way(Point from, Point to, int who, int shun = 0)
++    {
++        var path = new List<Point> { from };
++        var start = Door(from); var end = Door(to);
++        if (start != from) path.Add(start);
++        bool a = TownPlan.InTown(from), b = TownPlan.InTown(to);
++        if (a && b) InTown(path, start, end, who);
++        else if (a) { int g = GateFor(start, end, who, shun); Follow(path, g + 1, start, who, false); path.Add(Gates[g]); OverLand(path, OutsideOf(g), end, who, g, -1); }
++        else if (b)
++        {
++            int g = GateFor(end, start, who, shun);
++            OverLand(path, start, OutsideOf(g), who, -1, g); path.Add(Gates[g]);
++            var back = new List<Point>(); Follow(back, g + 1, end, who, false); back.Reverse(); path.AddRange(back);
++        }
++        else OverLand(path, start, end, who, -1, -1);
++        if (end != to) path.Add(end);
++        path.Add(to);
++        return path;
++    }
++
++    /// <summary>The step before a house's door, or the spot itself if it is not a house.</summary>
++    static Point Door(Point p) => PlotAt.TryGetValue(p, out var plot) ? new(p.X + 6.5 * Math.Cos(plot.Facing), p.Y + 6.5 * Math.Sin(plot.Facing)) : p;
++
++    int GateFor(Point inside, Point outside, int who, int shun)
++    {
++        int c = _town.Near(inside), best = 0; double least = double.MaxValue;
++        for (int g = 0; g < Gates.Length; g++)
++        {
++            if (c < 0 || _to[g + 1][c] == int.MaxValue) continue;
++            var gate = OutsideOf(g); var bridge = Map.BridgeBetween(gate, outside);
++            // Beyond the wall they reckon as the crow flies, and further where the town itself is between.
++            double beyond = bridge is { } x ? Map.Distance(gate, x) + Map.Distance(x, outside) : Map.Distance(gate, outside);
++            double cost = _to[g + 1][c] * Tread.Cell / 100.0 + beyond * 0.85 + ((shun >> g & 1) != 0 ? 5000 : 0);
++            cost *= 0.96 + 0.08 * World.Own(who, g, 61);
++            if (cost < least) { least = cost; best = g; }
++        }
++        return best;
++    }
++
++    void InTown(List<Point> path, Point start, Point end, int who)
++    {
++        double near = _town.Straight(start, end);
++        if (near >= 0 && Map.Distance(start, end) < 60) return;        // it is just over there
++        if (TownPlan.OnSquare(end)) { Follow(path, 0, start, who, true); return; }
++        if (TownPlan.OnSquare(start)) { var back = new List<Point>(); Follow(back, 0, end, who, true); back.Reverse(); path.AddRange(back); return; }
++        int a = _town.Near(start), b = _town.Near(end);
++        if (a >= 0 && b >= 0 && _town.Way(a, b) is { } way) _town.Ease(way, path);
++    }
++
++    /// <summary>Walks downhill toward the market or a gate.</summary>
++    void Follow(List<Point> path, int hub, Point from, int who, bool toSquare)
++    {
++        int c = _town.Near(from);
++        if (c < 0) return;
++        var way = Downhill(_town, _to[hub], c, who, toSquare) ?? _town.Way(c, _town.Near(hub == 0 ? Map.Market : InsideOf(hub - 1)));
++        if (way != null) _town.Ease(way, path);
++    }
++
++    /// <summary>Where two steps are nearly as good, liking decides, and goes on deciding the same way for a while. Null from somewhere cut off.</summary>
++    static List<int>? Downhill(Field field, int[] far, int c, int who, bool toSquare)
++    {
++        if (far[c] == int.MaxValue) return null;
++        var way = new List<int> { c };
++        for (int guard = 0; guard < 4000 && far[c] > 0; guard++)
++        {
++            if (toSquare && TownPlan.OnSquare(field.Middle(c), -3)) break;
++            int best = -1; double least = double.MaxValue;
++            for (int k = 0; k < 8; k++)
++            {
++                int n = field.Step(c, k);
++                if (n < 0 || far[n] >= far[c]) continue;
++                double cost = far[n] + field.Price(c, n, k) + 26 * World.Own(who, n / field.W / 9 * 1000 + n % field.W / 9, k);
++                if (cost < least) { least = cost; best = n; }
++            }
++            if (best < 0) break;
++            way.Add(c = best);
++        }
++        return way;
++    }
++
++    /// <summary>Over the open land, by the bridge if the river is between. The gates it starts from or ends at are given if there are any.</summary>
++    void OverLand(List<Point> path, Point start, Point end, int who, int fromGate, int toGate)
++    {
++        path.Add(start);
++        if (Map.BridgeBetween(start, end) is { } bridge)
++        {
++            bool north = bridge == Map.NorthBridge, startsOver = north ? start.Y > Map.RiverNorth : start.X > Map.RiverEast;
++            Point far = north ? FarNorth : FarEast, near = north ? new(0, bridge.Y - 26) : new(bridge.X - 26, 0);
++            int over = Gates.Length + (north ? 0 : 1);
++            if (startsOver) { Across(path, start, far, who, -1, over); path.Add(far); path.Add(near); Across(path, near, end, who, -1, toGate); }
++            else { Across(path, start, near, who, fromGate, -1); path.Add(near); path.Add(far); Across(path, far, end, who, over, -1); }
++        }
++        else Across(path, start, end, who, fromGate, toGate);
++        path.Add(end);
++    }
++
++    void Across(List<Point> path, Point start, Point end, int who, int fromHub, int toHub)
++    {
++        if (!_land.Has(start) || !_land.Has(end)) return;
++        int a = _land.Near(start), b = _land.Near(end);
++        if (a < 0 || b < 0 || a == b) return;
++        List<int>? way = null;
++        if (toHub >= 0) way = Downhill(_land, _out[toHub], a, who, false);
++        else if (fromHub >= 0) { way = Downhill(_land, _out[fromHub], b, who, false); way?.Reverse(); }
++        if (way == null)
++        {
++            if (!_known.TryGetValue((a, b), out way)) { if (_known.Count > 20000) _known.Clear(); _known[(a, b)] = way = _land.Way(a, b); }
++            if (way == null) return;
++        }
++        var eased = new List<Point>(); _land.Ease(way, eased);
++        // The first and last cells are where they already stand.
++        for (int i = 1; i < eased.Count - 1; i++) path.Add(eased[i]);
++    }
++}
+diff --git a/src/LivingWorld.Sim/World.cs b/src/LivingWorld.Sim/World.cs
+index a2010d5..ca2fb91 100644
+--- a/src/LivingWorld.Sim/World.cs
++++ b/src/LivingWorld.Sim/World.cs
+@@ -78,6 +78,7 @@ public sealed partial class World
+             BeginDay();
+         }
+         StepContracts();
++        TreadGround();
+     }
+ 
+     int _order;
+diff --git a/tests/LivingWorld.Tests/WayfindingTests.cs b/tests/LivingWorld.Tests/WayfindingTests.cs
+new file mode 100644
+index 0000000..933d0db
+--- /dev/null
++++ b/tests/LivingWorld.Tests/WayfindingTests.cs
+@@ -0,0 +1,95 @@
++using LivingWorld.Sim;
++namespace LivingWorld.Tests;
++
++public class FindingTheirWay
++{
++    static readonly World W = Lived();
++    static World Lived() { var w = new World(new WorldOptions { Seed = 3 }); w.RunDays(6); while (w.Hour != 10) w.StepHour(); return w; }
++    static Point Home(int n) => TownPlan.Plots[(100 + n * 37) % 3000].At;
++
++    [Fact]
++    public void Ways_go_round_houses_and_through_gates()
++    {
++        int blocked = 0, seen = 0;
++        for (int i = 0; i < 300; i++)
++        {
++            var to = i % 3 == 0 ? Home(i + 7) : i % 3 == 1 ? TownPlan.Stalls[i % TownPlan.Stalls.Length].Front : Map.Scatter(i, Map.Farms, 25);
++            var way = W.Ground.Way(Home(i), to, i);
++            Assert.Equal((Home(i), to), (way[0], way[^1]));
++            for (int k = 3; k < way.Count - 2; k++)
++            {
++                seen++; if (!W.Ground.Open(Map.Between(way[k - 1], way[k], 0.5))) blocked++;
++                if (TownPlan.InTown(way[k - 1]) != TownPlan.InTown(way[k])) Assert.Contains(TownPlan.Gates, g => TownPlan.FromLine(g, way[k - 1], way[k]) < 12);
++            }
++        }
++        Assert.True(blocked < seen * 0.01, $"{blocked} of {seen}");
++    }
++
++    [Fact]
++    public void Feet_make_paths_and_grass_takes_them_back()
++    {
++        var ground = Ground.Of(3440);
++        Point a = new(-1500, 900), b = new(-1100, 1000), middle = Map.Between(a, b, 0.5);
++        Assert.True(ground.WearAt(middle) < 0.05);
++        for (int i = 0; i < 30; i++) ground.Walked(new() { a, b });
++        float worn = ground.WearAt(middle);
++        Assert.True(worn > 0.9);
++        for (int i = 0; i < 60; i++) ground.Grow(3440);
++        Assert.True(ground.WearAt(middle) < worn * 0.1);
++    }
++
++    [Fact]
++    public void People_would_sooner_use_a_worn_path()
++    {
++        var ground = Ground.Of(3440);
++        Point a = new(-1650, 700), b = new(-1000, 1000), by = new(-1330, 960);
++        double Off(List<Point> way) => Enumerable.Range(1, way.Count - 1).Min(i => TownPlan.FromLine(by, way[i - 1], way[i]));
++        double before = Off(ground.Way(a, b, 1));
++        for (int i = 0; i < 40; i++) ground.Walked(new() { a, by, b });
++        ground.Grow(3440);
++        double after = Off(ground.Way(a, b, 1));
++        Assert.True(after < 26 && after <= before, $"passes {before:0} m away before the path was there and {after:0} m after");
++    }
++
++    [Fact]
++    public void Two_people_need_not_go_the_same_way()
++    {
++        int differ = 0;
++        for (int i = 0; i < 60; i++) if (!W.Ground.Way(Home(i), Map.Market, 1).SequenceEqual(W.Ground.Way(Home(i), Map.Market, 2))) differ++;
++        Assert.True(differ > 20, $"{differ} of 60");
++    }
++
++    [Fact]
++    public void They_keep_away_from_a_gate_with_trolls_before_it()
++    {
++        Point home = TownPlan.InsideWall(0.05, 60), mine = Map.Mine;
++        double Near(List<Point> way, Point gate) => Enumerable.Range(1, way.Count - 1).Min(i => TownPlan.FromLine(gate, way[i - 1], way[i]));
++        Assert.True(Near(W.Ground.Way(home, mine, 1), TownPlan.EastGate) < 12);
++        Assert.True(Near(W.Ground.Way(home, mine, 1, shun: 1), TownPlan.EastGate) > 12);
++    }
++
++    [Fact]
++    public void They_stop_on_the_way_and_friends_who_meet_stand_together()
++    {
++        var w = new World(new WorldOptions { Seed = 5 }); w.RunDays(8); while (w.Hour != 9) w.StepHour();
++        var frames = new FrameMaker(w); int stops = 0, met = 0;
++        for (int h = 0; h < 8; h++)
++        {
++            var f = frames.Next();
++            for (int i = 0; i < f.Count; i++)
++            {
++                var x = f.Walkers[i];
++                if (x.Path == null || x.Look >= Look.Troll) continue;
++                Assert.True(x.Start >= 0 && x.Stop <= 1.0001);
++                if (x.Halts == null) continue;
++                stops++;
++                foreach (var halt in x.Halts) { x.At((halt.From + halt.Until) / 2, out _, out _, out bool moving); Assert.False(moving); }
++                // What is seen and what the rules go by are the same.
++                x.At(0.5, out var seen, out _, out _);
++                if (Map.Distance(x.From, w.OutingOf(w.People[x.Id])!.Path[0]) < 0.01) Assert.True(Map.Distance(seen, w.PositionOf(w.People[x.Id], 0.5)) < 4);
++                if (w.OutingOf(w.People[x.Id]) is { Met: >= 0 }) met++;
++            }
++        }
++        Assert.True(stops > 500 && met > 40, $"{stops} stopped on the way, {met} to talk");
++    }
++}
+-- 
+2.43.0
+

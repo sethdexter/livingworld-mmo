@@ -1,0 +1,43 @@
+From 81625a11aae5836b9072ce1ee504abb89fe526bc Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 06:12:45 +0000
+Subject: [PATCH] Online, the page says how much of a night's lodging a let bed
+ is
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ src/LivingWorld.Net/DealingsHome.cs           | 3 ++-
+ tests/LivingWorld.Net.Tests/SharedBuilding.cs | 2 +-
+ 2 files changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/src/LivingWorld.Net/DealingsHome.cs b/src/LivingWorld.Net/DealingsHome.cs
+index a98eb3f2d..1c7b33e56 100644
+--- a/src/LivingWorld.Net/DealingsHome.cs
++++ b/src/LivingWorld.Net/DealingsHome.cs
+@@ -62,7 +62,8 @@ sealed partial class Dealings
+         if (h == null) return; var place = _realm.Places[h.Place]; int let = _realm.BedsLet(h), fit = _realm.BedsFit(h);
+         string who = h.Host >= 0 ? $"{_realm.Souls[h.Host].Name} keeps the house for {h.Wage} a day out of the box." : _realm.DoorKept(h) ? "You open the door yourself while you are about." : "[color=#d08770]Nobody opens the door while you are away.[/color]";
+         string warm = _realm.Season == 3 && fit < let ? $" [color=#d08770]Only {fit} can be kept warm tonight: a guest's fire wants its logs in a chest by the bed.[/color]" : "";
+-        rows.Add(new($"{(bed.Let ? "This bed is let. " : "")}{(let == 1 ? "One bed" : $"{let} beds")} of yours at {place.Name} {(let == 1 ? "is" : "are")} let at {Coin(h.Asks)} a night; a bed goes for about {_realm.GoesFor(place)} there.{warm} {who}\nIn the box: {Coin(h.Till)} coins. {h.Guests} guests so far{(h.LastNight > 0 ? $", {h.LastNight} last night" : "")}.{(h.Word != "" && h.WordOn >= _realm.Day - 3 ? $"\n[color=#c9a227]{h.Word}[/color]" : "")}",
++        double part = bed.Let ? _realm.Shelters(bed) : 1; string shelter = part >= 0.995 ? "" : part < 0.05 ? " [color=#d08770]With nothing round or over it this bed is no lodging to a traveller: they can lie under the sky for nothing.[/color]" : $" [color=#d08770]To a traveller this bed is {Math.Round(part * 100)}% of a night's lodging: {(_realm.RoofOver(Me, bed.At) is < 0.99 ? "the room is open to the sky" : _realm.Leaks(Me) > 0 ? "the roof lets the weather in" : "the room stands open")}. They pay for as much.[/color]";
++        rows.Add(new($"{(bed.Let ? "This bed is let. " : "")}{(let == 1 ? "One bed" : $"{let} beds")} of yours at {place.Name} {(let == 1 ? "is" : "are")} let at {Coin(h.Asks)} a night; a bed goes for about {_realm.GoesFor(place)} there.{shelter}{warm} {who}\nIn the box: {Coin(h.Till)} coins. {h.Guests} guests so far{(h.LastNight > 0 ? $", {h.LastNight} last night" : "")}.{(h.Word != "" && h.WordOn >= _realm.Day - 3 ? $"\n[color=#c9a227]{h.Word}[/color]" : "")}",
+             new Knob("bedprice:-1", "Ask less", h.Asks > 1), new Knob("bedprice:1", "Ask more", true), new Knob("bedbox:-1", "Empty the box", h.Till > 0), new Knob("bedbox:1", "Put 100 in", Me.Coins >= 100)));
+         var keep = new Knob("bedlet:0", "Keep this bed for yourself", bed.Let);
+         rows.Add(h.Host >= 0 ? new(Faint("With too little in the box for their day they go home."), new Knob("bedhost:0", "Send them home", true), keep)
+diff --git a/tests/LivingWorld.Net.Tests/SharedBuilding.cs b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+index 0aee32540..964e24d01 100644
+--- a/tests/LivingWorld.Net.Tests/SharedBuilding.cs
++++ b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+@@ -96,7 +96,7 @@ public class SharedBuilding
+         var (host, a, b, both, ann, bob, _, _) = Site(); using var h = host; using var p = a; using var q = b; var r = host.Realm; Knob? On(Visit v, string id) => v.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Id == id).Cast<Knob?>().FirstOrDefault(); bool Can(string id) => On(a, id) is { Can: true };
+         Point? spot = null; foreach (var s in r.Places.Where(s => s.Living && s.Market.Seat == s.Id)) for (int i = 0; i < 4000 && spot == null; i++) { var c = new Point(Math.Round((s.Centre.X + (9 + i * 0.02) * Math.Cos(i * 2.4)) / 2) * 2 + 1, Math.Round((s.Centre.Y + (9 + i * 0.02) * Math.Sin(i * 2.4)) / 2) * 2 + 1); if (r.WhyNotBuild(ann, c) == null && r.PlaceAt(c) == s) spot = c; } Assert.True(spot != null, "no ground by a market"); var at = spot!.Value;
+         Place(host, a, at); a.PutUp(a.Who, "floor_plank", (float)at.X, (float)-at.Y, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 1))); ann.Take(Ware.Tool, 1); ann.Take(Ware.Cloth, 1); a.PutUp(a.Who, "bed", (float)at.X, (float)-at.Y, 0, 0); Assert.True(Until(host, both, () => r.OwnBeds.Count == 1));
+-        long all = r.CountCoins(); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("your bed"))); a.Do("use"); Assert.True(Until(host, both, () => Can("bedlet:1") && a.Page!.Title == "Your bed")); a.Do("bedlet:1"); Assert.True(Until(host, both, () => Can("bedprice:1") && Can("bedbox:1"))); var inn = Assert.Single(r.Hostels); int asks = inn.Asks; a.Do("bedprice:1"); Assert.True(Until(host, both, () => inn.Asks > asks)); a.Do("bedbox:1"); Assert.True(Until(host, both, () => inn.Till == 100));
++        long all = r.CountCoins(); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("your bed"))); a.Do("use"); Assert.True(Until(host, both, () => Can("bedlet:1") && a.Page!.Title == "Your bed")); a.Do("bedlet:1"); Assert.True(Until(host, both, () => Can("bedprice:1") && Can("bedbox:1"))); Assert.Contains(a.Page!.Lines, l => l.Text.Contains("no lodging to a traveller")); var inn = Assert.Single(r.Hostels); int asks = inn.Asks; a.Do("bedprice:1"); Assert.True(Until(host, both, () => inn.Asks > asks)); a.Do("bedbox:1"); Assert.True(Until(host, both, () => inn.Till == 100));
+         Place(host, b, new(at.X + 0.6, at.Y)); b.Do("mine"); Assert.True(Until(host, both, () => b.Page != null)); Assert.Null(On(b, "bedbox:-1")); b.Do("bedbox:-1"); b.Do("bedlet:0"); Until(host, both, () => false, 0.5); Assert.Equal(100, inn.Till); Assert.Equal(1, r.BedsLet(inn));
+         a.Do("bedhost:1"); Assert.True(Until(host, both, () => inn.Host >= 0 && Can("bedhost:0")), "nobody to hire"); a.Do("bedhost:0"); Assert.True(Until(host, both, () => inn.Host < 0)); Assert.True(Until(host, both, () => Can("bedbox:-1"))); a.Do("bedbox:-1"); Assert.True(Until(host, both, () => inn.Till == 0)); a.Do("bedlet:0"); Assert.True(Until(host, both, () => r.BedsLet(inn) == 0)); Assert.Equal(all, r.CountCoins());
+         // Let again, another player pays for the night, once, and has the coins back if the keeper changes their mind.
+-- 
+2.43.0
+

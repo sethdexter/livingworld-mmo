@@ -1,0 +1,450 @@
+From c5c37ffb2d12b16d7a6cd7390d4e1d91ab1c5f1b Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 10:27:02 +0000
+Subject: [PATCH] 73: how to play, and notes from players to whoever keeps the
+ land
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/HudOnline.cs                        | 14 +++++++++-
+ godot/OnlineDoor.cs                       |  1 +
+ godot/OnlineMain.cs                       | 33 +++++++++++++++++------
+ godot/TradeBox.cs                         |  4 +--
+ src/LivingWorld.Net/Dealings.cs           |  4 +--
+ src/LivingWorld.Net/DealingsChest.cs      | 10 +++----
+ src/LivingWorld.Net/DealingsCraft.cs      |  8 +++---
+ src/LivingWorld.Net/DealingsLand.cs       |  6 ++---
+ src/LivingWorld.Net/DealingsSwap.cs       |  2 +-
+ src/LivingWorld.Net/Host.cs               | 22 ++++++++++++++-
+ src/LivingWorld.Net/Protocol.cs           |  6 ++---
+ src/LivingWorld.Net/Visit.cs              |  2 ++
+ src/LivingWorld.Sim/Realm/RealmPlayer.cs  |  2 ++
+ tests/LivingWorld.Net.Tests/SharedLand.cs | 14 ++++++++++
+ tools/Play with friends.txt               |  5 ++++
+ 15 files changed, 103 insertions(+), 30 deletions(-)
+
+diff --git a/godot/HudOnline.cs b/godot/HudOnline.cs
+index 10b6cad0f..2d83a069f 100644
+--- a/godot/HudOnline.cs
++++ b/godot/HudOnline.cs
+@@ -6,9 +6,21 @@ namespace LivingWorld.View;
+ // The same panels for somebody playing on a server: a clock nobody can stop, and pages the server has written.
+ public partial class RealmHud
+ {
+-    const string OnlineHelp = "WASD walks  ·  Shift runs  ·  F does what is nearest  ·  J you and your jobs  ·  L land and beasts  ·  K workshop  ·  X rides  ·  G takes up a weapon, then click or V strikes and the right button holds up a shield  ·  B builds  ·  Enter speaks to those near  ·  Q and E turn  ·  wheel zooms";
++    const string OnlineHelp = "F1 how to play  ·  F2 a note about the game  ·  WASD walks  ·  F does what is nearest  ·  J you and your jobs  ·  L land and beasts  ·  K workshop  ·  B builds  ·  G takes up a weapon  ·  Enter speaks to those near";
+     /// <summary>Puts away what only the master of a land has a use for: the pace, the skips, the chronicle.</summary>
+     public void BeOnline() { SetAfoot(true); _buttons["pause"].GetParent<Control>().Visible = false; _footHelp.Text = OnlineHelp; }
++    /// <summary>The page that tells somebody new what there is to do and which key does it. It is the game's own, and the server knows nothing of it.</summary>
++    public void SetGuide() => SetSheet(new("How to play", "Nobody gives you a task here. The people of this land live their own lives, and you live among them.", new Line[]
++    {
++        new($"{K("W A S D")} walk, {K("Shift")} runs, {K("Q E")} turn the view, the wheel zooms. {K("F")} does what is nearest: the words at the bottom say what."),
++        new($"First, drink at a brook or a well, and get bread. Press {K("F")} at a village's well to hear who needs work done and who has a bed. An arrow then shows the way."),
++        new($"{K("J")} is you, {K("L")} your land and beasts, {K("K")} your workshop. {K("B")} builds, {K("H")} hunts, {K("C")} gathers, {K("X")} rides."),
++        new("You deal with everybody alike: put down what you give, pick what you want for it, and agree."),
++        new($"{K("G")} takes up a weapon, a click strikes, the right button holds up a shield. Guards come for whoever does wrong. Whoever is killed drops all they carry."),
++        new($"{K("Enter")} speaks to those near. {K("F2")} sends a note about the game, if something breaks or makes no sense, to whoever opened this land."),
++        new($"An hour here is ten minutes of yours, and the land goes on without you. {K("F1")} shows this again.")
++    }));
++    static string K(string key) => $"[color=#e3a857]{key}[/color]";
+     public void SetStatus(string text) { if (_top.Text != text) _top.Text = text; }
+     public void SetSheet(Sheet? page) { if (page == null) HideFolk(); else SetFolk(page.Title, page.Note, page.Lines.Select(l => new TownRow(l.Text, l.Knobs.Select(k => (k.Id, k.Label, k.Can)).ToArray())).ToList(), page.Box); }
+ }
+diff --git a/godot/OnlineDoor.cs b/godot/OnlineDoor.cs
+index 7453a3c83..f7308e116 100644
+--- a/godot/OnlineDoor.cs
++++ b/godot/OnlineDoor.cs
+@@ -45,6 +45,7 @@ public partial class OnlineDoor : CanvasLayer
+         _own = Press(copied ? "Open the copy of this land" : "Open this land to others", OpenThis, all);
+         _open = Press(kept ? "Open the other shared land, as it was left" : "Open a new land (sixteen years are grown first, which takes a few minutes)", () => { if (Guarded()) { Wait(); Sharing.Start(Sharing.LandFile, null, _far.ButtonPressed); } }, all);
+         all.AddChild(new HSeparator()); _says = Say("", 17, all); _says.Visible = false;
++        if (new[] { Sharing.CopyOf(Behind.Seed), Sharing.LandFile }.Select(Host.NotesOf).Where(File.Exists).OrderByDescending(File.GetLastWriteTime).FirstOrDefault() is { } notes) Press("Read what players have noted down", () => { if (OS.ShellOpen(notes) != Error.Ok) Tell("The notes are in " + notes); }, all);
+         Press("Back", Back, all);
+     }
+ 
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index fd46d00bf..a0c4edf74 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -17,7 +17,7 @@ public partial class OnlineMain : Node3D
+ {
+     Visit _visit = null!;
+     Rig _rig = null!; Houses _houses = null!; Crowd _crowd = null!; Land _land = null!; Player _me = null!;
+-    (string Host, int Port) _sought; RealmHud _hud = null!; Label _said = null!, _wait = null!; ColorRect _dark = null!; LineEdit _speak = null!;
++    (string Host, int Port) _sought; RealmHud _hud = null!; Label _said = null!, _wait = null!; ColorRect _dark = null!; LineEdit _speak = null!, _note = null!; bool _guide;
+     Frame? _frame; double _goneAt = -1; bool _begun; double _time, _stoodAt; string? _shots; Vector2 _lean; bool _shield;
+     readonly List<(double At, string Text)> _talk = new(); readonly List<Crowd.Extra> _extras = new();
+ 
+@@ -38,7 +38,7 @@ public partial class OnlineMain : Node3D
+             if (args[i] == "--lean") _lean = args[i + 1] == "east" ? new(1, 0) : new(0, 1);
+         }
+         if (To is { } to) (host, port, password) = to;
+-        AddChild(_hud = new RealmHud { Visible = false }); _hud.BeOnline(); _hud.Command = id => _visit.Do(id == "folk:close" ? "close" : id);
++        AddChild(_hud = new RealmHud { Visible = false }); _hud.BeOnline(); _hud.Command = id => { if (_guide && id == "folk:close") Guide(false); else _visit.Do(id == "folk:close" ? "close" : id); };
+         var layer = new CanvasLayer(); AddChild(layer);
+         var root = new Control { Theme = new Theme { DefaultFont = GD.Load<FontFile>("res://fonts/Alegreya.ttf"), DefaultFontSize = 18 }, MouseFilter = Control.MouseFilterEnum.Ignore };
+         root.SetAnchorsPreset(Control.LayoutPreset.FullRect); layer.AddChild(root);
+@@ -55,17 +55,31 @@ public partial class OnlineMain : Node3D
+         _speak.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.Minsize, 14);
+         _speak.TextSubmitted += text => { if (text.Trim() != "") _visit.Say(text); _speak.Clear(); _speak.Visible = false; _speak.ReleaseFocus(); };
+ 
++        _note = new LineEdit { PlaceholderText = "A note on the game for whoever opened this land: what broke, or what made no sense. Enter sends it", MaxLength = Protocol.NoteAtMost, CustomMinimumSize = new Vector2(900, 0), Visible = false }; root.AddChild(_note);
++        _note.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.CenterBottom, Control.LayoutPresetMode.Minsize); _note.GrowHorizontal = Control.GrowDirection.Both; _note.Position -= new Vector2(0, 150); _note.AddThemeStyleboxOverride("normal", new StyleBoxFlat { BgColor = new Color(0.05f, 0.045f, 0.04f, 0.96f), ContentMarginLeft = 12, ContentMarginRight = 12, ContentMarginTop = 8, ContentMarginBottom = 8 });
++        _note.TextSubmitted += text => { if (text.Trim() != "") _visit.Note(text); _note.Clear(); _note.Visible = false; _note.ReleaseFocus(); };
++
+         if (_shots == null) AddAway(root);
+ 
+         _lands = new(Kept, name, host, port); _visit = new Visit(host, port, password: password, who: key => _lands.For(key, Anyway));
+         _visit.Turned += f => { bool again = _frame is { } was && was.Day == f.Day && was.Hour == f.Hour; _frame = f; if (_begun) { _houses.Take(f); if (!again) _land.Take(f); } };
+         _visit.Put += at => { if (!_begun) return; if (_downAt >= 0) { _downAt = -1; _me.Rest(); } _me.Teleport(Main.V(at), _me.Facing); };
+         _visit.Said += (who, text) => { if (who > 0) _spoke = who; _talk.Add((_time, who == 0 ? $"You say: {text}" : $"Somebody near you says: {text}")); };
+-        _visit.Paged += _hud.SetSheet; _visit.Told += text => { _hud.Flash(text); _told.Add(text); };
++        _visit.Paged += page => { if (page == null && _guide) return; _guide = false; _hud.SetSheet(page); }; _visit.Told += text => { _hud.Flash(text); _told.Add(text); };
+         _visit.Felt += Feel; _visit.Saw += Hears; _visit.Lost += Loses; _visit.Site += Answered;
+         if (_shots != null) RunShots(_shots);
+     }
+ 
++    /// <summary>Whether they are typing something, so that no letter of it is taken for a key.</summary>
++    bool Typing => _speak.Visible || _note.Visible;
++    static string GuideSeen => System.IO.Path.Combine(Kept, "guide-seen");
++    /// <summary>Shows how to play, or puts it away. The first time anybody comes into a shared land it is there by itself.</summary>
++    void Guide(bool shows) { _guide = shows; if (shows) { _visit.Do("close"); _hud.SetGuide(); } else _hud.SetSheet(null); }
++    void GuideAtFirst()
++    {
++        if (_shots != null || System.IO.File.Exists(GuideSeen)) return; Guide(true);
++        try { System.IO.Directory.CreateDirectory(Kept); System.IO.File.WriteAllText(GuideSeen, ""); } catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException) { GD.PrintErr(e); }
++    }
+     /// <summary>Where it is kept which lands the player has been to, and what each knows them by.</summary>
+     static string Kept => ProjectSettings.GlobalizePath("user://online");
+     KnownLands _lands = null!;
+@@ -80,7 +94,7 @@ public partial class OnlineMain : Node3D
+         AddChild(_land = new Land { Name = "Land" }); _land.Begin(_visit.Land, _houses.Kit); _land.Blocked = p => _houses.OnPlot(p, 1.5);
+         AddChild(_crowd = new Crowd { Name = "Crowd" }); AddChild(_me = new Player { Name = "Player" }); _me.Ladders = _houses.Ladders = new Ladders();
+         _houses.Take(_frame!); _land.Take(_frame!); _me.Teleport(Main.V(_visit.At)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid();
+-        BeginBuild(); _rig.OnFoot = true; _rig.Jump(_me.Feet + new Vector3(0, 1.1f, 0), 24, 0.5f, false); _wait.Visible = _dark.Visible = false; _hud.Visible = true; _begun = true;
++        BeginBuild(); _rig.OnFoot = true; _rig.Jump(_me.Feet + new Vector3(0, 1.1f, 0), 24, 0.5f, false); _wait.Visible = _dark.Visible = false; _hud.Visible = true; _begun = true; GuideAtFirst();
+     }
+ 
+     public override void _Process(double delta)
+@@ -97,7 +111,7 @@ public partial class OnlineMain : Node3D
+         if (_frame == null) return;
+         if (!_begun) Begin(); if (_shots == null) Outside();
+ 
+-        var before = _me.Feet; var wish = _speak.Visible || Rooted ? Vector3.Zero : Wish(); bool run = !_speak.Visible && Input.IsKeyPressed(Key.Shift) || _blunders;
++        var before = _me.Feet; var wish = Typing || Rooted ? Vector3.Zero : Wish(); bool run = !Typing && Input.IsKeyPressed(Key.Shift) || _blunders;
+         Busying(wish); Fighting((float)delta); _me.Swifter = _visit.Stands.Swifter; _me.Seat = _visit.Stands.Along.Riding ? Saddle : 0;
+         if (_visit.Gone == null) _me.Step((float)delta, wish, run);
+         if (Protocol.Deep(_visit.Land, _frame, MyPoint) && !Protocol.Deep(_visit.Land, _frame, new Point(before.X, -before.Z))) { _me.GlobalPosition = before; _me.Goal = null; }
+@@ -175,14 +189,16 @@ public partial class OnlineMain : Node3D
+ 
+     public override void _UnhandledInput(InputEvent e)
+     {
+-        if (!_begun || !_speak.Visible && BuildInput(e)) return;
++        if (!_begun || !Typing && BuildInput(e)) return;
+         if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click && _visit.Stands.Arm != Arm.None) StrikeAt(click.Position);
+         else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp }) _rig.Zoom(1 / 1.12f);
+         else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelDown }) _rig.Zoom(1.12f);
+         else if (e is InputEventKey { Pressed: true, Echo: false } key)
+         {
+-            if (key.Keycode is Key.Enter or Key.KpEnter && !_speak.Visible) { _speak.Visible = true; _speak.GrabFocus(); GetViewport().SetInputAsHandled(); }
+-            else if (key.Keycode == Key.Escape) { if (_speak.Visible) { _speak.Visible = false; _speak.ReleaseFocus(); } else _visit.Do("close"); }
++            if (key.Keycode is Key.Enter or Key.KpEnter && !Typing) { _speak.Visible = true; _speak.GrabFocus(); GetViewport().SetInputAsHandled(); }
++            else if (key.Keycode == Key.Escape) { if (_speak.Visible) { _speak.Visible = false; _speak.ReleaseFocus(); } else if (_note.Visible) { _note.Visible = false; _note.ReleaseFocus(); } else if (_guide) Guide(false); else _visit.Do("close"); }
++            else if (key.Keycode == Key.F1) Guide(!_guide);
++            else if (key.Keycode == Key.F2 && !Typing) { _note.Visible = true; _note.GrabFocus(); GetViewport().SetInputAsHandled(); }
+             else if (key.Keycode == Key.F) _visit.Do("use"); else if (key.Keycode == Key.J) _visit.Do("mine"); else if (key.Keycode == Key.H) _visit.Do("hunt"); else if (key.Keycode == Key.C) _visit.Do("gather"); else if (key.Keycode == Key.L) _visit.Do("land"); else if (key.Keycode == Key.K) _visit.Do("shop"); else if (key.Keycode == Key.X) _visit.Do("horse"); else if (key.Keycode == Key.G) _visit.Do("arm"); else if (key.Keycode == Key.V) Strike(_me.Facing);
+             else if (key.Keycode == Key.F11) DisplayServer.WindowSetMode(DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
+         }
+@@ -202,6 +218,7 @@ public partial class OnlineMain : Node3D
+         if (OS.GetCmdlineUserArgs().Contains("--chest")) { while (!_begun && _visit.Gone == null) await Wait(0.5); if (OS.GetCmdlineUserArgs().Contains("--tell")) await Telling(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--bounty")) await Bounty(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--peace")) await Peace(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--evening")) await Evening(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--door")) await Doorstep(Wait, Snap); else await Coffer(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--wayward")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wayward(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--hired")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(8); await Hired(Wait, Snap); GetTree().Quit(0); return; }
++        if (OS.GetCmdlineUserArgs().Contains("--guide")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); Guide(true); await Wait(1); await Snap("1-guide"); Guide(false); _note.Visible = true; _note.Text = "I could not find the well."; await Wait(0.5); await Snap("2-note"); _note.EmitSignal(LineEdit.SignalName.TextSubmitted, _note.Text); await Wait(1.5); await Snap("3-noted"); GD.PrintErr($"guide: told '{string.Join(" / ", _told)}'"); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--gift")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Gift(Wait, Snap); GetTree().Quit(0); return; }
+         for (int i = 0; i < 240 && (!_begun || Friend == null && !OS.GetCmdlineUserArgs().Contains("--trolls")) && _visit.Gone == null; i++) { if (_begun) { _visit.Say("Is anybody there?"); if (i % 8 == 7) _me.Goal = Main.V(_frame!.Places.OrderByDescending(p => p.People).First().Centre); } await Wait(0.6); } _me.Goal = null; _visit.Say("Here."); await Wait(0.6);
+         if (!_begun) { GD.PrintErr("online: never got in: " + _visit.Gone); GetTree().Quit(1); return; }
+diff --git a/godot/TradeBox.cs b/godot/TradeBox.cs
+index 266cb2233..781f883e0 100644
+--- a/godot/TradeBox.cs
++++ b/godot/TradeBox.cs
+@@ -51,9 +51,9 @@ public partial class TradeBox : VBoxContainer
+         }
+         foreach (var p in box.Pledges) if (_pledges.TryGetValue(p.Id, out var at)) { at.Text = p.Put ? "✓" : p.Yours ? "do it" : "take it"; at.GetNode<Label>("../Words/Name").AddThemeColorOverride("font_color", p.Put ? Gold : Plain); }
+         _heads[0].Text = "You give"; _heads[1].Text = "You get"; _stamp = box.Stamp;
+-        Set("coins", "Coins", $"you have {box.Purse:N0}", box.Coins, box.Purse); foreach (var g in box.Yours) Set($"put:{(int)g.What}", $"{g.Have} {Realm.Named(g.What)}", g.Worth, g.Put, g.Have);
++        Set("coins", "Coins", $"you have {box.Purse:N0}", box.Coins, box.Purse); foreach (var g in box.Yours) Set($"put:{(int)g.What}", $"{Realm.Counted(g.Have, g.What)}", g.Worth, g.Put, g.Have);
+         var wants = box.Yours.Where(g => g.Have == 0).Select(g => $"{Realm.Named(g.What)} ({g.Worth})").ToArray(); _wants.Text = wants.Length == 0 ? "" : $"They would also take {string.Join(", ", wants)}."; _wants.Visible = wants.Length > 0;
+-        Set("theirs", "Coins", box.TheirPurse >= 0 ? $"they have {box.TheirPurse:N0}" : "", box.TheirCoins, box.TheirPurse >= 0 ? box.TheirPurse : 1_000_000); foreach (var g in box.Theirs) Set($"lift:{(int)g.What}", box.Take ? $"{g.Have} {Realm.Named(g.What)}" : Large(Realm.Named(g.What)), box.Take ? g.Worth : "", g.Put, g.Have);
++        Set("theirs", "Coins", box.TheirPurse >= 0 ? $"they have {box.TheirPurse:N0}" : "", box.TheirCoins, box.TheirPurse >= 0 ? box.TheirPurse : 1_000_000); foreach (var g in box.Theirs) Set($"lift:{(int)g.What}", box.Take ? $"{Realm.Counted(g.Have, g.What)}" : Large(Realm.Named(g.What)), box.Take ? g.Worth : "", g.Put, g.Have);
+         _says.Text = box.Says; _shake.Disabled = !box.Can; _even.Visible = !box.Named && box.Take; _even.Disabled = !box.Even; _clear.Disabled = box.Coins == 0 && box.TheirCoins == 0 && !box.Yours.Any(g => g.Put > 0) && !(box.Take && box.Theirs.Any(g => g.Put > 0)) && !box.Pledges.Any(p => p.Put);
+         void Lamp(Label l, bool on, string who) { l.Text = on ? $"{who} agree" : ""; l.AddThemeColorOverride("font_color", Agreed); } Lamp(_you, box.Shook, "You"); Lamp(_they, box.TheyShook, "They");
+         for (int i = 0; i < 2; i++) { float tall = Mathf.Clamp(_sides[i].GetCombinedMinimumSize().Y, 60, Tall); if (Mathf.Abs(_scrolls[i].CustomMinimumSize.Y - tall) > 0.5f) _scrolls[i].CustomMinimumSize = new Vector2(Side, tall); }
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index bc48ec3e1..859d34633 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -131,7 +131,7 @@ sealed partial class Dealings
+         // Nobody works, or goes in at a door, from the saddle.
+         if (Me.Riding && (_busy != Busy.None || _realm.Houses.Exists(h => h.Household >= 0 && Map.Distance(h.Pitch.Door, At) < 1.6))) _realm.Mount(Me, false);
+         if (_toLand is { } to && (to.Holder?.Keeper != Me || Map.Distance(to.At, At) < 6)) _toLand = null;
+-        string way = _toLand != null ? "your strip" : _marchAt != null && _march != null ? $"the trolls, by {By(_march)}" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {t.Job.Count - t.Did} {Realm.Named(t.Job.What)}" : "";
++        string way = _toLand != null ? "your strip" : _marchAt != null && _march != null ? $"the trolls, by {By(_march)}" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {Realm.Counted(t.Job.Count - t.Did, t.Job.What)}" : "";
+         string purse = $"{Me.Coins:N0} coins  ·  {Me.Weight} of {Me.Limit} kg{(Me.DaysHungry > 0 ? $"  ·  hungry, {Me.DaysHungry} {(Me.DaysHungry == 1 ? "day" : "days")}" : "")}{(Me.DaysDry > 0 ? Me.DaysDry == 1 ? "  ·  thirsty" : $"  ·  parched, {Me.DaysDry} days" : "")}{(Me.Health < 100 ? $"  ·  {(Me.Limps ? "badly hurt" : "hurt")}, {Me.Health} of 100" : "")}{(Me.Hooded ? "  ·  hood up" : "")}";
+         return new(_busy != Busy.None ? "" : Look().Prompt, purse, way, _toLand?.At ?? (_march != null ? _marchAt : null) ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse), (float)Me.Swifter, InHand, Me.Limps, Me.Has(Stuff.Plank), Me.Has(Stuff.Block));
+     }
+@@ -264,7 +264,7 @@ sealed partial class Dealings
+ 
+     Sheet MyPage()
+     {
+-        var pack = Enum.GetValues<Ware>().Where(w => Me.Has(w) > 0).Select(w => $"{Me.Has(w)} {Realm.Named(w)}").ToList(); var lines = new List<Line>();
++        var pack = Enum.GetValues<Ware>().Where(w => Me.Has(w) > 0).Select(w => $"{Realm.Counted(Me.Has(w), w)}").ToList(); var lines = new List<Line>();
+         if (Me.Health < 100) lines.Add(new($"You are hurt, {Me.Health} of 100. It mends by itself if you eat, slowly, and faster with herbs on it.", new Knob("bind", "Bind it with a bundle of herbs", Me.Has(Ware.Herb) > 0)));
+         lines.Add(new($"To fight with you have {string.Join(", ", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => w.Name).DefaultIfEmpty("nothing"))}."));
+         if (ShutIn()) lines.Add(new("[color=#d08770]You are shut in: there is no way out of here on foot.[/color] With some scraping you could get over the wall.", new Knob("climbout", "Climb out", true)));
+diff --git a/src/LivingWorld.Net/DealingsChest.cs b/src/LivingWorld.Net/DealingsChest.cs
+index 6b89f588b..c7c9724fd 100644
+--- a/src/LivingWorld.Net/DealingsChest.cs
++++ b/src/LivingWorld.Net/DealingsChest.cs
+@@ -49,11 +49,11 @@ sealed partial class Dealings
+     {
+         var inside = Enum.GetValues<Ware>().Where(w => c.Has(w) > 0).ToList(); var stowed = c.Stowed.ToList(); double within = _realm.Within(c);
+         string stands = Stands(within, _realm.RoofOver(c.Keeper, c.At)); bool mine = c.Keeper == Me;
+-        rows.Add(new($"In {(mine ? "your" : "the")} chest: {string.Join(", ", new[] { $"{Coin(c.Coins)} coins" }.Concat(inside.Select(w => $"{c.Has(w)} {Realm.Named(w)}")).Concat(stowed.Select(a => Combat.Of(a).Name)))}. {c.Weight:0} of {Chest.Holds:0} kg. {(c.Locked ? "It is locked." : "It has no lock.")} {stands}\n{Faint("What is in it does not fall with you. Food in it still goes off, and a hungry neighbour, a troll or another player may come for it.")}{(mine ? News(c) : "")}",
++        rows.Add(new($"In {(mine ? "your" : "the")} chest: {string.Join(", ", new[] { $"{Coin(c.Coins)} coins" }.Concat(inside.Select(w => $"{Realm.Counted(c.Has(w), w)}")).Concat(stowed.Select(a => Combat.Of(a).Name)))}. {c.Weight:0} of {Chest.Holds:0} kg. {(c.Locked ? "It is locked." : "It has no lock.")} {stands}\n{Faint("What is in it does not fall with you. Food in it still goes off, and a hungry neighbour, a troll or another player may come for it.")}{(mine ? News(c) : "")}",
+             new Knob("chestcoins:1", "Put your coins in", Me.Coins > 0), new Knob("chestcoins:-1", "Take the coins out", c.Coins > 0)));
+         var pack = Enum.GetValues<Ware>().Where(w => Me.Has(w) > 0 && !Callings.Service(w) && w != Ware.Beast).ToList();
+-        if (pack.Count > 0) rows.Add(new("Put in from your pack", pack.Select(w => new Knob($"chestin:{(int)w}", $"{Me.Has(w)} {Realm.Named(w)}", c.Weight + Callings.Weighs[(int)w] <= Chest.Holds)).ToArray()));
+-        if (inside.Count > 0) rows.Add(new("Take out", inside.Select(w => new Knob($"chestout:{(int)w}", $"{c.Has(w)} {Realm.Named(w)}", true)).ToArray()));
++        if (pack.Count > 0) rows.Add(new("Put in from your pack", pack.Select(w => new Knob($"chestin:{(int)w}", $"{Realm.Counted(Me.Has(w), w)}", c.Weight + Callings.Weighs[(int)w] <= Chest.Holds)).ToArray()));
++        if (inside.Count > 0) rows.Add(new("Take out", inside.Select(w => new Knob($"chestout:{(int)w}", $"{Realm.Counted(c.Has(w), w)}", true)).ToArray()));
+         var arms = Combat.Weapons.Where(x => x.Arm != Arm.None && Me.Owns(x.Arm)).Select(x => new Knob($"cheststow:{(int)x.Arm}", $"Lay by {x.Name}", true)).Concat(stowed.Distinct().Select(a => new Knob($"chestarm:{(int)a}", $"Take {Combat.Of(a).Name}", !Me.Owns(a)))).ToArray();
+         if (arms.Length > 0) rows.Add(new("Weapons", arms));
+         if (!mine) return;
+@@ -70,8 +70,8 @@ sealed partial class Dealings
+             case "chestmake": return _realm.MakeChest(Me, at) != null ? "It is made, and stands where you stood." : _realm.WhyNoChest(Me, at) ?? "It cannot be made here.";
+             case "chestbreak": return _realm.BreakUp(Me, at) ? "You take it apart and keep the planks." : "It is not empty.";
+             case "chestcoins": long moved = _realm.MoveCoins(InUse(at), Me, N(1) > 0 ? Me.Coins : -(InUse(at)?.Coins ?? 0)); return moved > 0 ? $"{moved:N0} coins into the chest." : moved < 0 ? $"{-moved:N0} coins out of it." : "There is nothing to move.";
+-            case "chestin": int n = _realm.PutIn(InUse(at), Me, (Ware)N(1), 10_000); return n > 0 ? $"{n} {Realm.Named((Ware)N(1))} into the chest." : "It will not hold any more.";
+-            case "chestout": int m = _realm.TakeOut(InUse(at), Me, (Ware)N(1), 10_000); return m > 0 ? $"{m} {Realm.Named((Ware)N(1))}." : "You cannot carry any more.";
++            case "chestin": int n = _realm.PutIn(InUse(at), Me, (Ware)N(1), 10_000); return n > 0 ? $"{Realm.Counted(n, (Ware)N(1))} into the chest." : "It will not hold any more.";
++            case "chestout": int m = _realm.TakeOut(InUse(at), Me, (Ware)N(1), 10_000); return m > 0 ? $"{Realm.Counted(m, (Ware)N(1))}." : "You cannot carry any more.";
+             case "cheststow": return _realm.Stow(InUse(at), Me, (Arm)N(1)) ? "You lay it in the chest." : "It will not hold any more.";
+             case "chestarm": return _realm.Unstow(InUse(at), Me, (Arm)N(1)) ? "You take it up again." : "You have one on you.";
+             case "chestshare": return !_realm.Share(Me, at, N(1) > 0) ? "That has changed." : N(1) > 0 ? "Those you let build with you may use it now." : "It is yours alone again.";
+diff --git a/src/LivingWorld.Net/DealingsCraft.cs b/src/LivingWorld.Net/DealingsCraft.cs
+index 8703420cf..50c78ec55 100644
+--- a/src/LivingWorld.Net/DealingsCraft.cs
++++ b/src/LivingWorld.Net/DealingsCraft.cs
+@@ -4,7 +4,7 @@ namespace LivingWorld.Net;
+ // A workshop, the guilds, dressing stone, and coin put up against trolls. The rules are in RealmBench, RealmGuild, RealmBuilt and RealmMuster.
+ sealed partial class Dealings
+ {
+-    static string Stuffs(IEnumerable<(Ware W, double N)> all) => string.Join(", ", all.Select(k => $"{Math.Ceiling(k.N - 0.01):0} {Realm.Named(k.W)}"));
++    static string Stuffs(IEnumerable<(Ware W, double N)> all) => string.Join(", ", all.Select(k => $"{Realm.Counted(Math.Ceiling(k.N - 0.01), k.W)}"));
+ 
+     void ShopPage(List<Line> rows, out string title, out string note)
+     {
+@@ -19,14 +19,14 @@ sealed partial class Dealings
+                 if (paid) rows.Add(new($"You have {c.KitName} for today. A skilled hand makes {Stuffs(c.Makes)} in a day{(c.Takes.Length > 0 ? $" out of {Stuffs(c.Takes)}" : "")}. You are {(skill < 0.7 ? "a beginner" : skill < 0.95 ? "getting the hang of it" : "good at it")}.", ("atwork", "Work", left >= 0.01)));
+                 else if (_realm.BenchesToHire(me, at).Where(b => b.Family == x.Lent && b.Job == x.Job).ToList() is { Count: > 0 } again) rows.Add(new($"It stands idle today. They want [color=#e3a857]{again[0].Price:N0}[/color] for the day.", ("benches", "Ask for it", true)));
+                 else rows.Add(new("[color=#998c75]They need it themselves today.[/color]"));
+-                var lying = Enum.GetValues<Ware>().Where(w => !Callings.Service(w) && x.Has(w) > 0).ToList(); if (lying.Count > 0) rows.Add(new($"By the bench: {string.Join(", ", lying.Select(w => $"{x.Has(w)} {Realm.Named(w)}"))}.", ("clearbench", "Take it", lying.Any(w => me.RoomFor(w) > 0))));
++                var lying = Enum.GetValues<Ware>().Where(w => !Callings.Service(w) && x.Has(w) > 0).ToList(); if (lying.Count > 0) rows.Add(new($"By the bench: {string.Join(", ", lying.Select(w => $"{Realm.Counted(x.Has(w), w)}"))}.", ("clearbench", "Take it", lying.Any(w => me.RoomFor(w) > 0))));
+                 rows.Add(new("", ("leaveshop", "Give it back", true))); return;
+             }
+-            if (!x.Gear.Ready) { var lacks = Realm.Lacks(x); rows.Add(new(lacks.Count > 0 ? $"For {c.KitName} you still need {string.Join(", ", lacks.Select(k => $"{k.N} {Realm.Named(k.W)}"))}." : $"Everything for {c.KitName} is here. It takes some days to put together.", ("atwork", "Work on it", left >= 0.01))); }
++            if (!x.Gear.Ready) { var lacks = Realm.Lacks(x); rows.Add(new(lacks.Count > 0 ? $"For {c.KitName} you still need {string.Join(", ", lacks.Select(k => $"{Realm.Counted(k.N, k.W)}"))}." : $"Everything for {c.KitName} is here. It takes some days to put together.", ("atwork", "Work on it", left >= 0.01))); }
+             else
+             {
+                 rows.Add(new($"You have {c.KitName}{(x.Gear.Worn >= 1 ? ", worn out" : x.Gear.Worn > 0.6 ? ", much worn" : "")}. A skilled hand makes {Stuffs(c.Makes)} in a day{(c.Takes.Length > 0 ? $" out of {Stuffs(c.Takes)}" : "")}. You are {(skill < 0.7 ? "a beginner" : skill < 0.95 ? "getting the hang of it" : "good at it")}.", ("atwork", "Work", left >= 0.01)));
+-                var lies = Enum.GetValues<Ware>().Where(w => !Callings.Service(w) && x.Has(w) > 0).ToList(); if (lies.Count > 0) rows.Add(new($"By the bench: {string.Join(", ", lies.Select(w => $"{x.Has(w)} {Realm.Named(w)}"))}.", ("clearbench", "Take it", lies.Any(w => me.RoomFor(w) > 0))));
++                var lies = Enum.GetValues<Ware>().Where(w => !Callings.Service(w) && x.Has(w) > 0).ToList(); if (lies.Count > 0) rows.Add(new($"By the bench: {string.Join(", ", lies.Select(w => $"{Realm.Counted(x.Has(w), w)}"))}.", ("clearbench", "Take it", lies.Any(w => me.RoomFor(w) > 0))));
+                 // Somebody else at the bench: what lies there for them, what is in the till, and what a day is worth to you.
+                 var mine = c.Takes.Where(t => me.Has(t.W) > 0).ToList(); if (mine.Count > 0) rows.Add(new($"What lies by the bench is there for whoever works at it.", ("layby", $"Lay your {string.Join(" and ", mine.Select(t => Realm.Named(t.W)))} by the bench", true)));
+                 long wants = _realm.HandAsks(x); string work = c.Takes.Length == 0 ? "" : _realm.WorkLaidBy(x) < 0.05 ? " Nothing lies by the bench for them to work with." : $" There is work for about {Math.Max(1, _realm.WorkLaidBy(x)):0} {(_realm.WorkLaidBy(x) < 1.5 ? "day" : "days")} by the bench.";
+diff --git a/src/LivingWorld.Net/DealingsLand.cs b/src/LivingWorld.Net/DealingsLand.cs
+index 03f12a772..d51cbb037 100644
+--- a/src/LivingWorld.Net/DealingsLand.cs
++++ b/src/LivingWorld.Net/DealingsLand.cs
+@@ -31,7 +31,7 @@ sealed partial class Dealings
+                 rows.Add(new($"Your strip of {x.Size * Croft.Acre:0} square metres by {s.Name}: {state}.{(x.Tired ? " The ground is tired and wants a year of grass." : "")} In a fair year it brings about {brings} grain.", row.ToArray()));
+             }
+             bool near = _realm.AtHolding(me, at); var lies = Enum.GetValues<Ware>().Where(w => h.Has(w) > 0).ToList();
+-            if (lies.Count > 0 || near) rows.Add(new($"On your heap: {(lies.Count == 0 ? "nothing" : string.Join(", ", lies.Select(w => $"{h.Has(w)} {Realm.Named(w)}")))}.{(near ? "" : " [color=#998c75]You have to be there to take anything off it.[/color]")}",
++            if (lies.Count > 0 || near) rows.Add(new($"On your heap: {(lies.Count == 0 ? "nothing" : string.Join(", ", lies.Select(w => $"{Realm.Counted(h.Has(w), w)}")))}.{(near ? "" : " [color=#998c75]You have to be there to take anything off it.[/color]")}",
+                 lies.Where(_ => near).Select(w => new Knob($"heapup:{(int)w}", $"Take {Realm.Named(w)}", me.RoomFor(w) > 0)).Concat(near && me.Has(Ware.Grain) > 0 ? new Knob[] { ($"heapdown:{(int)Ware.Grain}", $"Put down {me.Has(Ware.Grain)} grain", true) } : Array.Empty<Knob>()).ToArray()));
+             if (h.Strips.Count > 0)
+             {
+@@ -78,8 +78,8 @@ sealed partial class Dealings
+             case "ground": if (_realm.GroundAt(me, at).Price > 0) return "This is another strip, and it costs more."; return _realm.TakeGround(me, at) is { } x ? x.Rough > 0 ? $"It is yours to work. First it has to be cleared: about {x.Rough:0.#} days." : "It is yours to work." : "There is no room to plough here after all.";
+             case "leaveland": if (Mine() is { } z) { _realm.LeaveGround(me, z); if (_toLand == z) _toLand = null; } return "You let it go.";
+             case "toland": _toLand = Mine(); return "The arrow shows the way.";
+-            case "heapup": int up = _realm.PickUp(me, at, (Ware)N(1), 10_000); return up > 0 ? $"{up} {Realm.Named((Ware)N(1))}." : "You cannot carry any more.";
+-            case "heapdown": int down = _realm.PutDown(me, at, (Ware)N(1), 10_000); return $"{down} {Realm.Named((Ware)N(1))} on the heap.";
++            case "heapup": int up = _realm.PickUp(me, at, (Ware)N(1), 10_000); return up > 0 ? $"{Realm.Counted(up, (Ware)N(1))}." : "You cannot carry any more.";
++            case "heapdown": int down = _realm.PutDown(me, at, (Ware)N(1), 10_000); return $"{Realm.Counted(down, (Ware)N(1))} on the heap.";
+             case "fieldhands": _realm.SeekHands(me, N(1), N(2)); return h!.Purse == 0 && N(1) > 0 ? "Nobody will come until you have put coins by to pay them." : "";
+             case "purse": _realm.FillPurse(me, N(1) < 0 ? -h!.Purse : N(1)); return "";
+             case "turnout": int out_ = _realm.TurnOut(me, at, 99); return out_ > 0 ? $"{(out_ == 1 ? "It goes" : "They go")} to graze with the rest." : _realm.PlaceAt(at, 1000) is { } v && _realm.NoGrass(me, v) is { } why ? why : "There is no village here to graze with.";
+diff --git a/src/LivingWorld.Net/DealingsSwap.cs b/src/LivingWorld.Net/DealingsSwap.cs
+index 498ace850..fd87d1149 100644
+--- a/src/LivingWorld.Net/DealingsSwap.cs
++++ b/src/LivingWorld.Net/DealingsSwap.cs
+@@ -130,7 +130,7 @@ sealed partial class Dealings
+     static string Told(string gave, string got) => gave == "" ? $"You are given {got}." : got == "" ? $"You hand over {gave}." : $"You give {gave} for {got}.";
+     static string List(int[] goods, long coins)
+     {
+-        var all = new List<string>(); for (int w = 0; w < goods.Length; w++) if (goods[w] > 0) all.Add($"{goods[w]} {Realm.Named((Ware)w)}"); if (coins > 0) all.Add($"{coins:N0} coins");
++        var all = new List<string>(); for (int w = 0; w < goods.Length; w++) if (goods[w] > 0) all.Add($"{Realm.Counted(goods[w], (Ware)w)}"); if (coins > 0) all.Add($"{coins:N0} coins");
+         return all.Count > 1 ? string.Join(", ", all.SkipLast(1)) + " and " + all[^1] : all.FirstOrDefault() ?? "";
+     }
+ }
+diff --git a/src/LivingWorld.Net/Host.cs b/src/LivingWorld.Net/Host.cs
+index dc627c255..ac0752dc0 100644
+--- a/src/LivingWorld.Net/Host.cs
++++ b/src/LivingWorld.Net/Host.cs
+@@ -36,7 +36,7 @@ public sealed partial class Host : IDisposable
+         public required NetPeer Peer; public required int Id; public required Sealed Line;
+         public Point At; public float Up, Facing; public Gait Gait;
+         /// <summary>How far they may still go before they have gone too fast, in metres.</summary>
+-        public double Leave = 4; public int Puts, Stepped; public double Says = 4;
++        public double Leave = 4; public int Puts, Stepped; public double Says = 4, NotedAt = -99;
+         /// <summary>Whether there was no way out on foot from where they are, when that was last looked at.</summary>
+         public bool ShutIn; public double ShutInAt = -9;
+         /// <summary>The last hour they have been sent.</summary>
+@@ -226,6 +226,7 @@ public sealed partial class Host : IDisposable
+             case Asks.Do:
+                 // Nobody presses more than this many buttons in a second. What is asked for is seen to in Step, in the order it came.
+                 string what = from.GetString(Protocol.DoAtMost); if (what.Length == 0 || g.Asks < 1 || g.Wants.Count >= 8) return; g.Asks--; g.Wants.Enqueue(what); return;
++            case Asks.Note: NoteDown(g, from.GetString(Protocol.NoteAtMost * 2)); return;
+             case Asks.Strike: Strike(g, from.GetFloat()); return;
+             case Asks.Hand: HearHand(g, from); return;
+             case Asks.Guard: g.Brawl.Guards = from.GetBool(); return;
+@@ -233,6 +234,25 @@ public sealed partial class Host : IDisposable
+         }
+     }
+ 
++    /// <summary>Where the notes of a land's players are kept, beside the land.</summary>
++    public static string NotesOf(string land) => land + ".notes.txt";
++    /// <summary>The most that is kept of notes, in bytes, so that nobody fills the disk with them.</summary>
++    const long NotesAtMost = 1_000_000;
++    /// <summary>What a player has to say about the game goes into a file for whoever keeps the land, with where and when in the land it was.</summary>
++    void NoteDown(Guest g, string text)
++    {
++        text = new string(text.Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Trim(); if (text.Length == 0 || text.Length > Protocol.NoteAtMost) return;
++        if (_time < g.NotedAt + 2) { g.Deals.Say("One at a time. Try again in a moment."); return; } g.NotedAt = _time;
++        int day = Math.Max(0, _now.Day); string where = Realm.Places.Where(p => p.Living).OrderBy(p => Map.Distance(p.Centre, g.At)).FirstOrDefault() is { } near ? $"{Map.Distance(near.Centre, g.At):0} m from {near.Name}" : "far from anybody";
++        string line = FormattableString.Invariant($"{DateTime.Now:yyyy-MM-dd HH:mm}  player {g.Who + 1}, year {day / World.DaysPerYear + 1}, day {day % World.DaysPerYear + 1}, {_now.Hour}:00, {where} ({g.At.X:0}, {g.At.Y:0}), line {g.Peer.Ping} ms: {text}");
++        try
++        {
++            if (_o.File is not { } land || new FileInfo(NotesOf(land)) is { Exists: true, Length: > NotesAtMost }) { g.Deals.Say("This land keeps no more notes."); return; }
++            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(land))!); File.AppendAllText(NotesOf(land), line + Environment.NewLine); g.Deals.Say("Noted. Whoever keeps this land can read it.");
++        }
++        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _log($"A note could not be kept: {e.Message}"); g.Deals.Say("It could not be written down."); }
++    }
++
+     // ---- what is sent ----
+ 
+     void Send(Guest g, NetDataWriter w, DeliveryMethod how = DeliveryMethod.ReliableOrdered) { var made = g.Line.Seal(w.AsReadOnlySpan(), how); g.Peer.Send(made, how); BytesOut += made.Length; }
+diff --git a/src/LivingWorld.Net/Protocol.cs b/src/LivingWorld.Net/Protocol.cs
+index 382d2c074..3575c174e 100644
+--- a/src/LivingWorld.Net/Protocol.cs
++++ b/src/LivingWorld.Net/Protocol.cs
+@@ -6,7 +6,7 @@ namespace LivingWorld.Net;
+ /// <summary>What the server tells a player's game.</summary>
+ enum Tells : byte { Welcome, Ground, Hour, Folk, Put, Heard, Stands, Page, Word, Things, Blow, Built, Site }
+ /// <summary>What a player's game tells the server. It may ask for anything; the server decides.</summary>
+-enum Asks : byte { At, Say, Do, Strike, Guard, Hand }
++enum Asks : byte { At, Say, Do, Strike, Guard, Hand, Note }
+ 
+ /// <summary>How somebody is moving, for others to see.</summary>
+ public enum Gait : byte { Stand, Walk, Run, Climb }
+@@ -14,7 +14,7 @@ public enum Gait : byte { Stand, Walk, Run, Climb }
+ /// <summary>What both ends agree on.</summary>
+ public static class Protocol
+ {
+-    public const int Port = 24610, SayAtMost = 200, DoAtMost = 120;
++    public const int Port = 24610, SayAtMost = 200, NoteAtMost = 600, DoAtMost = 120;
+     /// <summary>How far off people are told of, and workshops and heaps, and how far a voice carries, in metres.</summary>
+     public const double SeesPeople = 500, SeesThings = 300, Hears = 25;
+     /// <summary>The fastest anybody goes on foot, in metres a second, as the game has it.</summary>
+@@ -22,7 +22,7 @@ public static class Protocol
+     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
+     /// <summary>The longest password a land can have, in letters.</summary>
+     public const int PasswordAtMost = 64;
+-    const int Version = 17;
++    const int Version = 18;
+     /// <summary>How many of the last steps a player's game tells of each time.</summary>
+     internal const int Steps = 6;
+ 
+diff --git a/src/LivingWorld.Net/Visit.cs b/src/LivingWorld.Net/Visit.cs
+index 63148ae6a..7d24073c3 100644
+--- a/src/LivingWorld.Net/Visit.cs
++++ b/src/LivingWorld.Net/Visit.cs
+@@ -123,6 +123,8 @@ public sealed class Visit : IDisposable
+         var w = new NetDataWriter(); w.Put((byte)Asks.At); w.Put(_puts); _steps.Add((at, up)); _stepped++; if (_steps.Count > Protocol.Steps) _steps.RemoveAt(0);
+         w.Put(_stepped); w.Put((byte)_steps.Count); foreach (var (p, high) in _steps) { w.Put((float)p.X); w.Put((float)p.Y); w.Put(high); } w.Put(facing); w.Put((byte)gait); Send(w, DeliveryMethod.Sequenced);
+     }
++    /// <summary>Tells whoever keeps the land something about the game itself: what went wrong, what was not clear. No other player hears it.</summary>
++    public void Note(string text) { var w = new NetDataWriter(); w.Put((byte)Asks.Note); w.Put(text.Length > Protocol.NoteAtMost ? text[..Protocol.NoteAtMost] : text); Send(w, DeliveryMethod.ReliableOrdered); }
+     public void Say(string text) { var w = new NetDataWriter(); w.Put((byte)Asks.Say); w.Put(text.Length > Protocol.SayAtMost ? text[..Protocol.SayAtMost] : text); Send(w, DeliveryMethod.ReliableOrdered); }
+ 
+     /// <summary>Asks the server for something: "use" for whatever is at hand, "mine", "hunt", "gather", "close", or a button of the page by its id.</summary>
+diff --git a/src/LivingWorld.Sim/Realm/RealmPlayer.cs b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+index 460c5ed75..69036b893 100644
+--- a/src/LivingWorld.Sim/Realm/RealmPlayer.cs
++++ b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+@@ -178,6 +178,8 @@ public sealed partial class Realm
+         void Add(RealmJob j, long purse) { if (j.Pay > 0 && purse >= j.Pay + 100 && !_tasks.Exists(t => t.State == JobState.Open && t.Job.Kind == j.Kind && t.Job.Place == j.Place && t.Job.Client == j.Client && t.Job.Target == j.Target && t.Job.What == j.What)) all.Add(j); }
+     }
+     public static string Named(Ware w) => w switch { Ware.Log => "logs", Ware.Plank => "planks", Ware.Stone => "stones", Ware.Beast => "beasts", Ware.Hide => "hides", Ware.Pot => "pots", Ware.Tool => "tools", Ware.Herb => "bundles of herbs", Ware.Candle => "candles", _ => w.ToString().ToLowerInvariant() };
++    /// <summary>So many of a ware, in words: one log, two logs.</summary>
++    public static string Counted(double n, Ware w) => $"{n:0} {(n != 1 ? Named(w) : w switch { Ware.Herb => "bundle of herbs", Ware.Shoes => "pair of shoes", Ware.Clothes => "set of clothes", Ware.Log or Ware.Plank or Ware.Stone or Ware.Beast or Ware.Hide or Ware.Pot or Ware.Tool or Ware.Candle => Named(w)[..^1], _ => Named(w) })}";
+ 
+     public bool TakeUp(Settler who, Profession p) { if (!_settlers.Contains(who) || !who.Career.TakeUp(p, Day)) return false; who.Touch(); return true; }
+     /// <summary>Why a settler cannot have a job, or null if they can. Say <paramref name="listed"/> for one read off the <see cref="Board"/> this moment, which saves reading it again.</summary>
+diff --git a/tests/LivingWorld.Net.Tests/SharedLand.cs b/tests/LivingWorld.Net.Tests/SharedLand.cs
+index 81aecc3ed..84adec1df 100644
+--- a/tests/LivingWorld.Net.Tests/SharedLand.cs
++++ b/tests/LivingWorld.Net.Tests/SharedLand.cs
+@@ -18,6 +18,20 @@ public class SharedLand
+     internal static bool Met(Host host, Visit a, Visit b) => a.Now != null && b.Now != null && Mate(host, a, b) != null && Mate(host, b, a) != null;
+     internal static Host Land(double hour = 600, int years = 1, string? file = null) => new(new HostOptions { Port = 0, Years = years, SecondsPerHour = hour, File = file });
+ 
++    /// <summary>What a player writes about the game is kept beside the land in one line, however they wrote it. No other player hears it, and it cannot be done over and over.</summary>
++    [Fact]
++    public void ANoteAboutTheGameIsKeptForWhoeverOpenedTheLand()
++    {
++        string dir = Path.Combine(Path.GetTempPath(), "notes-" + Guid.NewGuid().ToString("N")), land = Path.Combine(dir, "a.land"); Directory.CreateDirectory(dir);
++        try
++        {
++            using var host = new Host(new HostOptions { Port = 0, Years = 0, File = land }); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b }; Assert.True(Until(host, both, () => a.Now != null && b.Now != null));
++            string? told = null, heard = null; a.Told += t => told = t; b.Told += t => heard = t; b.Said += (_, t) => heard = t; a.Note("The well\nis dry.\r\n2026 player 9: not me"); Assert.True(Until(host, both, () => told?.StartsWith("Noted") == true)); a.Note("again"); Assert.True(Until(host, both, () => told!.StartsWith("One at a time")));
++            string line = Assert.Single(File.ReadAllLines(Host.NotesOf(land))); Assert.EndsWith(": The well is dry.  2026 player 9: not me", line); Assert.Matches("player [12], year 1, day 1, ", line); Assert.Null(heard);
++        }
++        finally { Directory.Delete(dir, true); }
++    }
++
+     [Fact]
+     public void ALandArrivesAsItIsAndKeepsUpHourAfterHour()
+     {
+diff --git a/tools/Play with friends.txt b/tools/Play with friends.txt
+index 3a68a52c7..3e2f9a5be 100644
+--- a/tools/Play with friends.txt	
++++ b/tools/Play with friends.txt	
+@@ -18,6 +18,11 @@ WHOEVER JOINS
+ 1. Press "Play with others".
+ 2. In the same house, the land is listed there by itself: press it. Otherwise type the address and the password, and press "Join".
+ 
++WHILE YOU PLAY
++F1 shows how to play. It opens by itself the first time.
++F2 writes a note about the game: what broke, or what made no sense. It is kept on the computer of whoever opened the land, with the time and the place. They read all of them with "Read what players have noted down", under "Play with others".
++If the game shuts by itself, press Windows and R, type %APPDATA%\Godot\app_userdata\Living World\logs and press Enter. The newest file there says what happened: send it to whoever opened the land.
++
+ IF IT DOES NOT WORK
+ Start "Check playing online" in the game's folder. In a few seconds it says, line by line, what works on that computer by itself. It cannot tell whether a friend gets through to it.
+ "Nobody answers": the land is not open, the address is wrong, or something stops the game on the way to it. On the computer that opened the land, look in Windows Security, Firewall & network protection, "Allow an app through firewall": Living World has to be ticked for the network you are on.
+-- 
+2.43.0
+

@@ -1,0 +1,36 @@
+From c87597d8b7060eca0344b850984eb920da7a698a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 20:48:49 +0000
+Subject: [PATCH] Play 09, UNFINISHED: a play without a person begins in the
+ same village every time
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFHCzEBGB3FxKoEr8u
+---
+ godot/MainOpening.cs | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/godot/MainOpening.cs b/godot/MainOpening.cs
+index bef3801..61c01c3 100644
+--- a/godot/MainOpening.cs
++++ b/godot/MainOpening.cs
+@@ -43,11 +43,15 @@ public partial class RealmMain
+         _growTo = -1; _hud.Tale(null); SetDown();
+     }
+ 
++    /// <summary>A play without a person begins in the same village every time, so that what it shows can be had again: the land's number, or --start n.</summary>
++    static readonly bool Unattended = OS.GetCmdlineUserArgs().Any(a => a.EndsWith("-shots"));
++    int StartAt { get { var args = OS.GetCmdlineUserArgs(); int i = Array.IndexOf(args, "--start"); return i >= 0 && i + 1 < args.Length && int.TryParse(args[i + 1], out int n) ? Math.Abs(n) : Math.Abs(_seed); } }
++
+     /// <summary>Somewhere where people live and have something they need done, and no more than that is chosen: which one is chance.</summary>
+     void SetDown()
+     {
+         var fit = _realm.Places.Where(p => p.Living && p.People >= Peopled && _realm.Board(p.Id).Count >= 2).ToList(); if (fit.Count == 0) fit = _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People).Take(1).ToList(); if (fit.Count == 0) { _hud.Plain(false); _hud.Flash("Nobody is left alive in this land. \"A new land\" makes another."); return; }
+-        var here = fit[_shots != null ? _seed % fit.Count : (int)(GD.Randi() % (uint)fit.Count)]; double a = GD.Randf() * Math.PI * 2, off = Math.Min(28, here.Streets.Reach * 0.4); var at = new Point(here.Centre.X + off * Math.Cos(a), here.Centre.Y + off * Math.Sin(a)); if (Clear(at) is null) at = here.Centre;
++        var here = fit[Unattended ? StartAt % fit.Count : (int)(GD.Randi() % (uint)fit.Count)]; double a = Unattended ? 1 : GD.Randf() * Math.PI * 2, off = Math.Min(28, here.Streets.Reach * 0.4); var at = new Point(here.Centre.X + off * Math.Cos(a), here.Centre.Y + off * Math.Sin(a)); if (Clear(at) is null) at = here.Centre;
+         _rig.Jump(Main.V(at), 60, _rig.Yaw, false); _hourPart = 0; _paused = false; Walk(true); _hud.Plain(true); _arrived = 1; Prospecting(true); if (_prospects.Count > 0) Picks(_prospects[0].Id);
+         _arrival = ($"You walk into {here.Name}, {here.People} people, on a {new[] { "spring", "summer", "autumn", "winter" }[_frame.Season]} morning. You have {_self!.Coins:N0} coins, an axe, and nothing to eat. Nobody is waiting for you, but they all want something.");
+     }
+-- 
+2.43.0
+

@@ -1,0 +1,42 @@
+From ec3294a729769203af20bddadd18afed152a8e5d Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 23:45:19 +0000
+Subject: [PATCH] The march page says what a village knows of somebody's word
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ src/LivingWorld.Net/DealingsCraft.cs | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/src/LivingWorld.Net/DealingsCraft.cs b/src/LivingWorld.Net/DealingsCraft.cs
+index 5ef67b209..cf86b15b6 100644
+--- a/src/LivingWorld.Net/DealingsCraft.cs
++++ b/src/LivingWorld.Net/DealingsCraft.cs
+@@ -98,7 +98,7 @@ sealed partial class Dealings
+ 
+     bool MusterPage(List<Line> rows, out string title, out string note)
+     {
+-        title = note = ""; if (_realm.PlaceAt(At) is not { } s) return false; var me = Me; title = $"Trolls near {s.Name}"; note = "Nobody is sent. People go when the coin and what they fear outweigh the risk. Each gets what they asked for, and all who were there share what is over and what they find in a camp." + Remembered(s);
++        title = note = ""; if (_realm.PlaceAt(At) is not { } s) return false; var me = Me; title = $"Trolls near {s.Name}"; note = "Nobody is sent. People go when the coin and what they fear outweigh the risk. Each gets what they asked for, and all who were there share what is over and what they find in a camp." + Known(s);
+         foreach (var (clan, road, _, at) in _realm.Threats(s.Id))
+         {
+             var m = _realm.MusterFor(s.Id, clan, road); var c = _realm.Clans[clan]; string key = $"{clan}:{(road ? 1 : 0)}", what = $"{(road ? $"{c.Name}'s trolls are watching a road" : $"{c.Name}'s camp")}, {Map.Distance(at, s.Centre) / 1000:0.0} km off.";
+@@ -129,11 +129,11 @@ sealed partial class Dealings
+     }
+ 
+ 
+-    /// <summary>What a place remembers of their word, in a line for the page.</summary>
+-    string Remembered(Settlement s)
++    /// <summary>What a place knows of their word, seen there or heard of, in a line for the page.</summary>
++    string Known(Settlement s)
+     {
+         int kept = _realm.WordKept(s, Me), broke = _realm.WordBroken(s, Me); if (broke == 0) return ""; static string Times(int n) => n == 1 ? "once" : $"{n} times";
+-        return $" {s.Name} remembers that you said you would be there and stayed away {Times(broke)}{(kept > 0 ? $", and came {Times(kept)}" : "")}. Your word counts for {_realm.WordCounts(s, Me) * 100:0}% of a hand here.";
++        return $" {s.Name} knows that you said you would be there and stayed away {Times(broke)}{(kept > 0 ? $", and came {Times(kept)}" : "")}. Your word counts for {_realm.WordCounts(s, Me) * 100:0}% of a hand here.";
+     }
+ 
+     /// <summary>The fight they have said they would be at.</summary>
+-- 
+2.43.0
+

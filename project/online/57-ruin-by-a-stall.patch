@@ -1,0 +1,80 @@
+From bfc7536a3a15ec0ec5c8d8aa516ced0ab787da57 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 18:47:36 +0000
+Subject: [PATCH] Online, F at a ruin means the ruin, not a stall or a door
+ further off
+
+A market stall within reach, or a neighbour's door, took the key from
+whoever stood before a ruin. The nearer one has it now.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ src/LivingWorld.Net/Dealings.cs            |  8 +++++---
+ tests/LivingWorld.Net.Tests/SharedRuins.cs | 14 +++++++++-----
+ 2 files changed, 14 insertions(+), 8 deletions(-)
+
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index bd2bacc49..39c846db6 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -76,7 +76,9 @@ sealed partial class Dealings
+         var bed = ToLet(); (Hand, int, Undertaking?, string) Lodge = (Hand.Lodge, 0, null, "F  look at the bed, which is to let"); if (bed != null && Map.Distance(bed.Value.Bed.At, At) < 1.2) return Lodge;
+         var bar = AtBar()?.Bar; (Hand, int, Undertaking?, string) Evening = (Hand.Evening, 0, null, "F  look at the bar, which is somebody else's"); if (bar != null && Map.Distance(bar.At, At) < 1.6) return Evening;
+         if (_realm.ShopAt(Me, At) is { } x) { var c = Callings.Of(x.Job)!; return (Hand.Shop, 0, null, (x.Gear.Ready ? $"F  work as a {c.Name}" : $"F  work on {c.KitName}") + "  ·  K  your workshop"); }
+-        if (Now.Counters.Where(c => Map.Distance(c.At, At) < StallReach && (c.Family >= 0 || _realm.Booths[-1 - c.Family] is { Stands: true })).OrderBy(c => Map.Distance(c.At, At)).Cast<Counter?>().FirstOrDefault() is { } s)
++        // A ruin in a village has stalls and neighbours close by. Whoever stands on its plot, or nearer to its door than to theirs, means the ruin.
++        var ruin = _realm.RuinBy(At); double toRuin = ruin == null ? double.MaxValue : ruin.Pitch.Covers(At, 0) ? 0 : Map.Distance(ruin.Pitch.Door, At);
++        if (Now.Counters.Where(c => Map.Distance(c.At, At) is var off && off < StallReach && off <= toRuin && (c.Family >= 0 || _realm.Booths[-1 - c.Family] is { Stands: true })).OrderBy(c => Map.Distance(c.At, At)).Cast<Counter?>().FirstOrDefault() is { } s)
+             return (Hand.Stall, s.Family, null, s.Family < 0 ? _realm.Booths[-1 - s.Family].Keeper == Me ? "F  see to your stall" : "F  look over the stall" : $"F  look over the stall ({Realm.Named(s.Sells)})");
+         // Whoever is nearest, those they face before those behind them, and the same words for all: who is a player is not to be read off a prompt.
+         double Off(Point p) => Map.Distance(p, At) is var far && far < PersonReach ? far + (far < 0.1 ? 0 : 1 - Math.Cos(Math.Atan2(p.Y - At.Y, p.X - At.X) - Facing)) : double.MaxValue;
+@@ -92,8 +94,8 @@ sealed partial class Dealings
+         if (bar != null && Map.Distance(bar.At, At) < near) return Evening;
+         if (who >= 0) return (plays ? Hand.Player : Hand.Person, who, null, "F  speak to whoever stands here");
+         if (_realm.DoorAt(At) is { } door && Map.Distance(door.Door.Middle, At) < 1.8) return (Hand.HouseDoor, 0, null, "F  look at the door, which is not yours");
+-        foreach (var h in _realm.Houses) if (h is { Household: >= 0, Complete: true } && Map.Distance(h.Pitch.Door, At) < DoorReach) return (Hand.Door, h.Household, null, $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door");
+-        if (_realm.RuinBy(At) is not null) return (Hand.Ruin, 0, null, "F  look over the ruin");
++        foreach (var h in _realm.Houses) if (h is { Household: >= 0, Complete: true } && Map.Distance(h.Pitch.Door, At) is var off && off < DoorReach && off <= toRuin) return (Hand.Door, h.Household, null, $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door");
++        if (ruin != null) return (Hand.Ruin, 0, null, "F  look over the ruin");
+         if (ByWell(0)) return (Hand.Board, 0, null, "F  ask at the well who needs work done");
+         if (_realm.HoldingOf(Me) is { Beasts: > 0 } h2 && _realm.Pasture(h2.Place) is { } grass && Map.Distance(grass, At) < 150) return (Hand.Herd, 0, null, $"F  mind your {(h2.Beasts == 1 ? "beast" : $"{h2.Beasts} beasts")}  ·  L  your land and beasts");
+         if (_realm.GroundAt(Me, At) is { What: not (Footing.None or Footing.New) } g && (g.What == Footing.Yours || !_realm.ByWater(At))) return (g.What == Footing.Yours ? Hand.Ground : Hand.Nothing, 0, null, g.What switch
+diff --git a/tests/LivingWorld.Net.Tests/SharedRuins.cs b/tests/LivingWorld.Net.Tests/SharedRuins.cs
+index 78597c151..b2b46d9c3 100644
+--- a/tests/LivingWorld.Net.Tests/SharedRuins.cs
++++ b/tests/LivingWorld.Net.Tests/SharedRuins.cs
+@@ -7,13 +7,17 @@ public class SharedRuins
+ {
+     static T Of<T>(object from, string name) => (T)from.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(from)!;
+ 
++    /// <summary>The empty house farthest from the middle of its village, where the stalls are: at one of those, F is for the stall.</summary>
++    static House FarOut(Realm r) => r.Places.Where(p => p.Living).SelectMany(p => p.Vacant.Where(h => h.Complete && h.Design.Drawn).Select(h => (House: h, Off: Map.Distance(h.Pitch.Place.At, p.Centre)))).MaxBy(x => x.Off).House;
++
+     /// <summary>One player takes old timber from a ruin, and pays for it. Everybody sees at once what came down, and goes on seeing it so when the hour turns.</summary>
+-    [Fact]
+-    public void TimberTakenFromARuinIsGoneForEverybodyAtOnce()
++    [Theory]
++    [InlineData(3)] [InlineData(6)]      // as the lands stand now, one with a stall before the ruin and one with a neighbour's door
++    public void TimberTakenFromARuinIsGoneForEverybodyAtOnce(int seed)
+     {
+-        using var host = new Host(new HostOptions { Port = 0, Seed = 3, Years = 2, SecondsPerHour = 6 }); var r = host.Realm;
++        using var host = new Host(new HostOptions { Port = 0, Seed = seed, Years = 2, SecondsPerHour = 6 }); var r = host.Realm;
+         // An empty house of the village falls in, a year ago and more.
+-        var ruin = r.Places.Where(p => p.Living).SelectMany(p => p.Vacant).First(h => h.Complete && h.Design.Drawn); typeof(House).GetMethod("Unroof", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(ruin, null); ruin.FellOn = r.Day - Realm.RuinLeftAlone - 2; Assert.True(ruin.FellOn >= 0); int at = r.Houses.IndexOf(ruin);
++        var ruin = FarOut(r); typeof(House).GetMethod("Unroof", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(ruin, null); ruin.FellOn = r.Day - Realm.RuinLeftAlone - 2; Assert.True(ruin.FellOn >= 0); int at = r.Houses.IndexOf(ruin);
+         Of<RealmFrames>(host, "_frames").HomesNow(Of<Frame>(host, "_now"));
+         using var a = new Visit("127.0.0.1", host.Port); Assert.True(Until(host, new[] { a }, () => a.Now != null, 40)); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b }; Assert.True(Until(host, both, () => b.Now != null && a.Stands.Purse != "", 40));
+         var ann = r.Settlers[a.Who]; ann.Take(Ware.Tool, 1); int stood = ruin.Standing().Count, turned = 0; Assert.Equal(stood, a.Now!.Homes[at].Standing!.Length); Assert.Equal(stood, b.Now!.Homes[at].Standing!.Length); long all = r.CountCoins();
+@@ -31,7 +35,7 @@ public class SharedRuins
+     [Fact]
+     public void TakenAtAnyPartOfTheHourItStaysTaken()
+     {
+-        using var host = new Host(new HostOptions { Port = 0, Seed = 3, Years = 2, SecondsPerHour = 4 }); var r = host.Realm; var ruin = r.Places.Where(p => p.Living).SelectMany(p => p.Vacant).First(h => h.Complete && h.Design.Drawn); typeof(House).GetMethod("Unroof", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(ruin, null); ruin.FellOn = r.Day - Realm.RuinLeftAlone - 2; int at = r.Houses.IndexOf(ruin);
++        using var host = new Host(new HostOptions { Port = 0, Seed = 6, Years = 2, SecondsPerHour = 4 }); var r = host.Realm; var ruin = FarOut(r); typeof(House).GetMethod("Unroof", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(ruin, null); ruin.FellOn = r.Day - Realm.RuinLeftAlone - 2; int at = r.Houses.IndexOf(ruin);
+         using var a = new Visit("127.0.0.1", host.Port); var one = new[] { a }; Assert.True(Until(host, one, () => a.Now != null && a.Stands.Purse != "", 40)); var tell = typeof(Host).GetMethod("TellHomes", BindingFlags.NonPublic | BindingFlags.Instance)!; var down = typeof(House).GetMethod("TakeDown", BindingFlags.NonPublic | BindingFlags.Instance)!; var gate = Of<object>(host, "_gate"); int least = int.MaxValue;
+         foreach (double part in new[] { 0.1, 0.38, 0.405, 0.42, 0.6, 0.95 })
+         {
+-- 
+2.43.0
+

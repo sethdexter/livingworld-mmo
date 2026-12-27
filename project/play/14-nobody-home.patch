@@ -1,0 +1,218 @@
+From fb511d8fc9753f3ceebefc19c7f2129fb3eeb251 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 10:24:35 +0000
+Subject: [PATCH] Play 14: a knock is answered only when somebody of the
+ household is in; otherwise the way to one of them is shown, alone and online
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFHCzEBGB3FxKoEr8u
+---
+ godot/MainFeel.cs                        |  2 +-
+ godot/MainFolk.cs                        | 15 ++++++++
+ godot/MainHomeShots.cs                   | 46 ++++++++++++++++++++++++
+ src/LivingWorld.Net/Dealings.cs          | 20 +++++++++--
+ src/LivingWorld.Sim/Realm/RealmFrames.cs | 15 ++++++++
+ tests/LivingWorld.Net.Tests/AnyHour.cs   |  7 ++++
+ 6 files changed, 101 insertions(+), 4 deletions(-)
+ create mode 100644 godot/MainHomeShots.cs
+ create mode 100644 tests/LivingWorld.Net.Tests/AnyHour.cs
+
+diff --git a/godot/MainFeel.cs b/godot/MainFeel.cs
+index 69a778a..7f5f20c 100644
+--- a/godot/MainFeel.cs
++++ b/godot/MainFeel.cs
+@@ -20,7 +20,7 @@ public partial class RealmMain
+     {
+         AddChild(_sounds = new Sounds { Name = "Sounds" }); AddChild(_puffs = new Puffs { Name = "Puffs" }); _hud.AddFeel(Picks); _land.Landed = (at, size) => { float far = at.DistanceTo(_me.Feet); _sounds.Play(Noise.Crash, 1, far); Shake(0.35f * size / (1 + far / 12)); _puffs.Leaves(at); };
+         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--stall-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunTradeShots(_shots, "stall", 30)).CallDeferred(); } else if (args[i] == "--trade-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunTradeShots(_shots)).CallDeferred(); } else if (args[i] == "--land-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunLandShots(_shots)).CallDeferred(); } else if (args[i] == "--roof-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunRoofShots(_shots)).CallDeferred(); } else if (args[i] == "--wild-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWildShots(_shots)).CallDeferred(); }
+-        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--wayin-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWayInShots(_shots)).CallDeferred(); } else if (args[i] == "--door-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunDoorShots(_shots)).CallDeferred(); } else if (args[i] == "--bed-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunBedShots(_shots)).CallDeferred(); } else if (args[i] == "--ask-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunAskShots(_shots)).CallDeferred(); } else if (args[i] == "--down-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunDownShots(_shots)).CallDeferred(); } else if (args[i] == "--feel-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunFeelShots(_shots)).CallDeferred(); }
++        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--home-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunHomeShots(_shots)).CallDeferred(); } else if (args[i] == "--wayin-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWayInShots(_shots)).CallDeferred(); } else if (args[i] == "--door-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunDoorShots(_shots)).CallDeferred(); } else if (args[i] == "--bed-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunBedShots(_shots)).CallDeferred(); } else if (args[i] == "--ask-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunAskShots(_shots)).CallDeferred(); } else if (args[i] == "--down-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunDownShots(_shots)).CallDeferred(); } else if (args[i] == "--feel-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunFeelShots(_shots)).CallDeferred(); }
+     }
+ 
+     // ---- time, and the camera ----
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 86c5751..9572c6b 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -376,6 +376,15 @@ public partial class RealmMain
+         title = note = "";
+         if (family < 0 || family >= _realm.Families.Count || _realm.Families[family] is not { Gone: false } f) return false;
+         title = $"The {_realm.NameOf(f)} family of {_realm.Places[f.Place].Name}"; var me = _self!;
++        // At a door nobody answers unless one of them is in. Their stall, or one of them close by out of doors, is dealt with as ever.
++        if (!_knockAnyHour && !_frame.Counters.Any(c => c.Family == family && Map.Distance(c.At, MyPoint) < StallReach + 1) && !f.Members.Any(i => _frames.Where(i, Part, _frame) is { Indoors: false } by && Map.Distance(by.At, MyPoint) < HireBoard.Near) && _frames.AtHome(f, Part, _frame) < 0)
++        {
++            note = "Nobody answers."; var abroad = _frames.OutOfDoors(f, MyPoint, Part, _frame);
++            if (abroad is { } o) rows.Add(new($"{_realm.Souls[o.Who].Name} is out, {Map.Distance(o.At, MyPoint):N0} m from here. Whatever you would agree at this door can be agreed with any of them where they are.", ($"folk:find:{o.Who}", "Show me the way", true)));
++            else rows.Add(new("None of them is to be seen out of doors either. Most households are in by dusk."));
++            if (me.Bed == family) rows.Add(new($"Your bed is here, for {me.BedCosts} coins a night.", ("folk:sleep", "Go in and sleep till morning", true)));
++            return true;
++        }
+         if (_realm.Shuns(f, me)) { note = "They want nothing to do with you."; Owed(f, rows); return true; }
+         // Everything they deal in lies in the one box: goods and coins, and what else can be agreed to with them (work, a bed, an arm from their smith).
+         var gear = f.Gear.Select(g => g.Ready ? $"They have {Callings.Of(g.Job)!.KitName}{(g.Worn >= 1 ? ", worn out" : g.Worn > 0.6 ? ", much worn" : "")}." : $"They are getting together {Callings.Of(g.Job)!.KitName}.").Distinct().ToList(); if (gear.Count > 0) note = "[color=#998c75]" + string.Join(" ", gear) + "[/color]";
+@@ -408,6 +417,8 @@ public partial class RealmMain
+     bool Asked(string about, string says, out string title, out string note) { title = note = ""; if (Here() is not { } s) return false; title = about + s.Name; note = says; return true; }
+ 
+     /// <summary>Late enough to lie down, and not yet morning. As for a bed of one's own.</summary>
++    /// <summary>Set by the older unattended plays, which call at doors at any hour.</summary>
++    bool _knockAnyHour = Unattended && !OS.GetCmdlineUserArgs().Contains("--home-shots");
+     bool Bedtime => _frame.Hour >= 16 || _frame.Hour < 5;
+     bool _toBed;
+ 
+@@ -566,6 +577,10 @@ public partial class RealmMain
+             switch (w[1])
+             {
+                 case "trade": next = "trade:" + w[2]; break;
++                case "find":
++                    if (N(2) < _realm.Souls.Count && _realm.Souls[N(2)] is { Alive: true } sought && _frames.Where(N(2), Part, _frame) is { } there)
++                    { say = $"The arrow leads to where {sought.Name} is now."; _doorTold = new("out", ProspectKind.Need, $"{sought.Name}, who was not at home", "", there.At, 0, 0, Map.Distance(there.At, at)); _aim = "out"; _toward = _doorTold; next = ""; }
++                    break;
+                 case "seek":
+                     if (here != null && N(2) < _realm.Families.Count && _realm.Families[N(2)] is { Gone: false } f2)
+                     {
+diff --git a/godot/MainHomeShots.cs b/godot/MainHomeShots.cs
+new file mode 100644
+index 0000000..ca87d2c
+--- /dev/null
++++ b/godot/MainHomeShots.cs
+@@ -0,0 +1,46 @@
++using Godot;
++using LivingWorld.Sim;
++using System;
++using System.Collections.Generic;
++using System.Linq;
++using System.Threading.Tasks;
++namespace LivingWorld.View;
++
++// A knock is answered only when somebody of the household is in; otherwise one is shown where they are: --fixed-fps 20 -- --home-shots <dir> [--seed n]
++public partial class RealmMain
++{
++    async void RunHomeShots(string dir)
++    {
++        DirAccess.MakeDirRecursiveAbsolute(dir); int bad = 0; _asked = false;
++        async Task Frames(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
++        async Task Snap(string name) { RenderingServer.RenderLoopEnabled = true; await Frames(2); await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng($"{dir}/{name}.png"); RenderingServer.RenderLoopEnabled = false; }
++        void Check(bool ok, string what) { GD.Print($"home {(ok ? "ok  " : "FAIL")} {what}"); if (!ok) bad++; }
++        async Task To(Point p) { _me.Teleport(Main.V(p)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); _rig.Jump(_me.Feet, 22, _rig.Yaw, false); await Frames(6); Look(); }
++        void Hour() { Take(_frames.Next()); _hourPart = 0.5; }
++        RenderingServer.RenderLoopEnabled = false;
++        try
++        {
++            _shots = null; Opening(false); await Frames(3); _card!.FindChildren("*", "Button", true, false).OfType<Button>().First(b => b.Text == "Begin a new life").EmitSignal(BaseButton.SignalName.Pressed); while (_growTo >= 0) await Frames(1); _shots = dir;
++            await Frames(30); var me = _self!; var live = _realm.Families.Where(f => f is { Gone: false, Members.Count: > 0 }).ToList();
++            // How many households answer at different hours of a day.
++            foreach (int hour in new[] { 7, 11, 15, 19, 22 }) { while (_frame.Hour != hour) Hour(); await Frames(2); int inn = live.Count(f => _frames.AtHome(f, Part, _frame) >= 0), seen = live.Count(f => _frames.AtHome(f, Part, _frame) < 0 && _frames.OutOfDoors(f, _realm.CalledAt(f), Part, _frame) != null); GD.Print($"home --   at {hour}:00 somebody is in at {inn} of {live.Count} households; of the rest {seen} have somebody to be seen out of doors"); }
++            while (_frame.Hour != 11) Hour(); await Frames(3);
++            Family? empty = null, full = null;
++            foreach (var f in live.Where(f => Realm.Roofed(f) && f.Home is { Stage: House.Finished } && !_realm.Shuns(f, me)))
++            {
++                bool inn = _frames.AtHome(f, Part, _frame) >= 0; if (inn && full != null || !inn && (empty != null || _frames.OutOfDoors(f, f.Home!.Pitch.Door, Part, _frame) == null)) continue;
++                await To(f.Home!.Pitch.Door); if (_hand != Hand.Door) continue; if (inn) full = f; else empty = f; if (full != null && empty != null) break;
++            }
++            Check(empty != null && full != null, $"at 11:00 the {(empty == null ? "?" : _realm.NameOf(empty))} family are all out and somebody of the {(full == null ? "?" : _realm.NameOf(full))} family is in"); if (empty == null || full == null) return;
++            await To(full.Home!.Pitch.Door); Use(); await Frames(3); Check(_page == $"trade:{full.Id}" && _box != null, $"somebody in: the knock is answered and the box is there"); await Snap("01-somebody-is-in"); ClosePage();
++            await To(empty.Home!.Pitch.Door); Use(); await Frames(3); Check(_page == $"trade:{empty.Id}" && _box == null, "nobody in: nobody answers, nothing to agree"); await Snap("02-nobody-answers");
++            var o = _frames.OutOfDoors(empty, MyPoint, Part, _frame)!.Value; FolkDo($"folk:find:{o.Who}"); await Frames(3); Check(_toward != null && Map.Distance(_toward.At, o.At) < 2, $"\"Show me the way\" leads to {_realm.Souls[o.Who].Name}, {Map.Distance(o.At, MyPoint):0} m off"); await Snap("03-the-way-to-one-of-them");
++            for (int i = 0; i < 40 && _hand != Hand.Person; i++) { if (_frames.Where(o.Who, Part, _frame) is { } now) await To(new Point(now.At.X + 1.2, now.At.Y)); await Frames(2); Look(); }
++            Check(_hand == Hand.Person || _hand == Hand.Stall, $"where they are: {_prompt}"); Open("person:" + o.Who); await Frames(3); Check(_box != null, $"and there the same box is to be had{(_box != null ? $", {_box.Pledges.Count()} things to agree" : "")}"); await Snap("04-dealt-with-where-they-are"); ClosePage();
++            // In the evening they are in.
++            while (_frame.Hour != 21) Hour(); await Frames(3); await To(empty.Home!.Pitch.Door); Use(); await Frames(3); Check(_frames.AtHome(empty, Part, _frame) >= 0 && _box != null, "at 21:00 the same door is answered"); await Snap("05-in-by-evening"); ClosePage();
++        }
++        catch (Exception e) { GD.PrintErr(e); bad++; }
++        finally { RenderingServer.RenderLoopEnabled = true; GD.Print($"home done, {bad} failing"); GetTree().Quit(bad == 0 ? 0 : 1); }
++    }
++}
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index 30b7eea..ca0868e 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -138,7 +138,9 @@ sealed partial class Dealings
+         if (_toLand is { } to && (to.Holder?.Keeper != Me || Map.Distance(to.At, At) < 6)) _toLand = null;
+         // A door somebody was told of is kept to until they are at it.
+         Point? door = _toDoor >= 0 && _realm.Families[_toDoor] is { Gone: false } told && _realm.CalledAt(told) is var d && Map.Distance(d, At) >= DoorReach ? d : null; if (door == null) _toDoor = -1;
+-        var trail = Trail(); var stand = Stand() ?? (_toLand == null && door == null ? Along() : null); string way = trail != null ? "Boar tracks" : stand is { } st ? st.Way : door != null ? Abode(_realm.Families[_toDoor]) : _toLand != null ? "your strip" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {Realm.Counted(t.Job.Count - t.Did, t.Job.What)}" : "";
++        // Somebody who was not at home is kept to until they are close by.
++        if (_toSoul >= 0) { if (door == null && _realm.Souls[_toSoul] is { Alive: true } && _frames.Where(_toSoul, Part, Now) is { Indoors: false } o && Map.Distance(o.At, At) >= HireBoard.Near * 0.6) door = o.At; else _toSoul = -1; }
++        var trail = Trail(); var stand = Stand() ?? (_toLand == null && door == null ? Along() : null); string way = trail != null ? "Boar tracks" : stand is { } st ? st.Way : door != null ? _toSoul >= 0 ? _realm.Souls[_toSoul].Name : Abode(_realm.Families[_toDoor]) : _toLand != null ? "your strip" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {Realm.Counted(t.Job.Count - t.Did, t.Job.What)}" : "";
+         string purse = $"{Me.Coins:N0} coins  ·  {Me.Weight} of {Me.Limit} kg{(Me.DaysHungry > 0 ? $"  ·  hungry, {Me.DaysHungry} {(Me.DaysHungry == 1 ? "day" : "days")}" : "")}{(Me.DaysDry > 0 ? Me.DaysDry == 1 ? "  ·  thirsty" : $"  ·  parched, {Me.DaysDry} days" : "")}{(Me.Health < 100 ? $"  ·  {(Me.Limps ? "badly hurt" : "hurt")}, {Me.Health} of 100" : "")}{(Me.Hooded ? "  ·  hood up" : "")}";
+         return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy != Busy.None ? "" : Look().Prompt, purse, way, trail ?? stand?.To ?? door ?? _toLand?.At ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse), (float)Me.Swifter, InHand, Me.Limps, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace);
+     }
+@@ -159,7 +161,9 @@ sealed partial class Dealings
+     }
+     double _clock, _drankAt = -9; Croft? _toLand;
+     /// <summary>The household whose door they asked the way to. Less than nothing if none.</summary>
+-    int _toDoor = -1;
++    int _toDoor = -1, _toSoul = -1;
++    /// <summary>For tests that call at doors at any hour: every knock is answered.</summary>
++    public static bool KnockAnyHour;
+     /// <summary>By a brook, a river or a well they drink and fill the skin, and so does the horse. It is also how the land knows where they stand.</summary>
+     void Drink()
+     {
+@@ -195,6 +199,13 @@ sealed partial class Dealings
+     {
+         if (family < 0 || family >= _realm.Families.Count || _realm.Families[family] is not { Gone: false } f || !Within(family)) return null;
+         string title = $"The {_realm.NameOf(f)} family of {_realm.Places[f.Place].Name}"; var lines = new List<Line>();
++        // At a door nobody answers unless one of them is in. Their stall, or one of them close by out of doors, is dealt with as ever.
++        if (!KnockAnyHour && !Now.Counters.Any(c => c.Family == family && Map.Distance(c.At, At) < StallReach + Slack) && !f.Members.Any(i => _frames.Where(i, Part, Now) is { Indoors: false } by && Map.Distance(by.At, At) < HireBoard.Near) && _frames.AtHome(f, Part, Now) < 0)
++        {
++            if (_frames.OutOfDoors(f, At, Part, Now) is { } o) lines.Add(new($"{_realm.Souls[o.Who].Name} is out, {Map.Distance(o.At, At):N0} m from here. Whatever you would agree at this door can be agreed with any of them where they are.", new Knob($"find:{o.Who}", "Show me the way", true)));
++            else lines.Add(new("None of them is to be seen out of doors either. Most households are in by dusk."));
++            return new(title, "Nobody answers.", lines.ToArray());
++        }
+         // Whoever they shun is still told what the village holds against them, so that it can be put right.
+         if (_realm.Shuns(f, Me)) { if (Tells && _realm.PlaceAt(At) is { } s && _realm.FineOn(Me, s.Id) > 0) lines.Add(Owes(s)); return new(title, "They want nothing to do with you.", lines.ToArray()); }
+         if (KeeperOf(family) is >= 0 and var keeps) lines.Add(ToKeeper(keeps));
+@@ -367,7 +378,10 @@ sealed partial class Dealings
+             case "seek":
+                 if (N(1) < 0 || N(1) >= _realm.Families.Count || _realm.Families[N(1)] is not { Gone: false } wants) { _word = "They have gone from here."; break; }
+                 if (Within(N(1))) { Open("trade:" + N(1)); break; }
+-                _toDoor = N(1); _toLand = null; Open(""); _word = $"The arrow leads to {Abode(wants)}."; break;
++                _toDoor = N(1); _toSoul = -1; _toLand = null; Open(""); _word = $"The arrow leads to {Abode(wants)}."; break;
++            case "find":
++                if (N(1) < 0 || N(1) >= _realm.Souls.Count || _realm.Souls[N(1)] is not { Alive: true, Clan: < 0 } sought || _frames.Where(N(1), Part, Now) is not { Indoors: false }) { _word = "They are not to be seen any more."; break; }
++                _toSoul = N(1); _toDoor = -1; _toLand = null; Open(""); _word = $"The arrow leads to where {sought.Name} is now."; break;
+             case "bind": _word = _realm.Bind(Me) ? "You bind the wound with herbs." : "You need a bundle of herbs."; break;
+             case "wolfpay": _word = WolfPay(); break;
+             case "hood": _word = _realm.Hood(Me, !Me.Hooded).Say; break;
+diff --git a/src/LivingWorld.Sim/Realm/RealmFrames.cs b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+index e74dc8d..b470bc2 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFrames.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+@@ -711,6 +711,21 @@ public sealed class RealmFrames
+     {
+         if ((shown ?? _last) is not { } f) return null; for (int i = 0; i < f.Count; i++) if (f.Walkers[i].Id == id) { bool seen = f.Walkers[i].At(hourPart, out var at, out _, out _); return (at, !seen); } return null;
+     }
++    /// <summary>Somebody grown of a household who is at home at this part of the hour, indoors or about the door, or -1. Home is their house, their tent, or the house they lodge in.</summary>
++    public int AtHome(Family f, double hourPart, Frame? shown = null)
++    {
++        var home = f; for (int i = 0; i < 6 && !Realm.Roofed(home) && home.LodgesWith >= 0 && !Realm.Families[home.LodgesWith].Gone; i++) home = Realm.Families[home.LodgesWith];
++        bool roofed = Realm.Roofed(home); var at = roofed ? home.Home!.Pitch.Middle : home.Tent.At; double reach = roofed ? 9 : 6;
++        foreach (int i in f.Members) if (Realm.Souls[i] is { Alive: true } p && p.Grown(Realm.Day) && Where(i, hourPart, shown) is { } w && Map.Distance(w.At, at) < reach) return i;
++        return -1;
++    }
++    /// <summary>The nearest grown one of a household who is out of doors, and where, for whoever found nobody at home.</summary>
++    public (int Who, Point At)? OutOfDoors(Family f, Point from, double hourPart, Frame? shown = null)
++    {
++        (int, Point)? best = null; double near = double.MaxValue;
++        foreach (int i in f.Members) if (Realm.Souls[i] is { Alive: true } p && p.Grown(Realm.Day) && Where(i, hourPart, shown) is { Indoors: false } w && Map.Distance(w.At, from) is var d && d < near) { near = d; best = (i, w.At); }
++        return best;
++    }
+     (Deed? No, List<int> Saw) Eyes(Settler who, int victim, Point at, double part, Frame? shown)
+     {
+         var saw = new List<int>(); if ((shown ?? _last) is not { } f || !Realm.Settlers.Contains(who) || victim < 0 || victim >= Realm.Souls.Count || Realm.Souls[victim] is not { Alive: true, Clan: < 0 } v || Where(victim, part, f) is not { } there) return (new(false, "There is nobody there.", 0, 0, 0, 0), saw);
+diff --git a/tests/LivingWorld.Net.Tests/AnyHour.cs b/tests/LivingWorld.Net.Tests/AnyHour.cs
+new file mode 100644
+index 0000000..d81be93
+--- /dev/null
++++ b/tests/LivingWorld.Net.Tests/AnyHour.cs
+@@ -0,0 +1,7 @@
++using System.Runtime.CompilerServices;
++
++/// <summary>These tests call at doors at whatever hour their land is at, so here every knock is answered. The rule itself is played by the view's --home-shots run.</summary>
++static class AnyHour
++{
++    [ModuleInitializer] internal static void Set() => LivingWorld.Net.Dealings.KnockAnyHour = true;
++}
+-- 
+2.43.0
+

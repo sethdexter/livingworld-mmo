@@ -1,0 +1,218 @@
+From e57c32015ce419820934f97121b4eb98d432c826 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 13:24:59 +0000
+Subject: [PATCH] Lands open on the same network are listed by themselves
+
+The page "Play with others" calls out on the network and lists the lands
+that answer. A server answers only addresses near by, and never with more
+than it was sent.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/OnlineDoor.cs                      | 25 +++++++++--
+ src/LivingWorld.Net/Host.cs              |  3 +-
+ src/LivingWorld.Net/Nearby.cs            | 56 ++++++++++++++++++++++++
+ tests/LivingWorld.Net.Tests/OpenLands.cs | 30 +++++++++++++
+ 4 files changed, 109 insertions(+), 5 deletions(-)
+ create mode 100644 src/LivingWorld.Net/Nearby.cs
+ create mode 100644 tests/LivingWorld.Net.Tests/OpenLands.cs
+
+diff --git a/godot/OnlineDoor.cs b/godot/OnlineDoor.cs
+index a1794951..2c14ed4f 100644
+--- a/godot/OnlineDoor.cs
++++ b/godot/OnlineDoor.cs
+@@ -1,6 +1,7 @@
+ using Godot;
+ using LivingWorld.Net;
+ using System;
++using System.Collections.Generic;
+ using System.IO;
+ using System.Linq;
+ using System.Threading.Tasks;
+@@ -13,7 +14,7 @@ namespace LivingWorld.View;
+ public partial class OnlineDoor : CanvasLayer
+ {
+     public required Theme Look; public required RealmMain Behind;
+-    LineEdit _address = null!; Label _says = null!; Button _join = null!, _open = null!; bool _waits;
++    LineEdit _address = null!; Label _says = null!; Button _join = null!, _open = null!; bool _waits; Nearby? _nearby; VBoxContainer _found = null!; IReadOnlyList<OpenLand>? _shown;
+     static string LastFile => ProjectSettings.GlobalizePath("user://online/last.address");
+ 
+     public override void _Ready()
+@@ -26,10 +27,11 @@ public partial class OnlineDoor : CanvasLayer
+         Button Press(string text, Action does, Container into) { var b = new Button { Text = text, FocusMode = Control.FocusModeEnum.None }; b.Pressed += does; into.AddChild(b); return b; }
+ 
+         Say("Play with others", 28, all);
+-        Say("Join a land that somebody has opened. Ask them for its address.", 17, all);
++        Say("Join a land that somebody has opened. Those open in your own house are listed here by themselves. For any other, ask for its address.", 17, all);
+         var row = new HBoxContainer(); all.AddChild(row);
+         _address = new LineEdit { PlaceholderText = "192.168.1.20", MaxLength = 200, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, Text = File.Exists(LastFile) ? File.ReadAllText(LastFile).Trim() : "" }; row.AddChild(_address);
+         _address.TextSubmitted += _ => Join(); _join = Press("Join", Join, row);
++        _found = new VBoxContainer(); all.AddChild(_found); try { _nearby = new(); } catch (Exception e) { GD.PrintErr(e); }
+         all.AddChild(new HSeparator());
+         Say(Sharing.HasLand ? "Or open your shared land to others, as it was left." : "Or open a land of your own to others. A new one is grown first, sixteen years of it, which takes a few minutes.", 17, all);
+         Say(OnlineMain.HowToReach(), 15, all);
+@@ -53,8 +55,21 @@ public partial class OnlineDoor : CanvasLayer
+         QueueFree();
+     }
+ 
++    public override void _ExitTree() => _nearby?.Dispose();
++    /// <summary>The lands open in the same house, each with a button of its own.</summary>
++    void List()
++    {
++        if (_nearby == null || _shown == _nearby.Lands) return; _shown = _nearby.Lands; foreach (var old in _found.GetChildren()) { _found.RemoveChild(old); old.QueueFree(); }
++        foreach (var l in _shown)
++        {
++            var b = new Button { Text = $"Join the land at {l.Host}: year {l.Year}, {(l.Here == 0 ? "nobody" : l.Here.ToString("N0"))} there now" + (l.Fits ? "" : " (another version of the game)"), Disabled = !l.Fits || _waits, FocusMode = Control.FocusModeEnum.None };
++            b.Pressed += () => { if (!_waits) Go(l.Host, l.Port); }; _found.AddChild(b);
++        }
++    }
++
+     public override void _Process(double delta)
+     {
++        _nearby?.Step(delta); List();
+         if (!_waits) return;
+         if (Sharing.Failed is { } why) { _waits = false; _open.Disabled = _join.Disabled = false; Tell(why); return; }
+         if (Sharing.Open) { _waits = false; Go("127.0.0.1", Protocol.Port); return; }
+@@ -108,7 +123,7 @@ public partial class OnlineMain
+     public override void _Notification(int what) { if (what == NotificationWMCloseRequest && Sharing.Runs) Sharing.Stop(); }
+ }
+ 
+-/// <summary>For trying the page without hands ("--together folder"): opens a land to others from the page, goes in, comes home, and says what it saw. With "--join address" it joins there instead, and with "--closes" it shuts the window while the land is open.</summary>
++/// <summary>For trying the page without hands ("--together folder"): opens a land to others from the page, goes in, comes home, and says what it saw. With "--join address" it joins there instead (or, with "found", the first one listed), and with "--closes" it shuts the window while the land is open.</summary>
+ public partial class DoorRun : Node
+ {
+     public required string Dir; public string? Join; public bool Closes;
+@@ -128,7 +143,9 @@ public partial class DoorRun : Node
+         Find<LineEdit>(Find<OnlineDoor>(GetTree().Root)!)!.Text = "my friend"; Hit("Join"); await Wait(0.5); await Snap("3-not-an-address"); Check(Find<OnlineMain>(GetTree().Root) == null, "words that are no address lead nowhere");
+         if (Join != null)
+         {
+-            Find<LineEdit>(Find<OnlineDoor>(GetTree().Root)!)!.Text = Join; Hit("Join"); var guest = await Until(() => Find<OnlineMain>(GetTree().Root, o => o.In), 60); Check(guest != null && !Sharing.Runs, $"joined at {Join}"); await Wait(3); await Snap("4-joined");
++            if (Join == "found") { var row = await Until(() => Find<Button>(GetTree().Root, b => b.Text.StartsWith("Join the land at")), 15); Check(row != null, $"an open land is listed: {row?.Text}"); await Snap("2-found"); if (row != null) Hit(row.Text); }
++            else { Find<LineEdit>(Find<OnlineDoor>(GetTree().Root)!)!.Text = Join; Hit("Join"); }
++            var guest = await Until(() => Find<OnlineMain>(GetTree().Root, o => o.In), 60); Check(guest != null && !Sharing.Runs, $"joined at {Join}"); await Wait(3); await Snap("4-joined");
+             Hit("Back to your own land"); Check(await Until(() => Find<RealmMain>(GetTree().Root), 60) is { } own && own.Where == was, "home again at one press"); GetTree().Quit(well ? 0 : 1); return;
+         }
+         Check(home.Where == was, "the land behind stands still"); Hit("Open a land to others"); await Wait(4); await Snap("4-made-ready");
+diff --git a/src/LivingWorld.Net/Host.cs b/src/LivingWorld.Net/Host.cs
+index 9d0ea1dd..f2dbc996 100644
+--- a/src/LivingWorld.Net/Host.cs
++++ b/src/LivingWorld.Net/Host.cs
+@@ -71,7 +71,7 @@ public sealed partial class Host : IDisposable
+             var realm = new Realm(new RealmOptions { Seed = _o.Seed }); _frames = new RealmFrames(realm); _log($"A new land, seed {_o.Seed}. Letting {_o.Years} years go by.");
+             _frames.Skip(_o.Years * World.DaysPerYear * 24 + 7); _now = _frames.Next();
+         }
+-        _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000 };
++        _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000, BroadcastReceiveEnabled = true };
+         _ears.ConnectionRequestEvent += r =>
+         {
+             if (_knocked.Count >= _o.MostPlayers) { Refuse(r, "The land is full."); return; }
+@@ -79,6 +79,7 @@ public sealed partial class Host : IDisposable
+             if (key != Protocol.Key || theirs is not { Length: > 0 and < 200 }) { Refuse(r, "This game and the server are different versions."); return; }
+             _knocked[r.Accept()] = new Knock { Key = theirs, At = _time };
+         };
++        _ears.NetworkReceiveUnconnectedEvent += (from, said, how) => { if (Nearby.Answer(from, said, how, Realm.Year + 1, _guests.Count) is { } back) _net.SendUnconnectedMessage(back, from); };
+         _ears.PeerConnectedEvent += p => { try { Greet(p); } catch (CryptographicException) { p.Disconnect(); } }; _ears.PeerDisconnectedEvent += (p, why) => Drop(p, why.Reason.ToString());
+         _ears.NetworkReceiveEvent += (p, from, _, how) => { try { if (_knocked.GetValueOrDefault(p)?.Line is { } line && line.Open(from.GetRemainingBytesSpan(), how) is { } said) { var words = new NetDataReader(said); if (_guests.TryGetValue(p, out var g)) Hear(g, words); else Admit(p, words); } } catch (Exception e) { _log($"A message made no sense, so its sender is out: {e.Message}"); p.Disconnect(); } };
+         Remember(); RememberBuilt(); if (!_net.Start(_o.Port)) throw new InvalidOperationException($"Port {_o.Port} is taken. Is a server running already?");
+diff --git a/src/LivingWorld.Net/Nearby.cs b/src/LivingWorld.Net/Nearby.cs
+new file mode 100644
+index 00000000..fdd64a62
+--- /dev/null
++++ b/src/LivingWorld.Net/Nearby.cs
+@@ -0,0 +1,56 @@
++using System.Net;
++using System.Net.Sockets;
++using LiteNetLib;
++using LiteNetLib.Utils;
++namespace LivingWorld.Net;
++
++/// <summary>A land open to others on the same network, as far as its server says before anybody comes in.</summary>
++public readonly record struct OpenLand(string Host, int Port, int Year, int Here, bool Fits);
++
++/// <summary>
++/// Finds the lands that are open in the same house: calls out to every computer on the network now and then, and lists whoever answers.
++/// A server answers nobody further away, and never with more than it was sent, so that it cannot be used to flood others.
++/// </summary>
++public sealed class Nearby : IDisposable
++{
++    const string Calls = "living-world?", Answers = "living-world!"; const double Every = 2, Silent = 7;
++    readonly EventBasedNetListener _ears = new(); readonly NetManager _net; readonly int _port; double _time, _askAt; readonly Dictionary<(string, int), (OpenLand Land, double At)> _lands = new();
++
++    /// <summary>Those that have answered of late.</summary>
++    public IReadOnlyList<OpenLand> Lands { get; private set; } = Array.Empty<OpenLand>();
++
++    public Nearby(int port = Protocol.Port)
++    {
++        _port = port; _net = new NetManager(_ears) { AutoRecycle = true, UnconnectedMessagesEnabled = true, IPv6Enabled = false };
++        _ears.ConnectionRequestEvent += r => r.Reject();
++        _ears.NetworkReceiveUnconnectedEvent += (from, said, how) =>
++        {
++            if (how != UnconnectedMessageType.BasicMessage || !IsNear(from.Address)) return;
++            try { if (said.GetString(20) != Answers) return; bool fits = said.GetBool(); int year = said.GetInt(), here = said.GetUShort(); var key = (from.Address.ToString(), from.Port); if (_lands.Count < 20 || _lands.ContainsKey(key)) _lands[key] = (new(key.Item1, key.Item2, year, here, fits), _time); } catch (Exception) { }
++        };
++        _net.Start();
++    }
++
++    /// <summary>Call it every frame.</summary>
++    public void Step(double delta)
++    {
++        _time += delta; _net.PollEvents(); if (_time >= _askAt) { _askAt = _time + Every; var w = new NetDataWriter(); w.Put(Calls); w.Put(Protocol.Key); try { _net.SendBroadcast(w, _port); } catch (SocketException) { } }       // on no network
++        foreach (var (key, l) in _lands) if (_time > l.At + Silent) _lands.Remove(key);
++        var now = _lands.Values.Select(l => l.Land).OrderBy(l => l.Host, StringComparer.Ordinal).ThenBy(l => l.Port).ToArray(); if (!now.SequenceEqual(Lands)) Lands = now;
++    }
++    public void Dispose() => _net.Stop();
++
++    /// <summary>The server's half: what to say to whoever calls, or null for nothing.</summary>
++    internal static NetDataWriter? Answer(IPEndPoint from, NetDataReader said, UnconnectedMessageType how, int year, int here)
++    {
++        if (how != UnconnectedMessageType.Broadcast || !IsNear(from.Address)) return null; string key; try { if (said.GetString(20) != Calls) return null; key = said.GetString(100); } catch (Exception) { return null; }
++        if (key.Length < 12) return null; var w = new NetDataWriter(); w.Put(Answers); w.Put(key == Protocol.Key); w.Put(year); w.Put((ushort)here); return w;
++    }
++
++    /// <summary>Whether an address is one that only computers on the same network have.</summary>
++    internal static bool IsNear(IPAddress a)
++    {
++        if (a.IsIPv4MappedToIPv6) a = a.MapToIPv4(); if (IPAddress.IsLoopback(a)) return true; if (a.AddressFamily != AddressFamily.InterNetwork) return a.IsIPv6LinkLocal || a.IsIPv6UniqueLocal;
++        var b = a.GetAddressBytes(); return b[0] == 10 || b[0] == 192 && b[1] == 168 || b[0] == 172 && b[1] is >= 16 and < 32 || b[0] == 169 && b[1] == 254 || Address.Here().Contains(a.ToString());
++    }
++}
+diff --git a/tests/LivingWorld.Net.Tests/OpenLands.cs b/tests/LivingWorld.Net.Tests/OpenLands.cs
+new file mode 100644
+index 00000000..7b9af784
+--- /dev/null
++++ b/tests/LivingWorld.Net.Tests/OpenLands.cs
+@@ -0,0 +1,30 @@
++using System.Net;
++using LiteNetLib;
++using LiteNetLib.Utils;
++using LivingWorld.Net;
++using static SharedLand;
++
++public class OpenLands
++{
++    static NetDataReader Call(string word, string key) { var w = new NetDataWriter(); w.Put(word); w.Put(key); return new(w.CopyData()); }
++    static readonly IPEndPoint Near = new(IPAddress.Parse("192.168.1.7"), 5000);
++
++    [Fact]
++    public void AnOpenLandIsFoundAndIsGoneFromTheListOnceItIsShut()
++    {
++        var host = Land(); using var looks = new Nearby(host.Port); int port = host.Port;
++        void Go(Func<bool> so, bool open) { for (var end = DateTime.UtcNow.AddSeconds(5); !so() && DateTime.UtcNow < end; Thread.Sleep(10)) { if (open) host.Step(); looks.Step(0.05); } }
++        Go(() => looks.Lands.Count > 0, true); var l = Assert.Single(looks.Lands); Assert.Equal((port, true, 0, host.Realm.Year + 1), (l.Port, l.Fits, l.Here, l.Year));
++        host.Dispose(); Go(() => looks.Lands.Count == 0, false); Assert.Empty(looks.Lands);
++    }
++
++    [Fact]
++    public void AServerAnswersOnlyThoseNearWhoAskAsAGameDoesAndNeverWithMoreThanItWasSent()
++    {
++        var call = Call("living-world?", Protocol.Key); int sent = call.AvailableBytes; var back = Nearby.Answer(Near, call, UnconnectedMessageType.Broadcast, 17, 2); Assert.NotNull(back); Assert.True(back!.Length <= sent);
++        var other = Nearby.Answer(Near, Call("living-world?", "living-world of another make"), UnconnectedMessageType.Broadcast, 17, 2); Assert.NotNull(other); var said = new NetDataReader(other!.CopyData()); said.GetString(); Assert.False(said.GetBool());
++        foreach (var far in new[] { "8.8.8.8", "172.32.0.1", "2001:db8::1", "::ffff:8.8.8.8" }) Assert.Null(Nearby.Answer(new(IPAddress.Parse(far), 5000), Call("living-world?", Protocol.Key), UnconnectedMessageType.Broadcast, 17, 2));
++        Assert.Null(Nearby.Answer(Near, Call("living-world?", Protocol.Key), UnconnectedMessageType.BasicMessage, 17, 2)); Assert.Null(Nearby.Answer(Near, Call("who is there?", Protocol.Key), UnconnectedMessageType.Broadcast, 17, 2));
++        Assert.Null(Nearby.Answer(Near, new NetDataReader(new byte[] { 9 }), UnconnectedMessageType.Broadcast, 17, 2)); Assert.Null(Nearby.Answer(Near, Call("living-world?", ""), UnconnectedMessageType.Broadcast, 17, 2));
++    }
++}
+-- 
+2.43.0
+

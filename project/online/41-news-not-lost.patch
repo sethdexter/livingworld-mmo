@@ -1,0 +1,71 @@
+From 8bb9bca8daceb2f171f256d739f0f3734176a429 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 07:40:37 +0000
+Subject: [PATCH] Online, news is not lost to the answer to a button
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ src/LivingWorld.Net/Dealings.cs               | 7 ++++---
+ tests/LivingWorld.Net.Tests/SharedBuilding.cs | 2 +-
+ tests/LivingWorld.Net.Tests/SharedFights.cs   | 8 ++++++++
+ 3 files changed, 13 insertions(+), 4 deletions(-)
+
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index 8012c13..e66fb28 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -40,14 +40,15 @@ sealed partial class Dealings
+     readonly RealmFrames _frames; readonly Realm _realm; public readonly Settler Me;
+     /// <summary>Where they are now, and the hour that is on for everybody. Set before each call.</summary>
+     public Point At; public double Facing; public Frame Now = null!; public double Part; public Arm InHand;
+-    string _page = "", _word = ""; List<RealmJob> _board = new(); Undertaking? _heading; readonly HashSet<string> _offered = new();
++    string _page = "", _word = "", _news = ""; List<RealmJob> _board = new(); Undertaking? _heading; readonly HashSet<string> _offered = new();
+     Busy _busy; double _busyUntil; Point _busyAt; int _day = -1;
+ 
+     public Dealings(RealmFrames frames, Settler me) { _frames = frames; _realm = frames.Realm; Me = me; }
+ 
+     /// <summary>Something to tell the player once, or null.</summary>
+-    public string? Word() { if (_word == "") return null; string w = _word; _word = ""; return w; }
+-    public void Say(string word) => _word = _word == "" ? word : _word + " " + word;
++    public string? Word() { string w = $"{_news} {_word}".Trim(); _news = _word = ""; return w == "" ? null : w; }
++    /// <summary>News for them. It is kept apart from the answer to what they do themselves, which may come in the same moment and must not take its place.</summary>
++    public void Say(string word) => _news = _news == "" ? word : _news + " " + word;
+     /// <summary>Gives up what they were busy with.</summary>
+     public void Stop() => _busy = Busy.None;
+     /// <summary>One of the land's people whom this player has just killed, for the server to lay them where they fell.</summary>
+diff --git a/tests/LivingWorld.Net.Tests/SharedBuilding.cs b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+index c40c771..e99e9a4 100644
+--- a/tests/LivingWorld.Net.Tests/SharedBuilding.cs
++++ b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+@@ -202,7 +202,7 @@ public class SharedBuilding
+         var pace = (HostOptions)typeof(Host).GetField("_o", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; pace.SecondsPerHour = 0.4; Assert.True(Until(host, both, () => a.Built.Values.All(l => l.Lot.Pieces.Count == 0) && b.Built.Values.All(l => l.Lot.Pieces.Count == 0), 30), "it still stands"); pace.SecondsPerHour = 600;
+         Assert.True(Until(host, both, () => told.Any(t => t.Contains("has fallen in")))); Assert.DoesNotContain(told, t => t.Contains("People have pulled down")); Assert.False(r.FellIn(ann)); Assert.Empty(r.PulledDown(ann)); Assert.InRange(r.Spills.Where(s => s.Of == ann).Sum(s => s.Has(Ware.Plank)), 1, timber - 1 + Realm.PlanksForABed);
+         // The bed came apart with it, and both see it gone. What is left of it lies there for its keeper.
+-        Assert.Contains(told, t => t.Contains("One thing that stood inside came apart")); Assert.True(Until(host, both, () => !a.Things.Any(t => t.Own == Own.Bed) && !b.Things.Any(t => t.Own == Own.Bed))); Assert.True(Until(host, both, () => Says("came down with what it stood in"))); Assert.True(Until(host, both, () => a.Page == null || a.Stands.Prompt.Contains("yours here"))); Assert.Equal(1, r.Spills.Where(s => s.Of == ann).Sum(s => s.Has(Ware.Cloth)));
++        Assert.Contains(told, t => t.Contains("One thing that stood inside came apart")); Assert.True(Until(host, both, () => !a.Things.Any(t => t.Own == Own.Bed) && !b.Things.Any(t => t.Own == Own.Bed)), "the bed is still shown"); Assert.True(Until(host, both, () => Says("came down with what it stood in")), $"day {r.Day}, broke on {ann.BrokeOn}, page {a.Page?.Title}: {string.Join(" / ", told)}"); Assert.True(Until(host, both, () => a.Page == null || a.Stands.Prompt.Contains("yours here")), $"prompt {a.Stands.Prompt}, at {a.At}, health {ann.Health}, lies {string.Join(", ", r.Spills.Select(s => $"{s.At} {s.Of == ann} {s.Free}"))}"); Assert.Equal(1, r.Spills.Where(s => s.Of == ann).Sum(s => s.Has(Ware.Cloth)));
+         Assert.True(Until(host, both, () => Says("has fallen in")), a.Page?.Title ?? "no page"); a.Do("close"); Until(host, both, () => false, 0.3); a.PutUp(a.Who, "floor_plank", x + 1, z + 1, 0, 0); Assert.True(Until(host, both, () => Pieces(b, 1)), string.Join(" / ", told));
+     }
+ 
+diff --git a/tests/LivingWorld.Net.Tests/SharedFights.cs b/tests/LivingWorld.Net.Tests/SharedFights.cs
+index 269c2f1..7ac2120 100644
+--- a/tests/LivingWorld.Net.Tests/SharedFights.cs
++++ b/tests/LivingWorld.Net.Tests/SharedFights.cs
+@@ -94,6 +94,14 @@ public class SharedFights
+         Assert.True(Until(host, both, () => b.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id.StartsWith("buyat:")) == true)); b.Do($"buyat:{stall.Id}:{(int)Ware.Bread}:1:7"); Assert.True(Until(host, both, () => bob.Coins == his - 7)); Assert.Equal(6, bob.Has(Ware.Bread)); Assert.Equal(3, stall.Has(Ware.Bread)); Assert.Equal(all, realm.CountCoins());
+     }
+ 
++    /// <summary>News that comes in the same moment as the answer to something they did themselves is not lost for it.</summary>
++    [Fact]
++    public void NewsIsNotLostToAnAnswer()
++    {
++        var (host, a, b, both, _, _) = Pair(); using var h = host; using var x = a; using var y = b; var told = new List<string>(); a.Told += told.Add; var deals = (Dealings)Guest(host, a).GetType().GetField("Deals")!.GetValue(Guest(host, a))!;
++        deals.Say("Your house is on fire."); deals.Do("nonsense", 0); deals.Say("So is the barn."); Assert.True(Until(host, both, () => told.Any(t => t.Contains("on fire") && t.Contains("barn") && t.Contains("That has changed."))), string.Join(" / ", told));
++    }
++
+     /// <summary>The one who was wronged calls it settled, face to face. Who was under a hood they learn only if that one owns up.</summary>
+     [Fact]
+     public void WhoeverWasWrongedCallsItSettledFaceToFace()
+-- 
+2.43.0
+

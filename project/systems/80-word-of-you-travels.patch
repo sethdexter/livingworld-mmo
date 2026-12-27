@@ -1,0 +1,139 @@
+From 8c6bd3022b6470d2db3c8a19c526c7cd2a93b39c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 23:30:45 +0000
+Subject: [PATCH] 80: word of you travels
+
+Those who marched tell at home who kept their word and who did not, and whoever
+walks in to market or drives a cart between two markets carries what their
+village knows of it both ways. Told many times, it counts once.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                        |  8 +++++++-
+ godot/MainMuster.cs                      |  2 +-
+ src/LivingWorld.Sim/Realm/RealmMarket.cs |  2 +-
+ src/LivingWorld.Sim/Realm/RealmMuster.cs | 19 ++++++++++++++++++-
+ src/LivingWorld.Sim/Realm/RealmTravel.cs |  4 ++--
+ tests/LivingWorld.Tests/Marches.cs       |  8 +++++++-
+ 6 files changed, 36 insertions(+), 7 deletions(-)
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 1582aabdb..5f00164d8 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -591,7 +591,13 @@ public partial class RealmMain
+                     for (int h = 0; h < 24 * 6 && _realm.Musters.Contains(m) && !_realm.OnTheRoad(m); h++) Hour(); if (!_realm.Musters.Contains(m) || !_realm.OnTheRoad(m)) { Check(false, $"nobody set out a second time, though {m.Purse} coins lie ready and {m.Asks} are asked"); return; }
+                     int second = m.Party.Count, wonBefore = _realm.MarchesWon; Open("muster"); await Snap("04-on-the-road-and-counting-on-the-player"); ClosePage(); FolkDo($"folk:goalong:{clan}:0"); for (int h = 0; h < 24 && _realm.Musters.Contains(m) && _realm.OnTheRoad(m); h++) Hour();
+                     Check(second > party.Count && _realm.WordBroken(place, _self) == 1 && _realm.WordKept(place, _self) == 1 && _realm.WordCounts(place, _self) == 0.5, $"{second} go the second time ({party.Count} the first). The player stays behind once they are on the road: {place.Name} holds it against them and counts their word for {_realm.WordCounts(place, _self):P0}. {_realm.MarchesWon - wonBefore} won without the player");
+-                    To(place.Centre); await Frames(5); Open("muster"); await Snap("05-the-village-remembers"); ClosePage(); return;
++                    To(place.Centre); await Frames(5); Open("muster"); await Snap("05-the-village-remembers"); ClosePage();
++                    // Word of it goes round: those who marched tell it at home, and whoever walks in to market or drives a cart between two markets carries it on.
++                    int Know() => _realm.Places.Count(p => p.Living && _realm.WordBroken(p, _self) == 1); int first = Know(), days = 0; Settlement? heard = null;
++                    for (; days < 60 && heard == null; days++) { _frames.Skip(24); heard = _realm.Places.Where(p => p.Living && p != place && _realm.WordBroken(p, _self) == 1 && Map.Distance(p.Centre, place.Centre) > 1500).OrderByDescending(p => _realm.Threats(p.Id).Count() > 0).ThenByDescending(p => Map.Distance(p.Centre, place.Centre)).FirstOrDefault(); }
++                    Hour(); Check(heard != null && _realm.Places.All(p => _realm.WordBroken(p, _self) <= 1), heard == null ? $"after 60 days only {Know()} villages know of it ({first} the day it happened)" : $"{days} days on {heard.Name}, {Map.Distance(heard.Centre, place.Centre) / 1000:0.0} km from {place.Name}, has heard of it and counts the player's word for {_realm.WordCounts(heard, _self):P0}; {Know()} of {_realm.Places.Count(p => p.Living)} villages know ({first} the day it happened), none counts it twice");
++                    if (heard != null) { To(heard.Centre); await Frames(5); Open("muster"); await Snap("06-heard-of-in-another-village"); ClosePage(); }
++                    return;
+                 }
+             }
+             GD.Print("folk --   nobody would go against any trolls");
+diff --git a/godot/MainMuster.cs b/godot/MainMuster.cs
+index 0bdc64010..f0bfa6704 100644
+--- a/godot/MainMuster.cs
++++ b/godot/MainMuster.cs
+@@ -44,7 +44,7 @@ public partial class RealmMain
+     string Word(Settlement s, Settler me)
+     {
+         int kept = _realm.WordKept(s, me), broke = _realm.WordBroken(s, me); if (broke == 0) return "";
+-        return $" {s.Name} remembers that you said you would be there and stayed away {(broke == 1 ? "once" : $"{broke} times")}{(kept > 0 ? $", and came {(kept == 1 ? "once" : $"{kept} times")}" : "")}. Your word counts for {_realm.WordCounts(s, me):P0} of a hand here.";
++        return $" {s.Name} knows that you said you would be there and stayed away {(broke == 1 ? "once" : $"{broke} times")}{(kept > 0 ? $", and came {(kept == 1 ? "once" : $"{kept} times")}" : "")}. Your word counts for {_realm.WordCounts(s, me):P0} of a hand here.";
+     }
+ 
+     double _stoodAt = -9;
+diff --git a/src/LivingWorld.Sim/Realm/RealmMarket.cs b/src/LivingWorld.Sim/Realm/RealmMarket.cs
+index d23460acb..522a21f32 100644
+--- a/src/LivingWorld.Sim/Realm/RealmMarket.cs
++++ b/src/LivingWorld.Sim/Realm/RealmMarket.cs
+@@ -45,7 +45,7 @@ public sealed partial class Realm
+                     for (int w = (int)Ware.Building + 1; w < Callings.Wares; w++) if (Callings.Service((Ware)w) && f.Stock[w] - Keep(f, (Ware)w, eats, false) is var over && over >= 0.1) Put(f, f.Stock, w, over, false);
+                     continue;
+                 }
+-                f.Marketed = Day; if (s.Id != m.Seat) m.CameToday++;
++                f.Marketed = Day; if (s.Id != m.Seat) { m.CameToday++; if (Head(f) is { } talks) { WordWith(f, talks.Id, s.Id, m.Seat); WordWith(f, talks.Id, m.Seat, s.Id); } }      // and at market people talk
+                 here.Add(f);
+                 bool farms = f.Fields.Count > 0, raises = f.Members.Exists(i => Callings.Of(Souls[i].Calling) is { Raises: true }), stands = !raises || feast || Own(f.Id, Day, 91) < 0.4;
+                 double most = 0; Ware sells = Ware.Grain;
+diff --git a/src/LivingWorld.Sim/Realm/RealmMuster.cs b/src/LivingWorld.Sim/Realm/RealmMuster.cs
+index 81ec1dd96..a9bc29510 100644
+--- a/src/LivingWorld.Sim/Realm/RealmMuster.cs
++++ b/src/LivingWorld.Sim/Realm/RealmMuster.cs
+@@ -76,6 +76,21 @@ public sealed partial class Realm
+     /// <summary>Takes back what they put up, as long as nobody has set out for it.</summary>
+     public bool TakeBack(Settler who, Muster m) { if (m.Out >= 0 || m.Gifts.Find(g => g.Who == who) is not { } mine) return false; m.Gifts.Remove(mine); who.Pay(mine.Coins); if (m.By == who && m.Gifts.Count == 0) _musters.Remove(m); else Reckon(m); who.Touch(); return true; }
+     /// <summary>How far a place counts on somebody who says they will be there: in full until they have stayed away from a march of its own, and after that by how often they came and how often they did not.</summary>
++    /// <summary>
++    /// What a village holds of people's word goes with whoever travels from it and comes home again: a household that walks in to market, a
++    /// carter between two markets. One who likes to talk tells it, a quiet one seldom does (<see cref="Nature.Sociable"/> is the share of
++    /// their journeys on which they do).
++    /// The other village then knows as much as the first, of the word kept and of the word broken. What it hears twice it does not count twice.
++    /// </summary>
++    void WordWith(Family f, int who, int from, int to)
++    {
++        if (_settlers.Count == 0 || from == to || Own(f.Id, Day, 35) >= Souls[who].Nature.Sociable) return;
++        foreach (var w in _settlers)
++        {
++            bool news = false; foreach (var word in new[] { w.WordKept, w.WordBroken }) if (word.GetValueOrDefault(from) > word.GetValueOrDefault(to)) { word[to] = word[from]; news = true; }
++            if (news) w.Touch();
++        }
++    }
+     public double WordCounts(Settlement s, Settler who) { int kept = WordKept(s, who), broke = WordBroken(s, who); return (1.0 + kept) / (1 + kept + 2 * broke); }
+     public int WordKept(Settlement s, Settler who) => who.WordKept.GetValueOrDefault(s.Id);
+     public int WordBroken(Settlement s, Settler who) => who.WordBroken.GetValueOrDefault(s.Id);
+@@ -179,7 +194,9 @@ public sealed partial class Realm
+         // At the camp they see who has come, and remember it. If some they counted on are not there, and without them they are fewer than they would have set out as, nobody strikes a blow:
+         // they go home, and the call stands without those who stayed away.
+         var absent = m.Promised.Where(w => !there.Contains(w)).ToList();
+-        foreach (var w in m.Promised) { var word = absent.Contains(w) ? w.WordBroken : w.WordKept; word[s.Id] = word.GetValueOrDefault(s.Id) + 1; w.Touch(); }
++        // Everybody who walked out saw it, and tells it at home: the village that called, and every village somebody in the party came from.
++        var saw = new HashSet<int> { s.Id }; foreach (var p in party) saw.Add(Families[p.Family].Place);
++        foreach (var w in m.Promised) { var word = absent.Contains(w) ? w.WordBroken : w.WordKept; foreach (int place in saw) word[place] = word.GetValueOrDefault(place) + 1; w.Touch(); }
+         m.Promised.Clear();
+         if (absent.Count > 0 && trolls.Count > 0 && party.Sum(Strength) + there.Sum(Might) < Rumour(m) * 1.1)
+         {
+diff --git a/src/LivingWorld.Sim/Realm/RealmTravel.cs b/src/LivingWorld.Sim/Realm/RealmTravel.cs
+index cb52f3944..7ca9eb437 100644
+--- a/src/LivingWorld.Sim/Realm/RealmTravel.cs
++++ b/src/LivingWorld.Sim/Realm/RealmTravel.cs
+@@ -78,8 +78,8 @@ public sealed partial class Realm
+         if (t.Gone >= t.Metres)
+         {
+             Tread.Walk(t.Path, 0.12f); Wade(t.Path);
+-            if (t.Homeward) { for (int w = 0; w < Callings.Wares; w++) { if (t.Cargo[w] > 0) f.Ask[w] = Math.Max(1, (int)Places[f.Place].Market.Price[w]); f.Stock[w] += t.Cargo[w]; } f.Trip = null; if (f.CartWorn >= 1) { f.HasCart = false; f.CartWorn = 0; } }
+-            else { t.Stays = 2; var m = Places[t.To].Market; for (int w = 0; w < Callings.Wares; w++) if (t.Cargo[w] > 0) f.Ask[w] = Math.Max(1, (int)(m.Price[w] * 0.97)); }
++            if (t.Homeward) { for (int w = 0; w < Callings.Wares; w++) { if (t.Cargo[w] > 0) f.Ask[w] = Math.Max(1, (int)Places[f.Place].Market.Price[w]); f.Stock[w] += t.Cargo[w]; } WordWith(f, t.Who, t.To, t.From); f.Trip = null; if (f.CartWorn >= 1) { f.HasCart = false; f.CartWorn = 0; } }
++            else { t.Stays = 2; WordWith(f, t.Who, t.From, t.To); var m = Places[t.To].Market; for (int w = 0; w < Callings.Wares; w++) if (t.Cargo[w] > 0) f.Ask[w] = Math.Max(1, (int)(m.Price[w] * 0.97)); }
+         }
+         else Benighted(f, TownPlan.Along(t.Path, t.Gone));
+     }
+diff --git a/tests/LivingWorld.Tests/Marches.cs b/tests/LivingWorld.Tests/Marches.cs
+index 1b1050307..7154c51f9 100644
+--- a/tests/LivingWorld.Tests/Marches.cs
++++ b/tests/LivingWorld.Tests/Marches.cs
+@@ -128,7 +128,13 @@ public class Marches
+                 var party = m.Party.ToList(); int turned = r.MarchesTurnedBack; foreach (var f in friends) r.GoAlong(f, m, false); Assert.Empty(m.With); Assert.All(friends, f => Assert.Equal(0, r.WordBroken(c.S, f)));
+                 for (int h = 0; h < 24 && r.MarchesTurnedBack == turned; h++) frames.Next();
+                 Assert.Equal(turned + 1, r.MarchesTurnedBack); Assert.All(party, i => Assert.True(r.Souls[i].Alive)); Assert.All(friends, f => { Assert.Equal(1, r.WordBroken(c.S, f)); Assert.Equal(1 / 3.0, r.WordCounts(c.S, f), 6); });
+-                Assert.Contains(m, r.Musters); Assert.False(r.OnTheRoad(m)); return;
++                Assert.Contains(m, r.Musters); Assert.False(r.OnTheRoad(m));
++                // Everybody who walked out tells it at home, and from there it goes round with those who walk in to market and with the carters: told many times, counted once.
++                var homes = party.Select(i => r.Families[r.Souls[i].Family].Place).Distinct().ToList(); Assert.All(homes, h => Assert.Equal(1, r.WordBroken(r.Places[h], friends[0])));
++                int Know() => r.Places.Count(p => p.Living && r.WordBroken(p, friends[0]) == 1); int first = Know(), days = 0; for (; days < 60 && Know() <= first; days++) frames.Skip(24);
++                Assert.True(days < 60, $"after 60 days it is known in no more villages than the {first} that knew it the day it happened");
++                frames.Skip(24 * 30); Assert.All(r.Places, p => Assert.InRange(r.WordBroken(p, friends[0]), 0, 1)); Assert.All(friends, f => Assert.Equal(Know(), r.Places.Count(p => p.Living && r.WordBroken(p, f) == 1)));
++                return;
+             }
+         }
+         Assert.Fail("nobody set out");
+-- 
+2.43.0
+

@@ -1,0 +1,89 @@
+From 936ae1692a8d844606ea7fd5fdadd326b62943c0 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 07:09:32 +0000
+Subject: [PATCH] Online, the keeper hears what came apart inside a house that
+ came down
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ src/LivingWorld.Net/Dealings.cs               | 2 +-
+ src/LivingWorld.Net/DealingsHome.cs           | 3 ++-
+ src/LivingWorld.Net/HostYards.cs              | 4 ++--
+ tests/LivingWorld.Net.Tests/SharedBuilding.cs | 8 +++++---
+ 4 files changed, 10 insertions(+), 7 deletions(-)
+
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index 6a409dec3..286add11b 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -67,7 +67,7 @@ sealed partial class Dealings
+ 
+     (Hand What, int Id, Undertaking? Job, string Prompt) Look()
+     {
+-        if (_realm.SpillAt(At, SpillReach) is { } lies) return (Hand.Spill, 0, null, lies.Of == Me ? "F  take up what you dropped" : lies.Free ? "F  take what lies here" : "F  take what lies here, which is not yours");
++        if (_realm.SpillAt(At, SpillReach) is { } lies) return (Hand.Spill, 0, null, lies.Of == Me ? "F  take up what is yours here" : lies.Free ? "F  take what lies here" : "F  take what lies here, which is not yours");
+         if (Mine().FirstOrDefault(t => Map.Distance(t.Job.At, At) <= HireBoard.Near && Ready(t)) is { } job) return (Hand.Job, 0, job, "F  " + What(job.Job));
+         // Their own chest before whoever and whatever is about; somebody else's only from close by, or if nobody is nearer.
+         var chest = AtHand(); var mine = Nearest(); if (mine == Own.Bed) return (Hand.Home, 0, null, "F  see to your bed"); if (mine == Own.Bar) return (Hand.Bar, 0, null, "F  see to your bar"); if (mine == Own.Door) return (Hand.HouseDoor, 0, null, "F  see to your door"); if (chest?.Keeper == Me) return (Hand.Chest, chest.Id, null, "F  open your chest"); if (chest != null && Shares(chest)) return (Hand.Chest, chest.Id, null, "F  open your friend's chest");
+diff --git a/src/LivingWorld.Net/DealingsHome.cs b/src/LivingWorld.Net/DealingsHome.cs
+index 26990b555..e9cd718fa 100644
+--- a/src/LivingWorld.Net/DealingsHome.cs
++++ b/src/LivingWorld.Net/DealingsHome.cs
+@@ -40,7 +40,8 @@ sealed partial class Dealings
+     /// <summary>What weather has done to all they have built: first on the page once the roof suffers, otherwise after the rest.</summary>
+     void WearRows(List<Line> rows, bool first)
+     {
+-        if (first && Me.HomeFellOn >= 0 && _realm.Day - Me.HomeFellOn is >= 0 and < 30 and var ago) rows.Add(new($"[color=#c9a227]What you built has fallen in{(ago == 0 ? " today" : ago == 1 ? ", a day ago" : $", {ago} days ago")}. Nobody had set a plank in it for years. What was still sound of it lies where it stood, and whatever stood inside stands in the open.[/color]"));
++        if (first && Me.HomeFellOn >= 0 && _realm.Day - Me.HomeFellOn is >= 0 and < 30 and var ago) rows.Add(new($"[color=#c9a227]What you built has fallen in{(ago == 0 ? " today" : ago == 1 ? ", a day ago" : $", {ago} days ago")}. Nobody had set a plank in it for years. What was still sound of it lies where it stood.[/color]"));
++        if (first && Me.BrokeOn >= 0 && _realm.Day - Me.BrokeOn is >= 0 and < 30 and var since) rows.Add(new($"[color=#c9a227]{(Me.BrokeWithHome == 1 ? "A bed, hearth or bar of yours" : $"{Me.BrokeWithHome} of your beds, hearths and bars")} came down with what {(Me.BrokeWithHome == 1 ? "it" : "they")} stood in{(since == 0 ? " today" : since == 1 ? ", a day ago" : $", {since} days ago")}. What is left of {(Me.BrokeWithHome == 1 ? "it" : "them")} lies there, yours to pick up until somebody else finds it. A chest stays where it stood, in the open.[/color]"));
+         if (_realm.SteadOf(Me) is not { Timber: > 0, Cells.Count: > 0 } st) return; double leaks = _realm.Leaks(Me); if (leaks > 0 != first) return; string? why = _realm.WhyNotPatch(Me, At); bool there = _realm.BuiltBy(At) == Me; int wants = (int)Math.Floor(st.Worn); if (wants < 1 && !there) return;
+         string roof = leaks <= 0 ? "The roof is sound." : leaks < 0.3 ? "The roof lets in a little of the weather." : leaks < 0.7 ? "[color=#d08770]The roof lets the weather in, and a winter night there takes more logs.[/color]" : "[color=#d08770]There is little roof left to speak of.[/color]";
+         double years = (_realm.DaysToFallIn(Me) ?? 0) / World.DaysPerYear; string falls = wants < 1 ? "" : years < 1 ? " [color=#d08770]Left as it is, it falls in within the year.[/color]" : $" Left as it is, it falls in in about {years:0} {(years < 1.5 ? "year" : "years")}.";
+diff --git a/src/LivingWorld.Net/HostYards.cs b/src/LivingWorld.Net/HostYards.cs
+index e3375c85e..54ba74ea3 100644
+--- a/src/LivingWorld.Net/HostYards.cs
++++ b/src/LivingWorld.Net/HostYards.cs
+@@ -165,8 +165,8 @@ public sealed partial class Host
+                 if (piece.Paid && Lots.PartOf(piece.Piece) is { } part) { var had = lies.GetValueOrDefault(square); lies[square] = (had.Planks + part.Planks, had.Blocks + part.Blocks); }
+             }
+             foreach (var ((x, z), (planks, blocks)) in lies) Realm.LeaveLying(keeper, new(x * 2 + 1, -(z * 2 + 1)), planks, blocks);
+-            foreach (var lot in changed) Built(yard, lot); bool fell = Realm.FellIn(keeper); Realm.ClearedAway(keeper); if (changed.Count == 0) continue;
+-            foreach (var g in _guests.Values) if (g.Who == yard.Keeper) g.Deals.Say(fell ? "What you built has fallen in. Nobody had set a plank in it for years. What is still sound of it lies where it stood." : "People have pulled down what you built in their way. The planks and blocks lie where it stood. J tells you who.");
++            foreach (var lot in changed) Built(yard, lot); bool fell = Realm.FellIn(keeper); int broke = keeper.BrokeOn == Realm.Day ? keeper.BrokeWithHome : 0; Realm.ClearedAway(keeper); broke = keeper.BrokeOn == Realm.Day ? keeper.BrokeWithHome - broke : 0; if (changed.Count == 0) continue;
++            foreach (var g in _guests.Values) if (g.Who == yard.Keeper) g.Deals.Say((fell ? "What you built has fallen in. Nobody had set a plank in it for years. What is still sound of it lies where it stood." : "People have pulled down what you built in their way. The planks and blocks lie where it stood. J tells you who.") + (broke > 0 ? $" {(broke == 1 ? "One thing" : $"{broke} things")} that stood inside came apart with it, and what is left of {(broke == 1 ? "it" : "them")} lies there too." : ""));
+         }
+     }
+ 
+diff --git a/tests/LivingWorld.Net.Tests/SharedBuilding.cs b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+index a576a01f3..64a59241b 100644
+--- a/tests/LivingWorld.Net.Tests/SharedBuilding.cs
++++ b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+@@ -185,11 +185,13 @@ public class SharedBuilding
+     public void WhatNobodySeesToFallsInForEverybody()
+     {
+         var (host, a, b, both, ann, _, x, z) = Site(); using var h = host; using var p = a; using var q = b; var r = host.Realm; var told = new List<string>(); a.Told += told.Add; bool Says(string what) => a.Page?.Lines.Any(l => l.Text.Contains(what)) == true;
+-        foreach (int i in new[] { 1, 3 }) { a.PutUp(a.Who, "floor_plank", x + i, z + 1, 0, 0); a.PutUp(a.Who, "wall_timber", x + i, z, 0, 0); } Assert.True(Until(host, both, () => Pieces(a, 4) && Pieces(b, 4))); var stead = r.SteadOf(ann)!; int timber = stead.Timber; Assert.True(timber > 0);
++        foreach (int i in new[] { 1, 3 }) { a.PutUp(a.Who, "floor_plank", x + i, z + 1, 0, 0); a.PutUp(a.Who, "wall_timber", x + i, z, 0, 0); } Assert.True(Until(host, both, () => Pieces(a, 4) && Pieces(b, 4))); ann.Take(Ware.Tool, 1); ann.Take(Ware.Cloth, 1); Place(host, a, new(x + 1, -(z + 1))); a.PutUp(a.Who, "bed", x + 1, z + 1, 0, 0); Assert.True(Until(host, both, () => b.Things.Any(t => t.Own == Own.Bed))); var stead = r.SteadOf(ann)!; int timber = stead.Timber; Assert.True(timber > 0);
+         // Half a day's weather short of it: the page says how long is left, and the next day it is down.
+         double limit = stead.Worn + r.DaysToFallIn(ann)!.Value * timber * 0.04 / World.DaysPerYear; typeof(Stead).GetProperty("Worn")!.SetValue(stead, limit - timber * 0.02 / World.DaysPerYear); a.Do("mine"); Assert.True(Until(host, both, () => Says("falls in within the year")));
+         var pace = (HostOptions)typeof(Host).GetField("_o", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; pace.SecondsPerHour = 0.4; Assert.True(Until(host, both, () => a.Built.Values.All(l => l.Lot.Pieces.Count == 0) && b.Built.Values.All(l => l.Lot.Pieces.Count == 0), 30), "it still stands"); pace.SecondsPerHour = 600;
+-        Assert.True(Until(host, both, () => told.Any(t => t.Contains("has fallen in")))); Assert.DoesNotContain(told, t => t.Contains("People have pulled down")); Assert.False(r.FellIn(ann)); Assert.Empty(r.PulledDown(ann)); Assert.InRange(r.Spills.Where(s => s.Of == ann).Sum(s => s.Has(Ware.Plank)), 1, timber - 1);
++        Assert.True(Until(host, both, () => told.Any(t => t.Contains("has fallen in")))); Assert.DoesNotContain(told, t => t.Contains("People have pulled down")); Assert.False(r.FellIn(ann)); Assert.Empty(r.PulledDown(ann)); Assert.InRange(r.Spills.Where(s => s.Of == ann).Sum(s => s.Has(Ware.Plank)), 1, timber - 1 + Realm.PlanksForABed);
++        // The bed came apart with it, and both see it gone. What is left of it lies there for its keeper.
++        Assert.Contains(told, t => t.Contains("One thing that stood inside came apart")); Assert.True(Until(host, both, () => !a.Things.Any(t => t.Own == Own.Bed) && !b.Things.Any(t => t.Own == Own.Bed))); Assert.True(Until(host, both, () => Says("came down with what it stood in"))); Assert.True(Until(host, both, () => a.Page == null || a.Stands.Prompt.Contains("yours here"))); Assert.Equal(1, r.Spills.Where(s => s.Of == ann).Sum(s => s.Has(Ware.Cloth)));
+         Assert.True(Until(host, both, () => Says("has fallen in")), a.Page?.Title ?? "no page"); a.Do("close"); Until(host, both, () => false, 0.3); a.PutUp(a.Who, "floor_plank", x + 1, z + 1, 0, 0); Assert.True(Until(host, both, () => Pieces(b, 1)), string.Join(" / ", told));
+     }
+ 
+@@ -294,7 +296,7 @@ public class SharedBuilding
+             var pace = (HostOptions)typeof(Host).GetField("_o", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; pace.SecondsPerHour = 0.5; Assert.True(Until(host, both, () => r.Spills.Count > 0, 40), "nobody pulled anything down"); pace.SecondsPerHour = 600; int fell = r.Spills.Sum(s => s.Has(Ware.Plank)) / Lots.PartOf("wall_timber")!.Planks; Assert.InRange(fell, 1, up - 1); Assert.True(Until(host, both, () => Pieces(a, up - fell) && Pieces(b, up - fell), 5)); Assert.Empty(r.PulledDown(ann)); Assert.True(Until(host, both, () => told.Any(t => t.Contains("pulled down")), 3));
+             Assert.All(r.Spills, s => Assert.Equal(ann, s.Of)); a.Do("mine"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == $"makegood:{found.F.Id}" && k.Can)) == true, 5)); a.Do($"makegood:{found.F.Id}"); Assert.True(Until(host, both, () => ann.Coins < coins, 3));
+             // Its place can be built on again when the way is free, and the planks taken up.
+-            Place(host, a, r.Spills[0].At); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("take up what you dropped"), 3)); a.Do("close"); a.Do("use"); Assert.True(Until(host, both, () => ann.Has(Stuff.Plank) > had, 3)); return;
++            Place(host, a, r.Spills[0].At); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("take up what is yours here"), 3)); a.Do("close"); a.Do("use"); Assert.True(Until(host, both, () => ann.Has(Stuff.Plank) > had, 3)); return;
+         }
+         Assert.Fail("no household could be shut in");
+     }
+-- 
+2.43.0
+

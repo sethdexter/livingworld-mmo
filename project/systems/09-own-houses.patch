@@ -1,0 +1,1365 @@
+From af7b250b0d2062c805de4d6bccdffbafd1983d12 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 10:46:30 +0000
+Subject: [PATCH] Families choose where to build, design their own houses, and
+ put them up piece by piece by the player's rules
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ src/LivingWorld.Sim/Architect.cs           | 268 ++++++++++++++++++
+ src/LivingWorld.Sim/Founding.cs            | 165 +++++++++++
+ src/LivingWorld.Sim/Frames.cs              |  18 ++
+ src/LivingWorld.Sim/HireBoard.cs           |  20 +-
+ src/LivingWorld.Sim/Homes.cs               | 313 +++++++++++++++++++++
+ src/LivingWorld.Sim/Map.cs                 |   2 +-
+ src/LivingWorld.Sim/Model.cs               |  11 -
+ src/LivingWorld.Sim/Outings.cs             |   4 +-
+ src/LivingWorld.Sim/Town.cs                |  68 +----
+ src/LivingWorld.Sim/Wayfinding.cs          |  55 +---
+ src/LivingWorld.Sim/World.cs               |   1 +
+ tests/LivingWorld.Tests/HomesTests.cs      | 137 +++++++++
+ tests/LivingWorld.Tests/WayfindingTests.cs |   6 +-
+ 13 files changed, 927 insertions(+), 141 deletions(-)
+ create mode 100644 src/LivingWorld.Sim/Architect.cs
+ create mode 100644 src/LivingWorld.Sim/Founding.cs
+ create mode 100644 src/LivingWorld.Sim/Homes.cs
+ create mode 100644 tests/LivingWorld.Tests/HomesTests.cs
+
+diff --git a/src/LivingWorld.Sim/Architect.cs b/src/LivingWorld.Sim/Architect.cs
+new file mode 100644
+index 0000000..e96079e
+--- /dev/null
++++ b/src/LivingWorld.Sim/Architect.cs
+@@ -0,0 +1,268 @@
++namespace LivingWorld.Sim;
++
++public enum Walling : byte { Timber, Stone, Brick }
++/// <summary>What stands behind a house: nothing, a low lean-to one cell deep, or a gabled wing two cells deep.</summary>
++public enum Behind : byte { Nothing, LeanTo, Wing }
++
++/// <summary>What a household wants of a house, and what it can spend.</summary>
++public readonly record struct Needs(int Seed, int People, Job Trade, long Purse);
++
++/// <summary>
++/// What a house is meant to be, in a few numbers. Every piece follows from it, so two houses with the same numbers are
++/// the same house, and a house that is added to keeps every piece the old and the new drawing share.
++/// </summary>
++/// <param name="Left">The left wall, in cells from the middle of the plot.</param>
++/// <param name="Comfort">0 for the bare shell of a hut, 1 for a decent home, 2 for a fine one.</param>
++public readonly record struct Design(int Seed, int Left, int Wide, int Storeys, Behind Behind, int BackWide, Walling Ground, bool Slate, bool Hipped, int Comfort, Job Trade, int Beds)
++{
++    public bool Drawn => Wide > 0;
++}
++
++/// <summary>
++/// Draws up houses for the townsfolk from the same pieces a player builds with. Each piece is aimed and put up through
++/// <see cref="Lots"/>, so what a player may not build, they may not either.
++/// </summary>
++public static class Architect
++{
++    /// <summary>The most a house may take of its plot, in cells of 2 m: across the front, and storeys.</summary>
++    public const int Widest = 4, Tallest = 3;
++    /// <summary>The front wall stands forward on the plot, so that there is room behind for whatever is added later.</summary>
++    const float Cell = Lots.Cell, Front = 4, Middle = Front - Cell, Back = Middle - Cell;
++
++    static double Roll(in Design d, int a, int b = 0) => World.Own(d.Seed, a, b);
++
++    // ---- what to build ----
++
++    /// <summary>
++    /// The house a household would choose: of the shapes that fit the plot and hold everyone, the one that costs least
++    /// to their own way of thinking. Nobody draws what they cannot pay for; those with little make do with less room.
++    /// </summary>
++    public static Design For(in Needs who)
++    {
++        int beds = Math.Max(1, (who.People + 1) / 2);
++        double each = who.Purse / (double)Math.Max(1, who.People);
++        int comfort = each < 2500 ? 0 : each < 7000 ? 1 : 2;
++        int room = beds + comfort;          // those who can pay for it like room to spare
++        Design best = default; double bestCost = double.MaxValue; int bestBeds = 0;
++        for (int wide = 2; wide <= Widest; wide++)
++            for (int storeys = 1; storeys <= Tallest; storeys++)
++                foreach (var behind in new[] { Behind.Nothing, Behind.LeanTo, Behind.Wing })
++                {
++                    var d = Shape(who, wide, storeys, behind, comfort);
++                    if (!Allowed(d)) continue;
++                    double cost = Cost(d);
++                    if (cost > who.Purse && !(wide == 2 && storeys == 1 && behind == Behind.Nothing)) continue;
++                    int holds = Math.Min(room, Sleeps(d));
++                    double felt = cost * (0.6 + 0.4 * World.Own(who.Seed, wide, 31) + 0.4 * World.Own(who.Seed, storeys, 32) + 0.3 * World.Own(who.Seed, (int)behind, 33));       // tastes differ
++                    if (holds > bestBeds || holds == bestBeds && felt < bestCost) { best = d with { Beds = Math.Min(beds, holds) }; bestCost = felt; bestBeds = holds; }
++                }
++        return best;
++    }
++
++    /// <summary>
++    /// The next thing a household would add to the house it has: a storey, more width, or something behind. The old
++    /// walls stay where they are. Null if nothing helps, or nothing they can pay for.
++    /// </summary>
++    public static Design? Larger(Design now, Needs who)
++    {
++        int beds = Math.Max(1, (who.People + 1) / 2);
++        Design? best = null; double bestCost = double.MaxValue;
++        void Try(Design d)
++        {
++            if (!Allowed(d)) return;
++            d = d with { Beds = Math.Min(beds, Sleeps(d)) };
++            if (d.Beds <= now.Beds) return;
++            double extra = Math.Max(500, Cost(d) - Cost(now));
++            if (extra * 1.2 > who.Purse) return;
++            double felt = extra / (d.Beds - now.Beds) * (0.7 + 0.6 * World.Own(who.Seed, d.Wide * 16 + d.Storeys * 4 + (int)d.Behind, 37));
++            if (felt < bestCost) { best = d; bestCost = felt; }
++        }
++        Try(now);
++        Try(now with { Storeys = now.Storeys + 1 });
++        Try(now with { Wide = now.Wide + 1 });
++        Try(now with { Wide = now.Wide + 1, Left = now.Left - 1 });
++        if (now.Behind == Behind.Nothing) { Try(now with { Behind = Behind.LeanTo, BackWide = BackFor(now) }); Try(now with { Behind = Behind.Wing, BackWide = 2 }); }
++        return best;
++    }
++
++    static int BackFor(in Design d) => 1 + (int)(Roll(d, 41) * Math.Min(d.Wide, 3));
++
++    static Design Shape(Needs who, int wide, int storeys, Behind behind, int comfort)
++    {
++        double R(int n) => World.Own(who.Seed, n, 0);
++        var d = new Design(who.Seed, -2 + (int)(R(1) * (Widest - wide + 1)), wide, storeys, behind, 0,
++            comfort == 0 || R(2) < 0.35 ? Walling.Timber : R(3) < 0.7 ? Walling.Stone : Walling.Brick, comfort > 0 && R(4) < 0.2 + 0.3 * comfort, R(5) < 0.2, comfort, who.Trade, 1);
++        return d with { BackWide = behind == Behind.LeanTo ? BackFor(d) : behind == Behind.Wing ? 2 : 0 };
++    }
++
++    /// <summary>A lean-to and a wing rest against the wall of an upper storey, so there has to be one.</summary>
++    static bool Allowed(in Design d) => d.Wide is >= 2 and <= Widest && d.Storeys is >= 1 and <= Tallest && d.Left >= -2 && d.Left + d.Wide <= 2
++        && (d.Behind == Behind.Nothing || d.Storeys >= 2) && d.BackWide <= d.Wide;
++
++    // ---- rooms ----
++
++    /// <summary>The columns behind the house that something stands on: the last ones, clear of the stairs.</summary>
++    static int BackFrom(in Design d) => d.Wide - d.BackWide;
++
++    /// <summary>The column the front door is in: never the last, where the hearth and the table are.</summary>
++    static int DoorAt(in Design d) => (int)(Roll(d, 51) * 2);
++
++    /// <summary>
++    /// Cells with room for a bed, best first. A cell is (column, row, storey), rows counted from the front. Kept clear:
++    /// the stairs and the way off them, the hearth, the way in from the door, and the table.
++    /// </summary>
++    static List<(int C, int R, int S)> BedCells(in Design d)
++    {
++        var cells = new List<(int, int, int)>();
++        for (int s = d.Storeys - 1; s >= 1; s--)
++            for (int c = d.Wide - 1; c >= 1; c--) { cells.Add((c, 1, s)); if (c > 1 || d.Wide == 2) cells.Add((c, 0, s)); }
++        for (int r = 2; r < 2 + (d.Behind == Behind.Wing ? 2 : d.Behind == Behind.LeanTo ? 1 : 0); r++)
++            for (int c = BackFrom(d); c < d.Wide; c++) if (r > 2 || c != LinkAt(d) || d.BackWide == 1) cells.Add((c, r, 0));
++        if (d.Storeys == 1) { cells.Add((0, 1, 0)); for (int c = 1; c < d.Wide - 1; c++) cells.Add((c, 1, 0)); }
++        return cells;
++    }
++    static int Sleeps(in Design d) => BedCells(d).Count - (NeedsBench(d) ? 1 : 0) is var n && n < 1 ? 1 : n;
++    /// <summary>The column with the doorway through to what stands behind.</summary>
++    static int LinkAt(in Design d) => Math.Max(1, BackFrom(d));
++
++    static string? BenchFor(Job trade) => trade switch
++    {
++        Job.Smith => "anvil", Job.Carter or Job.Builder or Job.Woodcutter => "workbench", Job.Healer => "herb_rack", Job.Miner => "mason_bench", Job.Baker => "table", _ => null
++    };
++    static bool NeedsBench(in Design d) => BenchFor(d.Trade) != null && BedCells(d).Count > 1;
++
++    // ---- every piece ----
++
++    /// <summary>What a piece asks of a builder, counted in planks laid. Stone they cut and dress themselves, which takes longer.</summary>
++    public static double Effort(string piece) => Lots.PartOf(piece) is { } p ? Math.Max(0.5, p.Planks + p.Blocks * Carpentry.BlockEffort) : 0.5;
++
++    static readonly System.Collections.Concurrent.ConcurrentDictionary<Design, double> Costs = new();
++    /// <summary>What a design would cost in timber and builders' fees at ordinary prices.</summary>
++    public static double Cost(in Design d)
++    {
++        // Its look changes little, so houses of one shape share a price.
++        var shape = d with { Seed = 0, Left = 0, Hipped = false, Trade = Job.None, Beds = 1 };
++        if (shape.Wide + shape.Left > 2) shape = shape with { Left = -2 };
++        return Costs.GetOrAdd(shape, s =>
++        {
++            double cost = 0;
++            var plan = Draw(s, out int shell);
++            for (int i = 0; i < shell; i++) cost += (Lots.PartOf(plan[i].Piece)!.Planks / (double)Labour.PlanksPerLog) * Carpentry.LogPrice + Effort(plan[i].Piece) / Carpentry.PlanksPerDay * Carpentry.Fee;
++            return cost;
++        });
++    }
++
++    /// <summary>
++    /// Every piece of a house in the order it goes up: each storey's floor, posts, stairs, walls and beams, then the
++    /// roof and the hearth, and last the furniture. Measured from the middle of the plot, the front toward +z.
++    /// </summary>
++    /// <param name="shell">How many of them make the house. The rest is furniture, which can wait until they live there.</param>
++    public static Laid[] Draw(Design d, out int shell)
++    {
++        var lots = new Lots();
++        float left = d.Left * Cell, right = left + d.Wide * Cell;
++        float X(int c) => left + c * Cell + 1;
++        float Z(int r) => Front - r * Cell - 1;
++        void Put(string piece, float x, float z, int floor, int turns = 0) => lots.Put(lots.AimAt(Lots.PartOf(piece)!, x, z, floor, turns), true);
++        bool fine = d.Comfort > 0;
++        int door = DoorAt(d), backFrom = BackFrom(d), deep = d.Behind == Behind.Wing ? 2 : d.Behind == Behind.LeanTo ? 1 : 0;
++        float backLeft = left + backFrom * Cell, backEnd = Back - deep * Cell;
++        string stone = d.Ground == Walling.Brick ? "wall_brick" : "wall_stone";
++        bool shop = d.Trade is Job.Baker or Job.Smith && fine;
++
++        // One wall, chosen by where it is, so that it stays the same when the rest of the house changes.
++        string Wall(int storey, int key, bool open, bool behind)
++        {
++            bool timber = storey > 0 || behind || d.Ground == Walling.Timber;
++            string plain = timber ? "wall_timber" : stone;
++            if (!open || Roll(d, 100 + storey, key) > 0.62) return plain;
++            double kind = Roll(d, 200 + storey, key);
++            if (timber) return kind < 0.4 ? "wall_timber_window" : kind < 0.6 ? "wall_timber_window_small" : kind < 0.75 ? "wall_timber_window_tall" : kind < 0.88 ? "wall_timber_window_shuttered" : "wall_timber_window_wide";
++            return d.Ground == Walling.Brick ? "wall_brick_window" : kind < 0.5 ? "wall_stone_window" : kind < 0.75 ? "wall_stone_window_small" : "wall_stone_window_shuttered";
++        }
++        // Walls are aimed at from a little outside, which is the way they then face.
++        const float Out = 0.2f;
++
++        for (int s = 0; s < d.Storeys; s++)
++        {
++            for (int c = 0; c < d.Wide; c++)
++                for (int r = 0; r < 2; r++)
++                    if (s == 0 || c > 0 || r == 0) Put("floor_plank", X(c), Z(r), s);        // open above the stairs
++            for (int i = 0; i <= d.Wide; i++)
++            {
++                bool end = i == 0 || i == d.Wide;
++                if (end || fine) { Put("post_oak", left + i * Cell, Front, s); Put("post_oak", left + i * Cell, Back, s); }
++                if (end && fine) Put("post_oak", left + i * Cell, Middle, s);
++            }
++            if (s + 1 < d.Storeys) Put("stairs_plank_steep", left + 1.5f, Middle - 0.5f, s, 1);
++            for (int c = 0; c < d.Wide; c++)
++            {
++                bool link = s == 0 && deep > 0 && c == LinkAt(d), hidden = s == 0 && c >= backFrom && deep > 0;
++                string front = s == 0 && c == door ? (d.Ground == Walling.Timber ? fine && Roll(d, 52) < 0.4 ? "wall_timber_door_porch" : "wall_timber_door" : d.Ground == Walling.Brick ? "wall_brick_door" : Roll(d, 52) < 0.4 ? "wall_stone_door_porch" : "wall_stone_door")
++                    : s == 0 && shop && c == 1 - door ? Roll(d, 53) < 0.5 ? "wall_timber_shopfront_red" : "wall_timber_shopfront_green"
++                    : Wall(s, d.Left + c, true, false);
++                Put(front, X(c), Front + Out, s);
++                bool covered = s == 1 && deep > 0 && c >= backFrom;
++                Put(link ? "partition_timber_door" : Wall(s, 20 + d.Left + c, fine && !hidden && !covered, false), X(c), Back - Out, s);
++            }
++            for (int r = 0; r < 2; r++)
++            {
++                Put(Wall(s, 40 + r, fine, false), left - Out, Z(r), s);
++                Put(Wall(s, 50 + r, r == 0, false), right + Out, Z(r), s);        // the hearth is on the right, at the back
++            }
++            for (int c = 0; c < d.Wide; c++) { Put("beam_oak", X(c), Front + Out, s); Put("beam_oak", X(c), Back - Out, s); }
++            for (int r = 0; r < 2; r++) { Put("beam_oak", left - Out, Z(r), s); Put("beam_oak", right + Out, Z(r), s); }
++            if (s > 0 && d.Comfort == 2 && d.Wide > 2) { Put("partition_timber", left + 4, Z(1), s); Put("partition_timber_door", left + 4, Z(0), s); }
++        }
++
++        string thatch = d.Slate ? "roof_slate" : "roof_thatch";
++        if (deep > 0)
++        {
++            float edge = backLeft;
++            for (int r = 2; r < 2 + deep; r++) for (int c = backFrom; c < d.Wide; c++) Put("floor_plank", X(c), Z(r), 0);
++            foreach (float x in new[] { edge, right }) Put("post_oak", x, backEnd, 0);
++            for (int c = backFrom; c < d.Wide; c++) { Put(Wall(0, 60 + d.Left + c, true, true), X(c), backEnd - Out, 0); Put("beam_oak", X(c), backEnd - Out, 0); }
++            for (int r = 2; r < 2 + deep; r++)
++            {
++                Put(Wall(0, 70 + r, true, true), edge - Out, Z(r), 0); Put(Wall(0, 80 + r, true, true), right + Out, Z(r), 0);
++                if (deep == 2) { Put("beam_oak", edge - Out, Z(r), 0); Put("beam_oak", right + Out, Z(r), 0); }
++            }
++            if (deep == 1)
++            {
++                for (int c = backFrom; c < d.Wide; c++) Put(thatch + "_slope_low", X(c), Z(2), 1, 2);
++                Put("gable_timber_low", edge, Z(2), 1); Put("gable_timber_low", right, Z(2), 1);
++            }
++            else
++            {
++                for (int r = 2; r < 4; r++) { Put(thatch + (r == 3 ? "_slope_end_l" : "_slope"), X(backFrom), Z(r), 1, 3); Put(thatch + (r == 3 ? "_slope_end_r" : "_slope"), X(backFrom + 1), Z(r), 1, 1); }
++                for (int c = backFrom; c < d.Wide; c++) Put("gable_timber", X(c), backEnd, 1);
++                for (int r = 2; r < 4; r++) Put(d.Slate ? "roof_ridge" : "roof_ridge_thatch", edge + Cell, Z(r), 1);
++            }
++        }
++
++        int top = d.Storeys;
++        if (fine) for (int c = 0; c < d.Wide; c++) for (int r = 0; r < 2; r++) Put("floor_plank", X(c), Z(r), top);
++        for (int c = 0; c < d.Wide; c++)
++        {
++            bool first = c == 0, last = c == d.Wide - 1;
++            if (d.Hipped && (first || last)) { Put(thatch + "_hip", X(c), Z(0), top, first ? 3 : 0); Put(thatch + "_hip", X(c), Z(1), top, first ? 2 : 1); continue; }
++            bool dormer = d.Comfort == 2 && !first && !last && Roll(d, 90, d.Left + c) < 0.5;
++            Put(dormer ? d.Slate ? "dormer_slate" : "dormer_thatch" : thatch + (first ? "_slope_end_l" : last ? "_slope_end_r" : "_slope"), X(c), Z(0), top);
++            Put(thatch + (first ? "_slope_end_r" : last ? "_slope_end_l" : "_slope"), X(c), Z(1), top, 2);
++        }
++        if (!d.Hipped) foreach (float x in new[] { left, right }) { Put("gable_timber", x, Z(0), top); Put("gable_timber", x, Z(1), top); }
++        for (int c = d.Hipped ? 1 : 0; c < d.Wide - (d.Hipped ? 1 : 0); c++) Put(d.Slate ? "roof_ridge" : "roof_ridge_thatch", X(c), Middle, top);
++        Put("fireplace_stone", right - Out, Z(1), 0);
++        Put(d.Comfort == 2 && Roll(d, 91) < 0.4 ? "chimney_brick_crooked" : "chimney_stone", right - 1, Z(1), top);
++        shell = lots.Count;
++
++        // The table stands in the front corner by the hearth, or beside the door where that corner is the way in.
++        Put("table", right - 1, Middle + 0.75f, 0); Put("bench", right - 1, Middle + 0.1f, 0); if (fine) Put("bench", right - 1, Middle + 1.5f, 0);
++        var cells = BedCells(d); int next = 0;
++        for (int i = 0; i < d.Beds && next < cells.Count; i++) { var (c, r, s) = cells[next++]; Put("bed", X(c) + (r == 1 ? 0.25f : 0), Z(r), s, r % 2 == 0 ? 4 : 0); }
++        if (BenchFor(d.Trade) is { } bench && next < cells.Count) { var (c, r, s) = cells[^1]; Put(bench, X(c), Z(r) - 0.25f, s); }
++        if (d.Storeys > 1) { Put("barrel", left + 0.5f, Middle + 0.5f, 0); if (door != 0) { Put("sack", left + 0.5f, Middle + 1.25f, 0); if (fine) Put("crate", left + 1.25f, Middle + 1.5f, 0); } }
++        // The first piece staked out a lot of its own, wherever it fell; a house is measured from the middle of its plot.
++        return lots.All.SelectMany(lot => lot.Pieces.Select(p => p with { X = p.X + lot.X, Z = p.Z + lot.Z })).ToArray();
++    }
++}
+diff --git a/src/LivingWorld.Sim/Founding.cs b/src/LivingWorld.Sim/Founding.cs
+new file mode 100644
+index 0000000..3894c6a
+--- /dev/null
++++ b/src/LivingWorld.Sim/Founding.cs
+@@ -0,0 +1,165 @@
++using System.Collections.Concurrent;
++namespace LivingWorld.Sim;
++
++/// <summary>
++/// Where people build. Nobody lays out streets or marks plots. The first families settle round the market, later ones
++/// look for a place that suits them, and the paths they wear to their doors draw the next ones on.
++/// </summary>
++public sealed partial class Ground
++{
++    /// <summary>How much of a plot a house may take, in metres each way from its middle, and how near two houses may stand.</summary>
++    const double Half = 4.5, Beside = 9.3, Askew = 12.4;
++    /// <summary>The ground this many metres before a door is kept clear, for the family and for whoever passes.</summary>
++    const double Doorstep = 6.5;
++
++    readonly List<Plot> _homes = new();
++    readonly Dictionary<Point, Plot> _plotAt = new();
++    readonly Dictionary<(int, int), List<Plot>> _pinned = new();
++
++    /// <summary>Every place somebody has built a home, in the order they came.</summary>
++    public IReadOnlyList<Plot> Homes => _homes;
++
++    static (int, int) Square(Point p) => ((int)Math.Floor(p.X / 16), (int)Math.Floor(p.Y / 16));
++    void Pin(Plot plot) { if (!_pinned.TryGetValue(Square(plot.At), out var here)) _pinned[Square(plot.At)] = here = new(); here.Add(plot); }
++    IEnumerable<Plot> Around(Point p, int squares = 1)
++    {
++        var (cx, cy) = Square(p);
++        for (int x = cx - squares; x <= cx + squares; x++) for (int y = cy - squares; y <= cy + squares; y++)
++            if (_pinned.TryGetValue((x, y), out var here)) foreach (var plot in here) yield return plot;
++    }
++
++    static Point DoorOf(Plot plot) => new(plot.At.X + Doorstep * Math.Cos(plot.Facing), plot.At.Y + Doorstep * Math.Sin(plot.Facing));
++
++    /// <summary>True if a spot is within so many metres of the middle of somebody's home or an inn.</summary>
++    public bool OnPlot(Point p, double within) => Around(p, 1 + (int)(within / 16)).Any(q => Map.Distance(p, q.At) < within);
++
++    /// <summary>Somebody starts to build: from now on people walk round it.</summary>
++    internal void Settle(Plot home) 
++    {
++        _homes.Add(home); Block(home);
++        int cx = (int)((home.At.X - TownAt) / Tread.Cell), cy = (int)((home.At.Y - TownAt) / Tread.Cell);
++        for (int y = Math.Max(1, cy - 2); y <= Math.Min(TownSide - 2, cy + 2); y++) for (int x = Math.Max(1, cx - 2); x <= Math.Min(TownSide - 2, cx + 2); x++)
++            if (_solid[(y + TownY) * Tread.Wide + x + TownX]) _town.Cost[y * TownSide + x] = 0;
++    }
++
++    // ---- choosing a place ----
++
++    /// <summary>The best of the places somebody would look at, or null if none of them will do.</summary>
++    /// <param name="known">Homes of people they know, near which they look first.</param>
++    /// <param name="gate">The gate they leave by for work, or -1 if they work in town.</param>
++    internal Plot? Look(ref Rng rng, in Nature who, IReadOnlyList<Point> known, int gate)
++    {
++        Plot? best = null; double least = double.MaxValue;
++        for (int i = 0, seen = 0; i < 160 && seen < 9; i++)
++        {
++            var by = known.Count > 0 && i % 2 == 0 ? known[rng.Next(known.Count)] : _homes.Count > 0 && rng.Chance(0.93) ? _homes[rng.Next(_homes.Count)].At : TownPlan.Plots[rng.Next(TownPlan.InnPlots)].At;
++            double a = 2 * Math.PI * rng.Unit(), r = 9.4 + 26 * rng.Unit() * rng.Unit();
++            var at = new Point(by.X + r * Math.Cos(a), by.Y + r * Math.Sin(a));
++            if (Suits(at, ref rng) is not { } plot) continue;
++            seen++;
++            int c = _town.Near(DoorOf(plot)), beside = 0;
++            if (c < 0 || _to[0][c] == int.MaxValue) continue;
++            foreach (var q in Around(plot.At)) if (Map.Distance(q.At, plot.At) < 17) beside++;
++            // All of it counted in metres they would walk.
++            double felt = _to[0][c] * Tread.Cell / 100.0 * (0.7 + 0.6 * (1 - who.Restless))
++                + (gate >= 0 && _to[gate + 1][c] < int.MaxValue ? _to[gate + 1][c] * Tread.Cell / 100.0 * 0.7 : 0)
++                + beside * 60 * (0.6 - who.Sociable)
++                - 90 * WearAt(new(plot.At.X + 8 * Math.Cos(plot.Facing), plot.At.Y + 8 * Math.Sin(plot.Facing)));
++            if (known.Count > 0) felt += 0.35 * known.Min(k => Map.Distance(k, plot.At));
++            if (felt < least) { least = felt; best = plot; }
++        }
++        return best;
++    }
++
++    /// <summary>
++    /// How a house would stand at a spot: looking on to the best path near by, square with a neighbour if it is nearly so already.
++    /// Null if it would stand on a path, too near something, or before somebody's door.
++    /// </summary>
++    Plot? Suits(Point at, ref Rng rng)
++    {
++        if (TownPlan.OnSquare(at, 6) || TownPlan.Radius(at) > TownPlan.WallAt(Map.Bearing(at)) - 16 || TownPlan.LandmarkAt(at, 7) != null || WearAt(at) > 0.3) return null;
++        double facing = 0, most = -1, turn = rng.Unit() * 2 * Math.PI;
++        for (int k = 0; k < 12; k++)
++        {
++            double a = turn + k * Math.PI / 6, cos = Math.Cos(a), sin = Math.Sin(a);
++            double path = Math.Max(WearAt(new(at.X + 8 * cos, at.Y + 8 * sin)), Math.Max(WearAt(new(at.X + 11 * cos, at.Y + 11 * sin)) * 0.95, WearAt(new(at.X + 14 * cos, at.Y + 14 * sin)) * 0.8)) + 0.05 * rng.Unit();
++            if (path > most) { most = path; facing = a; }
++        }
++        // Nobody measures, but nobody builds askew to the house next door either if they can help it.
++        double nearest = 20;
++        foreach (var q in Around(at))
++        {
++            double d = Map.Distance(q.At, at); if (d >= nearest) continue;
++            double off = Math.IEEERemainder(facing - q.Facing, Math.PI / 2);
++            if (Math.Abs(off) < 0.5) { nearest = d; facing -= off * 0.85; }
++        }
++        var plot = new Plot(at, facing, TownPlan.Radius(at)); var door = DoorOf(plot);
++        double fx = Math.Cos(facing), fy = Math.Sin(facing);
++        foreach (var q in Around(at))
++        {
++            double d = Map.Distance(q.At, at), off = Math.Abs(Math.IEEERemainder(facing - q.Facing, Math.PI / 2));
++            if (d < Beside + (Askew - Beside) * Math.Min(1, off / 0.5)) return null;
++            if (Map.Distance(DoorOf(q), at) < Half + 3.4 || Map.Distance(q.At, door) < Half + 3) return null;
++        }
++        if (!Open(door)) return null;
++        // Not across a path: every part of the floor has to be ground few people walk on.
++        for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++)
++        {
++            var p = new Point(at.X + 3.6 * (i * fx - j * fy), at.Y + 3.6 * (i * fy + j * fx));
++            if (!Open(p) || WearAt(p) > 0.42) return null;
++        }
++        return plot;
++    }
++
++    // ---- how a town grows up ----
++
++    static readonly ConcurrentDictionary<int, Lazy<Ground>> Grown_ = new();
++    /// <summary>The ground of a town with so many homes, already trodden by those who lived there before the story starts.</summary>
++    public static Ground Of(int homes)
++    {
++        // Towns of nearly the same size share their beginnings.
++        int size = Math.Max(100, (homes + 249) / 250 * 250);
++        var old = Grown_.GetOrAdd(size, n => new(() => Found(n))).Value;
++        var ground = new Ground((float[])old._wear.Clone(), old._homes.Take(homes));
++        for (int i = 0; i < ground._to.Length; i++) ground._to[i] = old._to[i];
++        for (int i = 0; i < ground._out.Length; i++) ground._out[i] = old._out[i];
++        return ground;
++    }
++
++    static Ground Found(int homes)
++    {
++        var g = new Ground(new float[Tread.Wide * Tread.Deep], Array.Empty<Plot>());
++        var rng = new Rng(20261224); var nobody = Array.Empty<Point>();
++        Think(true); Years(120); Think(true);
++        while (g._homes.Count < homes)
++        {
++            int more = Math.Min(homes - g._homes.Count, Math.Max(25, g._homes.Count / 9)), failed = 0;
++            for (int i = 0; i < more && failed < 400; i++)
++            {
++                double work = rng.Unit();       // most who leave town for work go to the fields
++                if (g.Look(ref rng, Nature.Of((int)(rng.NextU64() >> 33)), nobody, work < 0.4 ? 4 : work < 0.5 ? 2 : work < 0.53 ? 0 : -1) is not { } home) { i--; failed++; continue; }
++                g._homes.Add(home); g.Block(home);
++            }
++            Years(160 + more);
++            Think(false);
++            if (failed >= 400) break;
++        }
++        for (int i = 0; i < 3; i++) { Years(600); Think(true); }
++        while (g._homes.Count < homes) g._homes.Add(TownPlan.Plots[TownPlan.InnPlots + g._homes.Count]);      // no room left within the walls: never in practice
++        return g;
++
++        void Think(bool all) { g.Weigh(); Parallel.For(0, g._to.Length + (all ? g._out.Length : 0), i => { if (i < g._to.Length) g.Think(i); else g.ThinkOut(i - g._to.Length); }); }
++        void Years(int walks)
++        {
++            for (int i = 0; i < g._wear.Length; i++) g._wear[i] *= 0.8f;
++            Point Home() => g._homes.Count > 0 && rng.Chance(0.95) ? g._homes[rng.Next(g._homes.Count)].At : TownPlan.Plots[rng.Next(TownPlan.InnPlots)].At;
++            for (int i = 0; i < walks; i++)
++            {
++                double what = rng.Unit();
++                Point to = what < 0.35 ? TownPlan.Stalls[rng.Next(TownPlan.Stalls.Length)].Front : what < 0.65 ? Home()
++                    : what < 0.87 ? Map.Scatter(rng.Next(520), Map.Farms, 25) : what < 0.95 ? Map.Scatter(rng.Next(160), Map.Forest, 27) : Map.Scatter(rng.Next(9), Map.Mine, 17);
++                g.Walked(g.Way(Home(), to, i), 0.2f);
++            }
++        }
++    }
++}
+diff --git a/src/LivingWorld.Sim/Frames.cs b/src/LivingWorld.Sim/Frames.cs
+index 85251c8..e99fcc2 100644
+--- a/src/LivingWorld.Sim/Frames.cs
++++ b/src/LivingWorld.Sim/Frames.cs
+@@ -57,6 +57,12 @@ public struct Walker
+ /// <summary>Someone who fell and lies where they fell, as they were when they fell: who they were says what they wore.</summary>
+ public readonly record struct Body(Point At, Look Look, float Facing, int UntilHour, int Id = -1, Job Job = Job.None);
+ 
++/// <summary>
++/// One house as it stands. <paramref name="Standing"/> lists its pieces while it is being built, changed or mended, measured from
++/// the middle of its plot with the front toward +z. It is null for one that is complete: <see cref="Architect.Draw"/> then gives every piece.
++/// </summary>
++public readonly record struct Home(Plot Place, Design Design, Laid[]? Standing, int Version, bool Livable);
++
+ /// <summary>Everything visible in the world for one hour, copied out so the simulation can run ahead on another thread.</summary>
+ public sealed class Frame
+ {
+@@ -80,6 +86,8 @@ public sealed class Frame
+     /// <summary>How worn the ground is, cell by cell as <see cref="Tread"/> lays them out: 0 for grass, 255 for bare earth. The same array until the day it changes.</summary>
+     public byte[] Ground = Array.Empty<byte>();
+     public int GroundVersion;
++    /// <summary>Every house, by its number: where it stands and what of it is up. The same array until a house changes.</summary>
++    public Home[] Homes = Array.Empty<Home>();
+ }
+ 
+ /// <summary>
+@@ -98,6 +106,7 @@ public sealed class FrameMaker
+     readonly List<string> _diary = new();
+     int _news, _battles, _groundAt = -1;
+     byte[] _groundWas = Array.Empty<byte>();
++    Home[] _homes = Array.Empty<Home>();
+ 
+     public FrameMaker(World world)
+     {
+@@ -177,6 +186,15 @@ public sealed class FrameMaker
+             f.HouseStages[i] = (byte)h.Stage; f.HouseLived[i] = h.Household >= 0;
+             f.HouseWork[i] = (byte)Math.Clamp(h.Work / House.StageWork * 255, 0, 255);
+         }
++        List<int>? changed = null;
++        for (int i = 0; i < w.Houses.Count; i++) if (i >= _homes.Length || _homes[i].Version != w.Houses[i].Version) (changed ??= new()).Add(i);
++        if (changed != null)
++        {
++            var homes = new Home[w.Houses.Count]; Array.Copy(_homes, homes, Math.Min(_homes.Length, homes.Length));
++            foreach (int i in changed) { var h = w.Houses[i]; homes[i] = new Home(h.Place, h.Design, h.Complete ? null : h.Standing().ToArray(), h.Version, h.Stage == House.Finished); }
++            _homes = homes;
++        }
++        f.Homes = _homes;
+         f.News = w.Events.Skip(_news).ToArray(); _news = w.Events.Count;
+         f.Diary = _diary.ToArray();
+         Array.Copy(w.AveragePrice, f.Prices, World.Goods);
+diff --git a/src/LivingWorld.Sim/HireBoard.cs b/src/LivingWorld.Sim/HireBoard.cs
+index d4a2f36..509c3d1 100644
+--- a/src/LivingWorld.Sim/HireBoard.cs
++++ b/src/LivingWorld.Sim/HireBoard.cs
+@@ -65,8 +65,8 @@ public static class HireBoard
+     public const int PerKind = 4;
+     /// <summary>How near someone has to be to the place, in metres from the middle of a house plot.</summary>
+     public const double Near = 16;
+-    /// <summary>What a builder's day uses. The town's own builders use two logs, which is the same.</summary>
+-    public const int PlanksPerDay = 4;
++    /// <summary>What a builder's day uses, the same as the town's own builders.</summary>
++    public const int PlanksPerDay = (int)Carpentry.PlanksPerDay;
+     public const int BlockPrice = 120;
+     /// <summary>What a mason lays in a day on the wall, and the day's wage. The town pays its own builders the same.</summary>
+     public const int BlocksPerDay = 6, WallWage = 350;
+@@ -185,8 +185,8 @@ public sealed partial class World
+             case JobKind.RaiseHouse:
+             {
+                 if (home.Members[0] != p.Id || home.House >= 0 || SiteOf(home) is not { } site) return null;      // not for a plot they gave up for a house that stood empty
+-                double left = House.StageWork - site.Work;
+-                int stage = Math.Max(1, (int)Math.Ceiling(left)), whole = Math.Max(1, (int)Math.Ceiling(left + (House.Finished - 1 - site.Stage) * House.StageWork));
++                double left = site.DaysLeft;
++                int whole = Math.Max(1, (int)Math.Ceiling(left)), stage = Math.Max(1, (int)Math.Ceiling(left / 4));
+                 // As much of the house as they can pay for today. It is what they were saving for.
+                 long perDay = BuilderFee + (long)(HireBoard.PlanksPerDay / Labour.PlanksPerLog * AveragePrice[(int)Good.Wood] * HireBoard.ToTheDoor);
+                 int days = (int)Math.Min(whole, home.Coins / perDay);
+@@ -373,6 +373,7 @@ public sealed partial class World
+                 return Finish(c, "The new course is laid.");
+             case JobKind.RaiseHouse:
+                 who.Spend(Stuff.Plank, offer.Units * HireBoard.PlanksPerDay);
++                Houses[c.Site].Planks += offer.Units * HireBoard.PlanksPerDay;
+                 Raise(Houses[c.Site], offer.Units);
+                 return Finish(c, Houses[c.Site].Stage == House.Finished ? "The house is finished." : "The house is further along.");
+             case JobKind.Carriage when c.Steps == 0:
+@@ -402,17 +403,6 @@ public sealed partial class World
+         }
+     }
+ 
+-    /// <summary>Builder's days put into a house, which may carry it through more than one stage.</summary>
+-    void Raise(House site, double days)
+-    {
+-        site.Work += days;
+-        while (site.Work >= House.StageWork && site.Stage < House.Finished)
+-        {
+-            site.Work -= House.StageWork;
+-            if (++site.Stage == House.Finished) { site.Work = 0; Finish(site); }
+-        }
+-    }
+-
+     JobStep Finish(Contract c, string say)
+     {
+         var career = c.Who.Career; var trade = c.Offer.Profession;
+diff --git a/src/LivingWorld.Sim/Homes.cs b/src/LivingWorld.Sim/Homes.cs
+new file mode 100644
+index 0000000..37d66ba
+--- /dev/null
++++ b/src/LivingWorld.Sim/Homes.cs
+@@ -0,0 +1,313 @@
++namespace LivingWorld.Sim;
++
++/// <summary>The numbers behind building by the townsfolk.</summary>
++public static class Carpentry
++{
++    /// <summary>What a builder lays in a day, in planks, and the day's fee.</summary>
++    public const double PlanksPerDay = 10;
++    public const int Fee = 550;
++    /// <summary>Cutting, dressing and laying a block of stone takes as long as this many planks.</summary>
++    public const double BlockEffort = 1.5;
++    /// <summary>Taking a piece down takes this share of the time it took to put up. Its planks are kept for the next piece.</summary>
++    public const double TakingDown = 0.25;
++    /// <summary>What a log usually costs, for working out whether a house can be afforded.</summary>
++    public const double LogPrice = 125;
++    /// <summary>What a household has by it before it thinks of a house, and keeps back for bread when it adds to one.</summary>
++    public const long Least = 3000, KeptBack = 2500;
++    /// <summary>What the parents and grandparents of the first families put into the house they live in, besides four times what the family has now.</summary>
++    public const long HandedDown = 9000;
++    /// <summary>The chance each day that a crowded household with the money sends for a builder.</summary>
++    public const double SendsFor = 0.04;
++    /// <summary>What burns when a house is hit: nearly all the roof, much of what is upstairs and some of the walls below.</summary>
++    public const double RoofLost = 0.9, UpstairsLost = 0.6, DownstairsLost = 0.25;
++}
++
++/// <summary>
++/// A house, standing piece by piece on its plot. It has a drawing, and some or all of the drawing's pieces are up.
++/// </summary>
++public sealed class House
++{
++    /// <summary>Stages are what the pieces add up to: a quarter of the work each, and the last means it can be lived in.</summary>
++    public const int Finished = 4;
++    public const double StageWork = 2.5;
++    public int Id;
++    public int Stage;
++    /// <summary>How far through its stage it is, up to <see cref="StageWork"/>.</summary>
++    public double Work;
++    public int Household = -1;
++    /// <summary>Where it stands and which way its door looks.</summary>
++    public Plot Place { get; internal set; }
++    /// <summary>Planks brought to the plot and not used yet.</summary>
++    public int Planks;
++    /// <summary>Goes up whenever a piece is put up or taken down.</summary>
++    public int Version { get; private set; }
++
++    Design _design;
++    Laid[]? _plan; int _shell;
++    bool[]? _up;                    // null: all of it
++    List<Laid>? _old;               // pieces of the last drawing still in the way of this one
++    double _begun;                  // work already put into the piece in hand, in planks
++
++    /// <summary>What it is meant to be. Setting it says it stands so already; see <see cref="Redraw"/> for changing one that stands.</summary>
++    public Design Design { get => _design; set { _design = value; _plan = null; _up = null; _old = null; Version++; } }
++    /// <summary>True when nothing is left to do, furniture and all.</summary>
++    public bool Complete => _up == null && _old == null;
++
++    Laid[] Plan => _plan ??= Architect.Draw(_design, out _shell);
++
++    /// <summary>Every piece standing now, measured from the middle of the plot with the front toward +z, as <see cref="Lot"/> keeps them.</summary>
++    public List<Laid> Standing()
++    {
++        var all = new List<Laid>(Plan.Length);
++        for (int i = 0; i < _plan!.Length; i++) if (_up == null || _up[i]) all.Add(_plan[i]);
++        if (_old != null) all.AddRange(_old);
++        return all;
++    }
++
++    /// <summary>Starts from bare ground on a drawing.</summary>
++    public void Begin(Design d) { Design = d; _up = new bool[Plan.Length]; Stage = 0; Work = 0; }
++
++    /// <summary>Changes the drawing of a house that stands. What both drawings share stays up; the rest comes down first.</summary>
++    public void Redraw(Design d)
++    {
++        var standing = Standing();
++        Design = d; _up = new bool[Plan.Length]; _old = new();
++        var at = new Dictionary<(string, float, float, float, int), int>();
++        for (int i = 0; i < _plan!.Length; i++) at[Key(_plan[i])] = i;
++        foreach (var p in standing) if (at.TryGetValue(Key(p), out int i)) _up[i] = true; else _old.Add(p);
++        if (_old.Count == 0) _old = null;
++        static (string, float, float, float, int) Key(in Laid p) => (p.Piece, p.X, p.Y, p.Z, p.Turn);
++    }
++
++    /// <summary>Puts it part way up, as if builders had been at it for a while.</summary>
++    internal void RaisedTo(double share)
++    {
++        Begin(_design);
++        double goal = share * ShellEffort(all: true), done = 0;
++        for (int i = 0; i < _shell && done < goal; i++) { _up![i] = true; done += Architect.Effort(_plan![i].Piece); }
++        Settle(true);
++    }
++
++    double ShellEffort(bool all)
++    {
++        double sum = 0; var plan = Plan;
++        for (int i = 0; i < _shell; i++) if (all || _up != null && !_up[i]) sum += Architect.Effort(plan[i].Piece);
++        return sum;
++    }
++
++    /// <summary>Builders' days until it can be lived in.</summary>
++    public double DaysLeft => Math.Max(0, ShellEffort(all: false) - _begun) / Carpentry.PlanksPerDay;
++
++    /// <summary>The next piece to deal with: one to take down, or one to put up. Null when all is done.</summary>
++    internal (string Piece, bool Down)? Next()
++    {
++        if (_old is { Count: > 0 }) return (_old[^1].Piece, true);
++        int i = _up == null ? -1 : Array.IndexOf(_up, false);
++        return i < 0 ? null : (Plan[i].Piece, false);
++    }
++
++    /// <summary>Works on it for some days, as far as the planks on the plot last. Returns the days used.</summary>
++    public double Build(double days, bool lived)
++    {
++        double left = days * Carpentry.PlanksPerDay, start = left; bool changed = false;
++        while (left > 1e-9 && Next() is { } next)
++        {
++            var part = Lots.PartOf(next.Piece); int planks = part?.Planks ?? 0;
++            if (!next.Down && Planks < planks) break;
++            double need = Architect.Effort(next.Piece) * (next.Down ? Carpentry.TakingDown : 1) - _begun;
++            if (need > left) { _begun += left; left = 0; break; }
++            left -= need; _begun = 0; changed = true;
++            if (next.Down) { _old!.RemoveAt(_old.Count - 1); Planks += planks; if (_old.Count == 0) _old = null; }
++            else { _up![Array.IndexOf(_up, false)] = true; Planks -= planks; }
++        }
++        if (changed) Settle(lived);
++        return (start - left) / Carpentry.PlanksPerDay;
++    }
++
++    /// <summary>Planks the next so many days of work would use beyond what is on the plot.</summary>
++    public int PlanksWanted(double days)
++    {
++        if (_up == null) return 0;
++        double left = days * Carpentry.PlanksPerDay + _begun; int need = 0;
++        if (_old != null) foreach (var p in _old) { left -= Architect.Effort(p.Piece) * Carpentry.TakingDown; need -= Lots.PartOf(p.Piece)?.Planks ?? 0; }
++        for (int i = 0; i < _up.Length && left > 0; i++)
++            if (!_up[i]) { left -= Architect.Effort(Plan[i].Piece); need += Lots.PartOf(_plan![i].Piece)?.Planks ?? 0; }
++        return Math.Max(0, need - Planks);
++    }
++
++    /// <summary>Works out the stage from the pieces, and forgets what a complete house does not need to remember.</summary>
++    void Settle(bool mayEnd)
++    {
++        Version++;
++        if (_up != null)
++        {
++            double share = 1 - ShellEffort(all: false) / ShellEffort(all: true);
++            // One that is lived in stays so while it is added to.
++            if (Stage < Finished)
++            {
++                Stage = share >= 1 - 1e-9 ? Finished : Math.Min(Finished - 1, (int)(share * Finished));
++                Work = Stage == Finished ? 0 : (share * Finished - Stage) * StageWork;
++            }
++            if (Array.IndexOf(_up, false) < 0) _up = null;
++        }
++        if (_up == null && _old == null) _plan = null;       // it can be drawn again whenever somebody looks
++    }
++
++    /// <summary>Fire: some of the pieces are gone, those higher up more often. Whatever an unfinished change had left standing goes too.</summary>
++    public void Burn(Func<double, bool> lost)
++    {
++        var plan = Plan; _up ??= Enumerable.Repeat(true, plan.Length).ToArray();
++        _old = null; _begun = 0;
++        for (int i = 0; i < plan.Length; i++)
++        {
++            var role = Lots.PartOf(plan[i].Piece)!.Role;
++            if (lost(role is Role.Roof or Role.Ridge or Role.Gable ? Carpentry.RoofLost : plan[i].Y > 1 ? Carpentry.UpstairsLost : role is Role.Chimney || i < _shell && plan[i].Piece == "fireplace_stone" ? 0 : Carpentry.DownstairsLost)) _up[i] = false;
++        }
++        _up[Array.FindIndex(plan, p => Lots.PartOf(p.Piece)!.Role == Role.Roof)] = false;
++        Stage = 0; Settle(false);
++    }
++}
++
++public sealed partial class World
++{
++    readonly List<int> _ruins = new();           // plots somebody began or lost, and nobody owns now
++
++    Needs NeedsOf(Household h, long purse)
++    {
++        var head = People[h.Members[0]];
++        var trade = Job.None;
++        foreach (int id in h.Members) if (People[id].Job is Job.Smith or Job.Baker or Job.Healer or Job.Carter or Job.Builder or Job.Woodcutter or Job.Miner) { trade = People[id].Job; break; }
++        return new Needs(head.Seed, h.Members.Count, trade, purse);
++    }
++
++    void FindHouse(Household h)
++    {
++        if (h.House >= 0) return;
++        if (_freeHouses.Count > 0) { MoveIn(h, Houses[_freeHouses[^1]]); return; }
++        if (h.Coins < Carpentry.Least || _sites.Any(s => s.Household == h.Id)) return;
++        // A plot somebody gave up is half the work done already.
++        if (_ruins.Count > 0)
++        {
++            int at = _rng.Next(_ruins.Count); var ruin = Houses[_ruins[at]];
++            _ruins.RemoveAt(at); ruin.Household = h.Id; _sites.Add(ruin);
++            return;
++        }
++        if (ChooseSite(h) is not { } place) return;
++        var site = new House { Id = Houses.Count, Household = h.Id, Place = place };
++        Ground.Settle(place);
++        // They go on earning while it goes up, so they plan on somewhat more than they have.
++        site.Begin(Architect.For(NeedsOf(h, h.Coins + h.Coins / 2 + 3000)));
++        Houses.Add(site); _sites.Add(site);
++    }
++
++    /// <summary>
++    /// Where a household would put its house. They look about near people they know and near where they work, and
++    /// weigh the walk to market, the walk to work, company, elbow room and a good path at the door as their own nature has it.
++    /// </summary>
++    Plot? ChooseSite(Household h)
++    {
++        var near = new List<Point>();
++        foreach (int id in h.Members)
++        {
++            var p = People[id];
++            foreach (var m in p.Memories) if (m.Kind == MemoryKind.Friend && m.Who >= 0 && People[m.Who] is { Alive: true, Side: Side.Town } f && Households[f.Household].House >= 0) near.Add(HomeOf(f));
++        }
++        var head = People[h.Members[0]];
++        int gate = head.Job switch { Job.Farmer => 4, Job.Woodcutter or Job.Carter => 2, Job.Miner => 0, _ => -1 };
++        return Ground.Look(ref _rng, head.Nature, near, gate);
++    }
++
++    /// <summary>A household with more people than beds, and the money, adds to its house. It lives there meanwhile.</summary>
++    void Outgrown(Household h)
++    {
++        var house = Houses[h.House];
++        if (!house.Complete || house.Stage != House.Finished || (h.Members.Count + 1) / 2 <= house.Design.Beds || h.Coins < Carpentry.KeptBack * 2 || !_rng.Chance(Carpentry.SendsFor)) return;
++        if (Architect.Larger(house.Design, NeedsOf(h, h.Coins - Carpentry.KeptBack)) is not { } larger) return;
++        house.Redraw(larger); _sites.Add(house);
++        Remark(h, "sends for a builder to make room for the family");
++    }
++    void Remark(Household h, string what) => Note(People[h.Members[0]], what);
++
++    // ---- building ----
++
++    const int BuilderFee = Carpentry.Fee, HomesUnderWay = 60;
++    /// <summary>A builder takes the next plot whose owner can pay, or works on the town wall for wages.</summary>
++    void Build(Person p, double effort)
++    {
++        for (int tries = 0; tries < 4 && _sites.Count > 0 && effort > 0.05; tries++)
++        {
++            var site = tries == 0 && p.BuildSite >= 0 && _sites.Contains(Houses[p.BuildSite]) ? Houses[p.BuildSite] : _sites[_rng.Next(_sites.Count)];
++            if (site.Household >= 0 && Households[site.Household].Members.Count == 0) site.Household = -1;
++            if (site.Household < 0) { Finish(site); continue; }         // owner gone: the plot is left as it stands
++            var owner = Households[site.Household];
++            double days = Math.Min(effort, owner.Coins / (double)BuilderFee);
++            int logs = (site.PlanksWanted(days) + Labour.PlanksPerLog - 1) / Labour.PlanksPerLog;
++            if (owner.Coins < BuilderFee * effort + logs * AveragePrice[(int)Good.Wood]) continue;
++            if (logs > 0) site.Planks += Buy(p, owner, Good.Wood, logs) * Labour.PlanksPerLog;
++            days = Math.Min(days, owner.Coins / (double)BuilderFee);          // wood can cost more than the going rate
++            string piece = site.Next() is { } next ? Lots.PartOf(next.Piece)?.Label.ToLowerInvariant() ?? "" : "";
++            bool moved = site.Stage < House.Finished;
++            double used = site.Build(days, !moved);
++            if (used <= 0 && !site.Complete) continue;
++            long fee = Math.Min(owner.Coins, (long)(BuilderFee * used));
++            owner.Coins -= fee; PayWithTax(p, fee);
++            effort -= used;
++            Note(p, $"works on {People[owner.Members[0]].Name}'s house: {piece}");
++            Settled(site, moved);
++        }
++        if (effort > 0.05 && Treasury > 1_500_000L * _startPeople / 10_000)
++        {
++            long wage = (long)(350 * Math.Min(1, effort));
++            Treasury -= wage; PayWithTax(p, wage);
++            _wallWork += effort;
++            Note(p, "works on the town wall");
++        }
++    }
++
++    /// <summary>Builder's days put into a house by a settler.</summary>
++    void Raise(House site, double days)
++    {
++        bool moved = site.Stage < House.Finished;
++        site.Build(days, !moved);
++        Settled(site, moved);
++    }
++
++    /// <summary>The family moves in once the shell is up. The builders stay until the beds are in too.</summary>
++    void Settled(House site, bool wasShell)
++    {
++        if (site.Complete) Finish(site);
++        else if (wasShell && site.Stage == House.Finished && site.Household >= 0)
++        {
++            var owner = Households[site.Household];
++            if (owner.House < 0) owner.House = site.Id; else if (owner.House != site.Id) Finish(site);
++        }
++    }
++
++    void Finish(House site)
++    {
++        _sites.Remove(site);
++        bool ready = site.Stage == House.Finished;
++        if (site.Household >= 0)
++        {
++            var owner = Households[site.Household];
++            if (owner.House < 0 && ready) { owner.House = site.Id; return; }
++            if (owner.House == site.Id) return;
++            site.Household = -1;
++        }
++        if (ready) { if (!_freeHouses.Contains(site.Id)) _freeHouses.Add(site.Id); }
++        else if (!_ruins.Contains(site.Id)) _ruins.Add(site.Id);
++    }
++
++    void DamageHouses(int count)
++    {
++        for (int i = 0; i < count; i++)
++        {
++            var h = Houses[_rng.Next(Houses.Count)];
++            if (h.Stage != House.Finished) continue;
++            h.Burn(_rng.Chance);
++            _freeHouses.Remove(h.Id);
++            if (h.Household >= 0) Households[h.Household].House = -1;
++            if (!_sites.Contains(h)) _sites.Add(h);
++        }
++    }
++}
+diff --git a/src/LivingWorld.Sim/Map.cs b/src/LivingWorld.Sim/Map.cs
+index c9040f4..a6233ca 100644
+--- a/src/LivingWorld.Sim/Map.cs
++++ b/src/LivingWorld.Sim/Map.cs
+@@ -73,7 +73,7 @@ public static class Map
+ 
+ public sealed partial class World
+ {
+-    public Plot PlotOf(House h) => TownPlan.Plots[(h.Id + TownPlan.InnPlots) % TownPlan.Plots.Length];
++    public Plot PlotOf(House h) => h.Place;
+ 
+     public Point HomeOf(Person p)
+     {
+diff --git a/src/LivingWorld.Sim/Model.cs b/src/LivingWorld.Sim/Model.cs
+index 4430110..ee90ec0 100644
+--- a/src/LivingWorld.Sim/Model.cs
++++ b/src/LivingWorld.Sim/Model.cs
+@@ -77,17 +77,6 @@ public sealed class Household
+     internal int PlanDay = -1, Supper = 18, ShopHour = 11, AteDay = -1, ShoppedDay = -1;
+ }
+ 
+-public sealed class House
+-{
+-    public const int Finished = 4;  // four stages of work, from bare ground to a home
+-    /// <summary>Builder-days of work in each stage.</summary>
+-    public const double StageWork = 2.5;
+-    public int Id;
+-    public int Stage;
+-    public double Work;             // builder-days put into the current stage
+-    public int Household = -1;
+-}
+-
+ public enum BandGoal { HoldBridge, RaidFarms, Siege }
+ /// <summary>Forming is the two hours before a strike: the band comes in sight of the place and stands in line before it.</summary>
+ public enum BandState { Marching, Holding, Returning, Forming }
+diff --git a/src/LivingWorld.Sim/Outings.cs b/src/LivingWorld.Sim/Outings.cs
+index 307da13..760efcf 100644
+--- a/src/LivingWorld.Sim/Outings.cs
++++ b/src/LivingWorld.Sim/Outings.cs
+@@ -63,7 +63,7 @@ public sealed partial class World
+ {
+     Ground? _ground;
+     /// <summary>The ground they all walk on, and what their feet have made of it.</summary>
+-    public Ground Ground => _ground ??= Ground.Of(Houses.Count + TownPlan.InnPlots);
++    public Ground Ground => _ground ??= Ground.Of(Houses.Count);
+ 
+     Outing?[] _outings = Array.Empty<Outing?>(); int _outingsAt = -1;
+ 
+@@ -203,6 +203,6 @@ public sealed partial class World
+         _shunned = Bands.Count > 0 ? GatesShunned() : 0;
+         for (int i = (int)(Own(Now, 71) * Tread.OneIn); i < People.Count; i += Tread.OneIn)
+             if (People[i] is { Alive: true, Side: Side.Town } p && p.Place is not (Place.Road or Place.Warband) && Map.Distance(p.WasAt, Spot(p, p.Place)) is > 1 and < 4000) Ground.Walked(Ground.Way(p.WasAt, Spot(p, p.Place), p.Seed, _shunned));
+-        if (Hour == 0 && Day % Tread.Every == 0) Ground.Grow(Houses.Count + TownPlan.InnPlots);
++        if (Hour == 0 && Day % Tread.Every == 0) Ground.Grow();
+     }
+ }
+diff --git a/src/LivingWorld.Sim/Town.cs b/src/LivingWorld.Sim/Town.cs
+index 29d07bd..96b0414 100644
+--- a/src/LivingWorld.Sim/Town.cs
++++ b/src/LivingWorld.Sim/Town.cs
+@@ -45,6 +45,7 @@ public sealed partial class World
+         // Rough shares of the working town; people drift to where the money is from here on.
+         (Job job, int share)[] shares = { (Job.Farmer, 460), (Job.Baker, 60), (Job.Woodcutter, 85), (Job.Miner, 16), (Job.Smith, 18), (Job.Carter, 25), (Job.Builder, 50), (Job.Guard, 35), (Job.Healer, 15), (Job.Innkeeper, 25) };
+         int total = shares.Sum(s => s.share), settled = 0;
++        var founded = new List<House>();
+         while (settled < people)
+         {
+             var h = NewHousehold(2000 + _rng.Next(8000));
+@@ -60,6 +61,7 @@ public sealed partial class World
+             var house = new House { Id = Houses.Count, Stage = House.Finished };
+             Houses.Add(house);
+             MoveIn(h, house);
++            founded.Add(house);
+             foreach (int id in h.Members)
+             {
+                 var p = People[id];
+@@ -75,6 +77,7 @@ public sealed partial class World
+                 p.Income = 400;
+             }
+         }
++        foreach (var house in founded) { var h = Households[house.Household]; house.Design = Architect.For(NeedsOf(h, Carpentry.HandedDown + h.Coins * 4)); }
+         // The town is still going up. Some households camp in the tent field while builders work on their houses,
+         // and there are no empty houses to spare, so newcomers and newlyweds have to build too.
+         for (int i = 0; i < Households.Count / HomesUnderWay; i++)
+@@ -82,7 +85,7 @@ public sealed partial class World
+             var h = Households[_rng.Next(Households.Count)];
+             if (h.House < 0) continue;
+             var site = Houses[h.House];
+-            site.Stage = _rng.Next(House.Finished); site.Work = _rng.Unit() * House.StageWork * 0.9;
++            site.RaisedTo(_rng.Unit() * 0.95);
+             h.House = -1;
+             _sites.Add(site);
+         }
+@@ -216,67 +219,6 @@ public sealed partial class World
+         if (house.Stage == House.Finished) _freeHouses.Add(house.Id);
+     }
+ 
+-    void FindHouse(Household h)
+-    {
+-        if (h.House >= 0) return;
+-        if (_freeHouses.Count > 0) { MoveIn(h, Houses[_freeHouses[^1]]); return; }
+-        if (h.Coins < 3000 || _sites.Any(s => s.Household == h.Id)) return;
+-        var site = new House { Id = Houses.Count, Household = h.Id };
+-        Houses.Add(site); _sites.Add(site);
+-    }
+-
+-    // ---- building ----
+-
+-    const int BuilderFee = 550, HomesUnderWay = 60;
+-    /// <summary>A builder takes the next plot whose owner can pay, or works on the town wall for wages.</summary>
+-    void Build(Person p, double effort)
+-    {
+-        for (int tries = 0; tries < 4 && _sites.Count > 0; tries++)
+-        {
+-            var site = tries == 0 && p.BuildSite >= 0 && _sites.Contains(Houses[p.BuildSite]) ? Houses[p.BuildSite] : _sites[_rng.Next(_sites.Count)];
+-            if (site.Household >= 0 && Households[site.Household].Members.Count == 0) site.Household = -1;
+-            if (site.Household < 0) { Finish(site); continue; }         // owner gone: the plot is left as a ruin
+-            var owner = Households[site.Household];
+-            if (owner.Coins < BuilderFee + 2 * AveragePrice[(int)Good.Wood]) continue;
+-            if (Buy(p, owner, Good.Wood, 2) == 0 || owner.Coins < BuilderFee) continue;     // wood can cost more than the going rate
+-            owner.Coins -= BuilderFee; PayWithTax(p, BuilderFee);
+-            site.Work += effort;
+-            Note(p, $"works on {People[owner.Members[0]].Name}'s house, stage {site.Stage + 1} of 4");
+-            if (site.Work < House.StageWork) return;
+-            site.Work = 0;
+-            if (++site.Stage == House.Finished) Finish(site);
+-            return;
+-        }
+-        if (Treasury > 1_500_000L * _startPeople / 10_000)
+-        {
+-            Treasury -= 350; PayWithTax(p, 350);
+-            _wallWork += effort;
+-            Note(p, "works on the town wall");
+-        }
+-    }
+-
+-    void Finish(House site)
+-    {
+-        _sites.Remove(site);
+-        if (site.Household < 0) { if (site.Stage == House.Finished) _freeHouses.Add(site.Id); return; }
+-        var owner = Households[site.Household];
+-        if (owner.House >= 0 && owner.House != site.Id) { site.Household = -1; if (site.Stage == House.Finished) _freeHouses.Add(site.Id); return; }
+-        owner.House = site.Id;
+-    }
+-
+-    void DamageHouses(int count)
+-    {
+-        for (int i = 0; i < count; i++)
+-        {
+-            var h = Houses[_rng.Next(Houses.Count)];
+-            if (h.Stage != House.Finished) continue;
+-            h.Stage = 1; h.Work = 0;
+-            _freeHouses.Remove(h.Id);
+-            if (h.Household >= 0) Households[h.Household].House = -1;
+-            _sites.Add(h);
+-        }
+-    }
+-
+     // ---- health, families and the town purse ----
+ 
+     void MorningRounds()
+@@ -310,7 +252,7 @@ public sealed partial class World
+             bool cold = false;
+             if (Season == 3 || (Season != 1 && Day % 2 == 0)) { if (h.Wood > 0) h.Wood--; else cold = Season == 3; }
+             KeepClothes(h);
+-            if (h.House < 0) FindHouse(h);
++            if (h.House < 0) FindHouse(h); else Outgrown(h);
+             if (h.Coins > 30000) { long rate = h.Coins / 500; h.Coins -= rate; Treasury += rate; }   // property tax
+ 
+             int worstHunger = 0;
+diff --git a/src/LivingWorld.Sim/Wayfinding.cs b/src/LivingWorld.Sim/Wayfinding.cs
+index 2fecfe7..21f3a52 100644
+--- a/src/LivingWorld.Sim/Wayfinding.cs
++++ b/src/LivingWorld.Sim/Wayfinding.cs
+@@ -25,7 +25,7 @@ public static class Tread
+ /// sooner walk where others have trodden the grass down, so paths come where many want to go and grow over when
+ /// nobody does. Nothing here is drawn from a plan but the things that are in the way.
+ /// </summary>
+-public sealed class Ground
++public sealed partial class Ground
+ {
+     const int TownSide = 420, TownAt = -840, Coarse = 3;
+     static readonly int TownX = (TownAt - Tread.West) / Tread.Cell, TownY = (TownAt - Tread.North) / Tread.Cell;
+@@ -179,7 +179,6 @@ public sealed class Ground
+     static readonly Point[] Gates = TownPlan.Gates;
+     /// <summary>What stands for good: walls, landmarks, stalls and the river. Shared by every world.</summary>
+     static readonly bool[] Standing = Raise();
+-    static readonly Dictionary<Point, Plot> PlotAt = TownPlan.Plots.GroupBy(p => p.At).ToDictionary(g => g.Key, g => g.First());
+ 
+     static readonly bool[] Within = Enumerable.Range(0, Tread.Wide / Coarse * (Tread.Deep / Coarse)).Select(c => TownPlan.InTown(new(Tread.West + (c % (Tread.Wide / Coarse) + 0.5) * Tread.Cell * Coarse, Tread.North + (c / (Tread.Wide / Coarse) + 0.5) * Tread.Cell * Coarse))).ToArray();
+ 
+@@ -230,17 +229,19 @@ public sealed class Ground
+     /// <summary>The same over the open land, to the far side of each gate and of each bridge.</summary>
+     readonly int[][] _out = new int[Gates.Length + 2][];
+     readonly ConcurrentDictionary<(int, int), List<int>?> _known = new();
+-    int _built, _next;
++    int _next;
+ 
+-    Ground(float[] wear, int built)
++    Ground(float[] wear, IEnumerable<Plot> homes)
+     {
+         _wear = wear; _solid = (bool[])Standing.Clone();
+-        while (_built < built) Block(TownPlan.Plots[_built++]);
++        for (int i = 0; i < TownPlan.InnPlots; i++) Block(TownPlan.Plots[i]);
++        foreach (var home in homes) { _homes.Add(home); Block(home); }
+         Weigh();
+     }
+ 
+     void Block(Plot plot)
+     {
++        _plotAt[plot.At] = plot; Pin(plot);
+         double cos = Math.Cos(plot.Facing), sin = Math.Sin(plot.Facing);
+         int cx = (int)((plot.At.X - Tread.West) / Tread.Cell), cy = (int)((plot.At.Y - Tread.North) / Tread.Cell);
+         for (int y = cy - 2; y <= cy + 2; y++) for (int x = cx - 2; x <= cx + 2; x++)
+@@ -277,42 +278,6 @@ public sealed class Ground
+     static Point InsideOf(int gate) => TownPlan.InsideWall(Map.Bearing(Gates[gate]), 10);
+     static Point OutsideOf(int gate) => TownPlan.InsideWall(Map.Bearing(Gates[gate]), -18);
+ 
+-    // ---- how old towns begin ----
+-
+-    static readonly ConcurrentDictionary<int, Lazy<Ground>> Trodden = new();
+-    /// <summary>The ground of a town with so many plots built on, already trodden by those who lived there before the story starts.</summary>
+-    public static Ground Of(int built)
+-    {
+-        built = Math.Min(built, TownPlan.Plots.Length);
+-        var old = Trodden.GetOrAdd(built, n => new(() => Settle(n))).Value;
+-        var ground = new Ground((float[])old._wear.Clone(), built);
+-        for (int i = 0; i < ground._to.Length; i++) ground._to[i] = old._to[i];
+-        for (int i = 0; i < ground._out.Length; i++) ground._out[i] = old._out[i];
+-        return ground;
+-    }
+-
+-    static Ground Settle(int built)
+-    {
+-        var g = new Ground(new float[Tread.Wide * Tread.Deep], built);
+-        var rng = new Rng(20261224);
+-        for (int round = 0; round < 6; round++)
+-        {
+-            for (int i = 0; i < g._wear.Length; i++) g._wear[i] *= 0.7f;
+-            ThinkAll();
+-            for (int i = 0; i < 700; i++)
+-            {
+-                Point home = TownPlan.Plots[rng.Next(built)].At; double what = rng.Unit();
+-                Point to = what < 0.35 ? TownPlan.Stalls[rng.Next(TownPlan.Stalls.Length)].Front : what < 0.65 ? TownPlan.Plots[rng.Next(built)].At
+-                    : what < 0.87 ? Map.Scatter(rng.Next(520), Map.Farms, 25) : what < 0.95 ? Map.Scatter(rng.Next(160), Map.Forest, 27) : Map.Scatter(rng.Next(9), Map.Mine, 17);
+-                g.Walked(g.Way(home, to, i), 0.2f);
+-            }
+-            g.Weigh();
+-        }
+-        ThinkAll();
+-        return g;
+-        void ThinkAll() => Parallel.For(0, g._to.Length + g._out.Length, i => { if (i < g._to.Length) g.Think(i); else g.ThinkOut(i - g._to.Length); });
+-    }
+-
+     // ---- living ground ----
+ 
+     /// <summary>How worn a spot is: nought for grass, one for bare earth.</summary>
+@@ -346,13 +311,11 @@ public sealed class Ground
+         }
+     }
+ 
+-    /// <summary>A day or two go by: grass grows, new houses are in the way, and people think again about one of the ways they know.</summary>
+-    public void Grow(int built)
++    /// <summary>A day or two go by: grass grows, and people think again about one of the ways they know.</summary>
++    public void Grow()
+     {
+         float keeps = MathF.Pow(Tread.Keeps, Tread.Every);
+         for (int i = 0; i < _wear.Length; i++) _wear[i] *= keeps;
+-        built = Math.Min(built, TownPlan.Plots.Length);
+-        while (_built < built) Block(TownPlan.Plots[_built++]);
+         Weigh();
+         if (_next < _to.Length) Think(_next); else ThinkOut(_next - _to.Length);
+         _next = (_next + 1) % (_to.Length + _out.Length);
+@@ -388,7 +351,7 @@ public sealed class Ground
+     }
+ 
+     /// <summary>The step before a house's door, or the spot itself if it is not a house.</summary>
+-    static Point Door(Point p) => PlotAt.TryGetValue(p, out var plot) ? new(p.X + 6.5 * Math.Cos(plot.Facing), p.Y + 6.5 * Math.Sin(plot.Facing)) : p;
++    Point Door(Point p) => _plotAt.TryGetValue(p, out var plot) ? DoorOf(plot) : p;
+ 
+     int GateFor(Point inside, Point outside, int who, int shun)
+     {
+diff --git a/src/LivingWorld.Sim/World.cs b/src/LivingWorld.Sim/World.cs
+index ca2fb91..ed10603 100644
+--- a/src/LivingWorld.Sim/World.cs
++++ b/src/LivingWorld.Sim/World.cs
+@@ -47,6 +47,7 @@ public sealed partial class World
+         Treasury = 150L * o.People;
+         OutsideCoins = _outsideStart = 6000L * o.People;
+         SettleTown(o.People);
++        for (int i = 0; i < Houses.Count; i++) Houses[i].Place = Ground.Homes[i];
+         SettleTrolls(o.Trolls);
+         _coinsAtStart = CountCoins();
+         BeginDay();
+diff --git a/tests/LivingWorld.Tests/HomesTests.cs b/tests/LivingWorld.Tests/HomesTests.cs
+new file mode 100644
+index 0000000..9e0c0c9
+--- /dev/null
++++ b/tests/LivingWorld.Tests/HomesTests.cs
+@@ -0,0 +1,137 @@
++using LivingWorld.Sim;
++namespace LivingWorld.Tests;
++
++public class Homes
++{
++    static readonly World W = new(new WorldOptions { Seed = 5 });
++    static readonly Job[] Trades = { Job.None, Job.Farmer, Job.Smith, Job.Baker, Job.Healer, Job.Carter, Job.Miner };
++    static Needs Family(int n) => new(n * 7919 + 13, 1 + n % 7, Trades[n % Trades.Length], 9000 + n * 977L % 55_000);
++    static Role RoleOf(Laid p) => Lots.PartOf(p.Piece)!.Role;
++
++    [Fact]
++    public void Every_house_they_draw_stands_by_the_rules_a_player_builds_by()
++    {
++        for (int n = 0; n < 400; n++)
++        {
++            var d = Architect.For(Family(n)); var plan = Architect.Draw(d, out int shell);
++            // Put up again on open ground, in the same order: nothing is refused.
++            var lots = new Lots();
++            foreach (var p in plan)
++            {
++                var part = Lots.PartOf(p.Piece); Assert.NotNull(part);
++                Assert.True(lots.Put(new Aim(part!, null, p.X, p.Y, p.Z, p.Turn, p.Floor ?? 0)), $"{d}: {p}");
++                Assert.True(Math.Abs(p.X) <= 4.01 && Math.Abs(p.Z) <= 4.01, $"{d}: {p} is off the plot");
++            }
++            Assert.Contains(plan[..shell], p => p.Piece.Contains("_door") && p.Y == 0 && p.Z == 4);
++            Assert.Equal(d.Storeys - 1, plan.Count(p => RoleOf(p) == Role.Stairs));
++            Assert.Equal(d.Beds, plan.Count(p => p.Piece == "bed"));
++            Assert.Single(plan, p => RoleOf(p) == Role.Chimney);
++            // Walls all the way round the ground floor.
++            Assert.True(plan.Count(p => p.Y == 0 && RoleOf(p) == Role.Wall) >= 2 * d.Wide + 4);
++        }
++    }
++
++    [Fact]
++    public void Families_build_what_suits_them()
++    {
++        var shapes = Enumerable.Range(0, 400).Select(n => Architect.For(Family(n))).Select(d => (d.Wide, d.Storeys, d.Behind)).ToList();
++        Assert.True(shapes.Distinct().Count() >= 8);
++        Assert.True(shapes.GroupBy(s => s).Max(g => g.Count()) < 200);
++        var poor = Architect.For(new Needs(1, 6, Job.None, 5000)); var rich = Architect.For(new Needs(1, 6, Job.None, 60_000));
++        Assert.True(rich.Beds > poor.Beds && Architect.Cost(rich) > Architect.Cost(poor));
++    }
++
++    static void BuildAll(House h, bool lived)
++    {
++        for (int i = 0; i < 2000 && !h.Complete; i++) { h.Planks += h.PlanksWanted(1); h.Build(1, lived); }
++    }
++
++    [Fact]
++    public void A_house_goes_up_one_piece_at_a_time_and_only_from_planks_on_the_plot()
++    {
++        var h = new House(); h.Begin(Architect.For(Family(6)));
++        Assert.Empty(h.Standing());
++        Assert.Equal(0, h.Build(5, false));             // no planks, no house
++        int last = 0, used = 0;
++        while (!h.Complete)
++        {
++            int bring = h.PlanksWanted(0.1); h.Planks += bring; used += bring;
++            h.Build(0.1, false);
++            int now = h.Standing().Count; Assert.InRange(now - last, 0, 3); last = now;
++        }
++        Assert.Equal(House.Finished, h.Stage);
++        Assert.Equal(Architect.Draw(h.Design, out _).Sum(p => Lots.PartOf(p.Piece)!.Planks), used - h.Planks);
++    }
++
++    [Fact]
++    public void Adding_to_a_house_leaves_the_rest_of_it_standing()
++    {
++        int grew = 0;
++        for (int n = 0; n < 60; n++)
++        {
++            var d = Architect.For(new Needs(n * 31, 2, Job.None, 20_000));
++            if (Architect.Larger(d, new Needs(n * 31, 6, Job.None, 60_000)) is not { } larger) continue;
++            grew++;
++            var h = new House { Stage = House.Finished, Design = d }; int before = h.Standing().Count(p => p.Y == 0);
++            h.Redraw(larger);
++            int low = before;
++            for (int i = 0; i < 2000 && !h.Complete; i++) { h.Planks += h.PlanksWanted(1); h.Build(1, true); low = Math.Min(low, h.Standing().Count(p => p.Y == 0)); Assert.Equal(House.Finished, h.Stage); }
++            Assert.True(h.Complete);
++            Assert.True(low > before / 2, $"{d} to {larger}: {before} pieces on the ground floor, {low} at the worst");
++            Assert.Equal(Architect.Draw(larger, out _).Order(Order).ToArray(), h.Standing().Order(Order).ToArray());
++        }
++        Assert.True(grew > 40);
++    }
++    static readonly Comparer<Laid> Order = Comparer<Laid>.Create((a, b) => (a.Piece, a.X, a.Y, a.Z, a.Turn).CompareTo((b.Piece, b.X, b.Y, b.Z, b.Turn)));
++
++    [Fact]
++    public void Fire_takes_the_roof_and_builders_put_back_what_is_gone()
++    {
++        var h = new House { Stage = House.Finished, Design = Architect.For(Family(9)) }; int all = h.Standing().Count; var rng = new Rng(4);
++        h.Burn(c => rng.Chance(c));
++        Assert.True(h.Stage < House.Finished && h.Standing().Count < all * 0.8 && h.Standing().Count > all * 0.1);
++        BuildAll(h, false);
++        Assert.Equal((House.Finished, all), (h.Stage, h.Standing().Count));
++    }
++
++    [Fact]
++    public void Families_settle_by_paths_with_room_between_them()
++    {
++        var homes = W.Ground.Homes;
++        Assert.Equal(W.Houses.Count, homes.Count);
++        int byPath = 0, reached = 0;
++        for (int i = 0; i < homes.Count; i++)
++        {
++            var h = homes[i];
++            Assert.Equal(h, W.PlotOf(W.Houses[i]));
++            Assert.True(TownPlan.Radius(h.At) < TownPlan.WallAt(Map.Bearing(h.At)) - 10); Assert.Null(TownPlan.LandmarkAt(h.At, 0));
++            for (int k = i + 1; k < homes.Count; k++) Assert.True(Map.Distance(h.At, homes[k].At) >= 9.2, $"homes {i} and {k} overlap");
++            for (int m = 7; m <= 14; m++) if (W.Ground.WearAt(new(h.At.X + m * Math.Cos(h.Facing), h.At.Y + m * Math.Sin(h.Facing))) > 0.1) { byPath++; break; }
++            // Nobody has built on anybody's doorstep.
++            Point door = new(h.At.X + 6.5 * Math.Cos(h.Facing), h.At.Y + 6.5 * Math.Sin(h.Facing));
++            bool clear = true;
++            foreach (var q in homes)
++            {
++                double dx = door.X - q.At.X, dy = door.Y - q.At.Y, cos = Math.Cos(q.Facing), sin = Math.Sin(q.Facing);
++                if (Math.Abs(dx * cos + dy * sin) < 5 && Math.Abs(dy * cos - dx * sin) < 5) clear = false;
++            }
++            if (clear) reached++;
++        }
++        Assert.True(byPath > homes.Count * 0.85, $"{byPath} of {homes.Count} by a path");
++        Assert.True(reached == homes.Count, $"{reached} doorsteps are clear");
++    }
++
++    [Fact]
++    public void The_town_goes_on_building()
++    {
++        var w = new World(new WorldOptions { Seed = 8 }); var maker = new FrameMaker(w);
++        var before = w.Houses.Select(h => h.Design).ToArray();
++        w.RunDays(60);
++        Assert.Equal(w.CoinsAtStart, w.CountCoins());
++        Assert.Contains(w.Houses.Take(before.Length), h => h.Design != before[h.Id] && h.Design.Beds > before[h.Id].Beds);        // somebody added to theirs
++        var f = maker.Next();
++        Assert.Equal(w.Houses.Count, f.Homes.Length);
++        foreach (var h in w.Houses) Assert.Equal((h.Place, h.Complete ? null : (int?)h.Standing().Count), (f.Homes[h.Id].Place, f.Homes[h.Id].Standing?.Length));
++        Assert.Contains(f.Homes, h => h.Standing is { Length: > 0 });
++    }
++}
+diff --git a/tests/LivingWorld.Tests/WayfindingTests.cs b/tests/LivingWorld.Tests/WayfindingTests.cs
+index 933d0db..5268b60 100644
+--- a/tests/LivingWorld.Tests/WayfindingTests.cs
++++ b/tests/LivingWorld.Tests/WayfindingTests.cs
+@@ -5,7 +5,7 @@ public class FindingTheirWay
+ {
+     static readonly World W = Lived();
+     static World Lived() { var w = new World(new WorldOptions { Seed = 3 }); w.RunDays(6); while (w.Hour != 10) w.StepHour(); return w; }
+-    static Point Home(int n) => TownPlan.Plots[(100 + n * 37) % 3000].At;
++    static Point Home(int n) => W.Ground.Homes[(100 + n * 37) % 3000].At;
+ 
+     [Fact]
+     public void Ways_go_round_houses_and_through_gates()
+@@ -34,7 +34,7 @@ public class FindingTheirWay
+         for (int i = 0; i < 30; i++) ground.Walked(new() { a, b });
+         float worn = ground.WearAt(middle);
+         Assert.True(worn > 0.9);
+-        for (int i = 0; i < 60; i++) ground.Grow(3440);
++        for (int i = 0; i < 60; i++) ground.Grow();
+         Assert.True(ground.WearAt(middle) < worn * 0.1);
+     }
+ 
+@@ -46,7 +46,7 @@ public class FindingTheirWay
+         double Off(List<Point> way) => Enumerable.Range(1, way.Count - 1).Min(i => TownPlan.FromLine(by, way[i - 1], way[i]));
+         double before = Off(ground.Way(a, b, 1));
+         for (int i = 0; i < 40; i++) ground.Walked(new() { a, by, b });
+-        ground.Grow(3440);
++        ground.Grow();
+         double after = Off(ground.Way(a, b, 1));
+         Assert.True(after < 26 && after <= before, $"passes {before:0} m away before the path was there and {after:0} m after");
+     }
+-- 
+2.43.0
+

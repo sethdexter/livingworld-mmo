@@ -1,0 +1,276 @@
+From 7f78e3d417dc7123fbb6254edb6503629021ba61 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 04:27:46 +0000
+Subject: [PATCH] 86: a household that cannot feed its children puts them out
+ to a neighbour
+
+A household without ground, with a short pot and hungry by the leaving rule's
+own mark, puts its eldest child out to a farming household of its village that
+has a place to sleep free and grain beyond what it keeps for itself and one
+more; kin first. One an evening while the pot stays short. While a neighbour
+would still take one of theirs in, they do not walk away from the village.
+When no child is left the grown go into service together where there is room.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                         | 42 +++++++++++++---
+ src/LivingWorld.Sim/Realm/RealmFrames.cs  |  1 +
+ src/LivingWorld.Sim/Realm/RealmLives.cs   |  2 +
+ src/LivingWorld.Sim/Realm/RealmService.cs | 60 ++++++++++++++++++++++
+ src/LivingWorld.Sim/Realm/Settlers.cs     |  2 +
+ tests/LivingWorld.Tests/Service.cs        | 61 +++++++++++++++++++++++
+ 6 files changed, 161 insertions(+), 7 deletions(-)
+ create mode 100644 src/LivingWorld.Sim/Realm/RealmService.cs
+ create mode 100644 tests/LivingWorld.Tests/Service.cs
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 95fac98bf..fc3f6bc63 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -1039,6 +1039,33 @@ public partial class RealmMain
+         }
+         // Somebody a village is looking for, heard of at the well, struck down and handed over.
+         // Corn on trust in spring: a household with ground to sow and an empty larder is given corn by a neighbour, and makes it good from the harvest.
++        async Task PlayService()
++        {
++            var me = _self!; do Hour(); while (_frame.Hour != 11);
++            void Days(int n) { me.Lodges = true; _frames.Skip(24 * n - 1); me.Lodges = false; Hour(); }
++            // From year five on, until a household without ground cannot feed its children and one of them goes to a neighbour.
++            int from = Math.Max(5 * World.DaysPerYear, _realm.Day); if (_realm.Day < from) Days(from - _realm.Day); int out0 = _realm.PutOut; Soul? child = null;
++            for (int d = 0; d < 2 * World.DaysPerYear && child == null; d++) { Days(1); child = _realm.Souls.Where(p => p.Alive && p.Service >= 0 && p.Service == p.Family && p.ServiceDay >= from && !p.Grown(_realm.Day) && p.ServiceFrom >= 0 && !_realm.Families[p.ServiceFrom].Gone).OrderByDescending(p => p.ServiceDay).FirstOrDefault(); }
++            Check(child != null, child == null ? "in two years nobody was put out to a neighbour" : "found");
++            if (child == null) return;
++            var host = _realm.Families[child.Family]; var own = _realm.Families[child.ServiceFrom]; var s = _realm.Places[host.Place]; var keeps = _realm.Head(host)!;
++            string told = _realm.Events.LastOrDefault(e => e.Kind == "service" && e.Text.Contains(child.Name))?.Text ?? "nothing was told of it";
++            // A day hour by hour, so that everybody is where they are; the page is opened at the first hour the child is out of doors.
++            me.Lodges = true; do Hour(); while (_frame.Hour != 23); do Hour(); while (_frame.Hour != 7); me.Lodges = false; await Frames(2);
++            string says = _frames.Describe(child.Id).Facts.FirstOrDefault(x => x.StartsWith("Has lived with")) ?? "the page does not say so";
++            Check(says.Contains("could not feed them") && host.Place == own.Place && _realm.Fields.Any(x => x.Family == host.Id) && !_realm.Fields.Any(x => x.Family == own.Id) && host.Members.Count <= host.Home!.Design.Beds * 2,
++                $"year {_realm.Day / World.DaysPerYear + 1}, day {_realm.Day % World.DaysPerYear + 1}, at {s.Name}: \"{told}\" {child.Name}'s page: \"{says}\". {keeps.Name}'s household: {host.Members.Count} people, {host.Home!.Design.Beds * 2} places to sleep, {_realm.Fields.Where(x => x.Family == host.Id).Sum(x => x.Size):0.00} strips, {host.Stock[(int)Ware.Grain]:0} measures of corn. The household the child came from: {own.Members.Count} people left, no ground, {own.Coins} coins, {own.Stock[(int)Ware.Grain]:0} measures");
++            bool shown = false;
++            for (int h = 0; h < 13 && !shown; h++)
++            {
++                if (_frames.Where(child.Id, Part, _frame) is { Indoors: false } at) { To(at.At); await Frames(5); Open("person:" + child.Id); await Frames(5); await Snap("01-a-child-put-out-to-a-neighbour"); ClosePage(); shown = true; }
++                else { me.Lodges = true; Hour(); me.Lodges = false; await Frames(2); }
++            }
++            if (!shown) GD.Print("folk ok   (the child stayed indoors all day; no picture of them)");
++            if (_frames.Where(keeps.Id, Part, _frame) is { Indoors: false } kat) { To(kat.At); await Frames(5); Open("person:" + keeps.Id); await Frames(5); await Snap("02-the-household-that-took-them-in"); ClosePage(); }
++            if (_realm.Head(own) is { } parent && _frames.Where(parent.Id, Part, _frame) is { Indoors: false } pat) { To(pat.At); await Frames(5); Open("person:" + parent.Id); await Frames(5); await Snap("03-the-household-they-came-from"); ClosePage(); }
++            Check(_realm.CountCoins() == _realm.CoinsBrought, $"since year five in this land {_realm.PutOut - out0} went to live with a neighbour because their own could not feed them, {_realm.TakenIn} households ended that way since the start, and no coin was made or lost");
++        }
+         async Task PlayTrust()
+         {
+             var me = _self!; do Hour(); while (_frame.Hour != 11);
+@@ -1256,11 +1283,11 @@ public partial class RealmMain
+             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
+             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
+             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+             if (OS.GetCmdlineUserArgs().Contains("--guise-only")) await PlayGuise();
+             if (OS.GetCmdlineUserArgs().Contains("--camp-only")) await PlayCamp();
+             if (OS.GetCmdlineUserArgs().Contains("--chest-only")) await PlayChest();
+@@ -1279,10 +1306,11 @@ public partial class RealmMain
+             if (OS.GetCmdlineUserArgs().Contains("--bounty-only")) await PlayBounty();
+             if (OS.GetCmdlineUserArgs().Contains("--road-only")) await PlayRoad();
+             if (OS.GetCmdlineUserArgs().Contains("--trust-only")) await PlayTrust();
++            if (OS.GetCmdlineUserArgs().Contains("--service-only")) await PlayService();
+             if (OS.GetCmdlineUserArgs().Contains("--away-only")) await PlayAway();
+             // These two are whole in themselves: the fighting and the saving further down are not run after them.
+-            if (OS.GetCmdlineUserArgs().Any(x => x is "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--away-only")) { GetTree().Quit(bad == 0 ? 0 : 1); return; }
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
++            if (OS.GetCmdlineUserArgs().Any(x => x is "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--away-only")) { GetTree().Quit(bad == 0 ? 0 : 1); return; }
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+             {
+             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
+ 
+diff --git a/src/LivingWorld.Sim/Realm/RealmFrames.cs b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+index b574077b2..7185cf8ef 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFrames.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+@@ -598,6 +598,7 @@ public sealed class RealmFrames
+         if (!p.Alive || p.Family < 0) return (p.Name, line, new[] { "Dead or gone." });
+         var f = r.Families[p.Family]; var s = r.Places[f.Place]; var facts = new List<string>();
+         facts.Add(f.Trip is { } t && t.Who == id ? t.Stays >= 0 && !t.Homeward ? $"Trading in {r.Places[t.To].Name}" : t.Homeward ? $"On the road home from {r.Places[t.To].Name}" : $"On the road to {r.Places[t.To].Name}" : p.Sick ? $"Sick at home in {s.Name}" : $"Lives in {s.Name}");
++        if (p.Service >= 0 && p.Service == p.Family && r.Head(f) is { } keeps && keeps != p) { int ago = r.Day - p.ServiceDay; var own = p.ServiceFrom >= 0 ? r.Families[p.ServiceFrom] : null; facts.Add($"Has lived with {keeps.Name}'s household {(ago <= 1 ? "since yesterday" : ago < 2 * World.DaysPerYear ? "for " + ago + " days" : "for " + ago / World.DaysPerYear + " years")}: {(own is { Gone: false } ? $"their own, the {r.NameOf(own)} family, could not feed them" : "their own household could not feed them")}"); }
+         if (r.SeedOwedBy(f) is >= 0.5 and var owes) { var first = r.SeedDebts.First(d => d.Who == f.Id); facts.Add($"Their household owes {(r.Head(r.Families[first.To]) is { } giver ? giver.Name + "'s household" : "a neighbour")} for corn given on trust: {owes:0} coins' worth, to come out of the harvest"); }
+         if (r.SeedOwedTo(f) is >= 0.5 and var owed) { int n = r.SeedDebts.Where(d => d.To == f.Id).Select(d => d.Who).Distinct().Count(); facts.Add($"Their household is owed {owed:0} coins' worth of corn by {(n == 1 ? "a neighbour" : n + " neighbours")}, given on trust against their harvest"); }
+         if (f.Trip is { Stays: >= 0, Homeward: false } far && far.Who == id) facts.Add(far.BedDay < day - 1 ? "Sleeps under the cart: no bed to be had for what they can give" : far.Host >= 0 && r.Head(r.Families[far.Host]) is { } host ? $"Has a bed for the night with {host.Name}'s household, for {far.BedCost} {(far.BedCost == 1 ? "coin" : "coins")}" : "Has a bed at the inn");
+diff --git a/src/LivingWorld.Sim/Realm/RealmLives.cs b/src/LivingWorld.Sim/Realm/RealmLives.cs
+index c15ccb663..eefddaf5c 100644
+--- a/src/LivingWorld.Sim/Realm/RealmLives.cs
++++ b/src/LivingWorld.Sim/Realm/RealmLives.cs
+@@ -14,6 +14,7 @@ public sealed partial class Realm
+             double n = Math.Min(f.Stock[w], need / Callings.Feeds[w]); f.Stock[w] -= (float)n; need -= n * Callings.Feeds[w];
+         }
+         if (need > 0.05 && BreadOnTrust(f, Places[f.Place], need) is > 0 and var given) { f.Stock[(int)Ware.Grain] -= (float)given; need -= given * Callings.Feeds[(int)Ware.Grain]; }
++        if (need > 0.05 && IntoService(f, Places[f.Place])) return;
+         double went = Math.Clamp(need / eats, 0, 1); f.Hunger += 0.12 * (went - f.Hunger);
+         bool barn = f.Stock[0] > 200 && Works.Exists(w => w.Owner == f.Id && w.Plan == "barn" && w.Done);        // dry, and out of reach of mice
+         for (int w = 0; w < Callings.Wares; w++) { if (w <= (int)Ware.Ale) f.Stock[w] *= (float)(w == 0 && barn ? 0.9998 : Callings.Lasts[w]); else if (w >= (int)Ware.Building) f.Stock[w] = 0; }
+@@ -264,6 +265,7 @@ public sealed partial class Realm
+             }
+         // Those who go hungry, or have nothing to do, look for somewhere better, or leave the land.
+         bool want = f.Hunger + 0.3 * f.Short > 0.22 || f.Income < 0.06 * s.Market.DaysPay && f.Coins < 2.4 * s.Market.DaysPay && f.Fields.Count == 0;
++        if (want && f.Thirst <= 0.1 && f.Hunger + 0.3 * f.Short > 0.22 && StaysForService(f, s)) return;
+         if (want || f.Thirst > 0.1)
+         {
+             var better = Places.Where(o => o.Living && o != s && Map.Distance(o.Centre, s.Centre) < 9000).Select(o => (o, d: Draw(o) - Map.Distance(o.Centre, s.Centre) / 15000)).OrderByDescending(x => x.d).FirstOrDefault();
+diff --git a/src/LivingWorld.Sim/Realm/RealmService.cs b/src/LivingWorld.Sim/Realm/RealmService.cs
+new file mode 100644
+index 000000000..71ceee0d0
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmService.cs
+@@ -0,0 +1,60 @@
++namespace LivingWorld.Sim;
++
++/// <summary>
++/// Putting a child out. A household that holds no ground, has a short pot and goes hungry as those do who think of leaving has one more way
++/// out before it walks away: one of its children goes to live with a household of its village that farms, has grain beyond what it keeps
++/// till harvest for itself and one more, and has a place to sleep free. Kin first, then whoever has most lying. The eldest goes first,
++/// who is soonest a pair of hands. One an evening, for as long as the pot stays short: the need itself says how many go.
++/// The child is of that household from then on, eats from its pot, and when grown works its ground.
++/// While a neighbour would still take one of theirs in, a hungry household does not walk away from the village.
++/// When there are no children left to send and it is no better, the grown go into service together where there is room for all of them,
++/// and with them what they had; the house or tent they leave stands for whoever wants it. There is no number of its own in it.
++/// </summary>
++public sealed partial class Realm
++{
++    /// <summary>People who have gone to live with another household since the land began because their own could not feed them, and households that ended that way.</summary>
++    public int PutOut, TakenIn;
++
++    /// <summary>The household that would take so many more in today, who eat so much, or null.</summary>
++    Family? WouldTakeIn(Family f, Settlement s, double eats, int n)
++    {
++        Family? to = null; double most = 0; bool near = false;
++        foreach (int i in s.Families)
++        {
++            var g = Families[i]; if (g.Gone || g == f || g.Fields.Count == 0 || Adults(g) == 0 || !Roofed(g)) continue;
++            if (g.Home!.Design.Beds * 2 - g.Members.Count - Families.Count(o => !o.Gone && o.LodgesWith == g.Id && !Roofed(o)) * 2 < n) continue;
++            double spare = g.Stock[(int)Ware.Grain] - Keep(g, Ware.Grain, Eats(g) + eats, true); if (spare < 1) continue;
++            bool kin = Kin(f, g); if (to == null || kin && !near || kin == near && spare > most) { to = g; most = spare; near = kin; }
++        }
++        return to;
++    }
++
++    /// <summary>Who of a household without ground would go next, the eldest child (or -1 when the grown would all go together), and the household that would take them in today, or null.</summary>
++    Family? Place(Family f, Settlement s, out int child)
++    {
++        child = -1; if (f.Fields.Count > 0 || f.Trip != null || f.Members.Count == 0) return null;
++        foreach (int i in f.Members) if (!Souls[i].Grown(Day) && (child < 0 || Souls[i].BornDay < Souls[child].BornDay)) child = i;
++        return child >= 0 ? WouldTakeIn(f, s, Souls[child].Years(Day) < 3 ? 0.3 : 0.65, 1) : WouldTakeIn(f, s, Eats(f), f.Members.Count);
++    }
++
++    /// <summary>Nobody walks away into the unknown while a neighbour would still take one of theirs in.</summary>
++    bool StaysForService(Family f, Settlement s) => Place(f, s, out _) != null;
++
++    /// <summary>The pot is short this evening. True if the household is no more: its last have gone into service.</summary>
++    bool IntoService(Family f, Settlement s)
++    {
++        if (!(f.Hunger + 0.3 * f.Short > 0.22) || Place(f, s, out int eldest) is not { } to) return false;
++        if (eldest >= 0)
++        {
++            var child = Souls[eldest];
++            f.Members.Remove(eldest); to.Members.Add(eldest); child.Family = to.Id; child.Service = to.Id; child.ServiceFrom = f.Id; child.ServiceDay = Day; PutOut++;
++            Tell("service", $"The {NameOf(f)} family of {s.Name} cannot feed their own: {child.Name}, {child.Years(Day)}, goes to live with the {NameOf(to)} family.");
++            return false;
++        }
++        string was = NameOf(f); int n = f.Members.Count;
++        foreach (int i in f.Members) { var p = Souls[i]; p.Family = to.Id; p.Service = to.Id; p.ServiceFrom = f.Id; p.ServiceDay = Day; to.Members.Add(i); }
++        f.Members.Clear(); Hand(f, to); PutOut += n; TakenIn++; Orphans(f);
++        Tell("service", $"The {was} family of {s.Name}, with nothing left, go into service with the {NameOf(to)} family: {n} more at their table, and more hands on their ground.");
++        return true;
++    }
++}
+diff --git a/src/LivingWorld.Sim/Realm/Settlers.cs b/src/LivingWorld.Sim/Realm/Settlers.cs
+index c0560bb4c..799d1a8b7 100644
+--- a/src/LivingWorld.Sim/Realm/Settlers.cs
++++ b/src/LivingWorld.Sim/Realm/Settlers.cs
+@@ -10,6 +10,8 @@ public sealed class Soul
+     /// <summary>The day they fell in a fight.</summary>
+     internal int FellDay = -1;
+     public int Id, Seed, BornDay, Family = -1, Spouse = -1, Mother = -1, Father = -1;
++    /// <summary>The household that took them in when their own could not feed them, the one they came from and the day, or -1. They are in service while the first is still their household.</summary>
++    public int Service = -1, ServiceFrom = -1, ServiceDay = -1;
+     public string Name = "";
+     public bool Woman, Alive = true, Sick;
+     public Nature Nature;
+diff --git a/tests/LivingWorld.Tests/Service.cs b/tests/LivingWorld.Tests/Service.cs
+new file mode 100644
+index 000000000..4470e568f
+--- /dev/null
++++ b/tests/LivingWorld.Tests/Service.cs
+@@ -0,0 +1,61 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>A household without ground that cannot feed its children puts them out to neighbours who can, one an evening.</summary>
++public class Service
++{
++    static List<Croft> Ground(Realm r, Family f) => r.Fields.Where(x => x.Family == f.Id).ToList();
++    static void Empty(Family f) { for (int w = 0; w <= (int)Ware.Cheese; w++) f.Stock[w] = 0; }
++    /// <summary>Places to sleep a farming household under its own roof has free.</summary>
++    static int Free(Realm r, Family g) => g.Gone || !Realm.Roofed(g) || Ground(r, g).Count == 0 || !g.Members.Exists(i => r.Souls[i].Grown(r.Day)) ? 0 : Math.Max(0, g.Home!.Design.Beds * 2 - g.Members.Count - r.Families.Count(o => !o.Gone && o.LodgesWith == g.Id && !Realm.Roofed(o)) * 2);
++
++    [Fact]
++    public void AHouseholdWithoutGroundThatCannotFeedItsChildrenPutsThemOutOneAnEvening()
++    {
++        var r = new Realm(new RealmOptions { Seed = 1, Trolls = false }); r.RunDays(5 * World.DaysPerYear + 3 * World.DaysPerYear / 4 + 5); int G = (int)Ware.Grain;
++        Family? poor = null; Settlement? s = null;
++        foreach (var place in r.Places.Where(p => p.Living).OrderByDescending(p => p.People))
++        {
++            var here = place.Families.Select(i => r.Families[i]).Where(x => !x.Gone && x.Trip == null).ToList();
++            poor = here.Where(x => Ground(r, x).Count == 0 && x.Members.Count(i => !r.Souls[i].Grown(r.Day)) >= 2 && x.Members.Exists(i => r.Souls[i].Grown(r.Day))).OrderByDescending(x => x.Members.Count).FirstOrDefault();
++            if (poor != null && here.Where(x => x != poor).Sum(x => Free(r, x)) >= 2) { s = place; break; }
++        }
++        Assert.True(s != null, "no village with a household without ground that has two children, and two places to sleep free on its farms");
++        // Every farm in the village has grain enough; the household has nothing, and has gone hungry for a while.
++        var farms = s!.Families.Select(i => r.Families[i]).Where(x => x != poor && Ground(r, x).Count > 0).ToList(); foreach (var g in farms) g.Stock[G] += 3000;
++        var children = poor!.Members.Where(i => !r.Souls[i].Grown(r.Day)).OrderBy(i => r.Souls[i].BornDay).ToList(); var grown = poor.Members.Except(children).ToList(); int before = r.PutOut;
++        void Hungry() { if (poor.Gone) return; Empty(poor); poor.Coins = 0; r.CoinsBrought = r.CountCoins(); poor.Hunger = Math.Max(poor.Hunger, 0.5f); }
++        // The first evening the pot is short (they may find a day's work or something in the woods), the eldest goes, and nobody else.
++        int free = farms.Sum(x => Free(r, x)); for (int d = 0; d < 8 && r.PutOut == before; d++) { Hungry(); r.StepDay(); }
++        var first = r.Souls[children[0]]; Assert.True(first.Alive && first.Family != poor.Id, $"{first.Name}, the eldest of {children.Count}, is still at home; {free} places free in {s.Name}"); Assert.Equal(before + 1, r.PutOut);
++        var host = r.Families[first.Family]; Assert.Equal(s.Id, host.Place); Assert.True(Ground(r, host).Count > 0 && Realm.Roofed(host)); Assert.True(host.Members.Count <= host.Home!.Design.Beds * 2, "taken in where there was no place to sleep");
++        Assert.Equal(host.Id, first.Service); Assert.Equal(poor.Id, first.ServiceFrom); Assert.InRange(first.ServiceDay, r.Day - 1, r.Day - 1); Assert.Contains(first.Id, host.Members); Assert.DoesNotContain(first.Id, poor.Members);
++        Assert.All(children.Skip(1), i => Assert.Equal(poor.Id, r.Souls[i].Family)); Assert.All(grown, i => Assert.Equal(poor.Id, r.Souls[i].Family)); Assert.False(poor.Gone); Assert.Equal(s.Id, poor.Place);
++        Assert.Contains(r.Events, e => e.Kind == "service" && e.Text.Contains(first.Name)); Assert.Contains(new RealmFrames(r).Describe(first.Id).Facts, x => x.StartsWith("Has lived with") && x.Contains("could not feed them"));
++        // After that the pot says how many go: on an evening it is short again the next eldest goes, never two, and while a farm has a place free they do not walk away from the village.
++        for (int d = 0; d < 40 && !poor.Gone; d++)
++        {
++            int was = r.PutOut; var home = poor.Members.Where(i => !r.Souls[i].Grown(r.Day)).OrderBy(i => r.Souls[i].BornDay).ToList(); bool room = farms.Any(x => Free(r, x) > 0); Hungry(); r.StepDay(); if (poor.Gone) break;
++            if (room) Assert.Equal(s.Id, poor.Place); else if (poor.Place != s.Id) break;
++            if (home.Count > 0) { Assert.True(r.PutOut - was <= 1, "more than one went in an evening"); if (r.PutOut > was) Assert.True(r.Souls[home[0]].Family != poor.Id || !r.Souls[home[0]].Alive, "a younger one went before the eldest at home"); }
++        }
++        // Every child that went and is alive lives on a farm of the village, with a place to sleep.
++        foreach (int i in children.Where(i => r.Souls[i].Alive && r.Souls[i].Service >= 0)) { var g = r.Families[r.Souls[i].Family]; Assert.Equal(s.Id, g.Place); Assert.True(Ground(r, g).Count > 0); Assert.True(g.Members.Count <= g.Home!.Design.Beds * 2); }
++        // If the household is no more and its grown are alive, they went into service together.
++        if (poor.Gone && grown.Where(i => r.Souls[i].Alive).ToList() is { Count: > 0 } alive) { Assert.True(r.TakenIn > 0); Assert.Single(alive.Select(i => r.Souls[i].Family).Distinct()); Assert.All(alive, i => Assert.True(r.Souls[i].Service >= 0)); }
++        Assert.Equal(r.CoinsBrought, r.CountCoins());
++    }
++
++    [Fact]
++    public void AHouseholdOnGroundKeepsItsChildrenHoweverHungry()
++    {
++        var r = new Realm(new RealmOptions { Seed = 1, Trolls = false }); r.RunDays(5 * World.DaysPerYear + 3 * World.DaysPerYear / 4 + 5); var kids = new List<(int Child, int Family)>(); int looked = 0;
++        foreach (var s in r.Places.Where(p => p.Living))
++            foreach (var f in s.Families.Select(i => r.Families[i]).Where(x => !x.Gone && x.Trip == null && Ground(r, x).Count > 0 && x.Members.Exists(i => !r.Souls[i].Grown(r.Day)) && x.Members.Count(i => r.Souls[i].Grown(r.Day)) > 1).Take(2))
++            { Empty(f); f.Coins = 0; f.Hunger = 0.5f; looked++; kids.AddRange(f.Members.Where(i => !r.Souls[i].Grown(r.Day)).Select(i => (i, f.Id))); }
++        r.CoinsBrought = r.CountCoins(); Assert.True(looked > 5, $"{looked} households on ground with children"); int before = r.PutOut;
++        r.StepDay(); Assert.All(kids.Where(k => r.Souls[k.Child].Alive), k => Assert.Equal(k.Family, r.Souls[k.Child].Family)); Assert.All(kids, k => Assert.Equal(-1, r.Souls[k.Child].Service));
++    }
++}
+-- 
+2.43.0
+

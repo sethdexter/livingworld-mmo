@@ -1,0 +1,2793 @@
+{
+ "units": "metres, Y up, figures face +Z, origin between the feet",
+ "material": "one shared material, texture figures_atlas.png (5 x 5 tiles)",
+ "tint": "Trolls: red = 1 on the loincloth, for a clan colour. COLOR_0 red = 1 on cloth that takes the per-person colour, green = 1 on livery cloth that takes the colour of a town, guild or lord (guard_livery tabard); both tiles are painted light grey. Black elsewhere. figures_tint_mask.png marks the tinted tiles in atlas space",
+ "trades": {
+  "townsman": {
+   "over": "cloak",
+   "hat": "hood"
+  },
+  "townswoman": {
+   "base": "woman",
+   "apron": "oat",
+   "hat": "scarf",
+   "shawl": true
+  },
+  "guard": {
+   "over": "jerkin",
+   "mantle": true,
+   "hat": "kettle",
+   "tool": "spear",
+   "hair": true
+  },
+  "guard_livery": {
+   "over": "tabard",
+   "hat": "kettle",
+   "tool": "spear",
+   "hair": true
+  },
+  "builder": {
+   "apron": "leather",
+   "hat": "cap",
+   "sleeves": "rolled",
+   "tool": "hammer",
+   "hair": true
+  },
+  "smith": {
+   "apron": "leather",
+   "hat": "bald",
+   "sleeves": "rolled",
+   "tool": "hammer",
+   "belly": 1.12
+  },
+  "baker": {
+   "apron": "oat",
+   "hat": "coif",
+   "sleeves": "rolled",
+   "belly": 1.15
+  },
+  "innkeeper": {
+   "base": "woman",
+   "apron": "oat",
+   "hat": "coif",
+   "sleeves": "rolled"
+  },
+  "healer": {
+   "over": "robe",
+   "hat": "hood",
+   "tool": "staff",
+   "satchel": true
+  },
+  "merchant": {
+   "over": "coat",
+   "hat": "beret",
+   "belly": 1.18,
+   "hair": true
+  },
+  "farmer": {
+   "hat": "straw",
+   "tool": "fork",
+   "sleeves": "rolled",
+   "hair": true
+  },
+  "farmwife": {
+   "base": "woman",
+   "apron": "oat",
+   "hat": "straw",
+   "shawl": true
+  },
+  "woodcutter": {
+   "mantle": true,
+   "hat": "hood",
+   "tool": "axe"
+  },
+  "miner": {
+   "hat": "cap",
+   "sleeves": "rolled",
+   "tool": "pick",
+   "satchel": true,
+   "hair": true
+  },
+  "courier": {
+   "mantle": true,
+   "hat": "beret",
+   "satchel": true,
+   "hair": true
+  },
+  "carpenter": {
+   "apron": "leather",
+   "hat": "coif",
+   "sleeves": "rolled",
+   "tool": "saw"
+  },
+  "militia_sword": {
+   "over": "jerkin",
+   "hat": "kettle",
+   "tool": "sword",
+   "shield": true,
+   "hair": true
+  },
+  "militia_maul": {
+   "over": "tabard",
+   "hat": "hood",
+   "tool": "maul"
+  },
+  "coachman": {
+   "over": "coat",
+   "hat": "broad",
+   "tool": "whip",
+   "hair": true
+  },
+  "robber": {
+   "mantle": true,
+   "hat": "hood",
+   "tool": "cudgel",
+   "mask": true
+  },
+  "robber_blade": {
+   "over": "jerkin",
+   "hat": "broad",
+   "tool": "sword",
+   "mask": true,
+   "hair": true
+  },
+  "jailer": {
+   "over": "jerkin",
+   "hat": "coif",
+   "tool": "keys",
+   "belly": 1.18
+  },
+  "child_boy": {
+   "hat": "cap",
+   "hair": true,
+   "scale": 0.6
+  },
+  "child_girl": {
+   "base": "woman",
+   "apron": "oat",
+   "hat": "scarf",
+   "scale": 0.6
+  }
+ },
+ "atlas_tiles": [
+  "cloth",
+  "cloth_dark",
+  "skin",
+  "face",
+  "leather",
+  "wood",
+  "metal",
+  "hair",
+  "troll_skin",
+  "troll_face",
+  "hide",
+  "linen",
+  "oat",
+  "fleece",
+  "feather",
+  "bay",
+  "livery",
+  "straw",
+  "fur",
+  "clan"
+ ],
+ "animation": "no skeleton: rotate arm_*, leg_* and head about their node origins (joints); tool_r and club_r are children of arm_r. Animals: leg_fl, leg_fr, leg_bl, leg_br, tail; raven: wing_l, wing_r",
+ "figures": {
+  "townsman": {
+   "file": "figure_townsman.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r"
+   ],
+   "triangles": 828,
+   "height_m": 1.89,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.32,
+     0.202
+    ],
+    "arm_l": [
+     0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_l": [
+     0.38,
+     0.96,
+     0.172
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "shin_l": [
+     0.15,
+     0.43,
+     0.0
+    ],
+    "arm_r": [
+     -0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_r": [
+     -0.38,
+     0.96,
+     0.172
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "shin_r": [
+     -0.15,
+     0.43,
+     0.0
+    ]
+   }
+  },
+  "townswoman": {
+   "file": "figure_townswoman.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r"
+   ],
+   "triangles": 798,
+   "height_m": 1.89,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.32,
+     0.141
+    ],
+    "arm_l": [
+     0.38,
+     1.32,
+     0.111
+    ],
+    "forearm_l": [
+     0.38,
+     0.96,
+     0.111
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "shin_l": [
+     0.15,
+     0.43,
+     0.0
+    ],
+    "arm_r": [
+     -0.38,
+     1.32,
+     0.111
+    ],
+    "forearm_r": [
+     -0.38,
+     0.96,
+     0.111
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "shin_r": [
+     -0.15,
+     0.43,
+     0.0
+    ]
+   }
+  },
+  "guard": {
+   "file": "figure_guard.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r",
+    "tool_r"
+   ],
+   "triangles": 966,
+   "height_m": 2.7,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.32,
+     0.202
+    ],
+    "arm_l": [
+     0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_l": [
+     0.38,
+     0.96,
+     0.172
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "shin_l": [
+     0.15,
+     0.43,
+     0.0
+    ],
+    "arm_r": [
+     -0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_r": [
+     -0.38,
+     0.96,
+     0.172
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "shin_r": [
+     -0.15,
+     0.43,
+     0.0
+    ],
+    "tool_r": [
+     -0.42,
+     0.72,
+     0.312
+    ]
+   }
+  },
+  "guard_livery": {
+   "file": "figure_guard_livery.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r",
+    "tool_r"
+   ],
+   "triangles": 938,
+   "height_m": 2.7,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.32,
+     0.202
+    ],
+    "arm_l": [
+     0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_l": [
+     0.38,
+     0.96,
+     0.172
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "shin_l": [
+     0.15,
+     0.43,
+     0.0
+    ],
+    "arm_r": [
+     -0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_r": [
+     -0.38,
+     0.96,
+     0.172
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "shin_r": [
+     -0.15,
+     0.43,
+     0.0
+    ],
+    "tool_r": [
+     -0.42,
+     0.72,
+     0.312
+    ]
+   }
+  },
+  "builder": {
+   "file": "figure_builder.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r",
+    "tool_r"
+   ],
+   "triangles": 814,
+   "height_m": 1.89,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.32,
+     0.202
+    ],
+    "arm_l": [
+     0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_l": [
+     0.38,
+     0.96,
+     0.172
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "shin_l": [
+     0.15,
+     0.43,
+     0.0
+    ],
+    "arm_r": [
+     -0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_r": [
+     -0.38,
+     0.96,
+     0.172
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "shin_r": [
+     -0.15,
+     0.43,
+     0.0
+    ],
+    "tool_r": [
+     -0.44,
+     0.72,
+     0.292
+    ]
+   }
+  },
+  "smith": {
+   "file": "figure_smith.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r",
+    "tool_r"
+   ],
+   "triangles": 726,
+   "height_m": 1.82,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.32,
+     0.202
+    ],
+    "arm_l": [
+     0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_l": [
+     0.38,
+     0.96,
+     0.172
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "shin_l": [
+     0.15,
+     0.43,
+     0.0
+    ],
+    "arm_r": [
+     -0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_r": [
+     -0.38,
+     0.96,
+     0.172
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "shin_r": [
+     -0.15,
+     0.43,
+     0.0
+    ],
+    "tool_r": [
+     -0.44,
+     0.72,
+     0.292
+    ]
+   }
+  },
+  "baker": {
+   "file": "figure_baker.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r"
+   ],
+   "triangles": 762,
+   "height_m": 1.9,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.32,
+     0.202
+    ],
+    "arm_l": [
+     0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_l": [
+     0.38,
+     0.96,
+     0.172
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "shin_l": [
+     0.15,
+     0.43,
+     0.0
+    ],
+    "arm_r": [
+     -0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_r": [
+     -0.38,
+     0.96,
+     0.172
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "shin_r": [
+     -0.15,
+     0.43,
+     0.0
+    ]
+   }
+  },
+  "innkeeper": {
+   "file": "figure_innkeeper.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r"
+   ],
+   "triangles": 730,
+   "height_m": 1.9,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.32,
+     0.141
+    ],
+    "arm_l": [
+     0.38,
+     1.32,
+     0.111
+    ],
+    "forearm_l": [
+     0.38,
+     0.96,
+     0.111
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "shin_l": [
+     0.15,
+     0.43,
+     0.0
+    ],
+    "arm_r": [
+     -0.38,
+     1.32,
+     0.111
+    ],
+    "forearm_r": [
+     -0.38,
+     0.96,
+     0.111
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "shin_r": [
+     -0.15,
+     0.43,
+     0.0
+    ]
+   }
+  },
+  "healer": {
+   "file": "figure_healer.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r",
+    "tool_r"
+   ],
+   "triangles": 864,
+   "height_m": 2.52,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.32,
+     0.202
+    ],
+    "arm_l": [
+     0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_l": [
+     0.38,
+     0.96,
+     0.172
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "shin_l": [
+     0.15,
+     0.43,
+     0.0
+    ],
+    "arm_r": [
+     -0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_r": [
+     -0.38,
+     0.96,
+     0.172
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "shin_r": [
+     -0.15,
+     0.43,
+     0.0
+    ],
+    "tool_r": [
+     -0.42,
+     0.72,
+     0.312
+    ]
+   }
+  },
+  "merchant": {
+   "file": "figure_merchant.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r"
+   ],
+   "triangles": 900,
+   "height_m": 1.86,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.32,
+     0.202
+    ],
+    "arm_l": [
+     0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_l": [
+     0.38,
+     0.96,
+     0.172
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "shin_l": [
+     0.15,
+     0.43,
+     0.0
+    ],
+    "arm_r": [
+     -0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_r": [
+     -0.38,
+     0.96,
+     0.172
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "shin_r": [
+     -0.15,
+     0.43,
+     0.0
+    ]
+   }
+  },
+  "farmer": {
+   "file": "figure_farmer.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r",
+    "tool_r"
+   ],
+   "triangles": 866,
+   "height_m": 2.72,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.32,
+     0.202
+    ],
+    "arm_l": [
+     0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_l": [
+     0.38,
+     0.96,
+     0.172
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "shin_l": [
+     0.15,
+     0.43,
+     0.0
+    ],
+    "arm_r": [
+     -0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_r": [
+     -0.38,
+     0.96,
+     0.172
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "shin_r": [
+     -0.15,
+     0.43,
+     0.0
+    ],
+    "tool_r": [
+     -0.42,
+     0.72,
+     0.312
+    ]
+   }
+  },
+  "farmwife": {
+   "file": "figure_farmwife.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r"
+   ],
+   "triangles": 786,
+   "height_m": 1.93,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.32,
+     0.141
+    ],
+    "arm_l": [
+     0.38,
+     1.32,
+     0.111
+    ],
+    "forearm_l": [
+     0.38,
+     0.96,
+     0.111
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "shin_l": [
+     0.15,
+     0.43,
+     0.0
+    ],
+    "arm_r": [
+     -0.38,
+     1.32,
+     0.111
+    ],
+    "forearm_r": [
+     -0.38,
+     0.96,
+     0.111
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "shin_r": [
+     -0.15,
+     0.43,
+     0.0
+    ]
+   }
+  },
+  "woodcutter": {
+   "file": "figure_woodcutter.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r",
+    "tool_r"
+   ],
+   "triangles": 830,
+   "height_m": 1.89,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.32,
+     0.202
+    ],
+    "arm_l": [
+     0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_l": [
+     0.38,
+     0.96,
+     0.172
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "shin_l": [
+     0.15,
+     0.43,
+     0.0
+    ],
+    "arm_r": [
+     -0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_r": [
+     -0.38,
+     0.96,
+     0.172
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "shin_r": [
+     -0.15,
+     0.43,
+     0.0
+    ],
+    "tool_r": [
+     -0.44,
+     0.72,
+     0.292
+    ]
+   }
+  },
+  "miner": {
+   "file": "figure_miner.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r",
+    "tool_r"
+   ],
+   "triangles": 846,
+   "height_m": 1.89,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.32,
+     0.202
+    ],
+    "arm_l": [
+     0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_l": [
+     0.38,
+     0.96,
+     0.172
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "shin_l": [
+     0.15,
+     0.43,
+     0.0
+    ],
+    "arm_r": [
+     -0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_r": [
+     -0.38,
+     0.96,
+     0.172
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "shin_r": [
+     -0.15,
+     0.43,
+     0.0
+    ],
+    "tool_r": [
+     -0.44,
+     0.72,
+     0.292
+    ]
+   }
+  },
+  "courier": {
+   "file": "figure_courier.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r"
+   ],
+   "triangles": 866,
+   "height_m": 1.86,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.32,
+     0.202
+    ],
+    "arm_l": [
+     0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_l": [
+     0.38,
+     0.96,
+     0.172
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "shin_l": [
+     0.15,
+     0.43,
+     0.0
+    ],
+    "arm_r": [
+     -0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_r": [
+     -0.38,
+     0.96,
+     0.172
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "shin_r": [
+     -0.15,
+     0.43,
+     0.0
+    ]
+   }
+  },
+  "carpenter": {
+   "file": "figure_carpenter.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r",
+    "tool_r"
+   ],
+   "triangles": 786,
+   "height_m": 1.9,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.32,
+     0.202
+    ],
+    "arm_l": [
+     0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_l": [
+     0.38,
+     0.96,
+     0.172
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "shin_l": [
+     0.15,
+     0.43,
+     0.0
+    ],
+    "arm_r": [
+     -0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_r": [
+     -0.38,
+     0.96,
+     0.172
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "shin_r": [
+     -0.15,
+     0.43,
+     0.0
+    ],
+    "tool_r": [
+     -0.44,
+     0.72,
+     0.292
+    ]
+   }
+  },
+  "militia_sword": {
+   "file": "figure_militia_sword.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r",
+    "tool_r",
+    "tool_l"
+   ],
+   "triangles": 998,
+   "height_m": 1.93,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.32,
+     0.202
+    ],
+    "arm_l": [
+     0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_l": [
+     0.38,
+     0.96,
+     0.172
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "shin_l": [
+     0.15,
+     0.43,
+     0.0
+    ],
+    "arm_r": [
+     -0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_r": [
+     -0.38,
+     0.96,
+     0.172
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "shin_r": [
+     -0.15,
+     0.43,
+     0.0
+    ],
+    "tool_r": [
+     -0.44,
+     0.72,
+     0.292
+    ],
+    "tool_l": [
+     0.46,
+     0.87,
+     0.212
+    ]
+   }
+  },
+  "militia_maul": {
+   "file": "figure_militia_maul.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r",
+    "tool_r"
+   ],
+   "triangles": 862,
+   "height_m": 1.89,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.32,
+     0.202
+    ],
+    "arm_l": [
+     0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_l": [
+     0.38,
+     0.96,
+     0.172
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "shin_l": [
+     0.15,
+     0.43,
+     0.0
+    ],
+    "arm_r": [
+     -0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_r": [
+     -0.38,
+     0.96,
+     0.172
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "shin_r": [
+     -0.15,
+     0.43,
+     0.0
+    ],
+    "tool_r": [
+     -0.44,
+     0.72,
+     0.292
+    ]
+   }
+  },
+  "coachman": {
+   "file": "figure_coachman.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r",
+    "tool_r"
+   ],
+   "triangles": 958,
+   "height_m": 1.97,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.32,
+     0.202
+    ],
+    "arm_l": [
+     0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_l": [
+     0.38,
+     0.96,
+     0.172
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "shin_l": [
+     0.15,
+     0.43,
+     0.0
+    ],
+    "arm_r": [
+     -0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_r": [
+     -0.38,
+     0.96,
+     0.172
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "shin_r": [
+     -0.15,
+     0.43,
+     0.0
+    ],
+    "tool_r": [
+     -0.44,
+     0.72,
+     0.272
+    ]
+   }
+  },
+  "robber": {
+   "file": "figure_robber.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r",
+    "tool_r"
+   ],
+   "triangles": 894,
+   "height_m": 1.89,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.32,
+     0.202
+    ],
+    "arm_l": [
+     0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_l": [
+     0.38,
+     0.96,
+     0.172
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "shin_l": [
+     0.15,
+     0.43,
+     0.0
+    ],
+    "arm_r": [
+     -0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_r": [
+     -0.38,
+     0.96,
+     0.172
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "shin_r": [
+     -0.15,
+     0.43,
+     0.0
+    ],
+    "tool_r": [
+     -0.44,
+     0.72,
+     0.292
+    ]
+   }
+  },
+  "robber_blade": {
+   "file": "figure_robber_blade.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r",
+    "tool_r"
+   ],
+   "triangles": 962,
+   "height_m": 1.96,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.32,
+     0.202
+    ],
+    "arm_l": [
+     0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_l": [
+     0.38,
+     0.96,
+     0.172
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "shin_l": [
+     0.15,
+     0.43,
+     0.0
+    ],
+    "arm_r": [
+     -0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_r": [
+     -0.38,
+     0.96,
+     0.172
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "shin_r": [
+     -0.15,
+     0.43,
+     0.0
+    ],
+    "tool_r": [
+     -0.44,
+     0.72,
+     0.292
+    ]
+   }
+  },
+  "jailer": {
+   "file": "figure_jailer.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r",
+    "tool_r"
+   ],
+   "triangles": 890,
+   "height_m": 1.9,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.32,
+     0.202
+    ],
+    "arm_l": [
+     0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_l": [
+     0.38,
+     0.96,
+     0.172
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "shin_l": [
+     0.15,
+     0.43,
+     0.0
+    ],
+    "arm_r": [
+     -0.38,
+     1.32,
+     0.172
+    ],
+    "forearm_r": [
+     -0.38,
+     0.96,
+     0.172
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "shin_r": [
+     -0.15,
+     0.43,
+     0.0
+    ],
+    "tool_r": [
+     -0.38,
+     0.62,
+     0.202
+    ]
+   }
+  },
+  "child_boy": {
+   "file": "figure_child_boy.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r"
+   ],
+   "triangles": 790,
+   "height_m": 1.25,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     0.792,
+     0.121
+    ],
+    "arm_l": [
+     0.228,
+     0.792,
+     0.103
+    ],
+    "forearm_l": [
+     0.228,
+     0.576,
+     0.103
+    ],
+    "leg_l": [
+     0.09,
+     0.51,
+     0.0
+    ],
+    "shin_l": [
+     0.09,
+     0.258,
+     0.0
+    ],
+    "arm_r": [
+     -0.228,
+     0.792,
+     0.103
+    ],
+    "forearm_r": [
+     -0.228,
+     0.576,
+     0.103
+    ],
+    "leg_r": [
+     -0.09,
+     0.51,
+     0.0
+    ],
+    "shin_r": [
+     -0.09,
+     0.258,
+     0.0
+    ]
+   }
+  },
+  "child_girl": {
+   "file": "figure_child_girl.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r"
+   ],
+   "triangles": 762,
+   "height_m": 1.25,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     0.792,
+     0.085
+    ],
+    "arm_l": [
+     0.228,
+     0.792,
+     0.067
+    ],
+    "forearm_l": [
+     0.228,
+     0.576,
+     0.067
+    ],
+    "leg_l": [
+     0.09,
+     0.51,
+     0.0
+    ],
+    "shin_l": [
+     0.09,
+     0.258,
+     0.0
+    ],
+    "arm_r": [
+     -0.228,
+     0.792,
+     0.067
+    ],
+    "forearm_r": [
+     -0.228,
+     0.576,
+     0.067
+    ],
+    "leg_r": [
+     -0.09,
+     0.51,
+     0.0
+    ],
+    "shin_r": [
+     -0.09,
+     0.258,
+     0.0
+    ]
+   }
+  },
+  "troll": {
+   "file": "figure_troll.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r",
+    "load"
+   ],
+   "triangles": 956,
+   "height_m": 3.4,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     2.08,
+     1.0
+    ],
+    "arm_l": [
+     1.16,
+     2.25,
+     0.5
+    ],
+    "forearm_l": [
+     1.16,
+     1.65,
+     0.58
+    ],
+    "leg_l": [
+     0.45,
+     1.15,
+     0.2
+    ],
+    "shin_l": [
+     0.45,
+     0.65,
+     0.2
+    ],
+    "arm_r": [
+     -1.16,
+     2.25,
+     0.5
+    ],
+    "forearm_r": [
+     -1.16,
+     1.65,
+     0.58
+    ],
+    "leg_r": [
+     -0.45,
+     1.15,
+     0.2
+    ],
+    "shin_r": [
+     -0.45,
+     0.65,
+     0.2
+    ],
+    "load": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   }
+  },
+  "troll_warrior": {
+   "file": "figure_troll_warrior.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "forearm_l",
+    "leg_l",
+    "shin_l",
+    "arm_r",
+    "forearm_r",
+    "leg_r",
+    "shin_r",
+    "club_r"
+   ],
+   "triangles": 1048,
+   "height_m": 3.14,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     2.08,
+     1.0
+    ],
+    "arm_l": [
+     1.16,
+     2.25,
+     0.5
+    ],
+    "forearm_l": [
+     1.16,
+     1.65,
+     0.58
+    ],
+    "leg_l": [
+     0.6,
+     1.15,
+     0.2
+    ],
+    "shin_l": [
+     0.6,
+     0.65,
+     0.2
+    ],
+    "arm_r": [
+     -1.16,
+     2.25,
+     0.5
+    ],
+    "forearm_r": [
+     -1.16,
+     1.65,
+     0.58
+    ],
+    "leg_r": [
+     -0.6,
+     1.15,
+     0.2
+    ],
+    "shin_r": [
+     -0.6,
+     0.65,
+     0.2
+    ],
+    "club_r": [
+     -1.16,
+     0.8,
+     1.25
+    ]
+   }
+  },
+  "ox": {
+   "file": "figure_ox.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "leg_fl",
+    "shin_fl",
+    "leg_fr",
+    "shin_fr",
+    "leg_bl",
+    "shin_bl",
+    "leg_br",
+    "shin_br",
+    "tail",
+    "yoke"
+   ],
+   "triangles": 426,
+   "height_m": 1.85,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.38,
+     0.95
+    ],
+    "leg_fl": [
+     0.27,
+     0.76,
+     0.67
+    ],
+    "shin_fl": [
+     0.27,
+     0.38,
+     0.67
+    ],
+    "leg_fr": [
+     -0.27,
+     0.76,
+     0.67
+    ],
+    "shin_fr": [
+     -0.27,
+     0.38,
+     0.67
+    ],
+    "leg_bl": [
+     0.27,
+     0.76,
+     -0.67
+    ],
+    "shin_bl": [
+     0.27,
+     0.38,
+     -0.67
+    ],
+    "leg_br": [
+     -0.27,
+     0.76,
+     -0.67
+    ],
+    "shin_br": [
+     -0.27,
+     0.38,
+     -0.67
+    ],
+    "tail": [
+     0.0,
+     1.4,
+     -0.97
+    ],
+    "yoke": [
+     0.0,
+     0.0,
+     0.0
+    ]
+   }
+  },
+  "horse": {
+   "file": "figure_horse.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "leg_fl",
+    "shin_fl",
+    "leg_fr",
+    "shin_fr",
+    "leg_bl",
+    "shin_bl",
+    "leg_br",
+    "shin_br",
+    "tail"
+   ],
+   "triangles": 402,
+   "height_m": 2.38,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.48,
+     0.95
+    ],
+    "leg_fl": [
+     0.16,
+     1.04,
+     0.7
+    ],
+    "shin_fl": [
+     0.16,
+     0.52,
+     0.7
+    ],
+    "leg_fr": [
+     -0.16,
+     1.04,
+     0.7
+    ],
+    "shin_fr": [
+     -0.16,
+     0.52,
+     0.7
+    ],
+    "leg_bl": [
+     0.16,
+     1.04,
+     -0.7
+    ],
+    "shin_bl": [
+     0.16,
+     0.52,
+     -0.7
+    ],
+    "leg_br": [
+     -0.16,
+     1.04,
+     -0.7
+    ],
+    "shin_br": [
+     -0.16,
+     0.52,
+     -0.7
+    ],
+    "tail": [
+     0.0,
+     1.5,
+     -0.97
+    ]
+   }
+  },
+  "sheep": {
+   "file": "figure_sheep.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "leg_fl",
+    "shin_fl",
+    "leg_fr",
+    "shin_fr",
+    "leg_bl",
+    "shin_bl",
+    "leg_br",
+    "shin_br",
+    "tail"
+   ],
+   "triangles": 366,
+   "height_m": 0.95,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     0.83,
+     0.65
+    ],
+    "leg_fl": [
+     0.315,
+     0.42,
+     0.285
+    ],
+    "shin_fl": [
+     0.315,
+     0.21,
+     0.285
+    ],
+    "leg_fr": [
+     -0.315,
+     0.42,
+     0.285
+    ],
+    "shin_fr": [
+     -0.315,
+     0.21,
+     0.285
+    ],
+    "leg_bl": [
+     0.315,
+     0.42,
+     -0.285
+    ],
+    "shin_bl": [
+     0.315,
+     0.21,
+     -0.285
+    ],
+    "leg_br": [
+     -0.315,
+     0.42,
+     -0.285
+    ],
+    "shin_br": [
+     -0.315,
+     0.21,
+     -0.285
+    ],
+    "tail": [
+     0.0,
+     0.85,
+     -0.52
+    ]
+   }
+  },
+  "raven": {
+   "file": "figure_raven.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "wing_l",
+    "wing_r"
+   ],
+   "triangles": 156,
+   "height_m": 0.55,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     0.32,
+     0.12
+    ],
+    "wing_l": [
+     0.125,
+     0.35,
+     0.0
+    ],
+    "wing_r": [
+     -0.125,
+     0.35,
+     0.0
+    ]
+   }
+  },
+  "cow": {
+   "file": "figure_cow.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "leg_fl",
+    "shin_fl",
+    "leg_fr",
+    "shin_fr",
+    "leg_bl",
+    "shin_bl",
+    "leg_br",
+    "shin_br",
+    "tail"
+   ],
+   "triangles": 414,
+   "height_m": 1.55,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.23,
+     0.9
+    ],
+    "leg_fl": [
+     0.25,
+     0.69,
+     0.64
+    ],
+    "shin_fl": [
+     0.25,
+     0.345,
+     0.64
+    ],
+    "leg_fr": [
+     -0.25,
+     0.69,
+     0.64
+    ],
+    "shin_fr": [
+     -0.25,
+     0.345,
+     0.64
+    ],
+    "leg_bl": [
+     0.25,
+     0.69,
+     -0.64
+    ],
+    "shin_bl": [
+     0.25,
+     0.345,
+     -0.64
+    ],
+    "leg_br": [
+     -0.25,
+     0.69,
+     -0.64
+    ],
+    "shin_br": [
+     -0.25,
+     0.345,
+     -0.64
+    ],
+    "tail": [
+     0.0,
+     1.25,
+     -0.92
+    ]
+   }
+  },
+  "pig": {
+   "file": "figure_pig.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "leg_fl",
+    "shin_fl",
+    "leg_fr",
+    "shin_fr",
+    "leg_bl",
+    "shin_bl",
+    "leg_br",
+    "shin_br",
+    "tail"
+   ],
+   "triangles": 386,
+   "height_m": 0.79,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     0.66,
+     0.55
+    ],
+    "leg_fl": [
+     0.18,
+     0.36,
+     0.33
+    ],
+    "shin_fl": [
+     0.18,
+     0.18,
+     0.33
+    ],
+    "leg_fr": [
+     -0.18,
+     0.36,
+     0.33
+    ],
+    "shin_fr": [
+     -0.18,
+     0.18,
+     0.33
+    ],
+    "leg_bl": [
+     0.18,
+     0.36,
+     -0.33
+    ],
+    "shin_bl": [
+     0.18,
+     0.18,
+     -0.33
+    ],
+    "leg_br": [
+     -0.18,
+     0.36,
+     -0.33
+    ],
+    "shin_br": [
+     -0.18,
+     0.18,
+     -0.33
+    ],
+    "tail": [
+     0.0,
+     0.68,
+     -0.57
+    ]
+   }
+  },
+  "boar": {
+   "file": "figure_boar.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "leg_fl",
+    "shin_fl",
+    "leg_fr",
+    "shin_fr",
+    "leg_bl",
+    "shin_bl",
+    "leg_br",
+    "shin_br",
+    "tail"
+   ],
+   "triangles": 446,
+   "height_m": 1.13,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     0.83,
+     0.63
+    ],
+    "leg_fl": [
+     0.205,
+     0.44,
+     0.405
+    ],
+    "shin_fl": [
+     0.205,
+     0.22,
+     0.405
+    ],
+    "leg_fr": [
+     -0.205,
+     0.44,
+     0.405
+    ],
+    "shin_fr": [
+     -0.205,
+     0.22,
+     0.405
+    ],
+    "leg_bl": [
+     0.205,
+     0.44,
+     -0.405
+    ],
+    "shin_bl": [
+     0.205,
+     0.22,
+     -0.405
+    ],
+    "leg_br": [
+     -0.205,
+     0.44,
+     -0.405
+    ],
+    "shin_br": [
+     -0.205,
+     0.22,
+     -0.405
+    ],
+    "tail": [
+     0.0,
+     0.85,
+     -0.65
+    ]
+   }
+  },
+  "goat": {
+   "file": "figure_goat.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "leg_fl",
+    "shin_fl",
+    "leg_fr",
+    "shin_fr",
+    "leg_bl",
+    "shin_bl",
+    "leg_br",
+    "shin_br",
+    "tail"
+   ],
+   "triangles": 418,
+   "height_m": 0.99,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     0.73,
+     0.43
+    ],
+    "leg_fl": [
+     0.05,
+     0.56,
+     0.23
+    ],
+    "shin_fl": [
+     0.05,
+     0.28,
+     0.23
+    ],
+    "leg_fr": [
+     -0.05,
+     0.56,
+     0.23
+    ],
+    "shin_fr": [
+     -0.05,
+     0.28,
+     0.23
+    ],
+    "leg_bl": [
+     0.05,
+     0.56,
+     -0.23
+    ],
+    "shin_bl": [
+     0.05,
+     0.28,
+     -0.23
+    ],
+    "leg_br": [
+     -0.05,
+     0.56,
+     -0.23
+    ],
+    "shin_br": [
+     -0.05,
+     0.28,
+     -0.23
+    ],
+    "tail": [
+     0.0,
+     0.75,
+     -0.45
+    ]
+   }
+  },
+  "dog": {
+   "file": "figure_dog.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "leg_fl",
+    "shin_fl",
+    "leg_fr",
+    "shin_fr",
+    "leg_bl",
+    "shin_bl",
+    "leg_br",
+    "shin_br",
+    "tail"
+   ],
+   "triangles": 382,
+   "height_m": 0.64,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     0.5,
+     0.35
+    ],
+    "leg_fl": [
+     0.045,
+     0.46,
+     0.155
+    ],
+    "shin_fl": [
+     0.045,
+     0.23,
+     0.155
+    ],
+    "leg_fr": [
+     -0.045,
+     0.46,
+     0.155
+    ],
+    "shin_fr": [
+     -0.045,
+     0.23,
+     0.155
+    ],
+    "leg_bl": [
+     0.045,
+     0.46,
+     -0.155
+    ],
+    "shin_bl": [
+     0.045,
+     0.23,
+     -0.155
+    ],
+    "leg_br": [
+     -0.045,
+     0.46,
+     -0.155
+    ],
+    "shin_br": [
+     -0.045,
+     0.23,
+     -0.155
+    ],
+    "tail": [
+     0.0,
+     0.52,
+     -0.37
+    ]
+   }
+  },
+  "wolf": {
+   "file": "figure_wolf.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "leg_fl",
+    "shin_fl",
+    "leg_fr",
+    "shin_fr",
+    "leg_bl",
+    "shin_bl",
+    "leg_br",
+    "shin_br",
+    "tail"
+   ],
+   "triangles": 366,
+   "height_m": 1.03,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     0.78,
+     0.57
+    ],
+    "leg_fl": [
+     0.09,
+     0.62,
+     0.36
+    ],
+    "shin_fl": [
+     0.09,
+     0.31,
+     0.36
+    ],
+    "leg_fr": [
+     -0.09,
+     0.62,
+     0.36
+    ],
+    "shin_fr": [
+     -0.09,
+     0.31,
+     0.36
+    ],
+    "leg_bl": [
+     0.09,
+     0.62,
+     -0.36
+    ],
+    "shin_bl": [
+     0.09,
+     0.31,
+     -0.36
+    ],
+    "leg_br": [
+     -0.09,
+     0.62,
+     -0.36
+    ],
+    "shin_br": [
+     -0.09,
+     0.31,
+     -0.36
+    ],
+    "tail": [
+     0.0,
+     0.8,
+     -0.59
+    ]
+   }
+  }
+ }
+}

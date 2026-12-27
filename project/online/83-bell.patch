@@ -1,0 +1,369 @@
+From 6762ade4cd474070aa54ea0314893db560da55ef Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 19:44:22 +0000
+Subject: [PATCH] Online 83: the bell, a village that stands with several
+ players, and marches gone on together
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/MainMuster.cs                           |  2 +-
+ godot/OnlineBell.cs                           | 23 ++++++++++
+ godot/OnlineFeel.cs                           |  1 +
+ godot/OnlineMain.cs                           |  1 +
+ godot/Sounds.cs                               |  3 +-
+ src/LivingWorld.Net/Dealings.cs               |  9 ++--
+ src/LivingWorld.Net/DealingsBell.cs           | 46 +++++++++++++++++++
+ src/LivingWorld.Net/DealingsCraft.cs          | 30 ++++++++++--
+ src/LivingWorld.Net/HostFray.cs               |  2 +
+ src/LivingWorld.Net/HostPeople.cs             |  2 +-
+ src/LivingWorld.Net/Protocol.cs               |  2 +-
+ tests/LivingWorld.Net.Tests/SharedDealings.cs | 36 +++++++++++++--
+ 12 files changed, 141 insertions(+), 16 deletions(-)
+ create mode 100644 godot/OnlineBell.cs
+ create mode 100644 src/LivingWorld.Net/DealingsBell.cs
+
+diff --git a/godot/MainMuster.cs b/godot/MainMuster.cs
+index dc2b1f55..c736ac12 100644
+--- a/godot/MainMuster.cs
++++ b/godot/MainMuster.cs
+@@ -58,7 +58,7 @@ public partial class RealmMain
+     void Alarmed()
+     {
+         if (!_afoot || _self is not { } me || _time < _alarmAt + 1) return; _alarmAt = _time; if (!_realm.RaidsAfoot || _realm.PlaceAt(MyPoint, 250) is not { } s || _realm.RaidOn(s.Id) is not { } on) return;
+-        int key = (_frame.Day * 1000 + s.Id) * 2 + (on.Stand > 0 ? 1 : 0); if (key == _alarmed) return; _alarmed = key;
++        int key = (_frame.Day * 1000 + s.Id) * 2 + (on.Stand > 0 ? 1 : 0); if (key == _alarmed) return; _alarmed = key; _sounds.Play(Noise.Bell, 0.8f);
+         _hud.Flash($"The bell rings. {System.Text.RegularExpressions.Regex.Replace(Onset(s, on, me), @"\[/?color[^\]]*\]", "")}{(on.Stand == 0 && on.TurnedOut > 0 && !_realm.StandsWith(me, s.Id) ? " Ask in the village what people mean to do." : "")}");
+     }
+ 
+diff --git a/godot/OnlineBell.cs b/godot/OnlineBell.cs
+new file mode 100644
+index 00000000..55594398
+--- /dev/null
++++ b/godot/OnlineBell.cs
+@@ -0,0 +1,23 @@
++using Godot;
++using LivingWorld.Net;
++using LivingWorld.Sim;
++using System;
++using System.Linq;
++using System.Threading.Tasks;
++namespace LivingWorld.View;
++using Looks = LivingWorld.Net.Figure;
++
++// The bell that is rung when trolls are coming, as a guest of a server: the pictures of it.
++public partial class OnlineMain
++{
++    /// <summary>The bell is heard, the word is given in the trade box, and the village stands. The server that is run for it puts the player where each is to be seen.</summary>
++    async Task Belling(Func<double, Task> wait, Func<string, Task> snap)
++    {
++        async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.05); }
++        await Till(() => _told.Any(t => t.Contains("The bell rings")), 20); await wait(0.5); await snap("1-the-bell");
++        for (int i = 0; i < 6 && _visit.Page == null; i++) { _visit.Do("use"); await Till(() => _visit.Page != null, 2); }
++        _visit.Do("muster"); await wait(1.2); string? id = _visit.Page?.Box?.Pledges.Select(p => p.Id).FirstOrDefault(i => i.StartsWith("stand.")); _visit.Do($"want:{id}"); await wait(1.2); await snap("2-your-word"); if (_visit.Page?.Box is { Can: true } box) _visit.Do($"shake:{box.Stamp}"); await wait(1.2); await snap("3-given");
++        _visit.Do("close"); _visit.Do("arm"); await wait(1.5); await snap("4-they-stand"); var was = MyPoint; await Till(() => Map.Distance(MyPoint, was) > 15, 150); _rig.Zoom(1.25f);
++        await Till(() => _visit.About.Values.Count(s => s.Figure == Looks.TrollWarrior && Map.Distance(new(s.X, s.Y), MyPoint) < 26) > 3, 60); await wait(0.3); await snap("5-the-line"); for (int i = 0; i < 2; i++) { await wait(4); await snap($"5-the-line-{i}"); } await Till(() => _told.Any(t => t.Contains("fall on")), 60); await wait(0.5); await snap("6-after"); GD.Print($"bell: {id}, told '{string.Join(" / ", _told)}'");
++    }
++}
+diff --git a/godot/OnlineFeel.cs b/godot/OnlineFeel.cs
+index 9120ce8c..70afb54d 100644
+--- a/godot/OnlineFeel.cs
++++ b/godot/OnlineFeel.cs
+@@ -49,6 +49,7 @@ public partial class OnlineMain
+             case Blow.Struck: _sounds.Play(Noise.Hurt); Shake(0.4f); break;
+             case Blow.Caught: _sounds.Play(Noise.Guard); Shake(0.16f); break;
+             case Blow.Down: _sounds.Play(Noise.Hurt, 1, pitch: 0.75f); _sounds.Play(Noise.HeavyHit); Shake(0.5f); break;
++            case Blow.Bell: _sounds.Play(Noise.Bell, 0.8f); break;
+             case Blow.Howls: _sounds.Play(Noise.Howl, 0.35f); break;
+             case Blow.Hunted: _sounds.Play(Noise.Howl, 0.9f, 0, 1.1f); _foughtAt = _time + 6; break;
+             case Blow.TreeDown: TreeDown(); break;
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index 5339ed44..90a799d7 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -224,6 +224,7 @@ public partial class OnlineMain : Node3D
+         if (OS.GetCmdlineUserArgs().Contains("--aims")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Aimless(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--plot")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Plotting(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--axe")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Axing(Wait, Snap); GetTree().Quit(0); return; }
++        if (OS.GetCmdlineUserArgs().Contains("--bell")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); await Belling(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--wild")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Hunting(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--hoods")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(9); await Hoods(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--guide")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); Guide(true); await Wait(1); await Snap("1-guide"); Guide(false); _note.Visible = true; _note.Text = "I could not find the well."; await Wait(0.5); await Snap("2-note"); _note.EmitSignal(LineEdit.SignalName.TextSubmitted, _note.Text); await Wait(1.5); await Snap("3-noted"); GD.PrintErr($"guide: told '{string.Join(" / ", _told)}'"); GetTree().Quit(0); return; }
+diff --git a/godot/Sounds.cs b/godot/Sounds.cs
+index 05f69ae8..c42d4cf0 100644
+--- a/godot/Sounds.cs
++++ b/godot/Sounds.cs
+@@ -4,7 +4,7 @@ using System.Collections.Generic;
+ using System.Threading.Tasks;
+ namespace LivingWorld.View;
+ 
+-public enum Noise { Step, Chop, CleanChop, Creak, Crash, Swish, Hit, HeavyHit, Guard, Hurt, Spring, Growl, Coin, Better, Down, Winded, Howl, Snarl, Yelp, Grunt }
++public enum Noise { Step, Chop, CleanChop, Creak, Crash, Swish, Hit, HeavyHit, Guard, Hurt, Spring, Growl, Coin, Better, Down, Winded, Howl, Snarl, Yelp, Grunt, Bell }
+ 
+ /// <summary>
+ /// Everything that is heard on foot. No sound comes from a file: each is worked out from noise and plucked strings when the game starts, so there
+@@ -71,6 +71,7 @@ public partial class Sounds : Node
+         Three(Noise.Snarl, r => Voice(r, 0.5, 118, 92, 0.95), 0.6f);
+         Three(Noise.Yelp, r => Howling(r, 0.34, 900, 480), 0.55f);
+         Three(Noise.Grunt, r => Mixed(0.7, (Voice(r, 0.2, 70, 52, 0.7), 1, 0), (Voice(r, 0.34, 84, 48, 0.8), 0.9f, 0.26)), 0.75f);
++        Three(Noise.Bell, r => { double h = 392 * (0.98 + 0.04 * r.NextDouble()); float[] Struck() => Mixed(3.2, (Ring(r, 3.2, h, 1.3), 1, 0), (Ring(r, 3.2, h / 2, 0.9), 0.6f, 0), (Ring(r, 1.6, h * 1.19, 2.4), 0.5f, 0), (Ring(r, 0.8, h * 2.6, 6), 0.35f, 0), (Knock(r, 0.1, 900, 50), 0.3f, 0)); return Mixed(6.4, (Struck(), 1, 0), (Struck(), 0.9f, 1.15), (Struck(), 1, 2.3), (Struck(), 0.85f, 3.2)); }, 0.7f);      // a cracked village bell, struck four times
+         Three(Noise.Coin, r => Mixed(0.5, (Ring(r, 0.3, 2900 + r.Next(300), 16), 0.7f, 0), (Ring(r, 0.35, 3700 + r.Next(300), 14), 0.6f, 0.07), (Ring(r, 0.3, 3300, 16), 0.4f, 0.13)), 0.35f);
+         Three(Noise.Better, r => Mixed(2.2, (Pluck(r, 1.9, 196), 0.8f, 0), (Pluck(r, 1.8, 293.7), 0.7f, 0.13), (Pluck(r, 1.8, 392), 0.7f, 0.27)), 0.5f);      // three strings of a lute: g, d, g
+         return all;
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index 26d5b2c2..4e19060e 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -129,9 +129,9 @@ sealed partial class Dealings
+         // Nobody works, or goes in at a door, from the saddle.
+         if (Me.Riding && (_busy != Busy.None || _realm.Houses.Exists(h => h.Household >= 0 && Map.Distance(h.Pitch.Door, At) < 1.6))) _realm.Mount(Me, false);
+         if (_toLand is { } to && (to.Holder?.Keeper != Me || Map.Distance(to.At, At) < 6)) _toLand = null;
+-        var trail = Trail(); string way = trail != null ? "Boar tracks" : _toLand != null ? "your strip" : _marchAt != null && _march != null ? $"the trolls, by {By(_march)}" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {Realm.Counted(t.Job.Count - t.Did, t.Job.What)}" : "";
++        var trail = Trail(); var stand = Stand() ?? (_toLand == null ? Along() : null); string way = trail != null ? "Boar tracks" : stand is { } st ? st.Way : _toLand != null ? "your strip" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {Realm.Counted(t.Job.Count - t.Did, t.Job.What)}" : "";
+         string purse = $"{Me.Coins:N0} coins  ·  {Me.Weight} of {Me.Limit} kg{(Me.DaysHungry > 0 ? $"  ·  hungry, {Me.DaysHungry} {(Me.DaysHungry == 1 ? "day" : "days")}" : "")}{(Me.DaysDry > 0 ? Me.DaysDry == 1 ? "  ·  thirsty" : $"  ·  parched, {Me.DaysDry} days" : "")}{(Me.Health < 100 ? $"  ·  {(Me.Limps ? "badly hurt" : "hurt")}, {Me.Health} of 100" : "")}{(Me.Hooded ? "  ·  hood up" : "")}";
+-        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy != Busy.None ? "" : Look().Prompt, purse, way, trail ?? _toLand?.At ?? (_march != null ? _marchAt : null) ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse), (float)Me.Swifter, InHand, Me.Limps, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace);
++        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy != Busy.None ? "" : Look().Prompt, purse, way, trail ?? stand?.To ?? _toLand?.At ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse), (float)Me.Swifter, InHand, Me.Limps, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace);
+     }
+ 
+     // ---- what takes a while ----
+@@ -139,7 +139,7 @@ sealed partial class Dealings
+     void Begin(Busy what, double now, double takes) { if (_busy != Busy.None) return; _page = ""; _busy = what; _busyUntil = now + takes; _busyAt = At; _word = what switch { Busy.Fish => "You wait over the water.", Busy.Hunt => "You go quietly, and look for tracks.", Busy.Gather => "You look through what grows here.", Busy.Split => "You split your logs into planks. Walk off to stop.", _ => "" }; }
+     public void Goes(double now)
+     {
+-        _clock = now; if (now >= _drankAt + 1) { _drankAt = now; Drink(); March(); }
++        _clock = now; if (now >= _drankAt + 1) { _drankAt = now; Drink(); March(); Alarmed(); }
+         if (_day != Now.Day) { if (_day >= 0) Woken(); _day = Now.Day; }
+         if (_busy == Busy.None) return; if (Map.Distance(At, _busyAt) > Strays) { _busy = Busy.None; return; } if (now < _busyUntil) return;
+         var what = _busy; _busy = Busy.None;
+@@ -235,7 +235,8 @@ sealed partial class Dealings
+     {
+         if (_realm.PlaceAt(At) is not { } s || !ByWell(Slack) && !BySomebody()) return null;
+         var lines = new List<Line>();
+-        if (_realm.Threats(s.Id).Count > 0) lines.Add(new("People talk of trolls near by.", new Knob("muster", "Hear what they say", true)));
++        if (_realm.RaidOn(s.Id) is { } on) lines.Add(new($"[color=#e0744a]Trolls are coming for {s.Name} {Realm.ByWhen(on.Hour)}.[/color]", new Knob("muster", "Hear what people mean to do", true)));
++        else if (_realm.Threats(s.Id).Count > 0) lines.Add(new("People talk of trolls near by.", new Knob("muster", "Hear what they say", true)));
+         if (_realm.WolfReward(Me, s.Id) is > 0 and var skins) lines.Add(new($"You have killed wolves that were at the beasts of {s.Name}. They would give [color=#e3a857]{skins:N0} coins[/color] for it.", new Knob("wolfpay", "Take it", true)));
+         if (_realm.WantedIn(s.Id).Count > 0) lines.Add(new("People talk of somebody the village is looking for.", new Knob("wanted", "Hear whom", true)));
+         if (_realm.Guilds.Any(g => g.Market == s.Market.Id)) lines.Add(new("Some of the crafts here keep a guild.", new Knob("guild", "Ask about them", true)));
+diff --git a/src/LivingWorld.Net/DealingsBell.cs b/src/LivingWorld.Net/DealingsBell.cs
+new file mode 100644
+index 00000000..88d7ad37
+--- /dev/null
++++ b/src/LivingWorld.Net/DealingsBell.cs
+@@ -0,0 +1,46 @@
++using LivingWorld.Sim;
++namespace LivingWorld.Net;
++
++// The morning trolls set out for a village its bell rings, for everybody who is in it. What it then does is the land's own business
++// (RealmTrolls.cs); a player gives their word in the trade box as they agree to anything else.
++sealed partial class Dealings
++{
++    /// <summary>A raid they have heard the bell for: when and where, whether the place meant to stand, whether they had given their word, and how often it had been kept by then.</summary>
++    sealed record Rung(int Day, int Place, int Hour, Point At, bool Stands, bool Word, int Kept, int Broken);
++    Rung? _rung; Realm.Onset? _onset;
++    /// <summary>The bell has just been rung where they are.</summary>
++    public bool Bell { get; set; }
++    /// <summary>The bell is not rung before it is light.</summary>
++    const int RungFrom = 5;
++
++    /// <summary>What a place knows on the morning trolls are coming for it, what it means to do, and when whoever stands with it has to be there.</summary>
++    string Onset(Settlement s, Realm.Onset on)
++    {
++        string we = on.Stand > 0 ? $"{on.Stand} of {s.Name} stand against them." : on.TurnedOut == 0 ? "Nobody has turned out. People will keep out of their way." : $"{on.TurnedOut} have turned out, and reckon they would be the first to give way. As it is nobody stands: people will keep out of their way.";
++        int others = _realm.Settlers.Count(w => w != Me && _realm.StandsWith(w, s.Id)); bool mine = _realm.StandsWith(Me, s.Id);
++        string with = others == 0 ? "" : $" {(others == 1 ? "A stranger has" : $"{others} strangers have")} said they will stand with them."; string word = !mine ? "" : others > 0 ? " So have you." : " You have said you will stand with them.";
++        return $"[color=#e0744a]{on.Trolls} trolls of {_realm.Clans[on.Clan].Name} are coming for {s.Name}[/color] and will be here {Realm.ByWhen(on.Hour)}. {we}{with}{word}{(on.Stand > 0 || mine ? $" Whoever stands with them has to be here by {on.Hour - 1}:20." : "")}";
++    }
++    static string Plain(string marked) => System.Text.RegularExpressions.Regex.Replace(marked, @"\[/?color[^\]]*\]", "");
++
++    /// <summary>Lets the land know where they are while trolls are about, rings the bell for them once, and again if what the place means to do changes, and tells them how it went.</summary>
++    void Alarmed()
++    {
++        _onset = null; if (_rung is { } r && (Now.Day > r.Day || Now.Hour > r.Hour)) Aftermath(r);
++        // The hour that is being worked out may be the first of the next day.
++        if (!_realm.RaidsAfoot || _realm.Day - 1 != Now.Day) return; _realm.Stands(Me, At);
++        // Whoever gave their word is counted on wherever they are. Others hear of it where the bell is heard.
++        var s = _realm.Places.FirstOrDefault(p => _realm.StandsWith(Me, p.Id)) ?? _realm.PlaceAt(At, 250); if (s == null || _realm.RaidOn(s.Id) is not { } on) return;
++        bool word = _realm.StandsWith(Me, s.Id); if (word) _onset = on; if (Now.Hour < RungFrom && !word) return;
++        bool rings = _rung is not { } was || was.Day != Now.Day || was.Place != s.Id || was.Stands != on.Stand > 0; if (!rings && _rung!.Word == word) return;
++        _rung = new(Now.Day, s.Id, on.Hour, _realm.Fights.LastOrDefault(f => f.Place == s.Id && f.Day == Now.Day)?.At ?? s.Centre, on.Stand > 0, word, _realm.WordKept(s, Me), _realm.WordBroken(s, Me));
++        if (rings) { Bell = true; Say($"The bell rings. {Plain(Onset(s, on))}{(on.Stand == 0 && on.TurnedOut > 0 && !word ? " Ask at the well what people mean to do." : "")}"); }
++    }
++    void Aftermath(Rung r)
++    {
++        var s = _realm.Places[r.Place]; var tale = _realm.Events.LastOrDefault(e => e.Kind == "raid" && e.Day == r.Day && e.Text.Contains($"fall on {s.Name}.")); if (tale == null && Now.Day == r.Day) return; _rung = null; if (tale == null) return;
++        string mine = !r.Word ? "" : _realm.WordKept(s, Me) > r.Kept ? $" {s.Name} will remember that you came." : _realm.WordBroken(s, Me) > r.Broken ? " You were not there, and it will be remembered." : ""; Say(tale.Text + mine);
++    }
++    /// <summary>Where the trolls will come in, for whoever has said they will stand against them.</summary>
++    (string Way, Point To)? Stand() => _onset is { } on && _rung is { } r ? ($"the trolls, by {on.Hour - 1}:20", r.At) : null;
++}
+diff --git a/src/LivingWorld.Net/DealingsCraft.cs b/src/LivingWorld.Net/DealingsCraft.cs
+index 3113333f..c77d202e 100644
+--- a/src/LivingWorld.Net/DealingsCraft.cs
++++ b/src/LivingWorld.Net/DealingsCraft.cs
+@@ -92,13 +92,13 @@ sealed partial class Dealings
+ 
+     bool MusterPage(List<Line> rows, out string title, out string note)
+     {
+-        title = note = ""; if (_realm.PlaceAt(At) is not { } s) return false; var me = Me; title = $"Trolls near {s.Name}"; note = "Nobody is sent. People go when the coin and what they fear outweigh the risk. Each gets what they asked for, and all who were there share what is over and what they find in a camp." + Known(s);
++        title = note = ""; if (_realm.PlaceAt(At) is not { } s) return false; var me = Me; title = $"Trolls near {s.Name}"; note = "Nobody is sent. People go when the coin and what they fear outweigh the risk. Each gets what they asked for, and all who were there share what is over and what they find in a camp." + Known(s); if (_realm.RaidOn(s.Id) is { } on) rows.Add(new(Onset(s, on)));
+         foreach (var (clan, road, _, at) in _realm.Threats(s.Id))
+         {
+             var m = _realm.MusterFor(s.Id, clan, road); var c = _realm.Clans[clan]; string key = $"{clan}:{(road ? 1 : 0)}", what = $"{(road ? $"{c.Name}'s trolls are watching a road" : $"{c.Name}'s camp")}, {Map.Distance(at, s.Centre) / 1000:0.0} km off.";
+             if (m == null) { rows.Add(new(what)); continue; }
+             bool going = m.With.Contains(me); int others = m.With.Count(w => w != me); var row = new List<Knob>();
+-            string state = m.Out >= 0 ? $"{m.Party.Count} {(m.Party.Count == 1 ? "goes" : "go")} {(m.Out > _realm.Day - 1 ? "in the morning" : "today")}. Whoever goes with them has to be there by {By(m)}."
++            string state = m.Out >= 0 ? $"{m.Party.Count} {(m.Party.Count == 1 ? "goes" : "go")} {(m.Out > _realm.Day - 1 ? "in the morning" : "today")}. They set out from here about {About(Leaves(m))}. Whoever goes along keeps with them, or is there by {By(m)}."
+                 : m.Asks < 0 ? $"It wants about {m.Wants} people, and there are not that many here who would go for any money." : m.Asks == 0 ? "Enough people would go for nothing, to be rid of them." : $"{(m.Willing == 0 ? "Nobody" : m.Willing)} would go for that. It wants about {m.Wants}, and they would come for [color=#e3a857]{m.Asks:N0}[/color] in all.";
+             bool away = _realm.OnTheRoad(m); if (going) row.Add(($"goalong:{key}:{(away ? 2 : 0)}", away ? "Stay behind and break your word" : "Stay behind after all", true));
+             rows.Add(new($"{what} There are said to be {_realm.SaidToBe(m)} of them. [color=#e3a857]{m.Purse:N0}[/color] coins lie ready. {state}{(others == 0 ? "" : $" {others} more {(others == 1 ? "stranger has" : "strangers have")} said they will be there.")}{(!going ? "" : others == 0 ? " You have said you will be there." : " So have you.")}", row.ToArray()));
+@@ -127,6 +127,26 @@ sealed partial class Dealings
+     Muster? _march;
+     /// <summary>When whoever goes along has to be there. The coming hour is worked out a little before the half of this one, and with it how the fight ends.</summary>
+     static string By(Muster m) => $"{m.Hour - 1}:20";
++    static string About(double h) => $"{(int)h}:{(int)(h * 4) % 4 * 15:00}";
++    (Muster Go, int Out, double At) _leaves; int _earlyOn = -1;
++    /// <summary>When those who go leave the village. The walk is found once for each day they mean to go.</summary>
++    double Leaves(Muster m) { if (_leaves.Go != m || _leaves.Out != m.Out) _leaves = (m, m.Out, _realm.LeavesAt(m)); return _leaves.At; }
++    /// <summary>Whether they are walking with those who go. How the fight ends is worked out while these are still on the last of the way, so whoever is among them then is there.</summary>
++    bool Among(Muster m) => _realm.OnTheRoad(m) && _realm.Day - 1 == Now.Day && Now.Hour + Part >= Leaves(m) && m.Party.Any(i => _frames.Where(i, Part, Now) is { Indoors: false } w && Map.Distance(w.At, At) < 60);
++    void TooSoon(Muster m, bool among)
++    {
++        if (among || !_realm.OnTheRoad(m) || _earlyOn == Now.Day || Now.Hour >= m.Hour - 1 || _marchAt is not { } lair || Map.Distance(lair, At) > 350) return;
++        _earlyOn = Now.Day; Say($"The others are not here yet. They mean to be here at {m.Hour}:00: keep off until they come.");
++    }
++    /// <summary>The way to a fight they have said they would be at: to the village until the others set out, so that they go together, and to the trolls after.</summary>
++    (string Way, Point To)? Along()
++    {
++        if (_march is not { } m || _marchAt is not { } lair) return null; var s = _realm.Places[m.Place];
++        // Once it is settled they are at it, until the hour is over.
++        if (!_realm.Musters.Contains(m)) return ($"the trolls, by {By(m)}", lair); bool today = _realm.OnTheRoad(m); double leaves = Leaves(m);
++        if (today && Now.Hour + Part >= leaves) return ($"the trolls, by {By(m)}, or keep with the others", lair);
++        return (Map.Distance(At, s.Centre) < s.Streets.Reach + 60 ? today ? $"they set out from here about {About(leaves)}. Go with them" : "they go from here in the morning. Be here" : $"{s.Name}: {(today ? $"they set out about {About(leaves)}" : "they go in the morning")}", s.Centre);
++    }
+     Point? Lair(Muster m) => _realm.Clans[m.Clan] is var c && m.Road ? c.Lurk?.At : c.Camp;
+     /// <summary>Lets the land know that they are where they said they would be, and tells them how it went once the hour of it is on.</summary>
+     void March()
+@@ -134,7 +154,7 @@ sealed partial class Dealings
+         // Whoever has been away, or whose line broke, is still expected where they said they would be.
+         if ((_march ??= _realm.Musters.FirstOrDefault(x => x.With.Contains(Me))) is not { } m) return;
+         if (TurnedBack(m)) return;
+-        if (_realm.Musters.Contains(m)) { if (!m.With.Contains(Me)) { _march = null; return; } _realm.Stands(Me, At); _marchAt = m.Out >= 0 ? Lair(m) ?? _marchAt : null; _marchPurse = Me.Coins; _marchShare = null; _marchThere = _marchAt is { } lair && Map.Distance(lair, At) < 150; _marchDay = Now.Day; _marchHour = m.Hour; return; }
++        if (_realm.Musters.Contains(m)) { if (!m.With.Contains(Me)) { _march = null; return; } _marchAt = m.Out >= 0 ? Lair(m) ?? _marchAt : null; bool among = Among(m); _realm.Stands(Me, among && _marchAt is { } goal ? goal : At); TooSoon(m, among); _marchPurse = Me.Coins; _marchShare = null; _marchThere = among || _marchAt is { } lair && Map.Distance(lair, At) < 150; _marchDay = Now.Day; _marchHour = m.Hour; return; }
+         // It is settled as soon as the hour of it is worked out, but it has not happened until that hour is over.
+         _marchShare ??= Me.Coins - _marchPurse; if (_marchAt != null && Now.Day == _marchDay && Now.Hour <= m.Hour) return; _march = null;
+         if (_marchAt == null || _realm.Events.LastOrDefault(e => e.Kind == "battle" && e.Hour == m.Hour + 1 && e.Day >= _marchDay) is not { } tale) { Say("Nobody is going out against the trolls after all."); _marchAt = null; return; }
+@@ -155,8 +175,8 @@ sealed partial class Dealings
+     Point? _marchAt; long _marchPurse; long? _marchShare; bool _marchThere; int _marchDay;
+     /// <summary>Where whoever is away stands: at no fight.</summary>
+     internal static readonly Point Nowhere = new(1e6, 1e6);
+-    /// <summary>They have left the land, so nobody counts on them. Those already on the road do. A line may break, so they are still in time if they come back and are there when it begins; if not, they have broken their word.</summary>
+-    public void Forsake() { _realm.Stands(Me, Nowhere); foreach (var m in _realm.Musters.Where(m => m.With.Contains(Me) && !_realm.OnTheRoad(m)).ToList()) _realm.GoAlong(Me, m, false); _march = null; _turned = null; }
++    /// <summary>They have left the land, so nobody counts on them. Those already on the road do. A line may break, so they are still in time if they come back and are there when it begins; if not, they have broken their word. A place that trolls are coming for counts again without them.</summary>
++    public void Forsake() { _realm.Stands(Me, Nowhere); foreach (var m in _realm.Musters.Where(m => m.With.Contains(Me) && !_realm.OnTheRoad(m)).ToList()) _realm.GoAlong(Me, m, false); foreach (var p in _realm.Places) if (_realm.StandsWith(Me, p.Id)) _realm.StandWith(Me, p.Id, false); _march = null; _turned = null; }
+ 
+     // ---- stone ----
+ 
+diff --git a/src/LivingWorld.Net/HostFray.cs b/src/LivingWorld.Net/HostFray.cs
+index a2da8856..a01aa200 100644
+--- a/src/LivingWorld.Net/HostFray.cs
++++ b/src/LivingWorld.Net/HostFray.cs
+@@ -13,6 +13,8 @@ public enum Blow : byte
+     TreeDown, NoTree,
+     /// <summary>Wolves are heard a long way off; and a pack has our scent.</summary>
+     Howls, Hunted,
++    /// <summary>The bell of the place we are in: trolls are coming.</summary>
++    Bell,
+ }
+ /// <summary>How a player's body is: health and breath from 0 to 1, the seconds left of an opening, and what the next blow takes of breath and time.</summary>
+ public readonly record struct Body(float Health, float Breath, float Opening, float Costs, float Seconds);
+diff --git a/src/LivingWorld.Net/HostPeople.cs b/src/LivingWorld.Net/HostPeople.cs
+index 6533cf37..c0f5f5d0 100644
+--- a/src/LivingWorld.Net/HostPeople.cs
++++ b/src/LivingWorld.Net/HostPeople.cs
+@@ -69,7 +69,7 @@ public sealed partial class Host
+                 while (g.Wants.TryDequeue(out var what)) if (what == "arm") NextArm(g); else if (!g.Brawl.Rooted(_time)) { d.Do(what, _time); if (what.StartsWith("heart:") || what.StartsWith("way:")) g.AimedAt = -9; }
+                 d.Goes(_time);
+                 if (did || d.Stale || d.Reading && _time >= g.PagedAt + 1 || !d.Reading && g.Shown != null) { d.Stale = false; ShowPage(g); }
+-                if (d.Downed) { d.Downed = false; Tell(g, Blow.TreeDown); } if (d.Barren) { d.Barren = false; Tell(g, Blow.NoTree); } if (d.Bettered) { d.Bettered = false; Tell(g, Blow.Better); }
++                if (d.Downed) { d.Downed = false; Tell(g, Blow.TreeDown); } if (d.Barren) { d.Barren = false; Tell(g, Blow.NoTree); } if (d.Bell) { d.Bell = false; Tell(g, Blow.Bell); } if (d.Bettered) { d.Bettered = false; Tell(g, Blow.Better); }
+                 var s = d.Stands(); if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); w.Put((byte)s.Arm); w.Put(s.Limps); w.Put(s.Planks); w.Put(s.Blocks); w.Put(s.Hooded); w.Put(s.Chalk.Plan); w.Put(s.Chalk.Yard); w.Put(s.Chalk.X); w.Put(s.Chalk.Z); w.Put(s.Chalk.Turns); w.Put(s.Pace); Send(g, w); }
+                 if (_time >= g.PeggedAt + 0.4) TellPegs(g);
+                 if (d.Word() is { } word) { var w = new NetDataWriter(); w.Put((byte)Tells.Word); w.Put(word); Send(g, w); }
+diff --git a/src/LivingWorld.Net/Protocol.cs b/src/LivingWorld.Net/Protocol.cs
+index 96e15e4e..84937000 100644
+--- a/src/LivingWorld.Net/Protocol.cs
++++ b/src/LivingWorld.Net/Protocol.cs
+@@ -22,7 +22,7 @@ public static class Protocol
+     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
+     /// <summary>The longest password a land can have, in letters.</summary>
+     public const int PasswordAtMost = 64;
+-    const int Version = 25;
++    const int Version = 26;
+     /// <summary>How many of the last steps a player's game tells of each time.</summary>
+     internal const int Steps = 6;
+ 
+diff --git a/tests/LivingWorld.Net.Tests/SharedDealings.cs b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+index ec8e4c8b..76415d24 100644
+--- a/tests/LivingWorld.Net.Tests/SharedDealings.cs
++++ b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+@@ -268,7 +268,37 @@ public class SharedDealings
+         finally { File.Delete(file); File.Delete(file + ".players"); }
+     }
+ 
+-    /// <summary>What a camp has laid by is what there is to share once those of the village have what they asked for. With none, whoever was there is told so.</summary>
++    /// <summary>
++    /// Trolls set out for a village. Both players in it hear the bell once. One gives their word in the trade box, the village stands and the other
++    /// hears of that; it is told afterwards how it went, and remembered who came. One who leaves the land is not counted on.
++    /// </summary>
++    [Fact]
++    public void TheBellIsHeardAndAVillageStandsWithWhoeverGivesTheirWord()
++    {
++        var t = new Two(4, 1); var r = t.Realm; bool kept = false, broken = false; int raids = 0; var why = new List<string>(); foreach (var d in new[] { t.A, t.B }) d.Me.Lodges = true;
++        for (int day = 0; day < 8 * World.DaysPerYear && !(kept && broken); day++)
++        {
++            t.Frames.Skip(24 - t.A.Now.Hour - 1 + 9); t.Turn(); if (r.Places.FirstOrDefault(p => r.RaidOn(p.Id) is { Stand: 0 } && r.WouldStandWith(t.A.Me, p.Id) > 0) is not { } s) continue; raids++; var on = r.RaidOn(s.Id)!;
++            var well = r.Works.Concat(s.Works).Where(w => w.Plan == "well").Select(w => w.Place.At).OrderBy(p => Map.Distance(p, s.Centre)).First(); foreach (var d in new[] { t.A, t.B }) { d.Do("close", 0); d.At = Dealings.Nowhere; t.Wait(d, 2); d.Word(); d.Bell = false; d.At = well; t.Wait(d, 2); }
++            string a = t.A.Word(), b = t.B.Word(); Assert.StartsWith("The bell rings.", a); Assert.Contains($"{on.Trolls} trolls of", b); Assert.DoesNotContain("[", a); Assert.True(t.A.Bell && t.B.Bell); t.A.Bell = t.B.Bell = false; Assert.Equal("", t.A.Stands().Way);
++            for (int i = 0; i < 3; i++) { t.Wait(t.A, 2); t.Wait(t.B, 2); } Assert.False(t.A.Bell || t.B.Bell); Assert.DoesNotContain("bell", t.A.Word());
++            // The word is given as anything else is agreed to, wherever somebody is at the well to give it to.
++            Enumerable.Range(0, 12).Any(i => { t.A.At = new(well.X + 4 * Math.Cos(i), well.Y + 4 * Math.Sin(i)); t.Do(t.A, "close"); return Find(t.Do(t.A, "use"), k => k.Id == "muster") != null; }); if (t.Do(t.A, "muster")?.Box?.Pledges.Any(p => p.Id == $"stand.{s.Id}") != true) { why.Add($"{s.Name}: nobody to give it to"); continue; }
++            t.Agree(t.A, $"stand.{s.Id}"); Assert.True(r.StandsWith(t.A.Me, s.Id)); int stand = r.RaidOn(s.Id)!.Stand; Assert.True(stand > 0); t.A.Word();
++            t.Wait(t.B, 2); string heard = t.B.Word(); Assert.Contains($"{stand} of {s.Name} stand against them. A stranger has said they will stand with them.", heard); Assert.True(t.B.Bell); t.Wait(t.A, 2); Assert.Contains("You have said you will stand with them", t.A.Word()); Assert.Contains($"by {on.Hour - 1}:20", t.A.Stands().Way);
++            // B leaves after giving their word too: nobody counts on them, and nothing is held against them.
++            r.StandWith(t.B.Me, s.Id); Assert.True(r.StandsWith(t.B.Me, s.Id)); t.B.Forsake(); Assert.False(r.StandsWith(t.B.Me, s.Id)); Assert.Equal(stand, r.RaidOn(s.Id)!.Stand);
++            // The first time they stay. The next time they go off, and it is found out.
++            if (kept) t.A.At = new(s.Centre.X + 3000, s.Centre.Y); int had = r.WordKept(s, t.A.Me), broke = r.WordBroken(s, t.A.Me); string told = ""; int today = t.A.Now.Day; for (int h = 0; h < 24 && t.A.Now.Day == today; h++) { t.Turn(); t.Wait(t.A, 2); told += t.A.Word(); if (t.A.Now.Day == today && t.A.Now.Hour <= on.Hour) Assert.DoesNotContain("fall on", told); }
++            Assert.Contains($"trolls fall on {s.Name}.", told); Assert.Equal(0, r.WordBroken(s, t.B.Me)); if (kept) { Assert.Contains("You were not there, and it will be remembered.", told); Assert.Equal(broke + 1, r.WordBroken(s, t.A.Me)); broken = true; } else { Assert.Contains("a stranger with them", told); Assert.Contains("will remember that you came", told); Assert.Equal(had + 1, r.WordKept(s, t.A.Me)); kept = true; }
++        }
++        Assert.True(kept && broken, $"{raids} raids, kept {kept}, broken {broken}. {string.Join("; ", why)}");
++    }
++
++    /// <summary>What is said to them, but for being told that they are at the camp before the others.</summary>
++    static string Heard(Dealings d) => d.Word() is { } w && !w.Contains("keep off until they come") ? w : "";
++
++    /// <summary>One waits at the camp and the other goes with those of the village, and both are there. What a camp has laid by is what there is to share once those of the village have what they asked for. With none, whoever was there is told so.</summary>
+     [Theory, InlineData(50_000), InlineData(0)]
+     public void TwoGoAlongAgainstTrollsAndShareAndOneWhoLeftDoesNot(long hoard)
+     {
+@@ -286,7 +316,7 @@ public class SharedDealings
+                 r.CallOut(r.Settle(m.Asks + 5000), n.S.Centre, n.Clan, false, m.Asks + 5000);
+                 foreach (var d in new[] { t.A, t.B, c }) { t.Do(d, "close"); t.Do(d, "use"); t.Do(d, "muster"); t.Agree(d, $"go.{key.Replace(':', '.')}"); d.Word(); } Assert.Equal(3, m.With.Count); Assert.Contains("2 more strangers", string.Join(" ", t.A.Write()!.Lines.Select(l => l.Text)));
+                 c.Forsake(); Assert.Equal(2, m.With.Count); var coins = typeof(Clan).GetMember("Coins", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)[0]; if (coins is FieldInfo q) q.SetValue(r.Clans[n.Clan], hoard); else ((PropertyInfo)coins).SetValue(r.Clans[n.Clan], hoard); long a = t.A.Me.Coins, b = t.B.Me.Coins; int won = r.MarchesWon; string said = ""; bool way = false;
+-                for (int h = 0; h < 24 * 8 && said == ""; h++) { foreach (var d in new[] { t.A, t.B, c }) { d.At = n.At; t.Wait(d, 2); } way |= t.A.Stands().Way.Contains("trolls"); said += t.A.Word(); t.Turn(); c.Now = t.A.Now; }
++                for (int h = 0; h < 24 * 8 && said == ""; h++) { foreach (var d in new[] { t.A, t.B, c }) { d.At = d != t.B ? n.At : m.Party.Select(i => t.Frames.Where(i, d.Part, d.Now)).FirstOrDefault(w => w is { Indoors: false })?.At ?? well; t.Wait(d, 2); } way |= t.A.Stands().Way.Contains("trolls"); said += Heard(t.A); t.Turn(); c.Now = t.A.Now; }
+                 if (r.MarchesWon == won) { why.Add($"{seed}: not won, lost {r.MarchesLost}, told '{said}'"); continue; } Assert.True(way); Assert.Contains("2 strangers", said); Assert.Contains(t.A.Me.Coins > a ? "Your share is" : "nothing was left to share", said); if (hoard > 0) Assert.True(t.A.Me.Coins > a); Assert.Equal(t.A.Me.Coins - a, t.B.Me.Coins - b); Assert.Equal(0, c.Me.Coins); return;
+             }
+         }
+@@ -307,7 +337,7 @@ public class SharedDealings
+                 foreach (var f in Enumerable.Range(0, 40).Select(_ => r.Settle(0)).ToList()) { r.GoAlong(f, m, true); r.Stands(f, new(0, 0)); } r.CallOut(r.Settlers[2], n.S.Centre, n.Clan, false, m.Asks + 2000); int turned = r.MarchesTurnedBack; string a = "", b = ""; int hour = -1, seen = -1;
+                 for (int h = 0; h < 24 * 7 && r.Musters.Contains(m) && (a == "" || b == ""); h++)
+                 {
+-                    t.A.At = n.At; t.B.At = well; t.Wait(t.A, 2); t.Wait(t.B, 2); if (m.Out >= 0) hour = m.Hour; a += t.A.Word(); b += t.B.Word(); if (a != "" && seen < 0) seen = t.A.Now.Hour; t.Turn();
++                    t.A.At = n.At; t.B.At = well; t.Wait(t.A, 2); t.Wait(t.B, 2); if (m.Out >= 0) hour = m.Hour; a += Heard(t.A); b += Heard(t.B); if (a != "" && seen < 0) seen = t.A.Now.Hour; t.Turn();
+                 }
+                 if (r.MarchesTurnedBack == turned) { why.Add($"{seed}: they did not turn back, told '{a}'"); continue; }
+                 Assert.Contains("turn back without a blow", a); Assert.Contains("still count on you", a); Assert.Contains("turn back without a blow", b); Assert.Contains("You were not there", b); Assert.Equal((hour + 1) % 24, seen); Assert.Contains(t.A.Me, m.With); Assert.DoesNotContain(t.B.Me, m.With);
+-- 
+2.43.0
+

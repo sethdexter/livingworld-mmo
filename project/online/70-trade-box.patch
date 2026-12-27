@@ -1,0 +1,887 @@
+From 2c87a0f69b1a78f20aa19db9537c685b6d524516 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 08:49:17 +0000
+Subject: [PATCH] 70: one trade box for villagers, stalls and other players
+
+Whoever trades puts down goods, coins or both, says what they would have
+for it, and both sides agree or nothing changes hands. A household's work,
+a bed and what its smith makes are in the same box. Protocol 16.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/HudFolk.cs                              |  18 ++-
+ godot/HudOnline.cs                            |   2 +-
+ godot/OnlineMain.cs                           |  12 +-
+ godot/RealmMain.cs                            |   1 +
+ godot/TradeBox.cs                             |  97 ++++++++++++
+ src/LivingWorld.Net/Dealings.cs               |  73 ++-------
+ src/LivingWorld.Net/DealingsSwap.cs           | 113 ++++++++++++++
+ src/LivingWorld.Net/HostPeople.cs             |   4 +-
+ src/LivingWorld.Net/Protocol.cs               |  11 +-
+ src/LivingWorld.Sim/Realm/RealmPlayer.cs      |   5 +-
+ src/LivingWorld.Sim/Realm/RealmSwap.cs        | 145 ++++++++++++++++++
+ tests/LivingWorld.Net.Tests/PoorLine.cs       |   2 +-
+ tests/LivingWorld.Net.Tests/SharedDealings.cs |  57 +++++--
+ tests/LivingWorld.Net.Tests/SharedFights.cs   |  12 +-
+ 14 files changed, 463 insertions(+), 89 deletions(-)
+ create mode 100644 godot/TradeBox.cs
+ create mode 100644 src/LivingWorld.Net/DealingsSwap.cs
+ create mode 100644 src/LivingWorld.Sim/Realm/RealmSwap.cs
+
+diff --git a/godot/HudFolk.cs b/godot/HudFolk.cs
+index bea3b4cd9..3bd2eeae8 100644
+--- a/godot/HudFolk.cs
++++ b/godot/HudFolk.cs
+@@ -13,7 +13,7 @@ public partial class RealmHud
+     VBoxContainer _folkRows = null!;
+     ScrollContainer _folkScroll = null!;
+     Hud.WayMark _folkMark = null!;
+-    string _folkWas = "";
++    string _folkWas = ""; TradeBox _trade = null!;
+     const float FolkWide = 440, FolkTall = 520;
+ 
+     Pain _pain = null!;
+@@ -32,6 +32,7 @@ public partial class RealmHud
+         _folkTitle.AddThemeFontSizeOverride("font_size", 22);
+         box.AddChild(_folkTitle);
+         box.AddChild(_folkNote = Rich(FolkWide));
++        box.AddChild(_trade = new TradeBox { Visible = false }); _trade.Say = id => Command?.Invoke(id);
+         _folkRows = new VBoxContainer { SizeFlagsHorizontal = Control.SizeFlags.ExpandFill };
+         _folkRows.AddThemeConstantOverride("separation", 10);
+         _folkScroll = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(FolkWide, 0) };
+@@ -93,15 +94,26 @@ public partial class RealmHud
+         label.Text = text; panel.ResetSize();
+     }
+ 
++    /// <summary>Keeps what is said in the middle in the middle of the land that can still be seen, clear of a wide page at the side.</summary>
++    void Middle()
++    {
++        foreach (var c in new Control[] { _flash, _prompt, _purse, _folkWay })
++        {
++            if (!c.Visible || c.GetParentOrNull<Control>() is not { } all) continue; float room = _folk.Visible && _trade.Visible ? _folk.Position.X : all.Size.X, x = Mathf.Max(c == _folkWay ? 464 : 8, (room - c.Size.X) / 2); if (Mathf.Abs(c.Position.X - x) > 0.5f) c.Position = c.Position with { X = x };
++        }
++    }
++
+     /// <summary>Points the way to a job. The turn is as seen on the screen, clockwise from straight up. Null text hides it.</summary>
+     public void SetWay(string? text, float turn = 0) { Say(_folkWay, _folkWayText, text); _folkMark.Turn = turn; }
+ 
+     public void HideFolk() { _folk.Visible = false; _folkWas = ""; }
+ 
+-    /// <summary>Shows a page, or brings the open one up to date. Nothing is rebuilt if it says the same as before, so a button is never pulled from under the mouse.</summary>
+-    public void SetFolk(string title, string note, IReadOnlyList<TownRow> rows)
++    /// <summary>Shows a page, with the trade box on it if it is with somebody, or brings the open one up to date. Nothing is rebuilt if it says the same as before, so a button is never pulled from under the mouse.</summary>
++    public void SetFolk(string title, string note, IReadOnlyList<TownRow> rows, LivingWorld.Net.Box? trade = null)
+     {
+         _personPanel.Visible = false;
++        // The trade box sees to its own changes, so that typing in it is not cut short when a word beside it changes.
++        if (trade != null) _trade.Lay(trade); if (_trade.Visible != (trade != null)) { _trade.Visible = trade != null; _folk.CallDeferred(Control.MethodName.ResetSize); }
+         var sum = new StringBuilder(title).Append('|').Append(note);
+         foreach (var r in rows) { sum.Append('\n').Append(r.Text); foreach (var b in r.Buttons) sum.Append('|').Append(b.Id).Append(b.Label).Append(b.Can); }
+         string now = sum.ToString();
+diff --git a/godot/HudOnline.cs b/godot/HudOnline.cs
+index 466ea49db..10b6cad0f 100644
+--- a/godot/HudOnline.cs
++++ b/godot/HudOnline.cs
+@@ -10,5 +10,5 @@ public partial class RealmHud
+     /// <summary>Puts away what only the master of a land has a use for: the pace, the skips, the chronicle.</summary>
+     public void BeOnline() { SetAfoot(true); _buttons["pause"].GetParent<Control>().Visible = false; _footHelp.Text = OnlineHelp; }
+     public void SetStatus(string text) { if (_top.Text != text) _top.Text = text; }
+-    public void SetSheet(Sheet? page) { if (page == null) HideFolk(); else SetFolk(page.Title, page.Note, page.Lines.Select(l => new TownRow(l.Text, l.Knobs.Select(k => (k.Id, k.Label, k.Can)).ToArray())).ToList()); }
++    public void SetSheet(Sheet? page) { if (page == null) HideFolk(); else SetFolk(page.Title, page.Note, page.Lines.Select(l => new TownRow(l.Text, l.Knobs.Select(k => (k.Id, k.Label, k.Can)).ToArray())).ToList(), page.Box); }
+ }
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index 32d9925c9..86e60c3cd 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -244,20 +244,22 @@ public partial class OnlineMain : Node3D
+         GD.PrintErr($"wayward: {up} walls, {Stands()} left, told '{string.Join(" / ", _told)}', page '{string.Join(" | ", _visit.Page?.Lines.Select(l => l.Text) ?? Array.Empty<string>())}'");
+     }
+ 
+-    /// <summary>For trying it without hands: walks up to whoever is nearest, whoever they are, and gives them ten coins.</summary>
++    /// <summary>For trying it without hands: walks up to whoever is nearest, whoever they are, and trades with them.</summary>
+     async Task Gift(Func<double, Task> wait, Func<string, Task> snap)
+     {
+-        Knob? Offered(string id) => _visit.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Can && k.Id.StartsWith(id)).Cast<Knob?>().FirstOrDefault(); ulong until = Time.GetTicksMsec() + 90_000; int frames = Engine.GetFramesDrawn(), tries = 0; await wait(1);       // by the clock on the wall: a slow machine draws few frames, and each counts for little
+-        while (Time.GetTicksMsec() < until && Offered("givecoins") == null)
++        ulong until = Time.GetTicksMsec() + 90_000; int frames = Engine.GetFramesDrawn(), tries = 0; await wait(1);       // by the clock on the wall: a slow machine draws few frames, and each counts for little
++        while (Time.GetTicksMsec() < until && _visit.Page?.Box == null)
+         {
+             tries++;
+-            if (Offered("gift:") is { } gift) { await snap("2-spoken-to"); _visit.Do(gift.Id); await wait(0.6); continue; }
+             if (_visit.Page != null) { _visit.Do("close"); await wait(0.4); }
+             if (_visit.Stands.Prompt.Contains("speak to")) { _me.Goal = null; await snap("1-prompt"); _visit.Do("use"); await wait(0.5); continue; }
+ var to = _visit.About.Values.Where(q => q.Does is not (Does.Walk or Does.Run) && !_frame!.Counters.Any(c => Map.Distance(c.At, new(q.X, q.Y)) < 9)).Select(q => new Point(q.X, q.Y)).OrderBy(q => Map.Distance(q, MyPoint)).Skip(tries % 3).Cast<Point?>().FirstOrDefault(); if (to == null) { await wait(0.3); continue; }
+             foreach (var p in Round(MyPoint, to.Value).Append(to.Value)) { _me.Goal = Main.V(p); for (int i = 0; i < 12 && Map.Distance(p, MyPoint) > 0.6 && _me.Goal != null && Map.Distance(MyPoint, to.Value) > 1.4; i++) await wait(0.1); } _me.Goal = null; await wait(0.3);
+         }
+-        await snap("3-gift"); GD.PrintErr($"gift: {tries} tries, {Engine.GetFramesDrawn() - frames} frames, page {_visit.Page?.Title}, purse {_visit.Stands.Purse}"); if (Offered("givecoins") is { } ten) { _visit.Do(ten.Id); await wait(0.8); } await snap("4-given"); GD.PrintErr($"gift: gave {Offered("givecoins")?.Id}, purse {_visit.Stands.Purse}");
++        await snap("2-box"); var box = _visit.Page?.Box; GD.PrintErr($"gift: {tries} tries, {Engine.GetFramesDrawn() - frames} frames, page {_visit.Page?.Title}, purse {_visit.Stands.Purse}, box {box}"); if (box == null) return;
++        // With a household: one of what they have, and coins for it. With another player: something of one's own, and wait for them.
++        if (box.Take) { if (box.Theirs.Length > 0) _visit.Do($"lift:{(int)box.Theirs[0].What}:2"); if (box.Pledges.Length > 0) _visit.Do($"want:{box.Pledges[0].Id}"); await wait(0.8); await snap("3-wanted"); _visit.Do("even"); } else { if (box.Yours.Length > 0) _visit.Do($"put:{(int)box.Yours[0].What}:1"); _visit.Do(_visit.Me % 2 == 0 ? "coins:25" : "coins:0"); await wait(8); }
++        await wait(0.8); await snap("4-even"); if (_visit.Page?.Box is { Can: true } last) _visit.Do($"shake:{last.Stamp}"); await wait(0.3); await snap("5-agreed"); await wait(1.5); await snap("6-done"); GD.PrintErr($"gift: told '{string.Join(" / ", _told)}', purse {_visit.Stands.Purse}");
+     }
+ 
+     bool _blunders;
+diff --git a/godot/RealmMain.cs b/godot/RealmMain.cs
+index f87cbadee..6527ffbdd 100644
+--- a/godot/RealmMain.cs
++++ b/godot/RealmMain.cs
+@@ -1094,5 +1094,6 @@ public partial class RealmHud : CanvasLayer
+     public override void _Process(double delta)
+     {
+         if (_flashLeft > 0 && (_flashLeft -= delta) <= 0) _flash.Visible = false;
++        Middle();
+     }
+ }
+diff --git a/godot/TradeBox.cs b/godot/TradeBox.cs
+new file mode 100644
+index 000000000..8ebf14e73
+--- /dev/null
++++ b/godot/TradeBox.cs
+@@ -0,0 +1,97 @@
++using Godot;
++using LivingWorld.Net;
++using LivingWorld.Sim;
++using System;
++using System.Collections.Generic;
++using System.Linq;
++namespace LivingWorld.View;
++
++/// <summary>
++/// The trade box: what you give on the left, what you get on the right, and one button to agree. It is the same window for a villager, a
++/// stall and another player, on a server and in a land played alone. It is handed a <see cref="Box"/> and calls <see cref="Say"/> with what
++/// the player did ("put:ware:count", "lift:ware:count", "want:pledge", "coins:count", "even", "clear", "shake:stamp"); it knows none of the rules.
++/// </summary>
++public partial class TradeBox : VBoxContainer
++{
++    public const float Wide = 640; const float Side = 312, Tall = 270;
++    public Action<string>? Say;
++
++    static readonly Color Dim = new(0.6f, 0.55f, 0.46f), Gold = new(0.89f, 0.66f, 0.34f), Agreed = new(0.62f, 0.76f, 0.45f), Plain = new(0.88f, 0.83f, 0.73f);
++    sealed class Row { public Control All = null!; public Label Name = null!, Worth = null!; public LineEdit Count = null!; public Button Less = null!, More = null!, Every = null!; public long Most, Want, Told; public ulong At; public string Does = ""; }
++    readonly Dictionary<string, Row> _rows = new(); readonly Dictionary<string, Button> _pledges = new(); string _kinds = ""; int _stamp;
++    readonly VBoxContainer[] _sides = new VBoxContainer[2]; readonly ScrollContainer[] _scrolls = new ScrollContainer[2]; readonly Label[] _heads = new Label[2]; Label _wants = null!, _says = null!, _you = null!, _they = null!; Button _even = null!, _clear = null!, _shake = null!;
++
++    public TradeBox()
++    {
++        AddThemeConstantOverride("separation", 8); var both = new HBoxContainer(); both.AddThemeConstantOverride("separation", 16); AddChild(both);
++        for (int i = 0; i < 2; i++)
++        {
++            var half = new VBoxContainer { CustomMinimumSize = new Vector2(Side, 0) }; both.AddChild(half); half.AddChild(_heads[i] = new Label()); _heads[i].AddThemeColorOverride("font_color", Gold); half.AddChild(new HSeparator());
++            _scrolls[i] = new ScrollContainer { HorizontalScrollMode = ScrollContainer.ScrollMode.Disabled, CustomMinimumSize = new Vector2(Side, 60) }; half.AddChild(_scrolls[i]);
++            _sides[i] = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; _sides[i].AddThemeConstantOverride("separation", 5); _scrolls[i].AddChild(_sides[i]);
++        }
++        AddChild(new HSeparator()); AddChild(_says = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(Wide - 20, 0) });
++        var last = new HBoxContainer(); last.AddThemeConstantOverride("separation", 10); AddChild(last);
++        _shake = Knob("Agree", () => Say?.Invoke($"shake:{_stamp}")); _shake.CustomMinimumSize = new Vector2(130, 0); _even = Knob("Make it even with coins", () => Say?.Invoke("even")); _clear = Knob("Take it all back", () => Say?.Invoke("clear"));
++        last.AddChild(_shake); last.AddChild(_even); last.AddChild(_clear); last.AddChild(new Control { SizeFlagsHorizontal = SizeFlags.ExpandFill }); last.AddChild(_you = new Label()); last.AddChild(_they = new Label());
++    }
++
++    static Button Knob(string text, Action press) { var b = new Button { Text = text, FocusMode = FocusModeEnum.None }; b.Pressed += press; return b; }
++
++    /// <summary>Shows the box as it stands. Rows are kept while the goods are the same, so that no button moves from under the mouse.</summary>
++    public void Lay(Box box)
++    {
++        string kinds = $"{box.Take}|{string.Join(",", box.Yours.Select(g => (int)g.What))}|{string.Join(",", box.Theirs.Select(g => (int)g.What))}|{string.Join(",", box.Pledges.Select(p => p.Id))}";
++        if (kinds != _kinds)
++        {
++            _kinds = kinds; var had = _rows.ToDictionary(r => r.Key, r => r.Value); _rows.Clear(); _pledges.Clear(); foreach (var side in _sides) foreach (var c in side.GetChildren()) { side.RemoveChild(c); c.QueueFree(); }
++            Add(0, "coins", "coins", true, had); foreach (var p in box.Pledges) if (p.Yours) Pledge(p); foreach (var g in box.Yours) if (g.Have > 0) Add(0, $"put:{(int)g.What}", Large(Realm.Named(g.What)), true, had);
++            Add(1, "theirs", "coins", box.Take, had); foreach (var p in box.Pledges) if (!p.Yours) Pledge(p); foreach (var g in box.Theirs) Add(1, $"lift:{(int)g.What}", Large(Realm.Named(g.What)), box.Take, had);
++            _sides[0].AddChild(_wants = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(200, 0) }); _wants.AddThemeFontSizeOverride("font_size", 13); _wants.AddThemeColorOverride("font_color", Dim);
++        }
++        foreach (var p in box.Pledges) if (_pledges.TryGetValue(p.Id, out var at)) { at.Text = p.Put ? "✓" : p.Yours ? "do it" : "take it"; at.GetNode<Label>("../Words/Name").AddThemeColorOverride("font_color", p.Put ? Gold : Plain); }
++        _heads[0].Text = "You give"; _heads[1].Text = "You get"; _stamp = box.Stamp;
++        Set("coins", "Coins", $"you have {box.Purse:N0}", box.Coins, box.Purse); foreach (var g in box.Yours) Set($"put:{(int)g.What}", $"{g.Have} {Realm.Named(g.What)}", g.Worth, g.Put, g.Have);
++        var wants = box.Yours.Where(g => g.Have == 0).Select(g => $"{Realm.Named(g.What)} ({g.Worth})").ToArray(); _wants.Text = wants.Length == 0 ? "" : $"They would also take {string.Join(", ", wants)}."; _wants.Visible = wants.Length > 0;
++        Set("theirs", "Coins", box.TheirPurse >= 0 ? $"they have {box.TheirPurse:N0}" : "", box.TheirCoins, box.TheirPurse >= 0 ? box.TheirPurse : 1_000_000); foreach (var g in box.Theirs) Set($"lift:{(int)g.What}", box.Take ? $"{g.Have} {Realm.Named(g.What)}" : Large(Realm.Named(g.What)), box.Take ? g.Worth : "", g.Put, g.Have);
++        _says.Text = box.Says; _shake.Disabled = !box.Can; _even.Visible = box.Take; _even.Disabled = !box.Even; _clear.Disabled = box.Coins == 0 && box.TheirCoins == 0 && !box.Yours.Any(g => g.Put > 0) && !(box.Take && box.Theirs.Any(g => g.Put > 0)) && !box.Pledges.Any(p => p.Put);
++        void Lamp(Label l, bool on, string who) { l.Text = on ? $"{who} agree" : ""; l.AddThemeColorOverride("font_color", Agreed); } Lamp(_you, box.Shook, "You"); Lamp(_they, box.TheyShook, "They");
++        for (int i = 0; i < 2; i++) { float tall = Mathf.Clamp(_sides[i].GetCombinedMinimumSize().Y, 60, Tall); if (Mathf.Abs(_scrolls[i].CustomMinimumSize.Y - tall) > 0.5f) _scrolls[i].CustomMinimumSize = new Vector2(Side, tall); }
++    }
++
++    /// <summary>What is agreed to or not: work, a bed, something made to order.</summary>
++    void Pledge(Pledge p)
++    {
++        var line = new HBoxContainer(); line.AddThemeConstantOverride("separation", 4); _sides[p.Yours ? 0 : 1].AddChild(line);
++        var words = new VBoxContainer { Name = "Words", SizeFlagsHorizontal = SizeFlags.ExpandFill }; words.AddThemeConstantOverride("separation", -4); line.AddChild(words);
++        words.AddChild(new Label { Name = "Name", Text = Large(p.Name), AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(200, 0) }); var worth = new Label { Text = p.Worth, AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(200, 0) }; worth.AddThemeFontSizeOverride("font_size", 12); worth.AddThemeColorOverride("font_color", Dim); words.AddChild(worth);
++        var knob = Knob("", () => Say?.Invoke($"want:{p.Id}")); knob.CustomMinimumSize = new Vector2(70, 0); knob.SizeFlagsVertical = SizeFlags.ShrinkCenter; line.AddChild(knob); _pledges[p.Id] = knob;
++    }
++
++    static string Large(string s) => s.Length == 0 ? s : char.ToUpper(s[0]) + s[1..];
++
++    void Add(int side, string does, string name, bool mine, Dictionary<string, Row> had)
++    {
++        var r = new Row { Does = does }; if (had.TryGetValue(does, out var was)) (r.Want, r.Told, r.At) = (was.Want, was.Told, was.At); _rows[does] = r;
++        var line = new HBoxContainer(); line.AddThemeConstantOverride("separation", 4); r.All = line; _sides[side].AddChild(line);
++        var words = new VBoxContainer { SizeFlagsHorizontal = SizeFlags.ExpandFill }; words.AddThemeConstantOverride("separation", -4); line.AddChild(words); words.AddChild(r.Name = new Label { Text = name }); words.AddChild(r.Worth = new Label { ClipText = true, CustomMinimumSize = new Vector2(120, 0) }); r.Worth.AddThemeFontSizeOverride("font_size", 12); r.Worth.AddThemeColorOverride("font_color", Dim);
++        long Step() => Input.IsKeyPressed(Key.Shift) ? 10 : 1;
++        line.AddChild(r.Less = Knob("−", () => Ask(r, r.Want - Step()))); line.AddChild(r.Count = new LineEdit { CustomMinimumSize = new Vector2(48, 0), Alignment = HorizontalAlignment.Right, FocusMode = FocusModeEnum.Click, MaxLength = 7, ContextMenuEnabled = false }); line.AddChild(r.More = Knob("+", () => Ask(r, r.Want + Step()))); line.AddChild(r.Every = Knob("all", () => Ask(r, r.Most)));
++        foreach (var b in new[] { r.Less, r.More, r.Every }) b.Visible = mine; r.Count.Editable = mine; if (does is "coins" or "theirs") r.Every.Visible = false;
++        void Typed() { if (long.TryParse(r.Count.Text.Replace(",", "").Trim(), out long n)) Ask(r, n); else r.Count.Text = r.Want.ToString(); }
++        r.Count.TextSubmitted += _ => { Typed(); r.Count.ReleaseFocus(); }; r.Count.FocusExited += () => { if (r.Count.Editable) Typed(); };
++    }
++    /// <summary>Asks for so many. It is shown at once, and put right by what comes back.</summary>
++    void Ask(Row r, long n)
++    {
++        n = Math.Clamp(n, 0, r.Most); if (n == r.Want) { r.Count.Text = n.ToString(); return; } r.Want = n; r.At = Time.GetTicksMsec(); r.Count.Text = n.ToString();
++        Say?.Invoke(r.Does == "coins" ? $"coins:{n}" : r.Does == "theirs" ? $"coins:{-n}" : $"{r.Does}:{n}");
++    }
++    void Set(string does, string name, string worth, long put, long most)
++    {
++        if (!_rows.TryGetValue(does, out var r)) return; r.Most = most; r.Told = put; r.Name.Text = name; r.Worth.Text = worth; r.Worth.Visible = worth != "";
++        // What was asked for a moment ago may still be on its way: an older answer does not take it back.
++        if (put == r.Want || Time.GetTicksMsec() > r.At + 1000) { r.Want = put; if (!r.Count.HasFocus()) r.Count.Text = put.ToString(); }
++        r.Less.Disabled = r.Want <= 0; r.More.Disabled = r.Every.Disabled = r.Want >= most; r.Name.AddThemeColorOverride("font_color", put > 0 ? Gold : Plain);
++    }
++}
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index 31c49ab8c..48aa4f83e 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -5,7 +5,7 @@ namespace LivingWorld.Net;
+ public sealed record Line(string Text, params Knob[] Knobs);
+ public readonly record struct Knob(string Id, string Label, bool Can) { public static implicit operator Knob((string Id, string Label, bool Can) k) => new(k.Id, k.Label, k.Can); }
+ /// <summary>A page as the server has written it. The game shows it and sends back which button was pressed; it knows nothing of the rules.</summary>
+-public sealed record Sheet(string Title, string Note, Line[] Lines);
++public sealed record Sheet(string Title, string Note, Line[] Lines, Box? Box = null);
+ /// <summary>What a player is in the middle of. It takes a while, and walking off gives it up.</summary>
+ public enum Busy : byte { None, Fell, Fish, Hunt, Gather, Till, Clear, Mind, Craft }
+ /// <summary>What goes along with somebody on the road, for everybody to see: beasts on a rope, a horse led or ridden, a cart and what draws it.</summary>
+@@ -167,15 +167,15 @@ sealed partial class Dealings
+     public Sheet? Write()
+     {
+         if (_page == "") return null; var parts = _page.Split(':'); int id = parts.Length > 1 ? int.Parse(parts[1]) : -1;
+-        var sheet = parts[0] switch { "trade" => Trade(id), "chest" => ChestPage(id), "home" => HomePage(), "lodge" => LodgePage(), "ruin" => RuinPage(), "bunk" => BunkPage(), "bar" => BarPage(), "door" => DoorPage(), "evening" => EveningPage(), "booth" => Theirs(id), "hand" => Hands(id), "person" => Person(id), "gift" => Gift(id), "jobs" => Jobs(), "wanted" => WantedPage(), "beds" => Beds(), "stall" => Stall(), "mine" => MyPage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => ByWell(Slack) || BySomebody() || _realm.ShopAt(Me, At) != null ? Of(GuildPage) : null, "muster" => ByWell(Slack) || BySomebody() ? Of(MusterPage) : null, _ => null };
+-        if (sheet == null) { _page = ""; _offered.Clear(); return null; }
++        var sheet = parts[0] switch { "trade" => Trade(id), "chest" => ChestPage(id), "home" => HomePage(), "lodge" => LodgePage(), "ruin" => RuinPage(), "bunk" => BunkPage(), "bar" => BarPage(), "door" => DoorPage(), "evening" => EveningPage(), "booth" => Theirs(id), "hand" => Hands(id), "person" => Person(id), "jobs" => Jobs(), "wanted" => WantedPage(), "beds" => Beds(), "stall" => Stall(), "mine" => MyPage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => ByWell(Slack) || BySomebody() || _realm.ShopAt(Me, At) != null ? Of(GuildPage) : null, "muster" => ByWell(Slack) || BySomebody() ? Of(MusterPage) : null, _ => null };
++        if (sheet == null) { Unlay(); _page = ""; _offered.Clear(); return null; }
+         foreach (var l in sheet.Lines) foreach (var k in l.Knobs) if (k.Can) _offered.Add(k.Id);
+         return sheet;
+     }
+     delegate void Writes(List<Line> rows, out string title, out string note); delegate bool MayWrite(List<Line> rows, out string title, out string note);
+     static Sheet Of(Writes page) { var rows = new List<Line>(); page(rows, out string title, out string note); return new(title, note, rows.ToArray()); }
+     static Sheet? Of(MayWrite page) { var rows = new List<Line>(); return page(rows, out string title, out string note) ? new(title, note, rows.ToArray()) : null; }
+-    void Open(string page) { if (page != _page) _offered.Clear(); _page = page; }
++    void Open(string page) { if (page != _page) { _offered.Clear(); Unlay(); } _page = page; }
+ 
+     static string Large(string s) => s.Length == 0 ? s : char.ToUpper(s[0]) + s[1..];
+     static string Coin(long n) => $"[color=#e3a857]{n:N0}[/color]";
+@@ -185,18 +185,12 @@ sealed partial class Dealings
+     {
+         if (family < 0 || family >= _realm.Families.Count || _realm.Families[family] is not { Gone: false } f || !Within(family)) return null;
+         string title = $"The {_realm.NameOf(f)} family of {_realm.Places[f.Place].Name}"; if (_realm.Shuns(f, Me)) return new(title, "They want nothing to do with you.", Array.Empty<Line>());
+-        var all = _realm.Dealing(Me, family); var lines = new List<Line>();
+-        string note = all.Count == 0 ? "They have nothing to spare today, and want for nothing you could bring." : $"They have {f.Coins:N0} coins.";
+-        foreach (var b in all.Where(b => b.Sells)) lines.Add(new($"{Large(Realm.Named(b.What))}  ·  {b.Count} to sell at {Coin(b.Price)} each", Lots(b, "buy", "Buy", (int)Math.Min(b.Count, Math.Min(Me.Coins / b.Price, Me.RoomFor(b.What))))));
+-        foreach (var b in all.Where(b => !b.Sells)) lines.Add(new($"They want {b.Count} {Realm.Named(b.What)} and give {Coin(b.Price)} each. You have {Me.Has(b.What)}.", Lots(b, "sell", "Sell", Math.Min(b.Count, Me.Has(b.What)))));
+-        foreach (var x in _realm.Forges(Me, family)) lines.Add(new($"Their smith would make you {Combat.Of(x.Arm).Name} for {Coin(x.Price)}. What it brings: {Combat.Of(x.Arm).Brings}.", new Knob($"forge:{family}:{(int)x.Arm}:{x.Price}", "Have it made", Me.Coins >= x.Price)));
++        var lines = new List<Line>();
+         if (_realm.CheerAt(Me, At) is { Bar: null } inn && inn.Family == family) lines.Add(Evening(inn, "They keep an inn"));
+         if (KeeperOf(family) is >= 0 and var keeps) lines.Add(ToKeeper(keeps));
+         // Stalls crowd round the well, and whoever is at one is within hearing of the talk at it.
+         if (ByWell(0)) lines.Add(new(Faint("People at the well are talking."), new Knob("jobs", "Ask who needs work done", true), new Knob("muster", "Ask about trolls", true)));
+-        return new(title, note, lines.ToArray());
+-        // The price goes with the button: nobody pays more, or is paid less, than the page said when they pressed it.
+-        Knob[] Lots(Bargain b, string does, string word, int most) => new[] { 1, 5, most }.Where(n => n == 1 || n <= most && n > 1).Distinct().Select(n => new Knob($"{does}:{family}:{(int)b.What}:{n}:{b.Price}", $"{word} {n}", most >= n && n > 0)).ToArray();
++        return new(title, "", lines.ToArray(), Box.With(_realm, Me, family, _swap));
+     }
+ 
+     /// <summary>Who stands behind a stall within reach: one of the family whose it is, or whoever minds it for another player. Less than nothing if they have gone from it.</summary>
+@@ -213,17 +207,12 @@ sealed partial class Dealings
+     {
+         if (id < 0 || id >= _realm.Booths.Count || _realm.Booths[id] is not { Stands: true } b || !Now.Counters.Any(c => c.Family == -1 - id && Map.Distance(c.At, At) < StallReach + Slack)) return null;
+         string title = $"A stall in {_realm.Places[b.Place].Name}"; if (!_realm.Serves(b, Me)) return new(title, b.Clerk < 0 ? "Nobody is minding it." : "They want nothing to do with you.", Array.Empty<Line>());
+-        var all = _realm.DealingAt(Me, b); var lines = new List<Line>();
+-        foreach (var x in all.OrderByDescending(x => x.Sells))
+-        {
+-            int most = x.Sells ? (int)Math.Min(x.Count, Math.Min(Me.Coins / Math.Max(1, x.Price), Me.RoomFor(x.What))) : Math.Min(x.Count, Me.Has(x.What)); string does = x.Sells ? "buyat" : "sellat", word = x.Sells ? "Buy" : "Sell";
+-            lines.Add(new(x.Sells ? $"{Large(Realm.Named(x.What))}  ·  {x.Count} to sell at {Coin(x.Price)} each" : $"It takes {x.Count} {Realm.Named(x.What)} at {Coin(x.Price)} each. You have {Me.Has(x.What)}.", new[] { 1, 5, most }.Where(n => n == 1 || n <= most && n > 1).Distinct().Select(n => new Knob($"{does}:{id}:{(int)x.What}:{n}:{x.Price}", $"{word} {n}", most >= n)).ToArray()));
+-        }
++        var lines = new List<Line>();
+         if (KeeperOf(-1 - id) is >= 0 and var minds) lines.Add(ToKeeper(minds));
+-        return new(title, $"{_realm.Souls[b.Clerk].Name} minds it for somebody else. {(all.Count == 0 ? "There is nothing on it." : "")}", lines.ToArray());
++        return new(title, $"{_realm.Souls[b.Clerk].Name} minds it for somebody else.", lines.ToArray(), Box.With(_realm, Me, b, _swap));
+     }
+ 
+-    /// <summary>What can be put in another player's hands. Nothing makes them give anything back.</summary>
++    /// <summary>Another player: the same box as with anybody, but they put down their own side of it.</summary>
+     Sheet? Hands(int id)
+     {
+         if (Near.FirstOrDefault(n => n.Id == id).Deals is not { } them) return null; Drink(); them.Drink();       // so that the land knows where both of them stand
+@@ -231,30 +220,17 @@ sealed partial class Dealings
+         if (SoughtHere(them.Me, them.At) is { } w) lines.Add(new($"[color=#d08770]{w.Place.Name} is looking for them, for {w.For}.[/color] {Worth(w.Price)} They are brought in by being struck down here."));
+         bool lets = Yards.Find(Who)?.Helpers.Contains(them.Who) == true, letsMe = Yards.Find(them.Who)?.Helpers.Contains(Who) == true;
+         lines.Add(new((lets ? "They may build on your houses, and take down what they put up themselves." : "You could let them build on your houses. They pay for what they put up, and can take down nothing of yours. Rent for the ground is yours to pay.") + (letsMe ? " You may build on theirs." : ""), new Knob($"{(lets ? "nohelp" : "help")}:{id}", lets ? "No more" : "Let them build", true)));
+-        PeaceRows(lines, id, them); var offers = Offers(id, "give", "givecoins", w => them.Me.RoomFor(w) > 0); lines.AddRange(offers);
+-        return new("Somebody stands before you", offers.Count == 0 ? "You have nothing to give." : "What you hand over is theirs. Nothing but their word brings anything back.", lines.ToArray());
+-    }
+-
+-    /// <summary>What can be given to one of the land's people. It goes to their household.</summary>
+-    Sheet? Gift(int id)
+-    {
+-        if (Person(id) is not { } p) return null; var f = _realm.Families[_realm.Souls[id].Family]; if (!_realm.TakesFrom(Me, id)) return new(p.Title, "They want nothing from you.", Array.Empty<Line>());
+-        var lines = Offers(id, "giveto", "givecoinsto", _ => true); return new(p.Title, lines.Count == 0 ? "You have nothing to give." : $"What you give is for the {_realm.NameOf(f)} family to use. Whoever spares them a day's work is remembered.", lines.ToArray());
+-    }
+-    /// <summary>Everything in the pack, coins first, with a button for each lot of it.</summary>
+-    List<Line> Offers(int id, string goods, string coins, Func<Ware, bool> room)
+-    {
+-        var lines = new List<Line>(); if (Me.Coins > 0) lines.Add(new($"You have {Coin(Me.Coins)} coins.", new long[] { 10, 100, 1000 }.Select(n => new Knob($"{coins}:{id}:{n}", $"Give {n:N0}", Me.Coins >= n)).ToArray()));
+-        foreach (var w in Enum.GetValues<Ware>()) if (Me.Has(w) is > 0 and var have) lines.Add(new($"{Large(Realm.Named(w))}  ·  {have} in your pack", new[] { 1, 5, have }.Where(n => n <= have).Distinct().Select(n => new Knob($"{goods}:{id}:{(int)w}:{n}", $"Give {n}", room(w))).ToArray()));
+-        return lines;
++        PeaceRows(lines, id, them);
++        return new("Somebody stands before you", "", lines.ToArray(), BoxWith(them));
+     }
+ 
+     Sheet? Person(int id)
+     {
+         if (id < 0 || id >= _realm.Souls.Count || _realm.Souls[id] is not { Alive: true, Clan: < 0, Family: >= 0 } p || _frames.Where(id, Part, Now) is not { Indoors: false } there || Map.Distance(there.At, At) > HireBoard.Near) return null;
+         var (name, line, facts) = _frames.Describe(id);
+-        return new(name, Faint(line) + "\n" + string.Join("\n", facts), new[] { new Line("", new Knob($"trade:{p.Family}", "Trade with their family", !_realm.Shuns(_realm.Families[p.Family], Me)), new Knob("jobs", "Ask who needs work done", true), new Knob("beds", "Ask for a bed", true), new Knob($"gift:{id}", "Give them something", true)),
+-            new Line(Faint("Against the law, if anybody sees and tells:"), new Knob($"rob:{id}", "Demand their purse", InHand != Arm.None && p.Years(_realm.Day) >= 16), new Knob($"steal:{id}", "Take what they have", true)) });
++        var f = _realm.Families[p.Family]; bool shuns = _realm.Shuns(f, Me);
++        return new(name, shuns ? Faint(line) + "\nThey want nothing to do with you." : Faint(line), new[] { new Line("", new Knob("jobs", "Ask what work there is here", true), new Knob("beds", "Ask who has a bed", true)),
++            new Line(Faint("Against the law, if anybody sees and tells:"), new Knob($"rob:{id}", "Demand their purse", InHand != Arm.None && p.Years(_realm.Day) >= 16), new Knob($"steal:{id}", "Take what they have", true)), new Line(Faint(string.Join("\n", facts))) }, shuns || !_realm.TakesFrom(Me, id) ? null : Box.With(_realm, Me, p.Family, _swap));
+     }
+ 
+     Sheet? Jobs()
+@@ -340,6 +316,7 @@ sealed partial class Dealings
+             case "hunt": Begin(Busy.Hunt, now, SeekSeconds); return;
+             case "gather": Begin(Busy.Gather, now, SeekSeconds); return;
+         }
++        if (SwapDo(what)) return;
+         if (!_offered.Contains(what)) { _word = "That has changed."; return; }
+         // Only what this server wrote on this player's page comes this far, so it can be taken apart as it was put together. They may have walked on since.
+         if (Write() == null) { _word = "You are too far away."; return; }
+@@ -347,32 +324,14 @@ sealed partial class Dealings
+         switch (w[0])
+         {
+             case "trade" or "jobs" or "beds" or "stall" or "land" or "shop" or "guild" or "muster" or "wanted": Open(what); break;
+-            case "buy" or "sell":
+-                bool buys = w[0] == "buy"; var ware = (Ware)N(2);
+-                if (_realm.Dealing(Me, N(1)).FirstOrDefault(b => b.What == ware && b.Sells == buys) is not { Count: > 0 } deal || (buys ? deal.Price > N(4) : deal.Price < N(4))) { _word = buys ? "They no longer have it at that price." : "They will not take it at that price now."; break; }
+-                var (n, coins) = buys ? _realm.BuyFrom(Me, N(1), ware, N(3)) : _realm.SellTo(Me, N(1), ware, N(3));
+-                _word = n == 0 ? buys ? "They no longer have it at that price." : "They will not take it now." : buys ? $"{n} {Realm.Named(ware)} for {coins:N0}." : $"{n} {Realm.Named(ware)} sold. {coins:N0} after the market's dues."; break;
+-            case "buyat" or "sellat":
+-                bool buying = w[0] == "buyat"; var there = _realm.Booths[N(1)]; var good = (Ware)N(2);
+-                if (_realm.DealingAt(Me, there).FirstOrDefault(b => b.What == good && b.Sells == buying) is not { Count: > 0 } asked || (buying ? asked.Price > N(4) : asked.Price < N(4))) { _word = "That is no longer the price here."; break; }
+-                var (some, sum) = buying ? _realm.BuyAt(Me, there, good, N(3)) : _realm.SellAt(Me, there, good, N(3)); _word = some == 0 ? "They will not do that now." : buying ? $"{some} {Realm.Named(good)} for {sum:N0}." : $"{some} {Realm.Named(good)} sold. {sum:N0} after the market's dues."; break;
+             case "help" or "nohelp":
+                 if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is not { } mate) { _word = "They are too far away."; break; } var ours = Yards.Of(Who).Helpers;
+                 if (w[0] == "help" ? ours.Add(mate.Who) : ours.Remove(mate.Who)) { _word = w[0] == "help" ? "They may build with you now." : "They may not build with you any more."; mate.Say(w[0] == "help" ? "Somebody lets you build on their houses. B takes up the builder's hand." : "Somebody no longer lets you build on their houses."); Yards.Version++; } break;
+             case "ownup" or "forgive": _word = Peace(w[0], N(1)); break;
+-            case "give" or "givecoins":
+-                if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is not { } other) { _word = "They are too far away."; break; }
+-                string gift = w[0] == "give" ? _realm.Give(Me, other.Me, (Ware)N(2), N(3)) is > 0 and var gave ? $"{gave} {Realm.Named((Ware)N(2))}" : "" : _realm.GiveCoins(Me, other.Me, N(2)) is > 0 and var coin ? $"{coin:N0} coins" : "";
+-                if (gift == "") _word = "They cannot take it."; else { _word = $"You hand over {gift}."; other.Say($"Somebody hands you {gift}."); } break;
+-            case "gift" or "person": Open(what); break;
+-            case "giveto" or "givecoinsto":
+-                if (Person(N(1)) == null) { _word = "They are too far away."; break; }
+-                string left = w[0] == "giveto" ? _realm.GiveTo(Me, N(1), (Ware)N(2), N(3)) is > 0 and var took ? $"{took} {Realm.Named((Ware)N(2))}" : "" : _realm.GiveCoinsTo(Me, N(1), N(2)) is > 0 and var paid ? $"{paid:N0} coins" : "";
+-                _word = left == "" ? "They will not take it." : $"You give {_realm.Souls[N(1)].Name} {left}."; break;
++            case "person": Open(what); break;
+             case "take":
+                 if (_board.FirstOrDefault(j => "take:" + Name(j) == what) is not { } job) { _word = "That has been seen to."; break; }
+                 var got = _realm.TakeJob(Me, job); if (got != null) _heading = got; _word = got != null ? "It is yours. The arrow shows the way." : _realm.WhyNot(Me, job) ?? "That has been seen to."; break;
+-            case "forge": _word = _realm.Forges(Me, N(1)).Any(x => x.Arm == (Arm)N(2) && x.Price <= N(3)) && _realm.Forge(Me, N(1), (Arm)N(2)) ? $"{Large(Combat.Of((Arm)N(2)).Name)} is yours. G takes it in hand." : "They cannot make it at that price now."; break;
+             case "bind": _word = _realm.Bind(Me) ? "You bind the wound with herbs." : "You need a bundle of herbs."; break;
+             case "hood": _word = _realm.Hood(Me, !Me.Hooded).Say; break;
+             case "makehood": _word = _realm.MakeHood(Me).Say; break;
+diff --git a/src/LivingWorld.Net/DealingsSwap.cs b/src/LivingWorld.Net/DealingsSwap.cs
+new file mode 100644
+index 000000000..8ed2678c6
+--- /dev/null
++++ b/src/LivingWorld.Net/DealingsSwap.cs
+@@ -0,0 +1,113 @@
++using LivingWorld.Sim;
++namespace LivingWorld.Net;
++
++/// <summary>One kind of goods in the trade box: how many there are to put down, how many are, and what the other side says one is worth to them. A kind of which there is none to put down is something they would like all the same.</summary>
++public readonly record struct Good(Ware What, int Have, int Put, string Worth);
++/// <summary>Something in the box that is neither goods nor coins, and is either agreed to or not: a day's work, a bed, an arm made to order.</summary>
++public readonly record struct Pledge(string Id, string Name, string Worth, bool Yours, bool Put);
++/// <summary>
++/// The box in which everybody trades with everybody: what the player puts down on one side, what they would have for it on the other, and
++/// whether both agree. It is the same for a household, a stall and another player. The window that shows it knows nothing of the rules; it
++/// sends back "put:ware:count", "lift:ware:count", "want:pledge", "coins:count" (less than nothing to be given them), "even", "clear" and "shake:stamp".
++/// </summary>
++/// <param name="TheirPurse">What coins they have, or less than nothing if that is not to be known.</param>
++/// <param name="Take">Whether the player may take up what is on the other side, as from a household. Another player puts down their own.</param>
++/// <param name="Even">Whether coins would make it even.</param>
++/// <param name="Can">Whether the player can agree to it as it lies.</param>
++/// <param name="Stamp">What was agreed to: whoever shakes hands does so on what they saw, not on what it has become since.</param>
++public sealed record Box(Good[] Yours, Good[] Theirs, long Purse, long Coins, long TheirPurse, long TheirCoins, bool Take, string Says, bool Even, bool Can, bool Shook, bool TheyShook, int Stamp, Pledge[] Pledges)
++{
++    /// <summary>The box for a household, for a server and for a land played alone.</summary>
++    public static Box With(Realm r, Settler me, int family, Swap swap)
++    {
++        // What is no longer to be had is taken out of it.
++        var terms = r.Terms(me, family); swap.Terms.RemoveAll(id => !terms.Exists(t => t.Id == id));
++        return With(me, r.Trading(me, family), r.Families[family].Coins, swap, r.Weigh(me, family, swap, terms), terms);
++    }
++    /// <summary>The box for somebody else's stall.</summary>
++    public static Box With(Realm r, Settler me, Booth stall, Swap swap) => With(me, r.DealingAt(me, stall), -1, swap, r.Weigh(me, stall, swap), new());
++    static Box With(Settler me, List<Bargain> all, long purse, Swap swap, Weighed made, List<Term> terms)
++    {
++        var yours = Enum.GetValues<Ware>().Where(w => (int)w < swap.Gives.Length && me.Has(w) > 0).Select(w => { var b = all.Find(b => b.What == w && !b.Sells); return new Good(w, me.Has(w), swap.Gives[(int)w], b.Count > 0 ? $"{b.Price} each, up to {b.Count}" : "no use to them"); })
++            .Concat(all.Where(b => !b.Sells && me.Has(b.What) == 0).Select(b => new Good(b.What, 0, 0, $"{b.Price}"))).OrderBy(g => g.Have == 0).ThenBy(g => g.Worth.StartsWith("no use")).ToArray();
++        var theirs = all.Where(b => b.Sells).Select(b => new Good(b.What, b.Count, swap.Gets[(int)b.What], $"{b.Price} each")).ToArray();
++        string says = swap.Empty ? "Put down what you would give, and choose what you would have for it." : made.No ?? (swap.Gift ? "You ask for nothing in return. They will gladly take it." : made.Wanting > 0 ? $"They want {made.Wanting:N0} coins' worth more for it." : made.Wanting == 0 ? "They agree to that." : $"They gladly agree: it is {-made.Wanting:N0} coins more than they ask.");
++        return new(yours, theirs, me.Coins, Math.Max(0, swap.Coins), purse, Math.Max(0, -swap.Coins), true, says, !swap.Empty && !swap.Gift && made.Wanting != 0, !swap.Empty && made.Fair, false, !swap.Empty && made.Fair, StampOf(swap, null, made.Wanting), terms.Select(t => new Pledge(t.Id, t.Name, t.Worth, t.Yours, swap.Terms.Contains(t.Id))).ToArray());
++    }
++    internal static int StampOf(Swap mine, Swap? theirs, long wanting) { var h = new HashCode(); foreach (var s in new[] { mine, theirs }) if (s != null) { foreach (int n in s.Gives) h.Add(n); foreach (int n in s.Gets) h.Add(n); h.Add(s.Coins); foreach (var t in s.Terms) h.Add(t); } h.Add(wanting); return h.ToHashCode(); }
++
++    /// <summary>Does to a swap what the window sent back, as far as there is so much to put down or take up. False if it is none of its words, or makes no sense.</summary>
++    public static bool Lay(string what, Box box, Swap swap)
++    {
++        var w = what.Split(':'); long N(int i) => w.Length > i && long.TryParse(w[i], System.Globalization.NumberStyles.AllowLeadingSign, System.Globalization.CultureInfo.InvariantCulture, out long n) ? n : long.MinValue;
++        switch (w[0])
++        {
++            case "clear" when w.Length == 1: swap.Clear(); return true;
++            case "put" or "lift" when w.Length == 3 && N(2) >= 0:
++                bool puts = w[0] == "put"; if (!puts && !box.Take) return false; foreach (var g in puts ? box.Yours : box.Theirs) if ((long)g.What == N(1)) { (puts ? swap.Gives : swap.Gets)[(int)g.What] = (int)Math.Min(N(2), g.Have); return true; } return false;
++            case "want" when w.Length == 2: if (!Array.Exists(box.Pledges, p => p.Id == w[1])) return false; if (!swap.Terms.Remove(w[1])) swap.Terms.Add(w[1]); return true;
++            case "coins" when w.Length == 2 && N(1) != long.MinValue: swap.Coins = Math.Clamp(N(1), box.Take ? box.TheirPurse >= 0 ? -box.TheirPurse : -1_000_000_000 : 0, box.Purse); return true;
++            default: return false;
++        }
++    }
++}
++
++// The trade box on a server. What a household or a stall makes of a swap is the land's own rule (RealmSwap.cs); two players have to agree with each other.
++sealed partial class Dealings
++{
++    readonly Swap _swap = new(); bool _shook, _called; int _shookOn;
++    /// <summary>True if the other one has changed something in the box they share, so that this player should see it at once.</summary>
++    public bool Stale;
++
++    /// <summary>The other player whose box this one is looking at.</summary>
++    Dealings? With => _page.StartsWith("hand:") && int.TryParse(_page.AsSpan(5), out int id) ? Near.FirstOrDefault(n => n.Id == id).Deals : null;
++    /// <summary>That player, if they are looking at the same box.</summary>
++    Dealings? Partner => With is { } them && them.With == this ? them : null;
++
++    void Unlay() { if (Partner is { } p) { p._shook = false; p.Stale = true; } _swap.Clear(); _shook = _called = false; }
++
++    Box BoxWith(Dealings them)
++    {
++        var p = Partner; var none = new Swap(); var theirs = p?._swap ?? none;
++        var goods = Enum.GetValues<Ware>().Where(w => (int)w < _swap.Gives.Length); foreach (var w in goods) _swap.Gives[(int)w] = Math.Min(_swap.Gives[(int)w], Me.Has(w)); _swap.Coins = Math.Clamp(_swap.Coins, 0, Me.Coins);
++        // Whoever has agreed did so to what lay there then. If any of it has gone since, by whatever way, they have not agreed to what is left.
++        int stamp = Box.StampOf(_swap, theirs, 0); if (_shook && stamp != _shookOn) _shook = false; if (p is { _shook: true } && Box.StampOf(theirs, _swap, 0) != p._shookOn) { p._shook = false; p.Stale = true; }
++        bool nothing = _swap.Empty && theirs.Empty;
++        string says = nothing ? "Put down what you would give. They put down theirs." : _shook ? "You have agreed. It is up to them now." : p?._shook == true ? "They agree to that. It is up to you now." : p == null ? "They have not turned to you yet." : "You both have to agree.";
++        return new(goods.Where(w => Me.Has(w) > 0).Select(w => new Good(w, Me.Has(w), _swap.Gives[(int)w], "")).ToArray(), goods.Where(w => theirs.Gives[(int)w] > 0).Select(w => new Good(w, theirs.Gives[(int)w], theirs.Gives[(int)w], "")).ToArray(),
++            Me.Coins, _swap.Coins, -1, theirs.Coins, false, says, false, !nothing && !_shook && p != null, _shook, p?._shook == true, stamp, Array.Empty<Pledge>());
++    }
++
++    /// <summary>What the window of the trade box sends back. Null if it is none of its words. It is not among the buttons a page offers, so nothing in it is believed.</summary>
++    bool SwapDo(string what)
++    {
++        if (what.Split(':')[0] is not ("put" or "lift" or "want" or "coins" or "even" or "clear" or "shake")) return false;
++        if (Write()?.Box is not { } box) { _word = "You are too far away."; return true; }
++        var parts = _page.Split(':'); int id = int.Parse(parts[1]); var them = With; var stall = parts[0] == "booth" ? _realm.Booths[id] : null; int family = parts[0] == "person" ? _realm.Souls[id].Family : id;
++        if (what.StartsWith("shake:"))
++        {
++            if (!box.Can) return true; if (what != $"shake:{box.Stamp}") { _word = "That has changed. Look at it once more."; return true; }
++            if (them != null)
++            {
++                if (Partner is not { } p) return true; p.BoxWith(this); BoxWith(p); if (!p._shook) { _shook = true; _shookOn = box.Stamp; p.Stale = true; return true; }
++                if (_realm.Trade(Me, _swap, p.Me, p._swap) is { } not) { _word = not; p.Say(not); _shook = p._shook = false; p.Stale = true; return true; }
++                string mine = List(_swap.Gives, _swap.Coins), theirs = List(p._swap.Gives, p._swap.Coins); _word = Told(mine, theirs); p.Say(Told(theirs, mine)); p._swap.Clear(); _swap.Clear(); _shook = p._shook = false; p.Stale = true; return true;
++            }
++            string gave = List(_swap.Gives, _swap.Coins), got = List(_swap.Gets, -_swap.Coins); var also = box.Pledges.Where(p => p.Put).ToList(); string? no = stall != null ? _realm.Trade(Me, stall, _swap) : _realm.Trade(Me, family, _swap);
++            _word = no ?? (gave + got == "" ? "" : Told(gave, got)) + string.Concat(also.Select(p => p.Yours ? "\nThe work is yours. The arrow shows the way." : p.Id == "bed" ? "\nThe bed is yours from tonight." : $"\n{Large(p.Name)} is yours. G takes it in hand.")); _word = _word.TrimStart('\n'); if (no == null && also.Exists(p => p.Yours)) _heading = Mine().LastOrDefault() ?? _heading; if (no == null) _swap.Clear(); return true;
++        }
++        if (what == "even")
++        {
++            if (them != null) return true; _swap.Coins += (stall != null ? _realm.Weigh(Me, stall, _swap) : _realm.Weigh(Me, family, _swap)).Wanting; _swap.Coins = Math.Clamp(_swap.Coins, box.TheirPurse >= 0 ? -box.TheirPurse : _swap.Coins, Me.Coins); return true;
++        }
++        if (!Box.Lay(what, box, _swap)) return true;
++        if (them != null) { _shook = false; if (Partner is { } p) { p._shook = false; p.Stale = true; } else if (!_called && !_swap.Empty) { _called = true; them.Say("Somebody holds something out to you. F turns to them."); } }
++        return true;
++    }
++    static string Told(string gave, string got) => gave == "" ? $"You are given {got}." : got == "" ? $"You hand over {gave}." : $"You give {gave} for {got}.";
++    static string List(int[] goods, long coins)
++    {
++        var all = new List<string>(); for (int w = 0; w < goods.Length; w++) if (goods[w] > 0) all.Add($"{goods[w]} {Realm.Named((Ware)w)}"); if (coins > 0) all.Add($"{coins:N0} coins");
++        return all.Count > 1 ? string.Join(", ", all.SkipLast(1)) + " and " + all[^1] : all.FirstOrDefault() ?? "";
++    }
++}
+diff --git a/src/LivingWorld.Net/HostPeople.cs b/src/LivingWorld.Net/HostPeople.cs
+index b1dbfa4f3..ae48f1505 100644
+--- a/src/LivingWorld.Net/HostPeople.cs
++++ b/src/LivingWorld.Net/HostPeople.cs
+@@ -67,7 +67,7 @@ public sealed partial class Host
+                 var d = g.Deals; d.At = g.At; d.Now = _now; d.Part = _part; d.InHand = g.Brawl.Arm; Build(g); bool did = g.Wants.Count > 0; if (!did && !look) continue;
+                 while (g.Wants.TryDequeue(out var what)) if (what == "arm") NextArm(g); else if (!g.Brawl.Rooted(_time)) d.Do(what, _time);
+                 d.Goes(_time);
+-                if (did || d.Reading && _time >= g.PagedAt + 1 || !d.Reading && g.Shown != null) ShowPage(g);
++                if (did || d.Stale || d.Reading && _time >= g.PagedAt + 1 || !d.Reading && g.Shown != null) { d.Stale = false; ShowPage(g); }
+                 var s = d.Stands(); if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); w.Put((byte)s.Arm); w.Put(s.Limps); w.Put(s.Planks); w.Put(s.Blocks); Send(g, w); }
+                 if (d.Word() is { } word) { var w = new NetDataWriter(); w.Put((byte)Tells.Word); w.Put(word); Send(g, w); }
+             }
+@@ -94,7 +94,7 @@ public sealed partial class Host
+     }
+     void ShowPage(Guest g)
+     {
+-        g.PagedAt = _time; var page = g.Deals.Write(); string? now = page == null ? null : page.Title + "\n" + page.Note + "\n" + string.Join("\n", page.Lines.Select(l => l.Text + "|" + string.Join("|", l.Knobs)));
++        g.PagedAt = _time; var page = g.Deals.Write(); string? now = page == null ? null : page.Title + "\n" + page.Note + "\n" + string.Join("\n", page.Lines.Select(l => l.Text + "|" + string.Join("|", l.Knobs))) + (page.Box is { } b ? $"\n{b}{string.Join("|", b.Yours)}/{string.Join("|", b.Theirs)}/{string.Join("|", b.Pledges)}" : "");
+         if (now == g.Shown) return; g.Shown = now; Send(g, Protocol.PackPage(page));
+     }
+ }
+diff --git a/src/LivingWorld.Net/Protocol.cs b/src/LivingWorld.Net/Protocol.cs
+index c4724e4c2..ca1ede3e0 100644
+--- a/src/LivingWorld.Net/Protocol.cs
++++ b/src/LivingWorld.Net/Protocol.cs
+@@ -22,7 +22,7 @@ public static class Protocol
+     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
+     /// <summary>The longest password a land can have, in letters.</summary>
+     public const int PasswordAtMost = 64;
+-    const int Version = 15;
++    const int Version = 16;
+     /// <summary>How many of the last steps a player's game tells of each time.</summary>
+     internal const int Steps = 6;
+ 
+@@ -73,6 +73,9 @@ public static class Protocol
+         {
+             to.Write(page != null); if (page == null) return Done(); to.Write(page.Title); to.Write(page.Note); to.Write(page.Lines.Length);
+             foreach (var l in page.Lines) { to.Write(l.Text); to.Write((byte)l.Knobs.Length); foreach (var k in l.Knobs) { to.Write(k.Id); to.Write(k.Label); to.Write(k.Can); } }
++            to.Write(page.Box != null); if (page.Box is not { } b) return Done();
++            foreach (var side in new[] { b.Yours, b.Theirs }) { to.Write((byte)side.Length); foreach (var g in side) { to.Write((byte)g.What); to.Write(g.Have); to.Write(g.Put); to.Write(g.Worth); } }
++            foreach (long n in new[] { b.Purse, b.Coins, b.TheirPurse, b.TheirCoins }) to.Write(n); foreach (bool y in new[] { b.Take, b.Even, b.Can, b.Shook, b.TheyShook }) to.Write(y); to.Write(b.Says); to.Write(b.Stamp); to.Write((byte)b.Pledges.Length); foreach (var p in b.Pledges) { to.Write(p.Id); to.Write(p.Name); to.Write(p.Worth); to.Write(p.Yours); to.Write(p.Put); }
+             return Done();
+             byte[] Done() { to.Flush(); zip.Dispose(); return bytes.ToArray(); }
+         }
+@@ -81,7 +84,11 @@ public static class Protocol
+     {
+         using var from = new BinaryReader(Open(packed)); if (!from.ReadBoolean()) return null; string title = from.ReadString(), note = from.ReadString(); int n = from.ReadInt32(); if (n is < 0 or > 1000) throw new InvalidDataException("Too long a page.");
+         var lines = new Line[n]; for (int i = 0; i < n; i++) { string text = from.ReadString(); var knobs = new Knob[from.ReadByte()]; for (int k = 0; k < knobs.Length; k++) knobs[k] = new(from.ReadString(), from.ReadString(), from.ReadBoolean()); lines[i] = new(text, knobs); }
+-        return new(title, note, lines);
++        if (!from.ReadBoolean()) return new(title, note, lines);
++        Good[] Side() { var side = new Good[from.ReadByte()]; for (int i = 0; i < side.Length; i++) side[i] = new((Ware)from.ReadByte(), from.ReadInt32(), from.ReadInt32(), from.ReadString()); return side; }
++        var yours = Side(); var theirs = Side(); long purse = from.ReadInt64(), coins = from.ReadInt64(), theirPurse = from.ReadInt64(), theirCoins = from.ReadInt64(); bool take = from.ReadBoolean(), even = from.ReadBoolean(), can = from.ReadBoolean(), shook = from.ReadBoolean(), theyShook = from.ReadBoolean();
++        return new(title, note, lines, new(yours, theirs, purse, coins, theirPurse, theirCoins, take, from.ReadString(), even, can, shook, theyShook, from.ReadInt32(), Pledges()));
++        Pledge[] Pledges() { var all = new Pledge[from.ReadByte()]; for (int i = 0; i < all.Length; i++) all[i] = new(from.ReadString(), from.ReadString(), from.ReadString(), from.ReadBoolean(), from.ReadBoolean()); return all; }
+     }
+     internal static MemoryStream Open(ReadOnlyMemory<byte> packed)
+     {
+diff --git a/src/LivingWorld.Sim/Realm/RealmPlayer.cs b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+index e642d0b6e..de13da631 100644
+--- a/src/LivingWorld.Sim/Realm/RealmPlayer.cs
++++ b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+@@ -92,7 +92,8 @@ public sealed partial class Realm
+     // ---- buying and selling ----
+ 
+     /// <summary>What a family would sell and buy today, at their stall or their door. They sell what is over and buy what they need, or what they can sell on.</summary>
+-    public List<Bargain> Dealing(Settler who, int family)
++    public List<Bargain> Dealing(Settler who, int family) => Dealing(who, family, false);
++    List<Bargain> Dealing(Settler who, int family, bool barter)
+     {
+         var all = new List<Bargain>(); if (family < 0 || family >= Families.Count || Families[family] is not { Gone: false } f || Shuns(f, who)) return all;
+         var m = Places[f.Place].Market; double eats = Eats(f); bool farms = f.Fields.Count > 0;
+@@ -100,7 +101,7 @@ public sealed partial class Realm
+         {
+             int over = (int)(f.Stock[w] - Keep(f, (Ware)w, eats, farms)); int ask = f.Ask[w] > 0 ? f.Ask[w] : Math.Max(1, (int)m.Price[w]);
+             if (over >= 1) all.Add(new((Ware)w, true, over, ask));
+-            var (room, pays) = Wanted(f, (Ware)w, m, eats); room = Math.Min(room, f.Coins / Math.Max(1.0, pays)); if (room >= 1 && pays > 0 && over < 1) all.Add(new((Ware)w, false, (int)room, pays));
++            var (room, pays) = Wanted(f, (Ware)w, m, eats); if (!barter) room = Math.Min(room, f.Coins / Math.Max(1.0, pays)); if (room >= 1 && pays > 0 && over < 1) all.Add(new((Ware)w, false, (int)room, pays));
+         }
+         return all;
+     }
+diff --git a/src/LivingWorld.Sim/Realm/RealmSwap.cs b/src/LivingWorld.Sim/Realm/RealmSwap.cs
+new file mode 100644
+index 000000000..3ee11e602
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmSwap.cs
+@@ -0,0 +1,145 @@
++namespace LivingWorld.Sim;
++
++/// <summary>What lies between two people who are trading: what one of them puts down, what they would have for it, and coins to make it even.</summary>
++public sealed class Swap
++{
++    /// <summary>What they give and what they get, by <see cref="Ware"/>.</summary>
++    public readonly int[] Gives = new int[(int)Ware.Building], Gets = new int[(int)Ware.Building];
++    /// <summary>Coins they put down. Less than nothing is what they would be given.</summary>
++    public long Coins;
++    /// <summary>What else is agreed to with it, by <see cref="Term.Id"/>: a job, a bed, something made to order.</summary>
++    public readonly List<string> Terms = new();
++    public bool Empty => Coins == 0 && Terms.Count == 0 && Array.TrueForAll(Gives, n => n == 0) && Array.TrueForAll(Gets, n => n == 0);
++    /// <summary>They ask for nothing in return.</summary>
++    public bool Gift => Coins >= 0 && Terms.Count == 0 && Array.TrueForAll(Gets, n => n == 0) && !Empty;
++    public void Clear() { Array.Clear(Gives); Array.Clear(Gets); Coins = 0; Terms.Clear(); }
++}
++
++/// <summary>Something a household deals in that is neither goods nor coins: work it needs done, a bed for the night, an arm its smith would make.</summary>
++/// <param name="Yours">Whether it is the player who gives it, as a job is their work.</param>
++/// <param name="Price">What it costs at once, in coins. What is paid later, by the night or when the work is done, is only in the words.</param>
++public sealed record Term(string Id, string Name, string Worth, bool Yours, long Price, RealmJob? Job = null, Arm Arm = Arm.None);
++
++/// <summary>What the other side makes of a swap: what is asked of them and what they are given for it, in coins, and why it cannot be done even if that is fair.</summary>
++public readonly record struct Weighed(long Asked, long Given, string? No)
++{
++    /// <summary>What is still wanting, in coins. Less than nothing is what they are given over.</summary>
++    public long Wanting => Asked - Given;
++    public bool Fair => No == null && Wanting <= 0;
++}
++
++/// <summary>
++/// One way of dealing with everybody. Whoever trades puts down goods, coins or both, and says what they would have for it. A household or a
++/// stall reckons at the same prices it buys and sells at, and agrees once it is not the loser; what it has no use for counts for nothing. A
++/// household with no coins can still trade what it has over for what it needs. Between two players there is no reckoning: they agree or not.
++/// Nothing changes hands until all of it does.
++/// </summary>
++public sealed partial class Realm
++{
++    /// <summary>What a household would part with and what it would take, and for how much each, if nobody has to find the coins for it.</summary>
++    public List<Bargain> Trading(Settler who, int family) => Dealing(who, family, true);
++
++    /// <summary>What a household makes of it.</summary>
++    public Weighed Weigh(Settler who, int family, Swap swap) => Weigh(who, family, swap, swap.Terms.Count == 0 ? new() : Terms(who, family));
++    /// <summary>The same, with what else it deals in already known.</summary>
++    public Weighed Weigh(Settler who, int family, Swap swap, List<Term> terms)
++    {
++        var f = Families[family]; var wanted = swap.Terms.Select(id => terms.Find(t => t.Id == id)).ToList(); long held = wanted.Sum(t => t?.Job?.Pay ?? 0);
++        var made = Weigh(who, Trading(who, family), Math.Max(0, f.Coins - held), swap); string? no = made.No; if (wanted.Contains(null)) no ??= "Something you asked for is no longer to be had.";
++        if (who.Coins - Math.Max(0, swap.Coins) < 1 && wanted.Exists(t => t?.Id == "bed")) no ??= "You would have nothing left to pay for the bed.";
++        foreach (var t in wanted) if (t is { Arm: not Arm.None }) { var (_, iron, wood, _) = Forged.First(q => q.Arm == t.Arm); if (f.Stock[(int)Ware.Tool] - swap.Gets[(int)Ware.Tool] < iron || f.Stock[(int)Ware.Log] - swap.Gets[(int)Ware.Log] < wood) no ??= "Their smith needs what you are taking to make that."; }
++        return new(made.Asked + wanted.Sum(t => t?.Price ?? 0), made.Given, no);
++    }
++    /// <summary>What else a household has to offer somebody, or wants of them, today.</summary>
++    public List<Term> Terms(Settler who, int family)
++    {
++        var all = new List<Term>(); if (family < 0 || family >= Families.Count || Families[family] is not { Gone: false } f || Shuns(f, who)) return all;
++        foreach (var j in Board(f.Place)) if (j.Client == family && WhyNot(who, j, listed: true) == null) all.Add(new($"job.{(int)j.Kind}.{(int)j.What}.{j.Target}.{j.Count}.{j.Pay}", j.Text, $"they pay {j.Pay:N0} when it is done, within {j.Days} days", true, 0, j));
++        if (who.Bed != family && Beds(who, f.Place).FirstOrDefault(b => b.Family == family) is { Price: > 0 } bed) all.Add(new("bed", "A bed from tonight", $"{bed.Price:N0} a night, until you leave it", false, 0));
++        foreach (var x in Forges(who, family)) all.Add(new($"arm.{(int)x.Arm}", Combat.Of(x.Arm).Name, $"made by their smith for {x.Price:N0}", false, x.Price, null, x.Arm));
++        return all;
++    }
++    /// <summary>What a stall of somebody else's makes of it. It takes in no more than its till is good for.</summary>
++    public Weighed Weigh(Settler who, Booth stall, Swap swap) => Weigh(who, DealingAt(who, stall), Math.Max(0, stall.Books.Coins - stall.Wage), swap);
++    static Weighed Weigh(Settler who, List<Bargain> all, long purse, Swap swap)
++    {
++        long asked = Math.Max(0, -swap.Coins), given = Math.Max(0, swap.Coins); string? no = null;
++        for (int w = 0; w < swap.Gives.Length; w++)
++        {
++            if (swap.Gets[w] > 0) { var b = all.Find(b => (int)b.What == w && b.Sells); if (b.Count < swap.Gets[w]) no ??= $"They can spare no more than {b.Count} {Named((Ware)w)}."; asked += (long)swap.Gets[w] * b.Price; }
++            if (swap.Gives[w] > 0) { var b = all.Find(b => (int)b.What == w && !b.Sells); given += (long)Math.Min(swap.Gives[w], b.Count) * b.Price; if (who.Has((Ware)w) < swap.Gives[w]) no ??= $"You do not have so much {Named((Ware)w)}."; }
++        }
++        if (swap.Coins > who.Coins) no ??= "You do not have so many coins."; if (-swap.Coins > purse) no ??= $"They have no more than {purse:N0} coins.";
++        return new(asked, given, no);
++    }
++
++    /// <summary>Makes a swap with a household, if it is fair to them. Returns why not, or null once it is done.</summary>
++    public string? Trade(Settler who, int family, Swap swap)
++    {
++        if (!_settlers.Contains(who) || family < 0 || family >= Families.Count || Families[family] is not { Gone: false } f || Shuns(f, who)) return "They want nothing to do with you.";
++        if (swap.Empty) return "Nothing has been put down."; var terms = swap.Terms.Count == 0 ? new() : Terms(who, family); var made = Weigh(who, family, swap, terms); if (!made.Fair) return made.No ?? "They would be the loser by it.";
++        var prices = Trading(who, family); var agreed = terms.Where(t => swap.Terms.Contains(t.Id)).ToList(); var taken = new List<Undertaking>();
++        // Work first, since what is handed over may be the very thing somebody was to be sent for. It is as if never taken if the rest falls through.
++        foreach (var t in agreed) if (t.Job != null) { if (TakeJob(who, t.Job) is { } job) taken.Add(job); else return Undo("You have as many jobs in hand as you can see to."); }
++        if (Pass(who, f, swap) is { } no) return Undo(no);
++        string Undo(string why) { foreach (var t in taken) { f.Coins += t.Held; _tasks.Remove(t); } who.Touch(); return why; }
++        // What they had put by to use or to put on is used at once.
++        for (int w = 0; w < swap.Gives.Length; w++) if (swap.Gives[w] > 0 && f.Due[w] >= 1) { float used = Math.Min(swap.Gives[w], (float)f.Due[w]); f.Due[w] -= used; f.Stock[w] -= used; }
++        Reckon(who, f, Places[Places[f.Place].Market.Seat], swap, prices, agreed.Sum(t => t.Price));
++        foreach (var t in agreed) if (t.Arm != Arm.None) { var (_, iron, wood, _) = Forged.First(q => q.Arm == t.Arm); f.Stock[(int)Ware.Tool] -= iron; f.Stock[(int)Ware.Log] -= wood; who.Gain(t.Arm); } else if (t.Id == "bed" && !TakeBed(who, family)) return "They cannot take you in now. The rest is done.";
++        if (swap.Gift) { double worth = swap.Coins; for (int w = 0; w < swap.Gives.Length; w++) worth += swap.Gives[w] * Places[f.Place].Market.Price[w]; Thank(who, f, worth); } else Know(who, family);
++        return null;
++    }
++    /// <summary>Makes a swap at somebody else's stall, if it is fair by what its keeper asks and gives.</summary>
++    public string? Trade(Settler who, Booth stall, Swap swap)
++    {
++        if (!Serves(stall, who)) return "They want nothing to do with you."; if (swap.Empty) return "Nothing has been put down."; var made = Weigh(who, stall, swap); if (!made.Fair) return made.No ?? "They would be the loser by it.";
++        var prices = DealingAt(who, stall); double more = 0; for (int w = 0; w < swap.Gives.Length; w++) { if (swap.Gives[w] > prices.Find(b => (int)b.What == w && !b.Sells).Count) return $"The stall has no use for so much {Named((Ware)w)}."; more += (swap.Gives[w] - swap.Gets[w]) * Callings.Weighs[w]; }
++        if (stall.Weight + more > Booth.Holds) return "The stall will not hold so much."; if (Pass(who, stall.Books, swap) is { } no) return no;
++        var s = Places[stall.Place]; for (int w = 0; w < swap.Gives.Length; w++) if (swap.Gives[w] > 0 && stall.Books.Ask[w] == 0) stall.Books.Ask[w] = Math.Max(1, (int)(s.Market.Price[w] * 1.2));
++        Reckon(who, stall.Books, s, swap, prices); Know(who, Souls[stall.Clerk].Family); stall.Keeper.Touch(); return null;
++    }
++
++    /// <summary>The goods go from hand to hand, all of them or none.</summary>
++    static string? Pass(Settler who, Family f, Swap swap)
++    {
++        int n = swap.Gives.Length; for (int w = 0; w < n; w++) if (swap.Gives[w] > 0) who.Spend((Ware)w, swap.Gives[w]);
++        for (int w = 0; w < n; w++)
++        {
++            if (swap.Gets[w] == 0) continue; int took = who.Take((Ware)w, swap.Gets[w]); if (took == swap.Gets[w]) continue;
++            if (took > 0) who.Spend((Ware)w, took); for (int k = 0; k < w; k++) if (swap.Gets[k] > 0) who.Spend((Ware)k, swap.Gets[k]); for (int k = 0; k < n; k++) if (swap.Gives[k] > 0) who.Take((Ware)k, swap.Gives[k]);
++            return "You cannot carry all that.";
++        }
++        for (int w = 0; w < n; w++) f.Stock[w] += swap.Gives[w] - swap.Gets[w]; return null;
++    }
++    /// <summary>The coins follow the goods, less the market's dues on what was paid for them, and the market hears what was bought.</summary>
++    void Reckon(Settler who, Family f, Settlement s, Swap swap, List<Bargain> prices, long made = 0)
++    {
++        long goods = made, back = 0;
++        foreach (var b in prices)
++        {
++            int k = (int)b.What, n = b.Sells ? swap.Gets[k] : Math.Min(swap.Gives[k], b.Count); if (n <= 0) continue;
++            if (b.Sells) goods += (long)n * b.Price; else back += (long)n * b.Price; s.Market.SoldToday[k] += n; s.Market.PaidToday[k] += (long)n * b.Price;
++        }
++        long pays = Math.Max(0, swap.Coins), gets = Math.Max(0, -swap.Coins), dueOn = Math.Min(pays, goods), due = Math.Min(gets, back); who.Pay(-pays); f.Coins -= gets;
++        long got = pays - dueOn + (dueOn > 0 ? Levy(s, dueOn) : 0); f.Coins += got; f.Took += dueOn > 0 ? got : 0; who.Pay(gets - due + (due > 0 ? Levy(s, due) : 0));
++    }
++
++    /// <summary>
++    /// Two players put things into each other's hands at once: each gives what they have put down, and gets what the other has. What a swap
++    /// says of getting is not looked at. Returns why not, or null once it is done.
++    /// </summary>
++    public string? Trade(Settler a, Swap ofA, Settler b, Swap ofB)
++    {
++        if (!Beside(a, b)) return "You are too far from each other."; if (ofA.Empty && ofB.Empty) return "Nothing has been put down."; int n = ofA.Gives.Length;
++        foreach (var (who, swap) in new[] { (a, ofA), (b, ofB) }) { if (swap.Coins < 0 || swap.Coins > who.Coins) return "One of you does not have so many coins."; for (int w = 0; w < n; w++) if (who.Has((Ware)w) < swap.Gives[w]) return "One of you no longer has all that."; }
++        for (int w = 0; w < n; w++) { if (ofA.Gives[w] > 0) a.Spend((Ware)w, ofA.Gives[w]); if (ofB.Gives[w] > 0) b.Spend((Ware)w, ofB.Gives[w]); }
++        int[] gotA = new int[n], gotB = new int[n]; bool all = true; for (int w = 0; w < n; w++) { if (ofB.Gives[w] > 0) all &= (gotA[w] = a.Take((Ware)w, ofB.Gives[w])) == ofB.Gives[w]; if (ofA.Gives[w] > 0) all &= (gotB[w] = b.Take((Ware)w, ofA.Gives[w])) == ofA.Gives[w]; }
++        if (!all)
++        {
++            for (int w = 0; w < n; w++) { if (gotA[w] > 0) a.Spend((Ware)w, gotA[w]); if (gotB[w] > 0) b.Spend((Ware)w, gotB[w]); }
++            for (int w = 0; w < n; w++) { if (ofA.Gives[w] > 0) a.Take((Ware)w, ofA.Gives[w]); if (ofB.Gives[w] > 0) b.Take((Ware)w, ofB.Gives[w]); } return "One of you cannot carry all that.";
++        }
++        a.Pay(ofB.Coins - ofA.Coins); b.Pay(ofA.Coins - ofB.Coins); return null;
++    }
++}
+diff --git a/tests/LivingWorld.Net.Tests/PoorLine.cs b/tests/LivingWorld.Net.Tests/PoorLine.cs
+index bc3196e12..52d38d184 100644
+--- a/tests/LivingWorld.Net.Tests/PoorLine.cs
++++ b/tests/LivingWorld.Net.Tests/PoorLine.cs
+@@ -50,7 +50,7 @@ public class PoorLine
+     {
+         using var host = Land(); using var wa = Bad(host); using var wb = Bad(host); using var a = new Visit("127.0.0.1", wa.Port); using var b = new Visit("127.0.0.1", wb.Port); var both = new[] { a, b };
+         Assert.True(Until(host, both, () => Met(host, a, b) && a.Stands.Purse != "", 60)); var ann = host.Realm.Settlers[a.Me - 1]; var bob = host.Realm.Settlers[b.Me - 1]; var field = SharedFights.Field(host); SharedFights.Place(host, a, field); SharedFights.Place(host, b, new(field.X + 1.5, field.Y));
+-        ann.Take(Ware.Bread, 9); Until(host, both, () => false, 1.5); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("speak to whoever"))); a.Do("use"); Assert.True(Until(host, both, () => a.Page != null)); long hers = ann.Coins; a.Do($"givecoins:{b.Me}:100"); Assert.True(Until(host, both, () => ann.Coins == hers - 100)); Until(host, both, () => false, 1.5); Assert.Equal(hers - 100, ann.Coins);
++        ann.Take(Ware.Bread, 9); Until(host, both, () => false, 1.5); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("speak to whoever"))); a.Do("use"); Assert.True(Until(host, both, () => a.Page != null)); long hers = ann.Coins; Assert.True(Until(host, both, () => b.Stands.Prompt.Contains("speak to whoever"))); b.Do("use"); a.Do("coins:100"); Assert.True(Until(host, both, () => b.Page?.Box?.TheirCoins == 100 && a.Page?.Box?.Can == true, 5)); b.Do($"shake:{b.Page!.Box!.Stamp}"); Assert.True(Until(host, both, () => a.Page?.Box?.TheyShook == true, 5)); a.Do($"shake:{a.Page!.Box!.Stamp}"); Assert.True(Until(host, both, () => ann.Coins == hers - 100)); Until(host, both, () => false, 1.5); Assert.Equal(hers - 100, ann.Coins);
+         var heard = new List<string>(); b.Said += (_, x) => heard.Add(x); for (int i = 0; i < 5; i++) { a.Say($"word {i}"); Until(host, both, () => false, 0.8); } Assert.True(Until(host, both, () => heard.Count == 5, 5)); Assert.Equal(new[] { "word 0", "word 1", "word 2", "word 3", "word 4" }, heard);
+         // And a blow falls, once.
+         a.Do("close"); a.Do("arm"); Assert.True(Until(host, both, () => a.Stands.Arm == Arm.Axe)); a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 4)); int left = bob.Health; Until(host, both, () => false, 1.5); Assert.Equal(left, bob.Health);
+diff --git a/tests/LivingWorld.Net.Tests/SharedDealings.cs b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+index 58043efd7..2c900289f 100644
+--- a/tests/LivingWorld.Net.Tests/SharedDealings.cs
++++ b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+@@ -17,6 +17,7 @@ public class SharedDealings
+         public Sheet? Do(Dealings d, string what) { d.Do(what, _now); return d.Write(); }
+         /// <summary>Puts somebody at a family's door and opens the page there, past anybody who stands nearer.</summary>
+         public Sheet? Call(Dealings d, Family f) { d.At = f.Home!.Pitch.Door; d.Do("close", _now); var p = Do(d, "use"); if (p != null && p.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Id == $"trade:{f.Id}") is { Can: true } k2) p = Do(d, k2.Id); return p != null && p.Title.Contains(Realm.NameOf(f) + " family") ? p : null; }
++        public void Shake(Dealings d) => Do(d, $"shake:{d.Write()!.Box!.Stamp}");
+         public long Coins => Realm.Families.Sum(f => f.Coins) + Realm.Places.Sum(p => p.Treasury) + Realm.Settlers.Sum(s => s.Coins) + Realm.Tasks.Sum(t => t.Held);
+         public IEnumerable<Family> Housed => Realm.Families.Where(f => !f.Gone && Realm.Roofed(f) && f.Home!.Household == f.Id);
+     }
+@@ -29,8 +30,8 @@ public class SharedDealings
+         foreach (var w in walkers)
+         {
+             if (!w.At(0.5, out var there, out _, out _)) continue; t.A.At = new(there.X - 1, there.Y); t.A.Facing = 0; t.A.Near.Clear(); t.Do(t.A, "close"); if (t.A.Stands().Prompt != words) continue;
+-            if (Find(t.Do(t.A, "use"), k => k.Can && k.Id.StartsWith("gift:")) is not { } gift || Find(t.Do(t.A, gift.Id), k => k.Can && k.Id.StartsWith("givecoinsto:")) is not { } ten) continue;
+-            var f = t.Realm.Families[t.Realm.Souls[int.Parse(gift.Id.Split(':')[1])].Family]; long theirs = f.Coins, hers = t.A.Me.Coins; t.Do(t.A, ten.Id); Assert.Equal(theirs + 10, f.Coins); Assert.Equal(hers - 10, t.A.Me.Coins); gifts++;
++            if (t.Do(t.A, "use") is not { Box: not null } page || Find(page, k => k.Id.StartsWith("rob:")) is not { } who) continue;
++            var f = t.Realm.Families[t.Realm.Souls[int.Parse(who.Id.Split(':')[1])].Family]; long theirs = f.Coins, hers = t.A.Me.Coins; t.Do(t.A, "coins:10"); t.Shake(t.A); Assert.Equal(theirs + 10, f.Coins); Assert.Equal(hers - 10, t.A.Me.Coins); gifts++;
+             // Another player as near on the other side: whichever is faced is spoken to.
+             t.B.At = new(there.X - 2, there.Y); t.A.Near = new() { (2, t.B) }; t.Do(t.A, "close"); Assert.Equal(words, t.A.Stands().Prompt); Assert.Null(Find(t.Do(t.A, "use"), k => k.Id == "help:2"));
+             t.A.Facing = Math.PI; t.Do(t.A, "close"); Assert.Equal(words, t.A.Stands().Prompt); if (Find(t.Do(t.A, "use"), k => k.Id == "help:2") != null) players++; if (gifts == 3) break;
+@@ -48,9 +49,9 @@ public class SharedDealings
+                 // From the front of it, as anybody comes to a stall; the stalls stand close, so it may be the next one that is looked over.
+                 t.A.At = new(c.At.X + Math.Cos(c.Facing) * 2, c.At.Y + Math.Sin(c.Facing) * 2); t.Do(t.A, "close"); if (Find(t.Do(t.A, "use"), k => k.Id.StartsWith("person:")) is not { } knob) continue;
+                 int id = int.Parse(knob.Id.Split(':')[1]), family = t.Realm.Souls[id].Family; var page = t.Do(t.A, knob.Id); Assert.NotNull(page); Assert.Contains(t.Realm.Souls[id].Name, page!.Title);
+-                Assert.NotNull(Find(page, k => k.Can && k.Id == $"gift:{id}")); Assert.NotNull(Find(page, k => k.Id == $"rob:{id}")); Assert.NotNull(Find(page, k => k.Id == $"trade:{family}")); spoke++;
++                Assert.NotNull(page.Box); Assert.NotNull(Find(page, k => k.Id == $"rob:{id}")); spoke++;
+                 // With the stall still up but nobody behind it, there is nobody to speak to.
+-                var there = t.Do(t.A, $"trade:{family}"); Assert.NotNull(Find(there, k => k.Id == knob.Id)); int count = t.A.Now.Count; t.A.Now.Count = 0; Assert.Null(Find(t.A.Write(), k => k.Id == knob.Id)); t.A.Now.Count = count; break;
++                t.Do(t.A, "close"); var there = t.Do(t.A, "use"); Assert.NotNull(Find(there, k => k.Id == knob.Id)); int count = t.A.Now.Count; t.A.Now.Count = 0; Assert.Null(Find(t.A.Write(), k => k.Id == knob.Id)); t.A.Now.Count = count; break;
+             }
+         Assert.True(spoke > 0, "no stall was kept all day");
+     }
+@@ -62,15 +63,46 @@ public class SharedDealings
+         foreach (var f in t.Housed.ToList())
+         {
+             if (t.Call(t.A, f) is not { } a || t.Call(t.B, f) is not { } b) continue;
+-            // The button that takes all there is, on both pages at once.
+-            if (Find(a, k => k.Can && k.Id.StartsWith("buy:")) is not { } first) continue; int ware = int.Parse(first.Id.Split(':')[2]); int had = (int)t.Realm.Dealing(t.A.Me, f.Id).First(x => (int)x.What == ware && x.Sells).Count;
+-            var most = a.Lines.SelectMany(l => l.Knobs).Where(k => k.Can && k.Id.StartsWith($"buy:{f.Id}:{ware}:")).Last(); if (int.Parse(most.Id.Split(':')[3]) != had || Find(b, k => k.Can && k.Id == most.Id) == null) continue;
+-            double stock = f.Stock[ware]; int bHad = t.B.Me.Has((Ware)ware), aHad = t.A.Me.Has((Ware)ware); long purse = t.B.Me.Coins; t.Do(t.A, most.Id); t.Do(t.B, most.Id);
+-            Assert.Equal(aHad + had, t.A.Me.Has((Ware)ware)); Assert.Equal(stock - had, f.Stock[ware], 3); Assert.Equal(bHad, t.B.Me.Has((Ware)ware)); Assert.Equal(purse, t.B.Me.Coins); Assert.Contains("no longer", t.B.Word()); Assert.Equal(all, t.Coins); if (++tried == 3) break;
++            // Both put their hand on all there is, and agree one after the other.
++            if (a.Box!.Theirs.FirstOrDefault(g => (long)g.Have * int.Parse(g.Worth.Split(' ')[0]) < 4000 && t.A.Me.RoomFor(g.What) >= g.Have) is not { Have: > 0 } g) continue; int ware = (int)g.What, had = g.Have; foreach (var d in new[] { t.A, t.B }) { t.Do(d, $"lift:{ware}:{had}"); t.Do(d, "even"); Assert.True(d.Write()!.Box!.Can); } string late = $"shake:{t.B.Write()!.Box!.Stamp}";
++            double stock = f.Stock[ware]; int bHad = t.B.Me.Has((Ware)ware), aHad = t.A.Me.Has((Ware)ware); long purse = t.B.Me.Coins; t.Shake(t.A); t.Do(t.B, late);
++            Assert.Equal(aHad + had, t.A.Me.Has((Ware)ware)); Assert.Equal(stock - had, f.Stock[ware], 3); Assert.Equal(bHad, t.B.Me.Has((Ware)ware)); Assert.Equal(purse, t.B.Me.Coins); Assert.False(t.B.Write()?.Box?.Can ?? false); Assert.Equal(all, t.Coins); if (++tried == 3) break;
+         }
+         Assert.True(tried > 0, "nobody had anything to sell");
+     }
+ 
++    [Fact]
++    public void GoodsAreSwappedForGoodsAndOnlyWhenBothSidesAreContent()
++    {
++        var t = new Two(); long all = t.Coins; int swapped = 0, refused = 0;
++        foreach (var f in t.Housed.ToList())
++        {
++            if (t.Call(t.A, f)?.Box is not { Theirs.Length: > 0 } box || t.Realm.Trading(t.A.Me, f.Id).Where(b => !b.Sells).Cast<Bargain?>().FirstOrDefault() is not { } want) continue; var me = t.A.Me; var get = box.Theirs[0];
++            // Nothing is had for nothing.
++            t.Do(t.A, $"lift:{(int)get.What}:1"); Assert.False(t.A.Write()!.Box!.Can); int had = me.Has(get.What); t.Shake(t.A); Assert.Equal(had, me.Has(get.What)); refused++;
++            int n = Math.Min(want.Count, me.RoomFor(want.What) / 2); me.Take(want.What, n); if (!t.Do(t.A, $"put:{(int)want.What}:{n}")!.Box!.Can) { t.Do(t.A, "clear"); me.Spend(want.What, n); continue; }
++            double theirs = f.Stock[(int)want.What]; long purse = me.Coins; t.Shake(t.A); Assert.Equal(had + 1, me.Has(get.What)); Assert.Equal(purse, me.Coins); Assert.Contains("You give", t.A.Word()); Assert.Empty(t.A.Write()!.Box!.Yours.Where(g => g.Put > 0)); if (++swapped == 3) break;
++        }
++        Assert.True(swapped > 0, "no swap was found"); Assert.True(refused > 0); Assert.Equal(all, t.Coins);
++    }
++
++    [Fact]
++    public void WorkABedAndAnArmGoIntoTheSameBox()
++    {
++        var t = new Two(6); long all = t.Coins; var done = new HashSet<string>(); var me = t.A.Me;
++        foreach (var f in t.Housed.ToList())
++        {
++            if (t.Call(t.A, f)?.Box is not { } box) continue;
++            foreach (var p in box.Pledges)
++            {
++                string kind = p.Id.Split('.')[0]; if (done.Contains(kind)) continue; var now = t.Do(t.A, $"want:{p.Id}")!.Box!; Assert.True(now.Pledges.First(q => q.Id == p.Id).Put); long purse = me.Coins; if (kind == "arm") { Assert.False(now.Can); now = t.Do(t.A, "even")!.Box!; } if (!now.Can) { t.Do(t.A, "clear"); continue; }
++                t.Shake(t.A); done.Add(kind); Assert.Equal(all, t.Coins); if (kind == "job") { Assert.Single(t.Realm.Tasks, x => x.Who == me && x.State == JobState.Open); Assert.NotEqual("", t.A.Stands().Way); } else if (kind == "bed") Assert.Equal(f.Id, me.Bed); else { Assert.True(me.Owns((Arm)int.Parse(p.Id.Split('.')[1]))); Assert.True(me.Coins < purse); }
++            }
++            if (done.Count == 3) break;
++        }
++        Assert.Contains("job", done); Assert.Contains("bed", done); Assert.Contains("arm", done);
++    }
++
+     [Fact]
+     public void AJobTakenByOneIsGoneForTheOther()
+     {
+@@ -93,9 +125,10 @@ public class SharedDealings
+     {
+         var t = new Two(); foreach (var f in t.Housed.ToList())
+         {
+-            if (Find(t.Call(t.A, f), k => k.Can && k.Id.StartsWith("buy:")) is not { } buy) continue; long coins = t.A.Me.Coins; var there = t.A.At;
+-            t.A.At = new Point(there.X + 400, there.Y); Assert.Null(t.Do(t.A, buy.Id)); Assert.Equal(coins, t.A.Me.Coins); Assert.Contains("too far", t.A.Word());
+-            t.B.At = there; foreach (string odd in new[] { buy.Id, "buy", "buy:", "buy:-1:0:1:1", "buy:0:9999:99999999999:1", "take:0", "bed:x", "till:-1", "trade:" + f.Id, "::::", "\0", "head:" }) { t.Do(t.B, odd); Assert.Contains("changed", t.B.Word()); }
++            if (t.Call(t.A, f)?.Box?.Theirs is not { Length: > 0 } sold) continue; t.Do(t.A, $"lift:{(int)sold[0].What}:1"); t.Do(t.A, "even"); string buy = $"shake:{t.A.Write()!.Box!.Stamp}"; long coins = t.A.Me.Coins; var there = t.A.At;
++            t.A.At = new Point(there.X + 400, there.Y); Assert.Null(t.Do(t.A, buy)); Assert.Equal(coins, t.A.Me.Coins); Assert.Contains("too far", t.A.Word());
++            t.B.At = there; foreach (string odd in new[] { "buy", "buy:", "buy:-1:0:1:1", "buy:0:9999:99999999999:1", "take:0", "bed:x", "till:-1", "trade:" + f.Id, "::::", "\0", "head:" }) { t.Do(t.B, odd); Assert.Contains("changed", t.B.Word()); }
++            foreach (string odd in new[] { buy, "put:0:5", "lift:0:5", "coins:-100", "want:bed", "even" }) { t.Do(t.B, odd); Assert.Contains("too far", t.B.Word()); }
+             Assert.Equal(5000, t.B.Me.Coins); return;
+         }
+         Assert.Fail("nobody had anything to sell");
+diff --git a/tests/LivingWorld.Net.Tests/SharedFights.cs b/tests/LivingWorld.Net.Tests/SharedFights.cs
+index fd69ddfef..f639b0f24 100644
+--- a/tests/LivingWorld.Net.Tests/SharedFights.cs
++++ b/tests/LivingWorld.Net.Tests/SharedFights.cs
+@@ -171,16 +171,20 @@ public class SharedFights
+     public void TwoPlayersHandThingsOverAndBuyAtEachOthersStalls()
+     {
+         var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; ann.Take(Ware.Bread, 9); long all = host.Realm.CountCoins(), hers = ann.Coins;
+-        Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("speak to whoever"))); a.Do("use"); Assert.True(Until(host, both, () => a.Page != null)); a.Do($"give:{b.Me}:{(int)Ware.Bread}:5"); a.Do($"givecoins:{b.Me}:100");
+-        Assert.True(Until(host, both, () => bob.Has(Ware.Bread) == 5 && ann.Coins == hers - 100)); Assert.Equal(4, ann.Has(Ware.Bread)); Assert.Equal(all, host.Realm.CountCoins());
++        Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("speak to whoever"))); a.Do("use"); Assert.True(Until(host, both, () => a.Page != null)); Assert.True(Until(host, both, () => b.Stands.Prompt.Contains("speak to whoever"))); b.Do("use"); Assert.True(Until(host, both, () => b.Page?.Box != null));
++        bob.Take(Ware.Log, 2); a.Do($"put:{(int)Ware.Bread}:5"); a.Do("coins:100"); b.Do($"put:{(int)Ware.Log}:2"); Assert.True(Until(host, both, () => a.Page?.Box is { Can: true } x && x.Theirs.Any(g => g.What == Ware.Log && g.Put == 2) && b.Page?.Box is { TheirCoins: 100 } y && y.Theirs.Any(g => g.Put == 5)));
++        // One alone settles nothing, and a change undoes it: nobody is held to what they did not see.
++        a.Do($"shake:{a.Page!.Box!.Stamp}"); Assert.True(Until(host, both, () => b.Page!.Box!.TheyShook)); int seen = b.Page!.Box!.Stamp; Assert.Equal(hers, ann.Coins); a.Do("coins:40"); Assert.True(Until(host, both, () => b.Page!.Box is { TheirCoins: 40, TheyShook: false })); b.Do($"shake:{seen}"); Until(host, both, () => false, 0.5); Assert.Equal(hers, ann.Coins); Assert.False(b.Page!.Box!.Shook);
++        a.Do("coins:100"); Assert.True(Until(host, both, () => b.Page!.Box!.TheirCoins == 100)); b.Do($"shake:{b.Page!.Box!.Stamp}"); Assert.True(Until(host, both, () => a.Page!.Box!.TheyShook)); a.Do($"shake:{a.Page!.Box!.Stamp}");
++        Assert.True(Until(host, both, () => bob.Has(Ware.Bread) == 5 && ann.Coins == hers - 100)); Assert.Equal(2, ann.Has(Ware.Log)); Assert.Equal(0, bob.Has(Ware.Log)); Assert.Equal(4, ann.Has(Ware.Bread)); Assert.Equal(all, host.Realm.CountCoins());
+         // The other walks off, and the page with them.
+-        Place(host, b, new(b.At.X + 30, b.At.Y)); Assert.True(Until(host, both, () => a.Page == null)); a.Do($"givecoins:{b.Me}:100"); Until(host, both, () => false, 0.6); Assert.Equal(hers - 100, ann.Coins);
++        Place(host, b, new(b.At.X + 30, b.At.Y)); Assert.True(Until(host, both, () => a.Page == null)); a.Do("coins:100"); a.Do("shake:0"); Until(host, both, () => false, 0.6); Assert.Equal(hers - 100, ann.Coins);
+         // A stall of the first one's, with somebody to mind it.
+         var realm = host.Realm; var town = realm.Places.First(p => p.Living && p.Market.Seat == p.Id && p.Families.Count > 3); ann.Take(Ware.Plank, Realm.StallPlanks); var stall = realm.OpenBooth(ann, town.Id); Assert.NotNull(stall); Assert.True(realm.HireClerk(stall!)); realm.Shelve(stall!, Ware.Bread, 4); realm.SetAsk(stall!, Ware.Bread, 7);
+         var now = Of<Frame>(host, "_now"); now.Counters = now.Counters.Append(new Counter(town.Centre, 0, Ware.Bread, -1 - stall!.Id)).ToArray(); Place(host, b, new(town.Centre.X + 1, town.Centre.Y)); long his = bob.Coins; all = realm.CountCoins();
+         // Whatever else is nearer by the well, the stall's own page is what is wanted here.
+         Until(host, both, () => false, 0.4); var deals = Guest(host, b).GetType().GetField("Deals")!.GetValue(Guest(host, b))!; deals.GetType().GetField("_page", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(deals, $"booth:{stall.Id}");
+-        Assert.True(Until(host, both, () => b.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id.StartsWith("buyat:")) == true)); b.Do($"buyat:{stall.Id}:{(int)Ware.Bread}:1:7"); Assert.True(Until(host, both, () => bob.Coins == his - 7)); Assert.Equal(6, bob.Has(Ware.Bread)); Assert.Equal(3, stall.Has(Ware.Bread)); Assert.Equal(all, realm.CountCoins());
++        Assert.True(Until(host, both, () => b.Page?.Box?.Theirs.Any(g => g.What == Ware.Bread) == true)); b.Do($"lift:{(int)Ware.Bread}:1"); b.Do("even"); Assert.True(Until(host, both, () => b.Page?.Box is { Can: true, Coins: 7 })); b.Do($"shake:{b.Page!.Box!.Stamp}"); Assert.True(Until(host, both, () => bob.Coins == his - 7)); Assert.Equal(6, bob.Has(Ware.Bread)); Assert.Equal(3, stall.Has(Ware.Bread)); Assert.Equal(all, realm.CountCoins());
+     }
+ 
+     /// <summary>News that comes in the same moment as the answer to something they did themselves is not lost for it.</summary>
+-- 
+2.43.0
+

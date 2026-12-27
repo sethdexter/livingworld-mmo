@@ -1,0 +1,280 @@
+From ca5df09d74cf059a6b2d9f9090e32e4fa12437c2 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 11:17:32 +0000
+Subject: [PATCH] Old timber is taken from ruins online, and everybody sees at
+ once what came down
+
+F at a ruin opens its page, and the button names the price it was offered at.
+A house changed by hand in the middle of an hour is sent to everybody then,
+in this hour and in the next one if that is known already.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/OnlineBuild.cs                       | 12 +++++++
+ godot/OnlineMain.cs                        |  3 +-
+ src/LivingWorld.Net/Dealings.cs            |  8 +++--
+ src/LivingWorld.Net/DealingsHome.cs        |  1 +
+ src/LivingWorld.Net/DealingsRuin.cs        | 23 ++++++++++++
+ src/LivingWorld.Net/Host.cs                | 13 ++++++-
+ src/LivingWorld.Net/HostPeople.cs          |  1 +
+ src/LivingWorld.Net/Visit.cs               |  3 +-
+ src/LivingWorld.Sim/Frames.cs              |  2 ++
+ tests/LivingWorld.Net.Tests/SharedRuins.cs | 42 ++++++++++++++++++++++
+ 10 files changed, 102 insertions(+), 6 deletions(-)
+ create mode 100644 src/LivingWorld.Net/DealingsRuin.cs
+ create mode 100644 tests/LivingWorld.Net.Tests/SharedRuins.cs
+
+diff --git a/godot/OnlineBuild.cs b/godot/OnlineBuild.cs
+index a8f64b0b..43f45093 100644
+--- a/godot/OnlineBuild.cs
++++ b/godot/OnlineBuild.cs
+@@ -126,6 +126,18 @@ public partial class OnlineMain
+         _visit.Do("use"); await Till(() => _visit.Page?.Title == "A bar", 4); await wait(0.3); await snap("2-the-price"); if (_visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Can && k.Id.StartsWith("cheer:")) is { Id: { } id }) _visit.Do(id); await wait(1); await snap("3-an-evening"); GD.PrintErr($"evening: prompt '{_visit.Stands.Prompt}', told '{string.Join(" / ", _told)}'");
+     }
+ 
++    /// <summary>For trying it without hands: put down by a ruin with a tool, they look it over and take timber from it until the day is done.</summary>
++    async Task OldTimber(Func<double, Task> wait, Func<string, Task> snap)
++    {
++        async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.1); } Knob? Take() => _visit.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Can && k.Id.StartsWith("taketimber")).Cast<Knob?>().FirstOrDefault();
++        await Till(() => _visit.Stands.Prompt.Contains("ruin"), 60); await wait(4); await snap("1-a-ruin"); int stood = Pieces(), spells = 0; string first = ""; _visit.Paged += p => first += (p?.Title ?? "none") + "; ";
++        for (int i = 0; i < 8 && Take() == null; i++) { if (_visit.Page != null) { _visit.Do("close"); await wait(0.5); } if (!_visit.Stands.Prompt.Contains("ruin")) { await wait(1); continue; } _visit.Do("use"); await Till(() => _visit.Page != null, 2); }
++        GD.Print($"chest: pages {first}"); await wait(0.5); await snap("2-its-page");
++        for (; spells < 4 && Take() is { } k; spells++) { _visit.Do(k.Id); await wait(1.2); } await snap("3-after"); _visit.Do("close"); await wait(2); await snap("4-what-is-left");
++        GD.Print($"chest: old timber, {spells} spells, {stood} pieces before and {Pieces()} after, planks {_visit.Stands.Planks}, told '{string.Join(" / ", _told)}'");
++        int Pieces() => _frame!.Homes.Where(h => h.Standing != null).OrderBy(h => Map.Distance(h.Place.At, MyPoint)).First().Standing!.Length;
++    }
++
+     /// <summary>For trying it without hands, with somebody at the server who sees to it that there is something to put by, and that the chest is then another's: three walls and a floor, a chest on it, and a hand in it.</summary>
+     async Task Peace(Func<double, Task> wait, Func<string, Task> snap)
+     {
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index d625976f..e9054566 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -53,7 +53,7 @@ public partial class OnlineMain : Node3D
+ 
+         string at = host is "127.0.0.1" or "localhost" ? "" : Named(name, host, port) + ".server";       // nobody stands between two programs on one computer
+         _visit = new Visit(host, port, Secret(name, host, port), at != "" && System.IO.File.Exists(at) ? System.IO.File.ReadAllBytes(at) : null); _keepServer = at;
+-        _visit.Turned += f => { _frame = f; if (_begun) { _houses.Take(f); _land.Take(f); } };
++        _visit.Turned += f => { bool again = _frame is { } was && was.Day == f.Day && was.Hour == f.Hour; _frame = f; if (_begun) { _houses.Take(f); if (!again) _land.Take(f); } };
+         _visit.Put += at => { if (!_begun) return; if (_downAt >= 0) { _downAt = -1; _me.Rest(); } _me.Teleport(Main.V(at), _me.Facing); };
+         _visit.Said += (who, text) => { if (who > 0) _spoke = who; _talk.Add((_time, who == 0 ? $"You say: {text}" : $"Somebody near you says: {text}")); };
+         _visit.Paged += _hud.SetSheet; _visit.Told += text => { _hud.Flash(text); _told.Add(text); };
+@@ -195,6 +195,7 @@ public partial class OnlineMain : Node3D
+         async Task Wait(double s) { double until = _time + s; while (_time < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+         async Task Snap(string name) { if (DisplayServer.GetName() == "headless") return; await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f); }
+         if (OS.GetCmdlineUserArgs().Contains("--blunder")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Blunder(Wait, Snap); GetTree().Quit(0); return; }
++        if (OS.GetCmdlineUserArgs().Contains("--old-timber")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await OldTimber(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--assault")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Assault(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--chest")) { while (!_begun && _visit.Gone == null) await Wait(0.5); if (OS.GetCmdlineUserArgs().Contains("--tell")) await Telling(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--peace")) await Peace(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--evening")) await Evening(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--door")) await Doorstep(Wait, Snap); else await Coffer(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--wayward")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wayward(Wait, Snap); GetTree().Quit(0); return; }
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index 95271bc6..bd7fed92 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -62,7 +62,7 @@ sealed partial class Dealings
+ 
+     // ---- what is at hand ----
+ 
+-    enum Hand { Nothing, Spill, Chest, Home, Bar, Lodge, Bunk, Evening, HouseDoor, Player, Job, Shop, Stall, Person, Door, Board, Herd, Ground, Water, Tree }
++    enum Hand { Nothing, Spill, Chest, Home, Bar, Lodge, Bunk, Evening, HouseDoor, Ruin, Player, Job, Shop, Stall, Person, Door, Board, Herd, Ground, Water, Tree }
+ 
+     (Hand What, int Id, Undertaking? Job, string Prompt) Look()
+     {
+@@ -91,6 +91,7 @@ sealed partial class Dealings
+         if (who >= 0) return (plays ? Hand.Player : Hand.Person, who, null, "F  speak to whoever stands here");
+         if (_realm.DoorAt(At) is { } door && Map.Distance(door.Door.Middle, At) < 1.8) return (Hand.HouseDoor, 0, null, "F  look at the door, which is not yours");
+         foreach (var h in _realm.Houses) if (h is { Household: >= 0, Complete: true } && Map.Distance(h.Pitch.Door, At) < DoorReach) return (Hand.Door, h.Household, null, $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door");
++        if (_realm.RuinBy(At) is not null) return (Hand.Ruin, 0, null, "F  look over the ruin");
+         if (ByWell(0)) return (Hand.Board, 0, null, "F  ask at the well who needs work done");
+         if (_realm.HoldingOf(Me) is { Beasts: > 0 } h2 && _realm.Pasture(h2.Place) is { } grass && Map.Distance(grass, At) < 150) return (Hand.Herd, 0, null, $"F  mind your {(h2.Beasts == 1 ? "beast" : $"{h2.Beasts} beasts")}  ·  L  your land and beasts");
+         if (_realm.GroundAt(Me, At) is { What: not (Footing.None or Footing.New) } g && (g.What == Footing.Yours || !_realm.ByWater(At))) return (g.What == Footing.Yours ? Hand.Ground : Hand.Nothing, 0, null, g.What switch
+@@ -160,7 +161,7 @@ sealed partial class Dealings
+     public Sheet? Write()
+     {
+         if (_page == "") return null; var parts = _page.Split(':'); int id = parts.Length > 1 ? int.Parse(parts[1]) : -1;
+-        var sheet = parts[0] switch { "trade" => Trade(id), "chest" => ChestPage(id), "home" => HomePage(), "lodge" => LodgePage(), "bunk" => BunkPage(), "bar" => BarPage(), "door" => DoorPage(), "evening" => EveningPage(), "booth" => Theirs(id), "hand" => Hands(id), "person" => Person(id), "gift" => Gift(id), "jobs" => Jobs(), "beds" => Beds(), "stall" => Stall(), "mine" => MyPage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => ByWell(Slack) || BySomebody() || _realm.ShopAt(Me, At) != null ? Of(GuildPage) : null, "muster" => ByWell(Slack) || BySomebody() ? Of(MusterPage) : null, _ => null };
++        var sheet = parts[0] switch { "trade" => Trade(id), "chest" => ChestPage(id), "home" => HomePage(), "lodge" => LodgePage(), "ruin" => RuinPage(), "bunk" => BunkPage(), "bar" => BarPage(), "door" => DoorPage(), "evening" => EveningPage(), "booth" => Theirs(id), "hand" => Hands(id), "person" => Person(id), "gift" => Gift(id), "jobs" => Jobs(), "beds" => Beds(), "stall" => Stall(), "mine" => MyPage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => ByWell(Slack) || BySomebody() || _realm.ShopAt(Me, At) != null ? Of(GuildPage) : null, "muster" => ByWell(Slack) || BySomebody() ? Of(MusterPage) : null, _ => null };
+         if (sheet == null) { _page = ""; _offered.Clear(); return null; }
+         foreach (var l in sheet.Lines) foreach (var k in l.Knobs) if (k.Can) _offered.Add(k.Id);
+         return sheet;
+@@ -274,7 +275,7 @@ sealed partial class Dealings
+         if (Me.Health < 100) lines.Add(new($"You are hurt, {Me.Health} of 100. It mends by itself if you eat, slowly, and faster with herbs on it.", new Knob("bind", "Bind it with a bundle of herbs", Me.Has(Ware.Herb) > 0)));
+         lines.Add(new($"To fight with you have {string.Join(", ", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => w.Name).DefaultIfEmpty("nothing"))}."));
+         if (ShutIn()) lines.Add(new("[color=#d08770]You are shut in: there is no way out of here on foot.[/color] With some scraping you could get over the wall.", new Knob("climbout", "Climb out", true)));
+-        WearRows(lines, true); lines.Add(Guise()); WrongRows(lines);
++        WearRows(lines, true); RuinRows(lines); lines.Add(Guise()); WrongRows(lines);
+         StoneRows(lines);
+         DoorRows(lines, true); CheerRows(lines);
+         if (Nearest() is Own.Bed or Own.Bar) { HomeRows(lines); ChestRows(lines); } else { ChestRows(lines); HomeRows(lines); }
+@@ -402,6 +403,7 @@ sealed partial class Dealings
+             case Hand.Evening: Open("evening"); break;
+             case Hand.HouseDoor: Open("door"); break;
+             case Hand.Lodge: Open("lodge"); break;
++            case Hand.Ruin: Open("ruin"); break;
+             case Hand.Bunk: Open("bunk"); break;
+             case Hand.Job: _word = _realm.Work(job!, At).Say; break;
+             case Hand.Person: Open("person:" + id); break;
+diff --git a/src/LivingWorld.Net/DealingsHome.cs b/src/LivingWorld.Net/DealingsHome.cs
+index 0532dfa7..d45880c5 100644
+--- a/src/LivingWorld.Net/DealingsHome.cs
++++ b/src/LivingWorld.Net/DealingsHome.cs
+@@ -87,6 +87,7 @@ sealed partial class Dealings
+     /// <summary>What a button for that does. Null if it is none of these.</summary>
+     string? HomeDo(string what, Func<int, int> N, Point at) => what switch
+     {
++        "taketimber" => TakeTimber(at, N(1)),
+         "bedmake" => Furnish(Own.Bed, at), "hearthmake" => Furnish(Own.Hearth, at),
+         "bedbreak" => Unfurnish(Own.Bed, at, at) ?? "It is gone.", "hearthbreak" => Unfurnish(Own.Hearth, at, at) ?? "It is gone.",
+         "bedlet" => N(1) > 0 ? _realm.LetBed(Me, at, true) ? "It is let. Travellers who ask in the village will hear of it." : _realm.WhyNotLet(Me, at) ?? "It cannot be let." : _realm.LetBed(Me, at, false) ? "You keep it for yourself again." : _realm.BedOf(Me, at) != null ? Owing : "It is gone.",
+diff --git a/src/LivingWorld.Net/DealingsRuin.cs b/src/LivingWorld.Net/DealingsRuin.cs
+new file mode 100644
+index 00000000..6d22faa8
+--- /dev/null
++++ b/src/LivingWorld.Net/DealingsRuin.cs
+@@ -0,0 +1,23 @@
++using LivingWorld.Sim;
++namespace LivingWorld.Net;
++
++// A villager's house that has fallen in, and the old timber in it. The rules are in RealmStuff.cs.
++sealed partial class Dealings
++{
++    /// <summary>Set when they have changed a house with their own hands, so that everybody is told of it now and not when the hour turns.</summary>
++    public bool Rebuilt { get; set; }
++
++    Sheet? RuinPage() { if (_realm.RuinBy(At) == null) return null; var rows = new List<Line>(); RuinRows(rows); return new("A ruin", $"{Me.Coins:N0} coins on you.", rows.ToArray()); }
++    /// <summary>The ruin they stand at: how much of it is left, what its timber costs, and whether they can take some.</summary>
++    void RuinRows(List<Line> rows)
++    {
++        if (_realm.RuinBy(At) is not { } ruin) return; int asks = _realm.OldTimberAsks(ruin), stand = ruin.Standing().Count; string? why = _realm.WhyNotTakeTimber(Me, At);
++        rows.Add(new($"A ruin that nobody has made a home of. {(stand == 1 ? "One piece of it still stands" : $"{stand} pieces of it still stand")}, and about seven planks in ten are sound. Taking it apart from the top is a quarter of a day's work. {(asks > 0 ? $"The village asks {Coin(asks)} a plank." : "Nobody lives here to ask anything for it.")}{(why is { Length: > 0 } ? "\n" + Faint(why) : "")}", new Knob($"taketimber:{asks}", "Take timber from it", why == null)));
++    }
++    string TakeTimber(Point at, int asked)
++    {
++        if (_realm.RuinBy(at) is not { } ruin) return "It is gone."; if (_realm.OldTimberAsks(ruin) > asked) return "They ask more for it now."; string? why = _realm.WhyNotTakeTimber(Me, at);
++        var (planks, paid, down) = _realm.TakeTimber(Me, at); if (down == 0) return why is { Length: > 0 } ? why : "Nothing came of it."; Rebuilt = true;
++        return planks == 0 ? "You bring down what stood on top. There was no sound timber in it." : $"You take {(planks == 1 ? "one sound plank" : $"{planks} sound planks")} out of the ruin{(paid > 0 ? $" and pay the village {paid:N0}" : "")}.";
++    }
++}
+diff --git a/src/LivingWorld.Net/Host.cs b/src/LivingWorld.Net/Host.cs
+index b8eae654..9d0ea1dd 100644
+--- a/src/LivingWorld.Net/Host.cs
++++ b/src/LivingWorld.Net/Host.cs
+@@ -97,7 +97,7 @@ public sealed partial class Host : IDisposable
+         _part += delta / _o.SecondsPerHour;
+         if (!_hasReady && _next == null && _part > 0.4) _next = Task.Run(() => { var t = System.Diagnostics.Stopwatch.StartNew(); Frame f; lock (_gate) f = _frames.Next(); WorstHour = Math.Max(WorstHour, t.Elapsed.TotalMilliseconds); return f; });
+         // The coming hour goes out as soon as it is known, so that every game has it when the hour turns.
+-        if (_next is { IsCompleted: true }) { _ready = _next.GetAwaiter().GetResult(); _next = null; _hasReady = true; foreach (var g in _guests.Values) SendHour(g, _ready); }
++        if (_next is { IsCompleted: true }) { _ready = _next.GetAwaiter().GetResult(); _next = null; _hasReady = true; if (_rebuilt) { _rebuilt = false; lock (_gate) _frames.HomesNow(_ready); } foreach (var g in _guests.Values) SendHour(g, _ready); }
+         if (_part >= 1)
+         {
+             if (_hasReady) { _now = _ready; _hasReady = false; _part = Math.Min(_part - 1, 0.3); }
+@@ -223,6 +223,17 @@ public sealed partial class Host : IDisposable
+     void Send(Guest g, NetDataWriter w, DeliveryMethod how = DeliveryMethod.ReliableOrdered) { var made = g.Line.Seal(w.AsReadOnlySpan(), how); g.Peer.Send(made, how); BytesOut += made.Length; }
+     void Send(Guest g, byte[] all) { var made = g.Line.Seal(all, DeliveryMethod.ReliableOrdered); g.Peer.Send(made, DeliveryMethod.ReliableOrdered); BytesOut += made.Length; }
+ 
++    /// <summary>
++    /// Somebody has changed a house in the middle of an hour. Everybody is sent this hour again with the house as it stands now, and the one
++    /// after it, which was looked at before. Only what differs goes over the line. The gate is held.
++    /// </summary>
++    void TellHomes()
++    {
++        var now = _now.Copy(); _frames.HomesNow(now); _now = now; _rebuilt = _next != null; if (_hasReady) { _ready = _ready.Copy(); _frames.HomesNow(_ready); }
++        foreach (var g in _guests.Values) { SendHour(g, _now); if (_hasReady) SendHour(g, _ready); }
++    }
++    /// <summary>A house was changed while the coming hour was being worked out, which may not know of it.</summary>
++    bool _rebuilt;
+     void SendHour(Guest g, Frame f)
+     {
+         // Everybody who was here an hour ago needs the same difference, so it is worked out once.
+diff --git a/src/LivingWorld.Net/HostPeople.cs b/src/LivingWorld.Net/HostPeople.cs
+index f49a7e34..ccc39f79 100644
+--- a/src/LivingWorld.Net/HostPeople.cs
++++ b/src/LivingWorld.Net/HostPeople.cs
+@@ -71,6 +71,7 @@ public sealed partial class Host
+                 var s = d.Stands(); if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); w.Put((byte)s.Arm); w.Put(s.Limps); w.Put(s.Planks); w.Put(s.Blocks); Send(g, w); }
+                 if (d.Word() is { } word) { var w = new NetDataWriter(); w.Put((byte)Tells.Word); w.Put(word); Send(g, w); }
+             }
++            if (_guests.Values.Any(g => g.Deals.Rebuilt)) { foreach (var g in _guests.Values) g.Deals.Rebuilt = false; TellHomes(); }
+         }
+         finally { Monitor.Exit(_gate); }
+     }
+diff --git a/src/LivingWorld.Net/Visit.cs b/src/LivingWorld.Net/Visit.cs
+index 87da9e71..5ba903a6 100644
+--- a/src/LivingWorld.Net/Visit.cs
++++ b/src/LivingWorld.Net/Visit.cs
+@@ -142,7 +142,8 @@ public sealed class Visit : IDisposable
+             case Tells.Ground: Protocol.UnpackGround(Land, from.GetRemainingBytesMemory()); return;
+             case Tells.Hour:
+                 _last = Protocol.Unpack(_last, from.GetRemainingBytesMemory()); long hour = Protocol.HourOf(_last); _hours[hour] = _last;
+-                if (Now == null) { _hour = hour; Turn(_last); }
++                // The hour that is now, sent again: something in it was changed by hand.
++                if (Now == null || hour == _hour) { _hour = hour; Turn(_last); }
+                 return;
+             case Tells.Folk:
+                 // It goes up at once with a wait and comes down slowly. Long breaks are something else.
+diff --git a/src/LivingWorld.Sim/Frames.cs b/src/LivingWorld.Sim/Frames.cs
+index e425d306..3b26ca46 100644
+--- a/src/LivingWorld.Sim/Frames.cs
++++ b/src/LivingWorld.Sim/Frames.cs
+@@ -68,6 +68,8 @@ public readonly record struct Home(Plot Place, Design Design, Laid[]? Standing,
+ /// <summary>Everything visible in the world for one hour, copied out so the simulation can run ahead on another thread.</summary>
+ public sealed class Frame
+ {
++    /// <summary>The same moment again, to be changed in part. What is not changed is shared.</summary>
++    public Frame Copy() => (Frame)MemberwiseClone();
+     public int Day, Hour, Season;
+     public Walker[] Walkers = Array.Empty<Walker>();
+     public int Count;
+diff --git a/tests/LivingWorld.Net.Tests/SharedRuins.cs b/tests/LivingWorld.Net.Tests/SharedRuins.cs
+new file mode 100644
+index 00000000..78597c15
+--- /dev/null
++++ b/tests/LivingWorld.Net.Tests/SharedRuins.cs
+@@ -0,0 +1,42 @@
++using System.Reflection;
++using LivingWorld.Net;
++using LivingWorld.Sim;
++using static SharedLand;
++
++public class SharedRuins
++{
++    static T Of<T>(object from, string name) => (T)from.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(from)!;
++
++    /// <summary>One player takes old timber from a ruin, and pays for it. Everybody sees at once what came down, and goes on seeing it so when the hour turns.</summary>
++    [Fact]
++    public void TimberTakenFromARuinIsGoneForEverybodyAtOnce()
++    {
++        using var host = new Host(new HostOptions { Port = 0, Seed = 3, Years = 2, SecondsPerHour = 6 }); var r = host.Realm;
++        // An empty house of the village falls in, a year ago and more.
++        var ruin = r.Places.Where(p => p.Living).SelectMany(p => p.Vacant).First(h => h.Complete && h.Design.Drawn); typeof(House).GetMethod("Unroof", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(ruin, null); ruin.FellOn = r.Day - Realm.RuinLeftAlone - 2; Assert.True(ruin.FellOn >= 0); int at = r.Houses.IndexOf(ruin);
++        Of<RealmFrames>(host, "_frames").HomesNow(Of<Frame>(host, "_now"));
++        using var a = new Visit("127.0.0.1", host.Port); Assert.True(Until(host, new[] { a }, () => a.Now != null, 40)); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b }; Assert.True(Until(host, both, () => b.Now != null && a.Stands.Purse != "", 40));
++        var ann = r.Settlers[a.Who]; ann.Take(Ware.Tool, 1); int stood = ruin.Standing().Count, turned = 0; Assert.Equal(stood, a.Now!.Homes[at].Standing!.Length); Assert.Equal(stood, b.Now!.Homes[at].Standing!.Length); long all = r.CountCoins();
++        SharedFights.Place(host, a, ruin.Pitch.On(0, Pitch.Front + 2)); Assert.True(Until(host, both, () => a.Stands.Prompt == "F  look over the ruin", 5), a.Stands.Prompt); a.Do("use"); Knob? Take() => a.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Id.StartsWith("taketimber")).Cast<Knob?>().FirstOrDefault(); Assert.True(Until(host, both, () => Take() is { Can: true }, 5), a.Page?.Lines[0].Text);
++        // They cannot name their own price.
++        a.Do("taketimber:0"); Until(host, both, () => false, 0.5); Assert.Equal(stood, ruin.Standing().Count);
++        long coins = ann.Coins; long hour = host.Clock.Hour; b.Turned += f => { if (Protocol.HourOf(f) == hour) turned++; }; a.Do(Take()!.Value.Id); Assert.True(Until(host, both, () => ruin.Standing().Count < stood, 3)); int left = ruin.Standing().Count;
++        Assert.True(Until(host, both, () => a.Now!.Homes[at].Standing!.Length == left && b.Now!.Homes[at].Standing!.Length == left, 2)); if (host.Clock.Hour == hour) Assert.True(turned > 0, "it was only seen when the hour turned"); if (ann.Has(Ware.Plank) > 0) Assert.True(ann.Coins < coins);
++        // The hours that come do not put it back up, whether they were worked out before or after. Somebody new sees it as it stands.
++        for (long from = host.Clock.Hour; host.Clock.Hour < from + 3;) { Until(host, both, () => false, 0.3); Assert.True(b.Now!.Homes[at].Standing!.Length <= left); Assert.True(a.Now!.Homes[at].Standing!.Length <= left); }
++        using var c = new Visit("127.0.0.1", host.Port); Assert.True(Until(host, new[] { a, b, c }, () => c.Now != null, 40)); Assert.Equal(ruin.Standing().Count, c.Now!.Homes[at].Standing!.Length); Assert.Equal(all + r.Settlers[c.Who].Coins, r.CountCoins());
++    }
++
++    /// <summary>However the hour stands when it is done, before the next one is known, while it is being worked out or after, the timber stays taken.</summary>
++    [Fact]
++    public void TakenAtAnyPartOfTheHourItStaysTaken()
++    {
++        using var host = new Host(new HostOptions { Port = 0, Seed = 3, Years = 2, SecondsPerHour = 4 }); var r = host.Realm; var ruin = r.Places.Where(p => p.Living).SelectMany(p => p.Vacant).First(h => h.Complete && h.Design.Drawn); typeof(House).GetMethod("Unroof", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(ruin, null); ruin.FellOn = r.Day - Realm.RuinLeftAlone - 2; int at = r.Houses.IndexOf(ruin);
++        using var a = new Visit("127.0.0.1", host.Port); var one = new[] { a }; Assert.True(Until(host, one, () => a.Now != null && a.Stands.Purse != "", 40)); var tell = typeof(Host).GetMethod("TellHomes", BindingFlags.NonPublic | BindingFlags.Instance)!; var down = typeof(House).GetMethod("TakeDown", BindingFlags.NonPublic | BindingFlags.Instance)!; var gate = Of<object>(host, "_gate"); int least = int.MaxValue;
++        foreach (double part in new[] { 0.1, 0.38, 0.405, 0.42, 0.6, 0.95 })
++        {
++            Assert.True(Until(host, one, () => host.Clock.Part < 0.1, 12)); Assert.True(Until(host, one, () => host.Clock.Part >= part, 12)); lock (gate) { down.Invoke(ruin, new object[] { 0.05, 1 }); tell.Invoke(host, null); } int now = ruin.Standing().Count; Assert.True(now < least); least = now;
++            Assert.True(Until(host, one, () => a.Now!.Homes[at].Standing?.Length == now, 2)); for (long h = host.Clock.Hour; host.Clock.Hour == h;) { Until(host, one, () => false, 0.05); Assert.Equal(now, a.Now!.Homes[at].Standing!.Length); } Until(host, one, () => false, 0.4); Assert.Equal(now, a.Now!.Homes[at].Standing!.Length);
++        }
++    }
++}
+-- 
+2.43.0
+

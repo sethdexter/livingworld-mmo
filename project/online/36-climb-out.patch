@@ -1,0 +1,153 @@
+From 0671146ab01d2f1bf7c6172c41ef4a5e9cead9db Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 06:48:50 +0000
+Subject: [PATCH] Online, whoever is walled in can climb out into the open
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ src/LivingWorld.Net/Dealings.cs               |  4 ++
+ src/LivingWorld.Net/Host.cs                   |  2 +
+ src/LivingWorld.Net/HostPeople.cs             |  3 +-
+ src/LivingWorld.Net/HostYards.cs              | 41 +++++++++++++++++++
+ tests/LivingWorld.Net.Tests/SharedBuilding.cs | 16 ++++++++
+ 5 files changed, 65 insertions(+), 1 deletion(-)
+
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index a71066276..6a409dec3 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -56,6 +56,8 @@ sealed partial class Dealings
+     public List<(int Id, Dealings Deals)> Near = new();
+     /// <summary>What the players have built, and which of the land's settlers this one is.</summary>
+     public Yards Yards = new(); public int Who = -1;
++    /// <summary>Whether there is no way out on foot from where they are, and what gets them over the wall.</summary>
++    public Func<bool> ShutIn = () => false, ClimbOut = () => false;
+     public bool Reading => _page != "";
+     public Busy Doing => _busy;
+ 
+@@ -272,6 +274,7 @@ sealed partial class Dealings
+         var pack = Enum.GetValues<Ware>().Where(w => Me.Has(w) > 0).Select(w => $"{Me.Has(w)} {Realm.Named(w)}").ToList(); var lines = new List<Line>();
+         if (Me.Health < 100) lines.Add(new($"You are hurt, {Me.Health} of 100. It mends by itself if you eat, slowly, and faster with herbs on it.", new Knob("bind", "Bind it with a bundle of herbs", Me.Has(Ware.Herb) > 0)));
+         lines.Add(new($"To fight with you have {string.Join(", ", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => w.Name).DefaultIfEmpty("nothing"))}."));
++        if (ShutIn()) lines.Add(new("[color=#d08770]You are shut in: there is no way out of here on foot.[/color] With some scraping you could get over the wall.", new Knob("climbout", "Climb out", true)));
+         WearRows(lines, true); lines.Add(Guise()); WrongRows(lines);
+         StoneRows(lines);
+         DoorRows(lines, true); CheerRows(lines);
+@@ -310,6 +313,7 @@ sealed partial class Dealings
+         switch (what)
+         {
+             case "close": Open(""); return;
++            case "climbout": _word = ClimbOut() ? "You get over the wall and drop down on the far side." : "You cannot do that now."; Open(""); return;
+             case "mine": if (_page == "mine") Open(""); else Open("mine"); return;
+             case "land" or "shop": if (_page == what) Open(""); else Open(what); return;
+             case "horse": _word = Ride(!Me.Riding); return;
+diff --git a/src/LivingWorld.Net/Host.cs b/src/LivingWorld.Net/Host.cs
+index 5085656ed..a6064b6f7 100644
+--- a/src/LivingWorld.Net/Host.cs
++++ b/src/LivingWorld.Net/Host.cs
+@@ -35,6 +35,8 @@ public sealed partial class Host : IDisposable
+         public Point At; public float Up, Facing; public Gait Gait;
+         /// <summary>How far they may still go before they have gone too fast, in metres.</summary>
+         public double Leave = 4; public int Puts, Stepped; public double Says = 4;
++        /// <summary>Whether there was no way out on foot from where they are, when that was last looked at.</summary>
++        public bool ShutIn; public double ShutInAt = -9;
+         /// <summary>The last hour they have been sent.</summary>
+         public Frame Sent = new();
+         /// <summary>What they themselves go by in <see cref="LookAbout"/>, everybody they see, the numbers those go by, and who has just gone out of sight.</summary>
+diff --git a/src/LivingWorld.Net/HostPeople.cs b/src/LivingWorld.Net/HostPeople.cs
+index 31b1771da..950d69477 100644
+--- a/src/LivingWorld.Net/HostPeople.cs
++++ b/src/LivingWorld.Net/HostPeople.cs
+@@ -26,7 +26,8 @@ public sealed partial class Host
+             else { who = Realm.Settle(NewcomersCoins); at = Arrival(); }
+             who.Lodges = false; who.ComeRound();       // if they left while they lay there
+         }
+-        int self = Realm.Settlers.ToList().IndexOf(who); return new Guest { Peer = peer, Line = _knocked[peer].Line!, Id = id, Who = self, At = at, Secret = secret, Deals = new Dealings(_frames, who) { Yards = _yards, Who = self }, Brawl = new Brawl { Fray = new Fray(who) } };
++        int self = Realm.Settlers.ToList().IndexOf(who); var guest = new Guest { Peer = peer, Line = _knocked[peer].Line!, Id = id, Who = self, At = at, Secret = secret, Deals = new Dealings(_frames, who) { Yards = _yards, Who = self }, Brawl = new Brawl { Fray = new Fray(who) } };
++        guest.Deals.ShutIn = () => ShutIn(guest); guest.Deals.ClimbOut = () => ClimbOut(guest); return guest;
+     }
+ 
+     /// <summary>Whoever is away is taken to have found bed and board: nobody starves or freezes because they went to work.</summary>
+diff --git a/src/LivingWorld.Net/HostYards.cs b/src/LivingWorld.Net/HostYards.cs
+index d7986e6b5..e3375c85e 100644
+--- a/src/LivingWorld.Net/HostYards.cs
++++ b/src/LivingWorld.Net/HostYards.cs
+@@ -89,6 +89,47 @@ public sealed partial class Host
+     /// <summary>Tells the land which squares somebody has built on, and between which of them there are walls and doors, what has a roof over it, and how much timber weathers in it. What cost nothing does not weather.</summary>
+     void TellLand(Yard yard) => Realm.SetBuilt(Realm.Settlers[yard.Keeper], Yards.Ground(yard), Lots.Shut(yard.Lots.All), Realm.DoorsIn(yard.Lots.All), Realm.RoofsIn(yard.Lots.All), _o.FreeBuilding ? 0 : Realm.TimberIn(yard.Lots.All));
+ 
++    // ---- shut in ----
++
++    /// <summary>Whoever can walk this far is not shut in, and how finely the ground is gone over to find out. And for how many seconds the answer holds.</summary>
++    const double Roams = 30, Paces = 0.25, HalfBody = 0.25, Lasts = 2;
++    /// <summary>Whether somebody can walk from a spot out into the land. Goes over the ground from there, the farthest first, and notes where it has been.</summary>
++    bool Roam(Guest g, Point from, HashSet<(int, int)> been)
++    {
++        var next = new PriorityQueue<(int X, int Y), double>(); if (!been.Add((0, 0))) return false; next.Enqueue((0, 0), 0); Point On((int X, int Y) c) => new(from.X + c.X * Paces, from.Y + c.Y * Paces);
++        while (next.TryDequeue(out var c, out double near))
++        {
++            if (-near > Roams) return true; var here = On(c);
++            foreach (var (dx, dy) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) })
++            {
++                var to = (c.X + dx, c.Y + dy); var there = On(to); if (been.Contains(to) || Protocol.Deep(Realm.Land, _now, there) || _houses.Between(here, there, 0) || Walled(here, there) || Walled(Beside(here, dy, dx), Beside(there, dy, dx)) || Walled(Beside(here, -dy, -dx), Beside(there, -dy, -dx))) continue;
++                been.Add(to); next.Enqueue(to, -Map.Distance(from, there));
++            }
++        }
++        return false;
++        // A body does not go through where only a line would, at the corner of two walls. The doors of villagers' houses are narrower, and always there.
++        static Point Beside(Point p, int x, int y) => new(p.X + x * HalfBody, p.Y + y * HalfBody); bool Walled(Point a, Point b) => _yards.Between(a, b, 0, false, g.Who);
++    }
++    /// <summary>
++    /// Where somebody comes down who climbs out of a place with no way out on foot, or null if they are not shut in, or have no hand free for
++    /// it. It is always out in the open, never in somebody's house: this gets people out and not in.
++    /// </summary>
++    Point? WayOut(Guest g)
++    {
++        if (g.Brawl.Rooted(_time) || g.Brawl.HitBy != null && _time - g.Brawl.HitByAt < Duel.Fresh) return null; _houses.Take(_now.Homes); var been = new HashSet<(int, int)>(); if (Roam(g, g.At, been)) return null;
++        int far = (int)(Roams / Paces);
++        foreach (var (x, y) in Enumerable.Range(-far, 2 * far + 1).SelectMany(x => Enumerable.Range(-far, 2 * far + 1).Select(y => (x, y))).OrderBy(c => c.x * c.x + c.y * c.y))
++        {
++            var p = new Point(g.At.X + x * Paces, g.At.Y + y * Paces); if (been.Contains((x, y)) || Realm.Land.Wet(p) || Solid(p) || Realm.BuiltBy(p) != null) continue;
++            // Another closed room is no way out either. All of it is passed over from then on.
++            var room = new HashSet<(int, int)>(); if (Roam(g, p, room)) return p; foreach (var (dx, dy) in room) been.Add((x + dx, y + dy));
++        }
++        return null;
++    }
++    bool ShutIn(Guest g) { if (_time >= g.ShutInAt + Lasts) { g.ShutInAt = _time; g.ShutIn = WayOut(g) != null; } return g.ShutIn; }
++    /// <summary>Over the wall.</summary>
++    bool ClimbOut(Guest g) { if (WayOut(g) is not { } to) return false; g.ShutInAt = -9; if (g.Deals.Me.Riding) Realm.Mount(g.Deals.Me, false); Move(g, to); return true; }
++
+     // ---- doors ----
+ 
+     /// <summary>The door the land knows at that very spot.</summary>
+diff --git a/tests/LivingWorld.Net.Tests/SharedBuilding.cs b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+index d9ef0dc20..4e2e77fec 100644
+--- a/tests/LivingWorld.Net.Tests/SharedBuilding.cs
++++ b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+@@ -148,6 +148,22 @@ public class SharedBuilding
+         Place(host, b, new(at.X, at.Y - 9)); Place(host, a, at); a.TakeDown(a.Who, (float)at.X, (float)-at.Y, 0, "bar_counter"); Assert.True(Until(host, both, () => b.Things.All(t => t.Own != Own.Bar))); Assert.Equal(Realm.PotsForABar, ann.Has(Ware.Pot)); Assert.True(Pieces(b, 2));
+     }
+ 
++    /// <summary>Four walls round somebody, and they can climb out into the open. With a way out on foot, or from outside, there is nothing to climb.</summary>
++    [Fact]
++    public void WhoeverIsWalledInClimbsOutAndNobodyClimbsIn()
++    {
++        var (host, a, b, both, ann, bob, x, z) = Site(); using var h = host; using var p = a; using var q = b; var told = new List<string>(); b.Told += told.Add; bool Offered(Visit v) => v.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == "climbout")) == true;
++        var inside = new Point(x + 1, -(z + 1)); Place(host, b, inside); Place(host, a, new(x + 1, -(z + 6))); Until(host, both, () => false, 0.3); var backs = 0; b.Put += _ => backs++;
++        a.PutUp(a.Who, "wall_timber", x + 1, z, 0, 0); a.PutUp(a.Who, "wall_timber", x + 1, z + 2, 0, 0); a.PutUp(a.Who, "wall_timber", x, z + 1, 0, 2); Assert.True(Until(host, both, () => Pieces(b, 3)), string.Join(" / ", told));
++        b.Do("mine"); Assert.True(Until(host, both, () => b.Page != null)); Until(host, both, () => false, 2.5); Assert.False(Offered(b)); b.Do("climbout"); Until(host, both, () => false, 0.5); Assert.Equal(0, backs); if (b.Page == null) b.Do("mine");
++        // A door in the last wall is a way out. A wall in its place is not.
++        a.PutUp(a.Who, "wall_timber_door", x + 2, z + 1, 0, 2); Assert.True(Until(host, both, () => Pieces(b, 4))); Until(host, both, () => false, 2.5); Assert.NotNull(b.Page); Assert.False(Offered(b)); a.TakeDown(a.Who, x + 2, z + 1, 0); Assert.True(Until(host, both, () => Pieces(b, 3)));
++        a.PutUp(a.Who, "wall_timber", x + 2, z + 1, 0, 2); Assert.True(Until(host, both, () => Pieces(b, 4))); Assert.True(Until(host, both, () => Offered(b), 6)); a.Do("mine"); Assert.True(Until(host, both, () => a.Page != null)); Assert.False(Offered(a));
++        b.Do("climbout"); Assert.True(Until(host, both, () => backs == 1)); Assert.InRange(Map.Distance(b.At, inside), 1, 6); Assert.True(b.At.X < x || b.At.X > x + 2 || -b.At.Y < z || -b.At.Y > z + 2); Assert.True(Until(host, both, () => told.Any(t => t.Contains("over the wall")))); Assert.True(Pieces(a, 4));
++        // From out there the same page has nothing of the kind, and the asking does not put them back in.
++        b.Do("mine"); Assert.True(Until(host, both, () => b.Page != null)); Until(host, both, () => false, 2.5); Assert.False(Offered(b)); var spot = b.At; b.Do("climbout"); Until(host, both, () => false, 0.5); Assert.Equal(1, backs); Assert.Equal(spot, b.At);
++    }
++
+     /// <summary>What nobody sets a plank in falls in, for everybody who sees it. The keeper is warned on the page, and is told of it as a fall.</summary>
+     [Fact]
+     public void WhatNobodySeesToFallsInForEverybody()
+-- 
+2.43.0
+

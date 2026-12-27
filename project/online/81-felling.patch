@@ -1,0 +1,522 @@
+From f76bcbbdf739d453bef4848d3c53cc7ccc4e4ed7 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 18:27:14 +0000
+Subject: [PATCH] Felling online stroke by stroke, as when playing alone
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/LandTrees.cs                            |  5 +-
+ godot/MainFeel.cs                             | 11 +--
+ godot/MainFelling.cs                          | 22 +++--
+ godot/OnlineFeel.cs                           |  4 +-
+ godot/OnlineFell.cs                           | 83 +++++++++++++++++++
+ godot/OnlineMain.cs                           |  7 +-
+ godot/Puffs.cs                                | 18 ++++
+ src/LivingWorld.Net/Dealings.cs               | 15 ++--
+ src/LivingWorld.Net/DealingsFell.cs           | 39 +++++++++
+ src/LivingWorld.Net/HostFray.cs               |  2 +
+ src/LivingWorld.Net/HostPeople.cs             |  3 +-
+ src/LivingWorld.Net/Protocol.cs               |  2 +-
+ src/LivingWorld.Net/Visit.cs                  |  2 +-
+ src/LivingWorld.Sim/Realm/RealmKeep.cs        |  4 +
+ tests/LivingWorld.Net.Tests/SharedDealings.cs | 12 ++-
+ 15 files changed, 195 insertions(+), 34 deletions(-)
+ create mode 100644 godot/OnlineFell.cs
+ create mode 100644 godot/Puffs.cs
+ create mode 100644 src/LivingWorld.Net/DealingsFell.cs
+
+diff --git a/godot/LandTrees.cs b/godot/LandTrees.cs
+index 5cba7d2f..bcd643dc 100644
+--- a/godot/LandTrees.cs
++++ b/godot/LandTrees.cs
+@@ -13,6 +13,9 @@ public partial class Land
+ {
+     /// <summary>Trees the player has brought down since the land was opened. The land has that much less wood in the cell as well.</summary>
+     readonly HashSet<(int Cell, int K)> _felled = new();
++    /// <summary>Cells where there was no wood left to take, although trees are still drawn there: how much was drawn. They are passed over until that changes.</summary>
++    readonly Dictionary<int, int> _spent = new();
++    public void Spent(int cell) => _spent[cell] = _trees[cell];
+     readonly List<(StandingTree Tree, Node3D Pivot, ShaderMaterial Look, Vector3 Over, double Age, bool Down)> _falling = new();
+     readonly Queue<Node3D> _stumps = new();
+     ArrayMesh? _stump;
+@@ -35,7 +38,7 @@ public partial class Land
+         int cx = (int)((feet.X - corner) / cell), cy = (int)((-feet.Z - corner) / cell); StandingTree? best = null; float least = reach;
+         for (int y = Math.Max(0, cy - 1); y <= Math.Min(side - 1, cy + 1); y++) for (int x = Math.Max(0, cx - 1); x <= Math.Min(side - 1, cx + 1); x++)
+         {
+-            int c = y * side + x, wood = _trees[c]; if (wood < 12) continue; uint h = Mix(x, y); int count = 9 + (int)(Mathf.Sqrt(wood / 255f) * 14);
++            int c = y * side + x, wood = _trees[c]; if (wood < 12 || _spent.TryGetValue(c, out int then) && then == wood) continue; uint h = Mix(x, y); int count = 9 + (int)(Mathf.Sqrt(wood / 255f) * 14);
+             for (int k = 0; k < count; k++)
+             {
+                 var (px, py, size, turn, pine, small) = OneTree(x, y, c, k, true, 1, ref h); if (small || _felled.Contains((c, k))) continue; var at = new Vector3(px, 0, -py); float far = new Vector2(px - feet.X, -py - feet.Z).Length();
+diff --git a/godot/MainFeel.cs b/godot/MainFeel.cs
+index c10b1080..65e069af 100644
+--- a/godot/MainFeel.cs
++++ b/godot/MainFeel.cs
+@@ -13,12 +13,12 @@ public partial class RealmMain
+     Sounds _sounds = null!;
+     /// <summary>Seconds for which everything stands still because a blow has landed, and seconds for which it goes slowly because one has missed.</summary>
+     float _stop, _slow, _shake; double _heldAt = -9, _held, _aimedAt = -9; float _strode; long _coinsHad = -1; bool _winded;
+-    readonly Dictionary<int, FoeDoing> _foeWas = new(); readonly Queue<CpuParticles3D> _puffs = new();
++    readonly Dictionary<int, FoeDoing> _foeWas = new(); Puffs _puffs = null!;
+     List<Prospect> _prospects = new(); string? _aim; Prospect? _toward; int _aimPart;
+ 
+     void BeginFeel(string[] args)
+     {
+-        AddChild(_sounds = new Sounds { Name = "Sounds" }); _hud.AddFeel(Picks); _land.Landed = (at, size) => { float far = at.DistanceTo(_me.Feet); _sounds.Play(Noise.Crash, 1, far); Shake(0.35f * size / (1 + far / 12)); Puff(at, new Color(0.24f, 0.27f, 0.13f), 40, Vector3.Up * 2.5f, 0.12f, 1.2f, 3); };
++        AddChild(_sounds = new Sounds { Name = "Sounds" }); AddChild(_puffs = new Puffs { Name = "Puffs" }); _hud.AddFeel(Picks); _land.Landed = (at, size) => { float far = at.DistanceTo(_me.Feet); _sounds.Play(Noise.Crash, 1, far); Shake(0.35f * size / (1 + far / 12)); _puffs.Leaves(at); };
+         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--land-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunLandShots(_shots)).CallDeferred(); } else if (args[i] == "--roof-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunRoofShots(_shots)).CallDeferred(); } else if (args[i] == "--wild-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWildShots(_shots)).CallDeferred(); }
+         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--feel-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunFeelShots(_shots)).CallDeferred(); }
+     }
+@@ -34,12 +34,7 @@ public partial class RealmMain
+     }
+     void Shake(float by) => _shake = Mathf.Min(0.6f, Mathf.Max(_shake, by));
+ 
+-    /// <summary>A burst of something: blood, chips of wood, leaves.</summary>
+-    void Puff(Vector3 at, Color colour, int count, Vector3 toward, float size, float seconds, float wide = 0.1f)
+-    {
+-        CpuParticles3D p; if (_puffs.Count < 10) AddChild(p = new CpuParticles3D { OneShot = true, Emitting = false, Explosiveness = 0.95f, LocalCoords = false, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Gravity = new Vector3(0, -11, 0), Spread = 32, EmissionShape = CpuParticles3D.EmissionShapeEnum.Sphere, Mesh = new BoxMesh { Size = Vector3.One, Material = new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.6f } } }); else p = _puffs.Dequeue();
+-        _puffs.Enqueue(p); p.GlobalPosition = at; p.Amount = count; p.Lifetime = seconds; p.Color = colour; p.EmissionSphereRadius = wide; p.Direction = toward.Normalized(); p.InitialVelocityMin = toward.Length() * 0.5f; p.InitialVelocityMax = toward.Length() * 1.4f; p.ScaleAmountMin = size * 0.5f; p.ScaleAmountMax = size * 1.3f; p.Restart();
+-    }
++    void Puff(Vector3 at, Color colour, int count, Vector3 toward, float size, float seconds, float wide = 0.1f) => _puffs.Burst(at, colour, count, toward, size, seconds, wide);
+ 
+     // ---- fighting ----
+ 
+diff --git a/godot/MainFelling.cs b/godot/MainFelling.cs
+index fe791501..c553047f 100644
+--- a/godot/MainFelling.cs
++++ b/godot/MainFelling.cs
+@@ -11,7 +11,7 @@ public partial class RealmMain
+     float _felling;
+     StandingTree _tree; double _strokeAt; float _cut, _needs; bool _atTree, _bitten, _pressed, _clean; Vector3 _treeSide;
+     /// <summary>Where in a stroke the axe bites, how near to that a press counts as clean, and how far off a tree is still walked up to.</summary>
+-    const float Bites = 0.625f, Near = 0.13f, TreeReach = 17, ArmsLength = 1.25f;
++    internal const float Bites = 0.625f, Near = 0.13f, TreeReach = 17, ArmsLength = 1.25f;
+ 
+     void StopFelling() { StopRaising(); if (_felling <= 0) return; _felling = 0; _hud.Stroke(-1, 0, 0, 0); _me.Rest(); _me.Held = ToolOf(_arm); }
+ 
+@@ -19,10 +19,14 @@ public partial class RealmMain
+     {
+         if (_self is not { } me) return; if (me.RoomFor(Ware.Log) == 0) { _hud.Flash("You cannot carry any more."); return; }
+         if (_land.TreeNear(_me.Feet, TreeReach) is not { } tree) { _hud.Flash("There is nothing left here worth felling."); return; }
+-        var off = _me.Feet - tree.At; off.Y = 0; if (off.LengthSquared() < 0.05f) off = Vector3.Right; off = off.Normalized();
+-        // On the near side of the trunk as the camera has it, so that it never stands between.
+-        var back = new Vector3(Mathf.Sin(_rig.Yaw), 0, Mathf.Cos(_rig.Yaw)); var right = new Vector3(back.Z, 0, -back.X); if (off.Dot(back) < 0.3f) off = right * (off.Dot(right) < 0 ? -1 : 1) + back * 0.5f; _treeSide = tree.At + off.Normalized() * (ArmsLength + 0.2f * tree.Size);
+-        _tree = tree; _felling = 9; _atTree = false; _cut = 0; _needs = 3 + 2.5f * tree.Size; _strokeAt = 0; _bitten = _pressed = _clean = false; _me.Goal = null; _me.Held = Tool.Axe;
++        _treeSide = SideOf(tree, _me.Feet, _rig.Yaw); _tree = tree; _felling = 9; _atTree = false; _cut = 0; _needs = Realm.StrokesFor(tree.Size); _strokeAt = 0; _bitten = _pressed = _clean = false; _me.Goal = null; _me.Held = Tool.Axe;
++    }
++
++    /// <summary>Where to stand to cut at a tree: on the near side of the trunk as the camera has it, so that it never stands between.</summary>
++    internal static Vector3 SideOf(StandingTree tree, Vector3 feet, float yaw)
++    {
++        var off = feet - tree.At; off.Y = 0; if (off.LengthSquared() < 0.05f) off = Vector3.Right; off = off.Normalized();
++        var back = new Vector3(Mathf.Sin(yaw), 0, Mathf.Cos(yaw)); var right = new Vector3(back.Z, 0, -back.X); if (off.Dot(back) < 0.3f) off = right * (off.Dot(right) < 0 ? -1 : 1) + back * 0.5f; return tree.At + off.Normalized() * (ArmsLength + 0.2f * tree.Size);
+     }
+ 
+     /// <summary>On their way to a tree they walk by themselves. The keys, if any are held, have already called it off.</summary>
+@@ -38,7 +42,7 @@ public partial class RealmMain
+             if (to.Length() > 1.2f) { StopFelling(); _hud.Flash("Something is in the way."); return; }
+             _atTree = true; _felling = 1; _strokeAt = 0; _me.Face(_tree.At);
+         }
+-        double pace = Mastery.Fells(me.CraftSkill(Job.Woodcutter)); float was = (float)_strokeAt; _strokeAt += delta * pace / (Labour.StrokeSeconds * 1.15); float part = (float)_strokeAt;
++        double pace = Mastery.Fells(me.CraftSkill(Job.Woodcutter)); float was = (float)_strokeAt; _strokeAt += delta * pace / (Labour.StrokeSeconds * Realm.FellingEase); float part = (float)_strokeAt;
+         _me.Work(Clip.Chop, Mathf.Min(part, 0.999f)); _hud.Stroke(part, Bites, Near, _cut / _needs);
+         if (!_bitten && part >= Bites + (_pressed ? 0 : Near * 0.9f)) Bite(me);
+         if (part >= 1) { _strokeAt = 0; _bitten = _pressed = _clean = false; }
+@@ -50,10 +54,10 @@ public partial class RealmMain
+     void Bite(Settler me)
+     {
+         _bitten = true; _cut += _clean ? 2 : 1; _sounds.Play(_clean ? Noise.CleanChop : Noise.Chop, 0.9f); Shake(_clean ? 0.1f : 0.04f); if (_clean) { _stop = 0.05f; _hud.Clean(); }
+-        var toward = (_me.Feet - _tree.At).Normalized(); Puff(_tree.At + toward * 0.35f * _tree.Size + new Vector3(0, 0.9f, 0), new Color(0.72f, 0.55f, 0.33f), _clean ? 20 : 8, toward * 2.6f + Vector3.Up * 2, 0.075f, 0.8f);
++        _puffs.Chips(_tree, _me.Feet, _clean);
+         if (_cut < _needs) return;
+-        int logs = (int)MathF.Round(1.4f + 1.8f * _tree.Size), level = 0; var at = LivingWorld.Sim.Land.Middle(_tree.Cell); Ask(() => (logs, level) = _realm.BringDown(me, at, logs), wait: true);
+-        StopFelling(); if (logs == 0) { _hud.Flash(me.RoomFor(Ware.Log) == 0 ? "You cannot carry any more." : "There is nothing left here worth felling."); return; }
++        int logs = Realm.LogsOf(_tree.Size), level = 0; var at = LivingWorld.Sim.Land.Middle(_tree.Cell); Ask(() => (logs, level) = _realm.BringDown(me, at, logs), wait: true);
++        StopFelling(); if (logs == 0) { _land.Spent(_tree.Cell); _hud.Flash(me.RoomFor(Ware.Log) == 0 ? "You cannot carry any more." : "There is nothing left here worth felling."); return; }
+         _land.Topple(_tree, _me.Feet); _sounds.Play(Noise.Creak, 0.9f); string say = $"The tree comes down. {logs} logs.";
+         if (level > 0) { say += $" You are getting better with an axe in the woods: {Mastery.InWords(me.CraftSkill(Job.Woodcutter))} (level {level})."; _sounds.Play(Noise.Better, 0.8f); } _hud.Flash(say);
+     }
+diff --git a/godot/OnlineFeel.cs b/godot/OnlineFeel.cs
+index acc8bec5..be5b5ca6 100644
+--- a/godot/OnlineFeel.cs
++++ b/godot/OnlineFeel.cs
+@@ -21,7 +21,7 @@ public partial class OnlineMain
+ 
+     void BeginFeel()
+     {
+-        AddChild(_sounds = new Sounds { Name = "Sounds" }); _hud.AddFeel(Picks); _visit.Aimed += () => _aimed = true; _aimed = true; _walkedFrom = _me.Feet;
++        AddChild(_sounds = new Sounds { Name = "Sounds" }); BeginFelling(); _hud.AddFeel(Picks); _visit.Aimed += () => _aimed = true; _aimed = true; _walkedFrom = _me.Feet;
+         _visit.BodyTold += () => { _breath = _visit.Body.Breath; _openedAt = _time; };
+     }
+ 
+@@ -49,6 +49,8 @@ public partial class OnlineMain
+             case Blow.Struck: _sounds.Play(Noise.Hurt); Shake(0.4f); break;
+             case Blow.Caught: _sounds.Play(Noise.Guard); Shake(0.16f); break;
+             case Blow.Down: _sounds.Play(Noise.Hurt, 1, pitch: 0.75f); _sounds.Play(Noise.HeavyHit); Shake(0.5f); break;
++            case Blow.TreeDown: TreeDown(); break;
++            case Blow.NoTree: if (_tree is { } none) { _land.Spent(none.Cell); LeaveTree(); } break;
+             case Blow.Better: _sounds.Play(Noise.Better, 0.9f); break;
+         }
+     }
+diff --git a/godot/OnlineFell.cs b/godot/OnlineFell.cs
+new file mode 100644
+index 00000000..6397fbee
+--- /dev/null
++++ b/godot/OnlineFell.cs
+@@ -0,0 +1,83 @@
++using Godot;
++using LivingWorld.Net;
++using LivingWorld.Sim;
++using System;
++using System.Collections.Generic;
++using System.Globalization;
++using System.Linq;
++using System.Threading.Tasks;
++namespace LivingWorld.View;
++
++// Bringing a tree down as a guest of a server, stroke by stroke as when playing alone: they walk up to a tree and cut at it, and F just as the
++// axe bites cuts clean. The strokes are shown and judged here, and the server counts them. Anybody else who is seen cutting at a tree for long
++// enough brings it down as well, villager or player, and by the look of it alone, so that a falling tree says nothing of who felled it.
++public partial class OnlineMain
++{
++    StandingTree? _tree; Puffs _puffs = null!; double _walksUntil, _strokeAt; float _cut, _needs; bool _atTree, _bitten, _pressed, _clean; Vector3 _treeSide; readonly Dictionary<int, (StandingTree Tree, double Since)> _cutters = new();
++
++    void BeginFelling()
++    {
++        AddChild(_puffs = new Puffs { Name = "Puffs" });
++        _land.Landed = (at, size) => { float far = at.DistanceTo(_me.Feet); _sounds.Play(Noise.Crash, 1, far); Shake(0.35f * size / (1 + far / 12)); _puffs.Leaves(at); };
++    }
++    /// <summary>F, if it has to do with a tree. False if it is for the server.</summary>
++    bool AtTree()
++    {
++        if (_tree != null) { Presses(); return true; }
++        if (!_visit.Stands.Prompt.StartsWith("F  fell a tree") || _visit.Page != null || Rooted || _land.TreeNear(_me.Feet, RealmMain.TreeReach) is not { } tree) return false;
++        _treeSide = RealmMain.SideOf(tree, _me.Feet, _rig.Yaw); (_tree, _walksUntil, _atTree, _cut, _needs) = (tree, _time + 9, false, 0, Realm.StrokesFor(tree.Size)); _me.Goal = null; _me.Held = Tool.Axe; return true;
++    }
++    void LeaveTree() { if (_tree == null) return; _tree = null; _hud.Stroke(-1, 0, 0, 0); _me.Rest(); if (_visit.Stands.Doing != Busy.Fell) _me.Held = Tool.None; }
++
++    /// <summary>Every frame, once it is known where the keys point: on to the tree, and then stroke after stroke.</summary>
++    void Felling(float delta, ref Vector3 wish, ref bool run)
++    {
++        _land.Fall(delta); Cutters(); if (_tree is not { } tree) return; if (wish != Vector3.Zero || _me.Goal != null || Rooted || Springing || _visit.Gone != null) { LeaveTree(); return; }
++        if (!_atTree)
++        {
++            var to = _treeSide - _me.Feet; to.Y = 0; float far = to.Length(); if (far > 0.25f && _time < _walksUntil) { wish = to.Normalized() * Mathf.Min(1, far * 2.5f); run = far > 5; return; }
++            if (far > 1.2f) { LeaveTree(); _hud.Flash("Something is in the way."); return; }
++            _atTree = true; _asked = _time; _strokeAt = 0; _bitten = _pressed = _clean = false; _me.Face(tree.At); return;
++        }
++        // The server hears where they stand a moment after they do, so it is asked once they have stood still.
++        if (_asked > 0) { if (_time < _asked + 0.25) return; _asked = -_time; _visit.Do(string.Create(CultureInfo.InvariantCulture, $"tree:{tree.Size:0.000}:{tree.At.X:0.00}:{-tree.At.Z:0.00}")); return; }
++        if (_visit.Stands.Doing != Busy.Fell) { if (_cut > 0 || _time > -_asked + 2) LeaveTree(); return; }
++        _strokeAt += delta * _visit.Stands.Pace / (Labour.StrokeSeconds * Realm.FellingEase); float part = (float)_strokeAt; _me.Work(Clip.Chop, Mathf.Min(part, 0.999f)); _hud.Stroke(part, RealmMain.Bites, RealmMain.Near, Mathf.Min(1, _cut / _needs));
++        if (!_bitten && part >= RealmMain.Bites + (_pressed ? 0 : RealmMain.Near * 0.9f)) Bite(tree); if (part >= 1) { _strokeAt = 0; _bitten = _pressed = _clean = false; }
++    }
++    double _asked; int _others;
++    void Presses() { if (!_atTree || _pressed || _bitten || _visit.Stands.Doing != Busy.Fell) return; _pressed = true; _clean = Mathf.Abs((float)_strokeAt - RealmMain.Bites) <= RealmMain.Near; if (!_clean) _hud.Mistimed(); else if (_strokeAt >= RealmMain.Bites && _tree is { } tree) Bite(tree); }
++    void Bite(StandingTree tree) { _bitten = true; _cut += _clean ? 2 : 1; _visit.Do(_clean ? "cut:1" : "cut:0"); _sounds.Play(_clean ? Noise.CleanChop : Noise.Chop, 0.9f); Shake(_clean ? 0.1f : 0.04f); if (_clean) _hud.Clean(); _puffs.Chips(tree, _me.Feet, _clean); }
++    /// <summary>The server says that it is down.</summary>
++    void TreeDown() { if (_tree is not { } tree) return; _land.Topple(tree, _me.Feet); _sounds.Play(Noise.Creak, 0.9f); LeaveTree(); }
++
++    /// <summary>Those near by who cut at a tree, whoever they are.</summary>
++    void Cutters()
++    {
++        foreach (var s in _visit.About.Values)
++        {
++            var at = Main.V(new Point(s.X, s.Y)); float far = at.DistanceTo(_me.Feet); if (s.Does != Does.Chop || far > 90) { _cutters.Remove(s.Id); continue; }
++            if (!_cutters.TryGetValue(s.Id, out var cuts))
++            {
++                // The one they face, if there is one.
++                if (_land.TreeNear(at, 4) is not { } tree || (tree.At - at).Normalized().Dot(new Vector3(Mathf.Cos(s.Facing), 0, -Mathf.Sin(s.Facing))) < 0.5f) continue; _cutters[s.Id] = cuts = (tree, _time);
++            }
++            if (_time < cuts.Since + Realm.StrokesFor(cuts.Tree.Size) * Labour.StrokeSeconds) continue; _cutters.Remove(s.Id); if (_tree?.At == cuts.Tree.At) continue; _land.Topple(cuts.Tree, at); _others++; _sounds.Play(Noise.Creak, 0.9f, far);
++        }
++        if (_cutters.Count > 0) foreach (int id in _cutters.Keys.Where(id => !_visit.About.ContainsKey(id)).ToList()) _cutters.Remove(id);
++    }
++
++    /// <summary>For trying it without hands: a tree felled with clean strokes, and what stands there afterwards.</summary>
++    async Task Axing(Func<double, Task> wait, Func<string, Task> snap)
++    {
++        async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.01); }
++        _rig.Zoom(0.6f); await Till(() => _visit.Stands.Prompt.StartsWith("F  fell"), 25); await wait(0.5); int felled = 0; double took = 0;
++        for (int n = 0; n < 2; n++)
++        {
++            string prompt = _visit.Stands.Prompt; if (!AtTree()) { GD.Print($"axe: no tree, '{prompt}'"); break; } await Till(() => _visit.Stands.Doing == Busy.Fell, 20); double from = _time; int clean = 0; bool shot = n > 0;
++            while (_tree != null && _time < from + 30) { if (!_pressed && !_bitten && _strokeAt > RealmMain.Bites - 0.08) { Presses(); if (_clean) clean++; } if (!shot && _cut >= 4) { shot = true; await snap("1-cutting"); } await wait(0.005); }
++            took = _time - from; await wait(1.1); if (n == 0) await snap("2-falling"); await wait(1.5); if (n == 0) await snap("3-down"); felled++; GD.Print($"axe: tree {n + 1} in {took:0.0} s with {clean} clean strokes, told '{string.Join(" / ", _told)}'"); await wait(1);
++        }
++        await wait(0.5); await snap("4-after"); await Till(() => _others > 0, 30); await wait(1); await snap("5-somebody-else"); GD.Print($"axe: {felled} felled, {_others} seen felled by others, {_visit.Stands.Purse}");
++    }
++}
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index b91e79d3..9202d08e 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -113,7 +113,7 @@ public partial class OnlineMain : Node3D
+ 
+         var before = _me.Feet; var wish = Typing || Rooted ? Vector3.Zero : Wish(); bool run = !Typing && Input.IsKeyPressed(Key.Shift) || _blunders;
+         Busying(wish); Fighting((float)delta); _me.Swifter = _visit.Stands.Swifter; _me.Seat = _visit.Stands.Along.Riding ? Saddle : 0;
+-        StandInTheWay(); Feeling((float)delta, ref wish, ref run); if (_visit.Gone == null) _me.Step((float)delta, wish, run);
++        StandInTheWay(); Felling((float)delta, ref wish, ref run); Feeling((float)delta, ref wish, ref run); if (_visit.Gone == null) _me.Step((float)delta, wish, run);
+         if (Protocol.Deep(_visit.Land, _frame, MyPoint) && !Protocol.Deep(_visit.Land, _frame, new Point(before.X, -before.Z))) { _me.GlobalPosition = before; _me.Goal = null; }
+         if (_time >= _stoodAt + 1 / 15.0)
+         {
+@@ -134,7 +134,7 @@ public partial class OnlineMain : Node3D
+     /// <summary>Shows them at what the server says they are busy with. A step away ends it, here at once and there a moment later.</summary>
+     void Busying(Vector3 wish)
+     {
+-        var doing = _visit.Stands.Doing;
++        var doing = _visit.Stands.Doing; if (_tree != null) return;
+         if (doing == Busy.None) { if (_busySince != -1) { _busySince = -1; _me.Rest(); _me.Held = Tool.None; } return; }
+         if (_busySince == -1) { _busySince = _time; _hammered = 0; _me.Goal = null; _me.Held = doing switch { Busy.Fell or Busy.Clear or Busy.Split => Tool.Axe, Busy.Raise => Tool.Hammer, Busy.Fish or Busy.Hunt => Tool.Spear, _ => Tool.None }; }
+         if (wish != Vector3.Zero || _me.Goal != null) { _busySince = -2; _me.Rest(); _me.Held = Tool.None; }
+@@ -200,7 +200,7 @@ public partial class OnlineMain : Node3D
+             else if (key.Keycode == Key.Escape) { if (_speak.Visible) { _speak.Visible = false; _speak.ReleaseFocus(); } else if (_note.Visible) { _note.Visible = false; _note.ReleaseFocus(); } else if (_longOpen) LongRun(false); else if (_guide) Guide(false); else _visit.Do("close"); }
+             else if (key.Keycode == Key.F1) Guide(!_guide);
+             else if (key.Keycode == Key.F2 && !Typing) { _note.Visible = true; _note.GrabFocus(); GetViewport().SetInputAsHandled(); }
+-            else if (key.Keycode == Key.F) _visit.Do("use"); else if (key.Keycode == Key.J) _visit.Do("mine"); else if (key.Keycode == Key.H) _visit.Do("hunt"); else if (key.Keycode == Key.C) _visit.Do("gather"); else if (key.Keycode == Key.U) _visit.Do("split"); else if (key.Keycode == Key.I) LongRun(!_longOpen); else if (key.Keycode == Key.O) NextAim(); else if (key.Keycode == Key.L) _visit.Do("land"); else if (key.Keycode == Key.K) _visit.Do("shop"); else if (key.Keycode == Key.X) _visit.Do("horse"); else if (key.Keycode == Key.G) _visit.Do("arm"); else if (key.Keycode == Key.V) Strike(_me.Facing); else if (key.Keycode == Key.Space && !Typing) Dodge(); else if (key.Keycode == Key.F9) { _sounds.On = !_sounds.On; _hud.Flash(_sounds.On ? "Sound is on." : "Sound is off."); }
++            else if (key.Keycode == Key.F) { if (!AtTree()) _visit.Do("use"); } else if (key.Keycode == Key.J) _visit.Do("mine"); else if (key.Keycode == Key.H) _visit.Do("hunt"); else if (key.Keycode == Key.C) _visit.Do("gather"); else if (key.Keycode == Key.U) _visit.Do("split"); else if (key.Keycode == Key.I) LongRun(!_longOpen); else if (key.Keycode == Key.O) NextAim(); else if (key.Keycode == Key.L) _visit.Do("land"); else if (key.Keycode == Key.K) _visit.Do("shop"); else if (key.Keycode == Key.X) _visit.Do("horse"); else if (key.Keycode == Key.G) _visit.Do("arm"); else if (key.Keycode == Key.V) Strike(_me.Facing); else if (key.Keycode == Key.Space && !Typing) Dodge(); else if (key.Keycode == Key.F9) { _sounds.On = !_sounds.On; _hud.Flash(_sounds.On ? "Sound is on." : "Sound is off."); }
+             else if (key.Keycode == Key.F11) DisplayServer.WindowSetMode(DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
+         }
+     }
+@@ -223,6 +223,7 @@ public partial class OnlineMain : Node3D
+         if (OS.GetCmdlineUserArgs().Contains("--raising")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Raising(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--hut") ? "hut" : "house"); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--aims")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Aimless(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--plot")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Plotting(Wait, Snap); GetTree().Quit(0); return; }
++        if (OS.GetCmdlineUserArgs().Contains("--axe")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Axing(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--hoods")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(9); await Hoods(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--guide")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); Guide(true); await Wait(1); await Snap("1-guide"); Guide(false); _note.Visible = true; _note.Text = "I could not find the well."; await Wait(0.5); await Snap("2-note"); _note.EmitSignal(LineEdit.SignalName.TextSubmitted, _note.Text); await Wait(1.5); await Snap("3-noted"); GD.PrintErr($"guide: told '{string.Join(" / ", _told)}'"); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--gift")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Gift(Wait, Snap); GetTree().Quit(0); return; }
+diff --git a/godot/Puffs.cs b/godot/Puffs.cs
+new file mode 100644
+index 00000000..b95c7441
+--- /dev/null
++++ b/godot/Puffs.cs
+@@ -0,0 +1,18 @@
++using Godot;
++using System.Collections.Generic;
++namespace LivingWorld.View;
++
++/// <summary>Bursts of something small: blood, chips of wood, leaves. A few of them are made once and used over and over.</summary>
++public partial class Puffs : Node3D
++{
++    readonly Queue<CpuParticles3D> _all = new();
++    public void Burst(Vector3 at, Color colour, int count, Vector3 toward, float size, float seconds, float wide = 0.1f)
++    {
++        CpuParticles3D p; if (_all.Count < 10) AddChild(p = new CpuParticles3D { OneShot = true, Emitting = false, Explosiveness = 0.95f, LocalCoords = false, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off, Gravity = new Vector3(0, -11, 0), Spread = 32, EmissionShape = CpuParticles3D.EmissionShapeEnum.Sphere, Mesh = new BoxMesh { Size = Vector3.One, Material = new StandardMaterial3D { VertexColorUseAsAlbedo = true, Roughness = 0.6f } } }); else p = _all.Dequeue();
++        _all.Enqueue(p); p.GlobalPosition = at; p.Amount = count; p.Lifetime = seconds; p.Color = colour; p.EmissionSphereRadius = wide; p.Direction = toward.Normalized(); p.InitialVelocityMin = toward.Length() * 0.5f; p.InitialVelocityMax = toward.Length() * 1.4f; p.ScaleAmountMin = size * 0.5f; p.ScaleAmountMax = size * 1.3f; p.Restart();
++    }
++    /// <summary>What flies up where a tree strikes the ground.</summary>
++    public void Leaves(Vector3 at) => Burst(at, new Color(0.24f, 0.27f, 0.13f), 40, Vector3.Up * 2.5f, 0.12f, 1.2f, 3);
++    /// <summary>What an axe strikes out of a tree, towards whoever swings it.</summary>
++    public void Chips(StandingTree tree, Vector3 from, bool clean) { var toward = (from - tree.At).Normalized(); Burst(tree.At + toward * 0.35f * tree.Size + new Vector3(0, 0.9f, 0), new Color(0.72f, 0.55f, 0.33f), clean ? 20 : 8, toward * 2.6f + Vector3.Up * 2, 0.075f, 0.8f); }
++}
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index c4624bbc..defdc6cd 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -23,7 +23,7 @@ public readonly record struct Thing(Job Craft, float X, float Y, float Built, in
+     public static readonly string[] Kit = { "", "chest_ironbound", "bed", "fireplace_stone", "bar_counter" };
+ }
+ /// <summary>How things stand with a player: what F would do here, their purse and pack, the way to a job, and what they are busy with.</summary>
+-public sealed record Standing(string Prompt, string Purse, string Way, Point To, Busy Doing, Along Along, float Swifter, Arm Arm, bool Limps, int Planks, int Blocks, bool Hooded, Chalk Chalk = default);
++public sealed record Standing(string Prompt, string Purse, string Way, Point To, Busy Doing, Along Along, float Swifter, Arm Arm, bool Limps, int Planks, int Blocks, bool Hooded, Chalk Chalk = default, float Pace = 0);
+ 
+ /// <summary>
+ /// What a player does with the people of the land: buying, selling, jobs, beds, a stall, wood and wild food. Everything is worked out
+@@ -32,9 +32,10 @@ public sealed record Standing(string Prompt, string Purse, string Way, Point To,
+ /// </summary>
+ sealed partial class Dealings
+ {
+-    const double PersonReach = 3, StallReach = 4.5, DoorReach = 3.5, WellReach = 8, Strays = 0.6, FellSeconds = 6, SeekSeconds = 7, SpellSeconds = 7, SpillReach = 2.2;
++    const double PersonReach = 3, StallReach = 4.5, DoorReach = 3.5, WellReach = 8, Strays = 0.6, SeekSeconds = 7, SpellSeconds = 7, SpillReach = 2.2;
+     /// <summary>A step back is no reason for a page to close.</summary>
+     const double Slack = 2;
++    // Asked of the land itself: what is drawn may be some days old, and nobody should cut at what is no longer there.
+     const int WoodToFell = 12;
+ 
+     readonly RealmFrames _frames; readonly Realm _realm; public readonly Settler Me;
+@@ -104,7 +105,7 @@ sealed partial class Dealings
+         if (OnGround() is { } on) return (on.Works ? Hand.Ground : Hand.Nothing, 0, null, on.Prompt);
+         if (_realm.HearthOf(Me, At) != null) return (Hand.Home, 0, null, "F  see to your hearth");
+         if (_realm.ByWater(At)) return (Hand.Water, 0, null, "F  fish  ·  C  gather what grows");
+-        if (Sim.Land.At(At) is >= 0 and var c2 && c2 < Now.Trees.Length && Now.Trees[c2] >= WoodToFell) return (Hand.Tree, 0, null, "F  fell a tree  ·  H  hunt  ·  C  gather what grows" + (Me.Has(Ware.Log) > 0 ? "  ·  U  split logs into planks" : ""));
++        if (Sim.Land.At(At) is >= 0 and var c2 && _realm.Land.Trees[c2] >= WoodToFell) return (Hand.Tree, 0, null, "F  fell a tree  ·  H  hunt  ·  C  gather what grows" + (Me.Has(Ware.Log) > 0 ? "  ·  U  split logs into planks" : ""));
+         return (Hand.Nothing, 0, null, "");
+     }
+     IEnumerable<Undertaking> Mine() => _realm.Tasks.Where(t => t.Who == Me && t.State == JobState.Open);
+@@ -130,7 +131,7 @@ sealed partial class Dealings
+         if (_toLand is { } to && (to.Holder?.Keeper != Me || Map.Distance(to.At, At) < 6)) _toLand = null;
+         string way = _toLand != null ? "your strip" : _marchAt != null && _march != null ? $"the trolls, by {By(_march)}" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {Realm.Counted(t.Job.Count - t.Did, t.Job.What)}" : "";
+         string purse = $"{Me.Coins:N0} coins  ·  {Me.Weight} of {Me.Limit} kg{(Me.DaysHungry > 0 ? $"  ·  hungry, {Me.DaysHungry} {(Me.DaysHungry == 1 ? "day" : "days")}" : "")}{(Me.DaysDry > 0 ? Me.DaysDry == 1 ? "  ·  thirsty" : $"  ·  parched, {Me.DaysDry} days" : "")}{(Me.Health < 100 ? $"  ·  {(Me.Limps ? "badly hurt" : "hurt")}, {Me.Health} of 100" : "")}{(Me.Hooded ? "  ·  hood up" : "")}";
+-        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy != Busy.None ? "" : Look().Prompt, purse, way, _toLand?.At ?? (_march != null ? _marchAt : null) ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse), (float)Me.Swifter, InHand, Me.Limps, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk);
++        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy != Busy.None ? "" : Look().Prompt, purse, way, _toLand?.At ?? (_march != null ? _marchAt : null) ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse), (float)Me.Swifter, InHand, Me.Limps, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace);
+     }
+ 
+     // ---- what takes a while ----
+@@ -143,7 +144,7 @@ sealed partial class Dealings
+         if (_busy == Busy.None) return; if (Map.Distance(At, _busyAt) > Strays) { _busy = Busy.None; return; } if (now < _busyUntil) return;
+         var what = _busy; _busy = Busy.None;
+         if (what == Busy.Raise) OnePiece(now); else if (what == Busy.Split) OnePlank(now);
+-        else if (what == Busy.Fell) { int logs = _realm.CutTree(Me, At, 3); _word = logs > 0 ? $"{logs} logs." : Me.RoomFor(Ware.Log) == 0 ? "You cannot carry any more." : "There is nothing left here worth felling."; }
++        else if (what == Busy.Fell) return;       // they have stopped cutting
+         else if (what is Busy.Till or Busy.Clear) OneSpell(now); else if (what == Busy.Mind) _word = _realm.Mind(Me, At).Say; else if (what == Busy.Craft) _word = _realm.WorkShop(Me, At).Say;
+         else _word = _realm.Seek(Me, what switch { Busy.Fish => Wild.Fish, Busy.Hunt => Wild.Game, _ => Wild.Greens }, At).Say;
+     }
+@@ -315,7 +316,7 @@ sealed partial class Dealings
+             case "raise": Raise(now); return;
+             case "gather": Begin(Busy.Gather, now, SeekSeconds); return;
+         }
+-        if (SwapDo(what) || AimDo(what)) return;
++        if (TreeDo(what, now) || SwapDo(what) || AimDo(what)) return;
+         if (!_offered.Contains(what)) { _word = "That has changed."; return; }
+         // Only what this server wrote on this player's page comes this far, so it can be taken apart as it was put together. They may have walked on since.
+         if (Write() == null) { _word = "You are too far away."; return; }
+@@ -388,7 +389,7 @@ sealed partial class Dealings
+             case Hand.Herd: Begin(Busy.Mind, now, SpellSeconds); break;
+             case Hand.Ground: Till(now); break;
+             case Hand.Water: Begin(Busy.Fish, now, SeekSeconds); break;
+-            case Hand.Tree: Begin(Busy.Fell, now, FellSeconds); break;
++            case Hand.Tree: _word = "There is nothing left here worth felling."; break;     // a tree is asked for by itself: see TreeDo
+         }
+     }
+ }
+diff --git a/src/LivingWorld.Net/DealingsFell.cs b/src/LivingWorld.Net/DealingsFell.cs
+new file mode 100644
+index 00000000..a8012231
+--- /dev/null
++++ b/src/LivingWorld.Net/DealingsFell.cs
+@@ -0,0 +1,39 @@
++using System.Globalization;
++using LivingWorld.Sim;
++namespace LivingWorld.Net;
++
++// Bringing a tree down, stroke by stroke. Which trees stand in a wood is only drawn, so the player's game says which of them it is and how
++// large; the server sees to it that there is wood there, within an axe's reach, and that nobody cuts faster than their arms allow. Whether
++// a stroke was a clean one is the game's own word too: over a slow line only that end can tell. The most it can ever bring is twice the pace.
++sealed partial class Dealings
++{
++    double _cutSince, _cut, _needs; float _treeSize; Point _tree; int _strokes;
++    const double TreeReach = 4, StrokeTakes = Labour.StrokeSeconds * Realm.FellingEase, GivesUp = 40;
++    /// <summary>Set when a tree has come down by their hand, until the server has told them.</summary>
++    public bool Downed { get; set; }
++    /// <summary>Set when there turned out to be no wood where they cut, until the server has told them.</summary>
++    public bool Barren { get; set; }
++    /// <summary>Set when they have got better at something, until the server has told them.</summary>
++    public bool Bettered { get; set; }
++    /// <summary>How fast they cut: strokes for every one of somebody who has only just taken up an axe.</summary>
++    float Pace => _busy == Busy.Fell ? (float)Mastery.Fells(Me.CraftSkill(Job.Woodcutter)) : 0;
++
++    /// <summary>True if what they ask for had to do with a tree.</summary>
++    bool TreeDo(string what, double now)
++    {
++        if (what is "cut:0" or "cut:1") { if (_busy == Busy.Fell) Cuts(what == "cut:1", now); return true; }
++        if (!what.StartsWith("tree:")) return false; var w = what.Split(':'); if (_busy != Busy.None) return true;
++        if (w.Length != 4 || !Number(w[1], out double size) || !Number(w[2], out double x) || !Number(w[3], out double y) || size is not (>= 0.9 and <= 2.1)) { _word = "That has changed."; return true; }
++        var at = new Point(x, y); int c = Sim.Land.At(at); if (Map.Distance(at, At) > TreeReach || c < 0 || _realm.Land.Trees[c] < WoodToFell) { Barren = true; _word = "There is nothing left here worth felling."; return true; }
++        if (Me.RoomFor(Ware.Log) == 0) { _word = "You cannot carry any more."; return true; }
++        Begin(Busy.Fell, now, GivesUp); (_tree, _treeSize, _cut, _needs, _cutSince, _strokes) = (at, (float)size, 0, Realm.StrokesFor((float)size), now, 0); return true;
++        static bool Number(string s, out double n) => double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out n) && double.IsFinite(n);
++    }
++    void Cuts(bool clean, double now)
++    {
++        // Strokes may come in together after the line has stuck, so they are counted from the first and not from the last.
++        if (_strokes + 1 > (now - _cutSince) * Pace / StrokeTakes * 1.1 + 1) return; _strokes++; _cut += clean ? 2 : 1; if (_cut < _needs) return;
++        _busy = Busy.None; var (logs, level) = _realm.BringDown(Me, _tree, Realm.LogsOf(_treeSize)); if (logs == 0) { Barren = Me.RoomFor(Ware.Log) > 0; _word = Me.RoomFor(Ware.Log) == 0 ? "You cannot carry any more." : "There is nothing left here worth felling."; return; }
++        Downed = true; Bettered = level > 0; _word = $"The tree comes down. {logs} logs." + (level > 0 ? $" You are getting better with an axe in the woods: {Mastery.InWords(Me.CraftSkill(Job.Woodcutter))} (level {level})." : "");
++    }
++}
+diff --git a/src/LivingWorld.Net/HostFray.cs b/src/LivingWorld.Net/HostFray.cs
+index 4084087a..bd655a70 100644
+--- a/src/LivingWorld.Net/HostFray.cs
++++ b/src/LivingWorld.Net/HostFray.cs
+@@ -9,6 +9,8 @@ public enum Blow : byte
+     Struck, Caught, Down, Held, Freed,
+     /// <summary>A blow of ours has landed; one has landed that was a heavy one; one of theirs came down where we had just sprung from; and we are better with what is in hand than we were.</summary>
+     Lands, LandsHard, Slipped, Better,
++    /// <summary>The tree we cut at has come down; there is no wood left where we would cut.</summary>
++    TreeDown, NoTree,
+ }
+ /// <summary>How a player's body is: health and breath from 0 to 1, the seconds left of an opening, and what the next blow takes of breath and time.</summary>
+ public readonly record struct Body(float Health, float Breath, float Opening, float Costs, float Seconds);
+diff --git a/src/LivingWorld.Net/HostPeople.cs b/src/LivingWorld.Net/HostPeople.cs
+index 0d9b22e0..c9a0e17d 100644
+--- a/src/LivingWorld.Net/HostPeople.cs
++++ b/src/LivingWorld.Net/HostPeople.cs
+@@ -69,7 +69,8 @@ public sealed partial class Host
+                 while (g.Wants.TryDequeue(out var what)) if (what == "arm") NextArm(g); else if (!g.Brawl.Rooted(_time)) { d.Do(what, _time); if (what.StartsWith("heart:") || what.StartsWith("way:")) g.AimedAt = -9; }
+                 d.Goes(_time);
+                 if (did || d.Stale || d.Reading && _time >= g.PagedAt + 1 || !d.Reading && g.Shown != null) { d.Stale = false; ShowPage(g); }
+-                var s = d.Stands(); if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); w.Put((byte)s.Arm); w.Put(s.Limps); w.Put(s.Planks); w.Put(s.Blocks); w.Put(s.Hooded); w.Put(s.Chalk.Plan); w.Put(s.Chalk.Yard); w.Put(s.Chalk.X); w.Put(s.Chalk.Z); w.Put(s.Chalk.Turns); Send(g, w); }
++                if (d.Downed) { d.Downed = false; Tell(g, Blow.TreeDown); } if (d.Barren) { d.Barren = false; Tell(g, Blow.NoTree); } if (d.Bettered) { d.Bettered = false; Tell(g, Blow.Better); }
++                var s = d.Stands(); if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); w.Put((byte)s.Arm); w.Put(s.Limps); w.Put(s.Planks); w.Put(s.Blocks); w.Put(s.Hooded); w.Put(s.Chalk.Plan); w.Put(s.Chalk.Yard); w.Put(s.Chalk.X); w.Put(s.Chalk.Z); w.Put(s.Chalk.Turns); w.Put(s.Pace); Send(g, w); }
+                 if (_time >= g.PeggedAt + 0.4) TellPegs(g);
+                 if (d.Word() is { } word) { var w = new NetDataWriter(); w.Put((byte)Tells.Word); w.Put(word); Send(g, w); }
+             }
+diff --git a/src/LivingWorld.Net/Protocol.cs b/src/LivingWorld.Net/Protocol.cs
+index b583d0cb..b1ce9929 100644
+--- a/src/LivingWorld.Net/Protocol.cs
++++ b/src/LivingWorld.Net/Protocol.cs
+@@ -22,7 +22,7 @@ public static class Protocol
+     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
+     /// <summary>The longest password a land can have, in letters.</summary>
+     public const int PasswordAtMost = 64;
+-    const int Version = 23;
++    const int Version = 24;
+     /// <summary>How many of the last steps a player's game tells of each time.</summary>
+     internal const int Steps = 6;
+ 
+diff --git a/src/LivingWorld.Net/Visit.cs b/src/LivingWorld.Net/Visit.cs
+index aecc8475..55739ba9 100644
+--- a/src/LivingWorld.Net/Visit.cs
++++ b/src/LivingWorld.Net/Visit.cs
+@@ -173,7 +173,7 @@ public sealed class Visit : IDisposable
+                 else if (on > _hour && _hours.ContainsKey(on) && Now != null) { foreach (long old in _hours.Keys.Where(h => h < on).ToList()) _hours.Remove(old); _hour = on; Part = part; Turn(_hours[on]); }
+                 return;
+             case Tells.Put: _puts = from.GetInt(); _steps.Clear(); _stepped = 0; At = new Point(from.GetFloat(), from.GetFloat()); Put?.Invoke(At); return;
+-            case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat(), (Arm)from.GetByte(), from.GetBool(), from.GetInt(), from.GetInt(), from.GetBool(), new Chalk(from.GetByte(), from.GetInt(), from.GetFloat(), from.GetFloat(), from.GetByte())); return;
++            case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat(), (Arm)from.GetByte(), from.GetBool(), from.GetInt(), from.GetInt(), from.GetBool(), new Chalk(from.GetByte(), from.GetInt(), from.GetFloat(), from.GetFloat(), from.GetByte()), from.GetFloat()); return;
+             case Tells.Things: var things = new Thing[from.GetByte()]; for (int i = 0; i < things.Length; i++) things[i] = new((Job)from.GetShort(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetInt(), from.GetInt(), (Own)from.GetByte()); Things = things; return;
+             case Tells.Page: Page = Protocol.UnpackPage(from.GetRemainingBytesMemory()); Paged?.Invoke(Page); return;
+             case Tells.Aims: Aims = Aims.Unpack(from.GetRemainingBytesMemory()); Aimed?.Invoke(); return;
+diff --git a/src/LivingWorld.Sim/Realm/RealmKeep.cs b/src/LivingWorld.Sim/Realm/RealmKeep.cs
+index 8d8e125a..41dd2eb2 100644
+--- a/src/LivingWorld.Sim/Realm/RealmKeep.cs
++++ b/src/LivingWorld.Sim/Realm/RealmKeep.cs
+@@ -48,6 +48,10 @@ public sealed partial class Realm
+         return found.Tried && who.Practise(craft, found.Count > 0 ? Mastery.PerFind : Mastery.PerMiss) is > 0 and var level ? found with { Say = $"{found.Say} You are getting better at this: {Mastery.InWords(who.CraftSkill(craft))} (level {level})." } : found;
+     }
+     /// <summary>Brings a tree down that somebody has cut through, for so many logs out of the wood here. Returns the logs in the pack and the level it brought them to, or 0.</summary>
++    /// <summary>How much slower a stroke at a tree is than one at a log, how many ordinary strokes a tree so large takes, and the logs that are in it. A tree is large from 1 to 2.</summary>
++    public const float FellingEase = 1.15f;
++    public static float StrokesFor(float size) => 3 + 2.5f * size;
++    public static int LogsOf(float size) => (int)MathF.Round(1.4f + 1.8f * size);
+     public (int Logs, int Level) BringDown(Settler who, Point at, int logs) { int got = CutTree(who, at, logs); return (got, got > 0 ? who.Practise(Job.Woodcutter, Mastery.PerTree) : 0); }
+ 
+     Find Look(Settler who, Wild what, Point at)
+diff --git a/tests/LivingWorld.Net.Tests/SharedDealings.cs b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+index 58ad30d0..ec8e4c8b 100644
+--- a/tests/LivingWorld.Net.Tests/SharedDealings.cs
++++ b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+@@ -192,8 +192,16 @@ public class SharedDealings
+     public void ATreeTakesAWhileAndWalkingOffLeavesItStanding()
+     {
+         var t = new Two(); var land = t.Realm.Land; int c = Enumerable.Range(0, t.A.Now.Trees.Length).First(i => t.A.Now.Trees[i] > 60 && Clear(i)); t.A.At = Sim_(c);
+-        Assert.Contains("fell a tree", t.A.Stands().Prompt); t.Do(t.A, "use"); Assert.Equal(Busy.Fell, t.A.Doing); t.Wait(t.A, 3); Assert.Equal(0, t.A.Me.Has(Ware.Log)); t.A.At = new(t.A.At.X + 2, t.A.At.Y); t.Wait(t.A, 4); Assert.Equal(Busy.None, t.A.Doing); Assert.Equal(0, t.A.Me.Has(Ware.Log));
+-        t.A.At = Sim_(c); t.Do(t.A, "use"); t.Do(t.A, "use"); t.Wait(t.A, 7); Assert.Equal(3, t.A.Me.Has(Ware.Log)); t.Wait(t.A, 7); Assert.Equal(3, t.A.Me.Has(Ware.Log));
++        var tree = new Point(t.A.At.X + 1.5, t.A.At.Y); string ask = FormattableString.Invariant($"tree:1.5:{tree.X}:{tree.Y}"); int logs = Realm.LogsOf(1.5f); Assert.Contains("fell a tree", t.A.Stands().Prompt);
++        // Not one a long way off, nor one larger than trees are.
++        foreach (string odd in new[] { FormattableString.Invariant($"tree:1.5:{tree.X + 9}:{tree.Y}"), FormattableString.Invariant($"tree:9:{tree.X}:{tree.Y}"), "tree:NaN:0:0", "tree:1.5", "tree:::", "cut:1", "cut:7" }) { t.Do(t.A, odd); Assert.Equal(Busy.None, t.A.Doing); }
++        // Hacking away without a pause gets nobody further than their arms allow, and a step away ends it.
++        t.Do(t.A, ask); Assert.Equal(Busy.Fell, t.A.Doing); Assert.True(t.A.Stands().Pace > 0.5); for (int i = 0; i < 50; i++) t.Do(t.A, "cut:1"); Assert.Equal(Busy.Fell, t.A.Doing); Assert.Equal(0, t.A.Me.Has(Ware.Log)); t.A.At = new(t.A.At.X + 2, t.A.At.Y); t.Wait(t.A, 1); Assert.Equal(Busy.None, t.A.Doing); t.A.At = Sim_(c);
++        // Seven strokes, or four clean ones.
++        foreach (var (cut, least, most) in new[] { ("cut:0", 6, 8), ("cut:1", 3, 5) })
++        {
++            int had = t.A.Me.Has(Ware.Log), n = 0; t.Do(t.A, ask); while (t.A.Doing == Busy.Fell && n < 20) { t.Wait(t.A, 1.2); t.Do(t.A, cut); n++; } Assert.InRange(n, least, most); Assert.Equal(had + logs, t.A.Me.Has(Ware.Log)); Assert.True(t.A.Downed); t.A.Downed = false;
++        }
+         bool Clear(int i) { t.A.At = Sim_(i); return t.A.Stands().Prompt.Contains("fell a tree"); }
+         static Point Sim_(int i) => LivingWorld.Sim.Land.Middle(i);
+     }
+-- 
+2.43.0
+

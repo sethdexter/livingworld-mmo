@@ -1,0 +1,77 @@
+From 6f10a541bd3215b3127491394b8ec24ec2d114c3 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 04:24:36 +0000
+Subject: [PATCH] The house pieces are read once for the whole game, and
+ pictures of online runs land where they are asked for
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/Houses.cs     | 2 +-
+ godot/Kit.cs        | 9 ++++++++-
+ godot/OnlineDoor.cs | 2 +-
+ godot/OnlineMain.cs | 2 +-
+ 4 files changed, 11 insertions(+), 4 deletions(-)
+
+diff --git a/godot/Houses.cs b/godot/Houses.cs
+index 911ac9852..6bf92dd69 100644
+--- a/godot/Houses.cs
++++ b/godot/Houses.cs
+@@ -83,7 +83,7 @@ public partial class Houses : Node3D
+ 
+     public override void _Ready()
+     {
+-        _kit = Kit.Load();
++        _kit = Kit.Shared;
+         _long = _kit.Plans["house_long"]; _inn = _kit.Plans["inn"]; _shop = _kit.Plans["shop"];
+         // A plan the kit does not have is left out, so an older kit still makes a town.
+         (KitPlan, float)[] Shares(params (string Plan, float Share)[] shares)
+diff --git a/godot/Kit.cs b/godot/Kit.cs
+index 5bad28c25..a8879c450 100644
+--- a/godot/Kit.cs
++++ b/godot/Kit.cs
+@@ -409,7 +409,14 @@ public sealed class Kit
+     }
+     Vector4 _sight;
+ 
+-    public static Kit Load()
++    static Kit? _one;
++    /// <summary>
++    /// The kit, read once for as long as the game runs: every land is built of the same pieces. Reading it again on the way from one land to
++    /// another took its time, and could meet the engine putting away the last one.
++    /// </summary>
++    public static Kit Shared { get { var kit = _one ??= Load(); kit.SetSight(Vector4.Zero); return kit; } }
++
++    static Kit Load()
+     {
+         var kit = new Kit();
+         using var doc = JsonDocument.Parse(FileAccess.GetFileAsString("res://kit/kit.json"));
+diff --git a/godot/OnlineDoor.cs b/godot/OnlineDoor.cs
+index 52b2b6193..7453a3c83 100644
+--- a/godot/OnlineDoor.cs
++++ b/godot/OnlineDoor.cs
+@@ -176,7 +176,7 @@ public partial class DoorRun : Node
+     public required string Dir; public string? Join; public bool Closes, Own, Far; public string Password = "";
+     public override async void _Ready()
+     {
+-        Directory.CreateDirectory(Dir); bool well = true;
++        Dir = Path.GetFullPath(Dir); Directory.CreateDirectory(Dir); bool well = true;
+         async Task Wait(double s) => await ToSignal(GetTree().CreateTimer(s), SceneTreeTimer.SignalName.Timeout);
+         async Task Snap(string name) { if (DisplayServer.GetName() == "headless") return; await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(Path.Combine(Dir, name + ".jpg"), 0.9f); }
+         async Task<T?> Until<T>(Func<T?> what, double s) where T : class { for (ulong end = Time.GetTicksMsec() + (ulong)(s * 1000); Time.GetTicksMsec() < end;) { if (what() is { } got) return got; await Wait(0.2); } return null; }
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index 854f70856..32d9925c9 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -193,7 +193,7 @@ public partial class OnlineMain : Node3D
+     /// <summary>For trying it without hands: waits for another player, takes pictures while both walk, says a word, and leaves.</summary>
+     async void RunShots(string dir)
+     {
+-        System.IO.Directory.CreateDirectory(dir); var lean = _lean; _lean = Vector2.Zero;
++        dir = System.IO.Path.GetFullPath(dir); System.IO.Directory.CreateDirectory(dir); var lean = _lean; _lean = Vector2.Zero;
+         async Task Wait(double s) { double until = _time + s; while (_time < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+         async Task Snap(string name) { if (DisplayServer.GetName() == "headless") return; await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f); }
+         if (OS.GetCmdlineUserArgs().Contains("--blunder")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Blunder(Wait, Snap); GetTree().Quit(0); return; }
+-- 
+2.43.0
+

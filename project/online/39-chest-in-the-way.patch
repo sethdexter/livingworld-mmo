@@ -1,0 +1,58 @@
+From 5bb4b5a665a02b35f361b586cdc7eaf587f82a03 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 07:22:55 +0000
+Subject: [PATCH] Online, a keeper is warned of a chest in somebody's way
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ src/LivingWorld.Net/DealingsChest.cs          |  3 ++-
+ tests/LivingWorld.Net.Tests/SharedBuilding.cs | 11 +++++++++++
+ 2 files changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/src/LivingWorld.Net/DealingsChest.cs b/src/LivingWorld.Net/DealingsChest.cs
+index c6669e8..811af47 100644
+--- a/src/LivingWorld.Net/DealingsChest.cs
++++ b/src/LivingWorld.Net/DealingsChest.cs
+@@ -28,6 +28,7 @@ sealed partial class Dealings
+     /// <summary>On the page about themselves: the chest they stand at, or what one would take here, and where theirs stand.</summary>
+     void ChestRows(List<Line> rows)
+     {
++        if (Me.ChestLostOn >= 0 && _realm.Day - Me.ChestLostOn is >= 0 and < 30) rows.Add(new($"[color=#c9a227]{Me.ChestLost}[/color]"));
+         if (_realm.ChestOf(Me, At) is { } here) { ChestRows(rows, here); return; }
+         string? why = _realm.WhyNoChest(Me, At); bool floor = why == null || !why.StartsWith("A chest wants") && !why.StartsWith("A chest stands") && !why.StartsWith("Something stands");
+         if (floor) rows.Add(new($"A chest on this floor would keep what you put in it off your back: {Realm.PlanksForAChest} planks, a tool and a quarter of the day.{(why != null ? "\n" + Faint(why) : "")}", new Knob("chestmake", "Make a chest", why == null)));
+@@ -41,7 +42,7 @@ sealed partial class Dealings
+         > 0.01 => "Part of the room is open to the sky.",
+         _ => shut > 0.2 ? "Walls stand by it, but it is open to the sky." : "Nothing stands round it or over it."
+     };
+-    static string News(Chest c) => c.Word != "" ? $"\n[color=#c9a227]{c.Word}[/color]" : "";
++    string News(Chest c) => (c.Word != "" ? $"\n[color=#c9a227]{c.Word}[/color]" : "") + (_realm.DaysToClear(c) is { } days ? $"\n[color=#c9a227]The {_realm.NameOf(_realm.Families[c.InWayOf])} family use the ground it stands on now, and it is in their way. {(days > 1 ? $"In {days} days" : days == 1 ? "Tomorrow" : "Today")} they break it up and keep what is in it. Empty it and take it apart before then.[/color]" : "");
+     void ChestRows(List<Line> rows, Chest c)
+     {
+         var inside = Enum.GetValues<Ware>().Where(w => c.Has(w) > 0).ToList(); var stowed = c.Stowed.ToList(); double within = _realm.Within(c);
+diff --git a/tests/LivingWorld.Net.Tests/SharedBuilding.cs b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+index 64a5924..c40c771 100644
+--- a/tests/LivingWorld.Net.Tests/SharedBuilding.cs
++++ b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+@@ -93,6 +93,17 @@ public class SharedBuilding
+         b.Do("chestin:" + (int)Ware.Bread); Assert.True(Until(host, both, () => chest.Has(Ware.Bread) == 5)); a.Do("chestshare:0"); Assert.True(Until(host, both, () => !chest.Shared)); b.Do("chestout:" + (int)Ware.Bread); Until(host, both, () => false, 0.5); Assert.Equal(5, chest.Has(Ware.Bread)); Assert.True(Until(host, both, () => b.Page?.Title != "A friend's chest"));
+     }
+ 
++    /// <summary>A chest in the way of a household that has taken the ground into use: its keeper reads whose and how long, near it and from afar, and afterwards who has it.</summary>
++    [Fact]
++    public void AKeeperIsWarnedOfAChestInSomebodysWay()
++    {
++        var (host, a, b, both, ann, _, x, z) = Site(); using var h = host; using var p = a; using var q = b; var r = host.Realm; bool Says(Visit v, string what) => v.Page?.Lines.Any(l => l.Text.Contains(what)) == true;
++        a.PutUp(a.Who, "floor_plank", x + 1, z + 1, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 1))); ann.Take(Ware.Tool, 1); Place(host, a, new(x + 1, -(z + 1))); a.PutUp(a.Who, "chest_ironbound", x + 1, z + 1, 0, 0); Assert.True(Until(host, both, () => r.Chests.Count == 1)); var chest = r.Chests[0];
++        a.Do("mine"); Assert.True(Until(host, both, () => Says(a, "In your chest"))); Assert.False(Says(a, "in their way")); void Set(object on, string what, object to) => on.GetType().GetProperty(what)!.SetValue(on, to); var f = r.Families.First(k => !k.Gone);
++        Set(chest, "InWaySince", r.Day - 10); Set(chest, "InWayOf", f.Id); string warns = $"The {r.NameOf(f)} family use the ground"; Assert.True(Until(host, both, () => Says(a, warns) && Says(a, $"In {r.DaysToClear(chest)} days"))); a.Do("close"); Place(host, a, new(x + 1, -(z + 12))); Until(host, both, () => false, 0.4); a.Do("mine"); Assert.True(Until(host, both, () => Says(a, "You have a chest") && Says(a, warns)));
++        b.Do("mine"); Assert.True(Until(host, both, () => b.Page != null)); Assert.False(Says(b, "in their way")); Set(ann, "ChestLost", "Broken up by somebody."); Set(ann, "ChestLostOn", r.Day); Assert.True(Until(host, both, () => Says(a, "Broken up by somebody."))); Assert.False(Says(b, "Broken up"));
++    }
++
+     /// <summary>A bed from the page and a hearth from the build menu, seen by both. Night finds its keeper in it, and nobody else may take it apart.</summary>
+     [Fact]
+     public void ABedAndAHearthOfOnesOwnAreSleptBy()
+-- 
+2.43.0
+

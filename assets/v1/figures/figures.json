@@ -1,0 +1,496 @@
+{
+ "units": "metres, Y up, figures face +Z, origin between the feet",
+ "material": "one shared material, texture figures_atlas.png (4 x 4 tiles)",
+ "tint": "COLOR_0 is white on cloth that takes a per-person colour (painted light or mid grey) and black elsewhere; figures_tint_mask.png marks the same tiles in atlas space",
+ "atlas_tiles": [
+  "cloth",
+  "cloth_dark",
+  "skin",
+  "face",
+  "leather",
+  "wood",
+  "metal",
+  "hair",
+  "troll_skin",
+  "troll_face",
+  "hide",
+  "linen"
+ ],
+ "animation": "no skeleton: rotate arm_*, leg_* and head about their node origins (joints); tool_r and club_r are children of arm_r. Animals: leg_fl, leg_fr, leg_bl, leg_br, tail; raven: wing_l, wing_r",
+ "figures": {
+  "townsman": {
+   "file": "figure_townsman.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "leg_l",
+    "arm_r",
+    "leg_r"
+   ],
+   "triangles": 192,
+   "height_m": 1.86,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.34,
+     0.02
+    ],
+    "arm_l": [
+     0.36,
+     1.33,
+     0.0
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "arm_r": [
+     -0.36,
+     1.33,
+     0.0
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ]
+   }
+  },
+  "townswoman": {
+   "file": "figure_townswoman.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "leg_l",
+    "arm_r",
+    "leg_r"
+   ],
+   "triangles": 180,
+   "height_m": 1.84,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.34,
+     0.02
+    ],
+    "arm_l": [
+     0.36,
+     1.33,
+     0.0
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "arm_r": [
+     -0.36,
+     1.33,
+     0.0
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ]
+   }
+  },
+  "guard": {
+   "file": "figure_guard.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "leg_l",
+    "arm_r",
+    "leg_r",
+    "tool_r"
+   ],
+   "triangles": 220,
+   "height_m": 2.65,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.34,
+     0.02
+    ],
+    "arm_l": [
+     0.36,
+     1.33,
+     0.0
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "arm_r": [
+     -0.36,
+     1.33,
+     0.0
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "tool_r": [
+     -0.36,
+     0.75,
+     0.12
+    ]
+   }
+  },
+  "builder": {
+   "file": "figure_builder.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "leg_l",
+    "arm_r",
+    "leg_r",
+    "tool_r"
+   ],
+   "triangles": 216,
+   "height_m": 1.87,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.34,
+     0.02
+    ],
+    "arm_l": [
+     0.36,
+     1.33,
+     0.0
+    ],
+    "leg_l": [
+     0.15,
+     0.85,
+     0.0
+    ],
+    "arm_r": [
+     -0.36,
+     1.33,
+     0.0
+    ],
+    "leg_r": [
+     -0.15,
+     0.85,
+     0.0
+    ],
+    "tool_r": [
+     -0.36,
+     0.75,
+     0.08
+    ]
+   }
+  },
+  "troll": {
+   "file": "figure_troll.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "leg_l",
+    "arm_r",
+    "leg_r"
+   ],
+   "triangles": 248,
+   "height_m": 3.3,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     2.32,
+     0.38
+    ],
+    "arm_l": [
+     1.08,
+     2.4,
+     0.05
+    ],
+    "leg_l": [
+     0.42,
+     1.2,
+     0.0
+    ],
+    "arm_r": [
+     -1.08,
+     2.4,
+     0.05
+    ],
+    "leg_r": [
+     -0.42,
+     1.2,
+     0.0
+    ]
+   }
+  },
+  "troll_warrior": {
+   "file": "figure_troll_warrior.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "arm_l",
+    "leg_l",
+    "arm_r",
+    "leg_r",
+    "club_r"
+   ],
+   "triangles": 320,
+   "height_m": 3.3,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     2.32,
+     0.38
+    ],
+    "arm_l": [
+     1.08,
+     2.4,
+     0.05
+    ],
+    "leg_l": [
+     0.42,
+     1.2,
+     0.0
+    ],
+    "arm_r": [
+     -1.08,
+     2.4,
+     0.05
+    ],
+    "leg_r": [
+     -0.42,
+     1.2,
+     0.0
+    ],
+    "club_r": [
+     -1.08,
+     0.95,
+     0.3
+    ]
+   }
+  },
+  "ox": {
+   "file": "figure_ox.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "leg_fl",
+    "leg_fr",
+    "leg_bl",
+    "leg_br",
+    "tail"
+   ],
+   "triangles": 108,
+   "height_m": 1.6,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.38,
+     0.95
+    ],
+    "leg_fl": [
+     0.29,
+     0.8,
+     0.85
+    ],
+    "leg_fr": [
+     -0.29,
+     0.8,
+     0.85
+    ],
+    "leg_bl": [
+     0.29,
+     0.8,
+     -0.85
+    ],
+    "leg_br": [
+     -0.29,
+     0.8,
+     -0.85
+    ],
+    "tail": [
+     0.0,
+     1.4,
+     -1.0
+    ]
+   }
+  },
+  "horse": {
+   "file": "figure_horse.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "leg_fl",
+    "leg_fr",
+    "leg_bl",
+    "leg_br",
+    "tail"
+   ],
+   "triangles": 108,
+   "height_m": 2.34,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     1.48,
+     0.95
+    ],
+    "leg_fl": [
+     0.17,
+     1.0,
+     0.85
+    ],
+    "leg_fr": [
+     -0.17,
+     1.0,
+     0.85
+    ],
+    "leg_bl": [
+     0.17,
+     1.0,
+     -0.85
+    ],
+    "leg_br": [
+     -0.17,
+     1.0,
+     -0.85
+    ],
+    "tail": [
+     0.0,
+     1.5,
+     -1.0
+    ]
+   }
+  },
+  "sheep": {
+   "file": "figure_sheep.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "leg_fl",
+    "leg_fr",
+    "leg_bl",
+    "leg_br",
+    "tail"
+   ],
+   "triangles": 84,
+   "height_m": 0.95,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     0.83,
+     0.5
+    ],
+    "leg_fl": [
+     0.21,
+     0.47,
+     0.44
+    ],
+    "leg_fr": [
+     -0.21,
+     0.47,
+     0.44
+    ],
+    "leg_bl": [
+     0.21,
+     0.47,
+     -0.44
+    ],
+    "leg_br": [
+     -0.21,
+     0.47,
+     -0.44
+    ],
+    "tail": [
+     0.0,
+     0.85,
+     -0.55
+    ]
+   }
+  },
+  "raven": {
+   "file": "figure_raven.gltf",
+   "nodes": [
+    "body",
+    "head",
+    "wing_l",
+    "wing_r"
+   ],
+   "triangles": 96,
+   "height_m": 0.51,
+   "joints": {
+    "body": [
+     0.0,
+     0.0,
+     0.0
+    ],
+    "head": [
+     0.0,
+     0.33,
+     0.1
+    ],
+    "wing_l": [
+     0.12,
+     0.34,
+     0.0
+    ],
+    "wing_r": [
+     -0.12,
+     0.34,
+     0.0
+    ]
+   }
+  }
+ }
+}

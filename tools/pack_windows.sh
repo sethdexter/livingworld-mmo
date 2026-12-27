@@ -1,11 +1,11 @@
 #!/bin/bash
 # Exports the Windows game and packs it for sending: a zip of the folder "Living World",
-# the same zip cut into 20 MB parts, and a zip of the source.
+# and the same zip cut into 20 MB parts. The source goes over by git.
 # usage: tools/pack_windows.sh <godot binary>     (run from the prototype folder)
 set -e
 godot=$1
 here=$(pwd)
-rm -rf out/windows "out/Living World" out/pack out/LivingWorld-windows.zip out/prototype-source.zip
+rm -rf out/windows "out/Living World" out/pack out/LivingWorld-windows.zip
 mkdir -p out/windows out/pack
 "$godot" --headless --path godot --export-release "Windows Desktop" "$here/out/windows/LivingWorld.exe" > out/export.log 2>&1
 test -s out/windows/LivingWorld.exe
@@ -25,7 +25,4 @@ sed 's/$/\r/' "tools/Play with friends.txt" > "out/windows/Play with friends.txt
 cp -r out/windows "out/Living World"
 (cd out && zip -q -r LivingWorld-windows.zip "Living World")
 (cd out && split -b 20m -d LivingWorld-windows.zip pack/LivingWorld-windows.zip.part)
-git ls-files -z | xargs -0 zip -q out/prototype-source.zip
-# The source goes over in parts too: a file sent to the PC may be 25 MB at most.
-(cd out && split -b 20m -d prototype-source.zip pack/prototype-source.zip.part)
-(cd out && sha256sum LivingWorld-windows.zip prototype-source.zip > sums.txt && cat sums.txt && ls -l pack)
+(cd out && sha256sum LivingWorld-windows.zip > sums.txt && cat sums.txt && ls -l pack)

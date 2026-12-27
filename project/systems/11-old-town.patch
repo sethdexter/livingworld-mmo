@@ -1,0 +1,1037 @@
+From a17e3ab72af83850d0b675378e2513e8ba775ee1 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 11:16:03 +0000
+Subject: [PATCH] Houses stand wall to wall, with lanes left where people walk
+
+Families build against a neighbour's side, back to back, round the corner or
+across a lane, on narrow fronts, and never shut in a door. The town's ground is
+known in 2 m cells, and paths turn sixteen ways.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ src/LivingWorld.Sim/Architect.cs           |  31 ++-
+ src/LivingWorld.Sim/Founding.cs            | 243 ++++++++++++++-------
+ src/LivingWorld.Sim/Frames.cs              |  10 +-
+ src/LivingWorld.Sim/Homes.cs               |  21 +-
+ src/LivingWorld.Sim/Map.cs                 |   2 +-
+ src/LivingWorld.Sim/Town.cs                |   6 +-
+ src/LivingWorld.Sim/Wayfinding.cs          | 125 +++++++----
+ src/LivingWorld.Sim/World.cs               |   1 -
+ tests/LivingWorld.Tests/HomesTests.cs      |  56 +++--
+ tests/LivingWorld.Tests/WayfindingTests.cs |   4 +-
+ 10 files changed, 323 insertions(+), 176 deletions(-)
+
+diff --git a/src/LivingWorld.Sim/Architect.cs b/src/LivingWorld.Sim/Architect.cs
+index e96079e..6d4a2e9 100644
+--- a/src/LivingWorld.Sim/Architect.cs
++++ b/src/LivingWorld.Sim/Architect.cs
+@@ -37,22 +37,23 @@ public static class Architect
+     /// The house a household would choose: of the shapes that fit the plot and hold everyone, the one that costs least
+     /// to their own way of thinking. Nobody draws what they cannot pay for; those with little make do with less room.
+     /// </summary>
+-    public static Design For(in Needs who)
++    public static Design For(in Needs who, in Pitch on)
+     {
+         int beds = Math.Max(1, (who.People + 1) / 2);
+         double each = who.Purse / (double)Math.Max(1, who.People);
+         int comfort = each < 2500 ? 0 : each < 7000 ? 1 : 2;
+         int room = beds + comfort;          // those who can pay for it like room to spare
+         Design best = default; double bestCost = double.MaxValue; int bestBeds = 0;
+-        for (int wide = 2; wide <= Widest; wide++)
++        for (int wide = 2; wide <= on.Wide; wide++)
+             for (int storeys = 1; storeys <= Tallest; storeys++)
+                 foreach (var behind in new[] { Behind.Nothing, Behind.LeanTo, Behind.Wing })
+                 {
+-                    var d = Shape(who, wide, storeys, behind, comfort);
+-                    if (!Allowed(d)) continue;
++                    var d = Shape(who, on, wide, storeys, behind, comfort);
++                    if (!Allowed(d) || !Fits(d, on)) continue;
+                     double cost = Cost(d);
+                     if (cost > who.Purse && !(wide == 2 && storeys == 1 && behind == Behind.Nothing)) continue;
+                     int holds = Math.Min(room, Sleeps(d));
++                    cost += (on.Wide - wide) * GapCosts;         // a gap in the row is a wall in the weather
+                     double felt = cost * (0.6 + 0.4 * World.Own(who.Seed, wide, 31) + 0.4 * World.Own(who.Seed, storeys, 32) + 0.3 * World.Own(who.Seed, (int)behind, 33));       // tastes differ
+                     if (holds > bestBeds || holds == bestBeds && felt < bestCost) { best = d with { Beds = Math.Min(beds, holds) }; bestCost = felt; bestBeds = holds; }
+                 }
+@@ -63,13 +64,13 @@ public static class Architect
+     /// The next thing a household would add to the house it has: a storey, more width, or something behind. The old
+     /// walls stay where they are. Null if nothing helps, or nothing they can pay for.
+     /// </summary>
+-    public static Design? Larger(Design now, Needs who)
++    public static Design? Larger(Design now, Needs who, Pitch on)
+     {
+         int beds = Math.Max(1, (who.People + 1) / 2);
+         Design? best = null; double bestCost = double.MaxValue;
+         void Try(Design d)
+         {
+-            if (!Allowed(d)) return;
++            if (!Allowed(d) || !Fits(d, on)) return;
+             d = d with { Beds = Math.Min(beds, Sleeps(d)) };
+             if (d.Beds <= now.Beds) return;
+             double extra = Math.Max(500, Cost(d) - Cost(now));
+@@ -85,12 +86,20 @@ public static class Architect
+         return best;
+     }
+ 
++    /// <summary>What leaving a cell of the front unbuilt counts for, in coins.</summary>
++    const double GapCosts = 5000;
++    static bool Fits(in Design d, in Pitch on) => d.Left >= on.Left && d.Left + d.Wide <= on.Left + on.Wide && 2 + (d.Behind == Behind.Wing ? 2 : d.Behind == Behind.LeanTo ? 1 : 0) <= on.Deep;
++
++    /// <summary>How wide a front a household would like, in cells. Ground on a street is dear in walking, so most take little of it and build up.</summary>
++    public static int FrontFor(in Needs who) => FrontFor(who.People, who.Purse / 20_000.0 + World.Own(who.Seed, 3, 33));
++    internal static int FrontFor(int people, double means) => Math.Clamp(2 + (people > 4 ? 1 : 0) + (int)(means * 0.75), 2, Widest);
++
+     static int BackFor(in Design d) => 1 + (int)(Roll(d, 41) * Math.Min(d.Wide, 3));
+ 
+-    static Design Shape(Needs who, int wide, int storeys, Behind behind, int comfort)
++    static Design Shape(Needs who, in Pitch on, int wide, int storeys, Behind behind, int comfort)
+     {
+         double R(int n) => World.Own(who.Seed, n, 0);
+-        var d = new Design(who.Seed, -2 + (int)(R(1) * (Widest - wide + 1)), wide, storeys, behind, 0,
++        var d = new Design(who.Seed, on.Left + (int)(R(1) * (on.Wide - wide + 1)), wide, storeys, behind, 0,
+             comfort == 0 || R(2) < 0.35 ? Walling.Timber : R(3) < 0.7 ? Walling.Stone : Walling.Brick, comfort > 0 && R(4) < 0.2 + 0.3 * comfort, R(5) < 0.2, comfort, who.Trade, 1);
+         return d with { BackWide = behind == Behind.LeanTo ? BackFor(d) : behind == Behind.Wing ? 2 : 0 };
+     }
+@@ -105,7 +114,7 @@ public static class Architect
+     static int BackFrom(in Design d) => d.Wide - d.BackWide;
+ 
+     /// <summary>The column the front door is in: never the last, where the hearth and the table are.</summary>
+-    static int DoorAt(in Design d) => (int)(Roll(d, 51) * 2);
++    static int DoorAt(in Design d) => d.Wide == 2 ? 0 : (int)(Roll(d, 51) * 2);
+ 
+     /// <summary>
+     /// Cells with room for a bed, best first. A cell is (column, row, storey), rows counted from the front. Kept clear:
+@@ -256,12 +265,12 @@ public static class Architect
+         Put(d.Comfort == 2 && Roll(d, 91) < 0.4 ? "chimney_brick_crooked" : "chimney_stone", right - 1, Z(1), top);
+         shell = lots.Count;
+ 
+-        // The table stands in the front corner by the hearth, or beside the door where that corner is the way in.
++        // The table stands in the front corner by the hearth. The cell inside the door is left clear.
+         Put("table", right - 1, Middle + 0.75f, 0); Put("bench", right - 1, Middle + 0.1f, 0); if (fine) Put("bench", right - 1, Middle + 1.5f, 0);
+         var cells = BedCells(d); int next = 0;
+         for (int i = 0; i < d.Beds && next < cells.Count; i++) { var (c, r, s) = cells[next++]; Put("bed", X(c) + (r == 1 ? 0.25f : 0), Z(r), s, r % 2 == 0 ? 4 : 0); }
+         if (BenchFor(d.Trade) is { } bench && next < cells.Count) { var (c, r, s) = cells[^1]; Put(bench, X(c), Z(r) - 0.25f, s); }
+-        if (d.Storeys > 1) { Put("barrel", left + 0.5f, Middle + 0.5f, 0); if (door != 0) { Put("sack", left + 0.5f, Middle + 1.25f, 0); if (fine) Put("crate", left + 1.25f, Middle + 1.5f, 0); } }
++        if (d.Storeys > 1 && door != 0) { Put("barrel", left + 0.5f, Middle + 0.5f, 0); Put("sack", left + 0.5f, Middle + 1.25f, 0); if (fine) Put("crate", left + 1.25f, Middle + 1.5f, 0); }
+         // The first piece staked out a lot of its own, wherever it fell; a house is measured from the middle of its plot.
+         return lots.All.SelectMany(lot => lot.Pieces.Select(p => p with { X = p.X + lot.X, Z = p.Z + lot.Z })).ToArray();
+     }
+diff --git a/src/LivingWorld.Sim/Founding.cs b/src/LivingWorld.Sim/Founding.cs
+index 3894c6a..a14a1c7 100644
+--- a/src/LivingWorld.Sim/Founding.cs
++++ b/src/LivingWorld.Sim/Founding.cs
+@@ -2,113 +2,203 @@ using System.Collections.Concurrent;
+ namespace LivingWorld.Sim;
+ 
+ /// <summary>
+-/// Where people build. Nobody lays out streets or marks plots. The first families settle round the market, later ones
+-/// look for a place that suits them, and the paths they wear to their doors draw the next ones on.
++/// The ground one house has: as many cells of 2 m across the front as <paramref name="Wide"/>, from <paramref name="Left"/>,
++/// and <paramref name="Deep"/> back from the front wall, which stands 4 m before <see cref="Plot.At"/>. Measured as the house
++/// is drawn: the front toward +z, and +x to a quarter turn on from the way it faces.
++/// </summary>
++public readonly record struct Pitch(Plot Place, int Left, int Wide, int Deep)
++{
++    public const double Front = 4;
++    internal double X0 => Wide < 0 ? -4.5 : Left * 2; internal double X1 => Wide < 0 ? 4.5 : (Left + Wide) * 2;
++    internal double Z0 => Wide < 0 ? -4.5 : Front - 2 * Deep; internal double Z1 => Wide < 0 ? 4.5 : Front;
++    /// <summary>An inn stands in the middle of its plot and fills it.</summary>
++    internal static Pitch OfInn(Plot plot) => new(plot, 0, -1, 0);
++
++    /// <summary>A spot measured from the house's own middle, on the map.</summary>
++    public Point On(double x, double z)
++    {
++        double cos = Math.Cos(Place.Facing), sin = Math.Sin(Place.Facing);
++        return new(Place.At.X + z * cos - x * sin, Place.At.Y + z * sin + x * cos);
++    }
++    public (double X, double Z) Of(Point p)
++    {
++        double cos = Math.Cos(Place.Facing), sin = Math.Sin(Place.Facing), dx = p.X - Place.At.X, dy = p.Y - Place.At.Y;
++        return (dy * cos - dx * sin, dx * cos + dy * sin);
++    }
++    public Point Middle => On((X0 + X1) / 2, (Z0 + Z1) / 2);
++    /// <summary>The step before the door.</summary>
++    public Point Door => On((X0 + X1) / 2, Z1 + 1.5);
++    internal double Reach => Math.Sqrt((X1 - X0) * (X1 - X0) + (Z1 - Z0) * (Z1 - Z0)) / 2;
++    public bool Covers(Point p, double more = 0) { var (x, z) = Of(p); return x > X0 - more && x < X1 + more && z > Z0 - more && z < Z1 + more; }
++
++    /// <summary>True if this ground, reaching so far forward of its front, comes nearer to another's than <paramref name="gap"/>.</summary>
++    internal bool Meets(in Pitch other, double gap, double forward = 0)
++    {
++        if (Map.Distance(Middle, other.Middle) > Reach + other.Reach + gap + forward) return false;
++        return !Parted(this, forward, other, 0, gap) && !Parted(other, 0, this, forward, gap);
++
++        // Two squared-off shapes are apart if they are apart along one of their own sides.
++        static bool Parted(in Pitch a, double af, in Pitch b, double bf, double gap)
++        {
++            double x0 = double.MaxValue, x1 = double.MinValue, z0 = double.MaxValue, z1 = double.MinValue;
++            for (int i = 0; i < 4; i++)
++            {
++                var (x, z) = a.Of(b.On(i % 2 == 0 ? b.X0 : b.X1, i < 2 ? b.Z0 : b.Z1 + bf));
++                x0 = Math.Min(x0, x); x1 = Math.Max(x1, x); z0 = Math.Min(z0, z); z1 = Math.Max(z1, z);
++            }
++            return x0 > a.X1 + gap || x1 < a.X0 - gap || z0 > a.Z1 + af + gap || z1 < a.Z0 - gap;
++        }
++    }
++}
++
++/// <summary>
++/// Where people build. Nobody lays out streets or marks plots. The first families settle round the market, and later ones
++/// as near to it as they can: against a neighbour's side wall if they may, which saves a wall and keeps both warm. The lanes
++/// are what is left between, because nobody may shut in a door or close a way that others need.
+ /// </summary>
+ public sealed partial class Ground
+ {
+-    /// <summary>How much of a plot a house may take, in metres each way from its middle, and how near two houses may stand.</summary>
+-    const double Half = 4.5, Beside = 9.3, Askew = 12.4;
+-    /// <summary>The ground this many metres before a door is kept clear, for the family and for whoever passes.</summary>
+-    const double Doorstep = 6.5;
++    /// <summary>How near two houses may stand; the ground before a front that nobody may build on; and the narrowest and widest lane left when building across from somebody.</summary>
++    const double Gap = 0.2, Forecourt = 2.6, Lane = 3.2, WidestLane = 5.5;
++    /// <summary>The furthest anybody will be made to go round a new house to where they could walk before, in metres.</summary>
++    const int GoesRound = 70;
+ 
+-    readonly List<Plot> _homes = new();
+-    readonly Dictionary<Point, Plot> _plotAt = new();
+-    readonly Dictionary<(int, int), List<Plot>> _pinned = new();
++    readonly List<Pitch> _homes = new();
++    readonly Dictionary<Point, Pitch> _plotAt = new();
++    readonly Dictionary<(int, int), List<Pitch>> _pinned = new();
+ 
+-    /// <summary>Every place somebody has built a home, in the order they came.</summary>
+-    public IReadOnlyList<Plot> Homes => _homes;
++    /// <summary>The ground of every home somebody has built, in the order they came.</summary>
++    public IReadOnlyList<Pitch> Homes => _homes;
+ 
+     static (int, int) Square(Point p) => ((int)Math.Floor(p.X / 16), (int)Math.Floor(p.Y / 16));
+-    void Pin(Plot plot) { if (!_pinned.TryGetValue(Square(plot.At), out var here)) _pinned[Square(plot.At)] = here = new(); here.Add(plot); }
+-    IEnumerable<Plot> Around(Point p, int squares = 1)
++    void Pin(Pitch pitch) { if (!_pinned.TryGetValue(Square(pitch.Middle), out var here)) _pinned[Square(pitch.Middle)] = here = new(); here.Add(pitch); }
++    IEnumerable<Pitch> Around(Point p, int squares = 1)
+     {
+         var (cx, cy) = Square(p);
+         for (int x = cx - squares; x <= cx + squares; x++) for (int y = cy - squares; y <= cy + squares; y++)
+-            if (_pinned.TryGetValue((x, y), out var here)) foreach (var plot in here) yield return plot;
++            if (_pinned.TryGetValue((x, y), out var here)) foreach (var pitch in here) yield return pitch;
+     }
+ 
+-    static Point DoorOf(Plot plot) => new(plot.At.X + Doorstep * Math.Cos(plot.Facing), plot.At.Y + Doorstep * Math.Sin(plot.Facing));
++    static Point DoorOf(Pitch pitch) => pitch.Door;
+ 
+-    /// <summary>True if a spot is within so many metres of the middle of somebody's home or an inn.</summary>
+-    public bool OnPlot(Point p, double within) => Around(p, 1 + (int)(within / 16)).Any(q => Map.Distance(p, q.At) < within);
++    /// <summary>True if a spot is on somebody's ground or an inn's, or within so many metres of it.</summary>
++    public bool OnPlot(Point p, double within = 0) => Around(p, 1 + (int)(within / 16)).Any(q => q.Covers(p, within));
+ 
+     /// <summary>Somebody starts to build: from now on people walk round it.</summary>
+-    internal void Settle(Plot home) 
+-    {
+-        _homes.Add(home); Block(home);
+-        int cx = (int)((home.At.X - TownAt) / Tread.Cell), cy = (int)((home.At.Y - TownAt) / Tread.Cell);
+-        for (int y = Math.Max(1, cy - 2); y <= Math.Min(TownSide - 2, cy + 2); y++) for (int x = Math.Max(1, cx - 2); x <= Math.Min(TownSide - 2, cx + 2); x++)
+-            if (_solid[(y + TownY) * Tread.Wide + x + TownX]) _town.Cost[y * TownSide + x] = 0;
+-    }
++    internal void Settle(Pitch home) { _homes.Add(home); Block(home); }
+ 
+     // ---- choosing a place ----
+ 
+     /// <summary>The best of the places somebody would look at, or null if none of them will do.</summary>
+     /// <param name="known">Homes of people they know, near which they look first.</param>
+     /// <param name="gate">The gate they leave by for work, or -1 if they work in town.</param>
+-    internal Plot? Look(ref Rng rng, in Nature who, IReadOnlyList<Point> known, int gate)
++    /// <param name="wide">The front they want and the depth behind it, in cells.</param>
++    internal Pitch? Look(ref Rng rng, in Nature who, IReadOnlyList<Point> known, int gate, int wide, int deep)
+     {
+-        Plot? best = null; double least = double.MaxValue;
+-        for (int i = 0, seen = 0; i < 160 && seen < 9; i++)
++        Pitch? best = null; double least = double.MaxValue;
++        for (int i = 0, seen = 0; i < 260 && seen < 12; i++)
+         {
+-            var by = known.Count > 0 && i % 2 == 0 ? known[rng.Next(known.Count)] : _homes.Count > 0 && rng.Chance(0.93) ? _homes[rng.Next(_homes.Count)].At : TownPlan.Plots[rng.Next(TownPlan.InnPlots)].At;
+-            double a = 2 * Math.PI * rng.Unit(), r = 9.4 + 26 * rng.Unit() * rng.Unit();
+-            var at = new Point(by.X + r * Math.Cos(a), by.Y + r * Math.Sin(a));
+-            if (Suits(at, ref rng) is not { } plot) continue;
+-            seen++;
+-            int c = _town.Near(DoorOf(plot)), beside = 0;
++            Pitch by;
++            if (known.Count > 0 && i % 2 == 0) { if (!_plotAt.TryGetValue(known[rng.Next(known.Count)], out by)) continue; }
++            else by = _homes.Count > 0 && rng.Chance(0.95) ? _homes[rng.Next(_homes.Count)] : Pitch.OfInn(TownPlan.Plots[rng.Next(TownPlan.InnPlots)]);
++            var pitch = Beside(by, wide, deep, ref rng, out bool shares);
++            int c = _town.At(pitch.Door);
+             if (c < 0 || _to[0][c] == int.MaxValue) continue;
+-            foreach (var q in Around(plot.At)) if (Map.Distance(q.At, plot.At) < 17) beside++;
+             // All of it counted in metres they would walk.
+-            double felt = _to[0][c] * Tread.Cell / 100.0 * (0.7 + 0.6 * (1 - who.Restless))
+-                + (gate >= 0 && _to[gate + 1][c] < int.MaxValue ? _to[gate + 1][c] * Tread.Cell / 100.0 * 0.7 : 0)
+-                + beside * 60 * (0.6 - who.Sociable)
+-                - 90 * WearAt(new(plot.At.X + 8 * Math.Cos(plot.Facing), plot.At.Y + 8 * Math.Sin(plot.Facing)));
+-            if (known.Count > 0) felt += 0.35 * known.Min(k => Map.Distance(k, plot.At));
+-            if (felt < least) { least = felt; best = plot; }
++            double felt = _to[0][c] * Tread.Fine / 100.0 * (0.9 + 0.5 * (1 - who.Restless))
++                + (gate >= 0 && _to[gate + 1][c] < int.MaxValue ? _to[gate + 1][c] * Tread.Fine / 100.0 * 0.3 : 0)
++                - (shares ? 45 + 30 * who.Sociable : 0)
++                - 40 * WearAt(pitch.On(0, Pitch.Front + 3));
++            if (known.Count > 0) felt += 0.35 * known.Min(k => Map.Distance(k, pitch.Place.At));
++            if (felt >= least || !Suits(pitch)) continue;
++            seen++; least = felt; best = pitch;
+         }
+         return best;
+     }
+ 
+-    /// <summary>
+-    /// How a house would stand at a spot: looking on to the best path near by, square with a neighbour if it is nearly so already.
+-    /// Null if it would stand on a path, too near something, or before somebody's door.
+-    /// </summary>
+-    Plot? Suits(Point at, ref Rng rng)
++    /// <summary>A place near somebody's house: against its side, back to back with it, across the lane, round the corner, or a little way off.</summary>
++    static Pitch Beside(Pitch by, int wide, int deep, ref Rng rng, out bool shares)
+     {
+-        if (TownPlan.OnSquare(at, 6) || TownPlan.Radius(at) > TownPlan.WallAt(Map.Bearing(at)) - 16 || TownPlan.LandmarkAt(at, 7) != null || WearAt(at) > 0.3) return null;
+-        double facing = 0, most = -1, turn = rng.Unit() * 2 * Math.PI;
+-        for (int k = 0; k < 12; k++)
++        double how = rng.Unit(), askew = (rng.Unit() + rng.Unit() - 1) * 0.16, facing = by.Place.Facing;
++        int left = -2 + rng.Next(Architect.Widest - wide + 1);
++        double x0 = left * 2, x1 = x0 + wide * 2, z0 = Pitch.Front - 2 * deep, slack = 0.25 + Math.Abs(askew) * 8 * rng.Unit();
++        shares = false;
++        double x, z;            // where its own middle comes, as the neighbour measures
++        if (how < 0.62)
+         {
+-            double a = turn + k * Math.PI / 6, cos = Math.Cos(a), sin = Math.Sin(a);
+-            double path = Math.Max(WearAt(new(at.X + 8 * cos, at.Y + 8 * sin)), Math.Max(WearAt(new(at.X + 11 * cos, at.Y + 11 * sin)) * 0.95, WearAt(new(at.X + 14 * cos, at.Y + 14 * sin)) * 0.8)) + 0.05 * rng.Unit();
+-            if (path > most) { most = path; facing = a; }
++            // In a row: the fronts are more or less in line.
++            bool right = rng.Chance(0.5); shares = true;
++            x = right ? by.X1 + slack - x0 : by.X0 - slack - x1; z = by.Z1 - Pitch.Front + (rng.Unit() - 0.5) * 0.9; facing += askew;
+         }
+-        // Nobody measures, but nobody builds askew to the house next door either if they can help it.
+-        double nearest = 20;
+-        foreach (var q in Around(at))
++        else if (how < 0.76) { x = by.X0 + (by.X1 - by.X0) * rng.Unit(); z = by.Z0 - slack + z0; facing += Math.PI + askew; shares = true; }
++        else if (how < 0.88) { x = by.X0 + (by.X1 - by.X0) * rng.Unit(); z = by.Z1 + Lane + (WidestLane - Lane) * rng.Unit() + Pitch.Front; facing += Math.PI + 2 * askew; }
++        else if (how < 0.95)
+         {
+-            double d = Map.Distance(q.At, at); if (d >= nearest) continue;
+-            double off = Math.IEEERemainder(facing - q.Facing, Math.PI / 2);
+-            if (Math.Abs(off) < 0.5) { nearest = d; facing -= off * 0.85; }
++            // The end of a row turns the corner.
++            bool right = rng.Chance(0.5); double turn = right ? Math.PI / 2 : -Math.PI / 2; shares = true;
++            x = right ? by.X1 + slack - z0 : by.X0 - slack + z0; z = by.Z1 - (right ? x1 : -x0) - 0.6 * rng.Unit(); facing += turn + askew;
+         }
+-        var plot = new Plot(at, facing, TownPlan.Radius(at)); var door = DoorOf(plot);
+-        double fx = Math.Cos(facing), fy = Math.Sin(facing);
+-        foreach (var q in Around(at))
++        else { double a = 2 * Math.PI * rng.Unit(), r = 14 + 22 * rng.Unit(); x = r * Math.Cos(a); z = r * Math.Sin(a); facing += (rng.Unit() - 0.5) * 2; }
++        var at = by.On(x, z);
++        return new Pitch(new Plot(at, facing, TownPlan.Radius(at)), left, wide, deep);
++    }
++
++    /// <summary>Whether somebody may build there: not on the square, on a well-trodden way or before a neighbour's door, and nobody is shut in or sent a long way round.</summary>
++    bool Suits(in Pitch pitch)
++    {
++        var middle = pitch.Middle;
++        if (TownPlan.OnSquare(middle, 1 + pitch.Reach) || TownPlan.Radius(middle) + pitch.Reach > TownPlan.WallAt(Map.Bearing(middle)) - 9 || TownPlan.LandmarkAt(middle, pitch.Reach + 1.5) != null) return false;
++        if (!Open(pitch.Door)) return false;
++        foreach (var q in Around(middle, 2)) if (pitch.Meets(q, Gap) || pitch.Meets(q, 0, Forecourt) || q.Meets(pitch, 0, Forecourt)) return false;
++        int trodden = 0, all = 0;
++        foreach (int c in CellsOf(pitch, 0)) { all++; if (_worn[c] > 0.4) trodden++; if (_worn[c] > 0.75 || _solid[c]) return false; }
++        return trodden * 5 <= all && LeavesWaysOpen(pitch);
++    }
++
++    [ThreadStatic] static int[]? _steps;
++    [ThreadStatic] static Queue<int>? _queue;
++    bool LeavesWaysOpen(in Pitch pitch)
++    {
++        const int Half = 24, Side = 2 * Half + 1;
++        var steps = _steps ??= new int[Side * Side]; var queue = _queue ??= new(); queue.Clear();
++        int mid = FineAt(pitch.Middle), mx = mid % TownSide, my = mid / TownSide;
++        if (mx < Half || my < Half || mx >= TownSide - Half || my >= TownSide - Half) return false;
++        for (int y = 0; y < Side; y++) for (int x = 0; x < Side; x++) steps[y * Side + x] = _solid[(my + y - Half) * TownSide + mx + x - Half] ? -2 : -1;
++        int Here(int c) => (c / TownSide - my + Half) * Side + c % TownSide - mx + Half;
++        foreach (int c in CellsOf(pitch)) steps[Here(c)] = -3;
++        int door = Here(FineAt(pitch.Door));
++        if (steps[door] != -1) return false;
++        steps[door] = 0; queue.Enqueue(door);
++        while (queue.TryDequeue(out int c))
++        {
++            int x = c % Side, y = c / Side;
++            if (x > 0 && steps[c - 1] == -1) { steps[c - 1] = steps[c] + 1; queue.Enqueue(c - 1); }
++            if (x < Side - 1 && steps[c + 1] == -1) { steps[c + 1] = steps[c] + 1; queue.Enqueue(c + 1); }
++            if (y > 0 && steps[c - Side] == -1) { steps[c - Side] = steps[c] + 1; queue.Enqueue(c - Side); }
++            if (y < Side - 1 && steps[c + Side] == -1) { steps[c + Side] = steps[c] + 1; queue.Enqueue(c + Side); }
++        }
++        // Everyone about still gets out of their door, and to the new one.
++        foreach (var q in Around(pitch.Middle, 2))
+         {
+-            double d = Map.Distance(q.At, at), off = Math.Abs(Math.IEEERemainder(facing - q.Facing, Math.PI / 2));
+-            if (d < Beside + (Askew - Beside) * Math.Min(1, off / 0.5)) return null;
+-            if (Map.Distance(DoorOf(q), at) < Half + 3.4 || Map.Distance(q.At, door) < Half + 3) return null;
++            var step = q.Door; if (Math.Abs(step.X - pitch.Middle.X) > 30 || Math.Abs(step.Y - pitch.Middle.Y) > 30) continue;
++            int c = FineAt(step);
++            if (!AnyNear(c, s => s >= 0)) return false;
+         }
+-        if (!Open(door)) return null;
+-        // Not across a path: every part of the floor has to be ground few people walk on.
+-        for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++)
++        // Round the new house it is no great way from the back to the front.
++        for (int k = 0; k < 8; k++)
++        {
++            double x = k % 4 < 2 ? pitch.X0 - 1.6 : pitch.X1 + 1.6, z = k % 2 == 0 ? pitch.Z0 - 1.6 : pitch.Z1 + 1.6;
++            if (k >= 4) { x = (pitch.X0 + pitch.X1) / 2; z = pitch.Z0 - 1.6; }
++            int c = FineAt(pitch.On(x, z));
++            if (steps[Here(c)] > GoesRound / Tread.Fine) return false;
++        }
++        return true;
++
++        bool AnyNear(int c, Func<int, bool> fits)
+         {
+-            var p = new Point(at.X + 3.6 * (i * fx - j * fy), at.Y + 3.6 * (i * fy + j * fx));
+-            if (!Open(p) || WearAt(p) > 0.42) return null;
++            for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { int h = Here(c + y * TownSide + x); if (h >= 0 && h < steps.Length && fits(steps[h])) return true; }
++            return false;
+         }
+-        return plot;
+     }
+ 
+     // ---- how a town grows up ----
+@@ -120,7 +210,7 @@ public sealed partial class Ground
+         // Towns of nearly the same size share their beginnings.
+         int size = Math.Max(100, (homes + 249) / 250 * 250);
+         var old = Grown_.GetOrAdd(size, n => new(() => Found(n))).Value;
+-        var ground = new Ground((float[])old._wear.Clone(), old._homes.Take(homes));
++        var ground = new Ground((float[])old._wear.Clone(), (float[])old._worn.Clone(), old._homes.Take(homes));
+         for (int i = 0; i < ground._to.Length; i++) ground._to[i] = old._to[i];
+         for (int i = 0; i < ground._out.Length; i++) ground._out[i] = old._out[i];
+         return ground;
+@@ -128,31 +218,32 @@ public sealed partial class Ground
+ 
+     static Ground Found(int homes)
+     {
+-        var g = new Ground(new float[Tread.Wide * Tread.Deep], Array.Empty<Plot>());
++        var g = new Ground(new float[Tread.Wide * Tread.Deep], new float[TownSide * TownSide], Array.Empty<Pitch>());
+         var rng = new Rng(20261224); var nobody = Array.Empty<Point>();
+-        Think(true); Years(120); Think(true);
++        Think(true); Years(160); Think(true);
+         while (g._homes.Count < homes)
+         {
+             int more = Math.Min(homes - g._homes.Count, Math.Max(25, g._homes.Count / 9)), failed = 0;
+             for (int i = 0; i < more && failed < 400; i++)
+             {
+                 double work = rng.Unit();       // most who leave town for work go to the fields
+-                if (g.Look(ref rng, Nature.Of((int)(rng.NextU64() >> 33)), nobody, work < 0.4 ? 4 : work < 0.5 ? 2 : work < 0.53 ? 0 : -1) is not { } home) { i--; failed++; continue; }
++                int wide = Architect.FrontFor(1 + rng.Next(6), 0.3 + 1.9 * rng.Unit() * rng.Unit() + 0.4 * rng.Unit()), deep = 2 + rng.Next(3);
++                if (g.Look(ref rng, Nature.Of((int)(rng.NextU64() >> 33)), nobody, work < 0.4 ? 4 : work < 0.5 ? 2 : work < 0.53 ? 0 : -1, wide, deep) is not { } home) { i--; failed++; continue; }
+                 g._homes.Add(home); g.Block(home);
+             }
+             Years(160 + more);
+             Think(false);
+-            if (failed >= 400) break;
++            if (failed >= 400) throw new InvalidOperationException($"There is no room for {homes} homes inside a wall {TownPlan.WallRadius} m out: {g._homes.Count} fit.");
+         }
+         for (int i = 0; i < 3; i++) { Years(600); Think(true); }
+-        while (g._homes.Count < homes) g._homes.Add(TownPlan.Plots[TownPlan.InnPlots + g._homes.Count]);      // no room left within the walls: never in practice
+         return g;
+ 
+         void Think(bool all) { g.Weigh(); Parallel.For(0, g._to.Length + (all ? g._out.Length : 0), i => { if (i < g._to.Length) g.Think(i); else g.ThinkOut(i - g._to.Length); }); }
+         void Years(int walks)
+         {
+             for (int i = 0; i < g._wear.Length; i++) g._wear[i] *= 0.8f;
+-            Point Home() => g._homes.Count > 0 && rng.Chance(0.95) ? g._homes[rng.Next(g._homes.Count)].At : TownPlan.Plots[rng.Next(TownPlan.InnPlots)].At;
++            for (int i = 0; i < g._worn.Length; i++) g._worn[i] *= 0.8f;
++            Point Home() => g._homes.Count > 0 && rng.Chance(0.95) ? g._homes[rng.Next(g._homes.Count)].Place.At : TownPlan.Plots[rng.Next(TownPlan.InnPlots)].At;
+             for (int i = 0; i < walks; i++)
+             {
+                 double what = rng.Unit();
+diff --git a/src/LivingWorld.Sim/Frames.cs b/src/LivingWorld.Sim/Frames.cs
+index e99fcc2..da0712f 100644
+--- a/src/LivingWorld.Sim/Frames.cs
++++ b/src/LivingWorld.Sim/Frames.cs
+@@ -86,6 +86,8 @@ public sealed class Frame
+     /// <summary>How worn the ground is, cell by cell as <see cref="Tread"/> lays them out: 0 for grass, 255 for bare earth. The same array until the day it changes.</summary>
+     public byte[] Ground = Array.Empty<byte>();
+     public int GroundVersion;
++    /// <summary>The town's own ground, finer: see <see cref="Sim.Ground.WornInTown"/>. It changes with <see cref="GroundVersion"/>.</summary>
++    public byte[] TownGround = Array.Empty<byte>();
+     /// <summary>Every house, by its number: where it stands and what of it is up. The same array until a house changes.</summary>
+     public Home[] Homes = Array.Empty<Home>();
+ }
+@@ -105,7 +107,7 @@ public sealed class FrameMaker
+     readonly List<Body> _bodies = new();
+     readonly List<string> _diary = new();
+     int _news, _battles, _groundAt = -1;
+-    byte[] _groundWas = Array.Empty<byte>();
++    byte[] _groundWas = Array.Empty<byte>(), _townWas = Array.Empty<byte>();
+     Home[] _homes = Array.Empty<Home>();
+ 
+     public FrameMaker(World world)
+@@ -191,15 +193,15 @@ public sealed class FrameMaker
+         if (changed != null)
+         {
+             var homes = new Home[w.Houses.Count]; Array.Copy(_homes, homes, Math.Min(_homes.Length, homes.Length));
+-            foreach (int i in changed) { var h = w.Houses[i]; homes[i] = new Home(h.Place, h.Design, h.Complete ? null : h.Standing().ToArray(), h.Version, h.Stage == House.Finished); }
++            foreach (int i in changed) { var h = w.Houses[i]; homes[i] = new Home(h.Pitch.Place, h.Design, h.Complete ? null : h.Standing().ToArray(), h.Version, h.Stage == House.Finished); }
+             _homes = homes;
+         }
+         f.Homes = _homes;
+         f.News = w.Events.Skip(_news).ToArray(); _news = w.Events.Count;
+         f.Diary = _diary.ToArray();
+         Array.Copy(w.AveragePrice, f.Prices, World.Goods);
+-        if (_groundAt != w.Ground.Version) { _groundAt = w.Ground.Version; _groundWas = w.Ground.Worn(); }
+-        f.Ground = _groundWas; f.GroundVersion = _groundAt;
++        if (_groundAt != w.Ground.Version) { _groundAt = w.Ground.Version; _groundWas = w.Ground.Worn(); _townWas = w.Ground.WornInTown(); }
++        f.Ground = _groundWas; f.TownGround = _townWas; f.GroundVersion = _groundAt;
+         f.NorthHeld = w.Held(Site.NorthBridge); f.EastHeld = w.Held(Site.EastBridge);
+         return f;
+ 
+diff --git a/src/LivingWorld.Sim/Homes.cs b/src/LivingWorld.Sim/Homes.cs
+index 37d66ba..509b93f 100644
+--- a/src/LivingWorld.Sim/Homes.cs
++++ b/src/LivingWorld.Sim/Homes.cs
+@@ -35,8 +35,8 @@ public sealed class House
+     /// <summary>How far through its stage it is, up to <see cref="StageWork"/>.</summary>
+     public double Work;
+     public int Household = -1;
+-    /// <summary>Where it stands and which way its door looks.</summary>
+-    public Plot Place { get; internal set; }
++    /// <summary>The ground it stands on: where, which way its door looks, and how much room there is.</summary>
++    public Pitch Pitch { get; internal set; }
+     /// <summary>Planks brought to the plot and not used yet.</summary>
+     public int Planks;
+     /// <summary>Goes up whenever a piece is put up or taken down.</summary>
+@@ -192,19 +192,20 @@ public sealed partial class World
+             _ruins.RemoveAt(at); ruin.Household = h.Id; _sites.Add(ruin);
+             return;
+         }
+-        if (ChooseSite(h) is not { } place) return;
+-        var site = new House { Id = Houses.Count, Household = h.Id, Place = place };
+-        Ground.Settle(place);
+         // They go on earning while it goes up, so they plan on somewhat more than they have.
+-        site.Begin(Architect.For(NeedsOf(h, h.Coins + h.Coins / 2 + 3000)));
++        var needs = NeedsOf(h, h.Coins + h.Coins / 2 + 3000);
++        if (ChooseSite(h, needs) is not { } pitch) return;
++        var site = new House { Id = Houses.Count, Household = h.Id, Pitch = pitch };
++        Ground.Settle(pitch);
++        site.Begin(Architect.For(needs, pitch));
+         Houses.Add(site); _sites.Add(site);
+     }
+ 
+     /// <summary>
+     /// Where a household would put its house. They look about near people they know and near where they work, and
+-    /// weigh the walk to market, the walk to work, company, elbow room and a good path at the door as their own nature has it.
++    /// weigh the walk to market, the walk to work, a wall shared with a neighbour, company and a good path at the door as their own nature has it.
+     /// </summary>
+-    Plot? ChooseSite(Household h)
++    Pitch? ChooseSite(Household h, in Needs needs)
+     {
+         var near = new List<Point>();
+         foreach (int id in h.Members)
+@@ -214,7 +215,7 @@ public sealed partial class World
+         }
+         var head = People[h.Members[0]];
+         int gate = head.Job switch { Job.Farmer => 4, Job.Woodcutter or Job.Carter => 2, Job.Miner => 0, _ => -1 };
+-        return Ground.Look(ref _rng, head.Nature, near, gate);
++        return Ground.Look(ref _rng, head.Nature, near, gate, Architect.FrontFor(needs), 2 + _rng.Next(3));
+     }
+ 
+     /// <summary>A household with more people than beds, and the money, adds to its house. It lives there meanwhile.</summary>
+@@ -222,7 +223,7 @@ public sealed partial class World
+     {
+         var house = Houses[h.House];
+         if (!house.Complete || house.Stage != House.Finished || (h.Members.Count + 1) / 2 <= house.Design.Beds || h.Coins < Carpentry.KeptBack * 2 || !_rng.Chance(Carpentry.SendsFor)) return;
+-        if (Architect.Larger(house.Design, NeedsOf(h, h.Coins - Carpentry.KeptBack)) is not { } larger) return;
++        if (Architect.Larger(house.Design, NeedsOf(h, h.Coins - Carpentry.KeptBack), house.Pitch) is not { } larger) return;
+         house.Redraw(larger); _sites.Add(house);
+         Remark(h, "sends for a builder to make room for the family");
+     }
+diff --git a/src/LivingWorld.Sim/Map.cs b/src/LivingWorld.Sim/Map.cs
+index a6233ca..2679028 100644
+--- a/src/LivingWorld.Sim/Map.cs
++++ b/src/LivingWorld.Sim/Map.cs
+@@ -73,7 +73,7 @@ public static class Map
+ 
+ public sealed partial class World
+ {
+-    public Plot PlotOf(House h) => h.Place;
++    public Plot PlotOf(House h) => h.Pitch.Place;
+ 
+     public Point HomeOf(Person p)
+     {
+diff --git a/src/LivingWorld.Sim/Town.cs b/src/LivingWorld.Sim/Town.cs
+index 96b0414..04eb4cf 100644
+--- a/src/LivingWorld.Sim/Town.cs
++++ b/src/LivingWorld.Sim/Town.cs
+@@ -77,7 +77,11 @@ public sealed partial class World
+                 p.Income = 400;
+             }
+         }
+-        foreach (var house in founded) { var h = Households[house.Household]; house.Design = Architect.For(NeedsOf(h, Carpentry.HandedDown + h.Coins * 4)); }
++        // Those with more behind them have the wider fronts.
++        var pitches = Ground.Homes.Select((p, i) => (p, i)).OrderByDescending(x => x.p.Wide + World.Own(x.i, 7, 40)).Select(x => x.p).ToList();
++        int next = 0;
++        foreach (var house in founded.OrderByDescending(h => Households[h.Household].Coins + 1500 * Households[h.Household].Members.Count).ThenBy(h => h.Id)) house.Pitch = pitches[next++];
++        foreach (var house in founded) { var h = Households[house.Household]; house.Design = Architect.For(NeedsOf(h, Carpentry.HandedDown + h.Coins * 4), house.Pitch); }
+         // The town is still going up. Some households camp in the tent field while builders work on their houses,
+         // and there are no empty houses to spare, so newcomers and newlyweds have to build too.
+         for (int i = 0; i < Households.Count / HomesUnderWay; i++)
+diff --git a/src/LivingWorld.Sim/Wayfinding.cs b/src/LivingWorld.Sim/Wayfinding.cs
+index 21f3a52..9309f17 100644
+--- a/src/LivingWorld.Sim/Wayfinding.cs
++++ b/src/LivingWorld.Sim/Wayfinding.cs
+@@ -6,6 +6,8 @@ public static class Tread
+ {
+     /// <summary>The wear grid: square cells of this many metres, from this corner, so many across and down.</summary>
+     public const int Cell = 4, West = -1800, North = -1700, Wide = 948, Deep = 924;
++    /// <summary>In the town and close round it the ground is known more finely, in cells of this many metres: its lanes are narrow.</summary>
++    public const int Fine = 2;
+     /// <summary>How much of a step bare earth saves, against rough grass.</summary>
+     public const double Easier = 0.45;
+     /// <summary>One walk in so many is followed over the ground. Each stands for the rest.</summary>
+@@ -27,8 +29,12 @@ public static class Tread
+ /// </summary>
+ public sealed partial class Ground
+ {
+-    const int TownSide = 420, TownAt = -840, Coarse = 3;
+-    static readonly int TownX = (TownAt - Tread.West) / Tread.Cell, TownY = (TownAt - Tread.North) / Tread.Cell;
++    const int Coarse = 3;
++    /// <summary>The finer ground is a square with the market in its middle, a little wider than the wall. Its corner falls on a corner of the wide grid.</summary>
++    public const int TownAt = -((int)(TownPlan.WallRadius + 60) / 20 * 20), TownSide = -2 * TownAt / Tread.Fine;
++    /// <summary>The number of the fine cell a spot is in, or -1 outside the fine ground.</summary>
++    static int FineAt(Point p) => p.X < TownAt || p.Y < TownAt || p.X >= -TownAt || p.Y >= -TownAt ? -1 : (int)((p.Y - TownAt) / Tread.Fine) * TownSide + (int)((p.X - TownAt) / Tread.Fine);
++    static Point FineMiddle(int c) => new(TownAt + (c % TownSide + 0.5) * Tread.Fine, TownAt + (c / TownSide + 0.5) * Tread.Fine);
+ 
+     /// <summary>A stretch of ground cut into cells, with what a step over each costs. Nought is something in the way.</summary>
+     sealed class Field
+@@ -54,7 +60,7 @@ public sealed partial class Ground
+             int c = At(p);
+             if (c < 0 || Cost[c] > 0) return c;
+             int best = -1; double far = double.MaxValue; int cx = c % W, cy = c / W;
+-            for (int r = 1; r <= 6 && best < 0; r++)
++            for (int r = 1; r <= 9 && best < 0; r++)
+                 for (int y = Math.Max(0, cy - r); y <= Math.Min(H - 1, cy + r); y++)
+                     for (int x = Math.Max(0, cx - r); x <= Math.Min(W - 1, cx + r); x++)
+                         if (Cost[y * W + x] > 0 && Map.Distance(p, Middle(y * W + x)) is var d && d < far) { far = d; best = y * W + x; }
+@@ -65,8 +71,8 @@ public sealed partial class Ground
+         public int[] Flow(int goal)
+         {
+             var far = new int[W * H]; Array.Fill(far, int.MaxValue);
+-            // No step costs more than a couple of hundred, so a ring of buckets keeps the order.
+-            const int Ring = 256; var ring = new List<int>[Ring];
++            // No step costs more than a few hundred, so a ring of buckets keeps the order.
++            const int Ring = 512; var ring = new List<int>[Ring];
+             for (int i = 0; i < Ring; i++) ring[i] = new();
+             far[goal] = 0; ring[0].Add(goal); int left = 1;
+             for (int d = 0; left > 0; d++)
+@@ -76,7 +82,7 @@ public sealed partial class Ground
+                 {
+                     int c = now[i]; left--;
+                     if (far[c] != d) continue;
+-                    for (int k = 0; k < 8; k++)
++                    for (int k = 0; k < Ways; k++)
+                     {
+                         int n = Step(c, k); if (n < 0) continue;
+                         int to = d + Price(c, n, k);
+@@ -88,7 +94,9 @@ public sealed partial class Ground
+             return far;
+         }
+ 
+-        static readonly int[] DX = { 1, 0, -1, 0, 1, -1, -1, 1 }, DY = { 0, 1, 0, -1, 1, 1, -1, -1 };
++        /// <summary>Straight, slantwise, and the eight between, which are two cells long. With fewer ways to turn, paths would run along the compass lines.</summary>
++        public const int Ways = 16;
++        static readonly int[] DX = { 1, 0, -1, 0, 1, -1, -1, 1, 2, 1, -1, -2, -2, -1, 1, 2 }, DY = { 0, 1, 0, -1, 1, 1, -1, -1, 1, 2, 2, 1, -1, -2, -2, -1 };
+         /// <summary>The next cell one way, or -1 if it is off the edge, in the way, or past a corner that is.</summary>
+         public int Step(int c, int k)
+         {
+@@ -96,10 +104,16 @@ public sealed partial class Ground
+             if (x < 0 || y < 0 || x >= W || y >= H) return -1;
+             int n = y * W + x;
+             if (Cost[n] == 0) return -1;
+-            if (k >= 4 && (Cost[y * W + c % W] == 0 || Cost[c / W * W + x] == 0)) return -1;
++            if (k >= 8)
++            {
++                // The two cells it passes between.
++                int hx = DX[k] / 2, hy = DY[k] / 2;
++                if (Cost[c + hy * W + hx] == 0 || Cost[n - hy * W - hx] == 0) return -1;
++            }
++            else if (k >= 4 && (Cost[y * W + c % W] == 0 || Cost[c / W * W + x] == 0)) return -1;
+             return n;
+         }
+-        public int Price(int a, int b, int k) => k < 4 ? (Cost[a] + Cost[b]) >> 1 : (Cost[a] + Cost[b]) * 181 >> 8;
++        public int Price(int a, int b, int k) => k < 4 ? (Cost[a] + Cost[b]) >> 1 : (Cost[a] + Cost[b]) * (k < 8 ? 181 : 286) >> 8;
+ 
+         /// <summary>A way from cell to cell, looking mostly toward where it is going, as a person would. Null if there is none.</summary>
+         public List<int>? Way(int start, int goal)
+@@ -109,7 +123,7 @@ public sealed partial class Ground
+             int run = ++notes.Run, gx = goal % W, gy = goal / W;
+             int[] far = notes.Far, from = notes.From, seen = notes.Seen, first = notes.First;
+             int Ahead(int c) { int dx = Math.Abs(c % W - gx), dy = Math.Abs(c / W - gy); return 88 * Math.Max(dx, dy) + 36 * Math.Min(dx, dy); }
+-            // Steps cost at most a couple of hundred, so what is still open always fits in a ring of buckets, cheapest first.
++            // Steps cost at most a few hundred, so what is still open always fits in a ring of buckets, cheapest first.
+             Array.Fill(first, -1); int used = 0, open = 0;
+             void Add(int c, int price)
+             {
+@@ -132,7 +146,7 @@ public sealed partial class Ground
+                         way.Reverse(); return way;
+                     }
+                     seen[c] = -run;         // settled
+-                    for (int k = 0; k < 8; k++)
++                    for (int k = 0; k < Ways; k++)
+                     {
+                         int n = Step(c, k);
+                         if (n < 0 || seen[n] == -run) continue;
+@@ -161,7 +175,7 @@ public sealed partial class Ground
+                 var a = Middle(way[i]); into.Add(a);
+                 if (i == way.Count - 1) break;
+                 int best = i + 1; double cost = 0; var last = a;
+-                for (int j = i + 1; j < way.Count && j <= i + 10; j++)
++                for (int j = i + 1; j < way.Count && j <= i + 14; j++)
+                 {
+                     var b = Middle(way[j]);
+                     cost += Map.Distance(last, b) / Size * (Cost[way[j]] + Cost[way[j - 1]]) / 2; last = b;
+@@ -203,8 +217,7 @@ public sealed partial class Ground
+         var solid = new bool[Tread.Wide * Tread.Deep];
+         for (int c = 0; c < solid.Length; c++)
+         {
+-            var p = MiddleOf(c); double r = TownPlan.Radius(p);
+-            if (r < TownPlan.WallRadius + 10 && r > 500 && Math.Abs(r - TownPlan.WallAt(Map.Bearing(p))) < 4) solid[c] = Gates.All(g => Map.Distance(g, p) > 9);
++            var p = MiddleOf(c);
+             if (Math.Abs(p.Y - Map.RiverNorth) < 12 && p.X < Map.RiverEast + 12) solid[c] = Math.Abs(p.X) > 6;
+             if (Math.Abs(p.X - Map.RiverEast) < 12 && p.Y < Map.RiverNorth + 12) solid[c] = Math.Abs(p.Y) > 6;
+         }
+@@ -214,16 +227,24 @@ public sealed partial class Ground
+             for (int y = cy - n; y <= cy + n; y++) for (int x = cx - n; x <= cx + n; x++)
+                 if (x >= 0 && y >= 0 && x < Tread.Wide && y < Tread.Deep && Map.Distance(MiddleOf(y * Tread.Wide + x), at) < reach) solid[y * Tread.Wide + x] = true;
+         }
+-        foreach (var m in TownPlan.Landmarks) if (m.Plan != "market_hall") Round(m.At, m.Reach);       // the hall is open underneath
+-        foreach (var s in TownPlan.Stalls) Round(s.At, 2);
++        foreach (var m in TownPlan.Landmarks) Round(m.At, m.Reach);
+         return solid;
+     }
+ 
++    /// <summary>The same for the town: its wall, landmarks and stalls.</summary>
++    static readonly bool[] StandingInTown = Enumerable.Range(0, TownSide * TownSide).Select(c =>
++    {
++        var p = FineMiddle(c); double r = TownPlan.Radius(p);
++        if (r <= TownPlan.WallRadius + 10 && Math.Abs(r - TownPlan.WallAt(Map.Bearing(p))) < 2.5) return Gates.All(g => Map.Distance(g, p) > 9);
++        foreach (var m in TownPlan.Landmarks) if (m.Plan != "market_hall" && Map.Distance(m.At, p) < m.Reach) return true;        // the hall is open underneath
++        return r < TownPlan.SquareRadius + 5 && TownPlan.Stalls.Any(s => Map.Distance(s.At, p) < 1.9);
++    }).ToArray();
++
+     // ---- one world's ground ----
+ 
+-    readonly float[] _wear;
+-    readonly bool[] _solid;
+-    readonly Field _town = new(TownSide, TownSide, Tread.Cell, TownAt, TownAt), _land = new(Tread.Wide / Coarse, Tread.Deep / Coarse, Tread.Cell * Coarse, Tread.West, Tread.North);
++    readonly float[] _wear, _worn;          // over the land, and finely in town. In town the first is only the second seen from far off
++    readonly bool[] _solid;                 // in town
++    readonly Field _town = new(TownSide, TownSide, Tread.Fine, TownAt, TownAt), _land = new(Tread.Wide / Coarse, Tread.Deep / Coarse, Tread.Cell * Coarse, Tread.West, Tread.North);
+     /// <summary>What it costs to get to the market and to each gate from everywhere in town. Thought over again one at a time.</summary>
+     readonly int[][] _to = new int[Gates.Length + 1][];
+     /// <summary>The same over the open land, to the far side of each gate and of each bridge.</summary>
+@@ -231,41 +252,51 @@ public sealed partial class Ground
+     readonly ConcurrentDictionary<(int, int), List<int>?> _known = new();
+     int _next;
+ 
+-    Ground(float[] wear, IEnumerable<Plot> homes)
++    Ground(float[] wear, float[] worn, IEnumerable<Pitch> homes)
+     {
+-        _wear = wear; _solid = (bool[])Standing.Clone();
+-        for (int i = 0; i < TownPlan.InnPlots; i++) Block(TownPlan.Plots[i]);
++        _wear = wear; _worn = worn; _solid = (bool[])StandingInTown.Clone();
++        for (int i = 0; i < TownPlan.InnPlots; i++) Block(Pitch.OfInn(TownPlan.Plots[i]));
+         foreach (var home in homes) { _homes.Add(home); Block(home); }
+         Weigh();
+     }
+ 
+-    void Block(Plot plot)
++    /// <summary>The cells whose middles are on a pitch, or so near that somebody walking there would brush the wall.</summary>
++    static IEnumerable<int> CellsOf(Pitch pitch, double more = 0.45)
+     {
+-        _plotAt[plot.At] = plot; Pin(plot);
+-        double cos = Math.Cos(plot.Facing), sin = Math.Sin(plot.Facing);
+-        int cx = (int)((plot.At.X - Tread.West) / Tread.Cell), cy = (int)((plot.At.Y - Tread.North) / Tread.Cell);
+-        for (int y = cy - 2; y <= cy + 2; y++) for (int x = cx - 2; x <= cx + 2; x++)
+-        {
+-            var p = MiddleOf(y * Tread.Wide + x); double dx = p.X - plot.At.X, dy = p.Y - plot.At.Y;
+-            if (Math.Abs(dx * cos + dy * sin) < 4.6 && Math.Abs(dy * cos - dx * sin) < 4.6) { _solid[y * Tread.Wide + x] = true; _wear[y * Tread.Wide + x] = 0; }
+-        }
++        double reach = pitch.Reach + more; var m = pitch.Middle;
++        int x0 = Math.Max(0, (int)((m.X - reach - TownAt) / Tread.Fine)), x1 = Math.Min(TownSide - 1, (int)((m.X + reach - TownAt) / Tread.Fine));
++        int y0 = Math.Max(0, (int)((m.Y - reach - TownAt) / Tread.Fine)), y1 = Math.Min(TownSide - 1, (int)((m.Y + reach - TownAt) / Tread.Fine));
++        for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) if (pitch.Covers(FineMiddle(y * TownSide + x), more)) yield return y * TownSide + x;
++    }
++
++    void Block(Pitch pitch)
++    {
++        _plotAt[pitch.Place.At] = pitch; Pin(pitch);
++        foreach (int c in CellsOf(pitch)) { _solid[c] = true; _worn[c] = 0; _town.Cost[c] = 0; }
+     }
+ 
+     /// <summary>Works out afresh what each cell costs to cross.</summary>
+     void Weigh()
+     {
++        const int Side = TownSide * Tread.Fine / Tread.Cell, X = (TownAt - Tread.West) / Tread.Cell, Y = (TownAt - Tread.North) / Tread.Cell;
+         for (int y = 0; y < TownSide; y++)
+             for (int x = 0; x < TownSide; x++)
+             {
+-                int c = (y + TownY) * Tread.Wide + x + TownX;
+-                bool beside = _solid[c - 1] || _solid[c + 1] || _solid[c - Tread.Wide] || _solid[c + Tread.Wide];      // nobody walks along a house wall by choice
+-                _town.Cost[y * TownSide + x] = _solid[c] ? (byte)0 : (byte)(100 * (1 + Tread.Uneven * (Lie[c] / 255.0 - 0.5)) * (1 - Tread.Easier * _wear[c]) + (beside ? 25 : 0));
++                int c = y * TownSide + x;
++                bool beside = x == 0 || y == 0 || x == TownSide - 1 || y == TownSide - 1 || _solid[c - 1] || _solid[c + 1] || _solid[c - TownSide] || _solid[c + TownSide];      // nobody walks along a house wall by choice
++                _town.Cost[c] = _solid[c] ? (byte)0 : (byte)(100 * (1 + Tread.Uneven * (Lie[(y / 2 + Y) * Tread.Wide + x / 2 + X] / 255.0 - 0.5)) * (1 - Tread.Easier * _worn[c]) + (beside ? 18 : 0));
++            }
++        for (int y = 0; y < Side; y++)
++            for (int x = 0; x < Side; x++)
++            {
++                int c = y * 2 * TownSide + x * 2;
++                _wear[(y + Y) * Tread.Wide + x + X] = Math.Max(Math.Max(_worn[c], _worn[c + 1]), Math.Max(_worn[c + TownSide], _worn[c + TownSide + 1]));
+             }
+         for (int y = 0; y < _land.H; y++)
+             for (int x = 0; x < _land.W; x++)
+             {
+                 int solid = 0; float wear = 0; int lie = Lie[(y * Coarse + 1) * Tread.Wide + x * Coarse + 1];
+-                for (int j = 0; j < Coarse; j++) for (int i = 0; i < Coarse; i++) { int c = (y * Coarse + j) * Tread.Wide + x * Coarse + i; if (_solid[c]) solid++; wear = Math.Max(wear, _wear[c]); }
++                for (int j = 0; j < Coarse; j++) for (int i = 0; i < Coarse; i++) { int c = (y * Coarse + j) * Tread.Wide + x * Coarse + i; if (Standing[c]) solid++; wear = Math.Max(wear, _wear[c]); }
+                 _land.Cost[y * _land.W + x] = solid > 1 || Within[y * _land.W + x] ? (byte)0 : (byte)(100 * (1 + Tread.UnevenOutside * (lie / 255.0 - 0.5)) * (1 - Tread.EasierOutside * wear));
+             }
+         _known.Clear();
+@@ -280,17 +311,20 @@ public sealed partial class Ground
+ 
+     // ---- living ground ----
+ 
++    static int WideAt(Point p) => p.X < Tread.West || p.Y < Tread.North || p.X >= Tread.West + Tread.Wide * Tread.Cell || p.Y >= Tread.North + Tread.Deep * Tread.Cell ? -1
++        : (int)((p.Y - Tread.North) / Tread.Cell) * Tread.Wide + (int)((p.X - Tread.West) / Tread.Cell);
++
+     /// <summary>How worn a spot is: nought for grass, one for bare earth.</summary>
+-    public float WearAt(Point p) => p.X < Tread.West || p.Y < Tread.North || p.X >= Tread.West + Tread.Wide * Tread.Cell || p.Y >= Tread.North + Tread.Deep * Tread.Cell ? 0
+-        : _wear[(int)((p.Y - Tread.North) / Tread.Cell) * Tread.Wide + (int)((p.X - Tread.West) / Tread.Cell)];
++    public float WearAt(Point p) => FineAt(p) is >= 0 and var f ? _worn[f] : WideAt(p) is >= 0 and var c ? _wear[c] : 0;
+     /// <summary>The whole wear grid, row by row from the north-west corner, 0 for grass to 255 for bare earth. A fresh copy.</summary>
+     public byte[] Worn() { var all = new byte[_wear.Length]; for (int i = 0; i < all.Length; i++) all[i] = (byte)(_wear[i] * 255); return all; }
++    /// <summary>The same for the town, finely: <see cref="TownSide"/> cells of <see cref="Tread.Fine"/> metres each way, from (<see cref="TownAt"/>, <see cref="TownAt"/>).</summary>
++    public byte[] WornInTown() { var all = new byte[_worn.Length]; for (int i = 0; i < all.Length; i++) all[i] = (byte)(_worn[i] * 255); return all; }
+     /// <summary>Goes up by one whenever the grass has grown and the picture of the ground is worth drawing again.</summary>
+     public int Version { get; private set; }
+ 
+     /// <summary>True where somebody could stand.</summary>
+-    public bool Open(Point p) => p.X < Tread.West || p.Y < Tread.North || p.X >= Tread.West + Tread.Wide * Tread.Cell || p.Y >= Tread.North + Tread.Deep * Tread.Cell
+-        || !_solid[(int)((p.Y - Tread.North) / Tread.Cell) * Tread.Wide + (int)((p.X - Tread.West) / Tread.Cell)];
++    public bool Open(Point p) => FineAt(p) is >= 0 and var f ? !_solid[f] : WideAt(p) is not (>= 0 and var c) || !Standing[c];
+ 
+     /// <summary>Wears the ground under somebody's feet.</summary>
+     public void Walked(List<Point> path, float wears = Tread.Wears)
+@@ -300,13 +334,11 @@ public sealed partial class Ground
+         {
+             double d = Map.Distance(path[i - 1], path[i]);
+             if (d > 3000) continue;         // the far road is off this ground
+-            for (double at = 0; at < d; at += Tread.Cell / 2.0)
++            for (double at = 0; at < d; at += Tread.Fine / 2.0)
+             {
+                 var p = Map.Between(path[i - 1], path[i], at / d);
+-                if (p.X < Tread.West || p.Y < Tread.North || p.X >= Tread.West + Tread.Wide * Tread.Cell || p.Y >= Tread.North + Tread.Deep * Tread.Cell) continue;
+-                int c = (int)((p.Y - Tread.North) / Tread.Cell) * Tread.Wide + (int)((p.X - Tread.West) / Tread.Cell);
+-                if (c == last || _solid[c]) continue;
+-                last = c; _wear[c] += (1 - _wear[c]) * wears;
++                if (FineAt(p) is >= 0 and var f) { if (f != last && !_solid[f]) _worn[f] += (1 - _worn[f]) * wears; last = f; }
++                else if (WideAt(p) is >= 0 and var c) { if (-2 - c != last && !Standing[c]) _wear[c] += (1 - _wear[c]) * wears; last = -2 - c; }
+             }
+         }
+     }
+@@ -316,6 +348,7 @@ public sealed partial class Ground
+     {
+         float keeps = MathF.Pow(Tread.Keeps, Tread.Every);
+         for (int i = 0; i < _wear.Length; i++) _wear[i] *= keeps;
++        for (int i = 0; i < _worn.Length; i++) _worn[i] *= keeps;
+         Weigh();
+         if (_next < _to.Length) Think(_next); else ThinkOut(_next - _to.Length);
+         _next = (_next + 1) % (_to.Length + _out.Length);
+@@ -362,7 +395,7 @@ public sealed partial class Ground
+             var gate = OutsideOf(g); var bridge = Map.BridgeBetween(gate, outside);
+             // Beyond the wall they reckon as the crow flies, and further where the town itself is between.
+             double beyond = bridge is { } x ? Map.Distance(gate, x) + Map.Distance(x, outside) : Map.Distance(gate, outside);
+-            double cost = _to[g + 1][c] * Tread.Cell / 100.0 + beyond * 0.85 + ((shun >> g & 1) != 0 ? 5000 : 0);
++            double cost = _to[g + 1][c] * Tread.Fine / 100.0 + beyond * 0.85 + ((shun >> g & 1) != 0 ? 5000 : 0);
+             cost *= 0.96 + 0.08 * World.Own(who, g, 61);
+             if (cost < least) { least = cost; best = g; }
+         }
+@@ -397,7 +430,7 @@ public sealed partial class Ground
+         {
+             if (toSquare && TownPlan.OnSquare(field.Middle(c), -3)) break;
+             int best = -1; double least = double.MaxValue;
+-            for (int k = 0; k < 8; k++)
++            for (int k = 0; k < Field.Ways; k++)
+             {
+                 int n = field.Step(c, k);
+                 if (n < 0 || far[n] >= far[c]) continue;
+diff --git a/src/LivingWorld.Sim/World.cs b/src/LivingWorld.Sim/World.cs
+index ed10603..ca2fb91 100644
+--- a/src/LivingWorld.Sim/World.cs
++++ b/src/LivingWorld.Sim/World.cs
+@@ -47,7 +47,6 @@ public sealed partial class World
+         Treasury = 150L * o.People;
+         OutsideCoins = _outsideStart = 6000L * o.People;
+         SettleTown(o.People);
+-        for (int i = 0; i < Houses.Count; i++) Houses[i].Place = Ground.Homes[i];
+         SettleTrolls(o.Trolls);
+         _coinsAtStart = CountCoins();
+         BeginDay();
+diff --git a/tests/LivingWorld.Tests/HomesTests.cs b/tests/LivingWorld.Tests/HomesTests.cs
+index 9e0c0c9..2383cb8 100644
+--- a/tests/LivingWorld.Tests/HomesTests.cs
++++ b/tests/LivingWorld.Tests/HomesTests.cs
+@@ -6,6 +6,9 @@ public class Homes
+     static readonly World W = new(new WorldOptions { Seed = 5 });
+     static readonly Job[] Trades = { Job.None, Job.Farmer, Job.Smith, Job.Baker, Job.Healer, Job.Carter, Job.Miner };
+     static Needs Family(int n) => new(n * 7919 + 13, 1 + n % 7, Trades[n % Trades.Length], 9000 + n * 977L % 55_000);
++    /// <summary>All the room a house can have, and what is left to somebody in a crowded row.</summary>
++    static readonly Pitch Ample = new(default, -2, 4, 4);
++    static Pitch Tight(int n) => new(default, -(n % 3), 2 + n % 3 / 2, 2 + n % 4 % 3);
+     static Role RoleOf(Laid p) => Lots.PartOf(p.Piece)!.Role;
+ 
+     [Fact]
+@@ -13,7 +16,7 @@ public class Homes
+     {
+         for (int n = 0; n < 400; n++)
+         {
+-            var d = Architect.For(Family(n)); var plan = Architect.Draw(d, out int shell);
++            var on = n % 2 == 0 ? Ample : Tight(n); var d = Architect.For(Family(n), on); var plan = Architect.Draw(d, out int shell);
+             // Put up again on open ground, in the same order: nothing is refused.
+             var lots = new Lots();
+             foreach (var p in plan)
+@@ -21,8 +24,11 @@ public class Homes
+                 var part = Lots.PartOf(p.Piece); Assert.NotNull(part);
+                 Assert.True(lots.Put(new Aim(part!, null, p.X, p.Y, p.Z, p.Turn, p.Floor ?? 0)), $"{d}: {p}");
+                 Assert.True(Math.Abs(p.X) <= 4.01 && Math.Abs(p.Z) <= 4.01, $"{d}: {p} is off the plot");
++                Assert.True(p.X >= on.Left * 2 - 0.01 && p.X <= (on.Left + on.Wide) * 2 + 0.01 && p.Z >= 4 - 2 * on.Deep - 0.01, $"{d}: {p} is on a neighbour's ground, off {on}");
+             }
+-            Assert.Contains(plan[..shell], p => p.Piece.Contains("_door") && p.Y == 0 && p.Z == 4);
++            var door = plan[..shell].First(p => p.Piece.Contains("_door") && p.Y == 0 && p.Z == 4);
++            // Nothing stands in the way of somebody coming in.
++            Assert.DoesNotContain(plan[shell..], p => p.Y == 0 && Math.Abs(p.X - door.X) < 0.9 && p.Z > 2);
+             Assert.Equal(d.Storeys - 1, plan.Count(p => RoleOf(p) == Role.Stairs));
+             Assert.Equal(d.Beds, plan.Count(p => p.Piece == "bed"));
+             Assert.Single(plan, p => RoleOf(p) == Role.Chimney);
+@@ -34,10 +40,10 @@ public class Homes
+     [Fact]
+     public void Families_build_what_suits_them()
+     {
+-        var shapes = Enumerable.Range(0, 400).Select(n => Architect.For(Family(n))).Select(d => (d.Wide, d.Storeys, d.Behind)).ToList();
++        var shapes = Enumerable.Range(0, 400).Select(n => Architect.For(Family(n), Ample)).Select(d => (d.Wide, d.Storeys, d.Behind)).ToList();
+         Assert.True(shapes.Distinct().Count() >= 8);
+         Assert.True(shapes.GroupBy(s => s).Max(g => g.Count()) < 200);
+-        var poor = Architect.For(new Needs(1, 6, Job.None, 5000)); var rich = Architect.For(new Needs(1, 6, Job.None, 60_000));
++        var poor = Architect.For(new Needs(1, 6, Job.None, 5000), Ample); var rich = Architect.For(new Needs(1, 6, Job.None, 60_000), Ample);
+         Assert.True(rich.Beds > poor.Beds && Architect.Cost(rich) > Architect.Cost(poor));
+     }
+ 
+@@ -49,7 +55,7 @@ public class Homes
+     [Fact]
+     public void A_house_goes_up_one_piece_at_a_time_and_only_from_planks_on_the_plot()
+     {
+-        var h = new House(); h.Begin(Architect.For(Family(6)));
++        var h = new House(); h.Begin(Architect.For(Family(6), Ample));
+         Assert.Empty(h.Standing());
+         Assert.Equal(0, h.Build(5, false));             // no planks, no house
+         int last = 0, used = 0;
+@@ -69,8 +75,8 @@ public class Homes
+         int grew = 0;
+         for (int n = 0; n < 60; n++)
+         {
+-            var d = Architect.For(new Needs(n * 31, 2, Job.None, 20_000));
+-            if (Architect.Larger(d, new Needs(n * 31, 6, Job.None, 60_000)) is not { } larger) continue;
++            var d = Architect.For(new Needs(n * 31, 2, Job.None, 20_000), Ample);
++            if (Architect.Larger(d, new Needs(n * 31, 6, Job.None, 60_000), Ample) is not { } larger) continue;
+             grew++;
+             var h = new House { Stage = House.Finished, Design = d }; int before = h.Standing().Count(p => p.Y == 0);
+             h.Redraw(larger);
+@@ -87,7 +93,7 @@ public class Homes
+     [Fact]
+     public void Fire_takes_the_roof_and_builders_put_back_what_is_gone()
+     {
+-        var h = new House { Stage = House.Finished, Design = Architect.For(Family(9)) }; int all = h.Standing().Count; var rng = new Rng(4);
++        var h = new House { Stage = House.Finished, Design = Architect.For(Family(9), Ample) }; int all = h.Standing().Count; var rng = new Rng(4);
+         h.Burn(c => rng.Chance(c));
+         Assert.True(h.Stage < House.Finished && h.Standing().Count < all * 0.8 && h.Standing().Count > all * 0.1);
+         BuildAll(h, false);
+@@ -95,30 +101,32 @@ public class Homes
+     }
+ 
+     [Fact]
+-    public void Families_settle_by_paths_with_room_between_them()
++    public void Families_build_up_against_each_other_and_leave_everyone_a_way_out()
+     {
+         var homes = W.Ground.Homes;
+         Assert.Equal(W.Houses.Count, homes.Count);
+-        int byPath = 0, reached = 0;
++        Assert.Equal(homes.OrderBy(h => h.Place.At.X).ToArray(), W.Houses.Select(h => h.Pitch).OrderBy(h => h.Place.At.X).ToArray());
++        int byPath = 0, joined = 0;
+         for (int i = 0; i < homes.Count; i++)
+         {
+-            var h = homes[i];
+-            Assert.Equal(h, W.PlotOf(W.Houses[i]));
+-            Assert.True(TownPlan.Radius(h.At) < TownPlan.WallAt(Map.Bearing(h.At)) - 10); Assert.Null(TownPlan.LandmarkAt(h.At, 0));
+-            for (int k = i + 1; k < homes.Count; k++) Assert.True(Map.Distance(h.At, homes[k].At) >= 9.2, $"homes {i} and {k} overlap");
+-            for (int m = 7; m <= 14; m++) if (W.Ground.WearAt(new(h.At.X + m * Math.Cos(h.Facing), h.At.Y + m * Math.Sin(h.Facing))) > 0.1) { byPath++; break; }
+-            // Nobody has built on anybody's doorstep.
+-            Point door = new(h.At.X + 6.5 * Math.Cos(h.Facing), h.At.Y + 6.5 * Math.Sin(h.Facing));
+-            bool clear = true;
++            var h = homes[i]; var at = h.Middle;
++            Assert.True(TownPlan.Radius(at) < TownPlan.WallAt(Map.Bearing(at)) - 9); Assert.Null(TownPlan.LandmarkAt(at, 0));
++            // Hardly room for a cat between it and somebody else's side wall.
++            bool against = false;
+             foreach (var q in homes)
+             {
+-                double dx = door.X - q.At.X, dy = door.Y - q.At.Y, cos = Math.Cos(q.Facing), sin = Math.Sin(q.Facing);
+-                if (Math.Abs(dx * cos + dy * sin) < 5 && Math.Abs(dy * cos - dx * sin) < 5) clear = false;
++                if (q == h || Map.Distance(q.Middle, at) > 20) continue;
++                foreach (var z in new[] { h.Of(h.Middle).Z, 3.5 }) foreach (var side in new[] { h.Left * 2 - 1.0, (h.Left + h.Wide) * 2 + 1.0 }) if (q.Covers(h.On(side, z))) against = true;
++                for (double x = h.Left * 2 + 0.3; x < (h.Left + h.Wide) * 2; x += 0.7) for (double z = 4.3 - 2 * h.Deep; z < 4; z += 0.7) Assert.False(q.Covers(h.On(x, z)), $"home {i} overlaps another");
++                Assert.False(q.Covers(h.Door), $"somebody has built on the doorstep of home {i}");
+             }
+-            if (clear) reached++;
++            if (against) joined++;
++            for (double m = 1.5; m <= 6; m += 1.5) if (W.Ground.WearAt(h.On(0, 4 + m)) > 0.1) { byPath++; break; }
+         }
+-        Assert.True(byPath > homes.Count * 0.85, $"{byPath} of {homes.Count} by a path");
+-        Assert.True(reached == homes.Count, $"{reached} doorsteps are clear");
++        Assert.True(joined > homes.Count * 0.7, $"{joined} of {homes.Count} against a neighbour");
++        Assert.True(byPath > homes.Count * 0.7, $"{byPath} of {homes.Count} by a path");
++        // And from every door there is a way to the market.
++        foreach (var h in homes.Where((_, i) => i % 10 == 0)) Assert.True(W.Ground.Way(h.Place.At, TownPlan.Stalls[0].Front, 1).Count > 3, $"no way from {h}");
+     }
+ 
+     [Fact]
+@@ -131,7 +139,7 @@ public class Homes
+         Assert.Contains(w.Houses.Take(before.Length), h => h.Design != before[h.Id] && h.Design.Beds > before[h.Id].Beds);        // somebody added to theirs
+         var f = maker.Next();
+         Assert.Equal(w.Houses.Count, f.Homes.Length);
+-        foreach (var h in w.Houses) Assert.Equal((h.Place, h.Complete ? null : (int?)h.Standing().Count), (f.Homes[h.Id].Place, f.Homes[h.Id].Standing?.Length));
++        foreach (var h in w.Houses) Assert.Equal((h.Pitch.Place, h.Complete ? null : (int?)h.Standing().Count), (f.Homes[h.Id].Place, f.Homes[h.Id].Standing?.Length));
+         Assert.Contains(f.Homes, h => h.Standing is { Length: > 0 });
+     }
+ }
+diff --git a/tests/LivingWorld.Tests/WayfindingTests.cs b/tests/LivingWorld.Tests/WayfindingTests.cs
+index 5268b60..1f2b554 100644
+--- a/tests/LivingWorld.Tests/WayfindingTests.cs
++++ b/tests/LivingWorld.Tests/WayfindingTests.cs
+@@ -5,7 +5,7 @@ public class FindingTheirWay
+ {
+     static readonly World W = Lived();
+     static World Lived() { var w = new World(new WorldOptions { Seed = 3 }); w.RunDays(6); while (w.Hour != 10) w.StepHour(); return w; }
+-    static Point Home(int n) => W.Ground.Homes[(100 + n * 37) % 3000].At;
++    static Point Home(int n) => W.Ground.Homes[(100 + n * 37) % 3000].Place.At;
+ 
+     [Fact]
+     public void Ways_go_round_houses_and_through_gates()
+@@ -48,7 +48,7 @@ public class FindingTheirWay
+         for (int i = 0; i < 40; i++) ground.Walked(new() { a, by, b });
+         ground.Grow();
+         double after = Off(ground.Way(a, b, 1));
+-        Assert.True(after < 26 && after <= before, $"passes {before:0} m away before the path was there and {after:0} m after");
++        Assert.True(after < before / 3, $"passes {before:0} m away before the path was there and {after:0} m after");
+     }
+ 
+     [Fact]
+-- 
+2.43.0
+

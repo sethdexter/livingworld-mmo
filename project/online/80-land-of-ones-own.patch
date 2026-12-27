@@ -1,0 +1,409 @@
+From b1a10d9582b8c6ec999f8c68aca6cbf23d9f3fb1 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 17:56:28 +0000
+Subject: [PATCH] Land of one's own online: pegged out, worked spell after
+ spell, seen turned within the hour
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/OnlineAims.cs                       |  7 +++-
+ godot/OnlineMain.cs                       |  3 +-
+ godot/OnlinePlot.cs                       | 21 ++++++++++
+ godot/RealmMain.cs                        |  1 +
+ src/LivingWorld.Net/Dealings.cs           | 11 ++----
+ src/LivingWorld.Net/DealingsAims.cs       |  4 +-
+ src/LivingWorld.Net/DealingsCraft.cs      |  6 +--
+ src/LivingWorld.Net/DealingsPlot.cs       | 48 +++++++++++++++++++++++
+ src/LivingWorld.Net/Host.cs               |  6 +--
+ src/LivingWorld.Net/HostPeople.cs         |  9 ++++-
+ src/LivingWorld.Net/Protocol.cs           |  4 +-
+ src/LivingWorld.Net/Visit.cs              |  6 ++-
+ src/LivingWorld.Sim/Realm/RealmFrames.cs  |  2 +
+ tests/LivingWorld.Net.Tests/SharedLand.cs | 17 ++++++++
+ 14 files changed, 124 insertions(+), 21 deletions(-)
+ create mode 100644 godot/OnlinePlot.cs
+ create mode 100644 src/LivingWorld.Net/DealingsPlot.cs
+
+diff --git a/godot/OnlineAims.cs b/godot/OnlineAims.cs
+index 14d7febf..26281d6c 100644
+--- a/godot/OnlineAims.cs
++++ b/godot/OnlineAims.cs
+@@ -9,12 +9,15 @@ namespace LivingWorld.View;
+ // What there is to do, as a guest of a server: the server says what, and this lists it, points the way to what is picked and says when a step is done.
+ public partial class OnlineMain
+ {
+-    string? _aim; Prospect? _toward; bool _aimed, _longOpen; HashSet<string>? _behind;
++    string? _aim; Prospect? _toward; bool _aimed, _longOpen, _wantsLand; Pegs? _pegs; HashSet<string>? _behind;
+ 
+     /// <summary>Every frame: lays the lists out anew when they have changed. The panels themselves leave alone what says the same.</summary>
+     void Aiming()
+     {
++        if (_pegs == null) AddChild(_pegs = new Pegs()); _pegs.Round(_visit.Pegs.ToList());
+         if (!_aimed) return; _aimed = false; var a = _visit.Aims; var here = a.Here.Select(p => p with { Metres = Map.Distance(p.At, MyPoint) }).ToList();
++        // With their heart newly set on land, the ground they could have is what the arrow shows, unless they are after something else.
++        if (_wantsLand && a.Heart == "land") { _wantsLand = false; if (_aim == null && here.Exists(p => p.Id == "land")) _aim = "land"; }
+         if (_aim != null) { _toward = here.FirstOrDefault(p => p.Id == _aim); if (_toward == null) _aim = null; }
+         if (a.Long.Length > 0 && RealmMain.NewStep(a.Long, ref _behind) is { } step) { _sounds.Play(Noise.Better, 1, pitch: step.Whole ? 0.8f : 1); _hud.Flash(step.Say); }
+         _hud.SetProspects(a.Jobs.Select(j => (j.Id, j.What, j.Why, j.On && _aim == null)).ToList(), here, _aim, a.Foremost); if (_longOpen) _hud.Aims(a.Long, a.Heart);
+@@ -23,7 +26,7 @@ public partial class OnlineMain
+     void Picks(string id)
+     {
+         if (id == "longer") { LongRun(!_longOpen); return; }
+-        if (id.StartsWith("heart:")) _visit.Do(id); else if (id.StartsWith("way:")) { _aim = null; _toward = null; _visit.Do(id); } else if (_aim == id) { _aim = null; _toward = null; } else _aim = id; _aimed = true;
++        if (id.StartsWith("heart:")) { _wantsLand = id == "heart:land" && _visit.Aims.Heart != "land"; _visit.Do(id); } else if (id.StartsWith("way:")) { _aim = null; _toward = null; _visit.Do(id); } else if (_aim == id) { _aim = null; _toward = null; } else _aim = id; _aimed = true;
+     }
+     void NextAim() { var all = _visit.Aims.Here; if (all.Length == 0) return; int i = Array.FindIndex(all, p => p.Id == _aim) + 1; if (i >= all.Length) { _aim = null; _toward = null; _aimed = true; } else Picks(all[i].Id); }
+ 
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index 2a5d6f77..b91e79d3 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -62,7 +62,7 @@ public partial class OnlineMain : Node3D
+         if (_shots == null) AddAway(root);
+ 
+         _lands = new(Kept, name, host, port); _visit = new Visit(host, port, password: password, who: key => _lands.For(key, Anyway));
+-        _visit.Turned += f => { bool again = _frame is { } was && was.Day == f.Day && was.Hour == f.Hour; _frame = f; if (_begun) { _houses.Take(f); if (!again) _land.Take(f); } };
++        _visit.Turned += f => { bool again = _frame is { } was && was.Day == f.Day && was.Hour == f.Hour, tilled = again && !ReferenceEquals(_frame!.Commons, f.Commons); _frame = f; if (_begun) { _houses.Take(f); if (!again) _land.Take(f); else if (tilled) _land.Fields(f); } };
+         _visit.Put += at => { if (!_begun) return; if (_downAt >= 0) { _downAt = -1; _me.Rest(); } _me.Teleport(Main.V(at), _me.Facing); };
+         _visit.Said += (who, text) => { if (who > 0) _spoke = who; _talk.Add((_time, who == 0 ? $"You say: {text}" : $"Somebody near you says: {text}")); };
+         _visit.Paged += page => { if (page == null && _guide) return; _guide = false; if (page != null && _longOpen) { _longOpen = false; _hud.Aims(null, ""); } _hud.SetSheet(page); }; _visit.Told += text => { _hud.Flash(text); _told.Add(text); };
+@@ -222,6 +222,7 @@ public partial class OnlineMain : Node3D
+         if (OS.GetCmdlineUserArgs().Contains("--breath")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(9); await Breathless(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--raising")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Raising(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--hut") ? "hut" : "house"); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--aims")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Aimless(Wait, Snap); GetTree().Quit(0); return; }
++        if (OS.GetCmdlineUserArgs().Contains("--plot")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Plotting(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--hoods")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(9); await Hoods(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--guide")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); Guide(true); await Wait(1); await Snap("1-guide"); Guide(false); _note.Visible = true; _note.Text = "I could not find the well."; await Wait(0.5); await Snap("2-note"); _note.EmitSignal(LineEdit.SignalName.TextSubmitted, _note.Text); await Wait(1.5); await Snap("3-noted"); GD.PrintErr($"guide: told '{string.Join(" / ", _told)}'"); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--gift")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Gift(Wait, Snap); GetTree().Quit(0); return; }
+diff --git a/godot/OnlinePlot.cs b/godot/OnlinePlot.cs
+new file mode 100644
+index 00000000..e1bfa7da
+--- /dev/null
++++ b/godot/OnlinePlot.cs
+@@ -0,0 +1,21 @@
++using Godot;
++using LivingWorld.Net;
++using LivingWorld.Sim;
++using System;
++using System.Linq;
++using System.Threading.Tasks;
++namespace LivingWorld.View;
++
++public partial class OnlineMain
++{
++    /// <summary>For trying land of one's own without hands: the heart set on it, the arrow to it, the pegs round it, and one key to plough until it shows. Whoever runs the server puts the player down there.</summary>
++    async Task Plotting(Func<double, Task> wait, Func<string, Task> snap)
++    {
++        async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.05); }
++        int Mine() => _frame!.Commons.Sum(c => c.Strips.Count(x => x.Family == -2 && x.State == 1));
++        await Till(() => _visit.Aims.Long.Length > 0, 20); Picks("heart:land"); await Till(() => _aim == "land", 10); await wait(0.5); await snap("1-the-way"); string way = $"{_toward?.What}, {_toward?.Metres:0} m";
++        await Till(() => _visit.Stands.Prompt.StartsWith("L  "), 20); _rig.Zoom(1.3f); await wait(1.5); string there = _visit.Stands.Prompt; int pegs = _visit.Pegs.Length; await snap("2-pegged-out"); _visit.Do("land"); await Till(() => _visit.Page != null, 5); await wait(0.5); await snap("3-the-page"); _visit.Do("ground"); await wait(1); _visit.Do("close");
++        await Till(() => _visit.Stands.Prompt.StartsWith("F  "), 20); string ask = _visit.Stands.Prompt; _visit.Do("use"); long hour = Protocol.HourOf(_frame!); await Till(() => Mine() > 0, 30); await Till(() => false, 20); await snap("4-ploughed");
++        GD.Print($"plot: way '{way}', there '{there}', {pegs} pegged, then '{ask}', {Mine()} parts ploughed, same hour {hour == Protocol.HourOf(_frame!)}, doing {_visit.Stands.Doing}, told '{string.Join(" / ", _told)}'");
++    }
++}
+diff --git a/godot/RealmMain.cs b/godot/RealmMain.cs
+index e444890c..54074e00 100644
+--- a/godot/RealmMain.cs
++++ b/godot/RealmMain.cs
+@@ -572,6 +572,7 @@ public partial class Land : Node3D
+     }
+ 
+     /// <summary>Draws the fields again when somebody has worked on them within the hour.</summary>
++    public void Fields(Frame f) { _frame = f; Fields(); }
+     public void Fields() { if (_frame.Commons.Length > 0) Commons(); }
+ 
+     /// <summary>
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index 02132449..c4624bbc 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -101,11 +101,7 @@ sealed partial class Dealings
+         if (ruin != null) return (Hand.Ruin, 0, null, "F  look over the ruin");
+         if (ByWell(0)) return (Hand.Board, 0, null, "F  ask at the well who needs work done");
+         if (_realm.HoldingOf(Me) is { Beasts: > 0 } h2 && _realm.Pasture(h2.Place) is { } grass && Map.Distance(grass, At) < 150) return (Hand.Herd, 0, null, $"F  mind your {(h2.Beasts == 1 ? "beast" : $"{h2.Beasts} beasts")}  ·  L  your land and beasts");
+-        if (_realm.GroundAt(Me, At) is { What: not (Footing.None or Footing.New) } g && (g.What == Footing.Yours || !_realm.ByWater(At))) return (g.What == Footing.Yours ? Hand.Ground : Hand.Nothing, 0, null, g.What switch
+-        {
+-            Footing.Yours => (g.Strip!.Rough > 0 ? "F  clear your strip" : _realm.Season switch { 0 => "F  plough and sow your strip", 1 => "F  weed your strip", 2 => "F  reap your strip", _ => "This strip is yours" }) + "  ·  L  your land and beasts",
+-            Footing.Taken => g.No ?? "", _ => g.No ?? (g.What == Footing.Free ? "L  this strip is nobody's" : "L  there is room for one more strip here"),
+-        });
++        if (OnGround() is { } on) return (on.Works ? Hand.Ground : Hand.Nothing, 0, null, on.Prompt);
+         if (_realm.HearthOf(Me, At) != null) return (Hand.Home, 0, null, "F  see to your hearth");
+         if (_realm.ByWater(At)) return (Hand.Water, 0, null, "F  fish  ·  C  gather what grows");
+         if (Sim.Land.At(At) is >= 0 and var c2 && c2 < Now.Trees.Length && Now.Trees[c2] >= WoodToFell) return (Hand.Tree, 0, null, "F  fell a tree  ·  H  hunt  ·  C  gather what grows" + (Me.Has(Ware.Log) > 0 ? "  ·  U  split logs into planks" : ""));
+@@ -148,7 +144,7 @@ sealed partial class Dealings
+         var what = _busy; _busy = Busy.None;
+         if (what == Busy.Raise) OnePiece(now); else if (what == Busy.Split) OnePlank(now);
+         else if (what == Busy.Fell) { int logs = _realm.CutTree(Me, At, 3); _word = logs > 0 ? $"{logs} logs." : Me.RoomFor(Ware.Log) == 0 ? "You cannot carry any more." : "There is nothing left here worth felling."; }
+-        else if (what is Busy.Till or Busy.Clear) _word = _realm.TillHere(Me, At).Say; else if (what == Busy.Mind) _word = _realm.Mind(Me, At).Say; else if (what == Busy.Craft) _word = _realm.WorkShop(Me, At).Say;
++        else if (what is Busy.Till or Busy.Clear) OneSpell(now); else if (what == Busy.Mind) _word = _realm.Mind(Me, At).Say; else if (what == Busy.Craft) _word = _realm.WorkShop(Me, At).Say;
+         else _word = _realm.Seek(Me, what switch { Busy.Fish => Wild.Fish, Busy.Hunt => Wild.Game, _ => Wild.Greens }, At).Say;
+     }
+     double _clock, _drankAt = -9; Croft? _toLand;
+@@ -305,6 +301,7 @@ sealed partial class Dealings
+     /// <summary>A key they have pressed, or a button of the page. Anything else is met with a shrug.</summary>
+     public void Do(string what, double now)
+     {
++        _turfOn = -9;
+         switch (what)
+         {
+             case "close": Open(""); return;
+@@ -389,7 +386,7 @@ sealed partial class Dealings
+             case Hand.Board: Open("jobs"); break;
+             case Hand.Shop: Begin(Busy.Craft, now, SpellSeconds); break;
+             case Hand.Herd: Begin(Busy.Mind, now, SpellSeconds); break;
+-            case Hand.Ground: Begin(_realm.GroundAt(Me, At).Strip is { Rough: > 0 } ? Busy.Clear : Busy.Till, now, SpellSeconds); break;
++            case Hand.Ground: Till(now); break;
+             case Hand.Water: Begin(Busy.Fish, now, SeekSeconds); break;
+             case Hand.Tree: Begin(Busy.Fell, now, FellSeconds); break;
+         }
+diff --git a/src/LivingWorld.Net/DealingsAims.cs b/src/LivingWorld.Net/DealingsAims.cs
+index 889a029b..befaa756 100644
+--- a/src/LivingWorld.Net/DealingsAims.cs
++++ b/src/LivingWorld.Net/DealingsAims.cs
+@@ -39,7 +39,9 @@ sealed partial class Dealings
+     public Aims Aims()
+     {
+         var jobs = Mine().Take(20).Select(t => { int left = t.Due - _realm.Day; return new InHand("way:" + Name(t.Job), t.Job.Text.TrimEnd('.'), $"{t.Job.Pay:N0} coins, {(left <= 0 ? "due today" : left == 1 ? "1 day left" : $"{left} days left")}. {(Ready(t) ? "Go and " + What(t.Job) : $"You need {t.Job.Count - t.Did} {Realm.Named(t.Job.What)}")}.", _heading == t); }).ToArray();
+-        return new(jobs, _realm.Prospects(Me, At, Now.Hour).ToArray(), _realm.Ambitions(Me, At).ToArray(), Me.HeartOn);
++        // The days belong to everybody here, so nobody can let them go by.
++        var far = _realm.Ambitions(Me, At).Select(a => a.Id != "land" ? a : a with { Rungs = a.Rungs.Select(r => r with { How = r.How.Replace(" When it wants nothing, F there lets the days go by.", "") }).ToArray() }).ToArray();
++        _couldHave = Seeks ? _realm.LandFor(Me, At)?.Edge : null; return new(jobs, _realm.Prospects(Me, At, Now.Hour).ToArray(), far, Me.HeartOn);
+     }
+     /// <summary>Something picked from those lists. True if it was that.</summary>
+     bool AimDo(string what)
+diff --git a/src/LivingWorld.Net/DealingsCraft.cs b/src/LivingWorld.Net/DealingsCraft.cs
+index 50c78ec5..3113333f 100644
+--- a/src/LivingWorld.Net/DealingsCraft.cs
++++ b/src/LivingWorld.Net/DealingsCraft.cs
+@@ -15,7 +15,7 @@ sealed partial class Dealings
+             var c = Callings.Of(x.Job)!; double skill = me.CraftSkill(x.Job); title = $"Your workshop: {c.Name}";
+             if (x.Lent >= 0)
+             {
+-                string whose = _realm.NameOf(_realm.Families[x.Lent]); title = $"The {whose} family's workshop: {c.Name}"; bool paid = x.PaidOn == _realm.Day;
++                string whose = _realm.Household(_realm.Families[x.Lent]); title = $"The workshop of {whose}: {c.Name}"; bool paid = x.PaidOn == _realm.Day;
+                 if (paid) rows.Add(new($"You have {c.KitName} for today. A skilled hand makes {Stuffs(c.Makes)} in a day{(c.Takes.Length > 0 ? $" out of {Stuffs(c.Takes)}" : "")}. You are {(skill < 0.7 ? "a beginner" : skill < 0.95 ? "getting the hang of it" : "good at it")}.", ("atwork", "Work", left >= 0.01)));
+                 else if (_realm.BenchesToHire(me, at).Where(b => b.Family == x.Lent && b.Job == x.Job).ToList() is { Count: > 0 } again) rows.Add(new($"It stands idle today. They want [color=#e3a857]{again[0].Price:N0}[/color] for the day.", ("benches", "Ask for it", true)));
+                 else rows.Add(new("[color=#998c75]They need it themselves today.[/color]"));
+@@ -33,7 +33,7 @@ sealed partial class Dealings
+                 rows.Add(new($"In the till for wages: [color=#e3a857]{x.Till:N0}[/color].", ("benchtill:100", "Put in 100", me.Coins >= 100), ("benchtill:1000", "Put in 1,000", me.Coins >= 1000), ("benchtillout", "Take it out", x.Till > 0)));
+                 rows.Add(x.Most > 0 ? new($"You give up to [color=#e3a857]{x.Most:N0}[/color] for a day's help here.{work}{(x.Word.Length > 0 ? $"\n{x.Word}" : "")}", ($"seekhand:{x.Most + Math.Max(1, x.Most / 5)}", "Offer more", true), ($"seekhand:{x.Most - Math.Max(1, x.Most / 5)}", "Offer less", x.Most > 1), ("seekhand:0", "Ask for nobody", true))
+                     : new($"Nobody works here but you. The readiest in the village would want about [color=#e3a857]{wants:N0}[/color] for a day.{work}", ("hands", "Let it be known in the village", true)));
+-                if (_realm.GearFetches(x) is { } bid) rows.Add(new($"The {_realm.NameOf(_realm.Families[bid.Family])} family need {c.KitName}, and give [color=#e3a857]{bid.Price:N0}[/color] for yours.", ("benches", "Speak of it", true)));
++                if (_realm.GearFetches(x) is { } bid) rows.Add(new($"{_realm.Household(_realm.Families[bid.Family], true)} need {c.KitName}, and give [color=#e3a857]{bid.Price:N0}[/color] for yours.", ("benches", "Speak of it", true)));
+             }
+             if (_realm.Guilds.FirstOrDefault(g => g.Job == x.Job && g.Market == _realm.Places[x.Place].Market.Id) is { } guild) rows.Add(new(guild == _realm.GuildOf(me) ? $"You are in the {c.Name}s' guild." : $"The {c.Name}s here keep a guild.", ("guild", "See the guild", true)));
+             else if (x.Gear.Ready && _realm.GuildOf(me) == null) rows.Add(new($"The {c.Name}s here keep no guild. You could ask who would put a chest together with you.", ("callguild", "Call them together", true)));
+@@ -173,7 +173,7 @@ sealed partial class Dealings
+         if (_realm.SteadOf(me) is not { } st) return;
+         foreach (var h in st.Hinders)
+         {
+-            string name = $"The {_realm.NameOf(_realm.Families[h.Family])} family of {_realm.Places[h.Place].Name}"; long owed = (long)Math.Ceiling(h.Owed);
++            string name = $"{_realm.Household(_realm.Families[h.Family], true)} of {_realm.Places[h.Place].Name}"; long owed = (long)Math.Ceiling(h.Owed);
+             string says = h.Shut ? $"{name} cannot get out for what you have built." : h.Extra >= Realm.FeltFurther ? $"{name} walk {Coin((long)h.Extra)} m further to the well round what you have built. That costs them {(h.ADay < 10 ? $"{h.ADay:0.#}" : $"{h.ADay:N0}")} a day in work not done.{(h.Told ? " They have told the village and will not deal with you." : " They ask you to take it away or pay for the trouble.")}"
+                 : $"{name} are still owed for the way you blocked{(h.Pulled > 0 ? $" and for pulling down {h.Pulled} {(h.Pulled == 1 ? "square" : "squares")} of it" : "")}.";
+             rows.Add(owed >= 1 ? new(says, ("debts", $"Speak of the {owed:N0} you owe", Tells && Here()?.Id == h.Place)) : new(says));
+diff --git a/src/LivingWorld.Net/DealingsPlot.cs b/src/LivingWorld.Net/DealingsPlot.cs
+new file mode 100644
+index 00000000..780613d7
+--- /dev/null
++++ b/src/LivingWorld.Net/DealingsPlot.cs
+@@ -0,0 +1,48 @@
++using LivingWorld.Sim;
++namespace LivingWorld.Net;
++
++// Working their own strip spell after spell, and what is pegged out on the ground for them. As when somebody plays alone, only that the days
++// belong to everybody here: nobody can let them go by.
++sealed partial class Dealings
++{
++    Turf _turf; Point _turfAt; double _turfOn = -9; Frame? _turfIn; Point[]? _couldHave;
++    /// <summary>The fields look other than they did, by this player's doing.</summary>
++    public bool Tilled { get; set; }
++
++    /// <summary>What the ground under their feet is to them. To find whether a strip would fit takes a while, so it is kept while they stay about there.</summary>
++    Turf Ground()
++    {
++        if (_turfIn == Now && _clock < _turfOn + 1 && Map.Distance(At, _turfAt) < 0.5) return _turf; (_turfAt, _turfOn, _turfIn) = (At, _clock, Now); return _turf = _realm.GroundAt(Me, At);
++    }
++    bool Seeks => Me.HeartOn == "land" && _realm.HoldingOf(Me) is not { Strips.Count: > 0 };
++
++    /// <summary>What to say of the ground here, and whether F works it. Null if there is nothing to be said of it.</summary>
++    (bool Works, string Prompt)? OnGround()
++    {
++        var g = Ground(); if (g.What == Footing.None || g.What == Footing.New && !Seeks || g is { What: Footing.Beside or Footing.New, No: not null } || g.What != Footing.Yours && _realm.ByWater(At)) return null;
++        return g.What switch
++        {
++            Footing.Yours => (true, (_realm.AsksHere(Me, At) is not { } asks ? "Your strip wants nothing just now" : Me.DayLeft(_realm.Day) < 0.01 ? "You have done a day's work here" : $"F  {asks} your strip") + "  ·  L  your land and beasts"),
++            Footing.Taken => (false, g.No ?? ""), _ => (false, g.No ?? (g.What == Footing.Free ? "L  this strip is nobody's" : g.What == Footing.New ? "L  you could break new ground here" : "L  there is room for one more strip here")),
++        };
++    }
++    void Till(double now)
++    {
++        // With nothing to do here, or no strength left for it, the land says so at once.
++        if (_realm.AsksHere(Me, At) == null || Me.DayLeft(_realm.Day) < 0.01) { _word = _realm.TillHere(Me, At).Say; return; }
++        Begin(_realm.GroundAt(Me, At).Strip is { Rough: > 0 } ? Busy.Clear : Busy.Till, now, SpellSeconds);
++    }
++    /// <summary>One spell done, and on with the next, until the day or the work is done or they walk off.</summary>
++    void OneSpell(double now)
++    {
++        var did = _realm.TillHere(Me, At); _word = did.Say; if (!did.Done) return; Tilled = true; _turfOn = -9; if (_realm.AsksHere(Me, At) == null) return; if (Me.DayLeft(_realm.Day) < 0.01) { _word += " That is a day's work."; return; }
++        _busy = _realm.GroundAt(Me, At).Strip is { Rough: > 0 } ? Busy.Clear : Busy.Till; _busyUntil = now + SpellSeconds;
++    }
++
++    /// <summary>What stands pegged out for them and nobody else: what is theirs and still bare, the strip they stand on if they could have it, or else the one that would be least trouble to come by, if they are looking for land.</summary>
++    public List<Point[]> Pegs()
++    {
++        var all = new List<Point[]>(); if (_realm.HoldingOf(Me) is { } h) foreach (var x in h.Strips) if (x.Sown < 1 && x.Reaped <= 0) all.Add(x.Edge); if (!Seeks) _couldHave = null;
++        var g = Ground(); if (g.No == null && (Seeks && g.What == Footing.New || g.What is Footing.Free or Footing.Beside) && g.Edge != null) all.Add(g.Edge); else if (_couldHave != null) all.Add(_couldHave); return all;
++    }
++}
+diff --git a/src/LivingWorld.Net/Host.cs b/src/LivingWorld.Net/Host.cs
+index 0aa16bce..14786f1c 100644
+--- a/src/LivingWorld.Net/Host.cs
++++ b/src/LivingWorld.Net/Host.cs
+@@ -50,7 +50,7 @@ public sealed partial class Host : IDisposable
+         /// <summary>Who they are in the land, and the secret by which they are known again.</summary>
+         public required string Secret; public required Dealings Deals;
+         public Standing? Stood; public string? Shown; public Thing[] Laid = Array.Empty<Thing>(); public required Brawl Brawl; public float? Blow; public double BlowAt;
+-        public double PagedAt, AimedAt = -9, Asks = 10; public byte[]? Aims; public readonly Queue<string> Wants = new();
++        public double PagedAt, AimedAt = -9, Asks = 10; public byte[]? Aims; public Point[][] Pegged = Array.Empty<Point[]>(); public double PeggedAt = -9; public readonly Queue<string> Wants = new();
+         /// <summary>Which of the land's settlers they are, what they have asked of the builder's hand, what they have put up on this visit, and what they have been told stands.</summary>
+         public required int Who; public double Hands = 12; public readonly Queue<Wish> Wishes = new(); public readonly List<(Yard Yard, Lot Lot, Laid Piece)> Built = new(); public readonly Dictionary<Lot, (int Keeper, int Version, bool May, int Doors)> Shows = new();
+     }
+@@ -105,7 +105,7 @@ public sealed partial class Host : IDisposable
+         _part += delta / _o.SecondsPerHour;
+         if (!_hasReady && _next == null && _part > 0.4) _next = Task.Run(() => { var t = System.Diagnostics.Stopwatch.StartNew(); Frame f; lock (_gate) f = _frames.Next(); WorstHour = Math.Max(WorstHour, t.Elapsed.TotalMilliseconds); return f; });
+         // The coming hour goes out as soon as it is known, so that every game has it when the hour turns.
+-        if (_next is { IsCompleted: true }) { _ready = _next.GetAwaiter().GetResult(); _next = null; _hasReady = true; if (_rebuilt) { _rebuilt = false; lock (_gate) _frames.HomesNow(_ready); } foreach (var g in _guests.Values) SendHour(g, _ready); }
++        if (_next is { IsCompleted: true }) { _ready = _next.GetAwaiter().GetResult(); _next = null; _hasReady = true; if (_rebuilt) { _rebuilt = false; lock (_gate) { _frames.HomesNow(_ready); _frames.FieldsNow(_ready); } } foreach (var g in _guests.Values) SendHour(g, _ready); }
+         if (_part >= 1)
+         {
+             if (_hasReady) { _now = _ready; _hasReady = false; _part = Math.Min(_part - 1, 0.3); }
+@@ -293,7 +293,7 @@ public sealed partial class Host : IDisposable
+     /// </summary>
+     void TellHomes()
+     {
+-        var now = _now.Copy(); _frames.HomesNow(now); _now = now; _rebuilt = _next != null; if (_hasReady) { _ready = _ready.Copy(); _frames.HomesNow(_ready); }
++        var now = _now.Copy(); _frames.HomesNow(now); _frames.FieldsNow(now); _now = now; _rebuilt = _next != null; if (_hasReady) { _ready = _ready.Copy(); _frames.HomesNow(_ready); _frames.FieldsNow(_ready); }
+         foreach (var g in _guests.Values) { SendHour(g, _now); if (_hasReady) SendHour(g, _ready); }
+     }
+     /// <summary>A house was changed while the coming hour was being worked out, which may not know of it.</summary>
+diff --git a/src/LivingWorld.Net/HostPeople.cs b/src/LivingWorld.Net/HostPeople.cs
+index 6a56e0c3..0d9b22e0 100644
+--- a/src/LivingWorld.Net/HostPeople.cs
++++ b/src/LivingWorld.Net/HostPeople.cs
+@@ -70,10 +70,11 @@ public sealed partial class Host
+                 d.Goes(_time);
+                 if (did || d.Stale || d.Reading && _time >= g.PagedAt + 1 || !d.Reading && g.Shown != null) { d.Stale = false; ShowPage(g); }
+                 var s = d.Stands(); if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); w.Put((byte)s.Arm); w.Put(s.Limps); w.Put(s.Planks); w.Put(s.Blocks); w.Put(s.Hooded); w.Put(s.Chalk.Plan); w.Put(s.Chalk.Yard); w.Put(s.Chalk.X); w.Put(s.Chalk.Z); w.Put(s.Chalk.Turns); Send(g, w); }
++                if (_time >= g.PeggedAt + 0.4) TellPegs(g);
+                 if (d.Word() is { } word) { var w = new NetDataWriter(); w.Put((byte)Tells.Word); w.Put(word); Send(g, w); }
+             }
+             TellAims();
+-            if (_guests.Values.Any(g => g.Deals.Rebuilt)) { foreach (var g in _guests.Values) g.Deals.Rebuilt = false; TellHomes(); }
++            if (_guests.Values.Any(g => g.Deals.Rebuilt || g.Deals.Tilled)) { foreach (var g in _guests.Values) g.Deals.Rebuilt = g.Deals.Tilled = false; TellHomes(); }
+         }
+         finally { Monitor.Exit(_gate); }
+     }
+@@ -86,6 +87,12 @@ public sealed partial class Host
+         if (_guests.Values.Where(g => _time >= g.AimedAt + AimsHold && !g.Brawl.Rooted(_time)).MinBy(g => g.AimedAt) is not { } g) return; g.AimedAt = _time; var packed = g.Deals.Aims().Pack(); if (g.Aims != null && packed.AsSpan().SequenceEqual(g.Aims)) return;
+         g.Aims = packed; var w = new NetDataWriter(); w.Put(packed); Send(g, w);
+     }
++    /// <summary>Tells somebody of the ground that is pegged out for them, if it is other ground than before.</summary>
++    void TellPegs(Guest g)
++    {
++        g.PeggedAt = _time; var all = g.Deals.Pegs().Take(50).ToArray(); if (all.Length == g.Pegged.Length && all.Zip(g.Pegged).All(p => p.First.AsSpan().SequenceEqual(p.Second))) return; g.Pegged = all.Select(e => e.ToArray()).ToArray();
++        var w = new NetDataWriter(); w.Put((byte)Tells.Pegs); w.Put((byte)all.Length); foreach (var e in all) { int n = Math.Min(e.Length, 255); w.Put((byte)n); for (int i = 0; i < n; i++) { w.Put((float)e[i].X); w.Put((float)e[i].Y); } } Send(g, w);
++    }
+     /// <summary>Tells everybody of the workshops and heaps within sight, when anything about them has changed.</summary>
+     void LayOut()
+     {
+diff --git a/src/LivingWorld.Net/Protocol.cs b/src/LivingWorld.Net/Protocol.cs
+index 36571218..b583d0cb 100644
+--- a/src/LivingWorld.Net/Protocol.cs
++++ b/src/LivingWorld.Net/Protocol.cs
+@@ -4,7 +4,7 @@ using LivingWorld.Sim;
+ namespace LivingWorld.Net;
+ 
+ /// <summary>What the server tells a player's game.</summary>
+-enum Tells : byte { Welcome, Ground, Hour, Folk, Put, Heard, Stands, Page, Word, Things, Blow, Built, Site, Body, Aims }
++enum Tells : byte { Welcome, Ground, Hour, Folk, Put, Heard, Stands, Page, Word, Things, Blow, Built, Site, Body, Aims, Pegs }
+ /// <summary>What a player's game tells the server. It may ask for anything; the server decides.</summary>
+ enum Asks : byte { At, Say, Do, Strike, Guard, Hand, Note, Spring }
+ 
+@@ -22,7 +22,7 @@ public static class Protocol
+     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
+     /// <summary>The longest password a land can have, in letters.</summary>
+     public const int PasswordAtMost = 64;
+-    const int Version = 22;
++    const int Version = 23;
+     /// <summary>How many of the last steps a player's game tells of each time.</summary>
+     internal const int Steps = 6;
+ 
+diff --git a/src/LivingWorld.Net/Visit.cs b/src/LivingWorld.Net/Visit.cs
+index 6aca4f56..aecc8475 100644
+--- a/src/LivingWorld.Net/Visit.cs
++++ b/src/LivingWorld.Net/Visit.cs
+@@ -42,7 +42,10 @@ public sealed class Visit : IDisposable
+     public event Action<Blow>? Felt;
+     /// <summary>How our own body is, as last told.</summary>
+     /// <summary>What we could do, as last told: our jobs, what is worth doing near by, and what to work towards. "heart:" and "way:" with an id pick one.</summary>
+-    public Aims Aims { get; private set; } = Aims.None; public event Action? Aimed;
++    public Aims Aims { get; private set; } = Aims.None;
++    /// <summary>The strips of ground that stand pegged out for us: ours while they are bare, and what we could have.</summary>
++    public Point[][] Pegs { get; private set; } = Array.Empty<Point[]>();
++    public event Action? Aimed;
+     public Body Body { get; private set; } = new(1, 1, 0, 0, 1); public event Action? BodyTold;
+ 
+     /// <summary>Everything built by hand near us: whose yard it is in, and whether we may build on it. The number goes up when it changes. A lot is a new one each time it has changed.</summary>
+@@ -174,6 +177,7 @@ public sealed class Visit : IDisposable
+             case Tells.Things: var things = new Thing[from.GetByte()]; for (int i = 0; i < things.Length; i++) things[i] = new((Job)from.GetShort(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetInt(), from.GetInt(), (Own)from.GetByte()); Things = things; return;
+             case Tells.Page: Page = Protocol.UnpackPage(from.GetRemainingBytesMemory()); Paged?.Invoke(Page); return;
+             case Tells.Aims: Aims = Aims.Unpack(from.GetRemainingBytesMemory()); Aimed?.Invoke(); return;
++            case Tells.Pegs: { var all = new Point[from.GetByte()][]; for (int i = 0; i < all.Length; i++) { all[i] = new Point[from.GetByte()]; for (int k = 0; k < all[i].Length; k++) all[i][k] = new(from.GetFloat(), from.GetFloat()); } Pegs = all; return; }
+             case Tells.Body: Body = new(from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetFloat()); BodyTold?.Invoke(); return;
+             case Tells.Blow: Felt?.Invoke((Blow)from.GetByte()); return;
+             case Tells.Built:
+diff --git a/src/LivingWorld.Sim/Realm/RealmFrames.cs b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+index 14236dc1..db95dfce 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFrames.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+@@ -532,6 +532,8 @@ public sealed class RealmFrames
+     int Held() { int sum = 0; foreach (var h in Realm.Holdings) foreach (var x in h.Strips) sum = sum * 1009 + (int)Math.Ceiling(x.Sown * 20) + 21 * (int)(x.Reaped * 20) + 1; return sum; }
+     /// <summary>Lays the fields of an hour that is being shown afresh if a played person has worked on theirs since. True if anything had changed.</summary>
+     public bool SeesFields(Frame now) { if (Held() == _held) return false; Sown(now.Day); now.Fields = _still.Fields; now.Commons = _still.Commons; return true; }
++    /// <summary>Puts the fields as they lie at this moment into an hour, for whoever shows the same hour to several people.</summary>
++    public void FieldsNow(Frame f) { if (Held() != _held) Sown(f.Day); f.Fields = _still.Fields; f.Commons = _still.Commons; }
+     int _held;
+     /// <summary>The fields as they lie. It is looked at each morning, and again within the day when a played person has ploughed or reaped.</summary>
+     void Sown(int day)
+diff --git a/tests/LivingWorld.Net.Tests/SharedLand.cs b/tests/LivingWorld.Net.Tests/SharedLand.cs
+index 1b056c9f..93cf9127 100644
+--- a/tests/LivingWorld.Net.Tests/SharedLand.cs
++++ b/tests/LivingWorld.Net.Tests/SharedLand.cs
+@@ -166,4 +166,21 @@ public class SharedLand
+         }
+         finally { File.Delete(file); }
+     }
++
++    /// <summary>Whoever looks for land is shown where it is, one key sets them to work on their strip until something stops them, and everybody sees it turned within the hour.</summary>
++    [Fact]
++    public void AStripIsPeggedOutWorkedOnAndSeenByAll()
++    {
++        var (host, a, b, both, ann, bob) = SharedFights.Pair(); using var h = host; using var p = a; using var q = b; var r = host.Realm; Assert.Equal(0, r.Season); ann.Take(Ware.Grain, 400); typeof(Settler).GetProperty("Coins")!.SetValue(ann, 100000L);
++        var s = r.Places.Where(x => x.Living).OrderByDescending(x => x.People).First(); SharedFights.Place(host, a, new(s.Centre.X + 3, s.Centre.Y)); Until(host, both, () => false, 0.5); Assert.Empty(a.Pegs);
++        a.Do("heart:land"); Assert.True(Until(host, both, () => a.Pegs.Length == 1 && a.Aims.Here.Any(x => x.Id == "land"), 12)); Assert.Empty(b.Pegs); Assert.DoesNotContain("days go by", string.Join(" ", a.Aims.Long.SelectMany(x => x.Rungs).Select(x => x.How)));
++        var to = a.Aims.Here.First(x => x.Id == "land").At; SharedFights.Place(host, a, to); Assert.True(Until(host, both, () => a.Stands.Prompt.StartsWith("L  "), 5), a.Stands.Prompt);
++        var strip = r.TakeGround(ann, to); Assert.NotNull(strip); typeof(Croft).GetProperty("Rough")!.SetValue(strip, 0.0); SharedFights.Place(host, a, strip.At); Assert.True(Until(host, both, () => a.Stands.Prompt.StartsWith("F  plough and sow"), 5), a.Stands.Prompt); long hour = host.Clock.Hour;
++        // One press, and the second spell follows the first by itself. Then they walk off, and it ends.
++        a.Do("use"); double first = 0; Assert.True(Until(host, both, () => { if (first == 0) first = strip.Sown; return first > 0 && strip.Sown > first; }, 25), $"{strip.Sown} {a.Stands.Prompt}");
++        Assert.True(Until(host, both, () => b.Now!.Commons.Any(c => c.Strips.Any(x => x.Family == -2 && x.State == 1)), 5)); Assert.Equal(hour, host.Clock.Hour); Assert.Single(a.Pegs); Assert.Empty(b.Pegs);
++        SharedFights.Place(host, a, new(strip.At.X + 90, strip.At.Y)); double left = strip.Sown; Until(host, both, () => false, 8); Assert.Equal(left, strip.Sown);
++        // With the day's work done F does nothing more, and says so.
++        SharedFights.Place(host, a, strip!.At); typeof(Settler).GetField("Worked", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(ann, 1.0); Assert.True(Until(host, both, () => a.Stands.Prompt.StartsWith("You have done a day's work"), 5), a.Stands.Prompt); string? told = null; a.Told += t => told = t; a.Do("use"); Assert.True(Until(host, both, () => told?.Contains("day's work") == true, 3));
++    }
+ }
+-- 
+2.43.0
+

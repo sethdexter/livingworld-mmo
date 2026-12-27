@@ -1,0 +1,372 @@
+From 718b2bac07773028999d08bbd09d15b4b7188b6c Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 01:51:46 +0000
+Subject: [PATCH] Online, people answer what is built in their way, and young
+ trolls are small
+
+What a household pulls down (patch 45) comes off for everybody who sees it,
+and its planks and blocks lie where it stood, still the builder's
+(Realm.LeaveLying). The builder is warned when a piece lands in somebody's
+way, reads on their own page who holds what against them, and can pay it.
+How big a troll is goes over the line, and the game draws it so
+(Crowd.Extra.Size). Protocol 10.
+
+--online --wayward builds round a house and takes pictures of what is said.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/Crowd.cs                                |  4 ++--
+ godot/OnlineFolk.cs                           |  4 ++--
+ godot/OnlineMain.cs                           | 18 ++++++++++++++-
+ src/LivingWorld.Net/Dealings.cs               |  2 +-
+ src/LivingWorld.Net/DealingsCraft.cs          | 17 ++++++++++++--
+ src/LivingWorld.Net/Folk.cs                   | 16 +++++++-------
+ src/LivingWorld.Net/HostFolk.cs               |  4 ++--
+ src/LivingWorld.Net/HostFray.cs               |  2 +-
+ src/LivingWorld.Net/HostPeople.cs             |  2 +-
+ src/LivingWorld.Net/HostYards.cs              | 22 ++++++++++++++++++-
+ src/LivingWorld.Net/Protocol.cs               |  2 +-
+ src/LivingWorld.Sim/Realm/RealmFallen.cs      |  5 +++++
+ tests/LivingWorld.Net.Tests/SharedBuilding.cs | 21 ++++++++++++++++++
+ tests/LivingWorld.Net.Tests/SharedFights.cs   |  2 +-
+ 14 files changed, 98 insertions(+), 23 deletions(-)
+
+diff --git a/godot/Crowd.cs b/godot/Crowd.cs
+index 6ce072b8..42bf2c6a 100644
+--- a/godot/Crowd.cs
++++ b/godot/Crowd.cs
+@@ -99,7 +99,7 @@ public partial class Crowd : Node3D
+     const double TrollStride = 1.7, PorterStride = 1.2, WalkTurns = 2.2, RunTurns = 2.8;
+ 
+     /// <summary>Someone drawn from outside the hour's frame: a troll that has left its ranks to go for the player, or one the player brought down.</summary>
+-    public readonly record struct Extra(int Id, Look Look, Job Job, Vector3 At, float Facing, Clip Clip, float Phase, Clip Other = Clip.Idle, float OtherPhase = 0, float Mixed = 0, Arm? Arms = null, int Worn = -1);
++    public readonly record struct Extra(int Id, Look Look, Job Job, Vector3 At, float Facing, Clip Clip, float Phase, Clip Other = Clip.Idle, float OtherPhase = 0, float Mixed = 0, Arm? Arms = null, int Worn = -1, float Size = 1);
+     /// <summary>The number of a dress by its name, for <see cref="Extra.Worn"/>, and those of somebody's whole cart.</summary>
+     public static int WornOf(string dress) => (int)System.Enum.Parse<Dress>(dress);
+     public const int Wagon = 100, HorseWagon = 101;
+@@ -396,7 +396,7 @@ public partial class Crowd : Node3D
+                 var dress = x.Worn >= 0 ? (Dress)x.Worn : x.Arms is { } arm ? DressWith(arm, h) : DressOf(x.Look, x.Job, h, true);
+                 bool near = x.At.DistanceSquaredTo(eye) < within;
+                 if (near) round++;
+-                float scale = Drawn(dress, SizeOf(dress, h), near) * Grown(dress, grow);
++                float scale = Drawn(dress, SizeOf(dress, h), near) * Grown(dress, grow) * x.Size;
+                 (near ? _near : _far)[(int)dress].Put(Stand(x.Facing, scale), x.At, TintOf(dress, h, near), Moving(x.Clip, x.Phase, HeldBy(dress, h), x.Other, x.OtherPhase, x.Mixed));
+             }
+         foreach (var batch in _kinds) batch.Upload();
+diff --git a/godot/OnlineFolk.cs b/godot/OnlineFolk.cs
+index 0d86f248..f20c7139 100644
+--- a/godot/OnlineFolk.cs
++++ b/godot/OnlineFolk.cs
+@@ -62,7 +62,7 @@ public partial class OnlineMain
+         {
+             case Does.Walk or Does.Run or Does.Climb when b.Is.Along.Riding: clip = Clip.Idle; phase = Loop(clip); break;
+             case Does.Walk when Crowd.Carries(worn, b.Is.Seed): clip = Clip.Carry; phase = Step(1.2f); break;
+-            case Does.Walk: clip = Clip.Walk; phase = Step(troll ? Crowd.StrideOf(b.Is.Seed) : Crowd.WalkStride); break;
++            case Does.Walk: clip = Clip.Walk; phase = Step(troll ? Crowd.StrideOf(b.Is.Seed) * b.Is.Size : Crowd.WalkStride); break;
+             case Does.Run: clip = Clip.Run; phase = Step(Crowd.RunStride); break;
+             case Does.Climb: clip = Clip.Climb; phase = b.Phase = (b.Phase + Math.Abs(b.Shown.Y - was.Y) / Player.ClimbStride) % 1; break;
+             case Does.Fray: clip = Clip.Attack; phase = Again(clip, troll ? 0.9f : 0.55f); break;
+@@ -77,7 +77,7 @@ public partial class OnlineMain
+         }
+         if (clip != b.Clip) { b.Before = b.Clip; b.BeforePhase = b.LastPhase; b.Since = b.Fresh ? -9 : _time; b.Clip = clip; } b.LastPhase = phase; b.Fresh = false;
+         b.Train = Follow(b.Train, delta, b.Shown, was, b.Is.Along, b.Facing); float mixed = b.Is.Does >= Does.Strike ? 0 : 1 - (float)(_time - b.Since) / Gives;
+-        _extras.Add(new Crowd.Extra(b.Is.Seed, Look.Commoner, Job.None, b.Shown + new Vector3(0, 0.02f + (b.Is.Along.Riding ? Saddle : 0), 0), b.Facing, clip, phase, b.Before, b.BeforePhase, Math.Max(0, mixed), Worn: worn));
++        _extras.Add(new Crowd.Extra(b.Is.Seed, Look.Commoner, Job.None, b.Shown + new Vector3(0, 0.02f + (b.Is.Along.Riding ? Saddle : 0), 0), b.Facing, clip, phase, b.Before, b.BeforePhase, Math.Max(0, mixed), Worn: worn, Size: b.Is.Size));
+     }
+ 
+     /// <summary>How somebody looks so far into a piece of work: mostly still over the water, with a quick stab now and then.</summary>
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index a1314d2b..603ddbf9 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -193,8 +193,9 @@ public partial class OnlineMain : Node3D
+     {
+         System.IO.Directory.CreateDirectory(dir); var lean = _lean; _lean = Vector2.Zero;
+         async Task Wait(double s) { double until = _time + s; while (_time < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+-        async Task Snap(string name) { await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f); }
++        async Task Snap(string name) { if (DisplayServer.GetName() == "headless") return; await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f); }
+         if (OS.GetCmdlineUserArgs().Contains("--blunder")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Blunder(Wait, Snap); GetTree().Quit(0); return; }
++        if (OS.GetCmdlineUserArgs().Contains("--wayward")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wayward(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--gift")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Gift(Wait, Snap); GetTree().Quit(0); return; }
+         for (int i = 0; i < 240 && (!_begun || Friend == null) && _visit.Gone == null; i++) { if (_begun) { _visit.Say("Is anybody there?"); if (i % 8 == 7) _me.Goal = Main.V(_frame!.Places.OrderByDescending(p => p.People).First().Centre); } await Wait(0.6); } _me.Goal = null; _visit.Say("Here."); await Wait(0.6);
+         if (!_begun) { GD.PrintErr("online: never got in: " + _visit.Gone); GetTree().Quit(1); return; }
+@@ -223,6 +224,21 @@ public partial class OnlineMain : Node3D
+         }
+     }
+ 
++    /// <summary>For trying it without hands, with a server started with --free-building yes and short hours: fences a house in and waits for what its people say and do.</summary>
++    async Task Wayward(Func<double, Task> wait, Func<string, Task> snap)
++    {
++        ulong until = Time.GetTicksMsec() + 110_000; await wait(1); var tried = new HashSet<Point>(); int Stands() => _visit.Built.Values.Sum(b => b.Lot.Pieces.Count); bool Said(string what) => _told.Any(t => t.Contains(what)); bool Objects() => Said("shut the") || Said("further to the well");
++        while (Time.GetTicksMsec() < until && !Objects())
++        {
++            var home = _frame!.Homes.Where(h => h.Design.Drawn && !tried.Contains(h.Place.At)).Select(h => h.Place.At).OrderBy(p => Map.Distance(p, MyPoint)).First(); tried.Add(home); int had = Stands(); double cx = Math.Floor(home.X / 2) * 2 + 1, cy = Math.Floor(home.Y / 2) * 2 + 1;
++            foreach (var p in Round(MyPoint, home)) { _me.Goal = Main.V(p); for (int i = 0; i < 10 && Map.Distance(p, MyPoint) > 0.6 && _me.Goal != null; i++) await wait(0.05); } _me.Goal = null; if (Map.Distance(home, MyPoint) > 8) continue;
++            for (int far = 3; far <= 4 && !Objects(); far++) for (int y = -far; y <= far && !Objects(); y++) for (int x = -far; x <= far && !Objects(); x++) if (Math.Max(Math.Abs(x), Math.Abs(y)) == far) { var q = new Point(cx + 2 * x, cy + 2 * y); if (Map.Distance(q, MyPoint) < 13) _visit.PutUp(_visit.Who, "floor_plank", (float)q.X, (float)-q.Y, 0, 0); await wait(0.12); }
++            await wait(0.5); GD.PrintErr($"wayward: {tried.Count} houses, {Stands() - had} squares laid, told '{_told.LastOrDefault()}'");
++        }
++        await snap("1-laid"); int up = Stands(); await wait(3); _visit.Do("mine"); await wait(1); await snap("2-they-ask"); _visit.Do("close"); while (Time.GetTicksMsec() < until + 45_000 && !Said("pulled down")) await wait(0.3); await wait(0.3); await snap("3-pulled-down"); _visit.Do("mine"); await wait(0.8); await snap("4-you");
++        GD.PrintErr($"wayward: {up} squares, {Stands()} left, told '{string.Join(" / ", _told)}', page '{string.Join(" | ", _visit.Page?.Lines.Select(l => l.Text) ?? Array.Empty<string>())}'");
++    }
++
+     /// <summary>For trying it without hands: walks up to whoever is nearest, whoever they are, and gives them ten coins.</summary>
+     async Task Gift(Func<double, Task> wait, Func<string, Task> snap)
+     {
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index 3b293915..3a15f21f 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -347,7 +347,7 @@ sealed partial class Dealings
+             case "ask": if (stall != null) _realm.SetAsk(stall, (Ware)N(1), N(2)); break;
+             case "bid": if (stall != null) _realm.SetBid(stall, (Ware)N(1), N(2), N(3)); break;
+             case "shut": if (stall != null) { _realm.CloseBooth(stall); Open(""); } break;
+-            default: _word = LandDo(w[0], N, At) ?? ShopDo(w[0], N, At) ?? GuildDo(w[0], N) ?? MusterDo(w[0], N, At) ?? StoneDo(w[0], At) ?? _word; break;
++            default: _word = LandDo(w[0], N, At) ?? ShopDo(w[0], N, At) ?? GuildDo(w[0], N) ?? MusterDo(w[0], N, At) ?? StoneDo(w[0], N, At) ?? _word; break;
+         }
+     }
+ 
+diff --git a/src/LivingWorld.Net/DealingsCraft.cs b/src/LivingWorld.Net/DealingsCraft.cs
+index 31d9a0af..65342737 100644
+--- a/src/LivingWorld.Net/DealingsCraft.cs
++++ b/src/LivingWorld.Net/DealingsCraft.cs
+@@ -154,15 +154,28 @@ sealed partial class Dealings
+             rows.Add(new($"What you have built stands on {st.Cells.Count} squares. {(st.Rent > 0 ? $"The village wants [color=#e3a857]{(st.Rent < 10 ? $"{st.Rent:0.#}" : $"{st.Rent:N0}")}[/color] a day for the ground, since whoever would have built there now walks further." : "No village wants anything for the ground.")}{(st.Owes >= 1 ? $" You owe [color=#c9a227]{st.Owes:N0}[/color]." : "")}{(st.Word.Length > 0 ? $"\n[color=#c9a227]{st.Word}[/color]" : "")}"));
+         double here = _realm.GroundRent(At) * 10; if (here > 0) rows.Add(new($"[color=#998c75]Building here would cost about {(here < 10 ? $"{here:0.#}" : $"{here:N0}")} a day in ground rent for every ten squares. Beyond the last house ground is free.[/color]"));
+     }
++    /// <summary>The households what they built is in the way of: what each says, and a button to make it good.</summary>
++    void WayRows(List<Line> rows, Settler me)
++    {
++        if (_realm.SteadOf(me) is not { } st) return;
++        foreach (var h in st.Hinders)
++        {
++            string name = $"The {_realm.NameOf(_realm.Families[h.Family])} family of {_realm.Places[h.Place].Name}"; long owed = (long)Math.Ceiling(h.Owed);
++            string says = h.Shut ? $"{name} cannot get out for what you have built." : h.Extra >= Realm.FeltFurther ? $"{name} walk {Coin((long)h.Extra)} m further to the well round what you have built. That costs them {(h.ADay < 10 ? $"{h.ADay:0.#}" : $"{h.ADay:N0}")} a day in work not done.{(h.Told ? " They have told the village and will not deal with you." : " They ask you to take it away or pay for the trouble.")}"
++                : $"{name} are still owed for the way you blocked{(h.Pulled > 0 ? $" and for pulling down {h.Pulled} {(h.Pulled == 1 ? "square" : "squares")} of it" : "")}.";
++            rows.Add(owed >= 1 ? new(says, ($"makegood:{h.Family}", $"Pay them {Math.Min(owed, Math.Max(me.Coins, 1)):N0}", me.Coins > 0)) : new(says));
++        }
++    }
+     void StoneRows(List<Line> rows)
+     {
+-        var me = Me; GroundRows(rows, me); int rough = me.Has(Stuff.Stone); if (rough < 1) return; bool tool = me.Has(Ware.Tool) > 0; double left = me.DayLeft(_realm.Day);
++        var me = Me; GroundRows(rows, me); WayRows(rows, me); int rough = me.Has(Stuff.Stone); if (rough < 1) return; bool tool = me.Has(Ware.Tool) > 0; double left = me.DayLeft(_realm.Day);
+         rows.Add(new($"You carry {rough} rough stone. Dressed into blocks it builds walls and chimneys. {(tool ? "A whole day dresses about ten." : "[color=#998c75]You need a tool for that.[/color]")}", ("dress", "Dress stone for a while", tool && left >= 0.01)));
+         if (_realm.DressingOffer(me, At) is { } o) { var p = _realm.Souls[o.Who]; rows.Add(new($"{p.Name} would leave other work today and dress {o.Blocks} of them for [color=#e3a857]{o.Price:N0}[/color].", ("havedressed", "Have it done", me.Coins >= o.Price))); }
+     }
+     /// <summary>What a button for that does. Null if it is none of these.</summary>
+-    string? StoneDo(string what, Point at) => what switch
++    string? StoneDo(string what, Func<int, int> N, Point at) => what switch
+     {
++        "makegood" => _realm.MakeGood(Me, N(1)) is > 0 and var paid ? $"You pay them {paid:N0}." : "There is nothing to pay.",
+         "dress" => _realm.DressStone(Me).Say,
+         "havedressed" => _realm.HaveDressed(Me, at) is > 0 and var n ? $"They sit down to it. You have {n} more blocks." : "Nobody has the time for it today.",
+         _ => null
+diff --git a/src/LivingWorld.Net/Folk.cs b/src/LivingWorld.Net/Folk.cs
+index ab4f84dc..f32c2a81 100644
+--- a/src/LivingWorld.Net/Folk.cs
++++ b/src/LivingWorld.Net/Folk.cs
+@@ -15,31 +15,31 @@ public enum Does : byte { Stand, Walk, Run, Climb, Chop, Mine, Hammer, Fork, Kne
+ /// The number is theirs only for as long as they are in sight, and only for whoever sees them. The seed gives their height and colours.
+ /// </summary>
+ /// <param name="Through">Of a blow or a troll knocked down, the share that is done; of a stagger or a fall, seconds.</param>
+-public readonly record struct Seen(int Id, Figure Figure, int Seed, float X, float Y, float Up, float Facing, Does Does, float Through, Along Along)
++public readonly record struct Seen(int Id, Figure Figure, int Seed, float X, float Y, float Up, float Facing, Does Does, float Through, Along Along, float Size = 1)
+ {
+     public bool Troll => Figure is Figure.Troll or Figure.TrollWarrior;
+ }
+ 
+ /// <summary>What goes over the line of one body at one moment, in whole numbers, so that it is easy to tell whether anything has changed.</summary>
+-readonly record struct Glimpse(Figure Figure, ushort Seed, int X, int Y, short Up, byte Facing, Does Does, ushort Through, byte Led, byte Flags)
++readonly record struct Glimpse(Figure Figure, ushort Seed, int X, int Y, short Up, byte Facing, Does Does, ushort Through, byte Led, byte Flags, byte Size = 100)
+ {
+     /// <summary>Places are told to two centimetres.</summary>
+     const double Fine = 50; const int Rises = 32, Goes = 64, Far = 128;
+     public static int Whole(double metres) => (int)Math.Round(metres * Fine);
+-    public static Glimpse Of(Figure figure, ushort seed, Point at, double up, double facing, Does does, double through = 0, Along along = default) =>
+-        new(figure, seed, Whole(at.X), Whole(at.Y), Math.Abs(up) < 0.05 ? (short)0 : (short)Math.Clamp(up * 100, -30_000, 30_000), (byte)(int)Math.Round(facing / (2 * Math.PI) * 256), does, does < Does.Strike ? (ushort)0 : (ushort)Math.Clamp(through * 1000, 0, 5000), along.Led, along.Flags);
++    public static Glimpse Of(Figure figure, ushort seed, Point at, double up, double facing, Does does, double through = 0, Along along = default, double size = 1) =>
++        new(figure, seed, Whole(at.X), Whole(at.Y), Math.Abs(up) < 0.05 ? (short)0 : (short)Math.Clamp(up * 100, -30_000, 30_000), (byte)(int)Math.Round(facing / (2 * Math.PI) * 256), does, does < Does.Strike ? (ushort)0 : (ushort)Math.Clamp(through * 1000, 0, 5000), along.Led, along.Flags, (byte)Math.Clamp(Math.Round(size * 100), 10, 100));
+ 
+-    public const int Most = 17;
++    public const int Most = 18;
+     public void Write(NetDataWriter to, int id, int x, int y)
+     {
+-        to.Put((ushort)id); to.Put((byte)((int)Does | (Up != 0 ? Rises : 0) | (Led != 0 || Flags != 0 ? Goes : 0))); to.Put((byte)Figure); to.Put(Seed); to.Put((short)(X - x)); to.Put((short)(Y - y)); to.Put(Facing);
++        to.Put((ushort)id); to.Put((byte)((int)Does | (Up != 0 ? Rises : 0) | (Led != 0 || Flags != 0 ? Goes : 0))); to.Put((byte)Figure); to.Put(Seed); to.Put((short)(X - x)); to.Put((short)(Y - y)); to.Put(Facing); if (Figure == Figure.Troll) to.Put(Size);
+         if (Does >= Does.Strike) to.Put(Through); if (Up != 0) to.Put(Up); if (Led != 0 || Flags != 0) { to.Put(Led); to.Put(Flags); }
+     }
+     public static Seen Read(NetDataReader from, int x, int y)
+     {
+-        int id = from.GetUShort(), what = from.GetByte(); var does = (Does)(what & 31); var figure = (Figure)from.GetByte(); int seed = from.GetUShort(); int ex = x + from.GetShort(), ey = y + from.GetShort(); float facing = (float)(from.GetByte() / 256.0 * 2 * Math.PI);
++        int id = from.GetUShort(), what = from.GetByte(); var does = (Does)(what & 31); var figure = (Figure)from.GetByte(); int seed = from.GetUShort(); int ex = x + from.GetShort(), ey = y + from.GetShort(); float facing = (float)(from.GetByte() / 256.0 * 2 * Math.PI), size = figure == Figure.Troll ? from.GetByte() / 100f : 1;
+         float through = does >= Does.Strike ? from.GetUShort() / 1000f : 0, up = (what & Rises) != 0 ? from.GetShort() / 100f : 0; var along = (what & Goes) != 0 ? Along.Of(from.GetByte(), from.GetByte()) : default;
+-        return new(id, figure, seed, (float)(ex / Fine), (float)(ey / Fine), up, facing, does, through, along);
++        return new(id, figure, seed, (float)(ex / Fine), (float)(ey / Fine), up, facing, does, through, along, size);
+     }
+ }
+ 
+diff --git a/src/LivingWorld.Net/HostFolk.cs b/src/LivingWorld.Net/HostFolk.cs
+index 7cb04ce0..a47ca18d 100644
+--- a/src/LivingWorld.Net/HostFolk.cs
++++ b/src/LivingWorld.Net/HostFolk.cs
+@@ -45,7 +45,7 @@ public sealed partial class Host
+             if (_part >= w.FallsAt) { does = Does.Fall; through = (_part - w.FallsAt) * _o.SecondsPerHour; }
+             else if (moving) does = w.Look is not (Look.Troll or Look.TrollWarrior or Look.Carter) && (w.Fights || w.Speed / _o.SecondsPerHour > Hurries) ? Does.Run : Does.Walk;
+             else does = w.Fights && _part >= w.Stop ? Does.Fray : w.Works ? Folk.WorkOf(figure) : Does.Stand;
+-            Put(w.Id, figure, seed, at, facing, does, through);
++            Put(w.Id, figure, seed, at, facing, does, through, w.Size > 0 ? w.Size : 1);
+         }
+         // The dead lie as they fell, in what they wore. One who fell this hour is among the walkers still.
+         foreach (var d in _now.Bodies) { long who = d.Id >= 0 ? d.Id : -1L - (Glimpse.Whole(d.At.X) * 1_000_003L ^ Glimpse.Whole(d.At.Y) & 0xFFFFFF); ushort seed = SeedOf(who); Put(who, Folk.Of(d.Look, d.Job, seed, true), seed, d.At, d.Facing, Does.Fall, 5); }
+@@ -55,7 +55,7 @@ public sealed partial class Host
+             var does = act != Does.Stand ? act : g.Deals.Doing != Busy.None ? Folk.At(g.Deals.Doing) : g.Gait switch { Gait.Walk => Does.Walk, Gait.Run => Does.Run, Gait.Climb => Does.Climb, _ => Does.Stand };
+             Lay(g.Face, Glimpse.Of(Folk.With(arm, seed), seed, g.At, g.Up, g.Facing, does, through, along), g.At);
+         }
+-        void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through), at);
++        void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size = 1) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size), at);
+         void Lay(long key, Glimpse g, Point at) { var c = ((int)Math.Floor(at.X / Cell), (int)Math.Floor(at.Y / Cell)); if (!_about.TryGetValue(c, out var some)) _about[c] = some = new(); some.Add((key, g, at)); }
+     }
+     /// <summary>Metres a second above which somebody is running, as the game draws it.</summary>
+diff --git a/src/LivingWorld.Net/HostFray.cs b/src/LivingWorld.Net/HostFray.cs
+index 0397cf4f..71407331 100644
+--- a/src/LivingWorld.Net/HostFray.cs
++++ b/src/LivingWorld.Net/HostFray.cs
+@@ -166,7 +166,7 @@ public sealed partial class Host
+         _warriors.RemoveAll(w => w.Id == id); Lay(_now, (float)_part); if (dead && _hasReady) Lay(_ready, 0);
+         void Lay(Frame f, float falls)
+         {
+-            for (int i = 0; i < f.Count; i++) if (f.Walkers[i].Id == id) { ref var w = ref f.Walkers[i]; w = new Walker { Id = id, Look = w.Look, Job = w.Job, From = at, To = at, Facing = (float)facing, FallsAt = falls }; }
++            for (int i = 0; i < f.Count; i++) if (f.Walkers[i].Id == id) { ref var w = ref f.Walkers[i]; w = new Walker { Id = id, Look = w.Look, Job = w.Job, From = at, To = at, Facing = (float)facing, FallsAt = falls, Size = w.Size }; }
+         }
+     }
+ 
+diff --git a/src/LivingWorld.Net/HostPeople.cs b/src/LivingWorld.Net/HostPeople.cs
+index 0ac03904..61b4d09c 100644
+--- a/src/LivingWorld.Net/HostPeople.cs
++++ b/src/LivingWorld.Net/HostPeople.cs
+@@ -53,7 +53,7 @@ public sealed partial class Host
+         {
+             if (fight) { Fights(_owed); _owed = 0; }
+             if (look) _seenAt = _time;
+-            if (_time >= _thingsAt + 1) { _thingsAt = _time; LayOut(); }
++            if (_time >= _thingsAt + 1) { _thingsAt = _time; PulledApart(); LayOut(); }
+             foreach (var g in _guests.Values) { g.Deals.At = g.At; g.Deals.Facing = g.Facing; g.Deals.Near = _guests.Values.Where(o => o != g && !o.Brawl.Rooted(_time) && Map.Distance(o.At, g.At) < Realm.HandsReach).Select(o => (o.Id, o.Deals)).ToList(); }
+             foreach (var g in _guests.Values)
+             {
+diff --git a/src/LivingWorld.Net/HostYards.cs b/src/LivingWorld.Net/HostYards.cs
+index 62f1e0e5..b2ed7168 100644
+--- a/src/LivingWorld.Net/HostYards.cs
++++ b/src/LivingWorld.Net/HostYards.cs
+@@ -46,9 +46,11 @@ public sealed partial class Host
+         if (_guests.Values.Any(o => o != g && Yards.Through(aim, o.At, o.Up))) return "Somebody is standing in the way.";
+         if (yard.Lots.Count >= Yards.MostPieces) return "You have as much standing as one person can keep up.";
+         if (!_o.FreeBuilding && !me.PutUp(part)) return $"{part.Label} takes {part.Planks} planks and {part.Blocks} blocks, and you carry {me.Has(Stuff.Plank)} and {me.Has(Stuff.Block)}.";
++        // On new ground it may be in the way of somebody who lives there. That is the builder's to weigh, so they are told and not stopped.
++        string? way = null; if (aim.Floor == 0) { var square = new Point(Math.Floor(aim.X / 2) * 2 + 1, -(Math.Floor(aim.Z / 2) * 2 + 1)); if (!Yards.Ground(yard).Contains(square)) way = Realm.WouldBeInTheWay(Realm.Settlers[yard.Keeper], new[] { square }); }
+         yard.Lots.Put(aim, !_o.FreeBuilding); var lot = aim.Lot ?? yard.Lots.All[^1]; var piece = lot.Pieces[^1];
+         if (g.Who != yard.Keeper) yard.By[(lot.X, lot.Z, piece)] = g.Who; g.Built.Add((yard, lot, piece)); if (g.Built.Count > 200) g.Built.RemoveAt(0);
+-        Built(yard, lot); return null;
++        Built(yard, lot); return way;
+     }
+ 
+     string? TakeDown(Guest g, Yard yard, Wish w)
+@@ -76,6 +78,24 @@ public sealed partial class Host
+     }
+     void Built(Yard yard, Lot lot) { _yards.Changed(lot); _yards.Version++; _yardsAt = 0; Realm.SetBuilt(Realm.Settlers[yard.Keeper], Yards.Ground(yard)); }
+ 
++    /// <summary>What people have pulled down because it stood in their way comes off, on every floor. The planks and blocks lie where it stood, and are still the builder's. The gate is held.</summary>
++    void PulledApart()
++    {
++        foreach (var yard in _yards.All.ToList())
++        {
++            var keeper = Realm.Settlers[yard.Keeper]; if (Realm.PulledDown(keeper) is not { Count: > 0 } squares) continue;
++            var down = squares.Select(p => ((int)Math.Floor(p.X / 2), (int)Math.Floor(-p.Y / 2))).ToHashSet(); var lies = new Dictionary<(int, int), (int Planks, int Blocks)>(); var changed = new List<Lot>();
++            foreach (var lot in yard.Lots.All.ToList()) foreach (var piece in lot.Pieces.ToList())
++            {
++                var square = ((int)MathF.Floor((lot.X + piece.X) / 2), (int)MathF.Floor((lot.Z + piece.Z) / 2)); if (!down.Contains(square) || !yard.Lots.Take(lot, piece)) continue; yard.By.Remove((lot.X, lot.Z, piece)); if (!changed.Contains(lot)) changed.Add(lot);
++                if (piece.Paid && Lots.PartOf(piece.Piece) is { } part) { var had = lies.GetValueOrDefault(square); lies[square] = (had.Planks + part.Planks, had.Blocks + part.Blocks); }
++            }
++            foreach (var ((x, z), (planks, blocks)) in lies) Realm.LeaveLying(keeper, new(x * 2 + 1, -(z * 2 + 1)), planks, blocks);
++            foreach (var lot in changed) Built(yard, lot); Realm.ClearedAway(keeper); if (changed.Count == 0) continue;
++            foreach (var g in _guests.Values) if (g.Who == yard.Keeper) g.Deals.Say("People have pulled down what you built in their way. The planks and blocks lie where it stood. J tells you who.");
++        }
++    }
++
+     /// <summary>Tells each player of what stands near them and has changed since they were last told.</summary>
+     void ShowBuilt()
+     {
+diff --git a/src/LivingWorld.Net/Protocol.cs b/src/LivingWorld.Net/Protocol.cs
+index 44b645f9..159555d2 100644
+--- a/src/LivingWorld.Net/Protocol.cs
++++ b/src/LivingWorld.Net/Protocol.cs
+@@ -20,7 +20,7 @@ public static class Protocol
+     /// <summary>The fastest anybody goes on foot, in metres a second, as the game has it.</summary>
+     public const double Fastest = 7.5;
+     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
+-    const int Version = 9;
++    const int Version = 10;
+     /// <summary>How many of the last steps a player's game tells of each time.</summary>
+     internal const int Steps = 6;
+ 
+diff --git a/src/LivingWorld.Sim/Realm/RealmFallen.cs b/src/LivingWorld.Sim/Realm/RealmFallen.cs
+index ff2a4680..a852aae5 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFallen.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFallen.cs
+@@ -47,6 +47,11 @@ public sealed partial class Realm
+         }
+         if (s.Empty) return null; _spills.Add(s); return s;
+     }
++    /// <summary>Planks and blocks that somebody owns lie on the ground, as when what they were built into has been pulled down.</summary>
++    public Spill? LeaveLying(Settler of, Point at, int planks, int blocks)
++    {
++        if (!_settlers.Contains(of) || planks <= 0 && blocks <= 0) return null; var s = new Spill { Of = of, At = at, Day = Day, Free = false, Blocks = Math.Max(0, blocks) }; s.Goods[(int)Ware.Plank] = Math.Max(0, planks); _spills.Add(s); return s;
++    }
+     public Spill? SpillAt(Point at, double within) => _spills.Where(s => Map.Distance(s.At, at) < within).OrderBy(s => Map.Distance(s.At, at)).FirstOrDefault();
+ 
+     /// <summary>Takes what they can carry and have a use for. The rest stays where it is.</summary>
+diff --git a/tests/LivingWorld.Net.Tests/SharedBuilding.cs b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+index 4d4e2ab8..0f39be64 100644
+--- a/tests/LivingWorld.Net.Tests/SharedBuilding.cs
++++ b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+@@ -84,4 +84,25 @@ public class SharedBuilding
+         a.TakeDown(a.Who, (float)at.X, (float)-at.Y, 0); a.TakeBack(); Assert.True(Until(host, both, () => told.Any(t => t.Contains("holds this")))); Assert.True(Pieces(a, 1)); Assert.NotNull(host.Realm.BuiltBy(at));
+     }
+     static object Lock(Host host) => typeof(Host).GetField("_gate", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!;
++
++    /// <summary>What shuts a household in they pull down the same day. It comes off for whoever sees it, and lies there for the builder to pick up.</summary>
++    [Fact]
++    public void WhatPeoplePullDownComesOffForEverybodyAndLiesThere()
++    {
++        for (int seed = 1; seed <= 6; seed++)
++        {
++            using var host = new Host(new HostOptions { Port = 0, Seed = seed, Years = 2, SecondsPerHour = 600 }); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b }; Assert.True(Until(host, both, () => Met(host, a, b), 60)); var r = host.Realm; var ann = r.Settlers[a.Me - 1];
++            List<Point> Ring(Point home, int far) { var all = new List<Point>(); double cx = Math.Floor(home.X / 2) * 2 + 1, cy = Math.Floor(home.Y / 2) * 2 + 1; for (int y = -far; y <= far; y++) for (int x = -far; x <= far; x++) if (Math.Max(Math.Abs(x), Math.Abs(y)) == far && new Point(cx + 2 * x, cy + 2 * y) is var p && r.WhyNotBuild(ann, p) == null) all.Add(p); return all; }
++            var found = r.Places.Where(p => p.Living).SelectMany(p => p.Families).Select(i => r.Families[i]).Where(f => !f.Gone && f.Members.Count > 0).SelectMany(f => new[] { 3, 4, 5, 6, 7, 8 }.Select(far => (F: f, Ring: Ring(r.HomeOf(f), far)))).FirstOrDefault(x => x.Ring.Count >= 4 && r.WouldBeInTheWay(ann, x.Ring.ToArray()) is { } said && said.Contains("shut") && said.Contains(r.NameOf(x.F))); if (found.F == null) continue;
++            var (home, ring) = (r.HomeOf(found.F), found.Ring); Place(host, b, home); var told = new List<string>(); a.Told += told.Add; int up = 0;
++            foreach (var q in ring) { Place(host, a, new(q.X + 1.5, q.Y)); while (ann.Has(Stuff.Plank) < 6 && ann.Take(Stuff.Plank, 1) > 0) { } a.PutUp(a.Who, "floor_plank", (float)q.X, (float)-q.Y, 0, 0); up++; Assert.True(Until(host, both, () => Pieces(a, up) && Pieces(b, up), 5), $"{up} of {ring.Count}: {string.Join(" / ", told)}"); }
++            Assert.Contains(told, t => t.Contains("shut") || t.Contains("further")); int had = ann.Has(Stuff.Plank); long coins = ann.Coins;
++            // The rest of the day goes by, at half a second an hour.
++            var pace = (HostOptions)typeof(Host).GetField("_o", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; pace.SecondsPerHour = 0.5; Assert.True(Until(host, both, () => r.Spills.Count > 0, 40), "nobody pulled anything down"); pace.SecondsPerHour = 600; int fell = r.Spills.Sum(s => s.Has(Ware.Plank)) / 3; Assert.InRange(fell, 1, up - 1); Assert.True(Until(host, both, () => Pieces(a, up - fell) && Pieces(b, up - fell), 5)); Assert.Empty(r.PulledDown(ann)); Assert.True(Until(host, both, () => told.Any(t => t.Contains("pulled down")), 3));
++            Assert.All(r.Spills, s => Assert.Equal(ann, s.Of)); a.Do("mine"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == $"makegood:{found.F.Id}" && k.Can)) == true, 5)); a.Do($"makegood:{found.F.Id}"); Assert.True(Until(host, both, () => ann.Coins < coins, 3));
++            // Its place can be built on again when the way is free, and the planks taken up.
++            Place(host, a, r.Spills[0].At); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("take up what you dropped"), 3)); a.Do("close"); a.Do("use"); Assert.True(Until(host, both, () => ann.Has(Stuff.Plank) > had, 3)); return;
++        }
++        Assert.Fail("no household could be shut in");
++    }
+ }
+diff --git a/tests/LivingWorld.Net.Tests/SharedFights.cs b/tests/LivingWorld.Net.Tests/SharedFights.cs
+index 7a1491c3..87383b7e 100644
+--- a/tests/LivingWorld.Net.Tests/SharedFights.cs
++++ b/tests/LivingWorld.Net.Tests/SharedFights.cs
+@@ -112,7 +112,7 @@ public class SharedFights
+         using var host = new Host(new HostOptions { Port = 0, Seed = 7, Years = 8, SecondsPerHour = 12 }); using var a = new Visit("127.0.0.1", host.Port); var one = new[] { a }; Assert.True(Until(host, one, () => a.Now != null, 60)); var r = host.Realm; var ann = r.Settlers[a.Me - 1]; var clan = r.Clans.Where(c => c.Members.Count > 0).OrderByDescending(c => r.Stand(c.Id, r.Menace(ann), -1, ann).Count).First(); var frames = Of<RealmFrames>(host, "_frames");
+         List<int> Alive() => clan.Members.Where(i => r.Souls[i].Alive).ToList(); int Ran() => Alive().Count(frames.HasRun); int Stay() => Alive().Count(frames.StaysBy); int Fighters() => a.About.Values.Count(q => q.Figure == Figure.TrollWarrior); void There(double off) { ann.Restore(100); if (Map.Distance(a.At, clan.Camp) is var d && Math.Abs(d - off) > 3) Place(host, a, new(clan.Camp.X + off, clan.Camp.Y)); }
+         There(300); Until(host, one, () => false, 14); Assert.Equal(0, Ran()); Assert.Equal(0, Stay());
+-        Assert.True(Until(host, one, () => { There(85); return Ran() + Stay() > 0; }, 40), $"nobody of {Alive().Count} took notice"); int ran = Ran(), stay = Stay();
++        Assert.True(Until(host, one, () => { There(85); return Ran() + Stay() > 0; }, 40), $"nobody of {Alive().Count} took notice"); int ran = Ran(), stay = Stay(); Assert.True(Until(host, one, () => { There(85); return a.About.Values.Any(q => q.Troll && q.Size is > 0.3f and < 1); }, 14), "no young ones, or none smaller"); Assert.DoesNotContain(a.About.Values, q => !q.Troll && q.Size != 1);
+         Assert.True(stay > 0, $"all {ran} ran"); Assert.True(Until(host, one, () => { There(25); return Fighters() > 0; }, 40), $"{stay} stayed and none took up a club");
+         Assert.True(ran > 0, $"nobody ran of {Alive().Count}, {stay} stayed");
+     }
+-- 
+2.43.0
+

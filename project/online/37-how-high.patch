@@ -1,0 +1,119 @@
+From 8c2024dbee7a61ef3d4bf0f8c852c38db6d905df Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 07:03:26 +0000
+Subject: [PATCH] Online, a player is as high up as something bears them,
+ whatever their game says
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/OnlineBuild.cs                          |  9 ++++++++
+ src/LivingWorld.Net/Host.cs                   | 23 ++++++++++++++++++-
+ src/LivingWorld.Net/Houses.cs                 |  5 ++++
+ tests/LivingWorld.Net.Tests/SharedBuilding.cs | 16 +++++++++++++
+ 4 files changed, 52 insertions(+), 1 deletion(-)
+
+diff --git a/godot/OnlineBuild.cs b/godot/OnlineBuild.cs
+index 1d0c12557..09bad6d9c 100644
+--- a/godot/OnlineBuild.cs
++++ b/godot/OnlineBuild.cs
+@@ -141,6 +141,15 @@ public partial class OnlineMain
+         foreach (var p in Round(MyPoint, new(at.X, -at.Z))) { _me.Goal = Main.V(p); await Till(() => Map.Distance(p, MyPoint) < 0.6, 2); } _me.Goal = at; await Till(() => _me.Feet.DistanceTo(at) < 0.5f, 6); _me.Goal = null;
+         foreach (int x in new[] { -2, 0, 2 }) foreach (int z in new[] { -2, 0, 2 }) { _visit.PutUp(_visit.Who, "floor_plank", at.X + x, at.Z + z, 0, 0); await wait(0.1); }
+         foreach (int i in new[] { -2, 0, 2 }) { _visit.PutUp(_visit.Who, "wall_timber", at.X + i, at.Z - 3.2f, 0, 0); await wait(0.1); _visit.PutUp(_visit.Who, "wall_stone", at.X - 3.2f, at.Z + i, 0, 0); await wait(0.1); }
++        if (OS.GetCmdlineUserArgs().Contains("--climb"))
++        {
++            // Up the steep stairs, across the floor above, and down; then up a ladder. Nobody honest is put back.
++            await Till(() => Stands() >= 15, 8); int backs = 0; _visit.Put += _ => backs++; async Task Lay(string piece, float x, float z, int floor) { _visit.PutUp(_visit.Who, piece, at.X + x, at.Z + z, floor, 0); await wait(0.15); }
++            await Lay("stairs_plank_steep", 0, 0, 0); await Lay("ladder_plank", 2, 2, 0); foreach (int x in new[] { -2, 0, 2 }) foreach (int z in new[] { -2, 0, 2 }) if (x != 0 || z != 0) await Lay(x == 2 && z == 2 ? "floor_plank_hatch" : "floor_plank", x, z, 1); await wait(1.5); GD.Print($"chest: {string.Join(" ", _visit.Built.Values.SelectMany(b => b.Lot.Pieces).Where(p => p.Y > 1 || p.Piece.Contains("stairs") || p.Piece.Contains("ladder")).Select(p => $"{p.Piece}@{p.X},{p.Y},{p.Z},{p.Turn}"))}"); await snap("2-to-climb");
++            foreach (var (name, way) in new[] { ("stairs", new Vector3[] { new(0, 0, 2.4f), new(0, 0, -2), new(-2, 0, -2), new(-2, 0, 2), new(-2, 0, -2), new(0, 0, -2), new(0, 0, 2.4f) }), ("stairs the other way", new Vector3[] { new(0, 0, -2), new(0, 0, 2.4f), new(-2, 0, 2) }), ("ladder", new Vector3[] { new(4.5f, 0, 4.5f), new(2, 0, 3.8f), new(2, 0, 2), new(2, 0, -2) }) })
++            { float top = 0; foreach (var goal in way) { _me.Goal = at + goal; if (name == "ladder" && goal == way[2]) { var (x, z) = (at.X + 2, at.Z + 2); _me.Goal = _me.Ladders!.All.OrderBy(l => new Vector2(l.Foot.X - x, l.Foot.Z - z).Length()).Select(l => (Vector3?)l.Foot).FirstOrDefault(); } for (int i = 0; i < 30; i++) { await wait(0.1); top = Mathf.Max(top, _me.Feet.Y); } if (_me.Feet.Y > 2) await snap("3-" + name.Replace(' ', '-')); } GD.Print($"chest: {name}, highest {top:0.0}, now {_me.Feet.Y:0.0}, put back {backs}"); }
++            _me.Goal = null; return;
++        }
+         await Till(() => Stands() >= 15, 8); _visit.Do("mine"); await Till(() => Offered("chestmake") != null, 5); await snap("1-you"); _visit.Do("chestmake"); await Till(() => _visit.Things.Any(t => t.Own == Own.Chest), 5); _visit.Do("close"); await wait(0.5);
+         _me.Goal = at + new Vector3(2.1f, 0, -0.6f); await Till(() => _me.Feet.DistanceTo(at) > 2, 4); _me.Goal = null; await wait(0.5); await snap("2-it-stands");
+         _visit.PutUp(_visit.Who, "bed", at.X - 2, at.Z - 2, 0, 0); await wait(0.2); _visit.PutUp(_visit.Who, "fireplace_stone", at.X, at.Z - 2, 0, 0); await Till(() => _visit.Things.Any(t => t.Own == Own.Bed) && _visit.Things.Any(t => t.Own == Own.Hearth), 5); await wait(0.5); await snap("2b-a-home");
+diff --git a/src/LivingWorld.Net/Host.cs b/src/LivingWorld.Net/Host.cs
+index a6064b6f7..4234294d5 100644
+--- a/src/LivingWorld.Net/Host.cs
++++ b/src/LivingWorld.Net/Host.cs
+@@ -164,11 +164,32 @@ public sealed partial class Host : IDisposable
+     /// </summary>
+     bool Steps(Guest g, Point at, float up)
+     {
+-        double far = Map.Distance(at, g.At); g.Leave -= far; _houses.Take(_now.Homes); double feet = Math.Min(up, g.Up);
++        double far = Map.Distance(at, g.At); g.Leave -= far; _houses.Take(_now.Homes); up = Bears(g, at, up); double feet = Math.Min(up, g.Up);
+         if (g.Leave >= 0 && !(Protocol.Deep(Realm.Land, _now, at) && !Protocol.Deep(Realm.Land, _now, g.At)) && !_yards.Between(g.At, at, feet, false, g.Who) && !_houses.Between(g.At, at, feet)) { g.At = at; g.Up = Math.Clamp(up, 0, 40); return true; }
+         g.Leave = Math.Max(g.Leave + far, 0); g.Puts++; g.Stepped = 0; PutBack++; var w = new NetDataWriter(); w.Put((byte)Tells.Put); w.Put(g.Puts); w.Put((float)g.At.X); w.Put((float)g.At.Y); Send(g, w); return false;
+     }
+     readonly HouseWalls _houses = new();
++    /// <summary>As high as anybody gets in the open, on a step or a stone; how far from the middle of a building of the land's it may still bear them; and how far from a piece somebody built.</summary>
++    const float OnFoot = 0.65f; const double WorkBears = 24, PieceBears = 3;
++    /// <summary>
++    /// How high up somebody can be who says so. High up there is a building under them, and in what players have built they got there by
++    /// stairs or a ladder with no wall in between. Otherwise they are taken to stand lower, where walls stop them and blows reach them.
++    /// </summary>
++    float Bears(Guest g, Point at, float up)
++    {
++        if (up <= OnFoot) return Math.Max(0, up); if (_houses.Near(at) || _now.Works.Any(w => w.Standing > 0 && Map.Distance(w.Place.At, at) < WorkBears)) return up;
++        bool floor = false, stairs = false; float top = 0;
++        foreach (var yard in _yards.All) foreach (var lot in yard.Lots.All)
++        {
++            if (Math.Abs(lot.X - at.X) > Lot.Reach + PieceBears || Math.Abs(-lot.Z - at.Y) > Lot.Reach + PieceBears) continue;
++            foreach (var p in lot.Pieces)
++            {
++                var spot = new Point(lot.X + p.X, -(lot.Z + p.Z)); if (Map.Distance(spot, at) > PieceBears) continue; bool climbs = Lots.PartOf(p.Piece)?.Role is Role.Stairs or Role.Ladder; if (!climbs && Lots.FloorOf(p) == 0) continue;
++                floor = true; top = Math.Max(top, p.Y + (climbs ? Lots.Storey : 0) + 1); stairs |= climbs && up > p.Y - 0.5f && !_yards.Between(at, spot, p.Y, false, g.Who);
++            }
++        }
++        return !floor ? OnFoot : Math.Min(up, stairs ? top : Math.Max(OnFoot, Math.Min(top, g.Up)));
++    }
+ 
+     void Hear(Guest g, NetDataReader from)
+     {
+diff --git a/src/LivingWorld.Net/Houses.cs b/src/LivingWorld.Net/Houses.cs
+index 0a790e34e..83ef0fe09 100644
+--- a/src/LivingWorld.Net/Houses.cs
++++ b/src/LivingWorld.Net/Houses.cs
+@@ -26,6 +26,11 @@ sealed class HouseWalls
+         double turn = h.Place.Facing + Math.PI / 2, c = Math.Cos(turn), s = Math.Sin(turn); var at = h.Place.At; var wonk = new Wonk((int)(Hash((uint)i) % Wonk.Seeds), HalfWidth, h.Design.Storeys * Lots.Storey);
+         var walls = Yards.Standing(null, h.Standing ?? Architect.Draw(h.Design, out _), v => { var b = wonk.Bend(v); return new(at.X + b.X * c + b.Z * s, at.Y + b.X * s - b.Z * c); }); _known[i] = (h, walls); return walls;
+     }
++    /// <summary>Whether a spot is on the plot of a house.</summary>
++    public bool Near(Point p)
++    {
++        for (int x = In(p.X - Reach); x <= In(p.X + Reach); x++) for (int y = In(p.Y - Reach); y <= In(p.Y + Reach); y++) if (_near.TryGetValue((x, y), out var some)) foreach (int i in some) if (Map.Distance(_homes[i].Place.At, p) < Reach) return true; return false;
++    }
+     /// <summary>Whether a wall of a house stands between two spots.</summary>
+     public bool Between(Point a, Point b, double up)
+     {
+diff --git a/tests/LivingWorld.Net.Tests/SharedBuilding.cs b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+index 4e2e77fec..a576a01f3 100644
+--- a/tests/LivingWorld.Net.Tests/SharedBuilding.cs
++++ b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+@@ -148,6 +148,22 @@ public class SharedBuilding
+         Place(host, b, new(at.X, at.Y - 9)); Place(host, a, at); a.TakeDown(a.Who, (float)at.X, (float)-at.Y, 0, "bar_counter"); Assert.True(Until(host, both, () => b.Things.All(t => t.Own != Own.Bar))); Assert.Equal(Realm.PotsForABar, ann.Has(Ware.Pot)); Assert.True(Pieces(b, 2));
+     }
+ 
++    /// <summary>A game that says it is high up is believed where a floor could bear it and stairs lead there, and nowhere else.</summary>
++    [Fact]
++    public void NobodyFloatsOverAWallOrOutOfReach()
++    {
++        var (host, a, b, both, ann, _, x, z) = Site(); using var h = host; using var p = a; using var q = b; int backs = 0; b.Put += _ => backs++; ann.Take(Stuff.Plank, 60); float Up() => (float)typeof(Host).GetNestedType("Guest", BindingFlags.NonPublic)!.GetField("Up")!.GetValue(SharedFights.Guest(host, b))!;
++        void Goes(Point to, float up, double seconds = 0.5) { b.Stand(to, up, 0, Gait.Walk); Until(host, both, () => false, seconds); }
++        // In the open nothing bears them, so a wall stops them as it stops anybody.
++        for (int i = -1; i <= 1; i++) a.PutUp(a.Who, "wall_timber", x + 1 + 2 * i, z, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 3))); Place(host, b, new(x + 1, -(z - 0.8))); Until(host, both, () => false, 0.4); backs = 0;
++        Goes(new(x + 1, -(z - 0.8)), 6); Assert.InRange(Up(), 0, 0.7f); Assert.Equal(0, backs); Goes(new(x + 1, -(z + 0.8)), 6); Assert.Equal(1, backs);
++        // With a floor over there and stairs to it behind the wall, they still do not get up from this side of it.
++        a.PutUp(a.Who, "floor_plank", x + 1, z + 1, 0, 0); a.PutUp(a.Who, "ladder_plank", x + 1, z + 1, 0, 0); a.PutUp(a.Who, "floor_plank_hatch", x + 1, z + 1, 1, 0); Assert.True(Until(host, both, () => Pieces(a, 6)), string.Join(" ", a.Built.Values.SelectMany(l => l.Lot.Pieces).Select(k => k.Piece)));
++        Goes(new(x + 1, -(z - 0.8)), 3.2f); Assert.InRange(Up(), 0, 0.7f); Goes(new(x + 1, -(z + 0.8)), 3.2f); Assert.Equal(2, backs);
++        // From within they climb it, are up there, and come down again, and nobody puts them back.
++        Place(host, b, new(x + 1, -(z + 1.2))); Until(host, both, () => false, 0.4); backs = 0; for (int i = 1; i <= 8; i++) Goes(new(x + 1, -(z + 1.2)), i * 0.4f, 0.15); Assert.Equal(3.2f, Up(), 1); Goes(new(x + 1.4, -(z + 1)), 3.2f); Assert.Equal(3.2f, Up(), 1); Goes(new(x + 1, -(z + 1.2)), 0); Assert.Equal(0, Up()); Assert.Equal(0, backs);
++    }
++
+     /// <summary>Four walls round somebody, and they can climb out into the open. With a way out on foot, or from outside, there is nothing to climb.</summary>
+     [Fact]
+     public void WhoeverIsWalledInClimbsOutAndNobodyClimbsIn()
+-- 
+2.43.0
+

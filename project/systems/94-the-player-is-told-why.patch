@@ -1,0 +1,198 @@
+From 886027f3c32c828acde1aaf46969e4b9913f10b6 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 17:07:24 +0000
+Subject: [PATCH] 94: the player is told why (an empty bar, and whose way it
+ is)
+
+A bar that had cheer on offer and served nobody leaves its keeper a word:
+what an evening goes for there against what they ask, or that hardly
+anybody goes out. In the game played alone the word of a bar or of beds
+let is said once in the morning.
+
+A household that is in a builder's way is named by its eldest where two
+families of the village share the name (Realm.Household).
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                       | 10 ++++++++--
+ src/LivingWorld.Sim/Realm/Realm.cs      |  6 ++++++
+ src/LivingWorld.Sim/Realm/RealmBuilt.cs |  2 +-
+ src/LivingWorld.Sim/Realm/RealmCheer.cs | 13 +++++++++++--
+ src/LivingWorld.Sim/Realm/RealmWays.cs  |  6 +++---
+ tests/LivingWorld.Tests/Cheer.cs        |  5 ++++-
+ tests/LivingWorld.Tests/Ways.cs         | 23 +++++++++++++++++++++++
+ 7 files changed, 56 insertions(+), 9 deletions(-)
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index fea799b1..4dbde767 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -238,12 +238,15 @@ public partial class RealmMain
+         _me.Rest(); _me.Held = ToolOf(_arm); Find found = default; Ask(() => found = _realm.Seek(_self!, _sought, MyPoint), wait: true); _hud.Flash(found.Say);
+     }
+ 
+-    int _nightOf = -1;
++    int _nightOf = -1; string _innSaid = "";
+     /// <summary>How the night was, the morning after.</summary>
+     void Woken()
+     {
+         if (_nightOf == _frame.Day || _self is not { } me) return; bool first = _nightOf < 0; _nightOf = _frame.Day; if (first) return;
+-        string say = (_realm.HoldingOf(me)?.Word is { Length: > 0 } word ? word + " " : "") + me.Slept switch { Night.Frozen => $"You slept out in the frost, and it has got into your bones. A bed, or {Realm.FireLogs} logs for a fire, would keep it off.", Night.Fire => "A fire kept the frost off you.", Night.Bed when me.SleptUnder >= 0 => me.NightWord, Night.Bed when me.Bed >= 0 => $"You slept in a bed. {me.BedCosts} coins.", Night.Home or Night.Cold => me.NightWord, _ => "" }; if (say != "") _hud.Flash(say.Trim());
++        string say = (_realm.HoldingOf(me)?.Word is { Length: > 0 } word ? word + " " : "") + me.Slept switch { Night.Frozen => $"You slept out in the frost, and it has got into your bones. A bed, or {Realm.FireLogs} logs for a fire, would keep it off.", Night.Fire => "A fire kept the frost off you.", Night.Bed when me.SleptUnder >= 0 => me.NightWord, Night.Bed when me.Bed >= 0 => $"You slept in a bed. {me.BedCosts} coins.", Night.Home or Night.Cold => me.NightWord, _ => "" };
++        // What a bar or beds of one's own did yesterday, said once: the same words are not said again morning after morning.
++        string inn = string.Join(" ", _realm.Hostels.Where(h => h.Keeper == me && h.Word != "" && h.WordOn >= _realm.Day - 1).Select(h => h.Word)); if (inn == _innSaid) inn = ""; else _innSaid = inn;
++        say = $"{say} {inn}".Trim(); if (say != "") _hud.Flash(say);
+     }
+ 
+     // ---- the guards ----
+@@ -801,6 +804,9 @@ public partial class RealmMain
+             for (int d = 0; d < 60 && h.Served < 5; d++) Day(floor[0]);
+             Check(h.Served >= 5 && h.Till > 0 && _realm.AleBy(bar) == 60 - h.AleDrawn && h.AleDrawn >= 3, $"{h.Served:0.#} evenings' cheer served by day {_realm.Day}, {h.AleDrawn} ale drawn, {h.Till} coins in the box. {h.Word}");
+             Hour(); Stand(floor[0]); await Frames(5); Open("mine"); await Snap("01g-cheer-is-served"); ClosePage();
++            // Far too dear: nobody comes, and the keeper is told what anybody there could tell them.
++            int usual = h.CheerAsks; _realm.SetCheerPrice(me, MyPoint, usual * 10); Day(floor[0]); Day(floor[0]); Hour(); Stand(floor[0]); await Frames(5); Open("mine"); await Snap("01h-nobody-came");
++            Check(h.Word.StartsWith("Nobody came to your bar."), $"at {usual * 10} an evening: {h.Word}"); _realm.SetCheerPrice(me, MyPoint, usual); ClosePage();
+             // The ale taken away: nothing more is served.
+             Stand(floor[3]); int took = _realm.TakeOut(me, MyPoint, Ware.Ale, 10_000); Day(floor[0]); double served = h.Served; for (int d = 0; d < 6; d++) Day(floor[0]); Check(took > 0 && _realm.AleBy(bar) == 0 && h.Served == served, $"with the {took} ale taken out of the chest nothing was served for six days");
+         }
+diff --git a/src/LivingWorld.Sim/Realm/Realm.cs b/src/LivingWorld.Sim/Realm/Realm.cs
+index 55f69e86..8ad76a4e 100644
+--- a/src/LivingWorld.Sim/Realm/Realm.cs
++++ b/src/LivingWorld.Sim/Realm/Realm.cs
+@@ -60,6 +60,12 @@ public sealed partial class Realm
+     static double Own(int a, int b, int c = 0) => World.Own(a, b, c);
+     public Soul? Head(Family f) => f.Members.Count == 0 ? null : f.Members.Select(i => Souls[i]).OrderBy(p => p.BornDay).First();
+     public string NameOf(Family f) => Head(f)?.Name.Split(' ')[^1] ?? "nobody";
++    /// <summary>A household as its neighbours would name it to a stranger: by the family, or by its eldest where two families of the village share the name.</summary>
++    public string Household(Family f, bool first = false)
++    {
++        string name = NameOf(f); bool two = f.Place >= 0 && f.Place < Places.Count && Places[f.Place].Families.Any(i => i != f.Id && !Families[i].Gone && NameOf(Families[i]) == name);
++        return two && Head(f) is { } head ? $"{head.Name}'s household" : $"{(first ? "The" : "the")} {name} family";
++    }
+ 
+     /// <summary>Good places to stop for people with carts: water to drink, soil to plough, wood to burn. They do not know of each other.</summary>
+     List<Point> Beginnings()
+diff --git a/src/LivingWorld.Sim/Realm/RealmBuilt.cs b/src/LivingWorld.Sim/Realm/RealmBuilt.cs
+index ad78fbc1..b38f8bf1 100644
+--- a/src/LivingWorld.Sim/Realm/RealmBuilt.cs
++++ b/src/LivingWorld.Sim/Realm/RealmBuilt.cs
+@@ -92,7 +92,7 @@ public sealed partial class Realm
+         if (SteadOf(who) is { } stead)
+         {
+             foreach (var c in stead.Down) if (Math.Abs(c.X - at.X) <= 1 && Math.Abs(c.Y - at.Y) <= 1) return "What stood here was pulled down. Clear away what is left of it first.";
+-            if (PlaceAt(at, 40) is { } told && stead.ToldIn.Contains(told.Id) && stead.Ways.Find(h => h.Place == told.Id && h.Told) is { } h) return $"The {NameOf(Families[h.Family])} family have told {told.Name} that what you built is in their way. Nobody there will see you build more until that is put right.";
++            if (PlaceAt(at, 40) is { } told && stead.ToldIn.Contains(told.Id) && stead.Ways.Find(h => h.Place == told.Id && h.Told) is { } h) return $"{Household(Families[h.Family], true)} have told {told.Name} that what you built is in their way. Nobody there will see you build more until that is put right.";
+         }
+         if (SteadOf(who) is { } mine && Crowds(at) is { } owed && Late(mine, owed, RentWaits)) return Late(mine, owed, RentHolds) ? $"{owed.Name} holds what you built here against the {mine.OwesTo(owed.Id):N0} you owe for the ground." : $"You owe {owed.Name} {mine.OwesTo(owed.Id):N0} for the ground you have built on. Pay that first.";
+         if (StripAt(at) is { Free: false } strip) return strip.Holder?.Keeper == who ? "That is your own ploughland. Give the strip up first." : strip.Family >= 0 ? $"The {NameOf(Families[strip.Family])} family ploughs that strip." : "Somebody ploughs that strip.";
+diff --git a/src/LivingWorld.Sim/Realm/RealmCheer.cs b/src/LivingWorld.Sim/Realm/RealmCheer.cs
+index 08408b30..83b9b36b 100644
+--- a/src/LivingWorld.Sim/Realm/RealmCheer.cs
++++ b/src/LivingWorld.Sim/Realm/RealmCheer.cs
+@@ -154,10 +154,19 @@ public sealed partial class Realm
+         h.CheerOffered = 0; h.Books.Stock[(int)Ware.Cheer] = 0; if (_bars.Count == 0 || !Places[h.Place].Living || !DoorKept(h)) return; double n = CheerToServe(h); if (n < 1) return;
+         h.CheerOffered = n; h.Books.Stock[(int)Ware.Cheer] = (float)n; _offers[(int)Ware.Cheer].Add(new Offer { F = h.Books, From = h.Books.Stock, Qty = (float)n, Had = (float)n, Ask = Math.Max(1, h.CheerAsks) });
+     }
+-    /// <summary>The day after: what was served, and the ale it took out of the chests by the bar. Returns words for the keeper, or null if nobody came.</summary>
++    /// <summary>Cheer stood on offer all day and nobody sat down. The keeper hears what anybody in the village could tell them: what an evening goes for there, or that few go out at all.</summary>
++    string NobodyCame(Hostel h)
++    {
++        var m = Places[h.Place].Market; int cheer = (int)Ware.Cheer; string seat = Places[m.Seat].Name; int goes = CheerGoesFor(Places[h.Place]);
++        return m.Sold[cheer] < 0.5 ? $"Nobody came to your bar. Hardly anybody round {seat} goes out of an evening these days."
++            : goes < h.CheerAsks ? $"Nobody came to your bar. An evening goes for about {goes} round {seat}; you ask {h.CheerAsks}."
++            : "Nobody came to your bar today.";
++    }
++    /// <summary>The day after: what was served, and the ale it took out of the chests by the bar. Returns words for the keeper, or null if nothing stood on offer.</summary>
+     string? CheerDay(Hostel h)
+     {
+-        double served = ServedToday(h) + h.CheerWalked; h.Books.Stock[(int)Ware.Cheer] = 0; h.CheerOffered = 0; h.CheerWalked = 0; h.ServedLast = served; if (served < 0.01) return null;
++        double served = ServedToday(h) + h.CheerWalked, offered = h.CheerOffered; h.Books.Stock[(int)Ware.Cheer] = 0; h.CheerOffered = 0; h.CheerWalked = 0; h.ServedLast = served;
++        if (served < 0.01) return offered < 1 ? null : NobodyCame(h);
+         h.Served += served; double owed = h.AleOwed + served * AleInCheer; int draw = (int)Math.Floor(owed), drawn = 0;
+         foreach (var b in BarsOf(h)) foreach (var c in _chests) { if (drawn == draw) break; if (c.Keeper != h.Keeper || Map.Distance(c.At, b.At) >= LogsWithin) continue; int n = Math.Min(draw - drawn, c.Has(Ware.Ale)); c.Books.Stock[(int)Ware.Ale] -= n; drawn += n; }
+         h.AleOwed = drawn < draw ? 0 : owed - draw; h.AleDrawn += drawn;       // ale taken away during the day cannot be drawn; what was served is served
+diff --git a/src/LivingWorld.Sim/Realm/RealmWays.cs b/src/LivingWorld.Sim/Realm/RealmWays.cs
+index 9e6fa315..b59ba4d1 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWays.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWays.cs
+@@ -71,7 +71,7 @@ public sealed partial class Realm
+                 foreach (int i in s.Families)
+                 {
+                     var f = Families[i]; if (f.Gone || f.Members.Count == 0) continue; int door = s.Streets.DoorCell(HomeOf(f)); double was = s.Streets.Felt(now, door), far = s.Streets.Felt(then, door) - was; if (!(far > most) || double.IsInfinity(was)) continue;
+-                    most = far; worst = double.IsInfinity(far) ? $"That would shut the {NameOf(f)} family in. They would pull it down." : $"The {NameOf(f)} family would walk {far:N0} m further to the well, and hold you to it.";
++                    most = far; worst = double.IsInfinity(far) ? $"That would shut {Household(f)} in. They would pull it down." : $"{Household(f, true)} would walk {far:N0} m further to the well, and hold you to it.";
+                 }
+                 return 0;
+             }, shut);
+@@ -114,7 +114,7 @@ public sealed partial class Realm
+                 if (doers.Count == 1)
+                 {
+                     var h = doers[0]; var f = Families[h.Family]; h.Owed += cost; h.Pulled += down.Count; h.Told = true; st.ToldIn.Add(s.Id); f.GoesRound = Math.Min(1, f.GoesRound + down.Count / PulledADay);
+-                    torn = $"{torn} The {NameOf(f)} family of {s.Name} have pulled down {down.Count} {(down.Count == 1 ? "square" : "squares")} of what you built {(walledIn ? "round their door" : "across their way")}.".Trim();
++                    torn = $"{torn} {Household(f, true)} of {s.Name} have pulled down {down.Count} {(down.Count == 1 ? "square" : "squares")} of what you built {(walledIn ? "round their door" : "across their way")}.".Trim();
+                 }
+                 else
+                 {
+@@ -131,7 +131,7 @@ public sealed partial class Realm
+             st.WayWord = torn.Trim();
+             foreach (var h in st.Ways)
+             {
+-                var f = Families[h.Family]; string name = $"The {NameOf(f)} family of {Places[h.Place].Name}";
++                var f = Families[h.Family]; string name = $"{Household(f, true)} of {Places[h.Place].Name}";
+                 st.WayWord = $"{st.WayWord} {(h.Extra >= FeltFurther ? h.Shut ? $"{name} cannot get out for what you have built." : $"{name} walk {h.Extra:N0} m further to the well round what you have built{(h.Told ? ", and have told the village" : ". They ask you to take it away or pay for the trouble")}." : $"{name} are still owed for the way you blocked.")} They hold {Math.Ceiling(h.Owed):N0} against you.".Trim();
+             }
+             if (st.Ways.Count > 0 || pulled) who.Touch();
+diff --git a/tests/LivingWorld.Tests/Cheer.cs b/tests/LivingWorld.Tests/Cheer.cs
+index d058b6be..04556832 100644
+--- a/tests/LivingWorld.Tests/Cheer.cs
++++ b/tests/LivingWorld.Tests/Cheer.cs
+@@ -45,7 +45,10 @@ public class Cheer
+         Assert.True(h.Served >= 2, $"{h.Served:0.0} evenings' cheer served in 60 days at {h.CheerAsks}"); Assert.True(h.Till > 0); Assert.Contains("Your bar served", h.Word);
+         Assert.Equal(60 - h.AleDrawn, r.AleBy(bar)); Assert.InRange(h.AleDrawn, (int)Math.Floor(h.Served * Realm.AleInCheer) - 1, (int)Math.Ceiling(h.Served * Realm.AleInCheer)); Assert.Equal(r.CoinsBrought, r.CountCoins());
+         // At ten times the going price nobody comes; nor with the keeper away and nobody hired; with a host they come again.
+-        int usual = h.CheerAsks; Assert.Equal(usual * 10, r.SetCheerPrice(who, at, usual * 10)); Days(r, who, at, 1); double served = h.Served; Days(r, who, at, 15); Assert.Equal(served, h.Served); r.SetCheerPrice(who, at, usual);
++        int usual = h.CheerAsks; Assert.Equal(usual * 10, r.SetCheerPrice(who, at, usual * 10)); Days(r, who, at, 1); double served = h.Served; Days(r, who, at, 15); Assert.Equal(served, h.Served);
++        // The keeper is told what anybody there could tell them: what an evening goes for, or that few go out at all.
++        if (r.CheerToServe(h) >= 1) { Assert.StartsWith("Nobody came to your bar.", h.Word); Assert.True(h.Word.Contains($"you ask {usual * 10}") || h.Word.Contains("Hardly anybody"), h.Word); }
++        r.SetCheerPrice(who, at, usual);
+         var away = new Point(at.X + 800, at.Y); Days(r, who, away, 3); served = h.Served; Assert.False(r.DoorKept(h)); Days(r, who, away, 15); Assert.Equal(served, h.Served);
+         // What an evening goes for moves in the weeks between, and a bar asking a coin over it may get nobody. At half of it the bar is the cheapest, so that whether anybody comes turns on the host alone.
+         Days(r, who, at, 1); r.SetCheerPrice(who, at, Math.Max(1, r.CheerGoesFor(place) / 2)); r.MoveTakings(who, at, -h.Till); Assert.True(r.HireHost(who, at)); long put = Math.Min(who.Coins, h.Wage * 40L); r.MoveTakings(who, at, put); served = h.Served; Days(r, who, away, 40, () => h.Served > served + 1);
+diff --git a/tests/LivingWorld.Tests/Ways.cs b/tests/LivingWorld.Tests/Ways.cs
+index d27d3a25..0afc3fc5 100644
+--- a/tests/LivingWorld.Tests/Ways.cs
++++ b/tests/LivingWorld.Tests/Ways.cs
+@@ -7,6 +7,29 @@ namespace LivingWorld.Tests;
+ public class Ways
+ {
+     static Realm Grown(int seed, int years) { var r = new Realm(new RealmOptions { Seed = seed }); r.RunDays(years * World.DaysPerYear); return r; }
++
++    /// <summary>A household is named to a builder by its family, and by its eldest where two families of the village share the name, so that the builder knows whose way it is.</summary>
++    [Fact]
++    public void TwoFamiliesOfOneNameInAVillageAreToldApartByTheirEldest()
++    {
++        foreach (int seed in new[] { 3, 1, 2 })
++        {
++            var r = Grown(seed, 6); int shared = 0;
++            foreach (var s in r.Places.Where(p => p.Living))
++            {
++                var here = s.Families.Select(i => r.Families[i]).Where(f => !f.Gone && f.Members.Count > 0).ToList();
++                foreach (var f in here)
++                {
++                    bool two = here.Exists(o => o != f && r.NameOf(o) == r.NameOf(f)); string said = r.Household(f), first = r.Household(f, true);
++                    if (!two) { Assert.Equal($"the {r.NameOf(f)} family", said); Assert.Equal($"The {r.NameOf(f)} family", first); continue; }
++                    shared++; Assert.Equal($"{r.Head(f)!.Name}'s household", said); Assert.Equal(said, first);
++                    Assert.All(here.Where(o => o != f && r.NameOf(o) == r.NameOf(f)), o => Assert.NotEqual(said, r.Household(o)));
++                }
++            }
++            if (shared > 0) return;
++        }
++        Assert.Fail("no village in three lands where two families share a name");
++    }
+     /// <summary>The squares round a home, so many squares out, that may be built on. Houses in the ring close it as well as a wall does.</summary>
+     static List<Point> Ring(Realm r, Settler who, Point home, int out_)
+     {
+-- 
+2.43.0
+

@@ -3,3 +3,6 @@ obj/
 out/
 godot/.godot/
 godot/export/
+/build/
+/update/
+/Living World/

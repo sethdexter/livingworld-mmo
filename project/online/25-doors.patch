@@ -1,0 +1,592 @@
+From 28c1507286a90cda6330080f45cab6318d2639ab Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 04:39:44 +0000
+Subject: [PATCH] Online, doors that lock
+
+What is built online now tells the land its doors. A smith fits a lock from the
+page; a locked door stops everybody but its keeper and those they let build
+there, and opens from within. It can be broken in and mended, and the game
+draws it shut, ajar or gone. Protocol 14.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/Built.cs                                | 18 +++++--
+ godot/OnlineBuild.cs                          | 15 ++++++
+ godot/OnlineMain.cs                           |  2 +-
+ src/LivingWorld.Net/Dealings.cs               | 13 +++--
+ src/LivingWorld.Net/DealingsChest.cs          |  8 +--
+ src/LivingWorld.Net/DealingsDoor.cs           | 45 +++++++++++++++++
+ src/LivingWorld.Net/DealingsHome.cs           |  4 +-
+ src/LivingWorld.Net/Host.cs                   |  6 +--
+ src/LivingWorld.Net/HostYards.cs              | 41 +++++++++++++---
+ src/LivingWorld.Net/Protocol.cs               |  2 +-
+ src/LivingWorld.Net/Visit.cs                  |  5 +-
+ src/LivingWorld.Net/Yards.cs                  | 49 ++++++++++++++-----
+ tests/LivingWorld.Net.Tests/SharedBuilding.cs | 26 ++++++++++
+ tests/LivingWorld.Net.Tests/SharedFights.cs   |  2 +-
+ 14 files changed, 197 insertions(+), 39 deletions(-)
+ create mode 100644 src/LivingWorld.Net/DealingsDoor.cs
+
+diff --git a/godot/Built.cs b/godot/Built.cs
+index 6cf9ba952..77930188e 100644
+--- a/godot/Built.cs
++++ b/godot/Built.cs
+@@ -33,6 +33,8 @@ public partial class Built : Node3D
+     public bool Town = true;
+     /// <summary>Asks the land whether a spot is free to build on: a sentence saying why not, or null. Asked once for each spot the hand moves to.</summary>
+     public Func<Point, string?>? Ground;
++    /// <summary>Online: how a door in what has been built is to whoever plays. Null where every door opens.</summary>
++    public Func<Lot, Laid, LivingWorld.Net.DoorIs>? DoorIs;
+     (int X, int Z) _askedAt = (int.MinValue, 0); string? _askedSaid;
+     /// <summary>Forgets everything built, without touching its file: for when another land is opened.</summary>
+     public void Clear() { Lots = new Lots(); _drawn = -1; }
+@@ -348,13 +350,15 @@ public partial class Built : Node3D
+                 var at = new Vector3(p.X, p.Y, p.Z);
+                 int id = _kit.PieceId(p.Piece);
+                 Batch(id).Put(xf, seed, BendSize, cut, LightsAt, at, turn + (_kit.Pieces[id].Spins ? Kit.Spinning : 0));
+-                if (LeafOf(p, at, turn) is { } leaf) Batch(_doorLeaf).Put(xf, seed, BendSize, cut, LightsAt, leaf.At, leaf.Turn);
++                var door = Yields(lot, p); if (door == LivingWorld.Net.DoorIs.Broken) continue;       // the leaf is gone
++                bool shut = door == LivingWorld.Net.DoorIs.Barred;
++                if (LeafOf(p, at, turn) is { } leaf) Batch(_doorLeaf).Put(xf, seed, BendSize, cut, LightsAt, leaf.At, shut ? turn : leaf.Turn);
+                 else if (_barnLeaf >= 0 && p.Piece.StartsWith("wall_") && p.Piece.EndsWith("_door_wide"))
+                 {
+                     // A wide doorway has two leaves, each standing open on its own side, as the kit's barn has them.
+                     var facing = new Basis(Vector3.Up, turn);
+-                    Batch(_barnLeaf).Put(xf, seed, BendSize, cut, LightsAt, at + facing * new Vector3(-0.9f, 0, 0), turn - Mathf.DegToRad(50));
+-                    Batch(_barnLeaf).Put(xf, seed, BendSize, cut, LightsAt, at + facing * new Vector3(0.9f, 0, 0), turn + Mathf.DegToRad(230));
++                    Batch(_barnLeaf).Put(xf, seed, BendSize, cut, LightsAt, at + facing * new Vector3(-0.9f, 0, 0), shut ? turn : turn - Mathf.DegToRad(50));
++                    Batch(_barnLeaf).Put(xf, seed, BendSize, cut, LightsAt, at + facing * new Vector3(0.9f, 0, 0), turn + Mathf.DegToRad(shut ? 180 : 230));
+                 }
+             }
+         }
+@@ -370,6 +374,8 @@ public partial class Built : Node3D
+         return (at + new Basis(Vector3.Up, turn) * new Vector3(-0.5f, 0, 0), turn - Mathf.DegToRad(35));
+     }
+ 
++    LivingWorld.Net.DoorIs Yields(Lot lot, in Laid p) => DoorIs != null && p.Piece.Contains("_door") ? DoorIs(lot, p) : LivingWorld.Net.DoorIs.Opens;
++
+     /// <summary>Walls, floors and furniture to bump into and stairs to climb, bent as the lot is drawn.</summary>
+     Node3D? Solid(Lot lot)
+     {
+@@ -382,6 +388,12 @@ public partial class Built : Node3D
+             if (!_kit.Has(p.Piece)) continue;
+             var piece = _kit.Pieces[_kit.PieceId(p.Piece)];
+             if (piece.Ladder) ladders.Add(Kit.Climb(piece, new Vector3(p.X, p.Y, p.Z), Mathf.DegToRad(p.Turn), wonk, xf));
++            if (Yields(lot, p) == LivingWorld.Net.DoorIs.Barred)
++            {
++                // A door that does not open to us is a wall from post to post, to be bumped into from either side.
++                var facing = new Basis(Vector3.Up, Mathf.DegToRad(p.Turn)); var middle = new Vector3(p.X, p.Y, p.Z); Vector3 At(float x, float y) => Real(lot, middle + facing * new Vector3(x, y, 0));
++                Vector3 a = At(-1, 0), b = At(1, 0), c = At(1, 2.4f), d = At(-1, 2.4f); walls.AddRange(new[] { a, b, c, a, c, d, a, c, b, a, d, c });
++            }
+             if (!piece.Solid) continue;
+             Kit.Corners(piece.Steps ? steps : walls, piece, new Vector3(p.X, p.Y, p.Z), Mathf.DegToRad(p.Turn), wonk, xf);
+         }
+diff --git a/godot/OnlineBuild.cs b/godot/OnlineBuild.cs
+index 4b403c3df..d8631a5f0 100644
+--- a/godot/OnlineBuild.cs
++++ b/godot/OnlineBuild.cs
+@@ -30,6 +30,7 @@ public partial class OnlineMain
+     /// <summary>Call every frame, after the walker has moved.</summary>
+     void Building(float delta)
+     {
++        _built.DoorIs ??= _visit.Door;
+         int yard = YardInHand();
+         if (yard != _yard || _builtSeen != _visit.BuiltVersion)
+         {
+@@ -91,6 +92,20 @@ public partial class OnlineMain
+         return false;
+     }
+ 
++    /// <summary>For trying it without hands, with somebody at the server who puts up a hut near by and locks its door: up to the door, against it, and in once it is broken.</summary>
++    async Task Doorstep(Func<double, Task> wait, Func<string, Task> snap)
++    {
++        int puts = 0; _visit.Put += _ => puts++;
++        async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.1); }
++        (Lot Lot, Laid Piece)? Barred() { foreach (var b in _visit.Built.Values) foreach (var p in b.Lot.Pieces) if (_visit.Door(b.Lot, p) == DoorIs.Barred) return (b.Lot, p); return null; }
++        await Till(() => Barred() != null, 40); if (Barred() is not { } d) { GD.PrintErr("door: no locked door in sight"); return; } var door = new Vector3(d.Lot.X + d.Piece.X, 0, d.Lot.Z + d.Piece.Z); var before = door + new Vector3(0, 0, 1.4f); var inside = door - new Vector3(0, 0, 1.6f);
++        async Task Go(Vector3 to, double seconds) { _me.Goal = to; await Till(() => _me.Feet.DistanceTo(to) < 0.4f, seconds); _me.Goal = null; await wait(0.3); }
++        foreach (var p in Round(MyPoint, new(before.X, -before.Z))) await Go(Main.V(p), 3); await Go(before, 8); puts = 0; await snap("1-locked"); await Go(inside, 3); bool held = _me.Feet.Z > door.Z; GD.PrintErr($"door: walked at it and {(held ? "stayed out" : "went through")}, {_me.Feet - door}, put back {puts} times"); await Go(before, 3);
++        await Till(() => _visit.Stands.Prompt.Contains("the door"), 4); _visit.Do("use"); await Till(() => _visit.Page?.Title == "A door", 4); await wait(0.3); await snap("2-its-page"); _visit.Do("doorbreak"); await Till(() => _visit.Door(Now().Lot, Now().Piece) == DoorIs.Broken, 5); await wait(0.5); _visit.Do("close"); await snap("3-broken-in"); await Go(inside, 4); await snap("4-inside");
++        GD.PrintErr($"door: then {(_me.Feet.Z < door.Z ? "went in" : "did not get in")}, prompt '{_visit.Stands.Prompt}', told '{string.Join(" / ", _told)}'");
++        (Lot Lot, Laid Piece) Now() { foreach (var b in _visit.Built.Values) if (b.Lot.X == d.Lot.X && b.Lot.Z == d.Lot.Z) foreach (var p in b.Lot.Pieces) if (p == d.Piece) return (b.Lot, p); return d; }
++    }
++
+     /// <summary>For trying it without hands, with somebody at the server who sees to it that there is something to put by, and that the chest is then another's: three walls and a floor, a chest on it, and a hand in it.</summary>
+     async Task Coffer(Func<double, Task> wait, Func<string, Task> snap)
+     {
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index 1253b8bc7..86d54f9fd 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -195,7 +195,7 @@ public partial class OnlineMain : Node3D
+         async Task Wait(double s) { double until = _time + s; while (_time < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+         async Task Snap(string name) { if (DisplayServer.GetName() == "headless") return; await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f); }
+         if (OS.GetCmdlineUserArgs().Contains("--blunder")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Blunder(Wait, Snap); GetTree().Quit(0); return; }
+-        if (OS.GetCmdlineUserArgs().Contains("--chest")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Coffer(Wait, Snap); GetTree().Quit(0); return; }
++        if (OS.GetCmdlineUserArgs().Contains("--chest")) { while (!_begun && _visit.Gone == null) await Wait(0.5); if (OS.GetCmdlineUserArgs().Contains("--door")) await Doorstep(Wait, Snap); else await Coffer(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--wayward")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wayward(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--gift")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Gift(Wait, Snap); GetTree().Quit(0); return; }
+         for (int i = 0; i < 240 && (!_begun || Friend == null) && _visit.Gone == null; i++) { if (_begun) { _visit.Say("Is anybody there?"); if (i % 8 == 7) _me.Goal = Main.V(_frame!.Places.OrderByDescending(p => p.People).First().Centre); } await Wait(0.6); } _me.Goal = null; _visit.Say("Here."); await Wait(0.6);
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index 2d7e76078..7af9ad0d0 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -15,7 +15,7 @@ public readonly record struct Along(byte Led, bool Horse, bool Riding, bool Cart
+     internal static Along Of(byte led, byte flags) => new(led, (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, (flags & 8) != 0);
+ }
+ /// <summary>What a player has made for a home of their own: things of the land, and no pieces of the building they stand in.</summary>
+-public enum Own : byte { None, Chest, Bed, Hearth, Bar }
++public enum Own : byte { None, Chest, Bed, Hearth, Bar, Door }
+ /// <summary>Something of a player's that stands on the ground: the gear of a workshop as far as it is built, or, with no craft, a heap of grain and logs, or something of their home.</summary>
+ public readonly record struct Thing(Job Craft, float X, float Y, float Built, int Grain, int Logs, Own Own = Own.None)
+ {
+@@ -61,14 +61,14 @@ sealed partial class Dealings
+ 
+     // ---- what is at hand ----
+ 
+-    enum Hand { Nothing, Spill, Chest, Home, Bar, Lodge, Player, Job, Shop, Stall, Person, Door, Board, Herd, Ground, Water, Tree }
++    enum Hand { Nothing, Spill, Chest, Home, Bar, Lodge, HouseDoor, Player, Job, Shop, Stall, Person, Door, Board, Herd, Ground, Water, Tree }
+ 
+     (Hand What, int Id, Undertaking? Job, string Prompt) Look()
+     {
+         if (_realm.SpillAt(At, SpillReach) is { } lies) return (Hand.Spill, 0, null, lies.Of == Me ? "F  take up what you dropped" : lies.Free ? "F  take what lies here" : "F  take what lies here, which is not yours");
+         if (Mine().FirstOrDefault(t => Map.Distance(t.Job.At, At) <= HireBoard.Near && Ready(t)) is { } job) return (Hand.Job, 0, job, "F  " + What(job.Job));
+         // Their own chest before whoever and whatever is about; somebody else's only from close by, or if nobody is nearer.
+-        var chest = AtHand(); var mine = Nearest(); if (mine == Own.Bed) return (Hand.Home, 0, null, "F  see to your bed"); if (mine == Own.Bar) return (Hand.Bar, 0, null, "F  see to your bar"); if (chest?.Keeper == Me) return (Hand.Chest, chest.Id, null, "F  open your chest");
++        var chest = AtHand(); var mine = Nearest(); if (mine == Own.Bed) return (Hand.Home, 0, null, "F  see to your bed"); if (mine == Own.Bar) return (Hand.Bar, 0, null, "F  see to your bar"); if (mine == Own.Door) return (Hand.HouseDoor, 0, null, "F  see to your door"); if (chest?.Keeper == Me) return (Hand.Chest, chest.Id, null, "F  open your chest");
+         (Hand, int, Undertaking?, string) Theirs(Chest c) => (Hand.Chest, c.Id, null, "F  look at the chest, which is not yours"); if (chest != null && Map.Distance(chest.At, At) < 1.2) return Theirs(chest);
+         var bed = ToLet(); (Hand, int, Undertaking?, string) Lodge = (Hand.Lodge, 0, null, "F  look at the bed, which is to let"); if (bed != null && Map.Distance(bed.Value.Bed.At, At) < 1.2) return Lodge;
+         if (_realm.ShopAt(Me, At) is { } x) { var c = Callings.Of(x.Job)!; return (Hand.Shop, 0, null, (x.Gear.Ready ? $"F  work as a {c.Name}" : $"F  work on {c.KitName}") + "  ·  K  your workshop"); }
+@@ -86,6 +86,7 @@ sealed partial class Dealings
+         if (chest != null && Map.Distance(chest.At, At) < near) return Theirs(chest);
+         if (bed != null && Map.Distance(bed.Value.Bed.At, At) < near) return Lodge;
+         if (who >= 0) return (plays ? Hand.Player : Hand.Person, who, null, "F  speak to whoever stands here");
++        if (_realm.DoorAt(At) is { } door && Map.Distance(door.Door.Middle, At) < 1.8) return (Hand.HouseDoor, 0, null, "F  look at the door, which is not yours");
+         foreach (var h in _realm.Houses) if (h is { Household: >= 0, Complete: true } && Map.Distance(h.Pitch.Door, At) < DoorReach) return (Hand.Door, h.Household, null, $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door");
+         if (ByWell(0)) return (Hand.Board, 0, null, "F  ask at the well who needs work done");
+         if (_realm.HoldingOf(Me) is { Beasts: > 0 } h2 && _realm.Pasture(h2.Place) is { } grass && Map.Distance(grass, At) < 150) return (Hand.Herd, 0, null, $"F  mind your {(h2.Beasts == 1 ? "beast" : $"{h2.Beasts} beasts")}  ·  L  your land and beasts");
+@@ -156,7 +157,7 @@ sealed partial class Dealings
+     public Sheet? Write()
+     {
+         if (_page == "") return null; var parts = _page.Split(':'); int id = parts.Length > 1 ? int.Parse(parts[1]) : -1;
+-        var sheet = parts[0] switch { "trade" => Trade(id), "chest" => ChestPage(id), "home" => HomePage(), "lodge" => LodgePage(), "bar" => BarPage(), "booth" => Theirs(id), "hand" => Hands(id), "person" => Person(id), "gift" => Gift(id), "jobs" => Jobs(), "beds" => Beds(), "stall" => Stall(), "mine" => MyPage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => ByWell(Slack) || BySomebody() || _realm.ShopAt(Me, At) != null ? Of(GuildPage) : null, "muster" => ByWell(Slack) || BySomebody() ? Of(MusterPage) : null, _ => null };
++        var sheet = parts[0] switch { "trade" => Trade(id), "chest" => ChestPage(id), "home" => HomePage(), "lodge" => LodgePage(), "bar" => BarPage(), "door" => DoorPage(), "booth" => Theirs(id), "hand" => Hands(id), "person" => Person(id), "gift" => Gift(id), "jobs" => Jobs(), "beds" => Beds(), "stall" => Stall(), "mine" => MyPage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => ByWell(Slack) || BySomebody() || _realm.ShopAt(Me, At) != null ? Of(GuildPage) : null, "muster" => ByWell(Slack) || BySomebody() ? Of(MusterPage) : null, _ => null };
+         if (sheet == null) { _page = ""; _offered.Clear(); return null; }
+         foreach (var l in sheet.Lines) foreach (var k in l.Knobs) if (k.Can) _offered.Add(k.Id);
+         return sheet;
+@@ -269,6 +270,7 @@ sealed partial class Dealings
+         lines.Add(new($"To fight with you have {string.Join(", ", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => w.Name).DefaultIfEmpty("nothing"))}."));
+         lines.Add(Guise());
+         StoneRows(lines);
++        DoorRows(lines, true);
+         if (Nearest() is Own.Bed or Own.Bar) { HomeRows(lines); ChestRows(lines); } else { ChestRows(lines); HomeRows(lines); }
+         for (int n = 0; n < _realm.Tasks.Count; n++)
+             if (_realm.Tasks[n] is { State: JobState.Open } t && t.Who == Me) lines.Add(new($"{t.Job.Text}\n{t.Did} of {t.Job.Count} done  ·  {Coin(t.Held)} coins  ·  {Math.Max(0, t.Due - _realm.Day)} days left", new Knob("head:" + Name(t.Job), "Point the way", _heading != t), new Knob("drop:" + Name(t.Job), "Give it up", true)));
+@@ -361,7 +363,7 @@ sealed partial class Dealings
+             case "ask": if (stall != null) _realm.SetAsk(stall, (Ware)N(1), N(2)); break;
+             case "bid": if (stall != null) _realm.SetBid(stall, (Ware)N(1), N(2), N(3)); break;
+             case "shut": if (stall != null) { _realm.CloseBooth(stall); Open(""); } break;
+-            default: _word = LandDo(w[0], N, At) ?? ShopDo(w[0], N, At) ?? GuildDo(w[0], N) ?? MusterDo(w[0], N, At) ?? StoneDo(w[0], N, At) ?? ChestDo(w[0], N, At) ?? HomeDo(w[0], N, At) ?? BarDo(w[0], N, At) ?? _word; break;
++            default: _word = LandDo(w[0], N, At) ?? ShopDo(w[0], N, At) ?? GuildDo(w[0], N) ?? MusterDo(w[0], N, At) ?? StoneDo(w[0], N, At) ?? ChestDo(w[0], N, At) ?? HomeDo(w[0], N, At) ?? BarDo(w[0], N, At) ?? DoorDo(w[0], N, At) ?? _word; break;
+         }
+     }
+ 
+@@ -389,6 +391,7 @@ sealed partial class Dealings
+             case Hand.Chest: Open("chest:" + id); break;
+             case Hand.Home: Open("home"); break;
+             case Hand.Bar: Open("bar"); break;
++            case Hand.HouseDoor: Open("door"); break;
+             case Hand.Lodge: Open("lodge"); break;
+             case Hand.Job: _word = _realm.Work(job!, At).Say; break;
+             case Hand.Person: Open("person:" + id); break;
+diff --git a/src/LivingWorld.Net/DealingsChest.cs b/src/LivingWorld.Net/DealingsChest.cs
+index 482e777a3..43f949b1e 100644
+--- a/src/LivingWorld.Net/DealingsChest.cs
++++ b/src/LivingWorld.Net/DealingsChest.cs
+@@ -12,8 +12,8 @@ sealed partial class Dealings
+     {
+         if (AtHand() is not { } c || c.Id != id) return null; var lines = new List<Line>();
+         if (c.Keeper == Me) { ChestRows(lines, c); return new("Your chest", $"{Me.Coins:N0} coins on you.", lines.ToArray()); }
+-        bool tool = Me.Has(Ware.Tool) >= 1, day = Me.DayLeft(_realm.Day) >= Realm.LockTakes - 0.01;
+-        lines.Add(c.Locked ? new($"There is a lock on it. To break it takes a quarter of the day, and the edge off a tool.{(!tool ? "\n" + Faint("You have no tool.") : !day ? "\n" + Faint("There is not enough of the day left.") : "")}", new Knob("chestrob:" + id, "Break it open and take what is in it", tool && day))
++        bool shut = _realm.LockedIn(c.Keeper, c.At), tool = Me.Has(Ware.Tool) >= 1, day = Me.DayLeft(_realm.Day) >= Realm.LockTakes - 0.01;
++        lines.Add(c.Locked || shut ? new($"{(c.Locked ? "There is a lock on it" : "The door here is locked, and what is behind it does not go out by itself")}. To break it takes a quarter of the day, and the edge off a tool.{(!tool ? "\n" + Faint("You have no tool.") : !day ? "\n" + Faint("There is not enough of the day left.") : "")}", new Knob("chestrob:" + id, "Break it open and take what is in it", tool && day))
+             : new("There is no lock on it.", new Knob("chestrob:" + id, "Take what is in it", true)));
+         lines.Add(new(Faint("It is theft, if anybody sees it.")));
+         return new("A chest", "It is not yours.", lines.ToArray());
+@@ -64,7 +64,7 @@ sealed partial class Dealings
+     string Robbed(int id)
+     {
+         if (AtHand() is not { } c || c.Id != id || c.Keeper == Me) return "That has changed.";
+-        bool locked = c.Locked; var (what, value, of) = _realm.Rifle(Me, c.At); if (locked && c.Locked) return "You do not get it open."; Open("");
+-        return (locked ? "The lock gives. " : "") + (what == "" ? "There is nothing in it that you can carry or use." : $"You take {what}. {_realm.Wronged(CrimeKind.Theft, Me, of, At, value, Saw()).Say}");
++        bool locked = c.Locked, shut = _realm.LockedIn(c.Keeper, c.At); var (what, value, of) = _realm.Rifle(Me, c.At); if (locked && c.Locked || shut && _realm.LockedIn(c.Keeper, c.At)) return "You do not get it open."; Open("");
++        return (locked || shut ? "The lock gives. " : "") + (what == "" ? "There is nothing in it that you can carry or use." : $"You take {what}. {_realm.Wronged(CrimeKind.Theft, Me, of, At, value, Saw()).Say}");
+     }
+ }
+diff --git a/src/LivingWorld.Net/DealingsDoor.cs b/src/LivingWorld.Net/DealingsDoor.cs
+new file mode 100644
+index 000000000..fcec88659
+--- /dev/null
++++ b/src/LivingWorld.Net/DealingsDoor.cs
+@@ -0,0 +1,45 @@
++using LivingWorld.Sim;
++namespace LivingWorld.Net;
++
++// The doors of what players have built: a lock, mending, and breaking one in. The rules are in RealmDoors.cs; whom a locked door stops is in HostYards.cs.
++sealed partial class Dealings
++{
++    Sheet? DoorPage()
++    {
++        var lines = new List<Line>(); DoorRows(lines, false); if (lines.Count == 0) return null; bool mine = _realm.DoorOf(Me, At) != null; return new(mine ? "Your door" : "A door", mine ? $"{Me.Coins:N0} coins on you." : "It is not yours.", lines.ToArray());
++    }
++
++    /// <summary>The door they stand at, their own or another's.</summary>
++    /// <param name="all">True to tell of their doors elsewhere too, if something has happened to them.</param>
++    void DoorRows(List<Line> rows, bool all)
++    {
++        string News(Door d) => d.Word != "" && d.WordOn >= _realm.Day - 3 ? $"\n[color=#c9a227]{d.Word}[/color]" : ""; var here = _realm.DoorOf(Me, At);
++        if (here is { Broken: true })
++        {
++            string? why = _realm.WhyNotMend(Me, At);
++            rows.Add(new($"Your door, broken in. The doorway stands open to the weather and to anybody until it is mended, which takes {(Realm.PlanksToMendADoor == 1 ? "a plank" : $"{Realm.PlanksToMendADoor} planks")}, a tool and a quarter of the day.{(why != null ? "\n" + Faint(why) : "")}{News(here)}", new Knob("doormend", "Mend it", why == null)));
++        }
++        else if (here is { Locked: true }) rows.Add(new($"Your door, with a lock on it. It opens to you and to those you let build here, and to nobody else unless they break it in. It keeps out the weather and the neighbours as a wall does.{News(here)}"));
++        else if (here != null)
++        {
++            var offer = _realm.DoorLockOffer(Me, At); string says = "Your door. It keeps out the weather and the neighbours as a wall does, but anybody else may lift the latch.";
++            rows.Add(offer is { } o ? new($"{says} {_realm.Souls[o.Who].Name} the smith would put a lock on it for {Coin(o.Price)}, out of a tool's worth of iron.{News(here)}", new Knob("doorlock:" + o.Price, "Have it fitted", Me.Coins >= o.Price)) : new($"{says} {Faint("No smith near here has the iron to spare for a lock.")}{News(here)}"));
++        }
++        else if (_realm.DoorAt(At) is { } x)
++        {
++            bool tool = Me.Has(Ware.Tool) >= 1, day = Me.DayLeft(_realm.Day) >= Realm.LockTakes - 0.01;
++            rows.Add(x.Door.Broken ? new("Somebody's door, broken in. The doorway stands open.") : new($"Somebody's door. {(x.Door.Locked ? "It is locked." : "It is on the latch, and opens to anybody.")} To break it in takes a quarter of the day, and the edge off a tool.{(!tool ? "\n" + Faint("You have no tool.") : !day ? "\n" + Faint("There is not enough of the day left.") : "")}", new Knob("doorbreak", "Break it in", tool && day)));
++        }
++        if (all) foreach (var d in _realm.SteadOf(Me)?.Doors.Where(d => d != here && (d.Broken || News(d) != "")) ?? Array.Empty<Door>())
++            rows.Add(new($"A door of yours {Map.Distance(d.Middle, At):N0} m from here{(_realm.PlaceAt(d.Middle, 400) is { } s ? $", at {s.Name}," : "")} {(d.Broken ? "has been broken in, and stands open until you mend it." : "has had something happen to it.")}{News(d)}"));
++    }
++
++    /// <summary>What a button for that does. Null if it is none of these.</summary>
++    string? DoorDo(string what, Func<int, int> N, Point at) => what switch
++    {
++        "doorlock" => _realm.DoorLockOffer(Me, at)?.Price != N(1) ? "The price has changed." : _realm.FitDoorLock(Me, at) ? "The smith fits a lock to your door." : "They cannot do it now.",
++        "doormend" => _realm.MendDoor(Me, at) ? "You mend the door. It shuts again." : _realm.WhyNotMend(Me, at) ?? "You are too weak for it.",
++        "doorbreak" => _realm.DoorAt(at) is not { } x || x.Keeper == Me ? "That has changed." : _realm.BreakDoor(Me, at) ? "The door gives. The doorway stands open." : "You cannot break it in now.",
++        _ => null
++    };
++}
+diff --git a/src/LivingWorld.Net/DealingsHome.cs b/src/LivingWorld.Net/DealingsHome.cs
+index e6a6cc9ef..9233ce352 100644
+--- a/src/LivingWorld.Net/DealingsHome.cs
++++ b/src/LivingWorld.Net/DealingsHome.cs
+@@ -4,8 +4,8 @@ namespace LivingWorld.Net;
+ // A bed and a hearth on a floor of a player's own. The rules are in RealmHome.cs.
+ sealed partial class Dealings
+ {
+-    /// <summary>Which of their own chest, bed and bar they stand nearest to, of those within reach.</summary>
+-    Own Nearest() => new (Own Own, Point? At)[] { (Own.Chest, _realm.ChestOf(Me, At)?.At), (Own.Bed, _realm.BedOf(Me, At)?.At), (Own.Bar, _realm.BarOf(Me, At)?.At) }.Where(x => x.At != null).OrderBy(x => Map.Distance(x.At!.Value, At)).Select(x => x.Own).FirstOrDefault();
++    /// <summary>Which of their own chest, bed, bar and door they stand nearest to, of those within reach.</summary>
++    Own Nearest() => new (Own Own, Point? At)[] { (Own.Chest, _realm.ChestOf(Me, At)?.At), (Own.Bed, _realm.BedOf(Me, At)?.At), (Own.Bar, _realm.BarOf(Me, At)?.At), (Own.Door, _realm.DoorOf(Me, At) is { } d && Map.Distance(d.Middle, At) < 1.2 ? d.Middle : null) }.Where(x => x.At != null).OrderBy(x => Map.Distance(x.At!.Value, At)).Select(x => x.Own).FirstOrDefault();
+     /// <summary>A bed somebody else lets by the night, if they can lay a hand on it: within reach, and with no wall in between.</summary>
+     BedToHave? ToLet() => _realm.LetBedAt(Me, At) is { } o && !Yards.Between(At, o.Bed.At, 0, true) ? o : null;
+     Sheet? LodgePage() => ToLet() is not { } o ? null : new("A bed to let", $"{Me.Coins:N0} coins on you.", new Line[]
+diff --git a/src/LivingWorld.Net/Host.cs b/src/LivingWorld.Net/Host.cs
+index 81f8c7e57..5085656ed 100644
+--- a/src/LivingWorld.Net/Host.cs
++++ b/src/LivingWorld.Net/Host.cs
+@@ -44,7 +44,7 @@ public sealed partial class Host : IDisposable
+         public Standing? Stood; public string? Shown; public Thing[] Laid = Array.Empty<Thing>(); public required Brawl Brawl; public float? Blow;
+         public double PagedAt, Asks = 10; public readonly Queue<string> Wants = new();
+         /// <summary>Which of the land's settlers they are, what they have asked of the builder's hand, what they have put up on this visit, and what they have been told stands.</summary>
+-        public required int Who; public double Hands = 12; public readonly Queue<Wish> Wishes = new(); public readonly List<(Yard Yard, Lot Lot, Laid Piece)> Built = new(); public readonly Dictionary<Lot, (int Keeper, int Version, bool May)> Shows = new();
++        public required int Who; public double Hands = 12; public readonly Queue<Wish> Wishes = new(); public readonly List<(Yard Yard, Lot Lot, Laid Piece)> Built = new(); public readonly Dictionary<Lot, (int Keeper, int Version, bool May, int Doors)> Shows = new();
+     }
+ 
+     readonly HostOptions _o; readonly Action<string> _log; readonly NetManager _net; readonly EventBasedNetListener _ears = new();
+@@ -61,7 +61,7 @@ public sealed partial class Host : IDisposable
+ 
+     public Host(HostOptions options, Action<string>? log = null)
+     {
+-        _o = options; _log = log ?? (_ => { });
++        _o = options; _log = log ?? (_ => { }); _yards.Bars = Bars;
+         Kept? kept = _o.File != null ? Keeping.Load(_o.File, out _) : null;
+         if (kept != null) { _frames = kept.Land; _now = kept.Shown; _part = kept.Part; if (kept.Ahead != null) _next = Task.FromResult(kept.Ahead); _o.Seed = kept.Seed; _log($"The land of seed {_o.Seed} goes on, in year {Realm.Year + 1}."); }
+         else
+@@ -163,7 +163,7 @@ public sealed partial class Host : IDisposable
+     bool Steps(Guest g, Point at, float up)
+     {
+         double far = Map.Distance(at, g.At); g.Leave -= far; _houses.Take(_now.Homes); double feet = Math.Min(up, g.Up);
+-        if (g.Leave >= 0 && !(Protocol.Deep(Realm.Land, _now, at) && !Protocol.Deep(Realm.Land, _now, g.At)) && !_yards.Between(g.At, at, feet, false) && !_houses.Between(g.At, at, feet)) { g.At = at; g.Up = Math.Clamp(up, 0, 40); return true; }
++        if (g.Leave >= 0 && !(Protocol.Deep(Realm.Land, _now, at) && !Protocol.Deep(Realm.Land, _now, g.At)) && !_yards.Between(g.At, at, feet, false, g.Who) && !_houses.Between(g.At, at, feet)) { g.At = at; g.Up = Math.Clamp(up, 0, 40); return true; }
+         g.Leave = Math.Max(g.Leave + far, 0); g.Puts++; g.Stepped = 0; PutBack++; var w = new NetDataWriter(); w.Put((byte)Tells.Put); w.Put(g.Puts); w.Put((float)g.At.X); w.Put((float)g.At.Y); Send(g, w); return false;
+     }
+     readonly HouseWalls _houses = new();
+diff --git a/src/LivingWorld.Net/HostYards.cs b/src/LivingWorld.Net/HostYards.cs
+index c168cf8e7..085bb09bb 100644
+--- a/src/LivingWorld.Net/HostYards.cs
++++ b/src/LivingWorld.Net/HostYards.cs
+@@ -51,7 +51,11 @@ public sealed partial class Host
+         yard.Lots.Put(aim, !_o.FreeBuilding); var lot = aim.Lot ?? yard.Lots.All[^1]; var piece = lot.Pieces[^1];
+         if (g.Who != yard.Keeper) yard.By[(lot.X, lot.Z, piece)] = g.Who; g.Built.Add((yard, lot, piece)); if (g.Built.Count > 200) g.Built.RemoveAt(0);
+         // A new wall may be in the way of somebody who lives there. That is the builder's to weigh, so they are told and not stopped.
+-        string? way = null; if (aim.Floor == 0 && Lots.IsWall(piece.Piece)) { var keeper = Realm.Settlers[yard.Keeper]; var more = Lots.Shut(new[] { lot }).Except(Realm.SteadOf(keeper)?.Shut ?? new()).ToArray(); if (more.Length > 0) way = Realm.WouldBeInTheWay(keeper, more.SelectMany(e => new[] { e.A, e.B }).Distinct().ToArray(), more); }
++        string? way = null; if (aim.Floor == 0 && (Lots.IsWall(piece.Piece) || Yards.IsDoor(piece)))
++        {
++            var keeper = Realm.Settlers[yard.Keeper]; var had = Realm.SteadOf(keeper); var one = new[] { lot }; var walls = Lots.Shut(one).Except(had?.Shut ?? new()).ToArray(); var doors = Realm.DoorsIn(one).Except(had?.Doors.Select(d => (d.A, d.B)) ?? Array.Empty<(Point, Point)>()).ToArray();
++            if (walls.Length + doors.Length > 0) way = Realm.WouldBeInTheWay(keeper, walls.Concat(doors).SelectMany(e => new[] { e.A, e.B }).Distinct().ToArray(), walls, doors);
++        }
+         Built(yard, lot); return way;
+     }
+ 
+@@ -82,8 +86,29 @@ public sealed partial class Host
+         yard.By.Remove(key); if (piece.Paid && Lots.PartOf(piece.Piece) is { } part) g.Deals.Me.TakeDown(part); Built(yard, lot); return true;
+     }
+     void Built(Yard yard, Lot lot) { _yards.Changed(lot); _yards.Version++; _yardsAt = 0; TellLand(yard); }
+-    /// <summary>Tells the land which squares somebody has built on, and between which of them there are walls.</summary>
+-    void TellLand(Yard yard) => Realm.SetBuilt(Realm.Settlers[yard.Keeper], Yards.Ground(yard), Lots.Shut(yard.Lots.All));
++    /// <summary>Tells the land which squares somebody has built on, and between which of them there are walls and doors.</summary>
++    void TellLand(Yard yard) => Realm.SetBuilt(Realm.Settlers[yard.Keeper], Yards.Ground(yard), Lots.Shut(yard.Lots.All), Realm.DoorsIn(yard.Lots.All));
++
++    // ---- doors ----
++
++    /// <summary>The door the land knows at that very spot.</summary>
++    (Door Door, Settler Keeper)? DoorAt(BuiltWall w) => w.Door is { } at && Realm.DoorAt(at) is { } x && Map.Distance(x.Door.Middle, at) < 0.1 ? x : null;
++    bool Lets(Settler keeper, int who) => _yards.Find(Realm.Settlers.ToList().IndexOf(keeper)) is { } yard && yard.Lets(who);
++    /// <summary>Whether a locked door is shut to somebody who comes from a spot. It opens to its keeper and to those who may build there, and from within to anybody, so that nobody is locked in.</summary>
++    bool Bars(BuiltWall w, Point from, int who) => DoorAt(w) is { Door: { Locked: true, Broken: false } } x && (who < 0 || !Lets(x.Keeper, who) && (w.Beside || !Within(w, x, from)));
++    /// <summary>Whether a spot is on the inner side of a door that leads out of a room.</summary>
++    bool Within(BuiltWall w, (Door Door, Settler Keeper) x, Point from)
++    {
++        var (inner, outer) = w.Side(from) * w.Side(x.Door.A) > 0 ? (x.Door.A, x.Door.B) : (x.Door.B, x.Door.A); return Realm.DoorsBefore(x.Keeper, inner).Contains(x.Door) && Realm.DoorsBefore(x.Keeper, outer).Count == 0;
++    }
++    /// <summary>How a door is to a player where they stand, for their game to show and to stop them at.</summary>
++    DoorIs Seems(BuiltWall w, Guest g)
++    {
++        if (DoorAt(w) is not { } x) return DoorIs.Opens; if (x.Door.Broken) return DoorIs.Broken; if (!x.Door.Locked || Lets(x.Keeper, g.Who)) return DoorIs.Opens;
++        double far = Map.Distance(x.Door.Middle, g.At); return far < 30 && (far < 1.2 || Realm.DoorsBefore(x.Keeper, g.At).Contains(x.Door)) && Within(w, x, g.At) ? DoorIs.Opens : DoorIs.Barred;
++    }
++    /// <summary>All the doors of a house as they are to a player, in one number. Nought if every one of them opens.</summary>
++    int Doors(Lot lot, Guest g) { int all = 0; foreach (var (_, w) in _yards.DoorsOf(lot)) all = unchecked(all * 3 + (int)Seems(w, g)); return all; }
+ 
+     /// <summary>What people have pulled down because it stood in their way comes off, on every floor. The planks and blocks lie where it stood, and are still the builder's. The gate is held.</summary>
+     void PulledApart()
+@@ -113,13 +138,17 @@ public sealed partial class Host
+             List<(Yard? Yard, Lot Lot, int Of, bool May)>? fresh = null;
+             foreach (var y in _yards.All)
+             {
+-                bool may = y.Lets(g.Who);
+-                foreach (var lot in y.Lots.All) if (Map.Distance(new(lot.X, -lot.Z), g.At) < SeesBuilt && (!g.Shows.TryGetValue(lot, out var had) || had != (y.Keeper, lot.Version, may))) { g.Shows[lot] = (y.Keeper, lot.Version, may); (fresh ??= new()).Add((y, lot, y.Keeper, may)); }
++                bool may = y.Lets(g.Who), doors = Realm.SteadOf(Realm.Settlers[y.Keeper])?.Doors.Exists(d => d.Locked || d.Broken) == true;
++                foreach (var lot in y.Lots.All)
++                {
++                    if (Map.Distance(new(lot.X, -lot.Z), g.At) >= SeesBuilt) continue; var now = (y.Keeper, lot.Version, may, doors ? Doors(lot, g) : 0); if (g.Shows.TryGetValue(lot, out var had) && had == now) continue;
++                    g.Shows[lot] = now; (fresh ??= new()).Add((y, lot, y.Keeper, may));
++                }
+             }
+             foreach (var (lot, had) in g.Shows) if (!stands.Contains(lot)) (fresh ??= new()).Insert(0, (null, lot, had.Keeper, false)); if (fresh == null) continue;
+             foreach (var x in fresh) if (x.Yard == null) g.Shows.Remove(x.Lot);
+             var bytes = new MemoryStream(); bytes.WriteByte((byte)Tells.Built);
+-            using (var zip = new BrotliStream(bytes, CompressionLevel.Fastest, true)) using (var to = new BinaryWriter(new BufferedStream(zip, 1 << 14))) { to.Write(fresh.Count); foreach (var x in fresh) Yards.Write(to, x.Of, x.May, x.Lot, x.Yard == null); }
++            using (var zip = new BrotliStream(bytes, CompressionLevel.Fastest, true)) using (var to = new BinaryWriter(new BufferedStream(zip, 1 << 14))) { to.Write(fresh.Count); foreach (var x in fresh) Yards.Write(to, x.Of, x.May, x.Lot, x.Yard == null, p => _yards.DoorsOf(x.Lot).FirstOrDefault(d => d.Piece == p).Wall is { } w ? Seems(w, g) : DoorIs.Opens); }
+             Send(g, bytes.ToArray());
+         }
+     }
+diff --git a/src/LivingWorld.Net/Protocol.cs b/src/LivingWorld.Net/Protocol.cs
+index 5a02a7474..b120b1569 100644
+--- a/src/LivingWorld.Net/Protocol.cs
++++ b/src/LivingWorld.Net/Protocol.cs
+@@ -20,7 +20,7 @@ public static class Protocol
+     /// <summary>The fastest anybody goes on foot, in metres a second, as the game has it.</summary>
+     public const double Fastest = 7.5;
+     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
+-    const int Version = 13;
++    const int Version = 14;
+     /// <summary>How many of the last steps a player's game tells of each time.</summary>
+     internal const int Steps = 6;
+ 
+diff --git a/src/LivingWorld.Net/Visit.cs b/src/LivingWorld.Net/Visit.cs
+index 7da5e687f..87da9e713 100644
+--- a/src/LivingWorld.Net/Visit.cs
++++ b/src/LivingWorld.Net/Visit.cs
+@@ -43,6 +43,9 @@ public sealed class Visit : IDisposable
+ 
+     /// <summary>Everything built by hand near us: whose yard it is in, and whether we may build on it. The number goes up when it changes. A lot is a new one each time it has changed.</summary>
+     public IReadOnlyDictionary<(int Yard, int X, int Z), (bool May, Lot Lot)> Built => _built; public int BuiltVersion { get; private set; } readonly Dictionary<(int Yard, int X, int Z), (bool May, Lot Lot)> _built = new();
++    readonly Dictionary<(Lot Lot, Laid Piece), DoorIs> _doors = new();
++    /// <summary>How a door of a house in <see cref="Built"/> is to us.</summary>
++    public DoorIs Door(Lot lot, Laid piece) => _doors.GetValueOrDefault((lot, piece));
+     /// <summary>The number of our own yard.</summary>
+     public int Who { get; private set; } = -1;
+     /// <summary>The land's answer to whether a spot may be built on: where, why not, or nothing, and what the village wants for the square by the day.</summary>
+@@ -156,7 +159,7 @@ public sealed class Visit : IDisposable
+             case Tells.Page: Page = Protocol.UnpackPage(from.GetRemainingBytesMemory()); Paged?.Invoke(Page); return;
+             case Tells.Blow: Felt?.Invoke((Blow)from.GetByte()); return;
+             case Tells.Built:
+-                using (var lots = new BinaryReader(Protocol.Open(from.GetRemainingBytesMemory()))) for (int i = lots.ReadInt32(); i > 0; i--) { var (yard, may, lot) = Yards.Read(lots); if (lot.Pieces.Count == 0) _built.Remove((yard, lot.X, lot.Z)); else _built[(yard, lot.X, lot.Z)] = (may, lot); }
++                using (var lots = new BinaryReader(Protocol.Open(from.GetRemainingBytesMemory()))) for (int i = lots.ReadInt32(); i > 0; i--) { var (yard, may, lot, doors) = Yards.Read(lots); if (_built.TryGetValue((yard, lot.X, lot.Z), out var was)) foreach (var k in _doors.Keys.Where(k => k.Lot == was.Lot).ToList()) _doors.Remove(k); foreach (var d in doors) _doors[(lot, d.Piece)] = d.Is; if (lot.Pieces.Count == 0) _built.Remove((yard, lot.X, lot.Z)); else _built[(yard, lot.X, lot.Z)] = (may, lot); }
+                 BuiltVersion++; return;
+             case Tells.Site: Site?.Invoke(from.GetFloat(), from.GetFloat(), from.GetString(), from.GetFloat()); return;
+             case Tells.Word: Told?.Invoke(from.GetString()); return;
+diff --git a/src/LivingWorld.Net/Yards.cs b/src/LivingWorld.Net/Yards.cs
+index 20d3beaa6..2fb884c6b 100644
+--- a/src/LivingWorld.Net/Yards.cs
++++ b/src/LivingWorld.Net/Yards.cs
+@@ -15,9 +15,18 @@ sealed class Yard
+     public bool Lets(int who) => who == Keeper || Helpers.Contains(who);
+ }
+ 
++/// <summary>How a door in a player's house is to somebody: it opens to them, it is locked against them, or it has been broken in.</summary>
++public enum DoorIs : byte { Opens, Barred, Broken }
++
+ /// <summary>A wall somebody has built, where it really stands once its house has bent. On the map, with the heights it stands between.</summary>
+ sealed record BuiltWall(Lot? Lot, Point A, Point B, double Bottom, double Top)
+ {
++    /// <summary>For a door, the spot on the map the land knows it by. It stops only those it is locked against.</summary>
++    public Point? Door;
++    /// <summary>True for the bit of a side wall that gives way beside an open doorway, and must not beside a locked one.</summary>
++    public bool Beside;
++    /// <summary>Which side of it a spot is on: above nought, below it, or on it.</summary>
++    public double Side(Point p) => (B.X - A.X) * (p.Y - A.Y) - (B.Y - A.Y) * (p.X - A.X);
+     /// <summary>Whether going from one spot to another goes through it. At its ends it gives way a little, unless another wall goes on from there.</summary>
+     public bool Crosses(Point from, Point to)
+     {
+@@ -51,7 +60,10 @@ sealed class Yards
+ 
+     /// <summary>Goes up with every change, to what stands or to who may build.</summary>
+     public int Version;
+-    readonly Dictionary<int, Yard> _all = new(); readonly Dictionary<Lot, List<BuiltWall>> _ofLot = new(); readonly Dictionary<(int, int), List<BuiltWall>> _walls = new();
++    readonly Dictionary<int, Yard> _all = new(); readonly Dictionary<Lot, List<BuiltWall>> _ofLot = new(); readonly Dictionary<Lot, List<(Laid Piece, BuiltWall Wall)>> _doors = new();
++    /// <summary>Whether a door is locked against somebody who comes from a spot. With nobody named, whether it is locked at all. The land knows; until it is asked, every door opens.</summary>
++    public Func<BuiltWall, Point, int, bool> Bars = (_, _, _) => false;
++    readonly Dictionary<(int, int), List<BuiltWall>> _walls = new();
+     public IEnumerable<Yard> All => _all.Values;
+     public Yard Of(int keeper) => _all.TryGetValue(keeper, out var y) ? y : _all[keeper] = new Yard { Keeper = keeper };
+     public Yard? Find(int keeper) => _all.GetValueOrDefault(keeper);
+@@ -69,21 +81,33 @@ sealed class Yards
+     public void Changed(Lot lot)
+     {
+         if (_ofLot.Remove(lot, out var had)) foreach (var w in had) if (_walls.TryGetValue(In(w), out var here)) { here.Remove(w); if (here.Count == 0) _walls.Remove(In(w)); }
+-        var wonk = new Wonk(lot.Seed, HalfWidth, Eaves); var now = Standing(lot, lot.Pieces, v => { var bent = wonk.Bend(v); return new(lot.X + bent.X, -(lot.Z + bent.Z)); }); if (now.Count == 0) return; _ofLot[lot] = now;
++        var wonk = new Wonk(lot.Seed, HalfWidth, Eaves); var doors = new List<(Laid, BuiltWall)>(); var now = Standing(lot, lot.Pieces, v => { var bent = wonk.Bend(v); return new(lot.X + bent.X, -(lot.Z + bent.Z)); }, doors);
++        if (doors.Count > 0) _doors[lot] = doors; else _doors.Remove(lot); if (now.Count == 0) return; _ofLot[lot] = now;
+         foreach (var w in now) { if (!_walls.TryGetValue(In(w), out var here)) _walls[In(w)] = here = new(); here.Add(w); }
+     }
+     /// <summary>The walls among some pieces of one building, each a little shorter where somebody may pass its end.</summary>
+     /// <param name="at">Where on the map a spot of the straight plan ends up.</param>
+-    internal static List<BuiltWall> Standing(Lot? lot, IEnumerable<Laid> pieces, Func<Vector3, Point> at)
++    /// <param name="doors">Filled with the doors at ground level, which are then among the walls too, each with what gives way beside it.</param>
++    internal static List<BuiltWall> Standing(Lot? lot, IEnumerable<Laid> pieces, Func<Vector3, Point> at, List<(Laid Piece, BuiltWall Wall)>? doors = null)
+     {
+         var ends = new Dictionary<(int, int, int), List<Vector2>>(); var plan = new List<(Laid P, Vector2 A, Vector2 B)>(); var now = new List<BuiltWall>();
+         foreach (var p in pieces) if (Lots.IsWall(p.Piece)) { var (a, b) = Line(p); plan.Add((p, a, b)); Ends(p, a).Add(b - a); Ends(p, b).Add(a - b); }
+         foreach (var (p, a, b) in plan) { var way = Vector2.Normalize(b - a); now.Add(new BuiltWall(lot, At(a + way * Gives(p, a, b - a), p.Y), At(b - way * Gives(p, b, a - b), p.Y), Footing + p.Y, Footing + p.Y + (Lots.IsLow(p.Piece) ? 1.1 : Lots.Storey))); }
++        if (lot != null && doors != null) foreach (var p in pieces) if (IsDoor(p))
++        {
++            var (a, b) = Line(p); var knows = new Point(lot.X + p.X, -(lot.Z + p.Z)); BuiltWall Shut(Vector2 from, Vector2 to, bool beside) => new(lot, At(from, p.Y), At(to, p.Y), Footing + p.Y, Footing + p.Y + Lots.Storey) { Door = knows, Beside = beside };
++            var door = Shut(a, b, false); doors.Add((p, door)); now.Add(door);
++            foreach (var (end, along) in new[] { (a, b - a), (b, a - b) }) if (ends.TryGetValue(Key(p, end), out var next)) foreach (var o in next) now.Add(Shut(end, end + Vector2.Normalize(o) * (float)FreeEnd, Vector2.Dot(Vector2.Normalize(o), Vector2.Normalize(along)) > -0.99f));
++        }
+         return now;
+-        List<Vector2> Ends(in Laid p, Vector2 at) { var key = ((int)MathF.Round(at.X * 4), (int)MathF.Round(at.Y * 4), (int)MathF.Round(p.Y * 4)); return ends.TryGetValue(key, out var l) ? l : ends[key] = new(); }
++        static (int, int, int) Key(in Laid p, Vector2 at) => ((int)MathF.Round(at.X * 4), (int)MathF.Round(at.Y * 4), (int)MathF.Round(p.Y * 4));
++        List<Vector2> Ends(in Laid p, Vector2 at) { var key = Key(p, at); return ends.TryGetValue(key, out var l) ? l : ends[key] = new(); }
+         float Gives(in Laid p, Vector2 at, Vector2 away) { var there = Ends(p, at); return (float)(there.Count < 2 ? FreeEnd : there.Any(o => Vector2.Dot(Vector2.Normalize(o), Vector2.Normalize(away)) < -0.99f) ? 0 : Corner); }
+         Point At(Vector2 v, float y) => at(new Vector3(v.X, y + 1, v.Y));
+     }
++    /// <summary>A door at ground level, as the land counts them (Realm.DoorsIn).</summary>
++    public static bool IsDoor(in Laid p) => Lots.FloorOf(p) == 0 && p.Piece.Contains("_door") && !p.Piece.StartsWith("partition") && Lots.PartOf(p.Piece) is { Role: Role.Wall, Fit: Fit.Edge };
++    public IReadOnlyList<(Laid Piece, BuiltWall Wall)> DoorsOf(Lot lot) => _doors.TryGetValue(lot, out var some) ? some : Array.Empty<(Laid, BuiltWall)>();
+     /// <summary>A wall's two ends on its lot's straight plan.</summary>
+     static (Vector2 A, Vector2 B) Line(in Laid p)
+     {
+@@ -93,10 +117,11 @@ sealed class Yards
+ 
+     /// <summary>Whether a wall stands between two spots for somebody whose feet are so high up.</summary>
+     /// <param name="over">True for what goes over a fence: a blow, or a troll.</param>
+-    public bool Between(Point a, Point b, double up, bool over)
++    /// <param name="who">Whose feet they are: a locked door opens to some. Nobody's, for a blow or a hand held out.</param>
++    public bool Between(Point a, Point b, double up, bool over, int who = -1)
+     {
+         if (_walls.Count == 0) return false; int x0 = (int)Math.Floor((Math.Min(a.X, b.X) - 2) / Square), x1 = (int)Math.Floor((Math.Max(a.X, b.X) + 2) / Square), y0 = (int)Math.Floor((Math.Min(a.Y, b.Y) - 2) / Square), y1 = (int)Math.Floor((Math.Max(a.Y, b.Y) + 2) / Square);
+-        for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) if (_walls.TryGetValue((x, y), out var here)) foreach (var w in here) if (w.Stops(a, b, up, over)) return true;
++        for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) if (_walls.TryGetValue((x, y), out var here)) foreach (var w in here) if (w.Stops(a, b, up, over) && (w.Door == null || Bars(w, a, who))) return true;
+         return false;
+     }
+     /// <summary>Whether a piece put up here would go through somebody who stands there.</summary>
+@@ -110,16 +135,16 @@ sealed class Yards
+     // ---- over the line ----
+ 
+     /// <summary>One lot as a player is told of it. With no pieces, it is gone.</summary>
+-    public static void Write(BinaryWriter to, int yard, bool may, Lot lot, bool gone)
++    public static void Write(BinaryWriter to, int yard, bool may, Lot lot, bool gone, Func<Laid, DoorIs>? door = null)
+     {
+         to.Write(yard); to.Write(may); to.Write(lot.X); to.Write(lot.Z); to.Write((ushort)(gone ? 0 : lot.Pieces.Count)); if (gone) return;
+-        foreach (var p in lot.Pieces) { to.Write((ushort)Numbers[p.Piece]); to.Write((short)MathF.Round(p.X * 4)); to.Write(p.Y); to.Write((short)MathF.Round(p.Z * 4)); to.Write((byte)(p.Turn / 45)); to.Write((byte)Lots.FloorOf(p)); }
++        foreach (var p in lot.Pieces) { to.Write((ushort)Numbers[p.Piece]); to.Write((short)MathF.Round(p.X * 4)); to.Write(p.Y); to.Write((short)MathF.Round(p.Z * 4)); to.Write((byte)(p.Turn / 45 | (door != null && IsDoor(p) ? (int)door(p) : 0) << 4)); to.Write((byte)Lots.FloorOf(p)); }
+     }
+-    public static (int Yard, bool May, Lot Lot) Read(BinaryReader from)
++    public static (int Yard, bool May, Lot Lot, List<(Laid Piece, DoorIs Is)> Doors) Read(BinaryReader from)
+     {
+-        int yard = from.ReadInt32(); bool may = from.ReadBoolean(); var lot = new Lot { X = from.ReadInt32(), Z = from.ReadInt32() }; int n = from.ReadUInt16();
+-        for (int i = 0; i < n; i++) { string name = Names[from.ReadUInt16()]; float x = from.ReadInt16() / 4f, y = from.ReadSingle(), z = from.ReadInt16() / 4f; lot.Pieces.Add(new Laid(name, x, y, z, from.ReadByte() * 45, from.ReadByte(), true)); }
+-        return (yard, may, lot);
++        int yard = from.ReadInt32(); bool may = from.ReadBoolean(); var lot = new Lot { X = from.ReadInt32(), Z = from.ReadInt32() }; int n = from.ReadUInt16(); var doors = new List<(Laid, DoorIs)>();
++        for (int i = 0; i < n; i++) { string name = Names[from.ReadUInt16()]; float x = from.ReadInt16() / 4f, y = from.ReadSingle(), z = from.ReadInt16() / 4f; int turn = from.ReadByte(); lot.Pieces.Add(new Laid(name, x, y, z, (turn & 7) * 45, from.ReadByte(), true)); if (turn >> 4 != 0) doors.Add((lot.Pieces[^1], (DoorIs)(turn >> 4))); }
++        return (yard, may, lot, doors);
+     }
+ 
+     // ---- keeping ----
+diff --git a/tests/LivingWorld.Net.Tests/SharedBuilding.cs b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+index 3c688e770..597da4c44 100644
+--- a/tests/LivingWorld.Net.Tests/SharedBuilding.cs
++++ b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+@@ -124,6 +124,32 @@ public class SharedBuilding
+         a.TakeDown(a.Who, (float)at.X, (float)-at.Y, 0, "bar_counter"); Assert.True(Until(host, both, () => b.Things.All(t => t.Own != Own.Bar))); Assert.Equal(Realm.PotsForABar, ann.Has(Ware.Pot)); Assert.True(Pieces(b, 2));
+     }
+ 
++    /// <summary>A hut of one square with a chest in it. Its locked door opens to its keeper and to a friend, to a stranger only from within, until they break it in.</summary>
++    [Fact]
++    public void ALockedDoorStopsWhomeverItIsNotOpenedTo()
++    {
++        var (host, a, b, both, ann, bob, _, _) = Site(); using var h = host; using var p = a; using var q = b; var r = host.Realm; bool Can(Visit v, string id) => v.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id.StartsWith(id) && k.Can)) == true; Point? spot = null;
++        foreach (var s in r.Places.Where(s => s.Living && s.Market.Seat == s.Id)) for (int i = 0; i < 4000 && spot == null; i++) { var c = new Point(Math.Round((s.Centre.X + (9 + i * 0.02) * Math.Cos(i * 2.4)) / 2) * 2 + 1, Math.Round((s.Centre.Y + (9 + i * 0.02) * Math.Sin(i * 2.4)) / 2) * 2 + 1); if (new[] { -2, 0, 2 }.All(d => r.WhyNotBuild(ann, new(c.X, c.Y + d)) == null)) spot = c; } Assert.True(spot != null, "no ground by a market");
++        var at = spot!.Value; float x = (float)at.X, z = (float)-at.Y; Point Out = new(at.X, at.Y - 1.9), Far = new(at.X, at.Y - 4); ann.Take(Stuff.Plank, 30); ann.Take(Ware.Tool, 1); Place(host, a, at); Place(host, b, Far);
++        a.PutUp(a.Who, "floor_plank", x, z, 0, 0); a.PutUp(a.Who, "wall_timber", x, z - 1, 0, 0); a.PutUp(a.Who, "wall_timber", x - 1, z, 0, 2); a.PutUp(a.Who, "wall_timber", x + 1, z, 0, 2); a.PutUp(a.Who, "wall_timber_door", x, z + 1, 0, 0); a.PutUp(a.Who, "chest_ironbound", x, z, 0, 0);
++        Assert.True(Until(host, both, () => Pieces(b, 5) && b.Things.Any(t => t.Own == Own.Chest))); var door = Assert.Single(r.SteadOf(ann)!.Doors); Assert.Equal(1, r.Walled(ann, at), 3); DoorIs Is(Visit v) { var l = v.Built.Values.Single().Lot; return v.Door(l, l.Pieces.Single(k => k.Piece.Contains("_door"))); }
++        bool Walks(Visit v, Point from, Point to) { Place(host, v, from); Until(host, both, () => false, 0.4); v.Stand(to, 0, 0, Gait.Walk); Until(host, both, () => false, 0.5); var guest = Guest(host, v); return Map.Distance((Point)guest.GetType().GetField("At")!.GetValue(guest)!, to) < 0.3; }
++        // On the latch it lets anybody by. The smith fits a lock for the price on the page.
++        Assert.Equal(DoorIs.Opens, Is(b)); Assert.True(Walks(b, Out, at)); Place(host, b, Far); r.Bring(ann, 500);
++        // So young a village has no smith yet: one of them takes it up, with a tool in stock.
++        var near = r.PlaceAt(at, 400)!.Families.Select(i => r.Families[i]).First(f => !f.Gone && f.Members.Any(k => r.Souls[k] is { Sick: false, Spouse: >= 0 })); near.Stock[(int)Ware.Tool] = 3; var smith = r.Souls[near.Members.First(k => r.Souls[k] is { Sick: false, Spouse: >= 0 })]; smith.Calling = Job.Smith;
++        Place(host, a, new(at.X, at.Y - 0.6)); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("your door")), a.Stands.Prompt); a.Do("use"); Assert.True(Until(host, both, () => a.Page?.Title == "Your door" && Can(a, "doorlock")), $"{a.Stands.Prompt} | {a.Page?.Title}: {a.Page?.Lines[0].Text}"); long purse = ann.Coins; a.Do(a.Page!.Lines.SelectMany(l => l.Knobs).First(k => k.Id.StartsWith("doorlock")).Id); Assert.True(Until(host, both, () => door.Locked)); Assert.True(ann.Coins < purse);
++        // Now it is a wall to the other, and to a blow or a hand held out; to its keeper it is not.
++        Assert.True(Until(host, both, () => Is(b) == DoorIs.Barred)); Assert.Equal(DoorIs.Opens, Is(a)); Assert.False(Walks(b, Out, at)); Assert.DoesNotContain("chest", b.Stands.Prompt); Assert.True(Walks(a, Out, at)); Assert.True(Walks(a, at, Out));
++        // From within it opens to anybody, once; and to a friend from either side for as long as they are one.
++        Place(host, a, Far); Place(host, b, at); Assert.True(Until(host, both, () => Is(b) == DoorIs.Opens)); Assert.True(Walks(b, at, Out)); Assert.True(Until(host, both, () => Is(b) == DoorIs.Barred)); Assert.False(Walks(b, Out, at));
++        var yards = (Yards)typeof(Host).GetField("_yards", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; yards.Of(a.Who).Helpers.Add(b.Who); Assert.True(Until(host, both, () => Is(b) == DoorIs.Opens)); Assert.True(Walks(b, Out, at)); yards.Of(a.Who).Helpers.Clear();
++        // Broken in, with a tool and part of the day, it is open ground until it is mended, and the lock is gone.
++        Place(host, a, new(at.X, at.Y - 12)); Place(host, b, Out); if (bob.Has(Ware.Tool) > 0) bob.Spend(Ware.Tool, bob.Has(Ware.Tool)); Assert.True(Until(host, both, () => b.Stands.Prompt.Contains("the door, which is not yours")), b.Stands.Prompt); b.Do("use"); Assert.True(Until(host, both, () => b.Page?.Title == "A door")); Assert.False(Can(b, "doorbreak")); b.Do("doorbreak"); Until(host, both, () => false, 0.4); Assert.False(door.Broken);
++        bob.Take(Ware.Tool, 1); bob.Take(Ware.Bread, 4); Assert.True(Until(host, both, () => Can(b, "doorbreak"))); b.Do("doorbreak"); Assert.True(Until(host, both, () => door.Broken && Is(a) == DoorIs.Broken && Is(b) == DoorIs.Broken)); Assert.True(Walks(b, Out, at)); Assert.True(Until(host, both, () => b.Stands.Prompt.Contains("chest")));
++        Place(host, b, Far); a.Do("mine"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Text.Contains("broke your door in")) == true)); a.Do("close"); Place(host, a, new(at.X, at.Y - 0.6)); ann.Take(Ware.Bread, 4); a.Do("mine"); Assert.True(Until(host, both, () => Can(a, "doormend"))); int planks = ann.Has(Ware.Plank); a.Do("doormend"); Assert.True(Until(host, both, () => !door.Broken && Is(b) == DoorIs.Opens)); Assert.False(door.Locked); Assert.Equal(planks - Realm.PlanksToMendADoor, ann.Has(Ware.Plank));
++    }
++
+     [Fact]
+     public void WhatIsBuiltIsThereAfterTheServerHasStopped()
+     {
+diff --git a/tests/LivingWorld.Net.Tests/SharedFights.cs b/tests/LivingWorld.Net.Tests/SharedFights.cs
+index 87383b7ee..7053729ce 100644
+--- a/tests/LivingWorld.Net.Tests/SharedFights.cs
++++ b/tests/LivingWorld.Net.Tests/SharedFights.cs
+@@ -22,7 +22,7 @@ public class SharedFights
+     }
+     /// <summary>One of the land's own as a player has them.</summary>
+     static Seen? Soul(Host host, Visit v, int id) => v.About.TryGetValue(host.NumberOfSoul(v.Me, id), out var s) ? s : null;
+-    static object Guest(Host host, Visit v) { foreach (var g in (System.Collections.IEnumerable)Of<object>(host, "_guests").GetType().GetProperty("Values")!.GetValue(Of<object>(host, "_guests"))!) if ((int)g.GetType().GetField("Id")!.GetValue(g)! == v.Me) return g; throw new Exception("not here"); }
++    internal static object Guest(Host host, Visit v) { foreach (var g in (System.Collections.IEnumerable)Of<object>(host, "_guests").GetType().GetProperty("Values")!.GetValue(Of<object>(host, "_guests"))!) if ((int)g.GetType().GetField("Id")!.GetValue(g)! == v.Me) return g; throw new Exception("not here"); }
+     internal static void Place(Host host, Visit v, Point at) => typeof(Host).GetMethod("Move", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(host, new[] { Guest(host, v), at });
+ 
+     [Fact]
+-- 
+2.43.0
+

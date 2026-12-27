@@ -1,0 +1,520 @@
+From 7b98a3c79fb6ca4649d68175a92b9f43c9f26dfc Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 09:52:33 +0000
+Subject: [PATCH] Crime and the law: what a deed costs depends on who saw it,
+ who knew the face and who cares to tell
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ src/LivingWorld.Sim/HireBoard.cs    |   3 +
+ src/LivingWorld.Sim/Law.cs          | 246 ++++++++++++++++++++++++++++
+ src/LivingWorld.Sim/Premises.cs     |   3 +-
+ src/LivingWorld.Sim/Shops.cs        |   2 +-
+ src/LivingWorld.Sim/Town.cs         |   2 +-
+ src/LivingWorld.Sim/Trades.cs       |   6 +-
+ tests/LivingWorld.Tests/LawTests.cs | 130 +++++++++++++++
+ 7 files changed, 387 insertions(+), 5 deletions(-)
+ create mode 100644 src/LivingWorld.Sim/Law.cs
+ create mode 100644 tests/LivingWorld.Tests/LawTests.cs
+
+diff --git a/src/LivingWorld.Sim/HireBoard.cs b/src/LivingWorld.Sim/HireBoard.cs
+index 69e8382..98c13c8 100644
+--- a/src/LivingWorld.Sim/HireBoard.cs
++++ b/src/LivingWorld.Sim/HireBoard.cs
+@@ -270,6 +270,7 @@ public sealed partial class World
+         if (level < needs) return $"They want someone of level {needs} in {Professions.Names[(int)offer.Profession]}.";
+         if (ContractsOf(who).Count() >= who.Career.JobsAtOnce(Day)) return "You have as many jobs in hand as you can see to.";
+         if (offer.Client >= 0 && offer.Client < People.Count && who.Career.RefusedBy(People[offer.Client].Household, Day)) return "You let them down, and they have not forgotten.";
++        if (offer.Client >= 0 ? Shuns(offer.Client, who) : Wanted(who)) return "They will have nothing to do with you.";
+         if (offer.LoadWeight > Labour.CarryLimit) return "That is more than you can carry.";
+         return null;
+     }
+@@ -411,6 +412,7 @@ public sealed partial class World
+         int gained = career.Practises(trade, Day) ? Professions.ExperienceFor(c.Offer.Grade) : 0;
+         bool level = gained > 0 && career.Gain(trade, gained);
+         career.Done++;
++        if (c.Offer.Client >= 0) Dealt(c.Who, People[c.Offer.Client].Household);
+         Served(c.Offer);
+         Close(c, JobState.Done);
+         return new(true, true, paid, gained, level, say);
+@@ -477,6 +479,7 @@ public sealed partial class World
+     {
+         if (Hour == 0) SettleRates();
+         if (Hour == 18) SellOn();
++        if (Hour == 20) WitnessesTell();
+         for (int i = _contracts.Count - 1; i >= 0; i--)
+         {
+             var c = _contracts[i];
+diff --git a/src/LivingWorld.Sim/Law.cs b/src/LivingWorld.Sim/Law.cs
+new file mode 100644
+index 0000000..aec5b38
+--- /dev/null
++++ b/src/LivingWorld.Sim/Law.cs
+@@ -0,0 +1,246 @@
++namespace LivingWorld.Sim;
++
++public enum CrimeKind { Theft, Robbery, Killing }
++
++/// <summary>The numbers behind crime and the law.</summary>
++public static class Justice
++{
++    public static readonly string[] Names = { "theft", "robbery", "killing" };
++    /// <summary>What the town fines for each, on top of twice what was taken.</summary>
++    public static readonly int[] Fine = { 100, 300, 5000 };
++    /// <summary>How far people see what goes on, in metres: by day, by night, and from inside a house.</summary>
++    public const double SeesByDay = 28, SeesByNight = 9, HearsIndoors = 6;
++    /// <summary>How many dealings with a household it takes before all of them would know the face anywhere. Fewer give a smaller chance.</summary>
++    public const int KnowsWell = 6;
++    /// <summary>A hood or a mask hides this share of that.</summary>
++    public const double HoodHides = 0.8;
++    /// <summary>Days before people stop looking for someone they can only describe.</summary>
++    public const int DescriptionFades = 12;
++    /// <summary>What a townsperson has about them that can be taken by threat.</summary>
++    public const int PurseShare = 20, MostInPurse = 400;
++    /// <summary>A day in gaol works off this much of a fine.</summary>
++    public const int DayWorksOff = 400, MostDays = 10;
++    /// <summary>How near a guard has to be to know somebody they are looking for.</summary>
++    public const double GuardKnowsAt = 14;
++}
++
++/// <summary>Something done to somebody, and what is known of who did it.</summary>
++public sealed class Crime
++{
++    public required CrimeKind Kind { get; init; }
++    public required Settler By { get; init; }
++    public required int Victim { get; init; }
++    public required int Day { get; init; }
++    public required Point At { get; init; }
++    public long Value { get; init; }
++    /// <summary>What the culprit was wearing, as a number the view gives each outfit.</summary>
++    public int Look { get; init; }
++    /// <summary>Those who saw it.</summary>
++    public IReadOnlyList<int> Witnesses => _witnesses;
++    internal readonly List<int> _witnesses = new();
++    /// <summary>Those of them who knew who it was.</summary>
++    internal readonly List<int> _knew = new();
++    /// <summary>The guards have been told of it.</summary>
++    public bool Reported { get; internal set; }
++    /// <summary>The guards have a name, and not only the clothes.</summary>
++    public bool Named { get; internal set; }
++    public bool Settled { get; internal set; }
++    public long Fine => Justice.Fine[(int)Kind] + 2 * Value;
++}
++
++/// <summary>What came of a crime at the time.</summary>
++public readonly record struct Deed(bool Done, string Say, long Coins, int Goods, int Seen, int GuardsSaw);
++
++public sealed partial class Settler
++{
++    /// <summary>What they have on, as a number for each outfit. Those who saw a crime but not whose it was remember this.</summary>
++    public int Look { get; private set; }
++    public bool Hooded { get; private set; }
++    public void Dress(int look, bool hooded) { if (Look == look && Hooded == hooded) return; Look = look; Hooded = hooded; Version++; }
++    /// <summary>Households that have dealt with them, and how often. This is all a name is: there are none over anybody's head.</summary>
++    internal readonly Dictionary<int, int> _dealings = new();
++    public int DealingsWith(int household) => _dealings.GetValueOrDefault(household);
++}
++
++/// <summary>
++/// Crime and the law. There are no safe places and no lawless ones. What protects people is other people: a deed
++/// has consequences if somebody saw it, knew the face or marked the clothes, and cared enough to tell a guard. So a
++/// market at noon is safe, and the road over the bridge at night is not, and nobody had to say so.
++/// </summary>
++public sealed partial class World
++{
++    readonly List<Crime> _crimes = new();
++    public IReadOnlyList<Crime> Crimes => _crimes;
++
++    void Dealt(Settler who, int household) { if (household >= 0) who._dealings[household] = who.DealingsWith(household) + 1; }
++
++    /// <summary>The chance that someone of a household knows this face on sight, dressed as it is now.</summary>
++    double KnowsFace(int household, Settler who) => Math.Min(1, who.DealingsWith(household) / (double)Justice.KnowsWell) * (who.Hooded ? 1 - Justice.HoodHides : 1);
++
++    /// <summary>Takes goods off somebody's stock, at their house or where they stand.</summary>
++    public Deed Steal(Settler who, int victim, int count, Point at, double hourPart = 1)
++    {
++        if (Prey(who, victim, at, hourPart) is { } no) return no;
++        var p = People[victim];
++        if (StuffOf(p.Sells) is not { } what || p.Stock <= 0 || !Makes.ContainsKey(p.Job)) return new(false, "There is nothing here worth taking.", 0, 0, 0, 0);
++        int n = who.Take(what, Math.Min(count, p.Stock));
++        if (n <= 0) return new(false, "Your pack is full.", 0, 0, 0, 0);
++        p.Stock -= n; Today.Thefts++;
++        Note(p, $"is robbed of {n} {p.Sells.ToString().ToLower()}");
++        return Commit(CrimeKind.Theft, who, p, (long)n * p.Price, at, hourPart, 0, n);
++    }
++
++    /// <summary>Makes somebody hand over their purse.</summary>
++    public Deed Rob(Settler who, int victim, Point at, double hourPart = 1)
++    {
++        if (Prey(who, victim, at, hourPart) is { } no) return no;
++        var p = People[victim]; var home = Households[p.Household];
++        long coins = Math.Min(home.Coins / Justice.PurseShare, Justice.MostInPurse);
++        if (coins <= 0) return new(false, "They have nothing on them.", 0, 0, 0, 0);
++        home.Coins -= coins; who.Pay(coins);
++        Note(p, $"is robbed of {coins} coins");
++        return Commit(CrimeKind.Robbery, who, p, coins, at, hourPart, coins, 0);
++    }
++
++    /// <summary>Kills somebody. It is for good: they had a name, a trade and a family, and the family remembers.</summary>
++    public Deed Kill(Settler who, int victim, Point at, double hourPart = 1)
++    {
++        if (Prey(who, victim, at, hourPart) is { } no) return no;
++        var p = People[victim];
++        var deed = Commit(CrimeKind.Killing, who, p, 0, at, hourPart, 0, 0);
++        Today.Killed++;
++        Die(p, "is murdered");
++        Log("crime", $"{p.Name} has been murdered.");
++        return deed;
++    }
++
++    Deed? Prey(Settler who, int victim, Point at, double hourPart)
++    {
++        if (!_settlers.Contains(who) || victim < 0 || victim >= People.Count || People[victim] is not { Alive: true, Side: Side.Town, Household: >= 0 } p) return new(false, "There is nobody there.", 0, 0, 0, 0);
++        return Map.Distance(at, PositionOf(p, hourPart)) > HireBoard.Near && Map.Distance(at, HomeOf(p)) > HireBoard.Near ? new(false, "They are too far away.", 0, 0, 0, 0) : null;
++    }
++
++    Deed Commit(CrimeKind kind, Settler who, Person victim, long value, Point at, double hourPart, long coins, int goods)
++    {
++        var c = new Crime { Kind = kind, By = who, Victim = victim.Id, Day = Day, At = at, Value = value, Look = who.Look };
++        double far = Hour is >= 7 and < 19 ? Justice.SeesByDay : Justice.SeesByNight;
++        int guards = 0;
++        foreach (var p in People)
++        {
++            if (!p.Alive || p.Side != Side.Town || p.AgeYears(Day) < 6 || kind == CrimeKind.Killing && p == victim || p.Place is Place.Road or Place.Jail) continue;
++            // The one it is done to sees it if they are there. A thief at an empty house has only the neighbours to fear.
++            if (Map.Distance(at, PositionOf(p, hourPart)) > (p == victim ? HireBoard.Near : Indoors(p) ? Justice.HearsIndoors : far)) continue;
++            c._witnesses.Add(p.Id);
++            if (_rng.Chance(KnowsFace(p.Household, who))) c._knew.Add(p.Id);
++            if (p.Job == Job.Guard) { guards++; c.Reported = true; c.Named |= c._knew.Contains(p.Id); }
++        }
++        _crimes.Add(c);
++        who.Touch();
++        string say = c._witnesses.Count == 0 ? "Nobody saw." : guards > 0 ? "A guard saw you." : c._witnesses.Count == 1 ? "Somebody saw you." : $"{c._witnesses.Count} people saw you.";
++        return new(true, say, coins, goods, c._witnesses.Count, guards);
++    }
++
++    /// <summary>
++    /// In the evening those who saw something decide whether to tell. The one it was done to does. Others do it for a
++    /// friend, or because it was a terrible thing, and keep quiet for somebody they have dealt with often.
++    /// </summary>
++    void WitnessesTell()
++    {
++        foreach (var c in _crimes)
++        {
++            if (c.Settled || c.Named || Day - c.Day > 3) continue;
++            foreach (int id in c._witnesses)
++            {
++                var p = People[id];
++                if (!p.Alive) continue;
++                bool knew = c._knew.Contains(id);
++                double tells = id == c.Victim ? 1 : 0.15 + 0.35 * (int)c.Kind + FeelingAbout(p, c.Victim) / 100.0 - (knew ? 0.05 * c.By.DealingsWith(p.Household) : 0);
++                if (!_rng.Chance(tells)) continue;
++                c.Reported = true;
++                if (knew) { c.Named = true; Note(p, $"names a settler to the guards for {Justice.Names[(int)c.Kind]}"); break; }
++            }
++        }
++        // A description is no use for long. A name is.
++        _crimes.RemoveAll(c => c.Settled || !c.Named && Day - c.Day > Justice.DescriptionFades);
++    }
++
++    /// <summary>What the town wants of somebody it has a name for, all told.</summary>
++    public long FineOn(Settler who) { long sum = 0; foreach (var c in _crimes) if (c.By == who && c is { Named: true, Reported: true, Settled: false }) sum += c.Fine; return sum; }
++    public bool Wanted(Settler who) => FineOn(who) > 0;
++
++    /// <summary>Whether the guards would stop somebody: for a name they have and a face they can see, or for clothes they were told of.</summary>
++    bool LookedFor(Settler who, out bool byClothes)
++    {
++        byClothes = false;
++        foreach (var c in _crimes)
++        {
++            if (c.By != who || !c.Reported || c.Settled) continue;
++            if (c.Named && !who.Hooded) return true;
++            if (c.Look == who.Look) byClothes = true;
++        }
++        return byClothes;
++    }
++
++    /// <summary>The guards near enough to somebody to know them for one they want. Empty for an honest face, or a changed coat and a hood.</summary>
++    public List<int> GuardsWhoKnow(Settler who, Point at, double hourPart = 1)
++    {
++        var near = new List<int>();
++        if (!LookedFor(who, out _)) return near;
++        foreach (var p in People)
++            if (p.Alive && p.Job == Job.Guard && p.Side == Side.Town && !Indoors(p) && Map.Distance(PositionOf(p, hourPart), at) <= Justice.GuardKnowsAt) near.Add(p.Id);
++        return near;
++    }
++
++    /// <summary>
++    /// The guards have somebody. They pay what is asked, or as much as they have and work off the rest in gaol. Those who
++    /// were robbed get back what was taken. With that the matter is closed.
++    /// </summary>
++    /// <returns>The coins paid and the days to be spent in gaol.</returns>
++    public (long Paid, int Days) Arrest(Settler who)
++    {
++        // Once they have somebody in hand, clothes that were told of are as good as a name.
++        var mine = _crimes.Where(c => c.By == who && c.Reported && !c.Settled && (c.Named || c.Look == who.Look)).ToList();
++        long owed = mine.Sum(c => c.Fine), paid = 0;
++        if (owed == 0) return (0, 0);
++        paid = Math.Min(owed, who.Coins);
++        who.Pay(-paid);
++        long left = paid;
++        foreach (var c in mine)
++        {
++            c.Settled = true;
++            long back = Math.Min(left, c.Value);
++            var victim = People[c.Victim];
++            if (victim.Alive && Households[victim.Household].Members.Count > 0) { Households[victim.Household].Coins += back; left -= back; }
++        }
++        Treasury += left;
++        _crimes.RemoveAll(c => c.Settled);
++        who.Touch();
++        return (paid, (int)Math.Min(Justice.MostDays, (owed - paid + Justice.DayWorksOff - 1) / Justice.DayWorksOff));
++    }
++
++    /// <summary>
++    /// Whether somebody will have nothing to do with a settler: they were wronged and know by whom, or saw it done to
++    /// another, or the guards have the name and this is a face they know.
++    /// </summary>
++    public bool Shuns(int person, Settler who)
++    {
++        if (_crimes.Count == 0 || person < 0 || person >= People.Count) return false;
++        int house = People[person].Household;
++        foreach (var c in _crimes)
++        {
++            if (c.By != who || c.Settled) continue;
++            if (c.Named && c.Reported && (!who.Hooded || who.DealingsWith(house) >= Justice.KnowsWell)) return true;
++            foreach (int id in c._knew) if (People[id].Household == house) return true;
++            if (c._witnesses.Contains(person) && c.Look == who.Look) return true;
++        }
++        return false;
++    }
++
++    /// <summary>The chance that a thief at the stalls is caught: it depends on how many guards there are to a head of the town.</summary>
++    double ThiefCaught()
++    {
++        int guards = 0, people = 0;
++        foreach (var p in People) if (p.Alive && p.Side == Side.Town) { people++; if (p.Job == Job.Guard && p.Health > 50) guards++; }
++        return Math.Clamp(12.0 * guards / Math.Max(1, people), 0.05, 0.8);
++    }
++}
+diff --git a/src/LivingWorld.Sim/Premises.cs b/src/LivingWorld.Sim/Premises.cs
+index cadcebf..2a3580c 100644
+--- a/src/LivingWorld.Sim/Premises.cs
++++ b/src/LivingWorld.Sim/Premises.cs
+@@ -283,10 +283,11 @@ public sealed partial class World
+     /// <summary>Pays for a place in somebody's room for the rest of today. False if it is full, shut, or more than they have.</summary>
+     public bool RentRoom(Settler who, Premise r)
+     {
+-        if (!_settlers.Contains(who) || !_premises.Contains(r) || !Usable(r) || MayUse(who, r) || r.Used >= r.Places || who.Coins < r.Fee) return false;
++        if (!_settlers.Contains(who) || !_premises.Contains(r) || !Usable(r) || MayUse(who, r) || r.Used >= r.Places || who.Coins < r.Fee || r.TownOwned && Wanted(who) || r.Owner >= 0 && Households[r.Owner].Members.Any(id => Shuns(id, who))) return false;
+         if (r.PaidDay != Day) { r.Paid.Clear(); r.PaidDay = Day; }
+         who.Pay(-r.Fee); PayOwner(r, r.Fee);
+         r.Used++; r.Let++; r.Paid.Add(who);
++        Dealt(who, r.Owner);
+         return true;
+     }
+ }
+diff --git a/src/LivingWorld.Sim/Shops.cs b/src/LivingWorld.Sim/Shops.cs
+index 9b2d285..1728f4b 100644
+--- a/src/LivingWorld.Sim/Shops.cs
++++ b/src/LivingWorld.Sim/Shops.cs
+@@ -159,7 +159,7 @@ public sealed partial class World
+         foreach (var s in _shops)
+         {
+             int ask = s._asks[(int)what];
+-            if (!s.Open || ask <= 0 || s._stock[(int)what] <= 0 || ask > most || best != null && ask >= best._asks[(int)what]) continue;
++            if (!s.Open || Shuns(buyer.Id, s.Keeper) || ask <= 0 || s._stock[(int)what] <= 0 || ask > most || best != null && ask >= best._asks[(int)what]) continue;
+             int visits = s._known.GetValueOrDefault(buyer.Household);
+             if (stall != null && ask > stall.Price * (visits >= 3 ? Shopkeeping.Loyalty : 1)) continue;
+             if (visits > 0 || _rng.Chance(Math.Exp(-OffTheWay(HomeOf(buyer), s.At) / Shopkeeping.Noticed))) best = s;
+diff --git a/src/LivingWorld.Sim/Town.cs b/src/LivingWorld.Sim/Town.cs
+index 95eae45..1797271 100644
+--- a/src/LivingWorld.Sim/Town.cs
++++ b/src/LivingWorld.Sim/Town.cs
+@@ -151,7 +151,7 @@ public sealed partial class World
+             if (n == 0) return;
+             victim.Stock -= n; h.Bread += n; Today.Thefts++;
+             Note(p, $"steals {n} bread from {victim.Name}");
+-            if (_rng.Chance(0.35))
++            if (_rng.Chance(ThiefCaught()))
+             {
+                 p.JailDays = 4;
+                 Remember(victim, p.Id, -60, MemoryKind.Robbed);
+diff --git a/src/LivingWorld.Sim/Trades.cs b/src/LivingWorld.Sim/Trades.cs
+index 6e29ff2..8032777 100644
+--- a/src/LivingWorld.Sim/Trades.cs
++++ b/src/LivingWorld.Sim/Trades.cs
+@@ -310,7 +310,7 @@ public sealed partial class World
+         if (!_settlers.Contains(who) || seller < 0 || seller >= People.Count || GoodOf(what) is not { } g) return (0, 0);
+         var s = People[seller];
+         int each = PaysFor(what, s.Price), bundle = Bundle(what);
+-        if (!s.Alive || s.Side != Side.Town || s.Sells != g || s.JailDays > 0 || each <= 0) return (0, 0);
++        if (!s.Alive || s.Side != Side.Town || s.Sells != g || s.JailDays > 0 || each <= 0 || Shuns(seller, who)) return (0, 0);
+         var purse = Households[s.Household];
+         long n = Math.Min(Math.Min(units, who.Has(what) / bundle), Math.Min(StockLimit(s.Job) - s.Stock, purse.Coins / each));
+         if (n <= 0) return (0, 0);
+@@ -320,6 +320,7 @@ public sealed partial class World
+         s.Stock += (int)n;
+         who.Spend(what, (int)n * bundle);
+         who.Pay(cost - tax);
++        Dealt(who, s.Household);
+         Today.Trades++;
+         Note(s, $"buys {Labour.Count(what, (int)n * bundle)} from a settler for {cost}");
+         return ((int)n, cost - tax);
+@@ -331,7 +332,7 @@ public sealed partial class World
+     {
+         if (!_settlers.Contains(who) || seller < 0 || seller >= People.Count || GoodOf(what) is not { } g || StuffOf(g) != what) return (0, 0);
+         var s = People[seller];
+-        if (!s.Alive || s.Side != Side.Town || s.Sells != g || s.JailDays > 0 || s.Price <= 0) return (0, 0);
++        if (!s.Alive || s.Side != Side.Town || s.Sells != g || s.JailDays > 0 || s.Price <= 0 || Shuns(seller, who)) return (0, 0);
+         long n = Math.Min(Math.Min(units, s.Stock), Math.Min(who.Coins / s.Price, who.RoomFor(what)));
+         if (n <= 0) return (0, 0);
+         long cost = n * s.Price;
+@@ -340,6 +341,7 @@ public sealed partial class World
+         s.Stock -= (int)n; s.SoldToday += (int)n;
+         _sales[(int)g] += cost; _units[(int)g] += n;
+         who.Take(what, (int)n);
++        Dealt(who, s.Household);
+         Today.Trades++;
+         Note(s, $"sells {Labour.Count(what, (int)n)} to a settler for {cost}");
+         return ((int)n, cost);
+diff --git a/tests/LivingWorld.Tests/LawTests.cs b/tests/LivingWorld.Tests/LawTests.cs
+new file mode 100644
+index 0000000..7d5f539
+--- /dev/null
++++ b/tests/LivingWorld.Tests/LawTests.cs
+@@ -0,0 +1,130 @@
++using LivingWorld.Sim;
++
++namespace LivingWorld.Tests;
++
++public class CrimeAndLaw
++{
++    static World At(int hour, int days = 2, ulong seed = 1)
++    {
++        var w = new World(new WorldOptions { Seed = seed, People = 3000, Trolls = 0 });
++        w.RunDays(days);
++        while (w.Hour != hour) w.StepHour();
++        return w;
++    }
++    static Person Baker(World w) => w.People.First(p => p.Alive && p.Job == Job.Baker && p.Stock > 5 && p.JailDays == 0 && w.Households[p.Household].Coins > 2000);
++    static void Known(World w, Settler s, Person p)
++    {
++        for (int i = 0; i < 20 && s.DealingsWith(p.Household) < Justice.KnowsWell; i++) { s.Take(Stuff.Bread, 1); p.Stock = Math.Min(p.Stock, 20); w.SellTo(s, p.Id, Stuff.Bread, 1); }
++        Assert.True(s.DealingsWith(p.Household) >= Justice.KnowsWell);
++    }
++
++    [Fact]
++    public void The_square_at_noon_has_eyes_and_the_road_at_night_has_none()
++    {
++        var w = At(12);
++        var buyer = w.People.First(p => p.Alive && p.Place == Place.Market);
++        var noon = w.Rob(w.Settle(), buyer.Id, w.PositionOf(buyer));
++        Assert.True(noon.Done && noon.Seen > 3, noon.Say);
++        w = At(3);
++        var victim = Baker(w); var s = w.Settle();
++        victim.Place = victim.LastPlace = Place.Road; victim.TripDays = 1; victim.TripStart = w.Day - 1;     // out on the north road with a cart
++        var night = w.Rob(s, victim.Id, w.PositionOf(victim));
++        Assert.True(night.Done && night.Coins > 0, night.Say);
++        Assert.Equal((0, "Nobody saw."), (night.Seen, night.Say));
++        w.RunDays(4);
++        Assert.False(w.Wanted(s));
++        Assert.Empty(w.GuardsWhoKnow(s, Map.Market));
++        Assert.Equal(w.CoinsAtStart, w.CountCoins());
++    }
++
++    [Fact]
++    public void Someone_who_knows_the_thief_gives_the_name_and_a_stranger_only_the_coat()
++    {
++        var w = At(23);
++        var p = Baker(w);
++        Settler friend = w.Settle(), stranger = w.Settle();
++        Known(w, friend, p); friend.Dress(1, false); stranger.Dress(2, false);
++        Assert.True(w.Steal(friend, p.Id, 2, w.HomeOf(p)).Seen >= 1);
++        Assert.True(w.Steal(stranger, p.Id, 2, w.HomeOf(p)).Seen >= 1);
++        Assert.True(w.Shuns(p.Id, friend));
++        w.RunDays(1);
++        Assert.True(w.Wanted(friend));
++        Assert.False(w.Wanted(stranger));
++        var post = w.PositionOf(w.People.First(x => x.Alive && x.Job == Job.Guard && x.Place == Place.Work || x.Alive && x.Job == Job.Guard));
++        while (w.Hour != 12) w.StepHour();
++        var guard = w.People.First(x => x.Alive && x.Job == Job.Guard && x.Place == Place.Work);
++        post = w.PositionOf(guard);
++        Assert.Contains(guard.Id, w.GuardsWhoKnow(friend, post));
++        Assert.Contains(guard.Id, w.GuardsWhoKnow(stranger, post));     // by the coat
++        stranger.Dress(3, false);
++        Assert.Empty(w.GuardsWhoKnow(stranger, post));
++        friend.Dress(3, true);
++        Assert.Empty(w.GuardsWhoKnow(friend, post));                    // a hood hides a wanted face
++        w.RunDays(Justice.DescriptionFades + 1);
++        Assert.DoesNotContain(w.Crimes, c => c.By == stranger);
++        Assert.Contains(w.Crimes, c => c.By == friend);
++    }
++
++    [Fact]
++    public void An_arrest_pays_the_victim_back_and_closes_the_matter()
++    {
++        var w = At(23);
++        var p = Baker(w); var s = w.Settle(5000);
++        Known(w, s, p);
++        long home = w.Households[p.Household].Coins;
++        long taken = w.Rob(s, p.Id, w.HomeOf(p)).Coins;
++        Assert.Equal(home - taken, w.Households[p.Household].Coins);
++        while (w.Hour != 21) w.StepHour();
++        long fine = w.FineOn(s), coins = s.Coins; home = w.Households[p.Household].Coins;
++        Assert.Equal(Justice.Fine[(int)CrimeKind.Robbery] + 2 * taken, fine);
++        Assert.Equal((fine, 0), w.Arrest(s));
++        Assert.Equal((coins - fine, home + taken, false), (s.Coins, w.Households[p.Household].Coins, w.Wanted(s)));
++        Assert.False(w.Shuns(p.Id, s));
++        Assert.Equal((0L, 0), w.Arrest(s));
++        Assert.Equal(w.CoinsAtStart, w.CountCoins());
++    }
++
++    [Fact]
++    public void A_murder_is_for_good_and_the_poor_work_it_off()
++    {
++        var w = At(12);
++        var p = w.People.First(x => x.Alive && x.Place == Place.Market); var s = w.Settle();
++        var deed = w.Kill(s, p.Id, w.PositionOf(p));
++        Assert.True(deed.Done); Assert.False(p.Alive);
++        Assert.DoesNotContain(p.Id, w.Households[p.Household].Members);
++        Assert.False(w.Kill(s, p.Id, w.PositionOf(p)).Done);
++        w.RunDays(1);
++        Assert.Contains(w.Crimes, c => c.By == s && c.Reported);
++        var (paid, days) = w.Arrest(s);
++        Assert.Equal((0L, Justice.MostDays), (paid, days));
++        w.RunDays(5);
++        Assert.Equal(w.CoinsAtStart, w.CountCoins());
++    }
++
++    [Fact]
++    public void The_wronged_and_those_who_have_heard_will_not_deal()
++    {
++        var w = At(12);
++        var p = Baker(w); var s = w.Settle(1000);
++        Known(w, s, p);
++        w.Steal(s, p.Id, 1, w.HomeOf(p));
++        w.RunDays(1);
++        if (!w.Wanted(s)) { while (w.Hour != 23) w.StepHour(); w.Steal(s, p.Id, 1, w.HomeOf(p)); w.RunDays(1); }
++        Assert.True(w.Wanted(s));
++        while (w.Hour != 12) w.StepHour();
++        s.Take(Stuff.Bread, 5);
++        Assert.Equal(0, w.SellTo(s, p.Id, Stuff.Bread, 1).Units);
++        Assert.All(w.Board(), o => Assert.NotNull(w.WhyNot(s, o)));
++        Assert.All(w.Board(), o => Assert.Null(w.WhyNot(w.Settle(), o) is { } r && r.Contains("nothing to do") ? r : null));
++    }
++
++    [Fact]
++    public void Too_far_away_or_no_one_there()
++    {
++        var w = At(12); var s = w.Settle(); var p = Baker(w);
++        Assert.False(w.Steal(s, p.Id, 1, new Point(5000, 5000)).Done);
++        Assert.False(w.Rob(s, -1, Map.Market).Done);
++        Assert.False(w.Rob(new Settler(), p.Id, w.HomeOf(p)).Done);
++        Assert.Empty(w.Crimes);
++    }
++}
+-- 
+2.43.0
+

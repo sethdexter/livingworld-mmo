@@ -1,0 +1,3131 @@
+From 6c05e40ea45e7537b0380ca3fd149c8b9344b46c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 09:30:10 +0000
+Subject: [PATCH 1/2] Cattle sheds, and dung on the fields
+
+---
+ godot/kit/kit.json                        | 1495 +++++++++++++++++++++
+ godot/kit/lod_byre.gltf                   |    1 +
+ godot/kit/lod_byre_long.gltf              |    1 +
+ godot/kit/lod_byre_small.gltf             |    1 +
+ src/LivingWorld.Sim/Realm/Realm.cs        |    5 +-
+ src/LivingWorld.Sim/Realm/RealmBuilt.cs   |    2 +-
+ src/LivingWorld.Sim/Realm/RealmByres.cs   |  132 ++
+ src/LivingWorld.Sim/Realm/RealmFields.cs  |    2 +-
+ src/LivingWorld.Sim/Realm/RealmGardens.cs |    2 +-
+ src/LivingWorld.Sim/Realm/RealmHire.cs    |    4 +-
+ src/LivingWorld.Sim/Realm/RealmMarket.cs  |    5 +-
+ src/LivingWorld.Sim/Realm/RealmPlayer.cs  |    4 +-
+ src/LivingWorld.Sim/Realm/RealmStuff.cs   |    4 +-
+ src/LivingWorld.Sim/Realm/RealmTillage.cs |   22 +
+ src/LivingWorld.Sim/Realm/RealmTravel.cs  |    2 +-
+ src/LivingWorld.Sim/Realm/RealmWild.cs    |   12 +-
+ src/LivingWorld.Sim/Realm/RealmWork.cs    |   12 +-
+ src/LivingWorld.Sim/Realm/Settlers.cs     |    6 +-
+ 18 files changed, 1685 insertions(+), 27 deletions(-)
+ create mode 100644 godot/kit/lod_byre.gltf
+ create mode 100644 godot/kit/lod_byre_long.gltf
+ create mode 100644 godot/kit/lod_byre_small.gltf
+ create mode 100644 src/LivingWorld.Sim/Realm/RealmByres.cs
+ create mode 100644 src/LivingWorld.Sim/Realm/RealmTillage.cs
+
+diff --git a/godot/kit/kit.json b/godot/kit/kit.json
+index f9a4436..85b70b2 100644
+--- a/godot/kit/kit.json
++++ b/godot/kit/kit.json
+@@ -30285,6 +30285,1501 @@
+      "storey": 0
+     }
+    ]
++  },
++  "byre_small": {
++   "cells_x": 2,
++   "cells_z": 2,
++   "storeys": [
++    "timber"
++   ],
++   "roof": "thatch",
++   "half_x": 2,
++   "half_z": 2,
++   "roof_y": 3.0,
++   "pieces": 37,
++   "triangles": 4072,
++   "example_seed": 151,
++   "lod_file": "lod_byre_small.gltf",
++   "lod_triangles": 76,
++   "placements": [
++    {
++     "piece": "floor_plank",
++     "x": -1,
++     "y": 0,
++     "z": -1,
++     "rot_y": 0,
++     "stage": "floor",
++     "storey": 0
++    },
++    {
++     "piece": "floor_plank",
++     "x": -1,
++     "y": 0,
++     "z": 1,
++     "rot_y": 0,
++     "stage": "floor",
++     "storey": 0
++    },
++    {
++     "piece": "floor_plank",
++     "x": 1,
++     "y": 0,
++     "z": -1,
++     "rot_y": 0,
++     "stage": "floor",
++     "storey": 0
++    },
++    {
++     "piece": "floor_plank",
++     "x": 1,
++     "y": 0,
++     "z": 1,
++     "rot_y": 0,
++     "stage": "floor",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": -2,
++     "y": 0,
++     "z": -2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": -2,
++     "y": 0,
++     "z": 0,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": -2,
++     "y": 0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": 0,
++     "y": 0,
++     "z": -2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": 0,
++     "y": 0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": 2,
++     "y": 0,
++     "z": -2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": 2,
++     "y": 0,
++     "z": 0,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": 2,
++     "y": 0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": -1,
++     "y": 3.0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "brace_oak_knee",
++     "x": -1,
++     "y": 3.0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": -1,
++     "y": 3.0,
++     "z": -2,
++     "rot_y": 180,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": 1,
++     "y": 3.0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "brace_oak_knee",
++     "x": 1,
++     "y": 3.0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": 1,
++     "y": 3.0,
++     "z": -2,
++     "rot_y": 180,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": 2,
++     "y": 3.0,
++     "z": -1,
++     "rot_y": 90,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": -2,
++     "y": 3.0,
++     "z": -1,
++     "rot_y": -90,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": 2,
++     "y": 3.0,
++     "z": 1,
++     "rot_y": 90,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": -2,
++     "y": 3.0,
++     "z": 1,
++     "rot_y": -90,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "partition_plank",
++     "x": -1,
++     "y": 0,
++     "z": -2,
++     "rot_y": 180,
++     "stage": "walls",
++     "storey": 0
++    },
++    {
++     "piece": "partition_plank",
++     "x": 1,
++     "y": 0,
++     "z": -2,
++     "rot_y": 180,
++     "stage": "walls",
++     "storey": 0
++    },
++    {
++     "piece": "partition_plank",
++     "x": 2,
++     "y": 0,
++     "z": -1,
++     "rot_y": 90,
++     "stage": "walls",
++     "storey": 0
++    },
++    {
++     "piece": "partition_plank",
++     "x": -2,
++     "y": 0,
++     "z": -1,
++     "rot_y": -90,
++     "stage": "walls",
++     "storey": 0
++    },
++    {
++     "piece": "fence_plank",
++     "x": 0,
++     "y": 0,
++     "z": -1,
++     "rot_y": 90,
++     "stage": "walls",
++     "storey": 0
++    },
++    {
++     "piece": "roof_thatch_slope_end_l",
++     "x": -1,
++     "y": 3.0,
++     "z": 1,
++     "rot_y": 0,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_thatch_slope_end_r",
++     "x": -1,
++     "y": 3.0,
++     "z": -1,
++     "rot_y": 180,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_thatch_slope_end_r",
++     "x": 1,
++     "y": 3.0,
++     "z": 1,
++     "rot_y": 0,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_thatch_slope_end_l",
++     "x": 1,
++     "y": 3.0,
++     "z": -1,
++     "rot_y": 180,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "gable_timber",
++     "x": -2,
++     "y": 3.0,
++     "z": 1,
++     "rot_y": 90,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "gable_timber",
++     "x": -2,
++     "y": 3.0,
++     "z": -1,
++     "rot_y": -90,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "gable_timber",
++     "x": 2,
++     "y": 3.0,
++     "z": 1,
++     "rot_y": 90,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "gable_timber",
++     "x": 2,
++     "y": 3.0,
++     "z": -1,
++     "rot_y": -90,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_ridge_thatch",
++     "x": -1,
++     "y": 5.6,
++     "z": 0,
++     "rot_y": 0,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_ridge_thatch",
++     "x": 1,
++     "y": 5.6,
++     "z": 0,
++     "rot_y": 0,
++     "stage": "roof",
++     "storey": 1
++    }
++   ],
++   "furnish": [
++    {
++     "prop": "trough",
++     "x": -1,
++     "y": 0,
++     "z": -1.58,
++     "rot_y": 0,
++     "storey": 0
++    },
++    {
++     "prop": "trough",
++     "x": 1,
++     "y": 0,
++     "z": -1.58,
++     "rot_y": 0,
++     "storey": 0
++    },
++    {
++     "prop": "hay_bale",
++     "x": 1.25,
++     "y": 0,
++     "z": 1.4,
++     "rot_y": 0,
++     "storey": 0
++    }
++   ]
++  },
++  "byre": {
++   "cells_x": 3,
++   "cells_z": 2,
++   "storeys": [
++    "timber"
++   ],
++   "roof": "thatch",
++   "half_x": 3,
++   "half_z": 2,
++   "roof_y": 3.0,
++   "pieces": 49,
++   "triangles": 5478,
++   "example_seed": 153,
++   "lod_file": "lod_byre.gltf",
++   "lod_triangles": 96,
++   "placements": [
++    {
++     "piece": "floor_plank",
++     "x": -2,
++     "y": 0,
++     "z": -1,
++     "rot_y": 0,
++     "stage": "floor",
++     "storey": 0
++    },
++    {
++     "piece": "floor_plank",
++     "x": -2,
++     "y": 0,
++     "z": 1,
++     "rot_y": 0,
++     "stage": "floor",
++     "storey": 0
++    },
++    {
++     "piece": "floor_plank",
++     "x": 0,
++     "y": 0,
++     "z": -1,
++     "rot_y": 0,
++     "stage": "floor",
++     "storey": 0
++    },
++    {
++     "piece": "floor_plank",
++     "x": 0,
++     "y": 0,
++     "z": 1,
++     "rot_y": 0,
++     "stage": "floor",
++     "storey": 0
++    },
++    {
++     "piece": "floor_plank",
++     "x": 2,
++     "y": 0,
++     "z": -1,
++     "rot_y": 0,
++     "stage": "floor",
++     "storey": 0
++    },
++    {
++     "piece": "floor_plank",
++     "x": 2,
++     "y": 0,
++     "z": 1,
++     "rot_y": 0,
++     "stage": "floor",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": -3,
++     "y": 0,
++     "z": -2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": -3,
++     "y": 0,
++     "z": 0,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": -3,
++     "y": 0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": -1,
++     "y": 0,
++     "z": -2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": -1,
++     "y": 0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": 1,
++     "y": 0,
++     "z": -2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": 1,
++     "y": 0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": 3,
++     "y": 0,
++     "z": -2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": 3,
++     "y": 0,
++     "z": 0,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": 3,
++     "y": 0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": -2,
++     "y": 3.0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "brace_oak_knee",
++     "x": -2,
++     "y": 3.0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": -2,
++     "y": 3.0,
++     "z": -2,
++     "rot_y": 180,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": 0,
++     "y": 3.0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "brace_oak_knee",
++     "x": 0,
++     "y": 3.0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": 0,
++     "y": 3.0,
++     "z": -2,
++     "rot_y": 180,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": 2,
++     "y": 3.0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "brace_oak_knee",
++     "x": 2,
++     "y": 3.0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": 2,
++     "y": 3.0,
++     "z": -2,
++     "rot_y": 180,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": 3,
++     "y": 3.0,
++     "z": -1,
++     "rot_y": 90,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": -3,
++     "y": 3.0,
++     "z": -1,
++     "rot_y": -90,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": 3,
++     "y": 3.0,
++     "z": 1,
++     "rot_y": 90,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": -3,
++     "y": 3.0,
++     "z": 1,
++     "rot_y": -90,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "partition_plank",
++     "x": -2,
++     "y": 0,
++     "z": -2,
++     "rot_y": 180,
++     "stage": "walls",
++     "storey": 0
++    },
++    {
++     "piece": "partition_plank",
++     "x": 0,
++     "y": 0,
++     "z": -2,
++     "rot_y": 180,
++     "stage": "walls",
++     "storey": 0
++    },
++    {
++     "piece": "partition_plank",
++     "x": 2,
++     "y": 0,
++     "z": -2,
++     "rot_y": 180,
++     "stage": "walls",
++     "storey": 0
++    },
++    {
++     "piece": "partition_plank",
++     "x": 3,
++     "y": 0,
++     "z": -1,
++     "rot_y": 90,
++     "stage": "walls",
++     "storey": 0
++    },
++    {
++     "piece": "partition_plank",
++     "x": -3,
++     "y": 0,
++     "z": -1,
++     "rot_y": -90,
++     "stage": "walls",
++     "storey": 0
++    },
++    {
++     "piece": "fence_plank",
++     "x": -1,
++     "y": 0,
++     "z": -1,
++     "rot_y": 90,
++     "stage": "walls",
++     "storey": 0
++    },
++    {
++     "piece": "fence_plank",
++     "x": 1,
++     "y": 0,
++     "z": -1,
++     "rot_y": 90,
++     "stage": "walls",
++     "storey": 0
++    },
++    {
++     "piece": "roof_thatch_slope_end_l",
++     "x": -2,
++     "y": 3.0,
++     "z": 1,
++     "rot_y": 0,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_thatch_slope_end_r",
++     "x": -2,
++     "y": 3.0,
++     "z": -1,
++     "rot_y": 180,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_thatch_slope",
++     "x": 0,
++     "y": 3.0,
++     "z": 1,
++     "rot_y": 0,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_thatch_slope",
++     "x": 0,
++     "y": 3.0,
++     "z": -1,
++     "rot_y": 180,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_thatch_slope_end_r",
++     "x": 2,
++     "y": 3.0,
++     "z": 1,
++     "rot_y": 0,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_thatch_slope_end_l",
++     "x": 2,
++     "y": 3.0,
++     "z": -1,
++     "rot_y": 180,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "gable_timber",
++     "x": -3,
++     "y": 3.0,
++     "z": 1,
++     "rot_y": 90,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "gable_timber",
++     "x": -3,
++     "y": 3.0,
++     "z": -1,
++     "rot_y": -90,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "gable_timber",
++     "x": 3,
++     "y": 3.0,
++     "z": 1,
++     "rot_y": 90,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "gable_timber",
++     "x": 3,
++     "y": 3.0,
++     "z": -1,
++     "rot_y": -90,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_ridge_thatch",
++     "x": -2,
++     "y": 5.6,
++     "z": 0,
++     "rot_y": 0,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_ridge_thatch",
++     "x": 0,
++     "y": 5.6,
++     "z": 0,
++     "rot_y": 0,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_ridge_thatch",
++     "x": 2,
++     "y": 5.6,
++     "z": 0,
++     "rot_y": 0,
++     "stage": "roof",
++     "storey": 1
++    }
++   ],
++   "furnish": [
++    {
++     "prop": "trough",
++     "x": -2,
++     "y": 0,
++     "z": -1.58,
++     "rot_y": 0,
++     "storey": 0
++    },
++    {
++     "prop": "trough",
++     "x": 0,
++     "y": 0,
++     "z": -1.58,
++     "rot_y": 0,
++     "storey": 0
++    },
++    {
++     "prop": "trough",
++     "x": 2,
++     "y": 0,
++     "z": -1.58,
++     "rot_y": 0,
++     "storey": 0
++    },
++    {
++     "prop": "hay_bale",
++     "x": 2.25,
++     "y": 0,
++     "z": 1.4,
++     "rot_y": 0,
++     "storey": 0
++    },
++    {
++     "prop": "hay_bale",
++     "x": 2.3,
++     "y": 0,
++     "z": 0.45,
++     "rot_y": 90,
++     "storey": 0
++    }
++   ]
++  },
++  "byre_long": {
++   "cells_x": 4,
++   "cells_z": 2,
++   "storeys": [
++    "timber"
++   ],
++   "roof": "thatch",
++   "half_x": 4,
++   "half_z": 2,
++   "roof_y": 3.0,
++   "pieces": 61,
++   "triangles": 6884,
++   "example_seed": 155,
++   "lod_file": "lod_byre_long.gltf",
++   "lod_triangles": 116,
++   "placements": [
++    {
++     "piece": "floor_plank",
++     "x": -3,
++     "y": 0,
++     "z": -1,
++     "rot_y": 0,
++     "stage": "floor",
++     "storey": 0
++    },
++    {
++     "piece": "floor_plank",
++     "x": -3,
++     "y": 0,
++     "z": 1,
++     "rot_y": 0,
++     "stage": "floor",
++     "storey": 0
++    },
++    {
++     "piece": "floor_plank",
++     "x": -1,
++     "y": 0,
++     "z": -1,
++     "rot_y": 0,
++     "stage": "floor",
++     "storey": 0
++    },
++    {
++     "piece": "floor_plank",
++     "x": -1,
++     "y": 0,
++     "z": 1,
++     "rot_y": 0,
++     "stage": "floor",
++     "storey": 0
++    },
++    {
++     "piece": "floor_plank",
++     "x": 1,
++     "y": 0,
++     "z": -1,
++     "rot_y": 0,
++     "stage": "floor",
++     "storey": 0
++    },
++    {
++     "piece": "floor_plank",
++     "x": 1,
++     "y": 0,
++     "z": 1,
++     "rot_y": 0,
++     "stage": "floor",
++     "storey": 0
++    },
++    {
++     "piece": "floor_plank",
++     "x": 3,
++     "y": 0,
++     "z": -1,
++     "rot_y": 0,
++     "stage": "floor",
++     "storey": 0
++    },
++    {
++     "piece": "floor_plank",
++     "x": 3,
++     "y": 0,
++     "z": 1,
++     "rot_y": 0,
++     "stage": "floor",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": -4,
++     "y": 0,
++     "z": -2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": -4,
++     "y": 0,
++     "z": 0,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": -4,
++     "y": 0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": -2,
++     "y": 0,
++     "z": -2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": -2,
++     "y": 0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": 0,
++     "y": 0,
++     "z": -2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": 0,
++     "y": 0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": 2,
++     "y": 0,
++     "z": -2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": 2,
++     "y": 0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": 4,
++     "y": 0,
++     "z": -2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": 4,
++     "y": 0,
++     "z": 0,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "post_oak",
++     "x": 4,
++     "y": 0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": -3,
++     "y": 3.0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "brace_oak_knee",
++     "x": -3,
++     "y": 3.0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": -3,
++     "y": 3.0,
++     "z": -2,
++     "rot_y": 180,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": -1,
++     "y": 3.0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "brace_oak_knee",
++     "x": -1,
++     "y": 3.0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": -1,
++     "y": 3.0,
++     "z": -2,
++     "rot_y": 180,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": 1,
++     "y": 3.0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "brace_oak_knee",
++     "x": 1,
++     "y": 3.0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": 1,
++     "y": 3.0,
++     "z": -2,
++     "rot_y": 180,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": 3,
++     "y": 3.0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "brace_oak_knee",
++     "x": 3,
++     "y": 3.0,
++     "z": 2,
++     "rot_y": 0,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": 3,
++     "y": 3.0,
++     "z": -2,
++     "rot_y": 180,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": 4,
++     "y": 3.0,
++     "z": -1,
++     "rot_y": 90,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": -4,
++     "y": 3.0,
++     "z": -1,
++     "rot_y": -90,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": 4,
++     "y": 3.0,
++     "z": 1,
++     "rot_y": 90,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "beam_oak",
++     "x": -4,
++     "y": 3.0,
++     "z": 1,
++     "rot_y": -90,
++     "stage": "frame",
++     "storey": 0
++    },
++    {
++     "piece": "partition_plank",
++     "x": -3,
++     "y": 0,
++     "z": -2,
++     "rot_y": 180,
++     "stage": "walls",
++     "storey": 0
++    },
++    {
++     "piece": "partition_plank",
++     "x": -1,
++     "y": 0,
++     "z": -2,
++     "rot_y": 180,
++     "stage": "walls",
++     "storey": 0
++    },
++    {
++     "piece": "partition_plank",
++     "x": 1,
++     "y": 0,
++     "z": -2,
++     "rot_y": 180,
++     "stage": "walls",
++     "storey": 0
++    },
++    {
++     "piece": "partition_plank",
++     "x": 3,
++     "y": 0,
++     "z": -2,
++     "rot_y": 180,
++     "stage": "walls",
++     "storey": 0
++    },
++    {
++     "piece": "partition_plank",
++     "x": 4,
++     "y": 0,
++     "z": -1,
++     "rot_y": 90,
++     "stage": "walls",
++     "storey": 0
++    },
++    {
++     "piece": "partition_plank",
++     "x": -4,
++     "y": 0,
++     "z": -1,
++     "rot_y": -90,
++     "stage": "walls",
++     "storey": 0
++    },
++    {
++     "piece": "fence_plank",
++     "x": -2,
++     "y": 0,
++     "z": -1,
++     "rot_y": 90,
++     "stage": "walls",
++     "storey": 0
++    },
++    {
++     "piece": "fence_plank",
++     "x": 0,
++     "y": 0,
++     "z": -1,
++     "rot_y": 90,
++     "stage": "walls",
++     "storey": 0
++    },
++    {
++     "piece": "fence_plank",
++     "x": 2,
++     "y": 0,
++     "z": -1,
++     "rot_y": 90,
++     "stage": "walls",
++     "storey": 0
++    },
++    {
++     "piece": "roof_thatch_slope_end_l",
++     "x": -3,
++     "y": 3.0,
++     "z": 1,
++     "rot_y": 0,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_thatch_slope_end_r",
++     "x": -3,
++     "y": 3.0,
++     "z": -1,
++     "rot_y": 180,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_thatch_slope",
++     "x": -1,
++     "y": 3.0,
++     "z": 1,
++     "rot_y": 0,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_thatch_slope",
++     "x": -1,
++     "y": 3.0,
++     "z": -1,
++     "rot_y": 180,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_thatch_slope",
++     "x": 1,
++     "y": 3.0,
++     "z": 1,
++     "rot_y": 0,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_thatch_slope",
++     "x": 1,
++     "y": 3.0,
++     "z": -1,
++     "rot_y": 180,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_thatch_slope_end_r",
++     "x": 3,
++     "y": 3.0,
++     "z": 1,
++     "rot_y": 0,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_thatch_slope_end_l",
++     "x": 3,
++     "y": 3.0,
++     "z": -1,
++     "rot_y": 180,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "gable_timber",
++     "x": -4,
++     "y": 3.0,
++     "z": 1,
++     "rot_y": 90,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "gable_timber",
++     "x": -4,
++     "y": 3.0,
++     "z": -1,
++     "rot_y": -90,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "gable_timber",
++     "x": 4,
++     "y": 3.0,
++     "z": 1,
++     "rot_y": 90,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "gable_timber",
++     "x": 4,
++     "y": 3.0,
++     "z": -1,
++     "rot_y": -90,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_ridge_thatch",
++     "x": -3,
++     "y": 5.6,
++     "z": 0,
++     "rot_y": 0,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_ridge_thatch",
++     "x": -1,
++     "y": 5.6,
++     "z": 0,
++     "rot_y": 0,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_ridge_thatch",
++     "x": 1,
++     "y": 5.6,
++     "z": 0,
++     "rot_y": 0,
++     "stage": "roof",
++     "storey": 1
++    },
++    {
++     "piece": "roof_ridge_thatch",
++     "x": 3,
++     "y": 5.6,
++     "z": 0,
++     "rot_y": 0,
++     "stage": "roof",
++     "storey": 1
++    }
++   ],
++   "furnish": [
++    {
++     "prop": "trough",
++     "x": -3,
++     "y": 0,
++     "z": -1.58,
++     "rot_y": 0,
++     "storey": 0
++    },
++    {
++     "prop": "trough",
++     "x": -1,
++     "y": 0,
++     "z": -1.58,
++     "rot_y": 0,
++     "storey": 0
++    },
++    {
++     "prop": "trough",
++     "x": 1,
++     "y": 0,
++     "z": -1.58,
++     "rot_y": 0,
++     "storey": 0
++    },
++    {
++     "prop": "trough",
++     "x": 3,
++     "y": 0,
++     "z": -1.58,
++     "rot_y": 0,
++     "storey": 0
++    },
++    {
++     "prop": "hay_bale",
++     "x": 3.25,
++     "y": 0,
++     "z": 1.4,
++     "rot_y": 0,
++     "storey": 0
++    },
++    {
++     "prop": "hay_bale",
++     "x": 3.3,
++     "y": 0,
++     "z": 0.45,
++     "rot_y": 90,
++     "storey": 0
++    }
++   ]
+   }
+  },
+  "scenes": {
+diff --git a/godot/kit/lod_byre.gltf b/godot/kit/lod_byre.gltf
+new file mode 100644
+index 0000000..26608b6
+--- /dev/null
++++ b/godot/kit/lod_byre.gltf
+@@ -0,0 +1 @@
++{"asset": {"version": "2.0", "generator": "livingworld kit.py"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0, "name": "lod_byre"}], "meshes": [{"name": "lod_byre", "primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3, "material": 0}, {"attributes": {"POSITION": 4, "NORMAL": 5, "TEXCOORD_0": 6}, "indices": 7, "material": 1}, {"attributes": {"POSITION": 8, "NORMAL": 9, "TEXCOORD_0": 10}, "indices": 11, "material": 2}]}], "materials": [{"name": "planks", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0.0, "roughnessFactor": 1.0}, "doubleSided": false}, {"name": "thatch", "pbrMetallicRoughness": {"baseColorTexture": {"index": 1}, "metallicFactor": 0.0, "roughnessFactor": 1.0}, "doubleSided": false}, {"name": "timber", "pbrMetallicRoughness": {"baseColorTexture": {"index": 2}, "metallicFactor": 0.0, "roughnessFactor": 1.0}, "doubleSided": false}], "textures": [{"source": 0, "sampler": 0}, {"source": 1, "sampler": 0}, {"source": 2, "sampler": 0}], "images": [{"uri": "textures/wood_planks.png"}, {"uri": "textures/roof_thatch_weathered.png"}, {"uri": "textures/wall_timber_plaster_dirty.png"}], "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}], "accessors": [{"bufferView": 0, "componentType": 5126, "count": 160, "type": "VEC3", "min": [-3.190000057220459, 0.0, -2.190000057220459], "max": [3.190000057220459, 3.0, 2.190000057220459]}, {"bufferView": 1, "componentType": 5126, "count": 160, "type": "VEC3"}, {"bufferView": 2, "componentType": 5126, "count": 160, "type": "VEC2"}, {"bufferView": 3, "componentType": 5123, "count": 240, "type": "SCALAR"}, {"bufferView": 4, "componentType": 5126, "count": 24, "type": "VEC3", "min": [-3.3499999046325684, 2.609999895095825, -2.299999952316284], "max": [3.3499999046325684, 5.599999904632568, 2.299999952316284]}, {"bufferView": 5, "componentType": 5126, "count": 24, "type": "VEC3"}, {"bufferView": 6, "componentType": 5126, "count": 24, "type": "VEC2"}, {"bufferView": 7, "componentType": 5123, "count": 36, "type": "SCALAR"}, {"bufferView": 8, "componentType": 5126, "count": 12, "type": "VEC3", "min": [-3.0, 3.0, -2.0], "max": [3.0, 5.599999904632568, 2.0]}, {"bufferView": 9, "componentType": 5126, "count": 12, "type": "VEC3"}, {"bufferView": 10, "componentType": 5126, "count": 12, "type": "VEC2"}, {"bufferView": 11, "componentType": 5123, "count": 12, "type": "SCALAR"}], "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 1920, "target": 34962}, {"buffer": 0, "byteOffset": 1920, "byteLength": 1920, "target": 34962}, {"buffer": 0, "byteOffset": 3840, "byteLength": 1280, "target": 34962}, {"buffer": 0, "byteOffset": 5120, "byteLength": 480, "target": 34963}, {"buffer": 0, "byteOffset": 5600, "byteLength": 288, "target": 34962}, {"buffer": 0, "byteOffset": 5888, "byteLength": 288, "target": 34962}, {"buffer": 0, "byteOffset": 6176, "byteLength": 192, "target": 34962}, {"buffer": 0, "byteOffset": 6368, "byteLength": 72, "target": 34963}, {"buffer": 0, "byteOffset": 6440, "byteLength": 144, "target": 34962}, {"buffer": 0, "byteOffset": 6584, "byteLength": 144, "target": 34962}, {"buffer": 0, "byteOffset": 6728, "byteLength": 96, "target": 34962}, {"buffer": 0, "byteOffset": 6824, "byteLength": 24, "target": 34963}], "buffers": [{"byteLength": 6848, "uri": "data:application/octet-stream;base64,9ihMwAAAAAAUrue/CtczwAAAAAAUrue/9ihMwAAAQEAUrue/CtczwAAAQEAUrue/9ihMwAAAQED2KAzACtczwAAAQED2KAzA9ihMwAAAAAD2KAzACtczwAAAAAD2KAzACtczwAAAQED2KAzACtczwAAAQEAUrue/CtczwAAAAAD2KAzACtczwAAAAAAUrue/9ihMwAAAAAD2KAzA9ihMwAAAAAAUrue/9ihMwAAAQED2KAzA9ihMwAAAQEAUrue/9ihMwAAAAABcj0I+CtczwAAAAABcj0I+9ihMwAAAQEBcj0I+CtczwAAAQEBcj0I+9ihMwAAAQEBcj0K+CtczwAAAQEBcj0K+9ihMwAAAAABcj0K+CtczwAAAAABcj0K+CtczwAAAQEBcj0K+CtczwAAAQEBcj0I+CtczwAAAAABcj0K+CtczwAAAAABcj0I+9ihMwAAAAABcj0K+9ihMwAAAAABcj0I+9ihMwAAAQEBcj0K+9ihMwAAAQEBcj0I+9ihMwAAAAAD2KAxACtczwAAAAAD2KAxA9ihMwAAAQED2KAxACtczwAAAQED2KAxA9ihMwAAAQEAUruc/CtczwAAAQEAUruc/9ihMwAAAAAAUruc/CtczwAAAAAAUruc/CtczwAAAQEAUruc/CtczwAAAQED2KAxACtczwAAAAAAUruc/CtczwAAAAAD2KAxA9ihMwAAAAAAUruc/9ihMwAAAAAD2KAxA9ihMwAAAQEAUruc/9ihMwAAAQED2KAxA7FGYvwAAAAAUrue/KVxPvwAAAAAUrue/7FGYvwAAQEAUrue/KVxPvwAAQEAUrue/7FGYvwAAQED2KAzAKVxPvwAAQED2KAzA7FGYvwAAAAD2KAzAKVxPvwAAAAD2KAzAKVxPvwAAQED2KAzAKVxPvwAAQEAUrue/KVxPvwAAAAD2KAzAKVxPvwAAAAAUrue/7FGYvwAAAAD2KAzA7FGYvwAAAAAUrue/7FGYvwAAQED2KAzA7FGYvwAAQEAUrue/7FGYvwAAAAD2KAxAKVxPvwAAAAD2KAxA7FGYvwAAQED2KAxAKVxPvwAAQED2KAxA7FGYvwAAQEAUruc/KVxPvwAAQEAUruc/7FGYvwAAAAAUruc/KVxPvwAAAAAUruc/KVxPvwAAQEAUruc/KVxPvwAAQED2KAxAKVxPvwAAAAAUruc/KVxPvwAAAAD2KAxA7FGYvwAAAAAUruc/7FGYvwAAAAD2KAxA7FGYvwAAQEAUruc/7FGYvwAAQED2KAxAKVxPPwAAAAAUrue/7FGYPwAAAAAUrue/KVxPPwAAQEAUrue/7FGYPwAAQEAUrue/KVxPPwAAQED2KAzA7FGYPwAAQED2KAzAKVxPPwAAAAD2KAzA7FGYPwAAAAD2KAzA7FGYPwAAQED2KAzA7FGYPwAAQEAUrue/7FGYPwAAAAD2KAzA7FGYPwAAAAAUrue/KVxPPwAAAAD2KAzAKVxPPwAAAAAUrue/KVxPPwAAQED2KAzAKVxPPwAAQEAUrue/KVxPPwAAAAD2KAxA7FGYPwAAAAD2KAxAKVxPPwAAQED2KAxA7FGYPwAAQED2KAxAKVxPPwAAQEAUruc/7FGYPwAAQEAUruc/KVxPPwAAAAAUruc/7FGYPwAAAAAUruc/7FGYPwAAQEAUruc/7FGYPwAAQED2KAxA7FGYPwAAAAAUruc/7FGYPwAAAAD2KAxAKVxPPwAAAAAUruc/KVxPPwAAAAD2KAxAKVxPPwAAQEAUruc/KVxPPwAAQED2KAxACtczQAAAAAAUrue/9ihMQAAAAAAUrue/CtczQAAAQEAUrue/9ihMQAAAQEAUrue/CtczQAAAQED2KAzA9ihMQAAAQED2KAzACtczQAAAAAD2KAzA9ihMQAAAAAD2KAzA9ihMQAAAQED2KAzA9ihMQAAAQEAUrue/9ihMQAAAAAD2KAzA9ihMQAAAAAAUrue/CtczQAAAAAD2KAzACtczQAAAAAAUrue/CtczQAAAQED2KAzACtczQAAAQEAUrue/CtczQAAAAABcj0I+9ihMQAAAAABcj0I+CtczQAAAQEBcj0I+9ihMQAAAQEBcj0I+CtczQAAAQEBcj0K+9ihMQAAAQEBcj0K+CtczQAAAAABcj0K+9ihMQAAAAABcj0K+9ihMQAAAQEBcj0K+9ihMQAAAQEBcj0I+9ihMQAAAAABcj0K+9ihMQAAAAABcj0I+CtczQAAAAABcj0K+CtczQAAAAABcj0I+CtczQAAAQEBcj0K+CtczQAAAQEBcj0I+CtczQAAAAAD2KAxA9ihMQAAAAAD2KAxACtczQAAAQED2KAxA9ihMQAAAQED2KAxACtczQAAAQEAUruc/9ihMQAAAQEAUruc/CtczQAAAAAAUruc/9ihMQAAAAAAUruc/9ihMQAAAQEAUruc/9ihMQAAAQED2KAxA9ihMQAAAAAAUruc/9ihMQAAAAAD2KAxACtczQAAAAAAUruc/CtczQAAAAAD2KAxACtczQAAAQEAUruc/CtczQAAAQED2KAxAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACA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"}]}
+\ No newline at end of file
+diff --git a/godot/kit/lod_byre_long.gltf b/godot/kit/lod_byre_long.gltf
+new file mode 100644
+index 0000000..896ab56
+--- /dev/null
++++ b/godot/kit/lod_byre_long.gltf
+@@ -0,0 +1 @@
++{"asset": {"version": "2.0", "generator": "livingworld kit.py"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0, "name": "lod_byre_long"}], "meshes": [{"name": "lod_byre_long", "primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3, "material": 0}, {"attributes": {"POSITION": 4, "NORMAL": 5, "TEXCOORD_0": 6}, "indices": 7, "material": 1}, {"attributes": {"POSITION": 8, "NORMAL": 9, "TEXCOORD_0": 10}, "indices": 11, "material": 2}]}], "materials": [{"name": "planks", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0.0, "roughnessFactor": 1.0}, "doubleSided": false}, {"name": "thatch", "pbrMetallicRoughness": {"baseColorTexture": {"index": 1}, "metallicFactor": 0.0, "roughnessFactor": 1.0}, "doubleSided": false}, {"name": "timber", "pbrMetallicRoughness": {"baseColorTexture": {"index": 2}, "metallicFactor": 0.0, "roughnessFactor": 1.0}, "doubleSided": false}], "textures": [{"source": 0, "sampler": 0}, {"source": 1, "sampler": 0}, {"source": 2, "sampler": 0}], "images": [{"uri": "textures/wood_planks.png"}, {"uri": "textures/roof_thatch_weathered.png"}, {"uri": "textures/wall_timber_plaster_dirty.png"}], "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}], "accessors": [{"bufferView": 0, "componentType": 5126, "count": 192, "type": "VEC3", "min": [-4.190000057220459, 0.0, -2.190000057220459], "max": [4.190000057220459, 3.0, 2.190000057220459]}, {"bufferView": 1, "componentType": 5126, "count": 192, "type": "VEC3"}, {"bufferView": 2, "componentType": 5126, "count": 192, "type": "VEC2"}, {"bufferView": 3, "componentType": 5123, "count": 288, "type": "SCALAR"}, {"bufferView": 4, "componentType": 5126, "count": 32, "type": "VEC3", "min": [-4.349999904632568, 2.609999895095825, -2.299999952316284], "max": [4.349999904632568, 5.599999904632568, 2.299999952316284]}, {"bufferView": 5, "componentType": 5126, "count": 32, "type": "VEC3"}, {"bufferView": 6, "componentType": 5126, "count": 32, "type": "VEC2"}, {"bufferView": 7, "componentType": 5123, "count": 48, "type": "SCALAR"}, {"bufferView": 8, "componentType": 5126, "count": 12, "type": "VEC3", "min": [-4.0, 3.0, -2.0], "max": [4.0, 5.599999904632568, 2.0]}, {"bufferView": 9, "componentType": 5126, "count": 12, "type": "VEC3"}, {"bufferView": 10, "componentType": 5126, "count": 12, "type": "VEC2"}, {"bufferView": 11, "componentType": 5123, "count": 12, "type": "SCALAR"}], "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 2304, "target": 34962}, {"buffer": 0, "byteOffset": 2304, "byteLength": 2304, "target": 34962}, {"buffer": 0, "byteOffset": 4608, "byteLength": 1536, "target": 34962}, {"buffer": 0, "byteOffset": 6144, "byteLength": 576, "target": 34963}, {"buffer": 0, "byteOffset": 6720, "byteLength": 384, "target": 34962}, {"buffer": 0, "byteOffset": 7104, "byteLength": 384, "target": 34962}, {"buffer": 0, "byteOffset": 7488, "byteLength": 256, "target": 34962}, {"buffer": 0, "byteOffset": 7744, "byteLength": 96, "target": 34963}, {"buffer": 0, "byteOffset": 7840, "byteLength": 144, "target": 34962}, {"buffer": 0, "byteOffset": 7984, "byteLength": 144, "target": 34962}, {"buffer": 0, "byteOffset": 8128, "byteLength": 96, "target": 34962}, {"buffer": 0, "byteOffset": 8224, "byteLength": 24, "target": 34963}], "buffers": [{"byteLength": 8248, "uri": "data:application/octet-stream;base64,exSGwAAAAAAUrue/CtdzwAAAAAAUrue/exSGwAAAQEAUrue/CtdzwAAAQEAUrue/exSGwAAAQED2KAzACtdzwAAAQED2KAzAexSGwAAAAAD2KAzACtdzwAAAAAD2KAzACtdzwAAAQED2KAzACtdzwAAAQEAUrue/CtdzwAAAAAD2KAzACtdzwAAAAAAUrue/exSGwAAAAAD2KAzAexSGwAAAAAAUrue/exSGwAAAQED2KAzAexSGwAAAQEAUrue/exSGwAAAAABcj0I+CtdzwAAAAABcj0I+exSGwAAAQEBcj0I+CtdzwAAAQEBcj0I+exSGwAAAQEBcj0K+CtdzwAAAQEBcj0K+exSGwAAAAABcj0K+CtdzwAAAAABcj0K+CtdzwAAAQEBcj0K+CtdzwAAAQEBcj0I+CtdzwAAAAABcj0K+CtdzwAAAAABcj0I+exSGwAAAAABcj0K+exSGwAAAAABcj0I+exSGwAAAQEBcj0K+exSGwAAAQEBcj0I+exSGwAAAAAD2KAxACtdzwAAAAAD2KAxAexSGwAAAQED2KAxACtdzwAAAQED2KAxAexSGwAAAQEAUruc/CtdzwAAAQEAUruc/exSGwAAAAAAUruc/CtdzwAAAAAAUruc/CtdzwAAAQEAUruc/CtdzwAAAQED2KAxACtdzwAAAAAAUruc/CtdzwAAAAAD2KAxAexSGwAAAAAAUruc/exSGwAAAAAD2KAxAexSGwAAAQEAUruc/exSGwAAAQED2KAxA9igMwAAAAAAUrue/FK7nvwAAAAAUrue/9igMwAAAQEAUrue/FK7nvwAAQEAUrue/9igMwAAAQED2KAzAFK7nvwAAQED2KAzA9igMwAAAAAD2KAzAFK7nvwAAAAD2KAzAFK7nvwAAQED2KAzAFK7nvwAAQEAUrue/FK7nvwAAAAD2KAzAFK7nvwAAAAAUrue/9igMwAAAAAD2KAzA9igMwAAAAAAUrue/9igMwAAAQED2KAzA9igMwAAAQEAUrue/9igMwAAAAAD2KAxAFK7nvwAAAAD2KAxA9igMwAAAQED2KAxAFK7nvwAAQED2KAxA9igMwAAAQEAUruc/FK7nvwAAQEAUruc/9igMwAAAAAAUruc/FK7nvwAAAAAUruc/FK7nvwAAQEAUruc/FK7nvwAAQED2KAxAFK7nvwAAAAAUruc/FK7nvwAAAAD2KAxA9igMwAAAAAAUruc/9igMwAAAAAD2KAxA9igMwAAAQEAUruc/9igMwAAAQED2KAxAXI9CvgAAAAAUrue/XI9CPgAAAAAUrue/XI9CvgAAQEAUrue/XI9CPgAAQEAUrue/XI9CvgAAQED2KAzAXI9CPgAAQED2KAzAXI9CvgAAAAD2KAzAXI9CPgAAAAD2KAzAXI9CPgAAQED2KAzAXI9CPgAAQEAUrue/XI9CPgAAAAD2KAzAXI9CPgAAAAAUrue/XI9CvgAAAAD2KAzAXI9CvgAAAAAUrue/XI9CvgAAQED2KAzAXI9CvgAAQEAUrue/XI9CvgAAAAD2KAxAXI9CPgAAAAD2KAxAXI9CvgAAQED2KAxAXI9CPgAAQED2KAxAXI9CvgAAQEAUruc/XI9CPgAAQEAUruc/XI9CvgAAAAAUruc/XI9CPgAAAAAUruc/XI9CPgAAQEAUruc/XI9CPgAAQED2KAxAXI9CPgAAAAAUruc/XI9CPgAAAAD2KAxAXI9CvgAAAAAUruc/XI9CvgAAAAD2KAxAXI9CvgAAQEAUruc/XI9CvgAAQED2KAxAFK7nPwAAAAAUrue/9igMQAAAAAAUrue/FK7nPwAAQEAUrue/9igMQAAAQEAUrue/FK7nPwAAQED2KAzA9igMQAAAQED2KAzAFK7nPwAAAAD2KAzA9igMQAAAAAD2KAzA9igMQAAAQED2KAzA9igMQAAAQEAUrue/9igMQAAAAAD2KAzA9igMQAAAAAAUrue/FK7nPwAAAAD2KAzAFK7nPwAAAAAUrue/FK7nPwAAQED2KAzAFK7nPwAAQEAUrue/FK7nPwAAAAD2KAxA9igMQAAAAAD2KAxAFK7nPwAAQED2KAxA9igMQAAAQED2KAxAFK7nPwAAQEAUruc/9igMQAAAQEAUruc/FK7nPwAAAAAUruc/9igMQAAAAAAUruc/9igMQAAAQEAUruc/9igMQAAAQED2KAxA9igMQAAAAAAUruc/9igMQAAAAAD2KAxAFK7nPwAAAAAUruc/FK7nPwAAAAD2KAxAFK7nPwAAQEAUruc/FK7nPwAAQED2KAxACtdzQAAAAAAUrue/exSGQAAAAAAUrue/CtdzQAAAQEAUrue/exSGQAAAQEAUrue/CtdzQAAAQED2KAzAexSGQAAAQED2KAzACtdzQAAAAAD2KAzAexSGQAAAAAD2KAzAexSGQAAAQED2KAzAexSGQAAAQEAUrue/exSGQAAAAAD2KAzAexSGQAAAAAAUrue/CtdzQAAAAAD2KAzACtdzQAAAAAAUrue/CtdzQAAAQED2KAzACtdzQAAAQEAUrue/CtdzQAAAAABcj0I+exSGQAAAAABcj0I+CtdzQAAAQEBcj0I+exSGQAAAQEBcj0I+CtdzQAAAQEBcj0K+exSGQAAAQEBcj0K+CtdzQAAAAABcj0K+exSGQAAAAABcj0K+exSGQAAAQEBcj0K+exSGQAAAQEBcj0I+exSGQAAAAABcj0K+exSGQAAAAABcj0I+CtdzQAAAAABcj0K+CtdzQAAAAABcj0I+CtdzQAAAQEBcj0K+CtdzQAAAQEBcj0I+CtdzQAAAAAD2KAxAexSGQAAAAAD2KAxACtdzQAAAQED2KAxAexSGQAAAQED2KAxACtdzQAAAQEAUruc/exSGQAAAQEAUruc/CtdzQAAAAAAUruc/exSGQAAAAAAUruc/exSGQAAAQEAUruc/exSGQAAAQED2KAxAexSGQAAAAAAUruc/exSGQAAAAAD2KAxACtdzQAAAAAAUruc/CtdzQAAAAAD2KAxACtdzQAAAQEAUruc/CtdzQAAAQED2KAxAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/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"}]}
+\ No newline at end of file
+diff --git a/godot/kit/lod_byre_small.gltf b/godot/kit/lod_byre_small.gltf
+new file mode 100644
+index 0000000..888765b
+--- /dev/null
++++ b/godot/kit/lod_byre_small.gltf
+@@ -0,0 +1 @@
++{"asset": {"version": "2.0", "generator": "livingworld kit.py"}, "scene": 0, "scenes": [{"nodes": [0]}], "nodes": [{"mesh": 0, "name": "lod_byre_small"}], "meshes": [{"name": "lod_byre_small", "primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3, "material": 0}, {"attributes": {"POSITION": 4, "NORMAL": 5, "TEXCOORD_0": 6}, "indices": 7, "material": 1}, {"attributes": {"POSITION": 8, "NORMAL": 9, "TEXCOORD_0": 10}, "indices": 11, "material": 2}]}], "materials": [{"name": "planks", "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0.0, "roughnessFactor": 1.0}, "doubleSided": false}, {"name": "thatch", "pbrMetallicRoughness": {"baseColorTexture": {"index": 1}, "metallicFactor": 0.0, "roughnessFactor": 1.0}, "doubleSided": false}, {"name": "timber", "pbrMetallicRoughness": {"baseColorTexture": {"index": 2}, "metallicFactor": 0.0, "roughnessFactor": 1.0}, "doubleSided": false}], "textures": [{"source": 0, "sampler": 0}, {"source": 1, "sampler": 0}, {"source": 2, "sampler": 0}], "images": [{"uri": "textures/wood_planks.png"}, {"uri": "textures/roof_thatch_weathered.png"}, {"uri": "textures/wall_timber_plaster_dirty.png"}], "samplers": [{"magFilter": 9729, "minFilter": 9987, "wrapS": 10497, "wrapT": 10497}], "accessors": [{"bufferView": 0, "componentType": 5126, "count": 128, "type": "VEC3", "min": [-2.190000057220459, 0.0, -2.190000057220459], "max": [2.190000057220459, 3.0, 2.190000057220459]}, {"bufferView": 1, "componentType": 5126, "count": 128, "type": "VEC3"}, {"bufferView": 2, "componentType": 5126, "count": 128, "type": "VEC2"}, {"bufferView": 3, "componentType": 5123, "count": 192, "type": "SCALAR"}, {"bufferView": 4, "componentType": 5126, "count": 16, "type": "VEC3", "min": [-2.3499999046325684, 2.609999895095825, -2.299999952316284], "max": [2.3499999046325684, 5.599999904632568, 2.299999952316284]}, {"bufferView": 5, "componentType": 5126, "count": 16, "type": "VEC3"}, {"bufferView": 6, "componentType": 5126, "count": 16, "type": "VEC2"}, {"bufferView": 7, "componentType": 5123, "count": 24, "type": "SCALAR"}, {"bufferView": 8, "componentType": 5126, "count": 12, "type": "VEC3", "min": [-2.0, 3.0, -2.0], "max": [2.0, 5.599999904632568, 2.0]}, {"bufferView": 9, "componentType": 5126, "count": 12, "type": "VEC3"}, {"bufferView": 10, "componentType": 5126, "count": 12, "type": "VEC2"}, {"bufferView": 11, "componentType": 5123, "count": 12, "type": "SCALAR"}], "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 1536, "target": 34962}, {"buffer": 0, "byteOffset": 1536, "byteLength": 1536, "target": 34962}, {"buffer": 0, "byteOffset": 3072, "byteLength": 1024, "target": 34962}, {"buffer": 0, "byteOffset": 4096, "byteLength": 384, "target": 34963}, {"buffer": 0, "byteOffset": 4480, "byteLength": 192, "target": 34962}, {"buffer": 0, "byteOffset": 4672, "byteLength": 192, "target": 34962}, {"buffer": 0, "byteOffset": 4864, "byteLength": 128, "target": 34962}, {"buffer": 0, "byteOffset": 4992, "byteLength": 48, "target": 34963}, {"buffer": 0, "byteOffset": 5040, "byteLength": 144, "target": 34962}, {"buffer": 0, "byteOffset": 5184, "byteLength": 144, "target": 34962}, {"buffer": 0, "byteOffset": 5328, "byteLength": 96, "target": 34962}, {"buffer": 0, "byteOffset": 5424, "byteLength": 24, "target": 34963}], "buffers": [{"byteLength": 5448, "uri": "data:application/octet-stream;base64,9igMwAAAAAAUrue/FK7nvwAAAAAUrue/9igMwAAAQEAUrue/FK7nvwAAQEAUrue/9igMwAAAQED2KAzAFK7nvwAAQED2KAzA9igMwAAAAAD2KAzAFK7nvwAAAAD2KAzAFK7nvwAAQED2KAzAFK7nvwAAQEAUrue/FK7nvwAAAAD2KAzAFK7nvwAAAAAUrue/9igMwAAAAAD2KAzA9igMwAAAAAAUrue/9igMwAAAQED2KAzA9igMwAAAQEAUrue/9igMwAAAAABcj0I+FK7nvwAAAABcj0I+9igMwAAAQEBcj0I+FK7nvwAAQEBcj0I+9igMwAAAQEBcj0K+FK7nvwAAQEBcj0K+9igMwAAAAABcj0K+FK7nvwAAAABcj0K+FK7nvwAAQEBcj0K+FK7nvwAAQEBcj0I+FK7nvwAAAABcj0K+FK7nvwAAAABcj0I+9igMwAAAAABcj0K+9igMwAAAAABcj0I+9igMwAAAQEBcj0K+9igMwAAAQEBcj0I+9igMwAAAAAD2KAxAFK7nvwAAAAD2KAxA9igMwAAAQED2KAxAFK7nvwAAQED2KAxA9igMwAAAQEAUruc/FK7nvwAAQEAUruc/9igMwAAAAAAUruc/FK7nvwAAAAAUruc/FK7nvwAAQEAUruc/FK7nvwAAQED2KAxAFK7nvwAAAAAUruc/FK7nvwAAAAD2KAxA9igMwAAAAAAUruc/9igMwAAAAAD2KAxA9igMwAAAQEAUruc/9igMwAAAQED2KAxAXI9CvgAAAAAUrue/XI9CPgAAAAAUrue/XI9CvgAAQEAUrue/XI9CPgAAQEAUrue/XI9CvgAAQED2KAzAXI9CPgAAQED2KAzAXI9CvgAAAAD2KAzAXI9CPgAAAAD2KAzAXI9CPgAAQED2KAzAXI9CPgAAQEAUrue/XI9CPgAAAAD2KAzAXI9CPgAAAAAUrue/XI9CvgAAAAD2KAzAXI9CvgAAAAAUrue/XI9CvgAAQED2KAzAXI9CvgAAQEAUrue/XI9CvgAAAAD2KAxAXI9CPgAAAAD2KAxAXI9CvgAAQED2KAxAXI9CPgAAQED2KAxAXI9CvgAAQEAUruc/XI9CPgAAQEAUruc/XI9CvgAAAAAUruc/XI9CPgAAAAAUruc/XI9CPgAAQEAUruc/XI9CPgAAQED2KAxAXI9CPgAAAAAUruc/XI9CPgAAAAD2KAxAXI9CvgAAAAAUruc/XI9CvgAAAAD2KAxAXI9CvgAAQEAUruc/XI9CvgAAQED2KAxAFK7nPwAAAAAUrue/9igMQAAAAAAUrue/FK7nPwAAQEAUrue/9igMQAAAQEAUrue/FK7nPwAAQED2KAzA9igMQAAAQED2KAzAFK7nPwAAAAD2KAzA9igMQAAAAAD2KAzA9igMQAAAQED2KAzA9igMQAAAQEAUrue/9igMQAAAAAD2KAzA9igMQAAAAAAUrue/FK7nPwAAAAD2KAzAFK7nPwAAAAAUrue/FK7nPwAAQED2KAzAFK7nPwAAQEAUrue/FK7nPwAAAABcj0I+9igMQAAAAABcj0I+FK7nPwAAQEBcj0I+9igMQAAAQEBcj0I+FK7nPwAAQEBcj0K+9igMQAAAQEBcj0K+FK7nPwAAAABcj0K+9igMQAAAAABcj0K+9igMQAAAQEBcj0K+9igMQAAAQEBcj0I+9igMQAAAAABcj0K+9igMQAAAAABcj0I+FK7nPwAAAABcj0K+FK7nPwAAAABcj0I+FK7nPwAAQEBcj0K+FK7nPwAAQEBcj0I+FK7nPwAAAAD2KAxA9igMQAAAAAD2KAxAFK7nPwAAQED2KAxA9igMQAAAQED2KAxAFK7nPwAAQEAUruc/9igMQAAAQEAUruc/FK7nPwAAAAAUruc/9igMQAAAAAAUruc/9igMQAAAQEAUruc/9igMQAAAQED2KAxA9igMQAAAAAAUruc/9igMQAAAAAD2KAxAFK7nPwAAAAAUruc/FK7nPwAAAAD2KAxAFK7nPwAAQEAUruc/FK7nPwAAQED2KAxAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAAAAAAAAAAIA/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AAAAgAAAAIAAAIC/AACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAPwAAAIAAAACAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAA9iiMvwAAAAAUrme/AAAAAPYojL8AAMC/FK5nvwAAwL/2KIy/AADAvxSuZ78AAMC/9iiMvwAAAAAUrme/AAAAAPYojL8AAMC/FK5nvwAAwL/2KIy/AAAAABSuZ78AAAAA9iiMvwAAAAAUrme/AAAAAPYojL8AAMC/FK5nvwAAwL/2KIy/AAAAABSuZ78AAAAA9iiMvwAAwL8Urme/AADAv/YojL8AAMC/FK5nvwAAwL/2KIy/AAAAABSuZ78AAAAAXI/CvQAAwL9cj8I9AADAv1yPwr0AAAAAXI/CPQAAAABcj8K9AAAAAFyPwj0AAAAAXI/CvQAAwL9cj8I9AADAv/YojL8AAAAAFK5nvwAAAAD2KIy/AADAvxSuZ78AAMC/9iiMvwAAwL8Urme/AADAv/YojL8AAAAAFK5nvwAAAAAUrmc/AADAv/YojD8AAMC/FK5nPwAAAAD2KIw/AAAAABSuZz8AAAAA9iiMPwAAAAAUrmc/AADAv/YojD8AAMC/XI/CvQAAAABcj8I9AAAAAFyPwr0AAMC/XI/CPQAAwL9cj8K9AADAv1yPwj0AAMC/XI/CvQAAAABcj8I9AAAAAPYojL8AAMC/FK5nvwAAwL/2KIy/AAAAABSuZ78AAAAA9iiMvwAAAAAUrme/AAAAAPYojL8AAMC/FK5nvwAAwL9cj8K9AAAAAFyPwj0AAAAAXI/CvQAAwL9cj8I9AADAv1yPwr0AAMC/XI/CPQAAwL9cj8K9AAAAAFyPwj0AAAAAFK5nPwAAwL/2KIw/AADAvxSuZz8AAAAA9iiMPwAAAAAUrmc/AAAAAPYojD8AAAAAFK5nPwAAwL/2KIw/AADAvxSuZz8AAAAA9iiMPwAAAAAUrmc/AADAv/YojD8AAMC/FK5nPwAAwL/2KIw/AADAvxSuZz8AAAAA9iiMPwAAAAD2KIy/AADAvxSuZ78AAMC/9iiMvwAAAAAUrme/AAAAAPYojL8AAAAAFK5nvwAAAAD2KIy/AADAvxSuZ78AAMC/FK5nPwAAAAD2KIw/AAAAABSuZz8AAMC/9iiMPwAAwL8Urmc/AADAv/YojD8AAMC/FK5nPwAAAAD2KIw/AAAAAFyPwr0AAMC/XI/CPQAAwL9cj8K9AAAAAFyPwj0AAAAAXI/CvQAAAABcj8I9AAAAAFyPwr0AAMC/XI/CPQAAwL8Urmc/AAAAAPYojD8AAAAAFK5nPwAAwL/2KIw/AADAvxSuZz8AAMC/9iiMPwAAwL8Urmc/AAAAAPYojD8AAAAAFK5nPwAAwL/2KIw/AADAvxSuZz8AAAAA9iiMPwAAAAAUrmc/AAAAAPYojD8AAAAAFK5nPwAAwL/2KIw/AADAvwAAAQADAAAAAwACAAQABQAHAAQABwAGAAgACQALAAgACwAKAAwADQAPAAwADwAOABAAEQATABAAEwASABQAFQAXABQAFwAWABgAGQAbABgAGwAaABwAHQAfABwAHwAeACAAIQAjACAAIwAiACQAJQAnACQAJwAmACgAKQArACgAKwAqACwALQAvACwALwAuADAAMQAzADAAMwAyADQANQA3ADQANwA2ADgAOQA7ADgAOwA6ADwAPQA/ADwAPwA+AEAAQQBDAEAAQwBCAEQARQBHAEQARwBGAEgASQBLAEgASwBKAEwATQBPAEwATwBOAFAAUQBTAFAAUwBSAFQAVQBXAFQAVwBWAFgAWQBbAFgAWwBaAFwAXQBfAFwAXwBeAGAAYQBjAGAAYwBiAGQAZQBnAGQAZwBmAGgAaQBrAGgAawBqAGwAbQBvAGwAbwBuAHAAcQBzAHAAcwByAHQAdQB3AHQAdwB2AHgAeQB7AHgAewB6AHwAfQB/AHwAfwB+AGZmFsA9CidAMzMTQAAAAAA9CidAMzMTQGZmFsAzM7NAAAAAAAAAAAAzM7NAAAAAAMCMNyU9CidAMzMTwGZmFsA9CidAMzMTwDIxDaUzM7NAAAAAJWZmFsAzM7NAAACApQAAAAA9CidAMzMTQGZmFkA9CidAMzMTQAAAAAAzM7NAAAAAAGZmFkAzM7NAAAAAAGZmFkA9CidAMzMTwMCMNyU9CidAMzMTwGZmFkAzM7NAAAAAJTIxDaUzM7NAAACApQAAAIABFhw/aOlKPwAAAIABFhw/aOlKPwAAAIABFhw/aOlKPwAAAIABFhw/aOlKP9uwLCUBFhw/aOlKv9uwLCUBFhw/aOlKv9uwLCUBFhw/aOlKv9uwLCUBFhw/aOlKvwAAAIABFhw/aOlKPwAAAIABFhw/aOlKPwAAAIABFhw/aOlKPwAAAIABFhw/aOlKP9uwLCUBFhw/aOlKv9uwLCUBFhw/aOlKv9uwLCUBFhw/aOlKv9uwLCUBFhw/aOlKv4mISL9SuF6/AAAAAFK4Xr+JiEi/7+7uvwAAAADv7u6/q7t0JFK4Xr+JiEi/Urhev5dBPKTv7u6/iYhIv+/u7r8AAAAAUrhev4mISD9SuF6/AAAAAO/u7r+JiEg/7+7uv4mISD9SuF6/q7t0JFK4Xr+JiEg/7+7uv5dBPKTv7u6/AAABAAMAAAADAAIABAAFAAcABAAHAAYACAAJAAsACAALAAoADAANAA8ADAAPAA4AAAAAwAAAQEAAAABAAAAAwAAAQEAAAAAAAAAAwDMzs0AAAAAAAAAAwAAAQEAAAADAAAAAwAAAQEAAAAAAAAAAwDMzs0AAAAAAAAAAQAAAQEAAAABAAAAAQAAAQEAAAAAAAAAAQDMzs0AAAAAAAAAAQAAAQEAAAADAAAAAQAAAQEAAAAAAAAAAQDMzs0AAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAACAvwAAAAAAAAAAAAAAPwAAQL8AAAAAAABAvwAAAAAzM7O/AAAAvwAAQL8AAAAAAABAvwAAAAAzM7O/AAAAPwAAQL8AAAAAAABAvwAAAAAzM7O/AAAAvwAAQL8AAAAAAABAvwAAAAAzM7O/AAABAAIAAwAEAAUABgAHAAgACQAKAAsA"}]}
+\ No newline at end of file
+diff --git a/src/LivingWorld.Sim/Realm/Realm.cs b/src/LivingWorld.Sim/Realm/Realm.cs
+index 8ad76a4..753caf6 100644
+--- a/src/LivingWorld.Sim/Realm/Realm.cs
++++ b/src/LivingWorld.Sim/Realm/Realm.cs
+@@ -196,7 +196,8 @@ public sealed partial class Realm
+     {
+         EndStrikes();
+         if (DayOfYear == 40) Neglect();
+-        if (DayOfYear == 0) { Weather = 0.72 + 0.56 * (_rng.Unit() + _rng.Unit()) / 2; foreach (var x in Fields) { if (Day > 0) Spend(x); x.Sown = x.Tended = x.Reaped = 0; } }
++        if (DayOfYear == 0) { Weather = 0.72 + 0.56 * (_rng.Unit() + _rng.Unit()) / 2; foreach (var x in Fields) { if (Day > 0) Spend(x); x.Sown = x.Tended = x.Reaped = x.Dunged = 0; } }
++        foreach (var x in Fields) x.Dawn();
+         foreach (var m in Markets) Array.Clear(m.Hands);
+         foreach (var f in Families) if (!f.Gone) foreach (int i in f.Members) Places[f.Place].Market.Hands[(int)Souls[i].Calling]++;
+         Outspan();
+@@ -211,7 +212,7 @@ public sealed partial class Realm
+         PlayersDay();
+         foreach (var m in Markets) { Trade(m); HorseFair(m); }
+         Trolls(); if (Options.Trolls) MustersDay();
+-        GuildsDay();
++        GuildsDay(); ByresDay();
+         if (DayOfYear == 90) foreach (var f in Families) if (!f.Gone) LookBack(f);
+         foreach (var f in Families) if (!f.Gone) { Pilfer(f); Evening(f); }
+         foreach (var s in Places) if (s.Living) Affairs(s);
+diff --git a/src/LivingWorld.Sim/Realm/RealmBuilt.cs b/src/LivingWorld.Sim/Realm/RealmBuilt.cs
+index b38f8bf..5ae8717 100644
+--- a/src/LivingWorld.Sim/Realm/RealmBuilt.cs
++++ b/src/LivingWorld.Sim/Realm/RealmBuilt.cs
+@@ -105,7 +105,7 @@ public sealed partial class Realm
+             if (s.Wall is { } wall) { foreach (var gate in wall.Gates) if (Map.Distance(gate.At, at) < 7) return "That would block a gate."; foreach (var run in wall.Runs) if (Off(at, run.A, run.B) < 3) return $"The palisade of {s.Name} runs there."; }
+             if (Map.Distance(at, s.Centre) < s.Streets.SquareAt(Math.Atan2(at.Y - s.Centre.Y, at.X - s.Centre.X)) + 1) return $"That is the market place of {s.Name}. It is kept open for the well and the stalls.";
+             if (s.Streets.OnPlot(at, 1)) return "Somebody's house stands there.";
+-            foreach (var w in s.Works) if (w.Plan is not ("wall" or "bridge") && Map.Distance(w.Place.At, at) < 6) return $"That is too close to the {w.Plan.Replace('_', ' ')}.";
++            foreach (var w in s.Works) if (w.Plan is not ("wall" or "bridge") && Map.Distance(w.Place.At, at) < 6) return $"That is too close to the {Structure.Called(w.Plan)}.";
+             foreach (int i in s.Families) if (Families[i] is { Gone: false } f && InATent(f) && Map.Distance(f.Tent.At, at) < 4) return $"The {NameOf(f)} family's tent stands there.";
+         }
+         // A way people have worn is theirs to walk, except what leads to the builder's own door.
+diff --git a/src/LivingWorld.Sim/Realm/RealmByres.cs b/src/LivingWorld.Sim/Realm/RealmByres.cs
+new file mode 100644
+index 0000000..720495b
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmByres.cs
+@@ -0,0 +1,132 @@
++namespace LivingWorld.Sim;
++
++public sealed partial class Structure
++{
++    /// <summary>The played person who raises or keeps it, if one does. Then it is on nobody else's purse.</summary>
++    public Settler? Keeper { get; internal set; }
++    /// <summary>What people call a building of this plan.</summary>
++    public static string Called(string plan) => IsByre(plan) ? "cattle shed" : plan.Replace('_', ' ');
++    public static bool IsByre(string plan) => plan.StartsWith("byre", StringComparison.Ordinal);
++    /// <summary>How many grown beasts a cattle shed has room for, side by side along the back: two to each two metres.</summary>
++    public static int Stalls(string plan) => IsByre(plan) ? Plans[plan].Wide * 2 : 0;
++    /// <summary>Where the beast in a stall stands, counted from one end, with its head to the trough at the back.</summary>
++    public static (Point At, double Facing) Stall(in Plot shed, string plan, int number)
++    {
++        double x = -Plans[plan].Wide + 0.5 + number, z = -0.55, cos = Math.Cos(shed.Facing), sin = Math.Sin(shed.Facing);
++        return (new(shed.At.X + z * cos - x * sin, shed.At.Y + z * sin + x * cos), shed.Facing + Math.PI);
++    }
++    /// <summary>The ground before the open side, so many metres from it.</summary>
++    public static Point Before(in Plot shed, double metres) => new(shed.At.X + (2 + metres) * Math.Cos(shed.Facing), shed.At.Y + (2 + metres) * Math.Sin(shed.Facing));
++}
++
++public sealed partial class Family
++{
++    /// <summary>The shed their beasts stand in, once they have raised one or taken one over.</summary>
++    internal Structure? Shed;
++    /// <summary>It, if it is up and still theirs.</summary>
++    public Structure? Byre => Shed is { Done: true } b && (b.Owner == Id && Id >= 0 || b.Keeper != null) ? b : null;
++    /// <summary>How many stalls it has, and how many of the beasts that eat grass by the house stand in it: oxen and horses first, and then as many others as there is room for.</summary>
++    public int Stalls => Byre is { } b ? Structure.Stalls(b.Plan) : 0;
++    internal double HousedHerd => Math.Min(Herd, Math.Max(0, Stalls - Oxen - Horses - Foals.Count));
++    internal double Housed => HousedHerd + Math.Min(Stalls, Oxen + Horses + Foals.Count);
++}
++
++/// <summary>
++/// Cattle sheds. Nobody is given one: a household with beasts reckons what a roof over them would bring it in dung, milk and beasts that live, against
++/// what the timber and the days would cost, and raises one beside the house out of its own logs, or buys the planks and the builders if it has the coin.
++/// </summary>
++public sealed partial class Realm
++{
++    /// <summary>How much of what a beast dies of at grass a dry stall keeps from it, and what a cow in one gives in winter beside a summer's day.</summary>
++    const double StallSaves = 0.5, StallMilk = 0.8, YardMilk = 0.4;
++    /// <summary>Loads of dung a day from a beast under a roof, over what is picked up behind one in a yard: all of it in winter, and the night's the rest of the year.</summary>
++    const double StallDung = 0.17, NightDung = 0.07;
++    /// <summary>What a load does spread on a field. Half of it is gone with the winter's rain before anything grows there.</summary>
++    const double FieldFeeds = 4;
++    /// <summary>How far from the house anybody would go to see to their beasts.</summary>
++    const double ShedWithin = 70;
++    /// <summary>What a load of dung brings back in grain, over the two harvests that feel it.</summary>
++    static double GrainALoad => 2 * FieldFeeds / Croft.Acre * Croft.Yields * 0.8 * 0.55;
++    /// <summary>How many cattle sheds have been finished, and loads of dung carried out onto the fields, since the beginning.</summary>
++    public int ByresRaised; public double DungSpread;
++
++    static string ByreFor(double beasts) => beasts <= 4 ? "byre_small" : beasts <= 6 ? "byre" : "byre_long";
++    /// <summary>The beasts a household would put under a roof if it had one: what works for it, and what it keeps about the house or would if it could.</summary>
++    static double WouldHouse(Family f) => f.Oxen + f.Horses + f.Foals.Count + Math.Min(f.Herd, 1.6 * YardAHead * f.Members.Count);
++
++    /// <summary>What a shed for so many beasts would bring a household in a year, in coins.</summary>
++    double ByreBrings(Family f, Market m, double beasts)
++    {
++        var s = Places[f.Place]; double land = f.Fields.Sum(x => x.Size), herd = Math.Min(f.Herd, beasts), days = World.DaysPerYear;
++        // No more dung than their own ground can use.
++        double loads = Math.Min(beasts * (StallDung * days / 4 + NightDung * days * 3 / 4), (land * Croft.Acre * 0.2 + (f.Garden?.Size ?? 0) * 0.3) / FieldFeeds);
++        double milk = herd * Milk(s) / Minds * 0.5 * (StallMilk - YardMilk) * days / 4, saved = beasts * 0.04 * StallSaves;
++        return loads * GrainALoad * m.Price[(int)Ware.Grain] + milk * m.Price[(int)Ware.Cheese] + saved * m.Price[(int)Ware.Beast];
++    }
++    /// <summary>What it would cost them, whichever is cheaper: off the market, or by their own hands, whose winter days are worth less than others.</summary>
++    static double ByreCosts(string plan, Market m)
++    {
++        var p = Structure.Plans[plan]; double days = p.Planks / Labour.PlanksPerLog * (1.0 / 6 + 1.0 / 25) + p.Days; return Math.Min(CostOf(plan, m), days * m.DaysPay * 0.6);
++    }
++
++    /// <summary>Once a month each household with beasts thinks about a roof for them.</summary>
++    void ByresDay()
++    {
++        foreach (var f in Families)
++        {
++            if (f.Gone) continue; if (f.Shed is { } had && had.Owner != f.Id) f.Shed = null;
++            if (f.Shed != null || (Day + f.Id * 11) % 30 != 0 || f.Home is not { Complete: true } home || f.Trip != null || WouldHouse(f) is var beasts && beasts < 2) continue;
++            var s = Places[f.Place]; var m = s.Market; var at = home.Pitch.Middle; double ahead = 1.5 + 3 * (1 - Head(f)!.Nature.Careful), brings = ByreBrings(f, m, Math.Min(8, WouldHouse(f)));
++            // One that somebody left behind stands nearer than any that is not built yet.
++            if (s.Works.Where(w => w.Owner < 0 && w.Keeper == null && Structure.IsByre(w.Plan) && Map.Distance(w.Place.At, at) < ShedWithin).OrderBy(w => Map.Distance(w.Place.At, at)).FirstOrDefault() is { } old)
++            {
++                long pay = (long)Math.Min(f.Coins * 0.2, ByreCosts(old.Plan, m) * old.Share * 0.3); if (brings * ahead < pay) continue;
++                f.Coins -= pay; s.Treasury += pay; old.Owner = f.Id; f.Shed = old; continue;
++            }
++            string plan = ByreFor(WouldHouse(f)); if (brings * ahead > ByreCosts(plan, m)) Shelter(f, s, plan, at);
++        }
++    }
++    /// <summary>Finds ground for a shed near a house, and starts it.</summary>
++    bool Shelter(Family f, Settlement s, string plan, Point home)
++    {
++        var (wide, deep, _, _, _, _) = Structure.Plans[plan]; var known = f.Home is { } h ? new[] { h.Pitch.Place.At } : Array.Empty<Point>();
++        if (s.Streets.Look(ref _rng, Nature.Middling, known, null, wide, deep, false, p => 2.5 * Map.Distance(p, home)) is not { } pitch || Map.Distance(pitch.Middle, home) > ShedWithin) return false;
++        TakeGround(pitch, s); f.Shed = Start(s, plan, f.Id, new Plot(pitch.Middle, pitch.Place.Facing, 0)); return true;
++    }
++
++    /// <summary>A day spent on the family's own cattle shed: felling for it, hewing on the spot, or putting it up. False if there is nothing to do for it.</summary>
++    bool RaiseByre(Soul p, Family f, Settlement s)
++    {
++        if (f.Shed is not { Done: false } w || w.Owner != f.Id) return false;
++        double rate = Math.Max(0.45, p.SkillAt(Job.Builder)) * Math.Clamp(p.Health, 0.3, 1), most = w.NeedPlanks - w.Planks, sawn = Math.Min(most, f.Stock[(int)Ware.Plank]);
++        if (sawn >= 1) { f.Stock[(int)Ware.Plank] -= (float)sawn; w.Planks += sawn; most -= sawn; }
++        double ready = w.Planks / w.NeedPlanks * w.NeedDays - w.Days; int logs = (int)Math.Min(12, Math.Min(Math.Ceiling(most / Labour.PlanksPerLog), f.Stock[(int)Ware.Log] - (Season >= 2 ? 3 : 1)));
++        if (ready > 0.4 || ready > 0.01 && most <= 0) w.Days = Math.Min(w.NeedDays, w.Days + Math.Min(rate, ready));
++        else if (logs >= 1) { f.Stock[(int)Ware.Log] -= logs; w.Planks = Math.Min(w.NeedPlanks, w.Planks + logs * Labour.PlanksPerLog); }
++        else return Fell(p, f, s, 8);
++        w.Version++; WearTool(f); Learn(p, Job.Builder); p.Doing = Doing.Build; p.Acting = Job.Builder; p.AtHome = false; p.At = Structure.Before(w.Place, 0.8 + Own(p.Id, Day, 4)); Raised(w, s); return true;
++    }
++    void Raised(Structure w, Settlement s) { if (!w.Done || !Structure.IsByre(w.Plan)) return; ByresRaised++; if (w.Keeper == null && w.Owner >= 0) Tell("building", $"The {NameOf(Families[w.Owner])} family of {s.Name} have a new shed for their cattle."); }
++
++    // ---- dung ----
++
++    /// <summary>What is mucked out in a day.</summary>
++    double Mucks(Family f) => f.Housed * (Season == 3 ? StallDung : NightDung);
++    /// <summary>The most a household has lying in a heap: what nobody carries out washes away.</summary>
++    static double HeapHolds(Family f) => 60 + 12 * f.Stalls;
++    /// <summary>
++    /// A winter's day with the dung cart: out to the strips that have least heart left in them. What an ox draws in one load would take three trips with a barrow.
++    /// Returns the strip they were on last, or null if there was nothing to carry or no ground that wants it.
++    /// </summary>
++    Croft? Spread(Family f, Settlement s, ref double left)
++    {
++        Croft? last = null;
++        while (left > 0.05 && f.Dung >= 1)
++        {
++            Croft? on = null; foreach (var x in f.Fields) if (x.Rough <= 0 && x.Dunged < 0.2 && x.Heart < 1.08 && (on == null || x.Heart < on.Heart)) on = x; if (on == null) break;
++            double pace = LoadsADay * (f.HasCart && Strong(f) > 0 ? 1.8 : 0.8) * Tired(Map.Distance(on.At, s.Centre), 2), loads = Math.Min(Math.Min(f.Dung, left * pace), Math.Min(0.2 - on.Dunged, 1.1 - on.Heart) * on.Size * Croft.Acre / FieldFeeds);
++            if (loads <= 1e-6) break; double by = loads * FieldFeeds / (on.Size * Croft.Acre); on.Heart += by; on.Dunged += by + 1e-6; f.Dung -= loads; DungSpread += loads; left -= loads / pace; last = on;
++        }
++        return last;
++    }
++}
+diff --git a/src/LivingWorld.Sim/Realm/RealmFields.cs b/src/LivingWorld.Sim/Realm/RealmFields.cs
+index cd78a26..96fa1f2 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFields.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFields.cs
+@@ -1,7 +1,7 @@
+ namespace LivingWorld.Sim;
+ 
+ /// <summary>A strip of ploughland, from one end of a shared field to the other, and whoever holds it.</summary>
+-public sealed class Croft
++public sealed partial class Croft
+ {
+     /// <summary>What a strip of <see cref="Size"/> 1 is, in square metres.</summary>
+     public const double Acre = 1008;
+diff --git a/src/LivingWorld.Sim/Realm/RealmGardens.cs b/src/LivingWorld.Sim/Realm/RealmGardens.cs
+index c9e3d83..97ea954 100644
+--- a/src/LivingWorld.Sim/Realm/RealmGardens.cs
++++ b/src/LivingWorld.Sim/Realm/RealmGardens.cs
+@@ -89,7 +89,7 @@ public sealed partial class Realm
+         foreach (var f in Families)
+         {
+             if (f.Gone) { LeaveGarden(f); continue; }
+-            f.Dung = Math.Min(60, f.Dung + 0.05 * (Yard(f) + 1.5 * (f.Trip == null ? f.Oxen : 0)) + 0.012 * f.Members.Count); if (f.Garden is not { } g) continue; var s = Places[f.Place];
++            f.Dung = Math.Min(HeapHolds(f), f.Dung + Mucks(f) + 0.05 * (Yard(f) + 1.5 * (f.Trip == null ? f.Oxen : 0)) + 0.012 * f.Members.Count); if (f.Garden is not { } g) continue; var s = Places[f.Place];
+             if (Day - g.Worked > World.DaysPerYear || Day % 20 == f.Id % 20 && (!Diggable(s, g.At, g) || Map.Distance(HomeOf(f), g.At) > 260)) { LeaveGarden(f); continue; }
+             if (DayOfYear == 0) g.Sown *= 0.25;          // what comes up again by itself
+             g.Grown = Math.Min(1, g.Grown + 1 / 22.0); double kept = Day - g.Worked <= 6 ? 1 : 0.4;
+diff --git a/src/LivingWorld.Sim/Realm/RealmHire.cs b/src/LivingWorld.Sim/Realm/RealmHire.cs
+index 9081516..814324b 100644
+--- a/src/LivingWorld.Sim/Realm/RealmHire.cs
++++ b/src/LivingWorld.Sim/Realm/RealmHire.cs
+@@ -99,13 +99,13 @@ public sealed partial class Realm
+                     if (left < 0.05) break; double part, pace;
+                     if (need.What == Chore.Plough) { if (x.Tired || x.Sown >= 1) continue; if (x.Rough > 0 && (left = Grub(x, left, f)) <= 0.05) { last = x; break; } if (need.By != null && Season != 0) { if (left < Hand(p, home, Job.Farmer, false)) last = x; continue; } double team = need.By == null ? Yoked(x.In, f, left) : Math.Min(FullTeam, Math.Max(0, Strong(home) - home.Drawn) + Yoked(x.In, f, left, need.By.LentOn == Day ? need.By.Lent : 0)); pace = PloughPace(team) * Tired(Map.Distance(x.At, s.Centre), 1) / (Croft.SowDays * x.Size); part = Seeds(f, x, Math.Min(1 - x.Sown, left * pace)); if (part < 1e-4) continue; Drew(x.In, f, p.Id, team * part / pace); x.Sown = Math.Min(1, x.Sown + part + 1e-9); }
+                     else { if (x.Sown <= 0 || x.Reaped >= 1) continue; pace = Tired(Map.Distance(x.At, s.Centre), 1.5) / (Croft.ReapDays * x.Size); part = Math.Min(1 - x.Reaped, left * pace); double grain = part * YieldOf(x); x.Reaped = Math.Min(1, x.Reaped + part + 1e-9); f.Stock[(int)Ware.Grain] += (float)grain; s.Market.MadeToday[(int)Ware.Grain] += grain; }
+-                    left -= part / pace; last = x;
++                    left -= part / pace; last = x; p.Tills(x, need.What == Chore.Plough ? Tillage.Plough : Tillage.Reap);
+                 }
+                 if (last == null) { p.Doing = Doing.Rest; p.AtHome = true; return false; }
+                 s.Market.WorkedToday++; p.Acting = Job.Farmer; p.At = On(last, p.Id + Day); Learn(p, Job.Farmer); return true;
+             case Chore.Weed:
+                 double hand = Hand(p, home, Job.Farmer, false); Croft? weeded = null;
+-                foreach (var x in f.Fields.OrderByDescending(Overgrown).ToList()) { if (hand < 0.05 || Overgrown(x) <= 0) break; double part = Math.Min(1.5, hand / x.Size); x.Tended += part; hand -= part * x.Size; weeded = x; }
++                foreach (var x in f.Fields.OrderByDescending(Overgrown).ToList()) { if (hand < 0.05 || Overgrown(x) <= 0) break; double part = Math.Min(1.5, hand / x.Size); x.Tended += part; hand -= part * x.Size; weeded = x; p.Tills(x, Tillage.Weed); }
+                 if (weeded == null) { p.Doing = Doing.Rest; p.AtHome = true; return false; }
+                 s.Market.WorkedToday++; p.Acting = Job.Farmer; p.At = On(weeded, p.Id + Day); Learn(p, Job.Farmer); return true;
+             case Chore.Firewood:
+diff --git a/src/LivingWorld.Sim/Realm/RealmMarket.cs b/src/LivingWorld.Sim/Realm/RealmMarket.cs
+index a51c196..9f61675 100644
+--- a/src/LivingWorld.Sim/Realm/RealmMarket.cs
++++ b/src/LivingWorld.Sim/Realm/RealmMarket.cs
+@@ -235,14 +235,15 @@ public sealed partial class Realm
+     /// <summary>Timber, stone and builders for something other than a house, paid by whoever wants it.</summary>
+     void Fund(Structure w, Market m)
+     {
+-        Family? f = w.Owner >= 0 ? Families[w.Owner] : null; var s = Places[w.Settlement]; if (f is { Gone: true }) return;
++        Family? f = w.Owner >= 0 ? Families[w.Owner] : null; var s = Places[w.Settlement]; if (f is { Gone: true } || w.Keeper != null) return;
+         long purse = f?.Coins ?? s.Treasury; if (purse < m.DaysPay * (f != null ? 2 : 1)) return;
++        if (Structure.IsByre(w.Plan) && (f == null || purse < m.DaysPay * 8)) return;          // beasts can wait: no household goes short for a shed
+         var basket = new float[Callings.Wares];
+         if (w.Planks < w.NeedPlanks) { Buy(f, s, m, Ware.Plank, Math.Min(24, w.NeedPlanks - w.Planks), m.Worth[(int)Ware.Plank] * 2, into: basket); w.Planks += basket[(int)Ware.Plank]; }
+         if (w.Stone < w.NeedStone) { Buy(f, s, m, Ware.Stone, Math.Min(12, w.NeedStone - w.Stone), m.Worth[(int)Ware.Stone] * 2, into: basket); w.Stone += basket[(int)Ware.Stone]; }
+         double ready = Math.Min(w.NeedPlanks == 0 ? 1 : w.Planks / w.NeedPlanks, w.NeedStone == 0 ? 1 : w.Stone / w.NeedStone) * w.NeedDays - w.Days;
+         if (ready > 0.2) Buy(f, s, m, Ware.Building, Math.Min(3, ready), m.Worth[(int)Ware.Building] * 2, from: (b, n) => { w.Days += n; SendTo(b, w.Place.At); });
+-        w.Version++;
++        w.Version++; if (Structure.IsByre(w.Plan)) { Raised(w, s); return; }
+         if (w.Done) Tell("building", w.Plan == "wall" ? $"The wall round {s.Name} is whole." : $"{s.Name} has a new {w.Plan.Replace('_', ' ')}.");
+     }
+     void SendTo(Family builder, Point at) { foreach (int i in builder.Members) if (Souls[i] is { Calling: Job.Builder, Doing: Doing.Work } b) { b.At = at; b.AtHome = false; } }
+diff --git a/src/LivingWorld.Sim/Realm/RealmPlayer.cs b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+index b62152c..7cdd155 100644
+--- a/src/LivingWorld.Sim/Realm/RealmPlayer.cs
++++ b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+@@ -147,9 +147,9 @@ public sealed partial class Realm
+         var all = new List<RealmJob>(); if (place < 0 || place >= Places.Count || Places[place] is not { Living: true } s) return all; var m = s.Market;
+         // What a thing costs, and the time of whoever fetches it at what the readiest here would ask for a day; more, the worse it is to go without.
+         double ask = ClerkAsks(s); long Fetched(Ware w, int n, double keen) => (long)Math.Ceiling((n * m.Price[(int)w] + ask * Math.Clamp(n * Callings.Weighs[(int)w] / 400, 0.1, 1)) * keen);
+-        foreach (var w in s.Works.Where(w => !w.Done))
++        foreach (var w in s.Works.Where(w => !w.Done && w.Keeper == null && (w.Owner >= 0 || !Structure.IsByre(w.Plan))))
+         {
+-            long purse = w.Owner >= 0 ? Families[w.Owner].Coins : s.Treasury; string what = w.Plan == "wall" ? "the wall" : "the new " + w.Plan.Replace('_', ' ');
++            long purse = w.Owner >= 0 ? Families[w.Owner].Coins : s.Treasury; string what = w.Plan == "wall" ? "the wall" : "the new " + Structure.Called(w.Plan);
+             Lay(Ware.Plank, w.NeedPlanks - w.Planks, 20); Lay(Ware.Stone, w.NeedStone - w.Stone, 12);
+             double can = Math.Min(1, w.NeedPlanks == 0 ? 1 : w.Planks / w.NeedPlanks) * w.NeedDays - w.Days; int days = (int)Math.Min(4, can);
+             if (days >= 1) Add(new(TaskKind.Build, Profession.Infrastructure, s.Id, w.Owner, Ware.Building, days, (long)(days * m.Price[(int)Ware.Building] * 0.9), w.Plan == "wall" && s.Wall is { } wall ? wall.Runs[Math.Min(wall.Runs.Count - 1, (int)(w.Share * wall.Runs.Count))].A : w.Place.At, w.Id, 6, $"{days} {(days == 1 ? "day" : "days")} of building on {what}."), purse);
+diff --git a/src/LivingWorld.Sim/Realm/RealmStuff.cs b/src/LivingWorld.Sim/Realm/RealmStuff.cs
+index bca4312..2083c5a 100644
+--- a/src/LivingWorld.Sim/Realm/RealmStuff.cs
++++ b/src/LivingWorld.Sim/Realm/RealmStuff.cs
+@@ -49,7 +49,7 @@ public sealed partial class Realm
+             if (w.Rotten < w.NeedPlanks * FallsIn || w.NeedPlanks <= 0) continue;
+             // Nobody has seen to it for years. What was spoiled has to be made anew before it is any use.
+             w.Planks = Math.Max(0, w.Planks - w.Rotten); w.Stone = Math.Max(0, w.Stone - w.Cracked); w.Days = Math.Max(0, w.Days - w.NeedDays * FallsIn); w.Rotten = w.Cracked = 0; w.Version++;
+-            if (Places[w.Settlement].Living) Tell("building", $"{(w.Plan == "wall" ? "The wall" : "The " + w.Plan.Replace('_', ' '))} of {Places[w.Settlement].Name} has fallen into ruin.");
++            if (Places[w.Settlement].Living) Tell("building", $"{(w.Plan == "wall" ? "The wall" : "The " + Structure.Called(w.Plan))} of {Places[w.Settlement].Name} has fallen into ruin.");
+         }
+     }
+     /// <summary>How many houses have fallen into ruin with nobody living in them, and how many ruins a household has taken to build up again.</summary>
+@@ -155,7 +155,7 @@ public sealed partial class Realm
+     void Upkeep_(Structure w, Market m)
+     {
+         if (w.Rotten < Math.Min(w.NeedPlanks * 0.12, Math.Max(2, w.NeedPlanks * 0.03))) return;          // a well has only a few boards, and wants them seen to before they are all gone
+-        Family? f = w.Owner >= 0 ? Families[w.Owner] : null; var s = Places[w.Settlement]; if (f is { Gone: true }) return;
++        Family? f = w.Owner >= 0 ? Families[w.Owner] : null; var s = Places[w.Settlement]; if (f is { Gone: true } || w.Keeper != null || f == null && Structure.IsByre(w.Plan)) return;
+         if ((f?.Coins ?? s.Treasury) < m.DaysPay * 2) return; var basket = new float[Callings.Wares]; long chest = s.Treasury;
+         Buy(f, s, m, Ware.Plank, Math.Min(12, w.Rotten), m.Worth[(int)Ware.Plank] * 1.6, into: basket); if (w.Cracked >= 1) Buy(f, s, m, Ware.Stone, Math.Min(6, w.Cracked), m.Worth[(int)Ware.Stone] * 1.6, into: basket);
+         w.Rotten -= basket[(int)Ware.Plank]; w.Cracked = Math.Max(0, w.Cracked - basket[(int)Ware.Stone]);
+diff --git a/src/LivingWorld.Sim/Realm/RealmTillage.cs b/src/LivingWorld.Sim/Realm/RealmTillage.cs
+new file mode 100644
+index 0000000..ed480b6
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmTillage.cs
+@@ -0,0 +1,22 @@
++namespace LivingWorld.Sim;
++
++/// <summary>What somebody does to a strip.</summary>
++public enum Tillage : byte { Clear, Plough, Weed, Reap, Dung }
++
++public sealed partial class Soul
++{
++    /// <summary>The strips they have been on today and what they did there, in order.</summary>
++    internal readonly List<(Croft On, Tillage Does)> Tilled = new();
++    internal void Tills(Croft x, Tillage does) { if (Tilled.Count > 0 && Tilled[^1].On == x && Tilled[^1].Does == does) return; Tilled.Add((x, does)); }
++}
++
++public sealed partial class Croft
++{
++    /// <summary>How much heart this winter's dung has put into it.</summary>
++    public double Dunged { get; internal set; }
++    /// <summary>The day the last of it was cut, or -1.</summary>
++    public int CutOn { get; internal set; } = -1;
++    /// <summary>How it lay this morning, so that a day's work can be seen to be done bit by bit.</summary>
++    internal double WasSown, WasReaped, WasDunged;
++    internal void Dawn() { WasSown = Math.Min(Sown, 1); WasReaped = Reaped; WasDunged = Dunged; }
++}
+diff --git a/src/LivingWorld.Sim/Realm/RealmTravel.cs b/src/LivingWorld.Sim/Realm/RealmTravel.cs
+index de87a9d..164a44e 100644
+--- a/src/LivingWorld.Sim/Realm/RealmTravel.cs
++++ b/src/LivingWorld.Sim/Realm/RealmTravel.cs
+@@ -246,7 +246,7 @@ public sealed partial class Realm
+     {
+         foreach (var f in Families)
+         {
+-            if (f.Gone || !Roofed(f) || f.Trip != null || Works.Any(w => w.Owner == f.Id)) continue;
++            if (f.Gone || !Roofed(f) || f.Trip != null || Works.Any(w => w.Owner == f.Id && !Structure.IsByre(w.Plan))) continue;
+             var s = Places[f.Place]; var m = s.Market; bool Has(Job j) => f.Members.Exists(i => Souls[i].Calling == j && Day - Souls[i].SinceDay > 40);
+             double Price(Ware w) => m.Price[(int)w]; double Asked(Ware w, Job j) => m.Want[(int)w] / Math.Max(1, m.Hands[(int)j]);
+             // What it would bring them in a day that they do not have now, as far as anybody asks for more of what they make.
+diff --git a/src/LivingWorld.Sim/Realm/RealmWild.cs b/src/LivingWorld.Sim/Realm/RealmWild.cs
+index ad40b14..cfe4caa 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWild.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWild.cs
+@@ -121,7 +121,7 @@ public sealed partial class Realm
+     // ---- beasts ----
+ 
+     /// <summary>How many of their beasts stay about the house.</summary>
+-    internal static double Yard(Family f) => Math.Min(f.Herd, YardAHead * f.Members.Count);
++    internal static double Yard(Family f) => Math.Min(f.Herd, Math.Max(YardAHead * f.Members.Count, f.HousedHerd));
+     void Drive(Settlement s) { s.Out.Clear(); s.Loose = 0; foreach (int i in s.Families) s.Loose += Families[i].Herd - Yard(Families[i]); foreach (var h in _holdings) if (h.Place == s.Id) s.Loose += Math.Max(0, h.Books.Herd - h.Minded); s.Unminded = s.Loose; }
+ 
+     /// <summary>What a herder does with a day: minds as many as one can, for the milk, the wool and a part of the young, and mows for the winter.</summary>
+@@ -165,14 +165,14 @@ public sealed partial class Realm
+         {
+             if (f.Id < 0) { Kept(_holdings.Find(h => h.Books == f)!, s, young, dies, seen, herders.Count > 0, parts); continue; }
+             // A few can stay about the house, where the children see to them. Those that go out with nobody by them stray, and thieves have them, and wolves (see Lives) or, in a land that has none, what stands for them here.
+-            double yard = Yard(f), loose = f.Herd - yard, kept = yard * Milk(s) / Minds * 0.5 * s.Fat * (Season == 3 ? 0.4 : 1.2); f.Stock[(int)Ware.Cheese] += (float)kept; f.Stock[(int)Ware.Wool] += (float)(yard * Fleece(s) / Minds * 0.5); m.MadeToday[(int)Ware.Cheese] += kept; m.MadeToday[(int)Ware.Wool] += yard * Fleece(s) / Minds * 0.5;
+-            f.Herd = Math.Max(0, f.Herd - f.Herd * dies - loose * (Options.Wolves ? 0.0015 : 0.004) * (1 - s.Minded) + yard * young + loose * seen * young * (herders.Count > 0 ? 1 - HerdersPart : 1));
+-            // They part with one when they are hungry or out of coin, when it fetches more than it would bring them, or when nobody has time for so many.
++            double yard = Yard(f), loose = f.Herd - yard, roofed = f.Herd > 0 ? f.HousedHerd / f.Herd : 0, kept = (yard - f.HousedHerd * (Season == 3 ? 1 - StallMilk / YardMilk : 0)) * Milk(s) / Minds * 0.5 * s.Fat * (Season == 3 ? YardMilk : 1.2); f.Stock[(int)Ware.Cheese] += (float)kept; f.Stock[(int)Ware.Wool] += (float)(yard * Fleece(s) / Minds * 0.5); m.MadeToday[(int)Ware.Cheese] += kept; m.MadeToday[(int)Ware.Wool] += yard * Fleece(s) / Minds * 0.5;
++            f.Herd = Math.Max(0, f.Herd - f.Herd * dies * (1 - StallSaves * roofed) - loose * (Options.Wolves ? 0.0015 : 0.004) * (1 - s.Minded) + yard * young + loose * seen * young * (herders.Count > 0 ? 1 - HerdersPart : 1));
++            // They part with one when they are hungry or out of coin (the less readily, the less it fetches beside what it brings them alive), when it fetches more than it would bring them, or when nobody has time for so many.
+             double eats = Eats(f), larder = Larder(f);
+-            Ages(f, m, dies, larder < eats * 0.5 && f.Hunger > 0.15);
++            Ages(f, m, dies * (f.Stalls >= f.Oxen && f.Oxen > 0 ? 1 - StallSaves : 1), larder < eats * 0.5 && f.Hunger > 0.15);
+             if (f.Herd <= 0) continue;
+             if (larder < eats && f.Short + f.Hunger > 0.15 && f.Herd >= 1) { f.Herd--; f.Stock[(int)Ware.Meat] += (float)MeatAHead; f.Stock[(int)Ware.Hide] += 1; m.MadeToday[(int)Ware.Meat] += MeatAHead; }
+-            double sells = Math.Max(parts, f.Coins < 2.5 * m.DaysPay ? 0.02 : 0); if (s.Minded < 0.75 && loose > 1) sells = Math.Max(sells, 0.02 * (1 - s.Minded) * loose / f.Herd); sells = Math.Max(sells, 0.012 * Math.Clamp(price / Math.Max(1, worth) - 0.75, 0, 1));
++            double sells = Math.Max(parts, f.Coins < 2.5 * m.DaysPay ? 0.02 * Math.Clamp(price / Math.Max(1, worth), 0.15, 1) : 0); if (s.Minded < 0.75 && loose > 1) sells = Math.Max(sells, 0.02 * (1 - s.Minded) * loose / f.Herd); sells = Math.Max(sells, 0.012 * Math.Clamp(price / Math.Max(1, worth) - 0.75, 0, 1));
+             if (Season >= 1 && f.Herd > 6 * eats) sells = Math.Max(sells, YoungAYear / 90);          // as many as they need, and the young of the year are what they live by
+             double go = Math.Min(f.Herd, f.Herd * sells); if (go <= 0 || f.Stock[(int)Ware.Beast] > 6 && parts <= 0) continue; f.Herd -= go; f.Stock[(int)Ware.Beast] += (float)go; m.MadeToday[(int)Ware.Beast] += go;
+         }
+diff --git a/src/LivingWorld.Sim/Realm/RealmWork.cs b/src/LivingWorld.Sim/Realm/RealmWork.cs
+index 1378c2e..b668216 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWork.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWork.cs
+@@ -70,7 +70,7 @@ public sealed partial class Realm
+         foreach (int id in f.Members.ToArray())
+         {
+             var p = Souls[id]; if (p.Taken == Day) { if (Day >= p.ThinkDay) Reconsider(p, f, s); continue; }
+-            p.Doing = Doing.Rest; p.Acting = Job.None; p.AtHome = true; p.At = default; p.For = -1;
++            p.Doing = Doing.Rest; p.Acting = Job.None; p.AtHome = true; p.At = default; p.For = -1; p.Tilled.Clear();
+             if (_booths.Count > 0 && _booths.Exists(b => b.Clerk == id && b.Stands)) { p.Doing = Doing.Work; p.Acting = Job.Grocer; continue; }
+             if (_hostels.Count > 0 && _hostels.Exists(h => h.Host == id)) { p.Doing = Doing.Work; p.Acting = Job.Innkeeper; continue; }
+             if (_musters.Count > 0 && Marches(id)) { p.Doing = Doing.Travel; p.AtHome = false; continue; }
+@@ -95,6 +95,7 @@ public sealed partial class Realm
+             if (Patches(p, f)) continue;
+             if (Toil(p, f, s, p.Calling) || p.Spare != p.Calling && Toil(p, f, s, p.Spare)) continue;
+             if (!roofless && building == 0 && f.Home is { Complete: false } && Raise(p, f, s)) { building++; continue; }
++            if (building < 2 && f.Shed is { Done: false } && RaiseByre(p, f, s)) { building++; continue; }
+             if (f.Stock[(int)Ware.Log] < 12 && Fell(p, f, s, 6)) continue;
+             if (s.Project is { } common) { common.Days = Math.Min(common.NeedDays, common.Days + 0.6); common.Version++; p.Doing = Doing.Boon; p.AtHome = false; p.At = common.Place.At; if (common.Planks < common.NeedPlanks && f.Stock[(int)Ware.Log] > (common.Plan == "wall" ? 3 : 6)) { f.Stock[(int)Ware.Log] -= 2; common.Planks += 4; } }
+         }
+@@ -229,13 +230,14 @@ public sealed partial class Realm
+             }
+             else
+             {
+-                // Winter is for clearing.
+-                if (f.Fields.Find(x => x.Rough > 0) is { } wood) { left = Grub(wood, left, f); last = wood; }
++                // Winter is for clearing, and for carting out the dung.
++                if (f.Fields.Find(x => x.Rough > 0) is { } wood) { left = Grub(wood, left, f); last = wood; p.Tills(wood, Tillage.Clear); }
++                if (left > 0.05 && Spread(f, s, ref left) is { } fed) { last = fed; p.Tills(fed, Tillage.Dung); }
+                 break;
+             }
+-            last = on;
++            last = on; p.Tills(on, Season switch { 0 => Tillage.Plough, 1 => Tillage.Weed, _ => Tillage.Reap });
+         }
+-        if (last == null) return false;
++        if (last == null) return false; if (p.Tilled.Count == 0) p.Tills(last, Tillage.Clear);
+         s.Market.WorkedToday++; WearTool(f); Learn(p, Job.Farmer);
+         p.Doing = Doing.Work; p.Acting = Job.Farmer; p.AtHome = false; p.At = On(last, p.Id + Day);
+         return true;
+diff --git a/src/LivingWorld.Sim/Realm/Settlers.cs b/src/LivingWorld.Sim/Realm/Settlers.cs
+index 799d1a8..6246b7a 100644
+--- a/src/LivingWorld.Sim/Realm/Settlers.cs
++++ b/src/LivingWorld.Sim/Realm/Settlers.cs
+@@ -3,7 +3,7 @@ namespace LivingWorld.Sim;
+ public enum Doing : byte { Rest, Work, Forage, CutWood, Build, Boon, Travel, Shop }
+ 
+ /// <summary>One person of the wider land.</summary>
+-public sealed class Soul
++public sealed partial class Soul
+ {
+     /// <summary>The troll clan they belong to, or -1 for people.</summary>
+     public int Clan = -1;
+@@ -67,7 +67,7 @@ public sealed partial class Family
+ }
+ 
+ /// <summary>A building that is nobody's house, going up as timber, stone and days are put into it.</summary>
+-public sealed class Structure
++public sealed partial class Structure
+ {
+     public int Id, Begun, Settlement, Owner = -1;      // -1: everybody's
+     public string Plan = "";
+@@ -86,6 +86,8 @@ public sealed class Structure
+     {
+         ["well"] = (1, 1, 1, 6, 30, 24), ["windmill"] = (3, 3, 44, 140, 30, 24), ["barn"] = (3, 2, 57, 90, 0, 12), ["inn"] = (4, 4, 183, 380, 60, 60), ["waystation"] = (4, 2, 140, 260, 40, 40),
+         ["sawmill"] = (3, 2, 58, 90, 0, 12), ["market_hall"] = (4, 2, 113, 260, 40, 40), ["chapel"] = (4, 2, 129, 170, 160, 60), ["watchtower"] = (1, 1, 61, 110, 20, 18), ["bridge"] = (3, 4, 6, 90, 40, 20), ["wall"] = (0, 0, 1, 0, 0, 0),
++        // Planks as the pieces of each take them.
++        ["byre_small"] = (2, 2, 37, 78, 0, 8), ["byre"] = (3, 2, 49, 102, 0, 10), ["byre_long"] = (4, 2, 61, 126, 0, 13),
+     };
+ }
+ 
+-- 
+2.43.0
+
+
+From 4e52fd5fbebd4d27a8b524e1304cc6d9444f3604 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 10:36:03 +0000
+Subject: [PATCH 2/2] UNFINISHED: beasts through the day, field work along the
+ rows, and how both are drawn
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxKUprBYyVHDxbrD2GS
+---
+ godot/LandHerds.cs                          | 189 ++++++++++++++++++
+ godot/LandHerds.cs.uid                      |   1 +
+ godot/MainFarm.cs                           |  47 +++++
+ godot/MainFarm.cs.uid                       |   1 +
+ godot/OnlineMain.cs                         |   4 +-
+ godot/RealmMain.cs                          | 210 +++++++-------------
+ godot/kit/lod_byre.gltf.import              |  45 +++++
+ godot/kit/lod_byre_long.gltf.import         |  45 +++++
+ godot/kit/lod_byre_small.gltf.import        |  45 +++++
+ src/LivingWorld.Sim/Realm/RealmFieldwork.cs | 138 +++++++++++++
+ src/LivingWorld.Sim/Realm/RealmFrames.cs    |  59 +++---
+ src/LivingWorld.Sim/Realm/RealmHire.cs      |   2 +-
+ src/LivingWorld.Sim/Realm/RealmHolding.cs   |   2 +-
+ src/LivingWorld.Sim/Realm/RealmWork.cs      |   2 +-
+ 14 files changed, 625 insertions(+), 165 deletions(-)
+ create mode 100644 godot/LandHerds.cs
+ create mode 100644 godot/LandHerds.cs.uid
+ create mode 100644 godot/MainFarm.cs
+ create mode 100644 godot/MainFarm.cs.uid
+ create mode 100644 godot/kit/lod_byre.gltf.import
+ create mode 100644 godot/kit/lod_byre_long.gltf.import
+ create mode 100644 godot/kit/lod_byre_small.gltf.import
+ create mode 100644 src/LivingWorld.Sim/Realm/RealmFieldwork.cs
+
+diff --git a/godot/LandHerds.cs b/godot/LandHerds.cs
+new file mode 100644
+index 0000000..073c945
+--- /dev/null
++++ b/godot/LandHerds.cs
+@@ -0,0 +1,189 @@
++using System;
++using System.Collections.Generic;
++using System.Linq;
++using Godot;
++using LivingWorld.Sim;
++
++namespace LivingWorld.View;
++
++/// <summary>
++/// The beasts. Each is somewhere of its own and walks to where it is next wanted: out of its stall in the morning, about the
++/// grass by day, before the plough while somebody ploughs, and home into its stall at dusk.
++/// </summary>
++public partial class Land
++{
++    /// <summary>The slowest a beast ambles, in metres of the land to an hour of its day, and how soon in hours the far ones mean to be there.</summary>
++    const double Ambles = 420, SoonThere = 0.6;
++    const double TeamAhead = 3.6, PloughAhead = 1.5;
++
++    sealed class OneBeast
++    {
++        public int Kind, Driver = -1, Row, Side; public Point At, Goal; public double Facing, Faces, After, Hurry; public float Size, Start, Shade;
++        public Clip Clip; public bool Walks, Seen; public Work? Shed; public readonly List<Point> Way = new();
++    }
++
++    static readonly string[] BeastNames = { "sheep", "cow", "goat", "pig", "ox", "horse" };
++    MultiMesh[] _beasts = Array.Empty<MultiMesh>();
++    Moves? _beastMoves;
++    readonly Dictionary<(int Family, int Herder, int Kind, int Number), OneBeast> _each = new();
++    readonly List<OneBeast>[] _herd = BeastNames.Select(_ => new List<OneBeast>()).ToArray();
++    readonly float[][] _herdBuffer = BeastNames.Select(_ => Array.Empty<float>()).ToArray();
++    readonly Dictionary<int, int> _drivers = new();
++    KitBatch? _ploughs;
++    double _beastClock;
++    long _herdsAt = long.MinValue;
++    Herd[] _herdsShown = Array.Empty<Herd>(); int _herdsHour = -1;
++    /// <summary>Whether something solid stands at a point, so that no beast is put inside a house.</summary>
++    public Func<Point, bool>? Blocked;
++
++    static double Off(Point a, Point b) => Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Y - b.Y) * (a.Y - b.Y));
++    static Point Ahead(Point p, double facing, double metres, double left = 0) => new(p.X + Math.Cos(facing) * metres - Math.Sin(facing) * left, p.Y + Math.Sin(facing) * metres + Math.Cos(facing) * left);
++
++    /// <summary>Says where every beast is wanted this hour. Those already about walk there; new ones, and all of them when time has been skipped, are there.</summary>
++    void Herds()
++    {
++        long at = _frame.Day * 24L + _frame.Hour; bool afresh = at - _herdsAt is < 0 or > 1; _herdsAt = at;
++        _herdsShown = _frame.Herds; _herdsHour = _frame.Hour / 2;
++        foreach (var one in _each.Values) one.Seen = false;
++        _drivers.Clear();
++        foreach (var herd in _herdsShown) if (herd.Ploughs) _drivers[herd.Herder] = -1;
++        if (_drivers.Count > 0) for (int i = 0; i < _frame.Count; i++) if (_drivers.ContainsKey(_frame.Walkers[i].Id)) _drivers[_frame.Walkers[i].Id] = i;
++        var works = new Dictionary<int, Work>();
++        foreach (var herd in _herdsShown) if (herd.Byre >= 0) { foreach (var work in _frame.Works) works[work.Id] = work; break; }
++
++        bool night = _frame.Hour < 5 || _frame.Hour >= 21;
++        var counted = new Dictionary<(int, int, int), int>(); var placed = new List<Point>();
++        foreach (var herd in _herdsShown)
++        {
++            int kind = Math.Min((int)herd.Kind, _beasts.Length - 1), herder = herd.Family < 0 ? herd.Herder : -1;
++            int before = counted.GetValueOrDefault((herd.Family, herder, kind)); counted[(herd.Family, herder, kind)] = before + herd.Beasts;
++            // Each keeps a body's width from the next, and a herd too big for its ground spreads as far as it must.
++            float gap = kind == 1 || kind >= 4 ? 2.3f : 1.3f;
++            float reach = Math.Max(Math.Max(2, herd.Reach) * (night ? 0.4f : 1), gap * 0.75f * Mathf.Sqrt(herd.Beasts));
++            placed.Clear();
++            for (int k = 0; k < herd.Beasts; k++)
++            {
++                int number = before + k;
++                uint h = Pal.Hash((uint)(herd.Family * 7919 + herder * 104729 + number * 31 + kind + 5)), now = Pal.Hash(h + (uint)_herdsHour * 29u);
++                bool fresh = !_each.TryGetValue((herd.Family, herder, kind, number), out var one);
++                if (one == null) _each[(herd.Family, herder, kind, number)] = one = new OneBeast { Kind = kind, Start = Pal.Unit(h >> 5) * 4, Shade = 0.82f + 0.18f * Pal.Unit(h >> 13) };
++                one.Seen = true; one.Size = (0.88f + 0.26f * Pal.Unit(h >> 20)) * (k >= herd.Beasts - herd.Young ? 0.6f : 1);
++                float mood = Pal.Unit(now >> 7); var was = one.Shed; one.Driver = -1; one.Shed = null;
++                if (herd.Ploughs)
++                {
++                    one.Driver = herd.Herder; one.Row = k / 2; one.Side = herd.Beasts == k + 1 && k % 2 == 0 ? 0 : k % 2 * 2 - 1; one.Clip = Figures.Work;
++                    if (fresh || afresh) { one.At = one.Goal = herd.At; one.Way.Clear(); }
++                    continue;
++                }
++                Point goal; double faces = Pal.Unit(now) * Mathf.Tau;
++                if (herd.Byre >= 0 && works.TryGetValue(herd.Byre, out var shed))
++                {
++                    (goal, faces) = Structure.Stall(shed.Place, shed.Plan, herd.Stall + k); one.Shed = shed; faces += (Pal.Unit(h >> 3) - 0.5f) * 0.3f;
++                    one.Clip = night ? (mood < 0.8f ? Figures.Rest : Clip.Idle) : mood < 0.55f ? Figures.Graze : mood < 0.8f ? Clip.Idle : Figures.Rest;
++                }
++                else
++                {
++                    goal = herd.At;
++                    for (int attempt = 0; attempt < 14; attempt++)
++                    {
++                        uint g = Pal.Hash(h + (uint)attempt * 97u), drift = Pal.Hash(h + (uint)_herdsHour * 13u);
++                        float far = (reach + attempt * 0.2f) * Mathf.Sqrt(Pal.Unit(g)), round = Pal.Unit(g >> 11) * Mathf.Tau;
++                        goal = new Point(herd.At.X + Mathf.Cos(round) * far + (Pal.Unit(drift) - 0.5f) * 3, herd.At.Y + Mathf.Sin(round) * far + (Pal.Unit(drift >> 9) - 0.5f) * 3);
++                        if ((Blocked == null || !Blocked(goal)) && !placed.Exists(o => Off(o, goal) < gap)) break;
++                    }
++                    // By day most have their heads down, some stand and look about, a few lie down. By night nearly all lie.
++                    one.Clip = night ? (mood < 0.85f ? Figures.Rest : Clip.Idle) : mood < 0.62f ? Figures.Graze : mood < 0.88f ? Clip.Idle : Figures.Rest;
++                }
++                placed.Add(goal);
++                if (fresh || afresh) { one.At = one.Goal = goal; one.Facing = one.Faces = faces; one.Way.Clear(); continue; }
++                if (Off(one.Goal, goal) < 0.3 && one.Way.Count == 0 && Off(one.At, goal) < 0.5) { one.Faces = faces; continue; }
++                one.Goal = goal; one.Faces = faces; one.Way.Clear();
++                // Out by the open side of the shed and in by it, never through the boards.
++                if (was is { } from && !(one.Shed is { } same && same.Id == from.Id)) one.Way.Add(Ahead(one.At, from.Place.Facing, 3.4));
++                if (one.Shed is { } into && !(was is { } old && old.Id == into.Id)) one.Way.Add(Ahead(goal, into.Place.Facing, 3.4));
++                one.Way.Add(goal);
++                double metres = 0; var last = one.At; foreach (var p in one.Way) { metres += Off(last, p); last = p; }
++                one.Hurry = Math.Max(Ambles, metres / SoonThere);
++                // Those of one household set off together, one behind another. A few steps over the grass they take whenever they like.
++                one.After = at + (metres > 12 || was != null || one.Shed != null ? 0.25 * Pal.Unit(Pal.Hash((uint)(herd.Family * 613 + 7))) + 0.02 * number : 0.9 * Pal.Unit(now >> 3));
++            }
++        }
++        foreach (var gone in _each.Where(x => !x.Value.Seen).Select(x => x.Key).ToList()) _each.Remove(gone);
++        foreach (var list in _herd) list.Clear();
++        foreach (var one in _each.Values) _herd[one.Kind].Add(one);
++        for (int i = 0; i < _beasts.Length; i++)
++        {
++            if (_beasts[i].InstanceCount != _herd[i].Count) _beasts[i].InstanceCount = _herd[i].Count;
++            _herdBuffer[i] = new float[_herd[i].Count * 20];
++        }
++        Graze(0, 0, 600);
++    }
++
++    /// <summary>Moves the beasts on by a moment: each goes on with what it is doing, out of step with the others.</summary>
++    /// <param name="part">How far through the hour it is.</param>
++    /// <param name="hour">How many seconds an hour of the land lasts.</param>
++    public void Graze(double seconds, double part, double hour)
++    {
++        _beastClock += seconds;
++        if (_beastMoves == null) return;
++        double hours = seconds / hour, now = _herdsAt + part; float turn = (float)Math.Min(1, seconds * Math.Max(3, 180 / hour));
++        if (_drivers.Count > 0 || _ploughs != null) Teams(part, hours, turn);
++        for (int i = 0; i < _beasts.Length; i++)
++        {
++            var list = _herd[i];
++            if (list.Count == 0) continue;
++            var b = _herdBuffer[i];
++            for (int n = 0; n < list.Count; n++)
++            {
++                var one = list[n];
++                if (one.Driver < 0) Walk(one, hours, now, turn);
++                var clip = one.Walks ? Clip.Walk : one.Clip;
++                var m = new Basis(Vector3.Up, (float)one.Facing).Scaled(Vector3.One * one.Size); var at = Main.V(one.At);
++                float phase = (float)((_beastClock / _beastMoves.Length(clip) + one.Start) % 1.0);
++                int k = n * 20;
++                b[k] = m.X.X; b[k + 1] = m.Y.X; b[k + 2] = m.Z.X; b[k + 3] = at.X;
++                b[k + 4] = m.X.Y; b[k + 5] = m.Y.Y; b[k + 6] = m.Z.Y; b[k + 7] = at.Y;
++                b[k + 8] = m.X.Z; b[k + 9] = m.Y.Z; b[k + 10] = m.Z.Z; b[k + 11] = at.Z;
++                b[k + 12] = one.Shade; b[k + 13] = one.Shade; b[k + 14] = one.Shade; b[k + 15] = 1;
++                b[k + 16] = (int)clip; b[k + 17] = phase; b[k + 18] = 0; b[k + 19] = 0;
++            }
++            _beasts[i].Buffer = b;
++        }
++    }
++
++    /// <summary>A beast's next steps on its way, round whatever stands in it.</summary>
++    void Walk(OneBeast one, double hours, double now, float turn)
++    {
++        one.Walks = one.Way.Count > 0 && now >= one.After;
++        if (!one.Walks) { one.Facing = Mathf.LerpAngle((float)one.Facing, (float)one.Faces, turn); return; }
++        double left = one.Hurry * hours;
++        while (left > 1e-6 && one.Way.Count > 0)
++        {
++            var next = one.Way[0]; double off = Off(one.At, next), toward = Math.Atan2(next.Y - one.At.Y, next.X - one.At.X);
++            if (off <= left) { one.At = next; left -= off; one.Way.RemoveAt(0); continue; }
++            if (Blocked != null && off > 5 && left < 4 && !Blocked(one.At))
++                foreach (double aside in stackalloc[] { 0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8 })
++                    if (!Blocked(Ahead(one.At, toward + aside, Math.Max(left, 0.8)))) { toward += aside; break; }
++            one.At = Ahead(one.At, toward, left); one.Facing = Mathf.LerpAngle((float)one.Facing, (float)toward, turn); left = 0;
++        }
++    }
++
++    /// <summary>The teams at work: before whoever drives them, two and two, with the plough between.</summary>
++    void Teams(double part, double hours, float turn)
++    {
++        if (_ploughs == null) { if (!_kit.Has("plough")) return; _ploughs = new KitBatch(this, _kit.Pieces[_kit.PieceId("plough")].Mesh, 8); }
++        _ploughs.Clear();
++        foreach (var list in _herd)
++            foreach (var one in list)
++            {
++                if (one.Driver < 0 || !_drivers.TryGetValue(one.Driver, out int who) || who < 0) continue;
++                _frame.Walkers[who].At(part, out var at, out double facing, out bool moving);
++                one.Facing = Mathf.LerpAngle((float)one.Facing, (float)facing, turn);
++                var goal = Ahead(at, one.Facing, TeamAhead + one.Row * 2.3, one.Side * 0.65); double off = Off(one.At, goal), most = 2600 * hours;
++                one.At = hours <= 0 ? one.At : off <= most || off > 60 ? goal : Ahead(one.At, Math.Atan2(goal.Y - one.At.Y, goal.X - one.At.X), most);
++                one.Walks = false; one.Clip = moving ? Figures.Work : Clip.Idle; one.Way.Clear();
++                if (one.Row == 0 && one.Side <= 0) _ploughs.Put(At(Ahead(at, one.Facing, PloughAhead), one.Facing), Mix(one.Driver, 5) % Wonk.Seeds, 34, Kit.AllBuilt, 2);
++            }
++        _ploughs.Upload();
++    }
++}
+diff --git a/godot/LandHerds.cs.uid b/godot/LandHerds.cs.uid
+new file mode 100644
+index 0000000..9e99682
+--- /dev/null
++++ b/godot/LandHerds.cs.uid
+@@ -0,0 +1 @@
++uid://jl85vmrsqlf6
+diff --git a/godot/MainFarm.cs b/godot/MainFarm.cs
+new file mode 100644
+index 0000000..e52411a
+--- /dev/null
++++ b/godot/MainFarm.cs
+@@ -0,0 +1,47 @@
++using System;
++using System.Linq;
++using System.Threading.Tasks;
++using Godot;
++using LivingWorld.Sim;
++
++namespace LivingWorld.View;
++
++/// <summary>Pictures of a farming year in the fifth year of the land: "-- --realm-shots dir --realm-farm".</summary>
++public partial class RealmMain
++{
++    async Task FarmShots(Func<string, Task> snap, Action<int, int> ahead)
++    {
++        void On(double until) { for (; _hourPart < until; _hourPart += 0.1 / SecondsPerHour[1]) _land.Graze(0.1, _hourPart, SecondsPerHour[1]); }
++        void Hour() { Take(_frames.Next()); _hourPart = 0; }
++        void Look(Point at, float dist, float yaw) => _rig.Jump(Main.V(at), dist, yaw, false);
++        void Until(int doy, int hour) { ahead(((doy - (_frame.Day + 1) % World.DaysPerYear) % World.DaysPerYear + World.DaysPerYear) % World.DaysPerYear, hour); _hourPart = 0; }
++        Point Along(Herd team) { for (int i = 0; i < _frame.Count; i++) if (_frame.Walkers[i].Id == team.Herder) { _frame.Walkers[i].At(_hourPart, out var at, out _, out _); return at; } return team.At; }
++        _speed = 0; ahead(World.DaysPerYear * 4, 9);
++
++        Until(9, 9); On(0.2);
++        for (int days = 0; days < 6 && !_frame.Herds.Any(x => x.Ploughs); days++) { ahead(0, 9); _hourPart = 0; On(0.2); }
++        var teams = _frame.Herds.Where(x => x.Ploughs).ToList(); GD.Print($"farm: {teams.Count} teams ploughing on day {_frame.Day % World.DaysPerYear}");
++        if (teams.Count > 0)
++        {
++            var team = teams[0]; Look(Along(team), 20, 0.6f); await snap("farm-01-ploughing");
++            On(0.5); Look(Along(team), 20, 0.6f); await snap("farm-02-ploughing-later"); Look(Along(team), 95, 0.6f); await snap("farm-03-fields-morning");
++            for (int h = 0; h < 5; h++) Hour(); On(0.3); await snap("farm-04-fields-afternoon");
++        }
++        var sheds = _frame.Works.Where(w => Structure.IsByre(w.Plan) && w.Standing >= w.Pieces).OrderByDescending(w => Structure.Stalls(w.Plan)).ToList(); GD.Print($"farm: {sheds.Count} sheds");
++        if (sheds.Count > 0)
++        {
++            var shed = sheds[0]; float yaw = 0;
++            // From before the open side.
++            foreach (float y in new[] { 0f, 1.57f, 3.14f, 4.71f }) { Look(shed.Place.At, 18, y); var from = _rig.Cam.GlobalPosition - Main.V(shed.Place.At); if (from.Dot(Main.V(new Point(Math.Cos(shed.Place.Facing), Math.Sin(shed.Place.Facing)))) > 0.7f * new Vector2(from.X, from.Z).Length()) { yaw = y; break; } }
++            Until(20, 5); Hour(); On(0.1); Look(shed.Place.At, 18, yaw); await snap("farm-05-shed-dawn");
++            for (int h = 0; h < 3; h++) { Hour(); On(0.35); if (_frame.Herds.Any(x => x.Byre < 0 && x.Family >= 0 && Map.Distance(x.At, shed.Place.At) < 12)) break; }
++            Look(shed.Place.At, 26, yaw); await snap("farm-06-letting-out"); On(0.95); await snap("farm-07-out-on-the-grass");
++            Until(104, 14); On(0.3); Look(shed.Place.At, 18, yaw); await snap("farm-08-shed-in-winter"); Look(shed.Place.At, 60, yaw); await snap("farm-09-round-the-shed-in-winter");
++        }
++        for (int i = 0; i < _frame.Count; i++) if (_frame.Walkers[i] is { Look: LivingWorld.Sim.Look.Carter } w && _frame.Commons.Any(c => Map.Distance(c.At, w.To) < 60)) { Look(w.To, 34, 0.6f); await snap("farm-10-carting-dung"); break; }
++        Until(68, 11); On(0.4); var cut = _frame.Commons.OrderByDescending(c => c.Strips.Count(x => x.State == 6)).FirstOrDefault();
++        if (cut.Edge != null) { Look(cut.At, 110, 0.6f); await snap("farm-11-harvest"); Look(cut.At, 34, 0.6f); await snap("farm-12-harvest-close"); }
++        for (int i = 0; i < _frame.Count; i++) if (_frame.Walkers[i] is { Works: true, Job: Job.Farmer } w && _frame.Commons.Any(c => Map.Distance(c.At, w.To) < 40)) { Look(w.To, 18, 0.6f); await snap("farm-13-reaping"); break; }
++        Until(33, 11); On(0.4); if (cut.Edge != null) { Look(cut.At, 60, 0.6f); await snap("farm-14-young-corn"); }
++    }
++}
+diff --git a/godot/MainFarm.cs.uid b/godot/MainFarm.cs.uid
+new file mode 100644
+index 0000000..2cad387
+--- /dev/null
++++ b/godot/MainFarm.cs.uid
+@@ -0,0 +1 @@
++uid://bqjhvfw0x0hdc
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index 09116a7..8fdeaa5 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -91,7 +91,7 @@ public partial class OnlineMain : Node3D
+         if (_visit.ServerKey is { } key) _lands.LetIn(key);
+         AddChild(_rig = new Rig { Name = "Rig", MaxDist = 160, Bounds = new Vector4(-8200, 8200, -8200, 8200) });
+         AddChild(_houses = new Houses { Name = "Houses", Wider = true });
+-        AddChild(_land = new Land { Name = "Land" }); _land.Begin(_visit.Land, _houses.Kit); _land.Blocked = p => _houses.OnPlot(p, 1.5);
++        AddChild(_land = new Land { Name = "Land" }); _land.Begin(_visit.Land, _houses.Kit); _land.Blocked = p => _houses.OnPlot(p, 3.6);
+         AddChild(_crowd = new Crowd { Name = "Crowd" }); AddChild(_me = new Player { Name = "Player" }); _me.Ladders = _houses.Ladders = new Ladders();
+         _houses.Take(_frame!); _land.Take(_frame!); _me.Teleport(Main.V(_visit.At)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid();
+         BeginBuild(); BeginFeel(); _rig.OnFoot = true; _rig.Jump(_me.Feet + new Vector3(0, 1.1f, 0), 24, 0.5f, false); _wait.Visible = _dark.Visible = false; _hud.Visible = true; _begun = true; GuideAtFirst();
+@@ -126,7 +126,7 @@ public partial class OnlineMain : Node3D
+         double part = Math.Min(_visit.Part, 1); float hour = _frame.Hour + (float)part;
+         _crowd.Draw(_frame, part, _time, Mathf.Clamp(_rig.Dist / 90f, 1, 4), -1, _rig.Cam.GlobalPosition, _visit.SecondsPerHour, _me.Feet, null, _extras);
+         _rig.SetTime(hour); _rig.Cam.Far = _rig.Dist * 7 + 9000; _houses.SetTime(hour % 24, _rig.Day); _houses.Look(_rig.Cam, (float)delta);
+-        _land.Look(_rig.Goal, _rig.Dist, _frame.Season, true); _land.Sees(_me.Feet); _land.Graze(delta);
++        _land.Look(_rig.Goal, _rig.Dist, _frame.Season, true); _land.Sees(_me.Feet); _land.Graze(delta, part, _visit.SecondsPerHour);
+         Words();
+     }
+ 
+diff --git a/godot/RealmMain.cs b/godot/RealmMain.cs
+index 075390f..ee767bf 100644
+--- a/godot/RealmMain.cs
++++ b/godot/RealmMain.cs
+@@ -56,7 +56,7 @@ public partial class RealmMain : Node3D
+         AddChild(_houses = new Houses { Name = "Houses", Wider = true });
+         AddChild(_land = new Land { Name = "Land" });
+         _land.Begin(_realm.Land, _houses.Kit);
+-        _land.Blocked = p => _houses.OnPlot(p, 1.5);
++        _land.Blocked = p => _houses.OnPlot(p, 3.6);
+         AddChild(_crowd = new Crowd { Name = "Crowd" });
+         AddChild(_hud = new RealmHud { Name = "Hud" });
+         _hud.Command = Do;
+@@ -202,7 +202,7 @@ public partial class RealmMain : Node3D
+         _houses.SetTime(hour % 24, _rig.Day);
+         _houses.Look(_rig.Cam, delta);
+         _land.Look(_rig.Goal, _rig.Dist, _frame.Season, _afoot); _land.Sees(_afoot ? _me.Feet : null);
+-        _land.Graze(_paused ? 0 : delta);
++        _land.Graze(_paused ? 0 : delta, Math.Min(_hourPart, 1), SecondsPerHour[_speed]);
+         _hud.SetClock(_frame, _realm, _skip != null);
+     }
+ 
+@@ -330,6 +330,7 @@ public partial class RealmMain : Node3D
+                 }
+                 GetTree().Quit(0); return;
+             }
++            if (OS.GetCmdlineUserArgs().Contains("--realm-farm")) { await FarmShots(Snap, Ahead); GetTree().Quit(0); return; }
+             if (OS.GetCmdlineUserArgs().Contains("--realm-late"))
+             {
+                 Ahead(World.DaysPerYear * 30, 12);
+@@ -391,21 +392,12 @@ public partial class Land : Node3D
+     Vector3 _plantedAt = new(1e9f, 0, 0);
+     MultiMesh _oaks = null!, _pines = null!, _farOaks = null!, _farPines = null!;
+     float _plantedFrom = -1;
++    readonly Dictionary<int, (Point[] Edge, Strip[] Strips, MeshInstance3D Drawn, List<Transform3D> Stooks)> _commonsDrawn = new();
++    KitBatch? _stooks;
+     MeshInstance3D _fields = null!, _bridges = null!, _wall = null!, _camps = null!, _beds = null!;
+     Bed[]? _bedsShown;
+-    MultiMesh[] _beasts = Array.Empty<MultiMesh>();
+-    static readonly string[] BeastNames = { "sheep", "cow", "goat", "pig", "ox", "horse" };
+-    Moves? _beastMoves;
+-    /// <summary>Each beast drawn: where it stands, which way it faces, what it is doing and when in that it began.</summary>
+-    readonly List<(int Kind, Vector3 At, float Turn, float Size, Clip Clip, float Start, float Shade)>[] _herd = BeastNames.Select(_ => new List<(int, Vector3, float, float, Clip, float, float)>()).ToArray();
+-    float[][] _herdBuffer = BeastNames.Select(_ => Array.Empty<float>()).ToArray();
+-    double _beastClock;
+-    Herd[] _herdsShown = Array.Empty<Herd>(); int _herdsHour = -1;
+-    /// <summary>Whether something solid stands at a point, so that no beast is put inside a house.</summary>
+-    public Func<Point, bool>? Blocked;
+     WallRun[] _wallShown = Array.Empty<WallRun>(); Gate[] _gatesShown = Array.Empty<Gate>(); Camp[] _campsShown = Array.Empty<Camp>();
+     Field[] _fieldsShown = Array.Empty<Field>();
+-    readonly List<(Point[] Edge, Strip[] Strips)> _commonsShown = new();
+     Crossing[] _crossingsShown = Array.Empty<Crossing>();
+     ShaderMaterial _solid = null!, _wooden = null!;
+     readonly Dictionary<string, KitBatch> _props = new();
+@@ -609,68 +601,86 @@ public partial class Land : Node3D
+     /// </summary>
+     void Commons()
+     {
+-        var commons = _frame.Commons;
+-        bool same = commons.Length == _commonsShown.Count;
+-        for (int i = 0; same && i < commons.Length; i++) same = ReferenceEquals(commons[i].Edge, _commonsShown[i].Edge) && ReferenceEquals(commons[i].Strips, _commonsShown[i].Strips);
+-        if (same) return;
+-        _commonsShown.Clear();
+-        foreach (var c in commons) _commonsShown.Add((c.Edge, c.Strips));
+-        _fieldsShown = Array.Empty<Field>();
++        bool changed = false;
++        _fieldsShown = Array.Empty<Field>(); _fields.Mesh = null;
++        var there = _frame.Commons.Select(c => c.Id).ToHashSet();
++        foreach (var (id, gone) in _commonsDrawn.Where(x => !there.Contains(x.Key)).ToList()) { gone.Drawn.QueueFree(); _commonsDrawn.Remove(id); changed = true; }
++        foreach (var field in _frame.Commons)
++        {
++            bool had = _commonsDrawn.TryGetValue(field.Id, out var was);
++            if (had && ReferenceEquals(field.Edge, was.Edge) && ReferenceEquals(field.Strips, was.Strips)) continue;
++            if (!had) AddChild(was.Drawn = new MeshInstance3D { MaterialOverride = _solid, CastShadow = GeometryInstance3D.ShadowCastingSetting.Off });
++            var stooks = new List<Transform3D>(); was.Drawn.Mesh = Common(field, stooks);
++            _commonsDrawn[field.Id] = (field.Edge, field.Strips, was.Drawn, stooks); changed = true;
++        }
++        if (!changed || !_kit.Has("sheaf_stook")) return;
++        _stooks ??= new KitBatch(this, _kit.Pieces[_kit.PieceId("sheaf_stook")].Mesh, 8); _stooks.Clear();
++        foreach (var drawn in _commonsDrawn.Values) foreach (var stook in drawn.Stooks) _stooks.Put(stook, 1, 34, Kit.AllBuilt, 2);
++        _stooks.Upload();
++    }
++
++    /// <summary>One shared field as it lies: every furrow of every strip, and where the sheaves stand on what is cut.</summary>
++    static ArrayMesh? Common(in OpenField field, List<Transform3D> stooks)
++    {
++        if (field.Edge.Length < 3) return null;
+         var b = new MeshBuilder();
+         var cuts = new List<float>();
+         var soil = new Color(0.25f, 0.2f, 0.14f);
+-        foreach (var field in commons)
++        float cf = (float)Math.Cos(field.Facing), sf = (float)Math.Sin(field.Facing);
++        // Along the furrows and across them, measured from the field's own point.
++        var local = new Vector2[field.Edge.Length];
++        for (int e = 0; e < local.Length; e++)
+         {
+-            if (field.Edge.Length < 3) continue;
+-            float cf = (float)Math.Cos(field.Facing), sf = (float)Math.Sin(field.Facing);
+-            // Along the furrows and across them, measured from the field's own point.
+-            var local = new Vector2[field.Edge.Length];
+-            for (int e = 0; e < local.Length; e++)
++            float dx = (float)(field.Edge[e].X - field.At.X), dy = (float)(field.Edge[e].Y - field.At.Y);
++            local[e] = new Vector2(dx * cf + dy * sf, -dx * sf + dy * cf);
++        }
++        b.Xf = new Transform3D(new Basis(Vector3.Up, (float)field.Facing), Main.V(field.At, 0));
++        foreach (var strip in field.Strips)
++        {
++            float wide = strip.To - strip.From;
++            if (wide <= 0.05f) continue;
++            uint h = Pal.Hash((uint)(strip.Family + 7) * 2654435761u);
++            float tint = 0.86f + 0.28f * Pal.Unit(h);
++            var (col, high) = strip.State switch
+             {
+-                float dx = (float)(field.Edge[e].X - field.At.X), dy = (float)(field.Edge[e].Y - field.At.Y);
+-                local[e] = new Vector2(dx * cf + dy * sf, -dx * sf + dy * cf);
+-            }
+-            b.Xf = new Transform3D(new Basis(Vector3.Up, (float)field.Facing), Main.V(field.At, 0));
+-            foreach (var strip in field.Strips)
++                1 => (soil, 0.1f),
++                2 => (new Color(0.27f, 0.36f, 0.14f), 0.4f),
++                3 => (new Color(0.62f, 0.5f, 0.2f), 0.85f),
++                4 => (new Color(0.21f, 0.29f, 0.13f), 0.12f),
++                5 => (new Color(0.3f, 0.4f, 0.15f), 0.18f),
++                6 => (new Color(0.52f, 0.44f, 0.24f), 0.1f),
++                7 => (new Color(0.17f, 0.12f, 0.08f), 0.09f),
++                _ => (new Color(0.25f, 0.27f, 0.14f), 0.07f),
++            };
++            col = new Color(col.R * tint * (0.97f + 0.08f * Pal.Unit(h >> 8)), col.G * tint, col.B * tint * (0.94f + 0.12f * Pal.Unit(h >> 16)));
++            var under = strip.State is 0 or 4 ? col.Mul(0.9f) : soil.Mul(tint);
++            int furrows = Math.Max(1, (int)Math.Ceiling(wide / 1.3f));
++            float each = wide / furrows;
++            for (int k = 0; k < furrows; k++)
+             {
+-                float wide = strip.To - strip.From;
+-                if (wide <= 0.05f) continue;
+-                uint h = Pal.Hash((uint)(strip.Family + 7) * 2654435761u);
+-                float tint = 0.86f + 0.28f * Pal.Unit(h);
+-                var (col, high) = strip.State switch
++                float across = strip.From + (k + 0.5f) * each;
++                cuts.Clear();
++                for (int e = 0; e < local.Length; e++)
+                 {
+-                    1 => (soil, 0.1f),
+-                    2 => (new Color(0.27f, 0.36f, 0.14f), 0.4f),
+-                    3 => (new Color(0.62f, 0.5f, 0.2f), 0.85f),
+-                    4 => (new Color(0.21f, 0.29f, 0.13f), 0.12f),
+-                    _ => (new Color(0.25f, 0.27f, 0.14f), 0.07f),
+-                };
+-                col = new Color(col.R * tint * (0.97f + 0.08f * Pal.Unit(h >> 8)), col.G * tint, col.B * tint * (0.94f + 0.12f * Pal.Unit(h >> 16)));
+-                var under = strip.State is 0 or 4 ? col.Mul(0.9f) : soil.Mul(tint);
+-                int furrows = Math.Max(1, (int)Math.Ceiling(wide / 1.3f));
+-                float each = wide / furrows;
+-                for (int k = 0; k < furrows; k++)
++                    Vector2 p0 = local[e], p1 = local[(e + 1) % local.Length];
++                    if ((p0.Y > across) != (p1.Y > across)) cuts.Add(p0.X + (p1.X - p0.X) * (across - p0.Y) / (p1.Y - p0.Y));
++                }
++                cuts.Sort();
++                for (int pair = 0; pair + 1 < cuts.Count; pair += 2)
+                 {
+-                    float across = strip.From + (k + 0.5f) * each;
+-                    cuts.Clear();
+-                    for (int e = 0; e < local.Length; e++)
+-                    {
+-                        Vector2 p0 = local[e], p1 = local[(e + 1) % local.Length];
+-                        if ((p0.Y > across) != (p1.Y > across)) cuts.Add(p0.X + (p1.X - p0.X) * (across - p0.Y) / (p1.Y - p0.Y));
+-                    }
+-                    cuts.Sort();
+-                    for (int pair = 0; pair + 1 < cuts.Count; pair += 2)
+-                    {
+-                        float from = cuts[pair], to = cuts[pair + 1], length = to - from;
+-                        if (length < 0.3f) continue;
+-                        float shade = 0.95f + 0.1f * (k % 2);
+-                        b.Box(new Vector3((from + to) / 2, 0.03f, -across), new Vector3(length, 0.06f, each + 0.02f), under.Mul(shade));
+-                        b.Box(new Vector3((from + to) / 2, 0.06f + high / 2, -across), new Vector3(length, high, each * 0.66f), col.Mul(shade));
+-                    }
++                    float from = cuts[pair], to = cuts[pair + 1], length = to - from;
++                    if (length < 0.3f) continue;
++                    float shade = 0.95f + 0.1f * (k % 2);
++                    b.Box(new Vector3((from + to) / 2, 0.03f, -across), new Vector3(length, 0.06f, each + 0.02f), under.Mul(shade));
++                    b.Box(new Vector3((from + to) / 2, 0.06f + high / 2, -across), new Vector3(length, high, each * (strip.State == 5 ? 0.3f : 0.66f)), col.Mul(shade));
++                    if (strip.State != 6 || k % 3 != 1) continue;
++                    // The sheaves stand in stooks along what has been cut, no two gaps between them the same.
++                    for (float x = from + 2 + 4 * Pal.Unit(Pal.Hash(h + (uint)k * 7u)); x < to - 1; x += 5.5f + 4 * Pal.Unit(Pal.Hash(h + (uint)(x * 11) + (uint)k)))
++                        stooks.Add(b.Xf * new Transform3D(new Basis(Vector3.Up, x * 3.7f), new Vector3(x, 0.05f, -across)));
+                 }
+             }
+         }
+-        _fields.Mesh = b.Build();
++        return b.Build();
+     }
+ 
+     /// <summary>
+@@ -712,80 +722,8 @@ public partial class Land : Node3D
+         _beds.Mesh = _bedsShown.Length > 0 ? b.Build() : null;
+     }
+ 
+-    /// <summary>
+-    /// The herds: as many beasts as each has, spread over the ground it grazes, each keeping to its own spot and
+-    /// turning and shifting a little through the day. At night they draw in close to the herd's middle.
+-    /// </summary>
+-    void Herds()
+-    {
+-        _herdsShown = _frame.Herds; _herdsHour = _frame.Hour / 2;
+-        foreach (var list in _herd) list.Clear();
+-        bool night = _frame.Hour < 5 || _frame.Hour >= 21;
+-        foreach (var herd in _herdsShown)
+-        {
+-            int kind = Math.Min((int)herd.Kind, _beasts.Length - 1);
+-            // Each keeps a body's width from the next, and a herd too big for its ground spreads as far as it must.
+-            float gap = kind == 1 || kind >= 4 ? 2.3f : 1.3f;
+-            float reach = Math.Max(Math.Max(2, herd.Reach) * (night ? 0.4f : 1), gap * 0.75f * Mathf.Sqrt(herd.Beasts));
+-            var placed = new List<Point>();
+-            for (int k = 0; k < herd.Beasts; k++)
+-            {
+-                uint h = Pal.Hash((uint)(herd.Family * 7919 + herd.Herder * 104729 + k * 31 + (int)herd.Kind + 5));
+-                Point at = default; bool found = false;
+-                for (int attempt = 0; attempt < 10 && !found; attempt++)
+-                {
+-                    uint g = Pal.Hash(h + (uint)attempt * 97u), drift = Pal.Hash(h + (uint)_herdsHour * 13u);
+-                    float far = reach * Mathf.Sqrt(Pal.Unit(g)), round = Pal.Unit(g >> 11) * Mathf.Tau;
+-                    at = new Point(herd.At.X + Mathf.Cos(round) * far + (Pal.Unit(drift) - 0.5f) * 3, herd.At.Y + Mathf.Sin(round) * far + (Pal.Unit(drift >> 9) - 0.5f) * 3);
+-                    found = Blocked == null || !Blocked(at);
+-                    for (int o = 0; found && o < placed.Count; o++) found = (placed[o].X - at.X) * (placed[o].X - at.X) + (placed[o].Y - at.Y) * (placed[o].Y - at.Y) >= gap * gap;
+-                }
+-                if (!found) continue;
+-                placed.Add(at);
+-                uint now = Pal.Hash(h + (uint)_herdsHour * 29u);
+-                // By day most have their heads down, some stand and look about, a few lie down. By night nearly all lie.
+-                float mood = Pal.Unit(now >> 7);
+-                var clip = herd.Ploughs ? Figures.Work : night ? (mood < 0.85f ? Figures.Rest : Clip.Idle) : mood < 0.62f ? Figures.Graze : mood < 0.88f ? Clip.Idle : Figures.Rest;
+-                _herd[kind].Add((kind, Main.V(at), Pal.Unit(now) * Mathf.Tau, (0.88f + 0.26f * Pal.Unit(h >> 20)) * (k >= herd.Beasts - herd.Young ? 0.6f : 1), clip, Pal.Unit(h >> 5) * 4, 0.82f + 0.18f * Pal.Unit(h >> 13)));
+-            }
+-        }
+-        for (int i = 0; i < _beasts.Length; i++)
+-        {
+-            _beasts[i].InstanceCount = _herd[i].Count;
+-            _herdBuffer[i] = new float[_herd[i].Count * 20];
+-        }
+-        Graze(0);
+-    }
+-
+     /// <summary>Lets the ground be made out about somebody on foot at night.</summary>
+     public void Eyes(Vector3 at, float dark) => _ground.SetShaderParameter("eyes", new Vector4(at.X, 0, at.Z, dark));
+-    /// <summary>Moves the beasts on by a moment: each goes on with what it is doing, out of step with the others.</summary>
+-    public void Graze(double seconds)
+-    {
+-        _beastClock += seconds;
+-        if (_beastMoves == null) return;
+-        for (int i = 0; i < _beasts.Length; i++)
+-        {
+-            var list = _herd[i];
+-            if (list.Count == 0) continue;
+-            var b = _herdBuffer[i];
+-            for (int n = 0; n < list.Count; n++)
+-            {
+-                var one = list[n];
+-                var m = new Basis(Vector3.Up, one.Turn).Scaled(Vector3.One * one.Size);
+-                float length = _beastMoves.Length(one.Clip);
+-                float phase = (float)((_beastClock / length + one.Start) % 1.0);
+-                int k = n * 20;
+-                b[k] = m.X.X; b[k + 1] = m.Y.X; b[k + 2] = m.Z.X; b[k + 3] = one.At.X;
+-                b[k + 4] = m.X.Y; b[k + 5] = m.Y.Y; b[k + 6] = m.Z.Y; b[k + 7] = one.At.Y;
+-                b[k + 8] = m.X.Z; b[k + 9] = m.Y.Z; b[k + 10] = m.Z.Z; b[k + 11] = one.At.Z;
+-                b[k + 12] = one.Shade; b[k + 13] = one.Shade; b[k + 14] = one.Shade; b[k + 15] = 1;
+-                b[k + 16] = (int)one.Clip; b[k + 17] = phase; b[k + 18] = 0; b[k + 19] = 0;
+-            }
+-            _beasts[i].Buffer = b;
+-        }
+-    }
+-
+     KitBatch Prop(string name)
+     {
+         if (_props.TryGetValue(name, out var batch)) return batch;
+diff --git a/godot/kit/lod_byre.gltf.import b/godot/kit/lod_byre.gltf.import
+new file mode 100644
+index 0000000..8ca1539
+--- /dev/null
++++ b/godot/kit/lod_byre.gltf.import
+@@ -0,0 +1,45 @@
++[remap]
++
++importer="scene"
++importer_version=1
++type="PackedScene"
++uid="uid://bhnoje3k8ttvu"
++path="res://.godot/imported/lod_byre.gltf-b29208ddba34c241b226725a3da2405e.scn"
++
++[deps]
++
++source_file="res://kit/lod_byre.gltf"
++dest_files=["res://.godot/imported/lod_byre.gltf-b29208ddba34c241b226725a3da2405e.scn"]
++
++[params]
++
++nodes/root_type=""
++nodes/root_name=""
++nodes/root_script=null
++mesh_library/use_node_names_as_mesh_names=false
++array_mesh/deduplicate_surfaces=true
++nodes/apply_root_scale=true
++nodes/root_scale=1.0
++nodes/import_as_skeleton_bones=false
++nodes/use_name_suffixes=true
++nodes/use_node_type_suffixes=true
++meshes/ensure_tangents=false
++meshes/generate_lods=false
++meshes/create_shadow_meshes=false
++meshes/light_baking=1
++meshes/lightmap_texel_size=0.2
++meshes/force_disable_compression=true
++skins/use_named_skins=true
++animation/import=false
++animation/fps=30
++animation/trimming=false
++animation/remove_immutable_tracks=true
++animation/import_rest_as_RESET=false
++import_script/path=""
++materials/extract=0
++materials/extract_format=0
++materials/extract_path=""
++_subresources={}
++gltf/naming_version=2
++gltf/embedded_image_handling=1
++gltf/texture_map_mode=1
+diff --git a/godot/kit/lod_byre_long.gltf.import b/godot/kit/lod_byre_long.gltf.import
+new file mode 100644
+index 0000000..0037ac8
+--- /dev/null
++++ b/godot/kit/lod_byre_long.gltf.import
+@@ -0,0 +1,45 @@
++[remap]
++
++importer="scene"
++importer_version=1
++type="PackedScene"
++uid="uid://5rtaidqt7ukg"
++path="res://.godot/imported/lod_byre_long.gltf-33966eab6b4c8680e089831a3f848c59.scn"
++
++[deps]
++
++source_file="res://kit/lod_byre_long.gltf"
++dest_files=["res://.godot/imported/lod_byre_long.gltf-33966eab6b4c8680e089831a3f848c59.scn"]
++
++[params]
++
++nodes/root_type=""
++nodes/root_name=""
++nodes/root_script=null
++mesh_library/use_node_names_as_mesh_names=false
++array_mesh/deduplicate_surfaces=true
++nodes/apply_root_scale=true
++nodes/root_scale=1.0
++nodes/import_as_skeleton_bones=false
++nodes/use_name_suffixes=true
++nodes/use_node_type_suffixes=true
++meshes/ensure_tangents=false
++meshes/generate_lods=false
++meshes/create_shadow_meshes=false
++meshes/light_baking=1
++meshes/lightmap_texel_size=0.2
++meshes/force_disable_compression=true
++skins/use_named_skins=true
++animation/import=false
++animation/fps=30
++animation/trimming=false
++animation/remove_immutable_tracks=true
++animation/import_rest_as_RESET=false
++import_script/path=""
++materials/extract=0
++materials/extract_format=0
++materials/extract_path=""
++_subresources={}
++gltf/naming_version=2
++gltf/embedded_image_handling=1
++gltf/texture_map_mode=1
+diff --git a/godot/kit/lod_byre_small.gltf.import b/godot/kit/lod_byre_small.gltf.import
+new file mode 100644
+index 0000000..1bb4e1f
+--- /dev/null
++++ b/godot/kit/lod_byre_small.gltf.import
+@@ -0,0 +1,45 @@
++[remap]
++
++importer="scene"
++importer_version=1
++type="PackedScene"
++uid="uid://cnllrl1te3k6a"
++path="res://.godot/imported/lod_byre_small.gltf-601cb6d9c7c67e7137957c1f719215de.scn"
++
++[deps]
++
++source_file="res://kit/lod_byre_small.gltf"
++dest_files=["res://.godot/imported/lod_byre_small.gltf-601cb6d9c7c67e7137957c1f719215de.scn"]
++
++[params]
++
++nodes/root_type=""
++nodes/root_name=""
++nodes/root_script=null
++mesh_library/use_node_names_as_mesh_names=false
++array_mesh/deduplicate_surfaces=true
++nodes/apply_root_scale=true
++nodes/root_scale=1.0
++nodes/import_as_skeleton_bones=false
++nodes/use_name_suffixes=true
++nodes/use_node_type_suffixes=true
++meshes/ensure_tangents=false
++meshes/generate_lods=false
++meshes/create_shadow_meshes=false
++meshes/light_baking=1
++meshes/lightmap_texel_size=0.2
++meshes/force_disable_compression=true
++skins/use_named_skins=true
++animation/import=false
++animation/fps=30
++animation/trimming=false
++animation/remove_immutable_tracks=true
++animation/import_rest_as_RESET=false
++import_script/path=""
++materials/extract=0
++materials/extract_format=0
++materials/extract_path=""
++_subresources={}
++gltf/naming_version=2
++gltf/embedded_image_handling=1
++gltf/texture_map_mode=1
+diff --git a/src/LivingWorld.Sim/Realm/RealmFieldwork.cs b/src/LivingWorld.Sim/Realm/RealmFieldwork.cs
+new file mode 100644
+index 0000000..0ac5021
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmFieldwork.cs
+@@ -0,0 +1,138 @@
++namespace LivingWorld.Sim;
++
++/// <summary>
++/// How work on the land and the keeping of beasts look hour by hour. The land settles a day at a time: this says how far along the furrows somebody is at
++/// ten, how much of the strip lies turned by noon, and when the cattle are let out.
++/// </summary>
++public sealed partial class RealmFrames
++{
++    /// <summary>How fast they go at it, in metres an hour: behind a plough, and with the dung cart.</summary>
++    const double Ploughs = 620, Carts = 900;
++    /// <summary>When a day in the fields begins and ends, for a strip nobody is seen on.</summary>
++    const double FieldsFrom = 7.5, FieldsUntil = 16.5;
++
++    /// <summary>Somebody's day on the land: what they do on which strip, one after another, and how far along the furrows they have got.</summary>
++    sealed class Toil
++    {
++        public (Croft On, Tillage Does)[] Parts = Array.Empty<(Croft, Tillage)>(); public double From, Until, Along; public int Way = 1, Seed, Stood = -1; public bool Cart;
++    }
++    readonly Dictionary<Croft, (double From, double Until)> _hours = new(); bool _busy; int _at;
++    static string Task(Toil t) => t.Parts[0].Does switch { Tillage.Clear => "stumps to grub up", Tillage.Plough => "ploughing and sowing", Tillage.Weed => "weeding the corn", Tillage.Reap => "cutting the corn", _ => "carting out the dung" };
++
++    static bool There(Croft x) => x.In is { } c && x.K >= c.Low && x.K - c.Low < c.Strips.Count && c.Strips[x.K - c.Low] == x;
++    static (double A, double B) Furrows(Croft x) { var (l, h) = (x.In.Line(x.K), x.In.Line(x.K + 1)); double a = Math.Max(l.A, h.A) + 0.8, b = Math.Min(l.B, h.B) - 0.8; return a < b ? (a, b) : ((a + b) / 2 - 0.1, (a + b) / 2 + 0.1); }
++    /// <summary>How far across a strip the edge of what is done lies while one goes on with it, from 0 to 1.</summary>
++    double Reached(Croft x, Tillage does, double hour, int seed)
++    {
++        double part = PartOf(x, hour);
++        return Math.Clamp(does switch
++        {
++            Tillage.Plough => x.WasSown + (Math.Min(1, x.Sown) - x.WasSown) * part, Tillage.Reap => x.WasReaped + (Math.Min(1, x.Reaped) - x.WasReaped) * part,
++            Tillage.Dung => (x.WasDunged + (x.Dunged - x.WasDunged) * part) / Math.Max(0.01, Math.Max(0.2, x.Dunged)), _ => (World.Own(seed, 3, 41) + part) % 1
++        }, 0.06, 0.94);
++    }
++    double PartOf(Croft x, double hour) { var (from, until) = _hours.TryGetValue(x, out var w) ? w : (FieldsFrom, FieldsUntil); return Math.Clamp((hour - from) / Math.Max(0.5, until - from), 0, 1); }
++
++    /// <summary>What somebody who has been on the land today does there from one hour to another, or null if they have not.</summary>
++    Toil? ToilOf(Soul p, Family f, int day, double from, double until)
++    {
++        var parts = p.Tilled.Where(t => There(t.On)).ToArray(); if (parts.Length == 0) return null; until = Math.Max(until, from + 1);
++        for (int i = 0; i < parts.Length; i++)
++        {
++            double a = from + (until - from) * i / parts.Length, b = from + (until - from) * (i + 1) / parts.Length; var x = parts[i].On;
++            _hours[x] = _hours.TryGetValue(x, out var had) ? (Math.Min(had.From, a), Math.Max(had.Until, b)) : (a, b);
++        }
++        var (lo, hi) = Furrows(parts[0].On); int seed = p.Seed + day * 13;
++        return new Toil { Parts = parts, From = from, Until = until, Seed = seed, Along = lo + (hi - lo) * World.Own(seed, 1, 41), Way = World.Own(seed, 2, 41) < 0.5 ? 1 : -1, Cart = f.HasCart && f.Draws && f.Trip == null };
++    }
++    Point StartOf(Toil t) => t.Parts[0].On is var x ? x.In.On(t.Along, (x.K + Reached(x, t.Parts[0].Does, t.From, t.Seed)) * x.In.Broad) : default;
++
++    /// <summary>The next stretch of it: up and down the furrows behind the plough, or a few steps on along the row and to work again. Null when they stay where they are.</summary>
++    Errand? Step(Being b, Toil toil, double t, double end)
++    {
++        if (end - t < 0.03) return null; int i = Math.Clamp((int)((t - toil.From) / (toil.Until - toil.From) * toil.Parts.Length), 0, toil.Parts.Length - 1); var (x, does) = toil.Parts[i]; if (!There(x)) return null;
++        var (lo, hi) = Furrows(x); double broad = x.In.Broad; Point On(double along, double hour) => x.In.On(along, (x.K + Reached(x, does, hour, toil.Seed)) * broad); var path = new List<Point> { b.At }; double metres = 0; toil.Along = Math.Clamp(toil.Along, lo, hi);
++        if (does is Tillage.Plough or Tillage.Dung)
++        {
++            double pace = does == Tillage.Plough ? Ploughs : Carts, goes = pace * (end - t); if (Map.Distance(b.At, On(toil.Along, t)) > 1.5) Add(On(toil.Along, t));
++            for (int turns = 0; metres < goes - 0.2 && turns < 80; turns++)
++            {
++                double goal = toil.Way > 0 ? hi : lo, left = Math.Abs(goal - toil.Along), go = Math.Min(left, goes - metres); toil.Along += toil.Way * go; if (go > 0.02) Add(On(toil.Along, t + metres / pace)); if (go < left - 1e-6) break;
++                // Round at the headland, and back beside the furrow that is turned.
++                toil.Way = -toil.Way; if (hi - lo < 1) break;
++            }
++            return path.Count < 2 || metres < 0.5 ? null : new Errand { Leaves = t, Path = path, Until = metres, To = path[^1], Pace = metres / (end - t), Cart = does == Tillage.Dung && toil.Cart, Steps = true };
++        }
++        int now = (int)(t * 2); if (toil.Stood == now) return null; toil.Stood = now;
++        double on = 1.2 + 2.6 * World.Own(toil.Seed, now, 42); if (toil.Along + toil.Way * on > hi || toil.Along + toil.Way * on < lo) toil.Way = -toil.Way; toil.Along = Math.Clamp(toil.Along + toil.Way * on, lo, hi); Add(On(toil.Along, t));
++        return metres < 0.3 ? null : new Errand { Leaves = t, Path = path, Until = metres, To = path[^1], Works = true, Pace = 1400, Steps = true };
++        void Add(Point q) { metres += Map.Distance(path[^1], q); path.Add(q); }
++    }
++
++    // ---- beasts through the day ----
++
++    readonly Dictionary<int, Point?> _stands = new(); Herd[] _herdsNow = Array.Empty<Herd>();
++    /// <summary>Where a family's beasts stand by day: before their shed if there is room there, or by the house.</summary>
++    Point? StandsBy(Family f, Settlement s)
++    {
++        if (_stands.TryGetValue(f.Id, out var at)) return at;
++        if (f.Byre is { } shed) for (double off = 4; off < 9 && at == null; off += 2) if (YardFree(Structure.Before(shed.Place, off), s)) at = Structure.Before(shed.Place, off);
++        return _stands[f.Id] = at ?? YardOf(f, s);
++    }
++    /// <summary>When a household lets its beasts out of the shed and brings them in again. In winter they stay in, but for an hour about noon on a fair day.</summary>
++    static (double Out, double In) Lets(Family f, int day)
++    {
++        double R(int n) => World.Own(f.Id, day, 110 + n);
++        return day % World.DaysPerYear >= 90 ? R(0) < 0.45 ? (11 + R(1), 13 + 1.5 * R(2)) : (25, 25) : (6 + 1.6 * R(1), 17 + 2.4 * R(2));
++    }
++    /// <summary>Whoever of a household sees to the beasts in the shed today: somebody with nothing else on, or one of the older children, or whose turn it is.</summary>
++    int Tender(Family f, int day, Dictionary<int, Counter> minding)
++    {
++        if (f.Byre == null || f.Housed < 0.5) return -1; var r = Realm; int who = -1; double most = double.MinValue;
++        foreach (int i in f.Members)
++        {
++            var p = r.Souls[i]; if (p.Sick || p.Years(day) is < 8 or > 72 || f.Trip?.Who == i || f.Went?.Who == i || minding.ContainsKey(i) || p.Doing == Doing.Travel || p.Acting == Job.Guard) continue;
++            double fit = (p.Doing == Doing.Rest || p.AtHome ? 1 : 0) + (p.Years(day) < 14 ? 0.4 : 0) + 0.8 * World.Own(p.Seed, day, 120); if (fit > most) { most = fit; who = i; }
++        }
++        return who;
++    }
++
++    /// <summary>The beasts as they are in one hour: before the plough only while somebody ploughs, in their stalls by night and in winter, and out on the grass or by the house between.</summary>
++    Herd[] HerdsAt(int hour, int day)
++    {
++        var r = Realm; var all = new List<Herd>(_still.Herds.Length + 8); var taken = new Dictionary<int, int>();
++        foreach (var h in _still.Herds)
++        {
++            if (h.Family < 0) { all.Add(h); continue; }
++            var f = r.Families[h.Family]; var x = h;
++            if (h.Ploughs)
++            {
++                if (_beings.TryGetValue(h.Herder, out var b) && !b.Hidden && (b.Toil?.Parts.Any(t => t.Does == Tillage.Plough) ?? b.Going?.Toil != null)) { all.Add(h with { At = b.At }); continue; }
++                if (StandsBy(f, r.Places[f.Place]) is not { } home && f.Byre == null) continue; x = h with { Ploughs = false, Herder = -1, Reach = 2, At = StandsBy(f, r.Places[f.Place]) ?? f.Byre!.Place.At };
++            }
++            if (f.Byre is not { } shed) { all.Add(x); continue; }
++            var (lets, brings) = Lets(f, day); bool inside = hour + 0.5 < lets || hour + 0.5 >= brings; int from = taken.GetValueOrDefault(f.Id), fit = inside ? Math.Clamp(Structure.Stalls(shed.Plan) - from, 0, x.Beasts) : 0; taken[f.Id] = from + x.Beasts;
++            if (fit > 0) all.Add(x with { At = shed.Place.At, Beasts = fit, Young = Math.Max(0, x.Young - (x.Beasts - fit)), Byre = shed.Id, Stall = from });
++            if (fit < x.Beasts) all.Add(x with { Beasts = x.Beasts - fit, Young = Math.Min(x.Young, x.Beasts - fit) });
++        }
++        if (!_herdsNow.AsSpan().SequenceEqual(all.ToArray())) _herdsNow = all.ToArray(); return _herdsNow;
++    }
++
++    // ---- the strips ----
++
++    /// <summary>What a strip looks like at an hour: what is done of it lies one way, and what is not another.</summary>
++    Strip[] Lies(Croft x, float from, float to, int day, double hour)
++    {
++        int who = x.Holder != null ? -2 : x.Family, doy = day % World.DaysPerYear; bool theirs = x.Holder != null; byte bare = (byte)(x.Idle > 0 ? 4 : x.Dunged > 0.02 ? 7 : 0), done, not; double part;
++        double At(double was, double now) { now = Math.Min(1, now); if (theirs || was == now) return now; _busy = true; return was + (now - was) * PartOf(x, hour); }
++        byte grown = (byte)(doy < 24 ? 1 : doy < 40 ? 5 : doy < 60 ? 2 : 3);
++        if (doy < 30) { part = At(x.WasSown, x.Sown); done = grown; not = bare; }
++        else if (doy >= 90) { part = At(x.WasDunged, x.Dunged) / Math.Max(0.12, x.Dunged); done = 7; not = (byte)(x.Sown <= 0 && x.Idle > 0 ? 4 : 0); if (x.Dunged <= 0) part = 0; }
++        else if (x.Sown <= 0) { part = 0; done = 0; not = (byte)(x.Idle > 0 || doy >= 40 ? 4 : bare); }
++        else { part = At(x.WasReaped, x.Reaped); done = (byte)(day - x.CutOn < 9 || x.CutOn < 0 || x.CutOn > day ? 6 : 0); not = grown; if (x.Sown < 0.999 && part <= 0.001) { part = 1 - x.Sown; done = 4; } }
++        // A furrow at a time, as the plough and the sickle go.
++        int rows = Math.Max(1, (int)Math.Ceiling((to - from) / 1.3f)); if (part is > 0 and < 1) part = Math.Floor(part * rows + 1e-6) / rows;
++        if (part <= 0.001) return new[] { new Strip(who, from, to, not) }; if (part >= 0.999) return new[] { new Strip(who, from, to, done) };
++        float half = from + (to - from) * (float)part; return new[] { new Strip(who, from, half, done), new Strip(who, half, to, not) };
++    }
++}
+diff --git a/src/LivingWorld.Sim/Realm/RealmFrames.cs b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+index e74dc8d..6ad5d75 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFrames.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+@@ -10,8 +10,9 @@ public readonly record struct Bed(Point At, double Facing, float Size, byte Stat
+ /// <summary>
+ /// Beasts that keep together. At grass they are everybody's in one herd, so <paramref name="Family"/> is -1 and <paramref name="Herder"/> is the soul who
+ /// minds them, or -1 for strays. By a house they are that family's. Oxen are always a family's: at the plough with the soul who drives them, or by the house. <paramref name="Reach"/> is how far from the middle they spread, in metres. The last <paramref name="Young"/> of the beasts are not grown.
++/// In a shed they stand side by side from stall <paramref name="Stall"/> on, in the <see cref="Work"/> whose number is <paramref name="Byre"/>.
+ /// </summary>
+-public readonly record struct Herd(Point At, int Beasts, Beast Kind, int Family, int Herder, float Reach, bool Ploughs = false, int Young = 0);
++public readonly record struct Herd(Point At, int Beasts, Beast Kind, int Family, int Herder, float Reach, bool Ploughs = false, int Young = 0, int Byre = -1, int Stall = 0);
+ /// <summary>A bridge people have built, from bank to bank.</summary>
+ public readonly record struct Crossing(Point A, Point B);
+ /// <summary>A building that is nobody's house. <paramref name="Place"/> is its middle and the way its front looks; the first <paramref name="Standing"/> of its pieces are up.</summary>
+@@ -26,7 +27,7 @@ public readonly record struct Field(Point At, double Facing, float Wide, float D
+ /// Edge is its outline in order round it; it may be hollow in places. Edge and Strips are the same arrays until something in them changes.
+ /// </summary>
+ public readonly record struct OpenField(int Id, int Place, Point At, double Facing, Point[] Edge, Strip[] Strips);
+-/// <summary>One family's strip, -2 for a played person's, or nobody's if Family is -1, between two distances across the furrows from the field's At, counted along (-sin Facing, cos Facing). State: 0 stubble, 1 ploughed, 2 growing, 3 ripe, 4 left to grass.</summary>
++/// <summary>One family's strip, -2 for a played person's, or nobody's if Family is -1, between two distances across the furrows from the field's At, counted along (-sin Facing, cos Facing). State: 0 stubble, 1 ploughed, 2 growing, 3 ripe, 4 left to grass, 5 in young shoots, 6 cut, with the sheaves standing on it, 7 dunged.</summary>
+ public readonly record struct Strip(int Family, float From, float To, byte State);
+ /// <summary>A stall somebody has set up today, and what most of it is. Family is below 0 for a player's: -1 less the number of the <see cref="Booth"/>.</summary>
+ public readonly record struct Counter(Point At, double Facing, Ware Sells, int Family);
+@@ -38,7 +39,7 @@ public readonly record struct Camp(int Id, string Name, Point Centre, int Trolls
+ /// Steps a <see cref="Realm"/> and turns it into hours to draw. The land's business is settled a day at a time; this gives each
+ /// person hours for what they did that day, by their own habits, and walks them there and back. Nobody ever jumps, except when time is skipped.
+ /// </summary>
+-public sealed class RealmFrames
++public sealed partial class RealmFrames
+ {
+     public readonly Realm Realm;
+     /// <summary>The person whose diary to keep. A view may set this from its own thread: each hour reads it once.</summary>
+@@ -49,12 +50,13 @@ public sealed class RealmFrames
+     {
+         public double Leaves; public Point To; public bool Inside, Works, Cart; public Point? Faces; public string Says = "";
+         public List<Point>? Path; public double From, Until;       // for a stretch of a longer road
++        public double Pace; public bool Steps; public Toil? Toil;      // at work on the land: how fast, and what is to be done there
+     }
+     sealed class Being
+     {
+         public Point At; public bool Hidden, Works, Cart; public float Facing; public double Pace;
+         public readonly Queue<Errand> Day = new();
+-        public Errand? Going; public List<Point>? Path; public double Gone, Until;
++        public Errand? Going; public Toil? Toil; public List<Point>? Path; public double Gone, Until;
+     }
+     readonly Dictionary<int, Being> _beings = new();
+     readonly Dictionary<(int Place, int Family), (Point At, double Facing, int Day)> _pitches = new();
+@@ -75,7 +77,7 @@ public sealed class RealmFrames
+             // The rest of today is over already, as far as anybody's business goes.
+             int run = _hour > 0 ? days - 1 : days; _hour = total % 24;
+             for (int i = 0; i < run; i++) { Realm.StepDay(); if (until?.Invoke(Realm) ?? false) break; }
+-            _beings.Clear(); if (_hour > 0) Dawn();
++            _beings.Clear(); _at = _hour; if (_hour > 0) Dawn();
+             for (int h = 0; h < _hour; h++) foreach (var b in _beings.Values) Hour(b, h, default, null);
+             if (_hour > 0) { Realm.StrikesBy(_hour - 1); foreach (var x in _fights) if (x.Hour < _hour) foreach (int i in x.Fallen) _beings.Remove(i); }
+         }
+@@ -90,7 +92,7 @@ public sealed class RealmFrames
+         Realm.StrikesBy(_hour);
+         var r = Realm; int day = r.Day - 1;
+         // Where a place has thought again since the morning about standing, because somebody said they would stand with it or took that back, people go where they now mean to be.
+-        for (int i = 0; i < _fights.Count && i < _mustered.Count; i++) if (_fights[i].Hour > _hour && _fights[i].Defenders.Count != _mustered[i]) { Muster(_fights[i], day, true); _mustered[i] = _fights[i].Defenders.Count; _stirred = true; } if (_held != Held()) Sown(day);
++        for (int i = 0; i < _fights.Count && i < _mustered.Count; i++) if (_fights[i].Hour > _hour && _fights[i].Defenders.Count != _mustered[i]) { Muster(_fights[i], day, true); _mustered[i] = _fights[i].Defenders.Count; _stirred = true; } _at = _hour; if (_busy || _held != Held()) Sown(day);
+         var f = new Frame
+         {
+             Day = day, Hour = _hour, Season = day % World.DaysPerYear / 30, Population = r.People, DiaryOf = following,
+@@ -105,6 +107,7 @@ public sealed class RealmFrames
+             var p = r.Souls[id]; bool grown = p.Grown(day), troll = p.Clan >= 0; var job = !grown ? Job.None : p.Doing == Doing.Rest || p.Acting == Job.None ? p.Calling : p.Acting;
+             walkers[n++] = Hour(b, _hour, new Walker { Id = id, Job = job, Hooded = r.HoodUp(p, _hour), Look = troll ? p.Calling == Job.Warrior || _stays.Contains(id) && _cornered.Contains(p.Clan) ? Look.TrollWarrior : Look.Troll : !grown ? Look.Child : p.Calling == Job.Guard ? Look.Guard : Look.Commoner, FallsAt = 2, Lane = true, Size = troll && p.Years(day) < 14 ? 0.4f + 0.6f * p.Years(day) / 14 : 1, Across = (float)((World.Own(p.Seed, 15) - 0.5) * 2.2) }, id == following ? _diary : null);
+         }
++        f.Herds = HerdsAt(_hour, day);
+         foreach (var x in f.Fights)
+         {
+             var fell = x.Fallen.ToHashSet(); var sides = new HashSet<int>(x.Trolls.Concat(x.Defenders));
+@@ -146,10 +149,15 @@ public sealed class RealmFrames
+         {
+             if (b.Going == null)
+             {
+-                if (!b.Day.TryPeek(out var next)) break;
+-                double leaves = Math.Max(next.Leaves, t); if (leaves >= end - 0.02) break;
+-                if (begun && b.Hidden) break;       // indoors until the hour is out
+-                b.Day.Dequeue();
++                bool more = b.Day.TryPeek(out var next); double leaves = t;
++                if (b.Toil is { } toil && !b.Hidden && Step(b, toil, t, more ? Math.Min(end, next!.Leaves) : end) is { } on_) next = on_;
++                else
++                {
++                    if (!more) break;
++                    leaves = Math.Max(next!.Leaves, t); if (leaves >= end - 0.02) break;
++                    if (begun && b.Hidden) break;       // indoors until the hour is out
++                    b.Day.Dequeue(); b.Toil = null;
++                }
+                 var way = next.Path ?? (Map.Distance(b.At, next.To) < 1 ? null : Realm.Way(b.At, next.To));
+                 if (next.Says != "") diary?.Add($"{(int)leaves:00}:{(int)(leaves % 1 * 60):00}  {next.Says}");
+                 if (way == null || way.Count < 2) { Arrive(next); if (b.Hidden != w.HiddenBefore && !begun) { w.HiddenBefore = b.Hidden; } continue; }
+@@ -163,19 +171,20 @@ public sealed class RealmFrames
+                 }
+                 t = leaves;
+             }
+-            double can = (end - t) * pace, left = b.Until - b.Gone, step = Math.Min(can, left);
+-            b.Gone += step; walked += step; t += step / pace;
++            double goes = b.Going.Pace > 0 ? b.Going.Pace : pace, can = (end - t) * goes, left = b.Until - b.Gone, step = Math.Min(can, left);
++            b.Gone += step; walked += step; t += step / goes;
+             if (step < left - 1e-6) { b.At = TownPlan.Along(b.Path!, b.Gone); t = end; break; }
+             var there = b.Going; b.At = there.Path != null ? TownPlan.Along(there.Path, there.Until) : there.To; b.Going = null; b.Path = null; Arrive(there);
+         }
+         if (b.Cart) { w.Look = Look.Carter; w.ByHorse = Realm.Families[Realm.Souls[w.Id].Family].Horses > 0; }
+         w.To = b.At; w.HiddenAfter = b.Hidden; if (path == null) { w.Works = b.Works; w.Facing = b.Facing; if (b.Going == null) b.Cart = false; return w; }
++        if (b.Toil != null) { w.Lane = false; w.Across = 0; }        // in the furrow, and not to one side of it
+         w.Path = path; w.Metres1 = w.Metres0 + walked; w.Stop = (float)Math.Clamp(t - hour, w.Start + 0.001, 1); w.Works = b.Works && b.Going == null; w.Facing = b.Facing;
+         return w;
+ 
+         void Arrive(Errand e)
+         {
+-            b.Hidden = e.Inside; b.Works = e.Works;
++            b.Hidden = e.Inside; b.Works = e.Works; if (!e.Steps) b.Toil = e.Toil;
+             if (e.Faces is { } to) b.Facing = (float)Math.Atan2(to.Y - b.At.Y, to.X - b.At.X);
+         }
+     }
+@@ -187,7 +196,7 @@ public sealed class RealmFrames
+         var r = Realm; r.StepDay(); int day = r.Day - 1;
+         foreach (int id in _beings.Keys.ToArray()) if (r.Souls[id] is { Alive: false } gone && gone.FellDay != day) _beings.Remove(id);
+         _fights = r.Fights.AsEnumerable().Reverse().TakeWhile(x => x.Day == day).ToList();
+-        Settle(day);
++        _hours.Clear(); _stands.Clear(); Settle(day);
+         var counters = new List<Counter>(); var minding = new Dictionary<int, Counter>();
+         // A clerk is paid to stand at the stall that hired them: it is set up first, and their own household's goes without them that day.
+         foreach (var b in r.Booths)
+@@ -468,6 +477,7 @@ public sealed class RealmFrames
+     void Plan(Family f, int day, List<Counter> counters, Dictionary<int, Counter> minding, ILookup<int, Family> shops)
+     {
+         var r = Realm; var s = r.Places[f.Place]; var home = r.HomeOf(f); bool feast = day % 7 == Realm.MarketDay(s.Market), winter = day % World.DaysPerYear >= 90;
++        int tends = Tender(f, day, minding); var shedAt = f.Byre is { } shed_ ? Structure.Before(shed_.Place, 0.9) : home;
+         // One of them does the buying, and one fetches the water.
+         bool near = s.Market.Seat == s.Id, market = near || f.Marketed == day && Map.Distance(s.Centre, r.Places[s.Market.Seat].Centre) < 9000; int buyer = -1, water = -1; double b0 = 9, w0 = 9;
+         foreach (int id in f.Members)
+@@ -483,7 +493,7 @@ public sealed class RealmFrames
+             if (!_beings.TryGetValue(id, out var b)) { _beings[id] = b = new Being { At = home, Hidden = true }; if (f.CameBy is { Count: > 1 } road) { double all = TownPlan.Length(road), from = Math.Max(0, all - 2600); b.At = TownPlan.Along(road, from); b.Day.Enqueue(new Errand { Leaves = 9 + R(0), Path = road, From = from, Until = all, To = s.Centre, Cart = p.Grown(day) && !p.Woman, Says = $"Comes down the road to {s.Name}" }); b.Day.Enqueue(new Errand { Leaves = 9 + R(0), To = home, Inside = true, Says = r.HomeOf(f) == home && f.Home == null ? "Pitches the tent" : "Comes to the house" }); } }
+             // Whatever yesterday left undone is dropped, unless they are on their way.
+             else b.Day.Clear();
+-            b.Pace = Map.WalkMetresPerHour * (0.88 + 0.3 * who.Brisk) * (age is < 10 or > 60 ? 0.8 : 1);
++            b.Toil = null; b.Pace = Map.WalkMetresPerHour * (0.88 + 0.3 * who.Brisk) * (age is < 10 or > 60 ? 0.8 : 1);
+             double wake = 5 + 2.6 * (1 - who.Early) + 0.7 * R(1) + (winter ? 0.7 : 0), quits = 15.2 + 2.6 * who.Diligent + 0.8 * R(2) - (winter ? 0.8 : 0), at = wake;
+             void Go(double leaves, Point to, bool inside, string says, bool works = false, Point? faces = null) { at = Math.Max(at, leaves); b.Day.Enqueue(new Errand { Leaves = at, To = to, Inside = inside, Works = works, Faces = faces, Says = says }); }
+             if (f.Went is { } went && went.Who == id || f.Trip?.Who == id && f.Trip.Packed && !(f.Trip.Stays >= 0 && minding.ContainsKey(id))) { Road(b, f, id, wake, home); continue; }
+@@ -491,6 +501,7 @@ public sealed class RealmFrames
+             if (age < 5) { if (Map.Distance(b.At, home) > 1) Go(wake, home, true, ""); continue; }
+ 
+             if (id == water) { var well = f.WaterFrom != Spring.None && f.WaterFar < 1600 ? f.WaterAt : s.Works.Exists(w => w.Plan == "well" && w.Done) ? s.Centre : s.Lie.Far[(int)Haunt.Water] < 900 ? s.Lie.At[(int)Haunt.Water] : s.Centre; Go(at + 0.1, Map.About(well, 2.2, p.Seed + day), false, "Goes for water", faces: well); Go(at + 0.05 + 0.1 * R(3), home, true, ""); }
++            if (id == tends) { Go(winter ? at + 0.2 : Math.Max(at + 0.1, Lets(f, day).Out - 0.15), shedAt, false, winter ? "Mucks out the shed" : "Lets the beasts out", true, f.Byre!.Place.At); Go(at + (winter ? 0.6 : 0.3), home, true, ""); }
+             if (feast && age > 6 && !winter | R(4) < 0.7 && s.Works.FirstOrDefault(w => w.Plan == "chapel" && w.Done) is { } chapel && R(5) < 0.75 - 0.4 * who.Restless) { Go(8.6 + 0.6 * R(6), chapel.Place.At, true, "Goes to chapel"); at += 1.2; }
+ 
+             if (minding.TryGetValue(id, out var c))
+@@ -506,6 +517,7 @@ public sealed class RealmFrames
+                 string what = p.Doing switch { Doing.Forage => p.Acting == Job.Fisher ? "Goes fishing for supper" : "Goes gathering, for want of food", Doing.CutWood => "Goes to the woods for timber", Doing.Build => "Works on the family's own house", Doing.Boon => "Lends a hand with what the place is building", _ => p.Acting == Job.Farmer ? "Goes to the fields" : $"Goes to work as {(Callings.Of(p.Acting) is { } l ? "aeiou".Contains(l.Name[0]) ? "an " + l.Name : "a " + l.Name : "a hand")}" };
+                 if (p.For >= 0 && r.Families[p.For] is { Gone: false } boss) what = $"Goes to {(p.Doing == Doing.CutWood ? "cut wood" : p.Acting == Job.Healer ? "sit with the sick" : p.Acting != Job.Farmer ? $"work as a {Callings.Of(p.Acting)?.Name}" : day % World.DaysPerYear < 30 ? "plough" : "harvest")} for the {r.NameOf(boss)} family";
+                 if (p.AtHome) { var own = r.Works.Find(w => w.Owner == f.Id && w.Done && w.Plan is "windmill" or "inn" or "waystation" or "sawmill"); if (p.Acting == Job.Priest) own = s.Works.Find(w => w.Plan == "chapel" && w.Done); if (own != null) { Go(at + 0.5, own.Place.At, true, what); at = quits; Go(quits, home, true, "Comes home"); } }
++                else if (p.Acting == Job.Farmer && ToilOf(p, f, day, at + 0.6 + 0.5 * R(7), Math.Max(at + 2.5, quits)) is { } toil) { b.Day.Enqueue(new Errand { Leaves = at += 0.3 + 0.5 * R(7), To = StartOf(toil), Works = true, Says = $"{what}: {Task(toil)}", Toil = toil }); at = Math.Max(at + 2.5, quits); Go(quits, home, true, "Comes home"); }
+                 else { Go(at + 0.3 + 0.5 * R(7), p.At, false, what, true, Map.About(p.At, 3, p.Seed + day)); at = Math.Max(at + 2.5, quits); Go(quits, home, true, "Comes home"); }
+             }
+             if (id == buyer)
+@@ -520,6 +532,7 @@ public sealed class RealmFrames
+                 }
+                 if (went_) Go(at, home, true, "");
+             }
++            if (id == tends && at < 20.5) { double brings = Lets(f, day).In is < 24 and var late ? late : 16.5 + 1.5 * R(45); Go(Math.Max(at, brings - 0.15), shedAt, false, winter ? "Feeds the beasts in the shed" : "Brings the beasts in for the night", true, f.Byre!.Place.At); Go(at + 0.4 + 0.3 * R(46), home, true, ""); }
+             if (age < 16 || at > 20) continue;
+             // The evening is their own.
+             double free = Math.Max(at + 0.5, 16.8 + 1.6 * R(35));
+@@ -594,10 +607,10 @@ public sealed class RealmFrames
+                 if (f.Oxen > 0 && f.Trip == null)
+                 {
+                     // Before the plough of whoever had them last, and home by the house on any other day.
+-                    if (f.Drove >= 0 && r.Souls[f.Drove].Alive) all.Add(new(r.Souls[f.Drove].At, f.Oxen, Beast.Ox, f.Id, f.Drove, 3, true)); else if (YardOf(f, s) is { } stands) all.Add(new(stands, f.Oxen, Beast.Ox, f.Id, -1, 2));
++                    if (f.Drove >= 0 && r.Souls[f.Drove].Alive) all.Add(new(r.Souls[f.Drove].At, f.Oxen, Beast.Ox, f.Id, f.Drove, 3, true)); else if (StandsBy(f, s) is { } stands) all.Add(new(stands, f.Oxen, Beast.Ox, f.Id, -1, 2));
+                 }
+-                if (f.Horses + f.Foals.Count > 0 && (f.Trip == null || f.Foals.Count + f.Horses > 1) && YardOf(f, s) is { } stable) all.Add(new(stable, f.Horses + f.Foals.Count - (f.Trip == null ? 0 : 1), Beast.Horse, f.Id, -1, 2.5f, false, f.Foals.Count));
+-                if (n <= 0 || YardOf(f, s) is not { } at) continue;
++                if (f.Horses + f.Foals.Count > 0 && (f.Trip == null || f.Foals.Count + f.Horses > 1) && StandsBy(f, s) is { } stable) all.Add(new(stable, f.Horses + f.Foals.Count - (f.Trip == null ? 0 : 1), Beast.Horse, f.Id, -1, 2.5f, false, f.Foals.Count));
++                if (n <= 0 || StandsBy(f, s) is not { } at) continue;
+                 int wood = 0, rock = 0, cells = 0; foreach (int c in Land.Round(at, 120)) { cells++; if (r.Land.Trees[c] > 60) wood++; if (r.Land.Kind[c] == Terrain.Rock) rock++; }
+                 double own = World.Own(f.Id, 3, 98) * cells; all.Add(new(at, n, own < rock * 2 ? Beast.Goat : own < rock * 2 + wood * 1.5 ? Beast.Pig : Beast.Cow, f.Id, -1, (float)(1 + 0.8 * Math.Sqrt(n))));
+             }
+@@ -616,8 +629,9 @@ public sealed class RealmFrames
+         Point? got = null; double turn = 2 * Math.PI * World.Own(f.Id, 4, 98);
+         for (int i = 0; i < 48 && got == null; i++) { double far = 7 + i / 12 * 5, a = turn + i % 12 * Math.PI / 6; var q = new Point(home.X + far * Math.Cos(a), home.Y + far * Math.Sin(a)); if (Free(q)) got = q; }
+         _yards[f.Id] = (home, got); return got;
+-        bool Free(Point p) => !Realm.Land.Wet(p) && s.Streets.Open(p) && !s.Streets.OnPlot(p, 2.5) && Map.Distance(p, s.Centre) > s.Streets.SquareAt(Math.Atan2(p.Y - s.Centre.Y, p.X - s.Centre.X)) + 2 && !Realm.Fields.Any(x => Within(x.Edge, p)) && !Realm.Families.Any(o => !o.Gone && o.Place == s.Id && !Realm.Roofed(o) && Map.Distance(o.Tent.At, p) < 4);
++        bool Free(Point p) => YardFree(p, s);
+     }
++    bool YardFree(Point p, Settlement s) => !Realm.Land.Wet(p) && s.Streets.Open(p) && !s.Streets.OnPlot(p, 2.5) && Map.Distance(p, s.Centre) > s.Streets.SquareAt(Math.Atan2(p.Y - s.Centre.Y, p.X - s.Centre.X)) + 2 && !Realm.Fields.Any(x => Within(x.Edge, p)) && !Realm.Families.Any(o => !o.Gone && o.Place == s.Id && !Realm.Roofed(o) && Map.Distance(o.Tent.At, p) < 4);
+     static bool Within(Point[] edge, Point p)
+     {
+         bool inside = false; for (int i = 0, j = edge.Length - 1; i < edge.Length; j = i++) if (edge[i].Y > p.Y != edge[j].Y > p.Y && p.X < (edge[j].X - edge[i].X) * (p.Y - edge[i].Y) / (edge[j].Y - edge[i].Y) + edge[i].X) inside = !inside; return inside;
+@@ -633,16 +647,13 @@ public sealed class RealmFrames
+     /// <summary>The fields as they lie. It is looked at each morning, and again within the day when a played person has ploughed or reaped.</summary>
+     void Sown(int day)
+     {
+-        var r = Realm; int spring = day % World.DaysPerYear; _held = Held(); byte State(Croft x) => (byte)(x.Sown <= 0 || x.Reaped >= 1 || spring >= 90 ? 0 : spring < 22 ? 1 : spring < 60 ? 2 : 3);
++        var r = Realm; int spring = day % World.DaysPerYear; _held = Held(); _busy = false; byte State(Croft x) => (byte)(x.Sown <= 0 || x.Reaped >= 1 || spring >= 90 ? 0 : spring < 22 ? 1 : spring < 60 ? 2 : 3);
+         _still.Fields = r.Fields.Select(x => Seen(x, State(x))).ToArray();
+         _still.Commons = r.Commons.Select(c =>
+         {
+             var strips = c.Strips.SelectMany(x =>
+             {
+-                float from = (float)(x.K * c.Broad), to = (float)((x.K + 1) * c.Broad); byte state = x.Sown <= 0 && (x.Idle > 0 || spring is >= 40 and < 90) ? (byte)4 : State(x);
+-                // Where a played person has got half way with theirs, that much of it lies differently from the rest.
+-                double part = x.Holder == null || spring >= 90 ? 0 : spring < 30 ? x.Sown : x.Reaped; if (part <= 0.001 || part >= 0.999) return new[] { new Strip(x.Holder != null ? -2 : x.Family, from, to, state) };
+-                float half = from + (to - from) * (float)part; return new[] { new Strip(-2, from, half, spring < 30 ? state : (byte)0), new Strip(-2, half, to, spring < 30 ? (byte)0 : state) };
++                float from = (float)(x.K * c.Broad), to = (float)((x.K + 1) * c.Broad); return Lies(x, from, to, day, _at);
+             }).ToArray();
+             if (_strips.TryGetValue(c, out var old) && old.AsSpan().SequenceEqual(strips)) strips = old; else _strips[c] = strips;
+             var by = c.Strips.Find(x => x.Family >= 0); return new OpenField(c.Id, by == null ? c.Strips.Find(x => x.Holder != null)?.Holder!.Place ?? -1 : r.Families[by.Family].Place, c.At, c.Facing, c.Edge, strips);
+diff --git a/src/LivingWorld.Sim/Realm/RealmHire.cs b/src/LivingWorld.Sim/Realm/RealmHire.cs
+index 814324b..d471513 100644
+--- a/src/LivingWorld.Sim/Realm/RealmHire.cs
++++ b/src/LivingWorld.Sim/Realm/RealmHire.cs
+@@ -98,7 +98,7 @@ public sealed partial class Realm
+                 {
+                     if (left < 0.05) break; double part, pace;
+                     if (need.What == Chore.Plough) { if (x.Tired || x.Sown >= 1) continue; if (x.Rough > 0 && (left = Grub(x, left, f)) <= 0.05) { last = x; break; } if (need.By != null && Season != 0) { if (left < Hand(p, home, Job.Farmer, false)) last = x; continue; } double team = need.By == null ? Yoked(x.In, f, left) : Math.Min(FullTeam, Math.Max(0, Strong(home) - home.Drawn) + Yoked(x.In, f, left, need.By.LentOn == Day ? need.By.Lent : 0)); pace = PloughPace(team) * Tired(Map.Distance(x.At, s.Centre), 1) / (Croft.SowDays * x.Size); part = Seeds(f, x, Math.Min(1 - x.Sown, left * pace)); if (part < 1e-4) continue; Drew(x.In, f, p.Id, team * part / pace); x.Sown = Math.Min(1, x.Sown + part + 1e-9); }
+-                    else { if (x.Sown <= 0 || x.Reaped >= 1) continue; pace = Tired(Map.Distance(x.At, s.Centre), 1.5) / (Croft.ReapDays * x.Size); part = Math.Min(1 - x.Reaped, left * pace); double grain = part * YieldOf(x); x.Reaped = Math.Min(1, x.Reaped + part + 1e-9); f.Stock[(int)Ware.Grain] += (float)grain; s.Market.MadeToday[(int)Ware.Grain] += grain; }
++                    else { if (x.Sown <= 0 || x.Reaped >= 1) continue; pace = Tired(Map.Distance(x.At, s.Centre), 1.5) / (Croft.ReapDays * x.Size); part = Math.Min(1 - x.Reaped, left * pace); double grain = part * YieldOf(x); x.Reaped = Math.Min(1, x.Reaped + part + 1e-9); if (x.Reaped >= 1) x.CutOn = Day; f.Stock[(int)Ware.Grain] += (float)grain; s.Market.MadeToday[(int)Ware.Grain] += grain; }
+                     left -= part / pace; last = x; p.Tills(x, need.What == Chore.Plough ? Tillage.Plough : Tillage.Reap);
+                 }
+                 if (last == null) { p.Doing = Doing.Rest; p.AtHome = true; return false; }
+diff --git a/src/LivingWorld.Sim/Realm/RealmHolding.cs b/src/LivingWorld.Sim/Realm/RealmHolding.cs
+index 602a007..7013d6f 100644
+--- a/src/LivingWorld.Sim/Realm/RealmHolding.cs
++++ b/src/LivingWorld.Sim/Realm/RealmHolding.cs
+@@ -204,7 +204,7 @@ public sealed partial class Realm
+         }
+         if (Season == 2)
+         {
+-            if (x.Reaped >= 1) return new(false, "It is all in."); double part = Math.Min(1 - x.Reaped, Strength(who) / (Croft.ReapDays * x.Size)), grain = part * YieldOf(x); x.Reaped = Math.Min(1, x.Reaped + part + 1e-9); f.Stock[(int)Ware.Grain] += (float)grain; Places[h.Place].Market.MadeToday[(int)Ware.Grain] += grain;
++            if (x.Reaped >= 1) return new(false, "It is all in."); double part = Math.Min(1 - x.Reaped, Strength(who) / (Croft.ReapDays * x.Size)), grain = part * YieldOf(x); x.Reaped = Math.Min(1, x.Reaped + part + 1e-9); if (x.Reaped >= 1) x.CutOn = Day; f.Stock[(int)Ware.Grain] += (float)grain; Places[h.Place].Market.MadeToday[(int)Ware.Grain] += grain;
+             return new(true, x.Reaped >= 1 ? $"The last sheaf is on your heap. {h.Has(Ware.Grain)} grain lie there." : $"{grain:0} grain cut and carried to your heap. {Days(DaysOn(h, x))} more.");
+         }
+         return new(false, "The land is asleep. Nothing to do here until spring.");
+diff --git a/src/LivingWorld.Sim/Realm/RealmWork.cs b/src/LivingWorld.Sim/Realm/RealmWork.cs
+index b668216..d2ead40 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWork.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWork.cs
+@@ -226,7 +226,7 @@ public sealed partial class Realm
+                 foreach (var x in f.Fields) if (x.Sown > 0 && x.Reaped < 1) { on = x; break; }
+                 if (on == null) { if (f.Fields.Find(x => x.Rough > 0) is { } wood) { left = Grub(wood, left, f); last = wood; } break; }
+                 double pace = Tired(Map.Distance(on.At, s.Centre), 1.5) / (Croft.ReapDays * on.Size), part = Math.Min(1 - on.Reaped, left * pace), grain = part * YieldOf(on);
+-                on.Reaped = Math.Min(1, on.Reaped + part + 1e-9); left -= part / pace; f.Stock[(int)Ware.Grain] += (float)grain; s.Market.MadeToday[(int)Ware.Grain] += grain; MakeGoodSeed(f, s, grain);
++                on.Reaped = Math.Min(1, on.Reaped + part + 1e-9); if (on.Reaped >= 1) on.CutOn = Day; left -= part / pace; f.Stock[(int)Ware.Grain] += (float)grain; s.Market.MadeToday[(int)Ware.Grain] += grain; MakeGoodSeed(f, s, grain);
+             }
+             else
+             {
+-- 
+2.43.0
+
