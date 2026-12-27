@@ -399,7 +399,7 @@ sealed partial class Dealings
             case "hood": _word = _realm.Hood(Me, !Me.Hooded).Say; break;
             case "makehood": _word = _realm.MakeHood(Me).Say; break;
             case "coat": _word = _realm.ChangeClothes(Me).Say; break;
-            case "rob": _word = InHand == Arm.None ? "You have nothing in hand to threaten them with." : Demand(N(1)); Open(""); break;
+            case "rob": _word = _realm.Child(Me) ? "You are too young to threaten anybody." : InHand == Arm.None ? "You have nothing in hand to threaten them with." : Demand(N(1)); Open(""); break;
             case "steal": _word = Said(_frames.Steal(Me, N(1), 5, At, Part, Now)); break;
             case "head": _heading = Mine().FirstOrDefault(t => "head:" + Name(t.Job) == what) ?? _heading; break;
             case "drop": if (Mine().FirstOrDefault(t => "drop:" + Name(t.Job) == what) is { } off) _realm.GiveUp(off); break;

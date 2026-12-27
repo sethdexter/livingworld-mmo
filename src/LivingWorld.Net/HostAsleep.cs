@@ -45,7 +45,7 @@ public sealed partial class Host
     bool StrikesAsleep(Guest g, double toward, Weapon with)
     {
         Settler? hit = null; double least = double.MaxValue; Point lay = default;
-        foreach (var s in Realm.Settlers) if (s != g.Deals.Me && s.LiesAt is { } at && s.Health > 0 && !Awake(s) && Map.Distance(at, g.At) is var d && d < least && Ahead(g.At, toward, at, with.Reach, Combat.StrikeArc) && Between(g.At, at)) { least = d; hit = s; lay = at; }
+        foreach (var s in Realm.Settlers) if (s != g.Deals.Me && s.LiesAt is { } at && s.Health > 0 && !Awake(s) && !Realm.Child(s) && Map.Distance(at, g.At) is var d && d < least && Ahead(g.At, toward, at, with.Reach, Combat.StrikeArc) && Between(g.At, at)) { least = d; hit = s; lay = at; }
         if (hit == null) return false; var me = g.Deals.Me; int harm = Math.Max(1, (int)Math.Round(with.Harm * Duel.PersonTakes * 1.5)); var saw = g.Deals.Saw(); Landed(g, with.Harm);
         foreach (var o in _guests.Values) if (o != g && Map.Distance(o.At, g.At) < CryCarries) o.Deals.Say("Somebody near by cries out in pain.");
         if (Realm.StrikeAsleep(me, hit, harm))

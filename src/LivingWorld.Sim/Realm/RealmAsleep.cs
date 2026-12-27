@@ -42,7 +42,7 @@ public sealed partial class Realm
     /// </summary>
     public (string What, long Value, bool Woke) Rifle(Settler thief, Settler sleeper, bool purse)
     {
-        if (sleeper.LiesAt is not { } at || !_settlers.Contains(thief) || thief == sleeper) return ("", 0, false);
+        if (sleeper.LiesAt is not { } at || !_settlers.Contains(thief) || thief == sleeper || Child(thief) || Child(sleeper)) return ("", 0, false);
         bool woke = _rng.Chance(Math.Min(0.95, (purse ? StirsAtPurse : StirsAtPack) * (sleeper.StirredOn == Day ? SleepsLightly : 1)));
         if (woke) { sleeper.StirredOn = Day; sleeper._whileAsleep.Add("You woke with a hand in your " + (purse ? "purse" : "pack") + " and cried out."); return ("", 0, true); }
         var price = Nearest(at).Market.Price; long value = 0; string what = "";

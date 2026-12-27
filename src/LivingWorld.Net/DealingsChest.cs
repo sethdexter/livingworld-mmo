@@ -87,7 +87,7 @@ sealed partial class Dealings
     /// <summary>Goes through somebody's chest. Whoever sees it knows it for theft, unless there was nothing to take.</summary>
     string Robbed(int id)
     {
-        if (AtHand() is not { } c || c.Id != id || c.Keeper == Me) return "That has changed.";
+        if (AtHand() is not { } c || c.Id != id || c.Keeper == Me) return "That has changed."; if (_realm.Child(Me) || _realm.Child(c.Keeper)) return _realm.Child(Me) ? "You are too young for that." : "It is a child's. Nobody robs a child.";
         bool locked = c.Locked, shut = _realm.LockedOut(Me, c.Keeper, c.At); var (what, value, of) = _realm.Rifle(Me, c.At); if (locked && c.Locked || shut && _realm.LockedOut(Me, c.Keeper, c.At)) return "You do not get it open."; Open("");
         // The lock is one wrong and what was taken another. Whoever saw the one saw the other, so it is said once.
         var saw = Saw(); string seen = _realm.BrokeIn(Me, At, saw)?.Say ?? ""; if (what != "") seen = _realm.Wronged(CrimeKind.Theft, Me, of, At, value, saw).Say;

@@ -162,22 +162,23 @@ public sealed partial class Host
     {
         // Whoever it was meant for may have sprung from under it, and has an opening then.
         var slipped = new HashSet<Guest>(); foreach (var o in _guests.Values) if (o != g && o.Brawl.DownAt < 0 && Math.Abs(o.Up - g.Up) < OutOfReach && Ahead(g.At, toward, o.At, with.Reach + Combat.SpringNear, Math.PI / 2) && Between(g.At, o.At, Math.Min(g.Up, o.Up)) && o.Brawl.Fray.Slips()) { slipped.Add(o); Tell(o, Blow.Slipped); }
-        double least = double.MaxValue; Guest? hit = null; int troll = -1;
+        // Nobody strikes somebody under fourteen, and nobody under fourteen strikes people: a blow of theirs still meets a troll.
+        double least = double.MaxValue; Guest? hit = null; int troll = -1; bool young = Realm.Child(g.Deals.Me);
         foreach (var o in _guests.Values)
         {
             if (o == g) continue; double d = Map.Distance(o.At, g.At);
-            if (o.Brawl.DownAt < 0 && !slipped.Contains(o) && d < least && Math.Abs(o.Up - g.Up) < OutOfReach && Ahead(g.At, toward, o.At, with.Reach, Combat.StrikeArc) && Between(g.At, o.At, Math.Min(g.Up, o.Up))) { least = d; hit = o; troll = -1; }
+            if (o.Brawl.DownAt < 0 && !young && !Realm.Child(o.Deals.Me) && !slipped.Contains(o) && d < least && Math.Abs(o.Up - g.Up) < OutOfReach && Ahead(g.At, toward, o.At, with.Reach, Combat.StrikeArc) && Between(g.At, o.At, Math.Min(g.Up, o.Up))) { least = d; hit = o; troll = -1; }
             foreach (var f in o.Brawl.Fray.Foes) if (Map.Distance(f.At, g.At) is var e && e < least && g.Up < OutOfReach && Ahead(g.At, toward, f.At, with.Reach, Combat.StrikeArc) && Open(g.At, f.At)) { least = e; hit = o; troll = f.Id; }
         }
         int soul = -1; var stood = default(Point); double turned = 0;
         for (int i = 0; i < _now.Count; i++)
         {
             // Nobody strikes a child, and whoever is in a fight of their own already looks after themselves.
-            ref readonly var w = ref _now.Walkers[i]; if (w.Look is Look.Child or Look.Troll or Look.TrollWarrior || _part >= w.FallsAt || !w.At(_part, out var p, out double facing, out _) || Map.Distance(p, g.At) is var d && d >= least || g.Up >= OutOfReach) continue;
+            ref readonly var w = ref _now.Walkers[i]; if (young || w.Look is Look.Child or Look.Troll or Look.TrollWarrior || _part >= w.FallsAt || !w.At(_part, out var p, out double facing, out _) || Map.Distance(p, g.At) is var d && d >= least || g.Up >= OutOfReach) continue;
             if (Realm.Souls[w.Id] is { Alive: true, Clan: < 0, Family: >= 0 } && (!Loose(w.Id) || g.Brawl.Rivals.ContainsKey(w.Id) || g.Brawl.Chasers.ContainsKey(w.Id)) && Ahead(g.At, toward, p, with.Reach, Combat.StrikeArc) && Between(g.At, p)) { least = Map.Distance(p, g.At); soul = w.Id; stood = p; turned = facing; }
         }
         if (soul >= 0) { Beats(g, soul, stood, turned, with); return; }
-        if (hit == null) { StrikesAsleep(g, toward, with); return; } with = with with { Harm = (int)Math.Round(with.Harm * g.Brawl.Fray.Opened()) }; g.Deals.Me.Practise(with.Arm, Mastery.PerBlow); Landed(g, with.Harm);
+        if (hit == null) { if (!young) StrikesAsleep(g, toward, with); return; } with = with with { Harm = (int)Math.Round(with.Harm * g.Brawl.Fray.Opened()) }; g.Deals.Me.Practise(with.Arm, Mastery.PerBlow); Landed(g, with.Harm);
         if (troll >= 0) { if (hit.Brawl.Fray.Meddle(troll, with, -1) is { What: FrayNews.FoeKilled } n) Slain(g, n.Foe, n.At, n.Facing); return; }
         var v = hit.Brawl; bool caught = Shielded(hit) && Math.Abs(Turn(hit.Facing, Math.Atan2(g.At.Y - hit.At.Y, g.At.X - hit.At.X))) <= Combat.ShieldArc;
         int harm = Math.Max(1, (int)Math.Round(with.Harm * Duel.PersonTakes * (caught ? Combat.ShieldLets : 1))); var me = g.Deals.Me; var them = hit.Deals.Me;

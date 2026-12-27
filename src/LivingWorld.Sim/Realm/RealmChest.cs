@@ -189,7 +189,7 @@ public sealed partial class Realm
         Chest? best = null; double most = 0;
         foreach (var c in _chests)
         {
-            if (!InPlace(c, s) || !KnowsOf(f, c) || (c.Locked || _steadDoors && LockedIn(c.Keeper, c.At)) && f.Stock[(int)Ware.Tool] < 0.05 || c.CaughtAt.TryGetValue(f.Id, out int on) && Day - on < KeepsOff) continue; double has = FoodIn(c) > 0.5 ? 1 : c.Coins > 0 ? 0.7 : 0; if (has <= 0) continue;
+            if (Child(c.Keeper) || !InPlace(c, s) || !KnowsOf(f, c) || (c.Locked || _steadDoors && LockedIn(c.Keeper, c.At)) && f.Stock[(int)Ware.Tool] < 0.05 || c.CaughtAt.TryGetValue(f.Id, out int on) && Day - on < KeepsOff) continue; double has = FoodIn(c) > 0.5 ? 1 : c.Coins > 0 ? 0.7 : 0; if (has <= 0) continue;
             double pull = need * has * (1 - Hard(c)) - p.Nature.Careful * SeenAt(c, s); if (pull > most) { most = pull; best = c; }
         }
         if (best == null) return false; var x = best; ChestsRifled++; bool seen = _rng.Chance(SeenAt(x, s)), through = !_rng.Chance(Hard(x)); if (seen) x.CaughtAt[f.Id] = Day; string who = $"{p.Name} of the {NameOf(f)} family";

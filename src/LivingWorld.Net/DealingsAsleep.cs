@@ -26,7 +26,7 @@ sealed partial class Dealings
 
     void Rifle(int id, bool purse)
     {
-        if (Sleeper(id) is not { } s) { _word = "They are gone."; return; } var saw = Saw(); var (what, value, woke) = _realm.Rifle(Me, s, purse);
+        if (Sleeper(id) is not { } s) { _word = "They are gone."; return; } if (_realm.Child(Me) || _realm.Child(s)) { _word = _realm.Child(Me) ? "You are too young for that." : "That is a child. Nobody robs a child."; return; } var saw = Saw(); var (what, value, woke) = _realm.Rifle(Me, s, purse);
         if (woke) { _word = "They wake with a cry. " + _realm.Wronged(CrimeKind.Theft, Me, s, At, 0, saw, true).Say + " " + Stirred(s); Open(""); return; }
         _word = what == "" ? "You find nothing you can carry." : $"You have {what} of theirs, and they sleep on. " + _realm.Wronged(CrimeKind.Theft, Me, s, At, value, saw).Say;
     }
