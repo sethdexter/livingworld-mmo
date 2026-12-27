@@ -6,7 +6,7 @@ Dry run by default; pass --apply to delete. Run daily by the "H drive morning cl
 import sys
 from pathlib import Path
 
-BUILD = Path(__file__).resolve().parent.parent / "prototype" / "build"
+BUILD = Path(__file__).resolve().parent.parent / "build"
 PREFIX, KEEP = "LivingWorld-windows-", 5
 
 apply = "--apply" in sys.argv
