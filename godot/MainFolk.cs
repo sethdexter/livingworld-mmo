@@ -165,7 +165,7 @@ public partial class RealmMain
             // Nobody to speak to, but a troll near enough to make out.
             near = TrollSeen; for (int i = 0; i < _crowd.SeenIds.Count; i++) if (_realm.Souls[_crowd.SeenIds[i]].Clan >= 0 && _crowd.SeenAt[i].DistanceTo(feet) is var d && d < near) { near = d; who = _crowd.SeenIds[i]; }
             if (who >= 0) { _hand = Hand.Person; _handId = who; _prompt = $"F  look at {_realm.Souls[who].Name}"; return; }
-            for (int i = 0; i < _realm.Houses.Count; i++) if (_realm.Houses[i] is { Household: >= 0, Complete: true } h && Map.Distance(h.Pitch.Door, at) < DoorReach) { _hand = Hand.Door; _handId = i; _prompt = $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door"; return; }
+            for (int i = 0; i < _realm.Houses.Count; i++) if (_realm.Houses[i] is { Household: >= 0, Complete: true } h && Map.Distance(h.Pitch.Door, at) < DoorReach) { _hand = Hand.Door; _handId = i; _prompt = _self is { Bed: >= 0 } lodger && lodger.Bed == h.Household ? $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door, where your bed is" : $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door"; return; }
             if (_houses.Inside >= 0) return;
             if (LookAtLand(at)) return;
             if (_realm.ByWater(at)) { _hand = Hand.Water; _prompt = Busy ? "" : "F  fish  ·  C  gather what grows"; return; }
@@ -370,6 +370,7 @@ public partial class RealmMain
         // Everything they deal in lies in the one box: goods and coins, and what else can be agreed to with them (work, a bed, an arm from their smith).
         var gear = f.Gear.Select(g => g.Ready ? $"They have {Callings.Of(g.Job)!.KitName}{(g.Worn >= 1 ? ", worn out" : g.Worn > 0.6 ? ", much worn" : "")}." : $"They are getting together {Callings.Of(g.Job)!.KitName}.").Distinct().ToList(); if (gear.Count > 0) note = "[color=#998c75]" + string.Join(" ", gear) + "[/color]";
         _box = LivingWorld.Net.Box.With(_realm, me, family, _swap, MyPoint);
+        if (me.Bed == family) rows.Add(new($"Your bed is here, for {me.BedCosts} coins a night.{(Bedtime ? "" : " [color=#998c75]It is too early to sleep: come back after four in the afternoon.[/color]")}", ("folk:sleep", "Go in and sleep till morning", Bedtime)));
         rows.Add(new("", ("folk:jobs", "Ask what their neighbours want done", true)));
         return true;
     }
@@ -395,6 +396,10 @@ public partial class RealmMain
     Settlement? Here() => _realm.PlaceAt(MyPoint) ?? _realm.PlaceAt(MyPoint, 400);
     /// <summary>A page that is nothing but what the village has to say on one matter.</summary>
     bool Asked(string about, string says, out string title, out string note) { title = note = ""; if (Here() is not { } s) return false; title = about + s.Name; note = says; return true; }
+
+    /// <summary>Late enough to lie down, and not yet morning. As for a bed of one's own.</summary>
+    bool Bedtime => _frame.Hour >= 16 || _frame.Hour < 5;
+    bool _toBed;
 
     /// <summary>What a village has to say on a matter to whoever asks about. Work that one household wants done is that household's to agree: it is only told of here.</summary>
     List<Term> Said(Settlement s, Talk about, Point at) { var all = _realm.Terms(_self!, s.Id, about, at); if (about == Talk.Work) all.RemoveAll(t => t.Job is { Client: >= 0 }); return all; }
@@ -424,7 +429,7 @@ public partial class RealmMain
     {
         title = note = ""; if (_realm.PlaceAt(MyPoint) is not { } s) return false; var me = _self!;
         title = $"A bed in {s.Name}"; note = $"Paid each night, until you leave it. Wounds mend faster in a bed, and the frost stays out. Without one, a fire of {Realm.FireLogs} logs keeps you from freezing in winter.";
-        if (me.Bed >= 0) rows.Add(new($"You have a bed with the {_realm.NameOf(_realm.Families[me.Bed])} family, for {me.BedCosts} a night.", ("folk:leavebed", "Leave it", true)));
+        if (me.Bed >= 0) rows.Add(new($"You have a bed with the {_realm.NameOf(_realm.Families[me.Bed])} family, for {me.BedCosts} a night. Go to their door of an evening to sleep till morning.", ("folk:sleep", Map.Distance(DoorOf(_realm.Families[me.Bed]), MyPoint) > 8 ? "Show me the way" : "Go in and sleep till morning", true), ("folk:leavebed", "Leave it", true)));
         return true;
     }
 
@@ -439,7 +444,7 @@ public partial class RealmMain
             rows.Add(new($"{t.Job.Text}\n{t.Did} of {t.Job.Count} done  ·  {t.Held:N0} coins  ·  {Math.Max(0, t.Due - _realm.Day)} days left", ($"folk:head:{n}", "Point the way", _heading != t), ($"folk:drop:{n}", "Give it up", true)));
         }
         foreach (var s in _realm.Places) if (_realm.FineOn(me, s.Id) is > 0 and var fine) rows.Add(new($"The guards of {s.Name} have your name, and want {fine:N0} coins of you."));
-        if (me.Bed >= 0) rows.Add(new($"You sleep with the {_realm.NameOf(_realm.Families[me.Bed])} family of {_realm.Places[_realm.Families[me.Bed].Place].Name}, for {me.BedCosts} coins a night.", ("folk:leavebed", "Leave it", true)));
+        if (me.Bed >= 0) rows.Add(new($"You sleep with the {_realm.NameOf(_realm.Families[me.Bed])} family of {_realm.Places[_realm.Families[me.Bed].Place].Name}, for {me.BedCosts} coins a night. Go to their door of an evening to sleep till morning.", ("folk:sleep", Map.Distance(DoorOf(_realm.Families[me.Bed]), MyPoint) > 8 ? "Show me the way" : "Go in and sleep till morning", true), ("folk:leavebed", "Leave it", true)));
         rows.Add(new(_realm.HoldingOf(me) is { } hold ? $"You hold {(hold.Strips.Count == 1 ? "one strip" : $"{hold.Strips.Count} strips")} of land by {_realm.Places[hold.Place].Name}, with {hold.Beasts} beasts and {hold.Oxen} oxen." : "You have no land and no beasts.", ("folk:land", "Land and beasts", true)));
         rows.Add(new(_realm.Benches.Count(b => b.Keeper == me) is > 0 and var shops ? $"You have {(shops == 1 ? "a workshop" : $"{shops} workshops")}." : "You have no workshop.", ("folk:shop", "Your workshop (K)", true)));
         rows.Add(new("What you have in hand", Combat.Weapons.Where(x => me.Owns(x.Arm)).Select(x => ($"folk:arm:{(int)x.Arm}", x.Arm == Arm.None ? "Nothing" : Large(x.Name), _arm != x.Arm)).ToArray()));
@@ -564,6 +569,13 @@ public partial class RealmMain
                 // "hands" alone asks who would mind a stall or keep a house. With a number and a wage it is the land page's call for field hands, further down.
                 case "hands" when w.Length == 2: next = w[1]; break;
                 case "leavebed": _realm.LeaveBed(me); say = "You give up the bed."; break;
+                // The bed they pay for: in at the door of an evening, and out again in the morning.
+                case "sleep":
+                    if (me.Bed < 0 || _realm.Families[me.Bed] is not { Gone: false } host) say = "You have no bed.";
+                    else if (Map.Distance(DoorOf(host), at) > 8) { say = $"Your bed is with the {_realm.NameOf(host)} family. The arrow leads to their door."; _doorTold = new("bed", ProspectKind.Need, $"Your bed with the {_realm.NameOf(host)} family", "", DoorOf(host), 0, 0, Map.Distance(DoorOf(host), at)); _aim = "bed"; _toward = _doorTold; next = ""; }
+                    else if (!Bedtime) say = "It is too early to sleep. Come back after four in the afternoon.";
+                    else { _toBed = true; next = ""; }
+                    break;
                 case "bid": if (stall != null) _realm.SetBid(stall, (Ware)N(2), N(3), N(4)); break;
                 case "head": if (N(2) < tasks.Count) _heading = tasks[N(2)]; break;
                 case "drop": if (N(2) < tasks.Count && tasks[N(2)].Who == me) _realm.GiveUp(tasks[N(2)]); break;
@@ -586,6 +598,7 @@ public partial class RealmMain
             }
         }, wait: true);
         if (arm is { } a) TakeUp(a);
+        if (_toBed) { _toBed = false; StopFelling(); int hours = (30 - _frame.Hour) % 24; _hud.Flash("You go in and lie down."); StartSkip(hours == 0 ? 24 : hours); }
         if (deed is { } d) say = (d.Coins > 0 ? $"{d.Coins:N0} coins. " : d.Goods > 0 ? $"You take {d.Goods}. " : "") + d.Say;
         if (say != "") _hud.Flash(say);
         if (next == "") ClosePage(); else Open(next);
