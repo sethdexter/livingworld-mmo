@@ -64,6 +64,7 @@ public sealed partial class Host
             var does = act != Does.Stand ? act : g.Deals.Doing != Busy.None ? Folk.At(g.Deals.Doing) : g.Gait switch { Gait.Walk => Does.Walk, Gait.Run => Does.Run, Gait.Climb => Does.Climb, _ => Does.Stand };
             Lay(g.Face, Glimpse.Of(Folk.With(arm, seed), seed, g.At, g.Up, g.Facing, does, through, along, hooded: g.Deals.Me.Hooded), g.At);
         }
+        SeeAsleep(Lay);
         void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size, hooded: key is >= 0 and <= int.MaxValue && _hoods.Contains((int)key)), at);
         void Lay(long key, Glimpse g, Point at) { var c = ((int)Math.Floor(at.X / Cell), (int)Math.Floor(at.Y / Cell)); if (!_about.TryGetValue(c, out var some)) _about[c] = some = new(); some.Add((key, g, at)); }
     }

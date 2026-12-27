@@ -177,7 +177,7 @@ public sealed partial class Host
             if (Realm.Souls[w.Id] is { Alive: true, Clan: < 0, Family: >= 0 } && (!Loose(w.Id) || g.Brawl.Rivals.ContainsKey(w.Id) || g.Brawl.Chasers.ContainsKey(w.Id)) && Ahead(g.At, toward, p, with.Reach, Combat.StrikeArc) && Between(g.At, p)) { least = Map.Distance(p, g.At); soul = w.Id; stood = p; turned = facing; }
         }
         if (soul >= 0) { Beats(g, soul, stood, turned, with); return; }
-        if (hit == null) return; with = with with { Harm = (int)Math.Round(with.Harm * g.Brawl.Fray.Opened()) }; g.Deals.Me.Practise(with.Arm, Mastery.PerBlow); Landed(g, with.Harm);
+        if (hit == null) { StrikesAsleep(g, toward, with); return; } with = with with { Harm = (int)Math.Round(with.Harm * g.Brawl.Fray.Opened()) }; g.Deals.Me.Practise(with.Arm, Mastery.PerBlow); Landed(g, with.Harm);
         if (troll >= 0) { if (hit.Brawl.Fray.Meddle(troll, with, -1) is { What: FrayNews.FoeKilled } n) Slain(g, n.Foe, n.At, n.Facing); return; }
         var v = hit.Brawl; bool caught = Shielded(hit) && Math.Abs(Turn(hit.Facing, Math.Atan2(g.At.Y - hit.At.Y, g.At.X - hit.At.X))) <= Combat.ShieldArc;
         int harm = Math.Max(1, (int)Math.Round(with.Harm * Duel.PersonTakes * (caught ? Combat.ShieldLets : 1))); var me = g.Deals.Me; var them = hit.Deals.Me;

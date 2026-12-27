@@ -85,10 +85,10 @@ public sealed partial class Realm
     }
 
     /// <summary>One player has robbed or killed another. Those who saw it know as much, and tell as readily, as if it had been one of their own.</summary>
-    public Deed Wronged(CrimeKind kind, Settler who, Settler harmed, Point at, long value, List<int> saw)
+    public Deed Wronged(CrimeKind kind, Settler who, Settler harmed, Point at, long value, List<int> saw, bool harmedWoke = false)
     {
         // Robbed or struck down they were there. Otherwise they saw it only if the land was told that day that they stood within sight of it, at the short reach of a night.
-        bool there = kind is CrimeKind.Robbery or CrimeKind.Killing or CrimeKind.Blows || !harmed.Lodges && harmed.Stood is { } stood && harmed.StoodOn == Day && Map.Distance(stood, at) <= Justice.SeesByNight;
+        bool there = harmedWoke || harmed.LiesAt == null && kind is CrimeKind.Robbery or CrimeKind.Killing or CrimeKind.Blows || !harmed.Lodges && harmed.Stood is { } stood && harmed.StoodOn == Day && Map.Distance(stood, at) <= Justice.SeesByNight;
         int place = Nearest(at).Id, guards = 0; var c = new Wrong { Kind = kind, By = who, Victim = -1, Family = -1, Harmed = harmed, HarmedSaw = there, HarmedSawFace = there && !who.Hooded, Day = Day, Place = place, Look = who.Look, Value = value, Witnesses = saw };
         foreach (int id in saw)
         {

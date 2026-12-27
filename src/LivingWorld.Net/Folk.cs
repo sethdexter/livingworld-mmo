@@ -8,7 +8,7 @@ public enum Figure : byte
     Townsman, Townswoman, Boy, Girl, Militia, MilitiaSword, MilitiaMaul, Guard, Builder, Smith, Baker, Innkeeper, Healer, Merchant, Farmer, Farmwife, Woodcutter, Miner, Troll, TrollWarrior, Wagon, HorseWagon, Wolf, Boar,
 }
 /// <summary>What somebody is seen to do. From Strike on it is told how far they are through it.</summary>
-public enum Does : byte { Stand, Walk, Run, Climb, Chop, Mine, Hammer, Fork, Knead, Serve, Stab, Fray, Guard, Strike, Reel, Fall, Down }
+public enum Does : byte { Stand, Walk, Run, Climb, Chop, Mine, Hammer, Fork, Knead, Serve, Stab, Fray, Guard, Strike, Reel, Fall, Down, Sleep }
 
 /// <summary>
 /// Somebody in sight. Players, the land's own people and trolls all come like this and nothing in it says which they are.

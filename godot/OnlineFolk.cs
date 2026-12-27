@@ -73,6 +73,7 @@ public partial class OnlineMain
                 clip = swing; phase = (float)Math.Clamp(b.Is.Through + since / (troll ? Combat.TrollSwing : Math.Max(0.1, Combat.Of(arm).Seconds)), 0, 1) * share; break;
             case Does.Reel: clip = Clip.Hit; phase = Done(clip); break;
             case Does.Fall: clip = Clip.Fall; phase = Done(clip); break;
+            case Does.Sleep: clip = Clip.Sleep; phase = (float)(Time.GetTicksMsec() / 4000.0 % 1); break;
             case Does.Down: clip = Clip.Knockdown; phase = (float)Math.Clamp(b.Is.Through + since / Combat.TrollDown, 0, 1); break;
             default: (clip, phase) = WorkAt(b.Is.Does, _time + own * 7); break;
         }

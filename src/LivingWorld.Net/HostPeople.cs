@@ -18,17 +18,20 @@ public sealed partial class Host
 
     Guest Enter(NetPeer peer, int id)
     {
-        string secret = _knocked[peer].Who!; Settler who; Point at; double stocks = 0;
+        string secret = _knocked[peer].Who!; Settler who; Point at; double stocks = 0; string woke = "";
         lock (_gate)
         {
             // A land put back from an older copy may not know somebody any more. They begin again.
             if (_known.TryGetValue(secret, out var k) && k.Who < Realm.Settlers.Count) { who = Realm.Settlers[k.Who]; at = new Point(k.X, k.Y); stocks = k.Stocks; }
             else { who = Realm.Settle(NewcomersCoins); at = Arrival(); }
+            // They wake where their body lies, which may not be where they lay down, and hear what befell it.
+            if (who.LiesAt is { } lay) at = lay; woke = Realm.Wake(who); _abed.Remove(who);
             who.Lodges = false; who.ComeRound();       // if they left while they lay there
         }
         int self = Realm.Settlers.ToList().IndexOf(who); var guest = new Guest { Peer = peer, Line = _knocked[peer].Line!, Id = id, Who = self, At = at, Secret = secret, Deals = new Dealings(_frames, who) { Yards = _yards, Who = self }, Brawl = new Brawl { Fray = new Fray(who) { Winds = true }, HeldUntil = stocks > 0 ? _time + stocks : 0 } };
         guest.Deals.Roams = RoamsAt; guest.Deals.ShutIn = () => ShutIn(guest); guest.Deals.ClimbOut = () => ClimbOut(guest); guest.Deals.Demand = id => Demand(guest, id);
-        guest.Deals.Free = _o.FreeBuilding; guest.Deals.Standing = (p, yard) => YardFor(guest, yard) is var y && y.Lots.Refusal(Aimed(y, p)) != null; guest.Deals.PutUp = (p, yard) => PutUp(guest, YardFor(guest, yard), new(Hand.Put, yard, Array.IndexOf(Yards.Names, p.Piece), p.X, p.Z, p.Floor, p.Turns)); return guest;
+        guest.Deals.Free = _o.FreeBuilding; guest.Deals.Standing = (p, yard) => YardFor(guest, yard) is var y && y.Lots.Refusal(Aimed(y, p)) != null; guest.Deals.PutUp = (p, yard) => PutUp(guest, YardFor(guest, yard), new(Hand.Put, yard, Array.IndexOf(Yards.Names, p.Piece), p.X, p.Z, p.Floor, p.Turns));
+        guest.Deals.Stirred = sleeper => Stirs(guest, sleeper); if (woke != "") guest.Deals.Say(woke); return guest;
     }
 
     /// <summary>What is left of a day in the stocks is waited out in the land, not away from it. A game whose line broke hears as well that they are free, if the last it knew was otherwise.</summary>
@@ -38,7 +41,7 @@ public sealed partial class Host
     }
 
     /// <summary>Whoever is away is taken to have found bed and board: nobody starves or freezes because they went to work.</summary>
-    void Leaves(Guest g) { lock (_gate) { Quits(g); g.Deals.Forsake(); g.Deals.Me.Lodges = true; Note(g); } }
+    void Leaves(Guest g) { lock (_gate) { Quits(g); g.Deals.Forsake(); g.Deals.Me.Lodges = true; g.At = Realm.LieDown(g.Deals.Me, g.At, g.Facing); Note(g); } }
     void Note(Guest g) => _known[g.Secret] = new(Realm.Settlers.ToList().IndexOf(g.Deals.Me), g.At.X, g.At.Y, Math.Max(0, g.Brawl.HeldUntil - _time));
 
     string Book() { lock (_gate) { GoneNow(); foreach (var g in _guests.Values) Note(g); } return JsonSerializer.Serialize(_known); }
@@ -46,7 +49,7 @@ public sealed partial class Host
     {
         if (_o.File == null || !File.Exists(_o.File + ".players")) return;
         try { foreach (var (secret, k) in JsonSerializer.Deserialize<Dictionary<string, Known>>(File.ReadAllText(_o.File + ".players"))!) if (k.Who >= 0) _known[secret] = k; } catch (JsonException) { _log("Nobody can be known again: the list of players could not be read."); }
-        foreach (var k in _known.Values) if (k.Who < Realm.Settlers.Count) { Realm.Settlers[k.Who].Lodges = true; Realm.Stands(Realm.Settlers[k.Who], Dealings.Nowhere); }
+        foreach (var k in _known.Values) if (k.Who < Realm.Settlers.Count) { Realm.Settlers[k.Who].Lodges = true; Realm.LieDown(Realm.Settlers[k.Who], new Point(k.X, k.Y), 0); }
     }
 
     double _seenAt;
@@ -62,7 +65,7 @@ public sealed partial class Host
             if (fight) { Fights(_owed); _owed = 0; }
             if (look) _seenAt = _time;
             if (_time >= _thingsAt + 1) { _thingsAt = _time; PulledApart(); LayOut(); }
-            foreach (var g in _guests.Values) { g.Deals.At = g.At; g.Deals.Facing = g.Facing; g.Deals.Near = _guests.Values.Where(o => o != g && !o.Brawl.Rooted(_time) && Map.Distance(o.At, g.At) < Realm.HandsReach).Select(o => (o.Id, o.Deals)).ToList(); }
+            foreach (var g in _guests.Values) { g.Deals.At = g.At; g.Deals.Facing = g.Facing; g.Deals.Near = _guests.Values.Where(o => o != g && !o.Brawl.Rooted(_time) && Map.Distance(o.At, g.At) < Realm.HandsReach).Select(o => (o.Id, o.Deals)).ToList(); g.Deals.Asleep = AsleepBy(g); }
             foreach (var g in _guests.Values)
             {
                 var d = g.Deals; d.At = g.At; d.Now = _now; d.Part = _part; d.InHand = g.Brawl.Arm; Build(g); bool did = g.Wants.Count > 0; if (!did && !look) continue;

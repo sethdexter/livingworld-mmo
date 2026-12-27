@@ -1,0 +1,42 @@
+using LivingWorld.Net;
+using LivingWorld.Sim;
+using Xunit;
+
+namespace LivingWorld.Net.Tests;
+
+/// <summary>Whoever leaves the game lies asleep in the land: seen by others, open to quiet fingers, and told on coming back what befell them.</summary>
+public class Asleep
+{
+    [Fact]
+    public void WhoeverLeavesLiesAsleepAndCanBeGoneThrough()
+    {
+        string secret = Visit.NewSecret(); using var host = SharedLand.Land();
+        var a = new Visit("127.0.0.1", host.Port, secret); Assert.True(SharedLand.Until(host, new[] { a }, () => a.Now != null && a.Stands.Purse.StartsWith("500 coins"), 40), a.Gone);
+        var sleeper = host.Realm.Settlers[0]; a.Dispose(); Assert.True(SharedLand.Until(host, Array.Empty<Visit>(), () => host.Players == 0));
+        Assert.NotNull(sleeper.LiesAt); var lies = sleeper.LiesAt!.Value;
+
+        using var b = new Visit("127.0.0.1", host.Port); Assert.True(SharedLand.Until(host, new[] { b }, () => b.Now != null && b.Stands.Purse.StartsWith("500 coins"), 40), b.Gone);
+        // They walk up to whoever lies there, see them lying, and are offered to bend over them.
+        var at = b.At; var clock = System.Diagnostics.Stopwatch.StartNew(); double last = 0;
+        Assert.True(SharedLand.Until(host, new[] { b }, () =>
+        {
+            double now = clock.Elapsed.TotalSeconds, step = Math.Min(0.3, (now - last) * 2.5), far = Map.Distance(at, lies); last = now;
+            if (far > 1.2) { step = Math.Min(step, far - 1); at = new Point(at.X + (lies.X - at.X) / far * step, at.Y + (lies.Y - at.Y) / far * step); }
+            b.Stand(at, 0, (float)Math.Atan2(lies.Y - at.Y, lies.X - at.X), Gait.Walk); return b.Stands.Prompt.Contains("asleep") && b.About.Values.Any(s => s.Does == Does.Sleep);
+        }, 40), $"prompt '{b.Stands.Prompt}', {Map.Distance(at, lies):0.0} m off, sees {b.About.Values.Count(s => s.Does == Does.Sleep)} asleep");
+        b.Do("use"); Assert.True(SharedLand.Until(host, new[] { b }, () => b.Page is { Title: "Somebody asleep" }));
+        // The purse, as often as it takes: either it comes away or they wake. Nothing is made or lost.
+        var thief = host.Realm.Settlers[1]; string told = ""; b.Told += t => told = t; bool woke = false;
+        for (int i = 0; i < 12 && sleeper.Coins > 0 && sleeper.LiesAt is { } still && Map.Distance(still, lies) < 0.1; i++)
+        {
+            told = ""; if (b.Page == null) { b.Do("use"); Assert.True(SharedLand.Until(host, new[] { b }, () => b.Page != null)); }
+            int notes = sleeper.WhileAsleep.Count; b.Do($"rifle:0:purse"); Assert.True(SharedLand.Until(host, new[] { b }, () => sleeper.WhileAsleep.Count > notes), $"nothing came of it: told '{told}', page {b.Page?.Title}, lines {string.Join(" | ", b.Page?.Lines.Select(l => l.Text + string.Join(",", l.Knobs.Select(k => k.Id + k.Can))) ?? Array.Empty<string>())}, coins {sleeper.Coins}/{thief.Coins}"); woke |= sleeper.WhileAsleep[^1].Contains("woke");
+        }
+        Assert.Equal(1000, sleeper.Coins + thief.Coins); Assert.True(woke || thief.Coins == 1000, told);
+        Assert.NotEmpty(sleeper.WhileAsleep);
+        // They come back where the body lies, and hear of it.
+        string heard = ""; using var back = new Visit("127.0.0.1", host.Port, secret); back.Told += t => heard += t;
+        Assert.True(SharedLand.Until(host, new[] { b, back }, () => back.Now != null && heard.Contains("While you slept"), 40), heard);
+        Assert.Null(sleeper.LiesAt); Assert.False(b.About.Values.Any(s => s.Does == Does.Sleep) && SharedLand.Until(host, new[] { b, back }, () => !b.About.Values.Any(s => s.Does == Does.Sleep), 5) == false);
+    }
+}
