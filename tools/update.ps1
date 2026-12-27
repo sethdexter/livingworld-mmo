@@ -1,7 +1,17 @@
-# Puts the build that lies in .\build into ".\Living World". Run by "Update the game.cmd". The code comes from git, so this never touches it.
+# Pulls the newest code and the newest built game from git, and puts the game into ".\Living World". Run by "Update the game.cmd".
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
 if (Get-Process LivingWorld* -ErrorAction SilentlyContinue) { Write-Host 'The game is running. Close it and run this again. Nothing was changed.' -ForegroundColor Yellow; exit 2 }
+git pull --ff-only origin main
+if ($LASTEXITCODE) { Write-Host 'The code was not pulled (see above). Going on with the game.' -ForegroundColor Yellow }
+git fetch origin game-build
+if ($LASTEXITCODE) { Write-Host 'Could not fetch the game from git. Nothing was changed.' -ForegroundColor Red; exit 5 }
+New-Item -ItemType Directory -Force build | Out-Null
+Remove-Item 'build\LivingWorld-windows.zip.part*'
+git archive --format=zip -o build\carry.zip FETCH_HEAD
+if ($LASTEXITCODE) { Write-Host 'Could not unpack the game from git. Tell Claude.' -ForegroundColor Red; exit 5 }
+Expand-Archive -Force build\carry.zip -DestinationPath build
+Remove-Item build\carry.zip
 foreach ($name in 'LivingWorld-windows.zip') {
   $parts = Get-ChildItem "build\$name.part*" | Sort-Object Name
   $out = [IO.File]::Create((Join-Path (Get-Location) "build\$name"))

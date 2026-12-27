@@ -15,7 +15,9 @@ Then see [Run it from the code](#run-it-from-the-code). Pull before you start an
 | `design` | the design decisions |
 | `project` | patches, notes, test runs and screenshots from the work so far, kept as a record |
 
-Not in git, because they can be fetched or made again: the Godot editor, the .NET SDK and built games.
+To play the newest built game on Windows, double-click `Update the game.cmd`: it pulls the code and the game from git. The game is on its own branch, `game-build`, put there with `tools/pack_windows.sh` and then `tools/push_build.sh`.
+
+Not in git, because they can be fetched again: the Godot editor and the .NET SDK.
 
 ## See it on Windows
 
