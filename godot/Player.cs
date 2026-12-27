@@ -50,12 +50,110 @@ public partial class Player : CharacterBody3D
     public Vector3? Goal
     {
         get => _goal;
-        set { _goal = value; _goalLeft = float.MaxValue; _stalled = 0; }
+        set { _goal = value; _goalLeft = float.MaxValue; _stalled = 0; _sent = null; _vias.Clear(); _viaEnd = null; }
     }
+    /// <summary>
+    /// A place to walk to round whatever stands in the way: set by a click, and by holding the button down. The feet are
+    /// sent a stretch at a time, and the way is looked for again as they go, since walls are only solid near whoever is played.
+    /// </summary>
+    public Vector3? Sent
+    {
+        get => _sent;
+        set { if (value is { } to) { if (_sent is not { } was || was.DistanceTo(to) > 0.25f) { if (_sent is not { } old || old.DistanceTo(to) > 3) _turned.Clear(); _sent = to; _plannedAt = -1; _lost = false; _route.Clear(); Plan(); } } else if (_sent != null) Goal = null; }
+    }
+    Vector3? _sent; bool _lost;
+    /// <summary>Sends the feet somewhere by a way somebody knows, such as the lanes of a village: each turning in order, and round whatever stands between them.</summary>
+    public void SendBy(System.Collections.Generic.IReadOnlyList<Vector3> turnings)
+    {
+        if (turnings.Count == 0) return; if (_viaEnd is { } end && end.DistanceTo(turnings[^1]) < 0.25f) return;
+        Sent = null; _vias.Clear(); for (int i = 1; i < turnings.Count; i++) _vias.Add(turnings[i]); Sent = turnings[0]; _viaEnd = turnings[^1];
+    }
+    readonly System.Collections.Generic.List<Vector3> _vias = new(); Vector3? _viaEnd;
+    /// <summary>On to the next turning of a known way, once the feet are nearly at this one.</summary>
+    bool NextTurning()
+    {
+        if (_vias.Count == 0) return false; var next = _vias[0]; _vias.RemoveAt(0);
+        _sent = next; _turned.Clear(); _route.Clear(); _lost = false; Plan(); return true;
+    }
+    float _plannedAt, _clock;
+    /// <summary>How far ahead a way is looked for, how wide a square of ground is tried, how thin the body is taken to be in trying it, and how many squares at most are tried in one look.</summary>
+    const float PlanReach = 13, PlanCell = 0.4f, PlanRadius = 0.22f, PlanEvery = 0.35f; const int PlanTries = 2500;
+
+    /// <summary>True if a body a little thinner than the player's fits at a spot: the thinness lets a way through a doorway be found on squares that do not line up with it.</summary>
+    bool Fits(PhysicsDirectSpaceState3D space, Vector3 feet)
+    {
+        _thin ??= new PhysicsShapeQueryParameters3D { Shape = new CylinderShape3D { Radius = PlanRadius, Height = Height - StepHeight - 0.1f }, CollisionMask = Kit.WallLayer };
+        _thin.Transform = new Transform3D(Basis.Identity, feet + new Vector3(0, StepHeight + 0.05f + (Height - StepHeight) / 2, 0));
+        return space.IntersectShape(_thin, 1).Count == 0;
+    }
+    PhysicsShapeQueryParameters3D? _thin;
+
+    /// <summary>True if the body can walk straight from one spot to another on the level.</summary>
+    bool Straight(PhysicsDirectSpaceState3D space, Vector3 from, Vector3 to)
+    {
+        float far = new Vector2(to.X - from.X, to.Z - from.Z).Length(); int n = Mathf.Max(1, Mathf.CeilToInt(far / 0.3f));
+        for (int i = 1; i <= n; i++) if (!Fits(space, from.Lerp(to, i / (float)n) with { Y = from.Y })) return false;
+        return true;
+    }
+
+    /// <summary>Sends the feet the next stretch of the way to where they were sent: straight if nothing stands between, or else round it.</summary>
+    void Plan()
+    {
+        if (_sent is not { } to) return; _plannedAt = _clock;
+        var at = GlobalPosition; var space = GetWorld3D().DirectSpaceState;
+        // A way once found is kept to, a stretch at a time, for as long as it stays open: looking afresh at every step makes for dithering between two ways round.
+        if (_route.Count > 0)
+        {
+            int ahead = -1; for (int i = Mathf.Min(_route.Count - 1, 40); i >= 0; i--) if (Straight(space, at, _route[i] with { Y = at.Y })) { ahead = i; break; }
+            if (ahead >= 0 && (ahead > 0 || new Vector2(_route[0].X - at.X, _route[0].Z - at.Z).Length() > 0.35f)) { var spot = _route[ahead] with { Y = at.Y }; _route.RemoveRange(0, ahead); if (_goal is not { } g || g.DistanceTo(spot) > 0.05f) { _goal = spot; _goalLeft = float.MaxValue; _stalled = 0; } return; }
+            _route.Clear();
+        }
+        var flat = new Vector3(to.X - at.X, 0, to.Z - at.Z); float far = flat.Length();
+        var aim = far > PlanReach ? at + flat * (PlanReach / far) : to with { Y = at.Y };
+        void Send(Vector3 spot) { _goal = spot; _goalLeft = float.MaxValue; _stalled = 0; }
+        if (!OnGround || at.Y > 0.3f || Mathf.Abs(to.Y - at.Y) > 0.3f || Straight(space, at, aim)) { Send(far > PlanReach ? aim : to); return; }
+        // Squares of ground, the same ones wherever the feet are, so that what one look found the next need not try again.
+        if (_triedAt.DistanceTo(at) > 4 || Mathf.Abs(_triedAt.Y - at.Y) > 0.2f) { _tried.Clear(); _triedAt = at; }
+        (int X, int Z) Cell(Vector3 v) => (Mathf.RoundToInt(v.X / PlanCell), Mathf.RoundToInt(v.Z / PlanCell));
+        Vector3 Spot((int X, int Z) c) => new(c.X * PlanCell, at.Y, c.Z * PlanCell);
+        _turned.Add(at); if (_turned.Count > 24) { Goal = null; return; }       // round and round: there is no way
+        var start = Cell(at); var goal = Cell(to); int reach = Mathf.CeilToInt(PlanReach / PlanCell) + 2;
+        var came = new System.Collections.Generic.Dictionary<(int, int), (int, int)> { [start] = start }; var cost = new System.Collections.Generic.Dictionary<(int, int), float> { [start] = 0 };
+        var open = new System.Collections.Generic.PriorityQueue<(int X, int Z), float>(); open.Enqueue(start, 0);
+        float Left((int X, int Z) c) => new Vector2(c.X - goal.X, c.Z - goal.Z).Length();
+        float edge = (PlanReach - 1) / PlanCell; bool Edge((int X, int Z) c) { if (new Vector2(c.X - start.X, c.Z - start.Z).Length() < edge) return false; var s = Spot(c); foreach (var been in _turned) if (new Vector2(been.X - s.X, been.Z - s.Z).Length() < 5) return false; return true; }       // not back to where a way was already looked for
+        bool Free((int X, int Z) c) { if (Mathf.Abs(c.X - start.X) > reach || Mathf.Abs(c.Z - start.Z) > reach) return false; if (!_tried.TryGetValue(c, out bool ok)) _tried[c] = ok = Fits(space, Spot(c)); return ok; }
+        // Where the looking ends: at the place, or at whichever square it would have gone on from, which is the one on the likeliest way round.
+        // The looking ends at the place, or at the rim of what can be told from here, at whichever square there lies on the shortest way.
+        (int X, int Z) best = start; bool found = false, out_ = false; int tries = 0; float least = Left(start);
+        while (open.TryDequeue(out var c, out _))
+        {
+            if (Left(c) < 0.8f / PlanCell) { best = c; found = true; break; } if (Edge(c)) { best = c; out_ = true; break; }
+            if (Left(c) < least) { least = Left(c); best = c; } if (tries++ >= PlanTries) break;
+            for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++)
+            {
+                if (dx == 0 && dz == 0) continue; var n = (c.X + dx, c.Z + dz);
+                if (!Free(n) || (dx != 0 && dz != 0 && (!Free((c.X + dx, c.Z)) || !Free((c.X, c.Z + dz))))) continue;      // no cutting a corner
+                float g = cost[c] + (dx != 0 && dz != 0 ? 1.414f : 1); if (cost.TryGetValue(n, out float had) && had <= g) continue;
+                cost[n] = g; came[n] = c; open.Enqueue(n, g + Left(n));
+            }
+        }
+        if (best == start || (!found && !out_ && least > Left(start) - 1)) { Send(far > PlanReach ? aim : to); return; }      // shut in, or shut out: the feet try it, and give up at the wall
+        var way = new System.Collections.Generic.List<(int X, int Z)>(); for (var c = best; c != start; c = came[c]) way.Add(c); way.Reverse();
+        // The furthest square of the way that can be walked to straight.
+        int next = 0; for (int i = Mathf.Min(way.Count - 1, 40); i > 0; i--) if (Straight(space, at, Spot(way[i]))) { next = i; break; }
+        _route.Clear(); for (int i = next; i < way.Count; i++) _route.Add(Spot(way[i])); if (found) _route.Add(to with { Y = at.Y });
+        Send(next == way.Count - 1 && found ? to : Spot(way[next]));
+    }
+    readonly System.Collections.Generic.List<Vector3> _route = new(), _turned = new();
+    readonly System.Collections.Generic.Dictionary<(int, int), bool> _tried = new(); Vector3 _triedAt = new(1e9f, 0, 0);
     Vector3? _goal;
     float _goalLeft, _stalled;
     /// <summary>How long to push at something in the way of a goal before giving it up, in seconds.</summary>
     const float GiveUpAfter = 0.7f;
+    /// <summary>How long the feet take to gather way and to lose it, in seconds, and how fast they step aside or back with the body turned elsewhere, as a part of the pace forward.</summary>
+    public const float EaseIn = 0.12f, EaseOut = 0.10f, AsidePace = 0.8f;
+    Vector3 _pace;
     /// <summary>Where the feet are.</summary>
     public Vector3 Feet => GlobalPosition;
     /// <summary>Where the feet are drawn: a step up or down is taken at once and shown smoothly.</summary>
@@ -102,7 +200,7 @@ public partial class Player : CharacterBody3D
     /// <summary>Puts the player somewhere at once.</summary>
     public void Teleport(Vector3 feet, float facing = 0)
     {
-        GlobalPosition = feet; Velocity = Vector3.Zero;
+        GlobalPosition = feet; Velocity = Vector3.Zero; _pace = Vector3.Zero;
         _fall = 0; _lift = 0; _facing = facing; Goal = null;
         _on = null; _offLadder = false;
         _hold = 3;      // long enough for the floors here to become solid
@@ -215,9 +313,12 @@ public partial class Player : CharacterBody3D
 
     /// <summary>Moves for one frame.</summary>
     /// <param name="wish">Which way the keys point, on the flat, up to 1 long. Nothing held walks on toward the goal, if there is one.</param>
-    public void Step(float delta, Vector3 wish, bool run)
+    /// <param name="aim">Which way the body is turned whatever way the feet go, as with a weapon out and the pointer on a foe. Steps to the side and back are shorter.</param>
+    /// <param name="sharp">True for a spring or anything else that takes no moment to gather way.</param>
+    public void Step(float delta, Vector3 wish, bool run, float? aim = null, bool sharp = false)
     {
-        if (_hold > 0) { _hold--; Animate(0, Clip.Idle, 0); return; }
+        if (_hold > 0) { _hold--; _pace = Vector3.Zero; Animate(0, Clip.Idle, 0); return; }
+        _clock += delta;
         delta = Mathf.Min(delta, 0.25f);        // after a long hitch, walk on from here rather than leap
         run &= !Wounded && !Slow;
         float speed = (run ? RunSpeed : WalkSpeed) * (1 + Swifter);
@@ -227,16 +328,35 @@ public partial class Player : CharacterBody3D
         if (wish.LengthSquared() > 0.001f) Goal = null;
         else if (Goal is { } goal)
         {
+            if (_sent is { } via && _vias.Count > 0 && new Vector2(via.X - GlobalPosition.X, via.Z - GlobalPosition.Z).Length() < 2.2f) NextTurning();
+            if (_sent != null && _clock - _plannedAt > PlanEvery) Plan();
+            if (Goal is not { } still) { wish = Vector3.Zero; goto walk; }
+            goal = still;
             var to = new Vector3(goal.X - GlobalPosition.X, 0, goal.Z - GlobalPosition.Z);
             float left = to.Length();
             if (left < _goalLeft - 0.02f) { _goalLeft = left; _stalled = 0; }
             else _stalled += delta;
-            if (left < 0.12f || _stalled > GiveUpAfter) Goal = null;       // there, or a wall is in the way
-            else { wish = to / left; speed = Mathf.Min(speed, left / Mathf.Max(delta, 0.001f)); }
+            bool last = _vias.Count == 0 && (_sent is not { } end || new Vector2(end.X - goal.X, end.Z - goal.Z).Length() < 0.05f);
+            if (_stalled > GiveUpAfter && _sent != null && !_lost) { _lost = true; _route.Clear(); _tried.Clear(); Plan(); }       // held up: one more look, afresh
+            else if (_stalled > GiveUpAfter) Goal = null;       // a wall is in the way
+            else if (left < (last ? 0.12f : 0.3f)) { if (last) Goal = null; else Plan(); }       // there, or at a turning of the way
+            else
+            {
+                wish = to / left;
+                // Slowing in time to stop on the spot.
+                if (last) speed = Mathf.Min(speed, Mathf.Max(0.6f, Mathf.Sqrt(2 * left * speed / EaseOut)));
+                speed = Mathf.Min(speed, left / Mathf.Max(delta, 0.001f));
+            }
         }
+        walk:
         wish.Y = 0;
         if (wish.LengthSquared() > 1) wish = wish.Normalized();
-        if (_on != null || TakeLadder(wish, sent)) { Climb(delta, wish); return; }
+        if (_on != null || TakeLadder(wish, sent)) { _pace = Vector3.Zero; Climb(delta, wish); return; }
+        // With the body turned one way and the feet going another, the steps are shorter.
+        if (aim is { } turned && wish.LengthSquared() > 0.01f && wish.Normalized().Dot(new Vector3(Mathf.Cos(turned), 0, -Mathf.Sin(turned))) < 0.5f) speed *= AsidePace;
+        // Weight: a moment to gather way and a moment to lose it, never faster than the pace itself.
+        var want = wish * speed; float top = Mathf.Max(speed, _pace.Length());
+        _pace = sharp || Seat > 0 ? want : _pace.MoveToward(want, top * delta / (want.LengthSquared() > _pace.LengthSquared() ? EaseIn : EaseOut));
 
         // Short steps, so that a slow frame cannot carry the body into a stair before the feet have found it.
         var before = GlobalPosition;
@@ -245,7 +365,7 @@ public partial class Player : CharacterBody3D
         for (int i = 0; i < steps; i++)
         {
             float y = GlobalPosition.Y;
-            Velocity = wish * (speed * Tempo / steps);      // MoveAndSlide moves by a whole frame's worth each call
+            Velocity = _pace * (Tempo / steps);      // MoveAndSlide moves by a whole frame's worth each call
             MoveAndSlide();
             var at = GlobalPosition;
             at.Y = Settle(at with { Y = y }, part);
@@ -259,8 +379,10 @@ public partial class Player : CharacterBody3D
         var moved = GlobalPosition - before;
         moved.Y = 0;
         float went = moved.Length();
-        bool going = went > 0.3f * delta && wish.LengthSquared() > 0.01f;
-        if (going) _facing = Mathf.LerpAngle(_facing, Mathf.Atan2(-wish.Z, wish.X), 1 - Mathf.Exp(-14 * delta));
+        bool going = went > 0.5f * delta && (wish.LengthSquared() > 0.01f || _pace.LengthSquared() > 0.6f);
+        if (went < 0.2f * delta && wish.LengthSquared() > 0.01f) _pace *= 0.5f;       // against a wall there is no way to keep
+        if (aim is { } faces) _facing = Mathf.LerpAngle(_facing, faces, 1 - Mathf.Exp(-18 * delta));
+        else if (going && wish.LengthSquared() > 0.01f) _facing = Mathf.LerpAngle(_facing, Mathf.Atan2(-wish.Z, wish.X), 1 - Mathf.Exp(-14 * delta));
         Animate(delta, going && Seat <= 0 ? run ? Clip.Run : Wounded ? Clip.Limp : Clip.Walk : Clip.Idle, went);
     }
 

@@ -108,14 +108,20 @@ public partial class RealmMain
 
     Vector3 Wish()
     {
-        var keys = Vector2.Zero;
-        if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up)) keys.Y += 1;
-        if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down)) keys.Y -= 1;
-        if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) keys.X += 1;
-        if (Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left)) keys.X -= 1;
-        float yaw = _rig.Yaw;
-        return (new Vector3(Mathf.Cos(yaw), 0, -Mathf.Sin(yaw)) * keys.X + new Vector3(-Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)) * keys.Y).Normalized();
+        return Keys.Wish(_rig.Yaw, Keys.Lean(), ref _runOn);
     }
+    /// <summary>Running on down a long road with no key held, and walking after the pointer while the button is held.</summary>
+    bool _runOn, _walkHeld;
+    /// <summary>Sends the feet to a spot the pointer is on: by the lanes if it is far or behind houses, and round whatever is in the way.</summary>
+    void WalkTo(Vector3 spot)
+    {
+        var to = new Point(spot.X, -spot.Z); var turnings = new List<Vector3>();
+        if (Map.Distance(MyPoint, to) > 9 && _me.Feet.Y < 0.3f) { var way = _realm.Way(MyPoint, to); for (int i = 1; i + 1 < way.Count; i++) if (Map.Distance(way[i], MyPoint) > 2.5 && Map.Distance(way[i], to) > 2.5) turnings.Add(Main.V(way[i])); }
+        turnings.Add(spot); _me.SendBy(turnings);
+    }
+    /// <summary>With a weapon out the body is turned to the pointer, whatever way the feet go.</summary>
+    float? Aim() => _arm != Arm.None && _page == "" && !_unattended ? Keys.Toward(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet) : null;
+    static readonly bool _unattended = OS.GetCmdlineUserArgs().Length > 0 && System.Linq.Enumerable.Any(OS.GetCmdlineUserArgs(), a => a.EndsWith("-shots"));
 
     /// <summary>Call every frame, before anyone is drawn.</summary>
     void Afoot(float delta)
@@ -124,11 +130,13 @@ public partial class RealmMain
         _dead.RemoveWhere(id => { for (int i = 0; i < _frame.Count; i++) if (_frame.Walkers[i].Id == id) return false; return true; });
         _unseen.UnionWith(_dead); DrawAlong(delta); DrawGear(); DrawChests(); DrawHome(); GoesWith();
         if (!_afoot) return;
+        if (Rooted || _page != "") _runOn = false;
         var wish = Rooted ? Vector3.Zero : Wish(); if (Rooted) _me.Goal = null; var before = _me.Feet;
+        if (_walkHeld) { if (!Input.IsMouseButtonPressed(MouseButton.Left) || _arm != Arm.None || Rooted || _page != "") _walkHeld = false; else if (Keys.Ground(_rig.Cam, GetViewport().GetMousePosition(), _me.Feet.Y) is { } on && on.DistanceTo(_me.Feet) is > 0.6f and < 400) WalkTo(on); }
         if (wish != Vector3.Zero || _me.Goal != null) { StopFelling(); StopSeeking(); StopTilling(); }
         InTheSaddle();
         StandInTheWay(); bool springs = Springs(ref wish);
-        _me.Step(delta, wish, springs || Input.IsKeyPressed(Key.Shift));
+        _me.Step(delta, wish, springs || Keys.Down(Keys.Run) || _runOn, springs ? null : Aim(), springs);
         if (Deep(MyPoint) && !Deep(new Point(before.X, -before.Z))) { _me.GlobalPosition = before; _me.Goal = null; }
         Felling(delta);
         Seeking(delta);
@@ -643,7 +651,8 @@ public partial class RealmMain
                 case Key.G: NextArm(); return true;
                 case Key.H: Seek(Wild.Game); return true;
                 case Key.C: Seek(Wild.Greens); return true;
-                case Key.V: StrikeAt(GetViewport().GetMousePosition()); return true;
+                case Key.V: _runOn = false; StrikeAt(GetViewport().GetMousePosition()); return true;
+                case Key.Quoteleft or Key.Numlock: _runOn = !_runOn && !Rooted; _me.Goal = null; return true;
                 case Key.X: Mount(_self is { Riding: false }); return true;
                 case Key.L: if (_page == "land") ClosePage(); else Open("land"); return true;
                 case Key.K: if (_page == "shop") ClosePage(); else Open("shop"); return true;
@@ -656,9 +665,8 @@ public partial class RealmMain
         if (!_afoot) return false;
         if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click)
         {
-            if (_arm != Arm.None) { StrikeAt(click.Position); return true; }
-            Vector3 from = _rig.Cam.ProjectRayOrigin(click.Position), way = _rig.Cam.ProjectRayNormal(click.Position);
-            if (way.Y < -0.001f && from + way * ((_me.Feet.Y - from.Y) / way.Y) is var hit && hit.DistanceTo(_me.Feet) < 400) _me.Goal = hit;
+            if (_arm != Arm.None) { _runOn = false; StrikeAt(click.Position); return true; }
+            if (Keys.Ground(_rig.Cam, click.Position, _me.Feet.Y) is { } hit && hit.DistanceTo(_me.Feet) < 400) { WalkTo(hit); _walkHeld = true; _runOn = false; }
             return true;
         }
         if (e is InputEventMouseMotion drag && (drag.ButtonMask & MouseButtonMask.Middle) != 0) { _rig.Yaw -= drag.Relative.X * 0.006f; return true; }
