@@ -6,6 +6,8 @@ public sealed class Door
     public required Point A { get; init; } public required Point B { get; init; }
     /// <summary>A lock fitted by a smith. Nobody without a tool of their own gets through it.</summary>
     public bool Locked { get; internal set; }
+    /// <summary>The number of the key the lock opens to, or 0 for a lock from before there were keys.</summary>
+    public int Key { get; internal set; }
     /// <summary>Broken in, and the day it was. Until it is mended the doorway stands open.</summary>
     public bool Broken { get; internal set; } public int BrokenOn { get; internal set; } = -1;
     /// <summary>What happened to it last, in words for its keeper, and the day it did.</summary>
@@ -94,7 +96,7 @@ public sealed partial class Realm
     public bool FitDoorLock(Settler who, Point at)
     {
         if (DoorLockOffer(who, at) is not { } o || who.Coins < o.Price || DoorOf(who, at) is not { } d) return false; var f = Families[Souls[o.Who].Family];
-        f.Stock[(int)Ware.Tool] -= 1; who.Pay(-o.Price); long got = Levy(Places[Places[f.Place].Market.Seat], o.Price); f.Coins += got; f.Took += got; d.Locked = true; Know(who, f.Id); who.Touch(); return true;
+        f.Stock[(int)Ware.Tool] -= 1; who.Pay(-o.Price); long got = Levy(Places[Places[f.Place].Market.Seat], o.Price); f.Coins += got; f.Took += got; d.Locked = true; d.Key = NewKey(who); Know(who, f.Id); who.Touch(); return true;
     }
     /// <summary>Why they cannot mend the door they stand at, or null if they can.</summary>
     public string? WhyNotMend(Settler who, Point at)
@@ -143,7 +145,7 @@ public sealed partial class Realm
     /// </summary>
     public bool OpensTo(Door d, Settler who)
     {
-        if (!d.Locked || d.Broken || KeeperOf(d) is not { } k || k == who) return true;
+        if (!d.Locked || d.Broken || KeeperOf(d) is not { } k || Opens(who, d.Key, k)) return true;
         return _berths.Exists(b => b.Keeper == k && b.Guest == who && Spoken(b) && Behind(k, d, b.At)) || OpenHouse(d);
     }
     /// <summary>True if every way to that spot is through a locked door that does not open to them: they would have to force one.</summary>

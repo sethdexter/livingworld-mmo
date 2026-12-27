@@ -54,6 +54,8 @@ public sealed partial class Realm
             for (int w = 0; w < Callings.Wares; w++) if ((Ware)w != Ware.Beast && sleeper.Has((Ware)w) is > 0 and var n && thief.RoomFor((Ware)w) > 0 && n * price[w] > worth) { worth = n * price[w]; best = w; }
             if (best >= 0) { int n = Math.Min(sleeper.Has((Ware)best), thief.RoomFor((Ware)best)); if (sleeper.Spend((Ware)best, n)) { n = thief.Take((Ware)best, n); value = (long)(n * price[best]); what = $"{n} {Named((Ware)best)}"; sleeper._whileAsleep.Add($"{n} {Named((Ware)best)} went from your pack."); } }
         }
+        // The keys on them go with whatever else leaves the pack.
+        if (!purse && sleeper.Keys.Count > 0) { int n = 0; foreach (int k in sleeper.Keys.ToArray()) if (sleeper.DropKey(k)) { thief.TakeKey(k); n++; } what += (what == "" ? "" : " and ") + (n == 1 ? "a key" : $"{n} keys"); sleeper._whileAsleep.Add(n == 1 ? "A key went from your pack." : $"{n} keys went from your pack."); }
         return (what, value, false);
     }
 
