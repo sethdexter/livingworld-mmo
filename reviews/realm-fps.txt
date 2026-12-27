@@ -1,0 +1,6 @@
+year 16: 418 people out of doors, 91 houses, 64 shared fields
+town from 600 m: 72 frames a second, 1789028 triangles, 729 draw calls
+woods from 160 m: 72 frames a second, 1016076 triangles, 659 draw calls
+town from 150 m: 72 frames a second, 2127665 triangles, 1386 draw calls
+country from 2500 m: 72 frames a second, 1732478 triangles, 1181 draw calls
+whole land: 72 frames a second, 853221 triangles, 1067 draw calls

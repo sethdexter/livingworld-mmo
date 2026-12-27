@@ -1,0 +1,535 @@
+{
+ "version": "v1",
+ "style": "grim fairy tale, medieval, hand-painted, muted slate/moss/mud with amber light",
+ "textures": {
+  "ground_mud_road": {
+   "file": "textures/ground_mud_road.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 4,
+   "use": "roads"
+  },
+  "ground_grass": {
+   "file": "textures/ground_grass.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 4,
+   "use": "open ground"
+  },
+  "ground_cobbles": {
+   "file": "textures/ground_cobbles.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 3,
+   "use": "town streets, bridge deck"
+  },
+  "wall_timber_plaster": {
+   "file": "textures/wall_timber_plaster.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 4,
+   "use": "house walls (plain, no window or door)"
+  },
+  "roof_slate": {
+   "file": "textures/roof_slate.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 3,
+   "use": "roofs"
+  },
+  "wall_stone": {
+   "file": "textures/wall_stone.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 3,
+   "use": "bridges, town walls, inn ground floor"
+  },
+  "cloth_hide_tent": {
+   "file": "textures/cloth_hide_tent.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 3,
+   "use": "troll tents"
+  },
+  "cloth_awning_red_cream": {
+   "file": "textures/cloth_awning_red_cream.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 2,
+   "use": "market awnings; 8 vertical stripes per tile"
+  },
+  "ground_ploughed_field": {
+   "file": "textures/ground_ploughed_field.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 4,
+   "use": "farm fields; 8 furrows per tile"
+  },
+  "ground_forest_floor": {
+   "file": "textures/ground_forest_floor.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 4,
+   "use": "under trees"
+  },
+  "ground_marsh": {
+   "file": "textures/ground_marsh.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 5,
+   "use": "marsh"
+  },
+  "ground_scree": {
+   "file": "textures/ground_scree.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 4,
+   "use": "mountain slopes"
+  },
+  "wall_brick_red": {
+   "file": "textures/wall_brick_red.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 2.4,
+   "use": "brick walls, chimneys"
+  },
+  "cloth_awning_green_cream": {
+   "file": "textures/cloth_awning_green_cream.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 2,
+   "use": "market awnings"
+  },
+  "roof_thatch": {
+   "file": "textures/roof_thatch.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 3,
+   "use": "cottage roofs"
+  },
+  "wood_planks": {
+   "file": "textures/wood_planks.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 2,
+   "use": "doors, floors, beams; planks run vertically"
+  },
+  "window_leaded": {
+   "file": "textures/window_leaded.png",
+   "size": 1024,
+   "tileable": false,
+   "use": "one window pane, edge to edge; emissive at night"
+  },
+  "ground_snow_patchy": {
+   "file": "textures/ground_snow_patchy.png",
+   "metres_per_tile": 3.0,
+   "use": "Highland: patchy snow over frozen earth"
+  },
+  "ground_heather_moor": {
+   "file": "textures/ground_heather_moor.png",
+   "metres_per_tile": 2.5,
+   "use": "Moor: heather and coarse grass"
+  },
+  "cliff_rock": {
+   "file": "textures/cliff_rock.png",
+   "metres_per_tile": 4.0,
+   "use": "Cliff face and crags"
+  },
+  "ground_shingle_beach": {
+   "file": "textures/ground_shingle_beach.png",
+   "metres_per_tile": 3.0,
+   "use": "Coast: wet sand and pebbles"
+  },
+  "water_dark": {
+   "file": "textures/water_dark.png",
+   "metres_per_tile": 4.0,
+   "use": "Sea, river and lake surface; scroll it slowly"
+  },
+  "rock_ore_vein": {
+   "file": "textures/rock_ore_vein.png",
+   "metres_per_tile": 2.0,
+   "use": "Ore-bearing rock"
+  },
+  "bark_gnarled": {
+   "file": "textures/bark_gnarled.png",
+   "metres_per_tile": 2.0,
+   "use": "Tree bark"
+  },
+  "foliage_dark": {
+   "file": "textures/foliage_dark.png",
+   "metres_per_tile": 3.0,
+   "use": "Leaf clumps"
+  },
+  "crop_wheat": {
+   "file": "textures/crop_wheat.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 3.0,
+   "use": "Standing wheat seen from above (top of field_wheat)"
+  },
+  "crop_cabbage_rows": {
+   "file": "textures/crop_cabbage_rows.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 3.0,
+   "use": "Vegetable rows (top of field_cabbage, or straight on the ground)"
+  },
+  "toadstool_cap": {
+   "file": "textures/toadstool_cap.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 1.5,
+   "use": "Giant toadstool caps"
+  },
+  "roof_thatch_weathered": {
+   "file": "textures/roof_thatch_weathered.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 3.0,
+   "use": "Kit roofs: darker weathered thatch (replaces roof_thatch in the kit)",
+   "graded_from": "roof_thatch"
+  },
+  "roof_slate_charcoal": {
+   "file": "textures/roof_slate_charcoal.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 3.0,
+   "use": "Kit roofs: charcoal slate with repair patches",
+   "graded_from": "roof_slate"
+  },
+  "wall_timber_plaster_dirty": {
+   "file": "textures/wall_timber_plaster_dirty.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 4.0,
+   "use": "Kit timber walls: dirty grey-beige plaster",
+   "graded_from": "wall_timber_plaster"
+  },
+  "cloth_awning_red_faded": {
+   "file": "textures/cloth_awning_red_faded.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 2.0,
+   "use": "Faded awning",
+   "graded_from": "cloth_awning_red_cream"
+  },
+  "cloth_awning_green_faded": {
+   "file": "textures/cloth_awning_green_faded.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 2.0,
+   "use": "Faded awning",
+   "graded_from": "cloth_awning_green_cream"
+  },
+  "cloth_sail_stained": {
+   "file": "textures/cloth_sail_stained.png",
+   "size": 1024,
+   "tileable": true,
+   "metres_per_tile": 4.0,
+   "use": "Ship and windmill sails, coach hood",
+   "graded_from": "cloth_linen_dirty"
+  },
+  "bone_stained": {
+   "file": "textures/bone_stained.png",
+   "size": 512,
+   "tileable": true,
+   "metres_per_tile": 2.0,
+   "use": "Bones and skulls in the troll camp",
+   "graded_from": "cloth_linen_dirty"
+  }
+ },
+ "cutouts": {
+  "tree_oak_gnarled": {
+   "file": "cutouts/tree_oak_gnarled.png",
+   "size": 1024,
+   "transparent": true,
+   "view": "straight-on, eye level",
+   "anchor": [
+    0.5,
+    1.0
+   ],
+   "suggested_height_m": 9
+  },
+  "tree_pine_dark": {
+   "file": "cutouts/tree_pine_dark.png",
+   "size": 1024,
+   "transparent": true,
+   "view": "straight-on, eye level",
+   "anchor": [
+    0.5,
+    1.0
+   ],
+   "suggested_height_m": 14
+  },
+  "standing_stone_spiral": {
+   "file": "cutouts/standing_stone_spiral.png",
+   "size": 1024,
+   "transparent": true,
+   "view": "straight-on, eye level",
+   "anchor": [
+    0.5,
+    1.0
+   ],
+   "suggested_height_m": 3.5
+  },
+  "bonfire": {
+   "file": "cutouts/bonfire.png",
+   "size": 1024,
+   "transparent": true,
+   "view": "straight-on, eye level",
+   "anchor": [
+    0.5,
+    1.0
+   ],
+   "suggested_height_m": 2.5
+  },
+  "tree_dead_marsh": {
+   "file": "cutouts/tree_dead_marsh.png",
+   "size": 1024,
+   "transparent": true,
+   "view": "straight-on, eye level",
+   "anchor": [
+    0.5,
+    1.0
+   ],
+   "suggested_height_m": 7
+  },
+  "toadstool_giant": {
+   "file": "cutouts/toadstool_giant.png",
+   "size": 1024,
+   "transparent": true,
+   "view": "straight-on, eye level",
+   "anchor": [
+    0.5,
+    1.0
+   ],
+   "suggested_height_m": 2.2
+  },
+  "reeds": {
+   "file": "cutouts/reeds.png",
+   "size": 1024,
+   "transparent": true,
+   "view": "straight-on, eye level",
+   "anchor": [
+    0.5,
+    1.0
+   ],
+   "suggested_height_m": 1.8
+  },
+  "bush_bramble": {
+   "file": "cutouts/bush_bramble.png",
+   "size": 1024,
+   "transparent": true,
+   "view": "straight-on, eye level",
+   "anchor": [
+    0.5,
+    1.0
+   ],
+   "suggested_height_m": 1.0
+  }
+ },
+ "ui": {
+  "panel_parchment_dark": {
+   "file": "ui/panel_parchment_dark.png",
+   "size": 1024,
+   "nine_slice_margin_px": 56
+  },
+  "icons_sheet": {
+   "file": "ui/icons_resources_sheet.png",
+   "grid": [
+    3,
+    2
+   ],
+   "order": [
+    "grain",
+    "bread",
+    "wood",
+    "ore",
+    "tools",
+    "cloth"
+   ]
+  },
+  "icon_grain": {
+   "file": "ui/icon_grain.png",
+   "size": 256,
+   "transparent": true
+  },
+  "icon_bread": {
+   "file": "ui/icon_bread.png",
+   "size": 256,
+   "transparent": true
+  },
+  "icon_wood": {
+   "file": "ui/icon_wood.png",
+   "size": 256,
+   "transparent": true
+  },
+  "icon_ore": {
+   "file": "ui/icon_ore.png",
+   "size": 256,
+   "transparent": true
+  },
+  "icon_tools": {
+   "file": "ui/icon_tools.png",
+   "size": 256,
+   "transparent": true
+  },
+  "icon_cloth": {
+   "file": "ui/icon_cloth.png",
+   "size": 256,
+   "transparent": true
+  }
+ },
+ "sprites": {
+  "note": "Fixed three-quarter view (about 50 degrees), transparent. Not for the 3D view: use as modelling and texture reference, or for a 2D map or build menu.",
+  "house_timber": {
+   "file": "sprites/house_timber.png",
+   "size": 1024,
+   "anchor": [
+    0.5,
+    0.9
+   ]
+  },
+  "inn": {
+   "file": "sprites/inn.png",
+   "size": 1024,
+   "anchor": [
+    0.5,
+    0.9
+   ]
+  },
+  "market_stall": {
+   "file": "sprites/market_stall.png",
+   "size": 1024,
+   "anchor": [
+    0.5,
+    0.9
+   ]
+  },
+  "bridge_stone": {
+   "file": "sprites/bridge_stone.png",
+   "size": 1024,
+   "anchor": [
+    0.5,
+    0.9
+   ]
+  },
+  "troll_camp": {
+   "file": "sprites/troll_camp.png",
+   "size": 1024,
+   "anchor": [
+    0.5,
+    0.9
+   ]
+  },
+  "townsperson": {
+   "file": "sprites/townsperson.png",
+   "size": 1024,
+   "anchor": [
+    0.5,
+    0.9
+   ]
+  },
+  "troll_warrior": {
+   "file": "sprites/troll_warrior.png",
+   "size": 1024,
+   "anchor": [
+    0.5,
+    0.9
+   ]
+  }
+ },
+ "kit": {
+  "note": "Modular 3D building kit, plans, stand-ins and props: see kit/kit.json"
+ },
+ "figures_v2": "figures_v2/figures.json (rounded figures, 15 trade looks, animations.json); figures/ holds the older blocky set, now the far level of detail",
+ "biomes": {
+  "town and farmland": [
+   "ground_mud_road",
+   "ground_cobbles",
+   "ground_grass",
+   "ground_ploughed_field",
+   "crop_wheat",
+   "crop_cabbage_rows",
+   "field_wheat",
+   "field_cabbage",
+   "haystack",
+   "sheaf_stook",
+   "scarecrow",
+   "plough",
+   "trough",
+   "beehive_skep"
+  ],
+  "forest": [
+   "ground_forest_floor",
+   "tree_oak_gnarled",
+   "tree_pine_dark",
+   "bush_bramble"
+  ],
+  "marsh": [
+   "ground_marsh",
+   "tree_dead",
+   "reeds",
+   "reed_clump",
+   "marsh_hummock",
+   "boardwalk_section",
+   "toadstool_giant",
+   "toadstool_cluster",
+   "marsh_lantern",
+   "gibbet_cage"
+  ],
+  "highland": [
+   "ground_snow_patchy",
+   "ground_scree",
+   "cliff_rock",
+   "cliff_crag",
+   "ore_outcrop",
+   "tree_pine_snowy",
+   "cairn"
+  ],
+  "moor": [
+   "ground_heather_moor",
+   "heather_bush",
+   "standing_stone",
+   "boulder_mossy",
+   "cairn"
+  ],
+  "coast": [
+   "ground_shingle_beach",
+   "water_dark",
+   "jetty_section",
+   "fish_rack",
+   "driftwood",
+   "boat_rowing"
+  ]
+ },
+ "ui_icons": {
+  "note": "1024 px, transparent background, readable at 48 px; painted by Codex",
+  "profession": {
+   "commerce_law": "ui/icon_prof_commerce_law.png",
+   "communication": "ui/icon_prof_communication.png",
+   "food": "ui/icon_prof_food.png",
+   "hospitality": "ui/icon_prof_hospitality.png",
+   "information": "ui/icon_prof_information.png",
+   "infrastructure": "ui/icon_prof_infrastructure.png",
+   "making": "ui/icon_prof_making.png",
+   "medical": "ui/icon_prof_medical.png",
+   "resources": "ui/icon_prof_resources.png",
+   "textiles": "ui/icon_prof_textiles.png",
+   "transport": "ui/icon_prof_transport.png"
+  },
+  "item": {
+   "ale": "ui/icon_item_ale.png",
+   "coin_purse": "ui/icon_item_coin_purse.png",
+   "contract": "ui/icon_item_contract.png",
+   "herbs": "ui/icon_item_herbs.png",
+   "iron_ingot": "ui/icon_item_iron_ingot.png",
+   "lantern": "ui/icon_item_lantern.png",
+   "leather": "ui/icon_item_leather.png",
+   "meat": "ui/icon_item_meat.png",
+   "planks": "ui/icon_item_planks.png",
+   "rope": "ui/icon_item_rope.png",
+   "stone_block": "ui/icon_item_stone_block.png"
+  }
+ }
+}

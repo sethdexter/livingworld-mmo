@@ -1,0 +1,603 @@
+{
+ "units": "metres, Y up",
+ "cell": 2.0,
+ "storey_height": 3.0,
+ "wall_thickness": 0.2,
+ "roof_rise": 2.6,
+ "rules": [
+  "Walls sit on cell edges: origin is bottom centre of the wall, local +Z faces outward.",
+  "Floors and roof slopes sit on cell centres; a floor top is at y = 0 of its storey.",
+  "Roof slope: eave on local +Z, rises roof_rise to local -Z. Two facing slopes make a ridge; put roof_ridge on the ridge line at storey top + roof_rise.",
+  "Gable: low at local -X, roof_rise high at local +X; rotate 90 or -90 to sit under a slope.",
+  "Posts go on cell corners, beams on wall lines at each storey top. Door origin is its hinge edge. Rotate everything in 90 degree steps about Y.",
+  "Stairs: 1 m wide, start at local z = +2 and reach one storey up at z = -2."
+ ],
+ "wonk": {
+  "how": "Pieces are straight and pre-cut into 0.5 m squares. After placing them, move every vertex with wonk() from build_kit.py, in building space (origin at the footprint centre on the ground), using one set of parameters per building. Neighbouring pieces stay joined because the movement depends only on position. Do it once on the CPU when a building changes, or port wonk() to a vertex shader.",
+  "parameters_from_seed": "wonk_params(seed) in build_kit.py",
+  "example_seeds": [
+   3,
+   11,
+   27
+  ],
+  "example_parameters": {
+   "lean_x": 0.03828836773086349,
+   "lean_z": -0.04403823395619191,
+   "twist": 0.0032864814425747103,
+   "sag": 0.37353216056009975,
+   "flare": 0.16031888581655318,
+   "phase": [
+    3.008442152324438,
+    1.0031603839208534,
+    4.613144510849867
+   ]
+  },
+  "inputs": {
+   "half_x": 2.0,
+   "roof_y": 6.0
+  }
+ },
+ "materials": {
+  "timber": {
+   "texture": "textures/wall_timber_plaster.png",
+   "metres_per_tile": 4.0
+  },
+  "stone": {
+   "texture": "textures/wall_stone.png",
+   "metres_per_tile": 3.0
+  },
+  "slate": {
+   "texture": "textures/roof_slate.png",
+   "metres_per_tile": 3.0
+  },
+  "planks": {
+   "texture": "textures/wood_planks.png",
+   "metres_per_tile": 2.0
+  },
+  "window": {
+   "texture": "textures/window_leaded.png",
+   "metres_per_tile": 1.0
+  }
+ },
+ "pieces": {
+  "wall_timber": {
+   "file": "wall_timber.gltf",
+   "description": "Plain timber-frame wall",
+   "triangles": 136
+  },
+  "wall_timber_window": {
+   "file": "wall_timber_window.gltf",
+   "description": "Timber wall with a leaded window",
+   "triangles": 324
+  },
+  "wall_timber_door": {
+   "file": "wall_timber_door.gltf",
+   "description": "Timber wall with a doorway (add door_plank)",
+   "triangles": 252
+  },
+  "wall_stone": {
+   "file": "wall_stone.gltf",
+   "description": "Plain stone wall",
+   "triangles": 136
+  },
+  "wall_stone_window": {
+   "file": "wall_stone_window.gltf",
+   "description": "Stone wall with a leaded window",
+   "triangles": 324
+  },
+  "wall_stone_door": {
+   "file": "wall_stone_door.gltf",
+   "description": "Stone wall with a doorway (add door_plank)",
+   "triangles": 252
+  },
+  "door_plank": {
+   "file": "door_plank.gltf",
+   "description": "Door leaf, origin on the hinge so it can swing",
+   "triangles": 68
+  },
+  "floor_plank": {
+   "file": "floor_plank.gltf",
+   "description": "Floor or ceiling, one cell",
+   "triangles": 96
+  },
+  "post_oak": {
+   "file": "post_oak.gltf",
+   "description": "Thick corner post, hides wall joins",
+   "triangles": 52
+  },
+  "beam_oak": {
+   "file": "beam_oak.gltf",
+   "description": "Heavy beam along the outside of a wall at a storey line",
+   "triangles": 36
+  },
+  "stairs_plank": {
+   "file": "stairs_plank.gltf",
+   "description": "Stairs, one storey up over two cells",
+   "triangles": 768
+  },
+  "roof_slate_slope": {
+   "file": "roof_slate_slope.gltf",
+   "description": "Roof slope, one cell, steep, with eave overhang",
+   "triangles": 176
+  },
+  "roof_slate_slope_end_l": {
+   "file": "roof_slate_slope_end_l.gltf",
+   "description": "Roof slope that also overhangs the gable on its local -X side",
+   "triangles": 212
+  },
+  "roof_slate_slope_end_r": {
+   "file": "roof_slate_slope_end_r.gltf",
+   "description": "Roof slope that also overhangs the gable on its local +X side",
+   "triangles": 212
+  },
+  "roof_ridge": {
+   "file": "roof_ridge.gltf",
+   "description": "Ridge beam, one cell",
+   "triangles": 56
+  },
+  "gable_timber": {
+   "file": "gable_timber.gltf",
+   "description": "Triangular wall under a roof slope",
+   "triangles": 162
+  },
+  "chimney_stone": {
+   "file": "chimney_stone.gltf",
+   "description": "Stone chimney stack",
+   "triangles": 172
+  }
+ },
+ "example_house": {
+  "file": "example_house.gltf",
+  "note": "baked with wonk seed 3",
+  "placements": [
+   {
+    "piece": "wall_stone_door",
+    "x": -1,
+    "y": 0.0,
+    "z": 2,
+    "rot_y": 0
+   },
+   {
+    "piece": "wall_stone",
+    "x": -1,
+    "y": 0.0,
+    "z": -2,
+    "rot_y": 180
+   },
+   {
+    "piece": "wall_stone",
+    "x": 2,
+    "y": 0.0,
+    "z": -1,
+    "rot_y": 90
+   },
+   {
+    "piece": "wall_stone",
+    "x": -2,
+    "y": 0.0,
+    "z": -1,
+    "rot_y": -90
+   },
+   {
+    "piece": "beam_oak",
+    "x": -1,
+    "y": 3.0,
+    "z": 2,
+    "rot_y": 0
+   },
+   {
+    "piece": "beam_oak",
+    "x": -1,
+    "y": 3.0,
+    "z": -2,
+    "rot_y": 180
+   },
+   {
+    "piece": "beam_oak",
+    "x": 2,
+    "y": 3.0,
+    "z": -1,
+    "rot_y": 90
+   },
+   {
+    "piece": "beam_oak",
+    "x": -2,
+    "y": 3.0,
+    "z": -1,
+    "rot_y": -90
+   },
+   {
+    "piece": "floor_plank",
+    "x": -1,
+    "y": 0.0,
+    "z": -1,
+    "rot_y": 0
+   },
+   {
+    "piece": "post_oak",
+    "x": -2,
+    "y": 0.0,
+    "z": -2,
+    "rot_y": 0
+   },
+   {
+    "piece": "floor_plank",
+    "x": -1,
+    "y": 0.0,
+    "z": 1,
+    "rot_y": 0
+   },
+   {
+    "piece": "post_oak",
+    "x": -2,
+    "y": 0.0,
+    "z": 2,
+    "rot_y": 0
+   },
+   {
+    "piece": "wall_stone_window",
+    "x": 1,
+    "y": 0.0,
+    "z": 2,
+    "rot_y": 0
+   },
+   {
+    "piece": "wall_stone",
+    "x": 1,
+    "y": 0.0,
+    "z": -2,
+    "rot_y": 180
+   },
+   {
+    "piece": "wall_stone_window",
+    "x": 2,
+    "y": 0.0,
+    "z": 1,
+    "rot_y": 90
+   },
+   {
+    "piece": "wall_stone",
+    "x": -2,
+    "y": 0.0,
+    "z": 1,
+    "rot_y": -90
+   },
+   {
+    "piece": "beam_oak",
+    "x": 1,
+    "y": 3.0,
+    "z": 2,
+    "rot_y": 0
+   },
+   {
+    "piece": "beam_oak",
+    "x": 1,
+    "y": 3.0,
+    "z": -2,
+    "rot_y": 180
+   },
+   {
+    "piece": "beam_oak",
+    "x": 2,
+    "y": 3.0,
+    "z": 1,
+    "rot_y": 90
+   },
+   {
+    "piece": "beam_oak",
+    "x": -2,
+    "y": 3.0,
+    "z": 1,
+    "rot_y": -90
+   },
+   {
+    "piece": "floor_plank",
+    "x": 1,
+    "y": 0.0,
+    "z": -1,
+    "rot_y": 0
+   },
+   {
+    "piece": "post_oak",
+    "x": 2,
+    "y": 0.0,
+    "z": -2,
+    "rot_y": 0
+   },
+   {
+    "piece": "floor_plank",
+    "x": 1,
+    "y": 0.0,
+    "z": 1,
+    "rot_y": 0
+   },
+   {
+    "piece": "post_oak",
+    "x": 2,
+    "y": 0.0,
+    "z": 2,
+    "rot_y": 0
+   },
+   {
+    "piece": "wall_timber_window",
+    "x": -1,
+    "y": 3.0,
+    "z": 2,
+    "rot_y": 0
+   },
+   {
+    "piece": "wall_timber",
+    "x": -1,
+    "y": 3.0,
+    "z": -2,
+    "rot_y": 180
+   },
+   {
+    "piece": "wall_timber",
+    "x": 2,
+    "y": 3.0,
+    "z": -1,
+    "rot_y": 90
+   },
+   {
+    "piece": "wall_timber",
+    "x": -2,
+    "y": 3.0,
+    "z": -1,
+    "rot_y": -90
+   },
+   {
+    "piece": "beam_oak",
+    "x": -1,
+    "y": 6.0,
+    "z": 2,
+    "rot_y": 0
+   },
+   {
+    "piece": "beam_oak",
+    "x": -1,
+    "y": 6.0,
+    "z": -2,
+    "rot_y": 180
+   },
+   {
+    "piece": "beam_oak",
+    "x": 2,
+    "y": 6.0,
+    "z": -1,
+    "rot_y": 90
+   },
+   {
+    "piece": "beam_oak",
+    "x": -2,
+    "y": 6.0,
+    "z": -1,
+    "rot_y": -90
+   },
+   {
+    "piece": "floor_plank",
+    "x": -1,
+    "y": 3.0,
+    "z": -1,
+    "rot_y": 0
+   },
+   {
+    "piece": "post_oak",
+    "x": -2,
+    "y": 3.0,
+    "z": -2,
+    "rot_y": 0
+   },
+   {
+    "piece": "floor_plank",
+    "x": -1,
+    "y": 3.0,
+    "z": 1,
+    "rot_y": 0
+   },
+   {
+    "piece": "post_oak",
+    "x": -2,
+    "y": 3.0,
+    "z": 2,
+    "rot_y": 0
+   },
+   {
+    "piece": "wall_timber_window",
+    "x": 1,
+    "y": 3.0,
+    "z": 2,
+    "rot_y": 0
+   },
+   {
+    "piece": "wall_timber_window",
+    "x": 1,
+    "y": 3.0,
+    "z": -2,
+    "rot_y": 180
+   },
+   {
+    "piece": "wall_timber_window",
+    "x": 2,
+    "y": 3.0,
+    "z": 1,
+    "rot_y": 90
+   },
+   {
+    "piece": "wall_timber",
+    "x": -2,
+    "y": 3.0,
+    "z": 1,
+    "rot_y": -90
+   },
+   {
+    "piece": "beam_oak",
+    "x": 1,
+    "y": 6.0,
+    "z": 2,
+    "rot_y": 0
+   },
+   {
+    "piece": "beam_oak",
+    "x": 1,
+    "y": 6.0,
+    "z": -2,
+    "rot_y": 180
+   },
+   {
+    "piece": "beam_oak",
+    "x": 2,
+    "y": 6.0,
+    "z": 1,
+    "rot_y": 90
+   },
+   {
+    "piece": "beam_oak",
+    "x": -2,
+    "y": 6.0,
+    "z": 1,
+    "rot_y": -90
+   },
+   {
+    "piece": "floor_plank",
+    "x": 1,
+    "y": 3.0,
+    "z": -1,
+    "rot_y": 0
+   },
+   {
+    "piece": "post_oak",
+    "x": 2,
+    "y": 3.0,
+    "z": -2,
+    "rot_y": 0
+   },
+   {
+    "piece": "floor_plank",
+    "x": 1,
+    "y": 3.0,
+    "z": 1,
+    "rot_y": 0
+   },
+   {
+    "piece": "post_oak",
+    "x": 2,
+    "y": 3.0,
+    "z": 2,
+    "rot_y": 0
+   },
+   {
+    "piece": "door_plank",
+    "x": -1.5,
+    "y": 0,
+    "z": 2,
+    "rot_y": -35
+   },
+   {
+    "piece": "floor_plank",
+    "x": -1,
+    "y": 6.0,
+    "z": 1,
+    "rot_y": 0
+   },
+   {
+    "piece": "floor_plank",
+    "x": -1,
+    "y": 6.0,
+    "z": -1,
+    "rot_y": 0
+   },
+   {
+    "piece": "roof_ridge",
+    "x": -1,
+    "y": 8.6,
+    "z": 0,
+    "rot_y": 0
+   },
+   {
+    "piece": "roof_slate_slope_end_l",
+    "x": -1,
+    "y": 6.0,
+    "z": 1,
+    "rot_y": 0
+   },
+   {
+    "piece": "roof_slate_slope_end_r",
+    "x": -1,
+    "y": 6.0,
+    "z": -1,
+    "rot_y": 180
+   },
+   {
+    "piece": "floor_plank",
+    "x": 1,
+    "y": 6.0,
+    "z": 1,
+    "rot_y": 0
+   },
+   {
+    "piece": "floor_plank",
+    "x": 1,
+    "y": 6.0,
+    "z": -1,
+    "rot_y": 0
+   },
+   {
+    "piece": "roof_ridge",
+    "x": 1,
+    "y": 8.6,
+    "z": 0,
+    "rot_y": 0
+   },
+   {
+    "piece": "roof_slate_slope_end_r",
+    "x": 1,
+    "y": 6.0,
+    "z": 1,
+    "rot_y": 0
+   },
+   {
+    "piece": "roof_slate_slope_end_l",
+    "x": 1,
+    "y": 6.0,
+    "z": -1,
+    "rot_y": 180
+   },
+   {
+    "piece": "gable_timber",
+    "x": -2,
+    "y": 6.0,
+    "z": 1,
+    "rot_y": 90
+   },
+   {
+    "piece": "gable_timber",
+    "x": -2,
+    "y": 6.0,
+    "z": -1,
+    "rot_y": -90
+   },
+   {
+    "piece": "gable_timber",
+    "x": 2,
+    "y": 6.0,
+    "z": 1,
+    "rot_y": 90
+   },
+   {
+    "piece": "gable_timber",
+    "x": 2,
+    "y": 6.0,
+    "z": -1,
+    "rot_y": -90
+   },
+   {
+    "piece": "chimney_stone",
+    "x": 1.3,
+    "y": 6.9,
+    "z": -0.7,
+    "rot_y": 0
+   }
+  ]
+ }
+}
