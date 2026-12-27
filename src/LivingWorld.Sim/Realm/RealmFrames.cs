@@ -619,6 +619,13 @@ public sealed partial class RealmFrames
     /// What the beasts of the land look like: out at grass sheep and cows as the village keeps them
     /// (see <see cref="Settlement.Sheep"/>), and by a house whatever finds its food nearby, pigs by a wood, goats on rock, or else a cow.
     /// </summary>
+    /// <summary>The household whose beasts stand by its house within <paramref name="within"/> metres of a spot, or -1. At grass they are everybody's in one herd, and nobody's to look over.</summary>
+    public int HerdAt(Point at, double within = 3, Frame? shown = null)
+    {
+        if ((shown ?? _last) is not { } f) return -1; int best = -1; double near = within;
+        foreach (var h in f.Herds) if (h.Family >= 0 && !h.Ploughs && Map.Distance(h.At, at) - h.Reach is var off && off < near) { near = off; best = h.Family; }
+        return best;
+    }
     Herd[] Herds()
     {
         var r = Realm; var all = new List<Herd>();

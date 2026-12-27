@@ -28,7 +28,7 @@ public partial class RealmMain
     const float GuardSpeed = 5.6f, LosesThemAt = 45, CatchesAt = 1.5f;
 
     /// <summary>What F would do here.</summary>
-    enum Hand { Nothing, Job, Person, Stall, Door, Board, Tree, Water, Ground, Herd, Shop, Site, Bed, Store }
+    enum Hand { Nothing, Job, Person, Stall, Door, Board, Tree, Water, Ground, Herd, Shop, Site, Bed, Store, Beasts }
     Hand _hand;
     int _handId;
     Undertaking? _handJob, _heading;
@@ -201,6 +201,7 @@ public partial class RealmMain
             // A household with no roof yet and nobody to lodge with is called on at its tent.
             if (_houses.Inside < 0) foreach (var f in _realm.Families) if (f is { Gone: false, Members.Count: > 0 } && !Realm.Roofed(f) && (f.LodgesWith < 0 || _realm.Families[f.LodgesWith].Gone) && Map.Distance(f.Tent.At, at) < DoorReach) { _hand = Hand.Door; _handId = -1 - f.Id; _prompt = $"F  call at the {_realm.NameOf(f)} family's tent"; return; }
             if (_houses.Inside >= 0) return;
+            if (_frames.HerdAt(at, 3, _frame) is >= 0 and var beasts) { _hand = Hand.Beasts; _handId = beasts; _prompt = $"F  look over the {_realm.NameOf(_realm.Families[beasts])} family's animals"; return; }
             if (LookAtLand(at)) return;
             if (_realm.ByWater(at)) { _hand = Hand.Water; _prompt = Busy ? "" : "F  fish  ·  C  gather what grows"; return; }
             if (WoodHere(at) >= 12) { _hand = Hand.Tree; _prompt = Busy ? "" : "F  fell a tree  ·  H  hunt  ·  C  gather what grows" + (_self is { } me0 && me0.Has(Ware.Log) > 0 ? "  ·  U  split logs into planks" : ""); }
@@ -233,6 +234,7 @@ public partial class RealmMain
                 _hud.Flash(step.Say); break;
             case Hand.Person: Open("person:" + _handId); break;
             case Hand.Store: Open("store:" + _handId); break;
+            case Hand.Beasts: Open("beasts:" + _handId); break;
             case Hand.Stall: Open(_handId < 0 ? "stall" : "trade:" + _handId); break;
             case Hand.Door: int family = -1; Ask(() => family = _handId < 0 ? -1 - _handId : _realm.FamilyIn(_handId), wait: true); if (family >= 0) Open("trade:" + family); break;
             case Hand.Board: Open("jobs"); break;
@@ -368,6 +370,7 @@ public partial class RealmMain
             {
                 case "trade": gone = !TradePage(id, rows, out title, out note); break;
                 case "person": gone = !PersonPage(id, rows, out title, out note); break;
+                case "beasts": gone = _frames.HerdAt(MyPoint, 6, _frame) != id; if (!gone) { title = $"The {_realm.NameOf(_realm.Families[id])} family's animals"; note = "Each one of them, the oldest first."; rows.Add(new(_realm.TellsHerd(_realm.Families[id].Animals, 20))); } break;
                 case "store": gone = _frames.StoreAt(MyPoint, RealmFrames.StoreReach + 1) != id; if (!gone) { title = $"The {_realm.NameOf(_realm.Families[id])} family's chest"; note = "It is not yours."; rows.Add(new(_frames.Keeps(id), ($"folk:steal:{id}", "Take what you can carry", true))); rows.Add(new("[color=#998c75]It is theft, if anybody sees or hears it.[/color]")); } break;
                 case "jobs": gone = !JobsPage(rows, out title, out note); break;
                 case "beds": gone = !BedsPage(rows, out title, out note); break;
