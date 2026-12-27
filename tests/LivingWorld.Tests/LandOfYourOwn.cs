@@ -73,7 +73,8 @@ public class LandOfYourOwn
     {
         var r = Grown(6); Season(r, 1); var s = Largest(r); var who = r.Settle(200_000); var x = Takes(r, who, s)!; var h = r.HoldingOf(who)!; for (int i = 0; i < 2; i++) { who.Take(Ware.Grain, 60); r.PutDown(who, x.At, Ware.Grain, 60); }
         long coins = r.CountCoins(); r.FillPurse(who, 50_000); Assert.Equal(coins, r.CountCoins()); r.SeekHands(who, 3, 1); r.StepDay(); Assert.Equal(0, h.Came); Assert.Equal(0, x.Sown);
-        r.SeekHands(who, 3, r.HandsAsk(s) * 3); long purse = h.Purse; int came = 0; double rough = x.Rough; for (int i = 0; i < 6; i++) { r.StepDay(); came += h.Came; } Assert.True(came > 0); Assert.True(h.Purse < purse); Assert.True(x.Sown > 0 || x.Rough < rough);
+        who.Take(Ware.Beast, 2); int out_ = r.TurnOut(who, s.Centre, 2);      // with beasts on the grass, the first hand goes out with them
+        r.SeekHands(who, 3, r.HandsAsk(s) * 3); long purse = h.Purse; int came = 0; double rough = x.Rough; for (int i = 0; i < 6; i++) { r.StepDay(); came += h.Came; } Assert.True(came > 0); Assert.True(out_ == 0 || r.HiredToHerd > 0); Assert.True(h.Purse < purse); Assert.True(x.Sown > 0 || x.Rough < rough);
         Season(r, 60); if (x.Sown > 0) { double grain = h.Has(Ware.Grain); for (int i = 0; i < 12; i++) r.StepDay(); Assert.True(x.Reaped > 0); Assert.True(h.Has(Ware.Grain) > grain); }
     }
 

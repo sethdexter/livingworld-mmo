@@ -92,7 +92,7 @@ public partial class RealmMain
             if (h.Strips.Count > 0)
             {
                 int asks = _realm.HandsAsk(s), step = Math.Max(1, asks / 10); long most = h.Most > 0 ? h.Most : (long)(asks * 1.3);
-                rows.Add(new($"{(h.Hands == 0 ? "Nobody works for you." : $"You want {(h.Hands == 1 ? "one person" : $"{h.Hands} people")} to work your land each day there is work, for up to [color=#e3a857]{h.Most}[/color] each. {(h.Came == 0 ? "Nobody" : h.Came)} came today.")} A day in the fields goes for about {asks} here. {h.Purse:N0} coins are put by for it{(h.Hands > 0 && h.Purse < asks ? ", which is not enough for one day" : "")}.",
+                rows.Add(new($"{(h.Hands == 0 ? "Nobody works for you." : $"You want {(h.Hands == 1 ? "one person" : $"{h.Hands} people")} to work your land and mind your beasts each day there is work, for up to [color=#e3a857]{h.Most}[/color] each. {(h.Came == 0 ? "Nobody" : h.Came)} came today.")} A day in the fields goes for about {asks} here. {h.Purse:N0} coins are put by for it{(h.Hands > 0 && h.Purse < asks ? ", which is not enough for one day" : "")}.",
                     ("folk:hands", h.Hands == 0 ? "Ask for somebody in the village" : "One more", h.Hands < 12 && Here()?.Id == h.Place), ($"folk:fieldhands:{h.Hands - 1}:{h.Most}", "One fewer", h.Hands > 0), ($"folk:fieldhands:{h.Hands}:{Math.Max(1, h.Most - step)}", "Offer less", h.Hands > 0), ($"folk:fieldhands:{h.Hands}:{h.Most + step}", "Offer more", h.Hands > 0),
                     ("folk:purse:100", "Put 100 by", me.Coins >= 100), ("folk:purse:1000", "1,000", me.Coins >= 1000), ("folk:purse:-1", "Take it back", h.Purse > 0)));
             }

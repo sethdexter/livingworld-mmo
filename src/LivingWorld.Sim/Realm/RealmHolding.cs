@@ -310,10 +310,12 @@ public sealed partial class Realm
     void Wants(Holding h, List<Need> into)
     {
         h.Came = 0; if (h.Hands == 0 || h.Purse <= 0) return; Croft? next = null; double left = 0, weeds = 0;
+        // The first of them goes out with the beasts, if there are any that nobody has seen to.
+        int herds = h.Beasts - h.Minded >= 1 ? 1 : 0; if (herds > 0) into.Add(new(h.Books, Chore.Herd, h.Most, null, null, Job.None, h));
         foreach (var x in h.Strips) { double part = Season == 0 ? x.Tired ? 0 : 1 - x.Sown : Season == 2 && x.Sown > 0 ? 1 - x.Reaped : 0; if (Season == 1 && x.Rough <= 0) { if (Overgrown(x) > 0) { weeds += Overgrown(x) * x.Size; next ??= x; } continue; } if (part * x.Size + x.Rough < 0.02 || Season == 0 && x.Rough <= 0 && h.Books.Stock[(int)Ware.Grain] < 0.5) continue; left += part * x.Size * 6 + x.Rough; next = x; }
         bool weed = left <= 0; if (weed) left = weeds;
         // There is no sense in more of them than there are days of work.
-        for (int n = 0; next != null && n < Math.Min(h.Hands, Math.Ceiling(left * 1.4)); n++) into.Add(new(h.Books, weed ? Chore.Weed : Season == 2 && next.Rough <= 0 ? Chore.Harvest : Chore.Plough, h.Most, next, null, Job.None, h));
+        for (int n = 0; next != null && n < Math.Min(h.Hands - herds, Math.Ceiling(left * 1.4)); n++) into.Add(new(h.Books, weed ? Chore.Weed : Season == 2 && next.Rough <= 0 ? Chore.Harvest : Chore.Plough, h.Most, next, null, Job.None, h));
     }
 
     // ---- a day of it ----
