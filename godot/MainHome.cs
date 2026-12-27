@@ -127,7 +127,7 @@ public partial class RealmMain
         foreach (var (name, at) in all)
         {
             if (!_homeShown.TryGetValue(name, out var batch)) { int piece = _houses.Kit.Pieces.FindIndex(p => p.Name == name); if (piece < 0) continue; _homeShown[name] = batch = new KitBatch(this, _houses.Kit.Pieces[piece].Mesh); }
-            batch.Put(new Transform3D(Basis.Identity, Main.V(at)), 0.5f, 1, Kit.AllBuilt, 1);
+            batch.Put(new Transform3D(Basis.Identity, Main.V(at, Houses.Footing)), 0.5f, 1, Kit.AllBuilt, 1);
         }
         foreach (var batch in _homeShown.Values) batch.Upload();
     }
