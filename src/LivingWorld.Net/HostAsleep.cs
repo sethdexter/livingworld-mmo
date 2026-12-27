@@ -19,7 +19,7 @@ public sealed partial class Host
         {
             if (s.LiesAt is not { } at || Awake(s)) continue; if (!_abed.TryGetValue(s, out long key)) _abed[s] = key = ++_faces;
             ushort seed = SeedOf(-2L - Realm.Settlers.ToList().IndexOf(s) - (1L << 41), s.Look);
-            lay(key, Glimpse.Of(Folk.With(Arm.None, seed), seed, at, s.LiesAtHome ? 0.55 : 0, s.LiesFacing, s.Health > 0 ? Does.Sleep : Does.Fall, 5, hooded: s.Hooded), at);
+            lay(key, Glimpse.Of(Realm.Child(s) ? Realm.PersonOf(s)!.Woman ? Figure.Girl : Figure.Boy : Folk.With(Arm.None, seed), seed, at, s.LiesAtHome ? 0.55 : 0, s.LiesFacing, s.Health > 0 ? Does.Sleep : Does.Fall, 5, hooded: s.Hooded), at);
         }
     }
 

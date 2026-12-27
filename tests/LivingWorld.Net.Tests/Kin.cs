@@ -32,6 +32,8 @@ public class Kin
         using var host = new Host(new HostOptions { Port = 0, Years = 3, Kin = true }); using var a = new Visit("127.0.0.1", host.Port); Assert.True(Until(host, new[] { a }, () => a.Now != null, 60)); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };
         Assert.True(Until(host, both, () => b.Now != null && a.Stands.Purse != "" && b.Stands.Purse != "", 40)); var r = host.Realm; var (ann, bob) = (r.Settlers[0], r.Settlers[1]); Assert.True(r.Child(ann) && r.Child(bob));
         var field = Field(host); Place(host, a, field); Place(host, b, new(field.X + 1.5, field.Y)); a.Do("arm"); b.Do("arm"); Assert.True(Until(host, both, () => a.Stands.Arm != Arm.None && b.Stands.Arm != Arm.None, 5));
+        // To each other they look what they are: a boy or a girl, like the land's own children.
+        Assert.True(Until(host, both, () => a.About.Values.Any(s => s.Figure is Figure.Boy or Figure.Girl && Map.Distance(new Point(s.X, s.Y), b.At) < 0.5), 5));
         for (int i = 0; i < 3; i++) { a.Strike(0); b.Strike((float)Math.PI); Until(host, both, () => false, 1.2); } Assert.Equal(100, bob.Health); Assert.Equal(100, ann.Health); Assert.Empty(r.Wrongs);
         // Bob is fourteen: Ann, still thirteen, cannot touch him, and he cannot touch her.
         r.PersonOf(bob)!.BornDay -= World.DaysPerYear; Assert.False(r.Child(bob)); for (int i = 0; i < 2; i++) { a.Strike(0); b.Strike((float)Math.PI); Until(host, both, () => false, 1.2); } Assert.Equal(100, bob.Health); Assert.Equal(100, ann.Health);
