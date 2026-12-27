@@ -138,6 +138,8 @@ public sealed partial class Realm
     }
 
     /// <summary>A household with a coach built, a horse for it and somebody whose trade it is lives by it from today; one without any of these no longer does.</summary>
+    /// <summary>A land kept before a calling was added counts hands for fewer callings than there are now.</summary>
+    internal void Widen() { int n = Enum.GetValues<Job>().Length; foreach (var m in Markets) if (m.Hands.Length < n) Array.Resize(ref m.Hands, n); }
     void Keepers()
     {
         for (int i = _coaches.Count - 1; i >= 0; i--)

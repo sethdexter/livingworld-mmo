@@ -156,7 +156,7 @@ public sealed partial class Market
     /// <summary>What a day's work brings here against what it did where the first settlers come from. And what a day's plain food costs.</summary>
     public double Level => DaysPay / Remembered;
     public double Plain = 60;
-    public readonly int[] Hands = new int[Enum.GetValues<Job>().Length];     // how many follow each calling
+    public int[] Hands = new int[Enum.GetValues<Job>().Length];     // how many follow each calling
     internal double FieldsGive;
     /// <summary>Who is selling today, for whoever draws the stalls.</summary>
     public readonly List<(int Family, Ware Sells)> Stalls = new();
