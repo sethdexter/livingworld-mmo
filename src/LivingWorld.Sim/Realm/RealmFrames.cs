@@ -11,7 +11,9 @@ public readonly record struct Bed(Point At, double Facing, float Size, byte Stat
 /// Beasts that keep together. At grass they are everybody's in one herd, so <paramref name="Family"/> is -1 and <paramref name="Herder"/> is the soul who
 /// minds them, or -1 for strays. By a house they are that family's. Oxen are always a family's: at the plough with the soul who drives them, or by the house. <paramref name="Reach"/> is how far from the middle they spread, in metres. The last <paramref name="Young"/> of the beasts are not grown.
 /// </summary>
-public readonly record struct Herd(Point At, int Beasts, Beast Kind, int Family, int Herder, float Reach, bool Ploughs = false, int Young = 0);
+/// <param name="Coats">For a family's own: a letter for each beast, which is that animal's coat (see Realm.CoatDrawn). Null at grass, where they are everybody's in one herd.</param>
+// shortcut: at grass the beasts drawn are not yet each somebody's own animal; give them coats when the common herd is made up animal by animal.
+public readonly record struct Herd(Point At, int Beasts, Beast Kind, int Family, int Herder, float Reach, bool Ploughs = false, int Young = 0, string? Coats = null);
 /// <summary>A bridge people have built, from bank to bank.</summary>
 public readonly record struct Crossing(Point A, Point B);
 /// <summary>A building that is nobody's house. <paramref name="Place"/> is its middle and the way its front looks; the first <paramref name="Standing"/> of its pieces are up.</summary>
@@ -642,12 +644,12 @@ public sealed partial class RealmFrames
                 if (f.Oxen > 0 && f.Trip == null)
                 {
                     // Before the plough of whoever had them last, and home by the house on any other day.
-                    if (f.Drove >= 0 && r.Souls[f.Drove].Alive) all.Add(new(r.Souls[f.Drove].At, f.Oxen, Beast.Ox, f.Id, f.Drove, 3, true)); else if (Stands(f, s) is { } stands) all.Add(new(stands, f.Oxen, Beast.Ox, f.Id, -1, 2));
+                    if (f.Drove >= 0 && r.Souls[f.Drove].Alive) all.Add(new(r.Souls[f.Drove].At, f.Oxen, Beast.Ox, f.Id, f.Drove, 3, true, 0, r.CoatsOf(f, a => a.Yoked, f.Oxen))); else if (Stands(f, s) is { } stands) all.Add(new(stands, f.Oxen, Beast.Ox, f.Id, -1, 2, false, 0, r.CoatsOf(f, a => a.Yoked, f.Oxen)));
                 }
-                if (f.Horses + f.Foals.Count > 0 && (f.Trip == null || f.Foals.Count + f.Horses > 1) && Stands(f, s) is { } stable) all.Add(new(stable, f.Horses + f.Foals.Count - (f.Trip == null ? 0 : 1), Beast.Horse, f.Id, -1, 2.5f, false, f.Foals.Count));
+                if (f.Horses + f.Foals.Count > 0 && (f.Trip == null || f.Foals.Count + f.Horses > 1) && Stands(f, s) is { } stable) all.Add(new(stable, f.Horses + f.Foals.Count - (f.Trip == null ? 0 : 1), Beast.Horse, f.Id, -1, 2.5f, false, f.Foals.Count, r.CoatsOf(f, a => a.Kind == AnimalKind.Horse, f.Horses + f.Foals.Count)));
                 if (n <= 0 || Stands(f, s) is not { } at) continue;
                 int wood = 0, rock = 0, cells = 0; foreach (int c in Land.Round(at, 120)) { cells++; if (r.Land.Trees[c] > 60) wood++; if (r.Land.Kind[c] == Terrain.Rock) rock++; }
-                double own = World.Own(f.Id, 3, 98) * cells; all.Add(new(at, n, own < rock * 2 ? Beast.Goat : own < rock * 2 + wood * 1.5 ? Beast.Pig : Beast.Cow, f.Id, -1, (float)(1 + 0.8 * Math.Sqrt(n))));
+                double own = World.Own(f.Id, 3, 98) * cells; all.Add(new(at, n, own < rock * 2 ? Beast.Goat : own < rock * 2 + wood * 1.5 ? Beast.Pig : Beast.Cow, f.Id, -1, (float)(1 + 0.8 * Math.Sqrt(n)), false, 0, r.CoatsOf(f, a => a.Kind != AnimalKind.Horse && !a.Yoked, n)));
             }
             foreach (var h in r.Holdings) if (h.Place == s.Id)
             {

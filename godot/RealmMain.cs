@@ -445,7 +445,7 @@ public partial class Land : Node3D
     static readonly string[] BeastNames = { "sheep", "cow", "goat", "pig", "ox", "horse" };
     Moves? _beastMoves;
     /// <summary>Each beast drawn: where it stands, which way it faces, what it is doing and when in that it began.</summary>
-    readonly List<(int Kind, Vector3 At, float Turn, float Size, Clip Clip, float Start, float Shade)>[] _herd = BeastNames.Select(_ => new List<(int, Vector3, float, float, Clip, float, float)>()).ToArray();
+    readonly List<(int Kind, Vector3 At, float Turn, float Size, Clip Clip, float Start, Vector3 Shade)>[] _herd = BeastNames.Select(_ => new List<(int, Vector3, float, float, Clip, float, Vector3)>()).ToArray();
     float[][] _herdBuffer = BeastNames.Select(_ => Array.Empty<float>()).ToArray();
     double _beastClock;
     Herd[] _herdsShown = Array.Empty<Herd>(); int _herdsHour = -1;
@@ -793,7 +793,10 @@ public partial class Land : Node3D
                 // By day most have their heads down, some stand and look about, a few lie down. By night nearly all lie.
                 float mood = Pal.Unit(now >> 7);
                 var clip = herd.Ploughs ? Figures.Work : night ? (mood < 0.85f ? Figures.Rest : Clip.Idle) : mood < 0.62f ? Figures.Graze : mood < 0.88f ? Clip.Idle : Figures.Rest;
-                _herd[kind].Add((kind, Main.V(at), Pal.Unit(now) * Mathf.Tau, (0.88f + 0.26f * Pal.Unit(h >> 20)) * (k >= herd.Beasts - herd.Young ? 0.6f : 1), clip, Pal.Unit(h >> 5) * 4, 0.82f + 0.18f * Pal.Unit(h >> 13)));
+                // A family's own are each that animal: its coat, and small if it is this year's. At grass they are anybody's.
+                float shade = 0.82f + 0.18f * Pal.Unit(h >> 13); var tint = Vector3.One; bool small = k >= herd.Beasts - herd.Young;
+                if (herd.Coats is { } coats && k < coats.Length) { var (cr, cg, cb, young) = Realm.CoatDrawn(herd.Kind, coats[k]); tint = new Vector3(cr, cg, cb); small = young; }
+                _herd[kind].Add((kind, Main.V(at), Pal.Unit(now) * Mathf.Tau, (0.88f + 0.26f * Pal.Unit(h >> 20)) * (small ? 0.6f : 1), clip, Pal.Unit(h >> 5) * 4, tint * shade));
             }
         }
         for (int i = 0; i < _beasts.Length; i++)
@@ -826,7 +829,7 @@ public partial class Land : Node3D
                 b[k] = m.X.X; b[k + 1] = m.Y.X; b[k + 2] = m.Z.X; b[k + 3] = one.At.X;
                 b[k + 4] = m.X.Y; b[k + 5] = m.Y.Y; b[k + 6] = m.Z.Y; b[k + 7] = one.At.Y;
                 b[k + 8] = m.X.Z; b[k + 9] = m.Y.Z; b[k + 10] = m.Z.Z; b[k + 11] = one.At.Z;
-                b[k + 12] = one.Shade; b[k + 13] = one.Shade; b[k + 14] = one.Shade; b[k + 15] = 1;
+                b[k + 12] = one.Shade.X; b[k + 13] = one.Shade.Y; b[k + 14] = one.Shade.Z; b[k + 15] = 1;
                 b[k + 16] = (int)one.Clip; b[k + 17] = phase; b[k + 18] = 0; b[k + 19] = 0;
             }
             _beasts[i].Buffer = b;

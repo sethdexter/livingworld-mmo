@@ -46,10 +46,29 @@ public sealed partial class Realm
     public int Animals => Families.Where(f => !f.Gone).Sum(f => f.Animals.Count) + _holdings.Sum(h => h.Books.Animals.Count);
 
     static readonly string[][] Coats = { new[] { "red", "black", "brindled", "dun", "roan", "white-faced" }, new[] { "white", "black-faced", "grey", "speckled" }, new[] { "bay", "chestnut", "grey", "black", "dun", "piebald" } };
+    static readonly (float, float, float)[][] Tints =
+    {
+        new[] { (1f, 0.72f, 0.6f), (0.38f, 0.36f, 0.36f), (0.8f, 0.62f, 0.5f), (0.95f, 0.85f, 0.65f), (0.9f, 0.75f, 0.75f), (1f, 1f, 1f) },
+        new[] { (1f, 1f, 1f), (0.9f, 0.9f, 0.88f), (0.7f, 0.7f, 0.72f), (0.92f, 0.88f, 0.8f) },
+        new[] { (0.8f, 0.6f, 0.5f), (0.95f, 0.65f, 0.5f), (0.8f, 0.8f, 0.82f), (0.4f, 0.38f, 0.38f), (0.95f, 0.85f, 0.65f), (1f, 1f, 1f) },
+    };
+    static int CoatOf(Animal a) => (int)((a.Marks >> 4) % (uint)Coats[(int)a.Kind].Length);
+    /// <summary>The coats of some of a household's animals, the oldest first, a letter each for whoever draws them: 'a' on for the coat, a capital for one not yet a year old.</summary>
+    public string CoatsOf(Family f, Func<Animal, bool> which, int most)
+    {
+        var text = new System.Text.StringBuilder(); foreach (var a in f.Animals.Where(which).OrderBy(a => a.Born).Take(most)) text.Append((char)((a.Years(Day) < 1 ? 'A' : 'a') + CoatOf(a))); return text.ToString();
+    }
+    /// <summary>What a coat's letter is drawn as: the tint laid over the beast, and whether it is a young one.</summary>
+    public static (float R, float G, float B, bool Young) CoatDrawn(Beast drawn, char coat)
+    {
+        bool young = coat is >= 'A' and <= 'Z'; int i = char.ToLowerInvariant(coat) - 'a'; var of = Tints[drawn == Beast.Sheep ? 1 : drawn == Beast.Horse ? 2 : 0]; if (i < 0) return (1, 1, 1, false);
+        var (r, g, b) = of[i % of.Length]; return (r, g, b, young);
+    }
+
     /// <summary>One animal in words: its coat, what it is, its age, where it was born, and its dam if she stands in the same herd.</summary>
     public string Tells(Animal a, IReadOnlyList<Animal>? herd = null)
     {
-        string Coat(Animal b) => Coats[(int)b.Kind][(int)((b.Marks >> 4) % (uint)Coats[(int)b.Kind].Length)];
+        string Coat(Animal b) => Coats[(int)b.Kind][CoatOf(b)];
         string What(Animal b) { bool young = b.Years(Day) < 1; return b.Kind switch { AnimalKind.Cattle => young ? "calf" : b.Yoked ? "ox" : b.Male ? "bull" : "cow", AnimalKind.Sheep => young ? "lamb" : b.Male ? "ram" : "ewe", _ => Day - b.Born < FoalDays ? "foal" : b.Male ? "stallion" : "mare" }; }
         int years = (int)a.Years(Day); Animal? dam = null; if (a.Dam >= 0 && herd != null) foreach (var b in herd) if (b.Id == a.Dam) dam = b;
         return $"A {Coat(a)} {What(a)}, {(years < 1 ? "born this year" : years == 1 ? "a year old" : $"{years} years old")}, {(a.Bred >= 0 && a.Bred < Places.Count ? $"born in {Places[a.Bred].Name}" : "from beyond the hills")}{(dam != null ? $", out of the {Coat(dam)} {What(dam)}" : "")}.";
