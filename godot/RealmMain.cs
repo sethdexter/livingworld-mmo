@@ -302,6 +302,54 @@ public partial class RealmMain : Node3D
         Settled Largest() => _frame.Places.OrderByDescending(p => p.People).First();
         try
         {
+            if (OS.GetCmdlineUserArgs().Contains("--realm-wall"))
+            {
+                // From as near as somebody on foot can look: a palisade on ground clear of trees, whole and half raised.
+                Ahead(World.DaysPerYear * 9, 11);
+                bool Bare(Point q) => _land.TreeNear(Main.V(q), 13) == null;
+                async Task Wait(int n) { for (int i = 0; i < n; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+                async Task Near(string name, Point at) { foreach (float dist in new[] { 9f, 15f }) foreach (float yaw in new[] { 0.6f, 3.7f }) { _rig.Jump(Main.V(at), dist, yaw, false); await Snap($"{name}-{dist:0}-{(yaw < 1 ? "a" : "b")}"); } }
+                var runs = _frame.Wall.Where(w => w.Raised > 0.9f && Bare(Map.Between(w.A, w.B, 0.5))).ToList(); GD.Print($"wall: {_frame.Wall.Length} runs, {runs.Count} raised and clear of trees, {_frame.Gates.Length} gates");
+                if (runs.Count > 0) await Near("wall", Map.Between(runs[runs.Count / 2].A, runs[runs.Count / 2].B, 0.5));
+                var part = _frame.Wall.Where(w => w.Raised is > 0.2f and < 0.9f && Bare(Map.Between(w.A, w.B, 0.5))).ToList(); if (part.Count > 0) await Near("wall-part-raised", Map.Between(part[0].A, part[0].B, 0.5));
+                // On foot: walked straight at the wall for six seconds they are still outside it, and walked at a gate they come through.
+                async Task<Point> Stride(Point from, Point to, int frames)
+                {
+                    _me.Teleport(Main.V(from)); _solidFor = null; StandInTheWay(); for (int i = 0; i < 3; i++) await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame);
+                    var wish = (Main.V(to) - Main.V(from)).Normalized();
+                    // Until they are there, or have made no ground for half a second.
+                    double best = double.MaxValue; int stuck = 0;
+                    for (int i = 0; i < frames * 5 && Map.Distance(MyPoint, to) > 0.4 && stuck < 10; i++) { _me.Step(1 / 20f, wish, false); await ToSignal(GetTree(), SceneTree.SignalName.PhysicsFrame); double left = Map.Distance(MyPoint, to); if (left < best - 0.01) { best = left; stuck = 0; } else stuck++; }
+                    return MyPoint;
+                }
+                int bad = 0; void Say(bool ok, string what) { GD.Print($"wall {(ok ? "ok" : "FAIL")} {what}"); if (!ok) bad++; }
+                _rig.Jump(Main.V(runs.Count > 0 ? runs[0].A : default), 14, 0.6f, false); Walk(true);
+                int tried = 0, held = 0;
+                foreach (var run in runs.Where((_, i) => i % Math.Max(1, runs.Count / 8) == 0).Take(8))
+                {
+                    var mid = Map.Between(run.A, run.B, 0.5); double along = Math.Atan2(run.B.Y - run.A.Y, run.B.X - run.A.X); var out1 = new Point(-Math.Sin(along), Math.Cos(along));
+                    foreach (double side in new[] { 4.0, -4.0 })
+                    {
+                        var from = new Point(mid.X + side * out1.X, mid.Y + side * out1.Y); var to = new Point(mid.X - side * out1.X, mid.Y - side * out1.Y); if (Clear(from) is not { } clear || Map.Distance(clear, from) > 0.3) continue;
+                        var end = await Stride(from, to, 60); double across = ((end.X - mid.X) * out1.X + (end.Y - mid.Y) * out1.Y) * Math.Sign(side); tried++; if (across > 0.5) held++;
+                        if (tried == 1) { _rig.Jump(Main.V(end), 11, 0.6f, false); await Wait(8); await Snap("stopped-at-the-wall"); }
+                    }
+                }
+                Say(tried >= 6 && held == tried, $"walked straight at the palisade from 4 m off, {held} of {tried} times it stopped them");
+                int gatesTried = 0, gatesThrough = 0;
+                foreach (var gate in _frame.Gates.Take(5))
+                {
+                    var face = new Point(Math.Cos(gate.Facing), Math.Sin(gate.Facing)); var from = new Point(gate.At.X + 7 * face.X, gate.At.Y + 7 * face.Y); var to = new Point(gate.At.X - 3 * face.X, gate.At.Y - 3 * face.Y);
+                    if (Clear(from) is not { } clear || Map.Distance(clear, from) > 0.3) continue;
+                    var end = await Stride(from, to, 70); gatesTried++; if ((end.X - gate.At.X) * face.X + (end.Y - gate.At.Y) * face.Y < -1.5) gatesThrough++;
+                    if (gatesTried == 1) { _rig.Jump(Main.V(end), 13, (float)(-gate.Facing + Math.PI / 2), false); await Wait(8); await Snap("through-the-gate"); }
+                    // And the post beside the gateway is solid.
+                    var post = new Point(gate.At.X - 2.75 * face.Y, gate.At.Y + 2.75 * face.X); var before = new Point(post.X + 4 * face.X, post.Y + 4 * face.Y);
+                    if (Clear(before) is { } c2 && Map.Distance(c2, before) < 0.3) { var stop = await Stride(before, new Point(post.X - 4 * face.X, post.Y - 4 * face.Y), 60); tried++; if ((stop.X - post.X) * face.X + (stop.Y - post.Y) * face.Y > 0.4) held++; }
+                }
+                Say(gatesTried >= 1 && gatesThrough == gatesTried, $"walked at a gate from 7 m out, {gatesThrough} of {gatesTried} times they came through"); Say(held == tried, $"with the gate posts, {held} of {tried} stopped them");
+                GetTree().Quit(bad == 0 ? 0 : 1); return;
+            }
             if (OS.GetCmdlineUserArgs().Contains("--realm-crowd"))
             {
                 // Where most people stand together out of doors in the ninth year: the spots to look at for people standing inside one another.
@@ -665,7 +713,7 @@ public partial class Land : Node3D
                         if (length < 0.3f) continue;
                         float shade = 0.95f + 0.1f * (k % 2);
                         b.Box(new Vector3((from + to) / 2, 0.03f, -across), new Vector3(length, 0.06f, each + 0.02f), under.Mul(shade));
-                        b.Box(new Vector3((from + to) / 2, 0.06f + high / 2, -across), new Vector3(length, high, each * 0.66f), col.Mul(shade));
+                        b.Box(new Vector3((from + to) / 2, 0.06f, -across), new Vector3(length, high, each * 0.66f), col.Mul(shade));
                     }
                 }
             }
@@ -885,7 +933,7 @@ public partial class Land : Node3D
                         b.Xf = whole * new Transform3D(new Basis(Vector3.Up, -Mathf.Atan2(c.Z - a.Z, c.X - a.X)), mid);
                         float longer = a.DistanceTo(c) + 0.12f;
                         b.Box(new Vector3(0, 0.03f, 0), new Vector3(longer, 0.06f, across * 0.97f), field.State == 0 ? col.Mul(shade * 0.92f) : soil.Mul(shade));
-                        b.Box(new Vector3(0, 0.06f + high / 2, 0), new Vector3(longer, high, across * 0.62f), col.Mul(shade));
+                        b.Box(new Vector3(0, 0.06f, 0), new Vector3(longer, high, across * 0.62f), col.Mul(shade));
                     }
                 }
             }
@@ -916,14 +964,15 @@ public partial class Land : Node3D
                 float length = (float)Map.Distance(run.A, run.B);
                 double way = Math.Atan2(run.B.Y - run.A.Y, run.B.X - run.A.X);
                 b.Xf = new Transform3D(new Basis(Vector3.Up, (float)way), Main.V(run.A, 0));
+                // A box stands on the point it is given, so every foot here is on the ground.
                 // Staked out, it is a peg at each end; raised, a row of stakes of uneven height, each a little out of true.
-                if (run.Raised < 0.08f) { b.Box(new Vector3(0, 0.3f, 0), new Vector3(0.14f, 0.6f, 0.14f), Pal.Timber); continue; }
+                if (run.Raised < 0.08f) { b.Box(new Vector3(0, 0, 0), new Vector3(0.14f, 0.6f, 0.14f), Pal.Timber); continue; }
                 int stakes = Math.Max(2, (int)(length / 0.55f));
                 for (int k = 0; k < stakes; k++)
                 {
                     uint h = Mix(r * 31 + k, 7);
                     float high = (3.0f + 0.7f * Pal.Unit(h)) * run.Raised, thick = 0.42f + 0.12f * Pal.Unit(h >> 8);
-                    b.Box(new Vector3((k + 0.5f) * length / stakes, high / 2, (Pal.Unit(h >> 16) - 0.5f) * 0.16f), new Vector3(thick, high, thick), Pal.Bark.Lerp(Pal.Timber, Pal.Unit(h >> 5) * 0.7f));
+                    b.Box(new Vector3((k + 0.5f) * length / stakes, 0, (Pal.Unit(h >> 16) - 0.5f) * 0.16f), new Vector3(thick, high, thick), Pal.Bark.Lerp(Pal.Timber, Pal.Unit(h >> 5) * 0.7f));
                 }
                 if (run.Raised > 0.9f) b.Box(new Vector3(length / 2, 2.1f, -0.28f), new Vector3(length, 0.16f, 0.12f), Pal.Timber.Mul(0.8f));
             }
@@ -931,7 +980,7 @@ public partial class Land : Node3D
             {
                 // The way through is left open: two tall posts and a beam over the road.
                 b.Xf = new Transform3D(new Basis(Vector3.Up, (float)gate.Facing), Main.V(gate.At, 0));
-                foreach (float side in new[] { -2.75f, 2.75f }) b.Box(new Vector3(0, 2.3f, side), new Vector3(0.6f, 4.6f, 0.6f), Pal.Timber.Mul(0.8f));
+                foreach (float side in new[] { -2.75f, 2.75f }) b.Box(new Vector3(0, 0, side), new Vector3(0.6f, 4.6f, 0.6f), Pal.Timber.Mul(0.8f));
                 b.Box(new Vector3(0, 4.3f, 0), new Vector3(0.5f, 0.45f, 6.4f), Pal.Timber.Mul(0.7f));
             }
             _wall.Mesh = _wallShown.Length + _gatesShown.Length > 0 ? b.Build() : null;
