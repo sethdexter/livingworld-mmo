@@ -313,7 +313,7 @@ sealed partial class Dealings
         var pack = Enum.GetValues<Ware>().Where(w => Me.Has(w) > 0).Select(w => $"{Realm.Counted(Me.Has(w), w)}").ToList(); var lines = new List<Line>();
         if (_realm.WhoIs(Me) is { } who) lines.Add(new(who));
         if (Me.Health < 100) lines.Add(new($"You are hurt, {Me.Health} of 100. It mends by itself if you eat, slowly, and faster with herbs on it.", new Knob("bind", "Bind it with a bundle of herbs", Me.Has(Ware.Herb) > 0)));
-        lines.Add(new($"To fight with you have {string.Join(", ", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => w.Name).DefaultIfEmpty("nothing"))}."));
+        lines.Add(new($"To fight with you have {string.Join(", ", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => w.Name).DefaultIfEmpty("nothing"))}. Each is a thing with its own maker and wear.", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => new Knob("look:" + w.Arm, "Look over the " + w.Name, true)).ToArray()));
         if (ShutIn()) lines.Add(new("[color=#d08770]You are shut in: there is no way out of here on foot.[/color] With some scraping you could get over the wall.", new Knob("climbout", "Climb out", true)));
         WearRows(lines, true); RuinRows(lines); lines.Add(Guise()); WrongRows(lines);
         StoneRows(lines);
@@ -394,6 +394,7 @@ sealed partial class Dealings
             case "find":
                 if (N(1) < 0 || N(1) >= _realm.Souls.Count || _realm.Souls[N(1)] is not { Alive: true, Clan: < 0 } sought || _frames.Where(N(1), Part, Now) is not { Indoors: false }) { _word = "They are not to be seen any more."; break; }
                 _toSoul = N(1); _toDoor = -1; _toLand = null; Open(""); _word = $"The arrow leads to where {sought.Name} is now."; break;
+            case "look": _word = Enum.TryParse<Arm>(w.Length > 1 ? w[1] : "", out var turned) ? _realm.LooksOver(Me, turned) : "You have no such thing."; break;
             case "bind": _word = _realm.Bind(Me) ? "You bind the wound with herbs." : "You need a bundle of herbs."; break;
             case "wolfpay": _word = WolfPay(); break;
             case "hood": _word = _realm.Hood(Me, !Me.Hooded).Say; break;

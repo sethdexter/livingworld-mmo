@@ -63,7 +63,7 @@ public sealed partial class Settler
 
     internal bool Wear(Gear g, float by)
     {
-        float before = _condition[(int)g];
+        float before = _condition[(int)g]; if (g != Gear.Clothes && MarkOf((Arm)((int)g + 1)) is { } mark) by *= 1 + Realm.FaultWears * mark.Flaw;
         _condition[(int)g] = Math.Max(0, before - Math.Max(0, by));
         return before >= Upkeep.Dull && _condition[(int)g] < Upkeep.Dull;
     }

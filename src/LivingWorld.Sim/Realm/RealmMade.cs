@@ -1,0 +1,52 @@
+namespace LivingWorld.Sim;
+
+/// <summary>What a made thing carries with it wherever it goes: who made it, where and when, what is wrong inside it, and whose it is.</summary>
+public sealed class Mark
+{
+    public Arm Arm; public string Maker = ""; public int Place = -1, Day;
+    /// <summary>What is wrong inside it, 0 to 1. Nothing shows it but use, or an eye that knows the work.</summary>
+    public float Flaw;
+    /// <summary>Whose it is by right. Taking it without their leave does not change that.</summary>
+    public Settler? Owner;
+}
+
+public sealed partial class Settler
+{
+    Mark?[]? _marks;   // a land kept from before has none: what was owned then has no history
+    public Mark? MarkOf(Arm arm) => arm == Arm.None ? null : (_marks ??= new Mark?[Upkeep.Kinds])[(int)arm - 1];
+    internal void SetMark(Arm arm, Mark? m) { if (arm != Arm.None) (_marks ??= new Mark?[Upkeep.Kinds])[(int)arm - 1] = m; }
+    internal Mark? Unmark(Arm arm) { var m = MarkOf(arm); SetMark(arm, null); return m; }
+}
+
+// A thing made to order is one thing, not a count: it keeps its maker's name, a fault the maker's hand left in it, and whose it is,
+// through every chest, every fall and every theft. Nothing shows the fault but use, or somebody who knows the work looking it over.
+public sealed partial class Realm
+{
+    /// <summary>A thing with so much skill in it is read rightly by whoever looks it over.</summary>
+    public const int ReadsAFault = 2;
+    /// <summary>How much sooner a thing with a fault through it wears: three times as fast at the worst.</summary>
+    public const float FaultWears = 2;
+
+    // shortcut: two things of one kind in one chest can swap histories, since they are matched by kind; give each a number when chests hold many.
+    internal static Mark? Pull(List<Mark> marks, Arm arm) { int i = marks.FindIndex(m => m.Arm == arm); if (i < 0) return null; var m = marks[i]; marks.RemoveAt(i); return m; }
+
+    /// <summary>The mark a smith leaves: the surer the hand, the less can be wrong with it. No two days' work is quite alike.</summary>
+    Mark Made(Soul smith, Family f, Arm arm, Settler whom) => new()
+    {
+        Arm = arm, Maker = smith.Name, Place = f.Place, Day = Day, Owner = whom,
+        Flaw = (float)Math.Clamp((1.15 - smith.SkillAt(Job.Smith)) * new Rng((ulong)(uint)(smith.Seed * 31 + Day * 7 + (int)arm)).Unit(), 0, 1),
+    };
+
+    /// <summary>What somebody makes of a thing of theirs, turning it over: how worn, whose work, whose by right, and as much of what is inside it as they have the eye for.</summary>
+    public string LooksOver(Settler who, Arm arm)
+    {
+        if (arm == Arm.None || !who.Owns(arm) || Upkeep.Of(arm) is not { } g) return "You have no such thing.";
+        float c = who.Condition(g); var m = who.MarkOf(arm); string name = Combat.Of(arm).Name;
+        string worn = c >= 80 ? "as good as new" : c >= Upkeep.Dull ? "worn, and sound in the hand" : "dull, and wants mending";
+        string by = m == null ? "Nobody remembers who made it." : $"{m.Maker} of {Places[m.Place].Name} made it in year {m.Day / World.DaysPerYear + 1}.";
+        string whose = m?.Owner is { } o && o != who ? $" [color=#d08770]It is known as {PersonOf(o)?.Name ?? "a stranger"}'s, not yours.[/color]" : "";
+        string inside = m == null ? "" : Mastery.Level(who.ArmSkill(arm)) < ReadsAFault ? " What it is like inside you cannot tell: use will show it, or somebody who knows such things."
+            : m.Flaw < 0.15 ? " It rings true. You find no fault in it." : m.Flaw < 0.4 ? " The temper is uneven: it will dull sooner than it should." : " [color=#d08770]There is a fault in it that the polish hides. It will not last.[/color]";
+        return $"Your {name}: {worn}. {by}{whose}{inside}";
+    }
+}
