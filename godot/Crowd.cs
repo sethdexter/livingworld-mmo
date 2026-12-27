@@ -370,6 +370,12 @@ public partial class Crowd : Node3D
                 float phase;
                 if (w.Fights && part >= w.Stop) { does = Clip.Attack; phase = Again(does, troll ? 0.9f : 0.55f); }
                 else if (w.Works && WorkOf(dress) is { } work) { does = work; phase = moves.Loops(work) ? Loop(work) : Again(work, 0.5f); }
+                else if (!troll && (part >= w.Stop || w.Path == null) && w.PoseAt(part) is var pose && pose != Pose.None)
+                {
+                    // Out of doors people sit on the ground by a fire, on a doorstep or at a meal, and whoever cooks stirs the pot.
+                    does = pose switch { Pose.Sits or Pose.Eats or Pose.Warms => Clip.Sit, Pose.Sleeps => Clip.Sleep, Pose.Cooks => Clip.Knead, Pose.Tends => Clip.Fork, _ => Clip.Idle };
+                    phase = Loop(does); if (does == Clip.Sit) at.Y -= 0.42f * scale; held = 0;
+                }
                 else phase = Loop(Clip.Idle);
                 // Someone who has just arrived settles into it.
                 float settled = w.Path != null && does != Clip.Idle ? (float)((part - w.Stop) * hourSeconds / Ease) : 1;

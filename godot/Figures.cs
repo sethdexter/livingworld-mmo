@@ -8,7 +8,7 @@ namespace LivingWorld.View;
 /// The movements the art files give a body, in the order the figure shader numbers them. Hit is being struck and
 /// reeling from it, Limp is walking wounded, and Knockdown is being laid on the back and getting up again.
 /// </summary>
-public enum Clip { Idle, Walk, Run, Carry, Chop, Mine, Hammer, Saw, Attack, Fall, Hit, Thrust, Guard, Limp, Fork, Knead, Serve, Knockdown, Throw, Climb }
+public enum Clip { Idle, Walk, Run, Carry, Chop, Mine, Hammer, Saw, Attack, Fall, Hit, Thrust, Guard, Limp, Fork, Knead, Serve, Knockdown, Throw, Climb, Sit, Sleep }
 
 /// <summary>What the player can take in hand. Everyone else holds what their trade gave them. The sword comes with its shield.</summary>
 public enum Tool { None, Axe, Pick, Hammer, Saw, Spear, Sword, Maul }
@@ -35,13 +35,13 @@ public sealed class Moves
     {
         new[] { "idle" }, new[] { "walk" }, new[] { "run", "trot" }, new[] { "carry" }, new[] { "chop" }, new[] { "mine" }, new[] { "hammer" }, new[] { "saw", "work" },
         new[] { "attack" }, new[] { "fall" }, new[] { "hit", "stagger" }, new[] { "thrust" }, new[] { "guard" }, new[] { "walk_wounded" }, new[] { "fork", "graze" },
-        new[] { "knead", "rest" }, new[] { "serve" }, new[] { "knockdown" }, new[] { "throw" }, new[] { "climb_ladder" },
+        new[] { "knead", "rest" }, new[] { "serve" }, new[] { "knockdown" }, new[] { "throw" }, new[] { "climb_ladder" }, new[] { "sit", "rest" }, new[] { "sleep", "rest" },
     };
     /// <summary>What to play for a movement the family has not been given: a troll has no run, so it walks.</summary>
     static readonly Clip[] Else =
     {
         Clip.Idle, Clip.Idle, Clip.Walk, Clip.Walk, Clip.Attack, Clip.Attack, Clip.Attack, Clip.Attack, Clip.Idle, Clip.Idle,
-        Clip.Idle, Clip.Attack, Clip.Idle, Clip.Walk, Clip.Saw, Clip.Hammer, Clip.Idle, Clip.Fall, Clip.Attack, Clip.Walk,
+        Clip.Idle, Clip.Attack, Clip.Idle, Clip.Walk, Clip.Saw, Clip.Hammer, Clip.Idle, Clip.Fall, Clip.Attack, Clip.Walk, Clip.Idle, Clip.Idle,
     };
     /// <summary>
     /// How far through a movement the blow lands, from the art thread's notes: the axe and the pick at the sixth

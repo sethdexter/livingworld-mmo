@@ -2,7 +2,13 @@ namespace LivingWorld.Sim;
 
 public enum Look { Commoner, Child, Guard, Carter, Troll, TrollWarrior }
 
+/// <summary>What somebody is doing where they are, for how they are to be drawn while they stay there. None: they stand, or work if <see cref="Walker.Works"/> says so.</summary>
+public enum Pose : byte { None, Sits, Cooks, Eats, Sleeps, Talks, Warms, Plays, Tends }
+
 /// <summary>One person's movement through one hour. Holds everything a client needs to draw them and nothing more.</summary>
+/// <summary>What somebody takes up where they stand, from a part of the hour on.</summary>
+public readonly record struct Stance(float From, Pose Pose);
+
 public struct Walker
 {
     public int Id;
@@ -18,10 +24,17 @@ public struct Walker
     public float Across, Behind;            // place in a marching column
     public float Facing;                    // when standing still, radians
     public bool Fights, Works;
+    public bool WorksBefore;                // at work where they stand until they set off this hour
     public bool Hooded;                     // their hood is up
     public bool ByHorse;                    // a horse, and not an ox, before a carter's cart
     public float FallsAt;                   // above 1 when they live
     public float Size;                      // 1 for the full-grown, less for troll young; 0 where nobody has said, which is drawn as 1
+    public Pose PoseBefore, Pose;           // what they are at before they set off, and once they are where they were going
+    public List<Stance>? Stances;           // every change of pose within the hour, in order; null when there is none
+
+    /// <summary>Their pose at a given part of the hour: what they were at when it began, until the last change before then. On the way they walk, whatever this says.</summary>
+    public readonly Pose PoseAt(double t) { var pose = PoseBefore; if (Stances != null) foreach (var s in Stances) { if (s.From > t) break; pose = s.Pose; } return pose; }
+    public bool Indoors;                    // under a roof at the end of the hour: at home, in somebody's house, in the inn or the chapel
 
     /// <summary>Where they are at a given part of the hour, and which way they face. False if out of sight.</summary>
     public readonly bool At(double t, out Point at, out double facing, out bool moving)
@@ -59,6 +72,9 @@ public struct Walker
 
 /// <summary>Someone who fell and lies where they fell, as they were when they fell: who they were says what they wore.</summary>
 public readonly record struct Body(Point At, Look Look, float Facing, int UntilHour, int Id = -1, Job Job = Job.None);
+
+/// <summary>A fire burning out of doors for a part of an hour: a household's that lives in a tent, or one somebody lit on the green of an evening (<paramref name="Family"/> -1). <paramref name="Cooks"/>: a pot hangs over it.</summary>
+public readonly record struct Fire(Point At, int Family, float From, float Until, bool Cooks);
 
 /// <summary>
 /// One house as it stands. <paramref name="Standing"/> lists its pieces while it is being built, changed or mended, measured from
@@ -116,6 +132,10 @@ public sealed class Frame
     public Bed[] Beds = Array.Empty<Bed>();
     /// <summary>Fights in this hour. Whoever is in one has <see cref="Walker.Fights"/> set.</summary>
     public Fight[] Fights = Array.Empty<Fight>();
+    /// <summary>Fires burning out of doors in this hour. Whoever sits by one is a walker like any other, standing still and turned to it.</summary>
+    public Fire[] Fires = Array.Empty<Fire>();
+    /// <summary>The houses, by their number in <see cref="Homes"/>, whose hearth is lit in this hour: somebody cooks, or they keep warm.</summary>
+    public int[] Smoke = Array.Empty<int>();
     /// <summary>What each <see cref="Ware"/> goes for in the largest market.</summary>
     public double[] WarePrices = Array.Empty<double>();
 }
