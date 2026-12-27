@@ -59,7 +59,7 @@ public sealed class Streets
     }
     HashSet<Point> _floors = new(); List<(Point A, Point B)> _shut = new(); bool[] _floor = Array.Empty<bool>();
     /// <summary>True if something stands on the cell that feet cannot cross. A floor somebody has laid is taken ground, and walked over.</summary>
-    bool Stands(int c) => _solid[c] && !_floor[c];
+    bool Stands(int c) => _solid[c] && !(c < _floor.Length && _floor[c]);     // a land kept from before floors has none until its ground is next spread
     /// <summary>The cell of a household's door, or -1 if it lies off this ground.</summary>
     internal int DoorCell(Point home) => _field.At(Door(home));
     /// <summary>How far every cell is from the well as things stand.</summary>

@@ -277,6 +277,10 @@ public partial class Crowd : Node3D
     };
     /// <summary>How fast somebody crosses a room, in metres a second.</summary>
     const double IndoorPace = 1.3;
+    /// <summary>With an hour this long people cover the ground at about the pace of whoever is played, and are drawn where the hour has them.</summary>
+    const double SlowHour = 600;
+    /// <summary>With an hour shorter than this the day is flying by to be watched whole, and people are where the hour has them.</summary>
+    const double FlyingHour = 30;
 
     /// <summary>How big someone is beside a grown body. No two are quite the same height.</summary>
     static float SizeOf(Dress dress, uint h) => dress switch
@@ -319,9 +323,57 @@ public partial class Crowd : Node3D
     /// <param name="watch">A spot to keep an eye on: the troll warriors near it are listed in <see cref="Warriors"/>.</param>
     /// <param name="hidden">People who are in the frame but are not to be drawn from it.</param>
     /// <param name="extras">People to draw who are not in the frame, or not as it has them.</param>
+    // On foot nobody outruns whoever is played. When the hours go by faster than legs can, people are drawn walking after
+    // where the hour has them at the walker's own pace, and are late; out of the walker's sight they are simply there.
+    readonly Dictionary<int, (Vector3 At, Vector3 Goal, long Tick)> _paced = new(); long _tick; double _drawnAt;
+    /// <summary>The way feet are sent from one spot to another: by the lanes and round what stands, as a click sends whoever is played.</summary>
+    public System.Func<Point, Point, List<Point>>? Way;
+    readonly Dictionary<int, (List<Vector3> Turns, int Next, Vector3 To, double At)> _ways = new(); int _waysFound;
+    const float ByTheLanes = 9;
+    /// <summary>How many ways are worked out in one drawing. Whoever waits for theirs stands a moment.</summary>
+    const int WaysADraw = 3;
+    /// <returns>False for somebody who is out of sight under a roof and has got there.</returns>
+    bool Pace(int id, bool seen, ref Vector3 at, ref double facing, float dt, double time, Vector3 feet, float sight, out bool late)
+    {
+        late = false; bool had = _paced.TryGetValue(id, out var was) && was.Tick == _tick - 1;
+        // Gone in at a door they had not reached yet: they walk the rest of the way to it before they are gone.
+        if (!seen) { if (!had || was.At.DistanceTo(was.Goal) < 0.3f || was.At.DistanceSquaredTo(feet) > sight * sight) return false; at = was.Goal; }
+        var goal = at;
+        if (had && was.At.DistanceTo(at) is > 0.05f and var far && (was.At.DistanceSquaredTo(feet) < sight * sight || at.DistanceSquaredTo(feet) < sight * sight))
+        {
+            var toward = at;
+            if (far > ByTheLanes && Way != null)
+            {
+                bool has = _ways.TryGetValue(id, out var way);
+                if ((!has || way.To.DistanceTo(at) > 3 && time - way.At > 1) && _waysFound < WaysADraw)
+                {
+                    _waysFound++; var turns = new List<Vector3>(); List<Point> found; try { found = Way(new Point(was.At.X, -was.At.Z), new Point(at.X, -at.Z)); } catch (System.Exception) { found = new(); }
+                    for (int i = 1; i + 1 < found.Count; i++) turns.Add(Main.V(found[i], at.Y));
+                    _ways[id] = way = (turns, 0, at, time); has = true;
+                }
+                if (has)
+                {
+                    while (way.Next < way.Turns.Count && was.At.DistanceTo(way.Turns[way.Next]) < 1.2f) way.Next++;
+                    _ways[id] = way; if (way.Next < way.Turns.Count) toward = way.Turns[way.Next];
+                }
+                else toward = was.At;       // no way worked out yet: they stand a moment and do not cut through what is between
+            }
+            else _ways.Remove(id);
+            float step = Player.WalkSpeed * dt; late = far > step;
+            if (toward != was.At) facing = System.Math.Atan2(-(toward.Z - was.At.Z), toward.X - was.At.X);
+            at = was.At.MoveToward(toward, step);
+        }
+        else _ways.Remove(id);
+        _paced[id] = (at, goal, _tick); return true;
+    }
+
     public void Draw(Frame frame, double part, double time, float grow, int follow, Vector3 eye, double hourSeconds,
         Vector3? watch = null, HashSet<int>? hidden = null, List<Extra>? extras = null)
     {
+        float dt = Mathf.Clamp((float)(time - _drawnAt), 0, 0.25f); _drawnAt = time; _tick++; _waysFound = 0; bool hurried = hourSeconds < SlowHour && hourSeconds >= FlyingHour;
+        // What is in sight: round whoever is on foot, or the ground under the eye of whoever looks on from above.
+        var centre = watch ?? new Vector3(eye.X, 0, eye.Z); float sight = watch != null ? 150 : 150 + eye.Y * 2;
+        if (_tick % 600 == 0) { var stale = new List<int>(); foreach (var p in _paced) if (p.Value.Tick < _tick - 1) stale.Add(p.Key); foreach (int gone in stale) _paced.Remove(gone); }
         foreach (var batch in _kinds) batch.Count = 0;
         SeenIds.Clear(); SeenAt.Clear(); Warriors.Clear(); Indoors.Clear();
         FollowAt = null; FollowIndoors = false;
@@ -337,6 +389,8 @@ public partial class Crowd : Node3D
             // up to the storey they stand on, since the house they are in is opened above that.
             Nook nook = default; bool indoors = !seen && watch is { } feet && w.Inside(part, 1 / (IndoorPace * hourSeconds), out nook, out moving) && nook.Up < feet.Y + 2 && Main.V(nook.At, feet.Y).DistanceSquaredTo(feet) < 60 * 60;
             if (indoors) { at = Main.V(nook.At, 0.02f + nook.Up); facing = nook.Facing; }
+            bool late = false;
+            if (hurried && part < w.FallsAt && w.Look != Look.Carter && Pace(w.Id, seen, ref at, ref facing, dt, time, centre, sight, out late) && !seen) { seen = true; indoors = false; }
             if (w.Id == follow) { FollowAt = at; FollowIndoors = !seen; }
             if (!seen && !indoors) continue;
             if (watch is { } spot && w.Look == Look.TrollWarrior && at.DistanceSquaredTo(spot) < WatchWithin * WatchWithin)
@@ -367,6 +421,7 @@ public partial class Crowd : Node3D
 
             Vector4 move;
             if (part >= w.FallsAt) move = Moving(Clip.Fall, (float)System.Math.Min(1, (part - w.FallsAt) * hourSeconds / moves.Length(Clip.Fall)), held);
+            else if (late) move = Moving(Clip.Walk, (float)((time * Player.WalkSpeed / (WalkStride * size) + own) % 1), held);       // after where the hour has them, at a walk
             else if (moving && indoors) move = Moving(Clip.Walk, (float)((time * IndoorPace / (WalkStride * size) + own) % 1), held);       // across the room, at a walk
             else if (moving)
             {

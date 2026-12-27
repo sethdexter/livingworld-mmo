@@ -57,7 +57,7 @@ public partial class RealmMain : Node3D
         AddChild(_land = new Land { Name = "Land" });
         _land.Begin(_realm.Land, _houses.Kit);
         _land.Blocked = p => _houses.OnPlot(p, 1.5);
-        AddChild(_crowd = new Crowd { Name = "Crowd" });
+        AddChild(_crowd = new Crowd { Name = "Crowd" }); _crowd.Way = (a, b) => _realm.Way(a, b);
         AddChild(_hud = new RealmHud { Name = "Hud" });
         _hud.Command = Do;
         _rig.Moved = () => { if (_follow >= 0) Follow(-1); };
