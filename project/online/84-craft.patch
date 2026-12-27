@@ -1,0 +1,267 @@
+From d75c8ec13d694fac510b12e823f6af405c39f1ba Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 20:15:12 +0000
+Subject: [PATCH] Online 84: living by a trade among several players
+
+One press goes on working at a bench. The workshop page says what each craft would bring. The server spends at most a
+twentieth of its time finding out what players could do. Also when playing alone: whoever hires a bench can still deal with
+the family it belongs to, and nobody is sent from the bench for the last crumb.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/MainShop.cs                             |  2 +-
+ godot/OnlineCraft.cs                          | 30 +++++++++++++++++
+ godot/OnlineMain.cs                           |  1 +
+ src/LivingWorld.Net/Dealings.cs               |  4 +--
+ src/LivingWorld.Net/DealingsAims.cs           |  6 ++--
+ src/LivingWorld.Net/DealingsCraft.cs          | 19 +++++++++--
+ src/LivingWorld.Net/HostPeople.cs             |  6 ++--
+ src/LivingWorld.Sim/Realm/RealmLivings.cs     |  4 +++
+ src/LivingWorld.Sim/Realm/RealmProspects.cs   |  2 +-
+ tests/LivingWorld.Net.Tests/SharedDealings.cs | 32 +++++++++++++++++++
+ 10 files changed, 96 insertions(+), 10 deletions(-)
+ create mode 100644 godot/OnlineCraft.cs
+
+diff --git a/godot/MainShop.cs b/godot/MainShop.cs
+index 17dfc028..f461115a 100644
+--- a/godot/MainShop.cs
++++ b/godot/MainShop.cs
+@@ -30,7 +30,7 @@ public partial class RealmMain
+                 else if (_realm.BenchesToHire(me, at).Where(b => b.Family == x.Lent && b.Job == x.Job).ToList() is { Count: > 0 } again) rows.Add(new($"It stands idle today. They want [color=#e3a857]{again[0].Price:N0}[/color] for the day.", ("folk:benches", "Ask for it", true)));
+                 else rows.Add(new("[color=#998c75]They need it themselves today.[/color]"));
+                 var lying = Enum.GetValues<Ware>().Where(w => !Callings.Service(w) && x.Has(w) > 0).ToList(); if (lying.Count > 0) rows.Add(new($"By the bench: {string.Join(", ", lying.Select(w => $"{x.Has(w)} {Realm.Named(w)}"))}.", ("folk:clearbench", "Take it", lying.Any(w => me.RoomFor(w) > 0))));
+-                rows.Add(new("", ("folk:leaveshop", "Give it back", true))); return;
++                rows.Add(new("", ($"folk:trade:{x.Lent}", $"Deal with the {whose} family", true), ("folk:leaveshop", "Give it back", true))); return;
+             }
+             if (!x.Gear.Ready) { var lacks = Realm.Lacks(x); rows.Add(new(lacks.Count > 0 ? $"For {c.KitName} you still need {string.Join(", ", lacks.Select(k => $"{k.N} {Realm.Named(k.W)}"))}." : $"Everything for {c.KitName} is here. It takes some days to put together.", ("folk:atwork", "Work on it (F)", left >= 0.01))); }
+             else
+diff --git a/godot/OnlineCraft.cs b/godot/OnlineCraft.cs
+new file mode 100644
+index 00000000..0a0a6a95
+--- /dev/null
++++ b/godot/OnlineCraft.cs
+@@ -0,0 +1,30 @@
++using Godot;
++using LivingWorld.Net;
++using LivingWorld.Sim;
++using System;
++using System.Linq;
++using System.Threading.Tasks;
++namespace LivingWorld.View;
++using Looks = LivingWorld.Net.Figure;
++
++// A day lived by a craft, as a guest of a server, doing what the list says: the pictures of it.
++public partial class OnlineMain
++{
++    /// <summary>The server that is run for it puts the player wherever the list sends them. What is done there is done with the keys and buttons anybody has.</summary>
++    async Task Crafting(Func<double, Task> wait, Func<string, Task> snap)
++    {
++        async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.05); }
++        async Task Use() { for (int i = 0; i < 4 && _visit.Page == null; i++) { _visit.Do("use"); await Till(() => _visit.Page != null || _visit.Stands.Doing != Busy.None, 2); if (_visit.Stands.Doing != Busy.None) return; } }
++        async Task Agrees(string name) { _visit.Do("even"); await wait(1); await snap(name); if (_visit.Page?.Box is { Can: true } box) _visit.Do($"shake:{box.Stamp}"); await wait(0.8); _visit.Do("close"); await wait(0.5); }
++        await Till(() => _visit.Aims.Long.Length > 0, 20); Picks("heart:trade"); await Till(() => _visit.Aims.Heart == "trade" && _visit.Aims.Here.Any(p => p.Id is "tool" or "craft.day.best"), 12); await wait(4); await snap("1-what-the-list-says"); _visit.Do("shop"); await wait(1.2); await snap("2-what-pays-here"); _visit.Do("close"); await wait(0.5); string last = "";
++        for (int step = 0; step < 9; step++)
++        {
++            if ((_visit.Aims.Here.FirstOrDefault(p => p.Id == "tool") ?? _visit.Aims.Here.FirstOrDefault(p => p.Id == "craft.day.best")) is not { } p || p.What == last) { await wait(3); if (step > 6) break; continue; } last = p.What; _aim = p.Id; await Till(() => Map.Distance(MyPoint, p.At) < 4, 8); await wait(1); var words = p.What.Split(' ');
++            if (p.What.StartsWith("Buy")) { await Use(); var w = Enum.GetValues<Ware>().FirstOrDefault(w => p.Id == "tool" ? w == Ware.Tool : p.What.Contains($" {Realm.Counted(int.TryParse(words[1], out int m) ? m : 1, w)[(words[1].Length + 1)..]} from"), Ware.Tool); _visit.Do($"lift:{(int)w}:{(int.TryParse(words[1], out int n) ? n : 1)}"); await wait(0.6); await Agrees($"3-buying-{step}"); }
++            else if (p.What.EndsWith("for a day")) { await Use(); await wait(0.5); if (_visit.Page?.Box?.Pledges.Select(x => x.Id).FirstOrDefault(i => i.StartsWith("bench.")) is { } id) { _visit.Do($"want:{id}"); await wait(0.6); await Agrees($"3-a-bench-{step}"); } }
++            else if (p.What.StartsWith("Work as") || p.What.StartsWith("Put ")) { await Use(); await wait(3); await snap($"4-at-work-{step}"); await Till(() => _visit.Stands.Doing == Busy.None, 60); await wait(1); await snap($"5-done-{step}"); }
++            await wait(4);
++        }
++        GD.Print($"craft: told '{string.Join(" / ", _told)}'");
++    }
++}
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index 90a799d7..09116a71 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -224,6 +224,7 @@ public partial class OnlineMain : Node3D
+         if (OS.GetCmdlineUserArgs().Contains("--aims")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Aimless(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--plot")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Plotting(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--axe")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Axing(Wait, Snap); GetTree().Quit(0); return; }
++        if (OS.GetCmdlineUserArgs().Contains("--craft")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); await Crafting(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--bell")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); await Belling(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--wild")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Hunting(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--hoods")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(9); await Hoods(Wait, Snap); GetTree().Quit(0); return; }
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index 4e19060e..f4569f9a 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -47,7 +47,7 @@ sealed partial class Dealings
+     public Dealings(RealmFrames frames, Settler me) { _frames = frames; _realm = frames.Realm; Me = me; }
+ 
+     /// <summary>Something to tell the player once, or null.</summary>
+-    public string? Word() { string w = $"{_news} {_word}".Trim(); _news = _word = ""; return w == "" ? null : w; }
++    public string? Word() { string w = $"{_news}\n{_word}".Trim(); _news = _word = ""; return w == "" ? null : w; }
+     /// <summary>News for them. It is kept apart from the answer to what they do themselves, which may come in the same moment and must not take its place.</summary>
+     public void Say(string word) => _news = _news == "" ? word : _news + " " + word;
+     /// <summary>Gives up what they were busy with.</summary>
+@@ -145,7 +145,7 @@ sealed partial class Dealings
+         var what = _busy; _busy = Busy.None;
+         if (what == Busy.Raise) OnePiece(now); else if (what == Busy.Split) OnePlank(now);
+         else if (what == Busy.Fell) return;       // they have stopped cutting
+-        else if (what is Busy.Till or Busy.Clear) OneSpell(now); else if (what == Busy.Mind) _word = _realm.Mind(Me, At).Say; else if (what == Busy.Craft) _word = _realm.WorkShop(Me, At).Say;
++        else if (what is Busy.Till or Busy.Clear) OneSpell(now); else if (what == Busy.Mind) _word = _realm.Mind(Me, At).Say; else if (what == Busy.Craft) OneTurn(now);
+         else _word = _realm.Seek(Me, what switch { Busy.Fish => Wild.Fish, Busy.Hunt => Wild.Game, _ => Wild.Greens }, At).Say;
+     }
+     double _clock, _drankAt = -9; Croft? _toLand;
+diff --git a/src/LivingWorld.Net/DealingsAims.cs b/src/LivingWorld.Net/DealingsAims.cs
+index befaa756..50af806e 100644
+--- a/src/LivingWorld.Net/DealingsAims.cs
++++ b/src/LivingWorld.Net/DealingsAims.cs
+@@ -41,12 +41,14 @@ sealed partial class Dealings
+         var jobs = Mine().Take(20).Select(t => { int left = t.Due - _realm.Day; return new InHand("way:" + Name(t.Job), t.Job.Text.TrimEnd('.'), $"{t.Job.Pay:N0} coins, {(left <= 0 ? "due today" : left == 1 ? "1 day left" : $"{left} days left")}. {(Ready(t) ? "Go and " + What(t.Job) : $"You need {t.Job.Count - t.Did} {Realm.Named(t.Job.What)}")}.", _heading == t); }).ToArray();
+         // The days belong to everybody here, so nobody can let them go by.
+         var far = _realm.Ambitions(Me, At).Select(a => a.Id != "land" ? a : a with { Rungs = a.Rungs.Select(r => r with { How = r.How.Replace(" When it wants nothing, F there lets the days go by.", "") }).ToArray() }).ToArray();
+-        _couldHave = Seeks ? _realm.LandFor(Me, At)?.Edge : null; return new(jobs, _realm.Prospects(Me, At, Now.Hour).ToArray(), far, Me.HeartOn);
++        _couldHave = Seeks ? _realm.LandFor(Me, At)?.Edge : null; Longs = far.Select(a => a.Id).ToHashSet(); return new(jobs, _realm.Prospects(Me, At, Now.Hour).ToArray(), far, Me.HeartOn);
+     }
++    /// <summary>What they were last told they could work towards.</summary>
++    HashSet<string> Longs = new();
+     /// <summary>Something picked from those lists. True if it was that.</summary>
+     bool AimDo(string what)
+     {
+         if (what.StartsWith("way:")) { _heading = Mine().FirstOrDefault(t => "way:" + Name(t.Job) == what) ?? _heading; return true; }
+-        if (!what.StartsWith("heart:")) return false; string id = what[6..]; if (_realm.Ambitions(Me, At).Any(a => a.Id == id)) _realm.SetHeart(Me, id); return true;
++        if (!what.StartsWith("heart:")) return false; string id = what[6..]; if (Longs.Contains(id)) _realm.SetHeart(Me, id); return true;
+     }
+ }
+diff --git a/src/LivingWorld.Net/DealingsCraft.cs b/src/LivingWorld.Net/DealingsCraft.cs
+index c77d202e..6dceb0eb 100644
+--- a/src/LivingWorld.Net/DealingsCraft.cs
++++ b/src/LivingWorld.Net/DealingsCraft.cs
+@@ -20,7 +20,7 @@ sealed partial class Dealings
+                 else if (_realm.BenchesToHire(me, at).Where(b => b.Family == x.Lent && b.Job == x.Job).ToList() is { Count: > 0 } again) rows.Add(new($"It stands idle today. They want [color=#e3a857]{again[0].Price:N0}[/color] for the day.", ("benches", "Ask for it", true)));
+                 else rows.Add(new("[color=#998c75]They need it themselves today.[/color]"));
+                 var lying = Enum.GetValues<Ware>().Where(w => !Callings.Service(w) && x.Has(w) > 0).ToList(); if (lying.Count > 0) rows.Add(new($"By the bench: {string.Join(", ", lying.Select(w => $"{Realm.Counted(x.Has(w), w)}"))}.", ("clearbench", "Take it", lying.Any(w => me.RoomFor(w) > 0))));
+-                rows.Add(new("", ("leaveshop", "Give it back", true))); return;
++                rows.Add(new("", ($"trade:{x.Lent}", $"Deal with {whose}", Within(x.Lent)), ("leaveshop", "Give it back", true))); return;
+             }
+             if (!x.Gear.Ready) { var lacks = Realm.Lacks(x); rows.Add(new(lacks.Count > 0 ? $"For {c.KitName} you still need {string.Join(", ", lacks.Select(k => $"{Realm.Counted(k.N, k.W)}"))}." : $"Everything for {c.KitName} is here. It takes some days to put together.", ("atwork", "Work on it", left >= 0.01))); }
+             else
+@@ -43,7 +43,22 @@ sealed partial class Dealings
+         foreach (var y in _realm.Benches.Where(b => b.Keeper == me)) rows.Add(new($"You have {(y.Lent >= 0 ? "the use of " : y.Gear.Ready ? "" : "the beginnings of ")}{Callings.Of(y.Job)!.KitName} in {_realm.Places[y.Place].Name}, {Map.Distance(y.At, at):N0} m from here."));
+         string? no = _realm.NoShop(me, at); if (no != null) { rows.Add(new($"[color=#998c75]{no}[/color]")); return; }
+         rows.Add(new("There is room for a workshop here. You can build your own gear."));
+-        foreach (var c in Realm.OwnCrafts) rows.Add(new($"{Large(c.Name)}: {c.KitName} takes {Stuffs(c.Kit)} and about {c.KitDays / 0.7:0} days.", ($"beginshop:{(int)c.Job}", "Begin here", true)));
++        // What pays best here comes first, by what the households would give for it today.
++        foreach (var c in Realm.OwnCrafts.OrderByDescending(Pays)) rows.Add(new($"{Large(c.Name)}: {c.KitName} takes {Stuffs(c.Kit)} and about {Realm.ADays(c.KitDays / 0.7)}. {(Pays(c) > 0 ? $"A day at it would leave you about [color=#e3a857]{Pays(c):N0}[/color] here." : Pays(c) > -1e5 ? "[color=#998c75]It would cost you more than it brought today.[/color]" : "[color=#998c75]The stuff for it is not to be had here, or not for your coins.[/color]")}", ($"beginshop:{(int)c.Job}", "Begin here", true)));
++    }
++
++    (int Place, double At, List<Living> All)? _pays;
++    /// <summary>What a day at a craft would leave them here with gear of their own. Every door is asked for it, so the answer is kept for a while.</summary>
++    double Pays(Livelihood c)
++    {
++        if (_realm.PlaceAt(At) is not { } s) return -1e6; if (_pays is not { } p || p.Place != s.Id || _clock > p.At + 10) _pays = p = (s.Id, _clock, _realm.LivingsHere(Me, s).Select(l => Realm.Steady(l, s)).ToList());
++        return p.All.Where(l => l.Job == c.Job).Select(l => (double)(l.Gain + l.Hire)).DefaultIfEmpty(-1e6).First();
++    }
++    /// <summary>One spell at the bench, and on with the next, until the day or the stuff is done or they walk off.</summary>
++    void OneTurn(double now)
++    {
++        var did = _realm.WorkShop(Me, At); _word = did.Say; if (!did.Done || _realm.ShopAt(Me, At) == null) return; if (Me.DayLeft(_realm.Day) < 0.01) { _word += " That is a day's work."; return; }
++        _busy = Busy.Craft; _busyUntil = now + SpellSeconds;
+     }
+ 
+     /// <summary>What a button on the workshop page does. Null if it is none of these.</summary>
+diff --git a/src/LivingWorld.Net/HostPeople.cs b/src/LivingWorld.Net/HostPeople.cs
+index c0f5f5d0..5f122a42 100644
+--- a/src/LivingWorld.Net/HostPeople.cs
++++ b/src/LivingWorld.Net/HostPeople.cs
+@@ -81,11 +81,13 @@ public sealed partial class Host
+     }
+     double _thingsAt;
+     /// <summary>How long what somebody could do is left as it was told, in seconds.</summary>
+-    const double AimsHold = 3;
++    const double AimsHold = 3, AimsShare = 0.05;
++    /// <summary>When it may next be found out for anybody. Every door of a village is asked, so with many players it takes no more than that share of the time, and each is told less often.</summary>
++    double _aimsAt;
+     /// <summary>Tells one player at a time what they could do, whoever has waited longest, and only if it has changed.</summary>
+     void TellAims()
+     {
+-        if (_guests.Values.Where(g => _time >= g.AimedAt + AimsHold && !g.Brawl.Rooted(_time)).MinBy(g => g.AimedAt) is not { } g) return; g.AimedAt = _time; var packed = g.Deals.Aims().Pack(); if (g.Aims != null && packed.AsSpan().SequenceEqual(g.Aims)) return;
++        if (_time < _aimsAt || _guests.Values.Where(g => _time >= g.AimedAt + AimsHold && !g.Brawl.Rooted(_time)).MinBy(g => g.AimedAt) is not { } g) return; g.AimedAt = _time; long began = System.Diagnostics.Stopwatch.GetTimestamp(); var packed = g.Deals.Aims().Pack(); _aimsAt = _time + System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalSeconds / AimsShare; if (g.Aims != null && packed.AsSpan().SequenceEqual(g.Aims)) return;
+         g.Aims = packed; var w = new NetDataWriter(); w.Put(packed); Send(g, w);
+     }
+     /// <summary>Tells somebody of the ground that is pegged out for them, if it is other ground than before.</summary>
+diff --git a/src/LivingWorld.Sim/Realm/RealmLivings.cs b/src/LivingWorld.Sim/Realm/RealmLivings.cs
+index a93f50df..0a91d8f9 100644
+--- a/src/LivingWorld.Sim/Realm/RealmLivings.cs
++++ b/src/LivingWorld.Sim/Realm/RealmLivings.cs
+@@ -62,6 +62,8 @@ public sealed partial class Realm
+     public static string ADays(double n) => n < 1.5 ? "1 day" : $"{n:0} days";
+     static string Makings(Livelihood c) => string.Join(" and ", c.Makes.Select(m => Named(m.W)));
+ 
++    /// <summary>How much of what the rest of the day takes is enough to stay at the bench for.</summary>
++    const double NearlyAll = 0.8;
+     /// <summary>What somebody at a craft still has to fetch for the rest of today, and who has it cheapest. Null if they have what they need or nobody has it.</summary>
+     (Ware What, int Count, int Family, int Price)? StuffFor(Settler who, Bench x, Settlement s)
+     {
+@@ -69,6 +71,8 @@ public sealed partial class Realm
+         foreach (var (w, n) in x.Gear.Ready ? c.Takes.Select(t => (t.W, N: Math.Ceiling(t.N * most) - x.Stock[(int)t.W])) : Lacks(x).Select(l => (l.W, N: (double)l.N)))
+         {
+             int lacks = (int)Math.Ceiling(n - 0.01) - who.Has(w); if (lacks <= 0) continue;
++            // They get better as they work, and use a little more. Nobody leaves the bench for the last crumb.
++            if (x.Gear.Ready && who.Has(w) + x.Stock[(int)w] >= (n + x.Stock[(int)w]) * NearlyAll) continue;
+             if (s.Families.Where(i => !Families[i].Gone).SelectMany(i => Dealing(who, i).Where(b => b.Sells && b.What == w && b.Count > 0 && b.Price <= who.Coins).Select(b => (i, b))).OrderBy(q => q.b.Price).FirstOrDefault() is { b.Count: > 0 } q) return (w, Math.Min(lacks, Math.Min(q.b.Count, (int)(who.Coins / Math.Max(1, q.b.Price)))), q.i, q.b.Price);
+         }
+         return null;
+diff --git a/src/LivingWorld.Sim/Realm/RealmProspects.cs b/src/LivingWorld.Sim/Realm/RealmProspects.cs
+index eaa07ee1..1c3bc392 100644
+--- a/src/LivingWorld.Sim/Realm/RealmProspects.cs
++++ b/src/LivingWorld.Sim/Realm/RealmProspects.cs
+@@ -91,7 +91,7 @@ public sealed partial class Realm
+             }
+             if (!led && offer is { Share: > 0 } l && Callings.Of(l.Job) is { } o)
+             {
+-                led = true; var to = Door(Families[l.Family]); Put(Id, heart ? ProspectKind.Need : ProspectKind.Work, $"Work as a {o.Name} for a day", $"About {l.Gain:N0} coins clear. {char.ToUpper(o.KitName[0])}{o.KitName[1..]} of the {NameOf(Families[l.Family])} family {(o.KitName.StartsWith("a ") || o.KitName.StartsWith("an ") ? "stands" : "stand")} idle: {l.Hire:N0} for the day. {(o.Takes.Length > 0 ? $"{string.Join(" and ", o.Takes.Select(t => Named(t.W)))} for about {l.Stuff:N0}, " : "")}{Makings(o)} sold for about {l.Sells:N0}.", to, heart ? 4 : l.Gain / (330 + Map.Distance(at, to) / Afoot), l.Gain);
++                led = true; var to = Door(Families[l.Family]); Put(Id, heart ? ProspectKind.Need : ProspectKind.Work, $"Work as a {o.Name} for a day", $"About {l.Gain:N0} coins clear. {char.ToUpper(o.KitName[0])}{o.KitName[1..]} of the {NameOf(Families[l.Family])} family {(o.KitName.StartsWith("a ") || o.KitName.StartsWith("an ") ? "stands" : "stand")} idle: {l.Hire:N0} for the day{(o.Takes.Length > 0 ? $", {string.Join(" and ", o.Takes.Select(t => Named(t.W)))} for about {l.Stuff:N0}" : "")}, and {Makings(o)} sold for about {l.Sells:N0}.", to, heart ? 4 : l.Gain / (330 + Map.Distance(at, to) / Afoot), l.Gain);
+             }
+             if (!led && heart && bench == null && left >= 0.5 && !_benches.Exists(b => b.Keeper == who && b.Lent < 0)) foreach (var s in WalkFrom(who, here))
+             {
+diff --git a/tests/LivingWorld.Net.Tests/SharedDealings.cs b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+index 76415d24..fe36b2b7 100644
+--- a/tests/LivingWorld.Net.Tests/SharedDealings.cs
++++ b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+@@ -295,6 +295,38 @@ public class SharedDealings
+         Assert.True(kept && broken, $"{raids} raids, kept {kept}, broken {broken}. {string.Join("; ", why)}");
+     }
+ 
++    /// <summary>Whoever does what the list says, and nothing else, hires a bench, buys what it takes, works at it spell after spell and sells what they made, all through the pages a guest of a server has.</summary>
++    [Fact]
++    public void SomebodyLivesByACraftDoingWhatTheListSays()
++    {
++        var said = new List<string>(); foreach (int seed in new[] { 1, 2, 4 })
++        {
++            var t = new Two(8, seed); var r = t.Realm; var d = t.A; var me = d.Me; me.Lodges = true; d.At = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First().Centre; d.Aims(); t.Do(d, "heart:trade"); Assert.Equal("trade", me.HeartOn); int hired = 0, bought = 0, spells = 0, sold = 0;
++            for (int day = 0; day < 8 && sold == 0; day++)
++            {
++                for (int step = 0, stuck = 0; step < 25 && stuck < 2 && sold == 0; step++)
++                {
++                    var all = d.Aims().Here; var p = all.FirstOrDefault(p => p.Id == "tool") ?? all.FirstOrDefault(p => p.Id == "craft.day.best") ?? (spells > 0 ? all.FirstOrDefault(p => p.Id == "sell.here.best") : null); if (p == null) break; said.Add($"{seed}.{day}: {p.What}"); d.At = p.At; string was = State(); t.Do(d, "close");
++                    int family = r.Families.Where(f => !f.Gone).OrderBy(f => Map.Distance(Realm.Roofed(f) ? f.Home!.Pitch.Door : r.HomeOf(f), p.At)).First().Id;
++                    if (p.What.StartsWith("Work as") && p.What.EndsWith("for a day")) { Knocks(family); if (r.Terms(me, family, d.At).FirstOrDefault(x => x.Id.StartsWith("bench.")) is not { } term) { said.Add("no bench at that door"); break; } t.Do(d, $"want:{term.Id}"); Even(); if (State() != was) hired++; }
++                    else if (p.What.StartsWith("Work as") || p.What.StartsWith("Put ")) { t.Do(d, "use"); Assert.Equal(Busy.Craft, d.Stands().Doing); double left = me.DayLeft(r.Day); int n = 0; while (d.Stands().Doing == Busy.Craft && n++ < 40) t.Wait(d, 10); spells += n; if (left > 0.5 && p.What.StartsWith("Work as") && me.DayLeft(r.Day) < 0.01) Assert.True(n > 1, "one press goes on until the day is done"); }
++                    else if (p.What.StartsWith("Buy"))
++                    {
++                        Knocks(family); foreach (var b in r.Dealing(me, family).Where(b => b.Sells && (p.Id == "tool" ? b.What == Ware.Tool : p.What.Contains($"{Realm.Named(b.What)}") || p.What.Contains(Realm.Counted(1, b.What)))).Take(1)) t.Do(d, $"lift:{(int)b.What}:{(int.TryParse(p.What.Split(' ')[1], out int n) ? n : 1)}"); Even(); if (State() != was) bought++;
++                    }
++                    else if (p.What.StartsWith("Set up as")) { t.Do(d, "shop"); var page = d.Write()!; Assert.Contains("A day at it would leave you about", string.Join(" ", page.Lines.Select(l => l.Text))); var craft = Realm.OwnCrafts.First(c => p.What.EndsWith(" " + c.Name)); t.Do(d, $"beginshop:{(int)craft.Job}"); }
++                    else if (p.What.StartsWith("Sell")) { long had = me.Coins; Knocks(family); foreach (var b in r.Dealing(me, family).Where(b => !b.Sells && me.Has(b.What) > 0 && b.What != Ware.Tool)) t.Do(d, $"put:{(int)b.What}:{Math.Min(b.Count, me.Has(b.What))}"); Even(); if (me.Coins > had) sold++; }
++                    stuck = State() == was ? stuck + 1 : 0;
++                }
++                if (sold == 0) { do t.Turn(); while (t.A.Now.Hour != 9); d.Now = t.A.Now; }
++            }
++            said.Add($"{seed}: hired {hired}, bought {bought}, spells {spells}, sold {sold}, {me.Coins} coins"); if (hired > 0 && spells > 0 && sold > 0) return;
++
++            void Knocks(int family) { var p = t.Do(d, "use"); if (p?.Title.StartsWith($"The {r.NameOf(r.Families[family])} family") == true) return; if (Find(p, k => k.Id == $"trade:{family}") is { Can: true } k) t.Do(d, k.Id); else if (Find(t.Do(d, "shop"), k => k.Id == $"trade:{family}") is { Can: true } bench) t.Do(d, bench.Id); } string State() => $"{me.Coins} {me.Weight} {me.DayLeft(r.Day):0.00} {r.Benches.Count}"; void Even() { t.Do(d, "even"); if (d.Write()?.Box is { } b) t.Do(d, $"shake:{b.Stamp}"); }
++        }
++        Assert.Fail(string.Join("\n", said));
++    }
++
+     /// <summary>What is said to them, but for being told that they are at the camp before the others.</summary>
+     static string Heard(Dealings d) => d.Word() is { } w && !w.Contains("keep off until they come") ? w : "";
+ 
+-- 
+2.43.0
+

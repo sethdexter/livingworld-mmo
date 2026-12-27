@@ -1,0 +1,399 @@
+From 4b07197c55c39cccdba32c7789ffb30547f422b7 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 04:05:19 +0000
+Subject: [PATCH] A bar in a house of one's own serves cheer out of ale laid by
+
+A bar takes what an innkeeper's does: planks, pots and three days of work.
+Cheer served over it stands on offer with the innkeepers' at the village's
+market, as far as the ale in a chest by the bar goes and as long as somebody
+is there to serve: the keeper, or the host hired for the beds.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                        |  36 ++++++--
+ godot/MainHome.cs                        |  25 +++++-
+ src/LivingWorld.Sim/Realm/RealmCheer.cs  | 102 +++++++++++++++++++++++
+ src/LivingWorld.Sim/Realm/RealmGuests.cs |  21 +++--
+ src/LivingWorld.Sim/Realm/RealmHome.cs   |   2 +-
+ tests/LivingWorld.Tests/Cheer.cs         |  52 ++++++++++++
+ 6 files changed, 220 insertions(+), 18 deletions(-)
+ create mode 100644 src/LivingWorld.Sim/Realm/RealmCheer.cs
+ create mode 100644 tests/LivingWorld.Tests/Cheer.cs
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index ef18c1deb..bcda071a8 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -640,6 +640,29 @@ public partial class RealmMain
+             _realm.SetBuilt(_self, cells, all); double shut = chest == null ? -1 : _realm.Within(chest); _realm.SetBuilt(_self, cells, Array.Empty<(Point, Point)>()); double bare = chest == null ? -1 : _realm.Within(chest); _realm.SetBuilt(_self, cells, walls);
+             Check(shut == 1 && bare == 0, $"with the doorway walled up too {shut:P0}; told it is floor only {bare:P0}");
+         }
++        // A bar in a hut of one's own: three days of building, ale laid by in a chest, and the village coming for an evening's cheer.
++        async Task PlayBar()
++        {
++            var place = _realm.Places.Where(p => p.Living && p.Market.Seat == p.Id).OrderByDescending(p => p.People).First(); var c = place.Centre; Point? found = null;
++            for (int i = 1; i < 900 && found == null; i++) { var p = new Point(c.X + Math.Cos(i * 0.7) * (24 + i * 0.4), c.Y + Math.Sin(i * 0.7) * (24 + i * 0.4)); var q = new Point(Math.Round(p.X / 2) * 2, Math.Round(p.Y / 2) * 2); if (!_houses.OnPlot(q, 12) && !_realm.ByWater(q) && place.Streets.Knows(q) && Enumerable.Range(0, 100).All(k => place.Streets.Knows(new Point(q.X - 9 + 2 * (k % 10), q.Y - 9 + 2 * (k / 10))) && _realm.WhyNotBuild(_self!, new Point(q.X - 9 + 2 * (k % 10), q.Y - 9 + 2 * (k / 10))) == null)) found = q; }
++            Check(found != null, "there is open ground by the market village for a hut"); if (found == null) return; var spot = found.Value; var at = Main.V(spot); To(new Point(spot.X - 1, spot.Y - 6)); await Frames(5); var me = _self!;
++            var (up, _) = Hut(at.X, at.Z); TellBuilt(); await Frames(5); var floor = new[] { new Point(spot.X - 1, spot.Y - 1), new Point(spot.X + 1, spot.Y - 1), new Point(spot.X - 1, spot.Y + 1), new Point(spot.X + 1, spot.Y + 1) }; void Stand(Point p) { _me.Teleport(Main.V(p)); _realm.Drink(me, p); }
++            void Day(Point p) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(p); _frames.Skip(24); }
++            // The bar: planks, pots and a tool, and days of work.
++            Stand(floor[0]); await Frames(5); while (me.DayLeft(_realm.Day) < 0.9 || _frame.Hour != 11) Hour(); Stand(floor[0]); Open("mine"); string? before = _realm.WhyNoBar(me, MyPoint); await Snap("01f-a-floor-for-a-bar");
++            me.Take(Ware.Plank, Realm.PlanksForABar + Realm.PlanksForAChest); me.Take(Ware.Pot, Realm.PotsForABar); if (me.Has(Ware.Tool) < 1) me.Take(Ware.Tool, 1); FolkDo("folk:barmake"); var bar = _realm.BarOf(me, MyPoint);
++            Check(up > 20 && bar != null && before != null && me.Has(Ware.Pot) == 0 && !bar.Ready && bar.Done > 0, $"a bar laid out in a hut at {place.Name}: {bar?.Done:0.##} of {Realm.BarDays:0} days done the first day. Before there were planks and pots: {before}"); if (bar == null) return;
++            FolkDo("folk:barserve:1"); bool early = bar.Serves; int days = 1; for (; days < 8 && !bar.Ready; days++) { Day(floor[0]); Hour(); Stand(floor[0]); Open("mine"); FolkDo("folk:barwork"); }
++            Check(!early && bar.Ready, $"nothing is served over it unfinished; it is finished on day {days}");
++            // A chest of ale by it, and cheer at what it goes for there.
++            Day(floor[0]); Hour(); Stand(floor[3]); Open("mine"); FolkDo("folk:chestmake"); me.Take(Ware.Ale, 60); int put = _realm.PutIn(me, MyPoint, Ware.Ale, 60); Stand(floor[0]); Open("mine"); FolkDo("folk:barserve:1"); var h = _realm.HostelAt(me, MyPoint);
++            Check(put == 60 && _realm.AleBy(bar) == 60 && bar.Serves && h != null && h.CheerAsks == _realm.CheerGoesFor(place), $"60 ale in a chest two steps from the bar; cheer served at {h?.CheerAsks} an evening, what it goes for at {place.Name}"); if (h == null) return;
++            for (int d = 0; d < 60 && h.Served < 5; d++) Day(floor[0]);
++            Check(h.Served >= 5 && h.Till > 0 && _realm.AleBy(bar) == 60 - h.AleDrawn && h.AleDrawn >= 3, $"{h.Served:0.#} evenings' cheer served by day {_realm.Day}, {h.AleDrawn} ale drawn, {h.Till} coins in the box. {h.Word}");
++            Hour(); Stand(floor[0]); await Frames(5); Open("mine"); await Snap("01g-cheer-is-served"); ClosePage();
++            // The ale taken away: nothing more is served.
++            Stand(floor[3]); int took = _realm.TakeOut(me, MyPoint, Ware.Ale, 10_000); Day(floor[0]); double served = h.Served; for (int d = 0; d < 6; d++) Day(floor[0]); Check(took > 0 && _realm.AleBy(bar) == 0 && h.Served == served, $"with the {took} ale taken out of the chest nothing was served for six days");
++        }
+         // A night in somebody else's let bed. There is nobody else playing here, so a second settler stands in as the keeper of the hut.
+         async Task PlayGuest()
+         {
+@@ -789,11 +812,11 @@ public partial class RealmMain
+             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
+             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
+             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+             if (OS.GetCmdlineUserArgs().Contains("--guise-only")) await PlayGuise();
+             if (OS.GetCmdlineUserArgs().Contains("--camp-only")) await PlayCamp();
+             if (OS.GetCmdlineUserArgs().Contains("--chest-only")) await PlayChest();
+@@ -801,7 +824,8 @@ public partial class RealmMain
+             if (OS.GetCmdlineUserArgs().Contains("--bed-only")) await PlayBed();
+             if (OS.GetCmdlineUserArgs().Contains("--inn-only")) await PlayGuests();
+             if (OS.GetCmdlineUserArgs().Contains("--guest-only")) await PlayGuest();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
++            if (OS.GetCmdlineUserArgs().Contains("--bar-only")) await PlayBar();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+             {
+             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
+ 
+diff --git a/godot/MainHome.cs b/godot/MainHome.cs
+index 025b6c30b..5f18836c6 100644
+--- a/godot/MainHome.cs
++++ b/godot/MainHome.cs
+@@ -22,9 +22,25 @@ public partial class RealmMain
+         }
+         if (bed != null) GuestRows(rows, me, bed);
+         if (hearth != null) rows.Add(new($"Your hearth.{(hearth.LitOn >= _realm.Day - 1 ? " The ashes are still warm." : " It is cold.")} A fire in it keeps its heat in the room.", ("folk:hearthbreak", "Take it down", true)));
+-        if (bed != null || hearth != null || _realm.ChestOf(me, at) != null) return;
++        var bar = _realm.BarOf(me, at); if (bar != null) BarRows(rows, me, bar, bed != null);
++        if (bed != null || hearth != null || bar != null || _realm.ChestOf(me, at) != null) return;
+         string? noBed = _realm.WhyNoBed(me, at), noHearth = _realm.WhyNoHearth(me, at); if (noBed != null && noBed.StartsWith("A bed wants") || noBed == "Something stands here already.") return;
+         rows.Add(new($"A bed on this floor: {Realm.PlanksForABed} planks, a length of cloth, a tool and a quarter of the day. A hearth: {Realm.BlocksForAHearth} dressed blocks and a plank.{(noBed != null ? $"\n[color=#998c75]{noBed}[/color]" : "")}{(noHearth != null ? $"\n[color=#998c75]{noHearth}[/color]" : "")}", ("folk:bedmake", "Make a bed", noBed == null), ("folk:hearthmake", "Lay a hearth", noHearth == null)));
++        string? noBar = _realm.WhyNoBar(me, at); if (noBar == null || !noBar.StartsWith("People go")) rows.Add(new($"A bar on this floor, to serve cheer over out of your ale: {Realm.PlanksForABar} planks, {Realm.PotsForABar} pots, a tool and {Realm.BarDays:0} days of work.{(noBar != null ? $"\n[color=#998c75]{noBar}[/color]" : "")}", ("folk:barmake", "Build a bar", noBar == null)));
++    }
++    /// <summary>The bar the player stands at: building it, serving cheer over it, its price, the ale laid by.</summary>
++    void BarRows(List<TownRow> rows, Settler me, Bar bar, bool boxShown)
++    {
++        var at = MyPoint;
++        if (!bar.Ready) { rows.Add(new($"Your bar, not finished: {bar.Done:0.#} of {Realm.BarDays:0} days of work are in it.", ("folk:barwork", "Work on it", me.DayLeft(_realm.Day) > 0.05), ("folk:barbreak", "Take it down", true))); return; }
++        var h = _realm.HostelAt(me, at); int ale = _realm.AleBy(bar); var place = _realm.PlaceAt(bar.At); int goes = place != null ? _realm.CheerGoesFor(place) : 0;
++        string laid = ale > 0 ? $"{ale} ale laid by, enough for {System.Math.Floor(ale / Realm.AleInCheer):0} evenings." : "[color=#d08770]No ale is laid by. It is drawn from a chest of yours within a few steps of the bar.[/color]";
++        if (!bar.Serves || h == null) { rows.Add(new($"Your bar stands ready. An evening's cheer goes for about [color=#e3a857]{goes}[/color] {(place != null ? $"at {place.Name}" : "here")}, and takes {Realm.AleInCheer:0.##} of an ale. {laid}", ("folk:barserve:1", "Serve cheer", place != null), ("folk:barbreak", "Take it down", true))); return; }
++        bool door = _realm.DoorKept(h); string who = h.Host >= 0 ? $"{_realm.Souls[h.Host].Name} serves for {h.Wage} a day out of the box." : door ? "You serve yourself while you are about." : "[color=#d08770]Nobody serves while you are away.[/color]";
++        rows.Add(new($"Cheer is served over your bar at [color=#e3a857]{h.CheerAsks}[/color] an evening; it goes for about {goes} at {place?.Name}. {laid} {who}\n{h.Served:0.#} evenings served so far{(h.ServedLast > 0.05 ? $", {h.ServedLast:0.#} yesterday" : "")}.{(boxShown ? "" : $" In the box: [color=#e3a857]{h.Till:N0}[/color] coins.")}{(h.Word != "" && h.WordOn >= _realm.Day - 3 ? $"\n[color=#c9a227]{h.Word}[/color]" : "")}",
++            ("folk:cheerprice:-1", "Ask less", h.CheerAsks > 1), ("folk:cheerprice:1", "Ask more", true), ("folk:barserve:0", "Stop serving", true)));
++        if (!boxShown) rows.Add(h.Host >= 0 ? new("[color=#998c75]With too little in the box for their day they go home.[/color]", ("folk:bedbox:-1", "Empty the box", h.Till > 0), ("folk:bedbox:1", "Put 100 in", me.Coins >= 100), ("folk:bedhost:0", "Send them home", true))
++            : new($"Somebody of {place?.Name} would serve for about [color=#e3a857]{_realm.HostAsks(h)}[/color] a day while you are away.", ("folk:bedbox:-1", "Empty the box", h.Till > 0), ("folk:bedbox:1", "Put 100 in", me.Coins >= 100), ("folk:bedhost:1", "Hire them", true)));
+     }
+     /// <summary>Letting the bed the player stands at to travellers: its price, who opens the door, the box.</summary>
+     void GuestRows(List<TownRow> rows, Settler me, Berth bed)
+@@ -51,6 +67,11 @@ public partial class RealmMain
+         switch (what)
+         {
+             case "guestbed": return _realm.TakeLetBed(me, at, num(2)) ? "It is yours for tonight. Be near it when night comes." : _realm.LetBedAt(me, at) is { } o ? o.Why ?? "The price has changed." : "";
++            case "barmake": return _realm.MakeBar(me, at) is { } made ? $"The bar is laid out. {System.Math.Max(0, Realm.BarDays - made.Done):0.#} days of work are still to do." : _realm.WhyNoBar(me, at) ?? "";
++            case "barwork": { double left = _realm.WorkOnBar(me, at); return left > 0.01 ? $"You work on it for the rest of the day. {left:0.#} days are still to do." : "The bar is finished."; }
++            case "barbreak": return _realm.BreakUpBar(me, at) ? "You take it down and keep the pots and most of the planks." : "";
++            case "barserve": return num(2) > 0 ? _realm.ServeCheer(me, at, true) ? "Cheer is served here from tomorrow, as long as there is ale and somebody to serve it." : "It is not ready." : _realm.ServeCheer(me, at, false) ? "You stop serving." : "";
++            case "cheerprice": { var h = _realm.HostelAt(me, at); if (h == null) return ""; int step = System.Math.Max(1, h.CheerAsks / 10); return $"An evening's cheer is {_realm.SetCheerPrice(me, at, h.CheerAsks + num(2) * step)} now."; }
+             case "bedlet": return num(2) > 0 ? _realm.LetBed(me, at, true) ? "It is let. Travellers who ask in the village will hear of it." : _realm.WhyNotLet(me, at) ?? "" : _realm.LetBed(me, at, false) ? "You keep it for yourself again." : "";
+             case "bedprice": { var h = _realm.HostelAt(me, at); if (h == null) return ""; int step = System.Math.Max(1, h.Asks / 10); return $"A night is {_realm.SetBedPrice(me, at, h.Asks + num(2) * step)} now."; }
+             case "bedbox": { var h = _realm.HostelAt(me, at); if (h == null) return ""; long moved = _realm.MoveTakings(me, at, num(2) > 0 ? 100 : -h.Till); return moved > 0 ? $"{moved:N0} coins into the box." : moved < 0 ? $"{-moved:N0} coins out of the box." : ""; }
+@@ -68,7 +89,7 @@ public partial class RealmMain
+     void DrawHome()
+     {
+         if (_time < _homeAt + 1) return; _homeAt = _time; List<(string, Point)>? all = null;
+-        Ask(() => all = _realm.OwnBeds.Select(b => ("bed", b.At)).Concat(_realm.Hearths.Select(h => ("fireplace_stone", h.At))).ToList(), wait: false); if (all == null || all.Count == 0 && _homeShown.Count == 0) return;
++        Ask(() => all = _realm.OwnBeds.Select(b => ("bed", b.At)).Concat(_realm.Hearths.Select(h => ("fireplace_stone", h.At))).Concat(_realm.Bars.Select(b => ("bar_counter", b.At))).ToList(), wait: false); if (all == null || all.Count == 0 && _homeShown.Count == 0) return;
+         foreach (var batch in _homeShown.Values) batch.Clear();
+         foreach (var (name, at) in all)
+         {
+diff --git a/src/LivingWorld.Sim/Realm/RealmCheer.cs b/src/LivingWorld.Sim/Realm/RealmCheer.cs
+new file mode 100644
+index 000000000..eb1e29234
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmCheer.cs
+@@ -0,0 +1,102 @@
++namespace LivingWorld.Sim;
++
++/// <summary>A bar on a floor of somebody's own, with pots for it: what an innkeeper has. Cheer is served over it out of ale laid by.</summary>
++public sealed class Bar
++{
++    public required int Id { get; init; } public required Settler Keeper { get; init; } public required Point At { get; init; }
++    /// <summary>Days of work put into building it so far.</summary>
++    public double Done { get; internal set; }
++    public bool Ready => Done >= Realm.BarDays - 0.01;
++    /// <summary>True if cheer is served over it.</summary>
++    public bool Serves { get; internal set; }
++}
++
++public sealed partial class Hostel
++{
++    /// <summary>What an evening's cheer costs at their bar there.</summary>
++    public int CheerAsks { get; internal set; }
++    /// <summary>Evenings of cheer put before the village this morning, served yesterday, and served since the first.</summary>
++    public double CheerOffered { get; internal set; } public double ServedLast { get; internal set; } public double Served { get; internal set; }
++    /// <summary>Ale drawn since the first, and the part of a mug still owed to the reckoning.</summary>
++    public int AleDrawn { get; internal set; } internal double AleOwed;
++}
++
++// Cheer in a house somebody played keeps: the innkeeper's other ware, out of the same ale, over the same sort of bar, to the same people.
++public sealed partial class Realm
++{
++    readonly List<Bar> _bars = new();
++    public IReadOnlyList<Bar> Bars => _bars;
++    static readonly Livelihood Innkeeping = Callings.Of(Job.Innkeeper)!;
++    static double KitOf(Ware w) { foreach (var (k, n) in Innkeeping.Kit) if (k == w) return n; return 0; }
++    /// <summary>What a bar takes, as an innkeeper's does: planks, pots to drink from, and days of work.</summary>
++    public static readonly int PlanksForABar = (int)KitOf(Ware.Plank), PotsForABar = (int)KitOf(Ware.Pot); public static readonly double BarDays = Innkeeping.KitDays;
++    /// <summary>Evenings of cheer one person serves in a day, and the ale that goes into one: an innkeeper's measure.</summary>
++    public static readonly double CheerADay = Innkeeping.Makes[0].N, AleInCheer = Innkeeping.Takes[0].N / Innkeeping.Makes[0].N;
++
++    public Bar? BarOf(Settler who, Point at) => _bars.Where(b => b.Keeper == who && Map.Distance(b.At, at) < Chest.Near).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault();
++    IEnumerable<Bar> BarsOf(Hostel h) => _bars.Where(b => b.Keeper == h.Keeper && PlaceAt(b.At)?.Id == h.Place);
++    /// <summary>What an evening's cheer has lately gone for in that village.</summary>
++    public int CheerGoesFor(Settlement s) => Math.Max(1, (int)Math.Round(s.Market.Worth[(int)Ware.Cheer]));
++    /// <summary>The ale laid by for a bar: in its keeper's chests a few steps from it.</summary>
++    public int AleBy(Bar b) => _chests.Where(c => c.Keeper == b.Keeper && Map.Distance(c.At, b.At) < LogsWithin).Sum(c => c.Has(Ware.Ale));
++
++    /// <summary>Why they cannot build a bar where they stand, in words for them, or null if they can.</summary>
++    public string? WhyNoBar(Settler who, Point at)
++    {
++        if (!_settlers.Contains(who)) return "";
++        if (OwnSquare(who, at) is not { } on) return "A bar wants a floor of your own under it. Build something here first (B).";
++        if (Furnished(on)) return "Something stands here already.";
++        if (PlaceAt(on) is not { } s || s.Market.Seat != s.Id) return "People go for an evening's cheer where the market is held. Nobody would come out here for it.";
++        if (who.Has(Ware.Tool) < 1) return "You need a tool to build one.";
++        if (who.Has(Ware.Plank) < PlanksForABar || who.Has(Ware.Pot) < PotsForABar) return $"A bar takes {PlanksForABar} planks, and {PotsForABar} pots to drink from.";
++        if (who.DayLeft(Day) < 0.05) return "The day is done.";
++        return null;
++    }
++    /// <summary>Lays out a bar where they stand and puts the rest of their day into it. It wants days of work before anything is served over it.</summary>
++    public Bar? MakeBar(Settler who, Point at)
++    {
++        if (WhyNoBar(who, at) != null || OwnSquare(who, at) is not { } on || !who.Spend(Ware.Plank, PlanksForABar)) return null; who.Spend(Ware.Pot, PotsForABar);
++        var b = new Bar { Id = _homeIds++, Keeper = who, At = on }; _bars.Add(b); b.Done = Math.Min(BarDays, Strength(who, 1)); who.Touch(); return b;
++    }
++    /// <summary>Puts what is left of their day into the bar they stand at. Returns the days of work it still wants.</summary>
++    public double WorkOnBar(Settler who, Point at) { if (BarOf(who, at) is not { } b) return 0; if (!b.Ready) b.Done = Math.Min(BarDays, b.Done + Strength(who, 1)); who.Touch(); return Math.Max(0, BarDays - b.Done); }
++    /// <summary>Takes their bar down. The pots come away whole; two planks are lost to the sawing.</summary>
++    public bool BreakUpBar(Settler who, Point at) { if (BarOf(who, at) is not { } b) return false; _bars.Remove(b); b.Serves = false; who.Take(Ware.Plank, PlanksForABar - 2); who.Take(Ware.Pot, PotsForABar); who.Touch(); return true; }
++
++    /// <summary>Their letting in that village, begun if there is none: the same box and the same door for beds and bar.</summary>
++    Hostel HostelFor(Settler who, Settlement s)
++    {
++        var h = _hostels.Find(x => x.Keeper == who && x.Place == s.Id); if (h == null) _hostels.Add(h = new Hostel { Id = _hostelIds++, Keeper = who, Place = s.Id, Asks = GoesFor(s) });
++        if (h.CheerAsks == 0) h.CheerAsks = CheerGoesFor(s); return h;
++    }
++    /// <summary>Begins or stops serving cheer over the bar they stand at. The first time it asks what an evening's cheer goes for there.</summary>
++    public bool ServeCheer(Settler who, Point at, bool serve)
++    {
++        if (BarOf(who, at) is not { } b) return false; if (!serve) { b.Serves = false; who.Touch(); return true; } if (!b.Ready || PlaceAt(b.At) is not { } s || s.Market.Seat != s.Id) return false;
++        HostelFor(who, s); b.Serves = true; who.Touch(); return true;
++    }
++    /// <summary>Sets what an evening's cheer costs at their bar there. Returns the price now.</summary>
++    public int SetCheerPrice(Settler who, Point at, int price) { if (HostelAt(who, at) is not { } h) return 0; h.CheerAsks = Math.Clamp(price, 1, 100_000); who.Touch(); return h.CheerAsks; }
++
++    /// <summary>The evenings of cheer their bars there could serve today: what one person serves in a day, as far as the ale laid by goes.</summary>
++    public double CheerToServe(Hostel h)
++    {
++        double ale = 0; bool any = false; foreach (var b in BarsOf(h)) if (b is { Ready: true, Serves: true }) { any = true; ale += AleBy(b); }
++        return any ? Math.Max(0, Math.Min(CheerADay, Math.Floor((ale - h.AleOwed) / AleInCheer))) : 0;
++    }
++    /// <summary>In the morning the cheer that can be served stands on offer with every innkeeper's.</summary>
++    void CheerOffer(Hostel h)
++    {
++        h.CheerOffered = 0; h.Books.Stock[(int)Ware.Cheer] = 0; if (_bars.Count == 0 || !Places[h.Place].Living || !DoorKept(h)) return; double n = CheerToServe(h); if (n < 1) return;
++        h.CheerOffered = n; h.Books.Stock[(int)Ware.Cheer] = (float)n; _offers[(int)Ware.Cheer].Add(new Offer { F = h.Books, From = h.Books.Stock, Qty = (float)n, Had = (float)n, Ask = Math.Max(1, h.CheerAsks) });
++    }
++    /// <summary>The day after: what was served, and the ale it took out of the chests by the bar. Returns words for the keeper, or null if nobody came.</summary>
++    string? CheerDay(Hostel h)
++    {
++        double served = Math.Clamp(h.CheerOffered - h.Books.Stock[(int)Ware.Cheer], 0, h.CheerOffered); h.Books.Stock[(int)Ware.Cheer] = 0; h.CheerOffered = 0; h.ServedLast = served; if (served < 0.01) return null;
++        h.Served += served; double owed = h.AleOwed + served * AleInCheer; int draw = (int)Math.Floor(owed), drawn = 0;
++        foreach (var b in BarsOf(h)) foreach (var c in _chests) { if (drawn == draw) break; if (c.Keeper != h.Keeper || Map.Distance(c.At, b.At) >= LogsWithin) continue; int n = Math.Min(draw - drawn, c.Has(Ware.Ale)); c.Books.Stock[(int)Ware.Ale] -= n; drawn += n; }
++        h.AleOwed = drawn < draw ? 0 : owed - draw; h.AleDrawn += drawn;       // ale taken away during the day cannot be drawn; what was served is served
++        return $"Your bar served {served:0.#} {(served is > 0.95 and < 1.05 ? "evening's" : "evenings'")} cheer{(drawn > 0 ? $" out of {drawn} ale" : "")}.";
++    }
++}
+diff --git a/src/LivingWorld.Sim/Realm/RealmGuests.cs b/src/LivingWorld.Sim/Realm/RealmGuests.cs
+index 47b3a1f94..da043fbb7 100644
+--- a/src/LivingWorld.Sim/Realm/RealmGuests.cs
++++ b/src/LivingWorld.Sim/Realm/RealmGuests.cs
+@@ -1,7 +1,7 @@
+ namespace LivingWorld.Sim;
+ 
+ /// <summary>The letting of one keeper's beds in one village: what a night costs, who opens the door, and the box the coin goes into.</summary>
+-public sealed class Hostel
++public sealed partial class Hostel
+ {
+     public required int Id { get; init; } public required Settler Keeper { get; init; } public required int Place { get; init; }
+     internal readonly Family Books = new() { Id = -1 };
+@@ -44,7 +44,7 @@ public sealed partial class Realm
+     public const double OpensWithin = 60;
+ 
+     /// <summary>The letting their bed here belongs to, if they have let any in that village.</summary>
+-    public Hostel? HostelAt(Settler who, Point at) => BedOf(who, at) is { } b && PlaceAt(b.At) is { } s ? _hostels.Find(h => h.Keeper == who && h.Place == s.Id) : null;
++    public Hostel? HostelAt(Settler who, Point at) => (BedOf(who, at)?.At ?? BarOf(who, at)?.At) is { } p && PlaceAt(p) is { } s ? _hostels.Find(h => h.Keeper == who && h.Place == s.Id) : null;
+     IEnumerable<Berth> BedsOf(Hostel h) => _berths.Where(b => b.Keeper == h.Keeper && b.Let && PlaceAt(b.At)?.Id == h.Place);
+     public int BedsLet(Hostel h) => BedsOf(h).Count();
+     /// <summary>True if that person keeps somebody's stall or house for pay.</summary>
+@@ -62,8 +62,7 @@ public sealed partial class Realm
+     public bool LetBed(Settler who, Point at, bool let)
+     {
+         if (BedOf(who, at) is not { } b) return false; if (!let) { if (!GivesBack(b)) return false; b.Let = false; who.Touch(); return true; } if (WhyNotLet(who, at) != null || PlaceAt(b.At) is not { } s) return false;
+-        var h = _hostels.Find(x => x.Keeper == who && x.Place == s.Id); if (h == null) _hostels.Add(h = new Hostel { Id = _hostelIds++, Keeper = who, Place = s.Id, Asks = GoesFor(s) });
+-        b.Let = true; who.Touch(); return true;
++        HostelFor(who, s); b.Let = true; who.Touch(); return true;
+     }
+     /// <summary>What a night in a bed has lately gone for in that village: what travellers are used to paying, not what is asked.</summary>
+     public int GoesFor(Settlement s) => Math.Max(1, (int)Math.Round(s.Market.Worth[(int)Ware.Lodging]));
+@@ -90,7 +89,7 @@ public sealed partial class Realm
+     public bool DoorKept(Hostel h)
+     {
+         if (h.Host >= 0 && Souls[h.Host] is { Alive: true, Sick: false } p && Families[p.Family].Place == h.Place) return true; var k = h.Keeper; if (k.Lodges) return false;
+-        return k.SleptHomeOn >= Day - 1 && SleepsAt(k) is { } own && PlaceAt(own.At)?.Id == h.Place || k.Stood is { } at && k.StoodOn >= Day - 1 && BedsOf(h).Any(b => Map.Distance(b.At, at) < OpensWithin);
++        return k.SleptHomeOn >= Day - 1 && SleepsAt(k) is { } own && PlaceAt(own.At)?.Id == h.Place || k.Stood is { } at && k.StoodOn >= Day - 1 && (BedsOf(h).Any(b => Map.Distance(b.At, at) < OpensWithin) || BarsOf(h).Any(b => Map.Distance(b.At, at) < OpensWithin));
+     }
+     /// <summary>
+     /// The let beds that can be slept in tonight, and the logs it takes. Out of winter all of them. In winter a bed needs a fire: one fire does for
+@@ -176,7 +175,7 @@ public sealed partial class Realm
+     {
+         foreach (var h in _hostels)
+         {
+-            if (h.Place != m.Seat) continue; h.Offered = 0; h.Books.Stock[(int)Ware.Lodging] = 0; if (!Places[h.Place].Living || !DoorKept(h)) continue; int n = BedsFit(h); if (n == 0) continue;
++            if (h.Place != m.Seat) continue; CheerOffer(h); h.Offered = 0; h.Books.Stock[(int)Ware.Lodging] = 0; if (!Places[h.Place].Living || !DoorKept(h)) continue; int n = BedsFit(h); if (n == 0) continue;
+             h.Offered = n; h.Books.Stock[(int)Ware.Lodging] = n; _offers[(int)Ware.Lodging].Add(new Offer { F = h.Books, From = h.Books.Stock, Qty = n, Had = n, Ask = Math.Max(1, h.Asks) });
+         }
+     }
+@@ -186,7 +185,7 @@ public sealed partial class Realm
+         for (int i = _hostels.Count - 1; i >= 0; i--)
+         {
+             var h = _hostels[i]; int came = Promised(h) + h.Walked; h.Walked = 0;      // a bed taken for part of a night is a guest all the same; one who walked in reads like any other h.Books.Stock[(int)Ware.Lodging] = 0; h.Offered = 0;
+-            h.LastNight = came; h.Guests += came; h.TookToday = h.Books.Took; h.Books.Took = 0; int burnt = 0;
++            string? bar = CheerDay(h); h.LastNight = came; h.Guests += came; h.TookToday = h.Books.Took; h.Books.Took = 0; int burnt = 0;
+             if (came > 0 && Season == 3)
+             {
+                 var (beds, fires) = Fit(h); var used = beds.Take(came).ToList(); var k = h.Keeper;
+@@ -197,7 +196,11 @@ public sealed partial class Realm
+                     foreach (var c in _chests) { if (take == 0) break; if (c.Keeper != h.Keeper || Map.Distance(c.At, by.At) >= LogsWithin) continue; int n = Math.Min(take, c.Has(Ware.Log)); c.Books.Stock[(int)Ware.Log] -= n; take -= n; }
+                 }
+             }
+-            if (came > 0) { h.Word = $"{(came == 1 ? "A traveller" : $"{came} travellers")} slept under your roof and left {h.TookToday} coins in the box.{(burnt > 0 ? $" {(burnt == 1 ? "One log" : $"{burnt} logs")} went on the fire for them." : "")}"; h.WordOn = Day; h.Keeper.Touch(); }
++            if (came > 0 || bar != null)
++            {
++                string beds = came > 0 ? $"{(came == 1 ? "A traveller" : $"{came} travellers")} slept under your roof.{(burnt > 0 ? $" {(burnt == 1 ? "One log" : $"{burnt} logs")} went on the fire for them." : "")}" : "";
++                h.Word = $"{beds}{(beds != "" && bar != null ? " " : "")}{bar}{(h.TookToday > 0 ? $" {h.TookToday} coins came into the box." : "")}"; h.WordOn = Day; h.Keeper.Touch();
++            }
+             if (h.Host >= 0)
+             {
+                 var p = Souls[h.Host]; var f = Families[p.Family];
+@@ -205,7 +208,7 @@ public sealed partial class Realm
+                 else if (h.Books.Coins < h.Wage) { h.Host = -1; h.Word = $"There were not {h.Wage} coins in the box for {p.Name}'s day. They have gone home."; h.WordOn = Day; h.Keeper.Touch(); }
+                 else { h.Books.Coins -= h.Wage; f.Coins += h.Wage; f.Took += h.Wage; }
+             }
+-            if (h.Host < 0 && h.Books.Coins == 0 && !BedsOf(h).Any() && !_berths.Exists(b => b.Guest != null && b.Keeper == h.Keeper)) _hostels.RemoveAt(i);
++            if (h.Host < 0 && h.Books.Coins == 0 && !BedsOf(h).Any() && !BarsOf(h).Any() && !_berths.Exists(b => b.Guest != null && b.Keeper == h.Keeper)) _hostels.RemoveAt(i);
+         }
+     }
+ }
+diff --git a/src/LivingWorld.Sim/Realm/RealmHome.cs b/src/LivingWorld.Sim/Realm/RealmHome.cs
+index 0cfaa17a4..b81291c90 100644
+--- a/src/LivingWorld.Sim/Realm/RealmHome.cs
++++ b/src/LivingWorld.Sim/Realm/RealmHome.cs
+@@ -34,7 +34,7 @@ public sealed partial class Realm
+     public Berth? BedOf(Settler who, Point at) => _berths.Where(b => b.Keeper == who && Map.Distance(b.At, at) < Chest.Near).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault();
+     public Hearth? HearthOf(Settler who, Point at) => _hearths.Where(h => h.Keeper == who && Map.Distance(h.At, at) < Chest.Near).OrderBy(h => Map.Distance(h.At, at)).FirstOrDefault();
+     /// <summary>True if a bed, a hearth or a chest already stands on that square.</summary>
+-    bool Furnished(Point on) => _chests.Exists(c => Map.Distance(c.At, on) < 1.5) || _berths.Exists(b => Map.Distance(b.At, on) < 1.5) || _hearths.Exists(h => Map.Distance(h.At, on) < 1.5);
++    bool Furnished(Point on) => _chests.Exists(c => Map.Distance(c.At, on) < 1.5) || _berths.Exists(b => Map.Distance(b.At, on) < 1.5) || _hearths.Exists(h => Map.Distance(h.At, on) < 1.5) || _bars.Exists(b => Map.Distance(b.At, on) < 1.5);
+ 
+     /// <summary>Why they cannot make a bed where they stand, in words for them, or null if they can.</summary>
+     public string? WhyNoBed(Settler who, Point at)
+diff --git a/tests/LivingWorld.Tests/Cheer.cs b/tests/LivingWorld.Tests/Cheer.cs
+new file mode 100644
+index 000000000..6f81778ca
+--- /dev/null
++++ b/tests/LivingWorld.Tests/Cheer.cs
+@@ -0,0 +1,52 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>A bar in a house of one's own: what it takes, and cheer served over it out of ale laid by, to whoever in the village wants an evening out.</summary>
++public class Cheer
++{
++    static readonly (Point A, Point B)[] None = Array.Empty<(Point, Point)>();
++    static Point[] Nine(Realm r, Settler who, Settlement place)
++    {
++        for (int i = 0; i < 900; i++)
++        {
++            var p = new Point(place.Centre.X + (10 + i * 0.2) * Math.Cos(i * 2.4), place.Centre.Y + (10 + i * 0.2) * Math.Sin(i * 2.4));
++            var all = Enumerable.Range(0, 9).Select(k => new Point(Math.Round(p.X / 2) * 2 + 1 + 2 * (k % 3), Math.Round(p.Y / 2) * 2 + 1 + 2 * (k / 3))).ToArray();
++            if (all.All(c => r.WhyNotBuild(who, c) == null) && r.WouldBeInTheWay(who, all) == null) return all;
++        }
++        throw new Xunit.Sdk.XunitException("no room for nine squares");
++    }
++    static void Days(Realm r, Settler who, Point at, int days, Func<bool>? until = null) { for (int d = 0; d < days && until?.Invoke() != true; d++) { if (who.Has(Ware.Bread) < 3) who.Take(Ware.Bread, 10); r.Drink(who, at); r.StepDay(); } }
++    /// <summary>A land eight years old (seed 1), and somebody with nine squares of their own in its biggest market village, a tool, and what a bar takes.</summary>
++    static (Realm R, Settler Who, Settlement Place, Point[] Patch) House()
++    {
++        var r = new Realm(new RealmOptions { Seed = 1 }); r.RunDays(8 * World.DaysPerYear + 1); var who = r.Settle(5000); var place = r.Places.Where(p => p.Living && p.Market.Seat == p.Id).OrderByDescending(p => p.People).First();
++        var patch = Nine(r, who, place); r.SetBuilt(who, patch, None); who.Take(Ware.Plank, Realm.PlanksForABar); who.Take(Ware.Pot, Realm.PotsForABar); if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); return (r, who, place, patch);
++    }
++
++    [Fact]
++    public void ABarTakesAnInnkeepersKitAndDaysOfWorkAndServesOutOfAleLaidBy()
++    {
++        var (r, who, place, patch) = House(); var at = patch[4]; Assert.Equal(14, Realm.PlanksForABar); Assert.Equal(8, Realm.PotsForABar); Assert.Equal(3, Realm.BarDays);
++        // Planks, pots, a tool, a floor of one's own. Then days of work before anything is served over it.
++        who.Spend(Ware.Pot, 1); Assert.Contains("pots", r.WhyNoBar(who, at)); Assert.Null(r.MakeBar(who, at)); who.Take(Ware.Pot, 1); Assert.Contains("floor of your own", r.WhyNoBar(who, new Point(at.X + 40, at.Y))); Assert.Null(r.WhyNoBar(who, at));
++        var bar = r.MakeBar(who, at); Assert.NotNull(bar); Assert.Equal(0, who.Has(Ware.Plank)); Assert.Equal(0, who.Has(Ware.Pot)); Assert.False(bar!.Ready); Assert.InRange(bar.Done, 0.5, 1); Assert.True(who.DayLeft(r.Day) < 0.05);
++        Assert.Contains("already", r.WhyNoBar(who, at)); Assert.False(r.ServeCheer(who, at, true)); Assert.Empty(r.Hostels); Assert.Equal(bar.Done, 3 - r.WorkOnBar(who, at), 6);      // no more of today to give
++        for (int d = 0; d < 6 && !bar.Ready; d++) { Days(r, who, at, 1); r.WorkOnBar(who, at); } Assert.True(bar.Ready); Assert.Equal(0, r.WorkOnBar(who, at));
++        // Served: it asks what an evening's cheer goes for there. With no ale laid by there is nothing to serve.
++        Assert.True(r.ServeCheer(who, at, true)); var h = r.HostelAt(who, at); Assert.NotNull(h); Assert.Equal(r.CheerGoesFor(place), h!.CheerAsks); Assert.Equal(0, r.CheerToServe(h)); Days(r, who, at, 5); Assert.Equal(0, h.Served);
++        // Ale in a chest by the bar: people come, the ale goes down by what an innkeeper's would, and their coin lies in the box.
++        who.Take(Ware.Plank, Realm.PlanksForAChest); r.Drink(who, patch[5]); Days(r, who, patch[5], 1); Assert.NotNull(r.MakeChest(who, patch[5])); who.Take(Ware.Ale, 60); Assert.Equal(60, r.PutIn(who, patch[5], Ware.Ale, 60)); Assert.Equal(60, r.AleBy(bar));
++        Assert.Equal(Realm.CheerADay, r.CheerToServe(h)); Days(r, who, at, 40, () => h.Served >= 6); Assert.True(h.Served >= 6, $"{h.Served:0.0} evenings' cheer served in 40 days at {h.CheerAsks}"); Assert.True(h.Till > 0); Assert.Contains("Your bar served", h.Word);
++        Assert.Equal(60 - h.AleDrawn, r.AleBy(bar)); Assert.InRange(h.AleDrawn, (int)Math.Floor(h.Served * Realm.AleInCheer) - 1, (int)Math.Ceiling(h.Served * Realm.AleInCheer)); Assert.Equal(r.CoinsBrought, r.CountCoins());
++        // At ten times the going price nobody comes; nor with the keeper away and nobody hired; with a host they come again.
++        int usual = h.CheerAsks; Assert.Equal(usual * 10, r.SetCheerPrice(who, at, usual * 10)); Days(r, who, at, 1); double served = h.Served; Days(r, who, at, 15); Assert.Equal(served, h.Served); r.SetCheerPrice(who, at, usual);
++        var away = new Point(at.X + 800, at.Y); Days(r, who, away, 3); served = h.Served; Assert.False(r.DoorKept(h)); Days(r, who, away, 15); Assert.Equal(served, h.Served);
++        Days(r, who, at, 1); r.MoveTakings(who, at, -h.Till); Assert.True(r.HireHost(who, at)); long put = Math.Min(who.Coins, h.Wage * 40L); r.MoveTakings(who, at, put); served = h.Served; Days(r, who, away, 40, () => h.Served > served + 2);
++        Assert.True(h.Served > served + 2, "nothing served in 40 days with a host"); Assert.True(h.Host >= 0); Assert.Equal(r.CoinsBrought, r.CountCoins());
++        // Saved and read again it is as it was. Taken down, the pots come back and the serving is over.
++        var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })); var br = back.Land.Realm; var bb = Assert.Single(br.Bars); Assert.True(bb.Ready && bb.Serves); Assert.Equal(h.Served, Assert.Single(br.Hostels).Served); Assert.Equal(r.AleBy(bar), br.AleBy(bb));
++        Days(r, who, at, 1); Assert.True(r.BreakUpBar(who, at)); Assert.Equal(Realm.PotsForABar, who.Has(Ware.Pot)); Assert.Equal(Realm.PlanksForABar - 2, who.Has(Ware.Plank)); Assert.Empty(r.Bars); Assert.Equal(0, r.CheerToServe(h));
++    }
++}
+-- 
+2.43.0
+

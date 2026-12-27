@@ -1,0 +1,406 @@
+# Bugs to come back to (one line each; full unit suite last passed 219 of 219 on 8ff96bb)
+- View, 8ff96bb: beasts of two herds by the same house can stand inside each other (each herd is spaced only within itself). Land.Herds() in RealmMain.cs.
+- Sim, 32: RealmTests.FieldsAreJoinedAndSharedAndStopWhereTheGroundDoes fails, a corner of a field lies inside a house's plot. Not looked into.
+- Sim, 32: GardensAndTeams.AnOxIsNotAtTwoPloughsAtOnce fails, 2.4 ox days in a day from a family that had 1 ox or none that morning. May be an ox bought that day, or a real double use. Not looked into.
+- Sim, 32: WildAndHerds.TrollsWhoStripTheirValleyGoHungry fails, trolls in a stripped valley have 23.9 days of food against 24.3. May be the one seed, or raids making up for it. Not looked into.
+- Saving, 8ff96bb: with a window-close request (WM_DELETE_WINDOW under Xvfb, no window manager) the game stays open for 60 s and no user://lands file is written; godot/RealmKeep.cs KeepNow/_Notification. Not confirmed on Windows: the PC helper runs the game walled off from the user folder, so its result (no close, no save) proves nothing. Scripts: /tmp/kc in the prototype thread's container (run.sh, close.py), gone with the session. odyssues said at 19:56 to drop this check for now.
+- View, d257c06: beasts kept by a house stand on that family's garden bed and round its stall (picture 25 of the year-31 run); Land.Herds() only keeps them off houses.
+- View, hand building in the wider land (godot/RealmBuild.cs): nothing stops building on a family's strips, on a palisade, in water or on a garden; only houses refuse (Built.Why). What is built is not in the Realm, so families do not see the ground as taken and nobody but the player bumps into it.
+- View, hand building: stone pieces need Stuff.Block and the wider land may have no way to get dressed blocks; no "build for free" switch there.
+- View, hand building: built-<seed>.json is only written when a piece goes up or comes down; the click path was tried by script (a floor, 3 planks), not by mouse.
+- Sim, 35: seed 1 has 652 people after 30 years, against 1,167 with 33. The other five lands grew as well or better. May be chance. Not looked into.
+- View, 35: at a fight on a bridge the lines are wider than the bridge, so some people stand in the water. RealmFrames.Muster places them without asking the ground.
+- Sim, looked into with 40, not solved: 26 to 54 of about 400 grown people in a land are innkeepers after 20 years, and most innkeepers' guilds follow from that. Where no plain work pays (best reckoned at 1 to 60 coins a day against a day's pay of 150 to 600), anything that brings a few coins beats idling, and letting a bed does. A night's bed stays at 80 to 300 coins with five times more beds offered than wanted, probably because a buyer looks at three stalls only (Realm.Buy) and whoever sells their one bed raises the ask (not shown). Tried without effect: liking and know-how only for the trade's own days (Reconsider), a lower floor for unsold services. To look at: how service prices settle, and what an idle day is reckoned at (0.07 of a day's pay).
+- Sim, 36: a market's smiths sell tools far under what they cost to make (about 60 against 120) even with a guild. The lowest price then falls away, because it is dropped below half of the cost.
+- Settled at d203793+: hand building now asks Realm.WhyNotBuild and tells Realm.SetBuilt (the two hand-building lines above about fields, walls, water and Stuff.Block are done; still open: only the player bumps into what is built, and the click path was tried by script only).
+- Sim, 39: in six lands over 30 years no household ever went short of water, because a river or a well was always within reach. So going short (Family.Thirst, oxen dying of it, families moving for it) is written but has never been seen to happen, and no test makes it happen.
+- View, 39: people walking to their own well or bank for water in the morning has not been watched on screen. The one picture of a bank at 07:00 shows nobody there.
+- Sim, 39: after a poor summer a place can dig many wells in a few years (21 for 354 people in one land). Each was worth it by the household's own reckoning, but nobody fills one in again.
+- Tests, 39: LandOfYourOwn.AStripIsTakenPloughedSownAndReaped asked for sowing to take at least a day, which depended on the strip that one land happened to give. Loosened to more than one spell of work.
+- Tests, found with 41: GardensAndTeams.AnOxIsNotAtTwoPloughsAtOnce fails on the base before 41 too (a family's oxen drew 1.4 days where it had 0 oxen that morning, seed 3 year 8). Probably an ox bought or broken in the same day, or a patch since 30 that changed the history. Not looked into.
+- Sim, 41: a player's oxen going dry (no water in reach, or a well that gives too little) is written but not tested, as with families in 39.
+- Sim, 41: an ox before the player's cart on the road, and the player's and families' herds at grass, do not need water. Only oxen at a holding or a family's door do.
+- Sim, 41: what lies by a player's bench (stuff, finished goods, the till) cannot be stolen, and the hired hand takes none of it. Stalls and heaps can be robbed.
+- Sim, 41: no roof over the player's workshop. Gear wears only by use, for families and the player alike, so a roof would have nothing to keep off yet.
+- Sim, 41: watering owed goes to the village chest with the hay (Holding.Owes), not to the neighbour who did the leading.
+- Sim, 42: ground rent counts every built square alike, a wall as much as a floor, and a fence round a yard costs only its own squares though it shuts in the whole yard.
+- Sim, 42: a village that holds a building against the rent makes no use of it, and never takes it down. A debt can also grow without end.
+- Sim, 42: ground rent is taken from the builder's coins wherever they are, like the hay. Coins do not have to be carried to the village.
+- Sim, 42: families pay nothing for their own pitch, so only players pay ground rent. A family's choice of pitch already weighs the walk.
+- 25 Dec, head 49d97f0 (online 07, systems 42, online 08): network test SharedDealings.TwoGoAlongAgainstTrollsAndShareAndOneWhoLeftDoesNot fails ("Your share is" not in "23 from Marley and 2 strangers fall on Ka..."); a second test failed once in two runs, name not caught. Online thread told.
+- View, 43: the player's hood and change of clothes are not drawn. Only the "You" page says what they have on.
+- Sim, 43: old clothes are simply left behind when others are put on. Nobody finds them, and they cannot be sold or put on again.
+- Sim, 43: families and trolls never go hooded, and a hooded player is not treated differently by other players' stalls.
+- Sim, 43: fear of strangers is mostly a place's dread of trolls. What is stolen there adds little (0.00 to 0.09 in three lands).
+- Online, 43: src/LivingWorld.Net/Dealings.cs still switches hood and coat for free through Settler.Dress (lines 302, 303).
+- 25 Dec: the march test line above is settled by online patch 09 (merged, in the next build); the payout was right, the page did not say the purse was empty. The second, once-only failure stays open.
+- View, 43: in the --guise-only play-through (seed 3) the shared end check "a guard runs round 5 houses" caught the player at house 3, and it asks for 4, so the run ended with exit 1 though all disguise checks passed. The same check gave 4 and 5 in other runs. It depends on where the town stands that day; not looked into.
+- Sim, 44: a troll out foraging two kilometres off knows at once that a stranger is at the camp, and runs or comes home with the rest.
+- Sim, 44: no troll who is no warrior begs off or hides. They stand or run, nothing between; and warriors never run from a camp, however many come.
+- Sim, 44: the camp sees a stranger only by where Realm.Drink last placed them that day, once an hour. Somebody who dashes through between two hours is not noticed.
+- Sim, 44: a camp can be left with children only (seed 3, year 6: two trolls, both young), after the grown died raiding. Nobody takes them in.
+- Sim, 44: troll children are whelped as long as the camp is not starving, so a camp of 76 had 57 young for 19 grown. Looks too many; nobody weighs whether they can be fed.
+- Sim, 44: after a march those who ran found a new camp at once and are marched on again (seed 3: 67 camps ever in 30 years, against 34 before).
+- Sim, since 35: Realm.Threats gives a negative number of trolls for a camp when its road watchers are not fit (they are taken off the fit count whether fit or not). Seen as -3 and -4 in seed 4.
+- Tests, 44: Marches.PeopleComeWhenThePurseIsWhatTheyAsk and WhoeverIsThereHasTheirShare searched seeds 1 to 6 or 8 for a camp of 3 to 39 known to a place with no muster, and found none in the new histories. Widened to 12 seeds, and the first now takes a march called off (nobody at the camp) as an ending.
+- View, 44: troll children are drawn as full-grown trolls (Look.Troll for both).
+- View, 44: the page for a troll does not open while the player lies struck down, so the play-through's last picture shows no page.
+- Sim, 45: only the way from the door to the well counts. A wall across somebody's way to their field, a stall or a neighbour costs them nothing yet.
+- Sim, 45: the walk for water itself (Family.FarWell) is still as the crow flies; only the new GoesRound takes the detour.
+- Sim, 45: nobody comes to tell the builder. They read it on their page (J), and a builder who never opens it finds squares gone.
+- Sim, 45: what is pulled down gives the builder nothing back and lies nowhere; the view decides what comes back when it clears the squares.
+- Sim, 45: only played people's building is reckoned. A villager's new house that lengthens a neighbour's way costs nobody anything (Streets keeps ways open by a rule of its own).
+- Sim, 45: in a grown village few households can be shut in at all (seed 3, year 6: 2 of about 45 with a plain ring), because worn ways may not be built on. Not a bug, but the piece is seldom met.
+- View, 45: Built's own piece rules refuse most squares within a few metres of a house that Realm.WhyNotBuild allows (2 of 8 posts went up), so the play-through sets the squares directly and no pieces are drawn there.
+- View, 45: until Realm.PulledDown is wired, pieces that people pulled down still stand on screen while villagers walk through them.
+- Sim, 46: the land cannot tell a wall from a floor. How well a chest is walled round is the share of the eight squares round it that carry anything (Realm.Within). The online thread has offered to send which squares carry walls.
+- Sim, 46: a village owed rent, and a household owed for a blocked way, take only coin out of a chest, never goods.
+- Sim, 46 (since 42): taking most of a building down makes the rest count as "held" sooner, since the days owed are reckoned at today's rent: nine squares down to one, and the village opened the chest after 26 days instead of 40.
+- Sim, 46: trolls break a chest open by a fixed chance against walls (1 - 0.6 x walled); a band does not weigh a chest as each hungry household does. Untested by itself.
+- Sim, 46: where a chest of food stands open in every village the hungry go there before any larder (seed 1: all 174 thefts in ten years). Any food counts as much as a full larder.
+- Sim, 46: a thief caught at a chest gives it back and keeps off 30 days; nothing else follows, as with larders since 17. The keeper cannot take it to the guards.
+- Sim, 46: a household taking what it is owed for a blocked way out of a chest is untested. A chest cannot be moved full. A chest whose keeper never comes back stands for ever.
+- Sim, 46: emptying a household's larder and purse for a day does not make it steal, since it earns and buys before evening; the theft test therefore waits ten years for real hunger (about 5 minutes for the class).
+- View, 46: the build menu's "Ironbound chest" piece and the chest of Realm.MakeChest are two different things; only the second holds anything.
+- View, 46: over a long skip in the play-through the player's bar read "hungry, 232 days" though they had coin and the land is meant to take somebody nobody places to look after themselves.
+- Sim, 47: a doorway is open ground. A door that shuts or locks is not in the rules, so any house with a door is "walls with a way in" for a thief, never shut.
+- Sim, 47: when a villager's new house is checked for leaving ways open (Streets.LeavesWaysOpen), a player's floor still counts as in the way and a player's wall between squares is not seen at all.
+- Sim, 47: trolls and the fighting on foot do not know walls between squares (Fray has its own solids); only villagers' ways and the reckoning of the way to the well do.
+- Sim, 47: a square of the keeper's with open ground beside it counts as outside for a chest's room, so a chest on the rim of a floor with a wall on one side only reckons the four sides of its own square.
+- View, 47: until TellBuilt passes Lots.Shut, the game played alone still tells the land squares only, and everything is as before 47.
+- View, 47: the build screen's count of ground squares leaves out the squares wall pieces stand on (the hut reports 9 squares for a 4 m floor with walls outside it); the walls' pairs name them anyway.
+- 48: a roof is not known to the land; a walled yard is as warm as a roofed room.
+- 48: where a player sleeps goes by where they were last seen, however long ago; with nobody telling the land they sleep at home for ever.
+- 48: a rented bed is neither paid nor given up while its tenant sleeps at home; they may hold it for nothing all winter.
+- 48: a hearth is lit only on winter nights and nothing else uses it (cooking, a bench, light); an open fire indoors does no harm.
+- 48: villagers burn wood all year (RealmLives: 0.75 logs a household a winter day, Family.Cold) but by a rule of their own; the player's 3, 2 or 1 logs a night is not the same reckoning, and villagers do not build beds or hearths.
+- 48: the play-through with --bed-only ends with exit 1, because the fight part that follows finds no troll warrior out in winter.
+- 48: on page J the bed and the hearth rows both show when the two stand within 3 m; the bed's row quotes last night's sentence until the next night.
+- 49: villagers buy parts of a night's lodging (0.1 to 0.4) from innkeepers and now from players; odd, and older than 49 (Wants for services).
+- 49: a household that shuns the keeper still lodges in their bed; the market's Buy does not know whose offer it is.
+- 49: the keeper's fire and the guests' fire are reckoned separately when the keeper sleeps more than 6 m from the let beds though in the same room.
+- 49: a hired host is not drawn at the house; on screen they are wherever "work at home" puts them.
+- 49: with the keeper's own night and the market in one day-step, a price change takes hold a day late.
+- 49: a guest's bed is "fit" in winter by logs in a chest only; the keeper's pack does not count though their own fire then serves.
+- 49: the planned piece (firewood for villagers) existed already; my note in 48 that villagers do not burn logs was wrong and is corrected there.
+- 25 Dec: the once-only network test failure on 49d97f0 was most likely the online thread's talk test (server dropped words arriving within half a second); settled by online patch 22, head 378d0da.
+- 50: a guest who paid and whose fire could not be fed in winter (the keeper took the logs away) sleeps cold and gets nothing back.
+- 50: dues on a cheap bed round down to nothing (5 coins at Penwood: 0 to the village), as on any small sale.
+- 50: a guest who paid and slept elsewhere is not told the bed stood empty; the keeper's count leaves them out though the coin is in the box.
+- 50: in the single-player view the row at another keeper's bed can only be seen in the play-through, since nobody else keeps beds there.
+- 51: the keeper serves by being about since yesterday; their own day is not used up behind the bar, while a host costs a day's pay.
+- 51: cheer pays far better than beds in a small village (Penwood: 172 coins the first day against 5 a night); may be the same thing that makes innkeepers so many.
+- 51: on page J the chest's rows come before the bar's when both are within 3 m, so the bar's row is below the fold.
+- 51: one person serves 24 evenings however many bars the keeper has in the village; a second bar adds nothing.
+- 51: households that shun the keeper still drink there (as with beds in 49).
+- 52: no door exists in a played land until RealmBuild.TellBuilt and HostYards.TellLand pass Realm.DoorsIn(lots) to SetBuilt (one line each, the other threads' files).
+- 52: a door is not made by a rule of the land: its planks are those of the kit piece. A door piece costs what the build menu says, not more.
+- 52: a broken door looks whole on screen; only page J says it is broken.
+- 52: a door has no key. A locked door opens to its keeper only; a guest in a let bed or a hired host behind a locked door is not thought about (guests still come).
+- 52: trolls break the door in only when they also break a chest open behind it; a house with no chest is never broken into.
+- 52: a shut door changes the winter logs by nothing in a small hut (88% walled to 100% rounds to the same log count).
+- 52: a thief family needs a tool for a locked door but the chance they get through is one draw for door and chest together (Hard), not two.
+- 52: upper floors, windows and roofs are still not known to the land; a locked door with an open window frame counts as shut if the window piece is a wall piece.
+- 52: after the door part the general play-through again logs one ERR_CANT_OPEN line (old, from reading a file that is not there); exit 0.
+- 53: villagers who go without cheer do not work heavier as a played person does; for them it only counts in Family.Wants (the village's draw). Making it one rule would shift every history.
+- 53: a keeper cannot still their own want at their own bar; they go to somebody else's or a village inn.
+- 53: a village innkeeper serves a walk-in as long as they have ale, beyond the 24 evenings a day (a service's unsold stock is gone by evening, so there is nothing to count against).
+- 53: half the village innkeepers in a land have no ale at all (seed 3 year 7: 5 of 10; seed 1 year 8: 8 of 11) and so serve nobody. Belongs with the innkeepers in the bug round.
+- 53: an evening at a village inn can cost 2 coins while a bar in the next village asks 12; the village inn's price is its own asking or the market's, whichever is more.
+- 53: an evening's cheer takes none of the day and can be had at any hour.
+- 53: ale drunk at home does nothing for the want (villagers want ale separately from cheer).
+- 53: a played person's nature is fixed at middling; nothing of how they play makes them more or less sociable.
+- 53: the want line on page J only shows where a bar or inn is near, or once the want is felt.
+- 52, from the online thread: breaking in somebody's door is no crime yet (CrimeKind has only Theft, Robbery, Killing); a let bed behind a locked door cannot be reached by its guest.
+- 54: a player wronged by another player cannot tell the guards themselves; only villagers who saw it do (the same for theft and killing between players).
+- 54: villagers who force a lock or trolls who break a door in do no wrong in law; only played people are held to it.
+- 54: damage that is never reported with BrokeIn stays remembered on the door or chest for good (it is overwritten when somebody else harms it).
+- 54: the land has no guards at all in many young lands (seeds 1 and 2 at year 4: none), so a wrong there is only known by who tells.
+- 54: breaking in somebody's wall or pulling their building down is still no wrong; only doors and locks.
+- 55: no key to give to a friend; alone a locked door opens to keeper, paid guest and open house only (online, those who may build in a yard get in by the server's own rule).
+- 55: an open house opens every locked door of the room with the let bed or bar; a second room behind its own door stays shut, but nothing tells the keeper to build one.
+- 55: the open house lasts while the keeper was near "since yesterday" (DoorKept), so the door still opens for a day after the keeper has left.
+- 55: a paid guest's right ends with the night; in the morning they get out only by the caller's rule that anybody gets out from within.
+- 55: villagers and travellers who come to a let bed or bar are not stopped by any door; they come when somebody keeps it, whatever is locked.
+- 56: a player who saw a face can name the doer though they never met; nothing asks whether they know who it is (villagers need dealings to know a face).
+- 56: the harmed "saw" a theft or breaking in only within 9 m, by day too, because the land does not know the hour of a deed.
+- 56: a wrong nobody saw and nobody can describe is forgotten after 12 days; the keeper's own door or chest words are all that is left.
+- 56: nobody can accuse falsely, and nobody can withdraw or forgive what they told.
+- 56: no page for it when playing alone (there is nobody else to wrong you); the online thread has to add the action.
+- 57: a roof piece counts for the square under its middle only; eaves, and a roof with a hole knocked in it, are not looked at.
+- 57: rain and snow do nothing outside winter: food, a bench or a bar under open sky are as well off as under a roof.
+- 57: what is built by hand does not weather; villagers' houses lose timber every year and theirs never needs a plank.
+- 57: a traveller pays the same for a let bed under open sky as for one under a roof (only a cold winter night tells).
+- 57: where nobody has said where the walls are, a roof is not counted at all.
+- 57: thieves get over a roofless wall, but people still walk round it (Streets know walls, not roofs).
+- 58: a hand-built house never falls in, however long it is left (rot stops at 0.6 of its timber, as for a lived-in house).
+- 58: only timber weathers; stone and slate never crumble on a hand-built house (works lose 0.008 of their stone a year).
+- 58: the keeper must patch with their own hands; no builder can be hired for it, though villagers buy building days.
+- 58: rot is one figure for the whole building; a leaking roof is reckoned from all its timber, walls and floors too.
+- 58: villagers' houses weather by a yearly factor of chance (0.7 to 1.3); hand-built ones at the plain rate.
+- 58: what weathers is only felt through the roof (logs, cold, a chest); rotten walls or doors are no easier to break.
+- 59: nobody comes to a house out in the wilds (no village near); the keeper patches alone there.
+- 59: the hired hand sets the planks at once when paid; the day's work is not spread over the day or seen being done.
+- 59: one hand a press: for a big house the keeper presses again for the next cheapest, each a separate bargain.
+- 59: the builder's own planks are never used; the keeper must have them at hand (pack or a chest within 6 m).
+- 59: nobody can be hired to build new pieces, only to make good what has weathered.
+- 60: only a player's let bed is weighed by its shelter; a village innkeeper's bed under a leaking roof is still a whole night.
+- 60: a player who walks in as a guest (TakeLetBed) pays the full price whatever the room is like; they see it for themselves.
+- 60: a traveller weighs walls and roof only; a hearth, a locked door or a crowded room make a bed no better or worse.
+- 60: while the builder has not told the land what is roofed, every let bed counts whole, even on a bare floor.
+- 60: in RealmGuests.GuestsDay the reset of the hostel's lodging stock sits inside a comment (harmless: GuestBeds resets it each morning).
+- 61: a chest, bed, hearth or bar on squares that fall in (or are pulled down) stays standing in the open with all that is in it.
+- 61: only timber counts: a house all of stone and slate has little timber and still falls in whole when three tenths of that is gone.
+- 61: the whole building falls at once; no part of it goes first, and nobody is hurt who stands in it.
+- 61: an absent keeper's house weathers and falls like anybody's (7.5 game years; about 150 real days at the server's 600 seconds an hour). For odyssues to say whether absent players should be spared.
+- 61: the view's flash and the server's Say still word a fall as "people pulled it down"; both can ask Realm.FellIn(who) before ClearedAway.
+- 61: a settler whose whereabouts nobody tells and who is not marked Lodges is at health 15 after a year (winter nights); tests that pass years set Lodges.
+- 61: ground rent owed stays owed after the house has fallen in.
+- 62: a chest left standing after its house is gone stands for ever on ground that is nobody's; a field can be laid round it (seen at Penwood, seed 3).
+- 62: a bar's coming down is only checked in the play-through; the unit test starts on a land too young for a market.
+- 62: furniture on a square its keeper takes the floor from by hand (not pulled down, not fallen) still stands with no floor.
+- 62: a guest whose bed comes down when keeper and box cannot pay the night back loses the coins.
+- 62: a lock on a door or chest is lost with the house; nothing lies for it.
+- 62: on the PC without a server, what lies on the ground is not drawn; it can only be found by standing there and opening J.
+- 62: the absent player's coins in the chest went for ground rent before the house fell (rule of 46); nobody is told beforehand that the chest will be opened.
+- 63: a chest on ground nobody uses (waste, a path, the village square) still stands for ever.
+- 63: another played person who builds over a left chest is not its finder; they can only rifle it, which is a wrong.
+- 63: the household takes weapons from the chest as so many tools, as with heaps.
+- 63: the keeper is not told by anybody in the village; they see it on their page only.
+- 63: Realm.FindSpills is called by the server only; on the PC without one a heap lies for ever.
+- 63: the test finds its spots by running a copy of the land a year ahead; if a rule makes a played person's presence change histories it may find none.
+- 64: forgiveness is known everywhere at once, like an arrest; word of it does not travel.
+- 64: where villagers saw a wrong and it is forgiven, places that had it only from the harmed still look for the doer.
+- 64: nothing stops the harmed taking the coins and not forgiving, and the land does not remember that.
+- 64: the doer has no page that lists what they have done to whom and what would make it good.
+- 65: a ruin nobody builds up again stands for ever and keeps its plot; nobody takes its timber or stone. (fixed in 66)
+- 65: a lived-in house never falls in, however careless the household (wear stops at six tenths).
+- 65: histories changed with 65; only 33 tests were run against them. Tests that search a few seeds for a case may have broken.
+- 65: a household that takes a ruin stops lodging at once and sleeps in a tent until it is built (as with a half-built house taken over).
+- 65: households far outnumber houses (331 to 176 at year 30, seed 1) while houses stand empty elsewhere: nobody moves to another village for a house.
+- 65: a ruin looks like a building site on the screen.
+- 65: a ruin keeps its loft floor, so from above it reads as a low hut with a board roof, not as a ruin. Upper floors should come down with the roof (changes histories; fold into the next piece that touches villagers' houses). (fixed in 66)
+- 66: a played person cannot take timber from a ruin; only village households do.
+- 66: a house that is gone stays in Realm.Houses and the frame's Homes with nothing standing; a count by Homes.Length includes it.
+- 66: a household takes timber from the ruin nearest its house however far across the village that is, and the village never refuses.
+- 66: a lived-in house still never falls, however worn (cap at six tenths spoiled).
+- 66: histories changed again; only 26 tests were run against them (EmptyHouses, RealmTests, WhatPeopleNeed).
+- 66: WhatPeopleNeed.ARaidEndsAsItsHourEnds leans on the first raid of seeds 1 to 3 finding grain in the house; it now passes over villages with next to none, but a history with no fit raid in 1,400 days would make it check nothing.
+- 65/66: three tests fail since the lands changed (reported by the online thread on c42c220): Doors.BreakingInIsAWrongWorthWhatMakingItGoodCosts (138 against 139), Cheer.ABarTakesAnInnkeepersKitAndDaysOfWorkAndServesOutOfAleLaidBy (nothing served in 40 days), Guests.ALetBedIsAsMuchLodgingAsItsRoomShelters (3 against 0; GuestBeds may skip a letting whose place is not the market's seat before zeroing Offered and Lodging). Next piece. (fixed in 67, with five more the whole suite found)
+- online, 996bcfc: the land page may offer new ground to plough where no furrow fits (GroundAt looks at the spot, Begin at the furrow); pressing it says there is no room after all, and nothing is paid.
+- 67: over ten years a walled chest is come for about as often as an open one a few steps away (7 nights against 5, seed 1): walls make a try fail more often but do not keep people from trying. Design question.
+- 67: Cheer.ABarTakesAnInnkeepersKitAndDaysOfWorkAndServesOutOfAleLaidBy failed on the land of 65 (nothing served in 40 days with a host) and passes since; not looked into. It leans on seed 1.
+- 67: tests still leaning on one seed's grown land (Inn, House, Grown helpers in Guests, Cheer, Chests, GroundRent, BuiltGround) can break again whenever villagers' rules change. The whole suite takes 37 minutes; run it once after any piece that changes lands with nobody playing.
+- 67: a traveller who paid at the morning market sleeps that night even if the keeper has since pulled the roof off; nobody gets coin back.
+
+- 68: houses reach the screen only as the day turns (RealmFrames.Settle); anything else a played person does to a house by hand needs RealmFrames.HomesNow(frame) after it, as TakeTimber has. The server sends houses its own way: not checked.
+- 68: nobody in the village is told or minds when a stranger takes a ruin's timber; a played person cannot buy a ruin whole to make a home of.
+- 69: about a quarter of household-days are spent in a house that is roofed but not finished again after House.Redraw (enlarged, or refitted for a trade); seed 1, twenty years: 61,670 of 224,471. Slow work, or a rule that keeps redrawing? Not looked into. On screen such a house is drawn from its standing pieces.
+- 69: a household that goes to another village for a house leaves the planks on its plot behind; nothing carts them.
+- 69: a household with one adult can sit for a hundred days on the first stage of its house (seed 1, year 20: 5 members, 1 adult, 21 planks wanted, no coins). Now it takes an empty house if there is one; if there is none it still waits.
+- 69: the play-through's guard chase (MainFolk.cs, 'a guard runs round N houses') failed in the land as 69 grows it: the guard caught the player at the second of five houses. The check leans on the town's layout; not looked into.
+- 69: a garden can be laid nearer to somebody's building than a building may be laid to a garden (RealmBuilt.cs WhyNotBuild's garden radius against RealmGardens OffBuilt): WhyNotBuild on one's own built square then names the neighbour's garden.
+
+- 70: where a market is poor all round, households still keep an inn nobody comes to because nothing else pays more (seed 1, year 20: 20 innkeepers at one market, every other trade there reckoned at 12 to 19 coins a day against 20 for idling). The cause is the poor market, not the inn.
+- 70: beds are asked for five to seven times as often as taken (twelve lands: 104 asked a day, 15 taken); at 60 to 240 coins a night nobody can pay. Keepers do not come down with the price.
+- 70: villagers ask for little cheer (twelve lands: 107 evenings a day among 10,000 people) and buy half of it; an inn is not much of a living anywhere.
+- 70: scribes all but vanish (37 to 3 in twelve lands) now that sitting at a desk is reckoned as a day's work: about eight letters a day are wanted in twelve lands. Right by the rule, but letters may be wanted too seldom.
+- 70: one innkeeper day in four is still without ale: brewers do not make all that is asked for (four lands: 4 to 17 mugs a day go wanting, of 20 to 100 asked for).
+- 70: Supposing(gone) in Streets.cs puts plain ground (cost 100) where a hand-built square is taken away, so "the way without it" can come out longer than the way with it where a trodden path ran (seen: 21.9 m without against 19.6 m with).
+- 70: a ring said to shut a household in can stand open the day after, because part of it was closed by a neighbour's ground that is given up overnight (seed 1, Oldton, day 240, the year's turn). WouldBeInTheWay answers for today only.
+- 70: tests reworked because they leaned on one land's history: Ways (shut in), Walls (floor and wall), Horses (a day's going), EmptyHouses (old timber), Marches (people come for a purse; whoever is there has their share), LeftChest (in their way), Home (a night at home). The Marches tests tried only each land's biggest village; where a camp wants 60 to 100 hands and too few hear of it, nobody can be called at any price.
+
+- 71: a third of household-days have more people in the house than its beds hold (Design.Beds * 2), with or without 71 (twelve lands, twenty years: 32%). A household enlarges only with more than ten days' pay in coin and a larger drawing that fits its pitch; which of the two holds them back is not looked into.
+- 71: a house with one bed cell gets no bench when somebody in it takes up a trade (Architect.Draw puts a bench only where a cell is free). They work the trade all the same; where they stand in the view is not checked.
+- 71: a saved land keeps its never-done houses until somebody of the household next works on the plot (House.Build settles it then).
+- 71: what is still unfinished after 71 (6% of household-days) waits for hands: a roofed household works on its house only on days with no work in its trade, or hires builders with more than twenty days of bills in coin.
+- 71: tests reworked because they leaned on one land's history: EmptyHouses (a ruin carried off), WildAndHerds (trolls who strip their valley; hungry trolls fed themselves off people, so the stripped camp ended with more food a head), AKeptLand (the widest place is not always a market's seat), Inns (in one land no innkeeper's household has a bed to spare at year 8).
+- 72: nobody feels sleeping without a bed. Beds only say when a household adds to its house and how many it can let. With 72, 7% of people under a roof still have no bed (15% before). Whether crowding should cost something, like cold or a leaking roof, is a choice not yet made.
+- 72: a household adds to its house in any season, also in winter, and thinks of it only once in sixty days.
+- 72: half of the crowded days that are left (46%) are households with neither ten days' pay nor ten days' food laid by; another fifth are houses being worked on.
+- 72: people at year 20 over twelve lands 9,118 against 10,003 without it (five lands up, seven down); 24 more lands at year 12: 482 a land against 519 (twelve up, twelve down). About 7% fewer both times and within chance both times. Building takes 1.42% of everybody's days against 1.25%. To watch with the next pieces.
+- 72: tests reworked because they leaned on one land's history: Doors (three: the smith's house had one tool for two locks, a village with fewer than twenty grown people, a helper that used up the day in a village without a smith), NeedsTests (a strip in the woods was looked for only every tenth day), Cheer (villagers drank at ten times the going price), EmptyHouses (two: ruins in villages nobody lives in, moving village is rare), GroundRent (two: no free patch in one village), Walls (a real fault, fixed: a shut-in household pulled nothing down while a second hindered household was not yet told).
+- 73: households in a tent or lodging with others are not counted as sleeping without a bed; only those under their own roof with more people than two to a bed.
+- 73: a household whose house is being added to keeps counting its old beds until the last piece is up, though the new room may stand long before the furniture.
+- 73: the play-through's guard chase counted one step through a wall in one of three runs of the same land and none in the others. It depends on frames, not only on the land; not looked into.
+- 73: tests reworked because they leaned on one land's history: Camp (fear tips one of them at some strength, not at one given strength).
+- 74: where no bed has been on offer for long, the worth of a night's bed sinks towards nothing (seen: a hundredth of a day's pay), because a market reckons the worth of one of two things made in a day in proportion to its own price (Market.Appraise in Settlers.cs). A traveller, who gives at most twice the worth, then gives next to nothing there.
+- 74: a keeper raises the price of a bed by up to 7% on a day the beds sell out and lowers it by 1.2% on a day they do not (Close in RealmMarket.cs), so with one or two beds the price sits at the most a traveller gives and is above it part of the time (6% of asks still find the cheapest bed too dear).
+- 74: travellers short of coin take part of a night; more of them now find a bed they cannot pay for in full (1% of asks to 4%).
+- 74: in lands twelve years old half of the travellers who ask still find no bed on offer, mostly at markets where nobody keeps an inn yet.
+- 74: a played person's let beds get guests later than before, because the village's own inns are open every day now. Not measured over many lands.
+- 74: tests reworked because they leaned on one land's history: Guests (a second guest in winter came after winter was over).
+- online 57: online, a stall or a neighbour's door within reach took F from a ruin; fixed there (the nearer one has it). Whether the same happens when playing alone (MainStone.cs, MainFolk.cs) was not checked.
+- 75: FOUND, FIXED IN 76: a gate that stands at a slant to the walking grid is shut to anybody on foot. The posts on either side leave a gap one square wide, no way through is found, and `Streets.Way` falls back to a straight line through the wall. Seen at Undermoor in the land of seed 2 at year 8; `TrollsOfTheRealm.EveryDoorInsideAWallCanBeReachedThroughAGate` fails on it.
+- 75: when no way is found between two spots, `Streets.Way` answers with a straight line through whatever stands between. Whoever asks cannot tell.
+- 75: a village with more inns than guests has beds at a quarter of their worth for years (Ravenbrook, seed 3: six innkeeper households, under two nights sold a day). Keepers give it up only slowly.
+- 75: where no bed is offered and travellers ask, the market's last price for a bed never comes down (`Close`: it moves towards the higher of itself and twice the worth).
+- 75: goods made two or three to a day (wool and cheese, meat and hide and tallow, herbs and greens) are still reckoned by each one's own price's share of the day. Not measured whether one of each sinks to nothing the way beds and cheer did.
+- 75: the equal halves of a keeper's day (beds, bar) are Claude's choice; nothing in the land says how the day divides.
+- 75: tests reworked because they leaned on one land's history: WorkingBeasts (sowing without oxen counted over the whole land, where few had oxen).
+- 76, FIXED IN 79 (what is left is listed under 79): at 13 of 620 gates (twelve lands, years 8, 14, 20) the village has grown houses and plots across the way in from that gate, and people go round by another gate. Nothing keeps a way open from a gate to the middle of the village. Drawn out at Oakmoor, seed 3, year 8.
+- 76: 2 of 6,620 walks from a gate to a house still go through a wall: the house's door opens on a yard closed in by other houses, no way is found, and `Streets.Way` answers with a straight line.
+- 76: a gateway is two or three squares of the walking ground; the palisade as drawn ends two and a half metres from the gate's middle. Somebody may pass a post by a few decimetres. Not seen in the counts (no crossing at any gate), but the squares are coarser than the posts.
+- 76, FIXED IN 78: the play-through `--gate-only` also runs the fight plays after it, since their lists of what to leave out are written differently. Harmless, two minutes longer.
+- 76: tests reworked because they leaned on one land's history: Marches.SomeMarchesAreLostAndTownsPayForSome (a lost march is one in a hundred; a new test loses one on purpose).
+- 76, FIXED IN 77: a party sets out counting on the played people who said they would come, whether they have come or not. Sixty who promise and stay away send one villager against sixteen trolls. Villagers should count only who is there in the morning, and remember who let them down.
+- MEASURED after 76, no change made: goods made two or three to a day's work (wool and cheese, meat and hide and tallow, herbs and greens) do not sink the way beds did. Four lands, years 4 to 14: hides and herbs are cheap because three to ten times as much is made as wanted; wool is dear where weavers want more than is shorn and cheap where a village has more sheep than its one weaver can use (followed day by day at Salbeck, seed 1). Tallow goes for about a hundredth of a day's pay a pound and is asked for and not had on a third of market-days: chandlers give what a candle's price leaves over after their day, and households give little more for a candle than it costs to make. Nothing in the land says what light is worth to a household except what a candle costs. Probes /home/user/g77 (shares), g77b (every ware), g77t (one market day by day).
+- 77, FIXED IN 78 (their word counts for less there; nobody pays the day): nothing is held against a played person who said they would go out against the trolls and stayed away. The villagers who walked out lost a day and their food for the road, and their word counts in full the next time.
+- 77: a lost march of the village's own (about one in a hundred) cannot be set up by a test through what a player may do. That branch (the dead paid, the rest of the coin home) is tried only where a land happens to lose one.
+- (Mended with 97, see below.) 77: a played person waiting by a troll camp for the others is struck down by the trolls before the hour. Nothing tells them where the others gather or to keep off until they come.
+- 78: the villagers who walk out for nothing because somebody stayed away are not paid for their day by anybody.
+- 78: a village forgets nothing: a word broken years ago counts like one broken yesterday. And the news does not travel to the next village as news of a theft does.
+- 78: the weights of a word (two for one broken against one for one kept) are Claude's choice, stated to odyssues.
+- 79: 6 gates in twelve lands still lose a fair way in over 17 years (before 19). Three of the six are one gate at Kirkshaw, seed 9, going back and forth at the mark (107 m on foot for 48 m: a long house in the middle of the village, far from the gate). A plot further than 48 m from a gate is not asked about that gate.
+- 79, MEASURED AFTER (no patch): can a played person build a row across the way in from a gate, every square allowed and nobody minding? Four lands at year ten, 56 gates: at 53 every row tried is refused (the worn way, a house, the palisade, the gate itself within 7 m), at 2 a household would hold them to it, at 1 (Oldton, seed 1, a row of 8 squares 10 m inside the gate where the ground is little worn) it can be done and the way in goes from 74 m to 183 m. So gates are all but safe from a player's building already. What is left: `WouldBeInTheWay` and the households' answer in `RealmWays.cs` look only at ways to the well, and nobody who lives inside goes to the well through a gate. Probe /home/user/g80.
+- 79: nothing in the rules knows that people go out to their fields, the woods and the road through a gate. Only the way to the well counts when a plot or a player's building is judged.
+- 79: a village gets about one gate in twelve fewer than before (519 for 567 in twelve lands), since a worn spot with houses across it no longer gets a gate and no other spot near it is worn enough.
+- 79: when a plot is judged, the way to the well "as it was" is up to eight days old (`Streets.Think`), so a house settled in those days can be laid at the door of the next plot near the same gate. It errs towards keeping the way open.
+- 78, FIXED IN 80: news of a broken word does not travel. (A village still never forgets.)
+- 80, FIXED IN 82: news of a wrong (theft, killing) travels only with carters, out to the far market and never home with them (`RealmPlayer.cs`, "whoever comes from there with a cart brings the news": `Trip.Stays` is 2 only at the far end). Carters drive only between market villages, so a wrong done in a village without a market is never heard of elsewhere, and one known at a market never reaches its villages. Word of a kept or broken promise goes with market-goers too since 80; the same would carry a wrong. Left alone: the law rules are not confirmed.
+- 80: a good name travels as fast as a bad one, and whether a household tells what it knows on a journey goes by the day and how talkative its head is, not by whom it is about.
+- 80: `src/LivingWorld.Net/DealingsCraft.cs` (the online thread's) still says a village "remembers" a word it has only heard of.
+- STALE, found 25 Dec: "58: no builder can be hired to patch" (`Realm.PatchOffer` hires one since 59) and "45: nobody comes to tell the builder" (the view takes pulled-down pieces off and says so).
+- 81 (NOT CONFIRMED by odyssues, like the law rules it rests on): `Realm.BroughtIn` is not kept when a land is saved.
+- 81: a hunter who kills a wanted player and picks up what fell gets all they carried, more than the village's part of the fine. Bringing in only adds the village's coin and that the blows are held against nobody.
+- 81: the caller must call `Realm.BringIn` before `Realm.Fall`, or the purse lies on the ground and the fine finds nothing.
+- 81: villagers never hunt for a price, and a village names nobody ("a stranger").
+- 82 (NOT CONFIRMED by odyssues, like the law rules): one or two wrongs in ten still never leave their village, where none of the few households that walk to market has anything to say of that wrong (`RealmPlayer.cs` `WrongsWith`: a quarter of households for a theft, more for a killing).
+- 82: a village that has only heard of a deed holds the whole fine and shows the whole price; whoever is brought in there pays there, and the village where it was done has nothing of it.
+- 82: news of a wrong travels at the pace of market days (about a week a hop); a robber on a horse is ahead of it.
+- online 62: two players can launder a robbery: a friend strikes the robber down in the village and is given its part of the fine (500 of 700 for a robbery of 200). The one robbed has their loss back all the same, but the village's fine costs the pair nothing. Comes from the rule of 81, not from the server.
+- 83: somebody away at a far market still counts for a bed at home (`WithoutABed` goes by `Members`), so a crowded household gains none while they are gone.
+- 83: a carter with no coin sleeps under the cart however many beds stand empty in the village; nobody takes them in for work or on trust.
+- 83: a household's spare bed is cheaper than the inn's and travellers still try the inn first. Keeps inns their custom; whether a traveller should go for the cheaper bed is a choice.
+- 83: nights on the road between villages are as before (a waystation or under the cart, and unfelt). Only the nights at the far market are felt.
+- 83: on screen the traveller is sent to the host's door and indoors; nothing in the house shows a guest. The inn they "have a bed at" is any innkeeper's house of the village by their number, not the one that sold the night (the market does not say who sold).
+- 83: tests reworked because they leaned on one land's history: Inns (a free bed on one given day), Ways (a longer way that is short again days later because a neighbour gives ground up; then nothing is ever pulled down and those hindered stay owed for the days it lasted).
+- 83: the online thread's `SharedDealings.TwoGoAlongAgainstTrollsAndShareAndOneWhoLeftDoesNot` fails on the lands as 83 grows them: it asks only about the first camp of each of ten lands, and nobody will go against any of those ten. Over 24 lands somebody will go against 48 camps in 100 (42 before). Its file is the online thread's; it wants to try every camp.
+- 84 measured, no patch: nights on the road between villages are near a wayside inn six to eight times in ten by year 20 (1 to 7 such inns come up a land). Healing is on offer on 15 to 46 market-days in 100 and a twentieth of it sells; 3 to 11 a land die sick in ten years.
+- 84 measured: `Market.Unmet` counts a buyer with no coin like any other (`Buy` stops at the empty purse), so "unmet" beside grain lying unsold means no coin, not no grain. 30 to 48 households in 100 hold under a day's pay; the richest tenth hold 55 to 83 in 100 of household coin.
+- 84 (Claude's choice, NOT CONFIRMED): corn on trust does not cure hunger. 24 lands: ground under the plough up an eighth, land-poor farmers 41 to 35 in 100, starved and hunger the same.
+- 84: a household of six on a third of a strip hands most of what it reaps to the giver; trust gets its ground sown, it does not get it more ground. A quarter of farming households still hold none.
+- 84: only within one village, only grain, only in sowing time. Nobody gives a meal on trust in winter, nobody lends coin, and a village with no grain lying gets none from the next.
+- 84: a played person is no part of it: nobody asks them for corn and they can ask nobody. Their heap and stall are never touched.
+- 84: worth for worth at the day's price: where grain is dearer at harvest than in spring the giver has fewer measures back than they gave. Seed 2 year 8: 430 given, 294 back; whether the price is why there was not looked into.
+- 84: what is owed dies with either household; no heir owes or is owed. Whoever has not made good is given nothing more, for as long as it takes.
+- 84: tests reworked because they leaned on one land's history: Marches (a raid on a marcher's home village the day before taken for a blow at the camp), TrollsOfTheRealm (trolls back within 260 days in one land), EmptyHouses three (a day at a ruin that brings down only stone; another house fallen beside a ruin taken apart; a house emptied and taken on the same day).
+- 84, seen in passing: a household can spend its day taking stone off the top of a ruin and come away with no plank; it pays nothing and nothing says where the stone goes.
+- 85 MEASURED, who starves (four lands, ten years, 31 deaths; then eight lands with 85 in, 73 deaths): nearly all are households that lost a grown person, went hungry, walked away from their ground to another village and sat there in a tent with nothing; 23 of 31 had moved under 150 days before, two thirds of the dead are children, grain was on offer at their market every time. Probe `/home/user/g85`.
+- 85: a hungry household gives up all its ground when it moves for hunger (`RealmLives.cs` `Move`; one gave up 5.3 strips), and the village it picks (`Draw`) is judged by how those who live there fare, not by what a newcomer with nothing would have there.
+- 85: having moved, a household cannot move on or leave for 150 days whatever happens (`Settle`: `Day - f.MovedDay < 150`). 47 of 73 who starved were inside those days.
+- 85: orphans with no parent alive go to the SMALLEST household of the village that is not hungry (`Orphans`: by members + 3 x hunger), which is often a lone widow; one grown person ended with eight children. Whether they have a full barn is not asked.
+- 85: a grown person alone with no ground looks for food every day and is never at the plough, so never takes up a strip; nobody hires them unless a landholder is behind with sowing or harvest. 38 of 73 who starved had a neighbour with a full barn. Nothing in the land lets them work for their keep (service), and nobody gives alms.
+- 85: kin hardly exist yet: ten years in, nearly every grown person is a first settler with no parents in the land, so "kin first" (84, 85, orphans) seldom finds anybody.
+- 85 (Claude's choice, NOT CONFIRMED): the meal on trust is only for whoever holds ground. 60 lands: hunger down a sixth (41 of 60 lands), starving likely down a sixth (35 down, 23 up).
+- 85 tried and taken out: a landless farming household taking up a strip in sowing time on trust. Nothing to be seen in 24 lands.
+- Going home from a shared land sometimes logs "Handle is not initialized" from Godot while Kit.Load reads the houses (online/chest-run/again.sh, 26 Dec). Nothing was seen to be missing; looks like the engine tidying away the old kit while the same files are read again. Keeping one Kit for the whole game would avoid it. DONE in online patch 68: one kit for the whole game.
+- 26 Dec, view: seed 1 year 31 gate picture (13-a-gate) shows a row of six small roofed things standing in a blue strip along the palisade; check whether that strip is water and what stands in it.
+- 85: eight older tests leaned on one land's history and were reworked (Doors, three in Inns, Cheer, Guilds, Marches, Ruin); the suite takes 45 minutes when lands are counted beside it.
+- 85, seen while reworking: a played person's bar asking one coin over what an evening goes for got nobody in forty winter days (Oldton, seed of the Cheer test, asked 21, went for 20); at half it fills. Not looked into: it may be that villagers go only to the cheapest house.
+- 85, seen while reworking: guilds are rare, none to four begin in a land in twelve years and in most lands none ever helps a fellow.
+- 86: a child put out never goes home again, even when their own household is fed once more; nothing says what the host has of it before the child is fourteen.
+- 86: only within one village. Half of those who still starve had a full barn only in another village of their market.
+- 86: a household ON ground that is hungry still walks away from it to a village of under twenty people with nothing to spare, and is locked there for 150 days (RealmLives.cs Settle, Draw counts land near and not food to be had). Most who still starve are these. Wants its own piece.
+- 86: a household that walked away from its ground still owes for the corn it had on trust (seen: 5,781 coins' worth owed by four people in a tent); the giver never sees it.
+- 86: the grown going into service together is not reached by any test; a played person can neither take a child in nor put one out.
+- 86: households that give up and leave the land (Left) are not in the count of 60 lands; only deaths, hunger and people are.
+- 86 MEASURED, every household that moves followed for 150 days (six lands, ten years, 459 moves, 2,180 people; probe /home/user/g87): to a village of over sixty 0.7 in 100 are dead within 150 days, to a village of under twenty 8 in 100 (most of hunger), to a place founded that day 9 in 100, and 49 of those 68 died FIGHTING TROLLS: a household that goes to live beside its far fields or the mine is one house alone, and is raided. Nothing in the choice to found a place looks at trolls.
+- 86, seen while measuring: Realm.Starved does not count a sick person who dies while the household is hungry, though the telling says "of hunger" (RealmLives.cs Evening); children's deaths are told nowhere (Die tells only from fourteen).
+- 87: when nobody stands against a raid the band is shown bunched on one spot, and the villagers go about their day as if nobody had come; nothing shows them keeping out of the way (RealmFrames.cs).
+- (Mended with 96, see below.) 87: a played person in the village does not count in its reckoning. One who would stand cannot tip a village into standing, as "I will be there" does for a march.
+- 87: fights at villages are rare now (4 a land in ten years, 43 before) and in 2 of 24 lands no village stood once. Whether that is the game wanted is odyssues's to say.
+- 87: trolls are up a quarter after ten years, since they are seldom beaten off; four lands over 26 years showed no more than before, but that is four lands.
+- 87: those who turn out are still drawn by chance one by one before they count themselves, so a village that would be a match with everybody there may not stand on a day when few turn out.
+- 87, seen while measuring: a household that goes to live beside its work looks at the walk and at nothing else, not at trolls, water or who else is there (RealmLives.cs Settle). Of those who move to a village of under twenty people 8 in 100 are dead in 150 days, most of hunger.
+- 87, found by the suite: a troll clan grows past what its valley feeds (land 1, year 8: 52 mouths, 38 of them children, store empty). Then every grown troll sinks under the "fit" mark (health 0.6) on the same day, nobody there can raid, so they cannot mend it, and they starve down slowly (a tenth a day die only at health 0). Nobody can march on such a camp either: a call against it counts no trolls, and the page says "there are not that many here who would go for any money" (Reckon divides by a goal of nothing), when it is the easiest camp there could be. The coin laid down stays until the caller takes it back.
+- 87, mended on the way: a carter under three metres from the road's start was shown jumping onto it (RealmFrames.cs Road). Other walks that begin "near enough" were not looked at.
+- 88: a troll clan still grows to about sixty mouths, half of them young: a full store and a good raid both let it whelp, and no whelp forages before fourteen, which is longer than most lands are run.
+- 88: a hungry clan cannot buy corn to speak of with its hoard (one careless household a day, and only at a village that does not dread it); in land 5 a clan starved on 45,000 coin. Trolls take a sixth of the coin at every raid and have nothing to spend it on.
+- 88: hungry trolls take up the club, and each warrior forages less, so hunger makes a clan bring in less from its valley (TakeUpOrLayDown and the count of seekers in StepClan). Left as it is: raiding is their answer to hunger.
+- 88: who eats first is fixed (warriors, grown, young from the eldest down) and the same trolls go without every day until they die; nothing is shared out or turned about, and the old eat with the grown.
+- 88: the troll's page says the pot is short only while the store is empty; nothing yet shows a camp of thin young trolls from further off than fourteen metres.
+- 89: the march play-throughs (`--muster-only`, `--away-only`) lean on land 3, where since 88 nobody will go against the one camp of nineteen trolls for any money (eight villages asked, each wants 65 to 90 people). They pass on lands 1, 2 and 4. The scripts should try lands in turn, as the tests do.
+- 89: in the trade box a march's purse can only be put up as "what it lacks" or in purses of 500, where the old page took any sum. A big purse is many shakes of the hand.
+- 89: the box names goods as the land does, so it says "1 stones" and "1 planks". The list of a village's work is cramped in the narrow panel of the solo game (long lines wrap to three rows). The window is the online thread's.
+- 89: still dealt with outside the box, playing alone as on a server: going back on one's word to march, leaving a bed or a guild, sending a helper home, a lock, a builder or a mason for pay, the wages offered to field and bench hands, the reward for trolls brought down, fines and making good, the wanted.
+- 89: a newcomer can see to one piece of work at a time, and the village's box then shows every other piece with "not for this hand" and no word on why until it is ticked.
+- 89, seen in the long run-through on land 1 and the same on the game without 89 (680c942): the step "all squares built on shuts them in" fails (22 squares, they pull down 1 and hold 874 against the builder), and "two days from any water" ends with no day without a drink. By themselves on the same land the water step passes and the walls run fails at "a hut of 67 pieces goes up" and "10 m across where the hut stands". Not looked into; the long run had not been played since the lands changed with 83 to 88.
+- 26 Dec, view: in the solo trade box picture (systems/89-shots/01) the line "You fill your waterskin." is drawn across the top-left panel's buttons; the flash should keep clear of that panel.
+- Seen by the online thread, 26 Dec, not looked into: on land 4 in the winter after eight years 54 of 56 households were owed at least one set of clothes, most at the cap of three (Family.Due for clothes). Nearly everybody in a young land goes in worn-out clothes. Clothes may be too dear, or there may be no tailor. A piece of its own.
+- 90: a village has a name for a wrong only if somebody who saw it knows the robber (six dealings with their household make it sure). A stranger robbed by a stranger is only described, and a description cannot be paid off at the well: it fades or ends with a guard. Whether a described wrong should be payable too is open.
+- 90: hands for a field are asked for in the village (within 400 m of it), so the button on the land page is grey out on a far strip, with nothing to say why but its own words "in the village".
+- 90: a let bed and an evening over a bar are lines in the box in the solo game too, though playing alone only the play-through has anybody but villagers keeping a house.
+- 90, seen in play-throughs with and without it: the stone run's first three steps and "all squares built on shuts them in" fail on land 3 (the last one on lands 1 and 2 as well), and the chest run's "after 360 days in the open" fails on land 3. Not looked into.
+- 90: pictures taken at night are nearly black (the fine's first picture at midnight); the view has no light for a page read after dark.
+
+## Found with 91 (stalls in rows and clusters), 26 Dec
+- Which stalls come on which day looks odd: on land 1, year 7, Birchcrag had 4 stalls at 11 on its busiest day and 21 the day after (market day is the day most buyers come, not the day most sellers stand). Not looked into.
+- People walk through stalls on their way across the square (the hourly walks know houses, not stalls). It was so before; with stalls in rows it shows more.
+- Sellers of the same ware do not seek each other out (no butchers' row). Not asked for.
+- /home/user/play.sh is not marked to run: start it with `bash /home/user/play.sh ...`, or the run silently does nothing.
+- Stone play-through, the step "all N squares built on shuts them in": the screen now clears away what a village pulled down (prototype change af54e48 of 25 Dec), so the builder's own list puts the squares up again and the step's last check is out of date. The rule itself holds (WhyNotBuild refuses while the household is owed). The step wants rewording, not the game.
+
+## Mended with 92 (the play-through steps ask what the game does now), 26 Dec
+- The older failing play-through steps listed under 89 and 90 were none of them faults in the game: "all N squares built on shuts them in", the three steps before it on land 3 (two Hale families in one village), the hut steps on land 1, "after 360 days in the open" on land 3, and "two days from any water" in the long run. The steps are brought up to date; see 92's note.
+- Still open from that reading: a household is named to the builder only by its family name, so with two families of one name in a village the builder cannot tell from "The Hale family would walk 23 m further" which one it is.
+- 26 Dec 16:30, play thread: in year 9 no household near the player had cloth for sale in any of seven new lives (lands 1, 2 and 3, one to three villages each). Not looked into; a bed can now have a hide on it instead (play 05).
+
+## Found with 93 (an innkeeper with no ale brews their own), 26 Dec
+- MENDED in 93: a new village wall could come within a metre of a field where the field ends at a slant (land 3, Penwood, year 4: 0.96 m). `MakeWay` asked `Common.Covers(p, clear)`, which measures along the furrows. It now also asks how far the field's edge is.
+- MENDED in 93: a clerk hired for a player's stall who was also their own household's minder that day stood at the family's stall, and the player's stall was not set up to be seen (it still sold). Booths are now set up before the households' stalls in `RealmFrames.Dawn`.
+- Still open: a field's slanted end can lie about 1.5 m from a wall between two posts. The clearing cuts furrows back 3 m from each point of the wall, and the slant between two furrow ends can pass nearer.
+- Still open, the deeper cause of dry inns: too many innkeepers for the custom. 9 households share 4 evenings sold a day; `Reconsider` (RealmLives.cs) does not see that a household can fund neither ale nor grain, so a broke innkeeper stays one. With 93 they are dry on 36 days in 100 (47 before).
+- (Looked at with 95: the refusals are the land's own answer, and the real fault was at the meeting. See below.) A player can hardly ever found a guild: in one run of the suite `CallGuild` was refused 77 times of 77 on six lands at year 9 (the others would not be better off). On other histories one or two of about 80 begin.
+- A player's bar that keeps its first price (what an evening went for on the day it opened) can stand empty for two months beside village inns that have ale and ask less. Nothing tells the keeper why nobody comes.
+- A household without ground whose pot is emptied every morning can live for weeks on a day's work and what the woods give, and is never short of an evening. That is as meant, but it makes "the poor go hungry" tests lean on which household is picked.
+- The tests lean on single lands in many places. Any rule that touches every village (93 did, through the inns) changes every land's history and breaks about one test in twenty. Fourteen were reworked in 93 to pick their household, village or camp by what the test needs. The same will happen when wolves are turned on for the tests' lands.
+- Play-through, water step: the village the player stands in may have no finished well (a brook by the door). The step now walks to the nearest well anywhere.
+
+## Mended with 94 (the player is told why), 26 Dec
+- A player's bar that nobody comes to now leaves its keeper a word (what an evening goes for there against what they ask), said once in the morning in the game played alone.
+- A household in a builder's way is named by its eldest where two families of the village share the name (`Realm.Household`). Still by family name only: the online debts page (DealingsCraft.cs line 176, the online thread's) and the other "The X family" lines of the land (a strip, a garden, a tent).
+- 26 Dec 17:28, play thread: online tests SharedDealings.AFineIsPaidOfOnesOwnAccord (line 350) and AGuildIsJoinedAndHelpsThroughTheBox (line 153) fail on 23105ee, with and without play 06. Not looked into; systems 93 changed what the lands hold, so they may only need another land. MENDED in online 78 (on the PC, 523ff6d): both tests, not the rules, leant on one land.
+
+## Mended and found with 95 (a guild with somebody played in it holds), 26 Dec
+- Mended: at its monthly meeting a guild counted only families toward the three it needs (`RealmGuild.cs` `Meets`), so one a player founded with two families, or one where the player was the third left, was given up within thirty days. Somebody played who has put their part in now counts.
+- Mended, solo only: a player who asks about a guild without the coin for the chest was told "None of the N families would join"; now told what each would put in and what they have (`Realm.GuildWouldAsk`, `godot/MainShop.cs`). The online page (`DealingsCraft.cs` line 56, the online thread's) still says the old line.
+- Why a player is nearly always refused (eight lands, sixteen years, nobody playing): before year 9, 0 to 3 of about 40 craft and market pairs have three households, so there is nobody to found one with; after that, where three would gain they have begun one by themselves. Not a fault.
+- Guilds of three flap: 2 to 12 begin a land by year 16 and four in five end (land 8: 12 begun, 8 ended), because one household changing its work takes a guild of three below three, and it begins again a month or two later. Holding on with two and ending below that would steady it. Changes lands with nobody playing: needs the whole suite. This is also what the online thread saw (guilds joined on lands 3, 4, 8 without their members 31 days later).
+- A played fellow who cannot pay the month's part is put out at once; a family short of coin is let off until it can pay.
+- Households told to take up other work are back at the bench within days and welcomed into the guild again the same day they come back; a guild's list of fellows turns over faster than it reads.
+
+## Mended and found with 96 (the bell, and a village that stands with whoever gives their word), 26 Dec
+- Mended: a player heard of a raid only when it was over, and counted for nothing in whether a village stands. Now the bell (solo), the word in the trade box (`stand.P`, `standback.P`), and the village counts again with them and whoever would stand by them.
+- MEASURED: 144 raids on four lands, years 4 to 10: 4 stood by themselves, a stranger's word turns 5 more, the word of one the village knows well 8 more. Only villages of about 25 and more. Most raids fall on hamlets, which cannot stand with anybody.
+- A village brought out by a player's word is about even by its own reckoning, and lost in the played raid (Kirkfell, land 4 as the solo game grows it, year 7) with the player standing back. Nothing is held against a player who was there and did not fight.
+- Knowing the village well adds little (8 against 5): `Heart` gives at most 0.2 for dealings, against 0.5 for the odds.
+- Those who would stand by a player are asked when the word is given, and again only if somebody is absent at the hour; not when trolls die on the road or more players come.
+- Online: where a player stands reaches the land only while they are in a march (`DealingsCraft.cs` line 137). A raid also takes where they last drank today. The bell is solo only.
+- The bell's words stay up while the page about trolls is open and slide left over the top panel (the older fault with flashes).
+- The land the solo game grows hour by hour is not the land `StepDay` grows for the same seed (land 1: 9 raids nobody stood against in years 4 to 10 played, 2 with StepDay and wolves on). Not looked into; raids are settled at their hour in one and at the next dawn in the other.
+- The bell's long flash ("The bell rings. 6 trolls of ... are coming for ...", systems 96) is drawn across the top-left panel and its speed buttons; long flashes want a narrower box or to start right of that panel. (seen 26 Dec, --stand-only land 4, picture 03)
+
+## Mended and found with 97 (words keep clear of the panels, and a march is gone on together), 26 Dec
+- Mended: what is said in the middle of the screen was drawn across the top-left panel while the trade box is open (`godot/HudFolk.cs` `Middle`).
+- Mended: whoever goes on a march is pointed to the village until the others leave, with the hour (`Realm.LeavesAt`), then to the trolls, and is told to keep off if they come within 350 m too soon.
+- Those who go on a march leave one by one from their own doors; there is no spot where they gather, and a player has to keep up with them by themselves.
+- Online has neither the arrow's new words nor the warning.
+- A word said in the middle stays up while a play-through steps hours (the flash's time only runs with frames), so pictures can show an older line.
+- Whole unit suite on aed2dc5 with 95 (play 06, land of one's own, is in): 362 of 362 in 1 h 18 m, 26 Dec 19:15 UK.
+
+## Mended and found with 98 (what an evening goes for is what the inns ask), 26 Dec
+- Mended: a player's bar opened at what an evening costs to give and its keeper was told that as the going price, while in all 26 markets looked at the cheapest inn asks under it and in 24 the middle one does (often half). Now the middle of what the inns ask (`Realm.CheerAsked`, `CheerGoesFor`), and the keeper is told their range.
+- People choose a house for an evening by price alone, among up to three they look in at: nearness, their own village and whom they know count for nothing. Changing that changes every land.
+- With three houses or fewer the cheapest takes every guest until it is full.
+- Where a market has no inn, what an evening "goes for" is what was last paid, which a player's own bar sets (land 1 as played: 43 when it opened, 48 three weeks on).
+
+## 99, clothes by the want for them: UNFINISHED, stopped 26 Dec 20:50 UK
+- Patch 99-UNFINISHED-clothes-by-the-want-for-them.patch on 4e1daa1 with its note. Not to be merged as it is: it changes every land and five older tests failed in the first third of the whole set; three are not looked at (Inns brewing on land 7, EmptyHouses old timber from a ruin, LeftChest ground taken into use).
+- The fault stands in the merged game: four in five households owed clothes in year 8, clothes at more than twice what they cost to make, 3 beasts a household.
+- `--stand-only` finds no raid a word would turn on lands 1 and 2 (online thread, 26 Dec): as measured for 96, run it with --seed 4. The hint for that is in the unfinished patch, not merged.
+
+- A stall can ask more than the households do and then sells nothing (online thread, 26 Dec, playing a stall online on the land of seed 2, 8 years, wolves on, Whitmoor): `Shelve` set bread at 66, the page said "For 66 about 5 a day would go" and `StallFor` promised about 190 coins a day; nothing sold for 8 days and the till sank from 259 to 12. In a check of the same village without the game, the one household with bread asked 58 the next day and less each day after. `GoesFor` only counts households that have 5 or more on that day. Not mended: these are the play work's sums (RealmStalls.cs).
+- What leaves a stall and what comes into its till do not match (same check, no game): in Whitmoor 8 loaves left the stall on the first day and the till rose by about what one brings; in Marley 21 left and about 12 were paid for. Cause not looked for (stale bread, or the village's cut).
+- The list of things to do can still say "Buy 1 log" in the middle of a day's work at a bench, where one more whole log is all that is missing (online thread, 26 Dec; `StuffFor` in RealmLivings.cs, `NearlyAll`). Not mended. Also not checked: whether `NearlyAll` = 0.8 (online 84) costs a tradesman money: `--trade-shots --seed 2` gave 415 coins after 14 days with it, the prototype thread had 549 with play 07 alone, but where a life begins differs from run to run.
+- view 01 (e59e054, 26 Dec 22:36): mended, people standing on one spot (hands on one building, stallholders back to back, newcomers, children in the well, traders at night, the band of line 310 when nobody stands). Whoever was to march or travel walked to the middle of the map (0,0) and stood there: mended. Left: a troll band's own ranks are still laid out in files, and nobody yet makes room for somebody walking through.

@@ -1,0 +1,161 @@
+From dc2b2380f63c3778dfa6d0e4f14fcbac57c380ea Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 13:22:12 +0000
+Subject: [PATCH] Whoever keeps a stall can be spoken to there
+
+The page of a stall leads to whoever stands behind it, who can then be
+given things or robbed like anybody else. Also a run that shuts the window
+while a land is open to others.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/Main.cs                                 |  2 +-
+ godot/OnlineDoor.cs                           |  5 +++--
+ godot/OnlineFray.cs                           |  9 +++++----
+ src/LivingWorld.Net/Dealings.cs               | 13 ++++++++++++-
+ tests/LivingWorld.Net.Tests/SharedDealings.cs | 17 +++++++++++++++++
+ 5 files changed, 38 insertions(+), 8 deletions(-)
+
+diff --git a/godot/Main.cs b/godot/Main.cs
+index f73faf28..c6e2ac23 100644
+--- a/godot/Main.cs
++++ b/godot/Main.cs
+@@ -59,7 +59,7 @@ public partial class Main : Node3D
+             SetProcess(false); SetProcessUnhandledInput(false);
+             Node3D land = HostMain.Wanted(args) ? new HostMain { Name = "Host" } : OnlineMain.Wanted(args) ? new OnlineMain { Name = "Online" } : new RealmMain { Name = "Realm" };
+             GetTree().Root.CallDeferred(Node.MethodName.AddChild, land);
+-            if (Array.IndexOf(args, "--together") is >= 0 and var run && run + 1 < args.Length) GetTree().Root.CallDeferred(Node.MethodName.AddChild, new DoorRun { Name = "Door run", Dir = args[run + 1], Join = Array.IndexOf(args, "--join") is >= 0 and var j && j + 1 < args.Length ? args[j + 1] : null });
++            if (Array.IndexOf(args, "--together") is >= 0 and var run && run + 1 < args.Length) GetTree().Root.CallDeferred(Node.MethodName.AddChild, new DoorRun { Name = "Door run", Dir = args[run + 1], Closes = args.Contains("--closes"), Join = Array.IndexOf(args, "--join") is >= 0 and var j && j + 1 < args.Length ? args[j + 1] : null });
+             QueueFree();
+             return;
+         }
+diff --git a/godot/OnlineDoor.cs b/godot/OnlineDoor.cs
+index 636e5c76..a1794951 100644
+--- a/godot/OnlineDoor.cs
++++ b/godot/OnlineDoor.cs
+@@ -108,10 +108,10 @@ public partial class OnlineMain
+     public override void _Notification(int what) { if (what == NotificationWMCloseRequest && Sharing.Runs) Sharing.Stop(); }
+ }
+ 
+-/// <summary>For trying the page without hands ("--together folder"): opens a land to others from the page, goes in, comes home, and says what it saw. With "--join address" it joins there instead.</summary>
++/// <summary>For trying the page without hands ("--together folder"): opens a land to others from the page, goes in, comes home, and says what it saw. With "--join address" it joins there instead, and with "--closes" it shuts the window while the land is open.</summary>
+ public partial class DoorRun : Node
+ {
+-    public required string Dir; public string? Join;
++    public required string Dir; public string? Join; public bool Closes;
+     public override async void _Ready()
+     {
+         Directory.CreateDirectory(Dir); bool well = true;
+@@ -133,6 +133,7 @@ public partial class DoorRun : Node
+         }
+         Check(home.Where == was, "the land behind stands still"); Hit("Open a land to others"); await Wait(4); await Snap("4-made-ready");
+         var there = await Until(() => Find<OnlineMain>(GetTree().Root, o => o.In), 420); Check(there != null, "the player is in the shared land"); await Wait(3); await Snap("5-shared");
++        if (there != null && Closes) { GD.Print($"together: the window is shut at {DateTime.Now:HH:mm:ss}"); GetTree().Root.PropagateNotification((int)NotificationWMCloseRequest); Check(!Sharing.Runs, "shutting the window shuts the server"); GetTree().Quit(well ? 0 : 1); return; }
+         if (there != null) { Hit("Back to your own land"); await Wait(1); Check(IsInstanceValid(there) && Sharing.Open, "one press only warns"); await Snap("6-sure"); Hit("Back to your own land"); }
+         var back = await Until(() => Find<RealmMain>(GetTree().Root), 60); await Wait(2); Check(back != null && !Sharing.Runs, "home again, with the server shut"); Check(Sharing.HasLand, "the shared land is saved"); GD.Print($"together: left at {was}, home at {back?.Where}"); await Snap("7-home");
+         GetTree().Quit(well ? 0 : 1);
+diff --git a/godot/OnlineFray.cs b/godot/OnlineFray.cs
+index 2ea49a98..72b2973b 100644
+--- a/godot/OnlineFray.cs
++++ b/godot/OnlineFray.cs
+@@ -57,18 +57,19 @@ public partial class OnlineMain
+     async System.Threading.Tasks.Task Assault(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap)
+     {
+         await wait(1); if (_visit.Stands.Arm == Arm.None) _visit.Do("arm"); await wait(1); ulong until = Time.GetTicksMsec() + 100_000; int blows = 0; bool Struck() => _told.Any(t => t.Contains("You have struck")); ulong ran = 0;
+-        bool guards = OS.GetCmdlineUserArgs().Contains("--guards"), rob = OS.GetCmdlineUserArgs().Contains("--rob");
+-        IEnumerable<Seen> Folks() => _visit.About.Values.Where(q => (guards ? q.Figure == LivingWorld.Net.Figure.Guard : q.Figure is not (LivingWorld.Net.Figure.Girl or LivingWorld.Net.Figure.Boy or LivingWorld.Net.Figure.Guard)) && q.Does != Does.Fall && !q.Troll && (!rob || q.Does != Does.Run && !_frame!.Counters.Any(c => Map.Distance(c.At, new(q.X, q.Y)) < 6))).OrderBy(q => Map.Distance(new(q.X, q.Y), MyPoint));
++        bool guards = OS.GetCmdlineUserArgs().Contains("--guards"), rob = OS.GetCmdlineUserArgs().Contains("--rob"), stall = OS.GetCmdlineUserArgs().Contains("--stall");
++        IEnumerable<Seen> Folks() => _visit.About.Values.Where(q => (guards ? q.Figure == LivingWorld.Net.Figure.Guard : q.Figure is not (LivingWorld.Net.Figure.Girl or LivingWorld.Net.Figure.Boy or LivingWorld.Net.Figure.Guard)) && q.Does != Does.Fall && !q.Troll && (!rob || q.Does != Does.Run && _frame!.Counters.Any(c => Map.Distance(c.At, new(q.X, q.Y)) < (stall ? 2 : 6)) == stall)).OrderBy(q => Map.Distance(new(q.X, q.Y), MyPoint));
+         while (Time.GetTicksMsec() < until && !Struck())
+         {
+             if (Folks().Cast<Seen?>().FirstOrDefault() is not { } to) { await wait(0.3); continue; } var at = new Point(to.X, to.Y); double far = Map.Distance(at, MyPoint);
+-            if (far > 1.7) { var way = Round(MyPoint, at); _me.Goal = Main.V(way.Count == 0 || far < 6 ? at : way[0]); await wait(0.1); continue; }
++            if (far > (stall ? 3.4 : 1.7)) { var way = Round(MyPoint, at); _me.Goal = Main.V(way.Count == 0 || far < 6 ? at : way[0]); await wait(0.1); continue; }
+             _me.Goal = null;
+             if (rob)
+             {
+                 // A purse demanded instead of a blow. Whoever is spoken to may not be the one walked up to.
+                 if (_visit.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Can && k.Id.StartsWith("rob:")).Cast<Knob?>().FirstOrDefault() is { } ask) { await snap("1-before"); _visit.Do(ask.Id); await wait(1); break; }
+-                if (_visit.Page != null) _visit.Do("close"); else if (_visit.Stands.Prompt.Contains("speak to")) _visit.Do("use"); await wait(0.6); continue;
++                if (_visit.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Can && k.Id.StartsWith("person:")).Cast<Knob?>().FirstOrDefault() is { } keeps) { await snap("0-stall"); _visit.Do(keeps.Id); }
++                else if (_visit.Page != null) _visit.Do("close"); else if (_visit.Stands.Prompt.Contains(stall ? "look over the stall" : "speak to")) _visit.Do("use"); await wait(0.6); continue;
+             }
+             if (blows == 0) await snap("1-before"); if (!Swinging) { Strike(Math.Atan2(at.Y - MyPoint.Y, at.X - MyPoint.X)); blows++; } await wait(0.1);
+         }
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index 0d3c6c00..bd2bacc4 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -187,6 +187,7 @@ sealed partial class Dealings
+         foreach (var b in all.Where(b => !b.Sells)) lines.Add(new($"They want {b.Count} {Realm.Named(b.What)} and give {Coin(b.Price)} each. You have {Me.Has(b.What)}.", Lots(b, "sell", "Sell", Math.Min(b.Count, Me.Has(b.What)))));
+         foreach (var x in _realm.Forges(Me, family)) lines.Add(new($"Their smith would make you {Combat.Of(x.Arm).Name} for {Coin(x.Price)}. What it brings: {Combat.Of(x.Arm).Brings}.", new Knob($"forge:{family}:{(int)x.Arm}:{x.Price}", "Have it made", Me.Coins >= x.Price)));
+         if (_realm.CheerAt(Me, At) is { Bar: null } inn && inn.Family == family) lines.Add(Evening(inn, "They keep an inn"));
++        if (KeeperOf(family) is >= 0 and var keeps) lines.Add(ToKeeper(keeps));
+         // Stalls crowd round the well, and whoever is at one is within hearing of the talk at it.
+         if (ByWell(0)) lines.Add(new(Faint("People at the well are talking."), new Knob("jobs", "Ask who needs work done", true), new Knob("muster", "Ask about trolls", true)));
+         return new(title, note, lines.ToArray());
+@@ -194,6 +195,15 @@ sealed partial class Dealings
+         Knob[] Lots(Bargain b, string does, string word, int most) => new[] { 1, 5, most }.Where(n => n == 1 || n <= most && n > 1).Distinct().Select(n => new Knob($"{does}:{family}:{(int)b.What}:{n}:{b.Price}", $"{word} {n}", most >= n && n > 0)).ToArray();
+     }
+ 
++    /// <summary>Who stands behind a stall within reach: one of the family whose it is, or whoever minds it for another player. Less than nothing if they have gone from it.</summary>
++    int KeeperOf(int family)
++    {
++        foreach (var c in Now.Counters) if (c.Family == family && Map.Distance(c.At, At) < StallReach + Slack)
++            foreach (var w in Now.Walkers.AsSpan(0, Now.Count)) if ((family >= 0 ? _realm.Souls[w.Id].Family == family : _realm.Booths[-1 - family].Clerk == w.Id) && _realm.Souls[w.Id] is { Alive: true, Clan: < 0, Family: >= 0 } && w.At(Part, out var there, out _, out _) && Map.Distance(there, c.At) < 2) return w.Id;
++        return -1;
++    }
++    static Line ToKeeper(int id) => new("", new Knob($"person:{id}", "Speak to whoever stands behind it", true));
++
+     /// <summary>Another player's stall, dealt with through whoever minds it.</summary>
+     Sheet? Theirs(int id)
+     {
+@@ -205,6 +215,7 @@ sealed partial class Dealings
+             int most = x.Sells ? (int)Math.Min(x.Count, Math.Min(Me.Coins / Math.Max(1, x.Price), Me.RoomFor(x.What))) : Math.Min(x.Count, Me.Has(x.What)); string does = x.Sells ? "buyat" : "sellat", word = x.Sells ? "Buy" : "Sell";
+             lines.Add(new(x.Sells ? $"{Large(Realm.Named(x.What))}  ·  {x.Count} to sell at {Coin(x.Price)} each" : $"It takes {x.Count} {Realm.Named(x.What)} at {Coin(x.Price)} each. You have {Me.Has(x.What)}.", new[] { 1, 5, most }.Where(n => n == 1 || n <= most && n > 1).Distinct().Select(n => new Knob($"{does}:{id}:{(int)x.What}:{n}:{x.Price}", $"{word} {n}", most >= n)).ToArray()));
+         }
++        if (KeeperOf(-1 - id) is >= 0 and var minds) lines.Add(ToKeeper(minds));
+         return new(title, $"{_realm.Souls[b.Clerk].Name} minds it for somebody else. {(all.Count == 0 ? "There is nothing on it." : "")}", lines.ToArray());
+     }
+ 
+@@ -347,7 +358,7 @@ sealed partial class Dealings
+                 if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is not { } other) { _word = "They are too far away."; break; }
+                 string gift = w[0] == "give" ? _realm.Give(Me, other.Me, (Ware)N(2), N(3)) is > 0 and var gave ? $"{gave} {Realm.Named((Ware)N(2))}" : "" : _realm.GiveCoins(Me, other.Me, N(2)) is > 0 and var coin ? $"{coin:N0} coins" : "";
+                 if (gift == "") _word = "They cannot take it."; else { _word = $"You hand over {gift}."; other.Say($"Somebody hands you {gift}."); } break;
+-            case "gift": Open(what); break;
++            case "gift" or "person": Open(what); break;
+             case "giveto" or "givecoinsto":
+                 if (Person(N(1)) == null) { _word = "They are too far away."; break; }
+                 string left = w[0] == "giveto" ? _realm.GiveTo(Me, N(1), (Ware)N(2), N(3)) is > 0 and var took ? $"{took} {Realm.Named((Ware)N(2))}" : "" : _realm.GiveCoinsTo(Me, N(1), N(2)) is > 0 and var paid ? $"{paid:N0} coins" : "";
+diff --git a/tests/LivingWorld.Net.Tests/SharedDealings.cs b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+index 36acca76..c22406a6 100644
+--- a/tests/LivingWorld.Net.Tests/SharedDealings.cs
++++ b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+@@ -38,6 +38,23 @@ public class SharedDealings
+         Assert.Equal(3, gifts); Assert.True(players > 0); Assert.Equal(all, t.Coins);
+     }
+ 
++    [Fact]
++    public void WhoeverKeepsAStallCanBeSpokenToThereAndNobodyIsOnceTheyHaveGone()
++    {
++        var t = new Two(); int spoke = 0;
++        for (int hour = 0; hour < 24 && spoke == 0; hour++, t.Turn())
++            foreach (var c in t.A.Now.Counters.Where(c => c.Family >= 0))
++            {
++                // From the front of it, as anybody comes to a stall; the stalls stand close, so it may be the next one that is looked over.
++                t.A.At = new(c.At.X + Math.Cos(c.Facing) * 2, c.At.Y + Math.Sin(c.Facing) * 2); t.Do(t.A, "close"); if (Find(t.Do(t.A, "use"), k => k.Id.StartsWith("person:")) is not { } knob) continue;
++                int id = int.Parse(knob.Id.Split(':')[1]), family = t.Realm.Souls[id].Family; var page = t.Do(t.A, knob.Id); Assert.NotNull(page); Assert.Contains(t.Realm.Souls[id].Name, page!.Title);
++                Assert.NotNull(Find(page, k => k.Can && k.Id == $"gift:{id}")); Assert.NotNull(Find(page, k => k.Id == $"rob:{id}")); Assert.NotNull(Find(page, k => k.Id == $"trade:{family}")); spoke++;
++                // With the stall still up but nobody behind it, there is nobody to speak to.
++                var there = t.Do(t.A, $"trade:{family}"); Assert.NotNull(Find(there, k => k.Id == knob.Id)); int count = t.A.Now.Count; t.A.Now.Count = 0; Assert.Null(Find(t.A.Write(), k => k.Id == knob.Id)); t.A.Now.Count = count; break;
++            }
++        Assert.True(spoke > 0, "no stall was kept all day");
++    }
++
+     [Fact]
+     public void TwoAfterTheSameGoodsAreServedOneAfterTheOther()
+     {
+-- 
+2.43.0
+

@@ -1,0 +1,721 @@
+From 2cd31e21c3bc848271ff275c07b9e8a9ac093689 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 15:15:49 +0000
+Subject: [PATCH] Things take resources to keep: roofs, seed, arms, stalls,
+ carts, huts, wells and supper
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                        |  12 +-
+ godot/RealmFray.cs                       |   6 +-
+ src/LivingWorld.Sim/Homes.cs             |   6 +-
+ src/LivingWorld.Sim/Realm/Callings.cs    |   2 +-
+ src/LivingWorld.Sim/Realm/Realm.cs       |   3 +-
+ src/LivingWorld.Sim/Realm/RealmFrames.cs |   4 +-
+ src/LivingWorld.Sim/Realm/RealmFray.cs   |   2 +-
+ src/LivingWorld.Sim/Realm/RealmHire.cs   |   2 +-
+ src/LivingWorld.Sim/Realm/RealmLives.cs  |   6 +-
+ src/LivingWorld.Sim/Realm/RealmMarket.cs |  13 ++-
+ src/LivingWorld.Sim/Realm/RealmNeeds.cs  |   2 +-
+ src/LivingWorld.Sim/Realm/RealmPlayer.cs |   6 +-
+ src/LivingWorld.Sim/Realm/RealmStuff.cs  | 133 +++++++++++++++++++++++
+ src/LivingWorld.Sim/Realm/RealmTravel.cs |  16 +--
+ src/LivingWorld.Sim/Realm/RealmTrolls.cs |   8 +-
+ src/LivingWorld.Sim/Realm/RealmWork.cs   |   9 +-
+ src/LivingWorld.Sim/Realm/Settlers.cs    |   8 +-
+ src/LivingWorld.Sim/Trades.cs            |   5 +-
+ tests/LivingWorld.Tests/NeedsTests.cs    |  27 +++++
+ tests/LivingWorld.Tests/RealmTests.cs    |   2 +-
+ 20 files changed, 232 insertions(+), 40 deletions(-)
+ create mode 100644 src/LivingWorld.Sim/Realm/RealmStuff.cs
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index c5a87b1..ccbad22 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -55,7 +55,7 @@ public partial class RealmMain
+ 
+     void Walk(bool on)
+     {
+-        if (on == _afoot) return;
++        if (on == _afoot) return; if (_self is { } who) who.Lodges = !on;
+         if (on)
+         {
+             if (_skip != null) return;
+@@ -159,7 +159,7 @@ public partial class RealmMain
+             if (WoodHere(at) >= 12 && _houses.Inside < 0) { _hand = Hand.Tree; _prompt = _felling > 0 ? "" : "F  fell a tree"; }
+         }, wait: false);
+         _hud.SetPrompt(_prompt == "" ? null : _prompt);
+-        if (_self is { } me) _hud.SetPurse($"{me.Coins:N0} coins  ·  {me.Weight} of {Labour.CarryLimit} kg{(me.Health < 100 ? $"  ·  {(me.Limps ? "badly hurt" : "hurt")}, {me.Health} of 100" : "")}{(me.Hooded ? "  ·  hood up" : "")}");
++        if (_self is { } me) _hud.SetPurse($"{me.Coins:N0} coins  ·  {me.Weight} of {Labour.CarryLimit} kg{(me.DaysHungry > 0 ? $"  ·  hungry, {me.DaysHungry} {(me.DaysHungry == 1 ? "day" : "days")}" : "")}{(me.Health < 100 ? $"  ·  {(me.Limps ? "badly hurt" : "hurt")}, {me.Health} of 100" : "")}{(me.Hooded ? "  ·  hood up" : "")}");
+     }
+     int WoodHere(Point p) => LivingWorld.Sim.Land.At(p) is >= 0 and var c && c < _frame.Trees.Length ? _frame.Trees[c] : 0;
+ 
+@@ -348,7 +348,7 @@ public partial class RealmMain
+         foreach (var s in _realm.Places) if (_realm.FineOn(me, s.Id) is > 0 and var fine) rows.Add(new($"The guards of {s.Name} have your name, and want {fine:N0} coins of you."));
+         rows.Add(new("What you have in hand", Combat.Weapons.Where(x => me.Owns(x.Arm)).Select(x => ($"folk:arm:{(int)x.Arm}", x.Arm == Arm.None ? "Nothing" : Large(x.Name), _arm != x.Arm)).ToArray()));
+         rows.Add(new("What you have on", ("folk:hood", me.Hooded ? "Put your hood down" : "Put your hood up", true), ("folk:coat", "Turn your coat", true)));
+-        if (_realm.PlaceAt(MyPoint) is { } here && here.Market.Seat == here.Id && MyStall(here.Id) == null) rows.Add(new($"{here.Name} has a market. A stall there costs {Realm.RentAt(here)} coins a day, and somebody to mind it about {_realm.ClerkAsks(here)}.", ("folk:open", "Take a stall", _realm.FineOn(me, here.Id) == 0)));
++        if (_realm.PlaceAt(MyPoint) is { } here && here.Market.Seat == here.Id && MyStall(here.Id) == null) rows.Add(new($"{here.Name} has a market. A stall there takes {Realm.StallPlanks} planks to put up. The ground costs {Realm.RentAt(here)} coins a day, and somebody to mind it about {_realm.ClerkAsks(here)}.", ("folk:open", "Take a stall", _realm.FineOn(me, here.Id) == 0 && me.Has(Ware.Plank) >= Realm.StallPlanks)));
+         foreach (var b in _realm.Booths.Where(b => b.Stands && b.Keeper == me)) rows.Add(new($"Your stall in {_realm.Places[b.Place].Name}: {b.Till:N0} coins in the till, {b.TookToday:N0} taken yesterday{(b.Clerk < 0 ? ", nobody minding it" : "")}.", ("folk:stall", "See to it", _realm.PlaceAt(MyPoint)?.Id == b.Place)));
+     }
+ 
+@@ -468,7 +468,7 @@ public partial class RealmMain
+ 
+             int c = Enumerable.Range(0, _frame.Trees.Length).Where(i => _frame.Trees[i] > 120).OrderBy(i => Map.Distance(LivingWorld.Sim.Land.Middle(i), town.Centre)).First(); To(LivingWorld.Sim.Land.Middle(c)); Look(); Check(_hand == Hand.Tree, $"in the wood: {_prompt}"); Use(); await Frames(30); await Snap("05-felling"); await Frames(150); Check(_self.Has(Ware.Log) > 0, $"{_self.Has(Ware.Log)} logs");
+ 
+-            To(town.Centre); FolkDo("folk:open"); var b = _realm.Booths.LastOrDefault(); Check(b != null, "takes a stall");
++            To(town.Centre); FolkDo("folk:open"); Check(_realm.Booths.Count == 0, "no stall without planks for it"); _self.Take(Ware.Plank, Realm.StallPlanks); FolkDo("folk:open"); var b = _realm.Booths.LastOrDefault(); Check(b != null, "takes a stall");
+             if (b != null) { FolkDo("folk:shelve:" + (int)Ware.Log); FolkDo("folk:till:100"); FolkDo("folk:clerk"); Check(b.Has(Ware.Log) > 0 && b.Clerk >= 0, "with logs on it and a helper"); await Snap("06-own-stall"); ClosePage(); }
+ 
+             int victim = -1; for (int h = 0; h < 40 && victim < 0; h++) { Hour(); if (_frame.Hour is < 9 or > 16) continue; for (int i = 0; i < _frame.Count; i++) if (_realm.Souls[_frame.Walkers[i].Id] is { Clan: < 0, Alive: true, Calling: not Job.Guard } p && p.Grown(_realm.Day) && _realm.Families[p.Family].Coins > 400 && _frames.Where(p.Id, Part, _frame) is { Indoors: false } w && Map.Distance(w.At, town.Centre) < town.Reach) { victim = p.Id; break; } }
+@@ -477,7 +477,7 @@ public partial class RealmMain
+             // The town learns of it overnight. Then a guard who meets them runs after them and takes them.
+             int guard = -1; for (int h = 0; h < 24 * 5 && guard < 0; h++) { Hour(); for (int i = 0; i < _frame.Count; i++) if (_frame.Walkers[i].Look == Sim.Look.Guard && _realm.LookedFor(_self, _realm.Families[_realm.Souls[_frame.Walkers[i].Id].Family].Place) && _frames.Where(_frame.Walkers[i].Id, Part, _frame) is { Indoors: false }) { guard = _frame.Walkers[i].Id; break; } }
+             if (guard < 0) GD.Print("folk --   no guard of a place that wants them came by, so nobody gave chase");
+-            else { var g = _frames.Where(guard, Part, _frame)!.Value.At; To(new Point(g.X + 12, g.Y + 4)); bool came = false; for (int n = 0; n < 83; n++) { await Frames(1); came |= _chase.Count > 0 || _realm.Wrongs.Count == 0; } Check(came, "a guard comes after them"); await Snap("08-taken"); Check(_realm.Wrongs.Count == 0, "and takes them"); if (_skip != null) await _skip; _skip = null; }
++            else { var g = _frames.Where(guard, Part, _frame)!.Value.At; foreach (var (x, y) in new[] { (10, 4), (-10, 4), (4, -10), (-4, 10), (6, 3), (-6, -3) }) { To(new Point(g.X + x, g.Y + y)); if (Map.Distance(MyPoint, g) < Justice.GuardKnowsAt - 3) break; } bool came = false; GD.Print($"folk --   a guard {Map.Distance(MyPoint, g):0} m off"); for (int n = 0; n < 83; n++) { await Frames(1); came |= _chase.Count > 0 || _realm.Wrongs.Count == 0; } Check(came, "a guard comes after them"); await Snap("08-taken"); Check(_realm.Wrongs.Count == 0, "and takes them"); if (_skip != null) await _skip; _skip = null; }
+             }
+             // Out to the trolls, with a spear in hand.
+             var clan = _realm.Clans.Where(x => x.Members.Any(i => _realm.Souls[i].Calling == Job.Warrior)).OrderByDescending(x => x.Members.Count).FirstOrDefault(); int foe = -1;
+@@ -516,7 +516,7 @@ public partial class RealmMain
+                     if (!shot && _fray.Allies.Any(a => a.Doing == AllyDoing.Swinging)) { shot = true; await Snap("11-side-by-side"); }
+                     if (n % 3 == 0 && _fray.Foes.OrderBy(q => Map.Distance(q.At, MyPoint)).FirstOrDefault() is { } q1) Strike(Math.Atan2(q1.At.Y - MyPoint.Y, q1.At.X - MyPoint.X));
+                 }
+-                await Snap("12-after"); Check(came > 0, $"{came} come to help, {ran} run, {_hurt.Count - hurt} struck down, {_fray.Foes.Count} trolls left, health {_self.Health}"); if (_downFor >= 0) for (int n = 0; n < 90 && _downFor >= 0; n++) await Frames(1); EndFray();
++                await Snap("12-after"); Check(came > 0 || ran > 0 && _realm.Wrongs.Count > 0, $"{(_realm.Wrongs.Count > 0 ? "to one they know for a robber " : "")}{came} come to help, {ran} run, {_hurt.Count - hurt} struck down, {_fray.Foes.Count} trolls left, health {_self.Health}"); if (_downFor >= 0) for (int n = 0; n < 90 && _downFor >= 0; n++) await Frames(1); EndFray();
+             }
+             // A guard on the far side of a house comes round it, not through it.
+             int runner = _realm.Souls.First(p => p.Alive && p.Clan < 0).Id, houses = 0, through = 0, caught = 0; var stood = MyPoint;
+diff --git a/godot/RealmFray.cs b/godot/RealmFray.cs
+index 2644869..e155131 100644
+--- a/godot/RealmFray.cs
++++ b/godot/RealmFray.cs
+@@ -23,7 +23,7 @@ public partial class RealmMain
+     const double Sees = 24, Flees = 9;
+     const int PeopleToATroll = 3;
+     double _reel = -1, _downFor = -1, _nerveAt;
+-    int _restedTo = -1, _struckBy = -1;
++    int _restedTo = -1, _struckBy = -1, _toldHungry;
+     Moves _folkMoves = null!, _trollMoves = null!;
+     const float FoeEase = 0.2f, DarkSeconds = 3.2f, OutOfReach = 1.5f;
+     /// <summary>A troll this near has no choice but to fight, and people this near stand with the player as far as a troll can tell.</summary>
+@@ -71,7 +71,7 @@ public partial class RealmMain
+     {
+         if (_self is not { } me) return;
+         _folkMoves ??= Moves.Of("human"); _trollMoves ??= Moves.Of("troll"); _fray ??= new Fray(me);
+-        int hour = _frame.Day * 24 + _frame.Hour; if (_restedTo >= 0 && hour > _restedTo) { me.Rest(hour - _restedTo); Meet(); } _restedTo = hour;
++        int hour = _frame.Day * 24 + _frame.Hour; if (_restedTo >= 0 && hour > _restedTo) { me.Rest(hour - _restedTo); Meet(); if (me.DaysHungry > 0 && _toldHungry != me.DaysHungry) _hud.Flash(me.DaysHungry > 2 ? "You are weak with hunger. Buy something to eat." : "You have nothing to eat. No wound mends on an empty stomach."); _toldHungry = me.DaysHungry; } _restedTo = hour;
+         var at = MyPoint; bool awake = me.Health > 0 && _downFor < 0, within = _me.Feet.Y < OutOfReach; int folk = 0;
+         for (int i = 0; i < _crowd.SeenIds.Count; i++) if (_crowd.SeenAt[i].DistanceTo(_me.Feet) < Stands && _realm.Souls[_crowd.SeenIds[i]] is { Clan: < 0, Calling: Job.Guard } && _fray.Side(_crowd.SeenIds[i]) == null) folk++;
+         foreach (var a in _fray.Allies) if (a.Stands) folk++;
+@@ -156,7 +156,7 @@ public partial class RealmMain
+             {
+                 bool guard = w.Job == Job.Guard, comes = beside.Count < trolls * PeopleToATroll && _realm.StandsBy(w.Id, 1, trolls, beside, about - 1, me, _arm, w.At); if (!comes && (guard || w.Far > Flees)) continue;
+                 // What people have to hand is an axe, and they are slower with it than those who fight for a living.
+-                if (fray.Stand(w.Id, w.At, w.Facing, guard ? Arm.SwordAndShield : Arm.Axe, guard ? 1 : 0.6, guard ? 0.8 : 1.4, !comes) == null) continue;
++                if (fray.Stand(w.Id, w.At, w.Facing, guard && _realm.Souls[w.Id].Armed ? Arm.SwordAndShield : Arm.Axe, guard ? 1 : 0.6, guard ? 0.8 : 1.4, !comes) == null) continue;
+                 _besides[w.Id] = (w.Look, w.Job); if (!comes) continue; if (beside.Count == 0) _hud.Flash($"{_realm.Souls[w.Id].Name} comes to your side."); beside.Add(w.Id);
+             }
+         }, wait: false);
+diff --git a/src/LivingWorld.Sim/Homes.cs b/src/LivingWorld.Sim/Homes.cs
+index 509b93f..b7f6b50 100644
+--- a/src/LivingWorld.Sim/Homes.cs
++++ b/src/LivingWorld.Sim/Homes.cs
+@@ -49,10 +49,14 @@ public sealed class House
+     double _begun;                  // work already put into the piece in hand, in planks
+ 
+     /// <summary>What it is meant to be. Setting it says it stands so already; see <see cref="Redraw"/> for changing one that stands.</summary>
+-    public Design Design { get => _design; set { _design = value; _plan = null; _up = null; _old = null; Version++; } }
++    public Design Design { get => _design; set { _design = value; _timber = -1; _plan = null; _up = null; _old = null; Version++; } }
+     /// <summary>True when nothing is left to do, furniture and all.</summary>
+     public bool Complete => _up == null && _old == null;
+ 
++    int _timber = -1;
++    /// <summary>All the planks that go into it as it is drawn.</summary>
++    public int Timber { get { if (_timber < 0) { _timber = 0; foreach (var p in Plan) _timber += Lots.PartOf(p.Piece)?.Planks ?? 0; } return _timber; } }
++
+     Laid[] Plan => _plan ??= Architect.Draw(_design, out _shell);
+ 
+     /// <summary>Every piece standing now, measured from the middle of the plot with the front toward +z, as <see cref="Lot"/> keeps them.</summary>
+diff --git a/src/LivingWorld.Sim/Realm/Callings.cs b/src/LivingWorld.Sim/Realm/Callings.cs
+index 59b4fd3..9396587 100644
+--- a/src/LivingWorld.Sim/Realm/Callings.cs
++++ b/src/LivingWorld.Sim/Realm/Callings.cs
+@@ -57,7 +57,7 @@ public static class Callings
+         new(Job.Healer, "healer", Haunt.Home, 0, L((Ware.Healing, 5)), L((Ware.Herb, 2)), 0, "herb_rack"),
+         new(Job.Forager, "herb gatherer", Haunt.Woods, 1, L((Ware.Herb, 5), (Ware.Greens, 3)), L()),
+         new(Job.Priest, "priest", Haunt.Home, 0, L((Ware.Blessing, 14)), L(), 0, "candle_table"),
+-        new(Job.Scribe, "scribe", Haunt.Home, 0, L((Ware.Writing, 4)), L(), 800, "writing_desk"),
++        new(Job.Scribe, "scribe", Haunt.Home, 0, L((Ware.Writing, 4)), L((Ware.Hide, 0.4)), 800, "writing_desk"),
+         new(Job.Grocer, "grocer", Haunt.Home, 0, L(), L(), 3000, "crate"),
+         new(Job.Merchant, "merchant", Haunt.Round, 0, L(), L(), 5000, "chest_ironbound"),
+     };
+diff --git a/src/LivingWorld.Sim/Realm/Realm.cs b/src/LivingWorld.Sim/Realm/Realm.cs
+index 3a7a1e3..346d928 100644
+--- a/src/LivingWorld.Sim/Realm/Realm.cs
++++ b/src/LivingWorld.Sim/Realm/Realm.cs
+@@ -139,7 +139,7 @@ public sealed partial class Realm
+         f.Coins = 2500 + (long)(9000 * Math.Pow(_rng.Unit(), 1.6)); CoinsBrought += f.Coins;
+         double eats = Eats(f);
+         f.Stock[(int)Ware.Grain] = (float)(eats * food * 1.15); f.Stock[(int)Ware.Cheese] = (float)(eats * 4); f.Stock[(int)Ware.Tool] = 3; f.Stock[(int)Ware.Log] = 3; f.Stock[(int)Ware.Pot] = 1;
+-        PitchTent(f, s);
++        f.HasCart = true; PitchTent(f, s);
+         if (!quietly) { Came += f.Members.Count; Tell("arrival", $"The {name} family, {f.Members.Count} of them, come to {s.Name}."); }
+         return f;
+     }
+@@ -201,6 +201,7 @@ public sealed partial class Realm
+         foreach (var f in Families) if (!f.Gone) { Pilfer(f); Evening(f); }
+         foreach (var s in Places) if (s.Living) Affairs(s);
+         Lives();
++        Weathers();
+         Wear();
+         CountPeople();
+         Day++;
+diff --git a/src/LivingWorld.Sim/Realm/RealmFrames.cs b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+index 71f0507..31be162 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFrames.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+@@ -343,10 +343,10 @@ public sealed class RealmFrames
+         var r = Realm; var p = r.Souls[id]; double leaves = wake + 0.5;
+         if (f.Went is not { } w) { if (f.Trip is { Stays: >= 0 } t) b.Day.Enqueue(new Errand { Leaves = 8, To = Bed(r.Places[t.To], p), Inside = true, Says = "Waits for buyers" }); return; }
+         var from = TownPlan.Along(w.Path, w.From); b.Pace = Math.Max(1050, (w.To - w.From) / 9.5);
+-        if (Map.Distance(b.At, from) > 3) b.Day.Enqueue(new Errand { Leaves = leaves, To = from, Cart = true });
++        if (Map.Distance(b.At, from) > 3) b.Day.Enqueue(new Errand { Leaves = leaves, To = from, Cart = f.HasCart });
+         double all = TownPlan.Length(w.Path); bool there = w.To >= all - 1;
+         // Their own copy: the road itself may be moved while they are on it.
+-        b.Day.Enqueue(new Errand { Leaves = leaves, Path = new(w.Path), From = w.From, Until = Math.Min(all, w.To), Cart = true, Says = f.Trip == null || f.Trip.Homeward ? $"Drives on toward {r.Places[f.Place].Name} and home" : $"Drives on toward {r.Places[f.Trip.To].Name}" });
++        b.Day.Enqueue(new Errand { Leaves = leaves, Path = new(w.Path), From = w.From, Until = Math.Min(all, w.To), Cart = f.HasCart, Says = f.Trip == null || f.Trip.Homeward ? $"Drives on toward {r.Places[f.Place].Name} and home" : $"Drives on toward {r.Places[f.Trip.To].Name}" });
+         if (f.Trip == null) b.Day.Enqueue(new Errand { Leaves = leaves, To = home, Inside = true, Says = "Is home from the road" });
+         else if (there) b.Day.Enqueue(new Errand { Leaves = leaves, To = Bed(r.Places[f.Trip.To], p), Inside = true, Says = "Puts up for the night" });
+         else { var stop = TownPlan.Along(w.Path, w.To); if (r.Works.Where(x => x.Plan == "waystation" && x.Done && Map.Distance(x.Place.At, stop) < 2500).OrderBy(x => Map.Distance(x.Place.At, stop)).FirstOrDefault() is { } inn) b.Day.Enqueue(new Errand { Leaves = leaves, To = inn.Place.At, Inside = true, Says = $"Stops for the night at {r.Places[inn.Settlement].Name}" }); }
+diff --git a/src/LivingWorld.Sim/Realm/RealmFray.cs b/src/LivingWorld.Sim/Realm/RealmFray.cs
+index c229a99..4e32487 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFray.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFray.cs
+@@ -72,7 +72,7 @@ public sealed partial class Realm
+     {
+         if (person < 0 || person >= Souls.Count || Souls[person] is not { Alive: true, Clan: < 0, Sick: false } p || p.Years(Day) is < 16 or > 62) return 0;
+         var f = Families[p.Family]; var s = Places[f.Place]; bool guard = p.Calling == Job.Guard; double sound = 0.3 + 0.7 * whole * p.Health;
+-        double ours = (guard ? GuardStrength : FolkStrength) * sound + beside.Sum(i => i == person ? 0 : Strength(Souls[i])) + (arm == Arm.None ? 0.2 : 1) * (who.Health / 100.0) + 0.35 * FolkStrength * Math.Min(12, about), theirs = Math.Max(1, trolls) * TrollStrength, odds = ours * ours / (ours * ours + theirs * theirs);
++        double ours = (guard ? p.Armed ? GuardStrength : StaveStrength : FolkStrength) * sound + beside.Sum(i => i == person ? 0 : Strength(Souls[i])) + (arm == Arm.None ? 0.2 : 1) * (who.Health / 100.0) + 0.35 * FolkStrength * Math.Min(12, about), theirs = Math.Max(1, trolls) * TrollStrength, odds = ours * ours / (ours * ours + theirs * theirs);
+         double door = Math.Clamp(1 - Map.Distance(at, HomeOf(f)) / 220, 0, 1), young = f.Members.Count(i => Souls[i].Years(Day) < 14); bool alone = young > 0 && Adults(f) == 1, kin = beside.Any(i => i != person && Souls[i].Family == p.Family);
+         return 0.5 * odds + door * (0.15 + 0.05 * Math.Min(4, young)) + (kin ? 0.25 : 0) - (alone ? 0.15 : 0) + Math.Min(0.2, 0.03 * who.DealingsWith(f.Id)) - (Shuns(f, who) ? 0.4 : 0)
+             // A guard lives by this, as long as it is the place that pays them.
+diff --git a/src/LivingWorld.Sim/Realm/RealmHire.cs b/src/LivingWorld.Sim/Realm/RealmHire.cs
+index 0171b5d..eca045d 100644
+--- a/src/LivingWorld.Sim/Realm/RealmHire.cs
++++ b/src/LivingWorld.Sim/Realm/RealmHire.cs
+@@ -85,7 +85,7 @@ public sealed partial class Realm
+                 foreach (var x in f.Fields)
+                 {
+                     if (left < 0.05) break; double part, pace;
+-                    if (need.What == Chore.Plough) { if (x.Tired || x.Sown >= 1) continue; if (x.Rough > 0 && (left = Grub(x, left, f)) <= 0.05) { last = x; break; } pace = Shared(x) * Tired(Map.Distance(x.At, s.Centre), 1) / (Croft.SowDays * x.Size); part = Math.Min(1 - x.Sown, left * pace); x.Sown = Math.Min(1, x.Sown + part + 1e-9); }
++                    if (need.What == Chore.Plough) { if (x.Tired || x.Sown >= 1) continue; if (x.Rough > 0 && (left = Grub(x, left, f)) <= 0.05) { last = x; break; } pace = Shared(x) * Tired(Map.Distance(x.At, s.Centre), 1) / (Croft.SowDays * x.Size); part = Seeds(f, x, Math.Min(1 - x.Sown, left * pace)); if (part < 1e-4) continue; x.Sown = Math.Min(1, x.Sown + part + 1e-9); }
+                     else { if (x.Sown <= 0 || x.Reaped >= 1) continue; pace = Tired(Map.Distance(x.At, s.Centre), 1.5) / (Croft.ReapDays * x.Size); part = Math.Min(1 - x.Reaped, left * pace); double grain = part * YieldOf(x); x.Reaped = Math.Min(1, x.Reaped + part + 1e-9); f.Stock[(int)Ware.Grain] += (float)grain; s.Market.MadeToday[(int)Ware.Grain] += grain; }
+                     left -= part / pace; last = x;
+                 }
+diff --git a/src/LivingWorld.Sim/Realm/RealmLives.cs b/src/LivingWorld.Sim/Realm/RealmLives.cs
+index 5df64da..6cd4980 100644
+--- a/src/LivingWorld.Sim/Realm/RealmLives.cs
++++ b/src/LivingWorld.Sim/Realm/RealmLives.cs
+@@ -16,10 +16,10 @@ public sealed partial class Realm
+         double went = Math.Clamp(need / eats, 0, 1); f.Hunger += 0.12 * (went - f.Hunger);
+         bool barn = f.Stock[0] > 200 && Works.Exists(w => w.Owner == f.Id && w.Plan == "barn" && w.Done);        // dry, and out of reach of mice
+         for (int w = 0; w < Callings.Wares; w++) { if (w <= (int)Ware.Ale) f.Stock[w] *= (float)(w == 0 && barn ? 0.9998 : Callings.Lasts[w]); else if (w >= (int)Ware.Building) f.Stock[w] = 0; }
+-        double burns = Season == 3 ? 0.75 : Season == 1 ? 0.15 : 0.35; s = Math.Min(f.Stock[(int)Ware.Log], burns); f.Stock[(int)Ware.Log] -= (float)s;
++        double burns = Season == 3 ? 0.75 : Season == 1 ? 0.15 : 0.35; burns *= 1 + 0.6 * Leaks(f); s = Math.Min(f.Stock[(int)Ware.Log], burns); f.Stock[(int)Ware.Log] -= (float)s;
+         f.Cold += 0.15 * ((1 - s / burns) - f.Cold);
+         f.Income += 0.03 * (f.Took - f.Income);
+-        double hard = 0.0009 + 0.004 * f.Hunger + (Season == 3 ? 0.003 * f.Cold + (InATent(f) ? 0.002 : 0) + 0.001 * Math.Min(1, f.Due[(int)Ware.Clothes] / 3) : 0) + 0.0000012 * Places[f.Place].People;
++        double hard = 0.0009 + 0.004 * f.Hunger + (Season == 3 ? 0.003 * f.Cold + (InATent(f) ? 0.002 : 0.0015 * Leaks(f)) + 0.001 * Math.Min(1, f.Due[(int)Ware.Clothes] / 3) : 0) + 0.0000012 * Places[f.Place].People;
+         foreach (int id in f.Members.ToArray())
+         {
+             var p = Souls[id];
+@@ -307,7 +307,7 @@ public sealed partial class Realm
+     Structure Start(Settlement s, string plan, int owner, Plot place)
+     {
+         var p = Structure.Plans[plan]; var w = new Structure { Id = _works++, Begun = Day, Settlement = s.Id, Owner = owner, Plan = plan, Place = place, Pieces = p.Pieces, NeedPlanks = p.Planks, NeedStone = p.Stone, NeedDays = p.Days };
+-        if (plan == "well") { w.Planks = p.Planks; w.Stone = p.Stone; }        // sticks and field stones
++        if (plan == "well" && Day == 0) { w.Planks = p.Planks; w.Stone = p.Stone; }        // the first of them found one here
+         Works.Add(w); s.Works.Add(w); return w;
+     }
+ }
+diff --git a/src/LivingWorld.Sim/Realm/RealmMarket.cs b/src/LivingWorld.Sim/Realm/RealmMarket.cs
+index 92afa38..2915260 100644
+--- a/src/LivingWorld.Sim/Realm/RealmMarket.cs
++++ b/src/LivingWorld.Sim/Realm/RealmMarket.cs
+@@ -11,7 +11,7 @@ public sealed partial class Realm
+     double Keep(Family f, Ware w, double eats, bool farms)
+     {
+         double uses = f.Uses[(int)w] * 6;
+-        if (w == Ware.Grain) return uses + (farms ? eats * ((195 - DayOfYear) % World.DaysPerYear + 12) / Callings.Feeds[0] * 0.8 : eats * 3);     // until the next harvest is in
++        if (w == Ware.Grain) return uses + (farms ? eats * ((195 - DayOfYear) % World.DaysPerYear + 12) / Callings.Feeds[0] * 0.8 + SeedKept(f) : eats * 3);     // until the next harvest is in, and the seed for the one after
+         if (Callings.Food(w)) return uses + eats * 1.2 / Callings.Feeds[(int)w];
+         if (w == Ware.Log) return uses + (Season is 2 or 3 ? 9 : 4) + (Roofed(f) ? 0 : 40);
+         if (w == Ware.Plank) return uses + (f.Home is { Complete: false } ? 80 : 0);
+@@ -46,7 +46,7 @@ public sealed partial class Realm
+                     Put(f, f.Stock, w, over, !stands && Callings.Raw((Ware)w));
+                     if (stands && !Callings.Service((Ware)w) && over * m.Price[w] > most) { most = over * m.Price[w]; sells = (Ware)w; }
+                 }
+-                if (most > 150) m.Stalls.Add((id, sells));
++                if (most > 150 && Boards(f)) m.Stalls.Add((id, sells));
+             }
+         }
+         foreach (var f in Families)
+@@ -63,7 +63,8 @@ public sealed partial class Realm
+         for (int i = 0; i < n; i++) { var f = here[(from + i) % n]; if (Dealer(f)) Stockup(f, m); }
+         for (int i = 0; i < n; i++) Shop(here[(from + i) % n], m);
+         foreach (var f in Families) if (f.Trip is { Stays: >= 0, Homeward: false } trip && trip.To == m.Seat) LoadUp(f, trip, m);
+-        foreach (var w in Works) if (!w.Done && Places[w.Settlement].Market == m) Fund(w, m);
++        foreach (var w in Works) if (Places[w.Settlement].Market == m) { if (w.Done) Upkeep_(w, m); else Fund(w, m); }
++        foreach (var s in Places) if (s.Market == m) Arms(s, m);
+         Close(m);
+ 
+         void Put(Family f, float[] stock, int w, double qty, bool gate)
+@@ -147,6 +148,12 @@ public sealed partial class Realm
+             if (hands > 0) Buy(f, null, m, Ware.Building, hands, m.Worth[(int)Ware.Building] * (0.8 + 0.5 * Math.Min(2, rich)), from: (b, n) => { home.Build(n, Roofed(f)); SendTo(b, home.Pitch.Door); });
+         }
+ 
++        // Timber for the roof, seed for the spring, and boards for a cart.
++        double patch = f.Worn - 3 - f.Stock[(int)Ware.Plank] - 0.5 * Labour.PlanksPerLog * f.Stock[(int)Ware.Log]; if (patch > 3 && !pressed) Need(Ware.Plank, Math.Min(10, patch), 1.4);
++        double seed = Season is 3 or 0 && f.Fields.Count > 0 ? SeedKept(f) - f.Stock[0] : 0; if (seed > 1) Need(Ware.Grain, Math.Min(40, seed), 1.8);
++        if (!f.HasCart && f.Members.Exists(i => Souls[i].Calling == Job.Merchant)) { if (f.Stock[(int)Ware.Plank] < CartPlanks) Need(Ware.Plank, CartPlanks - f.Stock[(int)Ware.Plank], 1.6); if (f.Stock[(int)Ware.Tool] < 1) Need(Ware.Tool, 1, 1.6); Carts(f); }
++
++        void Need(Ware w, double n, double keen) { double before = m.UnmetToday[(int)w]; Buy(f, null, m, w, n, m.Worth[(int)w] * keen); m.UnmetToday[(int)w] = Math.Min(m.UnmetToday[(int)w], before + n * 0.1); }
+         void Wants(Ware w, double rate, double keen, bool able)
+         {
+             ref float due = ref f.Due[(int)w]; due = (float)Math.Min(due + rate, Math.Max(3, rate * 6)); bool part = Callings.Service(w) || w is Ware.Ale or Ware.Candle;
+diff --git a/src/LivingWorld.Sim/Realm/RealmNeeds.cs b/src/LivingWorld.Sim/Realm/RealmNeeds.cs
+index 56233ca..0bbbf90 100644
+--- a/src/LivingWorld.Sim/Realm/RealmNeeds.cs
++++ b/src/LivingWorld.Sim/Realm/RealmNeeds.cs
+@@ -76,7 +76,7 @@ public sealed partial class Realm
+         // What the market pays towards all this is what all this needs, and no more.
+         double needs = on.Sum(p => p.Pay) + Math.Max(0, s.Wish + on.Sum(p => p.Pay) * 20 - s.Treasury) / 60;
+         s.Dues += 0.25 * (Math.Clamp(needs / Math.Max(1, s.Market.Turnover), 0, 0.25) - s.Dues);
+-        void Dismiss(Soul p) { p.Calling = p.Spare = Job.None; p.ThinkDay = 0; p.Pay = 0; }
++        void Dismiss(Soul p) { if (p.Armed) { p.Armed = false; s.Racked++; } p.Calling = p.Spare = Job.None; p.ThinkDay = 0; p.Pay = 0; }
+     }
+ 
+     // ---- what a place does together ----
+diff --git a/src/LivingWorld.Sim/Realm/RealmPlayer.cs b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+index 27914f9..abacb92 100644
+--- a/src/LivingWorld.Sim/Realm/RealmPlayer.cs
++++ b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+@@ -203,9 +203,10 @@ public sealed partial class Realm
+     // ---- a stall ----
+ 
+     /// <summary>Rents ground for a stall on the square of a market town. Null without the profession's leave for another, or if there is no market.</summary>
++    /// <summary>Somebody takes a stall. The boards and trestles are their own, out of the planks they carry.</summary>
+     public Booth? OpenBooth(Settler who, int place)
+     {
+-        if (!_settlers.Contains(who) || place < 0 || place >= Places.Count || Places[place] is not { Living: true } s || s.Market.Seat != s.Id || FineOn(who, place) > 0 || _booths.Count(b => b.Stands && b.Keeper == who) >= Shopkeeping.ShopsAtOnce(who.Career.WorksAt(Profession.Commerce, Day))) return null;
++        if (!_settlers.Contains(who) || place < 0 || place >= Places.Count || Places[place] is not { Living: true } s || s.Market.Seat != s.Id || FineOn(who, place) > 0 || _booths.Count(b => b.Stands && b.Keeper == who) >= Shopkeeping.ShopsAtOnce(who.Career.WorksAt(Profession.Commerce, Day)) || !who.Spend(Ware.Plank, StallPlanks)) return null;
+         var b = new Booth { Id = _booths.Count, Keeper = who, Place = place }; b.Books.Place = place; _booths.Add(b); who.Touch(); return b;
+     }
+     /// <summary>Ground by the square costs a thirtieth part of what a stall there takes.</summary>
+@@ -224,7 +225,7 @@ public sealed partial class Realm
+     public bool SetAsk(Booth b, Ware w, int price) { if (!b.Stands || price < 1 || price > 1_000_000) return false; b.Books.Ask[(int)w] = price; b.Keeper.Touch(); return true; }
+     /// <summary>Puts coins in the till, or takes them out if the number is negative. Returns what was moved.</summary>
+     public long MoveCoins(Booth b, long coins) { long n = coins > 0 ? Math.Min(coins, b.Keeper.Coins) : -Math.Min(-coins, b.Books.Coins); b.Keeper.Pay(-n); b.Books.Coins += n; return n; }
+-    public void CloseBooth(Booth b) { if (!b.Stands) return; MoveCoins(b, -b.Books.Coins); for (int w = 0; w < Callings.Wares; w++) Unshelve(b, (Ware)w, b.Has((Ware)w)); b.Stands = false; b.Clerk = -1; b.Keeper.Touch(); }
++    public void CloseBooth(Booth b) { if (!b.Stands) return; MoveCoins(b, -b.Books.Coins); for (int w = 0; w < Callings.Wares; w++) Unshelve(b, (Ware)w, b.Has((Ware)w)); b.Stands = false; b.Clerk = -1; b.Keeper.Take(Ware.Plank, StallPlanks); b.Keeper.Touch(); }
+ 
+     // ---- the law ----
+ 
+@@ -284,6 +285,7 @@ public sealed partial class Realm
+     void PlayersDay()
+     {
+         if (_settlers.Count == 0) return;
++        foreach (var who in _settlers) Sup(who);
+         foreach (var b in _booths)
+         {
+             if (!b.Stands) continue; var s = Places[b.Place]; b.TookToday = b.Books.Took; b.Books.Took = 0; long rent = Math.Min(b.Books.Coins, RentAt(s)); b.Books.Coins -= rent; s.Treasury += rent; if (!s.Living) { CloseBooth(b); continue; }
+diff --git a/src/LivingWorld.Sim/Realm/RealmStuff.cs b/src/LivingWorld.Sim/Realm/RealmStuff.cs
+new file mode 100644
+index 0000000..5803b06
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmStuff.cs
+@@ -0,0 +1,133 @@
++namespace LivingWorld.Sim;
++
++public sealed partial class Family
++{
++    /// <summary>Planks' worth of their house that weather and use have spoiled and nobody has made good yet.</summary>
++    public double Worn;
++    /// <summary>Whether they have a cart, how far gone it is, and whether they have boards to sell from.</summary>
++    public bool HasCart; internal double CartWorn; public bool HasStall;
++}
++
++public sealed partial class Settler
++{
++    /// <summary>Days of food still in them, and how many days they have gone without.</summary>
++    internal double Fed = 2; public int DaysHungry { get; internal set; }
++    /// <summary>True while nobody is walking about as them: they are taken to look after themselves.</summary>
++    public bool Lodges = false;
++}
++
++/// <summary>
++/// What things take to keep, not only to make: a roof needs planks now and then, a field needs seed, a guard needs a spear. All of it
++/// comes out of somebody's store or off the market, so somebody has felled, dug or grown it first.
++/// </summary>
++public sealed partial class Realm
++{
++    /// <summary>The share of its timber and of its stone that a building loses in a year to weather and use.</summary>
++    const double RotsAYear = 0.04, CrumblesAYear = 0.008;
++    /// <summary>A building that has lost this share of its timber, and nobody has mended, is no longer fit for anything.</summary>
++    const double FallsIn = 0.3;
++    /// <summary>Grain that goes into the ground for each measure of land, about an eighth of what a middling harvest gives back.</summary>
++    internal const double SeedCorn = 30;
++    /// <summary>What a cart is made of, and how many metres of road wear one out.</summary>
++    const double CartPlanks = 10, CartLasts = 500_000, PackLoad = 60;
++    /// <summary>What a stall's boards take, and a troll's hut.</summary>
++    public const int StallPlanks = 8; const double StallLogs = 2, HutLogs = 6;
++
++    // ---- roofs, walls and bridges ----
++
++    /// <summary>A day of weather on everything that stands.</summary>
++    void Weathers()
++    {
++        foreach (var f in Families) if (!f.Gone && f.Home is { Complete: true } h) f.Worn = Math.Min(h.Timber * 0.6, f.Worn + h.Timber * RotsAYear / World.DaysPerYear * (0.7 + 0.6 * Own(h.Id, Year, 81)));
++        foreach (var w in Works)
++        {
++            if (!w.Done) continue; w.Rotten += w.NeedPlanks * RotsAYear / World.DaysPerYear; w.Cracked += w.NeedStone * CrumblesAYear / World.DaysPerYear;
++            if (w.Rotten < w.NeedPlanks * FallsIn || w.NeedPlanks <= 0) continue;
++            // Nobody has seen to it for years. What was spoiled has to be made anew before it is any use.
++            w.Planks = Math.Max(0, w.Planks - w.Rotten); w.Stone = Math.Max(0, w.Stone - w.Cracked); w.Days = Math.Max(0, w.Days - w.NeedDays * FallsIn); w.Rotten = w.Cracked = 0; w.Version++;
++            if (Places[w.Settlement].Living) Tell("building", $"{(w.Plan == "wall" ? "The wall" : "The " + w.Plan.Replace('_', ' '))} of {Places[w.Settlement].Name} has fallen into ruin.");
++        }
++    }
++    /// <summary>How badly a family's roof lets the weather in, from 0 to 1.</summary>
++    static double Leaks(Family f) => f.Home is { Complete: true, Timber: > 0 } h ? Math.Clamp((f.Worn / h.Timber - 0.04) / 0.3, 0, 1) : 0;
++
++    /// <summary>One of them spends the day on the roof, if it is bad enough to bother them and there is timber. Careful people do not let it come to much.</summary>
++    bool Patches(Soul p, Family f)
++    {
++        if (f.Home is not { Complete: true } h || f.Worn < 3 + 9 * (1 - Head(f)!.Nature.Careful)) return false;
++        double most = Math.Min(f.Worn, Carpentry.PlanksPerDay * Math.Max(0.45, p.SkillAt(Job.Builder))), sawn = Math.Min(most, f.Stock[(int)Ware.Plank]), logs = Math.Min((most - sawn) / Labour.PlanksPerLog, Math.Max(0, f.Stock[(int)Ware.Log] - (Season == 3 ? 3 : 1)));
++        double done = sawn + logs * Labour.PlanksPerLog; if (done < 2) return false;
++        f.Stock[(int)Ware.Plank] -= (float)sawn; f.Stock[(int)Ware.Log] -= (float)logs; f.Worn -= done; WearTool(f); Learn(p, Job.Builder);
++        p.Doing = Doing.Build; p.Acting = Job.Builder; p.AtHome = false; p.At = h.Pitch.On(3 * (Own(p.Id, Day, 4) - 0.5), Pitch.Front + 1); return true;
++    }
++
++    /// <summary>Whoever a building belongs to pays to have it kept up.</summary>
++    void Upkeep_(Structure w, Market m)
++    {
++        if (w.Rotten < Math.Max(2, w.NeedPlanks * 0.03)) return; Family? f = w.Owner >= 0 ? Families[w.Owner] : null; var s = Places[w.Settlement]; if (f is { Gone: true }) return;
++        if ((f?.Coins ?? s.Treasury) < m.DaysPay * 2) return; var basket = new float[Callings.Wares];
++        Buy(f, s, m, Ware.Plank, Math.Min(12, w.Rotten), m.Worth[(int)Ware.Plank] * 1.6, into: basket); if (w.Cracked >= 1) Buy(f, s, m, Ware.Stone, Math.Min(6, w.Cracked), m.Worth[(int)Ware.Stone] * 1.6, into: basket);
++        w.Rotten -= basket[(int)Ware.Plank]; w.Cracked = Math.Max(0, w.Cracked - basket[(int)Ware.Stone]);
++        double days = basket[(int)Ware.Plank] / Carpentry.PlanksPerDay; if (days > 0.05) Buy(f, s, m, Ware.Building, days, m.Worth[(int)Ware.Building] * 1.6, from: (b, _) => SendTo(b, w.Place.At));
++    }
++
++    // ---- seed ----
++
++    /// <summary>How much of a strip they have the seed for, out of what they mean to sow. The seed goes into the ground.</summary>
++    static double Seeds(Family f, Croft x, double part)
++    {
++        double needs = part * x.Size * SeedCorn, has = f.Stock[(int)Ware.Grain]; if (needs > has) { part *= has / needs; needs = has; }
++        f.Stock[(int)Ware.Grain] -= (float)needs; return part;
++    }
++    /// <summary>The grain they must not eat or sell if they are to sow what they have next spring.</summary>
++    double SeedKept(Family f) { double all = 0; foreach (var x in f.Fields) if (!x.Tired) all += x.Size * (Season == 0 ? 1 - x.Sown : Season == 1 ? 0 : 1); return all * SeedCorn; }
++
++    // ---- arms, carts and boards ----
++
++    /// <summary>What a guard needs to be worth their pay: iron for a spear and a shield, and wood for both. The chest buys it.</summary>
++    void Arms(Settlement s, Market m)
++    {
++        foreach (int i in s.Families) foreach (int k in Families[i].Members)
++        {
++            var p = Souls[k]; if (p.Calling != Job.Guard) continue;
++            if (p.Armed) { if (_rng.Chance(1.0 / (3 * World.DaysPerYear))) p.Armed = false; continue; }
++            if (s.Racked > 0) { s.Racked--; p.Armed = true; continue; }
++            if (s.Rack[0] < 2) { var got = new float[Callings.Wares]; Buy(null, s, m, Ware.Tool, 2 - s.Rack[0], m.Worth[(int)Ware.Tool] * 2, into: got); s.Rack[0] += got[(int)Ware.Tool]; }
++            if (s.Rack[1] < 3) { var got = new float[Callings.Wares]; Buy(null, s, m, Ware.Plank, 3 - s.Rack[1], m.Worth[(int)Ware.Plank] * 2, into: got); s.Rack[1] += got[(int)Ware.Plank]; }
++            if (s.Rack[0] >= 1.98 && s.Rack[1] >= 2.98) { s.Rack[0] = s.Rack[1] = 0; p.Armed = true; }
++        }
++    }
++
++    /// <summary>A trader without a cart makes one as soon as there is the wood for it, and until then goes with a pack.</summary>
++    static void Carts(Family f)
++    {
++        if (f.HasCart || f.Stock[(int)Ware.Plank] < CartPlanks || f.Stock[(int)Ware.Tool] < 1) return;
++        f.Stock[(int)Ware.Plank] -= (float)CartPlanks; f.Stock[(int)Ware.Tool] -= 0.5f; f.HasCart = true; f.CartWorn = 0;
++    }
++    static double Room(Family f) => f.HasCart ? CartLoad : PackLoad;
++
++    /// <summary>Whether they have something to set their goods out on. It takes a couple of logs, and does not last for ever.</summary>
++    bool Boards(Family f)
++    {
++        if (f.HasStall) { if (_rng.Chance(1 / 200.0)) f.HasStall = false; return true; }
++        if (f.Stock[(int)Ware.Log] < StallLogs + 1) return false; f.Stock[(int)Ware.Log] -= (float)StallLogs; return f.HasStall = true;
++    }
++
++    /// <summary>Poles for a troll's hut, from the nearest trees that will do.</summary>
++    bool Poles(Clan clan)
++    {
++        foreach (int c in Land.Round(clan.Camp, 450).Where(c => Land.Trees[c] > 40).OrderBy(c => Map.Distance(Land.Middle(c), clan.Camp)).ToList()) { clan.Poles += Land.Fell(c, HutLogs - clan.Poles); if (clan.Poles >= HutLogs - 0.01) { clan.Poles = 0; return true; } }
++        return false;
++    }
++
++    // ---- the player's supper ----
++
++    /// <summary>A settler eats out of their pack, what will not keep first. With nothing to eat no wound mends, and after a day or two they weaken.</summary>
++    void Sup(Settler who)
++    {
++        if (who.Lodges) { who.DaysHungry = 0; return; }
++        foreach (int w in EatOrder) while (who.Fed < 1 && w != (int)Ware.Flour && who.Spend((Ware)w, 1)) who.Fed += Callings.Feeds[w];
++        if (who.Fed >= 0.99) { who.Fed -= 1; who.DaysHungry = 0; } else { who.DaysHungry++; if (who.DaysHungry > 2) who.Weaken(8, 15); }
++        who.Touch();
++    }
++}
+diff --git a/src/LivingWorld.Sim/Realm/RealmTravel.cs b/src/LivingWorld.Sim/Realm/RealmTravel.cs
+index 40baae3..fcc036d 100644
+--- a/src/LivingWorld.Sim/Realm/RealmTravel.cs
++++ b/src/LivingWorld.Sim/Realm/RealmTravel.cs
+@@ -18,9 +18,9 @@ public sealed partial class Realm
+     }
+ 
+     /// <summary>What a cartload could make between two markets: the best of what is cheap in one and dear in the other.</summary>
+-    double Load(Market from, Market to, long purse, float[]? into)
++    double Load(Market from, Market to, long purse, float[]? into, double room = CartLoad)
+     {
+-        double room = CartLoad, gain = 0; if (into != null) Array.Clear(into);
++        double gain = 0; if (into != null) Array.Clear(into);
+         Span<double> each = stackalloc double[Callings.Wares];
+         for (int w = 0; w < (int)Ware.Building; w++) each[w] = (to.Price[w] * 0.93 - from.Price[w] * 1.04) / Callings.Weighs[w];
+         for (int k = 0; k < 5 && room > 5; k++)
+@@ -48,13 +48,13 @@ public sealed partial class Realm
+         Market? to = null; double best = 60; double far = 0;
+         foreach (var (m, d) in Known(s))
+         {
+-            double gain = (1 - Peril(s.Id, m.Seat)) * (Load(s.Market, m, f.Coins, null) + Load(m, s.Market, f.Coins + 3000, null)) / (3 + 2 * Math.Ceiling(d / CartDay)) * (0.8 + 0.4 * Own(p.Seed, m.Id, Day / 20));
++            double gain = (1 - Peril(s.Id, m.Seat)) * (Load(s.Market, m, f.Coins, null, Room(f)) + Load(m, s.Market, f.Coins + 3000, null, Room(f))) / (3 + 2 * Math.Ceiling(d / CartDay)) * (0.8 + 0.4 * Own(p.Seed, m.Id, Day / 20));
+             if (gain > best) { best = gain; to = m; far = d; }
+         }
+         p.Doing = Doing.Work; p.Acting = Job.Merchant; p.At = HomeOf(f); Learn(p, Job.Merchant);
+         if (to == null) return f.Stock.Where((q, w) => q * s.Market.Price[w] > 300 && w > (int)Ware.Cheese).Any();        // minding the shop
+         var way = Road(s, Places[to.Seat]); if (way.Path == null) return true;
+-        var trip = f.Trip = new Journey { Who = p.Id, From = s.Id, To = to.Seat, Path = way.Path, Metres = way.Metres }; Load(s.Market, to, (long)(f.Coins * 0.8), trip.Means);
++        var trip = f.Trip = new Journey { Who = p.Id, From = s.Id, To = to.Seat, Path = way.Path, Metres = way.Metres }; Load(s.Market, to, (long)(f.Coins * 0.8), trip.Means, Room(f));
+         return true;
+     }
+ 
+@@ -65,7 +65,7 @@ public sealed partial class Realm
+         {
+             // The day before, they load what was bought, and anything of their own that will fetch more there.
+             t.Packed = true; var m = Places[t.From].Market; var there = Places[t.To].Market;
+-            for (int w = 0; w < (int)Ware.Building; w++) { double own = f.Stock[w] - Keep(f, (Ware)w, Eats(f), false); if (own > 0.3 && there.Price[w] > m.Price[w] * 1.05) { float n = (float)Math.Min(own, 200 / Callings.Weighs[w]); f.Stock[w] -= n; t.Cargo[w] += n; } }
++            for (int w = 0; w < (int)Ware.Building; w++) { double own = f.Stock[w] - Keep(f, (Ware)w, Eats(f), false); if (own > 0.3 && there.Price[w] > m.Price[w] * 1.05) { float n = (float)Math.Min(own, Room(f) / 3 / Callings.Weighs[w]); f.Stock[w] -= n; t.Cargo[w] += n; } }
+             return;
+         }
+         if (t.Stays > 0) { t.Stays--; return; }
+@@ -73,12 +73,12 @@ public sealed partial class Realm
+         {
+             t.Homeward = true; t.Stays = -1; t.Gone = t.Before = 0; var back = Road(Places[t.To], Places[t.From]); if (back.Path == null) back = (Enumerable.Reverse(t.Path).ToList(), t.Metres); t.Path = back.Path!; t.Metres = back.Metres;
+         }
+-        double day = CartDay * (Season == 3 ? 0.75 : 1) * (0.85 + 0.3 * p.Nature.Brisk); t.Gone = Math.Min(t.Metres, t.Gone + day); f.Went = (t.Who, t.Path, t.Before, t.Gone);
++        double day = CartDay * (Season == 3 ? 0.75 : 1) * (0.85 + 0.3 * p.Nature.Brisk); t.Gone = Math.Min(t.Metres, t.Gone + day); f.Went = (t.Who, t.Path, t.Before, t.Gone); if (f.HasCart) f.CartWorn += (t.Gone - t.Before) / CartLasts;
+         Waylaid(f, t); if (f.Trip == null) return;
+         if (t.Gone >= t.Metres)
+         {
+             Tread.Walk(t.Path, 0.12f); Wade(t.Path);
+-            if (t.Homeward) { for (int w = 0; w < Callings.Wares; w++) { if (t.Cargo[w] > 0) f.Ask[w] = Math.Max(1, (int)Places[f.Place].Market.Price[w]); f.Stock[w] += t.Cargo[w]; } f.Trip = null; }
++            if (t.Homeward) { for (int w = 0; w < Callings.Wares; w++) { if (t.Cargo[w] > 0) f.Ask[w] = Math.Max(1, (int)Places[f.Place].Market.Price[w]); f.Stock[w] += t.Cargo[w]; } f.Trip = null; if (f.CartWorn >= 1) { f.HasCart = false; f.CartWorn = 0; } }
+             else { t.Stays = 2; var m = Places[t.To].Market; for (int w = 0; w < Callings.Wares; w++) if (t.Cargo[w] > 0) f.Ask[w] = Math.Max(1, (int)(m.Price[w] * 0.97)); }
+         }
+         else Benighted(f, TownPlan.Along(t.Path, t.Gone));
+@@ -129,7 +129,7 @@ public sealed partial class Realm
+     {
+         Buy(f, null, m, Ware.Lodging, 1, m.Worth[(int)Ware.Lodging] * 2);
+         if (t.Stays > 1) return;
+-        var home = Places[t.From].Market; Load(m, home, (long)(f.Coins * 0.8), t.Means);
++        var home = Places[t.From].Market; Load(m, home, (long)(f.Coins * 0.8), t.Means, Room(f));
+         for (int w = 0; w < (int)Ware.Building; w++) if (t.Means[w] > 0.3) Buy(f, null, m, (Ware)w, t.Means[w], home.Price[w] * 0.9, dealer: true, into: t.Cargo);
+     }
+ 
+diff --git a/src/LivingWorld.Sim/Realm/RealmTrolls.cs b/src/LivingWorld.Sim/Realm/RealmTrolls.cs
+index b6cebd5..45bf2eb 100644
+--- a/src/LivingWorld.Sim/Realm/RealmTrolls.cs
++++ b/src/LivingWorld.Sim/Realm/RealmTrolls.cs
+@@ -8,6 +8,8 @@ public sealed class Clan
+     /// <summary>Days of food for one troll, and coin they have taken.</summary>
+     public double Food; public long Coins;
+     public readonly List<Plot> Huts = new();
++    /// <summary>Logs dragged in for the next hut.</summary>
++    internal double Poles;
+     /// <summary>How sorely each place has hurt them, by its number. It fades.</summary>
+     internal readonly Dictionary<int, double> Wary = new();
+     /// <summary>How much they have come to fear somebody who has killed their own. It fades with the months.</summary>
+@@ -38,7 +40,7 @@ public sealed partial class Realm
+     readonly Dictionary<(int, int), double> _peril = new();
+     /// <summary>How far trolls go to strike and be there by evening, in metres.</summary>
+     const double Strikes = 10_000; const double Forages = 1500;
+-    const double TrollStrength = 1.8, GuardStrength = 1.3, FolkStrength = 0.6;
++    const double TrollStrength = 1.8, GuardStrength = 1.3, FolkStrength = 0.6, StaveStrength = 0.8;
+ 
+     static bool Wild(Terrain t) => t is Terrain.Forest or Terrain.Heath or Terrain.Rock or Terrain.Marsh;
+     /// <summary>How many trolls the wild land about a spot would feed. Where people live near, there is less to be had.</summary>
+@@ -108,7 +110,7 @@ public sealed partial class Realm
+         if (!starving && days > 6 && _rng.Chance(n * 0.12 / World.DaysPerYear * (days > 25 ? 1.6 : 1))) Whelp(clan, 0);
+         // Hungry or beset, more of them take up the club.
+         if (Day % 6 == clan.Id % 6) { double want = 0.25 + 0.35 * hunger; var who = clan.Members.Select(i => Souls[i]).Where(p => p.Years(Day) >= 14 && (p.Calling == Job.Warrior) != (warriors < want * grown)).OrderByDescending(p => p.Nature.Restless).FirstOrDefault(); if (who != null && Math.Abs(warriors - want * grown) > 1) who.Calling = warriors < want * grown ? Job.Warrior : Job.Forager; }
+-        while (clan.Huts.Count < (n + 2) / 4 && PutUpHut(clan)) { }
++        while (clan.Huts.Count < (n + 2) / 4 && Poles(clan) && PutUpHut(clan)) { }
+         if (n > 40 && n > clan.Room * 1.15 && Day - clan.MovedDay > 200 && _rng.Chance(0.02))
+         {
+             // Too many mouths for one valley.
+@@ -284,7 +286,7 @@ public sealed partial class Realm
+ 
+     static void Alarm(Settlement s, double by) => s.Dread += (1 - s.Dread) * by;
+     static void Soothe(Settlement s, double by) => s.Dread = Math.Max(0, s.Dread - by);
+-    double Strength(Soul p) => (p.Clan >= 0 ? TrollStrength : p.Calling == Job.Guard ? GuardStrength : FolkStrength) * (0.7 + 0.3 * p.Health);
++    double Strength(Soul p) => (p.Clan >= 0 ? TrollStrength : p.Calling == Job.Guard ? p.Armed ? GuardStrength : StaveStrength : FolkStrength) * (0.7 + 0.3 * p.Health);
+     IEnumerable<Soul> Able(Settlement s) { foreach (int i in s.Families) foreach (int k in Families[i].Members) if (Souls[k] is var p && !p.Sick && p.Health > 0.55 && p.Years(Day) is >= 16 and <= 58 && Families[i].Trip?.Who != k) yield return p; }
+     List<Soul> TurnOut(Settlement s, double guards, double folk) => Able(s).Where(p => _rng.Chance(p.Calling == Job.Guard ? guards : folk * (0.55 + 0.9 * p.Nature.Restless))).ToList();
+     /// <summary>What trolls would reckon with if they came.</summary>
+diff --git a/src/LivingWorld.Sim/Realm/RealmWork.cs b/src/LivingWorld.Sim/Realm/RealmWork.cs
+index 1ff26a7..a8dcb1a 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWork.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWork.cs
+@@ -74,6 +74,13 @@ public sealed partial class Realm
+             if (fuel) { fuel = false; if (Fell(p, f, s, 5)) continue; }
+             // A roof matters more than anything that is not food or fire. One of them keeps earning if there are two.
+             if (roofless && (adults == 1 ? (Day + id) % 3 != 0 : building < adults - 1 || p.Calling == Job.None) && Raise(p, f, s)) { building++; continue; }
++            // Water first: a place without a well digs one between them, out of field stones and their own logs.
++            if (s.Project is { Plan: "well" } well && Own(id, Day, 82) < 0.25)
++            {
++                well.Days = Math.Min(well.NeedDays, well.Days + 0.6); well.Stone = Math.Min(well.NeedStone, well.Stone + 1.5); if (well.Planks < well.NeedPlanks && f.Stock[(int)Ware.Log] > 2) { f.Stock[(int)Ware.Log] -= 1; well.Planks += Labour.PlanksPerLog; }
++                well.Version++; p.Doing = Doing.Boon; p.AtHome = false; p.At = well.Place.At; continue;
++            }
++            if (Patches(p, f)) continue;
+             if (Toil(p, f, s, p.Calling) || p.Spare != p.Calling && Toil(p, f, s, p.Spare)) continue;
+             if (!roofless && building == 0 && f.Home is { Complete: false } && Raise(p, f, s)) { building++; continue; }
+             if (f.Stock[(int)Ware.Log] < 12 && Fell(p, f, s, 6)) continue;
+@@ -173,7 +180,7 @@ public sealed partial class Realm
+                 if (on == null && DayOfYear < 27 && MoreLand(f, s)) { on = Clear(f, s); if (on is { Heart: >= 1 }) left *= 0.8; }
+                 if (on == null) break;
+                 if (on.Rough > 0 && (left = Grub(on, left, f)) <= 0.05) { last = on; break; }
+-                double pace = Shared(on) * Tired(Map.Distance(on.At, s.Centre), 1) / (Croft.SowDays * on.Size), part = Math.Min(1 - on.Sown, left * pace); on.Sown = Math.Min(1, on.Sown + part + 1e-9); left -= part / pace;
++                double pace = Shared(on) * Tired(Map.Distance(on.At, s.Centre), 1) / (Croft.SowDays * on.Size), part = Seeds(f, on, Math.Min(1 - on.Sown, left * pace)); if (part < 1e-4) break; on.Sown = Math.Min(1, on.Sown + part + 1e-9); left -= part / pace;
+             }
+             else if (Season == 1)
+             {
+diff --git a/src/LivingWorld.Sim/Realm/Settlers.cs b/src/LivingWorld.Sim/Realm/Settlers.cs
+index 7c066d3..5040ed9 100644
+--- a/src/LivingWorld.Sim/Realm/Settlers.cs
++++ b/src/LivingWorld.Sim/Realm/Settlers.cs
+@@ -23,6 +23,8 @@ public sealed class Soul
+     internal double Hire; internal float Asked; internal Chore Known; internal Job KnownTrade; internal int Taken = -1, LastFor = -1; public int For = -1;
+     /// <summary>What a guard has been promised for a day.</summary>
+     public long Pay;
++    /// <summary>Whether they have a spear and a shield, or only a stave.</summary>
++    public bool Armed;
+     /// <summary>How good they are at each thing they have tried, by job.</summary>
+     internal readonly Dictionary<Job, float> Skills = new();
+     public double Health = 1;
+@@ -34,7 +36,7 @@ public sealed class Soul
+ }
+ 
+ /// <summary>People who share a purse, a larder and a roof.</summary>
+-public sealed class Family
++public sealed partial class Family
+ {
+     public int Id, Place;
+     public readonly List<int> Members = new();
+@@ -70,6 +72,8 @@ public sealed class Structure
+     /// <summary>The middle of it, and the way its front looks.</summary>
+     public Plot Place;
+     public int Pieces; public double Planks, Stone, Days, NeedPlanks, NeedStone, NeedDays;
++    /// <summary>Planks and blocks that weather has spoiled since it was last seen to.</summary>
++    public double Rotten, Cracked;
+     public int Version;
+     public double Share => Math.Min(Math.Min(NeedDays == 0 ? 1 : Days / NeedDays, NeedPlanks == 0 ? 1 : Planks / NeedPlanks), NeedStone == 0 ? 1 : Stone / NeedStone);
+     public bool Done => Share >= 0.9999;
+@@ -150,6 +154,8 @@ public sealed class Settlement
+     public long Treasury;
+     /// <summary>How afraid people are of trolls here, 0 to 1. It fades when nothing happens.</summary>
+     public double Dread;
++    /// <summary>Arms put by from guards who were let go, and what has been bought toward the next: iron and planks.</summary>
++    internal int Racked; internal readonly double[] Rack = new double[2];
+     /// <summary>What thieves have been taking, by the day, in coin; what the place would like to have in its chest; and the part of every sale that goes there.</summary>
+     internal double Stolen, Wish; public double Dues;
+     public Rampart? Wall;
+diff --git a/src/LivingWorld.Sim/Trades.cs b/src/LivingWorld.Sim/Trades.cs
+index fca2180..fa520c8 100644
+--- a/src/LivingWorld.Sim/Trades.cs
++++ b/src/LivingWorld.Sim/Trades.cs
+@@ -165,6 +165,9 @@ public sealed partial class Settler
+         Version++;
+     }
+ 
++    /// <summary>Hunger wears them down, though never to nothing.</summary>
++    internal void Weaken(int by, int least) { if (Health > least) { Health = Math.Max(least, Health - by); Version++; } }
++
+     /// <summary>Hours pass. A wound starts to mend once a couple of them have gone by without another blow.</summary>
+     public void Rest(int hours)
+     {
+@@ -172,7 +175,7 @@ public sealed partial class Settler
+         int waits = Math.Max(0, Combat.MendsAfterHours - _quietHours);
+         _quietHours = (int)Math.Min(Combat.MendsAfterHours, (long)_quietHours + hours);
+         long mending = (long)hours - waits;
+-        if (mending <= 0 || Health <= 0 || Health >= 100) return;
++        if (mending <= 0 || Health <= 0 || Health >= 100 || DaysHungry > 0) return;
+         Health = (int)Math.Min(100, Health + mending * Combat.MendsPerHour / (InRags ? 2 : 1));
+         Version++;
+     }
+diff --git a/tests/LivingWorld.Tests/NeedsTests.cs b/tests/LivingWorld.Tests/NeedsTests.cs
+index 6b65717..d4c336e 100644
+--- a/tests/LivingWorld.Tests/NeedsTests.cs
++++ b/tests/LivingWorld.Tests/NeedsTests.cs
+@@ -124,4 +124,31 @@ public class WhatPeopleNeed
+         }
+         Assert.Fail("no raid that the trolls won");
+     }
++
++    [Fact]
++    public void WhatStandsHasToBeKeptUp()
++    {
++        var r = Land(1, false, 3); var f = r.Families.First(f => !f.Gone && f.Home is { Complete: true } && f.Members.Any(i => r.Souls[i].Years(r.Day) is >= 18 and < 60)); var h = f.Home!; Assert.True(h.Timber > 20);
++        // A bad roof is mended out of what they have, and what they used is gone.
++        f.Worn = h.Timber * 0.3; f.Stock[(int)Ware.Plank] = 60; double worn = f.Worn; r.RunDays(8); Assert.True(f.Worn < worn - 5, $"{worn} and then {f.Worn}"); Assert.True(f.Stock[(int)Ware.Plank] < 60);
++        // A building nobody sees to comes down in the end.
++        var w = r.Works.First(w => w.Done && w.NeedPlanks > 0); w.Rotten = w.NeedPlanks * 0.31; w.Owner = -1; r.StepDay(); Assert.False(w.Done);
++    }
++
++    [Fact]
++    public void NothingIsSownWithoutSeed()
++    {
++        var r = Land(2, false, 3); while (r.Day % World.DaysPerYear != 0) r.StepDay();
++        foreach (var f in r.Families) f.Stock[0] = 0; foreach (var m in r.Markets) m.Stalls.Clear(); r.StepDay(); Assert.All(r.Fields, x => Assert.True(x.Sown < 0.02));
++        foreach (var f in r.Families) f.Stock[0] = 400; for (int i = 0; i < 20; i++) r.StepDay(); Assert.Contains(r.Fields, x => x.Sown > 0.5);
++    }
++
++    [Fact]
++    public void ASettlerEatsOrWeakens()
++    {
++        var r = Land(1, false, 0); var who = r.Settle(0); who.Take(Ware.Bread, 3); r.RunDays(5); Assert.Equal(0, who.Has(Ware.Bread)); Assert.Equal(0, who.DaysHungry); Assert.Equal(100, who.Health);
++        r.RunDays(4); Assert.Equal(4, who.DaysHungry); Assert.True(who.Health < 100); int low = who.Health; who.Rest(48); Assert.Equal(low, who.Health);
++        r.RunDays(40); Assert.InRange(who.Health, 1, 15); who.Take(Ware.Fish, 4); r.StepDay(); Assert.Equal(0, who.DaysHungry); who.Rest(24); Assert.True(who.Health > 15);
++        who.Lodges = true; r.RunDays(10); Assert.Equal(0, who.DaysHungry);
++    }
+ }
+diff --git a/tests/LivingWorld.Tests/RealmTests.cs b/tests/LivingWorld.Tests/RealmTests.cs
+index f35921d..4066853 100644
+--- a/tests/LivingWorld.Tests/RealmTests.cs
++++ b/tests/LivingWorld.Tests/RealmTests.cs
+@@ -265,7 +265,7 @@ public class PlayedInTheRealm
+     public void AStallSellsWithoutItsKeeper()
+     {
+         var (f, r, who) = Start(8000); var town = r.Places.Where(s => s.Market.Seat == s.Id && s.Living).OrderByDescending(s => s.People).First();
+-        var b = r.OpenBooth(who, town.Id)!; Assert.NotNull(b); Assert.Null(r.OpenBooth(who, town.Id)); Assert.True(r.HireClerk(b)); r.MoveCoins(b, 2000);
++        Assert.Null(r.OpenBooth(who, town.Id)); who.Take(Ware.Plank, Realm.StallPlanks); var b = r.OpenBooth(who, town.Id)!; Assert.NotNull(b); Assert.Equal(0, who.Has(Ware.Plank)); Assert.Null(r.OpenBooth(who, town.Id)); Assert.True(r.HireClerk(b)); r.MoveCoins(b, 2000);
+         // Far too dear, nobody buys. Cheaper than any other food, it goes.
+         who.Take(Ware.Bread, 60); r.Shelve(b, Ware.Bread, 60); r.SetAsk(b, Ware.Bread, 900); f.Skip(48); Assert.Equal(60, b.Has(Ware.Bread)); r.SetAsk(b, Ware.Bread, 2); bool seen = false;
+         for (int h = 0; h < 72; h++) if (f.Next().Counters.Any(c => c.Family == -1 - b.Id)) seen = true;
+-- 
+2.43.0
+

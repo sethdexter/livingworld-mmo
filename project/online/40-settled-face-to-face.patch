@@ -1,0 +1,135 @@
+From 92c3c41e1c6652cd85620573891133df658accc3 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 07:31:25 +0000
+Subject: [PATCH] Online, whoever was wronged calls it settled face to face,
+ and whoever did it may own up
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/OnlineBuild.cs                        |  8 ++++++++
+ godot/OnlineMain.cs                         |  2 +-
+ src/LivingWorld.Net/Dealings.cs             |  5 +++--
+ src/LivingWorld.Net/DealingsLaw.cs          | 22 +++++++++++++++++++++
+ tests/LivingWorld.Net.Tests/SharedFights.cs | 17 ++++++++++++++++
+ 5 files changed, 51 insertions(+), 3 deletions(-)
+
+diff --git a/godot/OnlineBuild.cs b/godot/OnlineBuild.cs
+index 09bad6d..7d585b9 100644
+--- a/godot/OnlineBuild.cs
++++ b/godot/OnlineBuild.cs
+@@ -127,6 +127,14 @@ public partial class OnlineMain
+     }
+ 
+     /// <summary>For trying it without hands, with somebody at the server who sees to it that there is something to put by, and that the chest is then another's: three walls and a floor, a chest on it, and a hand in it.</summary>
++    async Task Peace(Func<double, Task> wait, Func<string, Task> snap)
++    {
++        // Whoever robbed this one stands before them, owns up, and is forgiven.
++        async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.1); } string? Offered() => _visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Id.StartsWith("forgive:")).Id;
++        await Till(() => _told.Any(t => t.Contains("owns up")), 60); await wait(1); await snap("1-they-own-up"); _visit.Do("use"); await Till(() => Offered() != null, 6); await wait(0.5); await snap("2-to-settle"); if (Offered() is { } id) _visit.Do(id); await wait(1.5); await snap("3-settled");
++        GD.Print($"chest: peace, prompt '{_visit.Stands.Prompt}', told '{string.Join(" / ", _told)}'");
++    }
++
+     async Task Coffer(Func<double, Task> wait, Func<string, Task> snap)
+     {
+         ulong began = Time.GetTicksMsec(); int Stands() => _visit.Built.Values.Sum(b => b.Lot.Pieces.Count); Knob? Offered(string id) => _visit.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Can && k.Id.StartsWith(id)).Cast<Knob?>().FirstOrDefault();
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index b74a39d..8d2bf2c 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -195,7 +195,7 @@ public partial class OnlineMain : Node3D
+         async Task Wait(double s) { double until = _time + s; while (_time < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+         async Task Snap(string name) { if (DisplayServer.GetName() == "headless") return; await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f); }
+         if (OS.GetCmdlineUserArgs().Contains("--blunder")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Blunder(Wait, Snap); GetTree().Quit(0); return; }
+-        if (OS.GetCmdlineUserArgs().Contains("--chest")) { while (!_begun && _visit.Gone == null) await Wait(0.5); if (OS.GetCmdlineUserArgs().Contains("--tell")) await Telling(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--evening")) await Evening(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--door")) await Doorstep(Wait, Snap); else await Coffer(Wait, Snap); GetTree().Quit(0); return; }
++        if (OS.GetCmdlineUserArgs().Contains("--chest")) { while (!_begun && _visit.Gone == null) await Wait(0.5); if (OS.GetCmdlineUserArgs().Contains("--tell")) await Telling(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--peace")) await Peace(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--evening")) await Evening(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--door")) await Doorstep(Wait, Snap); else await Coffer(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--wayward")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wayward(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--gift")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Gift(Wait, Snap); GetTree().Quit(0); return; }
+         for (int i = 0; i < 240 && (!_begun || Friend == null) && _visit.Gone == null; i++) { if (_begun) { _visit.Say("Is anybody there?"); if (i % 8 == 7) _me.Goal = Main.V(_frame!.Places.OrderByDescending(p => p.People).First().Centre); } await Wait(0.6); } _me.Goal = null; _visit.Say("Here."); await Wait(0.6);
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index 286add1..8012c13 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -213,8 +213,8 @@ sealed partial class Dealings
+         if (!_realm.Beside(Me, them.Me)) return null; var lines = new List<Line>();
+         bool lets = Yards.Find(Who)?.Helpers.Contains(them.Who) == true, letsMe = Yards.Find(them.Who)?.Helpers.Contains(Who) == true;
+         lines.Add(new((lets ? "They may build on your houses, and take down what they put up themselves." : "You could let them build on your houses. They pay for what they put up, and can take down nothing of yours. Rent for the ground is yours to pay.") + (letsMe ? " You may build on theirs." : ""), new Knob($"{(lets ? "nohelp" : "help")}:{id}", lets ? "No more" : "Let them build", true)));
+-        lines.AddRange(Offers(id, "give", "givecoins", w => them.Me.RoomFor(w) > 0));
+-        return new("Somebody stands before you", lines.Count == 1 ? "You have nothing to give." : "What you hand over is theirs. Nothing but their word brings anything back.", lines.ToArray());
++        PeaceRows(lines, id, them); var offers = Offers(id, "give", "givecoins", w => them.Me.RoomFor(w) > 0); lines.AddRange(offers);
++        return new("Somebody stands before you", offers.Count == 0 ? "You have nothing to give." : "What you hand over is theirs. Nothing but their word brings anything back.", lines.ToArray());
+     }
+ 
+     /// <summary>What can be given to one of the land's people. It goes to their household.</summary>
+@@ -340,6 +340,7 @@ sealed partial class Dealings
+             case "help" or "nohelp":
+                 if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is not { } mate) { _word = "They are too far away."; break; } var ours = Yards.Of(Who).Helpers;
+                 if (w[0] == "help" ? ours.Add(mate.Who) : ours.Remove(mate.Who)) { _word = w[0] == "help" ? "They may build with you now." : "They may not build with you any more."; mate.Say(w[0] == "help" ? "Somebody lets you build on their houses. B takes up the builder's hand." : "Somebody no longer lets you build on their houses."); Yards.Version++; } break;
++            case "ownup" or "forgive": _word = Peace(w[0], N(1)); break;
+             case "give" or "givecoins":
+                 if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is not { } other) { _word = "They are too far away."; break; }
+                 string gift = w[0] == "give" ? _realm.Give(Me, other.Me, (Ware)N(2), N(3)) is > 0 and var gave ? $"{gave} {Realm.Named((Ware)N(2))}" : "" : _realm.GiveCoins(Me, other.Me, N(2)) is > 0 and var coin ? $"{coin:N0} coins" : "";
+diff --git a/src/LivingWorld.Net/DealingsLaw.cs b/src/LivingWorld.Net/DealingsLaw.cs
+index 3af8c39..18ed3b8 100644
+--- a/src/LivingWorld.Net/DealingsLaw.cs
++++ b/src/LivingWorld.Net/DealingsLaw.cs
+@@ -20,6 +20,28 @@ sealed partial class Dealings
+         rows.Add(new($"{string.Join("\n", all.Take(5).Select(One))}{(all.Count > 5 ? $"\nAnd {all.Count - 5} more." : "")}{(why != null ? "\n" + Faint(why) : "")}", new Knob("tellof", here != null ? $"Tell {here.Name}" : "Tell people", why == null)));
+     }
+ 
++    /// <summary>Those who have owned up to this one, to their face. It stands for as long as this one is in the land.</summary>
++    readonly HashSet<Settler> _ownedUp = new();
++    /// <summary>What another has done to this one that this one can hold against whoever stands before them: they saw the face and see it now, or the other has owned up.</summary>
++    List<Wrong> Knows(Settler by) => _realm.WrongsDoneTo(Me).Where(w => w.By == by && (_ownedUp.Contains(by) || w.HarmedSawFace && !by.Hooded)).ToList();
++    /// <summary>
++    /// On the page of whoever stands before them: what lies between the two. The one it was done to is told of nothing they do not know,
++    /// so that nobody finds out who was under a hood by speaking to people. The one who did it always knows, and may own up.
++    /// </summary>
++    void PeaceRows(List<Line> rows, int id, Dealings them)
++    {
++        string Worth(IEnumerable<Wrong> all) => all.Sum(w => w.Value) is > 0 and var sum ? $" What was taken or broken comes to about {Coin(sum)}." : "";
++        if (Knows(them.Me) is { Count: > 0 } theirs) rows.Add(new($"[color=#d08770]They have done you wrong{(theirs.Count > 1 ? $", {theirs.Count} times" : "")}.[/color]{Worth(theirs)} What would make it good is between the two of you. Once you call it settled, nobody looks for them on your word any more.", new Knob("forgive:" + id, "Call it settled", true)));
++        var mine = _realm.WrongsDoneTo(them.Me).Where(w => w.By == Me).ToList(); if (mine.Count == 0) return; bool known = them.Knows(Me).Count == mine.Count;
++        rows.Add(new($"You have done them wrong{(mine.Count > 1 ? $", {mine.Count} times" : "")}.{Worth(mine)} {(known ? "They know that it was you. Hand them what they will take for it: only they can call it settled." : "They do not know all of it. Only once they do can they call it settled.")}", known ? Array.Empty<Knob>() : new[] { new Knob("ownup:" + id, "Own up to it", true) }));
++    }
++    string Peace(string what, int id)
++    {
++        if (Near.FirstOrDefault(n => n.Id == id).Deals is not { } them || !_realm.Beside(Me, them.Me)) return "They are too far away.";
++        if (what == "ownup") { if (!_realm.WrongsDoneTo(them.Me).Any(w => w.By == Me)) return "There is nothing to own up to."; them._ownedUp.Add(Me); them.Say("Whoever stands before you owns up to having done you wrong. F shows what it was."); return "You own up to it. What comes of it is theirs to say."; }
++        if (Knows(them.Me).Count == 0) return "That has changed."; string say = _realm.Forgive(Me, them.Me).Say; _ownedUp.Remove(them.Me); them.Say("They call it settled between you."); return say;
++    }
++
+     /// <summary>What a button for that does. Null if it is none of these.</summary>
+     string? LawDo(string what, Point at) => what == "tellof" ? Hears() == null ? "There is nobody here to tell." : _realm.TellOf(Me, at).Say : null;
+ }
+diff --git a/tests/LivingWorld.Net.Tests/SharedFights.cs b/tests/LivingWorld.Net.Tests/SharedFights.cs
+index 97a3faf..269c2f1 100644
+--- a/tests/LivingWorld.Net.Tests/SharedFights.cs
++++ b/tests/LivingWorld.Net.Tests/SharedFights.cs
+@@ -94,6 +94,23 @@ public class SharedFights
+         Assert.True(Until(host, both, () => b.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id.StartsWith("buyat:")) == true)); b.Do($"buyat:{stall.Id}:{(int)Ware.Bread}:1:7"); Assert.True(Until(host, both, () => bob.Coins == his - 7)); Assert.Equal(6, bob.Has(Ware.Bread)); Assert.Equal(3, stall.Has(Ware.Bread)); Assert.Equal(all, realm.CountCoins());
+     }
+ 
++    /// <summary>The one who was wronged calls it settled, face to face. Who was under a hood they learn only if that one owns up.</summary>
++    [Fact]
++    public void WhoeverWasWrongedCallsItSettledFaceToFace()
++    {
++        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var realm = host.Realm; var told = new List<string>(); a.Told += told.Add; bool Says(Visit v, string what) => v.Page?.Lines.Any(l => l.Text.Contains(what)) == true; string? On(Visit v, string id) => v.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Id.StartsWith(id) && k.Can).Id;
++        void Opens(Visit v) { v.Do("close"); Until(host, both, () => false, 0.4); v.Do("use"); Assert.True(Until(host, both, () => v.Page?.Title == "Somebody stands before you"), v.Stands.Prompt); }
++        void Hood(bool up) => typeof(Settler).GetProperty("Hooded")!.SetValue(ann, up);
++        // Robbed by somebody in a hood: speaking to them does not tell who it was, with the hood up or down, and there is nothing to forgive.
++        realm.Drink(ann, a.At); realm.Drink(bob, b.At); Hood(true); realm.Wronged(CrimeKind.Robbery, ann, bob, a.At, 60, new List<int>()); Hood(false); var wrong = Assert.Single(realm.Wrongs); Assert.False(wrong.HarmedSawFace);
++        Opens(b); Assert.False(Says(b, "done you wrong")); b.Do("forgive:" + On(b, "help:")!.Split(':')[1]); Until(host, both, () => false, 0.4); Assert.False(wrong.Forgiven);
++        // They own up, hand over what was taken, and it is over. Only the one it was done to can say so.
++        Opens(a); Assert.True(Says(a, "You have done them wrong")); Assert.Null(On(a, "forgive:")); a.Do(On(a, "ownup:")!); Assert.True(Until(host, both, () => Says(b, "They have done you wrong") && Says(b, "60"))); Assert.True(Until(host, both, () => Says(a, "They know that it was you"))); Assert.Null(On(a, "ownup:"));
++        b.Do(On(b, "forgive:")!); Assert.True(Until(host, both, () => realm.Wrongs.Count == 0 && told.Any(t => t.Contains("settled between you")))); Assert.True(Until(host, both, () => !Says(b, "done you wrong") && !Says(a, "done them wrong")));
++        // Somebody whose face they saw they know again, though not under a hood.
++        realm.Wronged(CrimeKind.Theft, ann, bob, a.At, 20, new List<int>()); Assert.True(Until(host, both, () => On(b, "forgive:") != null)); Hood(true); Assert.True(Until(host, both, () => On(b, "forgive:") == null)); Hood(false); Assert.True(Until(host, both, () => On(b, "forgive:") != null)); b.Do(On(b, "forgive:")!); Assert.True(Until(host, both, () => realm.Wrongs.Count == 0));
++    }
++
+     /// <summary>Struck down with nobody of the land about, they tell a village themselves, and its guards then know who did it.</summary>
+     [Fact]
+     public void WhoeverWasStruckDownTellsAVillageWhoDidIt()
+-- 
+2.43.0
+

@@ -1,0 +1,810 @@
+From 873cbb131f81db68ddae6872fe2b67942edea67a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 09:47:07 +0000
+Subject: [PATCH 1/2] Premises and crafts: workrooms owned, let and given up by
+ demand; settlers bake, forge and deal in grain, bread and tools
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/Hud.cs                                |   2 +-
+ src/LivingWorld.Sim/Crafts.cs               |  33 +++
+ src/LivingWorld.Sim/Economy.cs              |   5 +-
+ src/LivingWorld.Sim/Errands.cs              |  20 +-
+ src/LivingWorld.Sim/HireBoard.cs            |  31 ++-
+ src/LivingWorld.Sim/Map.cs                  |   2 +-
+ src/LivingWorld.Sim/Model.cs                |   1 +
+ src/LivingWorld.Sim/Premises.cs             | 292 ++++++++++++++++++++
+ src/LivingWorld.Sim/Professions.cs          |   2 +-
+ src/LivingWorld.Sim/Trades.cs               |  18 +-
+ src/LivingWorld.Sim/World.cs                |   1 +
+ tests/LivingWorld.Tests/PremisesTests.cs    | 135 +++++++++
+ tests/LivingWorld.Tests/ProfessionsTests.cs |   2 +
+ 13 files changed, 522 insertions(+), 22 deletions(-)
+ create mode 100644 src/LivingWorld.Sim/Crafts.cs
+ create mode 100644 src/LivingWorld.Sim/Premises.cs
+ create mode 100644 tests/LivingWorld.Tests/PremisesTests.cs
+
+diff --git a/godot/Hud.cs b/godot/Hud.cs
+index 14802d7..1f57236 100644
+--- a/godot/Hud.cs
++++ b/godot/Hud.cs
+@@ -345,7 +345,7 @@ public partial class Hud : CanvasLayer
+         if (s == null) return;
+         var t = new StringBuilder();
+         t.Append($"[font_size=20]Pack[/font_size]  [color=#998c75]{s.Weight} of {Labour.CarryLimit} kg[/color]\n");
+-        string[] names = { "Logs", "Planks", "Stone", "Blocks", "Ore" };
++        string[] names = { "Logs", "Planks", "Stone", "Blocks", "Ore", "Grain", "Bread", "Tools" };
+         for (int i = 0; i < Labour.Kinds; i++) t.Append(i > 0 ? "  " : "").Append($"[color=#998c75]{names[i]}[/color] {s.Carries[i]}");
+         t.Append($"\n{s.Coins:N0} coins");
+         for (int c = 0; c < Labour.Callings; c++) t.Append($"  ·  [color=#998c75]{Labour.CallingNames[c]}[/color] {s.Level((Calling)c)}");
+diff --git a/src/LivingWorld.Sim/Crafts.cs b/src/LivingWorld.Sim/Crafts.cs
+new file mode 100644
+index 0000000..3eadf7f
+--- /dev/null
++++ b/src/LivingWorld.Sim/Crafts.cs
+@@ -0,0 +1,33 @@
++namespace LivingWorld.Sim;
++
++/// <summary>One thing a settler can make of another.</summary>
++/// <param name="AtHome">How many of <paramref name="From"/> make one without the proper room, at a campfire or a hearth. Nought means it cannot be done there.</param>
++/// <param name="Seconds">How long one takes, before practice quickens it.</param>
++public sealed record Craft(string Doing, Fitting Fitting, Stuff From, Stuff To, double AtHome, float Seconds)
++{
++    /// <summary>In a proper room one makes one, as it does for the town's own bakers and smiths.</summary>
++    public static readonly Craft Bake = new("bake", Fitting.Oven, Stuff.Grain, Stuff.Bread, 1.5, 0.5f), Forge = new("forge", Fitting.Forge, Stuff.Ore, Stuff.Tool, 0, 6);
++    public static readonly Craft[] All = { Bake, Forge };
++}
++
++public sealed partial class World
++{
++    /// <summary>
++    /// A settler makes things where they stand: at a room they own or have paid for today, or else as best they can.
++    /// </summary>
++    /// <returns>How many were made, and what to tell them.</returns>
++    public (int Made, string Say) Make(Settler who, Craft craft, Point at, int count)
++    {
++        if (!_settlers.Contains(who) || count <= 0) return (0, "");
++        string room = Workrooms.Names[(int)craft.Fitting];
++        bool proper = _premises.Any(r => r.Fitting == craft.Fitting && Map.Distance(r.At, at) <= HireBoard.Near && MayUse(who, r));
++        if (!proper && craft.AtHome <= 0) return (0, RoomAt(craft.Fitting, at) is { } r ? $"A place here is {r.Fee} coins for the day." : $"That takes a {room}.");
++        double takes = proper ? 1 : craft.AtHome;
++        int made = (int)Math.Min(count, Math.Floor(who.Has(craft.From) / takes));
++        if (made <= 0) return (0, $"You have too little {Labour.Many[(int)craft.From]}.");
++        // What is made is never heavier than what it was made from, so it always fits.
++        who.Spend(craft.From, (int)Math.Ceiling(made * takes));
++        who.Take(craft.To, made);
++        return (made, proper ? $"{Labour.Count(craft.To, made)}." : $"{Labour.Count(craft.To, made)}, and some of it spoilt. A {room} wastes nothing.");
++    }
++}
+diff --git a/src/LivingWorld.Sim/Economy.cs b/src/LivingWorld.Sim/Economy.cs
+index 1ef2668..e762921 100644
+--- a/src/LivingWorld.Sim/Economy.cs
++++ b/src/LivingWorld.Sim/Economy.cs
+@@ -54,7 +54,8 @@ public sealed partial class World
+             if (p.Job == Job.Healer) _healers.Add(p);
+             if (p.Job == Job.Innkeeper) _inns.Add(p);
+         }
+-        _healerSlots = _healers.Count * 10;
++        _healerSlots = _healers.Count * Workrooms.PatientsAtHome;
++        ListPremises();
+         _innSlots = _inns.Count * 30;
+         // The town has good land for about a third of its people. Beyond that, farms get thinner.
+         double land = 0.34 * _startPeople;
+@@ -138,6 +139,7 @@ public sealed partial class World
+         }
+         else if (p.Job == Job.Smith && p.Stock < StockLimit(p.Job) && p.Inputs < SmithYield)
+             BuyInputs(p, purse, Good.Ore, SmithYield * 2 - p.Inputs, (int)(p.Price * 0.8));
++        FindRoom(p, purse);
+ 
+         if (p.ToolDays <= 0 && p.Job is (Job.Farmer or Job.Woodcutter or Job.Miner or Job.Builder)
+             && purse.Coins > 2 * AveragePrice[(int)Good.Tool] && Buy(p, purse, Good.Tool, 1) == 1)
+@@ -164,6 +166,7 @@ public sealed partial class World
+             effort *= p.ToolDays > 0 ? 1 : 0.65;
+             if (p.ToolDays > 0) p.ToolDays--;
+         }
++        effort *= RoomEffort(p);
+         int made = 0;
+         switch (p.Job)
+         {
+diff --git a/src/LivingWorld.Sim/Errands.cs b/src/LivingWorld.Sim/Errands.cs
+index 0e8f00f..6087394 100644
+--- a/src/LivingWorld.Sim/Errands.cs
++++ b/src/LivingWorld.Sim/Errands.cs
+@@ -20,7 +20,7 @@ public static class Errand
+ /// </summary>
+ public sealed partial class World
+ {
+-    static readonly JobKind[] ErrandKinds = { JobKind.Carriage, JobKind.Letters, JobKind.Firewood };
++    static readonly JobKind[] ErrandKinds = { JobKind.Carriage, JobKind.Letters, JobKind.Firewood, JobKind.Loaves, JobKind.NewTool };
+     readonly double[] _rates = Enumerable.Repeat(1.0, Enum.GetValues<JobKind>().Length).ToArray();
+     readonly int[] _papersUp = new int[Enum.GetValues<JobKind>().Length], _papersDone = new int[Enum.GetValues<JobKind>().Length];
+     readonly List<(JobKind Kind, int Client)> _papers = new();
+@@ -57,8 +57,8 @@ public sealed partial class World
+         ErrandsRun++;
+     }
+ 
+-    /// <summary>What is left of the pay when the wood for the door has been bought.</summary>
+-    double Gain(JobOffer o) => o.Kind == JobKind.Firewood ? o.Pay - o.Units * AveragePrice[(int)Good.Wood] : o.Pay;
++    /// <summary>What is left of the pay when whatever has to be bought for it has been.</summary>
++    double Gain(JobOffer o) => o.Kind is JobKind.Firewood or JobKind.Loaves or JobKind.NewTool ? o.Pay - o.Units * AveragePrice[(int)o.Goods] : o.Pay;
+ 
+     void ReadPapers()
+     {
+@@ -76,10 +76,14 @@ public sealed partial class World
+         var client = People[o.Client]; var theirs = Households[client.Household];
+         switch (o.Kind)
+         {
+-            case JobKind.Firewood:
+-                int got = Buy(p, home, Good.Wood, o.Units, (int)(o.Pay / o.Units));
+-                if (got < o.Units) { home.Wood += got; return false; }      // not enough to be had: what there was goes on their own fire
+-                theirs.Wood += got;
++            case JobKind.Firewood or JobKind.Loaves or JobKind.NewTool:
++                int got = Buy(p, home, o.Goods, o.Units, (int)(o.Pay / o.Units));
++                bool all = got == o.Units;
++                // Not enough to be had: what there was goes on their own fire or table.
++                if (o.Kind == JobKind.Firewood) (all ? theirs : home).Wood += got;
++                else if (o.Kind == JobKind.Loaves) (all ? theirs : home).Bread += got;
++                else if (all) client.ToolDays = 60;
++                if (!all) return false;
+                 break;
+             case JobKind.Carriage: BuyLoad(o); client.Inputs += o.Units; break;
+             case JobKind.Letters: foreach (int friend in Missed(client).Take(o.Units)) HandOver(client, People[friend]); break;
+@@ -89,7 +93,7 @@ public sealed partial class World
+         PayWithTax(p, o.Pay);
+         p.EarnedToday = earned;         // odd jobs do not hide how badly a trade is doing from those who weigh it up
+         Served(o);
+-        Note(p, o.Kind switch { JobKind.Firewood => $"brings {client.Name} firewood", JobKind.Carriage => $"carries a load for {client.Name}", _ => $"takes letters round for {client.Name}" } + $" for {o.Pay}");
++        Note(p, o.Kind switch { JobKind.Firewood => $"brings {client.Name} firewood", JobKind.Loaves => $"brings {client.Name} bread", JobKind.NewTool => $"brings {client.Name} a new tool", JobKind.Carriage => $"carries a load for {client.Name}", _ => $"takes letters round for {client.Name}" } + $" for {o.Pay}");
+         return true;
+     }
+ 
+diff --git a/src/LivingWorld.Sim/HireBoard.cs b/src/LivingWorld.Sim/HireBoard.cs
+index fb2aea3..8c49a55 100644
+--- a/src/LivingWorld.Sim/HireBoard.cs
++++ b/src/LivingWorld.Sim/HireBoard.cs
+@@ -1,6 +1,6 @@
+ namespace LivingWorld.Sim;
+ 
+-public enum JobKind { Firewood, WallStone, WallWork, RaiseHouse, Carriage, Letters, Tending }
++public enum JobKind { Firewood, WallStone, WallWork, RaiseHouse, Carriage, Letters, Tending, Loaves, NewTool }
+ 
+ /// <summary>
+ /// A paper on the hire board: someone in the town who needs something done today, and what they will pay. Each one is
+@@ -19,6 +19,8 @@ public sealed record JobOffer(JobKind Kind, Profession Profession, int Grade, in
+     public (Stuff What, int Count)? Brings => Kind switch
+     {
+         JobKind.Firewood => (Stuff.Log, Units),
++        JobKind.Loaves => (Stuff.Bread, Units),
++        JobKind.NewTool => (Stuff.Tool, Units),
+         JobKind.WallStone => (Stuff.Block, Units),
+         JobKind.WallWork => (Stuff.Block, Units * HireBoard.BlocksPerDay),
+         JobKind.RaiseHouse => (Stuff.Plank, Units * HireBoard.PlanksPerDay),
+@@ -121,6 +123,8 @@ public sealed partial class World
+         Put(JobKind.Letters, Profession.Communication, People.Count);
+         Put(JobKind.Firewood, Profession.Resources, People.Count);
+         Put(JobKind.WallStone, Profession.Resources, HireBoard.StonesForWall.Length);
++        Put(JobKind.Loaves, Profession.Food, People.Count);
++        Put(JobKind.NewTool, Profession.Making, People.Count);
+         Put(JobKind.Tending, Profession.Medical, People.Count);
+         return board;
+     }
+@@ -158,6 +162,19 @@ public sealed partial class World
+                 long pay = (long)(need * AveragePrice[(int)Good.Wood] * HireBoard.ToTheDoor + 60 * GoingRate(kind));
+                 return Affords(pay) ? new JobOffer(kind, Profession.Resources, 1, client, 0, need, -1, Good.Wood, pay, 24, $"{p.Name} wants {need} logs brought to the door") : null;
+             }
++            case JobKind.Loaves:
++            {
++                int daily = BreadPerDay(home), need = daily * 3 - home.Bread;
++                if (home.Bread >= daily * 2 || !IsShopper(p)) return null;
++                long pay = (long)(need * AveragePrice[(int)Good.Bread] * HireBoard.ToTheDoor + 60 * GoingRate(kind));
++                return Affords(pay) ? new JobOffer(kind, Profession.Food, need <= 12 ? 1 : need <= 24 ? 2 : 3, client, 0, need, -1, Good.Bread, pay, 12, $"{p.Name} wants {need} loaves for the family") : null;
++            }
++            case JobKind.NewTool:
++            {
++                if (p.ToolDays > 0 || p.Job is not (Job.Farmer or Job.Woodcutter or Job.Miner or Job.Builder)) return null;
++                long pay = (long)(AveragePrice[(int)Good.Tool] * HireBoard.ToTheDoor + 60 * GoingRate(kind));
++                return Affords(pay) ? new JobOffer(kind, Profession.Making, 1, client, 0, 1, -1, Good.Tool, pay, 48, $"{p.Name}, a {p.Job.ToString().ToLower()}, has worn out their tool and wants a new one") : null;
++            }
+             case JobKind.RaiseHouse:
+             {
+                 if (home.Members[0] != p.Id || SiteOf(home) is not { } site) return null;
+@@ -291,6 +308,8 @@ public sealed partial class World
+         return c.Offer.Kind switch
+         {
+             JobKind.Firewood => $"Bring {c.Offer.Units} logs to {name}'s house",
++            JobKind.Loaves => $"Bring {c.Offer.Units} loaves to {name}'s house",
++            JobKind.NewTool => $"Bring a tool to {name}'s house",
+             JobKind.WallStone => $"Bring {c.Offer.Units} blocks to the wall by the east gate",
+             JobKind.WallWork => $"Bring {c.Offer.Units * HireBoard.BlocksPerDay} blocks to the wall by the east gate and lay them",
+             JobKind.RaiseHouse => $"Bring {c.Offer.Units * HireBoard.PlanksPerDay} planks to {name}'s plot and build",
+@@ -324,6 +343,14 @@ public sealed partial class World
+                 who.Spend(Stuff.Log, offer.Units);
+                 Households[People[offer.Client].Household].Wood += offer.Units;
+                 return Finish(c, "The wood is stacked by the door.");
++            case JobKind.Loaves:
++                who.Spend(Stuff.Bread, offer.Units);
++                Households[People[offer.Client].Household].Bread += offer.Units;
++                return Finish(c, "The bread is on the table.");
++            case JobKind.NewTool:
++                who.Spend(Stuff.Tool, 1);
++                People[offer.Client].ToolDays = 60;
++                return Finish(c, "They try the edge with a thumb, and nod.");
+             case JobKind.WallStone:
+                 who.Spend(Stuff.Block, offer.Units);
+                 _wallWork += offer.Units * HireBoard.BlockPrice / (double)HireBoard.WallWage;        // as much wall as the same coin buys in wages
+@@ -435,7 +462,7 @@ public sealed partial class World
+             JobKind.WallStone or JobKind.WallWork => false,
+             JobKind.Letters => c._stops.Count == 0,
+             JobKind.RaiseHouse => Houses[c.Site] is var h && (h.Stage == House.Finished || h.Household != c.Payer),
+-            JobKind.Firewood => Households[People[c.Offer.Client].Household].Members.Count == 0,
++            JobKind.Firewood or JobKind.Loaves => Households[People[c.Offer.Client].Household].Members.Count == 0,
+             _ => !People[c.Offer.Client].Alive
+         };
+         if (!off) return false;
+diff --git a/src/LivingWorld.Sim/Map.cs b/src/LivingWorld.Sim/Map.cs
+index 90227e8..cf7fb9e 100644
+--- a/src/LivingWorld.Sim/Map.cs
++++ b/src/LivingWorld.Sim/Map.cs
+@@ -67,7 +67,7 @@ public sealed partial class World
+         return house >= 0 ? PlotOf(Houses[house]).At : Map.Scatter(p.Household % 200, new(-330, -880), 5);   // tents outside the walls
+     }
+ 
+-    Point WorkplaceOf(Person p) => p.ErrandDay == Day && p.Errand >= 0 ? HomeOf(People[p.Errand]) : p.Job switch
++    Point WorkplaceOf(Person p) => p.ErrandDay == Day && p.Errand >= 0 ? HomeOf(People[p.Errand]) : p.RoomDay == Day && p.Room >= 0 ? Premises[p.Room].At : p.Job switch
+     {
+         Job.Farmer => Map.Scatter(p.Id % 6000, Map.Farms, 7.5),
+         Job.Woodcutter => Map.Scatter(p.Id % 1500, Map.Forest, 9),
+diff --git a/src/LivingWorld.Sim/Model.cs b/src/LivingWorld.Sim/Model.cs
+index 93fe473..9e0b4ac 100644
+--- a/src/LivingWorld.Sim/Model.cs
++++ b/src/LivingWorld.Sim/Model.cs
+@@ -34,6 +34,7 @@ public sealed class Person
+     public int JailDays;
+     public Place Place, LastPlace;
+     public int BuildSite = -1;      // builders: the house they are working on today
++    public int Room = -1, RoomDay = -1;         // the premises they work in, and the day that was arranged for
+     public int Errand = -1, ErrandDay = -1;     // whom they did a job for, and when
+     public int TripStart;           // carters: day they set out
+ 
+diff --git a/src/LivingWorld.Sim/Premises.cs b/src/LivingWorld.Sim/Premises.cs
+new file mode 100644
+index 0000000..cadcebf
+--- /dev/null
++++ b/src/LivingWorld.Sim/Premises.cs
+@@ -0,0 +1,292 @@
++namespace LivingWorld.Sim;
++
++/// <summary>What a room is fitted with, which decides what can be done in it.</summary>
++public enum Fitting { Oven, Forge, Infirmary }
++
++/// <summary>The numbers behind premises, all in one place.</summary>
++public static class Workrooms
++{
++    public const int Kinds = 3;
++    public static readonly string[] Names = { "bakehouse", "smithy", "infirmary" };
++    /// <summary>How much of a day's work gets done at the hearth at home, and how much in a proper room.</summary>
++    public const double AtHome = 0.72, InRoom = 1.12;
++    public const int PatientsAtHome = 7, PatientsInRoom = 12;
++    /// <summary>What it costs a household to fit one out: logs, bought at the market, and a builder's pay. A further place in it costs half.</summary>
++    public static readonly int[] Logs = { 8, 10, 6 }, Labour = { 3000, 4500, 2500 };
++    public const int Places = 2, MostPlaces = 6;
++    /// <summary>Someone builds if they expect it to pay for itself within this many days, and can spare it: they keep this share of their coins.</summary>
++    public const int PaysBackIn = 70;
++    public const double KeepsBack = 0.4;
++    /// <summary>What the town's charter asks of every place in a workroom each day. It is what makes an empty one worth giving up.</summary>
++    public const int Rate = 8;
++    /// <summary>A room is given up when it has been emptier than this for a while.</summary>
++    public const double TooEmpty = 0.2;
++    public const int LowestFee = 10, HighestFee = 800, FirstFee = 60;
++    public const double FeeStep = 0.05;
++    /// <summary>What a metre's walk is worth, in coins, to someone choosing between two rooms.</summary>
++    public const double MetreCosts = 0.04;
++
++    public static Fitting? For(Job j) => j switch { Job.Baker => Fitting.Oven, Job.Smith => Fitting.Forge, Job.Healer => Fitting.Infirmary, _ => null };
++}
++
++/// <summary>
++/// A room with the gear for a trade in it. Whoever fitted it out works there for nothing and lets the other places by
++/// the day. It stands in a house, or where a settler built it.
++/// </summary>
++public sealed class Premise
++{
++    public int Id { get; init; }
++    public Fitting Fitting { get; init; }
++    /// <summary>The house it is in, or -1 for one a settler set up on open ground.</summary>
++    public int House { get; init; } = -1;
++    public Point At { get; init; }
++    /// <summary>The household that owns it, or -1: then it is a settler's, or the town's if <see cref="Settler"/> is null too.</summary>
++    public int Owner { get; internal set; } = -1;
++    public Settler? Settler { get; internal set; }
++    public bool TownOwned => Owner < 0 && Settler == null;
++    public int Places { get; internal set; }
++    /// <summary>What a day in it costs anyone but the owner.</summary>
++    public int Fee { get; internal set; }
++    public int Used { get; internal set; }
++    /// <summary>How many of those in it today pay for their place.</summary>
++    public int Let { get; internal set; }
++    public long Taken { get; internal set; }
++    /// <summary>How full it has been lately, from 0 to 1.</summary>
++    public double Busy { get; internal set; } = 0.5;
++    /// <summary>False once it has been given up. The record stays, so that numbers keep their meaning.</summary>
++    public bool Stands { get; internal set; } = true;
++    internal readonly List<Settler> Paid = new();       // settlers who have paid for today
++    internal int PaidDay = -1;
++}
++
++/// <summary>
++/// Where work is done. Anyone can bake at a hearth, but an oven bakes half as much again, so those without one rent
++/// a place in somebody's, those with coins to spare fit out their own when rents are high, and a room nobody comes
++/// to is given up. How many there are, where, and what they charge is nobody's plan.
++/// </summary>
++public sealed partial class World
++{
++    readonly List<Premise> _premises = new();
++    readonly List<Premise>[] _rooms = Enumerable.Range(0, Workrooms.Kinds).Select(_ => new List<Premise>()).ToArray();   // those open today
++    readonly int[] _without = new int[Workrooms.Kinds];         // how many looked for a place today and found none worth it
++
++    public IReadOnlyList<Premise> Premises => _premises;
++
++    /// <summary>Whether it can be worked in: standing, and the house round it whole. A siege that burns houses takes their workrooms too.</summary>
++    public bool Usable(Premise r) => r.Stands && (r.House < 0 || Houses[r.House].Stage == House.Finished);
++
++    /// <summary>The town as it is found: about every third household of a trade has its own room.</summary>
++    void FoundPremises()
++    {
++        int n = 0;
++        foreach (var p in People)
++            if (p.Side == Side.Town && Workrooms.For(p.Job) is { } f && Households[p.Household].House >= 0 && ++n % 3 == 0 && RoomOf(p.Household, f) == null)
++                AddRoom(f, p.Household, Workrooms.Places);
++    }
++
++    Premise AddRoom(Fitting f, int household, int places)
++    {
++        int house = Households[household].House;
++        var r = new Premise { Id = _premises.Count, Fitting = f, House = house, At = PlotOf(Houses[house]).At, Owner = household, Places = places, Fee = GoingFee(f) };
++        _premises.Add(r);
++        return r;
++    }
++
++    /// <summary>What a day's place goes for: the middle of what is asked, as anyone who asks around would hear.</summary>
++    public int GoingFee(Fitting f)
++    {
++        var fees = _rooms[(int)f].ConvertAll(r => r.Fee);
++        if (fees.Count == 0) return Workrooms.FirstFee;
++        fees.Sort();
++        return fees[fees.Count / 2];
++    }
++
++    Premise? RoomOf(int household, Fitting f)
++    {
++        foreach (var r in _premises) if (r.Stands && r.Owner == household && r.Fitting == f) return r;
++        return null;
++    }
++
++    /// <summary>Before dawn, with the market: which rooms are open today.</summary>
++    void ListPremises()
++    {
++        if (_premises.Count == 0 && Day == 0) FoundPremises();
++        for (int f = 0; f < Workrooms.Kinds; f++) { _rooms[f].Clear(); _without[f] = 0; }
++        foreach (var r in _premises)
++        {
++            r.Used = r.Let = 0;
++            if (Usable(r)) _rooms[(int)r.Fitting].Add(r);
++        }
++    }
++
++    /// <summary>What a day in a proper room is worth to someone: the difference it makes to what they earn.</summary>
++    double RoomWorth(Person p) => Math.Max(150, p.Income) * (Workrooms.InRoom / Workrooms.AtHome - 1) * 0.75;
++
++    /// <summary>In the morning: their own room if they have one, or the best of a few they know of, if it is worth its price and the walk.</summary>
++    void FindRoom(Person p, Household purse)
++    {
++        if (Workrooms.For(p.Job) is not { } f || p.Job != Job.Healer && (p.Inputs <= 0 || p.Stock >= StockLimit(p.Job))) return;
++        var rooms = _rooms[(int)f];
++        Premise? best = null; double bestCost = RoomWorth(p);
++        foreach (var r in rooms)
++            if (r.Owner == p.Household && r.Used < r.Places) { best = r; break; }
++        if (best == null && rooms.Count > 0)
++        {
++            var home = HomeOf(p);
++            for (int i = 0; i < 8; i++)
++            {
++                var r = rooms[_rng.Next(rooms.Count)];
++                double cost = r.Fee + Map.Distance(home, r.At) * Workrooms.MetreCosts;
++                if (r.Used < r.Places && cost < bestCost && purse.Coins >= r.Fee) { best = r; bestCost = cost; }
++            }
++        }
++        p.RoomDay = Day; p.Room = -1;
++        if (best == null) { _without[(int)f]++; return; }
++        best.Used++;
++        if (best.Owner != p.Household)
++        {
++            purse.Coins -= best.Fee; p.EarnedToday -= best.Fee;
++            PayOwner(best, best.Fee);
++            best.Let++;
++        }
++        p.Room = best.Id;
++        if (p.Job == Job.Healer) _healerSlots += Workrooms.PatientsInRoom - Workrooms.PatientsAtHome;
++        Note(p, best.Owner == p.Household ? $"works in the family's {Workrooms.Names[(int)f]}" : $"takes a place in a {Workrooms.Names[(int)f]} for {best.Fee}");
++    }
++
++    double RoomEffort(Person p) => Workrooms.For(p.Job) == null ? 1 : p.RoomDay == Day && p.Room >= 0 ? Workrooms.InRoom : Workrooms.AtHome;
++
++    /// <summary>The takings go to whoever owns the room, less the town's sixteenth. A room without an owner is the town's.</summary>
++    void PayOwner(Premise r, long fee)
++    {
++        r.Taken += fee;
++        long tax = r.TownOwned ? 0 : fee / 16;
++        Treasury += r.TownOwned ? fee : tax;
++        if (r.Settler != null) r.Settler.Pay(fee - tax);
++        else if (r.Owner >= 0) Households[r.Owner].Coins += fee - tax;
++    }
++
++    void PremisesEndDay()
++    {
++        foreach (var r in _premises)
++        {
++            if (!r.Stands) continue;
++            if (r.Owner >= 0 && Households[r.Owner].Members.Count == 0) r.Owner = -1;      // nobody left: it falls to the town
++            if (!Usable(r)) continue;
++            double full = (double)r.Used / r.Places;
++            r.Busy += (full - r.Busy) / 10;
++            // Full of paying hands: ask for more. Half empty: ask for less.
++            if (full >= 0.99 && r.Let > 0) r.Fee += Math.Max(1, (int)(r.Fee * Workrooms.FeeStep));
++            else if (full < 0.5 && (r.Settler == null || r.Let > 0)) r.Fee = (int)(r.Fee * (1 - Workrooms.FeeStep));
++            r.Fee = Math.Clamp(r.Fee, Workrooms.LowestFee, Workrooms.HighestFee);
++            if (r.Owner >= 0) { long rate = Math.Min(Households[r.Owner].Coins, Workrooms.Rate * r.Places); Households[r.Owner].Coins -= rate; Treasury += rate; }
++            if (r.Settler != null || r.Busy > Workrooms.TooEmpty) continue;
++            r.Stands = false;
++        }
++        foreach (var p in People)
++            if ((p.Id + Day) % 10 == 0 && p.Alive && p.Side == Side.Town && !p.Sick && p.JailDays == 0 && Workrooms.For(p.Job) is { } f) ThinkOfRoom(p, f);
++    }
++
++    /// <summary>Now and then someone in a trade reckons up what a room of their own, or a bigger one, would bring in.</summary>
++    void ThinkOfRoom(Person p, Fitting f)
++    {
++        var home = Households[p.Household];
++        if (home.House < 0 || p.RoomDay != Day) return;        // only those who went looking this morning know what it costs
++        var own = RoomOf(home.Id, f);
++        double spare = home.Coins * (1 - Workrooms.KeepsBack);
++        // Others will come if there are more in the trade today than there are places for them.
++        bool wanted = _without[(int)f] > 0 && _rooms[(int)f].Sum(r => r.Places - r.Used) < _without[(int)f];
++        double rent = wanted ? GoingFee(f) : 0;
++        if (own != null)
++        {
++            if (own.Busy < 0.9 || own.Places >= Workrooms.MostPlaces || !wanted) return;
++            double half = Cost(f) * 0.5;
++            if (half > spare || half > rent * Workrooms.PaysBackIn) return;
++            if (FitOut(p, home, f, 0.5)) { own.Places++; Note(p, $"makes room for one more in the {Workrooms.Names[(int)f]}"); }
++            return;
++        }
++        // An old room of the town's is cheaper than a new one, if there is one to be had.
++        foreach (var r in _rooms[(int)f])
++        {
++            if (!r.TownOwned || Cost(f) * 0.5 > spare) continue;
++            long price = (long)(Cost(f) * 0.5);
++            home.Coins -= price; Treasury += price; r.Owner = home.Id;
++            Note(p, $"buys a {Workrooms.Names[(int)f]} from the town");
++            return;
++        }
++        double saves = p.Room >= 0 ? (_premises[p.Room].Owner == home.Id ? 0 : _premises[p.Room].Fee) : RoomWorth(p);
++        if (Cost(f) > spare || Cost(f) > (saves + rent * (Workrooms.Places - 1)) * Workrooms.PaysBackIn) return;
++        if (!FitOut(p, home, f, 1)) return;
++        AddRoom(f, home.Id, Workrooms.Places);
++        Note(p, $"fits out a {Workrooms.Names[(int)f]} at home");
++        Log("town", $"{p.Name} opens a {Workrooms.Names[(int)f]}.");
++    }
++
++    double Cost(Fitting f) => Workrooms.Logs[(int)f] * AveragePrice[(int)Good.Wood] + Workrooms.Labour[(int)f];
++
++    /// <summary>Buys the timber and pays a builder. False if there is no timber or no builder to be had.</summary>
++    bool FitOut(Person p, Household home, Fitting f, double share)
++    {
++        Person? builder = null;
++        for (int i = 0; i < 60 && builder == null; i++)
++            if (People[_rng.Next(People.Count)] is { Alive: true, Job: Job.Builder, Side: Side.Town, Household: >= 0 } b) builder = b;
++        if (builder == null) return false;
++        int logs = (int)Math.Ceiling(Workrooms.Logs[(int)f] * share);
++        int got = Buy(p, home, Good.Wood, logs, (int)(AveragePrice[(int)Good.Wood] * 1.5));
++        long pay = (long)(Workrooms.Labour[(int)f] * share);
++        if (got < logs || home.Coins < pay) { home.Wood += got; return false; }
++        home.Coins -= pay; PayWithTax(builder, pay);
++        return true;
++    }
++
++    // ---- settlers ----
++
++    /// <summary>A settler opens a room where they have built the gear for it. Townsfolk of the trade may come and rent a place.</summary>
++    public Premise? OpenRoom(Settler who, Fitting f, Point at, int places = Workrooms.Places)
++    {
++        if (!_settlers.Contains(who) || !Enum.IsDefined(f)) return null;
++        foreach (var r in _premises) if (r.Stands && r.Settler == who && Map.Distance(r.At, at) < 3) return null;
++        var room = new Premise { Id = _premises.Count, Fitting = f, At = at, Settler = who, Places = Math.Clamp(places, 1, Workrooms.MostPlaces), Fee = GoingFee(f) };
++        _premises.Add(room);
++        who.Touch();
++        return room;
++    }
++
++    /// <summary>Closes a settler's own room, as when its gear is taken down.</summary>
++    public bool CloseRoom(Settler who, Premise r)
++    {
++        if (r.Settler != who || !r.Stands || !_premises.Contains(r)) return false;
++        r.Stands = false; who.Touch();
++        return true;
++    }
++
++    /// <summary>Sets what a settler asks for a day in their room. It drifts from there with how full the room is, as everyone's does.</summary>
++    public bool SetFee(Settler who, Premise r, int fee)
++    {
++        if (r.Settler != who || !r.Stands) return false;
++        r.Fee = Math.Clamp(fee, Workrooms.LowestFee, Workrooms.HighestFee); who.Touch();
++        return true;
++    }
++
++    /// <summary>The room of a kind someone is standing at, or null.</summary>
++    public Premise? RoomAt(Fitting f, Point at)
++    {
++        Premise? best = null; double near = HireBoard.Near;
++        foreach (var r in _premises)
++            if (r.Fitting == f && Usable(r) && Map.Distance(r.At, at) is var d && d <= near) { best = r; near = d; }
++        return best;
++    }
++
++    /// <summary>Whether a settler may work in a room today: it is theirs, or they have paid.</summary>
++    public bool MayUse(Settler who, Premise r) => Usable(r) && (r.Settler == who || r.PaidDay == Day && r.Paid.Contains(who));
++
++    /// <summary>Pays for a place in somebody's room for the rest of today. False if it is full, shut, or more than they have.</summary>
++    public bool RentRoom(Settler who, Premise r)
++    {
++        if (!_settlers.Contains(who) || !_premises.Contains(r) || !Usable(r) || MayUse(who, r) || r.Used >= r.Places || who.Coins < r.Fee) return false;
++        if (r.PaidDay != Day) { r.Paid.Clear(); r.PaidDay = Day; }
++        who.Pay(-r.Fee); PayOwner(r, r.Fee);
++        r.Used++; r.Let++; r.Paid.Add(who);
++        return true;
++    }
++}
+diff --git a/src/LivingWorld.Sim/Professions.cs b/src/LivingWorld.Sim/Professions.cs
+index 6ebe361..dd72925 100644
+--- a/src/LivingWorld.Sim/Professions.cs
++++ b/src/LivingWorld.Sim/Professions.cs
+@@ -10,7 +10,7 @@ public static class Professions
+     public static readonly string[] Names = { "Transportation", "Infrastructure", "Information", "Communication", "Food", "Hospitality", "Resources", "Textiles and leather", "Medical", "Making", "Commerce and law" };
+ 
+     /// <summary>The professions the hire board has work for so far. The rest wait for the systems their work needs.</summary>
+-    public static bool HasWork(Profession p) => p is Profession.Transportation or Profession.Infrastructure or Profession.Communication or Profession.Resources or Profession.Medical;
++    public static bool HasWork(Profession p) => p is Profession.Transportation or Profession.Infrastructure or Profession.Communication or Profession.Resources or Profession.Medical or Profession.Food or Profession.Making;
+ 
+     /// <summary>Jobs come in three grades. Anyone may do the first. The others are for those who have made it their profession, from these levels up.</summary>
+     public const int Grades = 3;
+diff --git a/src/LivingWorld.Sim/Trades.cs b/src/LivingWorld.Sim/Trades.cs
+index 47e9a61..6e29ff2 100644
+--- a/src/LivingWorld.Sim/Trades.cs
++++ b/src/LivingWorld.Sim/Trades.cs
+@@ -1,7 +1,7 @@
+ namespace LivingWorld.Sim;
+ 
+ /// <summary>What a settler can gather, make and carry. Coins are not stuff: they are part of the world's one sum of money.</summary>
+-public enum Stuff { Log, Plank, Stone, Block, Ore }
++public enum Stuff { Log, Plank, Stone, Block, Ore, Grain, Bread, Tool }
+ 
+ /// <summary>The lines of work a settler gets better at by doing them. Two of the game's professions, to begin with.</summary>
+ public enum Calling { Resources, Infrastructure }
+@@ -12,14 +12,14 @@ public enum Calling { Resources, Infrastructure }
+ /// </summary>
+ public static class Labour
+ {
+-    public const int Kinds = 5, Callings = 2;
+-    public static readonly string[] One = { "log", "plank", "stone", "block", "lump of ore" };
+-    public static readonly string[] Many = { "logs", "planks", "stone", "blocks", "ore" };
++    public const int Kinds = 8, Callings = 2;
++    public static readonly string[] One = { "log", "plank", "stone", "block", "lump of ore", "sack of grain", "loaf", "tool" };
++    public static readonly string[] Many = { "logs", "planks", "stone", "blocks", "ore", "sacks of grain", "loaves", "tools" };
+     public static readonly string[] CallingNames = { "Resources", "Infrastructure" };
+     public static string Count(Stuff what, int n) => $"{n} {(n == 1 ? One : Many)[(int)what]}";
+ 
+     /// <summary>Kilograms each, and how much one settler can carry on their back and in a handcart.</summary>
+-    public static readonly int[] Weight = { 10, 3, 9, 8, 5 };
++    public static readonly int[] Weight = { 10, 3, 9, 8, 5, 4, 1, 3 };
+     public const int CarryLimit = 400;
+ 
+     /// <summary>What a newcomer brings to the town: enough sawn timber and cut stone to make a start.</summary>
+@@ -257,7 +257,9 @@ public sealed partial class World
+     }
+ 
+     /// <summary>The good a stallholder counts something as, or null if nobody at the market deals in it.</summary>
+-    public static Good? GoodOf(Stuff what) => what switch { Stuff.Log or Stuff.Plank => Good.Wood, Stuff.Ore => Good.Ore, _ => null };
++    public static Good? GoodOf(Stuff what) => what switch { Stuff.Log or Stuff.Plank => Good.Wood, Stuff.Ore => Good.Ore, Stuff.Grain => Good.Grain, Stuff.Bread => Good.Bread, Stuff.Tool => Good.Tool, _ => null };
++    /// <summary>The thing a stallholder hands over for one unit of their good, or null if a settler has no use for it yet.</summary>
++    public static Stuff? StuffOf(Good good) => good switch { Good.Wood => Stuff.Log, Good.Ore => Stuff.Ore, Good.Grain => Stuff.Grain, Good.Bread => Stuff.Bread, Good.Tool => Stuff.Tool, _ => null };
+     /// <summary>How many make one unit of the stallholder's good: planks go by the pair, being half a log each.</summary>
+     public static int Bundle(Stuff what) => what == Stuff.Plank ? Labour.PlanksPerLog : 1;
+     /// <summary>What a stallholder gives for one unit brought to them, before the town takes its sixteenth of the sale.</summary>
+@@ -276,7 +278,7 @@ public sealed partial class World
+         if (stalls.Count == 0) return null;
+         // Up to eight stallholders standing next to one another, a different eight for each stall and each day.
+         uint first = ((uint)stall * 7919u + (uint)Day * 104729u) % (uint)stalls.Count;
+-        int pays(Person s) => PaysFor(g == Good.Ore ? Stuff.Ore : Stuff.Log, s.Price);
++        int pays(Person s) => PaysFor(StuffOf(g) ?? Stuff.Log, s.Price);
+         for (int i = 0; i < Math.Min(8, stalls.Count); i++)
+         {
+             var s = stalls[(int)((first + (uint)i) % (uint)stalls.Count)];
+@@ -327,7 +329,7 @@ public sealed partial class World
+     /// <returns>How many were bought, and what they cost.</returns>
+     public (int Units, long Cost) BuyFrom(Settler who, int seller, Stuff what, int units)
+     {
+-        if (!_settlers.Contains(who) || seller < 0 || seller >= People.Count || what is not (Stuff.Log or Stuff.Ore) || GoodOf(what) is not { } g) return (0, 0);
++        if (!_settlers.Contains(who) || seller < 0 || seller >= People.Count || GoodOf(what) is not { } g || StuffOf(g) != what) return (0, 0);
+         var s = People[seller];
+         if (!s.Alive || s.Side != Side.Town || s.Sells != g || s.JailDays > 0 || s.Price <= 0) return (0, 0);
+         long n = Math.Min(Math.Min(units, s.Stock), Math.Min(who.Coins / s.Price, who.RoomFor(what)));
+diff --git a/src/LivingWorld.Sim/World.cs b/src/LivingWorld.Sim/World.cs
+index 24f56dc..2dced8e 100644
+--- a/src/LivingWorld.Sim/World.cs
++++ b/src/LivingWorld.Sim/World.cs
+@@ -136,6 +136,7 @@ public sealed partial class World
+         FillGranary();
+         TownEndDay();
+         Careers();
++        PremisesEndDay();
+         if (_trollsEnabled) TrollsEndDay();
+         RecordDay();
+     }
+diff --git a/tests/LivingWorld.Tests/PremisesTests.cs b/tests/LivingWorld.Tests/PremisesTests.cs
+new file mode 100644
+index 0000000..a805091
+--- /dev/null
++++ b/tests/LivingWorld.Tests/PremisesTests.cs
+@@ -0,0 +1,135 @@
++using LivingWorld.Sim;
++
++namespace LivingWorld.Tests;
++
++public class PremisesAndCrafts
++{
++    static World Morning(int days = 0, int trolls = 0, ulong seed = 1)
++    {
++        var w = new World(new WorldOptions { Seed = seed, People = 3000, Trolls = trolls });
++        w.RunDays(days);
++        while (w.Hour != 9) w.StepHour();
++        return w;
++    }
++    static Settler Rich(World w) => w.Settle(20_000);
++
++    [Fact]
++    public void People_work_in_rooms_they_own_or_pay_for_and_no_room_is_overfull()
++    {
++        var w = Morning(5);
++        int renting = 0, own = 0;
++        foreach (var p in w.People.Where(p => p.Alive && p.RoomDay == w.Day && p.Room >= 0))
++        {
++            var r = w.Premises[p.Room];
++            Assert.Equal(Workrooms.For(p.Job), r.Fitting);
++            if (r.Owner == p.Household) own++; else renting++;
++        }
++        Assert.True(own > 10 && renting > 10, $"{own} own, {renting} rent");
++        Assert.All(w.Premises, r => Assert.InRange(r.Used, 0, r.Places));
++    }
++
++    [Fact]
++    public void Rooms_are_opened_and_given_up_and_the_fees_part_ways_while_the_books_stay_straight()
++    {
++        var w = new World(new WorldOptions { Seed = 2, People = 3000, Trolls = 200 });
++        w.RunDays(1);
++        int first = w.Premises.Count;
++        for (int d = 0; d < 120; d++) { w.RunDays(1); Assert.Equal(w.CoinsAtStart, w.CountCoins()); Assert.All(w.Households, h => Assert.True(h.Coins >= 0)); }
++        Assert.True(w.Premises.Count > first + 5, "nobody opened a room");
++        Assert.Contains(w.Premises, r => !r.Stands);
++        Assert.True(w.Premises.Where(r => r.Stands).Select(r => r.Fee).Distinct().Count() > 5);
++    }
++
++    [Fact]
++    public void Same_seed_same_rooms()
++    {
++        World a = Morning(30, 120), b = Morning(30, 120);
++        Assert.Equal(a.Premises.Select(r => (r.Owner, r.Fee, r.Places, r.Stands)), b.Premises.Select(r => (r.Owner, r.Fee, r.Places, r.Stands)));
++        Assert.Equal(a.Fingerprint(), b.Fingerprint());
++    }
++
++    [Fact]
++    public void A_burnt_house_takes_its_room_with_it_until_it_is_rebuilt()
++    {
++        var w = Morning();
++        var r = w.Premises.First(r => r.House >= 0);
++        Assert.True(w.Usable(r));
++        w.Houses[r.House].Stage = 1;
++        Assert.False(w.Usable(r));
++        Assert.False(w.RentRoom(Rich(w), r));
++        w.Houses[r.House].Stage = House.Finished;
++        Assert.True(w.Usable(r));
++    }
++
++    [Fact]
++    public void A_place_is_paid_for_by_the_day_and_the_owner_has_the_coins()
++    {
++        var w = Morning(8);
++        var s = Rich(w);
++        var r = w.Premises.First(r => w.Usable(r) && r.Used < r.Places && r.Owner >= 0);
++        long owner = w.Households[r.Owner].Coins, mine = s.Coins; int fee = r.Fee;
++        Assert.False(w.MayUse(s, r));
++        Assert.True(w.RentRoom(s, r));
++        Assert.True(w.MayUse(s, r));
++        Assert.False(w.RentRoom(s, r));
++        Assert.Equal((mine - fee, owner + fee - fee / 16), (s.Coins, w.Households[r.Owner].Coins));
++        for (int h = 0; h < 24; h++) w.StepHour();
++        Assert.False(w.MayUse(s, r));
++        Assert.False(w.RentRoom(w.Settle(), r));                // not a coin to their name
++        Assert.Equal(w.CoinsAtStart, w.CountCoins());
++    }
++
++    [Fact]
++    public void A_smithy_is_needed_for_a_tool_and_an_oven_saves_grain()
++    {
++        var w = Morning();
++        var s = Rich(w); var field = new Point(300, -2000);
++        s.Take(Stuff.Ore, 3); s.Take(Stuff.Grain, 30);
++        Assert.Equal(0, w.Make(s, Craft.Forge, field, 1).Made);
++        Assert.Equal(10, w.Make(s, Craft.Bake, field, 10).Made);
++        Assert.Equal((15, 10), (s.Has(Stuff.Grain), s.Has(Stuff.Bread)));
++        Assert.NotNull(w.OpenRoom(s, Fitting.Forge, field)); Assert.NotNull(w.OpenRoom(s, Fitting.Oven, new Point(305, -2000)));
++        Assert.Null(w.OpenRoom(s, Fitting.Oven, field));        // two rooms on one spot
++        Assert.Equal(3, w.Make(s, Craft.Forge, field, 9).Made);
++        Assert.Equal(15, w.Make(s, Craft.Bake, field, 99).Made);
++        Assert.Equal((0, 0, 25, 3), (s.Has(Stuff.Grain), s.Has(Stuff.Ore), s.Has(Stuff.Bread), s.Has(Stuff.Tool)));
++        Assert.Equal(0, w.Make(s, Craft.Bake, field, 5).Made);
++        Assert.Equal(0, w.Make(new Settler(), Craft.Bake, field, 5).Made);
++    }
++
++    [Fact]
++    public void Townsfolk_come_and_pay_for_a_place_in_a_settlers_bakehouse_if_the_price_is_right()
++    {
++        var w = Morning();
++        var s = w.Settle();
++        var room = w.OpenRoom(s, Fitting.Oven, new Point(40, 40), 6)!;
++        long before = 0;
++        for (int d = 0; d < 20; d++) { w.SetFee(s, room, Workrooms.LowestFee); w.RunDays(1); }
++        Assert.True(s.Coins > before, "nobody came");
++        long cheap = s.Coins;
++        for (int d = 0; d < 20; d++) { w.SetFee(s, room, Workrooms.HighestFee); w.RunDays(1); }
++        Assert.Equal(cheap, s.Coins);
++        Assert.False(w.SetFee(w.Settle(), room, 1));
++        Assert.True(w.CloseRoom(s, room));
++        Assert.False(w.Usable(room));
++        Assert.Equal(w.CoinsAtStart, w.CountCoins());
++    }
++
++    [Fact]
++    public void Grain_bread_and_tools_can_be_bought_and_sold_at_the_stalls()
++    {
++        var w = Morning(3);
++        var s = Rich(w);
++        foreach (var g in new[] { Good.Grain, Good.Bread, Good.Tool })
++        {
++            var what = World.StuffOf(g)!.Value;
++            var (offer, n) = Enumerable.Range(0, 200).Select(i => w.OfferAt(g, i)).Where(o => o is { Stock: > 0 }).Select(o => (o!.Value, 1)).First();
++            Assert.Equal(1, w.BuyFrom(s, offer.Seller, what, n).Units);
++            Assert.Equal(1, s.Has(what));
++            Assert.Equal(1, w.SellTo(s, offer.Seller, what, 1).Units);
++            Assert.Equal(0, s.Has(what));
++        }
++        Assert.Equal(0, w.BuyFrom(s, w.OfferAt(Good.Wood, 0)!.Value.Seller, Stuff.Plank, 1).Units);     // timber is sold as logs
++        Assert.Equal(w.CoinsAtStart, w.CountCoins());
++    }
++}
+diff --git a/tests/LivingWorld.Tests/ProfessionsTests.cs b/tests/LivingWorld.Tests/ProfessionsTests.cs
+index 723d945..a654f0a 100644
+--- a/tests/LivingWorld.Tests/ProfessionsTests.cs
++++ b/tests/LivingWorld.Tests/ProfessionsTests.cs
+@@ -58,6 +58,8 @@ public class ProfessionsAndHireBoard
+     [InlineData(JobKind.Tending)]
+     [InlineData(JobKind.WallStone)]
+     [InlineData(JobKind.WallWork)]
++    [InlineData(JobKind.Loaves)]
++    [InlineData(JobKind.NewTool)]
+     public void Every_kind_of_job_can_be_done_and_pays_what_it_said(JobKind kind)
+     {
+         var (w, offer) = Find(kind);
+-- 
+2.43.0
+

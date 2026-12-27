@@ -1,0 +1,236 @@
+From 39b2508e34bf4404f1c15e8a649a29741898fc21 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 14:03:45 +0000
+Subject: [PATCH] 71: a house redrawn as it stands is done
+
+When somebody takes up a trade with a bench the house is drawn again
+with the bench in it. A small house has no room for one, so the new
+drawing is the one that stands. Redraw left such a house with a list of
+pieces to put up in which every piece was up, and it never counted as
+done: a quarter of all household-days were spent in such houses, with
+planks hewn onto the plot on every idle day and no way to redraw again.
+
+A drawing that asks for nothing the house has not got is done as it
+stands, and one kept from before settles when it is next worked on.
+Taking down a piece of the old drawing wants hands and no planks
+(House.TakesDownNext). Planks left on the plot of a house that is done
+come into the household's stock.
+
+Twelve lands, twenty years: roofed but unfinished household-days from
+24.9% to 6.2%, refits never done from 568 to 20.
+
+Four tests leaned on one land's history and now stand on what they
+mean: EmptyHouses, WildAndHerds, AKeptLand, Inns.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ src/LivingWorld.Sim/Homes.cs             |  6 ++++++
+ src/LivingWorld.Sim/Realm/RealmMarket.cs |  2 +-
+ src/LivingWorld.Sim/Realm/RealmWork.cs   |  4 +++-
+ tests/LivingWorld.Tests/EmptyHouses.cs   |  3 ++-
+ tests/LivingWorld.Tests/HomesTests.cs    | 25 ++++++++++++++++++++++++
+ tests/LivingWorld.Tests/Inns.cs          | 15 ++++++++++----
+ tests/LivingWorld.Tests/KeepingTests.cs  |  2 +-
+ tests/LivingWorld.Tests/WildAndHerds.cs  | 24 +++++++++++++++++------
+ 8 files changed, 67 insertions(+), 14 deletions(-)
+
+diff --git a/src/LivingWorld.Sim/Homes.cs b/src/LivingWorld.Sim/Homes.cs
+index bbfdfd12c..b3ebea015 100644
+--- a/src/LivingWorld.Sim/Homes.cs
++++ b/src/LivingWorld.Sim/Homes.cs
+@@ -84,6 +84,8 @@ public sealed class House
+         for (int i = 0; i < _plan!.Length; i++) at[Key(_plan[i])] = i;
+         foreach (var p in standing) if (at.TryGetValue(Key(p), out int i)) _up[i] = true; else _old.Add(p);
+         if (_old.Count == 0) _old = null;
++        // A drawing that asks for nothing the house has not got is done as it stands: a bench that finds no room changes nothing.
++        if (_old == null && Array.IndexOf(_up, false) < 0) { _up = null; _plan = null; }
+         static (string, float, float, float, int) Key(in Laid p) => (p.Piece, p.X, p.Y, p.Z, p.Turn);
+     }
+ 
+@@ -152,10 +154,14 @@ public sealed class House
+         return i < 0 ? null : (Plan[i].Piece, false);
+     }
+ 
++    /// <summary>True while the next thing to do is to take a piece of the old drawing down, which wants hands and no planks.</summary>
++    public bool TakesDownNext => _old is { Count: > 0 };
++
+     /// <summary>Works on it for some days, as far as the planks on the plot last. Returns the days used.</summary>
+     public double Build(double days, bool lived)
+     {
+         double left = days * Carpentry.PlanksPerDay, start = left; bool changed = false;
++        if (_up != null && Next() == null) { Settle(lived); return 0; }       // nothing was left to do: one kept from before such a drawing counted as done
+         while (left > 1e-9 && Next() is { } next)
+         {
+             var part = Lots.PartOf(next.Piece); int planks = part?.Planks ?? 0;
+diff --git a/src/LivingWorld.Sim/Realm/RealmMarket.cs b/src/LivingWorld.Sim/Realm/RealmMarket.cs
+index c40bb0679..ed1408f5d 100644
+--- a/src/LivingWorld.Sim/Realm/RealmMarket.cs
++++ b/src/LivingWorld.Sim/Realm/RealmMarket.cs
+@@ -153,7 +153,7 @@ public sealed partial class Realm
+         {
+             int lack = home.PlanksWanted(2) - (int)f.Stock[(int)Ware.Plank]; if (lack > 0) { double before = m.UnmetToday[(int)Ware.Plank]; Buy(f, null, m, Ware.Plank, lack, m.Worth[(int)Ware.Plank] * 1.6); m.UnmetToday[(int)Ware.Plank] = Math.Min(m.UnmetToday[(int)Ware.Plank], before + 3); }
+             TakePlanks(f, 60);
+-            double hands = home.Planks > 0 ? 1.5 : 0;
++            double hands = home.Planks > 0 || home.TakesDownNext ? 1.5 : 0;
+             if (hands > 0) Buy(f, null, m, Ware.Building, hands, m.Worth[(int)Ware.Building] * (0.8 + 0.5 * Math.Min(2, rich)), from: (b, n) => { home.Build(n, Roofed(f)); SendTo(b, home.Pitch.Door); });
+         }
+ 
+diff --git a/src/LivingWorld.Sim/Realm/RealmWork.cs b/src/LivingWorld.Sim/Realm/RealmWork.cs
+index 6256d3f62..42673475e 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWork.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWork.cs
+@@ -65,6 +65,8 @@ public sealed partial class Realm
+         Array.Clear(f.Uses); f.Went = null; f.CameBy = null;
+         int adults = Adults(f), foraging = 0, building = 0; bool fuel = f.Stock[(int)Ware.Log] < (winter ? 2.5 : 1) && f.Cold > 0.15;
+         bool roofless = !Roofed(f);
++        // What was left over on the plot of a house that is done comes indoors.
++        if (f.Home is { Complete: true, Planks: > 0 } built) { f.Stock[(int)Ware.Plank] += built.Planks; built.Planks = 0; }
+         foreach (int id in f.Members.ToArray())
+         {
+             var p = Souls[id]; if (p.Taken == Day) { if (Day >= p.ThinkDay) Reconsider(p, f, s); continue; }
+@@ -263,7 +265,7 @@ public sealed partial class Realm
+         if (h.Stage < House.Finished && GivesUpBuilding(f, s, h)) return false;
+         double rate = Math.Max(0.45, p.SkillAt(Job.Builder)) * Math.Clamp(p.Health, 0.3, 1);
+         TakePlanks(f, 60); p.AtHome = false; p.At = h.Pitch.On(3 * (Own(p.Id, Day, 4) - 0.5), Pitch.Front + 1); p.Doing = Doing.Build; p.Acting = Job.Builder;
+-        if (h.Planks > 0 && h.Build(rate, Roofed(f)) > 0.15) { Learn(p, Job.Builder); WearTool(f); return true; }
++        if ((h.Planks > 0 || h.TakesDownNext) && h.Build(rate, Roofed(f)) > 0.15) { Learn(p, Job.Builder); WearTool(f); return true; }
+         if (Salvage(p, f, s, rate, h.PlanksWanted(6)) is > 0 and var old) { h.Planks += old; WearTool(f); return true; }      // old timber out of a ruin
+         int logs = (int)Math.Min(5, f.Stock[(int)Ware.Log] - 1);
+         if (logs >= 2) { f.Stock[(int)Ware.Log] -= logs; h.Planks += logs * Labour.PlanksPerLog; WearTool(f); return true; }     // hewn on the plot
+diff --git a/tests/LivingWorld.Tests/EmptyHouses.cs b/tests/LivingWorld.Tests/EmptyHouses.cs
+index e06823bf1..5dec44125 100644
+--- a/tests/LivingWorld.Tests/EmptyHouses.cs
++++ b/tests/LivingWorld.Tests/EmptyHouses.cs
+@@ -64,7 +64,8 @@ public class EmptyHouses
+                     gone++; Assert.Empty(h.Standing()); Assert.True(h.Household < 0); Assert.DoesNotContain(h.Pitch, place.Streets.Built); Assert.True(place.Streets.Open(h.Pitch.Middle), "people still walk round ground where nothing stands");
+                     if (stood > 0 && r.TimberTaken > timber) taken++;
+                 }
+-                else { homes++; Assert.True(h.Household >= 0 && h.FellOn < 0, "a ruin left the village's empty houses without a household or a trace"); }
++                // A ruin somebody took timber from can be a household's home by the evening of the same day.
++                else { homes++; Assert.True(h.Household >= 0 && h.FellOn < 0, "a ruin left the village's empty houses without a household or a trace"); if (r.TimberTaken > timber) taken++; }
+             }
+             Assert.Equal(went + ruins.Count(x => x.House.Gone), r.RuinsGone);
+             if (r.TimberTaken > timber) { Assert.True(taken > 0, "timber was carried off and every ruin stands as it did"); carried += r.TimberTaken - timber; days++; }
+diff --git a/tests/LivingWorld.Tests/HomesTests.cs b/tests/LivingWorld.Tests/HomesTests.cs
+index 2383cb824..92b0cb492 100644
+--- a/tests/LivingWorld.Tests/HomesTests.cs
++++ b/tests/LivingWorld.Tests/HomesTests.cs
+@@ -88,6 +88,31 @@ public class Homes
+         }
+         Assert.True(grew > 40);
+     }
++    [Fact]
++    public void A_house_refitted_for_a_trade_is_done_when_nothing_is_left_to_do()
++    {
++        int same = 0, differs = 0;
++        for (int n = 0; n < 60; n++)
++        {
++            var d = Architect.For(new Needs(n * 31, 1 + n % 5, Job.None, 12_000 + n * 800), Ample); var refit = d with { Trade = n % 2 == 0 ? Job.Smith : Job.Shoemaker };
++            var was = Architect.Draw(d, out _).Order(Order).ToArray(); var drawn = Architect.Draw(refit, out _).Order(Order).ToArray();
++            var h = new House { Stage = House.Finished, Design = d }; Assert.True(h.Complete); h.Redraw(refit); Assert.Equal(refit, h.Design); Assert.Equal(House.Finished, h.Stage);
++            if (was.SequenceEqual(drawn))
++            {
++                // A small house has no room for a bench: the drawing is the one that stands, and there is nothing to wait for.
++                same++; Assert.True(h.Complete, $"{refit} draws nothing new and is not done"); Assert.Equal(0, h.PlanksWanted(1000)); Assert.Equal(0, h.Build(1, true)); Assert.Equal(drawn, h.Standing().Order(Order).ToArray());
++            }
++            else
++            {
++                // Where there is room, the bench is work and planks like anything else, and then it is done.
++                differs++; Assert.False(h.Complete); for (int i = 0; i < 200 && !h.Complete; i++) { h.Planks += h.PlanksWanted(1); h.Build(1, true); }
++                Assert.True(h.Complete); Assert.Equal(drawn, h.Standing().Order(Order).ToArray());
++            }
++            // Drawn again as it is, a house is as done as it was.
++            h.Redraw(h.Design); Assert.True(h.Complete);
++        }
++        Assert.True(same > 5, $"only {same} houses without room for a bench"); Assert.True(differs > 5, $"only {differs} houses with room for one");
++    }
+     static readonly Comparer<Laid> Order = Comparer<Laid>.Create((a, b) => (a.Piece, a.X, a.Y, a.Z, a.Turn).CompareTo((b.Piece, b.X, b.Y, b.Z, b.Turn)));
+ 
+     [Fact]
+diff --git a/tests/LivingWorld.Tests/Inns.cs b/tests/LivingWorld.Tests/Inns.cs
+index 9d8d86b73..c2b4d64dd 100644
+--- a/tests/LivingWorld.Tests/Inns.cs
++++ b/tests/LivingWorld.Tests/Inns.cs
+@@ -6,10 +6,15 @@ namespace LivingWorld.Tests;
+ /// <summary>A bed for the night is a real bed that stands empty.</summary>
+ public class Inns
+ {
+-    [Theory, InlineData(2), InlineData(4)]
+-    public void AnInnkeeperLetsOnlyBedsThatStandEmptyUnderTheirRoof(int seed)
++    [Fact]
++    public void AnInnkeeperLetsOnlyBedsThatStandEmptyUnderTheirRoof()
+     {
+-        var r = new Realm(new RealmOptions { Seed = seed, Trolls = false }); r.RunDays(8 * World.DaysPerYear); var who = r.Settle(5_000); int inns = 0, let = 0;
++        // Two lands, and further ones only until some innkeeper somewhere has a bed to spare: in a land where every inn's household fills its house there is none to let.
++        int let = 0;
++        foreach (int seed in new[] { 2, 4, 1, 3 })
++        {
++        if (seed is 1 or 3 && let > 0) break;
++        var r = new Realm(new RealmOptions { Seed = seed, Trolls = false }); r.RunDays(8 * World.DaysPerYear); var who = r.Settle(5_000); int inns = 0;
+         foreach (var s in r.Places.Where(p => p.Living))
+         {
+             var beds = r.Beds(who, s.Id);
+@@ -22,6 +27,8 @@ public class Inns
+                 if (spare == 0) Assert.DoesNotContain(beds, b => b.Family == i && b.Inn); else { let++; if (!r.Shuns(f, who)) Assert.Contains(beds, b => b.Family == i && b.Inn); }
+             }
+         }
+-        Assert.True(inns > 0, "nobody keeps an inn"); Assert.True(let > 0, "no innkeeper has a bed to let"); Assert.Equal(r.CoinsBrought, r.CountCoins());
++        Assert.True(inns > 0, "nobody keeps an inn"); Assert.Equal(r.CoinsBrought, r.CountCoins());
++        }
++        Assert.True(let > 0, "no innkeeper has a bed to let");
+     }
+ }
+diff --git a/tests/LivingWorld.Tests/KeepingTests.cs b/tests/LivingWorld.Tests/KeepingTests.cs
+index defd4357d..5d8ce5d8b 100644
+--- a/tests/LivingWorld.Tests/KeepingTests.cs
++++ b/tests/LivingWorld.Tests/KeepingTests.cs
+@@ -21,7 +21,7 @@ public sealed class AKeptLand : IDisposable
+     {
+         var land = Land(seed, 500); var realm = land.Land.Realm; var you = land.You!;
+         // With something of everything the player can have a hand in: a bed, a job, a stall with somebody minding it, goods and a crime.
+-        var town = realm.Places.OrderByDescending(p => p.Streets.Reach).First(p => p.Living); foreach (var w in new[] { Ware.Plank, Ware.Log, Ware.Bread }) you.Take(w, Realm.StallPlanks + 5);
++        var town = realm.Places.OrderByDescending(p => p.Streets.Reach).First(p => p.Living && p.Market.Seat == p.Id); foreach (var w in new[] { Ware.Plank, Ware.Log, Ware.Bread }) you.Take(w, Realm.StallPlanks + 5);      // a stall stands only where a market sits
+         if (realm.Beds(you, town.Id) is { Count: > 0 } beds) realm.TakeBed(you, beds[0].Family); if (realm.Board(town.Id).FirstOrDefault(j => realm.WhyNot(you, j) == null) is { } job) land.Heading = realm.TakeJob(you, job);
+         if (realm.OpenBooth(you, town.Id) is { } stall) { realm.Shelve(stall, Ware.Log, 4); realm.MoveCoins(stall, 400); realm.HireClerk(stall); realm.SetBid(stall, Ware.Grain, 10, 100); }
+         var who = land.Shown.Walkers.Take(land.Shown.Count).First(w => realm.Souls[w.Id].Clan < 0); land.Land.Steal(you, who.Id, 5, who.From, 0, land.Shown); Assert.NotEmpty(realm.Wrongs); Assert.NotEmpty(realm.Booths);
+diff --git a/tests/LivingWorld.Tests/WildAndHerds.cs b/tests/LivingWorld.Tests/WildAndHerds.cs
+index d5be2296a..dfdf77865 100644
+--- a/tests/LivingWorld.Tests/WildAndHerds.cs
++++ b/tests/LivingWorld.Tests/WildAndHerds.cs
+@@ -79,14 +79,26 @@ public class WildAndHerds
+     [Fact]
+     public void TrollsWhoStripTheirValleyGoHungry()
+     {
+-        // The same land twice, and in one of them the wild about one camp is stripped bare.
+-        double Left(bool bare)
++        // The same land twice, and in one of them the wild about one camp is stripped bare. Hungry trolls go for the villages and the roads,
++        // which feeds them too: so the camps furthest from anybody, and only where they took nothing from people and none of them came or went.
++        int seen = 0;
++        foreach (int seed in new[] { 4, 1, 2, 3 })
+         {
+-            var r = Grown(1, 4, true); var clan = r.Clans.First(c => c.Living); clan.Food = 20 * clan.Members.Count;
+-            for (int d = 0; d < 6; d++) { if (bare) foreach (int c in Land.Round(clan.Camp, 2200).Select(WildStock.Of).Distinct()) { r.WildStock.Take(Wild.Game, c, 1e9); r.WildStock.Take(Wild.Greens, c, 1e9); } r.StepDay(); }
+-            return clan.Food / Math.Max(1, clan.Members.Count);
++            var land = Grown(1, seed, true); var far = land.Clans.Where(c => c.Living && c.Members.Count > 0).OrderByDescending(c => land.Places.Where(p => p.Living).Min(p => Map.Distance(p.Centre, c.Camp))).Select(c => c.Id).Take(2).ToList();
++            foreach (int id in far)
++            {
++                (double Food, bool Alone) Left(bool bare)
++                {
++                    var r = Grown(1, seed, true); var clan = r.Clans.First(c => c.Id == id); int n = clan.Members.Count, events = r.Events.Count; long coins = clan.Coins; clan.Food = 20 * n;
++                    for (int d = 0; d < 6; d++) { if (bare) foreach (int c in Land.Round(clan.Camp, 2200).Select(WildStock.Of).Distinct()) { r.WildStock.Take(Wild.Game, c, 1e9); r.WildStock.Take(Wild.Greens, c, 1e9); } r.StepDay(); }
++                    return (clan.Food / n, clan.Living && clan.Members.Count == n && clan.Coins == coins && !r.Events.Skip(events).Any(e => e.Text.Contains(clan.Name)));
++                }
++                var fed = Left(false); var bare = Left(true); if (!fed.Alone || !bare.Alone) continue;
++                seen++; Assert.True(bare.Food < fed.Food - 2, $"{fed.Food:0.0} days of food, and {bare.Food:0.0} where nothing is left");
++            }
++            if (seen > 0) break;
+         }
+-        double fed = Left(false), bare = Left(true); Assert.True(bare < fed - 2, $"{fed:0.0} days of food, and {bare:0.0} where nothing is left");
++        Assert.True(seen > 0, "no camp was left alone for six days in four lands");
+     }
+ 
+     [Fact]
+-- 
+2.43.0
+

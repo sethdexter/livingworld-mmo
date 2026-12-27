@@ -1,0 +1,215 @@
+From 8060dfec8054c8c2e1376ce4f239f0da6b584e0e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 19:43:24 +0000
+Subject: [PATCH] 76: no post is set in the squares a gateway goes through
+
+People walk on squares two metres across and a gate is five metres wide.
+The wall's posts took up every square they touched, so at a gate that
+stands at a slant to the squares the posts on either side took the
+gateway's squares too. No way in was found, and the answer to "which way"
+was then a straight line through the wall.
+
+Twelve lands at years 8, 14 and 20: gates with no way in 5 of 653 to 0 of
+620, villages with every gate shut 4 to 0 (one had 52 people), walks from
+a gate to a house that go through the wall 33 of 6,784 to 2 of 6,620.
+
+- Streets.Gateways: wherever one stretch of the wall does not join the
+  next, the squares on a pace-wide strip through the middle of the gap.
+  Found from the wall's own stretches, so nothing new is saved.
+- Test: TrollsOfTheRealm.EveryGateCanBeWalkedThrough.
+- Play-through --gate-only: in at the gate that stands most askew.
+Tests: Marches.SomeMarchesAreLostAndTownsPayForSome no longer asks for a lost march in its four lands (about one march in a hundred is lost); a new test loses one for a reason, sixty strangers who promise to come and stay away.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                     | 47 +++++++++++++++++++++++----
+ src/LivingWorld.Sim/Realm/Streets.cs  | 22 +++++++++++--
+ tests/LivingWorld.Tests/Marches.cs    | 22 ++++++++++++-
+ tests/LivingWorld.Tests/RealmTests.cs | 24 ++++++++++++++
+ 4 files changed, 105 insertions(+), 10 deletions(-)
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index f7fe9d4c5..a8ccb0b35 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -944,6 +944,40 @@ public partial class RealmMain
+         }
+         // A hood and other clothes: things one has to have, and what hiding one's face costs.
+         // More of them than the house has beds for: with ten days' living laid by, in coin or in the larder, they add to it with their own hands.
++        // In at a walled village's gate on foot: the gate that stands most askew to the squares people walk on, from outside it to the middle of the village.
++        async Task PlayGate()
++        {
++            static bool Crosses(Point a, Point b, Point c, Point d) { double S(Point p, Point q, Point r) => (q.X - p.X) * (r.Y - p.Y) - (q.Y - p.Y) * (r.X - p.X); return S(a, b, c) * S(a, b, d) < -1e-9 && S(c, d, a) * S(c, d, b) < -1e-9; }
++            Point? Middle(Settlement s) { for (int k = 0; k < 400; k++) { var q = new Point(s.Centre.X + Math.Cos(k * 0.7) * k * 0.05, s.Centre.Y + Math.Sin(k * 0.7) * k * 0.05); if (s.Streets.Open(q)) return q; } return null; }
++            Gate? found = null; Settlement? where = null; double askew = -1; int gates = 0;
++            for (int year = 0; year < 8 && found == null; year++)
++            {
++                foreach (var s in _realm.Places.Where(s => s.Living && s.Wall is { Whole: true })) foreach (var g in s.Wall!.Gates)
++                {
++                    gates++; var from = new Point(g.At.X + 12 * Math.Cos(g.Facing), g.At.Y + 12 * Math.Sin(g.Facing)); if (!s.Streets.Open(from) || Middle(s) is not { } mid) continue;
++                    // Not a gate the village has grown houses across the way in from: there people go round by another.
++                    if (TownPlan.Length(s.Streets.Way(from, mid)) > 2 * Map.Distance(from, mid) + 10) continue;
++                    double a = Math.Abs(Math.Sin(2 * g.Facing)); if (a > askew) { askew = a; found = g; where = s; }
++                }
++                if (found == null) _frames.Skip(24 * World.DaysPerYear);
++            }
++            Check(found != null, $"a walled village with a gate to walk in at ({gates} gates in the land)"); if (found == null || where == null) return;
++            do Hour(); while (_frame.Hour != 11);
++            var gate = found.Value; var place = where; var wall = place.Wall!; var beyond = new Point(gate.At.X + 12 * Math.Cos(gate.Facing), gate.At.Y + 12 * Math.Sin(gate.Facing)); var middle = Middle(place)!.Value;
++            var way = place.Streets.Way(beyond, middle); var steps = new List<Point>(); int through = 0, off = 0; double nearest = double.MaxValue; int at = 0;
++            for (int i = 1; i < way.Count; i++)
++            {
++                foreach (var (a, b) in wall.Runs) if (Crosses(way[i - 1], way[i], a, b)) through++;
++                double d = Map.Distance(way[i - 1], way[i]);
++                for (double t = 0; t < d; t += 0.5) { var q = Map.Between(way[i - 1], way[i], t / d); if (t >= 0.5 && t < d - 0.5 && !place.Streets.Open(q)) off++; if (Map.Distance(q, gate.At) < nearest) { nearest = Map.Distance(q, gate.At); at = steps.Count; } steps.Add(q); }
++            }
++            double degrees = Math.Abs(Math.Asin(Math.Sin(2 * gate.Facing))) * 90 / Math.PI;
++            Check(through == 0 && off == 0 && nearest < Rampart.Wide / 2, $"in at the gate of {place.Name} ({place.People} people) that stands {degrees:0} degrees askew: {TownPlan.Length(way):0} m to the middle of the village, {through} steps through the wall, {off} off open ground, {nearest:0.0} m from the middle of the gateway at the nearest");
++            // Walked, with a look from outside, in the gateway and inside.
++            _rig.Zoom(1.7f); _me.Teleport(Main.V(beyond)); _realm.Drink(_self!, beyond); await Frames(20); await Snap("01-outside-the-gate");
++            for (int i = 0; i < steps.Count; i++) { _me.Teleport(Main.V(steps[i])); if (i % 4 == 0) await Frames(1); if (i == at) { _realm.Drink(_self!, steps[i]); await Frames(10); await Snap("02-in-the-gateway"); } }
++            _realm.Drink(_self!, middle); await Frames(10); await Snap("03-in-the-middle-of-the-village"); _rig.Zoom(1 / 1.7f);
++        }
+         async Task PlayCrowded()
+         {
+             var me = _self!; do Hour(); while (_frame.Hour != 11);
+@@ -1061,11 +1095,11 @@ public partial class RealmMain
+             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
+             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
+             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+             if (OS.GetCmdlineUserArgs().Contains("--guise-only")) await PlayGuise();
+             if (OS.GetCmdlineUserArgs().Contains("--camp-only")) await PlayCamp();
+             if (OS.GetCmdlineUserArgs().Contains("--chest-only")) await PlayChest();
+@@ -1080,7 +1114,8 @@ public partial class RealmMain
+             if (OS.GetCmdlineUserArgs().Contains("--ruin-only")) await PlayRuin();
+             if (OS.GetCmdlineUserArgs().Contains("--empty-only")) await PlayEmpty();
+             if (OS.GetCmdlineUserArgs().Contains("--crowded-only")) await PlayCrowded();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
++            if (OS.GetCmdlineUserArgs().Contains("--gate-only")) await PlayGate();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+             {
+             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
+ 
+diff --git a/src/LivingWorld.Sim/Realm/Streets.cs b/src/LivingWorld.Sim/Realm/Streets.cs
+index 2ec631508..a219b7759 100644
+--- a/src/LivingWorld.Sim/Realm/Streets.cs
++++ b/src/LivingWorld.Sim/Realm/Streets.cs
+@@ -41,7 +41,7 @@ public sealed class Streets
+         _floor = new bool[side * side];
+         foreach (var p in _hand) if (_field.At(p) is >= 0 and var c) { _solid[c] = true; if (_floors.Contains(p)) _floor[c] = true; }
+         foreach (var (a, b) in _shut) _field.SetShut(_field.At(a), _field.At(b), true);
+-        foreach (var (a, b) in _wall) Stakes(a, b);
++        var gateways = Gateways(); foreach (var (a, b) in _wall) Stakes(a, b, gateways);
+         Think();
+     }
+ 
+@@ -113,10 +113,26 @@ public sealed class Streets
+     }, walls);
+     IReadOnlyList<(Point A, Point B)> _wall = Array.Empty<(Point, Point)>();
+     /// <summary>A little broader than the timber, so that no straight step slips between two cells of a slanting wall.</summary>
+-    void Stakes(Point a, Point b)
++    void Stakes(Point a, Point b, HashSet<int> gateways)
+     {
+         double d = Math.Max(Map.Distance(a, b), 0.01), x = -(b.Y - a.Y) / d * 0.7, y = (b.X - a.X) / d * 0.7;
+-        for (int side = -1; side <= 1; side++) for (double at = 0; at <= d; at += 0.5) { var p = Map.Between(a, b, at / d); if (_field.At(new(p.X + x * side, p.Y + y * side)) is >= 0 and var c) _solid[c] = true; }
++        for (int side = -1; side <= 1; side++) for (double at = 0; at <= d; at += 0.5) { var p = Map.Between(a, b, at / d); if (_field.At(new(p.X + x * side, p.Y + y * side)) is >= 0 and var c && !gateways.Contains(c)) _solid[c] = true; }
++    }
++    /// <summary>
++    /// The squares a gateway goes through: wherever one stretch of the wall does not join the next, those on a pace-wide strip through the middle of the gap, out and in.
++    /// The posts on either side take up their squares whole, and a gate that stands at a slant to the squares would have none left to walk through.
++    /// </summary>
++    HashSet<int> Gateways()
++    {
++        var open = new HashSet<int>();
++        for (int i = 0; i < _wall.Count; i++)
++        {
++            Point a = _wall[i].B, b = _wall[(i + 1) % _wall.Count].A; double gap = Map.Distance(a, b); if (gap < 1) continue;
++            double ux = (b.X - a.X) / gap, uy = (b.Y - a.Y) / gap; var m = Map.Between(a, b, 0.5);
++            for (double across = -0.5; across <= 0.5; across += 0.25) for (double along = -4; along <= 4; along += 0.2)
++                if (_field.At(new(m.X + ux * across - uy * along, m.Y + uy * across + ux * along)) is >= 0 and var c) open.Add(c);
++        }
++        return open;
+     }
+     /// <summary>From now on there is a wall to go round, in place of any other.</summary>
+     internal void Enclose(IReadOnlyList<(Point A, Point B)> wall) { _wall = wall; Spread(Math.Max(_half, (int)(wall.Max(r => Map.Distance(r.A, Centre)) / 2) * 2 + 40)); }
+diff --git a/tests/LivingWorld.Tests/Marches.cs b/tests/LivingWorld.Tests/Marches.cs
+index 2c63c88c4..72b412d13 100644
+--- a/tests/LivingWorld.Tests/Marches.cs
++++ b/tests/LivingWorld.Tests/Marches.cs
+@@ -54,6 +54,26 @@ public class Marches
+     public void SomeMarchesAreLostAndTownsPayForSome()
+     {
+         int won = 0, lost = 0, paid = 0; Parallel.For(1, 5, seed => { var r = new Realm(new RealmOptions { Seed = seed }); int p = 0; for (int d = 0; d < 18 * World.DaysPerYear; d++) { r.StepDay(); foreach (var m in r.Musters) if (m.Out == r.Day && m.Purse > 0) p++; } Assert.Equal(r.CoinsBrought, r.CountCoins()); Interlocked.Add(ref won, r.MarchesWon); Interlocked.Add(ref lost, r.MarchesLost); Interlocked.Add(ref paid, p); });
+-        Assert.True(won > lost && lost > 0 && paid > 0, $"{won} won, {lost} lost, {paid} for coin");
++        Assert.True(won > lost && paid > 0, $"{won} won, {lost} lost, {paid} for coin");
++    }
++
++    /// People set out only when they reckon themselves strong enough, so of their own marches about one in a hundred is lost: too few to look for in four lands. Here one is lost for a reason: sixty strangers say they will come and stay away.
++    [Fact]
++    public void AMarchThatThoseWhoSaidTheyWouldComeStayAwayFromIsThrownBackAndTheCoinGoesHomeBarWhatTheDeadWereOwed()
++    {
++        for (int seed = 1; seed <= 6; seed++)
++        {
++            var r = new Realm(new RealmOptions { Seed = seed }); r.RunDays(8 * World.DaysPerYear); var here = r.Settle(3_000_000); var friends = Enumerable.Range(0, 60).Select(_ => r.Settle(0)).ToList();
++            foreach (var c in (from s in r.Places.Where(p => p.Living) from t in r.Threats(s.Id) where !t.Road && t.Trolls > 4 orderby t.Trolls descending, s.Id select (S: s, t.Clan)).ToList())
++            {
++                if (r.Musters.Any(o => o.Place == c.S.Id) || r.CallOut(here, c.S.Centre, c.Clan, false, 0) is not { } m) continue;
++                foreach (var f in friends) { r.GoAlong(f, m, true); r.Stands(f, new(0, 0)); } r.Stands(here, new(0, 0)); long purse = Math.Max(0, m.Asks) + 2000; r.CallOut(here, c.S.Centre, c.Clan, false, purse);
++                long had = here.Coins; int won = r.MarchesWon, lost = r.MarchesLost; var party = new List<int>(); for (int d = 0; d < 6 && r.Musters.Contains(m); d++) { r.StepDay(); if (m.Party.Count > 0) party = m.Party.ToList(); }
++                if (party.Count == 0) continue;
++                Assert.False(r.Musters.Contains(m)); Assert.Equal(won, r.MarchesWon); Assert.Equal(lost + 1, r.MarchesLost); Assert.Contains(r.Events, e => e.Text.Contains($"from {c.S.Name} go out") && e.Text.Contains("thrown back"));
++                bool dead = party.Any(i => !r.Souls[i].Alive); Assert.InRange(here.Coins - had, dead ? 2000 : purse, purse); Assert.All(friends, f => Assert.Equal(0, f.Coins)); Assert.Equal(r.CoinsBrought, r.CountCoins()); return;
++            }
++        }
++        Assert.Fail("no camp anybody went out against");
+     }
+ }
+diff --git a/tests/LivingWorld.Tests/RealmTests.cs b/tests/LivingWorld.Tests/RealmTests.cs
+index 296b07543..b3a0e5373 100644
+--- a/tests/LivingWorld.Tests/RealmTests.cs
++++ b/tests/LivingWorld.Tests/RealmTests.cs
+@@ -194,6 +194,30 @@ public class TrollsOfTheRealm : IClassFixture<HauntedRealm>
+         Assert.Contains(_r.Places, s => s.Wall is { Whole: true }); Assert.True(_r.People > 120, $"{_r.People} people are left"); Assert.Equal(_r.CoinsBrought, _r.CountCoins());
+     }
+ 
++    [Fact]
++    public void EveryGateCanBeWalkedThrough()
++    {
++        // From twelve metres outside each gate to the open ground in the middle of its village: on open ground at every step, and through no stretch of the wall. However the gate stands to the squares people walk on.
++        int gates = 0;
++        foreach (var s in _r.Places.Where(s => s.Living && s.Wall != null))
++        {
++            var wall = s.Wall!; Point? middle = null; for (int k = 0; k < 400 && middle == null; k++) { var q = new Point(s.Centre.X + Math.Cos(k * 0.7) * k * 0.05, s.Centre.Y + Math.Sin(k * 0.7) * k * 0.05); if (s.Streets.Open(q)) middle = q; }
++            Assert.True(middle != null, $"{s.Name} has no open ground in the middle");
++            foreach (var g in wall.Gates)
++            {
++                var beyond = new Point(g.At.X + 12 * Math.Cos(g.Facing), g.At.Y + 12 * Math.Sin(g.Facing)); if (!s.Streets.Open(beyond)) continue; gates++;
++                var way = s.Streets.Way(beyond, middle!.Value);
++                for (int i = 1; i < way.Count; i++)
++                {
++                    foreach (var (a, b) in wall.Runs) Assert.False(Crosses(way[i - 1], way[i], a, b), $"{s.Name}: the way in from the gate at {g.At.X:0},{g.At.Y:0} goes through the wall");
++                    double d = Map.Distance(way[i - 1], way[i]); for (double t = 0.5; t < d - 0.5; t += 0.5) Assert.True(s.Streets.Open(Map.Between(way[i - 1], way[i], t / d)), $"{s.Name}: the way in from the gate at {g.At.X:0},{g.At.Y:0} leaves open ground");
++                }
++            }
++        }
++        Assert.True(gates >= 6, $"only {gates} gates in the land");
++        static bool Crosses(Point a, Point b, Point c, Point d) { double S(Point p, Point q, Point r) => (q.X - p.X) * (r.Y - p.Y) - (q.Y - p.Y) * (r.X - p.X); return S(a, b, c) * S(a, b, d) < -1e-9 && S(c, d, a) * S(c, d, b) < -1e-9; }
++    }
++
+     [Fact]
+     public void EveryDoorInsideAWallCanBeReachedThroughAGate()
+     {
+-- 
+2.43.0
+

@@ -1,0 +1,125 @@
+From 1c082ba1282461e12dc76a9502f7dba8061d5354 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 21:17:41 +0000
+Subject: [PATCH 1/2] Whoever said they would march is told when the march
+ turns back
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ src/LivingWorld.Net/DealingsCraft.cs          | 19 +++++++++++---
+ tests/LivingWorld.Net.Tests/SharedDealings.cs | 25 +++++++++++++++++++
+ 2 files changed, 41 insertions(+), 3 deletions(-)
+
+diff --git a/src/LivingWorld.Net/DealingsCraft.cs b/src/LivingWorld.Net/DealingsCraft.cs
+index 653427374..019539aa3 100644
+--- a/src/LivingWorld.Net/DealingsCraft.cs
++++ b/src/LivingWorld.Net/DealingsCraft.cs
+@@ -120,7 +120,7 @@ sealed partial class Dealings
+         switch (what)
+         {
+             case "callout": return _realm.CallOut(me, at, N(1), N(2) == 1, N(3)) == null ? "Nobody will hear of it." : N(3) > 0 ? $"{N(3):N0} coins are put up. People will sleep on it." : "The word goes round.";
+-            case "goalong": if (m == null) return "It has come to nothing."; bool goes = N(3) == 1; _realm.GoAlong(me, m, goes); if (goes) _march = m; else if (_march == m) _march = null; return goes ? "They count on you. The arrow shows the way on the day." : "They will do without you.";
++            case "goalong": if (m == null) return "It has come to nothing."; bool goes = N(3) == 1; _realm.GoAlong(me, m, goes); if (goes) _march = m; else if (_march == m) _march = null; _turned = null; return goes ? "They count on you. The arrow shows the way on the day." : "They will do without you.";
+             default: return m != null && _realm.TakeBack(me, m) ? "You have your coin back." : "It is too late for that.";
+         }
+     }
+@@ -135,15 +135,28 @@ sealed partial class Dealings
+     void March()
+     {
+         if (_march is not { } m) return;
+-        if (_realm.Musters.Contains(m)) { if (!m.With.Contains(Me)) { _march = null; return; } _realm.Stands(Me, At); _marchAt = m.Out >= 0 ? Lair(m) ?? _marchAt : null; _marchPurse = Me.Coins; _marchShare = null; _marchThere = _marchAt is { } lair && Map.Distance(lair, At) < 150; _marchDay = Now.Day; return; }
++        if (TurnedBack(m)) return;
++        if (_realm.Musters.Contains(m)) { if (!m.With.Contains(Me)) { _march = null; return; } _realm.Stands(Me, At); _marchAt = m.Out >= 0 ? Lair(m) ?? _marchAt : null; _marchPurse = Me.Coins; _marchShare = null; _marchThere = _marchAt is { } lair && Map.Distance(lair, At) < 150; _marchDay = Now.Day; _marchHour = m.Hour; return; }
+         // It is settled as soon as the hour of it is worked out, but it has not happened until that hour is over.
+         _marchShare ??= Me.Coins - _marchPurse; if (_marchAt != null && Now.Day == _marchDay && Now.Hour <= m.Hour) return; _march = null;
+         if (_marchAt == null || _realm.Events.LastOrDefault(e => e.Kind == "battle" && e.Hour == m.Hour + 1 && e.Day >= _marchDay) is not { } tale) { Say("Nobody is going out against the trolls after all."); _marchAt = null; return; }
+         Say(tale.Text + (_marchShare > 0 ? $" Your share is {_marchShare:N0} coins." : _marchThere ? " Once the others had what they asked for, nothing was left to share." : " You were not there.")); _marchAt = null;
+     }
++    /// <summary>Some of those who said they would be there were not, and the rest went home. The call stands, without whoever stayed away. True while that is being told.</summary>
++    bool TurnedBack(Muster m)
++    {
++        if (_turned == null)
++        {
++            if (_marchAt == null || !_realm.Musters.Contains(m)) return false; string from = $"from {_realm.Places[m.Place].Name} ", whom = m.Road ? "the trolls on the road" : $"{_realm.Clans[m.Clan].Name}'s camp";
++            _turned = _realm.Events.LastOrDefault(e => e.Kind == "battle" && e.Hour == _marchHour + 1 && e.Day >= _marchDay && e.Text.Contains(from) && e.Text.Contains(whom) && (e.Text.Contains("turn back without a blow") || e.Text.StartsWith("Nobody goes out"))); if (_turned == null || _turned == _toldOf) { _turned = null; return false; }
++        }
++        if (Now.Day == _marchDay && Now.Hour <= _marchHour) return true;
++        bool counted = m.With.Contains(Me); Say(_turned.Text + (counted ? " The call stands, and they still count on you." : " You were not there, and they do not count on you any more.")); _toldOf = _turned; _turned = null; _marchAt = null; if (!counted) _march = null; return true;
++    }
++    WorldEvent? _turned, _toldOf; int _marchHour;
+     Point? _marchAt; long _marchPurse; long? _marchShare; bool _marchThere; int _marchDay;
+     /// <summary>They have gone, so nobody counts on them.</summary>
+-    public void Forsake() { foreach (var m in _realm.Musters.Where(m => m.With.Contains(Me)).ToList()) _realm.GoAlong(Me, m, false); _march = null; }
++    public void Forsake() { foreach (var m in _realm.Musters.Where(m => m.With.Contains(Me)).ToList()) _realm.GoAlong(Me, m, false); _march = null; _turned = null; }
+ 
+     // ---- stone ----
+ 
+diff --git a/tests/LivingWorld.Net.Tests/SharedDealings.cs b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+index c22406a69..7277654c1 100644
+--- a/tests/LivingWorld.Net.Tests/SharedDealings.cs
++++ b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+@@ -184,6 +184,31 @@ public class SharedDealings
+         Assert.Fail("no march was won. " + string.Join("; ", why));
+     }
+ 
++    /// <summary>Where too many of those who said they would come stay away, nobody strikes a blow. Whoever came is told, and is still counted on; whoever did not is told that they are not.</summary>
++    [Fact]
++    public void WhenAMarchTurnsBackBothWhoeverCameAndWhoeverStayedAwayAreTold()
++    {
++        var why = new List<string>(); foreach (int seed in Enumerable.Range(1, 10))
++        {
++            var t = new Two(8, seed); var r = t.Realm;
++            foreach (var n in r.Places.Where(p => p.Living).SelectMany(p => r.Threats(p.Id).Where(x => !x.Road && x.Trolls > 4 && r.MusterFor(p.Id, x.Clan, false) == null).Select(x => (S: p, x.Clan, x.At))).ToList())
++            {
++                r.CallOut(r.Settle(3_000_000), n.S.Centre, n.Clan, false, 0); if (r.MusterFor(n.S.Id, n.Clan, false) is not { Asks: >= 0, Out: < 0 } m) { why.Add($"{seed}: nobody would go"); continue; }
++                var well = r.Works.Concat(n.S.Works).Where(w => w.Plan == "well").Select(w => w.Place.At).OrderBy(p => Map.Distance(p, n.S.Centre)).FirstOrDefault(); foreach (var d in new[] { t.A, t.B }) { d.At = well; t.Do(d, "close"); t.Do(d, "use"); t.Do(d, "muster"); t.Do(d, $"goalong:{n.Clan}:0:1"); d.Word(); } if (m.With.Count != 2) { why.Add($"{seed}: nobody at the well to ask"); continue; }
++                foreach (var f in Enumerable.Range(0, 40).Select(_ => r.Settle(0)).ToList()) { r.GoAlong(f, m, true); r.Stands(f, new(0, 0)); } r.CallOut(r.Settlers[2], n.S.Centre, n.Clan, false, m.Asks + 2000); int turned = r.MarchesTurnedBack; string a = "", b = ""; int hour = -1, seen = -1;
++                for (int h = 0; h < 24 * 7 && r.Musters.Contains(m) && (a == "" || b == ""); h++)
++                {
++                    t.A.At = n.At; t.B.At = well; t.Wait(t.A, 2); t.Wait(t.B, 2); if (m.Out >= 0) hour = m.Hour; a += t.A.Word(); b += t.B.Word(); if (a != "" && seen < 0) seen = t.A.Now.Hour; t.Turn();
++                }
++                if (r.MarchesTurnedBack == turned) { why.Add($"{seed}: they did not turn back, told '{a}'"); continue; }
++                Assert.Contains("turn back without a blow", a); Assert.Contains("still count on you", a); Assert.Contains("turn back without a blow", b); Assert.Contains("You were not there", b); Assert.Equal((hour + 1) % 24, seen); Assert.Contains(t.A.Me, m.With); Assert.DoesNotContain(t.B.Me, m.With);
++                // Once is enough.
++                for (int h = 0; h < 5; h++) { t.B.At = well; t.Wait(t.A, 2); t.Wait(t.B, 2); Assert.DoesNotContain("turn back", t.A.Word() ?? ""); Assert.Null(t.B.Word()); t.Turn(); } return;
++            }
++        }
++        Assert.Fail("no march turned back. " + string.Join("; ", why));
++    }
++
+     [Fact]
+     public void AVillagerHelpsAtAPlayersBenchForWages()
+     {
+-- 
+2.43.0
+
+
+From 4641f49bf34f5db5cd7e48c28a13c86e85da2a7b Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 21:27:14 +0000
+Subject: [PATCH 2/2] The ruin is meant when it is nearer than whoever works
+ beside it
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ src/LivingWorld.Net/Dealings.cs | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index 39c846db6..d3096d7b4 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -92,6 +92,8 @@ sealed partial class Dealings
+         if (chest != null && Map.Distance(chest.At, At) < near) return Theirs(chest);
+         if (bed != null && Map.Distance(bed.Value.Bed.At, At) < near) return Lodge;
+         if (bar != null && Map.Distance(bar.At, At) < near) return Evening;
++        // Somebody may stand at their work beside a ruin all day. The ruin is meant when it is nearer than they are, unless they are close enough to touch.
++        if (ruin != null && toRuin < near && near >= 1.2) who = -1;
+         if (who >= 0) return (plays ? Hand.Player : Hand.Person, who, null, "F  speak to whoever stands here");
+         if (_realm.DoorAt(At) is { } door && Map.Distance(door.Door.Middle, At) < 1.8) return (Hand.HouseDoor, 0, null, "F  look at the door, which is not yours");
+         foreach (var h in _realm.Houses) if (h is { Household: >= 0, Complete: true } && Map.Distance(h.Pitch.Door, At) is var off && off < DoorReach && off <= toRuin) return (Hand.Door, h.Household, null, $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door");
+-- 
+2.43.0
+

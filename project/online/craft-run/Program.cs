@@ -1,0 +1,10 @@
+using LivingWorld.Net; using LivingWorld.Sim; using System.Collections; using System.Reflection;
+// A land for pictures of living by a craft: port seed. Whoever joins is put down in the biggest village, and from then on wherever the list of what is worth doing sends them for their craft.
+const BindingFlags F=BindingFlags.NonPublic|BindingFlags.Public|BindingFlags.Instance; object Of(object o,string f)=>o.GetType().GetField(f,F)!.GetValue(o)!;
+using var h=new Host(new HostOptions{Port=int.Parse(args[0]),Years=8,Seed=int.Parse(args[1]),SecondsPerHour=600,Wolves=true},Console.WriteLine); var r=h.Realm; var fr=(RealmFrames)Of(h,"_frames"); typeof(Host).GetField("_now",F)!.SetValue(h,fr.Next());
+IEnumerable<object> Guests()=>((IEnumerable)Of(h,"_guests").GetType().GetProperty("Values")!.GetValue(Of(h,"_guests"))!).Cast<object>(); void Go(object g,Point p)=>typeof(Host).GetMethod("Move",F)!.Invoke(h,new object[]{g,p}); bool Solid(Point p)=>(bool)typeof(Host).GetMethod("Solid",F)!.Invoke(h,new object[]{p})!;
+var clock=System.Diagnostics.Stopwatch.StartNew(); int stage=0; string was=""; double next=0; Point put=default;
+while(clock.Elapsed.TotalSeconds<320){ h.Step(); Thread.Sleep(5); double now=clock.Elapsed.TotalSeconds; if(Guests().FirstOrDefault() is not {} g||now<next) continue; next=now+0.5; var me=r.Settlers[(int)Of(g,"Who")];
+  if(stage==0){ stage=1; r.Bring(me,3000); Go(g,r.Places.Where(p=>p.Living).OrderByDescending(p=>p.People).First().Centre); continue; }
+  if(Of(g,"Aims") is not byte[] packed) continue; var a=(Aims)typeof(Aims).GetMethod("Unpack",BindingFlags.NonPublic|BindingFlags.Static)!.Invoke(null,new object[]{new ReadOnlyMemory<byte>(packed,1,packed.Length-1)})!;
+  if(a.Heart!="trade"||((Standing)Of(g,"Stood")).Doing!=Busy.None) continue; var p=a.Here.FirstOrDefault(x=>x.Id=="tool")??a.Here.FirstOrDefault(x=>x.Id=="craft.day.best"); if(p==null||p.What==was) continue; was=p.What; Go(g,Enumerable.Range(0,40).Select(i=>new Point(p.At.X+0.04*i*Math.Cos(i*2.4),p.At.Y+0.04*i*Math.Sin(i*2.4))).FirstOrDefault(q=>!Solid(q),p.At)); Console.WriteLine($"{now:0}: {p.What}. {p.Why}"); }

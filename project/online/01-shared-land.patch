@@ -1,0 +1,1076 @@
+From 960f88c37869cea1b41b571cb7d6d31a44356fd4 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 22:04:26 +0000
+Subject: [PATCH] Shared land: a server that runs the Realm, and the game as
+ its guest
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ LivingWorld.slnx                              |   3 +
+ godot/HostMain.cs                             |  36 ++++
+ godot/LivingWorldView.csproj                  |   1 +
+ godot/Main.cs                                 |   3 +-
+ godot/MainStone.cs.uid                        |   1 +
+ godot/OnlineMain.cs                           | 168 ++++++++++++++++
+ godot/OnlineMain.cs.uid                       |   1 +
+ src/LivingWorld.Net/Host.cs                   | 187 ++++++++++++++++++
+ src/LivingWorld.Net/LivingWorld.Net.csproj    |  12 ++
+ src/LivingWorld.Net/Protocol.cs               | 110 +++++++++++
+ src/LivingWorld.Net/Visit.cs                  |  93 +++++++++
+ src/LivingWorld.Net/Wire.cs                   | 138 +++++++++++++
+ .../LivingWorld.Server.csproj                 |  11 ++
+ src/LivingWorld.Server/Program.cs             |  19 ++
+ .../LivingWorld.Net.Tests.csproj              |  25 +++
+ tests/LivingWorld.Net.Tests/SharedLand.cs     |  92 +++++++++
+ tools/pack_windows.sh                         |   7 +
+ 17 files changed, 906 insertions(+), 1 deletion(-)
+ create mode 100644 godot/HostMain.cs
+ create mode 100644 godot/MainStone.cs.uid
+ create mode 100644 godot/OnlineMain.cs
+ create mode 100644 godot/OnlineMain.cs.uid
+ create mode 100644 src/LivingWorld.Net/Host.cs
+ create mode 100644 src/LivingWorld.Net/LivingWorld.Net.csproj
+ create mode 100644 src/LivingWorld.Net/Protocol.cs
+ create mode 100644 src/LivingWorld.Net/Visit.cs
+ create mode 100644 src/LivingWorld.Net/Wire.cs
+ create mode 100644 src/LivingWorld.Server/LivingWorld.Server.csproj
+ create mode 100644 src/LivingWorld.Server/Program.cs
+ create mode 100644 tests/LivingWorld.Net.Tests/LivingWorld.Net.Tests.csproj
+ create mode 100644 tests/LivingWorld.Net.Tests/SharedLand.cs
+
+diff --git a/LivingWorld.slnx b/LivingWorld.slnx
+index 63cad17..7d462f9 100644
+--- a/LivingWorld.slnx
++++ b/LivingWorld.slnx
+@@ -1,9 +1,12 @@
+ <Solution>
+   <Folder Name="/src/">
+     <Project Path="src/LivingWorld.Run/LivingWorld.Run.csproj" />
++    <Project Path="src/LivingWorld.Net/LivingWorld.Net.csproj" />
++    <Project Path="src/LivingWorld.Server/LivingWorld.Server.csproj" />
+     <Project Path="src/LivingWorld.Sim/LivingWorld.Sim.csproj" />
+   </Folder>
+   <Folder Name="/tests/">
++    <Project Path="tests/LivingWorld.Net.Tests/LivingWorld.Net.Tests.csproj" />
+     <Project Path="tests/LivingWorld.Tests/LivingWorld.Tests.csproj" />
+   </Folder>
+ </Solution>
+diff --git a/godot/HostMain.cs b/godot/HostMain.cs
+new file mode 100644
+index 0000000..fb5a92a
+--- /dev/null
++++ b/godot/HostMain.cs
+@@ -0,0 +1,36 @@
++using Godot;
++using LivingWorld.Net;
++using System;
++using System.Linq;
++using System.Threading;
++using System.Threading.Tasks;
++namespace LivingWorld.View;
++
++/// <summary>
++/// The server inside the game's own program, so that nothing else has to be installed to try the shared land: it draws nothing and only
++/// runs the land for others. Start it with "--headless -- --host". A rented server runs LivingWorld.Server instead; both are the same Host.
++/// </summary>
++public partial class HostMain : Node3D
++{
++    readonly CancellationTokenSource _stop = new(); Task? _runs;
++    public static bool Wanted(string[] args) => args.Contains("--host");
++
++    public override void _Ready()
++    {
++        Engine.MaxFps = 10; GetTree().AutoAcceptQuit = false;
++        var args = OS.GetCmdlineUserArgs(); var o = new HostOptions { Years = 16 };
++        for (int i = 0; i + 1 < args.Length; i++)
++        {
++            if (args[i] == "--seed") o.Seed = int.Parse(args[i + 1]); if (args[i] == "--years") o.Years = int.Parse(args[i + 1]); if (args[i] == "--port") o.Port = int.Parse(args[i + 1]);
++            if (args[i] == "--hour-seconds") o.SecondsPerHour = double.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
++        }
++        // A folder of its own: the lands somebody plays by themselves are not touched.
++        if (!args.Contains("--forget")) o.File = ProjectSettings.GlobalizePath($"user://shared/land-{o.Seed}.land");
++        _runs = Task.Run(() => { using var host = new Host(o, s => Console.WriteLine($"{DateTime.Now:HH:mm:ss}  {s}")); host.Run(_stop.Token); });
++    }
++    public override void _Process(double delta)
++    {
++        if (_runs is not { IsCompleted: true }) return; if (_runs.Exception is { } e) Console.WriteLine("The server has stopped: " + e.InnerException?.Message); GetTree().Quit(_runs.IsFaulted ? 1 : 0); _runs = null;
++    }
++    public override void _Notification(int what) { if (what == NotificationWMCloseRequest) _stop.Cancel(); }
++}
+diff --git a/godot/LivingWorldView.csproj b/godot/LivingWorldView.csproj
+index 5624772..0b08db6 100644
+--- a/godot/LivingWorldView.csproj
++++ b/godot/LivingWorldView.csproj
+@@ -8,5 +8,6 @@
+   </PropertyGroup>
+   <ItemGroup>
+     <ProjectReference Include="../src/LivingWorld.Sim/LivingWorld.Sim.csproj" />
++    <ProjectReference Include="../src/LivingWorld.Net/LivingWorld.Net.csproj" />
+   </ItemGroup>
+ </Project>
+diff --git a/godot/Main.cs b/godot/Main.cs
+index 64162be..077ed80 100644
+--- a/godot/Main.cs
++++ b/godot/Main.cs
+@@ -57,7 +57,8 @@ public partial class Main : Node3D
+         if (!args.Contains("--old-town") && !args.Contains("--selftest") && !args.Contains("--shots"))
+         {
+             SetProcess(false); SetProcessUnhandledInput(false);
+-            GetTree().Root.CallDeferred(Node.MethodName.AddChild, new RealmMain { Name = "Realm" });
++            Node3D land = HostMain.Wanted(args) ? new HostMain { Name = "Host" } : OnlineMain.Wanted(args) ? new OnlineMain { Name = "Online" } : new RealmMain { Name = "Realm" };
++            GetTree().Root.CallDeferred(Node.MethodName.AddChild, land);
+             QueueFree();
+             return;
+         }
+diff --git a/godot/MainStone.cs.uid b/godot/MainStone.cs.uid
+new file mode 100644
+index 0000000..84ed394
+--- /dev/null
++++ b/godot/MainStone.cs.uid
+@@ -0,0 +1 @@
++uid://c6tjf46w46e0v
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+new file mode 100644
+index 0000000..4461b39
+--- /dev/null
++++ b/godot/OnlineMain.cs
+@@ -0,0 +1,168 @@
++using Godot;
++using LivingWorld.Net;
++using LivingWorld.Sim;
++using System;
++using System.Collections.Generic;
++using System.Linq;
++using System.Threading.Tasks;
++namespace LivingWorld.View;
++
++/// <summary>
++/// The wider land as a guest of a server. Nothing is worked out here: the server says what stands, who is about and what hour it is,
++/// and this draws it, walks the player's own feet and tells the server where they are. Time cannot be stopped or skipped, since
++/// everybody shares it. Started with "-- --online" for this computer, or "-- --online address:port".
++/// </summary>
++public partial class OnlineMain : Node3D
++{
++    Visit _visit = null!;
++    Rig _rig = null!; Houses _houses = null!; Crowd _crowd = null!; Land _land = null!; Player _me = null!;
++    Label _top = null!, _said = null!, _wait = null!; LineEdit _speak = null!;
++    Frame? _frame; bool _begun; double _time, _stoodAt; string? _shots; Vector2 _lean;
++    readonly List<(double At, string Text)> _talk = new(); readonly List<Crowd.Extra> _extras = new();
++
++    /// <summary>Another player between two hearings: drawn a moment late, so that they glide from where they were to where they are.</summary>
++    sealed class Mate { public Vector3 Shown; public float Facing, Phase; public Gait Gait; public readonly Queue<(double At, Other Is)> Heard = new(); }
++    readonly Dictionary<int, Mate> _mates = new(); int _heard = -1;
++    const double Late = 0.2;
++
++    static readonly string[] Seasons = { "Spring", "Summer", "Autumn", "Winter" };
++    Point MyPoint => new(_me.Feet.X, -_me.Feet.Z);
++
++    public static bool Wanted(string[] args) => args.Contains("--online");
++
++    public override void _Ready()
++    {
++        var args = OS.GetCmdlineUserArgs(); string host = "127.0.0.1"; int port = Protocol.Port;
++        for (int i = 0; i + 1 < args.Length; i++)
++        {
++            if (args[i] == "--online" && !args[i + 1].StartsWith("--")) { var parts = args[i + 1].Split(':'); host = parts[0]; if (parts.Length > 1) port = int.Parse(parts[1]); }
++            if (args[i] == "--online-shots") _shots = args[i + 1];
++            if (args[i] == "--lean") _lean = args[i + 1] == "east" ? new(1, 0) : new(0, 1);
++        }
++        var layer = new CanvasLayer(); AddChild(layer);
++        var root = new Control { Theme = new Theme { DefaultFont = GD.Load<FontFile>("res://fonts/Alegreya.ttf"), DefaultFontSize = 18 }, MouseFilter = Control.MouseFilterEnum.Ignore };
++        root.SetAnchorsPreset(Control.LayoutPreset.FullRect); layer.AddChild(root);
++        Label Text(int size, Control.LayoutPreset where, int margin)
++        {
++            var l = new Label(); l.AddThemeFontSizeOverride("font_size", size); l.AddThemeColorOverride("font_color", new Color(0.9f, 0.85f, 0.74f)); l.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, 0.8f)); root.AddChild(l);
++            l.SetAnchorsAndOffsetsPreset(where, Control.LayoutPresetMode.Minsize, margin); l.GrowHorizontal = where == Control.LayoutPreset.Center ? Control.GrowDirection.Both : Control.GrowDirection.End; return l;
++        }
++        _top = Text(20, Control.LayoutPreset.TopLeft, 14); _wait = Text(28, Control.LayoutPreset.Center, 0); _wait.Text = $"Looking for the land at {host}…";
++        _said = Text(18, Control.LayoutPreset.BottomLeft, 60); _said.GrowVertical = Control.GrowDirection.Begin;
++        _speak = new LineEdit { PlaceholderText = "Say something to those near you", MaxLength = Protocol.SayAtMost, CustomMinimumSize = new Vector2(420, 0), Visible = false }; root.AddChild(_speak);
++        _speak.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.Minsize, 14);
++        _speak.TextSubmitted += text => { if (text.Trim() != "") _visit.Say(text); _speak.Clear(); _speak.Visible = false; _speak.ReleaseFocus(); };
++
++        _visit = new Visit(host, port);
++        _visit.Turned += f => { _frame = f; if (_begun) { _houses.Take(f); _land.Take(f); } };
++        _visit.Put += at => { if (_begun) _me.Teleport(Main.V(at), _me.Facing); };
++        _visit.Said += (who, text) => _talk.Add((_time, who == _visit.Me ? $"You say: {text}" : $"Somebody near you says: {text}"));
++        if (_shots != null) RunShots(_shots);
++    }
++
++    void Begin()
++    {
++        AddChild(_rig = new Rig { Name = "Rig", MaxDist = 160, Bounds = new Vector4(-8200, 8200, -8200, 8200) });
++        AddChild(_houses = new Houses { Name = "Houses", Wider = true });
++        AddChild(_land = new Land { Name = "Land" }); _land.Begin(_visit.Land, _houses.Kit); _land.Blocked = p => _houses.OnPlot(p, 1.5);
++        AddChild(_crowd = new Crowd { Name = "Crowd" }); AddChild(_me = new Player { Name = "Player" }); _me.Ladders = _houses.Ladders = new Ladders();
++        _houses.Take(_frame!); _land.Take(_frame!); _me.Teleport(Main.V(_visit.At)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid();
++        _rig.OnFoot = true; _rig.Jump(_me.Feet + new Vector3(0, 1.1f, 0), 24, 0.5f, false); _wait.Visible = false; _begun = true;
++    }
++
++    public override void _Process(double delta)
++    {
++        _time += delta; _visit.Step(delta);
++        if (_visit.Gone is { } why) { _wait.Text = why; _wait.Visible = true; }
++        if (_frame == null) return;
++        if (!_begun) Begin();
++
++        var before = _me.Feet; var wish = _speak.Visible ? Vector3.Zero : Wish(); bool run = !_speak.Visible && Input.IsKeyPressed(Key.Shift);
++        if (_visit.Gone == null) _me.Step((float)delta, wish, run);
++        if (Protocol.Deep(_visit.Land, _frame, MyPoint) && !Protocol.Deep(_visit.Land, _frame, new Point(before.X, -before.Z))) { _me.GlobalPosition = before; _me.Goal = null; }
++        if (_time >= _stoodAt + 1 / 15.0)
++        {
++            float went = new Vector2(_me.Feet.X - before.X, _me.Feet.Z - before.Z).Length() / Mathf.Max((float)delta, 0.001f); _stoodAt = _time;
++            _visit.Stand(MyPoint, _me.Feet.Y, _me.Facing, _me.Climbing ? Gait.Climb : went > (Player.WalkSpeed + Player.RunSpeed) / 2 ? Gait.Run : went > 0.5f ? Gait.Walk : Gait.Stand);
++        }
++        Mates((float)delta);
++
++        _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0); _houses.SetPlayer(_me.Feet);
++        double part = Math.Min(_visit.Part, 1); float hour = _frame.Hour + (float)part;
++        _crowd.Draw(_frame, part, _time, Mathf.Clamp(_rig.Dist / 90f, 1, 4), -1, _rig.Cam.GlobalPosition, _visit.SecondsPerHour, _me.Feet, null, _extras);
++        _rig.SetTime(hour); _rig.Cam.Far = _rig.Dist * 7 + 9000; _houses.SetTime(hour % 24, _rig.Day); _houses.Look(_rig.Cam, (float)delta);
++        _land.Look(_rig.Goal, _rig.Dist, _frame.Season, true); _land.Graze(delta);
++        Words();
++    }
++
++    Vector3 Wish()
++    {
++        var keys = _lean;
++        if (Input.IsKeyPressed(Key.W) || Input.IsKeyPressed(Key.Up)) keys.Y += 1;
++        if (Input.IsKeyPressed(Key.S) || Input.IsKeyPressed(Key.Down)) keys.Y -= 1;
++        if (Input.IsKeyPressed(Key.D) || Input.IsKeyPressed(Key.Right)) keys.X += 1;
++        if (Input.IsKeyPressed(Key.A) || Input.IsKeyPressed(Key.Left)) keys.X -= 1;
++        float yaw = _rig.Yaw; return (new Vector3(Mathf.Cos(yaw), 0, -Mathf.Sin(yaw)) * keys.X + new Vector3(-Mathf.Sin(yaw), 0, -Mathf.Cos(yaw)) * keys.Y).Normalized();
++    }
++
++    void Mates(float delta)
++    {
++        if (_heard != _visit.Heard)
++        {
++            _heard = _visit.Heard;
++            foreach (int gone in _mates.Keys.Where(id => _visit.Others.All(o => o.Id != id)).ToList()) _mates.Remove(gone);
++            foreach (var o in _visit.Others) { if (!_mates.TryGetValue(o.Id, out var m)) _mates[o.Id] = m = new Mate { Shown = Spot(o), Facing = o.Facing }; m.Heard.Enqueue((_time, o)); }
++        }
++        _extras.Clear();
++        foreach (var (id, m) in _mates)
++        {
++            // Between the last thing heard before the moment shown and the first after it.
++            double when = _time - Late; while (m.Heard.Count > 1 && m.Heard.ElementAt(1).At <= when) m.Heard.Dequeue();
++            var (t0, a) = m.Heard.Peek(); var was = m.Shown;
++            if (m.Heard.Count > 1 && when > t0) { var (t1, b) = m.Heard.ElementAt(1); float k = (float)((when - t0) / Math.Max(t1 - t0, 0.001)); m.Shown = Spot(a).Lerp(Spot(b), k); m.Facing = Mathf.LerpAngle(a.Facing, b.Facing, k); m.Gait = b.Gait; }
++            else { m.Shown = Spot(a); m.Facing = a.Facing; m.Gait = a.Gait; }
++            float went = new Vector2(m.Shown.X - was.X, m.Shown.Z - was.Z).Length();
++            var clip = m.Gait switch { Gait.Walk => Clip.Walk, Gait.Run => Clip.Run, Gait.Climb => Clip.Climb, _ => Clip.Idle };
++            m.Phase = (m.Phase + (clip switch { Clip.Walk => went / Crowd.WalkStride, Clip.Run => went / Crowd.RunStride, Clip.Climb => Math.Abs(m.Shown.Y - was.Y) / Player.ClimbStride, _ => delta / 4 })) % 1;
++            // Numbers for players are kept clear of those of the land's own people, which decide how somebody looks.
++            _extras.Add(new Crowd.Extra(1_000_000 + id, Look.Commoner, Job.None, m.Shown, m.Facing, clip, m.Phase));
++        }
++        static Vector3 Spot(Other o) => new(o.X, o.Up, -o.Y);
++    }
++
++    void Words()
++    {
++        int day = Math.Max(0, _frame!.Day);
++        string top = $"Year {day / World.DaysPerYear + 1}  ·  {Seasons[Math.Clamp(_frame.Season, 0, 3)]}, day {day % 30 + 1}  ·  {_frame.Hour:00}:{(int)(Math.Min(_visit.Part, 0.999) * 60):00}\n{(_mates.Count == 0 ? "No other player near" : _mates.Count == 1 ? "One other player near" : $"{_mates.Count} other players near")}  ·  {_visit.Ping} ms\nWASD walks, Shift runs, Q and E turn, the wheel zooms, Enter speaks";
++        if (_top.Text != top) _top.Text = top;
++        _talk.RemoveAll(t => _time > t.At + 20); string said = string.Join("\n", _talk.TakeLast(8).Select(t => t.Text)); if (_said.Text != said) _said.Text = said;
++    }
++
++    public override void _UnhandledInput(InputEvent e)
++    {
++        if (!_begun) return;
++        if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp }) _rig.Zoom(1 / 1.12f);
++        else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelDown }) _rig.Zoom(1.12f);
++        else if (e is InputEventKey { Pressed: true, Echo: false } key)
++        {
++            if (key.Keycode is Key.Enter or Key.KpEnter && !_speak.Visible) { _speak.Visible = true; _speak.GrabFocus(); GetViewport().SetInputAsHandled(); }
++            else if (key.Keycode == Key.Escape) { _speak.Visible = false; _speak.ReleaseFocus(); }
++            else if (key.Keycode == Key.F11) DisplayServer.WindowSetMode(DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
++        }
++    }
++
++    public override void _ExitTree() => _visit.Dispose();
++
++    /// <summary>For trying it without hands: waits for another player, takes pictures while both walk, says a word, and leaves.</summary>
++    async void RunShots(string dir)
++    {
++        System.IO.Directory.CreateDirectory(dir); var lean = _lean; _lean = Vector2.Zero;
++        async Task Wait(double s) { double until = _time + s; while (_time < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
++        async Task Snap(string name) { await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f); }
++        for (int i = 0; i < 240 && (!_begun || _mates.Count == 0) && _visit.Gone == null; i++) await Wait(0.5);
++        if (!_begun) { GD.PrintErr("online: never got in: " + _visit.Gone); GetTree().Quit(1); return; }
++        await Wait(3); await Snap("1-met"); _visit.Say(lean.X > 0 ? "Well met. Is there work here?" : "Ask at the well."); await Wait(1); _lean = lean; var from = MyPoint; await Wait(2); await Snap("2-walking"); await Wait(2); _lean = Vector2.Zero; await Wait(2); await Snap("3-after");
++        GD.Print($"online: begun {_begun}, walked {Map.Distance(from, MyPoint):0.0} m, mates {_mates.Count}, people drawn {(_begun ? _crowd.SeenIds.Count : 0)}, said {_talk.Count}, homes {_frame?.Homes.Length}, bytes in {_visit.BytesIn}, gone {_visit.Gone ?? "no"}");
++        GetTree().Quit(_begun && _mates.Count > 0 && _visit.Gone == null ? 0 : 1);
++    }
++}
+diff --git a/godot/OnlineMain.cs.uid b/godot/OnlineMain.cs.uid
+new file mode 100644
+index 0000000..8c87262
+--- /dev/null
++++ b/godot/OnlineMain.cs.uid
+@@ -0,0 +1 @@
++uid://ctcuj4fmgtgsk
+diff --git a/src/LivingWorld.Net/Host.cs b/src/LivingWorld.Net/Host.cs
+new file mode 100644
+index 0000000..005609c
+--- /dev/null
++++ b/src/LivingWorld.Net/Host.cs
+@@ -0,0 +1,187 @@
++using LiteNetLib;
++using LiteNetLib.Utils;
++using LivingWorld.Sim;
++namespace LivingWorld.Net;
++
++public sealed class HostOptions
++{
++    public int Port = Protocol.Port, Seed = 1, MostPlayers = 64;
++    /// <summary>How long an hour of the land takes. There is one clock for everybody, so nobody can stop it or skip.</summary>
++    public double SecondsPerHour = 600;
++    /// <summary>How many years a new land has behind it before anybody comes.</summary>
++    public int Years = 5;
++    /// <summary>Where the land is kept, or null not to keep it.</summary>
++    public string? File;
++    public double SaveEvery = 300;
++}
++
++/// <summary>
++/// The one place where the land runs when it is shared. It steps the simulation by its own clock, sends each player what is about
++/// them, and holds where every player is: a player's game says where it would like to be, and is put back if that cannot be.
++/// </summary>
++public sealed class Host : IDisposable
++{
++    /// <summary>A player who is here now.</summary>
++    sealed class Guest
++    {
++        public required NetPeer Peer; public required int Id;
++        public Point At; public float Up, Facing; public Gait Gait;
++        /// <summary>How far they may still go before they have gone too fast, in metres.</summary>
++        public double Leave = 4; public int Puts; public double SaidAt = -10;
++        /// <summary>The hours they have been sent, and who they have been told of in each.</summary>
++        public readonly Dictionary<long, HashSet<int>> Told = new(); public Frame Sent = new();
++    }
++
++    readonly HostOptions _o; readonly Action<string> _log; readonly NetManager _net; readonly EventBasedNetListener _ears = new();
++    readonly Dictionary<NetPeer, Guest> _guests = new(); readonly object _gate = new(); readonly Random _dice = new();
++    readonly RealmFrames _frames; Frame _now, _ready = null!; Task<Frame>? _next; bool _hasReady; double _part; int _ids;
++    double _time, _savedAt, _nearAt, _peopleAt; Task? _saving; readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew(); double _last;
++    (Frame Was, Frame Now, byte[] Bytes)? _packed;
++
++    public Realm Realm => _frames.Realm;
++    /// <summary>For looking on from outside: what goes out, how long the busiest hour took to work out, how many are here.</summary>
++    public long BytesOut { get; private set; } public double WorstHour { get; private set; } public int Players => _guests.Count; public int LargestJoin { get; private set; } public int PutBack { get; private set; }
++    public int Port => _net.LocalPort;
++    public (long Hour, double Part) Clock => (Protocol.HourOf(_now), _part);
++
++    public Host(HostOptions options, Action<string>? log = null)
++    {
++        _o = options; _log = log ?? (_ => { });
++        Kept? kept = _o.File != null ? Keeping.Load(_o.File, out _) : null;
++        if (kept != null) { _frames = kept.Land; _now = kept.Shown; _part = kept.Part; if (kept.Ahead != null) _next = Task.FromResult(kept.Ahead); _o.Seed = kept.Seed; _log($"The land of seed {_o.Seed} goes on, in year {Realm.Year + 1}."); }
++        else
++        {
++            var realm = new Realm(new RealmOptions { Seed = _o.Seed }); _frames = new RealmFrames(realm); _log($"A new land, seed {_o.Seed}. Letting {_o.Years} years go by.");
++            _frames.Skip(_o.Years * World.DaysPerYear * 24 + 7); _now = _frames.Next();
++        }
++        _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000 };
++        _ears.ConnectionRequestEvent += r =>
++        {
++            if (_guests.Count >= _o.MostPlayers) { Refuse(r, "The land is full."); return; }
++            string? key = null; try { key = r.Data.GetString(100); } catch (Exception) { }
++            if (key == Protocol.Key) r.Accept(); else Refuse(r, "This game and the server are different versions.");
++        };
++        _ears.PeerConnectedEvent += Come; _ears.PeerDisconnectedEvent += (p, why) => { if (_guests.Remove(p, out var g)) _log($"Player {g.Id} has left ({why.Reason}). {_guests.Count} here."); };
++        _ears.NetworkReceiveEvent += (p, from, _, _) => { try { Hear(p, from); } catch (Exception e) { _log($"A message made no sense, so its sender is out: {e.Message}"); p.Disconnect(); } };
++        if (!_net.Start(_o.Port)) throw new InvalidOperationException($"Port {_o.Port} is taken. Is a server running already?");
++        _log($"{Realm.People} people in {_now.Places.Length} places. Listening on port {Port}. An hour lasts {_o.SecondsPerHour:0.#} seconds.");
++    }
++    static void Refuse(ConnectionRequest r, string why) { var w = new NetDataWriter(); w.Put(why); r.Reject(w); }
++
++    /// <summary>Runs until told to stop, then saves.</summary>
++    public void Run(CancellationToken stop) { while (!stop.IsCancellationRequested) { Step(); Thread.Sleep(10); } Save(true); }
++
++    /// <summary>Everything there is to do at this moment. Call it many times a second.</summary>
++    public void Step()
++    {
++        double now = _clock.Elapsed.TotalSeconds, delta = Math.Min(now - _last, 0.5); _last = now; _time = now;
++        _net.PollEvents();
++        _part += delta / _o.SecondsPerHour;
++        if (!_hasReady && _next == null && _part > 0.4) _next = Task.Run(() => { var t = System.Diagnostics.Stopwatch.StartNew(); Frame f; lock (_gate) f = _frames.Next(); WorstHour = Math.Max(WorstHour, t.Elapsed.TotalMilliseconds); return f; });
++        // The coming hour goes out as soon as it is known, so that every game has it when the hour turns.
++        if (_next is { IsCompleted: true }) { _ready = _next.GetAwaiter().GetResult(); _next = null; _hasReady = true; foreach (var g in _guests.Values) { SendHour(g, _ready); TellOfPeople(g, _ready, 0); } }
++        if (_part >= 1)
++        {
++            if (_hasReady) { _now = _ready; _hasReady = false; _part = Math.Min(_part - 1, 0.3); long hour = Protocol.HourOf(_now); foreach (var g in _guests.Values) foreach (long old in g.Told.Keys.Where(h => h < hour).ToList()) g.Told.Remove(old); }
++            else _part = 1;
++        }
++        foreach (var g in _guests.Values) g.Leave = Math.Min(g.Leave + delta * Protocol.Fastest * 1.1, 12);
++        if (_time >= _nearAt + 0.1) { _nearAt = _time; foreach (var g in _guests.Values) SendNear(g); }
++        if (_time >= _peopleAt + 0.5) { _peopleAt = _time; foreach (var g in _guests.Values) { TellOfPeople(g, _now, _part); if (_hasReady) TellOfPeople(g, _ready, 0); } }
++        if (_o.File != null && _time >= _savedAt + _o.SaveEvery && _next == null && _saving is not { IsCompleted: false }) { _savedAt = _time; Save(false); }
++    }
++
++    // ---- coming in ----
++
++    void Come(NetPeer peer)
++    {
++        var g = new Guest { Peer = peer, Id = ++_ids, At = Arrival() }; _guests[peer] = g;
++        var w = new NetDataWriter(); w.Put((byte)Tells.Welcome); w.Put(g.Id); w.Put(_o.Seed); w.Put((float)_o.SecondsPerHour); w.Put((float)g.At.X); w.Put((float)g.At.Y); w.Put(Protocol.HourOf(_now)); w.Put((float)_part);
++        Send(g, w); Send(g, Protocol.PackGround(Realm.Land));
++        SendHour(g, _now); TellOfPeople(g, _now, _part); if (_hasReady) { SendHour(g, _ready); TellOfPeople(g, _ready, 0); }
++        _log($"Player {g.Id} has come, near {_now.Places.OrderBy(p => Map.Distance(p.Centre, g.At)).First().Name}. {_guests.Count} here.");
++    }
++
++    /// <summary>Somewhere dry and clear by the largest place.</summary>
++    Point Arrival()
++    {
++        var place = _now.Places.OrderByDescending(p => p.People).First();
++        for (int i = 0; i < 400; i++)
++        {
++            double a = 2 * Math.PI * _dice.NextDouble(), r = 6 + 10 * _dice.NextDouble() + i * 0.2; var p = new Point(place.Centre.X + r * Math.Cos(a), place.Centre.Y + r * Math.Sin(a));
++            if (!Realm.Land.Wet(p) && !_now.Homes.Any(h => Map.Distance(h.Place.At, p) < 9) && !_now.Works.Any(w => w.Standing > 0 && Map.Distance(w.Place.At, p) < 9) && !_now.Counters.Any(c => Map.Distance(c.At, p) < 2.1)) return p;
++        }
++        return place.Centre;
++    }
++
++    // ---- what a player's game says ----
++
++    void Hear(NetPeer peer, NetPacketReader from)
++    {
++        if (!_guests.TryGetValue(peer, out var g)) return;
++        switch ((Asks)from.GetByte())
++        {
++            case Asks.At:
++                int puts = from.GetInt(); var at = new Point(from.GetFloat(), from.GetFloat()); float up = from.GetFloat(), facing = from.GetFloat(); var gait = (Gait)from.GetByte();
++                if (puts != g.Puts) return;       // sent before they knew that they had been put back
++                if (!double.IsFinite(at.X) || !double.IsFinite(at.Y) || !float.IsFinite(up) || !float.IsFinite(facing) || gait > Gait.Climb) throw new InvalidDataException("nowhere");
++                double far = Map.Distance(at, g.At); g.Leave -= far;
++                // Walls are not known here yet, only how far anybody can go and where the deep water is.
++                if (g.Leave < 0 || Protocol.Deep(Realm.Land, _now, at) && !Protocol.Deep(Realm.Land, _now, g.At)) { g.Leave = Math.Max(g.Leave + far, 0); g.Puts++; PutBack++; var w = new NetDataWriter(); w.Put((byte)Tells.Put); w.Put(g.Puts); w.Put((float)g.At.X); w.Put((float)g.At.Y); Send(g, w); return; }
++                g.At = at; g.Up = Math.Clamp(up, 0, 40); g.Facing = facing; g.Gait = gait; return;
++            case Asks.Say:
++                string text = from.GetString(Protocol.SayAtMost * 2).Trim(); if (text.Length == 0 || text.Length > Protocol.SayAtMost || _time < g.SaidAt + 0.5) return; g.SaidAt = _time;
++                text = new string(text.Where(c => !char.IsControl(c)).ToArray());
++                foreach (var o in _guests.Values) if (Map.Distance(o.At, g.At) <= Protocol.Hears) { var w = new NetDataWriter(); w.Put((byte)Tells.Heard); w.Put(g.Id); w.Put(text); Send(o, w); }
++                return;
++            default: throw new InvalidDataException("nothing we know");
++        }
++    }
++
++    // ---- what is sent ----
++
++    void Send(Guest g, NetDataWriter w, DeliveryMethod how = DeliveryMethod.ReliableOrdered) { g.Peer.Send(w, how); BytesOut += w.Length; }
++    void Send(Guest g, byte[] all) { g.Peer.Send(all, DeliveryMethod.ReliableOrdered); BytesOut += all.Length; }
++
++    void SendHour(Guest g, Frame f)
++    {
++        // Everybody who was here an hour ago needs the same difference, so it is worked out once.
++        if (_packed is not { } p || p.Was != g.Sent || p.Now != f) _packed = p = (g.Sent, f, Protocol.Pack(g.Sent, f));
++        LargestJoin = Math.Max(LargestJoin, p.Bytes.Length); Send(g, p.Bytes); g.Sent = f; g.Told[Protocol.HourOf(f)] = new();
++    }
++
++    /// <summary>Tells a player of the people who have come within sight in an hour and whom they have not been told of.</summary>
++    void TellOfPeople(Guest g, Frame f, double part)
++    {
++        long hour = Protocol.HourOf(f); if (!g.Told.TryGetValue(hour, out var told)) return; List<Walker>? fresh = null;
++        for (int i = 0; i < f.Count; i++)
++        {
++            ref readonly var w = ref f.Walkers[i]; if (told.Contains(w.Id)) continue; w.At(part, out var at, out _, out _);
++            if (Math.Abs(at.X - g.At.X) > Protocol.SeesPeople || Math.Abs(at.Y - g.At.Y) > Protocol.SeesPeople) continue;
++            told.Add(w.Id); (fresh ??= new()).Add(w);
++        }
++        if (fresh != null) Send(g, Protocol.PackWalkers(hour, fresh));
++    }
++
++    /// <summary>Ten times a second: the hour's hand, and the players within sight, the nearest forty of them.</summary>
++    void SendNear(Guest g)
++    {
++        var near = _guests.Values.Where(o => o != g && Map.Distance(o.At, g.At) <= Protocol.SeesPlayers).OrderBy(o => Map.Distance(o.At, g.At)).Take(40).ToList();
++        var w = new NetDataWriter(); w.Put((byte)Tells.Near); w.Put(Protocol.HourOf(_now)); w.Put((float)_part); w.Put((byte)near.Count);
++        foreach (var o in near) { w.Put(o.Id); w.Put((float)o.At.X); w.Put((float)o.At.Y); w.Put(o.Up); w.Put(o.Facing); w.Put((byte)o.Gait); }
++        Send(g, w, DeliveryMethod.Sequenced);
++    }
++
++    // ---- keeping it ----
++
++    void Save(bool wait)
++    {
++        if (_o.File == null) return;
++        if (wait) { _saving?.Wait(); if (_next != null) { _ready = _next.GetAwaiter().GetResult(); _next = null; _hasReady = true; } }
++        byte[] all; lock (_gate) all = Keeping.Write(new Kept { Land = _frames, Shown = _now, Ahead = _hasReady ? _ready : null, Part = _part, Seed = _o.Seed });
++        string file = _o.File; _saving = Task.Run(() => { Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!); Keeping.Save(all, file); });
++        _saving.ContinueWith(t => _log("The land could not be saved: " + t.Exception!.InnerException?.Message), TaskContinuationOptions.OnlyOnFaulted);
++        if (wait) { _saving.Wait(); _log("The land is saved."); }
++    }
++    public void Dispose() => _net.Stop();
++}
+diff --git a/src/LivingWorld.Net/LivingWorld.Net.csproj b/src/LivingWorld.Net/LivingWorld.Net.csproj
+new file mode 100644
+index 0000000..8f2b9f0
+--- /dev/null
++++ b/src/LivingWorld.Net/LivingWorld.Net.csproj
+@@ -0,0 +1,12 @@
++<Project Sdk="Microsoft.NET.Sdk">
++  <PropertyGroup>
++    <!-- net8.0 so the Godot project can use it as well as the server -->
++    <TargetFramework>net8.0</TargetFramework>
++    <ImplicitUsings>enable</ImplicitUsings>
++    <Nullable>enable</Nullable>
++  </PropertyGroup>
++  <ItemGroup>
++    <PackageReference Include="LiteNetLib" Version="2.1.6" />
++    <ProjectReference Include="../LivingWorld.Sim/LivingWorld.Sim.csproj" />
++  </ItemGroup>
++</Project>
+diff --git a/src/LivingWorld.Net/Protocol.cs b/src/LivingWorld.Net/Protocol.cs
+new file mode 100644
+index 0000000..2777cb3
+--- /dev/null
++++ b/src/LivingWorld.Net/Protocol.cs
+@@ -0,0 +1,110 @@
++using System.IO.Compression;
++using System.Reflection;
++using LivingWorld.Sim;
++namespace LivingWorld.Net;
++
++/// <summary>What the server tells a player's game.</summary>
++enum Tells : byte { Welcome, Ground, Hour, Walkers, Near, Put, Heard }
++/// <summary>What a player's game tells the server. It may ask for anything; the server decides.</summary>
++enum Asks : byte { At, Say }
++
++/// <summary>How somebody is moving, for others to see.</summary>
++public enum Gait : byte { Stand, Walk, Run, Climb }
++
++/// <summary>Another player as this one sees them. The number means nothing beyond this visit: it is not who they are.</summary>
++public readonly record struct Other(int Id, float X, float Y, float Up, float Facing, Gait Gait);
++
++/// <summary>What both ends agree on.</summary>
++public static class Protocol
++{
++    public const int Port = 24610, SayAtMost = 200;
++    /// <summary>How far off people and players are told of, and how far a voice carries, in metres.</summary>
++    public const double SeesPeople = 500, SeesPlayers = 300, Hears = 25;
++    /// <summary>The fastest anybody goes on foot, in metres a second, as the game has it.</summary>
++    public const double Fastest = 7.5;
++    /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
++    const int Version = 1;
++
++    /// <summary>
++    /// The parts of an hour that everybody is sent, wherever they are. What is left out on purpose: the people (each player gets
++    /// those near them), anybody's diary, and the prices, which a player has to go and find out.
++    /// </summary>
++    internal static readonly FieldInfo[] Parts = new[]
++    {
++        nameof(Frame.Places), nameof(Frame.Wear), nameof(Frame.Trees), nameof(Frame.Tents), nameof(Frame.Crossings), nameof(Frame.Works), nameof(Frame.Fields), nameof(Frame.Commons),
++        nameof(Frame.Counters), nameof(Frame.Wall), nameof(Frame.Gates), nameof(Frame.Camps), nameof(Frame.Herds), nameof(Frame.Beds), nameof(Frame.Homes), nameof(Frame.HouseStages),
++        nameof(Frame.HouseWork), nameof(Frame.HouseLived), nameof(Frame.Bodies),
++    }.Select(n => typeof(Frame).GetField(n) ?? throw new MissingFieldException(nameof(Frame), n)).ToArray();
++
++    /// <summary>What a game shows at the door. A server lets in only its own kind.</summary>
++    public static readonly string Key = $"living-world {Version} {Wire.Shape(Parts.Select(p => p.FieldType).Append(typeof(Walker)).ToArray()):x16}";
++
++    public static long HourOf(Frame f) => f.Day * 24L + f.Hour;
++
++    /// <summary>One hour as the difference from another, packed.</summary>
++    internal static byte[] Pack(Frame was, Frame now)
++    {
++        var bytes = new MemoryStream(); bytes.WriteByte((byte)Tells.Hour);
++        using (var zip = new BrotliStream(bytes, CompressionLevel.Fastest, true)) using (var to = new BinaryWriter(new BufferedStream(zip, 1 << 16)))
++        {
++            to.Write(now.Day); to.Write((byte)now.Hour); to.Write((byte)now.Season); to.Write(now.Population); to.Write(now.Trolls);
++            foreach (var part in Parts)
++            {
++                var a = (Array)part.GetValue(was)!; var b = (Array)part.GetValue(now)!; bool changed = !ReferenceEquals(a, b); to.Write(changed);
++                if (changed) Wire.WriteChanges(to, a, b);
++            }
++        }
++        return bytes.ToArray();
++    }
++
++    internal static Frame Unpack(Frame was, ReadOnlyMemory<byte> packed)
++    {
++        using var from = new BinaryReader(Open(packed)); var now = new Frame { Day = from.ReadInt32(), Hour = from.ReadByte(), Season = from.ReadByte(), Population = from.ReadInt32(), Trolls = from.ReadInt32() };
++        foreach (var part in Parts) { var a = (Array)part.GetValue(was)!; part.SetValue(now, from.ReadBoolean() ? Wire.ReadChanges(from, a) : a); }
++        return now;
++    }
++
++    internal static byte[] PackWalkers(long hour, IReadOnlyList<Walker> some)
++    {
++        var bytes = new MemoryStream(); bytes.WriteByte((byte)Tells.Walkers);
++        using (var zip = new BrotliStream(bytes, CompressionLevel.Fastest, true)) using (var to = new BinaryWriter(new BufferedStream(zip, 1 << 16)))
++        { to.Write(hour); to.Write(some.Count); foreach (var w in some) Wire.Write(to, typeof(Walker), w); }
++        return bytes.ToArray();
++    }
++    internal static (long Hour, Walker[] Some) UnpackWalkers(ReadOnlyMemory<byte> packed)
++    {
++        using var from = new BinaryReader(Open(packed)); long hour = from.ReadInt64(); int n = from.ReadInt32(); if (n is < 0 or > 1_000_000) throw new InvalidDataException("Too many people.");
++        var some = new Walker[n]; for (int i = 0; i < n; i++) some[i] = (Walker)Wire.Read(from, typeof(Walker))!; return (hour, some);
++    }
++    static MemoryStream Open(ReadOnlyMemory<byte> packed)
++    {
++        var all = new MemoryStream(); using (var zip = new BrotliStream(new MemoryStream(packed.ToArray()), CompressionMode.Decompress)) zip.CopyTo(all); all.Position = 0; return all;
++    }
++
++    /// <summary>Water too deep to wade, unless there is a bridge over it here. A brook can be waded.</summary>
++    public static bool Deep(Land land, Frame f, Point p)
++    {
++        if (land.KindAt(p) is not (Terrain.Sea or Terrain.River)) return false;
++        foreach (var c in f.Crossings)
++        {
++            double x = c.B.X - c.A.X, y = c.B.Y - c.A.Y, t = Math.Clamp(((p.X - c.A.X) * x + (p.Y - c.A.Y) * y) / Math.Max(1e-6, x * x + y * y), -0.05, 1.05);
++            if (Map.Distance(p, new Point(c.A.X + x * t, c.A.Y + y * t)) < 2.4) return false;
++        }
++        return true;
++    }
++
++    /// <summary>
++    /// What the ground of every cell is. Both ends grow the same land from the seed, but two kinds of machine may round differently, and
++    /// a river must run in the same cell for everybody. Woods have come and gone since the first day, too. So the server's word is sent.
++    /// </summary>
++    internal static byte[] PackGround(Land land)
++    {
++        var bytes = new MemoryStream(); bytes.WriteByte((byte)Tells.Ground);
++        using (var zip = new BrotliStream(bytes, CompressionLevel.Fastest, true)) zip.Write(Array.ConvertAll(land.Kind, k => (byte)k)); return bytes.ToArray();
++    }
++    internal static void UnpackGround(Land land, ReadOnlyMemory<byte> packed)
++    {
++        var all = Open(packed).ToArray(); if (all.Length != land.Kind.Length) throw new InvalidDataException("That is not a land of this size.");
++        for (int i = 0; i < all.Length; i++) land.Kind[i] = (Terrain)all[i];
++    }
++}
+diff --git a/src/LivingWorld.Net/Visit.cs b/src/LivingWorld.Net/Visit.cs
+new file mode 100644
+index 0000000..e08b52d
+--- /dev/null
++++ b/src/LivingWorld.Net/Visit.cs
+@@ -0,0 +1,93 @@
++using LiteNetLib;
++using LiteNetLib.Utils;
++using LivingWorld.Sim;
++namespace LivingWorld.Net;
++
++/// <summary>A player's end of the line: joins a server, keeps the hour that is on and the one to come, and knows who is about. It draws nothing.</summary>
++public sealed class Visit : IDisposable
++{
++    readonly EventBasedNetListener _ears = new(); readonly NetManager _net; NetPeer? _peer;
++    readonly Dictionary<long, Frame> _hours = new(); readonly Dictionary<long, List<Walker>> _people = new(); Frame _last = new(); long _hour = -1;
++    int _puts;
++
++    public int Me { get; private set; } = -1; public Land Land { get; private set; } = null!; public double SecondsPerHour { get; private set; } = 600;
++    /// <summary>Where the server says this player is: on arrival, and whenever it puts them back.</summary>
++    public Point At { get; private set; }
++    /// <summary>The hour that is on, with the people near, and how far through it we are. Null until the first one is here.</summary>
++    public Frame? Now { get; private set; } public double Part { get; private set; }
++    /// <summary>The other players in sight, as last heard, and a number that goes up with every hearing.</summary>
++    public Other[] Others { get; private set; } = Array.Empty<Other>(); public int Heard { get; private set; }
++    /// <summary>Why we are not there, once we are not.</summary>
++    public string? Gone { get; private set; }
++    public int Ping => _peer?.Ping ?? 0; public long BytesIn { get; private set; }
++    /// <summary>A new hour has begun, or more people have come in sight; the server has put us back; somebody has spoken.</summary>
++    public event Action<Frame>? Turned; public event Action<Point>? Put; public event Action<int, string>? Said;
++
++    public Visit(string host, int port = Protocol.Port)
++    {
++        _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000 };
++        _ears.NetworkReceiveEvent += (_, from, _, _) => { BytesIn += from.AvailableBytes; Hear(from); };
++        _ears.PeerDisconnectedEvent += (_, why) =>
++        {
++            // A server that is still growing its land does not answer yet, so go on knocking.
++            if (why.Reason == DisconnectReason.ConnectionFailed && Now == null && _tries++ < Tries) { Knock(); return; }
++            string? said = null; try { if (why.AdditionalData is { AvailableBytes: > 0 } d) said = d.GetString(200); } catch (Exception) { }
++            Gone = said ?? (why.Reason == DisconnectReason.ConnectionFailed ? "No server answers there." : "The line to the server is lost.");
++        };
++        _host = host; _port = port; _net.Start(); Knock();
++    }
++    /// <summary>One try takes about five seconds.</summary>
++    const int Tries = 24; readonly string _host; readonly int _port; int _tries;
++    void Knock() { var w = new NetDataWriter(); w.Put(Protocol.Key); _peer = _net.Connect(_host, _port, w); }
++
++    /// <summary>Takes in whatever has come and moves the clock on. Call it every frame.</summary>
++    public void Step(double delta)
++    {
++        _net.PollEvents(); if (Now == null) return;
++        Part += delta / SecondsPerHour; if (Part < 1) return;
++        if (_hours.TryGetValue(_hour + 1, out var next)) { _hours.Remove(_hour); _people.Remove(_hour); _hour++; Part = Math.Min(Part - 1, 0.2); Turn(next); } else Part = 1;
++    }
++
++    /// <summary>Says where we are now. The server believes it if it can be.</summary>
++    public void Stand(Point at, float up, float facing, Gait gait)
++    {
++        var w = new NetDataWriter(); w.Put((byte)Asks.At); w.Put(_puts); w.Put((float)at.X); w.Put((float)at.Y); w.Put(up); w.Put(facing); w.Put((byte)gait); _peer?.Send(w, DeliveryMethod.Sequenced);
++    }
++    public void Say(string text) { var w = new NetDataWriter(); w.Put((byte)Asks.Say); w.Put(text.Length > Protocol.SayAtMost ? text[..Protocol.SayAtMost] : text); _peer?.Send(w, DeliveryMethod.ReliableOrdered); }
++
++    void Turn(Frame f)
++    {
++        var people = _people.TryGetValue(Protocol.HourOf(f), out var p) ? p : new(); f.Walkers = people.ToArray(); f.Count = people.Count; Now = f; Turned?.Invoke(f);
++    }
++
++    void Hear(NetPacketReader from)
++    {
++        var kind = (Tells)from.GetByte();
++        switch (kind)
++        {
++            case Tells.Welcome:
++                Me = from.GetInt(); int seed = from.GetInt(); SecondsPerHour = from.GetFloat(); At = new Point(from.GetFloat(), from.GetFloat()); _hour = from.GetLong(); Part = from.GetFloat();
++                Land = new Land(seed);
++                return;
++            case Tells.Ground: Protocol.UnpackGround(Land, from.GetRemainingBytesMemory()); return;
++            case Tells.Hour:
++                _last = Protocol.Unpack(_last, from.GetRemainingBytesMemory()); long hour = Protocol.HourOf(_last); _hours[hour] = _last; if (!_people.ContainsKey(hour)) _people[hour] = new();
++                if (Now == null) { _hour = hour; Turn(_last); }
++                return;
++            case Tells.Walkers:
++                var (of, some) = Protocol.UnpackWalkers(from.GetRemainingBytesMemory()); if (!_people.TryGetValue(of, out var known)) return; known.AddRange(some); if (of == _hour && Now != null) Turn(Now);
++                return;
++            case Tells.Near:
++                long on = from.GetLong(); double part = from.GetFloat(); int n = from.GetByte(); var all = new Other[n];
++                for (int i = 0; i < n; i++) all[i] = new Other(from.GetInt(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetFloat(), (Gait)from.GetByte());
++                Others = all; Heard++;
++                // Our clock leans toward the server's, and jumps only if it is far out.
++                if (on == _hour) { double off = part - Part; Part = Math.Abs(off) * SecondsPerHour > 1 ? part : Part + off * 0.1; }
++                else if (on > _hour && _hours.ContainsKey(on) && Now != null) { foreach (long old in _hours.Keys.Where(h => h < on).ToList()) { _hours.Remove(old); _people.Remove(old); } _hour = on; Part = part; Turn(_hours[on]); }
++                return;
++            case Tells.Put: _puts = from.GetInt(); At = new Point(from.GetFloat(), from.GetFloat()); Put?.Invoke(At); return;
++            case Tells.Heard: int who = from.GetInt(); Said?.Invoke(who, from.GetString(Protocol.SayAtMost * 2)); return;
++        }
++    }
++    public void Dispose() => _net.Stop();
++}
+diff --git a/src/LivingWorld.Net/Wire.cs b/src/LivingWorld.Net/Wire.cs
+new file mode 100644
+index 0000000..322dde6
+--- /dev/null
++++ b/src/LivingWorld.Net/Wire.cs
+@@ -0,0 +1,138 @@
++using System.Collections.Concurrent;
++using System.Reflection;
++using System.Runtime.CompilerServices;
++using System.Security.Cryptography;
++using System.Text;
++namespace LivingWorld.Net;
++
++/// <summary>
++/// Writes the simulation's plain shapes (numbers, texts, arrays, records) as bytes and reads them back. It follows a type's own
++/// fields, so a rule that adds something to a house or a field needs nothing done here. Doubles go as floats: a tenth of a
++/// millimetre is near enough to draw by. <see cref="Shape"/> sums a type up, so that two builds which differ refuse each other.
++/// </summary>
++public static class Wire
++{
++    const BindingFlags All = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
++    static readonly ConcurrentDictionary<Type, FieldInfo[]> _fields = new();
++    static FieldInfo[] Fields(Type t) => _fields.GetOrAdd(t, static t => t.GetFields(All).OrderBy(f => f.Name, StringComparer.Ordinal).ToArray());
++
++    /// <summary>What a list's elements are, or null for a type that is not a list.</summary>
++    static Type? ElementOf(Type t) => t.IsArray ? t.GetElementType() : t.IsGenericType && (t.GetGenericTypeDefinition() == typeof(List<>) || t.GetGenericTypeDefinition() == typeof(IReadOnlyList<>)) ? t.GenericTypeArguments[0] : null;
++
++    public static void Write(BinaryWriter to, Type t, object? v)
++    {
++        if (t.IsEnum) { to.Write7BitEncodedInt(Convert.ToInt32(v)); return; }
++        if (Nullable.GetUnderlyingType(t) is { } inner) { to.Write(v != null); if (v != null) Write(to, inner, v); return; }
++        switch (Type.GetTypeCode(t))
++        {
++            case TypeCode.Boolean: to.Write((bool)v!); return;
++            case TypeCode.Byte: to.Write((byte)v!); return;
++            case TypeCode.Int32: int n = (int)v!; to.Write7BitEncodedInt((n << 1) ^ (n >> 31)); return;
++            case TypeCode.Int64: long l = (long)v!; to.Write7BitEncodedInt64((l << 1) ^ (l >> 63)); return;
++            case TypeCode.Single: to.Write((float)v!); return;
++            case TypeCode.Double: to.Write((float)(double)v!); return;
++            case TypeCode.String: to.Write(v != null); if (v != null) to.Write((string)v); return;
++        }
++        if (ElementOf(t) is { } element)
++        {
++            if (v == null) { to.Write7BitEncodedInt(0); return; }
++            if (v is byte[] bytes) { to.Write7BitEncodedInt(bytes.Length + 1); to.Write(bytes); return; }
++            if (v is not System.Collections.ICollection all) all = ((System.Collections.IEnumerable)v).Cast<object?>().ToArray();
++            to.Write7BitEncodedInt(all.Count + 1); foreach (object? x in all) Write(to, element, x); return;
++        }
++        Known(t);
++        if (!t.IsValueType) { to.Write(v != null); if (v == null) return; }
++        foreach (var f in Fields(t)) Write(to, f.FieldType, f.GetValue(v));
++    }
++
++    public static object? Read(BinaryReader from, Type t)
++    {
++        if (t.IsEnum) return Enum.ToObject(t, from.Read7BitEncodedInt());
++        if (Nullable.GetUnderlyingType(t) is { } inner) return from.ReadBoolean() ? Read(from, inner) : null;
++        switch (Type.GetTypeCode(t))
++        {
++            case TypeCode.Boolean: return from.ReadBoolean();
++            case TypeCode.Byte: return from.ReadByte();
++            case TypeCode.Int32: int n = from.Read7BitEncodedInt(); return (int)((uint)n >> 1) ^ -(n & 1);
++            case TypeCode.Int64: long l = from.Read7BitEncodedInt64(); return (long)((ulong)l >> 1) ^ -(l & 1);
++            case TypeCode.Single: return from.ReadSingle();
++            case TypeCode.Double: return (double)from.ReadSingle();
++            case TypeCode.String: return from.ReadBoolean() ? from.ReadString() : null;
++        }
++        if (ElementOf(t) is { } element)
++        {
++            int count = Count(from) - 1; if (count < 0) return null;
++            if (t == typeof(byte[])) { var bytes = from.ReadBytes(count); return bytes.Length == count ? bytes : throw new InvalidDataException("The message is cut short."); }
++            var all = Array.CreateInstance(element, count); for (int i = 0; i < count; i++) all.SetValue(Read(from, element), i);
++            return t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>) ? Activator.CreateInstance(t, all) : all;
++        }
++        Known(t);
++        if (!t.IsValueType && !from.ReadBoolean()) return null;
++        object made = RuntimeHelpers.GetUninitializedObject(t);
++        foreach (var f in Fields(t)) f.SetValue(made, Read(from, f.FieldType));
++        return made;
++    }
++
++    /// <summary>A count that the rest of the message could hold, plus one: a damaged message must not ask for all the memory there is.</summary>
++    static int Count(BinaryReader from)
++    {
++        int n = from.Read7BitEncodedInt();
++        return n >= 0 && n - 1 <= from.BaseStream.Length - from.BaseStream.Position ? n : throw new InvalidDataException("The message says it holds more than it does.");
++    }
++
++    /// <summary>Only the simulation's own shapes are ever written or made.</summary>
++    static void Known(Type t) { if (t.Assembly != typeof(Sim.Frame).Assembly) throw new InvalidDataException($"{t} does not go over the wire."); }
++
++    // ---- what changed in a list ----
++
++    /// <summary>Writes the new length of a list and the elements that are not as they were.</summary>
++    public static void WriteChanges(BinaryWriter to, Array was, Array now)
++    {
++        to.Write7BitEncodedInt(now.Length);
++        if (now is byte[] b)
++        {
++            // Bytes go by runs of 64, since what changes in them changes together.
++            var a = (byte[])was; var runs = new List<int>(); const int Run = 64;
++            for (int i = 0; i < b.Length; i += Run) { var part = b.AsSpan(i, Math.Min(Run, b.Length - i)); if (i + part.Length > a.Length || !part.SequenceEqual(a.AsSpan(i, part.Length))) runs.Add(i / Run); }
++            to.Write7BitEncodedInt(runs.Count); int before = 0;
++            foreach (int r in runs) { to.Write7BitEncodedInt(r - before); before = r; to.Write(b, r * Run, Math.Min(Run, b.Length - r * Run)); }
++            return;
++        }
++        var element = now.GetType().GetElementType()!; var changed = new List<int>();
++        for (int i = 0; i < now.Length; i++) if (i >= was.Length || !Equals(was.GetValue(i), now.GetValue(i))) changed.Add(i);
++        to.Write7BitEncodedInt(changed.Count); int last = 0;
++        foreach (int i in changed) { to.Write7BitEncodedInt(i - last); last = i; Write(to, element, now.GetValue(i)); }
++    }
++
++    /// <summary>The list as it is now: a new one, in which everything that did not change is the very same object as before.</summary>
++    public static Array ReadChanges(BinaryReader from, Array was)
++    {
++        int length = from.Read7BitEncodedInt(); if (length is < 0 or > 4_000_000) throw new InvalidDataException("A list that long is not ours.");
++        var element = was.GetType().GetElementType()!; var now = Array.CreateInstance(element, length); Array.Copy(was, now, Math.Min(length, was.Length));
++        int n = from.Read7BitEncodedInt(), at = 0;
++        if (now is byte[] b)
++        {
++            for (int i = 0; i < n; i++) { at += from.Read7BitEncodedInt(); from.BaseStream.ReadExactly(b.AsSpan(at * 64, Math.Min(64, b.Length - at * 64))); }
++            return now;
++        }
++        for (int i = 0; i < n; i++) { at += from.Read7BitEncodedInt(); now.SetValue(Read(from, element), at); }
++        return now;
++    }
++
++    // ---- which build this is ----
++
++    /// <summary>A number that is the same only for builds whose types have the same fields all the way down.</summary>
++    public static ulong Shape(params Type[] types)
++    {
++        var text = new StringBuilder(); var seen = new HashSet<Type>(); foreach (var t in types) Tell(t);
++        return BitConverter.ToUInt64(SHA256.HashData(Encoding.UTF8.GetBytes(text.ToString())));
++        void Tell(Type t)
++        {
++            text.Append(t.Name).Append(';'); if (!seen.Add(t)) return;
++            if (t.IsEnum) { text.Append(string.Join(',', Enum.GetNames(t))); return; }
++            if (Nullable.GetUnderlyingType(t) is { } inner) { Tell(inner); return; }
++            if (ElementOf(t) is { } e) { Tell(e); return; }
++            if (t.Assembly == typeof(Sim.Frame).Assembly) foreach (var f in Fields(t)) { text.Append(f.Name).Append(':'); Tell(f.FieldType); }
++        }
++    }
++}
+diff --git a/src/LivingWorld.Server/LivingWorld.Server.csproj b/src/LivingWorld.Server/LivingWorld.Server.csproj
+new file mode 100644
+index 0000000..9808feb
+--- /dev/null
++++ b/src/LivingWorld.Server/LivingWorld.Server.csproj
+@@ -0,0 +1,11 @@
++<Project Sdk="Microsoft.NET.Sdk">
++  <PropertyGroup>
++    <OutputType>Exe</OutputType>
++    <TargetFramework>net10.0</TargetFramework>
++    <ImplicitUsings>enable</ImplicitUsings>
++    <Nullable>enable</Nullable>
++  </PropertyGroup>
++  <ItemGroup>
++    <ProjectReference Include="../LivingWorld.Net/LivingWorld.Net.csproj" />
++  </ItemGroup>
++</Project>
+diff --git a/src/LivingWorld.Server/Program.cs b/src/LivingWorld.Server/Program.cs
+new file mode 100644
+index 0000000..e228968
+--- /dev/null
++++ b/src/LivingWorld.Server/Program.cs
+@@ -0,0 +1,19 @@
++using LivingWorld.Net;
++
++// The shared land, without a window.  --port 24610  --seed 1  --years 5  --hour-seconds 600  --land file
++var o = new HostOptions();
++for (int i = 0; i + 1 < args.Length; i += 2)
++    switch (args[i])
++    {
++        case "--port": o.Port = int.Parse(args[i + 1]); break;
++        case "--seed": o.Seed = int.Parse(args[i + 1]); break;
++        case "--years": o.Years = int.Parse(args[i + 1]); break;
++        case "--hour-seconds": o.SecondsPerHour = double.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture); break;
++        case "--land": o.File = args[i + 1]; break;
++        default: Console.Error.WriteLine($"What is {args[i]}?"); return 1;
++    }
++using var stop = new CancellationTokenSource(); Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
++using var term = System.Runtime.InteropServices.PosixSignalRegistration.Create(System.Runtime.InteropServices.PosixSignal.SIGTERM, c => { c.Cancel = true; stop.Cancel(); });
++using var host = new Host(o, s => Console.WriteLine($"{DateTime.Now:HH:mm:ss}  {s}"));
++host.Run(stop.Token);
++return 0;
+diff --git a/tests/LivingWorld.Net.Tests/LivingWorld.Net.Tests.csproj b/tests/LivingWorld.Net.Tests/LivingWorld.Net.Tests.csproj
+new file mode 100644
+index 0000000..75c7204
+--- /dev/null
++++ b/tests/LivingWorld.Net.Tests/LivingWorld.Net.Tests.csproj
+@@ -0,0 +1,25 @@
++﻿<Project Sdk="Microsoft.NET.Sdk">
++
++  <PropertyGroup>
++    <TargetFramework>net10.0</TargetFramework>
++    <ImplicitUsings>enable</ImplicitUsings>
++    <Nullable>enable</Nullable>
++    <IsPackable>false</IsPackable>
++  </PropertyGroup>
++
++  <ItemGroup>
++    <PackageReference Include="coverlet.collector" Version="6.0.4" />
++    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
++    <PackageReference Include="xunit" Version="2.9.3" />
++    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
++  </ItemGroup>
++
++  <ItemGroup>
++    <Using Include="Xunit" />
++  </ItemGroup>
++
++  <ItemGroup>
++    <ProjectReference Include="..\..\src\LivingWorld.Net\LivingWorld.Net.csproj" />
++  </ItemGroup>
++
++</Project>
+\ No newline at end of file
+diff --git a/tests/LivingWorld.Net.Tests/SharedLand.cs b/tests/LivingWorld.Net.Tests/SharedLand.cs
+new file mode 100644
+index 0000000..7585963
+--- /dev/null
++++ b/tests/LivingWorld.Net.Tests/SharedLand.cs
+@@ -0,0 +1,92 @@
++using System.Reflection;
++using LiteNetLib;
++using LiteNetLib.Utils;
++using LivingWorld.Net;
++using LivingWorld.Sim;
++
++public class SharedLand
++{
++    /// <summary>Runs both ends until something is so, or gives up.</summary>
++    static bool Until(Host host, Visit[] all, Func<bool> so, double seconds = 20)
++    {
++        var t = System.Diagnostics.Stopwatch.StartNew(); double last = 0;
++        while (t.Elapsed.TotalSeconds < seconds) { double now = t.Elapsed.TotalSeconds; host.Step(); foreach (var v in all) v.Step(now - last); last = now; if (so()) return true; Thread.Sleep(5); }
++        return so();
++    }
++    static Host Land(double hour = 600, int years = 1, string? file = null) => new(new HostOptions { Port = 0, Years = years, SecondsPerHour = hour, File = file });
++
++    [Fact]
++    public void ALandArrivesAsItIsAndKeepsUpHourAfterHour()
++    {
++        using var host = Land(hour: 0.12, years: 3); using var a = new Visit("127.0.0.1", host.Port); int turned = 0; long seen = -1; a.Turned += f => { if (Protocol.HourOf(f) != seen) { seen = Protocol.HourOf(f); turned++; } };
++        Assert.True(Until(host, new[] { a }, () => a.Now != null, 40), a.Gone);
++        Assert.True(Until(host, new[] { a }, () => turned >= 60, 60), $"{turned} hours, {a.Gone}");
++        // The same hour at both ends, part by part.
++        Assert.True(Until(host, new[] { a }, () => Protocol.HourOf(a.Now!) == host.Clock.Hour));
++        var now = (Frame)typeof(Host).GetField("_now", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!;
++        foreach (var part in new[] { "Homes", "Commons", "Wear", "Trees", "Works", "Beds", "Herds", "Tents", "Places", "HouseLived", "HouseStages", "Counters", "Camps", "Wall" })
++        {
++            var x = (Array)typeof(Frame).GetField(part)!.GetValue(now)!; var y = (Array)typeof(Frame).GetField(part)!.GetValue(a.Now)!; Assert.Equal(x.Length, y.Length);
++            for (int i = 0; i < x.Length; i++) Same(x.GetValue(i), y.GetValue(i), part);
++        }
++        // Everybody within sight at this moment is there, and is where the server has them.
++        double at = host.Clock.Part; int near = 0;
++        for (int i = 0; i < now.Count; i++)
++        {
++            ref readonly var w = ref now.Walkers[i]; w.At(at, out var p, out _, out _); if (Map.Distance(p, a.At) > Protocol.SeesPeople - 60) continue; near++;
++            int id = w.Id; var there = a.Now!.Walkers.Take(a.Now.Count).Single(o => o.Id == id); there.At(at, out var q, out _, out _); Assert.True(Map.Distance(p, q) < 0.1, $"{Map.Distance(p, q)} m off");
++        }
++        Assert.True(near > 5, $"only {near} near");
++        static void Same(object? x, object? y, string where)
++        {
++            if (x is double d) { Assert.True(Math.Abs(d - (double)y!) <= 1e-3 + Math.Abs(d) * 1e-6, where); return; }
++            if (x is Array a) { var b = (Array)y!; Assert.Equal(a.Length, b.Length); if (a is byte[] m) { Assert.True(m.AsSpan().SequenceEqual((byte[])y!), where); return; } for (int i = 0; i < a.Length; i++) Same(a.GetValue(i), b.GetValue(i), where); return; }
++            if (x == null || x.GetType().IsPrimitive || x is string || x.GetType().IsEnum) { Assert.Equal(x, y); return; }
++            foreach (var f in x.GetType().GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)) Same(f.GetValue(x), f.GetValue(y), where + "." + f.Name);
++        }
++    }
++
++    [Fact]
++    public void TwoPlayersSeeEachOtherWalkAndHearEachOther()
++    {
++        using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };
++        Assert.True(Until(host, both, () => a.Now != null && b.Now != null && a.Others.Length == 1 && b.Others.Length == 1, 40));
++        var from = a.At; var to = new Point(from.X + 3, from.Y); string? heard = null; b.Said += (who, text) => heard = $"{who}:{text}"; var t = System.Diagnostics.Stopwatch.StartNew();
++        Assert.True(Until(host, both, () => { double d = Math.Min(3, t.Elapsed.TotalSeconds * 4); a.Stand(new(from.X + d, from.Y), 0, 1, Gait.Walk); return Math.Abs(b.Others[0].X - to.X) < 0.01; }));
++        Assert.Equal(a.Me, b.Others[0].Id); a.Say("Well met."); Assert.True(Until(host, both, () => heard != null)); Assert.Equal($"{a.Me}:Well met.", heard);
++        a.Dispose(); Assert.True(Until(host, new[] { b }, () => b.Others.Length == 0));
++    }
++
++    [Fact]
++    public void NobodyLeapsAcrossTheLand()
++    {
++        using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };
++        Assert.True(Until(host, both, () => a.Now != null && b.Others.Length == 1, 40)); var home = a.At; Point? put = null; a.Put += p => put = p;
++        a.Stand(new(home.X + 200, home.Y), 0, 0, Gait.Run); Assert.True(Until(host, both, () => put != null)); Assert.True(Map.Distance(put!.Value, home) < 0.01);
++        Assert.True(Map.Distance(new(b.Others[0].X, b.Others[0].Y), home) < 0.01);
++        // And after being put back they can walk on.
++        Assert.True(Until(host, both, () => { a.Stand(new(home.X + 1, home.Y), 0, 0, Gait.Walk); return Math.Abs(b.Others[0].X - home.X - 1) < 0.01; }));
++    }
++
++    [Fact]
++    public void OnlyTheSameBuildGetsInAndNonsenseIsShownTheDoor()
++    {
++        using var host = Land(); var ears = new EventBasedNetListener(); var odd = new NetManager(ears); odd.Start(); string? why = null; bool gone = false; ears.PeerDisconnectedEvent += (_, i) => { gone = true; try { why = i.AdditionalData.GetString(200); } catch { } };
++        odd.Connect("127.0.0.1", host.Port, "another game"); Assert.True(Until(host, Array.Empty<Visit>(), () => { odd.PollEvents(); return gone; })); Assert.Contains("different versions", why);
++        using var a = new Visit("127.0.0.1", host.Port); Assert.True(Until(host, new[] { a }, () => a.Now != null, 40)); gone = false;
++        var w = new NetDataWriter(); w.Put(Protocol.Key); var peer = odd.Connect("127.0.0.1", host.Port, w); Assert.True(Until(host, new[] { a }, () => { odd.PollEvents(); return host.Players == 2; }));
++        peer!.Send(new byte[] { 200, 1, 2, 3 }, DeliveryMethod.ReliableOrdered); Assert.True(Until(host, new[] { a }, () => { odd.PollEvents(); return gone && host.Players == 1; })); Assert.Null(a.Gone); odd.Stop();
++    }
++
++    [Fact]
++    public void TheLandGoesOnFromWhereTheServerStopped()
++    {
++        string file = Path.Combine(Path.GetTempPath(), $"shared-{Guid.NewGuid():N}.land"); long left; int people;
++        try
++        {
++            using (var host = Land(hour: 0.05, file: file)) { using var stop = new CancellationTokenSource(400); host.Run(stop.Token); left = host.Clock.Hour; people = host.Realm.People; }
++            using var again = Land(hour: 600, file: file); Assert.Equal(left, again.Clock.Hour); Assert.Equal(people, again.Realm.People);
++        }
++        finally { File.Delete(file); }
++    }
++}
+diff --git a/tools/pack_windows.sh b/tools/pack_windows.sh
+index efdb195..51fe39a 100755
+--- a/tools/pack_windows.sh
++++ b/tools/pack_windows.sh
+@@ -11,6 +11,13 @@ mkdir -p out/windows out/pack
+ test -s out/windows/LivingWorld.exe
+ # The figures from before they had elbows and knees, kept to switch back to with a double click.
+ printf '@echo off\r\nstart "" "%%~dp0LivingWorld.exe" -- --straight-limbs\r\n' > "out/windows/Straight limbs.cmd"
++# Two players in one land on one computer: a server without a window, and two games that join it.
++{
++  printf '@echo off\r\n'
++  printf 'start "Living World server - close this last" "%%~dp0LivingWorld.console.exe" --headless -- --host\r\n'
++  printf 'start "" "%%~dp0LivingWorld.exe" -- --online\r\n'
++  printf 'start "" "%%~dp0LivingWorld.exe" -- --online\r\n'
++} > "out/windows/Two players.cmd"
+ cp -r out/windows "out/Living World"
+ (cd out && zip -q -r LivingWorld-windows.zip "Living World")
+ (cd out && split -b 20m -d LivingWorld-windows.zip pack/LivingWorld-windows.zip.part)
+-- 
+2.43.0
+

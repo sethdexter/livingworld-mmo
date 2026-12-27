@@ -1,0 +1,12 @@
+using LivingWorld.Net; using LivingWorld.Sim; using System.Collections; using System.Reflection;
+// A land for pictures of the bell: port seed. Whoever joins is put down by the well of a village that trolls are coming for, at nine in the morning. Once they have given their word they are put behind the line, an hour before.
+const BindingFlags F=BindingFlags.NonPublic|BindingFlags.Public|BindingFlags.Instance; object Of(object o,string f)=>o.GetType().GetField(f,F)!.GetValue(o)!;
+using var h=new Host(new HostOptions{Port=int.Parse(args[0]),Years=4,Seed=int.Parse(args[1]),SecondsPerHour=20,Wolves=true},Console.WriteLine);
+var fr=(RealmFrames)Of(h,"_frames"); var r=h.Realm; var who=r.Settle(0); who.Lodges=true; Settlement s=null!; Realm.Onset on=null!; var f0=(Frame)Of(h,"_now");
+for(int d=0;d<360*6;d++){ fr.Skip(24-f0.Hour-1+9); f0=fr.Next(); if(r.Places.FirstOrDefault(p=>r.RaidOn(p.Id) is {Stand:0}&&r.WouldStandWith(who,p.Id)>0) is {} x){ s=x; on=r.RaidOn(x.Id)!; break; } }
+typeof(Host).GetField("_now",F)!.SetValue(h,f0); Console.WriteLine($"day {f0.Day} hour {f0.Hour}: {on} for {s.Name}, {s.People} people"); var fight=r.Fights.Last(x=>x.Place==s.Id); var well=r.Works.Concat(s.Works).Where(w=>w.Plan=="well").Select(w=>w.Place.At).OrderBy(p=>Map.Distance(p,s.Centre)).First();
+IEnumerable<object> Guests()=>((IEnumerable)Of(h,"_guests").GetType().GetProperty("Values")!.GetValue(Of(h,"_guests"))!).Cast<object>(); void Go(object g,Point p)=>typeof(Host).GetMethod("Move",F)!.Invoke(h,new object[]{g,p}); bool Solid(Point p)=>(bool)typeof(Host).GetMethod("Solid",F)!.Invoke(h,new object[]{p})!;
+var clock=System.Diagnostics.Stopwatch.StartNew(); int stage=0; double off=Math.Max(1,Map.Distance(fight.At,s.Centre)); Point Back(double m)=>new(fight.At.X+m*(s.Centre.X-fight.At.X)/off,fight.At.Y+m*(s.Centre.Y-fight.At.Y)/off);
+while(clock.Elapsed.TotalSeconds<290){ h.Step(); Thread.Sleep(5); if(Guests().FirstOrDefault() is not {} g) continue; int hour=((Frame)Of(h,"_now")).Hour; var me=r.Settlers[(int)Of(g,"Who")];
+  if(stage==0){ stage=1; Go(g,Enumerable.Range(0,24).Select(i=>new Point(well.X+3*Math.Cos(i),well.Y+3*Math.Sin(i))).Where(p=>!Solid(p)).OrderByDescending(p=>r.Families.Where(x=>!x.Gone&&x.Home!=null).Min(x=>Map.Distance(x.Home!.Pitch.Door,p))).First()); Console.WriteLine("put down by the well"); }
+  if(stage==1&&r.StandsWith(me,s.Id)&&hour>=on.Hour-1){ stage=2; Go(g,Enumerable.Range(8,30).Select(m=>Back(m)).First(p=>!Solid(p))); Console.WriteLine($"put behind the line at {hour}, {r.RaidOn(s.Id)?.Stand} stand"); } }

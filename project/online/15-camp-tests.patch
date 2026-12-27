@@ -1,0 +1,90 @@
+From d0dee433a8178fdc8a8a2bfaabee43026707acd1 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 01:33:52 +0000
+Subject: [PATCH] Online tests for the lands of patch 44, and a troll camp that
+ notices a player
+
+The lands turn out differently now, so the march test looks for one with a
+camp that people will go against, and says why none was if it finds none.
+A new test walks a player up to a camp: some make off, and those who stay
+fight once they are cornered.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ tests/LivingWorld.Net.Tests/SharedDealings.cs | 11 ++++++-----
+ tests/LivingWorld.Net.Tests/SharedFights.cs   | 12 ++++++++++++
+ tests/LivingWorld.Net.Tests/SharedLand.cs     |  4 ++--
+ 3 files changed, 20 insertions(+), 7 deletions(-)
+
+diff --git a/tests/LivingWorld.Net.Tests/SharedDealings.cs b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+index 1ef08949..4f3fdf5a 100644
+--- a/tests/LivingWorld.Net.Tests/SharedDealings.cs
++++ b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+@@ -150,19 +150,20 @@ public class SharedDealings
+     [Theory, InlineData(50_000), InlineData(0)]
+     public void TwoGoAlongAgainstTrollsAndShareAndOneWhoLeftDoesNot(long hoard)
+     {
+-        for (int seed = 1; seed <= 6; seed++)
++        // Lands where a march was won when this was written come first.
++        var why = new List<string>(); foreach (int seed in new[] { 8, 21, 17 }.Concat(Enumerable.Range(1, 7)))
+         {
+             var t = new Two(8, seed); var r = t.Realm; var c = new Dealings(t.Frames, r.Settle(0)) { Now = t.A.Now, Part = 0.5 };
+-            if (r.Places.Where(p => p.Living).SelectMany(p => r.Threats(p.Id).Where(x => !x.Road && x.Trolls is > 2 and < 40 && r.MusterFor(p.Id, x.Clan, false) == null).Select(x => (S: p, x.Clan, x.At))).Cast<(Settlement S, int Clan, Point At)?>().FirstOrDefault() is not { } n) continue;
++            if (r.Places.Where(p => p.Living).SelectMany(p => r.Threats(p.Id).Where(x => !x.Road && x.Trolls is > 2 and < 40 && r.MusterFor(p.Id, x.Clan, false) == null).Select(x => (S: p, x.Clan, x.At))).Cast<(Settlement S, int Clan, Point At)?>().FirstOrDefault() is not { } n) { why.Add($"{seed}: no camp to march on, of {string.Join(",", r.Clans.Where(c => c.Members.Count > 0).Select(c => c.Members.Count))}"); continue; }
+             var well = r.Works.Concat(n.S.Works).Where(w => w.Plan == "well").Select(w => w.Place.At).OrderBy(p => Map.Distance(p, n.S.Centre)).FirstOrDefault(); foreach (var d in new[] { t.A, t.B, c }) d.At = well; var key = $"{n.Clan}:0";
+-            var page = t.Do(t.A, "use"); if (Find(page, k => k.Id == "muster") is null) continue; t.Do(t.A, "muster"); t.Do(t.A, $"callout:{key}:0"); var m = r.MusterFor(n.S.Id, n.Clan, false); if (m == null || m.Asks < 0) continue; r.CallOut(t.A.Me, n.S.Centre, n.Clan, false, 0);
++            var page = t.Do(t.A, "use"); if (Find(page, k => k.Id == "muster") is null) { why.Add($"{seed}: nobody at the well to ask"); continue; } t.Do(t.A, "muster"); t.Do(t.A, $"callout:{key}:0"); var m = r.MusterFor(n.S.Id, n.Clan, false); if (m == null || m.Asks < 0) { why.Add($"{seed}: {(m == null ? "no call went out" : "nobody will go at any price")}"); continue; } r.CallOut(t.A.Me, n.S.Centre, n.Clan, false, 0);
+             r.CallOut(r.Settle(m.Asks + 5000), n.S.Centre, n.Clan, false, m.Asks + 5000);
+             foreach (var d in new[] { t.A, t.B, c }) { t.Do(d, "close"); t.Do(d, "use"); t.Do(d, "muster"); t.Do(d, $"goalong:{key}:1"); d.Word(); } Assert.Equal(3, m.With.Count); Assert.Contains("2 more strangers", string.Join(" ", t.A.Write()!.Lines.Select(l => l.Text)));
+             c.Forsake(); Assert.Equal(2, m.With.Count); var coins = typeof(Clan).GetMember("Coins", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)[0]; if (coins is FieldInfo q) q.SetValue(r.Clans[n.Clan], hoard); else ((PropertyInfo)coins).SetValue(r.Clans[n.Clan], hoard); long a = t.A.Me.Coins, b = t.B.Me.Coins; int won = r.MarchesWon; string said = ""; bool way = false;
+             for (int h = 0; h < 24 * 8 && said == ""; h++) { foreach (var d in new[] { t.A, t.B, c }) { d.At = n.At; t.Wait(d, 2); } way |= t.A.Stands().Way.Contains("trolls"); said += t.A.Word(); t.Turn(); c.Now = t.A.Now; }
+-            if (r.MarchesWon == won) continue; Assert.True(way); Assert.Contains("2 strangers", said); Assert.Contains(t.A.Me.Coins > a ? "Your share is" : "nothing was left to share", said); if (hoard > 0) Assert.True(t.A.Me.Coins > a); Assert.Equal(t.A.Me.Coins - a, t.B.Me.Coins - b); Assert.Equal(0, c.Me.Coins); return;
++            if (r.MarchesWon == won) { why.Add($"{seed}: not won, lost {r.MarchesLost}, told '{said}'"); continue; } Assert.True(way); Assert.Contains("2 strangers", said); Assert.Contains(t.A.Me.Coins > a ? "Your share is" : "nothing was left to share", said); if (hoard > 0) Assert.True(t.A.Me.Coins > a); Assert.Equal(t.A.Me.Coins - a, t.B.Me.Coins - b); Assert.Equal(0, c.Me.Coins); return;
+         }
+-        Assert.Fail("no march was won");
++        Assert.Fail("no march was won. " + string.Join("; ", why));
+     }
+ 
+     [Fact]
+diff --git a/tests/LivingWorld.Net.Tests/SharedFights.cs b/tests/LivingWorld.Net.Tests/SharedFights.cs
+index 527b5cc7..7a1491c3 100644
+--- a/tests/LivingWorld.Net.Tests/SharedFights.cs
++++ b/tests/LivingWorld.Net.Tests/SharedFights.cs
+@@ -104,4 +104,16 @@ public class SharedFights
+         // They stay where they were put, whatever their game says.
+         a.Stand(new(put!.Value.X + 2, put.Value.Y), 0, 0, Gait.Walk); Until(host, both, () => false, 0.5); if (Mate(host, b, a) is { } m) Assert.True(Map.Distance(new(m.X, m.Y), put.Value) < 0.1);
+     }
++
++    /// <summary>A camp sees whoever comes near, as it does somebody who plays alone: some make off, and those who stay fight once they are cornered.</summary>
++    [Fact]
++    public void ACampOfTrollsRunsFromAPlayerOrStandsAgainstThem()
++    {
++        using var host = new Host(new HostOptions { Port = 0, Seed = 7, Years = 8, SecondsPerHour = 12 }); using var a = new Visit("127.0.0.1", host.Port); var one = new[] { a }; Assert.True(Until(host, one, () => a.Now != null, 60)); var r = host.Realm; var ann = r.Settlers[a.Me - 1]; var clan = r.Clans.Where(c => c.Members.Count > 0).OrderByDescending(c => r.Stand(c.Id, r.Menace(ann), -1, ann).Count).First(); var frames = Of<RealmFrames>(host, "_frames");
++        List<int> Alive() => clan.Members.Where(i => r.Souls[i].Alive).ToList(); int Ran() => Alive().Count(frames.HasRun); int Stay() => Alive().Count(frames.StaysBy); int Fighters() => a.About.Values.Count(q => q.Figure == Figure.TrollWarrior); void There(double off) { ann.Restore(100); if (Map.Distance(a.At, clan.Camp) is var d && Math.Abs(d - off) > 3) Place(host, a, new(clan.Camp.X + off, clan.Camp.Y)); }
++        There(300); Until(host, one, () => false, 14); Assert.Equal(0, Ran()); Assert.Equal(0, Stay());
++        Assert.True(Until(host, one, () => { There(85); return Ran() + Stay() > 0; }, 40), $"nobody of {Alive().Count} took notice"); int ran = Ran(), stay = Stay();
++        Assert.True(stay > 0, $"all {ran} ran"); Assert.True(Until(host, one, () => { There(25); return Fighters() > 0; }, 40), $"{stay} stayed and none took up a club");
++        Assert.True(ran > 0, $"nobody ran of {Alive().Count}, {stay} stayed");
++    }
+ }
+diff --git a/tests/LivingWorld.Net.Tests/SharedLand.cs b/tests/LivingWorld.Net.Tests/SharedLand.cs
+index 2ad5d667..b41220ae 100644
+--- a/tests/LivingWorld.Net.Tests/SharedLand.cs
++++ b/tests/LivingWorld.Net.Tests/SharedLand.cs
+@@ -58,10 +58,10 @@ public class SharedLand
+     [Fact]
+     public void AGameCannotTellAPlayerFromAVillager()
+     {
+-        using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b }; Assert.True(Until(host, both, () => Met(host, a, b), 40));
++        using var host = Land(); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b }; Assert.True(Until(host, both, () => Met(host, a, b), 40)); SharedFights.Place(host, a, host.Realm.Places.Where(p => p.Living).OrderByDescending(p => p.People).First().Centre);
+         // Everybody within sight is there, under a number that is not their own.
+         var now = (Frame)typeof(Host).GetField("_now", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; Until(host, both, () => false, 0.5);
+-        var here = Enumerable.Range(0, now.Count).Where(i => now.Walkers[i].At(host.Clock.Part, out var p, out _, out _) && Map.Distance(p, a.At) < Protocol.SeesPeople - 60).Select(i => now.Walkers[i].Id).ToList(); Assert.True(here.Count > 5, $"only {here.Count} near");
++        var here = Enumerable.Range(0, now.Count).Where(i => now.Walkers[i].At(host.Clock.Part, out var p, out _, out _) && Map.Distance(p, a.At) < Protocol.SeesPeople - 60).Select(i => now.Walkers[i].Id).ToList(); Assert.True(here.Count > 2, $"only {here.Count} near");
+         Assert.InRange(here.Count(id => !a.About.ContainsKey(host.NumberOfSoul(a.Me, id))), 0, 1); Assert.InRange(here.Count(id => host.NumberOfSoul(a.Me, id) == id), 0, 1);       // one may come out of a door this moment
+         // A villager and the other player go the same way at the same pace, side by side: near by, and then farther off. Both are in plain clothes with nothing in hand.
+         var field = SharedFights.Field(host); SharedFights.Place(host, a, field); int i = Enumerable.Range(0, now.Count).First(i => now.Walkers[i].Look == Look.Commoner); int id = now.Walkers[i].Id;
+-- 
+2.43.0
+

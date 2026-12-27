@@ -1,0 +1,172 @@
+From acec395f6e4c637655d1af8e0b209457619f53b4 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 20:58:09 +0000
+Subject: [PATCH] Online 85: a stall of one's own among several players
+
+The stall page a server writes says what would go in a day and for how much, offers to ask that, puts goods out while
+keeping what their keeper needs, and has what the stall buys in rows of its own, as when playing alone. What it has taken
+can be fetched leaving three days' pay, so that the helper stays. A test and a picture run play it by the list.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/OnlineCraft.cs                          | 30 ++++++++++++
+ godot/OnlineMain.cs                           |  1 +
+ src/LivingWorld.Net/Dealings.cs               | 23 ++++++----
+ tests/LivingWorld.Net.Tests/SharedDealings.cs | 46 +++++++++++++++++++
+ 4 files changed, 92 insertions(+), 8 deletions(-)
+
+diff --git a/godot/OnlineCraft.cs b/godot/OnlineCraft.cs
+index 0a0a6a95..1f00f532 100644
+--- a/godot/OnlineCraft.cs
++++ b/godot/OnlineCraft.cs
+@@ -27,4 +27,34 @@ public partial class OnlineMain
+         }
+         GD.Print($"craft: told '{string.Join(" / ", _told)}'");
+     }
++
++    /// <summary>A stall of one's own, from taking it to fetching what it took. The server that is run for it has given the player a bakery, and lets days go by once there are goods on the stall.</summary>
++    async Task Stalling(Func<double, Task> wait, Func<string, Task> snap)
++    {
++        async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.05); }
++        async Task Press(Func<Knob, bool> which) { if (_visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Can && which(k)) is { Id: not null } k) { _visit.Do(k.Id); await wait(0.8); } }
++        await Till(() => _visit.Aims.Long.Length > 0, 60); Picks("heart:stall"); await Till(() => _visit.Aims.Heart == "stall" && _visit.Aims.Here.Any(p => p.Id == "stall.best"), 30); await wait(3); await snap("1-what-the-list-says"); string last = ""; ulong stocked = 0;
++        for (int step = 0; step < 40; step++)
++        {
++            // What it has taken can be fetched whenever its keeper comes by, whatever the list says is to be done next.
++            if (stocked > 0 && Time.GetTicksMsec() > stocked + 16000)
++            {
++                _visit.Do("mine"); await Till(() => _visit.Page != null, 4); await wait(0.5); await Press(k => k.Id == "stall");
++                if (_visit.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Can && k.Label.Contains("leaving three days")) == true) { await snap("7-what-it-took"); await Press(k => k.Label.Contains("leaving three days")); await wait(0.5); await snap("8-fetched"); break; }
++                _visit.Do("close"); stocked = Time.GetTicksMsec(); await wait(1);
++            }
++            if (_visit.Aims.Here.FirstOrDefault(p => p.Id == "stall.best") is not { } p || p.What == last) { await wait(2); continue; }
++            last = p.What; _aim = p.Id; await Till(() => Map.Distance(MyPoint, p.At) < 20, 8); await wait(1); _visit.Do("mine"); await Till(() => _visit.Page != null, 4); await wait(0.5);
++            if (p.What.StartsWith("Take a stall")) { await snap("2-taking-the-ground"); await Press(k => k.Id == "open"); await snap("3-an-empty-stall"); }
++            else
++            {
++                await Press(k => k.Id == "stall");
++                if (p.What.StartsWith("Find")) { await Press(k => k.Id == "till:100"); await Press(k => k.Id == "hands"); if (_visit.Page?.Box?.Pledges.Select(x => x.Id).FirstOrDefault(i => i.StartsWith("clerk.")) is { } id) { _visit.Do($"want:{id}"); await wait(0.8); await snap("4-a-helper"); if (_visit.Page?.Box is { } box) _visit.Do($"shake:{box.Stamp}"); await wait(0.8); } }
++                else if (p.What.StartsWith("Put your")) { foreach (var w in Enum.GetValues<Ware>().Where(w => p.What.Contains(Realm.Named(w)))) await Press(k => k.Id.StartsWith($"shelve:{(int)w}:")); await snap("5-goods-on-the-stall"); _visit.Do("close"); await wait(1.5); await snap("6-the-stall"); if (stocked == 0) stocked = Time.GetTicksMsec(); }
++                else if (p.What.StartsWith("Fetch")) { await snap("7-what-it-took"); await Press(k => k.Label.Contains("leaving three days")); await wait(0.5); await snap("8-fetched"); break; }
++            }
++            _visit.Do("close"); await wait(2);
++        }
++        GD.Print($"craft: told '{string.Join(" / ", _told)}'");
++    }
+ }
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index 09116a71..4c71fd13 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -225,6 +225,7 @@ public partial class OnlineMain : Node3D
+         if (OS.GetCmdlineUserArgs().Contains("--plot")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Plotting(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--axe")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Axing(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--craft")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); await Crafting(Wait, Snap); GetTree().Quit(0); return; }
++        if (OS.GetCmdlineUserArgs().Contains("--stall")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); await Stalling(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--bell")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); await Belling(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--wild")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Hunting(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--hoods")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(9); await Hoods(Wait, Snap); GetTree().Quit(0); return; }
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index f4569f9a..34729b0c 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -287,14 +287,21 @@ sealed partial class Dealings
+ 
+     Sheet? Stall()
+     {
+-        if (OwnStall() is not { } b) return null; var s = _realm.Places[b.Place]; var lines = new List<Line>();
+-        lines.Add(new("", new Knob("hands", "Ask who would mind it", b.Clerk < 0), new Knob("till:100", "Put in 100", Me.Coins >= 100), new Knob("till:-1", "Empty the till", b.Till > 0), new Knob("shut", "Give up the stall", true)));
++        if (OwnStall() is not { } b) return null; var s = _realm.Places[b.Place]; var lines = new List<Line>(); long spare = b.Till - _realm.StallCosts(s) * 3;
++        lines.Add(new("", new Knob("hands", "Ask who would mind it", b.Clerk < 0), new Knob("till:100", "Put in 100", Me.Coins >= 100), new Knob($"till:{-Math.Max(2, spare)}", spare < 2 ? "Take the takings" : $"Take {spare:N0}, leaving three days' pay", spare >= 2), new Knob("till:-1", "Empty the till", b.Till > 0), new Knob("shut", "Give up the stall", true)));
+         foreach (var w in Enum.GetValues<Ware>())
+         {
+-            if (Callings.Service(w) || b.Has(w) == 0 && Me.Has(w) == 0) continue; int k = (int)w, ask = b.Ask(w), step = Math.Max(1, ask / 10);
+-            lines.Add(new($"{Large(Realm.Named(w))}  ·  {b.Has(w)} on the stall{(ask > 0 ? $" at {Coin(ask)}" : "")}, {Me.Has(w)} in your pack. They go for about {s.Market.Price[k]:0} here.",
+-                new Knob($"shelve:{k}", "Put out all", Me.Has(w) > 0), new Knob($"back:{k}", "Take back", b.Has(w) > 0), new Knob($"ask:{k}:{Math.Max(1, ask - step)}", "Cheaper", ask > 1), new Knob($"ask:{k}:{ask + step}", "Dearer", ask > 0),
+-                b.Wanted(w) > 0 ? new Knob($"bid:{k}:0:0", $"Stop buying at {b.Bid(w)}", true) : new Knob($"bid:{k}:20:{Math.Max(1, (int)(s.Market.Price[k] * 0.8))}", $"Buy in, up to 20 at {Math.Max(1, (int)(s.Market.Price[k] * 0.8))}", true)));
++            if (Callings.Service(w) || b.Has(w) == 0 && Me.Has(w) == 0) continue; int k = (int)w, ask = b.Ask(w), step = Math.Max(1, ask / 10), goes = _realm.GoesFor(s.Market, w), some = _realm.ToSpare(Me, w); double aDay = Realm.WouldGo(s.Market, w);
++            lines.Add(new($"{Large(Realm.Named(w))}  ·  {b.Has(w)} on the stall{(ask > 0 ? $" at {Coin(ask)}" : "")}, {Me.Has(w)} in your pack. {(aDay < 0.2 ? "Hardly anybody here buys them." : $"For {goes} about {Math.Max(1, aDay):0} a day would go.")}",
++                some > 0 && some < Me.Has(w) ? new Knob($"shelve:{k}:{some}", $"Put out {some}, keep {Me.Has(w) - some}", true) : new Knob($"shelve:{k}:{Me.Has(w)}", "Put out all", Me.Has(w) > 0), new Knob($"back:{k}", "Take back", b.Has(w) > 0),
++                new Knob($"ask:{k}:{goes}", $"Ask {goes}", ask != goes), new Knob($"ask:{k}:{Math.Max(1, ask - step)}", "Cheaper", ask > 1), new Knob($"ask:{k}:{ask + step}", "Dearer", ask > 0)));
++        }
++        // What the stall buys: what is already dealt in, and what the market here sells most of.
++        foreach (var w in Enum.GetValues<Ware>().Where(w => !Callings.Service(w) && (b.Wanted(w) > 0 || b.Has(w) > 0)).Concat(Enum.GetValues<Ware>().Where(w => !Callings.Service(w)).OrderByDescending(w => s.Market.Sold[(int)w] * s.Market.Price[(int)w]).Take(8)).Distinct())
++        {
++            int k = (int)w, upTo = b.Wanted(w), bid = b.Bid(w), usual = Math.Max(1, (int)(s.Market.Price[k] * 0.9)), step = Math.Max(1, bid / 10);
++            lines.Add(upTo > 0 ? new($"Buys {Realm.Named(w)} until there are {upTo}, for up to {Coin(bid)} each", new Knob($"bid:{k}:{upTo + 10}:{bid}", "10 more", true), new Knob($"bid:{k}:{upTo}:{Math.Max(1, bid - step)}", "Give less", bid > 1), new Knob($"bid:{k}:{upTo}:{bid + step}", "Give more", true), new Knob($"bid:{k}:0:0", "Stop buying", true))
++                : new($"{Large(Realm.Named(w))} could be bought in for about {usual}", new Knob($"bid:{k}:10:{usual}", "Buy up to 10", true)));
+         }
+         return new($"Your stall in {s.Name}", $"{b.Till:N0} coins in the till. {(b.Clerk >= 0 ? $"{_realm.Souls[b.Clerk].Name} minds it for {b.Wage} a day." : $"Nobody minds it, so it is shut. A helper wants about {_realm.ClerkAsks(s)} a day out of the till.")}", lines.ToArray());
+     }
+@@ -342,8 +349,8 @@ sealed partial class Dealings
+             case "drop": if (Mine().FirstOrDefault(t => "drop:" + Name(t.Job) == what) is { } off) _realm.GiveUp(off); break;
+             case "leavebed": _realm.LeaveBed(Me); _word = "You give up the bed."; break;
+             case "open": if (here != null && _realm.OpenBooth(Me, here.Id) != null) Open("stall"); else _word = "There is no room for a stall of yours here."; break;
+-            case "till": if (stall != null) _realm.MoveCoins(stall, N(1) < 0 ? -stall.Till : N(1)); break;
+-            case "shelve": if (stall != null && _realm.Shelve(stall, (Ware)N(1), Me.Has((Ware)N(1))) == 0) _word = "The stall will not hold any more."; break;
++            case "till": if (stall != null) _realm.MoveCoins(stall, N(1) == -1 ? -stall.Till : N(1)); break;
++            case "shelve": if (stall != null && _realm.Shelve(stall, (Ware)N(1), N(2)) == 0) _word = "The stall will not hold any more."; break;
+             case "back": if (stall != null) _realm.Unshelve(stall, (Ware)N(1), stall.Has((Ware)N(1))); break;
+             case "ask": if (stall != null) _realm.SetAsk(stall, (Ware)N(1), N(2)); break;
+             case "bid": if (stall != null) _realm.SetBid(stall, (Ware)N(1), N(2), N(3)); break;
+diff --git a/tests/LivingWorld.Net.Tests/SharedDealings.cs b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+index fe36b2b7..640a6c88 100644
+--- a/tests/LivingWorld.Net.Tests/SharedDealings.cs
++++ b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+@@ -295,6 +295,52 @@ public class SharedDealings
+         Assert.True(kept && broken, $"{raids} raids, kept {kept}, broken {broken}. {string.Join("; ", why)}");
+     }
+ 
++    /// <summary>A baker with bread to spare is led to a stall of their own, and lives from what it takes: the ground, a helper, goods on it, and its coins without losing the helper.</summary>
++    [Fact]
++    public void AStallOfOnesOwnEarnsWhileItsKeeperIsAway()
++    {
++        var said = new List<string>(); for (int nth = 0; nth < 3; nth++)
++        {
++            var t = new Two(8, 2); var r = t.Realm; var d = t.A; var me = d.Me; me.Lodges = true; var home = r.Places.Where(p => p.Living && p.Market.Seat == p.Id).OrderByDescending(p => p.People).ElementAt(nth); d.At = home.Centre; d.Aims();
++            t.Do(d, "heart:stall"); r.Bring(me, 1500); me.Take(Ware.Tool, 2); me.Take(Ware.Grain, 20); Bench? oven = null;
++            for (int i = 0; i < 900 && oven == null; i++) { double q = 6 + i * .3; oven = r.BeginShop(me, new Point(home.Centre.X + q * Math.Cos(i * 2.4), home.Centre.Y + q * Math.Sin(i * 2.4)), Job.Baker); }
++            if (oven == null) continue; foreach (var (w, n) in Callings.Of(Job.Baker)!.Kit) me.Take(w, (int)Math.Ceiling(n));
++            for (int day = 0; day < 12 && !oven.Gear.Ready; day++) { while (r.WorkShop(me, oven.At).Done) { } Tomorrow(); }
++            Assert.True(oven.Gear.Ready); me.Take(Ware.Bread, 40); me.Take(Ware.Plank, Realm.StallPlanks); if (r.StallFor(me) == null) { said.Add($"no stall would pay in {home.Name}"); continue; }
++            long fetched = 0; int days = 0; Booth? stall = null; for (; days < 12 && fetched == 0; days++)
++            {
++                for (int step = 0; step < 6 && d.Aims().Here.FirstOrDefault(p => p.Id == "stall.best") is { } p; step++)
++                {
++                    said.Add($"{nth}.{days}: {p.What}"); d.At = p.At; long all = r.CountCoins();
++                    if (p.What.StartsWith("Take a stall")) { t.Do(d, "close"); t.Do(d, "mine"); Assert.Contains("open", d.Write()!.Lines.SelectMany(l => l.Knobs).Where(k => k.Can).Select(k => k.Id)); t.Do(d, "open"); stall = r.Booths.Last(b => b.Keeper == me); }
++                    else if (p.What.StartsWith("Find somebody"))
++                    {
++                        Seen(); t.Do(d, "till:100"); var box = t.Do(d, "hands")!.Box!; t.Do(d, $"want:{box.Pledges.First(x => x.Id.StartsWith($"clerk.{stall.Id}.")).Id}"); t.Shake(d); Assert.True(stall.Clerk >= 0);
++                    }
++                    else if (p.What.StartsWith("Put your"))
++                    {
++                        var what = Enum.GetValues<Ware>().First(w => !Callings.Service(w) && me.Has(w) > 0 && p.What.Contains(Realm.Named(w))); int had = me.Has(what) + stall!.Has(what); bool first = stall.Ask(what) == 0; var page = Seen();
++                        if (Find(page, k => k.Can && k.Id.StartsWith($"shelve:{(int)what}:")) is not { } puts) { Assert.Fail($"{p.What}, but the page has\n{string.Join("\n", page.Lines.Select(l => $"{l.Text} [{string.Join(", ", l.Knobs.Select(k => k.Id))}]"))}"); return; }
++                        t.Do(d, puts.Id); Assert.True(stall.Has(what) > 0); Assert.Equal(had, me.Has(what) + stall.Has(what)); if (first) Assert.Equal(r.GoesFor(home.Market, what), stall.Ask(what));
++                    }
++                    else if (p.What.StartsWith("Fetch"))
++                    {
++                        long purse = me.Coins; int clerk = stall!.Clerk; Assert.True(stall.Till > 100, "there is more in the till than was put in"); var take = Seen().Lines.SelectMany(l => l.Knobs).First(k => k.Label.Contains("leaving three days")); Assert.True(take.Can); t.Do(d, take.Id); fetched = me.Coins - purse;
++                        Assert.Equal(p.Pay, fetched); Assert.Equal(r.StallCosts(home) * 3, stall.Till); Tomorrow(); Assert.Equal(clerk, stall.Clerk); break;
++                    }
++                    else break;
++                    Assert.Equal(all, r.CountCoins());
++                }
++                if (stall != null && fetched == 0) { me.Take(Ware.Bread, 6); }      // what their oven makes in the day
++                Tomorrow();
++            }
++            said.Add($"{nth}: {fetched} fetched after {days} days"); if (fetched > 0) return;
++
++            Sheet Seen() { t.Do(d, "close"); t.Do(d, "mine"); return t.Do(d, "stall")!; } void Tomorrow() { do t.Turn(); while (t.A.Now.Hour != 9); d.Now = t.A.Now; }
++        }
++        Assert.Fail(string.Join("\n", said));
++    }
++
+     /// <summary>Whoever does what the list says, and nothing else, hires a bench, buys what it takes, works at it spell after spell and sells what they made, all through the pages a guest of a server has.</summary>
+     [Fact]
+     public void SomebodyLivesByACraftDoingWhatTheListSays()
+-- 
+2.43.0
+

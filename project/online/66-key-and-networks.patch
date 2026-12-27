@@ -1,0 +1,200 @@
+From 2dd4415200596653b112c119cd95247e12507873 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 03:47:21 +0000
+Subject: [PATCH] A saved land opens again where Windows' key store is out of
+ reach, and open lands are looked for on every network
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ src/LivingWorld.Net/Address.cs            | 13 +++++++++++--
+ src/LivingWorld.Net/Host.cs               |  4 ++--
+ src/LivingWorld.Net/Nearby.cs             | 18 ++++++++++++++----
+ src/LivingWorld.Net/Sealed.cs             | 16 ++++++++++++++++
+ src/LivingWorld.Net/SelfCheck.cs          |  2 +-
+ tests/LivingWorld.Net.Tests/OpenLands.cs  |  2 +-
+ tests/LivingWorld.Net.Tests/ServerKeys.cs | 21 +++++++++++++++++++++
+ 7 files changed, 66 insertions(+), 10 deletions(-)
+ create mode 100644 tests/LivingWorld.Net.Tests/ServerKeys.cs
+
+diff --git a/src/LivingWorld.Net/Address.cs b/src/LivingWorld.Net/Address.cs
+index 628690182..d7816615f 100644
+--- a/src/LivingWorld.Net/Address.cs
++++ b/src/LivingWorld.Net/Address.cs
+@@ -23,8 +23,17 @@ public static class Address
+     }
+ 
+     /// <summary>The addresses other computers in the same house can reach this one at.</summary>
+-    public static string[] Here() => System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
++    public static string[] Here() => Nets().Select(a => a.Address.ToString()).Distinct().ToArray();
++    /// <summary>
++    /// Where a call reaches everybody on each network this computer is on. A call to everybody at once leaves Windows by one network only,
++    /// which may be one that only programs on the computer use.
++    /// </summary>
++    internal static System.Net.IPAddress[] Everybody() => Nets().Select(a =>
++    {
++        byte[] b = a.Address.GetAddressBytes(), m = a.IPv4Mask.GetAddressBytes(); for (int i = 0; i < 4; i++) b[i] |= (byte)~m[i]; return new System.Net.IPAddress(b);
++    }).Distinct().ToArray();
++    static IEnumerable<System.Net.NetworkInformation.UnicastIPAddressInformation> Nets() => System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+         .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up && n.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
+         .Select(n => n.GetIPProperties()).OrderByDescending(p => p.GatewayAddresses.Count)        // what leads to the outside comes first, what only programs on this computer use comes last
+-        .SelectMany(p => p.UnicastAddresses).Select(a => a.Address).Where(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !a.ToString().StartsWith("169.254.")).Select(a => a.ToString()).Distinct().ToArray();
++        .SelectMany(p => p.UnicastAddresses).Where(a => a.Address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !a.Address.ToString().StartsWith("169.254."));
+ }
+diff --git a/src/LivingWorld.Net/Host.cs b/src/LivingWorld.Net/Host.cs
+index 7d7517dcd..dc627c255 100644
+--- a/src/LivingWorld.Net/Host.cs
++++ b/src/LivingWorld.Net/Host.cs
+@@ -75,7 +75,7 @@ public sealed partial class Host : IDisposable
+             var realm = new Realm(new RealmOptions { Seed = _o.Seed }); _frames = new RealmFrames(realm); _log($"A new land, seed {_o.Seed}. Letting {_o.Years} years go by.");
+             _frames.Skip(_o.Years * World.DaysPerYear * 24 + 7); _now = _frames.Next();
+         }
+-        _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000, BroadcastReceiveEnabled = true };
++        _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000, BroadcastReceiveEnabled = true, UnconnectedMessagesEnabled = true };
+         _ears.ConnectionRequestEvent += r =>
+         {
+             if (_knocked.Count >= _o.MostPlayers) { Refuse(r, "The land is full."); return; }
+@@ -120,7 +120,7 @@ public sealed partial class Host : IDisposable
+     ECDsa Self()
+     {
+         string? file = _o.File == null ? null : _o.File + ".key"; var key = ECDsa.Create(ECCurve.NamedCurves.nistP256); if (file == null) return key;
+-        if (File.Exists(file)) { key.ImportPkcs8PrivateKey(File.ReadAllBytes(file), out _); return key; }
++        if (File.Exists(file)) { key.ImportParameters(Sealed.ReadKey(File.ReadAllBytes(file))); return key; }
+         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!); var how = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write }; if (!OperatingSystem.IsWindows()) how.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+         using (var to = new FileStream(file, how)) to.Write(key.ExportPkcs8PrivateKey()); return key;
+     }
+diff --git a/src/LivingWorld.Net/Nearby.cs b/src/LivingWorld.Net/Nearby.cs
+index fdd64a621..5e5d2ec83 100644
+--- a/src/LivingWorld.Net/Nearby.cs
++++ b/src/LivingWorld.Net/Nearby.cs
+@@ -1,4 +1,5 @@
+ using System.Net;
++using System.Net.NetworkInformation;
+ using System.Net.Sockets;
+ using LiteNetLib;
+ using LiteNetLib.Utils;
+@@ -14,7 +15,7 @@ public readonly record struct OpenLand(string Host, int Port, int Year, int Here
+ public sealed class Nearby : IDisposable
+ {
+     const string Calls = "living-world?", Answers = "living-world!"; const double Every = 2, Silent = 7;
+-    readonly EventBasedNetListener _ears = new(); readonly NetManager _net; readonly int _port; double _time, _askAt; readonly Dictionary<(string, int), (OpenLand Land, double At)> _lands = new();
++    readonly EventBasedNetListener _ears = new(); readonly NetManager _net; readonly int _port; double _time, _askAt, _lookAt; volatile IPAddress[] _all = Array.Empty<IPAddress>(); volatile string[]? _own; readonly Dictionary<(string, int), (OpenLand Land, double At)> _lands = new();
+ 
+     /// <summary>Those that have answered of late.</summary>
+     public IReadOnlyList<OpenLand> Lands { get; private set; } = Array.Empty<OpenLand>();
+@@ -34,16 +35,25 @@ public sealed class Nearby : IDisposable
+     /// <summary>Call it every frame.</summary>
+     public void Step(double delta)
+     {
+-        _time += delta; _net.PollEvents(); if (_time >= _askAt) { _askAt = _time + Every; var w = new NetDataWriter(); w.Put(Calls); w.Put(Protocol.Key); try { _net.SendBroadcast(w, _port); } catch (SocketException) { } }       // on no network
++        _time += delta; _net.PollEvents();
++        // Which networks there are is asked away from the screen, since Windows may take its time over it.
++        if (_time >= _lookAt) { _lookAt = _time + 20; Task.Run(() => { try { _own = Address.Here(); _all = Address.Everybody(); } catch (NetworkInformationException) { _own ??= Array.Empty<string>(); } }); }
++        if (_time >= _askAt)
++        {
++            _askAt = _time + Every; var w = new NetDataWriter(); w.Put(Calls); w.Put(Protocol.Key); try { _net.SendBroadcast(w, _port); } catch (SocketException) { }       // on no network
++            foreach (var a in _all.Append(IPAddress.Loopback)) try { _net.SendUnconnectedMessage(w, new IPEndPoint(a, _port)); } catch (SocketException) { }
++        }
+         foreach (var (key, l) in _lands) if (_time > l.At + Silent) _lands.Remove(key);
+-        var now = _lands.Values.Select(l => l.Land).OrderBy(l => l.Host, StringComparer.Ordinal).ThenBy(l => l.Port).ToArray(); if (!now.SequenceEqual(Lands)) Lands = now;
++        // A land on this very computer answers once for each of its addresses. It is listed once, by the one that others can use, if there is one.
++        if (_own is not { } own) return; int Rank(string at) => Array.IndexOf(own, at) is >= 0 and var i ? i : own.Length; bool Own(OpenLand l) => own.Contains(l.Host) || IPAddress.Parse(l.Host) is var a && IPAddress.IsLoopback(a);
++        var now = _lands.Values.Select(l => l.Land).GroupBy(l => Own(l) ? (":", l.Port) : (l.Host, l.Port)).Select(g => g.MinBy(l => Rank(l.Host))).OrderBy(l => l.Host, StringComparer.Ordinal).ThenBy(l => l.Port).ToArray(); if (!now.SequenceEqual(Lands)) Lands = now;
+     }
+     public void Dispose() => _net.Stop();
+ 
+     /// <summary>The server's half: what to say to whoever calls, or null for nothing.</summary>
+     internal static NetDataWriter? Answer(IPEndPoint from, NetDataReader said, UnconnectedMessageType how, int year, int here)
+     {
+-        if (how != UnconnectedMessageType.Broadcast || !IsNear(from.Address)) return null; string key; try { if (said.GetString(20) != Calls) return null; key = said.GetString(100); } catch (Exception) { return null; }
++        if (how is not (UnconnectedMessageType.Broadcast or UnconnectedMessageType.BasicMessage) || !IsNear(from.Address)) return null; string key; try { if (said.GetString(20) != Calls) return null; key = said.GetString(100); } catch (Exception) { return null; }
+         if (key.Length < 12) return null; var w = new NetDataWriter(); w.Put(Answers); w.Put(key == Protocol.Key); w.Put(year); w.Put((ushort)here); return w;
+     }
+ 
+diff --git a/src/LivingWorld.Net/Sealed.cs b/src/LivingWorld.Net/Sealed.cs
+index 7f4866232..8b1ea8c97 100644
+--- a/src/LivingWorld.Net/Sealed.cs
++++ b/src/LivingWorld.Net/Sealed.cs
+@@ -1,3 +1,4 @@
++using System.Formats.Asn1;
+ using System.Buffers.Binary;
+ using System.Security.Cryptography;
+ using System.Text;
+@@ -15,6 +16,21 @@ sealed class Sealed : IDisposable
+     Sealed(byte[] ours, byte[] theirs) { _ours = new(ours, Tag); _theirs = new(theirs, Tag); }
+ 
+     /// <summary>A key for this visit only, so that nobody who takes the server's own key later can read what was said before.</summary>
++    /// <summary>
++    /// A server's own key as its file has it (PKCS#8, P-256). Taken apart here, because Windows hands such a file to its key store, which
++    /// cannot be reached where nobody is properly signed in, as on a rented server or in a walled-off program.
++    /// </summary>
++    internal static ECParameters ReadKey(byte[] file)
++    {
++        try
++        {
++            var all = new AsnReader(file, AsnEncodingRules.BER).ReadSequence(); all.ReadInteger(); var kind = all.ReadSequence(); if (kind.ReadObjectIdentifier() != "1.2.840.10045.2.1" || kind.ReadObjectIdentifier() != ECCurve.NamedCurves.nistP256.Oid.Value) throw new CryptographicException("Another kind of key.");
++            var key = new AsnReader(all.ReadOctetString(), AsnEncodingRules.BER).ReadSequence(); key.ReadInteger(); var read = new ECParameters { Curve = ECCurve.NamedCurves.nistP256, D = key.ReadOctetString() };
++            while (key.HasData) { var tag = key.PeekTag(); if (tag.TagValue != 1) { key.ReadEncodedValue(); continue; } byte[] both = key.ReadSequence(tag).ReadBitString(out _); if (both.Length != 65 || both[0] != 4) throw new CryptographicException("Another kind of key."); read.Q = new ECPoint { X = both[1..33], Y = both[33..] }; }
++            return read;
++        }
++        catch (AsnContentException e) { throw new CryptographicException("The server's key could not be read.", e); }
++    }
+     public static ECDiffieHellman NewKey() => ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+     public static byte[] Shown(ECDiffieHellman key) => key.ExportSubjectPublicKeyInfo();
+     /// <summary>What both ends have said so far. The server signs it with its own key, so nobody can stand between them and pass for it.</summary>
+diff --git a/src/LivingWorld.Net/SelfCheck.cs b/src/LivingWorld.Net/SelfCheck.cs
+index b8a7c8653..10edc7e9a 100644
+--- a/src/LivingWorld.Net/SelfCheck.cs
++++ b/src/LivingWorld.Net/SelfCheck.cs
+@@ -53,7 +53,7 @@ public static class SelfCheck
+                 Step("it opens again, and the player is back where they left", Until(() => a.Now != null, 40, a) && again.Year == year && Map.Distance(a.At, left) < 2, a.Gone ?? $"year {again.Year + 1}, {Map.Distance(a.At, left):0} m off");
+             }
+         }
+-        catch (Exception e) { Step("the check itself", false, e.GetBaseException().Message); }
++        catch (Exception e) { Step("the check itself", false, $"{e.GetBaseException().GetType().Name}, {e.GetBaseException().Message}\n{e}"); }
+         finally { try { if (Directory.Exists(home)) Directory.Delete(home, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Note($"its folder {home} could not be taken away: {e.Message}"); } }
+         say(all ? "online check passed" : "online check FAILED"); return all;
+     }
+diff --git a/tests/LivingWorld.Net.Tests/OpenLands.cs b/tests/LivingWorld.Net.Tests/OpenLands.cs
+index 7b9af7849..94ce630b4 100644
+--- a/tests/LivingWorld.Net.Tests/OpenLands.cs
++++ b/tests/LivingWorld.Net.Tests/OpenLands.cs
+@@ -24,7 +24,7 @@ public class OpenLands
+         var call = Call("living-world?", Protocol.Key); int sent = call.AvailableBytes; var back = Nearby.Answer(Near, call, UnconnectedMessageType.Broadcast, 17, 2); Assert.NotNull(back); Assert.True(back!.Length <= sent);
+         var other = Nearby.Answer(Near, Call("living-world?", "living-world of another make"), UnconnectedMessageType.Broadcast, 17, 2); Assert.NotNull(other); var said = new NetDataReader(other!.CopyData()); said.GetString(); Assert.False(said.GetBool());
+         foreach (var far in new[] { "8.8.8.8", "172.32.0.1", "2001:db8::1", "::ffff:8.8.8.8" }) Assert.Null(Nearby.Answer(new(IPAddress.Parse(far), 5000), Call("living-world?", Protocol.Key), UnconnectedMessageType.Broadcast, 17, 2));
+-        Assert.Null(Nearby.Answer(Near, Call("living-world?", Protocol.Key), UnconnectedMessageType.BasicMessage, 17, 2)); Assert.Null(Nearby.Answer(Near, Call("who is there?", Protocol.Key), UnconnectedMessageType.Broadcast, 17, 2));
++        Assert.NotNull(Nearby.Answer(Near, Call("living-world?", Protocol.Key), UnconnectedMessageType.BasicMessage, 17, 2)); Assert.Null(Nearby.Answer(new(IPAddress.Parse("8.8.8.8"), 5000), Call("living-world?", Protocol.Key), UnconnectedMessageType.BasicMessage, 17, 2)); Assert.Null(Nearby.Answer(Near, Call("who is there?", Protocol.Key), UnconnectedMessageType.Broadcast, 17, 2));
+         Assert.Null(Nearby.Answer(Near, new NetDataReader(new byte[] { 9 }), UnconnectedMessageType.Broadcast, 17, 2)); Assert.Null(Nearby.Answer(Near, Call("living-world?", ""), UnconnectedMessageType.Broadcast, 17, 2));
+     }
+ }
+diff --git a/tests/LivingWorld.Net.Tests/ServerKeys.cs b/tests/LivingWorld.Net.Tests/ServerKeys.cs
+new file mode 100644
+index 000000000..fb08c40de
+--- /dev/null
++++ b/tests/LivingWorld.Net.Tests/ServerKeys.cs
+@@ -0,0 +1,21 @@
++using System.Security.Cryptography;
++using LivingWorld.Net;
++
++public class ServerKeys
++{
++    [Fact]
++    public void AKeyComesOutOfItsFileAsItWentIn()
++    {
++        for (int i = 0; i < 50; i++)
++        {
++            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256); using var back = ECDsa.Create(); back.ImportParameters(Sealed.ReadKey(key.ExportPkcs8PrivateKey()));
++            Assert.Equal(key.ExportECPrivateKey(), back.ExportECPrivateKey()); Assert.True(key.VerifyHash(new byte[32], back.SignHash(new byte[32])));
++        }
++    }
++    [Fact]
++    public void AnotherKindOfKeyOrABrokenFileIsRefused()
++    {
++        using var other = ECDsa.Create(ECCurve.NamedCurves.nistP384); using var rsa = RSA.Create(2048); using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256); byte[] whole = key.ExportPkcs8PrivateKey();
++        foreach (var file in new[] { other.ExportPkcs8PrivateKey(), rsa.ExportPkcs8PrivateKey(), whole[..40], Array.Empty<byte>() }) Assert.ThrowsAny<CryptographicException>(() => Sealed.ReadKey(file));
++    }
++}
+-- 
+2.43.0
+

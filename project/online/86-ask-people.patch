@@ -1,0 +1,808 @@
+From 7213b2dfb6ce9b56c2b525c0252a0a555e71fd05 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 09:37:24 +0000
+Subject: [PATCH] Online 86: work is asked of people, not of the well
+
+F by a well opens nothing. Anybody spoken to in a village, and any household at its door, tells what their neighbours
+want done: each want is a line that shows the way to whoever wants it, and it is agreed there, in that household's own
+box. What the village itself wants, pay for wolves, marches, fines and beds stay on the page. Families in tents and
+lodgers can be called on where they live, and a house that is being added to answers at its door again. Shared with
+playing alone, in RealmTerms.cs: Said, Hearsay and CalledAt. A test and a picture run (--online --ask) play it through.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/HudOnline.cs                            |  2 +-
+ godot/OnlineAims.cs                           |  3 +
+ godot/OnlineAsk.cs                            | 60 ++++++++++++++
+ godot/OnlineBuild.cs                          |  9 +-
+ godot/OnlineMain.cs                           | 29 ++++---
+ src/LivingWorld.Net/Dealings.cs               | 73 ++++++++++++-----
+ src/LivingWorld.Net/DealingsAims.cs           |  2 +-
+ src/LivingWorld.Net/DealingsBell.cs           |  2 +-
+ src/LivingWorld.Net/DealingsLand.cs           |  2 +-
+ src/LivingWorld.Net/DealingsLaw.cs            | 10 +--
+ src/LivingWorld.Net/DealingsSwap.cs           |  8 +-
+ src/LivingWorld.Net/HostWild.cs               |  2 +-
+ src/LivingWorld.Sim/Realm/RealmTerms.cs       | 30 ++++++-
+ tests/LivingWorld.Net.Tests/SharedBuilding.cs |  2 +-
+ tests/LivingWorld.Net.Tests/SharedDealings.cs | 82 +++++++++++++++----
+ tests/LivingWorld.Net.Tests/SharedFights.cs   | 16 ++--
+ 16 files changed, 253 insertions(+), 79 deletions(-)
+ create mode 100644 godot/OnlineAsk.cs
+
+diff --git a/godot/HudOnline.cs b/godot/HudOnline.cs
+index 6c06fe7b..87cf0887 100644
+--- a/godot/HudOnline.cs
++++ b/godot/HudOnline.cs
+@@ -13,7 +13,7 @@ public partial class RealmHud
+     public void SetGuide() => SetSheet(new("How to play", "Nobody tells you what to do here. The people of this land live their own lives, and you live among them.", new Line[]
+     {
+         new($"{K("W A S D")} walk, {K("Shift")} runs, {K("Q E")} turn the view, the wheel zooms. {K("F")} does what is nearest: the words at the bottom say what."),
+-        new($"First, drink at a brook or a well, and get bread. Press {K("F")} at a village's well to hear who needs work done and who has a bed. An arrow then shows the way. {K("O")} goes through what is worth doing near you, {K("I")} shows what to work towards."),
++        new($"First, drink at a brook or a well, and get bread. Speak to anybody in a village with {K("F")}, or knock at a door, and ask what people want done and who has a bed. They show you the way to whoever wants it, and it is agreed with them. {K("O")} goes through what is worth doing near you, {K("I")} shows what to work towards."),
+         new($"{K("J")} is you, {K("L")} your land and beasts, {K("K")} your workshop. {K("B")} builds, {K("H")} hunts, {K("C")} gathers, {K("U")} splits logs into planks, {K("X")} rides."),
+         new("You deal with everybody alike: put down what you give, pick what you want for it, and agree."),
+         new($"{K("G")} takes up a weapon, a click strikes, the right button holds up a shield, {K("Space")} springs aside. Blows and springs take breath, and a blow is heaviest just after you have slipped one. Guards come for whoever does wrong. Whoever is killed drops all they carry."),
+diff --git a/godot/OnlineAims.cs b/godot/OnlineAims.cs
+index 26281d6c..6ea09ece 100644
+--- a/godot/OnlineAims.cs
++++ b/godot/OnlineAims.cs
+@@ -30,6 +30,9 @@ public partial class OnlineMain
+     }
+     void NextAim() { var all = _visit.Aims.Here; if (all.Length == 0) return; int i = Array.FindIndex(all, p => p.Id == _aim) + 1; if (i >= all.Length) { _aim = null; _toward = null; _aimed = true; } else Picks(all[i].Id); }
+ 
++    /// <summary>They have asked the way to a door. The server points there, so whatever was picked from the list before gives way to it.</summary>
++    void Sought() { _aim = null; _toward = null; _aimed = true; }
++
+     /// <summary>Where they are being shown to go, and what for: what they picked from the list, or else what the server points at.</summary>
+     (Point To, string What) Heading() => _toward is { } p ? (p.At, p.What) : (_visit.Stands.To, _visit.Stands.Way);
+ 
+diff --git a/godot/OnlineAsk.cs b/godot/OnlineAsk.cs
+new file mode 100644
+index 00000000..0c466b22
+--- /dev/null
++++ b/godot/OnlineAsk.cs
+@@ -0,0 +1,60 @@
++using Godot;
++using LivingWorld.Net;
++using LivingWorld.Sim;
++using System;
++using System.Linq;
++using System.Threading.Tasks;
++namespace LivingWorld.View;
++using Looks = LivingWorld.Net.Figure;
++
++// Asking people what is wanted in a village, as a guest of a server: the pictures of it, and the same for the other runs that have something to ask.
++public partial class OnlineMain
++{
++    /// <summary>Whether F would speak to somebody from here: one who stands about, or a household at its door or its tent.</summary>
++    bool SomebodyToAsk => _visit.Stands.Prompt is var p && (p.Contains("speak to") || p.Contains("knock at") || p.Contains("call at"));
++
++    /// <summary>For trying it without hands: goes up to one of the villagers who stand nearest, until F would speak to them. False if none is found. Players find their own way.</summary>
++    async Task<bool> NearSomebody(Func<double, Task> wait, int nth = 0)
++    {
++        for (int n = nth; n < nth + 6 && (n > nth || nth > 0 || !SomebodyToAsk); n++)
++        {
++            var to = _visit.About.Where(q => q.Key != _spoke && q.Value.Figure < Looks.Troll && q.Value.Does is not (Does.Walk or Does.Run) && !_frame!.Counters.Any(c => Map.Distance(c.At, new(q.Value.X, q.Value.Y)) < 9)).Select(q => new Point(q.Value.X, q.Value.Y)).OrderBy(q => Map.Distance(q, MyPoint)).Skip(n % 4).Cast<Point?>().FirstOrDefault();
++            if (to == null) { await wait(0.5); continue; }
++            foreach (var p in Round(MyPoint, to.Value).Append(to.Value)) { _me.Goal = Main.V(p); for (int i = 0; i < 12 && Map.Distance(p, MyPoint) > 0.6 && _me.Goal != null && Map.Distance(MyPoint, to.Value) > 1.4; i++) await wait(0.1); }
++            _me.Goal = null; await wait(0.4); if (SomebodyToAsk) return true;
++        }
++        return SomebodyToAsk;
++    }
++
++    /// <summary>For trying it without hands: asks whoever is nearest what is wanted in the village, and has the page of it open. False if nobody could be asked.</summary>
++    async Task<bool> AskAbout(Func<double, Task> wait)
++    {
++        bool Offers(string id) => _visit.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Can && k.Id == id) == true;
++        for (int n = 0; n < 4; n++)
++        {
++            if (_visit.Page != null) { _visit.Do("close"); await wait(0.4); }
++            if (!await NearSomebody(wait, n)) continue; _visit.Do("use"); await wait(0.8);
++            // Another player knows no more of the village than we do: then somebody else is asked.
++            if (!Offers("jobs")) continue; _visit.Do("jobs"); await wait(0.8); if (_visit.Page?.Title.StartsWith("What is wanted") == true) return true;
++        }
++        return false;
++    }
++
++    /// <summary>
++    /// For trying it without hands: by a well, where there is nothing to ask; beside somebody, who says what their neighbours want and shows the way to
++    /// one of them; and at that door, where it is agreed. The server that is run for it puts the player there; what is done is done with the keys and buttons anybody has.
++    /// </summary>
++    async Task Asking(Func<double, Task> wait, Func<string, Task> snap)
++    {
++        async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.05); }
++        Knob? Offered(Func<Knob, bool> which) => _visit.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Can && which(k)).Cast<Knob?>().FirstOrDefault();
++        await Till(() => _visit.Stands.Purse != "", 20); await wait(4); string byWell = _visit.Stands.Prompt; _visit.Do("use"); await wait(1.2); await snap("1-by-the-well"); bool opened = _visit.Page != null; _visit.Do("close"); _visit.Say("Whom do I ask for work?");
++        await Till(() => _visit.Stands.Prompt.Contains("speak to"), 40); await wait(2); await snap("2-somebody-to-ask"); _visit.Do("use"); await Till(() => Offered(k => k.Id == "jobs") != null, 5); await wait(0.6); await snap("3-whoever-is-asked");
++        _hud.Command!("jobs"); await Till(() => _visit.Page?.Title.StartsWith("What is wanted") == true, 5); await wait(0.6); await snap("4-what-is-wanted"); string title = _visit.Page?.Title ?? "", lines = string.Join(" | ", _visit.Page?.Lines.Select(l => $"{l.Text} [{string.Join(", ", l.Knobs.Select(k => k.Label))}]") ?? Array.Empty<string>());
++        if ((Offered(k => k.Id.StartsWith("seek:") && k.Label.StartsWith("Show me")) ?? Offered(k => k.Id.StartsWith("seek:"))) is not { } show) { GD.PrintErr($"ask: nothing is wanted on '{title}': {lines}"); return; }
++        _hud.Command!(show.Id); await Till(() => _visit.Page == null && _visit.Stands.Way != "", 5); await wait(2); await snap("5-the-way-to-them"); string led = _visit.Stands.Way; double far = Map.Distance(_visit.Stands.To, MyPoint);
++        await Till(() => _visit.Stands.Prompt.Contains("knock at") || _visit.Stands.Prompt.Contains("call at"), 40); await wait(2); string there = _visit.Stands.Prompt, wayThere = _visit.Stands.Way; await snap("6-where-they-live"); _visit.Do("use"); await Till(() => _visit.Page?.Box != null, 5); await wait(0.6); await snap("7-their-own-box");
++        string? job = await Agree(wait, "job."); await wait(1.2); await snap("8-agreed"); _visit.Do("close"); await wait(1.5); await snap("9-the-work");
++        GD.Print($"ask: by the well '{byWell}', a page there {opened}; '{title}': {lines}; pressed '{show.Label}', led to '{led}' {far:0} m off; there '{there}', way '{wayThere}'; agreed '{job}', told '{string.Join(" / ", _told)}', way now '{_visit.Stands.Way}', purse '{_visit.Stands.Purse}'");
++    }
++}
+diff --git a/godot/OnlineBuild.cs b/godot/OnlineBuild.cs
+index 0c318bea..9495e9d0 100644
+--- a/godot/OnlineBuild.cs
++++ b/godot/OnlineBuild.cs
+@@ -107,23 +107,22 @@ public partial class OnlineMain
+         (Lot Lot, Laid Piece) Now() { foreach (var b in _visit.Built.Values) if (b.Lot.X == d.Lot.X && b.Lot.Z == d.Lot.Z) foreach (var p in b.Lot.Pieces) if (p == d.Piece) return (b.Lot, p); return d; }
+     }
+ 
+-    /// <summary>For trying it without hands, with somebody at the server who has wronged us: to the well, and the village is told.</summary>
++    /// <summary>For trying it without hands, with somebody at the server who has wronged us: into the village, up to somebody, and the village is told.</summary>
+     async Task Telling(Func<double, Task> wait, Func<string, Task> snap)
+     {
+         async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.1); }
+         Knob? Tell() => _visit.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Id == "tellof").Cast<Knob?>().FirstOrDefault();
+         await wait(6); var wells = _visit.Now!.Works.Where(w => w.Plan == "well").Select(w => w.Place.At).OrderBy(p => Map.Distance(p, MyPoint)).ToList(); if (wells.Count == 0) { GD.PrintErr("tell: no well"); return; }
+-        var by = new Point(wells[0].X + 2.5, wells[0].Y - 2.5); foreach (var p in Round(MyPoint, by).Append(by)) { _me.Goal = Main.V(p); await Till(() => Map.Distance(p, MyPoint) < 0.6, 5); } _me.Goal = null;
++        var by = new Point(wells[0].X + 2.5, wells[0].Y - 2.5); foreach (var p in Round(MyPoint, by).Append(by)) { _me.Goal = Main.V(p); await Till(() => Map.Distance(p, MyPoint) < 0.6, 5); } _me.Goal = null; await NearSomebody(wait);
+         _visit.Do("mine"); await Till(() => Tell() != null, 5); await wait(0.4); await snap("1-to-tell"); if (Tell() is { Can: true }) _visit.Do("tellof"); await Till(() => Tell() is { Can: false }, 4); await wait(0.4); await snap("2-told"); GD.PrintErr($"tell: told '{string.Join(" / ", _told)}'");
+     }
+ 
+-    /// <summary>For trying it without hands, with somebody at the server whom the village is looking for: they hear of it at the well, find them, and strike them down.</summary>
++    /// <summary>For trying it without hands, with somebody at the server whom the village is looking for: they hear of it from whoever they ask, find them, and strike them down.</summary>
+     async Task Bounty(Func<double, Task> wait, Func<string, Task> snap)
+     {
+         async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.1); }
+         bool Offers(string id) => _visit.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Can && k.Id == id) == true;
+-        await wait(5); for (int i = 0; i < 6 && !Offers("jobs") && !Offers("wanted"); i++) { _visit.Do("close"); await wait(0.4); _visit.Do("use"); await Till(() => _visit.Page != null, 3); }
+-        if (!Offers("wanted")) { _visit.Do("jobs"); await Till(() => Offers("wanted"), 4); } await wait(0.4); await snap("1-talk-at-the-well"); _visit.Do("wanted"); await Till(() => _visit.Page?.Title.StartsWith("Looked for") == true, 4); await wait(0.4); await snap("2-looked-for");
++        await wait(5); await AskAbout(wait); await Till(() => Offers("wanted"), 4); await wait(0.4); await snap("1-talk-of-the-village"); _visit.Do("wanted"); await Till(() => _visit.Page?.Title.StartsWith("Looked for") == true, 4); await wait(0.4); await snap("2-looked-for");
+         _visit.Do("close"); _visit.Say("Where are they?"); var from = MyPoint; await Till(() => Map.Distance(from, MyPoint) > 5, 8); await wait(3); _visit.Do("use"); await Till(() => _visit.Page != null, 4); await wait(0.4); await snap("3-it-is-they"); _visit.Do("close"); _visit.Do("arm"); await wait(1);
+         string had = _visit.Stands.Purse; for (int i = 0; i < 14 && !_told.Any(t => t.Contains("takes them")); i++) { _visit.Strike(0); await wait(1.2); if (i == 1) await snap("4-struck"); } await snap("5-brought-in"); await wait(1.5); await snap("6-paid");
+         GD.PrintErr($"tell: purse '{had}' then '{_visit.Stands.Purse}', told '{string.Join(" / ", _told)}'");
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index 4c71fd13..82781747 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -38,7 +38,7 @@ public partial class OnlineMain : Node3D
+             if (args[i] == "--lean") _lean = args[i + 1] == "east" ? new(1, 0) : new(0, 1);
+         }
+         if (To is { } to) (host, port, password) = to;
+-        AddChild(_hud = new RealmHud { Visible = false }); _hud.BeOnline(); _hud.Command = id => { if (_guide && id == "folk:close") Guide(false); else _visit.Do(id == "folk:close" ? "close" : id); };
++        AddChild(_hud = new RealmHud { Visible = false }); _hud.BeOnline(); _hud.Command = id => { if (_guide && id == "folk:close") Guide(false); else { if (id.StartsWith("seek:")) Sought(); _visit.Do(id == "folk:close" ? "close" : id); } };
+         var layer = new CanvasLayer(); AddChild(layer);
+         var root = new Control { Theme = new Theme { DefaultFont = GD.Load<FontFile>("res://fonts/Alegreya.ttf"), DefaultFontSize = 18 }, MouseFilter = Control.MouseFilterEnum.Ignore };
+         root.SetAnchorsPreset(Control.LayoutPreset.FullRect); layer.AddChild(root);
+@@ -226,6 +226,7 @@ public partial class OnlineMain : Node3D
+         if (OS.GetCmdlineUserArgs().Contains("--axe")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Axing(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--craft")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); await Crafting(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--stall")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); await Stalling(Wait, Snap); GetTree().Quit(0); return; }
++        if (OS.GetCmdlineUserArgs().Contains("--ask")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); await Asking(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--bell")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); await Belling(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--wild")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Hunting(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--hoods")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(9); await Hoods(Wait, Snap); GetTree().Quit(0); return; }
+@@ -233,7 +234,7 @@ public partial class OnlineMain : Node3D
+         if (OS.GetCmdlineUserArgs().Contains("--gift")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Gift(Wait, Snap); GetTree().Quit(0); return; }
+         for (int i = 0; i < 240 && (!_begun || Friend == null && !OS.GetCmdlineUserArgs().Contains("--trolls")) && _visit.Gone == null; i++) { if (_begun) { _visit.Say("Is anybody there?"); if (i % 8 == 7) _me.Goal = Main.V(_frame!.Places.OrderByDescending(p => p.People).First().Centre); } await Wait(0.6); } _me.Goal = null; _visit.Say("Here."); await Wait(0.6);
+         if (!_begun) { GD.PrintErr("online: never got in: " + _visit.Gone); GetTree().Quit(1); return; }
+-        await Wait(1); if (OS.GetCmdlineUserArgs().Contains("--trolls")) { await Errand(Wait, Snap); GetTree().Quit(0); return; } await Wait(2); await Snap("1-met"); if (OS.GetCmdlineUserArgs().Contains("--duel")) { await Bout(Wait, Snap, lean.X > 0); return; } if (OS.GetCmdlineUserArgs().Contains("--raise")) { await Raise(Wait, Snap, lean.X > 0); return; } _visit.Say(lean.X > 0 ? "Well met. Is there work here?" : "Ask at the well."); await Wait(1); _lean = lean; var from = MyPoint; await Wait(2); await Snap("2-walking"); await Wait(2); _lean = Vector2.Zero; await Wait(2); await Snap("3-after");
++        await Wait(1); if (OS.GetCmdlineUserArgs().Contains("--trolls")) { await Errand(Wait, Snap); GetTree().Quit(0); return; } await Wait(2); await Snap("1-met"); if (OS.GetCmdlineUserArgs().Contains("--duel")) { await Bout(Wait, Snap, lean.X > 0); return; } if (OS.GetCmdlineUserArgs().Contains("--raise")) { await Raise(Wait, Snap, lean.X > 0); return; } _visit.Say(lean.X > 0 ? "Well met. Is there work here?" : "Ask anybody."); await Wait(1); _lean = lean; var from = MyPoint; await Wait(2); await Snap("2-walking"); await Wait(2); _lean = Vector2.Zero; await Wait(2); await Snap("3-after");
+         await Errand(Wait, Snap);
+         GD.Print($"online: begun {_begun}, walked {Map.Distance(from, MyPoint):0.0} m, friend {Friend != null}, in sight {_folkSeen.Count}, said {_talk.Count}, homes {_frame?.Homes.Length}, bytes in {_visit.BytesIn}, gone {_visit.Gone ?? "no"}");
+         GetTree().Quit(_begun && Friend != null && _visit.Gone == null ? 0 : 1);
+@@ -315,11 +316,11 @@ var to = _visit.About.Values.Where(q => q.Does is not (Does.Walk or Does.Run) &&
+         GD.PrintErr($"blunder: {goals} goals, {inside} times inside, {went:0} m, put back {puts} times");
+     }
+ 
+-    /// <summary>Asks at the well about trolls near by, and says to those who mean to drive them off that this one comes too.</summary>
++    /// <summary>Asks whoever is near about trolls near by, and says to those who mean to drive them off that this one comes too.</summary>
+     async Task Trolls(Func<double, Task> wait, Func<string, Task> snap)
+     {
+         bool Offered(string start, out string id) { id = _visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Can && k.Id.StartsWith(start)).Id ?? ""; return id != ""; }
+-        _visit.Do("close"); await wait(0.3); _visit.Do("use"); await wait(0.7); if (!Offered("muster", out var trolls)) return; _visit.Do(trolls); await wait(0.7);
++        if (!await AskAbout(wait) || !Offered("muster", out var trolls)) return; _visit.Do(trolls); await wait(0.7);
+         await Agree(wait, "call."); await Agree(wait, "go."); await wait(5); await snap("5b-trolls");
+     }
+ 
+@@ -331,27 +332,33 @@ var to = _visit.About.Values.Where(q => q.Does is not (Does.Walk or Does.Run) &&
+         _visit.Do("arm"); await wait(1.5); await snap("3-armed"); _rig.Zoom(2.5f); await wait(2); await snap("4-further");
+     }
+ 
+-    /// <summary>For trying it without hands: put down by a well with rough stone, land and a fine to pay, has the stone dressed, pays, and asks for somebody to work the land.</summary>
++    /// <summary>For trying it without hands: put down in a village with rough stone, land and a fine to pay, has the stone dressed, pays, and asks for somebody to work the land.</summary>
+     async Task Hired(Func<double, Task> wait, Func<string, Task> snap)
+     {
+         async Task Speaks(string open, string page, string kind, string name)
+         {
+-            _visit.Do("close"); await wait(0.3); _visit.Do(open); await wait(0.8); if (_visit.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == page && k.Can)) != true) { GD.PrintErr($"hired: no {page} on {_visit.Page?.Title}: {string.Join(" | ", _visit.Page?.Lines.Select(l => l.Text) ?? Array.Empty<string>())}"); return; }
++            bool Offers(string id) => _visit.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == id && k.Can)) == true;
++            // What is owed is spoken of with whoever is near: a household that shuns its debtor says so at the door, anybody else when asked what is wanted.
++            _visit.Do("close"); await wait(0.3); if (open == "use") await NearSomebody(wait); _visit.Do(open); await wait(0.8); if (open == "use" && !Offers(page) && Offers("jobs")) { _visit.Do("jobs"); await wait(0.8); }
++            if (_visit.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == page && k.Can)) != true) { GD.PrintErr($"hired: no {page} on {_visit.Page?.Title}: {string.Join(" | ", _visit.Page?.Lines.Select(l => l.Text) ?? Array.Empty<string>())}"); return; }
+             _visit.Do(page); await wait(0.8); if (_visit.Page?.Box?.Pledges.FirstOrDefault(p => p.Id.StartsWith(kind)).Id is { } id) _visit.Do("want:" + id); await wait(0.8); await snap(name);
+             if (_visit.Page?.Box is { Can: true } box) _visit.Do($"shake:{box.Stamp}"); await wait(1); GD.PrintErr($"hired: {name}, told '{_told.LastOrDefault()}', {_visit.Stands.Purse}");
+         }
+         await Speaks("use", "debts", "fine.", "1-fine"); await Speaks("mine", "crafts", "dress.", "2-stone"); await Speaks("land", "hands", "fieldhand.", "3-hands");
+     }
+ 
+-    /// <summary>Goes to the nearest well, asks for work there, and takes the best paid job on the page. Two who do it at once are after the same one.</summary>
++    /// <summary>
++    /// Goes to the middle of the nearest village, asks whoever is there what is wanted, and takes what the village itself wants done, or else has the way
++    /// shown to whoever wants the best paid work. Two who do it at once hear of the same.
++    /// </summary>
+     async Task Errand(Func<double, Task> wait, Func<string, Task> snap)
+     {
+         var well = _frame!.Works.Where(w => w.Plan == "well").OrderBy(w => Map.Distance(w.Place.At, MyPoint)).FirstOrDefault().Place.At; double from = Map.Distance(well, MyPoint); 
+         var way = Round(MyPoint, well); int lost = 0; foreach (var p in way) { if (lost > 3) break; _me.Goal = Main.V(p); for (int i = 0; i < 30 && Map.Distance(p, MyPoint) > 0.5 && _me.Goal != null; i++) await wait(0.1); if (Map.Distance(p, MyPoint) > 1) lost++; }
+-        _me.Goal = null; await wait(0.5); string prompt = _visit.Stands.Prompt; _visit.Do("use"); await wait(0.7);
+-        if (_visit.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == "jobs")) == true) { _visit.Do("jobs"); await wait(0.7); }
+-        await snap("4-page"); string? job = await Agree(wait, "job."); await wait(1);
+-        await snap("5-taken"); GD.Print($"online: well {from:0} m off, now {Map.Distance(well, MyPoint):0}, prompt '{prompt}', page '{_visit.Page?.Title}', agreed '{job}', told '{string.Join(" / ", _told)}', way '{_visit.Stands.Way}', purse '{_visit.Stands.Purse}'");
++        _me.Goal = null; await wait(0.5); string byWell = _visit.Stands.Prompt; bool asked = await AskAbout(wait); string prompt = _visit.Stands.Prompt;
++        await snap("4-page"); string? job = await Agree(wait, "job."); string? shown = null; await wait(1);
++        if (job == null && _visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Can && k.Id.StartsWith("seek:")) is { Id: not null } seek) { shown = seek.Label; _hud.Command!(seek.Id); await wait(1); }
++        await snap("5-taken"); GD.Print($"online: well {from:0} m off, now {Map.Distance(well, MyPoint):0}, by it '{byWell}', asked {asked} at '{prompt}', page '{_visit.Page?.Title}', agreed '{job}', pressed '{shown}', told '{string.Join(" / ", _told)}', way '{_visit.Stands.Way}', purse '{_visit.Stands.Purse}'");
+         await Trolls(wait, snap); if (OS.GetCmdlineUserArgs().Contains("--trolls")) return;
+         _visit.Do("mine"); await wait(0.7); await snap("6-you"); _visit.Do("land"); await wait(0.7); await snap("7-land"); _visit.Do("shop"); await wait(0.7);
+         // Farther and farther from the well, until there is room to begin a workshop.
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index 34729b0c..30b7eeaa 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -32,7 +32,7 @@ public sealed record Standing(string Prompt, string Purse, string Way, Point To,
+ /// </summary>
+ sealed partial class Dealings
+ {
+-    const double PersonReach = 3, StallReach = 4.5, DoorReach = 3.5, WellReach = 8, Strays = 0.6, SeekSeconds = 7, SpellSeconds = 7, SpillReach = 2.2;
++    const double PersonReach = 3, StallReach = 4.5, DoorReach = 3.5, Strays = 0.6, SeekSeconds = 7, SpellSeconds = 7, SpillReach = 2.2;
+     /// <summary>A step back is no reason for a page to close.</summary>
+     const double Slack = 2;
+     // Asked of the land itself: what is drawn may be some days old, and nobody should cut at what is no longer there.
+@@ -65,7 +65,7 @@ sealed partial class Dealings
+ 
+     // ---- what is at hand ----
+ 
+-    enum Hand { Nothing, Site, Spill, Chest, Home, Bar, Lodge, Bunk, Evening, HouseDoor, Ruin, Player, Job, Shop, Stall, Person, Door, Board, Herd, Ground, Water, Tree }
++    enum Hand { Nothing, Site, Spill, Chest, Home, Bar, Lodge, Bunk, Evening, HouseDoor, Ruin, Player, Job, Shop, Stall, Person, Door, Herd, Ground, Water, Tree }
+ 
+     (Hand What, int Id, Undertaking? Job, string Prompt) Look()
+     {
+@@ -98,9 +98,10 @@ sealed partial class Dealings
+         if (ruin != null && toRuin < near && near >= 1.2) who = -1;
+         if (who >= 0) return (plays ? Hand.Player : Hand.Person, who, null, "F  speak to whoever stands here");
+         if (_realm.DoorAt(At) is { } door && Map.Distance(door.Door.Middle, At) < 1.8) return (Hand.HouseDoor, 0, null, door.Keeper == Me ? "F  see to your door" : "F  look at the door, which is not yours");
+-        foreach (var h in _realm.Houses) if (h is { Household: >= 0, Complete: true } && Map.Distance(h.Pitch.Door, At) is var off && off < DoorReach && off <= toRuin) return (Hand.Door, h.Household, null, $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door");
++        // A house that is lived in has a door to knock at, also while it is being added to.
++        foreach (var h in _realm.Houses) if (h is { Household: >= 0, Stage: House.Finished } && Map.Distance(h.Pitch.Door, At) is var off && off < DoorReach && off <= toRuin) return (Hand.Door, h.Household, null, $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door");
++        if (TentBy(DoorReach) is { } camp && Map.Distance(camp.Tent.At, At) <= toRuin) return (Hand.Door, camp.Id, null, $"F  call at the {_realm.NameOf(camp)} family's tent");
+         if (ruin != null) return (Hand.Ruin, 0, null, "F  look over the ruin");
+-        if (ByWell(0)) return (Hand.Board, 0, null, "F  ask at the well who needs work done");
+         if (_realm.HoldingOf(Me) is { Beasts: > 0 } h2 && _realm.Pasture(h2.Place) is { } grass && Map.Distance(grass, At) < 150) return (Hand.Herd, 0, null, $"F  mind your {(h2.Beasts == 1 ? "beast" : $"{h2.Beasts} beasts")}  ·  L  your land and beasts");
+         if (OnGround() is { } on) return (on.Works ? Hand.Ground : Hand.Nothing, 0, null, on.Prompt);
+         if (_realm.HearthOf(Me, At) != null) return (Hand.Home, 0, null, "F  see to your hearth");
+@@ -112,14 +113,20 @@ sealed partial class Dealings
+     bool Ready(Undertaking t) => t.Job.Kind switch { TaskKind.Bring => Me.Has(t.Job.What) > 0, TaskKind.Tend => Me.Has(Ware.Herb) > 0, TaskKind.Clear => _realm.Clans[t.Job.Target].Lurk == null, _ => true };
+     static string What(RealmJob j) => j.Kind switch { TaskKind.Bring => $"hand over the {Realm.Named(j.What)}", TaskKind.Build => "put in a day's building", TaskKind.Letter => "deliver the letter", TaskKind.Tend => "tend the sick", _ => "say the road is clear" };
+     Booth? OwnStall() => _realm.PlaceAt(At) is { } s ? _realm.Booths.FirstOrDefault(b => b.Stands && b.Keeper == Me && b.Place == s.Id) : null;
+-    bool ByWell(double more) => Now.Works.Any(w => w.Plan == "well" && Map.Distance(w.Place.At, At) < WellReach + more);
++    /// <summary>Whether they stand at the door of a household, where knocking brings somebody to it, or at the tent of one that has no door yet.</summary>
++    bool ByADoor() => _realm.Houses.Exists(h => h is { Household: >= 0, Stage: House.Finished } && Map.Distance(h.Pitch.Door, At) < DoorReach + Slack) || TentBy(DoorReach + Slack) != null;
++    /// <summary>The family whose tent stands within so many metres: one with neither a roof of its own nor anybody to lodge with.</summary>
++    Family? TentBy(double reach) { foreach (var f in _realm.Families) if (f is { Gone: false, Members.Count: > 0 } && !Realm.Roofed(f) && (f.LodgesWith < 0 || _realm.Families[f.LodgesWith].Gone) && Map.Distance(f.Tent.At, At) < reach) return f; return null; }
++    /// <summary>Where a household is called on, in words: at its door, at its tent, or at the door of whoever it lodges with.</summary>
++    string Abode(Family f) => Realm.Roofed(f) ? $"the {_realm.NameOf(f)} family's door" : f.LodgesWith >= 0 && !_realm.Families[f.LodgesWith].Gone ? $"where the {_realm.NameOf(f)} family lodge" : $"the {_realm.NameOf(f)} family's tent";
+     bool BySomebody() { foreach (var w in Now.Walkers.AsSpan(0, Now.Count)) if (_realm.Souls[w.Id] is { Alive: true, Clan: < 0, Family: >= 0 } && w.At(Part, out var there, out _, out _) && Map.Distance(there, At) < HireBoard.Near) return true; return false; }
+-    /// <summary>Whether a family can be dealt with from here: at its stall, at its door, or with one of them close by.</summary>
++    /// <summary>Whether a family can be dealt with from here: at its stall, at its door, where it sleeps if it has no door of its own, or with one of them close by.</summary>
+     bool Within(int family)
+     {
+         var f = _realm.Families[family];
+         if (Now.Counters.Any(c => c.Family == family && Map.Distance(c.At, At) < StallReach + Slack)) return true;
+-        if (f.Home is { Complete: true } h && h.Household == family && Map.Distance(h.Pitch.Door, At) < DoorReach + Slack) return true;
++        if (f.Home is { Stage: House.Finished } h && h.Household == family && Map.Distance(h.Pitch.Door, At) < DoorReach + Slack) return true;
++        if (!Realm.Roofed(f) && Map.Distance(_realm.CalledAt(f), At) < DoorReach + Slack) return true;
+         return f.Members.Any(i => _frames.Where(i, Part, Now) is { Indoors: false } there && Map.Distance(there.At, At) < HireBoard.Near);
+     }
+ 
+@@ -129,9 +136,11 @@ sealed partial class Dealings
+         // Nobody works, or goes in at a door, from the saddle.
+         if (Me.Riding && (_busy != Busy.None || _realm.Houses.Exists(h => h.Household >= 0 && Map.Distance(h.Pitch.Door, At) < 1.6))) _realm.Mount(Me, false);
+         if (_toLand is { } to && (to.Holder?.Keeper != Me || Map.Distance(to.At, At) < 6)) _toLand = null;
+-        var trail = Trail(); var stand = Stand() ?? (_toLand == null ? Along() : null); string way = trail != null ? "Boar tracks" : stand is { } st ? st.Way : _toLand != null ? "your strip" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {Realm.Counted(t.Job.Count - t.Did, t.Job.What)}" : "";
++        // A door somebody was told of is kept to until they are at it.
++        Point? door = _toDoor >= 0 && _realm.Families[_toDoor] is { Gone: false } told && _realm.CalledAt(told) is var d && Map.Distance(d, At) >= DoorReach ? d : null; if (door == null) _toDoor = -1;
++        var trail = Trail(); var stand = Stand() ?? (_toLand == null && door == null ? Along() : null); string way = trail != null ? "Boar tracks" : stand is { } st ? st.Way : door != null ? Abode(_realm.Families[_toDoor]) : _toLand != null ? "your strip" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {Realm.Counted(t.Job.Count - t.Did, t.Job.What)}" : "";
+         string purse = $"{Me.Coins:N0} coins  ·  {Me.Weight} of {Me.Limit} kg{(Me.DaysHungry > 0 ? $"  ·  hungry, {Me.DaysHungry} {(Me.DaysHungry == 1 ? "day" : "days")}" : "")}{(Me.DaysDry > 0 ? Me.DaysDry == 1 ? "  ·  thirsty" : $"  ·  parched, {Me.DaysDry} days" : "")}{(Me.Health < 100 ? $"  ·  {(Me.Limps ? "badly hurt" : "hurt")}, {Me.Health} of 100" : "")}{(Me.Hooded ? "  ·  hood up" : "")}";
+-        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy != Busy.None ? "" : Look().Prompt, purse, way, trail ?? stand?.To ?? _toLand?.At ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse), (float)Me.Swifter, InHand, Me.Limps, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace);
++        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy != Busy.None ? "" : Look().Prompt, purse, way, trail ?? stand?.To ?? door ?? _toLand?.At ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse), (float)Me.Swifter, InHand, Me.Limps, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace);
+     }
+ 
+     // ---- what takes a while ----
+@@ -149,6 +158,8 @@ sealed partial class Dealings
+         else _word = _realm.Seek(Me, what switch { Busy.Fish => Wild.Fish, Busy.Hunt => Wild.Game, _ => Wild.Greens }, At).Say;
+     }
+     double _clock, _drankAt = -9; Croft? _toLand;
++    /// <summary>The household whose door they asked the way to. Less than nothing if none.</summary>
++    int _toDoor = -1;
+     /// <summary>By a brook, a river or a well they drink and fill the skin, and so does the horse. It is also how the land knows where they stand.</summary>
+     void Drink()
+     {
+@@ -166,7 +177,7 @@ sealed partial class Dealings
+     public Sheet? Write()
+     {
+         if (_page == "") return null; var parts = _page.Split(':'); int id = parts.Length > 1 ? int.Parse(parts[1]) : -1;
+-        var sheet = parts[0] switch { "trade" => Trade(id), "chest" => ChestPage(id), "home" => HomePage(), "lodge" => LodgePage(), "ruin" => RuinPage(), "bunk" => BunkPage(), "bar" => BarPage(), "door" => DoorPage(), "evening" => EveningPage(), "booth" => Theirs(id), "hand" => Hands(id), "person" => Person(id), "jobs" => Jobs(), "wanted" => WantedPage(), "beds" => Beds(), "horses" => Asked(Talk.Horses, "Horses in ", ""), "oxen" => Asked(Talk.Oxen, "Oxen in ", "Those who share your field lend you theirs for a day."), "benches" => Asked(Talk.Benches, "Workshops in ", "A bench is hired for the day. A kit is yours for good, and is set up where you stand."), "hands" => Asked(Talk.Hands, "Who would work for you in ", "Whoever could do with the work, those who ask least first."), "crafts" => Asked(Talk.Crafts, "Work done for you in ", "Whoever does it puts their own work down for it."), "strip" => Asked(Talk.Land, "Land by ", ""), "debts" => Tells ? Asked(Talk.Debts, "What you owe in ", "") : null, "stall" => Stall(), "mine" => MyPage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => ByWell(Slack) || BySomebody() || _realm.ShopAt(Me, At) != null ? Of(GuildPage) is { } g ? g with { Box = Village(Talk.Guilds) } : null : null, "muster" => ByWell(Slack) || BySomebody() ? Of(MusterPage) is { } m ? m with { Box = Village(Talk.March) } : null : null, _ => null };
++        var sheet = parts[0] switch { "trade" => Trade(id), "chest" => ChestPage(id), "home" => HomePage(), "lodge" => LodgePage(), "ruin" => RuinPage(), "bunk" => BunkPage(), "bar" => BarPage(), "door" => DoorPage(), "evening" => EveningPage(), "booth" => Theirs(id), "hand" => Hands(id), "person" => Person(id), "jobs" => Jobs(), "wanted" => WantedPage(), "beds" => Beds(), "horses" => Asked(Talk.Horses, "Horses in ", ""), "oxen" => Asked(Talk.Oxen, "Oxen in ", "Those who share your field lend you theirs for a day."), "benches" => Asked(Talk.Benches, "Workshops in ", "A bench is hired for the day. A kit is yours for good, and is set up where you stand."), "hands" => Asked(Talk.Hands, "Who would work for you in ", "Whoever could do with the work, those who ask least first."), "crafts" => Asked(Talk.Crafts, "Work done for you in ", "Whoever does it puts their own work down for it."), "strip" => Asked(Talk.Land, "Land by ", ""), "debts" => Tells ? Asked(Talk.Debts, "What you owe in ", "") : null, "stall" => Stall(), "mine" => MyPage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => Tells || _realm.ShopAt(Me, At) != null ? Of(GuildPage) is { } g ? g with { Box = Village(Talk.Guilds) } : null : null, "muster" => Tells ? Of(MusterPage) is { } m ? m with { Box = Village(Talk.March) } : null : null, _ => null };
+         if (sheet == null) { Unlay(); _page = ""; _offered.Clear(); return null; }
+         foreach (var l in sheet.Lines) foreach (var k in l.Knobs) if (k.Can) _offered.Add(k.Id);
+         return sheet;
+@@ -183,11 +194,15 @@ sealed partial class Dealings
+     Sheet? Trade(int family)
+     {
+         if (family < 0 || family >= _realm.Families.Count || _realm.Families[family] is not { Gone: false } f || !Within(family)) return null;
+-        string title = $"The {_realm.NameOf(f)} family of {_realm.Places[f.Place].Name}"; if (_realm.Shuns(f, Me)) return new(title, "They want nothing to do with you.", Array.Empty<Line>());
+-        var lines = new List<Line>();
++        string title = $"The {_realm.NameOf(f)} family of {_realm.Places[f.Place].Name}"; var lines = new List<Line>();
++        // Whoever they shun is still told what the village holds against them, so that it can be put right.
++        if (_realm.Shuns(f, Me)) { if (Tells && _realm.PlaceAt(At) is { } s && _realm.FineOn(Me, s.Id) > 0) lines.Add(Owes(s)); return new(title, "They want nothing to do with you.", lines.ToArray()); }
+         if (KeeperOf(family) is >= 0 and var keeps) lines.Add(ToKeeper(keeps));
+-        // Stalls crowd round the well, and whoever is at one is within hearing of the talk at it.
+-        if (ByWell(0)) lines.Add(new(Faint("People at the well are talking."), new Knob("jobs", "Ask who needs work done", true), new Knob("muster", "Ask about trolls", true)));
++        // Whoever deals with a household can ask them about the rest of the village, unless it is only their goods that are here, with nobody behind them.
++        if (Alarm() is { } alarm) lines.Add(alarm);
++        if (Tells) lines.Add(new("", new Knob("jobs", "Ask what their neighbours want done", true)));
++        // Whoever lodges with them is called on at the same door.
++        foreach (var g in _realm.Families) if (g is { Gone: false, Members.Count: > 0 } && g.LodgesWith == family && !Realm.Roofed(g) && Within(g.Id)) lines.Add(new($"The {_realm.NameOf(g)} family lodge with them.", new Knob($"trade:{g.Id}", "Speak to them", true)));
+         return new(title, "", lines.ToArray(), Box.With(_realm, Me, family, _swap, At));
+     }
+ 
+@@ -227,30 +242,40 @@ sealed partial class Dealings
+         if (id < 0 || id >= _realm.Souls.Count || _realm.Souls[id] is not { Alive: true, Clan: < 0, Family: >= 0 } p || _frames.Where(id, Part, Now) is not { Indoors: false } there || Map.Distance(there.At, At) > HireBoard.Near) return null;
+         var (name, line, facts) = _frames.Describe(id);
+         var f = _realm.Families[p.Family]; bool shuns = _realm.Shuns(f, Me);
+-        return new(name, shuns ? Faint(line) + "\nThey want nothing to do with you." : Faint(line), new[] { new Line("", new Knob("jobs", "Ask what work there is here", true), new Knob("beds", "Ask who has a bed", true)),
+-            new Line(Faint("Against the law, if anybody sees and tells:"), new Knob($"rob:{id}", "Demand their purse", InHand != Arm.None && p.Years(_realm.Day) >= 16), new Knob($"steal:{id}", "Take what they have", true)), new Line(Faint(string.Join("\n", facts))) }, shuns || !_realm.TakesFrom(Me, id) ? null : Box.With(_realm, Me, p.Family, _swap, At));
++        var lines = new List<Line>(); if (Alarm() is { } alarm) lines.Add(alarm);
++        lines.Add(new("", new Knob("jobs", "Ask what people here want done", true), new Knob("beds", "Ask for a bed", true)));
++        lines.Add(new(Faint("Against the law, if anybody sees and tells:"), new Knob($"rob:{id}", "Demand their purse", InHand != Arm.None && p.Years(_realm.Day) >= 16), new Knob($"steal:{id}", "Take what they have", true))); lines.Add(new(Faint(string.Join("\n", facts))));
++        return new(name, shuns ? Faint(line) + "\nThey want nothing to do with you." : Faint(line), lines.ToArray(), shuns || !_realm.TakesFrom(Me, id) ? null : Box.With(_realm, Me, p.Family, _swap, At));
+     }
+ 
++    /// <summary>What anybody in a village tells of when asked. What a household wants done is told of with the way to its door, and agreed there with them; what the village itself wants can be taken on here.</summary>
+     Sheet? Jobs()
+     {
+-        if (_realm.PlaceAt(At) is not { } s || !ByWell(Slack) && !BySomebody()) return null;
++        if (_realm.PlaceAt(At) is not { } s || !Tells) return null;
+         var lines = new List<Line>();
+-        if (_realm.RaidOn(s.Id) is { } on) lines.Add(new($"[color=#e0744a]Trolls are coming for {s.Name} {Realm.ByWhen(on.Hour)}.[/color]", new Knob("muster", "Hear what people mean to do", true)));
++        if (Alarm() is { } alarm) lines.Add(alarm);
+         else if (_realm.Threats(s.Id).Count > 0) lines.Add(new("People talk of trolls near by.", new Knob("muster", "Hear what they say", true)));
++        foreach (var (j, door, no) in _realm.Hearsay(Me, s.Id))
++            lines.Add(new($"{j.Text} {Coin(j.Pay)} coins, within {j.Days} days.{(no != null ? " " + Faint(no) : "")}", new Knob($"seek:{j.Client}", Within(j.Client) ? "Agree it with them" : $"Show me {(Realm.Roofed(_realm.Families[j.Client]) ? "their door" : "where they live")} ({Map.Distance(door, At):0} m)", true)));
+         if (_realm.WolfReward(Me, s.Id) is > 0 and var skins) lines.Add(new($"You have killed wolves that were at the beasts of {s.Name}. They would give [color=#e3a857]{skins:N0} coins[/color] for it.", new Knob("wolfpay", "Take it", true)));
+         if (_realm.WantedIn(s.Id).Count > 0) lines.Add(new("People talk of somebody the village is looking for.", new Knob("wanted", "Hear whom", true)));
+         if (_realm.Guilds.Any(g => g.Market == s.Market.Id)) lines.Add(new("Some of the crafts here keep a guild.", new Knob("guild", "Ask about them", true)));
+-        if (_realm.FineOn(Me, s.Id) > 0) lines.Add(new($"[color=#d08770]{s.Name} holds something against you.[/color] Paid of your own accord, no guard need fetch you for it.", new Knob("debts", "Hear what it is", true)));
++        if (_realm.FineOn(Me, s.Id) > 0) lines.Add(Owes(s));
+         WrongRows(lines);
+         lines.Add(new("", new Knob("beds", "Ask who has a bed for the night", true)));
+-        return new($"Work in {s.Name}", "What people here need and can pay for. The pay is set aside when you take it on.", lines.ToArray(), Village(Talk.Work));
++        // With nothing of its own wanted, the village has no box to put anything in.
++        var own = Village(Talk.Work);
++        return new($"What is wanted in {s.Name}", "What people here say their neighbours need and can pay for. Go to whoever wants it and agree it with them. What the village itself wants done can be taken on here.", lines.ToArray(), own is { Pledges.Length: 0 } ? null : own);
+     }
++    /// <summary>What everybody speaks of first while trolls are coming for their village, whatever else they were asked.</summary>
++    Line? Alarm() => Tells && _realm.PlaceAt(At) is { } s && _realm.RaidOn(s.Id) is { } on ? new($"[color=#e0744a]Trolls are coming for {s.Name} {Realm.ByWhen(on.Hour)}.[/color]", new Knob("muster", "Hear what people mean to do", true)) : null;
++    static Line Owes(Settlement s) => new($"[color=#d08770]{s.Name} holds something against you.[/color] Paid of your own accord, no guard need fetch you for it.", new Knob("debts", "Hear what it is", true));
+     /// <summary>A job by what it is, not by where it stands in the list, which moves when somebody else takes one.</summary>
+     static string Name(RealmJob j) => $"{(int)j.Kind}:{j.Place}:{j.Client}:{(int)j.What}:{j.Target}:{j.Count}:{j.Pay}";
+ 
+     Sheet? Beds()
+     {
+-        if (_realm.PlaceAt(At) is not { } s || !ByWell(Slack) && !BySomebody()) return null; var had = Me.Bed >= 0 ? new[] { new Line($"You have a bed with the {_realm.NameOf(_realm.Families[Me.Bed])} family, for {Me.BedCosts} a night.", new Knob("leavebed", "Leave it", true)) } : Array.Empty<Line>();
++        if (_realm.PlaceAt(At) is not { } s || !Tells) return null; var had = Me.Bed >= 0 ? new[] { new Line($"You have a bed with the {_realm.NameOf(_realm.Families[Me.Bed])} family, for {Me.BedCosts} a night.", new Knob("leavebed", "Leave it", true)) } : Array.Empty<Line>();
+         return new($"A bed in {s.Name}", $"Paid each night, until you leave it. Wounds mend faster in a bed, and the frost stays out. Without one, a fire of {Realm.FireLogs} logs keeps you from freezing in winter.", had, Village(Talk.Beds));
+     }
+ 
+@@ -338,6 +363,11 @@ sealed partial class Dealings
+                 if (w[0] == "help" ? ours.Add(mate.Who) : ours.Remove(mate.Who)) { _word = w[0] == "help" ? "They may build with you now." : "They may not build with you any more."; mate.Say(w[0] == "help" ? "Somebody lets you build on their houses. B takes up the builder's hand." : "Somebody no longer lets you build on their houses."); Yards.Version++; } break;
+             case "ownup" or "forgive": _word = Peace(w[0], N(1)); break;
+             case "person": Open(what); break;
++            // Whoever wants the work is dealt with at once if they are within reach. If not, the arrow leads to their door.
++            case "seek":
++                if (N(1) < 0 || N(1) >= _realm.Families.Count || _realm.Families[N(1)] is not { Gone: false } wants) { _word = "They have gone from here."; break; }
++                if (Within(N(1))) { Open("trade:" + N(1)); break; }
++                _toDoor = N(1); _toLand = null; Open(""); _word = $"The arrow leads to {Abode(wants)}."; break;
+             case "bind": _word = _realm.Bind(Me) ? "You bind the wound with herbs." : "You need a bundle of herbs."; break;
+             case "wolfpay": _word = WolfPay(); break;
+             case "hood": _word = _realm.Hood(Me, !Me.Hooded).Say; break;
+@@ -394,7 +424,6 @@ sealed partial class Dealings
+             case Hand.Player: Open("hand:" + id); break;
+             case Hand.Stall: Open(id >= 0 ? "trade:" + id : _realm.Booths[-1 - id].Keeper == Me ? "stall" : "booth:" + (-1 - id)); break;
+             case Hand.Door: Open("trade:" + id); break;
+-            case Hand.Board: Open("jobs"); break;
+             case Hand.Shop: Begin(Busy.Craft, now, SpellSeconds); break;
+             case Hand.Herd: Begin(Busy.Mind, now, SpellSeconds); break;
+             case Hand.Ground: Till(now); break;
+diff --git a/src/LivingWorld.Net/DealingsAims.cs b/src/LivingWorld.Net/DealingsAims.cs
+index 50af806e..09775055 100644
+--- a/src/LivingWorld.Net/DealingsAims.cs
++++ b/src/LivingWorld.Net/DealingsAims.cs
+@@ -48,7 +48,7 @@ sealed partial class Dealings
+     /// <summary>Something picked from those lists. True if it was that.</summary>
+     bool AimDo(string what)
+     {
+-        if (what.StartsWith("way:")) { _heading = Mine().FirstOrDefault(t => "way:" + Name(t.Job) == what) ?? _heading; return true; }
++        if (what.StartsWith("way:")) { if (Mine().FirstOrDefault(t => "way:" + Name(t.Job) == what) is { } picked) { _heading = picked; _toDoor = -1; _toLand = null; } return true; }
+         if (!what.StartsWith("heart:")) return false; string id = what[6..]; if (Longs.Contains(id)) _realm.SetHeart(Me, id); return true;
+     }
+ }
+diff --git a/src/LivingWorld.Net/DealingsBell.cs b/src/LivingWorld.Net/DealingsBell.cs
+index 88d7ad37..2af0096d 100644
+--- a/src/LivingWorld.Net/DealingsBell.cs
++++ b/src/LivingWorld.Net/DealingsBell.cs
+@@ -34,7 +34,7 @@ sealed partial class Dealings
+         bool word = _realm.StandsWith(Me, s.Id); if (word) _onset = on; if (Now.Hour < RungFrom && !word) return;
+         bool rings = _rung is not { } was || was.Day != Now.Day || was.Place != s.Id || was.Stands != on.Stand > 0; if (!rings && _rung!.Word == word) return;
+         _rung = new(Now.Day, s.Id, on.Hour, _realm.Fights.LastOrDefault(f => f.Place == s.Id && f.Day == Now.Day)?.At ?? s.Centre, on.Stand > 0, word, _realm.WordKept(s, Me), _realm.WordBroken(s, Me));
+-        if (rings) { Bell = true; Say($"The bell rings. {Plain(Onset(s, on))}{(on.Stand == 0 && on.TurnedOut > 0 && !word ? " Ask at the well what people mean to do." : "")}"); }
++        if (rings) { Bell = true; Say($"The bell rings. {Plain(Onset(s, on))}{(on.Stand == 0 && on.TurnedOut > 0 && !word ? " Ask anybody what people mean to do." : "")}"); }
+     }
+     void Aftermath(Rung r)
+     {
+diff --git a/src/LivingWorld.Net/DealingsLand.cs b/src/LivingWorld.Net/DealingsLand.cs
+index d51cbb03..35e4a1d9 100644
+--- a/src/LivingWorld.Net/DealingsLand.cs
++++ b/src/LivingWorld.Net/DealingsLand.cs
+@@ -77,7 +77,7 @@ sealed partial class Dealings
+         {
+             case "ground": if (_realm.GroundAt(me, at).Price > 0) return "This is another strip, and it costs more."; return _realm.TakeGround(me, at) is { } x ? x.Rough > 0 ? $"It is yours to work. First it has to be cleared: about {x.Rough:0.#} days." : "It is yours to work." : "There is no room to plough here after all.";
+             case "leaveland": if (Mine() is { } z) { _realm.LeaveGround(me, z); if (_toLand == z) _toLand = null; } return "You let it go.";
+-            case "toland": _toLand = Mine(); return "The arrow shows the way.";
++            case "toland": _toLand = Mine(); _toDoor = -1; return "The arrow shows the way.";
+             case "heapup": int up = _realm.PickUp(me, at, (Ware)N(1), 10_000); return up > 0 ? $"{Realm.Counted(up, (Ware)N(1))}." : "You cannot carry any more.";
+             case "heapdown": int down = _realm.PutDown(me, at, (Ware)N(1), 10_000); return $"{Realm.Counted(down, (Ware)N(1))} on the heap.";
+             case "fieldhands": _realm.SeekHands(me, N(1), N(2)); return h!.Purse == 0 && N(1) > 0 ? "Nobody will come until you have put coins by to pay them." : "";
+diff --git a/src/LivingWorld.Net/DealingsLaw.cs b/src/LivingWorld.Net/DealingsLaw.cs
+index f571c7b1..44b2d322 100644
+--- a/src/LivingWorld.Net/DealingsLaw.cs
++++ b/src/LivingWorld.Net/DealingsLaw.cs
+@@ -4,11 +4,11 @@ namespace LivingWorld.Net;
+ // What other players have done to this one, and telling a village of it. The rules are in RealmPlayer.cs and RealmFallen.cs.
+ sealed partial class Dealings
+ {
+-    /// <summary>The village they could tell: they are in it, by the well or with somebody there to hear them.</summary>
+-    Settlement? Hears() => _realm.PlaceAt(At) is { } s && (ByWell(Slack) || BySomebody()) ? s : null;
++    /// <summary>The village they could tell: they are in it, with somebody there to hear them.</summary>
++    Settlement? Hears() => _realm.PlaceAt(At) is { } s && Tells ? s : null;
+ 
+-    /// <summary>Whether there is anybody about to speak to: at the well, or close by.</summary>
+-    bool Tells => ByWell(Slack) || BySomebody();
++    /// <summary>Whether there is anybody to speak to: one of the people of the land close by, or a household at whose door they stand. A well tells nobody anything.</summary>
++    bool Tells => BySomebody() || ByADoor();
+     /// <summary>What has been done to them and is neither settled nor forgotten, and whom they can tell.</summary>
+     void WrongRows(List<Line> rows)
+     {
+@@ -18,7 +18,7 @@ sealed partial class Dealings
+             int ago = _realm.Day - w.Day; string what = w.Kind switch { CrimeKind.Theft => "Something of yours was taken", CrimeKind.Robbery => "You were robbed", CrimeKind.Killing => "You were struck down", CrimeKind.Blows => "Somebody set about you", _ => "Something of yours was broken into" };
+             return $"{what} near {_realm.Places[w.Place].Name} {(ago == 0 ? "today" : ago == 1 ? "yesterday" : $"{ago} days ago")}. {(w.HarmedSawFace ? "You saw their face." : w.HarmedSaw ? "They had a hood up, and you saw only their clothes." : "You did not see who did it.")}";
+         }
+-        string? why = here == null ? "Tell people of it in a village, by the well or wherever somebody stands." : _realm.FineOn(Me, here.Id) > 0 ? $"Nobody at {here.Name} will hear you while you are wanted here yourself." : all.All(w => w.Complained.Contains(here.Id)) ? $"{here.Name} has heard it from you." : null;
++        string? why = here == null ? "Tell people of it in a village, wherever somebody stands or at a door." : _realm.FineOn(Me, here.Id) > 0 ? $"Nobody at {here.Name} will hear you while you are wanted here yourself." : all.All(w => w.Complained.Contains(here.Id)) ? $"{here.Name} has heard it from you." : null;
+         rows.Add(new($"{string.Join("\n", all.Take(5).Select(One))}{(all.Count > 5 ? $"\nAnd {all.Count - 5} more." : "")}{(why != null ? "\n" + Faint(why) : "")}", new Knob("tellof", here != null ? $"Tell {here.Name}" : "Tell people", why == null)));
+     }
+ 
+diff --git a/src/LivingWorld.Net/DealingsSwap.cs b/src/LivingWorld.Net/DealingsSwap.cs
+index fd87d114..87846f7f 100644
+--- a/src/LivingWorld.Net/DealingsSwap.cs
++++ b/src/LivingWorld.Net/DealingsSwap.cs
+@@ -25,7 +25,7 @@ public sealed record Box(Good[] Yours, Good[] Theirs, long Purse, long Coins, lo
+         var terms = r.Terms(me, family, at); swap.Terms.RemoveAll(id => !terms.Exists(t => t.Id == id));
+         return With(me, r.Trading(me, family), r.Families[family].Coins, swap, r.Weigh(me, family, swap, terms), terms);
+     }
+-    /// <summary>The box for a whole village and one matter, as people talk of it at the well: <see cref="Realm.Terms(Settler, int, Talk, Point, int)"/>.</summary>
++    /// <summary>The box for a whole village and one matter, as anybody there tells of it: <see cref="Realm.Said"/>.</summary>
+     public static Box With(Realm r, Settler me, List<Term> terms, Swap swap) { swap.Terms.RemoveAll(id => !terms.Exists(t => t.Id == id)); return With(me, new(), -1, swap, r.Weigh(me, terms, swap), terms, true); }
+     /// <summary>The box for somebody else's stall.</summary>
+     public static Box With(Realm r, Settler me, Booth stall, Swap swap) => With(me, r.DealingAt(me, stall), -1, swap, r.Weigh(me, stall, swap), new());
+@@ -89,7 +89,7 @@ sealed partial class Dealings
+         if (Topic(_page) is not Talk.All and var about)
+         {
+             if (!what.StartsWith("shake:")) { Box.Lay(what, box, _swap); return true; } if (!box.Can) return true; if (what != $"shake:{box.Stamp}") { _word = "That has changed. Look at it once more."; return true; }
+-            var all = _realm.Terms(Me, Here()!.Id, about, At); var picked = all.Where(t => _swap.Terms.Contains(t.Id)).ToList(); _word = _realm.Trade(Me, all, _swap) ?? Agreed(picked); _swap.Clear(); return true;
++            var all = _realm.Said(Me, Here()!.Id, about, At); var picked = all.Where(t => _swap.Terms.Contains(t.Id)).ToList(); _word = _realm.Trade(Me, all, _swap) ?? Agreed(picked); _swap.Clear(); return true;
+         }
+         var parts = _page.Split(':'); int id = int.Parse(parts[1]); var them = With; var stall = parts[0] == "booth" ? _realm.Booths[id] : null; int family = parts[0] == "person" ? _realm.Souls[id].Family : id;
+         if (what.StartsWith("shake:"))
+@@ -115,7 +115,7 @@ sealed partial class Dealings
+     /// <summary>What is said of what was agreed to, and what the arrow should point to now.</summary>
+     string Agreed(List<Term> terms)
+     {
+-        if (terms.Exists(t => t.Job != null)) _heading = Mine().LastOrDefault() ?? _heading;
++        if (terms.Exists(t => t.Job != null)) { _heading = Mine().LastOrDefault() ?? _heading; _toDoor = -1; }
+         foreach (var t in terms) if (t.Id.StartsWith("go.") && t.Id.Split('.') is { Length: 3 } w && _realm.PlaceAt(At) is { } s && _realm.MusterFor(s.Id, int.Parse(w[1]), w[2] == "1") is { } m) { _march = m; _turned = null; }
+         return string.Join("\n", terms.Select(t => t.Said).Distinct());
+     }
+@@ -124,7 +124,7 @@ sealed partial class Dealings
+     /// <summary>The village they are in, or the one by which they stand: whoever fits a lock or ploughs beside somebody comes out that far.</summary>
+     Settlement? Here() => _realm.PlaceAt(At) ?? _realm.PlaceAt(At, 400);
+     /// <summary>What the village around them has to say on a matter. Null if there is none.</summary>
+-    Box? Village(Talk about) => Here() is { } s ? Box.With(_realm, Me, _realm.Terms(Me, s.Id, about, At), _swap) : null;
++    Box? Village(Talk about) => Here() is { } s ? Box.With(_realm, Me, _realm.Said(Me, s.Id, about, At), _swap) : null;
+     /// <summary>A page that is nothing but that.</summary>
+     Sheet? Asked(Talk about, string title, string note) => Here() is { } s ? new(title + s.Name, note, Array.Empty<Line>(), Village(about)) : null;
+     static string Told(string gave, string got) => gave == "" ? $"You are given {got}." : got == "" ? $"You hand over {gave}." : $"You give {gave} for {got}.";
+diff --git a/src/LivingWorld.Net/HostWild.cs b/src/LivingWorld.Net/HostWild.cs
+index 493111fd..4ea35550 100644
+--- a/src/LivingWorld.Net/HostWild.cs
++++ b/src/LivingWorld.Net/HostWild.cs
+@@ -118,7 +118,7 @@ public sealed partial class Host
+         bool wolf = Realm.IsWolf(id); double size = _roam.Remove(id, out var r) ? r.Size : 1; _carcasses.Add((id, at, facing, size, _time, _now.Day * 24 + _now.Hour + 10));
+         if (by >= 0) { Realm.KilledBy(by, id); g.Deals.Say($"{Realm.Souls[by].Name} kills the {(wolf ? "wolf" : "boar")}."); return; }
+         if (Realm.Kill(g.Deals.Me, id) is not { } got) return; string level = ""; if (got.Level > 0) { level = $" You are getting better at hunting (level {got.Level})."; Tell(g, Blow.Better); }
+-        g.Deals.Say(wolf ? $"The wolf is dead.{(got.Hide > 0 ? " You take its skin." : "")}{(got.Place >= 0 ? $" {Realm.Places[got.Place].Name} would pay for that: ask at the well." : "")}{level}" : $"The boar is dead. {(got.Meat + got.Hide > 0 ? $"You take {got.Meat} meat and {got.Hide} hide." : "You cannot carry any of it.")}{level}");
++        g.Deals.Say(wolf ? $"The wolf is dead.{(got.Hide > 0 ? " You take its skin." : "")}{(got.Place >= 0 ? $" {Realm.Places[got.Place].Name} would pay for that: ask anybody there." : "")}{level}" : $"The boar is dead. {(got.Meat + got.Hide > 0 ? $"You take {got.Meat} meat and {got.Hide} hide." : "You cannot carry any of it.")}{level}");
+     }
+     /// <summary>Where one is that somebody follows, if it is near enough to anybody to be kept up with.</summary>
+     Point? RoamsAt(int id) => _roam.TryGetValue(id, out var r) ? r.At : null;
+diff --git a/src/LivingWorld.Sim/Realm/RealmTerms.cs b/src/LivingWorld.Sim/Realm/RealmTerms.cs
+index f846aa4d..1b3204c2 100644
+--- a/src/LivingWorld.Sim/Realm/RealmTerms.cs
++++ b/src/LivingWorld.Sim/Realm/RealmTerms.cs
+@@ -15,7 +15,7 @@ public sealed record Term(string Id, Talk About, string Name, string Worth, bool
+ }
+ 
+ /// <summary>
+-/// Everything somebody can come to terms about with a household, or with a village at its well, besides goods. Each ends in the rule that has
++/// Everything somebody can come to terms about with a household, or with a village through whoever is there to ask, besides goods. Each ends in the rule that has
+ /// always been there for it. This only says what there is, at what price, and which side of the box it lies on.
+ /// </summary>
+ public sealed partial class Realm
+@@ -25,6 +25,31 @@ public sealed partial class Realm
+     public List<Term> Terms(Settler who, int family, Point? at = null)
+         => family < 0 || family >= Families.Count || Families[family] is not { Gone: false } f || Shuns(f, who) ? new() : Terms(who, f.Place, Talk.All, at ?? who.Stood ?? Places[f.Place].Centre, family);
+ 
++    /// <summary>How many jobs are spoken of at once, the best paid first.</summary>
++    const int Jobs = 20;
++    Term JobTerm(Settler who, RealmJob j) => new($"job.{(int)j.Kind}.{j.Client}.{(int)j.What}.{j.Target}.{j.Count}.{j.Pay}", Talk.Work, j.Text, $"{j.Pay:N0} coins when it is done, within {j.Days} days", true, 0, "The work is yours. The arrow shows the way.", 0, WhyNot(who, j, listed: true), j) { Do = () => TakeJob(who, j) != null };
++
++    /// <summary>
++    /// What a village has to say on a matter to whoever asks about in it, of anybody there. Work that one household wants done is that household's to
++    /// agree, at its own door, where <see cref="Terms(Settler, int, Point?)"/> has it: of that the others only tell (<see cref="Hearsay"/>).
++    /// </summary>
++    public List<Term> Said(Settler who, int place, Talk about, Point at)
++    {
++        var all = Terms(who, place, about, at); if (about != Talk.Work) return all; bool cut = all.Count(t => t.Job != null) >= Jobs; all.RemoveAll(t => t.Job is { Client: >= 0 });
++        // Where households want much, the village's own work may not have been among the best paid.
++        if (cut) foreach (var j in Board(place).Where(j => j.Client < 0).OrderByDescending(j => j.Pay).Take(Jobs)) if (JobTerm(who, j) is var t && !all.Exists(x => x.Id == t.Id)) all.Add(t);
++        return all;
++    }
++    /// <summary>What the households of a place are known to want done, the best paid first: the work, where to call on whoever wants it, and why this one could not have it, if they could not.</summary>
++    public List<(RealmJob Job, Point Door, string? No)> Hearsay(Settler who, int place, int most = 10)
++        => Board(place).Where(j => j.Client >= 0 && !Families[j.Client].Gone).OrderByDescending(j => j.Pay).Take(most).Select(j => (j, CalledAt(Families[j.Client]), WhyNot(who, j, listed: true))).ToList();
++    /// <summary>Where a household is called on: at the door of its own house once that has a roof; until then at the door of whoever it lodges with, or at its tent.</summary>
++    public Point CalledAt(Family f)
++    {
++        for (int i = 0; i < 6; i++) { if (Roofed(f)) return f.Home!.Pitch.Door; if (f.LodgesWith < 0 || Families[f.LodgesWith].Gone) break; f = Families[f.LodgesWith]; }
++        return f.Tent.At;
++    }
++
+     /// <summary>What there is to come to terms about in a place: with one household, or with all of it on one matter.</summary>
+     public List<Term> Terms(Settler who, int place, Talk about, Point at, int family = -1)
+     {
+@@ -32,8 +57,7 @@ public sealed partial class Realm
+         long Dues(long price) => (long)(price * Places[s.Market.Seat].Dues); string From(int f) => family >= 0 ? "" : $" from the {NameOf(Families[f])} family"; string By(int f) => family >= 0 ? "They" : $"The {NameOf(Families[f])} family";
+         if (On(Talk.Work))
+         {
+-            foreach (var j in Board(place).Where(j => family < 0 || j.Client == family).OrderByDescending(j => j.Pay).Take(20))
+-                all.Add(new($"job.{(int)j.Kind}.{j.Client}.{(int)j.What}.{j.Target}.{j.Count}.{j.Pay}", Talk.Work, j.Text, $"{j.Pay:N0} coins when it is done, within {j.Days} days", true, 0, "The work is yours. The arrow shows the way.", 0, WhyNot(who, j, listed: true), j) { Do = () => TakeJob(who, j) != null });
++            foreach (var j in Board(place).Where(j => family < 0 || j.Client == family).OrderByDescending(j => j.Pay).Take(Jobs)) all.Add(JobTerm(who, j));
+         }
+         if (On(Talk.Beds))
+             foreach (var b in Beds(who, place).Where(b => Theirs(b.Family) && who.Bed != b.Family).Take(12)) all.Add(new($"bed.{b.Family}", Talk.Beds, family >= 0 ? "A bed from tonight" : b.Inn ? $"A bed at the inn of the {NameOf(Families[b.Family])} family" : $"A corner with the {NameOf(Families[b.Family])} family", $"{b.Price:N0} a night, until you leave it", false, 0, "The bed is yours from tonight. Go to their door of an evening to sleep till morning.", 0, who.Coins < b.Price ? "You could not pay for one night." : null) { Do = () => TakeBed(who, b.Family) });
+diff --git a/tests/LivingWorld.Net.Tests/SharedBuilding.cs b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+index 00c1062f..8b0520ce 100644
+--- a/tests/LivingWorld.Net.Tests/SharedBuilding.cs
++++ b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+@@ -341,7 +341,7 @@ public class SharedBuilding
+             Assert.Contains(told, t => t.Contains("shut") || t.Contains("further")); int had = ann.Has(Stuff.Plank); long coins = ann.Coins;
+             // The rest of the day goes by, at half a second an hour.
+             var pace = (HostOptions)typeof(Host).GetField("_o", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; pace.SecondsPerHour = 0.5; Assert.True(Until(host, both, () => r.Spills.Count > 0, 40), "nobody pulled anything down"); pace.SecondsPerHour = 600; int fell = r.Spills.Sum(s => s.Has(Ware.Plank)) / Lots.PartOf("wall_timber")!.Planks; Assert.InRange(fell, 1, up - 1); Assert.True(Until(host, both, () => Pieces(a, up - fell) && Pieces(b, up - fell), 5)); Assert.Empty(r.PulledDown(ann)); Assert.True(Until(host, both, () => told.Any(t => t.Contains("pulled down")), 3));
+-            Assert.All(r.Spills, s => Assert.Equal(ann, s.Of)); a.Do("mine"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == "debts")) == true, 5)); var well = r.Works.First(w => w.Plan == "well" && Map.Distance(w.Place.At, r.HomeOf(found.F)) < 400).Place.At; a.Do("close"); Place(host, a, new(well.X + 1.5, well.Y)); a.Do("mine"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == "debts" && k.Can)) == true, 5)); a.Do("debts"); Assert.True(Until(host, both, () => Offers(a, $"good.{found.F.Id}."), 5)); Agree(host, both, a, $"good.{found.F.Id}."); Assert.True(Until(host, both, () => ann.Coins < coins, 3));
++            Assert.All(r.Spills, s => Assert.Equal(ann, s.Of)); a.Do("mine"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == "debts")) == true, 5)); a.Do("close"); Place(host, a, DoorIn(r, found.F.Place)); a.Do("mine"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == "debts" && k.Can)) == true, 5)); a.Do("debts"); Assert.True(Until(host, both, () => Offers(a, $"good.{found.F.Id}."), 5)); Agree(host, both, a, $"good.{found.F.Id}."); Assert.True(Until(host, both, () => ann.Coins < coins, 3));
+             // Its place can be built on again when the way is free, and the planks taken up.
+             Place(host, a, r.Spills[0].At); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("take up what is yours here"), 3)); a.Do("close"); a.Do("use"); Assert.True(Until(host, both, () => ann.Has(Stuff.Plank) > had, 3)); return;
+         }
+diff --git a/tests/LivingWorld.Net.Tests/SharedDealings.cs b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+index 640a6c88..46d0b6c5 100644
+--- a/tests/LivingWorld.Net.Tests/SharedDealings.cs
++++ b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+@@ -22,6 +22,12 @@ public class SharedDealings
+         public Sheet? Agree(Dealings d, string id) { if (Do(d, $"want:{id}")?.Box is { } b) Do(d, $"shake:{b.Stamp}"); return d.Write(); }
+         public long Coins => Realm.Families.Sum(f => f.Coins) + Realm.Places.Sum(p => p.Treasury) + Realm.Settlers.Sum(s => s.Coins) + Realm.Tasks.Sum(t => t.Held);
+         public IEnumerable<Family> Housed => Realm.Families.Where(f => !f.Gone && Realm.Roofed(f) && f.Home!.Household == f.Id);
++        /// <summary>Has somebody ask what is wanted in a place, at a door there: whoever knocks has somebody to speak to, as they have wherever anybody stands about.</summary>
++        public Sheet? Ask(Dealings d, int place)
++        {
++            foreach (var f in Housed.Where(f => f.Place == place)) { d.At = f.Home!.Pitch.Door; d.Do("close", _now); if (Find(Do(d, "use"), k => k.Id == "jobs" && k.Can) != null) return Do(d, "jobs"); }
++            return null;
++        }
+     }
+     static void Put(object on, string name, object value) { const BindingFlags any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance; if (on.GetType().GetProperty(name, any) is { } p) p.SetValue(on, value); else on.GetType().GetField(name, any)!.SetValue(on, value); }
+     static Knob? Find(Sheet? s, Func<Knob, bool> so) => s?.Lines.SelectMany(l => l.Knobs).Where(so).Cast<Knob?>().FirstOrDefault();
+@@ -157,16 +163,15 @@ public class SharedDealings
+         Assert.True(joined, "no guild of a craft a player can follow"); Assert.Fail("no guild had anything to give");
+     }
+ 
++    /// <summary>What a household wants done is agreed with it, at its own door and in its own box. Two stand there with that box open, and the first to agree has the work.</summary>
+     [Fact]
+     public void AJobTakenByOneIsGoneForTheOther()
+     {
+         var t = new Two(); int took = 0; long all = t.Coins;
+-        foreach (var place in t.Realm.Places.Where(p => p.Living))
++        foreach (var f in t.Housed.ToList())
+         {
+-            if (t.A.Now.Works.Where(w => w.Plan == "well" && t.Realm.PlaceAt(w.Place.At)?.Id == place.Id).Select(w => (Point?)w.Place.At).FirstOrDefault() is not { } well) continue;
+-            // On whichever side of the well no stall is nearer.
+-            var pages = Enumerable.Range(0, 12).Select(i => { t.A.At = t.B.At = new(well.X + 6 * Math.Cos(i), well.Y + 6 * Math.Sin(i)); return new[] { t.A, t.B }.Select(d => { t.Do(d, "close"); var p = t.Do(d, "use"); return Find(p, k => k.Id == "jobs") != null ? t.Do(d, "jobs") : p; }).ToArray(); }).FirstOrDefault(p => p[0]?.Title.StartsWith("Work in") == true && p[0]!.Box!.Pledges.Length > 0) ?? new Sheet?[2];
+-            if (pages[0]?.Box is not { } board || pages[1]?.Box == null || t.Realm.Terms(t.A.Me, place.Id, Talk.Work, well).FirstOrDefault(x => x.No == null)?.Id is not { } job) continue;
++            if (t.Realm.Terms(t.A.Me, f.Id, f.Home!.Pitch.Door).FirstOrDefault(x => x.Job != null && x.No == null)?.Id is not { } job) continue;
++            if (t.Call(t.A, f)?.Box is not { } board || t.Call(t.B, f)?.Box == null || !board.Pledges.Any(p => p.Id == job)) continue;
+             string late = $"shake:{t.Do(t.B, $"want:{job}")!.Box!.Stamp}"; var after = t.Agree(t.A, job); Assert.Contains("yours", t.A.Word()); Assert.DoesNotContain(after!.Box!.Pledges, p => p.Id == job); t.Do(t.B, late); Assert.False(t.B.Write()!.Box!.Can);
+             var held = Assert.Single(t.Realm.Tasks, x => x.State == JobState.Open && x.Who == t.A.Me); Assert.DoesNotContain(t.Realm.Tasks, x => x.Who == t.B.Me); Assert.NotEqual("", t.A.Stands().Way); Assert.Equal(all, t.Coins);
+             var mine = t.Do(t.A, "mine"); t.Do(t.A, Find(mine, k => k.Id.StartsWith("drop:"))!.Value.Id); Assert.Equal(JobState.Failed, held.State); Assert.Equal(all, t.Coins); took++; break;
+@@ -174,6 +179,52 @@ public class SharedDealings
+         Assert.True(took > 0, "no job was found");
+     }
+ 
++    /// <summary>
++    /// A well tells nobody anything. Whoever is asked says what their neighbours want done and shows the way to where they live; it is agreed there,
++    /// with whoever wants it and in their own box. Nothing a household wants can be had from what others say of it.
++    /// </summary>
++    [Fact]
++    public void WorkIsHeardOfFromPeopleAndAgreedWithWhoeverWantsIt()
++    {
++        var t = new Two(); var r = t.Realm; var d = t.A; int wells = 0, doors = 0, others = 0; var why = new List<string>(); (Family F, string Id)? open = null;
++        // Those with no door of their own yet want things too: every one of them is out of firewood here, and can pay for some.
++        foreach (var f in r.Families.Where(f => !f.Gone && f.Members.Count > 0 && !Realm.Roofed(f))) { f.Stock[(int)Ware.Log] = 0; f.Coins = Math.Max(f.Coins, 2000); }
++        foreach (var s in r.Places.Where(p => p.Living))
++        {
++            // By a well with nobody about and no door near, F opens nothing about work, and there is nobody to tell of any.
++            if (d.Now.Works.Where(w => w.Plan == "well" && r.PlaceAt(w.Place.At)?.Id == s.Id).Select(w => w.Place.At).Where(w => !r.Houses.Exists(h => h.Household >= 0 && Map.Distance(h.Pitch.Door, w) < 7) && !r.Families.Any(f => !f.Gone && !Realm.Roofed(f) && Map.Distance(f.Tent.At, w) < 7)).Cast<Point?>().FirstOrDefault() is { } well)
++            {
++                int about = d.Now.Count; d.Now.Count = 0; d.At = new(well.X + 1, well.Y); t.Do(d, "close"); Assert.DoesNotContain("well", d.Stands().Prompt); var by = t.Do(d, "use"); Assert.True(by == null || Find(by, k => k.Id == "jobs") == null, by?.Title);
++                t.Do(d, "close"); typeof(Dealings).GetMethod("Open", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(d, new object[] { "jobs" }); Assert.Null(d.Write()); d.Now.Count = about; wells++;
++            }
++            // At a door somebody is there to ask. What households want is told of, each with the way to them, and none of it lies in the village's own box.
++            var page = t.Ask(d, s.Id); if (page == null) { why.Add($"{s.Name}: no door to ask at"); continue; } Assert.Equal($"What is wanted in {s.Name}", page.Title);
++            var told = r.Hearsay(d.Me, s.Id); Assert.Equal(told.Count, page.Lines.SelectMany(l => l.Knobs).Count(k => k.Id.StartsWith("seek:")));
++            Assert.Equal(r.Said(d.Me, s.Id, Talk.Work, d.At).Count, page.Box?.Pledges.Length ?? 0); Assert.DoesNotContain(page.Box?.Pledges ?? Array.Empty<Pledge>(), p => p.Id.StartsWith("job.") && int.Parse(p.Id.Split('.')[2]) >= 0);
++            foreach (var (j, at, no) in told)
++            {
++                var f = r.Families[j.Client]; string id = $"job.{(int)j.Kind}.{j.Client}.{(int)j.What}.{j.Target}.{j.Count}.{j.Pay}", name = r.NameOf(f); bool roofed = Realm.Roofed(f);
++                // Whoever lives at the very door where the asking is done is not sent anywhere.
++                page = t.Ask(d, s.Id)!; if (Find(page, k => k.Id == $"seek:{j.Client}") is not { } knob || !knob.Label.StartsWith("Show me")) continue;
++                Assert.Matches(roofed ? @"^Show me their door \(\d+ m\)$" : @"^Show me where they live \(\d+ m\)$", knob.Label);
++                // It cannot be had from hearsay, whatever a game sends.
++                t.Do(d, $"want:{id}"); if (d.Write()?.Box is { } own) Assert.DoesNotContain(own.Pledges, p => p.Put); Assert.DoesNotContain(r.Tasks, x => x.Who == d.Me);
++                // Asking the way closes the page and points to where they live, until whoever asked is there.
++                Assert.Null(t.Do(d, knob.Id)); Assert.StartsWith("The arrow leads to ", d.Word()); var way = d.Stands(); Assert.Contains($"{name} family", way.Way); Assert.Equal(at, way.To); Assert.Equal(r.CalledAt(f), at);
++                d.At = at; Assert.DoesNotContain(name, d.Stands().Way);
++                // There somebody answers, and the same line now leads to the household itself, whose own box has the work.
++                t.Do(d, "close"); var there = t.Do(d, "use"); Assert.True(Find(there, k => k.Id == "jobs" && k.Can) != null, $"{s.Name}, the {name} family, {(roofed ? "door" : r.InATent(f) ? "tent" : "lodging")}: '{there?.Title}'");
++                var again = t.Do(d, "jobs"); Assert.Equal("Agree it with them", Find(again, k => k.Id == $"seek:{j.Client}")?.Label);
++                var theirs = t.Do(d, $"seek:{j.Client}"); Assert.Contains($"{name} family", theirs!.Title); Assert.Contains(theirs.Box!.Pledges, p => p.Id == id); if (roofed) doors++; else others++;
++                if (roofed && no == null) open ??= (f, id);
++            }
++        }
++        Assert.True(wells > 0 && doors > 0 && others > 0 && open != null, $"{wells} wells, {doors} wanted behind a door, {others} by those without one. {string.Join("; ", why)}");
++        // Agreed with them there, it is theirs to do, and the arrow turns to the work.
++        var (wants, job) = open!.Value; d.At = r.CalledAt(wants); t.Do(d, "close"); t.Do(d, "use"); t.Do(d, "jobs"); t.Do(d, $"seek:{wants.Id}"); t.Agree(d, job); Assert.Contains("yours", d.Word());
++        var held = Assert.Single(r.Tasks, x => x.Who == d.Me && x.State == JobState.Open); Assert.Equal(wants.Id, held.Job.Client); Assert.NotEqual("", d.Stands().Way); Assert.DoesNotContain("door", d.Stands().Way);
++    }
++
+     [Fact]
+     public void NobodyDealsFromAfarOrWithAButtonTheyWereNotShown()
+     {
+@@ -282,8 +333,8 @@ public class SharedDealings
+             var well = r.Works.Concat(s.Works).Where(w => w.Plan == "well").Select(w => w.Place.At).OrderBy(p => Map.Distance(p, s.Centre)).First(); foreach (var d in new[] { t.A, t.B }) { d.Do("close", 0); d.At = Dealings.Nowhere; t.Wait(d, 2); d.Word(); d.Bell = false; d.At = well; t.Wait(d, 2); }
+             string a = t.A.Word(), b = t.B.Word(); Assert.StartsWith("The bell rings.", a); Assert.Contains($"{on.Trolls} trolls of", b); Assert.DoesNotContain("[", a); Assert.True(t.A.Bell && t.B.Bell); t.A.Bell = t.B.Bell = false; Assert.Equal("", t.A.Stands().Way);
+             for (int i = 0; i < 3; i++) { t.Wait(t.A, 2); t.Wait(t.B, 2); } Assert.False(t.A.Bell || t.B.Bell); Assert.DoesNotContain("bell", t.A.Word());
+-            // The word is given as anything else is agreed to, wherever somebody is at the well to give it to.
+-            Enumerable.Range(0, 12).Any(i => { t.A.At = new(well.X + 4 * Math.Cos(i), well.Y + 4 * Math.Sin(i)); t.Do(t.A, "close"); return Find(t.Do(t.A, "use"), k => k.Id == "muster") != null; }); if (t.Do(t.A, "muster")?.Box?.Pledges.Any(p => p.Id == $"stand.{s.Id}") != true) { why.Add($"{s.Name}: nobody to give it to"); continue; }
++            // The word is given as anything else is agreed to, to whoever is there to hear it: at a door there is always somebody.
++            t.Ask(t.A, s.Id); if (t.Do(t.A, "muster")?.Box?.Pledges.Any(p => p.Id == $"stand.{s.Id}") != true) { why.Add($"{s.Name}: nobody to give it to"); continue; }
+             t.Agree(t.A, $"stand.{s.Id}"); Assert.True(r.StandsWith(t.A.Me, s.Id)); int stand = r.RaidOn(s.Id)!.Stand; Assert.True(stand > 0); t.A.Word();
+             t.Wait(t.B, 2); string heard = t.B.Word(); Assert.Contains($"{stand} of {s.Name} stand against them. A stranger has said they will stand with them.", heard); Assert.True(t.B.Bell); t.Wait(t.A, 2); Assert.Contains("You have said you will stand with them", t.A.Word()); Assert.Contains($"by {on.Hour - 1}:20", t.A.Stands().Way);
+             // B leaves after giving their word too: nobody counts on them, and nothing is held against them.
+@@ -390,9 +441,9 @@ public class SharedDealings
+             foreach (var n in camps)
+             {
+                 var well = r.Works.Concat(n.S.Works).Where(w => w.Plan == "well").Select(w => w.Place.At).OrderBy(p => Map.Distance(p, n.S.Centre)).FirstOrDefault(); foreach (var d in new[] { t.A, t.B, c }) d.At = well; var key = $"{n.Clan}:0";
+-                var page = t.Do(t.A, "use"); if (Find(page, k => k.Id == "muster") is null) { why.Add($"{seed}: nobody at the well to ask"); continue; } t.Do(t.A, "muster"); t.Agree(t.A, $"call.{key.Replace(':', '.')}"); var m = r.MusterFor(n.S.Id, n.Clan, false); if (m == null || m.Asks < 0) { why.Add($"{seed}: {(m == null ? "no call went out" : "nobody will go at any price")}"); continue; } r.CallOut(t.A.Me, n.S.Centre, n.Clan, false, 0);
++                var page = t.Ask(t.A, n.S.Id); if (Find(page, k => k.Id == "muster") is null) { why.Add($"{seed}: nobody in {n.S.Name} to ask"); continue; } t.Do(t.A, "muster"); t.Agree(t.A, $"call.{key.Replace(':', '.')}"); var m = r.MusterFor(n.S.Id, n.Clan, false); if (m == null || m.Asks < 0) { why.Add($"{seed}: {(m == null ? "no call went out" : "nobody will go at any price")}"); continue; } r.CallOut(t.A.Me, n.S.Centre, n.Clan, false, 0);
+                 r.CallOut(r.Settle(m.Asks + 5000), n.S.Centre, n.Clan, false, m.Asks + 5000);
+-                foreach (var d in new[] { t.A, t.B, c }) { t.Do(d, "close"); t.Do(d, "use"); t.Do(d, "muster"); t.Agree(d, $"go.{key.Replace(':', '.')}"); d.Word(); } Assert.Equal(3, m.With.Count); Assert.Contains("2 more strangers", string.Join(" ", t.A.Write()!.Lines.Select(l => l.Text)));
++                foreach (var d in new[] { t.A, t.B, c }) { t.Ask(d, n.S.Id); t.Do(d, "muster"); t.Agree(d, $"go.{key.Replace(':', '.')}"); d.Word(); } Assert.Equal(3, m.With.Count); Assert.Contains("2 more strangers", string.Join(" ", t.A.Write()!.Lines.Select(l => l.Text)));
+                 c.Forsake(); Assert.Equal(2, m.With.Count); var coins = typeof(Clan).GetMember("Coins", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)[0]; if (coins is FieldInfo q) q.SetValue(r.Clans[n.Clan], hoard); else ((PropertyInfo)coins).SetValue(r.Clans[n.Clan], hoard); long a = t.A.Me.Coins, b = t.B.Me.Coins; int won = r.MarchesWon; string said = ""; bool way = false;
+                 for (int h = 0; h < 24 * 8 && said == ""; h++) { foreach (var d in new[] { t.A, t.B, c }) { d.At = d != t.B ? n.At : m.Party.Select(i => t.Frames.Where(i, d.Part, d.Now)).FirstOrDefault(w => w is { Indoors: false })?.At ?? well; t.Wait(d, 2); } way |= t.A.Stands().Way.Contains("trolls"); said += Heard(t.A); t.Turn(); c.Now = t.A.Now; }
+                 if (r.MarchesWon == won) { why.Add($"{seed}: not won, lost {r.MarchesLost}, told '{said}'"); continue; } Assert.True(way); Assert.Contains("2 strangers", said); Assert.Contains(t.A.Me.Coins > a ? "Your share is" : "nothing was left to share", said); if (hoard > 0) Assert.True(t.A.Me.Coins > a); Assert.Equal(t.A.Me.Coins - a, t.B.Me.Coins - b); Assert.Equal(0, c.Me.Coins); return;
+@@ -411,7 +462,7 @@ public class SharedDealings
+             foreach (var n in r.Places.Where(p => p.Living).SelectMany(p => r.Threats(p.Id).Where(x => !x.Road && x.Trolls > 4 && r.MusterFor(p.Id, x.Clan, false) == null).Select(x => (S: p, x.Clan, x.At))).ToList())
+             {
+                 r.CallOut(r.Settle(3_000_000), n.S.Centre, n.Clan, false, 0); if (r.MusterFor(n.S.Id, n.Clan, false) is not { Asks: >= 0, Out: < 0 } m) { why.Add($"{seed}: nobody would go"); continue; }
+-                var well = r.Works.Concat(n.S.Works).Where(w => w.Plan == "well").Select(w => w.Place.At).OrderBy(p => Map.Distance(p, n.S.Centre)).FirstOrDefault(); foreach (var d in new[] { t.A, t.B }) { d.At = well; t.Do(d, "close"); t.Do(d, "use"); t.Do(d, "muster"); t.Agree(d, $"go.{n.Clan}.0"); d.Word(); } if (m.With.Count != 2) { why.Add($"{seed}: nobody at the well to ask"); continue; }
++                var well = r.Works.Concat(n.S.Works).Where(w => w.Plan == "well").Select(w => w.Place.At).OrderBy(p => Map.Distance(p, n.S.Centre)).FirstOrDefault(); foreach (var d in new[] { t.A, t.B }) { t.Ask(d, n.S.Id); t.Do(d, "muster"); t.Agree(d, $"go.{n.Clan}.0"); d.Word(); } if (m.With.Count != 2) { why.Add($"{seed}: nobody in {n.S.Name} to ask"); continue; }
+                 foreach (var f in Enumerable.Range(0, 40).Select(_ => r.Settle(0)).ToList()) { r.GoAlong(f, m, true); r.Stands(f, new(0, 0)); } r.CallOut(r.Settlers[2], n.S.Centre, n.Clan, false, m.Asks + 2000); int turned = r.MarchesTurnedBack; string a = "", b = ""; int hour = -1, seen = -1;
+                 for (int h = 0; h < 24 * 7 && r.Musters.Contains(m) && (a == "" || b == ""); h++)
+                 {
+@@ -436,8 +487,8 @@ public class SharedDealings
+             foreach (var n in r.Places.Where(p => p.Living).SelectMany(p => r.Threats(p.Id).Where(x => !x.Road && x.Trolls is > 2 and < 40 && r.MusterFor(p.Id, x.Clan, false) == null).Select(x => (S: p, x.Clan, x.At))).ToList())
+             {
+                 r.CallOut(r.Settle(3_000_000), n.S.Centre, n.Clan, false, 0); if (r.MusterFor(n.S.Id, n.Clan, false) is not { Asks: >= 0, Out: < 0 } m) { why.Add($"{seed}: nobody would go"); continue; } r.CallOut(r.Settlers[^1], n.S.Centre, n.Clan, false, m.Asks + 5000);
+-                var well = r.Works.Concat(n.S.Works).Where(w => w.Plan == "well").Select(w => w.Place.At).OrderBy(p => Map.Distance(p, n.S.Centre)).FirstOrDefault(); var key = $"{n.Clan}:0"; void Reads(Dealings d) { d.At = well; t.Do(d, "close"); t.Do(d, "use"); t.Do(d, "muster"); }
+-                foreach (var d in new[] { t.A, t.B, c }) { Reads(d); t.Agree(d, $"go.{key.Replace(':', '.')}"); d.Word(); } if (m.With.Count != 3) { why.Add($"{seed}: nobody at the well to ask"); continue; }
++                var key = $"{n.Clan}:0"; void Reads(Dealings d) { t.Ask(d, n.S.Id); t.Do(d, "muster"); }
++                foreach (var d in new[] { t.A, t.B, c }) { Reads(d); t.Agree(d, $"go.{key.Replace(':', '.')}"); d.Word(); } if (m.With.Count != 3) { why.Add($"{seed}: nobody in {n.S.Name} to ask"); continue; }
+                 for (int h = 0; h < 24 * 7 && r.Musters.Contains(m) && !r.OnTheRoad(m); h++) { Reads(c); t.Turn(); c.Now = t.A.Now; } if (!r.Musters.Contains(m) || !r.OnTheRoad(m)) { why.Add($"{seed}: nobody set out"); continue; }
+                 // What was read before they set out does not break a word. What is read now does, and says so.
+                 t.Do(c, $"goalong:{key}:0"); Assert.Contains("break your word", c.Word()); Assert.Contains(c.Me, m.With); Reads(c); Assert.Equal("Stay behind and break your word", Find(c.Write()!, k => k.Id == $"goalong:{key}:2")?.Label); t.Do(c, $"goalong:{key}:2"); Assert.Contains("It will be remembered", c.Word()); Assert.DoesNotContain(c.Me, m.With);
+@@ -461,13 +512,16 @@ public class SharedDealings
+         int cloth = x.Has(Ware.Cloth); for (int h = 0; h < 72 && x.HandOn < 0; h++) t.Turn(); Assert.True(x.HandOn >= 0, x.Word); Assert.True(x.Has(Ware.Cloth) > cloth && x.Till < 1000); Assert.Equal(all, r.CountCoins());
+     }
+ 
+-    /// <summary>Whoever is wanted by name pays for it at the well of their own accord, once, with their face bare; those they harmed have their loss back.</summary>
++    /// <summary>Whoever is wanted by name pays for it of their own accord to whoever they ask in the village, once, with their face bare; those they harmed have their loss back.</summary>
+     [Fact]
+     public void AFineIsPaidOfOnesOwnAccord()
+     {
+         var t = new Two(); var r = t.Realm; var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var well = r.Works.First(w => w.Plan == "well" && r.PlaceAt(w.Place.At) == s).Place.At; foreach (var d in new[] { t.A, t.B }) d.At = new(well.X + 1, well.Y); var (me, harmed) = (t.A.Me, t.B.Me);
+         r.Wronged(CrimeKind.Robbery, me, harmed, t.A.At, 300, new()); var wrong = Assert.Single(r.WrongsDoneTo(harmed)); wrong.Named.Add(s.Id); long fine = r.FineOn(me, s.Id), all = t.Coins, had = harmed.Coins, chest = s.Treasury; Assert.True(fine > 300);
+-        typeof(Dealings).GetMethod("Open", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(t.A, new object[] { "jobs" }); var page = t.A.Write(); Assert.NotNull(Find(page, k => k.Id == "debts")); page = t.Do(t.A, "debts"); var one = Assert.Single(page!.Box!.Pledges); Assert.Equal($"fine.{fine}", one.Id);
++        
++        // Wanted there, they are shunned at every door, and are still told at it what is held against them. Nobody else is about.
++        Sheet? page = null; int about = t.A.Now.Count; t.A.Now.Count = 0; foreach (var f in t.Housed.Where(f => f.Place == s.Id)) { t.A.At = f.Home!.Pitch.Door; t.Do(t.A, "close"); page = t.Do(t.A, "use"); if (page?.Note == "They want nothing to do with you.") break; }
++        t.A.Now.Count = about; Assert.Equal("They want nothing to do with you.", page?.Note); Assert.Null(Find(page, k => k.Id == "jobs")); Assert.NotNull(Find(page, k => k.Id == "debts")); page = t.Do(t.A, "debts"); var one = Assert.Single(page!.Box!.Pledges); Assert.Equal($"fine.{fine}", one.Id);
+         me.Take(Ware.Cloth, 1); r.MakeHood(me); r.Hood(me, true); t.Agree(t.A, one.Id); Assert.Equal(5000, me.Coins); r.Hood(me, false); t.Do(t.A, "clear"); t.Agree(t.A, one.Id);
+         Assert.Equal(5000 - fine, me.Coins); Assert.Equal(had + 300, harmed.Coins); Assert.Equal(chest + fine - 300, s.Treasury); Assert.Equal(all, t.Coins); Assert.Equal(0, r.FineOn(me, s.Id)); Assert.False(r.LookedFor(me, s.Id)); Assert.Empty(t.A.Write()!.Box!.Pledges);
+     }
+diff --git a/tests/LivingWorld.Net.Tests/SharedFights.cs b/tests/LivingWorld.Net.Tests/SharedFights.cs
+index 126155a5..62d90805 100644
+--- a/tests/LivingWorld.Net.Tests/SharedFights.cs
++++ b/tests/LivingWorld.Net.Tests/SharedFights.cs
+@@ -24,6 +24,8 @@ public class SharedFights
+     static Seen? Soul(Host host, Visit v, int id) => v.About.TryGetValue(host.NumberOfSoul(v.Me, id), out var s) ? s : null;
+     internal static object Guest(Host host, Visit v) { foreach (var g in (System.Collections.IEnumerable)Of<object>(host, "_guests").GetType().GetProperty("Values")!.GetValue(Of<object>(host, "_guests"))!) if ((int)g.GetType().GetField("Id")!.GetValue(g)! == v.Me) return g; throw new Exception("not here"); }
+     internal static void Place(Host host, Visit v, Point at) => typeof(Host).GetMethod("Move", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(host, new[] { Guest(host, v), at });
++    /// <summary>A door in a village. Whoever stands at one has somebody to speak to, as they have wherever anybody is about: a well tells nobody anything.</summary>
++    internal static Point DoorIn(Realm r, int place) => r.Houses.First(h => h is { Household: >= 0, Stage: House.Finished } && r.Families[h.Household] is { Gone: false } f && f.Place == place).Pitch.Door;
+ 
+     static Fray FrayOf(Host host, Visit v) { var g = Guest(host, v); var brawl = g.GetType().GetProperty("Brawl")?.GetValue(g) ?? g.GetType().GetField("Brawl")!.GetValue(g)!; return (Fray)(brawl.GetType().GetProperty("Fray")?.GetValue(brawl) ?? brawl.GetType().GetField("Fray")!.GetValue(brawl)!); }
+     /// <summary>What somebody who has never fought does to another player with the axe.</summary>
+@@ -243,7 +245,7 @@ public class SharedFights
+         // Out in the country there is nobody to tell, whatever their game asks.
+         Place(host, b, Field(host)); b.Do("mine"); Assert.True(Until(host, both, () => b.Page?.Lines.Any(l => l.Text.Contains("You were struck down") && l.Text.Contains("saw their face")) == true)); Assert.False(Can(b)); b.Do("tellof"); Until(host, both, () => false, 0.4); Assert.Empty(wrong.Named); b.Do("close");
+         // At a village they are heard, once. The one who did it is wanted there and is not heard, and has nothing to tell.
+-        var well = Of<Frame>(host, "_now").Works.First(w => w.Plan == "well" && realm.PlaceAt(w.Place.At) != null).Place.At; int heard = realm.PlaceAt(well)!.Id; Place(host, b, new(well.X + 3, well.Y)); b.Do("mine"); Assert.True(Until(host, both, () => Can(b))); b.Do("tellof"); Assert.True(Until(host, both, () => wrong.Named.Contains(heard) && !Can(b)));
++        int heard = realm.Places.First(p => p.Living && realm.Houses.Exists(h => h is { Household: >= 0, Stage: House.Finished } && realm.Families[h.Household] is { Gone: false } f && f.Place == p.Id)).Id; Place(host, b, DoorIn(realm, heard)); b.Do("mine"); Assert.True(Until(host, both, () => Can(b))); b.Do("tellof"); Assert.True(Until(host, both, () => wrong.Named.Contains(heard) && !Can(b)));
+         Assert.True(realm.FineOn(ann, heard) > 0); a.Do("mine"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Text.Contains("Guards have your name in one place")) == true)); Assert.DoesNotContain(a.Page!.Lines, l => l.Knobs.Any(k => k.Id == "tellof"));
+     }
+ 
+@@ -363,14 +365,10 @@ public class SharedFights
+             }
+         }
+         Assert.True(Until(host, both, () => { Hacks(); return ann.WolvesKilled + bob.WolvesKilled > 0 && fell; }, 60), $"{string.Join(" / ", said)}"); Assert.Equal(many - ann.WolvesKilled - bob.WolvesKilled, pack.Wolves.Count); Assert.Equal(ann.WolvesKilled + bob.WolvesKilled, ann.Has(Ware.Hide) + bob.Has(Ware.Hide));
+-        // What the village owes for it is had at its well, once.
+-        var (killer, hers) = ann.WolvesKilled > 0 ? (a, ann) : (b, bob); var well = Of<Frame>(host, "_now").Works.Where(w => w.Plan == "well").MinBy(w => Map.Distance(w.Place.At, village.Centre))!.Place.At; hers.Restore(100); village.Treasury += 2000; long had = hers.Coins; Assert.True(r.WolfReward(hers, village.Id) > 0);
+-        // On whichever side of the well no stall is nearer.
+-        bool Asks() => killer.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id == "wolfpay") == true; Assert.Contains(Enumerable.Range(0, 12), i =>
+-        {
+-            killer.Do("close"); Place(host, killer, new(well.X + 3 * Math.Cos(i), well.Y + 3 * Math.Sin(i))); Until(host, both, () => false, 0.4); killer.Do("use"); if (!Until(host, both, () => killer.Page != null, 0.5)) return false;
+-            killer.Do("jobs"); return Until(host, both, Asks, 0.5);
+-        });
++        // What the village owes for it is had of whoever is asked there, once: at a door somebody always is.
++        var (killer, hers) = ann.WolvesKilled > 0 ? (a, ann) : (b, bob); hers.Restore(100); village.Treasury += 2000; long had = hers.Coins; Assert.True(r.WolfReward(hers, village.Id) > 0);
++        bool Asks() => killer.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id == "wolfpay") == true; bool Offers(string id) => killer.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id == id && k.Can) == true;
++        killer.Do("close"); Place(host, killer, DoorIn(r, village.Id)); Until(host, both, () => false, 0.4); killer.Do("use"); Assert.True(Until(host, both, () => Offers("jobs"), 3), killer.Page?.Title); killer.Do("jobs"); Assert.True(Until(host, both, Asks, 3), killer.Page?.Title);
+         killer.Do("wolfpay"); Assert.True(Until(host, both, () => hers.Coins > had, 3)); Assert.Equal(0, r.WolfReward(hers, village.Id));
+     }
+ 
+-- 
+2.43.0
+

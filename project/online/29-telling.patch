@@ -1,0 +1,142 @@
+From a5c1ffb15a7c2ed441ecf2126d4016805907b770 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 05:21:36 +0000
+Subject: [PATCH] Online, whoever was wronged by another player tells a village
+ of it
+
+On the page about themselves and on the talk at the well: what was done, what
+they saw, and a button to tell. Pages only, the protocol stays at 14.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/OnlineBuild.cs                        | 10 +++++++++
+ godot/OnlineMain.cs                         |  2 +-
+ src/LivingWorld.Net/Dealings.cs             |  5 +++--
+ src/LivingWorld.Net/DealingsLaw.cs          | 25 +++++++++++++++++++++
+ tests/LivingWorld.Net.Tests/SharedFights.cs | 13 +++++++++++
+ 5 files changed, 52 insertions(+), 3 deletions(-)
+ create mode 100644 src/LivingWorld.Net/DealingsLaw.cs
+
+diff --git a/godot/OnlineBuild.cs b/godot/OnlineBuild.cs
+index bb259276c..1d0c12557 100644
+--- a/godot/OnlineBuild.cs
++++ b/godot/OnlineBuild.cs
+@@ -106,6 +106,16 @@ public partial class OnlineMain
+         (Lot Lot, Laid Piece) Now() { foreach (var b in _visit.Built.Values) if (b.Lot.X == d.Lot.X && b.Lot.Z == d.Lot.Z) foreach (var p in b.Lot.Pieces) if (p == d.Piece) return (b.Lot, p); return d; }
+     }
+ 
++    /// <summary>For trying it without hands, with somebody at the server who has wronged us: to the well, and the village is told.</summary>
++    async Task Telling(Func<double, Task> wait, Func<string, Task> snap)
++    {
++        async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.1); }
++        Knob? Tell() => _visit.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Id == "tellof").Cast<Knob?>().FirstOrDefault();
++        await wait(6); var wells = _visit.Now!.Works.Where(w => w.Plan == "well").Select(w => w.Place.At).OrderBy(p => Map.Distance(p, MyPoint)).ToList(); if (wells.Count == 0) { GD.PrintErr("tell: no well"); return; }
++        var by = new Point(wells[0].X + 2.5, wells[0].Y - 2.5); foreach (var p in Round(MyPoint, by).Append(by)) { _me.Goal = Main.V(p); await Till(() => Map.Distance(p, MyPoint) < 0.6, 5); } _me.Goal = null;
++        _visit.Do("mine"); await Till(() => Tell() != null, 5); await wait(0.4); await snap("1-to-tell"); if (Tell() is { Can: true }) _visit.Do("tellof"); await Till(() => Tell() is { Can: false }, 4); await wait(0.4); await snap("2-told"); GD.PrintErr($"tell: told '{string.Join(" / ", _told)}'");
++    }
++
+     /// <summary>For trying it without hands, with somebody at the server who keeps a bar near by: in at the door, and an evening at it.</summary>
+     async Task Evening(Func<double, Task> wait, Func<string, Task> snap)
+     {
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index 6f9b01c82..b74a39dc8 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -195,7 +195,7 @@ public partial class OnlineMain : Node3D
+         async Task Wait(double s) { double until = _time + s; while (_time < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
+         async Task Snap(string name) { if (DisplayServer.GetName() == "headless") return; await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f); }
+         if (OS.GetCmdlineUserArgs().Contains("--blunder")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Blunder(Wait, Snap); GetTree().Quit(0); return; }
+-        if (OS.GetCmdlineUserArgs().Contains("--chest")) { while (!_begun && _visit.Gone == null) await Wait(0.5); if (OS.GetCmdlineUserArgs().Contains("--evening")) await Evening(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--door")) await Doorstep(Wait, Snap); else await Coffer(Wait, Snap); GetTree().Quit(0); return; }
++        if (OS.GetCmdlineUserArgs().Contains("--chest")) { while (!_begun && _visit.Gone == null) await Wait(0.5); if (OS.GetCmdlineUserArgs().Contains("--tell")) await Telling(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--evening")) await Evening(Wait, Snap); else if (OS.GetCmdlineUserArgs().Contains("--door")) await Doorstep(Wait, Snap); else await Coffer(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--wayward")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wayward(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--gift")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Gift(Wait, Snap); GetTree().Quit(0); return; }
+         for (int i = 0; i < 240 && (!_begun || Friend == null) && _visit.Gone == null; i++) { if (_begun) { _visit.Say("Is anybody there?"); if (i % 8 == 7) _me.Goal = Main.V(_frame!.Places.OrderByDescending(p => p.People).First().Centre); } await Wait(0.6); } _me.Goal = null; _visit.Say("Here."); await Wait(0.6);
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index 6f29163ca..1e2b59290 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -243,6 +243,7 @@ sealed partial class Dealings
+         _board = _realm.Board(s.Id).OrderByDescending(j => j.Pay).Take(20).ToList(); var lines = new List<Line>();
+         if (_realm.Threats(s.Id).Count > 0) lines.Add(new("People talk of trolls near by.", new Knob("muster", "Hear what they say", true)));
+         if (_realm.Guilds.Any(g => g.Market == s.Market.Id)) lines.Add(new("Some of the crafts here keep a guild.", new Knob("guild", "Ask about them", true)));
++        WrongRows(lines);
+         lines.Add(new("", new Knob("beds", "Ask who has a bed for the night", true)));
+         foreach (var j in _board) { string? no = _realm.WhyNot(Me, j, listed: true); lines.Add(new($"{j.Text}\n{Coin(j.Pay)} coins  ·  within {j.Days} days{(no != null ? "\n" + Faint(no) : "")}", new Knob("take:" + Name(j), "Take it on", no == null))); }
+         return new($"Work in {s.Name}", _board.Count == 0 ? "Nobody needs anything done today that they can pay for." : "What people here need and can pay for. The pay is set aside when you take it on.", lines.ToArray());
+@@ -271,7 +272,7 @@ sealed partial class Dealings
+         var pack = Enum.GetValues<Ware>().Where(w => Me.Has(w) > 0).Select(w => $"{Me.Has(w)} {Realm.Named(w)}").ToList(); var lines = new List<Line>();
+         if (Me.Health < 100) lines.Add(new($"You are hurt, {Me.Health} of 100. It mends by itself if you eat, slowly, and faster with herbs on it.", new Knob("bind", "Bind it with a bundle of herbs", Me.Has(Ware.Herb) > 0)));
+         lines.Add(new($"To fight with you have {string.Join(", ", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => w.Name).DefaultIfEmpty("nothing"))}."));
+-        lines.Add(Guise());
++        lines.Add(Guise()); WrongRows(lines);
+         StoneRows(lines);
+         DoorRows(lines, true); CheerRows(lines);
+         if (Nearest() is Own.Bed or Own.Bar) { HomeRows(lines); ChestRows(lines); } else { ChestRows(lines); HomeRows(lines); }
+@@ -366,7 +367,7 @@ sealed partial class Dealings
+             case "ask": if (stall != null) _realm.SetAsk(stall, (Ware)N(1), N(2)); break;
+             case "bid": if (stall != null) _realm.SetBid(stall, (Ware)N(1), N(2), N(3)); break;
+             case "shut": if (stall != null) { _realm.CloseBooth(stall); Open(""); } break;
+-            default: _word = LandDo(w[0], N, At) ?? ShopDo(w[0], N, At) ?? GuildDo(w[0], N) ?? MusterDo(w[0], N, At) ?? StoneDo(w[0], N, At) ?? ChestDo(w[0], N, At) ?? HomeDo(w[0], N, At) ?? BarDo(w[0], N, At) ?? DoorDo(w[0], N, At) ?? _word; break;
++            default: _word = LandDo(w[0], N, At) ?? ShopDo(w[0], N, At) ?? GuildDo(w[0], N) ?? MusterDo(w[0], N, At) ?? StoneDo(w[0], N, At) ?? ChestDo(w[0], N, At) ?? HomeDo(w[0], N, At) ?? BarDo(w[0], N, At) ?? DoorDo(w[0], N, At) ?? LawDo(w[0], At) ?? _word; break;
+         }
+     }
+ 
+diff --git a/src/LivingWorld.Net/DealingsLaw.cs b/src/LivingWorld.Net/DealingsLaw.cs
+new file mode 100644
+index 000000000..3af8c3962
+--- /dev/null
++++ b/src/LivingWorld.Net/DealingsLaw.cs
+@@ -0,0 +1,25 @@
++using LivingWorld.Sim;
++namespace LivingWorld.Net;
++
++// What other players have done to this one, and telling a village of it. The rules are in RealmPlayer.cs and RealmFallen.cs.
++sealed partial class Dealings
++{
++    /// <summary>The village they could tell: they are in it, by the well or with somebody there to hear them.</summary>
++    Settlement? Hears() => _realm.PlaceAt(At) is { } s && (ByWell(Slack) || BySomebody()) ? s : null;
++
++    /// <summary>What has been done to them and is neither settled nor forgotten, and whom they can tell.</summary>
++    void WrongRows(List<Line> rows)
++    {
++        var all = _realm.WrongsDoneTo(Me).OrderByDescending(w => w.Day).ToList(); if (all.Count == 0) return; var here = Hears();
++        string One(Wrong w)
++        {
++            int ago = _realm.Day - w.Day; string what = w.Kind switch { CrimeKind.Theft => "Something of yours was taken", CrimeKind.Robbery => "You were robbed", CrimeKind.Killing => "You were struck down", _ => "Something of yours was broken into" };
++            return $"{what} near {_realm.Places[w.Place].Name} {(ago == 0 ? "today" : ago == 1 ? "yesterday" : $"{ago} days ago")}. {(w.HarmedSawFace ? "You saw their face." : w.HarmedSaw ? "They had a hood up, and you saw only their clothes." : "You did not see who did it.")}";
++        }
++        string? why = here == null ? "Tell people of it in a village, by the well or wherever somebody stands." : _realm.FineOn(Me, here.Id) > 0 ? $"Nobody at {here.Name} will hear you while you are wanted here yourself." : all.All(w => w.Complained.Contains(here.Id)) ? $"{here.Name} has heard it from you." : null;
++        rows.Add(new($"{string.Join("\n", all.Take(5).Select(One))}{(all.Count > 5 ? $"\nAnd {all.Count - 5} more." : "")}{(why != null ? "\n" + Faint(why) : "")}", new Knob("tellof", here != null ? $"Tell {here.Name}" : "Tell people", why == null)));
++    }
++
++    /// <summary>What a button for that does. Null if it is none of these.</summary>
++    string? LawDo(string what, Point at) => what == "tellof" ? Hears() == null ? "There is nobody here to tell." : _realm.TellOf(Me, at).Say : null;
++}
+diff --git a/tests/LivingWorld.Net.Tests/SharedFights.cs b/tests/LivingWorld.Net.Tests/SharedFights.cs
+index 7053729ce..97a3fafbf 100644
+--- a/tests/LivingWorld.Net.Tests/SharedFights.cs
++++ b/tests/LivingWorld.Net.Tests/SharedFights.cs
+@@ -94,6 +94,19 @@ public class SharedFights
+         Assert.True(Until(host, both, () => b.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id.StartsWith("buyat:")) == true)); b.Do($"buyat:{stall.Id}:{(int)Ware.Bread}:1:7"); Assert.True(Until(host, both, () => bob.Coins == his - 7)); Assert.Equal(6, bob.Has(Ware.Bread)); Assert.Equal(3, stall.Has(Ware.Bread)); Assert.Equal(all, realm.CountCoins());
+     }
+ 
++    /// <summary>Struck down with nobody of the land about, they tell a village themselves, and its guards then know who did it.</summary>
++    [Fact]
++    public void WhoeverWasStruckDownTellsAVillageWhoDidIt()
++    {
++        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var realm = host.Realm; bool Can(Visit v) => v.Page?.Lines.Any(l => l.Knobs.Any(k => k is { Id: "tellof", Can: true })) == true;
++        Until(host, both, () => { a.Strike(0); return bob.Health <= 0; }, 15); var wrong = Assert.Single(realm.Wrongs); Assert.True(wrong.HarmedSawFace); Assert.True(Until(host, both, () => bob.Health > 0, 40));
++        // Out in the country there is nobody to tell, whatever their game asks.
++        Place(host, b, Field(host)); b.Do("mine"); Assert.True(Until(host, both, () => b.Page?.Lines.Any(l => l.Text.Contains("You were struck down") && l.Text.Contains("saw their face")) == true)); Assert.False(Can(b)); b.Do("tellof"); Until(host, both, () => false, 0.4); Assert.Empty(wrong.Named); b.Do("close");
++        // At a village they are heard, once. The one who did it is wanted there and is not heard, and has nothing to tell.
++        var well = Of<Frame>(host, "_now").Works.First(w => w.Plan == "well" && realm.PlaceAt(w.Place.At) != null).Place.At; int heard = realm.PlaceAt(well)!.Id; Place(host, b, new(well.X + 3, well.Y)); b.Do("mine"); Assert.True(Until(host, both, () => Can(b))); b.Do("tellof"); Assert.True(Until(host, both, () => wrong.Named.Contains(heard) && !Can(b)));
++        Assert.True(realm.FineOn(ann, heard) > 0); a.Do("mine"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Text.Contains("Guards have your name in one place")) == true)); Assert.DoesNotContain(a.Page!.Lines, l => l.Knobs.Any(k => k.Id == "tellof"));
++    }
++
+     [Fact]
+     public void AGuardWhoKnowsAKillerRunsThemDownAndTheyStandInTheStocks()
+     {
+-- 
+2.43.0
+

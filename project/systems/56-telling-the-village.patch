@@ -1,0 +1,123 @@
+From e8e6b3b75ddd94cc386d0df3071138682f15bad6 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 05:14:20 +0000
+Subject: [PATCH] Somebody played who was wronged by another tells a village
+ themselves: a face, a hood, or nothing, as they saw
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ src/LivingWorld.Sim/Realm/RealmFallen.cs |  4 ++-
+ src/LivingWorld.Sim/Realm/RealmPlayer.cs | 28 +++++++++++++++++
+ tests/LivingWorld.Tests/Complaint.cs     | 38 ++++++++++++++++++++++++
+ 3 files changed, 69 insertions(+), 1 deletion(-)
+ create mode 100644 tests/LivingWorld.Tests/Complaint.cs
+
+diff --git a/src/LivingWorld.Sim/Realm/RealmFallen.cs b/src/LivingWorld.Sim/Realm/RealmFallen.cs
+index 968ff091c..b8cc85423 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFallen.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFallen.cs
+@@ -81,7 +81,9 @@ public sealed partial class Realm
+     /// <summary>One player has robbed or killed another. Those who saw it know as much, and tell as readily, as if it had been one of their own.</summary>
+     public Deed Wronged(CrimeKind kind, Settler who, Settler harmed, Point at, long value, List<int> saw)
+     {
+-        int place = Nearest(at).Id, guards = 0; var c = new Wrong { Kind = kind, By = who, Victim = -1, Family = -1, Harmed = harmed, Day = Day, Place = place, Look = who.Look, Value = value, Witnesses = saw };
++        // Robbed or struck down they were there. Otherwise they saw it only if the land was told that day that they stood within sight of it, at the short reach of a night.
++        bool there = kind is CrimeKind.Robbery or CrimeKind.Killing || !harmed.Lodges && harmed.Stood is { } stood && harmed.StoodOn == Day && Map.Distance(stood, at) <= Justice.SeesByNight;
++        int place = Nearest(at).Id, guards = 0; var c = new Wrong { Kind = kind, By = who, Victim = -1, Family = -1, Harmed = harmed, HarmedSaw = there, HarmedSawFace = there && !who.Hooded, Day = Day, Place = place, Look = who.Look, Value = value, Witnesses = saw };
+         foreach (int id in saw)
+         {
+             var p = Souls[id]; if (_rng.Chance(Math.Min(1, who.DealingsWith(p.Family) / (double)Justice.KnowsWell) * (who.Hooded ? 1 - Justice.HoodHides : 1))) c.Knew.Add(id);
+diff --git a/src/LivingWorld.Sim/Realm/RealmPlayer.cs b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+index e8f8a23a0..4b047d716 100644
+--- a/src/LivingWorld.Sim/Realm/RealmPlayer.cs
++++ b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+@@ -51,6 +51,13 @@ public sealed class Wrong
+     public required CrimeKind Kind { get; init; } public required Settler By { get; init; } public required int Victim { get; init; } public required int Family { get; init; }
+     /// <summary>The player it was done to, if it was not one of the land's own people. Victim and Family are then -1.</summary>
+     public Settler? Harmed { get; init; }
++    /// <summary>
++    /// What the player it was done to can tell of it themselves: whether they were there to see it, and whether they saw a face and not only a
++    /// hood. Robbed or struck down they were there; what was taken or broken while they were elsewhere they only found.
++    /// </summary>
++    public bool HarmedSaw { get; init; } public bool HarmedSawFace { get; init; }
++    /// <summary>The places the harmed player has been to with it themselves.</summary>
++    public readonly HashSet<int> Complained = new();
+     public required int Day { get; init; } public required int Place { get; init; } public required int Look { get; init; } public long Value { get; init; }
+     public required IReadOnlyList<int> Witnesses { get; init; } internal readonly HashSet<int> Knew = new();
+     /// <summary>The places whose guards have been told, and those that were given a name. News goes with whoever travels.</summary>
+@@ -262,6 +269,27 @@ public sealed partial class Realm
+         var p = Souls[victim]; string where = Places[Families[p.Family].Place].Name; var deed = Wronged(CrimeKind.Killing, who, victim, 0, 0, 0, saw); p.FellDay = Day; Die(p, "by violence"); Tell("crime", $"{p.Name} of {where} has been murdered."); return deed;
+     }
+ 
++    /// <summary>What has been done to somebody played by others who are played, and is not settled or forgotten.</summary>
++    public IEnumerable<Wrong> WrongsDoneTo(Settler harmed) => _wrongs.Where(c => c.Harmed == harmed && !c.Settled);
++    /// <summary>
++    /// Somebody played tells the village they stand in what was done to them. What they saw themselves the place is told of as by any witness:
++    /// the clothes if the face was hidden, the face too if it was not, and then guards know the one who did it whatever they wear. What they
++    /// only found done, a door broken or a chest emptied while they were away, they can describe nobody for. Returns how many wrongs each was
++    /// true of, and words for them; nothing at all away from a village or where the village will not hear them.
++    /// </summary>
++    public (int Named, int Described, int Unseen, string Say) TellOf(Settler harmed, Point at)
++    {
++        if (!_settlers.Contains(harmed) || PlaceAt(at) is not { } s) return (0, 0, 0, "There is nobody here to tell."); if (Shuns(s, harmed)) return (0, 0, 0, $"Nobody at {s.Name} will hear you while you are wanted here yourself.");
++        int named = 0, described = 0, unseen = 0;
++        foreach (var c in WrongsDoneTo(harmed))
++        {
++            if (!c.HarmedSaw) { unseen++; c.Complained.Add(s.Id); continue; }
++            bool news = c.Complained.Add(s.Id); c.Told.Add(s.Id); if (c.HarmedSawFace) { c.Named.Add(s.Id); named++; } else described++; if (news) harmed.Touch();
++        }
++        string say = named + described + unseen == 0 ? "You have nothing to tell that is not settled or forgotten."
++            : string.Join(" ", new[] { named > 0 ? $"{s.Name} knows now who did {(named == 1 ? "it" : $"{named} of these things")} to you, by their face." : "", described > 0 ? $"You could only say what {(described == 1 ? "the one who did it" : "they")} had on: {s.Name} will look for the clothes for {Justice.DescriptionFades} days." : "", unseen > 0 ? $"{(unseen == 1 ? "One thing was" : $"{unseen} things were")} done while you were away. You saw nobody, and can only say that it happened." : "" }.Where(x => x != ""));
++        return (named, described, unseen, say);
++    }
+     /// <summary>What the guards of a place want of somebody they have a name for.</summary>
+     public long FineOn(Settler who, int place) => _wrongs.Where(c => c.By == who && !c.Settled && c.Named.Contains(place)).Sum(c => c.Fine);
+     /// <summary>Whether the guards of a place would stop them: for a name and a face they can see, or for clothes they were told of.</summary>
+diff --git a/tests/LivingWorld.Tests/Complaint.cs b/tests/LivingWorld.Tests/Complaint.cs
+new file mode 100644
+index 000000000..9017ba59d
+--- /dev/null
++++ b/tests/LivingWorld.Tests/Complaint.cs
+@@ -0,0 +1,38 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>Somebody played who was wronged by another tells a village themselves: as much as they saw, and no more.</summary>
++public class Complaint
++{
++    static readonly List<int> Nobody = new();
++
++    [Fact]
++    public void TheWrongedTellWhatTheySawAFaceAHoodOrNothing()
++    {
++        var r = new Realm(new RealmOptions { Seed = 1 }); r.RunDays(2); var village = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var at = village.Centre; var away = new Point(at.X + 300, at.Y);
++        var harmed = r.Settle(1000); var robber = r.Settle(1000); var hooded = r.Settle(1000); var sneak = r.Settle(1000); var family = r.Families[village.Families.First(i => !r.Families[i].Gone)];
++        // Robbed to their face, with nobody of the land to see: nothing is known until they tell it. Not out in the wilds; in the village.
++        r.Wronged(CrimeKind.Robbery, robber, harmed, at, 200, new List<int>()); var first = Assert.Single(r.WrongsDoneTo(harmed)); Assert.True(first.HarmedSaw); Assert.True(first.HarmedSawFace); Assert.Empty(first.Told); Assert.False(r.LookedFor(robber, village.Id));
++        Assert.Equal((0, 0, 0), Counts(r.TellOf(harmed, new Point(at.X + 50_000, at.Y)))); Assert.Empty(first.Told); Assert.Equal((0, 0, 0), Counts(r.TellOf(robber, at)));
++        var told = r.TellOf(harmed, at); Assert.Equal((1, 0, 0), Counts(told)); Assert.Contains(village.Name, told.Say); Assert.Contains(village.Id, first.Named); Assert.True(r.LookedFor(robber, village.Id)); Assert.True(r.Shuns(family, robber)); Assert.Equal(300 + 2 * 200, r.FineOn(robber, village.Id));
++        // Other clothes do not help against a face that is known. Told twice it is told once.
++        robber.Dress(robber.Look + 1, false); Assert.True(r.LookedFor(robber, village.Id)); Assert.Equal((1, 0, 0), Counts(r.TellOf(harmed, at))); Assert.Single(r.Wrongs);
++        // Struck down by somebody under a hood: they can say what the one had on, and the village looks for the clothes while it remembers.
++        hooded.Take(Ware.Cloth, 1); Assert.True(r.MakeHood(hooded).Done); Assert.True(r.Hood(hooded, true).Done); r.Wronged(CrimeKind.Killing, hooded, harmed, at, 0, new List<int>()); var second = r.WrongsDoneTo(harmed).Last(); Assert.True(second.HarmedSaw); Assert.False(second.HarmedSawFace);
++        told = r.TellOf(harmed, at); Assert.Equal((1, 1, 0), Counts(told)); Assert.Contains("had on", told.Say); Assert.Contains(village.Id, second.Told); Assert.DoesNotContain(village.Id, second.Named); Assert.True(r.LookedFor(hooded, village.Id)); Assert.Equal(0, r.FineOn(hooded, village.Id));
++        hooded.Dress(hooded.Look + 1, true); Assert.False(r.LookedFor(hooded, village.Id));
++        // A chest emptied while they were elsewhere: they found it so, saw nobody, and the village is given nobody to look for. Standing a few steps off they would have seen.
++        r.Drink(harmed, away); r.Wronged(CrimeKind.Theft, sneak, harmed, at, 50, new List<int>()); var third = r.WrongsDoneTo(harmed).Last(); Assert.False(third.HarmedSaw); told = r.TellOf(harmed, at); Assert.Equal((1, 1, 1), Counts(told)); Assert.Contains("while you were away", told.Say);
++        Assert.Empty(third.Told); Assert.Empty(third.Named); Assert.False(r.LookedFor(sneak, village.Id)); Assert.Contains(village.Id, third.Complained);
++        r.Drink(harmed, new Point(at.X + 5, at.Y)); r.Wronged(CrimeKind.BreakingIn, sneak, harmed, at, 30, new List<int>()); var fourth = r.WrongsDoneTo(harmed).Last(); Assert.True(fourth.HarmedSaw); Assert.True(fourth.HarmedSawFace);
++        // Saved and read again, what they saw is still theirs to tell.
++        var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = harmed })); var br = back.Land.Realm; Assert.Equal(4, br.WrongsDoneTo(back.You).Count()); Assert.Equal((2, 1, 1), Counts(br.TellOf(back.You, at)));
++        // The guards have the robber: the fine is paid, and the one who was robbed gets back what was taken. No coin is made or lost.
++        long mine = harmed.Coins, all = r.CountCoins(); var (paid, days) = r.Arrest(robber, village.Id); Assert.Equal(700, paid); Assert.Equal(0, days); Assert.Equal(mine + 200, harmed.Coins); Assert.Equal(all, r.CountCoins()); Assert.Equal(3, r.WrongsDoneTo(harmed).Count());
++        // Whoever is wanted in a village themselves is not heard there.
++        r.Wronged(CrimeKind.Robbery, harmed, sneak, at, 10, new List<int>()); Assert.Equal((1, 0, 0), Counts(r.TellOf(sneak, at))); Assert.True(r.FineOn(harmed, village.Id) > 0); told = r.TellOf(harmed, at); Assert.Equal((0, 0, 0), Counts(told)); Assert.Contains("will hear you", told.Say);
++    }
++    static (int, int, int) Counts((int Named, int Described, int Unseen, string Say) t) => (t.Named, t.Described, t.Unseen);
++}
+-- 
+2.43.0
+

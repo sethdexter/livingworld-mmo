@@ -1,0 +1,245 @@
+From 8681cce95c54d2421e19655a6d5d6bc09eab57a8 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 08:47:51 +0000
+Subject: [PATCH] 88: a troll clan that outgrows its valley
+
+A clan that is living its store down does not whelp. When the pot is short, those who bring the food in eat first and the youngest last, so a hungry clan loses its youngest and stays on its feet.
+A troll looked at from near says who goes without.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                        | 57 +++++++++++++++++++++---
+ src/LivingWorld.Sim/Realm/RealmFrames.cs |  2 +-
+ src/LivingWorld.Sim/Realm/RealmTrolls.cs | 20 +++++++--
+ tests/LivingWorld.Tests/Clans.cs         | 52 +++++++++++++++++++++
+ tests/LivingWorld.Tests/Ways.cs          |  4 +-
+ 5 files changed, 123 insertions(+), 12 deletions(-)
+ create mode 100644 tests/LivingWorld.Tests/Clans.cs
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index d7fa37399..d34eca17f 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -1065,6 +1065,48 @@ public partial class RealmMain
+             var all = _realm.Fights.Skip(raids0).Where(x => Raid(x) && x.Day <= _realm.Day - 1).ToList(); var fought = all.Where(x => x.Defenders.Count > 0).ToList();
+             Check(_realm.CountCoins() == _realm.CoinsBrought, $"since year five in this land: {all.Count} raids, {all.Count - fought.Count} that nobody stood against, {fought.Count} that a village stood against and {fought.Count(x => !x.TrollsWon)} of those driven off; {_realm.Killed - killed0} people killed by trolls; no coin made or lost");
+         }
++        async Task PlayClan()
++        {
++            var me = _self!; do Hour(); while (_frame.Hour != 11);
++            void Days(int n) { me.Lodges = true; _frames.Skip(24 * n - 1); me.Lodges = false; Hour(); }
++            // From year five on, until some clan's pot is short: young ones grown thin, and grown ones still on their feet.
++            bool Young(int i) => _realm.Souls[i].Years(_realm.Day) < 14; bool Thin(int i) => _realm.Souls[i].Health < 0.7; bool Fit(int i) => _realm.Souls[i].Health > 0.6;
++            int from = Math.Max(5 * World.DaysPerYear, _realm.Day); if (_realm.Day < from) Days(from - _realm.Day); Clan? clan = null; int whelps = 0, whelpsShort = 0; var known = new HashSet<int>(_realm.Clans.SelectMany(c => c.Members));
++            for (int d = 0; d < 9 * World.DaysPerYear && clan == null; d++)
++            {
++                Days(1); foreach (var c in _realm.Clans) foreach (int i in c.Members) if (known.Add(i) && _realm.Souls[i].Years(_realm.Day) < 1) { whelps++; if (!c.Thrives) whelpsShort++; }
++                clan = _realm.Clans.FirstOrDefault(c => c.Living && c.Food <= 0 && c.Members.Count(i => Young(i) && Thin(i)) >= 3 && c.Members.Count(i => !Young(i) && Fit(i)) >= 4);
++            }
++            Check(clan != null, clan == null ? "in nine years no clan's pot ran short" : "found");
++            if (clan == null) return;
++            string Tally(Clan c) { int n = c.Members.Count, grown = c.Members.Count(i => !Young(i)); return $"{n} mouths, {grown} grown of whom {c.Members.Count(i => !Young(i) && Fit(i))} are fit, {n - grown} young of whom {c.Members.Count(i => Young(i) && Thin(i))} have grown thin"; }
++            var near = _realm.Places.Where(p => p.Living).OrderBy(p => Map.Distance(p.Centre, clan.Camp)).First(); double off = Map.Distance(clan.Camp, near.Centre); Point Off(double far) => new(clan.Camp.X + far * (near.Centre.X - clan.Camp.X) / off, clan.Camp.Y + far * (near.Centre.Y - clan.Camp.Y) / off);
++            int mouths = clan.Members.Count, year = _realm.Day / World.DaysPerYear + 1;
++            Check(clan.Members.Where(i => !Young(i)).All(i => _realm.Souls[i].Health >= clan.Members.Where(Young).Select(j => _realm.Souls[j].Health).DefaultIfEmpty(1).Min() - 1e-9) && whelpsShort == 0,
++                $"year {year}, day {_realm.Day % World.DaysPerYear + 1}: the store at {clan.Name}'s camp, {off:0} m from {near.Name}, is empty. {Tally(clan)}. Since year five {whelps} whelps were born in this land, none to a clan that had less a mouth than a month before");
++            // The player waits out of their reach, and steps up to look at one of the thin young ones, and at one of the grown.
++            async Task Look(Func<int, bool> which, string picture, string says)
++            {
++                me.Lodges = true; To(Off(150)); me.Lodges = false; int id = -1; Point at = default;
++                for (int h = 0; h < 30 && id < 0; h++) { foreach (int i in clan.Members) if (which(i) && _frames.Where(i, Part, _frame) is { Indoors: false } w) { id = i; at = w.At; break; } if (id < 0) { me.Lodges = true; Hour(); me.Lodges = false; } }
++                Check(id >= 0, id < 0 ? $"none of them was to be seen out of doors in thirty hours ({picture})" : "seen"); if (id < 0) return;
++                // Six metres off, on the side where no other troll stands.
++                var others = clan.Members.Where(i => i != id).Select(i => _frames.Where(i, Part, _frame)).Where(w => w is { Indoors: false }).Select(w => w!.Value.At).ToList(); Point stand = at; double clear = -1;
++                for (int k = 0; k < 8; k++) { var q = new Point(at.X + 6 * Math.Cos(k * Math.PI / 4), at.Y + 6 * Math.Sin(k * Math.PI / 4)); double d = others.Count == 0 ? 99 : others.Min(o => Map.Distance(o, q)); if (d > clear) { clear = d; stand = q; } }
++                To(stand); await Frames(5);
++                // A young troll makes for its hut when a stranger comes, and its page shuts when it is in: the picture is taken at once.
++                Open($"person:{id}"); await Frames(3); bool open = _page != ""; var (who, what, facts) = _frames.Describe(id);
++                Check(open && facts.Any(f => f.Contains(says)), $"{who}, {what.ToLowerInvariant()}, strength {_realm.Souls[id].Health * 100:0} of 100{(open ? "" : ", and its page would not stay open")}: \"{string.Join(". ", facts.Take(2))}\"");
++                await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SavePng($"{dir}/{picture}.png"); if (_page == "") GD.Print($"folk --   (the page had closed by the time of the picture {picture})"); ClosePage(); me.Lodges = true; To(Off(150)); me.Lodges = false; await Frames(2);
++            }
++            Open("mine"); await Frames(3); ClosePage(); await Frames(2);
++            await Look(i => Young(i) && Thin(i), "01-a-thin-young-troll-at-a-hungry-camp", "the youngest eat last");
++            await Look(i => !Young(i) && Fit(i), "02-a-grown-troll-of-the-same-camp", "Those who bring the food in eat first");
++            // Two months on the clan is smaller and still on its feet.
++            int clans = _realm.Clans.Count; Days(60); var now = _realm.Clans.Where(c => c.Living && (c == clan || c.Id >= clans)).ToList();
++            Check(clan.Members.Count == 0 || clan.Members.Any(i => !Young(i) && Fit(i)), $"sixty days on: {(clan.Living ? Tally(clan) : $"{clan.Name}'s camp is empty")}{(now.Count > 1 ? $"; {now.Count - 1} new camp since" : "")}. They were {mouths} mouths. No coin made or lost: {_realm.CountCoins() == _realm.CoinsBrought}");
++        }
++
+         async Task PlayService()
+         {
+             var me = _self!; do Hour(); while (_frame.Hour != 11);
+@@ -1309,11 +1351,11 @@ public partial class RealmMain
+             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
+             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
+             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+             if (OS.GetCmdlineUserArgs().Contains("--guise-only")) await PlayGuise();
+             if (OS.GetCmdlineUserArgs().Contains("--camp-only")) await PlayCamp();
+             if (OS.GetCmdlineUserArgs().Contains("--chest-only")) await PlayChest();
+@@ -1334,10 +1376,11 @@ public partial class RealmMain
+             if (OS.GetCmdlineUserArgs().Contains("--trust-only")) await PlayTrust();
+             if (OS.GetCmdlineUserArgs().Contains("--service-only")) await PlayService();
+             if (OS.GetCmdlineUserArgs().Contains("--raid-only")) await PlayRaid();
++            if (OS.GetCmdlineUserArgs().Contains("--clan-only")) await PlayClan();
+             if (OS.GetCmdlineUserArgs().Contains("--away-only")) await PlayAway();
+             // These two are whole in themselves: the fighting and the saving further down are not run after them.
+-            if (OS.GetCmdlineUserArgs().Any(x => x is "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--away-only")) { GetTree().Quit(bad == 0 ? 0 : 1); return; }
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
++            if (OS.GetCmdlineUserArgs().Any(x => x is "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--away-only")) { GetTree().Quit(bad == 0 ? 0 : 1); return; }
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+             {
+             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
+ 
+diff --git a/src/LivingWorld.Sim/Realm/RealmFrames.cs b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+index 5e5be37a1..60a7dfec0 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFrames.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+@@ -596,7 +596,7 @@ public sealed class RealmFrames
+     {
+         var r = Realm; var p = r.Souls[id]; int day = Math.Max(0, r.Day - 1);
+         string trade = !p.Grown(day) ? "child" : r.Byname(p) is { } by ? by : p.Calling == Job.None ? "no trade" : Callings.Of(p.Calling)?.Name ?? "no trade", line = $"{char.ToUpper(trade[0])}{trade[1..]}, aged {p.Years(day)}";
+-        if (p.Alive && p.Clan >= 0) { var clan = r.Clans[p.Clan]; return (p.Name, $"Troll {(p.Calling == Job.Warrior ? "warrior" : p.Years(day) < 14 ? "child" : "forager")}, aged {p.Years(day)}", new[] { p.Doing == Doing.Travel ? "Lies in wait by the road" : _ran.Contains(p.Id) ? $"Has run from {clan.Name}'s camp until the stranger is gone" : _stays.Contains(p.Id) ? $"Stays by its hut at {clan.Name}'s camp, whoever comes" : $"Lives at {clan.Name}'s camp, {clan.Members.Count} strong", clan.Food < clan.Members.Count * 4 ? "They are hungry" : "They have enough to eat", p.Nature.InWords() }); }
++        if (p.Alive && p.Clan >= 0) { var clan = r.Clans[p.Clan]; return (p.Name, $"Troll {(p.Calling == Job.Warrior ? "warrior" : p.Years(day) < 14 ? "child" : "forager")}, aged {p.Years(day)}", new[] { p.Doing == Doing.Travel ? "Lies in wait by the road" : _ran.Contains(p.Id) ? $"Has run from {clan.Name}'s camp until the stranger is gone" : _stays.Contains(p.Id) ? $"Stays by its hut at {clan.Name}'s camp, whoever comes" : $"Lives at {clan.Name}'s camp, {clan.Members.Count} strong", clan.Food <= 0 ? p.Health < 0.9 ? p.Years(day) < 14 ? "Thin: the pot is short at the camp, and the youngest eat last" : "Thin: the pot is short at the camp, and there is not enough even for all the grown" : "The pot is short at the camp. Those who bring the food in eat first" : clan.Food < clan.Members.Count * 4 ? "They are hungry" : "They have enough to eat", p.Nature.InWords() }); }
+         if (!p.Alive || p.Family < 0) return (p.Name, line, new[] { "Dead or gone." });
+         var f = r.Families[p.Family]; var s = r.Places[f.Place]; var facts = new List<string>();
+         facts.Add(f.Trip is { } t && t.Who == id ? t.Stays >= 0 && !t.Homeward ? $"Trading in {r.Places[t.To].Name}" : t.Homeward ? $"On the road home from {r.Places[t.To].Name}" : $"On the road to {r.Places[t.To].Name}" : p.Sick ? $"Sick at home in {s.Name}" : $"Lives in {s.Name}");
+diff --git a/src/LivingWorld.Sim/Realm/RealmTrolls.cs b/src/LivingWorld.Sim/Realm/RealmTrolls.cs
+index 9bb77f2b9..2f23f5d5f 100644
+--- a/src/LivingWorld.Sim/Realm/RealmTrolls.cs
++++ b/src/LivingWorld.Sim/Realm/RealmTrolls.cs
+@@ -15,6 +15,8 @@ public sealed class Clan
+     /// <summary>How much they have come to fear somebody who has killed their own. It fades with the months.</summary>
+     public readonly Dictionary<Settler, double> Fears = new();
+     internal double Room; internal int StruckDay = -60, MovedDay;
++    /// <summary>The days of food a mouth they had when they last took stock, a month back at most, and whether they had as much again by then: a clan that is living its store down does not whelp.</summary>
++    internal double Kept; public bool Thrives = true;
+     public Lair? Lurk;
+     public bool Living => Members.Count > 0;
+ }
+@@ -81,6 +83,16 @@ public sealed partial class Realm
+         var p = new Soul { Id = Souls.Count, Clan = clan.Id, Seed = (int)(_rng.NextU64() >> 33), Woman = _rng.Chance(0.5), BornDay = Day - age * World.DaysPerYear - _rng.Next(World.DaysPerYear), Name = $"{TrollFirst[_rng.Next(TrollFirst.Length)]} of {clan.Name}", Calling = Job.Forager };
+         p.Nature = Nature.Of(p.Seed); Souls.Add(p); clan.Members.Add(p.Id);
+     }
++    /// <summary>
++    /// Who goes without when the pot is so many meals short. Those who bring the food in eat first: the warriors, then the other grown,
++    /// then the young from the eldest down. So a clan that has outgrown what it brings in loses its youngest, and those who could mend it stay on their feet.
++    /// </summary>
++    HashSet<int> GoShort(Clan clan, double meals)
++    {
++        int n = Math.Min(clan.Members.Count, (int)Math.Ceiling(meals - 1e-9)); var last = new HashSet<int>(); if (n <= 0) return last;
++        foreach (int i in clan.Members.OrderBy(i => Souls[i].Years(Day) >= 14 ? Souls[i].Calling == Job.Warrior ? 1 : 2 : 3).ThenBy(i => Souls[i].BornDay).ThenBy(i => i).Skip(clan.Members.Count - n)) last.Add(i);
++        return last;
++    }
+     bool Fit(int id) => Souls[id] is var p && p.Alive && p.Health > 0.6 && p.Years(Day) >= 14;
+ 
+     // ---- a clan's day ----
+@@ -101,17 +113,19 @@ public sealed partial class Realm
+         // Each finds what is there to find, and the more of them look the less that is.
+         int away = clan.Lurk?.Members.Count ?? 0, seek = Math.Max(0, grown - away - (int)(warriors * 0.6));
+         clan.Food += Gleans(clan, seek) * (Season == 3 ? 0.65 : Season == 2 ? 1.25 : 1) - n * 0.92;
+-        clan.Food = Math.Min(clan.Food, n * 60.0); bool starving = clan.Food < 0; if (starving) clan.Food = 0;
++        clan.Food = Math.Min(clan.Food, n * 60.0); bool starving = clan.Food < 0; var unfed = starving ? GoShort(clan, -clan.Food / 0.92) : null; if (starving) clan.Food = 0;
+         double days = clan.Food / n, hunger = Math.Clamp(1 - days / 18, 0, 1);
++        // Once a month they take stock. A clan that is living its store down does not whelp, however much of the store is left.
++        if (Day % 30 == clan.Id % 30) { clan.Thrives = days >= clan.Kept - 1e-9; clan.Kept = days; }
+         foreach (int i in clan.Members.ToArray())
+         {
+-            var p = Souls[i]; p.Health = Math.Clamp(p.Health + (starving ? -0.02 : 0.015), 0, 1); p.Doing = Doing.Rest; p.At = default; p.AtHome = true;
++            var p = Souls[i]; p.Health = Math.Clamp(p.Health + (unfed?.Contains(i) == true ? -0.02 : 0.015), 0, 1); p.Doing = Doing.Rest; p.At = default; p.AtHome = true;
+             if (clan.Lurk?.Members.Contains(i) == true) { p.Doing = Doing.Travel; p.At = Near(clan.Lurk.At, 14, p.Seed); p.AtHome = false; }
+             else if (p.Years(Day) >= 14 && Own(p.Seed, Day, 5) < 0.75) { p.Doing = Doing.Forage; p.AtHome = false; p.At = Near(clan.Camp, 700, p.Seed + Day); }
+             if (p.Health <= 0 && _rng.Chance(0.1) || _rng.Chance((p.Years(Day) > 55 ? 0.15 : 0.012) / World.DaysPerYear)) { TrollDies(p); continue; }
+         }
+         if ((n = clan.Members.Count) == 0) return;
+-        if (!starving && days > 6 && _rng.Chance(n * 0.12 / World.DaysPerYear * (days > 25 ? 1.6 : 1))) Whelp(clan, 0);
++        if (!starving && days > 6 && clan.Thrives && _rng.Chance(n * 0.12 / World.DaysPerYear * (days > 25 ? 1.6 : 1))) Whelp(clan, 0);
+         // Hungry or beset, more of them take up the club.
+         if (Day % 6 == clan.Id % 6) TakeUpOrLayDown(clan, hunger);
+         while (clan.Huts.Count < (n + 2) / 4 && Poles(clan) && PutUpHut(clan)) { }
+diff --git a/tests/LivingWorld.Tests/Clans.cs b/tests/LivingWorld.Tests/Clans.cs
+new file mode 100644
+index 000000000..c0c7512d5
+--- /dev/null
++++ b/tests/LivingWorld.Tests/Clans.cs
+@@ -0,0 +1,52 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>A troll clan lives by what it brings in, like anybody else.</summary>
++public class Clans
++{
++    /// <summary>
++    /// Three lands, years four to fourteen, every clan every day. When the pot is short it is the youngest who go without, and never a grown troll
++    /// while a young one eats; so no clan lies down together, unfit to a troll, as they used to. And no whelp is born to a clan that is living its store down.
++    /// </summary>
++    [Fact]
++    public void AClanThatOutgrowsWhatItBringsInGoesShortFromTheYoungestUpAndDoesNotLieDownTogether()
++    {
++        int whelps = 0, starved = 0, starvedYoung = 0, shortDays = 0;
++        foreach (int seed in new[] { 5, 7, 11 })
++        {
++            var r = new Realm(new RealmOptions { Seed = seed }); r.RunDays(4 * World.DaysPerYear); var known = new HashSet<int>(r.Clans.SelectMany(c => c.Members));
++            while (r.Day < 14 * World.DaysPerYear)
++            {
++                int day = r.Day; var was = r.Clans.Where(c => c.Living).ToDictionary(c => c.Id, c => c.Members.ToDictionary(i => i, i => r.Souls[i].Health));
++                r.StepDay();
++                foreach (var c in r.Clans)
++                {
++                    if (!was.TryGetValue(c.Id, out var before)) { foreach (int i in c.Members) known.Add(i); continue; }
++                    // Who clearly went without that day (two hundredths weaker, as hunger takes it) and who clearly ate (stronger than the day before).
++                    var went = new List<Soul>(); var ate = new List<Soul>();
++                    foreach (var (i, h) in before)
++                    {
++                        var p = r.Souls[i]; if (!p.Alive) { if (h <= 0.05) { starved++; if (p.Years(day) < 14) starvedYoung++; } continue; }
++                        if (p.Health < h - 1e-9 && p.Health > h - 0.02 - 1e-9) went.Add(p); else if (p.Health > h + 1e-9) ate.Add(p);
++                    }
++                    if (went.Count > 0) shortDays++;
++                    foreach (var p in went)
++                    {
++                        if (p.Years(day) >= 14) Assert.False(ate.Exists(o => o.Years(day) < 14), $"land {seed}, day {day}: a grown troll of {c.Name} goes short while a young one eats");
++                        else Assert.False(ate.Exists(o => o.Years(day) < 14 && o.BornDay > p.BornDay), $"land {seed}, day {day}: a young troll of {c.Name} goes short while a younger one eats");
++                    }
++                    // A whelp is somebody under a year old whom no clan had the day before.
++                    foreach (int i in c.Members) if (known.Add(i) && r.Souls[i].Years(day) < 1) { whelps++; Assert.True(c.Thrives, $"land {seed}, day {day}: a whelp is born to {c.Name}, which has less a mouth than a month ago"); }
++                    int grown = c.Members.Count(i => r.Souls[i].Years(day) >= 14);
++                    if (grown >= 6) Assert.True(c.Members.Exists(i => r.Souls[i].Years(day) >= 14 && r.Souls[i].Health > 0.6), $"land {seed}, day {day}: none of the {grown} grown trolls of {c.Name} is fit");
++                }
++            }
++        }
++        // Clans still grow, and the pot is still short at times: it is then that the rule shows.
++        Assert.True(whelps > 30, $"{whelps} whelps"); Assert.True(shortDays > 150, $"{shortDays} short days");
++        // Those who starve are the young, nearly to the last.
++        Assert.True(starved > 0 && starvedYoung * 10 >= starved * 9, $"{starvedYoung} of {starved} who starved were young");
++    }
++}
+diff --git a/tests/LivingWorld.Tests/Ways.cs b/tests/LivingWorld.Tests/Ways.cs
+index a789132b7..d27d3a256 100644
+--- a/tests/LivingWorld.Tests/Ways.cs
++++ b/tests/LivingWorld.Tests/Ways.cs
+@@ -17,7 +17,9 @@ public class Ways
+     /// <summary>True if the ring still shuts them in the day after: where a neighbour's ground closes part of it, that ground may be given up overnight. The same land, run on a day by itself, says.</summary>
+     static bool Holds(Realm r, Settler who, Family f, List<Point> ring)
+     {
+-        var kept = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })); var ahead = kept.Land.Realm; ahead.SetBuilt(kept.You!, ring.ToArray()); ahead.StepDay(); return ahead.Hindered(kept.You!, f.Id) != null;
++        var kept = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })); var ahead = kept.Land.Realm; ahead.SetBuilt(kept.You!, ring.ToArray()); ahead.StepDay();
++        // Shut in still, or it has been pulled down for them. A way that has opened overnight and is only a few steps longer is another matter, and no ring for this.
++        return ahead.Hindered(kept.You!, f.Id) is { } h && (h.Shut || ahead.PulledDown(kept.You!).Count > 0);
+     }
+     /// <summary>
+     /// True if the longer way stays longer until somebody lays hands on the wall. Where a neighbour gives ground up a week later the way round is
+-- 
+2.43.0
+

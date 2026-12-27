@@ -1,0 +1,478 @@
+From 4c49eda2f3c7f3b29da6e84af473b181353f3791 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 12:43:31 +0000
+Subject: [PATCH 1/2] Fields take the shape the ground and the neighbours let
+ them, widened a strip at a time
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ src/LivingWorld.Sim/Realm/RealmFields.cs | 153 +++++++++++++++++++++++
+ src/LivingWorld.Sim/Realm/RealmFrames.cs |  10 +-
+ src/LivingWorld.Sim/Realm/RealmLives.cs  |   6 +-
+ src/LivingWorld.Sim/Realm/RealmTravel.cs |   4 +-
+ src/LivingWorld.Sim/Realm/RealmWork.cs   |  81 ++----------
+ src/LivingWorld.Sim/Realm/Settlers.cs    |  11 --
+ tests/LivingWorld.Tests/RealmTests.cs    |  20 +++
+ 7 files changed, 194 insertions(+), 91 deletions(-)
+ create mode 100644 src/LivingWorld.Sim/Realm/RealmFields.cs
+
+diff --git a/src/LivingWorld.Sim/Realm/RealmFields.cs b/src/LivingWorld.Sim/Realm/RealmFields.cs
+new file mode 100644
+index 0000000..a924376
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmFields.cs
+@@ -0,0 +1,153 @@
++namespace LivingWorld.Sim;
++
++/// <summary>
++/// A piece of ploughland, by the family that works it. Nobody drew it: it began as a patch somebody dug, and has been taken
++/// further out wherever the ground let them, so its outline is what stopped them.
++/// </summary>
++public sealed class Croft
++{
++    /// <summary>What one field is reckoned at, in square metres, where the work and the yield of a <see cref="Size"/> of 1 are given.</summary>
++    public const double Acre = 1008;
++    /// <summary>How many ways out from the middle its edge is known, and the furthest it can be.</summary>
++    public const int Ways = 24; public const double Furthest = 55;
++    public Point At; public double Facing; public int Family; public double Soil;
++    public double Sown, Tended, Reaped;
++    /// <summary>How far it reaches each way, the first along the furrows and then round.</summary>
++    internal readonly double[] Out = new double[Ways];
++    /// <summary>How much longer than broad they would have it, if nothing were in the way, and how large it is meant to get.</summary>
++    internal double Long = 2, Meant = 1; internal bool Hemmed;
++    /// <summary>What a year asks of a farmer for a field of <see cref="Size"/> 1: days to plough and sow it, and days to bring it in.</summary>
++    public const double SowDays = 5, ReapDays = 6, Yields = 240;
++    public double Care => Sown * (0.75 + 0.25 * Math.Min(1, Tended / 3));
++    public double Size { get; private set; }
++
++    Point[]? _edge;
++    /// <summary>The outline, in order round the field. Every point of it can be seen from the middle.</summary>
++    public Point[] Edge => _edge ??= Enumerable.Range(0, Ways).Select(i => Toward(i, Out[i])).ToArray();
++    /// <summary>How long it is along the furrows and how broad across them, at the most.</summary>
++    public (double Along, double Across) Spread { get { double a0 = 0, a1 = 0, c0 = 0, c1 = 0; for (int i = 0; i < Ways; i++) { double t = 2 * Math.PI * i / Ways, a = Out[i] * Math.Cos(t), c = Out[i] * Math.Sin(t); a0 = Math.Min(a0, a); a1 = Math.Max(a1, a); c0 = Math.Min(c0, c); c1 = Math.Max(c1, c); } return (a1 - a0, c1 - c0); } }
++    internal Point Toward(double way, double metres) { double t = Facing + 2 * Math.PI * way / Ways; return new(At.X + metres * Math.Cos(t), At.Y + metres * Math.Sin(t)); }
++    /// <summary>How far out the edge is in the direction of a spot.</summary>
++    double Rim(Point p)
++    {
++        double t = (Math.Atan2(p.Y - At.Y, p.X - At.X) - Facing) / (2 * Math.PI) * Ways; t -= Math.Floor(t / Ways) * Ways; int i = (int)t % Ways, k = (i + 1) % Ways; t -= Math.Floor(t);
++        // Where the way out crosses the straight line between two points of the edge.
++        double step = 2 * Math.PI / Ways, a = Out[i], b = Out[k]; return a * b * Math.Sin(step) / Math.Max(1e-9, a * Math.Sin(t * step) + b * Math.Sin((1 - t) * step));
++    }
++    /// <summary>Whether a spot is on the field, or within so many metres of its edge.</summary>
++    public bool Covers(Point p, double more = 0) { double d = Map.Distance(p, At); return d < Furthest + more && d < Rim(p) + more; }
++    internal void Measure() { double sum = 0; for (int i = 0; i < Ways; i++) sum += Out[i] * Out[(i + 1) % Ways]; Size = sum * Math.Sin(2 * Math.PI / Ways) / 2 / Acre; _edge = null; }
++
++    /// <summary>Draws the edge in until a spot is so many metres outside it. False if there is no field left to speak of.</summary>
++    internal bool Yield(Point p, double clear)
++    {
++        double far = Map.Distance(p, At); if (far < clear + 4) return false; if (far > Furthest + clear) return true; bool cut = false;
++        for (int i = 0; i < Ways; i++)
++            while (Out[i] > 2 && Near(i) < clear) { Out[i] = Math.Max(2, Out[i] - 1); cut = true; }
++        if (cut) { Measure(); Hemmed = false; }
++        return Size > 0.12;
++        // The nearest the spot comes to the line from the middle out to the edge.
++        double Near(int i) { var q = Toward(i, 1); double ux = q.X - At.X, uy = q.Y - At.Y, t = Math.Clamp((p.X - At.X) * ux + (p.Y - At.Y) * uy, 0, Out[i]); return Map.Distance(p, new(At.X + ux * t, At.Y + uy * t)); }
++    }
++}
++
++/// <summary>Clearing land, a little each spring.</summary>
++public sealed partial class Realm
++{
++    readonly Dictionary<(int, int), List<Croft>> _fieldsBy = new();
++    static (int, int) Acre(Point p) => ((int)Math.Floor(p.X / 64), (int)Math.Floor(p.Y / 64));
++    IEnumerable<Croft> FieldsNear(Point p) { var (x, y) = Acre(p); for (int i = x - 1; i <= x + 1; i++) for (int k = y - 1; k <= y + 1; k++) if (_fieldsBy.TryGetValue((i, k), out var here)) foreach (var q in here) yield return q; }
++
++    /// <summary>What a balk between two fields is wide, in metres, and how trodden a way must be before nobody would plough it up.</summary>
++    const double Balk = 1.4, Path = 0.3;
++    /// <summary>Whether a spot could go under the plough: dry, not stony or poor, and nobody's house, way or field.</summary>
++    bool Ploughable(Point p, Croft? own, List<Croft> about, List<House> homes)
++    {
++        int c = Land.At(p); if (c < 0 || Land.Kind[c] is Terrain.Sea or Terrain.River or Terrain.Brook or Terrain.Rock || Land.Soil[c] < 50 || Tread.At(p) > Path) return false;
++        foreach (var q in about) if (q != own && q.Covers(p, Balk)) return false;
++        foreach (var h in homes) if (h.Pitch.Covers(p, 7)) return false;
++        foreach (var s in Places) if (s.Wall is { } wall && Map.Distance(s.Centre, p) < s.Streets.Reach + 80) foreach (var run in wall.Runs) if (Off(p, run.A, run.B) < 3) return false;
++        return true;
++    }
++    static double Off(Point p, Point a, Point b) { double x = b.X - a.X, y = b.Y - a.Y, t = Math.Clamp(((p.X - a.X) * x + (p.Y - a.Y) * y) / Math.Max(1e-9, x * x + y * y), 0, 1); return Map.Distance(p, new(a.X + x * t, a.Y + y * t)); }
++    (List<Croft>, List<House>) Round(Point p) => (FieldsNear(p).ToList(), Houses.Where(h => Map.Distance(h.Pitch.Middle, p) < Croft.Furthest + 20).ToList());
++    static double Lumpy(Point p, double size, int which)
++    {
++        double x = p.X / size, y = p.Y / size; int i = (int)Math.Floor(x), k = (int)Math.Floor(y); x -= i; y -= k; x = x * x * (3 - 2 * x); y = y * y * (3 - 2 * y);
++        return (Own(i, k, which) * (1 - x) + Own(i + 1, k, which) * x) * (1 - y) + (Own(i, k + 1, which) * (1 - x) + Own(i + 1, k + 1, which) * x) * y;
++    }
++
++    /// <summary>
++    /// Takes a field further out by so much. The edge moves where the going is easiest: along the furrows sooner than across them,
++    /// into good soil sooner than poor, round thick wood sooner than through it, and not at all where something is in the way.
++    /// </summary>
++    bool Widen(Croft x, double by)
++    {
++        double goal = Math.Min(Math.Max(x.Meant, 0.3), x.Size + by), before = x.Size; if (x.Hemmed || goal <= before + 0.02) return false; var (about, homes) = Round(x.At);
++        for (int go = 0, still = 0; go < 70 && x.Size < goal && still < 6; go++)
++        {
++            double scale = 4 + go; bool moved = false;
++            for (int i = 0; i < Croft.Ways; i++)
++            {
++                double t = 2 * Math.PI * i / Croft.Ways, shape = 1 / Math.Sqrt(Math.Pow(Math.Cos(t) / Math.Sqrt(x.Long), 2) + Math.Pow(Math.Sin(t) * Math.Sqrt(x.Long), 2)), r = x.Out[i] + 1; if (r > Croft.Furthest) continue;
++                double a = x.Out[(i + 1) % Croft.Ways], b = x.Out[(i + Croft.Ways - 1) % Croft.Ways]; if (r > Math.Min(a, b) * 1.45 + 3) continue;
++                var p = x.Toward(i, r); int c = Land.At(p); if (c < 0) continue;
++                double easy = 0.55 + 0.5 * Land.Soil[c] / 255.0 + 0.55 * (Lumpy(p, 17, 25) - 0.5) - 0.45 * Land.Trees[c] / 255.0; if (r > scale * shape * easy) continue;
++                // Its own way out, and the new ground on either side of it.
++                if (!Ploughable(p, x, about, homes) || !Ploughable(Map.Between(p, x.Toward(i + 1, a), 0.5), x, about, homes) || !Ploughable(Map.Between(p, x.Toward(i - 1, b), 0.5), x, about, homes)) continue;
++                x.Out[i] = r; moved = true;
++            }
++            if (moved) { x.Measure(); still = 0; } else if (go > 20) still++;
++        }
++        x.Measure(); if (x.Size < before + 0.03) x.Hemmed = true; if (x.Size <= before) return false;
++        double soil = Land.Soil[Land.At(x.At)] / 255.0; int n = 1; Family? f = x.Family >= 0 ? Families[x.Family] : null; var cells = new HashSet<int> { Land.At(x.At) };
++        for (int i = 0; i < Croft.Ways; i++) { int c = Land.At(x.Toward(i, x.Out[i] * 0.7)); soil += Land.Soil[c] / 255.0; n++; if (x.Out[i] > 8) cells.Add(c); }
++        foreach (int c in cells) if (Land.Trees[c] > 0) { double logs = Math.Min(4, Land.Fell(c, 40)); if (f != null) f.Stock[(int)Ware.Log] += (float)logs; }
++        x.Soil = 0.3 + soil / n; x.Sown *= before / x.Size; return true;
++    }
++
++    /// <summary>Somebody takes new ground under the plough: the best soil they can find without too long a walk, by preference beside a field already there.</summary>
++    Croft? Clear(Family f, Settlement s)
++    {
++        Point best = default; double most = double.MinValue, turn = 0;
++        for (int i = 0; i < 70; i++)
++        {
++            Point at; double facing; bool joins = false;
++            var by = f.Fields.Count > 0 && i % 2 == 0 ? f.Fields[_rng.Next(f.Fields.Count)] : Fields.Count > 0 && i % 4 == 1 ? Fields[Fields.Count - 1 - _rng.Next(Math.Min(Fields.Count, 60))] : null;
++            // Beside another field the furrows run with its own. Alone, they run along the slope, as water would have it.
++            if (by != null && Map.Distance(by.At, s.Centre) < 3000) { int way = _rng.Next(Croft.Ways); at = by.Toward(way, by.Out[way] + Balk + 6 + 5 * _rng.Unit()); facing = by.Facing + (_rng.Unit() - 0.5) * 0.24; joins = true; }
++            else { double r = s.Streets.Reach + 12 + 900 * _rng.Unit() * _rng.Unit() * (1 + i / 20), a = 2 * Math.PI * _rng.Unit(); at = new(s.Centre.X + r * Math.Cos(a), s.Centre.Y + r * Math.Sin(a)); facing = AlongTheSlope(at, 2 * Math.PI * _rng.Unit()); }
++            double far = Map.Distance(at, s.Centre); if (far < s.Streets.Reach + 8 || Places.Any(o => o != s && o.Living && Map.Distance(o.Centre, at) < o.Streets.Reach + 30)) continue;
++            double soil = 0, trees = 0; int n = 0;
++            for (int k = 0; k < 9; k++) { double a = k * Math.PI / 4, r = k == 8 ? 0 : 18; int c = Land.At(new(at.X + r * Math.Cos(a), at.Y + r * Math.Sin(a))); if (c < 0 || Land.Kind[c] is Terrain.Sea or Terrain.River or Terrain.Brook or Terrain.Rock) continue; soil += Land.Soil[c] / 255.0; trees += Land.Trees[c] / 255.0; n++; }
++            if (n < 5 || soil / 9 < 0.22) continue;
++            double worth = soil / 9 * 1100 - far - trees / 9 * 420 + (joins ? 60 : 0); if (worth <= most) continue;
++            var (about, homes) = Round(at); bool good = Ploughable(at, null, about, homes);
++            for (int k = 0; k < 8 && good; k++) good = Ploughable(new(at.X + 5.5 * Math.Cos(k * Math.PI / 4), at.Y + 5.5 * Math.Sin(k * Math.PI / 4)), null, about, homes);
++            if (good) { most = worth; best = at; turn = facing; }
++        }
++        s.Lie.FarField = most == double.MinValue ? 3000 : 0.8 * s.Lie.FarField + 0.2 * Map.Distance(best, s.Centre);
++        if (most == double.MinValue) return null;
++        // Some like long narrow strips and some a broad close, and some are content with little.
++        int key = (int)(best.X * 7 + best.Y * 13); var x = new Croft { At = best, Facing = turn, Family = f.Id, Long = 1.2 + 4.3 * Own(key, f.Id, 26), Meant = 0.4 + 2.4 * Math.Pow(Own(key, f.Id, 27), 1.6) };
++        var (near, houses) = Round(best); for (int i = 0; i < Croft.Ways; i++) { x.Out[i] = 4.5; while (x.Out[i] > 1 && !Ploughable(x.Toward(i, x.Out[i]), null, near, houses)) x.Out[i] -= 0.5; } x.Measure(); if (!Widen(x, 0.5)) x.Soil = 0.3 + Land.Soil[Land.At(best)] / 255.0;
++        Fields.Add(x); f.Fields.Add(x);
++        if (!_fieldsBy.TryGetValue(Acre(best), out var list)) _fieldsBy[Acre(best)] = list = new(); list.Add(x);
++        return x;
++    }
++    double AlongTheSlope(Point p, double orElse)
++    {
++        float H(double dx, double dy) => Land.At(new(p.X + dx, p.Y + dy)) is >= 0 and var c ? Land.Height[c] : 0;
++        double x = H(40, 0) - H(-40, 0), y = H(0, 40) - H(0, -40); return x * x + y * y < 1e-6 ? orElse : Math.Atan2(y, x) + Math.PI / 2;
++    }
++    void GiveUp(Croft x) { Fields.Remove(x); if (x.Family >= 0) Families[x.Family].Fields.Remove(x); if (_fieldsBy.TryGetValue(Acre(x.At), out var list)) list.Remove(x); }
++    /// <summary>Somebody else has need of a spot. A field gives up the corner that is in the way, or all of it, and whoever works it is paid for what they lose.</summary>
++    void MakeWay(Settlement s, Point p, double clear)
++    {
++        foreach (var x in FieldsNear(p).Where(x => x.Covers(p, clear)).ToList())
++        {
++            double had = x.Size; bool left = x.Yield(p, clear); double lost = left ? had - x.Size : had; if (lost < 0.001 && left) continue;
++            long pay = Math.Min(s.Treasury, (long)(600 * lost)); s.Treasury -= pay; if (x.Family >= 0) Families[x.Family].Coins += pay; if (!left) GiveUp(x);
++        }
++    }
++}
+diff --git a/src/LivingWorld.Sim/Realm/RealmFrames.cs b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+index 83dc07b..27b4542 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFrames.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+@@ -8,8 +8,11 @@ public readonly record struct Tent(Point At, double Facing);
+ public readonly record struct Crossing(Point A, Point B);
+ /// <summary>A building that is nobody's house. <paramref name="Place"/> is its middle and the way its front looks; the first <paramref name="Standing"/> of its pieces are up.</summary>
+ public readonly record struct Work(int Id, Plot Place, string Plan, int Standing, int Pieces, int Version);
+-/// <summary>A ploughed field. State: 0 fallow, 1 ploughed, 2 growing, 3 ripe.</summary>
+-public readonly record struct Field(Point At, double Facing, float Wide, float Deep, byte State);
++/// <summary>
++/// A ploughed field. State: 0 fallow, 1 ploughed, 2 growing, 3 ripe. The furrows run along Facing. Edge is its outline in order round it, every point
++/// in plain sight of At, and the same array until the outline changes. Wide is the most it measures along the furrows and Deep the most across them.
++/// </summary>
++public readonly record struct Field(Point At, double Facing, float Wide, float Deep, byte State, Point[] Edge);
+ /// <summary>A stall somebody has set up today, and what most of it is. Family is below 0 for a player's: -1 less the number of the <see cref="Booth"/>.</summary>
+ public readonly record struct Counter(Point At, double Facing, Ware Sells, int Family);
+ 
+@@ -331,6 +334,7 @@ public sealed class RealmFrames
+ 
+     // ---- what stands ----
+ 
++    static Field Seen(Croft x, byte state) { var (along, across) = x.Spread; return new(x.At, x.Facing, (float)along, (float)across, state, x.Edge); }
+     void Settle(int day)
+     {
+         var r = Realm; int spring = day % World.DaysPerYear;
+@@ -349,7 +353,7 @@ public sealed class RealmFrames
+         _still.Camps = r.Clans.Where(c => c.Living).Select(c => new Camp(c.Id, c.Name, c.Camp, c.Members.Count, c.Huts.ToArray())).ToArray();
+         _still.Works = r.Works.Where(w => w.Plan != "wall").Select(w => new Work(w.Id, w.Place, w.Plan, w.Standing, w.Pieces, w.Version)).ToArray();
+         _still.Crossings = r.Works.Where(w => w.Plan == "bridge" && w.Done).Select(Span).ToArray();
+-        _still.Fields = r.Fields.Select(x => new Field(x.At, x.Facing, (float)Croft.Wide, (float)Croft.Deep, (byte)(x.Sown <= 0 || x.Reaped >= 1 || spring >= 90 ? 0 : spring < 22 ? 1 : spring < 60 ? 2 : 3))).ToArray();
++        _still.Fields = r.Fields.Select(x => Seen(x, (byte)(x.Sown <= 0 || x.Reaped >= 1 || spring >= 90 ? 0 : spring < 22 ? 1 : spring < 60 ? 2 : 3))).ToArray();
+         List<int>? changed = null;
+         for (int i = 0; i < r.Houses.Count; i++) if (i >= _homes.Length || _homes[i].Version != r.Houses[i].Version) (changed ??= new()).Add(i);
+         if (changed != null)
+diff --git a/src/LivingWorld.Sim/Realm/RealmLives.cs b/src/LivingWorld.Sim/Realm/RealmLives.cs
+index ece6a1c..83b8652 100644
+--- a/src/LivingWorld.Sim/Realm/RealmLives.cs
++++ b/src/LivingWorld.Sim/Realm/RealmLives.cs
+@@ -119,7 +119,7 @@ public sealed partial class Realm
+         {
+             double share = 0.8 / (from.Members.Count + 1); long coins = (long)(Math.Max(0, from.Coins) * share); from.Coins -= coins; to.Coins += coins;
+             foreach (var w in new[] { Ware.Grain, Ware.Tool, Ware.Log, Ware.Cheese }) { float part = (float)(from.Stock[(int)w] * share); from.Stock[(int)w] -= part; to.Stock[(int)w] += part; }
+-            if (from.Fields.Count > 3 && who.Calling == Job.Farmer) { var x = from.Fields[^1]; from.Fields.Remove(x); to.Fields.Add(x); x.Family = to.Id; }
++            if (from.Fields.Count > 1 && who.Calling == Job.Farmer) { var x = from.Fields[^1]; from.Fields.Remove(x); to.Fields.Add(x); x.Family = to.Id; }
+             from.Members.Remove(who.Id); to.Members.Add(who.Id); who.Family = to.Id;
+         }
+     }
+@@ -237,7 +237,7 @@ public sealed partial class Realm
+             double r = 60 + 320 * _rng.Unit(), a = 2 * Math.PI * _rng.Unit(); Point q = new(at.X + r * Math.Cos(a), at.Y + r * Math.Sin(a)); int n = 0; double bad = 0, wet = 0;
+             foreach (int c in Land.Round(q, 70)) { n++; if (Land.Kind[c] is Terrain.Sea or Terrain.River or Terrain.Brook or Terrain.Rock or Terrain.Marsh) bad++; bad += Land.Rock[c] / 700.0; }
+             foreach (int c in Land.Round(q, 260)) if (Land.Kind[c] is Terrain.Brook or Terrain.River) { wet = 1; break; }
+-            if (n == 0 || bad / n > 0.3 || FieldsNear(q).Any(x => Map.Distance(x.At, q) < 45)) continue;
++            if (n == 0 || bad / n > 0.3 || FieldsNear(q).Any(x => x.Covers(q, 25))) continue;
+             double good = 0.8 * wet - 2 * bad / n - r / 500; if (good > most) { most = good; best = q; }
+         }
+         return best;
+@@ -308,7 +308,7 @@ public sealed partial class Realm
+         if (Rampart.Around(s, Land, Tread) is not { } wall) return false;
+         var old = s.Wall; double metres = wall.Metres; wall.Works = Start(s, "wall", -1, new Plot(s.Centre, 0, 0)); var w = wall.Works; w.NeedPlanks = metres * 1.4; w.NeedDays = metres / 5; w.Pieces = wall.Runs.Count;
+         if (old != null) { w.Planks = Math.Min(w.NeedPlanks * 0.5, old.Works.NeedPlanks * 0.6); s.Works.Remove(old.Works); Works.Remove(old.Works); }
+-        foreach (var x in Fields.Where(x => wall.Runs.Any(r => Map.Distance(r.A, x.At) < 20)).ToList()) { long pay = Math.Min(s.Treasury, 500); s.Treasury -= pay; if (x.Family >= 0) Families[x.Family].Coins += pay; GiveUp(x); }
++        foreach (var run in wall.Runs) for (double d = 0, all = Map.Distance(run.A, run.B); d < all; d += 2) MakeWay(s, Map.Between(run.A, run.B, d / all), 3);
+         s.Wall = wall; s.Streets.Enclose(wall.Runs);
+         Tell("wall", old == null ? $"{s.Name} begins a wall, for fear of trolls." : $"{s.Name} has outgrown its wall and begins another."); return true;
+     }
+diff --git a/src/LivingWorld.Sim/Realm/RealmTravel.cs b/src/LivingWorld.Sim/Realm/RealmTravel.cs
+index 35cce0c..30592a3 100644
+--- a/src/LivingWorld.Sim/Realm/RealmTravel.cs
++++ b/src/LivingWorld.Sim/Realm/RealmTravel.cs
+@@ -223,7 +223,7 @@ public sealed partial class Realm
+             if (Has(Job.Miller) && (Idle("windmill") || f.Coins > CostOf("windmill", s.Market) * 0.5 && s.Works.Count(w => w.Plan == "windmill") * 250 < s.Market.FoodWant)) { if (!Works.Any(w => w.Owner == f.Id)) Build(s, "windmill", f.Id, p => -0.6 * Map.Distance(p, s.Centre)); }
+             else if (Has(Job.Innkeeper) && (Idle("inn") || f.Coins > CostOf("inn", s.Market) * 0.6 && s.Works.Count(w => w.Plan == "inn") * 200 < s.People)) { if (!Works.Any(w => w.Owner == f.Id)) Build(s, "inn", f.Id, null); }
+             else if (Has(Job.Sawyer) && (Idle("sawmill") || f.Coins > CostOf("sawmill", s.Market) * 0.7 && s.Works.Count(w => w.Plan == "sawmill") * 300 < s.People)) { if (!Works.Any(w => w.Owner == f.Id)) Build(s, "sawmill", f.Id, p => 0.4 * Map.Distance(p, s.Lie.At[(int)Haunt.Woods])); }
+-            else if (f.Fields.Count >= 3 && f.Stock[0] > 500 && (Idle("barn") || f.Coins > CostOf("barn", s.Market) * 0.7 && s.Works.Count(w => w.Plan == "barn") * 5 < s.Families.Count(i => Families[i].Fields.Count > 0))) { if (!Works.Any(w => w.Owner == f.Id)) Build(s, "barn", f.Id, p => 0.5 * Map.Distance(p, f.Fields[0].At)); }
++            else if (f.Fields.Sum(x => x.Size) >= 2.5 && f.Stock[0] > 500 && (Idle("barn") || f.Coins > CostOf("barn", s.Market) * 0.7 && s.Works.Count(w => w.Plan == "barn") * 5 < s.Families.Count(i => Families[i].Fields.Count > 0))) { if (!Works.Any(w => w.Owner == f.Id)) Build(s, "barn", f.Id, p => 0.5 * Map.Distance(p, f.Fields[0].At)); }
+         }
+     }
+ 
+@@ -235,7 +235,7 @@ public sealed partial class Realm
+         {
+             if (Land.Kind[c] <= Terrain.Brook || t[c] > 200 || Land.Soil[c] < 60) continue;
+             int seeds = 0; foreach (int n in Land.Beside(c)) seeds += t[n]; if (seeds < 160 || t[c] == 0 && seeds < 420) continue;
+-            var p = Land.Middle(c); if (FieldsNear(p).Any(x => Map.Distance(x.At, p) < 28) || Places.Any(s => s.Living && Map.Distance(s.Centre, p) < s.Streets.Reach + 40)) continue;
++            var p = Land.Middle(c); if (FieldsNear(p).Any(x => x.Covers(p, 10)) || Places.Any(s => s.Living && Map.Distance(s.Centre, p) < s.Streets.Reach + 40)) continue;
+             t[c] = (byte)Math.Min(255, t[c] + 3); any = true; if (t[c] > 110 && Land.Kind[c] != Terrain.Rock) Land.Kind[c] = Terrain.Forest;
+         }
+         if (any) Land.TreesVersion++;
+diff --git a/src/LivingWorld.Sim/Realm/RealmWork.cs b/src/LivingWorld.Sim/Realm/RealmWork.cs
+index 3189452..d62948b 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWork.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWork.cs
+@@ -22,12 +22,7 @@ public sealed partial class Realm
+             else if (d < 1100 && Land.Soil[c] > 45 && kind is Terrain.Meadow or Terrain.Heath) { grass++; if (d > clear + 40) See(Haunt.Pasture, p); }
+         }
+         // Some stands are better timber or easier to get at than others, so a clearing never grows as a ring.
+-        double Effort(int c) { var p = Land.Middle(c); return Map.Distance(p, at) * (0.5 + 0.8 * Patchy(p, 210, 23) + 0.3 * Patchy(p, 75, 24)); }
+-        static double Patchy(Point p, double size, int which)
+-        {
+-            double x = p.X / size, y = p.Y / size; int i = (int)Math.Floor(x), k = (int)Math.Floor(y); x -= i; y -= k; x = x * x * (3 - 2 * x); y = y * y * (3 - 2 * y);
+-            return (Own(i, k, which) * (1 - x) + Own(i + 1, k, which) * x) * (1 - y) + (Own(i, k + 1, which) * (1 - x) + Own(i + 1, k + 1, which) * x) * y;
+-        }
++        double Effort(int c) { var p = Land.Middle(c); return Map.Distance(p, at) * (0.5 + 0.8 * Lumpy(p, 210, 23) + 0.3 * Lumpy(p, 75, 24)); }
+         var effort = lie.Woods.ToDictionary(c => c, Effort); lie.Woods.Sort((a, b) => effort[a] != effort[b] ? effort[a].CompareTo(effort[b]) : a.CompareTo(b));
+         if (lie.Woods.Count > 0) { lie.At[(int)Haunt.Woods] = Land.Middle(lie.Woods[0]); lie.Far[(int)Haunt.Woods] = Map.Distance(Land.Middle(lie.Woods[0]), at); }
+         foreach (var seam in Land.Seams)
+@@ -38,7 +33,7 @@ public sealed partial class Realm
+         }
+         // Potters dig their clay by the water.
+         lie.Far[(int)Haunt.Clay] = lie.Far[(int)Haunt.Water]; lie.At[(int)Haunt.Clay] = lie.At[(int)Haunt.Water];
+-        int fields = Fields.Count(x => Map.Distance(x.At, at) < 1100);
++        double fields = Fields.Where(x => Map.Distance(x.At, at) < 1100).Sum(x => x.Size);
+         lie.Herders = Math.Max(0, grass - fields * 2.5) / 90.0; lie.Fishers = water / 28.0; lie.Hunters = woods / 900.0; lie.Foragers = 1 + woods / 260.0;
+         if (lie.Far[(int)Haunt.Woods] < double.MaxValue && lie.Far[(int)Haunt.Pasture] == double.MaxValue) { lie.At[(int)Haunt.Pasture] = lie.At[(int)Haunt.Woods]; lie.Far[(int)Haunt.Pasture] = 900; }
+     }
+@@ -168,9 +163,10 @@ public sealed partial class Realm
+         if (Season == 0)
+         {
+             foreach (var x in f.Fields) if (x.Sown < 1) { on = x; break; }
+-            if (on == null && f.Fields.Count < FieldsEach * farmers && DayOfYear < 26 && Clear(f, s) is { } fresh) { on = fresh; done *= 0.3; }
++            // All of it sown and time to spare: they take a field further out, or break new ground.
++            if (on == null && DayOfYear < 26 && f.Fields.Sum(x => x.Size) < FieldsEach * farmers - 0.15) { foreach (var x in f.Fields) if (Widen(x, 0.4)) { on = x; break; } on ??= Clear(f, s); done *= 0.3; }
+             if (on == null) return false;
+-            on.Sown = Math.Min(1, on.Sown + done * Tired(Map.Distance(on.At, s.Centre), 1) / Croft.SowDays);
++            on.Sown = Math.Min(1, on.Sown + done * Tired(Map.Distance(on.At, s.Centre), 1) / (Croft.SowDays * on.Size));
+         }
+         else if (Season == 1)
+         {
+@@ -183,71 +179,15 @@ public sealed partial class Realm
+         {
+             foreach (var x in f.Fields) if (x.Sown > 0 && x.Reaped < 1) { on = x; break; }
+             if (on == null) return false;
+-            double part = Math.Min(1 - on.Reaped, done * Tired(Map.Distance(on.At, s.Centre), 1.5) / Croft.ReapDays), grain = part * YieldOf(on);
++            double part = Math.Min(1 - on.Reaped, done * Tired(Map.Distance(on.At, s.Centre), 1.5) / (Croft.ReapDays * on.Size)), grain = part * YieldOf(on);
+             on.Reaped += part; f.Stock[(int)Ware.Grain] += (float)grain; s.Market.MadeToday[(int)Ware.Grain] += grain;
+         }
+         else return false;
+         WearTool(f); Learn(p, Job.Farmer);
+-        p.Doing = Doing.Work; p.Acting = Job.Farmer; p.AtHome = false; p.At = Near(on.At, 11, p.Id + Day);
++        p.Doing = Doing.Work; p.Acting = Job.Farmer; p.AtHome = false; p.At = Near(on.At, Math.Min(14, 9 * Math.Sqrt(on.Size)), p.Id + Day);
+         return true;
+     }
+-    double YieldOf(Croft x) => Croft.Yields * x.Soil * x.Care * Math.Clamp(Weather + 0.25 * (Own((int)(x.At.X / 1500), (int)(x.At.Y / 1500), Year) - 0.5), 0.4, 1.4);
+-
+-    readonly Dictionary<(int, int), List<Croft>> _fieldsBy = new();
+-    static (int, int) Acre(Point p) => ((int)Math.Floor(p.X / 64), (int)Math.Floor(p.Y / 64));
+-    IEnumerable<Croft> FieldsNear(Point p) { var (x, y) = Acre(p); for (int i = x - 1; i <= x + 1; i++) for (int k = y - 1; k <= y + 1; k++) if (_fieldsBy.TryGetValue((i, k), out var here)) foreach (var q in here) yield return q; }
+-
+-    /// <summary>Somebody takes new ground under the plough: the best soil they can find without too long a walk, by preference beside a field already there.</summary>
+-    Croft? Clear(Family f, Settlement s)
+-    {
+-        Croft? best = null; double most = double.MinValue;
+-        for (int i = 0; i < 70; i++)
+-        {
+-            Point at; double facing;
+-            var by = f.Fields.Count > 0 && i % 2 == 0 ? f.Fields[_rng.Next(f.Fields.Count)] : Fields.Count > 0 && i % 4 == 1 ? Fields[Fields.Count - 1 - _rng.Next(Math.Min(Fields.Count, 60))] : null;
+-            if (by != null && Map.Distance(by.At, s.Centre) < 3000)
+-            {
+-                bool side = _rng.Chance(0.5); double d = ((side ? Croft.Wide : Croft.Deep) + 2 + 3 * _rng.Unit()) * (_rng.Chance(0.5) ? 1 : -1), along = by.Facing + (side ? Math.PI / 2 : 0);
+-                at = new(by.At.X + d * Math.Cos(along), by.At.Y + d * Math.Sin(along)); facing = by.Facing + (_rng.Unit() - 0.5) * 0.16;
+-            }
+-            else { double r = s.Streets.Reach + 40 + 900 * _rng.Unit() * _rng.Unit() * (1 + i / 20), a = 2 * Math.PI * _rng.Unit(); at = new(s.Centre.X + r * Math.Cos(a), s.Centre.Y + r * Math.Sin(a)); facing = 2 * Math.PI * _rng.Unit(); }
+-            double far = Map.Distance(at, s.Centre); if (far < s.Streets.Reach + 24) continue;
+-            double soil = 0, trees = 0; bool good = true;
+-            for (int k = 0; k < 9 && good; k++)
+-            {
+-                double u = (k % 3 - 1) * Croft.Wide / 2, v = (k / 3 - 1) * Croft.Deep / 2; var q = Corner(at, facing, u, v); int c = Land.At(q);
+-                if (c < 0 || Land.Kind[c] is Terrain.Sea or Terrain.River or Terrain.Brook or Terrain.Rock) { good = false; break; }
+-                soil += Land.Soil[c] / 255.0 / 9; trees += Land.Trees[c] / 255.0 / 9;
+-            }
+-            if (!good || soil < 0.25) continue;
+-            foreach (var q in FieldsNear(at)) if (Overlaps(at, facing, q)) { good = false; break; }
+-            if (!good || Places.Any(o => o != s && o.Living && Map.Distance(o.Centre, at) < o.Streets.Reach + 30)) continue;
+-            double worth = soil * 1100 - far - trees * 420; if (worth > most) { most = worth; best = new Croft { At = at, Facing = facing, Family = f.Id, Soil = 0.3 + soil }; }
+-        }
+-        s.Lie.FarField = best == null ? 3000 : 0.8 * s.Lie.FarField + 0.2 * Map.Distance(best.At, s.Centre);
+-        if (best == null) return null;
+-        for (int k = 0; k < 9; k++) { int c = Land.At(Corner(best.At, best.Facing, (k % 3 - 1) * 12, (k / 3 - 1) * 9)); if (Land.Trees[c] > 0) f.Stock[(int)Ware.Log] += (float)Math.Min(4, Land.Fell(c, 40)); }
+-        Fields.Add(best); f.Fields.Add(best);
+-        if (!_fieldsBy.TryGetValue(Acre(best.At), out var list)) _fieldsBy[Acre(best.At)] = list = new(); list.Add(best);
+-        return best;
+-    }
+-    static Point Corner(Point at, double facing, double across, double ahead) => new(at.X + ahead * Math.Cos(facing) - across * Math.Sin(facing), at.Y + ahead * Math.Sin(facing) + across * Math.Cos(facing));
+-    static bool Overlaps(Point at, double facing, Croft q)
+-    {
+-        for (int turn = 0; turn < 2; turn++)
+-        {
+-            var (a, fa, b, fb) = turn == 0 ? (at, facing, q.At, q.Facing) : (q.At, q.Facing, at, facing);
+-            double u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+-            for (int k = 0; k < 4; k++)
+-            {
+-                var c = Corner(b, fb, (k % 2 - 0.5) * Croft.Wide, (k / 2 - 0.5) * Croft.Deep); double dx = c.X - a.X, dy = c.Y - a.Y, v = dx * Math.Cos(fa) + dy * Math.Sin(fa), u = dy * Math.Cos(fa) - dx * Math.Sin(fa);
+-                u0 = Math.Min(u0, u); u1 = Math.Max(u1, u); v0 = Math.Min(v0, v); v1 = Math.Max(v1, v);
+-            }
+-            if (u0 > Croft.Wide / 2 || u1 < -Croft.Wide / 2 || v0 > Croft.Deep / 2 || v1 < -Croft.Deep / 2) return false;
+-        }
+-        return true;
+-    }
+-    void GiveUp(Croft x) { Fields.Remove(x); if (x.Family >= 0) Families[x.Family].Fields.Remove(x); if (_fieldsBy.TryGetValue(Acre(x.At), out var list)) list.Remove(x); }
++    double YieldOf(Croft x) => Croft.Yields * x.Size * x.Soil * x.Care * Math.Clamp(Weather + 0.25 * (Own((int)(x.At.X / 1500), (int)(x.At.Y / 1500), Year) - 0.5), 0.4, 1.4);
+ 
+     // ---- a roof ----
+ 
+@@ -301,9 +241,6 @@ public sealed partial class Realm
+     void TakeGround(Pitch pitch, Settlement s)
+     {
+         s.Streets.Settle(pitch);
+-        foreach (var x in FieldsNear(pitch.Middle).Where(x => Map.Distance(x.At, pitch.Middle) < pitch.Reach + 16).ToList())
+-        {
+-            long pay = Math.Min(s.Treasury, 600); s.Treasury -= pay; if (x.Family >= 0) Families[x.Family].Coins += pay; GiveUp(x);
+-        }
++        MakeWay(s, pitch.Middle, pitch.Reach + 3);
+     }
+ }
+diff --git a/src/LivingWorld.Sim/Realm/Settlers.cs b/src/LivingWorld.Sim/Realm/Settlers.cs
+index b8d4e41..a80136a 100644
+--- a/src/LivingWorld.Sim/Realm/Settlers.cs
++++ b/src/LivingWorld.Sim/Realm/Settlers.cs
+@@ -51,17 +51,6 @@ public sealed class Family
+     public bool Gone => Members.Count == 0;
+ }
+ 
+-/// <summary>A piece of ploughland, by the family that works it.</summary>
+-public sealed class Croft
+-{
+-    public const double Wide = 36, Deep = 28;
+-    public Point At; public double Facing; public int Family; public double Soil;
+-    public double Sown, Tended, Reaped;
+-    /// <summary>What a year asks of a farmer for each field: days to plough and sow it, and days to bring it in.</summary>
+-    public const double SowDays = 5, ReapDays = 6, Yields = 240;
+-    public double Care => Sown * (0.75 + 0.25 * Math.Min(1, Tended / 3));
+-}
+-
+ /// <summary>A building that is nobody's house, going up as timber, stone and days are put into it.</summary>
+ public sealed class Structure
+ {
+diff --git a/tests/LivingWorld.Tests/RealmTests.cs b/tests/LivingWorld.Tests/RealmTests.cs
+index bb504bd..995bc86 100644
+--- a/tests/LivingWorld.Tests/RealmTests.cs
++++ b/tests/LivingWorld.Tests/RealmTests.cs
+@@ -49,6 +49,26 @@ public class RealmTests : IClassFixture<GrownRealm>
+         Assert.NotEqual(a.Events.Select(e => e.Text), c.Events.Select(e => e.Text));
+     }
+ 
++    [Fact]
++    public void FieldsTakeTheShapeTheGroundLetsThem()
++    {
++        var all = _grown.Fields; int shared = 0;
++        foreach (var x in all)
++        {
++            Assert.Equal(Croft.Ways, x.Edge.Length); Assert.True(x.Covers(x.At)); Assert.InRange(x.Size, 0.02, 4);
++            foreach (var p in x.Edge)
++            {
++                Assert.True(_grown.Land.KindAt(p) is not (Terrain.Sea or Terrain.River or Terrain.Brook or Terrain.Rock), "a field runs into water or rock");
++                foreach (var y in all) if (y != x && Map.Distance(y.At, p) < 60) { Assert.False(y.Covers(p, -1.5), "two fields lie over one another"); if (y.Covers(p, 3)) shared++; }
++                foreach (var h in _grown.Houses) Assert.False(h.Pitch.Covers(p), "a field runs through a house");
++                foreach (var s in _grown.Places) if (s.Living && s.Wall is { } wall) foreach (var run in wall.Runs) Assert.True(Map.Distance(run.A, p) > 1.5, "a field runs under the wall");
++            }
++        }
++        Assert.True(shared > all.Count * 2, $"{shared} edges beside a neighbour's among {all.Count} fields");
++        var sizes = all.Select(x => x.Size).OrderBy(x => x).ToList(); Assert.True(sizes[sizes.Count * 9 / 10] > sizes[sizes.Count / 10] * 2.5, $"sizes from {sizes[sizes.Count / 10]:0.00} to {sizes[sizes.Count * 9 / 10]:0.00}");
++        Assert.True(all.Select(x => { var (l, w) = x.Spread; return Math.Max(l, w) / Math.Min(l, w); }).Max() > 1.8);
++    }
++
+     [Fact]
+     public void HousesStandOnDryGroundAndOnNobodysField()
+     {
+-- 
+2.43.0
+
+
+From 25ce450142390a789611c45ce499bc313d692b07 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 12:43:31 +0000
+Subject: [PATCH 2/2] The mending test waits for a day when somebody's clothes
+ want mending
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ tests/LivingWorld.Tests/WearTests.cs | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/tests/LivingWorld.Tests/WearTests.cs b/tests/LivingWorld.Tests/WearTests.cs
+index c7ab4bb..7e0ab5e 100644
+--- a/tests/LivingWorld.Tests/WearTests.cs
++++ b/tests/LivingWorld.Tests/WearTests.cs
+@@ -96,7 +96,8 @@ public class WearAndMending
+     {
+         var w = Town(40); var s = w.Settle();
+         w.TakeUp(s, Profession.Textiles);
+-        while (w.Hour != 12) w.StepHour();
++        // Somebody's coat gives out sooner or later, though not on a day anybody can name.
++        for (int h = 0; h < 24 * 20 && (w.Hour != 12 || !w.Board(Profession.Textiles).Any(o => o.Grade == 1)); h++) w.StepHour();
+         var offer = w.Board(Profession.Textiles).First(o => o.Grade == 1);
+         var home = w.Households[w.People[offer.Client].Household];
+         float before = home.Members.Min(id => w.People[id].Clothes);
+-- 
+2.43.0
+

@@ -1,0 +1,70 @@
+From 5787943d2e859656fc54931e38db56722b77ede6 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 00:00:16 +0000
+Subject: [PATCH] A march with nothing left to share says so
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ src/LivingWorld.Net/DealingsCraft.cs          |  6 +++---
+ tests/LivingWorld.Net.Tests/SharedDealings.cs | 12 +++++++-----
+ 2 files changed, 10 insertions(+), 8 deletions(-)
+
+diff --git a/src/LivingWorld.Net/DealingsCraft.cs b/src/LivingWorld.Net/DealingsCraft.cs
+index d6729ded..31d9a0af 100644
+--- a/src/LivingWorld.Net/DealingsCraft.cs
++++ b/src/LivingWorld.Net/DealingsCraft.cs
+@@ -135,13 +135,13 @@ sealed partial class Dealings
+     void March()
+     {
+         if (_march is not { } m) return;
+-        if (_realm.Musters.Contains(m)) { if (!m.With.Contains(Me)) { _march = null; return; } _realm.Stands(Me, At); _marchAt = m.Out >= 0 ? Lair(m) ?? _marchAt : null; _marchPurse = Me.Coins; _marchShare = null; _marchDay = Now.Day; return; }
++        if (_realm.Musters.Contains(m)) { if (!m.With.Contains(Me)) { _march = null; return; } _realm.Stands(Me, At); _marchAt = m.Out >= 0 ? Lair(m) ?? _marchAt : null; _marchPurse = Me.Coins; _marchShare = null; _marchThere = _marchAt is { } lair && Map.Distance(lair, At) < 150; _marchDay = Now.Day; return; }
+         // It is settled as soon as the hour of it is worked out, but it has not happened until that hour is over.
+         _marchShare ??= Me.Coins - _marchPurse; if (_marchAt != null && Now.Day == _marchDay && Now.Hour <= m.Hour) return; _march = null;
+         if (_marchAt == null || _realm.Events.LastOrDefault(e => e.Kind == "battle" && e.Hour == m.Hour + 1 && e.Day >= _marchDay) is not { } tale) { Say("Nobody is going out against the trolls after all."); _marchAt = null; return; }
+-        Say(tale.Text + (_marchShare > 0 ? $" Your share is {_marchShare:N0} coins." : "")); _marchAt = null;
++        Say(tale.Text + (_marchShare > 0 ? $" Your share is {_marchShare:N0} coins." : _marchThere ? " Once the others had what they asked for, nothing was left to share." : " You were not there.")); _marchAt = null;
+     }
+-    Point? _marchAt; long _marchPurse; long? _marchShare; int _marchDay;
++    Point? _marchAt; long _marchPurse; long? _marchShare; bool _marchThere; int _marchDay;
+     /// <summary>They have gone, so nobody counts on them.</summary>
+     public void Forsake() { foreach (var m in _realm.Musters.Where(m => m.With.Contains(Me)).ToList()) _realm.GoAlong(Me, m, false); _march = null; }
+ 
+diff --git a/tests/LivingWorld.Net.Tests/SharedDealings.cs b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+index a03b41d8..59c74c6a 100644
+--- a/tests/LivingWorld.Net.Tests/SharedDealings.cs
++++ b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+@@ -1,3 +1,4 @@
++using System.Reflection;
+ using LivingWorld.Net;
+ using LivingWorld.Sim;
+ 
+@@ -129,8 +130,9 @@ public class SharedDealings
+         finally { File.Delete(file); File.Delete(file + ".players"); }
+     }
+ 
+-    [Fact]
+-    public void TwoGoAlongAgainstTrollsAndShareAndOneWhoLeftDoesNot()
++    /// <summary>What a camp has laid by is what there is to share once those of the village have what they asked for. With none, whoever was there is told so.</summary>
++    [Theory, InlineData(50_000), InlineData(0)]
++    public void TwoGoAlongAgainstTrollsAndShareAndOneWhoLeftDoesNot(long hoard)
+     {
+         for (int seed = 1; seed <= 6; seed++)
+         {
+@@ -140,9 +142,9 @@ public class SharedDealings
+             var page = t.Do(t.A, "use"); if (Find(page, k => k.Id == "muster") is null) continue; t.Do(t.A, "muster"); t.Do(t.A, $"callout:{key}:0"); var m = r.MusterFor(n.S.Id, n.Clan, false); if (m == null || m.Asks < 0) continue; r.CallOut(t.A.Me, n.S.Centre, n.Clan, false, 0);
+             r.CallOut(r.Settle(m.Asks + 5000), n.S.Centre, n.Clan, false, m.Asks + 5000);
+             foreach (var d in new[] { t.A, t.B, c }) { t.Do(d, "close"); t.Do(d, "use"); t.Do(d, "muster"); t.Do(d, $"goalong:{key}:1"); d.Word(); } Assert.Equal(3, m.With.Count); Assert.Contains("2 more strangers", string.Join(" ", t.A.Write()!.Lines.Select(l => l.Text)));
+-            c.Forsake(); Assert.Equal(2, m.With.Count); long a = t.A.Me.Coins, b = t.B.Me.Coins; int won = r.MarchesWon; string said = ""; bool way = false;
+-            for (int h = 0; h < 24 * 8 && !said.Contains("share"); h++) { foreach (var d in new[] { t.A, t.B, c }) { d.At = n.At; t.Wait(d, 2); } way |= t.A.Stands().Way.Contains("trolls"); said += t.A.Word(); t.Turn(); c.Now = t.A.Now; }
+-            if (r.MarchesWon == won) continue; Assert.True(way); Assert.Contains("Your share is", said); Assert.Contains("2 strangers", said); Assert.True(t.A.Me.Coins > a); Assert.Equal(t.A.Me.Coins - a, t.B.Me.Coins - b); Assert.Equal(0, c.Me.Coins); return;
++            c.Forsake(); Assert.Equal(2, m.With.Count); var coins = typeof(Clan).GetMember("Coins", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)[0]; if (coins is FieldInfo q) q.SetValue(r.Clans[n.Clan], hoard); else ((PropertyInfo)coins).SetValue(r.Clans[n.Clan], hoard); long a = t.A.Me.Coins, b = t.B.Me.Coins; int won = r.MarchesWon; string said = ""; bool way = false;
++            for (int h = 0; h < 24 * 8 && said == ""; h++) { foreach (var d in new[] { t.A, t.B, c }) { d.At = n.At; t.Wait(d, 2); } way |= t.A.Stands().Way.Contains("trolls"); said += t.A.Word(); t.Turn(); c.Now = t.A.Now; }
++            if (r.MarchesWon == won) continue; Assert.True(way); Assert.Contains("2 strangers", said); Assert.Contains(t.A.Me.Coins > a ? "Your share is" : "nothing was left to share", said); if (hoard > 0) Assert.True(t.A.Me.Coins > a); Assert.Equal(t.A.Me.Coins - a, t.B.Me.Coins - b); Assert.Equal(0, c.Me.Coins); return;
+         }
+         Assert.Fail("no march was won");
+     }
+-- 
+2.43.0
+

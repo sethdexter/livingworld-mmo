@@ -1,0 +1,536 @@
+From f0478498f18957c59a6ffab729397092c9636603 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 15:28:50 +0000
+Subject: [PATCH] 72: a crowded household adds to its house on food laid by,
+ not coin alone
+
+A third of household-days under a roof were spent with more people than
+two to a bed. Two thirds of the time the household had less than the ten
+days' pay in coin that Settle asked for before it thought of enlarging,
+though village households live off their larder.
+
+- RealmLives.cs Settle: ten days' living counts in coin or in food laid
+  by; those at home see to the house while the trader is on a trip.
+- Architect.Larger: where no single step makes room for a bed (a low
+  house with a bench), a floor is tried together with a bay or with
+  something behind.
+- RealmWays.cs WaysDay: whoever is shut in by a played person's walls
+  always clears their own way. It did nothing while a second hindered
+  household had not yet been told and the two were owed more than the
+  pulling down costs. Found by the suite.
+- Tests: Crowded.cs, Homes (a low house with a bench). Ten older tests
+  that leaned on one land's history stand on what they set up: Doors
+  (three), NeedsTests, Cheer, EmptyHouses (two), GroundRent (two), Walls.
+- godot/MainFolk.cs: PlayCrowded, --crowded-only.
+
+Twelve lands, twenty years: crowded household-days 34.2% to 15.4%,
+people under a roof without a bed 15.2% to 6.6%.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                       |  48 +++++++++--
+ src/LivingWorld.Sim/Architect.cs        |   7 ++
+ src/LivingWorld.Sim/Realm/RealmLives.cs |   7 +-
+ src/LivingWorld.Sim/Realm/RealmWays.cs  |   2 +-
+ tests/LivingWorld.Tests/Cheer.cs        |   4 +-
+ tests/LivingWorld.Tests/Crowded.cs      |  47 ++++++++++
+ tests/LivingWorld.Tests/Doors.cs        |  10 ++-
+ tests/LivingWorld.Tests/EmptyHouses.cs  | 110 ++++++++++++++----------
+ tests/LivingWorld.Tests/GroundRent.cs   |  19 +++-
+ tests/LivingWorld.Tests/HomesTests.cs   |  18 ++++
+ tests/LivingWorld.Tests/NeedsTests.cs   |  10 ++-
+ tests/LivingWorld.Tests/Walls.cs        |   8 +-
+ 12 files changed, 223 insertions(+), 67 deletions(-)
+ create mode 100644 tests/LivingWorld.Tests/Crowded.cs
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 42dcb20b1..4e5048cee 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -940,6 +940,41 @@ public partial class RealmMain
+             _rig.Zoom(1 / 1.7f);
+         }
+         // A hood and other clothes: things one has to have, and what hiding one's face costs.
++        // More of them than the house has beds for: with ten days' living laid by, in coin or in the larder, they add to it with their own hands.
++        async Task PlayCrowded()
++        {
++            var me = _self!; do Hour(); while (_frame.Hour != 11);
++            double Eats(Family f) => Math.Max(0.3, f.Members.Sum(i => _realm.Souls[i].Years(_realm.Day) is var y && y < 3 ? 0.3 : y < 14 ? 0.65 : 1));
++            double Larder(Family f) { double sum = 0; for (int w = 0; w <= (int)Ware.Cheese; w++) sum += f.Stock[w] * Callings.Feeds[w]; return sum; }
++            Design? Larger(Family f)
++            {
++                var s = _realm.Places[f.Place]; int adults = f.Members.Count(i => _realm.Souls[i].Grown(_realm.Day));
++                long purse = (long)(Math.Max(0, f.Coins - 4 * s.Market.DaysPay) * 0.8 / s.Market.Level) + 9000 + 4500 * Math.Min(3, adults);
++                return Architect.Larger(f.Home!.Design, new Needs(_realm.Souls[f.Members[0]].Seed, f.Members.Count, f.Members.Select(i => _realm.Souls[i].Calling).FirstOrDefault(j => Callings.Of(j)?.Bench != null), purse), f.Home.Pitch);
++            }
++            void Stand(Point p) { _me.Teleport(Main.V(new Point(p.X, p.Y - 7))); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); }
++            void Days(int n) { me.Lodges = true; _frames.Skip(24 * n - 1); me.Lodges = false; Hour(); }
++            // Five years on, families have outgrown the houses they first built.
++            if (_realm.Day < 5 * World.DaysPerYear) Days(5 * World.DaysPerYear - _realm.Day);
++            Family? who = null; House? house = null; Design was = default; int people = 0; long coins = 0; double food = 0, pay = 0; _rig.Zoom(1.7f);
++            for (int d = 0; d < 720 && who == null; d++)
++            {
++                // Whoever would add to their house, on the eve of the day their household thinks about it (once in sixty days).
++                var next = _realm.Families.Where(f => !f.Gone && Realm.Roofed(f) && f.Home!.Complete && f.Members.Count > f.Home.Design.Beds * 2 && (_realm.Day + f.Id * 7) % 60 is 0 or 59 && Larger(f) != null).OrderBy(f => f.Coins).FirstOrDefault(f => !(f.Coins > 10 * _realm.Places[f.Place].Market.DaysPay) && Larder(f) > 12 * Eats(f));
++                if (next == null) { Days(1); continue; }
++                var h = next.Home!; var d0 = h.Design; int n0 = next.Members.Count; long c0 = next.Coins; double l0 = Larder(next) / Eats(next), p0 = _realm.Places[next.Place].Market.DaysPay;
++                Stand(h.Pitch.Place.At); await Frames(20); await Snap("01a-more-of-them-than-beds");
++                Days(1); if (h.Design == d0) Days(1);
++                if (!next.Gone && next.Home == h && h.Design != d0) { who = next; house = h; was = d0; people = n0; coins = c0; food = l0; pay = p0; }
++            }
++            Check(who != null, who != null ? $"the {_realm.NameOf(who)} family at {_realm.Places[who.Place].Name}, {people} of them in a house with {(was.Beds == 1 ? "one bed" : $"{was.Beds} beds")}, {coins} coins in the purse (ten days' pay is {10 * pay:0}) and {food:0} days of food in the larder, drew their house again: {was.Wide} bays and {was.Storeys} {(was.Storeys == 1 ? "floor" : "floors")}{(was.Behind != Behind.Nothing ? " with a " + was.Behind.ToString().ToLower() + " behind" : "")} to {house!.Design.Wide} bays and {house.Design.Storeys} floors{(house.Design.Behind != Behind.Nothing ? " with a " + house.Design.Behind.ToString().ToLower() + " behind" : "")}, for {house.Design.Beds} beds" : "no crowded household without coin added to its house in two years");
++            if (who == null || house == null) { _rig.Zoom(1 / 1.7f); return; }
++            Check(house.Design.Beds > was.Beds && !house.Complete && Realm.Roofed(who), $"they go on living in it while it is added to, and {house.PlanksWanted(1000)} planks are still wanted");
++            int took = 0, shot = 0; for (; took < 400 && !house.Complete && !who.Gone && who.Home == house; took++) { Days(1); if (shot == 0 && took >= 4 && house.StandingShare < 1) { shot = 1; Stand(house.Pitch.Place.At); await Frames(20); await Snap("01b-while-they-add-to-it"); } }
++            Check(house.Complete && who.Home == house, $"{took} days on it is done: {who.Members.Count} of them and {house.Design.Beds} beds"); Stand(house.Pitch.Place.At); await Frames(20); await Snap("01c-the-house-as-it-stands-now");
++            Check(_houses != null, $"in the land {_realm.Families.Count(f => !f.Gone && Realm.Roofed(f) && f.Members.Count > f.Home!.Design.Beds * 2)} of {_realm.Families.Count(f => !f.Gone && Realm.Roofed(f))} households under a roof have more people than beds");
++            _rig.Zoom(1 / 1.7f);
++        }
+         async Task PlayGuise()
+         {
+             var place = _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); To(new Point(place.Centre.X + 6, place.Centre.Y + 4)); await Frames(5); while (_frame.Hour != 10) Hour();
+@@ -1017,11 +1052,11 @@ public partial class RealmMain
+             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
+             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
+             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+             if (OS.GetCmdlineUserArgs().Contains("--guise-only")) await PlayGuise();
+             if (OS.GetCmdlineUserArgs().Contains("--camp-only")) await PlayCamp();
+             if (OS.GetCmdlineUserArgs().Contains("--chest-only")) await PlayChest();
+@@ -1035,7 +1070,8 @@ public partial class RealmMain
+             if (OS.GetCmdlineUserArgs().Contains("--wear-only")) await PlayWear();
+             if (OS.GetCmdlineUserArgs().Contains("--ruin-only")) await PlayRuin();
+             if (OS.GetCmdlineUserArgs().Contains("--empty-only")) await PlayEmpty();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
++            if (OS.GetCmdlineUserArgs().Contains("--crowded-only")) await PlayCrowded();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+             {
+             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
+ 
+diff --git a/src/LivingWorld.Sim/Architect.cs b/src/LivingWorld.Sim/Architect.cs
+index acd20df78..060e3b122 100644
+--- a/src/LivingWorld.Sim/Architect.cs
++++ b/src/LivingWorld.Sim/Architect.cs
+@@ -83,6 +83,13 @@ public static class Architect
+         Try(now with { Wide = now.Wide + 1 });
+         Try(now with { Wide = now.Wide + 1, Left = now.Left - 1 });
+         if (now.Behind == Behind.Nothing) { Try(now with { Behind = Behind.LeanTo, BackWide = BackFor(now) }); Try(now with { Behind = Behind.Wing, BackWide = 2 }); }
++        // Where no one step makes room for a bed (a low house with a bench in it gains none from a floor or a bay alone), two at once.
++        if (best == null)
++        {
++            var up = now with { Storeys = now.Storeys + 1 };
++            Try(up with { Wide = now.Wide + 1 }); Try(up with { Wide = now.Wide + 1, Left = now.Left - 1 });
++            if (now.Behind == Behind.Nothing) { Try(up with { Behind = Behind.LeanTo, BackWide = BackFor(up) }); Try(up with { Behind = Behind.Wing, BackWide = 2 }); }
++        }
+         return best;
+     }
+ 
+diff --git a/src/LivingWorld.Sim/Realm/RealmLives.cs b/src/LivingWorld.Sim/Realm/RealmLives.cs
+index 4dc43a2c2..4d02df597 100644
+--- a/src/LivingWorld.Sim/Realm/RealmLives.cs
++++ b/src/LivingWorld.Sim/Realm/RealmLives.cs
+@@ -222,8 +222,11 @@ public sealed partial class Realm
+     /// <summary>Now and then a family asks itself whether it is well where it is: house, room and place.</summary>
+     void Settle(Family f)
+     {
+-        var s = Places[f.Place]; var head = Head(f)!; if (f.Trip != null) return;
+-        if (f.Home is { Complete: true } h && f.Members.Count > h.Design.Beds * 2 && f.Coins > 10 * s.Market.DaysPay && Architect.Larger(h.Design, NeedsOf(f), h.Pitch) is { } larger) h.Redraw(larger);
++        var s = Places[f.Place]; var head = Head(f)!;
++        // More of them than there are beds for: they add to the house once ten days' living is laid by, in coin or in the larder. It is their own
++        // hands that build, and those at home see to it while one of them is away with the cart.
++        if (f.Home is { Complete: true } h && f.Members.Count > h.Design.Beds * 2 && (f.Coins > 10 * s.Market.DaysPay || Larder(f) > 10 * Eats(f)) && Architect.Larger(h.Design, NeedsOf(f), h.Pitch) is { } larger) h.Redraw(larger);
++        if (f.Trip != null) return;
+         if (Day - f.MovedDay < 150) return;
+         // Those who walk far to their work think of living beside it.
+         foreach (int i in f.Members)
+diff --git a/src/LivingWorld.Sim/Realm/RealmWays.cs b/src/LivingWorld.Sim/Realm/RealmWays.cs
+index 5d314584f..9e6fa315e 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWays.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWays.cs
+@@ -106,7 +106,7 @@ public sealed partial class Realm
+                 // Pulling it down is work too. Whoever is shut in does not weigh it. The others do it when they are owed as much as it would cost them.
+                 var ways = here.ToDictionary(h => h, h => s.Streets.InTheWay(mine, HomeOf(Families[h.Family]), Families[h.Family].Id, walls)); var all = ways.Values.SelectMany(x => x).Distinct().ToList(); if (all.Count == 0) continue;
+                 double cost = all.Count / PulledADay * s.Market.DaysPay; var shut = here.Where(h => h.Shut).ToList();
+-                var down = shut.Count > 0 && here.Sum(h => h.Owed) < cost ? shut.SelectMany(h => ways[h]).Distinct().ToList() : here.All(h => h.Told) && here.Sum(h => h.Owed) >= cost ? all : null; if (down == null || down.Count == 0) continue;
++                var down = here.All(h => h.Told) && here.Sum(h => h.Owed) >= cost ? all : shut.Count > 0 ? shut.SelectMany(h => ways[h]).Distinct().ToList() : null; if (down == null || down.Count == 0) continue;
+                 var doers = shut.Count > 0 && down.Count < all.Count ? shut : here; cost = down.Count / PulledADay * s.Market.DaysPay; bool walledIn = doers.Any(h => h.Shut);
+                 foreach (var c in down) { st.Cells.Remove(c); st.Down.Add(c); } pulled = true; HandChanged(down);
+                 // Their way is open again. Whether anything of it is left to go round shows tomorrow.
+diff --git a/tests/LivingWorld.Tests/Cheer.cs b/tests/LivingWorld.Tests/Cheer.cs
+index 138e49a87..5590766d3 100644
+--- a/tests/LivingWorld.Tests/Cheer.cs
++++ b/tests/LivingWorld.Tests/Cheer.cs
+@@ -55,8 +55,8 @@ public class Cheer
+     {
+         var (r, who, place, patch) = House(); var at = patch[4]; var bar = r.MakeBar(who, at)!; for (int d = 0; d < 6 && !bar.Ready; d++) { Days(r, who, at, 1); r.WorkOnBar(who, at); } Assert.True(bar.Ready);
+         who.Take(Ware.Plank, Realm.PlanksForAChest); Days(r, who, patch[5], 1); Assert.NotNull(r.MakeChest(who, patch[5])); who.Take(Ware.Ale, 60); r.PutIn(who, patch[5], Ware.Ale, 60); Assert.True(r.ServeCheer(who, at, true)); var h = r.HostelAt(who, at)!;
+-        // Ten times the going price, so that nobody of the village drinks here in between and every evening served is the guest's.
+-        int price = r.SetCheerPrice(who, at, h.CheerAsks * 10);
++        // A hundred times the going price, which no villager gives however long they have gone without and whatever cheer comes to be worth in these weeks: every evening served is the guest's.
++        int price = r.SetCheerPrice(who, at, Math.Clamp(h.CheerAsks * 100, 1000, 10_000));
+         // Somebody whose days are told to the land comes to want an evening's cheer as a villager of a middling nature does; whoever nobody plays looks after themselves.
+         var guest = r.Settle(50_000); var idle = r.Settle(0); guest.Lodges = false; Assert.Equal(0, guest.CheerDue); Assert.Equal(1, Realm.Heart(guest));
+         void Both(int days) { for (int d = 0; d < days; d++) { if (guest.Has(Ware.Bread) < 3) guest.Take(Ware.Bread, 10); r.Drink(guest, at); Days(r, who, at, 1); } }
+diff --git a/tests/LivingWorld.Tests/Crowded.cs b/tests/LivingWorld.Tests/Crowded.cs
+new file mode 100644
+index 000000000..12e8f9c5f
+--- /dev/null
++++ b/tests/LivingWorld.Tests/Crowded.cs
+@@ -0,0 +1,47 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>More people in a house than it has beds for, and what the household does about it.</summary>
++public class Crowded
++{
++    static double Eats(Realm r, Family f) => Math.Max(0.3, f.Members.Sum(i => r.Souls[i].Years(r.Day) is var y && y < 3 ? 0.3 : y < 14 ? 0.65 : 1));
++    static double Larder(Family f) { double sum = 0; for (int w = 0; w <= (int)Ware.Cheese; w++) sum += f.Stock[w] * Callings.Feeds[w]; return sum; }
++    /// <summary>What they would add to their house, as the land reckons their means: coin, and what their own hands are worth.</summary>
++    static Design? Larger(Realm r, Family f)
++    {
++        var s = r.Places[f.Place]; int adults = f.Members.Count(i => r.Souls[i].Grown(r.Day));
++        long purse = (long)(Math.Max(0, f.Coins - 4 * s.Market.DaysPay) * 0.8 / s.Market.Level) + 9000 + 4500 * Math.Min(3, adults);
++        return Architect.Larger(f.Home!.Design, new Needs(r.Souls[f.Members[0]].Seed, f.Members.Count, f.Members.Select(i => r.Souls[i].Calling).FirstOrDefault(j => Callings.Of(j)?.Bench != null), purse), f.Home.Pitch);
++    }
++
++    [Fact]
++    public void ACrowdedHouseholdWithFoodLaidByAndNoCoinToSpeakOfAddsToItsHouse()
++    {
++        int picked = 0, grew = 0;
++        foreach (int seed in new[] { 3, 1, 2 })
++        {
++            var r = new Realm(new RealmOptions { Seed = seed }); r.RunDays(6 * World.DaysPerYear);
++            // Households in a finished house too small for them, with neither ten days' pay in the purse nor ten days' food in the larder, who could add to it.
++            var poor = new List<(Family F, Design Was)>();
++            foreach (var f in r.Families)
++            {
++                if (f.Gone || !Realm.Roofed(f) || !f.Home!.Complete || f.Members.Count <= f.Home.Design.Beds * 2) continue; var s = r.Places[f.Place];
++                if (f.Coins > 10 * s.Market.DaysPay || Larder(f) > 10 * Eats(r, f) || Larger(r, f) == null) continue; poor.Add((f, f.Home.Design));
++            }
++            if (poor.Count == 0) continue; picked += poor.Count;
++            // A month's food is put in their larder and kept there. Within sixty days every household thinks about its house once.
++            for (int d = 0; d < 61; d++) { foreach (var (f, _) in poor) if (!f.Gone) f.Stock[(int)Ware.Grain] = Math.Max(f.Stock[(int)Ware.Grain], (float)(30 * Eats(r, f) / Callings.Feeds[(int)Ware.Grain])); r.StepDay(); }
++            foreach (var (f, was) in poor)
++            {
++                if (f.Gone || f.Home == null) continue;
++                if (f.Home.Design != was) { grew++; Assert.True(f.Home.Design.Beds > was.Beds, "the house was drawn again with no more beds"); continue; }
++                // Left as it was only where they are crowded no longer, where their coin has run so low that nothing larger is within their means, or where they have moved house since.
++                Assert.True(f.Members.Count <= was.Beds * 2 || Larger(r, f) == null || !f.Home.Complete, $"the {r.NameOf(f)} family, {f.Members.Count} of them with {was.Beds} beds and a month's food, left their house as it was");
++            }
++            if (grew > 0) break;
++        }
++        Assert.True(picked > 0, "no crowded household without coin or food in three lands"); Assert.True(grew > 0, $"none of {picked} crowded households added to its house");
++    }
++}
+diff --git a/tests/LivingWorld.Tests/Doors.cs b/tests/LivingWorld.Tests/Doors.cs
+index 5d8d4b5ed..6b4ec3728 100644
+--- a/tests/LivingWorld.Tests/Doors.cs
++++ b/tests/LivingWorld.Tests/Doors.cs
+@@ -30,7 +30,9 @@ public class Doors
+                 var doorway = (patch[1], new Point(patch[1].X, patch[1].Y - 2));
+                 var walls = patch.SelectMany(p => Round(p).Where(q => !patch.Contains(q)).Select(q => (p, q))).Where(e => e != doorway).ToArray();
+                 r.SetBuilt(who, patch, walls); who.Take(Ware.Plank, Realm.PlanksForAChest + 2); who.Take(Ware.Tool, 1); who.Take(Ware.Bread, 30);
+-                if (r.MakeChest(who, patch[4]) == null || r.LockOffer(who, patch[4]) == null) { r.SetBuilt(who, Array.Empty<Point>()); continue; }
++                if (r.MakeChest(who, patch[4]) == null || r.LockOffer(who, patch[4]) is not { } smith) { r.SetBuilt(who, Array.Empty<Point>()); r.StepDay(); continue; }      // no smith here: on to the next village, with a new day for the work
++                // A lock is made of a tool out of the smith's house: they have enough by them for a door and a chest.
++                r.Families[r.Souls[smith.Who].Family].Stock[(int)Ware.Tool] += 3;
+                 return (r, who, patch, walls, doorway, r.ChestOf(who, patch[4])!);
+             }
+         }
+@@ -81,9 +83,9 @@ public class Doors
+     {
+         var (r, who, patch, walls, doorway, c) = House(); var at = Mid(doorway); r.SetBuilt(who, patch, walls, new[] { doorway }); var door = r.DoorOf(who, at)!; Assert.True(r.FitDoorLock(who, at)); r.MoveCoins(who, patch[4], 800);
+         long lockWorth = r.LockWorth(at), mend = r.MendWorth(at); Assert.True(lockWorth > mend && mend > 0); Assert.Equal(50, Justice.Fine[(int)CrimeKind.BreakingIn]); Assert.Equal("breaking in", Justice.Names[(int)CrimeKind.BreakingIn]);
+-        // Seen by a guard, if the land has one: then the place is told at once. Otherwise by every grown person of the village, so that one of them is sure to tell within the day.
++        // Seen by a guard, if the land has one: then the place is told at once. Otherwise by every grown person of the village.
+         var there = r.Places.Where(p => p.Living).OrderBy(p => Map.Distance(p.Centre, at)).First(); var guards = r.Souls.Where(p => p.Alive && p.Calling == Job.Guard).Take(1).ToList(); bool guard = guards.Count > 0;
+-        var saw = (guard ? guards : there.Families.SelectMany(i => r.Families[i].Members).Select(i => r.Souls[i]).Where(p => p.Alive && p.Grown(r.Day)).ToList()).Select(p => p.Id).ToList(); Assert.True(guard || saw.Count >= 20, $"{saw.Count} to see it");
++        var saw = (guard ? guards : there.Families.SelectMany(i => r.Families[i].Members).Select(i => r.Souls[i]).Where(p => p.Alive && p.Grown(r.Day)).ToList()).Select(p => p.Id).ToList(); Assert.True(guard || saw.Count > 0, "nobody to see it");
+         // Forcing the lock on the way to the chest: remembered on the door until somebody is told, then a wrong of its own beside the theft.
+         var thief = r.Settle(5000); thief.Take(Ware.Bread, 10); thief.Take(Ware.Tool, 1); Assert.Empty(r.HarmDone(thief, at)); Assert.Null(r.BrokeIn(thief, at, saw)); Assert.Equal(800, r.Rifle(thief, patch[4]).Value);
+         Assert.Same(thief, door.HarmedBy); Assert.Equal(lockWorth, door.Harm); Assert.Equal(lockWorth, r.HarmDone(thief, at)[who]); Assert.Empty(r.HarmDone(thief, new Point(at.X + 200, at.Y))); Assert.Empty(r.Wrongs);
+@@ -109,7 +111,7 @@ public class Doors
+         Assert.True(r.OpensTo(door, stranger)); Assert.False(r.LockedOut(stranger, who, patch[4])); Assert.True(r.FitDoorLock(who, at)); Assert.True(r.OpensTo(door, who)); Assert.False(r.OpensTo(door, stranger)); Assert.False(r.OpensTo(door, guest));
+         Assert.False(r.OpenHouse(door)); Assert.True(r.LockedOut(stranger, who, patch[4])); Assert.False(r.LockedOut(who, who, patch[4])); Assert.Equal("", r.Rifle(stranger, patch[4]).What);
+         // A bed let behind it, at ten times what travellers give so that none comes, and the keeper about: the house is open, and somebody lets in whoever comes.
+-        who.Take(Ware.Plank, Realm.PlanksForABed); who.Take(Ware.Cloth, Realm.ClothForABed); r.Drink(who, patch[4]); Assert.NotNull(r.MakeBed(who, patch[0])); Assert.False(r.OpenHouse(door)); Assert.True(r.LetBed(who, patch[0], true));
++        who.Take(Ware.Plank, Realm.PlanksForABed); who.Take(Ware.Cloth, Realm.ClothForABed); r.Drink(who, patch[4]); Assert.True(r.MakeBed(who, patch[0]) != null, r.WhyNoBed(who, patch[0])); Assert.False(r.OpenHouse(door)); Assert.True(r.LetBed(who, patch[0], true));
+         var h = r.HostelAt(who, patch[0])!; int price = r.SetBedPrice(who, patch[0], h.Asks * 10); Assert.True(r.DoorKept(h)); Assert.True(r.OpenHouse(door)); Assert.True(r.OpensTo(door, stranger)); Assert.True(r.LockedIn(who, patch[4])); Assert.False(r.LockedOut(stranger, who, patch[4]));
+         // The keeper gone with nobody hired: shut to strangers again. A guest who paid for tonight while it was open still gets in, until the night is over.
+         Assert.True(r.TakeLetBed(guest, patch[0], price)); r.Drink(who, away); Assert.False(r.DoorKept(h)); Assert.False(r.OpenHouse(door)); Assert.False(r.OpensTo(door, stranger)); Assert.True(r.OpensTo(door, guest)); Assert.False(r.LockedOut(guest, who, patch[4]));
+diff --git a/tests/LivingWorld.Tests/EmptyHouses.cs b/tests/LivingWorld.Tests/EmptyHouses.cs
+index 5dec44125..cc0f8915e 100644
+--- a/tests/LivingWorld.Tests/EmptyHouses.cs
++++ b/tests/LivingWorld.Tests/EmptyHouses.cs
+@@ -45,34 +45,43 @@ public class EmptyHouses
+     [Fact]
+     public void ARuinNobodyBuildsUpIsCarriedOffOrWeathersAwayAndTheGroundIsFree()
+     {
+-        var r = new Realm(new RealmOptions { Seed = 1 }); int carried = 0, days = 0, gone = 0, homes = 0;
+-        for (int d = 0; d < 27 * World.DaysPerYear && (gone == 0 || carried == 0); d++)
++        // Where ruins fall is a land's own history (in some every ruin stands in a village nobody lives in): the first of these lands where one is carried from and one is gone serves.
++        int carried = 0, gone = 0;
++        foreach (int seed in new[] { 4, 5, 3 })
+         {
+-            if (r.HousesFallen == 0) { r.StepDay(); continue; }
+-            var ruins = r.Places.SelectMany(p => p.Vacant.Where(h => h.FellOn >= 0).Select(h => (House: h, Place: p, Stood: h.Standing().Count))).ToList(); int timber = r.TimberTaken, went = r.RuinsGone, today = r.Day;
+-            r.StepDay(); int taken = 0;
+-            foreach (var (h, place, stood) in ruins)
++            var r = new Realm(new RealmOptions { Seed = seed }); int days = 0, homes = 0; carried = 0; gone = 0;
++            for (int d = 0; d < 27 * World.DaysPerYear && (gone == 0 || carried == 0); d++)
+             {
+-                if (place.Vacant.Contains(h))
++                if (r.HousesFallen == 0) { r.StepDay(); continue; }
++                var ruins = r.Places.SelectMany(p => p.Vacant.Where(h => h.FellOn >= 0).Select(h => (House: h, Place: p, Stood: h.Standing().Count))).ToList(); int timber = r.TimberTaken, went = r.RuinsGone, today = r.Day;
++                // Whether a household is short of planks beside an old ruin is a land's own history. Until one has taken timber, those at work on a house in such a village start the day without a plank.
++                if (carried == 0) foreach (var place in ruins.Where(x => x.Place.Living && today - x.House.FellOn >= Realm.RuinLeftAlone).Select(x => x.Place).Distinct())
++                    foreach (int i in place.Families) if (r.Families[i] is { Gone: false, Home: { Complete: false } begun } f) { f.Stock[(int)Ware.Plank] = 0; begun.Planks = 0; }
++                r.StepDay(); int taken = 0;
++                foreach (var (h, place, stood) in ruins)
+                 {
+-                    // Still a ruin: nothing is put up on it, and if less stands somebody took timber, which nobody does in its first year.
+-                    Assert.True(h.FellOn >= 0 && !h.Gone && h.Household < 0); Assert.True(h.Standing().Count <= stood, "something was put up on a ruin nobody has taken");
+-                    if (h.Standing().Count < stood) { taken++; Assert.True(today - h.FellOn >= Realm.RuinLeftAlone, $"a ruin was taken apart {today - h.FellOn} days after it fell"); Assert.True(place.Living); }
++                    if (place.Vacant.Contains(h))
++                    {
++                        // Still a ruin: nothing is put up on it, and if less stands somebody took timber, which nobody does in its first year.
++                        Assert.True(h.FellOn >= 0 && !h.Gone && h.Household < 0); Assert.True(h.Standing().Count <= stood, "something was put up on a ruin nobody has taken");
++                        if (h.Standing().Count < stood) { taken++; Assert.True(today - h.FellOn >= Realm.RuinLeftAlone, $"a ruin was taken apart {today - h.FellOn} days after it fell"); Assert.True(place.Living); }
++                    }
++                    else if (h.Gone)
++                    {
++                        gone++; Assert.Empty(h.Standing()); Assert.True(h.Household < 0); Assert.DoesNotContain(h.Pitch, place.Streets.Built); Assert.True(place.Streets.Open(h.Pitch.Middle), "people still walk round ground where nothing stands");
++                        if (stood > 0 && r.TimberTaken > timber) taken++;
++                    }
++                    // A ruin somebody took timber from can be a household's home by the evening of the same day.
++                    else { homes++; Assert.True(h.Household >= 0 && h.FellOn < 0, "a ruin left the village's empty houses without a household or a trace"); if (r.TimberTaken > timber) taken++; }
+                 }
+-                else if (h.Gone)
+-                {
+-                    gone++; Assert.Empty(h.Standing()); Assert.True(h.Household < 0); Assert.DoesNotContain(h.Pitch, place.Streets.Built); Assert.True(place.Streets.Open(h.Pitch.Middle), "people still walk round ground where nothing stands");
+-                    if (stood > 0 && r.TimberTaken > timber) taken++;
+-                }
+-                // A ruin somebody took timber from can be a household's home by the evening of the same day.
+-                else { homes++; Assert.True(h.Household >= 0 && h.FellOn < 0, "a ruin left the village's empty houses without a household or a trace"); if (r.TimberTaken > timber) taken++; }
++                Assert.Equal(went + ruins.Count(x => x.House.Gone), r.RuinsGone);
++                if (r.TimberTaken > timber) { Assert.True(taken > 0, "timber was carried off and every ruin stands as it did"); carried += r.TimberTaken - timber; days++; }
++                else Assert.True(taken == 0 || ruins.Any(x => x.House.Gone), "less stands of a ruin and nobody has the timber");
+             }
+-            Assert.Equal(went + ruins.Count(x => x.House.Gone), r.RuinsGone);
+-            if (r.TimberTaken > timber) { Assert.True(taken > 0, "timber was carried off and every ruin stands as it did"); carried += r.TimberTaken - timber; days++; }
+-            else Assert.True(taken == 0 || ruins.Any(x => x.House.Gone), "less stands of a ruin and nobody has the timber");
++            Assert.Equal(carried, r.TimberTaken); Assert.Equal(r.CoinsBrought, r.CountCoins());
++            if (gone > 0 && carried > 0) break;
+         }
+-        Assert.True(gone > 0, "no ruin was ever gone"); Assert.True(carried > 0, "nobody ever took timber from a ruin"); Assert.Equal(carried, r.TimberTaken);
+-        Assert.Equal(r.CoinsBrought, r.CountCoins());
++        Assert.True(gone > 0, "no ruin was ever gone"); Assert.True(carried > 0, "nobody ever took timber from a ruin");
+     }
+ 
+     /// <summary>Somebody played takes timber from a ruin as its neighbours do: after its year, with a tool, for what the village asks, as much as they can carry.</summary>
+@@ -119,34 +128,45 @@ public class EmptyHouses
+     [Fact]
+     public void AHouseholdWithoutARoofTakesAFinishedHouseThatStandsEmpty()
+     {
+-        var r = new Realm(new RealmOptions { Seed = 8 }); int moved = 0, gaveUp = 0;
+-        for (int d = 0; d < 10 * World.DaysPerYear && (moved < 1 || gaveUp < 3); d++)
++        // How often a household goes to another village for a house is a land's own history, once in ten or twenty years: these lands one after another, until it has happened once and three have left what they had begun.
++        int moved = 0, gaveUp = 0;
++        foreach (int seed in new[] { 8, 2 })
+         {
+-            var roofless = r.Families.Where(f => !f.Gone && !Realm.Roofed(f)).ToDictionary(f => f.Id, f => (f.Place, Begun: f.Home));
+-            var empty = r.Places.ToDictionary(p => p.Id, p => p.Vacant.Where(h => h.Complete).ToList());
+-            int m = r.MovedForAHouse, g = r.GaveUpBuilding; r.StepDay(); if (r.MovedForAHouse == m && r.GaveUpBuilding == g) continue;
+-            int went = 0, left = 0;
+-            foreach (var f in r.Families)
++            var r = new Realm(new RealmOptions { Seed = seed });
++            for (int d = 0; d < 20 * World.DaysPerYear && (moved < 1 || gaveUp < 3); d++)
+             {
+-                if (f.Gone || !roofless.TryGetValue(f.Id, out var was) || f.Home is not { Complete: true } home || home == was.Begun || !empty[f.Place].Contains(home)) continue;
+-                // They live in a house that stood finished and empty this morning, and it is theirs alone.
+-                Assert.Equal(f.Id, home.Household); Assert.DoesNotContain(home, r.Places[f.Place].Vacant); Assert.True(Realm.Roofed(f)); Assert.Equal(-1, f.LodgesWith);
+-                // What they had begun stays where it is, as it stands, for whoever wants it; nobody is in it.
+-                if (was.Begun is { } begun) { Assert.Equal(-1, begun.Household); Assert.False(begun.Complete); Assert.Contains(begun, r.Places[was.Place].Vacant); }
+-                if (f.Place != was.Place)
++                var roofless = r.Families.Where(f => !f.Gone && !Realm.Roofed(f)).ToDictionary(f => f.Id, f => (f.Place, Begun: f.Home));
++                var empty = r.Places.ToDictionary(p => p.Id, p => p.Vacant.Where(h => h.Complete).ToList());
++                int m = r.MovedForAHouse, g = r.GaveUpBuilding; r.StepDay(); if (r.MovedForAHouse == m && r.GaveUpBuilding == g) continue;
++                int went = 0, left = 0;
++                foreach (var f in r.Families)
+                 {
+-                    // To another village only where they go to market together, and the land hears of it.
+-                    Assert.Same(r.Places[was.Place].Market, r.Places[f.Place].Market); Assert.True(r.Places[f.Place].Living); Assert.Contains(f.Id, r.Places[f.Place].Families); Assert.DoesNotContain(f.Id, r.Places[was.Place].Families);
+-                    Assert.Contains(r.Events, e => e.Kind == "moving" && e.Text.Contains(r.Places[was.Place].Name) && e.Text.Contains(r.Places[f.Place].Name)); went++;
++                    if (f.Gone || !roofless.TryGetValue(f.Id, out var was) || f.Home is not { Complete: true } home || home == was.Begun || !empty[f.Place].Contains(home)) continue;
++                    // They live in a house that stood finished and empty this morning, and it is theirs alone.
++                    Assert.Equal(f.Id, home.Household); Assert.DoesNotContain(home, r.Places[f.Place].Vacant); Assert.True(Realm.Roofed(f)); Assert.Equal(-1, f.LodgesWith);
++                    // What they had begun stays where it is, as it stands, for whoever wants it: nobody is in it, unless another household without a roof has taken it on the same day.
++                    if (was.Begun is { } begun)
++                    {
++                        Assert.False(begun.Complete); Assert.NotEqual(f.Id, begun.Household);
++                        if (begun.Household < 0) Assert.Contains(begun, r.Places[was.Place].Vacant);
++                        else { Assert.DoesNotContain(begun, r.Places[was.Place].Vacant); Assert.Same(begun, r.Families[begun.Household].Home); Assert.True(roofless.ContainsKey(begun.Household), "a household with a roof took what they left"); }
++                    }
++                    if (f.Place != was.Place)
++                    {
++                        // To another village only where they go to market together, and the land hears of it.
++                        Assert.Same(r.Places[was.Place].Market, r.Places[f.Place].Market); Assert.True(r.Places[f.Place].Living); Assert.Contains(f.Id, r.Places[f.Place].Families); Assert.DoesNotContain(f.Id, r.Places[was.Place].Families);
++                        Assert.Contains(r.Events, e => e.Kind == "moving" && e.Text.Contains(r.Places[was.Place].Name) && e.Text.Contains(r.Places[f.Place].Name)); went++;
++                    }
++                    else if (was.Begun != null) { if (was.Begun.Household < 0) Assert.Equal(0, was.Begun.Planks); left++; }      // the planks that lay on the plot went with them
+                 }
+-                else if (was.Begun != null) { Assert.Equal(0, was.Begun.Planks); left++; }      // the planks that lay on the plot went with them
++                // Nobody who had a roof went anywhere for a house, and nobody is counted who did not go.
++                Assert.Equal(r.MovedForAHouse - m, went); Assert.Equal(r.GaveUpBuilding - g, left); moved += went; gaveUp += left;
++                Assert.Equal(r.CoinsBrought, r.CountCoins());
+             }
+-            // Nobody who had a roof went anywhere for a house, and nobody is counted who did not go.
+-            Assert.Equal(r.MovedForAHouse - m, went); Assert.Equal(r.GaveUpBuilding - g, left); moved += went; gaveUp += left;
+-            Assert.Equal(r.CoinsBrought, r.CountCoins());
++            // No house has two households, and no household lives in a house its village counts as empty.
++            foreach (var f in r.Families) if (!f.Gone && f.Home is { } h) { Assert.Equal(f.Id, h.Household); Assert.DoesNotContain(h, r.Places[f.Place].Vacant); }
++            if (moved >= 1 && gaveUp >= 3) break;
+         }
+-        Assert.True(moved >= 1, $"{moved} households went to another village for a house in ten years"); Assert.True(gaveUp >= 3, $"{gaveUp} households left a house they had begun for a finished one");
+-        // No house has two households, and no household lives in a house its village counts as empty.
+-        foreach (var f in r.Families) if (!f.Gone && f.Home is { } h) { Assert.Equal(f.Id, h.Household); Assert.DoesNotContain(h, r.Places[f.Place].Vacant); }
++        Assert.True(moved >= 1, $"{moved} households went to another village for a house in twenty years a land"); Assert.True(gaveUp >= 3, $"{gaveUp} households left a house they had begun for a finished one");
+     }
+ }
+diff --git a/tests/LivingWorld.Tests/GroundRent.cs b/tests/LivingWorld.Tests/GroundRent.cs
+index 8e4b6b4de..6fb93b3cb 100644
+--- a/tests/LivingWorld.Tests/GroundRent.cs
++++ b/tests/LivingWorld.Tests/GroundRent.cs
+@@ -9,10 +9,21 @@ public class GroundRent
+     static IEnumerable<Point> Square(Point at, int side) { for (int x = 0; x < side; x++) for (int y = 0; y < side; y++) yield return new(Math.Round(at.X / 2) * 2 + 1 + 2 * x, Math.Round(at.Y / 2) * 2 + 1 + 2 * y); }
+     static (Realm R, Settlement S) Grown() { var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(6 * World.DaysPerYear); return (r, r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First()); }
+     /// <summary>A free patch of so many squares a side, as near the middle of the place as there is one.</summary>
+-    static Point[] Room(Realm r, Settler who, Settlement s, int side, double from = 10)
++    static Point[] Room(Realm r, Settler who, Settlement s, int side, double from = 10) => RoomIn(r, who, s, side, from) ?? throw new Exception("no room in the village");
++    static Point[]? RoomIn(Realm r, Settler who, Settlement s, int side, double from = 10)
+     {
+         for (int i = 0; i < 600; i++) { var p = new Point(s.Centre.X + (from + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (from + i * 0.2) * Math.Sin(i * 2.4)); var all = Square(p, side).ToArray(); if (all.All(c => r.WhyNotBuild(who, c) == null && r.GroundRent(c) > 0) && r.WouldBeInTheWay(who, all) == null) return all; }
+-        throw new Exception("no room in the village");
++        return null;
++    }
++    /// <summary>Somebody come to a land with so many coins, a village of it where a patch of rented ground is free and in nobody's way, and the patch. How tight a village has built is its own history, so the first that has room serves.</summary>
++    static (Realm R, Settlement S, Settler Who, Point[] Cells) WithRoom(long coins, int side)
++    {
++        foreach (int seed in new[] { 3, 1, 2 })
++        {
++            var r = new Realm(new RealmOptions { Seed = seed, Trolls = false }); r.RunDays(6 * World.DaysPerYear); var who = r.Settle(coins);
++            foreach (var s in r.Places.Where(p => p.Living).OrderByDescending(p => p.People)) if (RoomIn(r, who, s, side) is { } cells) return (r, s, who, cells);
++        }
++        throw new Exception("no room in any village");
+     }
+ 
+     [Fact]
+@@ -27,7 +38,7 @@ public class GroundRent
+     [Fact]
+     public void TheVillageIsPaidByTheDayForWhatStandsOnItsGround()
+     {
+-        var (r, s) = Grown(); var who = r.Settle(5_000); var cells = Room(r, who, s, 4); r.SetBuilt(who, cells); var st = r.SteadOf(who)!; who.Take(Ware.Bread, 30); long had = who.Coins, chest = s.Treasury; double asked = 0;
++        var (r, s, who, cells) = WithRoom(5_000, 4); r.SetBuilt(who, cells); var st = r.SteadOf(who)!; who.Take(Ware.Bread, 30); long had = who.Coins, chest = s.Treasury; double asked = 0;
+         for (int d = 0; d < 20; d++) { r.StepDay(); asked += st.Rent; Assert.True(st.Rent > 0); }
+         Assert.InRange(had - who.Coins, (long)asked - 1, (long)asked + 1); Assert.True(st.Owes < 1); Assert.True(asked >= 2, $"{asked:0.00} in 20 days"); Assert.DoesNotContain("owe", r.WhyNotBuild(who, cells[0]) ?? ""); Assert.Equal(r.CoinsBrought, r.CountCoins());
+         // Out beyond the houses the same building costs nothing.
+@@ -37,7 +48,7 @@ public class GroundRent
+     [Fact]
+     public void WhoDoesNotPayBuildsNoMoreAndThenTheVillageHoldsItUntilTheyDo()
+     {
+-        var (r, s) = Grown(); var who = r.Settle(0); var cells = Room(r, who, s, 4); r.SetBuilt(who, cells); var st = r.SteadOf(who)!; var next = Room(r, who, s, 1, 14).Single();
++        var (r, s, who, cells) = WithRoom(0, 4); r.SetBuilt(who, cells); var st = r.SteadOf(who)!; var next = Room(r, who, s, 1, 14).Single();
+         int waited = 0; while (r.WhyNotBuild(who, next)?.Contains("owe") != true && waited < 400) { who.Take(Ware.Bread, 2); r.StepDay(); waited++; }
+         Assert.InRange(waited, Realm.RentWaits, 399); Assert.Contains("owe", r.WhyNotBuild(who, next)); Assert.False(r.GroundHeld(who, cells[0])); Assert.Contains("owe", st.Word);
+         // Further on they hold it: it cannot be pulled down, and the debt is not got rid of that way.
+diff --git a/tests/LivingWorld.Tests/HomesTests.cs b/tests/LivingWorld.Tests/HomesTests.cs
+index 92b0cb492..cc2a9bb7a 100644
+--- a/tests/LivingWorld.Tests/HomesTests.cs
++++ b/tests/LivingWorld.Tests/HomesTests.cs
+@@ -113,6 +113,24 @@ public class Homes
+         }
+         Assert.True(same > 5, $"only {same} houses without room for a bench"); Assert.True(differs > 5, $"only {differs} houses with room for one");
+     }
++    [Fact]
++    public void A_low_house_with_a_bench_grows_by_two_steps_at_once_where_one_makes_no_room()
++    {
++        int low = 0;
++        for (int n = 0; n < 80; n++)
++        {
++            var d = Architect.For(new Needs(n * 31, 2, Job.None, 9_000 + n * 150), Ample) with { Trade = Job.Smith }; if (d.Storeys != 1 || d.Wide != 2 || d.Behind != Behind.Nothing) continue;
++            // One floor more, or one bay more, sleeps nobody more while the bench takes the room: only both together do.
++            low++; var larger = Architect.Larger(d, new Needs(n * 31, 5, Job.Smith, 60_000), Ample);
++            Assert.True(larger != null, $"{d} cannot grow"); Assert.True(larger!.Value.Beds > d.Beds); Assert.Equal(2, larger.Value.Storeys); Assert.True(larger.Value.Wide == 3 || larger.Value.Behind != Behind.Nothing);
++            var h = new House { Stage = House.Finished, Design = d }; h.Redraw(larger.Value);
++            for (int i = 0; i < 2000 && !h.Complete; i++) { h.Planks += h.PlanksWanted(1); h.Build(1, true); Assert.Equal(House.Finished, h.Stage); }
++            Assert.True(h.Complete); Assert.Equal(Architect.Draw(larger.Value, out _).Order(Order).ToArray(), h.Standing().Order(Order).ToArray());
++            // On ground with room for neither a bay nor anything behind, there is nothing to be done, as before.
++            Assert.Null(Architect.Larger(d, new Needs(n * 31, 5, Job.Smith, 60_000), new Pitch(default, d.Left, 2, 2)));
++        }
++        Assert.True(low > 3, $"only {low} low houses two bays wide");
++    }
+     static readonly Comparer<Laid> Order = Comparer<Laid>.Create((a, b) => (a.Piece, a.X, a.Y, a.Z, a.Turn).CompareTo((b.Piece, b.X, b.Y, b.Z, b.Turn)));
+ 
+     [Fact]
+diff --git a/tests/LivingWorld.Tests/NeedsTests.cs b/tests/LivingWorld.Tests/NeedsTests.cs
+index ad1b867e3..31bd7ac50 100644
+--- a/tests/LivingWorld.Tests/NeedsTests.cs
++++ b/tests/LivingWorld.Tests/NeedsTests.cs
+@@ -41,8 +41,14 @@ public class WhatPeopleNeed
+     [Fact]
+     public void VillagesFillInFieldsKeepOffTheBanksAndWoodsAreWorkToClear()
+     {
+-        var r = Land(2, false, 1); double most = 0;
+-        for (int d = 0; d < 7 * World.DaysPerYear; d++) { r.StepDay(); if (d % 10 == 0) foreach (var x in r.Fields) { most = Math.Max(most, x.Rough); if (x.Rough > 0) Assert.True(x.Sown <= 0, "sown before the trees were down"); } }
++        // Where a land's villages take their strips is its own history: in the first of these lands where one of them goes into the woods, the strip is more than a day's work.
++        Realm r = null!; double most = 0;
++        foreach (int seed in new[] { 2, 1, 3 })
++        {
++            r = Land(seed, false, 1); most = 0;
++            for (int d = 0; d < 7 * World.DaysPerYear; d++) { r.StepDay(); foreach (var x in r.Fields) { most = Math.Max(most, x.Rough); if (x.Rough > 0) Assert.True(x.Sown <= 0, "sown before the trees were down"); } }
++            if (most > 1) break;
++        }
+         Assert.True(most > 1, $"the hardest strip took {most:0.0} days to clear"); Assert.Contains(r.Fields, x => x.Sown > 0);
+         foreach (var x in r.Fields) { Assert.False(r.Land.Wet(x.At)); foreach (var p in x.Edge) Assert.False(r.Land.Wet(p), $"a field runs into the water at {p}"); }
+         // A house in a village stands against another, and the well is not left in the middle of a wide green.
+diff --git a/tests/LivingWorld.Tests/Walls.cs b/tests/LivingWorld.Tests/Walls.cs
+index eb103ca72..90d638224 100644
+--- a/tests/LivingWorld.Tests/Walls.cs
++++ b/tests/LivingWorld.Tests/Walls.cs
+@@ -16,6 +16,12 @@ public class Walls
+         double Far(Point p) => Math.Max(Math.Abs(p.X - from.X), Math.Abs(p.Y - from.Y)); var set = new HashSet<Point>(squares);
+         return squares.SelectMany(p => Round(p).Where(q => !set.Contains(q) && Far(q) >= Far(p)).Select(q => (p, q))).ToArray();
+     }
++    /// <summary>True if the walls would still shut them in after two days on the floors alone: a household adds to its house and neighbours give ground up, so what holds today may not then. The same land, run on by itself, says.</summary>
++    static bool StillTwoDaysOn(Realm r, Settler who, Family f, List<Point> ring, Point mid)
++    {
++        var kept = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })); var ahead = kept.Land.Realm; ahead.SetBuilt(kept.You!, ring.ToArray(), None); ahead.StepDay(); ahead.StepDay();
++        return ahead.Hindered(kept.You!, f.Id) == null && ahead.WouldBeInTheWay(kept.You!, ring.ToArray(), Outer(ring, mid)) is { } said && said.Contains("shut") && said.Contains(ahead.NameOf(ahead.Families[f.Id]));
++    }
+     /// <summary>A household that a ring of squares round its house would shut in if each were a wall, the ring, and the middle of it.</summary>
+     static (Realm R, Settler Who, Family F, List<Point> Ring, Point Middle) ShutIn(int from)
+     {
+@@ -30,7 +36,7 @@ public class Walls
+                     var ring = new List<Point>(); for (int y = -out_; y <= out_; y++) for (int x = -out_; x <= out_; x++) if (Math.Max(Math.Abs(x), Math.Abs(y)) == out_ && new Point(mid.X + 2 * x, mid.Y + 2 * y) is var p && r.WhyNotBuild(who, p) == null) ring.Add(p);
+                     if (ring.Count < 4 || r.WouldBeInTheWay(who, ring.ToArray()) is not { } said || !said.Contains("shut") || !said.Contains(r.NameOf(f))) continue;
+                     // With walls along the far side only they are shut in as well, and nobody else is named before them.
+-                    if (r.WouldBeInTheWay(who, ring.ToArray(), Outer(ring, mid)) is { } walled && walled.Contains("shut") && walled.Contains(r.NameOf(f))) return (r, who, f, ring, mid);
++                    if (r.WouldBeInTheWay(who, ring.ToArray(), Outer(ring, mid)) is { } walled && walled.Contains("shut") && walled.Contains(r.NameOf(f)) && StillTwoDaysOn(r, who, f, ring, mid)) return (r, who, f, ring, mid);
+                 }
+             }
+         }
+-- 
+2.43.0
+

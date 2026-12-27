@@ -1,0 +1,224 @@
+From 0654a49d478182afa76881a6a99e13c01cb58b1b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 08:49:53 +0000
+Subject: [PATCH] A house that stands empty weathers, costs what is sound of
+ it, and loses its roof after years
+
+An empty complete house loses timber by the villagers' measure. Whoever moves in
+pays for the sound share and has the rest to make good. After about seven and a
+half years its roof and ridge come down (House.Unroof): the walls stand as a
+start for whoever builds there again. Realm.HousesFallen, Realm.RuinsTaken,
+House.Worn, House.FellOn. Play-through --empty-only.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                       | 29 ++++++++++++++----
+ src/LivingWorld.Sim/Homes.cs            | 12 ++++++++
+ src/LivingWorld.Sim/Realm/RealmLives.cs |  2 +-
+ src/LivingWorld.Sim/Realm/RealmStuff.cs | 20 +++++++++++++
+ src/LivingWorld.Sim/Realm/RealmWork.cs  |  5 ++--
+ tests/LivingWorld.Tests/EmptyHouses.cs  | 40 +++++++++++++++++++++++++
+ 6 files changed, 99 insertions(+), 9 deletions(-)
+ create mode 100644 tests/LivingWorld.Tests/EmptyHouses.cs
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index dee46484..f32dbe08 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -874,6 +874,22 @@ public partial class RealmMain
+             Check(_realm.ChestOf(me, cells[0]) == null && me.ChestLostOn >= 0, me.ChestLostOn >= 0 ? $"on day {me.ChestLostOn}: {me.ChestLost} ({inIt} planks were in it)" : "the chest still stands");
+             Open("mine"); await Snap("01z-chest-broken-up"); ClosePage();
+         }
++        // A villager's house that stands empty weathers, and after years with nobody in it falls into ruin.
++        async Task PlayEmpty()
++        {
++            var me = _self!; House? ruin = null; Settlement? where = null; int years = 0;
++            for (int i = 0; i < 100 && ruin == null; i++)
++            {
++                me.Lodges = true; _frames.Skip(24 * 60); me.Lodges = false; years = i + 1;
++                foreach (var p in _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People)) if (p.Vacant.Where(h => h.FellOn >= 0).OrderByDescending(h => h.FellOn).FirstOrDefault() is { } h) { ruin = h; where = p; break; }
++            }
++            Check(ruin != null, ruin != null ? $"after {years * 60} days more a house at {where!.Name} has fallen into ruin (on day {ruin.FellOn}): {ruin.Standing().Count} pieces of it still stand, {ruin.Standing().Count(x => Lots.PartOf(x.Piece)?.Role is Role.Roof or Role.Ridge)} of them roof; {_realm.HousesFallen} have fallen in the land and {_realm.RuinsTaken} ruins were built up again" : "no house fell into ruin in sixteen years"); if (ruin == null) return;
++            var at = ruin.Pitch.Place.At; void Before(Point p) { _me.Teleport(Main.V(new Point(p.X, p.Y - 7))); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); } _rig.Zoom(1.7f); Before(at); do Hour(); while (_frame.Hour != 11); Before(at); await Frames(20); await Snap("02a-fallen-into-ruin");
++            { int n = _realm.Houses.IndexOf(ruin); var seen = n < _frame.Homes.Length ? _frame.Homes[n].Standing : null; Check(seen != null && seen.Length == ruin.Standing().Count, $"the screen is told the {seen?.Length} pieces that stand (house {n} at {at.X:0},{at.Y:0}, facing {ruin.Pitch.Place.Facing:0.00}; {_realm.Houses.Count(h => h != ruin && Map.Distance(h.Pitch.Place.At, at) < 12)} other houses within 12 m)"); }
++            var empty = _realm.Places.Where(p => p.Living).SelectMany(p => p.Vacant).Where(h => h.Complete && h.Timber > 0).OrderByDescending(h => h.Worn / h.Timber).FirstOrDefault();
++            Check(empty != null, empty != null ? $"another stands empty with {empty.Worn:0.#} of its {empty.Timber} planks spoiled ({empty.Worn / empty.Timber:P0}); whoever moves in has that to make good" : "no house stands empty just now"); if (empty == null) return;
++            var by = empty.Pitch.Place.At; Before(by); await Frames(20); await Snap("02b-standing-empty"); _rig.Zoom(1 / 1.7f);
++        }
+         // A hood and other clothes: things one has to have, and what hiding one's face costs.
+         async Task PlayGuise()
+         {
+@@ -952,11 +968,11 @@ public partial class RealmMain
+             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
+             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
+             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+             if (OS.GetCmdlineUserArgs().Contains("--guise-only")) await PlayGuise();
+             if (OS.GetCmdlineUserArgs().Contains("--camp-only")) await PlayCamp();
+             if (OS.GetCmdlineUserArgs().Contains("--chest-only")) await PlayChest();
+@@ -969,7 +985,8 @@ public partial class RealmMain
+             if (OS.GetCmdlineUserArgs().Contains("--cheer-only")) await PlayCheer();
+             if (OS.GetCmdlineUserArgs().Contains("--wear-only")) await PlayWear();
+             if (OS.GetCmdlineUserArgs().Contains("--ruin-only")) await PlayRuin();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
++            if (OS.GetCmdlineUserArgs().Contains("--empty-only")) await PlayEmpty();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+             {
+             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
+ 
+diff --git a/src/LivingWorld.Sim/Homes.cs b/src/LivingWorld.Sim/Homes.cs
+index b7f6b503..376341da 100644
+--- a/src/LivingWorld.Sim/Homes.cs
++++ b/src/LivingWorld.Sim/Homes.cs
+@@ -35,6 +35,10 @@ public sealed class House
+     /// <summary>How far through its stage it is, up to <see cref="StageWork"/>.</summary>
+     public double Work;
+     public int Household = -1;
++    /// <summary>Planks of its timber that have spoiled while nobody lived in it. Whoever moves in has them to make good.</summary>
++    public double Worn;
++    /// <summary>The day it fell into ruin for want of anybody to see to it, or -1. What still stands of it is a start for whoever builds there again.</summary>
++    public int FellOn = -1;
+     /// <summary>The ground it stands on: where, which way its door looks, and how much room there is.</summary>
+     public Pitch Pitch { get; internal set; }
+     /// <summary>Planks brought to the plot and not used yet.</summary>
+@@ -92,6 +96,14 @@ public sealed class House
+         Settle(true);
+     }
+ 
++    /// <summary>The roof comes down, and with it what stood inside: walls, floors, stairs and chimney stand as they were. Returns how many pieces fell.</summary>
++    internal int Unroof()
++    {
++        int stood = Standing().Count; Begin(_design);
++        for (int i = 0; i < _shell; i++) _up![i] = Lots.PartOf(_plan![i].Piece)?.Role is not (Role.Roof or Role.Ridge);
++        Settle(true); return stood - Standing().Count;
++    }
++
+     double ShellEffort(bool all)
+     {
+         double sum = 0; var plan = Plan;
+diff --git a/src/LivingWorld.Sim/Realm/RealmLives.cs b/src/LivingWorld.Sim/Realm/RealmLives.cs
+index 1dbea9d1..581bde76 100644
+--- a/src/LivingWorld.Sim/Realm/RealmLives.cs
++++ b/src/LivingWorld.Sim/Realm/RealmLives.cs
+@@ -78,7 +78,7 @@ public sealed partial class Realm
+     /// <summary>What cannot be carried away stays for whoever comes next.</summary>
+     void Leave(Family f, Settlement s)
+     {
+-        if (f.Home != null) { f.Home.Household = -1; s.Vacant.Add(f.Home); f.Home = null; }
++        if (f.Home != null) { if (f.Home.Complete) f.Home.Worn = f.Worn; f.Worn = 0; f.Home.Household = -1; s.Vacant.Add(f.Home); f.Home = null; }   // the state they left it in stays with the house
+         foreach (var x in f.Fields.ToList()) GiveUp(x);
+         foreach (var w in s.Works) if (w.Owner == f.Id) w.Owner = -1;
+     }
+diff --git a/src/LivingWorld.Sim/Realm/RealmStuff.cs b/src/LivingWorld.Sim/Realm/RealmStuff.cs
+index de18d467..723c6684 100644
+--- a/src/LivingWorld.Sim/Realm/RealmStuff.cs
++++ b/src/LivingWorld.Sim/Realm/RealmStuff.cs
+@@ -41,6 +41,7 @@ public sealed partial class Realm
+     void Weathers()
+     {
+         foreach (var f in Families) if (!f.Gone && f.Home is { Complete: true } h) f.Worn = Math.Min(h.Timber * SpoilsAtMost, f.Worn + h.Timber * RotsAYear / World.DaysPerYear * (0.7 + 0.6 * Own(h.Id, Year, 81)));
++        EmptyHousesWeather();
+         SteadsWeather();
+         foreach (var w in Works)
+         {
+@@ -51,6 +52,25 @@ public sealed partial class Realm
+             if (Places[w.Settlement].Living) Tell("building", $"{(w.Plan == "wall" ? "The wall" : "The " + w.Plan.Replace('_', ' '))} of {Places[w.Settlement].Name} has fallen into ruin.");
+         }
+     }
++    /// <summary>How many houses have fallen into ruin with nobody living in them, and how many ruins a household has taken to build up again.</summary>
++    public int HousesFallen, RuinsTaken;
++    /// <summary>
++    /// A house nobody lives in weathers like any other, and nobody sets a plank in it. Whoever moves in finds it as it is by then. When as
++    /// much of its timber is gone as ruins any building nobody mends, the roof comes down and what stood under it is spoiled: the walls
++    /// that still stand are a start for a household that builds there again, and no home for anybody until then.
++    /// </summary>
++    void EmptyHousesWeather()
++    {
++        foreach (var s in Places) foreach (var h in s.Vacant)
++        {
++            if (!h.Complete || h.Timber <= 0) continue; h.Worn += h.Timber * RotsAYear / World.DaysPerYear * (0.7 + 0.6 * Own(h.Id, Year, 81));
++            if (h.Worn < h.Timber * FallsIn) continue;
++            if (h.Unroof() == 0 || h.Complete) h.RaisedTo(1 - FallsIn); h.Worn = 0; h.FellOn = Day; HousesFallen++;
++            if (s.Living) Tell("building", $"A house at {s.Name} that stood empty for years has fallen into ruin.");
++        }
++    }
++    /// <summary>How much of an empty house is still good: what has not spoiled of one that stands, what is left standing of a ruin.</summary>
++    static double SoundShare(House h) => h.FellOn >= 0 ? 1 - FallsIn : h.Complete && h.Timber > 0 ? Math.Clamp(1 - h.Worn / h.Timber, 0, 1) : 1;
+     /// <summary>How badly a family's roof lets the weather in, from 0 to 1.</summary>
+     static double Leaks(Family f) => f.Home is { Complete: true, Timber: > 0 } h ? Leaking(f.Worn, h.Timber) : 0;
+ 
+diff --git a/src/LivingWorld.Sim/Realm/RealmWork.cs b/src/LivingWorld.Sim/Realm/RealmWork.cs
+index 73d109aa..eb907a39 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWork.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWork.cs
+@@ -287,8 +287,9 @@ public sealed partial class Realm
+         f.HouseThink = Day + 4;
+         if (s.Vacant.Count > 0)
+         {
+-            var old = s.Vacant.OrderBy(h => Math.Abs(h.Design.Beds * 2 - f.Members.Count)).First(); long price = Math.Min(f.Coins / 2, (long)(Architect.Cost(old.Design) * 0.25 * s.Market.Level));
+-            s.Vacant.Remove(old); f.Coins -= price; s.Treasury += price; f.Home = old; old.Household = f.Id; f.LodgesWith = -1; return true;
++            // One that can be lived in before one that is half built or a ruin; and it is worth what is still sound of it.
++            var old = s.Vacant.OrderBy(h => h.Complete ? 0 : 1).ThenBy(h => Math.Abs(h.Design.Beds * 2 - f.Members.Count)).First(); long price = Math.Min(f.Coins / 2, (long)(Architect.Cost(old.Design) * 0.25 * s.Market.Level * SoundShare(old)));
++            s.Vacant.Remove(old); f.Coins -= price; s.Treasury += price; f.Home = old; old.Household = f.Id; f.LodgesWith = -1; f.Worn = old.Complete ? old.Worn : 0; old.Worn = 0; if (old.FellOn >= 0) { old.FellOn = -1; RuinsTaken++; } return true;
+         }
+         var needs = NeedsOf(f); var known = new List<Point>();
+         foreach (int i in f.Members) foreach (int parent in new[] { Souls[i].Mother, Souls[i].Father }) if (parent >= 0 && Souls[parent] is { Alive: true } q && q.Family != f.Id && Families[q.Family].Place == s.Id && Families[q.Family].Home is { } their) known.Add(their.Pitch.Place.At);
+diff --git a/tests/LivingWorld.Tests/EmptyHouses.cs b/tests/LivingWorld.Tests/EmptyHouses.cs
+new file mode 100644
+index 00000000..d9b1c45e
+--- /dev/null
++++ b/tests/LivingWorld.Tests/EmptyHouses.cs
+@@ -0,0 +1,40 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>A house nobody lives in weathers with nobody to mend it, is worth what is sound of it to whoever moves in, and falls into ruin in the end.</summary>
++public class EmptyHouses
++{
++    [Fact]
++    public void AnEmptyHouseWeathersIsTakenAsItIsAndFallsIntoRuinInTheEnd()
++    {
++        var r = new Realm(new RealmOptions { Seed = 1 }); var worn = new Dictionary<int, double>(); var pieces = new Dictionary<int, int>(); int rose = 0, movedIn = 0, withWork = 0, fell = 0, rebuilt = 0, heard = 0; double mostTaken = 0;
++        for (int d = 0; d < 16 * World.DaysPerYear && (fell == 0 || withWork == 0 || d < 9 * World.DaysPerYear); d++)
++        {
++            int ruins = r.RuinsTaken; r.StepDay(); var empty = r.Places.SelectMany(p => p.Vacant).ToDictionary(h => h.Id);
++            foreach (var (id, was) in worn.ToList())
++            {
++                var h = r.Houses[id];
++                if (empty.ContainsKey(id) && h.Complete) { Assert.True(h.Worn > was, $"house {id} stood empty a day and did not weather"); rose++; continue; }
++                worn.Remove(id);
++                if (h.Household >= 0)
++                {
++                    // Somebody moved in: what had spoiled is theirs to make good now (they may have begun the same day), and the house is as they keep it.
++                    var f = r.Families[h.Household]; movedIn++; Assert.Equal(0, h.Worn); Assert.True(f.Worn >= was - f.Members.Count * Carpentry.PlanksPerDay - 1e-6 && f.Worn <= was + 1, $"house {id} had {was:0.0} planks spoiled and its new household of {f.Members.Count} has {f.Worn:0.0}"); if (was > 3) withWork++; mostTaken = Math.Max(mostTaken, was / Math.Max(1, h.Timber));
++                }
++                else
++                {
++                    // Nobody came in time: the roof is down. What stands is no home, and no more than a start.
++                    fell++; Assert.False(h.Complete); Assert.Equal(r.Day - 1, h.FellOn); Assert.Equal(0, h.Worn); Assert.True(h.Stage < House.Finished); Assert.True(was >= h.Timber * 0.29, $"house {id} fell with only {was:0.0} of {h.Timber} planks spoiled");
++                    Assert.True(h.Standing().Count < pieces[id], "nothing came down"); Assert.True(h.Standing().Count > pieces[id] / 3, "nearly all of it came down"); var place = r.Places.Single(p => p.Vacant.Contains(h)); if (place.Living) { heard++; Assert.Contains(r.Events, e => e.Text.Contains(place.Name) && e.Text.Contains("has fallen into ruin")); }
++                }
++            }
++            foreach (var h in empty.Values) if (h.Complete) { worn[h.Id] = h.Worn; pieces[h.Id] = h.Standing().Count; }
++            rebuilt += r.RuinsTaken - ruins;
++        }
++        Assert.True(rose > 1000, $"only {rose} days of any house standing empty"); Assert.True(movedIn > 10, $"only {movedIn} empty houses were moved into"); Assert.True(withWork > 0, "nobody moved into a house that had weathered while empty");
++        Assert.True(fell > 0, "no empty house fell into ruin"); Assert.Equal(fell, r.HousesFallen); Assert.True(mostTaken < 0.3, $"a house was moved into with {mostTaken:P0} of its timber gone");
++        Assert.Equal(rebuilt, r.RuinsTaken); Assert.Equal(r.CoinsBrought, r.CountCoins());
++    }
++}
+-- 
+2.43.0
+

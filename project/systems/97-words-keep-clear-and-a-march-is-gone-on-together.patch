@@ -1,0 +1,161 @@
+From 0c92f3bdfb0988b83ff6c942b31f904d0464514b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 19:03:08 +0000
+Subject: [PATCH] 97: words in the middle keep clear of the panels, and a march
+ is gone on together
+
+What is said in the middle of the screen was drawn across the top-left
+panel while the trade box is open; it now keeps to the land between the
+two. Whoever has said they will go on a march is pointed to the village
+until the others set out, with the hour they leave, and to the trolls
+after, and is told to keep off if they come near the trolls too soon.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/HudFolk.cs                         | 14 +++++++++++++-
+ godot/MainFolk.cs                        |  9 +++++++--
+ godot/MainMuster.cs                      | 20 ++++++++++++++++----
+ src/LivingWorld.Sim/Realm/RealmMuster.cs |  9 +++++++++
+ tests/LivingWorld.Tests/Marches.cs       |  2 ++
+ 5 files changed, 47 insertions(+), 7 deletions(-)
+
+diff --git a/godot/HudFolk.cs b/godot/HudFolk.cs
+index cac333254..49935e5a8 100644
+--- a/godot/HudFolk.cs
++++ b/godot/HudFolk.cs
+@@ -94,6 +94,8 @@ public partial class RealmHud
+         label.Text = text; panel.ResetSize();
+     }
+ 
++    /// <summary>How wide a line of what is said in the middle is where it has the room, and the column of panels down the left.</summary>
++    const float FlashWide = 620; VBoxContainer? _leftSide;
+     /// <summary>Keeps what is said in the middle in the middle of the land that can still be seen, clear of a wide page at the side.</summary>
+     void Middle()
+     {
+@@ -101,11 +103,21 @@ public partial class RealmHud
+         if (_folk.Visible && _folk.GetParentOrNull<Control>() is { } whole) { float right = whole.Size.X - 14 - _folk.Size.X; if (Mathf.Abs(_folk.Position.X - right) > 0.5f) _folk.Position = _folk.Position with { X = right }; }
+         foreach (var c in new Control[] { _flash, _prompt, _purse, _folkWay })
+         {
+-            if (!c.Visible || c.GetParentOrNull<Control>() is not { } all) continue; float room = _folk.Visible && _trade.Visible ? _folk.Position.X : all.Size.X, x = Mathf.Max(c == _folkWay ? 464 : 8, (room - c.Size.X) / 2); if (Mathf.Abs(c.Position.X - x) > 0.5f) c.Position = c.Position with { X = x };
++            if (!c.Visible || c.GetParentOrNull<Control>() is not { } all) continue; float room = _folk.Visible && _trade.Visible ? _folk.Position.X : all.Size.X, x = Mathf.Max(c == _folkWay ? 464 : 8, (room - c.Size.X) / 2);
++            if (c == _flash)
++            {
++                // Beside a wide page what is said also keeps clear of the panels down the left: narrower and longer, in the land between the two.
++                _leftSide ??= System.Linq.Enumerable.FirstOrDefault(System.Linq.Enumerable.OfType<VBoxContainer>(all.GetChildren())); float left = room < all.Size.X && _leftSide is { Visible: true } l ? l.Position.X + l.Size.X + 14 : 8, wide = room < all.Size.X ? Mathf.Clamp(room - left - 14, 240, FlashWide) : FlashWide;
++                if (Mathf.Abs(c.CustomMinimumSize.X - wide) > 0.5f) { c.CustomMinimumSize = new Vector2(wide, 0); c.Size = new Vector2(wide, 0); }
++                x = room < all.Size.X ? left + Mathf.Max(0, (room - left - 14 - wide) / 2) : Mathf.Max(8, (room - wide) / 2);
++            }
++            if (Mathf.Abs(c.Position.X - x) > 0.5f) c.Position = c.Position with { X = x };
+         }
+     }
+ 
+     /// <summary>Points the way to a job. The turn is as seen on the screen, clockwise from straight up. Null text hides it.</summary>
++    /// <summary>What the arrow's line and the words in the middle say just now, for a play-through to read.</summary>
++    public string WayText => _folkWay.Visible ? _folkWayText.Text : ""; public string FlashText => _flash.Visible ? _flash.Text : "";
+     public void SetWay(string? text, float turn = 0) { Say(_folkWay, _folkWayText, text); _folkMark.Turn = turn; }
+ 
+     public void HideFolk() { _folk.Visible = false; _folkWas = ""; }
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index d79aaf787..59a66b4cb 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -631,8 +631,13 @@ public partial class RealmMain
+                 {
+                     To(place.Centre); await Frames(3); int kind = road ? 1 : 0; if (_realm.MusterFor(place.Id, clan, road) == null) { Agree("muster", t => t.Id == $"call.{clan}.{kind}"); ClosePage(); } if (_realm.MusterFor(place.Id, clan, road) is not { Asks: >= 0, Out: < 0 } m) continue;
+                     long purse = _self!.Coins; _realm.Bring(_self, m.Asks * 2 + 2500); PutUp(m, clan, kind, m.Asks * 2 + 2000); Agree("muster", t => t.Id == $"go.{clan}.{kind}"); Open("muster"); await Snap("00d-against-the-trolls"); ClosePage(); Check(m.With.Contains(_self) && m.Purse > 0, $"puts {m.Purse} up against {trolls} trolls near {place.Name}: {m.Willing} would come of {m.Wants}");
+-                    for (int h = 0; h < 24 * 6 && _realm.Musters.Contains(m) && !(m.Out == _realm.Day - 1 && _frame.Hour >= m.Hour - 1); h++) Hour(); if (!_realm.Musters.Contains(m) || m.Out < 0) continue; Check(true, $"{m.Party.Count} set out, to be there at {m.Hour}");
+-                    var camp = road ? _realm.Clans[clan].Lurk!.At : _realm.Clans[clan].Camp; double off = Map.Distance(camp, place.Centre); To(new Point(camp.X + 9 * (place.Centre.X - camp.X) / off, camp.Y + 9 * (place.Centre.Y - camp.Y) / off)); await Frames(20); long had = _self.Coins; while (_frame.Hour < m.Hour) Hour(); await Frames(12); await Snap("00e-the-fight"); for (int h = 0; h < 2; h++) Hour(); Check(!_realm.Musters.Contains(m), $"it is over: {_realm.MarchesWon} won and {_realm.MarchesLost} lost in the land so far, {_self.Coins - had} coins for the player"); To(place.Centre); return;
++                    for (int h = 0; h < 24 * 6 && _realm.Musters.Contains(m) && !_realm.OnTheRoad(m); h++) Hour(); if (!_realm.Musters.Contains(m) || m.Out < 0) continue; Check(true, $"{m.Party.Count} set out, to be there at {m.Hour}");
++                    var camp = road ? _realm.Clans[clan].Lurk!.At : _realm.Clans[clan].Camp; double off = Map.Distance(camp, place.Centre);
++                    // On the day the arrow keeps the player in the village until the others leave, and whoever goes on ahead is told to keep off.
++                    double leaves = _realm.LeavesAt(m); To(place.Centre); while (_frame.Hour < Math.Min(7, (int)leaves - 1)) Hour(); await Frames(6); string way = _hud.WayText; Check(leaves <= _frame.Hour + 0.5 || way.Contains("They set out from here about"), $"in {place.Name} at {_frame.Hour}:30 the arrow's line says \"{way}\"; they leave about {leaves:0.0}"); await Snap("00d2-they-set-out-from-here");
++                    if (_frame.Hour + 0.5 < m.Hour - 0.3) { _hud.ClearFlash(); To(new Point(camp.X + 300 * (place.Centre.X - camp.X) / off, camp.Y + 300 * (place.Centre.Y - camp.Y) / off)); await Frames(6); string told = _hud.FlashText; Check(told.Contains("The others are not here yet"), $"300 m from the trolls at {_frame.Hour}:30: \"{told}\""); await Snap("00d3-keep-off-until-they-come"); To(place.Centre); await Frames(2); }
++                    for (int h = 0; h < 24 && _frame.Hour < m.Hour - 1; h++) Hour(); way = ""; await Frames(4); way = _hud.WayText; Check(way.Contains("the trolls, at"), $"once they have left, at {_frame.Hour}:30: \"{way}\"");
++                    To(new Point(camp.X + 9 * (place.Centre.X - camp.X) / off, camp.Y + 9 * (place.Centre.Y - camp.Y) / off)); await Frames(20); long had = _self.Coins; while (_frame.Hour < m.Hour) Hour(); await Frames(12); await Snap("00e-the-fight"); for (int h = 0; h < 2; h++) Hour(); Check(!_realm.Musters.Contains(m), $"it is over: {_realm.MarchesWon} won and {_realm.MarchesLost} lost in the land so far, {_self.Coins - had} coins for the player"); To(place.Centre); return;
+                 }
+             }
+             GD.Print("folk --   nobody would go against any trolls");
+diff --git a/godot/MainMuster.cs b/godot/MainMuster.cs
+index 4efe6563c..dc2b1f55a 100644
+--- a/godot/MainMuster.cs
++++ b/godot/MainMuster.cs
+@@ -9,6 +9,8 @@ namespace LivingWorld.View;
+ public partial class RealmMain
+ {
+     static string Hours(int h) => $"{h}:00";
++    /// <summary>An hour of the day to the quarter, as people say when they mean to leave.</summary>
++    static string About(double h) => $"{(int)h}:{(int)(h * 4) % 4 * 15:00}";
+ 
+     bool MusterPage(List<TownRow> rows, out string title, out string note)
+     {
+@@ -19,7 +21,7 @@ public partial class RealmMain
+             var m = _realm.MusterFor(s.Id, clan, road); var c = _realm.Clans[clan]; string key = $"{clan}:{(road ? 1 : 0)}", what = $"{(road ? $"{c.Name}'s trolls are watching a road" : $"{c.Name}'s camp")}, {Map.Distance(at, s.Centre) / 1000:0.0} km off.";
+             if (m == null) { rows.Add(new(what)); continue; }
+             bool going = m.With.Contains(me); var row = new List<(string, string, bool)>();
+-            string state = m.Out >= 0 ? $"{m.Party.Count} {(m.Party.Count == 1 ? "goes" : "go")} {(m.Out > _realm.Day - 1 ? "in the morning" : "today")}. They mean to be there at {Hours(m.Hour)}."
++            string state = m.Out >= 0 ? $"{m.Party.Count} {(m.Party.Count == 1 ? "goes" : "go")} {(m.Out > _realm.Day - 1 ? "in the morning" : "today")}. They set out from here about {About(_realm.LeavesAt(m))} and mean to be there at {Hours(m.Hour)}."
+                 : m.Asks < 0 ? $"It wants about {m.Wants} people, and there are not that many here who would go for any money." : m.Asks == 0 ? "Enough people would go for nothing, to be rid of them." : $"{(m.Willing == 0 ? "Nobody" : m.Willing)} would go for that. It wants about {m.Wants}, and they would come for [color=#e3a857]{m.Asks:N0}[/color] in all.";
+             if (going) row.Add(($"folk:goalong:{key}", _realm.OnTheRoad(m) ? "Stay behind and break your word" : "Stay behind after all", true));
+             rows.Add(new($"{what} There are said to be {_realm.SaidToBe(m)} of them. [color=#e3a857]{m.Purse:N0}[/color] coins lie ready. {state}{(going ? " You have said you will be there." : "")}", row.ToArray()));
+@@ -66,11 +68,21 @@ public partial class RealmMain
+     {
+         if (!_afoot || _self is not { } me || _realm.Musters.Count == 0 && !_realm.RaidsAfoot) return; if (_time >= _stoodAt + 0.5) { var here = MyPoint; if (Ask(() => _realm.Stands(me, here), wait: false)) _stoodAt = _time; }
+     }
+-    /// <summary>Shows the way to a fight they have said they would be at.</summary>
++    (Muster Go, int Out, double At) _leaves; int _earlyOn = -1;
++    /// <summary>When those who go on a march leave the village. The walk is found once for each day they mean to go.</summary>
++    double Leaves(Muster go) { if (_leaves.Go != go || _leaves.Out != go.Out) { double at = -1; Ask(() => at = _realm.LeavesAt(go), wait: true); _leaves = (go, go.Out, at); } return _leaves.At; }
++    /// <summary>
++    /// Shows the way to a fight they have said they would be at: to the village until the others set out, so that they go together, and to the
++    /// trolls after. Whoever comes near the trolls before the others are there is told to keep off.
++    /// </summary>
+     void PointToFight()
+     {
+         if (_self is not { } me || _toLand != null || _realm.Musters.FirstOrDefault(m => m.With.Contains(me) && m.Out >= 0) is not { } go) return;
+-        var fight = _realm.Clans[go.Clan] is { } c && go.Road ? c.Lurk?.At : _realm.Clans[go.Clan].Camp; if (fight is not { } at) return; var to = Main.V(at) - _me.Feet; to.Y = 0; float yaw = _rig.Yaw, far = to.Length();
+-        _hud.SetWay($"{(far < 1000 ? $"{far:0} m" : $"{far / 1000:0.0} km")}  ·  the trolls, at {Hours(go.Hour)}", Mathf.Atan2(to.X * Mathf.Cos(yaw) - to.Z * Mathf.Sin(yaw), -to.X * Mathf.Sin(yaw) - to.Z * Mathf.Cos(yaw)));
++        var fight = _realm.Clans[go.Clan] is { } c && go.Road ? c.Lurk?.At : _realm.Clans[go.Clan].Camp; if (fight is not { } at) return; var s = _realm.Places[go.Place];
++        bool today = _realm.OnTheRoad(go); double now = _frame.Hour + Part, leaves = Leaves(go); bool gone = today && now >= leaves; var goal = gone ? at : s.Centre;
++        var to = Main.V(goal) - _me.Feet; to.Y = 0; float yaw = _rig.Yaw, far = to.Length(); string how = far < 1000 ? $"{far:0} m" : $"{far / 1000:0.0} km";
++        string says = gone ? $"{how}  ·  the trolls, at {Hours(go.Hour)}. Keep with the others" : far < s.Streets.Reach + 60 ? today ? $"They set out from here about {About(leaves)}. Go with them" : "They go from here in the morning. Be here" : $"{how}  ·  {s.Name}: {(today ? $"they set out about {About(leaves)}" : "they go in the morning")}";
++        _hud.SetWay(says, Mathf.Atan2(to.X * Mathf.Cos(yaw) - to.Z * Mathf.Sin(yaw), -to.X * Mathf.Sin(yaw) - to.Z * Mathf.Cos(yaw)));
++        if (today && now < go.Hour - 0.3 && _earlyOn != _frame.Day && Map.Distance(MyPoint, at) < 350) { _earlyOn = _frame.Day; _hud.Flash($"The others are not here yet. They mean to be here at {Hours(go.Hour)}: keep off until they come."); }
+     }
+ }
+diff --git a/src/LivingWorld.Sim/Realm/RealmMuster.cs b/src/LivingWorld.Sim/Realm/RealmMuster.cs
+index 3aa4ca52b..b98127b6c 100644
+--- a/src/LivingWorld.Sim/Realm/RealmMuster.cs
++++ b/src/LivingWorld.Sim/Realm/RealmMuster.cs
+@@ -169,6 +169,15 @@ public sealed partial class Realm
+     /// <summary>Whether somebody is on the march today.</summary>
+     bool Marches(int id) { foreach (var m in _musters) if (m.Out == Day && m.Party.Contains(id)) return true; return false; }
+ 
++    /// <summary>
++    /// About the hour those who go leave their village so as to be at the fight at its hour: what the walk takes, as the hours of that day are
++    /// laid out (<see cref="RealmFrames"/>). Less than nothing while nobody is to go.
++    /// </summary>
++    public double LeavesAt(Muster m)
++    {
++        if (!_musters.Contains(m) || m.Out < 0) return -1; var from = Places[m.Place].Centre; var at = TargetOf(m);
++        double far = Map.Distance(from, at) > 300 ? TownPlan.Length(Way(from, at)) : 300; return Math.Max(0.5, m.Hour - 0.35 - far / Map.WalkMetresPerHour);
++    }
+     void SetsOut(Muster m)
+     {
+         var clan = Clans[m.Clan]; var foes = Against(m).Where(i => !_strikes.Exists(x => x.Clan == clan && x.Fight.Trolls.Contains(i))).ToList();
+diff --git a/tests/LivingWorld.Tests/Marches.cs b/tests/LivingWorld.Tests/Marches.cs
+index 61187969f..7733c02b4 100644
+--- a/tests/LivingWorld.Tests/Marches.cs
++++ b/tests/LivingWorld.Tests/Marches.cs
+@@ -134,6 +134,8 @@ public class Marches
+                 if (r.Musters.Any(o => o.Place == c.S.Id) || r.CallOut(here, c.S.Centre, c.Clan, false, 0) is not { } m) continue;
+                 foreach (var f in friends) { r.GoAlong(f, m, true); r.Stands(f, new(0, 0)); } r.Stands(here, new(0, 0)); if (m.Asks < 0) continue; r.CallOut(here, c.S.Centre, c.Clan, false, m.Asks + 2000);
+                 for (int h = 0; h < 24 * 6 && r.Musters.Contains(m) && !r.OnTheRoad(m); h++) frames.Next(); if (!r.OnTheRoad(m)) continue;
++                // Whoever goes with them can be told when they leave: in time to be there at their hour, by the length of the walk, and not before the day has begun.
++                double leaves = r.LeavesAt(m), walk = Map.Distance(c.S.Centre, r.Clans[c.Clan].Camp) / Map.WalkMetresPerHour; Assert.True(leaves >= 0.5 && (leaves == 0.5 || leaves <= m.Hour - 0.35 - walk + 1e-6), $"land {seed}, {c.S.Name}: they leave at {leaves:0.00} to be {walk:0.00} hours away at {m.Hour}");
+                 var party = m.Party.ToList(); int turned = r.MarchesTurnedBack; foreach (var f in friends) r.GoAlong(f, m, false); Assert.Empty(m.With); Assert.All(friends, f => Assert.Equal(0, r.WordBroken(c.S, f)));
+                 for (int h = 0; h < 24 && r.MarchesTurnedBack == turned; h++) frames.Next();
+                 Assert.Equal(turned + 1, r.MarchesTurnedBack); Assert.All(party, i => Assert.True(r.Souls[i].Alive)); Assert.All(friends, f => { Assert.Equal(1, r.WordBroken(c.S, f)); Assert.Equal(1 / 3.0, r.WordCounts(c.S, f), 6); });
+-- 
+2.43.0
+

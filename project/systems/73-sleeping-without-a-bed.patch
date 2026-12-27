@@ -1,0 +1,247 @@
+From 37609e44b477f5272a7ff04b9c4c14b48e1a0426 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 16:30:23 +0000
+Subject: [PATCH] 73: a night in a bed mends, and whoever has none is never
+ quite rested
+
+Villagers mended every day they were fed, bed or no bed, so a household
+of five with one bed lost nothing by it. A played person's health already
+mends only on a night in a bed. Now the same holds for villagers.
+
+- RealmLives.cs: Realm.WithoutABed(Family) names those of a household
+  under its own roof who are left over at two to a bed: the sick and the
+  weak have a bed first, then the head of the house and their spouse,
+  then the children from the youngest up. Fed and well, whoever is on
+  the floor comes to Realm.RestedWithoutABed (0.9) of their strength and
+  no further. No chance in it.
+- Homes.cs: House.Beds, the beds there are tonight. While a house that
+  stood is being added to, those it had before.
+- RealmFrames.cs Describe: "Sleeps on the floor: 5 of them and one bed".
+- Tests: Crowded.WhoeverHasNoBedIsNeverQuiteRested; Homes checks the beds
+  of a house in works. Camp (fear tips one of them) reworked to stand on
+  what it means.
+- godot/MainFolk.cs: PlayCrowded looks at one of those on the floor.
+  godot/RealmKeep.cs: the check of a land saved and opened again writes
+  the land down afresh before it compares.
+
+24 lands, twelve years: health of everybody 0.992 to 0.983, lower in all
+24; people, sickness and crowding not told apart from chance.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                        |  8 ++++-
+ godot/RealmKeep.cs                       |  3 +-
+ src/LivingWorld.Sim/Homes.cs             |  7 ++--
+ src/LivingWorld.Sim/Realm/RealmFrames.cs |  1 +
+ src/LivingWorld.Sim/Realm/RealmLives.cs  | 17 ++++++++-
+ tests/LivingWorld.Tests/Camp.cs          |  4 ++-
+ tests/LivingWorld.Tests/Crowded.cs       | 45 ++++++++++++++++++++++++
+ tests/LivingWorld.Tests/HomesTests.cs    |  7 ++--
+ 8 files changed, 83 insertions(+), 9 deletions(-)
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 4e5048cee..2d5d28467 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -960,7 +960,7 @@ public partial class RealmMain
+             for (int d = 0; d < 720 && who == null; d++)
+             {
+                 // Whoever would add to their house, on the eve of the day their household thinks about it (once in sixty days).
+-                var next = _realm.Families.Where(f => !f.Gone && Realm.Roofed(f) && f.Home!.Complete && f.Members.Count > f.Home.Design.Beds * 2 && (_realm.Day + f.Id * 7) % 60 is 0 or 59 && Larger(f) != null).OrderBy(f => f.Coins).FirstOrDefault(f => !(f.Coins > 10 * _realm.Places[f.Place].Market.DaysPay) && Larder(f) > 12 * Eats(f));
++                var next = _realm.Families.Where(f => !f.Gone && Realm.Roofed(f) && f.Home!.Complete && f.Members.Count > f.Home.Design.Beds * 2 && (_realm.Day + f.Id * 7) % 60 is 0 or 59 && Larger(f) != null && _realm.WithoutABed(f).Any(i => _realm.Souls[i].Years(_realm.Day) >= 12)).OrderBy(f => f.Coins).FirstOrDefault(f => !(f.Coins > 10 * _realm.Places[f.Place].Market.DaysPay) && Larder(f) > 12 * Eats(f));
+                 if (next == null) { Days(1); continue; }
+                 var h = next.Home!; var d0 = h.Design; int n0 = next.Members.Count; long c0 = next.Coins; double l0 = Larder(next) / Eats(next), p0 = _realm.Places[next.Place].Market.DaysPay;
+                 Stand(h.Pitch.Place.At); await Frames(20); await Snap("01a-more-of-them-than-beds");
+@@ -970,8 +970,14 @@ public partial class RealmMain
+             Check(who != null, who != null ? $"the {_realm.NameOf(who)} family at {_realm.Places[who.Place].Name}, {people} of them in a house with {(was.Beds == 1 ? "one bed" : $"{was.Beds} beds")}, {coins} coins in the purse (ten days' pay is {10 * pay:0}) and {food:0} days of food in the larder, drew their house again: {was.Wide} bays and {was.Storeys} {(was.Storeys == 1 ? "floor" : "floors")}{(was.Behind != Behind.Nothing ? " with a " + was.Behind.ToString().ToLower() + " behind" : "")} to {house!.Design.Wide} bays and {house.Design.Storeys} floors{(house.Design.Behind != Behind.Nothing ? " with a " + house.Design.Behind.ToString().ToLower() + " behind" : "")}, for {house.Design.Beds} beds" : "no crowded household without coin added to its house in two years");
+             if (who == null || house == null) { _rig.Zoom(1 / 1.7f); return; }
+             Check(house.Design.Beds > was.Beds && !house.Complete && Realm.Roofed(who), $"they go on living in it while it is added to, and {house.PlanksWanted(1000)} planks are still wanted");
++            // One of those who sleep on the floor meanwhile, when they are about out of doors: what is known of them says so.
++            int lies = -1; for (int hr = 0; hr < 72 && lies < 0; hr++) { if (_frame.Hour is >= 8 and <= 17) foreach (int i in _realm.WithoutABed(who)) if (_frames.Where(i, Part, _frame) is { Indoors: false }) { lies = i; break; } if (lies < 0) Hour(); }
++            if (lies >= 0) { _rig.Zoom(1 / 1.7f); To(_frames.Where(lies, Part, _frame)!.Value.At); await Frames(3); Open("person:" + lies); await Frames(5); await Snap("01p-sleeps-on-the-floor"); ClosePage(); _rig.Zoom(1.7f); }
++            Check(lies >= 0, lies >= 0 ? $"{_realm.Souls[lies].Name} is one of {_realm.WithoutABed(who).Count} who sleep on the floor until it is done, at {_realm.Souls[lies].Health:0.00} of their strength: {(_frames.Describe(lies).Facts.FirstOrDefault(x => x.StartsWith("Sleeps on the floor")) ?? "the page does not say so")}" : $"none of the {_realm.WithoutABed(who).Count} who sleep on the floor was about out of doors in three days");
++            do Hour(); while (_frame.Hour != 11);
+             int took = 0, shot = 0; for (; took < 400 && !house.Complete && !who.Gone && who.Home == house; took++) { Days(1); if (shot == 0 && took >= 4 && house.StandingShare < 1) { shot = 1; Stand(house.Pitch.Place.At); await Frames(20); await Snap("01b-while-they-add-to-it"); } }
+             Check(house.Complete && who.Home == house, $"{took} days on it is done: {who.Members.Count} of them and {house.Design.Beds} beds"); Stand(house.Pitch.Place.At); await Frames(20); await Snap("01c-the-house-as-it-stands-now");
++            Check(_realm.WithoutABed(who).Count == Math.Max(0, who.Members.Count - house.Beds * 2), $"and {(_realm.WithoutABed(who).Count == 0 ? "nobody of them sleeps on the floor any more" : $"{_realm.WithoutABed(who).Count} of them still sleep on the floor")}");
+             Check(_houses != null, $"in the land {_realm.Families.Count(f => !f.Gone && Realm.Roofed(f) && f.Members.Count > f.Home!.Design.Beds * 2)} of {_realm.Families.Count(f => !f.Gone && Realm.Roofed(f))} households under a roof have more people than beds");
+             _rig.Zoom(1 / 1.7f);
+         }
+diff --git a/godot/RealmKeep.cs b/godot/RealmKeep.cs
+index 2c6d9165f..7fe562a66 100644
+--- a/godot/RealmKeep.cs
++++ b/godot/RealmKeep.cs
+@@ -107,7 +107,8 @@ public partial class RealmMain
+         await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); it.GetViewport().GetTexture().GetImage().SavePng($"{dir}/14-opened-again.png");
+         check(it._afoot && it._me.Feet.DistanceTo(_me.Feet) < 0.5f && it._self!.Coins == _self!.Coins && it._arm == _arm && it._frame.Day == _frame.Day && it._frame.Hour == _frame.Hour, $"with the player where they were ({it._me.Feet.DistanceTo(_me.Feet):0.00} m off), {it._self!.Coins} coins, day {it._frame.Day}, {it._frame.Hour}:00");
+         // The one on screen has a player standing about in it, whom people see and trolls come for. So it is a third, that nobody has looked at, that has to go on as this one does.
+-        var third = Keeping.Read(all); for (int i = 0; i < 30; i++) { Take(_frames.Next()); third.Shown = third.Land.Next(); it.Take(it._frames.Next()); }
++        // Written down afresh: since the first writing frames have gone by, in which the game told this land once more where the player stands, and far out on the map that place wobbles by its last digit.
++        var third = Keeping.Read(Keeping.Write(Now())); for (int i = 0; i < 30; i++) { Take(_frames.Next()); third.Shown = third.Land.Next(); it.Take(it._frames.Next()); }
+         check(Keeping.Write(new Kept { Land = third.Land, Shown = third.Shown }).AsSpan().SequenceEqual(Keeping.Write(new Kept { Land = _frames, Shown = _frame })), $"and 30 hours on, everything about all {_frame.Count} people is as it would have been"); GD.Print($"folk --   {it._realm.People} people in the one on screen, {_realm.People} in this");
+         it.QueueFree(); Visible = true; _hud.Visible = true; _rig.Cam.MakeCurrent(); await frames(2);
+     }
+diff --git a/src/LivingWorld.Sim/Homes.cs b/src/LivingWorld.Sim/Homes.cs
+index b3ebea015..66a30eb5b 100644
+--- a/src/LivingWorld.Sim/Homes.cs
++++ b/src/LivingWorld.Sim/Homes.cs
+@@ -56,6 +56,9 @@ public sealed class House
+     public Design Design { get => _design; set { _design = value; _timber = -1; _plan = null; _up = null; _old = null; Version++; } }
+     /// <summary>True when nothing is left to do, furniture and all.</summary>
+     public bool Complete => _up == null && _old == null;
++    int _bedsWere = -1;             // the beds it had when it was last drawn again
++    /// <summary>The beds there are to sleep in tonight. While a house that stood is being added to, those it had before: the new ones come with the last piece.</summary>
++    public int Beds => Complete || _bedsWere < 0 ? _design.Beds : Math.Min(_bedsWere, _design.Beds);
+ 
+     int _timber = -1;
+     /// <summary>All the planks that go into it as it is drawn.</summary>
+@@ -78,8 +81,8 @@ public sealed class House
+     /// <summary>Changes the drawing of a house that stands. What both drawings share stays up; the rest comes down first.</summary>
+     public void Redraw(Design d)
+     {
+-        var standing = Standing();
+-        Design = d; _up = new bool[Plan.Length]; _old = new();
++        var standing = Standing(); int beds = Beds;
++        Design = d; _bedsWere = beds; _up = new bool[Plan.Length]; _old = new();
+         var at = new Dictionary<(string, float, float, float, int), int>();
+         for (int i = 0; i < _plan!.Length; i++) at[Key(_plan[i])] = i;
+         foreach (var p in standing) if (at.TryGetValue(Key(p), out int i)) _up[i] = true; else _old.Add(p);
+diff --git a/src/LivingWorld.Sim/Realm/RealmFrames.cs b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+index 00ba454f2..fb38b2bec 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFrames.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+@@ -588,6 +588,7 @@ public sealed class RealmFrames
+         facts.Add($"Family of {f.Members.Count} with {f.Coins:N0} coins"); if (f.Thirst > 0.1) facts.Add("They go short of water"); else if (f.WaterFrom != Spring.None && f.WaterFar > 150) facts.Add($"They carry water {f.WaterFar:N0} m from the {(f.WaterFrom == Spring.Well ? "well" : f.WaterFrom == Spring.Brook ? "brook" : "river")}");
+         if (f.Hunger > 0.15) facts.Add("They go hungry"); else if (f.Fields.Count > 0) facts.Add($"They work {f.Fields.Count} strip{(f.Fields.Count == 1 ? "" : "s")} in the fields");
+         facts.Add(Realm.Roofed(f) ? "Has a roof of their own" : r.InATent(f) ? "Sleeps in a tent" : "Lodges with another family");
++        if (r.WithoutABed(f).Contains(id)) { int beds = f.Home!.Beds; facts.Add($"Sleeps on the floor: {f.Members.Count} of them and {(beds == 1 ? "one bed" : $"{beds} beds")}"); }
+         if (p.Spouse >= 0 && r.Souls[p.Spouse].Alive) facts.Add($"Married to {r.Souls[p.Spouse].Name}");
+         return (p.Name, line, facts.ToArray());
+     }
+diff --git a/src/LivingWorld.Sim/Realm/RealmLives.cs b/src/LivingWorld.Sim/Realm/RealmLives.cs
+index 4d02df597..dc3c8f7af 100644
+--- a/src/LivingWorld.Sim/Realm/RealmLives.cs
++++ b/src/LivingWorld.Sim/Realm/RealmLives.cs
+@@ -20,15 +20,30 @@ public sealed partial class Realm
+         f.Cold += 0.15 * ((1 - s / burns) - f.Cold);
+         f.Income += 0.03 * (f.Took - f.Income);
+         double hard = 0.0009 + 0.004 * f.Hunger + 0.006 * f.Thirst + (Season == 3 ? 0.003 * f.Cold + (InATent(f) ? 0.002 : 0.0015 * Leaks(f)) + 0.001 * Math.Min(1, f.Due[(int)Ware.Clothes] / 3) : 0) + 0.0000012 * Places[f.Place].People;
++        var floor = WithoutABed(f);
+         foreach (int id in f.Members.ToArray())
+         {
+             var p = Souls[id];
+-            p.Health = Math.Clamp(p.Health + (went > 0.35 ? -0.035 * went : 0.02) - (p.Sick ? 0.03 : 0), 0, 1);
++            // A night in a bed mends. Whoever has none is never quite rested: fed, they come to nine tenths of their strength and no further.
++            double mends = !floor.Contains(id) ? 0.02 : p.Health < RestedWithoutABed ? Math.Min(0.02, RestedWithoutABed - p.Health) : Math.Max(-0.01, RestedWithoutABed - p.Health);
++            p.Health = Math.Clamp(p.Health + (went > 0.35 ? -0.035 * went : mends) - (p.Sick ? 0.03 : 0), 0, 1);
+             if (p.Sick) { if (_rng.Chance(0.11)) p.Sick = false; else if (p.Health < 0.3 && _rng.Chance(0.05)) { Die(p, f.Hunger > 0.3 ? "of hunger" : "of a fever"); continue; } }
+             else if (_rng.Chance(hard)) p.Sick = true;
+             if (p.Health <= 0 && _rng.Chance(0.2)) { Starved++; Die(p, "of hunger"); }
+         }
+     }
++    /// <summary>How far somebody who sleeps without a bed is ever rested: fed and well, their health mends to this and no further.</summary>
++    public const double RestedWithoutABed = 0.9;
++    /// <summary>
++    /// Those of a household under its own roof who have no bed, where there are more of them than two to a bed. The sick and the weak have
++    /// theirs first, then the head of the house and whom they are married to, then the children from the youngest up.
++    /// </summary>
++    public IReadOnlyList<int> WithoutABed(Family f)
++    {
++        if (f.Gone || !Roofed(f) || f.Members.Count <= f.Home!.Beds * 2) return Array.Empty<int>();
++        var head = Head(f);
++        return f.Members.OrderBy(i => Souls[i] is var p && (p.Sick || p.Health < 0.6) ? 0 : head != null && (i == head.Id || i == head.Spouse) ? 1 : 2).ThenByDescending(i => Souls[i].BornDay).ThenBy(i => i).Skip(f.Home.Beds * 2).ToList();
++    }
+     static readonly int[] EatOrder = { (int)Ware.Bread, (int)Ware.Fish, (int)Ware.Greens, (int)Ware.Meat, (int)Ware.Cheese, (int)Ware.Grain, (int)Ware.Flour };
+ 
+     void Lives()
+diff --git a/tests/LivingWorld.Tests/Camp.cs b/tests/LivingWorld.Tests/Camp.cs
+index de82a8d86..fd2722f5c 100644
+--- a/tests/LivingWorld.Tests/Camp.cs
++++ b/tests/LivingWorld.Tests/Camp.cs
+@@ -38,7 +38,9 @@ public class Camp
+         Assert.All(others, i => Assert.True(r.Mettle(i, 500) <= r.Mettle(i, r.Menace(who)) + 1e-9)); int few = others.Count(i => r.StandsFor(i, r.Menace(who))), host = others.Count(i => r.StandsFor(i, 500)); Assert.True(few > host, $"{few} stand against one, {host} against a host");
+         Assert.InRange(host, 0, others.Count - 1); Assert.True(others.Select(i => r.Mettle(i, 500)).Distinct().Count() > 1);
+         // Somebody who has killed their own is run from sooner, and so is a place that has hurt them.
+-        c.Fears[who] = 1; Assert.All(others, i => Assert.True(r.Mettle(i, 2, -1, who) < r.Mettle(i, 2) - 0.2)); Assert.True(others.Count(i => r.StandsFor(i, r.Menace(who), -1, who)) < few || few == 0);
++        c.Fears[who] = 1; Assert.All(others, i => Assert.True(r.Mettle(i, 2, -1, who) < r.Mettle(i, 2) - 0.2)); Assert.True(others.Count(i => r.StandsFor(i, r.Menace(who), -1, who)) <= few);
++        // How near each of them is to running is their own nature: at some strength of what comes, the fear tips one who would have stood.
++        Assert.Contains(Enumerable.Range(0, 60).Select(k => 0.5 * Math.Pow(1.15, k)), m => others.Count(i => r.StandsFor(i, m, -1, who)) < others.Count(i => r.StandsFor(i, m)));
+     }
+ 
+     [Fact]
+diff --git a/tests/LivingWorld.Tests/Crowded.cs b/tests/LivingWorld.Tests/Crowded.cs
+index 12e8f9c5f..572a238b6 100644
+--- a/tests/LivingWorld.Tests/Crowded.cs
++++ b/tests/LivingWorld.Tests/Crowded.cs
+@@ -44,4 +44,49 @@ public class Crowded
+         }
+         Assert.True(picked > 0, "no crowded household without coin or food in three lands"); Assert.True(grew > 0, $"none of {picked} crowded households added to its house");
+     }
++
++    /// <summary>
++    /// A night in a bed mends. Where there are more of them than two to a bed, those left over sleep on the floor and are never quite rested:
++    /// fed and well they come to nine tenths of their strength and stay there, while those with a bed come to all of it. The sick and the weak
++    /// have a bed first, then the head of the house and whom they are married to, then the children from the youngest up.
++    /// </summary>
++    [Fact]
++    public void WhoeverHasNoBedIsNeverQuiteRested()
++    {
++        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(6 * World.DaysPerYear);
++        int onFloor = 0, inBed = 0, atNineTenths = 0, sickInBed = 0; var frames = new RealmFrames(r);
++        for (int d = 0; d < 60; d++)
++        {
++            var morning = new List<(Family F, int[] Members, Design Design, double Hunger, Dictionary<int, double> Health, HashSet<int> Floor)>();
++            foreach (var f in r.Families)
++            {
++                var floor = r.WithoutABed(f);
++                if (f.Gone || !Realm.Roofed(f) || f.Members.Count <= f.Home!.Beds * 2) { Assert.Empty(floor); continue; }
++                // As many on the floor as there are too many, all of the household, and nobody twice.
++                int beds = f.Home.Beds * 2; Assert.Equal(f.Members.Count - beds, floor.Count); Assert.Equal(floor.Count, floor.Distinct().Count()); Assert.All(floor, i => Assert.Contains(i, f.Members));
++                var ailing = f.Members.Where(i => r.Souls[i].Sick || r.Souls[i].Health < 0.6).ToList(); var head = r.Head(f)!;
++                // The sick and the weak have a bed while there are beds enough for them; then the head of the house and their spouse; and nobody older lies in a bed while a younger child lies on the floor.
++                if (ailing.Count <= beds) { Assert.All(ailing, i => Assert.DoesNotContain(i, floor)); sickInBed += ailing.Count; if (ailing.Count + 2 <= beds) { Assert.DoesNotContain(head.Id, floor); if (head.Spouse >= 0) Assert.DoesNotContain(head.Spouse, floor); } }
++                var rest = f.Members.Where(i => !ailing.Contains(i) && i != head.Id && i != head.Spouse).ToList();
++                foreach (int low in rest.Where(floor.Contains)) foreach (int high in rest.Where(i => !floor.Contains(i))) Assert.True(r.Souls[high].BornDay >= r.Souls[low].BornDay, "an older child has the bed and a younger one the floor");
++                // The screen says so of each of them, and of nobody else.
++                foreach (int i in f.Members) Assert.Equal(floor.Contains(i), frames.Describe(i).Facts.Any(x => x.StartsWith("Sleeps on the floor")));
++                if (ailing.Count == 0) morning.Add((f, f.Members.ToArray(), f.Home.Design, f.Hunger, f.Members.ToDictionary(i => i, i => r.Souls[i].Health), floor.ToHashSet()));
++            }
++            r.StepDay();
++            foreach (var (f, members, design, hunger, health, floor) in morning)
++            {
++                // Only households the day left as they were, house and beds too, with enough to eat: then nothing but the night's rest moved anybody's health.
++                if (f.Gone || !f.Members.SequenceEqual(members) || f.Home?.Design != design || r.WithoutABed(f).Count != floor.Count || Math.Abs(f.Hunger - 0.88 * hunger) > 1e-6) continue;
++                foreach (int i in members)
++                {
++                    var p = r.Souls[i]; double was = health[i]; if (!p.Alive) continue;
++                    if (floor.Contains(i)) { onFloor++; Assert.Equal(was < Realm.RestedWithoutABed ? Math.Min(was + 0.02, Realm.RestedWithoutABed) : Math.Max(was - 0.01, Realm.RestedWithoutABed), p.Health, 9); if (Math.Abs(p.Health - Realm.RestedWithoutABed) < 1e-9) atNineTenths++; }
++                    else { inBed++; Assert.Equal(Math.Min(1, was + 0.02), p.Health, 9); }
++                }
++            }
++        }
++        Assert.True(onFloor > 200, $"only {onFloor} nights on the floor were looked at"); Assert.True(inBed > 200, $"only {inBed} nights in a bed"); Assert.True(atNineTenths > onFloor / 2, $"{atNineTenths} of {onFloor} nights on the floor ended at nine tenths");
++        Assert.Equal(0.9, Realm.RestedWithoutABed);
++    }
+ }
+diff --git a/tests/LivingWorld.Tests/HomesTests.cs b/tests/LivingWorld.Tests/HomesTests.cs
+index cc2a9bb7a..2d78bde45 100644
+--- a/tests/LivingWorld.Tests/HomesTests.cs
++++ b/tests/LivingWorld.Tests/HomesTests.cs
+@@ -123,9 +123,10 @@ public class Homes
+             // One floor more, or one bay more, sleeps nobody more while the bench takes the room: only both together do.
+             low++; var larger = Architect.Larger(d, new Needs(n * 31, 5, Job.Smith, 60_000), Ample);
+             Assert.True(larger != null, $"{d} cannot grow"); Assert.True(larger!.Value.Beds > d.Beds); Assert.Equal(2, larger.Value.Storeys); Assert.True(larger.Value.Wide == 3 || larger.Value.Behind != Behind.Nothing);
+-            var h = new House { Stage = House.Finished, Design = d }; h.Redraw(larger.Value);
+-            for (int i = 0; i < 2000 && !h.Complete; i++) { h.Planks += h.PlanksWanted(1); h.Build(1, true); Assert.Equal(House.Finished, h.Stage); }
+-            Assert.True(h.Complete); Assert.Equal(Architect.Draw(larger.Value, out _).Order(Order).ToArray(), h.Standing().Order(Order).ToArray());
++            var h = new House { Stage = House.Finished, Design = d }; Assert.Equal(d.Beds, h.Beds); h.Redraw(larger.Value);
++            // While it is added to they sleep in the beds it had: the new ones are there with the last piece.
++            for (int i = 0; i < 2000 && !h.Complete; i++) { Assert.Equal(d.Beds, h.Beds); h.Planks += h.PlanksWanted(1); h.Build(1, true); Assert.Equal(House.Finished, h.Stage); }
++            Assert.True(h.Complete); Assert.Equal(larger.Value.Beds, h.Beds); Assert.Equal(Architect.Draw(larger.Value, out _).Order(Order).ToArray(), h.Standing().Order(Order).ToArray());
+             // On ground with room for neither a bay nor anything behind, there is nothing to be done, as before.
+             Assert.Null(Architect.Larger(d, new Needs(n * 31, 5, Job.Smith, 60_000), new Pitch(default, d.Left, 2, 2)));
+         }
+-- 
+2.43.0
+

@@ -1,0 +1,87 @@
+From db31bbcb298463f8b05427661d4cf19cec569064 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 05:01:26 +0000
+Subject: [PATCH] Online, breaking in is told to the law
+
+Whoever sees a player break in a door or force a lock can tell of it, as of a
+theft, and the pages say so beforehand. Pages only, the protocol stays at 14.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ src/LivingWorld.Net/DealingsChest.cs          | 6 ++++--
+ src/LivingWorld.Net/DealingsDoor.cs           | 3 ++-
+ tests/LivingWorld.Net.Tests/SharedBuilding.cs | 6 +++---
+ 3 files changed, 9 insertions(+), 6 deletions(-)
+
+diff --git a/src/LivingWorld.Net/DealingsChest.cs b/src/LivingWorld.Net/DealingsChest.cs
+index 43f949b1e..0d6124b37 100644
+--- a/src/LivingWorld.Net/DealingsChest.cs
++++ b/src/LivingWorld.Net/DealingsChest.cs
+@@ -15,7 +15,7 @@ sealed partial class Dealings
+         bool shut = _realm.LockedIn(c.Keeper, c.At), tool = Me.Has(Ware.Tool) >= 1, day = Me.DayLeft(_realm.Day) >= Realm.LockTakes - 0.01;
+         lines.Add(c.Locked || shut ? new($"{(c.Locked ? "There is a lock on it" : "The door here is locked, and what is behind it does not go out by itself")}. To break it takes a quarter of the day, and the edge off a tool.{(!tool ? "\n" + Faint("You have no tool.") : !day ? "\n" + Faint("There is not enough of the day left.") : "")}", new Knob("chestrob:" + id, "Break it open and take what is in it", tool && day))
+             : new("There is no lock on it.", new Knob("chestrob:" + id, "Take what is in it", true)));
+-        lines.Add(new(Faint("It is theft, if anybody sees it.")));
++        lines.Add(new(Faint(c.Locked || shut ? "It is breaking in and theft, if anybody sees it." : "It is theft, if anybody sees it.")));
+         return new("A chest", "It is not yours.", lines.ToArray());
+     }
+ 
+@@ -65,6 +65,8 @@ sealed partial class Dealings
+     {
+         if (AtHand() is not { } c || c.Id != id || c.Keeper == Me) return "That has changed.";
+         bool locked = c.Locked, shut = _realm.LockedIn(c.Keeper, c.At); var (what, value, of) = _realm.Rifle(Me, c.At); if (locked && c.Locked || shut && _realm.LockedIn(c.Keeper, c.At)) return "You do not get it open."; Open("");
+-        return (locked || shut ? "The lock gives. " : "") + (what == "" ? "There is nothing in it that you can carry or use." : $"You take {what}. {_realm.Wronged(CrimeKind.Theft, Me, of, At, value, Saw()).Say}");
++        // The lock is one wrong and what was taken another. Whoever saw the one saw the other, so it is said once.
++        var saw = Saw(); string seen = _realm.BrokeIn(Me, At, saw)?.Say ?? ""; if (what != "") seen = _realm.Wronged(CrimeKind.Theft, Me, of, At, value, saw).Say;
++        return $"{(locked || shut ? "The lock gives. " : "")}{(what == "" ? "There is nothing in it that you can carry or use." : $"You take {what}.")} {seen}".TrimEnd();
+     }
+ }
+diff --git a/src/LivingWorld.Net/DealingsDoor.cs b/src/LivingWorld.Net/DealingsDoor.cs
+index fcec88659..288bda96b 100644
+--- a/src/LivingWorld.Net/DealingsDoor.cs
++++ b/src/LivingWorld.Net/DealingsDoor.cs
+@@ -30,6 +30,7 @@ sealed partial class Dealings
+             bool tool = Me.Has(Ware.Tool) >= 1, day = Me.DayLeft(_realm.Day) >= Realm.LockTakes - 0.01;
+             rows.Add(x.Door.Broken ? new("Somebody's door, broken in. The doorway stands open.") : new($"Somebody's door. {(x.Door.Locked ? "It is locked." : "It is on the latch, and opens to anybody.")} To break it in takes a quarter of the day, and the edge off a tool.{(!tool ? "\n" + Faint("You have no tool.") : !day ? "\n" + Faint("There is not enough of the day left.") : "")}", new Knob("doorbreak", "Break it in", tool && day)));
+         }
++        if (_realm.DoorOf(Me, At) == null && _realm.DoorAt(At) is { Door.Broken: false }) rows.Add(new(Faint("Breaking it in is a crime, if anybody sees it.")));
+         if (all) foreach (var d in _realm.SteadOf(Me)?.Doors.Where(d => d != here && (d.Broken || News(d) != "")) ?? Array.Empty<Door>())
+             rows.Add(new($"A door of yours {Map.Distance(d.Middle, At):N0} m from here{(_realm.PlaceAt(d.Middle, 400) is { } s ? $", at {s.Name}," : "")} {(d.Broken ? "has been broken in, and stands open until you mend it." : "has had something happen to it.")}{News(d)}"));
+     }
+@@ -39,7 +40,7 @@ sealed partial class Dealings
+     {
+         "doorlock" => _realm.DoorLockOffer(Me, at)?.Price != N(1) ? "The price has changed." : _realm.FitDoorLock(Me, at) ? "The smith fits a lock to your door." : "They cannot do it now.",
+         "doormend" => _realm.MendDoor(Me, at) ? "You mend the door. It shuts again." : _realm.WhyNotMend(Me, at) ?? "You are too weak for it.",
+-        "doorbreak" => _realm.DoorAt(at) is not { } x || x.Keeper == Me ? "That has changed." : _realm.BreakDoor(Me, at) ? "The door gives. The doorway stands open." : "You cannot break it in now.",
++        "doorbreak" => _realm.DoorAt(at) is not { } x || x.Keeper == Me ? "That has changed." : _realm.BreakDoor(Me, at) ? $"The door gives. The doorway stands open. {_realm.BrokeIn(Me, at, Saw())?.Say}".TrimEnd() : "You cannot break it in now.",
+         _ => null
+     };
+ }
+diff --git a/tests/LivingWorld.Net.Tests/SharedBuilding.cs b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+index 2d7143363..8385221fc 100644
+--- a/tests/LivingWorld.Net.Tests/SharedBuilding.cs
++++ b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+@@ -68,7 +68,7 @@ public class SharedBuilding
+         typeof(Chest).GetProperty("Locked")!.SetValue(chest, true); if (bob.Has(Ware.Tool) > 0) bob.Spend(Ware.Tool, bob.Has(Ware.Tool)); b.Do("use"); Assert.True(Until(host, both, () => b.Page?.Title == "A chest")); Assert.False(Can(b, "chestrob")); Assert.DoesNotContain(b.Page!.Lines, l => l.Text.Contains("bread") || l.Text.Contains("coins"));
+         b.Do("chestrob:" + chest.Id); b.Do("chestcoins:-1"); Until(host, both, () => false, 0.5); Assert.Equal(hers, chest.Coins); Assert.True(chest.Locked);
+         bob.Take(Ware.Tool, 1); Assert.True(Until(host, both, () => Can(b, "chestrob"))); b.Do("chestrob:" + chest.Id); Assert.True(Until(host, both, () => bob.Coins == his + hers && told.Any(t => t.Contains("The lock gives")))); Assert.Equal(5, bob.Has(Ware.Bread)); Assert.False(chest.Locked); Assert.Equal(all, host.Realm.CountCoins());
+-        Assert.Contains(host.Realm.Wrongs, w => w.Kind == CrimeKind.Theft && w.By == bob && w.Harmed == ann);
++        foreach (var kind in new[] { CrimeKind.Theft, CrimeKind.BreakingIn }) Assert.Single(host.Realm.Wrongs, w => w.Kind == kind && w.By == bob && w.Harmed == ann);
+         // Its keeper finds it empty, and may take it apart.
+         Place(host, b, new(x + 1, -(z + 12))); Place(host, a, new(x + 1, -(z + 1))); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("your chest"))); a.Do("use"); Assert.True(Until(host, both, () => Can(a, "chestbreak"))); Assert.Contains(a.Page!.Lines, l => l.Text.Contains("been through your chest")); a.Do("chestbreak"); Assert.True(Until(host, both, () => !a.Things.Any(t => t.Own == Own.Chest))); Assert.Empty(host.Realm.Chests);
+         // The one in the build menu is the same chest, on their own floor and on no other, and no piece of the building.
+@@ -153,8 +153,8 @@ public class SharedBuilding
+         var yards = (Yards)typeof(Host).GetField("_yards", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; yards.Of(a.Who).Helpers.Add(b.Who); Assert.True(Until(host, both, () => Is(b) == DoorIs.Opens)); Assert.True(Walks(b, Out, at)); yards.Of(a.Who).Helpers.Clear();
+         // Broken in, with a tool and part of the day, it is open ground until it is mended, and the lock is gone.
+         Place(host, a, new(at.X, at.Y - 12)); Place(host, b, Out); if (bob.Has(Ware.Tool) > 0) bob.Spend(Ware.Tool, bob.Has(Ware.Tool)); Assert.True(Until(host, both, () => b.Stands.Prompt.Contains("the door, which is not yours")), b.Stands.Prompt); b.Do("use"); Assert.True(Until(host, both, () => b.Page?.Title == "A door")); Assert.False(Can(b, "doorbreak")); b.Do("doorbreak"); Until(host, both, () => false, 0.4); Assert.False(door.Broken);
+-        bob.Take(Ware.Tool, 1); bob.Take(Ware.Bread, 4); Assert.True(Until(host, both, () => Can(b, "doorbreak"))); b.Do("doorbreak"); Assert.True(Until(host, both, () => door.Broken && Is(a) == DoorIs.Broken && Is(b) == DoorIs.Broken)); Assert.True(Walks(b, Out, at)); Assert.True(Until(host, both, () => b.Stands.Prompt.Contains("chest")));
+-        Place(host, b, Far); a.Do("mine"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Text.Contains("broke your door in")) == true)); a.Do("close"); Place(host, a, new(at.X, at.Y - 0.6)); ann.Take(Ware.Bread, 4); a.Do("mine"); Assert.True(Until(host, both, () => Can(a, "doormend"))); int planks = ann.Has(Ware.Plank); a.Do("doormend"); Assert.True(Until(host, both, () => !door.Broken && Is(b) == DoorIs.Opens)); Assert.False(door.Locked); Assert.Equal(planks - Realm.PlanksToMendADoor, ann.Has(Ware.Plank));
++        bob.Take(Ware.Tool, 1); bob.Take(Ware.Bread, 4); Assert.True(Until(host, both, () => Can(b, "doorbreak"))); long worth = r.MendWorth(at) + r.LockWorth(at); b.Do("doorbreak"); Assert.True(Until(host, both, () => door.Broken && Is(a) == DoorIs.Broken && Is(b) == DoorIs.Broken)); Assert.True(Walks(b, Out, at)); Assert.True(Until(host, both, () => b.Stands.Prompt.Contains("chest")));
++        Place(host, b, Far); a.Do("mine"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Text.Contains("broke your door in")) == true)); a.Do("close"); Place(host, a, new(at.X, at.Y - 0.6)); ann.Take(Ware.Bread, 4); a.Do("mine"); Assert.True(Until(host, both, () => Can(a, "doormend"))); int planks = ann.Has(Ware.Plank); a.Do("doormend"); Assert.True(Until(host, both, () => !door.Broken && Is(b) == DoorIs.Opens)); Assert.False(door.Locked); var wrong = Assert.Single(r.Wrongs, w => w.By == bob); Assert.Equal((CrimeKind.BreakingIn, ann), (wrong.Kind, wrong.Harmed)); Assert.InRange(wrong.Value, worth * 0.8, worth * 1.2); Assert.Equal(planks - Realm.PlanksToMendADoor, ann.Has(Ware.Plank));
+     }
+ 
+     [Fact]
+-- 
+2.43.0
+

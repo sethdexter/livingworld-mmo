@@ -1,0 +1,917 @@
+From 2955e0ce32ef2d843bd657012b1d98428d446c63 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 22:20:08 +0000
+Subject: [PATCH] Trading, jobs, beds and stalls on the server, written there
+ and shown by the game
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/HudOnline.cs                            |  14 ++
+ godot/OnlineMain.cs                           |  90 ++++++-
+ src/LivingWorld.Net/Dealings.cs               | 232 ++++++++++++++++++
+ src/LivingWorld.Net/Host.cs                   |  27 +-
+ src/LivingWorld.Net/HostPeople.cs             |  72 ++++++
+ src/LivingWorld.Net/LivingWorld.Net.csproj    |   1 +
+ src/LivingWorld.Net/Protocol.cs               |  28 ++-
+ src/LivingWorld.Net/Visit.cs                  |  21 +-
+ tests/LivingWorld.Net.Tests/SharedDealings.cs |  99 ++++++++
+ tests/LivingWorld.Net.Tests/SharedLand.cs     |   6 +-
+ tools/pack_windows.sh                         |   2 +-
+ 11 files changed, 561 insertions(+), 31 deletions(-)
+ create mode 100644 godot/HudOnline.cs
+ create mode 100644 src/LivingWorld.Net/Dealings.cs
+ create mode 100644 src/LivingWorld.Net/HostPeople.cs
+ create mode 100644 tests/LivingWorld.Net.Tests/SharedDealings.cs
+
+diff --git a/godot/HudOnline.cs b/godot/HudOnline.cs
+new file mode 100644
+index 0000000..39d6c80
+--- /dev/null
++++ b/godot/HudOnline.cs
+@@ -0,0 +1,14 @@
++using Godot;
++using LivingWorld.Net;
++using System.Linq;
++namespace LivingWorld.View;
++
++// The same panels for somebody playing on a server: a clock nobody can stop, and pages the server has written.
++public partial class RealmHud
++{
++    const string OnlineHelp = "WASD walks  ·  Shift runs  ·  F does what is nearest  ·  J you and your jobs  ·  Enter speaks to those near  ·  Q and E turn  ·  wheel zooms";
++    /// <summary>Puts away what only the master of a land has a use for: the pace, the skips, the chronicle.</summary>
++    public void BeOnline() { SetAfoot(true); _buttons["pause"].GetParent<Control>().Visible = false; _footHelp.Text = OnlineHelp; }
++    public void SetStatus(string text) { if (_top.Text != text) _top.Text = text; }
++    public void SetSheet(Sheet? page) { if (page == null) HideFolk(); else SetFolk(page.Title, page.Note, page.Lines.Select(l => new TownRow(l.Text, l.Knobs.Select(k => (k.Id, k.Label, k.Can)).ToArray())).ToList()); }
++}
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index 4461b39..02418b5 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -10,13 +10,14 @@ namespace LivingWorld.View;
+ /// <summary>
+ /// The wider land as a guest of a server. Nothing is worked out here: the server says what stands, who is about and what hour it is,
+ /// and this draws it, walks the player's own feet and tells the server where they are. Time cannot be stopped or skipped, since
+-/// everybody shares it. Started with "-- --online" for this computer, or "-- --online address:port".
++/// everybody shares it. What there is to do with people comes as pages the server
++/// writes. Started with "-- --online" for this computer, or "-- --online address:port"; "--as name" plays as somebody else from the same computer.
+ /// </summary>
+ public partial class OnlineMain : Node3D
+ {
+     Visit _visit = null!;
+     Rig _rig = null!; Houses _houses = null!; Crowd _crowd = null!; Land _land = null!; Player _me = null!;
+-    Label _top = null!, _said = null!, _wait = null!; LineEdit _speak = null!;
++    RealmHud _hud = null!; Label _said = null!, _wait = null!; LineEdit _speak = null!;
+     Frame? _frame; bool _begun; double _time, _stoodAt; string? _shots; Vector2 _lean;
+     readonly List<(double At, string Text)> _talk = new(); readonly List<Crowd.Extra> _extras = new();
+ 
+@@ -32,13 +33,15 @@ public partial class OnlineMain : Node3D
+ 
+     public override void _Ready()
+     {
+-        var args = OS.GetCmdlineUserArgs(); string host = "127.0.0.1"; int port = Protocol.Port;
++        var args = OS.GetCmdlineUserArgs(); string host = "127.0.0.1", name = "first"; int port = Protocol.Port;
+         for (int i = 0; i + 1 < args.Length; i++)
+         {
+             if (args[i] == "--online" && !args[i + 1].StartsWith("--")) { var parts = args[i + 1].Split(':'); host = parts[0]; if (parts.Length > 1) port = int.Parse(parts[1]); }
++            if (args[i] == "--as") name = args[i + 1];
+             if (args[i] == "--online-shots") _shots = args[i + 1];
+             if (args[i] == "--lean") _lean = args[i + 1] == "east" ? new(1, 0) : new(0, 1);
+         }
++        AddChild(_hud = new RealmHud { Visible = false }); _hud.BeOnline(); _hud.Command = id => _visit.Do(id == "folk:close" ? "close" : id);
+         var layer = new CanvasLayer(); AddChild(layer);
+         var root = new Control { Theme = new Theme { DefaultFont = GD.Load<FontFile>("res://fonts/Alegreya.ttf"), DefaultFontSize = 18 }, MouseFilter = Control.MouseFilterEnum.Ignore };
+         root.SetAnchorsPreset(Control.LayoutPreset.FullRect); layer.AddChild(root);
+@@ -47,19 +50,28 @@ public partial class OnlineMain : Node3D
+             var l = new Label(); l.AddThemeFontSizeOverride("font_size", size); l.AddThemeColorOverride("font_color", new Color(0.9f, 0.85f, 0.74f)); l.AddThemeColorOverride("font_shadow_color", new Color(0, 0, 0, 0.8f)); root.AddChild(l);
+             l.SetAnchorsAndOffsetsPreset(where, Control.LayoutPresetMode.Minsize, margin); l.GrowHorizontal = where == Control.LayoutPreset.Center ? Control.GrowDirection.Both : Control.GrowDirection.End; return l;
+         }
+-        _top = Text(20, Control.LayoutPreset.TopLeft, 14); _wait = Text(28, Control.LayoutPreset.Center, 0); _wait.Text = $"Looking for the land at {host}…";
++        _wait = Text(28, Control.LayoutPreset.Center, 0); _wait.Text = $"Looking for the land at {host}…";
+         _said = Text(18, Control.LayoutPreset.BottomLeft, 60); _said.GrowVertical = Control.GrowDirection.Begin;
+         _speak = new LineEdit { PlaceholderText = "Say something to those near you", MaxLength = Protocol.SayAtMost, CustomMinimumSize = new Vector2(420, 0), Visible = false }; root.AddChild(_speak);
+         _speak.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.Minsize, 14);
+         _speak.TextSubmitted += text => { if (text.Trim() != "") _visit.Say(text); _speak.Clear(); _speak.Visible = false; _speak.ReleaseFocus(); };
+ 
+-        _visit = new Visit(host, port);
++        _visit = new Visit(host, port, Secret(name, host, port));
+         _visit.Turned += f => { _frame = f; if (_begun) { _houses.Take(f); _land.Take(f); } };
+         _visit.Put += at => { if (_begun) _me.Teleport(Main.V(at), _me.Facing); };
+         _visit.Said += (who, text) => _talk.Add((_time, who == _visit.Me ? $"You say: {text}" : $"Somebody near you says: {text}"));
++        _visit.Paged += _hud.SetSheet; _visit.Told += text => { _hud.Flash(text); _told.Add(text); };
+         if (_shots != null) RunShots(_shots);
+     }
+ 
++    /// <summary>What the server knows this player by. One for each server, so that none of them can pass itself off as us at another.</summary>
++    static string Secret(string name, string host, int port)
++    {
++        string file = ProjectSettings.GlobalizePath("user://online/" + string.Concat($"{name}@{host}_{port}".Select(c => char.IsLetterOrDigit(c) || c is '@' or '.' or '-' ? c : '_')) + ".secret");
++        if (System.IO.File.Exists(file) && System.IO.File.ReadAllText(file).Trim() is { Length: >= 16 and < 64 } had) return had;
++        System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file)!); string made = Visit.NewSecret(); System.IO.File.WriteAllText(file, made); return made;
++    }
++
+     void Begin()
+     {
+         AddChild(_rig = new Rig { Name = "Rig", MaxDist = 160, Bounds = new Vector4(-8200, 8200, -8200, 8200) });
+@@ -67,7 +79,7 @@ public partial class OnlineMain : Node3D
+         AddChild(_land = new Land { Name = "Land" }); _land.Begin(_visit.Land, _houses.Kit); _land.Blocked = p => _houses.OnPlot(p, 1.5);
+         AddChild(_crowd = new Crowd { Name = "Crowd" }); AddChild(_me = new Player { Name = "Player" }); _me.Ladders = _houses.Ladders = new Ladders();
+         _houses.Take(_frame!); _land.Take(_frame!); _me.Teleport(Main.V(_visit.At)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid();
+-        _rig.OnFoot = true; _rig.Jump(_me.Feet + new Vector3(0, 1.1f, 0), 24, 0.5f, false); _wait.Visible = false; _begun = true;
++        _rig.OnFoot = true; _rig.Jump(_me.Feet + new Vector3(0, 1.1f, 0), 24, 0.5f, false); _wait.Visible = false; _hud.Visible = true; _begun = true;
+     }
+ 
+     public override void _Process(double delta)
+@@ -78,6 +90,7 @@ public partial class OnlineMain : Node3D
+         if (!_begun) Begin();
+ 
+         var before = _me.Feet; var wish = _speak.Visible ? Vector3.Zero : Wish(); bool run = !_speak.Visible && Input.IsKeyPressed(Key.Shift);
++        Busying(wish);
+         if (_visit.Gone == null) _me.Step((float)delta, wish, run);
+         if (Protocol.Deep(_visit.Land, _frame, MyPoint) && !Protocol.Deep(_visit.Land, _frame, new Point(before.X, -before.Z))) { _me.GlobalPosition = before; _me.Goal = null; }
+         if (_time >= _stoodAt + 1 / 15.0)
+@@ -95,6 +108,30 @@ public partial class OnlineMain : Node3D
+         Words();
+     }
+ 
++    readonly List<string> _told = new(); double _busySince = -1;
++    /// <summary>Shows them at what the server says they are busy with. A step away ends it, here at once and there a moment later.</summary>
++    void Busying(Vector3 wish)
++    {
++        var doing = _visit.Stands.Doing;
++        if (doing == Busy.None) { if (_busySince != -1) { _busySince = -1; _me.Rest(); _me.Held = Tool.None; } return; }
++        if (_busySince == -1) { _busySince = _time; _me.Goal = null; _me.Held = doing switch { Busy.Fell => Tool.Axe, Busy.Gather => Tool.None, _ => Tool.Spear }; }
++        if (wish != Vector3.Zero || _me.Goal != null) { _busySince = -2; _me.Rest(); _me.Held = Tool.None; }
++        if (_busySince >= 0 && At(doing, _time - _busySince) is var (clip, phase) && clip != Clip.Idle) _me.Work(clip, phase); else if (_busySince >= 0) _me.Rest();
++    }
++    /// <summary>How somebody looks so far into a piece of work: mostly still over the water, with a quick stab now and then.</summary>
++    static (Clip Clip, float Phase) At(Busy doing, double gone) => doing switch
++    {
++        Busy.Fell => (Clip.Chop, (float)(gone / Labour.StrokeSeconds % 1)), Busy.Gather => (Clip.Fork, (float)(gone / 1.6 % 1)),
++        _ => gone % 3.2 > 2.4 ? (Clip.Thrust, (float)((gone % 3.2 - 2.4) / 0.8)) : (Clip.Idle, (float)(gone / 4 % 1)),
++    };
++
++    void PointTheWay()
++    {
++        var s = _visit.Stands; _hud.SetPrompt(s.Prompt == "" ? null : s.Prompt); _hud.SetPurse(s.Purse == "" ? null : s.Purse); if (s.Way == "") { _hud.SetWay(null); return; }
++        var to = Main.V(s.To) - _me.Feet; to.Y = 0; float yaw = _rig.Yaw, far = to.Length(), right = to.X * Mathf.Cos(yaw) - to.Z * Mathf.Sin(yaw), ahead = -to.X * Mathf.Sin(yaw) - to.Z * Mathf.Cos(yaw);
++        _hud.SetWay($"{(far < 1000 ? $"{far:0} m" : $"{far / 1000:0.0} km")}  ·  {s.Way}", Mathf.Atan2(right, ahead));
++    }
++
+     Vector3 Wish()
+     {
+         var keys = _lean;
+@@ -124,6 +161,7 @@ public partial class OnlineMain : Node3D
+             float went = new Vector2(m.Shown.X - was.X, m.Shown.Z - was.Z).Length();
+             var clip = m.Gait switch { Gait.Walk => Clip.Walk, Gait.Run => Clip.Run, Gait.Climb => Clip.Climb, _ => Clip.Idle };
+             m.Phase = (m.Phase + (clip switch { Clip.Walk => went / Crowd.WalkStride, Clip.Run => went / Crowd.RunStride, Clip.Climb => Math.Abs(m.Shown.Y - was.Y) / Player.ClimbStride, _ => delta / 4 })) % 1;
++            if (m.Gait is Gait.Fell or Gait.Fish or Gait.Hunt or Gait.Gather) (clip, m.Phase) = At(m.Gait switch { Gait.Fell => Busy.Fell, Gait.Gather => Busy.Gather, _ => Busy.Fish }, _time);
+             // Numbers for players are kept clear of those of the land's own people, which decide how somebody looks.
+             _extras.Add(new Crowd.Extra(1_000_000 + id, Look.Commoner, Job.None, m.Shown, m.Facing, clip, m.Phase));
+         }
+@@ -133,8 +171,9 @@ public partial class OnlineMain : Node3D
+     void Words()
+     {
+         int day = Math.Max(0, _frame!.Day);
+-        string top = $"Year {day / World.DaysPerYear + 1}  ·  {Seasons[Math.Clamp(_frame.Season, 0, 3)]}, day {day % 30 + 1}  ·  {_frame.Hour:00}:{(int)(Math.Min(_visit.Part, 0.999) * 60):00}\n{(_mates.Count == 0 ? "No other player near" : _mates.Count == 1 ? "One other player near" : $"{_mates.Count} other players near")}  ·  {_visit.Ping} ms\nWASD walks, Shift runs, Q and E turn, the wheel zooms, Enter speaks";
+-        if (_top.Text != top) _top.Text = top;
++        PointTheWay();
++        string top = $"[font_size=26]Year {day / World.DaysPerYear + 1}  ·  {Seasons[Math.Clamp(_frame.Season, 0, 3)]}, day {day % 30 + 1}  ·  {_frame.Hour:00}:{(int)(Math.Min(_visit.Part, 0.999) * 60):00}[/font_size]\n{(_mates.Count == 0 ? "No other player near" : _mates.Count == 1 ? "One other player near" : $"{_mates.Count} other players near")}  ·  {_visit.Ping} ms";
++        _hud.SetStatus(top);
+         _talk.RemoveAll(t => _time > t.At + 20); string said = string.Join("\n", _talk.TakeLast(8).Select(t => t.Text)); if (_said.Text != said) _said.Text = said;
+     }
+ 
+@@ -146,7 +185,8 @@ public partial class OnlineMain : Node3D
+         else if (e is InputEventKey { Pressed: true, Echo: false } key)
+         {
+             if (key.Keycode is Key.Enter or Key.KpEnter && !_speak.Visible) { _speak.Visible = true; _speak.GrabFocus(); GetViewport().SetInputAsHandled(); }
+-            else if (key.Keycode == Key.Escape) { _speak.Visible = false; _speak.ReleaseFocus(); }
++            else if (key.Keycode == Key.Escape) { if (_speak.Visible) { _speak.Visible = false; _speak.ReleaseFocus(); } else _visit.Do("close"); }
++            else if (key.Keycode == Key.F) _visit.Do("use"); else if (key.Keycode == Key.J) _visit.Do("mine"); else if (key.Keycode == Key.H) _visit.Do("hunt"); else if (key.Keycode == Key.C) _visit.Do("gather");
+             else if (key.Keycode == Key.F11) DisplayServer.WindowSetMode(DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
+         }
+     }
+@@ -162,7 +202,39 @@ public partial class OnlineMain : Node3D
+         for (int i = 0; i < 240 && (!_begun || _mates.Count == 0) && _visit.Gone == null; i++) await Wait(0.5);
+         if (!_begun) { GD.PrintErr("online: never got in: " + _visit.Gone); GetTree().Quit(1); return; }
+         await Wait(3); await Snap("1-met"); _visit.Say(lean.X > 0 ? "Well met. Is there work here?" : "Ask at the well."); await Wait(1); _lean = lean; var from = MyPoint; await Wait(2); await Snap("2-walking"); await Wait(2); _lean = Vector2.Zero; await Wait(2); await Snap("3-after");
++        await Errand(Wait, Snap);
+         GD.Print($"online: begun {_begun}, walked {Map.Distance(from, MyPoint):0.0} m, mates {_mates.Count}, people drawn {(_begun ? _crowd.SeenIds.Count : 0)}, said {_talk.Count}, homes {_frame?.Homes.Length}, bytes in {_visit.BytesIn}, gone {_visit.Gone ?? "no"}");
+         GetTree().Quit(_begun && _mates.Count > 0 && _visit.Gone == null ? 0 : 1);
+     }
++
++    /// <summary>A way round the houses, a metre at a time, to within five metres of somewhere near. Only for trying things out: players find their own.</summary>
++    List<Point> Round(Point from, Point to)
++    {
++        (int X, int Y) Cell(Point p) => ((int)Math.Round(p.X), (int)Math.Round(p.Y)); var start = Cell(from); var came = new Dictionary<(int X, int Y), (int X, int Y)> { [start] = start }; var next = new Queue<(int X, int Y)>(); next.Enqueue(start);
++        while (next.TryDequeue(out var c) && came.Count < 20_000)
++        {
++            if (Map.Distance(new(c.X, c.Y), to) < 5) { var way = new List<Point>(); for (; c != start; c = came[c]) way.Insert(0, new(c.X, c.Y)); return way; }
++            foreach (var (dx, dy) in new[] { (1, 0), (-1, 0), (0, 1), (0, -1) }) { var n = (c.X + dx, c.Y + dy); if (!came.ContainsKey(n) && Free(c, n) && !Protocol.Deep(_visit.Land, _frame!, new(n.Item1, n.Item2))) { came[n] = c; next.Enqueue(n); } }
++        }
++        return new();
++        // Room for somebody's shoulders between one step and the next.
++        bool Free((int X, int Y) a, (int X, int Y) b)
++        {
++            float x = (b.Y - a.Y) * 0.45f, z = (b.X - a.X) * 0.45f; var space = GetWorld3D().DirectSpaceState;
++            foreach (float side in new[] { -1f, 0, 1 }) { var q = PhysicsRayQueryParameters3D.Create(new(a.X + x * side, 1.2f, -a.Y + z * side), new(b.X + (b.X - a.X) * 0.4f + x * side, 1.2f, -b.Y - (b.Y - a.Y) * 0.4f + z * side)); q.CollisionMask = Kit.WallLayer; if (space.IntersectRay(q).Count > 0) return false; }
++            return true;
++        }
++    }
++
++    /// <summary>Goes to the nearest well, asks for work there, and takes the best paid job on the page. Two who do it at once are after the same one.</summary>
++    async Task Errand(Func<double, Task> wait, Func<string, Task> snap)
++    {
++        var well = _frame!.Works.Where(w => w.Plan == "well").OrderBy(w => Map.Distance(w.Place.At, MyPoint)).FirstOrDefault().Place.At; double from = Map.Distance(well, MyPoint); 
++        var way = Round(MyPoint, well); int lost = 0; foreach (var p in way) { if (lost > 3) break; _me.Goal = Main.V(p); for (int i = 0; i < 30 && Map.Distance(p, MyPoint) > 0.5 && _me.Goal != null; i++) await wait(0.1); if (Map.Distance(p, MyPoint) > 1) lost++; }
++        _me.Goal = null; await wait(0.5); string prompt = _visit.Stands.Prompt; _visit.Do("use"); await wait(0.7);
++        if (_visit.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == "jobs")) == true) { _visit.Do("jobs"); await wait(0.7); }
++        await snap("4-page"); var job = _visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Can && k.Id.StartsWith("take:")); if (job is { Id: not null } j) { _visit.Do(j.Id); await wait(1); }
++        await snap("5-taken"); GD.Print($"online: well {from:0} m off, now {Map.Distance(well, MyPoint):0}, prompt '{prompt}', page '{_visit.Page?.Title}', pressed '{job?.Id}', told '{string.Join(" / ", _told)}', way '{_visit.Stands.Way}', purse '{_visit.Stands.Purse}'");
++        _visit.Do("mine"); await wait(0.7); await snap("6-you"); _visit.Do("close"); await wait(0.5);
++    }
+ }
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+new file mode 100644
+index 0000000..0d0f9f0
+--- /dev/null
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -0,0 +1,232 @@
++using LivingWorld.Sim;
++namespace LivingWorld.Net;
++
++/// <summary>One line on a page and the buttons under it. A button's id means something only to the server that sent it.</summary>
++public sealed record Line(string Text, params Knob[] Knobs);
++public readonly record struct Knob(string Id, string Label, bool Can);
++/// <summary>A page as the server has written it. The game shows it and sends back which button was pressed; it knows nothing of the rules.</summary>
++public sealed record Sheet(string Title, string Note, Line[] Lines);
++/// <summary>What a player is in the middle of. It takes a while, and walking off gives it up.</summary>
++public enum Busy : byte { None, Fell, Fish, Hunt, Gather }
++/// <summary>How things stand with a player: what F would do here, their purse and pack, the way to a job, and what they are busy with.</summary>
++public sealed record Standing(string Prompt, string Purse, string Way, Point To, Busy Doing);
++
++/// <summary>
++/// What a player does with the people of the land: buying, selling, jobs, beds, a stall, wood and wild food. Everything is worked out
++/// here, from where the server has the player standing. The simulation keeps its own rules; this only sees to it that nobody deals with
++/// somebody who is not there, and that a button is one the page offered.
++/// </summary>
++sealed class Dealings
++{
++    const double PersonReach = 3, StallReach = 4.5, DoorReach = 3.5, WellReach = 8, Strays = 0.6, FellSeconds = 6, SeekSeconds = 7;
++    /// <summary>A step back is no reason for a page to close.</summary>
++    const double Slack = 2;
++    const int WoodToFell = 12;
++
++    readonly RealmFrames _frames; readonly Realm _realm; public readonly Settler Me;
++    /// <summary>Where they are now, and the hour that is on for everybody. Set before each call.</summary>
++    public Point At; public Frame Now = null!; public double Part;
++    string _page = "", _word = ""; List<RealmJob> _board = new(); Undertaking? _heading; readonly HashSet<string> _offered = new();
++    Busy _busy; double _busyUntil; Point _busyAt; int _day = -1;
++
++    public Dealings(RealmFrames frames, Settler me) { _frames = frames; _realm = frames.Realm; Me = me; }
++
++    /// <summary>Something to tell the player once, or null.</summary>
++    public string? Word() { if (_word == "") return null; string w = _word; _word = ""; return w; }
++    public bool Reading => _page != "";
++    public Busy Doing => _busy;
++
++    // ---- what is at hand ----
++
++    enum Hand { Nothing, Job, Stall, Person, Door, Board, Water, Tree }
++
++    (Hand What, int Id, Undertaking? Job, string Prompt) Look()
++    {
++        if (Mine().FirstOrDefault(t => Map.Distance(t.Job.At, At) <= HireBoard.Near && Ready(t)) is { } job) return (Hand.Job, 0, job, "F  " + What(job.Job));
++        if (Now.Counters.Where(c => Map.Distance(c.At, At) < StallReach && (c.Family >= 0 || _realm.Booths[-1 - c.Family].Keeper == Me)).OrderBy(c => Map.Distance(c.At, At)).Cast<Counter?>().FirstOrDefault() is { } s)
++            return (Hand.Stall, s.Family, null, s.Family < 0 ? "F  see to your stall" : $"F  look over the stall ({Realm.Named(s.Sells)})");
++        double near = PersonReach; int who = -1;
++        for (int i = 0; i < Now.Count; i++)
++        {
++            ref readonly var w = ref Now.Walkers[i]; if (_realm.Souls[w.Id] is not { Alive: true, Clan: < 0, Family: >= 0 } || !w.At(Part, out var there, out _, out _)) continue;
++            double d = Map.Distance(there, At); if (d < near) { near = d; who = w.Id; }
++        }
++        if (who >= 0) return (Hand.Person, who, null, $"F  speak to {_realm.Souls[who].Name}");
++        foreach (var h in _realm.Houses) if (h is { Household: >= 0, Complete: true } && Map.Distance(h.Pitch.Door, At) < DoorReach) return (Hand.Door, h.Household, null, $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door");
++        if (ByWell(0)) return (Hand.Board, 0, null, "F  ask at the well who needs work done");
++        if (_realm.ByWater(At)) return (Hand.Water, 0, null, "F  fish  ·  C  gather what grows");
++        if (Sim.Land.At(At) is >= 0 and var c2 && c2 < Now.Trees.Length && Now.Trees[c2] >= WoodToFell) return (Hand.Tree, 0, null, "F  fell a tree  ·  H  hunt  ·  C  gather what grows");
++        return (Hand.Nothing, 0, null, "");
++    }
++    IEnumerable<Undertaking> Mine() => _realm.Tasks.Where(t => t.Who == Me && t.State == JobState.Open);
++    bool Ready(Undertaking t) => t.Job.Kind switch { TaskKind.Bring => Me.Has(t.Job.What) > 0, TaskKind.Tend => Me.Has(Ware.Herb) > 0, TaskKind.Clear => _realm.Clans[t.Job.Target].Lurk == null, _ => true };
++    static string What(RealmJob j) => j.Kind switch { TaskKind.Bring => $"hand over the {Realm.Named(j.What)}", TaskKind.Build => "put in a day's building", TaskKind.Letter => "deliver the letter", TaskKind.Tend => "tend the sick", _ => "say the road is clear" };
++    Booth? OwnStall() => _realm.PlaceAt(At) is { } s ? _realm.Booths.FirstOrDefault(b => b.Stands && b.Keeper == Me && b.Place == s.Id) : null;
++    bool ByWell(double more) => Now.Works.Any(w => w.Plan == "well" && Map.Distance(w.Place.At, At) < WellReach + more);
++    bool BySomebody() { foreach (var w in Now.Walkers.AsSpan(0, Now.Count)) if (_realm.Souls[w.Id] is { Alive: true, Clan: < 0, Family: >= 0 } && w.At(Part, out var there, out _, out _) && Map.Distance(there, At) < HireBoard.Near) return true; return false; }
++    /// <summary>Whether a family can be dealt with from here: at its stall, at its door, or with one of them close by.</summary>
++    bool Within(int family)
++    {
++        var f = _realm.Families[family];
++        if (Now.Counters.Any(c => c.Family == family && Map.Distance(c.At, At) < StallReach + Slack)) return true;
++        if (f.Home is { Complete: true } h && h.Household == family && Map.Distance(h.Pitch.Door, At) < DoorReach + Slack) return true;
++        return f.Members.Any(i => _frames.Where(i, Part, Now) is { Indoors: false } there && Map.Distance(there.At, At) < HireBoard.Near);
++    }
++
++    public Standing Stands()
++    {
++        var mine = Mine().ToList(); if (_heading == null || !mine.Contains(_heading)) _heading = mine.FirstOrDefault();
++        string way = _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {t.Job.Count - t.Did} {Realm.Named(t.Job.What)}" : "";
++        string purse = $"{Me.Coins:N0} coins  ·  {Me.Weight} of {Me.Limit} kg{(Me.DaysHungry > 0 ? $"  ·  hungry, {Me.DaysHungry} {(Me.DaysHungry == 1 ? "day" : "days")}" : "")}{(Me.Health < 100 ? $"  ·  {(Me.Limps ? "badly hurt" : "hurt")}, {Me.Health} of 100" : "")}";
++        return new(_busy != Busy.None ? "" : Look().Prompt, purse, way, _heading?.Job.At ?? default, _busy);
++    }
++
++    // ---- what takes a while ----
++
++    void Begin(Busy what, double now, double takes) { if (_busy != Busy.None) return; _page = ""; _busy = what; _busyUntil = now + takes; _busyAt = At; _word = what switch { Busy.Fish => "You wait over the water.", Busy.Hunt => "You go quietly, and look for tracks.", Busy.Gather => "You look through what grows here.", _ => "" }; }
++    public void Goes(double now)
++    {
++        if (_day != Now.Day) { if (_day >= 0) Woken(); _day = Now.Day; }
++        if (_busy == Busy.None) return; if (Map.Distance(At, _busyAt) > Strays) { _busy = Busy.None; return; } if (now < _busyUntil) return;
++        var what = _busy; _busy = Busy.None;
++        if (what == Busy.Fell) { int logs = _realm.CutTree(Me, At, 3); _word = logs > 0 ? $"{logs} logs." : Me.RoomFor(Ware.Log) == 0 ? "You cannot carry any more." : "There is nothing left here worth felling."; }
++        else _word = _realm.Seek(Me, what switch { Busy.Fish => Wild.Fish, Busy.Hunt => Wild.Game, _ => Wild.Greens }, At).Say;
++    }
++    void Woken() => _word = Me.Slept switch { Night.Frozen => $"You slept out in the frost, and it has got into your bones. A bed, or {Realm.FireLogs} logs for a fire, would keep it off.", Night.Fire => "A fire kept the frost off you.", Night.Bed when Me.Bed >= 0 => $"You slept in a bed. {Me.BedCosts} coins.", _ => _word };
++
++    // ---- the page ----
++
++    /// <summary>The page that is open, as it stands now. Null if there is none, or if whoever it was with is out of reach.</summary>
++    public Sheet? Write()
++    {
++        if (_page == "") return null; var parts = _page.Split(':'); int id = parts.Length > 1 ? int.Parse(parts[1]) : -1;
++        var sheet = parts[0] switch { "trade" => Trade(id), "person" => Person(id), "jobs" => Jobs(), "beds" => Beds(), "stall" => Stall(), "mine" => MyPage(), _ => null };
++        if (sheet == null) { _page = ""; _offered.Clear(); return null; }
++        foreach (var l in sheet.Lines) foreach (var k in l.Knobs) if (k.Can) _offered.Add(k.Id);
++        return sheet;
++    }
++    void Open(string page) { if (page != _page) _offered.Clear(); _page = page; }
++
++    static string Large(string s) => s.Length == 0 ? s : char.ToUpper(s[0]) + s[1..];
++    static string Coin(long n) => $"[color=#e3a857]{n:N0}[/color]";
++    static string Faint(string s) => $"[color=#998c75]{s}[/color]";
++
++    Sheet? Trade(int family)
++    {
++        if (family < 0 || family >= _realm.Families.Count || _realm.Families[family] is not { Gone: false } f || !Within(family)) return null;
++        string title = $"The {_realm.NameOf(f)} family of {_realm.Places[f.Place].Name}"; if (_realm.Shuns(f, Me)) return new(title, "They want nothing to do with you.", Array.Empty<Line>());
++        var all = _realm.Dealing(Me, family); var lines = new List<Line>();
++        string note = all.Count == 0 ? "They have nothing to spare today, and want for nothing you could bring." : $"They have {f.Coins:N0} coins.";
++        foreach (var b in all.Where(b => b.Sells)) lines.Add(new($"{Large(Realm.Named(b.What))}  ·  {b.Count} to sell at {Coin(b.Price)} each", Lots(b, "buy", "Buy", (int)Math.Min(b.Count, Math.Min(Me.Coins / b.Price, Me.RoomFor(b.What))))));
++        foreach (var b in all.Where(b => !b.Sells)) lines.Add(new($"They want {b.Count} {Realm.Named(b.What)} and give {Coin(b.Price)} each. You have {Me.Has(b.What)}.", Lots(b, "sell", "Sell", Math.Min(b.Count, Me.Has(b.What)))));
++        return new(title, note, lines.ToArray());
++        // The price goes with the button: nobody pays more, or is paid less, than the page said when they pressed it.
++        Knob[] Lots(Bargain b, string does, string word, int most) => new[] { 1, 5, most }.Where(n => n == 1 || n <= most && n > 1).Distinct().Select(n => new Knob($"{does}:{family}:{(int)b.What}:{n}:{b.Price}", $"{word} {n}", most >= n && n > 0)).ToArray();
++    }
++
++    Sheet? Person(int id)
++    {
++        if (id < 0 || id >= _realm.Souls.Count || _realm.Souls[id] is not { Alive: true, Clan: < 0, Family: >= 0 } p || _frames.Where(id, Part, Now) is not { Indoors: false } there || Map.Distance(there.At, At) > HireBoard.Near) return null;
++        var (name, line, facts) = _frames.Describe(id);
++        return new(name, Faint(line) + "\n" + string.Join("\n", facts), new[] { new Line("", new Knob($"trade:{p.Family}", "Trade with their family", !_realm.Shuns(_realm.Families[p.Family], Me)), new Knob("jobs", "Ask who needs work done", true), new Knob("beds", "Ask for a bed", true)) });
++    }
++
++    Sheet? Jobs()
++    {
++        if (_realm.PlaceAt(At) is not { } s || !ByWell(Slack) && !BySomebody()) return null;
++        _board = _realm.Board(s.Id).OrderByDescending(j => j.Pay).Take(20).ToList(); var lines = new List<Line> { new("", new Knob("beds", "Ask who has a bed for the night", true)) };
++        foreach (var j in _board) { string? no = _realm.WhyNot(Me, j, listed: true); lines.Add(new($"{j.Text}\n{Coin(j.Pay)} coins  ·  within {j.Days} days{(no != null ? "\n" + Faint(no) : "")}", new Knob("take:" + Name(j), "Take it on", no == null))); }
++        return new($"Work in {s.Name}", _board.Count == 0 ? "Nobody needs anything done today that they can pay for." : "What people here need and can pay for. The pay is set aside when you take it on.", lines.ToArray());
++    }
++    /// <summary>A job by what it is, not by where it stands in the list, which moves when somebody else takes one.</summary>
++    static string Name(RealmJob j) => $"{(int)j.Kind}:{j.Place}:{j.Client}:{(int)j.What}:{j.Target}:{j.Count}:{j.Pay}";
++
++    Sheet? Beds()
++    {
++        if (_realm.PlaceAt(At) is not { } s || !ByWell(Slack) && !BySomebody()) return null; var all = _realm.Beds(Me, s.Id).Take(12).ToList();
++        return new($"A bed in {s.Name}", all.Count == 0 ? $"Nobody here has a bed to spare for you. In winter a fire of {Realm.FireLogs} logs keeps the frost off." : "Paid each night, until you leave it. Wounds mend faster in a bed, and the frost stays out.",
++            all.Select(b => new Line($"{(b.Inn ? "The inn of" : "A corner with")} the {_realm.NameOf(_realm.Families[b.Family])} family, for {Coin(b.Price)} a night", Me.Bed == b.Family ? new Knob("leavebed", "Leave it", true) : new Knob($"bed:{b.Family}", "Take it", Me.Coins >= b.Price))).ToArray());
++    }
++
++    Sheet MyPage()
++    {
++        var pack = Enum.GetValues<Ware>().Where(w => Me.Has(w) > 0).Select(w => $"{Me.Has(w)} {Realm.Named(w)}").ToList(); var lines = new List<Line>();
++        for (int n = 0; n < _realm.Tasks.Count; n++)
++            if (_realm.Tasks[n] is { State: JobState.Open } t && t.Who == Me) lines.Add(new($"{t.Job.Text}\n{t.Did} of {t.Job.Count} done  ·  {Coin(t.Held)} coins  ·  {Math.Max(0, t.Due - _realm.Day)} days left", new Knob("head:" + Name(t.Job), "Point the way", _heading != t), new Knob("drop:" + Name(t.Job), "Give it up", true)));
++        if (Me.Bed >= 0) lines.Add(new($"You sleep with the {_realm.NameOf(_realm.Families[Me.Bed])} family of {_realm.Places[_realm.Families[Me.Bed].Place].Name}, for {Me.BedCosts} coins a night.", new Knob("leavebed", "Leave it", true)));
++        if (_realm.PlaceAt(At) is { } here && here.Market.Seat == here.Id && OwnStall() == null)
++            lines.Add(new($"{here.Name} has a market. A stall there takes {Realm.StallPlanks} planks to put up. The ground costs {Realm.RentAt(here)} coins a day, and somebody to mind it about {_realm.ClerkAsks(here)}.", new Knob("open", "Take a stall", _realm.FineOn(Me, here.Id) == 0 && Me.Has(Ware.Plank) >= Realm.StallPlanks)));
++        foreach (var b in _realm.Booths.Where(b => b.Stands && b.Keeper == Me)) lines.Add(new($"Your stall in {_realm.Places[b.Place].Name}: {b.Till:N0} coins in the till, {b.TookToday:N0} taken yesterday{(b.Clerk < 0 ? ", nobody minding it" : "")}.", new Knob("stall", "See to it", OwnStall() == b)));
++        return new("You", $"{Me.Coins:N0} coins. In your pack: {(pack.Count == 0 ? "nothing" : string.Join(", ", pack))}.", lines.ToArray());
++    }
++
++    Sheet? Stall()
++    {
++        if (OwnStall() is not { } b) return null; var s = _realm.Places[b.Place]; var lines = new List<Line>();
++        lines.Add(new("", new Knob("clerk", "Hire a helper", b.Clerk < 0 && b.Till >= _realm.ClerkAsks(s)), new Knob("till:100", "Put in 100", Me.Coins >= 100), new Knob("till:-1", "Empty the till", b.Till > 0), new Knob("shut", "Give up the stall", true)));
++        foreach (var w in Enum.GetValues<Ware>())
++        {
++            if (Callings.Service(w) || b.Has(w) == 0 && Me.Has(w) == 0) continue; int k = (int)w, ask = b.Ask(w), step = Math.Max(1, ask / 10);
++            lines.Add(new($"{Large(Realm.Named(w))}  ·  {b.Has(w)} on the stall{(ask > 0 ? $" at {Coin(ask)}" : "")}, {Me.Has(w)} in your pack. They go for about {s.Market.Price[k]:0} here.",
++                new Knob($"shelve:{k}", "Put out all", Me.Has(w) > 0), new Knob($"back:{k}", "Take back", b.Has(w) > 0), new Knob($"ask:{k}:{Math.Max(1, ask - step)}", "Cheaper", ask > 1), new Knob($"ask:{k}:{ask + step}", "Dearer", ask > 0)));
++        }
++        return new($"Your stall in {s.Name}", $"{b.Till:N0} coins in the till. {(b.Clerk >= 0 ? $"{_realm.Souls[b.Clerk].Name} minds it for {b.Wage} a day." : $"Nobody minds it, so it is shut. A helper wants about {_realm.ClerkAsks(s)} a day out of the till.")}", lines.ToArray());
++    }
++
++    // ---- what they ask for ----
++
++    /// <summary>A key they have pressed, or a button of the page. Anything else is met with a shrug.</summary>
++    public void Do(string what, double now)
++    {
++        switch (what)
++        {
++            case "close": Open(""); return;
++            case "mine": if (_page == "mine") Open(""); else Open("mine"); return;
++            case "use": if (_page != "") Open(""); else Use(now); return;
++            case "hunt": Begin(Busy.Hunt, now, SeekSeconds); return;
++            case "gather": Begin(Busy.Gather, now, SeekSeconds); return;
++        }
++        if (!_offered.Contains(what)) { _word = "That has changed."; return; }
++        // Only what this server wrote on this player's page comes this far, so it can be taken apart as it was put together. They may have walked on since.
++        if (Write() == null) { _word = "You are too far away."; return; }
++        var w = what.Split(':'); int N(int i) => int.Parse(w[i]); var stall = OwnStall(); var here = _realm.PlaceAt(At);
++        switch (w[0])
++        {
++            case "trade" or "jobs" or "beds" or "stall": Open(what); break;
++            case "buy" or "sell":
++                bool buys = w[0] == "buy"; var ware = (Ware)N(2);
++                if (_realm.Dealing(Me, N(1)).FirstOrDefault(b => b.What == ware && b.Sells == buys) is not { Count: > 0 } deal || (buys ? deal.Price > N(4) : deal.Price < N(4))) { _word = buys ? "They no longer have it at that price." : "They will not take it at that price now."; break; }
++                var (n, coins) = buys ? _realm.BuyFrom(Me, N(1), ware, N(3)) : _realm.SellTo(Me, N(1), ware, N(3));
++                _word = n == 0 ? buys ? "They no longer have it at that price." : "They will not take it now." : buys ? $"{n} {Realm.Named(ware)} for {coins:N0}." : $"{n} {Realm.Named(ware)} sold. {coins:N0} after the market's dues."; break;
++            case "take":
++                if (_board.FirstOrDefault(j => "take:" + Name(j) == what) is not { } job) { _word = "That has been seen to."; break; }
++                var got = _realm.TakeJob(Me, job); if (got != null) _heading = got; _word = got != null ? "It is yours. The arrow shows the way." : _realm.WhyNot(Me, job) ?? "That has been seen to."; break;
++            case "head": _heading = Mine().FirstOrDefault(t => "head:" + Name(t.Job) == what) ?? _heading; break;
++            case "drop": if (Mine().FirstOrDefault(t => "drop:" + Name(t.Job) == what) is { } off) _realm.GiveUp(off); break;
++            case "bed": _word = _realm.TakeBed(Me, N(1)) ? $"The bed is yours from tonight, for {Me.BedCosts} a night." : "They cannot take you in now."; break;
++            case "leavebed": _realm.LeaveBed(Me); _word = "You give up the bed."; break;
++            case "open": if (here != null && _realm.OpenBooth(Me, here.Id) != null) Open("stall"); else _word = "There is no room for a stall of yours here."; break;
++            case "clerk": if (stall != null) _word = _realm.HireClerk(stall) ? $"{_realm.Souls[stall.Clerk].Name} will mind it from tomorrow." : "Nobody here will do it."; break;
++            case "till": if (stall != null) _realm.MoveCoins(stall, N(1) < 0 ? -stall.Till : N(1)); break;
++            case "shelve": if (stall != null && _realm.Shelve(stall, (Ware)N(1), Me.Has((Ware)N(1))) == 0) _word = "The stall will not hold any more."; break;
++            case "back": if (stall != null) _realm.Unshelve(stall, (Ware)N(1), stall.Has((Ware)N(1))); break;
++            case "ask": if (stall != null) _realm.SetAsk(stall, (Ware)N(1), N(2)); break;
++            case "shut": if (stall != null) { _realm.CloseBooth(stall); Open(""); } break;
++        }
++    }
++
++    void Use(double now)
++    {
++        var (what, id, job, _) = Look();
++        switch (what)
++        {
++            case Hand.Job: _word = _realm.Work(job!, At).Say; break;
++            case Hand.Person: Open("person:" + id); break;
++            case Hand.Stall: Open(id < 0 ? "stall" : "trade:" + id); break;
++            case Hand.Door: Open("trade:" + id); break;
++            case Hand.Board: Open("jobs"); break;
++            case Hand.Water: Begin(Busy.Fish, now, SeekSeconds); break;
++            case Hand.Tree: Begin(Busy.Fell, now, FellSeconds); break;
++        }
++    }
++}
+diff --git a/src/LivingWorld.Net/Host.cs b/src/LivingWorld.Net/Host.cs
+index 005609c..cc5cb96 100644
+--- a/src/LivingWorld.Net/Host.cs
++++ b/src/LivingWorld.Net/Host.cs
+@@ -19,7 +19,7 @@ public sealed class HostOptions
+ /// The one place where the land runs when it is shared. It steps the simulation by its own clock, sends each player what is about
+ /// them, and holds where every player is: a player's game says where it would like to be, and is put back if that cannot be.
+ /// </summary>
+-public sealed class Host : IDisposable
++public sealed partial class Host : IDisposable
+ {
+     /// <summary>A player who is here now.</summary>
+     sealed class Guest
+@@ -30,10 +30,13 @@ public sealed class Host : IDisposable
+         public double Leave = 4; public int Puts; public double SaidAt = -10;
+         /// <summary>The hours they have been sent, and who they have been told of in each.</summary>
+         public readonly Dictionary<long, HashSet<int>> Told = new(); public Frame Sent = new();
++        /// <summary>Who they are in the land, and the secret by which they are known again.</summary>
++        public required string Secret; public required Dealings Deals;
++        public Standing? Stood; public string? Shown; public double PagedAt, Asks = 10; public readonly Queue<string> Wants = new();
+     }
+ 
+     readonly HostOptions _o; readonly Action<string> _log; readonly NetManager _net; readonly EventBasedNetListener _ears = new();
+-    readonly Dictionary<NetPeer, Guest> _guests = new(); readonly object _gate = new(); readonly Random _dice = new();
++    readonly Dictionary<NetPeer, Guest> _guests = new(); readonly Dictionary<NetPeer, string> _knocked = new(); readonly Dictionary<string, Known> _known = new(); readonly object _gate = new(); readonly Random _dice = new();
+     readonly RealmFrames _frames; Frame _now, _ready = null!; Task<Frame>? _next; bool _hasReady; double _part; int _ids;
+     double _time, _savedAt, _nearAt, _peopleAt; Task? _saving; readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew(); double _last;
+     (Frame Was, Frame Now, byte[] Bytes)? _packed;
+@@ -58,12 +61,14 @@ public sealed class Host : IDisposable
+         _ears.ConnectionRequestEvent += r =>
+         {
+             if (_guests.Count >= _o.MostPlayers) { Refuse(r, "The land is full."); return; }
+-            string? key = null; try { key = r.Data.GetString(100); } catch (Exception) { }
+-            if (key == Protocol.Key) r.Accept(); else Refuse(r, "This game and the server are different versions.");
++            string? key = null, secret = null; try { key = r.Data.GetString(100); secret = r.Data.GetString(64); } catch (Exception) { }
++            if (key != Protocol.Key || secret is not { Length: >= 16 }) { Refuse(r, "This game and the server are different versions."); return; }
++            string who = Hidden(secret); if (_knocked.ContainsValue(who)) { Refuse(r, "You are in this land already, from another window."); return; }
++            _knocked[r.Accept()] = who;
+         };
+-        _ears.PeerConnectedEvent += Come; _ears.PeerDisconnectedEvent += (p, why) => { if (_guests.Remove(p, out var g)) _log($"Player {g.Id} has left ({why.Reason}). {_guests.Count} here."); };
++        _ears.PeerConnectedEvent += Come; _ears.PeerDisconnectedEvent += (p, why) => { _knocked.Remove(p); if (_guests.Remove(p, out var g)) { Leaves(g); _log($"Player {g.Id} has left ({why.Reason}). {_guests.Count} here."); } };
+         _ears.NetworkReceiveEvent += (p, from, _, _) => { try { Hear(p, from); } catch (Exception e) { _log($"A message made no sense, so its sender is out: {e.Message}"); p.Disconnect(); } };
+-        if (!_net.Start(_o.Port)) throw new InvalidOperationException($"Port {_o.Port} is taken. Is a server running already?");
++        Remember(); if (!_net.Start(_o.Port)) throw new InvalidOperationException($"Port {_o.Port} is taken. Is a server running already?");
+         _log($"{Realm.People} people in {_now.Places.Length} places. Listening on port {Port}. An hour lasts {_o.SecondsPerHour:0.#} seconds.");
+     }
+     static void Refuse(ConnectionRequest r, string why) { var w = new NetDataWriter(); w.Put(why); r.Reject(w); }
+@@ -86,6 +91,7 @@ public sealed class Host : IDisposable
+             else _part = 1;
+         }
+         foreach (var g in _guests.Values) g.Leave = Math.Min(g.Leave + delta * Protocol.Fastest * 1.1, 12);
++        See(delta);
+         if (_time >= _nearAt + 0.1) { _nearAt = _time; foreach (var g in _guests.Values) SendNear(g); }
+         if (_time >= _peopleAt + 0.5) { _peopleAt = _time; foreach (var g in _guests.Values) { TellOfPeople(g, _now, _part); if (_hasReady) TellOfPeople(g, _ready, 0); } }
+         if (_o.File != null && _time >= _savedAt + _o.SaveEvery && _next == null && _saving is not { IsCompleted: false }) { _savedAt = _time; Save(false); }
+@@ -95,7 +101,7 @@ public sealed class Host : IDisposable
+ 
+     void Come(NetPeer peer)
+     {
+-        var g = new Guest { Peer = peer, Id = ++_ids, At = Arrival() }; _guests[peer] = g;
++        var g = Enter(peer, ++_ids); _guests[peer] = g;
+         var w = new NetDataWriter(); w.Put((byte)Tells.Welcome); w.Put(g.Id); w.Put(_o.Seed); w.Put((float)_o.SecondsPerHour); w.Put((float)g.At.X); w.Put((float)g.At.Y); w.Put(Protocol.HourOf(_now)); w.Put((float)_part);
+         Send(g, w); Send(g, Protocol.PackGround(Realm.Land));
+         SendHour(g, _now); TellOfPeople(g, _now, _part); if (_hasReady) { SendHour(g, _ready); TellOfPeople(g, _ready, 0); }
+@@ -134,6 +140,9 @@ public sealed class Host : IDisposable
+                 text = new string(text.Where(c => !char.IsControl(c)).ToArray());
+                 foreach (var o in _guests.Values) if (Map.Distance(o.At, g.At) <= Protocol.Hears) { var w = new NetDataWriter(); w.Put((byte)Tells.Heard); w.Put(g.Id); w.Put(text); Send(o, w); }
+                 return;
++            case Asks.Do:
++                // Nobody presses more than this many buttons in a second. What is asked for is seen to in Step, in the order it came.
++                string what = from.GetString(Protocol.DoAtMost); if (what.Length == 0 || g.Asks < 1 || g.Wants.Count >= 8) return; g.Asks--; g.Wants.Enqueue(what); return;
+             default: throw new InvalidDataException("nothing we know");
+         }
+     }
+@@ -168,7 +177,7 @@ public sealed class Host : IDisposable
+     {
+         var near = _guests.Values.Where(o => o != g && Map.Distance(o.At, g.At) <= Protocol.SeesPlayers).OrderBy(o => Map.Distance(o.At, g.At)).Take(40).ToList();
+         var w = new NetDataWriter(); w.Put((byte)Tells.Near); w.Put(Protocol.HourOf(_now)); w.Put((float)_part); w.Put((byte)near.Count);
+-        foreach (var o in near) { w.Put(o.Id); w.Put((float)o.At.X); w.Put((float)o.At.Y); w.Put(o.Up); w.Put(o.Facing); w.Put((byte)o.Gait); }
++        foreach (var o in near) { w.Put(o.Id); w.Put((float)o.At.X); w.Put((float)o.At.Y); w.Put(o.Up); w.Put(o.Facing); w.Put((byte)(o.Deals.Doing switch { Busy.Fell => Gait.Fell, Busy.Fish => Gait.Fish, Busy.Hunt => Gait.Hunt, Busy.Gather => Gait.Gather, _ => o.Gait })); }
+         Send(g, w, DeliveryMethod.Sequenced);
+     }
+ 
+@@ -179,7 +188,7 @@ public sealed class Host : IDisposable
+         if (_o.File == null) return;
+         if (wait) { _saving?.Wait(); if (_next != null) { _ready = _next.GetAwaiter().GetResult(); _next = null; _hasReady = true; } }
+         byte[] all; lock (_gate) all = Keeping.Write(new Kept { Land = _frames, Shown = _now, Ahead = _hasReady ? _ready : null, Part = _part, Seed = _o.Seed });
+-        string file = _o.File; _saving = Task.Run(() => { Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!); Keeping.Save(all, file); });
++        string file = _o.File, book = Book(); _saving = Task.Run(() => { Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!); Keeping.Save(all, file); File.WriteAllText(file + ".players.new", book); File.Move(file + ".players.new", file + ".players", true); });
+         _saving.ContinueWith(t => _log("The land could not be saved: " + t.Exception!.InnerException?.Message), TaskContinuationOptions.OnlyOnFaulted);
+         if (wait) { _saving.Wait(); _log("The land is saved."); }
+     }
+diff --git a/src/LivingWorld.Net/HostPeople.cs b/src/LivingWorld.Net/HostPeople.cs
+new file mode 100644
+index 0000000..4b98dc2
+--- /dev/null
++++ b/src/LivingWorld.Net/HostPeople.cs
+@@ -0,0 +1,72 @@
++using System.Security.Cryptography;
++using System.Text;
++using System.Text.Json;
++using LiteNetLib;
++using LiteNetLib.Utils;
++using LivingWorld.Sim;
++namespace LivingWorld.Net;
++
++// Who the players are in the land, and what they ask to do there. One of them is let in at the gate at a time, so that two who want
++// the same loaf are served one after the other. Dealings.cs has what may be done.
++public sealed partial class Host
++{
++    /// <summary>What everybody new comes with. Counted as brought into the land, like what any newcomer brings.</summary>
++    public const long NewcomersCoins = 500;
++    /// <summary>A player who has been here before: which of the land's settlers they are, and where they stood.</summary>
++    sealed record Known(int Who, double X, double Y);
++    static string Hidden(string secret) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
++
++    Guest Enter(NetPeer peer, int id)
++    {
++        string secret = _knocked[peer]; Settler who; Point at;
++        lock (_gate)
++        {
++            // A land put back from an older copy may not know somebody any more. They begin again.
++            if (_known.TryGetValue(secret, out var k) && k.Who < Realm.Settlers.Count) { who = Realm.Settlers[k.Who]; at = new Point(k.X, k.Y); }
++            else { who = Realm.Settle(NewcomersCoins); at = Arrival(); }
++            who.Lodges = false;
++        }
++        return new Guest { Peer = peer, Id = id, At = at, Secret = secret, Deals = new Dealings(_frames, who) };
++    }
++
++    /// <summary>Whoever is away is taken to have found bed and board: nobody starves or freezes because they went to work.</summary>
++    void Leaves(Guest g) { lock (_gate) { g.Deals.Me.Lodges = true; Note(g); } }
++    void Note(Guest g) => _known[g.Secret] = new(Realm.Settlers.ToList().IndexOf(g.Deals.Me), g.At.X, g.At.Y);
++
++    string Book() { lock (_gate) foreach (var g in _guests.Values) Note(g); return JsonSerializer.Serialize(_known); }
++    void Remember()
++    {
++        if (_o.File == null || !File.Exists(_o.File + ".players")) return;
++        try { foreach (var (secret, k) in JsonSerializer.Deserialize<Dictionary<string, Known>>(File.ReadAllText(_o.File + ".players"))!) if (k.Who >= 0) _known[secret] = k; } catch (JsonException) { _log("Nobody can be known again: the list of players could not be read."); }
++        foreach (var k in _known.Values) if (k.Who < Realm.Settlers.Count) Realm.Settlers[k.Who].Lodges = true;
++    }
++
++    double _seenAt;
++    /// <summary>Does what the players have asked for, and five times a second tells them how they stand.</summary>
++    void See(double delta)
++    {
++        foreach (var g in _guests.Values) g.Asks = Math.Min(10, g.Asks + delta * 8);
++        bool look = _time >= _seenAt + 0.2; if (!look && _guests.Values.All(g => g.Wants.Count == 0)) return;
++        // If the coming hour is being worked out this moment, it waits for the next step rather than hold up everybody's feet.
++        if (!Monitor.TryEnter(_gate)) return;
++        try
++        {
++            if (look) _seenAt = _time;
++            foreach (var g in _guests.Values)
++            {
++                var d = g.Deals; d.At = g.At; d.Now = _now; d.Part = _part; bool did = g.Wants.Count > 0; if (!did && !look) continue;
++                while (g.Wants.TryDequeue(out var what)) d.Do(what, _time);
++                d.Goes(_time);
++                if (did || d.Reading && _time >= g.PagedAt + 1 || !d.Reading && g.Shown != null) ShowPage(g);
++                var s = d.Stands(); if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); Send(g, w); }
++                if (d.Word() is { } word) { var w = new NetDataWriter(); w.Put((byte)Tells.Word); w.Put(word); Send(g, w); }
++            }
++        }
++        finally { Monitor.Exit(_gate); }
++    }
++    void ShowPage(Guest g)
++    {
++        g.PagedAt = _time; var page = g.Deals.Write(); string? now = page == null ? null : page.Title + "\n" + page.Note + "\n" + string.Join("\n", page.Lines.Select(l => l.Text + "|" + string.Join("|", l.Knobs)));
++        if (now == g.Shown) return; g.Shown = now; Send(g, Protocol.PackPage(page));
++    }
++}
+diff --git a/src/LivingWorld.Net/LivingWorld.Net.csproj b/src/LivingWorld.Net/LivingWorld.Net.csproj
+index 8f2b9f0..f4b9d00 100644
+--- a/src/LivingWorld.Net/LivingWorld.Net.csproj
++++ b/src/LivingWorld.Net/LivingWorld.Net.csproj
+@@ -9,4 +9,5 @@
+     <PackageReference Include="LiteNetLib" Version="2.1.6" />
+     <ProjectReference Include="../LivingWorld.Sim/LivingWorld.Sim.csproj" />
+   </ItemGroup>
++  <ItemGroup><InternalsVisibleTo Include="LivingWorld.Net.Tests" /></ItemGroup>
+ </Project>
+diff --git a/src/LivingWorld.Net/Protocol.cs b/src/LivingWorld.Net/Protocol.cs
+index 2777cb3..6a1b9a2 100644
+--- a/src/LivingWorld.Net/Protocol.cs
++++ b/src/LivingWorld.Net/Protocol.cs
+@@ -4,12 +4,12 @@ using LivingWorld.Sim;
+ namespace LivingWorld.Net;
+ 
+ /// <summary>What the server tells a player's game.</summary>
+-enum Tells : byte { Welcome, Ground, Hour, Walkers, Near, Put, Heard }
++enum Tells : byte { Welcome, Ground, Hour, Walkers, Near, Put, Heard, Stands, Page, Word }
+ /// <summary>What a player's game tells the server. It may ask for anything; the server decides.</summary>
+-enum Asks : byte { At, Say }
++enum Asks : byte { At, Say, Do }
+ 
+ /// <summary>How somebody is moving, for others to see.</summary>
+-public enum Gait : byte { Stand, Walk, Run, Climb }
++public enum Gait : byte { Stand, Walk, Run, Climb, Fell, Fish, Hunt, Gather }
+ 
+ /// <summary>Another player as this one sees them. The number means nothing beyond this visit: it is not who they are.</summary>
+ public readonly record struct Other(int Id, float X, float Y, float Up, float Facing, Gait Gait);
+@@ -17,13 +17,13 @@ public readonly record struct Other(int Id, float X, float Y, float Up, float Fa
+ /// <summary>What both ends agree on.</summary>
+ public static class Protocol
+ {
+-    public const int Port = 24610, SayAtMost = 200;
++    public const int Port = 24610, SayAtMost = 200, DoAtMost = 120;
+     /// <summary>How far off people and players are told of, and how far a voice carries, in metres.</summary>
+     public const double SeesPeople = 500, SeesPlayers = 300, Hears = 25;
+     /// <summary>The fastest anybody goes on foot, in metres a second, as the game has it.</summary>
+     public const double Fastest = 7.5;
+     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
+-    const int Version = 1;
++    const int Version = 2;
+ 
+     /// <summary>
+     /// The parts of an hour that everybody is sent, wherever they are. What is left out on purpose: the people (each player gets
+@@ -76,6 +76,24 @@ public static class Protocol
+         using var from = new BinaryReader(Open(packed)); long hour = from.ReadInt64(); int n = from.ReadInt32(); if (n is < 0 or > 1_000_000) throw new InvalidDataException("Too many people.");
+         var some = new Walker[n]; for (int i = 0; i < n; i++) some[i] = (Walker)Wire.Read(from, typeof(Walker))!; return (hour, some);
+     }
++    /// <summary>A page, or null for none.</summary>
++    internal static byte[] PackPage(Sheet? page)
++    {
++        var bytes = new MemoryStream(); bytes.WriteByte((byte)Tells.Page);
++        using (var zip = new BrotliStream(bytes, CompressionLevel.Fastest, true)) using (var to = new BinaryWriter(zip))
++        {
++            to.Write(page != null); if (page == null) return Done(); to.Write(page.Title); to.Write(page.Note); to.Write(page.Lines.Length);
++            foreach (var l in page.Lines) { to.Write(l.Text); to.Write((byte)l.Knobs.Length); foreach (var k in l.Knobs) { to.Write(k.Id); to.Write(k.Label); to.Write(k.Can); } }
++            return Done();
++            byte[] Done() { to.Flush(); zip.Dispose(); return bytes.ToArray(); }
++        }
++    }
++    internal static Sheet? UnpackPage(ReadOnlyMemory<byte> packed)
++    {
++        using var from = new BinaryReader(Open(packed)); if (!from.ReadBoolean()) return null; string title = from.ReadString(), note = from.ReadString(); int n = from.ReadInt32(); if (n is < 0 or > 1000) throw new InvalidDataException("Too long a page.");
++        var lines = new Line[n]; for (int i = 0; i < n; i++) { string text = from.ReadString(); var knobs = new Knob[from.ReadByte()]; for (int k = 0; k < knobs.Length; k++) knobs[k] = new(from.ReadString(), from.ReadString(), from.ReadBoolean()); lines[i] = new(text, knobs); }
++        return new(title, note, lines);
++    }
+     static MemoryStream Open(ReadOnlyMemory<byte> packed)
+     {
+         var all = new MemoryStream(); using (var zip = new BrotliStream(new MemoryStream(packed.ToArray()), CompressionMode.Decompress)) zip.CopyTo(all); all.Position = 0; return all;
+diff --git a/src/LivingWorld.Net/Visit.cs b/src/LivingWorld.Net/Visit.cs
+index e08b52d..462d37d 100644
+--- a/src/LivingWorld.Net/Visit.cs
++++ b/src/LivingWorld.Net/Visit.cs
+@@ -23,7 +23,13 @@ public sealed class Visit : IDisposable
+     /// <summary>A new hour has begun, or more people have come in sight; the server has put us back; somebody has spoken.</summary>
+     public event Action<Frame>? Turned; public event Action<Point>? Put; public event Action<int, string>? Said;
+ 
+-    public Visit(string host, int port = Protocol.Port)
++    /// <summary>What the server last said of us: what F does here, our purse, the way to a job; and the page it has open for us, or null.</summary>
++    public Standing Stands { get; private set; } = new("", "", "", default, Busy.None); public Sheet? Page { get; private set; }
++    /// <summary>The page has changed, or closed; the server has something to tell us.</summary>
++    public event Action<Sheet?>? Paged; public event Action<string>? Told;
++
++    /// <param name="secret">What this player is known by on this server, from one visit to the next. Whoever has it is them. Leave it out to come as a stranger.</param>
++    public Visit(string host, int port = Protocol.Port, string? secret = null)
+     {
+         _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000 };
+         _ears.NetworkReceiveEvent += (_, from, _, _) => { BytesIn += from.AvailableBytes; Hear(from); };
+@@ -34,11 +40,12 @@ public sealed class Visit : IDisposable
+             string? said = null; try { if (why.AdditionalData is { AvailableBytes: > 0 } d) said = d.GetString(200); } catch (Exception) { }
+             Gone = said ?? (why.Reason == DisconnectReason.ConnectionFailed ? "No server answers there." : "The line to the server is lost.");
+         };
+-        _host = host; _port = port; _net.Start(); Knock();
++        _host = host; _port = port; _secret = secret ?? NewSecret(); _net.Start(); Knock();
+     }
++    public static string NewSecret() => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24));
+     /// <summary>One try takes about five seconds.</summary>
+-    const int Tries = 24; readonly string _host; readonly int _port; int _tries;
+-    void Knock() { var w = new NetDataWriter(); w.Put(Protocol.Key); _peer = _net.Connect(_host, _port, w); }
++    const int Tries = 24; readonly string _host, _secret; readonly int _port; int _tries;
++    void Knock() { var w = new NetDataWriter(); w.Put(Protocol.Key); w.Put(_secret); _peer = _net.Connect(_host, _port, w); }
+ 
+     /// <summary>Takes in whatever has come and moves the clock on. Call it every frame.</summary>
+     public void Step(double delta)
+@@ -55,6 +62,9 @@ public sealed class Visit : IDisposable
+     }
+     public void Say(string text) { var w = new NetDataWriter(); w.Put((byte)Asks.Say); w.Put(text.Length > Protocol.SayAtMost ? text[..Protocol.SayAtMost] : text); _peer?.Send(w, DeliveryMethod.ReliableOrdered); }
+ 
++    /// <summary>Asks the server for something: "use" for whatever is at hand, "mine", "hunt", "gather", "close", or a button of the page by its id.</summary>
++    public void Do(string what) { var w = new NetDataWriter(); w.Put((byte)Asks.Do); w.Put(what); _peer?.Send(w, DeliveryMethod.ReliableOrdered); }
++
+     void Turn(Frame f)
+     {
+         var people = _people.TryGetValue(Protocol.HourOf(f), out var p) ? p : new(); f.Walkers = people.ToArray(); f.Count = people.Count; Now = f; Turned?.Invoke(f);
+@@ -86,6 +96,9 @@ public sealed class Visit : IDisposable
+                 else if (on > _hour && _hours.ContainsKey(on) && Now != null) { foreach (long old in _hours.Keys.Where(h => h < on).ToList()) { _hours.Remove(old); _people.Remove(old); } _hour = on; Part = part; Turn(_hours[on]); }
+                 return;
+             case Tells.Put: _puts = from.GetInt(); At = new Point(from.GetFloat(), from.GetFloat()); Put?.Invoke(At); return;
++            case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte()); return;
++            case Tells.Page: Page = Protocol.UnpackPage(from.GetRemainingBytesMemory()); Paged?.Invoke(Page); return;
++            case Tells.Word: Told?.Invoke(from.GetString()); return;
+             case Tells.Heard: int who = from.GetInt(); Said?.Invoke(who, from.GetString(Protocol.SayAtMost * 2)); return;
+         }
+     }
+diff --git a/tests/LivingWorld.Net.Tests/SharedDealings.cs b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+new file mode 100644
+index 0000000..7f8ec10
+--- /dev/null
++++ b/tests/LivingWorld.Net.Tests/SharedDealings.cs
+@@ -0,0 +1,99 @@
++using LivingWorld.Net;
++using LivingWorld.Sim;
++
++public class SharedDealings
++{
++    sealed class Two
++    {
++        public readonly RealmFrames Frames; public Realm Realm => Frames.Realm; public readonly Dealings A, B; double _now;
++        public Two(int years = 3)
++        {
++            Frames = new(new Realm(new RealmOptions { Seed = 1 })); Frames.Skip(years * World.DaysPerYear * 24 + 10); var f = Frames.Next();
++            A = new(Frames, Realm.Settle(5000)); B = new(Frames, Realm.Settle(5000)); foreach (var d in new[] { A, B }) { d.Now = f; d.Part = 0.5; }
++        }
++        public void Turn() { var f = Frames.Next(); A.Now = B.Now = f; }
++        public void Wait(Dealings d, double s) { _now += s; d.Goes(_now); }
++        public Sheet? Do(Dealings d, string what) { d.Do(what, _now); return d.Write(); }
++        /// <summary>Puts somebody at a family's door and opens the page there, past anybody who stands nearer.</summary>
++        public Sheet? Call(Dealings d, Family f) { d.At = f.Home!.Pitch.Door; d.Do("close", _now); var p = Do(d, "use"); if (p != null && p.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Id == $"trade:{f.Id}") is { Can: true } k2) p = Do(d, k2.Id); return p != null && p.Title.Contains(Realm.NameOf(f) + " family") ? p : null; }
++        public long Coins => Realm.Families.Sum(f => f.Coins) + Realm.Places.Sum(p => p.Treasury) + Realm.Settlers.Sum(s => s.Coins) + Realm.Tasks.Sum(t => t.Held);
++        public IEnumerable<Family> Housed => Realm.Families.Where(f => !f.Gone && Realm.Roofed(f) && f.Home!.Household == f.Id);
++    }
++    static Knob? Find(Sheet? s, Func<Knob, bool> so) => s?.Lines.SelectMany(l => l.Knobs).Where(so).Cast<Knob?>().FirstOrDefault();
++
++    [Fact]
++    public void TwoAfterTheSameGoodsAreServedOneAfterTheOther()
++    {
++        var t = new Two(); long all = t.Coins; int tried = 0;
++        foreach (var f in t.Housed.ToList())
++        {
++            if (t.Call(t.A, f) is not { } a || t.Call(t.B, f) is not { } b) continue;
++            // The button that takes all there is, on both pages at once.
++            if (Find(a, k => k.Can && k.Id.StartsWith("buy:")) is not { } first) continue; int ware = int.Parse(first.Id.Split(':')[2]); int had = (int)t.Realm.Dealing(t.A.Me, f.Id).First(x => (int)x.What == ware && x.Sells).Count;
++            var most = a.Lines.SelectMany(l => l.Knobs).Where(k => k.Can && k.Id.StartsWith($"buy:{f.Id}:{ware}:")).Last(); if (int.Parse(most.Id.Split(':')[3]) != had || Find(b, k => k.Can && k.Id == most.Id) == null) continue;
++            double stock = f.Stock[ware]; int bHad = t.B.Me.Has((Ware)ware), aHad = t.A.Me.Has((Ware)ware); long purse = t.B.Me.Coins; t.Do(t.A, most.Id); t.Do(t.B, most.Id);
++            Assert.Equal(aHad + had, t.A.Me.Has((Ware)ware)); Assert.Equal(stock - had, f.Stock[ware], 3); Assert.Equal(bHad, t.B.Me.Has((Ware)ware)); Assert.Equal(purse, t.B.Me.Coins); Assert.Contains("no longer", t.B.Word()); Assert.Equal(all, t.Coins); if (++tried == 3) break;
++        }
++        Assert.True(tried > 0, "nobody had anything to sell");
++    }
++
++    [Fact]
++    public void AJobTakenByOneIsGoneForTheOther()
++    {
++        var t = new Two(); int took = 0; long all = t.Coins;
++        foreach (var place in t.Realm.Places.Where(p => p.Living))
++        {
++            if (t.A.Now.Works.Where(w => w.Plan == "well" && t.Realm.PlaceAt(w.Place.At)?.Id == place.Id).Select(w => (Point?)w.Place.At).FirstOrDefault() is not { } well) continue;
++            t.A.At = t.B.At = well; var pages = new[] { t.A, t.B }.Select(d => { t.Do(d, "close"); var p = t.Do(d, "use"); return Find(p, k => k.Id == "jobs") != null ? t.Do(d, "jobs") : p; }).ToArray();
++            if (Find(pages[0], k => k.Can && k.Id.StartsWith("take:")) is not { } job || Find(pages[1], k => k.Id == job.Id) == null) continue;
++            var after = t.Do(t.A, job.Id); Assert.Contains("yours", t.A.Word()); Assert.Null(Find(after, k => k.Id == job.Id)); t.Do(t.B, job.Id); Assert.Contains("seen to", t.B.Word());
++            var held = Assert.Single(t.Realm.Tasks, x => x.State == JobState.Open && x.Who == t.A.Me); Assert.DoesNotContain(t.Realm.Tasks, x => x.Who == t.B.Me); Assert.NotEqual("", t.A.Stands().Way); Assert.Equal(all, t.Coins);
++            var mine = t.Do(t.A, "mine"); t.Do(t.A, Find(mine, k => k.Id.StartsWith("drop:"))!.Value.Id); Assert.Equal(JobState.Failed, held.State); Assert.Equal(all, t.Coins); took++; break;
++        }
++        Assert.True(took > 0, "no job was found");
++    }
++
++    [Fact]
++    public void NobodyDealsFromAfarOrWithAButtonTheyWereNotShown()
++    {
++        var t = new Two(); foreach (var f in t.Housed.ToList())
++        {
++            if (Find(t.Call(t.A, f), k => k.Can && k.Id.StartsWith("buy:")) is not { } buy) continue; long coins = t.A.Me.Coins; var there = t.A.At;
++            t.A.At = new Point(there.X + 400, there.Y); Assert.Null(t.Do(t.A, buy.Id)); Assert.Equal(coins, t.A.Me.Coins); Assert.Contains("too far", t.A.Word());
++            t.B.At = there; foreach (string odd in new[] { buy.Id, "buy", "buy:", "buy:-1:0:1:1", "buy:0:9999:99999999999:1", "take:0", "bed:x", "till:-1", "trade:" + f.Id, "::::", "\0", "head:" }) { t.Do(t.B, odd); Assert.Contains("changed", t.B.Word()); }
++            Assert.Equal(5000, t.B.Me.Coins); return;
++        }
++        Assert.Fail("nobody had anything to sell");
++    }
++
++    [Fact]
++    public void ATreeTakesAWhileAndWalkingOffLeavesItStanding()
++    {
++        var t = new Two(); var land = t.Realm.Land; int c = Enumerable.Range(0, t.A.Now.Trees.Length).First(i => t.A.Now.Trees[i] > 60 && Clear(i)); t.A.At = Sim_(c);
++        Assert.Contains("fell a tree", t.A.Stands().Prompt); t.Do(t.A, "use"); Assert.Equal(Busy.Fell, t.A.Doing); t.Wait(t.A, 3); Assert.Equal(0, t.A.Me.Has(Ware.Log)); t.A.At = new(t.A.At.X + 2, t.A.At.Y); t.Wait(t.A, 4); Assert.Equal(Busy.None, t.A.Doing); Assert.Equal(0, t.A.Me.Has(Ware.Log));
++        t.A.At = Sim_(c); t.Do(t.A, "use"); t.Do(t.A, "use"); t.Wait(t.A, 7); Assert.Equal(3, t.A.Me.Has(Ware.Log)); t.Wait(t.A, 7); Assert.Equal(3, t.A.Me.Has(Ware.Log));
++        bool Clear(int i) { t.A.At = Sim_(i); return t.A.Stands().Prompt.Contains("fell a tree"); }
++        static Point Sim_(int i) => LivingWorld.Sim.Land.Middle(i);
++    }
++
++    [Fact]
++    public void APlayerComesBackAsWhoTheyWereWithWhatTheyHad()
++    {
++        string file = Path.Combine(Path.GetTempPath(), $"back-{Guid.NewGuid():N}.land"), secret = Visit.NewSecret(); Point left;
++        try
++        {
++            using (var host = SharedLand.Land(file: file))
++            {
++                using var a = new Visit("127.0.0.1", host.Port, secret); Assert.True(SharedLand.Until(host, new[] { a }, () => a.Now != null && a.Stands.Purse.StartsWith("500 coins"), 40), a.Gone);
++                using (var twin = new Visit("127.0.0.1", host.Port, secret)) { Assert.True(SharedLand.Until(host, new[] { a, twin }, () => twin.Gone != null)); Assert.Contains("already", twin.Gone); }
++                var from = a.At; Assert.True(SharedLand.Until(host, new[] { a }, () => { a.Stand(left = new(from.X + 2, from.Y), 0, 0, Gait.Walk); a.Do("mine"); return a.Page is { Title: "You" }; })); left = new(from.X + 2, from.Y);
++                host.Realm.Settlers[0].Take(Ware.Plank, 7); a.Dispose(); Assert.True(SharedLand.Until(host, Array.Empty<Visit>(), () => host.Players == 0)); Assert.True(host.Realm.Settlers[0].Lodges); host.Run(new CancellationToken(true));
++            }
++            using var again = SharedLand.Land(file: file); Assert.True(again.Realm.Settlers[0].Lodges);
++            using var b = new Visit("127.0.0.1", again.Port, secret); using var c = new Visit("127.0.0.1", again.Port); Assert.True(SharedLand.Until(again, new[] { b, c }, () => b.Now != null && c.Now != null, 40));
++            Assert.True(Map.Distance(b.At, left) < 0.01); Assert.Equal(2, again.Realm.Settlers.Count); Assert.False(again.Realm.Settlers[0].Lodges); Assert.Equal(7, again.Realm.Settlers[0].Has(Ware.Plank));
++            Assert.DoesNotContain(secret, File.ReadAllText(file + ".players"));
++        }
++        finally { File.Delete(file); File.Delete(file + ".players"); }
++    }
++}
+diff --git a/tests/LivingWorld.Net.Tests/SharedLand.cs b/tests/LivingWorld.Net.Tests/SharedLand.cs
+index 7585963..6c62a30 100644
+--- a/tests/LivingWorld.Net.Tests/SharedLand.cs
++++ b/tests/LivingWorld.Net.Tests/SharedLand.cs
+@@ -7,13 +7,13 @@ using LivingWorld.Sim;
+ public class SharedLand
+ {
+     /// <summary>Runs both ends until something is so, or gives up.</summary>
+-    static bool Until(Host host, Visit[] all, Func<bool> so, double seconds = 20)
++    internal static bool Until(Host host, Visit[] all, Func<bool> so, double seconds = 20)
+     {
+         var t = System.Diagnostics.Stopwatch.StartNew(); double last = 0;
+         while (t.Elapsed.TotalSeconds < seconds) { double now = t.Elapsed.TotalSeconds; host.Step(); foreach (var v in all) v.Step(now - last); last = now; if (so()) return true; Thread.Sleep(5); }
+         return so();
+     }
+-    static Host Land(double hour = 600, int years = 1, string? file = null) => new(new HostOptions { Port = 0, Years = years, SecondsPerHour = hour, File = file });
++    internal static Host Land(double hour = 600, int years = 1, string? file = null) => new(new HostOptions { Port = 0, Years = years, SecondsPerHour = hour, File = file });
+ 
+     [Fact]
+     public void ALandArrivesAsItIsAndKeepsUpHourAfterHour()
+@@ -74,7 +74,7 @@ public class SharedLand
+         using var host = Land(); var ears = new EventBasedNetListener(); var odd = new NetManager(ears); odd.Start(); string? why = null; bool gone = false; ears.PeerDisconnectedEvent += (_, i) => { gone = true; try { why = i.AdditionalData.GetString(200); } catch { } };
+         odd.Connect("127.0.0.1", host.Port, "another game"); Assert.True(Until(host, Array.Empty<Visit>(), () => { odd.PollEvents(); return gone; })); Assert.Contains("different versions", why);
+         using var a = new Visit("127.0.0.1", host.Port); Assert.True(Until(host, new[] { a }, () => a.Now != null, 40)); gone = false;
+-        var w = new NetDataWriter(); w.Put(Protocol.Key); var peer = odd.Connect("127.0.0.1", host.Port, w); Assert.True(Until(host, new[] { a }, () => { odd.PollEvents(); return host.Players == 2; }));
++        var w = new NetDataWriter(); w.Put(Protocol.Key); w.Put(Visit.NewSecret()); var peer = odd.Connect("127.0.0.1", host.Port, w); Assert.True(Until(host, new[] { a }, () => { odd.PollEvents(); return host.Players == 2; }));
+         peer!.Send(new byte[] { 200, 1, 2, 3 }, DeliveryMethod.ReliableOrdered); Assert.True(Until(host, new[] { a }, () => { odd.PollEvents(); return gone && host.Players == 1; })); Assert.Null(a.Gone); odd.Stop();
+     }
+ 
+diff --git a/tools/pack_windows.sh b/tools/pack_windows.sh
+index 51fe39a..dd543df 100755
+--- a/tools/pack_windows.sh
++++ b/tools/pack_windows.sh
+@@ -16,7 +16,7 @@ printf '@echo off\r\nstart "" "%%~dp0LivingWorld.exe" -- --straight-limbs\r\n' >
+   printf '@echo off\r\n'
+   printf 'start "Living World server - close this last" "%%~dp0LivingWorld.console.exe" --headless -- --host\r\n'
+   printf 'start "" "%%~dp0LivingWorld.exe" -- --online\r\n'
+-  printf 'start "" "%%~dp0LivingWorld.exe" -- --online\r\n'
++  printf 'start "" "%%~dp0LivingWorld.exe" -- --online --as second\r\n'
+ } > "out/windows/Two players.cmd"
+ cp -r out/windows "out/Living World"
+ (cd out && zip -q -r LivingWorld-windows.zip "Living World")
+-- 
+2.43.0
+

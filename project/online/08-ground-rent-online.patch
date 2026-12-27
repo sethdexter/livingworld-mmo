@@ -1,0 +1,191 @@
+From 63f4e072eb9fa132ecd57f06f1b1386533c4596b Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 23:45:55 +0000
+Subject: [PATCH] Ground rent online: builders see what a square costs, and
+ what a village holds stays up
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/OnlineBuild.cs                          |  6 +++---
+ src/LivingWorld.Net/Dealings.cs               |  2 +-
+ src/LivingWorld.Net/DealingsCraft.cs          |  9 ++++++++-
+ src/LivingWorld.Net/HostYards.cs              |  9 ++++++---
+ src/LivingWorld.Net/Protocol.cs               |  2 +-
+ src/LivingWorld.Net/Visit.cs                  |  6 +++---
+ tests/LivingWorld.Net.Tests/SharedBuilding.cs | 14 +++++++++++++-
+ 7 files changed, 35 insertions(+), 13 deletions(-)
+
+diff --git a/godot/OnlineBuild.cs b/godot/OnlineBuild.cs
+index cb55990a..b1be3075 100644
+--- a/godot/OnlineBuild.cs
++++ b/godot/OnlineBuild.cs
+@@ -12,7 +12,7 @@ public partial class OnlineMain
+ {
+     Built _built = null!; BuildPanel _buildPanel = null!; bool _building; int _builtSeen = -1, _yard = -1; string _buildSaid = "";
+     /// <summary>What the land has said of the spots pointed at, for the yard in hand, and when it was asked.</summary>
+-    readonly Dictionary<(int X, int Z), (string? Why, double At)> _sites = new(); (int X, int Z)? _toAsk; double _askedLast;
++    readonly Dictionary<(int X, int Z), (string? Why, double At, float Rent)> _sites = new(); (int X, int Z)? _toAsk; double _askedLast;
+     /// <summary>How near a friend's house somebody has to stand for their hand to be on it and not on a house of their own.</summary>
+     const float ByAHouse = 12;
+ 
+@@ -25,7 +25,7 @@ public partial class OnlineMain
+         };
+         _hud.AddChild(_buildPanel = new BuildPanel { Theme = _hud.Look, Visible = false }); _buildPanel.Chosen += piece => { _built.Part = _built.Parts.Find(p => p.Piece == piece) ?? _built.Part; _built.Turns = 0; }; _buildPanel.Fill(_built.Parts);
+     }
+-    void Answered(float x, float z, string why) { _sites[((int)Math.Floor(x), (int)Math.Floor(z))] = (why == "" ? null : why, _time); _built?.AskAgain(); }
++    void Answered(float x, float z, string why, float rent) { _sites[((int)Math.Floor(x), (int)Math.Floor(z))] = (why == "" ? null : why, _time, rent); _built?.AskAgain(); }
+ 
+     /// <summary>Call every frame, after the walker has moved.</summary>
+     void Building(float delta)
+@@ -43,7 +43,7 @@ public partial class OnlineMain
+             if (_toAsk is { } cell && _time >= _askedLast + 0.15) { _askedLast = _time; _toAsk = null; _visit.AskSite(_yard, cell.X + 0.5f, cell.Z + 0.5f); }
+             var part = _built.Part; var s = _visit.Stands;
+             string takes = part == null ? "" : part.Planks + part.Blocks == 0 ? $"{part.Label} takes nothing." : $"{part.Label} takes {(part.Planks > 0 ? $"{part.Planks} planks" : "")}{(part.Planks > 0 && part.Blocks > 0 ? " and " : "")}{(part.Blocks > 0 ? $"{part.Blocks} blocks" : "")}.";
+-            string said = $"{takes} You carry {s.Planks} planks and {s.Blocks} dressed blocks.\n{(_yard == _visit.Who ? "" : "This goes on your friend's house. ")}Floor {_built.Floor}. {_built.Problem ?? ""}"; if (said != _buildSaid) _buildPanel.Say(_buildSaid = said);
++            string said = $"{takes} You carry {s.Planks} planks and {s.Blocks} dressed blocks.\n{(_yard == _visit.Who ? "" : "This goes on your friend's house. ")}Floor {_built.Floor}. {_built.Problem ?? ""}{(_built.Problem == null && _built.Floor == 0 && _built.Aimed is { } aim && _sites.TryGetValue(((int)Math.Floor(aim.X), (int)Math.Floor(aim.Z)), out var site) && site.Rent >= 0.05f ? $"The village wants {site.Rent:0.0} a day for this square." : "")}"; if (said != _buildSaid) _buildPanel.Say(_buildSaid = said);
+         }
+         _built.Look(_me.Feet, delta);
+     }
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index 6e7273cd..4921d4b3 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -191,7 +191,7 @@ sealed partial class Dealings
+         if (Near.FirstOrDefault(n => n.Id == id).Deals is not { } them) return null; Drink(); them.Drink();       // so that the land knows where both of them stand
+         if (!_realm.Beside(Me, them.Me)) return null; var lines = new List<Line>();
+         bool lets = Yards.Find(Who)?.Helpers.Contains(them.Who) == true, letsMe = Yards.Find(them.Who)?.Helpers.Contains(Who) == true;
+-        lines.Add(new((lets ? "They may build on your houses, and take down what they put up themselves." : "You could let them build on your houses. They pay for what they put up, and can take down nothing of yours.") + (letsMe ? " You may build on theirs." : ""), new Knob($"{(lets ? "nohelp" : "help")}:{id}", lets ? "No more" : "Let them build", true)));
++        lines.Add(new((lets ? "They may build on your houses, and take down what they put up themselves." : "You could let them build on your houses. They pay for what they put up, and can take down nothing of yours. Rent for the ground is yours to pay.") + (letsMe ? " You may build on theirs." : ""), new Knob($"{(lets ? "nohelp" : "help")}:{id}", lets ? "No more" : "Let them build", true)));
+         if (Me.Coins > 0) lines.Add(new($"You have {Coin(Me.Coins)} coins.", new long[] { 10, 100, 1000 }.Select(n => new Knob($"givecoins:{id}:{n}", $"Give {n:N0}", Me.Coins >= n)).ToArray()));
+         foreach (var w in Enum.GetValues<Ware>()) if (Me.Has(w) is > 0 and var have) lines.Add(new($"{Large(Realm.Named(w))}  ·  {have} in your pack", new[] { 1, 5, have }.Where(n => n <= have).Distinct().Select(n => new Knob($"give:{id}:{(int)w}:{n}", $"Give {n}", them.Me.RoomFor(w) > 0)).ToArray()));
+         return new("Somebody stands before you", lines.Count == 1 ? "You have nothing to give." : "What you hand over is theirs. Nothing but their word brings anything back.", lines.ToArray());
+diff --git a/src/LivingWorld.Net/DealingsCraft.cs b/src/LivingWorld.Net/DealingsCraft.cs
+index 6e2f7115..d6729ded 100644
+--- a/src/LivingWorld.Net/DealingsCraft.cs
++++ b/src/LivingWorld.Net/DealingsCraft.cs
+@@ -147,9 +147,16 @@ sealed partial class Dealings
+ 
+     // ---- stone ----
+ 
++    /// <summary>What the ground under the player's own building costs, and what it would cost where they stand.</summary>
++    void GroundRows(List<Line> rows, Settler me)
++    {
++        if (_realm.SteadOf(me) is { } st && (st.Rent > 0 || st.Owes >= 1))
++            rows.Add(new($"What you have built stands on {st.Cells.Count} squares. {(st.Rent > 0 ? $"The village wants [color=#e3a857]{(st.Rent < 10 ? $"{st.Rent:0.#}" : $"{st.Rent:N0}")}[/color] a day for the ground, since whoever would have built there now walks further." : "No village wants anything for the ground.")}{(st.Owes >= 1 ? $" You owe [color=#c9a227]{st.Owes:N0}[/color]." : "")}{(st.Word.Length > 0 ? $"\n[color=#c9a227]{st.Word}[/color]" : "")}"));
++        double here = _realm.GroundRent(At) * 10; if (here > 0) rows.Add(new($"[color=#998c75]Building here would cost about {(here < 10 ? $"{here:0.#}" : $"{here:N0}")} a day in ground rent for every ten squares. Beyond the last house ground is free.[/color]"));
++    }
+     void StoneRows(List<Line> rows)
+     {
+-        var me = Me; int rough = me.Has(Stuff.Stone); if (rough < 1) return; bool tool = me.Has(Ware.Tool) > 0; double left = me.DayLeft(_realm.Day);
++        var me = Me; GroundRows(rows, me); int rough = me.Has(Stuff.Stone); if (rough < 1) return; bool tool = me.Has(Ware.Tool) > 0; double left = me.DayLeft(_realm.Day);
+         rows.Add(new($"You carry {rough} rough stone. Dressed into blocks it builds walls and chimneys. {(tool ? "A whole day dresses about ten." : "[color=#998c75]You need a tool for that.[/color]")}", ("dress", "Dress stone for a while", tool && left >= 0.01)));
+         if (_realm.DressingOffer(me, At) is { } o) { var p = _realm.Souls[o.Who]; rows.Add(new($"{p.Name} would leave other work today and dress {o.Blocks} of them for [color=#e3a857]{o.Price:N0}[/color].", ("havedressed", "Have it done", me.Coins >= o.Price))); }
+     }
+diff --git a/src/LivingWorld.Net/HostYards.cs b/src/LivingWorld.Net/HostYards.cs
+index 89f1a4cb..62f1e0e5 100644
+--- a/src/LivingWorld.Net/HostYards.cs
++++ b/src/LivingWorld.Net/HostYards.cs
+@@ -31,7 +31,7 @@ public sealed partial class Host
+         {
+             // Whoever is not let build there has the ground looked at for a yard of their own.
+             var yard = _yards.Find(w.Yard) is { } y && y.Lets(g.Who) ? y : _yards.Of(g.Who);
+-            if (w.Hand == Hand.May) { string why = Realm.WhyNotBuild(Realm.Settlers[yard.Keeper], new(w.X, -w.Z)) ?? ""; var to = new NetDataWriter(); to.Put((byte)Tells.Site); to.Put(w.X); to.Put(w.Z); to.Put(why); Send(g, to); continue; }
++            if (w.Hand == Hand.May) { string why = Realm.WhyNotBuild(Realm.Settlers[yard.Keeper], new(w.X, -w.Z)) ?? ""; var to = new NetDataWriter(); to.Put((byte)Tells.Site); to.Put(w.X); to.Put(w.Z); to.Put(why); to.Put((float)Realm.GroundRent(new(w.X, -w.Z))); Send(g, to); continue; }
+             if (g.Brawl.Rooted(_time)) continue;
+             string? said = w.Hand switch { Hand.Put => PutUp(g, yard, w), Hand.Take => TakeDown(g, yard, w), _ => TakeBack(g) }; if (said != null) g.Deals.Say(said);
+         }
+@@ -54,7 +54,7 @@ public sealed partial class Host
+     string? TakeDown(Guest g, Yard yard, Wish w)
+     {
+         if (yard.Lots.Near(w.X, w.Z, w.Floor) is not { } found) return null; if (Map.Distance(new(found.Lot.X + found.Piece.X, -(found.Lot.Z + found.Piece.Z)), g.At) > Yards.Reach + Yards.Slack) return "Too far away. Walk closer.";
+-        return Remove(g, yard, found.Lot, found.Piece) ? null : "You did not put that up. Whoever it belongs to can take it down.";
++        if (Held(yard, found.Lot, found.Piece)) return Holds; return Remove(g, yard, found.Lot, found.Piece) ? null : "You did not put that up. Whoever it belongs to can take it down.";
+     }
+     /// <summary>Takes down what this player put up last and still stands.</summary>
+     string? TakeBack(Guest g)
+@@ -62,10 +62,13 @@ public sealed partial class Host
+         while (g.Built.Count > 0)
+         {
+             var (yard, lot, piece) = g.Built[^1]; if (!lot.Pieces.Contains(piece) || !yard.Lets(g.Who)) { g.Built.RemoveAt(g.Built.Count - 1); continue; }
+-            if (Map.Distance(new(lot.X + piece.X, -(lot.Z + piece.Z)), g.At) > Yards.Reach + Yards.Slack) return "What you put up last is too far away. Walk closer."; g.Built.RemoveAt(g.Built.Count - 1); Remove(g, yard, lot, piece); return null;
++            if (Map.Distance(new(lot.X + piece.X, -(lot.Z + piece.Z)), g.At) > Yards.Reach + Yards.Slack) return "What you put up last is too far away. Walk closer."; if (Held(yard, lot, piece)) return Holds; g.Built.RemoveAt(g.Built.Count - 1); Remove(g, yard, lot, piece); return null;
+         }
+         return "Nothing of yours is left to take back.";
+     }
++    const string Holds = "The village holds this until the rent for the ground is paid.";
++    /// <summary>With too much rent owed, nothing that stands on the village's ground comes down, on any floor of it.</summary>
++    bool Held(Yard yard, Lot lot, in Laid piece) => Realm.GroundHeld(Realm.Settlers[yard.Keeper], new(lot.X + piece.X, -(lot.Z + piece.Z)));
+     bool Remove(Guest g, Yard yard, Lot lot, Laid piece)
+     {
+         var key = (lot.X, lot.Z, piece); if (g.Who != yard.Keeper && yard.By.GetValueOrDefault(key, -1) != g.Who || !yard.Lots.Take(lot, piece)) return false;
+diff --git a/src/LivingWorld.Net/Protocol.cs b/src/LivingWorld.Net/Protocol.cs
+index 0f250f1a..af213a07 100644
+--- a/src/LivingWorld.Net/Protocol.cs
++++ b/src/LivingWorld.Net/Protocol.cs
+@@ -23,7 +23,7 @@ public static class Protocol
+     /// <summary>The fastest anybody goes on foot, in metres a second, as the game has it.</summary>
+     public const double Fastest = 7.5;
+     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
+-    const int Version = 6;
++    const int Version = 7;
+ 
+     /// <summary>
+     /// The parts of an hour that everybody is sent, wherever they are. What is left out on purpose: the people (each player gets
+diff --git a/src/LivingWorld.Net/Visit.cs b/src/LivingWorld.Net/Visit.cs
+index e5fbeb71..dd19c6ee 100644
+--- a/src/LivingWorld.Net/Visit.cs
++++ b/src/LivingWorld.Net/Visit.cs
+@@ -40,8 +40,8 @@ public sealed class Visit : IDisposable
+     public IReadOnlyDictionary<(int Yard, int X, int Z), (bool May, Lot Lot)> Built => _built; public int BuiltVersion { get; private set; } readonly Dictionary<(int Yard, int X, int Z), (bool May, Lot Lot)> _built = new();
+     /// <summary>The number of our own yard.</summary>
+     public int Who { get; private set; } = -1;
+-    /// <summary>The land's answer to whether a spot may be built on: where, and why not, or nothing.</summary>
+-    public event Action<float, float, string>? Site;
++    /// <summary>The land's answer to whether a spot may be built on: where, why not, or nothing, and what the village wants for the square by the day.</summary>
++    public event Action<float, float, string, float>? Site;
+ 
+     /// <summary>Asks for a piece to be put up in a yard, aimed at a spot (metres east and south) as the builder's hand points.</summary>
+     public void PutUp(int yard, string piece, float x, float z, int floor, int turns) => Ask(Hand.Put, yard, Array.IndexOf(Yards.Names, piece), x, z, floor, turns);
+@@ -160,7 +160,7 @@ public sealed class Visit : IDisposable
+             case Tells.Built:
+                 using (var lots = new BinaryReader(Protocol.Open(from.GetRemainingBytesMemory()))) for (int i = lots.ReadInt32(); i > 0; i--) { var (yard, may, lot) = Yards.Read(lots); if (lot.Pieces.Count == 0) _built.Remove((yard, lot.X, lot.Z)); else _built[(yard, lot.X, lot.Z)] = (may, lot); }
+                 BuiltVersion++; return;
+-            case Tells.Site: Site?.Invoke(from.GetFloat(), from.GetFloat(), from.GetString()); return;
++            case Tells.Site: Site?.Invoke(from.GetFloat(), from.GetFloat(), from.GetString(), from.GetFloat()); return;
+             case Tells.Word: Told?.Invoke(from.GetString()); return;
+             case Tells.Heard: int who = from.GetInt(); Said?.Invoke(who, from.GetString(Protocol.SayAtMost * 2)); return;
+         }
+diff --git a/tests/LivingWorld.Net.Tests/SharedBuilding.cs b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+index 7b2a4c0d..4d4e2ab8 100644
+--- a/tests/LivingWorld.Net.Tests/SharedBuilding.cs
++++ b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+@@ -25,7 +25,7 @@ public class SharedBuilding
+         a.PutUp(a.Who, "floor_plank", x + 41, z + 1, 0, 0); a.PutUp(a.Who, "wall_stone", x + 1, z + 2, 0, 0); Until(host, both, () => false, 0.5); Assert.True(Pieces(a, 2));        // out of reach; no blocks
+         // A stranger cannot build against it or pull it down, not even by saying that the yard is theirs.
+         foreach (int yard in new[] { a.Who, b.Who }) { b.PutUp(yard, "floor_plank", x + 3, z + 1, 0, 0); b.TakeDown(yard, x + 1, z, 0); } b.TakeBack(); Assert.True(Until(host, both, () => told.Any(t => t.Contains("Somebody else has built there")))); Assert.True(Pieces(b, 2));
+-        string? why = null; b.Site += (_, _, w) => why = w; b.AskSite(b.Who, x + 3, z + 1); Assert.True(Until(host, both, () => why != null)); Assert.Equal("Somebody else has built there.", why);
++        string? why = null; b.Site += (_, _, w, _) => why = w; b.AskSite(b.Who, x + 3, z + 1); Assert.True(Until(host, both, () => why != null)); Assert.Equal("Somebody else has built there.", why);
+         a.TakeDown(a.Who, x + 1, z, 0); Assert.True(Until(host, both, () => Pieces(a, 1) && Pieces(b, 1))); Assert.Equal(had - 3, ann.Has(Stuff.Plank)); a.TakeBack(); Assert.True(Until(host, both, () => a.Built.Count == 0 && b.Built.Count == 0)); Assert.Equal(had, ann.Has(Stuff.Plank)); Assert.Null(host.Realm.BuiltBy(new(x + 1, -(z + 1))));
+     }
+ 
+@@ -72,4 +72,16 @@ public class SharedBuilding
+         }
+         finally { Directory.Delete(dir, true); }
+     }
++
++    [Fact]
++    public void WhatStandsOnGroundNotPaidForStaysUp()
++    {
++        var (host, a, b, both, ann, bob, x, z) = Site(); using var h = host; using var p = a; using var q = b; var s = host.Realm.Places.OrderBy(k => Map.Distance(k.Centre, a.At)).First(); Point? spot = null;
++        for (int i = 0; i < 4000 && spot == null; i++) { var c = new Point(Math.Round((s.Centre.X + (9 + i * 0.02) * Math.Cos(i * 2.4)) / 2) * 2 + 1, Math.Round((s.Centre.Y + (9 + i * 0.02) * Math.Sin(i * 2.4)) / 2) * 2 + 1); if (host.Realm.GroundRent(c) > 0 && host.Realm.WhyNotBuild(ann, c) == null) spot = c; } Assert.True(spot != null, "no ground that costs anything"); var at = spot!.Value;
++        float rent = 0; a.Site += (_, _, _, r) => rent = r; Place(host, a, new(at.X, at.Y + 3)); a.AskSite(a.Who, (float)at.X, (float)-at.Y); Assert.True(Until(host, both, () => rent > 0));
++        a.PutUp(a.Who, "floor_plank", (float)at.X, (float)-at.Y, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 1))); var stead = host.Realm.SteadOf(ann)!; var told = new List<string>(); a.Told += told.Add;
++        typeof(Settler).GetProperty("Coins")!.SetValue(ann, 0L); lock (Lock(host)) for (int d = 0; d < 60 && !host.Realm.GroundHeld(ann, at); d++) { typeof(Settler).GetProperty("Coins")!.SetValue(ann, 0L); host.Realm.StepDay(); } Assert.True(host.Realm.GroundHeld(ann, at), $"not held: rent {stead.Rent}, owes {stead.Owes}");
++        a.TakeDown(a.Who, (float)at.X, (float)-at.Y, 0); a.TakeBack(); Assert.True(Until(host, both, () => told.Any(t => t.Contains("holds this")))); Assert.True(Pieces(a, 1)); Assert.NotNull(host.Realm.BuiltBy(at));
++    }
++    static object Lock(Host host) => typeof(Host).GetField("_gate", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!;
+ }
+-- 
+2.43.0
+

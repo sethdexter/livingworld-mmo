@@ -1,0 +1,321 @@
+From 7defc4ebf5a38360a08fb3fc423323ef1ed5c5b8 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 21:54:21 +0000
+Subject: [PATCH] A day at somebody's bench for the player, and calling a craft
+ together
+
+A played person hires an idle bench by the day on the terms families get (LendsFor),
+works at it at the owner's door, and wears the owner's gear. With a workshop of their
+own they can ask the craft to keep a chest: it begins only if enough families reckon
+they are better off, by the reckoning they use among themselves.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                        |  7 +++
+ godot/MainShop.cs                        | 17 +++++-
+ src/LivingWorld.Sim/Realm/RealmBench.cs  | 11 ++--
+ src/LivingWorld.Sim/Realm/RealmGuild.cs  | 66 ++++++++++++++++++++----
+ src/LivingWorld.Sim/Realm/RealmPlayer.cs |  2 +-
+ tests/LivingWorld.Tests/HiredBench.cs    | 48 +++++++++++++++++
+ 6 files changed, 133 insertions(+), 18 deletions(-)
+ create mode 100644 tests/LivingWorld.Tests/HiredBench.cs
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 788eef11..44ec8063 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -569,6 +569,13 @@ public partial class RealmMain
+             var place = _realm.Places[_realm.Markets[g.Market].Seat]; To(place.Centre); await Frames(5); Open("jobs"); await Snap("00f-work-page"); Open("guild"); await Snap("00g-guilds"); ClosePage();
+             Bench? own = null; if (Realm.OwnCrafts.Any(c => c.Job == g.Job)) for (int i = 0; i < 400 && own == null; i++) own = _realm.BeginShop(_self!, new Point(place.Centre.X + (9 + i * 0.25) * Math.Cos(i * 2.4), place.Centre.Y + (9 + i * 0.25) * Math.Sin(i * 2.4)), g.Job);
+             if (own != null) { own.Gear.Ready = true; _realm.Bring(_self!, g.Due); FolkDo("folk:joinguild:" + g.Id); Open("guild"); await Snap("00h-in-the-guild"); ClosePage(); Check(_realm.GuildOf(_self!) == g, $"is one of the {Callings.Of(g.Job)!.Name}s' guild"); FolkDo("folk:leaveguild"); _realm.LeaveShop(own); }
++            // A day at somebody's bench, and asking a craft that has no guild.
++            if (_realm.Places.Where(p => p.Living).Select(p => (p, b: _realm.BenchesToHire(_self!, p.Centre))).FirstOrDefault(k => k.b.Count > 0) is { p: not null } idle)
++            {
++                To(idle.p.Centre); await Frames(3); _realm.Bring(_self!, idle.b[0].Price); Open("shop"); await Snap("00k-benches-to-hire"); FolkDo($"folk:hirebench:{idle.b[0].Family}:{(int)idle.b[0].Job}"); ClosePage(); var mine = _realm.Benches.FirstOrDefault(k => k.Keeper == _self && k.Lent >= 0); Check(mine != null, $"hires {Callings.Of(idle.b[0].Job)!.KitName} for {idle.b[0].Price} coins");
++                if (mine != null) { _me.Teleport(Main.V(mine.At)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); await Frames(20); Look(); Check(_hand == Hand.Shop, $"{_prompt} ({Map.Distance(MyPoint, mine.At):0.0} m from it)"); Open("shop"); await Snap("00l-at-their-bench"); ClosePage(); _realm.LeaveShop(mine); }
++            }
++            else GD.Print("folk --   no bench stands idle");
+             Check(true, $"{_realm.Guilds.Count} guilds, {g.Fellows.Count} {Callings.Of(g.Job)!.Name}s in one, {_realm.BenchesLent} days at somebody else's bench");
+         }
+         // A workshop of their own: a loom, from planks to cloth.
+diff --git a/godot/MainShop.cs b/godot/MainShop.cs
+index 504e0614..1242bc6e 100644
+--- a/godot/MainShop.cs
++++ b/godot/MainShop.cs
+@@ -23,6 +23,15 @@ public partial class RealmMain
+         if (_realm.ShopAt(me, at) is { } x)
+         {
+             var c = Callings.Of(x.Job)!; double skill = me.CraftSkill(x.Job); title = $"Your workshop: {c.Name}";
++            if (x.Lent >= 0)
++            {
++                string whose = _realm.NameOf(_realm.Families[x.Lent]); title = $"The {whose} family's workshop: {c.Name}"; bool paid = x.PaidOn == _realm.Day;
++                if (paid) rows.Add(new($"You have {c.KitName} for today. A skilled hand makes {Stuffs(c.Makes)} in a day{(c.Takes.Length > 0 ? $" out of {Stuffs(c.Takes)}" : "")}. You are {(skill < 0.7 ? "a beginner" : skill < 0.95 ? "getting the hang of it" : "good at it")}.", ("folk:atwork", "Work (F)", left >= 0.01)));
++                else if (_realm.BenchesToHire(me, at).Where(b => b.Family == x.Lent && b.Job == x.Job).ToList() is { Count: > 0 } again) rows.Add(new($"It stands idle today. They want [color=#e3a857]{again[0].Price:N0}[/color] for the day.", ($"folk:hirebench:{x.Lent}:{(int)x.Job}", "Hire it for today", me.Coins >= again[0].Price)));
++                else rows.Add(new("[color=#998c75]They need it themselves today.[/color]"));
++                var lying = Enum.GetValues<Ware>().Where(w => !Callings.Service(w) && x.Has(w) > 0).ToList(); if (lying.Count > 0) rows.Add(new($"By the bench: {string.Join(", ", lying.Select(w => $"{x.Has(w)} {Realm.Named(w)}"))}.", ("folk:clearbench", "Take it", lying.Any(w => me.RoomFor(w) > 0))));
++                rows.Add(new("", ("folk:leaveshop", "Give it back", true))); return;
++            }
+             if (!x.Gear.Ready) { var lacks = Realm.Lacks(x); rows.Add(new(lacks.Count > 0 ? $"For {c.KitName} you still need {string.Join(", ", lacks.Select(k => $"{k.N} {Realm.Named(k.W)}"))}." : $"Everything for {c.KitName} is here. It takes some days to put together.", ("folk:atwork", "Work on it (F)", left >= 0.01))); }
+             else
+             {
+@@ -31,9 +40,11 @@ public partial class RealmMain
+                 if (_realm.GearFetches(x) is { } bid) rows.Add(new($"The {_realm.NameOf(_realm.Families[bid.Family])} family need {c.KitName}, and give [color=#e3a857]{bid.Price:N0}[/color] for yours.", ("folk:sellshop", "Sell it", true)));
+             }
+             if (_realm.Guilds.FirstOrDefault(g => g.Job == x.Job && g.Market == _realm.Places[x.Place].Market.Id) is { } guild) rows.Add(new(guild == _realm.GuildOf(me) ? $"You are in the {c.Name}s' guild." : $"The {c.Name}s here keep a guild.", ("folk:guild", "See the guild", true)));
++            else if (x.Gear.Ready && _realm.GuildOf(me) == null) rows.Add(new($"The {c.Name}s here keep no guild. You could ask who would put a chest together with you.", ("folk:callguild", "Call them together", true)));
+             rows.Add(new("[color=#998c75]If you leave it, somebody in the village has the use of it.[/color]", ("folk:leaveshop", "Leave it for good", true))); return;
+         }
+-        foreach (var y in _realm.Benches.Where(b => b.Keeper == me)) rows.Add(new($"You have {(y.Gear.Ready ? "" : "the beginnings of ")}{Callings.Of(y.Job)!.KitName} in {_realm.Places[y.Place].Name}, {Map.Distance(y.At, at):N0} m from here."));
++        foreach (var (family, job, price) in _realm.BenchesToHire(me, at).Take(5)) rows.Add(new($"The {_realm.NameOf(_realm.Families[family])} family are not using {Callings.Of(job)!.KitName} today. They want [color=#e3a857]{price:N0}[/color] for the day.", ($"folk:hirebench:{family}:{(int)job}", "Hire it for today", me.Coins >= price)));
++        foreach (var y in _realm.Benches.Where(b => b.Keeper == me)) rows.Add(new($"You have {(y.Lent >= 0 ? "the use of " : y.Gear.Ready ? "" : "the beginnings of ")}{Callings.Of(y.Job)!.KitName} in {_realm.Places[y.Place].Name}, {Map.Distance(y.At, at):N0} m from here."));
+         string? no = _realm.NoShop(me, at); if (no != null) { rows.Add(new($"[color=#998c75]{no}[/color]")); return; }
+         rows.Add(new("There is room for a workshop here. You can take over gear somebody has done with, or build your own."));
+         foreach (var (family, job, price) in _realm.GearHere(me, at).GroupBy(g => g.Job).Select(g => g.First()).Take(6)) rows.Add(new($"The {_realm.NameOf(_realm.Families[family])} family have {Callings.Of(job)!.KitName} standing idle.", ($"folk:buygear:{family}:{(int)job}", $"Buy it for {price:N0}", me.Coins >= price)));
+@@ -48,10 +59,12 @@ public partial class RealmMain
+         {
+             case "beginshop": return _realm.BeginShop(me, at, (Job)N(2)) is { } b ? Realm.Lacks(b).Count == 0 ? "Everything is here. Now it has to be put together." : "The spot is yours. What you had with you is laid down." : "There is no room for it here.";
+             case "buygear": return _realm.BuyGear(me, at, N(2), (Job)N(3)) != null ? "They help you carry it over. It is yours." : "They will not let it go now.";
++            case "hirebench": return _realm.HireBench(me, at, N(2), (Job)N(3)) is { } theirs ? $"It is yours for today. It stands at their door, {Map.Distance(theirs.At, at):0} m from here." : "They will not lend it now.";
++            case "callguild": { var (made, would, craft) = _realm.CallGuild(me, at); return made != null ? $"{would} of the {craft} families will keep a chest with you. The guild begins." : craft == 0 ? "Nobody else here follows the craft." : $"{(would == 0 ? "None" : $"Only {would}")} of the {craft} families would join. It takes three with you, and each has to be better off for it."; }
+             case "atwork": ClosePage(); StartAtBench(); return "";
+             case "clearbench": return x != null && _realm.ClearBench(x) > 0 ? "It is in your pack." : "You cannot carry any more.";
+             case "sellshop": return x != null && _realm.SellShop(x) ? "It has gone to somebody who needs it." : "They have found another.";
+-            case "leaveshop": if (x != null) _realm.LeaveShop(x); return "You leave it to whoever has a use for it.";
++            case "leaveshop": { bool lent = x is { Lent: >= 0 }; if (x != null) _realm.LeaveShop(x); return lent ? "You give it back." : "You leave it to whoever has a use for it."; }
+         }
+         return null;
+     }
+diff --git a/src/LivingWorld.Sim/Realm/RealmBench.cs b/src/LivingWorld.Sim/Realm/RealmBench.cs
+index 5ef0d9fe..a33c3987 100644
+--- a/src/LivingWorld.Sim/Realm/RealmBench.cs
++++ b/src/LivingWorld.Sim/Realm/RealmBench.cs
+@@ -11,7 +11,9 @@ public sealed partial class Settler
+ public sealed class Bench
+ {
+     public required Settler Keeper { get; init; } public required int Place { get; init; } public required Point At { get; init; } public required Job Job { get; init; }
+-    public Workshop Gear { get; internal set; } = null!; internal readonly float[] Stock = new float[Callings.Wares];
++    public Workshop Gear { get; internal set; } = null!;
++    /// <summary>The family whose bench it is, if it is only hired, and the day it was last paid for.</summary>
++    public int Lent = -1, PaidOn = -1; internal readonly float[] Stock = new float[Callings.Wares];
+     public int Has(Ware w) => (int)(Stock[(int)w] + 1e-3f);
+ }
+ 
+@@ -65,6 +67,7 @@ public sealed partial class Realm
+     public Spell WorkShop(Settler who, Point at)
+     {
+         if (ShopAt(who, at) is not { } x) return new(false, "You have no workshop here."); var c = Callings.Of(x.Job)!; var s = Places[x.Place]; var m = s.Market; double left = who.DayLeft(Day);
++        if (x.Lent >= 0 && x.PaidOn != Day) return new(false, "You have not hired it for today.");
+         if (left < 0.01) return new(false, "You have done a day's work. Your back will have no more of it.");
+         if (!x.Gear.Ready)
+         {
+@@ -82,7 +85,7 @@ public sealed partial class Realm
+         double part = Math.Min(ASpell, left) * Math.Min(1, can / most), done = Math.Min(can, Strength(who, part) * (most / (Math.Min(ASpell, left) * Able(who))));
+         if (ground is { } dug) done = WildStock.Take(WildOf(c)!.Value, dug.Stretch, done * Uses(c)) / Uses(c);
+         foreach (var (w, n) in c.Takes) { x.Stock[(int)w] = (float)Math.Max(0, x.Stock[(int)w] - n * done); m.UsedToday[(int)w] += n * done; }
+-        x.Gear.Worn += part / GearLasts; double skill = who.CraftSkill(x.Job); who.Crafts[x.Job] = skill + 0.0035 * (GuildOf(who) is { } guild && guild.Job == x.Job && skill < guild.Best ? 2 : 1) * part * Math.Max(0, 1.4 - skill); var got = new List<string>();
++        x.Gear.Worn += part / GearLasts; x.Gear.UsedOn = Day; double skill = who.CraftSkill(x.Job); who.Crafts[x.Job] = skill + 0.0035 * (GuildOf(who) is { } guild && guild.Job == x.Job && skill < guild.Best ? 2 : 1) * part * Math.Max(0, 1.4 - skill); var got = new List<string>();
+         foreach (var (w, n) in c.Makes) { x.Stock[(int)w] += (float)(n * done); m.MadeToday[(int)w] += n * done; int took = who.Take(w, x.Has(w)); x.Stock[(int)w] = Math.Max(0, x.Stock[(int)w] - took); if (took > 0) got.Add($"{took} {Named(w)}"); }
+         who.Touch(); return new(true, got.Count > 0 ? $"You have made {string.Join(", ", got)}." : c.Makes.Any(k => x.Has(k.W) > 0) ? "It lies by the bench. You cannot carry any more." : "It is coming on. Nothing is finished yet.");
+     }
+@@ -92,7 +95,7 @@ public sealed partial class Realm
+     /// <summary>A family here that would take the gear off them, and what it would give. Null if nobody needs it.</summary>
+     public (int Family, long Price)? GearFetches(Bench x)
+     {
+-        if (!x.Gear.Ready || x.Gear.Worn >= 0.9) return null; var s = Places[x.Place]; var c = Callings.Of(x.Job)!; double worth = GearCosts(c, s.Market) * (1 - x.Gear.Worn) * 0.65; (int, long)? best = null;
++        if (x.Lent >= 0 || !x.Gear.Ready || x.Gear.Worn >= 0.9) return null; var s = Places[x.Place]; var c = Callings.Of(x.Job)!; double worth = GearCosts(c, s.Market) * (1 - x.Gear.Worn) * 0.65; (int, long)? best = null;
+         foreach (int i in s.Families) if (Families[i] is { Gone: false } f && !Shuns(f, x.Keeper) && f.Members.Exists(k => Souls[k].Calling == x.Job) && f.GearFor(x.Job) is not { Worn: < 0.9 } && (long)Math.Min(worth, f.Coins * 0.8) is > 0 and var gives && gives > (best?.Item2 ?? 0)) best = (i, gives);
+         return best;
+     }
+@@ -100,6 +103,6 @@ public sealed partial class Realm
+     /// <summary>Walks away from it. Somebody in the village has the gear then.</summary>
+     public void LeaveShop(Bench x)
+     {
+-        if (!_benches.Remove(x)) return; ClearBench(x); if (x.Gear.Ready && Places[x.Place].Families.Select(i => Families[i]).Where(f => !f.Gone && f.Members.Count > 0).OrderByDescending(f => Follows(f, x.Job)).FirstOrDefault() is { } to) to.Gear.Add(x.Gear); x.Keeper.Touch();
++        if (!_benches.Remove(x)) return; ClearBench(x); if (x.Lent < 0 && x.Gear.Ready && Places[x.Place].Families.Select(i => Families[i]).Where(f => !f.Gone && f.Members.Count > 0).OrderByDescending(f => Follows(f, x.Job)).FirstOrDefault() is { } to) to.Gear.Add(x.Gear); x.Keeper.Touch();
+     }
+ }
+diff --git a/src/LivingWorld.Sim/Realm/RealmGuild.cs b/src/LivingWorld.Sim/Realm/RealmGuild.cs
+index 6f043739..67ac5408 100644
+--- a/src/LivingWorld.Sim/Realm/RealmGuild.cs
++++ b/src/LivingWorld.Sim/Realm/RealmGuild.cs
+@@ -74,15 +74,57 @@ public sealed partial class Realm
+     (Family Of, Workshop Gear, double Price)? BenchFor(Family f, Livelihood c, Settlement s)
+     {
+         var m = s.Market; (Family, Workshop, double)? best = null; double day = -c.Takes.Sum(x => x.N * m.Price[(int)x.W]) + c.Makes.Sum(x => x.N * m.Price[(int)x.W]), saves = (1 - MakesShift) * day, wear = WearCosts(c, m);
+-        if (saves <= wear) return null; var first = (int)c.Makes[0].W; bool full = m.Made[first] > m.Want[first] * 1.1;
++        if (saves <= wear) return null;
+         foreach (var (id, job) in s.Idle)
+         {
+             if (job != c.Job || id == f.Id || Families[id] is not { Gone: false } o || o.Place != s.Id || o.GearFor(job) is not { } g || g.UsedOn == Day) continue;
+-            bool close = f.Guild != null && f.Guild == o.Guild && f.Guild.Job == job || Kin(f, o); if (!close && full && Follows(o, job)) continue;
+-            double asks = close ? wear : wear * 1.2 + (0.15 + 0.3 * Own(o.Id, (int)job, 121)) * (saves - wear); if (asks <= f.Coins && (best == null || asks < best.Value.Item3)) best = (o, g, asks);
++            bool close = f.Guild != null && f.Guild == o.Guild && f.Guild.Job == job || Kin(f, o); if (LendsFor(o, c, m, close) is not { } asks) continue;
++            if (asks <= f.Coins && (best == null || asks < best.Value.Item3)) best = (o, g, asks);
+         }
+         return best;
+     }
++    /// <summary>What an owner wants for a day at their idle bench, or null if they will not lend it, or it would save the other nothing.</summary>
++    double? LendsFor(Family o, Livelihood c, Market m, bool close)
++    {
++        double day = -c.Takes.Sum(x => x.N * m.Price[(int)x.W]) + c.Makes.Sum(x => x.N * m.Price[(int)x.W]), saves = (1 - MakesShift) * day, wear = WearCosts(c, m); if (saves <= wear) return null;
++        int first = (int)c.Makes[0].W; if (!close && m.Made[first] > m.Want[first] * 1.1 && Follows(o, c.Job)) return null;
++        return close ? wear : wear * 1.2 + (0.15 + 0.3 * Own(o.Id, (int)c.Job, 121)) * (saves - wear);
++    }
++
++    // ---- a played person at somebody's bench ----
++
++    /// <summary>Benches in this village that stand idle and whose owners would let somebody work at them today, and for what.</summary>
++    public IReadOnlyList<(int Family, Job Job, long Price)> BenchesToHire(Settler who, Point at)
++    {
++        var all = new List<(int Family, Job Job, long Price)>(); if (PlaceAt(at) is not { } s || Shuns(s, who)) return all;
++        foreach (var (id, job) in s.Idle)
++        {
++            if (Callings.Of(job) is not { } c || !OwnCrafts.Contains(c) || Families[id] is not { Gone: false } o || o.Place != s.Id || Shuns(o, who) || o.GearFor(job) is not { } g || g.UsedOn == Day || all.Exists(x => x.Family == id && x.Job == job)) continue;
++            if (LendsFor(o, c, s.Market, GuildOf(who) is { } mine && mine == o.Guild && mine.Job == job) is { } asks) all.Add((id, job, Math.Max(1, (long)Math.Ceiling(asks))));
++        }
++        all.Sort((a, b) => a.Price.CompareTo(b.Price)); return all;
++    }
++    /// <summary>Pays for today at somebody's bench. It stands at their door, and nobody else works at it today.</summary>
++    public Bench? HireBench(Settler who, Point at, int family, Job job)
++    {
++        if (BenchesToHire(who, at).Where(x => x.Family == family && x.Job == job).ToList() is not { Count: > 0 } offer || who.Coins < offer[0].Price) return null; var o = Families[family]; var g = o.GearFor(job)!;
++        who.Pay(-offer[0].Price); o.Coins += offer[0].Price; o.Took += offer[0].Price; g.UsedOn = Day; Know(who, family); BenchesLent++;
++        var x = _benches.Find(b => b.Keeper == who && b.Lent == family && b.Gear == g); if (x == null) _benches.Add(x = new Bench { Keeper = who, Place = o.Place, At = o.Home?.Pitch.Door ?? o.Tent.At, Job = job, Gear = g, Lent = family });
++        x.PaidOn = Day; who.Touch(); return x;
++    }
++    /// <summary>A bench that was lent goes back when its owners are gone or have sold it.</summary>
++    void LentBack() { foreach (var x in _benches.Where(x => x.Lent >= 0 && (Families[x.Lent].Gone || !Families[x.Lent].Gear.Contains(x.Gear))).ToList()) { ClearBench(x); _benches.Remove(x); } }
++
++    /// <summary>
++    /// Somebody with a workshop of their own asks the others of the craft whether they would keep a chest together. Each reckons as they would among
++    /// themselves, with the one who asks counted in. Gives the guild if it begins, how many families would come, and how many of the craft there are.
++    /// </summary>
++    public (Guild? Made, int Would, int Craft) CallGuild(Settler who, Point at)
++    {
++        if (ShopAt(who, at) is not { Lent: < 0, Gear.Ready: true } x || GuildOf(who) != null) return (null, 0, 0); var m = Places[x.Place].Market; var c = Callings.Of(x.Job)!; if (_guilds.Exists(g => g.Market == m.Id && g.Job == x.Job) || Shuns(Places[m.Seat], who)) return (null, 0, 0);
++        var them = new List<Family>(); foreach (var s in Places) if (s.Living && s.Market == m) foreach (int id in s.Families) if (Families[id] is { Gone: false } f && InTheCraft(f, x.Job) && !Shuns(f, who)) them.Add(f);
++        if (who.Coins < FairDue(c, m)) return (null, 0, them.Count); var made = Begins(them, c, m, who, out int would); who.Touch(); return (made, would, them.Count);
++    }
+     /// <summary>Which benches here will be idle tomorrow, as far as anybody can tell.</summary>
+     void IdleGear(Settlement s) { s.Idle.Clear(); foreach (int i in s.Families) foreach (var g in Families[i].Gear) if (g.Ready && g == Families[i].GearFor(g.Job) && (!Follows(Families[i], g.Job) || Day - g.UsedOn >= 2)) s.Idle.Add((i, g.Job)); }
+     /// <summary>Days worked at a bench that was somebody else's.</summary>
+@@ -131,7 +173,7 @@ public sealed partial class Realm
+             }
+             if (grown == 0) continue; double now = sick / (double)grown; m.Ailing = m.Ailing == 0 ? now : m.Ailing + 0.15 * (now - m.Ailing);
+             foreach (var g in _guilds.Where(g => g.Market == m.Id).ToList()) Meets(g, m);
+-            foreach (var c in Callings.All) if (craft.TryGetValue(c.Job, out var them) && them.Count >= Enough) if (_guilds.Find(g => g.Market == m.Id && g.Job == c.Job) is { } guild) Welcomes(guild, them, c, m); else Begins(them, c, m);
++            foreach (var c in Callings.All) if (craft.TryGetValue(c.Job, out var them) && them.Count >= Enough) if (_guilds.Find(g => g.Market == m.Id && g.Job == c.Job) is { } guild) Welcomes(guild, them, c, m); else Begins(them, c, m, null, out _);
+         }
+     }
+ 
+@@ -140,14 +182,16 @@ public sealed partial class Realm
+     static long FairDue(Livelihood c, Market m) => Math.Max(1, (long)(Moon * 1.15 * (m.Ailing * m.DaysPay * 0.6 + (c.Kit.Length > 0 ? WearCosts(c, m) * 0.5 : 0))));
+ 
+     /// <summary>They talk of it when they meet. If enough of them would sooner be in it than not, it begins, and those who would not stay out of it.</summary>
+-    void Begins(List<Family> them, Livelihood c, Market m)
++    Guild? Begins(List<Family> them, Livelihood c, Market m, Settler? with, out int would)
+     {
+-        long due = FairDue(c, m); double best = BestOf(them, c.Job); var able = them.Where(f => f.Guild == null && f.Coins > due * 3 && f.Members.Exists(i => Souls[i].Calling == c.Job && Day - Souls[i].SinceDay > 2 * Moon)).ToList();          // people who have worked beside each other for a while
++        int asks = with != null ? 1 : 0;
++        long due = FairDue(c, m); double best = BestOf(them, c.Job); if (with != null) best = Math.Max(best, with.CraftSkill(c.Job)); var able = them.Where(f => f.Guild == null && f.Coins > due * 3 && f.Members.Exists(i => Souls[i].Calling == c.Job && Day - Souls[i].SinceDay > 2 * Moon)).ToList();          // people who have worked beside each other for a while
+         // Each counts on those who would come. When somebody falls away, the rest think again.
+-        for (int before = -1; before != able.Count && able.Count >= Enough;) { before = able.Count; double part = able.Count / (double)them.Count; able.RemoveAll(f => GuildBrings(f, c, m, due, 0, best, part) < 0.1 * m.DaysPay); }
+-        if (able.Count < Enough) return;
++        for (int before = -1; before != able.Count && able.Count + asks >= Enough;) { before = able.Count; double part = (able.Count + asks) / (double)(them.Count + asks); able.RemoveAll(f => GuildBrings(f, c, m, due, 0, best, part) < 0.1 * m.DaysPay); }
++        would = able.Count; if (able.Count + asks < Enough) return null;
+         var g = new Guild { Id = GuildsBegun++, Market = m.Id, Job = c.Job, Begun = Day, Due = due, Best = best }; _guilds.Add(g); foreach (var f in able) Enters(g, f);
+-        Tell("guild", $"{able.Count} families of {c.Name}s around {Places[m.Seat].Name} put a chest together and call it their guild.");
++        if (with != null) { with.Pay(-due); g.Chest += due; g.Fellows.Add(new Fellow { Who = with, Since = Day, Paid = due }); }
++        Tell("guild", $"{able.Count + asks} {c.Name}s around {Places[m.Seat].Name} put a chest together and call it their guild."); return g;
+     }
+     void Enters(Guild g, Family f) { f.Coins -= g.Due; g.Chest += g.Due; f.Guild = g; g.Fellows.Add(new Fellow { Family = f.Id, Since = Day, Paid = g.Due }); }
+     void Welcomes(Guild g, List<Family> them, Livelihood c, Market m)
+@@ -212,7 +256,7 @@ public sealed partial class Realm
+     {
+         var c = Callings.Of(g.Job)!; if (GuildOf(who) is { } other) return other == g ? "You are one of them." : "You are in another guild already.";
+         if (!OwnCrafts.Contains(c)) return "They only take families who live by it.";
+-        if (!_benches.Exists(x => x.Keeper == who && x.Job == g.Job && x.Gear.Ready && Places[x.Place].Market.Id == g.Market)) return $"They only take {c.Name}s who work here. You would need {c.KitName} of your own.";
++        if (!_benches.Exists(x => x.Keeper == who && x.Lent < 0 && x.Job == g.Job && x.Gear.Ready && Places[x.Place].Market.Id == g.Market)) return $"They only take {c.Name}s who work here. You would need {c.KitName} of your own.";
+         if (FineOn(who, Markets[g.Market].Seat) > 0) return "They will not have somebody the town is looking for."; return who.Coins < g.Due ? "You cannot pay what each puts in." : null;
+     }
+     public bool JoinGuild(Settler who, Guild g) { if (!_guilds.Contains(g) || NotInGuild(who, g) != null) return false; who.Pay(-g.Due); g.Chest += g.Due; g.Fellows.Add(new Fellow { Who = who, Since = Day, Paid = g.Due }); who.Touch(); return true; }
+@@ -221,7 +265,7 @@ public sealed partial class Realm
+     public long GuildGives(Settler who)
+     {
+         if (GuildOf(who) is not { } g || g.Fellows.Find(x => x.Who == who) is not { } me || Day - me.Since < Moon) return 0; var c = Callings.Of(g.Job)!; var m = Markets[g.Market]; if (who.Coins > Comfort * m.DaysPay * 2) return 0;
+-        return _benches.Exists(x => x.Keeper == who && x.Job == g.Job && x.Gear is { Ready: true, Worn: >= 0.9 }) && me.Had < me.Paid * 4 ? Math.Min(g.Chest, (long)(GearCosts(c, m) * 0.5)) : 0;
++        return _benches.Exists(x => x.Keeper == who && x.Lent < 0 && x.Job == g.Job && x.Gear is { Ready: true, Worn: >= 0.9 }) && me.Had < me.Paid * 4 ? Math.Min(g.Chest, (long)(GearCosts(c, m) * 0.5)) : 0;
+     }
+     public long AskGuild(Settler who) { long n = GuildGives(who); if (n <= 0) return 0; var g = GuildOf(who)!; g.Chest -= n; g.Asked += n; g.PaidOut += n; GuildHelp += n; g.Fellows.Find(x => x.Who == who)!.Had += n; who.Pay(n); who.Touch(); return n; }
+     /// <summary>Whoever undersells the others is not one of them for long.</summary>
+diff --git a/src/LivingWorld.Sim/Realm/RealmPlayer.cs b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+index 4ec05455..ce7cee4d 100644
+--- a/src/LivingWorld.Sim/Realm/RealmPlayer.cs
++++ b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+@@ -288,7 +288,7 @@ public sealed partial class Realm
+     {
+         if (_settlers.Count == 0) return;
+         foreach (var who in _settlers) { Sup(who); Stables(who); GoesOff(who); Sleep(who); }
+-        HoldingsDay();
++        HoldingsDay(); LentBack();
+         foreach (var b in _booths)
+         {
+             if (!b.Stands) continue; for (int w = 0; w <= (int)Ware.Cheese; w++) b.Books.Stock[w] *= (float)Callings.Lasts[w];
+diff --git a/tests/LivingWorld.Tests/HiredBench.cs b/tests/LivingWorld.Tests/HiredBench.cs
+new file mode 100644
+index 00000000..4b6dc712
+--- /dev/null
++++ b/tests/LivingWorld.Tests/HiredBench.cs
+@@ -0,0 +1,48 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>A played person at somebody else's bench for the day, and one who calls the craft together.</summary>
++public class HiredBench
++{
++    static void Fill(Settler who, Ware w, int n) { while (n > 0 && who.Take(w, n) is > 0 and var k) n -= k; }
++
++    [Fact]
++    public void ADayAtSomebodysBenchIsPaidForWearsTheirGearAndKeepsThemFromIt()
++    {
++        for (int seed = 1; seed < 9; seed++)
++        {
++            var frames = new RealmFrames(new Realm(new RealmOptions { Seed = seed, Trolls = false })); var r = frames.Realm; r.RunDays(5 * World.DaysPerYear); var who = r.Settle(4000); Point at = default; (int Family, Job Job, long Price) o = default;
++            for (int d = 0; d < 90 && o.Price == 0; d++) { foreach (var s in r.Places.Where(p => p.Living)) if (r.BenchesToHire(who, s.Centre).FirstOrDefault(b => Callings.Of(b.Job)!.Takes.Length > 0) is { Price: > 0 } b) { o = b; at = s.Centre; break; } if (o.Price == 0) r.StepDay(); }
++            if (o.Price == 0) continue; var f = r.Families[o.Family]; var gear = f.GearFor(o.Job)!; long had = who.Coins, theirs = f.Coins; double worn = gear.Worn; Assert.Empty(r.Benches);
++            var x = r.HireBench(who, at, o.Family, o.Job); Assert.NotNull(x); Assert.Same(gear, x!.Gear); Assert.Equal(had - o.Price, who.Coins); Assert.Equal(theirs + o.Price, f.Coins); Assert.Contains(gear, f.Gear);
++            Assert.DoesNotContain(r.BenchesToHire(who, at), b => b.Family == o.Family && b.Job == o.Job); Assert.Null(r.GearFetches(x)); Assert.False(r.SellShop(x));
++            var c = Callings.Of(o.Job)!; foreach (var (w, n) in c.Takes) Fill(who, w, (int)Math.Ceiling(n) + 1); Fill(who, Ware.Tool, 1); int stuff = c.Takes.Sum(k => who.Has(k.W)); int spells = 0; while (r.WorkShop(who, x.At).Done) spells++; Assert.InRange(spells, 1, 4); Assert.True(gear.Worn > worn);
++            Assert.True(c.Takes.Sum(k => who.Has(k.W) + x.Has(k.W)) < stuff, $"used nothing as {c.Name}");
++            var back = Keeping.Read(Keeping.Write(new Kept { Land = frames, You = who })).Land.Realm; var y = Assert.Single(back.Benches); Assert.Contains(y.Gear, back.Families[o.Family].Gear);
++            Fill(who, Ware.Bread, 3); r.StepDay(); Assert.False(r.WorkShop(who, x.At).Done); r.LeaveShop(x); Assert.Empty(r.Benches); Assert.Contains(gear, f.Gear); Assert.Equal(r.CoinsBrought, r.CountCoins()); return;
++        }
++        Assert.Fail("no bench stood idle anywhere");
++    }
++
++    [Fact]
++    public void AGuildBeginsWhenAskedOnlyIfTheOthersAreBetterOffForIt()
++    {
++        int begun = 0, refused = 0;
++        for (int seed = 1; seed < 7; seed++)
++        {
++            var r = new Realm(new RealmOptions { Seed = seed, Trolls = false }); r.RunDays(9 * World.DaysPerYear);
++            foreach (var c in Realm.OwnCrafts)
++            {
++                var m = r.Markets.OrderByDescending(k => k.Hands[(int)c.Job]).First(); if (r.Guilds.Any(g => g.Market == m.Id && g.Job == c.Job)) continue; var s = r.Places[m.Seat]; var who = r.Settle(3000); Bench? x = null;
++                for (int i = 0; i < 600 && x == null; i++) x = r.BeginShop(who, new(s.Centre.X + (8 + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (8 + i * 0.2) * Math.Sin(i * 2.4)), c.Job); if (x == null) continue;
++                Assert.Null(r.CallGuild(who, x.At).Made); x.Gear.Ready = true; long had = who.Coins; var (made, would, craft) = r.CallGuild(who, x.At);
++                if (made == null) { refused++; Assert.True(would < 2 || craft < 2); Assert.Equal(had, who.Coins); Assert.Null(r.GuildOf(who)); }
++                else { begun++; Assert.True(would >= 2); Assert.Same(made, r.GuildOf(who)); Assert.Equal(would + 1, made.Fellows.Count); Assert.Equal(had - made.Due, who.Coins); Assert.Equal(made.Due * (would + 1), made.Chest); Assert.Null(r.CallGuild(who, x.At).Made); }
++                Assert.Equal(r.CoinsBrought, r.CountCoins());
++            }
++        }
++        Assert.True(begun > 0, $"{begun} begun, {refused} refused"); Assert.True(refused > 0, $"{begun} begun, {refused} refused");
++    }
++}
+-- 
+2.43.0
+

@@ -1,0 +1,345 @@
+From be47ad6d29ed19d25330e9ed6d67dc724c54f4cb Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 21:29:00 +0000
+Subject: [PATCH] Built ground is taken ground, and blocks are stone, a tool
+ and somebody's time
+
+What a played person builds by hand is told to the land (SetBuilt): nobody ploughs,
+digs, pitches or builds there, and a palisade goes round it. WhyNotBuild says whose
+a spot is. Rough stone is dressed by the player's own spells of work or by a
+neighbour who leaves their own work for the day.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                         | 20 +++--
+ godot/MainStone.cs                        | 21 +++++
+ src/LivingWorld.Sim/Realm/Rampart.cs      |  1 +
+ src/LivingWorld.Sim/Realm/RealmBuilt.cs   | 95 +++++++++++++++++++++++
+ src/LivingWorld.Sim/Realm/RealmFields.cs  |  1 +
+ src/LivingWorld.Sim/Realm/RealmGardens.cs |  1 +
+ src/LivingWorld.Sim/Realm/RealmHire.cs    |  2 +-
+ src/LivingWorld.Sim/Realm/Streets.cs      |  5 ++
+ tests/LivingWorld.Tests/BuiltGround.cs    | 59 ++++++++++++++
+ 9 files changed, 199 insertions(+), 6 deletions(-)
+ create mode 100644 godot/MainStone.cs
+ create mode 100644 src/LivingWorld.Sim/Realm/RealmBuilt.cs
+ create mode 100644 tests/LivingWorld.Tests/BuiltGround.cs
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 09f712dd..788eef11 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -405,6 +405,7 @@ public partial class RealmMain
+     {
+         var me = _self!; title = "You"; var pack = Enum.GetValues<Ware>().Where(w => me.Has(w) > 0).Select(w => $"{me.Has(w)} {Realm.Named(w)}").ToList(); if (me.Has(Stuff.Block) > 0) pack.Add(Labour.Count(Stuff.Block, me.Has(Stuff.Block)));
+         note = $"{me.Coins:N0} coins. In your pack: {(pack.Count == 0 ? "nothing" : string.Join(", ", pack))}.";
++        StoneRows(rows);
+         foreach (var t in _realm.Tasks.Where(t => t.Who == me && t.State == JobState.Open))
+         {
+             int n = _realm.Tasks.ToList().IndexOf(t);
+@@ -482,7 +483,7 @@ public partial class RealmMain
+                 case "rob": deed = _frames.Rob(me, N(2), at, Part, _frame); break;
+                 case "steal": deed = _frames.Steal(me, N(2), 5, at, Part, _frame); break;
+                 case "kill": deed = _frames.Kill(me, N(2), at, Part, _frame); if (deed is { Done: true }) { _dead.Add(N(2)); next = ""; } break;
+-                default: say = LandDo(w[1], N, at) ?? ShopDo(w[1], N, at) ?? MusterDo(w[1], N, at) ?? GuildDo(w[1], N) ?? ""; break;
++                default: say = LandDo(w[1], N, at) ?? ShopDo(w[1], N, at) ?? MusterDo(w[1], N, at) ?? GuildDo(w[1], N) ?? StoneDo(w[1], at) ?? ""; break;
+             }
+         }, wait: true);
+         if (arm is { } a) TakeUp(a);
+@@ -552,6 +553,14 @@ public partial class RealmMain
+             }
+             GD.Print("folk --   nobody would go against any trolls");
+         }
++        // Rough stone into blocks, by their own hand and a neighbour's, and ground that is taken.
++        async Task PlayStone()
++        {
++            var place = _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); To(place.Centre); await Frames(5); while (_self!.DayLeft(_realm.Day) < 0.9 || _frame.Hour != 11) Hour();
++            _self.Take(Ware.Stone, 8); if (_self.Has(Ware.Tool) < 1) _self.Take(Ware.Tool, 1); _realm.Bring(_self, 2000); Open("mine"); await Snap("00i-rough-stone"); int had = _self.Has(Stuff.Block); FolkDo("folk:dress"); FolkDo("folk:dress"); int own = _self.Has(Stuff.Block) - had;
++            long coins = _self.Coins; FolkDo("folk:havedressed"); int theirs = _self.Has(Stuff.Block) - had - own; Open("mine"); await Snap("00j-blocks"); ClosePage(); Check(own > 0 && theirs > 0, $"dresses {own} blocks in half a day, and a neighbour {theirs} for {coins - _self.Coins} coins");
++            string? well = _realm.WhyNotBuild(_self, place.Centre), strip = _realm.Fields.FirstOrDefault(x => x.Family >= 0) is { } x ? _realm.WhyNotBuild(_self, x.At) : "no field"; Check(well != null && strip != null, $"may not build by the well ({well}) or on a strip ({strip})");
++        }
+         // What there is of guilds, and joining one where they would have the player.
+         async Task PlayGuild()
+         {
+@@ -575,10 +584,11 @@ public partial class RealmMain
+             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
+             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
+             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--muster-only" or "--guild-only")) await PlayShop();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only")) await PlayGuild();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--guild-only")) await PlayMuster();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only"))
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+             {
+             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
+ 
+diff --git a/godot/MainStone.cs b/godot/MainStone.cs
+new file mode 100644
+index 00000000..9704740d
+--- /dev/null
++++ b/godot/MainStone.cs
+@@ -0,0 +1,21 @@
++using LivingWorld.Sim;
++using System.Collections.Generic;
++namespace LivingWorld.View;
++
++// Rough stone into dressed blocks for building: by the player's own hand, or a neighbour's for pay. The rules are in RealmBuilt.
++public partial class RealmMain
++{
++    void StoneRows(List<TownRow> rows)
++    {
++        var me = _self!; int rough = me.Has(Stuff.Stone); if (rough < 1) return; bool tool = me.Has(Ware.Tool) > 0; double left = me.DayLeft(_realm.Day);
++        rows.Add(new($"You carry {rough} rough stone. Dressed into blocks it builds walls and chimneys (B). {(tool ? "A whole day dresses about ten." : "[color=#998c75]You need a tool for that.[/color]")}", ("folk:dress", "Dress stone for a while", tool && left >= 0.01)));
++        if (_realm.DressingOffer(me, MyPoint) is { } o) { var p = _realm.Souls[o.Who]; rows.Add(new($"{p.Name} would leave other work today and dress {o.Blocks} of them for [color=#e3a857]{o.Price:N0}[/color].", ("folk:havedressed", "Have it done", me.Coins >= o.Price))); }
++    }
++    /// <summary>What a button for that does. Null if it is none of these.</summary>
++    string? StoneDo(string what, Point at) => what switch
++    {
++        "dress" => _realm.DressStone(_self!).Say,
++        "havedressed" => _realm.HaveDressed(_self!, at) is > 0 and var n ? $"They sit down to it. You have {n} more blocks." : "Nobody has the time for it today.",
++        _ => null
++    };
++}
+diff --git a/src/LivingWorld.Sim/Realm/Rampart.cs b/src/LivingWorld.Sim/Realm/Rampart.cs
+index bbed2734..45f071b6 100644
+--- a/src/LivingWorld.Sim/Realm/Rampart.cs
++++ b/src/LivingWorld.Sim/Realm/Rampart.cs
+@@ -24,6 +24,7 @@ public sealed class Rampart
+         var w = new Rampart(); var corners = new List<Point>(); Point c = s.Centre;
+         foreach (var p in s.Streets.Built) foreach (var (x, z) in new[] { (p.X0, p.Z0), (p.X1, p.Z0), (p.X0, p.Z1), (p.X1, p.Z1) }) corners.Add(p.On(x, z));
+         for (int i = 0; i < 12; i++) { double a = i * Math.PI / 6, r = s.Streets.SquareAt(a) + 4; corners.Add(new(c.X + r * Math.Cos(a), c.Y + r * Math.Sin(a))); }
++        foreach (var p in s.Streets.Hand) if (Map.Distance(p, c) < s.Streets.Reach + 25) corners.Add(p);          // what somebody has built at the edge is taken in too
+         if (corners.Count < 20) return null;
+         // How far everything reaches each way, and from that the line that goes round it at a little distance.
+         const int Ways = 48; var reach = new double[Ways]; for (int i = 0; i < Ways; i++) { double a = 2 * Math.PI * i / Ways; reach[i] = corners.Max(p => (p.X - c.X) * Math.Cos(a) + (p.Y - c.Y) * Math.Sin(a)) + 8; }
+diff --git a/src/LivingWorld.Sim/Realm/RealmBuilt.cs b/src/LivingWorld.Sim/Realm/RealmBuilt.cs
+new file mode 100644
+index 00000000..b65d8d04
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmBuilt.cs
+@@ -0,0 +1,95 @@
++namespace LivingWorld.Sim;
++
++/// <summary>What a played person has built by hand: the middles of the 2 m squares it stands on.</summary>
++public sealed class Stead { public required Settler Keeper { get; init; } public readonly List<Point> Cells = new(); }
++
++public sealed partial class Settler { /// <summary>How far the block in hand is dressed.</summary>
++    internal double Dressing; }
++
++/// <summary>
++/// Ground a played person has built on is taken like anybody's: nobody ploughs it, digs it, pitches on it or builds through it, and they in turn build
++/// on nobody's strip, garden, way or wall. And dressed stone: a block is rough stone, a tool and somebody's time, their own or a neighbour's.
++/// </summary>
++public sealed partial class Realm
++{
++    readonly List<Stead> _steads = new();
++    public IReadOnlyList<Stead> Steads => _steads;
++    /// <summary>How near to what somebody has built the plough and the spade keep off.</summary>
++    const double OffBuilt = 4;
++
++    /// <summary>All that somebody has standing on the ground, the whole list each time.</summary>
++    public void SetBuilt(Settler who, Point[] cells)
++    {
++        var st = _steads.Find(x => x.Keeper == who); if (st == null) { if (cells.Length == 0) return; _steads.Add(st = new Stead { Keeper = who }); }
++        if (st.Cells.Count == cells.Length && st.Cells.SequenceEqual(cells)) return;
++        var was = new HashSet<Point>(st.Cells); var now = new HashSet<Point>(cells); was.SymmetricExceptWith(now); st.Cells.Clear(); st.Cells.AddRange(now); if (st.Cells.Count == 0) _steads.Remove(st);
++        foreach (var s in Places) if (was.Any(p => Map.Distance(p, s.Centre) < s.Streets.Reach + HandNear)) s.Streets.SetHand(_steads.SelectMany(x => x.Cells).Where(p => Map.Distance(p, s.Centre) < s.Streets.Reach + HandNear).ToList());
++        who.Touch();
++    }
++    const double HandNear = 400;
++    /// <summary>True if anything built by hand stands within so many metres.</summary>
++    public bool BuiltNear(Point p, double within, Settler? notBy = null)
++    {
++        foreach (var st in _steads) if (st.Keeper != notBy) foreach (var c in st.Cells) if (Math.Abs(c.X - p.X) < within + 1 && Math.Abs(c.Y - p.Y) < within + 1) return true;
++        return false;
++    }
++    /// <summary>Whose it is, if somebody has built on this spot.</summary>
++    public Settler? BuiltBy(Point p) { foreach (var st in _steads) foreach (var c in st.Cells) if (Math.Abs(c.X - p.X) <= 1 && Math.Abs(c.Y - p.Y) <= 1) return st.Keeper; return null; }
++
++    /// <summary>Why somebody cannot build on a spot, in words for them, or null if the ground is free.</summary>
++    public string? WhyNotBuild(Settler who, Point at)
++    {
++        if (Land.At(at) < 0) return "The land ends here.";
++        if (Land.Wet(at)) return "That is water.";
++        if (BuiltNear(at, 2, who)) return "Somebody else has built there.";
++        if (StripAt(at) is { Free: false } strip) return strip.Holder?.Keeper == who ? "That is your own ploughland. Give the strip up first." : strip.Family >= 0 ? $"The {NameOf(Families[strip.Family])} family ploughs that strip." : "Somebody ploughs that strip.";
++        if (OnField(at, 1)) return "That lies in a field the village ploughs together.";
++        foreach (var g in _gardens) if (Map.Distance(g.At, at) < Math.Max(4, Math.Sqrt(g.Size) * 0.75)) return Families.Find(f => f.Garden == g) is { } f ? $"That is the {NameOf(f)} family's garden." : "That is somebody's garden.";
++        foreach (var w in Works) if (w.Plan == "bridge" && Map.Distance(w.Place.At, at) < 9) return "That would block the bridge.";
++        foreach (var x in _benches) if (x.Keeper != who && Map.Distance(x.At, at) < 3) return "Somebody's workshop stands there.";
++        if (PlaceAt(at, 40) is { } s)
++        {
++            if (s.Wall is { } wall) { foreach (var gate in wall.Gates) if (Map.Distance(gate.At, at) < 7) return "That would block a gate."; foreach (var run in wall.Runs) if (Off(at, run.A, run.B) < 3) return $"The palisade of {s.Name} runs there."; }
++            if (Map.Distance(at, s.Centre) < s.Streets.SquareAt(Math.Atan2(at.Y - s.Centre.Y, at.X - s.Centre.X)) + 1) return $"That is the market place of {s.Name}. It is kept open for the well and the stalls.";
++            if (s.Streets.OnPlot(at, 1)) return "Somebody's house stands there.";
++            foreach (var w in s.Works) if (w.Plan is not ("wall" or "bridge") && Map.Distance(w.Place.At, at) < 6) return $"That is too close to the {w.Plan.Replace('_', ' ')}.";
++            foreach (int i in s.Families) if (Families[i] is { Gone: false } f && InATent(f) && Map.Distance(f.Tent.At, at) < 4) return $"The {NameOf(f)} family's tent stands there.";
++        }
++        // A way people have worn is theirs to walk, except what leads to the builder's own door.
++        if (Tread.At(at) > 0.6 && !BuiltNear(at, 3)) return "People walk here every day. Leave them the way.";
++        return null;
++    }
++
++    // ---- dressed stone ----
++
++    /// <summary>Blocks a skilled hand dresses in a day.</summary>
++    public const double DressedADay = 10;
++    /// <summary>A spell of dressing the rough stone in the pack.</summary>
++    public Spell DressStone(Settler who)
++    {
++        if (who.Has(Stuff.Stone) < 1) return new(false, "You have no rough stone. Quarrymen sell it.");
++        if (who.Has(Ware.Tool) < 1) return new(false, "You need a tool to dress stone.");
++        if (who.DayLeft(Day) < 0.01) return new(false, "You have done a day's work. Your back will have no more of it.");
++        who.Dressing += Strength(who) * DressedADay; int n = Math.Min((int)who.Dressing, who.Has(Stuff.Stone)); who.Dressing -= n; for (int i = 0; i < n; i++) who.Dress(); if (who.Has(Stuff.Stone) == 0) who.Dressing = 0;
++        who.Touch(); return new(true, n > 0 ? $"You have dressed {n} {(n == 1 ? "block" : "blocks")}." : "The first block is taking shape.");
++    }
++    /// <summary>Somebody here who would dress the stone they carry today: who, how many blocks, and for what. Whoever is used to stone does more in the day.</summary>
++    public (int Who, int Blocks, long Price)? DressingOffer(Settler who, Point at)
++    {
++        if (PlaceAt(at) is not { } s || who.Has(Stuff.Stone) < 1 || Shuns(s, who)) return null; (int, int, long)? best = null; double least = double.MaxValue;
++        foreach (var p in Able(s))
++        {
++            var f = Families[p.Family]; if (p.Taken == Day || p.Calling == Job.Guard || Shuns(f, who) || _booths.Exists(b => b.Clerk == p.Id) || Marches(p.Id)) continue;
++            double pace = DressedADay * Math.Max(p.SkillAt(Job.Builder), p.SkillAt(Job.Quarryman)) * (f.Stock[(int)Ware.Tool] >= 0.05 ? 1 : 0.6), each = Asks(p) / pace; if (each >= least) continue;
++            int n = Math.Min(who.Has(Stuff.Stone), (int)pace); if (n < 1) continue; least = each; best = (p.Id, n, Math.Max(1, (long)Math.Ceiling(each * n)));
++        }
++        return best;
++    }
++    /// <summary>They put their own work down for the day and dress it. Returns how many blocks.</summary>
++    public int HaveDressed(Settler who, Point at)
++    {
++        if (DressingOffer(who, at) is not { } o || who.Coins < o.Price) return 0; var p = Souls[o.Who]; var f = Families[p.Family];
++        who.Pay(-o.Price); f.Coins += o.Price; f.Took += o.Price; p.Hire += 0.02 * o.Price; p.Taken = Day; p.For = -1; p.Doing = Doing.Work; p.Acting = Job.Builder; p.At = at; p.AtHome = false; WearTool(f); Learn(p, Job.Builder); Know(who, f.Id);
++        for (int i = 0; i < o.Blocks; i++) who.Dress(); who.Touch(); return o.Blocks;
++    }
++}
+diff --git a/src/LivingWorld.Sim/Realm/RealmFields.cs b/src/LivingWorld.Sim/Realm/RealmFields.cs
+index f358ec39..0a2f5d27 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFields.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFields.cs
+@@ -85,6 +85,7 @@ public sealed partial class Realm
+     bool Ploughable(Point p, Common? own, List<Common> about, List<House> homes, List<Settlement> walled)
+     {
+         int c = Land.At(p); if (c < 0 || Land.Kind[c] is Terrain.Sea or Terrain.River or Terrain.Brook or Terrain.Rock || Land.Soil[c] < 50 || Tread.At(p) > Path) return false;
++        if (_steads.Count > 0 && BuiltNear(p, OffBuilt)) return false;
+         foreach (var q in about) if (q != own && q.Covers(p)) return false;
+         foreach (var g in _gardens) if (Map.Distance(g.At, p) < 15) return false;
+         // The banks of a stream are too wet for corn.
+diff --git a/src/LivingWorld.Sim/Realm/RealmGardens.cs b/src/LivingWorld.Sim/Realm/RealmGardens.cs
+index aacf06f3..c9e3d83a 100644
+--- a/src/LivingWorld.Sim/Realm/RealmGardens.cs
++++ b/src/LivingWorld.Sim/Realm/RealmGardens.cs
+@@ -42,6 +42,7 @@ public sealed partial class Realm
+         if (Land.At(p) is not (>= 0 and var c) || Land.Kind[c] is Terrain.Sea or Terrain.River or Terrain.Brook or Terrain.Rock || Land.Soil[c] < 50 || Land.Trees[c] > 60 || Tread.At(p) > Path) return false;
+         if (s.Wall is { } wall) foreach (var run in wall.Runs) if (Off(p, run.A, run.B) < 9) return false;
+         foreach (var g in _gardens) if (g != own && Map.Distance(g.At, p) < Garden.Apart) return false;
++        if (_steads.Count > 0 && BuiltNear(p, OffBuilt)) return false;
+         return s.Streets.Open(p) && !s.Streets.OnPlot(p, 9) && Map.Distance(p, s.Centre) > s.Streets.SquareAt(Math.Atan2(p.Y - s.Centre.Y, p.X - s.Centre.X)) + 12 && !OnField(p, 12) && !Works.Any(w => w.Plan is not ("wall" or "bridge") && Map.Distance(w.Place.At, p) < 16);
+     }
+     /// <summary>Looks round the house for ground to dig: near, and good.</summary>
+diff --git a/src/LivingWorld.Sim/Realm/RealmHire.cs b/src/LivingWorld.Sim/Realm/RealmHire.cs
+index bf32397d..0efb6948 100644
+--- a/src/LivingWorld.Sim/Realm/RealmHire.cs
++++ b/src/LivingWorld.Sim/Realm/RealmHire.cs
+@@ -28,7 +28,7 @@ public sealed partial class Realm
+             if (needs is not { Count: > 0 }) continue;
+             var own = new Dictionary<int, double>(); foreach (var n in needs) if (n.Strip != null && n.By == null) own[n.F.Id] = n.Worth;
+             // Nobody leaves their own corn standing for somebody else's unless it pays better.
+-            var idle = Able(s).Where(p => p.Calling != Job.Guard && !_booths.Exists(b => b.Clerk == p.Id)).Select(p => (P: p, Ask: Math.Max(Asks(p), own.GetValueOrDefault(p.Family)))).OrderBy(x => x.Ask).ToList();
++            var idle = Able(s).Where(p => p.Calling != Job.Guard && p.Taken != Day && !_booths.Exists(b => b.Clerk == p.Id)).Select(p => (P: p, Ask: Math.Max(Asks(p), own.GetValueOrDefault(p.Family)))).OrderBy(x => x.Ask).ToList();
+             foreach (var need in needs.OrderByDescending(n => n.Worth))
+             {
+                 int i = -1; double best = double.MaxValue;
+diff --git a/src/LivingWorld.Sim/Realm/Streets.cs b/src/LivingWorld.Sim/Realm/Streets.cs
+index 474b29cf..579af9e5 100644
+--- a/src/LivingWorld.Sim/Realm/Streets.cs
++++ b/src/LivingWorld.Sim/Realm/Streets.cs
+@@ -38,10 +38,15 @@ public sealed class Streets
+         _field = new Grid(side, side, Fine, Centre.X - half, Centre.Y - half); _solid = new bool[side * side];
+         for (int c = 0; c < _solid.Length; c++) _solid[c] = _land.KindAt(_field.Middle(c)) is Terrain.Sea or Terrain.River;
+         foreach (var pitch in _all) foreach (int c in CellsOf(pitch)) _solid[c] = true;
++        foreach (var p in _hand) if (_field.At(p) is >= 0 and var c) _solid[c] = true;
+         foreach (var (a, b) in _wall) Stakes(a, b);
+         Think();
+     }
+ 
++    List<Point> _hand = new();
++    /// <summary>The squares somebody has built on by hand. People go round them, and nobody builds there.</summary>
++    public IReadOnlyList<Point> Hand => _hand;
++    internal void SetHand(List<Point> cells) { _hand = cells; Spread(_half); }
+     IReadOnlyList<(Point A, Point B)> _wall = Array.Empty<(Point, Point)>();
+     /// <summary>A little broader than the timber, so that no straight step slips between two cells of a slanting wall.</summary>
+     void Stakes(Point a, Point b)
+diff --git a/tests/LivingWorld.Tests/BuiltGround.cs b/tests/LivingWorld.Tests/BuiltGround.cs
+new file mode 100644
+index 00000000..56303f49
+--- /dev/null
++++ b/tests/LivingWorld.Tests/BuiltGround.cs
+@@ -0,0 +1,59 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>Ground somebody has built on by hand is taken like anybody's, and dressed stone is stone, a tool and time.</summary>
++public class BuiltGround
++{
++    static IEnumerable<Point> Square(Point at, int side) { for (int x = 0; x < side; x++) for (int y = 0; y < side; y++) yield return new(Math.Round(at.X / 2) * 2 + 1 + 2 * x, Math.Round(at.Y / 2) * 2 + 1 + 2 * y); }
++
++    [Fact]
++    public void NobodyBuildsOnWhatIsSomebodysAndIsToldWhy()
++    {
++        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(3 * World.DaysPerYear); var who = r.Settle(100); var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First();
++        Assert.Contains("market place", r.WhyNotBuild(who, s.Centre)); var strip = r.Fields.First(x => x.Family >= 0); Assert.Contains("plough", r.WhyNotBuild(who, strip.At));
++        var house = r.Houses.First(h => h.Household >= 0); Assert.NotNull(r.WhyNotBuild(who, house.Pitch.Middle)); Assert.NotNull(r.WhyNotBuild(who, new(-9000, 0)));
++        int free = 0; for (int i = 0; i < 200; i++) { var p = new Point(s.Centre.X + (30 + i) * Math.Cos(i * 2.4), s.Centre.Y + (30 + i) * Math.Sin(i * 2.4)); if (r.WhyNotBuild(who, p) == null) free++; } Assert.True(free > 40, $"{free} of 200 spots free");
++    }
++
++    [Fact]
++    public void WhatIsBuiltByHandIsKeptClearByEverybodyElse()
++    {
++        var a = new Realm(new RealmOptions { Seed = 2, Trolls = false }); var b = new Realm(new RealmOptions { Seed = 2, Trolls = false }); a.RunDays(2 * World.DaysPerYear); b.RunDays(2 * World.DaysPerYear);
++        // Where the land without a builder goes on to put houses and strips: a builder in the other takes that very ground first.
++        a.RunDays(6 * World.DaysPerYear); var s = a.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); int had = b.Houses.Count;
++        var spots = a.Houses.Skip(had).Where(h => Map.Distance(h.Pitch.Middle, s.Centre) < 300).Select(h => h.Pitch.Middle).ToList(); var here = b.Places[s.Id]; var who = b.Settle(100);
++        for (int i = 0; i < 400; i++) spots.Add(new(here.Centre.X + (here.Streets.Reach + 4 + i * 0.4) * Math.Cos(i * 2.4), here.Centre.Y + (here.Streets.Reach + 4 + i * 0.4) * Math.Sin(i * 2.4)));
++        var cells = new List<Point>(); int plots = 0; foreach (var p in spots) { var sq = Square(p, 3).ToList(); if (plots < 14 && sq.All(c => b.WhyNotBuild(who, c) == null && !cells.Exists(o => Map.Distance(o, c) < 8))) { cells.AddRange(sq); plots++; } }
++        Assert.True(plots >= 8, $"{plots} plots free");
++        b.SetBuilt(who, cells.ToArray()); Assert.Same(who, b.BuiltBy(cells[0])); Assert.True(b.BuiltNear(cells[5], 1)); b.RunDays(6 * World.DaysPerYear); Assert.True(b.Houses.Count > had + 3);
++        foreach (var c in cells)
++        {
++            Assert.DoesNotContain(b.Houses, h => h.Pitch.Covers(c)); Assert.DoesNotContain(b.Fields, x => !x.Free && Inside(x.Edge, c));
++            Assert.False(b.Places.First(p => p.Id == s.Id).Streets.Open(c));
++        }
++        b.SetBuilt(who, Array.Empty<Point>()); Assert.Empty(b.Steads); Assert.True(b.Places.First(p => p.Id == s.Id).Streets.Open(cells[0])); Assert.Equal(b.CoinsBrought, b.CountCoins());
++    }
++    static bool Inside(Point[] e, Point p) { bool odd = false; for (int i = 0, k = e.Length - 1; i < e.Length; k = i++) if (e[i].Y > p.Y != e[k].Y > p.Y && p.X < (e[k].X - e[i].X) * (p.Y - e[i].Y) / (e[k].Y - e[i].Y) + e[i].X) odd = !odd; return odd; }
++
++    [Fact]
++    public void ABlockIsStoneAToolAndSomebodysTime()
++    {
++        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(200); var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var who = r.Settle(5000);
++        Assert.False(r.DressStone(who).Done); who.Take(Ware.Stone, 30); int rough = who.Has(Stuff.Stone); Assert.False(r.DressStone(who).Done); who.Take(Ware.Tool, 1);
++        int spells = 0; while (r.DressStone(who).Done) spells++; Assert.Equal(4, spells); int made = who.Has(Stuff.Block); Assert.InRange(made, 7, 10); Assert.Equal(rough - made, who.Has(Stuff.Stone));
++        var offer = r.DressingOffer(who, s.Centre); Assert.NotNull(offer); long had = who.Coins; var p = r.Souls[offer!.Value.Who]; long theirs = r.Families[p.Family].Coins; int got = r.HaveDressed(who, s.Centre);
++        Assert.Equal(offer.Value.Blocks, got); Assert.InRange(got, 3, 14); Assert.Equal(made + got, who.Has(Stuff.Block)); Assert.Equal(had - offer.Value.Price, who.Coins); Assert.Equal(theirs + offer.Value.Price, r.Families[p.Family].Coins);
++        Assert.NotEqual(offer.Value.Who, r.DressingOffer(who, s.Centre)?.Who ?? -1); r.StepDay(); Assert.Equal(r.CoinsBrought, r.CountCoins());
++    }
++
++    [Fact]
++    public void WhatIsBuiltIsStillTakenWhenTheLandIsOpenedAgain()
++    {
++        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3, Trolls = false })); frames.Skip(24 * 60); var r = frames.Realm; var s = r.Places.First(p => p.Living); var who = r.Settle(100); who.Take(Ware.Stone, 3); who.Take(Ware.Tool, 1); r.DressStone(who);
++        Point at = default; for (int i = 0; i < 300; i++) { at = new Point(s.Centre.X + (25 + i) * Math.Cos(i * 2.4), s.Centre.Y + (25 + i) * Math.Sin(i * 2.4)); if (Square(at, 3).All(c => r.WhyNotBuild(who, c) == null)) break; }
++        var cells = Square(at, 3).ToArray(); r.SetBuilt(who, cells); var back = Keeping.Read(Keeping.Write(new Kept { Land = frames, You = who })).Land.Realm;
++        Assert.Equal(cells.Length, Assert.Single(back.Steads).Cells.Count); Assert.False(back.Places[s.Id].Streets.Open(cells[0])); Assert.NotNull(back.BuiltBy(cells[4])); back.RunDays(30);
++    }
++}
+-- 
+2.43.0
+

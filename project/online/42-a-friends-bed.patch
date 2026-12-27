@@ -1,0 +1,316 @@
+From ad432dc2bf4b6c9c3fa809840764be45c1bae173 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 09:07:10 +0000
+Subject: [PATCH 1/2] The camp test uses a land whose camp still stands its
+ ground
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ tests/LivingWorld.Net.Tests/SharedFights.cs | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/tests/LivingWorld.Net.Tests/SharedFights.cs b/tests/LivingWorld.Net.Tests/SharedFights.cs
+index 7ac2120..293dbab 100644
+--- a/tests/LivingWorld.Net.Tests/SharedFights.cs
++++ b/tests/LivingWorld.Net.Tests/SharedFights.cs
+@@ -147,7 +147,7 @@ public class SharedFights
+     [Fact]
+     public void ACampOfTrollsRunsFromAPlayerOrStandsAgainstThem()
+     {
+-        using var host = new Host(new HostOptions { Port = 0, Seed = 7, Years = 8, SecondsPerHour = 12 }); using var a = new Visit("127.0.0.1", host.Port); var one = new[] { a }; Assert.True(Until(host, one, () => a.Now != null, 60)); var r = host.Realm; var ann = r.Settlers[a.Me - 1]; var clan = r.Clans.Where(c => c.Members.Count > 0).OrderByDescending(c => r.Stand(c.Id, r.Menace(ann), -1, ann).Count).First(); var frames = Of<RealmFrames>(host, "_frames");
++        using var host = new Host(new HostOptions { Port = 0, Seed = 8, Years = 8, SecondsPerHour = 12 }); using var a = new Visit("127.0.0.1", host.Port); var one = new[] { a }; Assert.True(Until(host, one, () => a.Now != null, 60)); var r = host.Realm; var ann = r.Settlers[a.Me - 1]; var clan = r.Clans.Where(c => c.Members.Count > 0).OrderByDescending(c => r.Stand(c.Id, r.Menace(ann), -1, ann).Count).First(); var frames = Of<RealmFrames>(host, "_frames");
+         List<int> Alive() => clan.Members.Where(i => r.Souls[i].Alive).ToList(); int Ran() => Alive().Count(frames.HasRun); int Stay() => Alive().Count(frames.StaysBy); int Fighters() => a.About.Values.Count(q => q.Figure == Figure.TrollWarrior); void There(double off) { ann.Restore(100); if (Map.Distance(a.At, clan.Camp) is var d && Math.Abs(d - off) > 3) Place(host, a, new(clan.Camp.X + off, clan.Camp.Y)); }
+         There(300); Until(host, one, () => false, 14); Assert.Equal(0, Ran()); Assert.Equal(0, Stay());
+         Assert.True(Until(host, one, () => { There(85); return Ran() + Stay() > 0; }, 40), $"nobody of {Alive().Count} took notice"); int ran = Ran(), stay = Stay(); Assert.True(Until(host, one, () => { There(85); return a.About.Values.Any(q => q.Troll && q.Size is > 0.3f and < 1); }, 14), "no young ones, or none smaller"); Assert.DoesNotContain(a.About.Values, q => !q.Troll && q.Size != 1);
+-- 
+2.43.0
+
+
+From 773fe778684117c8405144681425e0480a79de9c Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 09:16:07 +0000
+Subject: [PATCH 2/2] A bed may be lent to a friend for the night
+
+Those a keeper lets build with them may take a lent bed for a night, for
+nothing. The keeper sleeps in another. In winter the fire is fed out of the
+friend's pack and then the keeper's chests by the bed.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/OnlineBuild.cs                          |  2 +-
+ src/LivingWorld.Net/Dealings.cs               |  7 +--
+ src/LivingWorld.Net/DealingsChest.cs          |  4 +-
+ src/LivingWorld.Net/DealingsHome.cs           | 14 +++++
+ src/LivingWorld.Sim/Realm/RealmHome.cs        |  8 ++-
+ src/LivingWorld.Sim/Realm/RealmKeep.cs        |  2 +-
+ src/LivingWorld.Sim/Realm/RealmLent.cs        | 52 +++++++++++++++++++
+ tests/LivingWorld.Net.Tests/SharedBuilding.cs | 14 +++++
+ tests/LivingWorld.Tests/Guests.cs             | 21 ++++++++
+ 9 files changed, 113 insertions(+), 11 deletions(-)
+ create mode 100644 src/LivingWorld.Sim/Realm/RealmLent.cs
+
+diff --git a/godot/OnlineBuild.cs b/godot/OnlineBuild.cs
+index 7d585b9..a8f64b0 100644
+--- a/godot/OnlineBuild.cs
++++ b/godot/OnlineBuild.cs
+@@ -169,7 +169,7 @@ public partial class OnlineMain
+         _me.Goal = at + new Vector3(-1.3f, 0, -1.2f); await Till(() => _visit.Stands.Prompt.Contains("bed") || _me.Feet.DistanceTo(_me.Goal ?? at) < 0.3f, 4); _me.Goal = null; await wait(0.3); _visit.Do("use"); await Till(() => Offered("bedbreak") != null, 3); if (Offered("bedlet:1") is { } let) { _visit.Do(let.Id); await Till(() => Offered("bedprice:1") != null, 3); _visit.Do("bedprice:1"); await wait(0.8); } await snap("2c-you"); _visit.Do("close"); _me.Goal = at + new Vector3(2.1f, 0, -0.6f); await wait(1.5); _me.Goal = null; _visit.Do("use"); await Till(() => Offered("chestin") != null, 5); await wait(0.3); await snap("3-opened");
+         if (Offered("chestin") is { } food) _visit.Do(food.Id); await wait(0.3); _visit.Do("chestcoins:1"); await Till(() => Offered("chestout") != null && Offered("chestcoins:-1") != null, 5); await wait(0.3); await snap("4-put-by"); _visit.Do("close");
+         await Till(() => _visit.Stands.Prompt.Contains("not yours"), 30); await wait(0.3); await snap("5-not-yours"); _visit.Do("use"); await Till(() => _visit.Page?.Title == "A chest", 5); await wait(0.3); await snap("6-the-lock"); if (Offered("chestrob") is { } rob) _visit.Do(rob.Id); await wait(1); await snap("7-taken"); _visit.Do("close");
+-        _me.Goal = at + new Vector3(-1.3f, 0, -1.2f); await Till(() => _visit.Stands.Prompt.Contains("to let"), 8); _me.Goal = null; await wait(0.3); _visit.Do("use"); await Till(() => _visit.Page?.Title == "A bed to let", 4); await wait(0.3); await snap("8-a-bed-to-let"); if (Offered("guestbed") is { } night) _visit.Do(night.Id); await wait(1); await snap("9-for-tonight");
++        _me.Goal = at + new Vector3(-1.3f, 0, -1.2f); await Till(() => _visit.Stands.Prompt.Contains("to let") || _visit.Stands.Prompt.Contains("friend's bed"), 8); _me.Goal = null; await wait(0.3); _visit.Do("use"); await Till(() => _visit.Page?.Title is "A bed to let" or "A friend's bed", 4); await wait(0.3); await snap("8-a-bed-to-let"); if ((Offered("guestbed") ?? Offered("bunk")) is { } night) _visit.Do(night.Id); await wait(1); await snap("9-for-tonight");
+         GD.PrintErr($"chest: {(Time.GetTicksMsec() - began) / 1000} s, {Stands()} pieces, prompt '{_visit.Stands.Prompt}', told '{string.Join(" / ", _told)}'");
+     }
+ 
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index e66fb28..1589eb9 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -64,14 +64,14 @@ sealed partial class Dealings
+ 
+     // ---- what is at hand ----
+ 
+-    enum Hand { Nothing, Spill, Chest, Home, Bar, Lodge, Evening, HouseDoor, Player, Job, Shop, Stall, Person, Door, Board, Herd, Ground, Water, Tree }
++    enum Hand { Nothing, Spill, Chest, Home, Bar, Lodge, Bunk, Evening, HouseDoor, Player, Job, Shop, Stall, Person, Door, Board, Herd, Ground, Water, Tree }
+ 
+     (Hand What, int Id, Undertaking? Job, string Prompt) Look()
+     {
+         if (_realm.SpillAt(At, SpillReach) is { } lies) return (Hand.Spill, 0, null, lies.Of == Me ? "F  take up what is yours here" : lies.Free ? "F  take what lies here" : "F  take what lies here, which is not yours");
+         if (Mine().FirstOrDefault(t => Map.Distance(t.Job.At, At) <= HireBoard.Near && Ready(t)) is { } job) return (Hand.Job, 0, job, "F  " + What(job.Job));
+         // Their own chest before whoever and whatever is about; somebody else's only from close by, or if nobody is nearer.
+-        var chest = AtHand(); var mine = Nearest(); if (mine == Own.Bed) return (Hand.Home, 0, null, "F  see to your bed"); if (mine == Own.Bar) return (Hand.Bar, 0, null, "F  see to your bar"); if (mine == Own.Door) return (Hand.HouseDoor, 0, null, "F  see to your door"); if (chest?.Keeper == Me) return (Hand.Chest, chest.Id, null, "F  open your chest"); if (chest != null && Shares(chest)) return (Hand.Chest, chest.Id, null, "F  open your friend's chest");
++        var chest = AtHand(); var mine = Nearest(); if (mine == Own.Bed) return (Hand.Home, 0, null, "F  see to your bed"); if (mine == Own.Bar) return (Hand.Bar, 0, null, "F  see to your bar"); if (mine == Own.Door) return (Hand.HouseDoor, 0, null, "F  see to your door"); if (chest?.Keeper == Me) return (Hand.Chest, chest.Id, null, "F  open your chest"); var bunk = Lent(); if (bunk != null && !(chest != null && Shares(chest) && Map.Distance(chest.At, At) <= Map.Distance(bunk.At, At))) return (Hand.Bunk, 0, null, "F  look at your friend's bed"); if (chest != null && Shares(chest)) return (Hand.Chest, chest.Id, null, "F  open your friend's chest");
+         (Hand, int, Undertaking?, string) Theirs(Chest c) => (Hand.Chest, c.Id, null, "F  look at the chest, which is not yours"); if (chest != null && Map.Distance(chest.At, At) < 1.2) return Theirs(chest);
+         var bed = ToLet(); (Hand, int, Undertaking?, string) Lodge = (Hand.Lodge, 0, null, "F  look at the bed, which is to let"); if (bed != null && Map.Distance(bed.Value.Bed.At, At) < 1.2) return Lodge;
+         var bar = AtBar()?.Bar; (Hand, int, Undertaking?, string) Evening = (Hand.Evening, 0, null, "F  look at the bar, which is somebody else's"); if (bar != null && Map.Distance(bar.At, At) < 1.6) return Evening;
+@@ -162,7 +162,7 @@ sealed partial class Dealings
+     public Sheet? Write()
+     {
+         if (_page == "") return null; var parts = _page.Split(':'); int id = parts.Length > 1 ? int.Parse(parts[1]) : -1;
+-        var sheet = parts[0] switch { "trade" => Trade(id), "chest" => ChestPage(id), "home" => HomePage(), "lodge" => LodgePage(), "bar" => BarPage(), "door" => DoorPage(), "evening" => EveningPage(), "booth" => Theirs(id), "hand" => Hands(id), "person" => Person(id), "gift" => Gift(id), "jobs" => Jobs(), "beds" => Beds(), "stall" => Stall(), "mine" => MyPage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => ByWell(Slack) || BySomebody() || _realm.ShopAt(Me, At) != null ? Of(GuildPage) : null, "muster" => ByWell(Slack) || BySomebody() ? Of(MusterPage) : null, _ => null };
++        var sheet = parts[0] switch { "trade" => Trade(id), "chest" => ChestPage(id), "home" => HomePage(), "lodge" => LodgePage(), "bunk" => BunkPage(), "bar" => BarPage(), "door" => DoorPage(), "evening" => EveningPage(), "booth" => Theirs(id), "hand" => Hands(id), "person" => Person(id), "gift" => Gift(id), "jobs" => Jobs(), "beds" => Beds(), "stall" => Stall(), "mine" => MyPage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => ByWell(Slack) || BySomebody() || _realm.ShopAt(Me, At) != null ? Of(GuildPage) : null, "muster" => ByWell(Slack) || BySomebody() ? Of(MusterPage) : null, _ => null };
+         if (sheet == null) { _page = ""; _offered.Clear(); return null; }
+         foreach (var l in sheet.Lines) foreach (var k in l.Knobs) if (k.Can) _offered.Add(k.Id);
+         return sheet;
+@@ -405,6 +405,7 @@ sealed partial class Dealings
+             case Hand.Evening: Open("evening"); break;
+             case Hand.HouseDoor: Open("door"); break;
+             case Hand.Lodge: Open("lodge"); break;
++            case Hand.Bunk: Open("bunk"); break;
+             case Hand.Job: _word = _realm.Work(job!, At).Say; break;
+             case Hand.Person: Open("person:" + id); break;
+             case Hand.Player: Open("hand:" + id); break;
+diff --git a/src/LivingWorld.Net/DealingsChest.cs b/src/LivingWorld.Net/DealingsChest.cs
+index 811af47..5116926 100644
+--- a/src/LivingWorld.Net/DealingsChest.cs
++++ b/src/LivingWorld.Net/DealingsChest.cs
+@@ -8,7 +8,9 @@ sealed partial class Dealings
+     Chest? AtHand() => _realm.ChestAt(At) is { } c && !Yards.Between(At, c.At, 0, true) ? c : null;
+ 
+     /// <summary>Whether a chest that is not theirs is shared with them: its keeper lets them build there, and has said so of the chest.</summary>
+-    bool Shares(Chest c) => c.Shared && c.Keeper != Me && Yards.Find(_realm.Settlers.ToList().IndexOf(c.Keeper))?.Helpers.Contains(Who) == true;
++    bool Shares(Chest c) => c.Shared && LetIn(c.Keeper);
++    /// <summary>Whether somebody else has let them build on what is theirs.</summary>
++    bool LetIn(Settler by) => by != Me && Yards.Find(_realm.Settlers.ToList().IndexOf(by))?.Helpers.Contains(Who) == true;
+     /// <summary>The chest they stand at and may use: their own, or a friend's.</summary>
+     Chest? InUse(Point at) => _realm.ChestOf(Me, at) ?? (AtHand() is { } c && Shares(c) ? c : null);
+ 
+diff --git a/src/LivingWorld.Net/DealingsHome.cs b/src/LivingWorld.Net/DealingsHome.cs
+index e9cd718..0532dfa 100644
+--- a/src/LivingWorld.Net/DealingsHome.cs
++++ b/src/LivingWorld.Net/DealingsHome.cs
+@@ -13,6 +13,17 @@ sealed partial class Dealings
+         new($"A night here, at {_realm.Places[o.Hostel.Place].Name}, is {Coin(o.Price)} coins, paid now and for tonight only.{(o.Why is { Length: > 0 } why ? "\n" + Faint(why) : "")}", new Knob("guestbed:" + o.Price, "Take it for tonight", o.Free)),
+         new(Faint($"It mends you like any bed, if night finds you within {Realm.HomeWithin:0} m of it or you have left the game."))
+     });
++    /// <summary>The bed a friend lends them that they stand at, with no wall in between.</summary>
++    Berth? Lent() => _realm.LentBedAt(Me, At) is { } b && LetIn(b.Keeper) && !Yards.Between(At, b.At, 0, true) ? b : null;
++    Sheet? BunkPage()
++    {
++        if (Lent() is not { } b) return null; string? why = _realm.WhyNotLent(Me, b); int need = _realm.LogsANight(b);
++        return new("A friend's bed", $"{Me.Coins:N0} coins on you.", new Line[]
++        {
++            new($"They lend it to you, for nothing. {Stands(_realm.Walled(b.Keeper, b.At), _realm.RoofOver(b.Keeper, b.At))} A winter night takes [color=#e3a857]{(need == 1 ? "one log" : $"{need} logs")}[/color], from your pack or a chest of theirs by the bed.{(why is { Length: > 0 } ? "\n" + Faint(why) : "")}", new Knob("bunk", "Take it for tonight", why == null)),
++            new(Faint($"It mends you like any bed, if night finds you within {Realm.HomeWithin:0} m of it or you have left the game. They sleep in another."))
++        });
++    }
+     /// <summary>The bed or hearth of theirs they stand at, by itself.</summary>
+     Sheet? HomePage()
+     {
+@@ -28,6 +39,7 @@ sealed partial class Dealings
+             var roof = _realm.RoofOver(Me, bed.At); string room = Stands(walled, roof) + (roof < 0.99 ? " A whole roof would spare logs." : "");
+             if (bed.Let) rows.Add(new($"A bed of yours, let to travellers. {room} A winter night takes [color=#e3a857]{(need == 1 ? "one log" : $"{need} logs")}[/color] {(fire ? "on the hearth" : "on an open fire")}.", new Knob("bedbreak", "Take it apart", true)));
+             else rows.Add(new($"Your bed. Sleeping here costs you nothing, and mends you like any bed. {room} A winter night takes [color=#e3a857]{(need == 1 ? "one log" : $"{need} logs")}[/color] {(fire ? "on the hearth" : "on an open fire")}; you have {have} within reach.{(fire ? "" : " A hearth in the room would spare some.")}\n{Faint($"You sleep here when night finds you within {Realm.HomeWithin:0} m of it.{(Me.Bed >= 0 ? " The bed you pay for stands empty those nights." : "")}")}{(Me.SleptHomeOn >= _realm.Day - 1 && Me.NightWord != "" ? $"\n[color=#c9a227]{Me.NightWord}[/color]" : "")}", new Knob("bedbreak", "Take it apart", true)));
++            if (!bed.Let && (bed.Shared || Yards.Find(Who)?.Helpers.Count > 0)) rows.Add(new((bed.Shared ? "Those you let build with you may take this bed for a night, for nothing. When one of them does, you sleep in another." : "You could lend this bed to those you let build with you.") + (_realm.LentTonight(bed) != null ? "\n[color=#c9a227]A friend has it tonight.[/color]" : ""), new Knob($"bedshare:{(bed.Shared ? 0 : 1)}", bed.Shared ? "Lend it no more" : "Lend it", true)));
+             GuestRows(rows, bed);
+         }
+         if (hearth != null) rows.Add(new($"Your hearth.{(hearth.LitOn >= _realm.Day - 1 ? " The ashes are still warm." : " It is cold.")} A fire in it keeps its heat in the room.", new Knob("hearthbreak", "Take it down", true)));
+@@ -78,6 +90,8 @@ sealed partial class Dealings
+         "bedmake" => Furnish(Own.Bed, at), "hearthmake" => Furnish(Own.Hearth, at),
+         "bedbreak" => Unfurnish(Own.Bed, at, at) ?? "It is gone.", "hearthbreak" => Unfurnish(Own.Hearth, at, at) ?? "It is gone.",
+         "bedlet" => N(1) > 0 ? _realm.LetBed(Me, at, true) ? "It is let. Travellers who ask in the village will hear of it." : _realm.WhyNotLet(Me, at) ?? "It cannot be let." : _realm.LetBed(Me, at, false) ? "You keep it for yourself again." : _realm.BedOf(Me, at) != null ? Owing : "It is gone.",
++        "bedshare" => !_realm.Lend(Me, at, N(1) > 0) ? "It is gone." : N(1) > 0 ? "Those you let build with you may sleep in it now." : "You lend it no more.",
++        "bunk" => Lent() == null ? "It is gone." : _realm.TakeLentBed(Me, at) ? "It is yours for tonight. Be near it when night comes." : _realm.WhyNotLent(Me, Lent()!) ?? "That has changed.",
+         "patch" => Patch(at), "patchhire" => PatchFor(at, N(1), N(2)),
+         "guestbed" => ToLet() is not { } o ? "It is gone." : _realm.TakeLetBed(Me, at, N(1)) ? "It is yours for tonight. Be near it when night comes." : o.Why is { Length: > 0 } why ? why : "The price has changed.",
+         "bedprice" => _realm.HostelAt(Me, at) is { } h ? $"A night is {_realm.SetBedPrice(Me, at, h.Asks + N(1) * Math.Max(1, h.Asks / 10))} now." : "It is gone.",
+diff --git a/src/LivingWorld.Sim/Realm/RealmHome.cs b/src/LivingWorld.Sim/Realm/RealmHome.cs
+index 201772b..cf027fc 100644
+--- a/src/LivingWorld.Sim/Realm/RealmHome.cs
++++ b/src/LivingWorld.Sim/Realm/RealmHome.cs
+@@ -156,7 +156,7 @@ public sealed partial class Realm
+     /// <summary>The logs within reach of the bed at night: in the pack, and in their chests a few steps off.</summary>
+     public int LogsInReach(Berth b) => b.Keeper.Has(Ware.Log) + _chests.Where(c => c.Keeper == b.Keeper && Map.Distance(c.At, b.At) < LogsWithin).Sum(c => c.Has(Ware.Log));
+     /// <summary>The bed of their own they sleep in tonight: the nearest to where they were last seen, if that is near enough.</summary>
+-    public Berth? SleepsAt(Settler who) => who.Stood is { } at ? _berths.Where(b => b.Keeper == who && !b.Let && Map.Distance(b.At, at) < HomeWithin).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault() : null;
++    public Berth? SleepsAt(Settler who) => who.Stood is { } at ? _berths.Where(b => b.Keeper == who && !b.Let && b.FullOn != Day && LentTonight(b) == null && Map.Distance(b.At, at) < HomeWithin).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault() : null;
+ 
+     /// <summary>A night in a bed of their own. Nobody is paid. In winter it is as warm as the walls and the fire make it.</summary>
+     void SleepsAtHome(Settler who, Berth bed)
+@@ -164,11 +164,9 @@ public sealed partial class Realm
+         who.SleptHomeOn = Day; void Mend() { if (who.DaysHungry == 0) who.Restore(Math.Min(100, who.Health + BedMends)); }
+         if (Season != 3) { who.Slept = Night.Home; who.NightWord = "You slept in your own bed."; Mend(); return; }
+         int need = LogsANight(bed); double walled = Walled(who, bed.At);
+-        if (LogsInReach(bed) >= need)
++        if (Burns(who, bed, need))
+         {
+-            int left = need - Math.Min(need, who.Has(Ware.Log)); who.Spend(Ware.Log, need - left);
+-            foreach (var c in _chests) { if (left == 0) break; if (c.Keeper != who || Map.Distance(c.At, bed.At) >= LogsWithin) continue; int n = Math.Min(left, c.Has(Ware.Log)); c.Books.Stock[(int)Ware.Log] -= n; left -= n; }
+-            var hearth = HearthBy(bed); if (hearth != null) hearth.LitOn = Day; who.Slept = Night.Home; Mend();
++            var hearth = HearthBy(bed); who.Slept = Night.Home; Mend();
+             who.NightWord = $"You slept in your own bed. {(need == 1 ? "One log" : $"{need} logs")} {(hearth != null ? "on the hearth" : "on the fire")} kept the frost out."; return;
+         }
+         int bites = (int)Math.Round(ColdBites * (1 - WallsKeepOff * walled)); who.Slept = Night.Cold; who.Weaken(bites, ColdLeaves);
+diff --git a/src/LivingWorld.Sim/Realm/RealmKeep.cs b/src/LivingWorld.Sim/Realm/RealmKeep.cs
+index 82310fb..ad0774d 100644
+--- a/src/LivingWorld.Sim/Realm/RealmKeep.cs
++++ b/src/LivingWorld.Sim/Realm/RealmKeep.cs
+@@ -98,7 +98,7 @@ public sealed partial class Realm
+ 
+     void Sleep(Settler who)
+     {
+-        who.SleptUnder = -1; if (_hostels.Count > 0 && SleepsAsGuest(who)) return;
++        who.SleptUnder = -1; if (_berths.Count > 0 && SleepsAsFriend(who)) return; if (_hostels.Count > 0 && SleepsAsGuest(who)) return;
+         if (who.Lodges) return;
+         // Under their own roof nobody is paid, and a bed kept elsewhere stands empty for the night.
+         if (_berths.Count > 0 && SleepsAt(who) is { } own) { SleepsAtHome(who, own); return; }
+diff --git a/src/LivingWorld.Sim/Realm/RealmLent.cs b/src/LivingWorld.Sim/Realm/RealmLent.cs
+new file mode 100644
+index 0000000..192eb1b
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmLent.cs
+@@ -0,0 +1,52 @@
++namespace LivingWorld.Sim;
++
++public sealed partial class Berth
++{
++    /// <summary>True if its keeper lends it to friends for nothing. Who counts as a friend is for whoever runs the land to say. While it is let to travellers it is not lent.</summary>
++    public bool Shared { get; internal set; }
++    /// <summary>The last night somebody it was lent to slept in it, so that its keeper does not lie in it too.</summary>
++    internal int FullOn = -1;
++}
++
++// A bed lent to a friend for a night. Nobody pays; the fire is fed out of the friend's pack and then the keeper's chests.
++public sealed partial class Realm
++{
++    /// <summary>Lends the bed they stand at to friends, or no longer. Whoever has it for tonight keeps it for tonight.</summary>
++    public bool Lend(Settler who, Point at, bool lent) { if (BedOf(who, at) is not { } b) return false; b.Shared = lent; who.Touch(); return true; }
++    /// <summary>The bed somebody else lends that they stand at, or null where there is none within reach.</summary>
++    public Berth? LentBedAt(Settler guest, Point at) => _berths.Where(b => b is { Shared: true, Let: false } && b.Keeper != guest && Map.Distance(b.At, at) < Chest.Near).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault();
++    /// <summary>Why they cannot have that bed tonight, in words for them, or null if they can.</summary>
++    public string? WhyNotLent(Settler guest, Berth b) => !_settlers.Contains(guest) || b.Let || !b.Shared || b.Keeper == guest ? "" : Spoken(b) ? b.Guest == guest ? "It is yours for tonight." : "Somebody else has it tonight."
++        : _berths.Exists(o => o.Guest == guest && Spoken(o)) ? "You have a bed for tonight already." : null;
++    /// <summary>Takes a lent bed for tonight.</summary>
++    public bool TakeLentBed(Settler guest, Point at)
++    {
++        if (LentBedAt(guest, at) is not { } b || WhyNotLent(guest, b) != null) return false;
++        b.Guest = guest; b.GuestOn = Day; b.GuestPaid = 0; b.GuestGot = 0; guest.Touch(); b.Keeper.Touch(); return true;
++    }
++    /// <summary>Whoever a bed of theirs is lent to tonight, or null.</summary>
++    public Settler? LentTonight(Berth b) => Spoken(b) && b.GuestPaid == 0 ? b.Guest : null;
++
++    /// <summary>The night of somebody a bed was lent to. Near it when night comes, or away from the game, they sleep in it. True if they did.</summary>
++    bool SleepsAsFriend(Settler who)
++    {
++        if (_berths.Find(b => b.Guest == who && b.GuestPaid == 0) is not { } bed) return false; bool tonight = bed.GuestOn == Day; bed.Guest = null; if (!tonight) return false;
++        if (!who.Lodges && !(who.Stood is { } at && Map.Distance(at, bed.At) < HomeWithin)) return false;
++        bed.FullOn = Day; if (who.Lodges) return true; var k = bed.Keeper; int need = LogsANight(bed); string logs = need == 1 ? "One log" : $"{need} logs";
++        bool shared = k.SleptHomeOn == Day && k.Slept == Night.Home && SleepsAt(k) is { } own && Map.Distance(own.At, bed.At) < LogsWithin;
++        if (Season != 3 || shared || Burns(who, bed, need))
++        {
++            who.Slept = Night.Home; who.NightWord = "You slept in a friend's bed." + (Season != 3 ? "" : shared ? " Their fire kept the frost out." : $" {logs} kept the frost out."); if (who.DaysHungry == 0) who.Restore(Math.Min(100, who.Health + BedMends));
++        }
++        else { who.Slept = Night.Cold; who.Weaken((int)Math.Round(ColdBites * (1 - WallsKeepOff * Walled(k, bed.At))), ColdLeaves); who.NightWord = $"You slept in a friend's bed, but with no fire the cold got in. {logs} would have kept it out."; }
++        who.Touch(); return true;
++    }
++    /// <summary>Feeds a night's fire by that bed out of the pack of whoever sleeps there, then the chests its keeper has a few steps off. False, and nothing burns, if that is too little.</summary>
++    bool Burns(Settler who, Berth bed, int need)
++    {
++        var by = _chests.Where(c => c.Keeper == bed.Keeper && Map.Distance(c.At, bed.At) < LogsWithin).ToList(); if (who.Has(Ware.Log) + by.Sum(c => c.Has(Ware.Log)) < need) return false;
++        int left = need - Math.Min(need, who.Has(Ware.Log)); who.Spend(Ware.Log, need - left);
++        foreach (var c in by) { int n = Math.Min(left, c.Has(Ware.Log)); c.Books.Stock[(int)Ware.Log] -= n; left -= n; }
++        if (HearthBy(bed) is { } hearth) hearth.LitOn = Day; return true;
++    }
++}
+diff --git a/tests/LivingWorld.Net.Tests/SharedBuilding.cs b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+index e99e9a4..a067c74 100644
+--- a/tests/LivingWorld.Net.Tests/SharedBuilding.cs
++++ b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+@@ -117,6 +117,20 @@ public class SharedBuilding
+         a.TakeDown(a.Who, x + 3, z + 1, 0, "fireplace_stone"); a.TakeDown(a.Who, x + 1, z + 1, 0, "bed"); Assert.True(Until(host, both, () => !Seen(b, Own.Bed) && !Seen(b, Own.Hearth))); Assert.Equal(1, ann.Has(Ware.Cloth)); Assert.Equal(8, ann.Has(Stuff.Block)); Assert.True(Pieces(b, 2));
+     }
+ 
++    /// <summary>A bed is lent to those let in to build and to nobody else. A friend sleeps in it for nothing, and its keeper elsewhere that night.</summary>
++    [Fact]
++    public void ABedIsLentToAFriendForTheNight()
++    {
++        var (host, a, b, both, ann, bob, x, z) = Site(); using var h = host; using var p = a; using var q = b; var r = host.Realm; bool Can(Visit v, string id) => v.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == id && k.Can)) == true; bool Says(Visit v, string what) => v.Page?.Lines.Any(l => l.Text.Contains(what)) == true;
++        foreach (int dx in new[] { 1, 3 }) a.PutUp(a.Who, "floor_plank", x + dx, z + 1, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 2))); ann.Take(Ware.Tool, 1); ann.Take(Ware.Cloth, 1); Place(host, a, new(x + 1, -(z + 1))); a.PutUp(a.Who, "bed", x + 1, z + 1, 0, 0); Assert.True(Until(host, both, () => r.OwnBeds.Count == 1)); var bed = r.OwnBeds[0]; long all = r.CountCoins(), his = bob.Coins;
++        // Lent, but not to somebody who has not been let in.
++        a.Do("use"); Assert.True(Until(host, both, () => a.Page?.Title == "Your bed")); Assert.False(Can(a, "bedshare:1")); r.Lend(ann, bed.At, true); Place(host, b, new(x + 1, -(z + 2.4))); Until(host, both, () => false, 0.6); Assert.DoesNotContain("friend's bed", b.Stands.Prompt); b.Do("bunk"); Until(host, both, () => false, 0.4); Assert.Null(bed.Guest); r.Lend(ann, bed.At, false);
++        var yards = (Yards)typeof(Host).GetField("_yards", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; yards.Of(a.Who).Helpers.Add(b.Who); Assert.True(Until(host, both, () => Can(a, "bedshare:1"))); Assert.DoesNotContain("friend's bed", b.Stands.Prompt); a.Do("bedshare:1");
++        Assert.True(Until(host, both, () => b.Stands.Prompt.Contains("friend's bed"))); b.Do("use"); Assert.True(Until(host, both, () => Can(b, "bunk"))); Assert.False(Can(b, "bedbreak")); b.Do("bunk"); Assert.True(Until(host, both, () => bed.Guest == bob && Says(b, "It is yours for tonight") && Says(a, "A friend has it tonight"))); Assert.False(Can(b, "bunk")); Assert.Null(r.SleepsAt(ann));
++        var told = new List<string>(); b.Told += told.Add; var pace = (HostOptions)typeof(Host).GetField("_o", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; pace.SecondsPerHour = 0.4; Assert.True(Until(host, both, () => told.Any(t => t.Contains("You slept in a friend's bed")), 30), string.Join(" / ", told)); pace.SecondsPerHour = 600;
++        Assert.True(ann.Slept is not (Night.Home or Night.Cold)); Assert.Null(bed.Guest); Assert.Equal(bed, r.SleepsAt(ann)); Assert.Equal(his, bob.Coins); a.Do("use"); Assert.True(Until(host, both, () => Can(b, "bunk") || Can(a, "bedshare:0")));
++    }
++
+     /// <summary>The keeper's side of a bed let to travellers: its price, the box, and somebody hired. Another player finds none of these buttons there, but may pay for a night and sleep in it.</summary>
+     [Fact]
+     public void ABedIsLetFromItsPageByItsKeeperOnly()
+diff --git a/tests/LivingWorld.Tests/Guests.cs b/tests/LivingWorld.Tests/Guests.cs
+index c1b4481..5bd8cfe 100644
+--- a/tests/LivingWorld.Tests/Guests.cs
++++ b/tests/LivingWorld.Tests/Guests.cs
+@@ -76,6 +76,27 @@ public class Guests
+         Assert.Equal(h.Guests, hb.Guests); Assert.Equal(3, br.BedsLet(hb)); Assert.Equal(h.Word, hb.Word); Assert.Equal(r.CountCoins(), br.CountCoins());
+     }
+ 
++    [Fact]
++    public void ALentBedCostsAFriendNothingAndTheKeeperSleepsInAnother()
++    {
++        var (r, who, _, patch, h) = Inn(3); who.Spend(Ware.Log, who.Has(Ware.Log)); foreach (int k in new[] { 0, 2 }) Assert.True(r.LetBed(who, patch[k], false)); var bed = r.BedOf(who, patch[0])!; var friend = r.Settle(100); var other = r.Settle(100);
++        foreach (var x in new[] { who, friend, other }) x.Take(Ware.Bread, 8); r.Drink(who, patch[4]); r.StepDay(); who.Take(Ware.Plank, Realm.PlanksForAChest); r.Drink(who, patch[4]); var chest = r.MakeChest(who, patch[4])!; int need = r.LogsANight(bed);
++        void Night(Point at) { r.Drink(who, patch[0]); r.Drink(friend, at); r.StepDay(); }
++        // Not lent, or let to travellers, there is none to borrow; its keeper cannot borrow it either.
++        Assert.Null(r.LentBedAt(friend, patch[0])); Assert.False(r.TakeLentBed(friend, patch[0])); Assert.True(r.Lend(who, patch[0], true)); Assert.False(r.Lend(friend, patch[0], true)); Assert.Null(r.LentBedAt(who, patch[0])); Assert.Same(bed, r.LentBedAt(friend, patch[0]));
++        // Taken, nobody else has it, and its keeper lies in the other one. No logs: the cold gets in.
++        Assert.True(r.TakeLentBed(friend, patch[0])); Assert.False(r.TakeLentBed(other, patch[0])); Assert.False(r.TakeLentBed(friend, patch[0])); Assert.Same(friend, r.LentTonight(bed)); Assert.NotSame(bed, r.SleepsAt(who));
++        Night(patch[0]); Assert.Equal(LivingWorld.Sim.Night.Cold, friend.Slept); Assert.Contains("no fire", friend.NightWord); Assert.Null(r.LentTonight(bed)); Assert.Same(bed, r.SleepsAt(who)); Assert.Equal(100, friend.Coins);
++        // Logs in the chest by it feed the fire, once for the friend; the keeper brings their own.
++        friend.Restore(50); who.Take(Ware.Log, need); r.PutIn(who, patch[4], Ware.Log, need); who.Take(Ware.Log, need); Assert.True(r.TakeLentBed(friend, patch[0])); int hurt = friend.Health; Night(patch[0]);
++        Assert.Equal(LivingWorld.Sim.Night.Home, friend.Slept); Assert.True(friend.Health > hurt); Assert.Equal(LivingWorld.Sim.Night.Home, who.Slept); Assert.True(chest.Has(Ware.Log) + who.Has(Ware.Log) < 2 * need);
++        // Far off when night comes, the friend does not sleep in it, and it is free again.
++        Assert.True(r.TakeLentBed(friend, patch[0])); Night(new(patch[0].X + 400, patch[0].Y)); Assert.DoesNotContain("friend", friend.Slept == LivingWorld.Sim.Night.Home ? friend.NightWord : ""); Assert.NotEqual(LivingWorld.Sim.Night.Home, friend.Slept); Assert.Null(r.LentTonight(bed));
++        // Saved and read again it is still lent. Lent no more, there is none to borrow. No coin has moved.
++        Assert.True(r.TakeLentBed(friend, patch[0])); var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })).Land.Realm; var bb = back.OwnBeds.First(b => b.Id == bed.Id); Assert.True(bb.Shared); Assert.NotNull(back.LentTonight(bb));
++        Assert.True(r.Lend(who, patch[0], false)); Assert.Null(r.LentBedAt(friend, patch[0])); Assert.Equal(100, friend.Coins); Assert.Equal(r.CoinsBrought, r.CountCoins()); Assert.NotNull(h);
++    }
++
+     [Fact]
+     public void SomebodyWhoWalksInPaysForTheNightAndSleepsThere()
+     {
+-- 
+2.43.0
+

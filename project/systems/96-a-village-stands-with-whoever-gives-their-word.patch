@@ -1,0 +1,430 @@
+From c8250b30419e77d2578bd9d7bb0d6fd3cf3b3fff Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 18:28:23 +0000
+Subject: [PATCH] 96: the bell, and a village that stands with whoever gives
+ their word
+
+On the morning trolls set out for a village whoever is in it hears of it.
+A player who gives their word in the trade box is counted beside those who
+turned out, and brings out those who would stand by them as in any fight
+with trolls; the village stands if it would then not be the first to give
+way. Whether they were there at the hour is remembered. Lands with nobody
+playing are as before.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                        | 54 ++++++++++++---
+ godot/MainMuster.cs                      | 20 +++++-
+ src/LivingWorld.Sim/Realm/RealmFrames.cs | 12 ++--
+ src/LivingWorld.Sim/Realm/RealmTerms.cs  | 12 ++++
+ src/LivingWorld.Sim/Realm/RealmTrolls.cs | 86 +++++++++++++++++++++---
+ tests/LivingWorld.Tests/Stands.cs        | 57 ++++++++++++++++
+ 6 files changed, 218 insertions(+), 23 deletions(-)
+ create mode 100644 tests/LivingWorld.Tests/Stands.cs
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 4dbde767..d79aaf78 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -134,6 +134,7 @@ public partial class RealmMain
+         Seeking(delta);
+         Tilling(delta);
+         Woken();
++        Alarmed();
+         Chased(delta);
+         Wilding(delta);
+         Fraying(delta);
+@@ -401,7 +402,8 @@ public partial class RealmMain
+         title = $"Work in {s.Name}"; note = "What people here need and can pay for. The pay is set aside when you take it on.";
+         if (_self!.Trophies > 0 && _realm.RewardIn(_self, s.Id) is > 0 and var reward) rows.Add(new($"You have brought down trolls who trouble {s.Name}. They would give [color=#e3a857]{reward:N0} coins[/color] for it.", ("folk:reward", "Take it", true)));
+         if (_realm.WolfReward(_self, s.Id) is > 0 and var skins) rows.Add(new($"You have killed wolves that were at the beasts of {s.Name}. They would give [color=#e3a857]{skins:N0} coins[/color] for it.", ("folk:wolfpay", "Take it", true)));
+-        if (_realm.Threats(s.Id).Count > 0) rows.Add(new("People talk of trolls near by.", ("folk:muster", "Hear what they say", true)));
++        if (_realm.RaidOn(s.Id) is { } on) rows.Add(new($"[color=#e0744a]Trolls are coming for {s.Name} {Realm.ByWhen(on.Hour)}.[/color]", ("folk:muster", "Hear what people mean to do", true)));
++        else if (_realm.Threats(s.Id).Count > 0) rows.Add(new("People talk of trolls near by.", ("folk:muster", "Hear what they say", true)));
+         if (_realm.WantedIn(s.Id).Count > 0) rows.Add(new("People talk of somebody the village is looking for.", ("folk:wanted", "Hear what they say", true)));
+         if (_realm.Guilds.Any(g => g.Market == s.Market.Id)) rows.Add(new("Some of the crafts here keep a guild.", ("folk:guild", "Ask about them", true)));
+         if (_realm.FineOn(_self!, s.Id) > 0) rows.Add(new($"[color=#d08770]{s.Name} holds something against you.[/color] Paid of your own accord, no guard need fetch you for it.", ("folk:debts", "Hear what it is", true)));
+@@ -1173,6 +1175,41 @@ public partial class RealmMain
+             var all = _realm.Fights.Skip(raids0).Where(x => Raid(x) && x.Day <= _realm.Day - 1).ToList(); var fought = all.Where(x => x.Defenders.Count > 0).ToList();
+             Check(_realm.CountCoins() == _realm.CoinsBrought, $"since year five in this land: {all.Count} raids, {all.Count - fought.Count} that nobody stood against, {fought.Count} that a village stood against and {fought.Count(x => !x.TrollsWon)} of those driven off; {_realm.Killed - killed0} people killed by trolls; no coin made or lost");
+         }
++        // Trolls come for a village that would keep out of their way. The player says they will stand with it, and it stands.
++        async Task PlayStand()
++        {
++            var me = _self!; do Hour(); while (_frame.Hour != 9);
++            void Days(int n) { me.Lodges = true; _frames.Skip(24 * n - 1); me.Lodges = false; Hour(); }
++            int from = Math.Max(4 * World.DaysPerYear, _realm.Day); if (_realm.Day < from) Days(from - _realm.Day); Settlement? s = null; Realm.Onset? on = null; int no = 0, would = 0; string refused = "";
++            for (int d = 0; d < 6 * World.DaysPerYear && s == null; d++)
++            {
++                Days(1);
++                foreach (var x in _realm.Places)
++                {
++                    if (_realm.RaidOn(x.Id) is not { Stand: 0 } o) continue; would = _realm.WouldStandWith(me, x.Id); if (would > 0) { s = x; on = o; break; }
++                    if (no++ == 0) refused = _realm.Terms(me, x.Id, Talk.March, x.Centre).FirstOrDefault(t => t.Id == $"stand.{x.Id}")?.No is { } why ? $"{x.Name}, {x.People} people, {o.TurnedOut} turned out against {o.Trolls} trolls: \"{why}\"" : "";
++                }
++            }
++            Check(refused != "", refused == "" ? "no place was asked that said no" : $"a place that would not stand even with the player says so. {refused}");
++            Check(s != null, s == null ? $"in six years no raid came that the player's word would have turned ({no} that it would not)" : $"year {_realm.Day / World.DaysPerYear + 1}, day {_realm.Day % World.DaysPerYear + 1}: {on!.Trolls} trolls are coming for {s.Name} ({s.People} people). {on.TurnedOut} turned out and nobody stands; with the player {would} would ({no} raids before this where even so they would not)");
++            if (s == null || on == null) return;
++            // The player walks into the village in the morning and hears the bell.
++            To(new Point(s.Centre.X + 6, s.Centre.Y + 4)); await Frames(50); await Snap("01-the-bell-rings");
++            Open("jobs"); await Frames(4); await Snap("02-trolls-are-coming-on-the-village-page"); ClosePage();
++            bool agreed = await AgreeShown("muster", t => t.Id == $"stand.{s.Id}", "03-your-word-that-you-will-stand"); int stand = _realm.RaidOn(s.Id)?.Stand ?? 0;
++            Check(agreed && _realm.StandsWith(me, s.Id) && stand == would, $"the word is given in the trade box: {stand} of {s.Name} now stand, where {on.TurnedOut} had turned out and none stood");
++            Open("muster"); await Frames(4); await Snap("04-they-stand-now"); ClosePage(); await Frames(50); await Snap("05-the-bell-again");
++            // At the hour they are where the trolls come in, and the player a little behind them.
++            var raid = _realm.Fights.Last(x => x.Place == s.Id && x.Day == _realm.Day - 1); double off = Math.Max(1, Map.Distance(raid.At, s.Centre)); Point Off(double far) => new(raid.At.X + far * (s.Centre.X - raid.At.X) / off, raid.At.Y + far * (s.Centre.Y - raid.At.Y) / off);
++            To(Off(30)); await Frames(110); me.Lodges = true; while (_frame.Hour < raid.Hour) Hour(); me.Lodges = false; await Frames(3);
++            int there = 0; for (int i = 0; i < _frame.Count; i++) if (_frame.Walkers[i].Fights && raid.Defenders.Contains(_frame.Walkers[i].Id)) there++;
++            Check(there > 0 && raid.Defenders.Count == stand, $"at {raid.Hour}:00 {there} of the {raid.Defenders.Count} who stand are in the line where the trolls come in");
++            To(Off(6)); await Frames(8); await Snap("06-the-village-stands-and-the-player-with-it"); To(Off(30)); await Frames(30);
++            me.Lodges = true; Hour(); Hour(); me.Lodges = false;
++            string tale = _realm.Events.LastOrDefault(e => e.Kind == "raid" && e.Text.Contains($"fall on {s.Name}"))?.Text ?? "nothing was told of it";
++            Check(tale.Contains("a stranger with them") && _realm.WordKept(s, me) == 1 && _realm.WordBroken(s, me) == 0, $"\"{tale}\" {s.Name} remembers that the player came: word kept {_realm.WordKept(s, me)}, broken {_realm.WordBroken(s, me)}");
++            To(s.Centre); await Frames(8); await Snap("07-after");
++        }
+         // Every dealing with a villager is in the one trade box, the same as between two players: buying for coin, goods for goods, and work agreed to.
+         async Task PlayBox()
+         {
+@@ -1568,11 +1605,11 @@ public partial class RealmMain
+             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
+             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
+             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--stand-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--stand-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--stand-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--stand-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--stand-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+             if (OS.GetCmdlineUserArgs().Contains("--guise-only")) await PlayGuise();
+             if (OS.GetCmdlineUserArgs().Contains("--camp-only")) await PlayCamp();
+             if (OS.GetCmdlineUserArgs().Contains("--chest-only")) await PlayChest();
+@@ -1593,13 +1630,14 @@ public partial class RealmMain
+             if (OS.GetCmdlineUserArgs().Contains("--trust-only")) await PlayTrust();
+             if (OS.GetCmdlineUserArgs().Contains("--service-only")) await PlayService();
+             if (OS.GetCmdlineUserArgs().Contains("--raid-only")) await PlayRaid();
++            if (OS.GetCmdlineUserArgs().Contains("--stand-only")) await PlayStand();
+             if (OS.GetCmdlineUserArgs().Contains("--clan-only")) await PlayClan();
+             if (OS.GetCmdlineUserArgs().Contains("--stalls-only")) await PlayStalls();
+             if (OS.GetCmdlineUserArgs().Contains("--box-only")) await PlayBox();
+             if (OS.GetCmdlineUserArgs().Contains("--away-only")) await PlayAway();
+             // These two are whole in themselves: the fighting and the saving further down are not run after them.
+-            if (OS.GetCmdlineUserArgs().Any(x => x is "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only")) { GetTree().Quit(bad == 0 ? 0 : 1); return; }
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
++            if (OS.GetCmdlineUserArgs().Any(x => x is "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--stand-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only")) { GetTree().Quit(bad == 0 ? 0 : 1); return; }
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--stand-only" or "--clan-only" or "--box-only" or "--stalls-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+             {
+             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
+ 
+diff --git a/godot/MainMuster.cs b/godot/MainMuster.cs
+index af5656ba..4efe6563 100644
+--- a/godot/MainMuster.cs
++++ b/godot/MainMuster.cs
+@@ -13,6 +13,7 @@ public partial class RealmMain
+     bool MusterPage(List<TownRow> rows, out string title, out string note)
+     {
+         title = note = ""; if (_realm.PlaceAt(MyPoint) is not { } s) return false; var me = _self!; title = $"Trolls near {s.Name}"; note = "Nobody is sent. People go when the coin and what they fear outweigh the risk. Each gets what they asked for, and all who were there share what is over and what they find in a camp." + Word(s, me);
++        if (_realm.RaidOn(s.Id) is { } on) rows.Add(new(Onset(s, on, me)));
+         foreach (var (clan, road, _, at) in _realm.Threats(s.Id))
+         {
+             var m = _realm.MusterFor(s.Id, clan, road); var c = _realm.Clans[clan]; string key = $"{clan}:{(road ? 1 : 0)}", what = $"{(road ? $"{c.Name}'s trolls are watching a road" : $"{c.Name}'s camp")}, {Map.Distance(at, s.Centre) / 1000:0.0} km off.";
+@@ -42,11 +43,28 @@ public partial class RealmMain
+         return $" {s.Name} knows that you said you would be there and stayed away {(broke == 1 ? "once" : $"{broke} times")}{(kept > 0 ? $", and came {(kept == 1 ? "once" : $"{kept} times")}" : "")}. Your word counts for {_realm.WordCounts(s, me):P0} of a hand here.";
+     }
+ 
++    /// <summary>What a place knows on the morning trolls are coming for it, and what it means to do.</summary>
++    string Onset(Settlement s, Realm.Onset on, Settler me)
++    {
++        string they = $"[color=#e0744a]{on.Trolls} trolls of {_realm.Clans[on.Clan].Name} are coming for {s.Name}[/color] and will be here {Realm.ByWhen(on.Hour)}.";
++        string we = on.Stand > 0 ? $"{on.Stand} of {s.Name} stand against them." : on.TurnedOut == 0 ? "Nobody has turned out. People will keep out of their way." : $"{on.TurnedOut} have turned out, and reckon they would be the first to give way. As it is nobody stands: people will keep out of their way.";
++        return $"{they} {we}{(_realm.StandsWith(me, s.Id) ? " You have said you will stand with them." : "")}";
++    }
++
++    double _alarmAt = -9; int _alarmed = -1;
++    /// <summary>The bell: whoever is in a place on the day trolls come for it hears of it once, and again if what the place means to do changes.</summary>
++    void Alarmed()
++    {
++        if (!_afoot || _self is not { } me || _time < _alarmAt + 1) return; _alarmAt = _time; if (!_realm.RaidsAfoot || _realm.PlaceAt(MyPoint, 250) is not { } s || _realm.RaidOn(s.Id) is not { } on) return;
++        int key = (_frame.Day * 1000 + s.Id) * 2 + (on.Stand > 0 ? 1 : 0); if (key == _alarmed) return; _alarmed = key;
++        _hud.Flash($"The bell rings. {System.Text.RegularExpressions.Regex.Replace(Onset(s, on, me), @"\[/?color[^\]]*\]", "")}{(on.Stand == 0 && on.TurnedOut > 0 && !_realm.StandsWith(me, s.Id) ? " Ask in the village what people mean to do." : "")}");
++    }
++
+     double _stoodAt = -9;
+     /// <summary>Tells the land where the player stands, for whoever counts on them.</summary>
+     void GoesWith()
+     {
+-        if (!_afoot || _self is not { } me || _realm.Musters.Count == 0) return; if (_time >= _stoodAt + 0.5) { var here = MyPoint; if (Ask(() => _realm.Stands(me, here), wait: false)) _stoodAt = _time; }
++        if (!_afoot || _self is not { } me || _realm.Musters.Count == 0 && !_realm.RaidsAfoot) return; if (_time >= _stoodAt + 0.5) { var here = MyPoint; if (Ask(() => _realm.Stands(me, here), wait: false)) _stoodAt = _time; }
+     }
+     /// <summary>Shows the way to a fight they have said they would be at.</summary>
+     void PointToFight()
+diff --git a/src/LivingWorld.Sim/Realm/RealmFrames.cs b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+index db95dfce..8ebbd774 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFrames.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+@@ -59,7 +59,7 @@ public sealed class RealmFrames
+     readonly Dictionary<int, Being> _beings = new();
+     readonly Dictionary<(int Place, int Family), (Point At, double Facing, int Day)> _pitches = new();
+     readonly List<string> _diary = new();
+-    List<(int Who, Counter At)> _counters = new(); List<Fight> _fights = new(); readonly List<Body> _bodies = new(); readonly List<WorldEvent> _heard = new(); int _wallAt = -1; WallRun[] _wall = Array.Empty<WallRun>(); Gate[] _gates = Array.Empty<Gate>();
++    List<(int Who, Counter At)> _counters = new(); List<Fight> _fights = new(); List<int> _mustered = new(); readonly List<Body> _bodies = new(); readonly List<WorldEvent> _heard = new(); int _wallAt = -1; WallRun[] _wall = Array.Empty<WallRun>(); Gate[] _gates = Array.Empty<Gate>();
+     int _news, _hour, _treesAt = -1, _treesDay = -99;
+     Home[] _homes = Array.Empty<Home>(); byte[] _trees = Array.Empty<byte>();
+     Frame _still = new();        // what does not change within a day
+@@ -88,7 +88,9 @@ public sealed class RealmFrames
+         int following = Follow; _diary.Clear();
+         if (_hour == 0) Dawn();
+         Realm.StrikesBy(_hour);
+-        var r = Realm; int day = r.Day - 1; if (_held != Held()) Sown(day);
++        var r = Realm; int day = r.Day - 1;
++        // Where a place has thought again since the morning about standing, because somebody said they would stand with it or took that back, people go where they now mean to be.
++        for (int i = 0; i < _fights.Count && i < _mustered.Count; i++) if (_fights[i].Hour > _hour && _fights[i].Defenders.Count != _mustered[i]) { Muster(_fights[i], day, true); _mustered[i] = _fights[i].Defenders.Count; } if (_held != Held()) Sown(day);
+         var f = new Frame
+         {
+             Day = day, Hour = _hour, Season = day % World.DaysPerYear / 30, Population = r.People, DiaryOf = following,
+@@ -197,7 +199,7 @@ public sealed class RealmFrames
+         foreach (var f in r.Families) if (!f.Gone) Plan(f, day, counters, minding, shops);
+         _roused.Clear(); _cornered.Clear(); _stays.Clear(); _ran.Clear();
+         _trolls = 0; foreach (var c in r.Clans) for (int i = 0; i < c.Members.Count; i++) { _trolls++; TrollDay(c, i, day); }
+-        foreach (var x in _fights) Muster(x, day);
++        foreach (var x in _fights) Muster(x, day); _mustered = _fights.Select(x => x.Defenders.Count).ToList();
+     }
+     static bool Sells(Job job) => job is Job.Baker or Job.Butcher or Job.Grocer or Job.Tailor or Job.Shoemaker or Job.Smith or Job.Chandler or Job.Potter or Job.Brewer or Job.Joiner or Job.Weaver or Job.Tanner;
+ 
+@@ -252,10 +254,10 @@ public sealed class RealmFrames
+     }
+ 
+     /// <summary>Whoever fights today drops what they are at and goes, stands in line with the rest, and goes home after. The others bar their doors.</summary>
+-    void Muster(Fight x, int day)
++    void Muster(Fight x, int day, bool again = false)
+     {
+         var r = Realm; var place = r.Places[x.Place]; bool away = Map.Distance(x.At, place.Centre) > place.Streets.Reach + 200; var in_ = new HashSet<int>(x.Trolls.Concat(x.Defenders));
+-        Side_(x.Trolls, 1); Side_(x.Defenders, -1);
++        if (!again) Side_(x.Trolls, 1); Side_(x.Defenders, -1);
+         if (!away)
+             foreach (int k in place.Families) foreach (int id in r.Families[k].Members)
+                 if (!in_.Contains(id) && _beings.TryGetValue(id, out var b) && r.Souls[id].Doing != Doing.Travel)
+diff --git a/src/LivingWorld.Sim/Realm/RealmTerms.cs b/src/LivingWorld.Sim/Realm/RealmTerms.cs
+index 11e13f8c..2d6150b5 100644
+--- a/src/LivingWorld.Sim/Realm/RealmTerms.cs
++++ b/src/LivingWorld.Sim/Realm/RealmTerms.cs
+@@ -106,6 +106,18 @@ public sealed partial class Realm
+             foreach (var x in _benches.Where(x => x.Keeper == who && x.Place == place && x.Lent < 0 && x.Gear.Ready && x.Most == 0).ToList())
+                 if (HandAsks(x) is var asks && asks + Math.Max(1, asks / 5) is var most) all.Add(new($"benchhand.{(int)x.Job}.{most}", about, $"Somebody to work at your {Callings.Of(x.Job)!.Name}'s bench", $"up to {most:N0} a day. The first day's pay is put in the till now", false, most, "Word goes round. Whoever wants the work comes in the morning.", most) { Do = () => SeekHand(who, x.At, most) && FillTill(who, x.At, most) == most });
+         }
++        // Trolls on their way here today. Those who turned out have counted themselves; whoever says they will stand with them is counted too, and they count again.
++        if (about == Talk.March && RaidOn(place) is { } on)
++        {
++            if (StandsWith(who, place)) all.Add(new($"standback.{place}", Talk.March, "Your word back, that you would stand with them", "They will count again without you", false, 0, "They count again without you.") { Do = () => { StandWith(who, place, false); return !StandsWith(who, place); } });
++            else
++            {
++                int would = WouldStandWith(who, place); bool less = WordCounts(s, who) < 0.99;
++                string? no = Shuns(s, who) ? "They want nothing of you here until you have made good what is held against you." : on.TurnedOut == 0 ? "Nobody here has turned out against them." : would == 0 ? $"Even with you beside them they would be the first to give way.{(less ? " And they have not forgotten that you stayed away before." : "")}" : null;
++                string said = on.Stand > 0 ? "They are glad of it. Be there when the trolls come: it is remembered either way." : $"With you beside them they stand: {would} of them. Be there when the trolls come: it is remembered either way.";
++                all.Add(new($"stand.{place}", Talk.March, $"Your word that you will stand with them against the {on.Trolls} trolls coming {ByWhen(on.Hour)}", "They count on it, and will remember", true, 0, said, 0, no) { Do = () => { StandWith(who, place); return StandsWith(who, place); } });
++            }
++        }
+         // Whom a village sends against trolls is the village's to say, not one household's.
+         if (about == Talk.March)
+             foreach (var (clan, road, _, there) in Threats(place))
+diff --git a/src/LivingWorld.Sim/Realm/RealmTrolls.cs b/src/LivingWorld.Sim/Realm/RealmTrolls.cs
+index 2f23f5d5..88e90a3b 100644
+--- a/src/LivingWorld.Sim/Realm/RealmTrolls.cs
++++ b/src/LivingWorld.Sim/Realm/RealmTrolls.cs
+@@ -221,10 +221,10 @@ public sealed partial class Realm
+     void Raid(Clan clan, Settlement s, List<int> fighters, List<Point> path, double metres)
+     {
+         clan.StruckDay = Day; Tread.Walk(path, 0.06f); var band = fighters.Take(60).ToList();
+-        var defence = TurnOut(s, 1, 0.3 + 0.55 * s.Dread + (s.Has("watchtower") ? 0.15 : 0)); if (Hopeless(band, defence, s)) defence.Clear(); int hour = (int)Math.Clamp(8 + metres / Map.WarbandMetresPerHour + 1, 15, 19);
+-        var from = TownPlan.Along(path, Math.Max(0, metres - s.Streets.Reach - 25)); var fallen = new List<int>();
+-        var fight = new Fight(Day, hour, from, Math.Atan2(from.Y - s.Centre.Y, from.X - s.Centre.X), clan.Id, s.Id, band.ToArray(), defence.Select(p => p.Id).ToArray(), fallen);
+-        Fights.Add(fight); _warpath[clan.Id] = (Day, path); _strikes.Add(new Strike(clan, s, fight, fallen));
++        var defence = TurnOut(s, 1, 0.3 + 0.55 * s.Dread + (s.Has("watchtower") ? 0.15 : 0)); var out_ = defence.ToList(); if (Hopeless(band, defence, s)) defence.Clear(); int hour = (int)Math.Clamp(8 + metres / Map.WarbandMetresPerHour + 1, 15, 19);
++        var from = TownPlan.Along(path, Math.Max(0, metres - s.Streets.Reach - 25)); var fallen = new List<int>(); var stand = defence.Select(p => p.Id).ToList();
++        var fight = new Fight(Day, hour, from, Math.Atan2(from.Y - s.Centre.Y, from.X - s.Centre.X), clan.Id, s.Id, band.ToArray(), stand, fallen);
++        Fights.Add(fight); _warpath[clan.Id] = (Day, path); _strikes.Add(new Strike(clan, s, fight, fallen) { TurnedOut = out_, Stand = stand });
+     }
+ 
+     /// <summary>
+@@ -234,10 +234,10 @@ public sealed partial class Realm
+     /// and nobody stands: they keep out of the way and let the trolls take what they came for. So a household alone does not die for its barn,
+     /// and a village with enough people afraid enough to turn out, or guards, or a wall, does stand. There is no number of its own in it.
+     /// </summary>
+-    bool Hopeless(List<int> band, List<Soul> defence, Settlement s)
++    bool Hopeless(List<int> band, List<Soul> defence, Settlement s, double beside = 0)
+     {
+         if (defence.Count == 0) return false;
+-        double theirs = band.Sum(i => Strength(Souls[i])), ours = defence.Sum(Strength) * WallHelps(s);
++        double theirs = band.Sum(i => Strength(Souls[i])), ours = (defence.Sum(Strength) + beside) * WallHelps(s);
+         double toBreakThem = (band.Count - band.Count * 2 / 3) / (ours * FolkBlows), toBreakUs = (defence.Count - defence.Count * 2 / 3) / (theirs * TrollBlows);
+         return toBreakUs < toBreakThem;
+     }
+@@ -248,6 +248,10 @@ public sealed partial class Realm
+         public bool Met, Over, Won;
+         /// <summary>The trolls still on their feet, and how few of them there can be before the rest run.</summary>
+         public List<int> Standing = new(); public int Breaks;
++        /// <summary>Who turned out that morning, whether or not they then reckoned they could stand, and who of them stands: the fight's own list of defenders.</summary>
++        public List<Soul> TurnedOut = new(); public List<int> Stand = new();
++        /// <summary>Whoever played has said they will stand with the place, who of them was there when it came to it, and how many were not.</summary>
++        public readonly List<Settler> With = new(); public List<Settler> There = new(); public int Absent;
+         /// <summary>Who is carrying the haul home, and whose it was.</summary>
+         public List<int> Carriers = new(); public readonly List<(int Family, float Grain, float Beasts, long Coins)> Haul = new();
+     }
+@@ -267,8 +271,9 @@ public sealed partial class Realm
+ 
+     void Close(Strike x)
+     {
+-        x.Met = true; var trolls = x.Fight.Trolls.Select(i => Souls[i]).Where(p => p.Alive).ToList(); var town = x.Fight.Defenders.Select(i => Souls[i]).Where(p => p.Alive).ToList();
+-        x.Breaks = x.Fight.Trolls.Count * 2 / 3; x.Won = Blows(trolls, town, WallHelps(x.Place), x.Fallen, x.Breaks); x.Standing = trolls.Select(p => p.Id).ToList(); Bury(x.Fallen, x.Fight.Day);
++        x.Met = true; if (x.With.Count > 0) Counts(x); var trolls = x.Fight.Trolls.Select(i => Souls[i]).Where(p => p.Alive).ToList(); var town = x.Fight.Defenders.Select(i => Souls[i]).Where(p => p.Alive).ToList();
++        double helps = WallHelps(x.Place); if (x.There.Count > 0) helps *= 1 + x.There.Sum(Might) / Math.Max(0.1, town.Sum(Strength));
++        x.Breaks = x.Fight.Trolls.Count * 2 / 3; x.Won = Blows(trolls, town, helps, x.Fallen, x.Breaks); x.Standing = trolls.Select(p => p.Id).ToList(); Bury(x.Fallen, x.Fight.Day);
+     }
+ 
+     void CarryOff(Strike x)
+@@ -290,10 +295,73 @@ public sealed partial class Realm
+         }
+         clan.Wary[s.Id] = Math.Min(1, clan.Wary.GetValueOrDefault(s.Id) + (won ? 0.15 : 0.7)); Alarm(s, won ? 0.6 : 0.4);
+         foreach (var o in Places) if (o != s && o.Living && Map.Distance(o.Centre, s.Centre) < 7000) Alarm(o, 0.12);
+-        Tell("raid", $"{fight.Trolls.Count} trolls fall on {s.Name}. {(fight.Defenders.Count == 0 ? "Nobody stands against so many: people keep out of their way." : $"{fight.Defenders.Count} stand against them.")} {(won ? $"The trolls carry off what they can{(burnt > 0 ? " and burn the fields" : "")}." : "They are driven off.")} {fell} lie dead.", fight.Hour + 1, fight.Day);
++        Tell("raid", $"{fight.Trolls.Count} trolls fall on {s.Name}. {(fight.Defenders.Count == 0 ? x.Absent > 0 ? $"{(x.Absent == 1 ? "One who said they would stand with them is" : $"{x.Absent} who said they would stand with them are")} not there, and nobody stands against so many: people keep out of their way." : "Nobody stands against so many: people keep out of their way." : $"{fight.Defenders.Count} stand against them{(x.There.Count == 0 ? "" : x.There.Count == 1 ? ", and a stranger with them" : $", and {x.There.Count} strangers with them")}.")} {(won ? $"The trolls carry off what they can{(burnt > 0 ? " and burn the fields" : "")}." : "They are driven off.")} {fell} lie dead.", fight.Hour + 1, fight.Day);
+         if (won && s.People < 25 && s.Market.Seat != s.Id && _rng.Chance(0.5)) { var refuge = Places[s.Market.Seat]; if (refuge.Living) { foreach (int i in s.Families.ToArray()) if (Families[i] is { Gone: false, Trip: null } f) Move(f, s, refuge); Tell("leaving", $"The people of {s.Name} take what is left and flee to {refuge.Name}."); } }
+     }
+ 
++    // ---- somebody played who stands with them ----
++
++    /// <summary>Trolls on their way to a place today, as its people have known since the morning: how many, the hour they will be there, how many of the place turned out, and how many of those stand.</summary>
++    public sealed record Onset(int Place, int Clan, int Trolls, int Hour, int TurnedOut, int Stand);
++    /// <summary>The raid a place is waiting for today, if there is one and it has not yet come to blows.</summary>
++    public Onset? RaidOn(int place) => _strikes.FirstOrDefault(x => x.Place.Id == place && !x.Met) is { } x ? new(place, x.Clan.Id, x.Fight.Trolls.Count(i => Souls[i].Alive), x.Fight.Hour, x.TurnedOut.Count(p => p.Alive), x.Stand.Count) : null;
++    /// <summary>Whether trolls are on their way to any place today.</summary>
++    public bool RaidsAfoot => _strikes.Exists(x => !x.Met);
++    /// <summary>About when in the day, as people say it.</summary>
++    public static string ByWhen(int hour) => hour <= 16 ? "this afternoon" : "towards evening";
++    /// <summary>Whether somebody played has said they will stand with a place against the trolls coming today.</summary>
++    public bool StandsWith(Settler who, int place) => _strikes.Any(x => x.Place.Id == place && !x.Met && x.With.Contains(who));
++    /// <summary>How many of the place would stand if somebody played stood with them, as the place counts on that one's word. Nought if even so they would be the first to give way.</summary>
++    public int WouldStandWith(Settler who, int place)
++    {
++        if (_strikes.FirstOrDefault(x => x.Place.Id == place && !x.Met) is not { } x) return 0;
++        var with = x.With.Contains(who) ? x.With : x.With.Append(who).ToList(); return Reckons(x, with, out var all) ? all.Count : 0;
++    }
++    /// <summary>
++    /// Somebody played gives a place their word that they will stand with it against the trolls coming today, or takes it back. Those who
++    /// turned out count again with that one beside them (<see cref="Hopeless"/>), by what the word of that one has been worth here before, and
++    /// stand if they would no longer be the first to give way. Whoever gave their word has to be there at the hour: it is remembered either way.
++    /// </summary>
++    /// <returns>How many stand now.</returns>
++    public int StandWith(Settler who, int place, bool stands = true)
++    {
++        if (!_settlers.Contains(who) || _strikes.FirstOrDefault(x => x.Place.Id == place && !x.Met) is not { } x) return 0;
++        x.With.Remove(who); if (stands && !Shuns(x.Place, who)) x.With.Add(who); Rallies(x, x.With); who.Touch(); return x.Stand.Count;
++    }
++    /// <summary>
++    /// Who of a place would be there with somebody played beside them: those who turned out in the morning, and whoever else would stand by
++    /// that one as they would in any fight with trolls (<see cref="Heart"/>): for their door and their kin already in it, for what that one is
++    /// to their household, and less for somebody whose word was not kept here before. Each who comes makes it easier for the next.
++    /// </summary>
++    List<Soul> Rallied(Strike x, IReadOnlyList<Settler> with)
++    {
++        var all = x.TurnedOut.Where(p => p.Alive).ToList(); if (with.Count == 0) return all;
++        var ids = all.Select(p => p.Id).ToHashSet(); var rest = Able(x.Place).Where(p => !ids.Contains(p.Id)).ToList(); int trolls = x.Fight.Trolls.Count(i => Souls[i].Alive);
++        for (bool more = true; more;)
++        {
++            more = false;
++            foreach (var p in rest)
++                if (!ids.Contains(p.Id) && with.Any(w => Heart(p.Id, 1, trolls, ids, rest.Count - (ids.Count - all.Count) - 1, w, Arm.Axe, x.Fight.At) - WordDoubted * (1 - WordCounts(x.Place, w)) > Helps)) { ids.Add(p.Id); more = true; }
++        }
++        all.AddRange(rest.Where(p => ids.Contains(p.Id))); return all;
++    }
++    /// <summary>How much less heart people have to come out for somebody whose word has counted for nothing here.</summary>
++    const double WordDoubted = 0.4;
++    bool Reckons(Strike x, IReadOnlyList<Settler> with, out List<Soul> all)
++    {
++        var band = x.Fight.Trolls.Where(i => Souls[i].Alive).ToList(); all = Rallied(x, with);
++        return all.Count > 0 && band.Count > 0 && !Hopeless(band, all, x.Place, with.Sum(w => Might(w) * WordCounts(x.Place, w)));
++    }
++    void Rallies(Strike x, IReadOnlyList<Settler> with) { bool stand = Reckons(x, with, out var all); x.Stand.Clear(); if (stand) x.Stand.AddRange(all.Select(p => p.Id)); }
++    /// <summary>The trolls are here. Those who stand see who has come of those who said they would, and remember it. If they counted on somebody who is not there they count again without.</summary>
++    void Counts(Strike x)
++    {
++        var s = x.Place; bool Here(Point? at) => at is { } p && (Map.Distance(p, x.Fight.At) < 150 || Map.Distance(p, s.Centre) < s.Streets.Reach + 150);
++        x.There = x.With.Where(w => w.Health > 0 && (Here(w.StoodAt) || w.StoodOn == Day && Here(w.Stood))).ToList(); x.Absent = x.With.Count - x.There.Count;
++        foreach (var w in x.With) { var word = x.There.Contains(w) ? w.WordKept : w.WordBroken; word[s.Id] = word.GetValueOrDefault(s.Id) + 1; w.Touch(); }
++        if (x.Absent > 0) Rallies(x, x.There);
++    }
++
+     /// <summary>A troll dies on its way home from a raid, and what it was carrying goes back to those it was taken from.</summary>
+     void Drops(int troll)
+     {
+diff --git a/tests/LivingWorld.Tests/Stands.cs b/tests/LivingWorld.Tests/Stands.cs
+new file mode 100644
+index 00000000..8174b67a
+--- /dev/null
++++ b/tests/LivingWorld.Tests/Stands.cs
+@@ -0,0 +1,57 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>
++/// Somebody played who says they will stand with a place against the trolls coming for it is counted, and brings out those who would stand
++/// by them. A place that would have kept out of the way then stands, if with them it would not be the first to give way.
++/// </summary>
++public class Stands
++{
++    [Fact]
++    public void AVillageThatWouldHaveKeptOutOfTheWayStandsWithSomebodyPlayedAndRemembersWhetherTheyCame()
++    {
++        var r = new Realm(new RealmOptions { Seed = 1 }); r.RunDays(4 * World.DaysPerYear);
++        // Somebody who is looked after while nobody plays them, so that they are sound on the day.
++        var who = r.Settle(0); who.Lodges = true; int kept = 0, back = 0, broken = 0, refused = 0;
++        Term? Word(Settlement s, string id) => r.Terms(who, s.Id, Talk.March, s.Centre).FirstOrDefault(t => t.Id == $"{id}.{s.Id}");
++        string? Agree(Settlement s, string id) { var swap = new Swap(); swap.Terms.Add($"{id}.{s.Id}"); return r.Trade(who, r.Terms(who, s.Id, Talk.March, s.Centre), swap); }
++        Fight Fought(Settlement s, int day) => r.Fights.Last(x => x.Place == s.Id && x.Day == day && Map.Distance(x.At, s.Centre) < 1500);
++        string Told(Settlement s, int from) => string.Join(" ", r.Events.Skip(from).Where(e => e.Kind == "raid" && e.Text.Contains($"fall on {s.Name}")).Select(e => e.Text));
++        for (int d = r.Day; d < 12 * World.DaysPerYear && (kept == 0 || back == 0 || broken == 0 || refused == 0); d++)
++        {
++            Assert.False(r.RaidsAfoot && r.Places.All(s => r.RaidOn(s.Id) == null)); r.StepDay(); int day = r.Day, told = r.Events.Count;
++            foreach (var s in r.Places)
++            {
++                if (r.RaidOn(s.Id) is not { Stand: 0 } on) continue; Assert.True(r.RaidsAfoot); Assert.False(r.StandsWith(who, s.Id)); int would = r.WouldStandWith(who, s.Id);
++                var word = Word(s, "stand"); Assert.NotNull(word); Assert.Contains($"{on.Trolls} trolls", word!.Name); Assert.Null(Word(s, "standback")); int was = r.WordKept(s, who), not = r.WordBroken(s, who);
++                if (would == 0)
++                {
++                    // Where even with them the place would be the first to give way, nobody takes their word for it and nothing changes.
++                    if (refused++ > 0) continue; Assert.NotNull(word.No); Assert.NotNull(Agree(s, "stand")); Assert.False(r.StandsWith(who, s.Id)); Assert.Equal(0, r.RaidOn(s.Id)!.Stand); continue;
++                }
++                Assert.Null(word.No); Assert.True(would > on.TurnedOut || on.TurnedOut > 0, $"{s.Name}: {would} would stand where {on.TurnedOut} turned out");
++                Assert.Null(Agree(s, "stand")); Assert.True(r.StandsWith(who, s.Id)); Assert.Equal(would, r.RaidOn(s.Id)!.Stand); Assert.Null(Word(s, "stand")); Assert.NotNull(Word(s, "standback"));
++                if (kept == 0)
++                {
++                    // They are there at the hour: the place stands, and remembers that they came.
++                    kept++; r.Drink(who, s.Centre); r.StepDay(); d++; var x = Fought(s, day - 1);
++                    Assert.True(x.Defenders.Count >= on.TurnedOut && x.Defenders.Count > 0, $"{s.Name}: {x.Defenders.Count} stood"); Assert.Contains("a stranger with them", Told(s, told));
++                    Assert.Equal(was + 1, r.WordKept(s, who)); Assert.Equal(not, r.WordBroken(s, who)); break;
++                }
++                if (back == 0)
++                {
++                    // They take their word back in time: people count again without them, and nothing is held against anybody.
++                    back++; Assert.Null(Agree(s, "standback")); Assert.False(r.StandsWith(who, s.Id)); Assert.Equal(0, r.RaidOn(s.Id)!.Stand); r.StepDay(); d++;
++                    Assert.Empty(Fought(s, day - 1).Defenders); Assert.Equal(was, r.WordKept(s, who)); Assert.Equal(not, r.WordBroken(s, who)); Assert.DoesNotContain("said they would", Told(s, told)); break;
++                }
++                // They are not there at the hour: those who came out for them see it, nobody stands, and it is remembered.
++                broken++; double counted = r.WordCounts(s, who); r.StepDay(); d++; Assert.Empty(Fought(s, day - 1).Defenders); Assert.Contains("said they would stand with them is not there", Told(s, told));
++                Assert.Equal(was, r.WordKept(s, who)); Assert.Equal(not + 1, r.WordBroken(s, who)); Assert.True(r.WordCounts(s, who) < counted); break;
++            }
++        }
++        Assert.True(kept == 1 && back == 1 && broken == 1 && refused > 0, $"by year twelve: stood with them {kept}, word taken back {back}, word broken {broken}, refused {refused}");
++        Assert.Equal(r.CoinsBrought, r.CountCoins());
++    }
++}
+-- 
+2.43.0
+

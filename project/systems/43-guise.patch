@@ -1,0 +1,249 @@
+From fb682598c19a300d189e3b8e9cf5194241873fc9 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 23:57:16 +0000
+Subject: [PATCH] A hood and other clothes are things, and hiding one's face
+ costs trust
+
+A hood is cut from a length of cloth and other clothes are a set put on in
+place of the old. Where a place is afraid, careful households will not deal
+with a face they cannot see and guards look under hoods.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                        | 36 +++++++++----
+ src/LivingWorld.Sim/Realm/RealmGuise.cs  | 59 ++++++++++++++++++++++
+ src/LivingWorld.Sim/Realm/RealmPlayer.cs |  4 +-
+ tests/LivingWorld.Tests/Guise.cs         | 64 ++++++++++++++++++++++++
+ 4 files changed, 152 insertions(+), 11 deletions(-)
+ create mode 100644 src/LivingWorld.Sim/Realm/RealmGuise.cs
+ create mode 100644 tests/LivingWorld.Tests/Guise.cs
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 4a41085b..915fff89 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -416,7 +416,11 @@ public partial class RealmMain
+         rows.Add(new(_realm.HoldingOf(me) is { } hold ? $"You hold {(hold.Strips.Count == 1 ? "one strip" : $"{hold.Strips.Count} strips")} of land by {_realm.Places[hold.Place].Name}, with {hold.Beasts} beasts and {hold.Oxen} oxen." : "You have no land and no beasts.", ("folk:land", "Land and beasts", true)));
+         rows.Add(new(_realm.Benches.Count(b => b.Keeper == me) is > 0 and var shops ? $"You have {(shops == 1 ? "a workshop" : $"{shops} workshops")}." : "You have no workshop.", ("folk:shop", "Your workshop (K)", true)));
+         rows.Add(new("What you have in hand", Combat.Weapons.Where(x => me.Owns(x.Arm)).Select(x => ($"folk:arm:{(int)x.Arm}", x.Arm == Arm.None ? "Nothing" : Large(x.Name), _arm != x.Arm)).ToArray()));
+-        rows.Add(new("What you have on", ("folk:hood", me.Hooded ? "Put your hood down" : "Put your hood up", true), ("folk:coat", "Turn your coat", true)));
++        {
++            var (named, told) = _realm.SoughtIn(me); string sought = named + told == 0 ? "" : named == 0 ? $" In {(told == 1 ? "one place" : $"{told} places")} the guards were told of somebody dressed as you are." : $" Guards have your name in {(named == 1 ? "one place" : $"{named} places")}{(told > 0 ? $", and in {(told == 1 ? "one more" : $"{told} more")} they were told of somebody dressed as you are" : "")}.";
++            string wary = me.Hooded && _realm.PlaceAt(MyPoint, 400) is { } near && _realm.WaryIn(me, near) is { Wont: > 0 } w ? $"\n[color=#c9a227]With your face hidden {w.Wont} of the {w.Of} households of {near.Name} will not deal with you.[/color]" : "";
++            rows.Add(new($"What you have on: {(me.HasHood ? me.Hooded ? "your hood is up" : "a hood, down" : "no hood")}.{sought}{wary}", me.HasHood ? ("folk:hood", me.Hooded ? "Put your hood down" : "Put your hood up", true) : ("folk:makehood", "Cut a hood out of a length of cloth", me.Has(Ware.Cloth) > 0), ("folk:coat", "Put on other clothes", me.Has(Ware.Clothes) > 0)));
++        }
+         if (_realm.PlaceAt(MyPoint) is { } here && here.Market.Seat == here.Id && MyStall(here.Id) == null) rows.Add(new($"{here.Name} has a market. A stall there takes {Realm.StallPlanks} planks to put up. The ground costs {Realm.RentAt(here)} coins a day, and somebody to mind it about {_realm.ClerkAsks(here)}.", ("folk:open", "Take a stall", _realm.FineOn(me, here.Id) == 0 && me.Has(Ware.Plank) >= Realm.StallPlanks)));
+         foreach (var b in _realm.Booths.Where(b => b.Stands && b.Keeper == me)) rows.Add(new($"Your stall in {_realm.Places[b.Place].Name}: {b.Till:N0} coins in the till, {b.TookToday:N0} taken yesterday{(b.Clerk < 0 ? ", nobody minding it" : "")}.", ("folk:stall", "See to it", _realm.PlaceAt(MyPoint)?.Id == b.Place)));
+     }
+@@ -471,8 +475,9 @@ public partial class RealmMain
+                 case "forge": say = _realm.Forge(me, N(2), (Arm)N(3)) ? $"The smith makes you {Combat.Of((Arm)N(3)).Name}. G takes it in hand." : "They cannot make it now."; break;
+                 case "reward": if (here != null) say = $"{here.Name} gives you {_realm.ClaimReward(me, here.Id):N0} coins."; break;
+                 case "arm": arm = (Arm)N(2); break;
+-                case "hood": me.Dress(me.Look, !me.Hooded); break;
+-                case "coat": me.Dress((me.Look + 1) % 4, me.Hooded); say = "You turn your coat. Whoever was told what you had on will not know you by it."; break;
++                case "hood": say = _realm.Hood(me, !me.Hooded).Say; break;
++                case "makehood": say = _realm.MakeHood(me).Say; break;
++                case "coat": say = _realm.ChangeClothes(me).Say; break;
+                 case "open": if (here != null && _realm.OpenBooth(me, here.Id) != null) next = "stall"; else say = "There is no room for a stall of yours here."; break;
+                 case "clerk": if (stall != null) say = _realm.HireClerk(stall) ? $"{_realm.Souls[stall.Clerk].Name} will mind it from tomorrow." : "Nobody here will do it."; break;
+                 case "till": if (stall != null) _realm.MoveCoins(stall, N(2) < 0 ? -stall.Till : N(2)); break;
+@@ -565,6 +570,18 @@ public partial class RealmMain
+             Check(patch != null, "there is room to build inside the village"); if (patch == null) return; To(patch[0]); await Frames(5); long purse = _self.Coins; _realm.SetBuilt(_self, patch); for (int h = 0; h < 72; h++) Hour(); var stead = _realm.SteadOf(_self);
+             Check(stead is { Rent: > 0 } && _self.Coins < purse, $"16 squares {Map.Distance(patch[0], place.Centre):0} m from the well of {place.Name} cost {stead?.Rent:0.00} a day, {purse - _self.Coins} paid in three days"); Open("mine"); await Snap("00k-ground-rent"); ClosePage(); _realm.SetBuilt(_self, Array.Empty<Point>());
+         }
++        // A hood and other clothes: things one has to have, and what hiding one's face costs.
++        async Task PlayGuise()
++        {
++            var place = _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); To(new Point(place.Centre.X + 6, place.Centre.Y + 4)); await Frames(5); while (_frame.Hour != 10) Hour();
++            FolkDo("folk:hood"); Check(!_self!.Hooded, "no hood to put up without one"); _self.Take(Ware.Cloth, 1); _self.Take(Ware.Clothes, 1); Open("mine"); await Snap("00p-no-hood"); FolkDo("folk:makehood"); FolkDo("folk:hood");
++            Check(_self is { HasHood: true, Hooded: true } && _self.Has(Ware.Cloth) == 0, "cuts a hood out of a length of cloth and puts it up"); var (wont, of) = _realm.WaryIn(_self, place); Open("mine"); await Snap("00q-hood-up"); ClosePage();
++            Check(true, $"with the hood up {wont} of {of} households in {place.Name} will not deal (fear of strangers {_realm.FearOfStrangers(place):0.00})");
++            int victim = -1; for (int h = 0; h < 40 && victim < 0; h++) { if (_frame.Hour is >= 9 and <= 16) for (int i = 0; i < _frame.Count; i++) if (_realm.Souls[_frame.Walkers[i].Id] is { Clan: < 0, Alive: true, Calling: not Job.Guard } p && p.Grown(_realm.Day) && _realm.Families[p.Family].Coins > 400 && _frames.Where(p.Id, Part, _frame) is { Indoors: false } w && Map.Distance(w.At, place.Centre) < place.Streets.Reach) { victim = p.Id; break; } if (victim < 0) Hour(); }
++            Check(victim >= 0, "somebody is about"); if (victim < 0) return; To(_frames.Where(victim, Part, _frame)!.Value.At); await Frames(3); Open("person:" + victim); long coins = _self.Coins; FolkDo("folk:rob:" + victim); ClosePage(); var deed = _realm.Wrongs.LastOrDefault();
++            for (int h = 0; h < 30; h++) Hour(); var (named, told) = _realm.SoughtIn(_self); Open("mine"); await Snap("00r-looked-for"); FolkDo("folk:coat"); var after = _realm.SoughtIn(_self); Open("mine"); await Snap("00s-other-clothes"); ClosePage();
++            Check(deed != null && _self.Coins > coins && after.Described == 0 && _self.Has(Ware.Clothes) == 0, $"robs somebody of {_self.Coins - coins} with the hood up: {deed?.Witnesses.Count} saw, guards have the name in {named} places and the clothes in {told}; in other clothes the name in {after.Named} and the clothes in {after.Described}");
++        }
+         // Thirst, a drink at the well, and where the households fetch theirs.
+         async Task PlayWater()
+         {
+@@ -610,12 +627,13 @@ public partial class RealmMain
+             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
+             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
+             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
++            if (OS.GetCmdlineUserArgs().Contains("--guise-only")) await PlayGuise();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+             {
+             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
+ 
+diff --git a/src/LivingWorld.Sim/Realm/RealmGuise.cs b/src/LivingWorld.Sim/Realm/RealmGuise.cs
+new file mode 100644
+index 00000000..8a4378a1
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmGuise.cs
+@@ -0,0 +1,59 @@
++namespace LivingWorld.Sim;
++
++public sealed partial class Settler
++{
++    /// <summary>Whether they have a hood to put up. It is a piece of cloth, cut and sewn on.</summary>
++    public bool HasHood { get; internal set; }
++}
++
++/// <summary>
++/// Going unknown. People know somebody by their face if they have dealt with them, and otherwise by what they had on. A hood hides
++/// the face from those who do not know it well, and other clothes shed whatever stuck to the old ones. Both are things: a hood is a
++/// length of cloth, and other clothes are a set a tailor made, put on in place of the old, which are left behind. And hiding has its
++/// price: where people have been robbed or are afraid, the careful ones will not deal with a face they cannot see, and guards who are
++/// paid out of that fear look under hoods.
++/// </summary>
++public sealed partial class Realm
++{
++    /// <summary>Cuts a hood out of a length of cloth from the pack.</summary>
++    public Spell MakeHood(Settler who)
++    {
++        if (!_settlers.Contains(who)) return new(false, ""); if (who.HasHood) return new(false, "You have a hood."); if (!who.Spend(Ware.Cloth, 1)) return new(false, "A hood takes a length of cloth. Weavers make it.");
++        who.HasHood = true; who.Touch(); return new(true, "You cut a hood out of the cloth and sew it on.");
++    }
++    /// <summary>Puts the hood up or down.</summary>
++    public Spell Hood(Settler who, bool up)
++    {
++        if (!_settlers.Contains(who)) return new(false, ""); if (up && !who.HasHood) return new(false, "You have no hood."); if (who.Hooded == up) return new(false, up ? "It is up." : "It is down.");
++        who.Dress(who.Look, up); who.Touch(); return new(true, up ? "You pull your hood up. Whoever does not know you well will not see who it is." : "You put your hood down.");
++    }
++    /// <summary>Puts on other clothes out of the pack. The old ones are left behind, and with them whatever anybody was told they looked like.</summary>
++    public Spell ChangeClothes(Settler who)
++    {
++        if (!_settlers.Contains(who)) return new(false, ""); if (!who.Spend(Ware.Clothes, 1)) return new(false, "You have no other clothes with you. Tailors make them.");
++        who.Dress(who.Look + 1, who.Hooded); who.Touch(); return new(true, "You put the other clothes on and leave the old ones behind. Whoever was told what you had on will not know you by it.");
++    }
++
++    /// <summary>How afraid of strangers a place is just now, from 0 to 1: by what has been stolen there lately and by what it fears from outside.</summary>
++    public double FearOfStrangers(Settlement s) => Math.Clamp(s.Dread + s.Stolen / Math.Max(1, 3 * s.Market.DaysPay), 0, 1);
++    /// <summary>
++    /// Whether a family will not deal with them because they cannot see who it is. Those who know the face well see through a hood.
++    /// The others weigh what they could lose to a stranger, each by how careful they are.
++    /// </summary>
++    public bool Wary(Family f, Settler who)
++    {
++        if (!who.Hooded || f.Gone || Head(f) is not { } head) return false; double knows = Math.Min(1, who.DealingsWith(f.Id) / (double)Justice.KnowsWell); if (knows >= 1) return false;
++        return FearOfStrangers(Places[f.Place]) * (1 - knows) * (0.3 + 0.7 * Math.Clamp(head.Nature.Careful, 0, 1)) > 0.35 + 0.5 * Own(f.Id, 0, 91);
++    }
++    /// <summary>How many households of a place would not deal with them as they are, of how many.</summary>
++    public (int Wont, int Of) WaryIn(Settler who, Settlement s) { int wont = 0, of = 0; foreach (int i in s.Families) if (Families[i] is { Gone: false, Members.Count: > 0 } f) { of++; if (Shuns(f, who)) wont++; } return (wont, of); }
++    /// <summary>Guards look under a hood where their place is afraid enough to want it.</summary>
++    bool GuardsLook(int place) => FearOfStrangers(Places[place]) > 0.5;
++    /// <summary>In how many places guards have their name, and in how many they were told of somebody dressed as they are now.</summary>
++    public (int Named, int Described) SoughtIn(Settler who)
++    {
++        var named = new HashSet<int>(); var told = new HashSet<int>();
++        foreach (var c in _wrongs) { if (c.By != who || c.Settled) continue; named.UnionWith(c.Named); if (c.Look == who.Look && Day - c.Day <= Justice.DescriptionFades) told.UnionWith(c.Told); }
++        told.ExceptWith(named); return (named.Count, told.Count);
++    }
++}
+diff --git a/src/LivingWorld.Sim/Realm/RealmPlayer.cs b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+index d9766b81..ac743739 100644
+--- a/src/LivingWorld.Sim/Realm/RealmPlayer.cs
++++ b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+@@ -265,7 +265,7 @@ public sealed partial class Realm
+     /// <summary>What the guards of a place want of somebody they have a name for.</summary>
+     public long FineOn(Settler who, int place) => _wrongs.Where(c => c.By == who && !c.Settled && c.Named.Contains(place)).Sum(c => c.Fine);
+     /// <summary>Whether the guards of a place would stop them: for a name and a face they can see, or for clothes they were told of.</summary>
+-    public bool LookedFor(Settler who, int place) => _wrongs.Exists(c => c.By == who && !c.Settled && (c.Named.Contains(place) && !who.Hooded || c.Told.Contains(place) && c.Look == who.Look && Day - c.Day <= Justice.DescriptionFades));
++    public bool LookedFor(Settler who, int place) => _wrongs.Exists(c => c.By == who && !c.Settled && (c.Named.Contains(place) && (!who.Hooded || GuardsLook(place)) || c.Told.Contains(place) && c.Look == who.Look && Day - c.Day <= Justice.DescriptionFades));
+     /// <summary>The guards of a place have them. They pay, or work off what they cannot in gaol, and whoever was robbed gets it back.</summary>
+     public (long Paid, int Days) Arrest(Settler who, int place)
+     {
+@@ -281,7 +281,7 @@ public sealed partial class Realm
+             if (c.By != who || c.Settled) continue; if (c.Named.Contains(f.Place) && (!who.Hooded || who.DealingsWith(f.Id) >= Justice.KnowsWell)) return true;
+             foreach (int id in c.Knew) if (Souls[id].Family == f.Id) return true; if (c.Look == who.Look) foreach (int id in c.Witnesses) if (Souls[id].Family == f.Id) return true;
+         }
+-        return false;
++        return Wary(f, who);
+     }
+ 
+     // ---- a day of it ----
+diff --git a/tests/LivingWorld.Tests/Guise.cs b/tests/LivingWorld.Tests/Guise.cs
+new file mode 100644
+index 00000000..ccba258a
+--- /dev/null
++++ b/tests/LivingWorld.Tests/Guise.cs
+@@ -0,0 +1,64 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>Going unknown: a hood and other clothes are things, they hide what strangers saw, and hiding costs trust.</summary>
++public class Guise
++{
++    static (RealmFrames Frames, Realm Realm, Settler Who) Start(long coins = 5000) { var r = new Realm(new RealmOptions { Seed = 3 }); var f = new RealmFrames(r); f.Skip(24 * 4 * World.DaysPerYear + 9); f.Next(); return (f, r, r.Settle(coins)); }
++    static void Whole(Realm r) => Assert.Equal(r.CoinsBrought, r.CountCoins());
++    /// <summary>Somebody grown who is out of doors now, of a family with coin, that the test may also ask to sell something.</summary>
++    static (int Victim, Point At) Somebody(RealmFrames f, Realm r, Settler who, bool sells = false)
++    {
++        for (int h = 0; h < 48; h++)
++        {
++            var last = f.Next();
++            for (int i = 0; i < last.Count; i++) if (r.Souls[last.Walkers[i].Id] is { Alive: true, Clan: < 0 } p && p.Calling != Job.Guard && p.Grown(r.Day) && last.Walkers[i].At(1, out var at, out _, out _) && r.Families[p.Family].Coins > 500 && (!sells || r.Dealing(who, p.Family).Count(b => b.Sells && b.Price < 200) > 0)) return (p.Id, at);
++        }
++        throw new Exception("nobody about");
++    }
++
++    [Fact]
++    public void AHoodIsALengthOfClothAndOtherClothesAreASetOfThem()
++    {
++        var (_, r, who) = Start(); Assert.False(r.Hood(who, true).Done); Assert.False(who.Hooded); Assert.False(r.MakeHood(who).Done); who.Take(Ware.Cloth, 2);
++        Assert.True(r.MakeHood(who).Done); Assert.Equal(1, who.Has(Ware.Cloth)); Assert.False(r.MakeHood(who).Done); Assert.True(r.Hood(who, true).Done); Assert.True(who.Hooded); Assert.False(r.Hood(who, true).Done); Assert.True(r.Hood(who, false).Done); Assert.False(who.Hooded);
++        int look = who.Look; Assert.False(r.ChangeClothes(who).Done); Assert.Equal(look, who.Look); who.Take(Ware.Clothes, 1); Assert.True(r.ChangeClothes(who).Done); Assert.NotEqual(look, who.Look); Assert.Equal(0, who.Has(Ware.Clothes)); Assert.False(r.ChangeClothes(who).Done);
++        var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })); Assert.True(back.You!.HasHood); Assert.Equal(who.Look, back.You.Look);
++    }
++
++    [Fact]
++    public void WhatStrangersSawSticksToTheClothesAndGoesWithThem()
++    {
++        var (f, r, who) = Start(); var (victim, at) = Somebody(f, r, who); var deed = f.Rob(who, victim, at); Assert.True(deed.Done && deed.Seen >= 1); var home = r.Families[r.Souls[victim].Family]; f.Skip(24);
++        Assert.Contains(home.Place, r.Wrongs[0].Told); Assert.DoesNotContain(home.Place, r.Wrongs[0].Named); Assert.True(r.LookedFor(who, home.Place)); Assert.True(r.Shuns(home, who)); Assert.Equal((0, 1), (r.SoughtIn(who).Named, Math.Min(1, r.SoughtIn(who).Described)));
++        // A hood does nothing about clothes. Other clothes do, and they have to be had first.
++        who.Take(Ware.Cloth, 1); r.MakeHood(who); r.Hood(who, true); Assert.True(r.LookedFor(who, home.Place)); r.Hood(who, false);
++        Assert.False(r.ChangeClothes(who).Done); Assert.True(r.LookedFor(who, home.Place)); who.Take(Ware.Clothes, 1); Assert.True(r.ChangeClothes(who).Done);
++        Assert.False(r.LookedFor(who, home.Place)); Assert.False(r.Shuns(home, who)); Assert.Equal(0, r.SoughtIn(who).Described); Whole(r);
++    }
++
++    [Fact]
++    public void WhoeverKnowsTheFaceNamesItWhateverTheyWearAndFrightenedGuardsLookUnderHoods()
++    {
++        var (f, r, who) = Start(20_000); var (victim, at) = Somebody(f, r, who, true); var home = r.Families[r.Souls[victim].Family]; var s = r.Places[home.Place];
++        for (int n = 0; n < 40 && who.DealingsWith(home.Id) < Justice.KnowsWell; n++) { var b = r.Dealing(who, home.Id).Where(x => x.Sells).OrderBy(x => x.Price).FirstOrDefault(); if (b.Count < 1 || r.BuyFrom(who, home.Id, b.What, 1).Count < 1) break; }
++        Assert.True(who.DealingsWith(home.Id) >= Justice.KnowsWell, $"{who.DealingsWith(home.Id)} dealings"); (victim, at) = (victim, f.Where(victim, 1)!.Value.At);
++        var deed = f.Rob(who, victim, at); Assert.True(deed.Done, deed.Say); f.Skip(24); Assert.Contains(home.Place, r.Wrongs[0].Named); Assert.True(r.FineOn(who, home.Place) > 0); Assert.True(r.SoughtIn(who).Named >= 1);   // news goes with whoever travels
++        // Other clothes do not help against a name. A hood does with the guards, as long as the place is not afraid enough to look under it.
++        who.Take(Ware.Clothes, 1); r.ChangeClothes(who); Assert.True(r.LookedFor(who, home.Place)); who.Take(Ware.Cloth, 1); r.MakeHood(who); r.Hood(who, true);
++        s.Dread = 0; bool calm = r.FearOfStrangers(s) <= 0.5; if (calm) Assert.False(r.LookedFor(who, home.Place)); s.Dread = 1; Assert.True(r.FearOfStrangers(s) > 0.5); Assert.True(r.LookedFor(who, home.Place));
++        // And the family that knows them knows them under it.
++        Assert.True(r.Shuns(home, who)); Whole(r);
++    }
++
++    [Fact]
++    public void WhereAPlaceIsAfraidTheCarefulWillNotDealWithAFaceTheyCannotSee()
++    {
++        var (_, r, who) = Start(); var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); who.Take(Ware.Cloth, 1); r.MakeHood(who);
++        s.Dread = 1; Assert.Equal(0, r.WaryIn(who, s).Wont); r.Hood(who, true); var afraid = r.WaryIn(who, s); Assert.InRange(afraid.Wont, 2, afraid.Of - 1);
++        s.Dread = 0; var calm = r.WaryIn(who, s); Assert.True(calm.Wont < afraid.Wont, $"{calm.Wont} of {calm.Of} when calm, {afraid.Wont} when afraid");
++        s.Dread = 1; var one = s.Families.Select(i => r.Families[i]).First(x => r.Wary(x, who)); Assert.Empty(r.Dealing(who, one.Id)); r.Hood(who, false); Assert.False(r.Wary(one, who));
++    }
++}
+-- 
+2.43.0
+

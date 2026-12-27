@@ -1,0 +1,825 @@
+From 5eae269aca3dcefcfe4102ab80f86d52776d9f4d Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 18:44:35 +0000
+Subject: [PATCH] Online 82: wolves and boar among several players
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/Beasts.cs                             |  39 ++++++
+ godot/HostMain.cs                           |   2 +-
+ godot/MainWild.cs                           |  37 +-----
+ godot/OnlineFeel.cs                         |   6 +-
+ godot/OnlineFolk.cs                         |   5 +-
+ godot/OnlineMain.cs                         |   3 +-
+ godot/OnlineWild.cs                         |  64 +++++++++
+ godot/Sharing.cs                            |   2 +-
+ src/LivingWorld.Net/Dealings.cs             |   8 +-
+ src/LivingWorld.Net/DealingsTrack.cs        |  24 ++++
+ src/LivingWorld.Net/Folk.cs                 |   9 +-
+ src/LivingWorld.Net/Host.cs                 |   8 +-
+ src/LivingWorld.Net/HostFolk.cs             |  13 +-
+ src/LivingWorld.Net/HostFray.cs             |  15 ++-
+ src/LivingWorld.Net/HostPeople.cs           |   2 +-
+ src/LivingWorld.Net/HostWild.cs             | 137 ++++++++++++++++++++
+ src/LivingWorld.Net/Protocol.cs             |   2 +-
+ src/LivingWorld.Server/Program.cs           |   2 +-
+ tests/LivingWorld.Net.Tests/SharedFights.cs |  56 ++++++++
+ 19 files changed, 374 insertions(+), 60 deletions(-)
+ create mode 100644 godot/Beasts.cs
+ create mode 100644 godot/OnlineWild.cs
+ create mode 100644 src/LivingWorld.Net/DealingsTrack.cs
+ create mode 100644 src/LivingWorld.Net/HostWild.cs
+
+diff --git a/godot/Beasts.cs b/godot/Beasts.cs
+new file mode 100644
+index 00000000..b6f23b63
+--- /dev/null
++++ b/godot/Beasts.cs
+@@ -0,0 +1,39 @@
++using Godot;
++using System.Collections.Generic;
++namespace LivingWorld.View;
++
++/// <summary>Draws wolves and boar. Each is put in every frame, and then all are shown at once.</summary>
++public partial class Beasts : Node3D
++{
++    readonly MultiMesh[] _mesh = new MultiMesh[2]; readonly List<float>[] _all = { new(), new() };
++    public Moves Moves { get; private set; } = null!;
++    public Beasts()
++    {
++        TopLevel = true; var everywhere = new Aabb(new Vector3(-40000, -50, -40000), new Vector3(80000, 300, 80000));
++        for (int i = 0; i < 2; i++)
++        {
++            var figure = Figures.Load(Figures.Jointed, i == 0 ? "wolf" : "boar", 1f); Moves = figure.Moves;
++            _mesh[i] = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = figure.Mesh, CustomAabb = everywhere };
++            AddChild(new MultiMeshInstance3D { TopLevel = true, Multimesh = _mesh[i], MaterialOverride = figure.Material, CustomAabb = everywhere });
++        }
++    }
++    public void Put(bool wolf, Vector3 v, float facing, float size, Clip clip, float phase, float shade)
++    {
++        var m = new Basis(Vector3.Up, facing).Scaled(Vector3.One * size);
++        _all[wolf ? 0 : 1].AddRange(new[] { m.X.X, m.Y.X, m.Z.X, v.X, m.X.Y, m.Y.Y, m.Z.Y, v.Y, m.X.Z, m.Y.Z, m.Z.Z, v.Z, shade, shade, shade, 1, (int)clip, phase, 0, 0 });
++    }
++    public void Draw()
++    {
++        for (int i = 0; i < 2; i++) { int n = _all[i].Count / 20; if (_mesh[i].InstanceCount != n) _mesh[i].InstanceCount = n; if (n > 0) _mesh[i].Buffer = _all[i].ToArray(); _all[i].Clear(); }
++    }
++}
++
++/// <summary>Eyes grow used to the dark: at night whoever is on foot makes out what is close about them, and no more.</summary>
++public partial class NightEyes : OmniLight3D
++{
++    public NightEyes() { TopLevel = true; OmniRange = 26; OmniAttenuation = 0.7f; LightColor = new Color(0.55f, 0.66f, 0.9f); ShadowEnabled = false; LightSpecular = 0; }
++    public void Look(Vector3 at, float hour, Land land)
++    {
++        float h = hour, dark = Mathf.Clamp(h > 12 ? (h - 18.5f) / 2 : (6.5f - h) / 2, 0, 1); Visible = dark > 0; land.Eyes(at, dark * 0.6f); LightEnergy = 1.6f * dark; GlobalPosition = at + new Vector3(0, 9, 0);
++    }
++}
+diff --git a/godot/HostMain.cs b/godot/HostMain.cs
+index 38c6e81d..a7346f8e 100644
+--- a/godot/HostMain.cs
++++ b/godot/HostMain.cs
+@@ -18,7 +18,7 @@ public partial class HostMain : Node3D
+     public override void _Ready()
+     {
+         Engine.MaxFps = 10; GetTree().AutoAcceptQuit = false;
+-        var args = OS.GetCmdlineUserArgs(); var o = new HostOptions { Years = 16 };
++        var args = OS.GetCmdlineUserArgs(); var o = new HostOptions { Years = 16, Wolves = true };
+         for (int i = 0; i + 1 < args.Length; i++)
+         {
+             if (args[i] == "--free-building") o.FreeBuilding = args[i + 1] == "yes"; if (args[i] == "--falls") o.Falls = Enum.Parse<Sim.Falls>(args[i + 1], true); if (args[i] == "--seed") o.Seed = int.Parse(args[i + 1]); if (args[i] == "--players") o.MostPlayers = int.Parse(args[i + 1]); if (args[i] == "--years") o.Years = int.Parse(args[i + 1]); if (args[i] == "--port") o.Port = int.Parse(args[i + 1]);
+diff --git a/godot/MainWild.cs b/godot/MainWild.cs
+index 8cc8b7d5..ed6a94dc 100644
+--- a/godot/MainWild.cs
++++ b/godot/MainWild.cs
+@@ -21,7 +21,7 @@ public partial class RealmMain
+     readonly HashSet<int> _hunting = new(); readonly Dictionary<int, double> _shy = new();
+     readonly List<(bool Wolf, Point At, double Facing, float Size, double Since, int Until)> _carcasses = new();
+     readonly HashSet<int> _slain = new();
+-    MultiMesh[]? _wildMesh; Moves _wildMoves = null!; int _roamHour = -1, _howled = -1; Point _roamAt; double _mindAt; int _tracked = -1;
++    Moves _wildMoves = null!; int _roamHour = -1, _howled = -1; Point _roamAt; double _mindAt; int _tracked = -1;
+     /// <summary>How far off they are kept up with, how near a pack takes notice of somebody, and how near they let anybody come whom they do not want.</summary>
+     const double KeepsUp = 420, Scents = 75, Shies = 24;
+ 
+@@ -151,38 +151,15 @@ public partial class RealmMain
+         return n == 0 ? Vector3.Zero : (sum / n * 0.35f).LimitLength(2.6f);
+     }
+     float _calm = -1; const float Back = 22;
+-    /// <summary>Eyes grow used to the dark: at night whoever is on foot makes out what is close about them, and no more.</summary>
+-    OmniLight3D? _eyes;
+-    void EyesToTheDark()
+-    {
+-        if (_eyes == null) _me.AddChild(_eyes = new OmniLight3D { TopLevel = true, OmniRange = 26, OmniAttenuation = 0.7f, LightColor = new Color(0.55f, 0.66f, 0.9f), ShadowEnabled = false, LightSpecular = 0 });
+-        float h = _frame.Hour + (float)Part, dark = Mathf.Clamp(h > 12 ? (h - 18.5f) / 2 : (6.5f - h) / 2, 0, 1); _eyes.Visible = dark > 0; _land.Eyes(_me.Shown, dark * 0.6f); _eyes.LightEnergy = 1.6f * dark; _eyes.GlobalPosition = _me.Shown + new Vector3(0, 9, 0);
+-    }
++    NightEyes? _eyes; Beasts _beasts = null!;
++    void EyesToTheDark() { if (_eyes == null) _me.AddChild(_eyes = new NightEyes()); _eyes.Look(_me.Shown, _frame.Hour + (float)Part, _land); }
+ 
+     void DrawWild()
+     {
+-        if (_wildMesh == null)
+-        {
+-            var everywhere = new Aabb(new Vector3(-40000, -50, -40000), new Vector3(80000, 300, 80000)); _wildMesh = new MultiMesh[2];
+-            for (int i = 0; i < 2; i++)
+-            {
+-                var figure = Figures.Load(Figures.Jointed, i == 0 ? "wolf" : "boar", 1f); _wildMoves = figure.Moves;
+-                _wildMesh[i] = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = figure.Mesh, CustomAabb = everywhere };
+-                _me.AddChild(new MultiMeshInstance3D { TopLevel = true, Multimesh = _wildMesh[i], MaterialOverride = figure.Material, CustomAabb = everywhere });
+-            }
+-        }
+-        for (int i = 0; i < 2; i++)
+-        {
+-            var b = new List<float>(); bool wolf = i == 0;
+-            foreach (var r in _roam.Values) if (r.Wolf == wolf) { var (clip, phase) = Movement(r); Put(r.At, r.Facing, r.Size, clip, phase, 0.84f + 0.16f * Pal.Unit(Pal.Hash((uint)r.Id))); }
+-            foreach (var c in _carcasses) if (c.Wolf == wolf) Put(c.At, c.Facing, c.Size, Clip.Fall, Mathf.Min(0.999f, (float)((_time - c.Since) / _wildMoves.Length(Clip.Fall))), 0.8f);
+-            int n = b.Count / 20; if (_wildMesh[i].InstanceCount != n) _wildMesh[i].InstanceCount = n; if (n > 0) _wildMesh[i].Buffer = b.ToArray();
+-            void Put(Point at, double facing, float size, Clip clip, float phase, float shade)
+-            {
+-                var m = new Basis(Vector3.Up, (float)facing).Scaled(Vector3.One * size); var v = Main.V(at, 0.02f);
+-                b.AddRange(new[] { m.X.X, m.Y.X, m.Z.X, v.X, m.X.Y, m.Y.Y, m.Z.Y, v.Y, m.X.Z, m.Y.Z, m.Z.Z, v.Z, shade, shade, shade, 1, (int)clip, phase, 0, 0 });
+-            }
+-        }
++        if (_beasts == null) { _me.AddChild(_beasts = new Beasts()); _wildMoves = _beasts.Moves; }
++        foreach (var r in _roam.Values) { var (clip, phase) = Movement(r); _beasts.Put(r.Wolf, Main.V(r.At, 0.02f), (float)r.Facing, r.Size, clip, phase, 0.84f + 0.16f * Pal.Unit(Pal.Hash((uint)r.Id))); }
++        foreach (var c in _carcasses) _beasts.Put(c.Wolf, Main.V(c.At, 0.02f), (float)c.Facing, c.Size, Clip.Fall, Mathf.Min(0.999f, (float)((_time - c.Since) / _wildMoves.Length(Clip.Fall))), 0.8f);
++        _beasts.Draw();
+     }
+     (Clip, float) Movement(Roamer r)
+     {
+diff --git a/godot/OnlineFeel.cs b/godot/OnlineFeel.cs
+index be5b5ca6..9120ce8c 100644
+--- a/godot/OnlineFeel.cs
++++ b/godot/OnlineFeel.cs
+@@ -32,7 +32,7 @@ public partial class OnlineMain
+         if (_breath < Combat.SpringBreath || _visit.Stands.Limps && _breath < 0.6f) { OutOfBreath(); return; }
+         var wish = Wish(); double toward = _me.Facing + Math.PI;
+         if (wish != Vector3.Zero) toward = Math.Atan2(-wish.Z, wish.X);
+-        else if (_visit.About.Values.Where(s => s.Troll && s.Does != Does.Fall && Map.Distance(new(s.X, s.Y), MyPoint) < 8).OrderBy(s => Map.Distance(new(s.X, s.Y), MyPoint)).Cast<Seen?>().FirstOrDefault() is { } foe) toward = Math.Atan2(MyPoint.Y - foe.Y, MyPoint.X - foe.X);
++        else if (_visit.About.Values.Where(s => (s.Troll || s.Beast) && s.Does != Does.Fall && Map.Distance(new(s.X, s.Y), MyPoint) < 8).OrderBy(s => Map.Distance(new(s.X, s.Y), MyPoint)).Cast<Seen?>().FirstOrDefault() is { } foe) toward = Math.Atan2(MyPoint.Y - foe.Y, MyPoint.X - foe.X);
+         Spring(toward);
+     }
+     void Spring(double toward) { _springs = toward; _springAt = _time; _swungAt = _heldAt = -9; _breath -= (float)Combat.SpringBreath; _me.Goal = null; _visit.Spring((float)toward); _sounds.Play(Noise.Spring, 0.8f); }
+@@ -49,6 +49,8 @@ public partial class OnlineMain
+             case Blow.Struck: _sounds.Play(Noise.Hurt); Shake(0.4f); break;
+             case Blow.Caught: _sounds.Play(Noise.Guard); Shake(0.16f); break;
+             case Blow.Down: _sounds.Play(Noise.Hurt, 1, pitch: 0.75f); _sounds.Play(Noise.HeavyHit); Shake(0.5f); break;
++            case Blow.Howls: _sounds.Play(Noise.Howl, 0.35f); break;
++            case Blow.Hunted: _sounds.Play(Noise.Howl, 0.9f, 0, 1.1f); _foughtAt = _time + 6; break;
+             case Blow.TreeDown: TreeDown(); break;
+             case Blow.NoTree: if (_tree is { } none) { _land.Spent(none.Cell); LeaveTree(); } break;
+             case Blow.Better: _sounds.Play(Noise.Better, 0.9f); break;
+@@ -64,7 +66,7 @@ public partial class OnlineMain
+         if (Springing) { wish = new Vector3((float)Math.Cos(_springs), 0, -(float)Math.Sin(_springs)); run = true; _me.Swifter = (float)(Combat.SpringPace / Player.RunSpeed) - 1; _me.Slow = false; }
+         if (_breath > 0.45f) _winded = false;
+         // A troll gives itself away as it lifts its club.
+-        foreach (var s in _visit.About.Values) if (s.Troll) { if (s.Does == Does.Strike) { if (_lifting.Add(s.Id)) _sounds.Play(Noise.Growl, 0.9f, (float)Map.Distance(new(s.X, s.Y), MyPoint)); } else _lifting.Remove(s.Id); }
++        foreach (var s in _visit.About.Values) if (s.Troll || s.Beast) { if (s.Does == Does.Strike) { if (_lifting.Add(s.Id)) _sounds.Play(s.Figure == LivingWorld.Net.Figure.Wolf ? Noise.Snarl : s.Beast ? Noise.Grunt : Noise.Growl, 0.9f, (float)Map.Distance(new(s.X, s.Y), MyPoint)); } else _lifting.Remove(s.Id); }
+         _lifting.RemoveWhere(id => !_visit.About.ContainsKey(id));
+         float went = _walkedFrom.DistanceTo(_me.Feet); _walkedFrom = _me.Feet; if (went < 3 && _me.Seat <= 0) _strode += went; if (_strode > 1.05f) { _strode = 0; _sounds.Play(Noise.Step, 0.55f); }
+         _shake = _shake < 0.002f ? 0 : _shake * Mathf.Exp(-9 * delta); _rig.Cam.HOffset = _shake * Mathf.Sin((float)_time * 71) * _rig.Dist / 24; _rig.Cam.VOffset = _shake * Mathf.Sin((float)_time * 89 + 1) * _rig.Dist / 24;
+diff --git a/godot/OnlineFolk.cs b/godot/OnlineFolk.cs
+index 8ec06911..9380832b 100644
+--- a/godot/OnlineFolk.cs
++++ b/godot/OnlineFolk.cs
+@@ -18,7 +18,7 @@ public partial class OnlineMain
+         public Clip Clip, Before; public float BeforePhase, LastPhase; public double Since = -9;
+     }
+     readonly Dictionary<int, Body> _folkSeen = new(); readonly Dictionary<int, double> _going = new(); int _spoke = -1; Moves? _trolls;
+-    static readonly int[] Worn = Enum.GetValues<Looks>().Select(f => f switch { Looks.Wagon => Crowd.Wagon, Looks.HorseWagon => Crowd.HorseWagon, _ => Crowd.WornOf(f.ToString()) }).ToArray();
++    static readonly int[] Worn = Enum.GetValues<Looks>().Select(f => f switch { Looks.Wagon => Crowd.Wagon, Looks.HorseWagon => Crowd.HorseWagon, Looks.Wolf or Looks.Boar => 0, _ => Crowd.WornOf(f.ToString()) }).ToArray();
+     /// <summary>How long one thing somebody does takes to give way to the next, in seconds.</summary>
+     const float Gives = 0.25f;
+ 
+@@ -41,7 +41,7 @@ public partial class OnlineMain
+     void Everybody(float delta)
+     {
+         foreach (var (id, at) in _going) if (_time >= at) { if (_folkSeen.Remove(id, out var b)) b.Train?.QueueFree(); _going.Remove(id); }
+-        _extras.Clear(); foreach (var b in _folkSeen.Values) if (b.Heard.Count > 0) Show(b, delta);
++        _extras.Clear(); foreach (var b in _folkSeen.Values) if (b.Heard.Count > 0) Show(b, delta); Wilds();
+     }
+ 
+     void Show(Body b, float delta)
+@@ -53,6 +53,7 @@ public partial class OnlineMain
+         b.Is = a; b.Shown = Spot(a); b.Facing = a.Facing;
+         if (b.Heard.Count > 1 && when > t0) { var (t1, c) = b.Heard[1]; float k = (float)((when - t0) / Math.Max(t1 - t0, 0.001)); b.Shown = Spot(a).Lerp(Spot(c), k); b.Facing = Mathf.LerpAngle(a.Facing, c.Facing, k); if (c.Does < Does.Fray) b.Is = c; }
+         if (!b.Placed) { b.Placed = true; was = b.Shown; } int worn = Worn[(int)b.Is.Figure]; bool troll = b.Is.Troll; float went = new Vector2(b.Shown.X - was.X, b.Shown.Z - was.Z).Length();
++        if (b.Is.Beast) { ShowBeast(b, went, Math.Max(0, when - t0)); return; }
+         var moves = troll ? _trolls ??= Moves.Of("troll") : _folk ??= Moves.Of("human"); double since = Math.Max(0, when - t0), own = b.Is.Id * 0.618034 % 1; Clip clip; float phase;
+         float Loop(Clip c, float rest = 0) => (float)((_time / (moves.Length(c) + rest) + own) % 1);
+         // A movement done once, then a breath, then again.
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index 9202d08e..5339ed44 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -122,7 +122,7 @@ public partial class OnlineMain : Node3D
+         }
+         Everybody((float)delta); _train = Follow(_train, (float)delta, _me.Feet, before, _visit.Stands.Along, _me.Facing); LayOut();
+ 
+-        Building((float)delta); _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0); _houses.SetPlayer(_me.Feet);
++        Building((float)delta); _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0) + Regards(); _houses.SetPlayer(_me.Feet);
+         double part = Math.Min(_visit.Part, 1); float hour = _frame.Hour + (float)part;
+         _crowd.Draw(_frame, part, _time, Mathf.Clamp(_rig.Dist / 90f, 1, 4), -1, _rig.Cam.GlobalPosition, _visit.SecondsPerHour, _me.Feet, null, _extras);
+         _rig.SetTime(hour); _rig.Cam.Far = _rig.Dist * 7 + 9000; _houses.SetTime(hour % 24, _rig.Day); _houses.Look(_rig.Cam, (float)delta);
+@@ -224,6 +224,7 @@ public partial class OnlineMain : Node3D
+         if (OS.GetCmdlineUserArgs().Contains("--aims")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Aimless(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--plot")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Plotting(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--axe")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Axing(Wait, Snap); GetTree().Quit(0); return; }
++        if (OS.GetCmdlineUserArgs().Contains("--wild")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Hunting(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--hoods")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(9); await Hoods(Wait, Snap); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--guide")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(1); Guide(true); await Wait(1); await Snap("1-guide"); Guide(false); _note.Visible = true; _note.Text = "I could not find the well."; await Wait(0.5); await Snap("2-note"); _note.EmitSignal(LineEdit.SignalName.TextSubmitted, _note.Text); await Wait(1.5); await Snap("3-noted"); GD.PrintErr($"guide: told '{string.Join(" / ", _told)}'"); GetTree().Quit(0); return; }
+         if (OS.GetCmdlineUserArgs().Contains("--gift")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Gift(Wait, Snap); GetTree().Quit(0); return; }
+diff --git a/godot/OnlineWild.cs b/godot/OnlineWild.cs
+new file mode 100644
+index 00000000..7e09ff6f
+--- /dev/null
++++ b/godot/OnlineWild.cs
+@@ -0,0 +1,64 @@
++using Godot;
++using LivingWorld.Net;
++using LivingWorld.Sim;
++using System;
++using System.Linq;
++using System.Threading.Tasks;
++namespace LivingWorld.View;
++using Looks = LivingWorld.Net.Figure;
++
++// Wolves and boar, as a guest of a server. They come among everybody else who is in sight; here they are drawn and heard.
++public partial class OnlineMain
++{
++    NightEyes? _eyes; Beasts? _beasts; Moves _wild = null!;
++    void Wilds() { if (_eyes == null) { _me.AddChild(_eyes = new NightEyes()); _me.AddChild(_beasts = new Beasts()); _wild = _beasts.Moves; } _eyes.Look(_me.Shown, _frame!.Hour + (float)Math.Min(_visit.Part, 1), _land); _beasts!.Draw(); }
++
++    double _foughtAt = -99; float _calm = -1; const float Back = 22;
++    /// <summary>In a fight the view draws back and leans toward those who are in it, so that nobody comes from out of sight. Afterwards it is as it was.</summary>
++    Vector3 Regards()
++    {
++        var sum = Vector3.Zero; int n = 0;
++        foreach (var s in _visit.About.Values) if ((s.Beast || s.Figure == Looks.TrollWarrior) && s.Does != Does.Fall && Map.Distance(new(s.X, s.Y), MyPoint) is < 22 and var far) { sum += Main.V(new Point(s.X, s.Y)) - Main.V(MyPoint); n++; if (s.Does == Does.Strike && far < 6) _foughtAt = _time; }
++        bool fight = n > 0 && _time < _foughtAt + 6; if (fight && _calm < 0 && _rig.GoalDist < Back) { _calm = _rig.GoalDist; _rig.GoalDist = Back; } else if (!fight && _calm >= 0) { if (Math.Abs(_rig.GoalDist - Back) < 0.1f) _rig.GoalDist = _calm; _calm = -1; }
++        _leans = _leans.Lerp(fight ? (sum / n * 0.35f).LimitLength(2.6f) : Vector3.Zero, 0.06f); return _leans;
++    }
++    Vector3 _leans;
++
++    /// <summary>One of them, where and as it is just now.</summary>
++    void ShowBeast(Body b, float went, double since)
++    {
++        if (_beasts == null) return; bool wolf = b.Is.Figure == Looks.Wolf; var breed = wolf ? Breed.Wolf : Breed.Boar; Clip clip; float phase; double done = b.Is.Through + since / (b.Is.Does == Does.Down ? breed.Down : breed.Swing); int id = b.Is.Seed;
++        switch (b.Is.Does)
++        {
++            case Does.Strike: double at = done * breed.Swing; (clip, phase) = at < breed.Gathers ? (Clip.Idle, 0.3f) : (Clip.Attack, (float)Math.Min(0.999, (at - breed.Gathers) / (breed.Swing - breed.Gathers))); break;
++            case Does.Reel: (clip, phase) = (Clip.Attack, (float)(0.9 - 0.9 * Math.Min(1, (b.Is.Through + since) / Combat.Winded))); break;
++            case Does.Down: (clip, phase) = (Clip.Fall, (float)Math.Min(0.999, done * breed.Down / _wild.Length(Clip.Fall))); break;
++            case Does.Fall: (clip, phase) = (Clip.Fall, (float)Math.Min(0.999, (b.Is.Through + since) / _wild.Length(Clip.Fall))); break;
++            case Does.Run: (clip, phase) = (Clip.Run, b.Phase = (b.Phase + went / 1.9f) % 1); break;
++            case Does.Walk: (clip, phase) = (Clip.Walk, b.Phase = (b.Phase + went / 0.95f) % 1); break;
++            default: clip = wolf && _frame!.Hour is >= 9 and < 16 ? Figures.Rest : !wolf && id % 3 != 0 ? Figures.Graze : Clip.Idle; phase = (float)((_time / _wild.Length(clip) + id * 0.618) % 1); break;
++        }
++        _beasts.Put(wolf, b.Shown + new Vector3(0, 0.02f, 0), b.Facing, b.Is.Size, clip, phase, b.Is.Does == Does.Fall ? 0.8f : 0.84f + 0.16f * Pal.Unit(Pal.Hash((uint)id)));
++    }
++
++    /// <summary>For trying it without hands: whatever beast is near is fought as somebody does who watches it, aside as it comes and a blow when it has just missed.</summary>
++    async Task Hunting(Func<double, Task> wait, Func<string, Task> snap)
++    {
++        async Task Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await wait(0.01); }
++        Seen? Near() => _visit.About.Values.Where(s => s.Beast && s.Does != Does.Fall).OrderBy(s => Map.Distance(new(s.X, s.Y), MyPoint)).Cast<Seen?>().FirstOrDefault();
++        // Only the pictures are drawn, since a fight is lost at three frames a second.
++        async Task Shoot(string name) { RenderingServer.RenderLoopEnabled = true; await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); await snap(name); RenderingServer.RenderLoopEnabled = false; }
++        _visit.Do("arm"); await wait(0.5); _rig.Zoom(0.75f); await wait(0.5); RenderingServer.RenderLoopEnabled = false; await Till(() => Near() != null, 25); await wait(1); await Shoot("1-in-sight"); int blows = 0, slips = 0; bool shot = false, struck = false, down = false; _visit.Felt += b => { if (b == Blow.Slipped) slips++; if (b == Blow.Struck) struck = true; if (b == Blow.Down) down = true; };
++        for (int n = 0; n < 2; n++)
++        {
++            string of = n == 0 ? "boar" : "wolves"; ulong end = Time.GetTicksMsec() + 60_000; if (n == 1) { await Till(() => Near() is { Figure: Looks.Wolf }, 30); shot = false; } bool saw = false; double sprung = -9;
++            while (Time.GetTicksMsec() < end && !down)
++            {
++                if (Near() is not { } foe) { if (saw) break; await wait(0.05); continue; } saw = true; var at = new Point(foe.X, foe.Y); double gap = Map.Distance(at, MyPoint), way = Math.Atan2(at.Y - MyPoint.Y, at.X - MyPoint.X); if (gap > 60 && blows > 0) break;
++                if (foe.Does == Does.Strike && gap < 4) { if (!shot && (n == 0 || _visit.About.Values.Count(s => s.Beast && s.Does != Does.Fall && Map.Distance(new(s.X, s.Y), MyPoint) < 7) > 1 && _time > _foughtAt - 1 && _calm >= 0)) { shot = true; await Shoot(n == 0 ? "2-it-comes" : "4-they-come"); } if (!Springing && _time > sprung + 1) { sprung = _time; Spring(way + Math.PI - 1.4); } }
++                else if (gap < 2.5 && !Swinging && !Springing) { Strike(way); blows++; } else if (n == 0 && gap > 2.3 && !Springing) _me.Goal = Main.V(at); else if (n == 1) _me.Goal = null; await wait(0.02);
++            }
++            _me.Goal = null; await wait(1.5); await Shoot(n == 0 ? "3-the-boar" : "5-the-wolves"); GD.Print($"wild: {of}: {blows} blows, {slips} slipped, struck {struck}, down {down}, health {_visit.Body.Health}, told '{string.Join(" / ", _told)}'");
++        }
++    }
++}
+diff --git a/godot/Sharing.cs b/godot/Sharing.cs
+index 7a9b1d82..bc26ce51 100644
+--- a/godot/Sharing.cs
++++ b/godot/Sharing.cs
+@@ -46,7 +46,7 @@ public static class Sharing
+     {
+         // One that was called off while it grew goes on to the end of that, and saves it. The next waits for it, and finds the land there.
+         if (Runs && !_stop!.IsCancellationRequested) return; var before = _runs; var stop = _stop = new(); _open = false; _says = "";
+-        var o = new HostOptions { Years = 16, File = file, Password = Password };
++        var o = new HostOptions { Years = 16, Wolves = true, File = file, Password = Password };
+         _runs = Task.Run(() =>
+         {
+             try { before?.Wait(); } catch (AggregateException) { }       // said already
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index defdc6cd..26d5b2c2 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -129,9 +129,9 @@ sealed partial class Dealings
+         // Nobody works, or goes in at a door, from the saddle.
+         if (Me.Riding && (_busy != Busy.None || _realm.Houses.Exists(h => h.Household >= 0 && Map.Distance(h.Pitch.Door, At) < 1.6))) _realm.Mount(Me, false);
+         if (_toLand is { } to && (to.Holder?.Keeper != Me || Map.Distance(to.At, At) < 6)) _toLand = null;
+-        string way = _toLand != null ? "your strip" : _marchAt != null && _march != null ? $"the trolls, by {By(_march)}" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {Realm.Counted(t.Job.Count - t.Did, t.Job.What)}" : "";
++        var trail = Trail(); string way = trail != null ? "Boar tracks" : _toLand != null ? "your strip" : _marchAt != null && _march != null ? $"the trolls, by {By(_march)}" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {Realm.Counted(t.Job.Count - t.Did, t.Job.What)}" : "";
+         string purse = $"{Me.Coins:N0} coins  ·  {Me.Weight} of {Me.Limit} kg{(Me.DaysHungry > 0 ? $"  ·  hungry, {Me.DaysHungry} {(Me.DaysHungry == 1 ? "day" : "days")}" : "")}{(Me.DaysDry > 0 ? Me.DaysDry == 1 ? "  ·  thirsty" : $"  ·  parched, {Me.DaysDry} days" : "")}{(Me.Health < 100 ? $"  ·  {(Me.Limps ? "badly hurt" : "hurt")}, {Me.Health} of 100" : "")}{(Me.Hooded ? "  ·  hood up" : "")}";
+-        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy != Busy.None ? "" : Look().Prompt, purse, way, _toLand?.At ?? (_march != null ? _marchAt : null) ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse), (float)Me.Swifter, InHand, Me.Limps, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace);
++        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy != Busy.None ? "" : Look().Prompt, purse, way, trail ?? _toLand?.At ?? (_march != null ? _marchAt : null) ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse), (float)Me.Swifter, InHand, Me.Limps, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace);
+     }
+ 
+     // ---- what takes a while ----
+@@ -236,6 +236,7 @@ sealed partial class Dealings
+         if (_realm.PlaceAt(At) is not { } s || !ByWell(Slack) && !BySomebody()) return null;
+         var lines = new List<Line>();
+         if (_realm.Threats(s.Id).Count > 0) lines.Add(new("People talk of trolls near by.", new Knob("muster", "Hear what they say", true)));
++        if (_realm.WolfReward(Me, s.Id) is > 0 and var skins) lines.Add(new($"You have killed wolves that were at the beasts of {s.Name}. They would give [color=#e3a857]{skins:N0} coins[/color] for it.", new Knob("wolfpay", "Take it", true)));
+         if (_realm.WantedIn(s.Id).Count > 0) lines.Add(new("People talk of somebody the village is looking for.", new Knob("wanted", "Hear whom", true)));
+         if (_realm.Guilds.Any(g => g.Market == s.Market.Id)) lines.Add(new("Some of the crafts here keep a guild.", new Knob("guild", "Ask about them", true)));
+         if (_realm.FineOn(Me, s.Id) > 0) lines.Add(new($"[color=#d08770]{s.Name} holds something against you.[/color] Paid of your own accord, no guard need fetch you for it.", new Knob("debts", "Hear what it is", true)));
+@@ -311,7 +312,7 @@ sealed partial class Dealings
+             case "land" or "shop": if (_page == what) Open(""); else Open(what); return;
+             case "horse": _word = Ride(!Me.Riding); return;
+             case "use": if (_page != "") Open(""); else Use(now); return;
+-            case "hunt": Begin(Busy.Hunt, now, SeekSeconds); return;
++            case "hunt": if (!Track()) Begin(Busy.Hunt, now, SeekSeconds); return;
+             case "split": Split(now); return;
+             case "raise": Raise(now); return;
+             case "gather": Begin(Busy.Gather, now, SeekSeconds); return;
+@@ -330,6 +331,7 @@ sealed partial class Dealings
+             case "ownup" or "forgive": _word = Peace(w[0], N(1)); break;
+             case "person": Open(what); break;
+             case "bind": _word = _realm.Bind(Me) ? "You bind the wound with herbs." : "You need a bundle of herbs."; break;
++            case "wolfpay": _word = WolfPay(); break;
+             case "hood": _word = _realm.Hood(Me, !Me.Hooded).Say; break;
+             case "makehood": _word = _realm.MakeHood(Me).Say; break;
+             case "coat": _word = _realm.ChangeClothes(Me).Say; break;
+diff --git a/src/LivingWorld.Net/DealingsTrack.cs b/src/LivingWorld.Net/DealingsTrack.cs
+new file mode 100644
+index 00000000..254393e2
+--- /dev/null
++++ b/src/LivingWorld.Net/DealingsTrack.cs
+@@ -0,0 +1,24 @@
++using LivingWorld.Sim;
++namespace LivingWorld.Net;
++
++// Following a boar by its tracks, and what a village gives for dead wolves.
++sealed partial class Dealings
++{
++    int _tracked = -1; Point _trailAt;
++    /// <summary>Where a beast is just now, if the server has it near anybody.</summary>
++    public Func<int, Point?> Roams { get; set; } = _ => null;
++
++    /// <summary>Looks for tracks. True if there are any fresh ones, and then an arrow follows them; where there are none it is a matter of patience and snares.</summary>
++    bool Track()
++    {
++        if (_busy != Busy.None || _realm.Tracks(At, Now.Hour) is not { } c) return false; (_tracked, _trailAt) = (c.Id, c.At); var at = Roams(c.Id) ?? c.At; double way = Math.Atan2(at.Y - At.Y, at.X - At.X); Open("");
++        string[] winds = { "east", "north-east", "north", "north-west", "west", "south-west", "south", "south-east" };
++        _word = $"Boar tracks, and fresh. They lead {winds[((int)Math.Round(way / (Math.PI / 4)) + 8) % 8]}. {(InHand == Arm.None ? "Take something in your hand first." : "It will come straight at you: step aside, then strike.")}"; return true;
++    }
++    /// <summary>Where the trail leads, until they are there or it is lost.</summary>
++    Point? Trail()
++    {
++        if (_tracked < 0) return null; var at = Roams(_tracked) ?? _trailAt; if (Map.Distance(at, At) is >= 14 and <= 900) return at; _tracked = -1; return null;
++    }
++    string WolfPay() => _realm.PlaceAt(At) is { } here && _realm.ClaimWolves(Me, here.Id) is > 0 and var pay ? $"{here.Name} gives you {pay:N0} coins." : "There is nothing to be had for that now.";
++}
+diff --git a/src/LivingWorld.Net/Folk.cs b/src/LivingWorld.Net/Folk.cs
+index cac8e5d2..5bfdd1ae 100644
+--- a/src/LivingWorld.Net/Folk.cs
++++ b/src/LivingWorld.Net/Folk.cs
+@@ -5,7 +5,7 @@ namespace LivingWorld.Net;
+ /// <summary>What somebody looks like: their clothes and the tool in their hand, or the cart they drive. The names are those the game draws by.</summary>
+ public enum Figure : byte
+ {
+-    Townsman, Townswoman, Boy, Girl, Militia, MilitiaSword, MilitiaMaul, Guard, Builder, Smith, Baker, Innkeeper, Healer, Merchant, Farmer, Farmwife, Woodcutter, Miner, Troll, TrollWarrior, Wagon, HorseWagon,
++    Townsman, Townswoman, Boy, Girl, Militia, MilitiaSword, MilitiaMaul, Guard, Builder, Smith, Baker, Innkeeper, Healer, Merchant, Farmer, Farmwife, Woodcutter, Miner, Troll, TrollWarrior, Wagon, HorseWagon, Wolf, Boar,
+ }
+ /// <summary>What somebody is seen to do. From Strike on it is told how far they are through it.</summary>
+ public enum Does : byte { Stand, Walk, Run, Climb, Chop, Mine, Hammer, Fork, Knead, Serve, Stab, Fray, Guard, Strike, Reel, Fall, Down }
+@@ -19,6 +19,7 @@ public enum Does : byte { Stand, Walk, Run, Climb, Chop, Mine, Hammer, Fork, Kne
+ public readonly record struct Seen(int Id, Figure Figure, int Seed, float X, float Y, float Up, float Facing, Does Does, float Through, Along Along, float Size = 1, bool Hooded = false)
+ {
+     public bool Troll => Figure is Figure.Troll or Figure.TrollWarrior;
++    public bool Beast => Figure is Figure.Wolf or Figure.Boar;
+ }
+ 
+ /// <summary>What goes over the line of one body at one moment, in whole numbers, so that it is easy to tell whether anything has changed.</summary>
+@@ -32,15 +33,17 @@ readonly record struct Glimpse(Figure Figure, ushort Seed, int X, int Y, short U
+     public static Glimpse Of(Figure figure, ushort seed, Point at, double up, double facing, Does does, double through = 0, Along along = default, double size = 1, bool hooded = false) =>
+         new(figure, seed, Whole(at.X), Whole(at.Y), Math.Abs(up) < 0.05 ? (short)0 : (short)Math.Clamp(up * 100, -30_000, 30_000), (byte)(int)Math.Round(facing / (2 * Math.PI) * 256), does, does < Does.Strike ? (ushort)0 : (ushort)Math.Clamp(through * 1000, 0, 5000), along.Led, along.Flags, (byte)Math.Clamp(Math.Round(size * 100), 10, 100), hooded && does != Does.Fall);     // it slips back when they fall
+ 
++    /// <summary>Those of whom it is told how large they are.</summary>
++    static bool Sized(Figure f) => f is Figure.Troll or Figure.Wolf or Figure.Boar;
+     public const int Most = 18;
+     public void Write(NetDataWriter to, int id, int x, int y)
+     {
+-        to.Put((ushort)id); to.Put((byte)((int)Does | (Up != 0 ? Rises : 0) | (Led != 0 || Flags != 0 ? Goes : 0))); to.Put((byte)((int)Figure | (Hooded ? Hood : 0))); to.Put(Seed); to.Put((short)(X - x)); to.Put((short)(Y - y)); to.Put(Facing); if (Figure == Figure.Troll) to.Put(Size);
++        to.Put((ushort)id); to.Put((byte)((int)Does | (Up != 0 ? Rises : 0) | (Led != 0 || Flags != 0 ? Goes : 0))); to.Put((byte)((int)Figure | (Hooded ? Hood : 0))); to.Put(Seed); to.Put((short)(X - x)); to.Put((short)(Y - y)); to.Put(Facing); if (Sized(Figure)) to.Put(Size);
+         if (Does >= Does.Strike) to.Put(Through); if (Up != 0) to.Put(Up); if (Led != 0 || Flags != 0) { to.Put(Led); to.Put(Flags); }
+     }
+     public static Seen Read(NetDataReader from, int x, int y)
+     {
+-        int id = from.GetUShort(), what = from.GetByte(); var does = (Does)(what & 31); byte looks = from.GetByte(); var figure = (Figure)(looks & ~Hood); int seed = from.GetUShort(); int ex = x + from.GetShort(), ey = y + from.GetShort(); float facing = (float)(from.GetByte() / 256.0 * 2 * Math.PI), size = figure == Figure.Troll ? from.GetByte() / 100f : 1;
++        int id = from.GetUShort(), what = from.GetByte(); var does = (Does)(what & 31); byte looks = from.GetByte(); var figure = (Figure)(looks & ~Hood); int seed = from.GetUShort(); int ex = x + from.GetShort(), ey = y + from.GetShort(); float facing = (float)(from.GetByte() / 256.0 * 2 * Math.PI), size = Sized(figure) ? from.GetByte() / 100f : 1;
+         float through = does >= Does.Strike ? from.GetUShort() / 1000f : 0, up = (what & Rises) != 0 ? from.GetShort() / 100f : 0; var along = (what & Goes) != 0 ? Along.Of(from.GetByte(), from.GetByte()) : default;
+         return new(id, figure, seed, (float)(ex / Fine), (float)(ey / Fine), up, facing, does, through, along, size, (looks & Hood) != 0);
+     }
+diff --git a/src/LivingWorld.Net/Host.cs b/src/LivingWorld.Net/Host.cs
+index 14786f1c..ca3f6337 100644
+--- a/src/LivingWorld.Net/Host.cs
++++ b/src/LivingWorld.Net/Host.cs
+@@ -20,6 +20,8 @@ public sealed class HostOptions
+     public Falls Falls = Falls.Everything;
+     /// <summary>True if building by hand takes nothing from the pack. For trying things out.</summary>
+     public bool FreeBuilding;
++    /// <summary>Whether there are wolves and boar in the woods. A land that had none has them from the day it is opened with this.</summary>
++    public bool Wolves;
+ }
+ 
+ /// <summary>
+@@ -50,7 +52,7 @@ public sealed partial class Host : IDisposable
+         /// <summary>Who they are in the land, and the secret by which they are known again.</summary>
+         public required string Secret; public required Dealings Deals;
+         public Standing? Stood; public string? Shown; public Thing[] Laid = Array.Empty<Thing>(); public required Brawl Brawl; public float? Blow; public double BlowAt;
+-        public double PagedAt, AimedAt = -9, Asks = 10; public byte[]? Aims; public Point[][] Pegged = Array.Empty<Point[]>(); public double PeggedAt = -9; public readonly Queue<string> Wants = new();
++        public double PagedAt, AimedAt = -9, Asks = 10; public byte[]? Aims; public Point[][] Pegged = Array.Empty<Point[]>(); public double PeggedAt = -9; public Point WildAt; public int HowledAt = -9; public readonly Queue<string> Wants = new();
+         /// <summary>Which of the land's settlers they are, what they have asked of the builder's hand, what they have put up on this visit, and what they have been told stands.</summary>
+         public required int Who; public double Hands = 12; public readonly Queue<Wish> Wishes = new(); public readonly List<(Yard Yard, Lot Lot, Laid Piece)> Built = new(); public readonly Dictionary<Lot, (int Keeper, int Version, bool May, int Doors)> Shows = new();
+     }
+@@ -74,10 +76,10 @@ public sealed partial class Host : IDisposable
+         if (kept != null) { _frames = kept.Land; _now = kept.Shown; _part = kept.Part; if (kept.Ahead != null) _next = Task.FromResult(kept.Ahead); _o.Seed = kept.Seed; _log($"The land of seed {_o.Seed} goes on, in year {Realm.Year + 1}."); }
+         else
+         {
+-            var realm = new Realm(new RealmOptions { Seed = _o.Seed }); _frames = new RealmFrames(realm); _log($"A new land, seed {_o.Seed}. Letting {_o.Years} years go by.");
++            var realm = new Realm(new RealmOptions { Seed = _o.Seed, Wolves = _o.Wolves }); _frames = new RealmFrames(realm); _log($"A new land, seed {_o.Seed}. Letting {_o.Years} years go by.");
+             _frames.Skip(_o.Years * World.DaysPerYear * 24 + 7); _now = _frames.Next();
+         }
+-        _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000, BroadcastReceiveEnabled = true, UnconnectedMessagesEnabled = true };
++        if (_o.Wolves) Realm.Wolves = true; _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000, BroadcastReceiveEnabled = true, UnconnectedMessagesEnabled = true };
+         _ears.ConnectionRequestEvent += r =>
+         {
+             if (_knocked.Count >= _o.MostPlayers) { Refuse(r, "The land is full."); return; }
+diff --git a/src/LivingWorld.Net/HostFolk.cs b/src/LivingWorld.Net/HostFolk.cs
+index 04c52b3c..86b0f98e 100644
+--- a/src/LivingWorld.Net/HostFolk.cs
++++ b/src/LivingWorld.Net/HostFolk.cs
+@@ -33,18 +33,18 @@ public sealed partial class Host
+         foreach (var g in _guests.Values)
+         {
+             var b = g.Brawl;
+-            foreach (var f in b.Fray.Foes) { var (does, k) = f.Doing switch { FoeDoing.Swinging => (Does.Strike, f.Clock / Combat.TrollSwing), FoeDoing.Reeling => (Does.Reel, f.Clock), FoeDoing.Down => (Does.Down, f.Clock / Combat.TrollDown), FoeDoing.Resting => (Does.Stand, 0), _ => (Does.Walk, 0) }; loose.Add(f.Id); Put(f.Id, Figure.TrollWarrior, SeedOf(f.Id), f.At, f.Facing, does, k); }
++            foreach (var f in b.Fray.Foes) { if (IsBeast(f.Id)) continue; var (does, k) = f.Doing switch { FoeDoing.Swinging => (Does.Strike, f.Clock / Combat.TrollSwing), FoeDoing.Reeling => (Does.Reel, f.Clock), FoeDoing.Down => (Does.Down, f.Clock / Combat.TrollDown), FoeDoing.Resting => (Does.Stand, 0), _ => (Does.Walk, 0) }; loose.Add(f.Id); Put(f.Id, Figure.TrollWarrior, SeedOf(f.Id), f.At, f.Facing, does, k, 1); }
+             foreach (var a in b.Fray.Allies)
+             {
+                 var (look, job) = b.Beside.GetValueOrDefault(a.Id); var (does, k) = a.Doing switch { AllyDoing.Swinging => (Does.Strike, a.Clock / Combat.Of(a.Arm).Seconds), AllyDoing.Reeling => (Does.Reel, a.Clock), AllyDoing.Resting => (Does.Stand, 0), AllyDoing.Leaving => (Does.Walk, 0), _ => (Does.Run, 0) };
+-                ushort seed = SeedOf(a.Id); var figure = Folk.Of(look, job, seed); if (a.Doing is not (AllyDoing.Running or AllyDoing.Leaving) && Folk.Holds(figure) != a.Arm) figure = Folk.With(a.Arm, seed); loose.Add(a.Id); Put(a.Id, figure, seed, a.At, a.Facing, does, k);
++                ushort seed = SeedOf(a.Id); var figure = Folk.Of(look, job, seed); if (a.Doing is not (AllyDoing.Running or AllyDoing.Leaving) && Folk.Holds(figure) != a.Arm) figure = Folk.With(a.Arm, seed); loose.Add(a.Id); Put(a.Id, figure, seed, a.At, a.Facing, does, k, 1);
+             }
+             foreach (var (id, r) in b.Rivals)
+             {
+                 var (does, k) = r.Doing switch { AllyDoing.Swinging => (Does.Strike, r.Clock / Combat.Of(r.Arm).Seconds), AllyDoing.Reeling => (Does.Reel, r.Clock), AllyDoing.Resting => (Does.Stand, 0), _ => (Does.Run, 0) };
+-                loose.Add(id); Put(id, Folk.With(r.Arm, SeedOf(id)), SeedOf(id), r.Goes.At, r.Goes.Facing, does, k);
++                loose.Add(id); Put(id, Folk.With(r.Arm, SeedOf(id)), SeedOf(id), r.Goes.At, r.Goes.Facing, does, k, 1);
+             }
+-            foreach (var (id, c) in b.Chasers) { loose.Add(id); bool reels = _time < c.ReelsUntil; Put(id, Figure.Guard, SeedOf(id), c.At, c.Facing, reels ? Does.Reel : Does.Run, reels ? Combat.Winded - (c.ReelsUntil - _time) : 0); }
++            foreach (var (id, c) in b.Chasers) { loose.Add(id); bool reels = _time < c.ReelsUntil; Put(id, Figure.Guard, SeedOf(id), c.At, c.Facing, reels ? Does.Reel : Does.Run, reels ? Combat.Winded - (c.ReelsUntil - _time) : 0, 1); }
+         }
+         for (int i = 0; i < _now.Count; i++)
+         {
+@@ -55,15 +55,16 @@ public sealed partial class Host
+             else does = w.Fights && _part >= w.Stop ? Does.Fray : w.Works ? Folk.WorkOf(figure) : Does.Stand;
+             Put(w.Id, figure, seed, at, facing, does, through, w.Size > 0 ? w.Size : 1);
+         }
++        SeeWild(Put);
+         // The dead lie as they fell, in what they wore. One who fell this hour is among the walkers still.
+-        foreach (var d in _now.Bodies) { long who = d.Id >= 0 ? d.Id : -1L - (Glimpse.Whole(d.At.X) * 1_000_003L ^ Glimpse.Whole(d.At.Y) & 0xFFFFFF); ushort seed = SeedOf(who); Put(who, Folk.Of(d.Look, d.Job, seed, true), seed, d.At, d.Facing, Does.Fall, 5); }
++        foreach (var d in _now.Bodies) { long who = d.Id >= 0 ? d.Id : -1L - (Glimpse.Whole(d.At.X) * 1_000_003L ^ Glimpse.Whole(d.At.Y) & 0xFFFFFF); ushort seed = SeedOf(who); Put(who, Folk.Of(d.Look, d.Job, seed, true), seed, d.At, d.Facing, Does.Fall, 5, 1); }
+         foreach (var g in _guests.Values)
+         {
+             var arm = g.Deals.Doing is Busy.Fell or Busy.Clear or Busy.Split ? Arm.Axe : g.Deals.Doing == Busy.Raise ? Arm.Hammer : g.Deals.Doing is Busy.Fish or Busy.Hunt ? Arm.Spear : g.Brawl.Arm; ushort seed = SeedOf(-2L - g.Who - (1L << 41), g.Deals.Me.Look); var act = ActOf(g, out float through); var along = g.Stood?.Along ?? default;
+             var does = act != Does.Stand ? act : g.Deals.Doing != Busy.None ? Folk.At(g.Deals.Doing) : g.Gait switch { Gait.Walk => Does.Walk, Gait.Run => Does.Run, Gait.Climb => Does.Climb, _ => Does.Stand };
+             Lay(g.Face, Glimpse.Of(Folk.With(arm, seed), seed, g.At, g.Up, g.Facing, does, through, along, hooded: g.Deals.Me.Hooded), g.At);
+         }
+-        void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size = 1) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size, hooded: key is >= 0 and <= int.MaxValue && _hoods.Contains((int)key)), at);
++        void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size, hooded: key is >= 0 and <= int.MaxValue && _hoods.Contains((int)key)), at);
+         void Lay(long key, Glimpse g, Point at) { var c = ((int)Math.Floor(at.X / Cell), (int)Math.Floor(at.Y / Cell)); if (!_about.TryGetValue(c, out var some)) _about[c] = some = new(); some.Add((key, g, at)); }
+     }
+     /// <summary>Metres a second above which somebody is running, as the game draws it.</summary>
+diff --git a/src/LivingWorld.Net/HostFray.cs b/src/LivingWorld.Net/HostFray.cs
+index bd655a70..a2da8856 100644
+--- a/src/LivingWorld.Net/HostFray.cs
++++ b/src/LivingWorld.Net/HostFray.cs
+@@ -11,6 +11,8 @@ public enum Blow : byte
+     Lands, LandsHard, Slipped, Better,
+     /// <summary>The tree we cut at has come down; there is no wood left where we would cut.</summary>
+     TreeDown, NoTree,
++    /// <summary>Wolves are heard a long way off; and a pack has our scent.</summary>
++    Howls, Hunted,
+ }
+ /// <summary>How a player's body is: health and breath from 0 to 1, the seconds left of an opening, and what the next blow takes of breath and time.</summary>
+ public readonly record struct Body(float Health, float Breath, float Opening, float Costs, float Seconds);
+@@ -114,6 +116,7 @@ public sealed partial class Host
+             _aboutAt = _time; _warriors.Clear();
+             for (int i = 0; i < _now.Count; i++) { ref readonly var w = ref _now.Walkers[i]; if (w.Look != Look.TrollWarrior || _part >= w.FallsAt || !w.At(_part, out var p, out double f, out _)) continue; foreach (var g in _guests.Values) if (Map.Distance(p, g.At) < 60) { _warriors.Add((w.Id, p, f)); break; } }
+         }
++        Wilds(delta);
+         if (_spillDay != Realm.Day) { if (_spillDay >= 0) Realm.FindSpills(); _spillDay = Realm.Day; }
+         int hour = _now.Day * 24 + _now.Hour;
+         foreach (var g in _guests.Values)
+@@ -135,6 +138,7 @@ public sealed partial class Host
+                     case FrayNews.Swished when n.By < 0: missed = b.Fray.SwungWith; way = b.Fray.SwungToward; break;
+                     case FrayNews.FoeStruck or FrayNews.FoeFelled when n.By < 0: Landed(g, n.Harm, n.What == FrayNews.FoeFelled); break;
+                     case FrayNews.Slipped: Tell(g, Blow.Slipped); break;
++                    case FrayNews.FoeKilled when IsBeast(n.Foe): if (n.By < 0) Landed(g, n.Harm, true); Killed(g, n.Foe, n.At, n.Facing, n.By); break;
+                     case FrayNews.FoeKilled when n.By >= 0: Dies(n.Foe, n.At, n.Facing, true); Realm.SlainBy(n.By, n.Foe, me); g.Deals.Say($"{Realm.Souls[n.By].Name} brings the troll down."); break;
+                     case FrayNews.FoeKilled: Landed(g, n.Harm, true); Slain(g, n.Foe, n.At, n.Facing); break;
+                     case FrayNews.AllyDown: bool dies = Realm.Struck(n.By, me); b.Beside.Remove(n.By); Dies(n.By, n.At, n.Facing, dies); g.Deals.Say($"{Realm.Souls[n.By].Name} is struck down."); break;
+@@ -297,7 +301,7 @@ public sealed partial class Host
+     readonly Dictionary<(Settler By, Settler To), double> _forTheVillage = new();
+     bool Recently(Settler by, Settler to) => _began.TryGetValue((by, to), out double at) && _time - at < Duel.Began;
+ 
+-    void Slain(Guest g, int troll, Point at, double facing) { Dies(troll, at, facing, true); long had = Realm.Slay(g.Deals.Me, troll); g.Deals.Say(had > 0 ? $"The troll is down. It had {had:N0} coins on it." : "The troll is down."); }
++    void Slain(Guest g, int troll, Point at, double facing) { if (IsBeast(troll)) { Killed(g, troll, at, facing, -1); return; } Dies(troll, at, facing, true); long had = Realm.Slay(g.Deals.Me, troll); g.Deals.Say(had > 0 ? $"The troll is down. It had {had:N0} coins on it." : "The troll is down."); }
+ 
+     void Down(Guest g, Guest? by, int troll)
+     {
+@@ -335,7 +339,8 @@ public sealed partial class Host
+             g.Deals.Say(to.Say + (_o.Falls == Falls.Nothing ? "" : " What else you had on you lies where you fell.")); return;
+         }
+         var place = Realm.PlaceAt(g.At, 1e9)!; string lost = _o.Falls == Falls.Nothing ? "" : _o.Falls == Falls.Goods ? "Your coins and goods lie where you fell. " : "All you had on you lies where you fell. ";
+-        if (b.DownBy >= 0) { var (where, coins, food) = Realm.Beaten(me, b.DownBy, g.At); place = where; lost = coins > 0 && food > 0 ? $"The trolls took {coins:N0} coins and your food. " : coins > 0 ? $"The trolls took {coins:N0} coins. " : food > 0 ? "The trolls took your food. " : ""; } else me.ComeRound();
++        if (IsBeast(b.DownBy)) { var (where, meat) = Realm.Mauled(me, b.DownBy, g.At); place = where; lost = meat > 0 ? "The wolves had the meat out of your pack. " : ""; }
++        else if (b.DownBy >= 0) { var (where, coins, food) = Realm.Beaten(me, b.DownBy, g.At); place = where; lost = coins > 0 && food > 0 ? $"The trolls took {coins:N0} coins and your food. " : coins > 0 ? $"The trolls took {coins:N0} coins. " : food > 0 ? "The trolls took your food. " : ""; } else me.ComeRound();
+         b.DownAt = -1; b.HitBy = null; b.Fray.Foes.Clear(); b.Fray.Allies.Clear(); b.Beside.Clear(); var spot = place.Centre; if (Map.Distance(spot, g.At) < Aside) { double way = 2 * Math.PI * _dice.NextDouble(); spot = Enumerable.Range(0, 16).Select(i => new Point(g.At.X + Aside * Math.Cos(way + i * Math.PI / 8), g.At.Y + Aside * Math.Sin(way + i * Math.PI / 8))).Where(p => !Realm.Land.Wet(p) && !Solid(p)).DefaultIfEmpty(spot).First(); }
+         Move(g, Clear(spot)); g.Deals.Say($"You come round in {place.Name}, where they carried you. {lost}Time mends a wound, and herbs help.");
+     }
+@@ -378,8 +383,8 @@ public sealed partial class Host
+ 
+     void Nerves(Guest g)
+     {
+-        var b = g.Brawl; var fray = b.Fray; var me = g.Deals.Me; int trolls = fray.Foes.Count(f => f.Doing != FoeDoing.Leaving); if (trolls == 0) return; int folk = With(g);
+-        foreach (var f in fray.Foes) if (f.Doing == FoeDoing.Coming && Realm.LosesHeart(f.Id, f.Health / (double)Combat.TrollHealth, Math.Max(0, trolls - 1), me, b.Arm, folk, f.Home)) { f.Doing = FoeDoing.Leaving; f.Clock = 0; f.Wary = Combat.LeavesAlone; }
++        var b = g.Brawl; var fray = b.Fray; var me = g.Deals.Me; int trolls = Weigh(fray), foes = fray.Foes.Count(f => f.Doing != FoeDoing.Leaving); if (trolls == 0) return; int folk = With(g); NerveOfBeasts(g);
++        foreach (var f in fray.Foes) if (!IsBeast(f.Id) && f.Doing == FoeDoing.Coming && Realm.LosesHeart(f.Id, f.Health / (double)Combat.TrollHealth, Math.Max(0, foes - 1), me, b.Arm, folk, f.Home)) { f.Doing = FoeDoing.Leaving; f.Clock = 0; f.Wary = Combat.LeavesAlone; }
+         // Everybody who can see it makes up their own mind: to help, to keep away, or to run. Those in it may think again.
+         var beside = fray.Allies.Where(a => a.Stands).Select(a => a.Id).ToList(); var look = new List<(int Id, Point At, double Facing, Look Look, Job Job, double Far)>();
+         for (int i = 0; i < _now.Count; i++)
+@@ -404,7 +409,7 @@ public sealed partial class Host
+     void Meet(Brawl b)
+     {
+         if (b.Fray.Foes.Count == 0 && b.Fray.Allies.Count == 0 && b.Chasers.Count == 0 && b.Rivals.Count == 0) return; var here = new HashSet<int>(); for (int i = 0; i < _now.Count; i++) here.Add(_now.Walkers[i].Id);
+-        b.Fray.Foes.RemoveAll(f => !here.Contains(f.Id)); b.Fray.Allies.RemoveAll(a => !here.Contains(a.Id)); foreach (int id in b.Chasers.Keys.Where(id => !here.Contains(id)).ToList()) b.Chasers.Remove(id);
++        b.Fray.Foes.RemoveAll(f => !IsBeast(f.Id) && !here.Contains(f.Id)); b.Fray.Allies.RemoveAll(a => !here.Contains(a.Id)); foreach (int id in b.Chasers.Keys.Where(id => !here.Contains(id)).ToList()) b.Chasers.Remove(id);
+         foreach (int id in b.Rivals.Keys.Where(id => !here.Contains(id)).ToList()) b.Rivals.Remove(id);
+     }
+ 
+diff --git a/src/LivingWorld.Net/HostPeople.cs b/src/LivingWorld.Net/HostPeople.cs
+index c9a0e17d..6533cf37 100644
+--- a/src/LivingWorld.Net/HostPeople.cs
++++ b/src/LivingWorld.Net/HostPeople.cs
+@@ -27,7 +27,7 @@ public sealed partial class Host
+             who.Lodges = false; who.ComeRound();       // if they left while they lay there
+         }
+         int self = Realm.Settlers.ToList().IndexOf(who); var guest = new Guest { Peer = peer, Line = _knocked[peer].Line!, Id = id, Who = self, At = at, Secret = secret, Deals = new Dealings(_frames, who) { Yards = _yards, Who = self }, Brawl = new Brawl { Fray = new Fray(who) { Winds = true }, HeldUntil = stocks > 0 ? _time + stocks : 0 } };
+-        guest.Deals.ShutIn = () => ShutIn(guest); guest.Deals.ClimbOut = () => ClimbOut(guest); guest.Deals.Demand = id => Demand(guest, id);
++        guest.Deals.Roams = RoamsAt; guest.Deals.ShutIn = () => ShutIn(guest); guest.Deals.ClimbOut = () => ClimbOut(guest); guest.Deals.Demand = id => Demand(guest, id);
+         guest.Deals.Free = _o.FreeBuilding; guest.Deals.Standing = (p, yard) => YardFor(guest, yard) is var y && y.Lots.Refusal(Aimed(y, p)) != null; guest.Deals.PutUp = (p, yard) => PutUp(guest, YardFor(guest, yard), new(Hand.Put, yard, Array.IndexOf(Yards.Names, p.Piece), p.X, p.Z, p.Floor, p.Turns)); return guest;
+     }
+ 
+diff --git a/src/LivingWorld.Net/HostWild.cs b/src/LivingWorld.Net/HostWild.cs
+new file mode 100644
+index 00000000..493111fd
+--- /dev/null
++++ b/src/LivingWorld.Net/HostWild.cs
+@@ -0,0 +1,137 @@
++using LivingWorld.Sim;
++namespace LivingWorld.Net;
++
++// Wolves and boar among several players. Where they are, how many, how hungry, and whether they come for somebody is the land's own business
++// (RealmWolves.cs), and how they fight is Fray's. This part walks them from where they were to where they are, the same for everybody who
++// sees them. A pack that comes, comes for one player; whoever stands by them can help.
++public sealed partial class Host
++{
++    /// <summary>One of them near a player: where it stands just now, and where it has a mind to be.</summary>
++    sealed class Roamer { public int Id, Pack; public Point At, Home; public double Facing, Drawn, Pace, Bolts, Size; public bool Gone; public bool Wolf => Realm.IsWolf(Id); }
++    readonly Dictionary<int, Roamer> _roam = new();
++    /// <summary>Which player a pack has made up its mind to come for, and until when one that has not will not think of it again.</summary>
++    readonly Dictionary<int, Guest> _hunts = new(); readonly Dictionary<int, double> _shy = new();
++    readonly List<(int Id, Point At, double Facing, double Size, double Since, int Until)> _carcasses = new();
++    int _roamHour = -1; double _mindAt; bool _roamed;
++    /// <summary>As when playing alone: how far off they are kept up with, how near a pack takes notice of somebody, how near they let anybody come whom they do not want, and how far their howling carries.</summary>
++    const double KeepsUp = 420, Scents = 75, Shies = 24, Carries = 2200;
++
++    static bool IsBeast(int id) => Realm.IsWolf(id) || Realm.IsBoar(id);
++    /// <summary>What those in a fight amount to, in trolls, for whoever is thinking of joining it.</summary>
++    static int Weigh(Fray fray) => (int)Math.Ceiling(fray.Foes.Where(f => f.Doing != FoeDoing.Leaving).Sum(f => f.Breed == Breed.Wolf ? 0.35 : f.Breed == Breed.Boar ? 0.5 : 1));
++    /// <summary>Whether a beast could go for them at all.</summary>
++    bool AtLarge(Guest g) => g.Deals.Me.Health > 0 && !g.Brawl.Rooted(_time) && g.Up < OutOfReach && !Solid(g.At);
++
++    /// <summary>Carries them on. The gate is held, and the fights come after.</summary>
++    void Wilds(double delta)
++    {
++        if (!Realm.Wolves || _guests.Count == 0) return; int hour = _now.Day * 24 + _now.Hour;
++        if (hour != _roamHour || _guests.Values.Any(g => Map.Distance(g.At, g.WildAt) > 80)) LookForWild(hour);
++        if (_time >= _mindAt) { _mindAt = _time + 0.7; Minds(); }
++        foreach (var r in _roam.Values.ToArray())
++        {
++            if (_guests.Values.FirstOrDefault(g => g.Brawl.Fray.Find(r.Id) != null)?.Brawl.Fray.Find(r.Id) is { } foe) { r.At = foe.At; r.Facing = foe.Facing; r.Pace = delta > 0 ? r.Pace * 0.7 + 0.3 * Math.Max(0, foe.Walked - r.Drawn) / delta : 0; r.Drawn = foe.Walked; if (!r.Wolf) r.Home = foe.At; continue; }
++            r.Drawn = 0; var near = _guests.Values.MinBy(g => Map.Distance(g.At, r.At))!; double far = Map.Distance(r.At, near.At); if (r.Gone && far > 130) { _roam.Remove(r.Id); continue; }
++            // With nobody to see it, it is simply where it means to be.
++            if (far > Protocol.SeesPeople + 40 && !_hunts.ContainsKey(r.Pack)) { r.At = r.Home; r.Pace = 0; r.Bolts = 0; continue; }
++            double away = Math.Atan2(r.At.Y - near.At.Y, r.At.X - near.At.X), pace = 1.6; var to = r.Home;
++            if (r.Wolf && _hunts.TryGetValue(r.Pack, out var prey))
++            {
++                // They come on together and spread out, and those there is no room for go round and wait.
++                double gap = Map.Distance(r.At, prey.At); if (gap < Breed.Wolf.Notice * 0.75 && prey.Brawl.Fray.Join(r.Id, r.At, r.Facing, Breed.Wolf)) { prey.Deals.Do("close", _time); continue; }
++                double a = r.Id * 2.4 + _time * 0.45 * (r.Id % 2 == 0 ? 1 : -1), off = gap > 26 ? 0 : 9; to = new Point(prey.At.X + off * Math.Cos(a), prey.At.Y + off * Math.Sin(a)); pace = 6.5;
++            }
++            else if (!r.Wolf && AtLarge(near) && far < Breed.Boar.Notice && (r.Bolts > 0 ? far < 2.6 : Realm.BoarStands(r.Id)) && near.Brawl.Fray.Join(r.Id, r.At, away + Math.PI, Breed.Boar)) { near.Deals.Do("close", _time); continue; }
++            else if (r.Wolf ? far < Shies : r.Bolts > 0 || far < 10.5 && !Realm.BoarStands(r.Id)) { if (!r.Wolf && r.Bolts <= 0) r.Bolts = 5; to = new Point(r.At.X + 20 * Math.Cos(away), r.At.Y + 20 * Math.Sin(away)); pace = r.Wolf ? 5 : 6.4; }
++            else if (Map.Distance(r.At, r.Home) > 25) pace = r.Wolf ? 4.5 : 3;
++            if (r.Bolts > 0 && (r.Bolts -= delta) <= 0) { r.Home = r.At; r.Bolts = 0; }
++            Goes(r, to, pace * delta, delta);
++        }
++        _carcasses.RemoveAll(c => c.Until <= hour);
++    }
++    void LookForWild(int hour)
++    {
++        bool turned = hour != _roamHour; _roamHour = hour; var here = new HashSet<int>();
++        foreach (var g in _guests.Values)
++        {
++            g.WildAt = g.At;
++            foreach (var c in Realm.Creatures(g.At, KeepsUp, _now.Hour))
++            {
++                if (!here.Add(c.Id)) continue; if (_roam.TryGetValue(c.Id, out var r)) { if (r.Wolf) r.Home = c.At; r.Gone = false; r.Size = c.Size; }
++                else _roam[c.Id] = new Roamer { Id = c.Id, Pack = c.Pack, At = c.At, Home = c.At, Size = c.Size, Facing = c.Id * 2.4 % (2 * Math.PI) };
++            }
++            if (turned && _roamed && _now.Hour is < 5 or >= 20 && hour >= g.HowledAt + 2 && Realm.NearestPack(g.At, _now.Hour) < Carries) { g.HowledAt = hour; Tell(g, Blow.Howls); }
++        }
++        _roamed = true;
++        // One that the land now has elsewhere walks off, and is let go once it is out of sight.
++        foreach (var r in _roam.Values) if (!here.Contains(r.Id) && !r.Gone) { r.Gone = true; var near = _guests.Values.MinBy(g => Map.Distance(g.At, r.At))!; double a = Math.Atan2(r.At.Y - near.At.Y, r.At.X - near.At.X); r.Home = new Point(r.At.X + 200 * Math.Cos(a), r.At.Y + 200 * Math.Sin(a)); }
++    }
++    void Goes(Roamer r, Point to, double step, double delta)
++    {
++        double dx = to.X - r.At.X, dy = to.Y - r.At.Y, d = Math.Sqrt(dx * dx + dy * dy); r.Pace = 0; if (d < 0.7 || step <= 0) return; step = Math.Min(step, d); double way = Math.Atan2(dy, dx);
++        foreach (double turn in new[] { 0, 0.7, -0.7, 1.4, -1.4 })
++        {
++            double c = Math.Cos(way + turn), s = Math.Sin(way + turn); var next = new Point(r.At.X + step * c, r.At.Y + step * s); if (Realm.Land.Wet(next) && !Realm.Land.Wet(r.At) || !Open(r.At, new Point(next.X + 0.6 * c, next.Y + 0.6 * s))) continue;
++            r.Facing += Turn(r.Facing, way + turn) * Math.Min(1, delta * 7); r.At = next; r.Pace = step / delta; return;
++        }
++    }
++
++    /// <summary>Whether each pack near somebody has a mind to come for them, now and then thought over again.</summary>
++    void Minds()
++    {
++        foreach (var gone in _hunts.Where(h => !_guests.ContainsValue(h.Value) || !AtLarge(h.Value)).Select(h => h.Key).ToList()) _hunts.Remove(gone);
++        foreach (var pack in _roam.Values.Where(r => r.Wolf && !r.Gone).GroupBy(r => r.Pack))
++        {
++            var all = pack.ToList(); if (_hunts.TryGetValue(pack.Key, out var prey)) { if (all.Min(r => Map.Distance(r.At, prey.At)) > Scents) _hunts.Remove(pack.Key); continue; }
++            if (_shy.GetValueOrDefault(pack.Key) > _time) continue; bool thought = false;
++            foreach (var g in _guests.Values.Where(AtLarge).Select(g => (g, far: all.Min(r => Map.Distance(r.At, g.At)))).Where(x => x.far <= Scents).OrderBy(x => x.far).Select(x => x.g))
++            {
++                thought = true; var near = all.MinBy(r => Map.Distance(r.At, g.At))!; int mates = all.Count(r => Map.Distance(r.At, near.At) < 30) - 1; if (!Realm.WolfComes(near.Id, 1, mates, g.Deals.Me, g.Brawl.Arm, Backers(g), g.At, _now.Hour)) continue;
++                _hunts[pack.Key] = g; Tell(g, Blow.Hunted); g.Deals.Say($"Wolves. {(mates == 0 ? "One, and it has" : $"{mates + 1} of them, and they have")} your scent."); break;
++            }
++            if (thought && !_hunts.ContainsKey(pack.Key)) _shy[pack.Key] = _time + 3;
++        }
++        foreach (int id in _hunts.Keys.Where(id => !_roam.Values.Any(r => r.Wolf && r.Pack == id)).ToList()) _hunts.Remove(id);
++    }
++    /// <summary>People close enough for a wolf to think of them as with the player. It does not ask who is one.</summary>
++    int Backers(Guest g)
++    {
++        int n = _guests.Values.Count(o => o != g && o.Brawl.DownAt < 0 && Map.Distance(o.At, g.At) < Company);
++        for (int i = 0; i < _now.Count; i++) { ref readonly var w = ref _now.Walkers[i]; if (w.Look is not (Look.Troll or Look.TrollWarrior or Look.Child) && _part < w.FallsAt && w.At(_part, out var p, out _, out _) && Map.Distance(p, g.At) < Company) n++; }
++        return n;
++    }
++    /// <summary>In a fight each thinks again as it is hurt and as the others fall. When one of a pack has had enough, so have the rest before long.</summary>
++    void NerveOfBeasts(Guest g)
++    {
++        int folk = -1;
++        foreach (var f in g.Brawl.Fray.Foes)
++        {
++            if (f.Breed != Breed.Wolf || f.Doing is FoeDoing.Leaving or FoeDoing.Swinging || !_roam.TryGetValue(f.Id, out var r)) continue; int mates = _roam.Values.Count(o => o.Wolf && o.Pack == r.Pack && o.Id != r.Id && Map.Distance(o.At, r.At) < 30); if (folk < 0) folk = Backers(g);
++            if (!Realm.WolfGoes(f.Id, f.Health / (double)f.Breed.Health, mates, g.Deals.Me, g.Brawl.Arm, folk, g.At, _now.Hour)) continue; f.Doing = FoeDoing.Leaving; f.Clock = 0; f.Wary = 20; if (f.Hurt && mates > 0) continue;
++            if (_hunts.Remove(r.Pack)) { _shy[r.Pack] = _time + 40; g.Deals.Say("The wolves have had enough."); }
++        }
++    }
++
++    /// <summary>One is dead, by a player's hand or by that of somebody who came to their side.</summary>
++    void Killed(Guest g, int id, Point at, double facing, int by)
++    {
++        bool wolf = Realm.IsWolf(id); double size = _roam.Remove(id, out var r) ? r.Size : 1; _carcasses.Add((id, at, facing, size, _time, _now.Day * 24 + _now.Hour + 10));
++        if (by >= 0) { Realm.KilledBy(by, id); g.Deals.Say($"{Realm.Souls[by].Name} kills the {(wolf ? "wolf" : "boar")}."); return; }
++        if (Realm.Kill(g.Deals.Me, id) is not { } got) return; string level = ""; if (got.Level > 0) { level = $" You are getting better at hunting (level {got.Level})."; Tell(g, Blow.Better); }
++        g.Deals.Say(wolf ? $"The wolf is dead.{(got.Hide > 0 ? " You take its skin." : "")}{(got.Place >= 0 ? $" {Realm.Places[got.Place].Name} would pay for that: ask at the well." : "")}{level}" : $"The boar is dead. {(got.Meat + got.Hide > 0 ? $"You take {got.Meat} meat and {got.Hide} hide." : "You cannot carry any of it.")}{level}");
++    }
++    /// <summary>Where one is that somebody follows, if it is near enough to anybody to be kept up with.</summary>
++    Point? RoamsAt(int id) => _roam.TryGetValue(id, out var r) ? r.At : null;
++
++    /// <summary>What there is of them to be seen at this moment, for whoever writes down who is about.</summary>
++    void SeeWild(Action<long, Figure, ushort, Point, double, Does, double, double> put)
++    {
++        foreach (var r in _roam.Values)
++        {
++            Foe? foe = null; foreach (var g in _guests.Values) if ((foe = g.Brawl.Fray.Find(r.Id)) != null) break;
++            var (does, k) = foe?.Doing switch { FoeDoing.Swinging => (Does.Strike, foe.Clock / foe.Breed.Swing), FoeDoing.Reeling => (Does.Reel, foe.Clock), FoeDoing.Down => (Does.Down, foe.Clock / foe.Breed.Down), _ => (r.Pace > 2.8 ? Does.Run : r.Pace > 0.3 ? Does.Walk : Does.Stand, 0) };
++            put(r.Id, r.Wolf ? Figure.Wolf : Figure.Boar, SeedOf(r.Id), r.At, r.Facing, does, k, r.Size);
++        }
++        foreach (var c in _carcasses) put(c.Id, Realm.IsWolf(c.Id) ? Figure.Wolf : Figure.Boar, SeedOf(c.Id), c.At, c.Facing, Does.Fall, _time - c.Since, c.Size);
++    }
++}
+diff --git a/src/LivingWorld.Net/Protocol.cs b/src/LivingWorld.Net/Protocol.cs
+index b1ce9929..96e15e4e 100644
+--- a/src/LivingWorld.Net/Protocol.cs
++++ b/src/LivingWorld.Net/Protocol.cs
+@@ -22,7 +22,7 @@ public static class Protocol
+     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
+     /// <summary>The longest password a land can have, in letters.</summary>
+     public const int PasswordAtMost = 64;
+-    const int Version = 24;
++    const int Version = 25;
+     /// <summary>How many of the last steps a player's game tells of each time.</summary>
+     internal const int Steps = 6;
+ 
+diff --git a/src/LivingWorld.Server/Program.cs b/src/LivingWorld.Server/Program.cs
+index ea9f7f3f..2b625cea 100644
+--- a/src/LivingWorld.Server/Program.cs
++++ b/src/LivingWorld.Server/Program.cs
+@@ -1,7 +1,7 @@
+ using LivingWorld.Net;
+ 
+ // The shared land, without a window.  --port 24610  --seed 1  --years 5  --hour-seconds 600  --land file
+-var o = new HostOptions();
++var o = new HostOptions { Wolves = true };
+ for (int i = 0; i + 1 < args.Length; i += 2)
+     switch (args[i])
+     {
+diff --git a/tests/LivingWorld.Net.Tests/SharedFights.cs b/tests/LivingWorld.Net.Tests/SharedFights.cs
+index 6fd1cbc2..126155a5 100644
+--- a/tests/LivingWorld.Net.Tests/SharedFights.cs
++++ b/tests/LivingWorld.Net.Tests/SharedFights.cs
+@@ -344,4 +344,60 @@ public class SharedFights
+         a.Do("heart:land"); Assert.True(Until(host, both, () => a.Aims.Heart == "land", 3)); Assert.Equal("land", a.Aims.Foremost!.Id); Assert.Equal("", b.Aims.Heart); a.Do("heart:nonsense"); Until(host, both, () => false, 1); Assert.Equal("land", ann.HeartOn);
+         a.Do("heart:land"); Assert.True(Until(host, both, () => a.Aims.Heart == "", 3)); ann.Take(Stuff.Plank, Realm.PlanksForAHut); Assert.True(Until(host, both, () => a.Aims.Long.First(x => x.Id == "roof").Rungs[0].Done, 8));
+     }
++
++    /// <summary>A hungry pack comes for one player, and both see it. The other can strike at it too. A skin, a dead wolf on the ground and pay from the village come of it.</summary>
++    [Fact]
++    public void APackComesForOneAndBothCanFightIt()
++    {
++        var (host, a, b, both, ann, bob) = Pair(); using var h = host; using var x = a; using var y = b; var r = host.Realm; r.Wolves = true; typeof(Realm).GetMethod("WolvesDay", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(r, null);
++        var said = new List<string>(); a.Told += said.Add; b.Told += said.Add; int hunted = 0; a.Felt += w => { if (w == Blow.Hunted) hunted++; }; b.Felt += w => { if (w == Blow.Hunted) hunted++; }; b.Do("arm"); Assert.True(Until(host, both, () => b.Stands.Arm == Arm.Axe));
++        var village = r.Places.Where(p => p.Living).OrderByDescending(p => p.Treasury).First(); var pack = r.Packs.Where(p => p.Wolves.Count >= 3).OrderBy(p => Map.Distance(p.At, village.Centre)).First(); pack.Fed = 0; pack.Robbed = village.Id; village.Wolfed = 3; int many = pack.Wolves.Count;
++        var stand = Near(host, pack); Place(host, a, stand); Place(host, b, new(stand.X + 1.5, stand.Y)); bool Sees(Visit v) => v.About.Values.Count(s => s.Figure == Figure.Wolf) == many; Assert.True(Until(host, both, () => Sees(a) && Sees(b), 5)); Assert.True(Until(host, both, () => hunted == 1, 10)); Assert.True(Until(host, both, () => said.Any(t => t.Contains("they have your scent")), 3));
++        // Both strike at whichever is nearest. They are kept on their feet, since this is not about how well they fight.
++        double[] next = { 0, 0 }; bool fell = false; void Hacks()
++        {
++            foreach (var (v, i, who) in new[] { (a, 0, ann), (b, 1, bob) })
++            {
++                who.Restore(100); if (v.About.Values.Any(s => s is { Figure: Figure.Wolf, Does: Does.Fall })) fell = true; if (v.Clock() < next[i] || v.About.Values.Where(s => s.Figure == Figure.Wolf && s.Does != Does.Fall && Map.Distance(new(s.X, s.Y), v.At) < 2.6).OrderBy(s => Map.Distance(new(s.X, s.Y), v.At)).Cast<Seen?>().FirstOrDefault() is not { } wolf) continue;
++                next[i] = v.Clock() + 0.3; v.Strike((float)Math.Atan2(wolf.Y - v.At.Y, wolf.X - v.At.X));
++            }
++        }
++        Assert.True(Until(host, both, () => { Hacks(); return ann.WolvesKilled + bob.WolvesKilled > 0 && fell; }, 60), $"{string.Join(" / ", said)}"); Assert.Equal(many - ann.WolvesKilled - bob.WolvesKilled, pack.Wolves.Count); Assert.Equal(ann.WolvesKilled + bob.WolvesKilled, ann.Has(Ware.Hide) + bob.Has(Ware.Hide));
++        // What the village owes for it is had at its well, once.
++        var (killer, hers) = ann.WolvesKilled > 0 ? (a, ann) : (b, bob); var well = Of<Frame>(host, "_now").Works.Where(w => w.Plan == "well").MinBy(w => Map.Distance(w.Place.At, village.Centre))!.Place.At; hers.Restore(100); village.Treasury += 2000; long had = hers.Coins; Assert.True(r.WolfReward(hers, village.Id) > 0);
++        // On whichever side of the well no stall is nearer.
++        bool Asks() => killer.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id == "wolfpay") == true; Assert.Contains(Enumerable.Range(0, 12), i =>
++        {
++            killer.Do("close"); Place(host, killer, new(well.X + 3 * Math.Cos(i), well.Y + 3 * Math.Sin(i))); Until(host, both, () => false, 0.4); killer.Do("use"); if (!Until(host, both, () => killer.Page != null, 0.5)) return false;
++            killer.Do("jobs"); return Until(host, both, Asks, 0.5);
++        });
++        killer.Do("wolfpay"); Assert.True(Until(host, both, () => hers.Coins > had, 3)); Assert.Equal(0, r.WolfReward(hers, village.Id));
++    }
++
++    /// <summary>Dry ground a pack takes notice of.</summary>
++    static Point Near(Host host, Pack pack)
++    {
++        var r = host.Realm; var den = r.Creatures(pack.At, 1600, Of<Frame>(host, "_now").Hour).First(c => c.Pack == pack.Id).At; bool Good(Point p) => !r.Land.Wet(p) && !r.Land.Wet(new(p.X + 2, p.Y));
++        return Enumerable.Range(0, 24).Select(i => new Point(den.X + 35 * Math.Cos(i * 0.26), den.Y + 35 * Math.Sin(i * 0.26))).First(Good);
++    }
++
++    /// <summary>Whoever is pulled down comes round among people, without the meat they had, and the pack leaves them be.</summary>
++    [Fact]
++    public void WhoeverThePackPullsDownIsCarriedHome()
++    {
++        var (host, a, b, both, ann, _) = Pair(); using var h = host; using var x = a; using var y = b; var r = host.Realm; r.Wolves = true; typeof(Realm).GetMethod("WolvesDay", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(r, null);
++        var said = new List<string>(); a.Told += said.Add; bool down = false; a.Felt += w => { if (w == Blow.Down) down = true; }; ann.Take(Ware.Meat, 3); var pack = r.Packs.Where(p => p.Wolves.Count >= 3).OrderBy(p => Map.Distance(p.At, r.Places.First(p => p.Living).Centre)).First(); pack.Fed = 0;
++        var stand = Near(host, pack); Place(host, a, stand); var health = typeof(Settler).GetProperty("Health")!; Assert.True(Until(host, both, () => { if (!down) health.SetValue(ann, 1); return down; }, 40), string.Join(" / ", said));
++        Assert.True(Until(host, both, () => said.Any(t => t.Contains("The wolves had the meat out of your pack")), 10), string.Join(" / ", said)); Assert.Equal(0, ann.Has(Ware.Meat)); Assert.True(ann.Health > 0); Assert.True(Until(host, both, () => Map.Distance(a.At, stand) > 100, 5)); Assert.Empty(Of<System.Collections.IDictionary>(host, "_hunts"));
++    }
++
++    [Fact]
++    public void ABoarIsFollowedByItsTracks()
++    {
++        var (host, a, b, both, ann, bob) = Pair(); using var h = host; using var x = a; using var y = b; var r = host.Realm; r.Wolves = true; string? told = null; a.Told += t => told = t;
++        var village = r.Places.First(p => p.Living).Centre; var boar = r.Creatures(village, 2500, 12).Where(c => Realm.IsBoar(c.Id) && r.BoarStands(c.Id)).OrderBy(c => Map.Distance(c.At, village)).First(); var from = Enumerable.Range(0, 24).Select(i => new Point(boar.At.X + 60 * Math.Cos(i * 0.26), boar.At.Y + 60 * Math.Sin(i * 0.26))).First(p => !r.Land.Wet(p)); Place(host, a, from); Until(host, both, () => false, 0.5);
++        a.Do("hunt"); Assert.True(Until(host, both, () => a.Stands.Way == "Boar tracks", 3), told); Assert.True(Map.Distance(a.Stands.To, boar.At) < 40); Assert.Contains("They lead", told); Assert.Equal(Busy.None, a.Stands.Doing);
++        Place(host, a, new(boar.At.X + 5, boar.At.Y)); bool struck = false; a.Felt += w => { if (w == Blow.Struck) struck = true; }; Assert.True(Until(host, both, () => { ann.Restore(100); return struck; }, 15)); Assert.Contains(a.About.Values, s => s.Figure == Figure.Boar); Assert.Equal("", a.Stands.Way);
++    }
+ }
++file static class Clocks { static readonly System.Diagnostics.Stopwatch All = System.Diagnostics.Stopwatch.StartNew(); public static double Clock(this Visit _) => All.Elapsed.TotalSeconds; }
+-- 
+2.43.0
+

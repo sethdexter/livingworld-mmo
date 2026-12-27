@@ -2,6 +2,21 @@
 
 One town of 10,000 people, its farms, two bridges and a troll clan, simulated hour by hour and shown in Godot. It is one continuous map with no zones. The simulation is plain C# with no engine code in it, so the same library can later run on a server.
 
+## Work on it from any computer
+
+    git clone https://github.com/sethdexter/livingworld-mmo.git
+
+Then see [Run it from the code](#run-it-from-the-code). Pull before you start and push when you stop.
+
+| Folder | Holds |
+| --- | --- |
+| `src`, `tests`, `godot`, `tools` | the game |
+| `assets` | the art as it was made; `tools/sync_kit.sh` and `tools/sync_figures.sh` copy it into the game |
+| `design` | the design decisions |
+| `project` | patches, notes, test runs and screenshots from the work so far, kept as a record |
+
+Not in git, because they can be fetched or made again: the Godot editor, the .NET SDK and built games.
+
 ## See it on Windows
 
 Unzip `LivingWorld-windows.zip` and run `LivingWorld.exe` in the `Living World` folder. Nothing needs installing.

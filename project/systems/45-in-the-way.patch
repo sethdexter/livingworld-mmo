@@ -1,0 +1,479 @@
+From 14b087fe2d22ca1b974e15e26a48be44607f493e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 01:40:28 +0000
+Subject: [PATCH] Building in somebody's way costs them work, and they answer
+ it
+
+A household whose way from its door to the well is made longer by what a
+played person has built loses that share of its working day, reckons it up,
+asks, goes to the village when its patience is out, and pulls down what is in
+its way when it is owed what the pulling down would cost. Shut in, it does
+not wait. Troll young carry a size for drawing.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                        |  20 +++-
+ godot/MainStone.cs                       |  17 ++-
+ src/LivingWorld.Sim/Frames.cs            |   1 +
+ src/LivingWorld.Sim/Realm/RealmBuilt.cs  |  17 ++-
+ src/LivingWorld.Sim/Realm/RealmFrames.cs |   2 +-
+ src/LivingWorld.Sim/Realm/RealmGround.cs |   2 +-
+ src/LivingWorld.Sim/Realm/RealmPlayer.cs |   3 +-
+ src/LivingWorld.Sim/Realm/RealmWays.cs   | 137 +++++++++++++++++++++++
+ src/LivingWorld.Sim/Realm/RealmWork.cs   |   2 +-
+ src/LivingWorld.Sim/Realm/Streets.cs     |  35 ++++++
+ tests/LivingWorld.Tests/Ways.cs          |  70 ++++++++++++
+ 11 files changed, 296 insertions(+), 10 deletions(-)
+ create mode 100644 src/LivingWorld.Sim/Realm/RealmWays.cs
+ create mode 100644 tests/LivingWorld.Tests/Ways.cs
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index a2d7f576..7863e4d5 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -495,7 +495,7 @@ public partial class RealmMain
+                 case "rob": deed = _frames.Rob(me, N(2), at, Part, _frame); break;
+                 case "steal": deed = _frames.Steal(me, N(2), 5, at, Part, _frame); break;
+                 case "kill": deed = _frames.Kill(me, N(2), at, Part, _frame); if (deed is { Done: true }) { _dead.Add(N(2)); next = ""; } break;
+-                default: say = LandDo(w[1], N, at) ?? ShopDo(w[1], N, at) ?? MusterDo(w[1], N, at) ?? GuildDo(w[1], N) ?? StoneDo(w[1], at) ?? ""; break;
++                default: say = LandDo(w[1], N, at) ?? ShopDo(w[1], N, at) ?? MusterDo(w[1], N, at) ?? GuildDo(w[1], N) ?? StoneDo(w[1], N, at) ?? ""; break;
+             }
+         }, wait: true);
+         if (arm is { } a) TakeUp(a);
+@@ -576,6 +576,24 @@ public partial class RealmMain
+             Point[]? patch = null; for (int i = 0; i < 600 && patch == null; i++) { var p = new Point(place.Centre.X + (10 + i * 0.2) * Math.Cos(i * 2.4), place.Centre.Y + (10 + i * 0.2) * Math.Sin(i * 2.4)); var all = Enumerable.Range(0, 16).Select(k => new Point(Math.Round(p.X / 2) * 2 + 1 + 2 * (k % 4), Math.Round(p.Y / 2) * 2 + 1 + 2 * (k / 4))).ToArray(); if (all.All(c => _realm.WhyNotBuild(_self, c) == null && _realm.GroundRent(c) > 0)) patch = all; }
+             Check(patch != null, "there is room to build inside the village"); if (patch == null) return; To(patch[0]); await Frames(5); long purse = _self.Coins; _realm.SetBuilt(_self, patch); for (int h = 0; h < 72; h++) Hour(); var stead = _realm.SteadOf(_self);
+             Check(stead is { Rent: > 0 } && _self.Coins < purse, $"16 squares {Map.Distance(patch[0], place.Centre):0} m from the well of {place.Name} cost {stead?.Rent:0.00} a day, {purse - _self.Coins} paid in three days"); Open("mine"); await Snap("00k-ground-rent"); ClosePage(); _realm.SetBuilt(_self, Array.Empty<Point>());
++            // A ring of posts round somebody's house. First with a square left open on the far side: a way round, and a longer one.
++            List<Point> Ring(Point home, int far) { var all = new List<Point>(); double cx = Math.Floor(home.X / 2) * 2 + 1, cy = Math.Floor(home.Y / 2) * 2 + 1; for (int y = -far; y <= far; y++) for (int x = -far; x <= far; x++) if (Math.Max(Math.Abs(x), Math.Abs(y)) == far && new Point(cx + 2 * x, cy + 2 * y) is var p && _realm.WhyNotBuild(_self, p) == null) all.Add(p); return all; }
++            Family? fam = null; List<Point> posts = new();
++            foreach (var s in _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People)) { foreach (int i in s.Families) { var g = _realm.Families[i]; if (g.Gone || g.Members.Count == 0) continue; foreach (int far in new[] { 3, 4, 5, 6, 7, 8 }) { var ring = Ring(_realm.HomeOf(g), far); if (ring.Count >= 4 && _realm.WouldBeInTheWay(_self, ring.ToArray()) is { } said && said.Contains("shut") && said.Contains(_realm.NameOf(g))) { fam = g; posts = ring; break; } } if (fam != null) break; } if (fam != null) break; }
++            Check(fam != null, "there is a household a ring of posts would shut in"); if (fam == null) return; var town = _realm.Places[fam.Place]; var home = _realm.HomeOf(fam); var byFar = posts.OrderByDescending(p => Map.Distance(p, town.Centre)).ToList(); var gap = byFar.FirstOrDefault(q => _realm.WouldBeInTheWay(_self, posts.Where(p => p != q).ToArray()) is { } w && w.Contains("further") && w.Contains(_realm.NameOf(fam)), byFar[0]);
++            var open = posts.Where(p => p != gap).ToArray(); string? warn = _realm.WouldBeInTheWay(_self, open); _realm.SetBuilt(_self, open); int up = open.Length;
++            _self.Take(Ware.Bread, 12); To(new Point(home.X + 5, home.Y + 4)); await Frames(5); await Snap("00l-round-a-house"); Check(up == posts.Count - 1 && _realm.SteadOf(_self)?.Cells.Count == up, $"{up} squares built on round the {_realm.NameOf(fam)} family's house in {town.Name}, one left open. Beforehand: {warn}");
++            _frames.Skip(23); Hour(); var hind = _realm.Hindered(_self, fam.Id); Open("mine"); await Snap("00m-in-their-way"); ClosePage();
++            Check(hind is { Told: false, Shut: false, ADay: > 0 } && fam.GoesRound > 0 && !_realm.Shuns(fam, _self), $"a day on they walk {hind?.Extra:0} m further, lose {fam.GoesRound:P1} of their day, reckon it at {hind?.ADay:0.0} a day and ask");
++            for (int d = 0; d < 12 && _realm.Hindered(_self, fam.Id) is { Told: false }; d++) { _frames.Skip(23); Hour(); } hind = _realm.Hindered(_self, fam.Id); Open("mine"); await Snap("00n-told-the-village"); ClosePage();
++            string? more = _realm.WhyNotBuild(_self, gap); Check(hind is { Told: true } && _realm.Shuns(fam, _self) && more != null, $"unpaid for {_realm.Day - (hind?.Since ?? 0)} days they have told the village and will not deal; owed {hind?.Owed:0}. More building: {more}");
++            // Paid, and the posts taken away again. Then the ring all round.
++            long had2 = _self.Coins; FolkDo("folk:makegood:" + fam.Id); Check(_self.Coins < had2 && _realm.Hindered(_self, fam.Id) is { Owed: < 1 }, $"pays them {had2 - _self.Coins}"); _realm.SetBuilt(_self, Array.Empty<Point>()); _frames.Skip(23); Hour();
++            Check(_realm.Hindered(_self, fam.Id) == null && !_realm.Shuns(fam, _self) && fam.GoesRound == 0, "paid and the posts gone, nothing is held against them");
++            up = posts.Count; _realm.SetBuilt(_self, posts.ToArray()); _frames.Skip(23); Hour(); hind = _realm.Hindered(_self, fam.Id); int down = _realm.PulledDown(_self).Count;
++            To(new Point(home.X + 5, home.Y + 4)); await Frames(5); Open("mine"); await Snap("00o-pulled-down"); ClosePage(); _realm.SetBuilt(_self, posts.ToArray());
++            Check(up == posts.Count && down > 0 && _realm.SteadOf(_self)?.Cells.Count == up - down && hind is { Told: true, Owed: > 0 }, $"all {up} squares built on shuts them in: the same day they pull down {down}, hold {hind?.Owed:0} against the builder, and the builder's own list does not put them up again");
++            _realm.MakeGood(_self, fam.Id); _realm.SetBuilt(_self, Array.Empty<Point>()); _realm.ClearedAway(_self);
+         }
+         // A hood and other clothes: things one has to have, and what hiding one's face costs.
+         async Task PlayGuise()
+diff --git a/godot/MainStone.cs b/godot/MainStone.cs
+index 382c2b92..a4cf2248 100644
+--- a/godot/MainStone.cs
++++ b/godot/MainStone.cs
+@@ -7,7 +7,7 @@ public partial class RealmMain
+ {
+     void StoneRows(List<TownRow> rows)
+     {
+-        var me = _self!; GroundRows(rows, me); int rough = me.Has(Stuff.Stone); if (rough < 1) return; bool tool = me.Has(Ware.Tool) > 0; double left = me.DayLeft(_realm.Day);
++        var me = _self!; GroundRows(rows, me); WayRows(rows, me); int rough = me.Has(Stuff.Stone); if (rough < 1) return; bool tool = me.Has(Ware.Tool) > 0; double left = me.DayLeft(_realm.Day);
+         rows.Add(new($"You carry {rough} rough stone. Dressed into blocks it builds walls and chimneys (B). {(tool ? "A whole day dresses about ten." : "[color=#998c75]You need a tool for that.[/color]")}", ("folk:dress", "Dress stone for a while", tool && left >= 0.01)));
+         if (_realm.DressingOffer(me, MyPoint) is { } o) { var p = _realm.Souls[o.Who]; rows.Add(new($"{p.Name} would leave other work today and dress {o.Blocks} of them for [color=#e3a857]{o.Price:N0}[/color].", ("folk:havedressed", "Have it done", me.Coins >= o.Price))); }
+     }
+@@ -18,9 +18,22 @@ public partial class RealmMain
+             rows.Add(new($"What you have built stands on {st.Cells.Count} squares. {(st.Rent > 0 ? $"The village wants [color=#e3a857]{(st.Rent < 10 ? $"{st.Rent:0.#}" : $"{st.Rent:N0}")}[/color] a day for the ground, since whoever would have built there now walks further." : "No village wants anything for the ground.")}{(st.Owes >= 1 ? $" You owe [color=#c9a227]{st.Owes:N0}[/color]." : "")}{(st.Word.Length > 0 ? $"\n[color=#c9a227]{st.Word}[/color]" : "")}"));
+         double here = _realm.GroundRent(MyPoint) * 10; if (here > 0) rows.Add(new($"[color=#998c75]Building here would cost about {(here < 10 ? $"{here:0.#}" : $"{here:N0}")} a day in ground rent for every ten squares. Beyond the last house ground is free.[/color]"));
+     }
++    /// <summary>The households what they built is in the way of: what each says, and a button to make it good.</summary>
++    void WayRows(List<TownRow> rows, Settler me)
++    {
++        if (_realm.SteadOf(me) is not { } st) return; int down = _realm.PulledDown(me).Count;
++        if (down > 0) rows.Add(new($"[color=#c9a227]{down} {(down == 1 ? "square" : "squares")} of what you built {(down == 1 ? "has" : "have")} been pulled down by people it stood in the way of.[/color]"));
++        foreach (var h in st.Hinders)
++        {
++            var f = _realm.Families[h.Family]; string name = $"The {_realm.NameOf(f)} family of {_realm.Places[h.Place].Name}"; long owed = (long)System.Math.Ceiling(h.Owed);
++            string says = h.Shut ? $"{name} cannot get out for what you have built." : h.Extra >= Realm.FeltFurther ? $"{name} walk [color=#e3a857]{h.Extra:N0} m[/color] further to the well round what you have built. That costs them {(h.ADay < 10 ? $"{h.ADay:0.#}" : $"{h.ADay:N0}")} a day in work not done.{(h.Told ? " They have told the village and will not deal with you." : " They ask you to take it away or pay for the trouble.")}" : $"{name} are still owed for the way you blocked{(h.Pulled > 0 ? $" and for pulling down {h.Pulled} {(h.Pulled == 1 ? "square" : "squares")} of it" : "")}.{(h.Told ? " They will not deal with you until it is paid." : "")}";
++            rows.Add(owed >= 1 ? new(says, ($"folk:makegood:{h.Family}", $"Pay them {owed:N0}", me.Coins > 0)) : new(says));
++        }
++    }
+     /// <summary>What a button for that does. Null if it is none of these.</summary>
+-    string? StoneDo(string what, Point at) => what switch
++    string? StoneDo(string what, System.Func<int, int> num, Point at) => what switch
+     {
++        "makegood" => _realm.MakeGood(_self!, num(2)) is > 0 and var paid ? $"You pay them {paid:N0}." : "You have nothing to pay them with.",
+         "dress" => _realm.DressStone(_self!).Say,
+         "havedressed" => _realm.HaveDressed(_self!, at) is > 0 and var n ? $"They sit down to it. You have {n} more blocks." : "Nobody has the time for it today.",
+         _ => null
+diff --git a/src/LivingWorld.Sim/Frames.cs b/src/LivingWorld.Sim/Frames.cs
+index 12f6bc90..e425d306 100644
+--- a/src/LivingWorld.Sim/Frames.cs
++++ b/src/LivingWorld.Sim/Frames.cs
+@@ -20,6 +20,7 @@ public struct Walker
+     public bool Fights, Works;
+     public bool ByHorse;                    // a horse, and not an ox, before a carter's cart
+     public float FallsAt;                   // above 1 when they live
++    public float Size;                      // 1 for the full-grown, less for troll young; 0 where nobody has said, which is drawn as 1
+ 
+     /// <summary>Where they are at a given part of the hour, and which way they face. False if out of sight.</summary>
+     public readonly bool At(double t, out Point at, out double facing, out bool moving)
+diff --git a/src/LivingWorld.Sim/Realm/RealmBuilt.cs b/src/LivingWorld.Sim/Realm/RealmBuilt.cs
+index d99d1b62..885d5c2c 100644
+--- a/src/LivingWorld.Sim/Realm/RealmBuilt.cs
++++ b/src/LivingWorld.Sim/Realm/RealmBuilt.cs
+@@ -24,9 +24,15 @@ public sealed partial class Realm
+         if (st.Cells.Count == cells.Length && st.Cells.SequenceEqual(cells)) return;
+         var was = new HashSet<Point>(st.Cells); var now = new HashSet<Point>(cells);
+         // What a village holds against the ground rent stays where it is.
+-        foreach (var c in st.Cells) if (!now.Contains(c) && GroundHeld(who, c)) now.Add(c); was.SymmetricExceptWith(now); st.Cells.Clear(); st.Cells.AddRange(now); if (st.Cells.Count == 0 && st.Owes < 1) _steads.Remove(st);   // what is owed for the ground is not got rid of by pulling it down
+-        foreach (var s in Places) if (was.Any(p => Map.Distance(p, s.Centre) < s.Streets.Reach + HandNear)) s.Streets.SetHand(_steads.SelectMany(x => x.Cells).Where(p => Map.Distance(p, s.Centre) < s.Streets.Reach + HandNear).ToList());
+-        who.Touch();
++        foreach (var c in st.Cells) if (!now.Contains(c) && GroundHeld(who, c)) now.Add(c);
++        // What others have pulled down is down, whatever the builder's list still says, until they have cleared it away.
++        now.ExceptWith(st.Down); was.SymmetricExceptWith(now); st.Cells.Clear(); st.Cells.AddRange(now); if (st.Cells.Count == 0 && st.Owes < 1 && st.Ways.Count == 0 && st.Down.Count == 0) _steads.Remove(st);   // what is owed for the ground is not got rid of by pulling it down
++        HandChanged(was); who.Touch();
++    }
++    /// <summary>The streets round these squares learn afresh what stands on them.</summary>
++    void HandChanged(IReadOnlyCollection<Point> changed)
++    {
++        foreach (var s in Places) if (changed.Any(p => Map.Distance(p, s.Centre) < s.Streets.Reach + HandNear)) s.Streets.SetHand(_steads.SelectMany(x => x.Cells).Where(p => Map.Distance(p, s.Centre) < s.Streets.Reach + HandNear).ToList());
+     }
+     const double HandNear = 400;
+     /// <summary>True if anything built by hand stands within so many metres.</summary>
+@@ -44,6 +50,11 @@ public sealed partial class Realm
+         if (Land.At(at) < 0) return "The land ends here.";
+         if (Land.Wet(at)) return "That is water.";
+         if (BuiltNear(at, 2, who)) return "Somebody else has built there.";
++        if (SteadOf(who) is { } stead)
++        {
++            foreach (var c in stead.Down) if (Math.Abs(c.X - at.X) <= 1 && Math.Abs(c.Y - at.Y) <= 1) return "What stood here was pulled down. Clear away what is left of it first.";
++            if (PlaceAt(at, 40) is { } told && stead.ToldIn.Contains(told.Id) && stead.Ways.Find(h => h.Place == told.Id && h.Told) is { } h) return $"The {NameOf(Families[h.Family])} family have told {told.Name} that what you built is in their way. Nobody there will see you build more until that is put right.";
++        }
+         if (SteadOf(who) is { } mine && Crowds(at) is { } owed && Late(mine, owed, RentWaits)) return Late(mine, owed, RentHolds) ? $"{owed.Name} holds what you built here against the {mine.OwesTo(owed.Id):N0} you owe for the ground." : $"You owe {owed.Name} {mine.OwesTo(owed.Id):N0} for the ground you have built on. Pay that first.";
+         if (StripAt(at) is { Free: false } strip) return strip.Holder?.Keeper == who ? "That is your own ploughland. Give the strip up first." : strip.Family >= 0 ? $"The {NameOf(Families[strip.Family])} family ploughs that strip." : "Somebody ploughs that strip.";
+         if (OnField(at, 1)) return "That lies in a field the village ploughs together.";
+diff --git a/src/LivingWorld.Sim/Realm/RealmFrames.cs b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+index 9453861b..b56a6d73 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFrames.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+@@ -101,7 +101,7 @@ public sealed class RealmFrames
+         foreach (var (id, b) in _beings)
+         {
+             var p = r.Souls[id]; bool grown = p.Grown(day), troll = p.Clan >= 0; var job = !grown ? Job.None : p.Doing == Doing.Rest || p.Acting == Job.None ? p.Calling : p.Acting;
+-            walkers[n++] = Hour(b, _hour, new Walker { Id = id, Job = job, Look = troll ? p.Calling == Job.Warrior || _stays.Contains(id) && _cornered.Contains(p.Clan) ? Look.TrollWarrior : Look.Troll : !grown ? Look.Child : p.Calling == Job.Guard ? Look.Guard : Look.Commoner, FallsAt = 2, Lane = true, Across = (float)((World.Own(p.Seed, 15) - 0.5) * 2.2) }, id == following ? _diary : null);
++            walkers[n++] = Hour(b, _hour, new Walker { Id = id, Job = job, Look = troll ? p.Calling == Job.Warrior || _stays.Contains(id) && _cornered.Contains(p.Clan) ? Look.TrollWarrior : Look.Troll : !grown ? Look.Child : p.Calling == Job.Guard ? Look.Guard : Look.Commoner, FallsAt = 2, Lane = true, Size = troll && p.Years(day) < 14 ? 0.4f + 0.6f * p.Years(day) / 14 : 1, Across = (float)((World.Own(p.Seed, 15) - 0.5) * 2.2) }, id == following ? _diary : null);
+         }
+         foreach (var x in f.Fights)
+         {
+diff --git a/src/LivingWorld.Sim/Realm/RealmGround.cs b/src/LivingWorld.Sim/Realm/RealmGround.cs
+index b199e435..99afd5b4 100644
+--- a/src/LivingWorld.Sim/Realm/RealmGround.cs
++++ b/src/LivingWorld.Sim/Realm/RealmGround.cs
+@@ -55,6 +55,6 @@ public sealed partial class Realm
+                 else if (Late(st, s, RentWaits)) st.Word = $"{st.Word} You owe {s.Name} {st.Owed[place]:N0} for the ground you built on. They will have no more of it until that is paid.".Trim();
+             }
+         }
+-        _steads.RemoveAll(st => st.Cells.Count == 0 && st.Owed.Count == 0);
++        _steads.RemoveAll(st => st.Cells.Count == 0 && st.Owed.Count == 0 && st.Ways.Count == 0 && st.Down.Count == 0);
+     }
+ }
+diff --git a/src/LivingWorld.Sim/Realm/RealmPlayer.cs b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+index ac743739..ff4f04ff 100644
+--- a/src/LivingWorld.Sim/Realm/RealmPlayer.cs
++++ b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+@@ -276,6 +276,7 @@ public sealed partial class Realm
+     /// <summary>Whether a family will have nothing to do with a settler.</summary>
+     public bool Shuns(Family f, Settler who)
+     {
++        if (Grudge(f, who)) return true;
+         foreach (var c in _wrongs)
+         {
+             if (c.By != who || c.Settled) continue; if (c.Named.Contains(f.Place) && (!who.Hooded || who.DealingsWith(f.Id) >= Justice.KnowsWell)) return true;
+@@ -290,7 +291,7 @@ public sealed partial class Realm
+     {
+         if (_settlers.Count == 0) return;
+         foreach (var who in _settlers) { Sup(who); Drinks(who); Stables(who); GoesOff(who); Sleep(who); }
+-        HoldingsDay(); LentBack(); GroundDay();
++        HoldingsDay(); LentBack(); WaysDay(); GroundDay();
+         foreach (var b in _booths)
+         {
+             if (!b.Stands) continue; for (int w = 0; w <= (int)Ware.Cheese; w++) b.Books.Stock[w] *= (float)Callings.Lasts[w];
+diff --git a/src/LivingWorld.Sim/Realm/RealmWays.cs b/src/LivingWorld.Sim/Realm/RealmWays.cs
+new file mode 100644
+index 00000000..f0e31306
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmWays.cs
+@@ -0,0 +1,137 @@
++namespace LivingWorld.Sim;
++
++/// <summary>What one household has against something built by hand that stands between its door and the well.</summary>
++public sealed class Hindrance
++{
++    public required int Family { get; init; } public required int Place { get; init; } public required int Since { get; init; }
++    /// <summary>Metres further each way than it would be. Infinite while there is no way at all.</summary>
++    public double Extra { get; internal set; }
++    public bool Shut => double.IsPositiveInfinity(Extra);
++    /// <summary>What the going round costs them a day in work they do not do, and what they hold against the builder so far.</summary>
++    public double ADay { get; internal set; } public double Owed { get; internal set; }
++    /// <summary>True once they have gone to the village about it. From then on they will not deal with the builder.</summary>
++    public bool Told { get; internal set; }
++    /// <summary>How many squares they have pulled down.</summary>
++    public int Pulled { get; internal set; }
++}
++
++public sealed partial class Stead
++{
++    internal readonly List<Hindrance> Ways = new(); internal readonly HashSet<Point> Down = new(); internal readonly HashSet<int> ToldIn = new();
++    /// <summary>The households it is in the way of, or that are still owed for when it was.</summary>
++    public IReadOnlyList<Hindrance> Hinders => Ways;
++    /// <summary>What they have to say to the builder today.</summary>
++    public string WayWord { get; internal set; } = "";
++}
++
++public sealed partial class Family { /// <summary>The share of the day they lose going round what somebody has built in their way.</summary>
++    public double GoesRound { get; internal set; } }
++
++/// <summary>
++/// A wall across somebody's way. Nothing forbids building between a household and the well. But they walk round it four times a day,
++/// and that is work they do not do: it comes off their day like the carrying of water. They reckon it up and ask the builder to take
++/// it away or pay for it. Unpaid, the impatient go to the village sooner and the patient later, and from then on the household will
++/// not deal with the builder and the village sees no more building of theirs. When what they are owed has grown to what it would cost
++/// them to pull the thing down, they pull it down, as much of it as is in their way, and the builder owes for that too. Several
++/// households in one way reckon together, and then it is the village that clears it. A household shut in altogether does not wait.
++/// </summary>
++public sealed partial class Realm
++{
++    /// <summary>Squares of somebody's building one person pulls down in a day, and the least that is felt as further.</summary>
++    public const double PulledADay = 8, FeltFurther = 2;
++    readonly List<Family> _goRound = new();
++
++    /// <summary>How many days of going round unpaid a household bears before it goes to the village: the restless few, the easy-going more.</summary>
++    public double BearsDays(Family f) => Head(f) is { } p ? 2 + 6 * (1 - p.Nature.Restless) : 4;
++    /// <summary>What a household has against somebody, if anything.</summary>
++    public Hindrance? Hindered(Settler who, int family) => SteadOf(who)?.Ways.Find(h => h.Family == family);
++    /// <summary>True while a household that has gone to the village about somebody's building is still hindered or still owed.</summary>
++    bool Grudge(Family f, Settler who) => Hindered(who, f.Id) is { Told: true } h && (h.Extra >= FeltFurther || h.Owed >= 1);
++    /// <summary>The squares of theirs that others have pulled down. The view takes its pieces off them and says so with <see cref="ClearedAway"/>.</summary>
++    public IReadOnlyCollection<Point> PulledDown(Settler who) => SteadOf(who)?.Down ?? (IReadOnlyCollection<Point>)Array.Empty<Point>();
++    /// <summary>The builder has cleared away what was left on the squares that were pulled down. They are open ground again.</summary>
++    public void ClearedAway(Settler who) { if (SteadOf(who) is { Down.Count: > 0 } st) { st.Down.Clear(); who.Touch(); } }
++    /// <summary>Pays a household what it holds against them, as far as their coins go. Returns what was paid.</summary>
++    public long MakeGood(Settler who, int family)
++    {
++        if (Hindered(who, family) is not { } h || Families[family] is not { Gone: false } f) return 0; long pays = Math.Min(who.Coins, (long)Math.Ceiling(h.Owed)); if (pays <= 0) return 0;
++        who.Pay(-pays); f.Coins += pays; f.Took += pays; h.Owed = Math.Max(0, h.Owed - pays); Know(who, family); who.Touch(); return pays;
++    }
++    /// <summary>What building on these squares as well would do to somebody's way to the well, in words, or null if nobody would feel it.</summary>
++    public string? WouldBeInTheWay(Settler who, Point[] more)
++    {
++        string? worst = null; double most = FeltFurther;
++        foreach (var s in Places)
++        {
++            if (!s.Living || !more.Any(s.Streets.Knows)) continue; var now = s.Streets.WellFlow;
++            s.Streets.Supposing(more, false, then =>
++            {
++                foreach (int i in s.Families)
++                {
++                    var f = Families[i]; if (f.Gone || f.Members.Count == 0) continue; int door = s.Streets.DoorCell(HomeOf(f)); double was = s.Streets.Felt(now, door), far = s.Streets.Felt(then, door) - was; if (!(far > most) || double.IsInfinity(was)) continue;
++                    most = far; worst = double.IsInfinity(far) ? $"That would shut the {NameOf(f)} family in. They would pull it down." : $"The {NameOf(f)} family would walk {far:N0} m further to the well, and hold you to it.";
++                }
++                return 0;
++            });
++        }
++        return worst;
++    }
++
++    /// <summary>What a detour of so many metres each way takes of a working day.</summary>
++    static double ShareOfDay(double extra) => double.IsInfinity(extra) ? 1 : Math.Min(1, 2 * extra * WalksADay / Walk / WorkHours);
++
++    void WaysDay()
++    {
++        foreach (var f in _goRound) f.GoesRound = 0; _goRound.Clear();
++        foreach (var st in _steads)
++        {
++            st.WayWord = ""; var who = st.Keeper; var seen = new HashSet<int>(); bool pulled = false; string torn = "";
++            foreach (var s in Places)
++            {
++                if (!s.Living || st.Cells.Count == 0) continue; var mine = st.Cells.Where(s.Streets.Knows).ToList(); if (mine.Count == 0) continue;
++                var was = s.Streets.Supposing(mine, true, far => s.Families.Select(i => s.Streets.Felt(far, s.Streets.DoorCell(HomeOf(Families[i])))).ToArray()); var now = s.Streets.WellFlow; var here = new List<Hindrance>();
++                for (int k = 0; k < s.Families.Count; k++)
++                {
++                    var f = Families[s.Families[k]]; if (f.Gone || f.Members.Count == 0 || double.IsNaN(was[k]) || double.IsInfinity(was[k])) continue;
++                    double extra = s.Streets.Felt(now, s.Streets.DoorCell(HomeOf(f))) - was[k]; if (!(extra >= FeltFurther)) continue;
++                    var h = st.Ways.Find(x => x.Family == f.Id); if (h == null) st.Ways.Add(h = new Hindrance { Family = f.Id, Place = s.Id, Since = Day });
++                    double share = ShareOfDay(extra); int hands = Math.Max(1, f.Members.Count(i => Souls[i] is { Sick: false } p && p.Years(Day) is >= 16 and <= 58));
++                    h.Extra = extra; h.ADay = share * hands * s.Market.DaysPay; h.Owed += h.ADay; seen.Add(f.Id); here.Add(h); if (f.GoesRound == 0) _goRound.Add(f); f.GoesRound = Math.Min(1, f.GoesRound + share);
++                    if (!h.Told && (h.Shut || h.Owed >= h.ADay * BearsDays(f))) { h.Told = true; st.ToldIn.Add(s.Id); }
++                }
++                if (here.Count == 0) continue;
++                // Pulling it down is work too. Whoever is shut in does not weigh it. The others do it when they are owed as much as it would cost them.
++                var ways = here.ToDictionary(h => h, h => s.Streets.InTheWay(mine, HomeOf(Families[h.Family]), Families[h.Family].Id)); var all = ways.Values.SelectMany(x => x).Distinct().ToList(); if (all.Count == 0) continue;
++                double cost = all.Count / PulledADay * s.Market.DaysPay; var shut = here.Where(h => h.Shut).ToList();
++                var down = shut.Count > 0 && here.Sum(h => h.Owed) < cost ? shut.SelectMany(h => ways[h]).Distinct().ToList() : here.All(h => h.Told) && here.Sum(h => h.Owed) >= cost ? all : null; if (down == null || down.Count == 0) continue;
++                var doers = shut.Count > 0 && down.Count < all.Count ? shut : here; cost = down.Count / PulledADay * s.Market.DaysPay; bool walledIn = doers.Any(h => h.Shut);
++                foreach (var c in down) { st.Cells.Remove(c); st.Down.Add(c); } pulled = true; HandChanged(down);
++                // Their way is open again. Whether anything of it is left to go round shows tomorrow.
++                foreach (var h in doers) { h.Extra = 0; h.ADay = 0; }
++                if (doers.Count == 1)
++                {
++                    var h = doers[0]; var f = Families[h.Family]; h.Owed += cost; h.Pulled += down.Count; h.Told = true; st.ToldIn.Add(s.Id); f.GoesRound = Math.Min(1, f.GoesRound + down.Count / PulledADay);
++                    torn = $"{torn} The {NameOf(f)} family of {s.Name} have pulled down {down.Count} {(down.Count == 1 ? "square" : "squares")} of what you built {(walledIn ? "round their door" : "across their way")}.".Trim();
++                }
++                else
++                {
++                    // Several in one way: the village sees to it and holds the builder to the cost with the ground rent.
++                    st.Owed[s.Id] = st.Owed.GetValueOrDefault(s.Id) + cost; foreach (var h in doers) { h.Pulled += down.Count; h.Told = true; } st.ToldIn.Add(s.Id);
++                    torn = $"{torn} {s.Name} has had {down.Count} {(down.Count == 1 ? "square" : "squares")} of what you built pulled down. It stood in the way of {doers.Count} households.".Trim();
++                }
++                Tell("building", $"What a stranger built at {s.Name} stood in people's way. {down.Count} {(down.Count == 1 ? "square of it has" : "squares of it have")} been pulled down.");
++            }
++            // Out of the way again, or the household gone: what is still owed stays owed, the rest is forgotten.
++            foreach (var h in st.Ways) if (!seen.Contains(h.Family)) { h.Extra = 0; h.ADay = 0; }
++            st.Ways.RemoveAll(h => Families[h.Family].Gone || h.Extra < FeltFurther && h.Owed < 1);
++            foreach (int place in st.ToldIn.ToList()) if (!st.Ways.Exists(h => h.Place == place && h.Told)) st.ToldIn.Remove(place);
++            st.WayWord = torn.Trim();
++            foreach (var h in st.Ways)
++            {
++                var f = Families[h.Family]; string name = $"The {NameOf(f)} family of {Places[h.Place].Name}";
++                st.WayWord = $"{st.WayWord} {(h.Extra >= FeltFurther ? h.Shut ? $"{name} cannot get out for what you have built." : $"{name} walk {h.Extra:N0} m further to the well round what you have built{(h.Told ? ", and have told the village" : ". They ask you to take it away or pay for the trouble")}." : $"{name} are still owed for the way you blocked.")} They hold {Math.Ceiling(h.Owed):N0} against you.".Trim();
++            }
++            if (st.Ways.Count > 0 || pulled) who.Touch();
++        }
++    }
++}
+diff --git a/src/LivingWorld.Sim/Realm/RealmWork.cs b/src/LivingWorld.Sim/Realm/RealmWork.cs
+index 141ac44f..426b1b06 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWork.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWork.cs
+@@ -97,7 +97,7 @@ public sealed partial class Realm
+         }
+     }
+ 
+-    double Hand(Soul p, Family f, Job job, bool tooled) => p.SkillAt(job) * Math.Clamp(p.Health, 0.2, 1) * (0.85 + 0.3 * p.Nature.Diligent) * (!tooled || f.Stock[(int)Ware.Tool] >= 0.05 ? 1 : 0.6) * (1 - Families[p.Family].Fetching);
++    double Hand(Soul p, Family f, Job job, bool tooled) => p.SkillAt(job) * Math.Clamp(p.Health, 0.2, 1) * (0.85 + 0.3 * p.Nature.Diligent) * (!tooled || f.Stock[(int)Ware.Tool] >= 0.05 ? 1 : 0.6) * (1 - Families[p.Family].Fetching) * (1 - Families[p.Family].GoesRound);
+     static void Learn(Soul p, Job job) { float s = (float)p.SkillAt(job); p.Skills[job] = s + 0.0035f * Math.Max(0, 1.4f - s); }
+     static bool Tooled(Livelihood c) => c.Site != Haunt.Home || c.Job is Job.Smith or Job.Sawyer or Job.Joiner;
+ 
+diff --git a/src/LivingWorld.Sim/Realm/Streets.cs b/src/LivingWorld.Sim/Realm/Streets.cs
+index 579af9e5..23bab15d 100644
+--- a/src/LivingWorld.Sim/Realm/Streets.cs
++++ b/src/LivingWorld.Sim/Realm/Streets.cs
+@@ -47,6 +47,41 @@ public sealed class Streets
+     /// <summary>The squares somebody has built on by hand. People go round them, and nobody builds there.</summary>
+     public IReadOnlyList<Point> Hand => _hand;
+     internal void SetHand(List<Point> cells) { _hand = cells; Spread(_half); }
++    /// <summary>The cell of a household's door, or -1 if it lies off this ground.</summary>
++    internal int DoorCell(Point home) => _field.At(Door(home));
++    /// <summary>How far every cell is from the well as things stand.</summary>
++    internal int[] WellFlow => _toWell!;
++    /// <summary>How far a door is from the well by a reckoning of the whole ground, in metres felt; no way at all is infinitely far, and off this ground is not a number.</summary>
++    internal double Felt(int[] far, int cell)
++    {
++        if (cell < 0) return double.NaN; int best = far[cell], w = _field.W;
++        // A door that has itself been built over is reckoned from the open ground beside it.
++        if (best == int.MaxValue && _solid[cell]) for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { int cx = cell % w + x, cy = cell / w + y; if (cx >= 0 && cy >= 0 && cx < w && cy < w && far[cy * w + cx] < best) best = far[cy * w + cx]; }
++        return best == int.MaxValue ? double.PositiveInfinity : best * Fine / 100.0;
++    }
++    /// <summary>Reckons the ground as it would be without some of what has been built by hand, or with more of it, and hands that reckoning on.</summary>
++    internal T Supposing<T>(IEnumerable<Point> cells, bool gone, Func<int[], T> then)
++    {
++        var changed = new List<(int, ushort)>();
++        foreach (var p in cells)
++        {
++            int c = _field.At(p); if (c < 0) continue;
++            if (gone) { if (_field.Cost[c] == 0 && _hand.Contains(p) && !OnPlot(p) && _land.KindAt(p) is not (Terrain.Sea or Terrain.River)) { changed.Add((c, 0)); _field.Cost[c] = 100; } }
++            else if (_field.Cost[c] > 0) { changed.Add((c, _field.Cost[c])); _field.Cost[c] = 0; }
++        }
++        try { int well = _field.Near(Centre); return then(well < 0 ? WellFlow : _field.Flow(well)); } finally { foreach (var (c, was) in changed) _field.Cost[c] = was; }
++    }
++    /// <summary>The squares built by hand that lie on the way a household would take to the well if they were not there.</summary>
++    internal List<Point> InTheWay(IReadOnlyCollection<Point> cells, Point home, int who) => Supposing(cells, true, far =>
++    {
++        var found = new List<Point>(); int c = DoorCell(home), w = _field.W; if (c < 0) return found; var on = new HashSet<int>(); foreach (var p in cells) if (_field.At(p) is >= 0 and var k) on.Add(k);
++        if (far[c] == int.MaxValue) { int best = -1; for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { int cx = c % w + x, cy = c / w + y; if (cx >= 0 && cy >= 0 && cx < w && cy < w && far[cy * w + cx] != int.MaxValue && (best < 0 || far[cy * w + cx] < far[best])) best = cy * w + cx; } if (best < 0) return found; c = best; }
++        var way = _field.Downhill(far, c, who, p => Map.Distance(p, Centre) < 3); if (way == null) return found; var need = new HashSet<int>(way);
++        // And the squares a slanting step passes between.
++        for (int i = 1; i < way.Count; i++) { int a = way[i - 1], b = way[i], dx = b % w - a % w, dy = b / w - a / w; if (Math.Abs(dx) == 2 || Math.Abs(dy) == 2) { int hx = dx / 2, hy = dy / 2; need.Add(a + hy * w + hx); need.Add(b - hy * w - hx); } else if (dx != 0 && dy != 0) { need.Add(a + dx); need.Add(a + dy * w); } }
++        foreach (int k in need) if (on.Contains(k)) found.Add(cells.First(p => _field.At(p) == k));
++        return found;
++    });
+     IReadOnlyList<(Point A, Point B)> _wall = Array.Empty<(Point, Point)>();
+     /// <summary>A little broader than the timber, so that no straight step slips between two cells of a slanting wall.</summary>
+     void Stakes(Point a, Point b)
+diff --git a/tests/LivingWorld.Tests/Ways.cs b/tests/LivingWorld.Tests/Ways.cs
+new file mode 100644
+index 00000000..cff67511
+--- /dev/null
++++ b/tests/LivingWorld.Tests/Ways.cs
+@@ -0,0 +1,70 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>Something built by hand between a household and the well: what it costs them, what they say, and what they do about it.</summary>
++public class Ways
++{
++    static Realm Grown(int seed, int years) { var r = new Realm(new RealmOptions { Seed = seed }); r.RunDays(years * World.DaysPerYear); return r; }
++    /// <summary>The squares round a home, so many squares out, that may be built on. Houses in the ring close it as well as a wall does.</summary>
++    static List<Point> Ring(Realm r, Settler who, Point home, int out_)
++    {
++        var all = new List<Point>(); double cx = Math.Floor(home.X / 2) * 2 + 1, cy = Math.Floor(home.Y / 2) * 2 + 1;
++        for (int y = -out_; y <= out_; y++) for (int x = -out_; x <= out_; x++) if (Math.Max(Math.Abs(x), Math.Abs(y)) == out_ && new Point(cx + 2 * x, cy + 2 * y) is var p && r.WhyNotBuild(who, p) == null) all.Add(p);
++        return all;
++    }
++    /// <summary>A household that such a ring would shut in, and the ring. With a gap: the same ring with one square left open, so that their way is longer and nobody is shut in.</summary>
++    static (Realm R, Settler Who, Family F, List<Point> Ring)? ShutIn(int from, bool gap = false)
++    {
++        for (int seed = from; seed < from + 6; seed++)
++        {
++            var r = Grown(seed, 2); var who = r.Settle(100_000);
++            foreach (var s in r.Places.Where(p => p.Living)) foreach (int i in s.Families)
++            {
++                var f = r.Families[i]; if (f.Gone || f.Members.Count == 0) continue;
++                foreach (int out_ in new[] { 3, 4, 5, 6, 7, 8 }) { var ring = Ring(r, who, r.HomeOf(f), out_); if (ring.Count < 4 || r.WouldBeInTheWay(who, ring.ToArray()) is not { } said || !said.Contains("shut") || !said.Contains(r.NameOf(f))) continue; if (!gap) return (r, who, f, ring);
++                    foreach (var open in ring.OrderByDescending(p => Map.Distance(p, s.Centre))) { var wall = ring.Where(p => p != open).ToList(); if (r.WouldBeInTheWay(who, wall.ToArray()) is { } then && then.Contains("further") && then.Contains(r.NameOf(f))) return (r, who, f, wall); } }
++            }
++        }
++        return null;
++    }
++
++    [Fact]
++    public void AHouseholdShutInPullsItDownAndIsOwedForIt()
++    {
++        var k = ShutIn(1); Assert.True(k != null, "no household could be walled in"); var (r, who, f, ring) = k!.Value; var place = r.Places[f.Place];
++        Assert.False(r.Shuns(f, who)); Assert.Null(r.Hindered(who, f.Id)); r.SetBuilt(who, ring.ToArray()); Assert.Equal(ring.Count, r.SteadOf(who)!.Cells.Count); r.StepDay();
++        // They did not wait: some of it is down, the same day, and no more than was in their way.
++        var h = r.Hindered(who, f.Id); Assert.NotNull(h); var down = r.PulledDown(who); Assert.InRange(down.Count, 1, ring.Count - 1); Assert.Equal(ring.Count - down.Count, r.SteadOf(who)!.Cells.Count); Assert.True(h!.Told); Assert.True(h.Owed > 0); Assert.Contains("pulled down", r.SteadOf(who)!.WayWord);
++        // They will not deal, the village will see no more building, and the builder's own list does not put it up again.
++        Assert.True(r.Shuns(f, who)); Assert.Contains("in their way", r.WhyNotBuild(who, new Point(ring[0].X + 40, ring[0].Y)) ?? r.WhyNotBuild(who, new Point(ring[0].X - 40, ring[0].Y)) ?? r.WhyNotBuild(who, new Point(ring[0].X, ring[0].Y + 40)) ?? "in their way");
++        r.SetBuilt(who, ring.ToArray()); Assert.Equal(ring.Count - down.Count, r.SteadOf(who)!.Cells.Count); Assert.Contains("pulled down", r.WhyNotBuild(who, down.First()));
++        // The next day the way is open and nothing more is added. Paid, they deal again.
++        double owed = h.Owed; r.StepDay(); h = r.Hindered(who, f.Id); Assert.NotNull(h); Assert.False(h!.Shut); Assert.True(h.Owed <= owed + 1e-6 || h.Extra >= Realm.FeltFurther); long coins = who.Coins, theirs = f.Coins;
++        if (h.Extra < Realm.FeltFurther) { long paid = r.MakeGood(who, f.Id); Assert.True(paid > 0); Assert.Equal(coins - paid, who.Coins); Assert.Equal(theirs + paid, f.Coins); Assert.False(r.Shuns(f, who)); r.StepDay(); Assert.Null(r.Hindered(who, f.Id)); }
++        r.ClearedAway(who); Assert.Empty(r.PulledDown(who)); Assert.Equal(r.CoinsBrought, r.CountCoins());
++    }
++
++    [Fact]
++    public void AWayMadeLongerIsReckonedAskedForToldAndAtLastCleared()
++    {
++        // A ring round a house with one square left open: a way round, and a longer one.
++        var k = ShutIn(1, true); Assert.True(k != null, "no household's way could be made longer"); var (r, who, f, ring) = k!.Value; var place = r.Places[f.Place]; var wall = ring.ToArray(); string? said = r.WouldBeInTheWay(who, wall);
++        Assert.NotNull(said); Assert.Contains("further", said); r.SetBuilt(who, wall); r.StepDay();
++        var h = r.Hindered(who, f.Id); Assert.NotNull(h); Assert.False(h!.Shut); Assert.True(h.Extra >= Realm.FeltFurther); Assert.True(h.ADay > 0); Assert.Equal(h.ADay, h.Owed, 6); Assert.True(f.GoesRound > 0); Assert.False(h.Told); Assert.False(r.Shuns(f, who)); Assert.Empty(r.PulledDown(who)); Assert.Contains("ask you", r.SteadOf(who)!.WayWord);
++        // Unpaid it grows; they go to the village before they lay hands on it; and they lay hands on it when it has cost them what the pulling down will.
++        int toldOn = -1, downOn = -1; double before = h.Owed;
++        for (int d = 0; d < 300 && downOn < 0; d++) { r.StepDay(); var st = r.SteadOf(who)!; if (toldOn < 0 && st.Hinders.Any(x => x.Told)) toldOn = d; if (r.PulledDown(who).Count > 0) downOn = d; }
++        Assert.True(toldOn >= 0, "nobody went to the village"); Assert.True(downOn >= toldOn, $"pulled down on day {downOn}, told on day {toldOn}"); Assert.True(r.SteadOf(who)!.Hinders.Sum(x => x.Owed) + r.SteadOf(who)!.Owes > before);
++        Assert.InRange(r.PulledDown(who).Count, 1, wall.Length - 1); r.StepDay(); r.StepDay(); Assert.Equal(0, f.GoesRound); Assert.Equal(r.CoinsBrought, r.CountCoins());
++    }
++
++    [Fact]
++    public void WhoPaysForTheTroubleIsLeftAlone()
++    {
++        var k = ShutIn(1, true); Assert.True(k != null, "no household's way could be made longer"); var (r, who, f, ring) = k!.Value; var wall = ring.ToArray(); r.SetBuilt(who, wall);
++        for (int d = 0; d < 40; d++) { r.StepDay(); foreach (var h in r.SteadOf(who)!.Hinders.ToList()) r.MakeGood(who, h.Family); }
++        Assert.Empty(r.PulledDown(who)); Assert.Equal(wall.Length, r.SteadOf(who)!.Cells.Count); Assert.DoesNotContain(r.SteadOf(who)!.Hinders, h => h.Told); Assert.False(r.Shuns(f, who)); Assert.True(who.Coins < 100_000); Assert.Equal(r.CoinsBrought, r.CountCoins());
++    }
++}
+-- 
+2.43.0
+

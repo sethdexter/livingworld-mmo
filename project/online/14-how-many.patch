@@ -1,0 +1,42 @@
+From 6f63c76b5651486192723bc8125e5c37222019f5 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 01:23:46 +0000
+Subject: [PATCH] How many may join a server can be set with --players
+
+It was 64 whatever the machine, and could only be changed in the code.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/HostMain.cs                 | 2 +-
+ src/LivingWorld.Server/Program.cs | 1 +
+ 2 files changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/godot/HostMain.cs b/godot/HostMain.cs
+index 42408e36..a8eb2d3b 100644
+--- a/godot/HostMain.cs
++++ b/godot/HostMain.cs
+@@ -21,7 +21,7 @@ public partial class HostMain : Node3D
+         var args = OS.GetCmdlineUserArgs(); var o = new HostOptions { Years = 16 };
+         for (int i = 0; i + 1 < args.Length; i++)
+         {
+-            if (args[i] == "--free-building") o.FreeBuilding = args[i + 1] == "yes"; if (args[i] == "--falls") o.Falls = Enum.Parse<Sim.Falls>(args[i + 1], true); if (args[i] == "--seed") o.Seed = int.Parse(args[i + 1]); if (args[i] == "--years") o.Years = int.Parse(args[i + 1]); if (args[i] == "--port") o.Port = int.Parse(args[i + 1]);
++            if (args[i] == "--free-building") o.FreeBuilding = args[i + 1] == "yes"; if (args[i] == "--falls") o.Falls = Enum.Parse<Sim.Falls>(args[i + 1], true); if (args[i] == "--seed") o.Seed = int.Parse(args[i + 1]); if (args[i] == "--players") o.MostPlayers = int.Parse(args[i + 1]); if (args[i] == "--years") o.Years = int.Parse(args[i + 1]); if (args[i] == "--port") o.Port = int.Parse(args[i + 1]);
+             if (args[i] == "--hour-seconds") o.SecondsPerHour = double.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
+         }
+         // A folder of its own: the lands somebody plays by themselves are not touched.
+diff --git a/src/LivingWorld.Server/Program.cs b/src/LivingWorld.Server/Program.cs
+index 468413ae..f970acff 100644
+--- a/src/LivingWorld.Server/Program.cs
++++ b/src/LivingWorld.Server/Program.cs
+@@ -10,6 +10,7 @@ for (int i = 0; i + 1 < args.Length; i += 2)
+         case "--free-building": o.FreeBuilding = args[i + 1] == "yes"; break;
+         case "--falls": o.Falls = Enum.Parse<LivingWorld.Sim.Falls>(args[i + 1], true); break;
+         case "--years": o.Years = int.Parse(args[i + 1]); break;
++        case "--players": o.MostPlayers = int.Parse(args[i + 1]); break;
+         case "--hour-seconds": o.SecondsPerHour = double.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture); break;
+         case "--land": o.File = args[i + 1]; break;
+         default: Console.Error.WriteLine($"What is {args[i]}?"); return 1;
+-- 
+2.43.0
+

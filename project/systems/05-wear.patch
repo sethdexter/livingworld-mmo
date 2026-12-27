@@ -1,0 +1,849 @@
+From 99a7b28d98a0998fe1389e53449d7da8a6ca0111 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 10:00:16 +0000
+Subject: [PATCH] Wear and mending for tools, weapons and clothes; errand pay
+ that settles between what both sides think an hour is worth
+
+Households no longer pay more for an errand than doing it themselves would cost them. Before this the going rates
+climbed to their ceiling and stayed there. A family that has moved into an empty house no longer pays for its old plot.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/Hud.cs                         |   2 +-
+ src/LivingWorld.Sim/Economy.cs       |   9 +-
+ src/LivingWorld.Sim/Errands.cs       |  42 ++--
+ src/LivingWorld.Sim/Fray.cs          |   2 +
+ src/LivingWorld.Sim/HireBoard.cs     |  29 ++-
+ src/LivingWorld.Sim/Model.cs         |   4 +
+ src/LivingWorld.Sim/Professions.cs   |   2 +-
+ src/LivingWorld.Sim/Town.cs          |   7 +-
+ src/LivingWorld.Sim/Trades.cs        |  17 +-
+ src/LivingWorld.Sim/Wear.cs          | 281 +++++++++++++++++++++++++++
+ tests/LivingWorld.Tests/WearTests.cs | 138 +++++++++++++
+ 11 files changed, 488 insertions(+), 45 deletions(-)
+ create mode 100644 src/LivingWorld.Sim/Wear.cs
+ create mode 100644 tests/LivingWorld.Tests/WearTests.cs
+
+diff --git a/godot/Hud.cs b/godot/Hud.cs
+index 1f57236..3bc6652 100644
+--- a/godot/Hud.cs
++++ b/godot/Hud.cs
+@@ -345,7 +345,7 @@ public partial class Hud : CanvasLayer
+         if (s == null) return;
+         var t = new StringBuilder();
+         t.Append($"[font_size=20]Pack[/font_size]  [color=#998c75]{s.Weight} of {Labour.CarryLimit} kg[/color]\n");
+-        string[] names = { "Logs", "Planks", "Stone", "Blocks", "Ore", "Grain", "Bread", "Tools" };
++        string[] names = { "Logs", "Planks", "Stone", "Blocks", "Ore", "Grain", "Bread", "Tools", "Cloth" };
+         for (int i = 0; i < Labour.Kinds; i++) t.Append(i > 0 ? "  " : "").Append($"[color=#998c75]{names[i]}[/color] {s.Carries[i]}");
+         t.Append($"\n{s.Coins:N0} coins");
+         for (int c = 0; c < Labour.Callings; c++) t.Append($"  ·  [color=#998c75]{Labour.CallingNames[c]}[/color] {s.Level((Calling)c)}");
+diff --git a/src/LivingWorld.Sim/Economy.cs b/src/LivingWorld.Sim/Economy.cs
+index dca8121..e7efc58 100644
+--- a/src/LivingWorld.Sim/Economy.cs
++++ b/src/LivingWorld.Sim/Economy.cs
+@@ -143,12 +143,7 @@ public sealed partial class World
+             BuyInputs(p, purse, Good.Ore, SmithYield * 2 - p.Inputs, (int)(p.Price * 0.8));
+         FindRoom(p, purse);
+ 
+-        if (p.ToolDays <= 0 && p.Job is (Job.Farmer or Job.Woodcutter or Job.Miner or Job.Builder)
+-            && purse.Coins > 2 * AveragePrice[(int)Good.Tool] && Buy(p, purse, Good.Tool, 1) == 1)
+-        {
+-            p.ToolDays = 60;
+-            Note(p, "buys a new tool");
+-        }
++        KeepTool(p, purse);
+     }
+ 
+     void BuyInputs(Person p, Household purse, Good g, int want, int maxPrice)
+@@ -168,7 +163,7 @@ public sealed partial class World
+             effort *= p.ToolDays > 0 ? 1 : 0.65;
+             if (p.ToolDays > 0) p.ToolDays--;
+         }
+-        effort *= RoomEffort(p);
++        effort *= RoomEffort(p) * AnvilTime(p);
+         int made = 0;
+         switch (p.Job)
+         {
+diff --git a/src/LivingWorld.Sim/Errands.cs b/src/LivingWorld.Sim/Errands.cs
+index 6087394..0a3edaf 100644
+--- a/src/LivingWorld.Sim/Errands.cs
++++ b/src/LivingWorld.Sim/Errands.cs
+@@ -8,9 +8,11 @@ public static class Errand
+     /// <summary>And with one: a carter kept at home by a held bridge takes the heavy loads round the town.</summary>
+     public const int CartCarries = 400;
+     /// <summary>How far the going rate moves in a day, and how far it can go from where it began.</summary>
+-    public const double RateStep = 0.05, LowestRate = 0.4, HighestRate = 3;
++    public const double RateStep = 0.05, LowestRate = 0.15, HighestRate = 3;
+     /// <summary>Friends who have heard nothing from each other for this many days are missed.</summary>
+     public const int MissedAfter = 10;
++    /// <summary>Hours a household would spend on each thing itself. It pays nobody more than those are worth to it, so as the rate climbs, those of small means see to things themselves.</summary>
++    public const double MarketHours = 1.5, LetterHours = 1.5, SewingHours = 2;
+ }
+ 
+ /// <summary>
+@@ -20,10 +22,10 @@ public static class Errand
+ /// </summary>
+ public sealed partial class World
+ {
+-    static readonly JobKind[] ErrandKinds = { JobKind.Carriage, JobKind.Letters, JobKind.Firewood, JobKind.Loaves, JobKind.NewTool };
++    static readonly JobKind[] ErrandKinds = { JobKind.Carriage, JobKind.Letters, JobKind.Firewood, JobKind.Loaves, JobKind.NewTool, JobKind.Mending };
+     readonly double[] _rates = Enumerable.Repeat(1.0, Enum.GetValues<JobKind>().Length).ToArray();
+     readonly int[] _papersUp = new int[Enum.GetValues<JobKind>().Length], _papersDone = new int[Enum.GetValues<JobKind>().Length];
+-    readonly List<(JobKind Kind, int Client)> _papers = new();
++    readonly List<int>[] _papers = Enum.GetValues<JobKind>().Select(_ => new List<int>()).ToArray();     // clients, by kind of job
+     int _papersDay = -1;
+ 
+     /// <summary>What a kind of errand pays now against what it paid at the start. It rises while papers are left hanging and falls when they are all gone by evening.</summary>
+@@ -41,33 +43,40 @@ public sealed partial class World
+         if (_papersDay != Day) ReadPapers();
+         var home = Households[p.Household];
+         double worth = HourWorth(home);
+-        JobOffer? best = null; int at = -1;
+-        for (int i = 0; i < 3 && _papers.Count > 0; i++)
++        JobOffer? best = null;
++        for (int i = 0; i < 4; i++)
+         {
+-            int k = _rng.Next(_papers.Count);
+-            var (kind, client) = _papers[k];
++            // They look at one kind of work and then another, so a rare kind is seen as soon as a common one.
++            var kind = ErrandKinds[_rng.Next(ErrandKinds.Length)];
++            var papers = _papers[(int)kind];
++            if (papers.Count == 0) continue;
++            int k = _rng.Next(papers.Count), client = papers[k];
+             if (People[client].Household == p.Household) continue;
+-            if (OfferOf(kind, client, 0) is not { } offer) { _papers.RemoveAt(k); at = -1; best = null; continue; }     // seen to already
++            if (OfferOf(kind, client, 0) is not { } offer) { papers[k] = papers[^1]; papers.RemoveAt(papers.Count - 1); continue; }     // seen to already
+             if (offer.LoadWeight > (p.Job == Job.Carter ? Errand.CartCarries : Errand.Carries) || Gain(offer) < worth || best != null && Gain(offer) <= Gain(best)) continue;
+-            best = offer; at = k;
++            best = offer;
+         }
+         if (best == null || !Run(p, home, best)) return;
+-        _papers.RemoveAt(at);
++        _papers[(int)best.Kind].Remove(best.Client);
+         p.Errand = best.Client; p.ErrandDay = Day; p.Place = Place.Work;
+         ErrandsRun++;
+     }
+ 
++    /// <summary>Whether a household would sooner pay this than spend the hours itself.</summary>
++    bool WorthPaying(Household home, double fee, double hours) => fee <= HourWorth(home) * hours;
++
+     /// <summary>What is left of the pay when whatever has to be bought for it has been.</summary>
+     double Gain(JobOffer o) => o.Kind is JobKind.Firewood or JobKind.Loaves or JobKind.NewTool ? o.Pay - o.Units * AveragePrice[(int)o.Goods] : o.Pay;
+ 
+     void ReadPapers()
+     {
+-        _papersDay = Day; _papers.Clear();
++        _papersDay = Day;
+         foreach (var kind in ErrandKinds)
+         {
+-            int before = _papers.Count;
+-            for (int i = 0; i < People.Count; i++) if (OfferOf(kind, i, 0) != null) _papers.Add((kind, i));
+-            _papersUp[(int)kind] = _papers.Count - before;
++            var papers = _papers[(int)kind];
++            papers.Clear();
++            for (int i = 0; i < People.Count; i++) if (OfferOf(kind, i, 0) != null) papers.Add(i);
++            _papersUp[(int)kind] = papers.Count;
+         }
+     }
+ 
+@@ -82,10 +91,11 @@ public sealed partial class World
+                 // Not enough to be had: what there was goes on their own fire or table.
+                 if (o.Kind == JobKind.Firewood) (all ? theirs : home).Wood += got;
+                 else if (o.Kind == JobKind.Loaves) (all ? theirs : home).Bread += got;
+-                else if (all) client.ToolDays = 60;
++                else if (all) NewTool(client);
+                 if (!all) return false;
+                 break;
+             case JobKind.Carriage: BuyLoad(o); client.Inputs += o.Units; break;
++            case JobKind.Mending: Sew(theirs, o.Units); break;
+             case JobKind.Letters: foreach (int friend in Missed(client).Take(o.Units)) HandOver(client, People[friend]); break;
+         }
+         theirs.Coins -= o.Pay;
+@@ -93,7 +103,7 @@ public sealed partial class World
+         PayWithTax(p, o.Pay);
+         p.EarnedToday = earned;         // odd jobs do not hide how badly a trade is doing from those who weigh it up
+         Served(o);
+-        Note(p, o.Kind switch { JobKind.Firewood => $"brings {client.Name} firewood", JobKind.Loaves => $"brings {client.Name} bread", JobKind.NewTool => $"brings {client.Name} a new tool", JobKind.Carriage => $"carries a load for {client.Name}", _ => $"takes letters round for {client.Name}" } + $" for {o.Pay}");
++        Note(p, o.Kind switch { JobKind.Firewood => $"brings {client.Name} firewood", JobKind.Loaves => $"brings {client.Name} bread", JobKind.NewTool => $"brings {client.Name} a new tool", JobKind.Carriage => $"carries a load for {client.Name}", JobKind.Mending => $"mends clothes for {client.Name}", _ => $"takes letters round for {client.Name}" } + $" for {o.Pay}");
+         return true;
+     }
+ 
+diff --git a/src/LivingWorld.Sim/Fray.cs b/src/LivingWorld.Sim/Fray.cs
+index e4997a1..51587b0 100644
+--- a/src/LivingWorld.Sim/Fray.cs
++++ b/src/LivingWorld.Sim/Fray.cs
+@@ -203,6 +203,8 @@ public sealed class Fray
+     {
+         var with = Combat.Of(arm);
+         if (_swing >= 0 || _winded > 0 || with.Harm <= 0 || _who.Health <= 0) return false;
++        // A dull edge bites less, and every blow dulls it.
++        if (Upkeep.Of(arm) is { } gear) { with = with with { Harm = (int)Math.Round(with.Harm * _who.Keenness(gear)) }; _who.Stroke(gear); }
+         _with = with; _toward = toward; _swing = 0; _landed = false;
+         return true;
+     }
+diff --git a/src/LivingWorld.Sim/HireBoard.cs b/src/LivingWorld.Sim/HireBoard.cs
+index 98c13c8..1ce68a0 100644
+--- a/src/LivingWorld.Sim/HireBoard.cs
++++ b/src/LivingWorld.Sim/HireBoard.cs
+@@ -1,6 +1,6 @@
+ namespace LivingWorld.Sim;
+ 
+-public enum JobKind { Firewood, WallStone, WallWork, RaiseHouse, Carriage, Letters, Tending, Loaves, NewTool }
++public enum JobKind { Firewood, WallStone, WallWork, RaiseHouse, Carriage, Letters, Tending, Loaves, NewTool, Mending }
+ 
+ /// <summary>
+ /// A paper on the hire board: someone in the town who needs something done today, and what they will pay. Each one is
+@@ -125,6 +125,7 @@ public sealed partial class World
+         Put(JobKind.WallStone, Profession.Resources, HireBoard.StonesForWall.Length);
+         Put(JobKind.Loaves, Profession.Food, People.Count);
+         Put(JobKind.NewTool, Profession.Making, People.Count);
++        Put(JobKind.Mending, Profession.Textiles, People.Count);
+         Put(JobKind.Tending, Profession.Medical, People.Count);
+         return board;
+     }
+@@ -160,24 +161,30 @@ public sealed partial class World
+                 int need = (Season == 3 ? 12 : 8) - home.Wood;
+                 if (need < 4 || !IsShopper(p)) return null;
+                 long pay = (long)(need * AveragePrice[(int)Good.Wood] * HireBoard.ToTheDoor + 60 * GoingRate(kind));
+-                return Affords(pay) ? new JobOffer(kind, Profession.Resources, 1, client, 0, need, -1, Good.Wood, pay, 24, $"{p.Name} wants {need} logs brought to the door") : null;
++                return Affords(pay) && WorthPaying(home, 60 * GoingRate(kind), Errand.MarketHours) ? new JobOffer(kind, Profession.Resources, 1, client, 0, need, -1, Good.Wood, pay, 24, $"{p.Name} wants {need} logs brought to the door") : null;
+             }
+             case JobKind.Loaves:
+             {
+                 int daily = BreadPerDay(home), need = daily * 3 - home.Bread;
+                 if (home.Bread >= daily * 2 || !IsShopper(p)) return null;
+                 long pay = (long)(need * AveragePrice[(int)Good.Bread] * HireBoard.ToTheDoor + 60 * GoingRate(kind));
+-                return Affords(pay) ? new JobOffer(kind, Profession.Food, need <= 12 ? 1 : need <= 24 ? 2 : 3, client, 0, need, -1, Good.Bread, pay, 12, $"{p.Name} wants {need} loaves for the family") : null;
++                return Affords(pay) && WorthPaying(home, 60 * GoingRate(kind), Errand.MarketHours) ? new JobOffer(kind, Profession.Food, need <= 12 ? 1 : need <= 24 ? 2 : 3, client, 0, need, -1, Good.Bread, pay, 12, $"{p.Name} wants {need} loaves for the family") : null;
+             }
+             case JobKind.NewTool:
+             {
+                 if (p.ToolDays > 0 || p.Job is not (Job.Farmer or Job.Woodcutter or Job.Miner or Job.Builder)) return null;
+                 long pay = (long)(AveragePrice[(int)Good.Tool] * HireBoard.ToTheDoor + 60 * GoingRate(kind));
+-                return Affords(pay) ? new JobOffer(kind, Profession.Making, 1, client, 0, 1, -1, Good.Tool, pay, 48, $"{p.Name}, a {p.Job.ToString().ToLower()}, has worn out their tool and wants a new one") : null;
++                return Affords(pay) && WorthPaying(home, 60 * GoingRate(kind), Errand.MarketHours) ? new JobOffer(kind, Profession.Making, 1, client, 0, 1, -1, Good.Tool, pay, 48, $"{p.Name}, a {p.Job.ToString().ToLower()}, has worn out their tool and wants a new one") : null;
++            }
++            case JobKind.Mending:
++            {
++                if (home.Members[0] != p.Id || GarmentsToMend(home) is not (> 0 and var n)) return null;
++                long pay = (long)((50 + 70 * n) * GoingRate(kind));
++                return Affords(pay * 2) && WorthPaying(home, pay, n * Errand.SewingHours) ? new JobOffer(kind, Profession.Textiles, n == 1 ? 1 : n <= 3 ? 2 : 3, client, 0, n, -1, default, pay, 24, $"{p.Name} has clothes for {(n == 1 ? "one" : n)} that want mending") : null;
+             }
+             case JobKind.RaiseHouse:
+             {
+-                if (home.Members[0] != p.Id || SiteOf(home) is not { } site) return null;
++                if (home.Members[0] != p.Id || home.House >= 0 || SiteOf(home) is not { } site) return null;      // not for a plot they gave up for a house that stood empty
+                 double left = House.StageWork - site.Work;
+                 int stage = Math.Max(1, (int)Math.Ceiling(left)), whole = Math.Max(1, (int)Math.Ceiling(left + (House.Finished - 1 - site.Stage) * House.StageWork));
+                 // As much of the house as they can pay for today. It is what they were saving for.
+@@ -219,7 +226,7 @@ public sealed partial class World
+                 int n = 0;
+                 foreach (var m in p.Memories) if (Misses(p, m)) n++;
+                 long pay = (long)((40 + 80 * n) * GoingRate(kind));
+-                if (n == 0 || !Affords(pay * 4)) return null;           // a letter is a small luxury
++                if (n == 0 || !Affords(pay * 4) || !WorthPaying(home, pay, n * Errand.LetterHours)) return null;           // a letter is a small luxury
+                 return new JobOffer(kind, Profession.Communication, n == 1 ? 1 : n <= 3 ? 2 : 3, client, 0, n, -1, default, pay, 12, $"{p.Name} has {(n == 1 ? "a letter" : $"{n} letters")} to send across the town");
+             }
+             case JobKind.Tending:
+@@ -309,6 +316,7 @@ public sealed partial class World
+         return c.Offer.Kind switch
+         {
+             JobKind.Firewood => $"Bring {c.Offer.Units} logs to {name}'s house",
++            JobKind.Mending => $"Mend the clothes at {name}'s house",
+             JobKind.Loaves => $"Bring {c.Offer.Units} loaves to {name}'s house",
+             JobKind.NewTool => $"Bring a tool to {name}'s house",
+             JobKind.WallStone => $"Bring {c.Offer.Units} blocks to the wall by the east gate",
+@@ -350,8 +358,11 @@ public sealed partial class World
+                 return Finish(c, "The bread is on the table.");
+             case JobKind.NewTool:
+                 who.Spend(Stuff.Tool, 1);
+-                People[offer.Client].ToolDays = 60;
++                NewTool(People[offer.Client]);
+                 return Finish(c, "They try the edge with a thumb, and nod.");
++            case JobKind.Mending:
++                Sew(Households[People[offer.Client].Household], offer.Units);
++                return Finish(c, "The seams will hold another winter.");
+             case JobKind.WallStone:
+                 who.Spend(Stuff.Block, offer.Units);
+                 _wallWork += offer.Units * HireBoard.BlockPrice / (double)HireBoard.WallWage;        // as much wall as the same coin buys in wages
+@@ -463,7 +474,7 @@ public sealed partial class World
+         {
+             JobKind.WallStone or JobKind.WallWork => false,
+             JobKind.Letters => c._stops.Count == 0,
+-            JobKind.RaiseHouse => Houses[c.Site] is var h && (h.Stage == House.Finished || h.Household != c.Payer),
++            JobKind.RaiseHouse => Houses[c.Site] is var h && (h.Stage == House.Finished || h.Household != c.Payer || Households[c.Payer].House >= 0),
+             JobKind.Firewood or JobKind.Loaves => Households[People[c.Offer.Client].Household].Members.Count == 0,
+             _ => !People[c.Offer.Client].Alive
+         };
+@@ -477,7 +488,7 @@ public sealed partial class World
+     /// <summary>Once an hour: jobs whose time is up, and jobs overtaken by events.</summary>
+     void StepContracts()
+     {
+-        if (Hour == 0) SettleRates();
++        if (Hour == 0) { SettleRates(); WearSettlers(); }
+         if (Hour == 18) SellOn();
+         if (Hour == 20) WitnessesTell();
+         for (int i = _contracts.Count - 1; i >= 0; i--)
+diff --git a/src/LivingWorld.Sim/Model.cs b/src/LivingWorld.Sim/Model.cs
+index 5b79056..e91896b 100644
+--- a/src/LivingWorld.Sim/Model.cs
++++ b/src/LivingWorld.Sim/Model.cs
+@@ -46,6 +46,10 @@ public sealed class Person
+     public int Price;
+     public int SoldToday;
+     public int ToolDays;            // days of use left in their tool
++    public int ToolMends;           // times it has been mended
++    public int Mends, MendDay = -1; // smiths: tools mended for others on that day
++    public float Clothes = 100;     // what they wear, from new down to nothing
++    public int Patches;             // times those have been mended
+     public int HoursWorked;
+     public long EarnedToday;
+     public double Income;           // smoothed coins per day
+diff --git a/src/LivingWorld.Sim/Professions.cs b/src/LivingWorld.Sim/Professions.cs
+index dd72925..f81d264 100644
+--- a/src/LivingWorld.Sim/Professions.cs
++++ b/src/LivingWorld.Sim/Professions.cs
+@@ -10,7 +10,7 @@ public static class Professions
+     public static readonly string[] Names = { "Transportation", "Infrastructure", "Information", "Communication", "Food", "Hospitality", "Resources", "Textiles and leather", "Medical", "Making", "Commerce and law" };
+ 
+     /// <summary>The professions the hire board has work for so far. The rest wait for the systems their work needs.</summary>
+-    public static bool HasWork(Profession p) => p is Profession.Transportation or Profession.Infrastructure or Profession.Communication or Profession.Resources or Profession.Medical or Profession.Food or Profession.Making;
++    public static bool HasWork(Profession p) => p is Profession.Transportation or Profession.Infrastructure or Profession.Communication or Profession.Resources or Profession.Medical or Profession.Food or Profession.Making or Profession.Textiles;
+ 
+     /// <summary>Jobs come in three grades. Anyone may do the first. The others are for those who have made it their profession, from these levels up.</summary>
+     public const int Grades = 3;
+diff --git a/src/LivingWorld.Sim/Town.cs b/src/LivingWorld.Sim/Town.cs
+index 1797271..20b2b19 100644
+--- a/src/LivingWorld.Sim/Town.cs
++++ b/src/LivingWorld.Sim/Town.cs
+@@ -18,7 +18,7 @@ public sealed partial class World
+         {
+             Id = People.Count, Side = side, BornDay = Day - age * DaysPerYear - _rng.Next(DaysPerYear),
+             Name = side == Side.Town ? $"{First[_rng.Next(First.Length)]} {Last[_rng.Next(Last.Length)]}" : TrollFirst[_rng.Next(TrollFirst.Length)],
+-            Skill = 0.85 + 0.35 * _rng.Unit(), ToolDays = _rng.Next(60),
++            Skill = 0.85 + 0.35 * _rng.Unit(), ToolDays = _rng.Next(Upkeep.ToolLasts), Clothes = 30 + 70 * (float)_rng.Unit(),
+         };
+         People.Add(p);
+         return p;
+@@ -107,6 +107,7 @@ public sealed partial class World
+         int wood = Season == 3 ? 8 : 4;
+         if (h.Wood < wood) { int n = Buy(p, h, Good.Wood, wood - h.Wood, h.Coins > 5000 ? int.MaxValue : BasePrice[(int)Good.Wood] * 3); h.Wood += n; if (n > 0) Note(p, $"buys {n} wood"); }
+         if (h.Coins > 7000 && h.Cloth < h.Members.Count * (2 + h.Coins / 8000) && _rng.Chance(Math.Min(0.6, h.Coins / 60000.0))) { int n = Buy(p, h, Good.Cloth, 1); h.Cloth += n; if (n > 0) Note(p, "treats the family to new cloth"); }
++        else if (h.Coins > 2 * AveragePrice[(int)Good.Cloth] && NeedsCloth(h)) { int n = Buy(p, h, Good.Cloth, 1); h.Cloth += n; if (n > 0) Note(p, "buys cloth, for someone at home is in rags"); }
+         if (h.Bread < daily)
+         {
+             // No bread to be had: a farmer's own grain, or any grain for sale, makes pottage.
+@@ -306,7 +307,7 @@ public sealed partial class World
+             if (h.Members.Count == 0) continue;
+             bool cold = false;
+             if (Season == 3 || (Season != 1 && Day % 2 == 0)) { if (h.Wood > 0) h.Wood--; else cold = Season == 3; }
+-            if (h.Cloth > 0 && _rng.Chance(0.008 * h.Members.Count)) h.Cloth--;
++            KeepClothes(h);
+             if (h.House < 0) FindHouse(h);
+             if (h.Coins > 30000) { long rate = h.Coins / 500; h.Coins -= rate; Treasury += rate; }   // property tax
+ 
+@@ -330,7 +331,7 @@ public sealed partial class World
+         if (p.JailDays > 0) p.JailDays--;
+         if (p.TripDays > 0 && --p.TripDays == 0) Note(p, $"is home with {p.Stock} {p.Sells.ToString().ToLower()} to sell");
+         int age = p.AgeYears(Day);
+-        if (!p.Sick && _rng.Chance(0.0015 * (cold ? 3 : 1) * (h.House < 0 ? 2 : 1) * (p.HungryDays > 0 ? 2 : 1))) { p.Sick = true; Note(p, "falls ill"); }
++        if (!p.Sick && _rng.Chance(0.0015 * (cold ? 3 : 1) * (h.House < 0 ? 2 : 1) * (p.HungryDays > 0 ? 2 : 1) * ColdInRags(p))) { p.Sick = true; Note(p, "falls ill"); }
+         else if (p.Sick) { p.Health -= 5; if (_rng.Chance(0.12)) p.Sick = false; }
+         if (p.HungryDays > 4) p.Health -= 8;
+         else if (!p.Sick && p.Health < 100) p.Health = Math.Min(100, p.Health + 3);
+diff --git a/src/LivingWorld.Sim/Trades.cs b/src/LivingWorld.Sim/Trades.cs
+index 8032777..7d75c19 100644
+--- a/src/LivingWorld.Sim/Trades.cs
++++ b/src/LivingWorld.Sim/Trades.cs
+@@ -1,7 +1,7 @@
+ namespace LivingWorld.Sim;
+ 
+ /// <summary>What a settler can gather, make and carry. Coins are not stuff: they are part of the world's one sum of money.</summary>
+-public enum Stuff { Log, Plank, Stone, Block, Ore, Grain, Bread, Tool }
++public enum Stuff { Log, Plank, Stone, Block, Ore, Grain, Bread, Tool, Cloth }
+ 
+ /// <summary>The lines of work a settler gets better at by doing them. Two of the game's professions, to begin with.</summary>
+ public enum Calling { Resources, Infrastructure }
+@@ -12,14 +12,14 @@ public enum Calling { Resources, Infrastructure }
+ /// </summary>
+ public static class Labour
+ {
+-    public const int Kinds = 8, Callings = 2;
+-    public static readonly string[] One = { "log", "plank", "stone", "block", "lump of ore", "sack of grain", "loaf", "tool" };
+-    public static readonly string[] Many = { "logs", "planks", "stone", "blocks", "ore", "sacks of grain", "loaves", "tools" };
++    public const int Kinds = 9, Callings = 2;
++    public static readonly string[] One = { "log", "plank", "stone", "block", "lump of ore", "sack of grain", "loaf", "tool", "bolt of cloth" };
++    public static readonly string[] Many = { "logs", "planks", "stone", "blocks", "ore", "sacks of grain", "loaves", "tools", "cloth" };
+     public static readonly string[] CallingNames = { "Resources", "Infrastructure" };
+     public static string Count(Stuff what, int n) => $"{n} {(n == 1 ? One : Many)[(int)what]}";
+ 
+     /// <summary>Kilograms each, and how much one settler can carry on their back and in a handcart.</summary>
+-    public static readonly int[] Weight = { 10, 3, 9, 8, 5, 4, 1, 3 };
++    public static readonly int[] Weight = { 10, 3, 9, 8, 5, 4, 1, 3, 2 };
+     public const int CarryLimit = 400;
+ 
+     /// <summary>What a newcomer brings to the town: enough sawn timber and cut stone to make a start.</summary>
+@@ -160,6 +160,7 @@ public sealed partial class Settler
+     internal void Wound(int harm)
+     {
+         Health = Math.Max(0, Health - Math.Max(0, harm));
++        Wear(Gear.Clothes, harm / 10f);
+         _quietHours = 0;
+         Version++;
+     }
+@@ -172,7 +173,7 @@ public sealed partial class Settler
+         _quietHours = (int)Math.Min(Combat.MendsAfterHours, (long)_quietHours + hours);
+         long mending = (long)hours - waits;
+         if (mending <= 0 || Health <= 0 || Health >= 100) return;
+-        Health = (int)Math.Min(100, Health + mending * Combat.MendsPerHour);
++        Health = (int)Math.Min(100, Health + mending * Combat.MendsPerHour / (InRags ? 2 : 1));
+         Version++;
+     }
+ 
+@@ -257,9 +258,9 @@ public sealed partial class World
+     }
+ 
+     /// <summary>The good a stallholder counts something as, or null if nobody at the market deals in it.</summary>
+-    public static Good? GoodOf(Stuff what) => what switch { Stuff.Log or Stuff.Plank => Good.Wood, Stuff.Ore => Good.Ore, Stuff.Grain => Good.Grain, Stuff.Bread => Good.Bread, Stuff.Tool => Good.Tool, _ => null };
++    public static Good? GoodOf(Stuff what) => what switch { Stuff.Log or Stuff.Plank => Good.Wood, Stuff.Ore => Good.Ore, Stuff.Grain => Good.Grain, Stuff.Bread => Good.Bread, Stuff.Tool => Good.Tool, Stuff.Cloth => Good.Cloth, _ => null };
+     /// <summary>The thing a stallholder hands over for one unit of their good, or null if a settler has no use for it yet.</summary>
+-    public static Stuff? StuffOf(Good good) => good switch { Good.Wood => Stuff.Log, Good.Ore => Stuff.Ore, Good.Grain => Stuff.Grain, Good.Bread => Stuff.Bread, Good.Tool => Stuff.Tool, _ => null };
++    public static Stuff? StuffOf(Good good) => good switch { Good.Wood => Stuff.Log, Good.Ore => Stuff.Ore, Good.Grain => Stuff.Grain, Good.Bread => Stuff.Bread, Good.Tool => Stuff.Tool, Good.Cloth => Stuff.Cloth, _ => null };
+     /// <summary>How many make one unit of the stallholder's good: planks go by the pair, being half a log each.</summary>
+     public static int Bundle(Stuff what) => what == Stuff.Plank ? Labour.PlanksPerLog : 1;
+     /// <summary>What a stallholder gives for one unit brought to them, before the town takes its sixteenth of the sale.</summary>
+diff --git a/src/LivingWorld.Sim/Wear.cs b/src/LivingWorld.Sim/Wear.cs
+new file mode 100644
+index 0000000..f9f973a
+--- /dev/null
++++ b/src/LivingWorld.Sim/Wear.cs
+@@ -0,0 +1,281 @@
++namespace LivingWorld.Sim;
++
++/// <summary>What a settler has that wears. The first six are in the order of <see cref="Arm"/>, without its None.</summary>
++public enum Gear { Spear, SwordAndShield, Maul, Axe, Pick, Hammer, Clothes }
++
++/// <summary>The numbers behind wear and mending.</summary>
++public static class Upkeep
++{
++    // ---- townsfolk ----
++
++    /// <summary>Days of work in a new tool. Each mending gives back this share of what the last one did, and below so many days nobody bothers.</summary>
++    public const int ToolLasts = 45, LeastWorthMending = 3;
++    public const double MendKeeps = 0.5;
++    public static int LastsAfter(int mends) => (int)(ToolLasts * Math.Pow(MendKeeps, mends));
++    /// <summary>Tools a smith can mend in a day if they make nothing else.</summary>
++    public const int MendsADay = 8;
++    /// <summary>What a day takes from someone's clothes, out of a hundred, and what working outdoors adds. Winter is harder on them.</summary>
++    public const float ClothesDay = 0.6f, ClothesOutdoors = 0.5f, ClothesWinter = 1.25f;
++    /// <summary>Clothes this far gone want mending, and at this they are rags that keep no cold out.</summary>
++    public const float WantsMending = 30, Rags = 15;
++    /// <summary>How often clothes can be patched at home, and by someone who knows the work.</summary>
++    public const int HomePatches = 2, SkilledPatches = 4;
++    public static float PatchedAtHome(int patches) => 80 - 20 * patches;
++    public static float PatchedWell(int patches) => 95 - 12 * patches;
++    /// <summary>How much likelier rags make an illness, in winter and in spring or autumn.</summary>
++    public const double RagsInWinter = 2, RagsInTheWet = 1.3;
++
++    // ---- settlers ----
++
++    public const int Kinds = 7;
++    public static readonly string[] Names = { "spear", "sword and shield", "maul", "axe", "pick", "hammer", "clothes" };
++    /// <summary>What one blow or stroke takes from each, out of a hundred. For clothes, what a day does.</summary>
++    public static readonly float[] PerStroke = { 0.35f, 0.3f, 0.25f, 0.25f, 0.3f, 0.2f, 0.8f };
++    /// <summary>Things work as well as new until they are this worn. From there they get worse, down to this share at nought. They never stop working.</summary>
++    public const float Dull = 30, Worst = 0.6f;
++    /// <summary>What someone can do for their own things with a stone and a strip of leather, anywhere.</summary>
++    public const float ByHand = 45;
++    /// <summary>Each proper mending leaves a thing this much short of what it was, unless it is done by someone of this level in Making.</summary>
++    public const float MendingLoses = 0.85f;
++    public const int MasterLevel = 3;
++    public static Gear? Of(Arm arm) => arm == Arm.None ? null : (Gear)((int)arm - 1);
++}
++
++/// <summary>What a settler's things are like when it is written down.</summary>
++public sealed record GearRecord(float[] Condition, int[] Mends);
++
++public sealed partial class Settler
++{
++    readonly float[] _condition = Enumerable.Repeat(100f, Upkeep.Kinds).ToArray();
++    readonly int[] _mends = new int[Upkeep.Kinds];
++
++    /// <summary>From 100 for new down to nought.</summary>
++    public float Condition(Gear g) => _condition[(int)g];
++    /// <summary>The best it can be brought back to now.</summary>
++    public float Best(Gear g) => 100 * MathF.Pow(Upkeep.MendingLoses, _mends[(int)g]);
++    /// <summary>How well it does its work: 1, or less once it is dull. The pace of a stroke and the weight of a blow both follow it.</summary>
++    public float Keenness(Gear g) => Condition(g) >= Upkeep.Dull ? 1 : Upkeep.Worst + (1 - Upkeep.Worst) * Condition(g) / Upkeep.Dull;
++    public bool InRags => Condition(Gear.Clothes) < Upkeep.Rags;
++
++    /// <summary>Called for each stroke of a tool at work. Blows in a fight are counted by the fight.</summary>
++    /// <returns>True when this stroke is the one that dulled it, so the person can be told.</returns>
++    public bool Stroke(Gear g) => Wear(g, Upkeep.PerStroke[(int)g]);
++
++    internal bool Wear(Gear g, float by)
++    {
++        float before = _condition[(int)g];
++        _condition[(int)g] = Math.Max(0, before - Math.Max(0, by));
++        return before >= Upkeep.Dull && _condition[(int)g] < Upkeep.Dull;
++    }
++
++    /// <summary>Makes do: an edge put on with a stone, a tear drawn together. It costs nothing and is never as good as mending. False if it is better than that already.</summary>
++    public bool PatchUp(Gear g)
++    {
++        float to = Math.Min(Upkeep.ByHand, Best(g));
++        if (Condition(g) >= to) return false;
++        _condition[(int)g] = to; Version++;
++        return true;
++    }
++
++    /// <summary>Whether a proper mending would make it better than it is.</summary>
++    internal bool WantsMending(Gear g, bool master) => Condition(g) < Best(g) * (master ? 1 : Upkeep.MendingLoses) - 1;
++
++    internal void Mend(Gear g, bool master)
++    {
++        if (!master) _mends[(int)g]++;
++        _condition[(int)g] = Best(g); Version++;
++    }
++
++    /// <summary>Puts a new one in the place of an old one: a tool from the pack, or a bolt of cloth for clothes. False without one.</summary>
++    public bool Renew(Gear g)
++    {
++        if (!Spend(g == Gear.Clothes ? Stuff.Cloth : Stuff.Tool, 1)) return false;
++        _condition[(int)g] = 100; _mends[(int)g] = 0;
++        return true;
++    }
++
++    public GearRecord RecordGear() => new(_condition.ToArray(), _mends.ToArray());
++    /// <summary>Reads things back. The record may be old or damaged, so nothing in it is taken on trust.</summary>
++    public void Restore(GearRecord? kept)
++    {
++        if (kept == null) return;
++        for (int i = 0; i < Upkeep.Kinds; i++)
++        {
++            _mends[i] = Math.Clamp(i < (kept.Mends?.Length ?? 0) ? kept.Mends![i] : 0, 0, 100);
++            float c = i < (kept.Condition?.Length ?? 0) ? kept.Condition![i] : 100;
++            _condition[i] = float.IsFinite(c) ? Math.Clamp(c, 0, Best((Gear)i)) : 100;
++        }
++        Version++;
++    }
++}
++
++/// <summary>
++/// Things wear out, and people decide for themselves whether to mend, replace or do without. A smith with ore on the
++/// anvil charges for mending what the lost work was worth. One whose forge is cold asks only for the hour. So a town
++/// that trolls press on, where ore is short and tools are dear, lives more by mending than one left in peace.
++/// </summary>
++public sealed partial class World
++{
++    /// <summary>Tools and clothes mended since the world began, and those replaced with new ones.</summary>
++    public int ToolsMended { get; private set; }
++    public int ToolsRenewed { get; private set; }
++    public int ClothesMended { get; private set; }
++    public int ClothesRenewed { get; private set; }
++
++    static bool UsesTool(Person p) => p.Job is Job.Farmer or Job.Woodcutter or Job.Miner or Job.Builder;
++
++    int MendsToday(Person smith) => smith.MendDay == Day ? smith.Mends : 0;
++    /// <summary>The share of the day a smith has left for the anvil after what they mended.</summary>
++    double AnvilTime(Person p) => p.Job == Job.Smith ? 1 - Math.Min(1, MendsToday(p) / (double)Upkeep.MendsADay) : 1;
++
++    bool TakesMending(Person p) => p.Alive && p.Side == Side.Town && p.Job == Job.Smith && !p.Sick && p.JailDays == 0 && MendsToday(p) < Upkeep.MendsADay;
++
++    /// <summary>What a smith asks for mending one tool: an hour of their time, or the work it keeps them from, whichever is more.</summary>
++    public int MendingFee(Person smith)
++    {
++        double hour = HourWorth(Households[smith.Household]);
++        if (smith.Inputs > 0 && smith.Stock < StockLimit(Job.Smith))
++            hour = Math.Max(hour, (smith.Price - AveragePrice[(int)Good.Ore]) * SmithYield / Upkeep.MendsADay);
++        return Math.Max(5, (int)hour);
++    }
++
++    void Mended(Person smith, long fee)
++    {
++        if (smith.MendDay != Day) { smith.MendDay = Day; smith.Mends = 0; }
++        smith.Mends++; ToolsMended++;
++        PayWithTax(smith, fee);
++    }
++
++    /// <summary>In the morning, someone whose tool is worn out has it mended or buys another, whichever costs less for each day of use. The poor do whichever they can.</summary>
++    void KeepTool(Person p, Household purse)
++    {
++        if (p.ToolDays > 0 || !UsesTool(p)) return;
++        double fresh = AveragePrice[(int)Good.Tool];
++        bool canBuy = purse.Coins > 2 * fresh;
++        int back = Upkeep.LastsAfter(p.ToolMends + 1);
++        var stalls = _stalls[(int)Good.Tool];
++        if (back >= Upkeep.LeastWorthMending && stalls.Count > 0)
++        {
++            Person? smith = null; int fee = 0;
++            for (int i = 0; i < 4; i++)
++            {
++                var s = stalls[_rng.Next(stalls.Count)];
++                if (!TakesMending(s) || FeelingAbout(s, p.Id) <= -40) continue;
++                int asks = MendingFee(s);
++                if (smith == null || asks < fee) { smith = s; fee = asks; }
++            }
++            if (smith != null && purse.Coins > 2 * fee && (!canBuy || fee / (double)back < fresh / Upkeep.ToolLasts))
++            {
++                purse.Coins -= fee; Mended(smith, fee);
++                p.ToolMends++; p.ToolDays = back;
++                Note(p, $"has {smith.Name} mend their tool for {fee}");
++                return;
++            }
++        }
++        if (!canBuy || Buy(p, purse, Good.Tool, 1) != 1) return;
++        NewTool(p);
++        Note(p, "buys a new tool");
++    }
++
++    void NewTool(Person p) { ToolsRenewed++; p.ToolDays = Upkeep.ToolLasts; p.ToolMends = 0; }
++
++    // ---- clothes ----
++
++    /// <summary>Somebody at home with time to sew: a grown person whom the day left without work.</summary>
++    bool HandsAtHome(Household h)
++    {
++        foreach (int id in h.Members) if (People[id] is { Sick: false, JailDays: 0, TripDays: 0, HoursWorked: 0 } p && p.IsAdult(Day)) return true;
++        return false;
++    }
++
++    /// <summary>Whose clothes in a household need more than it can do for them itself.</summary>
++    bool WantsSeamster(Person m, bool hands) => m.Clothes < Upkeep.WantsMending && m.Patches < Upkeep.SkilledPatches && (!hands || m.Patches >= Upkeep.HomePatches);
++
++    int GarmentsToMend(Household h)
++    {
++        int n = 0; bool? hands = null;
++        foreach (int id in h.Members) if (People[id].Clothes < Upkeep.WantsMending && WantsSeamster(People[id], hands ??= HandsAtHome(h))) n++;
++        return n;
++    }
++
++    /// <summary>A day's wear, and what a household does about the worst of it in the evening. New cloth goes to whoever has been patched enough; the rest is needlework.</summary>
++    void KeepClothes(Household h)
++    {
++        Person? worst = null;
++        foreach (int id in h.Members)
++        {
++            var p = People[id];
++            p.Clothes = Math.Max(0, p.Clothes - (Upkeep.ClothesDay + (UsesTool(p) && p.HoursWorked > 0 || p.Job == Job.Guard || p.TripDays > 0 ? Upkeep.ClothesOutdoors : 0)) * (Season == 3 ? Upkeep.ClothesWinter : 1));
++            if (worst == null || p.Clothes < worst.Clothes) worst = p;
++        }
++        if (worst == null || worst.Clothes >= Upkeep.WantsMending) return;
++        bool sews = worst.Patches < Upkeep.HomePatches && HandsAtHome(h);
++        // Those with cloth to spare for everyone do not go about in patches.
++        if (h.Cloth > 0 && (!sews || h.Cloth > h.Members.Count))
++        {
++            h.Cloth--; worst.Clothes = 100; worst.Patches = 0; ClothesRenewed++;
++        }
++        else if (sews)
++        {
++            worst.Clothes = Upkeep.PatchedAtHome(++worst.Patches); ClothesMended++;
++        }
++    }
++
++    /// <summary>Somebody who knows the work goes through a household's clothes.</summary>
++    void Sew(Household h, int garments)
++    {
++        bool hands = HandsAtHome(h);
++        foreach (int id in h.Members)
++        {
++            if (garments <= 0) return;
++            var m = People[id];
++            if (!WantsSeamster(m, hands)) continue;
++            m.Clothes = Upkeep.PatchedWell(++m.Patches); garments--; ClothesMended++;
++        }
++    }
++
++    /// <summary>How much likelier someone is to fall ill for want of whole clothes.</summary>
++    double ColdInRags(Person p) => p.Clothes >= Upkeep.Rags || Season == 1 ? 1 : Season == 3 ? Upkeep.RagsInWinter : Upkeep.RagsInTheWet;
++
++    /// <summary>Whether anybody in a household goes in rags, with no cloth put by.</summary>
++    bool NeedsCloth(Household h)
++    {
++        if (h.Cloth > 0) return false;
++        foreach (int id in h.Members) if (People[id].Clothes < Upkeep.Rags) return true;
++        return false;
++    }
++
++    // ---- settlers ----
++
++    bool Masters(Settler who) => who.Career.WorksAt(Profession.Making, Day) >= Upkeep.MasterLevel;
++
++    /// <summary>A settler's clothes wear with the days like anyone's.</summary>
++    void WearSettlers() { foreach (var s in _settlers) s.Stroke(Gear.Clothes); }
++
++    /// <summary>Has one of the town's smiths mend a tool or weapon, at the smith's house or wherever they are.</summary>
++    /// <returns>Whether it was done, the coins paid, and what they say.</returns>
++    public (bool Done, int Paid, string Say) HaveMended(Settler who, int smith, Gear g, Point at, double hourPart = 1)
++    {
++        if (!_settlers.Contains(who) || smith < 0 || smith >= People.Count || g == Gear.Clothes || People[smith] is not { Job: Job.Smith, Alive: true } s) return (false, 0, "They do not do that work.");
++        if (Map.Distance(at, PositionOf(s, hourPart)) > HireBoard.Near && Map.Distance(at, HomeOf(s)) > HireBoard.Near) return (false, 0, "They are too far away.");
++        if (Shuns(smith, who)) return (false, 0, "They will have nothing to do with you.");
++        if (!TakesMending(s)) return (false, 0, "They can take no more mending today.");
++        if (!who.WantsMending(g, false)) return (false, 0, $"Your {Upkeep.Names[(int)g]} would be no better for it.");
++        int fee = MendingFee(s);
++        if (who.Coins < fee) return (false, 0, $"They want {fee} coins for it.");
++        who.Pay(-fee); Mended(s, fee); who.Mend(g, false); Dealt(who, s.Household);
++        return (true, fee, $"Your {Upkeep.Names[(int)g]} is mended.");
++    }
++
++    /// <summary>Mends a tool or weapon at a forge the settler owns or has paid for, with a lump of ore.</summary>
++    public (bool Done, string Say) MendAtForge(Settler who, Gear g, Point at)
++    {
++        if (!_settlers.Contains(who) || g == Gear.Clothes) return (false, "That is not work for a forge.");
++        if (!_premises.Any(r => r.Fitting == Fitting.Forge && Map.Distance(r.At, at) <= HireBoard.Near && MayUse(who, r))) return (false, "That takes a smithy.");
++        bool master = Masters(who);
++        if (!who.WantsMending(g, master)) return (false, $"Your {Upkeep.Names[(int)g]} would be no better for it.");
++        if (!who.Spend(Stuff.Ore, 1)) return (false, "You need a lump of ore.");
++        who.Mend(g, master); ToolsMended++;
++        return (true, master ? $"Your {Upkeep.Names[(int)g]} is as good as it was." : $"Your {Upkeep.Names[(int)g]} is mended.");
++    }
++}
+diff --git a/tests/LivingWorld.Tests/WearTests.cs b/tests/LivingWorld.Tests/WearTests.cs
+new file mode 100644
+index 0000000..c7ab4bb
+--- /dev/null
++++ b/tests/LivingWorld.Tests/WearTests.cs
+@@ -0,0 +1,138 @@
++using LivingWorld.Sim;
++
++namespace LivingWorld.Tests;
++
++public class WearAndMending
++{
++    static World Town(int days, int trolls = 0, int people = 3000)
++    {
++        var w = new World(new WorldOptions { Seed = 1, People = people, Trolls = trolls });
++        w.RunDays(days);
++        return w;
++    }
++    static void WearOut(Settler s, Gear g, float below = 1) { for (int i = 0; i < 2000 && s.Condition(g) > below; i++) s.Stroke(g); }
++
++    [Fact]
++    public void Things_work_as_new_until_dull_and_never_stop_working()
++    {
++        var s = new Settler();
++        int strokes = 0, told = 0;
++        while (s.Condition(Gear.Axe) > 0) { if (s.Stroke(Gear.Axe)) told++; strokes++; if (s.Condition(Gear.Axe) >= Upkeep.Dull) Assert.Equal(1, s.Keenness(Gear.Axe)); }
++        Assert.Equal(1, told);
++        Assert.InRange(strokes, 300, 500);
++        Assert.Equal(Upkeep.Worst, s.Keenness(Gear.Axe), 3);
++        Assert.Equal(100, s.Condition(Gear.Pick));
++        Assert.True(s.PatchUp(Gear.Axe));
++        Assert.Equal((Upkeep.ByHand, 1f), (s.Condition(Gear.Axe), s.Keenness(Gear.Axe)));
++        Assert.False(s.PatchUp(Gear.Axe));
++        Assert.False(s.Renew(Gear.Axe));
++        s.Take(Stuff.Tool, 1);
++        Assert.True(s.Renew(Gear.Axe));
++        Assert.Equal((100f, 0), (s.Condition(Gear.Axe), s.Has(Stuff.Tool)));
++    }
++
++    [Fact]
++    public void A_dull_weapon_bites_less()
++    {
++        var s = new Settler(); var f = new Fray(s);
++        Assert.True(f.Strike(Arm.Spear, 0));
++        Assert.Equal(Combat.Of(Arm.Spear).Harm, f.SwungWith.Harm);
++        Assert.True(s.Condition(Gear.Spear) < 100);
++        WearOut(s, Gear.Spear, 0);
++        var g = new Fray(s); g.Strike(Arm.Spear, 0);
++        Assert.Equal((int)Math.Round(Combat.Of(Arm.Spear).Harm * Upkeep.Worst), g.SwungWith.Harm);
++    }
++
++    [Fact]
++    public void A_smith_mends_for_a_fee_and_each_mending_leaves_a_little_less()
++    {
++        var w = Town(3); var s = w.Settle(5000);
++        var smith = w.People.First(p => p.Alive && p.Job == Job.Smith && !p.Sick && p.JailDays == 0 && w.HaveMended(s, p.Id, Gear.Axe, w.HomeOf(p)).Say.Contains("no better"));
++        var home = w.HomeOf(smith);
++        WearOut(s, Gear.Axe);
++        Assert.False(w.HaveMended(s, smith.Id, Gear.Axe, new Point(9000, 9000)).Done);
++        Assert.False(w.HaveMended(s, smith.Id, Gear.Clothes, home).Done);
++        var (done, paid, say) = w.HaveMended(s, smith.Id, Gear.Axe, home);
++        Assert.True(done, say); Assert.True(paid > 0);
++        Assert.Equal(5000 - paid, s.Coins);
++        Assert.Equal(100 * Upkeep.MendingLoses, s.Condition(Gear.Axe), 2);
++        Assert.Equal(1, s.DealingsWith(smith.Household));
++        // They have only so many hours in a day.
++        int more = 0;
++        for (; more < 20; more++) { WearOut(s, Gear.Pick); if (!w.HaveMended(s, smith.Id, Gear.Pick, home).Done) break; }
++        Assert.InRange(more, 0, Upkeep.MendsADay - 1);
++        Assert.Equal(w.CoinsAtStart, w.CountCoins());
++    }
++
++    [Fact]
++    public void A_forge_and_a_lump_of_ore_will_do_it_too()
++    {
++        var w = Town(1); var s = w.Settle(100000);
++        var at = new Point(40, 40);
++        WearOut(s, Gear.Hammer);
++        Assert.False(w.MendAtForge(s, Gear.Hammer, at).Done);
++        s.Take(Stuff.Log, 20);
++        var forge = w.OpenRoom(s, Fitting.Forge, at);
++        Assert.NotNull(forge);
++        Assert.Contains("ore", w.MendAtForge(s, Gear.Hammer, at).Say);
++        s.Take(Stuff.Ore, 1);
++        Assert.True(w.MendAtForge(s, Gear.Hammer, at).Done);
++        Assert.Equal(0, s.Has(Stuff.Ore));
++    }
++
++    [Fact]
++    public void Townsfolk_mend_and_replace_and_few_go_in_rags()
++    {
++        var w = Town(200);
++        Assert.True(w.ToolsMended > w.ToolsRenewed && w.ToolsRenewed > 100, $"{w.ToolsMended} mended, {w.ToolsRenewed} new");
++        Assert.True(w.ClothesMended > 100 && w.ClothesRenewed > 100);
++        var town = w.People.Where(p => p.Alive && p.Side == Side.Town).ToList();
++        Assert.InRange(town.Count(p => p.Clothes < Upkeep.Rags), 0, town.Count / 12);
++        Assert.Equal(w.CoinsAtStart, w.CountCoins());
++    }
++
++    [Fact]
++    public void Clothes_that_want_mending_are_work_for_a_settler()
++    {
++        var w = Town(40); var s = w.Settle();
++        w.TakeUp(s, Profession.Textiles);
++        while (w.Hour != 12) w.StepHour();
++        var offer = w.Board(Profession.Textiles).First(o => o.Grade == 1);
++        var home = w.Households[w.People[offer.Client].Household];
++        float before = home.Members.Min(id => w.People[id].Clothes);
++        var job = w.TakeJobFor(s, offer);
++        Assert.NotNull(job);
++        var step = w.Work(job!, w.PlaceOf(job!)!.Value);
++        Assert.True(step.Finished && step.Paid > 0 && step.Experience > 0, step.Say);
++        Assert.True(home.Members.Average(id => w.People[id].Clothes) > before);
++        Assert.Equal(w.CoinsAtStart, w.CountCoins());
++    }
++
++    [Fact]
++    public void Pay_for_errands_settles_where_it_suits_both_sides()
++    {
++        var kinds = new[] { JobKind.Letters, JobKind.Carriage };
++        double Average(int trolls)
++        {
++            var w = Town(100, trolls, 10000); double sum = 0;
++            for (int d = 0; d < 100; d++) { w.RunDays(1); sum += kinds.Average(w.GoingRate) / 100; }
++            return sum;
++        }
++        double[] rates = new double[2];
++        Parallel.For(0, 2, i => rates[i] = Average(i * 300));
++        Assert.InRange(rates[0], Errand.LowestRate * 1.5, Errand.HighestRate * 0.9);
++        Assert.True(rates[1] < rates[0], $"with more people idle it pays less: {rates[1]:0.00} against {rates[0]:0.00}");
++    }
++
++    [Fact]
++    public void Gear_is_written_down_and_a_damaged_record_does_no_harm()
++    {
++        var s = new Settler(); WearOut(s, Gear.Axe, 50); s.Stroke(Gear.Clothes);
++        var t = new Settler(); t.Restore(s.RecordGear());
++        Assert.Equal(s.Condition(Gear.Axe), t.Condition(Gear.Axe));
++        t.Restore((GearRecord?)null);
++        t.Restore(new GearRecord(new[] { float.NaN, -5, 900 }, new[] { -3 }));
++        Assert.Equal((100f, 0f, 100f, 100f), (t.Condition(Gear.Spear), t.Condition(Gear.SwordAndShield), t.Condition(Gear.Maul), t.Condition(Gear.Clothes)));
++        t.Restore(new GearRecord(null!, null!));
++    }
++}
+-- 
+2.43.0
+

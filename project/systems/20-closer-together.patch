@@ -1,0 +1,267 @@
+From 68443c7b2aa18b9402f0efd2e90299440901c8b5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 13:47:29 +0000
+Subject: [PATCH] Villages fill in, fields keep off the banks, and woods are
+ work to clear
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ src/LivingWorld.Sim/Realm/Land.cs        |  2 +-
+ src/LivingWorld.Sim/Realm/RealmFields.cs | 27 +++++++++++++++++-------
+ src/LivingWorld.Sim/Realm/RealmFrames.cs |  7 +++---
+ src/LivingWorld.Sim/Realm/RealmHire.cs   |  4 ++--
+ src/LivingWorld.Sim/Realm/RealmMarket.cs |  1 +
+ src/LivingWorld.Sim/Realm/RealmWork.cs   | 14 ++++++++----
+ src/LivingWorld.Sim/Realm/Streets.cs     | 15 ++++++++-----
+ tests/LivingWorld.Tests/NeedsTests.cs    | 12 +++++++++++
+ 8 files changed, 59 insertions(+), 23 deletions(-)
+
+diff --git a/src/LivingWorld.Sim/Realm/Land.cs b/src/LivingWorld.Sim/Realm/Land.cs
+index fd1df0a..fff1d5b 100644
+--- a/src/LivingWorld.Sim/Realm/Land.cs
++++ b/src/LivingWorld.Sim/Realm/Land.cs
+@@ -89,7 +89,7 @@ public sealed class Land
+             double rain = 0.55 * wet.At(x, y) + 0.45 * Math.Max(0, 1 - damp[c] / 45);
+             double soil = Math.Clamp(1.15 * rain + 0.5 * rich.At(x, y) - 0.55 * slope - 0.75 * Math.Max(0, high[c] - 0.45), 0, 1);
+             double rock = Math.Clamp((high[c] - 0.5) * 1.3 + slope * 0.55 + (stony.At(x, y) - 0.62) * 1.6, 0, 1);
+-            double trees = Math.Clamp((0.62 * woods.At(x, y) + 0.38 * copse.At(x, y) - 0.47 + 0.22 * (rain - 0.45)) * 6, 0, 1) * (1 - rock);
++            double trees = Math.Clamp((0.62 * woods.At(x, y) + 0.38 * copse.At(x, y) - 0.455 + 0.22 * (rain - 0.45)) * 11, 0, 1) * (1 - rock);
+             Soil[c] = (byte)(255 * soil); Rock[c] = (byte)(255 * rock); Trees[c] = (byte)(255 * trees);
+             if (Kind[c] == Terrain.Brook) { Trees[c] = 0; continue; }
+             Kind[c] = rock > 0.55 ? Terrain.Rock : trees > 0.35 ? Terrain.Forest : damp[c] < 5 && high[c] < 0.12 && rain > 0.6 ? Terrain.Marsh : soil < 0.4 || high[c] > 0.62 ? Terrain.Heath : Terrain.Meadow;
+diff --git a/src/LivingWorld.Sim/Realm/RealmFields.cs b/src/LivingWorld.Sim/Realm/RealmFields.cs
+index 1c67d5f..351f701 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFields.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFields.cs
+@@ -15,7 +15,8 @@ public sealed class Croft
+     public double Heart = 1;
+     /// <summary>For how many springs nobody has ploughed it.</summary>
+     public int Idle { get; internal set; }
+-    internal double Timber;
++    /// <summary>Days of work left to fell, grub up and burn what grew here before the plough can go in.</summary>
++    public double Rough { get; internal set; }
+     public double Care => Sown * (0.75 + 0.25 * Math.Min(1, Tended / 3));
+     public bool Tired => Heart < 0.7;
+     public Point At { get; private set; }
+@@ -74,12 +75,14 @@ public sealed partial class Realm
+     bool OnField(Point p, double within = 0) { foreach (var c in Commons) if (c.Covers(p, within)) return true; return false; }
+ 
+     /// <summary>How trodden a way must be before nobody would plough it up, and the shortest furrow worth turning a team for.</summary>
+-    const double Path = 0.45, Shortest = 14;
++    const double Path = 0.45, Shortest = 14, Bank = 6;
+     /// <summary>Whether a spot could go under the plough: dry, not stony or poor, and nobody's house, wall, way or field.</summary>
+     bool Ploughable(Point p, Common? own, List<Common> about, List<House> homes, List<Settlement> walled)
+     {
+         int c = Land.At(p); if (c < 0 || Land.Kind[c] is Terrain.Sea or Terrain.River or Terrain.Brook or Terrain.Rock || Land.Soil[c] < 50 || Tread.At(p) > Path) return false;
+         foreach (var q in about) if (q != own && q.Covers(p)) return false;
++        // The banks of a stream are too wet for corn.
++        for (int i = 0; i < 4; i++) if (Land.Wet(new(p.X + (i < 2 ? Bank : -Bank), p.Y + (i % 2 == 0 ? Bank : -Bank)))) return false;
+         foreach (var h in homes) if (h.Pitch.Covers(p, 7)) return false;
+         foreach (var s in walled) { if (s.Wall!.Within(p)) return false; foreach (var run in s.Wall.Runs) if (Off(p, run.A, run.B) < 3) return false; }
+         foreach (var w in Works) if (w.Plan != "wall" && w.Plan != "bridge" && Map.Distance(w.Place.At, p) < 11) return false;
+@@ -138,12 +141,20 @@ public sealed partial class Realm
+         foreach (var o in CommonsNear(x.At, x.Reach)) if (o != x) { foreach (var p in o.Edge) if (x.Covers(p, -1)) return p; foreach (var p in x.Edge) if (o.Covers(p, -1)) return p; }
+         return null;
+     }
+-    /// <summary>What grew there is felled, and the soil is what it is.</summary>
++    /// <summary>How many logs a day a pair of hands gets down, with the stumps out and the brush burnt.</summary>
++    const double LogsADay = 6;
++    /// <summary>Works at clearing a strip with so many days to give. Returns what is left of them. Half the wood is worth carting home.</summary>
++    double Grub(Croft x, double days, Family f)
++    {
++        double part = Math.Min(x.Rough, days); if (part <= 0) return days;
++        x.Rough -= part; if (x.Rough < 0.05) x.Rough = 0; f.Stock[(int)Ware.Log] += (float)(part * LogsADay * 0.5); return days - part;
++    }
++    /// <summary>What grows there will have to come down before anything is sown, and the soil is what it is.</summary>
+     void Break(Croft x)
+     {
+-        double soil = 0; const int N = 5; var (a, b) = (x.In.Line(x.K), x.In.Line(x.K + 1)); double y = (x.K + 0.5) * x.In.Broad;
+-        for (int i = 0; i < N; i++) { double t = (i + 0.5) / N; int c = Land.At(x.In.On((a.A + b.A) / 2 + ((a.B + b.B) - (a.A + b.A)) / 2 * t, y)); if (c < 0) continue; soil += Land.Soil[c] / 255.0; if (Land.Trees[c] > 0) x.Timber += Math.Min(2, Land.Fell(c, 40)); }
+-        x.Soil = 0.3 + soil / N; Fields.Add(x);
++        double soil = 0, logs = 0; const int N = 5; var (a, b) = (x.In.Line(x.K), x.In.Line(x.K + 1)); double y = (x.K + 0.5) * x.In.Broad;
++        for (int i = 0; i < N; i++) { double t = (i + 0.5) / N; int c = Land.At(x.In.On((a.A + b.A) / 2 + ((a.B + b.B) - (a.A + b.A)) / 2 * t, y)); if (c < 0) continue; soil += Land.Soil[c] / 255.0; if (Land.Trees[c] > 0) logs += Land.Fell(c, 40); }
++        x.Rough = logs / N * x.Size * Croft.Acre / (Land.Cell * Land.Cell) / LogsADay; x.Soil = 0.3 + soil / N; Fields.Add(x);
+     }
+ 
+     /// <summary>
+@@ -154,7 +165,7 @@ public sealed partial class Realm
+     {
+         double most = double.MinValue; Func<Croft?>? take = null;
+         void Think(double worth, Func<Croft?> how) { if (worth > most) { most = worth; take = how; } }
+-        double Worth(Point at) { int c = Land.At(at); return c < 0 ? -9999 : (0.3 + Land.Soil[c] / 255.0) * 1100 - Map.Distance(at, s.Centre) * 1.1 - Land.Trees[c] / 255.0 * 420; }
++        double Worth(Point at) { int c = Land.At(at); return c < 0 ? -9999 : (0.3 + Land.Soil[c] / 255.0) * 1100 - Map.Distance(at, s.Centre) * 1.1 - Land.Trees[c] / 255.0 * 800; }
+         var near = CommonsNear(s.Centre, 1600).ToList();
+         foreach (var x in near)
+         {
+@@ -180,7 +191,7 @@ public sealed partial class Realm
+         }
+         for (int tries = 0; take != null && tries < 6; tries++)
+         {
+-            if (take() is { } x) { x.Family = f.Id; x.Idle = 0; x.Sown = 0; f.Fields.Add(x); f.Stock[(int)Ware.Log] += (float)x.Timber; x.Timber = 0; s.Lie.FarField = 0.8 * s.Lie.FarField + 0.2 * Map.Distance(x.At, s.Centre); return x; }
++            if (take() is { } x) { x.Family = f.Id; x.Idle = 0; x.Sown = 0; f.Fields.Add(x); s.Lie.FarField = 0.8 * s.Lie.FarField + 0.2 * Map.Distance(x.At, s.Centre); return x; }
+             // No room there after all. They look along the other fields before they give it up.
+             var left = near.Where(x => x.Strips.Count < x.Most && !(x.ShutLow && x.ShutHigh)).OrderByDescending(x => Worth(x.At)).FirstOrDefault(); if (left == null) break; take = () => Append(left, !left.ShutHigh);
+         }
+diff --git a/src/LivingWorld.Sim/Realm/RealmFrames.cs b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+index 895198c..ac0e476 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFrames.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+@@ -250,10 +250,11 @@ public sealed class RealmFrames
+         var key = (s.Id, family);
+         if (_pitches.TryGetValue(key, out var had)) { _pitches[key] = had with { Day = day }; return new Counter(had.At, had.Facing, sells, family); }
+         Point? at = null; double best = double.MaxValue;
+-        for (int i = 0; i < 40; i++)
++        for (int i = 0; i < 90 && (i < 40 || at == null); i++)
+         {
+-            double a = 2 * Math.PI * World.Own(family, i, 71), r = 5 + (s.Streets.SquareAt(a) - 7.5) * World.Own(family, i, 72); var p = new Point(s.Centre.X + r * Math.Cos(a), s.Centre.Y + r * Math.Sin(a));
+-            if (!s.Streets.Open(p) || Realm.Land.Wet(p)) continue;
++            // On the square if there is room, and if not, wherever there is some along the lanes.
++            double a = 2 * Math.PI * World.Own(family, i, 71), r = 4 + Math.Max(1, s.Streets.SquareAt(a) - 6) * World.Own(family, i, 72) + Math.Max(0, i - 30) * 0.8 * World.Own(family, i, 74); var p = new Point(s.Centre.X + r * Math.Cos(a), s.Centre.Y + r * Math.Sin(a));
++            if (!s.Streets.Open(p) || s.Streets.OnPlot(p, 1.6) || Realm.Land.Wet(p)) continue;
+             double near = 99; foreach (var (k, o) in _pitches) if (k.Place == s.Id) near = Math.Min(near, Map.Distance(o.At, p)); if (near < 4.2) continue;
+             double felt = 14 * Realm.Tread.At(p) + 0.12 * Math.Min(near, 30) + 0.2 * r; if (felt < best) { best = felt; at = p; }
+         }
+diff --git a/src/LivingWorld.Sim/Realm/RealmHire.cs b/src/LivingWorld.Sim/Realm/RealmHire.cs
+index 355342e..0171b5d 100644
+--- a/src/LivingWorld.Sim/Realm/RealmHire.cs
++++ b/src/LivingWorld.Sim/Realm/RealmHire.cs
+@@ -52,7 +52,7 @@ public sealed partial class Realm
+         // More land than hands: what is not sown or cut in time is lost.
+         if (Season is 0 or 2 && f.Fields.Count > 0)
+         {
+-            double left = 0; Croft? next = null; foreach (var x in f.Fields) { double part = Season == 0 ? x.Tired ? 0 : 1 - x.Sown : x.Sown > 0 ? 1 - x.Reaped : 0; if (part <= 0.02) continue; left += part * x.Size * (Season == 0 ? Croft.SowDays : Croft.ReapDays); next = x; }
++            double left = 0; Croft? next = null; foreach (var x in f.Fields) { double part = Season == 0 ? x.Tired ? 0 : 1 - x.Sown : x.Sown > 0 ? 1 - x.Reaped : 0; if (part <= 0.02) continue; left += part * x.Size * (Season == 0 ? Croft.SowDays : Croft.ReapDays) + x.Rough; next = x; }
+             double time = (Season == 0 ? 30 : 90) - DayOfYear; if (next != null && left > time * Math.Max(0.3, farmers) * 0.8)
+             {
+                 double each = YieldOfFull(next) / next.Size * corn; int most = (int)Math.Min(3, Math.Ceiling(left / Math.Max(1, time) - farmers)); double worth = Season == 0 ? each / Croft.SowDays * 0.5 : each / Croft.ReapDays;
+@@ -85,7 +85,7 @@ public sealed partial class Realm
+                 foreach (var x in f.Fields)
+                 {
+                     if (left < 0.05) break; double part, pace;
+-                    if (need.What == Chore.Plough) { if (x.Tired || x.Sown >= 1) continue; pace = Shared(x) * Tired(Map.Distance(x.At, s.Centre), 1) / (Croft.SowDays * x.Size); part = Math.Min(1 - x.Sown, left * pace); x.Sown = Math.Min(1, x.Sown + part + 1e-9); }
++                    if (need.What == Chore.Plough) { if (x.Tired || x.Sown >= 1) continue; if (x.Rough > 0 && (left = Grub(x, left, f)) <= 0.05) { last = x; break; } pace = Shared(x) * Tired(Map.Distance(x.At, s.Centre), 1) / (Croft.SowDays * x.Size); part = Math.Min(1 - x.Sown, left * pace); x.Sown = Math.Min(1, x.Sown + part + 1e-9); }
+                     else { if (x.Sown <= 0 || x.Reaped >= 1) continue; pace = Tired(Map.Distance(x.At, s.Centre), 1.5) / (Croft.ReapDays * x.Size); part = Math.Min(1 - x.Reaped, left * pace); double grain = part * YieldOf(x); x.Reaped = Math.Min(1, x.Reaped + part + 1e-9); f.Stock[(int)Ware.Grain] += (float)grain; s.Market.MadeToday[(int)Ware.Grain] += grain; }
+                     left -= part / pace; last = x;
+                 }
+diff --git a/src/LivingWorld.Sim/Realm/RealmMarket.cs b/src/LivingWorld.Sim/Realm/RealmMarket.cs
+index b90ffcb..4e0f026 100644
+--- a/src/LivingWorld.Sim/Realm/RealmMarket.cs
++++ b/src/LivingWorld.Sim/Realm/RealmMarket.cs
+@@ -56,6 +56,7 @@ public sealed partial class Realm
+         m.FieldsGive = fields * Croft.Yields * 0.93 / World.DaysPerYear;
+         for (int w = 0; w < Callings.Wares; w++) { m.OnSale[w] = _offers[w].Sum(o => o.Qty); double least = m.Price[w]; foreach (var o in _offers[w]) if (!o.Gate && o.Qty >= 1 && o.Ask < least) least = o.Ask; _cheapest[w] = least; }
+ 
++        var ground = Places[m.Seat].Streets; ground.Stalls = Math.Max(m.Stalls.Count, ground.Stalls * 0.997);
+         m.Crowd[Day % 7] += 0.2 * (m.CameToday + 0.15 * m.Stalls.Count - m.Crowd[Day % 7]);
+         int n = here.Count, from = n == 0 ? 0 : _rng.Next(n);
+         // Dealers are up first.
+diff --git a/src/LivingWorld.Sim/Realm/RealmWork.cs b/src/LivingWorld.Sim/Realm/RealmWork.cs
+index 6904626..1ff26a7 100644
+--- a/src/LivingWorld.Sim/Realm/RealmWork.cs
++++ b/src/LivingWorld.Sim/Realm/RealmWork.cs
+@@ -170,25 +170,31 @@ public sealed partial class Realm
+                 // The strongest ground first. What is worn out they leave to grass for a year, unless the larder says otherwise.
+                 foreach (var x in f.Fields) if (x.Sown < 1 && (!x.Tired || pinched || x.Sown > 0) && (on == null || x.Sown > 0 || on.Sown <= 0 && x.Heart > on.Heart)) on = x;
+                 // All of it sown and time to spare: they take another strip.
+-                if (on == null && DayOfYear < 27 && MoreLand(f, s)) { on = Clear(f, s); if (on is { Heart: >= 1 }) left *= 0.4; }
++                if (on == null && DayOfYear < 27 && MoreLand(f, s)) { on = Clear(f, s); if (on is { Heart: >= 1 }) left *= 0.8; }
+                 if (on == null) break;
++                if (on.Rough > 0 && (left = Grub(on, left, f)) <= 0.05) { last = on; break; }
+                 double pace = Shared(on) * Tired(Map.Distance(on.At, s.Centre), 1) / (Croft.SowDays * on.Size), part = Math.Min(1 - on.Sown, left * pace); on.Sown = Math.Min(1, on.Sown + part + 1e-9); left -= part / pace;
+             }
+             else if (Season == 1)
+             {
+                 // Weeding and scaring crows: a few days for each acre or so.
+                 foreach (var x in f.Fields) if (x.Sown > 0 && x.Tended < DayOfYear * 0.1 - 2.9 && x.Tended < 3) { on = x; break; }
+-                if (on == null) break;
++                if (on == null) { if (f.Fields.Find(x => x.Rough > 0) is { } wood) { left = Grub(wood, left, f); last = wood; } break; }
+                 double part = Math.Min(1.5, left / on.Size); on.Tended += part; left -= part * on.Size;
+             }
+             else if (Season == 2)
+             {
+                 foreach (var x in f.Fields) if (x.Sown > 0 && x.Reaped < 1) { on = x; break; }
+-                if (on == null) break;
++                if (on == null) { if (f.Fields.Find(x => x.Rough > 0) is { } wood) { left = Grub(wood, left, f); last = wood; } break; }
+                 double pace = Tired(Map.Distance(on.At, s.Centre), 1.5) / (Croft.ReapDays * on.Size), part = Math.Min(1 - on.Reaped, left * pace), grain = part * YieldOf(on);
+                 on.Reaped = Math.Min(1, on.Reaped + part + 1e-9); left -= part / pace; f.Stock[(int)Ware.Grain] += (float)grain; s.Market.MadeToday[(int)Ware.Grain] += grain;
+             }
+-            else break;
++            else
++            {
++                // Winter is for clearing.
++                if (f.Fields.Find(x => x.Rough > 0) is { } wood) { left = Grub(wood, left, f); last = wood; }
++                break;
++            }
+             last = on;
+         }
+         if (last == null) return false;
+diff --git a/src/LivingWorld.Sim/Realm/Streets.cs b/src/LivingWorld.Sim/Realm/Streets.cs
+index bedcd4d..474b29c 100644
+--- a/src/LivingWorld.Sim/Realm/Streets.cs
++++ b/src/LivingWorld.Sim/Realm/Streets.cs
+@@ -52,8 +52,13 @@ public sealed class Streets
+     /// <summary>From now on there is a wall to go round, in place of any other.</summary>
+     internal void Enclose(IReadOnlyList<(Point A, Point B)> wall) { _wall = wall; Spread(Math.Max(_half, (int)(wall.Max(r => Map.Distance(r.A, Centre)) / 2) * 2 + 40)); }
+ 
+-    /// <summary>The market place: open ground round the well, wider on some sides than on others.</summary>
+-    public double SquareAt(double bearing) => 13 + 6 * World.Own(_seed, 1, 90) + 3.5 * Math.Sin(2 * bearing + 6 * World.Own(_seed, 2, 90)) + 2.2 * Math.Sin(3 * bearing + 6 * World.Own(_seed, 3, 90));
++    /// <summary>The most stalls that have lately stood here at once. They are what the open ground is kept for.</summary>
++    public double Stalls { get; internal set; }
++    /// <summary>
++    /// The market place: open ground round the well, wider on some sides than on others, and no wider than the stalls and the
++    /// people at them need. With no market it is only room to draw water. Where houses already stand it cannot grow, and the stalls stand along the lanes.
++    /// </summary>
++    public double SquareAt(double bearing) => (4.5 + Math.Sqrt(16 * Stalls / Math.PI)) * (1 + 0.2 * Math.Sin(2 * bearing + 6 * World.Own(_seed, 2, 90)) + 0.13 * Math.Sin(3 * bearing + 6 * World.Own(_seed, 3, 90)));
+     double FromSquare(Point p) => Map.Distance(p, Centre) - SquareAt(Math.Atan2(p.Y - Centre.Y, p.X - Centre.X));
+ 
+     static (int, int) Square(Point p) => ((int)Math.Floor(p.X / 16), (int)Math.Floor(p.Y / 16));
+@@ -116,13 +121,13 @@ public sealed class Streets
+     public Pitch? Look(ref Rng rng, in Nature who, IReadOnlyList<Point> known, Point? work, int wide, int deep, bool central = false, Func<Point, double>? cares = null)
+     {
+         Pitch? best = null; double least = double.MaxValue;
+-        for (int i = 0, seen = 0; i < 260 && seen < 12; i++)
++        for (int i = 0, seen = 0; i < 320 && seen < 24; i++)
+         {
+             Pitch by; bool shares = false; Pitch pitch;
+             if (_all.Count == 0 || rng.Chance(_all.Count < 12 ? 0.35 : 0.04))
+             {
+                 // Somewhere by the square, or a little way off, facing in as people do. Early comers leave each other room, not knowing how many will follow.
+-                double a = 2 * Math.PI * rng.Unit(), r = SquareAt(a) + 5 + 26 * rng.Unit() * rng.Unit();
++                double a = 2 * Math.PI * rng.Unit(), r = SquareAt(a) + 4 + 16 * rng.Unit() * rng.Unit();
+                 var at = new Point(Centre.X + r * Math.Cos(a), Centre.Y + r * Math.Sin(a));
+                 pitch = new Pitch(new Plot(at, a + Math.PI + (rng.Unit() - 0.5) * 0.7, r), wide >= Architect.Widest ? -wide / 2 : -2 + rng.Next(Architect.Widest - wide + 1), wide, deep);
+             }
+@@ -156,7 +161,7 @@ public sealed class Streets
+         }
+         foreach (var q in Around(middle, 2)) if (pitch.Meets(q, Gap) || pitch.Meets(q, 0, Forecourt) || q.Meets(pitch, 0, Forecourt)) return false;
+         int trodden = 0, all = 0;
+-        foreach (int c in CellsOf(pitch, 0)) { all++; double worn = _tread.At(_field.Middle(c)); if (worn > 0.4) trodden++; if (worn > 0.75 || _solid[c]) return false; }
++        foreach (int c in CellsOf(pitch, 0)) { all++; double worn = _tread.At(_field.Middle(c)); if (worn > 0.6) trodden++; if (worn > 0.75 || _solid[c]) return false; }
+         return trodden * 5 <= all && LeavesWaysOpen(pitch);
+     }
+ 
+diff --git a/tests/LivingWorld.Tests/NeedsTests.cs b/tests/LivingWorld.Tests/NeedsTests.cs
+index d7bbe51..ab63c63 100644
+--- a/tests/LivingWorld.Tests/NeedsTests.cs
++++ b/tests/LivingWorld.Tests/NeedsTests.cs
+@@ -37,4 +37,16 @@ public class WhatPeopleNeed
+         Assert.True(known, "nobody is known for working by the day"); Assert.Equal(r.CoinsBrought, r.CountCoins());
+         Assert.Contains(r.Markets.Where(m => r.Places[m.Seat].Living), m => m.Crowd.Max() > 1.5 * m.Crowd.Average());
+     }
++
++    [Fact]
++    public void VillagesFillInFieldsKeepOffTheBanksAndWoodsAreWorkToClear()
++    {
++        var r = Land(2, false, 1); double most = 0;
++        for (int d = 0; d < 7 * World.DaysPerYear; d++) { r.StepDay(); if (d % 10 == 0) foreach (var x in r.Fields) { most = Math.Max(most, x.Rough); if (x.Rough > 0) Assert.True(x.Sown <= 0, "sown before the trees were down"); } }
++        Assert.True(most > 3, $"the hardest strip took {most:0.0} days to clear"); Assert.Contains(r.Fields, x => x.Sown > 0);
++        foreach (var x in r.Fields) { Assert.False(r.Land.Wet(x.At)); foreach (var p in x.Edge) Assert.False(r.Land.Wet(p), $"a field runs into the water at {p}"); }
++        // A house in a village stands against another, and the well is not left in the middle of a wide green.
++        foreach (var s in r.Places.Where(s => s.Living && s.Streets.Built.Count >= 12))
++            Assert.True(s.Streets.Built.Min(p => Map.Distance(p.Middle, s.Centre)) < 26, $"{s.Name} keeps away from its own well");
++    }
+ }
+-- 
+2.43.0
+

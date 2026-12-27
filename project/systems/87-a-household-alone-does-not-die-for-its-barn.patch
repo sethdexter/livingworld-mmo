@@ -1,0 +1,253 @@
+From 48e2b1a46ced0e73320bf89b213bd26182588b7d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 06:57:05 +0000
+Subject: [PATCH] 87: a household alone does not die for its barn
+
+People stand against a raid only where, by the fight's own arithmetic, the band would run before they give way. Otherwise nobody stands and the trolls take what they came for.
+A carter who stands a step or two off the road sets out from where they stand.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                        | 41 +++++++++++++++++----
+ src/LivingWorld.Sim/Realm/RealmFrames.cs |  8 ++--
+ src/LivingWorld.Sim/Realm/RealmTrolls.cs | 23 ++++++++++--
+ tests/LivingWorld.Tests/Marches.cs       | 11 ++++--
+ tests/LivingWorld.Tests/Raids.cs         | 47 ++++++++++++++++++++++++
+ 5 files changed, 113 insertions(+), 17 deletions(-)
+ create mode 100644 tests/LivingWorld.Tests/Raids.cs
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index fc3f6bc63..d7fa37399 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -1039,6 +1039,32 @@ public partial class RealmMain
+         }
+         // Somebody a village is looking for, heard of at the well, struck down and handed over.
+         // Corn on trust in spring: a household with ground to sow and an empty larder is given corn by a neighbour, and makes it good from the harvest.
++        async Task PlayRaid()
++        {
++            var me = _self!; do Hour(); while (_frame.Hour != 11);
++            void Days(int n) { me.Lodges = true; _frames.Skip(24 * n - 1); me.Lodges = false; Hour(); }
++            // From year five on, until trolls come to a place where those who turn out are no match for them.
++            int from = Math.Max(5 * World.DaysPerYear, _realm.Day); if (_realm.Day < from) Days(from - _realm.Day); int killed0 = _realm.Killed, raids0 = _realm.Fights.Count; Fight? raid = null;
++            bool Raid(Fight x) => !x.CalledOff && Map.Distance(x.At, _realm.Places[x.Place].Centre) < 1500;
++            for (int d = 0; d < 3 * World.DaysPerYear && raid == null; d++) { Days(1); raid = _realm.Fights.LastOrDefault(x => x.Day == _realm.Day - 1 && Raid(x) && x.Defenders.Count == 0 && _realm.Places[x.Place].People < 40); }
++            Check(raid != null, raid == null ? "in three years no raid came that nobody stood against" : "found");
++            if (raid == null) return;
++            var s = _realm.Places[raid.Place]; int people = s.People; string Barns() => string.Join(", ", s.Families.Select(i => _realm.Families[i]).Where(f => !f.Gone).Select(f => $"{_realm.NameOf(f)} {f.Stock[(int)Ware.Grain]:0}")); string grain = Barns(); double off = Map.Distance(raid.At, s.Centre);
++            Point Off(double far) => new(raid.At.X + far * (s.Centre.X - raid.At.X) / off, raid.At.Y + far * (s.Centre.Y - raid.At.Y) / off);
++            // The player waits out of the trolls' reach and steps nearer at the hour they come.
++            me.Lodges = true; To(Off(off + 120)); while (_frame.Hour < raid.Hour) Hour(); me.Lodges = false; await Frames(2);
++            var seen = raid.Trolls.Select(i => _frames.Where(i, Part, _frame)).FirstOrDefault(w => w is { Indoors: false }); Point by = seen is { } at ? at.At : raid.At; double far = Math.Max(1, Map.Distance(by, s.Centre));
++            GD.Print($"folk ok   (the band is {Map.Distance(by, s.Centre):0} m from the middle of {s.Name} at {_frame.Hour}:30{(seen == null ? "; none of them is shown" : "")})");
++            To(new Point(by.X + 7 * (s.Centre.X - by.X) / far, by.Y + 7 * (s.Centre.Y - by.Y) / far)); await Frames(6); await Snap("01-trolls-come-and-nobody-stands"); To(Off(off + 120)); await Frames(2);
++            me.Lodges = true; Hour(); Hour(); me.Lodges = false;
++            string tale = _realm.Events.LastOrDefault(e => e.Kind == "raid" && e.Text.Contains($"fall on {s.Name}"))?.Text ?? "nothing was told of it"; string left = Barns(); string fled = _realm.Events.LastOrDefault(e => e.Kind == "leaving" && e.Day >= raid.Day && e.Text.Contains(s.Name))?.Text ?? "";
++            Check(tale.Contains("Nobody stands") && raid.TrollsWon && raid.Fallen.All(i => _realm.Souls[i].Clan >= 0) && _realm.Killed == killed0 && (left != "" || fled != ""),
++                $"year {_realm.Day / World.DaysPerYear + 1}, day {_realm.Day % World.DaysPerYear + 1}, {s.Name} ({people} people): \"{tale}\" Nobody was killed. Corn in their barns before: {grain}. {(left != "" ? "After: " + left : fled)}");
++            To(s.Centre); await Frames(8); await Snap("02-the-village-after-they-have-gone");
++            // The same three years: every raid in this land.
++            var all = _realm.Fights.Skip(raids0).Where(x => Raid(x) && x.Day <= _realm.Day - 1).ToList(); var fought = all.Where(x => x.Defenders.Count > 0).ToList();
++            Check(_realm.CountCoins() == _realm.CoinsBrought, $"since year five in this land: {all.Count} raids, {all.Count - fought.Count} that nobody stood against, {fought.Count} that a village stood against and {fought.Count(x => !x.TrollsWon)} of those driven off; {_realm.Killed - killed0} people killed by trolls; no coin made or lost");
++        }
+         async Task PlayService()
+         {
+             var me = _self!; do Hour(); while (_frame.Hour != 11);
+@@ -1283,11 +1309,11 @@ public partial class RealmMain
+             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
+             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
+             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+             if (OS.GetCmdlineUserArgs().Contains("--guise-only")) await PlayGuise();
+             if (OS.GetCmdlineUserArgs().Contains("--camp-only")) await PlayCamp();
+             if (OS.GetCmdlineUserArgs().Contains("--chest-only")) await PlayChest();
+@@ -1307,10 +1333,11 @@ public partial class RealmMain
+             if (OS.GetCmdlineUserArgs().Contains("--road-only")) await PlayRoad();
+             if (OS.GetCmdlineUserArgs().Contains("--trust-only")) await PlayTrust();
+             if (OS.GetCmdlineUserArgs().Contains("--service-only")) await PlayService();
++            if (OS.GetCmdlineUserArgs().Contains("--raid-only")) await PlayRaid();
+             if (OS.GetCmdlineUserArgs().Contains("--away-only")) await PlayAway();
+             // These two are whole in themselves: the fighting and the saving further down are not run after them.
+-            if (OS.GetCmdlineUserArgs().Any(x => x is "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--away-only")) { GetTree().Quit(bad == 0 ? 0 : 1); return; }
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
++            if (OS.GetCmdlineUserArgs().Any(x => x is "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--away-only")) { GetTree().Quit(bad == 0 ? 0 : 1); return; }
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--road-only" or "--trust-only" or "--service-only" or "--raid-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+             {
+             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
+ 
+diff --git a/src/LivingWorld.Sim/Realm/RealmFrames.cs b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+index 7185cf8ef..5e5be37a1 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFrames.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+@@ -403,10 +403,12 @@ public sealed class RealmFrames
+             return;
+         }
+         var from = TownPlan.Along(w.Path, w.From); b.Pace = Math.Max(1050, (w.To - w.From) / 9.5);
+-        if (Map.Distance(b.At, from) > 3) b.Day.Enqueue(new Errand { Leaves = leaves, To = from, Cart = f.HasCart && f.Draws });
+         double all = TownPlan.Length(w.Path); bool there = w.To >= all - 1;
+-        // Their own copy: the road itself may be moved while they are on it.
+-        b.Day.Enqueue(new Errand { Leaves = leaves, Path = new(w.Path), From = w.From, Until = Math.Min(all, w.To), Cart = f.HasCart && f.Draws, Says = f.Trip == null || f.Trip.Homeward ? $"Drives on toward {r.Places[f.Place].Name} and home" : $"Drives on toward {r.Places[f.Trip.To].Name}" });
++        // Their own copy: the road itself may be moved while they are on it. Whoever stands a step or two off the road sets out from where they stand, and not from the road's own first stone.
++        var road = new List<Point>(w.Path); double gone = w.From, until = Math.Min(all, w.To), lead = Map.Distance(b.At, from);
++        if (lead > 3) b.Day.Enqueue(new Errand { Leaves = leaves, To = from, Cart = f.HasCart && f.Draws });
++        else if (lead > 0.01 && until > gone + 0.01) { road = Part(w.Path, gone, until); road.Insert(0, b.At); until = until - gone + lead; gone = 0; }
++        b.Day.Enqueue(new Errand { Leaves = leaves, Path = road, From = gone, Until = until, Cart = f.HasCart && f.Draws, Says = f.Trip == null || f.Trip.Homeward ? $"Drives on toward {r.Places[f.Place].Name} and home" : $"Drives on toward {r.Places[f.Trip.To].Name}" });
+         if (f.Trip == null) b.Day.Enqueue(new Errand { Leaves = leaves, To = home, Inside = true, Says = "Is home from the road" });
+         else if (there) b.Day.Enqueue(new Errand { Leaves = leaves, To = Bed(r.Places[f.Trip.To], p), Inside = true, Says = "Puts up for the night" });
+         else { var stop = TownPlan.Along(w.Path, w.To); if (r.Works.Where(x => x.Plan == "waystation" && x.Done && Map.Distance(x.Place.At, stop) < 2500).OrderBy(x => Map.Distance(x.Place.At, stop)).FirstOrDefault() is { } inn) b.Day.Enqueue(new Errand { Leaves = leaves, To = inn.Place.At, Inside = true, Says = $"Stops for the night at {r.Places[inn.Settlement].Name}" }); }
+diff --git a/src/LivingWorld.Sim/Realm/RealmTrolls.cs b/src/LivingWorld.Sim/Realm/RealmTrolls.cs
+index 160ef4c19..9bb77f2b9 100644
+--- a/src/LivingWorld.Sim/Realm/RealmTrolls.cs
++++ b/src/LivingWorld.Sim/Realm/RealmTrolls.cs
+@@ -42,6 +42,8 @@ public sealed partial class Realm
+     readonly Dictionary<(int, int), double> _peril = new();
+     /// <summary>How far trolls go to strike and be there by evening, in metres.</summary>
+     const double Strikes = 10_000; const double Forages = 1500;
++    /// <summary>How many of the other side a side's strength fells or hurts in one clash: trolls hit harder than they are hit.</summary>
++    const double TrollBlows = 0.07, FolkBlows = 0.055;
+     const double TrollStrength = 1.8, GuardStrength = 1.3, FolkStrength = 0.6, StaveStrength = 0.8;
+ 
+     static bool Untilled(Terrain t) => t is Terrain.Forest or Terrain.Heath or Terrain.Rock or Terrain.Marsh;
+@@ -205,12 +207,27 @@ public sealed partial class Realm
+     void Raid(Clan clan, Settlement s, List<int> fighters, List<Point> path, double metres)
+     {
+         clan.StruckDay = Day; Tread.Walk(path, 0.06f); var band = fighters.Take(60).ToList();
+-        var defence = TurnOut(s, 1, 0.3 + 0.55 * s.Dread + (s.Has("watchtower") ? 0.15 : 0)); int hour = (int)Math.Clamp(8 + metres / Map.WarbandMetresPerHour + 1, 15, 19);
++        var defence = TurnOut(s, 1, 0.3 + 0.55 * s.Dread + (s.Has("watchtower") ? 0.15 : 0)); if (Hopeless(band, defence, s)) defence.Clear(); int hour = (int)Math.Clamp(8 + metres / Map.WarbandMetresPerHour + 1, 15, 19);
+         var from = TownPlan.Along(path, Math.Max(0, metres - s.Streets.Reach - 25)); var fallen = new List<int>();
+         var fight = new Fight(Day, hour, from, Math.Atan2(from.Y - s.Centre.Y, from.X - s.Centre.X), clan.Id, s.Id, band.ToArray(), defence.Select(p => p.Id).ToArray(), fallen);
+         Fights.Add(fight); _warpath[clan.Id] = (Day, path); _strikes.Add(new Strike(clan, s, fight, fallen));
+     }
+ 
++    /// <summary>
++    /// People can count as well as trolls can. A band runs when a third of it is down and those who stand give way when a third of them are
++    /// (<see cref="Blows"/>). Those who have turned out reckon by that: how many clashes it would take them, with their wall, to bring a third
++    /// of the band down, and how many clashes the band needs to do the same to them. If they would give way first there is no fight to be had,
++    /// and nobody stands: they keep out of the way and let the trolls take what they came for. So a household alone does not die for its barn,
++    /// and a village with enough people afraid enough to turn out, or guards, or a wall, does stand. There is no number of its own in it.
++    /// </summary>
++    bool Hopeless(List<int> band, List<Soul> defence, Settlement s)
++    {
++        if (defence.Count == 0) return false;
++        double theirs = band.Sum(i => Strength(Souls[i])), ours = defence.Sum(Strength) * WallHelps(s);
++        double toBreakThem = (band.Count - band.Count * 2 / 3) / (ours * FolkBlows), toBreakUs = (defence.Count - defence.Count * 2 / 3) / (theirs * TrollBlows);
++        return toBreakUs < toBreakThem;
++    }
++
+     /// <summary>A raid under way. The band sets out in the morning, the sides meet at their hour, and what is carried off is settled when that hour is over, so whoever takes a hand in it changes how it ends.</summary>
+     sealed record Strike(Clan Clan, Settlement Place, Fight Fight, List<int> Fallen)
+     {
+@@ -259,7 +276,7 @@ public sealed partial class Realm
+         }
+         clan.Wary[s.Id] = Math.Min(1, clan.Wary.GetValueOrDefault(s.Id) + (won ? 0.15 : 0.7)); Alarm(s, won ? 0.6 : 0.4);
+         foreach (var o in Places) if (o != s && o.Living && Map.Distance(o.Centre, s.Centre) < 7000) Alarm(o, 0.12);
+-        Tell("raid", $"{fight.Trolls.Count} trolls fall on {s.Name}. {fight.Defenders.Count} stand against them. {(won ? $"The trolls carry off what they can{(burnt > 0 ? " and burn the fields" : "")}." : "They are driven off.")} {fell} lie dead.", fight.Hour + 1, fight.Day);
++        Tell("raid", $"{fight.Trolls.Count} trolls fall on {s.Name}. {(fight.Defenders.Count == 0 ? "Nobody stands against so many: people keep out of their way." : $"{fight.Defenders.Count} stand against them.")} {(won ? $"The trolls carry off what they can{(burnt > 0 ? " and burn the fields" : "")}." : "They are driven off.")} {fell} lie dead.", fight.Hour + 1, fight.Day);
+         if (won && s.People < 25 && s.Market.Seat != s.Id && _rng.Chance(0.5)) { var refuge = Places[s.Market.Seat]; if (refuge.Living) { foreach (int i in s.Families.ToArray()) if (Families[i] is { Gone: false, Trip: null } f) Move(f, s, refuge); Tell("leaving", $"The people of {s.Name} take what is left and flee to {refuge.Name}."); } }
+     }
+ 
+@@ -299,7 +316,7 @@ public sealed partial class Realm
+         for (int round = 0; round < 40 && trolls.Count > breaks && town.Count > yields; round++)
+         {
+             double a = trolls.Sum(Strength) * luck * (0.8 + 0.4 * _rng.Unit()), d = town.Sum(Strength) * helps * (0.8 + 0.4 * _rng.Unit());
+-            Hits(town, a * 0.07); Hits(trolls, d * 0.055);
++            Hits(town, a * TrollBlows); Hits(trolls, d * FolkBlows);
+         }
+         return trolls.Count > breaks;
+ 
+diff --git a/tests/LivingWorld.Tests/Marches.cs b/tests/LivingWorld.Tests/Marches.cs
+index c14d8172a..895c1ab7f 100644
+--- a/tests/LivingWorld.Tests/Marches.cs
++++ b/tests/LivingWorld.Tests/Marches.cs
+@@ -12,8 +12,8 @@ public class Marches
+     [Fact]
+     public void PeopleComeWhenThePurseIsWhatTheyAskAndNotBefore()
+     {
+-        int tried = 0;
+-        for (int seed = 1; seed <= 12 && tried < 2; seed++)
++        int tried = 0, marched = 0;
++        for (int seed = 1; seed <= 12 && (tried < 2 || marched == 0); seed++)
+         {
+             // Any village with a camp in reach where nobody musters yet, and where enough people hear of it that a purse could bring them out.
+             var r = Grown(seed, 8); var who = r.Settle(3_000_000); Muster? m = null; (Settlement S, int Clan) n = default;
+@@ -26,9 +26,12 @@ public class Marches
+             long asks = m.Asks; Assert.Same(m, r.CallOut(who, n.S.Centre, n.Clan, false, asks)); Assert.Equal(3_000_000 - asks, who.Coins); Assert.Equal(r.CoinsBrought, r.CountCoins()); Assert.True(r.TakeBack(who, m)); Assert.Equal(3_000_000, who.Coins); Assert.DoesNotContain(m, r.Musters);
+             m = r.CallOut(who, n.S.Centre, n.Clan, false, asks + 500)!; int won = r.MarchesWon + r.MarchesLost; for (int d = 0; d < 12 && r.Musters.Contains(m); d++) r.StepDay();
+             // It is over within twelve days one way or another: won, lost, the camp gone, or called off because nobody was at the camp to meet.
+-            Assert.True(r.MarchesWon + r.MarchesLost > won || !r.Clans[n.Clan].Living || !r.Musters.Contains(m)); Assert.Equal(r.CoinsBrought, r.CountCoins());
++            // Or it waits, with the coin still lying there, because no troll at that camp is fit to fight any more: a clan grown past what its valley feeds starves, and there is nobody to march on.
++            bool nobodyFit = r.Threats(n.S.Id).Where(t => !t.Road && t.Clan == n.Clan).All(t => t.Trolls == 0);
++            Assert.True(r.MarchesWon + r.MarchesLost > won || !r.Clans[n.Clan].Living || !r.Musters.Contains(m) || nobodyFit && m.Party.Count == 0 && m.Purse == asks + 500); Assert.Equal(r.CoinsBrought, r.CountCoins());
++            if (r.MarchesWon + r.MarchesLost > won) marched++;
+         }
+-        Assert.True(tried > 0);
++        Assert.True(tried > 0); Assert.True(marched > 0, "no purse brought a march out");
+     }
+ 
+     [Fact]
+diff --git a/tests/LivingWorld.Tests/Raids.cs b/tests/LivingWorld.Tests/Raids.cs
+new file mode 100644
+index 000000000..84234f412
+--- /dev/null
++++ b/tests/LivingWorld.Tests/Raids.cs
+@@ -0,0 +1,47 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>People can count as well as trolls can: against a raid they stand only where the band would run before they give way.</summary>
++public class Raids
++{
++    sealed record Seen(int Stood, int Lost, int FellStanding, int Unopposed, int FellUnopposed, int Robbed, int Alone, string? Wrong);
++
++    /// <summary>Every raid of nine years in one land, looked at on the evening of its day.</summary>
++    static Seen Watch(int seed)
++    {
++        var r = new Realm(new RealmOptions { Seed = seed }); int stood = 0, lost = 0, fellStanding = 0, unopposed = 0, fellUnopposed = 0, robbed = 0, alone = 0; string? wrong = null;
++        // A raid is settled when its day is over, so each is looked at a day later.
++        for (int d = 0, from = 0, to = 0; d < 9 * World.DaysPerYear; d++)
++        {
++            from = to; to = r.Fights.Count; r.StepDay();
++            foreach (var x in r.Fights.Skip(from).Take(to - from))
++            {
++                var s = r.Places[x.Place]; if (x.CalledOff || Map.Distance(x.At, s.Centre) > 1500) continue;         // a march on a camp is another matter
++                int fell = x.Fallen.Count(i => r.Souls[i].Clan < 0);
++                if (x.Defenders.Count == 0) { unopposed++; fellUnopposed += fell; if (x.TrollsWon) robbed++; continue; }
++                stood++; fellStanding += fell; if (x.TrollsWon) lost++; if (x.Defenders.Count <= 3) alone++;
++                // At the very most each of them counts as an armed guard behind a whole wall, and a troll at the least as one that can hardly stand. Even so
++                // reckoned, a third of the band must be down no later than a third of them: otherwise they would not have stood.
++                double ours = x.Defenders.Sum(i => r.Souls[i].Calling == Job.Guard ? 1.3 : 0.6) * (s.Wall is { Whole: true } ? 1.9 : 1), theirs = x.Trolls.Count * 1.8 * 0.7;
++                double toBreakThem = (x.Trolls.Count - x.Trolls.Count * 2 / 3) / (ours * 0.055), toBreakUs = (x.Defenders.Count - x.Defenders.Count * 2 / 3) / (theirs * 0.07);
++                if (toBreakUs < toBreakThem * 0.999) wrong ??= $"land {seed}, day {x.Day}, {s.Name}: {x.Defenders.Count} stood against {x.Trolls.Count} trolls, who would have them down in {toBreakUs:0.0} clashes where they need {toBreakThem:0.0}";
++            }
++        }
++        Assert.Equal(r.CoinsBrought, r.CountCoins()); return new(stood, lost, fellStanding, unopposed, fellUnopposed, robbed, alone, wrong);
++    }
++
++    [Fact]
++    public void PeopleStandAgainstARaidOnlyWhereTheBandWouldRunFirst()
++    {
++        var lands = new[] { 4, 6, 7, 8 }.AsParallel().AsOrdered().Select(Watch).ToArray(); int stood = lands.Sum(x => x.Stood), lost = lands.Sum(x => x.Lost), unopposed = lands.Sum(x => x.Unopposed);
++        Assert.All(lands, x => Assert.True(x.Wrong == null, x.Wrong));
++        // Nobody stands alone, or two or three together, against a band: trolls come four at the least.
++        Assert.Equal(0, lands.Sum(x => x.Alone));
++        // Where nobody stands nobody dies, and the trolls carry off what they came for.
++        Assert.True(unopposed > 20, $"{unopposed} raids nobody stood against"); Assert.Equal(0, lands.Sum(x => x.FellUnopposed)); Assert.Equal(unopposed, lands.Sum(x => x.Robbed));
++        // Where a village does stand it has reason to: it drives them off more often than not. (As the lands were, trolls won nine raids in ten.)
++        Assert.True(stood > 3, $"{stood} raids were stood against in four lands"); Assert.True(lost * 2 < stood, $"the trolls won {lost} of the {stood} raids that were stood against");
++    }
++}
+-- 
+2.43.0
+

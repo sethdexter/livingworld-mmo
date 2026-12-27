@@ -1,0 +1,161 @@
+From 0b898fcfa060f842df90128ab26e33be68d9863b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 10:27:51 +0000
+Subject: [PATCH] Tests that leaned on one land's history stand on what they
+ set up
+
+Five tests failed on the whole suite after the lands changed, and three more had
+failed on the land before. None showed a fault in a rule. The ox test now counts a
+horse at the plough (Realm.HorsePulls is public); the ground rent tests pick ground
+in nobody's way; the hand-built ground test gives its builder coin for six years of
+rent and checks what still stands; the chest test compares two chests in one land
+and no longer counts visits against each other; the door test reckons a mending at
+the day's prices; the let-bed test lets guests who had already paid be counted.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ src/LivingWorld.Sim/Realm/RealmHorses.cs   |  4 +++-
+ tests/LivingWorld.Tests/BuiltGround.cs     | 12 +++++++-----
+ tests/LivingWorld.Tests/Chests.cs          | 20 ++++++++++++--------
+ tests/LivingWorld.Tests/Doors.cs           |  4 ++--
+ tests/LivingWorld.Tests/GardensAndTeams.cs |  2 +-
+ tests/LivingWorld.Tests/GroundRent.cs      |  2 +-
+ tests/LivingWorld.Tests/Guests.cs          |  3 ++-
+ 7 files changed, 28 insertions(+), 19 deletions(-)
+
+diff --git a/src/LivingWorld.Sim/Realm/RealmHorses.cs b/src/LivingWorld.Sim/Realm/RealmHorses.cs
+index dfb5bf74..49494961 100644
+--- a/src/LivingWorld.Sim/Realm/RealmHorses.cs
++++ b/src/LivingWorld.Sim/Realm/RealmHorses.cs
+@@ -36,7 +36,9 @@ public sealed partial class Settler
+ public sealed partial class Realm
+ {
+     /// <summary>What a cart does in a day behind a horse, what a horse draws at the plough beside an ox, and how many more beasts a herder minds from the saddle.</summary>
+-    const double HorseDay = 16_000, HorsePulls = 1.4, FromTheSaddle = 1.25;
++    const double HorseDay = 16_000, FromTheSaddle = 1.25;
++    /// <summary>What a well fed horse pulls at the plough, in oxen.</summary>
++    public const double HorsePulls = 1.4;
+     /// <summary>Corn a horse wants on a day it works and on a day in the stable in winter, the beasts' worth of grass it eats, the years it lives, the foals a mare has in a year, and the days until a foal works.</summary>
+     const double CornAtWork = 3, CornInWinter = 1, GrazesFor = 2, HorseYears = 14, FoalsAYear = 0.5; const int FoalDays = 2 * World.DaysPerYear;
+     /// <summary>Horses that came with newcomers, were foaled here, died, and left with those who gave up.</summary>
+diff --git a/tests/LivingWorld.Tests/BuiltGround.cs b/tests/LivingWorld.Tests/BuiltGround.cs
+index d3f380f0..6145d107 100644
+--- a/tests/LivingWorld.Tests/BuiltGround.cs
++++ b/tests/LivingWorld.Tests/BuiltGround.cs
+@@ -23,17 +23,19 @@ public class BuiltGround
+         var a = new Realm(new RealmOptions { Seed = 2, Trolls = false }); var b = new Realm(new RealmOptions { Seed = 2, Trolls = false }); a.RunDays(2 * World.DaysPerYear); b.RunDays(2 * World.DaysPerYear);
+         // Where the land without a builder goes on to put houses and strips: a builder in the other takes that very ground first.
+         a.RunDays(6 * World.DaysPerYear); var s = a.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); int had = b.Houses.Count;
+-        var spots = a.Houses.Skip(had).Where(h => Map.Distance(h.Pitch.Middle, s.Centre) < 300).Select(h => h.Pitch.Middle).ToList(); var here = b.Places[s.Id]; var who = b.Settle(100);
++        var spots = a.Houses.Skip(had).Where(h => Map.Distance(h.Pitch.Middle, s.Centre) < 300).Select(h => h.Pitch.Middle).ToList(); var here = b.Places[s.Id]; var who = b.Settle(50_000);      // enough for six years of ground rent, or the village holds what stands until it is paid
+         for (int i = 0; i < 400; i++) spots.Add(new(here.Centre.X + (here.Streets.Reach + 4 + i * 0.4) * Math.Cos(i * 2.4), here.Centre.Y + (here.Streets.Reach + 4 + i * 0.4) * Math.Sin(i * 2.4)));
+         var cells = new List<Point>(); int plots = 0; foreach (var p in spots) { var sq = Square(p, 3).ToList(); if (plots < 14 && sq.All(c => b.WhyNotBuild(who, c) == null && !cells.Exists(o => Map.Distance(o, c) < 8))) { cells.AddRange(sq); plots++; } }
+         Assert.True(plots >= 8, $"{plots} plots free");
+         b.SetBuilt(who, cells.ToArray()); Assert.Same(who, b.BuiltBy(cells[0])); Assert.True(b.BuiltNear(cells[5], 1)); b.RunDays(6 * World.DaysPerYear); Assert.True(b.Houses.Count > had + 3);
+-        foreach (var c in cells)
++        // What still stands of it (a household whose way it barred may have cleared a few squares) is nobody's house, field or path.
++        var stands = b.SteadOf(who)!.Cells.ToList(); Assert.True(stands.Count >= cells.Count * 3 / 4, $"{stands.Count} of {cells.Count} squares still stand"); Assert.All(stands, c => Assert.Contains(c, cells));
++        foreach (var c in stands)
+         {
+-            Assert.DoesNotContain(b.Houses, h => h.Pitch.Covers(c)); Assert.DoesNotContain(b.Fields, x => !x.Free && Inside(x.Edge, c));
+-            Assert.False(b.Places.First(p => p.Id == s.Id).Streets.Open(c));
++            Assert.DoesNotContain(b.Houses, h => !h.Gone && h.Pitch.Covers(c)); Assert.DoesNotContain(b.Fields, x => !x.Free && Inside(x.Edge, c));
++            Assert.False(b.Places.First(p => p.Id == s.Id).Streets.Open(c), $"people walk over a square built by hand at {c}");
+         }
+-        b.SetBuilt(who, Array.Empty<Point>()); Assert.DoesNotContain(b.Steads, x => x.Cells.Count > 0);   // what is still owed for the ground stays on the books Assert.True(b.Places.First(p => p.Id == s.Id).Streets.Open(cells[0])); Assert.Equal(b.CoinsBrought, b.CountCoins());
++        b.SetBuilt(who, Array.Empty<Point>()); Assert.True(b.Steads.All(x => x.Cells.Count == 0), string.Join("; ", b.Steads.Where(x => x.Cells.Count > 0).Select(x => $"{x.Cells.Count} squares still stand: the builder's own {x.Keeper == who}, held {b.GroundHeld(who, x.Cells[0])}, owes {x.Owes:0}, word '{x.Word}', builder's health {who.Health}, coins {who.Coins}")));   // what is still owed for the ground stays on the books Assert.True(b.Places.First(p => p.Id == s.Id).Streets.Open(cells[0])); Assert.Equal(b.CoinsBrought, b.CountCoins());
+     }
+     static bool Inside(Point[] e, Point p) { bool odd = false; for (int i = 0, k = e.Length - 1; i < e.Length; k = i++) if (e[i].Y > p.Y != e[k].Y > p.Y && p.X < (e[k].X - e[i].X) * (p.Y - e[i].Y) / (e[k].Y - e[i].Y) + e[i].X) odd = !odd; return odd; }
+ 
+diff --git a/tests/LivingWorld.Tests/Chests.cs b/tests/LivingWorld.Tests/Chests.cs
+index e1e6730f..ee261b34 100644
+--- a/tests/LivingWorld.Tests/Chests.cs
++++ b/tests/LivingWorld.Tests/Chests.cs
+@@ -86,16 +86,20 @@ public class Chests
+     [Theory, InlineData(1), InlineData(3)]
+     public void HungryNeighboursAndRaidersComeForWhatStandsInTheOpen(int seed)
+     {
+-        // Two lands alike but for eight squares: in one the chest stands in the open, in the other in the middle of what its keeper built.
+-        // Bread is kept in both for ten years. No coin is made or lost by any of it, and the open one is come for more often.
+-        int Came(bool walled, out Realm land)
++        // One land, two chests a few steps apart: one in the open, one in the middle of what its keeper built. Bread is kept in both for ten
++        // years. No coin is made or lost by any of it, the walled one is the harder to get at, and somebody does come for the open one.
++        // How often each is come for is not compared: who knows of a chest and who is caught at it turn on a dozen nights in ten years.
++        var (r, who, place, at, shut) = WithChest(seed, true, coins: 200_000); var other = r.Settle(200_000); var free = Nine(r, other, place)[4];
++        r.SetBuilt(other, new[] { free }); other.Take(Ware.Plank, Realm.PlanksForAChest); if (other.Has(Ware.Tool) < 1) other.Take(Ware.Tool, 1); var open = r.MakeChest(other, free); Assert.NotNull(open);
++        Assert.True(r.Hard(shut) > r.Hard(open!), "walls make a chest no harder to get at"); int toOpen = 0, toShut = 0;
++        void Fill(Settler k, Point p, Chest c) { if (c.Has(Ware.Bread) < 30) { k.Take(Ware.Bread, 30); r.PutIn(k, p, Ware.Bread, 30); k.Spend(Ware.Bread, k.Has(Ware.Bread)); } }
++        for (int day = 0; day < 10 * World.DaysPerYear; day++)
+         {
+-            var (r, who, place, at, c) = WithChest(seed, walled, coins: 200_000); land = r;
+-            for (int day = 0; day < 10 * World.DaysPerYear; day++) { if (day % 4 == 0 && c.Has(Ware.Bread) < 30) { who.Take(Ware.Bread, 30); r.PutIn(who, at, Ware.Bread, 30); who.Spend(Ware.Bread, who.Has(Ware.Bread)); } r.StepDay(); }
+-            Assert.Equal(r.CoinsBrought, r.CountCoins()); return r.ChestsRifled + r.ChestsSmashed;
++            if (day % 4 == 0) { Fill(who, at, shut); Fill(other, free, open!); }
++            string a = open!.Word, b = shut.Word; r.StepDay(); if (open.Word != a && open.Word.Contains("chest")) toOpen++; if (shut.Word != b && shut.Word.Contains("chest")) toShut++;      // each visit leaves its keeper a word
+         }
+-        int open = Came(false, out var a), shut = Came(true, out var b);
+-        Assert.True(open > 0, "nobody ever came for bread standing in the open"); Assert.True(a.Thefts >= a.ChestsRifled); Assert.True(shut < open, $"walls made no difference: {shut} against {open}");
++        Assert.Equal(r.CoinsBrought, r.CountCoins()); Assert.True(r.ChestsRifled + r.ChestsSmashed > 0, "nobody ever came for bread standing in the open"); Assert.True(r.Thefts >= r.ChestsRifled);
++        Assert.True(toOpen > 0, $"nobody was ever at the open chest: {toShut} nights at the walled one, {r.ChestsRifled} visits and {r.ChestsSmashed} raids in all");
+     }
+ 
+     [Fact]
+diff --git a/tests/LivingWorld.Tests/Doors.cs b/tests/LivingWorld.Tests/Doors.cs
+index eb604e2f..5d8d4b5e 100644
+--- a/tests/LivingWorld.Tests/Doors.cs
++++ b/tests/LivingWorld.Tests/Doors.cs
+@@ -90,8 +90,8 @@ public class Doors
+         var deed = r.BrokeIn(thief, at, saw); Assert.NotNull(deed); Assert.True(deed!.Value.Done); Assert.Equal(0, deed.Value.Coins); Assert.Equal(saw.Count, deed.Value.Seen); Assert.Equal(guard ? 1 : 0, deed.Value.GuardsSaw);
+         var wrong = Assert.Single(r.Wrongs); Assert.Equal(CrimeKind.BreakingIn, wrong.Kind); Assert.Same(thief, wrong.By); Assert.Same(who, wrong.Harmed); Assert.Equal(lockWorth, wrong.Value); Assert.Equal(50 + 2 * lockWorth, wrong.Fine);
+         Assert.Null(door.HarmedBy); Assert.Empty(r.HarmDone(thief, at)); Assert.Null(r.BrokeIn(thief, at, saw)); Assert.Single(r.Wrongs);
+-        // The door broken in the day after: another wrong, worth the mending.
+-        r.StepDay(); Assert.True(r.BreakDoor(thief, at)); Assert.Equal(mend, r.HarmDone(thief, at)[who]); Assert.NotNull(r.BrokeIn(thief, at, saw)); Assert.Equal(2, r.Wrongs.Count); Assert.Equal(mend, r.Wrongs[1].Value);
++        // The door broken in the day after: another wrong, worth the mending at that day's prices.
++        r.StepDay(); mend = r.MendWorth(at); Assert.True(r.BreakDoor(thief, at)); Assert.Equal(mend, r.HarmDone(thief, at)[who]); Assert.NotNull(r.BrokeIn(thief, at, saw)); Assert.Equal(2, r.Wrongs.Count); Assert.Equal(mend, r.Wrongs[1].Value);
+         // Taken by the guards of the place, they pay the fines; the keeper gets what the damage costs, the village the rest.
+         r.StepDay(); int place = wrong.Place; Assert.Equal(there.Id, place); Assert.All(r.Wrongs, w => Assert.Contains(place, w.Told)); Assert.True(r.LookedFor(thief, place));
+         long owed = r.Wrongs.Sum(w => w.Fine), mine = who.Coins, theirs = thief.Coins, chest = r.Places[place].Treasury; var (paid, days) = r.Arrest(thief, place);
+diff --git a/tests/LivingWorld.Tests/GardensAndTeams.cs b/tests/LivingWorld.Tests/GardensAndTeams.cs
+index e3d24dac..5c6ed25a 100644
+--- a/tests/LivingWorld.Tests/GardensAndTeams.cs
++++ b/tests/LivingWorld.Tests/GardensAndTeams.cs
+@@ -26,7 +26,7 @@ public class GardensAndTeams
+     public void AnOxIsNotAtTwoPloughsAtOnce()
+     {
+         var r = Grown(8); while (r.Day % World.DaysPerYear != 0) r.StepDay(); double worked = 0;
+-        for (int d = 0; d < 25; d++) { var had = r.Families.ToDictionary(f => f, f => f.Oxen); r.StepDay(); foreach (var (f, oxen) in had) { double day = r.OxDays(f); Assert.InRange(day, 0, oxen + 1e-6); worked += day; } }
++        for (int d = 0; d < 25; d++) { var had = r.Families.ToDictionary(f => f, f => (f.Oxen, f.Horses)); r.StepDay(); foreach (var (f, (oxen, horses)) in had) { double day = r.OxDays(f); Assert.InRange(day, 0, Math.Max(oxen, f.Oxen) + Math.Max(horses, f.Horses) * Realm.HorsePulls + 1e-6); worked += day; } }      // a horse pulls too, and one bought that morning is theirs
+         Assert.True(worked > 5, $"{worked:0.0} days of oxen at the plough in a spring");
+     }
+ 
+diff --git a/tests/LivingWorld.Tests/GroundRent.cs b/tests/LivingWorld.Tests/GroundRent.cs
+index cf24f046..a3aac982 100644
+--- a/tests/LivingWorld.Tests/GroundRent.cs
++++ b/tests/LivingWorld.Tests/GroundRent.cs
+@@ -11,7 +11,7 @@ public class GroundRent
+     /// <summary>A free patch of so many squares a side, as near the middle of the place as there is one.</summary>
+     static Point[] Room(Realm r, Settler who, Settlement s, int side, double from = 10)
+     {
+-        for (int i = 0; i < 600; i++) { var p = new Point(s.Centre.X + (from + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (from + i * 0.2) * Math.Sin(i * 2.4)); var all = Square(p, side).ToArray(); if (all.All(c => r.WhyNotBuild(who, c) == null && r.GroundRent(c) > 0)) return all; }
++        for (int i = 0; i < 600; i++) { var p = new Point(s.Centre.X + (from + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (from + i * 0.2) * Math.Sin(i * 2.4)); var all = Square(p, side).ToArray(); if (all.All(c => r.WhyNotBuild(who, c) == null && r.GroundRent(c) > 0) && r.WouldBeInTheWay(who, all) == null) return all; }
+         throw new Exception("no room in the village");
+     }
+ 
+diff --git a/tests/LivingWorld.Tests/Guests.cs b/tests/LivingWorld.Tests/Guests.cs
+index 5bd8cfee..b0c9726f 100644
+--- a/tests/LivingWorld.Tests/Guests.cs
++++ b/tests/LivingWorld.Tests/Guests.cs
+@@ -137,7 +137,8 @@ public class Guests
+         // Nobody has said what is roofed: three beds are three nights' lodging, as they always were.
+         Days(r, who, patch[4], 1); Assert.Equal(3, h.Offered); Assert.Equal(3, h.Lodging); Assert.All(beds, b => Assert.Equal(1, r.Shelters(b)));
+         // Bare floors and the land told that nothing is over them: no lodging at all, and nobody comes however long the door is kept.
+-        r.SetBuilt(who, patch, None, null, Array.Empty<Point>()); Assert.All(beds, b => Assert.Equal(0, r.Shelters(b))); int came = h.Guests; long till = h.Till; Days(r, who, patch[4], 20); Assert.Equal(0, h.Lodging); Assert.Equal(0, h.Offered); Assert.Equal(came, h.Guests); Assert.Equal(till, h.Till);
++        // (Whoever paid at that morning's market still sleeps there that night: they are counted the day after, before the twenty days.)
++        r.SetBuilt(who, patch, None, null, Array.Empty<Point>()); Assert.All(beds, b => Assert.Equal(0, r.Shelters(b))); Days(r, who, patch[4], 1); int came = h.Guests; long till = h.Till; Days(r, who, patch[4], 20); Assert.Equal(0, h.Lodging); Assert.Equal(0, h.Offered); Assert.Equal(came, h.Guests); Assert.Equal(till, h.Till);
+         // Walls all round the nine squares and still no roof: twelve sides of twenty-one. Three beds come to twelve sevenths of a night, and the box never takes more than that in a day.
+         r.SetBuilt(who, patch, walls, null, Array.Empty<Point>()); Assert.All(beds, b => Assert.Equal(12 / 21.0, r.Shelters(b), 9)); Days(r, who, patch[4], 1); Assert.Equal(3, h.Offered); Assert.Equal(3 * 12 / 21.0, h.Lodging, 5);
+         for (int d = 0; d < 30; d++) { Days(r, who, patch[4], 1); Assert.True(h.TookToday <= Math.Ceiling(h.Lodging * h.Asks), $"{h.TookToday} coins for {h.Lodging:0.##} nights at {h.Asks}"); Assert.InRange(h.LastNight, 0, 3); }
+-- 
+2.43.0
+

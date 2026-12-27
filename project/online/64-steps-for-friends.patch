@@ -1,0 +1,75 @@
+From 3dd13c3a041423d265e871b738291f488e384b06 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 01:55:35 +0000
+Subject: [PATCH] A page of steps for playing with friends travels with the
+ game
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ src/LivingWorld.Net/Host.cs |  2 +-
+ tools/Play with friends.txt | 25 +++++++++++++++++++++++++
+ tools/pack_windows.sh       |  2 ++
+ 3 files changed, 28 insertions(+), 1 deletion(-)
+ create mode 100644 tools/Play with friends.txt
+
+diff --git a/src/LivingWorld.Net/Host.cs b/src/LivingWorld.Net/Host.cs
+index 394c57975..7d7517dcd 100644
+--- a/src/LivingWorld.Net/Host.cs
++++ b/src/LivingWorld.Net/Host.cs
+@@ -81,7 +81,7 @@ public sealed partial class Host : IDisposable
+             if (_knocked.Count >= _o.MostPlayers) { Refuse(r, "The land is full."); return; }
+             if (_wrong.TryGetValue(r.RemoteEndPoint.Address, out var bad) && bad.Times >= Guesses && _time < bad.At + ShutOut) { Refuse(r, "Too many wrong passwords. Try again in a minute."); return; }
+             string? key = null; byte[]? theirs = null; try { key = r.Data.GetString(100); theirs = r.Data.GetBytesWithLength(); } catch (Exception) { }
+-            if (key != Protocol.Key || theirs is not { Length: > 0 and < 200 }) { Refuse(r, "This game and the server are different versions."); return; }
++            if (key != Protocol.Key || theirs is not { Length: > 0 and < 200 }) { Refuse(r, "This game and the land you want to join are different versions. You both need the same build."); return; }
+             _knocked[r.Accept()] = new Knock { Key = theirs, At = _time };
+         };
+         _ears.NetworkReceiveUnconnectedEvent += (from, said, how) => { if (Nearby.Answer(from, said, how, Realm.Year + 1, _guests.Count) is { } back) _net.SendUnconnectedMessage(back, from); };
+diff --git a/tools/Play with friends.txt b/tools/Play with friends.txt
+new file mode 100644
+index 000000000..425bb5695
+--- /dev/null
++++ b/tools/Play with friends.txt	
+@@ -0,0 +1,25 @@
++PLAY WITH FRIENDS
++
++One of you opens a land, the others join it. Everybody needs the same build of the game.
++
++YOUR FRIEND
++1. Send them the whole "Living World" folder as a zip. They unpack all of it and start LivingWorld.exe. Nothing is installed.
++2. The game is not signed yet, so Windows may show "Windows protected your PC". If they got the game from you, they choose "More info" and then "Run anyway".
++
++WHOEVER OPENS THE LAND
++1. Press "Play with others", at the top left.
++2. Type a password.
++3. If friends come from another house, tick "Let friends in from the internet too". The game asks your router to let UDP port 24610 through, and to shut it again when you leave.
++4. Press "Open this land to others". If Windows asks whether the game may use the network, allow it.
++5. The address for friends stands at the top left. "Copy the address for friends" copies it. Send it to them with the password.
++The land is open for as long as you are in it. "Back to your own land" saves and shuts it.
++
++WHOEVER JOINS
++1. Press "Play with others".
++2. In the same house, the land is listed there by itself: press it. Otherwise type the address and the password, and press "Join".
++
++IF IT DOES NOT WORK
++"Nobody answers": the land is not open, the address is wrong, or something stops the game on the way to it. On the computer that opened the land, look in Windows Security, Firewall & network protection, "Allow an app through firewall": Living World has to be ticked for the network you are on.
++"No router answered": switch on UPnP in the router's own settings, or let UDP port 24610 through to that computer by hand.
++"Your internet provider shares one address": nobody can reach you from outside. Let a friend open the land instead.
++"Different versions": one of you has an older copy. Send the folder again.
+diff --git a/tools/pack_windows.sh b/tools/pack_windows.sh
+index dd543df74..27cbded4e 100755
+--- a/tools/pack_windows.sh
++++ b/tools/pack_windows.sh
+@@ -18,6 +18,8 @@ printf '@echo off\r\nstart "" "%%~dp0LivingWorld.exe" -- --straight-limbs\r\n' >
+   printf 'start "" "%%~dp0LivingWorld.exe" -- --online\r\n'
+   printf 'start "" "%%~dp0LivingWorld.exe" -- --online --as second\r\n'
+ } > "out/windows/Two players.cmd"
++# How to get a friend in, for whoever opens the folder. Notepad wants its own kind of line ends.
++sed 's/$/\r/' "tools/Play with friends.txt" > "out/windows/Play with friends.txt"
+ cp -r out/windows "out/Living World"
+ (cd out && zip -q -r LivingWorld-windows.zip "Living World")
+ (cd out && split -b 20m -d LivingWorld-windows.zip pack/LivingWorld-windows.zip.part)
+-- 
+2.43.0
+

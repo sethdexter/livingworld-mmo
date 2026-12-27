@@ -1,0 +1,203 @@
+From 00c7d4eaec835cf0549c0e34b0390bffcf5bcae0 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 03:37:24 +0000
+Subject: [PATCH] The game can check by itself whether playing online works on
+ a computer
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/Main.cs                             |  2 +-
+ godot/NetCheck.cs                         | 26 ++++++++
+ src/LivingWorld.Net/SelfCheck.cs          | 80 +++++++++++++++++++++++
+ tests/LivingWorld.Net.Tests/SelfChecks.cs | 18 +++++
+ tools/Play with friends.txt               |  1 +
+ tools/pack_windows.sh                     |  2 +
+ 6 files changed, 128 insertions(+), 1 deletion(-)
+ create mode 100644 godot/NetCheck.cs
+ create mode 100644 src/LivingWorld.Net/SelfCheck.cs
+ create mode 100644 tests/LivingWorld.Net.Tests/SelfChecks.cs
+
+diff --git a/godot/Main.cs b/godot/Main.cs
+index d955ccf87..80e6c180b 100644
+--- a/godot/Main.cs
++++ b/godot/Main.cs
+@@ -57,7 +57,7 @@ public partial class Main : Node3D
+         if (!args.Contains("--old-town") && !args.Contains("--selftest") && !args.Contains("--shots"))
+         {
+             SetProcess(false); SetProcessUnhandledInput(false);
+-            Node3D land = HostMain.Wanted(args) ? new HostMain { Name = "Host" } : OnlineMain.Wanted(args) ? new OnlineMain { Name = "Online" } : new RealmMain { Name = "Realm" };
++            Node3D land = NetCheck.Wanted(args) ? new NetCheck { Name = "Online check" } : HostMain.Wanted(args) ? new HostMain { Name = "Host" } : OnlineMain.Wanted(args) ? new OnlineMain { Name = "Online" } : new RealmMain { Name = "Realm" };
+             GetTree().Root.CallDeferred(Node.MethodName.AddChild, land);
+             if (Array.IndexOf(args, "--together") is >= 0 and var run && run + 1 < args.Length) GetTree().Root.CallDeferred(Node.MethodName.AddChild, new DoorRun { Name = "Door run", Dir = args[run + 1], Closes = args.Contains("--closes"), Own = args.Contains("--own"), Far = args.Contains("--far"), Password = Array.IndexOf(args, "--password") is >= 0 and var pw && pw + 1 < args.Length ? args[pw + 1] : "", Join = Array.IndexOf(args, "--join") is >= 0 and var j && j + 1 < args.Length ? args[j + 1] : null });
+             QueueFree();
+diff --git a/godot/NetCheck.cs b/godot/NetCheck.cs
+new file mode 100644
+index 000000000..0718df40f
+--- /dev/null
++++ b/godot/NetCheck.cs
+@@ -0,0 +1,26 @@
++using Godot;
++using LivingWorld.Net;
++using System;
++using System.Linq;
++using System.Threading.Tasks;
++namespace LivingWorld.View;
++
++/// <summary>
++/// Says whether playing online works on this computer, without a window and in about a minute: "--headless -- --net-check [folder]". The
++/// folder is where its small land is written meanwhile; left out, that is the place for passing files. It ends with 0 if all is well.
++/// </summary>
++public partial class NetCheck : Node3D
++{
++    Task<bool>? _runs;
++    public static bool Wanted(string[] args) => args.Contains("--net-check");
++
++    public override void _Ready()
++    {
++        var args = OS.GetCmdlineUserArgs(); int i = Array.IndexOf(args, "--net-check"); string dir = i + 1 < args.Length && !args[i + 1].StartsWith("--") ? args[i + 1] : System.IO.Path.GetTempPath();
++        _runs = Task.Run(() => SelfCheck.Run(dir, Console.WriteLine));
++    }
++    public override void _Process(double delta)
++    {
++        if (_runs is not { IsCompleted: true }) return; if (_runs.Exception is { } e) Console.WriteLine("online check FAILED: " + e.GetBaseException().Message); GetTree().Quit(_runs.IsFaulted || !_runs.Result ? 1 : 0); _runs = null;
++    }
++}
+diff --git a/src/LivingWorld.Net/SelfCheck.cs b/src/LivingWorld.Net/SelfCheck.cs
+new file mode 100644
+index 000000000..b8a7c8653
+--- /dev/null
++++ b/src/LivingWorld.Net/SelfCheck.cs
+@@ -0,0 +1,80 @@
++using System.Diagnostics;
++using LivingWorld.Sim;
++namespace LivingWorld.Net;
++
++/// <summary>
++/// Opens a small land on this computer, comes into it twice as a player would, and says step by step what works here. It is for a computer
++/// the game has not been tried on: the line, the lock on it, the password, the way over the house's own network, saving and coming back.
++/// It keeps to a folder of its own, which is gone afterwards, so no land of the player's is touched.
++/// </summary>
++public static class SelfCheck
++{
++    const string Password = "only for the check";
++
++    /// <param name="dir">Where the land of the check may be written. It gets a folder of its own in there.</param>
++    /// <returns>True if everything the game needs works. What only might matter is said, and is no failure.</returns>
++    public static bool Run(string dir, Action<string> say)
++    {
++        bool all = true; var home = Path.Combine(dir, "living-world-check-" + Guid.NewGuid().ToString("N")[..8]);
++        bool Step(string what, bool well, string? why = null) { say($"{(well ? "ok    " : "FAILED")}  {what}{(well || why == null ? "" : ": " + why)}"); all &= well; return well; }
++        void Note(string what) => say($"note    {what}");
++        try
++        {
++            Directory.CreateDirectory(home); var o = new HostOptions { Years = 1, File = Path.Combine(home, "check.land"), Password = Password };
++            string me = Visit.NewSecret(); byte[]? key; Point left; int year;
++            using (var open = new Opened(o, Note))
++            {
++                Step($"a land is open at port {open.Port}", true);
++                using (var stranger = new Visit("127.0.0.1", open.Port, password: "a wrong one")) Step("a wrong password is refused", Until(() => stranger.Gone != null, 20, stranger) && stranger.Now == null, "it was let in, or never answered");
++                using var a = new Visit("127.0.0.1", open.Port, me, password: Password);
++                if (!Step("a player comes in", Until(() => a.Now != null, 40, a), a.Gone ?? "no land came")) return false;
++                // The second comes by the address a friend in the same house would use, if this computer has one.
++                var here = Address.Here(); if (here.Length == 0) Note("this computer is on no network, so the second player comes by the short way");
++                using var b = new Visit(here.Length > 0 ? here[0] : "127.0.0.1", open.Port, password: Password);
++                if (!Step($"another comes in{(here.Length > 0 ? " by the address for friends in the same house" : "")}", Until(() => b.Now != null, 40, a, b), b.Gone ?? "no land came")) return false;
++                using (var looks = new Nearby(open.Port))
++                {
++                    var t = Stopwatch.StartNew(); double last = 0; bool seen = Until(() => { double now = t.Elapsed.TotalSeconds; looks.Step(now - last); last = now; return looks.Lands.Any(l => l.Port == open.Port && l.Fits); }, 6, a, b);
++                    if (seen) Step("the land is found without typing an address", true); else Note("the land is not found by itself here, so friends in the same house have to type its address");
++                }
++                // They may have arrived out of earshot of each other, so one walks up to the other.
++                string? heard = null; b.Said += (_, text) => heard = text; var from = a.At; var to = b.At; double far = Math.Max(Map.Distance(from, to), 0.1), said = 0; var walk = Stopwatch.StartNew();
++                Step("one walks up to the other and is heard", Until(() =>
++                {
++                    double t = walk.Elapsed.TotalSeconds, part = Math.Min(1, t * 5 / far); a.Stand(Map.Between(from, to, part), 0, 1, part < 1 ? Gait.Run : Gait.Stand); if (part >= 1 && t > said + 1) { said = t; a.Say("Well met."); }
++                    return heard == "Well met.";
++                }, 20 + far / 5, a, b), a.Gone ?? b.Gone ?? "nothing was heard");
++                key = a.ServerKey; left = to; year = open.Year; Note($"the way there and back takes {Math.Max(a.Ping, b.Ping)} ms");
++            }
++            if (!Step("the land is saved when it is shut", File.Exists(o.File), "there is no file")) return false;
++            using (var again = new Opened(o, Note))
++            {
++                using var a = new Visit("127.0.0.1", again.Port, me, key, Password);
++                Step("it opens again, and the player is back where they left", Until(() => a.Now != null, 40, a) && again.Year == year && Map.Distance(a.At, left) < 2, a.Gone ?? $"year {again.Year + 1}, {Map.Distance(a.At, left):0} m off");
++            }
++        }
++        catch (Exception e) { Step("the check itself", false, e.GetBaseException().Message); }
++        finally { try { if (Directory.Exists(home)) Directory.Delete(home, true); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Note($"its folder {home} could not be taken away: {e.Message}"); } }
++        say(all ? "online check passed" : "online check FAILED"); return all;
++    }
++
++    static bool Until(Func<bool> so, double seconds, params Visit[] all)
++    {
++        var t = Stopwatch.StartNew(); double last = 0;
++        while (t.Elapsed.TotalSeconds < seconds) { double now = t.Elapsed.TotalSeconds; foreach (var v in all) v.Step(now - last); last = now; if (so()) return true; Thread.Sleep(5); }
++        return so();
++    }
++
++    /// <summary>A server on a thread of its own, as in the game. Its land is saved by the time it is put away.</summary>
++    sealed class Opened : IDisposable
++    {
++        readonly Host _host; readonly Task _runs; readonly CancellationTokenSource _stop = new();
++        public int Port { get; } public int Year { get; }
++        public Opened(HostOptions o, Action<string> note)
++        {
++            try { _host = new Host(o); } catch (InvalidOperationException e) when (o.Port != 0) { note($"{e.Message} Another port is used for the check"); o.Port = 0; _host = new Host(o); }
++            Port = _host.Port; Year = _host.Realm.Year; _runs = Task.Run(() => _host.Run(_stop.Token));
++        }
++        public void Dispose() { _stop.Cancel(); try { _runs.Wait(); } finally { _host.Dispose(); _stop.Dispose(); } }
++    }
++}
+diff --git a/tests/LivingWorld.Net.Tests/SelfChecks.cs b/tests/LivingWorld.Net.Tests/SelfChecks.cs
+new file mode 100644
+index 000000000..d38fb0bad
+--- /dev/null
++++ b/tests/LivingWorld.Net.Tests/SelfChecks.cs
+@@ -0,0 +1,18 @@
++using LivingWorld.Net;
++
++public class SelfChecks
++{
++    [Fact]
++    public void TheCheckForAStrangeComputerPassesHereAndLeavesNothingBehind()
++    {
++        string dir = Directory.CreateTempSubdirectory("living-world-tests").FullName; var said = new List<string>();
++        try { Assert.True(SelfCheck.Run(dir, said.Add), string.Join("\n", said)); Assert.Equal("online check passed", said[^1]); Assert.Empty(Directory.GetFileSystemEntries(dir)); }
++        finally { Directory.Delete(dir, true); }
++    }
++    [Fact]
++    public void ItFailsAndSaysSoWhereNothingCanBeWritten()
++    {
++        string file = Path.GetTempFileName(); var said = new List<string>();
++        try { Assert.False(SelfCheck.Run(file, said.Add)); Assert.Equal("online check FAILED", said[^1]); } finally { File.Delete(file); }
++    }
++}
+diff --git a/tools/Play with friends.txt b/tools/Play with friends.txt
+index 425bb5695..b0ffba51b 100644
+--- a/tools/Play with friends.txt	
++++ b/tools/Play with friends.txt	
+@@ -19,6 +19,7 @@ WHOEVER JOINS
+ 2. In the same house, the land is listed there by itself: press it. Otherwise type the address and the password, and press "Join".
+ 
+ IF IT DOES NOT WORK
++Start "Check playing online" in the game's folder. In a few seconds it says, line by line, what works on that computer by itself. It cannot tell whether a friend gets through to it.
+ "Nobody answers": the land is not open, the address is wrong, or something stops the game on the way to it. On the computer that opened the land, look in Windows Security, Firewall & network protection, "Allow an app through firewall": Living World has to be ticked for the network you are on.
+ "No router answered": switch on UPnP in the router's own settings, or let UDP port 24610 through to that computer by hand.
+ "Your internet provider shares one address": nobody can reach you from outside. Let a friend open the land instead.
+diff --git a/tools/pack_windows.sh b/tools/pack_windows.sh
+index 27cbded4e..4608d926e 100755
+--- a/tools/pack_windows.sh
++++ b/tools/pack_windows.sh
+@@ -18,6 +18,8 @@ printf '@echo off\r\nstart "" "%%~dp0LivingWorld.exe" -- --straight-limbs\r\n' >
+   printf 'start "" "%%~dp0LivingWorld.exe" -- --online\r\n'
+   printf 'start "" "%%~dp0LivingWorld.exe" -- --online --as second\r\n'
+ } > "out/windows/Two players.cmd"
++# Whether playing online works on this computer, said line by line; it needs no friend and touches no land of the player's.
++printf '@echo off\r\n"%%~dp0LivingWorld.console.exe" --headless -- --net-check\r\npause\r\n' > "out/windows/Check playing online.cmd"
+ # How to get a friend in, for whoever opens the folder. Notepad wants its own kind of line ends.
+ sed 's/$/\r/' "tools/Play with friends.txt" > "out/windows/Play with friends.txt"
+ cp -r out/windows "out/Living World"
+-- 
+2.43.0
+

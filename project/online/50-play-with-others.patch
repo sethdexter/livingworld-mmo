@@ -1,0 +1,358 @@
+From 75db3a44f1af39bbc7df9421150db08d426f58d1 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 13:14:17 +0000
+Subject: [PATCH] A page in the game to join somebody's shared land or open one
+ to others
+
+"Play with others", beside the pace buttons: join by address, or open a
+land, which runs the server inside the game and saves it on leaving. A
+button leads back to the player's own land, as it was left.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/Main.cs                            |   1 +
+ godot/OnlineDoor.cs                      | 142 +++++++++++++++++++++++
+ godot/OnlineMain.cs                      |   9 +-
+ godot/RealmMain.cs                       |   2 +
+ godot/Sharing.cs                         |  47 ++++++++
+ src/LivingWorld.Net/Address.cs           |  21 ++++
+ tests/LivingWorld.Net.Tests/Addresses.cs |  18 +++
+ 7 files changed, 237 insertions(+), 3 deletions(-)
+ create mode 100644 godot/OnlineDoor.cs
+ create mode 100644 godot/Sharing.cs
+ create mode 100644 src/LivingWorld.Net/Address.cs
+ create mode 100644 tests/LivingWorld.Net.Tests/Addresses.cs
+
+diff --git a/godot/Main.cs b/godot/Main.cs
+index 077ed809..f73faf28 100644
+--- a/godot/Main.cs
++++ b/godot/Main.cs
+@@ -59,6 +59,7 @@ public partial class Main : Node3D
+             SetProcess(false); SetProcessUnhandledInput(false);
+             Node3D land = HostMain.Wanted(args) ? new HostMain { Name = "Host" } : OnlineMain.Wanted(args) ? new OnlineMain { Name = "Online" } : new RealmMain { Name = "Realm" };
+             GetTree().Root.CallDeferred(Node.MethodName.AddChild, land);
++            if (Array.IndexOf(args, "--together") is >= 0 and var run && run + 1 < args.Length) GetTree().Root.CallDeferred(Node.MethodName.AddChild, new DoorRun { Name = "Door run", Dir = args[run + 1], Join = Array.IndexOf(args, "--join") is >= 0 and var j && j + 1 < args.Length ? args[j + 1] : null });
+             QueueFree();
+             return;
+         }
+diff --git a/godot/OnlineDoor.cs b/godot/OnlineDoor.cs
+new file mode 100644
+index 00000000..636e5c76
+--- /dev/null
++++ b/godot/OnlineDoor.cs
+@@ -0,0 +1,142 @@
++using Godot;
++using LivingWorld.Net;
++using System;
++using System.IO;
++using System.Linq;
++using System.Threading.Tasks;
++namespace LivingWorld.View;
++
++/// <summary>
++/// The page "Play with others": join somebody's land by its address, or open one of your own to others. While it is up, the land
++/// behind it stands still; that land is saved before the player goes anywhere, and is there again when they come back.
++/// </summary>
++public partial class OnlineDoor : CanvasLayer
++{
++    public required Theme Look; public required RealmMain Behind;
++    LineEdit _address = null!; Label _says = null!; Button _join = null!, _open = null!; bool _waits;
++    static string LastFile => ProjectSettings.GlobalizePath("user://online/last.address");
++
++    public override void _Ready()
++    {
++        Layer = 50; Behind.ProcessMode = ProcessModeEnum.Disabled;
++        var dim = new ColorRect { Color = new Color(0, 0, 0, 0.6f), Theme = Look }; dim.SetAnchorsPreset(Control.LayoutPreset.FullRect); AddChild(dim);
++        var mid = new CenterContainer(); mid.SetAnchorsPreset(Control.LayoutPreset.FullRect); dim.AddChild(mid);
++        var panel = new PanelContainer(); mid.AddChild(panel); var all = new VBoxContainer { CustomMinimumSize = new Vector2(560, 0) }; all.AddThemeConstantOverride("separation", 10); panel.AddChild(all);
++        Label Say(string text, int size, Container into) { var l = new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart, CustomMinimumSize = new Vector2(560, 0) }; l.AddThemeFontSizeOverride("font_size", size); into.AddChild(l); return l; }
++        Button Press(string text, Action does, Container into) { var b = new Button { Text = text, FocusMode = Control.FocusModeEnum.None }; b.Pressed += does; into.AddChild(b); return b; }
++
++        Say("Play with others", 28, all);
++        Say("Join a land that somebody has opened. Ask them for its address.", 17, all);
++        var row = new HBoxContainer(); all.AddChild(row);
++        _address = new LineEdit { PlaceholderText = "192.168.1.20", MaxLength = 200, SizeFlagsHorizontal = Control.SizeFlags.ExpandFill, Text = File.Exists(LastFile) ? File.ReadAllText(LastFile).Trim() : "" }; row.AddChild(_address);
++        _address.TextSubmitted += _ => Join(); _join = Press("Join", Join, row);
++        all.AddChild(new HSeparator());
++        Say(Sharing.HasLand ? "Or open your shared land to others, as it was left." : "Or open a land of your own to others. A new one is grown first, sixteen years of it, which takes a few minutes.", 17, all);
++        Say(OnlineMain.HowToReach(), 15, all);
++        _open = Press("Open a land to others", OpenOwn, all);
++        all.AddChild(new HSeparator()); _says = Say("", 17, all); _says.Visible = false;
++        Press("Back", Back, all);
++    }
++
++    void Tell(string text) { if (_says.Text == text) return; _says.Text = text; _says.Visible = text != ""; }
++    void Join()
++    {
++        if (_waits) return; if (!Address.Read(_address.Text, out string host, out int port)) { Tell("That is not an address. It looks like 192.168.1.20, or 192.168.1.20:24610."); return; }
++        try { Directory.CreateDirectory(Path.GetDirectoryName(LastFile)!); File.WriteAllText(LastFile, _address.Text.Trim()); } catch (IOException e) { GD.PrintErr(e); }
++        Go(host, port);
++    }
++    void OpenOwn() { _waits = true; _open.Disabled = _join.Disabled = true; Tell("The land is being made ready…"); Sharing.Start(); }
++    void Back() { if (_waits) Sharing.Stop(); Behind.ProcessMode = ProcessModeEnum.Inherit; QueueFree(); }
++    void Go(string host, int port)
++    {
++        if (!Behind.LeaveFor(new OnlineMain { Name = "Online", To = (host, port) })) { Tell("Your own land could not be saved, so it stays open. See the log."); _waits = false; _open.Disabled = _join.Disabled = false; return; }
++        QueueFree();
++    }
++
++    public override void _Process(double delta)
++    {
++        if (!_waits) return;
++        if (Sharing.Failed is { } why) { _waits = false; _open.Disabled = _join.Disabled = false; Tell(why); return; }
++        if (Sharing.Open) { _waits = false; Go("127.0.0.1", Protocol.Port); return; }
++        if (Sharing.Says != "") Tell(Sharing.Says + " You go in as soon as it is ready.");
++    }
++    public override void _UnhandledInput(InputEvent e) { if (e is InputEventKey { Pressed: true, Echo: false, Keycode: Key.Escape }) { Back(); GetViewport().SetInputAsHandled(); } }
++}
++
++public partial class RealmMain
++{
++    /// <summary>Puts up the page for playing with others.</summary>
++    void Together() => GetTree().Root.AddChild(new OnlineDoor { Name = "Door", Look = _hud.Look, Behind = this });
++
++    /// <summary>Saves this land and goes over to somewhere else. The land is the one that <see cref="Home"/> opens again. False if it could not be saved.</summary>
++    public bool LeaveFor(Node3D there)
++    {
++        if (!KeepNow()) { there.Free(); return false; } if (_keeps) _openNext = LandFile;
++        GetTree().Root.CallDeferred(Node.MethodName.AddChild, there); QueueFree(); return true;
++    }
++    /// <summary>The player's own land, as it was left.</summary>
++    public static RealmMain Home(string? word) { _openNext ??= Lands().FirstOrDefault(); return new RealmMain { Name = "Home" + Time.GetTicksMsec(), _told = word }; }
++}
++
++public partial class OnlineMain
++{
++    /// <summary>Where to go, when it was chosen in the game and not on the command line.</summary>
++    public (string Host, int Port)? To;
++    Button _away = null!; double _sure = -1; readonly string _openAt = Address.Here() is { Length: > 0 } here ? $"Open to others at {here[0]}" : "Open to others, but this computer is on no network";
++
++    /// <summary>What to tell others so that they can come.</summary>
++    public static string HowToReach()
++    {
++        string port = Protocol.Port.ToString(); var here = Address.Here();
++        return (here.Length == 0 ? "This computer is on no network, so nobody else can reach it." : $"Others in the same house join at {here[0]}{(here.Length > 1 ? $" (or {string.Join(", ", here.Skip(1).Take(2))})" : "")}.") + $" From further away, your router has to let UDP port {port} through to this computer, and they join at your address on the internet. Windows may ask whether to allow it: say yes.";
++    }
++
++    /// <summary>The button that leads home again. It asks once more if others would be sent away by it.</summary>
++    void AddAway(Control root)
++    {
++        _away = new Button { Text = "Back to your own land", FocusMode = Control.FocusModeEnum.None, Theme = _hud.Look }; root.AddChild(_away);
++        _away.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomRight, Control.LayoutPresetMode.Minsize, 14); _away.GrowHorizontal = _away.GrowVertical = Control.GrowDirection.Begin;
++        _away.OffsetTop -= 34; _away.OffsetBottom -= 34;       // above the line that says which key does what
++        _away.Pressed += () => { if (Sharing.Runs && _begun && _time > _sure) { _sure = _time + 6; _hud.Flash("This shuts your land to everybody who is in it. It is saved. Press again to go."); return; } GoHome(); };
++    }
++    void GoHome()
++    {
++        SetProcess(false); _visit.Dispose(); string? word = Sharing.Stop();
++        GetTree().Root.CallDeferred(Node.MethodName.AddChild, RealmMain.Home(word)); QueueFree();
++    }
++    /// <summary>The window is being shut: the land that was opened to others is saved first.</summary>
++    public override void _Notification(int what) { if (what == NotificationWMCloseRequest && Sharing.Runs) Sharing.Stop(); }
++}
++
++/// <summary>For trying the page without hands ("--together folder"): opens a land to others from the page, goes in, comes home, and says what it saw. With "--join address" it joins there instead.</summary>
++public partial class DoorRun : Node
++{
++    public required string Dir; public string? Join;
++    public override async void _Ready()
++    {
++        Directory.CreateDirectory(Dir); bool well = true;
++        async Task Wait(double s) => await ToSignal(GetTree().CreateTimer(s), SceneTreeTimer.SignalName.Timeout);
++        async Task Snap(string name) { if (DisplayServer.GetName() == "headless") return; await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(Path.Combine(Dir, name + ".jpg"), 0.9f); }
++        async Task<T?> Until<T>(Func<T?> what, double s) where T : class { for (ulong end = Time.GetTicksMsec() + (ulong)(s * 1000); Time.GetTicksMsec() < end;) { if (what() is { } got) return got; await Wait(0.2); } return null; }
++        T? Find<T>(Node from, Func<T, bool>? fits = null) where T : Node => from.GetChildren().Select(c => c is T t && !c.IsQueuedForDeletion() && (fits == null || fits(t)) ? t : Find(c, fits)).FirstOrDefault(c => c != null);
++        void Check(bool ok, string what) { well &= ok; GD.Print($"together: {(ok ? "ok  " : "FAIL")} {what}"); }
++        Button? Knob(string text) => Find<Button>(GetTree().Root, b => b.Text == text && b.IsVisibleInTree());
++        void Hit(string text) { var b = Knob(text); Check(b != null, $"the button \"{text}\" is there"); b?.EmitSignal(BaseButton.SignalName.Pressed); }
++
++        var home = await Until(() => Find<RealmMain>(GetTree().Root), 60); await Wait(2); string was = home!.Where; await Snap("1-own-land");
++        Hit("Play with others"); await Wait(1); await Snap("2-page");
++        Find<LineEdit>(Find<OnlineDoor>(GetTree().Root)!)!.Text = "my friend"; Hit("Join"); await Wait(0.5); await Snap("3-not-an-address"); Check(Find<OnlineMain>(GetTree().Root) == null, "words that are no address lead nowhere");
++        if (Join != null)
++        {
++            Find<LineEdit>(Find<OnlineDoor>(GetTree().Root)!)!.Text = Join; Hit("Join"); var guest = await Until(() => Find<OnlineMain>(GetTree().Root, o => o.In), 60); Check(guest != null && !Sharing.Runs, $"joined at {Join}"); await Wait(3); await Snap("4-joined");
++            Hit("Back to your own land"); Check(await Until(() => Find<RealmMain>(GetTree().Root), 60) is { } own && own.Where == was, "home again at one press"); GetTree().Quit(well ? 0 : 1); return;
++        }
++        Check(home.Where == was, "the land behind stands still"); Hit("Open a land to others"); await Wait(4); await Snap("4-made-ready");
++        var there = await Until(() => Find<OnlineMain>(GetTree().Root, o => o.In), 420); Check(there != null, "the player is in the shared land"); await Wait(3); await Snap("5-shared");
++        if (there != null) { Hit("Back to your own land"); await Wait(1); Check(IsInstanceValid(there) && Sharing.Open, "one press only warns"); await Snap("6-sure"); Hit("Back to your own land"); }
++        var back = await Until(() => Find<RealmMain>(GetTree().Root), 60); await Wait(2); Check(back != null && !Sharing.Runs, "home again, with the server shut"); Check(Sharing.HasLand, "the shared land is saved"); GD.Print($"together: left at {was}, home at {back?.Where}"); await Snap("7-home");
++        GetTree().Quit(well ? 0 : 1);
++    }
++}
++public partial class RealmMain { public string Where => $"seed {_seed}, day {_frame.Day}, {_frame.Hour}:00"; }
++public partial class OnlineMain { public bool In => _begun && _visit.Gone == null; }
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index e9054566..3a36d6b3 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -31,11 +31,12 @@ public partial class OnlineMain : Node3D
+         var args = OS.GetCmdlineUserArgs(); string host = "127.0.0.1", name = "first"; int port = Protocol.Port;
+         for (int i = 0; i + 1 < args.Length; i++)
+         {
+-            if (args[i] == "--online" && !args[i + 1].StartsWith("--")) { var parts = args[i + 1].Split(':'); host = parts[0]; if (parts.Length > 1) port = int.Parse(parts[1]); }
++            if (args[i] == "--online" && !args[i + 1].StartsWith("--")) { if (!Address.Read(args[i + 1], out host, out port)) { GD.PrintErr($"{args[i + 1]} is not an address."); host = "127.0.0.1"; port = Protocol.Port; } }
+             if (args[i] == "--as") name = args[i + 1];
+             if (args[i] == "--online-shots") _shots = args[i + 1];
+             if (args[i] == "--lean") _lean = args[i + 1] == "east" ? new(1, 0) : new(0, 1);
+         }
++        if (To is { } to) (host, port) = to;
+         AddChild(_hud = new RealmHud { Visible = false }); _hud.BeOnline(); _hud.Command = id => _visit.Do(id == "folk:close" ? "close" : id);
+         var layer = new CanvasLayer(); AddChild(layer);
+         var root = new Control { Theme = new Theme { DefaultFont = GD.Load<FontFile>("res://fonts/Alegreya.ttf"), DefaultFontSize = 18 }, MouseFilter = Control.MouseFilterEnum.Ignore };
+@@ -51,6 +52,8 @@ public partial class OnlineMain : Node3D
+         _speak.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.Minsize, 14);
+         _speak.TextSubmitted += text => { if (text.Trim() != "") _visit.Say(text); _speak.Clear(); _speak.Visible = false; _speak.ReleaseFocus(); };
+ 
++        if (_shots == null) AddAway(root);
++
+         string at = host is "127.0.0.1" or "localhost" ? "" : Named(name, host, port) + ".server";       // nobody stands between two programs on one computer
+         _visit = new Visit(host, port, Secret(name, host, port), at != "" && System.IO.File.Exists(at) ? System.IO.File.ReadAllBytes(at) : null); _keepServer = at;
+         _visit.Turned += f => { bool again = _frame is { } was && was.Day == f.Day && was.Hour == f.Hour; _frame = f; if (_begun) { _houses.Take(f); if (!again) _land.Take(f); } };
+@@ -90,7 +93,7 @@ public partial class OnlineMain : Node3D
+         {
+             _wait.Text = _visit.Dropped ? why + " Trying to get back…" : why; _wait.Visible = true; if (_goneAt < 0) _goneAt = _time;
+             // Everything is asked for afresh: much may have happened meanwhile.
+-            if (_visit.Dropped && _shots == null && _time > _goneAt + 2) { SetProcess(false); GetParent().AddChild(new OnlineMain { Name = "Online again" }); QueueFree(); return; }
++            if (_visit.Dropped && _shots == null && _time > _goneAt + 2) { SetProcess(false); GetParent().AddChild(new OnlineMain { Name = "Online again", To = To }); QueueFree(); return; }
+         }
+         if (_frame == null) return;
+         if (!_begun) Begin();
+@@ -166,7 +169,7 @@ public partial class OnlineMain : Node3D
+     {
+         int day = Math.Max(0, _frame!.Day);
+         PointTheWay();
+-        string top = $"[font_size=26]Year {day / World.DaysPerYear + 1}  ·  {Seasons[Math.Clamp(_frame.Season, 0, 3)]}, day {day % 30 + 1}  ·  {_frame.Hour:00}:{(int)(Math.Min(_visit.Part, 0.999) * 60):00}[/font_size]\n{_visit.Ping} ms";
++        string top = $"[font_size=26]Year {day / World.DaysPerYear + 1}  ·  {Seasons[Math.Clamp(_frame.Season, 0, 3)]}, day {day % 30 + 1}  ·  {_frame.Hour:00}:{(int)(Math.Min(_visit.Part, 0.999) * 60):00}[/font_size]\n{(Sharing.Runs ? _openAt : $"{_visit.Ping} ms")}";
+         _hud.SetStatus(top);
+         _talk.RemoveAll(t => _time > t.At + 20); string said = string.Join("\n", _talk.TakeLast(8).Select(t => t.Text)); if (_said.Text != said) _said.Text = said;
+     }
+diff --git a/godot/RealmMain.cs b/godot/RealmMain.cs
+index 592c5605..f87cbade 100644
+--- a/godot/RealmMain.cs
++++ b/godot/RealmMain.cs
+@@ -139,6 +139,7 @@ public partial class RealmMain : Node3D
+                 break;
+             case "unfollow": Follow(-1); break;
+             case "earlier": Earlier(); return;
++            case "together": Together(); return;
+             case "new":
+                 // Another land, from its own first day. This one can be come back to.
+                 if (!KeepNow()) { _hud.Flash("This land could not be saved, so it stays open. See the log."); return; }
+@@ -979,6 +980,7 @@ public partial class RealmHud : CanvasLayer
+         status.AddChild(_top = Rich(430));
+         var speeds = new HBoxContainer();
+         foreach (var (id, text) in new[] { ("pause", "Pause"), ("speed0", "Slow"), ("speed1", "Steady"), ("speed2", "Fast"), ("speed3", "Fastest") }) speeds.AddChild(Make(id, text, true));
++        speeds.AddChild(Make("together", "Play with others", false));
+         status.AddChild(speeds);
+         left.AddChild(Panel(status));
+ 
+diff --git a/godot/Sharing.cs b/godot/Sharing.cs
+new file mode 100644
+index 00000000..a51f6f92
+--- /dev/null
++++ b/godot/Sharing.cs
+@@ -0,0 +1,47 @@
++using Godot;
++using LivingWorld.Net;
++using System;
++using System.IO;
++using System.Threading;
++using System.Threading.Tasks;
++namespace LivingWorld.View;
++
++/// <summary>
++/// The server run by a game that is also played: opened from the page "Play with others", and shut, with its land saved, when whoever
++/// opened it leaves. It is the same Host as everywhere else, on a thread of its own, and the player joins it as anybody would.
++/// </summary>
++public static class Sharing
++{
++    static CancellationTokenSource? _stop; static Task? _runs; static volatile bool _open; static volatile string _says = "";
++    /// <summary>True once others can join.</summary>
++    public static bool Open => _open;
++    /// <summary>True from being opened until it is shut again.</summary>
++    public static bool Runs => _runs is { IsCompleted: false };
++    /// <summary>Why it is not running, if it should be.</summary>
++    public static string? Failed => _runs?.Exception?.InnerException?.Message;
++    /// <summary>The last thing the server said of itself.</summary>
++    public static string Says => _says;
++
++    // The same land that "--host" opens, apart from those somebody plays by themselves.
++    static string LandFile => ProjectSettings.GlobalizePath("user://shared/land-1.land");
++    public static bool HasLand => File.Exists(LandFile) || File.Exists(Sim.Keeping.Older(LandFile));
++
++    public static void Start()
++    {
++        // One that was called off while it grew goes on to the end of that, and saves it. The next waits for it, and finds the land there.
++        if (Runs && !_stop!.IsCancellationRequested) return; var before = _runs; var stop = _stop = new(); _open = false; _says = "";
++        var o = new HostOptions { Years = 16, File = LandFile };
++        _runs = Task.Run(() =>
++        {
++            try { before?.Wait(); } catch (AggregateException) { }       // said already
++            using var host = new Host(o, s => { _says = s; Console.WriteLine($"{DateTime.Now:HH:mm:ss}  {s}"); });
++            _open = !stop.IsCancellationRequested; try { host.Run(stop.Token); } finally { _open = false; }
++        });
++    }
++    /// <summary>Shuts it and waits until the land is saved. One that is still growing has nothing to save, and is left to itself. Says what went wrong, if anything did.</summary>
++    public static string? Stop()
++    {
++        if (_runs == null) return null; bool saves = _open; _stop!.Cancel(); if (!saves && !_runs.IsCompleted) return null;
++        try { _runs.Wait(); return null; } catch (AggregateException e) { GD.PrintErr(e); return "The shared land could not be saved: " + e.InnerException?.Message; } finally { _runs = null; }
++    }
++}
+diff --git a/src/LivingWorld.Net/Address.cs b/src/LivingWorld.Net/Address.cs
+new file mode 100644
+index 00000000..7ad22e65
+--- /dev/null
++++ b/src/LivingWorld.Net/Address.cs
+@@ -0,0 +1,21 @@
++namespace LivingWorld.Net;
++
++/// <summary>Where a server is, as somebody writes it down for a friend: "192.168.1.20", "play.example.org:24611" or "[fe80::1]:24610".</summary>
++public static class Address
++{
++    /// <summary>Reads it as it was typed or pasted. False if it cannot be an address; without a port it is the usual one.</summary>
++    public static bool Read(string text, out string host, out int port)
++    {
++        host = text.Trim(); port = Protocol.Port; string after = "";
++        if (host.StartsWith('[')) { int shut = host.IndexOf(']'); if (shut < 0) return false; after = host[(shut + 1)..]; host = host[1..shut]; if (after != "" && after[0] != ':') return false; }
++        else if (host.IndexOf(':') is >= 0 and var at && at == host.LastIndexOf(':')) { after = host[at..]; host = host[..at]; }       // with more than one it is an address of the newer kind, and has no port
++        if (after != "" && (!int.TryParse(after.AsSpan(1), System.Globalization.NumberStyles.None, null, out port) || port is < 1 or > 65535)) return false;
++        return Uri.CheckHostName(host) != UriHostNameType.Unknown;
++    }
++
++    /// <summary>The addresses other computers in the same house can reach this one at.</summary>
++    public static string[] Here() => System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
++        .Where(n => n.OperationalStatus == System.Net.NetworkInformation.OperationalStatus.Up && n.NetworkInterfaceType != System.Net.NetworkInformation.NetworkInterfaceType.Loopback)
++        .Select(n => n.GetIPProperties()).OrderByDescending(p => p.GatewayAddresses.Count)        // what leads to the outside comes first, what only programs on this computer use comes last
++        .SelectMany(p => p.UnicastAddresses).Select(a => a.Address).Where(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork && !a.ToString().StartsWith("169.254.")).Select(a => a.ToString()).Distinct().ToArray();
++}
+diff --git a/tests/LivingWorld.Net.Tests/Addresses.cs b/tests/LivingWorld.Net.Tests/Addresses.cs
+new file mode 100644
+index 00000000..219533a4
+--- /dev/null
++++ b/tests/LivingWorld.Net.Tests/Addresses.cs
+@@ -0,0 +1,18 @@
++using LivingWorld.Net;
++using Xunit;
++namespace LivingWorld.Net.Tests;
++
++public class Addresses
++{
++    [Theory]
++    [InlineData("127.0.0.1", "127.0.0.1", Protocol.Port)]
++    [InlineData("  192.168.1.20:24611 ", "192.168.1.20", 24611)]
++    [InlineData("play.example.org:7", "play.example.org", 7)]
++    [InlineData("fe80::1", "fe80::1", Protocol.Port)]
++    [InlineData("[fe80::1]:99", "fe80::1", 99)]
++    public void AnAddressIsReadAsItIsWritten(string text, string host, int port) { Assert.True(Address.Read(text, out var h, out int p)); Assert.Equal((host, port), (h, p)); }
++
++    [Theory]
++    [InlineData("")] [InlineData("my friend")] [InlineData("127.0.0.1:")] [InlineData("127.0.0.1:0")] [InlineData("127.0.0.1:70000")] [InlineData("127.0.0.1:-5")] [InlineData("[fe80::1")] [InlineData(":24610")] [InlineData("http://a.b/c")]
++    public void WhatCannotBeAnAddressIsRefused(string text) => Assert.False(Address.Read(text, out _, out _));
++}
+-- 
+2.43.0
+

@@ -1,0 +1,302 @@
+From 7e89b8eda2f013eef285ecef78dd3eef0c0112b5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 23:45:00 +0000
+Subject: [PATCH] 81: a price on a wrongdoer's head
+
+Whoever strikes down somebody a village knows by face, in that village, and
+hands them over has the village's own part of the fine out of the wrongdoer's
+purse, after those harmed have had their loss back. Not confirmed by the
+project's owner; all of it is in RealmBounty.cs and MainBounty.cs.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainBounty.cs                      | 31 ++++++++++++
+ godot/MainFolk.cs                        | 36 ++++++++++----
+ src/LivingWorld.Sim/Realm/RealmBounty.cs | 62 ++++++++++++++++++++++++
+ src/LivingWorld.Sim/Realm/RealmPlayer.cs |  6 ++-
+ tests/LivingWorld.Tests/Bounty.cs        | 54 +++++++++++++++++++++
+ 5 files changed, 178 insertions(+), 11 deletions(-)
+ create mode 100644 godot/MainBounty.cs
+ create mode 100644 src/LivingWorld.Sim/Realm/RealmBounty.cs
+ create mode 100644 tests/LivingWorld.Tests/Bounty.cs
+
+diff --git a/godot/MainBounty.cs b/godot/MainBounty.cs
+new file mode 100644
+index 000000000..bed406b33
+--- /dev/null
++++ b/godot/MainBounty.cs
+@@ -0,0 +1,31 @@
++using Godot;
++using LivingWorld.Sim;
++using System;
++using System.Collections.Generic;
++using System.Linq;
++namespace LivingWorld.View;
++
++// Whom a village is looking for, what bringing them in is worth, and bringing them in. The rules are in RealmBounty.
++public partial class RealmMain
++{
++    bool WantedPage(List<TownRow> rows, out string title, out string note)
++    {
++        title = note = ""; if (_realm.PlaceAt(MyPoint) is not { } s) return false; var me = _self!; var all = _realm.WantedIn(s.Id);
++        title = $"Looked for at {s.Name}"; note = all.Count == 0 ? $"{s.Name} is looking for nobody." : "Whoever brings one of them in has the village's part of what they pay. Those they harmed have their loss back first, so somebody with an empty purse is worth nothing. Nobody is brought in who can still walk away.";
++        for (int i = 0; i < all.Count; i++)
++        {
++            var (who, price, what) = all[i];
++            if (who == me) { rows.Add(new($"You, for {what}. {s.Name} holds [color=#e3a857]{_realm.FineOn(me, s.Id):N0} coins[/color] against you.")); continue; }
++            string? why = _realm.WhyNotBringIn(me, who, s.Id);
++            rows.Add(new($"A stranger, for {what}. [color=#e3a857]{price:N0} coins[/color] of the fine to whoever brings them in, if they have it on them.{(why != null ? $"\n[color=#998c75]{why}[/color]" : "")}", ($"folk:bringin:{i}", "Hand them over", why == null)));
++        }
++        return true;
++    }
++
++    /// <summary>What a button on that page does. Null if it is none of these.</summary>
++    string? WantedDo(string what, Func<int, int> N, Point at)
++    {
++        if (what != "bringin") return null; var me = _self!; if (_realm.PlaceAt(at) is not { } s) return ""; var all = _realm.WantedIn(s.Id); int i = N(2);
++        return i >= 0 && i < all.Count && all[i].Who != me ? _realm.BringIn(me, all[i].Who, s.Id).Say : "";
++    }
++}
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 5f00164d8..0067fdf7d 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -340,6 +340,7 @@ public partial class RealmMain
+                 case "mine": MyPage(rows, out title, out note); break;
+                 case "land": LandPage(rows, out title, out note); break;
+                 case "muster": gone = !MusterPage(rows, out title, out note); break;
++                case "wanted": gone = !WantedPage(rows, out title, out note); break;
+                 case "guild": gone = !GuildPage(rows, out title, out note); break;
+                 case "shop": ShopPage(rows, out title, out note); break;
+             }
+@@ -390,6 +391,7 @@ public partial class RealmMain
+         title = $"Work in {s.Name}"; note = _board.Count == 0 ? "Nobody needs anything done today that they can pay for." : "What people here need and can pay for. The pay is set aside when you take it on.";
+         if (_self!.Trophies > 0 && _realm.RewardIn(_self, s.Id) is > 0 and var reward) rows.Add(new($"You have brought down trolls who trouble {s.Name}. They would give [color=#e3a857]{reward:N0} coins[/color] for it.", ("folk:reward", "Take it", true)));
+         if (_realm.Threats(s.Id).Count > 0) rows.Add(new("People talk of trolls near by.", ("folk:muster", "Hear what they say", true)));
++        if (_realm.WantedIn(s.Id).Count > 0) rows.Add(new("People talk of somebody the village is looking for.", ("folk:wanted", "Hear what they say", true)));
+         if (_realm.Guilds.Any(g => g.Market == s.Market.Id)) rows.Add(new("Some of the crafts here keep a guild.", ("folk:guild", "Ask about them", true)));
+         rows.Add(new("", ("folk:beds", "Ask who has a bed for the night", true)));
+         for (int i = 0; i < _board.Count; i++)
+@@ -470,7 +472,7 @@ public partial class RealmMain
+             switch (w[1])
+             {
+                 case "trade": next = "trade:" + w[2]; break;
+-                case "jobs" or "stall" or "beds" or "land" or "shop" or "muster" or "guild": next = w[1]; break;
++                case "jobs" or "stall" or "beds" or "land" or "shop" or "muster" or "guild" or "wanted": next = w[1]; break;
+                 case "bed": say = _realm.TakeBed(me, N(2)) ? $"The bed is yours from tonight, for {me.BedCosts} a night." : "They cannot take you in now."; break;
+                 case "leavebed": _realm.LeaveBed(me); say = "You give up the bed."; break;
+                 case "bid": if (stall != null) _realm.SetBid(stall, (Ware)N(2), N(3), N(4)); break;
+@@ -495,7 +497,7 @@ public partial class RealmMain
+                 case "rob": deed = _frames.Rob(me, N(2), at, Part, _frame); break;
+                 case "steal": deed = _frames.Steal(me, N(2), 5, at, Part, _frame); break;
+                 case "kill": deed = _frames.Kill(me, N(2), at, Part, _frame); if (deed is { Done: true }) { _dead.Add(N(2)); next = ""; } break;
+-                default: say = LandDo(w[1], N, at) ?? ShopDo(w[1], N, at) ?? MusterDo(w[1], N, at) ?? GuildDo(w[1], N) ?? StoneDo(w[1], N, at) ?? ChestDo(w[1], N, at) ?? HomeDo(w[1], N, at) ?? ""; break;
++                default: say = LandDo(w[1], N, at) ?? ShopDo(w[1], N, at) ?? MusterDo(w[1], N, at) ?? WantedDo(w[1], N, at) ?? GuildDo(w[1], N) ?? StoneDo(w[1], N, at) ?? ChestDo(w[1], N, at) ?? HomeDo(w[1], N, at) ?? ""; break;
+             }
+         }, wait: true);
+         if (arm is { } a) TakeUp(a);
+@@ -1035,6 +1037,21 @@ public partial class RealmMain
+             }
+             _rig.Zoom(1 / 1.7f);
+         }
++        // Somebody a village is looking for, heard of at the well, struck down and handed over.
++        async Task PlayBounty()
++        {
++            var me = _self!; do Hour(); while (_frame.Hour != 11); var place = _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); To(place.Centre); await Frames(5);
++            int guards = _realm.Souls.Count(p => p.Alive && p.Calling == Job.Guard && _realm.Families[p.Family].Place == place.Id), kept = _realm.Places.Count(s => s.Living && _realm.Souls.Any(p => p.Alive && p.Calling == Job.Guard && _realm.Families[p.Family].Place == s.Id));
++            var robber = _realm.Settle(1000); var harmed = _realm.Settle(1000); _realm.Drink(robber, MyPoint); _realm.Drink(harmed, MyPoint); long had = me.Coins;
++            Open("jobs"); Check(_realm.WantedIn(place.Id).Count == 0, $"{place.Name} ({place.People} people, {guards} {(guards == 1 ? "guard" : "guards")}; {kept} of {_realm.Places.Count(s => s.Living)} villages keep one) is looking for nobody"); ClosePage();
++            _realm.Wronged(CrimeKind.Robbery, robber, harmed, MyPoint, 200, new List<int>()); var told = _realm.TellOf(harmed, MyPoint); var all = _realm.WantedIn(place.Id);
++            Check(all.Count == 1 && all[0].Price == 500 && _realm.WhyNotBringIn(me, robber, place.Id) is { } afoot && afoot.Contains("on their feet"), $"a stranger robs another of 200 by the well and the village is told ({told.Say}): {_realm.FineOn(robber, place.Id)} coins are held against them, {(all.Count == 1 ? all[0].Price : -1)} of it for whoever brings them in. {_realm.WhyNotBringIn(me, robber, place.Id)}");
++            Open("jobs"); await Snap("01-people-talk-of-somebody"); FolkDo("folk:wanted"); await Snap("02-looked-for-and-on-their-feet");
++            int saw = Enumerable.Range(0, _realm.Souls.Count).First(i => _realm.Souls[i].Alive && _realm.Souls[i].Clan < 0 && _realm.Families[_realm.Souls[i].Family].Place == place.Id);
++            _realm.Wronged(CrimeKind.Blows, me, robber, MyPoint, 0, new List<int> { saw }); _realm.Hurt(robber, 100); Open("wanted"); await Snap("03-struck-down-by-the-well"); FolkDo("folk:bringin:0"); await Frames(10);
++            Check(me.Coins == had + 500 && robber.Coins == 300 && harmed.Coins == 1200 && _realm.WantedIn(place.Id).Count == 0 && _realm.FineOn(me, place.Id) == 0 && !_realm.LookedFor(me, place.Id) && _realm.BroughtIn == 1, $"struck down in front of a villager and handed over: the robber pays 700 (has {robber.Coins} left), the one robbed has {harmed.Coins - 1000} back, the player has {me.Coins - had} of the fine, and {place.Name} holds nothing against the player for the blows");
++            await Snap("04-handed-over"); ClosePage();
++        }
+         async Task PlayCrowded()
+         {
+             var me = _self!; do Hour(); while (_frame.Hour != 11);
+@@ -1152,11 +1169,11 @@ public partial class RealmMain
+             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
+             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
+             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+             if (OS.GetCmdlineUserArgs().Contains("--guise-only")) await PlayGuise();
+             if (OS.GetCmdlineUserArgs().Contains("--camp-only")) await PlayCamp();
+             if (OS.GetCmdlineUserArgs().Contains("--chest-only")) await PlayChest();
+@@ -1172,10 +1189,11 @@ public partial class RealmMain
+             if (OS.GetCmdlineUserArgs().Contains("--empty-only")) await PlayEmpty();
+             if (OS.GetCmdlineUserArgs().Contains("--crowded-only")) await PlayCrowded();
+             if (OS.GetCmdlineUserArgs().Contains("--gate-only")) await PlayGate();
++            if (OS.GetCmdlineUserArgs().Contains("--bounty-only")) await PlayBounty();
+             if (OS.GetCmdlineUserArgs().Contains("--away-only")) await PlayAway();
+             // These two are whole in themselves: the fighting and the saving further down are not run after them.
+-            if (OS.GetCmdlineUserArgs().Any(x => x is "--gate-only" or "--away-only")) { GetTree().Quit(bad == 0 ? 0 : 1); return; }
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
++            if (OS.GetCmdlineUserArgs().Any(x => x is "--gate-only" or "--bounty-only" or "--away-only")) { GetTree().Quit(bad == 0 ? 0 : 1); return; }
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--empty-only" or "--gate-only" or "--bounty-only" or "--away-only" or "--crowded-only" or "--ruin-only" or "--wear-only" or "--cheer-only" or "--door-only" or "--bar-only" or "--guest-only" or "--inn-only" or "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+             {
+             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
+ 
+diff --git a/src/LivingWorld.Sim/Realm/RealmBounty.cs b/src/LivingWorld.Sim/Realm/RealmBounty.cs
+new file mode 100644
+index 000000000..254f9c147
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmBounty.cs
+@@ -0,0 +1,62 @@
++namespace LivingWorld.Sim;
++
++// A price on a wrongdoer's head. Few villages keep a guard, and where there is none somebody the village knows by face for a theft or a
++// killing walks about as they please: people will not deal with them, and that is all. Nobody puts coin up for them either. What a village
++// gives for somebody brought in is its own part of the fines it holds against them, paid out of the wrongdoer's purse once those harmed
++// have had their loss back. Without whoever brought them in the village would have had none of it. So a rich robber is worth hunting and a
++// beggar who stole a loaf is not, and nobody has to say so.
++//
++// All of it is in this file, but for one argument of Realm.Arrest (who gets the village's part). Take the file out and it is gone.
++public sealed partial class Realm
++{
++    /// <summary>
++    /// What bringing somebody in is worth at a place if they can pay in full: the fines the place holds against them by name, less what goes
++    /// back to those they harmed. Nought where the place does not know them for anything.
++    /// </summary>
++    public long PriceOn(Settler who, int place)
++    {
++        long price = 0;
++        foreach (var c in _wrongs) if (c.By == who && !c.Settled && c.Named.Contains(place)) price += c.Fine - (c.Forgiven || c.Harmed == null && Families[c.Family].Gone ? 0 : Math.Min(c.Fine, c.Value));
++        return price;
++    }
++    /// <summary>Those a place knows by face for something not settled, with what each is worth there and what for, the dearest first. It is what anybody hears who asks at the well.</summary>
++    public IReadOnlyList<(Settler Who, long Price, string For)> WantedIn(int place)
++    {
++        var all = new List<(Settler, long, string)>();
++        foreach (var who in _settlers)
++        {
++            var mine = _wrongs.Where(c => c.By == who && !c.Settled && c.Named.Contains(place)).ToList(); if (mine.Count == 0) continue;
++            all.Add((who, PriceOn(who, place), string.Join(", ", mine.GroupBy(c => c.Kind).OrderByDescending(g => Justice.Weighs[(int)g.Key]).ThenBy(g => (int)g.Key).Select(g => g.Count() == 1 ? Justice.Names[(int)g.Key] : $"{Justice.Names[(int)g.Key]} {g.Count()} times"))));
++        }
++        return all.OrderByDescending(x => x.Item2).ToList();
++    }
++    /// <summary>Why one who plays cannot bring another in at a place, in words for them. Null if they can.</summary>
++    public string? WhyNotBringIn(Settler by, Settler who, int place)
++    {
++        if (!_settlers.Contains(by) || !_settlers.Contains(who) || by == who || place < 0 || place >= Places.Count || !Places[place].Living) return "There is nobody here to bring them to.";
++        var s = Places[place]; if (FineOn(who, place) <= 0) return $"{s.Name} is not looking for them.";
++        if (FineOn(by, place) > 0) return $"Nobody at {s.Name} will hear you while you are wanted here yourself.";
++        if (who.Health > 0) return "They are on their feet. Nobody is brought in who can still walk away.";
++        if (!Beside(by, who)) return "Stand by them to bring them in.";
++        if (by.Stood is { } at && PlaceAt(at, 40) != s) return $"Bring them to {s.Name}. Out here there is nobody to take them.";
++        return null;
++    }
++    /// <summary>
++    /// One who plays has struck down somebody a place is looking for, there, and hands them over. They pay what the place holds against them
++    /// as far as their purse goes, before anything of theirs falls to the ground; those they harmed have their loss back first, and what would
++    /// have been the place's own goes to whoever brought them in. What they cannot pay they work off, as with a guard. The blows it took are
++    /// no wrong at that place: its people would have done the same. Returns what was paid, what of it is the bringer's, and the days.
++    /// </summary>
++    public (long Paid, long Yours, int Days, string Say) BringIn(Settler by, Settler who, int place)
++    {
++        if (WhyNotBringIn(by, who, place) is { } no) return (0, 0, 0, no); var s = Places[place]; long before = by.Coins;
++        var (paid, days) = Arrest(who, place, by); long yours = by.Coins - before;
++        // What it took to bring them down is not held against the one who did, where it was done for the village: not there, and not where the news of it has gone.
++        foreach (var c in _wrongs) if (c.By == by && c.Harmed == who && !c.Settled && Day - c.Day <= 1 && c.Kind is CrimeKind.Blows or CrimeKind.Killing) c.Settled = true;
++        _wrongs.RemoveAll(c => c.Settled); BroughtIn++; by.Touch(); who.Touch();
++        Tell("crime", $"Somebody {s.Name} was looking for has been brought in{(yours > 0 ? $", and {s.Name} gives {yours:N0} coins of the fine to whoever did it" : "")}.");
++        return (paid, yours, days, yours > 0 ? $"{s.Name} takes them. Of the {paid:N0} coins they paid, {yours:N0} are yours{(days > 0 ? $", and they work off the rest in {days} {(days == 1 ? "day" : "days")}" : "")}." : $"{s.Name} takes them. They had {(paid > 0 ? "no more than those they harmed were owed" : "nothing on them")}{(days > 0 ? $", and work it off in {days} {(days == 1 ? "day" : "days")}" : "")}. There is nothing in it for you.");
++    }
++    /// <summary>How many have been brought in by somebody who plays, ever.</summary>
++    public int BroughtIn { get; private set; }
++}
+diff --git a/src/LivingWorld.Sim/Realm/RealmPlayer.cs b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+index 289e393a8..2ca7edc29 100644
+--- a/src/LivingWorld.Sim/Realm/RealmPlayer.cs
++++ b/src/LivingWorld.Sim/Realm/RealmPlayer.cs
+@@ -324,11 +324,13 @@ public sealed partial class Realm
+     /// <summary>Whether the guards of a place would stop them: for a name and a face they can see, or for clothes they were told of.</summary>
+     public bool LookedFor(Settler who, int place) => _wrongs.Exists(c => c.By == who && !c.Settled && (c.Named.Contains(place) && (!who.Hooded || GuardsLook(place)) || c.Told.Contains(place) && c.Look == who.Look && Day - c.Day <= Justice.DescriptionFades));
+     /// <summary>The guards of a place have them. They pay, or work off what they cannot in gaol, and whoever was robbed gets it back.</summary>
+-    public (long Paid, int Days) Arrest(Settler who, int place)
++    public (long Paid, int Days) Arrest(Settler who, int place) => Arrest(who, place, null);
++    /// <summary>The same, with the place's own part of what is paid going to whoever brought them in (<see cref="BringIn"/>).</summary>
++    (long Paid, int Days) Arrest(Settler who, int place, Settler? broughtBy)
+     {
+         var mine = _wrongs.Where(c => c.By == who && !c.Settled && (c.Named.Contains(place) || c.Told.Contains(place) && c.Look == who.Look)).ToList(); long owed = mine.Sum(c => c.Fine), paid = Math.Min(owed, who.Coins), left = paid; if (owed == 0) return (0, 0); who.Pay(-paid);
+         foreach (var c in mine) { c.Settled = true; if (c.Harmed == null && Families[c.Family].Gone) continue; long back = c.Forgiven ? 0 : Math.Min(left, c.Value); if (c.Harmed is { } h) h.Pay(back); else Families[c.Family].Coins += back; left -= back; }
+-        Places[place].Treasury += left; _wrongs.RemoveAll(c => c.Settled); who.Touch(); return (paid, (int)Math.Min(Justice.MostDays, (owed - paid + Justice.DayWorksOff - 1) / Justice.DayWorksOff));
++        if (broughtBy != null) broughtBy.Pay(left); else Places[place].Treasury += left; _wrongs.RemoveAll(c => c.Settled); who.Touch(); return (paid, (int)Math.Min(Justice.MostDays, (owed - paid + Justice.DayWorksOff - 1) / Justice.DayWorksOff));
+     }
+     /// <summary>Whether a family will have nothing to do with a settler.</summary>
+     public bool Shuns(Family f, Settler who)
+diff --git a/tests/LivingWorld.Tests/Bounty.cs b/tests/LivingWorld.Tests/Bounty.cs
+new file mode 100644
+index 000000000..fc054bb9b
+--- /dev/null
++++ b/tests/LivingWorld.Tests/Bounty.cs
+@@ -0,0 +1,54 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>A village gives its own part of a fine to whoever brings in somebody it is looking for.</summary>
++public class Bounty
++{
++    static readonly List<int> Nobody = new();
++    static (Realm R, Settlement Village, Point At, int Saw) Land()
++    {
++        var r = new Realm(new RealmOptions { Seed = 1 }); r.RunDays(2); var village = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First();
++        var family = r.Families[village.Families.First(i => !r.Families[i].Gone)]; return (r, village, village.Centre, Enumerable.Range(0, r.Souls.Count).First(i => r.Souls[i].Alive && r.Souls[i].Family == family.Id));
++    }
++
++    [Fact]
++    public void WhoeverBringsInSomebodyAVillageLooksForHasTheVillagesPartOfTheFine()
++    {
++        var (r, village, at, saw) = Land(); var harmed = r.Settle(1000); var robber = r.Settle(1000); var hunter = r.Settle(100); foreach (var who in new[] { harmed, robber, hunter }) r.Drink(who, at);
++        // Nobody is looked for: nothing to hear at the well, and nobody to bring in.
++        Assert.Empty(r.WantedIn(village.Id)); Assert.Equal(0, r.PriceOn(robber, village.Id)); Assert.Contains("not looking", r.WhyNotBringIn(hunter, robber, village.Id));
++        // Robbed of 200 to their face, and the village told: 300 and twice the loss are held against the robber. 200 of that go back to the one robbed; the other 500 are the village's, and that is the price.
++        r.Wronged(CrimeKind.Robbery, robber, harmed, at, 200, Nobody); r.TellOf(harmed, at); Assert.Equal(700, r.FineOn(robber, village.Id));
++        var wanted = Assert.Single(r.WantedIn(village.Id)); Assert.Same(robber, wanted.Who); Assert.Equal(500, wanted.Price); Assert.Equal("robbery", wanted.For); Assert.Equal(500, r.PriceOn(robber, village.Id));
++        Assert.Empty(r.WantedIn(r.Places.First(p => p.Living && p != village).Id));
++        // Not while they can walk away; and it takes blows, which a villager sees.
++        Assert.Contains("on their feet", r.WhyNotBringIn(hunter, robber, village.Id)); Assert.Equal((0L, 0L), (r.BringIn(hunter, robber, village.Id).Paid, hunter.Coins - 100));
++        r.Wronged(CrimeKind.Blows, hunter, robber, at, 0, new List<int> { saw }); r.Hurt(robber, 100); Assert.True(robber.Health <= 0); Assert.Single(r.WrongsDoneTo(robber));
++        // Not from across the village, and not out in the wilds where there is nobody to take them.
++        r.Drink(hunter, new Point(at.X + 30, at.Y)); Assert.Contains("Stand by them", r.WhyNotBringIn(hunter, robber, village.Id));
++        var wilds = new Point(at.X + 50_000, at.Y); r.Drink(hunter, wilds); r.Drink(robber, wilds); Assert.Contains("Bring them to", r.WhyNotBringIn(hunter, robber, village.Id)); r.Drink(hunter, at); r.Drink(robber, at);
++        // Brought in: the robber pays the 700, the one robbed has the 200 back, and the village's 500 go to whoever brought them in. No coin is made or lost.
++        long all = r.CountCoins(); Assert.Null(r.WhyNotBringIn(hunter, robber, village.Id)); var got = r.BringIn(hunter, robber, village.Id);
++        Assert.Equal((700L, 500L, 0), (got.Paid, got.Yours, got.Days)); Assert.Contains("500", got.Say); Assert.Equal(600, hunter.Coins); Assert.Equal(300, robber.Coins); Assert.Equal(1200, harmed.Coins); Assert.Equal(all, r.CountCoins());
++        // It is settled, and the blows it took are held against nobody.
++        Assert.Empty(r.WantedIn(village.Id)); Assert.False(r.LookedFor(robber, village.Id)); Assert.Empty(r.WrongsDoneTo(robber)); Assert.Equal(0, r.FineOn(hunter, village.Id)); Assert.Equal(1, r.BroughtIn);
++        Assert.Contains("not looking", r.BringIn(hunter, robber, village.Id).Say); Assert.Equal(600, hunter.Coins);
++    }
++
++    [Fact]
++    public void ABeggarIsWorthNothingAndSomebodyWantedThemselvesBringsNobodyIn()
++    {
++        var (r, village, at, saw) = Land(); var harmed = r.Settle(1000); var robber = r.Settle(150); var hunter = r.Settle(100); var other = r.Settle(100); foreach (var who in new[] { harmed, robber, hunter, other }) r.Drink(who, at);
++        r.Wronged(CrimeKind.Robbery, robber, harmed, at, 200, Nobody); r.TellOf(harmed, at); Assert.Equal(500, r.PriceOn(robber, village.Id)); r.Hurt(robber, 100);
++        // Whoever the village is looking for themselves is not heard.
++        r.Wronged(CrimeKind.Theft, other, harmed, at, 10, Nobody); r.TellOf(harmed, at); Assert.Contains("wanted here yourself", r.WhyNotBringIn(other, robber, village.Id));
++        // The price is what the village would have had. A robber with 150 coins pays those, they go to the one robbed, and the rest is worked off: nothing for whoever brought them in.
++        long all = r.CountCoins(); var got = r.BringIn(hunter, robber, village.Id); Assert.Equal((150L, 0L, 2), (got.Paid, got.Yours, got.Days)); Assert.Contains("nothing in it for you", got.Say);
++        Assert.Equal(100, hunter.Coins); Assert.Equal(0, robber.Coins); Assert.Equal(1150, harmed.Coins); Assert.Equal(all, r.CountCoins()); Assert.False(r.LookedFor(robber, village.Id));
++        // Striking somebody down whom no village is looking for stays what it was.
++        var bystander = r.Settle(500); r.Drink(bystander, at); r.Wronged(CrimeKind.Killing, hunter, bystander, at, 0, new List<int> { saw }); r.Hurt(bystander, 100);
++        Assert.Contains("not looking", r.BringIn(hunter, bystander, village.Id).Say); Assert.Single(r.WrongsDoneTo(bystander));
++    }
++}
+-- 
+2.43.0
+

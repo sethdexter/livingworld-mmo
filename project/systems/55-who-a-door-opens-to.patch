@@ -1,0 +1,153 @@
+From fca0b2e699d38ed96c28be2577a49611f162692c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 05:04:03 +0000
+Subject: [PATCH] A locked door opens to its keeper, to a guest who paid for a
+ bed behind it, and to whoever comes while the house is open
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs                       |  8 ++++++++
+ godot/MainHome.cs                       |  4 ++--
+ src/LivingWorld.Sim/Realm/RealmChest.cs |  2 +-
+ src/LivingWorld.Sim/Realm/RealmDoors.cs | 26 +++++++++++++++++++++++++
+ tests/LivingWorld.Tests/Doors.cs        | 24 +++++++++++++++++++++--
+ 5 files changed, 59 insertions(+), 5 deletions(-)
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 9622f509d..694d45f57 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -712,6 +712,14 @@ public partial class RealmMain
+             Stand(mid); await Frames(20); Open("mine"); await Snap("01h-a-door-of-your-own"); var door = _realm.DoorOf(me, MyPoint); var offer = _realm.DoorLockOffer(me, MyPoint); long had = me.Coins; FolkDo("folk:doorlock");
+             Check(door != null && (offer == null || door.Locked && me.Coins == had - offer.Value.Price && _realm.LockedIn(me, chestAt) && _realm.Hard(chest) > open), offer == null ? "no smith here has iron to spare for a lock on the door" : $"{_realm.Souls[offer.Value.Who].Name} the smith fits a lock to the door for {offer.Value.Price}; the chest behind it is {_realm.Hard(chest):P0} safe from a night visit, {open:P0} before"); if (door == null) return;
+             Open("mine"); await Snap("01i-a-lock-on-the-door"); ClosePage();
++            // A bed let behind the locked door: while the keeper is about the house is open, and whoever comes is let in. Kept for oneself again, it is shut to them.
++            if (door.Locked)
++            {
++                me.Take(Ware.Plank, Realm.PlanksForABed); me.Take(Ware.Cloth, Realm.ClothForABed); Stand(inside); bool bed = _realm.MakeBed(me, inside) != null && _realm.LetBed(me, inside, true); var caller = _realm.Settle(0);
++                bool isOpen = _realm.OpenHouse(door) && _realm.OpensTo(door, caller) && !_realm.LockedOut(caller, me, chestAt); Stand(mid); await Frames(10); Open("mine"); await Snap("01i-b-an-open-house"); ClosePage();
++                bool isShut = _realm.LetBed(me, inside, false) && !_realm.OpenHouse(door) && !_realm.OpensTo(door, caller) && _realm.OpensTo(door, me) && _realm.LockedOut(caller, me, chestAt);
++                Check(bed && isOpen && isShut, $"with a bed let behind the locked door and the keeper about the house is open and a caller is let in ({isOpen}); the bed kept for oneself again, the door is shut to them ({isShut})");
++            }
+             // Somebody else comes for the chest: nothing without a tool; with one the lock is forced and the chest emptied.
+             var thief = _realm.Settle(0); thief.Take(Ware.Bread, 12); thief.Lodges = false; _realm.Drink(thief, mid); var none = _realm.Rifle(thief, chestAt); bool held = !door.Locked || none.What == "" && chest.Coins == 300;
+             thief.Take(Ware.Tool, 1); var got = _realm.Rifle(thief, chestAt); Check(held && got.Value == 300 && !door.Locked && !door.Broken, $"a stranger without a tool gets nothing from behind the locked door; with one they force it and take {got.What}. The keeper reads: {door.Word}");
+diff --git a/godot/MainHome.cs b/godot/MainHome.cs
+index 2aa7605e2..b2ced0cd3 100644
+--- a/godot/MainHome.cs
++++ b/godot/MainHome.cs
+@@ -48,12 +48,12 @@ public partial class RealmMain
+         {
+             string said = d.WordOn >= _realm.Day - 2 && d.Word != "" ? $"\n[color=#c9735a]{d.Word}[/color]" : "";
+             if (d.Broken) { string? why = _realm.WhyNotMend(me, at); rows.Add(new($"Your door, broken in. The doorway stands open to weather and to anybody until it is mended: {Realm.PlanksToMendADoor} plank, a tool and a quarter of the day. A lock it had is gone.{(why != null ? $"\n[color=#998c75]{why}[/color]" : "")}{said}", ("folk:doormend", "Mend it", why == null))); }
+-            else if (d.Locked) rows.Add(new($"Your door, with a lock on it. Shut, it is a wall to the weather and to the neighbours. Nobody gets to what lies behind it without a tool to force the lock.{said}"));
++            else if (d.Locked) rows.Add(new($"Your door, with a lock on it. Shut, it is a wall to the weather and to the neighbours. {(_realm.OpenHouse(d) ? "While somebody keeps the house it opens to whoever comes for a bed or an evening's cheer; what you would keep from them wants a lock of its own." : "It opens to you, and to a guest who has paid for a bed behind it. Nobody else gets to what lies behind it without a tool to force the lock.")}{said}"));
+             else rows.Add(_realm.DoorLockOffer(me, at) is { } o ? new($"Your door. Shut, it is a wall to the weather and to the neighbours, but anybody may lift the latch. {_realm.Souls[o.Who].Name} the smith would put a lock on it for [color=#e3a857]{o.Price:N0}[/color], out of a tool's worth of iron.{said}", ("folk:doorlock", "Have a lock fitted", me.Coins >= o.Price))
+                 : new($"Your door. Shut, it is a wall to the weather and to the neighbours, but anybody may lift the latch. [color=#998c75]No smith near has iron to spare for a lock.[/color]{said}"));
+         }
+         else if (_realm.DoorAt(at) is { } x)
+-            rows.Add(new($"Somebody's door{(x.Door.Broken ? ", broken in." : x.Door.Locked ? ", locked. What is behind it takes a tool to get at." : ". The latch lifts.")}{(x.Door.Broken ? "" : " With a tool and a quarter of the day it could be broken in.")}", ("folk:doorbreak", "Break it in", !x.Door.Broken && me.Has(Ware.Tool) >= 1)));
++            rows.Add(new($"Somebody's door{(x.Door.Broken ? ", broken in." : x.Door.Locked ? _realm.OpensTo(x.Door, me) ? (_realm.OpenHouse(x.Door) ? ", with a lock on it. The house is open, and somebody lets you in." : ", locked. It opens to you: you have a bed here tonight.") : ", locked. What is behind it takes a tool to get at." : ". The latch lifts.")}{(x.Door.Broken ? "" : " With a tool and a quarter of the day it could be broken in.")}", ("folk:doorbreak", "Break it in", !x.Door.Broken && me.Has(Ware.Tool) >= 1)));
+     }
+     /// <summary>The bar the player stands at: building it, serving cheer over it, its price, the ale laid by.</summary>
+     void BarRows(List<TownRow> rows, Settler me, Bar bar, bool boxShown)
+diff --git a/src/LivingWorld.Sim/Realm/RealmChest.cs b/src/LivingWorld.Sim/Realm/RealmChest.cs
+index 054fdafa5..10b003225 100644
+--- a/src/LivingWorld.Sim/Realm/RealmChest.cs
++++ b/src/LivingWorld.Sim/Realm/RealmChest.cs
+@@ -213,7 +213,7 @@ public sealed partial class Realm
+     public (string What, long Value, Settler? Of) Rifle(Settler who, Point at)
+     {
+         if (!_settlers.Contains(who) || ChestAt(at) is not { } c || c.Keeper == who) return ("", 0, null);
+-        if (LockedIn(c.Keeper, c.At)) { if (who.Has(Ware.Tool) < 1 || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return ("", 0, c.Keeper); Blunts(who, 0.3); foreach (var d in DoorsBefore(c.Keeper, c.At).OrderBy(d => Map.Distance(d.Middle, who.Stood ?? c.At)).Take(1)) { Forced(d, "The lock on your door was forced."); Harms(d, who, LockWorth(c.At)); } c.Keeper.Touch(); }
++        if (LockedOut(who, c.Keeper, c.At)) { if (who.Has(Ware.Tool) < 1 || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return ("", 0, c.Keeper); Blunts(who, 0.3); foreach (var d in DoorsBefore(c.Keeper, c.At).OrderBy(d => Map.Distance(d.Middle, who.Stood ?? c.At)).Take(1)) { Forced(d, "The lock on your door was forced."); Harms(d, who, LockWorth(c.At)); } c.Keeper.Touch(); }
+         if (c.Locked) { if (who.Has(Ware.Tool) < 1 || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return ("", 0, c.Keeper); Blunts(who, 0.3); c.Locked = false; if (c.HarmedBy != who) { c.HarmedBy = who; c.Harm = 0; } c.Harm += LockWorth(c.At); }
+         var got = new List<string>(); long value = c.Coins; var price = Nearest(c.At).Market.Price;
+         if (c.Coins > 0) { got.Add($"{c.Coins:N0} coins"); who.Pay(c.Coins); c.Books.Coins = 0; }
+diff --git a/src/LivingWorld.Sim/Realm/RealmDoors.cs b/src/LivingWorld.Sim/Realm/RealmDoors.cs
+index e8429cb08..1374127dc 100644
+--- a/src/LivingWorld.Sim/Realm/RealmDoors.cs
++++ b/src/LivingWorld.Sim/Realm/RealmDoors.cs
+@@ -102,6 +102,32 @@ public sealed partial class Realm
+         if (x.Keeper != who) Harms(x.Door, who, MendWorth(at) + (x.Door.Locked ? LockWorth(at) : 0));
+         Blunts(who, 0.3); BreakIn(SteadOf(x.Keeper)!, x.Door, x.Keeper == who ? "You broke your door in." : "Somebody broke your door in."); who.Touch(); return true;
+     }
++    // ---- who a locked door opens to ----
++
++    /// <summary>Whose door it is.</summary>
++    public Settler? KeeperOf(Door d) => _steads.Find(st => st.Doors.Contains(d))?.Keeper;
++    bool Behind(Settler keeper, Door d, Point at) => DoorsBefore(keeper, at).Contains(d);
++    /// <summary>
++    /// True if the house behind a door is open to whoever comes: there is a bed let or a bar serving in the room it leads to, and somebody
++    /// keeps the door (<see cref="DoorKept"/>: the keeper about, or a host hired for it) to let people in.
++    /// </summary>
++    public bool OpenHouse(Door d)
++    {
++        if (_hostels.Count == 0 || d.Broken || KeeperOf(d) is not { } k || PlaceAt(d.Middle) is not { } s || _hostels.Find(h => h.Keeper == k && h.Place == s.Id) is not { } house || !DoorKept(house)) return false;
++        return _berths.Exists(b => b.Keeper == k && b.Let && Behind(k, d, b.At)) || _bars.Exists(b => b.Keeper == k && b is { Ready: true, Serves: true } && Behind(k, d, b.At));
++    }
++    /// <summary>
++    /// Whether a door opens to somebody who comes to it from outside. One that is not locked, or is broken in, opens to anybody. A locked one
++    /// opens to its keeper, to a guest who has paid for a bed behind it tonight, and to whoever comes while the house is open.
++    /// </summary>
++    public bool OpensTo(Door d, Settler who)
++    {
++        if (!d.Locked || d.Broken || KeeperOf(d) is not { } k || k == who) return true;
++        return _berths.Exists(b => b.Keeper == k && b.Guest == who && Spoken(b) && Behind(k, d, b.At)) || OpenHouse(d);
++    }
++    /// <summary>True if every way to that spot is through a locked door that does not open to them: they would have to force one.</summary>
++    public bool LockedOut(Settler who, Settler keeper, Point at) => LockedIn(keeper, at) && !DoorsBefore(keeper, at).Any(d => OpensTo(d, who));
++
+     // ---- breaking in as a wrong ----
+ 
+     /// <summary>What a lock costs to have again where that is: a tool's worth of iron and the smith's part of a day.</summary>
+diff --git a/tests/LivingWorld.Tests/Doors.cs b/tests/LivingWorld.Tests/Doors.cs
+index 7545dc5e0..eb604e2fe 100644
+--- a/tests/LivingWorld.Tests/Doors.cs
++++ b/tests/LivingWorld.Tests/Doors.cs
+@@ -19,12 +19,12 @@ public class Doors
+         throw new Xunit.Sdk.XunitException("no room for nine squares");
+     }
+     /// <summary>A house of nine squares walled all round but for a doorway on the south side of the second square, a chest in the middle, in a village where a smith has a tool to make a lock of.</summary>
+-    static (Realm R, Settler Who, Point[] Patch, (Point A, Point B)[] Walls, (Point A, Point B) Doorway, Chest C) House()
++    static (Realm R, Settler Who, Point[] Patch, (Point A, Point B)[] Walls, (Point A, Point B) Doorway, Chest C) House(bool market = false)
+     {
+         foreach (int seed in new[] { 1, 2, 3, 4 })
+         {
+             var r = Grown(seed, 4 * World.DaysPerYear + 2); var who = r.Settle(50_000);
+-            foreach (var place in r.Places.Where(p => p.Living).OrderByDescending(p => p.People))
++            foreach (var place in r.Places.Where(p => p.Living && (!market || p.Market.Seat == p.Id)).OrderByDescending(p => p.People))
+             {
+                 Point[] patch; try { patch = Nine(r, who, place); } catch (Xunit.Sdk.XunitException) { continue; }
+                 var doorway = (patch[1], new Point(patch[1].X, patch[1].Y - 2));
+@@ -100,6 +100,26 @@ public class Doors
+         int wrongs = r.Wrongs.Count; Assert.True(r.MendDoor(who, at)); Assert.True(r.BreakDoor(who, at)); Assert.Null(door.HarmedBy); Assert.Empty(r.HarmDone(who, at)); Assert.Null(r.BrokeIn(who, at, saw)); Assert.Equal(wrongs, r.Wrongs.Count);
+     }
+ 
++    [Fact]
++    public void ALockedDoorOpensToItsKeeperToAGuestWhoPaidAndToAnybodyWhileTheHouseIsOpen()
++    {
++        var (r, who, patch, walls, doorway, c) = House(market: true); var at = Mid(doorway); r.SetBuilt(who, patch, walls, new[] { doorway }); var door = r.DoorOf(who, at)!; var guest = r.Settle(50_000); var stranger = r.Settle(0); var away = new Point(at.X + 800, at.Y);
++        Assert.NotEqual(3, r.Season); Assert.Same(who, r.KeeperOf(door)); r.MoveCoins(who, patch[4], 800);
++        // On the latch it opens to anybody. Locked, to its keeper only: whoever else goes for the chest has to force it.
++        Assert.True(r.OpensTo(door, stranger)); Assert.False(r.LockedOut(stranger, who, patch[4])); Assert.True(r.FitDoorLock(who, at)); Assert.True(r.OpensTo(door, who)); Assert.False(r.OpensTo(door, stranger)); Assert.False(r.OpensTo(door, guest));
++        Assert.False(r.OpenHouse(door)); Assert.True(r.LockedOut(stranger, who, patch[4])); Assert.False(r.LockedOut(who, who, patch[4])); Assert.Equal("", r.Rifle(stranger, patch[4]).What);
++        // A bed let behind it, at ten times what travellers give so that none comes, and the keeper about: the house is open, and somebody lets in whoever comes.
++        who.Take(Ware.Plank, Realm.PlanksForABed); who.Take(Ware.Cloth, Realm.ClothForABed); r.Drink(who, patch[4]); Assert.NotNull(r.MakeBed(who, patch[0])); Assert.False(r.OpenHouse(door)); Assert.True(r.LetBed(who, patch[0], true));
++        var h = r.HostelAt(who, patch[0])!; int price = r.SetBedPrice(who, patch[0], h.Asks * 10); Assert.True(r.DoorKept(h)); Assert.True(r.OpenHouse(door)); Assert.True(r.OpensTo(door, stranger)); Assert.True(r.LockedIn(who, patch[4])); Assert.False(r.LockedOut(stranger, who, patch[4]));
++        // The keeper gone with nobody hired: shut to strangers again. A guest who paid for tonight while it was open still gets in, until the night is over.
++        Assert.True(r.TakeLetBed(guest, patch[0], price)); r.Drink(who, away); Assert.False(r.DoorKept(h)); Assert.False(r.OpenHouse(door)); Assert.False(r.OpensTo(door, stranger)); Assert.True(r.OpensTo(door, guest)); Assert.False(r.LockedOut(guest, who, patch[4]));
++        guest.Take(Ware.Bread, 10); who.Take(Ware.Bread, 10); r.Drink(guest, patch[0]); r.StepDay(); Assert.Equal(Night.Bed, guest.Slept); Assert.False(r.OpensTo(door, guest)); Assert.True(r.LockedOut(guest, who, patch[4]));
++        // In an open house a chest wants a lock of its own: a stranger who is let in takes what lies in an open one, and forces nothing.
++        r.Drink(who, patch[4]); Assert.True(r.OpenHouse(door)); var got = r.Rifle(stranger, patch[4]); Assert.Equal(800, got.Value); Assert.True(door.Locked); Assert.Null(door.HarmedBy); Assert.Empty(r.HarmDone(stranger, at));
++        // The bed kept for themselves again: no open house. The door broken in opens to anybody, and is no open house either.
++        Assert.True(r.LetBed(who, patch[0], false)); Assert.False(r.OpenHouse(door)); Assert.False(r.OpensTo(door, stranger)); stranger.Take(Ware.Tool, 1); stranger.Take(Ware.Bread, 5); Assert.True(r.BreakDoor(stranger, at)); Assert.True(r.OpensTo(door, stranger)); Assert.False(r.OpenHouse(door));
++    }
++
+     [Fact]
+     public void ADoorIsAWallToTheNeighbours()
+     {
+-- 
+2.43.0
+

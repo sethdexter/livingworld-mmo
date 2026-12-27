@@ -1,0 +1,521 @@
+From 5586c388f14dac17e019b77f49fc8a4be8ac2a5e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 02:51:58 +0000
+Subject: [PATCH] A bed and a hearth in a house of one's own
+
+A bed is made on a floor of one's own from planks and cloth, a hearth from
+dressed blocks. Who is near their bed when night comes sleeps in it: nobody
+is paid, and it mends like any bed. In winter it is as warm as the room is
+walled and the fire is fed: logs from the pack or a chest by the bed, fewer
+the better the walls, fewest with a hearth in the room. Who sleeps at home
+minds their chest.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainChest.cs                      |   2 +-
+ godot/MainFolk.cs                       |  45 ++++++--
+ godot/MainHome.cs                       |  53 +++++++++
+ src/LivingWorld.Sim/Realm/RealmChest.cs |  33 ++----
+ src/LivingWorld.Sim/Realm/RealmHome.cs  | 138 ++++++++++++++++++++++++
+ src/LivingWorld.Sim/Realm/RealmKeep.cs  |   6 +-
+ tests/LivingWorld.Tests/Home.cs         |  96 +++++++++++++++++
+ 7 files changed, 334 insertions(+), 39 deletions(-)
+ create mode 100644 godot/MainHome.cs
+ create mode 100644 src/LivingWorld.Sim/Realm/RealmHome.cs
+ create mode 100644 tests/LivingWorld.Tests/Home.cs
+
+diff --git a/godot/MainChest.cs b/godot/MainChest.cs
+index a159f4147..130ffc85e 100644
+--- a/godot/MainChest.cs
++++ b/godot/MainChest.cs
+@@ -14,7 +14,7 @@ public partial class RealmMain
+         var at = MyPoint;
+         if (_realm.ChestOf(me, at) is not { } c)
+         {
+-            string? why = _realm.WhyNoChest(me, at); bool floor = why == null || !why.StartsWith("A chest wants") && !why.StartsWith("A chest stands");
++            string? why = _realm.WhyNoChest(me, at); bool floor = why == null || !why.StartsWith("A chest wants") && !why.StartsWith("A chest stands") && !why.StartsWith("Something stands");
+             if (floor) rows.Add(new($"A chest on this floor would keep what you put in it off your back: {Realm.PlanksForAChest} planks, a tool and a quarter of the day.{(why != null ? $"\n[color=#998c75]{why}[/color]" : "")}", ("folk:chestmake", "Make a chest", why == null)));
+             foreach (var far in _realm.Chests.Where(x => x.Keeper == me)) rows.Add(new($"You have a chest {Map.Distance(far.At, at):N0} m from here{(_realm.PlaceAt(far.At, 400) is { } s ? $", at {s.Name}" : "")}.{(far.Word != "" ? $"\n[color=#c9a227]{far.Word}[/color]" : "")}"));
+             return;
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 14a078377..e3cfebe24 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -122,7 +122,7 @@ public partial class RealmMain
+     {
+         _unseen.Clear(); _others.Clear();
+         _dead.RemoveWhere(id => { for (int i = 0; i < _frame.Count; i++) if (_frame.Walkers[i].Id == id) return false; return true; });
+-        _unseen.UnionWith(_dead); DrawAlong(delta); DrawGear(); DrawChests(); GoesWith();
++        _unseen.UnionWith(_dead); DrawAlong(delta); DrawGear(); DrawChests(); DrawHome(); GoesWith();
+         if (!_afoot) return;
+         var wish = Rooted ? Vector3.Zero : Wish(); if (Rooted) _me.Goal = null; var before = _me.Feet;
+         if (wish != Vector3.Zero || _me.Goal != null) { StopFelling(); StopSeeking(); StopTilling(); }
+@@ -251,7 +251,7 @@ public partial class RealmMain
+     void Woken()
+     {
+         if (_nightOf == _frame.Day || _self is not { } me) return; bool first = _nightOf < 0; _nightOf = _frame.Day; if (first) return;
+-        string say = (_realm.HoldingOf(me)?.Word is { Length: > 0 } word ? word + " " : "") + me.Slept switch { Night.Frozen => $"You slept out in the frost, and it has got into your bones. A bed, or {Realm.FireLogs} logs for a fire, would keep it off.", Night.Fire => "A fire kept the frost off you.", Night.Bed when me.Bed >= 0 => $"You slept in a bed. {me.BedCosts} coins.", _ => "" }; if (say != "") _hud.Flash(say.Trim());
++        string say = (_realm.HoldingOf(me)?.Word is { Length: > 0 } word ? word + " " : "") + me.Slept switch { Night.Frozen => $"You slept out in the frost, and it has got into your bones. A bed, or {Realm.FireLogs} logs for a fire, would keep it off.", Night.Fire => "A fire kept the frost off you.", Night.Bed when me.Bed >= 0 => $"You slept in a bed. {me.BedCosts} coins.", Night.Home or Night.Cold => me.NightWord, _ => "" }; if (say != "") _hud.Flash(say.Trim());
+     }
+ 
+     // ---- the guards ----
+@@ -412,7 +412,7 @@ public partial class RealmMain
+     {
+         var me = _self!; title = "You"; var pack = Enum.GetValues<Ware>().Where(w => me.Has(w) > 0).Select(w => $"{me.Has(w)} {Realm.Named(w)}").ToList(); if (me.Has(Stuff.Block) > 0) pack.Add(Labour.Count(Stuff.Block, me.Has(Stuff.Block)));
+         note = $"{me.Coins:N0} coins. In your pack: {(pack.Count == 0 ? "nothing" : string.Join(", ", pack))}.";
+-        ChestRows(rows, me); StoneRows(rows);
++        ChestRows(rows, me); HomeRows(rows, me); StoneRows(rows);
+         foreach (var t in _realm.Tasks.Where(t => t.Who == me && t.State == JobState.Open))
+         {
+             int n = _realm.Tasks.ToList().IndexOf(t);
+@@ -495,7 +495,7 @@ public partial class RealmMain
+                 case "rob": deed = _frames.Rob(me, N(2), at, Part, _frame); break;
+                 case "steal": deed = _frames.Steal(me, N(2), 5, at, Part, _frame); break;
+                 case "kill": deed = _frames.Kill(me, N(2), at, Part, _frame); if (deed is { Done: true }) { _dead.Add(N(2)); next = ""; } break;
+-                default: say = LandDo(w[1], N, at) ?? ShopDo(w[1], N, at) ?? MusterDo(w[1], N, at) ?? GuildDo(w[1], N) ?? StoneDo(w[1], N, at) ?? ChestDo(w[1], N, at) ?? ""; break;
++                default: say = LandDo(w[1], N, at) ?? ShopDo(w[1], N, at) ?? MusterDo(w[1], N, at) ?? GuildDo(w[1], N) ?? StoneDo(w[1], N, at) ?? ChestDo(w[1], N, at) ?? HomeDo(w[1], at) ?? ""; break;
+             }
+         }, wait: true);
+         if (arm is { } a) TakeUp(a);
+@@ -640,6 +640,30 @@ public partial class RealmMain
+             _realm.SetBuilt(_self, cells, all); double shut = chest == null ? -1 : _realm.Within(chest); _realm.SetBuilt(_self, cells, Array.Empty<(Point, Point)>()); double bare = chest == null ? -1 : _realm.Within(chest); _realm.SetBuilt(_self, cells, walls);
+             Check(shut == 1 && bare == 0, $"with the doorway walled up too {shut:P0}; told it is floor only {bare:P0}");
+         }
++        // A bed and a hearth in a hut of one's own: nights at home through a winter, with and without a fire.
++        async Task PlayBed()
++        {
++            var place = _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var c = place.Centre; Point? found = null;
++            for (int i = 1; i < 900 && found == null; i++) { var p = new Point(c.X + Math.Cos(i * 0.7) * (24 + i * 0.4), c.Y + Math.Sin(i * 0.7) * (24 + i * 0.4)); var q = new Point(Math.Round(p.X / 2) * 2, Math.Round(p.Y / 2) * 2); if (!_houses.OnPlot(q, 12) && !_realm.ByWater(q) && place.Streets.Knows(q) && Enumerable.Range(0, 100).All(k => place.Streets.Knows(new Point(q.X - 9 + 2 * (k % 10), q.Y - 9 + 2 * (k / 10))) && _realm.WhyNotBuild(_self!, new Point(q.X - 9 + 2 * (k % 10), q.Y - 9 + 2 * (k / 10))) == null)) found = q; }
++            Check(found != null, "there is open ground by the village for a hut"); if (found == null) return; var spot = found.Value; var at = Main.V(spot); To(new Point(spot.X - 1, spot.Y - 6)); await Frames(5); var me = _self!;
++            var (up, _) = Hut(at.X, at.Z); TellBuilt(); await Frames(5); var cells = _realm.SteadOf(me)?.Cells.ToArray() ?? Array.Empty<Point>(); var walls = Lots.Shut(_built.Lots.All); _realm.SetBuilt(me, cells, walls);
++            var floor = new[] { new Point(spot.X - 1, spot.Y - 1), new Point(spot.X + 1, spot.Y - 1), new Point(spot.X - 1, spot.Y + 1), new Point(spot.X + 1, spot.Y + 1) }; void Stand(Point p) { _me.Teleport(Main.V(p)); _realm.Drink(me, p); }
++            // The bed: planks, cloth, a tool and a quarter of the day.
++            Stand(floor[3]); await Frames(5); while (me.DayLeft(_realm.Day) < 0.9 || _frame.Hour != 11) Hour(); Stand(floor[3]); string? before = _realm.WhyNoBed(me, MyPoint); me.Take(Ware.Plank, Realm.PlanksForABed + Realm.PlanksForAHearth); me.Take(Ware.Cloth, Realm.ClothForABed); if (me.Has(Ware.Tool) < 1) me.Take(Ware.Tool, 1);
++            Open("mine"); await Snap("00w-a-floor-for-a-bed"); FolkDo("folk:bedmake"); var bed = _realm.BedOf(me, MyPoint); Check(up > 20 && bed != null && before != null && me.Has(Ware.Cloth) == 0, $"a bed made in a hut of {up} pieces with {walls.Length} walls. Before there were planks and cloth: {before}"); if (bed == null) return;
++            double walled = _realm.Walled(me, bed.At); int open = _realm.LogsANight(bed); Check(walled is > 0.8 and < 1 && open == 2, $"{walled:P0} of the way round the room is wall; a winter night would take {open} logs on an open fire, {Realm.FireLogs} out of doors");
++            // A summer night at home: nobody paid, a wound mended.
++            me.Restore(60); long coins = me.Coins; Stand(floor[3]); _frames.Skip(24); Check(me.Slept == Night.Home && me.Health > 60 && me.Coins == coins, $"a night at home mends {me.Health - 60} of a wound and costs nothing: {me.NightWord}");
++            // Winter. First without a fire, then with logs, then with a hearth in the room.
++            me.Take(Ware.Bread, 40); for (int d = 0; d < 2 * World.DaysPerYear && _realm.Season != 3; d++) { if (me.Has(Ware.Bread) < 6) me.Take(Ware.Bread, 12); Stand(floor[3]); _frames.Skip(24); }
++            me.Spend(Ware.Log, me.Has(Ware.Log)); me.Restore(90); Stand(floor[3]); _frames.Skip(24); int cold = 90 - me.Health; string coldWord = me.NightWord; Check(_realm.Season == 3 && me.Slept == Night.Cold && cold is > 0 and < 8, $"winter, no logs: the cold takes {cold} (8 out of doors). {coldWord}");
++            me.Take(Ware.Log, 6); Stand(floor[3]); _frames.Skip(24); int burnt = 6 - me.Has(Ware.Log); Check(me.Slept == Night.Home && burnt == open, $"with logs in the pack {burnt} are burnt. {me.NightWord}");
++            me.Take(Stuff.Block, Realm.BlocksForAHearth); Stand(floor[1]); while (me.DayLeft(_realm.Day) < 0.5) Hour(); Stand(floor[1]); Open("mine"); FolkDo("folk:hearthmake"); var hearth = _realm.HearthOf(me, MyPoint); int by = _realm.LogsANight(bed); int had = me.Has(Ware.Log);
++            Stand(floor[3]); _frames.Skip(24); Check(hearth != null && by == 1 && had - me.Has(Ware.Log) == 1 && hearth.LitOn >= _realm.Day - 1, $"a hearth of {Realm.BlocksForAHearth} blocks in the room: {by} log a night. {me.NightWord}");
++            Hour(); Stand(floor[3]); await Frames(5); Open("mine"); await Snap("00x-bed-and-hearth"); ClosePage(); Stand(floor[1]); await Frames(5); Open("mine"); await Snap("00y-the-hearth"); ClosePage();
++            // A night away from home in the same winter: a fire in the open takes them all.
++            int logs = me.Has(Ware.Log); me.Take(Ware.Log, 3 - Math.Min(3, logs)); logs = me.Has(Ware.Log); Stand(new Point(spot.X + 300, spot.Y)); _frames.Skip(24); Check(me.Slept == Night.Fire && logs - me.Has(Ware.Log) == Realm.FireLogs, $"a winter night 300 m from home burns {logs - me.Has(Ware.Log)} logs in the open");
++        }
+         // A hood and other clothes: things one has to have, and what hiding one's face costs.
+         async Task PlayGuise()
+         {
+@@ -718,16 +742,17 @@ public partial class RealmMain
+             _frames.Skip(24 * World.DaysPerYear * 6 + 3); do Hour(); while (_frame.Hour != 11 || _frame.Counters.Length == 0);
+             _rig.Jump(Main.V(_frame.Places.OrderByDescending(p => p.People).First().Centre), 150, 0.5f, false);
+             Walk(true); Check(_afoot && _self is { Coins: 500 }, "a newcomer steps into the land with 500 coins");
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayShop();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--stone-only")) await PlayGuild();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only")) await PlayStone();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--guild-only" or "--stone-only")) await PlayMuster();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only")) await PlayWater();
+             if (OS.GetCmdlineUserArgs().Contains("--guise-only")) await PlayGuise();
+             if (OS.GetCmdlineUserArgs().Contains("--camp-only")) await PlayCamp();
+             if (OS.GetCmdlineUserArgs().Contains("--chest-only")) await PlayChest();
+             if (OS.GetCmdlineUserArgs().Contains("--walls-only")) await PlayWalls();
+-            if (!OS.GetCmdlineUserArgs().Any(x => x is "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
++            if (OS.GetCmdlineUserArgs().Contains("--bed-only")) await PlayBed();
++            if (!OS.GetCmdlineUserArgs().Any(x => x is "--bed-only" or "--walls-only" or "--chest-only" or "--camp-only" or "--guise-only" or "--water-only" or "--fight-only" or "--shop-only" or "--muster-only" or "--guild-only" or "--stone-only"))
+             {
+             await Snap("01-on-foot"); var start = _me.Feet; _me.Goal = start + new Vector3(3, 0, 2); await Frames(40); Check(_me.Feet.DistanceTo(start) > 2, $"and walks: {_me.Feet.DistanceTo(start):0.0} m");
+ 
+diff --git a/godot/MainHome.cs b/godot/MainHome.cs
+new file mode 100644
+index 000000000..198e48899
+--- /dev/null
++++ b/godot/MainHome.cs
+@@ -0,0 +1,53 @@
++using Godot;
++using LivingWorld.Sim;
++using System.Collections.Generic;
++using System.Linq;
++namespace LivingWorld.View;
++
++// A bed and a hearth on a floor of the player's own. The rules are in RealmHome.
++public partial class RealmMain
++{
++    /// <summary>The bed or hearth the player stands at, or what one would take here.</summary>
++    void HomeRows(List<TownRow> rows, Settler me)
++    {
++        var at = MyPoint; var bed = _realm.BedOf(me, at); var hearth = _realm.HearthOf(me, at);
++        if (bed != null)
++        {
++            int need = _realm.LogsANight(bed), have = _realm.LogsInReach(bed); double walled = _realm.Walled(me, bed.At); bool fire = _realm.HearthBy(bed) != null;
++            string room = walled > 0.99 ? "The room is walled in on every side." : walled >= 0.6 ? "Walls stand round it, with a way in." : walled > 0.2 ? "There is a wall or two by it, no more." : "Nothing stands round it.";
++            rows.Add(new($"Your bed. Sleeping here costs you nothing, and mends you like any bed. {room} A winter night takes [color=#e3a857]{(need == 1 ? "one log" : $"{need} logs")}[/color] {(fire ? "on the hearth" : "on an open fire")}; you have {have} within reach.{(fire ? "" : " A hearth in the room would spare some.")}\n[color=#998c75]You sleep here when night finds you within {Realm.HomeWithin:0} m of it.{(me.Bed >= 0 ? " The bed you pay for stands empty those nights." : "")}[/color]{(me.SleptHomeOn >= _realm.Day - 1 && me.NightWord != "" ? $"\n[color=#c9a227]{me.NightWord}[/color]" : "")}", ("folk:bedbreak", "Take it apart", true)));
++        }
++        if (hearth != null) rows.Add(new($"Your hearth.{(hearth.LitOn >= _realm.Day - 1 ? " The ashes are still warm." : " It is cold.")} A fire in it keeps its heat in the room.", ("folk:hearthbreak", "Take it down", true)));
++        if (bed != null || hearth != null || _realm.ChestOf(me, at) != null) return;
++        string? noBed = _realm.WhyNoBed(me, at), noHearth = _realm.WhyNoHearth(me, at); if (noBed != null && noBed.StartsWith("A bed wants") || noBed == "Something stands here already.") return;
++        rows.Add(new($"A bed on this floor: {Realm.PlanksForABed} planks, a length of cloth, a tool and a quarter of the day. A hearth: {Realm.BlocksForAHearth} dressed blocks and a plank.{(noBed != null ? $"\n[color=#998c75]{noBed}[/color]" : "")}{(noHearth != null ? $"\n[color=#998c75]{noHearth}[/color]" : "")}", ("folk:bedmake", "Make a bed", noBed == null), ("folk:hearthmake", "Lay a hearth", noHearth == null)));
++    }
++    /// <summary>What a button for that does. Null if it is none of these.</summary>
++    string? HomeDo(string what, Point at)
++    {
++        var me = _self!;
++        switch (what)
++        {
++            case "bedmake": return _realm.MakeBed(me, at) != null ? "It is made. Night will find you in it if you are near." : _realm.WhyNoBed(me, at) ?? "";
++            case "bedbreak": return _realm.BreakUpBed(me, at) ? "You take it apart and keep the planks and the tick." : "";
++            case "hearthmake": return _realm.MakeHearth(me, at) != null ? "The hearth is laid." : _realm.WhyNoHearth(me, at) ?? "";
++            case "hearthbreak": return _realm.BreakUpHearth(me, at) ? "You take it down and keep the blocks." : "";
++        }
++        return null;
++    }
++
++    readonly Dictionary<string, KitBatch> _homeShown = new(); double _homeAt = -9;
++    /// <summary>Beds and hearths stand where they were made.</summary>
++    void DrawHome()
++    {
++        if (_time < _homeAt + 1) return; _homeAt = _time; List<(string, Point)>? all = null;
++        Ask(() => all = _realm.OwnBeds.Select(b => ("bed", b.At)).Concat(_realm.Hearths.Select(h => ("fireplace_stone", h.At))).ToList(), wait: false); if (all == null || all.Count == 0 && _homeShown.Count == 0) return;
++        foreach (var batch in _homeShown.Values) batch.Clear();
++        foreach (var (name, at) in all)
++        {
++            if (!_homeShown.TryGetValue(name, out var batch)) { int piece = _houses.Kit.Pieces.FindIndex(p => p.Name == name); if (piece < 0) continue; _homeShown[name] = batch = new KitBatch(this, _houses.Kit.Pieces[piece].Mesh); }
++            batch.Put(new Transform3D(Basis.Identity, Main.V(at)), 0.5f, 1, Kit.AllBuilt, 1);
++        }
++        foreach (var batch in _homeShown.Values) batch.Upload();
++    }
++}
+diff --git a/src/LivingWorld.Sim/Realm/RealmChest.cs b/src/LivingWorld.Sim/Realm/RealmChest.cs
+index f8811f9ad..4ccb9e7cf 100644
+--- a/src/LivingWorld.Sim/Realm/RealmChest.cs
++++ b/src/LivingWorld.Sim/Realm/RealmChest.cs
+@@ -42,6 +42,7 @@ public sealed partial class Realm
+         if (!_settlers.Contains(who)) return "";
+         if (OwnSquare(who, at) is not { } on) return "A chest wants a floor of your own under it. Build something here first (B).";
+         if (_chests.Exists(c => Map.Distance(c.At, on) < 1.5)) return "A chest stands here already.";
++        if (Furnished(on)) return "Something stands here already.";
+         if (who.Has(Ware.Tool) < 1) return "You need a tool to make one.";
+         if (who.Has(Ware.Plank) < PlanksForAChest) return $"A chest takes {PlanksForAChest} planks.";
+         if (who.DayLeft(Day) < ChestTakes - 0.01) return "There is not enough of the day left to make one.";
+@@ -107,35 +108,15 @@ public sealed partial class Realm
+ 
+     // ---- what stands between it and whoever wants what is in it ----
+ 
+-    /// <summary>
+-    /// How far inside what its keeper has built the chest stands, 0 to 1. Where the walls are known: the room it stands in is all the squares
+-    /// of theirs one can walk to from it without stepping through a wall or out to the rim, and what counts is how much of the way round that
+-    /// room is wall. A doorway is open, and so is the edge of a floor with nothing on it. Where they are not known: the part of the eight squares round it built on.
+-    /// </summary>
+-    public double Within(Chest c)
+-    {
+-        if (SteadOf(c.Keeper) is not { } st) return 0; int n = 0;
+-        if (st.Said)
+-        {
+-            var mine = st.Squares(); var at = Stead.Square(c.At); if (!mine.Contains(at)) return 0; var walls = new HashSet<(Point, Point)>(); foreach (var (a, b) in st.Walls()) { walls.Add((a, b)); walls.Add((b, a)); }
+-            static Point[] Round(Point p) => new[] { new Point(p.X + 2, p.Y), new Point(p.X - 2, p.Y), new Point(p.X, p.Y + 2), new Point(p.X, p.Y - 2) };
+-            // A square of theirs with open ground beside it and no wall between is as good as outside: the rim of a floor, or where the wall itself stands.
+-            bool Outside(Point p) => !mine.Contains(p) || Round(p).Any(q => !mine.Contains(q) && !walls.Contains((p, q)));
+-            var room = new HashSet<Point> { at }; var next = new Queue<Point>(); next.Enqueue(at); int shut = 0, open = 0;
+-            while (next.Count > 0 && room.Count < 400)
+-            {
+-                var p = next.Dequeue();
+-                foreach (var q in Round(p)) { if (walls.Contains((p, q))) { shut++; continue; } if (Outside(q)) { open++; continue; } if (room.Add(q)) next.Enqueue(q); }
+-            }
+-            return shut + open == 0 ? 0 : shut / (double)(shut + open);
+-        }
+-        for (int dx = -2; dx <= 2; dx += 2) for (int dy = -2; dy <= 2; dy += 2) { if (dx == 0 && dy == 0) continue; double x = c.At.X + dx, y = c.At.Y + dy; foreach (var p in st.Cells) if (Math.Abs(p.X - x) <= 1 && Math.Abs(p.Y - y) <= 1) { n++; break; } }
+-        return n / 8.0;
+-    }
++    /// <summary>How far inside what its keeper has built the chest stands, 0 to 1: how its spot is walled in (<see cref="Walled"/>).</summary>
++    public double Within(Chest c) => Walled(c.Keeper, c.At);
+     /// <summary>How likely somebody who comes for it by night gets nothing for their trouble: walls round it, and a lock.</summary>
+     public double Hard(Chest c) => Math.Min(0.9, 0.5 * Within(c) + (c.Locked ? 0.4 : 0));
+     /// <summary>True if its keeper was about the place today, as far as the land has been told.</summary>
+-    bool Minded(Chest c) => c.Keeper.Stood is { } p && c.Keeper.StoodOn == Day && Map.Distance(p, c.At) < MindsWithin;
++    /// <summary>True if its keeper is about: seen near it today, or asleep in a bed of their own near it last night.</summary>
++    public bool KeeperAbout(Chest c) => Minded(c);
++    bool Minded(Chest c) => c.Keeper.Stood is { } p && c.Keeper.StoodOn == Day && Map.Distance(p, c.At) < MindsWithin
++        || !c.Keeper.Lodges && c.Keeper.SleptHomeOn >= Day - 1 && _berths.Exists(b => b.Keeper == c.Keeper && Map.Distance(b.At, c.At) < MindsWithin);
+     const double MindsWithin = 60, KnownWithin = 80; const int KeepsOff = 30, WordStays = 10;
+     /// <summary>How likely somebody at it by night is seen: the guards of the place as for any larder, the longer it takes the likelier, and its keeper if they are there.</summary>
+     double SeenAt(Chest c, Settlement s) { double seen = 1 - 0.75 * Math.Pow(0.6, s.Market.Hands[(int)Job.Guard]) * (1 - 0.5 * Hard(c)); return Minded(c) ? Math.Max(seen, 0.85) : seen; }
+diff --git a/src/LivingWorld.Sim/Realm/RealmHome.cs b/src/LivingWorld.Sim/Realm/RealmHome.cs
+new file mode 100644
+index 000000000..2d760d8d7
+--- /dev/null
++++ b/src/LivingWorld.Sim/Realm/RealmHome.cs
+@@ -0,0 +1,138 @@
++namespace LivingWorld.Sim;
++
++/// <summary>A bed somebody played has made on a floor of their own. Sleeping in it costs nobody anything, and is as warm as the room and the fire make it.</summary>
++public sealed class Berth
++{
++    public required int Id { get; init; } public required Settler Keeper { get; init; } public required Point At { get; init; }
++}
++/// <summary>A hearth of dressed stone on a floor of their own. A fire in it keeps its heat in the room and sends its smoke up, so fewer logs do.</summary>
++public sealed class Hearth
++{
++    public required int Id { get; init; } public required Settler Keeper { get; init; } public required Point At { get; init; }
++    /// <summary>The day a fire last burned in it, or -1.</summary>
++    public int LitOn { get; internal set; } = -1;
++}
++
++public sealed partial class Settler
++{
++    /// <summary>The day they last slept in a bed of their own, or -1, and what that night was like, in words for them.</summary>
++    public int SleptHomeOn { get; internal set; } = -1; public string NightWord { get; internal set; } = "";
++}
++
++// A home of one's own: where a player sleeps without paying anybody, as warm as they have made it.
++public sealed partial class Realm
++{
++    readonly List<Berth> _berths = new(); readonly List<Hearth> _hearths = new(); int _homeIds;
++    public IReadOnlyList<Berth> OwnBeds => _berths; public IReadOnlyList<Hearth> Hearths => _hearths;
++    /// <summary>What a bed takes: planks for the frame and cloth for the tick. And a hearth: dressed blocks, and a plank for the mantel.</summary>
++    public const int PlanksForABed = 4, ClothForABed = 1, BlocksForAHearth = 8, PlanksForAHearth = 1;
++    /// <summary>How near their bed somebody must last have been seen to have slept in it, how near they must stand to see to it, and how far from it logs are fetched in the night.</summary>
++    public const double HomeWithin = 30, LogsWithin = 6;
++    /// <summary>What walls keep off of the cold where no fire burns, and what they save of the logs with a hearth in the room and without one.</summary>
++    const double WallsKeepOff = 0.6, HearthSaves = 0.7, OpenFireSaves = 0.35;
++
++    public Berth? BedOf(Settler who, Point at) => _berths.Where(b => b.Keeper == who && Map.Distance(b.At, at) < Chest.Near).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault();
++    public Hearth? HearthOf(Settler who, Point at) => _hearths.Where(h => h.Keeper == who && Map.Distance(h.At, at) < Chest.Near).OrderBy(h => Map.Distance(h.At, at)).FirstOrDefault();
++    /// <summary>True if a bed, a hearth or a chest already stands on that square.</summary>
++    bool Furnished(Point on) => _chests.Exists(c => Map.Distance(c.At, on) < 1.5) || _berths.Exists(b => Map.Distance(b.At, on) < 1.5) || _hearths.Exists(h => Map.Distance(h.At, on) < 1.5);
++
++    /// <summary>Why they cannot make a bed where they stand, in words for them, or null if they can.</summary>
++    public string? WhyNoBed(Settler who, Point at)
++    {
++        if (!_settlers.Contains(who)) return "";
++        if (OwnSquare(who, at) is not { } on) return "A bed wants a floor of your own under it. Build something here first (B).";
++        if (Furnished(on)) return "Something stands here already.";
++        if (who.Has(Ware.Tool) < 1) return "You need a tool to make one.";
++        if (who.Has(Ware.Plank) < PlanksForABed || who.Has(Ware.Cloth) < ClothForABed) return $"A bed takes {PlanksForABed} planks, and a length of cloth for the tick.";
++        if (who.DayLeft(Day) < ChestTakes - 0.01) return "There is not enough of the day left to make one.";
++        return null;
++    }
++    public Berth? MakeBed(Settler who, Point at)
++    {
++        if (WhyNoBed(who, at) != null || OwnSquare(who, at) is not { } on || Strength(who, ChestTakes) <= 0 || !who.Spend(Ware.Plank, PlanksForABed)) return null; who.Spend(Ware.Cloth, ClothForABed);
++        Blunts(who, 0.1); var b = new Berth { Id = _homeIds++, Keeper = who, At = on }; _berths.Add(b); who.Touch(); return b;
++    }
++    /// <summary>Takes their bed apart. The tick comes away whole; one plank is lost to the sawing.</summary>
++    public bool BreakUpBed(Settler who, Point at) { if (BedOf(who, at) is not { } b) return false; _berths.Remove(b); who.Take(Ware.Plank, PlanksForABed - 1); who.Take(Ware.Cloth, ClothForABed); who.Touch(); return true; }
++
++    public string? WhyNoHearth(Settler who, Point at)
++    {
++        if (!_settlers.Contains(who)) return "";
++        if (OwnSquare(who, at) is not { } on) return "A hearth wants a floor of your own under it. Build something here first (B).";
++        if (Furnished(on)) return "Something stands here already.";
++        if (who.Has(Stuff.Block) < BlocksForAHearth || who.Has(Ware.Plank) < PlanksForAHearth) return $"A hearth takes {BlocksForAHearth} dressed blocks and a plank.";
++        if (who.DayLeft(Day) < ChestTakes - 0.01) return "There is not enough of the day left to lay one.";
++        return null;
++    }
++    public Hearth? MakeHearth(Settler who, Point at)
++    {
++        if (WhyNoHearth(who, at) != null || OwnSquare(who, at) is not { } on || Strength(who, ChestTakes) <= 0 || !who.Spend(Stuff.Block, BlocksForAHearth)) return null; who.Spend(Ware.Plank, PlanksForAHearth);
++        var h = new Hearth { Id = _homeIds++, Keeper = who, At = on }; _hearths.Add(h); who.Touch(); return h;
++    }
++    /// <summary>Takes their hearth down. The blocks come back as far as they can be carried; the mantel is firewood.</summary>
++    public bool BreakUpHearth(Settler who, Point at) { if (HearthOf(who, at) is not { } h) return false; _hearths.Remove(h); who.Take(Stuff.Block, BlocksForAHearth); who.Touch(); return true; }
++
++    /// <summary>
++    /// The room a spot on somebody's building lies in, where the walls are known: every square of theirs one can walk to from it without stepping
++    /// through a wall or out to the rim, and how many sides of that room are wall and how many open. Null where nobody has said, or off their squares.
++    /// </summary>
++    (HashSet<Point> Squares, int Shut, int Open)? Room(Stead st, Point spot)
++    {
++        if (!st.Said) return null; var mine = st.Squares(); var at = Stead.Square(spot); if (!mine.Contains(at)) return null; var walls = new HashSet<(Point, Point)>(); foreach (var (a, b) in st.Walls()) { walls.Add((a, b)); walls.Add((b, a)); }
++        static Point[] Round(Point p) => new[] { new Point(p.X + 2, p.Y), new Point(p.X - 2, p.Y), new Point(p.X, p.Y + 2), new Point(p.X, p.Y - 2) };
++        // A square of theirs with open ground beside it and no wall between is as good as outside: the rim of a floor, or where the wall itself stands.
++        bool Outside(Point p) => !mine.Contains(p) || Round(p).Any(q => !mine.Contains(q) && !walls.Contains((p, q)));
++        var room = new HashSet<Point> { at }; var next = new Queue<Point>(); next.Enqueue(at); int shut = 0, open = 0;
++        while (next.Count > 0 && room.Count < 400)
++        {
++            var p = next.Dequeue();
++            foreach (var q in Round(p)) { if (walls.Contains((p, q))) { shut++; continue; } if (Outside(q)) { open++; continue; } if (room.Add(q)) next.Enqueue(q); }
++        }
++        return (room, shut, open);
++    }
++    /// <summary>
++    /// How far a spot on somebody's building is walled in, 0 to 1. Where the walls are known: how much of the way round its room is wall; a
++    /// doorway is open, and so is the edge of a floor with nothing on it. Where they are not: the part of the eight squares round it built on.
++    /// </summary>
++    public double Walled(Settler keeper, Point at)
++    {
++        if (SteadOf(keeper) is not { } st) return 0; if (st.Said) return Room(st, at) is { } r && r.Shut + r.Open > 0 ? r.Shut / (double)(r.Shut + r.Open) : 0; int n = 0;
++        for (int dx = -2; dx <= 2; dx += 2) for (int dy = -2; dy <= 2; dy += 2) { if (dx == 0 && dy == 0) continue; double x = at.X + dx, y = at.Y + dy; foreach (var p in st.Cells) if (Math.Abs(p.X - x) <= 1 && Math.Abs(p.Y - y) <= 1) { n++; break; } }
++        return n / 8.0;
++    }
++    /// <summary>The hearth that warms a bed: the nearest of theirs within a few steps with no wall between the two.</summary>
++    public Hearth? HearthBy(Berth b)
++    {
++        if (_hearths.Count == 0) return null; HashSet<Point>? reach = null;
++        if (SteadOf(b.Keeper) is { Said: true } st)
++        {
++            var mine = st.Squares(); var walls = new HashSet<(Point, Point)>(); foreach (var (p, q) in st.Walls()) { walls.Add((p, q)); walls.Add((q, p)); }
++            reach = new HashSet<Point> { Stead.Square(b.At) }; var next = new Queue<Point>(reach);
++            while (next.Count > 0 && reach.Count < 100) { var p = next.Dequeue(); foreach (var q in new[] { new Point(p.X + 2, p.Y), new Point(p.X - 2, p.Y), new Point(p.X, p.Y + 2), new Point(p.X, p.Y - 2) }) if (mine.Contains(q) && !walls.Contains((p, q)) && Map.Distance(q, b.At) < LogsWithin && reach.Add(q)) next.Enqueue(q); }
++        }
++        return _hearths.Where(h => h.Keeper == b.Keeper && Map.Distance(h.At, b.At) < LogsWithin && (reach == null || reach.Contains(Stead.Square(h.At)))).OrderBy(h => Map.Distance(h.At, b.At)).FirstOrDefault();
++    }
++    /// <summary>The logs a winter night by this bed takes: all a fire in the open takes where nothing stands round it, fewer the better the room is walled, and fewest with a hearth in it.</summary>
++    public int LogsANight(Berth b) => Math.Max(1, (int)Math.Round(FireLogs * (1 - (HearthBy(b) != null ? HearthSaves : OpenFireSaves) * Walled(b.Keeper, b.At))));
++    /// <summary>The logs within reach of the bed at night: in the pack, and in their chests a few steps off.</summary>
++    public int LogsInReach(Berth b) => b.Keeper.Has(Ware.Log) + _chests.Where(c => c.Keeper == b.Keeper && Map.Distance(c.At, b.At) < LogsWithin).Sum(c => c.Has(Ware.Log));
++    /// <summary>The bed of their own they sleep in tonight: the nearest to where they were last seen, if that is near enough.</summary>
++    public Berth? SleepsAt(Settler who) => who.Stood is { } at ? _berths.Where(b => b.Keeper == who && Map.Distance(b.At, at) < HomeWithin).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault() : null;
++
++    /// <summary>A night in a bed of their own. Nobody is paid. In winter it is as warm as the walls and the fire make it.</summary>
++    void SleepsAtHome(Settler who, Berth bed)
++    {
++        who.SleptHomeOn = Day; void Mend() { if (who.DaysHungry == 0) who.Restore(Math.Min(100, who.Health + BedMends)); }
++        if (Season != 3) { who.Slept = Night.Home; who.NightWord = "You slept in your own bed."; Mend(); return; }
++        int need = LogsANight(bed); double walled = Walled(who, bed.At);
++        if (LogsInReach(bed) >= need)
++        {
++            int left = need - Math.Min(need, who.Has(Ware.Log)); who.Spend(Ware.Log, need - left);
++            foreach (var c in _chests) { if (left == 0) break; if (c.Keeper != who || Map.Distance(c.At, bed.At) >= LogsWithin) continue; int n = Math.Min(left, c.Has(Ware.Log)); c.Books.Stock[(int)Ware.Log] -= n; left -= n; }
++            var hearth = HearthBy(bed); if (hearth != null) hearth.LitOn = Day; who.Slept = Night.Home; Mend();
++            who.NightWord = $"You slept in your own bed. {(need == 1 ? "One log" : $"{need} logs")} {(hearth != null ? "on the hearth" : "on the fire")} kept the frost out."; return;
++        }
++        int bites = (int)Math.Round(ColdBites * (1 - WallsKeepOff * walled)); who.Slept = Night.Cold; who.Weaken(bites, ColdLeaves);
++        who.NightWord = walled >= 0.6 ? $"The walls kept the wind off your bed, but with no fire the cold got in. {(need == 1 ? "One log" : $"{need} logs")} would have kept it out." : $"Your bed was nearly as cold as the open ground. {need} logs would have kept the frost off; walls round it would spare some.";
++    }
++}
+diff --git a/src/LivingWorld.Sim/Realm/RealmKeep.cs b/src/LivingWorld.Sim/Realm/RealmKeep.cs
+index 713e362e7..622b4718c 100644
+--- a/src/LivingWorld.Sim/Realm/RealmKeep.cs
++++ b/src/LivingWorld.Sim/Realm/RealmKeep.cs
+@@ -8,8 +8,8 @@ public sealed partial class Settler
+     public int Bed { get; internal set; } = -1; public int BedCosts { get; internal set; }
+     public Night Slept { get; internal set; }
+ }
+-/// <summary>How a settler spent the night: not at all yet, in a bed, by a fire, under the sky, or out in the winter cold.</summary>
+-public enum Night { None, Bed, Fire, Sky, Frozen }
++/// <summary>How a settler spent the night: not at all yet, in a bed they pay for, by a fire, under the sky, out in the winter cold, in a bed of their own, or in one the cold got into.</summary>
++public enum Night { None, Bed, Fire, Sky, Frozen, Home, Cold }
+ 
+ public sealed partial class Booth
+ {
+@@ -99,6 +99,8 @@ public sealed partial class Realm
+     void Sleep(Settler who)
+     {
+         if (who.Lodges) return;
++        // Under their own roof nobody is paid, and a bed kept elsewhere stands empty for the night.
++        if (_berths.Count > 0 && SleepsAt(who) is { } own) { SleepsAtHome(who, own); return; }
+         if (who.Bed >= 0)
+         {
+             var f = Families[who.Bed];
+diff --git a/tests/LivingWorld.Tests/Home.cs b/tests/LivingWorld.Tests/Home.cs
+new file mode 100644
+index 000000000..83069d97d
+--- /dev/null
++++ b/tests/LivingWorld.Tests/Home.cs
+@@ -0,0 +1,96 @@
++using LivingWorld.Sim;
++using Xunit;
++
++namespace LivingWorld.Tests;
++
++/// <summary>A bed and a hearth on a floor of one's own: what they take, and what a night at home is like by season, walls and fire.</summary>
++public class Home
++{
++    static Realm Grown(int seed, int days) { var r = new Realm(new RealmOptions { Seed = seed }); r.RunDays(days); return r; }
++    static readonly (Point A, Point B)[] None = Array.Empty<(Point, Point)>();
++    static IEnumerable<Point> Round(Point p) => new[] { new Point(p.X + 2, p.Y), new Point(p.X - 2, p.Y), new Point(p.X, p.Y + 2), new Point(p.X, p.Y - 2) };
++    /// <summary>Nine free squares in a block, as near the well as there is room and in nobody's way.</summary>
++    static Point[] Nine(Realm r, Settler who, Settlement place)
++    {
++        for (int i = 0; i < 900; i++)
++        {
++            var p = new Point(place.Centre.X + (10 + i * 0.2) * Math.Cos(i * 2.4), place.Centre.Y + (10 + i * 0.2) * Math.Sin(i * 2.4));
++            var all = Enumerable.Range(0, 9).Select(k => new Point(Math.Round(p.X / 2) * 2 + 1 + 2 * (k % 3), Math.Round(p.Y / 2) * 2 + 1 + 2 * (k / 3))).ToArray();
++            if (all.All(c => r.WhyNotBuild(who, c) == null) && r.WouldBeInTheWay(who, all) == null) return all;
++        }
++        throw new Xunit.Sdk.XunitException("no room for nine squares");
++    }
++    /// <summary>A wall along every outer side of these squares but one: the doorway, on the south side of the second square.</summary>
++    static (Point A, Point B)[] Hut(Point[] squares) => squares.SelectMany(p => Round(p).Where(q => !squares.Contains(q)).Select(q => (p, q))).Where(e => !(e.p == squares[1] && e.q.Y < e.p.Y)).ToArray();
++    /// <summary>A land on a day of that season, somebody in its biggest village with nine squares of their own, a tool, and what a bed takes.</summary>
++    static (Realm R, Settler Who, Point[] Patch) AtHome(int seed, int season)
++    {
++        var r = Grown(seed, 2 * World.DaysPerYear + season * 30 + 2); Assert.Equal(season, r.Season); var who = r.Settle(5000); var place = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var patch = Nine(r, who, place);
++        r.SetBuilt(who, patch, None); who.Take(Ware.Plank, Realm.PlanksForABed); who.Take(Ware.Cloth, Realm.ClothForABed); if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1); who.Take(Ware.Bread, 30); return (r, who, patch);
++    }
++    static void Night(Realm r, Settler who, Point at) { r.Drink(who, at); r.StepDay(); }
++
++    [Fact]
++    public void ABedWantsAFloorPlanksClothAndATool()
++    {
++        var r = Grown(1, 2 * World.DaysPerYear); var who = r.Settle(5000); var place = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var patch = Nine(r, who, place); var at = patch[4];
++        who.Take(Ware.Plank, Realm.PlanksForABed); who.Take(Ware.Cloth, 1); if (who.Has(Ware.Tool) < 1) who.Take(Ware.Tool, 1);
++        Assert.Contains("floor of your own", r.WhyNoBed(who, at)); Assert.Null(r.MakeBed(who, at)); r.SetBuilt(who, patch, None);
++        who.Spend(Ware.Cloth, 1); Assert.Contains("cloth", r.WhyNoBed(who, at)); Assert.Null(r.MakeBed(who, at)); who.Take(Ware.Cloth, 1); Assert.Null(r.WhyNoBed(who, at)); double day = who.DayLeft(r.Day);
++        var bed = r.MakeBed(who, at); Assert.NotNull(bed); Assert.Equal(0, who.Has(Ware.Plank)); Assert.Equal(0, who.Has(Ware.Cloth)); Assert.True(who.DayLeft(r.Day) < day); Assert.Same(bed, r.BedOf(who, at)); Assert.Single(r.OwnBeds);
++        // One thing to a square: no second bed, no chest, no hearth where it stands. Nobody else's hands on it.
++        who.Take(Ware.Plank, 9); who.Take(Ware.Cloth, 1); who.Take(Stuff.Block, Realm.BlocksForAHearth); Assert.Contains("already", r.WhyNoBed(who, at)); Assert.Contains("already", r.WhyNoChest(who, at)); Assert.Contains("already", r.WhyNoHearth(who, at));
++        var other = r.Settle(0); Assert.False(r.BreakUpBed(other, at)); Assert.Null(r.BedOf(other, at));
++        // A hearth beside it takes dressed blocks and a plank.
++        int planks = who.Has(Ware.Plank); var hearth = r.MakeHearth(who, patch[5]); Assert.NotNull(hearth); Assert.Equal(0, who.Has(Stuff.Block)); Assert.Equal(planks - Realm.PlanksForAHearth, who.Has(Ware.Plank)); Assert.Same(hearth, r.HearthBy(bed!));
++        // Both come apart again: the tick whole, a plank short; the blocks back.
++        planks = who.Has(Ware.Plank); Assert.True(r.BreakUpBed(who, at)); Assert.Equal(planks + Realm.PlanksForABed - 1, who.Has(Ware.Plank)); Assert.Equal(2, who.Has(Ware.Cloth)); Assert.Empty(r.OwnBeds);
++        Assert.True(r.BreakUpHearth(who, patch[5])); Assert.Equal(Realm.BlocksForAHearth, who.Has(Stuff.Block)); Assert.Empty(r.Hearths);
++    }
++
++    [Fact]
++    public void ANightAtHomeMendsAndNobodyIsPaidForIt()
++    {
++        var (r, who, patch) = AtHome(1, 1); var bed = r.MakeBed(who, patch[4]); Assert.NotNull(bed); long all = r.CountCoins();
++        // Near the bed when night comes: they sleep in it, and a wound mends as in any bed.
++        who.Restore(50); Night(r, who, patch[3]); Assert.Equal(LivingWorld.Sim.Night.Home, who.Slept); Assert.Equal(50 + 25, who.Health); Assert.Equal(r.Day - 1, who.SleptHomeOn); Assert.Contains("own bed", who.NightWord); Assert.Equal(-1, who.Bed); Assert.Equal(all, r.CountCoins());
++        // Far from it: under the sky, and nothing mends.
++        int health = who.Health; Night(r, who, new Point(patch[4].X + 2 * Realm.HomeWithin, patch[4].Y)); Assert.Equal(LivingWorld.Sim.Night.Sky, who.Slept); Assert.Equal(health, who.Health);
++        // Hungry, no bed mends.
++        who.Spend(Ware.Bread, who.Has(Ware.Bread)); foreach (Ware w in Enum.GetValues<Ware>()) if (Callings.Feeds[(int)w] > 0) who.Spend(w, who.Has(w)); health = who.Health; Night(r, who, patch[4]); Assert.Equal(LivingWorld.Sim.Night.Home, who.Slept); Assert.True(who.Health <= health);
++    }
++
++    [Fact]
++    public void InWinterItIsAsWarmAsTheWallsAndTheFireMakeIt()
++    {
++        var (r, who, patch) = AtHome(1, 3); var bed = r.MakeBed(who, patch[4])!; who.Spend(Ware.Log, who.Has(Ware.Log));
++        // A bed on a bare floor is out of doors: all the logs a fire in the open takes, and all the cold without them.
++        Assert.Equal(0, r.Walled(who, bed.At)); Assert.Equal(Realm.FireLogs, r.LogsANight(bed)); who.Restore(90); Night(r, who, patch[4]); Assert.Equal(LivingWorld.Sim.Night.Cold, who.Slept); Assert.Equal(90 - 8, who.Health); Assert.Contains("cold", who.NightWord);
++        // Walls round the nine squares with a doorway: fewer logs, and less of the cold gets in where there are none.
++        r.SetBuilt(who, patch, Hut(patch)); double walled = r.Walled(who, bed.At); Assert.InRange(walled, 0.6, 0.99); int need = r.LogsANight(bed); Assert.InRange(need, 1, Realm.FireLogs - 1);
++        who.Restore(90); Night(r, who, patch[4]); Assert.Equal(LivingWorld.Sim.Night.Cold, who.Slept); Assert.InRange(90 - who.Health, 1, 8 - 1);
++        // With logs in the pack the fire burns just what the room takes, and the bed mends.
++        who.Take(Ware.Log, 10); who.Restore(60); Night(r, who, patch[4]); Assert.Equal(LivingWorld.Sim.Night.Home, who.Slept); Assert.Equal(10 - need, who.Has(Ware.Log)); Assert.Equal(60 + 25, who.Health); Assert.Contains("frost", who.NightWord);
++        // A hearth in the room spares more of them. One behind a wall would not: here the room is all nine squares.
++        who.Take(Stuff.Block, Realm.BlocksForAHearth); who.Take(Ware.Plank, Realm.PlanksForAHearth); r.Drink(who, patch[8]); var hearth = r.MakeHearth(who, patch[8]); Assert.NotNull(hearth); Assert.Same(hearth, r.HearthBy(bed)); int by = r.LogsANight(bed); Assert.True(by < need);
++        int logs = who.Has(Ware.Log); Night(r, who, patch[4]); Assert.Equal(logs - by, who.Has(Ware.Log)); Assert.Equal(r.Day - 1, hearth!.LitOn);
++        // No logs in the pack, but some in a chest a few steps from the bed: they are fetched from there.
++        who.Take(Ware.Plank, Realm.PlanksForAChest); r.Drink(who, patch[0]); var chest = r.MakeChest(who, patch[0]); Assert.NotNull(chest); int put = r.PutIn(who, patch[0], Ware.Log, 3); Assert.Equal(3, put); who.Spend(Ware.Log, who.Has(Ware.Log)); Assert.Equal(3, r.LogsInReach(bed));
++        Night(r, who, patch[4]); Assert.Equal(LivingWorld.Sim.Night.Home, who.Slept); Assert.Equal(3 - by, chest!.Has(Ware.Log));
++        // Saved and read again, bed, hearth and last night are as they were.
++        var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = who })); var br = back.Land.Realm; var bedBack = Assert.Single(br.OwnBeds); Assert.Same(back.You, bedBack.Keeper); Assert.Equal(bed.At, bedBack.At);
++        Assert.Equal(hearth.LitOn, Assert.Single(br.Hearths).LitOn); Assert.Equal(by, br.LogsANight(bedBack)); Assert.Equal(who.SleptHomeOn, back.You!.SleptHomeOn); Assert.Equal(who.NightWord, back.You.NightWord);
++        // A winter night away from home is a fire in the open, as before.
++        who.Take(Ware.Log, Realm.FireLogs); Night(r, who, new Point(patch[4].X + 2 * Realm.HomeWithin, patch[4].Y)); Assert.Equal(LivingWorld.Sim.Night.Fire, who.Slept); Assert.Equal(0, who.Has(Ware.Log));
++    }
++
++    [Fact]
++    public void WhoSleepsAtHomeMindsTheirChest()
++    {
++        var (r, who, patch) = AtHome(1, 1); var bed = r.MakeBed(who, patch[4]); Assert.NotNull(bed); who.Take(Ware.Plank, Realm.PlanksForAChest); r.StepDay(); r.Drink(who, patch[0]); var chest = r.MakeChest(who, patch[0]); Assert.NotNull(chest);
++        // Seen by it today. Then two nights at home with nobody telling the land where they are by day: still about.
++        Assert.True(r.KeeperAbout(chest!)); r.StepDay(); r.StepDay(); Assert.Equal(LivingWorld.Sim.Night.Home, who.Slept); Assert.True(r.KeeperAbout(chest!));
++        // Two nights away: nobody minds it.
++        var away = new Point(patch[4].X + 500, patch[4].Y); Night(r, who, away); Night(r, who, away); Assert.NotEqual(LivingWorld.Sim.Night.Home, who.Slept); Assert.False(r.KeeperAbout(chest!));
++    }
++}
+-- 
+2.43.0
+

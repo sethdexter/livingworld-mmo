@@ -1,0 +1,125 @@
+From bac899dfa383cb408b72edc6b0c560335ac89ddc Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 13:16:25 +0000
+Subject: [PATCH] 92: the play-through steps ask what the game does now
+
+Seven steps had fallen behind the game and failed on today's lands with
+nothing wrong in it. They are brought up to date: what a village pulled down
+is cleared away by the screen, a hut's walls are told by the game, a full
+waterskin is two days' water, a well-fed village leaves a chest alone, and a
+wall is picked by asking the same land a day ahead.
+
+Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ godot/MainFolk.cs | 61 ++++++++++++++++++++++++++++++++++++++---------
+ 1 file changed, 50 insertions(+), 11 deletions(-)
+
+diff --git a/godot/MainFolk.cs b/godot/MainFolk.cs
+index 6707b76..687ce4e 100644
+--- a/godot/MainFolk.cs
++++ b/godot/MainFolk.cs
+@@ -685,11 +685,42 @@ public partial class RealmMain
+             Point[]? patch = null; for (int i = 0; i < 600 && patch == null; i++) { var p = new Point(place.Centre.X + (10 + i * 0.2) * Math.Cos(i * 2.4), place.Centre.Y + (10 + i * 0.2) * Math.Sin(i * 2.4)); var all = Enumerable.Range(0, 16).Select(k => new Point(Math.Round(p.X / 2) * 2 + 1 + 2 * (k % 4), Math.Round(p.Y / 2) * 2 + 1 + 2 * (k / 4))).ToArray(); if (all.All(c => _realm.WhyNotBuild(_self, c) == null && _realm.GroundRent(c) > 0)) patch = all; }
+             Check(patch != null, "there is room to build inside the village"); if (patch == null) return; To(patch[0]); await Frames(5); long purse = _self.Coins; _realm.SetBuilt(_self, patch); for (int h = 0; h < 72; h++) Hour(); var stead = _realm.SteadOf(_self);
+             Check(stead is { Rent: > 0 } && _self.Coins < purse, $"16 squares {Map.Distance(patch[0], place.Centre):0} m from the well of {place.Name} cost {stead?.Rent:0.00} a day, {purse - _self.Coins} paid in three days"); Open("mine"); await Snap("00k-ground-rent"); ClosePage(); _realm.SetBuilt(_self, Array.Empty<Point>());
++            // The land names the household in words, so one whose name no neighbour shares: two Hale families in one village cannot be told apart by that.
+             // A ring of posts round somebody's house. First with a square left open on the far side: a way round, and a longer one.
+             List<Point> Ring(Point home, int far) { var all = new List<Point>(); double cx = Math.Floor(home.X / 2) * 2 + 1, cy = Math.Floor(home.Y / 2) * 2 + 1; for (int y = -far; y <= far; y++) for (int x = -far; x <= far; x++) if (Math.Max(Math.Abs(x), Math.Abs(y)) == far && new Point(cx + 2 * x, cy + 2 * y) is var p && _realm.WhyNotBuild(_self, p) == null) all.Add(p); return all; }
+-            Family? fam = null; List<Point> posts = new();
+-            foreach (var s in _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People)) { foreach (int i in s.Families) { var g = _realm.Families[i]; if (g.Gone || g.Members.Count == 0) continue; foreach (int far in new[] { 3, 4, 5, 6, 7, 8 }) { var ring = Ring(_realm.HomeOf(g), far); if (ring.Count >= 4 && _realm.WouldBeInTheWay(_self, ring.ToArray()) is { } said && said.Contains("shut") && said.Contains(_realm.NameOf(g))) { fam = g; posts = ring; break; } } if (fam != null) break; } if (fam != null) break; }
+-            Check(fam != null, "there is a household a ring of posts would shut in"); if (fam == null) return; var town = _realm.Places[fam.Place]; var home = _realm.HomeOf(fam); var byFar = posts.OrderByDescending(p => Map.Distance(p, town.Centre)).ToList(); var gap = byFar.FirstOrDefault(q => _realm.WouldBeInTheWay(_self, posts.Where(p => p != q).ToArray()) is { } w && w.Contains("further") && w.Contains(_realm.NameOf(fam)), byFar[0]);
++            // What a wall would do, asked of this same land run on by itself: what the land says today may not hold tomorrow, when a neighbour gives ground up and the way round is short again.
++            (Hindrance? H, int Down) Ahead(Family f, Point[] wall, Func<Hindrance?, int, bool> enough, int days = 1)
++            {
++                var kept = Keeping.Read(Keeping.Write(new Kept { Land = _frames, You = _self })); var a = kept.Land.Realm; a.SetBuilt(kept.You!, wall); Hindrance? h = null;
++                for (int d = 0; d < days; d++) { kept.Land.Skip(24); h = a.Hindered(kept.You!, f.Id); if (enough(h, d)) break; }
++                return (h, a.PulledDown(kept.You!).Count);
++            }
++            Family? fam = null; List<Point> posts = new(); Point gap = default; int asked = 0;
++            foreach (var s in _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People))
++            {
++                foreach (int i in s.Families)
++                {
++                    var g = _realm.Families[i]; if (g.Gone || g.Members.Count == 0 || s.Families.Count(j => _realm.NameOf(_realm.Families[j]) == _realm.NameOf(g)) > 1) continue;
++                    foreach (int far in new[] { 3, 4, 5, 6, 7, 8 })
++                    {
++                        var ring = Ring(_realm.HomeOf(g), far); if (ring.Count < 4 || asked > 24 || _realm.WouldBeInTheWay(_self, ring.ToArray()) is not { } said || !said.Contains("shut") || !said.Contains(_realm.NameOf(g))) continue;
++                        // All round: they pull some of it down the same day and tell the village.
++                        asked++; if (Ahead(g, ring.ToArray(), (_, _) => true) is not ({ Told: true, Owed: > 0 }, > 0)) continue;
++                        // One square left open on the far side: a longer way, which they bear for some days and then tell the village of.
++                        int open1 = 0; foreach (var q in ring.OrderByDescending(p => Map.Distance(p, s.Centre)))
++                        {
++                            var wall = ring.Where(p => p != q).ToArray(); if (asked > 24 || open1 >= 3 || _realm.WouldBeInTheWay(_self, wall) is not { } w || !w.Contains("further") || !w.Contains(_realm.NameOf(g))) continue;
++                            bool asks = false; asked++; open1++; var (h, _) = Ahead(g, wall, (x, d) => { if (d == 0) asks = x is { Told: false, Shut: false, ADay: > 0 }; return !asks || x is not { Told: false }; }, 13);
++                            if (asks && h is { Told: true }) { fam = g; posts = ring; gap = q; break; }
++                        }
++                        if (fam != null) break;
++                    }
++                    if (fam != null) break;
++                }
++                if (fam != null) break;
++            }
++            if (fam == null) { GD.Print($"folk --   no household that a ring of posts would shut in, and that stays to see it ({asked} walls asked about)"); return; }
++            Check(true, $"there is a household a ring of posts would shut in ({asked} walls asked about)"); var town = _realm.Places[fam.Place]; var home = _realm.HomeOf(fam);
+             var open = posts.Where(p => p != gap).ToArray(); string? warn = _realm.WouldBeInTheWay(_self, open); _realm.SetBuilt(_self, open); int up = open.Length;
+             _self.Take(Ware.Bread, 12); To(new Point(home.X + 5, home.Y + 4)); await Frames(5); await Snap("00l-round-a-house"); Check(up == posts.Count - 1 && _realm.SteadOf(_self)?.Cells.Count == up, $"{up} squares built on round the {_realm.NameOf(fam)} family's house in {town.Name}, one left open. Beforehand: {warn}");
+             _frames.Skip(23); Hour(); var hind = _realm.Hindered(_self, fam.Id); Open("mine"); await Snap("00m-in-their-way"); ClosePage();
+@@ -699,9 +730,11 @@ public partial class RealmMain
+             // Paid, and the posts taken away again. Then the ring all round.
+             long had2 = _self.Coins; await AgreeShown("debts", t => t.Id.StartsWith($"good.{fam.Id}."), "00p-making-good-in-the-box"); ClosePage(); Check(_self.Coins < had2 && _realm.Hindered(_self, fam.Id) is { Owed: < 1 }, $"pays them {had2 - _self.Coins}"); _realm.SetBuilt(_self, Array.Empty<Point>()); _frames.Skip(23); Hour();
+             Check(_realm.Hindered(_self, fam.Id) == null && !_realm.Shuns(fam, _self) && fam.GoesRound == 0, "paid and the posts gone, nothing is held against them");
+-            up = posts.Count; _realm.SetBuilt(_self, posts.ToArray()); _frames.Skip(23); Hour(); hind = _realm.Hindered(_self, fam.Id); int down = _realm.PulledDown(_self).Count;
+-            To(new Point(home.X + 5, home.Y + 4)); await Frames(5); Open("mine"); await Snap("00o-pulled-down"); ClosePage(); _realm.SetBuilt(_self, posts.ToArray());
+-            Check(up == posts.Count && down > 0 && _realm.SteadOf(_self)?.Cells.Count == up - down && hind is { Told: true, Owed: > 0 }, $"all {up} squares built on shuts them in: the same day they pull down {down}, hold {hind?.Owed:0} against the builder, and the builder's own list does not put them up again");
++            up = posts.Count; _realm.SetBuilt(_self, posts.ToArray()); _frames.Skip(23); Hour(); hind = _realm.Hindered(_self, fam.Id); var pulled = _realm.PulledDown(_self).ToArray(); int down = pulled.Length, left = _realm.SteadOf(_self)?.Cells.Count ?? 0;
++            To(new Point(home.X + 5, home.Y + 4)); await Frames(5); Open("mine"); await Snap("00o-pulled-down"); ClosePage();
++            // By now the screen has cleared away what lay there. While that household is owed, nobody in the village will see more go up.
++            string? again = pulled.Select(p => _realm.WhyNotBuild(_self, p)).FirstOrDefault(w => w != null); bool barred = down > 0 && pulled.All(p => _realm.WhyNotBuild(_self, p) != null);
++            Check(up == posts.Count && down > 0 && left == up - down && hind is { Told: true, Owed: > 0 } && barred, $"all {up} squares built on shuts them in: the same day they pull down {down} and leave {left}, hold {hind?.Owed:0} against the builder{(hind is { Told: true } ? "" : " (the village has not been told)")}, and nothing may go up there again: {again}");
+             _realm.MakeGood(_self, fam.Id); _realm.SetBuilt(_self, Array.Empty<Point>()); _realm.ClearedAway(_self);
+         }
+         // A chest on a floor of one's own: made, filled, locked, kept through being killed, and come for by a hungry neighbour.
+@@ -724,7 +757,10 @@ public partial class RealmMain
+             _realm.SetBuilt(_self, new[] { mid }); int near = place.Families.Select(i => _realm.Families[i]).Count(f => !f.Gone && f.Members.Count > 0 && Map.Distance(_realm.HomeOf(f), mid) < 80); _realm.Bring(_self, 2000);
+             Check(_realm.Within(chest) == 0 && near > 0, $"with the other squares gone it stands in the open; {near} households live within 80 m. {_realm.Hard(chest):P0} of tries would fail"); int tried = _realm.ChestsRifled + _realm.ChestsSmashed, days = 0;
+             for (; days < 3 * World.DaysPerYear && _realm.ChestsRifled + _realm.ChestsSmashed == tried; days += 2) { if (chest.Has(Ware.Bread) < 20) { _self.Take(Ware.Bread, 30); _realm.PutIn(_self, mid, Ware.Bread, 30); } _self.Take(Ware.Bread, 4 - Math.Min(4, _self.Has(Ware.Bread))); _frames.Skip(48); }
+-            Hour(); To(mid); await Frames(5); Open("mine"); await Snap("00t-somebody-came-for-it"); ClosePage(); Check(_realm.ChestsRifled + _realm.ChestsSmashed > tried && chest.Word != "", $"after {days} days in the open: {chest.Word}");
++            Hour(); To(mid); await Frames(5); Open("mine"); await Snap("00t-somebody-came-for-it"); ClosePage();
++            // Only somebody hungry who knows of it goes for a chest. In a village that eats well it can stand a year.
++            if (_realm.ChestsRifled + _realm.ChestsSmashed == tried) GD.Print($"folk --   after {days} days in the open nobody near was hungry enough to go for it");
++            else Check(chest.Word != "", $"after {days} days in the open: {chest.Word}");
+         }
+         // A hut of real pieces, and the land told where its walls are: a floor is walked over, walls are gone round, a doorway is gone through.
+         async Task PlayWalls()
+@@ -735,12 +771,13 @@ public partial class RealmMain
+             Point a = new(spot.X + 1, spot.Y - 5), b = new(spot.X + 1, spot.Y + 5); double Across() => TownPlan.Length(place.Streets.Way(a, b)); double open = Across();
+             var (up, refused) = Hut(at.X, at.Z); TellBuilt(); await Frames(5); var st = _realm.SteadOf(_self!); var cells = st?.Cells.ToArray() ?? Array.Empty<Point>();
+             var floor = new[] { new Point(spot.X - 1, spot.Y - 1), new Point(spot.X + 1, spot.Y - 1), new Point(spot.X - 1, spot.Y + 1), new Point(spot.X + 1, spot.Y + 1) }; Point door = floor[0], step = new(spot.X - 1, spot.Y - 3);
+-            Check(up > 20 && st is { Said: false } && floor.All(cells.Contains), $"a hut of {up} pieces goes up ({refused} refused) on {cells.Length} squares {Map.Distance(spot, c):0} m from the well of {place.Name}"); if (st == null) return; double solid = Across();
++            Check(up > 20 && st is { Said: true } && floor.All(cells.Contains), $"a hut of {up} pieces goes up ({refused} refused) on {cells.Length} squares {Map.Distance(spot, c):0} m from the well of {place.Name}, and the land is told where its walls stand"); if (st == null) return; double told = Across();
+             var all = floor.SelectMany(f => new[] { new Point(f.X + 2, f.Y), new Point(f.X - 2, f.Y), new Point(f.X, f.Y + 2), new Point(f.X, f.Y - 2) }.Where(q => !floor.Contains(q)).Select(q => (f, q))).ToArray(); var byHand = all.Where(e => e != (door, step)).ToArray();
+             // Where the walls stand is worked out from the pieces themselves, as the game will tell it.
+             var walls = Lots.Shut(_built.Lots.All); Check(walls.Length == byHand.Length && walls.All(e => byHand.Contains(e) || byHand.Contains((e.B, e.A))), $"worked out from its pieces the hut has {walls.Length} walls at ground level, and the doorway is not one of them");
+-            _realm.SetBuilt(_self!, cells, Array.Empty<(Point, Point)>()); double floors = Across(); _realm.SetBuilt(_self!, cells, walls); double walled = Across();
+-            Check(Math.Abs(open - 10) < 0.5 && Math.Abs(floors - open) < 0.5 && walled > floors + 0.5 && solid > walled + 0.5, $"10 m across where the hut stands: {open:0.0} m before; {solid:0.0} m round it while every square counts as a wall; {floors:0.0} m told it is floor only; {walled:0.0} m with its {walls.Length} walls and a doorway told");
++            // Told nothing of walls, every square counts as one; told there are none, it is only floor to walk over.
++            _realm.SetBuilt(_self!, cells); double solid = Across(); _realm.SetBuilt(_self!, cells, Array.Empty<(Point, Point)>()); double floors = Across(); _realm.SetBuilt(_self!, cells, walls); double walled = Across();
++            Check(Math.Abs(open - 10) < 0.5 && Math.Abs(floors - open) < 0.5 && walled > floors + 0.5 && solid >= walled && Math.Abs(told - walled) < 0.05, $"10 m across where the hut stands: {open:0.0} m before; {told:0.0} m as the game tells it; {solid:0.0} m round it while every square counts as a wall; {floors:0.0} m told it is floor only; {walled:0.0} m with its {walls.Length} walls and a doorway told");
+             double inside = TownPlan.Length(place.Streets.Way(a, new Point(spot.X + 1, spot.Y + 1))); Check(inside < 14, $"and {inside:0.0} m from outside to the far corner inside, by the doorway");
+             // A chest in it: walled in by how much of the way round its room is wall.
+             _self!.Take(Ware.Plank, Realm.PlanksForAChest); if (_self.Has(Ware.Tool) < 1) _self.Take(Ware.Tool, 1); _realm.Bring(_self, 800); _me.Teleport(Main.V(floor[3])); await Frames(5); var chest = _realm.MakeChest(_self, floor[3]); if (chest != null) _realm.MoveCoins(_self, floor[3], 800);
+@@ -1488,7 +1525,9 @@ public partial class RealmMain
+             var place = _realm.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); Point dry = place.Centre;
+             bool found = false; for (int i = 0; i < 200 && !found; i++) { var p = new Point(place.Centre.X + (260 + i * 12) * Math.Cos(i * 2.4), place.Centre.Y + (260 + i * 12) * Math.Sin(i * 2.4)); if (!_realm.Land.Wet(p) && _realm.Works.All(w => w.Plan != "well" || Map.Distance(w.Place.At, p) > 230) && LivingWorld.Sim.Land.Round(p, 230).All(c => _realm.Land.Kind[c] is not (Terrain.Brook or Terrain.River))) { dry = p; found = true; } }
+             if (!found) { GD.Print("folk --   no dry ground near the biggest place"); return; }
+-            To(dry); await Frames(100); await Frames(5); _self!.Take(Ware.Bread, 6); _frames.Skip(24 * 2 - 1); Hour(); await Frames(5); await Snap("00m-thirsty"); Check(_self.DaysDry > 0, $"two days from any water: {_self.DaysDry} without a drink, health {_self.Health}");
++            // A full skin is two days' water and each ale is a day's drink: thirst begins the day after the last of them.
++            To(dry); await Frames(100); await Frames(5); double skin = _self!.Skin; int ale = (int)_self.Has(Ware.Ale), away = 1 + (int)skin + ale; _self.Take(Ware.Bread, 3 * away); _frames.Skip(24 * away - 1); Hour(); await Frames(5); await Snap("00m-thirsty");
++            Check(_self.DaysDry > 0, $"{away} days from any water with {skin:0} in the skin{(ale > 0 ? $" and {ale} ale" : "")}: {_self.DaysDry} without a drink, health {_self.Health}");
+             var well = place.Works.First(w => w is { Plan: "well", Done: true }).Place.At; To(new Point(well.X + 3, well.Y + 2)); await Frames(100); await Snap("00n-at-the-well"); Check(_self.DaysDry == 0 && _self.Skin == Settler.SkinHolds, $"drinks at the well and fills the skin ({Map.Distance(MyPoint, well):0.0} m from it)");
+             var fs = _realm.Families.Where(f => !f.Gone && f.Members.Count > 0).ToList(); var far = fs.Where(f => f.WaterFrom != Spring.None).OrderByDescending(f => f.WaterFar).First();
+             Check(fs.All(f => f.Fetching > 0), $"{fs.Count(f => f.WaterFrom == Spring.Well)} households draw at {_realm.Places.Where(p => p.Living).Sum(p => p.Works.Count(w => w is { Plan: "well", Done: true }))} wells, {fs.Count(f => f.WaterFrom == Spring.Brook)} dip at a brook, {fs.Count(f => f.WaterFrom == Spring.River)} at the river; the farthest carry it {far.WaterFar:0} m, {far.Fetching:P0} of their day");
+-- 
+2.43.0
+

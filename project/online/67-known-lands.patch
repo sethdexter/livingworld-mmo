@@ -1,0 +1,280 @@
+From 3bf001a739cc6a12ef7c9cd9a7e6f68ef677e0d4 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 04:11:49 +0000
+Subject: [PATCH] A land knows a player again at whatever address it is, and a
+ friend's other land can be joined
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/OnlineDoor.cs                           | 13 ++++-
+ godot/OnlineMain.cs                           | 24 ++++-----
+ src/LivingWorld.Net/KnownLands.cs             | 53 +++++++++++++++++++
+ src/LivingWorld.Net/Visit.cs                  | 12 +++--
+ .../LivingWorld.Net.Tests/KnownLandsTests.cs  | 43 +++++++++++++++
+ tools/Play with friends.txt                   |  1 +
+ 6 files changed, 125 insertions(+), 21 deletions(-)
+ create mode 100644 src/LivingWorld.Net/KnownLands.cs
+ create mode 100644 tests/LivingWorld.Net.Tests/KnownLandsTests.cs
+
+diff --git a/godot/OnlineDoor.cs b/godot/OnlineDoor.cs
+index 6e2a0c8bb..52b2b6193 100644
+--- a/godot/OnlineDoor.cs
++++ b/godot/OnlineDoor.cs
+@@ -52,7 +52,7 @@ public partial class OnlineDoor : CanvasLayer
+     void Join()
+     {
+         if (_waits) return; if (!Address.Read(_address.Text, out string host, out int port)) { Tell("That is not an address. It looks like 192.168.1.20, or 192.168.1.20:24610."); return; }
+-        try { Directory.CreateDirectory(Path.GetDirectoryName(LastFile)!); File.WriteAllText(LastFile, _address.Text.Trim()); } catch (IOException e) { GD.PrintErr(e); }
++        try { Directory.CreateDirectory(Path.GetDirectoryName(LastFile)!); File.WriteAllText(LastFile, _address.Text.Trim()); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { GD.PrintErr(e); }
+         Go(host, port, _tried = _password.Text.Trim());
+     }
+     void Wait() { Still(true); try { Sharing.Password = _ours.Text; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { GD.PrintErr(e); } Tell("The land is being made ready…"); }
+@@ -134,7 +134,7 @@ public partial class OnlineMain
+     }
+ 
+     /// <summary>What the player is known by at a server of their own.</summary>
+-    public static string SecretHere() { var args = OS.GetCmdlineUserArgs(); int at = Array.IndexOf(args, "--as"); return Secret(at >= 0 && at + 1 < args.Length ? args[at + 1] : "first", "127.0.0.1", Protocol.Port); }
++    public static string SecretHere() { var args = OS.GetCmdlineUserArgs(); int at = Array.IndexOf(args, "--as"); return new KnownLands(Kept, at >= 0 && at + 1 < args.Length ? args[at + 1] : "first", "127.0.0.1", Protocol.Port).Here(); }
+ 
+     /// <summary>What to tell others so that they can come.</summary>
+     public static string HowToReach()
+@@ -154,6 +154,13 @@ public partial class OnlineMain
+         _copy.Pressed += () => { if (_outside is { } at) { DisplayServer.ClipboardSet(at); _hud.Flash($"{at} is copied. Paste it to your friends, and tell them the password."); } };
+         _away.Pressed += () => { if (Sharing.Runs && _begun && _time > _sure) { _sure = _time + 6; _hud.Flash("This shuts your land to everybody who is in it. It is saved. Press again to go."); return; } GoHome(); };
+     }
++    /// <summary>Another land is at this address than the last time. Only the player can know whether their friend has opened another.</summary>
++    void AddAnyway()
++    {
++        var b = new Button { Text = "Join it all the same", FocusMode = Control.FocusModeEnum.None, Theme = _hud.Look }; _wait.GetParent().AddChild(b);
++        b.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center); b.GrowHorizontal = Control.GrowDirection.Both; b.OffsetTop += 130; b.OffsetBottom += 130;
++        b.Pressed += () => { SetProcess(false); _visit.Dispose(); GetParent().AddChild(new OnlineMain { Name = "Online again", To = To, Anyway = true }); QueueFree(); };
++    }
+     void GoHome()
+     {
+         SetProcess(false); _visit.Dispose(); string? word = Sharing.Stop();
+@@ -192,6 +199,8 @@ public partial class DoorRun : Node
+                 await Until(() => Find<RealmMain>(GetTree().Root), 60); await Wait(2); Hit("Play with others"); await Wait(1); Find<LineEdit>(Find<OnlineDoor>(GetTree().Root)!, e => e.PlaceholderText.StartsWith("Password"))!.Text = Password; await Wait(3); await Snap("3-with-it");
+                 Hit(Join == "found" ? Find<Button>(GetTree().Root, b => b.Text.StartsWith("Join the land at"))?.Text ?? "Join" : "Join");
+             }
++            await Until(() => Find<OnlineMain>(GetTree().Root, o => o.In || o.Away != null), 60);
++            if (Knob("Join it all the same") != null) { await Wait(0.5); await Snap("3-another-land"); Hit("Join it all the same"); }
+             var guest = await Until(() => Find<OnlineMain>(GetTree().Root, o => o.In), 60); Check(guest != null && !Sharing.Runs, $"joined at {Join}"); await Wait(3); await Snap("4-joined");
+             Hit("Back to your own land"); Check(await Until(() => Find<RealmMain>(GetTree().Root), 60) is { } own && own.Where == was, "home again at one press"); GetTree().Quit(well ? 0 : 1); return;
+         }
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index 3de665f96..854f70856 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -57,8 +57,7 @@ public partial class OnlineMain : Node3D
+ 
+         if (_shots == null) AddAway(root);
+ 
+-        string at = host is "127.0.0.1" or "localhost" ? "" : Named(name, host, port) + ".server";       // nobody stands between two programs on one computer
+-        _visit = new Visit(host, port, Secret(name, host, port), at != "" && System.IO.File.Exists(at) ? System.IO.File.ReadAllBytes(at) : null, password); _keepServer = at;
++        _lands = new(Kept, name, host, port); _visit = new Visit(host, port, password: password, who: key => _lands.For(key, Anyway));
+         _visit.Turned += f => { bool again = _frame is { } was && was.Day == f.Day && was.Hour == f.Hour; _frame = f; if (_begun) { _houses.Take(f); if (!again) _land.Take(f); } };
+         _visit.Put += at => { if (!_begun) return; if (_downAt >= 0) { _downAt = -1; _me.Rest(); } _me.Teleport(Main.V(at), _me.Facing); };
+         _visit.Said += (who, text) => { if (who > 0) _spoke = who; _talk.Add((_time, who == 0 ? $"You say: {text}" : $"Somebody near you says: {text}")); };
+@@ -67,20 +66,15 @@ public partial class OnlineMain : Node3D
+         if (_shots != null) RunShots(_shots);
+     }
+ 
+-    static string Named(string name, string host, int port) => ProjectSettings.GlobalizePath("user://online/" + string.Concat($"{name}@{host}_{port}".Select(c => char.IsLetterOrDigit(c) || c is '@' or '.' or '-' ? c : '_')));
+-    /// <summary>Where the key of this server is to be kept once it has let us in, so that no other can pass for it the next time.</summary>
+-    string _keepServer = "";
+-    /// <summary>What the server knows this player by. One for each server, so that none of them can pass itself off as us at another.</summary>
+-    static string Secret(string name, string host, int port)
+-    {
+-        string file = Named(name, host, port) + ".secret";
+-        if (System.IO.File.Exists(file) && System.IO.File.ReadAllText(file).Trim() is { Length: >= 16 and < 64 } had) return had;
+-        System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file)!); string made = Visit.NewSecret(); System.IO.File.WriteAllText(file, made); return made;
+-    }
++    /// <summary>Where it is kept which lands the player has been to, and what each knows them by.</summary>
++    static string Kept => ProjectSettings.GlobalizePath("user://online");
++    KnownLands _lands = null!;
++    /// <summary>Whether to go in although another land was at this address the last time.</summary>
++    public bool Anyway;
+ 
+     void Begin()
+     {
+-        if (_keepServer != "" && _visit.ServerKey is { } key && !System.IO.File.Exists(_keepServer)) System.IO.File.WriteAllBytes(_keepServer, key);
++        if (_visit.ServerKey is { } key) _lands.LetIn(key);
+         AddChild(_rig = new Rig { Name = "Rig", MaxDist = 160, Bounds = new Vector4(-8200, 8200, -8200, 8200) });
+         AddChild(_houses = new Houses { Name = "Houses", Wider = true });
+         AddChild(_land = new Land { Name = "Land" }); _land.Begin(_visit.Land, _houses.Kit); _land.Blocked = p => _houses.OnPlot(p, 1.5);
+@@ -94,9 +88,9 @@ public partial class OnlineMain : Node3D
+         _time += delta; _visit.Step(delta);
+         if (_visit.Gone is { } why)
+         {
+-            _wait.Text = _visit.Dropped ? why + " Trying to get back…" : why; _wait.Visible = true; if (_goneAt < 0) _goneAt = _time;
++            _wait.Text = _visit.Dropped ? why + " Trying to get back…" : why; _wait.Visible = true; if (_goneAt < 0) { _goneAt = _time; if (_visit.Another && _shots == null) AddAnyway(); }
+             // Everything is asked for afresh: much may have happened meanwhile.
+-            if (_visit.Dropped && _shots == null && _time > _goneAt + 2) { SetProcess(false); GetParent().AddChild(new OnlineMain { Name = "Online again", To = To }); QueueFree(); return; }
++            if (_visit.Dropped && _shots == null && _time > _goneAt + 2) { SetProcess(false); GetParent().AddChild(new OnlineMain { Name = "Online again", To = To, Anyway = Anyway }); QueueFree(); return; }
+         }
+         // It goes on trying for a while, since a land may still be growing. Whoever waits is told meanwhile what may be wrong.
+         else if (!_begun && _visit.ServerKey == null && _time > 8) _wait.Text = "Still looking. " + Address.NoAnswer(_sought.Host, _sought.Port);
+diff --git a/src/LivingWorld.Net/KnownLands.cs b/src/LivingWorld.Net/KnownLands.cs
+new file mode 100644
+index 000000000..495ec1b82
+--- /dev/null
++++ b/src/LivingWorld.Net/KnownLands.cs
+@@ -0,0 +1,53 @@
++using System.Collections.Concurrent;
++using System.Net;
++using System.Security.Cryptography;
++namespace LivingWorld.Net;
++
++/// <summary>
++/// Which lands this player has been to, and what each of them knows them by. A land is known by its server's key, not by its address: so
++/// they are still themselves when a friend's address has changed, or when they come over the internet to a land they knew from the same house,
++/// and no server can pass itself off as them at another. Where nothing can be written down it holds until the game is shut.
++/// </summary>
++public sealed class KnownLands
++{
++    static readonly ConcurrentDictionary<string, byte[]> Kept = new();
++    readonly string _folder, _name, _at; readonly bool _own;
++
++    /// <param name="folder">Where it is kept.</param>
++    /// <param name="name">Who plays, if several do from this computer.</param>
++    public KnownLands(string folder, string name, string host, int port)
++    {
++        _folder = folder; _name = Plain(name); _at = Plain($"{name}@{host}_{port}"); _own = host == "localhost" || IPAddress.TryParse(host, out var a) && IPAddress.IsLoopback(a);
++    }
++    static string Plain(string s) => string.Concat(s.Select(c => char.IsLetterOrDigit(c) || c is '@' or '.' or '-' ? c : '_'));
++
++    /// <summary>What a server on this very computer knows them by. Nobody stands between two programs on one computer, so its key is not asked about.</summary>
++    public string Here() => Read(_at + ".secret") is { } had && Secret(had) is { } s ? s : Made(_at + ".secret");
++
++    /// <summary>What to tell the server with this key about who we are, or null for nothing: another land was at this address the last time, and we have never been to this one.</summary>
++    /// <param name="anyway">Whether the player has said to go in all the same. They go as a stranger.</param>
++    public string? For(byte[] key, bool anyway = false)
++    {
++        if (_own) return Here();
++        string file = $"{_name}@~{Convert.ToHexString(SHA256.HashData(key))[..24]}.secret"; if (Read(file) is { } had && Secret(had) is { } known) return known;
++        var last = Read(_at + ".server"); bool same = last == null || last.AsSpan().SequenceEqual(key); if (!same && !anyway) return null;
++        // Kept by address until patch 67: who had been somewhere before then is still known there.
++        if (same && Read(_at + ".secret") is { } old && Secret(old) is { } was) { Write(file, old); return was; }
++        return Made(file);
++    }
++    /// <summary>The server with this key has let us in: from now on this is the land at that address.</summary>
++    public void LetIn(byte[] key) { if (!_own && !(Read(_at + ".server") is { } last && last.AsSpan().SequenceEqual(key))) Write(_at + ".server", key); }
++
++    static string? Secret(byte[] file) => System.Text.Encoding.UTF8.GetString(file).Trim() is { Length: >= 16 and < 64 } s ? s : null;
++    string Made(string file) { string s = Visit.NewSecret(); Write(file, System.Text.Encoding.UTF8.GetBytes(s)); return s; }
++    byte[]? Read(string file)
++    {
++        string at = Path.Combine(_folder, file); if (Kept.TryGetValue(at, out var had)) return had;
++        try { return File.Exists(at) ? File.ReadAllBytes(at) : null; } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
++    }
++    void Write(string file, byte[] what)
++    {
++        string at = Path.Combine(_folder, file);
++        try { Directory.CreateDirectory(_folder); File.WriteAllBytes(at, what); Kept.TryRemove(at, out _); } catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Kept[at] = what; }
++    }
++}
+diff --git a/src/LivingWorld.Net/Visit.cs b/src/LivingWorld.Net/Visit.cs
+index 40064e216..63148ae6a 100644
+--- a/src/LivingWorld.Net/Visit.cs
++++ b/src/LivingWorld.Net/Visit.cs
+@@ -65,7 +65,9 @@ public sealed class Visit : IDisposable
+     }
+ 
+     /// <summary>The key by which this server is known, once it has shown it. Keep it and give it to the next visit, which then talks to no other.</summary>
+-    public byte[]? ServerKey { get; private set; } readonly byte[]? _known; readonly ECDiffieHellman _key = Sealed.NewKey(); Sealed? _line;
++    public byte[]? ServerKey { get; private set; } readonly byte[]? _known; readonly Func<byte[], string?>? _who;
++    /// <summary>True if we turned round because it is not the land that was at this address before.</summary>
++    public bool Another { get; private set; } readonly ECDiffieHellman _key = Sealed.NewKey(); Sealed? _line;
+     void Send(NetDataWriter w, DeliveryMethod how) { if (_line != null) _peer?.Send(_line.Seal(w.AsReadOnlySpan(), how), how); }
+     void Leave(string why) { Gone ??= why; _peer?.Disconnect(); }
+     /// <summary>The server's half of the keys. Who we are is said only to the server we know, and only once nobody else can hear it.</summary>
+@@ -74,14 +76,16 @@ public sealed class Visit : IDisposable
+         byte[] theirs, self, sign; try { theirs = from.GetBytesWithLength(); self = from.GetBytesWithLength(); sign = from.GetBytesWithLength(); } catch (Exception e) when (e is not CryptographicException) { throw new CryptographicException("Not a greeting."); }
+         byte[] said = Sealed.Said(Sealed.Shown(_key), theirs); using (var its = ECDsa.Create()) { its.ImportSubjectPublicKeyInfo(self, out _); if (!its.VerifyHash(said, sign)) throw new CryptographicException("Not signed by them."); }
+         if (_known != null && !_known.AsSpan().SequenceEqual(self)) { Leave("This is not the server you played on before, so nothing was told to it."); return; }
++        if (_who != null) { if (_who(self) is { } secret) _secret = secret; else { Another = true; Leave("Another land answers here than the last time, so it was told nothing. If your friend has opened another land, join it all the same. If they have not, somebody may be passing for them to get at the password."); return; } }
+         ServerKey = self; _line = Sealed.Agree(_key, theirs, said, false); var w = new NetDataWriter(); w.Put(_secret); w.Put(_password); Send(w, DeliveryMethod.ReliableOrdered);
+     }
+ 
+     /// <param name="server">The key the server had last time, or null if we have not been there.</param>
++    /// <param name="who">Says by the server's key what it knows this player by, in place of the secret, or null to turn round without a word.</param>
+     /// <param name="secret">What this player is known by on this server, from one visit to the next. Whoever has it is them. Leave it out to come as a stranger.</param>
+-    public Visit(string host, int port = Protocol.Port, string? secret = null, byte[]? server = null, string password = "")
++    public Visit(string host, int port = Protocol.Port, string? secret = null, byte[]? server = null, string password = "", Func<byte[], string?>? who = null)
+     {
+-        _known = server;
++        _known = server; _who = who;
+         _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000 };
+         _ears.NetworkReceiveEvent += (_, from, _, how) =>
+         {
+@@ -101,7 +105,7 @@ public sealed class Visit : IDisposable
+     }
+     public static string NewSecret() => Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(24));
+     /// <summary>One try takes about five seconds.</summary>
+-    const int Tries = 24; readonly string _host, _secret, _password; readonly int _port; int _tries;
++    const int Tries = 24; readonly string _host, _password; string _secret; readonly int _port; int _tries;
+     void Knock() { var w = new NetDataWriter(); w.Put(Protocol.Key); w.PutBytesWithLength(Sealed.Shown(_key)); _peer = _net.Connect(_host, _port, w); }
+ 
+     /// <summary>Takes in whatever has come and moves the clock on. Call it every frame.</summary>
+diff --git a/tests/LivingWorld.Net.Tests/KnownLandsTests.cs b/tests/LivingWorld.Net.Tests/KnownLandsTests.cs
+new file mode 100644
+index 000000000..86af72f6b
+--- /dev/null
++++ b/tests/LivingWorld.Net.Tests/KnownLandsTests.cs
+@@ -0,0 +1,43 @@
++using LivingWorld.Net;
++using static SharedLand;
++
++public class KnownLandsTests : IDisposable
++{
++    readonly string _dir = Directory.CreateTempSubdirectory("known-lands").FullName; static readonly byte[] One = { 1, 2, 3 }, Two = { 4, 5, 6 };
++    public void Dispose() => Directory.Delete(_dir, true);
++    KnownLands At(string host, string name = "first") => new(_dir, name, host, 24610);
++
++    [Fact]
++    public void ALandKnowsAPlayerAgainAtWhateverAddressItIs()
++    {
++        string s = At("203.0.113.5").For(One)!; At("203.0.113.5").LetIn(One); Assert.Equal(s, At("203.0.113.5").For(One)); Assert.Equal(s, At("198.51.100.7").For(One)); Assert.NotEqual(s, At("198.51.100.7").For(Two)); Assert.NotEqual(s, At("203.0.113.5", "second").For(One));
++    }
++    [Fact]
++    public void AnotherLandAtTheSameAddressIsToldNothingUntilThePlayerSaysSo()
++    {
++        var at = At("203.0.113.5"); string s = at.For(One)!; at.LetIn(One); Assert.Null(at.For(Two)); string other = at.For(Two, true)!; Assert.NotEqual(s, other); at.LetIn(Two);
++        // A friend may go back and forth between two lands of theirs. Both are known by now.
++        Assert.Equal(s, at.For(One)); Assert.Equal(other, at.For(Two));
++    }
++    [Fact]
++    public void WhoWasKnownByAddressBeforeIsStillKnown()
++    {
++        string old = Visit.NewSecret(); File.WriteAllText(Path.Combine(_dir, "first@203.0.113.5_24610.secret"), old); File.WriteAllBytes(Path.Combine(_dir, "first@203.0.113.5_24610.server"), One);
++        Assert.Null(At("203.0.113.5").For(Two)); Assert.NotEqual(old, At("203.0.113.5").For(Two, true)); Assert.Equal(old, At("203.0.113.5").For(One)); Assert.Equal(old, At("198.51.100.7").For(One));
++        File.WriteAllText(Path.Combine(_dir, "first@127.0.0.1_24610.secret"), old); Assert.Equal(old, At("127.0.0.1").Here()); Assert.Equal(old, At("127.0.0.1").For(Two));
++    }
++    [Fact]
++    public void WhereNothingCanBeWrittenItHoldsForAsLongAsTheGameRuns()
++    {
++        string file = Path.Combine(_dir, "a file"); File.WriteAllText(file, ""); KnownLands Lost() => new(file, "first", "203.0.113.5", 24610);
++        string s = Lost().For(One)!; Lost().LetIn(One); Assert.Equal(s, Lost().For(One)); Assert.Null(Lost().For(Two)); Assert.Equal(new KnownLands(file, "first", "127.0.0.1", 1).Here(), new KnownLands(file, "first", "127.0.0.1", 1).Here());
++    }
++    [Fact]
++    public void AGameTurnsRoundWithoutAWordOrGoesInAsTheKeySays()
++    {
++        using var host = Land(); int asked = 0; using var a = new Visit("127.0.0.1", host.Port, who: _ => { asked++; return null; });
++        Assert.True(Until(host, new[] { a }, () => a.Gone != null)); Assert.True(a.Another); Assert.Null(a.ServerKey); Assert.Equal(1, asked); Assert.Equal(0, host.Players);
++        string me = Visit.NewSecret(); int who; using (var b = new Visit("127.0.0.1", host.Port, who: _ => me)) { Assert.True(Until(host, new[] { b }, () => b.Now != null, 40), b.Gone); who = b.Who; }
++        Assert.True(Until(host, Array.Empty<Visit>(), () => host.Players == 0)); using var c = new Visit("127.0.0.1", host.Port, me); Assert.True(Until(host, new[] { c }, () => c.Now != null, 40), c.Gone); Assert.Equal(who, c.Who);
++    }
++}
+diff --git a/tools/Play with friends.txt b/tools/Play with friends.txt
+index b0ffba51b..3a68a52c7 100644
+--- a/tools/Play with friends.txt	
++++ b/tools/Play with friends.txt	
+@@ -24,3 +24,4 @@ Start "Check playing online" in the game's folder. In a few seconds it says, lin
+ "No router answered": switch on UPnP in the router's own settings, or let UDP port 24610 through to that computer by hand.
+ "Your internet provider shares one address": nobody can reach you from outside. Let a friend open the land instead.
+ "Different versions": one of you has an older copy. Send the folder again.
++"Another land answers here": your friend has opened another land than the one you were in. Ask them, then press "Join it all the same". Each land knows you again.
+-- 
+2.43.0
+

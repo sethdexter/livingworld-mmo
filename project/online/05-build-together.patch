@@ -1,0 +1,959 @@
+From 2ed511dad829f501f73d97927c5d6b3ce7ffad1e Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 23:27:45 +0000
+Subject: [PATCH] Building together online: the server keeps what players
+ build, who may build on it, and where its walls are
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/Built.cs                                |  11 ++
+ godot/HostMain.cs                             |   2 +-
+ godot/HudOnline.cs                            |   2 +-
+ godot/OnlineBuild.cs                          | 131 +++++++++++++++++
+ godot/OnlineFray.cs                           |   2 +-
+ godot/OnlineMain.cs                           |  10 +-
+ src/LivingWorld.Net/Dealings.cs               |  13 +-
+ src/LivingWorld.Net/Host.cs                   |  17 ++-
+ src/LivingWorld.Net/HostFray.cs               |  11 +-
+ src/LivingWorld.Net/HostPeople.cs             |  10 +-
+ src/LivingWorld.Net/HostYards.cs              | 105 ++++++++++++++
+ src/LivingWorld.Net/Protocol.cs               |   8 +-
+ src/LivingWorld.Net/Visit.cs                  |  30 +++-
+ src/LivingWorld.Net/Yards.cs                  | 133 ++++++++++++++++++
+ src/LivingWorld.Server/Program.cs             |   1 +
+ tests/LivingWorld.Net.Tests/SharedBuilding.cs |  75 ++++++++++
+ tests/LivingWorld.Net.Tests/SharedFights.cs   |   6 +-
+ 17 files changed, 530 insertions(+), 37 deletions(-)
+ create mode 100644 godot/OnlineBuild.cs
+ create mode 100644 src/LivingWorld.Net/HostYards.cs
+ create mode 100644 src/LivingWorld.Net/Yards.cs
+ create mode 100644 tests/LivingWorld.Net.Tests/SharedBuilding.cs
+
+diff --git a/godot/Built.cs b/godot/Built.cs
+index 359d512..6cf9ba9 100644
+--- a/godot/Built.cs
++++ b/godot/Built.cs
+@@ -36,6 +36,17 @@ public partial class Built : Node3D
+     (int X, int Z) _askedAt = (int.MinValue, 0); string? _askedSaid;
+     /// <summary>Forgets everything built, without touching its file: for when another land is opened.</summary>
+     public void Clear() { Lots = new Lots(); _drawn = -1; }
++    /// <summary>For a guest of a server: what stands in the yard in hand, and all that stands in others'. A house that has only changed keeps the height it was drawn at.</summary>
++    public void Bring(IEnumerable<Lot> mine, IEnumerable<Lot> others)
++    {
++        Lots.All.Clear(); Lots.All.AddRange(mine); Common.All.Clear(); Common.All.AddRange(others); _drawn = -1;
++        var now = Lots.All.Concat(Common.All).ToHashSet(); var old = _shown.Keys.Where(l => !now.Contains(l)).ToList();
++        foreach (var lot in now) if (!_shown.ContainsKey(lot) && old.Find(l => l.X == lot.X && l.Z == lot.Z) is { } was) { old.Remove(was); _shown.Remove(was, out var shown); shown!.SolidVersion = -1; _shown[lot] = shown; }
++    }
++    /// <summary>The ground has something new to say of the spot in hand, so it is asked again.</summary>
++    public void AskAgain() => _askedAt = (int.MinValue, 0);
++    /// <summary>The spot on the floor in hand that the builder points at.</summary>
++    public Vector3? Pointed => _pointed;
+     static readonly Color Fits = new(0.95f, 0.86f, 0.62f, 0.3f), Refused = new(0.95f, 0.22f, 0.14f, 0.5f);
+ 
+     public Lots Lots { get; private set; } = new();
+diff --git a/godot/HostMain.cs b/godot/HostMain.cs
+index 26bd87e..42408e3 100644
+--- a/godot/HostMain.cs
++++ b/godot/HostMain.cs
+@@ -21,7 +21,7 @@ public partial class HostMain : Node3D
+         var args = OS.GetCmdlineUserArgs(); var o = new HostOptions { Years = 16 };
+         for (int i = 0; i + 1 < args.Length; i++)
+         {
+-            if (args[i] == "--falls") o.Falls = Enum.Parse<Sim.Falls>(args[i + 1], true); if (args[i] == "--seed") o.Seed = int.Parse(args[i + 1]); if (args[i] == "--years") o.Years = int.Parse(args[i + 1]); if (args[i] == "--port") o.Port = int.Parse(args[i + 1]);
++            if (args[i] == "--free-building") o.FreeBuilding = args[i + 1] == "yes"; if (args[i] == "--falls") o.Falls = Enum.Parse<Sim.Falls>(args[i + 1], true); if (args[i] == "--seed") o.Seed = int.Parse(args[i + 1]); if (args[i] == "--years") o.Years = int.Parse(args[i + 1]); if (args[i] == "--port") o.Port = int.Parse(args[i + 1]);
+             if (args[i] == "--hour-seconds") o.SecondsPerHour = double.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture);
+         }
+         // A folder of its own: the lands somebody plays by themselves are not touched.
+diff --git a/godot/HudOnline.cs b/godot/HudOnline.cs
+index fdcbff8..466ea49 100644
+--- a/godot/HudOnline.cs
++++ b/godot/HudOnline.cs
+@@ -6,7 +6,7 @@ namespace LivingWorld.View;
+ // The same panels for somebody playing on a server: a clock nobody can stop, and pages the server has written.
+ public partial class RealmHud
+ {
+-    const string OnlineHelp = "WASD walks  ·  Shift runs  ·  F does what is nearest  ·  J you and your jobs  ·  L land and beasts  ·  K workshop  ·  X rides  ·  G takes up a weapon, then click or V strikes and the right button holds up a shield  ·  Enter speaks to those near  ·  Q and E turn  ·  wheel zooms";
++    const string OnlineHelp = "WASD walks  ·  Shift runs  ·  F does what is nearest  ·  J you and your jobs  ·  L land and beasts  ·  K workshop  ·  X rides  ·  G takes up a weapon, then click or V strikes and the right button holds up a shield  ·  B builds  ·  Enter speaks to those near  ·  Q and E turn  ·  wheel zooms";
+     /// <summary>Puts away what only the master of a land has a use for: the pace, the skips, the chronicle.</summary>
+     public void BeOnline() { SetAfoot(true); _buttons["pause"].GetParent<Control>().Visible = false; _footHelp.Text = OnlineHelp; }
+     public void SetStatus(string text) { if (_top.Text != text) _top.Text = text; }
+diff --git a/godot/OnlineBuild.cs b/godot/OnlineBuild.cs
+new file mode 100644
+index 0000000..cb55990
+--- /dev/null
++++ b/godot/OnlineBuild.cs
+@@ -0,0 +1,131 @@
++using Godot;
++using LivingWorld.Net;
++using LivingWorld.Sim;
++using System;
++using System.Collections.Generic;
++using System.Linq;
++using System.Threading.Tasks;
++namespace LivingWorld.View;
++
++// The builder's hand, as a guest of a server. This shows where a piece would go and asks for it; the server puts it up, takes the planks and blocks, and tells everybody near.
++public partial class OnlineMain
++{
++    Built _built = null!; BuildPanel _buildPanel = null!; bool _building; int _builtSeen = -1, _yard = -1; string _buildSaid = "";
++    /// <summary>What the land has said of the spots pointed at, for the yard in hand, and when it was asked.</summary>
++    readonly Dictionary<(int X, int Z), (string? Why, double At)> _sites = new(); (int X, int Z)? _toAsk; double _askedLast;
++    /// <summary>How near a friend's house somebody has to stand for their hand to be on it and not on a house of their own.</summary>
++    const float ByAHouse = 12;
++
++    void BeginBuild()
++    {
++        AddChild(_built = new Built { Name = "Built", Town = false, Ladders = _me.Ladders });
++        _built.Ground = at =>
++        {
++            var cell = ((int)Math.Floor(at.X), (int)Math.Floor(-at.Y)); if (_sites.TryGetValue(cell, out var known) && _time < known.At + 5) return known.Why; _toAsk = cell; return known.Why;
++        };
++        _hud.AddChild(_buildPanel = new BuildPanel { Theme = _hud.Look, Visible = false }); _buildPanel.Chosen += piece => { _built.Part = _built.Parts.Find(p => p.Piece == piece) ?? _built.Part; _built.Turns = 0; }; _buildPanel.Fill(_built.Parts);
++    }
++    void Answered(float x, float z, string why) { _sites[((int)Math.Floor(x), (int)Math.Floor(z))] = (why == "" ? null : why, _time); _built?.AskAgain(); }
++
++    /// <summary>Call every frame, after the walker has moved.</summary>
++    void Building(float delta)
++    {
++        int yard = YardInHand();
++        if (yard != _yard || _builtSeen != _visit.BuiltVersion)
++        {
++            if (yard != _yard) _sites.Clear(); _yard = yard; _builtSeen = _visit.BuiltVersion;
++            _built.Bring(_visit.Built.Where(b => b.Key.Yard == yard).Select(b => b.Value.Lot), _visit.Built.Where(b => b.Key.Yard != yard).Select(b => b.Value.Lot)); _built.AskAgain();
++        }
++        if (_building && (Rooted || _visit.Gone != null)) SetBuilding(false);
++        if (_building)
++        {
++            if (_shots == null) { var mouse = GetViewport().GetMousePosition(); _built.Point(_rig.Cam.ProjectRayOrigin(mouse), _rig.Cam.ProjectRayNormal(mouse), _me.Feet); }
++            if (_toAsk is { } cell && _time >= _askedLast + 0.15) { _askedLast = _time; _toAsk = null; _visit.AskSite(_yard, cell.X + 0.5f, cell.Z + 0.5f); }
++            var part = _built.Part; var s = _visit.Stands;
++            string takes = part == null ? "" : part.Planks + part.Blocks == 0 ? $"{part.Label} takes nothing." : $"{part.Label} takes {(part.Planks > 0 ? $"{part.Planks} planks" : "")}{(part.Planks > 0 && part.Blocks > 0 ? " and " : "")}{(part.Blocks > 0 ? $"{part.Blocks} blocks" : "")}.";
++            string said = $"{takes} You carry {s.Planks} planks and {s.Blocks} dressed blocks.\n{(_yard == _visit.Who ? "" : "This goes on your friend's house. ")}Floor {_built.Floor}. {_built.Problem ?? ""}"; if (said != _buildSaid) _buildPanel.Say(_buildSaid = said);
++        }
++        _built.Look(_me.Feet, delta);
++    }
++
++    /// <summary>The nearest house we may build on, if we stand by one; otherwise our own.</summary>
++    int YardInHand()
++    {
++        int best = _visit.Who; float least = ByAHouse; var feet = _me.Feet;
++        foreach (var (key, (may, lot)) in _visit.Built)
++        {
++            if (!may || Mathf.Abs(lot.X - feet.X) > Lot.Reach + ByAHouse || Mathf.Abs(lot.Z - feet.Z) > Lot.Reach + ByAHouse) continue;
++            foreach (var p in lot.Pieces) { float far = new Vector2(lot.X + p.X - feet.X, lot.Z + p.Z - feet.Z).Length(); if (far < least) { least = far; best = key.Yard; } }
++        }
++        return best;
++    }
++
++    void SetBuilding(bool on)
++    {
++        _building = _built.Building = on; _buildPanel.Visible = on; if (on) _visit.Do("close");
++        if (on) _hud.Flash("Building. Click puts the piece up, right click takes one down, R turns it, PgUp and PgDn change the floor, Ctrl+Z takes back the last, B puts the hand down.");
++    }
++    void PutPiece()
++    {
++        if (_built.Part is not { } part || _built.Pointed is not { } spot) return; if (_built.Problem is { } why) { _hud.Flash(why); return; }
++        _visit.PutUp(_yard, part.Piece, spot.X, spot.Z, _built.Floor, _built.Turns);
++    }
++
++    /// <summary>True if the builder's hand took the key or the click.</summary>
++    bool BuildInput(InputEvent e)
++    {
++        if (e is InputEventKey { Pressed: true } key)
++        {
++            if (key.Keycode == Key.B && !key.Echo) { SetBuilding(!_building && !Rooted); return true; } if (!_building) return false;
++            switch (key.Keycode)
++            {
++                case Key.R: _built.Turns++; return true;
++                case Key.Pageup: _built.Floor = Math.Min(Lots.TopFloor, _built.Floor + 1); return true; case Key.Pagedown: _built.Floor = Math.Max(0, _built.Floor - 1); return true;
++                case Key.Z when key.CtrlPressed: _visit.TakeBack(); return true; case Key.Escape: SetBuilding(false); return true;
++            }
++            return false;
++        }
++        if (!_building || e is not InputEventMouseButton { Pressed: true } click) return false;
++        if (click.ButtonIndex == MouseButton.Left) { PutPiece(); return true; }
++        if (click.ButtonIndex == MouseButton.Right) { if (_built.Pointed is { } spot) _visit.TakeDown(_yard, spot.X, spot.Z, _built.Floor); return true; }
++        return false;
++    }
++
++    /// <summary>For trying it without hands, with a server started with --free-building: the first lays out a cottage and lets the other in on it, and they put it up between them, the walls by one and the roof by the other.</summary>
++    async Task Raise(Func<double, Task> wait, Func<string, Task> snap, bool first)
++    {
++        int Standing() => _visit.Built.Values.Sum(b => b.Lot.Pieces.Count); int asked = 0;
++        async Task Go(Vector3 to, float near) { for (int i = 0; i < 400 && new Vector2(to.X - _me.Feet.X, to.Z - _me.Feet.Z).Length() > near; i++) { if (i % 8 == 0) { var way = Round(MyPoint, new(to.X, -to.Z)); _me.Goal = way.Count < 2 ? to : Main.V(way[Math.Min(way.Count - 1, 3)]); } await wait(0.05); } _me.Goal = null; }
++        async Task Put(int yard, string piece, float x, float z, int floor = 0, int turns = 0) { asked++; _visit.PutUp(yard, piece, x, z, floor, turns); await wait(0.12); }
++        if (first)
++        {
++            // A clear spot out of the village: the server is asked of each corner before the first floor goes down.
++            Vector3? site = null; var from = MyPoint;
++            for (int ring = 3; ring < 14 && site == null; ring++) for (int k = 0; k < 12 && site == null; k++)
++            {
++                var c = new Vector3(Mathf.Round((float)(from.X + ring * 9 * Math.Cos(k * 0.5236)) / 2) * 2, 0, Mathf.Round((float)(-from.Y + ring * 9 * Math.Sin(k * 0.5236)) / 2) * 2); if (_houses.OnPlot(new(c.X, -c.Z), 9) || Round(MyPoint, new(c.X, -c.Z)).Count == 0) continue;
++                _sites.Clear(); foreach (int dx in new[] { -3, 0, 3 }) foreach (int dz in new[] { -3, 0, 3 }) { _visit.AskSite(_visit.Who, c.X + dx + 0.5f, c.Z + dz + 0.5f); await wait(0.1); } await wait(0.3); if (_sites.Count == 9 && _sites.Values.All(s => s.Why == null)) site = c;
++            }
++            if (site is not { } at) { GD.Print("raise: no ground to build on"); await snap("x-no-ground"); GetTree().Quit(1); return; }
++            // The other one first, hand to hand, while they still stand together.
++            if (_mates.Values.FirstOrDefault() is { } friend) { await Go(friend.Shown, 2); _visit.Do("use"); await wait(0.8); if (_visit.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Id.StartsWith("help:")) is { Id: not null } let) _visit.Do(let.Id); await wait(0.5); await snap("a-let-them"); _visit.Do("close"); }
++            await Go(at + new Vector3(4.5f, 0, 4.5f), 1.5f); SetBuilding(true); _built.Part = _built.Parts.Find(p => p.Piece == "wall_stone_window");
++            foreach (int x in new[] { -1, 1 }) foreach (int z in new[] { -1, 1 }) await Put(_visit.Who, "floor_plank", at.X + x, at.Z + z);
++            foreach (int x in new[] { -2, 0, 2 }) foreach (int z in new[] { -2, 0, 2 }) if (x != 0 || z != 0) await Put(_visit.Who, "post_oak", at.X + x, at.Z + z);
++            _built.Point(at + new Vector3(1, 9, 2.2f), Vector3.Down, _me.Feet); await wait(0.8); _built.Point(at + new Vector3(1, 9, 2.2f), Vector3.Down, _me.Feet); await snap("b-first-wall");
++            string[] walls = { "wall_stone_door", "wall_stone_window", "wall_stone", "wall_stone_window", "wall_stone", "wall_stone_window", "wall_stone_window", "wall_stone" }; var sides = new[] { (-1f, 2.2f), (1f, 2.2f), (-1f, -2.2f), (1f, -2.2f), (2.2f, -1f), (2.2f, 1f), (-2.2f, -1f), (-2.2f, 1f) };
++            for (int i = 0; i < 8; i++) { await Put(_visit.Who, walls[i], at.X + sides[i].Item1, at.Z + sides[i].Item2); await Put(_visit.Who, "beam_oak", at.X + sides[i].Item1, at.Z + sides[i].Item2); }
++            SetBuilding(false); await snap("c-walls"); for (int i = 0; i < 300 && Standing() < 39; i++) await wait(0.1); await wait(1); await snap("d-done"); await Go(at + new Vector3(-1, 0, 4.5f), 0.6f); _me.Goal = at + new Vector3(-1, 0, 0.6f); await wait(2.5); _me.Goal = null; await snap("e-inside"); GD.Print($"raise: feet {_me.Feet - at}");
++        }
++        else
++        {
++            for (int i = 0; i < 1800 && Standing() < 28; i++) await wait(0.1); if (_visit.Built.Count == 0) { GD.Print("raise: nothing was built"); GetTree().Quit(1); return; }
++            var ((yard, _, _), (may, lot)) = _visit.Built.First(); var at = new Vector3(0, 0, 0); var floors = lot.Pieces.Where(p => p.Piece == "floor_plank").ToList(); at = new Vector3(lot.X + floors.Average(p => p.X), 0, lot.Z + floors.Average(p => p.Z));
++            await Go(at + new Vector3(-5, 0, 5), 1.5f); await wait(0.5); await snap("c-walls"); GD.Print($"raise: may {may}, yard in hand {_yard}, theirs {yard}"); SetBuilding(true); _built.Floor = 1; _built.Part = _built.Parts.Find(p => p.Piece == "roof_thatch_slope");
++            await Put(yard, "roof_thatch_slope_end_l", at.X - 1, at.Z + 1, 1); await Put(yard, "roof_thatch_slope_end_r", at.X + 1, at.Z + 1, 1); await snap("d-roofing"); await Put(yard, "roof_thatch_slope_end_r", at.X - 1, at.Z - 1, 1, 2); await Put(yard, "roof_thatch_slope_end_l", at.X + 1, at.Z - 1, 1, 2);
++            foreach (int x in new[] { -1, 1 }) await Put(yard, "roof_ridge_thatch", at.X + x, at.Z + 0.1f, 1); foreach (float x in new[] { -2.1f, 2.1f }) foreach (int z in new[] { -1, 1 }) await Put(yard, "gable_timber", at.X + x, at.Z + z, 1); await Put(yard, "chimney_stone", at.X + 1, at.Z - 1, 1);
++            await wait(1); SetBuilding(false); await wait(1); await snap("e-done"); await wait(6);
++        }
++        GD.Print($"raise: asked {asked}, standing {Standing()}, told '{string.Join(" / ", _told)}', gone {_visit.Gone ?? "no"}"); GetTree().Quit(0);
++    }
++}
+diff --git a/godot/OnlineFray.cs b/godot/OnlineFray.cs
+index 580c1dd..dbd1433 100644
+--- a/godot/OnlineFray.cs
++++ b/godot/OnlineFray.cs
+@@ -46,7 +46,7 @@ public partial class OnlineMain
+     void Fighting(float delta)
+     {
+         _folk ??= Moves.Of("human"); var arm = _visit.Stands.Arm; _me.Wounded = _visit.Stands.Limps;
+-        bool up = arm == Arm.SwordAndShield && _downAt < 0 && !_speak.Visible && (_shield || _shots == null && (Input.IsMouseButtonPressed(MouseButton.Right) || Input.IsKeyPressed(Key.Ctrl))); if (up != _guarding) { _guarding = up; _visit.Guard(up); } _me.Slow = up;
++        bool up = arm == Arm.SwordAndShield && _downAt < 0 && !_speak.Visible && !_building && (_shield || _shots == null && (Input.IsMouseButtonPressed(MouseButton.Right) || Input.IsKeyPressed(Key.Ctrl))); if (up != _guarding) { _guarding = up; _visit.Guard(up); } _me.Slow = up;
+         bool posed = true;
+         if (_downAt >= 0) { double gone = _time - _downAt; _me.Work(Clip.Fall, Mathf.Min(1, (float)(gone / _folk.Length(Clip.Fall)))); _hud.Wince(Mathf.Clamp((float)(gone - 0.6) / 1.4f, 0, 1)); }
+         else if (Swinging) { var (clip, share) = SwingOf(_swung); _me.Work(clip, (float)((_time - _swungAt) / Combat.Of(_swung).Seconds) * share); }
+diff --git a/godot/OnlineMain.cs b/godot/OnlineMain.cs
+index ac197ee..3b37a2b 100644
+--- a/godot/OnlineMain.cs
++++ b/godot/OnlineMain.cs
+@@ -61,7 +61,7 @@ public partial class OnlineMain : Node3D
+         _visit.Put += at => { if (!_begun) return; if (_downAt >= 0) { _downAt = -1; _me.Rest(); } _me.Teleport(Main.V(at), _me.Facing); };
+         _visit.Said += (who, text) => _talk.Add((_time, who == _visit.Me ? $"You say: {text}" : $"Somebody near you says: {text}"));
+         _visit.Paged += _hud.SetSheet; _visit.Told += text => { _hud.Flash(text); _told.Add(text); };
+-        _visit.Felt += Feel;
++        _visit.Felt += Feel; _visit.Site += Answered;
+         if (_shots != null) RunShots(_shots);
+     }
+ 
+@@ -80,7 +80,7 @@ public partial class OnlineMain : Node3D
+         AddChild(_land = new Land { Name = "Land" }); _land.Begin(_visit.Land, _houses.Kit); _land.Blocked = p => _houses.OnPlot(p, 1.5);
+         AddChild(_crowd = new Crowd { Name = "Crowd" }); AddChild(_me = new Player { Name = "Player" }); _me.Ladders = _houses.Ladders = new Ladders();
+         _houses.Take(_frame!); _land.Take(_frame!); _me.Teleport(Main.V(_visit.At)); _houses.SetPlayer(_me.Feet); _houses.MakeSolid();
+-        _rig.OnFoot = true; _rig.Jump(_me.Feet + new Vector3(0, 1.1f, 0), 24, 0.5f, false); _wait.Visible = false; _hud.Visible = true; _begun = true;
++        BeginBuild(); _rig.OnFoot = true; _rig.Jump(_me.Feet + new Vector3(0, 1.1f, 0), 24, 0.5f, false); _wait.Visible = false; _hud.Visible = true; _begun = true;
+     }
+ 
+     public override void _Process(double delta)
+@@ -101,7 +101,7 @@ public partial class OnlineMain : Node3D
+         }
+         Mates((float)delta); _train = Follow(_train, (float)delta, _me.Feet, before, _visit.Stands.Along, _me.Facing); LayOut();
+ 
+-        _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0); _houses.SetPlayer(_me.Feet);
++        Building((float)delta); _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0); _houses.SetPlayer(_me.Feet);
+         double part = Math.Min(_visit.Part, 1); float hour = _frame.Hour + (float)part;
+         _crowd.Draw(_frame, part, _time, Mathf.Clamp(_rig.Dist / 90f, 1, 4), -1, _rig.Cam.GlobalPosition, _visit.SecondsPerHour, _me.Feet, _loose, _extras);
+         _rig.SetTime(hour); _rig.Cam.Far = _rig.Dist * 7 + 9000; _houses.SetTime(hour % 24, _rig.Day); _houses.Look(_rig.Cam, (float)delta);
+@@ -205,7 +205,7 @@ public partial class OnlineMain : Node3D
+ 
+     public override void _UnhandledInput(InputEvent e)
+     {
+-        if (!_begun) return;
++        if (!_begun || !_speak.Visible && BuildInput(e)) return;
+         if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click && _visit.Stands.Arm != Arm.None) StrikeAt(click.Position);
+         else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp }) _rig.Zoom(1 / 1.12f);
+         else if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelDown }) _rig.Zoom(1.12f);
+@@ -228,7 +228,7 @@ public partial class OnlineMain : Node3D
+         async Task Snap(string name) { await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f); }
+         for (int i = 0; i < 240 && (!_begun || _mates.Count == 0) && _visit.Gone == null; i++) await Wait(0.5);
+         if (!_begun) { GD.PrintErr("online: never got in: " + _visit.Gone); GetTree().Quit(1); return; }
+-        await Wait(3); await Snap("1-met"); if (OS.GetCmdlineUserArgs().Contains("--duel")) { await Bout(Wait, Snap, lean.X > 0); return; } _visit.Say(lean.X > 0 ? "Well met. Is there work here?" : "Ask at the well."); await Wait(1); _lean = lean; var from = MyPoint; await Wait(2); await Snap("2-walking"); await Wait(2); _lean = Vector2.Zero; await Wait(2); await Snap("3-after");
++        await Wait(3); await Snap("1-met"); if (OS.GetCmdlineUserArgs().Contains("--duel")) { await Bout(Wait, Snap, lean.X > 0); return; } if (OS.GetCmdlineUserArgs().Contains("--raise")) { await Raise(Wait, Snap, lean.X > 0); return; } _visit.Say(lean.X > 0 ? "Well met. Is there work here?" : "Ask at the well."); await Wait(1); _lean = lean; var from = MyPoint; await Wait(2); await Snap("2-walking"); await Wait(2); _lean = Vector2.Zero; await Wait(2); await Snap("3-after");
+         await Errand(Wait, Snap);
+         GD.Print($"online: begun {_begun}, walked {Map.Distance(from, MyPoint):0.0} m, mates {_mates.Count}, people drawn {(_begun ? _crowd.SeenIds.Count : 0)}, said {_talk.Count}, homes {_frame?.Homes.Length}, bytes in {_visit.BytesIn}, gone {_visit.Gone ?? "no"}");
+         GetTree().Quit(_begun && _mates.Count > 0 && _visit.Gone == null ? 0 : 1);
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index 2306937..8fbb4a8 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -17,7 +17,7 @@ public readonly record struct Along(byte Led, bool Horse, bool Riding, bool Cart
+ /// <summary>Something of a player's that stands on the ground: the gear of a workshop as far as it is built, or, with no craft, a heap of grain and logs.</summary>
+ public readonly record struct Thing(Job Craft, float X, float Y, float Built, int Grain, int Logs);
+ /// <summary>How things stand with a player: what F would do here, their purse and pack, the way to a job, and what they are busy with.</summary>
+-public sealed record Standing(string Prompt, string Purse, string Way, Point To, Busy Doing, Along Along, float Swifter, Arm Arm, bool Limps);
++public sealed record Standing(string Prompt, string Purse, string Way, Point To, Busy Doing, Along Along, float Swifter, Arm Arm, bool Limps, int Planks, int Blocks);
+ 
+ /// <summary>
+ /// What a player does with the people of the land: buying, selling, jobs, beds, a stall, wood and wild food. Everything is worked out
+@@ -48,6 +48,8 @@ sealed partial class Dealings
+     public (int Id, Point At)? Killed;
+     /// <summary>The other players within reach of a hand. Set before each call.</summary>
+     public List<(int Id, Dealings Deals)> Near = new();
++    /// <summary>What the players have built, and which of the land's settlers this one is.</summary>
++    public Yards Yards = new(); public int Who = -1;
+     public bool Reading => _page != "";
+     public Busy Doing => _busy;
+ 
+@@ -105,7 +107,7 @@ sealed partial class Dealings
+         if (_toLand is { } to && (to.Holder?.Keeper != Me || Map.Distance(to.At, At) < 6)) _toLand = null;
+         string way = _toLand != null ? "your strip" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {t.Job.Count - t.Did} {Realm.Named(t.Job.What)}" : "";
+         string purse = $"{Me.Coins:N0} coins  ·  {Me.Weight} of {Me.Limit} kg{(Me.DaysHungry > 0 ? $"  ·  hungry, {Me.DaysHungry} {(Me.DaysHungry == 1 ? "day" : "days")}" : "")}{(Me.DaysDry > 0 ? Me.DaysDry == 1 ? "  ·  thirsty" : $"  ·  parched, {Me.DaysDry} days" : "")}{(Me.Health < 100 ? $"  ·  {(Me.Limps ? "badly hurt" : "hurt")}, {Me.Health} of 100" : "")}{(Me.Hooded ? "  ·  hood up" : "")}";
+-        return new(_busy != Busy.None ? "" : Look().Prompt, purse, way, _toLand?.At ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse), (float)Me.Swifter, InHand, Me.Limps);
++        return new(_busy != Busy.None ? "" : Look().Prompt, purse, way, _toLand?.At ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse), (float)Me.Swifter, InHand, Me.Limps, Me.Has(Stuff.Plank), Me.Has(Stuff.Block));
+     }
+ 
+     // ---- what takes a while ----
+@@ -186,9 +188,11 @@ sealed partial class Dealings
+     {
+         if (Near.FirstOrDefault(n => n.Id == id).Deals is not { } them) return null; Drink(); them.Drink();       // so that the land knows where both of them stand
+         if (!_realm.Beside(Me, them.Me)) return null; var lines = new List<Line>();
++        bool lets = Yards.Find(Who)?.Helpers.Contains(them.Who) == true, letsMe = Yards.Find(them.Who)?.Helpers.Contains(Who) == true;
++        lines.Add(new((lets ? "They may build on your houses, and take down what they put up themselves." : "You could let them build on your houses. They pay for what they put up, and can take down nothing of yours.") + (letsMe ? " You may build on theirs." : ""), new Knob($"{(lets ? "nohelp" : "help")}:{id}", lets ? "No more" : "Let them build", true)));
+         if (Me.Coins > 0) lines.Add(new($"You have {Coin(Me.Coins)} coins.", new long[] { 10, 100, 1000 }.Select(n => new Knob($"givecoins:{id}:{n}", $"Give {n:N0}", Me.Coins >= n)).ToArray()));
+         foreach (var w in Enum.GetValues<Ware>()) if (Me.Has(w) is > 0 and var have) lines.Add(new($"{Large(Realm.Named(w))}  ·  {have} in your pack", new[] { 1, 5, have }.Where(n => n <= have).Distinct().Select(n => new Knob($"give:{id}:{(int)w}:{n}", $"Give {n}", them.Me.RoomFor(w) > 0)).ToArray()));
+-        return new("Somebody stands before you", lines.Count == 0 ? "You have nothing to give." : "What you hand over is theirs. Nothing but their word brings anything back.", lines.ToArray());
++        return new("Somebody stands before you", lines.Count == 1 ? "You have nothing to give." : "What you hand over is theirs. Nothing but their word brings anything back.", lines.ToArray());
+     }
+ 
+     Sheet? Person(int id)
+@@ -281,6 +285,9 @@ sealed partial class Dealings
+                 bool buying = w[0] == "buyat"; var there = _realm.Booths[N(1)]; var good = (Ware)N(2);
+                 if (_realm.DealingAt(Me, there).FirstOrDefault(b => b.What == good && b.Sells == buying) is not { Count: > 0 } asked || (buying ? asked.Price > N(4) : asked.Price < N(4))) { _word = "That is no longer the price here."; break; }
+                 var (some, sum) = buying ? _realm.BuyAt(Me, there, good, N(3)) : _realm.SellAt(Me, there, good, N(3)); _word = some == 0 ? "They will not do that now." : buying ? $"{some} {Realm.Named(good)} for {sum:N0}." : $"{some} {Realm.Named(good)} sold. {sum:N0} after the market's dues."; break;
++            case "help" or "nohelp":
++                if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is not { } mate) { _word = "They are too far away."; break; } var ours = Yards.Of(Who).Helpers;
++                if (w[0] == "help" ? ours.Add(mate.Who) : ours.Remove(mate.Who)) { _word = w[0] == "help" ? "They may build with you now." : "They may not build with you any more."; mate.Say(w[0] == "help" ? "Somebody lets you build on their houses. B takes up the builder's hand." : "Somebody no longer lets you build on their houses."); Yards.Version++; } break;
+             case "give" or "givecoins":
+                 if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is not { } other) { _word = "They are too far away."; break; }
+                 string gift = w[0] == "give" ? _realm.Give(Me, other.Me, (Ware)N(2), N(3)) is > 0 and var gave ? $"{gave} {Realm.Named((Ware)N(2))}" : "" : _realm.GiveCoins(Me, other.Me, N(2)) is > 0 and var coin ? $"{coin:N0} coins" : "";
+diff --git a/src/LivingWorld.Net/Host.cs b/src/LivingWorld.Net/Host.cs
+index b560a3d..daf893d 100644
+--- a/src/LivingWorld.Net/Host.cs
++++ b/src/LivingWorld.Net/Host.cs
+@@ -15,6 +15,8 @@ public sealed class HostOptions
+     public double SaveEvery = 300;
+     /// <summary>What a player who is killed by another lets fall. Change it here, or with --falls everything, goods or nothing.</summary>
+     public Falls Falls = Falls.Everything;
++    /// <summary>True if building by hand takes nothing from the pack. For trying things out.</summary>
++    public bool FreeBuilding;
+ }
+ 
+ /// <summary>
+@@ -36,6 +38,8 @@ public sealed partial class Host : IDisposable
+         public required string Secret; public required Dealings Deals;
+         public Standing? Stood; public string? Shown; public Thing[] Laid = Array.Empty<Thing>(); public required Brawl Brawl; public float? Blow; public bool SawMovers; public int MoversSaid;
+         public double PagedAt, Asks = 10; public readonly Queue<string> Wants = new();
++        /// <summary>Which of the land's settlers they are, what they have asked of the builder's hand, what they have put up on this visit, and what they have been told stands.</summary>
++        public required int Who; public double Hands = 12; public readonly Queue<Wish> Wishes = new(); public readonly List<(Yard Yard, Lot Lot, Laid Piece)> Built = new(); public readonly Dictionary<Lot, (int Keeper, int Version, bool May)> Shows = new();
+     }
+ 
+     readonly HostOptions _o; readonly Action<string> _log; readonly NetManager _net; readonly EventBasedNetListener _ears = new();
+@@ -71,7 +75,7 @@ public sealed partial class Host : IDisposable
+         };
+         _ears.PeerConnectedEvent += Come; _ears.PeerDisconnectedEvent += (p, why) => { _knocked.Remove(p); if (_guests.Remove(p, out var g)) { Leaves(g); _log($"Player {g.Id} has left ({why.Reason}). {_guests.Count} here."); } };
+         _ears.NetworkReceiveEvent += (p, from, _, _) => { try { Hear(p, from); } catch (Exception e) { _log($"A message made no sense, so its sender is out: {e.Message}"); p.Disconnect(); } };
+-        Remember(); if (!_net.Start(_o.Port)) throw new InvalidOperationException($"Port {_o.Port} is taken. Is a server running already?");
++        Remember(); RememberBuilt(); if (!_net.Start(_o.Port)) throw new InvalidOperationException($"Port {_o.Port} is taken. Is a server running already?");
+         _log($"{Realm.People} people in {_now.Places.Length} places. Listening on port {Port}. An hour lasts {_o.SecondsPerHour:0.#} seconds.");
+     }
+     static void Refuse(ConnectionRequest r, string why) { var w = new NetDataWriter(); w.Put(why); r.Reject(w); }
+@@ -94,7 +98,7 @@ public sealed partial class Host : IDisposable
+             else _part = 1;
+         }
+         foreach (var g in _guests.Values) if (!g.Brawl.Fray.Swinging) g.Leave = Math.Min(g.Leave + delta * Protocol.Fastest * (1 + (g.Stood?.Swifter ?? 0)) * 1.1, 12);
+-        See(delta); SendMovers();
++        See(delta); SendMovers(); ShowBuilt();
+         if (_time >= _nearAt + 0.1) { _nearAt = _time; foreach (var g in _guests.Values) SendNear(g); }
+         if (_time >= _peopleAt + 0.5) { _peopleAt = _time; foreach (var g in _guests.Values) { TellOfPeople(g, _now, _part); if (_hasReady) TellOfPeople(g, _ready, 0); } }
+         if (_o.File != null && _time >= _savedAt + _o.SaveEvery && _next == null && _saving is not { IsCompleted: false }) { _savedAt = _time; Save(false); }
+@@ -105,7 +109,7 @@ public sealed partial class Host : IDisposable
+     void Come(NetPeer peer)
+     {
+         var g = Enter(peer, ++_ids); _guests[peer] = g;
+-        var w = new NetDataWriter(); w.Put((byte)Tells.Welcome); w.Put(g.Id); w.Put(_o.Seed); w.Put((float)_o.SecondsPerHour); w.Put((float)g.At.X); w.Put((float)g.At.Y); w.Put(Protocol.HourOf(_now)); w.Put((float)_part);
++        var w = new NetDataWriter(); w.Put((byte)Tells.Welcome); w.Put(g.Id); w.Put(g.Who); w.Put(_o.Seed); w.Put((float)_o.SecondsPerHour); w.Put((float)g.At.X); w.Put((float)g.At.Y); w.Put(Protocol.HourOf(_now)); w.Put((float)_part);
+         Send(g, w); Send(g, Protocol.PackGround(Realm.Land));
+         SendHour(g, _now); TellOfPeople(g, _now, _part); if (_hasReady) { SendHour(g, _ready); TellOfPeople(g, _ready, 0); }
+         _log($"Player {g.Id} has come, near {_now.Places.OrderBy(p => Map.Distance(p.Centre, g.At)).First().Name}. {_guests.Count} here.");
+@@ -135,8 +139,8 @@ public sealed partial class Host : IDisposable
+                 if (puts != g.Puts || g.Brawl.Rooted(_time)) return;       // sent before they knew that they had been put back, or struck down
+                 if (!double.IsFinite(at.X) || !double.IsFinite(at.Y) || !float.IsFinite(up) || !float.IsFinite(facing) || gait > Gait.Climb) throw new InvalidDataException("nowhere");
+                 double far = Map.Distance(at, g.At); g.Leave -= far;
+-                // Walls are not known here yet, only how far anybody can go and where the deep water is.
+-                if (g.Leave < 0 || Protocol.Deep(Realm.Land, _now, at) && !Protocol.Deep(Realm.Land, _now, g.At)) { g.Leave = Math.Max(g.Leave + far, 0); g.Puts++; PutBack++; var w = new NetDataWriter(); w.Put((byte)Tells.Put); w.Put(g.Puts); w.Put((float)g.At.X); w.Put((float)g.At.Y); Send(g, w); return; }
++                // Known here: how far anybody can go, where the deep water is, and the walls that players have built. The town's own houses are not known well enough to put anybody back.
++                if (g.Leave < 0 || Protocol.Deep(Realm.Land, _now, at) && !Protocol.Deep(Realm.Land, _now, g.At) || _yards.Between(g.At, at, Math.Min(up, g.Up), false)) { g.Leave = Math.Max(g.Leave + far, 0); g.Puts++; PutBack++; var w = new NetDataWriter(); w.Put((byte)Tells.Put); w.Put(g.Puts); w.Put((float)g.At.X); w.Put((float)g.At.Y); Send(g, w); return; }
+                 g.At = at; g.Up = Math.Clamp(up, 0, 40); g.Facing = facing; g.Gait = gait; return;
+             case Asks.Say:
+                 string text = from.GetString(Protocol.SayAtMost * 2).Trim(); if (text.Length == 0 || text.Length > Protocol.SayAtMost || _time < g.SaidAt + 0.5) return; g.SaidAt = _time;
+@@ -147,6 +151,7 @@ public sealed partial class Host : IDisposable
+                 // Nobody presses more than this many buttons in a second. What is asked for is seen to in Step, in the order it came.
+                 string what = from.GetString(Protocol.DoAtMost); if (what.Length == 0 || g.Asks < 1 || g.Wants.Count >= 8) return; g.Asks--; g.Wants.Enqueue(what); return;
+             case Asks.Strike: Strike(g, from.GetFloat()); return;
++            case Asks.Hand: HearHand(g, from); return;
+             case Asks.Guard: g.Brawl.Guards = from.GetBool(); return;
+             default: throw new InvalidDataException("nothing we know");
+         }
+@@ -193,7 +198,7 @@ public sealed partial class Host : IDisposable
+         if (_o.File == null) return;
+         if (wait) { _saving?.Wait(); if (_next != null) { _ready = _next.GetAwaiter().GetResult(); _next = null; _hasReady = true; } }
+         byte[] all; lock (_gate) all = Keeping.Write(new Kept { Land = _frames, Shown = _now, Ahead = _hasReady ? _ready : null, Part = _part, Seed = _o.Seed });
+-        string file = _o.File, book = Book(); _saving = Task.Run(() => { Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!); Keeping.Save(all, file); File.WriteAllText(file + ".players.new", book); File.Move(file + ".players.new", file + ".players", true); });
++        string file = _o.File, book = Book(), deeds = Deeds(); _saving = Task.Run(() => { Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(file))!); Keeping.Save(all, file); File.WriteAllText(file + ".players.new", book); File.Move(file + ".players.new", file + ".players", true); File.WriteAllText(file + ".built.new", deeds); File.Move(file + ".built.new", file + ".built", true); });
+         _saving.ContinueWith(t => _log("The land could not be saved: " + t.Exception!.InnerException?.Message), TaskContinuationOptions.OnlyOnFaulted);
+         if (wait) { _saving.Wait(); _log("The land is saved."); }
+     }
+diff --git a/src/LivingWorld.Net/HostFray.cs b/src/LivingWorld.Net/HostFray.cs
+index 91fdfc3..c3a9c1e 100644
+--- a/src/LivingWorld.Net/HostFray.cs
++++ b/src/LivingWorld.Net/HostFray.cs
+@@ -49,14 +49,15 @@ public sealed partial class Host
+ 
+     // ---- what stands in the way ----
+ 
+-    /// <summary>Whether a spot is inside a building, as the people of the land know it when they look for a way round.</summary>
+-    bool Solid(Point p) { foreach (var s in Realm.Places) if (Math.Abs(s.Centre.X - p.X) < 700 && Math.Abs(s.Centre.Y - p.Y) < 700 && s.Streets.Knows(p) && !s.Streets.Open(p)) return true; return false; }
++    /// <summary>Whether a spot is inside a building of the land's own people, as they know it when they look for a way round. What players build is known wall by wall.</summary>
++    bool Solid(Point p) { foreach (var s in Realm.Places) if (Math.Abs(s.Centre.X - p.X) < 700 && Math.Abs(s.Centre.Y - p.Y) < 700 && s.Streets.Knows(p) && !s.Streets.Open(p)) return Realm.BuiltBy(p) == null; return false; }
+     /// <summary>Metres of building between two spots.</summary>
+     double Through(Point a, Point b) { double d = Map.Distance(a, b); int n = Math.Max(1, (int)Math.Ceiling(d / 0.25)), hit = 0; for (int i = 0; i <= n; i++) if (Solid(Map.Between(a, b, i / (double)n))) hit++; return d * hit / (n + 1); }
+     /// <summary>A troll or a club gets no farther into a house than its doorway.</summary>
+-    bool Open(Point a, Point b) => Through(a, b) < 0.9;
++    bool Open(Point a, Point b) => Open(a, b, 0);
++    bool Open(Point a, Point b, double up) => !_yards.Between(a, b, up, true) && Through(a, b) < 0.9;
+     /// <summary>Between two people: not through a house. Two who are in the same one can get at each other.</summary>
+-    bool Between(Point a, Point b) => Open(a, b) || Solid(a) && Solid(b) && Map.Distance(a, b) < 4;
++    bool Between(Point a, Point b, double up = 0) => Open(a, b, up) || Solid(a) && Solid(b) && Map.Distance(a, b) < 4 && !_yards.Between(a, b, up, true);
+ 
+     // ---- what a player asks ----
+ 
+@@ -121,7 +122,7 @@ public sealed partial class Host
+         foreach (var o in _guests.Values)
+         {
+             if (o == g) continue; double d = Map.Distance(o.At, g.At);
+-            if (o.Brawl.DownAt < 0 && d < least && Math.Abs(o.Up - g.Up) < OutOfReach && Ahead(g.At, toward, o.At, with.Reach, Combat.StrikeArc) && Between(g.At, o.At)) { least = d; hit = o; troll = -1; }
++            if (o.Brawl.DownAt < 0 && d < least && Math.Abs(o.Up - g.Up) < OutOfReach && Ahead(g.At, toward, o.At, with.Reach, Combat.StrikeArc) && Between(g.At, o.At, Math.Min(g.Up, o.Up))) { least = d; hit = o; troll = -1; }
+             foreach (var f in o.Brawl.Fray.Foes) if (Map.Distance(f.At, g.At) is var e && e < least && g.Up < OutOfReach && Ahead(g.At, toward, f.At, with.Reach, Combat.StrikeArc) && Open(g.At, f.At)) { least = e; hit = o; troll = f.Id; }
+         }
+         if (hit == null) return;
+diff --git a/src/LivingWorld.Net/HostPeople.cs b/src/LivingWorld.Net/HostPeople.cs
+index 5852cca..7a93a6f 100644
+--- a/src/LivingWorld.Net/HostPeople.cs
++++ b/src/LivingWorld.Net/HostPeople.cs
+@@ -26,7 +26,7 @@ public sealed partial class Host
+             else { who = Realm.Settle(NewcomersCoins); at = Arrival(); }
+             who.Lodges = false; who.ComeRound();       // if they left while they lay there
+         }
+-        return new Guest { Peer = peer, Id = id, At = at, Secret = secret, Deals = new Dealings(_frames, who), Brawl = new Brawl { Fray = new Fray(who) } };
++        int self = Realm.Settlers.ToList().IndexOf(who); return new Guest { Peer = peer, Id = id, Who = self, At = at, Secret = secret, Deals = new Dealings(_frames, who) { Yards = _yards, Who = self }, Brawl = new Brawl { Fray = new Fray(who) } };
+     }
+ 
+     /// <summary>Whoever is away is taken to have found bed and board: nobody starves or freezes because they went to work.</summary>
+@@ -45,8 +45,8 @@ public sealed partial class Host
+     /// <summary>Does what the players have asked for, and five times a second tells them how they stand.</summary>
+     void See(double delta)
+     {
+-        foreach (var g in _guests.Values) g.Asks = Math.Min(10, g.Asks + delta * 8);
+-        _owed = Math.Min(_owed + delta, 0.5); bool look = _time >= _seenAt + 0.2, fight = _owed >= 1 / 60.0; if (!look && !fight && _guests.Values.All(g => g.Wants.Count == 0)) return;
++        foreach (var g in _guests.Values) { g.Asks = Math.Min(10, g.Asks + delta * 8); g.Hands = Math.Min(12, g.Hands + delta * 12); }
++        _owed = Math.Min(_owed + delta, 0.5); bool look = _time >= _seenAt + 0.2, fight = _owed >= 1 / 60.0; if (!look && !fight && _guests.Values.All(g => g.Wants.Count == 0 && g.Wishes.Count == 0)) return;
+         // If the coming hour is being worked out this moment, it waits for the next step rather than hold up everybody's feet.
+         if (!Monitor.TryEnter(_gate)) return;
+         try
+@@ -57,11 +57,11 @@ public sealed partial class Host
+             foreach (var g in _guests.Values) { g.Deals.At = g.At; g.Deals.Near = _guests.Values.Where(o => o != g && !o.Brawl.Rooted(_time) && Map.Distance(o.At, g.At) < Realm.HandsReach).Select(o => (o.Id, o.Deals)).ToList(); }
+             foreach (var g in _guests.Values)
+             {
+-                var d = g.Deals; d.At = g.At; d.Now = _now; d.Part = _part; d.InHand = g.Brawl.Arm; bool did = g.Wants.Count > 0; if (!did && !look) continue;
++                var d = g.Deals; d.At = g.At; d.Now = _now; d.Part = _part; d.InHand = g.Brawl.Arm; Build(g); bool did = g.Wants.Count > 0; if (!did && !look) continue;
+                 while (g.Wants.TryDequeue(out var what)) if (what == "arm") NextArm(g); else if (!g.Brawl.Rooted(_time)) { d.Do(what, _time); if (d.Killed is { } k) { d.Killed = null; Dies(k.Id, k.At, g.Facing, true); } }
+                 d.Goes(_time);
+                 if (did || d.Reading && _time >= g.PagedAt + 1 || !d.Reading && g.Shown != null) ShowPage(g);
+-                var s = d.Stands(); if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); w.Put((byte)s.Arm); w.Put(s.Limps); Send(g, w); }
++                var s = d.Stands(); if (s != g.Stood) { g.Stood = s; var w = new NetDataWriter(); w.Put((byte)Tells.Stands); w.Put(s.Prompt); w.Put(s.Purse); w.Put(s.Way); w.Put((float)s.To.X); w.Put((float)s.To.Y); w.Put((byte)s.Doing); w.Put(s.Along.Led); w.Put(s.Along.Flags); w.Put(s.Swifter); w.Put((byte)s.Arm); w.Put(s.Limps); w.Put(s.Planks); w.Put(s.Blocks); Send(g, w); }
+                 if (d.Word() is { } word) { var w = new NetDataWriter(); w.Put((byte)Tells.Word); w.Put(word); Send(g, w); }
+             }
+         }
+diff --git a/src/LivingWorld.Net/HostYards.cs b/src/LivingWorld.Net/HostYards.cs
+new file mode 100644
+index 0000000..89f1a4c
+--- /dev/null
++++ b/src/LivingWorld.Net/HostYards.cs
+@@ -0,0 +1,105 @@
++using System.IO.Compression;
++using System.Text.Json;
++using LiteNetLib.Utils;
++using LivingWorld.Sim;
++namespace LivingWorld.Net;
++
++/// <summary>What a player's game asks of the builder's hand.</summary>
++enum Hand : byte { Put, Take, Undo, May }
++
++// What the players build by hand. A game says which piece it would like where; whether it can stand there, whether it is paid for and
++// what comes of it is worked out here, by the same rules as when somebody plays alone (Building.cs, RealmBuilt.cs).
++public sealed partial class Host
++{
++    readonly record struct Wish(Hand Hand, int Yard, int Piece, float X, float Z, int Floor, int Turns);
++    /// <summary>How far off what is built is told of. A house is seen from farther away than a face.</summary>
++    const double SeesBuilt = 700;
++
++    readonly Yards _yards = new(); double _yardsAt; string? _yardsKept; int _keptVersion = -1;
++
++    void HearHand(Guest g, NetDataReader from)
++    {
++        var w = new Wish((Hand)from.GetByte(), from.GetInt(), from.GetUShort(), from.GetFloat(), from.GetFloat(), from.GetByte(), from.GetByte());
++        if (w.Hand > Hand.May || w.Piece >= Yards.Names.Length || !float.IsFinite(w.X) || !float.IsFinite(w.Z) || Math.Abs(w.X) > 20_000 || Math.Abs(w.Z) > 20_000 || w.Floor > Lots.TopFloor) throw new InvalidDataException("no such piece");
++        if (g.Hands < 1 || g.Wishes.Count >= 16) return; g.Hands--; g.Wishes.Enqueue(w);
++    }
++
++    /// <summary>What the builders have asked for since the last look. The gate is held.</summary>
++    void Build(Guest g)
++    {
++        while (g.Wishes.TryDequeue(out var w))
++        {
++            // Whoever is not let build there has the ground looked at for a yard of their own.
++            var yard = _yards.Find(w.Yard) is { } y && y.Lets(g.Who) ? y : _yards.Of(g.Who);
++            if (w.Hand == Hand.May) { string why = Realm.WhyNotBuild(Realm.Settlers[yard.Keeper], new(w.X, -w.Z)) ?? ""; var to = new NetDataWriter(); to.Put((byte)Tells.Site); to.Put(w.X); to.Put(w.Z); to.Put(why); Send(g, to); continue; }
++            if (g.Brawl.Rooted(_time)) continue;
++            string? said = w.Hand switch { Hand.Put => PutUp(g, yard, w), Hand.Take => TakeDown(g, yard, w), _ => TakeBack(g) }; if (said != null) g.Deals.Say(said);
++        }
++    }
++
++    string? PutUp(Guest g, Yard yard, Wish w)
++    {
++        var part = Lots.PartOf(Yards.Names[w.Piece])!; var aim = yard.Lots.AimAt(part, w.X, w.Z, w.Floor, w.Turns); part = aim.Part; var at = new Point(aim.X, -aim.Z); var me = g.Deals.Me;
++        if (Map.Distance(at, g.At) > Yards.Reach + Yards.Slack) return "Too far away. Walk closer.";
++        if (yard.Lots.Refusal(aim) is { } refusal) return refusal;
++        if (Realm.WhyNotBuild(Realm.Settlers[yard.Keeper], at) is { } why) return why;
++        if (_guests.Values.Any(o => o != g && Yards.Through(aim, o.At, o.Up))) return "Somebody is standing in the way.";
++        if (yard.Lots.Count >= Yards.MostPieces) return "You have as much standing as one person can keep up.";
++        if (!_o.FreeBuilding && !me.PutUp(part)) return $"{part.Label} takes {part.Planks} planks and {part.Blocks} blocks, and you carry {me.Has(Stuff.Plank)} and {me.Has(Stuff.Block)}.";
++        yard.Lots.Put(aim, !_o.FreeBuilding); var lot = aim.Lot ?? yard.Lots.All[^1]; var piece = lot.Pieces[^1];
++        if (g.Who != yard.Keeper) yard.By[(lot.X, lot.Z, piece)] = g.Who; g.Built.Add((yard, lot, piece)); if (g.Built.Count > 200) g.Built.RemoveAt(0);
++        Built(yard, lot); return null;
++    }
++
++    string? TakeDown(Guest g, Yard yard, Wish w)
++    {
++        if (yard.Lots.Near(w.X, w.Z, w.Floor) is not { } found) return null; if (Map.Distance(new(found.Lot.X + found.Piece.X, -(found.Lot.Z + found.Piece.Z)), g.At) > Yards.Reach + Yards.Slack) return "Too far away. Walk closer.";
++        return Remove(g, yard, found.Lot, found.Piece) ? null : "You did not put that up. Whoever it belongs to can take it down.";
++    }
++    /// <summary>Takes down what this player put up last and still stands.</summary>
++    string? TakeBack(Guest g)
++    {
++        while (g.Built.Count > 0)
++        {
++            var (yard, lot, piece) = g.Built[^1]; if (!lot.Pieces.Contains(piece) || !yard.Lets(g.Who)) { g.Built.RemoveAt(g.Built.Count - 1); continue; }
++            if (Map.Distance(new(lot.X + piece.X, -(lot.Z + piece.Z)), g.At) > Yards.Reach + Yards.Slack) return "What you put up last is too far away. Walk closer."; g.Built.RemoveAt(g.Built.Count - 1); Remove(g, yard, lot, piece); return null;
++        }
++        return "Nothing of yours is left to take back.";
++    }
++    bool Remove(Guest g, Yard yard, Lot lot, Laid piece)
++    {
++        var key = (lot.X, lot.Z, piece); if (g.Who != yard.Keeper && yard.By.GetValueOrDefault(key, -1) != g.Who || !yard.Lots.Take(lot, piece)) return false;
++        yard.By.Remove(key); if (piece.Paid && Lots.PartOf(piece.Piece) is { } part) g.Deals.Me.TakeDown(part); Built(yard, lot); return true;
++    }
++    void Built(Yard yard, Lot lot) { _yards.Changed(lot); _yards.Version++; _yardsAt = 0; Realm.SetBuilt(Realm.Settlers[yard.Keeper], Yards.Ground(yard)); }
++
++    /// <summary>Tells each player of what stands near them and has changed since they were last told.</summary>
++    void ShowBuilt()
++    {
++        if (_time < _yardsAt) return; _yardsAt = _time + 1; var stands = new HashSet<Lot>();
++        foreach (var y in _yards.All) stands.UnionWith(y.Lots.All);
++        foreach (var g in _guests.Values)
++        {
++            List<(Yard? Yard, Lot Lot, int Of, bool May)>? fresh = null;
++            foreach (var y in _yards.All)
++            {
++                bool may = y.Lets(g.Who);
++                foreach (var lot in y.Lots.All) if (Map.Distance(new(lot.X, -lot.Z), g.At) < SeesBuilt && (!g.Shows.TryGetValue(lot, out var had) || had != (y.Keeper, lot.Version, may))) { g.Shows[lot] = (y.Keeper, lot.Version, may); (fresh ??= new()).Add((y, lot, y.Keeper, may)); }
++            }
++            foreach (var (lot, had) in g.Shows) if (!stands.Contains(lot)) (fresh ??= new()).Insert(0, (null, lot, had.Keeper, false)); if (fresh == null) continue;
++            foreach (var x in fresh) if (x.Yard == null) g.Shows.Remove(x.Lot);
++            var bytes = new MemoryStream(); bytes.WriteByte((byte)Tells.Built);
++            using (var zip = new BrotliStream(bytes, CompressionLevel.Fastest, true)) using (var to = new BinaryWriter(new BufferedStream(zip, 1 << 14))) { to.Write(fresh.Count); foreach (var x in fresh) Yards.Write(to, x.Of, x.May, x.Lot, x.Yard == null); }
++            Send(g, bytes.ToArray());
++        }
++    }
++
++    string Deeds() { if (_keptVersion != _yards.Version || _yardsKept == null) { _yardsKept = _yards.Save(); _keptVersion = _yards.Version; } return _yardsKept; }
++    void RememberBuilt()
++    {
++        string file = _o.File + ".built"; if (_o.File == null || !File.Exists(file)) return;
++        try { _yards.Load(File.ReadAllText(file), Realm.Settlers.Count); }
++        catch (Exception e) when (e is JsonException or NullReferenceException) { File.Copy(file, file + ".unreadable", true); _log($"What was built could not be read. The file is kept as {file}.unreadable."); return; }
++        foreach (var y in _yards.All) Realm.SetBuilt(Realm.Settlers[y.Keeper], Yards.Ground(y));
++    }
++}
+diff --git a/src/LivingWorld.Net/Protocol.cs b/src/LivingWorld.Net/Protocol.cs
+index 51938e7..79a234f 100644
+--- a/src/LivingWorld.Net/Protocol.cs
++++ b/src/LivingWorld.Net/Protocol.cs
+@@ -4,9 +4,9 @@ using LivingWorld.Sim;
+ namespace LivingWorld.Net;
+ 
+ /// <summary>What the server tells a player's game.</summary>
+-enum Tells : byte { Welcome, Ground, Hour, Walkers, Near, Put, Heard, Stands, Page, Word, Things, Movers, Blow }
++enum Tells : byte { Welcome, Ground, Hour, Walkers, Near, Put, Heard, Stands, Page, Word, Things, Movers, Blow, Built, Site }
+ /// <summary>What a player's game tells the server. It may ask for anything; the server decides.</summary>
+-enum Asks : byte { At, Say, Do, Strike, Guard }
++enum Asks : byte { At, Say, Do, Strike, Guard, Hand }
+ 
+ /// <summary>How somebody is moving, for others to see.</summary>
+ public enum Gait : byte { Stand, Walk, Run, Climb }
+@@ -23,7 +23,7 @@ public static class Protocol
+     /// <summary>The fastest anybody goes on foot, in metres a second, as the game has it.</summary>
+     public const double Fastest = 7.5;
+     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
+-    const int Version = 4;
++    const int Version = 5;
+ 
+     /// <summary>
+     /// The parts of an hour that everybody is sent, wherever they are. What is left out on purpose: the people (each player gets
+@@ -94,7 +94,7 @@ public static class Protocol
+         var lines = new Line[n]; for (int i = 0; i < n; i++) { string text = from.ReadString(); var knobs = new Knob[from.ReadByte()]; for (int k = 0; k < knobs.Length; k++) knobs[k] = new(from.ReadString(), from.ReadString(), from.ReadBoolean()); lines[i] = new(text, knobs); }
+         return new(title, note, lines);
+     }
+-    static MemoryStream Open(ReadOnlyMemory<byte> packed)
++    internal static MemoryStream Open(ReadOnlyMemory<byte> packed)
+     {
+         var all = new MemoryStream(); using (var zip = new BrotliStream(new MemoryStream(packed.ToArray()), CompressionMode.Decompress)) zip.CopyTo(all); all.Position = 0; return all;
+     }
+diff --git a/src/LivingWorld.Net/Visit.cs b/src/LivingWorld.Net/Visit.cs
+index 162ef2d..ae8944b 100644
+--- a/src/LivingWorld.Net/Visit.cs
++++ b/src/LivingWorld.Net/Visit.cs
+@@ -24,7 +24,7 @@ public sealed class Visit : IDisposable
+     public event Action<Frame>? Turned; public event Action<Point>? Put; public event Action<int, string>? Said;
+ 
+     /// <summary>What the server last said of us: what F does here, our purse, the way to a job; and the page it has open for us, or null.</summary>
+-    public Standing Stands { get; private set; } = new("", "", "", default, Busy.None, default, 0, Arm.None, false); public Sheet? Page { get; private set; }
++    public Standing Stands { get; private set; } = new("", "", "", default, Busy.None, default, 0, Arm.None, false, 0, 0); public Sheet? Page { get; private set; }
+     /// <summary>Workshops and heaps of the players' within sight.</summary>
+     public Thing[] Things { get; private set; } = Array.Empty<Thing>();
+     /// <summary>The page has changed, or closed; the server has something to tell us.</summary>
+@@ -35,6 +35,26 @@ public sealed class Visit : IDisposable
+     /// <summary>Something has happened to our own body.</summary>
+     public event Action<Blow>? Felt;
+ 
++    /// <summary>Everything built by hand near us: whose yard it is in, and whether we may build on it. The number goes up when it changes. A lot is a new one each time it has changed.</summary>
++    public IReadOnlyDictionary<(int Yard, int X, int Z), (bool May, Lot Lot)> Built => _built; public int BuiltVersion { get; private set; } readonly Dictionary<(int Yard, int X, int Z), (bool May, Lot Lot)> _built = new();
++    /// <summary>The number of our own yard.</summary>
++    public int Who { get; private set; } = -1;
++    /// <summary>The land's answer to whether a spot may be built on: where, and why not, or nothing.</summary>
++    public event Action<float, float, string>? Site;
++
++    /// <summary>Asks for a piece to be put up in a yard, aimed at a spot (metres east and south) as the builder's hand points.</summary>
++    public void PutUp(int yard, string piece, float x, float z, int floor, int turns) => Ask(Hand.Put, yard, Array.IndexOf(Yards.Names, piece), x, z, floor, turns);
++    /// <summary>Asks for the piece nearest to a spot on a floor to come down.</summary>
++    public void TakeDown(int yard, float x, float z, int floor) => Ask(Hand.Take, yard, 0, x, z, floor, 0);
++    /// <summary>Asks for what we put up last to come down again.</summary>
++    public void TakeBack() => Ask(Hand.Undo, 0, 0, 0, 0, 0, 0);
++    /// <summary>Asks whether a spot may be built on. The answer comes as <see cref="Site"/>.</summary>
++    public void AskSite(int yard, float x, float z) => Ask(Hand.May, yard, 0, x, z, 0, 0);
++    void Ask(Hand hand, int yard, int piece, float x, float z, int floor, int turns)
++    {
++        if (piece < 0) return; var w = new NetDataWriter(); w.Put((byte)Asks.Hand); w.Put((byte)hand); w.Put(yard); w.Put((ushort)piece); w.Put(x); w.Put(z); w.Put((byte)floor); w.Put((byte)((turns % 8 + 8) % 8)); _peer?.Send(w, DeliveryMethod.ReliableOrdered);
++    }
++
+     /// <param name="secret">What this player is known by on this server, from one visit to the next. Whoever has it is them. Leave it out to come as a stranger.</param>
+     public Visit(string host, int port = Protocol.Port, string? secret = null)
+     {
+@@ -88,7 +108,7 @@ public sealed class Visit : IDisposable
+         switch (kind)
+         {
+             case Tells.Welcome:
+-                Me = from.GetInt(); int seed = from.GetInt(); SecondsPerHour = from.GetFloat(); At = new Point(from.GetFloat(), from.GetFloat()); _hour = from.GetLong(); Part = from.GetFloat();
++                Me = from.GetInt(); Who = from.GetInt(); int seed = from.GetInt(); SecondsPerHour = from.GetFloat(); At = new Point(from.GetFloat(), from.GetFloat()); _hour = from.GetLong(); Part = from.GetFloat();
+                 Land = new Land(seed);
+                 return;
+             case Tells.Ground: Protocol.UnpackGround(Land, from.GetRemainingBytesMemory()); return;
+@@ -108,7 +128,7 @@ public sealed class Visit : IDisposable
+                 else if (on > _hour && _hours.ContainsKey(on) && Now != null) { foreach (long old in _hours.Keys.Where(h => h < on).ToList()) { _hours.Remove(old); _people.Remove(old); } _hour = on; Part = part; Turn(_hours[on]); }
+                 return;
+             case Tells.Put: _puts = from.GetInt(); At = new Point(from.GetFloat(), from.GetFloat()); Put?.Invoke(At); return;
+-            case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat(), (Arm)from.GetByte(), from.GetBool()); return;
++            case Tells.Stands: Stands = new(from.GetString(), from.GetString(), from.GetString(), new Point(from.GetFloat(), from.GetFloat()), (Busy)from.GetByte(), Along.Of(from.GetByte(), from.GetByte()), from.GetFloat(), (Arm)from.GetByte(), from.GetBool(), from.GetInt(), from.GetInt()); return;
+             case Tells.Things: var things = new Thing[from.GetByte()]; for (int i = 0; i < things.Length; i++) things[i] = new((Job)from.GetShort(), from.GetFloat(), from.GetFloat(), from.GetFloat(), from.GetInt(), from.GetInt()); Things = things; return;
+             case Tells.Page: Page = Protocol.UnpackPage(from.GetRemainingBytesMemory()); Paged?.Invoke(Page); return;
+             case Tells.Movers:
+@@ -116,6 +136,10 @@ public sealed class Visit : IDisposable
+                 for (int i = 0; i < loose.Length; i++) loose[i] = new(from.GetInt(), (Look)from.GetByte(), (Job)from.GetByte(), (Arm)from.GetByte(), from.GetFloat(), from.GetFloat(), from.GetFloat(), (Act)from.GetByte(), from.GetFloat());
+                 Movers = loose; return;
+             case Tells.Blow: Felt?.Invoke((Blow)from.GetByte()); return;
++            case Tells.Built:
++                using (var lots = new BinaryReader(Protocol.Open(from.GetRemainingBytesMemory()))) for (int i = lots.ReadInt32(); i > 0; i--) { var (yard, may, lot) = Yards.Read(lots); if (lot.Pieces.Count == 0) _built.Remove((yard, lot.X, lot.Z)); else _built[(yard, lot.X, lot.Z)] = (may, lot); }
++                BuiltVersion++; return;
++            case Tells.Site: Site?.Invoke(from.GetFloat(), from.GetFloat(), from.GetString()); return;
+             case Tells.Word: Told?.Invoke(from.GetString()); return;
+             case Tells.Heard: int who = from.GetInt(); Said?.Invoke(who, from.GetString(Protocol.SayAtMost * 2)); return;
+         }
+diff --git a/src/LivingWorld.Net/Yards.cs b/src/LivingWorld.Net/Yards.cs
+new file mode 100644
+index 0000000..b9dc73b
+--- /dev/null
++++ b/src/LivingWorld.Net/Yards.cs
+@@ -0,0 +1,133 @@
++using System.Numerics;
++using System.Text.Json;
++using LivingWorld.Sim;
++namespace LivingWorld.Net;
++
++/// <summary>All that one player has built by hand, and who else may build on it.</summary>
++sealed class Yard
++{
++    /// <summary>Which of the land's settlers it belongs to.</summary>
++    public required int Keeper; public Lots Lots = new();
++    /// <summary>Those the keeper lets build here. They pay for what they put up, and may take down only that.</summary>
++    public readonly HashSet<int> Helpers = new();
++    /// <summary>Who put up what was not put up by the keeper.</summary>
++    public readonly Dictionary<(int X, int Z, Laid Piece), int> By = new();
++    public bool Lets(int who) => who == Keeper || Helpers.Contains(who);
++}
++
++/// <summary>A wall somebody has built, where it really stands once its house has bent. On the map, with the heights it stands between.</summary>
++sealed record BuiltWall(Lot Lot, Point A, Point B, double Bottom, double Top)
++{
++    /// <summary>Whether going from one spot to another goes through it. At its ends it gives way a little, unless another wall goes on from there.</summary>
++    public bool Crosses(Point from, Point to)
++    {
++        double rx = to.X - from.X, ry = to.Y - from.Y, sx = B.X - A.X, sy = B.Y - A.Y, over = rx * sy - ry * sx; if (Math.Abs(over) < 1e-9) return false;
++        double t = ((A.X - from.X) * sy - (A.Y - from.Y) * sx) / over, u = ((A.X - from.X) * ry - (A.Y - from.Y) * rx) / over; return t is >= 0 and <= 1 && u is >= 0 and <= 1;
++    }
++    public double Off(Point p) { double dx = B.X - A.X, dy = B.Y - A.Y, t = Math.Clamp(((p.X - A.X) * dx + (p.Y - A.Y) * dy) / Math.Max(1e-9, dx * dx + dy * dy), 0, 1); return Map.Distance(p, new(A.X + t * dx, A.Y + t * dy)); }
++}
++
++/// <summary>Everything the players have built, whose it is, and where its walls are.</summary>
++sealed class Yards
++{
++    /// <summary>How far from their feet a player can build, as the game has it, and a little for the line between.</summary>
++    public const double Reach = 14, Slack = 2;
++    /// <summary>More than this one player cannot have standing: some pieces cost nothing.</summary>
++    public const int MostPieces = 4000;
++    // As the view stands and bends a hand-built house (Houses.Footing, Built.Bend), and as tall as somebody is over what they can step on (Player).
++    const float Footing = 0.16f, HalfWidth = 10, Eaves = 8 * Lots.Storey; const double Steps = 0.6, Tall = 1.3;
++    /// <summary>Walls give way this much at an end where nothing goes on, and at a corner, so that nobody who went round is taken to have gone through.</summary>
++    const double FreeEnd = 0.35, Corner = 0.15;
++    const int Square = 16;
++
++    /// <summary>The names of the pieces, in an order both ends have.</summary>
++    public static readonly string[] Names = Lots.Parts.Select(p => p.Piece).Concat(Lots.Parts.Select(p => p.Mirror).OfType<string>()).Distinct().ToArray();
++    static readonly Dictionary<string, int> Numbers = Names.Select((n, i) => (n, i)).ToDictionary(x => x.n, x => x.i);
++
++    /// <summary>Goes up with every change, to what stands or to who may build.</summary>
++    public int Version;
++    readonly Dictionary<int, Yard> _all = new(); readonly Dictionary<Lot, List<BuiltWall>> _ofLot = new(); readonly Dictionary<(int, int), List<BuiltWall>> _walls = new();
++    public IEnumerable<Yard> All => _all.Values;
++    public Yard Of(int keeper) => _all.TryGetValue(keeper, out var y) ? y : _all[keeper] = new Yard { Keeper = keeper };
++    public Yard? Find(int keeper) => _all.GetValueOrDefault(keeper);
++
++    /// <summary>The middles of the squares of ground a yard stands on, for the land to keep clear.</summary>
++    public static Point[] Ground(Yard y)
++    {
++        var cells = new HashSet<(int X, int Z)>(); foreach (var lot in y.Lots.All) foreach (var p in lot.Pieces) if (Lots.FloorOf(p) == 0) cells.Add(((int)MathF.Floor((lot.X + p.X) / 2), (int)MathF.Floor((lot.Z + p.Z) / 2)));
++        return cells.OrderBy(c => c).Select(c => new Point(c.X * 2 + 1, -(c.Z * 2 + 1))).ToArray();
++    }
++
++    // ---- walls ----
++
++    static bool IsWall(string piece) => Lots.PartOf(piece)?.Role == Role.Wall && !piece.Contains("_door") && !piece.Contains("shopfront") && !piece.EndsWith("_gap") && piece is not ("fence_gate" or "hitching_post" or "washing_line");
++    static bool IsLow(string piece) => piece.StartsWith("fence_") || piece is "hedge" or "wall_drystone";
++
++    /// <summary>A lot has changed: works out its walls anew. One that is gone has none.</summary>
++    public void Changed(Lot lot)
++    {
++        if (_ofLot.Remove(lot, out var had)) foreach (var w in had) if (_walls.TryGetValue(In(w), out var here)) { here.Remove(w); if (here.Count == 0) _walls.Remove(In(w)); }
++        var wonk = new Wonk(lot.Seed, HalfWidth, Eaves); var ends = new Dictionary<(int, int, int), List<Vector2>>(); var plan = new List<(Laid P, Vector2 A, Vector2 B)>();
++        foreach (var p in lot.Pieces) if (IsWall(p.Piece)) { var (a, b) = Line(p); plan.Add((p, a, b)); Ends(p, a).Add(b - a); Ends(p, b).Add(a - b); }
++        if (plan.Count == 0) return; var now = _ofLot[lot] = new();
++        foreach (var (p, a, b) in plan)
++        {
++            var way = Vector2.Normalize(b - a); var w = new BuiltWall(lot, At(a + way * Gives(p, a, b - a), p.Y), At(b - way * Gives(p, b, a - b), p.Y), Footing + p.Y, Footing + p.Y + (IsLow(p.Piece) ? 1.1 : Lots.Storey)); now.Add(w);
++            if (!_walls.TryGetValue(In(w), out var here)) _walls[In(w)] = here = new(); here.Add(w);
++        }
++        List<Vector2> Ends(in Laid p, Vector2 at) { var key = ((int)MathF.Round(at.X * 4), (int)MathF.Round(at.Y * 4), (int)MathF.Round(p.Y * 4)); return ends.TryGetValue(key, out var l) ? l : ends[key] = new(); }
++        float Gives(in Laid p, Vector2 at, Vector2 away) { var there = Ends(p, at); return (float)(there.Count < 2 ? FreeEnd : there.Any(o => Vector2.Dot(Vector2.Normalize(o), Vector2.Normalize(away)) < -0.99f) ? 0 : Corner); }
++        Point At(Vector2 v, float y) { var bent = wonk.Bend(new Vector3(v.X, y + 1, v.Y)); return new(lot.X + bent.X, -(lot.Z + bent.Z)); }
++    }
++    /// <summary>A wall's two ends on its lot's straight plan.</summary>
++    static (Vector2 A, Vector2 B) Line(in Laid p)
++    {
++        float t = p.Turn * MathF.PI / 180, c = MathF.Cos(t), s = MathF.Sin(t); var half = Lots.PartOf(p.Piece)!.Fit == Fit.Diagonal ? new Vector2(c - s, -s - c) : new Vector2(c, -s); var at = new Vector2(p.X, p.Z); return (at - half, at + half);
++    }
++    static (int, int) In(BuiltWall w) => ((int)Math.Floor((w.A.X + w.B.X) / 2 / Square), (int)Math.Floor((w.A.Y + w.B.Y) / 2 / Square));
++
++    /// <summary>Whether a wall stands between two spots for somebody whose feet are so high up.</summary>
++    /// <param name="over">True for what goes over a fence: a blow, or a troll.</param>
++    public bool Between(Point a, Point b, double up, bool over)
++    {
++        if (_walls.Count == 0) return false; int x0 = (int)Math.Floor((Math.Min(a.X, b.X) - 2) / Square), x1 = (int)Math.Floor((Math.Max(a.X, b.X) + 2) / Square), y0 = (int)Math.Floor((Math.Min(a.Y, b.Y) - 2) / Square), y1 = (int)Math.Floor((Math.Max(a.Y, b.Y) + 2) / Square);
++        for (int x = x0; x <= x1; x++) for (int y = y0; y <= y1; y++) if (_walls.TryGetValue((x, y), out var here)) foreach (var w in here) if ((!over || w.Top - w.Bottom > 2) && up + Steps < w.Top && up + Tall > w.Bottom && w.Crosses(a, b)) return true;
++        return false;
++    }
++    /// <summary>Whether a piece put up here would go through somebody who stands there.</summary>
++    public static bool Through(in Aim aim, Point who, double up)
++    {
++        if (aim.Part.Role is not (Role.Wall or Role.Thing or Role.Chimney or Role.Stairs) || up + Tall < Footing + aim.Y || up > Footing + aim.Y + 2.4) return false;
++        if (aim.Part.Role != Role.Wall) return Map.Distance(who, new(aim.X, -aim.Z)) < 0.9;
++        var (a, b) = Line(new Laid(aim.Part.Piece, aim.X, aim.Y, aim.Z, aim.Turn)); return new BuiltWall(null!, new(a.X, -a.Y), new(b.X, -b.Y), 0, 0).Off(who) < 0.6;
++    }
++
++    // ---- over the line ----
++
++    /// <summary>One lot as a player is told of it. With no pieces, it is gone.</summary>
++    public static void Write(BinaryWriter to, int yard, bool may, Lot lot, bool gone)
++    {
++        to.Write(yard); to.Write(may); to.Write(lot.X); to.Write(lot.Z); to.Write((ushort)(gone ? 0 : lot.Pieces.Count)); if (gone) return;
++        foreach (var p in lot.Pieces) { to.Write((ushort)Numbers[p.Piece]); to.Write((short)MathF.Round(p.X * 4)); to.Write(p.Y); to.Write((short)MathF.Round(p.Z * 4)); to.Write((byte)(p.Turn / 45)); to.Write((byte)Lots.FloorOf(p)); }
++    }
++    public static (int Yard, bool May, Lot Lot) Read(BinaryReader from)
++    {
++        int yard = from.ReadInt32(); bool may = from.ReadBoolean(); var lot = new Lot { X = from.ReadInt32(), Z = from.ReadInt32() }; int n = from.ReadUInt16();
++        for (int i = 0; i < n; i++) { string name = Names[from.ReadUInt16()]; float x = from.ReadInt16() / 4f, y = from.ReadSingle(), z = from.ReadInt16() / 4f; lot.Pieces.Add(new Laid(name, x, y, z, from.ReadByte() * 45, from.ReadByte(), true)); }
++        return (yard, may, lot);
++    }
++
++    // ---- keeping ----
++
++    sealed record KeptPiece(int X, int Z, Laid Piece, int By); sealed record KeptYard(int Keeper, int[] Helpers, string Lots, KeptPiece[] Others);
++    public string Save() => JsonSerializer.Serialize(_all.Values.Where(y => y.Lots.All.Count > 0 || y.Helpers.Count > 0).Select(y => new KeptYard(y.Keeper, y.Helpers.ToArray(), y.Lots.Save(), y.By.Select(b => new KeptPiece(b.Key.X, b.Key.Z, b.Key.Piece, b.Value)).ToArray())));
++    /// <exception cref="JsonException">That is not something this wrote.</exception>
++    public void Load(string text, int settlers)
++    {
++        foreach (var k in JsonSerializer.Deserialize<KeptYard[]>(text)!)
++        {
++            if (k.Keeper < 0 || k.Keeper >= settlers) continue; var y = Of(k.Keeper); y.Lots = Lots.Load(k.Lots); y.Helpers.UnionWith(k.Helpers); foreach (var o in k.Others) y.By[(o.X, o.Z, o.Piece)] = o.By;
++            foreach (var lot in y.Lots.All) Changed(lot);
++        }
++    }
++}
+diff --git a/src/LivingWorld.Server/Program.cs b/src/LivingWorld.Server/Program.cs
+index ebc042d..468413a 100644
+--- a/src/LivingWorld.Server/Program.cs
++++ b/src/LivingWorld.Server/Program.cs
+@@ -7,6 +7,7 @@ for (int i = 0; i + 1 < args.Length; i += 2)
+     {
+         case "--port": o.Port = int.Parse(args[i + 1]); break;
+         case "--seed": o.Seed = int.Parse(args[i + 1]); break;
++        case "--free-building": o.FreeBuilding = args[i + 1] == "yes"; break;
+         case "--falls": o.Falls = Enum.Parse<LivingWorld.Sim.Falls>(args[i + 1], true); break;
+         case "--years": o.Years = int.Parse(args[i + 1]); break;
+         case "--hour-seconds": o.SecondsPerHour = double.Parse(args[i + 1], System.Globalization.CultureInfo.InvariantCulture); break;
+diff --git a/tests/LivingWorld.Net.Tests/SharedBuilding.cs b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+new file mode 100644
+index 0000000..7b2a4c0
+--- /dev/null
++++ b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+@@ -0,0 +1,75 @@
++using System.Reflection;
++using LivingWorld.Net;
++using LivingWorld.Sim;
++using static SharedFights;
++using static SharedLand;
++
++public class SharedBuilding
++{
++    static bool Pieces(Visit v, int n) => v.Built.Values.Sum(b => b.Lot.Pieces.Count) == n;
++    /// <summary>Two players in open country with planks and blocks in their packs, and a corner of the grid between them that may be built on.</summary>
++    static (Host Host, Visit A, Visit B, Visit[] Both, Settler Ann, Settler Bob, int X, int Z) Site()
++    {
++        var (host, a, b, both, ann, bob) = Pair(); int x = 0, z = 0; var c = a.At;
++        for (int i = 0; ; i++) { x = (int)Math.Round((c.X + i % 40 * 6) / 2) * 2; z = (int)Math.Round((-c.Y + i / 40 * 6) / 2) * 2; bool free = true; for (int dx = -5; dx <= 5 && free; dx++) for (int dz = -5; dz <= 5 && free; dz++) free = host.Realm.WhyNotBuild(ann, new(x + dx, -(z + dz))) == null; if (free) break; Assert.True(i < 1600); }
++        Place(host, a, new(x + 1, -(z + 5))); Place(host, b, new(x + 3, -(z + 5))); ann.Take(Stuff.Plank, 30); bob.Take(Stuff.Plank, 30); Assert.True(Until(host, both, () => a.Stands.Planks == ann.Has(Stuff.Plank) && b.Stands.Planks > 0)); return (host, a, b, both, ann, bob, x, z);
++    }
++
++    [Fact]
++    public void WhatOneBuildsStandsForEverybodyAndIsPaidFor()
++    {
++        var (host, a, b, both, ann, bob, x, z) = Site(); using var h = host; using var p = a; using var q = b; int had = ann.Has(Stuff.Plank); var told = new List<string>(); b.Told += told.Add;
++        a.PutUp(a.Who, "floor_plank", x + 1, z + 1, 0, 0); a.PutUp(a.Who, "wall_timber", x + 1, z, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 2) && Pieces(b, 2)));
++        Assert.Equal(had - 7, ann.Has(Stuff.Plank)); Assert.True(a.Built.Values.Single().May); Assert.False(b.Built.Values.Single().May); Assert.Equal(ann, host.Realm.BuiltBy(new(x + 1, -(z + 1))));
++        a.PutUp(a.Who, "wall_timber", x + 1, z, 0, 0); Until(host, both, () => false, 0.5); Assert.Equal(had - 7, ann.Has(Stuff.Plank));       // something stands there
++        a.PutUp(a.Who, "floor_plank", x + 41, z + 1, 0, 0); a.PutUp(a.Who, "wall_stone", x + 1, z + 2, 0, 0); Until(host, both, () => false, 0.5); Assert.True(Pieces(a, 2));        // out of reach; no blocks
++        // A stranger cannot build against it or pull it down, not even by saying that the yard is theirs.
++        foreach (int yard in new[] { a.Who, b.Who }) { b.PutUp(yard, "floor_plank", x + 3, z + 1, 0, 0); b.TakeDown(yard, x + 1, z, 0); } b.TakeBack(); Assert.True(Until(host, both, () => told.Any(t => t.Contains("Somebody else has built there")))); Assert.True(Pieces(b, 2));
++        string? why = null; b.Site += (_, _, w) => why = w; b.AskSite(b.Who, x + 3, z + 1); Assert.True(Until(host, both, () => why != null)); Assert.Equal("Somebody else has built there.", why);
++        a.TakeDown(a.Who, x + 1, z, 0); Assert.True(Until(host, both, () => Pieces(a, 1) && Pieces(b, 1))); Assert.Equal(had - 3, ann.Has(Stuff.Plank)); a.TakeBack(); Assert.True(Until(host, both, () => a.Built.Count == 0 && b.Built.Count == 0)); Assert.Equal(had, ann.Has(Stuff.Plank)); Assert.Null(host.Realm.BuiltBy(new(x + 1, -(z + 1))));
++    }
++
++    [Fact]
++    public void AFriendBuildsOnItOnceTheyAreLet()
++    {
++        var (host, a, b, both, ann, bob, x, z) = Site(); using var h = host; using var p = a; using var q = b; int his = bob.Has(Stuff.Plank), hers = ann.Has(Stuff.Plank);
++        a.PutUp(a.Who, "floor_plank", x + 1, z + 1, 0, 0); Assert.True(Until(host, both, () => Pieces(b, 1)));
++        a.Do("use"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == "help:" + b.Me)) == true)); a.Do("help:" + b.Me); Assert.True(Until(host, both, () => b.Built.Values.Single().May));
++        b.PutUp(a.Who, "floor_plank", x + 3, z + 1, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 2) && Pieces(b, 2))); Assert.Single(a.Built); Assert.Equal(his - 3, bob.Has(Stuff.Plank)); Assert.Equal(hers - 3, ann.Has(Stuff.Plank));
++        b.TakeDown(a.Who, x + 1, z + 1, 0); Until(host, both, () => false, 0.5); Assert.True(Pieces(b, 2)); b.TakeDown(a.Who, x + 3, z + 1, 0); Assert.True(Until(host, both, () => Pieces(a, 1))); Assert.Equal(his, bob.Has(Stuff.Plank));       // their own only
++        a.Do("nohelp:" + b.Me); Assert.True(Until(host, both, () => !b.Built.Values.Single().May)); b.PutUp(a.Who, "floor_plank", x + 3, z + 1, 0, 0); Until(host, both, () => false, 0.5); Assert.True(Pieces(a, 1));
++    }
++
++    [Fact]
++    public void ABuiltWallStopsFeetAndBlowsAndADoorLetsBothBy()
++    {
++        var (host, a, b, both, ann, bob, x, z) = Site(); using var h = host; using var p = a; using var q = b; var backs = 0; a.Put += _ => backs++;
++        for (int i = -1; i <= 1; i++) a.PutUp(a.Who, "wall_timber", x + 1 + 2 * i, z, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 3)));
++        Place(host, a, new(x + 1, -z + 0.8)); Place(host, b, new(x + 1, -z - 0.8)); Until(host, both, () => false, 0.4); a.Strike((float)-Math.PI / 2); Until(host, both, () => false, 1.2); Assert.Equal(100, bob.Health);
++        backs = 0; a.Stand(new(x + 1, -z - 0.6), 0, 0, Gait.Walk); Assert.True(Until(host, both, () => backs > 0)); Assert.True(a.At.Y > -z);
++        Place(host, b, new(x + 1, -z + 6)); a.TakeDown(a.Who, x + 1, z, 0); a.PutUp(a.Who, "wall_timber_door", x + 1, z, 0, 0); Assert.True(Until(host, both, () => a.Built.Values.Any(l => l.Lot.Pieces.Any(k => k.Piece == "wall_timber_door")))); Until(host, both, () => false, 0.3);
++        backs = 0; a.Stand(new(x + 1, -z - 0.8), 0, 0, Gait.Walk); Until(host, both, () => false, 0.6); Assert.Equal(0, backs); Place(host, b, new(x + 1, -z + 0.8)); Until(host, both, () => false, 0.3); a.Strike((float)Math.PI / 2); Assert.True(Until(host, both, () => bob.Health < 100, 3));
++        // Nobody is walled in through their own body.
++        Place(host, b, new(x + 1, -(z + 4))); Until(host, both, () => false, 0.3); a.PutUp(a.Who, "wall_timber", x + 1, z + 4, 0, 0); Until(host, both, () => false, 0.5); Assert.True(Pieces(a, 3));
++    }
++
++    [Fact]
++    public void WhatIsBuiltIsThereAfterTheServerHasStopped()
++    {
++        string dir = Directory.CreateTempSubdirectory().FullName, file = Path.Combine(dir, "land"), secret = Visit.NewSecret(); var o = new HostOptions { Port = 0, Years = 1, File = file }; Lot had; int who;
++        try
++        {
++            using (var host = new Host(o))
++            {
++                using var a = new Visit("127.0.0.1", host.Port, secret); var all = new[] { a }; Assert.True(Until(host, all, () => a.Now != null, 40)); var spot = Field(host); Place(host, a, spot); var ann = host.Realm.Settlers[0]; ann.Take(Stuff.Plank, 30);
++                for (int i = 0; i < 60 && a.Built.Count == 0; i++) { a.PutUp(a.Who, "floor_plank", (float)spot.X + i % 8 * 3 - 12, (float)-spot.Y + i / 8 * 3 - 12, 0, 0); Until(host, all, () => a.Built.Count > 0, 0.2); } had = Assert.Single(a.Built).Value.Lot; who = a.Who;
++                var stop = new CancellationTokenSource(); stop.Cancel(); host.Run(stop.Token);
++            }
++            using (var host = new Host(o))
++            {
++                using var a = new Visit("127.0.0.1", host.Port, secret); Assert.True(Until(host, new[] { a }, () => a.Built.Count > 0, 40)); var now = a.Built.Values.Single(); Assert.True(now.May); Assert.Equal(who, a.Who); Assert.Equal(had.Pieces, now.Lot.Pieces); Assert.Equal((had.X, had.Z), (now.Lot.X, now.Lot.Z)); Assert.NotEmpty(host.Realm.Steads);
++            }
++        }
++        finally { Directory.Delete(dir, true); }
++    }
++}
+diff --git a/tests/LivingWorld.Net.Tests/SharedFights.cs b/tests/LivingWorld.Net.Tests/SharedFights.cs
+index c5e5784..84dbd40 100644
+--- a/tests/LivingWorld.Net.Tests/SharedFights.cs
++++ b/tests/LivingWorld.Net.Tests/SharedFights.cs
+@@ -7,7 +7,7 @@ public class SharedFights
+ {
+     static T Of<T>(object from, string name) => (T)from.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(from)!;
+     /// <summary>Two players in open country, a step and a half apart, the first with an axe in hand.</summary>
+-    static (Host Host, Visit A, Visit B, Visit[] Both, Settler Ann, Settler Bob) Pair(double apart = 1.5, Falls falls = Falls.Everything)
++    internal static (Host Host, Visit A, Visit B, Visit[] Both, Settler Ann, Settler Bob) Pair(double apart = 1.5, Falls falls = Falls.Everything)
+     {
+         var host = new Host(new HostOptions { Port = 0, Years = 1, Falls = falls }); var a = new Visit("127.0.0.1", host.Port); Assert.True(Until(host, new[] { a }, () => a.Now != null, 40)); var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b };
+         Assert.True(Until(host, both, () => b.Now != null && a.Others.Length == 1 && b.Others.Length == 1 && a.Stands.Purse != "", 40));
+@@ -15,13 +15,13 @@ public class SharedFights
+         a.Do("arm"); Assert.True(Until(host, both, () => a.Stands.Arm == Arm.Axe && Math.Abs(a.Others[0].X - field.X - apart) < 0.01)); return (host, a, b, both, host.Realm.Settlers[0], host.Realm.Settlers[1]);
+     }
+     /// <summary>Open ground with nobody about but near enough to a village.</summary>
+-    static Point Field(Host host)
++    internal static Point Field(Host host)
+     {
+         var now = Of<Frame>(host, "_now"); var c = host.Realm.Places.First(p => p.Living); bool Good(Point p) => !host.Realm.Land.Wet(p) && !Enumerable.Range(0, now.Count).Any(i => { now.Walkers[i].At(host.Clock.Part, out var q, out _, out _); return Map.Distance(p, q) < 60; });
+         for (int i = 0; ; i++) { double r = 90 + i, t = i * 2.4; var p = new Point(c.Centre.X + r * Math.Cos(t), c.Centre.Y + r * Math.Sin(t)); if (Good(p)) return p; }
+     }
+     static object Guest(Host host, Visit v) { foreach (var g in (System.Collections.IEnumerable)Of<object>(host, "_guests").GetType().GetProperty("Values")!.GetValue(Of<object>(host, "_guests"))!) if ((int)g.GetType().GetField("Id")!.GetValue(g)! == v.Me) return g; throw new Exception("not here"); }
+-    static void Place(Host host, Visit v, Point at) => typeof(Host).GetMethod("Move", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(host, new[] { Guest(host, v), at });
++    internal static void Place(Host host, Visit v, Point at) => typeof(Host).GetMethod("Move", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(host, new[] { Guest(host, v), at });
+ 
+     [Fact]
+     public void ABlowLandsWithinReachAndNowhereElse()
+-- 
+2.43.0
+

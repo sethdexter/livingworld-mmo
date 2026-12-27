@@ -1,0 +1,1385 @@
+From 8584b6590a92aa245d82fef01ab8013c244890af Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 09:37:33 +0000
+Subject: [PATCH 1/2] Professions and the hire board: eleven professions, paid
+ jobs from real needs, pay held until the work is done
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ src/LivingWorld.Sim/HireBoard.cs            | 466 ++++++++++++++++++++
+ src/LivingWorld.Sim/Professions.cs          |  98 ++++
+ src/LivingWorld.Sim/Trades.cs               |   4 +-
+ src/LivingWorld.Sim/World.cs                |   3 +-
+ tests/LivingWorld.Tests/ProfessionsTests.cs | 275 ++++++++++++
+ 5 files changed, 843 insertions(+), 3 deletions(-)
+ create mode 100644 src/LivingWorld.Sim/HireBoard.cs
+ create mode 100644 src/LivingWorld.Sim/Professions.cs
+ create mode 100644 tests/LivingWorld.Tests/ProfessionsTests.cs
+
+diff --git a/src/LivingWorld.Sim/HireBoard.cs b/src/LivingWorld.Sim/HireBoard.cs
+new file mode 100644
+index 0000000..1bf5d5a
+--- /dev/null
++++ b/src/LivingWorld.Sim/HireBoard.cs
+@@ -0,0 +1,466 @@
++namespace LivingWorld.Sim;
++
++public enum JobKind { Firewood, WallStone, WallWork, RaiseHouse, Carriage, Letters, Tending }
++
++/// <summary>
++/// A paper on the hire board: someone in the town who needs something done today, and what they will pay. Each one is
++/// a real need of a real household, or of the town, and doing it changes their life in the simulation.
++/// </summary>
++/// <param name="Client">Who asks, as a number in <see cref="World.People"/>, or <see cref="Town"/> for the town itself.</param>
++/// <param name="Variant">Which of several papers of a kind the same client has up. Only the town uses it.</param>
++/// <param name="Units">Logs, blocks, builder's days, goods to carry, letters or patients, by the kind of job.</param>
++/// <param name="From">Carriage only: the seller the goods are fetched from.</param>
++/// <param name="Pay">The coins that are held when the job is taken.</param>
++/// <param name="Hours">How long there is to do it, in hours of the game.</param>
++public sealed record JobOffer(JobKind Kind, Profession Profession, int Grade, int Client, int Variant, int Units, int From, Good Goods, long Pay, int Hours, string Title)
++{
++    public const int Town = -1;
++    /// <summary>What has to be in the pack at the end, and how much. Null when nothing is.</summary>
++    public (Stuff What, int Count)? Brings => Kind switch
++    {
++        JobKind.Firewood => (Stuff.Log, Units),
++        JobKind.WallStone => (Stuff.Block, Units),
++        JobKind.WallWork => (Stuff.Block, Units * HireBoard.BlocksPerDay),
++        JobKind.RaiseHouse => (Stuff.Plank, Units * HireBoard.PlanksPerDay),
++        _ => null
++    };
++    /// <summary>Kilograms to carry for the client.</summary>
++    public int LoadWeight => Kind == JobKind.Carriage ? Units * HireBoard.WeightOf(Goods) : 0;
++}
++
++public enum JobState { Open, Done, Failed, Off }
++
++/// <summary>A job someone has taken. The pay has left the client's purse and is held until it ends one way or another.</summary>
++public sealed class Contract
++{
++    public required JobOffer Offer { get; init; }
++    public required Settler Who { get; init; }
++    /// <summary>The house to be raised, for that kind of job.</summary>
++    public int Site { get; init; } = -1;
++    /// <summary>The hour, counted from the world's first, when time is up.</summary>
++    public required int Due { get; init; }
++    public long Held { get; internal set; }
++    public JobState State { get; internal set; } = JobState.Open;
++    /// <summary>The people still to be visited, in order.</summary>
++    public IReadOnlyList<int> Stops => _stops;
++    internal readonly List<int> _stops = new();
++    /// <summary>Letters handed over, or a load picked up.</summary>
++    public int Steps { get; internal set; }
++    /// <summary>The household the coins came from, or -1 for the town.</summary>
++    public int Payer { get; init; } = -1;
++    /// <summary>What to do next, in words.</summary>
++    public string Next { get; internal set; } = "";
++}
++
++/// <summary>What came of trying to do the next part of a job.</summary>
++/// <param name="Moved">Whether anything happened. If not, <paramref name="Say"/> tells why.</param>
++public readonly record struct JobStep(bool Moved, bool Finished, long Paid, int Experience, bool NewLevel, string Say);
++
++/// <summary>The numbers behind the hire board.</summary>
++public static class HireBoard
++{
++    /// <summary>Papers up at once for each kind of job.</summary>
++    public const int PerKind = 4;
++    /// <summary>How near someone has to be to the place, in metres from the middle of a house plot.</summary>
++    public const double Near = 16;
++    /// <summary>What a builder's day uses. The town's own builders use two logs, which is the same.</summary>
++    public const int PlanksPerDay = 4;
++    public const int BlockPrice = 120;
++    /// <summary>What a mason lays in a day on the wall, and the day's wage. The town pays its own builders the same.</summary>
++    public const int BlocksPerDay = 6, WallWage = 350;
++    /// <summary>The town hires for its wall while it has this much put by for each thousand people. It sits a little over a hundred thousand in most years.</summary>
++    public const long TownKeeps = 90_000;
++    /// <summary>How much more a household pays to have wood brought to the door than it costs at the market.</summary>
++    public const double ToTheDoor = 1.1;
++    /// <summary>Where the town takes in stone for its wall: just inside, a short way along from the east gate.</summary>
++    public static readonly Point WallYard = TownPlan.Polar(TownPlan.WallRadius - 14, 0.06);
++    public static int WeightOf(Good g) => g switch { Good.Grain => 4, Good.Bread => 1, Good.Wood => 10, Good.Ore => 5, Good.Tool => 3, _ => 2 };
++    /// <summary>The town's own papers: loads of stone to be brought, and days of masonry with the stone found by the mason.</summary>
++    public static readonly int[] StonesForWall = { 12, 30 }, DaysOnWall = { 1, 2, 5 };
++    public static int Fee(Good g, int units, double metres) => 60 + (int)(units * WeightOf(g) * 0.8 + metres / 5);
++    public static readonly int[] TendingFee = { 200, 300, 450 };
++    /// <summary>The chance that care cures a sickness: a little for anyone who sits with the patient, much more for a practised healer.</summary>
++    public static double Cures(int level, bool practises) => practises ? Math.Min(0.95, 0.45 + 0.1 * level) : 0.35;
++    public static int Mends(int level, bool practises) => practises ? Math.Min(45, 20 + 5 * level) : 15;
++}
++
++public sealed partial class World
++{
++    readonly List<Contract> _contracts = new();
++    readonly HashSet<(JobKind, int, int)> _servedToday = new();
++    int _servedDay = -1;
++
++    /// <summary>The jobs in hand, everybody's.</summary>
++    public IReadOnlyList<Contract> Contracts => _contracts;
++    public IEnumerable<Contract> ContractsOf(Settler who) => _contracts.Where(c => c.Who == who);
++    /// <summary>Coins held for jobs in hand. They belong to nobody until the job ends, and are part of the world's sum.</summary>
++    public long HeldCoins { get { long sum = 0; foreach (var c in _contracts) sum += c.Held; return sum; } }
++    int Now => Day * 24 + Hour;
++
++    /// <summary>
++    /// What is on the hire board now. Reading it changes nothing: a paper is only a need that exists, so it goes
++    /// when somebody in the town sees to that need first. The same papers stay up all day otherwise.
++    /// </summary>
++    public List<JobOffer> Board(Profession? only = null)
++    {
++        var board = new List<JobOffer>();
++        void Put(JobKind kind, Profession profession, int count)
++        {
++            if (only != null && only != profession || count == 0) return;
++            // Walks through everyone from a different place each day, in strides, so clients live all over the town.
++            int stride = 7919;
++            while (Gcd(stride, count) != 1) stride += 2;
++            long at = (Day * 104729L + (int)kind * 6151L) % count;
++            bool town = kind is JobKind.WallStone or JobKind.WallWork;
++            for (int i = 0, up = 0; i < count && up < HireBoard.PerKind; i++, at = (at + stride) % count)
++                if (OfferOf(kind, town ? JobOffer.Town : (int)at, town ? (int)at : 0) is { } offer) { board.Add(offer); up++; }
++        }
++        Put(JobKind.Carriage, Profession.Transportation, People.Count);
++        Put(JobKind.RaiseHouse, Profession.Infrastructure, People.Count);
++        Put(JobKind.WallWork, Profession.Infrastructure, HireBoard.DaysOnWall.Length);
++        Put(JobKind.Letters, Profession.Communication, People.Count);
++        Put(JobKind.Firewood, Profession.Resources, People.Count);
++        Put(JobKind.WallStone, Profession.Resources, HireBoard.StonesForWall.Length);
++        Put(JobKind.Tending, Profession.Medical, People.Count);
++        return board;
++    }
++
++    static int Gcd(int a, int b) { while (b != 0) (a, b) = (b, a % b); return a; }
++
++    /// <summary>The job one client has to offer now, or null if they have no such need, cannot pay, or are already being seen to.</summary>
++    JobOffer? OfferOf(JobKind kind, int client, int variant)
++    {
++        if (_servedDay == Day && _servedToday.Contains((kind, client, variant))) return null;
++        foreach (var c in _contracts) if (c.Offer.Kind == kind && c.Offer.Client == client && c.Offer.Variant == variant) return null;
++        if (kind is JobKind.WallStone or JobKind.WallWork)
++        {
++            bool stone = kind == JobKind.WallStone;
++            var sizes = stone ? HireBoard.StonesForWall : HireBoard.DaysOnWall;
++            if (client != JobOffer.Town || variant < 0 || variant >= sizes.Length || WallTier >= 3) return null;
++            int size = sizes[variant];
++            long price = (long)size * (stone ? HireBoard.BlockPrice : HireBoard.WallWage + HireBoard.BlocksPerDay * HireBoard.BlockPrice);
++            if (Treasury - price < HireBoard.TownKeeps * _startPeople / 1000) return null;
++            return new JobOffer(kind, stone ? Profession.Resources : Profession.Infrastructure, variant + (stone ? 2 : 1), client, variant, size, -1, default, price, 48,
++                stone ? $"The town wants {size} blocks of stone for its wall" : $"The town wants {(size == 1 ? "a day" : $"{size} days")} of masonry done on its wall");
++        }
++        if (variant != 0 || client < 0 || client >= People.Count) return null;
++        var p = People[client];
++        if (!p.Alive || p.Side != Side.Town || p.JailDays > 0 || p.TripDays > 0) return null;
++        var home = Households[p.Household];
++        bool Affords(long pay) => home.Coins >= pay * 3 / 2;        // nobody spends their last coin on this
++        switch (kind)
++        {
++            case JobKind.Firewood:
++            {
++                int need = (Season == 3 ? 12 : 8) - home.Wood;
++                if (need < 4 || !IsShopper(p)) return null;
++                long pay = (long)(need * AveragePrice[(int)Good.Wood] * HireBoard.ToTheDoor) + 40;
++                return Affords(pay) ? new JobOffer(kind, Profession.Resources, 1, client, 0, need, -1, Good.Wood, pay, 24, $"{p.Name} wants {need} logs brought to the door") : null;
++            }
++            case JobKind.RaiseHouse:
++            {
++                if (home.Members[0] != p.Id || SiteOf(home) is not { } site) return null;
++                double left = House.StageWork - site.Work;
++                int stage = Math.Max(1, (int)Math.Ceiling(left)), whole = Math.Max(1, (int)Math.Ceiling(left + (House.Finished - 1 - site.Stage) * House.StageWork));
++                // As much of the house as they can pay for, asked for at the size they had in mind.
++                for (int grade = 1 + (client + Day) % 3; grade >= 1; grade--)
++                {
++                    int days = grade == 1 ? 1 : grade == 2 ? stage : whole;
++                    if (grade == 2 && days < 2 || grade == 3 && days <= stage) continue;
++                    long pay = days * (BuilderFee + (long)(HireBoard.PlanksPerDay / Labour.PlanksPerLog * AveragePrice[(int)Good.Wood] * HireBoard.ToTheDoor));
++                    if (home.Coins < pay) continue;             // a house is what they were saving for
++                    string what = grade == 1 ? "a day's work done on their house" : grade == 2 ? "the next stage of their house raised" : "their house finished";
++                    return new JobOffer(kind, Profession.Infrastructure, grade, client, 0, days, -1, default, pay, 24 * grade, $"{p.Name} wants {what}");
++                }
++                return null;
++            }
++            case JobKind.Carriage:
++            {
++                if (p.Sick || p.Job is not (Job.Baker or Job.Smith)) return null;
++                var good = p.Job == Job.Baker ? Good.Grain : Good.Ore;
++                if (p.Inputs >= (p.Job == Job.Baker ? BakerYield / 2 : SmithYield * 2) || p.Stock >= StockLimit(p.Job)) return null;
++                var stalls = _stalls[(int)good];
++                if (stalls.Count == 0) return null;
++                int[] loads = good == Good.Grain ? new[] { 12, 30, 70 } : new[] { 6, 12, 18 };
++                for (int grade = 1 + (client + Day) % 3; grade >= 1; grade--)
++                    for (int i = 0; i < 4; i++)
++                    {
++                        var s = stalls[(int)((client * 31L + Day * 7L + i) % stalls.Count)];
++                        int n = loads[grade - 1];
++                        if (!s.Alive || s.Sells != good || s.JailDays > 0 || s.TripDays > 0 || s.Stock < n || s.Household == p.Household || s.Price > AveragePrice[(int)good] * 1.15) continue;
++                        long pay = HireBoard.Fee(good, n, TownPlan.Length(TownPlan.Route(HomeOf(s), HomeOf(p))));
++                        if (!Affords(pay + (long)n * s.Price)) continue;
++                        return new JobOffer(kind, Profession.Transportation, grade, client, 0, n, s.Id, good, pay, 12, $"{p.Name} has bought {n} {(good == Good.Grain ? "sacks of grain" : "lumps of ore")} from {s.Name} and wants them carried home");
++                    }
++                return null;
++            }
++            case JobKind.Letters:
++            {
++                if (!p.IsAdult(Day)) return null;
++                int friends = FriendsOf(p).Count;
++                int want = new[] { 1, 3, 5 }[(client + Day) % 3];
++                int n = friends >= want ? want : friends >= 3 ? 3 : friends >= 1 ? 1 : 0;
++                if (n == 0) return null;
++                long pay = 40 + 80L * n;
++                if (!Affords(pay)) return null;
++                return new JobOffer(kind, Profession.Communication, n == 1 ? 1 : n == 3 ? 2 : 3, client, 0, n, -1, default, pay, 12, $"{p.Name} has {(n == 1 ? "a letter" : $"{n} letters")} to send across the town");
++            }
++            case JobKind.Tending:
++            {
++                if (!p.Sick && p.Health > 60) return null;
++                // The very young and the old are harder to bring through it.
++                bool frail = p.AgeYears(Day) is < 5 or >= 55;
++                int grade = p.Health <= 35 || p.Health <= 60 && frail ? 3 : p.Health <= 60 || frail ? 2 : 1;
++                long pay = HireBoard.TendingFee[grade - 1];
++                bool own = home.Coins >= pay;
++                if (!own && Treasury < 25000) return null;
++                return new JobOffer(kind, Profession.Medical, grade, client, 0, 1, -1, default, pay, 12, $"{p.Name} is {(p.Sick ? "ill" : "hurt")}{(grade == 3 ? " and near death" : grade == 2 ? " and in a bad way" : "")}, and wants someone to come");
++            }
++        }
++        return null;
++    }
++
++    House? SiteOf(Household h)
++    {
++        foreach (var s in _sites) if (s.Household == h.Id) return s;
++        return null;
++    }
++
++    /// <summary>The people someone would write to: friends under another roof, the dearest first.</summary>
++    List<int> FriendsOf(Person p)
++    {
++        var found = new List<(int Who, int Feeling)>();
++        foreach (var m in p.Memories)
++            if (m.Kind == MemoryKind.Friend && m.Who >= 0 && People[m.Who] is { Alive: true, Household: >= 0 } o && o.Household != p.Household) found.Add((m.Who, m.Feeling));
++        found.Sort((a, b) => a.Feeling != b.Feeling ? b.Feeling.CompareTo(a.Feeling) : a.Who.CompareTo(b.Who));
++        return found.ConvertAll(f => f.Who);
++    }
++
++    /// <summary>Takes up a profession, or changes to another at a cost in time. False if it is theirs already.</summary>
++    public bool TakeUp(Settler who, Profession p)
++    {
++        if (!_settlers.Contains(who) || !who.Career.TakeUp(p, Day)) return false;
++        who.Touch();
++        return true;
++    }
++
++    /// <summary>Why someone may not take a job, or null if they may.</summary>
++    public string? WhyNot(Settler who, JobOffer offer)
++    {
++        if (!_settlers.Contains(who)) return "You are not of this town.";
++        int level = who.Career.WorksAt(offer.Profession, Day), needs = Professions.LevelFor(offer.Grade);
++        if (level < needs) return $"They want someone of level {needs} in {Professions.Names[(int)offer.Profession]}.";
++        if (ContractsOf(who).Count() >= who.Career.JobsAtOnce(Day)) return "You have as many jobs in hand as you can see to.";
++        if (offer.Client >= 0 && offer.Client < People.Count && who.Career.RefusedBy(People[offer.Client].Household, Day)) return "You let them down, and they have not forgotten.";
++        if (offer.LoadWeight > Labour.CarryLimit) return "That is more than you can carry.";
++        return null;
++    }
++
++    /// <summary>
++    /// Takes a job. The pay leaves the client's purse now and is held. Null if it may not be taken, or if the need
++    /// has passed or changed since the paper was read.
++    /// </summary>
++    public Contract? TakeJobFor(Settler who, JobOffer offer)
++    {
++        if (WhyNot(who, offer) != null || OfferOf(offer.Kind, offer.Client, offer.Variant) != offer) return null;
++        var home = offer.Client >= 0 ? Households[People[offer.Client].Household] : null;
++        bool town = home == null || home.Coins < offer.Pay;             // the town pays for the sick who cannot
++        var c = new Contract { Offer = offer, Who = who, Due = Now + offer.Hours, Held = offer.Pay, Payer = town ? -1 : home!.Id, Site = offer.Kind == JobKind.RaiseHouse ? SiteOf(home!)!.Id : -1 };
++        if (town) Treasury -= offer.Pay; else home!.Coins -= offer.Pay;
++        switch (offer.Kind)
++        {
++            case JobKind.Carriage:
++                // The goods are bought and set aside now, so nobody else can have them first.
++                var seller = People[offer.From]; var buyer = People[offer.Client];
++                long cost = (long)offer.Units * seller.Price;
++                home!.Coins -= cost; buyer.EarnedToday -= cost;
++                PayWithTax(seller, cost);
++                seller.Stock -= offer.Units; seller.SoldToday += offer.Units;
++                _sales[(int)offer.Goods] += cost; _units[(int)offer.Goods] += offer.Units;
++                Today.Trades++;
++                c._stops.Add(offer.From); c._stops.Add(offer.Client);
++                break;
++            case JobKind.Letters: c._stops.AddRange(FriendsOf(People[offer.Client]).Take(offer.Units)); break;
++            case JobKind.WallStone or JobKind.WallWork: break;
++            default: c._stops.Add(offer.Client); break;
++        }
++        _contracts.Add(c);
++        c.Next = Describe(c);
++        who.Touch();
++        return c;
++    }
++
++    string Describe(Contract c)
++    {
++        string name = c._stops.Count > 0 ? People[c._stops[0]].Name : "";
++        return c.Offer.Kind switch
++        {
++            JobKind.Firewood => $"Bring {c.Offer.Units} logs to {name}'s house",
++            JobKind.WallStone => $"Bring {c.Offer.Units} blocks to the wall by the east gate",
++            JobKind.WallWork => $"Bring {c.Offer.Units * HireBoard.BlocksPerDay} blocks to the wall by the east gate and lay them",
++            JobKind.RaiseHouse => $"Bring {c.Offer.Units * HireBoard.PlanksPerDay} planks to {name}'s plot and build",
++            JobKind.Carriage => c.Steps == 0 ? $"Fetch the goods from {name}'s house" : $"Carry the goods to {name}'s house",
++            JobKind.Letters => $"Hand {name} the letter" + (c._stops.Count > 1 ? $", and {c._stops.Count - 1} more after" : ""),
++            _ => $"See to {name} at home"
++        };
++    }
++
++    /// <summary>Where the next part of a job is done, or null when it is over.</summary>
++    public Point? PlaceOf(Contract c)
++    {
++        if (c.State != JobState.Open) return null;
++        if (c.Offer.Client == JobOffer.Town) return HireBoard.WallYard;
++        if (c.Site >= 0) return PlotOf(Houses[c.Site]).At;
++        return c._stops.Count > 0 ? HomeOf(People[c._stops[0]]) : null;
++    }
++
++    /// <summary>Does the next part of a job, if they are at the place and have what it takes.</summary>
++    public JobStep Work(Contract c, Point at)
++    {
++        static JobStep No(string why) => new(false, false, 0, 0, false, why);
++        if (!_contracts.Contains(c)) return No("That job is over.");
++        if (CallOff(c)) return No("You are not needed there any more.");
++        if (Map.Distance(PlaceOf(c)!.Value, at) > HireBoard.Near) return No("This is not the place.");
++        var who = c.Who; var offer = c.Offer;
++        if (offer.Brings is { } brings && who.Has(brings.What) < brings.Count) return No($"You need {Labour.Count(brings.What, brings.Count)}, and have {who.Has(brings.What)}.");
++        switch (offer.Kind)
++        {
++            case JobKind.Firewood:
++                who.Spend(Stuff.Log, offer.Units);
++                Households[People[offer.Client].Household].Wood += offer.Units;
++                return Finish(c, "The wood is stacked by the door.");
++            case JobKind.WallStone:
++                who.Spend(Stuff.Block, offer.Units);
++                _wallWork += offer.Pay / (double)HireBoard.WallWage;        // as much wall as the same coin buys in wages
++                return Finish(c, "The stone goes up on the wall.");
++            case JobKind.WallWork:
++                who.Spend(Stuff.Block, offer.Units * HireBoard.BlocksPerDay);
++                _wallWork += offer.Pay / (double)HireBoard.WallWage;
++                return Finish(c, "The new course is laid.");
++            case JobKind.RaiseHouse:
++                who.Spend(Stuff.Plank, offer.Units * HireBoard.PlanksPerDay);
++                Raise(Houses[c.Site], offer.Units);
++                return Finish(c, Houses[c.Site].Stage == House.Finished ? "The house is finished." : "The house is further along.");
++            case JobKind.Carriage when c.Steps == 0:
++                if (who.Weight + offer.LoadWeight > Labour.CarryLimit) return No($"The load weighs {offer.LoadWeight} kg. Your pack is too full for it.");
++                who.Shoulder(offer.LoadWeight);
++                c.Steps++; c._stops.RemoveAt(0); c.Next = Describe(c);
++                return new(true, false, 0, 0, false, "You shoulder the load.");
++            case JobKind.Carriage:
++                People[offer.Client].Inputs += offer.Units;
++                return Finish(c, "The goods are home.");
++            case JobKind.Letters:
++                Person from = People[offer.Client], to = People[c._stops[0]];
++                Remember(to, from.Id, 15, MemoryKind.Friend);
++                if (from.Alive) Remember(from, to.Id, 15, MemoryKind.Friend);
++                Note(to, $"has a letter from {from.Name}");
++                c.Steps++; c._stops.RemoveAt(0);
++                DropTheDead(c);
++                if (c._stops.Count == 0) return Finish(c, "The last letter is delivered.");
++                c.Next = Describe(c);
++                return new(true, false, 0, 0, false, "The letter is delivered.");
++            default:
++                var patient = People[offer.Client];
++                int level = who.Career.WorksAt(Profession.Medical, Day); bool practises = who.Career.Practises(Profession.Medical, Day);
++                patient.Health = Math.Min(100, patient.Health + HireBoard.Mends(level, practises));
++                bool ill = patient.Sick, cured = ill && _rng.Chance(HireBoard.Cures(level, practises));
++                if (cured) patient.Sick = false;
++                Note(patient, "is tended by a settler");
++                return Finish(c, cured ? "The fever breaks." : ill ? "They are easier, but still ill." : "The wound is clean and bound.");
++        }
++    }
++
++    /// <summary>Builder's days put into a house, which may carry it through more than one stage.</summary>
++    void Raise(House site, double days)
++    {
++        site.Work += days;
++        while (site.Work >= House.StageWork && site.Stage < House.Finished)
++        {
++            site.Work -= House.StageWork;
++            if (++site.Stage == House.Finished) { site.Work = 0; Finish(site); }
++        }
++    }
++
++    JobStep Finish(Contract c, string say)
++    {
++        var career = c.Who.Career; var trade = c.Offer.Profession;
++        long tax = c.Payer >= 0 ? c.Held / 16 : 0, paid = c.Held - tax;     // the town does not tax what it pays itself
++        c.Held = 0;
++        Treasury += tax;
++        c.Who.Pay(paid);
++        int gained = career.Practises(trade, Day) ? Professions.ExperienceFor(c.Offer.Grade) : 0;
++        bool level = gained > 0 && career.Gain(trade, gained);
++        career.Done++;
++        if (_servedDay != Day) { _servedToday.Clear(); _servedDay = Day; }
++        _servedToday.Add((c.Offer.Kind, c.Offer.Client, c.Offer.Variant));
++        Close(c, JobState.Done);
++        return new(true, true, paid, gained, level, say);
++    }
++
++    /// <summary>Gives a job up. The client has the coins back, and will not hire them again for a while.</summary>
++    public bool GiveUp(Contract c)
++    {
++        if (!_contracts.Contains(c)) return false;
++        Fail(c);
++        return true;
++    }
++
++    void Fail(Contract c)
++    {
++        c.Who.Career.Failed++;
++        if (c.Offer.Client >= 0) c.Who.Career.LetDown(People[c.Offer.Client].Household, Day);
++        Refund(c);
++        Close(c, JobState.Failed);
++    }
++
++    void Refund(Contract c)
++    {
++        if (c.Payer >= 0 && Households[c.Payer].Members.Count > 0) Households[c.Payer].Coins += c.Held; else Treasury += c.Held;
++        c.Held = 0;
++        // The goods were paid for: their owner goes and gets them.
++        if (c.Offer.Kind == JobKind.Carriage && People[c.Offer.Client] is { Alive: true } buyer) buyer.Inputs += c.Offer.Units;
++    }
++
++    void Close(Contract c, JobState how)
++    {
++        if (c.Offer.Kind == JobKind.Carriage && c.Steps > 0) c.Who.Shoulder(-c.Offer.LoadWeight);
++        c.State = how; c.Next = "";
++        _contracts.Remove(c);
++        c.Who.Touch();
++    }
++
++    void DropTheDead(Contract c)
++    {
++        if (c.Offer.Kind == JobKind.Letters) c._stops.RemoveAll(id => !People[id].Alive);
++    }
++
++    /// <summary>Ends a job that no longer makes sense, through nobody's fault. True if it did.</summary>
++    bool CallOff(Contract c)
++    {
++        DropTheDead(c);
++        bool off = c.Offer.Kind switch
++        {
++            JobKind.WallStone or JobKind.WallWork => false,
++            JobKind.Letters => c._stops.Count == 0,
++            JobKind.RaiseHouse => Houses[c.Site] is var h && (h.Stage == House.Finished || h.Household != c.Payer),
++            JobKind.Firewood => Households[People[c.Offer.Client].Household].Members.Count == 0,
++            _ => !People[c.Offer.Client].Alive
++        };
++        if (!off) return false;
++        if (c.Offer.Kind == JobKind.Letters && c.Steps > 0) { Finish(c, ""); return true; }     // they did what could be done
++        Refund(c);
++        Close(c, JobState.Off);
++        return true;
++    }
++
++    /// <summary>Once an hour: jobs whose time is up, and jobs overtaken by events.</summary>
++    void StepContracts()
++    {
++        for (int i = _contracts.Count - 1; i >= 0; i--)
++        {
++            var c = _contracts[i];
++            if (CallOff(c)) continue;
++            if (Now >= c.Due) Fail(c); else c.Next = Describe(c);
++        }
++    }
++}
+diff --git a/src/LivingWorld.Sim/Professions.cs b/src/LivingWorld.Sim/Professions.cs
+new file mode 100644
+index 0000000..6ebe361
+--- /dev/null
++++ b/src/LivingWorld.Sim/Professions.cs
+@@ -0,0 +1,98 @@
++namespace LivingWorld.Sim;
++
++/// <summary>What a character is for: their class. Eleven groups of medieval trades. How they fight is a separate matter, and belongs to their gear.</summary>
++public enum Profession { Transportation, Infrastructure, Information, Communication, Food, Hospitality, Resources, Textiles, Medical, Making, Commerce }
++
++/// <summary>The numbers behind professions, all in one place so they are easy to change.</summary>
++public static class Professions
++{
++    public const int Count = 11;
++    public static readonly string[] Names = { "Transportation", "Infrastructure", "Information", "Communication", "Food", "Hospitality", "Resources", "Textiles and leather", "Medical", "Making", "Commerce and law" };
++
++    /// <summary>The professions the hire board has work for so far. The rest wait for the systems their work needs.</summary>
++    public static bool HasWork(Profession p) => p is Profession.Transportation or Profession.Infrastructure or Profession.Communication or Profession.Resources or Profession.Medical;
++
++    /// <summary>Jobs come in three grades. Anyone may do the first. The others are for those who have made it their profession, from these levels up.</summary>
++    public const int Grades = 3;
++    static readonly int[] NeedsLevel = { 1, 2, 4 }, Worth = { 10, 30, 80 };
++    public static int LevelFor(int grade) => NeedsLevel[Math.Clamp(grade, 1, Grades) - 1];
++    /// <summary>Experience for a finished job. It comes from serving others and from nothing else: chopping alone in the woods teaches the hand, not the trade.</summary>
++    public static int ExperienceFor(int grade) => Worth[Math.Clamp(grade, 1, Grades) - 1];
++
++    /// <summary>40 experience for the second level, 160 for the third, 360 for the fourth: the same climb as practice.</summary>
++    public static int LevelOf(int experience) => Labour.LevelOf(experience);
++    public static int ExperienceForLevel(int level) => Labour.PracticeFor(level);
++
++    /// <summary>How many jobs someone may have in hand at once: one more at the third level and again at the fifth.</summary>
++    public static int JobsAtOnce(int level) => Math.Clamp(1 + (level - 1) / 2, 1, 3);
++
++    /// <summary>Taking up a different profession costs this many days of learning. The first one is free.</summary>
++    public const int DaysToChange = 3;
++    /// <summary>How long a household will not hire someone who let it down.</summary>
++    public const int GrudgeDays = 20;
++}
++
++/// <summary>What a career looks like when it is written down.</summary>
++public sealed record CareerRecord(int Main, int[] Experience, int Done, int Failed, int LearningDays);
++
++/// <summary>Someone's working life: the profession they have taken up, what they have learnt by serving others, and how reliable they have been.</summary>
++public sealed class Career
++{
++    readonly int[] _experience = new int[Professions.Count];
++    readonly Dictionary<int, int> _grudges = new();     // household, and the day it is over
++
++    /// <summary>The one profession they are committed to, or null for someone who has not chosen.</summary>
++    public Profession? Main { get; private set; }
++    /// <summary>The day a change of profession is complete. Until then they work as anyone without a profession would.</summary>
++    public int LearningUntil { get; private set; }
++    public int Done { get; internal set; }
++    public int Failed { get; internal set; }
++
++    public int Experience(Profession p) => _experience[(int)p];
++    public int Level(Profession p) => Professions.LevelOf(_experience[(int)p]);
++    public bool Practises(Profession p, int day) => Main == p && day >= LearningUntil;
++    /// <summary>The level they work at today: that of their profession if this is it, and the first for everyone else.</summary>
++    public int WorksAt(Profession p, int day) => Practises(p, day) ? Level(p) : 1;
++    public int JobsAtOnce(int day) => Main is { } m ? Professions.JobsAtOnce(WorksAt(m, day)) : 1;
++
++    /// <summary>Takes up a profession. What was learnt in the last one is kept for a return to it.</summary>
++    internal bool TakeUp(Profession p, int day)
++    {
++        if (!Enum.IsDefined(p) || Main == p) return false;
++        LearningUntil = Main == null ? day : day + Professions.DaysToChange;
++        Main = p;
++        return true;
++    }
++
++    /// <summary>True if it brought a new level.</summary>
++    internal bool Gain(Profession p, int experience)
++    {
++        int before = Level(p);
++        _experience[(int)p] = (int)Math.Min(Labour.MostPractice, (long)_experience[(int)p] + experience);
++        return Level(p) > before;
++    }
++
++    internal void LetDown(int household, int day) => _grudges[household] = day + Professions.GrudgeDays;
++    public bool RefusedBy(int household, int day) => _grudges.TryGetValue(household, out int until) && day < until;
++
++    public CareerRecord Record(int day) => new(Main is { } m ? (int)m : -1, _experience.ToArray(), Done, Failed, Math.Max(0, LearningUntil - day));
++
++    /// <summary>Reads back a career. It may come from an older or a damaged file, so nothing in it is taken on trust.</summary>
++    public void Restore(CareerRecord? kept, int day)
++    {
++        if (kept == null) return;
++        Main = kept.Main >= 0 && kept.Main < Professions.Count ? (Profession)kept.Main : null;
++        for (int i = 0; i < Professions.Count; i++) _experience[i] = Math.Clamp(i < (kept.Experience?.Length ?? 0) ? kept.Experience![i] : 0, 0, Labour.MostPractice);
++        Done = Math.Max(0, kept.Done); Failed = Math.Max(0, kept.Failed);
++        LearningUntil = day + Math.Clamp(kept.LearningDays, 0, Professions.DaysToChange);
++    }
++}
++
++public sealed partial class Settler
++{
++    public Career Career { get; } = new();
++    /// <summary>Kilograms of other people's goods they are carrying for a job.</summary>
++    public int LoadWeight { get; private set; }
++    internal void Shoulder(int kilograms) { LoadWeight = Math.Max(0, LoadWeight + kilograms); Version++; }
++    internal void Touch() => Version++;
++}
+diff --git a/src/LivingWorld.Sim/Trades.cs b/src/LivingWorld.Sim/Trades.cs
+index fcc7719..47e9a61 100644
+--- a/src/LivingWorld.Sim/Trades.cs
++++ b/src/LivingWorld.Sim/Trades.cs
+@@ -67,7 +67,7 @@ public static class Labour
+ /// Someone played by a person rather than by the simulation: what they carry, what coin they have and what they have
+ /// learnt. They live in the same world as everyone else and trade with the same stallholders.
+ /// </summary>
+-public sealed class Settler
++public sealed partial class Settler
+ {
+     /// <summary>Coins in hand. Only the world's own dealings change this, so that money is never made or lost.</summary>
+     public long Coins { get; internal set; }
+@@ -80,7 +80,7 @@ public sealed class Settler
+     public int Version { get; private set; }
+ 
+     public int Has(Stuff what) => _carries[(int)what];
+-    public int Weight { get { int sum = 0; for (int i = 0; i < Labour.Kinds; i++) sum += _carries[i] * Labour.Weight[i]; return sum; } }
++    public int Weight { get { int sum = LoadWeight; for (int i = 0; i < Labour.Kinds; i++) sum += _carries[i] * Labour.Weight[i]; return sum; } }
+     /// <summary>How many more of something fit in the pack.</summary>
+     public int RoomFor(Stuff what) => Math.Max(0, (Labour.CarryLimit - Weight) / Labour.Weight[(int)what]);
+     public int Level(Calling c) => Labour.LevelOf(_practice[(int)c]);
+diff --git a/src/LivingWorld.Sim/World.cs b/src/LivingWorld.Sim/World.cs
+index 35a7dd4..433ad4c 100644
+--- a/src/LivingWorld.Sim/World.cs
++++ b/src/LivingWorld.Sim/World.cs
+@@ -53,7 +53,7 @@ public sealed partial class World
+     }
+ 
+     /// <summary>Coins are only ever moved, never made or lost. This must equal <see cref="CoinsAtStart"/> forever.</summary>
+-    public long CountCoins() => Treasury + OutsideCoins + Camp.Coins + Households.Sum(h => h.Coins) + Settlers.Sum(s => s.Coins);
++    public long CountCoins() => Treasury + OutsideCoins + Camp.Coins + Households.Sum(h => h.Coins) + Settlers.Sum(s => s.Coins) + HeldCoins;
+     public long CoinsAtStart => _coinsAtStart;
+ 
+     public void RunDays(int days) { for (int i = 0; i < days * 24; i++) StepHour(); }
+@@ -76,6 +76,7 @@ public sealed partial class World
+             Hour = 0; Day++;
+             BeginDay();
+         }
++        StepContracts();
+     }
+ 
+     int _order;
+diff --git a/tests/LivingWorld.Tests/ProfessionsTests.cs b/tests/LivingWorld.Tests/ProfessionsTests.cs
+new file mode 100644
+index 0000000..6cfcaaa
+--- /dev/null
++++ b/tests/LivingWorld.Tests/ProfessionsTests.cs
+@@ -0,0 +1,275 @@
++using LivingWorld.Sim;
++
++namespace LivingWorld.Tests;
++
++public class ProfessionsAndHireBoard
++{
++    static World Morning(ulong seed = 1, int days = 0, int trolls = 0)
++    {
++        var w = new World(new WorldOptions { Seed = seed, People = 3000, Trolls = trolls });
++        w.RunDays(days);
++        while (w.Hour != 9) w.StepHour();
++        return w;
++    }
++
++    /// <summary>A settler who has reached a level by the only road there is to it.</summary>
++    static Settler Tradesman(World w, Profession p, int level)
++    {
++        var s = w.Settle();
++        var experience = new int[Professions.Count];
++        experience[(int)p] = Professions.ExperienceForLevel(level);
++        s.Career.Restore(new CareerRecord((int)p, experience, 0, 0, 0), w.Day);
++        return s;
++    }
++
++    static (World World, JobOffer Offer) Find(JobKind kind, int grade = 0, int days = 0)
++    {
++        for (ulong seed = 1; seed < 8; seed++)
++        {
++            var w = Morning(seed, days);
++            for (int h = 0; h < 24 * 6; h++, w.StepHour())
++                if (w.Board().FirstOrDefault(o => o.Kind == kind && (grade == 0 || o.Grade == grade)) is { } found) return (w, found);
++        }
++        throw new Xunit.Sdk.XunitException($"No {kind} of grade {grade} on any board");
++    }
++
++    static void Supply(Settler s, JobOffer o) { if (o.Brings is { } b) Assert.Equal(b.Count, s.Take(b.What, b.Count)); }
++
++    static JobStep Through(World w, Contract c)
++    {
++        JobStep step = default;
++        for (int i = 0; i < 10 && c.State == JobState.Open; i++) { step = w.Work(c, w.PlaceOf(c)!.Value); Assert.True(step.Moved, step.Say); }
++        return step;
++    }
++
++    [Fact]
++    public void Reading_the_board_changes_nothing()
++    {
++        var a = Morning(3, 2, 120); var b = Morning(3, 2, 120);
++        for (int h = 0; h < 72; h++) { a.StepHour(); b.StepHour(); Assert.Equal(b.Board(), b.Board()); }
++        Assert.Equal(a.Fingerprint(), b.Fingerprint());
++    }
++
++    [Theory]
++    [InlineData(JobKind.Firewood)]
++    [InlineData(JobKind.RaiseHouse)]
++    [InlineData(JobKind.Carriage)]
++    [InlineData(JobKind.Letters)]
++    [InlineData(JobKind.Tending)]
++    [InlineData(JobKind.WallStone)]
++    [InlineData(JobKind.WallWork)]
++    public void Every_kind_of_job_can_be_done_and_pays_what_it_said(JobKind kind)
++    {
++        var (w, offer) = Find(kind);
++        var s = Tradesman(w, offer.Profession, 5);
++        Supply(s, offer);
++        var c = w.TakeJobFor(s, offer);
++        Assert.NotNull(c);
++        Assert.Equal(offer.Pay, w.HeldCoins);
++        Assert.Equal(w.CoinsAtStart, w.CountCoins());
++        Assert.DoesNotContain(offer, w.Board());
++        Assert.Null(w.TakeJobFor(s, offer));                    // nobody can take it twice
++        bool town = c!.Payer < 0;
++        var end = Through(w, c);
++        Assert.True(end.Finished);
++        Assert.Equal(offer.Pay - (town ? 0 : offer.Pay / 16), end.Paid);
++        Assert.Equal((end.Paid, 0L), (s.Coins, w.HeldCoins));
++        Assert.Equal(Professions.ExperienceFor(offer.Grade), end.Experience);
++        Assert.Equal((JobState.Done, 1, 0), (c.State, s.Career.Done, s.LoadWeight));
++        Assert.Equal(w.CoinsAtStart, w.CountCoins());
++        Assert.DoesNotContain(w.Board(), o => o.Kind == kind && o.Client == offer.Client && o.Variant == offer.Variant);
++        Assert.False(w.Work(c, new Point(0, 0)).Moved);
++    }
++
++    [Fact]
++    public void Firewood_ends_up_in_the_house_it_was_wanted_in()
++    {
++        var (w, offer) = Find(JobKind.Firewood);
++        var s = w.Settle(); var home = w.Households[w.People[offer.Client].Household];
++        int before = home.Wood; long coins = home.Coins;
++        var c = w.TakeJobFor(s, offer)!;
++        Assert.Equal(coins - offer.Pay, home.Coins);
++        var at = w.PlaceOf(c)!.Value;
++        Assert.False(w.Work(c, at).Moved);                      // no logs
++        Supply(s, offer);
++        Assert.False(w.Work(c, new Point(at.X + 40, at.Y)).Moved);      // not there
++        Assert.Equal(before, home.Wood);
++        Assert.True(w.Work(c, at).Finished);
++        Assert.Equal((before + offer.Units, 0), (home.Wood, s.Has(Stuff.Log)));
++    }
++
++    [Fact]
++    public void A_master_builder_can_finish_a_house_and_the_family_moves_in()
++    {
++        var (w, offer) = Find(JobKind.RaiseHouse, 3);
++        var s = Tradesman(w, Profession.Infrastructure, 4);
++        Supply(s, offer);
++        var c = w.TakeJobFor(s, offer)!;
++        var home = w.Households[w.People[offer.Client].Household];
++        Assert.True(Through(w, c).Finished);
++        Assert.Equal(House.Finished, w.Houses[c.Site].Stage);
++        Assert.Equal((c.Site, home.Id), (home.House, w.Houses[c.Site].Household));
++        w.RunDays(5);
++        Assert.Equal(w.CoinsAtStart, w.CountCoins());
++    }
++
++    [Fact]
++    public void A_load_belongs_to_its_owner_and_weighs_on_whoever_carries_it()
++    {
++        var (w, offer) = Find(JobKind.Carriage);
++        var s = Tradesman(w, Profession.Transportation, 4);
++        Person seller = w.People[offer.From], buyer = w.People[offer.Client];
++        int stock = seller.Stock, inputs = buyer.Inputs;
++        var c = w.TakeJobFor(s, offer)!;
++        Assert.Equal(stock - offer.Units, seller.Stock);        // set aside at once
++        s.Take(Stuff.Log, 1000);
++        Assert.False(w.Work(c, w.HomeOf(seller)).Moved);        // no room for it
++        s.Spend(Stuff.Log, s.Has(Stuff.Log));
++        Assert.True(w.Work(c, w.HomeOf(seller)).Moved);
++        Assert.Equal(offer.LoadWeight, s.Weight);
++        Assert.Equal(inputs, buyer.Inputs);
++        Assert.True(w.Work(c, w.HomeOf(buyer)).Finished);
++        Assert.Equal((0, inputs + offer.Units), (s.Weight, buyer.Inputs));
++    }
++
++    [Fact]
++    public void Letters_make_friends_dearer_to_each_other()
++    {
++        var (w, offer) = Find(JobKind.Letters, 1);
++        var c = w.TakeJobFor(w.Settle(), offer)!;
++        var to = w.People[c.Stops[0]];
++        int before = w.FeelingAbout(to, offer.Client);
++        Through(w, c);
++        Assert.True(w.FeelingAbout(to, offer.Client) > before || before >= 100);
++    }
++
++    [Fact]
++    public void Better_jobs_want_someone_of_the_trade()
++    {
++        var (w, offer) = Find(JobKind.WallStone);
++        var anyone = w.Settle();
++        Assert.NotNull(w.WhyNot(anyone, offer));
++        Assert.Null(w.TakeJobFor(anyone, offer));
++        Assert.NotNull(w.WhyNot(Tradesman(w, Profession.Medical, 9), offer));
++        Assert.Null(w.WhyNot(Tradesman(w, Profession.Resources, Professions.LevelFor(offer.Grade)), offer));
++        Assert.NotNull(w.WhyNot(new Settler(), offer));         // not of this world
++    }
++
++    [Fact]
++    public void Only_work_in_their_own_profession_teaches_it()
++    {
++        var (w, offer) = Find(JobKind.Letters, 1);
++        var s = w.Settle();
++        Assert.True(w.TakeUp(s, Profession.Medical));
++        var end = Through(w, w.TakeJobFor(s, offer)!);
++        Assert.True(end.Paid > 0);
++        Assert.Equal((0, 0), (end.Experience, s.Career.Experience(Profession.Communication)));
++    }
++
++    [Fact]
++    public void Changing_profession_takes_time_and_forgets_nothing()
++    {
++        var w = Morning();
++        var s = Tradesman(w, Profession.Medical, 3);
++        Assert.False(w.TakeUp(s, Profession.Medical));
++        Assert.True(w.TakeUp(s, Profession.Resources));
++        Assert.False(s.Career.Practises(Profession.Resources, w.Day));
++        w.RunDays(Professions.DaysToChange);
++        Assert.True(s.Career.Practises(Profession.Resources, w.Day));
++        Assert.Equal((1, 3), (s.Career.WorksAt(Profession.Medical, w.Day), s.Career.Level(Profession.Medical)));
++        var fresh = w.Settle();
++        w.TakeUp(fresh, Profession.Medical);
++        Assert.True(fresh.Career.Practises(Profession.Medical, w.Day));     // the first is free
++    }
++
++    [Fact]
++    public void Letting_someone_down_gives_their_coins_back_and_is_remembered()
++    {
++        var (w, offer) = Find(JobKind.Firewood);
++        var s = w.Settle(); int house = w.People[offer.Client].Household;
++        long coins = w.Households[house].Coins;
++        var c = w.TakeJobFor(s, offer)!;
++        Assert.True(w.GiveUp(c));
++        Assert.False(w.GiveUp(c));
++        Assert.Equal((coins, 0L, 1), (w.Households[house].Coins, s.Coins, s.Career.Failed));
++        Assert.NotNull(w.WhyNot(s, offer));
++        Assert.Null(w.WhyNot(w.Settle(), offer));
++        Assert.False(s.Career.RefusedBy(house, w.Day + Professions.GrudgeDays));
++    }
++
++    [Fact]
++    public void A_job_not_done_in_time_is_lost_and_the_load_goes_to_its_owner()
++    {
++        var (w, offer) = Find(JobKind.Carriage);
++        var s = Tradesman(w, Profession.Transportation, 4);
++        var c = w.TakeJobFor(s, offer)!;
++        w.Work(c, w.PlaceOf(c)!.Value);
++        Assert.True(s.LoadWeight > 0);
++        for (int h = 0; h < offer.Hours; h++) { Assert.Equal(JobState.Open, c.State); w.StepHour(); }
++        Assert.Equal((JobState.Failed, 0, 1), (c.State, s.LoadWeight, s.Career.Failed));
++        Assert.Equal(0, w.HeldCoins);
++        Assert.Equal(w.CoinsAtStart, w.CountCoins());
++    }
++
++    [Fact]
++    public void Only_so_many_jobs_at_once()
++    {
++        var w = Morning(1, 3);
++        var s = w.Settle(); var master = Tradesman(w, Profession.Communication, 5);
++        int took = 0, tookMaster = 0;
++        foreach (var o in w.Board()) if (w.TakeJobFor(s, o) != null) took++;
++        foreach (var o in w.Board()) if (w.TakeJobFor(master, o) != null) tookMaster++;
++        Assert.Equal((1, 3), (took, tookMaster));
++    }
++
++    [Fact]
++    public void A_career_is_kept_and_a_damaged_one_is_read_with_care()
++    {
++        var w = Morning();
++        var s = Tradesman(w, Profession.Medical, 3);
++        w.TakeUp(s, Profession.Food);
++        var back = new Career();
++        back.Restore(s.Career.Record(w.Day), 0);
++        Assert.Equal((Profession.Food, Professions.DaysToChange, 3), (back.Main, back.LearningUntil, back.Level(Profession.Medical)));
++        back.Restore(new CareerRecord(99, new[] { -5, int.MaxValue }, -1, -1, 900), 0);
++        Assert.Equal((null, 0, 0, Professions.DaysToChange), (back.Main, back.Experience(Profession.Transportation), back.Done, back.LearningUntil));
++        Assert.Equal(Labour.MostPractice, back.Experience(Profession.Infrastructure));
++        back.Restore(new CareerRecord(1, null!, 0, 0, 0), 0);
++        back.Restore(null, 0);
++    }
++
++    /// <summary>Five settlers, one to a profession, live off the board for forty days beside a troll clan.</summary>
++    [Fact]
++    public void People_can_make_a_living_from_the_board_and_the_books_stay_straight()
++    {
++        var w = new World(new WorldOptions { Seed = 4, People = 3000, Trolls = 200 });
++        var trades = Enum.GetValues<Profession>().Where(Professions.HasWork).ToList();
++        var settlers = trades.ConvertAll(t => { var s = w.Settle(); w.TakeUp(s, t); return s; });
++        var luck = new Random(1);
++        for (int h = 0; h < 24 * 40; h++)
++        {
++            w.StepHour();
++            Assert.Equal(w.CoinsAtStart, w.CountCoins());
++            for (int i = 0; i < trades.Count; i++)
++            {
++                var s = settlers[i];
++                foreach (var c in w.ContractsOf(s).ToList())
++                {
++                    if (luck.Next(4) == 0) continue;
++                    if (c.Offer.Brings is { } b) s.Take(b.What, b.Count - s.Has(b.What));
++                    if (w.PlaceOf(c) is { } at) w.Work(c, at);
++                }
++                if (w.Hour is < 8 or > 18 || luck.Next(3) > 0) continue;
++                foreach (var o in w.Board(trades[i]).OrderByDescending(o => o.Grade)) if (w.TakeJobFor(s, o) != null) break;
++            }
++            Assert.All(w.Households, x => Assert.True(x.Coins >= 0 && x.Wood >= 0));
++            Assert.True(w.Treasury >= 0);
++        }
++        for (int i = 0; i < trades.Count; i++)
++        {
++            var c = settlers[i].Career;
++            Console.WriteLine($"{trades[i]}: {c.Done} done, {c.Failed} failed, level {c.Level(trades[i])}, {settlers[i].Coins} coins");
++            Assert.True(c.Done > 20 && c.Level(trades[i]) >= 3, $"{trades[i]}: {c.Done} jobs, level {c.Level(trades[i])}");
++        }
++    }
++}
+-- 
+2.43.0
+
+
+From 09b0947aa504bb8d044d29be1d9b181d1e9f29d9 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 24 Dec 2026 09:41:54 +0000
+Subject: [PATCH 2/2] Errands: townsfolk left idle take jobs off the hire
+ board, and pay follows who is free
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxFETHwfRoKVo3bqmfa
+---
+ src/LivingWorld.Sim/Errands.cs              | 150 ++++++++++++++++++++
+ src/LivingWorld.Sim/HireBoard.cs            | 115 +++++++--------
+ src/LivingWorld.Sim/Map.cs                  |   2 +-
+ src/LivingWorld.Sim/Model.cs                |   1 +
+ src/LivingWorld.Sim/World.cs                |   2 +-
+ tests/LivingWorld.Tests/ProfessionsTests.cs |  24 +++-
+ 6 files changed, 230 insertions(+), 64 deletions(-)
+ create mode 100644 src/LivingWorld.Sim/Errands.cs
+
+diff --git a/src/LivingWorld.Sim/Errands.cs b/src/LivingWorld.Sim/Errands.cs
+new file mode 100644
+index 0000000..0e8f00f
+--- /dev/null
++++ b/src/LivingWorld.Sim/Errands.cs
+@@ -0,0 +1,150 @@
++namespace LivingWorld.Sim;
++
++/// <summary>The numbers behind townsfolk taking work off the hire board.</summary>
++public static class Errand
++{
++    /// <summary>The most a person without a cart will carry, in kilograms. Heavier loads wait for somebody who can.</summary>
++    public const int Carries = 120;
++    /// <summary>And with one: a carter kept at home by a held bridge takes the heavy loads round the town.</summary>
++    public const int CartCarries = 400;
++    /// <summary>How far the going rate moves in a day, and how far it can go from where it began.</summary>
++    public const double RateStep = 0.05, LowestRate = 0.4, HighestRate = 3;
++    /// <summary>Friends who have heard nothing from each other for this many days are missed.</summary>
++    public const int MissedAfter = 10;
++}
++
++/// <summary>
++/// Anyone the day has left without work looks for some. When the trolls hold the north bridge it is the
++/// woodcutters who sit at home, so it is they who carry the town's grain and letters that week, and with so many
++/// hands about, the pay for it falls. Nothing here says so: it follows from who is idle and who needs what.
++/// </summary>
++public sealed partial class World
++{
++    static readonly JobKind[] ErrandKinds = { JobKind.Carriage, JobKind.Letters, JobKind.Firewood };
++    readonly double[] _rates = Enumerable.Repeat(1.0, Enum.GetValues<JobKind>().Length).ToArray();
++    readonly int[] _papersUp = new int[Enum.GetValues<JobKind>().Length], _papersDone = new int[Enum.GetValues<JobKind>().Length];
++    readonly List<(JobKind Kind, int Client)> _papers = new();
++    int _papersDay = -1;
++
++    /// <summary>What a kind of errand pays now against what it paid at the start. It rises while papers are left hanging and falls when they are all gone by evening.</summary>
++    public double GoingRate(JobKind kind) => _rates[(int)kind];
++    /// <summary>Errands townsfolk have run since the world began.</summary>
++    public int ErrandsRun { get; private set; }
++
++    /// <summary>What an hour is worth to someone: what the town earns in one, more to the well off and less to those with nothing in the house.</summary>
++    double HourWorth(Household home) => Math.Max(20, JobIncome.Average() / 10) * Math.Clamp(home.Coins / 5000.0, 0.4, 3);
++
++    /// <summary>Once in the day, someone at a loose end looks at a few of the papers and takes the best one worth the walk.</summary>
++    void LookForErrand(Person p)
++    {
++        if (Hour != 10 + p.Id % 5) return;
++        if (_papersDay != Day) ReadPapers();
++        var home = Households[p.Household];
++        double worth = HourWorth(home);
++        JobOffer? best = null; int at = -1;
++        for (int i = 0; i < 3 && _papers.Count > 0; i++)
++        {
++            int k = _rng.Next(_papers.Count);
++            var (kind, client) = _papers[k];
++            if (People[client].Household == p.Household) continue;
++            if (OfferOf(kind, client, 0) is not { } offer) { _papers.RemoveAt(k); at = -1; best = null; continue; }     // seen to already
++            if (offer.LoadWeight > (p.Job == Job.Carter ? Errand.CartCarries : Errand.Carries) || Gain(offer) < worth || best != null && Gain(offer) <= Gain(best)) continue;
++            best = offer; at = k;
++        }
++        if (best == null || !Run(p, home, best)) return;
++        _papers.RemoveAt(at);
++        p.Errand = best.Client; p.ErrandDay = Day; p.Place = Place.Work;
++        ErrandsRun++;
++    }
++
++    /// <summary>What is left of the pay when the wood for the door has been bought.</summary>
++    double Gain(JobOffer o) => o.Kind == JobKind.Firewood ? o.Pay - o.Units * AveragePrice[(int)Good.Wood] : o.Pay;
++
++    void ReadPapers()
++    {
++        _papersDay = Day; _papers.Clear();
++        foreach (var kind in ErrandKinds)
++        {
++            int before = _papers.Count;
++            for (int i = 0; i < People.Count; i++) if (OfferOf(kind, i, 0) != null) _papers.Add((kind, i));
++            _papersUp[(int)kind] = _papers.Count - before;
++        }
++    }
++
++    bool Run(Person p, Household home, JobOffer o)
++    {
++        var client = People[o.Client]; var theirs = Households[client.Household];
++        switch (o.Kind)
++        {
++            case JobKind.Firewood:
++                int got = Buy(p, home, Good.Wood, o.Units, (int)(o.Pay / o.Units));
++                if (got < o.Units) { home.Wood += got; return false; }      // not enough to be had: what there was goes on their own fire
++                theirs.Wood += got;
++                break;
++            case JobKind.Carriage: BuyLoad(o); client.Inputs += o.Units; break;
++            case JobKind.Letters: foreach (int friend in Missed(client).Take(o.Units)) HandOver(client, People[friend]); break;
++        }
++        theirs.Coins -= o.Pay;
++        long earned = p.EarnedToday;
++        PayWithTax(p, o.Pay);
++        p.EarnedToday = earned;         // odd jobs do not hide how badly a trade is doing from those who weigh it up
++        Served(o);
++        Note(p, o.Kind switch { JobKind.Firewood => $"brings {client.Name} firewood", JobKind.Carriage => $"carries a load for {client.Name}", _ => $"takes letters round for {client.Name}" } + $" for {o.Pay}");
++        return true;
++    }
++
++    /// <summary>At the end of the day: papers still hanging put the rate up, and a bare board brings it down.</summary>
++    void SettleRates()
++    {
++        foreach (var kind in ErrandKinds)
++        {
++            int k = (int)kind;
++            if (_papersUp[k] > 0)
++            {
++                double done = Math.Min(1, (double)_papersDone[k] / _papersUp[k]);
++                _rates[k] = Math.Clamp(_rates[k] * (1 + Errand.RateStep * (1 - 2 * done)), Errand.LowestRate, Errand.HighestRate);
++            }
++            _papersUp[k] = _papersDone[k] = 0;
++        }
++    }
++
++    // ---- what both a settler and a townsperson do ----
++
++    /// <summary>The buyer pays the seller for a load, and it is set aside from the stall.</summary>
++    void BuyLoad(JobOffer o)
++    {
++        Person seller = People[o.From], buyer = People[o.Client];
++        long cost = (long)o.Units * seller.Price;
++        Households[buyer.Household].Coins -= cost; buyer.EarnedToday -= cost;
++        PayWithTax(seller, cost);
++        seller.Stock -= o.Units; seller.SoldToday += o.Units;
++        _sales[(int)o.Goods] += cost; _units[(int)o.Goods] += o.Units;
++        Today.Trades++;
++    }
++
++    void HandOver(Person from, Person to)
++    {
++        Remember(to, from.Id, 15, MemoryKind.Friend);
++        if (from.Alive) Remember(from, to.Id, 15, MemoryKind.Friend);
++        Note(to, $"has a letter from {from.Name}");
++    }
++
++    void Served(JobOffer o)
++    {
++        if (_servedDay != Day) { _servedToday.Clear(); _servedDay = Day; }
++        _servedToday.Add((o.Kind, o.Client, o.Variant));
++        _papersDone[(int)o.Kind]++;
++    }
++
++    /// <summary>Friends under another roof they have not heard from in a while, the dearest first.</summary>
++    List<int> Missed(Person p)
++    {
++        var found = new List<(int Who, int Feeling)>();
++        foreach (var m in p.Memories)
++            if (Misses(p, m)) found.Add((m.Who, m.Feeling));
++        found.Sort((a, b) => a.Feeling != b.Feeling ? b.Feeling.CompareTo(a.Feeling) : a.Who.CompareTo(b.Who));
++        return found.ConvertAll(f => f.Who);
++    }
++    bool Misses(Person p, in Memory m) => m.Kind == MemoryKind.Friend && m.Feeling >= 10 && m.Who >= 0 && Day - m.Day >= Errand.MissedAfter
++        && People[m.Who] is { Alive: true, Household: >= 0 } o && o.Household != p.Household;
++}
+diff --git a/src/LivingWorld.Sim/HireBoard.cs b/src/LivingWorld.Sim/HireBoard.cs
+index 1bf5d5a..fb2aea3 100644
+--- a/src/LivingWorld.Sim/HireBoard.cs
++++ b/src/LivingWorld.Sim/HireBoard.cs
+@@ -138,8 +138,9 @@ public sealed partial class World
+             var sizes = stone ? HireBoard.StonesForWall : HireBoard.DaysOnWall;
+             if (client != JobOffer.Town || variant < 0 || variant >= sizes.Length || WallTier >= 3) return null;
+             int size = sizes[variant];
+-            long price = (long)size * (stone ? HireBoard.BlockPrice : HireBoard.WallWage + HireBoard.BlocksPerDay * HireBoard.BlockPrice);
+-            if (Treasury - price < HireBoard.TownKeeps * _startPeople / 1000) return null;
++            double fear = TownFear;
++            long price = (long)(size * (stone ? HireBoard.BlockPrice : HireBoard.WallWage + HireBoard.BlocksPerDay * HireBoard.BlockPrice) * (1 + 0.5 * fear));
++            if (Treasury - price < HireBoard.TownKeeps * _startPeople / 1000 * (1 - 0.5 * fear)) return null;
+             return new JobOffer(kind, stone ? Profession.Resources : Profession.Infrastructure, variant + (stone ? 2 : 1), client, variant, size, -1, default, price, 48,
+                 stone ? $"The town wants {size} blocks of stone for its wall" : $"The town wants {(size == 1 ? "a day" : $"{size} days")} of masonry done on its wall");
+         }
+@@ -154,7 +155,7 @@ public sealed partial class World
+             {
+                 int need = (Season == 3 ? 12 : 8) - home.Wood;
+                 if (need < 4 || !IsShopper(p)) return null;
+-                long pay = (long)(need * AveragePrice[(int)Good.Wood] * HireBoard.ToTheDoor) + 40;
++                long pay = (long)(need * AveragePrice[(int)Good.Wood] * HireBoard.ToTheDoor + 60 * GoingRate(kind));
+                 return Affords(pay) ? new JobOffer(kind, Profession.Resources, 1, client, 0, need, -1, Good.Wood, pay, 24, $"{p.Name} wants {need} logs brought to the door") : null;
+             }
+             case JobKind.RaiseHouse:
+@@ -162,48 +163,47 @@ public sealed partial class World
+                 if (home.Members[0] != p.Id || SiteOf(home) is not { } site) return null;
+                 double left = House.StageWork - site.Work;
+                 int stage = Math.Max(1, (int)Math.Ceiling(left)), whole = Math.Max(1, (int)Math.Ceiling(left + (House.Finished - 1 - site.Stage) * House.StageWork));
+-                // As much of the house as they can pay for, asked for at the size they had in mind.
+-                for (int grade = 1 + (client + Day) % 3; grade >= 1; grade--)
+-                {
+-                    int days = grade == 1 ? 1 : grade == 2 ? stage : whole;
+-                    if (grade == 2 && days < 2 || grade == 3 && days <= stage) continue;
+-                    long pay = days * (BuilderFee + (long)(HireBoard.PlanksPerDay / Labour.PlanksPerLog * AveragePrice[(int)Good.Wood] * HireBoard.ToTheDoor));
+-                    if (home.Coins < pay) continue;             // a house is what they were saving for
+-                    string what = grade == 1 ? "a day's work done on their house" : grade == 2 ? "the next stage of their house raised" : "their house finished";
+-                    return new JobOffer(kind, Profession.Infrastructure, grade, client, 0, days, -1, default, pay, 24 * grade, $"{p.Name} wants {what}");
+-                }
+-                return null;
++                // As much of the house as they can pay for today. It is what they were saving for.
++                long perDay = BuilderFee + (long)(HireBoard.PlanksPerDay / Labour.PlanksPerLog * AveragePrice[(int)Good.Wood] * HireBoard.ToTheDoor);
++                int days = (int)Math.Min(whole, home.Coins / perDay);
++                if (days < 1) return null;
++                int grade = days == whole && days > stage ? 3 : days > 1 ? 2 : 1;
++                string what = days == whole ? "their house finished" : days == 1 ? "a day's work done on their house" : $"{days} days' work done on their house";
++                return new JobOffer(kind, Profession.Infrastructure, grade, client, 0, days, -1, default, days * perDay, 24 * grade, $"{p.Name} wants {what}");
+             }
+             case JobKind.Carriage:
+             {
+                 if (p.Sick || p.Job is not (Job.Baker or Job.Smith)) return null;
+-                var good = p.Job == Job.Baker ? Good.Grain : Good.Ore;
+-                if (p.Inputs >= (p.Job == Job.Baker ? BakerYield / 2 : SmithYield * 2) || p.Stock >= StockLimit(p.Job)) return null;
++                bool baker = p.Job == Job.Baker;
++                var good = baker ? Good.Grain : Good.Ore;
++                int day = baker ? BakerYield : SmithYield * 2;
++                if (p.Inputs >= day / 2 || p.Stock >= StockLimit(p.Job)) return null;
++                // They lack two days' work, and go to the cheapest of a few sellers they know of.
+                 var stalls = _stalls[(int)good];
+-                if (stalls.Count == 0) return null;
+-                int[] loads = good == Good.Grain ? new[] { 12, 30, 70 } : new[] { 6, 12, 18 };
+-                for (int grade = 1 + (client + Day) % 3; grade >= 1; grade--)
+-                    for (int i = 0; i < 4; i++)
+-                    {
+-                        var s = stalls[(int)((client * 31L + Day * 7L + i) % stalls.Count)];
+-                        int n = loads[grade - 1];
+-                        if (!s.Alive || s.Sells != good || s.JailDays > 0 || s.TripDays > 0 || s.Stock < n || s.Household == p.Household || s.Price > AveragePrice[(int)good] * 1.15) continue;
+-                        long pay = HireBoard.Fee(good, n, TownPlan.Length(TownPlan.Route(HomeOf(s), HomeOf(p))));
+-                        if (!Affords(pay + (long)n * s.Price)) continue;
+-                        return new JobOffer(kind, Profession.Transportation, grade, client, 0, n, s.Id, good, pay, 12, $"{p.Name} has bought {n} {(good == Good.Grain ? "sacks of grain" : "lumps of ore")} from {s.Name} and wants them carried home");
+-                    }
+-                return null;
++                Person? s = null;
++                for (int i = 0; i < Math.Min(6, stalls.Count); i++)
++                {
++                    var x = stalls[(int)((client * 31L + Day * 7L + i) % stalls.Count)];
++                    if (x.Alive && x.Sells == good && x.JailDays == 0 && x.TripDays == 0 && x.Stock > 0 && x.Price > 0 && x.Household != p.Household && (s == null || x.Price < s.Price)) s = x;
++                }
++                if (s == null) return null;
++                double metres = TownPlan.Length(TownPlan.Route(HomeOf(s), HomeOf(p)));
++                long Fee(int units) => (long)(HireBoard.Fee(good, units, metres) * GoingRate(kind));
++                int n = (int)Math.Min(Math.Min(day * 2 - p.Inputs, s.Stock), (home.Coins * 2 / 3 - Fee(day * 2)) / s.Price);
++                if (n < day / 4) return null;
++                long pay = Fee(n);
++                if (n * s.Price + pay > n * p.Price * (baker ? 0.95 : 0.8)) return null;      // it has to leave them a living
++                int kilograms = n * HireBoard.WeightOf(good), grade = kilograms <= 60 ? 1 : kilograms <= 160 ? 2 : 3;
++                return new JobOffer(kind, Profession.Transportation, grade, client, 0, n, s.Id, good, pay, 12, $"{p.Name} has bought {n} {(baker ? "sacks of grain" : "lumps of ore")} from {s.Name} and wants them carried home");
+             }
+             case JobKind.Letters:
+             {
+                 if (!p.IsAdult(Day)) return null;
+-                int friends = FriendsOf(p).Count;
+-                int want = new[] { 1, 3, 5 }[(client + Day) % 3];
+-                int n = friends >= want ? want : friends >= 3 ? 3 : friends >= 1 ? 1 : 0;
+-                if (n == 0) return null;
+-                long pay = 40 + 80L * n;
+-                if (!Affords(pay)) return null;
+-                return new JobOffer(kind, Profession.Communication, n == 1 ? 1 : n == 3 ? 2 : 3, client, 0, n, -1, default, pay, 12, $"{p.Name} has {(n == 1 ? "a letter" : $"{n} letters")} to send across the town");
++                int n = 0;
++                foreach (var m in p.Memories) if (Misses(p, m)) n++;
++                long pay = (long)((40 + 80 * n) * GoingRate(kind));
++                if (n == 0 || !Affords(pay * 4)) return null;           // a letter is a small luxury
++                return new JobOffer(kind, Profession.Communication, n == 1 ? 1 : n <= 3 ? 2 : 3, client, 0, n, -1, default, pay, 12, $"{p.Name} has {(n == 1 ? "a letter" : $"{n} letters")} to send across the town");
+             }
+             case JobKind.Tending:
+             {
+@@ -220,20 +220,21 @@ public sealed partial class World
+         return null;
+     }
+ 
+-    House? SiteOf(Household h)
++    /// <summary>From 0 to 1: how fresh the last attack on the town or its farms is in everybody's mind. A frightened town pays more for its wall and digs deeper to do it.</summary>
++    public double TownFear
+     {
+-        foreach (var s in _sites) if (s.Household == h.Id) return s;
+-        return null;
++        get
++        {
++            for (int i = Battles.Count - 1; i >= 0 && Day - Battles[i].Day < 40; i--)
++                if (Battles[i].Site is Site.Town or Site.Farms) return 1 - (Day - Battles[i].Day) / 40.0;
++            return 0;
++        }
+     }
+ 
+-    /// <summary>The people someone would write to: friends under another roof, the dearest first.</summary>
+-    List<int> FriendsOf(Person p)
++    House? SiteOf(Household h)
+     {
+-        var found = new List<(int Who, int Feeling)>();
+-        foreach (var m in p.Memories)
+-            if (m.Kind == MemoryKind.Friend && m.Who >= 0 && People[m.Who] is { Alive: true, Household: >= 0 } o && o.Household != p.Household) found.Add((m.Who, m.Feeling));
+-        found.Sort((a, b) => a.Feeling != b.Feeling ? b.Feeling.CompareTo(a.Feeling) : a.Who.CompareTo(b.Who));
+-        return found.ConvertAll(f => f.Who);
++        foreach (var s in _sites) if (s.Household == h.Id) return s;
++        return null;
+     }
+ 
+     /// <summary>Takes up a profession, or changes to another at a cost in time. False if it is theirs already.</summary>
+@@ -271,16 +272,10 @@ public sealed partial class World
+         {
+             case JobKind.Carriage:
+                 // The goods are bought and set aside now, so nobody else can have them first.
+-                var seller = People[offer.From]; var buyer = People[offer.Client];
+-                long cost = (long)offer.Units * seller.Price;
+-                home!.Coins -= cost; buyer.EarnedToday -= cost;
+-                PayWithTax(seller, cost);
+-                seller.Stock -= offer.Units; seller.SoldToday += offer.Units;
+-                _sales[(int)offer.Goods] += cost; _units[(int)offer.Goods] += offer.Units;
+-                Today.Trades++;
++                BuyLoad(offer);
+                 c._stops.Add(offer.From); c._stops.Add(offer.Client);
+                 break;
+-            case JobKind.Letters: c._stops.AddRange(FriendsOf(People[offer.Client]).Take(offer.Units)); break;
++            case JobKind.Letters: c._stops.AddRange(Missed(People[offer.Client]).Take(offer.Units)); break;
+             case JobKind.WallStone or JobKind.WallWork: break;
+             default: c._stops.Add(offer.Client); break;
+         }
+@@ -331,11 +326,11 @@ public sealed partial class World
+                 return Finish(c, "The wood is stacked by the door.");
+             case JobKind.WallStone:
+                 who.Spend(Stuff.Block, offer.Units);
+-                _wallWork += offer.Pay / (double)HireBoard.WallWage;        // as much wall as the same coin buys in wages
++                _wallWork += offer.Units * HireBoard.BlockPrice / (double)HireBoard.WallWage;        // as much wall as the same coin buys in wages
+                 return Finish(c, "The stone goes up on the wall.");
+             case JobKind.WallWork:
+                 who.Spend(Stuff.Block, offer.Units * HireBoard.BlocksPerDay);
+-                _wallWork += offer.Pay / (double)HireBoard.WallWage;
++                _wallWork += offer.Units * (1 + HireBoard.BlocksPerDay * HireBoard.BlockPrice / (double)HireBoard.WallWage);
+                 return Finish(c, "The new course is laid.");
+             case JobKind.RaiseHouse:
+                 who.Spend(Stuff.Plank, offer.Units * HireBoard.PlanksPerDay);
+@@ -351,9 +346,7 @@ public sealed partial class World
+                 return Finish(c, "The goods are home.");
+             case JobKind.Letters:
+                 Person from = People[offer.Client], to = People[c._stops[0]];
+-                Remember(to, from.Id, 15, MemoryKind.Friend);
+-                if (from.Alive) Remember(from, to.Id, 15, MemoryKind.Friend);
+-                Note(to, $"has a letter from {from.Name}");
++                HandOver(from, to);
+                 c.Steps++; c._stops.RemoveAt(0);
+                 DropTheDead(c);
+                 if (c._stops.Count == 0) return Finish(c, "The last letter is delivered.");
+@@ -391,8 +384,7 @@ public sealed partial class World
+         int gained = career.Practises(trade, Day) ? Professions.ExperienceFor(c.Offer.Grade) : 0;
+         bool level = gained > 0 && career.Gain(trade, gained);
+         career.Done++;
+-        if (_servedDay != Day) { _servedToday.Clear(); _servedDay = Day; }
+-        _servedToday.Add((c.Offer.Kind, c.Offer.Client, c.Offer.Variant));
++        Served(c.Offer);
+         Close(c, JobState.Done);
+         return new(true, true, paid, gained, level, say);
+     }
+@@ -456,6 +448,7 @@ public sealed partial class World
+     /// <summary>Once an hour: jobs whose time is up, and jobs overtaken by events.</summary>
+     void StepContracts()
+     {
++        if (Hour == 0) SettleRates();
+         for (int i = _contracts.Count - 1; i >= 0; i--)
+         {
+             var c = _contracts[i];
+diff --git a/src/LivingWorld.Sim/Map.cs b/src/LivingWorld.Sim/Map.cs
+index e2c4c92..90227e8 100644
+--- a/src/LivingWorld.Sim/Map.cs
++++ b/src/LivingWorld.Sim/Map.cs
+@@ -67,7 +67,7 @@ public sealed partial class World
+         return house >= 0 ? PlotOf(Houses[house]).At : Map.Scatter(p.Household % 200, new(-330, -880), 5);   // tents outside the walls
+     }
+ 
+-    Point WorkplaceOf(Person p) => p.Job switch
++    Point WorkplaceOf(Person p) => p.ErrandDay == Day && p.Errand >= 0 ? HomeOf(People[p.Errand]) : p.Job switch
+     {
+         Job.Farmer => Map.Scatter(p.Id % 6000, Map.Farms, 7.5),
+         Job.Woodcutter => Map.Scatter(p.Id % 1500, Map.Forest, 9),
+diff --git a/src/LivingWorld.Sim/Model.cs b/src/LivingWorld.Sim/Model.cs
+index 8e06ec4..93fe473 100644
+--- a/src/LivingWorld.Sim/Model.cs
++++ b/src/LivingWorld.Sim/Model.cs
+@@ -34,6 +34,7 @@ public sealed class Person
+     public int JailDays;
+     public Place Place, LastPlace;
+     public int BuildSite = -1;      // builders: the house they are working on today
++    public int Errand = -1, ErrandDay = -1;     // whom they did a job for, and when
+     public int TripStart;           // carters: day they set out
+ 
+     public Good Sells;
+diff --git a/src/LivingWorld.Sim/World.cs b/src/LivingWorld.Sim/World.cs
+index 433ad4c..24f56dc 100644
+--- a/src/LivingWorld.Sim/World.cs
++++ b/src/LivingWorld.Sim/World.cs
+@@ -98,7 +98,7 @@ public sealed partial class World
+         if (Hour >= 7 && Hour <= 16)
+         {
+             if (adult && Hour == ShoppingHour(p) && IsShopper(p)) { p.Place = Place.Market; Shop(p); return; }
+-            if (!adult || p.Sick || !_canWork(p)) { p.Place = Place.Home; return; }
++            if (!adult || p.Sick || !_canWork(p)) { p.Place = Place.Home; if (adult && !p.Sick) LookForErrand(p); return; }
+             p.Place = Place.Work;
+             p.HoursWorked++;
+             if (Hour == 16) FinishWork(p);
+diff --git a/tests/LivingWorld.Tests/ProfessionsTests.cs b/tests/LivingWorld.Tests/ProfessionsTests.cs
+index 6cfcaaa..723d945 100644
+--- a/tests/LivingWorld.Tests/ProfessionsTests.cs
++++ b/tests/LivingWorld.Tests/ProfessionsTests.cs
+@@ -26,7 +26,7 @@ public class ProfessionsAndHireBoard
+     {
+         for (ulong seed = 1; seed < 8; seed++)
+         {
+-            var w = Morning(seed, days);
++            var w = Morning(seed, kind == JobKind.Letters ? 14 : days);     // it takes a while to miss somebody
+             for (int h = 0; h < 24 * 6; h++, w.StepHour())
+                 if (w.Board().FirstOrDefault(o => o.Kind == kind && (grade == 0 || o.Grade == grade)) is { } found) return (w, found);
+         }
+@@ -238,11 +238,33 @@ public class ProfessionsAndHireBoard
+         back.Restore(null, 0);
+     }
+ 
++    [Fact]
++    public void Those_the_day_leaves_idle_find_work_and_the_pay_follows_how_many_they_are()
++    {
++        var w = new World(new WorldOptions { Seed = 2, People = 3000, Trolls = 200 });
++        var kinds = new[] { JobKind.Carriage, JobKind.Letters, JobKind.Firewood };
++        bool rose = false, fell = false, seen = false;
++        for (int d = 0; d < 60; d++)
++        {
++            var before = kinds.Select(w.GoingRate).ToArray();
++            for (int h = 0; h < 24; h++)
++            {
++                w.StepHour();
++                foreach (var p in w.People) if (p.Place == Place.Work && p.ErrandDay == w.Day && p.Errand >= 0 && w.Hour is > 10 and < 16)
++                    { seen = true; Assert.True(Map.Distance(w.HomeOf(w.People[p.Errand]), w.PositionOf(p)) < 0.01); }       // they really walk there
++            }
++            for (int i = 0; i < kinds.Length; i++) { double now = w.GoingRate(kinds[i]); rose |= now > before[i]; fell |= now < before[i]; Assert.InRange(now, Errand.LowestRate, Errand.HighestRate); }
++        }
++        Assert.True(seen && rose && fell && w.ErrandsRun > 300, $"{w.ErrandsRun} errands");
++        Assert.Equal(w.CoinsAtStart, w.CountCoins());
++    }
++
+     /// <summary>Five settlers, one to a profession, live off the board for forty days beside a troll clan.</summary>
+     [Fact]
+     public void People_can_make_a_living_from_the_board_and_the_books_stay_straight()
+     {
+         var w = new World(new WorldOptions { Seed = 4, People = 3000, Trolls = 200 });
++        w.RunDays(14);
+         var trades = Enum.GetValues<Profession>().Where(Professions.HasWork).ToList();
+         var settlers = trades.ConvertAll(t => { var s = w.Settle(); w.TakeUp(s, t); return s; });
+         var luck = new Random(1);
+-- 
+2.43.0
+

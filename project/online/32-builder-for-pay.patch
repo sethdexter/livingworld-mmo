@@ -1,0 +1,57 @@
+From b7871f189b7710481dc00211801fe84c604d45e6 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 06:02:02 +0000
+Subject: [PATCH] Online, a villager sets the planks of a player's house for
+ pay
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ src/LivingWorld.Net/DealingsHome.cs           | 6 +++++-
+ tests/LivingWorld.Net.Tests/SharedBuilding.cs | 5 +++++
+ 2 files changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/src/LivingWorld.Net/DealingsHome.cs b/src/LivingWorld.Net/DealingsHome.cs
+index 38d1fefa9..a98eb3f2d 100644
+--- a/src/LivingWorld.Net/DealingsHome.cs
++++ b/src/LivingWorld.Net/DealingsHome.cs
+@@ -43,7 +43,11 @@ sealed partial class Dealings
+         if (_realm.SteadOf(Me) is not { Timber: > 0, Cells.Count: > 0 } st) return; double leaks = _realm.Leaks(Me); if (leaks > 0 != first) return; string? why = _realm.WhyNotPatch(Me, At); bool there = _realm.BuiltBy(At) == Me; int wants = (int)Math.Floor(st.Worn); if (wants < 1 && !there) return;
+         string roof = leaks <= 0 ? "The roof is sound." : leaks < 0.3 ? "The roof lets in a little of the weather." : leaks < 0.7 ? "[color=#d08770]The roof lets the weather in, and a winter night there takes more logs.[/color]" : "[color=#d08770]There is little roof left to speak of.[/color]";
+         rows.Add(new($"There are {st.Timber} planks in what you have built, and weather spoils about one in twenty-five a year. {(wants < 1 ? "None wants replacing yet." : wants == 1 ? "One wants replacing." : $"{wants} want replacing.")} {roof}{(wants >= 1 && why != null ? "\n" + Faint(why) : "")}", wants < 1 ? Array.Empty<Knob>() : new[] { new Knob("patch", "Set new planks", why == null) }));
++        if (_realm.PatchOffer(Me, At) is { } o) rows.Add(new($"{_realm.Souls[o.Who].Name} would leave their own work today and set {(o.Planks == 1 ? "one" : o.Planks)} of your planks for {Coin(o.Price)}.", new Knob($"patchhire:{o.Planks}:{o.Price}", "Have it done", Me.Coins >= o.Price)));
++        else if (wants >= 1 && there && _realm.PlanksBy(Me, At) < 1) rows.Add(new(Faint("With planks on you, or in a chest of yours a few steps off, somebody of the village might do it for pay.")));
+     }
++    /// <summary>Has a villager do it, for no more and no less than the page said.</summary>
++    string PatchFor(Point at, int planks, int price) => _realm.PatchOffer(Me, at) is not { } o || o.Planks != planks || o.Price != price ? "That has changed." : _realm.HavePatched(Me, at) is > 0 and var n ? $"{_realm.Souls[o.Who].Name} comes over with their tools and sets {(n == 1 ? "one plank" : $"{n} planks")}." : "They cannot do it now.";
+     string Patch(Point at) { string? why = _realm.WhyNotPatch(Me, at); int n = _realm.PatchUp(Me, at); return n > 0 ? $"You take out what is rotten and set {(n == 1 ? "a new plank" : $"{n} new planks")}." : why ?? "You have not the strength for it."; }
+ 
+     /// <summary>Letting the bed they stand at to travellers: its price, who opens the door, the box.</summary>
+@@ -70,7 +74,7 @@ sealed partial class Dealings
+         "bedmake" => Furnish(Own.Bed, at), "hearthmake" => Furnish(Own.Hearth, at),
+         "bedbreak" => Unfurnish(Own.Bed, at, at) ?? "It is gone.", "hearthbreak" => Unfurnish(Own.Hearth, at, at) ?? "It is gone.",
+         "bedlet" => N(1) > 0 ? _realm.LetBed(Me, at, true) ? "It is let. Travellers who ask in the village will hear of it." : _realm.WhyNotLet(Me, at) ?? "It cannot be let." : _realm.LetBed(Me, at, false) ? "You keep it for yourself again." : _realm.BedOf(Me, at) != null ? Owing : "It is gone.",
+-        "patch" => Patch(at),
++        "patch" => Patch(at), "patchhire" => PatchFor(at, N(1), N(2)),
+         "guestbed" => ToLet() is not { } o ? "It is gone." : _realm.TakeLetBed(Me, at, N(1)) ? "It is yours for tonight. Be near it when night comes." : o.Why is { Length: > 0 } why ? why : "The price has changed.",
+         "bedprice" => _realm.HostelAt(Me, at) is { } h ? $"A night is {_realm.SetBedPrice(Me, at, h.Asks + N(1) * Math.Max(1, h.Asks / 10))} now." : "It is gone.",
+         "bedbox" => _realm.HostelAt(Me, at) is not { } h ? "It is gone." : _realm.MoveTakings(Me, at, N(1) > 0 ? 100 : -h.Till) switch { > 0 and var n => $"{n:N0} coins into the box.", < 0 and var n => $"{-n:N0} coins out of the box.", _ => "There is nothing to move." },
+diff --git a/tests/LivingWorld.Net.Tests/SharedBuilding.cs b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+index b24fb5f3b..0aee32540 100644
+--- a/tests/LivingWorld.Net.Tests/SharedBuilding.cs
++++ b/tests/LivingWorld.Net.Tests/SharedBuilding.cs
+@@ -142,6 +142,11 @@ public class SharedBuilding
+         typeof(Stead).GetProperty("Worn")!.SetValue(stead, stead.Timber * 0.16); double worn = stead.Worn; ann.Spend(Stuff.Plank, ann.Has(Stuff.Plank)); if (ann.Has(Ware.Tool) == 0) ann.Take(Ware.Tool, 1); ann.Take(Ware.Bread, 4); Assert.True(r.Leaks(ann) > 0.3);
+         Assert.True(Until(host, both, () => Row(a) is { } l && l.Text.Contains("lets the weather in") && !l.Knobs[0].Can)); ann.Take(Stuff.Plank, 20); Assert.True(Until(host, both, () => Row(a)?.Knobs[0].Can == true)); b.Do("mine"); b.Do("patch"); Until(host, both, () => false, 0.4); Assert.Equal(worn, stead.Worn, 1);
+         a.Do("patch"); Assert.True(Until(host, both, () => stead.Worn < worn - 0.9)); Assert.Equal(20 - (int)Math.Round(worn - stead.Worn), ann.Has(Stuff.Plank));
++        // On what stands in a village somebody of it does it for pay, at the price on the page and at no other.
++        Point? spot = null; foreach (var s in r.Places.Where(s => s.Living && s.Market.Seat == s.Id)) for (int i = 0; i < 4000 && spot == null; i++) { var c = new Point(Math.Round((s.Centre.X + (9 + i * 0.02) * Math.Cos(i * 2.4)) / 2) * 2 + 1, Math.Round((s.Centre.Y + (9 + i * 0.02) * Math.Sin(i * 2.4)) / 2) * 2 + 1); if (r.WhyNotBuild(ann, c) == null && r.PlaceAt(c) == s) spot = c; } Assert.NotNull(spot);
++        Place(host, a, spot!.Value); a.PutUp(a.Who, "floor_plank", (float)spot.Value.X, (float)-spot.Value.Y, 0, 0); Assert.True(Until(host, both, () => Pieces(b, 11) || Pieces(a, 11))); typeof(Stead).GetProperty("Worn")!.SetValue(stead, 5.5); r.Bring(ann, 300); Knob? Hire() => a.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Id.StartsWith("patchhire:") && k.Can).Cast<Knob?>().FirstOrDefault();
++        a.Do("mine"); Until(host, both, () => a.Page == null, 0.6); if (a.Page == null) a.Do("mine"); Assert.True(Until(host, both, () => Hire() != null)); var bits = Hire()!.Value.Id.Split(':'); int planks = int.Parse(bits[1]), price = int.Parse(bits[2]), had = ann.Has(Stuff.Plank); long purse = ann.Coins, all = r.CountCoins();
++        a.Do($"patchhire:{planks}:{price - 1}"); Until(host, both, () => false, 0.4); Assert.Equal(purse, ann.Coins); a.Do(Hire()!.Value.Id); Assert.True(Until(host, both, () => ann.Coins == purse - price)); Assert.Equal(had - planks, ann.Has(Stuff.Plank)); Assert.Equal(5.5 - planks, stead.Worn, 1); Assert.Equal(all, r.CountCoins());
+     }
+ 
+     /// <summary>A hut of two squares with a chest in it. Its locked door opens to its keeper and to a friend, to a stranger only from within, until they break it in.</summary>
+-- 
+2.43.0
+

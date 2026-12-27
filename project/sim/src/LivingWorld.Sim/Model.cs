@@ -1,0 +1,114 @@
+namespace LivingWorld.Sim;
+
+public enum Good { Grain, Bread, Wood, Ore, Tool, Cloth }
+public enum Job { None, Farmer, Baker, Woodcutter, Miner, Smith, Carter, Builder, Guard, Healer, Innkeeper, Forager, Warrior }
+public enum Side { Town, Trolls }
+public enum Place { Home, Work, Market, Inn, Road, Jail, Camp, Warband }
+public enum Site { EastBridge, NorthBridge, Farms, Town }
+public enum MemoryKind { None, GoodTrade, Robbed, Friend, TrollHarm }
+
+public struct Memory
+{
+    public const int Trolls = -1;   // Who, when the memory is about the trolls as a people
+    public int Who;
+    public int Feeling;             // -100 to 100
+    public MemoryKind Kind;
+    public int Day;
+}
+
+/// <summary>One simulated individual. Townsfolk and trolls are the same type, on different sides.</summary>
+public sealed class Person
+{
+    public int Id;
+    public string Name = "";
+    public Side Side;
+    public bool Alive = true;       // false once dead or moved away
+    public int BornDay;
+    public int Household = -1;      // -1 for trolls, who share one camp store
+    public int Spouse = -1;
+    public Job Job;
+    public double Skill = 1;
+    public int Health = 100;
+    public int HungryDays;
+    public bool Sick;
+    public int JailDays;
+    public Place Place, LastPlace;
+    public int TripStart;           // carters: day they set out
+
+    public Good Sells;
+    public int Stock;
+    public int MorningStock;        // what they opened the stall with today
+    public int Inputs;              // raw material held by bakers and smiths
+    public int Price;
+    public int SoldToday;
+    public int ToolDays;            // days of use left in their tool
+    public int HoursWorked;
+    public long EarnedToday;
+    public double Income;           // smoothed coins per day
+    public int TripDays;            // carters: days left on the road
+
+    public readonly Memory[] Memories = new Memory[6];
+
+    public int AgeYears(int day) => (day - BornDay) / World.DaysPerYear;
+    public bool IsAdult(int day) => AgeYears(day) >= 14;
+}
+
+/// <summary>People who share a purse, a larder and a roof.</summary>
+public sealed class Household
+{
+    public int Id;
+    public List<int> Members = new();
+    public long Coins;
+    public int Bread, Wood, Cloth;
+    public int House = -1;
+    public int BrokeDays;
+}
+
+public sealed class House
+{
+    public const int Finished = 4;  // foundation, frame, roof, fittings
+    public int Id;
+    public int Stage;
+    public double Work;             // builder-days put into the current stage
+    public int Household = -1;
+}
+
+public enum BandGoal { HoldBridge, RaidFarms, Siege }
+public enum BandState { Marching, Holding, Returning }
+
+/// <summary>A group with one goal. It is a marker on the road until it arrives.</summary>
+public sealed class Warband
+{
+    public List<int> Members = new();
+    public BandGoal Goal;
+    public Site Target;
+    public BandState State;
+    public int HoursLeft;
+    public int HeldDays;
+    public double Loot;
+}
+
+public sealed class TrollCamp
+{
+    public double Food;
+    public long Coins;
+    public int Tier = 1;
+    public double BuildWork;
+    public string Plan = "settle";
+    public readonly double[] Caution = new double[4]; // per site: rises after a defeat, fades with time
+    public int LastStrikeDay = -30, LastSiegeDay = -20;
+    public double ScoutError = 1;   // how far off the latest scouting report is
+    public double TownPowerFelt;    // how hard the town hit back last time they came
+}
+
+public sealed record WorldEvent(int Day, int Hour, string Kind, string Text);
+
+public sealed class DayStats
+{
+    public int Day, Population, Hungry, Homeless, Trolls, Warriors, BridgesHeld, HousesFinished;
+    public int Births, Deaths, Starved, Killed, Arrived, Left, Thefts, Trades, Unmet;
+    public double[] Prices = new double[6];
+    public int[] Jobs = new int[13];
+    public long Treasury, TownCoins, TrollCoins;
+    public double CampFoodDays, MedianCoins;
+}

@@ -1,0 +1,236 @@
+From 94a9bc0cb891c3c4390d989f01d2752e6fd69022 Mon Sep 17 00:00:00 2001
+From: odyssues-claude <noreply@anthropic.com>
+Date: Fri, 25 Dec 2026 12:56:24 +0000
+Subject: [PATCH] Whoever is robbed online answers for themselves: they pay,
+ run, or fight
+
+A purse demanded was a purse had. Now they weigh it as they do a blow: the odds,
+who is by, how near home they are, how little they have and what they are like.
+It is a robbery whether anything was got or not, and whoever sees it may take
+their side. The game played alone keeps its button as it was.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01AQ7HxGBsnUJZtpvK7kfoh5
+---
+ godot/OnlineFray.cs                         | 15 ++++++++---
+ src/LivingWorld.Net/Dealings.cs             |  6 +++--
+ src/LivingWorld.Net/HostFray.cs             | 28 ++++++++++++++++++---
+ src/LivingWorld.Net/HostPeople.cs           |  2 +-
+ src/LivingWorld.Sim/Realm/RealmFrames.cs    | 10 ++++++++
+ src/LivingWorld.Sim/Realm/RealmFray.cs      | 16 ++++++++++++
+ tests/LivingWorld.Net.Tests/SharedFights.cs | 15 +++++++++++
+ 7 files changed, 81 insertions(+), 11 deletions(-)
+
+diff --git a/godot/OnlineFray.cs b/godot/OnlineFray.cs
+index 722543d0..2ea49a98 100644
+--- a/godot/OnlineFray.cs
++++ b/godot/OnlineFray.cs
+@@ -57,19 +57,26 @@ public partial class OnlineMain
+     async System.Threading.Tasks.Task Assault(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap)
+     {
+         await wait(1); if (_visit.Stands.Arm == Arm.None) _visit.Do("arm"); await wait(1); ulong until = Time.GetTicksMsec() + 100_000; int blows = 0; bool Struck() => _told.Any(t => t.Contains("You have struck")); ulong ran = 0;
+-        bool guards = OS.GetCmdlineUserArgs().Contains("--guards");
+-        IEnumerable<Seen> Folks() => _visit.About.Values.Where(q => (guards ? q.Figure == LivingWorld.Net.Figure.Guard : q.Figure is not (LivingWorld.Net.Figure.Girl or LivingWorld.Net.Figure.Boy or LivingWorld.Net.Figure.Guard)) && q.Does != Does.Fall && !q.Troll).OrderBy(q => Map.Distance(new(q.X, q.Y), MyPoint));
++        bool guards = OS.GetCmdlineUserArgs().Contains("--guards"), rob = OS.GetCmdlineUserArgs().Contains("--rob");
++        IEnumerable<Seen> Folks() => _visit.About.Values.Where(q => (guards ? q.Figure == LivingWorld.Net.Figure.Guard : q.Figure is not (LivingWorld.Net.Figure.Girl or LivingWorld.Net.Figure.Boy or LivingWorld.Net.Figure.Guard)) && q.Does != Does.Fall && !q.Troll && (!rob || q.Does != Does.Run && !_frame!.Counters.Any(c => Map.Distance(c.At, new(q.X, q.Y)) < 6))).OrderBy(q => Map.Distance(new(q.X, q.Y), MyPoint));
+         while (Time.GetTicksMsec() < until && !Struck())
+         {
+             if (Folks().Cast<Seen?>().FirstOrDefault() is not { } to) { await wait(0.3); continue; } var at = new Point(to.X, to.Y); double far = Map.Distance(at, MyPoint);
+             if (far > 1.7) { var way = Round(MyPoint, at); _me.Goal = Main.V(way.Count == 0 || far < 6 ? at : way[0]); await wait(0.1); continue; }
+-            _me.Goal = null; if (blows == 0) await snap("1-before"); if (!Swinging) { Strike(Math.Atan2(at.Y - MyPoint.Y, at.X - MyPoint.X)); blows++; } await wait(0.1);
++            _me.Goal = null;
++            if (rob)
++            {
++                // A purse demanded instead of a blow. Whoever is spoken to may not be the one walked up to.
++                if (_visit.Page?.Lines.SelectMany(l => l.Knobs).Where(k => k.Can && k.Id.StartsWith("rob:")).Cast<Knob?>().FirstOrDefault() is { } ask) { await snap("1-before"); _visit.Do(ask.Id); await wait(1); break; }
++                if (_visit.Page != null) _visit.Do("close"); else if (_visit.Stands.Prompt.Contains("speak to")) _visit.Do("use"); await wait(0.6); continue;
++            }
++            if (blows == 0) await snap("1-before"); if (!Swinging) { Strike(Math.Atan2(at.Y - MyPoint.Y, at.X - MyPoint.X)); blows++; } await wait(0.1);
+         }
+         await snap("2-struck"); bool down = false; _visit.Felt += b => { if (b == Blow.Down) down = true; }; int shot = 0;
+         // They stay where they are and strike whoever is nearest, until somebody has had enough.
+         for (ran = Time.GetTicksMsec(); Time.GetTicksMsec() < ran + 40_000 && !down; await wait(0.1))
+         {
+-            if (Folks().Cast<Seen?>().FirstOrDefault() is { } near && Map.Distance(new(near.X, near.Y), MyPoint) < 2 && !Swinging) Strike(Math.Atan2(near.Y - MyPoint.Y, near.X - MyPoint.X));
++            if (!rob && Folks().Cast<Seen?>().FirstOrDefault() is { } near && Map.Distance(new(near.X, near.Y), MyPoint) < 2 && !Swinging) Strike(Math.Atan2(near.Y - MyPoint.Y, near.X - MyPoint.X));
+             if (shot < 8 && Time.GetTicksMsec() > ran + 800 + (ulong)shot * 1800) await snap($"3-after-{++shot}");
+         }
+         await wait(0.6); await snap("4-end"); await wait(5); await snap("5-later");
+diff --git a/src/LivingWorld.Net/Dealings.cs b/src/LivingWorld.Net/Dealings.cs
+index bd7fed92..0d3c6c00 100644
+--- a/src/LivingWorld.Net/Dealings.cs
++++ b/src/LivingWorld.Net/Dealings.cs
+@@ -57,6 +57,8 @@ sealed partial class Dealings
+     public Yards Yards = new(); public int Who = -1;
+     /// <summary>Whether there is no way out on foot from where they are, and what gets them over the wall.</summary>
+     public Func<bool> ShutIn = () => false, ClimbOut = () => false;
++    /// <summary>Demands a purse of somebody of the land, and says what came of it.</summary>
++    public Func<int, string> Demand = _ => "";
+     public bool Reading => _page != "";
+     public Busy Doing => _busy;
+ 
+@@ -236,7 +238,7 @@ sealed partial class Dealings
+         if (id < 0 || id >= _realm.Souls.Count || _realm.Souls[id] is not { Alive: true, Clan: < 0, Family: >= 0 } p || _frames.Where(id, Part, Now) is not { Indoors: false } there || Map.Distance(there.At, At) > HireBoard.Near) return null;
+         var (name, line, facts) = _frames.Describe(id);
+         return new(name, Faint(line) + "\n" + string.Join("\n", facts), new[] { new Line("", new Knob($"trade:{p.Family}", "Trade with their family", !_realm.Shuns(_realm.Families[p.Family], Me)), new Knob("jobs", "Ask who needs work done", true), new Knob("beds", "Ask for a bed", true), new Knob($"gift:{id}", "Give them something", true)),
+-            new Line(Faint("Against the law, if anybody sees and tells:"), new Knob($"rob:{id}", "Demand their purse", InHand != Arm.None), new Knob($"steal:{id}", "Take what they have", true)) });
++            new Line(Faint("Against the law, if anybody sees and tells:"), new Knob($"rob:{id}", "Demand their purse", InHand != Arm.None && p.Years(_realm.Day) >= 16), new Knob($"steal:{id}", "Take what they have", true)) });
+     }
+ 
+     Sheet? Jobs()
+@@ -358,7 +360,7 @@ sealed partial class Dealings
+             case "hood": _word = _realm.Hood(Me, !Me.Hooded).Say; break;
+             case "makehood": _word = _realm.MakeHood(Me).Say; break;
+             case "coat": _word = _realm.ChangeClothes(Me).Say; break;
+-            case "rob": _word = Said(_frames.Rob(Me, N(1), At, Part, Now)); break;
++            case "rob": _word = InHand == Arm.None ? "You have nothing in hand to threaten them with." : Demand(N(1)); Open(""); break;
+             case "steal": _word = Said(_frames.Steal(Me, N(1), 5, At, Part, Now)); break;
+             case "head": _heading = Mine().FirstOrDefault(t => "head:" + Name(t.Job) == what) ?? _heading; break;
+             case "drop": if (Mine().FirstOrDefault(t => "drop:" + Name(t.Job) == what) is { } off) _realm.GiveUp(off); break;
+diff --git a/src/LivingWorld.Net/HostFray.cs b/src/LivingWorld.Net/HostFray.cs
+index 286b219b..fc4f0d5f 100644
+--- a/src/LivingWorld.Net/HostFray.cs
++++ b/src/LivingWorld.Net/HostFray.cs
+@@ -166,13 +166,33 @@ public sealed partial class Host
+         }
+     }
+     void Flies(int id, Point at) { if (Map.Distance(at, Realm.HomeOf(Realm.Families[Realm.Souls[id].Family])) < ByHome) Bolts(id, at); }
++    /// <summary>A purse is demanded, with a weapon in hand. Whoever it is asked of answers as they are, and whoever sees it may take their side.</summary>
++    string Demand(Guest g, int id)
++    {
++        var b = g.Brawl; var me = g.Deals.Me; if (Loose(id)) return "They are past talking."; Walker? them = null; int about = 0; var at = default(Point); double facing = 0;
++        for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i].Id == id && _part < _now.Walkers[i].FallsAt && _now.Walkers[i].At(_part, out at, out facing, out _)) { them = _now.Walkers[i]; break; } if (them is not { } w) return "They are gone.";
++        if (Realm.Souls[id].Years(Realm.Day) < 16) return "They are a child, and have nothing.";
++        for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i] is { Look: Look.Commoner } o && o.Id != id && _part < o.FallsAt && o.At(_part, out var p, out _, out _) && Map.Distance(p, at) < SeesFight && Realm.Souls[o.Id] is { Alive: true, Clan: < 0 } && Open(p, at)) about++;
++        var (answer, deed) = _frames.Demand(me, id, g.At, _part, _now, about, b.Arm, Beside(g)); string name = Realm.Souls[id].Name; if (answer == Answer.None) return deed.Say;
++        if (_time - b.StruckAt > Duel.Began) b.Struck.Clear(); b.StruckAt = _time; b.Struck.Add(id); string say;
++        switch (answer)
++        {
++            case Answer.Yields: say = $"{name} hands you {deed.Coins:N0} coins. {deed.Say}"; Flies(id, at); break;
++            case Answer.Runs: say = $"{name} will not, and runs for it. {deed.Say}"; Flies(id, at); break;
++            default:
++                say = $"{name} will not, and comes at you. {deed.Say}"; if (w.Job == Job.Guard) b.Chasers[id] = new() { At = at, Facing = facing, Struck = true }; else b.Rivals[id] = new() { Goes = { At = at, Facing = facing }, Look = w.Look, Job = w.Job, Since = _time }; break;
++        }
++        Rouse(g, at, id); return say;
++    }
++    /// <summary>Other players with something in hand who stand with one.</summary>
++    int Beside(Guest g) => _guests.Values.Count(o => o != g && o.Brawl.Arm != Arm.None && !o.Brawl.Rooted(_time) && Map.Distance(o.At, g.At) < Company);
+     /// <summary>Everybody who sees it makes up their own mind whether to turn on whoever does this. Guards have the law to go by.</summary>
+-    void Rouse(Guest g, Point at)
++    void Rouse(Guest g, Point at, int but = -1)
+     {
+-        var b = g.Brawl; if (b.Rooted(_time)) return; var me = g.Deals.Me; int with = _guests.Values.Count(o => o != g && o.Brawl.Arm != Arm.None && !o.Brawl.Rooted(_time) && Map.Distance(o.At, g.At) < Company); var look = new List<(int Id, Point At, double Facing, Look Look, Job Job, double Far)>();
++        var b = g.Brawl; if (b.Rooted(_time)) return; var me = g.Deals.Me; int with = Beside(g); var look = new List<(int Id, Point At, double Facing, Look Look, Job Job, double Far)>();
+         for (int i = 0; i < _now.Count; i++)
+         {
+-            ref readonly var w = ref _now.Walkers[i]; if (w.Look is not Look.Commoner || w.Job == Job.Guard || _part >= w.FallsAt || !w.At(_part, out var p, out double facing, out _) || Map.Distance(p, at) is var far && far > SeesFight || Loose(w.Id) || Realm.Souls[w.Id] is not { Alive: true, Clan: < 0, Family: >= 0 }) continue;
++            ref readonly var w = ref _now.Walkers[i]; if (w.Id == but || w.Look is not Look.Commoner || w.Job == Job.Guard || _part >= w.FallsAt || !w.At(_part, out var p, out double facing, out _) || Map.Distance(p, at) is var far && far > SeesFight || Loose(w.Id) || Realm.Souls[w.Id] is not { Alive: true, Clan: < 0, Family: >= 0 }) continue;
+             if (far < 2 || Open(p, at)) look.Add((w.Id, p, facing, w.Look, w.Job, far));
+         }
+         // Whoever was struck answers first, then the nearest.
+@@ -185,7 +205,7 @@ public sealed partial class Host
+     /// <summary>Those who strike back, a moment further on: they come, swing, get their breath, and may think better of it.</summary>
+     void Rivals(Guest g, double delta)
+     {
+-        var b = g.Brawl; var me = g.Deals.Me; bool think = _time >= b.RouseAt + 0.4; if (think) b.RouseAt = _time; int with = think ? _guests.Values.Count(o => o != g && o.Brawl.Arm != Arm.None && !o.Brawl.Rooted(_time) && Map.Distance(o.At, g.At) < Company) : 0;
++        var b = g.Brawl; var me = g.Deals.Me; bool think = _time >= b.RouseAt + 0.4; if (think) b.RouseAt = _time; int with = think ? Beside(g) : 0;
+         foreach (var (id, r) in b.Rivals.ToArray())
+         {
+             if (!Realm.Souls[id].Alive) { b.Rivals.Remove(id); continue; } var c = r.Goes; var arm = Combat.Of(r.Arm); double far = Map.Distance(c.At, g.At); r.Clock += delta;
+diff --git a/src/LivingWorld.Net/HostPeople.cs b/src/LivingWorld.Net/HostPeople.cs
+index ccc39f79..f0a1087b 100644
+--- a/src/LivingWorld.Net/HostPeople.cs
++++ b/src/LivingWorld.Net/HostPeople.cs
+@@ -27,7 +27,7 @@ public sealed partial class Host
+             who.Lodges = false; who.ComeRound();       // if they left while they lay there
+         }
+         int self = Realm.Settlers.ToList().IndexOf(who); var guest = new Guest { Peer = peer, Line = _knocked[peer].Line!, Id = id, Who = self, At = at, Secret = secret, Deals = new Dealings(_frames, who) { Yards = _yards, Who = self }, Brawl = new Brawl { Fray = new Fray(who), HeldUntil = stocks > 0 ? _time + stocks : 0 } };
+-        guest.Deals.ShutIn = () => ShutIn(guest); guest.Deals.ClimbOut = () => ClimbOut(guest); return guest;
++        guest.Deals.ShutIn = () => ShutIn(guest); guest.Deals.ClimbOut = () => ClimbOut(guest); guest.Deals.Demand = id => Demand(guest, id); return guest;
+     }
+ 
+     /// <summary>What is left of a day in the stocks is waited out in the land, not away from it. A game whose line broke hears as well that they are free, if the last it knew was otherwise.</summary>
+diff --git a/src/LivingWorld.Sim/Realm/RealmFrames.cs b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+index 317c7b6d..00ba454f 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFrames.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFrames.cs
+@@ -549,6 +549,16 @@ public sealed class RealmFrames
+     /// <summary>Kills somebody, for good.</summary>
+     public Deed Kill(Settler who, int victim, Point at, double hourPart = 1, Frame? shown = null) { var (no, saw) = Eyes(who, victim, at, hourPart, shown); if (no is { } n) return n; _beings.Remove(victim); return Realm.Murder(who, victim, saw); }
+     /// <summary>
++    /// Somebody demands a purse with a weapon in hand, and is answered. It is a robbery whether they get anything or not. None if there was
++    /// nobody to ask, or nothing to be had.
++    /// </summary>
++    /// <param name="about">Grown neighbours of theirs who can see it, and <paramref name="with"/> others with something in hand who stand with the settler.</param>
++    public (Answer Answer, Deed Deed) Demand(Settler who, int victim, Point at, double hourPart, Frame? shown, int about, Arm arm, int with)
++    {
++        var (no, saw) = Eyes(who, victim, at, hourPart, shown); if (no is { } not) return (Answer.None, not); var answer = Realm.AnswerTo(who, victim, about, arm, with, at);
++        if (answer != Answer.Yields) return (answer, Realm.Wronged(CrimeKind.Robbery, who, victim, 0, 0, 0, saw)); var deed = Realm.TakePurse(who, victim, saw); return (deed.Coins > 0 ? answer : Answer.None, deed);
++    }
++    /// <summary>
+     /// A blow has met one of the land's people. It wounds them as it would anybody, and may be their death. The first blow of a fight is a
+     /// wrong, and so is a killing; <paramref name="first"/> says whether this one began it. Null if there was nobody alive to meet.
+     /// </summary>
+diff --git a/src/LivingWorld.Sim/Realm/RealmFray.cs b/src/LivingWorld.Sim/Realm/RealmFray.cs
+index b6a9bebc..b8112edb 100644
+--- a/src/LivingWorld.Sim/Realm/RealmFray.cs
++++ b/src/LivingWorld.Sim/Realm/RealmFray.cs
+@@ -18,6 +18,9 @@ public readonly record struct Forging(Arm Arm, int Price);
+ /// Trolls and one person on foot. Each troll makes up its own mind: hunger drives it on, the odds and what it has heard of them hold
+ /// it back, and at its own camp it has nowhere else to go. The blows themselves are in <see cref="Fray"/>.
+ /// </summary>
++/// <summary>What somebody does when their purse is demanded of them.</summary>
++public enum Answer { None, Yields, Runs, Fights }
++
+ public sealed partial class Realm
+ {
+     /// <summary>With more nerve than the first a troll comes for somebody, and with less than the second it breaks off and goes.</summary>
+@@ -98,6 +101,19 @@ public sealed partial class Realm
+     }
+     public bool StrikesBack(int person, IReadOnlyCollection<int> struck, IReadOnlyCollection<int> beside, int about, Settler who, Arm arm, int with, Point at) => Spite(person, struck, beside, about, who, arm, with, at) > Helps;
+     public bool GivesOver(int person, IReadOnlyCollection<int> struck, IReadOnlyCollection<int> beside, int about, Settler who, Arm arm, int with, Point at) => Spite(person, struck, beside, about, who, arm, with, at) < Falters;
++    /// <summary>
++    /// What somebody does when a settler with a weapon in hand demands their purse. They fight if they have the heart for it. Otherwise they run or
++    /// give it up: whoever has little can spare it least, whoever is restless would sooner chance it, and whoever is careful or hurt would not.
++    /// </summary>
++    public Answer AnswerTo(Settler who, int person, int about, Arm arm, int with, Point at)
++    {
++        if (person < 0 || person >= Souls.Count || Souls[person] is not { Alive: true, Clan: < 0, Family: >= 0 } p) return Answer.None; if (p.Calling == Job.Guard) return Answer.Fights;
++        if (StrikesBack(person, new[] { person }, Array.Empty<int>(), about, who, arm, with, at)) return Answer.Fights; var f = Families[p.Family];
++        double little = Math.Clamp(1 - f.Coins / (30 * Math.Max(1.0, Places[f.Place].Market.DaysPay)), 0, 1), near = Math.Clamp(1 - Map.Distance(at, HomeOf(f)) / 220, 0, 1);
++        return 0.25 + 0.3 * little + 0.2 * near + 0.3 * p.Nature.Restless - 0.4 * p.Nature.Careful - 0.4 * (1 - p.Health) - 0.1 * with > Bolts ? Answer.Runs : Answer.Yields;
++    }
++    /// <summary>With more against giving in than this, somebody runs.</summary>
++    const double Bolts = 0.4;
+     /// <summary>People have beaten a settler down and have hold of them. Their place knows now who it was that did what they saw, hood or no hood, and deals with it.</summary>
+     public (Settlement Where, long Paid, int Days) HandedOver(Settler who, int by)
+     {
+diff --git a/tests/LivingWorld.Net.Tests/SharedFights.cs b/tests/LivingWorld.Net.Tests/SharedFights.cs
+index a5be4094..112c70d5 100644
+--- a/tests/LivingWorld.Net.Tests/SharedFights.cs
++++ b/tests/LivingWorld.Net.Tests/SharedFights.cs
+@@ -65,6 +65,21 @@ public class SharedFights
+         Assert.False(one.Alive); Assert.Equal(CrimeKind.Killing, Assert.Single(r.Wrongs).Kind); Assert.True(Until(host, both, () => told.Any(t => t.Contains($"{one.Name} is dead")), 3)); Assert.Equal(all, r.CountCoins()); Assert.True(now.Walkers[i].FallsAt <= 1);
+     }
+ 
++    /// <summary>A purse demanded is a purse given, or somebody running home, or a fight, as they are and as things stand. It is one robbery each time, and nobody is robbed with empty hands.</summary>
++    [Fact]
++    public void WhoeverIsRobbedAnswersAsTheyAre()
++    {
++        var (host, a, b, both, ann, _) = Pair(); using var _1 = host; using var x = a; using var y = b; var r = host.Realm; var now = Of<Frame>(host, "_now"); long all = r.CountCoins(); var told = new List<string>(); a.Told += told.Add; var field = a.At; Place(host, b, new(field.X + 200, field.Y)); var spot = new Point(field.X + 1.2, field.Y);
++        var folk = Enumerable.Range(0, now.Count).Where(i => now.Walkers[i].Look == Look.Commoner && now.Walkers[i].Job != Job.Guard && r.Souls[now.Walkers[i].Id] is { Alive: true, Clan: < 0, Family: >= 0, Sick: false } p && p.Years(r.Day) is > 18 and < 55 && r.Families[p.Family].Coins > 200 && Map.Distance(r.HomeOf(r.Families[p.Family]), field) is > 40 and < 550).ToArray(); foreach (int i in folk) r.Souls[now.Walkers[i].Id].Health = 1;
++        void Stands(int i, Point at) => now.Walkers[i] = new Walker { Id = now.Walkers[i].Id, Look = Look.Commoner, Job = now.Walkers[i].Job, From = at, To = at, FallsAt = 2 }; int Who(Answer so) => folk.First(i => r.AnswerTo(ann, now.Walkers[i].Id, 0, Arm.Axe, 0, spot) == so); var rivals = Of2<System.Collections.IDictionary>(Of2<object>(Guest(host, a), "Brawl"), "Rivals");
++        void Asks(int i) { Stands(i, spot); int id = now.Walkers[i].Id; told.Clear(); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("speak to"), 5)); a.Do("use"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id == $"rob:{id}" && k.Can)) == true, 5)); a.Do($"rob:{id}"); Assert.True(Until(host, both, () => told.Any(t => t.Contains(r.Souls[id].Name)), 4), string.Join(" / ", told)); }
++        int pays = Who(Answer.Yields), runs = Who(Answer.Runs); long had = ann.Coins; Asks(pays); Assert.True(ann.Coins > had, told[0]); Assert.Contains("hands you", told[0]); var one = Assert.Single(r.Wrongs); Assert.Equal((CrimeKind.Robbery, now.Walkers[pays].Id, ann.Coins - had), (one.Kind, one.Victim, one.Value)); Assert.Empty(rivals); Assert.Null(a.Page);
++        Stands(pays, new(field.X + 90, field.Y)); had = ann.Coins; Asks(runs); Assert.Equal(had, ann.Coins); Assert.Contains("runs for it", told[0]); Assert.Equal(2, r.Wrongs.Count); Assert.Equal(0, r.Wrongs[1].Value); Until(host, both, () => false, 3); now.Walkers[runs].At(host.Clock.Part, out var got, out _, out _); Assert.True(Map.Distance(got, spot) > 6);
++        // With neighbours by, somebody who would not have fought alone does.
++        int last = folk.First(i => i != pays && i != runs && r.AnswerTo(ann, now.Walkers[i].Id, 0, Arm.Axe, 0, spot) != Answer.Fights && r.AnswerTo(ann, now.Walkers[i].Id, 5, Arm.Axe, 0, spot) == Answer.Fights); Stands(runs, new(field.X + 90, field.Y)); int k = 0; foreach (int i in Enumerable.Range(0, now.Count).Where(i => i != last && i != pays && i != runs && now.Walkers[i].Look == Look.Commoner && now.Walkers[i].Job != Job.Guard && r.Souls[now.Walkers[i].Id] is { Alive: true, Clan: < 0, Family: >= 0 } p && p.Years(r.Day) > 18).Take(6)) { Stands(i, new(field.X + 8 * Math.Cos(k), field.Y + 8 * Math.Sin(k))); k++; } Assert.Equal(6, k);
++        Asks(last); Assert.Contains("comes at you", told[0]); Assert.True(rivals.Count > 0); Assert.Equal(had, ann.Coins); Assert.True(Until(host, both, () => ann.Health < 100, 8)); Assert.Equal(all, r.CountCoins());
++    }
++
+     /// <summary>A guard who is struck needs no name to go by: they reel, come on, and take whoever did it. One who is after somebody can be struck too, and killed.</summary>
+     [Fact]
+     public void AGuardWhoIsStruckComesForWhoeverDidIt()
+-- 
+2.43.0
+
