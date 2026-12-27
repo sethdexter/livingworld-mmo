@@ -1,7 +1,7 @@
 namespace LivingWorld.Sim;
 
 /// <summary>A strip of ploughland, from one end of a shared field to the other, and whoever holds it.</summary>
-public sealed class Croft
+public sealed partial class Croft
 {
     /// <summary>What a strip of <see cref="Size"/> 1 is, in square metres.</summary>
     public const double Acre = 1008;

@@ -121,7 +121,7 @@ public sealed partial class Realm
     // ---- beasts ----
 
     /// <summary>How many of their beasts stay about the house.</summary>
-    internal static double Yard(Family f) => Math.Min(f.Herd, YardAHead * f.Members.Count);
+    internal static double Yard(Family f) => Math.Min(f.Herd, Math.Max(YardAHead * f.Members.Count, f.HousedHerd));
     void Drive(Settlement s) { s.Out.Clear(); s.Loose = 0; foreach (int i in s.Families) s.Loose += Families[i].Herd - Yard(Families[i]); foreach (var h in _holdings) if (h.Place == s.Id) s.Loose += Math.Max(0, h.Books.Herd - h.Minded); s.Unminded = s.Loose; }
 
     /// <summary>What a herder does with a day: minds as many as one can, for the milk, the wool and a part of the young, and mows for the winter.</summary>
@@ -165,11 +165,11 @@ public sealed partial class Realm
         {
             if (f.Id < 0) { Kept(_holdings.Find(h => h.Books == f)!, s, young, dies, seen, herders.Count > 0, parts); continue; }
             // A few can stay about the house, where the children see to them. Those that go out with nobody by them stray, and thieves have them, and wolves (see Lives) or, in a land that has none, what stands for them here.
-            double yard = Yard(f), loose = f.Herd - yard, kept = yard * Milk(s) / Minds * 0.5 * s.Fat * (Season == 3 ? 0.4 : 1.2); f.Stock[(int)Ware.Cheese] += (float)kept; f.Stock[(int)Ware.Wool] += (float)(yard * Fleece(s) / Minds * 0.5); m.MadeToday[(int)Ware.Cheese] += kept; m.MadeToday[(int)Ware.Wool] += yard * Fleece(s) / Minds * 0.5;
-            f.Herd = Math.Max(0, f.Herd - f.Herd * dies - loose * (Options.Wolves ? 0.0015 : 0.004) * (1 - s.Minded) + yard * young + loose * seen * young * (herders.Count > 0 ? 1 - HerdersPart : 1));
+            double yard = Yard(f), loose = f.Herd - yard, roofed = f.Herd > 0 ? f.HousedHerd / f.Herd : 0, kept = (yard - f.HousedHerd * (Season == 3 ? 1 - StallMilk / YardMilk : 0)) * Milk(s) / Minds * 0.5 * s.Fat * (Season == 3 ? YardMilk : 1.2); f.Stock[(int)Ware.Cheese] += (float)kept; f.Stock[(int)Ware.Wool] += (float)(yard * Fleece(s) / Minds * 0.5); m.MadeToday[(int)Ware.Cheese] += kept; m.MadeToday[(int)Ware.Wool] += yard * Fleece(s) / Minds * 0.5;
+            f.Herd = Math.Max(0, f.Herd - f.Herd * dies * (1 - StallSaves * roofed) - loose * (Options.Wolves ? 0.0015 : 0.004) * (1 - s.Minded) + yard * young + loose * seen * young * (herders.Count > 0 ? 1 - HerdersPart : 1));
             // They part with one when they are hungry or out of coin, when it fetches more than it would bring them, or when nobody has time for so many.
             double eats = Eats(f), larder = Larder(f);
-            Ages(f, m, dies, larder < eats * 0.5 && f.Hunger > 0.15);
+            Ages(f, m, dies * (f.Stalls >= f.Oxen && f.Oxen > 0 ? 1 - StallSaves : 1), larder < eats * 0.5 && f.Hunger > 0.15);
             if (f.Herd <= 0) continue;
             if (larder < eats && f.Short + f.Hunger > 0.15 && f.Herd >= 1) { f.Herd--; f.Stock[(int)Ware.Meat] += (float)MeatAHead; f.Stock[(int)Ware.Hide] += 1; m.MadeToday[(int)Ware.Meat] += MeatAHead; }
             double sells = Math.Max(parts, f.Coins < 2.5 * m.DaysPay ? 0.02 : 0); if (s.Minded < 0.75 && loose > 1) sells = Math.Max(sells, 0.02 * (1 - s.Minded) * loose / f.Herd); sells = Math.Max(sells, 0.012 * Math.Clamp(price / Math.Max(1, worth) - 0.75, 0, 1));

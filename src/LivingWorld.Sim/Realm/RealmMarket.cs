@@ -239,12 +239,13 @@ public sealed partial class Realm
     {
         Family? f = w.Owner >= 0 ? Families[w.Owner] : null; var s = Places[w.Settlement]; if (f is { Gone: true }) return;
         long purse = f?.Coins ?? s.Treasury; if (purse < m.DaysPay * (f != null ? 2 : 1)) return;
+        if (Structure.IsByre(w.Plan) && (f == null || purse < m.DaysPay * 8)) return;          // beasts can wait: no household goes short for a shed
         var basket = new float[Callings.Wares];
         if (w.Planks < w.NeedPlanks) { Buy(f, s, m, Ware.Plank, Math.Min(24, w.NeedPlanks - w.Planks), m.Worth[(int)Ware.Plank] * 2, into: basket); w.Planks += basket[(int)Ware.Plank]; }
         if (w.Stone < w.NeedStone) { Buy(f, s, m, Ware.Stone, Math.Min(12, w.NeedStone - w.Stone), m.Worth[(int)Ware.Stone] * 2, into: basket); w.Stone += basket[(int)Ware.Stone]; }
         double ready = Math.Min(w.NeedPlanks == 0 ? 1 : w.Planks / w.NeedPlanks, w.NeedStone == 0 ? 1 : w.Stone / w.NeedStone) * w.NeedDays - w.Days;
         if (ready > 0.2) Buy(f, s, m, Ware.Building, Math.Min(3, ready), m.Worth[(int)Ware.Building] * 2, from: (b, n) => { w.Days += n; SendTo(b, w.Place.At); });
-        w.Version++;
+        w.Version++; if (Structure.IsByre(w.Plan)) { Raised(w, s); return; }
         if (w.Done) Tell("building", w.Plan == "wall" ? $"The wall round {s.Name} is whole." : $"{s.Name} has a new {w.Plan.Replace('_', ' ')}.");
     }
     void SendTo(Family builder, Point at) { foreach (int i in builder.Members) if (Souls[i] is { Calling: Job.Builder, Doing: Doing.Work } b) { b.At = at; b.AtHome = false; } }

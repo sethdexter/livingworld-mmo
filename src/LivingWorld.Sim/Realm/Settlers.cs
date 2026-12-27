@@ -71,7 +71,7 @@ public sealed partial class Family
 }
 
 /// <summary>A building that is nobody's house, going up as timber, stone and days are put into it.</summary>
-public sealed class Structure
+public sealed partial class Structure
 {
     public int Id, Begun, Settlement, Owner = -1;      // -1: everybody's
     public string Plan = "";
@@ -89,6 +89,8 @@ public sealed class Structure
     internal static readonly Dictionary<string, (int Wide, int Deep, int Pieces, double Planks, double Stone, double Days)> Plans = new()
     {
         ["well"] = (1, 1, 1, 6, 30, 24), ["windmill"] = (3, 3, 44, 140, 30, 24), ["barn"] = (3, 2, 57, 90, 0, 12), ["inn"] = (4, 4, 183, 380, 60, 60), ["waystation"] = (4, 2, 140, 260, 40, 40),
+        // Planks as the pieces of each take them.
+        ["byre_small"] = (2, 2, 37, 78, 0, 8), ["byre"] = (3, 2, 49, 102, 0, 10), ["byre_long"] = (4, 2, 61, 126, 0, 13),
         ["sawmill"] = (3, 2, 58, 90, 0, 12), ["market_hall"] = (4, 2, 113, 260, 40, 40), ["chapel"] = (4, 2, 129, 170, 160, 60), ["watchtower"] = (1, 1, 61, 110, 20, 18), ["bridge"] = (3, 4, 6, 90, 40, 20), ["wall"] = (0, 0, 1, 0, 0, 0),
     };
 }

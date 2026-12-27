@@ -41905,6 +41905,1501 @@
      "storey": 0
     }
    ]
+  },
+  "byre_small": {
+   "cells_x": 2,
+   "cells_z": 2,
+   "storeys": [
+    "timber"
+   ],
+   "roof": "thatch",
+   "half_x": 2,
+   "half_z": 2,
+   "roof_y": 3.0,
+   "pieces": 37,
+   "triangles": 4072,
+   "example_seed": 151,
+   "lod_file": "lod_byre_small.gltf",
+   "lod_triangles": 76,
+   "placements": [
+    {
+     "piece": "floor_plank",
+     "x": -1,
+     "y": 0,
+     "z": -1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "floor_plank",
+     "x": -1,
+     "y": 0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "floor_plank",
+     "x": 1,
+     "y": 0,
+     "z": -1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "floor_plank",
+     "x": 1,
+     "y": 0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": -2,
+     "y": 0,
+     "z": -2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": -2,
+     "y": 0,
+     "z": 0,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": -2,
+     "y": 0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": 0,
+     "y": 0,
+     "z": -2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": 0,
+     "y": 0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": 2,
+     "y": 0,
+     "z": -2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": 2,
+     "y": 0,
+     "z": 0,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": 2,
+     "y": 0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": -1,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "brace_oak_knee",
+     "x": -1,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": -1,
+     "y": 3.0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": 1,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "brace_oak_knee",
+     "x": 1,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": 1,
+     "y": 3.0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": 2,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": -2,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": -90,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": 2,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 90,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": -2,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": -90,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "partition_plank",
+     "x": -1,
+     "y": 0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "partition_plank",
+     "x": 1,
+     "y": 0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "partition_plank",
+     "x": 2,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "partition_plank",
+     "x": -2,
+     "y": 0,
+     "z": -1,
+     "rot_y": -90,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "fence_plank",
+     "x": 0,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "roof_thatch_slope_end_l",
+     "x": -1,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_thatch_slope_end_r",
+     "x": -1,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 180,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_thatch_slope_end_r",
+     "x": 1,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_thatch_slope_end_l",
+     "x": 1,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 180,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "gable_timber",
+     "x": -2,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 90,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "gable_timber",
+     "x": -2,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": -90,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "gable_timber",
+     "x": 2,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 90,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "gable_timber",
+     "x": 2,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": -90,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_ridge_thatch",
+     "x": -1,
+     "y": 5.6,
+     "z": 0,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_ridge_thatch",
+     "x": 1,
+     "y": 5.6,
+     "z": 0,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    }
+   ],
+   "furnish": [
+    {
+     "prop": "trough",
+     "x": -1,
+     "y": 0,
+     "z": -1.58,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "trough",
+     "x": 1,
+     "y": 0,
+     "z": -1.58,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "hay_bale",
+     "x": 1.25,
+     "y": 0,
+     "z": 1.4,
+     "rot_y": 0,
+     "storey": 0
+    }
+   ]
+  },
+  "byre": {
+   "cells_x": 3,
+   "cells_z": 2,
+   "storeys": [
+    "timber"
+   ],
+   "roof": "thatch",
+   "half_x": 3,
+   "half_z": 2,
+   "roof_y": 3.0,
+   "pieces": 49,
+   "triangles": 5478,
+   "example_seed": 153,
+   "lod_file": "lod_byre.gltf",
+   "lod_triangles": 96,
+   "placements": [
+    {
+     "piece": "floor_plank",
+     "x": -2,
+     "y": 0,
+     "z": -1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "floor_plank",
+     "x": -2,
+     "y": 0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "floor_plank",
+     "x": 0,
+     "y": 0,
+     "z": -1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "floor_plank",
+     "x": 0,
+     "y": 0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "floor_plank",
+     "x": 2,
+     "y": 0,
+     "z": -1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "floor_plank",
+     "x": 2,
+     "y": 0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": -3,
+     "y": 0,
+     "z": -2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": -3,
+     "y": 0,
+     "z": 0,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": -3,
+     "y": 0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": -1,
+     "y": 0,
+     "z": -2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": -1,
+     "y": 0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": 1,
+     "y": 0,
+     "z": -2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": 1,
+     "y": 0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": 3,
+     "y": 0,
+     "z": -2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": 3,
+     "y": 0,
+     "z": 0,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": 3,
+     "y": 0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": -2,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "brace_oak_knee",
+     "x": -2,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": -2,
+     "y": 3.0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": 0,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "brace_oak_knee",
+     "x": 0,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": 0,
+     "y": 3.0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": 2,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "brace_oak_knee",
+     "x": 2,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": 2,
+     "y": 3.0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": 3,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": -3,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": -90,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": 3,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 90,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": -3,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": -90,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "partition_plank",
+     "x": -2,
+     "y": 0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "partition_plank",
+     "x": 0,
+     "y": 0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "partition_plank",
+     "x": 2,
+     "y": 0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "partition_plank",
+     "x": 3,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "partition_plank",
+     "x": -3,
+     "y": 0,
+     "z": -1,
+     "rot_y": -90,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "fence_plank",
+     "x": -1,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "fence_plank",
+     "x": 1,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "roof_thatch_slope_end_l",
+     "x": -2,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_thatch_slope_end_r",
+     "x": -2,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 180,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_thatch_slope",
+     "x": 0,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_thatch_slope",
+     "x": 0,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 180,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_thatch_slope_end_r",
+     "x": 2,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_thatch_slope_end_l",
+     "x": 2,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 180,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "gable_timber",
+     "x": -3,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 90,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "gable_timber",
+     "x": -3,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": -90,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "gable_timber",
+     "x": 3,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 90,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "gable_timber",
+     "x": 3,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": -90,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_ridge_thatch",
+     "x": -2,
+     "y": 5.6,
+     "z": 0,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_ridge_thatch",
+     "x": 0,
+     "y": 5.6,
+     "z": 0,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_ridge_thatch",
+     "x": 2,
+     "y": 5.6,
+     "z": 0,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    }
+   ],
+   "furnish": [
+    {
+     "prop": "trough",
+     "x": -2,
+     "y": 0,
+     "z": -1.58,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "trough",
+     "x": 0,
+     "y": 0,
+     "z": -1.58,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "trough",
+     "x": 2,
+     "y": 0,
+     "z": -1.58,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "hay_bale",
+     "x": 2.25,
+     "y": 0,
+     "z": 1.4,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "hay_bale",
+     "x": 2.3,
+     "y": 0,
+     "z": 0.45,
+     "rot_y": 90,
+     "storey": 0
+    }
+   ]
+  },
+  "byre_long": {
+   "cells_x": 4,
+   "cells_z": 2,
+   "storeys": [
+    "timber"
+   ],
+   "roof": "thatch",
+   "half_x": 4,
+   "half_z": 2,
+   "roof_y": 3.0,
+   "pieces": 61,
+   "triangles": 6884,
+   "example_seed": 155,
+   "lod_file": "lod_byre_long.gltf",
+   "lod_triangles": 116,
+   "placements": [
+    {
+     "piece": "floor_plank",
+     "x": -3,
+     "y": 0,
+     "z": -1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "floor_plank",
+     "x": -3,
+     "y": 0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "floor_plank",
+     "x": -1,
+     "y": 0,
+     "z": -1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "floor_plank",
+     "x": -1,
+     "y": 0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "floor_plank",
+     "x": 1,
+     "y": 0,
+     "z": -1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "floor_plank",
+     "x": 1,
+     "y": 0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "floor_plank",
+     "x": 3,
+     "y": 0,
+     "z": -1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "floor_plank",
+     "x": 3,
+     "y": 0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "floor",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": -4,
+     "y": 0,
+     "z": -2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": -4,
+     "y": 0,
+     "z": 0,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": -4,
+     "y": 0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": -2,
+     "y": 0,
+     "z": -2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": -2,
+     "y": 0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": 0,
+     "y": 0,
+     "z": -2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": 0,
+     "y": 0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": 2,
+     "y": 0,
+     "z": -2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": 2,
+     "y": 0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": 4,
+     "y": 0,
+     "z": -2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": 4,
+     "y": 0,
+     "z": 0,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "post_oak",
+     "x": 4,
+     "y": 0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": -3,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "brace_oak_knee",
+     "x": -3,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": -3,
+     "y": 3.0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": -1,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "brace_oak_knee",
+     "x": -1,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": -1,
+     "y": 3.0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": 1,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "brace_oak_knee",
+     "x": 1,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": 1,
+     "y": 3.0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": 3,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "brace_oak_knee",
+     "x": 3,
+     "y": 3.0,
+     "z": 2,
+     "rot_y": 0,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": 3,
+     "y": 3.0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": 4,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": -4,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": -90,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": 4,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 90,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "beam_oak",
+     "x": -4,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": -90,
+     "stage": "frame",
+     "storey": 0
+    },
+    {
+     "piece": "partition_plank",
+     "x": -3,
+     "y": 0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "partition_plank",
+     "x": -1,
+     "y": 0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "partition_plank",
+     "x": 1,
+     "y": 0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "partition_plank",
+     "x": 3,
+     "y": 0,
+     "z": -2,
+     "rot_y": 180,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "partition_plank",
+     "x": 4,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "partition_plank",
+     "x": -4,
+     "y": 0,
+     "z": -1,
+     "rot_y": -90,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "fence_plank",
+     "x": -2,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "fence_plank",
+     "x": 0,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "fence_plank",
+     "x": 2,
+     "y": 0,
+     "z": -1,
+     "rot_y": 90,
+     "stage": "walls",
+     "storey": 0
+    },
+    {
+     "piece": "roof_thatch_slope_end_l",
+     "x": -3,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_thatch_slope_end_r",
+     "x": -3,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 180,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_thatch_slope",
+     "x": -1,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_thatch_slope",
+     "x": -1,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 180,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_thatch_slope",
+     "x": 1,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_thatch_slope",
+     "x": 1,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 180,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_thatch_slope_end_r",
+     "x": 3,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_thatch_slope_end_l",
+     "x": 3,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": 180,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "gable_timber",
+     "x": -4,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 90,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "gable_timber",
+     "x": -4,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": -90,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "gable_timber",
+     "x": 4,
+     "y": 3.0,
+     "z": 1,
+     "rot_y": 90,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "gable_timber",
+     "x": 4,
+     "y": 3.0,
+     "z": -1,
+     "rot_y": -90,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_ridge_thatch",
+     "x": -3,
+     "y": 5.6,
+     "z": 0,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_ridge_thatch",
+     "x": -1,
+     "y": 5.6,
+     "z": 0,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_ridge_thatch",
+     "x": 1,
+     "y": 5.6,
+     "z": 0,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    },
+    {
+     "piece": "roof_ridge_thatch",
+     "x": 3,
+     "y": 5.6,
+     "z": 0,
+     "rot_y": 0,
+     "stage": "roof",
+     "storey": 1
+    }
+   ],
+   "furnish": [
+    {
+     "prop": "trough",
+     "x": -3,
+     "y": 0,
+     "z": -1.58,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "trough",
+     "x": -1,
+     "y": 0,
+     "z": -1.58,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "trough",
+     "x": 1,
+     "y": 0,
+     "z": -1.58,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "trough",
+     "x": 3,
+     "y": 0,
+     "z": -1.58,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "hay_bale",
+     "x": 3.25,
+     "y": 0,
+     "z": 1.4,
+     "rot_y": 0,
+     "storey": 0
+    },
+    {
+     "prop": "hay_bale",
+     "x": 3.3,
+     "y": 0,
+     "z": 0.45,
+     "rot_y": 90,
+     "storey": 0
+    }
+   ]
   }
  },
  "scenes": {

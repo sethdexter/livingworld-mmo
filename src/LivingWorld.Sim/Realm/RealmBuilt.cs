@@ -107,7 +107,7 @@ public sealed partial class Realm
             if (s.Wall is { } wall) { foreach (var gate in wall.Gates) if (Map.Distance(gate.At, at) < 7) return "That would block a gate."; foreach (var run in wall.Runs) if (Off(at, run.A, run.B) < 3) return $"The palisade of {s.Name} runs there."; }
             if (Map.Distance(at, s.Centre) < s.Streets.SquareAt(Math.Atan2(at.Y - s.Centre.Y, at.X - s.Centre.X)) + 1) return $"That is the market place of {s.Name}. It is kept open for the well and the stalls.";
             if (s.Streets.OnPlot(at, 1)) return "Somebody's house stands there.";
-            foreach (var w in s.Works) if (w.Plan is not ("wall" or "bridge") && Map.Distance(w.Place.At, at) < 6) return $"That is too close to the {w.Plan.Replace('_', ' ')}.";
+            foreach (var w in s.Works) if (w.Plan is not ("wall" or "bridge") && Map.Distance(w.Place.At, at) < 6) return $"That is too close to the {Structure.Called(w.Plan)}.";
             foreach (int i in s.Families) if (Families[i] is { Gone: false } f && InATent(f) && Map.Distance(f.Tent.At, at) < 4) return $"The {NameOf(f)} family's tent stands there.";
         }
         // A way people have worn is theirs to walk, except what leads to the builder's own door.

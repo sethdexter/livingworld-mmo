@@ -147,9 +147,9 @@ public sealed partial class Realm
         var all = new List<RealmJob>(); if (place < 0 || place >= Places.Count || Places[place] is not { Living: true } s) return all; var m = s.Market;
         // What a thing costs, and the time of whoever fetches it at what the readiest here would ask for a day; more, the worse it is to go without.
         double ask = ClerkAsks(s); long Fetched(Ware w, int n, double keen) => (long)Math.Ceiling((n * m.Price[(int)w] + ask * Math.Clamp(n * Callings.Weighs[(int)w] / 400, 0.1, 1)) * keen);
-        foreach (var w in s.Works.Where(w => !w.Done))
+        foreach (var w in s.Works.Where(w => !w.Done && (w.Owner >= 0 || !Structure.IsByre(w.Plan))))
         {
-            long purse = w.Owner >= 0 ? Families[w.Owner].Coins : s.Treasury; string what = w.Plan == "wall" ? "the wall" : "the new " + w.Plan.Replace('_', ' ');
+            long purse = w.Owner >= 0 ? Families[w.Owner].Coins : s.Treasury; string what = w.Plan == "wall" ? "the wall" : "the new " + Structure.Called(w.Plan);
             Lay(Ware.Plank, w.NeedPlanks - w.Planks, 20); Lay(Ware.Stone, w.NeedStone - w.Stone, 12);
             double can = Math.Min(1, w.NeedPlanks == 0 ? 1 : w.Planks / w.NeedPlanks) * w.NeedDays - w.Days; int days = (int)Math.Min(4, can);
             if (days >= 1) Add(new(TaskKind.Build, Profession.Infrastructure, s.Id, w.Owner, Ware.Building, days, (long)(days * m.Price[(int)Ware.Building] * 0.9), w.Plan == "wall" && s.Wall is { } wall ? wall.Runs[Math.Min(wall.Runs.Count - 1, (int)(w.Share * wall.Runs.Count))].A : w.Place.At, w.Id, 6, $"{days} {(days == 1 ? "day" : "days")} of building on {what}."), purse);

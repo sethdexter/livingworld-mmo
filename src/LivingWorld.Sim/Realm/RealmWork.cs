@@ -95,6 +95,7 @@ public sealed partial class Realm
             if (Patches(p, f)) continue;
             if (Toil(p, f, s, p.Calling) || p.Spare != p.Calling && Toil(p, f, s, p.Spare)) continue;
             if (!roofless && building == 0 && f.Home is { Complete: false } && Raise(p, f, s)) { building++; continue; }
+            if (building < 2 && f.Shed is { Done: false } && f.Hunger < 0.1 && SeedOwedBy(f) <= 0 && RaiseByre(p, f, s))          // beasts can wait: nobody hungry or in debt for corn builds for them { building++; continue; }
             if (f.Stock[(int)Ware.Log] < 12 && Fell(p, f, s, 6)) continue;
             if (s.Project is { } common) { common.Days = Math.Min(common.NeedDays, common.Days + 0.6); common.Version++; p.Doing = Doing.Boon; p.AtHome = false; p.At = common.Place.At; if (common.Planks < common.NeedPlanks && f.Stock[(int)Ware.Log] > (common.Plan == "wall" ? 3 : 6)) { f.Stock[(int)Ware.Log] -= 2; common.Planks += 4; } }
         }
@@ -230,8 +231,9 @@ public sealed partial class Realm
             }
             else
             {
-                // Winter is for clearing.
+                // Winter is for clearing, and for carting out the dung.
                 if (f.Fields.Find(x => x.Rough > 0) is { } wood) { left = Grub(wood, left, f); last = wood; }
+                if (left > 0.05 && Spread(f, s, ref left) is { } fed) last = fed;
                 break;
             }
             last = on;

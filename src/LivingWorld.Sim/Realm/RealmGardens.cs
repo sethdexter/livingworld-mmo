@@ -89,7 +89,7 @@ public sealed partial class Realm
         foreach (var f in Families)
         {
             if (f.Gone) { LeaveGarden(f); continue; }
-            f.Dung = Math.Min(60, f.Dung + 0.05 * (Yard(f) + 1.5 * (f.Trip == null ? f.Oxen : 0)) + 0.012 * f.Members.Count); if (f.Garden is not { } g) continue; var s = Places[f.Place];
+            f.Dung = Math.Min(HeapHolds(f), f.Dung + Mucks(f) + 0.05 * (Yard(f) + 1.5 * (f.Trip == null ? f.Oxen : 0)) + 0.012 * f.Members.Count); if (f.Garden is not { } g) continue; var s = Places[f.Place];
             if (Day - g.Worked > World.DaysPerYear || Day % 20 == f.Id % 20 && (!Diggable(s, g.At, g) || Map.Distance(HomeOf(f), g.At) > 260)) { LeaveGarden(f); continue; }
             if (DayOfYear == 0) g.Sown *= 0.25;          // what comes up again by itself
             g.Grown = Math.Min(1, g.Grown + 1 / 22.0); double kept = Day - g.Worked <= 6 ? 1 : 0.4;

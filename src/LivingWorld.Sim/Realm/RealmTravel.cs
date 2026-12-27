@@ -246,7 +246,7 @@ public sealed partial class Realm
     {
         foreach (var f in Families)
         {
-            if (f.Gone || !Roofed(f) || f.Trip != null || Works.Any(w => w.Owner == f.Id)) continue;
+            if (f.Gone || !Roofed(f) || f.Trip != null || Works.Any(w => w.Owner == f.Id && !Structure.IsByre(w.Plan))) continue;
             var s = Places[f.Place]; var m = s.Market; bool Has(Job j) => f.Members.Exists(i => Souls[i].Calling == j && Day - Souls[i].SinceDay > 40);
             double Price(Ware w) => m.Price[(int)w]; double Asked(Ware w, Job j) => m.Want[(int)w] / Math.Max(1, m.Hands[(int)j]);
             // What it would bring them in a day that they do not have now, as far as anybody asks for more of what they make.

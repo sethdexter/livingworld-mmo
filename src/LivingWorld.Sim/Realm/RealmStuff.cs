@@ -49,7 +49,7 @@ public sealed partial class Realm
             if (w.Rotten < w.NeedPlanks * FallsIn || w.NeedPlanks <= 0) continue;
             // Nobody has seen to it for years. What was spoiled has to be made anew before it is any use.
             w.Planks = Math.Max(0, w.Planks - w.Rotten); w.Stone = Math.Max(0, w.Stone - w.Cracked); w.Days = Math.Max(0, w.Days - w.NeedDays * FallsIn); w.Rotten = w.Cracked = 0; w.Version++;
-            if (Places[w.Settlement].Living) Tell("building", $"{(w.Plan == "wall" ? "The wall" : "The " + w.Plan.Replace('_', ' '))} of {Places[w.Settlement].Name} has fallen into ruin.");
+            if (Places[w.Settlement].Living) Tell("building", $"{(w.Plan == "wall" ? "The wall" : "The " + Structure.Called(w.Plan))} of {Places[w.Settlement].Name} has fallen into ruin.");
         }
     }
     /// <summary>How many houses have fallen into ruin with nobody living in them, and how many ruins a household has taken to build up again.</summary>
@@ -155,7 +155,7 @@ public sealed partial class Realm
     void Upkeep_(Structure w, Market m)
     {
         if (w.Rotten < Math.Min(w.NeedPlanks * 0.12, Math.Max(2, w.NeedPlanks * 0.03))) return;          // a well has only a few boards, and wants them seen to before they are all gone
-        Family? f = w.Owner >= 0 ? Families[w.Owner] : null; var s = Places[w.Settlement]; if (f is { Gone: true }) return;
+        Family? f = w.Owner >= 0 ? Families[w.Owner] : null; var s = Places[w.Settlement]; if (f is { Gone: true } || f == null && Structure.IsByre(w.Plan)) return;          // a shed nobody keeps is nobody's to mend
         if ((f?.Coins ?? s.Treasury) < m.DaysPay * 2) return; var basket = new float[Callings.Wares]; long chest = s.Treasury;
         Buy(f, s, m, Ware.Plank, Math.Min(12, w.Rotten), m.Worth[(int)Ware.Plank] * 1.6, into: basket); if (w.Cracked >= 1) Buy(f, s, m, Ware.Stone, Math.Min(6, w.Cracked), m.Worth[(int)Ware.Stone] * 1.6, into: basket);
         w.Rotten -= basket[(int)Ware.Plank]; w.Cracked = Math.Max(0, w.Cracked - basket[(int)Ware.Stone]);
