@@ -40,7 +40,7 @@ sealed partial class Dealings
 
     readonly RealmFrames _frames; readonly Realm _realm; public readonly Settler Me;
     /// <summary>Where they are now, and the hour that is on for everybody. Set before each call.</summary>
-    public Point At; public double Facing; public Frame Now = null!; public double Part; public Arm InHand;
+    public Point At; public double Facing; public float Up; public Frame Now = null!; public double Part; public Arm InHand;
     string _page = "", _word = "", _news = ""; Undertaking? _heading; readonly HashSet<string> _offered = new();
     Busy _busy; double _busyUntil; Point _busyAt; int _day = -1;
 
@@ -88,7 +88,9 @@ sealed partial class Dealings
         foreach (var n in Near) if (Off(n.Deals.At) is var off && off < near) { near = off; who = n.Id; plays = true; }
         for (int i = 0; i < Now.Count; i++)
         {
-            ref readonly var w = ref Now.Walkers[i]; if (_realm.Souls[w.Id] is not { Alive: true, Clan: < 0, Family: >= 0 } || !w.At(Part, out var there, out _, out _)) continue;
+            ref readonly var w = ref Now.Walkers[i]; if (_realm.Souls[w.Id] is not { Alive: true, Clan: < 0, Family: >= 0 }) continue;
+            // Whoever is in the room with them can be spoken to as well, on the same storey, unless they are asleep.
+            if (!w.At(Part, out var there, out _, out _)) { if (!w.Inside(Part, 0, out var nook, out _) || nook.Pose == Pose.Sleeps || Math.Abs(nook.Up - Up) > 2) continue; there = nook.At; }
             double d = Off(there); if (d < near) { near = d; who = w.Id; plays = false; }
         }
         if (chest != null && Map.Distance(chest.At, At) < near) return Theirs(chest);
@@ -129,7 +131,7 @@ sealed partial class Dealings
         if (Now.Counters.Any(c => c.Family == family && Map.Distance(c.At, At) < StallReach + Slack)) return true;
         if (f.Home is { Stage: House.Finished } h && h.Household == family && Map.Distance(h.Pitch.Door, At) < DoorReach + Slack) return true;
         if (!Realm.Roofed(f) && Map.Distance(_realm.CalledAt(f), At) < DoorReach + Slack) return true;
-        return f.Members.Any(i => _frames.Where(i, Part, Now) is { Indoors: false } there && Map.Distance(there.At, At) < HireBoard.Near);
+        return f.Members.Any(i => _frames.Reach(i, Part, Now) is { } there && Map.Distance(there, At) < HireBoard.Near);
     }
 
     public Standing Stands()
@@ -252,7 +254,7 @@ sealed partial class Dealings
 
     Sheet? Person(int id)
     {
-        if (id < 0 || id >= _realm.Souls.Count || _realm.Souls[id] is not { Alive: true, Clan: < 0, Family: >= 0 } p || _frames.Where(id, Part, Now) is not { Indoors: false } there || Map.Distance(there.At, At) > HireBoard.Near) return null;
+        if (id < 0 || id >= _realm.Souls.Count || _realm.Souls[id] is not { Alive: true, Clan: < 0, Family: >= 0 } p || _frames.Reach(id, Part, Now) is not { } there || Map.Distance(there, At) > HireBoard.Near) return null;
         var (name, line, facts) = _frames.Describe(id);
         var f = _realm.Families[p.Family]; bool shuns = _realm.Shuns(f, Me);
         var lines = new List<Line>(); if (Alarm() is { } alarm) lines.Add(alarm);

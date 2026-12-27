@@ -744,6 +744,13 @@ public sealed partial class RealmFrames
     /// Where somebody is at a part of an hour, and whether they are indoors. Null if they are not in the land. The hour is the last
     /// one made, unless a view that has already asked for the next hour hands in the one it is still showing.
     /// </summary>
+    /// <summary>Where somebody can be spoken to at this part of the hour: where they are seen, or their place under a roof if they are awake there. Null for whoever cannot be.</summary>
+    public Point? Reach(int id, double hourPart, Frame? shown = null)
+    {
+        if ((shown ?? _last) is not { } f) return null;
+        for (int i = 0; i < f.Count; i++) if (f.Walkers[i].Id == id) return f.Walkers[i].At(hourPart, out var at, out _, out _) ? at : f.Walkers[i].Inside(hourPart, 0, out var nook, out _) && nook.Pose != Pose.Sleeps ? nook.At : null;
+        return null;
+    }
     public (Point At, bool Indoors)? Where(int id, double hourPart, Frame? shown = null)
     {
         if ((shown ?? _last) is not { } f) return null; for (int i = 0; i < f.Count; i++) if (f.Walkers[i].Id == id) { bool seen = f.Walkers[i].At(hourPart, out var at, out _, out _); return (at, !seen); } return null;

@@ -24,7 +24,7 @@ public partial class RealmMain
             // The view sets a planned building off the middle of its plot, and the rules must put people inside it by the same measure.
             foreach (var (name, plan) in Kit.Shared.Plans) if (Rooms.OfPlan(name) != null) { Rooms.Shift.TryGetValue(name, out var by); Say(Math.Abs(by.X - plan.Shift.X) < 0.05 && Math.Abs(by.Z - plan.Shift.Z) < 0.05, $"{name} stands {plan.Shift.X:0.00} across and {plan.Shift.Z:0.00} forward of its plot's middle; the rules have {by.X:0.00} and {by.Z:0.00}"); }
             // An hour: everybody out of sight in it is at a place of their own, and a look into the fullest room of those asked for.
-            async Task Look(int hour, string name, Func<Nook, bool> want)
+            async Task Shot(int hour, string name, Func<Nook, bool> want)
             {
                 while (_frame.Hour != hour) Hour(); await Frames(3);
                 var under = new List<Nook>(); int hid = 0;
@@ -42,10 +42,14 @@ public partial class RealmMain
                 GD.Print($"indoor --   {name}: {room.Count} in the room, {string.Join(", ", room.GroupBy(n => n.Works ? "at work" : n.Pose.ToString()).Select(g => $"{g.Count()} {g.Key}"))}; the player is {(_houses.Inside >= 0 ? "inside a house" : "not inside a house")}");
                 await Snap(name);
             }
-            await Look(2, "01-abed-at-night", n => n.Pose == Pose.Sleeps);
-            await Look(10, "02-at-the-bench", n => n.Works);
-            await Look(18, "03-at-table", n => n.Pose == Pose.Dines);
-            await Look(19, "04-evening-at-home", n => n.Pose is Pose.Seated or Pose.Chats);
+            await Shot(2, "01-abed-at-night", n => n.Pose == Pose.Sleeps);
+            await Shot(10, "02-at-the-bench", n => n.Works);
+            await Shot(18, "03-at-table", n => n.Pose == Pose.Dines);
+            // Whoever sits there can be spoken to by somebody who steps up to them, through the same box as anybody.
+            { _me.Visible = true; _hud.Visible = true; var who = _crowd.Indoors.OrderBy(o => o.At.DistanceTo(_me.Feet)).Cast<(int Id, Vector3 At)?>().FirstOrDefault();
+              if (who is { } w) { _me.Teleport(w.At + new Vector3(0.7f, 0, 0)); await Frames(4); Look(); Say(_hand == Hand.Person && _handId == w.Id, $"standing by {_realm.Souls[w.Id].Name} at table: '{_prompt}'"); Open("person:" + w.Id); await Frames(40); Say(_page == "person:" + w.Id, "their page opens and stays open"); await Snap("05-speaking-to-somebody-at-table"); ClosePage(); await Frames(2); }
+              else Say(false, "nobody awake under this roof to speak to"); }
+            await Shot(19, "04-evening-at-home", n => n.Pose is Pose.Seated or Pose.Chats);
         }
         catch (Exception e) { GD.PrintErr(e); bad++; }
         finally { RenderingServer.RenderLoopEnabled = true; GD.Print($"indoor done, {bad} failing"); GetTree().Quit(bad == 0 ? 0 : 1); }

@@ -118,6 +118,8 @@ public partial class Crowd : Node3D
 
     /// <summary>Who was drawn last frame and where, for picking someone with the mouse.</summary>
     public readonly List<int> SeenIds = new();
+    /// <summary>Whoever is awake under a roof near the player, and where: they can be spoken to and nothing else.</summary>
+    public readonly List<(int Id, Vector3 At)> Indoors = new();
     public readonly List<Vector3> SeenAt = new();
     public Vector3? FollowAt;
     public bool FollowIndoors;
@@ -321,7 +323,7 @@ public partial class Crowd : Node3D
         Vector3? watch = null, HashSet<int>? hidden = null, List<Extra>? extras = null)
     {
         foreach (var batch in _kinds) batch.Count = 0;
-        SeenIds.Clear(); SeenAt.Clear(); Warriors.Clear();
+        SeenIds.Clear(); SeenAt.Clear(); Warriors.Clear(); Indoors.Clear();
         FollowAt = null; FollowIndoors = false;
         float tm = (float)time, within = _roundWithin * _roundWithin;
         int round = 0;
@@ -340,7 +342,7 @@ public partial class Crowd : Node3D
             if (watch is { } spot && w.Look == Look.TrollWarrior && at.DistanceSquaredTo(spot) < WatchWithin * WatchWithin)
                 Warriors.Add(new(w.Id, where, (float)facing, part >= w.FallsAt));
             if (hidden != null && hidden.Contains(w.Id)) continue;
-            if (!indoors) { SeenIds.Add(w.Id); SeenAt.Add(at); }
+            if (!indoors) { SeenIds.Add(w.Id); SeenAt.Add(at); } else if (nook.Pose != Pose.Sleeps) Indoors.Add((w.Id, at));
             uint h = Pal.Hash((uint)w.Id);
             if (w.Look == Look.Carter)
             {
