@@ -1,0 +1,106 @@
+namespace LivingWorld.Sim;
+
+// Every animal is one animal: born on a day, to a dam and a sire, with a coat of its own, and somebody's.
+//
+// shortcut: what a herd does in a day (grazing, calving, straying, selling) is still reckoned on its number, in RealmWild and RealmHolding. At the end of
+// each day every herd's animals are made to agree with that number: one more is a calf of a cow there, or the beast somebody sold; one fewer is the oldest
+// dying, or one sold off the stall. So each animal lasts, with its age, parents, owner and markings, but which one calves or dies is settled here and not
+// where the number changed. Upgrade when the herd's day is reckoned beast by beast (as Kept already does for a played person's): then this only checks.
+// shortcut: beasts a played person leads or rides, the ox before their cart and coach horses are not in it yet.
+
+public enum AnimalKind : byte { Cattle, Sheep, Horse }
+
+/// <summary>One animal.</summary>
+public sealed class Animal
+{
+    public int Id, Born, Dam = -1, Sire = -1;
+    /// <summary>The place it was born in; -1 for one that came from beyond the hills.</summary>
+    public int Bred = -1;
+    public AnimalKind Kind; public bool Male;
+    /// <summary>Broken to the yoke: an ox.</summary>
+    public bool Yoked;
+    public float Health = 1;
+    /// <summary>What its coat is drawn from, and what it is known by: it keeps it for life, so a stolen one can be known again.</summary>
+    public uint Marks;
+    /// <summary>The day it was sold off, while nobody has bought it yet.</summary>
+    internal int Sold;
+    public double Years(int day) => (day - Born) / (double)World.DaysPerYear;
+}
+
+public sealed partial class Family
+{
+    List<Animal>? _animals; internal int WasForSale;
+    /// <summary>Every animal of theirs: the herd, what stands for sale, the oxen, the horses and their foals.</summary>
+    public IReadOnlyList<Animal> Animals => _animals ??= new();
+    internal List<Animal> Herded => _animals ??= new();
+}
+
+public sealed partial class Realm
+{
+    int _beastIds; List<Animal>? _pen;
+    /// <summary>Animals sold that nobody has bought yet: at the market, or on the road with a dealer.</summary>
+    List<Animal> Pen => _pen ??= new();
+    /// <summary>How long a sold animal waits for a buyer before it goes to the butcher, in days.</summary>
+    const int PenDays = 30;
+    /// <summary>Every animal anybody of the land keeps.</summary>
+    public int Animals => Families.Where(f => !f.Gone).Sum(f => f.Animals.Count) + _holdings.Sum(h => h.Books.Animals.Count);
+
+    static uint Mix(uint x) { x ^= x >> 16; x *= 0x7feb352d; x ^= x >> 15; x *= 0x846ca68b; x ^= x >> 16; return x; }
+
+    /// <summary>Makes every herd's animals agree with what the day left it: first whatever left a herd, then whatever came to one, so that a beast sold today is the beast bought today.</summary>
+    void BeastsTally()
+    {
+        foreach (var f in Families) Leave(f); foreach (var h in _holdings) Leave(h.Books);
+        foreach (var f in Families) if (!f.Gone) Come(f); foreach (var h in _holdings) Come(h.Books, h.Place);
+        if (_pen is { Count: > 0 } pen) pen.RemoveAll(b => Day - b.Sold > PenDays);
+    }
+    static (int Stock, int Oxen, int Horses) Has(List<Animal> all) { int s = 0, o = 0, h = 0; foreach (var b in all) { if (b.Kind == AnimalKind.Horse) h++; else if (b.Yoked) o++; else s++; } return (s, o, h); }
+    void ToPen(Animal b) { b.Sold = Day; b.Yoked = false; Pen.Add(b); }
+
+    void Leave(Family f)
+    {
+        var all = f.Herded; if (all.Count == 0) { f.WasForSale = (int)f.Stock[(int)Ware.Beast]; return; }
+        if (f.Gone) { foreach (var b in all) ToPen(b); all.Clear(); return; }       // whoever took the herd over finds the same beasts
+        int forSale = (int)f.Stock[(int)Ware.Beast], stock = (int)f.Herd + forSale, sold = Math.Max(0, f.WasForSale - forSale); f.WasForSale = forSale; var (s, o, h) = Has(all);
+        // Broken in, or turned out again: the same beast.
+        for (; o > f.Oxen && s < stock; o--, s++) all.First(b => b.Yoked).Yoked = false;
+        for (; s > stock; s--) { int i = sold-- > 0 ? PickAnimal(all, b => b.Kind != AnimalKind.Horse && !b.Yoked, young: true) : PickAnimal(all, b => b.Kind != AnimalKind.Horse && !b.Yoked, young: false); if (sold >= 0) ToPen(all[i]); all.RemoveAt(i); }
+        for (; o > f.Oxen; o--) all.RemoveAt(PickAnimal(all, b => b.Yoked, young: false));
+        for (; h > f.Horses + f.Foals.Count; h--) { int i = PickAnimal(all, b => b.Kind == AnimalKind.Horse, young: false); ToPen(all[i]); all.RemoveAt(i); }       // a horse that is gone was mostly sold; if it died, nobody buys it
+    }
+    /// <summary>Which of them goes: the oldest, or the youngest grown one when it is sold.</summary>
+    int PickAnimal(List<Animal> all, Func<Animal, bool> which, bool young)
+    {
+        int best = -1; for (int i = 0; i < all.Count; i++) if (which(all[i]) && (best < 0 || (young ? all[i].Born > all[best].Born && all[i].Years(Day) >= 1 || all[best].Years(Day) < 1 : all[i].Born < all[best].Born))) best = i;
+        return best;
+    }
+
+    void Come(Family f, int place = -1)
+    {
+        if (place < 0) place = f.Place; int stock = (int)f.Herd + (int)f.Stock[(int)Ware.Beast], horses = f.Horses + f.Foals.Count; if (stock + f.Oxen + horses == 0) return;
+        var all = f.Herded; var (s, o, h) = Has(all); if (s == stock && o == f.Oxen && h == horses) return; double sheep = place >= 0 && place < Places.Count ? Places[place].Sheep : 0.5;
+        for (; o < f.Oxen && s > stock; o++, s--) { var ox = all[PickAnimal(all, b => b.Kind == AnimalKind.Cattle && !b.Yoked, young: true) is >= 0 and var i ? i : all.FindIndex(b => b.Kind != AnimalKind.Horse && !b.Yoked)]; ox.Yoked = true; ox.Kind = AnimalKind.Cattle; }
+        for (; s < stock; s++)
+        {
+            // Bought today, if somebody here sold one today; else the young of a dam of theirs, in the months they come; else one that stood for sale; else from beyond the hills.
+            if (FromPen(b => b.Kind != AnimalKind.Horse && b.Sold == Day && b.Bred == place) is { } bought) { all.Add(bought); continue; }
+            var dams = Season <= 1 ? all.Where(b => b.Kind != AnimalKind.Horse && !b.Male && !b.Yoked && b.Years(Day) >= 2).ToList() : null;
+            if (dams is { Count: > 0 }) { var dam = dams[(int)(Mix((uint)(_beastIds * 31 + Day)) % (uint)dams.Count)]; all.Add(New(dam.Kind, place, 0, dam.Id, all.FirstOrDefault(b => b.Kind == dam.Kind && b.Male && !b.Yoked && b.Years(Day) >= 2)?.Id ?? -1)); continue; }
+            all.Add(FromPen(b => b.Kind != AnimalKind.Horse) ?? New(Mix((uint)_beastIds * 7 + 3) % 1000 < sheep * 1000 ? AnimalKind.Sheep : AnimalKind.Cattle, -1, -1));
+        }
+        for (; o < f.Oxen; o++) { var ox = FromPen(b => b.Kind == AnimalKind.Cattle) ?? New(AnimalKind.Cattle, -1, -1); ox.Yoked = true; all.Add(ox); }
+        for (; h < horses; h++)
+        {
+            int foals = 0; foreach (var b in all) if (b.Kind == AnimalKind.Horse && Day - b.Born < FoalDays) foals++;
+            if (foals < f.Foals.Count) all.Add(New(AnimalKind.Horse, place, 0, all.FirstOrDefault(b => b.Kind == AnimalKind.Horse && !b.Male && Day - b.Born >= FoalDays)?.Id ?? -1, -1, f.Foals[^1]));
+            else all.Add(FromPen(b => b.Kind == AnimalKind.Horse) ?? New(AnimalKind.Horse, -1, -1));
+        }
+    }
+    Animal? FromPen(Func<Animal, bool> which) { if (_pen is not { Count: > 0 } pen) return null; int i = pen.FindIndex(b => which(b)); if (i < 0) return null; var got = pen[i]; pen.RemoveAt(i); return got; }
+    /// <summary>A new animal: born here today (<paramref name="age"/> 0), or a grown one from beyond the hills (-1), whose parents nobody here knows.</summary>
+    Animal New(AnimalKind kind, int bred, int age, int dam = -1, int sire = -1, int born = int.MinValue)
+    {
+        uint seed = Mix((uint)(++_beastIds) * 2654435761u + (uint)Options.Seed);
+        return new Animal { Id = _beastIds, Kind = kind, Bred = bred, Dam = dam, Sire = sire, Male = (seed & 1) != 0, Marks = seed, Born = born != int.MinValue ? born : age == 0 ? Day : Day - (int)((2 + seed % 5) * World.DaysPerYear) - (int)(seed >> 8) % World.DaysPerYear };
+    }
+}

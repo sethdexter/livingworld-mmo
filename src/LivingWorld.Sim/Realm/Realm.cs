@@ -221,6 +221,7 @@ public sealed partial class Realm
         Lives();
         Weathers();
         Wear();
+        BeastsTally();
         CountPeople();
         Day++;
     }
