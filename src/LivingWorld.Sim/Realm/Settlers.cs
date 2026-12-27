@@ -14,6 +14,8 @@ public sealed class Soul
     public int Service = -1, ServiceFrom = -1, ServiceDay = -1;
     public string Name = "";
     public bool Woman, Alive = true, Sick;
+    /// <summary>Somebody plays this person and is at the controls: the land does not walk them about, and nothing in it ends them.</summary>
+    public bool Played;
     public Nature Nature;
     /// <summary>What they mostly do, and what they turn to when there is none of that to be done.</summary>
     public Job Calling, Spare;

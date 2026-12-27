@@ -102,7 +102,8 @@ public sealed partial class RealmFrames
         var walkers = new Walker[_beings.Count]; int n = 0;
         foreach (var (id, b) in _beings)
         {
-            var p = r.Souls[id]; bool grown = p.Grown(day), troll = p.Clan >= 0; var job = !grown ? Job.None : p.Doing == Doing.Rest || p.Acting == Job.None ? p.Calling : p.Acting;
+            var p = r.Souls[id]; if (p.Played) continue;        // whoever plays them walks them
+            bool grown = p.Grown(day), troll = p.Clan >= 0; var job = !grown ? Job.None : p.Doing == Doing.Rest || p.Acting == Job.None ? p.Calling : p.Acting;
             walkers[n++] = Hour(b, _hour, new Walker { Id = id, Job = job, Hooded = r.HoodUp(p, _hour), Look = troll ? p.Calling == Job.Warrior || _stays.Contains(id) && _cornered.Contains(p.Clan) ? Look.TrollWarrior : Look.Troll : !grown ? Look.Child : p.Calling == Job.Guard ? Look.Guard : Look.Commoner, FallsAt = 2, Lane = true, Size = troll && p.Years(day) < 14 ? 0.4f + 0.6f * p.Years(day) / 14 : 1, Across = (float)((World.Own(p.Seed, 15) - 0.5) * 2.2) }, id == following ? _diary : null);
         }
         foreach (var x in f.Fights)
@@ -119,7 +120,7 @@ public sealed partial class RealmFrames
         _bodies.RemoveAll(b => b.UntilHour <= day * 24 + _hour); f.Bodies = _bodies.Where(b => b.UntilHour < day * 24 + _hour + 14).ToArray();
         // A stall stands as long as somebody is behind it.
         f.Counters = _counters.Where(c => _beings.TryGetValue(c.Who, out var b) && b.Works && !b.Hidden && b.Going == null && Map.Distance(b.At, c.At.At) < 2).Select(c => c.At).ToArray();
-        f.Walkers = walkers; f.Count = n; _last = f; f.Diary = _diary.ToArray();
+        if (n < walkers.Length) Array.Resize(ref walkers, n); f.Walkers = walkers; f.Count = n; _last = f; f.Diary = _diary.ToArray();
         _heard.AddRange(r.Events.Skip(_news)); _news = r.Events.Count;
         f.News = _heard.Where(e => e.Day < day || e.Hour <= _hour).ToArray(); _heard.RemoveAll(e => e.Day < day || e.Hour <= _hour);
         _hour = (_hour + 1) % 24;

@@ -23,7 +23,8 @@ public sealed partial class Host
         {
             // A land put back from an older copy may not know somebody any more. They begin again.
             if (_known.TryGetValue(secret, out var k) && k.Who < Realm.Settlers.Count) { who = Realm.Settlers[k.Who]; at = new Point(k.X, k.Y); stocks = k.Stocks; }
-            else { who = Realm.Settle(NewcomersCoins); at = Arrival(); }
+            else if (_o.Kin && Realm.SettleAsChild() is { } born) { who = born; at = Clear(Realm.HomeOf(Realm.KinOf(born)!)); }
+            else { who = Realm.Settle(_o.Kin ? 0 : NewcomersCoins); at = Arrival(); }
             // They wake where their body lies, which may not be where they lay down, and hear what befell it.
             if (who.LiesAt is { } lay) at = lay; woke = Realm.Wake(who); _abed.Remove(who);
             who.Lodges = false; who.ComeRound();       // if they left while they lay there

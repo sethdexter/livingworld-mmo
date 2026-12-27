@@ -131,6 +131,8 @@ public sealed partial class Realm
         if (who.Lodges) return;
         // Under their own roof nobody is paid, and a bed kept elsewhere stands empty for the night.
         if (_berths.Count > 0 && SleepsAt(who) is { } own) { SleepsAtHome(who, own); return; }
+        // A son or daughter sleeps under the family's roof when night finds them near it, for nothing.
+        if (AtKin(who, out _)) { who.Slept = Night.Home; who.SleptHomeOn = Day; who.NightWord = "You slept at home, under your family's roof."; if (who.DaysHungry == 0) who.Restore(Math.Min(100, who.Health + BedMends)); return; }
         if (who.Bed >= 0)
         {
             var f = Families[who.Bed];

@@ -64,7 +64,7 @@ public sealed partial class Realm
                 var child = Born(p.Name.Split(' ')[^1], 0, f, _rng.Chance(0.5)); child.BornDay = Day; child.Mother = id; child.Father = p.Spouse;
                 child.Nature = Nature.Child(p.Nature, Souls[p.Spouse].Nature, child.Seed); Births++;
             }
-            if (p.Spouse < 0 && age is >= World.OfAge and < 50) Court(p, f);
+            if (p.Spouse < 0 && age is >= World.OfAge and < 50 && !_settlers.Exists(s => s.Soul == p.Id)) Court(p, f);      // nobody who is played is married off
         }
         foreach (var f in Families) if (!f.Gone && (Day + f.Id * 7) % 60 == 0) Settle(f);
         foreach (var f in Families) if (!f.Gone && f.GoesTo >= 0) GoForAHouse(f);
@@ -72,6 +72,7 @@ public sealed partial class Realm
 
     void Die(Soul p, string how)
     {
+        if (p.Played || _settlers.Exists(s => s.Soul == p.Id)) return;      // nobody who is played dies for good yet
         p.Alive = false; Deaths++; var f = Families[p.Family]; f.Members.Remove(p.Id);
         if (p.Spouse >= 0) Souls[p.Spouse].Spouse = -1;
         if (p.Years(Day) >= 14) Tell("death", $"{p.Name} of {Places[f.Place].Name} dies {how}, aged {p.Years(Day)}.");

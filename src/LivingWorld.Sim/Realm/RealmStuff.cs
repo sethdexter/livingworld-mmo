@@ -218,6 +218,8 @@ public sealed partial class Realm
     void Sup(Settler who)
     {
         if (who.Lodges) { who.DaysHungry = 0; return; }
+        // A son or daughter near home at night ate at the family's table, which reckons with them as one of its own. A hungry house feeds them no better than itself.
+        if (AtKin(who, out var kin) && kin.Hunger < 0.5) { who.DaysHungry = 0; who.Touch(); return; }
         foreach (int w in EatOrder) while (who.Fed < 1 && w != (int)Ware.Flour && who.Spend((Ware)w, 1)) who.Fed += Callings.Feeds[w];
         if (who.Fed >= 0.99) { who.Fed -= 1; who.DaysHungry = 0; } else { who.DaysHungry++; if (who.DaysHungry > 2) who.Weaken(8, 15); }
         who.Touch();
