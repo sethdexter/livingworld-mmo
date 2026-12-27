@@ -22,7 +22,8 @@ public partial class RealmMain
     void BeginBuild()
     {
         AddChild(_built = new Built { Name = "Built", Town = false, Ladders = _me.Ladders });
-        _built.Ground = at => { if (_self == null) return null; lock (_gate) return _realm.WhyNotBuild(_self, at); };
+        // The stalls on a market place are the village's to let, and whoever tries to stand one there is told how to have one.
+        _built.Ground = at => { if (_self == null) return null; lock (_gate) return _realm.WhyNotBuild(_self, at) is { } no ? no.StartsWith("That is the market place") ? no + $" A stall of your own there is had from the village: press J and take one ({Realm.StallPlanks} planks)." : no : null; };
         _hud.AddChild(_buildPanel = new BuildPanel { Theme = _hud.Look, Visible = false });
         _buildPanel.Chosen += piece => { _built.Part = _built.Parts.Find(p => p.Piece == piece) ?? _built.Part; _built.Turns = 0; };
         BeginRaise();

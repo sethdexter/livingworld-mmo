@@ -14,13 +14,13 @@ public partial class RealmMain
     /// <summary>Seconds for which everything stands still because a blow has landed, and seconds for which it goes slowly because one has missed.</summary>
     float _stop, _slow, _shake; double _heldAt = -9, _held, _aimedAt = -9; float _strode; long _coinsHad = -1; bool _winded;
     readonly Dictionary<int, FoeDoing> _foeWas = new(); Puffs _puffs = null!;
-    List<Prospect> _prospects = new(); string? _aim; Prospect? _toward; int _aimPart;
+    List<Prospect> _prospects = new(); string? _aim; Prospect? _toward, _doorTold; int _aimPart;
 
     void BeginFeel(string[] args)
     {
         AddChild(_sounds = new Sounds { Name = "Sounds" }); AddChild(_puffs = new Puffs { Name = "Puffs" }); _hud.AddFeel(Picks); _land.Landed = (at, size) => { float far = at.DistanceTo(_me.Feet); _sounds.Play(Noise.Crash, 1, far); Shake(0.35f * size / (1 + far / 12)); _puffs.Leaves(at); };
         for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--stall-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunTradeShots(_shots, "stall", 30)).CallDeferred(); } else if (args[i] == "--trade-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunTradeShots(_shots)).CallDeferred(); } else if (args[i] == "--land-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunLandShots(_shots)).CallDeferred(); } else if (args[i] == "--roof-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunRoofShots(_shots)).CallDeferred(); } else if (args[i] == "--wild-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunWildShots(_shots)).CallDeferred(); }
-        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--down-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunDownShots(_shots)).CallDeferred(); } else if (args[i] == "--feel-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunFeelShots(_shots)).CallDeferred(); }
+        for (int i = 0; i + 1 < args.Length; i++) if (args[i] == "--ask-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunAskShots(_shots)).CallDeferred(); } else if (args[i] == "--down-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunDownShots(_shots)).CallDeferred(); } else if (args[i] == "--feel-shots" && !_asked) { _asked = true; _shots = args[i + 1]; Callable.From(() => RunFeelShots(_shots)).CallDeferred(); }
     }
 
     // ---- time, and the camera ----
@@ -131,7 +131,9 @@ public partial class RealmMain
             _prospects = _realm.Prospects(me, MyPoint, _frame.Hour); _longer = _realm.Ambitions(me, MyPoint);
             foreach (var t in _realm.Tasks.Where(t => t.Who == me && t.State == JobState.Open)) { int left = t.Due - _realm.Day; jobs.Add(($"job:{_realm.Tasks.ToList().IndexOf(t)}", t.Job.Text.TrimEnd('.'), $"{t.Job.Pay:N0} coins, {(left <= 0 ? "due today" : left == 1 ? "1 day left" : $"{left} days left")}. {(Ready2(t) ? "Go and " + Doing(t.Job) : $"You need {t.Job.Count - t.Did} {Realm.Named(t.Job.What)}")}.", _aim == null && _heading == t)); }
         }, wait)) return;
-        if (_aim != null) { _toward = _prospects.FirstOrDefault(p => p.Id == _aim) ?? _toward; if (_toward != null && _prospects.All(p => p.Id != _aim)) { _aim = null; _toward = null; } }
+        // A door somebody was told of is kept to though it is not on the list, until they are at it.
+        if (_doorTold != null && (_aim != _doorTold.Id || Map.Distance(_doorTold.At, MyPoint) < 4)) _doorTold = null;
+        if (_aim != null) { _toward = _prospects.FirstOrDefault(p => p.Id == _aim) ?? _toward; if (_toward != null && _prospects.All(p => p.Id != _aim) && _doorTold == null) { _aim = null; _toward = null; } }
         Reached(me); _hud.SetProspects(jobs, _prospects, _aim, Realm.Foremost(_longer, me));
     }
     void Picks(string id)

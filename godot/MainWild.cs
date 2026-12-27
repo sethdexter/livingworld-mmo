@@ -113,7 +113,7 @@ public partial class RealmMain
         bool wolf = Realm.IsWolf(n.Foe); float size = _roam.TryGetValue(n.Foe, out var r) ? r.Size : 1; _roam.Remove(n.Foe); _slain.Add(n.Foe); if (_tracked == n.Foe) _tracked = -1; _carcasses.Add((wolf, n.At, n.Facing, size, _time, _frame.Day * 24 + _frame.Hour + 10));
         if (n.By >= 0) { Ask(() => _realm.KilledBy(n.By, n.Foe), wait: true); _hud.Flash($"{_realm.Souls[n.By].Name} kills the {(wolf ? "wolf" : "boar")}."); return; }
         Realm.Spoils? got = null; Ask(() => got = _realm.Kill(me, n.Foe), wait: true); if (got is not { } g) return; string level = g.Level > 0 ? $" You are getting better at hunting (level {g.Level})." : "";
-        _hud.Flash(wolf ? $"The wolf is dead.{(g.Hide > 0 ? " You take its skin." : "")}{(g.Place >= 0 ? $" {_realm.Places[g.Place].Name} would pay for that: ask at the well." : "")}{level}" : $"The boar is dead. {(g.Meat + g.Hide > 0 ? $"You take {g.Meat} meat and {g.Hide} hide." : "You cannot carry any of it.")}{level}");
+        _hud.Flash(wolf ? $"The wolf is dead.{(g.Hide > 0 ? " You take its skin." : "")}{(g.Place >= 0 ? $" {_realm.Places[g.Place].Name} would pay for that: ask anybody there." : "")}{level}" : $"The boar is dead. {(g.Meat + g.Hide > 0 ? $"You take {g.Meat} meat and {g.Hide} hide." : "You cannot carry any of it.")}{level}");
     }
 
     /// <summary>Beasts leave whoever lies still. Somebody finds the player in time.</summary>

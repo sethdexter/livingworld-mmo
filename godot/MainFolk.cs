@@ -166,7 +166,6 @@ public partial class RealmMain
             near = TrollSeen; for (int i = 0; i < _crowd.SeenIds.Count; i++) if (_realm.Souls[_crowd.SeenIds[i]].Clan >= 0 && _crowd.SeenAt[i].DistanceTo(feet) is var d && d < near) { near = d; who = _crowd.SeenIds[i]; }
             if (who >= 0) { _hand = Hand.Person; _handId = who; _prompt = $"F  look at {_realm.Souls[who].Name}"; return; }
             for (int i = 0; i < _realm.Houses.Count; i++) if (_realm.Houses[i] is { Household: >= 0, Complete: true } h && Map.Distance(h.Pitch.Door, at) < DoorReach) { _hand = Hand.Door; _handId = i; _prompt = $"F  knock at the {_realm.NameOf(_realm.Families[h.Household])} family's door"; return; }
-            foreach (var w in _frame.Works) if (w.Plan == "well" && Map.Distance(w.Place.At, at) < WellReach) { _hand = Hand.Board; _prompt = "F  ask at the well who needs work done"; return; }
             if (_houses.Inside >= 0) return;
             if (LookAtLand(at)) return;
             if (_realm.ByWater(at)) { _hand = Hand.Water; _prompt = Busy ? "" : "F  fish  ·  C  gather what grows"; return; }
@@ -354,7 +353,7 @@ public partial class RealmMain
                 case "evening": gone = !Asked("A bar by ", "", out title, out note); break;
             }
             // What the whole village is spoken to about lies in the same box, one matter at a time.
-            if (!gone && Topic(_page) is not Talk.All and var about && Here() is { } s) _box = LivingWorld.Net.Box.With(_realm, _self!, _realm.Terms(_self!, s.Id, about, MyPoint), _swap);
+            if (!gone && Topic(_page) is not Talk.All and var about && Here() is { } s) { var said = Said(s, about, MyPoint); _box = about == Talk.Work && said.Count == 0 ? null : LivingWorld.Net.Box.With(_realm, _self!, said, _swap); }
         }, wait)) return;
         _pagedAt = _time;
         box = _box; if (gone) ClosePage(); else _hud.SetFolk(title, note, rows, box);
@@ -371,6 +370,7 @@ public partial class RealmMain
         // Everything they deal in lies in the one box: goods and coins, and what else can be agreed to with them (work, a bed, an arm from their smith).
         var gear = f.Gear.Select(g => g.Ready ? $"They have {Callings.Of(g.Job)!.KitName}{(g.Worn >= 1 ? ", worn out" : g.Worn > 0.6 ? ", much worn" : "")}." : $"They are getting together {Callings.Of(g.Job)!.KitName}.").Distinct().ToList(); if (gear.Count > 0) note = "[color=#998c75]" + string.Join(" ", gear) + "[/color]";
         _box = LivingWorld.Net.Box.With(_realm, me, family, _swap, MyPoint);
+        rows.Add(new("", ("folk:jobs", "Ask what their neighbours want done", true)));
         return true;
     }
 
@@ -383,7 +383,7 @@ public partial class RealmMain
         if (_realm.Souls[id] is { Alive: true, Clan: >= 0 }) { if (_frames.Where(id, Part, _frame) is not { Indoors: false } seen || Map.Distance(seen.At, MyPoint) > TrollSeen + 2) return false; var (who, what, known) = _frames.Describe(id); title = who; note = $"[color=#998c75]{what}[/color]\n" + string.Join("\n", known); return true; }
         if (_realm.Souls[id] is not { Alive: true, Family: >= 0 } p || _frames.Where(id, Part, _frame) is not { Indoors: false } there || Map.Distance(there.At, MyPoint) > HireBoard.Near) return false;
         var (name, line, facts) = _frames.Describe(id); title = name; note = $"[color=#998c75]{line}[/color]\n" + string.Join("\n", facts);
-        rows.Add(new("", ("folk:jobs", "Ask who needs work done", true), ("folk:beds", "Ask for a bed", true)));
+        rows.Add(new("", ("folk:jobs", "Ask what people here want done", true), ("folk:beds", "Ask for a bed", true)));
         if (_realm.Shuns(_realm.Families[p.Family], _self!)) note += "\nThey want nothing to do with you."; else if (_realm.TakesFrom(_self!, id)) _box = LivingWorld.Net.Box.With(_realm, _self!, p.Family, _swap, MyPoint);
         rows.Add(new("[color=#998c75]Against the law, if anybody sees and tells:[/color]", ($"folk:rob:{id}", "Demand their purse", true), ($"folk:steal:{id}", "Take what they have", true), ($"folk:kill:{id}", "Kill them", true)));
         return true;
@@ -396,10 +396,19 @@ public partial class RealmMain
     /// <summary>A page that is nothing but what the village has to say on one matter.</summary>
     bool Asked(string about, string says, out string title, out string note) { title = note = ""; if (Here() is not { } s) return false; title = about + s.Name; note = says; return true; }
 
+    /// <summary>What a village has to say on a matter to whoever asks about. Work that one household wants done is that household's to agree: it is only told of here.</summary>
+    List<Term> Said(Settlement s, Talk about, Point at) { var all = _realm.Terms(_self!, s.Id, about, at); if (about == Talk.Work) all.RemoveAll(t => t.Job is { Client: >= 0 }); return all; }
+    Point DoorOf(Family f) => Realm.Roofed(f) ? f.Home!.Pitch.Door : _realm.HomeOf(f);
+
     bool JobsPage(List<TownRow> rows, out string title, out string note)
     {
-        title = note = ""; if (_realm.PlaceAt(MyPoint) is not { } s) return false;
-        title = $"Work in {s.Name}"; note = "What people here need and can pay for. The pay is set aside when you take it on.";
+        title = note = ""; if (_realm.PlaceAt(MyPoint) is not { } s) return false; var me = _self!;
+        title = $"What is wanted in {s.Name}"; note = "What people here say their neighbours need and can pay for. Go to whoever wants it and agree it with them. What the village itself wants done can be taken on here.";
+        foreach (var j in _realm.Board(s.Id).Where(j => j.Client >= 0 && !_realm.Families[j.Client].Gone).OrderByDescending(j => j.Pay).Take(10))
+        {
+            var f = _realm.Families[j.Client]; double far = Map.Distance(DoorOf(f), MyPoint); string no = _realm.WhyNot(me, j, listed: true) is { } why ? $" [color=#998c75]{why}[/color]" : "";
+            rows.Add(new($"{j.Text} [color=#e3a857]{j.Pay:N0} coins[/color], within {j.Days} days.{no}", ($"folk:seek:{j.Client}:{(int)j.Kind}:{(int)j.What}:{j.Target}", far < 6 ? "Knock at their door" : $"Show me their door ({far:0} m)", true)));
+        }
         if (_self!.Trophies > 0 && _realm.RewardIn(_self, s.Id) is > 0 and var reward) rows.Add(new($"You have brought down trolls who trouble {s.Name}. They would give [color=#e3a857]{reward:N0} coins[/color] for it.", ("folk:reward", "Take it", true)));
         if (_realm.WolfReward(_self, s.Id) is > 0 and var skins) rows.Add(new($"You have killed wolves that were at the beasts of {s.Name}. They would give [color=#e3a857]{skins:N0} coins[/color] for it.", ("folk:wolfpay", "Take it", true)));
         if (_realm.RaidOn(s.Id) is { } on) rows.Add(new($"[color=#e0744a]Trolls are coming for {s.Name} {Realm.ByWhen(on.Hour)}.[/color]", ("folk:muster", "Hear what people mean to do", true)));
@@ -480,7 +489,7 @@ public partial class RealmMain
         {
             if (about != Talk.All)
             {
-                if (Here() is not { } s) return; var all = _realm.Terms(me, s.Id, about, at); var asked = LivingWorld.Net.Box.With(_realm, me, all, _swap);
+                if (Here() is not { } s) return; var all = Said(s, about, at); var asked = LivingWorld.Net.Box.With(_realm, me, all, _swap);
                 if (!what.StartsWith("shake:")) { LivingWorld.Net.Box.Lay(what, asked, _swap); return; } if (!asked.Can) return; if (what != $"shake:{asked.Stamp}") { say = "That has changed. Look at it once more."; return; }
                 var picked = all.Where(t => _swap.Terms.Contains(t.Id)).ToList(); say = _realm.Trade(me, all, _swap) ?? Agreed(me, picked); _swap.Clear(); return;
             }
@@ -502,9 +511,11 @@ public partial class RealmMain
     /// <summary>Agrees in the trade box to the first thing that fits, as a hand on the window would: opens the page, ticks the line, makes it even where the coins are free, and shakes. False if nothing fits. For the play-throughs.</summary>
     bool Agree(string page, Func<Term, bool> which)
     {
-        Open(page); if (_box == null || _self is not { } me) return false; var about = Topic(page); var at = MyPoint; var terms = new List<Term>();
-        Ask(() => terms = about != Talk.All ? Here() is { } s ? _realm.Terms(me, s.Id, about, at) : new() : _realm.Terms(me, page.StartsWith("person:") ? _realm.Souls[int.Parse(page[7..])].Family : int.Parse(page[6..]), at), wait: true);
-        if (terms.FirstOrDefault(which) is not { } t) return false; FolkDo($"want:{t.Id}"); if (about == Talk.All) FolkDo("even"); FolkDo($"shake:{_box?.Stamp}"); return true;
+        Open(page); if (_self is not { } me) return false; var about = Topic(page); var at = MyPoint; var terms = new List<Term>();
+        int theirs = -1; string theirId = ""; Ask(() => { terms = about != Talk.All ? Here() is { } s ? Said(s, about, at) : new() : _realm.Terms(me, page.StartsWith("person:") ? _realm.Souls[int.Parse(page[7..])].Family : int.Parse(page[6..]), at); if (about == Talk.Work && !terms.Any(which) && Here() is { } v && _realm.Terms(me, v.Id, about, at).FirstOrDefault(which) is { Job.Client: >= 0 } own) { theirs = own.Job!.Client; theirId = own.Id; } }, wait: true);
+        // Work one household wants is agreed with that household.
+        if (theirs >= 0) { ClosePage(); _me.Teleport(Main.V(DoorOf(_realm.Families[theirs]))); _houses.SetPlayer(_me.Feet); _houses.MakeSolid(); return Agree($"trade:{theirs}", t => t.Id == theirId); }
+        if (_box == null || terms.FirstOrDefault(which) is not { } t) return false; FolkDo($"want:{t.Id}"); if (about == Talk.All) FolkDo("even"); FolkDo($"shake:{_box?.Stamp}"); return true;
     }
     /// <summary>Puts coin up for a march in the box: what it lacks first, then purses of 500 until that much lies there from this hand. Returns what lies ready.</summary>
     long PutUp(Muster m, int clan, int kind, long coins)
@@ -540,6 +551,15 @@ public partial class RealmMain
             switch (w[1])
             {
                 case "trade": next = "trade:" + w[2]; break;
+                case "seek":
+                    if (here != null && N(2) < _realm.Families.Count && _realm.Families[N(2)] is { Gone: false } f2)
+                    {
+                        var door = DoorOf(f2); if (Map.Distance(door, at) < 6) { next = "trade:" + N(2); break; }
+                        var job = _realm.Board(here.Id).FirstOrDefault(j => j.Client == N(2) && (int)j.Kind == N(3) && (int)j.What == N(4) && j.Target == N(5));
+                        _doorTold = new($"job.{here.Id}.{N(3)}.{N(2)}.{N(4)}.{N(5)}", ProspectKind.Work, job != null ? job.Text.TrimEnd('.') : $"The {_realm.NameOf(f2)} family", "", door, job?.Pay ?? 0, 0, Map.Distance(door, at)); _aim = _doorTold.Id; _toward = _doorTold;
+                        say = $"The arrow leads to the door of the {_realm.NameOf(f2)} family."; next = "";
+                    }
+                    break;
                 case "jobs" or "stall" or "beds" or "land" or "shop" or "muster" or "guild" or "wanted" or "horses" or "oxen" or "benches" or "crafts" or "strip" or "debts" or "lodge" or "evening": next = w[1]; break;
                 // "hands" alone asks who would mind a stall or keep a house. With a number and a wage it is the land page's call for field hands, further down.
                 case "hands" when w.Length == 2: next = w[1]; break;
