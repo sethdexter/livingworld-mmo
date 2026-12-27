@@ -201,7 +201,7 @@ public partial class RealmMain : Node3D
         _rig.Cam.Far = _rig.Dist * 7 + 9000;
         _houses.SetTime(hour % 24, _rig.Day);
         _houses.Look(_rig.Cam, delta);
-        _land.Look(_rig.Goal, _rig.Dist, _frame.Season, _afoot); _land.Sees(_afoot ? _me.Feet : null);
+        _land.Look(_rig.Goal, _rig.Dist, _frame.Season, _afoot); _land.Sees(_afoot ? _me.Feet : null, _rig.Dist);
         _land.Graze(_paused ? 0 : delta);
         _hud.SetClock(_frame, _realm, _skip != null);
     }
@@ -578,14 +578,13 @@ public partial class Land : Node3D
     }
 
     /// <summary>Where whoever is on foot stands, so that no trunk hides them. Null while nobody is.</summary>
-    public void Sees(Vector3? feet) => _wooden.SetShaderParameter("sight", feet is { } f ? new Vector4(f.X, f.Y + 1.1f, f.Z, 1.9f) : default);
+    public void Sees(Vector3? feet, float dist = 20) => _wooden.SetShaderParameter("sight", feet is { } f ? new Vector4(f.X, f.Y + 1.1f, f.Z, Mathf.Clamp(dist * 0.2f, 3.4f, 9f)) : default);
     /// <summary>Call every frame with where the camera looks and from how far.</summary>
     Vector4 _clearing;
     public void Look(Vector3 goal, float dist, int season, bool afoot = false)
     {
-        // On foot, crowns that stand between the camera and the walker go bare, so the walker is never hidden.
-        float bare = 0.64f * dist + 7;
-        var clearing = afoot ? new Vector4(goal.X, goal.Z, bare, bare + 7) : new Vector4(0, 0, 0, 0);
+                // Crowns keep their leaves on foot: only the round of sight between the camera and the walker is opened in them (see Sees).
+        var clearing = new Vector4(0, 0, 0, 0);
         if (clearing != _clearing) { _clearing = clearing; _solid.SetShaderParameter("clearing", clearing); _wooden.SetShaderParameter("clearing", clearing); }
         _ground.SetShaderParameter("season", (float)season);
         // The fine picture of worn ground follows the camera, a tile at a time.

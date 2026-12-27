@@ -24,7 +24,7 @@ public partial class Houses : Node3D
     /// <summary>Indoors, the walls of the house you are in are drawn this high above your floor, so you can see the room.</summary>
     public const float CutAbove = 1.3f;
     /// <summary>How wide a hole, in metres, opens in whatever stands between the camera and the player.</summary>
-    const float SightHole = 1.6f;
+    const float SightHole = 2.8f;
 
     struct Home
     {
