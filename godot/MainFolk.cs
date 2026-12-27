@@ -376,6 +376,15 @@ public partial class RealmMain
         title = note = "";
         if (family < 0 || family >= _realm.Families.Count || _realm.Families[family] is not { Gone: false } f) return false;
         title = $"The {_realm.NameOf(f)} family of {_realm.Places[f.Place].Name}"; var me = _self!;
+        // At a door nobody answers unless one of them is in. Their stall, or one of them close by out of doors, is dealt with as ever.
+        if (!_knockAnyHour && !_frame.Counters.Any(c => c.Family == family && Map.Distance(c.At, MyPoint) < StallReach + 1) && !f.Members.Any(i => _frames.Where(i, Part, _frame) is { Indoors: false } by && Map.Distance(by.At, MyPoint) < HireBoard.Near) && _frames.AtHome(f, Part, _frame) < 0)
+        {
+            note = "Nobody answers."; var abroad = _frames.OutOfDoors(f, MyPoint, Part, _frame);
+            if (abroad is { } o) rows.Add(new($"{_realm.Souls[o.Who].Name} is out, {Map.Distance(o.At, MyPoint):N0} m from here. Whatever you would agree at this door can be agreed with any of them where they are.", ($"folk:find:{o.Who}", "Show me the way", true)));
+            else rows.Add(new("None of them is to be seen out of doors either. Most households are in by dusk."));
+            if (me.Bed == family) rows.Add(new($"Your bed is here, for {me.BedCosts} coins a night.", ("folk:sleep", "Go in and sleep till morning", true)));
+            return true;
+        }
         if (_realm.Shuns(f, me)) { note = "They want nothing to do with you."; Owed(f, rows); return true; }
         // Everything they deal in lies in the one box: goods and coins, and what else can be agreed to with them (work, a bed, an arm from their smith).
         var gear = f.Gear.Select(g => g.Ready ? $"They have {Callings.Of(g.Job)!.KitName}{(g.Worn >= 1 ? ", worn out" : g.Worn > 0.6 ? ", much worn" : "")}." : $"They are getting together {Callings.Of(g.Job)!.KitName}.").Distinct().ToList(); if (gear.Count > 0) note = "[color=#998c75]" + string.Join(" ", gear) + "[/color]";
@@ -408,6 +417,8 @@ public partial class RealmMain
     bool Asked(string about, string says, out string title, out string note) { title = note = ""; if (Here() is not { } s) return false; title = about + s.Name; note = says; return true; }
 
     /// <summary>Late enough to lie down, and not yet morning. As for a bed of one's own.</summary>
+    /// <summary>Set by the older unattended plays, which call at doors at any hour.</summary>
+    bool _knockAnyHour = Unattended && !OS.GetCmdlineUserArgs().Contains("--home-shots");
     bool Bedtime => _frame.Hour >= 16 || _frame.Hour < 5;
     bool _toBed;
 
@@ -566,6 +577,10 @@ public partial class RealmMain
             switch (w[1])
             {
                 case "trade": next = "trade:" + w[2]; break;
+                case "find":
+                    if (N(2) < _realm.Souls.Count && _realm.Souls[N(2)] is { Alive: true } sought && _frames.Where(N(2), Part, _frame) is { } there)
+                    { say = $"The arrow leads to where {sought.Name} is now."; _doorTold = new("out", ProspectKind.Need, $"{sought.Name}, who was not at home", "", there.At, 0, 0, Map.Distance(there.At, at)); _aim = "out"; _toward = _doorTold; next = ""; }
+                    break;
                 case "seek":
                     if (here != null && N(2) < _realm.Families.Count && _realm.Families[N(2)] is { Gone: false } f2)
                     {

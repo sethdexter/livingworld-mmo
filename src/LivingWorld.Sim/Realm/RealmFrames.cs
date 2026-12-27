@@ -711,6 +711,21 @@ public sealed class RealmFrames
     {
         if ((shown ?? _last) is not { } f) return null; for (int i = 0; i < f.Count; i++) if (f.Walkers[i].Id == id) { bool seen = f.Walkers[i].At(hourPart, out var at, out _, out _); return (at, !seen); } return null;
     }
+    /// <summary>Somebody grown of a household who is at home at this part of the hour, indoors or about the door, or -1. Home is their house, their tent, or the house they lodge in.</summary>
+    public int AtHome(Family f, double hourPart, Frame? shown = null)
+    {
+        var home = f; for (int i = 0; i < 6 && !Realm.Roofed(home) && home.LodgesWith >= 0 && !Realm.Families[home.LodgesWith].Gone; i++) home = Realm.Families[home.LodgesWith];
+        bool roofed = Realm.Roofed(home); var at = roofed ? home.Home!.Pitch.Middle : home.Tent.At; double reach = roofed ? 9 : 6;
+        foreach (int i in f.Members) if (Realm.Souls[i] is { Alive: true } p && p.Grown(Realm.Day) && Where(i, hourPart, shown) is { } w && Map.Distance(w.At, at) < reach) return i;
+        return -1;
+    }
+    /// <summary>The nearest grown one of a household who is out of doors, and where, for whoever found nobody at home.</summary>
+    public (int Who, Point At)? OutOfDoors(Family f, Point from, double hourPart, Frame? shown = null)
+    {
+        (int, Point)? best = null; double near = double.MaxValue;
+        foreach (int i in f.Members) if (Realm.Souls[i] is { Alive: true } p && p.Grown(Realm.Day) && Where(i, hourPart, shown) is { Indoors: false } w && Map.Distance(w.At, from) is var d && d < near) { near = d; best = (i, w.At); }
+        return best;
+    }
     (Deed? No, List<int> Saw) Eyes(Settler who, int victim, Point at, double part, Frame? shown)
     {
         var saw = new List<int>(); if ((shown ?? _last) is not { } f || !Realm.Settlers.Contains(who) || victim < 0 || victim >= Realm.Souls.Count || Realm.Souls[victim] is not { Alive: true, Clan: < 0 } v || Where(victim, part, f) is not { } there) return (new(false, "There is nobody there.", 0, 0, 0, 0), saw);
