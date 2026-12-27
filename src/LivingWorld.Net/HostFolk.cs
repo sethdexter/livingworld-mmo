@@ -29,6 +29,8 @@ public sealed partial class Host
     void LookAbout()
     {
         foreach (var some in _about.Values) some.Clear(); if (_seeds.Count > 100_000) _seeds.Clear(); var loose = new HashSet<int>();
+        // Whoever is played is shown as their player moves them, never as the hour's frame last walked them.
+        foreach (var played in _guests.Values) if (Realm.PersonOf(played.Deals.Me) is { } inPerson) loose.Add(inPerson.Id);
         if (_hoodsOf != _now) { _hoodsOf = _now; _hoods.Clear(); for (int i = 0; i < _now.Count; i++) if (_now.Walkers[i].Hooded) _hoods.Add(_now.Walkers[i].Id); }
         foreach (var g in _guests.Values)
         {

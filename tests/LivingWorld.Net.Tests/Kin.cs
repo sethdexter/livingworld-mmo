@@ -38,4 +38,21 @@ public class Kin
         // Both fourteen: a blow lands as on anybody.
         r.PersonOf(ann)!.BornDay -= World.DaysPerYear; Assert.True(Until(host, both, () => { a.Strike(0); return bob.Health < 100; }, 6));
     }
+
+    /// <summary>Whoever is away lies asleep for three days, then gets up and lives on with their household, walked by the land. Back again, they take themselves up where the day has them.</summary>
+    [Fact]
+    public void WhoeverStaysAwayLivesOnAtHomeAndIsTakenUpAgain()
+    {
+        using var host = new Host(new HostOptions { Port = 0, Years = 3, SecondsPerHour = 600, Kin = true }); string me = Visit.NewSecret(); var r = host.Realm; var none = Array.Empty<Visit>();
+        var pace = (HostOptions)typeof(Host).GetField("_o", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!; Frame Now() => (Frame)typeof(Host).GetField("_now", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!;
+        using (var a = new Visit("127.0.0.1", host.Port, who: _ => me)) Assert.True(Until(host, new[] { a }, () => a.Now != null && a.Stands.Purse != "", 60), a.Gone);
+        Assert.True(Until(host, none, () => r.Settlers.Count == 1 && r.Settlers[0].LiesAt != null, 10)); var who = r.Settlers[0]; var p = r.PersonOf(who)!; long coins = who.Coins; int left = r.Day; Assert.True(p.Played); Assert.True(who.LiesAtHome);
+        // A day on they still lie asleep, and the land does not walk them.
+        pace.SecondsPerHour = 0.25; Assert.True(Until(host, none, () => r.Day >= left + 1, 60)); Assert.NotNull(who.LiesAt); Assert.DoesNotContain(Now().Walkers, w => w.Id == p.Id);
+        // After three they are up and about with their household, like anybody there.
+        Assert.True(Until(host, none, () => r.Day >= left + Realm.LivesOnAfter + 1 && Now().Walkers.Any(w => w.Id == p.Id), 120), $"day {r.Day - left}, lies {who.LiesAt != null}, played {p.Played}"); Assert.Null(who.LiesAt); Assert.False(p.Played); Assert.True(p.Alive); Assert.Equal(coins, who.Coins);
+        pace.SecondsPerHour = 600; var told = new List<string>();
+        using var back = new Visit("127.0.0.1", host.Port, who: _ => me); back.Told += told.Add; Assert.True(Until(host, new[] { back }, () => back.Now != null && told.Any(t => t.Contains("lived on at home")), 40), string.Join(" / ", told));
+        Assert.Single(r.Settlers); Assert.True(p.Played); Assert.True(Map.Distance(back.At, r.HomeOf(r.KinOf(who)!)) < 400); Assert.True(Until(host, new[] { back }, () => !back.About.ContainsKey(p.Id), 5), "still shown as the land walked them");
+    }
 }

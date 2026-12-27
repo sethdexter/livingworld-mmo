@@ -7,6 +7,8 @@ public sealed partial class Settler
     int _person;
     /// <summary>The person of the land they are, or -1 for somebody who came as a grown stranger.</summary>
     public int Soul { get => _person - 1; internal set => _person = value + 1; }
+    /// <summary>The day whoever plays them last went away.</summary>
+    internal int LeftOn;
 }
 
 public sealed partial class Realm
@@ -44,6 +46,22 @@ public sealed partial class Realm
         int bread = (int)Math.Min(3, home.Stock[(int)Ware.Bread] / home.Members.Count); if (bread > 0) home.Stock[(int)Ware.Bread] -= who.Take(Ware.Bread, bread);
         long coins = Math.Min(home.Coins / 20, 20); if (coins > 0) { home.Coins -= coins; who.Pay(coins); }
         Stands(who, HomeOf(home)); return who;
+    }
+
+    /// <summary>The days somebody who is away lies asleep before they get up and live on in their household as anybody there does.</summary>
+    public const int LivesOnAfter = 3;
+    /// <summary>Whoever has been away that long gets up: the land walks them with their household until whoever plays them is back.</summary>
+    void KinDay()
+    {
+        foreach (var who in _settlers) if (who.LiesAt != null && Day - who.LeftOn >= LivesOnAfter && PersonOf(who) is { Played: true, Alive: true } p && KinOf(who) is { } kin) { p.Played = false; p.At = HomeOf(kin); who.LiesAt = null; who.LiesAtHome = false; who.Touch(); }
+    }
+    /// <summary>The person the land has been walking for somebody who was away, if it has: whoever plays them takes them up again as they are. Null if they only slept.</summary>
+    public Soul? LivedOn(Settler who) => PersonOf(who) is { Played: false, Alive: true } p ? p : null;
+    /// <summary>Whoever plays them is back at the controls. Says how long they lived on without them.</summary>
+    public string TakeUp(Settler who)
+    {
+        if (LivedOn(who) is not { } p) return ""; p.Played = true; who.Restore(Math.Clamp((int)Math.Round(p.Health * 100), 1, 100)); int days = Day - who.LeftOn;
+        return $"You have been away {days} days. After the first {LivesOnAfter} you got up and lived on at home as anybody there does, and here you are.";
     }
 
     /// <summary>Who they are, in a line: name, age, and whose son or daughter.</summary>

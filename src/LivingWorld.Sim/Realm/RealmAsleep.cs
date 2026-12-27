@@ -25,8 +25,9 @@ public sealed partial class Realm
     /// <summary>Somebody who plays goes away: they go to their own bed if it is near, or lie down where they are, and stay in the land.</summary>
     public Point LieDown(Settler who, Point at, double facing)
     {
-        who._whileAsleep.Clear(); who.LiesAtHome = false;
+        who._whileAsleep.Clear(); who.LiesAtHome = false; if (who.LiesAt == null) who.LeftOn = Day;
         if (_berths.Where(b => b.Keeper == who || b.Guest == who && Spoken(b)).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault() is { } bed && Map.Distance(bed.At, at) < GoesHomeToSleep) { at = bed.At; who.LiesAtHome = true; }
+        else if (KinOf(who) is { } kin && Roofed(kin) && Map.Distance(HomeOf(kin), at) < GoesHomeToSleep) { at = HomeOf(kin); who.LiesAtHome = true; }      // a son or daughter goes home to sleep
         who.LiesAt = at; who.LiesFacing = facing; Stands(who, at); return at;
     }
 

@@ -27,6 +27,8 @@ public sealed partial class Host
             else { who = Realm.Settle(_o.Kin ? 0 : NewcomersCoins); at = Arrival(); }
             // They wake where their body lies, which may not be where they lay down, and hear what befell it.
             if (who.LiesAt is { } lay) at = lay; woke = Realm.Wake(who); _abed.Remove(who);
+            // Away long enough, they got up and lived on with their household: they are taken up where the day has them.
+            if (Realm.LivedOn(who) is { } lived) { at = Clear(_frames.Where(lived.Id, _part, _now)?.At ?? (Realm.KinOf(who) is { } kin ? Realm.HomeOf(kin) : at)); woke = (woke + " " + Realm.TakeUp(who)).Trim(); }
             who.Lodges = false; who.ComeRound();       // if they left while they lay there
         }
         int self = Realm.Settlers.ToList().IndexOf(who); var guest = new Guest { Peer = peer, Line = _knocked[peer].Line!, Id = id, Who = self, At = at, Secret = secret, Deals = new Dealings(_frames, who) { Yards = _yards, Who = self }, Brawl = new Brawl { Fray = new Fray(who) { Winds = true }, HeldUntil = stocks > 0 ? _time + stocks : 0 } };
@@ -50,7 +52,7 @@ public sealed partial class Host
     {
         if (_o.File == null || !File.Exists(_o.File + ".players")) return;
         try { foreach (var (secret, k) in JsonSerializer.Deserialize<Dictionary<string, Known>>(File.ReadAllText(_o.File + ".players"))!) if (k.Who >= 0) _known[secret] = k; } catch (JsonException) { _log("Nobody can be known again: the list of players could not be read."); }
-        foreach (var k in _known.Values) if (k.Who < Realm.Settlers.Count) { Realm.Settlers[k.Who].Lodges = true; Realm.LieDown(Realm.Settlers[k.Who], new Point(k.X, k.Y), 0); }
+        foreach (var k in _known.Values) if (k.Who < Realm.Settlers.Count && Realm.LivedOn(Realm.Settlers[k.Who]) == null) { Realm.Settlers[k.Who].Lodges = true; Realm.LieDown(Realm.Settlers[k.Who], new Point(k.X, k.Y), 0); }
     }
 
     double _seenAt;
