@@ -526,7 +526,13 @@ public sealed partial class RealmFrames
                         at = Math.Max(at, quits); if (door != null) Home("");
                     }
                 }
-                else { var face = Map.About(p.At, 3, p.Seed + day); Go(at + 0.3 + 0.5 * R(7), p.At, false, what, true, face); Midday(p, b, h, id, day, quits, face, ref at); at = Math.Max(at + 2.5, quits); Home("Comes home"); }
+                else
+                {
+                    // Nobody works a day through on one spot: they move about the strip, the stand of trees or the site every quarter of an hour or so.
+                    var face = Map.About(p.At, 3, p.Seed + day); double reach = p.Acting == Job.Farmer || p.Doing is Doing.Forage or Doing.CutWood ? 12 : 4; int n = 0;
+                    void About(double until) { while (at + 0.5 < until) { var to = Map.About(p.At, reach, p.Seed + day * 31 + n); at += 0.2 + 0.3 * World.Own(p.Seed, day, 200 + n++); if (!r.Land.Wet(to)) Go(at, to, false, "", true, face); } }
+                    Go(at + 0.3 + 0.5 * R(7), p.At, false, what, true, face); About(Math.Min(quits, 10.5)); Midday(p, b, h, id, day, quits, face, ref at); About(quits); at = Math.Max(at, quits); Home("Comes home");
+                }
             }
             // A day nobody needs them at work is their own, and there is always something about the house.
             else if (age >= 14 && !minding.ContainsKey(id) && p.Doing == Doing.Rest) { Chores(f, p, b, h, s, id, age, day, winter, ref at);
