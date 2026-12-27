@@ -194,6 +194,7 @@ public sealed partial class Realm
     {
         if (PackOf(wolf) is not { } p) return 0; double ours = 0.4 * (1 + mates) * (0.3 + 0.7 * whole), theirs = (arm == Arm.None ? 0.4 : 1) * (0.3 + 0.7 * who.Health / 100.0) + folk * 0.8, odds = ours * ours / (ours * ours + theirs * theirs);
         bool night = hour is < 6 or >= 20, young = p.Wolves.Exists(w => Day - w.Born < 60);
+        if (_fires.Exists(f => Burns(f, hour) && Map.Distance(f.At, at) < FireFrightens)) odds *= 0.35;        // they mind a fire
         return odds * (0.05 + 0.8 * (1 - p.Fed) + (night ? 0.2 : 0) + (who.Health < 50 ? 0.15 : 0) + 0.15 * Own(wolf, 0, 217)) + (young && Map.Distance(at, p.Den) < 70 ? 0.3 : 0);
     }
     public bool WolfComes(int wolf, double whole, int mates, Settler who, Arm arm, int folk, Point at, int hour) => WolfNerve(wolf, whole, mates, who, arm, folk, at, hour) > 0.35;

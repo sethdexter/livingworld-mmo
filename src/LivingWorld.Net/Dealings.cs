@@ -7,7 +7,7 @@ public readonly record struct Knob(string Id, string Label, bool Can) { public s
 /// <summary>A page as the server has written it. The game shows it and sends back which button was pressed; it knows nothing of the rules.</summary>
 public sealed record Sheet(string Title, string Note, Line[] Lines, Box? Box = null);
 /// <summary>What a player is in the middle of. It takes a while, and walking off gives it up.</summary>
-public enum Busy : byte { None, Fell, Fish, Hunt, Gather, Till, Clear, Mind, Craft, Raise, Split }
+public enum Busy : byte { None, Fell, Fish, Hunt, Gather, Till, Clear, Mind, Craft, Raise, Split, Sit }
 /// <summary>What goes along with somebody on the road, for everybody to see: beasts on a rope, a horse led or ridden, a cart and what draws it.</summary>
 public readonly record struct Along(byte Led, bool Horse, bool Riding, bool Cart, bool ByHorse)
 {
@@ -15,12 +15,12 @@ public readonly record struct Along(byte Led, bool Horse, bool Riding, bool Cart
     internal static Along Of(byte led, byte flags) => new(led, (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, (flags & 8) != 0);
 }
 /// <summary>What a player has made for a home of their own: things of the land, and no pieces of the building they stand in.</summary>
-public enum Own : byte { None, Chest, Bed, Hearth, Bar, Door }
+public enum Own : byte { None, Chest, Bed, Hearth, Bar, Door, Fire, Ashes }
 /// <summary>Something of a player's that stands on the ground: the gear of a workshop as far as it is built, or, with no craft, a heap of grain and logs, or something of their home.</summary>
 public readonly record struct Thing(Job Craft, float X, float Y, float Built, int Grain, int Logs, Own Own = Own.None)
 {
     /// <summary>The kit's pieces for the things of a home, by <see cref="Own"/>.</summary>
-    public static readonly string[] Kit = { "", "chest_ironbound", "bed", "fireplace_stone", "bar_counter" };
+    public static readonly string[] Kit = { "", "chest_ironbound", "bed", "fireplace_stone", "bar_counter", "", "fire_open", "campfire" };
 }
 /// <summary>How things stand with a player: what F would do here, their purse and pack, the way to a job, and what they are busy with.</summary>
 public sealed record Standing(string Prompt, string Purse, string Way, Point To, Busy Doing, Along Along, float Swifter, Arm Arm, bool Limps, int Planks, int Blocks, bool Hooded, Chalk Chalk = default, float Pace = 0);
@@ -65,7 +65,7 @@ sealed partial class Dealings
 
     // ---- what is at hand ----
 
-    enum Hand { Nothing, Site, Spill, Chest, Home, Bar, Lodge, Bunk, Evening, HouseDoor, Ruin, Player, Sleeper, Job, Shop, Stall, Person, Door, Herd, Ground, Water, Tree }
+    enum Hand { Nothing, Site, Spill, Chest, Home, Bar, Lodge, Bunk, Evening, HouseDoor, Ruin, Player, Sleeper, Fire, Job, Shop, Stall, Person, Door, Herd, Ground, Water, Tree }
 
     (Hand What, int Id, Undertaking? Job, string Prompt) Look()
     {
@@ -96,6 +96,7 @@ sealed partial class Dealings
         if (bar != null && Map.Distance(bar.At, At) < near) return Evening;
         // Somebody may stand at their work beside a ruin all day. The ruin is meant when it is nearer than they are, unless they are close enough to touch.
         if (ruin != null && toRuin < near && near >= 1.2) who = -1;
+        if (_realm.FireBy(At, Math.Min(near, Realm.FireReach)) is { } fire) return (Hand.Fire, fire.Id, null, _realm.Burns(fire, Hour) ? "F  sit down by the fire" : "F  look at the dead fire");
         foreach (var abed in Asleep) if (abed != Me && abed.LiesAt is { } liesAt && Map.Distance(liesAt, At) < Math.Min(near, PersonReach)) return (Hand.Sleeper, _realm.Settlers.ToList().IndexOf(abed), null, "F  bend over whoever lies asleep here");
         if (who >= 0) return (plays ? Hand.Player : Hand.Person, who, null, "F  speak to whoever stands here");
         if (_realm.DoorAt(At) is { } door && Map.Distance(door.Door.Middle, At) < 1.8) return (Hand.HouseDoor, 0, null, door.Keeper == Me ? "F  see to your door" : "F  look at the door, which is not yours");
@@ -182,7 +183,7 @@ sealed partial class Dealings
     public Sheet? Write()
     {
         if (_page == "") return null; var parts = _page.Split(':'); int id = parts.Length > 1 ? int.Parse(parts[1]) : -1;
-        var sheet = parts[0] switch { "trade" => Trade(id), "chest" => ChestPage(id), "home" => HomePage(), "lodge" => LodgePage(), "ruin" => RuinPage(), "bunk" => BunkPage(), "bar" => BarPage(), "door" => DoorPage(), "evening" => EveningPage(), "booth" => Theirs(id), "hand" => Hands(id), "asleep" => AsleepPage(id), "person" => Person(id), "jobs" => Jobs(), "wanted" => WantedPage(), "beds" => Beds(), "horses" => Asked(Talk.Horses, "Horses in ", ""), "oxen" => Asked(Talk.Oxen, "Oxen in ", "Those who share your field lend you theirs for a day."), "benches" => Asked(Talk.Benches, "Workshops in ", "A bench is hired for the day. A kit is yours for good, and is set up where you stand."), "hands" => Asked(Talk.Hands, "Who would work for you in ", "Whoever could do with the work, those who ask least first."), "crafts" => Asked(Talk.Crafts, "Work done for you in ", "Whoever does it puts their own work down for it."), "strip" => Asked(Talk.Land, "Land by ", ""), "debts" => Tells ? Asked(Talk.Debts, "What you owe in ", "") : null, "stall" => Stall(), "mine" => MyPage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => Tells || _realm.ShopAt(Me, At) != null ? Of(GuildPage) is { } g ? g with { Box = Village(Talk.Guilds) } : null : null, "muster" => Tells ? Of(MusterPage) is { } m ? m with { Box = Village(Talk.March) } : null : null, _ => null };
+        var sheet = parts[0] switch { "trade" => Trade(id), "chest" => ChestPage(id), "home" => HomePage(), "lodge" => LodgePage(), "ruin" => RuinPage(), "bunk" => BunkPage(), "bar" => BarPage(), "door" => DoorPage(), "evening" => EveningPage(), "booth" => Theirs(id), "hand" => Hands(id), "asleep" => AsleepPage(id), "fire" => FirePage(), "heard" => HeardPage(), "person" => Person(id), "jobs" => Jobs(), "wanted" => WantedPage(), "beds" => Beds(), "horses" => Asked(Talk.Horses, "Horses in ", ""), "oxen" => Asked(Talk.Oxen, "Oxen in ", "Those who share your field lend you theirs for a day."), "benches" => Asked(Talk.Benches, "Workshops in ", "A bench is hired for the day. A kit is yours for good, and is set up where you stand."), "hands" => Asked(Talk.Hands, "Who would work for you in ", "Whoever could do with the work, those who ask least first."), "crafts" => Asked(Talk.Crafts, "Work done for you in ", "Whoever does it puts their own work down for it."), "strip" => Asked(Talk.Land, "Land by ", ""), "debts" => Tells ? Asked(Talk.Debts, "What you owe in ", "") : null, "stall" => Stall(), "mine" => MyPage(), "land" => Of(LandPage), "shop" => Of(ShopPage), "guild" => Tells || _realm.ShopAt(Me, At) != null ? Of(GuildPage) is { } g ? g with { Box = Village(Talk.Guilds) } : null : null, "muster" => Tells ? Of(MusterPage) is { } m ? m with { Box = Village(Talk.March) } : null : null, _ => null };
         if (sheet == null) { Unlay(); _page = ""; _offered.Clear(); return null; }
         foreach (var l in sheet.Lines) foreach (var k in l.Knobs) if (k.Can) _offered.Add(k.Id);
         return sheet;
@@ -308,7 +309,7 @@ sealed partial class Dealings
         if (ShutIn()) lines.Add(new("[color=#d08770]You are shut in: there is no way out of here on foot.[/color] With some scraping you could get over the wall.", new Knob("climbout", "Climb out", true)));
         WearRows(lines, true); RuinRows(lines); lines.Add(Guise()); WrongRows(lines);
         StoneRows(lines);
-        DoorRows(lines, true); CheerRows(lines);
+        DoorRows(lines, true); CheerRows(lines); FireRows(lines);
         if (Nearest() is Own.Bed or Own.Bar) { HomeRows(lines); ChestRows(lines); } else { ChestRows(lines); HomeRows(lines); }
         WearRows(lines, false);
         for (int n = 0; n < _realm.Tasks.Count; n++)
@@ -366,6 +367,7 @@ sealed partial class Dealings
         if (!_offered.Contains(what)) { _word = "That has changed."; return; }
         // Only what this server wrote on this player's page comes this far, so it can be taken apart as it was put together. They may have walked on since.
         if (Write() == null) { _word = "You are too far away."; return; }
+        if (FireDo(what, now)) return;
         var w = what.Split(':'); int N(int i) => int.Parse(w[i]); var stall = OwnStall(); var here = _realm.PlaceAt(At);
         switch (w[0])
         {
@@ -439,6 +441,7 @@ sealed partial class Dealings
             case Hand.Person: Open("person:" + id); break;
             case Hand.Player: Open("hand:" + id); break;
             case Hand.Sleeper: Open("asleep:" + id); break;
+            case Hand.Fire: Open("fire"); break;
             case Hand.Stall: Open(id >= 0 ? "trade:" + id : _realm.Booths[-1 - id].Keeper == Me ? "stall" : "booth:" + (-1 - id)); break;
             case Hand.Door: Open("trade:" + id); break;
             case Hand.Shop: Begin(Busy.Craft, now, SpellSeconds); break;

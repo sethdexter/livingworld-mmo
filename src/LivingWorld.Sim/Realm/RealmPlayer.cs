@@ -377,7 +377,7 @@ public sealed partial class Realm
     {
         if (_settlers.Count == 0) return;
         foreach (var who in _settlers) { Sup(who); Drinks(who); Stables(who); GoesOff(who); Sleep(who); Longs(who); }
-        HoldingsDay(); LentBack(); WaysDay(); GroundDay(); ChestsDay(); GuestsDay();
+        FiresDay(); HoldingsDay(); LentBack(); WaysDay(); GroundDay(); ChestsDay(); GuestsDay();
         foreach (var b in _booths)
         {
             if (!b.Stands) continue; for (int w = 0; w <= (int)Ware.Cheese; w++) b.Books.Stock[w] *= (float)Callings.Lasts[w];

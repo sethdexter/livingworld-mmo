@@ -143,7 +143,7 @@ public sealed partial class Realm
             }
         }
         if (Season != 3) { who.Slept = Night.Sky; return; }
-        if (who.Spend(Ware.Log, FireLogs)) { who.Slept = Night.Fire; return; }
+        if (NightFire(who)) { who.Slept = Night.Fire; return; }
         who.Slept = Night.Frozen; who.Weaken(ColdBites, ColdLeaves);
     }
 

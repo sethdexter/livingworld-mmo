@@ -38,10 +38,10 @@ void fragment() {
         var fires = _frame.Fires;
         foreach (var fire in fires)
         {
-            string prop = fire.Cooks && _kit.Has("hearth_cauldron") ? "hearth_cauldron" : "campfire"; if (!_kit.Has(prop)) continue;
+            string prop = fire.Cooks ? _kit.Has("fire_cooking") ? "fire_cooking" : "hearth_cauldron" : _kit.Has("fire_open") ? "fire_open" : "campfire"; if (!_kit.Has(prop)) prop = "campfire"; if (!_kit.Has(prop)) continue;
             Prop(prop).Put(At(fire.At, 0), 1, size, Kit.AllBuilt, 2);
         }
-        foreach (string prop in new[] { "campfire", "hearth_cauldron" }) if (_props.TryGetValue(prop, out var batch)) batch.Upload();
+        foreach (string prop in new[] { "campfire", "hearth_cauldron", "fire_open", "fire_cooking" }) if (_props.TryGetValue(prop, out var batch)) batch.Upload();
         // Light from the fires nearest to whoever is played. The rest are seen by their smoke.
         var me = Walker is { } feet ? new Point(feet.X, -feet.Z) : fires.Length > 0 ? fires[0].At : default; var near = fires.OrderBy(f => Map.Distance(f.At, me)).Take(FireLights).ToList();
         while (_fireLights.Count < near.Count) { var l = new OmniLight3D { OmniRange = 9, LightColor = new Color(1f, 0.58f, 0.26f), OmniAttenuation = 1.3f, ShadowEnabled = false }; AddChild(l); _fireLights.Add(l); }

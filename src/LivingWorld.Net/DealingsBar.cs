@@ -24,7 +24,7 @@ sealed partial class Dealings
     }
     /// <summary>The evening to be had at the bar of somebody else's that they stand at, with no wall in between.</summary>
     CheerToHave? AtBar() => _realm.CheerAt(Me, At) is { Bar: { } bar } o && !Yards.Between(At, bar.At, 0, true) ? o : null;
-    Sheet? EveningPage() => AtBar() is not { } o ? null : new("A bar", $"{Me.Coins:N0} coins on you.", new[] { new Line($"Cheer is served here, at {_realm.Places[o.Hostel!.Place].Name}. {Longing()}") }, Village(Talk.Cheer));
+    Sheet? EveningPage() => AtBar() is not { } o ? null : new("A bar", $"{Me.Coins:N0} coins on you.", new[] { new Line($"Cheer is served here, at {_realm.Places[o.Hostel!.Place].Name}. {Longing()}"), HearRow(o) }, Village(Talk.Cheer));
     /// <summary>On the page about themselves: an evening to be had where they stand, or that they feel the want of one.</summary>
     void CheerRows(List<Line> rows)
     {

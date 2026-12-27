@@ -26,7 +26,7 @@ public sealed partial class Realm
     public Point LieDown(Settler who, Point at, double facing)
     {
         who._whileAsleep.Clear(); who.LiesAtHome = false;
-        if (_berths.Where(b => b.Keeper == who).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault() is { } bed && Map.Distance(bed.At, at) < GoesHomeToSleep) { at = bed.At; who.LiesAtHome = true; }
+        if (_berths.Where(b => b.Keeper == who || b.Guest == who && Spoken(b)).OrderBy(b => Map.Distance(b.At, at)).FirstOrDefault() is { } bed && Map.Distance(bed.At, at) < GoesHomeToSleep) { at = bed.At; who.LiesAtHome = true; }
         who.LiesAt = at; who.LiesFacing = facing; Stands(who, at); return at;
     }
 

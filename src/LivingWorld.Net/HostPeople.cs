@@ -108,7 +108,8 @@ public sealed partial class Host
             .Concat(Realm.Spills.Select(s => new Thing(Job.None, (float)s.At.X, (float)s.At.Y, 0, 1 + (int)(s.Weight / 5), 0)))
             .Concat(Realm.Chests.Select(c => new Thing(Job.None, (float)c.At.X, (float)c.At.Y, 1, 0, 0, Own.Chest)))
             .Concat(Realm.OwnBeds.Select(b => new Thing(Job.None, (float)b.At.X, (float)b.At.Y, 1, 0, 0, Own.Bed))).Concat(Realm.Hearths.Select(h => new Thing(Job.None, (float)h.At.X, (float)h.At.Y, 1, 0, 0, Own.Hearth)))
-            .Concat(Realm.Bars.Select(b => new Thing(Job.None, (float)b.At.X, (float)b.At.Y, b.Ready ? 1 : (float)Math.Clamp(b.Done / Realm.BarDays, 0.12, 0.99), 0, 0, Own.Bar))).ToList();
+            .Concat(Realm.Bars.Select(b => new Thing(Job.None, (float)b.At.X, (float)b.At.Y, b.Ready ? 1 : (float)Math.Clamp(b.Done / Realm.BarDays, 0.12, 0.99), 0, 0, Own.Bar)))
+            .Concat(Realm.Campfires.Select(f => new Thing(Job.None, (float)f.At.X, (float)f.At.Y, 1, 0, 0, Realm.Burns(f, Protocol.HourOf(_now) % 24 + _part) ? Own.Fire : Own.Ashes))).ToList();
         foreach (var g in _guests.Values)
         {
             var near = all.Where(t => Map.Distance(new(t.X, t.Y), g.At) <= Protocol.SeesThings).Take(200).ToArray(); if (near.SequenceEqual(g.Laid)) continue; g.Laid = near;
