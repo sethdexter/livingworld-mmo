@@ -47,7 +47,7 @@ public partial class RealmMain
             await Shot(18, "03-at-table", n => n.Pose == Pose.Dines);
             // Whoever sits there can be spoken to by somebody who steps up to them, through the same box as anybody.
             { _me.Visible = true; _hud.Visible = true; var who = _crowd.Indoors.OrderBy(o => o.At.DistanceTo(_me.Feet)).Cast<(int Id, Vector3 At)?>().FirstOrDefault();
-              if (who is { } w) { _me.Teleport(w.At + new Vector3(0.7f, 0, 0)); await Frames(4); Look(); Say(_hand == Hand.Person && _handId == w.Id, $"standing by {_realm.Souls[w.Id].Name} at table: '{_prompt}'"); Open("person:" + w.Id); await Frames(40); Say(_page == "person:" + w.Id, "their page opens and stays open"); await Snap("05-speaking-to-somebody-at-table"); ClosePage(); await Frames(2); }
+              if (who is { } w) { _me.Teleport(w.At.Lerp(_me.Feet, 0.5f)); await Frames(4); Look(); Say(_hand == Hand.Person && _handId == w.Id, $"standing by {_realm.Souls[w.Id].Name} at table: '{_prompt}'"); Open("person:" + w.Id); await Frames(40); Say(_page == "person:" + w.Id, "their page opens and stays open"); await Snap("05-speaking-to-somebody-at-table"); ClosePage(); await Frames(2); }
               else Say(false, "nobody awake under this roof to speak to"); }
             await Shot(19, "04-evening-at-home", n => n.Pose is Pose.Seated or Pose.Chats);
         }

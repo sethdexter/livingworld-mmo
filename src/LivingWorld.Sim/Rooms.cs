@@ -20,6 +20,11 @@ public sealed class Rooms
     public Stand[] Beds = Array.Empty<Stand>(), Seats = Array.Empty<Stand>(), Floor = Array.Empty<Stand>();
     /// <summary>At the hearth with the pot, and at the bench of whatever trade is carried on here.</summary>
     public Stand? Cook, Work;
+    /// <summary>The middles of the two-metre squares of ground floor, and whether a spot is on one of them: under this roof.</summary>
+    public (float X, float Z)[] Cells = Array.Empty<(float, float)>();
+    public bool Covers(float x, float z) { foreach (var c in Cells) if (Math.Abs(x - c.X) <= 1.05 && Math.Abs(z - c.Z) <= 1.05) return true; return false; }
+    /// <summary>A place on the map as this building measures it, standing on <paramref name="plot"/>: the other way round from <see cref="On"/>.</summary>
+    public bool Covers(in Plot plot, Point p) { double sin = Math.Sin(plot.Facing), cos = Math.Cos(plot.Facing), dx = p.X - plot.At.X, dy = p.Y - plot.At.Y; return Covers((float)(-dx * sin + dy * cos), (float)(dx * cos + dy * sin)); }
 
     static readonly Dictionary<string, (string Use, Stand At)[]> Uses = new();
     static readonly Dictionary<string, (Laid[] Pieces, int Shell)> Plans = new();
@@ -53,12 +58,12 @@ public sealed class Rooms
     {
         if (!Plans.TryGetValue(name, out var p)) return null; var rooms = Of(p.Pieces, p.Shell); if (!Shift.TryGetValue(name, out var by)) return rooms;
         Stand Move(Stand s) => s with { X = s.X + by.X, Z = s.Z + by.Z };
-        rooms.Beds = rooms.Beds.Select(Move).ToArray(); rooms.Seats = rooms.Seats.Select(Move).ToArray(); rooms.Floor = rooms.Floor.Select(Move).ToArray();
+        rooms.Beds = rooms.Beds.Select(Move).ToArray(); rooms.Seats = rooms.Seats.Select(Move).ToArray(); rooms.Floor = rooms.Floor.Select(Move).ToArray(); rooms.Cells = rooms.Cells.Select(c => (c.X + by.X, c.Z + by.Z)).ToArray();
         if (rooms.Cook is { } c) rooms.Cook = Move(c); if (rooms.Work is { } w) rooms.Work = Move(w); return rooms;
     });
 
     /// <summary>Under canvas there is only the ground: side by side, feet to the mouth of the tent, and where there are many, a second row between the first.</summary>
-    public static readonly Rooms Tent = new() { Floor = new[] { 0f, -0.5f, 0.5f, -0.95f, 0.95f }.Select(x => new Stand(x, 0, 0.4f, 0)).Concat(new[] { -0.25f, 0.25f, -0.75f, 0.75f }.Select(x => new Stand(x, 0, 1.05f, 0))).ToArray() };
+    public static readonly Rooms Tent = new() { Cells = new[] { (0f, 0.7f) }, Floor = new[] { 0f, -0.5f, 0.5f, -0.95f, 0.95f }.Select(x => new Stand(x, 0, 0.4f, 0)).Concat(new[] { -0.25f, 0.25f, -0.75f, 0.75f }.Select(x => new Stand(x, 0, 1.05f, 0))).ToArray() };
 
     /// <summary>Where a piece's own spot is in its building, and which way a body faces there.</summary>
     static Stand At(in Laid p, in Stand u, float aside = 0)
@@ -108,8 +113,8 @@ public sealed class Rooms
         // shortcut: the outermost patches are a quarter of a metre from the wall, so a shoulder can touch it; small houses have no floor to spare for more.
         var focus = rooms.Cook ?? warm ?? (tables.Where(t => Ground(t)).Cast<Laid?>().FirstOrDefault() is { } altar ? new Stand(altar.X, 0, altar.Z, 0) : default);
         static double Far(float x, float z, float ox, float oz) => Math.Sqrt((x - ox) * (x - ox) + (z - oz) * (z - oz));
-        var floor = new List<Stand>();
-        foreach (var (cx, cz) in pieces.Where(p => p.Piece.StartsWith("floor_") && Math.Abs(p.Y) < 0.5).Select(p => (p.X, p.Z)).Distinct())
+        var floor = new List<Stand>(); rooms.Cells = pieces.Where(p => p.Piece.StartsWith("floor_") && Math.Abs(p.Y) < 0.5).Select(p => (p.X, p.Z)).Distinct().ToArray();
+        foreach (var (cx, cz) in rooms.Cells)
             for (int a = 0; a < 4; a++)
                 for (int b = 0; b < 4; b++)
                 {

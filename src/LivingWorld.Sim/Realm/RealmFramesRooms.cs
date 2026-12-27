@@ -18,12 +18,19 @@ public sealed partial class RealmFrames
             k = Came.IndexOf(id); if (k < 0) { k = Came.Count; Came.Add(id); } return Dwell.Count + k;
         }
     }
-    readonly Dictionary<Point, Roof> _roofs = new(); readonly Dictionary<Design, Rooms> _drawn = new();
+    Dictionary<Point, Roof> _roofs = new(); readonly Dictionary<Design, Rooms> _drawn = new();      // a new one each dawn, never changed after: others read it while the next hour is made
+
+    /// <summary>Whether two spots are under one roof: somebody in the street is not in the room with whoever sits behind the wall.</summary>
+    public bool SameRoof(Point a, Point b)
+    {
+        foreach (var roof in _roofs.Values) if (Map.Distance(roof.Place.At, a) < 30 && roof.Rooms.Covers(roof.Place, a) && roof.Rooms.Covers(roof.Place, b)) return true;
+        return false;
+    }
 
     /// <summary>Every roof there is this morning: each household's house or tent with all who sleep there, the owners first, and what people have built together.</summary>
     void Roofs()
     {
-        var r = Realm; var were = new Dictionary<Point, Roof>(_roofs); _roofs.Clear();
+        var r = Realm; var were = this._roofs; var _roofs = new Dictionary<Point, Roof>();
         for (int pass = 0; pass < 2; pass++)
             foreach (var f in r.Families)
             {
@@ -39,6 +46,7 @@ public sealed partial class RealmFrames
         foreach (var w in r.Works) if (w.Done && Rooms.OfPlan(w.Plan) is { } rooms) _roofs[w.Place.At] = new Roof { Place = w.Place, Rooms = rooms };
         // A household that has moved on still lies where it lay down last night, until it rises and goes.
         foreach (var b in _beings.Values) if (b.Hidden && !_roofs.ContainsKey(b.At) && were.TryGetValue(b.At, out var left)) _roofs[b.At] = left;
+        this._roofs = _roofs;
     }
 
     /// <summary>

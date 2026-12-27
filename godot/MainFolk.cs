@@ -169,7 +169,7 @@ public partial class RealmMain
             if (stall is { } s) { _hand = Hand.Stall; _handId = s.Family; _prompt = s.Family < 0 ? "F  see to your stall" : $"F  look over the stall ({Realm.Named(s.Sells)})"; return; }
             float near = PersonReach; int who = -1;
             for (int i = 0; i < _crowd.SeenIds.Count; i++) if (_realm.Souls[_crowd.SeenIds[i]].Clan < 0 && _crowd.SeenAt[i].DistanceTo(feet) is var d && d < near) { near = d; who = _crowd.SeenIds[i]; }
-            foreach (var (id, there) in _crowd.Indoors) if (_realm.Souls[id].Clan < 0 && there.DistanceTo(feet) is var d && d < near) { near = d; who = id; }
+            foreach (var (id, there) in _crowd.Indoors) if (_realm.Souls[id].Clan < 0 && there.DistanceTo(feet) is var d && d < near && _frames.SameRoof(at, new Point(there.X, -there.Z))) { near = d; who = id; }
             if (who >= 0) { _hand = Hand.Person; _handId = who; _prompt = $"F  speak to {_realm.Souls[who].Name}"; return; }
             // Nobody to speak to, but a troll near enough to make out.
             near = TrollSeen; for (int i = 0; i < _crowd.SeenIds.Count; i++) if (_realm.Souls[_crowd.SeenIds[i]].Clan >= 0 && _crowd.SeenAt[i].DistanceTo(feet) is var d && d < near) { near = d; who = _crowd.SeenIds[i]; }
