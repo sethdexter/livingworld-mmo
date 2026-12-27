@@ -106,16 +106,18 @@ sealed partial class Dealings
         Own.Bed => _realm.WhyNoBed(Me, at) ?? (_realm.MakeBed(Me, at) != null ? "It is made. Night will find you in it if you are near." : "No bed could be made there."),
         Own.Hearth => _realm.WhyNoHearth(Me, at) ?? (_realm.MakeHearth(Me, at) != null ? "The hearth is laid." : "No hearth could be laid there."),
         Own.Bar => _realm.WhyNoBar(Me, at) ?? (_realm.MakeBar(Me, at) is { } made ? $"The bar is laid out. {Math.Max(0, Realm.BarDays - made.Done):0.#} days of work are still to do." : "No bar could be built there."),
+        _ when Thing.Holds(own) is { } kind => _realm.WhyNoChest(Me, at, kind) ?? (_realm.MakeChest(Me, at, kind) is { } made ? $"A {made.Name} of your own. F by it shows what is in it." : "It could not be made there."),
         _ => ""
     };
     /// <summary>Takes such a thing apart again, if one of theirs is there. Null if there is none.</summary>
     public string? Unfurnish(Own own, Point at, Point from)
     {
-        Point? there = own switch { Own.Chest => _realm.ChestOf(Me, at)?.At, Own.Bed => _realm.BedOf(Me, at)?.At, Own.Hearth => _realm.HearthOf(Me, at)?.At, Own.Bar => _realm.BarOf(Me, at)?.At, _ => null }; if (there is not { } spot) return null;
+        if (own != Own.Chest && Thing.Holds(own) is { } kind) return _realm.ChestOf(Me, at, kind) is not { } c ? null : Map.Distance(c.At, from) > Yards.Reach + Yards.Slack ? "Too far away. Walk closer." : _realm.BreakUp(Me, c.At, kind) ? $"You take the {c.Name} apart." : $"The {c.Name} must be empty before it comes apart.";
+        Point? there = own switch { Own.Chest => _realm.ChestOf(Me, at, Vessel.Chest)?.At, Own.Bed => _realm.BedOf(Me, at)?.At, Own.Hearth => _realm.HearthOf(Me, at)?.At, Own.Bar => _realm.BarOf(Me, at)?.At, _ => null }; if (there is not { } spot) return null;
         if (Map.Distance(spot, from) > Yards.Reach + Yards.Slack) return "Too far away. Walk closer.";
         return own switch
         {
-            Own.Chest => _realm.BreakUp(Me, spot) ? "You take the chest apart and keep the planks." : "The chest must be empty before it comes apart.",
+            Own.Chest => _realm.BreakUp(Me, spot, Vessel.Chest) ? "You take the chest apart and keep the planks." : "The chest must be empty before it comes apart.",
             Own.Bed => _realm.BreakUpBed(Me, spot) ? "You take it apart and keep the planks and the tick." : Owing,
             Own.Bar => _realm.BreakUpBar(Me, spot) ? "You take it down and keep the pots and most of the planks." : null,
             _ => _realm.BreakUpHearth(Me, spot) ? "You take it down and keep the blocks." : null

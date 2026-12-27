@@ -15,12 +15,15 @@ public readonly record struct Along(byte Led, bool Horse, bool Riding, bool Cart
     internal static Along Of(byte led, byte flags) => new(led, (flags & 1) != 0, (flags & 2) != 0, (flags & 4) != 0, (flags & 8) != 0);
 }
 /// <summary>What a player has made for a home of their own: things of the land, and no pieces of the building they stand in.</summary>
-public enum Own : byte { None, Chest, Bed, Hearth, Bar, Door, Fire, Ashes }
+public enum Own : byte { None, Chest, Bed, Hearth, Bar, Door, Fire, Ashes, Barrel, Crate, Sack, Cupboard, Trunk, Basket, Shelf }
 /// <summary>Something of a player's that stands on the ground: the gear of a workshop as far as it is built, or, with no craft, a heap of grain and logs, or something of their home.</summary>
 public readonly record struct Thing(Job Craft, float X, float Y, float Built, int Grain, int Logs, Own Own = Own.None)
 {
     /// <summary>The kit's pieces for the things of a home, by <see cref="Own"/>.</summary>
-    public static readonly string[] Kit = { "", "chest_ironbound", "bed", "fireplace_stone", "bar_counter", "", "fire_open", "campfire" };
+    public static readonly string[] Kit = new[] { "", "chest_ironbound", "bed", "fireplace_stone", "bar_counter", "", "fire_open", "campfire" }.Concat(Holder.All.Skip(1).Select(h => h.Piece)).ToArray();
+    /// <summary>How a thing that holds goods is told of: a chest as ever, the others after everything else, in the order of <see cref="Vessel"/>.</summary>
+    public static Vessel? Holds(Own own) => own == LivingWorld.Net.Own.Chest ? Vessel.Chest : own >= LivingWorld.Net.Own.Barrel ? (Vessel)(own - LivingWorld.Net.Own.Barrel + 1) : null;
+    public static Own Of(Vessel kind) => kind == Vessel.Chest ? LivingWorld.Net.Own.Chest : (Own)((int)LivingWorld.Net.Own.Barrel + (int)kind - 1);
 }
 /// <summary>How things stand with a player: what F would do here, their purse and pack, the way to a job, and what they are busy with.</summary>
 public sealed record Standing(string Prompt, string Purse, string Way, Point To, Busy Doing, Along Along, float Swifter, Arm Arm, bool Limps, int Planks, int Blocks, bool Hooded, Chalk Chalk = default, float Pace = 0);
@@ -72,8 +75,8 @@ sealed partial class Dealings
         if (_realm.SpillAt(At, SpillReach) is { } lies) return (Hand.Spill, 0, null, lies.Of == Me ? "F  take up what is yours here" : lies.Free ? "F  take what lies here" : "F  take what lies here, which is not yours");
         if (Mine().FirstOrDefault(t => Map.Distance(t.Job.At, At) <= HireBoard.Near && Ready(t)) is { } job) return (Hand.Job, 0, job, "F  " + What(job.Job));
         // Their own chest before whoever and whatever is about; somebody else's only from close by, or if nobody is nearer.
-        var chest = AtHand(); var mine = Nearest(); if (mine == Own.Bed) return (Hand.Home, 0, null, "F  see to your bed"); if (mine == Own.Bar) return (Hand.Bar, 0, null, "F  see to your bar"); if (mine == Own.Door) return (Hand.HouseDoor, 0, null, "F  see to your door"); if (chest?.Keeper == Me) return (Hand.Chest, chest.Id, null, "F  open your chest"); var bunk = Lent(); if (bunk != null && !(chest != null && Shares(chest) && Map.Distance(chest.At, At) <= Map.Distance(bunk.At, At))) return (Hand.Bunk, 0, null, "F  look at your friend's bed"); if (chest != null && Shares(chest)) return (Hand.Chest, chest.Id, null, "F  open your friend's chest");
-        (Hand, int, Undertaking?, string) Theirs(Chest c) => (Hand.Chest, c.Id, null, "F  look at the chest, which is not yours"); if (chest != null && Map.Distance(chest.At, At) < 1.2) return Theirs(chest);
+        var chest = AtHand(); var mine = Nearest(); if (mine == Own.Bed) return (Hand.Home, 0, null, "F  see to your bed"); if (mine == Own.Bar) return (Hand.Bar, 0, null, "F  see to your bar"); if (mine == Own.Door) return (Hand.HouseDoor, 0, null, "F  see to your door"); if (chest?.Keeper == Me) return (Hand.Chest, chest.Id, null, $"F  open your {chest.Name}"); var bunk = Lent(); if (bunk != null && !(chest != null && Shares(chest) && Map.Distance(chest.At, At) <= Map.Distance(bunk.At, At))) return (Hand.Bunk, 0, null, "F  look at your friend's bed"); if (chest != null && Shares(chest)) return (Hand.Chest, chest.Id, null, $"F  open your friend's {chest.Name}");
+        (Hand, int, Undertaking?, string) Theirs(Chest c) => (Hand.Chest, c.Id, null, $"F  look at the {c.Name}, which is not yours"); if (chest != null && Map.Distance(chest.At, At) < 1.2) return Theirs(chest);
         var bed = ToLet(); (Hand, int, Undertaking?, string) Lodge = (Hand.Lodge, 0, null, "F  look at the bed, which is to let"); if (bed != null && Map.Distance(bed.Value.Bed.At, At) < 1.2) return Lodge;
         var bar = AtBar()?.Bar; (Hand, int, Undertaking?, string) Evening = (Hand.Evening, 0, null, "F  look at the bar, which is somebody else's"); if (bar != null && Map.Distance(bar.At, At) < 1.6) return Evening;
         if (_realm.ShopAt(Me, At) is { } x) { var c = Callings.Of(x.Job)!; return (Hand.Shop, 0, null, (x.Gear.Ready ? $"F  work as a {c.Name}" : $"F  work on {c.KitName}") + "  ·  K  your workshop"); }

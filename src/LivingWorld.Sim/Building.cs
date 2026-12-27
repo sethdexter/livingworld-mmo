@@ -213,6 +213,10 @@ public sealed class Lots
         new("barrel", "Barrel", "Indoors", Fit.Loose, Role.Thing, Planks: 2),
         new("crate", "Crate", "Indoors", Fit.Loose, Role.Thing, Planks: 2),
         new("sack", "Sack", "Indoors", Fit.Loose, Role.Thing),
+        new("cupboard", "Cupboard", "Indoors", Fit.Loose, Role.Thing, Planks: 3),
+        new("trunk_travel", "Trunk", "Indoors", Fit.Loose, Role.Thing, Planks: 3),
+        new("pack_basket", "Basket", "Indoors", Fit.Loose, Role.Thing),
+        new("cloth_shelf", "Shelf", "Indoors", Fit.Loose, Role.Thing, Planks: 2),
         new("hay_bale", "Hay bale", "Indoors", Fit.Loose, Role.Thing),
 
         new("sawhorse", "Sawhorse", "Work", Fit.Loose, Role.Thing, Planks: 3),

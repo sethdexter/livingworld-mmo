@@ -1,5 +1,23 @@
 namespace LivingWorld.Sim;
 
+/// <summary>The things that hold goods. A chest and a trunk shut, so they take coins, weapons and a lock; a barrel is for food and drink.</summary>
+public enum Vessel : byte { Chest, Barrel, Crate, Sack, Cupboard, Trunk, Basket, Shelf }
+
+/// <summary>What one kind of them is: its name, the piece it is drawn as, what it is made of, how many kilograms it holds, and whether it shuts.</summary>
+public readonly record struct Holder(string Name, string Piece, int Planks, int Cloth, double Holds, bool Shuts)
+{
+    public static readonly Holder[] All =
+    {
+        new("chest", "chest_ironbound", 4, 0, 150, true), new("barrel", "barrel", 2, 0, 120, false), new("crate", "crate", 2, 0, 100, false), new("sack", "sack", 0, 1, 40, false),
+        new("cupboard", "cupboard", 3, 0, 80, false), new("trunk", "trunk_travel", 3, 0, 60, true), new("basket", "pack_basket", 0, 0, 20, false), new("shelf", "cloth_shelf", 2, 0, 30, false),
+    };
+    public static Holder Of(Vessel kind) => All[(int)kind];
+    /// <summary>The kind a piece of the building kit stands for, if it holds anything.</summary>
+    public static Vessel? Called(string piece) { for (int i = 0; i < All.Length; i++) if (All[i].Piece == piece) return (Vessel)i; return null; }
+    /// <summary>What making one takes, in words.</summary>
+    public string Costs => (Planks > 0 ? $"{Planks} planks and a tool" : Cloth > 0 ? $"{Cloth} cloth" : "nothing but the time");
+}
+
 /// <summary>
 /// A chest somebody played has made and set down on ground they have built on. What is in it is not on them, so it does not fall with them.
 /// It is planks and a place, no more: food in it goes off as in any larder, and whoever wants what is in it badly enough weighs the walls
@@ -8,6 +26,10 @@ namespace LivingWorld.Sim;
 public sealed class Chest
 {
     public required int Id { get; init; } public required Settler Keeper { get; init; } public required Point At { get; init; }
+    /// <summary>What it is: a chest unless it was made as something else. Its name, how much it holds, and whether a ware goes in it.</summary>
+    public Vessel Kind { get; init; }
+    public string Name => Holder.Of(Kind).Name; public double Room => Holder.Of(Kind).Holds; public bool Shuts => Holder.Of(Kind).Shuts;
+    public bool Takes(Ware w) => Kind != Vessel.Barrel || (int)w <= (int)Ware.Cheese || w == Ware.Ale;
     /// <summary>Whoever else last forced its lock, and what making that good costs, until it is told as a wrong (<see cref="Realm.BrokeIn"/>).</summary>
     public Settler? HarmedBy { get; internal set; } public long Harm { get; internal set; }
     internal readonly Family Books = new() { Id = -1 };
@@ -42,31 +64,37 @@ public sealed partial class Realm
 
     public Chest? ChestAt(Point at, double within = Chest.Near) => _chests.Where(c => Map.Distance(c.At, at) < within).OrderBy(c => Map.Distance(c.At, at)).FirstOrDefault();
     /// <summary>Their own chest, if they stand at it.</summary>
-    public Chest? ChestOf(Settler who, Point at) => _chests.Where(c => c.Keeper == who && Map.Distance(c.At, at) < Chest.Near).OrderBy(c => Map.Distance(c.At, at)).FirstOrDefault();
+    public Chest? ChestOf(Settler who, Point at, Vessel? kind = null) => _chests.Where(c => c.Keeper == who && (kind == null || c.Kind == kind) && Map.Distance(c.At, at) < Chest.Near).OrderBy(c => Map.Distance(c.At, at)).FirstOrDefault();
     Point? OwnSquare(Settler who, Point at) { if (SteadOf(who) is not { } st) return null; foreach (var c in st.Cells) if (Math.Abs(c.X - at.X) <= 1 && Math.Abs(c.Y - at.Y) <= 1) return c; return null; }
 
     /// <summary>Why they cannot make a chest where they stand, in words for them, or null if they can.</summary>
-    public string? WhyNoChest(Settler who, Point at)
+    public string? WhyNoChest(Settler who, Point at, Vessel kind = Vessel.Chest)
     {
-        if (!_settlers.Contains(who)) return "";
-        if (OwnSquare(who, at) is not { } on) return "A chest wants a floor of your own under it. Build something here first (B).";
-        if (_chests.Exists(c => Map.Distance(c.At, on) < 1.5)) return "A chest stands here already.";
-        if (Furnished(on)) return "Something stands here already.";
-        if (who.Has(Ware.Tool) < 1) return "You need a tool to make one.";
-        if (who.Has(Ware.Plank) < PlanksForAChest) return $"A chest takes {PlanksForAChest} planks.";
+        if (!_settlers.Contains(who)) return ""; var h = Holder.Of(kind); string a = $"A {h.Name}";
+        if (OwnSquare(who, at) is not { } on) return $"{a} wants a floor of your own under it. Build something here first (B).";
+        // A chest has a square to itself. The smaller things stand wherever there is room for them, several to a square.
+        if (kind == Vessel.Chest ? _chests.Exists(c => Map.Distance(c.At, on) < 1.5) : _chests.Exists(c => Map.Distance(c.At, at) < Apart)) return (kind == Vessel.Chest ? "A chest stands" : "Something stands") + " here already.";
+        if (kind == Vessel.Chest && Furnished(on)) return "Something stands here already.";
+        if (h.Planks > 0 && who.Has(Ware.Tool) < 1) return "You need a tool to make one.";
+        if (who.Has(Ware.Plank) < h.Planks) return $"{a} takes {h.Planks} planks.";
+        if (who.Has(Ware.Cloth) < h.Cloth) return $"{a} takes {h.Cloth} cloth.";
         if (who.DayLeft(Day) < ChestTakes - 0.01) return "There is not enough of the day left to make one.";
         return null;
     }
-    /// <summary>Makes a chest of their planks, with their tool, on the square of their own they stand on.</summary>
-    public Chest? MakeChest(Settler who, Point at)
+    /// <summary>How near each other two things that hold goods may stand.</summary>
+    const double Apart = 0.8;
+    /// <summary>Makes a chest of their planks, with their tool, on the square of their own they stand on: or another thing that holds goods, where they stand on it.</summary>
+    public Chest? MakeChest(Settler who, Point at, Vessel kind = Vessel.Chest)
     {
-        if (WhyNoChest(who, at) != null || OwnSquare(who, at) is not { } on || Strength(who, ChestTakes) <= 0 || !who.Spend(Ware.Plank, PlanksForAChest)) return null;
-        Blunts(who, 0.1); var c = new Chest { Id = _chestIds++, Keeper = who, At = on }; _chests.Add(c); who.Touch(); return c;
+        var h = Holder.Of(kind);
+        if (WhyNoChest(who, at, kind) != null || OwnSquare(who, at) is not { } on || Strength(who, ChestTakes) <= 0 || !who.Spend(Ware.Plank, h.Planks) || !who.Spend(Ware.Cloth, h.Cloth)) return null;
+        if (h.Planks > 0) Blunts(who, 0.1); var c = new Chest { Id = _chestIds++, Keeper = who, At = kind == Vessel.Chest ? on : at, Kind = kind }; _chests.Add(c); who.Touch(); return c;
     }
     /// <summary>Takes an empty chest apart again. One plank is lost to the sawing.</summary>
-    public bool BreakUp(Settler who, Point at)
+    public bool BreakUp(Settler who, Point at, Vessel? kind = null)
     {
-        if (ChestOf(who, at) is not { } c || c.Coins > 0 || c.Arms.Count > 0 || Enum.GetValues<Ware>().Any(w => c.Has(w) > 0)) return false; _chests.Remove(c); who.Take(Ware.Plank, PlanksForAChest - 1); who.Touch(); return true;
+        if (ChestOf(who, at, kind) is not { } c || c.Coins > 0 || c.Arms.Count > 0 || Enum.GetValues<Ware>().Any(w => c.Has(w) > 0)) return false; var h = Holder.Of(c.Kind);
+        _chests.Remove(c); who.Take(Ware.Plank, Math.Max(0, h.Planks - 1)); who.Take(Ware.Cloth, h.Cloth); who.Touch(); return true;
     }
 
     /// <summary>Puts wares from the pack into their chest, as many as it will hold. Returns how many.</summary>
@@ -74,8 +102,8 @@ public sealed partial class Realm
     /// <summary>The same with a chest they are known to stand at: their own, or one that is shared with them.</summary>
     public int PutIn(Chest? c, Settler who, Ware w, int count)
     {
-        if (!Uses(who, c) || Callings.Service(w) || w == Ware.Beast) return 0;
-        double each = Callings.Weighs[(int)w]; int room = each <= 0 ? count : (int)Math.Floor((Chest.Holds - c.Weight) / each + 1e-6), n = Math.Min(Math.Min(count, who.Has(w)), room);
+        if (!Uses(who, c) || Callings.Service(w) || w == Ware.Beast || !c.Takes(w)) return 0;
+        double each = Callings.Weighs[(int)w]; int room = each <= 0 ? count : (int)Math.Floor((c.Room - c.Weight) / each + 1e-6), n = Math.Min(Math.Min(count, who.Has(w)), room);
         if (n <= 0 || !who.Spend(w, n)) return 0; c.Books.Stock[(int)w] += n; who.Touch(); return n;
     }
     /// <summary>Takes wares out of their chest, as many as they can carry. Returns how many.</summary>
@@ -88,13 +116,13 @@ public sealed partial class Realm
     public long MoveCoins(Settler who, Point at, long coins) => MoveCoins(ChestOf(who, at), who, coins);
     public long MoveCoins(Chest? c, Settler who, long coins)
     {
-        if (!Uses(who, c)) return 0; long n = coins > 0 ? Math.Min(coins, who.Coins) : -Math.Min(-coins, c.Coins); if (n == 0) return 0; who.Pay(-n); c.Books.Coins += n; who.Touch(); if (n < 0) Took(who, c, $"{-n:N0} coins"); return n;
+        if (!Uses(who, c) || coins > 0 && !c.Shuts) return 0; long n = coins > 0 ? Math.Min(coins, who.Coins) : -Math.Min(-coins, c.Coins); if (n == 0) return 0; who.Pay(-n); c.Books.Coins += n; who.Touch(); if (n < 0) Took(who, c, $"{-n:N0} coins"); return n;
     }
     /// <summary>Lays a weapon of theirs in the chest.</summary>
     public bool Stow(Settler who, Point at, Arm arm) => Stow(ChestOf(who, at), who, arm);
     public bool Stow(Chest? c, Settler who, Arm arm)
     {
-        if (!Uses(who, c) || arm == Arm.None || !who.Owns(arm) || c.Weight + Callings.Weighs[(int)Ware.Tool] > Chest.Holds) return false; c.Arms.Add(who.Lose(arm)); who.Touch(); return true;
+        if (!Uses(who, c) || !c.Shuts || arm == Arm.None || !who.Owns(arm) || c.Weight + Callings.Weighs[(int)Ware.Tool] > c.Room) return false; c.Arms.Add(who.Lose(arm)); who.Touch(); return true;
     }
     /// <summary>Takes a weapon back out, if they have none of that kind on them.</summary>
     public bool Unstow(Settler who, Point at, Arm arm) => Unstow(ChestOf(who, at), who, arm);
@@ -106,10 +134,10 @@ public sealed partial class Realm
     public bool Share(Settler who, Point at, bool shared) { if (ChestOf(who, at) is not { } c) return false; c.Shared = shared; who.Touch(); return true; }
     static bool Uses(Settler who, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] Chest? c) => c != null && (c.Keeper == who || c.Shared);
     /// <summary>The keeper hears what a friend has had out of it, as long as the list is worth reading.</summary>
-    void Took(Settler who, Chest c, string what) { if (c.Keeper != who && (c.WordOn != Day || c.Word.Length < 240)) Tell(c, $"A friend took {what} out of your chest."); }
+    void Took(Settler who, Chest c, string what) { if (c.Keeper != who && (c.WordOn != Day || c.Word.Length < 240)) Tell(c, $"A friend took {what} out of your {c.Name}."); }
 
     /// <summary>A smith here who would put a lock on the chest they stand at: out of a tool's worth of their own iron, for that and their time.</summary>
-    public (int Who, long Price)? LockOffer(Settler who, Point at) => ChestOf(who, at) is { Locked: false } ? LockFrom(who, at) : null;
+    public (int Who, long Price)? LockOffer(Settler who, Point at) => ChestOf(who, at) is { Locked: false, Shuts: true } ? LockFrom(who, at) : null;
     /// <summary>True if any stead has a door: so that lands without one do not go looking.</summary>
     bool _steadDoors => _steads.Exists(st => st.Doors.Count > 0);
     /// <summary>The smith near a spot who would make a lock cheapest, and for what.</summary>
@@ -165,7 +193,7 @@ public sealed partial class Realm
             double pull = need * has * (1 - Hard(c)) - p.Nature.Careful * SeenAt(c, s); if (pull > most) { most = pull; best = c; }
         }
         if (best == null) return false; var x = best; ChestsRifled++; bool seen = _rng.Chance(SeenAt(x, s)), through = !_rng.Chance(Hard(x)); if (seen) x.CaughtAt[f.Id] = Day; string who = $"{p.Name} of the {NameOf(f)} family";
-        if (!through) { Tell(x, seen ? $"{who} was seen trying your chest in the night, and got nothing." : x.Locked ? "Somebody tried the lock on your chest in the night. It held." : "Somebody was about your chest in the night."); return true; }
+        if (!through) { Tell(x, seen ? $"{who} was seen trying your {x.Name} in the night, and got nothing." : x.Locked ? $"Somebody tried the lock on your {x.Name} in the night. It held." : $"Somebody was about your {x.Name} in the night."); return true; }
         bool broke = x.Locked; if (x.Locked) { x.Locked = false; f.Stock[(int)Ware.Tool] = Math.Max(0, f.Stock[(int)Ware.Tool] - 0.05f); }
         if (_steadDoors && LockedIn(x.Keeper, x.At)) { foreach (var d in DoorsBefore(x.Keeper, x.At).Take(1)) Forced(d, "The lock on your door was forced in the night."); f.Stock[(int)Ware.Tool] = Math.Max(0, f.Stock[(int)Ware.Tool] - 0.05f); }
         var m = s.Market; string took; double worth;
@@ -180,7 +208,7 @@ public sealed partial class Realm
             long n = Math.Min(x.Coins, (long)Math.Ceiling(eats * m.Plain * 3)); worth = n; took = $"{n:N0} coins"; if (seen) Caught++; else { x.Books.Coins -= n; f.Coins += n; }
         }
         Thefts++; s.Stolen += 0.015 * worth; string lost = broke ? " The lock is broken." : "";
-        Tell(x, seen ? $"{who} was caught at your chest in the night. They are hungry.{lost}" : $"{took} went from your chest in the night.{lost}");
+        Tell(x, seen ? $"{who} was caught at your {x.Name} in the night. They are hungry.{lost}" : $"{took} went from your {x.Name} in the night.{lost}");
         return true;
     }
 
@@ -193,7 +221,7 @@ public sealed partial class Realm
             for (int w = 0; w <= (int)Ware.Cheese; w++) { float n = (float)Math.Min(c.Books.Stock[w], Math.Max(0, carry - carried) / Callings.Feeds[w]); c.Books.Stock[w] -= n; carried += n * Callings.Feeds[w]; food += n; }
             long coins = c.Coins / 2; c.Books.Coins -= coins; clan.Coins += coins; c.Locked = false; ChestsSmashed++;
             if (_steadDoors && SteadOf(c.Keeper) is { } home) foreach (var d in DoorsBefore(c.Keeper, c.At).Take(1)) BreakIn(home, d, "Trolls broke your door in.");
-            Tell(c, $"Trolls broke your chest open.{(coins > 0 ? $" {coins:N0} coins are gone." : "")}{(food >= 1 ? " They carried off the food in it." : coins == 0 ? " They had their arms full already, and left what was in it." : "")}");
+            Tell(c, $"Trolls broke your {c.Name} open.{(coins > 0 ? $" {coins:N0} coins are gone." : "")}{(food >= 1 ? " They carried off the food in it." : coins == 0 ? " They had their arms full already, and left what was in it." : "")}");
         }
     }
 

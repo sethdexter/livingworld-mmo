@@ -113,6 +113,7 @@ public partial class RealmMain
             lock (_gate)
                 switch (part.Piece)
                 {
+                    case var other when other != ChestPiece && Holder.Called(other) is { } kind: no = _realm.WhyNoChest(_self, spot, kind); if (no == null && _realm.MakeChest(_self, spot, kind) == null) no = "It could not be made there."; made = $"A {Holder.Of(kind).Name} of your own. J shows what is in it."; break;
                     case ChestPiece: no = _realm.WhyNoChest(_self, spot); if (no == null && _realm.MakeChest(_self, spot) == null) no = "No chest could be made there."; made = "You knock a chest together. J shows what is in it."; break;
                     case BedPiece: no = _realm.WhyNoBed(_self, spot); if (no == null && _realm.MakeBed(_self, spot) == null) no = "No bed could be made there."; made = "You make a bed. Near it at night, you sleep here for nothing."; break;
                     case BarPiece:
@@ -158,9 +159,9 @@ public partial class RealmMain
         BedPiece => "4 planks, 1 cloth and a tool",
         HearthPiece => "8 blocks and 1 plank",
         BarPiece => "14 planks, 8 pots, a tool and 3 days of work",
-        _ => null,
+        _ => Holder.Called(piece) is { } kind ? Holder.Of(kind).Costs : null,
     };
-    static bool OwnThing(string piece) => piece is ChestPiece or BedPiece or HearthPiece or BarPiece;
+    static bool OwnThing(string piece) => piece is ChestPiece or BedPiece or HearthPiece or BarPiece || Holder.Called(piece) != null;
 
     /// <summary>With a chest, bed, hearth or bar chosen, the right button breaks up the player's own where the hand points.</summary>
     bool BreakChest()
@@ -170,12 +171,12 @@ public partial class RealmMain
         lock (_gate)
             switch (piece)
             {
-                case ChestPiece: had = _realm.ChestOf(_self, spot) != null; broke = had && _realm.BreakUp(_self, spot); break;
+                case var other when Holder.Called(other) is { } kind: had = _realm.ChestOf(_self, spot, kind) != null; broke = had && _realm.BreakUp(_self, spot, kind); break;
                 case BedPiece: had = _realm.BedOf(_self, spot) != null; broke = had && _realm.BreakUpBed(_self, spot); break;
                 case BarPiece: had = _realm.BarOf(_self, spot) != null; broke = had && _realm.BreakUpBar(_self, spot); break;
                 default: had = _realm.HearthOf(_self, spot) != null; broke = had && _realm.BreakUpHearth(_self, spot); break;
             }
-        if (had) _hud.Flash(broke ? "You break it up." : piece == ChestPiece ? "The chest must be empty before it is broken up." : "It would not come apart.");
+        if (had) _hud.Flash(broke ? "You break it up." : Holder.Called(piece) != null ? "It must be empty before it is broken up." : "It would not come apart.");
         return had;
     }
 

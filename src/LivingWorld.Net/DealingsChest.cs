@@ -31,7 +31,11 @@ sealed partial class Dealings
     void ChestRows(List<Line> rows)
     {
         if (Me.ChestLostOn >= 0 && _realm.Day - Me.ChestLostOn is >= 0 and < 30) rows.Add(new($"[color=#c9a227]{Me.ChestLost}[/color]"));
-        if (_realm.ChestOf(Me, At) is { } here) { ChestRows(rows, here); return; }
+        var here = _realm.ChestOf(Me, At); if (here != null) ChestRows(rows, here);
+        // Anything else that holds goods: a few of them to a square, wherever there is room on a floor of their own.
+        var more = Enumerable.Range(1, Holder.All.Length - 1).Select(k => (Kind: k, Is: Holder.All[k], Why: _realm.WhyNoChest(Me, At, (Vessel)k))).Where(x => x.Why == null || !x.Why.Contains("wants a floor")).ToList();
+        if (more.Count > 0) rows.Add(new("Other things hold goods too, each a quarter of the day to make. A barrel takes food and drink only. Only a chest or a trunk shuts, for coins, weapons and a lock.", more.Select(x => new Knob($"holdmake:{x.Kind}", $"{Large(x.Is.Name)}: {x.Is.Costs}, holds {x.Is.Holds:0} kg", x.Why == null)).ToArray()));
+        if (here != null) return;
         string? why = _realm.WhyNoChest(Me, At); bool floor = why == null || !why.StartsWith("A chest wants") && !why.StartsWith("A chest stands") && !why.StartsWith("Something stands");
         if (floor) rows.Add(new($"A chest on this floor would keep what you put in it off your back: {Realm.PlanksForAChest} planks, a tool and a quarter of the day.{(why != null ? "\n" + Faint(why) : "")}", new Knob("chestmake", "Make a chest", why == null)));
         foreach (var far in _realm.Chests.Where(x => x.Keeper == Me)) rows.Add(new($"You have a chest {Map.Distance(far.At, At):N0} m from here{(_realm.PlaceAt(far.At, 400) is { } s ? $", at {s.Name}" : "")}.{News(far)}"));
@@ -49,16 +53,16 @@ sealed partial class Dealings
     {
         var inside = Enum.GetValues<Ware>().Where(w => c.Has(w) > 0).ToList(); var stowed = c.Stowed.ToList(); double within = _realm.Within(c);
         string stands = Stands(within, _realm.RoofOver(c.Keeper, c.At)); bool mine = c.Keeper == Me;
-        rows.Add(new($"In {(mine ? "your" : "the")} chest: {string.Join(", ", new[] { $"{Coin(c.Coins)} coins" }.Concat(inside.Select(w => $"{Realm.Counted(c.Has(w), w)}")).Concat(stowed.Select(a => Combat.Of(a).Name)))}. {c.Weight:0} of {Chest.Holds:0} kg. {(c.Locked ? "It is locked." : "It has no lock.")} {stands}\n{Faint("What is in it does not fall with you. Food in it still goes off, and a hungry neighbour, a troll or another player may come for it.")}{(mine ? News(c) : "")}",
-            new Knob("chestcoins:1", "Put your coins in", Me.Coins > 0), new Knob("chestcoins:-1", "Take the coins out", c.Coins > 0)));
+        rows.Add(new($"In {(mine ? "your" : "the")} {c.Name}: {string.Join(", ", (c.Shuts ? new[] { $"{Coin(c.Coins)} coins" } : inside.Count == 0 ? new[] { "nothing" } : Array.Empty<string>()).Concat(inside.Select(w => $"{Realm.Counted(c.Has(w), w)}")).Concat(stowed.Select(a => Combat.Of(a).Name)))}. {c.Weight:0} of {c.Room:0} kg. {(c.Locked ? "It is locked." : c.Shuts ? "It has no lock." : c.Kind == Vessel.Barrel ? "It takes food and drink." : "It does not shut.")} {stands}\n{Faint("What is in it does not fall with you. Food in it still goes off, and a hungry neighbour, a troll or another player may come for it.")}{(mine ? News(c) : "")}",
+            c.Shuts ? new[] { new Knob("chestcoins:1", "Put your coins in", Me.Coins > 0), new Knob("chestcoins:-1", "Take the coins out", c.Coins > 0) } : Array.Empty<Knob>()));
         var pack = Enum.GetValues<Ware>().Where(w => Me.Has(w) > 0 && !Callings.Service(w) && w != Ware.Beast).ToList();
-        if (pack.Count > 0) rows.Add(new("Put in from your pack", pack.Select(w => new Knob($"chestin:{(int)w}", $"{Realm.Counted(Me.Has(w), w)}", c.Weight + Callings.Weighs[(int)w] <= Chest.Holds)).ToArray()));
+        if (pack.Count > 0) rows.Add(new("Put in from your pack", pack.Select(w => new Knob($"chestin:{(int)w}", $"{Realm.Counted(Me.Has(w), w)}", c.Takes(w) && c.Weight + Callings.Weighs[(int)w] <= c.Room)).ToArray()));
         if (inside.Count > 0) rows.Add(new("Take out", inside.Select(w => new Knob($"chestout:{(int)w}", $"{Realm.Counted(c.Has(w), w)}", true)).ToArray()));
-        var arms = Combat.Weapons.Where(x => x.Arm != Arm.None && Me.Owns(x.Arm)).Select(x => new Knob($"cheststow:{(int)x.Arm}", $"Lay by {x.Name}", true)).Concat(stowed.Distinct().Select(a => new Knob($"chestarm:{(int)a}", $"Take {Combat.Of(a).Name}", !Me.Owns(a)))).ToArray();
+        var arms = Combat.Weapons.Where(x => c.Shuts && x.Arm != Arm.None && Me.Owns(x.Arm)).Select(x => new Knob($"cheststow:{(int)x.Arm}", $"Lay by {x.Name}", true)).Concat(stowed.Distinct().Select(a => new Knob($"chestarm:{(int)a}", $"Take {Combat.Of(a).Name}", !Me.Owns(a)))).ToArray();
         if (arms.Length > 0) rows.Add(new("Weapons", arms));
         if (!mine) return;
         if (c.Shared || Yards.Find(Who)?.Helpers.Count > 0) rows.Add(new(c.Shared ? "Those you let build with you use this chest as their own, lock or no lock. You hear what they take." : "You could share this chest with those you let build with you. They could take anything in it.", new Knob($"chestshare:{(c.Shared ? 0 : 1)}", c.Shared ? "Share it no more" : "Share it", true)));
-        if (!c.Locked) rows.Add(_realm.LockOffer(Me, At) is { } o ? new($"{_realm.Souls[o.Who].Name} the smith would put a lock on it for {Coin(o.Price)}, out of a tool's worth of iron. Without a tool of their own nobody gets through a lock.", new Knob("crafts", "Speak to them", true)) : new(Faint("No smith near here has the iron to spare for a lock.")));
+        if (!c.Locked && c.Shuts) rows.Add(_realm.LockOffer(Me, At) is { } o ? new($"{_realm.Souls[o.Who].Name} the smith would put a lock on it for {Coin(o.Price)}, out of a tool's worth of iron. Without a tool of their own nobody gets through a lock.", new Knob("crafts", "Speak to them", true)) : new(Faint("No smith near here has the iron to spare for a lock.")));
         if (c.Coins == 0 && inside.Count == 0 && stowed.Count == 0) rows.Add(new("It is empty.", new Knob("chestbreak", "Take it apart", true)));
     }
 
@@ -67,6 +71,7 @@ sealed partial class Dealings
     {
         switch (what)
         {
+            case "holdmake": if (N(1) < 1 || N(1) >= Holder.All.Length) return "There is no such thing."; var kind = (Vessel)N(1); return _realm.MakeChest(Me, at, kind) != null ? $"It is made, and stands where you stood." : _realm.WhyNoChest(Me, at, kind) ?? "It cannot be made here.";
             case "chestmake": return _realm.MakeChest(Me, at) != null ? "It is made, and stands where you stood." : _realm.WhyNoChest(Me, at) ?? "It cannot be made here.";
             case "chestbreak": return _realm.BreakUp(Me, at) ? "You take it apart and keep the planks." : "It is not empty.";
             case "chestcoins": long moved = _realm.MoveCoins(InUse(at), Me, N(1) > 0 ? Me.Coins : -(InUse(at)?.Coins ?? 0)); return moved > 0 ? $"{moved:N0} coins into the chest." : moved < 0 ? $"{-moved:N0} coins out of it." : "There is nothing to move.";

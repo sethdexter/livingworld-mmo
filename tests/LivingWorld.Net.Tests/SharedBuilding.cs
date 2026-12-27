@@ -75,6 +75,21 @@ public class SharedBuilding
     }
 
     [Fact]
+    public void ABarrelHoldsFoodAndACrateHoldsTheRest()
+    {
+        var (host, a, b, both, ann, bob, x, z) = Site(); using var h = host; using var p = a; using var q = b; bool Can(Visit v, string id) => v.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id.StartsWith(id) && k.Can)) == true;
+        a.PutUp(a.Who, "floor_plank", x + 1, z + 1, 0, 0); a.PutUp(a.Who, "wall_timber", x + 1, z, 0, 0); Assert.True(Until(host, both, () => Pieces(a, 2))); ann.Take(Ware.Tool, 1); ann.Take(Ware.Bread, 5); Place(host, a, new(x + 1.5, -(z + 1.5)));
+        int planks = ann.Has(Ware.Plank); a.Do("mine"); Assert.True(Until(host, both, () => Can(a, "holdmake:1"))); a.Do("holdmake:1");
+        Assert.True(Until(host, both, () => a.Things.Any(t => t.Own == Own.Barrel) && b.Things.Any(t => t.Own == Own.Barrel))); Assert.Equal("barrel", Thing.Kit[(int)Own.Barrel]); Assert.Equal(planks - 2, ann.Has(Ware.Plank));
+        var barrel = Assert.Single(host.Realm.Chests); Assert.Equal(Vessel.Barrel, barrel.Kind);
+        // Food goes in, planks and coins do not: a barrel does not shut.
+        Assert.Equal(5, host.Realm.PutIn(barrel, ann, Ware.Bread, 5)); Assert.Equal(0, host.Realm.PutIn(barrel, ann, Ware.Plank, 1)); Assert.Equal(0, host.Realm.MoveCoins(barrel, ann, 10)); Assert.Null(host.Realm.LockOffer(ann, barrel.At));
+        // A crate beside it, on the same square, takes the planks.
+        Place(host, a, new(x + 0.5, -(z + 0.5))); Until(host, both, () => false, 0.5); if (!Can(a, "holdmake:2")) a.Do("mine"); Assert.True(Until(host, both, () => Can(a, "holdmake:2")), host.Realm.WhyNoChest(ann, a.At, Vessel.Crate) + " | " + string.Join(" / ", a.Page?.Lines.Select(l => l.Text[..Math.Min(60, l.Text.Length)]) ?? Array.Empty<string>())); a.Do("holdmake:2"); Assert.True(Until(host, both, () => host.Realm.Chests.Count == 2)); var crate = host.Realm.Chests[1];
+        Assert.Equal(Vessel.Crate, crate.Kind); Assert.Equal(1, host.Realm.PutIn(crate, ann, Ware.Plank, 1)); Assert.True(Until(host, both, () => b.Things.Any(t => t.Own == Own.Crate)));
+    }
+
+    [Fact]
     public void AChestIsItsKeepersUntilSomebodyGetsAtIt()
     {
         var (host, a, b, both, ann, bob, x, z) = Site(); using var h = host; using var p = a; using var q = b; var told = new List<string>(); b.Told += told.Add; bool Can(Visit v, string id) => v.Page?.Lines.Any(l => l.Knobs.Any(k => k.Id.StartsWith(id) && k.Can)) == true;
