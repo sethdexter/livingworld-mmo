@@ -5,7 +5,7 @@ namespace LivingWorld.Net;
 /// <summary>What somebody looks like: their clothes and the tool in their hand, or the cart they drive. The names are those the game draws by.</summary>
 public enum Figure : byte
 {
-    Townsman, Townswoman, Boy, Girl, Militia, MilitiaSword, MilitiaMaul, Guard, Builder, Smith, Baker, Innkeeper, Healer, Merchant, Farmer, Farmwife, Woodcutter, Miner, Troll, TrollWarrior, Wagon, HorseWagon, Wolf, Boar,
+    Townsman, Townswoman, Boy, Girl, Militia, MilitiaSword, MilitiaMaul, Guard, Builder, Smith, Baker, Innkeeper, Healer, Merchant, Farmer, Farmwife, Woodcutter, Miner, Troll, TrollWarrior, Wagon, HorseWagon, Wolf, Boar, Archer, Longbowman,
 }
 /// <summary>
 /// What somebody is seen to do. From Strike on it is told how far they are through it. Cook to Drink are what people are at where they stay
@@ -79,9 +79,9 @@ public static class Folk
         };
     }
     /// <summary>What somebody looks like who has a certain thing in hand.</summary>
-    internal static Figure With(Arm arm, int seed) => arm switch { Arm.Spear => Figure.Militia, Arm.SwordAndShield => Figure.MilitiaSword, Arm.Maul => Figure.MilitiaMaul, Arm.Axe => Figure.Woodcutter, Arm.Pick => Figure.Miner, Arm.Hammer => Figure.Builder, _ => Woman(seed) ? Figure.Townswoman : Figure.Townsman };
+    internal static Figure With(Arm arm, int seed) => arm switch { Arm.Spear => Figure.Militia, Arm.SwordAndShield => Figure.MilitiaSword, Arm.Maul => Figure.MilitiaMaul, Arm.Axe => Figure.Woodcutter, Arm.Pick => Figure.Miner, Arm.Hammer => Figure.Builder, Arm.Bow => Figure.Archer, Arm.Longbow => Figure.Longbowman, _ => Woman(seed) ? Figure.Townswoman : Figure.Townsman };
     /// <summary>What a figure has in hand.</summary>
-    public static Arm Holds(Figure figure) => figure switch { Figure.Militia => Arm.Spear, Figure.MilitiaSword or Figure.Guard => Arm.SwordAndShield, Figure.MilitiaMaul => Arm.Maul, Figure.Woodcutter => Arm.Axe, Figure.Miner => Arm.Pick, Figure.Builder or Figure.Smith => Arm.Hammer, _ => Arm.None };
+    public static Arm Holds(Figure figure) => figure switch { Figure.Militia => Arm.Spear, Figure.MilitiaSword or Figure.Guard => Arm.SwordAndShield, Figure.MilitiaMaul => Arm.Maul, Figure.Woodcutter => Arm.Axe, Figure.Miner => Arm.Pick, Figure.Builder or Figure.Smith => Arm.Hammer, Figure.Archer => Arm.Bow, Figure.Longbowman => Arm.Longbow, _ => Arm.None };
     /// <summary>What they are seen to do at their work.</summary>
     internal static Does WorkOf(Figure figure, Job job = Job.None) => figure switch
     {

@@ -18,7 +18,7 @@ public partial class OnlineMain
         public Clip Clip, Before; public float BeforePhase, LastPhase; public double Since = -9;
     }
     readonly Dictionary<int, Body> _folkSeen = new(); readonly Dictionary<int, double> _going = new(); int _spoke = -1; Moves? _trolls;
-    static readonly int[] Worn = Enum.GetValues<Looks>().Select(f => f switch { Looks.Wagon => Crowd.Wagon, Looks.HorseWagon => Crowd.HorseWagon, Looks.Wolf or Looks.Boar => 0, _ => Crowd.WornOf(f.ToString()) }).ToArray();
+    static readonly int[] Worn = Enum.GetValues<Looks>().Select(f => f switch { Looks.Wagon => Crowd.Wagon, Looks.HorseWagon => Crowd.HorseWagon, Looks.Wolf or Looks.Boar => 0, Looks.Archer or Looks.Longbowman => Crowd.WornOf(nameof(Looks.Townsman)), _ => Crowd.WornOf(f.ToString()) }).ToArray();
     /// <summary>How long one thing somebody does takes to give way to the next, in seconds.</summary>
     const float Gives = 0.25f;
 
@@ -41,7 +41,7 @@ public partial class OnlineMain
     void Everybody(float delta)
     {
         foreach (var (id, at) in _going) if (_time >= at) { if (_folkSeen.Remove(id, out var b)) b.Train?.QueueFree(); _going.Remove(id); }
-        _extras.Clear(); foreach (var b in _folkSeen.Values) if (b.Heard.Count > 0) Show(b, delta); Wilds();
+        _extras.Clear(); foreach (var b in _folkSeen.Values) if (b.Heard.Count > 0) Show(b, delta); Wilds(); BowsAndArrows(delta);
     }
 
     void Show(Body b, float delta)
@@ -69,7 +69,7 @@ public partial class OnlineMain
             case Does.Fray: clip = Clip.Attack; phase = Again(clip, troll ? 0.9f : 0.55f); break;
             case Does.Guard: clip = Clip.Guard; phase = Loop(clip); break;
             case Does.Strike:
-                var arm = Folk.Holds(b.Is.Figure); if (arm == Arm.None) arm = Arm.Axe; var (swing, share) = troll ? (Clip.Attack, 1f) : SwingOf(arm);
+                var arm = Folk.Holds(b.Is.Figure); if (arm == Arm.None && !troll) arm = Arm.Axe; var (swing, share) = troll ? (Clip.Attack, 1f) : SwingOf(arm);
                 clip = swing; phase = (float)Math.Clamp(b.Is.Through + since / (troll ? Combat.TrollSwing : Math.Max(0.1, Combat.Of(arm).Seconds)), 0, 1) * share; break;
             case Does.Reel: clip = Clip.Hit; phase = Done(clip); break;
             case Does.Fall: clip = Clip.Fall; phase = Done(clip); break;
@@ -85,6 +85,7 @@ public partial class OnlineMain
             case Does.Down: clip = Clip.Knockdown; phase = (float)Math.Clamp(b.Is.Through + since / Combat.TrollDown, 0, 1); break;
             default: (clip, phase) = WorkAt(b.Is.Does, _time + own * 7); break;
         }
+        if (b.Is.Figure is Looks.Archer or Looks.Longbowman) { var bow = Folk.Holds(b.Is.Figure); ShowBow(b.Is.Id, bow == Arm.Longbow, b.Shown, b.Facing, b.Is.Does == Does.Strike, b.Is.Does == Does.Strike ? phase : 0, (float)Combat.Of(bow).Reach); }
         if (clip != b.Clip) { b.Before = b.Clip; b.BeforePhase = b.LastPhase; b.Since = b.Fresh ? -9 : _time; b.Clip = clip; } b.LastPhase = phase; b.Fresh = false;
         b.Train = Follow(b.Train, delta, b.Shown, was, b.Is.Along, b.Facing); float mixed = b.Is.Does >= Does.Strike ? 0 : 1 - (float)(_time - b.Since) / Gives;
         _extras.Add(new Crowd.Extra(b.Is.Seed, Look.Commoner, Job.None, b.Shown + new Vector3(0, 0.02f + (b.Is.Along.Riding ? Saddle : 0), 0), b.Facing, clip, phase, b.Before, b.BeforePhase, Math.Max(0, mixed), Worn: worn, Size: b.Is.Size, Hooded: b.Is.Hooded));
