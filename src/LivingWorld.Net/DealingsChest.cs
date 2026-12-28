@@ -116,6 +116,7 @@ sealed partial class Dealings
     string Robbed(int id, bool quiet = false)
     {
         if (AtHand() is not { } c || c.Id != id || c.Keeper == Me) return "That has changed."; if (_realm.Child(Me) || _realm.Child(c.Keeper)) return _realm.Child(Me) ? "You are too young for that." : "It is a child's. Nobody robs a child.";
+        if (_realm.PickedOver(c)) return "Somebody has been through it today already. What is left is not worth the risk.";
         bool locked = c.Locked, shut = _realm.LockedOut(Me, c.Keeper, c.At); var (what, value, of) = _realm.Rifle(Me, c.At, quiet); if (locked && c.Locked || shut && _realm.LockedOut(Me, c.Keeper, c.At))
         {
             // A door that gave before the chest held is still a door broken, for whoever saw or heard it.
