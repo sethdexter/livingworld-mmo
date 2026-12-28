@@ -94,10 +94,10 @@ public partial class OnlineDoor : CanvasLayer
         _nearby?.Step(delta); List();
         if (Straight && !_waits)
         {
-            if (_nearby?.Lands.FirstOrDefault(l => l.Fits) is { } l) { Straight = false; Go(l.Host, l.Port, _tried); return; }
+            if (_nearby?.Lands.Where(l => l.Fits).ToList() is { Count: > 0 } fit) { var l = fit[0]; Straight = false; GD.Print("Straight in: joining a land open in this house."); Go(l.Host, l.Port, _tried); return; }
             if ((_looked += delta) > 2)
             {
-                Straight = false; string copy = Sharing.CopyOf(Behind.Seed); bool c = Carrying.Is(copy), k = Carrying.Is(Sharing.LandFile);
+                Straight = false; string copy = Sharing.CopyOf(Behind.Seed); bool c = Carrying.Is(copy), k = Carrying.Is(Sharing.LandFile); GD.Print($"Straight in: opening this computer's land (copy kept {c}, shared kept {k}, saved land {Kept}).");
                 if (k && (!c || File.GetLastWriteTime(Sharing.LandFile) > File.GetLastWriteTime(copy)) || !c && !Kept) { Wait(); Sharing.Start(Sharing.LandFile, null, false); } else OpenThis();
             }
         }
