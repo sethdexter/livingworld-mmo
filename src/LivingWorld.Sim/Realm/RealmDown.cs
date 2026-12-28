@@ -28,6 +28,8 @@ public sealed partial class Realm
     public int Finishings, NearDeaths;
     /// <summary>Days without food after which somebody would starve.</summary>
     public const int StarvesIn = 8;
+    /// <summary>How much slower somebody walks with a wound on them, and the age from which the years can take one who is played, as they take anybody.</summary>
+    public const double WoundSlows = 0.25; public const int OldFrom = 55;
     List<string>? _wouldHaveDied;
     /// <summary>Every death there would have been if death were for good: the day, who, and of what. Kept so that it can be looked at before it is switched on.</summary>
     public IReadOnlyList<string> WouldHaveDied => _wouldHaveDied ??= new();
