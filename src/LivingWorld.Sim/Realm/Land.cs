@@ -3,11 +3,14 @@ namespace LivingWorld.Sim;
 /// <summary>What the ground is. Rivers have to be bridged or waded; brooks can be stepped over.</summary>
 public enum Terrain : byte { Sea, River, Brook, Meadow, Forest, Heath, Marsh, Rock }
 
+/// <summary>The parts of the island, by how cold and how wet they are: broad-leaved lowland, dark pine country, dry open downs, fen, and bare high fells.</summary>
+public enum Biome : byte { Greenwood, Pinewood, Downs, Fen, Fells }
+
 /// <summary>
 /// The land before anybody came, grown from a seed: hills, the rivers that run off them to the sea, soil, woods, rock and
 /// ore. It is sixteen kilometres square with no edges inside it. Only the trees change afterwards.
 /// </summary>
-public sealed class Land
+public sealed partial class Land
 {
     /// <summary>Cells of this many metres, so many each way, from a corner this far west and north of the middle.</summary>
     public const int Cell = 20, Side = 800, Corner = -Side * Cell / 2;
@@ -31,8 +34,10 @@ public sealed class Land
     public Terrain KindAt(Point p) => At(p) is >= 0 and var c ? Kind[c] : Terrain.Sea;
     public bool Wet(Point p) => KindAt(p) is Terrain.Sea or Terrain.River or Terrain.Brook;
 
-    public Land(int seed)
+    /// <param name="island">One large island with sea all round and a climate of its own in each part. Without it, a coast on one side, as lands were made before.</param>
+    public Land(int seed, bool island = false)
     {
+        Island = island;
         // Hills of several sizes, higher toward one side, so that there is a coast and the rivers have somewhere to go.
         double lean = 2 * Math.PI * World.Own(seed, 1, 71), lx = Math.Cos(lean), ly = Math.Sin(lean);
         var high = new double[Side * Side];
@@ -46,6 +51,7 @@ public sealed class Land
                 high[y * Side + x] = 0.95 * up + 1.15 * (hills - 0.5) + 0.42;
             }
         });
+        if (island) Raise(seed, high, big, mid, small, fine, tiny);
         // Water fills every hollow until it finds a way out, and runs on from there.
         var order = new List<int>(Side * Side); var to = new int[Side * Side]; var filled = new double[Side * Side]; Array.Fill(filled, double.MaxValue);
         var heap = new PriorityQueue<int, double>();
@@ -83,16 +89,17 @@ public sealed class Land
         var wet = new Waves(seed, 7, 60); var woods = new Waves(seed, 8, 38); var copse = new Waves(seed, 9, 11); var stony = new Waves(seed, 10, 24); var rich = new Waves(seed, 11, 45);
         for (int c = 0; c < high.Length; c++)
         {
-            int x = c % Side, y = c / Side; Height[c] = (float)(high[c] * 160);
+            int x = c % Side, y = c / Side; Height[c] = (float)((island ? filled[c] : high[c]) * 160);
             if (high[c] < 0 || Kind[c] == Terrain.River) continue;
             double slope = x > 0 && y > 0 && x < Side - 1 && y < Side - 1 ? (Math.Abs(high[c + 1] - high[c - 1]) + Math.Abs(high[c + Side] - high[c - Side])) * 14 : 0;
             double rain = 0.55 * wet.At(x, y) + 0.45 * Math.Max(0, 1 - damp[c] / 45);
+            double cold = Cold[c] / 255.0, moist = Moist[c] / 255.0; if (island) rain = Math.Clamp(rain + 0.5 * (moist - 0.5), 0, 1);
             double soil = Math.Clamp(1.15 * rain + 0.5 * rich.At(x, y) - 0.55 * slope - 0.75 * Math.Max(0, high[c] - 0.45), 0, 1);
             double rock = Math.Clamp((high[c] - 0.5) * 1.3 + slope * 0.55 + (stony.At(x, y) - 0.62) * 1.6, 0, 1);
-            double trees = Math.Clamp((0.62 * woods.At(x, y) + 0.38 * copse.At(x, y) - 0.455 + 0.22 * (rain - 0.45)) * 11, 0, 1) * (1 - rock);
+            double trees = Math.Clamp((0.62 * woods.At(x, y) + 0.38 * copse.At(x, y) - 0.455 + 0.22 * (rain - 0.45) + (island ? 0.16 * Math.Max(0, cold - 0.5) - 0.3 * Math.Max(0, 0.42 - moist) - 0.2 * Math.Max(0, moist - 0.62) : 0)) * 11, 0, 1) * (1 - rock);
             Soil[c] = (byte)(255 * soil); Rock[c] = (byte)(255 * rock); Trees[c] = (byte)(255 * trees);
             if (Kind[c] == Terrain.Brook) { Trees[c] = 0; continue; }
-            Kind[c] = rock > 0.55 ? Terrain.Rock : trees > 0.35 ? Terrain.Forest : damp[c] < 5 && high[c] < 0.12 && rain > 0.6 ? Terrain.Marsh : soil < 0.4 || high[c] > 0.62 ? Terrain.Heath : Terrain.Meadow;
+            Kind[c] = rock > 0.55 ? Terrain.Rock : trees > 0.35 ? Terrain.Forest : (BiomeOf(c) == Biome.Fen ? damp[c] < 9 : damp[c] < 5) && high[c] < 0.12 && rain > 0.6 ? Terrain.Marsh : soil < 0.4 || high[c] > 0.62 ? Terrain.Heath : Terrain.Meadow;
         }
 
         // Rock can be quarried wherever it lies open. Ore shows in fewer places, some rich and most poor.
@@ -142,7 +149,7 @@ public sealed class Land
             _size = size; _w = (int)(Side / size) + 3; _at = new float[_w * _w];
             for (int i = 0; i < _at.Length; i++) _at[i] = (float)World.Own(seed, i, 80 + which);
         }
-        public double At(int x, int y)
+        public double At(double x, double y)
         {
             double fx = x / _size, fy = y / _size; int ix = (int)fx, iy = (int)fy; fx -= ix; fy -= iy;
             fx = fx * fx * (3 - 2 * fx); fy = fy * fy * (3 - 2 * fy);
