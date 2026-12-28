@@ -55,7 +55,32 @@ public sealed partial class Host
         foreach (var k in _known.Values) if (k.Who < Realm.Settlers.Count && Realm.LivedOn(Realm.Settlers[k.Who]) == null) { Realm.Settlers[k.Who].Lodges = true; Realm.LieDown(Realm.Settlers[k.Who], new Point(k.X, k.Y), 0); }
     }
 
-    double _seenAt;
+    double _seenAt, _spokeAt; readonly Dictionary<int, double> _lastSpoke = new();
+    /// <summary>
+    /// People of the land who stand talking say what their household has last heard, aloud, as anybody speaks: whoever is within
+    /// earshot hears it and whoever is not does not. Nobody says anything they have not heard, and nobody says it twice in a minute.
+    /// </summary>
+    void VillagersSpeak()
+    {
+        if (_guests.Count == 0) return; var realm = _frames.Realm;
+        foreach (var g in _guests.Values)
+        {
+            for (int i = 0; i < _now.Count; i++)
+            {
+                ref readonly var w = ref _now.Walkers[i]; if (!w.At(_part, out var at, out _, out bool moving) || moving || w.PoseAt(_part) is not (Pose.Talks or Pose.Drinks)) continue;
+                double far = Map.Distance(at, g.At); if (far > Protocol.Talks || _lastSpoke.TryGetValue(w.Id, out double last) && _time < last + 60) continue;
+                var p = realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Family < 0 || realm.Families[p.Family].Heard is not { Count: > 0 } heard) continue;
+                var told = heard[(int)((uint)(w.Id * 31 + realm.Day) % (uint)heard.Count)]; if (realm.Day - told.Day > Realm.NewsStale) continue; _lastSpoke[w.Id] = _time;
+                foreach (var o in _guests.Values)
+                {
+                    bool wall = _frames.WallBetween(o.At, at); int who = NumberOfSoul(o.Id, w.Id); if (who <= 0 || Map.Distance(o.At, at) > Protocol.Talks * (wall ? 0.5 : 1)) continue;
+                    var m = new NetDataWriter(); m.Put((byte)Tells.Heard); m.Put(who); m.Put(false); m.Put((byte)1); m.Put(wall ? Protocol.Broken(told.Text, o.Id) : told.Text); Send(o, m);
+                }
+                break;      // one voice at a time near each listener
+            }
+        }
+        if (_lastSpoke.Count > 400) foreach (int id in _lastSpoke.Where(x => _time > x.Value + 60).Select(x => x.Key).ToList()) _lastSpoke.Remove(id);
+    }
     /// <summary>Does what the players have asked for, and five times a second tells them how they stand.</summary>
     void See(double delta)
     {
@@ -68,6 +93,7 @@ public sealed partial class Host
             if (fight) { Fights(_owed); _owed = 0; }
             if (look) _seenAt = _time;
             if (_time >= _thingsAt + 1) { _thingsAt = _time; PulledApart(); LayOut(); }
+            if (_time >= _spokeAt + 4) { _spokeAt = _time; VillagersSpeak(); }
             foreach (var g in _guests.Values) { g.Deals.At = g.At; g.Deals.Facing = g.Facing; g.Deals.Up = g.Up; g.Deals.Near = _guests.Values.Where(o => o != g && !o.Brawl.Rooted(_time) && Map.Distance(o.At, g.At) < Realm.HandsReach).Select(o => (o.Id, o.Deals)).ToList(); g.Deals.Asleep = AsleepBy(g); }
             foreach (var g in _guests.Values)
             {
