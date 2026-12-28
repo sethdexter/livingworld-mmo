@@ -42,6 +42,7 @@ sealed partial class Dealings
             }
         }
         if (h != null && _realm.AnimalsOf(h) is { Count: > 0 } mine) rows.Add(new("Your animals here, each one:\n" + Faint(_realm.TellsHerd(mine))));
+        if (_realm.AnimalsWith(me) is { Count: > 0 } along) rows.Add(new("With you:\n" + Faint(_realm.TellsHerd(along))));
         // Beasts, and what draws the cart.
         int rope = me.Has(Ware.Beast); string? no = rope > 0 && _realm.PlaceAt(at, 1000) is { } here ? _realm.NoGrass(me, here) : null; bool about = h != null && _realm.PlaceAt(at, 1000)?.Id == h.Place;
         if (rope > 0 || h is { } k && k.Beasts + k.Oxen > 0)

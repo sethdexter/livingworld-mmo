@@ -72,6 +72,16 @@ public class LandOfYourOwn
     }
 
     [Fact]
+    public void TheBeastsYouLeadAwayAreTheOnesThatStoodOnYourLand()
+    {
+        var r = Grown(6); Season(r, 20); var s = Largest(r); var who = r.Settle(0); who.Take(Ware.Beast, 4); r.TurnOut(who, s.Centre, 4); var h = r.HoldingOf(who)!;
+        var stood = r.AnimalsOf(h).Select(a => a.Id).ToList(); Assert.Equal(4, stood.Count); Assert.Empty(r.AnimalsWith(who));
+        Assert.Equal(2, r.Lead(who, s.Centre, 2)); var led = r.AnimalsWith(who).Select(a => a.Id).ToList(); Assert.Equal(2, led.Count); Assert.All(led, id => Assert.Contains(id, stood));
+        Assert.Equal(2, r.AnimalsOf(h).Count); Assert.DoesNotContain(r.AnimalsOf(h), a => led.Contains(a.Id));
+        r.StepDay(); Assert.True(led.OrderBy(i => i).SequenceEqual(r.AnimalsWith(who).Select(a => a.Id).OrderBy(i => i)), $"led {string.Join(",", led)} stood {string.Join(",", stood)} now with {string.Join(",", r.AnimalsWith(who).Select(a => a.Id))} at home {string.Join(",", r.AnimalsOf(h).Select(a => a.Id))} carries {who.Has(Ware.Beast)} herd {h.Beasts}");
+    }
+
+    [Fact]
     public void WhoCannotPayForHayLosesABeast()
     {
         var r = Grown(6); Season(r, 75); var s = r.Places.Where(s => s.Living && s.Fat > 0.65 && s.Flock > 10).OrderBy(s => s.Flock).First(); var who = r.Settle(0); for (int i = 0; i < 25; i++) { who.Take(Ware.Beast, 4); r.TurnOut(who, s.Centre, 4); }

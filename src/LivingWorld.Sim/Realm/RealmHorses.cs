@@ -19,6 +19,7 @@ public sealed partial class Market
 public sealed partial class Settler
 {
     /// <summary>A horse of their own, whether they are in the saddle, how well fed it is from 0 to 1, and what there is to tell about it.</summary>
+    Family? _led; internal Family Led => _led ??= new() { Id = -1 }; internal Family? LedOrNull => _led;
     public bool HasHorse { get; internal set; } public bool Riding { get; internal set; } public double HorseFed { get; internal set; } public string HorseWord { get; internal set; } = "";
     internal int RodeOn = -1;
     /// <summary>Whole days it has gone without water, whether it has drunk today, and where it was last seen to be.</summary>

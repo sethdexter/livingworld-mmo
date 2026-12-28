@@ -98,6 +98,7 @@ public partial class RealmMain
             }
         }
         if (h != null && _realm.AnimalsOf(h) is { Count: > 0 } mine) rows.Add(new("Your animals here, each one:\n[color=#998c75]" + _realm.TellsHerd(mine) + "[/color]"));
+        if (_realm.AnimalsWith(me) is { Count: > 0 } along) rows.Add(new("With you:\n[color=#998c75]" + _realm.TellsHerd(along) + "[/color]"));
         // Beasts, and what draws the cart.
         int rope = me.Has(Ware.Beast); string? no = rope > 0 && _realm.PlaceAt(at, 1000) is { } here ? _realm.NoGrass(me, here) : null; bool about = h != null && _realm.PlaceAt(at, 1000)?.Id == h.Place;
         if (rope > 0 || h is { } k && k.Beasts + k.Oxen > 0)

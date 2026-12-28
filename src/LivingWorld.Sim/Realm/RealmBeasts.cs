@@ -83,15 +83,36 @@ public sealed partial class Realm
     }
 
     /// <summary>A played person's animals at their holding, as they stand this moment: what they turned out or butchered today is already told.</summary>
-    public IReadOnlyList<Animal> AnimalsOf(Holding h) { Leave(h.Books); Come(h.Books, h.Place); return h.Books.Animals; }
+    public IReadOnlyList<Animal> AnimalsOf(Holding h) { Goes(h.Keeper); Leave(h.Books); Come(h.Books, h.Place); return h.Books.Animals; }
+    /// <summary>The animals a played person has with them: the horse, the ox before the cart, the beasts they lead.</summary>
+    public IReadOnlyList<Animal> AnimalsWith(Settler who) { Goes(who); if (who.LedOrNull is not { } led) return Array.Empty<Animal>(); Leave(led); Come(led, -1, false); return led.Animals; }
+    static (int, int, int) Counted(Family f) => ((int)f.Herd + (int)f.Stock[(int)Ware.Beast], f.Oxen, f.Horses + f.Foals.Count);
+    /// <summary>What a played person has with them is counted, and the very animals go between them and their land: the ox put before the cart is the ox that stood there.</summary>
+    void Goes(Settler who)
+    {
+        int stock = who.Has(Ware.Beast), ox = who.Hitched && !who.ByHand && !who.ByHorse ? 1 : 0, horse = who.HasHorse ? 1 : 0; if (stock + ox + horse == 0 && who.LedOrNull is not { Animals.Count: > 0 }) return;
+        var led = who.Led; led.Herd = stock; led.Oxen = ox; led.Horses = horse; if (HoldingOf(who) is not { } h) return;
+        Passes(led, h.Books); Passes(h.Books, led);
+    }
+    void Passes(Family from, Family to)
+    {
+        var (ws, wo, wh) = Counted(from); var (ts, to_, th) = Counted(to);
+        for (int k = 0; k < 3; k++)
+        {
+            Func<Animal, bool> which = k == 0 ? b => b.Kind != AnimalKind.Horse && !b.Yoked : k == 1 ? b => b.Yoked : b => b.Kind == AnimalKind.Horse;
+            int over = from.Herded.Count(which) - (k == 0 ? ws : k == 1 ? wo : wh), short_ = (k == 0 ? ts : k == 1 ? to_ : th) - to.Herded.Count(which);
+            for (; over > 0 && short_ > 0; over--, short_--) { int i = PickAnimal(from.Herded, which, young: false); to.Herded.Add(from.Herded[i]); from.Herded.RemoveAt(i); }
+        }
+    }
 
     static uint Mix(uint x) { x ^= x >> 16; x *= 0x7feb352d; x ^= x >> 15; x *= 0x846ca68b; x ^= x >> 16; return x; }
 
     /// <summary>Makes every herd's animals agree with what the day left it: first whatever left a herd, then whatever came to one, so that a beast sold today is the beast bought today.</summary>
     void BeastsTally()
     {
-        foreach (var f in Families) Leave(f); foreach (var h in _holdings) Leave(h.Books);
-        foreach (var f in Families) if (!f.Gone) Come(f); foreach (var h in _holdings) Come(h.Books, h.Place);
+        foreach (var w in _settlers) Goes(w);
+        foreach (var f in Families) Leave(f); foreach (var h in _holdings) Leave(h.Books); foreach (var w in _settlers) if (w.LedOrNull is { } led) Leave(led);
+        foreach (var f in Families) if (!f.Gone) Come(f); foreach (var h in _holdings) Come(h.Books, h.Place); foreach (var w in _settlers) if (w.LedOrNull is { } led) Come(led, -1, false);
         if (_pen is { Count: > 0 } pen) pen.RemoveAll(b => Day - b.Sold > PenDays);
     }
     static (int Stock, int Oxen, int Horses) Has(List<Animal> all) { int s = 0, o = 0, h = 0; foreach (var b in all) { if (b.Kind == AnimalKind.Horse) h++; else if (b.Yoked) o++; else s++; } return (s, o, h); }
@@ -99,8 +120,9 @@ public sealed partial class Realm
 
     void Leave(Family f)
     {
+        
         var all = f.Herded; if (all.Count == 0) { f.WasForSale = (int)f.Stock[(int)Ware.Beast]; return; }
-        if (f.Gone) { foreach (var b in all) ToPen(b); all.Clear(); return; }       // whoever took the herd over finds the same beasts
+        if (f.Gone && f.Id >= 0) { foreach (var b in all) ToPen(b); all.Clear(); return; }      // a played person's books have no members and are never gone       // whoever took the herd over finds the same beasts
         int forSale = (int)f.Stock[(int)Ware.Beast], stock = (int)f.Herd + forSale, sold = Math.Max(0, f.WasForSale - forSale); f.WasForSale = forSale; var (s, o, h) = Has(all);
         // Broken in, or turned out again: the same beast.
         for (; o > f.Oxen && s < stock; o--, s++) all.First(b => b.Yoked).Yoked = false;
@@ -115,16 +137,17 @@ public sealed partial class Realm
         return best;
     }
 
-    void Come(Family f, int place = -1)
+    /// <param name="here">False for what somebody has with them on the road: nothing is born into it, and whatever comes was bought.</param>
+    void Come(Family f, int place = -1, bool here = true)
     {
-        if (place < 0) place = f.Place; int stock = (int)f.Herd + (int)f.Stock[(int)Ware.Beast], horses = f.Horses + f.Foals.Count; if (stock + f.Oxen + horses == 0) return;
+        if (place < 0 && here) place = f.Place; int stock = (int)f.Herd + (int)f.Stock[(int)Ware.Beast], horses = f.Horses + f.Foals.Count; if (stock + f.Oxen + horses == 0) return;
         var all = f.Herded; var (s, o, h) = Has(all); if (s == stock && o == f.Oxen && h == horses) return; double sheep = place >= 0 && place < Places.Count ? Places[place].Sheep : 0.5;
         for (; o < f.Oxen && s > stock; o++, s--) { var ox = all[PickAnimal(all, b => b.Kind == AnimalKind.Cattle && !b.Yoked, young: true) is >= 0 and var i ? i : all.FindIndex(b => b.Kind != AnimalKind.Horse && !b.Yoked)]; ox.Yoked = true; ox.Kind = AnimalKind.Cattle; }
         for (; s < stock; s++)
         {
             // Bought today, if somebody here sold one today; else the young of a dam of theirs, in the months they come; else one that stood for sale; else from beyond the hills.
-            if (FromPen(b => b.Kind != AnimalKind.Horse && b.Sold == Day && b.Bred == place) is { } bought) { all.Add(bought); continue; }
-            var dams = Season <= 1 ? all.Where(b => b.Kind != AnimalKind.Horse && !b.Male && !b.Yoked && b.Years(Day) >= 2).ToList() : null;
+            if (FromPen(b => b.Kind != AnimalKind.Horse && b.Sold == Day && (!here || b.Bred == place)) is { } bought) { all.Add(bought); continue; }
+            var dams = here && Season <= 1 ? all.Where(b => b.Kind != AnimalKind.Horse && !b.Male && !b.Yoked && b.Years(Day) >= 2).ToList() : null;
             if (dams is { Count: > 0 }) { var dam = dams[(int)(Mix((uint)(_beastIds * 31 + Day)) % (uint)dams.Count)]; all.Add(New(dam.Kind, place, 0, dam.Id, all.FirstOrDefault(b => b.Kind == dam.Kind && b.Male && !b.Yoked && b.Years(Day) >= 2)?.Id ?? -1)); continue; }
             all.Add(FromPen(b => b.Kind != AnimalKind.Horse) ?? New(Mix((uint)_beastIds * 7 + 3) % 1000 < sheep * 1000 ? AnimalKind.Sheep : AnimalKind.Cattle, -1, -1));
         }
