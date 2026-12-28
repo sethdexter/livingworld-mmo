@@ -86,7 +86,8 @@ public sealed partial class Realm
     /// <summary>Coin that reaches somebody from beyond the hills. It is counted like what newcomers bring.</summary>
     public void Bring(Settler who, long coins) { if (coins <= 0) return; who.Pay(coins); CoinsBrought += coins; }
     public Settler Settle(long coins = 0) { var who = new Settler(); who.Pay(Math.Max(0, coins)); CoinsBrought += Math.Max(0, coins); _settlers.Add(who); return who; }
-    static void Know(Settler who, int family) { if (family >= 0) who._dealings[family] = who.DealingsWith(family) + 1; }
+    /// <summary>A dealing with a household: they know this one a little better, and its head and they have had a while of each other's company.</summary>
+    void Know(Settler who, int family) { if (family < 0) return; who._dealings[family] = who.DealingsWith(family) + 1; if (PersonOf(who) is { } me && Head(Families[family]) is { } head) Together(me, head); }
     public Settlement? PlaceAt(Point p, double within = 60) => Places.Where(s => s.Living && Map.Distance(s.Centre, p) < s.Streets.Reach + within).OrderBy(s => Map.Distance(s.Centre, p)).FirstOrDefault();
     /// <summary>The family that lives in a house, or -1.</summary>
     public int FamilyIn(int house) => house >= 0 && house < Houses.Count ? Houses[house].Household : -1;
@@ -261,7 +262,7 @@ public sealed partial class Realm
             var p = Souls[id]; if (_rng.Chance(Math.Min(1, who.DealingsWith(p.Family) / (double)Justice.KnowsWell) * (who.Hooded ? 1 - Justice.HoodHides : 1))) c.Knew.Add(id);
             if (p.Calling == Job.Guard) { guards++; c.Told.Add(place); if (c.Knew.Contains(id)) c.Named.Add(place); }
         }
-        _wrongs.Add(c); who.Touch(); return new(true, saw.Count == 0 ? "Nobody saw." : guards > 0 ? "A guard saw you." : saw.Count == 1 ? "Somebody saw you." : $"{saw.Count} people saw you.", coins, goods, saw.Count, guards);
+        _wrongs.Add(c); HeldAgainst(c); who.Touch(); return new(true, saw.Count == 0 ? "Nobody saw." : guards > 0 ? "A guard saw you." : saw.Count == 1 ? "Somebody saw you." : $"{saw.Count} people saw you.", coins, goods, saw.Count, guards);
     }
     internal Deed TakeGoods(Settler who, int victim, int count, List<int> saw)
     {
@@ -362,7 +363,7 @@ public sealed partial class Realm
     /// <summary>Whether a family will have nothing to do with a settler.</summary>
     public bool Shuns(Family f, Settler who)
     {
-        if (Grudge(f, who)) return true;
+        if (Grudge(f, who)) return true; if (PersonOf(who) is { } me && Head(f) is { } head && FeelingAbout(head, me.Id) < -Friend) return true;
         foreach (var c in _wrongs)
         {
             if (c.By != who || c.Settled) continue; if (c.Named.Contains(f.Place) && (!who.Hooded || who.DealingsWith(f.Id) >= Justice.KnowsWell)) return true;

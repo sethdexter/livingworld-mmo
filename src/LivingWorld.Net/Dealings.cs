@@ -263,7 +263,7 @@ sealed partial class Dealings
     Sheet? Person(int id)
     {
         if (id < 0 || id >= _realm.Souls.Count || _realm.Souls[id] is not { Alive: true, Clan: < 0, Family: >= 0 } p || _frames.Reach(id, Part, Now) is not { } there || Map.Distance(there, At) > HireBoard.Near) return null;
-        var (name, line, facts) = _frames.Describe(id);
+        var (name, line, facts) = _frames.Describe(id); if (_realm.ThinksOf(p, Me) is { } thinks) facts = facts.Append(thinks).ToArray();
         var f = _realm.Families[p.Family]; bool shuns = _realm.Shuns(f, Me);
         var lines = new List<Line>(); if (Alarm() is { } alarm) lines.Add(alarm);
         lines.Add(new("", new Knob("jobs", "Ask what people here want done", true), new Knob("beds", "Ask for a bed", true)));

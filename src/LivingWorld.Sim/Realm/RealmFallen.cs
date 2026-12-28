@@ -99,7 +99,7 @@ public sealed partial class Realm
         }
         // A killing takes the place of the blows it began with, for everybody who saw both. Whoever saw only the blows, or has heard of them, still knows of those.
         if (kind == CrimeKind.Killing) _wrongs.RemoveAll(o => o.Kind == CrimeKind.Blows && o.By == who && o.Harmed == harmed && Day - o.Day <= 1 && !o.Settled && !o.Forgiven && o.Complained.Count == 0 && (there && !who.Hooded || !o.HarmedSawFace) && o.Witnesses.All(saw.Contains));
-        _wrongs.Add(c); who.Touch(); return new(true, saw.Count == 0 ? "Nobody of the land saw." : guards > 0 ? "A guard saw you." : saw.Count == 1 ? "Somebody saw you." : $"{saw.Count} people saw you.", kind == CrimeKind.BreakingIn ? 0 : value, 0, saw.Count, guards);
+        _wrongs.Add(c); HeldAgainst(c); who.Touch(); return new(true, saw.Count == 0 ? "Nobody of the land saw." : guards > 0 ? "A guard saw you." : saw.Count == 1 ? "Somebody saw you." : $"{saw.Count} people saw you.", kind == CrimeKind.BreakingIn ? 0 : value, 0, saw.Count, guards);
     }
 
     /// <summary>Binds a wound with a bundle of herbs. False if there is no wound or no herbs.</summary>

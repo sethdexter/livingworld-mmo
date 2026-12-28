@@ -67,7 +67,8 @@ public sealed partial class Realm
             foreach (int i in s.Families)
             {
                 var g = Families[i]; if (g.Gone || g == f || g.Members.Count == 0) continue; double spare = g.Stock[(int)Ware.Grain] - Keep(g, Ware.Grain, Eats(g), g.Fields.Count > 0); if (spare < 1) continue;
-                bool kin = Kin(f, g); if (giver == null || kin && !near || kin == near && spare > most) { giver = g; most = spare; near = kin; }
+                if (Feels(g, f) < -Friend) continue;        // nobody trusts corn to a house they will not speak to
+                bool kin = Kin(f, g) || Feels(g, f) > Friend; if (giver == null || kin && !near || kin == near && spare > most) { giver = g; most = spare; near = kin; }
             }
             if (giver == null) break;
             double n = Math.Min(most, needs - got); giver.Stock[(int)Ware.Grain] -= (float)n; f.Stock[(int)Ware.Grain] += (float)n; got += n; SeedLent += n;

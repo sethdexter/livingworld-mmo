@@ -111,6 +111,10 @@ public sealed partial class Realm
     {
         if (!_rng.Chance(0.25 + 0.5 * p.Nature.Sociable)) return;
         var s = Places[f.Place]; Soul? match = null; double best = 0.15;
+        bool Fits(Soul q) => q.Alive && q.Family >= 0 && q.Family != f.Id && q.Woman != p.Woman && q.Spouse < 0 && q.Years(Day) is >= World.OfAge and <= 50 && Math.Abs(q.BornDay - p.BornDay) <= 9 * World.DaysPerYear && !(p.Mother >= 0 && (p.Mother == q.Mother || p.Mother == q.Id) || q.Mother == p.Id);
+        double Likes(Soul q) => Own(p.Seed, q.Seed, 51) * 0.7 + 0.3 * (1 - Math.Abs(p.Nature.Diligent - q.Nature.Diligent)) + 0.5 * FeelingAbout(p, q.Id);
+        // Whoever they already care for comes to mind before anybody they might chance to meet, and nobody courts where they bear a grudge.
+        if (p.Ties.Count > 0) foreach (var t in p.Tied) if (Souls[t.Who] is var q && Fits(q) && FeelingAbout(p, q.Id) > Friend && FeelingAbout(q, p.Id) >= 0 && Likes(q) is var likes && likes > best) { best = likes; match = q; }
         for (int i = 0; i < 6; i++)
         {
             // Mostly from the same place, now and then from wherever people trade.
@@ -119,9 +123,9 @@ public sealed partial class Realm
             var q = Souls[o.Members[_rng.Next(o.Members.Count)]];
             if (q.Woman == p.Woman || q.Spouse >= 0 || q.Years(Day) is < World.OfAge or > 50 || Math.Abs(q.BornDay - p.BornDay) > 9 * World.DaysPerYear) continue;
             if (p.Mother >= 0 && (p.Mother == q.Mother || p.Mother == q.Id) || q.Mother == p.Id) continue;
-            double likes = Own(p.Seed, q.Seed, 51) * 0.7 + 0.3 * (1 - Math.Abs(p.Nature.Diligent - q.Nature.Diligent)); if (likes > best) { best = likes; match = q; }
+            double likes = Likes(q); if (likes > best) { best = likes; match = q; }
         }
-        if (match == null || !_rng.Chance(best)) return;
+        if (match == null || !_rng.Chance(Math.Min(1, best))) return;
         var g = Families[match.Family]; p.Spouse = match.Id; match.Spouse = p.Id;
         bool pHeads = Adults(f) == 1, qHeads = Adults(g) == 1;
         if (pHeads || qHeads)

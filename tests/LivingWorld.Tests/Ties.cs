@@ -21,6 +21,13 @@ public class Ties
         if (best != null) Assert.True(r.FeelingAbout(a, best.Id) > Realm.Friend);
         // Deeds count too: by the sixth year somebody has been lent corn, or stood in a line with a neighbour, before anybody looked.
         var old = new Realm(new RealmOptions { Seed = 1 }); old.RunDays(6 * World.DaysPerYear); Assert.Contains(old.Souls, p => p.Alive && p.Ties.Count > 0);
+        // A played person is one of them: what a household's head comes to feel about them decides whether it will deal with them.
+        var who = old.Settle(1000); var f = old.Families.First(x => !x.Gone && x.Members.Count > 0 && old.Places[x.Place].Living); var head = old.Head(f)!;
+        if (old.PersonOf(who) is { } me && me.Family != f.Id)
+        {
+            Assert.Null(old.ThinksOf(head, who)); Assert.False(old.Shuns(f, who)); old.Moves(head, me.Id, 0.4); Assert.Equal("Counts you a friend", old.ThinksOf(head, who));
+            old.Moves(head, me.Id, -0.9); Assert.Equal("Will not speak to you", old.ThinksOf(head, who)); Assert.True(old.Shuns(f, who));
+        }
         System.Console.WriteLine($"TIES grown {grown} tied {tied.Count} friends {friends} foes {foes} ties {tied.Sum(p => p.Ties.Count)}");
     }
 }

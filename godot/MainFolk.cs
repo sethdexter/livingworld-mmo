@@ -439,7 +439,7 @@ public partial class RealmMain
         // A troll is only looked at, from as far as one can tell them apart: what it is, and what it is doing about you.
         if (_realm.Souls[id] is { Alive: true, Clan: >= 0 }) { if (_frames.Where(id, Part, _frame) is not { Indoors: false } seen || Map.Distance(seen.At, MyPoint) > TrollSeen + 2) return false; var (who, what, known) = _frames.Describe(id); title = who; note = $"[color=#998c75]{what}[/color]\n" + string.Join("\n", known); return true; }
         if (_realm.Souls[id] is not { Alive: true, Family: >= 0 } p || _frames.Reach(id, Part, _frame) is not { } there || Map.Distance(there, MyPoint) > HireBoard.Near) return false;
-        var (name, line, facts) = _frames.Describe(id); title = name; note = $"[color=#998c75]{line}[/color]\n" + string.Join("\n", facts);
+        var (name, line, facts) = _frames.Describe(id); if (_realm.ThinksOf(_realm.Souls[id], _self) is { } thinks) facts = facts.Append(thinks).ToArray(); title = name; note = $"[color=#998c75]{line}[/color]\n" + string.Join("\n", facts);
         rows.Add(new("", ("folk:jobs", "Ask what people here want done", true), ("folk:beds", "Ask for a bed", true)));
         if (_realm.Shuns(_realm.Families[p.Family], _self!)) { note += "\nThey want nothing to do with you."; Owed(_realm.Families[p.Family], rows); } else if (_realm.TakesFrom(_self!, id)) _box = LivingWorld.Net.Box.With(_realm, _self!, p.Family, _swap, MyPoint);
         rows.Add(new("[color=#998c75]Against the law, if anybody sees and tells:[/color]", ($"folk:rob:{id}", "Demand their purse", true), ($"folk:kill:{id}", "Kill them", true)));

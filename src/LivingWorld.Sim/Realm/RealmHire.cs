@@ -34,7 +34,7 @@ public sealed partial class Realm
             foreach (var need in needs.OrderByDescending(n => n.Worth))
             {
                 int i = -1; double best = double.MaxValue;
-                for (int k = 0; k < idle.Count; k++) if (idle[k].P is var who && who.Family != need.F.Id && (need.By == null || !Shuns(Families[who.Family], need.By.Keeper)) && idle[k].Ask / Trusted(who, need) is var dear && dear < best) { best = dear; i = k; }
+                for (int k = 0; k < idle.Count; k++) if (idle[k].P is var who && who.Family != need.F.Id && (need.By == null || !Shuns(Families[who.Family], need.By.Keeper)) && (need.By != null && PersonOf(need.By.Keeper) is { } boss ? FeelingAbout(who, boss.Id) : Feels(Families[who.Family], need.F)) is var feels && feels > -Friend && idle[k].Ask / Trusted(who, need) * (1 - 0.3 * feels) is var dear && dear < best) { best = dear; i = k; }
                 if (i < 0) continue; var (p, ask) = idle[i];
                 // They meet somewhere between what the one wants and what it is worth to the other.
                 long pay = (long)Math.Ceiling(ask + 0.25 * Math.Max(0, need.Worth - ask)); if (need.Worth < ask || need.F.Coins < pay) continue;

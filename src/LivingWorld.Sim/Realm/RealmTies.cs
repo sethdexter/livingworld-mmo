@@ -50,6 +50,15 @@ public sealed partial class Realm
         }
         var tie = ties[i]; tie.Feeling = (float)Math.Clamp(Faded(tie) + by, -1, 1); tie.Day = Day;
     }
+    /// <summary>A wrong is held against whoever did it by everybody who knew them at it, and most by the one it was done to.</summary>
+    void HeldAgainst(Wrong c)
+    {
+        if (PersonOf(c.By) is not { } did) return; foreach (int id in c.Knew) if (id != did.Id) Moves(Souls[id], did.Id, id == c.Victim ? -0.5 : -0.15);
+    }
+    /// <summary>What somebody of the land thinks of a played person, in a few words, or null when it is nothing either way.</summary>
+    public string? ThinksOf(Soul p, Settler who) => PersonOf(who) is not { } me || me == p ? null : FeelingAbout(p, me.Id) switch { > Friend => "Counts you a friend", > 0.1 => "Thinks well of you", < -Friend => "Will not speak to you", < -0.1 => "Does not care for you", _ => null };
+    /// <summary>What the head of one household feels about the head of another; nothing where either has none.</summary>
+    double Feels(Family a, Family about) => a != about && Head(a) is { } x && Head(about) is { } y ? FeelingAbout(x, y.Id) : 0;
     /// <summary>What one household did moves what the head of another feels about its head: a deed counts whoever's nature it was done by.</summary>
     void Deed(Family felt, Family about, double by) { if (felt != about && Head(felt) is { } a && Head(about) is { } b) Moves(a, b.Id, by); }
     /// <summary>Corn given on trust and still owed after a whole year is held against whoever owes it, each year again.</summary>
