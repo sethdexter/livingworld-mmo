@@ -202,6 +202,12 @@ public sealed class Lots
         new("boat_rowing", "Rowing boat", "Street", Fit.Loose, Role.Thing, Planks: 10),
         new("notice_board", "Notice board", "Street", Fit.Loose, Role.Thing, Planks: 3),
         new("hanging_sign", "Hanging sign", "Street", Fit.Edge, Role.Ledge, Planks: 1, Lift: 2.5f),
+        new("sign_loaf", "Sign with a loaf", "Street", Fit.Edge, Role.Ledge, Planks: 1, Lift: 2.5f),
+        new("sign_hammer", "Sign with a hammer", "Street", Fit.Edge, Role.Ledge, Planks: 1, Lift: 2.5f),
+        new("sign_boot", "Sign with a boot", "Street", Fit.Edge, Role.Ledge, Planks: 1, Lift: 2.5f),
+        new("sign_shears", "Sign with shears", "Street", Fit.Edge, Role.Ledge, Planks: 1, Lift: 2.5f),
+        new("sign_cup", "Sign with a cup", "Street", Fit.Edge, Role.Ledge, Planks: 1, Lift: 2.5f),
+        new("sign_book", "Sign with a book", "Street", Fit.Edge, Role.Ledge, Planks: 1, Lift: 2.5f),
 
         new("partition_timber", "Inside wall", "Indoors", Fit.Edge, Role.Wall, Planks: 3),
         new("partition_timber_door", "Inside wall, doorway", "Indoors", Fit.Edge, Role.Wall, Planks: 3),

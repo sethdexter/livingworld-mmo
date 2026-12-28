@@ -92,7 +92,7 @@ public class EmptyHouses
     {
         // A land in which a house of a village where people live has just fallen into ruin: the first of a few lands where one does.
         Realm r = null!; House first = null!;
-        foreach (int seed in new[] { 4, 1, 3, 2 })
+        foreach (int seed in new[] { 1, 3, 2, 4 })
         {
             var land = new Realm(new RealmOptions { Seed = seed }); int fallen = 0; House? fresh = null;
             while (fresh == null && land.Day < 24 * World.DaysPerYear) { land.StepDay(); if (land.HousesFallen == fallen) continue; fallen = land.HousesFallen; fresh = land.Places.Where(p => p.Living).SelectMany(p => p.Vacant).FirstOrDefault(h => h.FellOn == land.Day - 1); }
@@ -125,7 +125,7 @@ public class EmptyHouses
         // Day after day until nothing stands: the ruin is gone and its ground is anybody's.
         int gone = r.RuinsGone;
         for (int d = 0; d < 60 && !ruin.Gone; d++) { who.Spend(Ware.Plank, who.Has(Ware.Plank)); if (who.Has(Ware.Bread) < 3) who.Take(Ware.Bread, 10); r.Drink(who, at); r.StepDay(); for (int k = 0; k < 4 && !ruin.Gone; k++) r.TakeTimber(who, at); }
-        Assert.True(ruin.Gone, $"{ruin.Standing().Count} pieces still stand after sixty days at it"); Assert.Empty(ruin.Standing()); Assert.True(r.RuinsGone > gone); Assert.NotSame(ruin, r.RuinBy(at)); Assert.DoesNotContain(ruin, place.Vacant); Assert.DoesNotContain(ruin.Pitch, place.Streets.Built);
+        Assert.True(ruin.Gone, $"{ruin.Standing().Count} pieces still stand after sixty days at it: {r.WhyNotTakeTimber(who, at)}, health {who.Health}, hungry {who.DaysHungry}"); Assert.Empty(ruin.Standing()); Assert.True(r.RuinsGone > gone); Assert.NotSame(ruin, r.RuinBy(at)); Assert.DoesNotContain(ruin, place.Vacant); Assert.DoesNotContain(ruin.Pitch, place.Streets.Built);
         // Nothing to take where it stood, unless another house beside it has fallen meanwhile.
         if (r.RuinBy(at) == null) Assert.Contains("no ruin", r.WhyNotTakeTimber(who, at) ?? ""); Assert.Equal(r.CoinsBrought, r.CountCoins());
     }

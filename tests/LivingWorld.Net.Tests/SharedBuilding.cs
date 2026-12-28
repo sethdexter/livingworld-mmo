@@ -349,7 +349,7 @@ public class SharedBuilding
     [Fact]
     public void WhatPeoplePullDownComesOffForEverybodyAndLiesThere()
     {
-        for (int seed = 1; seed <= 6; seed++)
+        for (int seed = 1; seed <= 16; seed++)
         {
             using var host = new Host(new HostOptions { Port = 0, Seed = seed, Years = 2, SecondsPerHour = 600 }); using var a = new Visit("127.0.0.1", host.Port); using var b = new Visit("127.0.0.1", host.Port); var both = new[] { a, b }; Assert.True(Until(host, both, () => Met(host, a, b), 60)); var r = host.Realm; var ann = r.Settlers[a.Me - 1];
             List<Point> Ring(Point home, int far) { var all = new List<Point>(); double cx = Math.Floor(home.X / 2) * 2 + 1, cy = Math.Floor(home.Y / 2) * 2 + 1; for (int y = -far; y <= far; y++) for (int x = -far; x <= far; x++) if (Math.Max(Math.Abs(x), Math.Abs(y)) == far && new Point(cx + 2 * x, cy + 2 * y) is var p && r.WhyNotBuild(ann, p) == null) all.Add(p); return all; }

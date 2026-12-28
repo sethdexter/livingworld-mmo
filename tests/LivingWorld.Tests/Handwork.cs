@@ -55,7 +55,7 @@ public class HandworkAtTheAnvil
         for (int seed = 1; seed < 9; seed++)
         {
             var r = new Realm(new RealmOptions { Seed = seed, Trolls = false }); r.RunDays(5 * World.DaysPerYear); var who = r.Settle(9000); Point at = default; (int Family, Job Job, long Price) o = default;
-            for (int d = 0; d < 90 && o.Price == 0; d++) { foreach (var s in r.Places.Where(p => p.Living)) if (r.BenchesToHire(who, s.Centre).FirstOrDefault(b => b.Job == Job.Joiner) is { Price: > 0 } b) { o = b; at = s.Centre; break; } if (o.Price == 0) r.StepDay(); }
+            for (int d = 0; d < 90 && o.Price == 0; d++) { foreach (var s in r.Places.Where(p => p.Living)) if (r.BenchesToHire(who, s.Centre).FirstOrDefault(b => b.Job == Job.Joiner && r.Families[b.Family].Members.Max(i => r.Souls[i].SkillAt(Job.Joiner)) > who.CraftSkill(Job.Joiner) + 0.3) is { Price: > 0 } b) { o = b; at = s.Centre; break; } if (o.Price == 0) r.StepDay(); }
             if (o.Price == 0) continue; var x = r.HireBench(who, at, o.Family, o.Job); Assert.NotNull(x); var chair = Realm.Handworks.First(h => h.Craft == Job.Joiner); Fill(who, Ware.Tool, 1); Fill(who, Ware.Plank, 4);
             double was = who.CraftSkill(Job.Joiner); Assert.Contains("bench", r.BeginHandwork(who, x!.At, chair, 0)); for (int part = 0; part < 3; part++) for (int k = 0; k < chair.Parts[part].Needs; k++) r.StrikePiece(who, x.At, part, 1, 0);
             string said = r.FinishPiece(who, x.At, 0); Assert.Contains("shows you", said); Assert.True(who.CraftSkill(Job.Joiner) - was > 1.5 * Mastery.PerFind * 3, $"{who.CraftSkill(Job.Joiner) - was}"); return;

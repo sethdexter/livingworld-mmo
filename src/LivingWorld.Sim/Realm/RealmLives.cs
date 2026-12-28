@@ -257,6 +257,7 @@ public sealed partial class Realm
         else if (first == Job.None && p.Calling is not (Job.None or Job.Farmer) && p.Hire > now * 1.2 && !tied) { Word(p, f, s, p.Calling, -1); p.Restive = 0; s.Market.Hands[(int)p.Calling]--; p.Calling = Job.None; p.SinceDay = Day; s.Market.Hands[(int)Job.None]++; }
         p.Spare = simple != p.Calling ? simple : second;
         if (f.Home is { Complete: true } h && Day - p.SinceDay > 40 && Callings.Of(p.Calling)?.Bench != null && (Callings.Of(p.Calling)!.Kit.Length == 0 || f.GearFor(p.Calling) != null) && h.Design.Trade != p.Calling && !f.Members.Exists(i => Souls[i].Calling == h.Design.Trade)) h.Redraw(h.Design with { Trade = p.Calling });
+        SignOver(p, f, s);
     }
 
     // ---- where to live ----

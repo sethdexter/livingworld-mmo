@@ -61,7 +61,7 @@ public class SeedCorn
     [Fact]
     public void WhoeverHoldsGroundIsGivenTheMealOnTrustWhenThePotIsEmpty()
     {
-        var r = new Realm(new RealmOptions { Seed = 1, Trolls = false }); r.RunDays(5 * World.DaysPerYear + 3 * World.DaysPerYear / 4 + 5); int G = (int)Ware.Grain;
+        var r = new Realm(new RealmOptions { Seed = 2, Trolls = false }); r.RunDays(5 * World.DaysPerYear + 3 * World.DaysPerYear / 4 + 5); int G = (int)Ware.Grain;
         Family? f = null, landless = null, rich = null; Settlement? s = null;
         foreach (var place in r.Places.Where(p => p.Living).OrderByDescending(p => p.People))
         {

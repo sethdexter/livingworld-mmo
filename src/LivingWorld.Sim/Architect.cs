@@ -12,8 +12,9 @@ public readonly record struct Needs(int Seed, int People, Job Trade, long Purse)
 /// the same house, and a house that is added to keeps every piece the old and the new drawing share.
 /// </summary>
 /// <param name="Left">The left wall, in cells from the middle of the plot.</param>
+/// <param name="Sign">The trade whose sign hangs over the street, or none. Not always the one whose bench is drawn: a household can follow several.</param>
 /// <param name="Comfort">0 for the bare shell of a hut, 1 for a decent home, 2 for a fine one.</param>
-public readonly record struct Design(int Seed, int Left, int Wide, int Storeys, Behind Behind, int BackWide, Walling Ground, bool Slate, bool Hipped, int Comfort, Job Trade, int Beds)
+public readonly record struct Design(int Seed, int Left, int Wide, int Storeys, Behind Behind, int BackWide, Walling Ground, bool Slate, bool Hipped, int Comfort, Job Trade, int Beds, Job Sign = Job.None)
 {
     public bool Drawn => Wide > 0;
 }
@@ -147,6 +148,12 @@ public static class Architect
     {
         Job.Smith => "anvil", Job.Carter or Job.Builder or Job.Woodcutter => "workbench", Job.Healer => "herb_rack", Job.Miner => "mason_bench", Job.Baker => "table", _ => Callings.Of(trade)?.Bench
     };
+    /// <summary>The sign a trade hangs out, or null for one that has nothing to sell at its own door. A trade the kit has no picture for hangs a plain board.</summary>
+    public static string? SignFor(Job trade) => trade switch
+    {
+        Job.Baker or Job.Miller => "sign_loaf", Job.Smith or Job.Joiner => "sign_hammer", Job.Shoemaker => "sign_boot", Job.Tailor or Job.Weaver => "sign_shears",
+        Job.Innkeeper or Job.Brewer => "sign_cup", Job.Scribe => "sign_book", Job.Butcher or Job.Potter or Job.Tanner or Job.Chandler or Job.Healer or Job.Grocer or Job.Sawyer => "hanging_sign", _ => null
+    };
     static bool NeedsBench(in Design d) => BenchFor(d.Trade) != null && BedCells(d).Count > 1;
 
     // ---- every piece ----
@@ -159,7 +166,7 @@ public static class Architect
     public static double Cost(in Design d)
     {
         // Its look changes little, so houses of one shape share a price.
-        var shape = d with { Seed = 0, Left = 0, Hipped = false, Trade = Job.None, Beds = 1 };
+        var shape = d with { Seed = 0, Left = 0, Hipped = false, Trade = Job.None, Beds = 1, Sign = Job.None };
         if (shape.Wide + shape.Left > 2) shape = shape with { Left = -2 };
         return Costs.GetOrAdd(shape, s =>
         {
@@ -280,6 +287,7 @@ public static class Architect
         for (int i = 0; i < d.Beds && next < cells.Count; i++) { var (c, r, s) = cells[next++]; Put("bed", X(c) + (r == 1 ? 0.25f : 0), Z(r), s, r % 2 == 0 ? 4 : 0); }
         if (BenchFor(d.Trade) is { } bench && next < cells.Count) { var (c, r, s) = cells[^1]; Put(bench, X(c), Z(r) - 0.25f, s); }
         if (d.Storeys > 1 && door != 0) { Put("barrel", left + 0.5f, Middle + 0.5f, 0); Put("sack", left + 0.5f, Middle + 1.25f, 0); if (fine) Put("crate", left + 1.25f, Middle + 1.5f, 0); }
+        if (SignFor(d.Sign) is { } sign) Put(sign, X(1 - door), Front + Out, 0);        // beside the door, clear of a porch
         // The first piece staked out a lot of its own, wherever it fell; a house is measured from the middle of its plot.
         return lots.All.SelectMany(lot => lot.Pieces.Select(p => p with { X = p.X + lot.X, Z = p.Z + lot.Z })).ToArray();
     }
