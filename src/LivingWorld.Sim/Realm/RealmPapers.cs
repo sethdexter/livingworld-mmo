@@ -17,6 +17,8 @@ public sealed class Paper
     public int Wills = -1, Life, HeirLife;
     /// <summary>If it is a slip on a stall: the ware it releases to its bearer (-1 if it is no slip), how many, and the stall's number.</summary>
     public int Releases = -1, Count, Stall;
+    /// <summary>If it is a pass: the place it lets a stranger go about, plus one (0 if it is no pass). A guard's hand is minus two, less the guard's number.</summary>
+    public int Pass;
     public bool Forged => Writer != Hand;
 }
 
@@ -38,7 +40,7 @@ public sealed partial class Realm
     public const int PapersAtMost = 12, PaperHolds = 200;
     /// <summary>How well somebody copies a hand, and how sharp their eye for a copy is, by what they have written.</summary>
     public static double HandOf(int penned) => Math.Min(0.95, 0.2 + 0.05 * penned);
-    string Called(int settler) => settler >= 0 && settler < _settlers.Count && PersonOf(_settlers[settler]) is { } p ? p.Name : "somebody";
+    string Called(int settler) => settler <= -2 && -2 - settler < Souls.Count ? Souls[-2 - settler].Name : settler >= 0 && settler < _settlers.Count && PersonOf(_settlers[settler]) is { } p ? p.Name : "somebody";
 
     /// <summary>Writes a paper. In another's hand it needs a true paper of theirs to copy from, carried.</summary>
     public Spell Write(Settler who, string text, Paper? copying = null)
@@ -113,4 +115,52 @@ public sealed partial class Realm
         double copied = Math.Min(doubtful.Forged ? doubtful.Skill : 1, sample.Forged ? sample.Skill : 1);
         return doubtful.Writer != sample.Writer && (SeesThrough(reader, doubtful) || SeesThrough(reader, sample) || (float)(HandOf(reader.Penned) + SampleHelps) > (float)copied) ? "Side by side they are not the same hand. One of them was copied; which, the papers do not say." : "Side by side they are the same hand, as far as you can tell.";
     }
+
+    // ---- a village's own rule: strangers pay a toll and carry a pass ----
+
+    /// <summary>What a pass costs, how many days it is good for, and how afraid a place must be before its guards ask for one.</summary>
+    public const long Toll = 20; public const int PassDays = 10; public const double AsksPassesAbove = 0.5;
+    /// <summary>
+    /// Nobody decrees it. Where a place has been robbed or fears what is outside it, its guards take to stopping whoever is not of the
+    /// place, and stop again when the fear has gone. This is what that guard would ask of them just now, if anything.
+    /// </summary>
+    public long? TollAsked(Settler who, int guard)
+    {
+        if (!_settlers.Contains(who) || guard < 0 || guard >= Souls.Count || Souls[guard] is not { Alive: true, Calling: Job.Guard, Family: >= 0 } g) return null; int place = Families[g.Family].Place;
+        return FearOfStrangers(Places[place]) > AsksPassesAbove && !(PersonOf(who) is { Family: >= 0 } me && Families[me.Family].Place == place) && who.PassSeen != Day + 1 ? Toll : null;
+    }
+    /// <summary>The newest pass they carry for a place that has not run out.</summary>
+    public Paper? PassFor(Settler who, int place) => who.Papers.Where(p => p.Pass == place + 1 && Day - p.Day <= PassDays).OrderByDescending(p => p.Day).FirstOrDefault();
+    /// <summary>Pays a guard the toll. The guard writes the pass, and the coins go to the guard's household.</summary>
+    public Spell BuyPass(Settler who, int guard)
+    {
+        if (TollAsked(who, guard) is not { } toll) return new(false, "Nobody asks a toll of you here."); if (who.Papers.Count >= PapersAtMost) return new(false, "You carry as many papers as you can keep in order."); if (who.Coins < toll) return new(false, $"The toll is {toll:N0} coins. You have not got it.");
+        var g = Souls[guard]; int place = Families[g.Family].Place; who.Pay(-toll); Families[g.Family].Coins += toll;
+        who.TakePaper(new Paper { Id = ++_paperIds, Day = Day, Text = $"Let the bearer go about {Places[place].Name} for {PassDays} days. {g.Name}", Writer = -2 - guard, Hand = -2 - guard, Pass = place + 1, Skill = 1 }); who.Touch();
+        return new(true, $"You pay {toll:N0} coins. {g.Name} writes you a pass, good for {PassDays} days.");
+    }
+    /// <summary>Writes another pass like one carried, dated today, in the guard's hand as well as the writer can.</summary>
+    public Spell ForgePass(Settler who, int id)
+    {
+        if (!_settlers.Contains(who) || who.Papers.FirstOrDefault(p => p.Id == id) is not { Pass: > 0 } like) return new(false, "You have no such pass."); if (who.Papers.Count >= PapersAtMost) return new(false, "You carry as many papers as you can keep in order.");
+        if (!who.Spend(Ware.Cloth, 1)) return new(false, "You have nothing to write on. A length of cloth makes a sheet.");
+        who.TakePaper(new Paper { Id = ++_paperIds, Day = Day, Text = like.Text, Writer = _settlers.IndexOf(who), Hand = like.Hand, Pass = like.Pass, Skill = (float)Math.Min(HandOf(who.Penned), like.Forged ? like.Skill : 1) }); who.Penned++; who.Touch();
+        return new(true, $"You write out another in {Called(like.Hand)}'s hand, as well as you can.");
+    }
+    /// <summary>
+    /// A guard who asked has waited long enough. A good pass, true or well copied, and they are left alone for the day. A poor copy is
+    /// kept and held against them; so is having none.
+    /// </summary>
+    public Spell ShowPass(Settler who, int guard)
+    {
+        if (TollAsked(who, guard) is not { } toll) return new(true, ""); var g = Souls[guard]; int place = Families[g.Family].Place; who.PassSeen = Day + 1; who.Touch();
+        if (PassFor(who, place) is not { } pass) { Wronged(CrimeKind.Theft, who, guard, toll, 0, 0, new List<int> { guard }); return new(false, "No pass and no toll paid. That will be held against you."); }
+        if (!pass.Forged || pass.Skill > ClerkSees) return new(true, "That is in order. Go on.");
+        who.DropPaper(pass); Wronged(CrimeKind.Theft, who, guard, toll, 0, 0, new List<int> { guard }); return new(false, "This is no guard's hand. I will keep it, and remember you.");
+    }
+}
+public sealed partial class Settler
+{
+    /// <summary>The day, plus one, a guard last looked at their pass or found them without one: they are not stopped twice in a day.</summary>
+    public int PassSeen { get; internal set; }
 }

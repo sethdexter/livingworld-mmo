@@ -31,9 +31,28 @@ public sealed partial class Host
                 if (k.Step == 0 && k.Seen >= k.Since + Duel.AsksAfter) { k.Step = 1; Says(w.Id, at, "Who's there?", 1); }
                 else if (k.Step == 1 && k.Seen >= k.Since + Duel.CallsAfter) { k.Step = 2; wary.Add(w.Id); Says(w.Id, at, "You there! What are you creeping about for?", 2); Fetches(g, at, k.At); }
             }
-            g.Deals.Watched = wary;
+            g.Deals.Watched = wary; Stops(g);
         }
         foreach (var gone in _watch.Where(x => _time > x.Value.Seen + Duel.LooksAway).Select(x => x.Key).ToList()) _watch.Remove(gone);
+    }
+    /// <summary>When each player was last asked for a pass, and by whom.</summary>
+    readonly Dictionary<int, (double Since, int Guard)> _stopped = new();
+    /// <summary>
+    /// Where a place has grown afraid of strangers, a guard who sees one near asks for their pass, gives them time to find it or to pay
+    /// the toll, and then looks at what they have.
+    /// </summary>
+    void Stops(Guest g)
+    {
+        var realm = _frames.Realm; var me = g.Deals.Me; if (g.Brawl.Rooted(_time)) return;
+        if (_stopped.TryGetValue(g.Who, out var s)) { if (_time < s.Since + Duel.PassWait) return; _stopped.Remove(g.Who); if (realm.ShowPass(me, s.Guard) is { Say.Length: > 0 } seen && _frames.Where(s.Guard, _part, _now) is { } by) Says(s.Guard, by.At, seen.Say, 1); return; }
+        for (int i = 0; i < _now.Count; i++)
+        {
+            ref readonly var w = ref _now.Walkers[i]; if (w.Look != Look.Guard || realm.TollAsked(me, w.Id) == null || !w.At(_part, out var at, out _, out _) || Map.Distance(at, g.At) > Duel.StopsWithin || !_frames.Notices(in w, _part, g.At, _now.Hour, Stir.Plain)) continue;
+            var place = realm.Families[realm.Souls[w.Id].Family].Place;
+            if (realm.PassFor(me, place) != null) { if (realm.ShowPass(me, w.Id) is { Say.Length: > 0 } seen) Says(w.Id, at, seen.Say, 1); }
+            else { _stopped[g.Who] = (_time, w.Id); Says(w.Id, at, "You are not of this place. There is a toll on strangers: pay it to me for a pass, and be quick.", 1); }
+            return;
+        }
     }
     /// <summary>Guards in earshot of a shout come over to look at where the trouble was seen.</summary>
     void Fetches(Guest g, Point shout, Point seen)

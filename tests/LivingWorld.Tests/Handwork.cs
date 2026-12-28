@@ -230,3 +230,23 @@ public class SightAndHearing
         Assert.True(frames.Notices(in w, 1, Off(Math.PI, 4), 12, Stir.Plain)); Assert.False(frames.Notices(in w, 1, Off(Math.PI, 4), 12, Stir.Soft)); Assert.False(frames.Notices(in w, 1, Off(0, 7), 23, Stir.Soft) && !frames.Notices(in w, 1, Off(0, 7), 23, Stir.Plain));
     }
 }
+
+/// <summary>A place afraid of strangers has its guards ask a toll; the pass is a paper, and a poor copy of one is caught.</summary>
+public class Passes
+{
+    [Fact]
+    public void AFrightenedPlaceAsksStrangersForAPassAndAPoorCopyIsKept()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); var ann = r.Settle(100); var bob = r.Settle(0);
+        var g = r.Souls.First(p => p is { Alive: true, Clan: < 0, Family: >= 0 } && p.Years(r.Day) > 20 && !(r.PersonOf(ann) is { Family: >= 0 } a && r.Families[a.Family].Place == r.Families[p.Family].Place)); var place = r.Places[r.Families[g.Family].Place];
+        var calling = typeof(Soul).GetMember("Calling")[0]; if (calling is System.Reflection.PropertyInfo prop) prop.SetValue(g, Job.Guard); else ((System.Reflection.FieldInfo)calling).SetValue(g, Job.Guard);
+        Assert.Null(r.TollAsked(ann, g.Id)); place.Dread = 0.9; Assert.Equal(Realm.Toll, r.TollAsked(ann, g.Id));
+        // Paid for, the pass is good and she is left alone for the day.
+        long had = r.Families[g.Family].Coins; Assert.True(r.BuyPass(ann, g.Id).Done); Assert.Equal(100 - Realm.Toll, ann.Coins); Assert.Equal(had + Realm.Toll, r.Families[g.Family].Coins); var pass = r.PassFor(ann, place.Id)!; Assert.False(pass.Forged);
+        // A first copy by an unpractised hand is caught, kept and held against its bearer.
+        ann.Take(Ware.Cloth, 1); Assert.True(r.ForgePass(ann, pass.Id).Done); var copy = ann.Papers.Last(); Assert.True(copy.Forged); Assert.True(r.HandPaper(ann, bob, copy.Id));
+        int wrongs = r.Wrongs.Count; Assert.True(r.ShowPass(ann, g.Id).Done); Assert.Null(r.TollAsked(ann, g.Id)); Assert.Equal(wrongs, r.Wrongs.Count);
+        if (r.PersonOf(bob) is { Family: >= 0 } b && r.Families[b.Family].Place == place.Id) return;   // he was born there: nobody stops him
+        Assert.False(r.ShowPass(bob, g.Id).Done); Assert.Equal(wrongs + 1, r.Wrongs.Count); Assert.Empty(bob.Papers);
+    }
+}

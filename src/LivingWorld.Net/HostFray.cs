@@ -42,7 +42,7 @@ public static class Duel
     /// <summary>How long somebody creeping is looked at before they are asked who is there, and before they are called out; how near a watcher keeps them in view; and how long unseen before it is let go.</summary>
     public const double AsksAfter = 3, CallsAfter = 8, KeepsWatch = 12, LooksAway = 20;
     /// <summary>How far off a guard hears somebody call out, and how long they stay to look.</summary>
-    public const double GuardHears = 40, GuardLooks = 45;
+    public const double GuardHears = 40, GuardLooks = 45, PassWait = 30, StopsWithin = 10;
     /// <summary>Real seconds in the stocks for each day of gaol: nobody sits in front of a black screen for hours.</summary>
     public const double StocksADay = 30;
 }
