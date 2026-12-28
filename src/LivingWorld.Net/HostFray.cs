@@ -366,7 +366,7 @@ public sealed partial class Host
     /// <summary>Anybody near can cut somebody loose who is bound.</summary>
     string CutsLoose(Guest by, int id)
     {
-        if (_guests.Values.FirstOrDefault(o => o.Id == id) is not { } g || g == by || !g.Brawl.Roped || g.Brawl.HeldUntil <= _time || Map.Distance(g.At, by.At) > Realm.HandsReach) return "They are not bound.";
+        if (_guests.Values.FirstOrDefault(o => o.Id == id) is not { } g || g == by || !g.Brawl.Roped || g.Brawl.HeldUntil <= _time || Map.Distance(g.At, by.At) > Realm.HandsReach || Math.Abs(g.Up - by.Up) > 1 || !Between(by.At, g.At)) return "They are not bound.";
         g.Brawl.HeldUntil = 0; g.Brawl.Roped = false; Tell(g, Blow.Freed); g.Deals.Say("Somebody cuts you loose."); return "You cut them loose.";
     }
     string Finish(Guest by, Settler victim)

@@ -17,7 +17,7 @@ public sealed partial class Settler
     /// <summary>The player they have asked to marry them, until that one asks them too.</summary>
     public Settler? Asked { get; internal set; }
     public string DeathWord { get; internal set; } = "";
-    internal void Afresh() { Crafts.Clear(); Arms.Clear(); WoundedUntil = 0; WoundCare = 0; Sore = LivingWorld.Sim.Wound.None; LostLimbs = 0; BledNights = 0; Armour = Armour.None; ArmourLeft = 0; Arrows = 0; Bleeds = Splinted = false; DaysHungry = 0; Fed = 2; ComeRound(); Mends(100); }
+    internal void Afresh() { PassesFor = 0; DressedAs = Job.None; Crafts.Clear(); Arms.Clear(); WoundedUntil = 0; WoundCare = 0; Sore = LivingWorld.Sim.Wound.None; LostLimbs = 0; BledNights = 0; Armour = Armour.None; ArmourLeft = 0; Arrows = 0; Bleeds = Splinted = false; DaysHungry = 0; Fed = 2; ComeRound(); Mends(100); }
 }
 
 public sealed partial class Realm

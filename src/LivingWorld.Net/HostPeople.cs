@@ -13,16 +13,16 @@ public sealed partial class Host
     /// <summary>What everybody new comes with. Counted as brought into the land, like what any newcomer brings.</summary>
     public const long NewcomersCoins = 500;
     /// <summary>A player who has been here before: which of the land's settlers they are, where they stood, and the real seconds they still had to stand in the stocks.</summary>
-    internal sealed record Known(int Who, double X, double Y, double Stocks = 0);
+    internal sealed record Known(int Who, double X, double Y, double Stocks = 0, bool Roped = false);
     internal static string Hidden(string secret) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
 
     Guest Enter(NetPeer peer, int id)
     {
-        string secret = _knocked[peer].Who!; Settler who; Point at; double stocks = 0; string woke = "";
+        string secret = _knocked[peer].Who!; Settler who; Point at; double stocks = 0; bool roped = false; string woke = "";
         lock (_gate)
         {
             // A land put back from an older copy may not know somebody any more. They begin again.
-            if (_known.TryGetValue(secret, out var k) && k.Who < Realm.Settlers.Count) { who = Realm.Settlers[k.Who]; at = new Point(k.X, k.Y); stocks = k.Stocks; }
+            if (_known.TryGetValue(secret, out var k) && k.Who < Realm.Settlers.Count) { who = Realm.Settlers[k.Who]; at = new Point(k.X, k.Y); stocks = k.Stocks; roped = k.Roped && stocks > 0; }
             else if (_o.Kin && Realm.SettleAsChild() is { } born) { who = born; at = Clear(Realm.HomeOf(Realm.KinOf(born)!)); }
             else { who = Realm.Settle(_o.Kin ? 0 : NewcomersCoins); at = Arrival(); }
             // They wake where their body lies, which may not be where they lay down, and hear what befell it.
@@ -31,7 +31,7 @@ public sealed partial class Host
             if (Realm.LivedOn(who) is { } lived) { at = Clear(_frames.Where(lived.Id, _part, _now)?.At ?? (Realm.KinOf(who) is { } kin ? Realm.HomeOf(kin) : at)); woke = (woke + " " + Realm.TakeUp(who)).Trim(); }
             who.Lodges = false; who.ComeRound();       // if they left while they lay there
         }
-        int self = Realm.Settlers.ToList().IndexOf(who); var guest = new Guest { Peer = peer, Line = _knocked[peer].Line!, Id = id, Who = self, At = at, Secret = secret, Deals = new Dealings(_frames, who) { Yards = _yards, Who = self }, Brawl = new Brawl { Fray = new Fray(who) { Winds = true }, HeldUntil = stocks > 0 ? _time + stocks : 0 } };
+        int self = Realm.Settlers.ToList().IndexOf(who); var guest = new Guest { Peer = peer, Line = _knocked[peer].Line!, Id = id, Who = self, At = at, Secret = secret, Deals = new Dealings(_frames, who) { Yards = _yards, Who = self }, Brawl = new Brawl { Fray = new Fray(who) { Winds = true }, Roped = roped, HeldUntil = stocks > 0 ? _time + stocks : 0 } };
         guest.Deals.Roams = RoamsAt; guest.Deals.ShutIn = () => ShutIn(guest); guest.Deals.ClimbOut = () => ClimbOut(guest); guest.Deals.Demand = id => Demand(guest, id);
         guest.Deals.Free = _o.FreeBuilding; guest.Deals.Standing = (p, yard) => YardFor(guest, yard) is var y && y.Lots.Refusal(Aimed(y, p)) != null; guest.Deals.PutUp = (p, yard) => PutUp(guest, YardFor(guest, yard), new(Hand.Put, yard, Array.IndexOf(Yards.Names, p.Piece), p.X, p.Z, p.Floor, p.Turns));
         guest.Deals.Stirred = sleeper => Stirs(guest, sleeper); guest.Deals.Finishes = victim => Finish(guest, victim); guest.Deals.Binds = victim => Ties(guest, victim); guest.Deals.Frees = id => CutsLoose(guest, id); guest.Deals.TellsThem = (who, text) => _guests.Values.FirstOrDefault(o => o.Deals.Me == who)?.Deals.Say(text); if (woke != "") guest.Deals.Say(woke); return guest;
@@ -45,7 +45,7 @@ public sealed partial class Host
 
     /// <summary>Whoever is away is taken to have found bed and board: nobody starves or freezes because they went to work.</summary>
     void Leaves(Guest g) { lock (_gate) { Quits(g); g.Deals.Forsake(); g.Deals.Me.Lodges = true; g.At = Realm.LieDown(g.Deals.Me, g.At, g.Facing); Note(g); } }
-    void Note(Guest g) => _known[g.Secret] = new(Realm.Settlers.ToList().IndexOf(g.Deals.Me), g.At.X, g.At.Y, Math.Max(0, g.Brawl.HeldUntil - _time));
+    void Note(Guest g) => _known[g.Secret] = new(Realm.Settlers.ToList().IndexOf(g.Deals.Me), g.At.X, g.At.Y, Math.Max(0, g.Brawl.HeldUntil - _time), g.Brawl.Roped);
 
     string Book() { lock (_gate) { GoneNow(); foreach (var g in _guests.Values) Note(g); } return JsonSerializer.Serialize(_known); }
     void Remember()
