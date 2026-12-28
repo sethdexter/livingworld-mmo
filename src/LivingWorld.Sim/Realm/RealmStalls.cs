@@ -80,6 +80,7 @@ public sealed partial class Realm
         if (b == null)
         {
             if (StallFor(who) is not { } best || who.HeartOn != "stall" && best.ADay < 40) return null; var seat = best.Seat; int lacks = StallPlanks - who.Has(Ware.Plank); string pays = $"A stall there would bring about {best.ADay:N0} coins a day.";
+            if (lacks <= 0 && GuardOf(seat.Id) is >= 0 and var asks && PermitAsked(who, asks) != null) return ($"Buy a permit to trade in {seat.Name}", $"{pays} The place is wary of strangers: a guard there sells the permit.", seat.Centre, 0);
             if (lacks <= 0) return ($"Take a stall in {seat.Name}", $"{pays} J opens it.", seat.Centre, 0);
             if (Cheapest(Ware.Plank, Places.Where(p => p.Living && !Shuns(p, who)).OrderBy(p => Map.Distance(p.Centre, at)).Take(3)) is not { } q || q.B.Price * lacks + StallCosts(seat) * 4 > who.Coins) return null;
             int n = Math.Min(lacks, q.B.Count); return ($"Buy {Counted(n, Ware.Plank)} from the {NameOf(Families[q.Family])} family", $"For a stall in {seat.Name}. {pays[(pays.IndexOf("would", StringComparison.Ordinal))..].Insert(0, "It ")} They ask {q.B.Price:N0} each.", HomeOf(Families[q.Family]), 0);

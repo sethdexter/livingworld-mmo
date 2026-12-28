@@ -476,7 +476,7 @@ sealed partial class Dealings
             case "head": _heading = Mine().FirstOrDefault(t => "head:" + Name(t.Job) == what) ?? _heading; break;
             case "drop": if (Mine().FirstOrDefault(t => "drop:" + Name(t.Job) == what) is { } off) _realm.GiveUp(off); break;
             case "leavebed": _realm.LeaveBed(Me); _word = "You give up the bed."; break;
-            case "open": if (here != null && _realm.WhyNoStall(Me, here.Id) is { } barred) _word = barred; else if (here != null && _realm.OpenBooth(Me, here.Id) != null) Open("stall"); else _word = "There is no room for a stall of yours here."; break;
+            case "open": if (here is { Living: true } && here.Market.Seat == here.Id && _realm.WhyNoStall(Me, here.Id) is { } barred) _word = barred; else if (here != null && _realm.OpenBooth(Me, here.Id) != null) Open("stall"); else _word = "There is no room for a stall of yours here."; break;
             case "till": if (stall != null) _realm.MoveCoins(stall, N(1) == -1 ? -stall.Till : N(1)); break;
             case "shelve": if (stall != null && _realm.Shelve(stall, (Ware)N(1), N(2)) == 0) _word = "The stall will not hold any more."; break;
             case "back": if (stall != null) _realm.Unshelve(stall, (Ware)N(1), stall.Has((Ware)N(1))); break;
