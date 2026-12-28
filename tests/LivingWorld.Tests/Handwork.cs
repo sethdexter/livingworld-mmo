@@ -246,6 +246,11 @@ public class Passes
         // A first copy by an unpractised hand is caught, kept and held against its bearer.
         ann.Take(Ware.Cloth, 1); Assert.True(r.ForgePass(ann, pass.Id).Done); var copy = ann.Papers.Last(); Assert.True(copy.Forged); Assert.True(r.HandPaper(ann, bob, copy.Id));
         int wrongs = r.Wrongs.Count; Assert.True(r.ShowPass(ann, g.Id).Done); Assert.Null(r.TollAsked(ann, g.Id)); Assert.Equal(wrongs, r.Wrongs.Count);
+        // One of the land's own from another place pays the same toll out of their household's purse; a neighbour does not.
+        var away = r.Souls.First(p => p is { Alive: true, Clan: < 0, Family: >= 0 } && p.Years(r.Day) > 20 && r.Families[p.Family].Place != place.Id && r.Families[p.Family].Coins >= Realm.Toll); long theirs = r.Families[away.Family].Coins; Assert.True(r.TollOn(away.Id, g.Id)); Assert.Equal(theirs - Realm.Toll, r.Families[away.Family].Coins);
+        Assert.False(r.TollOn(r.Souls.First(p => p is { Alive: true, Clan: < 0, Family: >= 0 } && p != g && r.Families[p.Family].Place == place.Id).Id, g.Id));
+        // A stranger with a weapon out is told to put it up, and it is held against one who does not.
+        Assert.False(r.BansArms(ann, g.Id)); typeof(Settler).GetProperty("ArmInHand")!.SetValue(ann, true); Assert.True(r.BansArms(ann, g.Id)); Assert.False(r.ArmedStill(ann, g.Id).Done); Assert.False(r.BansArms(ann, g.Id));
         // By night a place that afraid sends strangers off its streets, and holds it against one who stays, once.
         Assert.False(r.Curfew(ann, g.Id, 12)); Assert.True(r.Curfew(ann, g.Id, 23)); Assert.False(r.OutAfterDark(ann, g.Id, 23).Done); Assert.Equal(CrimeKind.Rule, r.Wrongs[^1].Kind); Assert.False(r.Curfew(ann, g.Id, 23)); wrongs = r.Wrongs.Count;
         if (r.PersonOf(bob) is { Family: >= 0 } b && r.Families[b.Family].Place == place.Id) return;   // he was born there: nobody stops him

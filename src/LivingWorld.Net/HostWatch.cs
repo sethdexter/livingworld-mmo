@@ -33,10 +33,11 @@ public sealed partial class Host
             }
             g.Deals.Watched = wary; Stops(g);
         }
+        StopsTravellers();
         foreach (var gone in _watch.Where(x => _time > x.Value.Seen + Duel.LooksAway).Select(x => x.Key).ToList()) _watch.Remove(gone);
     }
     /// <summary>When each player was last asked for a pass, and by whom.</summary>
-    readonly Dictionary<int, (double Since, int Guard, bool Curfew)> _stopped = new();
+    readonly Dictionary<int, (double Since, int Guard, bool Curfew, bool Arms)> _stopped = new();
     /// <summary>
     /// Where a place has grown afraid of strangers, a guard who sees one near asks for their pass, gives them time to find it or to pay
     /// the toll, and then looks at what they have.
@@ -45,18 +46,39 @@ public sealed partial class Host
     {
         var realm = _frames.Realm; var me = g.Deals.Me; if (g.Brawl.Rooted(_time)) return;
         if (_stopped.TryGetValue(g.Who, out var s)) { if (_time < s.Since + Duel.PassWait) return; _stopped.Remove(g.Who);
-            if (s.Curfew) { for (int i = 0; i < _now.Count; i++) { ref readonly var w = ref _now.Walkers[i]; if (w.Id == s.Guard && !Loose(w.Id) && !_frames.SameRoof(g.At, g.At) && w.At(_part, out var from, out _, out _) && Map.Distance(from, g.At) <= 2 * Duel.StopsWithin && _frames.Notices(in w, _part, g.At, _now.Hour, g.Deals.Stirs) && realm.OutAfterDark(me, s.Guard, _now.Hour) is { Say.Length: > 0 } told) Says(s.Guard, from, told.Say, 1); } return; }
+            if (s.Curfew || s.Arms) { for (int i = 0; i < _now.Count; i++) { ref readonly var w = ref _now.Walkers[i]; if (w.Id == s.Guard && !Loose(w.Id) && (s.Arms || !_frames.SameRoof(g.At, g.At)) && w.At(_part, out var from, out _, out _) && Map.Distance(from, g.At) <= 2 * Duel.StopsWithin && _frames.Notices(in w, _part, g.At, _now.Hour, g.Deals.Stirs) && (s.Arms ? realm.ArmedStill(me, s.Guard) : realm.OutAfterDark(me, s.Guard, _now.Hour)) is { Say.Length: > 0 } told) Says(s.Guard, from, told.Say, 1); } return; }
             bool near = _frames.Where(s.Guard, _part, _now) is { } by && Map.Distance(by.At, g.At) <= 2 * Duel.StopsWithin;
             // Whoever walked off without paying is held to it; a pass is only looked at by a guard who is there to look.
             if (near || realm.TollAsked(me, s.Guard) != null && realm.PassFor(me, realm.Families[realm.Souls[s.Guard].Family].Place) == null) { var seen = realm.ShowPass(me, s.Guard); if (near && seen.Say.Length > 0) Says(s.Guard, _frames.Where(s.Guard, _part, _now)!.Value.At, seen.Say, 1); } return; }
         for (int i = 0; i < _now.Count; i++)
         {
-            ref readonly var w = ref _now.Walkers[i]; if (w.Look != Look.Guard || Loose(w.Id) || realm.TollAsked(me, w.Id) == null && !realm.Curfew(me, w.Id, _now.Hour) || !w.At(_part, out var at, out _, out _) || Map.Distance(at, g.At) > Duel.StopsWithin || !_frames.Notices(in w, _part, g.At, _now.Hour, g.Deals.Stirs)) continue;
-            if (realm.Curfew(me, w.Id, _now.Hour)) { if (_frames.SameRoof(g.At, g.At)) continue; _stopped[g.Who] = (_time, w.Id, true); Says(w.Id, at, "It is past dark, and you are not of this place. Get indoors.", 1); return; }
+            ref readonly var w = ref _now.Walkers[i]; if (w.Look != Look.Guard || Loose(w.Id) || realm.TollAsked(me, w.Id) == null && !realm.Curfew(me, w.Id, _now.Hour) && !realm.BansArms(me, w.Id) || !w.At(_part, out var at, out _, out _) || Map.Distance(at, g.At) > Duel.StopsWithin || !_frames.Notices(in w, _part, g.At, _now.Hour, g.Deals.Stirs)) continue;
+            if (realm.Curfew(me, w.Id, _now.Hour)) { if (_frames.SameRoof(g.At, g.At)) continue; _stopped[g.Who] = (_time, w.Id, true, false); Says(w.Id, at, "It is past dark, and you are not of this place. Get indoors.", 1); return; }
+            if (realm.BansArms(me, w.Id)) { _stopped[g.Who] = (_time, w.Id, false, true); Says(w.Id, at, "No stranger goes armed here. Put that away.", 1); return; }
+            if (realm.TollAsked(me, w.Id) == null) continue;
             var place = realm.Families[realm.Souls[w.Id].Family].Place;
             if (realm.PassFor(me, place) != null) { if (realm.ShowPass(me, w.Id) is { Say.Length: > 0 } seen) Says(w.Id, at, seen.Say, 1); }
-            else { _stopped[g.Who] = (_time, w.Id, false); Says(w.Id, at, "You are not of this place. There is a toll on strangers: pay it to me for a pass, and be quick.", 1); }
+            else { _stopped[g.Who] = (_time, w.Id, false, false); Says(w.Id, at, "You are not of this place. There is a toll on strangers: pay it to me for a pass, and be quick.", 1); }
             return;
+        }
+    }
+    /// <summary>Which of the land's own each guard has already stopped, and on what day.</summary>
+    readonly Dictionary<(int Guard, int Soul), int> _tolled = new();
+    /// <summary>
+    /// The land's own people away from home are stopped just as a player is: the guard asks aloud, and their household pays.
+    /// shortcut: only guards with a player in earshot do it, since the host is what sees who stands near whom; move it into the land's own day when tolls are to count in a village's books.
+    /// </summary>
+    void StopsTravellers()
+    {
+        var realm = _frames.Realm; if (_tolled.Count > 4096) _tolled.Clear();
+        for (int i = 0; i < _now.Count; i++)
+        {
+            ref readonly var w = ref _now.Walkers[i]; if (w.Look != Look.Guard || Loose(w.Id) || !w.At(_part, out var at, out _, out _)) continue; bool heard = false; foreach (var g in _guests.Values) if (Map.Distance(g.At, at) <= Protocol.Talks) { heard = true; break; } if (!heard) continue;
+            for (int j = 0; j < _now.Count; j++)
+            {
+                ref readonly var t = ref _now.Walkers[j]; if (j == i || t.Id < 0 || _tolled.TryGetValue((w.Id, t.Id), out int day) && day == realm.Day || !t.At(_part, out var by, out _, out _) || Map.Distance(at, by) > Duel.StopsWithin || !_frames.Notices(in w, _part, by, _now.Hour, Stir.Plain)) continue;
+                _tolled[(w.Id, t.Id)] = realm.Day; if (realm.TollOn(t.Id, w.Id)) { Says(w.Id, at, "You are not of this place. There is a toll on strangers: pay it to me for a pass, and be quick.", 1); break; }
+            }
         }
     }
     /// <summary>Guards in earshot of a shout come over to look at where the trouble was seen.</summary>

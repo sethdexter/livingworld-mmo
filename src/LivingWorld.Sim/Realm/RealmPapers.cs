@@ -142,6 +142,23 @@ public sealed partial class Realm
         if (!Curfew(who, guard, hour)) return new(true, ""); who.CurfewSeen = NightOf(hour); who.CurfewSeenAt = Families[Souls[guard].Family].Place + 1;
         Wronged(CrimeKind.Rule, who, guard, 0, 0, 0, new List<int> { guard }); return new(false, "You were told. That will be held against you.");
     }
+    /// <summary>Whether that guard would have them put their weapon up: a wary place, somebody not of it with a weapon in hand, not already dealt with today.</summary>
+    public bool BansArms(Settler who, int guard) => who.ArmInHand && _settlers.Contains(who) && guard >= 0 && guard < Souls.Count && Souls[guard] is { Alive: true, Calling: Job.Guard, Family: >= 0 } g && Families[g.Family].Place is var place && FearOfStrangers(Places[place]) > AsksPassesAbove && !OfThePlace(who, place) && !(who.ArmsSeen == Day + 1 && who.ArmsSeenAt == place + 1);
+    /// <summary>They were told, and still have it out. It is held against them, once a day.</summary>
+    public Spell ArmedStill(Settler who, int guard)
+    {
+        if (!BansArms(who, guard)) return new(true, ""); who.ArmsSeen = Day + 1; who.ArmsSeenAt = Families[Souls[guard].Family].Place + 1;
+        Wronged(CrimeKind.Rule, who, guard, 0, 0, 0, new List<int> { guard }); return new(false, "You were told. That will be held against you.");
+    }
+    /// <summary>
+    /// The same toll, of one of the land's own who is away from home: their household pays the guard's. Whether it was owed and paid.
+    /// </summary>
+    public bool TollOn(int traveller, int guard)
+    {
+        if (traveller < 0 || traveller >= Souls.Count || guard < 0 || guard >= Souls.Count || Souls[traveller] is not { Alive: true, Clan: < 0, Family: >= 0 } t || Souls[guard] is not { Alive: true, Calling: Job.Guard, Family: >= 0 } g || t.Calling == Job.Guard) return false;
+        var from = Families[t.Family]; var to = Families[g.Family]; if (from.Place == to.Place || FearOfStrangers(Places[to.Place]) <= AsksPassesAbove || t.Years(Day) < 16) return false;
+        long pays = Math.Min(Toll, Math.Max(0, from.Coins)); from.Coins -= pays; to.Coins += pays; return true;
+    }
     /// <summary>The newest pass they carry for a place that has not run out.</summary>
     public Paper? PassFor(Settler who, int place) => who.Papers.Where(p => p.Pass == place + 1 && Day - p.Day <= PassDays).OrderByDescending(p => p.Day).FirstOrDefault();
     /// <summary>Pays a guard the toll. The guard writes the pass, and the coins go to the guard's household.</summary>
@@ -181,4 +198,7 @@ public sealed partial class Settler
     /// <summary>The same for being found out after dark.</summary>
     public int CurfewSeen { get; internal set; }
     public int CurfewSeenAt { get; internal set; }
+    /// <summary>The same for going about a wary place with a weapon out.</summary>
+    public int ArmsSeen { get; internal set; }
+    public int ArmsSeenAt { get; internal set; }
 }
