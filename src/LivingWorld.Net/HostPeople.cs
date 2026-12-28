@@ -40,7 +40,7 @@ public sealed partial class Host
     /// <summary>What is left of a day in the stocks is waited out in the land, not away from it. A game whose line broke hears as well that they are free, if the last it knew was otherwise.</summary>
     void Stocks(Guest g)
     {
-        bool held = g.Brawl.HeldUntil > _time; Tell(g, held ? Blow.Held : Blow.Freed); if (held) g.Deals.Say(g.Brawl.Tied ? "You are still bound." : $"The guards put you back in the stocks. {Math.Ceiling(g.Brawl.HeldUntil - _time):0} seconds are left.");
+        bool held = g.Brawl.HeldUntil > _time; Tell(g, held ? Blow.Held : Blow.Freed); if (held) g.Deals.Say($"You are still held. {Math.Ceiling(g.Brawl.HeldUntil - _time):0} seconds are left.");
     }
 
     /// <summary>Whoever is away is taken to have found bed and board: nobody starves or freezes because they went to work.</summary>

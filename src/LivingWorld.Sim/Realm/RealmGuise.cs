@@ -6,6 +6,11 @@ public sealed partial class Settler
     public bool HasHood { get; internal set; }
     /// <summary>The kind of person their clothes make them out to be, or none.</summary>
     public Job DressedAs { get; internal set; }
+    /// <summary>Whether they have a weapon out, as whoever runs them last said. Nobody armed passes for a baker.</summary>
+    public bool ArmInHand { get; set; }
+    /// <summary>Whether they are taken for the kind of person they are dressed as.</summary>
+    public bool PassesAs(Job kind) => DressedAs == kind && !ArmInHand;
+    public bool Passes => DressedAs != Job.None && !ArmInHand;
 }
 
 /// <summary>
@@ -66,7 +71,7 @@ public sealed partial class Realm
     /// </summary>
     public bool Wary(Family f, Settler who)
     {
-        if (!who.Hooded || who.DressedAs != Job.None || f.Gone || Head(f) is not { } head) return false; double knows = Math.Min(1, who.DealingsWith(f.Id) / (double)Justice.KnowsWell); if (knows >= 1) return false;     // a hooded baker is a baker, not a stranger
+        if (!who.Hooded || who.Passes || f.Gone || Head(f) is not { } head) return false; double knows = Math.Min(1, who.DealingsWith(f.Id) / (double)Justice.KnowsWell); if (knows >= 1) return false;     // a hooded baker is a baker, not a stranger
         return FearOfStrangers(Places[f.Place]) * (1 - knows) * (0.3 + 0.7 * Math.Clamp(head.Nature.Careful, 0, 1)) > 0.35 + 0.5 * Own(f.Id, 0, 91);
     }
     /// <summary>How many households of a place would not deal with them as they are, of how many.</summary>
@@ -74,7 +79,7 @@ public sealed partial class Realm
     /// <summary>Guards look under a hood where their place is afraid enough to want it.</summary>
     bool GuardsLook(int place) => FearOfStrangers(Places[place]) > 0.5;
     /// <summary>Guards do not look under the hood of one who seems to be of their own.</summary>
-    bool GuardsLook(Settler who, int place) => who.DressedAs != Job.Guard && GuardsLook(place);
+    bool GuardsLook(Settler who, int place) => !who.PassesAs(Job.Guard) && GuardsLook(place);
     /// <summary>In how many places guards have their name, and in how many they were told of somebody dressed as they are now.</summary>
     public (int Named, int Described) SoughtIn(Settler who)
     {
