@@ -287,7 +287,7 @@ public class SharedFights
         // A frightened place with a guard and something in its chest puts one up. Here it is moved to where she stands.
         var g = r.Souls.First(p => p is { Alive: true, Clan: < 0, Family: >= 0 } && r.Families[p.Family].Place == place.Id && p.Years(r.Day) > 20); var calling = typeof(Soul).GetMember("Calling")[0]; if (calling is System.Reflection.PropertyInfo prop) prop.SetValue(g, Job.Guard); else ((System.Reflection.FieldInfo)calling).SetValue(g, Job.Guard);
         place.Dread = 0.9; place.Treasury += 100000; typeof(Realm).GetMethod("PutsUpABoard", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(r, new object[] { place });
-        var board = r.Works.Single(w => w.Plan == Realm.NoticeBoard); board.Place = new Plot(new Point(a.At.X - 1.5, a.At.Y), 0, 0); a.Stand(a.At, 0, (float)Math.PI, Gait.Stand); ann.Take(Ware.Cloth, 1); a.Say("/write Lost: one grey mare.");
+        var board = r.Works.Single(w => w.Plan == Realm.NoticeBoard && w.Settlement == place.Id); board.Place = new Plot(new Point(a.At.X - 1.5, a.At.Y), 0, 0); a.Stand(a.At, 0, (float)Math.PI, Gait.Stand); ann.Take(Ware.Cloth, 1); a.Say("/write Lost: one grey mare.");
         Assert.True(Until(host, both, () => ann.Papers.Count == 1 && a.Stands.Prompt.Contains("notice board"), 4), a.Stands.Prompt); a.Do("use");
         Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Text.Contains("toll")) == true && a.Page.Lines.SelectMany(l => l.Knobs).Any(k => k.Id.StartsWith("pin:")), 4), a.Page?.Title);
         // Pinned up, it is off her and on the board, and she is seen with the sheet in her hand as she does it.
@@ -524,7 +524,7 @@ public class SharedFights
     /// <summary>Dry ground a pack takes notice of.</summary>
     static Point Near(Host host, Pack pack)
     {
-        var r = host.Realm; var den = r.Creatures(pack.At, 1600, Of<Frame>(host, "_now").Hour).First(c => c.Pack == pack.Id).At; bool Good(Point p) => !r.Land.Wet(p) && !r.Land.Wet(new(p.X + 2, p.Y));
+        var r = host.Realm; var den = r.Creatures(pack.At, 1600, Of<Frame>(host, "_now").Hour).First(c => c.Pack == pack.Id).At; bool Good(Point p) => !r.Land.Wet(p) && !r.Land.Wet(new(p.X + 2, p.Y)) && Enumerable.Range(1, 17).All(k => !r.Land.Wet(new(den.X + (p.X - den.X) * k / 17, den.Y + (p.Y - den.Y) * k / 17)));   // dry all the way: wolves stop at water
         return Enumerable.Range(0, 24).Select(i => new Point(den.X + 35 * Math.Cos(i * 0.26), den.Y + 35 * Math.Sin(i * 0.26))).First(Good);
     }
 

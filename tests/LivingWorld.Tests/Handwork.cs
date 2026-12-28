@@ -303,19 +303,35 @@ public class TradesNobodyGives
 public class Posts
 {
     [Fact]
+    public void WhereNobodyIsPaidToWatchTheHouseholdsTakeTurns()
+    {
+        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3, Trolls = false })); var r = frames.Realm; var place = r.Places.Where(s => s.Living).OrderByDescending(s => s.People).First();
+        List<Soul> Watch() => r.Souls.Where(p => p is { Alive: true, Calling: Job.Guard, Family: >= 0 } && r.Families[p.Family].Place == place.Id).ToList();
+        void Days(int most, Func<bool> till, double dread) { for (int day = 0; day < most && !till(); day++) { place.Dread = dread; place.Treasury = 0; frames.Skip(24); } }
+        Assert.Empty(Watch());
+        // Afraid of strangers and with nothing in its chest, it has one of its own at the watch within the week, for no pay, and by day.
+        Days(8, () => Watch().Count > 0, 0.9); var first = Assert.Single(Watch()); Assert.Equal(0, first.Pay); Assert.DoesNotContain(Enumerable.Range(r.Day, 30), d => r.NightWatch(first, d));
+        // After four weeks the watch passes to another household, and the first goes back to a trade.
+        Days(Realm.WatchTurn + 8, () => Watch().FirstOrDefault() != first, 0.9); var second = Assert.Single(Watch()); Assert.NotEqual(first.Family, second.Family); Assert.NotEqual(Job.Guard, first.Calling);
+        // When the fear has passed nobody keeps it.
+        Days(8, () => Watch().Count == 0, 0); Assert.Empty(Watch()); Assert.NotEqual(Job.Guard, second.Calling);
+    }
+
+    [Fact]
     public void AFrightenedPlaceWithAGuardPutsUpABoardThatHoldsPapers()
     {
         var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3, Trolls = false })); var r = frames.Realm; var ann = r.Settle(100); ann.Take(Ware.Cloth, 1);
         var g = r.Souls.First(p => p is { Alive: true, Clan: < 0, Family: >= 0 } && p.Years(r.Day) > 20); var place = r.Places[r.Families[g.Family].Place];
         var calling = typeof(Soul).GetMember("Calling")[0]; void Posted() { if (calling is System.Reflection.PropertyInfo prop) prop.SetValue(g, Job.Guard); else ((System.Reflection.FieldInfo)calling).SetValue(g, Job.Guard); place.Dread = 0.9; }
-        Assert.Empty(r.RulesPosted(place.Id)); Assert.Null(r.BoardBy(place.Centre, 6));
-        for (int day = 0; day < 6 && r.BoardBy(place.Centre, 6) == null; day++) { Posted(); place.Treasury += 500; frames.Skip(24); }
-        Posted(); var board = r.BoardBy(place.Centre, 6); Assert.NotNull(board); Assert.True(r.RulesPosted(place.Id).Count >= 3, "no rules on the board");
+        Assert.Empty(r.RulesPosted(place.Id)); Assert.DoesNotContain(r.Works, w => w.Plan == Realm.NoticeBoard);
+        for (int day = 0; day < 12 && !place.Works.Exists(w => w.Plan == Realm.NoticeBoard); day++) { Posted(); place.Treasury += 500; frames.Skip(24); }
+        // It stands on ground of its own, where no house is or will be.
+        Posted(); var board = place.Works.Find(w => w.Plan == Realm.NoticeBoard); Assert.NotNull(board); Assert.True(Map.Distance(board!.Place.At, place.Centre) <= 60 && r.BoardBy(board.Place.At) == board && !r.Houses.Any(h => h.Pitch.Covers(board.Place.At)), "the board stands in a house or out of the place"); Assert.True(r.RulesPosted(place.Id).Count >= 3, "no rules on the board");
         // Whoever comes by may pin a paper up, and anybody may take it down again.
         r.Write(ann, "Lost: one grey mare.", null); int paper = Assert.Single(ann.Papers).Id;
-        Assert.False(r.Pin(ann, null, paper)); Assert.True(r.Pin(ann, board, paper)); Assert.Empty(ann.Papers); Assert.Single(board!.Pinned);
+        Assert.False(r.Pin(ann, null, paper)); Assert.True(r.Pin(ann, board, paper)); Assert.Empty(ann.Papers); Assert.Single(board.Pinned);
         // What hangs there is kept with the land.
-        var back = Keeping.Read(Keeping.Write(new Kept { Land = frames, You = ann })).Land.Realm; Assert.Equal("Lost: one grey mare.", Assert.Single(back.BoardBy(place.Centre, 6)!.Pinned).Text);
+        var back = Keeping.Read(Keeping.Write(new Kept { Land = frames, You = ann })).Land.Realm; Assert.Equal("Lost: one grey mare.", Assert.Single(back.BoardBy(board.Place.At)!.Pinned).Text);
         var bob = r.Settle(0); Assert.True(r.Unpin(bob, board, paper)); Assert.Empty(board.Pinned); Assert.Single(bob.Papers);
     }
 

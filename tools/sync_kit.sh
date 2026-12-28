@@ -11,6 +11,6 @@ for f in "$src"*.gltf; do
   case "$name" in plan_*|example_*) continue;; esac
   cp "$f" "$dst/"
 done
-cp "$src"kit.json "$dst/"
+cp "$src"kit.json "$src"vehicles.json "$dst/"
 cp "$src"textures/*.png "$dst/textures/"
 echo "kit: $(ls "$dst"/*.gltf | wc -l) models, $(ls "$dst"/textures/*.png | wc -l) textures"

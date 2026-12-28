@@ -36,7 +36,7 @@ public static class Protocol
     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
     /// <summary>The longest password a land can have, in letters.</summary>
     public const int PasswordAtMost = 64;
-    const int Version = 39;     // 38 is the build with sleep and the shoulder view
+    const int Version = 39;
     /// <summary>How many of the last steps a player's game tells of each time.</summary>
     internal const int Steps = 6;
 

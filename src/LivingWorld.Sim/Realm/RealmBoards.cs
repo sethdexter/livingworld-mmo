@@ -19,8 +19,8 @@ public sealed partial class Realm
     public const int BoardHolds = 12;
 
     /// <summary>
-    /// A place that holds strangers to rules puts up a board in its middle to say so, for three planks and a day's work out of its
-    /// chest. It stands between the well and where the stalls begin, turned to the well, on ground that is nobody's.
+    /// A place that holds strangers to rules puts up a board to say so, for three planks and a day's work out of its chest. It takes
+    /// ground of its own as near the middle as there is room, like any other work of the place, so that no house is built over it.
     /// shortcut: it goes up in a day with nobody seen building it, and stays when the fear has passed; make it one of the works the
     /// place builds together when small things are built that way.
     /// </summary>
@@ -28,13 +28,9 @@ public sealed partial class Realm
     {
         if (s.Works.Exists(w => w.Plan == NoticeBoard) || FearOfStrangers(s) <= AsksPassesAbove || GuardOf(s.Id) < 0) return;
         long cost = (long)Math.Ceiling(CostOf(NoticeBoard, s.Market)); if (s.Treasury < cost) return;
-        for (int i = 0; i < 8; i++)
-        {
-            double a = (s.Id * 2.4 + i * Math.PI / 4) % (2 * Math.PI); var at = new Point(s.Centre.X + 2.7 * Math.Cos(a), s.Centre.Y + 2.7 * Math.Sin(a));
-            if (Land.Wet(at) || !s.Streets.Open(at) || s.Streets.OnPlot(at, 0.6)) continue;
-            s.Treasury -= cost; var b = Start(s, NoticeBoard, -1, new Plot(at, a + Math.PI, 0)); b.Planks = b.NeedPlanks; b.Days = b.NeedDays;
-            Tell("board", $"{s.Name} puts up a notice board, so that strangers know what is asked of them."); return;
-        }
+        if (s.Streets.Look(ref _rng, Nature.Middling, new[] { s.Centre }, null, 2, 2, true, p => 4 * Map.Distance(p, s.Centre)) is not { } pitch || Map.Distance(pitch.Middle, s.Centre) > 60) return;
+        TakeGround(pitch, s); s.Treasury -= cost; var b = Start(s, NoticeBoard, -1, new Plot(pitch.Middle, pitch.Place.Facing, 0)); b.Planks = b.NeedPlanks; b.Days = b.NeedDays;
+        Tell("board", $"{s.Name} puts up a notice board, so that strangers know what is asked of them.");
     }
 
     /// <summary>The notice board somebody stands at, if any.</summary>
