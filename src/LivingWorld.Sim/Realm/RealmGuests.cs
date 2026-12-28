@@ -3,7 +3,7 @@ namespace LivingWorld.Sim;
 /// <summary>The letting of one keeper's beds in one village: what a night costs, who opens the door, and the box the coin goes into.</summary>
 public sealed partial class Hostel
 {
-    public required int Id { get; init; } public required Settler Keeper { get; init; } public required int Place { get; init; }
+    public required int Id { get; init; } public required Settler Keeper { get; set; } public required int Place { get; init; }
     internal readonly Family Books = new() { Id = -1 };
     /// <summary>What lies in the box, and what came into it in the last day.</summary>
     public long Till => Books.Coins; public long TookToday { get; internal set; }

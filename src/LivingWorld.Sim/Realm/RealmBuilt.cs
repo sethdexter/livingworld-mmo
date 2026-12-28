@@ -3,7 +3,7 @@ namespace LivingWorld.Sim;
 /// <summary>What a played person has built by hand: the middles of the 2 m squares it stands on.</summary>
 public sealed partial class Stead
 {
-    public required Settler Keeper { get; init; } public readonly List<Point> Cells = new();
+    public required Settler Keeper { get; set; } public readonly List<Point> Cells = new();
     /// <summary>
     /// Where walls stand at ground level, if whoever built has said: each pair is the middles of two squares side by side with a wall between
     /// them. Doorways and gaps are not in it. While nobody has said, every square built on is taken to be in the way like a wall.

@@ -259,6 +259,7 @@ sealed partial class Dealings
         if (SoughtHere(them.Me, them.At) is { } w) lines.Add(new($"[color=#d08770]{w.Place.Name} is looking for them, for {w.For}.[/color] {Worth(w.Price)} They are brought in by being struck down here."));
         bool lets = Yards.Find(Who)?.Helpers.Contains(them.Who) == true, letsMe = Yards.Find(them.Who)?.Helpers.Contains(Who) == true;
         lines.Add(new((lets ? "They may build on your houses, and take down what they put up themselves." : "You could let them build on your houses. They pay for what they put up, and can take down nothing of yours. Rent for the ground is yours to pay.") + (letsMe ? " You may build on theirs." : ""), new Knob($"{(lets ? "nohelp" : "help")}:{id}", lets ? "No more" : "Let them build", true)));
+        lines.Add(new(Me.Heir == them.Me ? "Your will names them: what you own is theirs when you die." : "You could name them in your will. What you own would be theirs when you die; what you carry lies where you fall.", new Knob($"will:{id}", Me.Heir == them.Me ? "Strike them from your will" : "Name them in your will", true)));
         PeaceRows(lines, id, them);
         return new("Somebody stands before you", "", lines.ToArray(), BoxWith(them));
     }
@@ -320,6 +321,7 @@ sealed partial class Dealings
         if (_realm.WhoIs(Me) is { } who) lines.Add(new(who));
         if (Me.Health < 100) lines.Add(new($"You are hurt, {Me.Health} of 100. It mends by itself if you eat, slowly, and faster with herbs on it.", new Knob("bind", "Bind it with a bundle of herbs", Me.Has(Ware.Herb) > 0)));
         lines.Add(new($"To fight with you have {string.Join(", ", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => w.Name).DefaultIfEmpty("nothing"))}. Each is a thing with its own maker and wear.", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => new Knob("look:" + w.Arm, "Look over the " + w.Name, true)).ToArray()));
+        if (Me.Heir is { } willed) lines.Add(new($"Your will names {_realm.PersonOf(willed)?.Name ?? "another who plays"}.", new Knob("nowill", "Tear it up", true)));
         if (Me.NearDeaths + Me.Finished > 0) lines.Add(new(Faint($"Death is not for good yet. It would have had you {Me.NearDeaths + Me.Finished} {(Me.NearDeaths + Me.Finished == 1 ? "time" : "times")} by now.")));
         if (_realm.WoundLeft(Me) is > 0 and var wound) lines.Add(new($"You carry a wound for {wound} more {(wound == 1 ? "day" : "days")}. Herbs bound on it shorten that. Struck down again before it heals, you might not get up."));
         if (Me.Keys.Count > 0) lines.Add(new($"You carry {(Me.Keys.Count == 1 ? "a key" : $"{Me.Keys.Count} keys")}: to {string.Join(", to ", Me.Keys.Select(k => _realm.KeyTo(Me, k)))}. A lock opens to whoever holds its key. Whoever robs you asleep or dead has them."));
@@ -392,6 +394,8 @@ sealed partial class Dealings
             case "rifle": Rifle(N(1), w[2] == "purse"); break;
             case "fleece": StripDown(N(1), w[2] == "purse"); break;
             case "finish": _word = Felled(N(1)) is { } felled ? _realm.Child(Me) ? "You are too young for that." : Finishes(felled.Who) : "They are gone."; Open(""); break;
+            case "nowill": _realm.Wills(Me, null); _word = "Your will names nobody now."; break;
+            case "will": if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is { } heir) { bool named = Me.Heir == heir.Me; _realm.Wills(Me, named ? null : heir.Me); _word = named ? "Your will names nobody now." : "Your will names them now."; heir.Say(named ? "Somebody has struck you from their will." : "Somebody has named you in their will."); } break;
             case "help" or "nohelp":
                 if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is not { } mate) { _word = "They are too far away."; break; } var ours = Yards.Of(Who).Helpers;
                 if (w[0] == "help" ? ours.Add(mate.Who) : ours.Remove(mate.Who)) { _word = w[0] == "help" ? "They may build with you now." : "They may not build with you any more."; mate.Say(w[0] == "help" ? "Somebody lets you build on their houses. B takes up the builder's hand." : "Somebody no longer lets you build on their houses."); Yards.Version++; } break;

@@ -10,7 +10,7 @@ public sealed partial class Settler
 /// <summary>A player's workshop: the gear of one craft, where it stands, and what lies beside it.</summary>
 public sealed partial class Bench
 {
-    public required Settler Keeper { get; init; } public required int Place { get; init; } public required Point At { get; init; } public required Job Job { get; init; }
+    public required Settler Keeper { get; set; } public required int Place { get; init; } public required Point At { get; init; } public required Job Job { get; init; }
     public Workshop Gear { get; internal set; } = null!;
     /// <summary>The family whose bench it is, if it is only hired, and the day it was last paid for.</summary>
     public int Lent = -1, PaidOn = -1; internal readonly float[] Stock = new float[Callings.Wares];

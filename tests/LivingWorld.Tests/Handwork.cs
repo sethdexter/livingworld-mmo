@@ -75,4 +75,12 @@ public class TheEdgeOfDeath
         r.StepDay(); Assert.Contains("hunger", Assert.Single(r.WouldHaveDied)); Assert.Equal(1, who.NearDeaths); r.StepDay(); Assert.Single(r.WouldHaveDied);
         Assert.False(r.GoesDown(who, "blows")); Assert.True(r.GoesDown(who, "blows")); Assert.Equal(2, r.WouldHaveDied.Count); Assert.Equal(Realm.WoundDays, r.WoundLeft(who));
     }
+
+    [Fact]
+    public void WhatSomebodyKeepsGoesToWhoeverTheirWillNames()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(200); var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var who = r.Settle(50_000); var friend = r.Settle(100); Bench? x = null;
+        for (int i = 0; i < 400 && x == null; i++) x = r.BeginShop(who, new Point(s.Centre.X + (8 + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (8 + i * 0.2) * Math.Sin(i * 2.4)), Job.Joiner);
+        Assert.NotNull(x); r.Wills(who, who); Assert.Null(who.Heir); r.Wills(who, friend); Assert.Same(friend, who.Heir); Assert.True(r.PassOn(who, who.Heir!) >= 1); Assert.Same(friend, x!.Keeper); Assert.Same(x, r.ShopAt(friend, x.At)); Assert.Null(r.ShopAt(who, x.At)); Assert.Null(who.Heir);
+    }
 }

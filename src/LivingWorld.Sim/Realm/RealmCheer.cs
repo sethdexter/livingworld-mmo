@@ -3,7 +3,7 @@ namespace LivingWorld.Sim;
 /// <summary>A bar on a floor of somebody's own, with pots for it: what an innkeeper has. Cheer is served over it out of ale laid by.</summary>
 public sealed class Bar
 {
-    public required int Id { get; init; } public required Settler Keeper { get; init; } public required Point At { get; init; }
+    public required int Id { get; init; } public required Settler Keeper { get; set; } public required Point At { get; init; }
     /// <summary>Days of work put into building it so far.</summary>
     public double Done { get; internal set; }
     public bool Ready => Done >= Realm.BarDays - 0.01;

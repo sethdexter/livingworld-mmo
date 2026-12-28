@@ -3,14 +3,14 @@ namespace LivingWorld.Sim;
 /// <summary>A bed somebody played has made on a floor of their own. Sleeping in it costs nobody anything, and is as warm as the room and the fire make it.</summary>
 public sealed partial class Berth
 {
-    public required int Id { get; init; } public required Settler Keeper { get; init; } public required Point At { get; init; }
+    public required int Id { get; init; } public required Settler Keeper { get; set; } public required Point At { get; init; }
     /// <summary>True if a hide lies on it and not a tick of cloth.</summary>
     public bool Hide { get; internal set; } internal Ware On => Hide ? Ware.Hide : Ware.Cloth;
 }
 /// <summary>A hearth of dressed stone on a floor of their own. A fire in it keeps its heat in the room and sends its smoke up, so fewer logs do.</summary>
 public sealed class Hearth
 {
-    public required int Id { get; init; } public required Settler Keeper { get; init; } public required Point At { get; init; }
+    public required int Id { get; init; } public required Settler Keeper { get; set; } public required Point At { get; init; }
     /// <summary>The day a fire last burned in it, or -1.</summary>
     public int LitOn { get; internal set; } = -1;
     /// <summary>The hour, counted from the land's first day, at which the wood put in it is burnt. It burns that wood, whoever put it there, and nothing else.</summary>

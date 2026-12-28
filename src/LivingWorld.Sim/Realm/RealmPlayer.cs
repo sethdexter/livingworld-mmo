@@ -34,7 +34,7 @@ public sealed class Undertaking
 /// <summary>A stall kept by a player. While somebody minds it, it sells with everybody else's.</summary>
 public sealed partial class Booth
 {
-    public required int Id { get; init; } public required Settler Keeper { get; init; } public required int Place { get; init; }
+    public required int Id { get; init; } public required Settler Keeper { get; set; } public required int Place { get; init; }
     /// <summary>The person hired to stand behind it, or -1.</summary>
     public int Clerk { get; internal set; } = -1;
     public bool Stands { get; internal set; } = true;

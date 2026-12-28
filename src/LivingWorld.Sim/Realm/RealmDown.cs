@@ -10,6 +10,8 @@ public sealed partial class Settler
     public int Finished { get; internal set; }
     public int NearDeaths { get; internal set; }
     internal int WoundCare;
+    /// <summary>Whom their will names: whoever gets what they own when they die. Nobody, and it goes to their children, then their kin.</summary>
+    public Settler? Heir { get; internal set; }
 }
 
 public sealed partial class Realm
@@ -32,5 +34,25 @@ public sealed partial class Realm
     /// <summary>The finishing blow, counted.</summary>
     public void Finish(Settler who) { who.Finished++; Finishings++; Edge(who, "a finishing blow"); who.NearDeaths--; NearDeaths--; }
     /// <summary>Herbs bound on a wound take a day off it, up to <see cref="CareSaves"/> days.</summary>
+    // shortcut: a will is a name kept with whoever made it, and names another player; make it a paper that can be stolen, burned or forged once papers exist, and let it name a villager or a guild once those can keep such things.
+    /// <summary>They name somebody in their will, or nobody.</summary>
+    public void Wills(Settler who, Settler? to) { if (to == who || to != null && !_settlers.Contains(to)) return; who.Heir = to; who.Touch(); }
+    /// <summary>All that one of them keeps goes to another: workshops, stalls, houses and beds, chests, land and beasts, and what was built. What they carry is no part of it.</summary>
+    public int PassOn(Settler from, Settler to)
+    {
+        if (from == to || !_settlers.Contains(to)) return 0; int n = 0;
+        foreach (var x in _benches) if (x.Keeper == from) { x.Keeper = to; n++; }
+        foreach (var x in _booths) if (x.Keeper == from) { x.Keeper = to; n++; }
+        foreach (var x in _berths) if (x.Keeper == from) { x.Keeper = to; n++; }
+        foreach (var x in _hearths) if (x.Keeper == from) { x.Keeper = to; n++; }
+        foreach (var x in _chests) if (x.Keeper == from) { x.Keeper = to; n++; }
+        foreach (var x in _holdings) if (x.Keeper == from) { x.Keeper = to; n++; }
+        foreach (var x in _steads) if (x.Keeper == from) { x.Keeper = to; n++; }
+        foreach (var x in _bars) if (x.Keeper == from) { x.Keeper = to; n++; }
+        foreach (var x in _hostels) if (x.Keeper == from) { x.Keeper = to; n++; }
+        foreach (var x in Works) if (x.Keeper == from) { x.Keeper = to; n++; }
+        foreach (int k in from.Keys.ToArray()) if (from.DropKey(k)) to.TakeKey(k);
+        from.Heir = null; from.Touch(); to.Touch(); return n;
+    }
     void Tend(Settler who) { if (WoundLeft(who) > 1 && who.WoundCare < CareSaves) { who.WoundCare++; who.WoundedUntil--; } }
 }

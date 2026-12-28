@@ -25,7 +25,7 @@ public readonly record struct Holder(string Name, string Piece, int Planks, int 
 /// </summary>
 public sealed class Chest
 {
-    public required int Id { get; init; } public required Settler Keeper { get; init; } public required Point At { get; init; }
+    public required int Id { get; init; } public required Settler Keeper { get; set; } public required Point At { get; init; }
     /// <summary>What it is: a chest unless it was made as something else. Its name, how much it holds, and whether a ware goes in it.</summary>
     public Vessel Kind { get; init; }
     public string Name => Holder.Of(Kind).Name; public double Room => Holder.Of(Kind).Holds; public bool Shuts => Holder.Of(Kind).Shuts;

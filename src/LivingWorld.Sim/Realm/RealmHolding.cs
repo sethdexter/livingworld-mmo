@@ -24,7 +24,7 @@ public sealed partial class Settler
 /// </summary>
 public sealed class Holding
 {
-    public required Settler Keeper { get; init; }
+    public required Settler Keeper { get; set; }
     internal readonly Family Books = new() { Id = -1 };
     public int Place => Books.Place;
     /// <summary>Where their things lie.</summary>
