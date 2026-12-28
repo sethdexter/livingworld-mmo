@@ -245,7 +245,7 @@ public sealed partial class Host : IDisposable
             case Asks.At:
                 int puts = from.GetInt(), last = from.GetInt(), n = from.GetByte(); if (n is 0 or > Protocol.Steps) throw new InvalidDataException("no steps"); var steps = new (Point At, float Up)[n]; for (int i = 0; i < n; i++) steps[i] = (new(from.GetFloat(), from.GetFloat()), from.GetFloat());
                 float facing = from.GetFloat(); var gait = (Gait)from.GetByte(); if (steps.Any(s => !double.IsFinite(s.At.X) || !double.IsFinite(s.At.Y) || !float.IsFinite(s.Up)) || !float.IsFinite(facing) || gait > Gait.Climb) throw new InvalidDataException("nowhere");
-                if (puts != g.Puts || g.Brawl.Rooted(_time)) return;       // sent before they knew that they had been put back, or struck down
+                if (puts != g.Puts || g.Brawl.Rooted(_time) && !Crawls(g, steps[n - 1].At)) return;       // sent before they knew that they had been put back, or struck down
                 // The last few steps come each time, so that one that was lost on the way does not look like a leap through a corner.
                 for (int i = Math.Max(0, n - Math.Max(0, last - g.Stepped)); i < n; i++) if (!Steps(g, steps[i].At, steps[i].Up)) return;
                 g.Stepped = Math.Max(g.Stepped, last); g.Facing = facing; g.Gait = gait; return;

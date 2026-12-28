@@ -27,6 +27,11 @@ public class SharedFights
     /// <summary>A door in a village. Whoever stands at one has somebody to speak to, as they have wherever anybody is about: a well tells nobody anything.</summary>
     internal static Point DoorIn(Realm r, int place) => r.Houses.First(h => h is { Household: >= 0, Stage: House.Finished } && r.Families[h.Household] is { Gone: false } f && f.Place == place).Pitch.Door;
 
+    /// <summary>Whoever stands over somebody they struck down gives the finishing blow.</summary>
+    static void Finish(Host host, Visit[] both, Visit a, Settler down) { Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("struck down"), 4)); a.Do("use"); Assert.True(Until(host, both, () => a.Page?.Title == "Somebody struck down", 4)); a.Do($"finish:{host.Realm.Settlers.ToList().IndexOf(down)}"); Assert.True(Until(host, both, () => down.Finished > 0, 4)); a.Do("close"); }
+    /// <summary>The minute or two somebody lies struck down, gone by at once.</summary>
+    static void Rouse(Host host, Visit b) { lock (Of<object>(host, "_gate")) typeof(Host).GetMethod("Rise", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(host, new[] { Guest(host, b) }); }
+
     static Fray FrayOf(Host host, Visit v) { var g = Guest(host, v); var brawl = g.GetType().GetProperty("Brawl")?.GetValue(g) ?? g.GetType().GetField("Brawl")!.GetValue(g)!; return (Fray)(brawl.GetType().GetProperty("Fray")?.GetValue(brawl) ?? brawl.GetType().GetField("Fray")!.GetValue(brawl)!); }
     /// <summary>What somebody who has never fought does to another player with the axe.</summary>
     static readonly int Unskilled = (int)Math.Round((int)Math.Round(27 * Mastery.Harm(Mastery.Least)) * Duel.PersonTakes);
@@ -68,7 +73,7 @@ public class SharedFights
         b.Strike((float)Math.PI); Assert.True(Until(host, both, () => ann.Health < 100, 3)); int had = bob.Health; Until(host, both, () => false, 1); a.Strike(0); Assert.True(Until(host, both, () => bob.Health < had, 3)); Assert.Same(wrong, Assert.Single(r.Wrongs));
         b.Do("mine"); Assert.True(Until(host, both, () => b.Page?.Lines.Any(l => l.Text.Contains("Somebody set about you") && l.Text.Contains("saw their face")) == true)); b.Do("close");
         // Beaten to death after all, it is one killing and no more, unless a village has heard of the blows already.
-        Until(host, both, () => { a.Strike(0); return bob.Health <= 0; }, 15); Assert.Equal(CrimeKind.Killing, Assert.Single(r.Wrongs).Kind);
+        Until(host, both, () => { a.Strike(0); return bob.Health <= 0; }, 15); Assert.Equal(CrimeKind.Blows, Assert.Single(r.Wrongs).Kind); Finish(host, both, a, bob); Assert.Equal(CrimeKind.Killing, Assert.Single(r.Wrongs).Kind);
         r.Wronged(CrimeKind.Blows, bob, ann, a.At, 0, new List<int>()); r.Wrongs[1].Complained.Add(0); r.Wronged(CrimeKind.Killing, bob, ann, a.At, 0, new List<int>()); Assert.Equal(3, r.Wrongs.Count);
     }
 
@@ -160,6 +165,8 @@ public class SharedFights
     {
         var (host, a, b, both, ann, bob) = Pair(falls: falls); using var _ = host; using var x = a; using var y = b; bob.Take(Ware.Bread, 7); long all = host.Realm.CountCoins(), hers = ann.Coins, his = bob.Coins; var spot = b.At; var told = new List<string>(); a.Told += told.Add; Point? put = null;
         Until(host, both, () => { a.Strike(0); return bob.Health <= 0; }, 15); Assert.Equal(0, bob.Health); b.Put += p => put = p;
+        // Down is not dead: nothing lies there until whoever stands over them finishes it.
+        Assert.Empty(host.Realm.Spills); Finish(host, both, a, bob);
         if (falls == Falls.Nothing) { Assert.Empty(host.Realm.Spills); Assert.Equal(his, bob.Coins); }
         else { var s = Assert.Single(host.Realm.Spills); Assert.Equal(his, s.Coins); Assert.Equal(7, s.Has(Ware.Bread)); Assert.Equal(0, bob.Coins); Assert.Equal(falls == Falls.Goods, bob.Owns(Arm.Axe)); Assert.Equal(falls == Falls.Everything, bob.InRags); }
         Assert.Equal(all, host.Realm.CountCoins()); Assert.Contains(host.Realm.Wrongs, w => w.Kind == CrimeKind.Killing && w.By == ann && w.Harmed == bob);
@@ -169,6 +176,22 @@ public class SharedFights
         a.Do("use"); Until(host, both, () => false, 0.6); Assert.Equal(hers + his, ann.Coins); Assert.Equal(all, host.Realm.CountCoins());
         // Whoever is taken for it pays it back to the one it was taken from.
         var guard = host.Realm.Wrongs[0].Place; foreach (var w in host.Realm.Wrongs) w.Named.Add(guard); host.Realm.Arrest(ann, guard); Assert.Equal(all, host.Realm.CountCoins()); Assert.True(bob.Coins > 0);
+    }
+
+    /// <summary>Struck down by another player, they lie there with all they have. The winner takes what they choose, or leaves them, and they come round where they fell with a wound.</summary>
+    [Fact]
+    public void StruckDownIsNotDeadAndTheWinnerTakesWhatTheyChoose()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; bob.Take(Ware.Bread, 7); long hers = ann.Coins, his = bob.Coins; var spot = b.At; Point? put = null; var told = new List<string>(); b.Told += told.Add;
+        Until(host, both, () => { a.Strike(0); return bob.Health <= 0; }, 15); Assert.Equal(0, bob.Health); b.Put += p => put = p; Assert.Empty(host.Realm.Spills); Assert.Equal(his, bob.Coins); Assert.Equal(Realm.WoundDays, host.Realm.WoundLeft(bob));
+        Assert.DoesNotContain(host.Realm.Wrongs, w => w.Kind == CrimeKind.Killing); Assert.True(Until(host, both, () => told.Any(t => t.Contains("crawl")), 3));
+        Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("struck down"), 4)); a.Do("use"); Assert.True(Until(host, both, () => a.Page?.Title == "Somebody struck down", 4));
+        a.Do($"fleece:{host.Realm.Settlers.ToList().IndexOf(bob)}:purse"); Assert.True(Until(host, both, () => ann.Coins == hers + his, 4)); Assert.Equal(0, bob.Coins); Assert.Equal(7, bob.Has(Ware.Bread)); Assert.True(bob.Owns(Arm.Axe));
+        Assert.Contains(host.Realm.Wrongs, w => w.Kind == CrimeKind.Theft && w.By == ann && w.Harmed == bob); Assert.True(Until(host, both, () => told.Any(t => t.Contains("purse")), 3));
+        // Still lying there well after the dead used to wake, then up again on the same spot.
+        Until(host, both, () => false, Duel.Dark + 2); Assert.Null(put); Assert.Equal(0, bob.Health);
+        Rouse(host, b);
+        Assert.True(Until(host, both, () => put != null, 4)); Assert.True(Map.Distance(put!.Value, spot) < 3); Assert.True(bob.Health > 0); Assert.Equal(0, bob.Finished); Assert.Equal(0, host.Realm.NearDeaths);
     }
 
     [Fact]
@@ -241,7 +264,7 @@ public class SharedFights
     public void WhoeverWasStruckDownTellsAVillageWhoDidIt()
     {
         var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var realm = host.Realm; bool Can(Visit v) => v.Page?.Lines.Any(l => l.Knobs.Any(k => k is { Id: "tellof", Can: true })) == true;
-        Until(host, both, () => { a.Strike(0); return bob.Health <= 0; }, 15); var wrong = Assert.Single(realm.Wrongs); Assert.True(wrong.HarmedSawFace); Assert.True(Until(host, both, () => bob.Health > 0, 40));
+        Until(host, both, () => { a.Strike(0); return bob.Health <= 0; }, 15); Finish(host, both, a, bob); var wrong = Assert.Single(realm.Wrongs); Assert.True(wrong.HarmedSawFace); Assert.True(Until(host, both, () => bob.Health > 0, 40));
         // Out in the country there is nobody to tell, whatever their game asks.
         Place(host, b, Field(host)); b.Do("mine"); Assert.True(Until(host, both, () => b.Page?.Lines.Any(l => l.Text.Contains("You were struck down") && l.Text.Contains("saw their face")) == true)); Assert.False(Can(b)); b.Do("tellof"); Until(host, both, () => false, 0.4); Assert.Empty(wrong.Named); b.Do("close");
         // At a village they are heard, once. The one who did it is wanted there and is not heard, and has nothing to tell.
@@ -253,7 +276,7 @@ public class SharedFights
     public void AGuardWhoKnowsAKillerRunsThemDownAndTheyStandInTheStocks()
     {
         var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var realm = host.Realm; var now = Of<Frame>(host, "_now"); long all = realm.CountCoins();
-        Until(host, both, () => { a.Strike(0); return bob.Health <= 0; }, 15); var wrong = Assert.Single(realm.Wrongs); var guard = realm.Souls.First(p => p.Alive && p.Clan < 0 && p.Family >= 0 && realm.Families[p.Family].Place == wrong.Place && p.Years(realm.Day) > 20); wrong.Named.Add(wrong.Place);
+        Until(host, both, () => { a.Strike(0); return bob.Health <= 0; }, 15); Finish(host, both, a, bob); var wrong = Assert.Single(realm.Wrongs); var guard = realm.Souls.First(p => p.Alive && p.Clan < 0 && p.Family >= 0 && realm.Families[p.Family].Place == wrong.Place && p.Years(realm.Day) > 20); wrong.Named.Add(wrong.Place);
         int i = Enumerable.Range(0, now.Count).FirstOrDefault(i => now.Walkers[i].Id == guard.Id, 0); var at = new Point(a.At.X, a.At.Y + 9); now.Walkers[i] = new Walker { Id = guard.Id, Look = Look.Guard, Job = Job.Guard, From = at, To = at, FallsAt = 2 }; var felt = new List<Blow>(); a.Felt += felt.Add; Point? put = null; a.Put += p => put = p;
         Assert.True(Until(host, both, () => Soul(host, a, guard.Id)?.Does == Does.Run, 5)); Assert.True(Until(host, both, () => felt.Contains(Blow.Held) && put != null, 10)); Assert.Equal(0, ann.Coins); Assert.Empty(realm.Wrongs); Assert.Equal(all, realm.CountCoins());
         // They stay where they were put, whatever their game says.

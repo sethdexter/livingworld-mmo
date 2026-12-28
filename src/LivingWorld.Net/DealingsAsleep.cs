@@ -12,8 +12,29 @@ sealed partial class Dealings
 
     Settler? Sleeper(int id) => id >= 0 && id < _realm.Settlers.Count && _realm.Settlers[id] is { LiesAt: { } at } s && s != Me && Asleep.Contains(s) && Map.Distance(at, At) < PersonReach ? s : null;
 
+    /// <summary>Players struck down by another within reach, where they lie, and whether they began it against this one. Told by the host.</summary>
+    public List<(Settler Who, Point At, bool Fair)> Fallen = new();
+    /// <summary>The finishing blow is the host's to deal. Returns what to tell whoever gave it. And a word for somebody else who plays.</summary>
+    public Func<Settler, string> Finishes = _ => "They are gone."; public Action<Settler, string> TellsThem = (_, _) => { };
+    (Settler Who, Point At, bool Fair)? Felled(int id) => id >= 0 && id < _realm.Settlers.Count ? Fallen.Where(f => f.Who == _realm.Settlers[id] && f.Who != Me && Map.Distance(f.At, At) < PersonReach).Select(f => ((Settler, Point, bool)?)f).FirstOrDefault() : null;
+
+    Sheet DownPage(int id, Settler s) => new("Somebody struck down", "They lie at your feet and cannot fight. They can crawl, call out and plead. Left alone they come round in a minute or two.", new Line[]
+    {
+        new(s.Coins > 0 ? "A purse at their belt." : "No purse on them that you can find.", new Knob($"fleece:{id}:purse", "Take the purse", s.Coins > 0)),
+        new("Their pack.", new Knob($"fleece:{id}:pack", "Take the best of the pack", true)),
+        new(Faint("What you take is theft to whoever sees it, unless they began the fight.")),
+        new("You can end it here.", new Knob($"finish:{id}", "Give the finishing blow", true)),
+        new(Faint("That is a killing, and is answered for as one if anybody sees. Death is not for good yet: they come round, and it is counted."))
+    });
+    void StripDown(int id, bool purse)
+    {
+        if (Felled(id) is not { } f) { _word = "They are gone."; return; } if (_realm.Child(Me)) { _word = "You are too young for that."; return; } var saw = Saw();
+        var (what, value) = _realm.Strip(Me, f.Who, purse, At, t => TellsThem(f.Who, t)); _word = what == "" ? "You find nothing you can carry." : $"You have {what} of theirs." + (f.Fair || value == 0 ? "" : " " + _realm.Wronged(CrimeKind.Theft, Me, f.Who, At, value, saw).Say);
+    }
+
     Sheet? AsleepPage(int id)
     {
+        if (Felled(id) is { } down) return DownPage(id, down.Who);
         if (Sleeper(id) is not { } s) return null; var (coins, kinds) = _realm.OnASleeper(s); int once = (int)Math.Round(Realm.StirsAtPurse * 100), twice = (int)Math.Round(Realm.StirsAtPack * 100);
         return new("Somebody asleep", "They do not stir. Whoever sees you go through them will call it theft, and they may wake.", new Line[]
         {

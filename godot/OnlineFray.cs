@@ -16,6 +16,8 @@ public partial class OnlineMain
     bool Swinging => _time < _swungAt + _visit.Body.Seconds;
     /// <summary>True while they cannot walk: a blow is on its way, they are down, or in the stocks.</summary>
     bool Rooted => Swinging || _downAt >= 0 || _held;
+    /// <summary>Whoever still lies there after the dark of an ordinary fall was struck down by a player and left alive: they can drag themselves along.</summary>
+    bool Crawling => _downAt >= 0 && !_held && _time - _downAt > Duel.Dark + 1;
 
     void StrikeAt(Vector2 mouse)
     {
@@ -49,7 +51,7 @@ public partial class OnlineMain
         _folk ??= Moves.Of("human"); var arm = _visit.Stands.Arm; _me.Wounded = _visit.Stands.Limps;
         bool up = arm == Arm.SwordAndShield && _downAt < 0 && !_speak.Visible && !_building && (_shield || _shots == null && (Input.IsMouseButtonPressed(MouseButton.Right) || Input.IsKeyPressed(Key.Ctrl))); if (up != _guarding) { _guarding = up; _visit.Guard(up); } _me.Slow = up;
         bool posed = true;
-        if (_downAt >= 0) { double gone = _time - _downAt; _me.Work(Clip.Fall, Mathf.Min(1, (float)(gone / _folk.Length(Clip.Fall)))); _hud.Wince(Mathf.Clamp((float)(gone - 0.6) / 1.4f, 0, 1)); }
+        if (_downAt >= 0) { double gone = _time - _downAt; _me.Work(Clip.Fall, Mathf.Min(1, (float)(gone / _folk.Length(Clip.Fall)))); _hud.Wince(Mathf.Clamp((float)(gone - 0.6) / 1.4f, 0, 1) * (Crawling ? 0.45f : 1)); }
         else if (Swinging) { var (clip, share) = SwingOf(_swung); _me.Work(clip, (float)((_time - _swungAt) / _visit.Body.Seconds) * share); }
         else if (_time < _reelAt + _folk.Length(Clip.Hit)) _me.Work(Clip.Hit, (float)((_time - _reelAt) / _folk.Length(Clip.Hit)));
         else if (up) _me.Work(Clip.Guard, (float)(_time / _folk.Length(Clip.Guard) % 1));
