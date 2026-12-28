@@ -83,4 +83,14 @@ public class TheEdgeOfDeath
         for (int i = 0; i < 400 && x == null; i++) x = r.BeginShop(who, new Point(s.Centre.X + (8 + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (8 + i * 0.2) * Math.Sin(i * 2.4)), Job.Joiner);
         Assert.NotNull(x); r.Wills(who, who); Assert.Null(who.Heir); r.Wills(who, friend); Assert.Same(friend, who.Heir); Assert.True(r.PassOn(who, who.Heir!) >= 1); Assert.Same(friend, x!.Keeper); Assert.Same(x, r.ShopAt(friend, x.At)); Assert.Null(r.ShopAt(who, x.At)); Assert.Null(who.Heir);
     }
+
+    [Fact]
+    public void OneWhoIsPlayedMarriesSomebodyTheyHaveGrownCloseToAndWouldLiveOnAsTheirChild()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(3 * World.DaysPerYear); var who = r.SettleAsChild(); Assert.NotNull(who); var p = r.PersonOf(who!)!;
+        var q = r.Souls.First(o => o.Alive && o.Clan < 0 && o.Family >= 0 && o.Family != p.Family && o.Woman != p.Woman && o.Years(r.Day) is >= 18 and <= 48 && o.Mother != p.Mother && o.Id != p.Mother && o.Id != p.Father); if (q.Spouse >= 0) { r.Souls[q.Spouse].Spouse = -1; q.Spouse = -1; }
+        Assert.Contains("Nobody marries before", r.WhyNotWed(who!, q.Id)); p.BornDay = q.BornDay; Assert.Contains("know you well enough", r.Propose(who!, q.Id)); Assert.Equal(-1, p.Spouse);
+        r.Moves(q, p.Id, 0.7); Assert.Null(r.WhyNotWed(who!, q.Id)); Assert.Contains("says yes", r.Propose(who!, q.Id)); Assert.Equal(q.Id, p.Spouse); Assert.Equal(p.Id, q.Spouse); Assert.Equal(p.Family, q.Family); Assert.Equal("You are married.", r.Propose(who!, q.Id));
+        Assert.Null(r.LivesOnAs(who!)); var child = r.Souls.First(o => o.Alive && o.Id != p.Id && o.Id != q.Id && o.Years(r.Day) is >= 8 and < 14); child.Mother = p.Woman ? p.Id : q.Id; child.Father = p.Woman ? q.Id : p.Id; Assert.Same(child, r.LivesOnAs(who!));
+    }
 }

@@ -271,6 +271,7 @@ sealed partial class Dealings
         var f = _realm.Families[p.Family]; bool shuns = _realm.Shuns(f, Me);
         var lines = new List<Line>(); if (Alarm() is { } alarm) lines.Add(alarm);
         lines.Add(new("", new Knob("jobs", "Ask what people here want done", true), new Knob("beds", "Ask for a bed", true)));
+        if (_realm.PersonOf(Me) is { Spouse: < 0 } mine && mine.Years(_realm.Day) >= World.OfAge && p.Spouse < 0 && p.Woman != mine.Woman && p.Years(_realm.Day) >= World.OfAge) lines.Add(new(_realm.WhyNotWed(Me, id) is { } why ? Faint(why) : "You are close enough to ask.", new Knob($"wed:{id}", "Ask them to marry you", _realm.WhyNotWed(Me, id) == null)));
         lines.Add(new(Faint("Against the law, if anybody sees and tells:"), new Knob($"rob:{id}", "Demand their purse", InHand != Arm.None && p.Years(_realm.Day) >= 16))); lines.Add(new(Faint(string.Join("\n", facts))));
         return new(name, shuns ? Faint(line) + "\nThey want nothing to do with you." : Faint(line), lines.ToArray(), shuns || !_realm.TakesFrom(Me, id) ? null : Box.With(_realm, Me, p.Family, _swap, At));
     }
@@ -321,6 +322,7 @@ sealed partial class Dealings
         if (_realm.WhoIs(Me) is { } who) lines.Add(new(who));
         if (Me.Health < 100) lines.Add(new($"You are hurt, {Me.Health} of 100. It mends by itself if you eat, slowly, and faster with herbs on it.", new Knob("bind", "Bind it with a bundle of herbs", Me.Has(Ware.Herb) > 0)));
         lines.Add(new($"To fight with you have {string.Join(", ", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => w.Name).DefaultIfEmpty("nothing"))}. Each is a thing with its own maker and wear.", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => new Knob("look:" + w.Arm, "Look over the " + w.Name, true)).ToArray()));
+        if (_realm.PersonOf(Me) is { } self && self.Years(_realm.Day) >= World.OfAge) lines.Add(new(Faint(_realm.LivesOnAs(Me) is { } child ? $"If you died, you would live on as {child.Name}, who is {child.Years(_realm.Day)}." : self.Spouse >= 0 ? $"You are married to {_realm.Souls[self.Spouse].Name}. You have no child of eight or more to live on as." : "You have no child to live on as. That takes a marriage first.")));
         if (Me.Heir is { } willed) lines.Add(new($"Your will names {_realm.PersonOf(willed)?.Name ?? "another who plays"}.", new Knob("nowill", "Tear it up", true)));
         if (Me.NearDeaths + Me.Finished > 0) lines.Add(new(Faint($"Death is not for good yet. It would have had you {Me.NearDeaths + Me.Finished} {(Me.NearDeaths + Me.Finished == 1 ? "time" : "times")} by now.")));
         if (_realm.WoundLeft(Me) is > 0 and var wound) lines.Add(new($"You carry a wound for {wound} more {(wound == 1 ? "day" : "days")}. Herbs bound on it shorten that. Struck down again before it heals, you might not get up."));
@@ -394,6 +396,7 @@ sealed partial class Dealings
             case "rifle": Rifle(N(1), w[2] == "purse"); break;
             case "fleece": StripDown(N(1), w[2] == "purse"); break;
             case "finish": _word = Felled(N(1)) is { } felled ? _realm.Child(Me) ? "You are too young for that." : Finishes(felled.Who) : "They are gone."; Open(""); break;
+            case "wed": _word = _realm.Propose(Me, N(1)); Open(""); break;
             case "nowill": _realm.Wills(Me, null); _word = "Your will names nobody now."; break;
             case "will": if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is { } heir) { bool named = Me.Heir == heir.Me; _realm.Wills(Me, named ? null : heir.Me); _word = named ? "Your will names nobody now." : "Your will names them now."; heir.Say(named ? "Somebody has struck you from their will." : "Somebody has named you in their will."); } break;
             case "help" or "nohelp":

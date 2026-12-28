@@ -54,5 +54,7 @@ public sealed partial class Realm
         foreach (int k in from.Keys.ToArray()) if (from.DropKey(k)) to.TakeKey(k);
         from.Heir = null; from.Touch(); to.Touch(); return n;
     }
+    /// <summary>Whom they would live on as if they died today: their eldest living son or daughter of eight or more. Nobody, and they would begin again as a child in somebody's household.</summary>
+    public Soul? LivesOnAs(Settler who) => PersonOf(who) is { } p ? Souls.Where(c => c.Alive && (c.Mother == p.Id || c.Father == p.Id) && c.Years(Day) >= 8 && !_settlers.Exists(s => s != who && s.Soul == c.Id)).OrderBy(c => c.BornDay).FirstOrDefault() : null;
     void Tend(Settler who) { if (WoundLeft(who) > 1 && who.WoundCare < CareSaves) { who.WoundCare++; who.WoundedUntil--; } }
 }

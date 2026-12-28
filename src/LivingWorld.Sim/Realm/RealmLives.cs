@@ -126,6 +126,23 @@ public sealed partial class Realm
             double likes = Likes(q); if (likes > best) { best = likes; match = q; }
         }
         if (match == null || !_rng.Chance(Math.Min(1, best))) return;
+        Wed(p, match);
+    }
+    /// <summary>Whether these two could marry at all: both free, of age, near enough in years, and no near kin.</summary>
+    bool CouldWed(Soul p, Soul q) => p != q && p.Alive && q.Alive && p.Family >= 0 && q.Family >= 0 && q.Woman != p.Woman && p.Spouse < 0 && q.Spouse < 0 && p.Years(Day) is >= World.OfAge and <= 50 && q.Years(Day) is >= World.OfAge and <= 50 && Math.Abs(q.BornDay - p.BornDay) <= 9 * World.DaysPerYear && !(p.Mother >= 0 && (p.Mother == q.Mother || p.Mother == q.Id) || q.Mother == p.Id);
+    /// <summary>Why one who is played cannot ask this person to marry them today, or null. They are asked as anybody is: it takes a friendship that has grown, on both sides.</summary>
+    public string? WhyNotWed(Settler who, int soul)
+    {
+        if (PersonOf(who) is not { } p) return "You are nobody's kin here."; if (soul < 0 || soul >= Souls.Count) return "There is nobody to ask."; var q = Souls[soul];
+        if (p.Years(Day) < World.OfAge) return $"You are {p.Years(Day)}. Nobody marries before {World.OfAge}."; if (p.Spouse >= 0) return "You are married."; if (q.Spouse >= 0) return "They are married."; if (q.Years(Day) < World.OfAge) return "They are too young.";
+        if (!CouldWed(p, q)) return "That is no match anybody here would hear of."; if (FeelingAbout(q, p.Id) < 2 * Friend) return "They do not know you well enough for that. Evenings in the same company, and what you do for each other, bring people close.";
+        return null;
+    }
+    /// <summary>One who is played asks somebody of the land to marry them, and is taken if they may be. The wedding is the same as anybody's.</summary>
+    public string Propose(Settler who, int soul) { if (WhyNotWed(who, soul) is { } no) return no; var p = PersonOf(who)!; var q = Souls[soul]; Wed(p, q); who.Touch(); return $"{q.Name} says yes. You are married, and keep house together."; }
+    void Wed(Soul p, Soul match)
+    {
+        var f = Families[p.Family]; var s = Places[f.Place];
         var g = Families[match.Family]; p.Spouse = match.Id; match.Spouse = p.Id;
         bool pHeads = Adults(f) == 1, qHeads = Adults(g) == 1;
         if (pHeads || qHeads)
