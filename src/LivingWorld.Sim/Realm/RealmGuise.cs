@@ -4,6 +4,8 @@ public sealed partial class Settler
 {
     /// <summary>Whether they have a hood to put up. It is a piece of cloth, cut and sewn on.</summary>
     public bool HasHood { get; internal set; }
+    /// <summary>The kind of person their clothes make them out to be, or none.</summary>
+    public Job DressedAs { get; internal set; }
 }
 
 /// <summary>
@@ -31,7 +33,17 @@ public sealed partial class Realm
     public Spell ChangeClothes(Settler who)
     {
         if (!_settlers.Contains(who)) return new(false, ""); if (!who.Spend(Ware.Clothes, 1)) return new(false, "You have no other clothes with you. Tailors make them.");
-        who.Dress(who.Look + 1, who.Hooded); who.Touch(); return new(true, "You put the other clothes on and leave the old ones behind. Whoever was told what you had on will not know you by it.");
+        who.DressedAs = Job.None; who.Dress(who.Look + 1, who.Hooded); who.Touch(); return new(true, "You put the other clothes on and leave the old ones behind. Whoever was told what you had on will not know you by it.");
+    }
+
+    /// <summary>The kinds of person a set of clothes can make somebody out to be.</summary>
+    public static readonly Job[] Guises = { Job.Guard, Job.Smith, Job.Baker, Job.Farmer, Job.Healer, Job.Merchant };
+    /// <summary>Makes a set of clothes from the pack over into those of a kind of person, and puts them on. Whoever looks sees that kind of person.
+    /// shortcut: any set of clothes will do and nobody sees through it; a guard's coat should be a thing got from a guard, and those who know the face should know it.</summary>
+    public Spell DressAs(Settler who, Job kind)
+    {
+        if (!_settlers.Contains(who) || !Guises.Contains(kind)) return new(false, ""); if (who.DressedAs == kind) return new(false, "You are dressed so already."); if (!who.Spend(Ware.Clothes, 1)) return new(false, "You have no other clothes with you. Tailors make them.");
+        who.DressedAs = kind; who.Dress(who.Look + 1, who.Hooded); who.Touch(); return new(true, $"You dress as a {kind.ToString().ToLowerInvariant()} and leave the old clothes behind. Whoever looks will take you for one.");
     }
 
     /// <summary>
@@ -54,13 +66,15 @@ public sealed partial class Realm
     /// </summary>
     public bool Wary(Family f, Settler who)
     {
-        if (!who.Hooded || f.Gone || Head(f) is not { } head) return false; double knows = Math.Min(1, who.DealingsWith(f.Id) / (double)Justice.KnowsWell); if (knows >= 1) return false;
+        if (!who.Hooded || who.DressedAs != Job.None || f.Gone || Head(f) is not { } head) return false; double knows = Math.Min(1, who.DealingsWith(f.Id) / (double)Justice.KnowsWell); if (knows >= 1) return false;     // a hooded baker is a baker, not a stranger
         return FearOfStrangers(Places[f.Place]) * (1 - knows) * (0.3 + 0.7 * Math.Clamp(head.Nature.Careful, 0, 1)) > 0.35 + 0.5 * Own(f.Id, 0, 91);
     }
     /// <summary>How many households of a place would not deal with them as they are, of how many.</summary>
     public (int Wont, int Of) WaryIn(Settler who, Settlement s) { int wont = 0, of = 0; foreach (int i in s.Families) if (Families[i] is { Gone: false, Members.Count: > 0 } f) { of++; if (Shuns(f, who)) wont++; } return (wont, of); }
     /// <summary>Guards look under a hood where their place is afraid enough to want it.</summary>
     bool GuardsLook(int place) => FearOfStrangers(Places[place]) > 0.5;
+    /// <summary>Guards do not look under the hood of one who seems to be of their own.</summary>
+    bool GuardsLook(Settler who, int place) => who.DressedAs != Job.Guard && GuardsLook(place);
     /// <summary>In how many places guards have their name, and in how many they were told of somebody dressed as they are now.</summary>
     public (int Named, int Described) SoughtIn(Settler who)
     {

@@ -342,7 +342,7 @@ sealed partial class Dealings
         if (_realm.BodyInWords(Me) is { } body) lines.Add(new(body, new Knob("bind", "Bind it with herbs", _realm.WoundLeft(Me) > 0 && Me.Has(Ware.Herb) > 0)));
         if (Me.Keys.Count > 0) lines.Add(new($"You carry {(Me.Keys.Count == 1 ? "a key" : $"{Me.Keys.Count} keys")}: to {string.Join(", to ", Me.Keys.Select(k => _realm.KeyTo(Me, k)))}. A lock opens to whoever holds its key. Whoever robs you asleep or dead has them."));
         if (ShutIn()) lines.Add(new("[color=#d08770]You are shut in: there is no way out of here on foot.[/color] With some scraping you could get over the wall.", new Knob("climbout", "Climb out", true)));
-        WearRows(lines, true); RuinRows(lines); lines.Add(Guise()); WrongRows(lines);
+        WearRows(lines, true); RuinRows(lines); lines.Add(Guise()); lines.Add(new(Me.DressedAs != Job.None ? $"You are dressed as a {Me.DressedAs.ToString().ToLowerInvariant()}, and are taken for one while your hands are empty." : "A set of clothes can be made over to pass as a kind of person.", Realm.Guises.Select(k => new Knob($"dressas:{(int)k}", $"As a {k.ToString().ToLowerInvariant()}", Me.Has(Ware.Clothes) > 0 && Me.DressedAs != k)).ToArray())); WrongRows(lines);
         StoneRows(lines);
         DoorRows(lines, true); CheerRows(lines); FireRows(lines);
         if (Nearest() is Own.Bed or Own.Bar) { HomeRows(lines); ChestRows(lines); } else { ChestRows(lines); HomeRows(lines); }
@@ -436,6 +436,7 @@ sealed partial class Dealings
             case "wolfpay": _word = WolfPay(); break;
             case "hood": _word = _realm.Hood(Me, !Me.Hooded).Say; break;
             case "makehood": _word = _realm.MakeHood(Me).Say; break;
+            case "dressas": _word = _realm.Child(Me) ? "You are too young to pass for one." : _realm.DressAs(Me, (Job)N(1)).Say; break;
             case "coat": _word = _realm.ChangeClothes(Me).Say; break;
             case "rob": _word = _realm.Child(Me) ? "You are too young to threaten anybody." : InHand == Arm.None ? "You have nothing in hand to threaten them with." : Demand(N(1)); Open(""); break;
             case "steal": _word = Said(_frames.StealFrom(Me, N(1), 5, At, Part, Now, Stirs)); break;

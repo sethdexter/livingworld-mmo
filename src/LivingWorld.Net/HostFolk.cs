@@ -74,7 +74,7 @@ public sealed partial class Host
         }
         SeeAsleep((key, g, at) => Lay(key, g, at));
         // shortcut: a boy or girl is drawn without what they hold, like the land's own children; give the child figures tools when they have them.
-        Figure Worn(Settler me, Arm arm, ushort seed) => Realm.Child(me) ? Realm.PersonOf(me)!.Woman ? Figure.Girl : Figure.Boy : Folk.With(arm, seed);
+        Figure Worn(Settler me, Arm arm, ushort seed) => Realm.Child(me) ? Realm.PersonOf(me)!.Woman ? Figure.Girl : Figure.Boy : arm == Arm.None && me.DressedAs != Job.None ? Folk.Of(me.DressedAs == Job.Guard ? Look.Guard : Look.Commoner, me.DressedAs, seed) : Folk.With(arm, seed);
         void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size, hooded: key is >= 0 and <= int.MaxValue && _hoods.Contains((int)key)), at);
         void Lay(long key, Glimpse g, Point at, bool indoors = false) { var c = ((int)Math.Floor(at.X / Cell), (int)Math.Floor(at.Y / Cell)); if (!_about.TryGetValue(c, out var some)) _about[c] = some = new(); some.Add((key, g, at, indoors)); }
     }
