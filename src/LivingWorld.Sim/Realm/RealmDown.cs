@@ -17,7 +17,7 @@ public sealed partial class Settler
     /// <summary>The player they have asked to marry them, until that one asks them too.</summary>
     public Settler? Asked { get; internal set; }
     public string DeathWord { get; internal set; } = "";
-    internal void Afresh() { Crafts.Clear(); Arms.Clear(); WoundedUntil = 0; WoundCare = 0; Sore = LivingWorld.Sim.Wound.None; Bleeds = Splinted = false; DaysHungry = 0; Fed = 2; ComeRound(); Mends(100); }
+    internal void Afresh() { Crafts.Clear(); Arms.Clear(); WoundedUntil = 0; WoundCare = NightsBled = LostLimbs = 0; Sore = LivingWorld.Sim.Wound.None; Bleeds = Splinted = false; DaysHungry = 0; Fed = 2; ComeRound(); Mends(100); }
 }
 
 public sealed partial class Realm
@@ -84,7 +84,7 @@ public sealed partial class Realm
     public Soul? LivesOnAs(Settler who) => PersonOf(who) is { } p ? Souls.Where(c => c.Alive && (c.Mother == p.Id || c.Father == p.Id) && c.Years(Day) >= 8 && !_settlers.Exists(s => s != who && s.Soul == c.Id)).OrderBy(c => c.BornDay).FirstOrDefault() : null;
     void Tend(Settler who)
     {
-        who.Bleeds = false; if (who.Sore == Wound.Arrow) who.Sore = Wound.Cut; if (who.Sore == Wound.Break && !who.Splinted && WoundLeft(who) > 0 && who.Spend(Ware.Plank, 1)) { who.Splinted = true; who.WoundedUntil = Math.Max(Day + 1, who.WoundedUntil - SplintSaves); }
+        who.Bleeds = false; who.NightsBled = 0; if (who.Sore == Wound.Arrow) who.Sore = Wound.Cut; if (who.Sore == Wound.Break && !who.Splinted && WoundLeft(who) > 0 && who.Spend(Ware.Plank, 1)) { who.Splinted = true; who.WoundedUntil = Math.Max(Day + 1, who.WoundedUntil - SplintSaves); }
         if (WoundLeft(who) > 1 && who.WoundCare < CareSaves) { who.WoundCare++; who.WoundedUntil--; }
     }
 }

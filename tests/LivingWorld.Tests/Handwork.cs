@@ -76,6 +76,18 @@ public class TheEdgeOfDeath
     }
 
     [Fact]
+    public void ThreeNightsOfBleedingCostALimbForGood()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); var who = r.Settle(0); who.Take(Ware.Bread, 30); who.Take(Ware.Herb, 1);
+        r.GoesDown(who, "blows", Wound.Cut); r.RunDays(2); Assert.True(r.Bind(who)); r.RunDays(3); Assert.Equal(0, who.LostLimbs);
+        foreach (var kind in new[] { Wound.Arrow, Wound.Cut, Wound.Arrow })
+        {
+            int had = who.LostLimbs; r.GoesDown(who, "blows", kind); r.RunDays(2); Assert.True(who.Bleeds); Assert.Equal(had, who.LostLimbs);
+            r.StepDay(); Assert.False(who.Bleeds); Assert.Equal(Math.Min(2, had + 1), who.LostLimbs); r.RunDays(3); Assert.Equal(0.15 * who.LostLimbs, r.Hampered(who)); Assert.Contains("limb", r.BodyInWords(who));
+        }
+    }
+
+    [Fact]
     public void DaysWithoutFoodAreCountedAsADeathThatWouldHaveBeen()
     {
         var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(30); var who = r.Settle(0); foreach (Ware w in Enum.GetValues<Ware>()) who.Spend(w, who.Has(w));

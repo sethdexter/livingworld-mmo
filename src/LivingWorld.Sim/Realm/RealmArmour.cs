@@ -20,6 +20,8 @@ public sealed partial class Settler
     /// <summary>The wound on them: whether it still bleeds, and whether a broken bone is splinted.</summary>
     public Wound Sore { get; internal set; }
     public bool Bleeds { get; internal set; }
+    internal int NightsBled;
+    public int LostLimbs { get; internal set; }
     public bool Splinted { get; internal set; }
 }
 
@@ -53,17 +55,23 @@ public sealed partial class Realm
         who.Practise(who.Armour == Armour.Padded ? Job.Tailor : Job.Smith, Mastery.PerFind * blows); who.Touch(); return $"You mend {Named(who.Armour)}. It will take {who.ArmourLeft} {(who.ArmourLeft == 1 ? "blow" : "blows")} again.";
     }
     /// <summary>What put them down leaves its own wound. A cut bleeds until it is bound; a break lasts longer and wants a splint.</summary>
-    void Wounds(Settler who, Wound kind) { who.Sore = kind; who.Bleeds = kind is Wound.Cut or Wound.Arrow; who.Splinted = false; if (kind == Wound.Break) who.WoundedUntil = Day + BreakDays; }
-    /// <summary>A night with a wound still open: it takes strength, and unhelped it kills.</summary>
-    void Bleed(Settler who) { if (WoundLeft(who) <= 0) { who.Sore = Wound.None; who.Bleeds = false; return; } if (!who.Bleeds) return; if (who.Health <= 20) Edge(who, "a wound that was left to bleed"); who.Weaken(20, 10); }
+    void Wounds(Settler who, Wound kind) { who.Sore = kind; who.NightsBled = 0; who.Bleeds = kind is Wound.Cut or Wound.Arrow; who.Splinted = false; if (kind == Wound.Break) who.WoundedUntil = Day + BreakDays; }
+    /// <summary>An open wound takes strength and on the third night costs a limb.</summary>
+    void Bleed(Settler who)
+    {
+        if (WoundLeft(who) <= 0) { Wounds(who, Wound.None); return; } if (!who.Bleeds) return;
+        if (++who.NightsBled >= 3) { who.LostLimbs = Math.Min(2, who.LostLimbs + 1); Wounds(who, Wound.None); who.Touch(); return; }
+        if (who.Health <= 20) Edge(who, "a wound that was left to bleed"); who.Weaken(20, 10);
+    }
     /// <summary>How much slower they go for what is on them and in them.</summary>
-    public double Hampered(Settler who) => Slows(who.Armour) + (WoundLeft(who) <= 0 ? 0 : who.Sore == Wound.Arrow || who.Sore == Wound.Break && !who.Splinted ? BreakSlows : WoundSlows);
+    public double Hampered(Settler who) => Slows(who.Armour) + 0.15 * who.LostLimbs + (WoundLeft(who) <= 0 ? 0 : who.Sore == Wound.Arrow || who.Sore == Wound.Break && !who.Splinted ? BreakSlows : WoundSlows);
     /// <summary>What they can tell of their own body and what they wear.</summary>
     public string? BodyInWords(Settler who)
     {
         var said = new List<string>(); int left = WoundLeft(who); if (who.Arrows > 0 || who.Owns(Arm.Bow) || who.Owns(Arm.Longbow)) said.Add(who.Arrows == 0 ? "Your quiver is empty." : $"You carry {who.Arrows} {(who.Arrows == 1 ? "arrow" : "arrows")}.");
         if (who.Armour != Armour.None) said.Add($"You wear {Named(who.Armour)}. " + (who.ArmourLeft == 0 ? "It is beaten out of use until it is mended." : $"It will take {who.ArmourLeft} more {(who.ArmourLeft == 1 ? "blow" : "blows")} before it must be mended."));
-        if (left > 0) said.Add(who.Sore switch { Wound.Arrow => "An arrow is lodged in you and you are bleeding. Bind the wound with herbs to draw it.", Wound.Cut => who.Bleeds ? "You have a cut that is still bleeding. Bind it with herbs, or it will be the end of you." : $"Your cut is bound. It wants {left} more {(left == 1 ? "day" : "days")}.", Wound.Break => who.Splinted ? $"Your broken bone is splinted. It wants {left} more {(left == 1 ? "day" : "days")} of rest." : $"You have a broken bone, {left} days from mended. A plank and a binding of herbs would splint it.", _ => $"You carry a wound for {left} more {(left == 1 ? "day" : "days")}. Herbs bound on it shorten that." } + " Struck down again before it heals, you might not get up.");
+        if (who.LostLimbs > 0) said.Add(who.LostLimbs == 1 ? "You have lost a limb and walk more slowly." : "You have lost two limbs and walk more slowly.");
+        if (left > 0) said.Add(who.Sore switch { Wound.Arrow => "An arrow is lodged in you and you are bleeding. Bind the wound with herbs to draw it.", Wound.Cut => who.Bleeds ? "You have a cut that is still bleeding. Bind it with herbs before it costs you a limb." : $"Your cut is bound. It wants {left} more {(left == 1 ? "day" : "days")}.", Wound.Break => who.Splinted ? $"Your broken bone is splinted. It wants {left} more {(left == 1 ? "day" : "days")} of rest." : $"You have a broken bone, {left} days from mended. A plank and a binding of herbs would splint it.", _ => $"You carry a wound for {left} more {(left == 1 ? "day" : "days")}. Herbs bound on it shorten that." } + " Struck down again before it heals, you might not get up.");
         return said.Count == 0 ? null : string.Join("\n", said);
     }
 }
