@@ -20,7 +20,8 @@ public static class Mastery
     internal static double Better(double skill, double by) => Math.Min(Most, skill + by * Math.Max(0, Most - skill) / (Most - Least));
 
     /// <summary>What part of a weapon's harm lands, how long a blow takes and how much breath it costs, against somebody's third level or so.</summary>
-    public static double Harm(double skill) => 0.9 + 0.5 * (skill - Least);
+    // Practice never makes a blow heavier: it makes it quicker and cheaper in breath.
+    public static double Harm(double skill) => 1;
     public static double Pace(double skill) => 1.05 - 0.25 * (skill - Least);
     public static double Breath(double skill) => 1.1 - 0.5 * (skill - Least);
     /// <summary>How much quicker the axe goes through a tree.</summary>

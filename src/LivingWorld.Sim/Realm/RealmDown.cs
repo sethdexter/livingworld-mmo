@@ -17,7 +17,7 @@ public sealed partial class Settler
     /// <summary>The player they have asked to marry them, until that one asks them too.</summary>
     public Settler? Asked { get; internal set; }
     public string DeathWord { get; internal set; } = "";
-    internal void Afresh() { Crafts.Clear(); Arms.Clear(); WoundedUntil = 0; WoundCare = 0; DaysHungry = 0; Fed = 2; ComeRound(); Mends(100); }
+    internal void Afresh() { Crafts.Clear(); Arms.Clear(); WoundedUntil = 0; WoundCare = 0; Sore = LivingWorld.Sim.Wound.None; Bleeds = Splinted = false; DaysHungry = 0; Fed = 2; ComeRound(); Mends(100); }
 }
 
 public sealed partial class Realm
@@ -40,7 +40,7 @@ public sealed partial class Realm
 
     public int WoundLeft(Settler who) => Math.Max(0, who.WoundedUntil - Day);
     /// <summary>They are struck down, by whatever it was. True if a wound was still on them.</summary>
-    public bool GoesDown(Settler who, string by) { bool again = WoundLeft(who) > 0; if (again) Edge(who, $"{by}, with a wound still on them"); who.WoundedUntil = Day + WoundDays; who.WoundCare = 0; who.Touch(); return again; }
+    public bool GoesDown(Settler who, string by, Wound kind = Wound.None) { bool again = WoundLeft(who) > 0; if (again) Edge(who, $"{by}, with a wound still on them"); if (again && DeathIsFinal) return true; who.WoundedUntil = Day + WoundDays; who.WoundCare = 0; Wounds(who, kind); who.Touch(); return again; }
     /// <summary>The finishing blow, counted.</summary>
     public void Finish(Settler who) { who.Finished++; Finishings++; Edge(who, "a finishing blow"); who.NearDeaths--; NearDeaths--; }
     /// <summary>Herbs bound on a wound take a day off it, up to <see cref="CareSaves"/> days.</summary>
@@ -82,5 +82,9 @@ public sealed partial class Realm
     }
     /// <summary>Whom they would live on as if they died today: their eldest living son or daughter of eight or more. Nobody, and they would begin again as a child in somebody's household.</summary>
     public Soul? LivesOnAs(Settler who) => PersonOf(who) is { } p ? Souls.Where(c => c.Alive && (c.Mother == p.Id || c.Father == p.Id) && c.Years(Day) >= 8 && !_settlers.Exists(s => s != who && s.Soul == c.Id)).OrderBy(c => c.BornDay).FirstOrDefault() : null;
-    void Tend(Settler who) { if (WoundLeft(who) > 1 && who.WoundCare < CareSaves) { who.WoundCare++; who.WoundedUntil--; } }
+    void Tend(Settler who)
+    {
+        who.Bleeds = false; if (who.Sore == Wound.Break && !who.Splinted && WoundLeft(who) > 0 && who.Spend(Ware.Plank, 1)) { who.Splinted = true; who.WoundedUntil = Math.Max(Day + 1, who.WoundedUntil - SplintSaves); }
+        if (WoundLeft(who) > 1 && who.WoundCare < CareSaves) { who.WoundCare++; who.WoundedUntil--; }
+    }
 }

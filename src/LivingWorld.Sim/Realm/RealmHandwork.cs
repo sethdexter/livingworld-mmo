@@ -9,7 +9,7 @@ namespace LivingWorld.Sim;
 // shortcut: a thing to fight with is one of its kind to whoever has it, so nobody can make a second; lift that when made things are each an object in a store.
 
 /// <summary>A thing made by hand: what it is called, whose trade it is, what goes into it, the parts of the piece and the working each wants, and what it is when done.</summary>
-public sealed record Handwork(string Name, Job Craft, bool Hot, (Ware W, int N)[] Takes, (string Part, int Needs)[] Parts, Arm Makes, Ware? Gives = null);
+public sealed record Handwork(string Name, Job Craft, bool Hot, (Ware W, int N)[] Takes, (string Part, int Needs)[] Parts, Arm Makes, Ware? Gives = null, Armour Wears = Armour.None);
 
 /// <summary>A piece somebody has on the bench: how far each part is worked, how hot it is and since when, and what has gone wrong in it so far.</summary>
 public sealed class Workpiece
@@ -37,6 +37,9 @@ public sealed partial class Realm
         new("maul", Job.Smith, true, new[] { (Ware.Ore, 3), (Ware.Charcoal, 1) }, new[] { ("head", 9), ("eye", 5) }, Arm.Maul),
         // Worked cold: nothing to heat, but what is cut off cannot be put back, so haste shows.
         new("piece of furniture", Job.Joiner, false, new[] { (Ware.Plank, 4) }, new[] { ("tenons", 5), ("faces", 6), ("joints", 4) }, Arm.None, Ware.Furniture),
+        new("padded jack", Job.Tailor, false, new[] { (Ware.Cloth, 3) }, new[] { ("panels", 5), ("quilting", 7), ("seams", 4) }, Arm.None, Wears: Armour.Padded),
+        new("mail shirt", Job.Smith, true, new[] { (Ware.Ore, 4), (Ware.Charcoal, 2) }, new[] { ("wire", 8), ("rings", 10), ("rivets", 6) }, Arm.None, Wears: Armour.Mail),
+        new("coat of plates", Job.Smith, true, new[] { (Ware.Ore, 8), (Ware.Charcoal, 4) }, new[] { ("breast", 10), ("back", 9), ("lames", 8), ("rivets", 6) }, Arm.None, Wears: Armour.Plate),
         new("sword and shield", Job.Smith, true, new[] { (Ware.Ore, 3), (Ware.Charcoal, 2), (Ware.Plank, 1) }, new[] { ("point", 4), ("edge", 8), ("tang", 3) }, Arm.SwordAndShield),
     };
     const double FireHeats = 0.07, AirCools = 0.02, Scorches = 0.92, RightToQuench = 0.65;
@@ -54,7 +57,7 @@ public sealed partial class Realm
     public string? WhyNoHandwork(Settler who, Point at, Handwork h)
     {
         if (ShopAt(who, at) is not { } x || x.Job != h.Craft || !x.Gear.Ready) return $"That wants {Callings.Of(h.Craft)!.KitName} of your own, and you at it.";
-        if (who.Piece != null) return who.Piece.Carried ? "You carry a half-made piece. Work it or finish it first." : "You have a piece on a bench already."; if (h.Makes != Arm.None && who.Owns(h.Makes)) return "You have one already.";
+        if (h.Wears != Armour.None && who.Armour != Armour.None) return "You wear armour already."; if (who.Piece != null) return who.Piece.Carried ? "You carry a half-made piece. Work it or finish it first." : "You have a piece on a bench already."; if (h.Makes != Arm.None && who.Owns(h.Makes)) return "You have one already.";
         if (who.Has(Ware.Tool) < 1) return "You need a tool."; foreach (var (w, n) in h.Takes) if (who.Has(w) < n) return $"It takes {string.Join(" and ", h.Takes.Select(t => Counted(t.N, t.W)))}, and you carry {Counted(who.Has(w), w)}.";
         return null;
     }
@@ -110,6 +113,7 @@ public sealed partial class Realm
         if (lacks / need > 0.5) return "It is nowhere near a shape yet."; float flaw = p.Flaw + (float)(0.8 * lacks / need);
         if (h.Hot) flaw += (float)(1.5 * Math.Max(0, Math.Abs(p.Heat - RightToQuench) - 0.05 - 0.1 * sure));
         who.Piece = null; flaw = Math.Clamp(flaw, 0, 1); var (times, shown) = Taught(who, at, h.Craft);
+        if (h.Wears != Armour.None) { Blunts(who, 0.5); int learnt = who.Practise(h.Craft, Mastery.PerFind * 3 * times); PutOn(who, h.Wears, flaw); return (h.Hot ? "It hisses in the trough. " : "") + $"You have made {Named(h.Wears)} and put it on. It will take {who.ArmourLeft} {(who.ArmourLeft == 1 ? "blow" : "blows")} for you." + shown + (learnt > 0 ? " Your hand is surer at this than it was." : ""); }
         if (h.Gives is { } ware) { Blunts(who, 0.5); int learnt = who.Practise(h.Craft, Mastery.PerFind * 3 * times); who.Touch(); if (flaw > 0.4f) return "It rocks and gapes at every joint. It is good for the fire, and the planks are gone." + shown; who.Take(ware, 1); return $"You have made a {h.Name}." + shown + (learnt > 0 ? " Your hand is surer at this than it was." : ""); }
         who.Gain(h.Makes); who.SetMark(h.Makes, new Mark { Arm = h.Makes, Maker = PersonOf(who)?.Name ?? "an unknown hand", Place = PlaceAt(at)?.Id ?? -1, Day = Day, Flaw = flaw, Owner = who });
         Blunts(who, 0.5); int level = who.Practise(h.Craft, Mastery.PerFind * 3 * times); who.Touch();

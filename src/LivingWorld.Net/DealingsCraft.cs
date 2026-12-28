@@ -26,6 +26,7 @@ sealed partial class Dealings
             else
             {
                 rows.Add(new($"You have {c.KitName}{(x.Gear.Worn >= 1 ? ", worn out" : x.Gear.Worn > 0.6 ? ", much worn" : "")}. A skilled hand makes {Stuffs(c.Makes)} in a day{(c.Takes.Length > 0 ? $" out of {Stuffs(c.Takes)}" : "")}. You are {(skill < 0.7 ? "a beginner" : skill < 0.95 ? "getting the hang of it" : "good at it")}.", ("atwork", "Work", left >= 0.01)));
+                if (me.Armour != Armour.None && me.ArmourLeft < Realm.Takes(me.Armour) && x.Job == (me.Armour == Armour.Padded ? Job.Tailor : Job.Smith)) rows.Add(new(_realm.WhyNoMending(me, at) ?? $"Your {Realm.Named(me.Armour)[2..]} has taken blows and can be mended here.", new Knob("mendarmour", "Mend it", _realm.WhyNoMending(me, at) == null)));
                 // Work by their own hand, a piece at a time: what comes of it is what they did to it and when.
                 var made = Realm.Handworks.Select((h, i) => (H: h, I: i)).Where(t => t.H.Craft == x.Job).ToList();
                 if (me.Piece is { } piece)

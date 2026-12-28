@@ -48,9 +48,9 @@ public class SharedFights
             Place(host, b, new(a.At.X + 1.3, a.At.Y)); Until(host, both, () => b.Body.Breath > 0.95 && a.Body.Breath > 0.95, 4); var fray = FrayOf(host, a); int had = bob.Health;
             a.Strike(0); Assert.True(Until(host, both, () => fray.Swinging && fray.SwingPart > Combat.Of(Arm.Axe).LandsAt - 0.15, 3)); b.Spring(0); Until(host, both, () => !fray.Swinging, 2); slipped = felt.Contains(Blow.Slipped); if (slipped) Assert.Equal(had, bob.Health);
         }
-        Assert.True(slipped); int was = ann.Health; b.Strike((float)Math.PI); Assert.True(Until(host, both, () => ann.Health < was, 3)); Assert.InRange(was - ann.Health, (int)(Unskilled * Combat.OpeningHarm) - 1, (int)(Unskilled * Combat.OpeningHarm) + 2);
+        Assert.True(slipped); int was = ann.Health; b.Strike((float)Math.PI); Assert.True(Until(host, both, () => ann.Health < was, 3)); Assert.InRange(was - ann.Health, Math.Min(was, (int)(Unskilled * Combat.OpeningHarm) - 1), (int)(Unskilled * Combat.OpeningHarm) + 2);
         // One after another they are out of breath, and it comes back.
-        for (int i = 0; i < 8; i++) { a.Spring((float)(i % 2 * Math.PI)); Until(host, both, () => false, 0.4); } Assert.True(a.Body.Breath < 0.6, $"{a.Body.Breath}"); Assert.True(Until(host, both, () => a.Body.Breath == 1, 6));
+        for (int i = 0; i < 8; i++) { b.Spring((float)(i % 2 * Math.PI)); Until(host, both, () => false, 0.4); } Assert.True(b.Body.Breath < 0.6, $"{b.Body.Breath}"); Assert.True(Until(host, both, () => b.Body.Breath == 1, 6));
         Assert.True(bob.ArmSkill(Arm.Axe) > Mastery.Least);
     }
 
@@ -60,7 +60,7 @@ public class SharedFights
         var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var felt = new List<Blow>(); b.Felt += felt.Add;
         a.Strike((float)Math.PI); Until(host, both, () => false, 1.2); Assert.Equal(100, bob.Health);       // the other way
         a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3)); Assert.Equal(100 - Unskilled, bob.Health); Assert.True(Until(host, both, () => felt.Contains(Blow.Struck), 2));
-        Until(host, both, () => false, 1); int had = bob.Health; for (int i = 0; i < 20; i++) a.Strike(0); Until(host, both, () => false, 0.8); Assert.Equal(had - Unskilled, bob.Health);       // twenty clicks are one blow
+        Wear(bob, 1); Until(host, both, () => false, 1); int had = bob.Health; for (int i = 0; i < 20; i++) a.Strike(0); Until(host, both, () => false, 0.8); Assert.Equal(had - Duel.Bruise, bob.Health);       // twenty clicks are one blow
         Place(host, b, new(b.At.X + 4, b.At.Y)); Until(host, both, () => false, 0.5); had = bob.Health; a.Strike(0); Until(host, both, () => false, 1.2); Assert.Equal(had, bob.Health); Assert.Equal(100, ann.Health);
     }
 
@@ -68,12 +68,12 @@ public class SharedFights
     [Fact]
     public void WhoeverStrikesFirstIsInTheWrongEvenIfNobodyDies()
     {
-        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var r = host.Realm; b.Do("arm"); Assert.True(Until(host, both, () => b.Stands.Arm == Arm.Axe));
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var r = host.Realm; b.Do("arm"); Assert.True(Until(host, both, () => b.Stands.Arm == Arm.Axe)); Wear(bob, 3); Wear(ann, 3);
         a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3)); var wrong = Assert.Single(r.Wrongs); Assert.Equal((CrimeKind.Blows, ann, bob), (wrong.Kind, wrong.By, wrong.Harmed)); Assert.True(wrong.HarmedSawFace); Assert.Equal(Justice.Fine[(int)CrimeKind.Blows], wrong.Fine);
         b.Strike((float)Math.PI); Assert.True(Until(host, both, () => ann.Health < 100, 3)); int had = bob.Health; Until(host, both, () => false, 1); a.Strike(0); Assert.True(Until(host, both, () => bob.Health < had, 3)); Assert.Same(wrong, Assert.Single(r.Wrongs));
         b.Do("mine"); Assert.True(Until(host, both, () => b.Page?.Lines.Any(l => l.Text.Contains("Somebody set about you") && l.Text.Contains("saw their face")) == true)); b.Do("close");
         // Beaten to death after all, it is one killing and no more, unless a village has heard of the blows already.
-        Until(host, both, () => { a.Strike(0); return bob.Health <= 0; }, 15); Assert.Equal(CrimeKind.Blows, Assert.Single(r.Wrongs).Kind); Finish(host, both, a, bob); Assert.Equal(CrimeKind.Killing, Assert.Single(r.Wrongs).Kind);
+        Until(host, both, () => { a.Strike(0); return bob.Health <= 0; }, 30); Assert.Equal(CrimeKind.Blows, Assert.Single(r.Wrongs).Kind); Finish(host, both, a, bob); Assert.Equal(CrimeKind.Killing, Assert.Single(r.Wrongs).Kind);
         r.Wronged(CrimeKind.Blows, bob, ann, a.At, 0, new List<int>()); r.Wrongs[1].Complained.Add(0); r.Wronged(CrimeKind.Killing, bob, ann, a.At, 0, new List<int>()); Assert.Equal(3, r.Wrongs.Count);
     }
 
@@ -192,6 +192,20 @@ public class SharedFights
         Until(host, both, () => false, Duel.Dark + 2); Assert.Null(put); Assert.Equal(0, bob.Health);
         Rouse(host, b);
         Assert.True(Until(host, both, () => put != null, 4)); Assert.True(Map.Distance(put!.Value, spot) < 3); Assert.True(bob.Health > 0); Assert.Equal(0, bob.Finished); Assert.Equal(0, host.Realm.NearDeaths); Assert.Empty(host.Realm.WouldHaveDied);
+    }
+
+    static void Wear(Settler who, int blows) { typeof(Settler).GetProperty("Armour")!.SetValue(who, (Armour)blows); typeof(Settler).GetProperty("ArmourLeft")!.SetValue(who, blows); }
+
+    [Fact]
+    public void ArmourBuysABlowAndWhatPutsSomebodyDownLeavesItsOwnWound()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var realm = host.Realm;
+        Wear(bob, 1);
+        // The jack takes the first blow, and is the worse for it.
+        Assert.True(Until(host, both, () => { a.Strike(0); return bob.Health < 100; }, 15)); Assert.Equal(100 - Duel.Bruise, bob.Health); Assert.Equal(0, bob.ArmourLeft); Assert.NotNull(realm.WhyNoMending(bob, b.At));
+        // After that an axe has them down in two, with a cut that bleeds until it is bound.
+        int blows = 0, was = bob.Health; Assert.True(Until(host, both, () => { a.Strike(0); if (bob.Health < was) { blows++; was = bob.Health; } return bob.Health <= 0; }, 20)); Assert.Equal(2, blows);
+        Assert.True(bob.Bleeds); Assert.Equal(Wound.Cut, bob.Sore); Assert.Contains("bleeding", realm.BodyInWords(bob)); bob.Take(Ware.Herb, 1); Rouse(host, b); Until(host, both, () => bob.Health > 0, 4); Assert.True(realm.Bind(bob)); Assert.False(bob.Bleeds);
     }
 
     [Fact]

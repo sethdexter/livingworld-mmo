@@ -155,7 +155,7 @@ sealed partial class Dealings
         if (_toSoul >= 0) { if (door == null && _realm.Souls[_toSoul] is { Alive: true } && _frames.Where(_toSoul, Part, Now) is { Indoors: false } o && Map.Distance(o.At, At) >= HireBoard.Near * 0.6) door = o.At; else _toSoul = -1; }
         var trail = Trail(); var stand = Stand() ?? (_toLand == null && door == null ? Along() : null); string way = trail != null ? "Boar tracks" : stand is { } st ? st.Way : door != null ? _toSoul >= 0 ? _realm.Souls[_toSoul].Name : Abode(_realm.Families[_toDoor]) : _toLand != null ? "your strip" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {Realm.Counted(t.Job.Count - t.Did, t.Job.What)}" : "";
         string purse = $"{Me.Coins:N0} coins  ·  {Me.Weight} of {Me.Limit} kg{(Me.DaysHungry > 0 ? $"  ·  hungry, {Me.DaysHungry} {(Me.DaysHungry == 1 ? "day" : "days")}" : "")}{(Me.DaysDry > 0 ? Me.DaysDry == 1 ? "  ·  thirsty" : $"  ·  parched, {Me.DaysDry} days" : "")}{(Me.Health < 100 ? $"  ·  {(Me.Limps ? "badly hurt" : "hurt")}, {Me.Health} of 100" : "")}{(Me.Hooded ? "  ·  hood up" : "")}";
-        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy != Busy.None ? "" : Look().Prompt, purse, way, trail ?? stand?.To ?? door ?? _toLand?.At ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse, Me.ByHand), (float)(Me.Swifter - (_realm.WoundLeft(Me) > 0 ? Realm.WoundSlows : 0)), InHand, Me.Limps || _realm.WoundLeft(Me) > 0, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace);
+        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy != Busy.None ? "" : Look().Prompt, purse, way, trail ?? stand?.To ?? door ?? _toLand?.At ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse, Me.ByHand), (float)(Me.Swifter - _realm.Hampered(Me)), InHand, Me.Limps || _realm.WoundLeft(Me) > 0, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace);
     }
 
     // ---- what takes a while ----
@@ -188,7 +188,7 @@ sealed partial class Dealings
     }
     void Woken() => _word = Me.Slept switch { Night.Frozen => $"You slept out in the frost, and it has got into your bones. A bed, or {Realm.FireLogs} logs for a fire, would keep it off.", Night.Fire => "A fire kept the frost off you.", Night.Bed when Me.SleptUnder >= 0 => Me.NightWord, Night.Bed when Me.Bed >= 0 => $"You slept in a bed. {Me.BedCosts} coins.", Night.Home or Night.Cold => Me.NightWord, _ => _word } + Warned();
     /// <summary>What the body says in the morning before it is too late: hunger and cold are seen coming.</summary>
-    string Warned() => (Me.DaysHungry >= Realm.StarvesIn ? " You are starving. Were death for good, hunger would have had you by now." : Me.DaysHungry >= 5 ? $" You have not eaten for {Me.DaysHungry} days. A few more and you will not get up." : Me.DaysHungry >= 3 ? $" You have not eaten for {Me.DaysHungry} days, and it is wearing you down." : "") + (Me.Slept == Night.Frozen && Me.Health <= 40 ? " You are weak. Another night out in the frost could be your last." : "");
+    string Warned() => (Me.DaysHungry >= Realm.StarvesIn ? " You are starving. Were death for good, hunger would have had you by now." : Me.DaysHungry >= 5 ? $" You have not eaten for {Me.DaysHungry} days. A few more and you will not get up." : Me.DaysHungry >= 3 ? $" You have not eaten for {Me.DaysHungry} days, and it is wearing you down." : "") + (Me.Slept == Night.Frozen && Me.Health <= 40 ? " You are weak. Another night out in the frost could be your last." : "") + (Me.Bleeds ? " Your cut bled through the night. Bind it with herbs, or it will be the end of you." : "");
 
     // ---- the page ----
 
@@ -327,7 +327,7 @@ sealed partial class Dealings
         if (_realm.PersonOf(Me) is { } aged && aged.Years(_realm.Day) >= Realm.OldFrom) lines.Add(new(Faint($"You are {aged.Years(_realm.Day)}. Few here live much past sixty-five: settle what you mean to leave, and to whom.")));
         if (Me.Heir is { } willed) lines.Add(new($"Your will names {_realm.PersonOf(willed)?.Name ?? "another who plays"}.", new Knob("nowill", "Tear it up", true)));
         if (Me.NearDeaths + Me.Finished > 0) lines.Add(new(Faint($"Death is not for good yet. It would have had you {Me.NearDeaths + Me.Finished} {(Me.NearDeaths + Me.Finished == 1 ? "time" : "times")} by now.")));
-        if (_realm.WoundLeft(Me) is > 0 and var wound) lines.Add(new($"You carry a wound for {wound} more {(wound == 1 ? "day" : "days")}. Herbs bound on it shorten that. Struck down again before it heals, you might not get up."));
+        if (_realm.BodyInWords(Me) is { } body) lines.Add(new(body, new Knob("bind", "Bind it with herbs", _realm.WoundLeft(Me) > 0 && Me.Has(Ware.Herb) > 0)));
         if (Me.Keys.Count > 0) lines.Add(new($"You carry {(Me.Keys.Count == 1 ? "a key" : $"{Me.Keys.Count} keys")}: to {string.Join(", to ", Me.Keys.Select(k => _realm.KeyTo(Me, k)))}. A lock opens to whoever holds its key. Whoever robs you asleep or dead has them."));
         if (ShutIn()) lines.Add(new("[color=#d08770]You are shut in: there is no way out of here on foot.[/color] With some scraping you could get over the wall.", new Knob("climbout", "Climb out", true)));
         WearRows(lines, true); RuinRows(lines); lines.Add(Guise()); WrongRows(lines);
@@ -400,6 +400,7 @@ sealed partial class Dealings
             case "finish": _word = Felled(N(1)) is { } felled ? _realm.Child(Me) ? "You are too young for that." : Finishes(felled.Who) : "They are gone."; Open(""); break;
             case "wed": _word = _realm.Propose(Me, N(1)); Open(""); break;
             case "wedthem": if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is { } dear) { _word = _realm.ProposeTo(Me, dear.Me); dear.Say(_realm.PersonOf(Me)?.Spouse >= 0 ? "You are married, and keep house together." : "Somebody has asked you to marry them."); } break;
+            case "mendarmour": _word = _realm.MendArmour(Me, At); break;
             case "nowill": _realm.Wills(Me, null); _word = "Your will names nobody now."; break;
             case "will": if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is { } heir) { bool named = Me.Heir == heir.Me; _realm.Wills(Me, named ? null : heir.Me); _word = named ? "Your will names nobody now." : "Your will names them now."; heir.Say(named ? "Somebody has struck you from their will." : "Somebody has named you in their will."); } break;
             case "help" or "nohelp":

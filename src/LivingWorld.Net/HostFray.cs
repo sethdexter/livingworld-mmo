@@ -22,8 +22,9 @@ public readonly record struct Body(float Health, float Breath, float Opening, fl
 /// <summary>The numbers for players against each other. Weapons have the same reach, arc and pace as against trolls.</summary>
 public static class Duel
 {
-    /// <summary>The share of a weapon's harm that a person takes from it: a fight lasts long enough to turn, and to leave.</summary>
-    public const double PersonTakes = 0.6;
+    /// <summary>What a person takes of a weapon's harm: unarmoured, one or two blows put them down. What gets through armour that takes the blow is a bruise.</summary>
+    public const int Bruise = 2;
+    public const double PersonTakes = 3.4;
     /// <summary>Only a heavy blow, one that would stop a troll's club, stops a person's swing. Seconds before they can strike again, and after being laid flat by a maul.</summary>
     public const double Shaken = 0.4, Flat = 1;
     /// <summary>Seconds they lie there, for how long whoever struck first is known to have begun it, and for how long after a blow leaving the land is no way out.</summary>
@@ -197,6 +198,7 @@ public sealed partial class Host
             if (!Recently(me, them) && them.Health > harm) { var deed = Realm.Wronged(CrimeKind.Blows, me, them, g.At, 0, g.Deals.Saw()); if (deed.Seen > 0) g.Deals.Say($"You struck first. {deed.Say}"); }
             _began[(me, them)] = _time;
         }
+        bool worn = !caught && Realm.ArmourTakes(them); if (worn) { harm = Duel.Bruise; g.Deals.Say(them.ArmourLeft > 0 ? "Their armour takes it." : "Their armour takes it, and is beaten out of use."); hit.Deals.Say(them.ArmourLeft > 0 ? $"Your armour takes it. {them.ArmourLeft} more." : "Your armour takes it, and will take no more until it is mended."); }
         Realm.Hurt(them, harm); v.HitBy = g; v.HitByAt = _time; hit.Deals.Stop(); Tell(hit, caught ? Blow.Caught : Blow.Struck);
         if (!caught) v.HitAt = _time;
         if (!caught && (with.Fells || with.Breaks)) { v.ShakenUntil = _time + (with.Fells ? Duel.Flat : Duel.Shaken); v.Spoilt = v.Fray.Swinging; }
@@ -313,7 +315,7 @@ public sealed partial class Host
     void Down(Guest g, Guest? by, int troll)
     {
         var b = g.Brawl; var me = g.Deals.Me; b.DownAt = _time; b.DownBy = troll; b.Fray.Break(); b.Chasers.Clear(); g.Blow = null; g.Deals.Stop(); g.Deals.Do("close", _time); if (me.Riding) Realm.Mount(me, false); Tell(g, Blow.Down);
-        string again = Realm.GoesDown(me, by != null ? "blows" : IsBeast(troll) ? "beasts" : troll >= 0 ? "trolls" : "blows") ? " You were wounded already: once death is for good, this could have been yours." : "";
+        string again = Realm.GoesDown(me, by != null ? "blows" : IsBeast(troll) ? "beasts" : troll >= 0 ? "trolls" : "blows", by != null ? Realm.Leaves(by.Brawl.Arm) : IsBeast(troll) ? Wound.Cut : Wound.Break) ? " You were wounded already: once death is for good, this could have been yours." : "";
         if (by == null) { g.Deals.Say("You are struck down." + again); return; }
         bool fair = Recently(me, by.Deals.Me);
         if (BroughtIn(g, by) is { } said) { Realm.Fall(me, g.At, _o.Falls, fair); by.Deals.Say(said); _began.Remove((me, by.Deals.Me)); _began.Remove((by.Deals.Me, me)); return; }
