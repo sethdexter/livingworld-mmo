@@ -92,7 +92,7 @@ public sealed partial class Realm
     {
         if (!_settlers.Contains(who) || Child(who) || BribeAsked(who, guard) is not { } asks) return new(false, "They have nothing on you."); var g = Souls[guard]; int place = Families[g.Family].Place; var mine = KnownTo(who, place);
         if (g.Nature.Diligent >= TakesCoinBelow) { foreach (var c in mine) c.Named.Add(place); who.Touch(); return new(false, "They will not be bought, and they have had a good look at you now."); }
-        if (who.Coins < asks) return new(false, $"They would forget it for {asks:N0}. You have not got it."); who.Pay(-asks); Families[g.Family].Coins += asks; foreach (var c in mine) { c.Named.Remove(place); c.Told.Remove(place); }
+        if (who.Coins < asks) return new(false, $"They would forget it for {asks:N0}. You have not got it."); who.Pay(-asks); Families[g.Family].Coins += asks; foreach (var c in mine) { c.Named.Remove(place); c.Told.Remove(place); (c.Hushed ??= new()).Add(place); c.Searched = true; }
         Bribes++; who.Touch(); return new(true, $"They take {asks:N0} and have never heard of you.");
     }
 }

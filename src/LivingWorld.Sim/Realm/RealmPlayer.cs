@@ -71,6 +71,8 @@ public sealed class Wrong
     public bool Forgiven { get; internal set; }
     /// <summary>Whether the place has looked over what nobody saw done, and whether that turned up something to know the doer by.</summary>
     public bool Searched { get; internal set; } public bool Clue { get; internal set; }
+    /// <summary>The places where a guard was paid to forget it. Nothing more is told of it there.</summary>
+    public HashSet<int>? Hushed;
     public long Fine => Justice.Fine[(int)Kind] + (Forgiven ? 0 : 2 * Value);
 }
 
@@ -395,7 +397,7 @@ public sealed partial class Realm
         foreach (var c in _wrongs)
         {
             // Those who saw it decide whether to tell. The one it was done to does.
-            if (Day - c.Day <= 3 && !c.Named.Contains(c.Place)) foreach (int id in c.Witnesses) { var p = Souls[id]; if (!p.Alive) continue; bool knew = c.Knew.Contains(id); if (!_rng.Chance(id == c.Victim ? 1 : 0.15 + 0.35 * Justice.Weighs[(int)c.Kind] - (knew ? 0.05 * c.By.DealingsWith(p.Family) : 0))) continue; c.Told.Add(c.Place); if (knew) c.Named.Add(c.Place); }
+            if (Day - c.Day <= 3 && !c.Named.Contains(c.Place) && c.Hushed?.Contains(c.Place) != true) foreach (int id in c.Witnesses) { var p = Souls[id]; if (!p.Alive) continue; bool knew = c.Knew.Contains(id); if (!_rng.Chance(id == c.Victim ? 1 : 0.15 + 0.35 * Justice.Weighs[(int)c.Kind] - (knew ? 0.05 * c.By.DealingsWith(p.Family) : 0))) continue; c.Told.Add(c.Place); if (knew) c.Named.Add(c.Place); }
         }
         _wrongs.RemoveAll(c => c.Settled || c.Named.Count == 0 && Day - c.Day > Justice.DescriptionFades);
     }
