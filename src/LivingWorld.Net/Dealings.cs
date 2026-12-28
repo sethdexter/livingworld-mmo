@@ -461,15 +461,14 @@ sealed partial class Dealings
     void Lift(int id)
     {
         if (Near.FirstOrDefault(n => n.Id == id).Deals is not { } them) { _word = "They are gone."; return; } Drink(); them.Drink(); if (!_realm.Beside(Me, them.Me)) { _word = "They are gone."; return; }
-        if (Map.Distance(At, them.At) > Realm.PurseReach || Math.Abs(Up - them.Up) > 1 || _frames.WallBetween(At, them.At)) { _word = "You are not near enough to reach their belt."; return; }
-        int hour = Now.Day * 24 + Now.Hour; if (_liftedHour == hour) { _word = "Your hands are not steady yet. Leave it a while."; return; } if (_realm.Child(Me)) { _word = "You are too young for that."; return; }
-        if (!Behind(them)) { _word = "They are looking at you."; return; } var saw = Saw(); if (them.Me.Coins > 0) _liftedHour = hour; var (coins, fumbled) = _realm.PickPocket(Me, them.Me);
+        if (Map.Distance(At, them.At) > Realm.PurseReach || Math.Abs(Up - them.Up) > 1 || _frames.WallBetween(At, them.At) || Yards.Between(At, them.At, Math.Min(Up, them.Up), true)) { _word = "You are not near enough to reach their belt."; return; }
+        int hour = Now.Day * 24 + Now.Hour; if (Me.LiftedHour == hour + 1) { _word = "Your hands are not steady yet. Leave it a while."; return; } if (_realm.Child(Me)) { _word = "You are too young for that."; return; }
+        if (!Behind(them)) { _word = "They are looking at you."; return; } var saw = Saw(); var (coins, fumbled) = _realm.PickPocket(Me, them.Me, hour);
         if (fumbled) { them.Say("You feel a hand at your purse."); _word = "You fumble it, and they feel your hand. " + _realm.Wronged(CrimeKind.Theft, Me, them.Me, At, 1, saw).Say; return; }
         _word = coins == 0 ? "Their purse is empty." : $"You have {coins:N0} of their coins, and they felt nothing." + (saw.Count > 0 ? " " + _realm.Wronged(CrimeKind.Theft, Me, them.Me, At, coins, saw).Say : "");
     }
     /// <summary>How much stir they make, with what they wear: mail and plate ring however softly somebody goes.</summary>
     public Stir Stirs => Me.Armour is Armour.Mail or Armour.Plate ? Stir.Loud : Tread;
-    int _liftedHour = -1;
     public List<int> Saw(Stir? how = null)
     {
         var saw = new List<int>(); var tread = how ?? Stirs;
