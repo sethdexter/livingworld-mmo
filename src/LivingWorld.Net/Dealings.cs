@@ -70,7 +70,7 @@ sealed partial class Dealings
     void PaperRows(List<Line> lines)
     {
         lines.Add(new(Faint(Me.Papers.Count == 0 ? "You carry no papers. Type /write and then the words to write one; it takes a length of cloth for the sheet." : "Papers you carry. Type /write and then the words to write another.")));
-        foreach (var p in Me.Papers) lines.Add(new(_realm.Reads(Me, p), new Knob($"redeem:{p.Id}", "Take it to the clerk", p.Releases >= 0 && _realm.Honours(p) is { } stall && _realm.PlaceAt(At)?.Id == stall.Place), new Knob($"tear:{p.Id}", "Tear it up", true), new Knob($"copyhand:{p.Id}", _copying == p.Id ? "The next you write is in this hand" : "Write the next in this hand", p.Hand != _realm.Settlers.ToList().IndexOf(Me) && _copying != p.Id), new Knob($"forgeslip:{p.Id}", "Write another slip like it", p.Releases >= 0 && p.Hand != _realm.Settlers.ToList().IndexOf(Me) && Me.Has(Ware.Cloth) > 0), new Knob($"forgewill:{p.Id}", "Write a will in this hand that names you", p.Hand != _realm.Settlers.ToList().IndexOf(Me) && Me.Has(Ware.Cloth) > 0)));
+        foreach (var p in Me.Papers) lines.Add(new(_realm.Reads(Me, p), new Knob($"redeem:{p.Id}", "Take it to the clerk", _realm.Honours(p) is { } stall && _realm.PlaceAt(At)?.Id == stall.Place), new Knob($"tear:{p.Id}", "Tear it up", true), new Knob($"copyhand:{p.Id}", _copying == p.Id ? "The next you write is in this hand" : "Write the next in this hand", p.Hand != _realm.Settlers.ToList().IndexOf(Me) && _copying != p.Id), new Knob($"forgeslip:{p.Id}", "Write another slip like it", p.Releases >= 0 && p.Count > 0 && p.Hand != _realm.Settlers.ToList().IndexOf(Me) && Me.Has(Ware.Cloth) > 0), new Knob($"forgewill:{p.Id}", "Write a will in this hand that names you", p.Hand != _realm.Settlers.ToList().IndexOf(Me) && Me.Has(Ware.Cloth) > 0)));
     }
     /// <summary>Gives up what they were busy with.</summary>
     public void Stop() => _busy = Busy.None;
@@ -433,7 +433,7 @@ sealed partial class Dealings
             case "mendarmour": _word = _realm.MendArmour(Me, At); break;
             case "forgewill": _word = Me.Papers.FirstOrDefault(p => p.Id == N(1)) is { } from ? _realm.Wills(Me, Me, from).Say : "You have no such paper."; break;
             case "slip": _word = stall != null && Enum.IsDefined((Ware)N(1)) ? _realm.WriteSlip(Me, stall, (Ware)N(1), N(2)).Say : "You have no stall here."; break;
-            case "forgeslip": _word = Me.Papers.FirstOrDefault(p => p.Id == N(1)) is { Releases: >= 0 } like && _realm.Honours(like) is { } theirs ? _realm.WriteSlip(Me, theirs, (Ware)like.Releases, like.Count, like).Say : "You have no such slip."; break;
+            case "forgeslip": _word = Me.Papers.FirstOrDefault(p => p.Id == N(1)) is { Releases: >= 0, Count: > 0 } like && _realm.Honours(like) is { } theirs ? _realm.WriteSlip(Me, theirs, (Ware)like.Releases, like.Count, like).Say : "You have no such slip."; break;
             case "redeem": _word = _realm.Redeem(Me, N(1), At).Say; break;
             case "tear": _word = _realm.TearUp(Me, N(1)) ? "You tear it up." : "You have no such paper."; break;
             case "copyhand": _copying = Me.Papers.Any(p => p.Id == N(1)) ? N(1) : 0; _word = _copying == 0 ? "You have no such paper." : "You study the hand. The next paper you write will be in it."; break;

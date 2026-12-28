@@ -73,7 +73,7 @@ sealed partial class Dealings
         if (c.Shared || Yards.Find(Who)?.Helpers.Count > 0) rows.Add(new(c.Shared ? "Those you let build with you use this chest as their own. If it is locked, each needs a key to it. You hear what they take." : "You could share this chest with those you let build with you. They could take anything in it.", new Knob($"chestshare:{(c.Shared ? 0 : 1)}", c.Shared ? "Share it no more" : "Share it", true)));
         if (!c.Locked && c.Shuts) rows.Add(_realm.LockOffer(Me, At) is { } o ? new($"{_realm.Souls[o.Who].Name} the smith would put a lock on it for {Coin(o.Price)}, out of a tool's worth of iron. Without a tool of their own nobody gets through a lock.", new Knob("crafts", "Speak to them", true)) : new(Faint("No smith near here has the iron to spare for a lock.")));
         KeyRows(rows, c, mine);
-        if (c.Coins == 0 && inside.Count == 0 && stowed.Count == 0 && c.Keys.Count == 0) rows.Add(new("It is empty.", new Knob("chestbreak", "Take it apart", true)));
+        if (c.Coins == 0 && inside.Count == 0 && stowed.Count == 0 && c.Keys.Count == 0 && c.Papers.Count == 0) rows.Add(new("It is empty.", new Knob("chestbreak", "Take it apart", true)));
     }
 
     /// <summary>What a button for that does. Null if it is none of these.</summary>
@@ -87,8 +87,8 @@ sealed partial class Dealings
         }
         bool holds = c.Shuts || c.Kind == Vessel.Basket;
         if (c.Keys.Count > 0) rows.Add(new("Keys in it", c.Keys.Distinct().Select(k => new Knob("keytake:" + k, "Take the key to " + _realm.KeyTo(Me, k), true)).ToArray()));
-        if (c.Papers.Count > 0) rows.Add(new("Papers in it", c.Papers.Take(8).Select(p => new Knob("papertake:" + p.Id, $"Take \u201c{(p.Text.Length > 24 ? p.Text[..24] + "..." : p.Text)}\u201d", true)).ToArray()));
-        if (holds && Me.Papers.Count > 0) rows.Add(new("Papers on you", Me.Papers.Take(8).Select(p => new Knob("paperput:" + p.Id, $"Lay in \u201c{(p.Text.Length > 24 ? p.Text[..24] + "..." : p.Text)}\u201d", true)).ToArray()));
+        if (c.Papers.Count > 0) rows.Add(new("Papers in it", c.Papers.Take(24).Select(p => new Knob("papertake:" + p.Id, $"Take \u201c{(p.Text.Length > 24 ? p.Text[..24] + "..." : p.Text)}\u201d", true)).ToArray()));
+        if (holds && Me.Papers.Count > 0) rows.Add(new("Papers on you", Me.Papers.Select(p => new Knob("paperput:" + p.Id, $"Lay in \u201c{(p.Text.Length > 24 ? p.Text[..24] + "..." : p.Text)}\u201d", true)).ToArray()));
         if (holds && Me.Keys.Count > 0) rows.Add(new("Keys on you", Me.Keys.Distinct().Select(k => new Knob("keyput:" + k, "Lay in the key to " + _realm.KeyTo(Me, k), true)).ToArray()));
     }
 

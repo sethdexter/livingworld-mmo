@@ -59,7 +59,7 @@ public sealed partial class Realm
         to.TakePaper(p); from.Touch(); to.Touch(); return true;
     }
     /// <summary>Lays a paper in a chest they may use, or takes one out.</summary>
-    public bool LayPaper(Chest? c, Settler who, int id) { if (!Uses(who, c) || who.Papers.FirstOrDefault(p => p.Id == id) is not { } p || !who.DropPaper(p)) return false; c.Papers.Add(p); who.Touch(); return true; }
+    public bool LayPaper(Chest? c, Settler who, int id) { if (!Uses(who, c) || !c.Shuts && c.Kind != Vessel.Basket || who.Papers.FirstOrDefault(p => p.Id == id) is not { } p || !who.DropPaper(p)) return false; c.Papers.Add(p); who.Touch(); return true; }
     public bool LiftPaper(Chest? c, Settler who, int id) { if (!Uses(who, c) || who.Papers.Count >= PapersAtMost || c.Papers.FirstOrDefault(p => p.Id == id) is not { } p || !c.Papers.Remove(p)) return false; who.TakePaper(p); who.Touch(); return true; }
     /// <summary>Whether a reader sees that a paper is not in the hand it claims: the one whose hand it claims always does, others by their own practice against the copier's.</summary>
     public bool SeesThrough(Settler reader, Paper p) => p.Forged && (_settlers.IndexOf(reader) == p.Hand || HandOf(reader.Penned) > p.Skill);
@@ -84,11 +84,11 @@ public sealed partial class Realm
         var slip = who.Papers[^1]; slip.Releases = (int)w; slip.Count = n; slip.Stall = b.Id; return new(true, copying == null ? "You write the slip. Whoever brings it to your clerk is given the goods." : wrote.Say);
     }
     /// <summary>The stall a slip is drawn on, if it still stands and somebody minds it who can read the slip.</summary>
-    public Booth? Honours(Paper p) => p.Releases >= 0 && _booths.FirstOrDefault(b => b.Id == p.Stall && b.Stands) is { Clerk: >= 0 } b && Souls[b.Clerk].Alive ? b : null;
+    public Booth? Honours(Paper p) => p.Releases >= 0 && p.Count > 0 && _booths.FirstOrDefault(b => b.Id == p.Stall && b.Stands) is { Clerk: >= 0 } b && Souls[b.Clerk].Alive ? b : null;
     /// <summary>Brings a slip to the clerk. Returns what was said, and the wrong if the clerk saw it was false.</summary>
     public Spell Redeem(Settler bearer, int id, Point at)
     {
-        if (!_settlers.Contains(bearer) || bearer.Papers.FirstOrDefault(p => p.Id == id) is not { Releases: >= 0 } p) return new(false, "You have no such slip."); if (Honours(p) is not { } b) return new(false, "Nobody is minding that stall to read it.");
+        if (!_settlers.Contains(bearer) || bearer.Papers.FirstOrDefault(p => p.Id == id) is not { Releases: >= 0, Count: > 0 } p) return new(false, "You have no such slip."); if (Honours(p) is not { } b) return new(false, "Nobody is minding that stall to read it."); if (PlaceAt(at)?.Id != b.Place) return new(false, "That stall is not here.");
         int keeper = _settlers.IndexOf(b.Keeper); if (p.Hand != keeper || p.Life != b.Keeper.Lives) return new(false, "The clerk does not know the hand, and gives it back."); var w = (Ware)p.Releases; bearer.DropPaper(p);
         if (p.Forged && p.Skill <= ClerkSees) return new(false, "The clerk reads it twice, keeps it, and says it is false. " + Wronged(CrimeKind.Theft, bearer, b.Keeper, at, (long)(p.Count * Places[b.Place].Market.Price[p.Releases]), new List<int> { b.Clerk }).Say);
         int n = bearer.Take(w, Math.Min(p.Count, b.Has(w))); b.Books.Stock[p.Releases] -= n; bearer.Touch(); b.Keeper.Touch();

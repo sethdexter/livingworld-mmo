@@ -102,7 +102,7 @@ public sealed partial class Realm
     /// <summary>Takes an empty chest apart again. One plank is lost to the sawing.</summary>
     public bool BreakUp(Settler who, Point at, Vessel? kind = null)
     {
-        if (ChestOf(who, at, kind) is not { } c || c.Coins > 0 || c.Arms.Count > 0 || Enum.GetValues<Ware>().Any(w => c.Has(w) > 0)) return false; var h = Holder.Of(c.Kind);
+        if (ChestOf(who, at, kind) is not { } c || c.Coins > 0 || c.Arms.Count > 0 || c.Papers.Count > 0 || Enum.GetValues<Ware>().Any(w => c.Has(w) > 0)) return false; var h = Holder.Of(c.Kind);
         _chests.Remove(c); who.Take(Ware.Plank, Math.Max(0, h.Planks - 1)); who.Take(Ware.Cloth, h.Cloth); who.Touch(); return true;
     }
 
