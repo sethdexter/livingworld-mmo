@@ -240,7 +240,8 @@ public class Passes
         var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); var ann = r.Settle(100); var bob = r.Settle(0);
         var g = r.Souls.First(p => p is { Alive: true, Clan: < 0, Family: >= 0 } && p.Years(r.Day) > 20 && !(r.PersonOf(ann) is { Family: >= 0 } a && r.Families[a.Family].Place == r.Families[p.Family].Place)); var place = r.Places[r.Families[g.Family].Place];
         var calling = typeof(Soul).GetMember("Calling")[0]; if (calling is System.Reflection.PropertyInfo prop) prop.SetValue(g, Job.Guard); else ((System.Reflection.FieldInfo)calling).SetValue(g, Job.Guard);
-        Assert.Null(r.TollAsked(ann, g.Id)); place.Dread = 0.9; Assert.Equal(Realm.Toll, r.TollAsked(ann, g.Id));
+        Assert.Null(r.TollAsked(ann, g.Id)); place.Dread = 0.9; Assert.Equal(Realm.Toll, r.TollAsked(ann, g.Id)); ann.Take(Ware.Bread, 50); Assert.Equal(Realm.Toll + 10, r.TollAsked(ann, g.Id)); ann.Spend(Ware.Bread, 50);
+        Assert.Empty(r.RulesFor(ann, r.Families[r.Souls.First(p => p is { Alive: true, Family: >= 0 } && r.Families[p.Family].Place != place.Id).Family].Place)); Assert.Equal(4, r.RulesFor(ann, place.Id).Count);
         // Paid for, the pass is good and she is left alone for the day.
         long had = r.Families[g.Family].Coins; Assert.True(r.BuyPass(ann, g.Id).Done); Assert.Equal(100 - Realm.Toll, ann.Coins); Assert.Equal(had + Realm.Toll, r.Families[g.Family].Coins); var pass = r.PassFor(ann, place.Id)!; Assert.False(pass.Forged);
         // A first copy by an unpractised hand is caught, kept and held against its bearer.

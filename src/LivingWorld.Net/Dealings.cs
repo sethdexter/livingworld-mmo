@@ -339,6 +339,7 @@ sealed partial class Dealings
     Line Guise()
     {
         var (named, told) = _realm.SoughtIn(Me); string sought = named > 0 ? $" Guards have your name in {(named == 1 ? "one place" : $"{named} places")}." : ""; if (told > 0) sought += $" In {(told == 1 ? "one place" : $"{told} places")} they were told of somebody dressed as you are.";
+        if (_realm.PlaceAt(At) is { } ruled && _realm.RulesFor(Me, ruled.Id) is { Count: > 0 } rules) sought += $"\n[color=#c9a227]{ruled.Name} is wary of strangers just now: {string.Join("; ", rules)}.[/color]";
         if (Me.Hooded && _realm.PlaceAt(At) is { } near && _realm.WaryIn(Me, near) is { Wont: > 0 } w) sought += $"\n[color=#c9a227]With your face hidden {w.Wont} of the {w.Of} households of {near.Name} will not deal with you.[/color]";
         return new($"{(Me.Hooded ? "Your hood is up." : Me.HasHood ? "Your hood is down." : "You have no hood. One is cut from a length of cloth.")} Other clothes are a set that a tailor made.{sought}",
             Me.HasHood ? new Knob("hood", Me.Hooded ? "Put your hood down" : "Put your hood up", true) : new Knob("makehood", "Cut a hood", Me.Has(Ware.Cloth) > 0), new Knob("coat", "Put on other clothes", Me.Has(Ware.Clothes) > 0));
