@@ -37,6 +37,8 @@ public sealed partial class Realm
         new("maul", Job.Smith, true, new[] { (Ware.Ore, 3), (Ware.Charcoal, 1) }, new[] { ("head", 9), ("eye", 5) }, Arm.Maul),
         // Worked cold: nothing to heat, but what is cut off cannot be put back, so haste shows.
         new("piece of furniture", Job.Joiner, false, new[] { (Ware.Plank, 4) }, new[] { ("tenons", 5), ("faces", 6), ("joints", 4) }, Arm.None, Ware.Furniture),
+        new("short bow", Job.Joiner, false, new[] { (Ware.Plank, 1) }, new[] { ("stave", 5), ("nocks", 3) }, Arm.Bow),
+        new("long bow", Job.Joiner, false, new[] { (Ware.Plank, 2) }, new[] { ("stave", 9), ("tiller", 6), ("nocks", 3) }, Arm.Longbow),
         new("padded jack", Job.Tailor, false, new[] { (Ware.Cloth, 3) }, new[] { ("panels", 5), ("quilting", 7), ("seams", 4) }, Arm.None, Wears: Armour.Padded),
         new("mail shirt", Job.Smith, true, new[] { (Ware.Ore, 4), (Ware.Charcoal, 2) }, new[] { ("wire", 8), ("rings", 10), ("rivets", 6) }, Arm.None, Wears: Armour.Mail),
         new("coat of plates", Job.Smith, true, new[] { (Ware.Ore, 8), (Ware.Charcoal, 4) }, new[] { ("breast", 10), ("back", 9), ("lames", 8), ("rivets", 6) }, Arm.None, Wears: Armour.Plate),

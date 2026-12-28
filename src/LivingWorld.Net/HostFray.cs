@@ -162,7 +162,7 @@ public sealed partial class Host
         foreach (var g in _guests.Values) if (g.Brawl.Chasers.Count > 0) Chase(g, delta);
         foreach (var g in _guests.Values) if (g.Brawl.Rivals.Count > 0) Rivals(g, delta);
     }
-    bool Parries(Guest g) => g.Brawl.Guards && g.Brawl.Arm is not (Arm.None or Arm.SwordAndShield) && _time - g.Brawl.GuardAt <= Duel.Parry && !g.Deals.Me.Riding && !g.Brawl.Rooted(_time) && !g.Brawl.Fray.Swinging;
+    bool Parries(Guest g) => g.Brawl.Guards && g.Brawl.Arm is not (Arm.None or Arm.SwordAndShield or Arm.Bow or Arm.Longbow) && _time - g.Brawl.GuardAt <= Duel.Parry && !g.Deals.Me.Riding && !g.Brawl.Rooted(_time) && !g.Brawl.Fray.Swinging;
     bool Shielded(Guest g) => g.Brawl.Guards && g.Brawl.Arm == Arm.SwordAndShield && !g.Deals.Me.Riding && !g.Brawl.Rooted(_time) && !g.Brawl.Fray.Swinging;
 
     /// <summary>The blow met none of their own trolls. It may meet another player, or a troll that is after somebody else.</summary>

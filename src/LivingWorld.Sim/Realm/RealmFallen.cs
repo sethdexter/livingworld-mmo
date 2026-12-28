@@ -21,8 +21,8 @@ public sealed class Spill
 public sealed partial class Settler
 {
     static int GearOf(Arm arm) => (int)arm - 1;
-    internal (Arm, float, int) Lose(Arm arm) { int g = GearOf(arm); var was = (arm, _condition[g], _mends[g]); _arms.Remove(arm); _condition[g] = 100; _mends[g] = 0; Version++; return was; }
-    internal void Gain(Arm arm, float condition, int mends) { Gain(arm); _condition[GearOf(arm)] = condition; _mends[GearOf(arm)] = mends; }
+    internal (Arm, float, int) Lose(Arm arm) { if (Upkeep.Of(arm) == null) { _arms.Remove(arm); Version++; return (arm, 100, 0); } int g = GearOf(arm); var was = (arm, _condition[g], _mends[g]); _arms.Remove(arm); _condition[g] = 100; _mends[g] = 0; Version++; return was; }
+    internal void Gain(Arm arm, float condition, int mends) { Gain(arm); if (Upkeep.Of(arm) == null) return; _condition[GearOf(arm)] = condition; _mends[GearOf(arm)] = mends; }
     internal (float Condition, int Mends) Wears(float condition, int mends) { int c = (int)Gear.Clothes; var was = (_condition[c], _mends[c]); _condition[c] = condition; _mends[c] = mends; Version++; return was; }
     internal void Mends(int by) { if (Health is > 0 and < 100) { Health = Math.Min(100, Health + by); Version++; } }
 }

@@ -13,8 +13,8 @@ public sealed class Mark
 public sealed partial class Settler
 {
     Mark?[]? _marks;   // a land kept from before has none: what was owned then has no history
-    public Mark? MarkOf(Arm arm) => arm == Arm.None ? null : (_marks ??= new Mark?[Upkeep.Kinds])[(int)arm - 1];
-    internal void SetMark(Arm arm, Mark? m) { if (arm != Arm.None) (_marks ??= new Mark?[Upkeep.Kinds])[(int)arm - 1] = m; }
+    public Mark? MarkOf(Arm arm) => Upkeep.Of(arm) == null ? null : (_marks ??= new Mark?[Upkeep.Kinds])[(int)arm - 1];
+    internal void SetMark(Arm arm, Mark? m) { if (Upkeep.Of(arm) != null) (_marks ??= new Mark?[Upkeep.Kinds])[(int)arm - 1] = m; }
     internal Mark? Unmark(Arm arm) { var m = MarkOf(arm); SetMark(arm, null); return m; }
 }
 

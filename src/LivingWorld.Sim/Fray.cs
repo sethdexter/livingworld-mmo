@@ -1,7 +1,7 @@
 namespace LivingWorld.Sim;
 
 /// <summary>What a fighter has in hand. How someone fights comes from this and nothing else: there are no fighting classes.</summary>
-public enum Arm { None, Spear, SwordAndShield, Maul, Axe, Pick, Hammer }
+public enum Arm { None, Spear, SwordAndShield, Maul, Axe, Pick, Hammer, Bow, Longbow }
 
 /// <summary>One thing to fight with, and what it brings: every one gives some offence, some defence or some use to others.</summary>
 /// <param name="Brings">What it is good for, in a few words, for whoever is choosing.</param>
@@ -32,6 +32,9 @@ public static class Combat
         new(Arm.Axe, "a felling axe", "a heavy cut", 2.3, 27, 0.85, 0.625, 0.3),
         new(Arm.Pick, "a pick", "the heaviest blow of the tools, and the slowest", 2.3, 31, 1.05, 0.625, 0.3),
         new(Arm.Hammer, "a mason's hammer", "quick, and it stops a club in mid-swing", 2.1, 13, 0.5, 0.75, 0.8, Breaks: true),
+        // shortcut: an arrow strikes the first body in its line at once and arrows are not counted; give it a flight and a quiver when arrows are things.
+        new(Arm.Bow, "a short bow", "quick arrows from far off, that hurt little", 18, 6, 0.6, 0.9, 0.4),
+        new(Arm.Longbow, "a long bow", "a slow arrow from very far off: two put down anybody without armour", 30, 15, 1.6, 0.9, 0.3),
     };
     public static Weapon Of(Arm arm) => Weapons[(int)arm];
 
