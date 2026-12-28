@@ -14,6 +14,8 @@ public sealed partial class Settler
     public Settler? Heir { get; internal set; }
     /// <summary>Where their next life begins and what they are told of it, until whoever shows them the world has put them there.</summary>
     public Point? Reborn { get; set; }
+    /// <summary>The player they have asked to marry them, until that one asks them too.</summary>
+    public Settler? Asked { get; internal set; }
     public string DeathWord { get; internal set; } = "";
     internal void Afresh() { Crafts.Clear(); Arms.Clear(); WoundedUntil = 0; WoundCare = 0; DaysHungry = 0; Fed = 2; ComeRound(); Mends(100); }
 }
@@ -65,15 +67,15 @@ public sealed partial class Realm
     /// they were is dead like anybody. They live on as their son or daughter, with that child's own name, age and friends and none of their
     /// skills, or begin again as a child of thirteen in a household that can take one.
     /// </summary>
-    // shortcut: with no will, what they kept stays with whoever they live on as, child or not; give it to spouse and kin, or let it fall empty, once households can keep such things.
+    // shortcut: with no will and no child, what they kept stands empty under nobody's name, to be broken into like any forsaken thing; give it to spouse and kin, and the land back to the village, once households can keep such things.
     public void Dies(Settler who, string of)
     {
         if (PersonOf(who) is not { } p) return; var at = who.Stood ?? HomeOf(Families[p.Family]); var child = LivesOnAs(who); var heir = who.Heir;
         Fall(who, at, Falls.Everything, false); (_wouldHaveDied ??= new()).Add($"Year {Day / World.DaysPerYear + 1}, day {Day % World.DaysPerYear + 1}: {p.Name} died of {of}");
-        who.Soul = -1; p.Played = false; Die(p, "of " + of); if (heir != null) PassOn(who, heir); who.Heir = null; who.Afresh();
+        who.Soul = -1; p.Played = false; Die(p, "of " + of); bool willed = heir != null; if (heir == null && child == null) { heir = new Settler(); _settlers.Add(heir); } if (heir != null) PassOn(who, heir); who.Heir = null; who.Afresh();
         var next = child ?? BornInto(); if (next == null) { who.Reborn = at; who.DeathWord = $"{p.Name} is dead, of {of}. No household can take a child now, so you walk on as a stranger."; return; }
         next.Played = true; who.Soul = next.Id; who.Reborn = HomeOf(Families[next.Family]); Stands(who, who.Reborn.Value);
-        who.DeathWord = $"{p.Name} is dead, of {of}. " + (child != null ? $"You live on as {next.Name}, {(next.Woman ? "her" : "his")} {(next.Woman ? "daughter" : "son")}, who is {next.Years(Day)}." : $"You begin again as {next.Name}, a child of {next.Years(Day)} in {Places[Families[next.Family].Place].Name}, with nothing.") + (heir != null ? " What you kept went to whoever your will named." : "");
+        who.DeathWord = $"{p.Name} is dead, of {of}. " + (child != null ? $"You live on as {next.Name}, {(next.Woman ? "her" : "his")} {(next.Woman ? "daughter" : "son")}, who is {next.Years(Day)}." : $"You begin again as {next.Name}, a child of {next.Years(Day)} in {Places[Families[next.Family].Place].Name}, with nothing.") + (willed ? " What you kept went to whoever your will named." : child == null ? " What you kept stands empty." : " What you kept is theirs.");
         who.Touch();
     }
     /// <summary>Whom they would live on as if they died today: their eldest living son or daughter of eight or more. Nobody, and they would begin again as a child in somebody's household.</summary>

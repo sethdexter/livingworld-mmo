@@ -99,10 +99,15 @@ public class TheEdgeOfDeath
     {
         var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(3 * World.DaysPerYear); r.DeathIsFinal = true; var who = r.SettleAsChild()!; var friend = r.Settle(0); var was = r.PersonOf(who)!; who.Practise(Job.Smith, 0.2); who.Take(Ware.Bread, 3);
         var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); Bench? x = null; for (int i = 0; i < 400 && x == null; i++) x = r.BeginShop(who, new Point(s.Centre.X + (8 + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (8 + i * 0.2) * Math.Sin(i * 2.4)), Job.Joiner);
-        Assert.NotNull(x); r.Wills(who, friend); int spills = r.Spills.Count; r.Finish(who);
-        Assert.False(was.Alive); var now = r.PersonOf(who)!; Assert.NotSame(was, now); Assert.True(now.Played); Assert.Equal(13, now.Years(r.Day)); Assert.NotNull(who.Reborn); Assert.Contains("begin again", who.DeathWord); Assert.Equal(0, who.Has(Ware.Bread)); Assert.Equal(spills + 1, r.Spills.Count);
+        Assert.NotNull(x); r.Wills(who, friend); int spills = r.Spills.Count; int players = r.Settlers.Count; r.Finish(who); Assert.Equal(players, r.Settlers.Count);
+        Assert.False(was.Alive); var now = r.PersonOf(who)!; Assert.NotSame(was, now); Assert.True(now.Played); Assert.Equal(13, now.Years(r.Day)); Assert.NotNull(who.Reborn); Assert.Contains("begin again", who.DeathWord); Assert.Contains("will named", who.DeathWord); Assert.Equal(0, who.Has(Ware.Bread)); Assert.Equal(spills + 1, r.Spills.Count);
         Assert.Equal(0.6, who.CraftSkill(Job.Smith)); Assert.Same(friend, x!.Keeper); Assert.Contains("died of a finishing blow", r.WouldHaveDied[^1]);
         // With a child of eight or more, that is who they are next.
-        var child = r.Souls.First(o => o.Alive && o.Id != now.Id && o.Years(r.Day) is >= 8 and < 14 && !o.Played); child.Mother = now.Id; r.Finish(who); Assert.Same(child, r.PersonOf(who)); Assert.False(now.Alive); Assert.Contains("live on as", who.DeathWord);
+        var child = r.Souls.First(o => o.Alive && o.Id != now.Id && o.Years(r.Day) is >= 8 and < 14 && !o.Played); child.Mother = now.Id; r.Finish(who); Assert.Same(child, r.PersonOf(who)); Assert.False(now.Alive); Assert.Contains("live on as", who.DeathWord); Assert.Equal(players, r.Settlers.Count);
+        // With neither will nor child, what they kept stands empty under nobody's name.
+        var other = r.SettleAsChild()!; Bench? y = null; for (int i = 0; i < 400 && y == null; i++) y = r.BeginShop(other, new Point(s.Centre.X + (30 + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (30 + i * 0.2) * Math.Sin(i * 2.4)), Job.Weaver); Assert.NotNull(y); int before = r.Settlers.Count; r.Finish(other); Assert.Equal(before + 1, r.Settlers.Count); Assert.Same(r.Settlers[^1], y!.Keeper); Assert.Contains("stands empty", other.DeathWord);
+        // Two who are played marry when each has asked the other.
+        var ann = r.SettleAsChild()!; var bob = r.SettleAsChild()!; var pa = r.PersonOf(ann)!; var pb = r.PersonOf(bob)!; pb.Woman = !pa.Woman; Assert.Contains("before", r.ProposeTo(ann, bob)); pa.BornDay = pb.BornDay = r.Day - 20 * World.DaysPerYear;
+        if (pa.Mother == pb.Mother) pb.Mother = -1; Assert.Contains("asked", r.ProposeTo(ann, bob)); Assert.Equal(-1, pa.Spouse); Assert.Contains("married", r.ProposeTo(bob, ann)); Assert.Equal(pb.Id, pa.Spouse); Assert.Equal(pa.Family, pb.Family);
     }
 }

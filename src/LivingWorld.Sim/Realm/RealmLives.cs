@@ -140,6 +140,14 @@ public sealed partial class Realm
     }
     /// <summary>One who is played asks somebody of the land to marry them, and is taken if they may be. The wedding is the same as anybody's.</summary>
     public string Propose(Settler who, int soul) { if (WhyNotWed(who, soul) is { } no) return no; var p = PersonOf(who)!; var q = Souls[soul]; Wed(p, q); who.Touch(); return $"{q.Name} says yes. You are married, and keep house together."; }
+    /// <summary>Two who are played marry when each has asked the other. Asking the one who has asked already is the wedding.</summary>
+    public string ProposeTo(Settler who, Settler other)
+    {
+        if (PersonOf(who) is not { } p || PersonOf(other) is not { } q) return "One of you is nobody's kin here."; if (p.Spouse == q.Id) return "You are married to them.";
+        if (p.Years(Day) < World.OfAge || q.Years(Day) < World.OfAge) return $"Nobody marries before {World.OfAge}."; if (p.Spouse >= 0 || q.Spouse >= 0) return "One of you is married."; if (!CouldWed(p, q)) return "That is no match anybody here would hear of.";
+        if (other.Asked != who) { who.Asked = other; who.Touch(); return "You have asked them. If they ask you too, you are married."; }
+        who.Asked = other.Asked = null; Wed(p, q); who.Touch(); other.Touch(); return "You are married, and keep house together.";
+    }
     void Wed(Soul p, Soul match)
     {
         var f = Families[p.Family]; var s = Places[f.Place];
