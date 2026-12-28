@@ -11,7 +11,7 @@ public enum Figure : byte
 /// What somebody is seen to do. From Strike on it is told how far they are through it. Cook to Drink are what people are at where they stay
 /// (<see cref="Pose"/>): Eat and Talk on the ground or standing, Dine and Chat on a bench at a table. Sit is on the ground.
 /// </summary>
-public enum Does : byte { Stand, Walk, Run, Climb, Chop, Mine, Hammer, Fork, Knead, Serve, Saw, Cook, Eat, Talk, Warm, Play, Seated, Dine, Chat, Drink, Stab, Fray, Guard, Strike, Reel, Fall, Down, Sleep, Sit }
+public enum Does : byte { Stand, Walk, Run, Climb, Chop, Mine, Hammer, Fork, Knead, Serve, Saw, Cook, Eat, Talk, Warm, Play, Seated, Dine, Chat, Drink, Stab, Fray, Guard, Strike, Reel, Fall, Down, Sleep, Sit, Creep, Bound, Stocks }
 
 /// <summary>
 /// Somebody in sight. Players, the land's own people and trolls all come like this and nothing in it says which they are.

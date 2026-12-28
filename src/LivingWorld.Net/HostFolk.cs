@@ -70,7 +70,7 @@ public sealed partial class Host
         foreach (var g in _guests.Values)
         {
             var arm = g.Deals.Doing is Busy.Fell or Busy.Clear or Busy.Split ? Arm.Axe : g.Deals.Doing == Busy.Raise ? Arm.Hammer : g.Deals.Doing is Busy.Fish or Busy.Hunt ? Arm.Spear : g.Brawl.Arm; ushort seed = SeedOf(-2L - g.Who - (1L << 41), g.Deals.Me.Look); var act = ActOf(g, out float through); var along = g.Stood?.Along ?? default;
-            var does = act != Does.Stand ? act : g.Deals.Doing != Busy.None ? Folk.At(g.Deals.Doing) : g.Gait switch { Gait.Walk => Does.Walk, Gait.Run => Does.Run, Gait.Climb => Does.Climb, _ => Does.Stand };
+            var does = act != Does.Stand ? act : g.Deals.Doing != Busy.None ? Folk.At(g.Deals.Doing) : g.Gait switch { Gait.Walk => Does.Walk, Gait.Run => Does.Run, Gait.Climb => Does.Climb, Gait.Crouch => Does.Creep, _ => Does.Stand };
             var worn = Worn(g.Deals.Me, arm, seed); if (arm == Arm.None && Realm.TakenFor(g.Deals.Me) is { } other) { seed = SeedOf(other.Id); worn = Folk.Of(other.Calling == Job.Guard ? Look.Guard : Look.Commoner, other.Calling, seed); }      // dressed as one person: their figure and their looks
             Lay(g.Face, Glimpse.Of(worn, seed, g.At, g.Up, g.Facing, does, through, along, hooded: g.Deals.Me.Hooded), g.At);
         }
@@ -124,6 +124,6 @@ public sealed partial class Host
     Does ActOf(Guest g, out float through)
     {
         var b = g.Brawl; through = 0; if (b.DownAt >= 0) { through = (float)(_time - b.DownAt); return Does.Fall; } if (b.Fray.Swinging) { through = (float)b.Fray.SwingPart; return Does.Strike; }
-        if (_time < b.HitAt + 0.35) { through = (float)(_time - b.HitAt); return Does.Reel; } return Shielded(g) ? Does.Guard : Does.Stand;
+        if (_time < b.HitAt + 0.35) { through = (float)(_time - b.HitAt); return Does.Reel; } if (b.HeldUntil > _time) return b.Roped ? Does.Bound : Does.Stocks; return Shielded(g) ? Does.Guard : Does.Stand;
     }
 }

@@ -223,6 +223,7 @@ public partial class OnlineMain : Node3D
         dir = System.IO.Path.GetFullPath(dir); System.IO.Directory.CreateDirectory(dir); var lean = _lean; _lean = Vector2.Zero;
         async Task Wait(double s) { double until = _time + s; while (_time < until) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
         async Task Snap(string name) { if (DisplayServer.GetName() == "headless") return; await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f); }
+        if (OS.GetCmdlineUserArgs().Contains("--poses")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Posing(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--blunder")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Blunder(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--old-timber")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await OldTimber(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--assault")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Assault(Wait, Snap); GetTree().Quit(0); return; }

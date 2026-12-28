@@ -78,6 +78,9 @@ public partial class OnlineMain
             case >= Does.Cook and <= Does.Drink:
                 clip = b.Is.Does switch { Does.Cook => Clip.Stir, Does.Eat => Clip.EatGround, Does.Talk => Clip.Talk, Does.Warm => Clip.WarmHands, Does.Play => Clip.Play, Does.Seated => Clip.Sit, Does.Dine => Clip.Eat, Does.Chat => Clip.TalkSeated, _ => Clip.Drink };
                 phase = Loop(clip); break;
+            case Does.Creep: clip = Clip.Creep; phase = Step(0.9f); break;
+            case Does.Bound: clip = Clip.Bound; phase = Loop(clip); break;
+            case Does.Stocks: clip = Clip.Stocks; phase = Loop(clip); break;
             case Does.Sleep: clip = Clip.Sleep; phase = (float)(Time.GetTicksMsec() / 4000.0 % 1); break;
             case Does.Down: clip = Clip.Knockdown; phase = (float)Math.Clamp(b.Is.Through + since / Combat.TrollDown, 0, 1); break;
             default: (clip, phase) = WorkAt(b.Is.Does, _time + own * 7); break;

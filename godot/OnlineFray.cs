@@ -17,7 +17,7 @@ public partial class OnlineMain
     /// <summary>True while they cannot walk: a blow is on its way, they are down, or in the stocks.</summary>
     bool Rooted => Swinging || _downAt >= 0 || _held;
     /// <summary>Whoever still lies there after the dark of an ordinary fall was struck down by a player and left alive: they can drag themselves along.</summary>
-    bool _crouch;
+    bool _crouch; float _creep; Vector2 _creptAt;
     bool Crawling => _downAt >= 0 && !_held && _time - _downAt > Duel.Dark + 1;
 
     void StrikeAt(Vector2 mouse)
@@ -56,6 +56,8 @@ public partial class OnlineMain
         else if (Swinging) { var (clip, share) = SwingOf(_swung); _me.Work(clip, (float)((_time - _swungAt) / _visit.Body.Seconds) * share); }
         else if (_time < _reelAt + _folk.Length(Clip.Hit)) _me.Work(Clip.Hit, (float)((_time - _reelAt) / _folk.Length(Clip.Hit)));
         else if (up) _me.Work(Clip.Guard, (float)(_time / _folk.Length(Clip.Guard) % 1));
+        else if (_held) _me.Work(Clip.Bound, (float)(_time / _folk.Length(Clip.Bound) % 1));
+        else if (_crouch) { var here = new Vector2(_me.Feet.X, _me.Feet.Z); _creep = (_creep + here.DistanceTo(_creptAt) / 0.9f) % 1; _creptAt = here; _me.Work(Clip.Creep, _creep); }
         else { posed = false; if (_posed) _me.Rest(); }
         _posed = posed; if (_visit.Stands.Doing == Busy.None || posed) _me.Held = ToolOf(arm);
     }
@@ -105,5 +107,14 @@ public partial class OnlineMain
         await wait(0.7); await snap("c-down"); await wait(4); await snap("d-after");
         if (!down) { for (int i = 0; i < 60 && !_visit.Stands.Prompt.Contains("take"); i++) { if (_visit.Things.Where(t => t.Craft == Job.None && t.Own == Own.None).OrderBy(t => Map.Distance(new(t.X, t.Y), MyPoint)).FirstOrDefault() is { Grain: > 0 } heap) _me.Goal = Main.V(new Point(heap.X, heap.Y)); await wait(0.1); } _me.Goal = null; string prompt = _visit.Stands.Prompt; _visit.Do("use"); await wait(1); await snap("e-taken"); GD.Print($"duel: prompt '{prompt}'"); }
         GD.Print($"duel: struck {struck}, felt {felt}, down {down}, told '{string.Join(" / ", _told)}', purse '{_visit.Stands.Purse}', gone {_visit.Gone ?? "no"}"); GetTree().Quit(0);
+    }
+
+    /// <summary>For looking at it without hands: going low, and standing bound, close up.</summary>
+    async System.Threading.Tasks.Task Posing(Func<double, System.Threading.Tasks.Task> wait, Func<string, System.Threading.Tasks.Task> snap)
+    {
+        // Only the pictures are drawn: it needs --fixed-fps, and must go if the game gets GPU particles.
+        async System.Threading.Tasks.Task Shoot(string name) { RenderingServer.RenderLoopEnabled = true; for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); await snap(name); RenderingServer.RenderLoopEnabled = false; }
+        RenderingServer.RenderLoopEnabled = false; _rig.Zoom(0.3f); _crouch = true; _me.Goal = _me.Feet + new Vector3(-12, 0, 8); await wait(5); await Shoot("1-going-low"); await wait(0.4); await Shoot("2-going-low");
+        _me.Goal = null; _crouch = false; _held = true; await wait(1.5); await Shoot("3-bound"); _held = false; await wait(1); await Shoot("4-standing");
     }
 }
