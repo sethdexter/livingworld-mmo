@@ -51,7 +51,7 @@ public partial class OnlineMain : Node3D
         _wait = Text(28, Control.LayoutPreset.Center, 0); _sought = (host, port); _wait.Text = $"Looking for the land at {host}…"; _wait.AutowrapMode = TextServer.AutowrapMode.WordSmart; _wait.HorizontalAlignment = HorizontalAlignment.Center;
         _wait.CustomMinimumSize = new Vector2(820, 0); _wait.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.Center); _wait.GrowVertical = Control.GrowDirection.Both;
         _said = Text(18, Control.LayoutPreset.BottomLeft, 60); _said.GrowVertical = Control.GrowDirection.Begin;
-        _speak = new LineEdit { PlaceholderText = "Say something to those near you", MaxLength = Protocol.SayAtMost, CustomMinimumSize = new Vector2(420, 0), Visible = false }; root.AddChild(_speak);
+        _speak = new LineEdit { PlaceholderText = "Say it.  /w whispers,  /y yells", MaxLength = Protocol.SayAtMost, CustomMinimumSize = new Vector2(420, 0), Visible = false }; root.AddChild(_speak);
         _speak.SetAnchorsAndOffsetsPreset(Control.LayoutPreset.BottomLeft, Control.LayoutPresetMode.Minsize, 14);
         _speak.TextSubmitted += text => { if (text.Trim() != "") _visit.Say(text); _speak.Clear(); _speak.Visible = false; _speak.ReleaseFocus(); };
 
@@ -64,7 +64,8 @@ public partial class OnlineMain : Node3D
         _lands = new(Kept, name, host, port); _visit = new Visit(host, port, password: password, who: key => _lands.For(key, Anyway));
         _visit.Turned += f => { bool again = _frame is { } was && was.Day == f.Day && was.Hour == f.Hour, tilled = again && !ReferenceEquals(_frame!.Commons, f.Commons); _frame = f; if (_begun) { _houses.Take(f); if (!again) _land.Take(f); else if (tilled) _land.Fields(f); } };
         _visit.Put += at => { if (!_begun) return; if (_downAt >= 0) { _downAt = -1; _me.Rest(); } _me.Teleport(Main.V(at), _me.Facing); };
-        _visit.Said += (who, text) => { if (who > 0) _spoke = who; _talk.Add((_time, who == 0 ? $"You say: {text}" : $"Somebody near you says: {text}")); };
+        _visit.Said += (who, text) => { if (who > 0) _spoke = who; _talk.Add((_time, text)); };
+        _visit.Spoke += Bubble;
         _visit.Paged += page => { if (page == null && _guide) return; _guide = false; if (page != null && _longOpen) { _longOpen = false; _hud.Aims(null, ""); } _hud.SetSheet(page); }; _visit.Told += text => { _hud.Flash(text); _told.Add(text); };
         _visit.Felt += Feel; _visit.Saw += Hears; _visit.Lost += Loses; _visit.Site += Answered;
         if (_shots != null) RunShots(_shots);
@@ -191,7 +192,7 @@ public partial class OnlineMain : Node3D
         Aiming(); PointTheWay();
         string top = $"[font_size=26]Year {day / World.DaysPerYear + 1}  ·  {Seasons[Math.Clamp(_frame.Season, 0, 3)]}, day {day % 30 + 1}  ·  {_frame.Hour:00}:{(int)(Math.Min(_visit.Part, 0.999) * 60):00}[/font_size]\n{(Sharing.Runs ? _openAt : $"{_visit.Ping} ms")}";
         _hud.SetStatus(top);
-        _talk.RemoveAll(t => _time > t.At + 20); string said = string.Join("\n", _talk.TakeLast(8).Select(t => t.Text)); if (_said.Text != said) _said.Text = said;
+        _talk.RemoveAll(t => _time > t.At + 20); Bubbles();
     }
 
     public override void _UnhandledInput(InputEvent e)

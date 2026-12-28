@@ -22,6 +22,9 @@ public sealed partial class RealmFrames
     }
     Dictionary<Point, Roof> _roofs = new(); readonly Dictionary<Design, Rooms> _drawn = new();      // a new one each dawn, never changed after: others read it while the next hour is made
 
+    /// <summary>Whether a wall stands between two spots: one of them is under a roof and the other is not under the same one.</summary>
+    // shortcut: only villagers' houses are known here; what players build by hand lets every word through until yards are reckoned too.
+    public bool WallBetween(Point a, Point b) => !SameRoof(a, b) && (SameRoof(a, a) || SameRoof(b, b));
     /// <summary>Whether two spots are under one roof: somebody in the street is not in the room with whoever sits behind the wall.</summary>
     public bool SameRoof(Point a, Point b)
     {

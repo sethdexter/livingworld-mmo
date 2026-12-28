@@ -30,6 +30,8 @@ public sealed class Visit : IDisposable
     public int Ping => _peer?.Ping ?? 0; public long BytesIn { get; private set; }
     /// <summary>A new hour has begun; the server has put us back; somebody has spoken: the number they go by, or 0 for ourselves.</summary>
     public event Action<Frame>? Turned; public event Action<Point>? Put; public event Action<int, string>? Said;
+    /// <summary>Somebody near spoke: who (0 oneself, -1 somebody out of sight), how loud (0 a whisper, 1 talk, 2 a yell) and what came of it as far as here.</summary>
+    public event Action<int, int, string>? Spoke;
 
     /// <summary>What the server last said of us: what F does here, our purse, the way to a job; and the page it has open for us, or null.</summary>
     public Standing Stands { get; private set; } = new("", "", "", default, Busy.None, default, 0, Arm.None, false, 0, 0, false); public Sheet? Page { get; private set; }
@@ -185,7 +187,7 @@ public sealed class Visit : IDisposable
                 BuiltVersion++; return;
             case Tells.Site: Site?.Invoke(from.GetFloat(), from.GetFloat(), from.GetString(), from.GetFloat()); return;
             case Tells.Word: Told?.Invoke(from.GetString()); return;
-            case Tells.Heard: int who = from.GetInt(); if (from.GetBool()) who = 0; else if (who == 0) who = -1; Said?.Invoke(who, from.GetString(Protocol.SayAtMost * 2)); return;
+            case Tells.Heard: int who = from.GetInt(); if (from.GetBool()) who = 0; else if (who == 0) who = -1; int loud = from.GetByte(); string heard = from.GetString(Protocol.SayAtMost * 2); Said?.Invoke(who, heard); Spoke?.Invoke(who, loud, heard); return;
         }
     }
     public void Dispose() { _net.Stop(); _line?.Dispose(); _key.Dispose(); }

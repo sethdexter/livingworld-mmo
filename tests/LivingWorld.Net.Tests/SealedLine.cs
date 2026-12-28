@@ -26,6 +26,17 @@ public class SealedLine
     }
 
     [Fact]
+    public void AWhisperATalkAndAYellEachCarryTheirOwnWayAndAWallBreaksTheWords()
+    {
+        Assert.True(Protocol.Whispers < Protocol.Talks && Protocol.Talks < Protocol.Yells); Assert.Equal(Protocol.Yells, Protocol.Carries(2)); Assert.Equal(Protocol.Whispers, Protocol.Carries(0));
+        string said = "The chest is under the stairs and the key hangs by the door", through = Protocol.Broken(said, 7);
+        Assert.Equal(through, Protocol.Broken(said, 7)); Assert.Contains("…", through); Assert.NotEqual(said, through); Assert.Contains(through.Split(' '), w => w != "…" && said.Contains(w));
+        using var host = Land(); string secret = Visit.NewSecret(); using var a = new Visit("127.0.0.1", host.Port, secret); (int Who, int Loud, string Text)? heard = null; a.Spoke += (who, loud, t) => heard = (who, loud, t);
+        Assert.True(Until(host, new[] { a }, () => a.Now != null, 40), a.Gone); a.Say("/y Wolves at the fold!"); Assert.True(Until(host, new[] { a }, () => heard != null)); Assert.Equal((0, 2, "Wolves at the fold!"), heard!.Value);
+        heard = null; a.Say("/w not so loud"); Assert.True(Until(host, new[] { a }, () => heard != null)); Assert.Equal((0, 0, "not so loud"), heard!.Value);
+    }
+
+    [Fact]
     public void WhoeverListensHearsNeitherWordsNorSecrets()
     {
         using var host = Land(); using var spy = new Listener(host.Port); string secret = Visit.NewSecret(); using var a = new Visit("127.0.0.1", spy.Port, secret); string? heard = null; a.Said += (_, t) => heard = t;

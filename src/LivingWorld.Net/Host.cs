@@ -253,7 +253,13 @@ public sealed partial class Host : IDisposable
                 // Two a second, and a few at once: over a poor line what was said a second apart may come together, and none of it may be lost for that.
                 string text = from.GetString(Protocol.SayAtMost * 2).Trim(); if (text.Length == 0 || text.Length > Protocol.SayAtMost || g.Says < 1) return; g.Says--;
                 text = new string(text.Where(c => !char.IsControl(c)).ToArray());
-                foreach (var o in _guests.Values) if (Map.Distance(o.At, g.At) <= Protocol.Hears) { var w = new NetDataWriter(); w.Put((byte)Tells.Heard); w.Put(o == g ? 0 : NumberOf(o.Id, g.Id)); w.Put(o == g); w.Put(text); Send(o, w); }
+                // "/w" before it is a whisper and "/y" a yell. Each carries its own way, and a wall between lets through half of it at half the distance.
+                int loud = 1; if (text.StartsWith("/w ")) { loud = 0; text = text[3..].Trim(); } else if (text.StartsWith("/y ")) { loud = 2; text = text[3..].Trim(); } if (text.Length == 0) return;
+                foreach (var o in _guests.Values)
+                {
+                    bool wall = o != g && _frames.WallBetween(o.At, g.At); if (wall && loud == 0 || Map.Distance(o.At, g.At) > Protocol.Carries(loud) * (wall ? 0.5 : 1)) continue;
+                    var w = new NetDataWriter(); w.Put((byte)Tells.Heard); w.Put(o == g ? 0 : NumberOf(o.Id, g.Id)); w.Put(o == g); w.Put((byte)loud); w.Put(wall ? Protocol.Broken(text, o.Id) : text); Send(o, w);
+                }
                 return;
             case Asks.Do:
                 // Nobody presses more than this many buttons in a second. What is asked for is seen to in Step, in the order it came.
