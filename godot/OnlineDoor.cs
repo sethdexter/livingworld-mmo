@@ -15,6 +15,8 @@ namespace LivingWorld.View;
 public partial class OnlineDoor : CanvasLayer
 {
     public required Theme Look; public required RealmMain Behind;
+    /// <summary>Goes straight into the shared land without asking: one open in the same house if there is one, else this computer's own, opened. Kept says the land behind is a saved one.</summary>
+    public bool Straight, Kept; double _looked;
     LineEdit _address = null!, _password = null!, _ours = null!; CheckBox _far = null!; static string _tried = ""; Label _says = null!; Button _join = null!, _open = null!, _own = null!; bool _waits; Nearby? _nearby; VBoxContainer _found = null!; IReadOnlyList<OpenLand>? _shown;
     static string LastFile => ProjectSettings.GlobalizePath("user://online/last.address");
 
@@ -90,6 +92,15 @@ public partial class OnlineDoor : CanvasLayer
     public override void _Process(double delta)
     {
         _nearby?.Step(delta); List();
+        if (Straight && !_waits)
+        {
+            if (_nearby?.Lands.FirstOrDefault(l => l.Fits) is { } l) { Straight = false; Go(l.Host, l.Port, _tried); return; }
+            if ((_looked += delta) > 2)
+            {
+                Straight = false; string copy = Sharing.CopyOf(Behind.Seed); bool c = Carrying.Is(copy), k = Carrying.Is(Sharing.LandFile);
+                if (k && (!c || File.GetLastWriteTime(Sharing.LandFile) > File.GetLastWriteTime(copy)) || !c && !Kept) { Wait(); Sharing.Start(Sharing.LandFile, null, false); } else OpenThis();
+            }
+        }
         if (!_waits) return;
         if (Sharing.Failed is { } why) { Still(false); Tell(why); return; }
         if (Sharing.Open) { _waits = false; Go("127.0.0.1", Protocol.Port, Sharing.Password); return; }
@@ -101,7 +112,7 @@ public partial class OnlineDoor : CanvasLayer
 public partial class RealmMain
 {
     /// <summary>Puts up the page for playing with others.</summary>
-    void Together() => GetTree().Root.AddChild(new OnlineDoor { Name = "Door", Look = _hud.Look, Behind = this });
+    void Together(bool straight = false, bool kept = false) => GetTree().Root.AddChild(new OnlineDoor { Name = "Door", Look = _hud.Look, Behind = this, Straight = straight, Kept = kept });
 
     public int Seed => _seed;
     /// <summary>Saves this land and stays in it, and says where it is, and what is built by hand in it. False if it could not be saved, or is one that is not kept.</summary>
