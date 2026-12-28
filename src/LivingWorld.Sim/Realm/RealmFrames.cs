@@ -856,6 +856,7 @@ public sealed partial class RealmFrames
         if (f.Animals.Count > 0) facts.Add($"Their household keeps {Realm.HerdInWords(f.Animals)}");
         if (p.Nature.InWords() is { Length: > 0 } like) facts.Add(like);
         if (r.TiesInWords(p) is { } ties) facts.Add(ties);
+        if (r.NewsInWords(f) is { } news) facts.Add(news);
         facts.Add($"Family of {f.Members.Count} with {f.Coins:N0} coins"); if (f.Thirst > 0.1) facts.Add("They go short of water"); else if (f.WaterFrom != Spring.None && f.WaterFar > 150) facts.Add($"They carry water {f.WaterFar:N0} m from the {(f.WaterFrom == Spring.Well ? "well" : f.WaterFrom == Spring.Brook ? "brook" : "river")}");
         if (f.Hunger > 0.15) facts.Add("They go hungry"); else if (f.Fields.Count > 0) facts.Add($"They work {f.Fields.Count} strip{(f.Fields.Count == 1 ? "" : "s")} in the fields");
         facts.Add(Realm.Roofed(f) ? "Has a roof of their own" : r.InATent(f) ? "Sleeps in a tent" : "Lodges with another family");

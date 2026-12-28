@@ -28,6 +28,10 @@ public class Ties
             Assert.Null(old.ThinksOf(head, who)); Assert.False(old.Shuns(f, who)); old.Moves(head, me.Id, 0.4); Assert.Equal("Counts you a friend", old.ThinksOf(head, who));
             old.Moves(head, me.Id, -0.9); Assert.Equal("Will not speak to you", old.ThinksOf(head, who)); Assert.True(old.Shuns(f, who));
         }
+        // News is known where it happened and goes on from household to household, and to other villages with whoever travels.
+        var wed = old.Families.Where(x => !x.Gone).SelectMany(x => x.Heard).OrderBy(e => e.Day).LastOrDefault(); Assert.True(wed != null, $"nobody has heard anything; {old.Events.Count} things happened");
+        var knows = old.Families.Where(x => !x.Gone && x.Heard.Contains(wed!)).ToList(); var other = old.Families.First(x => !x.Gone && !x.Heard.Contains(wed)); old.Gossip(knows[0], other); Assert.Contains(wed, other.Heard); Assert.Contains(wed!.Text, old.NewsInWords(other, 8)!);
+        Assert.All(old.Families, x => Assert.True(x.Heard.Count <= Realm.NewsKept)); Assert.Contains(r.Families, x => !x.Gone && x.Heard.Count > 1);
         System.Console.WriteLine($"TIES grown {grown} tied {tied.Count} friends {friends} foes {foes} ties {tied.Sum(p => p.Ties.Count)}");
     }
 }

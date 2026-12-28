@@ -58,7 +58,7 @@ public sealed partial class Realm
     }
 
     /// <summary>News goes round at some hour of the day, or when the thing has happened.</summary>
-    void Tell(string kind, string text, int hour = -1, int day = -1) => Events.Add(new WorldEvent(day >= 0 ? day : Day, hour >= 0 ? hour : 7 + Events.Count * 5 % 11, kind, text));
+    void Tell(string kind, string text, int hour = -1, int day = -1) { var e = new WorldEvent(day >= 0 ? day : Day, hour >= 0 ? hour : 7 + Events.Count * 5 % 11, kind, text); Events.Add(e); NewsBreaks(e); }
     static double Own(int a, int b, int c = 0) => World.Own(a, b, c);
     public Soul? Head(Family f) => f.Members.Count == 0 ? null : f.Members.Select(i => Souls[i]).OrderBy(p => p.BornDay).First();
     public string NameOf(Family f) => Head(f)?.Name.Split(' ')[^1] ?? "nobody";

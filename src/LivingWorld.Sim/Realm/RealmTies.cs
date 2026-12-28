@@ -37,6 +37,7 @@ public sealed partial class Realm
     public void Together(Soul a, Soul b, double weight = 1)
     {
         if (a == b || a.Family == b.Family || !a.Alive || !b.Alive) return; double by = AnEvening * weight * Suits(a, b); Moves(a, b.Id, by); Moves(b, a.Id, by);
+        if (a.Family >= 0 && b.Family >= 0) Gossip(Families[a.Family], Families[b.Family]);       // and whoever sits together talks
     }
     /// <summary>Something moves what one feels about another: time together, or a deed.</summary>
     public void Moves(Soul a, int who, double by)

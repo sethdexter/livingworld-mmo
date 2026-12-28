@@ -142,7 +142,7 @@ public sealed partial class Realm
             int a = SpareBed(h, m, _settlers.Count(o => o.Bed == i) + OffTheRoad(i), 0); if (a > 0 && a <= most && (host < 0 || a < asks)) { host = i; asks = a; }
         }
         if (host < 0) { NightsUnderTheCart++; return; }
-        f.Coins -= asks; long got = Levy(s, asks); Families[host].Coins += got; Families[host].Took += got; t.BedDay = Day; t.Host = host; t.BedCost = asks; NightsWithAHousehold++;
+        f.Coins -= asks; long got = Levy(s, asks); Families[host].Coins += got; Families[host].Took += got; t.BedDay = Day; t.Host = host; t.BedCost = asks; NightsWithAHousehold++; Gossip(f, Families[host]);     // a guest brings what is told at home and takes back what is told here
     }
 
     /// <summary>At a market away from home: buys what will sell back there.</summary>
