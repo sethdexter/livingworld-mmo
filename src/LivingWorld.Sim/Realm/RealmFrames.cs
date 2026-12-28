@@ -656,7 +656,8 @@ public sealed partial class RealmFrames
             }
             foreach (var h in r.Holdings) if (h.Place == s.Id)
             {
-                if (h.Oxen > 0) all.Add(new(h.At, h.Oxen, Beast.Ox, -2, -1, 2));
+                var stands = h.Books.Byre is { } shed ? Structure.Before(shed.Place, -0.5) : h.At;
+                if (h.Oxen > 0) all.Add(new(stands, h.Oxen, Beast.Ox, -2, -1, 2, false, 0, r.CoatsOf(h.Books, a => a.Yoked, h.Oxen)));
                 if (h.Minded >= 1 && r.Pasture(s.Id) is { } grass) all.Add(new(grass, (int)Math.Round(h.Minded), s.Sheep > 0.5 ? Beast.Sheep : Beast.Cow, -2, -1, (float)(3 + 2.2 * Math.Sqrt(h.Minded))));
             }
         }

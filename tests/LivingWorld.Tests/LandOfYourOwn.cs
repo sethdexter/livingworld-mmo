@@ -62,6 +62,16 @@ public class LandOfYourOwn
     }
 
     [Fact]
+    public void AShedOfYourOwnGoesUpByTheLoadOfPlanks()
+    {
+        var r = Grown(6); Season(r, 20); var s = Largest(r); var who = r.Settle(0); who.Take(Ware.Beast, 2); r.TurnOut(who, s.Centre, 2); var h = r.HoldingOf(who)!;
+        Assert.Equal("You carry no planks.", r.ShedPlanks(who, s.Centre)); Assert.Null(r.ShedOf(who));
+        who.Take(Ware.Plank, 40); r.ShedPlanks(who, s.Centre); var shed = r.ShedOf(who); Assert.NotNull(shed); Assert.False(shed!.Done); Assert.Equal(0, who.Has(Ware.Plank)); Assert.Equal(40, shed.Planks);
+        who.Take(Ware.Plank, 40); r.ShedPlanks(who, s.Centre); Assert.True(shed.Done); Assert.Equal(2, who.Has(Ware.Plank));
+        for (int i = 0; i < 40; i++) r.StepDay(); Assert.True(r.ShedOf(who) is { Done: true, Keeper: not null }); Assert.DoesNotContain(r.Families, f => f.Byre == shed);
+    }
+
+    [Fact]
     public void WhoCannotPayForHayLosesABeast()
     {
         var r = Grown(6); Season(r, 75); var s = r.Places.Where(s => s.Living && s.Fat > 0.65 && s.Flock > 10).OrderBy(s => s.Flock).First(); var who = r.Settle(0); for (int i = 0; i < 25; i++) { who.Take(Ware.Beast, 4); r.TurnOut(who, s.Centre, 4); }

@@ -118,6 +118,8 @@ public partial class RealmMain
             if (sold.Count > 0) rows.Add(new("A horse carries you about twice as fast as your feet, and 60 kg more. It wants grain when you ride it.", ("folk:horses", "Ask who would sell one", true)));
             else if (_realm.Families.Where(f => f is { Gone: false, Horses: > 0, Trip: null }).Select(f => _realm.Places[f.Place]).OrderBy(p => Map.Distance(p.Centre, at)).FirstOrDefault() is { } where) rows.Add(new($"[color=#998c75]Nobody here has a horse to sell. The nearest is in {where.Name}, {Map.Distance(where.Centre, at) / 1000:0.0} km off.[/color]"));
         }
+        if (_realm.ShedOf(me) is not { Done: true }) rows.Add(new(_realm.ShedOf(me) is { } shed ? $"Your shed is going up. It wants {Math.Ceiling(shed.NeedPlanks - shed.Planks):0} more planks." : "A shed by your land keeps four beasts under a roof: they come through hard weather twice as well. It takes 78 planks, brought as you can carry them.", ("shed", "Put your planks into a shed", me.Has(Ware.Plank) > 0)));
+        else rows.Add(new("[color=#998c75]Your shed stands by your land.[/color]"));
         if (!me.HasCart) rows.Add(new($"A cart carries {Settler.ByHandOnTheCart} kg more pulled by hand, slowly, and {Settler.OnTheCart} kg behind an ox or a horse. It takes {Realm.PlanksForACart} planks and wears a tool.", ("folk:cart", "Make a cart", me.Has(Ware.Plank) >= Realm.PlanksForACart && me.Has(Ware.Tool) > 0)));
         else rows.Add(me.Hitched ? new(me.ByHand ? "You have your cart by the shafts. It is slow going." : me.ByHorse ? "Your horse is before your cart. It eats as on a day you ride." : "Your ox and cart are with you.", ("folk:unhitch", me.ByHand ? "Set the cart down" : me.ByHorse ? "Take the horse out" : "Take the ox out", me.Weight <= me.Limit - me.CartHolds)) : new("You have a cart.", ("folk:shafts", "Pull it yourself", !me.Riding), ("folk:hitch", "Put an ox before it", about && h!.Oxen > 0), ("folk:hitchhorse", "Put your horse before it", me.HasHorse && !me.Riding)));
     }
@@ -144,6 +146,7 @@ public partial class RealmMain
             case "unyoke": return _realm.Unyoke(me, at) ? "It goes back to the grass." : "";
             case "butcher": return _realm.Butcher(me, at) ? "Meat and a hide lie on your heap." : "";
             case "mount": ClosePage(); Mount(true); return ""; case "dismount": Mount(false); return "";
+            case "shed": return _realm.ShedPlanks(me, at);
             case "cart": return _realm.MakeCart(me) ? "You have a cart. Pull it yourself, or put an ox or a horse before it." : "You have not the wood for it.";
             case "shafts": return _realm.TakeShafts(me) ? $"You take the cart by the shafts. It holds {Settler.ByHandOnTheCart} kg more, and you go slowly." : "Not from the saddle.";
             case "hitch": return _realm.Hitch(me, at) ? "The ox leans into the yoke." : "";

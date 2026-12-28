@@ -22,7 +22,7 @@ public sealed partial class Family
     /// <summary>The shed their beasts stand in, once they have begun one or taken one over.</summary>
     internal Structure? Shed;
     /// <summary>It, if it is up and still theirs.</summary>
-    public Structure? Byre => Shed is { Done: true } b && b.Owner == Id && Id >= 0 ? b : null;
+    public Structure? Byre => Shed is { Done: true } b && (b.Owner == Id && Id >= 0 || b.Keeper != null) ? b : null;
     /// <summary>How many stalls it has, and how many of the beasts that eat grass by the house stand in it: oxen and horses first, and then as many others as there is room for.</summary>
     public int Stalls => Byre is { } b ? Structure.Stalls(b.Plan) : 0;
     internal double HousedHerd => Math.Min(Herd, Math.Max(0, Stalls - Oxen - Horses - Foals.Count));
@@ -86,7 +86,7 @@ public sealed partial class Realm
             if (f.Shed != null || (Day + f.Id * 11) % 30 != 0 || f.Home is not { Complete: true } home || f.Trip != null || f.Hunger >= 0.1 || SeedOwedBy(f) > 0 || WouldHouse(f) is var beasts && beasts < 2) continue;
             var s = Places[f.Place]; var m = s.Market; var at = home.Pitch.Middle; double ahead = 1.5 + 3 * (1 - Head(f)!.Nature.Careful), brings = ByreBrings(f, m, Math.Min(8, WouldHouse(f)));
             // One that somebody left behind stands nearer than any that is not built yet.
-            if (s.Works.Where(w => w.Owner < 0 && Structure.IsByre(w.Plan) && Map.Distance(w.Place.At, at) < ShedWithin).OrderBy(w => Map.Distance(w.Place.At, at)).FirstOrDefault() is { } old)
+            if (s.Works.Where(w => w.Owner < 0 && w.Keeper == null && Structure.IsByre(w.Plan) && Map.Distance(w.Place.At, at) < ShedWithin).OrderBy(w => Map.Distance(w.Place.At, at)).FirstOrDefault() is { } old)
             {
                 long pay = (long)Math.Min(f.Coins * 0.2, ByreCosts(old.Plan, m) * old.Share * 0.3); if (brings * ahead < pay) continue;
                 f.Coins -= pay; s.Treasury += pay; old.Owner = f.Id; f.Shed = old; continue;
@@ -134,6 +134,24 @@ public sealed partial class Realm
             if (loads <= 1e-6) break; double by = loads * FieldFeeds / (on.Size * Croft.Acre); on.Heart += by; on.Dunged += by + 1e-6; f.Dung -= loads; DungSpread += loads; left -= loads / pace; last = on;
         }
         return last;
+    }
+    /// <summary>The shed a played person has, or is raising, by their land here.</summary>
+    public Structure? ShedOf(Settler who) => HoldingOf(who)?.Books.Shed;
+    /// <summary>A played person puts the planks they carry into a shed of their own by their land, marking it out first if they have none. Says what came of it.</summary>
+    // shortcut: the planks are the whole of it and the work of putting them up is not reckoned; ask a day's work for it when building by hand is built.
+    public string ShedPlanks(Settler who, Point at)
+    {
+        if (!InVillage(who, at, out var h)) return "Your land is not here."; var s = Places[h.Place]; var f = h.Books;
+        if (f.Shed is { Done: true }) return "Your shed stands."; int has = who.Has(Ware.Plank); if (has < 1) return "You carry no planks.";
+        if (f.Shed == null)
+        {
+            var (wide, deep, _, _, _, _) = Structure.Plans["byre_small"]; var by = h.At;
+            if (s.Streets.Look(ref _rng, Nature.Middling, Array.Empty<Point>(), null, wide, deep, false, p => 2.5 * Map.Distance(p, by)) is not { } pitch || Map.Distance(pitch.Middle, by) > ShedWithin) return "There is no room for a shed by your land.";
+            TakeGround(pitch, s); f.Shed = Start(s, "byre_small", -1, new Plot(pitch.Middle, pitch.Place.Facing, 0)); f.Shed.Keeper = who;
+        }
+        var w = f.Shed; int n = (int)Math.Min(has, Math.Ceiling(w.NeedPlanks - w.Planks)); who.Spend(Ware.Plank, n); w.Planks = Math.Min(w.NeedPlanks, w.Planks + n); w.Days = w.Planks / w.NeedPlanks * w.NeedDays; w.Version++; who.Touch();
+        if (w.Done) { Raised(w, s); return $"Your shed stands. It has {Structure.Stalls(w.Plan)} stalls: beasts under it come through hard weather twice as well."; }
+        return $"You put up {n} planks. It wants {Math.Ceiling(w.NeedPlanks - w.Planks):0} more.";
     }
     void Raised(Structure w, Settlement s) { if (!w.Done || !Structure.IsByre(w.Plan)) return; ByresRaised++; if (w.Owner >= 0) Tell("building", $"The {NameOf(Families[w.Owner])} family of {s.Name} have a new shed for their cattle."); }
 }

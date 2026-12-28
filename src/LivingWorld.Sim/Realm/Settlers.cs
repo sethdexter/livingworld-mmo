@@ -78,6 +78,8 @@ public sealed partial class Structure
     /// <summary>The middle of it, and the way its front looks.</summary>
     public Plot Place;
     public int Pieces; public double Planks, Stone, Days, NeedPlanks, NeedStone, NeedDays;
+    /// <summary>The played person whose it is, when it is nobody's of the village.</summary>
+    public Settler? Keeper { get; internal set; }
     /// <summary>Planks and blocks that weather has spoiled since it was last seen to.</summary>
     public double Rotten, Cracked;
     public int Version;

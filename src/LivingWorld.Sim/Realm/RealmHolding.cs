@@ -263,10 +263,10 @@ public sealed partial class Realm
         for (int i = 0; i < herd; i++)
         {
             bool mine = i < minded * herd; if (!mine && _rng.Chance(0.004 * (1 - s.Minded))) { lost++; continue; }
-            if (_rng.Chance(dies)) { dead++; Meat(h, m); continue; }
+            if (_rng.Chance(i < f.HousedHerd ? dies * (1 - StallSaves) : dies)) { dead++; Meat(h, m); continue; }
             if (_rng.Chance(young * (mine ? 1 : seen * (herders ? 1 - HerdersPart : 1)))) born++;
         }
-        f.Herd = herd - lost - dead + born; Ages(f, m, dies, false);
+        f.Herd = herd - lost - dead + born; Ages(f, m, dies * (f.Stalls >= f.Oxen && f.Oxen > 0 ? 1 - StallSaves : 1), false);
         // Hay for one more is hay that somebody else's went without, and that costs them a beast. They want it made good, in coin or in kind.
         h.Owes += (h.Beasts + f.Oxen) * lacks * m.Price[(int)Ware.Beast]; long pays = Math.Min(who.Coins, (long)h.Owes); if (pays > 0) { who.Pay(-pays); s.Treasury += pays; h.Owes -= pays; }
         int taken = 0; if (h.Owes > m.Price[(int)Ware.Beast] && h.Beasts > 0) { f.Herd--; taken = 1; h.Owes = Math.Max(0, h.Owes - m.Price[(int)Ware.Beast]); Families[s.Families.Where(i => !Families[i].Gone).OrderBy(i => Families[i].Coins).First()].Herd++; }
