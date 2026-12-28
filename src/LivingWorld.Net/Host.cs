@@ -24,6 +24,8 @@ public sealed class HostOptions
     public bool Wolves, Travel;
     /// <summary>Somebody new begins as a son or daughter of thirteen in a household of the land, with what it spares them, and not as a grown stranger with a purse.</summary>
     public bool Kin;
+    /// <summary>Whether death is for good. Off: what would have been a death is counted and they come round.</summary>
+    public bool DeathIsFinal;
 }
 
 /// <summary>
@@ -81,7 +83,7 @@ public sealed partial class Host : IDisposable
             var realm = new Realm(new RealmOptions { Seed = _o.Seed, Wolves = _o.Wolves, Coaches = _o.Travel }); _frames = new RealmFrames(realm); _log($"A new land, seed {_o.Seed}. Letting {_o.Years} years go by.");
             _frames.Skip(_o.Years * World.DaysPerYear * 24 + 7); _now = _frames.Next();
         }
-        if (_o.Wolves) Realm.Wolves = true; if (_o.Travel) Realm.Coaches = true; _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000, BroadcastReceiveEnabled = true, UnconnectedMessagesEnabled = true };
+        if (_o.Wolves) Realm.Wolves = true; if (_o.Travel) Realm.Coaches = true; Realm.DeathIsFinal = _o.DeathIsFinal; _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000, BroadcastReceiveEnabled = true, UnconnectedMessagesEnabled = true };
         _ears.ConnectionRequestEvent += r =>
         {
             if (_knocked.Count >= _o.MostPlayers) { Refuse(r, "The land is full."); return; }

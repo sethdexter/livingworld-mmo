@@ -27,7 +27,9 @@ public sealed partial class Realm
     /// Somebody new is a son or daughter of thirteen in a household that is already there: under a roof, in a living place, with a parent
     /// old enough to have had them. What they begin with is what that household spares them. Null if no household can take one.
     /// </summary>
-    public Settler? SettleAsChild()
+    public Settler? SettleAsChild() { if (BornInto() is not { } p) return null; var who = new Settler { Soul = p.Id }; _settlers.Add(who); Spared(who, Families[p.Family]); return who; }
+    /// <summary>The son or daughter of thirteen that somebody new is, in the household that can best take one.</summary>
+    Soul? BornInto()
     {
         Family? home = null; double least = double.MaxValue;
         bool Parent(int k) => Souls[k] is { Alive: true } m && m.Years(Day) >= BeginsAt + World.OfAge && m.Years(Day) < BeginsAt + 45;
@@ -40,12 +42,14 @@ public sealed partial class Realm
         }
         if (home == null) return null;
         var parents = home.Members.Where(Parent).Select(k => Souls[k]).ToList(); var mother = parents.Find(m => m.Woman); var father = parents.Find(m => !m.Woman && (mother == null || mother.Spouse < 0 || mother.Spouse == m.Id));
-        string name = (mother ?? father)!.Name; var p = Born(name[(name.LastIndexOf(' ') + 1)..], BeginsAt, home, _rng.Chance(0.5)); p.Played = true; p.Mother = mother?.Id ?? -1; p.Father = father?.Id ?? -1; p.At = HomeOf(home);
-        var who = new Settler { Soul = p.Id }; _settlers.Add(who);
+        string name = (mother ?? father)!.Name; var p = Born(name[(name.LastIndexOf(' ') + 1)..], BeginsAt, home, _rng.Chance(0.5)); p.Played = true; p.Mother = mother?.Id ?? -1; p.Father = father?.Id ?? -1; p.At = HomeOf(home); return p;
+    }
+    void Spared(Settler who, Family home)
+    {
         // Three days' bread if the larder has that for each of them, and a twentieth of the purse, a day's small wage at most. Nothing comes from nowhere.
         int bread = (int)Math.Min(3, home.Stock[(int)Ware.Bread] / home.Members.Count); if (bread > 0) home.Stock[(int)Ware.Bread] -= who.Take(Ware.Bread, bread);
         long coins = Math.Min(home.Coins / 20, 20); if (coins > 0) { home.Coins -= coins; who.Pay(coins); }
-        Stands(who, HomeOf(home)); return who;
+        Stands(who, HomeOf(home));
     }
 
     /// <summary>The days somebody who is away lies asleep before they get up and live on in their household as anybody there does.</summary>

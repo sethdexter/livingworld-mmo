@@ -127,6 +127,8 @@ public sealed partial class Host
         {
             var b = g.Brawl; var me = g.Deals.Me; if (b.Hour != hour) { if (b.Hour >= 0) { me.Rest(Math.Max(1, hour - b.Hour)); Meet(b); } b.Hour = hour; }
             if (!me.Owns(b.Arm)) b.Arm = Arm.None;
+            // Dead for good, and in their next life: set down where that one begins.
+            if (me.Reborn is { } born) { me.Reborn = null; b.LaidBy = null; b.BroughtTo = null; b.TakenBy = -1; b.DownAt = -1; b.HitBy = null; b.Fray.Foes.Clear(); b.Fray.Allies.Clear(); b.Beside.Clear(); Move(g, Clear(born)); g.Deals.Say(me.DeathWord); continue; }
             if (b.HeldUntil > 0 && _time >= b.HeldUntil) { b.HeldUntil = 0; Tell(g, Blow.Freed); g.Deals.Say("They let you out of the stocks."); }
             if (b.DownAt >= 0) { if (_time >= b.DownAt + (b.LaidBy != null ? Duel.Lies : Duel.Dark)) Rise(g); }
             // A blow asked for a moment too soon follows as soon as it can.

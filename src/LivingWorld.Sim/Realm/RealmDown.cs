@@ -12,6 +12,10 @@ public sealed partial class Settler
     internal int WoundCare;
     /// <summary>Whom their will names: whoever gets what they own when they die. Nobody, and it goes to their children, then their kin.</summary>
     public Settler? Heir { get; internal set; }
+    /// <summary>Where their next life begins and what they are told of it, until whoever shows them the world has put them there.</summary>
+    public Point? Reborn { get; set; }
+    public string DeathWord { get; internal set; } = "";
+    internal void Afresh() { Crafts.Clear(); Arms.Clear(); WoundedUntil = 0; WoundCare = 0; DaysHungry = 0; Fed = 2; ComeRound(); Mends(100); }
 }
 
 public sealed partial class Realm
@@ -26,7 +30,9 @@ public sealed partial class Realm
     /// <summary>Every death there would have been if death were for good: the day, who, and of what. Kept so that it can be looked at before it is switched on.</summary>
     public IReadOnlyList<string> WouldHaveDied => _wouldHaveDied ??= new();
     /// <summary>Somebody played has come to where a villager would have died of this.</summary>
-    internal void Edge(Settler who, string of) { who.NearDeaths++; NearDeaths++; (_wouldHaveDied ??= new()).Add($"Year {Day / World.DaysPerYear + 1}, day {Day % World.DaysPerYear + 1}: {PersonOf(who)?.Name ?? "somebody"}, of {of}"); who.Touch(); }
+    /// <summary>Whether death is for good. Off until the count of deaths that would have been has been looked at.</summary>
+    public bool DeathIsFinal;
+    internal void Edge(Settler who, string of) { if (DeathIsFinal && PersonOf(who) != null) { Dies(who, of); return; } who.NearDeaths++; NearDeaths++; (_wouldHaveDied ??= new()).Add($"Year {Day / World.DaysPerYear + 1}, day {Day % World.DaysPerYear + 1}: {PersonOf(who)?.Name ?? "somebody"}, of {of}"); who.Touch(); }
 
     public int WoundLeft(Settler who) => Math.Max(0, who.WoundedUntil - Day);
     /// <summary>They are struck down, by whatever it was. True if a wound was still on them.</summary>
@@ -53,6 +59,22 @@ public sealed partial class Realm
         foreach (var x in Works) if (x.Keeper == from) { x.Keeper = to; n++; }
         foreach (int k in from.Keys.ToArray()) if (from.DropKey(k)) to.TakeKey(k);
         from.Heir = null; from.Touch(); to.Touch(); return n;
+    }
+    /// <summary>
+    /// One who is played dies for good. What they carried lies where they fell; what they kept goes to whoever their will names; the person
+    /// they were is dead like anybody. They live on as their son or daughter, with that child's own name, age and friends and none of their
+    /// skills, or begin again as a child of thirteen in a household that can take one.
+    /// </summary>
+    // shortcut: with no will, what they kept stays with whoever they live on as, child or not; give it to spouse and kin, or let it fall empty, once households can keep such things.
+    public void Dies(Settler who, string of)
+    {
+        if (PersonOf(who) is not { } p) return; var at = who.Stood ?? HomeOf(Families[p.Family]); var child = LivesOnAs(who); var heir = who.Heir;
+        Fall(who, at, Falls.Everything, false); (_wouldHaveDied ??= new()).Add($"Year {Day / World.DaysPerYear + 1}, day {Day % World.DaysPerYear + 1}: {p.Name} died of {of}");
+        who.Soul = -1; p.Played = false; Die(p, "of " + of); if (heir != null) PassOn(who, heir); who.Heir = null; who.Afresh();
+        var next = child ?? BornInto(); if (next == null) { who.Reborn = at; who.DeathWord = $"{p.Name} is dead, of {of}. No household can take a child now, so you walk on as a stranger."; return; }
+        next.Played = true; who.Soul = next.Id; who.Reborn = HomeOf(Families[next.Family]); Stands(who, who.Reborn.Value);
+        who.DeathWord = $"{p.Name} is dead, of {of}. " + (child != null ? $"You live on as {next.Name}, {(next.Woman ? "her" : "his")} {(next.Woman ? "daughter" : "son")}, who is {next.Years(Day)}." : $"You begin again as {next.Name}, a child of {next.Years(Day)} in {Places[Families[next.Family].Place].Name}, with nothing.") + (heir != null ? " What you kept went to whoever your will named." : "");
+        who.Touch();
     }
     /// <summary>Whom they would live on as if they died today: their eldest living son or daughter of eight or more. Nobody, and they would begin again as a child in somebody's household.</summary>
     public Soul? LivesOnAs(Settler who) => PersonOf(who) is { } p ? Souls.Where(c => c.Alive && (c.Mother == p.Id || c.Father == p.Id) && c.Years(Day) >= 8 && !_settlers.Exists(s => s != who && s.Soul == c.Id)).OrderBy(c => c.BornDay).FirstOrDefault() : null;
