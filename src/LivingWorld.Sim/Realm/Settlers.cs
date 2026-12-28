@@ -19,6 +19,8 @@ public sealed partial class Soul
     public Nature Nature;
     /// <summary>What they mostly do, and what they turn to when there is none of that to be done.</summary>
     public Job Calling, Spare;
+    /// <summary>What they did before their turn at the watch, to which they go back when it is over.</summary>
+    internal Job Before;
     public int SinceDay, ThinkDay;
     /// <summary>The day they last went to see kin in another market's villages.</summary>
     internal int Called;
@@ -184,6 +186,8 @@ public sealed partial class Settlement
     internal int Racked; internal readonly double[] Rack = new double[2];
     /// <summary>What thieves have been taking, by the day, in coin; what the place would like to have in its chest; and the part of every sale that goes there.</summary>
     internal double Stolen, Wish; public double Dues;
+    /// <summary>The household that last kept the watch for nothing, by its number and one more; 0 while no watch is kept by turns.</summary>
+    internal int WatchOf;
     public Rampart? Wall;
     public int People;
     internal Lie Lie = new();

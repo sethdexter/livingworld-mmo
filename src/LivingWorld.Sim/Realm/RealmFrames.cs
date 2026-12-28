@@ -549,7 +549,7 @@ public sealed partial class RealmFrames
                     var post = p.Acting == Job.Guard && p.Doing == Doing.Work ? r.PostOf(s, id) : null; var spot = post?.At ?? p.At; if (post != null) what = "Stands post on the road in";
                     var face = post?.Looks ?? Map.About(spot, 3, p.Seed + day); double reach = post != null ? 1.2 : p.Acting == Job.Farmer || p.Doing is Doing.Forage or Doing.CutWood ? 12 : 4; int n = 0;
                     void About(double until) { while (at + 0.5 < until) { var to = Map.About(spot, reach, p.Seed + day * 31 + n); at += 0.2 + 0.3 * World.Own(p.Seed, day, 200 + n++); if (!r.Land.Wet(to)) Go(at, to, false, "", true, face); } }
-                    Go(at + 0.3 + 0.5 * R(7), spot, false, what, true, face); About(Math.Min(quits, 10.5)); Midday(p, b, h, id, day, quits, face, ref at); About(quits); at = Math.Max(at, quits); Home("Comes home");
+                    Go(at + 0.3 + 0.5 * R(7), spot, false, what, true, face); About(Math.Min(quits, 10.5)); Midday(p, b, h, id, day, quits, spot, face, ref at); About(quits); at = Math.Max(at, quits); Home("Comes home");
                 }
             }
             // A day nobody needs them at work is their own, and there is always something about the house.

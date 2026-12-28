@@ -137,12 +137,17 @@ public partial class OnlineMain : Node3D
     /// <summary>Shows them at what the server says they are busy with. A step away ends it, here at once and there a moment later.</summary>
     void Busying(Vector3 wish)
     {
-        var doing = _visit.Stands.Doing; if (_tree != null) return;
+        var doing = _visit.Stands.Doing; _me.Aside = Vector3.Zero;
+        // Asleep, the eyes are shut: the screen goes dim, and only the words at the bottom say how to get up.
+        if (_dark.Visible != (doing == Busy.Lie)) { _dark.Color = new Color(0.035f, 0.032f, 0.028f, 0.6f); _dark.Visible = doing == Busy.Lie; }
+        if (_tree != null) return;
         if (doing == Busy.None) { if (_busySince != -1) { _busySince = -1; _me.Rest(); _me.Held = Tool.None; } return; }
         if (_busySince == -1) { _busySince = _time; _hammered = 0; _me.Goal = null; _me.Held = doing switch { Busy.Fell or Busy.Clear or Busy.Split => Tool.Axe, Busy.Raise => Tool.Hammer, Busy.Fish or Busy.Hunt => Tool.Spear, _ => Tool.None }; }
         if (wish != Vector3.Zero || _me.Goal != null) { _busySince = -2; _me.Rest(); _me.Held = Tool.None; }
         if (_busySince >= 0 && Hammering(doing, _time - _busySince)) return;
         if (_busySince >= 0 && WorkAt(Folk.At(doing), _time - _busySince) is var (clip, phase) && clip != Clip.Idle) _me.Work(clip, phase); else if (_busySince >= 0) _me.Rest();
+        // Asleep, the body is drawn where it lies: on the bed, if that is what they lay down in.
+        if (doing == Busy.Lie && _busySince >= 0) { var to = Main.V(_visit.Stands.Lies) - _me.Feet; to.Y = 0; if (to.Length() is > 0.05f and < 4) _me.Aside = to + Vector3.Up * 0.55f; }
     }
     void PointTheWay()
     {
@@ -190,7 +195,7 @@ public partial class OnlineMain : Node3D
     {
         int day = Math.Max(0, _frame!.Day);
         Aiming(); PointTheWay();
-        string top = $"[font_size=26]Year {day / World.DaysPerYear + 1}  ·  {Seasons[Math.Clamp(_frame.Season, 0, 3)]}, day {day % 30 + 1}  ·  {_frame.Hour:00}:{(int)(Math.Min(_visit.Part, 0.999) * 60):00}[/font_size]\n{(Sharing.Runs ? _openAt : $"{_visit.Ping} ms")}";
+        string top = $"[font_size=26]Year {day / World.DaysPerYear + 1}  ·  {Seasons[Math.Clamp(_frame.Season, 0, 3)]}, day {day % 30 + 1}  ·  {_frame.Hour:00}:{(int)(Math.Min(_visit.Part, 0.999) * 60):00}[/font_size]\n{(Sharing.Runs ? _openAt : $"{_visit.Ping} ms")}\n[font_size=13][color=#8f8a7d]{BuildStamp}[/color][/font_size]";
         _hud.SetStatus(top);
         _talk.RemoveAll(t => _time > t.At + 20); Bubbles();
     }
@@ -210,7 +215,8 @@ public partial class OnlineMain : Node3D
             else if (key.Keycode == Key.F1) Guide(!_guide);
             else if (key.Keycode == Key.F2 && !Typing) { _note.Visible = true; _note.GrabFocus(); GetViewport().SetInputAsHandled(); }
             else if (key.Keycode == Key.C) { _crouch = !_crouch; _hud.Flash(_crouch ? "You go low and slow. What you do is heard from less far, and in the dark you are seen from less far." : "You stand up straight."); }
-            else if (key.Keycode == Key.F) { if (!AtTree()) _visit.Do("use"); } else if (key.Keycode == Key.J) _visit.Do("mine"); else if (key.Keycode == Key.H) _visit.Do("hunt"); else if (key.Keycode == Key.C) _visit.Do("gather"); else if (key.Keycode == Key.U) _visit.Do("split"); else if (key.Keycode == Key.I) LongRun(!_longOpen); else if (key.Keycode == Key.O) NextAim(); else if (key.Keycode == Key.L) _visit.Do("land"); else if (key.Keycode == Key.K) _visit.Do("shop"); else if (key.Keycode == Key.X) _visit.Do("horse"); else if (key.Keycode == Key.G) _visit.Do("arm"); else if (key.Keycode == Key.V) { _runOn = false; StrikeAt(GetViewport().GetMousePosition()); } else if (key.Keycode is Key.Quoteleft or Key.Numlock && !Typing) { _runOn = !_runOn && !Rooted; _me.Goal = null; } else if (key.Keycode == Key.Space && !Typing) Dodge(); else if (key.Keycode == Key.F9) { _sounds.On = !_sounds.On; _hud.Flash(_sounds.On ? "Sound is on." : "Sound is off."); }
+            else if (key.Keycode == Key.Z && !key.CtrlPressed && !Typing) _visit.Do("lie");
+            else if (key.Keycode == Key.F) { if (!AtTree()) _visit.Do("use"); } else if (key.Keycode == Key.J) _visit.Do("mine"); else if (key.Keycode == Key.H) _visit.Do("hunt"); else if (key.Keycode == Key.P) _visit.Do("gather"); else if (key.Keycode == Key.U) _visit.Do("split"); else if (key.Keycode == Key.I) LongRun(!_longOpen); else if (key.Keycode == Key.O) NextAim(); else if (key.Keycode == Key.L) _visit.Do("land"); else if (key.Keycode == Key.K) _visit.Do("shop"); else if (key.Keycode == Key.X) _visit.Do("horse"); else if (key.Keycode == Key.G) _visit.Do("arm"); else if (key.Keycode == Key.V) { _runOn = false; StrikeAt(GetViewport().GetMousePosition()); } else if (key.Keycode is Key.Quoteleft or Key.Numlock && !Typing) { _runOn = !_runOn && !Rooted; _me.Goal = null; } else if (key.Keycode == Key.Space && !Typing) Dodge(); else if (key.Keycode == Key.F9) { _sounds.On = !_sounds.On; _hud.Flash(_sounds.On ? "Sound is on." : "Sound is off."); }
             else if (key.Keycode == Key.F11) DisplayServer.WindowSetMode(DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
         }
     }

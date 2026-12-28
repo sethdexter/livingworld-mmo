@@ -31,6 +31,22 @@ public class Home
     static void Night(Realm r, Settler who, Point at) { r.Drink(who, at); r.StepDay(); }
 
     [Fact]
+    public void SleepLainDownToMendsBestInABedAndPoorlyOnTheBareGround()
+    {
+        var (r, who, patch) = AtHome(1, 1); var bed = r.MakeBed(who, patch[4]); Assert.NotNull(bed); r.Hurt(who, 60); int hurt = who.Health; Assert.InRange(hurt, 1, 60);
+        // On the bare ground, away from the bed: two an hour, eight a day at most, and told as poor sleep.
+        var field = new Point(patch[4].X + 40, patch[4].Y); double hour = r.Day * 24 + 9;
+        Assert.Contains("bare ground", r.Rest(who, field, 0, hour)); Assert.False(who.LiesAtHome); Assert.Equal(field, who.LiesAt); Assert.Equal("", r.Rest(who, field, 0, hour));
+        r.Resting(who, hour + 2); Assert.Equal(hurt + 4, who.Health); r.Resting(who, hour + 9); Assert.Equal(hurt + Realm.RoughMendsADay, who.Health);
+        string up = r.Rise(who, hour + 9); Assert.Contains("Poor sleep", up); Assert.Contains("bare ground", up); Assert.Null(who.LiesAt); Assert.Equal(0, who.RestsFrom);
+        // In the bed, from beside it: six an hour, and they are seen to lie on it.
+        Assert.Contains("in a bed", r.Rest(who, new Point(bed!.At.X + 1, bed.At.Y), 0, hour + 10)); Assert.True(who.LiesAtHome); Assert.Equal(bed.At, who.LiesAt);
+        r.Resting(who, hour + 12); Assert.Equal(hurt + Realm.RoughMendsADay + 12, who.Health); Assert.Contains("Good sleep", r.Rise(who, hour + 12));
+        // The guide has seen both.
+        var rest = r.Ambitions(who, field).First(a => a.Id == "rest"); Assert.True(rest.Whole, string.Join(", ", rest.Rungs.Where(x => !x.Done).Select(x => x.What)));
+    }
+
+    [Fact]
     public void ABedWantsAFloorPlanksClothAndATool()
     {
         var r = Grown(1, 2 * World.DaysPerYear); var who = r.Settle(5000); var place = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var patch = Nine(r, who, place); var at = patch[4];

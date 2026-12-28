@@ -21,9 +21,11 @@ public partial class RealmMain
 
     void Opening(bool kept)
     {
-        if (_liveNext) { _liveNext = false; BeginLife(); return; } if (_asked || _shots != null || _opened) return; _asked = true;
-        // The game is a shared one: started plainly, it goes straight into the shared land. The card is for runs with arguments, which test things.
-        if (OS.GetCmdlineUserArgs().Length == 0) { Together(true, kept); return; }
+        if (_liveNext) { _liveNext = false; BeginLife(); return; } if (_shots != null) return;
+        // The game is a shared one: started plainly, it goes straight into the shared land, and whoever leaves that stands at its door again.
+        // Nobody plays alone by mistake. The card, and a land of one's own, are for runs with arguments, which test things.
+        if (OnlineDoor.Plain) { Together(!_asked, kept); _asked = true; return; }
+        if (_asked || _opened) return; _asked = true;
         _wasPaused = _paused; _paused = true; _hud.ClearFlash(); void Off() { _card?.QueueFree(); _card = null; _paused = _wasPaused; _hud.SetButtons(_speed, _paused, _running); }
         var life = ("Begin a new life", "A land grows from a few families for some years, which takes about half a minute, and you walk into one of its villages with 500 coins and an axe.", (Action)(() => { Off(); if (!kept) { BeginLife(); return; } _liveNext = true; Do("new"); }));
         var others = ("Play with others", "Join a land on a server, or open yours to others.", (Action)(() => { Off(); Together(); }));

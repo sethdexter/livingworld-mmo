@@ -226,19 +226,19 @@ public sealed partial class RealmFrames
     }
 
     /// <summary>In the middle of a day's work: home to eat for whoever works near enough and has somebody cooking there, else what they brought, sitting down where they are.</summary>
-    void Midday(Soul p, Being b, Hearthside h, int id, int day, double quits, Point face, ref double at)
+    void Midday(Soul p, Being b, Hearthside h, int id, int day, double quits, Point work, Point face, ref double at)
     {
-        double R(int n) => World.Own(p.Seed, day, 80 + n); double noon = 11.8 + 0.9 * R(51), walk = Map.Distance(p.At, h.Home) / Math.Max(500, b.Pace);
+        double R(int n) => World.Own(p.Seed, day, 80 + n); double noon = 11.8 + 0.9 * R(51), walk = Map.Distance(work, h.Home) / Math.Max(500, b.Pace);
         if (at + Math.Min(walk, 1) + 1 > noon || quits < noon + 1.5) return;
         if (walk < 0.2 && h.NoonAtHome)
         {
             Put(b, ref at, noon, Seat(h, id), !h.Out, "Comes home to eat", faces: h.Fire, pose: Pose.Eats); at += walk + 0.3 + 0.2 * R(52);
-            Put(b, ref at, at, p.At, false, "Goes back to work", true, face); at += walk;
+            Put(b, ref at, at, work, false, "Goes back to work", true, face); at += walk;
         }
         else
         {
-            Put(b, ref at, noon, Map.About(p.At, 3, p.Seed + day * 3 + 1), false, "Sits down to eat what they brought", pose: Pose.Eats); at += 0.3 + 0.25 * R(52);
-            Put(b, ref at, at, p.At, false, "", true, face);
+            Put(b, ref at, noon, Map.About(work, 3, p.Seed + day * 3 + 1), false, "Sits down to eat what they brought", pose: Pose.Eats); at += 0.3 + 0.25 * R(52);
+            Put(b, ref at, at, work, false, "", true, face);
         }
     }
 
