@@ -130,10 +130,10 @@ public sealed partial class Realm
     {
         if (!_settlers.Contains(who) || guard < 0 || guard >= Souls.Count || Souls[guard] is not { Alive: true, Calling: Job.Guard, Family: >= 0 } g) return null; int place = Families[g.Family].Place;
         return FearOfStrangers(Places[place]) > AsksPassesAbove && !OfThePlace(who, place) && !(who.PassSeen == Day + 1 && who.PassSeenAt == place + 1) ? TollFor(who) : null;
+    }
     /// <summary>The toll falls on goods too: a coin more for every so many things carried in. Whoever would not pay it has to get past unseen.</summary>
     public const int GoodsACoin = 5;
     public long TollFor(Settler who) { long goods = 0; foreach (var w in Enum.GetValues<Ware>()) if (!Callings.Service(w)) goods += who.Has(w); return Toll + goods / GoodsACoin; }
-    }
     bool OfThePlace(Settler who, int place) => PersonOf(who) is { Family: >= 0 } me && Families[me.Family].Place == place;
     /// <summary>How afraid a place must be before strangers are sent off its streets at night, and the hours that covers.</summary>
     public const double CurfewAbove = 0.7; public static bool AfterDark(double hour) => hour >= 22 || hour < 5;
