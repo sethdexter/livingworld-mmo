@@ -19,6 +19,10 @@ public enum Own : byte { None, Chest, Bed, Hearth, Bar, Door, Fire, Ashes, Barre
 /// <summary>Something of a player's that stands on the ground: the gear of a workshop as far as it is built, or, with no craft, a heap of grain and logs, or something of their home.</summary>
 public readonly record struct Thing(Job Craft, float X, float Y, float Built, int Grain, int Logs, Own Own = Own.None)
 {
+    /// <summary>What lies half made on a workshop's bench goes in the place of the grain: which of <see cref="Realm.Handworks"/>, how much is done, whether it is in the fire, and in sixteen steps how hot or brown it is.</summary>
+    public static int Lay((int Which, double Done, bool InFire, double Heat)? piece) => piece is not { Which: >= 0 } p ? 0 : p.Which + 1 | (int)(p.Done * 100) << 8 | (p.InFire ? 1 << 15 : 0) | (int)(p.Heat * 15) << 16;
+    /// <summary>The same, read again. Null where no piece lies.</summary>
+    public (Handwork Of, float Done, bool InFire, float Heat)? Lies => Craft == Job.None || (Grain & 255) is 0 || (Grain & 255) > Realm.Handworks.Length ? null : (Realm.Handworks[(Grain & 255) - 1], (Grain >> 8 & 127) / 100f, (Grain & 1 << 15) != 0, (Grain >> 16 & 15) / 15f);
     /// <summary>The kit's pieces for the things of a home, by <see cref="Own"/>.</summary>
     public static readonly string[] Kit = new[] { "", "chest_ironbound", "bed", "fireplace_stone", "bar_counter", "", "fire_open", "campfire" }.Concat(Holder.All.Skip(1).Select(h => h.Piece)).ToArray();
     /// <summary>How a thing that holds goods is told of: a chest as ever, the others after everything else, in the order of <see cref="Vessel"/>.</summary>
@@ -26,7 +30,7 @@ public readonly record struct Thing(Job Craft, float X, float Y, float Built, in
     public static Own Of(Vessel kind) => kind == Vessel.Chest ? LivingWorld.Net.Own.Chest : (Own)((int)LivingWorld.Net.Own.Barrel + (int)kind - 1);
 }
 /// <summary>How things stand with a player: what F would do here, their purse and pack, the way to a job, and what they are busy with.</summary>
-public sealed record Standing(string Prompt, string Purse, string Way, Point To, Busy Doing, Along Along, float Swifter, Arm Arm, bool Limps, int Planks, int Blocks, bool Hooded, Chalk Chalk = default, float Pace = 0, byte Armour = 0, Palm Shows = Palm.Nothing, byte Arrows = 0, byte Limbs = 0);
+public sealed record Standing(string Prompt, string Purse, string Way, Point To, Busy Doing, Along Along, float Swifter, Arm Arm, bool Limps, int Planks, int Blocks, bool Hooded, Chalk Chalk = default, float Pace = 0, byte Armour = 0, Palm Shows = Palm.Nothing, byte Arrows = 0, byte Limbs = 0, Does Hands = Does.Stand);
 
 /// <summary>
 /// What a player does with the people of the land: buying, selling, jobs, beds, a stall, wood and wild food. Everything is worked out
@@ -176,7 +180,7 @@ sealed partial class Dealings
         if (_toSoul >= 0) { if (door == null && _realm.Souls[_toSoul] is { Alive: true } && _frames.Where(_toSoul, Part, Now) is { Indoors: false } o && Map.Distance(o.At, At) >= PersonReach) door = o.At; else _toSoul = -1; }
         var trail = Trail(); var stand = Stand() ?? (_toLand == null && door == null ? Along() : null); string way = trail != null ? "Boar tracks" : stand is { } st ? st.Way : door != null ? _toSoul >= 0 ? _realm.Souls[_toSoul].Name : Abode(_realm.Families[_toDoor]) : _toLand != null ? "your strip" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {Realm.Counted(t.Job.Count - t.Did, t.Job.What)}" : "";
         string purse = $"{Me.Coins:N0} coins  ·  {Me.Weight} of {Me.Limit} kg{(Me.DaysHungry > 0 ? $"  ·  hungry, {Me.DaysHungry} {(Me.DaysHungry == 1 ? "day" : "days")}" : "")}{(Me.DaysDry > 0 ? Me.DaysDry == 1 ? "  ·  thirsty" : $"  ·  parched, {Me.DaysDry} days" : "")}{(Me.Health < 100 ? $"  ·  {(Me.Limps ? "badly hurt" : "hurt")}, {Me.Health} of 100" : "")}{(Me.Hooded ? "  ·  hood up" : "")}";
-        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy != Busy.None ? "" : Look().Prompt, purse, way, trail ?? stand?.To ?? door ?? _toLand?.At ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse, Me.ByHand), (float)Math.Max(-0.9, Me.Swifter - _realm.Hampered(Me) - Slowed), InHand, Me.Limps || _realm.WoundLeft(Me) > 0, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace, Me.ArmourLeft > 0 ? (byte)Me.Armour : (byte)0, Shows, (byte)Math.Min(255, Me.Arrows), (byte)Lost.Bits(Me.LostLimbs));
+        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy != Busy.None ? "" : Look().Prompt, purse, way, trail ?? stand?.To ?? door ?? _toLand?.At ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse, Me.ByHand), (float)Math.Max(-0.9, Me.Swifter - _realm.Hampered(Me) - Slowed), InHand, Me.Limps || _realm.WoundLeft(Me) > 0, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace, Me.ArmourLeft > 0 ? (byte)Me.Armour : (byte)0, Shows, (byte)Math.Min(255, Me.Arrows), (byte)Lost.Bits(Me.LostLimbs), Handling);
     }
 
     // ---- what takes a while ----
@@ -533,6 +537,10 @@ sealed partial class Dealings
     public Palm Shows => Environment.TickCount64 < _showsUntil ? _shows : Palm.Nothing;
     /// <summary>Takes a thing in hand for a few seconds: nothing passes between people, or is read by a guard or a clerk, unseen.</summary>
     public void Hold(Palm what) { _shows = what; _showsUntil = Environment.TickCount64 + 4000; }
+    long _handsUntil; Does _hands; Point _handsAt;
+    /// <summary>What their hands are at over a bench, for all to see: the work of its trade, for a stroke at a time or for a whole spell.</summary>
+    public Does Handling => _busy == Busy.Craft ? _realm.ShopAt(Me, At) is { } x ? Folk.AtBench(x.Job) : Does.Knead : _busy == Busy.None && Environment.TickCount64 < _handsUntil && Map.Distance(At, _handsAt) < 0.5 ? _hands : Does.Stand;
+    void Bend(Does work) { _hands = work; _handsAt = At; _handsUntil = Environment.TickCount64 + 1600; }
     static Palm HeldFor(string knob) => knob switch { "redeem" or "pin" or "unpin" or "givepaper" or "tear" or "compare" or "paperput" or "papertake" or "forgepass" or "forgeslip" or "forgewill" or "will" or "slip" => Palm.Paper, "pass" or "permit" or "bribe" => Palm.Coins, "dose" or "brewpoison" => Palm.Vial, _ => Palm.Nothing };
     public List<int> Saw(Stir? how = null)
     {

@@ -31,8 +31,8 @@ sealed partial class Dealings
                 var made = Realm.Handworks.Select((h, i) => (H: h, I: i)).Where(t => t.H.Craft == x.Job).ToList();
                 if (me.Piece is { } piece)
                 {
-                    var done = new Knob("hwdone", piece.Of.Hot ? "Quench it" : "Call it done", !piece.InFire); rows.Add(piece.Of.Hot ? new(_realm.PieceInWords(me, _clock), piece.InFire ? new Knob("hwfire:0", "Draw it out", true) : new Knob("hwfire:1", "Back in the fire", true), done) : new(_realm.PieceInWords(me, _clock), done));
-                    for (int k = 0; k < piece.Of.Parts.Length; k++) rows.Add(new($"{(piece.Of.Hot ? "Strike" : "Work")} the {piece.Of.Parts[k].Part}:", new Knob($"hwhit:{k}:1", piece.Of.Hot ? "lightly" : "with care", !piece.InFire), new Knob($"hwhit:{k}:2", piece.Of.Hot ? "firmly" : "steadily", !piece.InFire), new Knob($"hwhit:{k}:3", piece.Of.Hot ? "hard" : "fast", !piece.InFire)));
+                    var done = new Knob("hwdone", piece.Of.Hot ? "Quench it" : "Call it done", !piece.InFire); rows.Add(piece.Of.Oven ? new(_realm.PieceInWords(me, _clock), piece.InFire ? new Knob("hwdone", "Take it out", true) : new Knob("hwfire:1", "Put it in the oven", true)) : piece.Of.Hot ? new(_realm.PieceInWords(me, _clock), piece.InFire ? new Knob("hwfire:0", "Draw it out", true) : new Knob("hwfire:1", "Back in the fire", true), done) : new(_realm.PieceInWords(me, _clock), done));
+                    if (!piece.Of.Oven || !piece.InFire) for (int k = 0; k < piece.Of.Parts.Length; k++) rows.Add(new($"{(piece.Of.Hot ? "Strike" : "Work")} the {piece.Of.Parts[k].Part}:", new Knob($"hwhit:{k}:1", piece.Of.Hot ? "lightly" : "with care", !piece.InFire), new Knob($"hwhit:{k}:2", piece.Of.Hot ? "firmly" : "steadily", !piece.InFire), new Knob($"hwhit:{k}:3", piece.Of.Hot ? "hard" : "fast", !piece.InFire)));
                 }
                 else if (made.Count > 0) rows.Add(new("Make a thing with your own hands. What you do to it and when decides what it is worth; nothing tells you but the look of the piece.", made.Select(t => new Knob($"hwbegin:{t.I}", $"{t.H.Name}: {string.Join(", ", t.H.Takes.Select(k => Realm.Counted(k.N, k.W)))}", _realm.WhyNoHandwork(me, at, t.H) == null)).ToArray()));
                 var lies = Enum.GetValues<Ware>().Where(w => !Callings.Service(w) && x.Has(w) > 0).ToList(); if (lies.Count > 0) rows.Add(new($"By the bench: {string.Join(", ", lies.Select(w => $"{Realm.Counted(x.Has(w), w)}"))}.", ("clearbench", "Take it", lies.Any(w => me.RoomFor(w) > 0))));
@@ -81,10 +81,10 @@ sealed partial class Dealings
             case "beginshop": return _realm.BeginShop(me, at, (Job)N(1)) is { } b ? Realm.Lacks(b).Count == 0 ? "Everything is here. Now it has to be put together." : "The spot is yours. What you had with you is laid down." : "There is no room for it here.";
             case "callguild": { var (made, would, craft) = _realm.CallGuild(me, at); return made != null ? $"{would} of the {craft} families will keep a chest with you. The guild begins." : craft == 0 ? "Nobody else here follows the craft." : $"{(would == 0 ? "None" : $"Only {would}")} of the {craft} families would join. It takes three with you, and each has to be better off for it."; }
             case "hwbegin": return N(1) >= 0 && N(1) < Realm.Handworks.Length ? _realm.BeginHandwork(me, at, Realm.Handworks[N(1)], _clock) : "There is no such thing.";
-            case "hwfire": return _realm.ToFire(me, at, N(1) == 1, _clock);
-            case "hwhit": return _realm.StrikePiece(me, at, N(1), N(2), _clock);
+            case "hwfire": Bend(Does.Serve); return _realm.ToFire(me, at, N(1) == 1, _clock);
+            case "hwhit": if (x != null) Bend(Folk.AtBench(x.Job)); return _realm.StrikePiece(me, at, N(1), N(2), _clock);
             case "hwtake": { if (N(1) < 0 || N(1) >= _realm.Settlers.Count) return ""; var (said, value) = _realm.TakePiece(me, _realm.Settlers[N(1)], at, _clock); return value > 0 ? said + " " + _realm.Wronged(CrimeKind.Theft, me, _realm.Settlers[N(1)], at, value, Saw()).Say : said; }
-            case "hwdone": return _realm.FinishPiece(me, at, _clock);
+            case "hwdone": Bend(Does.Serve); return _realm.FinishPiece(me, at, _clock);
             case "atwork": Open(""); Begin(Busy.Craft, _clock, SpellSeconds); return "";
             case "layby": { int n = 0; if (x != null) foreach (var (w, _) in Callings.Of(x.Job)!.Takes) n += _realm.LayBy(me, at, w, me.Has(w)); return n > 0 ? "It lies by the bench." : "You have nothing for it with you."; }
             case "benchtill": return _realm.FillTill(me, at, N(1)) > 0 ? "It is in the till." : "You have not that much.";

@@ -26,6 +26,8 @@ public sealed class HostOptions
     public bool Kin;
     /// <summary>For trying things out and for pictures: somebody new comes as a grown stranger with a bow, arrows, mail, cloth and a dose, by the post of a guard who watches a road if there is one.</summary>
     public bool Outfit;
+    /// <summary>For the same: the first who comes is a grown stranger with finished workshops in a village and stuff for a piece at each, and the others stand by.</summary>
+    public bool Benches;
     /// <summary>Whether death is for good. Off: what would have been a death is counted and they come round.</summary>
     public bool DeathIsFinal;
 }
