@@ -11,7 +11,10 @@ public sealed partial class Settler
     public int NearDeaths { get; internal set; }
     internal int WoundCare;
     /// <summary>Whom their will names: whoever gets what they own when they die. Nobody, and it goes to their children, then their kin.</summary>
+    /// <summary>No longer used: a will is a paper now (<see cref="Realm.HeirOf"/>). Kept so that lands saved before still load.</summary>
     public Settler? Heir { get; internal set; }
+    /// <summary>How many lives they have ended. A will is for the life it was written in.</summary>
+    public int Lives { get; internal set; }
     /// <summary>Where their next life begins and what they are told of it, until whoever shows them the world has put them there.</summary>
     public Point? Reborn { get; set; }
     /// <summary>The player they have asked to marry them, until that one asks them too.</summary>
@@ -46,7 +49,29 @@ public sealed partial class Realm
     /// <summary>Herbs bound on a wound take a day off it, up to <see cref="CareSaves"/> days.</summary>
     // shortcut: a will is a name kept with whoever made it, and names another player; make it a paper that can be stolen, burned or forged once papers exist, and let it name a villager or a guild once those can keep such things.
     /// <summary>They name somebody in their will, or nobody.</summary>
-    public void Wills(Settler who, Settler? to) { if (to == who || to != null && !_settlers.Contains(to)) return; who.Heir = to; who.Touch(); }
+    /// <summary>
+    /// A will is a paper in the testator's hand that names who is to have what they own. Whoever carries it presents it: the testator, the
+    /// heir or anybody else. The newest one found on a living person counts. Stolen and torn up it is gone; and one written in their hand
+    /// by somebody else counts too, if it is done well enough to get past the place's clerk.
+    /// </summary>
+    public Spell Wills(Settler who, Settler? to, Paper? copying = null)
+    {
+        if (!_settlers.Contains(who) || to == who && copying == null || to != null && !_settlers.Contains(to)) return new(false, ""); int me = _settlers.IndexOf(who);
+        if (to == null) { int torn = 0; foreach (var p in who.Papers.ToArray()) if (p.Wills >= 0 && p.Hand == me && !p.Forged && who.DropPaper(p)) torn++; who.Touch(); return new(torn > 0, torn > 0 ? "You tear your will up." : "You carry no will of your own."); }
+        int hand = copying?.Hand ?? me; if (hand < 0 || hand >= _settlers.Count || hand == _settlers.IndexOf(to) && copying == null) return new(false, "");
+        var wrote = Write(who, $"I, {Called(hand)}, leave all that I own to {Called(_settlers.IndexOf(to))} when I die.", copying); if (!wrote.Done) return wrote;
+        var will = who.Papers[^1]; will.Wills = _settlers.IndexOf(to); will.Life = _settlers[hand].Lives; return new(true, hand == me ? "You write your will. It is a paper: keep it safe, or give it to them to keep." : wrote.Say);
+    }
+    /// <summary>How good a copied hand must be to pass a clerk.</summary>
+    public const double ClerkSees = 0.5;
+    /// <summary>The will that would be honoured if they died now: the newest in their hand, for this life, carried by somebody, and true or well enough copied.</summary>
+    public Paper? WillOf(Settler who)
+    {
+        int me = _settlers.IndexOf(who); Paper? best = null;
+        foreach (var s in _settlers) foreach (var p in s.Papers) if (p.Wills >= 0 && p.Wills < _settlers.Count && p.Wills != me && p.Hand == me && p.Life == who.Lives && (!p.Forged || p.Skill > ClerkSees) && (best == null || p.Day > best.Day || p.Day == best.Day && p.Id > best.Id)) best = p;
+        return best;
+    }
+    public Settler? HeirOf(Settler who) => WillOf(who) is { } w ? _settlers[w.Wills] : null;
     /// <summary>All that one of them keeps goes to another: workshops, stalls, houses and beds, chests, land and beasts, and what was built. What they carry is no part of it.</summary>
     public int PassOn(Settler from, Settler to)
     {
@@ -72,9 +97,9 @@ public sealed partial class Realm
     // shortcut: with no will and no child, what they kept stands empty under nobody's name, to be broken into like any forsaken thing; give it to spouse and kin, and the land back to the village, once households can keep such things.
     public void Dies(Settler who, string of)
     {
-        if (PersonOf(who) is not { } p) return; var at = who.Stood ?? HomeOf(Families[p.Family]); var child = LivesOnAs(who); var heir = who.Heir;
+        if (PersonOf(who) is not { } p) return; var at = who.Stood ?? HomeOf(Families[p.Family]); var child = LivesOnAs(who); var heir = HeirOf(who);
         Fall(who, at, Falls.Everything, false); (_wouldHaveDied ??= new()).Add($"Year {Day / World.DaysPerYear + 1}, day {Day % World.DaysPerYear + 1}: {p.Name} died of {of}");
-        who.Soul = -1; p.Played = false; Die(p, "of " + of); bool willed = heir != null; if (heir == null && child == null) { heir = new Settler(); _settlers.Add(heir); } if (heir != null) PassOn(who, heir); who.Heir = null; who.Afresh();
+        who.Soul = -1; p.Played = false; Die(p, "of " + of); bool willed = heir != null; if (heir == null && child == null) { heir = new Settler(); _settlers.Add(heir); } if (heir != null) PassOn(who, heir); who.Heir = null; who.Lives++; who.Afresh();
         var next = child ?? BornInto(); if (next == null) { who.Reborn = at; who.DeathWord = $"{p.Name} is dead, of {of}. No household can take a child now, so you walk on as a stranger."; return; }
         next.Played = true; who.Soul = next.Id; who.Reborn = HomeOf(Families[next.Family]); Stands(who, who.Reborn.Value);
         who.DeathWord = $"{p.Name} is dead, of {of}. " + (child != null ? $"You live on as {next.Name}, {(next.Woman ? "her" : "his")} {(next.Woman ? "daughter" : "son")}, who is {next.Years(Day)}." : $"You begin again as {next.Name}, a child of {next.Years(Day)} in {Places[Families[next.Family].Place].Name}, with nothing.") + (willed ? " What you kept went to whoever your will named." : child == null ? " What you kept stands empty." : " What you kept is theirs.");

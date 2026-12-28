@@ -13,6 +13,8 @@ public sealed class Paper
     public int Writer = -1, Hand = -1;
     /// <summary>How well a copied hand was done, 0 to 1.</summary>
     public float Skill;
+    /// <summary>If it is a will: whom it names, as a settler's number, and which of the testator's lives it was written in. Otherwise -1.</summary>
+    public int Wills = -1, Life;
     public bool Forged => Writer != Hand;
 }
 

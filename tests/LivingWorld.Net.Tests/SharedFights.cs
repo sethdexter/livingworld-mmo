@@ -266,6 +266,14 @@ public class SharedFights
     }
 
     [Fact]
+    public void WhatIsTypedAfterWriteIsAPaperAndCanBeHandedOver()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; ann.Take(Ware.Cloth, 1); a.Say("/write Bearer may pass the gate."); Assert.True(Until(host, both, () => ann.Papers.Count == 1, 4)); Assert.Equal(0, ann.Has(Ware.Cloth));
+        Assert.True(Until(host, both, () => a.Stands.Prompt != "", 4)); a.Do("use"); Assert.True(Until(host, both, () => a.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id.StartsWith("givepaper:")) == true, 4), a.Page?.Title);
+        a.Do($"givepaper:{b.Me}:{ann.Papers[0].Id}"); Assert.True(Until(host, both, () => bob.Papers.Count == 1 && ann.Papers.Count == 0, 4)); Assert.Contains("pass the gate", host.Realm.Reads(bob, bob.Papers[0]));
+    }
+
+    [Fact]
     public void SomebodyBoundComesRoundHeldAndWorksFree()
     {
         var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; ann.Take(Ware.Cloth, 1); var told = new List<string>(); b.Told += told.Add; b.Stand(b.At, 0, (float)Math.PI, Gait.Stand);

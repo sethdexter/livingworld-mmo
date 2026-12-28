@@ -81,7 +81,7 @@ public class TheEdgeOfDeath
     {
         var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(200); var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var who = r.Settle(50_000); var friend = r.Settle(100); Bench? x = null;
         for (int i = 0; i < 400 && x == null; i++) x = r.BeginShop(who, new Point(s.Centre.X + (8 + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (8 + i * 0.2) * Math.Sin(i * 2.4)), Job.Joiner);
-        Assert.NotNull(x); r.Wills(who, who); Assert.Null(who.Heir); r.Wills(who, friend); Assert.Same(friend, who.Heir); Assert.True(r.PassOn(who, who.Heir!) >= 1); Assert.Same(friend, x!.Keeper); Assert.Same(x, r.ShopAt(friend, x.At)); Assert.Null(r.ShopAt(who, x.At)); Assert.Null(who.Heir);
+        Assert.NotNull(x); r.Wills(who, who); Assert.Null(r.HeirOf(who)); Assert.False(r.Wills(who, friend).Done); who.Take(Ware.Cloth, 1); Assert.True(r.Wills(who, friend).Done); Assert.Same(friend, r.HeirOf(who)); Assert.True(r.PassOn(who, r.HeirOf(who)!) >= 1); Assert.Same(friend, x!.Keeper); Assert.Same(x, r.ShopAt(friend, x.At)); Assert.Null(r.ShopAt(who, x.At)); Assert.Null(who.Heir);
     }
 
     [Fact]
@@ -99,7 +99,7 @@ public class TheEdgeOfDeath
     {
         var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(3 * World.DaysPerYear); r.DeathIsFinal = true; var who = r.SettleAsChild()!; var friend = r.Settle(0); var was = r.PersonOf(who)!; who.Practise(Job.Smith, 0.2); who.Take(Ware.Bread, 3);
         var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); Bench? x = null; for (int i = 0; i < 400 && x == null; i++) x = r.BeginShop(who, new Point(s.Centre.X + (8 + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (8 + i * 0.2) * Math.Sin(i * 2.4)), Job.Joiner);
-        Assert.NotNull(x); r.Wills(who, friend); int spills = r.Spills.Count; int players = r.Settlers.Count; r.Finish(who); Assert.Equal(players, r.Settlers.Count);
+        Assert.NotNull(x); who.Take(Ware.Cloth, 1); Assert.True(r.Wills(who, friend).Done); int spills = r.Spills.Count; int players = r.Settlers.Count; r.Finish(who); Assert.Equal(players, r.Settlers.Count);
         Assert.False(was.Alive); var now = r.PersonOf(who)!; Assert.NotSame(was, now); Assert.True(now.Played); Assert.Equal(13, now.Years(r.Day)); Assert.NotNull(who.Reborn); Assert.Contains("begin again", who.DeathWord); Assert.Contains("will named", who.DeathWord); Assert.Equal(0, who.Has(Ware.Bread)); Assert.Equal(spills + 1, r.Spills.Count);
         Assert.Equal(0.6, who.CraftSkill(Job.Smith)); Assert.Same(friend, x!.Keeper); Assert.Contains("died of a finishing blow", r.WouldHaveDied[^1]);
         // With a child of eight or more, that is who they are next.
@@ -191,8 +191,13 @@ public class Papers
         Assert.False(r.Write(bob, "Bearer may take ten sacks.", new Paper()).Done); bob.Take(Ware.Cloth, 1); Assert.True(r.Write(bob, "Bearer may take ten sacks.", slip).Done); var fake = bob.Papers.Last(); Assert.True(fake.Forged); Assert.True(r.SeesThrough(ann, fake)); Assert.False(r.SeesThrough(r.Settle(0), fake)); Assert.False(r.SeesThrough(ann, slip));
         // What he carried lies where he fell, papers and all, for whoever picks it up.
         Assert.True(r.TearUp(bob, slip.Id)); var heap = r.Fall(bob, new Point(0, 0), Falls.Everything, true)!; Assert.Empty(bob.Papers); Assert.Contains("paper", r.PickUp(ann, heap).What); Assert.Same(fake, ann.Papers.Single());
+        // A will is such a paper. Hers names him while somebody carries it; one he writes in her hand names him too once his hand is good enough for a clerk.
+        ann.Take(Ware.Cloth, 3); Assert.True(r.Write(ann, "A note.").Done); var note = ann.Papers.Last(); var cat = r.Settle(0); Assert.True(r.Wills(ann, bob).Done); var will = ann.Papers.Last(); Assert.Same(bob, r.HeirOf(ann)); Assert.True(r.HandPaper(ann, cat, will.Id)); Assert.Same(bob, r.HeirOf(ann)); Assert.True(r.TearUp(cat, will.Id)); Assert.Null(r.HeirOf(ann));
+        Assert.True(r.HandPaper(ann, cat, note.Id)); cat.Take(Ware.Cloth, 20); Assert.True(r.Wills(cat, cat, note).Done); Assert.Null(r.HeirOf(ann)); for (int n = 0; n < 8; n++) { r.Write(cat, "Practice."); r.TearUp(cat, cat.Papers.Last().Id); } Assert.True(r.Wills(cat, cat, note).Done); Assert.Same(cat, r.HeirOf(ann));
+        Assert.True(r.TearUp(ann, fake.Id)); foreach (var p in cat.Papers.Where(p => p.Wills >= 0).ToArray()) r.TearUp(cat, p.Id); r.TearUp(cat, note.Id);
         // A kept land keeps its papers, and goes on numbering them.
-        var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = ann })); var kept = back.You!.Papers.Single(); Assert.Equal(fake.Text, kept.Text); Assert.True(kept.Forged); back.You.Take(Ware.Cloth, 1); Assert.True(back.Land.Realm.Write(back.You, "More.").Done); Assert.True(back.You.Papers.Last().Id > kept.Id);
+        ann.Take(Ware.Cloth, 1); Assert.True(r.Write(ann, "Bearer may take ten sacks.", null).Done); fake = ann.Papers.Single();
+        var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = ann })); var kept = back.You!.Papers.Single(); Assert.Equal(fake.Text, kept.Text); Assert.False(kept.Forged); back.You.Take(Ware.Cloth, 1); Assert.True(back.Land.Realm.Write(back.You, "More.").Done); Assert.True(back.You.Papers.Last().Id > kept.Id);
     }
 }
 
