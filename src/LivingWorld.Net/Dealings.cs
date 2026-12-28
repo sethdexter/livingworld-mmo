@@ -186,7 +186,9 @@ sealed partial class Dealings
     {
         if (!Me.HasHorse || up && _busy != Busy.None) return ""; return _realm.Mount(Me, up) || !up ? "" : Me.Hitched ? "Not with a cart behind you." : "Your horse is too weak to carry you.";
     }
-    void Woken() => _word = Me.Slept switch { Night.Frozen => $"You slept out in the frost, and it has got into your bones. A bed, or {Realm.FireLogs} logs for a fire, would keep it off.", Night.Fire => "A fire kept the frost off you.", Night.Bed when Me.SleptUnder >= 0 => Me.NightWord, Night.Bed when Me.Bed >= 0 => $"You slept in a bed. {Me.BedCosts} coins.", Night.Home or Night.Cold => Me.NightWord, _ => _word };
+    void Woken() => _word = Me.Slept switch { Night.Frozen => $"You slept out in the frost, and it has got into your bones. A bed, or {Realm.FireLogs} logs for a fire, would keep it off.", Night.Fire => "A fire kept the frost off you.", Night.Bed when Me.SleptUnder >= 0 => Me.NightWord, Night.Bed when Me.Bed >= 0 => $"You slept in a bed. {Me.BedCosts} coins.", Night.Home or Night.Cold => Me.NightWord, _ => _word } + Warned();
+    /// <summary>What the body says in the morning before it is too late: hunger and cold are seen coming.</summary>
+    string Warned() => (Me.DaysHungry >= Realm.StarvesIn ? " You are starving. Were death for good, hunger would have had you by now." : Me.DaysHungry >= 5 ? $" You have not eaten for {Me.DaysHungry} days. A few more and you will not get up." : Me.DaysHungry >= 3 ? $" You have not eaten for {Me.DaysHungry} days, and it is wearing you down." : "") + (Me.Slept == Night.Frozen && Me.Health <= 40 ? " You are weak. Another night out in the frost could be your last." : "");
 
     // ---- the page ----
 
@@ -318,6 +320,7 @@ sealed partial class Dealings
         if (_realm.WhoIs(Me) is { } who) lines.Add(new(who));
         if (Me.Health < 100) lines.Add(new($"You are hurt, {Me.Health} of 100. It mends by itself if you eat, slowly, and faster with herbs on it.", new Knob("bind", "Bind it with a bundle of herbs", Me.Has(Ware.Herb) > 0)));
         lines.Add(new($"To fight with you have {string.Join(", ", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => w.Name).DefaultIfEmpty("nothing"))}. Each is a thing with its own maker and wear.", Combat.Weapons.Where(w => w.Arm != Arm.None && Me.Owns(w.Arm)).Select(w => new Knob("look:" + w.Arm, "Look over the " + w.Name, true)).ToArray()));
+        if (Me.NearDeaths + Me.Finished > 0) lines.Add(new(Faint($"Death is not for good yet. It would have had you {Me.NearDeaths + Me.Finished} {(Me.NearDeaths + Me.Finished == 1 ? "time" : "times")} by now.")));
         if (_realm.WoundLeft(Me) is > 0 and var wound) lines.Add(new($"You carry a wound for {wound} more {(wound == 1 ? "day" : "days")}. Herbs bound on it shorten that. Struck down again before it heals, you might not get up."));
         if (Me.Keys.Count > 0) lines.Add(new($"You carry {(Me.Keys.Count == 1 ? "a key" : $"{Me.Keys.Count} keys")}: to {string.Join(", to ", Me.Keys.Select(k => _realm.KeyTo(Me, k)))}. A lock opens to whoever holds its key. Whoever robs you asleep or dead has them."));
         if (ShutIn()) lines.Add(new("[color=#d08770]You are shut in: there is no way out of here on foot.[/color] With some scraping you could get over the wall.", new Knob("climbout", "Climb out", true)));

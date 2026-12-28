@@ -311,7 +311,7 @@ public sealed partial class Host
     void Down(Guest g, Guest? by, int troll)
     {
         var b = g.Brawl; var me = g.Deals.Me; b.DownAt = _time; b.DownBy = troll; b.Fray.Break(); b.Chasers.Clear(); g.Blow = null; g.Deals.Stop(); g.Deals.Do("close", _time); if (me.Riding) Realm.Mount(me, false); Tell(g, Blow.Down);
-        string again = Realm.GoesDown(me) ? " You were wounded already: once death is for good, this could have been yours." : "";
+        string again = Realm.GoesDown(me, by != null ? "blows" : IsBeast(troll) ? "beasts" : troll >= 0 ? "trolls" : "blows") ? " You were wounded already: once death is for good, this could have been yours." : "";
         if (by == null) { g.Deals.Say("You are struck down." + again); return; }
         bool fair = Recently(me, by.Deals.Me);
         if (BroughtIn(g, by) is { } said) { Realm.Fall(me, g.At, _o.Falls, fair); by.Deals.Say(said); _began.Remove((me, by.Deals.Me)); _began.Remove((by.Deals.Me, me)); return; }

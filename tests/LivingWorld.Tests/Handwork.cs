@@ -63,3 +63,16 @@ public class HandworkAtTheAnvil
         Assert.Fail("no joiner's bench stood idle anywhere");
     }
 }
+
+/// <summary>What would kill a villager brings a player to the edge, is seen coming, and is counted.</summary>
+public class TheEdgeOfDeath
+{
+    [Fact]
+    public void DaysWithoutFoodAreCountedAsADeathThatWouldHaveBeen()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(30); var who = r.Settle(0); foreach (Ware w in Enum.GetValues<Ware>()) who.Spend(w, who.Has(w));
+        for (int d = 0; d < 30 && who.DaysHungry < Realm.StarvesIn - 1; d++) r.StepDay(); Assert.Equal(Realm.StarvesIn - 1, who.DaysHungry); Assert.Empty(r.WouldHaveDied); Assert.True(who.Health > 0);
+        r.StepDay(); Assert.Contains("hunger", Assert.Single(r.WouldHaveDied)); Assert.Equal(1, who.NearDeaths); r.StepDay(); Assert.Single(r.WouldHaveDied);
+        Assert.False(r.GoesDown(who, "blows")); Assert.True(r.GoesDown(who, "blows")); Assert.Equal(2, r.WouldHaveDied.Count); Assert.Equal(Realm.WoundDays, r.WoundLeft(who));
+    }
+}

@@ -146,7 +146,8 @@ public sealed partial class Realm
         }
         if (Season != 3) { who.Slept = Night.Sky; return; }
         if (NightFire(who)) { who.Slept = Night.Fire; return; }
-        who.Slept = Night.Frozen; who.Weaken(ColdBites, ColdLeaves);
+        // A night in the frost takes whoever was weak already.
+        who.Slept = Night.Frozen; if (who.Health <= ColdLeaves) Edge(who, "cold"); who.Weaken(ColdBites, ColdLeaves);
     }
 
     /// <summary>The beds a household has to let for a night: those under its own roof that nobody of theirs or lodging with them sleeps in, and a houseful more if it has built an inn. Without any, an innkeeper has only cheer to sell.</summary>

@@ -191,7 +191,7 @@ public class SharedFights
         // Still lying there well after the dead used to wake, then up again on the same spot.
         Until(host, both, () => false, Duel.Dark + 2); Assert.Null(put); Assert.Equal(0, bob.Health);
         Rouse(host, b);
-        Assert.True(Until(host, both, () => put != null, 4)); Assert.True(Map.Distance(put!.Value, spot) < 3); Assert.True(bob.Health > 0); Assert.Equal(0, bob.Finished); Assert.Equal(0, host.Realm.NearDeaths);
+        Assert.True(Until(host, both, () => put != null, 4)); Assert.True(Map.Distance(put!.Value, spot) < 3); Assert.True(bob.Health > 0); Assert.Equal(0, bob.Finished); Assert.Equal(0, host.Realm.NearDeaths); Assert.Empty(host.Realm.WouldHaveDied);
     }
 
     [Fact]
