@@ -15,6 +15,8 @@ public sealed class Paper
     public float Skill;
     /// <summary>If it is a will: whom it names, as a settler's number, and which of the testator's lives it was written in. Otherwise -1.</summary>
     public int Wills = -1, Life, HeirLife;
+    /// <summary>If it is a slip on a stall: the ware it releases to its bearer (-1 if it is no slip), how many, and the stall's number.</summary>
+    public int Releases = -1, Count, Stall;
     public bool Forged => Writer != Hand;
 }
 
@@ -56,6 +58,9 @@ public sealed partial class Realm
         if (!_settlers.Contains(from) || !_settlers.Contains(to) || from == to || to.Papers.Count >= PapersAtMost || from.Papers.FirstOrDefault(p => p.Id == id) is not { } p || !from.DropPaper(p)) return false;
         to.TakePaper(p); from.Touch(); to.Touch(); return true;
     }
+    /// <summary>Lays a paper in a chest they may use, or takes one out.</summary>
+    public bool LayPaper(Chest? c, Settler who, int id) { if (!Uses(who, c) || who.Papers.FirstOrDefault(p => p.Id == id) is not { } p || !who.DropPaper(p)) return false; c.Papers.Add(p); who.Touch(); return true; }
+    public bool LiftPaper(Chest? c, Settler who, int id) { if (!Uses(who, c) || who.Papers.Count >= PapersAtMost || c.Papers.FirstOrDefault(p => p.Id == id) is not { } p || !c.Papers.Remove(p)) return false; who.TakePaper(p); who.Touch(); return true; }
     /// <summary>Whether a reader sees that a paper is not in the hand it claims: the one whose hand it claims always does, others by their own practice against the copier's.</summary>
     public bool SeesThrough(Settler reader, Paper p) => p.Forged && (_settlers.IndexOf(reader) == p.Hand || HandOf(reader.Penned) > p.Skill);
     /// <summary>A paper as whoever holds it reads it.</summary>
@@ -63,5 +68,30 @@ public sealed partial class Realm
     {
         int me = _settlers.IndexOf(reader); bool seen = SeesThrough(reader, p);
         return $"{(p.Hand == me && !p.Forged ? "In your own hand" : p.Writer == me ? $"In {Called(p.Hand)}'s hand, by you" : $"In {Called(p.Hand)}'s hand")}, {(Day - p.Day <= 0 ? "written today" : Day - p.Day == 1 ? "a day old" : $"{Day - p.Day} days old")}: \u201c{p.Text}\u201d" + (seen && p.Writer != me ? " The hand is not quite theirs: somebody copied it." : "");
+    }
+
+    /// <summary>
+    /// A slip on a stall: its keeper writes that the bearer is to be given so many of a ware. The clerk who minds the stall reads it and
+    /// counts them out to whoever brings it, and keeps the slip. So it can be given away, sold, lost or taken, and whoever holds it
+    /// collects. One written in the keeper's hand by somebody else passes too if it is good enough; if not, the clerk keeps it and has seen
+    /// who brought it.
+    /// </summary>
+    public Spell WriteSlip(Settler who, Booth b, Ware w, int n, Paper? copying = null)
+    {
+        if (!_settlers.Contains(who) || !b.Stands || n <= 0 || Callings.Service(w)) return new(false, ""); int keeper = _settlers.IndexOf(b.Keeper);
+        if (copying == null ? b.Keeper != who : copying.Hand != keeper) return new(false, "Only the stall's keeper can write a slip on it, or somebody with their hand to copy.");
+        var wrote = Write(who, $"Give the bearer {n} {Named(w)} from my stall at {Places[b.Place].Name}. {Called(keeper)}", copying); if (!wrote.Done) return wrote;
+        var slip = who.Papers[^1]; slip.Releases = (int)w; slip.Count = n; slip.Stall = b.Id; return new(true, copying == null ? "You write the slip. Whoever brings it to your clerk is given the goods." : wrote.Say);
+    }
+    /// <summary>The stall a slip is drawn on, if it still stands and somebody minds it who can read the slip.</summary>
+    public Booth? Honours(Paper p) => p.Releases >= 0 && _booths.FirstOrDefault(b => b.Id == p.Stall && b.Stands) is { Clerk: >= 0 } b && Souls[b.Clerk].Alive ? b : null;
+    /// <summary>Brings a slip to the clerk. Returns what was said, and the wrong if the clerk saw it was false.</summary>
+    public Spell Redeem(Settler bearer, int id, Point at)
+    {
+        if (!_settlers.Contains(bearer) || bearer.Papers.FirstOrDefault(p => p.Id == id) is not { Releases: >= 0 } p) return new(false, "You have no such slip."); if (Honours(p) is not { } b) return new(false, "Nobody is minding that stall to read it.");
+        int keeper = _settlers.IndexOf(b.Keeper); if (p.Hand != keeper || p.Life != b.Keeper.Lives) return new(false, "The clerk does not know the hand, and gives it back."); var w = (Ware)p.Releases; bearer.DropPaper(p);
+        if (p.Forged && p.Skill <= ClerkSees) return new(false, "The clerk reads it twice, keeps it, and says it is false. " + Wronged(CrimeKind.Theft, bearer, b.Keeper, at, (long)(p.Count * Places[b.Place].Market.Price[p.Releases]), new List<int> { b.Clerk }).Say);
+        int n = bearer.Take(w, Math.Min(p.Count, b.Has(w))); b.Books.Stock[p.Releases] -= n; bearer.Touch(); b.Keeper.Touch();
+        return new(true, n == 0 ? $"The clerk reads it and keeps it, but there is no {Named(w)} left to give." : $"The clerk reads it, keeps it, and counts out {n} {Named(w)}.");
     }
 }

@@ -68,7 +68,10 @@ public sealed partial class Realm
     public Paper? WillOf(Settler who)
     {
         int me = _settlers.IndexOf(who); Paper? best = null;
-        foreach (var s in _settlers) foreach (var p in s.Papers) if (p.Wills >= 0 && p.Wills < _settlers.Count && p.Wills != me && p.Hand == me && p.Life == who.Lives && _settlers[p.Wills].Lives == p.HeirLife && (!p.Forged || p.Skill > ClerkSees) && (best == null || p.Day > best.Day || p.Day == best.Day && p.Id > best.Id)) best = p;
+        void Weigh(Paper p) { if (p.Wills >= 0 && p.Wills < _settlers.Count && p.Wills != me && p.Hand == me && p.Life == who.Lives && _settlers[p.Wills].Lives == p.HeirLife && (!p.Forged || p.Skill > ClerkSees) && (best == null || p.Day > best.Day || p.Day == best.Day && p.Id > best.Id)) best = p; }
+        foreach (var s in _settlers) foreach (var p in s.Papers) Weigh(p);
+        // One kept in their own chest is found there when they die.
+        foreach (var c in _chests) if (c.Keeper == who) foreach (var p in c.Papers) Weigh(p);
         return best;
     }
     public Settler? HeirOf(Settler who) => WillOf(who) is { } w ? _settlers[w.Wills] : null;

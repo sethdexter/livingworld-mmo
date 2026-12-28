@@ -87,6 +87,8 @@ sealed partial class Dealings
         }
         bool holds = c.Shuts || c.Kind == Vessel.Basket;
         if (c.Keys.Count > 0) rows.Add(new("Keys in it", c.Keys.Distinct().Select(k => new Knob("keytake:" + k, "Take the key to " + _realm.KeyTo(Me, k), true)).ToArray()));
+        if (c.Papers.Count > 0) rows.Add(new("Papers in it", c.Papers.Take(8).Select(p => new Knob("papertake:" + p.Id, $"Take \u201c{(p.Text.Length > 24 ? p.Text[..24] + "..." : p.Text)}\u201d", true)).ToArray()));
+        if (holds && Me.Papers.Count > 0) rows.Add(new("Papers on you", Me.Papers.Take(8).Select(p => new Knob("paperput:" + p.Id, $"Lay in \u201c{(p.Text.Length > 24 ? p.Text[..24] + "..." : p.Text)}\u201d", true)).ToArray()));
         if (holds && Me.Keys.Count > 0) rows.Add(new("Keys on you", Me.Keys.Distinct().Select(k => new Knob("keyput:" + k, "Lay in the key to " + _realm.KeyTo(Me, k), true)).ToArray()));
     }
 
@@ -96,6 +98,8 @@ sealed partial class Dealings
         {
             case "keycut": return _realm.CutKey(Me, at) ? "The smith cuts a second key from yours. You carry both." : "Nobody will cut it now.";
             case "lockbreak": return _realm.BreakLock(Me, at) ? "The lock gives. There is no lock on it any more." : _realm.WhyNotBreakLock(Me, at) ?? "You are too weak for it.";
+            case "paperput": return _realm.LayPaper(InUse(at) ?? _realm.ChestOf(Me, at), Me, N(1)) ? "You lay the paper in." : "It cannot go in there.";
+            case "papertake": return _realm.LiftPaper(InUse(at) ?? _realm.ChestOf(Me, at), Me, N(1)) ? "You take the paper." : "It is not there any more.";
             case "keyput": return _realm.LayKey(InUse(at) ?? _realm.ChestOf(Me, at), Me, N(1)) ? "You lay the key in." : "It cannot go in there.";
             case "keytake": return _realm.LiftKey(InUse(at) ?? _realm.ChestOf(Me, at), Me, N(1)) ? "You take the key." : "It is not there any more.";
             case "holdmake": if (N(1) < 1 || N(1) >= Holder.All.Length) return "There is no such thing."; var kind = (Vessel)N(1); return _realm.MakeChest(Me, at, kind) != null ? $"It is made, and stands where you stood." : _realm.WhyNoChest(Me, at, kind) ?? "It cannot be made here.";

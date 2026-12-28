@@ -199,6 +199,19 @@ public class Papers
         ann.Take(Ware.Cloth, 1); Assert.True(r.Write(ann, "Bearer may take ten sacks.", null).Done); fake = ann.Papers.Single();
         var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = ann })); var kept = back.You!.Papers.Single(); Assert.Equal(fake.Text, kept.Text); Assert.False(kept.Forged); back.You.Take(Ware.Cloth, 1); Assert.True(back.Land.Realm.Write(back.You, "More.").Done); Assert.True(back.You.Papers.Last().Id > kept.Id);
     }
+
+    /// <summary>A slip on a stall is honoured by its clerk for whoever brings it; a poor copy is kept and its bearer seen, a good one passes.</summary>
+    [Fact]
+    public void AClerkGivesGoodsToWhoeverBringsTheKeepersSlipAndCatchesAPoorCopy()
+    {
+        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3, Trolls = false })); frames.Skip(World.DaysPerYear * 24 * 3 + 12); var r = frames.Realm; var place = r.Places.First(s => s.Living && s.Market.Seat == s.Id); var ann = r.Settle(100_000); var bob = r.Settle(0);
+        ann.Take(Ware.Plank, Realm.StallPlanks); var b = r.OpenBooth(ann, place.Id)!; ann.Take(Ware.Bread, 40); Assert.Equal(40, r.Shelve(b, Ware.Bread, 40)); ann.Take(Ware.Cloth, 3); Assert.True(r.WriteSlip(ann, b, Ware.Bread, 5).Done); var slip = ann.Papers.Last(); Assert.False(r.WriteSlip(bob, b, Ware.Bread, 5).Done);
+        Assert.True(r.HandPaper(ann, bob, slip.Id)); Assert.False(r.Redeem(bob, slip.Id, place.Centre).Done); Assert.Single(bob.Papers);      // nobody minds it yet
+        typeof(Booth).GetProperty("Clerk")!.SetValue(b, r.Souls.First(p => p is { Alive: true, Clan: < 0, Family: >= 0 } && p.Years(r.Day) > 20).Id);
+        // He copies it first, badly: he has written nothing before. Then he cashes the true one.
+        bob.Take(Ware.Cloth, 1); Assert.True(r.WriteSlip(bob, b, Ware.Bread, 5, slip).Done); var fake = bob.Papers.Last(); Assert.True(r.Redeem(bob, slip.Id, place.Centre).Done); Assert.Equal(5, bob.Has(Ware.Bread)); Assert.Equal(35, b.Has(Ware.Bread));
+        int wrongs = r.Wrongs.Count; var caught = r.Redeem(bob, fake.Id, place.Centre); Assert.False(caught.Done); Assert.Contains("false", caught.Say); Assert.Empty(bob.Papers); Assert.Equal(wrongs + 1, r.Wrongs.Count); Assert.Equal(35, b.Has(Ware.Bread));
+    }
 }
 
 public class SightAndHearing
