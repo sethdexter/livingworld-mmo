@@ -9,7 +9,7 @@ enum Tells : byte { Welcome, Ground, Hour, Folk, Put, Heard, Stands, Page, Word,
 enum Asks : byte { At, Say, Do, Strike, Guard, Hand, Note, Spring }
 
 /// <summary>How somebody is moving, for others to see.</summary>
-public enum Gait : byte { Stand, Walk, Run, Climb }
+public enum Gait : byte { Stand, Walk, Run, Climb, Crouch }
 
 /// <summary>What both ends agree on.</summary>
 public static class Protocol

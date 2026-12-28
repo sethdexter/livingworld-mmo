@@ -17,6 +17,7 @@ public partial class OnlineMain
     /// <summary>True while they cannot walk: a blow is on its way, they are down, or in the stocks.</summary>
     bool Rooted => Swinging || _downAt >= 0 || _held;
     /// <summary>Whoever still lies there after the dark of an ordinary fall was struck down by a player and left alive: they can drag themselves along.</summary>
+    bool _crouch;
     bool Crawling => _downAt >= 0 && !_held && _time - _downAt > Duel.Dark + 1;
 
     void StrikeAt(Vector2 mouse)

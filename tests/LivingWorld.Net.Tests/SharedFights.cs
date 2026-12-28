@@ -237,6 +237,18 @@ public class SharedFights
         Assert.False(first.Died); Assert.False(second.Died); Assert.Equal(Realm.BeatenDown, realm.Souls[other].Health); Assert.True((((bool Died, Deed? Deed))beats.Invoke(realm, new object[] { who, other, 92, false, none })!).Died);
     }
 
+    [Fact]
+    public void ABlowFromBehindPutsThemDownAtOnceAndAPurseIsLiftedFromBehindOnly()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; long his = bob.Coins, hers = ann.Coins; int id = b.Me; var said = new List<string>(); a.Told += said.Add;
+        // Facing her, his purse is safe. With his back to her it can be tried for: a few coins or a fumble, never all of it.
+        b.Stand(b.At, 0, (float)Math.PI, Gait.Stand); Until(host, both, () => false, 0.5); a.Do("use"); Until(host, both, () => a.Page != null, 3); a.Do($"pick:{id}"); Until(host, both, () => false, 0.5); a.Do("close"); Assert.Equal(his, bob.Coins); Assert.Equal(0, ann.Liftings);
+        b.Stand(b.At, 0, 0, Gait.Stand); Until(host, both, () => false, 0.5); a.Do("use"); Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Text.Contains("purse hangs")) == true, 3), a.Page?.Title); a.Do($"pick:{id}"); Assert.True(Until(host, both, () => ann.Liftings == 1, 3), string.Join(" / ", said));
+        Assert.InRange(bob.Coins, his - Realm.LiftsAtMost, his);
+        // The spear's one blow would not put him down from the front. From behind, unseen, it does.
+        a.Do("close"); Until(host, both, () => false, 0.5); a.Strike(0); Assert.True(Until(host, both, () => bob.Health <= 0, 4));
+    }
+
     static void Wear(Settler who, int blows) { typeof(Settler).GetProperty("Armour")!.SetValue(who, (Armour)blows); typeof(Settler).GetProperty("ArmourLeft")!.SetValue(who, blows); }
 
     [Fact]

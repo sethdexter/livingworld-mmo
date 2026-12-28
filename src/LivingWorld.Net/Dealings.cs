@@ -261,6 +261,7 @@ sealed partial class Dealings
         lines.Add(new((lets ? "They may build on your houses, and take down what they put up themselves." : "You could let them build on your houses. They pay for what they put up, and can take down nothing of yours. Rent for the ground is yours to pay.") + (letsMe ? " You may build on theirs." : ""), new Knob($"{(lets ? "nohelp" : "help")}:{id}", lets ? "No more" : "Let them build", true)));
         if (_realm.PersonOf(Me) is { Spouse: < 0 } single && single.Years(_realm.Day) >= World.OfAge && _realm.PersonOf(them.Me) is { Spouse: < 0 } free && free.Woman != single.Woman && free.Years(_realm.Day) >= World.OfAge) lines.Add(new(them.Me.Asked == Me ? "They have asked you to marry them." : Me.Asked == them.Me ? "You have asked them to marry you." : "You are both free to marry.", new Knob($"wedthem:{id}", them.Me.Asked == Me ? "Say yes" : "Ask them to marry you", Me.Asked != them.Me)));
         lines.Add(new(Me.Heir == them.Me ? "Your will names them: what you own is theirs when you die." : "You could name them in your will. What you own would be theirs when you die; what you carry lies where you fall.", new Knob($"will:{id}", Me.Heir == them.Me ? "Strike them from your will" : "Name them in your will", true)));
+        if (Behind(them)) lines.Add(new("Their back is to you, and their purse hangs at their belt.", new Knob($"pick:{id}", "Try for their purse", true)));
         PeaceRows(lines, id, them);
         return new("Somebody stands before you", "", lines.ToArray(), BoxWith(them));
     }
@@ -402,6 +403,7 @@ sealed partial class Dealings
             case "wed": _word = _realm.Propose(Me, N(1)); Open(""); break;
             case "wedthem": if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is { } dear) { _word = _realm.ProposeTo(Me, dear.Me); dear.Say(_realm.PersonOf(Me)?.Spouse >= 0 ? "You are married, and keep house together." : "Somebody has asked you to marry them."); } break;
             case "mendarmour": _word = _realm.MendArmour(Me, At); break;
+            case "pick": Lift(N(1)); Open(""); break;
             case "doff": _word = _realm.Doff(Me, At); break;
             case "nowill": _realm.Wills(Me, null); _word = "Your will names nobody now."; break;
             case "will": if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is { } heir) { bool named = Me.Heir == heir.Me; _realm.Wills(Me, named ? null : heir.Me); _word = named ? "Your will names nobody now." : "Your will names them now."; heir.Say(named ? "Somebody has struck you from their will." : "Somebody has named you in their will."); } break;
@@ -442,10 +444,21 @@ sealed partial class Dealings
 
     static string Said(Deed d) => d.Done && d.Coins > 0 ? $"You have {d.Coins:N0} coins of theirs. {d.Say}" : d.Done && d.Goods > 0 ? $"You have {d.Goods} of what was theirs. {d.Say}" : d.Say;
     /// <summary>Those of the land who can see or hear what goes on where this player stands.</summary>
+    /// <summary>How they are moving just now, which the host keeps up to date: it decides how far what they do is heard.</summary>
+    public Stir Tread = Stir.Plain;
+    /// <summary>Whether they stand where the other cannot see them: outside what is in front of the other's face.</summary>
+    bool Behind(Dealings them) { double turn = (Math.Atan2(At.Y - them.At.Y, At.X - them.At.X) - them.Facing) % (2 * Math.PI); if (turn > Math.PI) turn -= 2 * Math.PI; else if (turn < -Math.PI) turn += 2 * Math.PI; return Math.Abs(turn) > Justice.SightArc; }
+    void Lift(int id)
+    {
+        if (Near.FirstOrDefault(n => n.Id == id).Deals is not { } them) { _word = "They are gone."; return; } Drink(); them.Drink(); if (!_realm.Beside(Me, them.Me)) { _word = "They are gone."; return; } if (_realm.Child(Me)) { _word = "You are too young for that."; return; }
+        if (!Behind(them)) { _word = "They are looking at you."; return; } var saw = Saw(); var (coins, fumbled) = _realm.PickPocket(Me, them.Me);
+        if (fumbled) { them.Say("You feel a hand at your purse."); _word = "You fumble it, and they feel your hand. " + _realm.Wronged(CrimeKind.Theft, Me, them.Me, At, 1, saw).Say; return; }
+        _word = coins == 0 ? "Their purse is empty." : $"You have {coins:N0} of their coins, and they felt nothing." + (saw.Count > 0 ? " " + _realm.Wronged(CrimeKind.Theft, Me, them.Me, At, coins, saw).Say : "");
+    }
     public List<int> Saw()
     {
-        var saw = new List<int>(); double far = Now.Hour is >= 7 and < 19 ? Justice.SeesByDay : Justice.SeesByNight;
-        for (int i = 0; i < Now.Count; i++) { ref readonly var w = ref Now.Walkers[i]; var p = _realm.Souls[w.Id]; if (p.Alive && p.Clan < 0 && p.Years(_realm.Day) >= 6) { bool seen = w.At(Part, out var q, out _, out _); if (Map.Distance(At, q) <= (seen ? far : Justice.HearsIndoors)) saw.Add(w.Id); } }
+        var saw = new List<int>(); var tread = Me.Armour is Armour.Mail or Armour.Plate ? Stir.Loud : Tread;
+        for (int i = 0; i < Now.Count; i++) { ref readonly var w = ref Now.Walkers[i]; var p = _realm.Souls[w.Id]; if (p.Alive && p.Clan < 0 && p.Years(_realm.Day) >= 6 && _frames.Notices(in w, Part, At, Now.Hour, tread)) saw.Add(w.Id); }
         return saw;
     }
     /// <summary>Takes what lies here. If it is somebody else's and they did not bring it on themselves, that is theft, for whoever sees it.</summary>

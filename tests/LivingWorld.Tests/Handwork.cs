@@ -111,3 +111,17 @@ public class TheEdgeOfDeath
         if (pa.Mother == pb.Mother) pb.Mother = -1; Assert.Contains("asked", r.ProposeTo(ann, bob)); Assert.Equal(-1, pa.Spouse); Assert.Contains("married", r.ProposeTo(bob, ann)); Assert.Equal(pb.Id, pa.Spouse); Assert.Equal(pa.Family, pb.Family);
     }
 }
+
+public class SightAndHearing
+{
+    /// <summary>Somebody out of doors sees what is in front of them and only hears what is behind; going low and slow is heard from less far, running from farther.</summary>
+    [Fact]
+    public void WhoeverStandsBehindSomebodyIsOnlyHeardAndTreadDecidesHowFar()
+    {
+        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3, Trolls = false })); frames.Skip(World.DaysPerYear * 24 * 3 + 12); var f = frames.Next(); int found = -1; Point q = default; double facing = 0;
+        for (int i = 0; i < f.Count && found < 0; i++) if (frames.Realm.Souls[f.Walkers[i].Id] is { Alive: true, Clan: < 0 } && f.Walkers[i].At(1, out q, out facing, out _) && !frames.WallBetween(q, q)) found = i;
+        Assert.True(found >= 0); ref var w = ref f.Walkers[found]; Point Off(double turn, double far) => new(q.X + Math.Cos(facing + turn) * far, q.Y + Math.Sin(facing + turn) * far);
+        Assert.True(frames.Notices(in w, 1, Off(0, 12), 12, Stir.Plain) || frames.WallBetween(Off(0, 12), q)); Assert.False(frames.Notices(in w, 1, Off(Math.PI, 12), 12, Stir.Plain)); Assert.True(frames.Notices(in w, 1, Off(Math.PI, 10), 12, Stir.Loud));
+        Assert.True(frames.Notices(in w, 1, Off(Math.PI, 4), 12, Stir.Plain)); Assert.False(frames.Notices(in w, 1, Off(Math.PI, 4), 12, Stir.Soft)); Assert.False(frames.Notices(in w, 1, Off(0, 7), 23, Stir.Soft) && !frames.Notices(in w, 1, Off(0, 7), 23, Stir.Plain));
+    }
+}

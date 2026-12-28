@@ -787,20 +787,32 @@ public sealed partial class RealmFrames
         foreach (int i in f.Members) if (Realm.Souls[i] is { Alive: true } p && p.Grown(Realm.Day) && Where(i, hourPart, shown) is { Indoors: false } w && Map.Distance(w.At, from) is var d && d < near) { near = d; best = (i, w.At); }
         return best;
     }
-    (Deed? No, List<int> Saw) Eyes(Settler who, int victim, Point at, double part, Frame? shown)
+    (Deed? No, List<int> Saw) Eyes(Settler who, int victim, Point at, double part, Frame? shown, Stir tread = Stir.Plain)
     {
         var saw = new List<int>(); if ((shown ?? _last) is not { } f || !Realm.Settlers.Contains(who) || victim < 0 || victim >= Realm.Souls.Count || Realm.Souls[victim] is not { Alive: true, Clan: < 0 } v || Where(victim, part, f) is not { } there) return (new(false, "There is nobody there.", 0, 0, 0, 0), saw);
         if (Map.Distance(at, there.At) > HireBoard.Near && Map.Distance(at, Realm.HomeOf(Realm.Families[v.Family])) > HireBoard.Near) return (new(false, "They are too far away.", 0, 0, 0, 0), saw);
         double far = f.Hour is >= 7 and < 19 ? Justice.SeesByDay : Justice.SeesByNight;
-        for (int i = 0; i < f.Count; i++) { ref var w = ref f.Walkers[i]; var p = Realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Years(Realm.Day) < 6) continue; bool seen = w.At(part, out var q, out _, out _); if (Map.Distance(at, q) <= (w.Id == victim ? HireBoard.Near : seen ? far : Justice.HearsIndoors)) saw.Add(w.Id); }
+        for (int i = 0; i < f.Count; i++) { ref var w = ref f.Walkers[i]; var p = Realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Years(Realm.Day) < 6) continue; if (w.Id == victim ? w.At(part, out var q, out _, out _) is var _ && Map.Distance(at, q) <= HireBoard.Near : Notices(in w, part, at, f.Hour, tread)) saw.Add(w.Id); }
         return (null, saw);
     }
     /// <summary>Whoever of the land could see or hear what is done at a spot at that part of the hour: for wrongs done to nobody of the land's own.</summary>
-    public List<int> Onlookers(Point at, double hourPart = 1, Frame? shown = null)
+    public List<int> Onlookers(Point at, double hourPart = 1, Frame? shown = null, Stir tread = Stir.Plain)
     {
-        var saw = new List<int>(); if ((shown ?? _last) is not { } f) return saw; double far = f.Hour is >= 7 and < 19 ? Justice.SeesByDay : Justice.SeesByNight;
-        for (int i = 0; i < f.Count; i++) { ref var w = ref f.Walkers[i]; var p = Realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Years(Realm.Day) < 6) continue; bool seen = w.At(hourPart, out var q, out _, out _); if (Map.Distance(at, q) <= (seen ? far : Justice.HearsIndoors)) saw.Add(w.Id); }
+        var saw = new List<int>(); if ((shown ?? _last) is not { } f) return saw;
+        for (int i = 0; i < f.Count; i++) { ref var w = ref f.Walkers[i]; var p = Realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Years(Realm.Day) < 6) continue; if (Notices(in w, hourPart, at, f.Hour, tread)) saw.Add(w.Id); }
         return saw;
+    }
+    /// <summary>
+    /// Whether one of the land's people could see or hear what is done at a spot. They see what is in front of them, as far as the light lets them,
+    /// and not through a wall. What is behind them, through a wall, or outside while they are indoors, they can only hear, and how far that carries
+    /// depends on how whoever does it is moving. It is the one rule for every wrong.
+    /// </summary>
+    public bool Notices(in Walker w, double part, Point at, int hour, Stir tread)
+    {
+        bool outside = w.At(part, out var q, out double facing, out _); double d = Map.Distance(at, q), hears = Justice.HearsIndoors * (tread == Stir.Loud ? Justice.LoudCarries : tread == Stir.Soft ? Justice.SoftCarries : 1);
+        if (d <= hears) return true; if (!outside || WallBetween(at, q)) return false; bool day = hour is >= 7 and < 19;
+        double turn = (Math.Atan2(at.Y - q.Y, at.X - q.X) - facing) % (2 * Math.PI); if (turn > Math.PI) turn -= 2 * Math.PI; else if (turn < -Math.PI) turn += 2 * Math.PI;
+        return Math.Abs(turn) <= Justice.SightArc && d <= (day ? Justice.SeesByDay : Justice.SeesByNight * (tread == Stir.Soft ? Justice.LowInTheDark : 1));
     }
     /// <summary>Takes the best of what a family has, where one of them is or at their house.</summary>
     public Deed Steal(Settler who, int victim, int count, Point at, double hourPart = 1, Frame? shown = null)
