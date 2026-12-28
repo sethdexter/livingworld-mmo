@@ -19,6 +19,7 @@ const float ROWS = 33.0;            // moments stored for each movement, as in F
 
 varying vec2 dyed;                  // how far this spot takes the wearer's own colour, and the town's
 varying vec3 tint;
+varying float wooden;              // 1 on a leg that is a wooden peg
 
 // Turns a point by a turn written as four numbers.
 vec3 turned(vec4 q, vec3 v) {
@@ -47,7 +48,11 @@ void vertex() {
 	// Per person: the colour of their clothes, the movement they are in and how far through it, what they
 	// hold, and a second movement that is fading out or in.
 	vec4 move = INSTANCE_CUSTOM;
-	float first = floor(move.x + 0.5), held = floor(first / 64.0), clip = first - held * 64.0;
+	float first = floor(move.x + 0.5);
+	// Limbs lost for good ride above everything else in the first number: 1 a leg, 2 an arm.
+	float lost = floor(first / 1024.0);
+	first -= lost * 1024.0;
+	float held = floor(first / 64.0), clip = first - held * 64.0;
 	float second = floor(move.z + 0.5), steps = floor(second / 64.0), other = second - steps * 64.0;
 	float mixed = steps / 31.0;
 
@@ -66,6 +71,11 @@ void vertex() {
 	// The forearm or shin about its elbow or knee, the limb about its joint, then everything with the body, then
 	// the whole figure about the spot between its feet.
 	vec3 p = VERTEX, n = NORMAL;
+	// A lost leg ends at the knee in a wooden peg: the left shin drawn thin. A lost arm ends at the elbow: the left
+	// forearm, and whatever that hand carried, is drawn to nothing there.
+	wooden = part == 8 && mod(lost, 2.0) > 0.5 ? 1.0 : 0.0;
+	if (wooden > 0.5) p.xz = pivot[8].xz + (p.xz - pivot[8].xz) * 0.3;
+	if (part == 6 && lost > 1.5) p = pivot[6];
 	// Under a hood that is up, whatever stands out from the head is pressed in: hair, and the brim of a hat.
 	bool hooded = COLOR.a < 0.5 && hood_wide.x > 0.0, hood = carried > 14.5;
 	if (hooded && part == 1 && !hood) {
@@ -103,7 +113,7 @@ void fragment() {
 	// The brightening is a number for linear colour too, so it is turned the other way for the older renderer.
 	float gain = OUTPUT_IS_SRGB ? pow(cloth_gain, 1.0 / 2.2) : cloth_gain;
 	vec3 dye = mix(mix(vec3(1.0), tint * gain, dyed.x), livery * gain, dyed.y);
-	ALBEDO = c * dye;
+	ALBEDO = wooden > 0.5 ? vec3(0.2, 0.13, 0.08) : c * dye;
 	ROUGHNESS = 0.9;
 	SPECULAR = 0.2;
 }

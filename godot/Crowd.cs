@@ -100,7 +100,7 @@ public partial class Crowd : Node3D
     const double TrollStride = 1.7, PorterStride = 1.2, WalkTurns = 2.2, RunTurns = 2.8;
 
     /// <summary>Someone drawn from outside the hour's frame: a troll that has left its ranks to go for the player, or one the player brought down.</summary>
-    public readonly record struct Extra(int Id, Look Look, Job Job, Vector3 At, float Facing, Clip Clip, float Phase, Clip Other = Clip.Idle, float OtherPhase = 0, float Mixed = 0, Arm? Arms = null, int Worn = -1, float Size = 1, bool Hooded = false, int Armour = 0);
+    public readonly record struct Extra(int Id, Look Look, Job Job, Vector3 At, float Facing, Clip Clip, float Phase, Clip Other = Clip.Idle, float OtherPhase = 0, float Mixed = 0, Arm? Arms = null, int Worn = -1, float Size = 1, bool Hooded = false, int Armour = 0, int Limbs = 0);
     /// <summary>What armour makes of somebody's colours: quilted linen, grey rings, bright plates. Index 0 is nobody's.
     /// shortcut: armour is a colour over the clothes; give it shapes of its own when the art has them.</summary>
     public static readonly Color[] Clad = { new(1, 1, 1), new(0.42f, 0.35f, 0.22f), new(0.2f, 0.22f, 0.25f), new(0.46f, 0.48f, 0.53f) };
@@ -317,8 +317,9 @@ public partial class Crowd : Node3D
 
     /// <summary>The numbers the figure shader wants: a movement and how far through it, what is held, and a second movement mixed in.</summary>
     /// <param name="mixed">How much of the second movement shows, from 0 to 1.</param>
-    public static Vector4 Moving(Clip clip, float phase, int held = 0, Clip other = Clip.Idle, float otherPhase = 0, float mixed = 0) =>
-        new((int)clip + 64 * held, phase, (int)other + 64 * Mathf.RoundToInt(31 * Mathf.Clamp(mixed, 0, 1)), otherPhase);       // 64 as in figure.gdshader: room for that many movements
+    /// <param name="limbs">Limbs lost for good, as LivingWorld.Net.Lost.Bits gives them: 1 a leg, 2 an arm.</param>
+    public static Vector4 Moving(Clip clip, float phase, int held = 0, Clip other = Clip.Idle, float otherPhase = 0, float mixed = 0, int limbs = 0) =>
+        new((int)clip + 64 * held + 1024 * limbs, phase, (int)other + 64 * Mathf.RoundToInt(31 * Mathf.Clamp(mixed, 0, 1)), otherPhase);       // 64 as in figure.gdshader: room for that many movements
 
     /// <summary>Draws one moment: <paramref name="part"/> of the way through the frame's hour.</summary>
     /// <param name="eye">Where the camera is: those near it are drawn as the round figures.</param>
@@ -483,7 +484,7 @@ public partial class Crowd : Node3D
                 bool near = x.At.DistanceSquaredTo(eye) < within;
                 if (near) round++;
                 float scale = Drawn(dress, SizeOf(dress, h), near) * Grown(dress, grow) * x.Size;
-                (near ? _near : _far)[(int)dress].Put(Stand(x.Facing, scale), x.At, x.Armour > 0 ? Clad[x.Armour & 3] : TintOf(dress, h, near), Moving(x.Clip, x.Phase, HeldBy(dress, h), x.Other, x.OtherPhase, x.Mixed), x.Hooded);
+                (near ? _near : _far)[(int)dress].Put(Stand(x.Facing, scale), x.At, x.Armour > 0 ? Clad[x.Armour & 3] : TintOf(dress, h, near), Moving(x.Clip, x.Phase, HeldBy(dress, h), x.Other, x.OtherPhase, x.Mixed, x.Limbs), x.Hooded);
             }
         foreach (var batch in _kinds) batch.Upload();
 

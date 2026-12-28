@@ -855,6 +855,10 @@ public partial class Land : Node3D
         if (_kit.Has("well"))
             foreach (var work in _frame.Works)
                 if (work.Plan == "well" && work.Standing > 0) Prop("well").Put(At(work.Place.At, work.Place.Facing), 1, Size, Kit.AllBuilt, 2);
+        // shortcut: the board always shows the sheets its model has, whatever is pinned to it; draw one for each paper when boards are much used.
+        if (_kit.Has("notice_board"))
+            foreach (var work in _frame.Works)
+                if (work.Plan == "notice_board" && work.Standing > 0) Prop("notice_board").Put(At(work.Place.At, work.Place.Facing), 1, Size, Kit.AllBuilt, 2);
         string[] stalls = { "market_stall_red", "market_stall_green", "market_stall_plain" };
         foreach (var counter in _frame.Counters)
         {

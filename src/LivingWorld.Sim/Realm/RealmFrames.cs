@@ -17,6 +17,7 @@ public readonly record struct Herd(Point At, int Beasts, Beast Kind, int Family,
 /// <summary>A bridge people have built, from bank to bank.</summary>
 public readonly record struct Crossing(Point A, Point B);
 /// <summary>A building that is nobody's house. <paramref name="Place"/> is its middle and the way its front looks; the first <paramref name="Standing"/> of its pieces are up.</summary>
+/// <param name="Pinned">Of a notice board, the papers on it.</param>
 public readonly record struct Work(int Id, Plot Place, string Plan, int Standing, int Pieces, int Version);
 /// <summary>
 /// A ploughed field. State: 0 fallow, 1 ploughed, 2 growing, 3 ripe. The furrows run along Facing. Edge is its outline in order round it, every point
@@ -512,7 +513,7 @@ public sealed partial class RealmFrames
             if (f.Went is { } went && went.Who == id || f.Trip?.Who == id && f.Trip.Packed && !(f.Trip.Stays >= 0 && minding.ContainsKey(id))) { Road(b, f, id, wake, home); continue; }
             if (p.Sick) { Go(wake, home, true, "Lies sick at home", pose: Pose.Sleeps); continue; }
             if (age < 5) { Small(f, p, b, h, id, age, day, winter); continue; }
-            seat = Seat(h, id); bool watch = p.Doing == Doing.Work && p.Acting == Job.Guard && World.Own(p.Seed, day / 6, 89) < 0.4;
+            seat = Seat(h, id); bool watch = r.NightWatch(p, day);
             // The day begins at the fire, with something to eat.
             if (!watch) Breakfast(b, h, id, wake, ref at);
 
@@ -525,7 +526,7 @@ public sealed partial class RealmFrames
                 at = Math.Max(at + 4, 13.5 + 3 * who.Diligent + R(8)); if (f.Trip?.Who == id) { var night = Night(f.Trip, p); Go(at, night.At, night.Inside, night.Says); continue; } Home("Packs up and goes home");
             }
             else if (age < 14) { bool ate = false; double until = h.Supper - 0.6 - R(8); for (int g = 0; g < 9 && at < until; g++) { if (!ate && at > h.Noon - 1.2) { Go(Math.Max(at, h.Noon), seat, !h.Out, "Comes in to eat", faces: h.Fire, pose: Pose.Eats); at += 0.25 + 0.2 * R(9); ate = true; Home(""); } Go(at + (0.2 + 1.5 * R(10 + g)) * (winter ? 2 : 1), Playground(s, p, home, day, g), false, "Plays outside", pose: Pose.Plays); at += (0.5 + 1.8 * R(120 + g)) * (winter ? 0.6 : 1); if (at >= until || R(130 + g) < 0.25 + 0.4 * (1 - who.Restless) + (winter ? 0.3 : 0)) Go(at, seat, !h.Out, "", faces: h.Fire, pose: h.Out ? Pose.Sits : R(150 + g) < 0.3 + 0.5 * who.Restless ? Pose.Plays : Pose.None); } }
-            else if (watch) { Go(wake, home, true, "Comes off the night watch", pose: Pose.Sleeps); Go(18.5 + 1.5 * R(7), p.At, false, "Goes on the night watch", true, Map.About(p.At, 9, p.Seed + day)); continue; }
+            else if (watch) { var stand = r.PostOf(s, id); Go(wake, home, true, "Comes off the night watch", pose: Pose.Sleeps); Go(18.5 + 1.5 * R(7), stand?.At ?? p.At, false, stand != null ? "Keeps the night watch on the road in" : "Goes on the night watch", true, stand?.Looks ?? Map.About(p.At, 9, p.Seed + day)); continue; }
             else if (p.Doing == Doing.Travel) Go(at + 0.4 + 1.5 * R(7), Out(s, s.Centre, 16, p.Seed + day), false, f.Trip?.Who == id ? "Makes ready for the road" : "Waits by the well for the others who will march", faces: s.Centre);
             else if (p.Doing != Doing.Rest)
             {
@@ -544,9 +545,11 @@ public sealed partial class RealmFrames
                 else
                 {
                     // Nobody works a day through on one spot: they move about the strip, the stand of trees or the site every quarter of an hour or so.
-                    var face = Map.About(p.At, 3, p.Seed + day); double reach = p.Acting == Job.Farmer || p.Doing is Doing.Forage or Doing.CutWood ? 12 : 4; int n = 0;
-                    void About(double until) { while (at + 0.5 < until) { var to = Map.About(p.At, reach, p.Seed + day * 31 + n); at += 0.2 + 0.3 * World.Own(p.Seed, day, 200 + n++); if (!r.Land.Wet(to)) Go(at, to, false, "", true, face); } }
-                    Go(at + 0.3 + 0.5 * R(7), p.At, false, what, true, face); About(Math.Min(quits, 10.5)); Midday(p, b, h, id, day, quits, face, ref at); About(quits); at = Math.Max(at, quits); Home("Comes home");
+                    // A guard of a place afraid of strangers stands post where the road comes in, looking out along it.
+                    var post = p.Acting == Job.Guard && p.Doing == Doing.Work ? r.PostOf(s, id) : null; var spot = post?.At ?? p.At; if (post != null) what = "Stands post on the road in";
+                    var face = post?.Looks ?? Map.About(spot, 3, p.Seed + day); double reach = post != null ? 1.2 : p.Acting == Job.Farmer || p.Doing is Doing.Forage or Doing.CutWood ? 12 : 4; int n = 0;
+                    void About(double until) { while (at + 0.5 < until) { var to = Map.About(spot, reach, p.Seed + day * 31 + n); at += 0.2 + 0.3 * World.Own(p.Seed, day, 200 + n++); if (!r.Land.Wet(to)) Go(at, to, false, "", true, face); } }
+                    Go(at + 0.3 + 0.5 * R(7), spot, false, what, true, face); About(Math.Min(quits, 10.5)); Midday(p, b, h, id, day, quits, face, ref at); About(quits); at = Math.Max(at, quits); Home("Comes home");
                 }
             }
             // A day nobody needs them at work is their own, and there is always something about the house.

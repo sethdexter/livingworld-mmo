@@ -15,9 +15,11 @@ namespace LivingWorld.View;
 public partial class OnlineMain
 {
     sealed class BowSeen { public Node3D Bow = null!; public MeshInstance3D String = null!; public ulong Frame; public float Last; public bool Long; }
-    readonly Dictionary<int, BowSeen> _bows = new(); readonly List<(Node3D Arrow, Vector3 Way, float Left)> _arrows = new();
+    readonly Dictionary<int, BowSeen> _bows = new(); readonly List<(Node3D Arrow, Vector3 Way, float Left, bool Sticks)> _arrows = new(); readonly List<(Node3D Arrow, float Left)> _stuck = new();
     const int MyBow = int.MinValue; const float ArrowSpeed = 45, LooseAt = 0.6f;
     static StandardMaterial3D? _wood, _cord;
+    /// <summary>The way somebody faces, as a step on the ground. The angle runs from east round by north, and north is -Z here, as in Player.Face.</summary>
+    static Vector3 WayOf(float facing) => new(Mathf.Cos(facing), 0, -Mathf.Sin(facing));
 
     static MeshInstance3D Stick(Vector3 from, Vector3 to, float thick, Material of)
     {
@@ -38,21 +40,34 @@ public partial class OnlineMain
     /// <summary>Shows somebody's bow this frame: held low at the side, or raised and drawn while they shoot. An arrow leaves it at the moment of loosing.</summary>
     void ShowBow(int id, bool longbow, Vector3 feet, float facing, bool shooting, float phase, float reach)
     {
-        if (!_bows.TryGetValue(id, out var b) || b.Long != longbow) { b?.Bow.QueueFree(); _bows[id] = b = MakeBow(longbow); }
-        b.Frame = Engine.GetProcessFrames(); var way = new Vector3(Mathf.Cos(facing), 0, Mathf.Sin(facing)); var side = new Vector3(-way.Z, 0, way.X);
-        b.Bow.Visible = true; b.Bow.Rotation = new Vector3(0, -facing, shooting ? 0 : 0.5f);
+        // One first seen when the arrow has already gone does not loose it again.
+        if (!_bows.TryGetValue(id, out var b) || b.Long != longbow) { b?.Bow.QueueFree(); _bows[id] = b = MakeBow(longbow); b.Last = shooting ? phase : 0; }
+        b.Frame = Engine.GetProcessFrames(); var way = WayOf(facing); var side = new Vector3(-way.Z, 0, way.X);
+        b.Bow.Visible = true; b.Bow.Rotation = new Vector3(0, facing, shooting ? 0 : 0.5f);
         b.Bow.Position = shooting ? feet + way * 0.55f + Vector3.Up * 1.25f : feet - side * 0.32f + way * 0.1f + Vector3.Up * 0.85f;
         // Drawn, the string comes back to the cheek; loosed, it snaps straight.
         float pull = shooting && phase < LooseAt ? Mathf.Clamp(phase / LooseAt, 0, 1) * 0.3f : 0; b.String.Position = new Vector3(-pull, 0, 0);
-        if (shooting && b.Last < LooseAt && phase >= LooseAt) Loose(feet + way * 0.6f + Vector3.Up * 1.3f, way, reach);
+        if (shooting && b.Last < LooseAt && phase >= LooseAt) Loose(id, feet + way * 0.6f + Vector3.Up * 1.3f, way, reach);
         b.Last = shooting ? phase : 0;
     }
 
-    void Loose(Vector3 from, Vector3 way, float reach)
+    /// <summary>
+    /// An arrow leaves the bow. It flies until it meets a wall, a palisade or a stall, where it sticks for a while, or somebody
+    /// standing in its line, or the end of its reach.
+    /// shortcut: where it ends is worked out here from what this game sees, not told by the server, so two players can see it end
+    /// a step apart and it never sticks in a body; send the end with the shot when that matters.
+    /// </summary>
+    void Loose(int by, Vector3 from, Vector3 way, float reach)
     {
+        float flies = reach; bool sticks = false;
+        var ray = PhysicsRayQueryParameters3D.Create(from, from + way * reach); ray.CollisionMask = Kit.WallLayer;
+        if (GetWorld3D().DirectSpaceState.IntersectRay(ray) is { Count: > 0 } met) { flies = from.DistanceTo((Vector3)met["position"]); sticks = true; }
+        void Meets(Vector3 at) { var to = at - from; to.Y = 0; float along = to.Dot(way); if (along > 0.3f && along < flies && (to - way * along).Length() < 0.45f) { flies = along; sticks = false; } }
+        foreach (var (id, body) in _folkSeen) if (id != by && body.Is.Does is not (Does.Fall or Does.Down or Does.Sleep)) Meets(body.Shown);
+        if (by != MyBow) Meets(_me.Feet);
         _wood ??= new StandardMaterial3D { AlbedoColor = new Color(0.36f, 0.24f, 0.13f), Roughness = 0.9f };
         var arrow = new Node3D(); arrow.AddChild(Stick(new Vector3(-0.35f, 0, 0), new Vector3(0.35f, 0, 0), 0.02f, _wood)); AddChild(arrow);
-        arrow.Position = from; arrow.Rotation = new Vector3(0, -Mathf.Atan2(way.Z, way.X), 0); _arrows.Add((arrow, way, reach));
+        arrow.Position = from; arrow.Rotation = new Vector3(0, Mathf.Atan2(-way.Z, way.X), 0); _arrows.Add((arrow, way, flies, sticks));
     }
 
     readonly Dictionary<int, (Node3D Thing, Palm What, ulong Frame)> _palmed = new(); static StandardMaterial3D? _sheet, _gold, _glass;
@@ -65,18 +80,20 @@ public partial class OnlineMain
             var size = what switch { Palm.Paper => new Vector3(0.34f, 0.02f, 0.26f), Palm.Coins => new Vector3(0.12f, 0.05f, 0.12f), _ => new Vector3(0.07f, 0.16f, 0.07f) };
             var thing = new MeshInstance3D { Mesh = new BoxMesh { Size = size }, MaterialOverride = what switch { Palm.Paper => _sheet, Palm.Coins => _gold, _ => _glass } }; AddChild(thing); p = (thing, what, 0);
         }
-        var way = new Vector3(Mathf.Cos(facing), 0, Mathf.Sin(facing)); p.Thing.Position = feet + way * 0.8f + Vector3.Up * 1.2f; p.Thing.Rotation = new Vector3(0, -facing, 0.5f);
+        p.Thing.Position = feet + WayOf(facing) * 0.8f + Vector3.Up * 1.2f; p.Thing.Rotation = new Vector3(0, facing, 0.5f);
         _palmed[id] = (p.Thing, what, Engine.GetProcessFrames());
     }
 
-    /// <summary>Once a frame: arrows fly on, and the bows of those no longer seen with one are put away.</summary>
+    /// <summary>Once a frame: arrows fly on and those stuck fast are taken away in time, and the bows of those no longer seen with one are put away.</summary>
     void BowsAndArrows(float delta)
     {
         for (int i = _arrows.Count - 1; i >= 0; i--)
         {
-            var (arrow, way, left) = _arrows[i]; float goes = Math.Min(left, ArrowSpeed * delta); arrow.Position += way * goes - Vector3.Up * 0.012f * goes; left -= goes;
-            if (left <= 0) { arrow.QueueFree(); _arrows.RemoveAt(i); } else _arrows[i] = (arrow, way, left);
+            var (arrow, way, left, sticks) = _arrows[i]; float goes = Math.Min(left, ArrowSpeed * delta); arrow.Position += way * goes - Vector3.Up * 0.012f * goes; left -= goes;
+            if (left > 0) _arrows[i] = (arrow, way, left, sticks); else { _arrows.RemoveAt(i); if (sticks) _stuck.Add((arrow, 8)); else arrow.QueueFree(); }
         }
+        // One that struck wood or stone stays in it for a few breaths.
+        for (int i = _stuck.Count - 1; i >= 0; i--) { var (arrow, left) = _stuck[i]; if (left - delta > 0) _stuck[i] = (arrow, left - delta); else { arrow.QueueFree(); _stuck.RemoveAt(i); } }
         ulong now = Engine.GetProcessFrames(); List<int>? gone = null;
         foreach (var (id, b) in _bows) if (b.Frame + 1 < now) { b.Bow.QueueFree(); (gone ??= new()).Add(id); }
         if (gone != null) foreach (int id in gone) _bows.Remove(id);

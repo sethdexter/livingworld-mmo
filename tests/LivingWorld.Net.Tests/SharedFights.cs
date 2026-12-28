@@ -228,6 +228,8 @@ public class SharedFights
         Assert.True(Until(host, both, () => { a.Strike(0); return bob.Health <= 0; }, 30)); Assert.Equal(Wound.Arrow, bob.Sore); Assert.True(bob.Bleeds); Assert.Contains("arrow", realm.BodyInWords(bob));
         var bleed = typeof(Realm).GetMethod("Bleed", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!; lock (Of<object>(host, "_gate")) for (int i = 0; i < Realm.RotsIn; i++) bleed.Invoke(realm, new object[] { bob });
         Assert.Equal(1, bob.LostLimbs); Assert.False(bob.Bleeds); Assert.True(realm.Hampered(bob) >= Realm.LimbSlows);
+        // The lost limb is told to them and to whoever sees them, and the archer's quiver to the archer.
+        Assert.True(Until(host, both, () => b.Stands.Limbs == 1 && a.About.Values.Any(q => q.Limbs == 1), 3)); Assert.Equal(ann.Arrows, a.Stands.Arrows);
     }
 
     [Fact]
@@ -260,7 +262,9 @@ public class SharedFights
         lock (Of<object>(host, "_gate")) now.Walkers[i] = new Walker { Id = now.Walkers[i].Id, Look = now.Walkers[i].Look, Job = now.Walkers[i].Job, From = new(field.X - 5, field.Y), To = new(field.X - 5, field.Y), FallsAt = 2 };      // stands looking along +X, at them
         int j = Enumerable.Range(0, now.Count).First(n => n != i && now.Walkers[n].Look == Look.Commoner && r.Souls[now.Walkers[n].Id] is { Alive: true, Clan: < 0, Family: >= 0 }); lock (Of<object>(host, "_gate")) now.Walkers[j] = new Walker { Id = now.Walkers[j].Id, Look = Look.Guard, Job = Job.Guard, From = new(field.X - 25, field.Y + 10), To = new(field.X - 25, field.Y + 10), FallsAt = 2 };
         var guest = Guest(host, a); var deals = (Dealings)(guest.GetType().GetField("Deals")?.GetValue(guest) ?? guest.GetType().GetProperty("Deals")!.GetValue(guest))!; bool day = host.Clock.Hour is >= 7 and < 19;
-        Until(host, both, () => { a.Stand(a.At, 0, 0, Gait.Crouch); return heard.Count >= 2 || !day && heard.Count >= 1; }, 14); if (!day) return;      // by night somebody low is not seen from five metres
+        Until(host, both, () => { a.Stand(a.At, 0, 0, Gait.Crouch); return heard.Count >= 2 || !day && heard.Count >= 1; }, 14);
+        Assert.Contains(a.About.Values, q => q.Figure == LivingWorld.Net.Figure.Guard && q.Armour == (byte)Armour.Mail);      // a guard of the land is seen in mail
+        if (!day) return;      // by night somebody low is not seen from five metres
         Assert.Equal(1, heard[0].Loud); Assert.Contains("Who's there", heard[0].Text); Assert.Equal(2, heard[1].Loud); Assert.Contains(now.Walkers[i].Id, deals.Watched); Assert.Contains(now.Walkers[i].Id, deals.Saw());
         var brawl = guest.GetType().GetField("Brawl")!.GetValue(guest)!; Assert.True(((System.Collections.IDictionary)brawl.GetType().GetField("Chasers")!.GetValue(brawl)!).Contains(now.Walkers[j].Id));      // the guard in earshot comes to look
     }
@@ -268,9 +272,27 @@ public class SharedFights
     [Fact]
     public void WhatIsTypedAfterWriteIsAPaperAndCanBeHandedOver()
     {
-        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; ann.Take(Ware.Cloth, 1); a.Say("/write Bearer may pass the gate."); Assert.True(Until(host, both, () => ann.Papers.Count == 1, 4)); Assert.Equal(0, ann.Has(Ware.Cloth));
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; a.Say("/write Nothing to write on."); Until(host, both, () => false, 1); Assert.Empty(ann.Papers); Assert.Equal(Palm.Nothing, a.Stands.Shows);       // with no cloth nothing is written, and nothing is seen in the hand
+        ann.Take(Ware.Cloth, 1); a.Say("/write Bearer may pass the gate."); Assert.True(Until(host, both, () => ann.Papers.Count == 1, 4)); Assert.Equal(0, ann.Has(Ware.Cloth));
+        // The sheet is seen in the writer's hand for a moment, by them and by whoever stands by.
+        Assert.True(Until(host, both, () => a.Stands.Shows == Palm.Paper && b.About.Values.Any(q => q.Shows == Palm.Paper), 2)); Assert.True(Until(host, both, () => a.Stands.Shows == Palm.Nothing && b.About.Values.All(q => q.Shows == Palm.Nothing), 8));
         Assert.True(Until(host, both, () => a.Stands.Prompt != "", 4)); a.Do("use"); Assert.True(Until(host, both, () => a.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id.StartsWith("givepaper:")) == true, 4), a.Page?.Title);
         a.Do($"givepaper:{b.Me}:{ann.Papers[0].Id}"); Assert.True(Until(host, both, () => bob.Papers.Count == 1 && ann.Papers.Count == 0, 4)); Assert.Contains("pass the gate", host.Realm.Reads(bob, bob.Papers[0]));
+    }
+
+    [Fact]
+    public void ANoticeBoardIsReadAndPinnedToWhereItStands()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var r = host.Realm; var place = r.Places.First(s => s.Living);
+        // A frightened place with a guard and something in its chest puts one up. Here it is moved to where she stands.
+        var g = r.Souls.First(p => p is { Alive: true, Clan: < 0, Family: >= 0 } && r.Families[p.Family].Place == place.Id && p.Years(r.Day) > 20); var calling = typeof(Soul).GetMember("Calling")[0]; if (calling is System.Reflection.PropertyInfo prop) prop.SetValue(g, Job.Guard); else ((System.Reflection.FieldInfo)calling).SetValue(g, Job.Guard);
+        place.Dread = 0.9; place.Treasury += 100000; typeof(Realm).GetMethod("PutsUpABoard", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(r, new object[] { place });
+        var board = r.Works.Single(w => w.Plan == Realm.NoticeBoard); board.Place = new Plot(new Point(a.At.X - 1.5, a.At.Y), 0, 0); a.Stand(a.At, 0, (float)Math.PI, Gait.Stand); ann.Take(Ware.Cloth, 1); a.Say("/write Lost: one grey mare.");
+        Assert.True(Until(host, both, () => ann.Papers.Count == 1 && a.Stands.Prompt.Contains("notice board"), 4), a.Stands.Prompt); a.Do("use");
+        Assert.True(Until(host, both, () => a.Page?.Lines.Any(l => l.Text.Contains("toll")) == true && a.Page.Lines.SelectMany(l => l.Knobs).Any(k => k.Id.StartsWith("pin:")), 4), a.Page?.Title);
+        // Pinned up, it is off her and on the board, and she is seen with the sheet in her hand as she does it.
+        int paper = ann.Papers[0].Id; a.Do($"pin:{board.Id}:{paper}"); Assert.True(Until(host, both, () => ann.Papers.Count == 0 && board.Pinned.Count == 1 && b.About.Values.Any(q => q.Shows == Palm.Paper), 4));
+        Assert.True(Until(host, both, () => a.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id == $"unpin:{board.Id}:{paper}") == true, 4)); a.Do($"unpin:{board.Id}:{paper}"); Assert.True(Until(host, both, () => ann.Papers.Count == 1 && board.Pinned.Count == 0, 4));
     }
 
     [Fact]

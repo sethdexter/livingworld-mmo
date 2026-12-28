@@ -24,6 +24,8 @@ public sealed class HostOptions
     public bool Wolves, Travel;
     /// <summary>Somebody new begins as a son or daughter of thirteen in a household of the land, with what it spares them, and not as a grown stranger with a purse.</summary>
     public bool Kin;
+    /// <summary>For trying things out and for pictures: somebody new comes as a grown stranger with a bow, arrows, mail, cloth and a dose, by the post of a guard who watches a road if there is one.</summary>
+    public bool Outfit;
     /// <summary>Whether death is for good. Off: what would have been a death is counted and they come round.</summary>
     public bool DeathIsFinal;
 }

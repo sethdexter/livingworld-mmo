@@ -28,6 +28,8 @@ public partial class OnlineMain
     void Strike(double toward)
     {
         var arm = _visit.Stands.Arm; if (arm == Arm.None || _downAt >= 0 || _held || _speak.Visible) return;
+        // With an empty quiver nothing is drawn or flies: the server is still asked, and says why.
+        if (arm is Arm.Bow or Arm.Longbow && _visit.Stands.Arrows == 0) { _visit.Strike((float)toward); return; }
         // One asked for a moment too soon follows as soon as it can, and without the breath for it there is none.
         if (Swinging || Springing || _breath < _visit.Body.Costs * 0.5f) { if (_heldAt < 0 || _time - _heldAt > 0.35) _heldAt = _time; _heldTo = toward; if (!Swinging && !Springing) OutOfBreath(); return; }
         _heldAt = -9; _breath = Mathf.Max(0, _breath - _visit.Body.Costs); _sounds.Play(Noise.Swish, 0.7f, pitch: arm == Arm.Maul ? 0.7f : arm is Arm.Axe or Arm.Pick ? 0.85f : 1.1f);
@@ -51,7 +53,7 @@ public partial class OnlineMain
     void Fighting(float delta)
     {
         _folk ??= Moves.Of("human"); var arm = _visit.Stands.Arm; _me.Wounded = _visit.Stands.Limps;
-        bool up = arm != Arm.None && _downAt < 0 && !_speak.Visible && !_building && (_shield || _shots == null && (Input.IsMouseButtonPressed(MouseButton.Right) || Input.IsKeyPressed(Key.Ctrl))); if (up != _guarding) { _guarding = up; _visit.Guard(up); } _me.Slow = up;
+        bool up = arm != Arm.None && _downAt < 0 && !_held && !_speak.Visible && !_building && (_shield || _shots == null && (Input.IsMouseButtonPressed(MouseButton.Right) || Input.IsKeyPressed(Key.Ctrl))); if (up != _guarding) { _guarding = up; _visit.Guard(up); } _me.Slow = up;
         if (_poseBow >= -1) { if (_poseBow >= 0) _me.Work(Clip.Draw, _poseBow); else _me.Rest(); ShowBow(MyBow, true, _me.Feet, _me.Facing, _poseBow >= 0, Math.Max(0, _poseBow), 30); return; }   // only the picture run sets it
         bool posed = true;
         if (_downAt >= 0) { double gone = _time - _downAt; _me.Work(Clip.Fall, Mathf.Min(1, (float)(gone / _folk.Length(Clip.Fall)))); _hud.Wince(Mathf.Clamp((float)(gone - 0.6) / 1.4f, 0, 1) * (Crawling ? 0.45f : 1)); }

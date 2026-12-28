@@ -54,7 +54,7 @@ public sealed partial class Host
             if (!w.At(_part, out var at, out double facing, out bool moving))
             {
                 // Out of sight under a roof they are still somewhere, at whatever they are doing: told to whoever is near enough to look in.
-                if (w.Inside(_part, 1 / (1.3 * _o.SecondsPerHour), out var nook, out bool crossing)) { ushort who = SeedOf(w.Id); var worn = Folk.Of(w.Look, w.Job, who, false); Lay(w.Id, Glimpse.Of(worn, who, nook.At, nook.Up, nook.Facing, crossing ? Does.Walk : nook.Works ? Folk.WorkOf(worn, w.Job) : Folk.Of(nook.Pose), size: w.Size > 0 ? w.Size : 1), nook.At, true); }
+                if (w.Inside(_part, 1 / (1.3 * _o.SecondsPerHour), out var nook, out bool crossing)) { ushort who = SeedOf(w.Id); var worn = Folk.Of(w.Look, w.Job, who, false); Lay(w.Id, Glimpse.Of(worn, who, nook.At, nook.Up, nook.Facing, crossing ? Does.Walk : nook.Works ? Folk.WorkOf(worn, w.Job) : Folk.Of(nook.Pose), size: w.Size > 0 ? w.Size : 1, armour: MailOf(worn)), nook.At, true); }
                 continue;
             }
             if (!moving && _turned.TryGetValue(w.Id, out var look)) facing = Math.Atan2(look.Y - at.Y, look.X - at.X);
@@ -72,12 +72,15 @@ public sealed partial class Host
             var arm = g.Deals.Doing is Busy.Fell or Busy.Clear or Busy.Split ? Arm.Axe : g.Deals.Doing == Busy.Raise ? Arm.Hammer : g.Deals.Doing is Busy.Fish or Busy.Hunt ? Arm.Spear : g.Brawl.Arm; ushort seed = SeedOf(-2L - g.Who - (1L << 41), g.Deals.Me.Look); var act = ActOf(g, out float through); var along = g.Stood?.Along ?? default;
             var does = act != Does.Stand ? act : g.Deals.Doing != Busy.None ? Folk.At(g.Deals.Doing) : g.Gait switch { Gait.Walk => Does.Walk, Gait.Run => Does.Run, Gait.Climb => Does.Climb, Gait.Crouch => Does.Creep, _ => Does.Stand };
             var worn = Worn(g.Deals.Me, arm, seed); if (arm == Arm.None && Realm.TakenFor(g.Deals.Me) is { } other) { seed = SeedOf(other.Id); worn = Folk.Of(other.Calling == Job.Guard ? Look.Guard : Look.Commoner, other.Calling, seed); }      // dressed as one person: their figure and their looks
-            Lay(g.Face, Glimpse.Of(worn, seed, g.At, g.Up, g.Facing, does, through, along, hooded: g.Deals.Me.Hooded, armour: g.Deals.Me.ArmourLeft > 0 ? (int)g.Deals.Me.Armour : 0, shows: g.Deals.Shows), g.At);
+            // Whoever passes for a guard is seen in a guard's mail, whatever is under it.
+            Lay(g.Face, Glimpse.Of(worn, seed, g.At, g.Up, g.Facing, does, through, along, hooded: g.Deals.Me.Hooded, armour: worn == Figure.Guard ? MailOf(worn) : g.Deals.Me.ArmourLeft > 0 ? (int)g.Deals.Me.Armour : 0, shows: g.Deals.Shows, limbs: Lost.Bits(g.Deals.Me.LostLimbs)), g.At);
         }
         SeeAsleep((key, g, at) => Lay(key, g, at));
         // shortcut: a boy or girl is drawn without what they hold, like the land's own children; give the child figures tools when they have them.
         Figure Worn(Settler me, Arm arm, ushort seed) => Realm.Child(me) ? Realm.PersonOf(me)!.Woman ? Figure.Girl : Figure.Boy : arm == Arm.None && me.DressedAs != Job.None ? Folk.Of(me.DressedAs == Job.Guard ? Look.Guard : Look.Commoner, me.DressedAs, seed) : Folk.With(arm, seed);
-        void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size, hooded: key is >= 0 and <= int.MaxValue && _hoods.Contains((int)key)), at);
+        void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size, hooded: key is >= 0 and <= int.MaxValue && _hoods.Contains((int)key), armour: MailOf(figure)), at);
+        // A guard of the land wears mail (Realm.GuardArmourTakes), and it is seen on them as anybody's is.
+        static int MailOf(Figure figure) => figure == Figure.Guard ? (int)Armour.Mail : 0;
         void Lay(long key, Glimpse g, Point at, bool indoors = false) { var c = ((int)Math.Floor(at.X / Cell), (int)Math.Floor(at.Y / Cell)); if (!_about.TryGetValue(c, out var some)) _about[c] = some = new(); some.Add((key, g, at, indoors)); }
     }
     /// <summary>Metres a second above which somebody is running, as the game draws it.</summary>

@@ -82,7 +82,7 @@ public partial class RealmMain
             solid.AddChild(new CollisionShape3D { Shape = new BoxShape3D { Size = size }, Transform = new Transform3D(new Basis(Vector3.Up, (float)facing + Mathf.Pi / 2), Main.V(at, size.Y / 2)) });
         }
         foreach (var c in frame.Counters) Put(c.At, c.Facing, new Vector3(2.3f, 2.2f, 1.6f));
-        foreach (var w in frame.Works) if (w.Plan == "well" && w.Standing > 0) Put(w.Place.At, w.Place.Facing, new Vector3(1.7f, 2, 1.7f));
+        foreach (var w in frame.Works) if (w.Plan == "well" && w.Standing > 0) Put(w.Place.At, w.Place.Facing, new Vector3(1.7f, 2, 1.7f)); else if (w.Plan == "notice_board" && w.Standing > 0) Put(w.Place.At, w.Place.Facing, new Vector3(1.8f, 2.2f, 0.4f));
         // A palisade stops whoever is on foot once its stakes stand breast high, and so do the posts of its gates; the gateway between them is open.
         // It is laid in short lengths, so that the one length somebody is standing in when it goes up can be left out and they can step clear;
         // leaning on it from outside leaves nothing out.

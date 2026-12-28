@@ -240,7 +240,9 @@ public class Passes
         var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); var ann = r.Settle(100); var bob = r.Settle(0);
         var g = r.Souls.First(p => p is { Alive: true, Clan: < 0, Family: >= 0 } && p.Years(r.Day) > 20 && !(r.PersonOf(ann) is { Family: >= 0 } a && r.Families[a.Family].Place == r.Families[p.Family].Place)); var place = r.Places[r.Families[g.Family].Place];
         var calling = typeof(Soul).GetMember("Calling")[0]; if (calling is System.Reflection.PropertyInfo prop) prop.SetValue(g, Job.Guard); else ((System.Reflection.FieldInfo)calling).SetValue(g, Job.Guard);
-        Assert.Null(r.TollAsked(ann, g.Id)); place.Dread = 0.9; Assert.Equal(Realm.Toll, r.TollAsked(ann, g.Id)); ann.Take(Ware.Bread, 50); Assert.Equal(Realm.Toll + 10, r.TollAsked(ann, g.Id)); ann.Spend(Ware.Bread, 50);
+        Assert.Null(r.TollAsked(ann, g.Id)); Assert.Null(r.PostOf(place, g.Id)); place.Dread = 0.9; Assert.Equal(Realm.Toll, r.TollAsked(ann, g.Id));
+        // Its guards stand post where the road comes in, past the last houses.
+        Assert.True(r.PostOf(place, g.Id) is { } post && Map.Distance(post.At, place.Centre) > 10 && Map.Distance(post.Looks, place.Centre) > Map.Distance(post.At, place.Centre)); ann.Take(Ware.Bread, 50); Assert.Equal(Realm.Toll + 10, r.TollAsked(ann, g.Id)); ann.Spend(Ware.Bread, 50);
         Assert.Empty(r.RulesFor(ann, r.Families[r.Souls.First(p => p is { Alive: true, Family: >= 0 } && r.Families[p.Family].Place != place.Id).Family].Place)); Assert.Equal(4, r.RulesFor(ann, place.Id).Count);
         // Paid for, the pass is good and she is left alone for the day.
         long had = r.Families[g.Family].Coins; Assert.True(r.BuyPass(ann, g.Id).Done); Assert.Equal(100 - Realm.Toll, ann.Coins); Assert.Equal(had + Realm.Toll, r.Families[g.Family].Coins); var pass = r.PassFor(ann, place.Id)!; Assert.False(pass.Forged);
@@ -279,5 +281,40 @@ public class TradesNobodyGives
             if (look.Done) { found++; Assert.True(c.Clue || r.Wrongs.Any(x => x.Clue)); Assert.True(finder.Coins >= had); }
         }
         Assert.True(days > 0); Assert.True(found > 0, "of forty looks one finds something"); Assert.Equal(found, finder.Findings); Assert.Equal(found, r.CluesFound);
+    }
+}
+
+public class Posts
+{
+    [Fact]
+    public void AFrightenedPlaceWithAGuardPutsUpABoardThatHoldsPapers()
+    {
+        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3, Trolls = false })); var r = frames.Realm; var ann = r.Settle(100); ann.Take(Ware.Cloth, 1);
+        var g = r.Souls.First(p => p is { Alive: true, Clan: < 0, Family: >= 0 } && p.Years(r.Day) > 20); var place = r.Places[r.Families[g.Family].Place];
+        var calling = typeof(Soul).GetMember("Calling")[0]; void Posted() { if (calling is System.Reflection.PropertyInfo prop) prop.SetValue(g, Job.Guard); else ((System.Reflection.FieldInfo)calling).SetValue(g, Job.Guard); place.Dread = 0.9; }
+        Assert.Empty(r.RulesPosted(place.Id)); Assert.Null(r.BoardBy(place.Centre, 6));
+        for (int day = 0; day < 6 && r.BoardBy(place.Centre, 6) == null; day++) { Posted(); place.Treasury += 500; frames.Skip(24); }
+        Posted(); var board = r.BoardBy(place.Centre, 6); Assert.NotNull(board); Assert.True(r.RulesPosted(place.Id).Count >= 3, "no rules on the board");
+        // Whoever comes by may pin a paper up, and anybody may take it down again.
+        r.Write(ann, "Lost: one grey mare.", null); int paper = Assert.Single(ann.Papers).Id;
+        Assert.False(r.Pin(ann, null, paper)); Assert.True(r.Pin(ann, board, paper)); Assert.Empty(ann.Papers); Assert.Single(board!.Pinned);
+        // What hangs there is kept with the land.
+        var back = Keeping.Read(Keeping.Write(new Kept { Land = frames, You = ann })).Land.Realm; Assert.Equal("Lost: one grey mare.", Assert.Single(back.BoardBy(place.Centre, 6)!.Pinned).Text);
+        var bob = r.Settle(0); Assert.True(r.Unpin(bob, board, paper)); Assert.Empty(board.Pinned); Assert.Single(bob.Papers);
+    }
+
+    [Fact]
+    public void AGuardOfAFrightenedPlaceStandsOnTheRoadIn()
+    {
+        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3, Trolls = false })); var r = frames.Realm; foreach (var s in r.Places) s.Dread = 0.9;
+        var calling = typeof(Soul).GetMember("Calling")[0]; foreach (var g in r.Souls.Where(p => p is { Alive: true, Clan: < 0, Family: >= 0 } && p.Years(r.Day) > 20).GroupBy(p => r.Families[p.Family].Place).Select(x => x.First())) { if (calling is System.Reflection.PropertyInfo prop) prop.SetValue(g, Job.Guard); else ((System.Reflection.FieldInfo)calling).SetValue(g, Job.Guard); }
+        int stood = 0;
+        // Wherever a guard is at work at one in the afternoon, it is at their post and not in the middle of the place.
+        for (int day = 0; day < 4 && stood == 0; day++)
+        {
+            frames.Skip(24); while (frames.Next().Hour != 13) { }
+            foreach (var p in r.Souls) if (p is { Alive: true, Family: >= 0, Acting: Job.Guard, Doing: Doing.Work } && r.PostOf(r.Places[r.Families[p.Family].Place], p.Id) is { } post && frames.Where(p.Id, 0.5) is { Indoors: false } at && Map.Distance(at.At, post.At) < 3) stood++;
+        }
+        Assert.True(stood > 0, "no guard stood post: " + string.Join("; ", r.Souls.Where(p => p is { Alive: true, Family: >= 0 } && (p.Acting == Job.Guard || p.Calling == Job.Guard)).Take(6).Select(p => $"{p.Calling}/{p.Acting}/{p.Doing} post {r.PostOf(r.Places[r.Families[p.Family].Place], p.Id)?.At} at {frames.Where(p.Id, 0.5)}")) + $" places {r.Places.Count(x => x.Living)} day {r.Day}");
     }
 }

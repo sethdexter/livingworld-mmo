@@ -140,6 +140,23 @@ public sealed partial class Realm
     /// <summary>How afraid a place must be before strangers are sent off its streets at night, and the hours that covers.</summary>
     public const double CurfewAbove = 0.7; public static bool AfterDark(double hour) => hour >= 22 || hour < 5;
     /// <summary>Whether that guard would send them indoors just now: a very frightened place, at night, somebody not of it, not already dealt with tonight.</summary>
+    /// <summary>For trying things out and for pictures, and given by a host only when it is started with --outfit: a bow and a long bow, arrows, mail, cloth for paper and a dose of poison.</summary>
+    public void Outfit(Settler who) { who.Gain(Arm.Bow); who.Gain(Arm.Longbow); who.Arrows += 24; PutOn(who, Armour.Mail, 0); who.Take(Ware.Cloth, 3); who.Doses++; who.Touch(); }
+
+    /// <summary>Whether this guard keeps the night watch these days and sleeps by day: two in five do, by turns of six days.</summary>
+    public bool NightWatch(Soul p, int day) => p.Doing == Doing.Work && p.Acting == Job.Guard && Own(p.Seed, day / 6, 89) < 0.4;
+
+    /// <summary>Where a guard of a place afraid of strangers stands post: on the road to one of its two nearest neighbours, just past the last houses, looking out. Null where nobody fears strangers or no road leads anywhere.</summary>
+    public (Point At, Point Looks)? PostOf(Settlement s, int guard)
+    {
+        if (FearOfStrangers(s) <= AsksPassesAbove) return null;
+        // Behind a palisade the way in is a gate: just outside it and to one side, so that the gateway stays open.
+        if (s.Wall is { Gates.Count: > 0 } wall) { var g = wall.Gates[guard % wall.Gates.Count]; var by = new Point(g.At.X + 1.2 * Math.Cos(g.Facing) + 1.8 * Math.Cos(g.Facing + Math.PI / 2), g.At.Y + 1.2 * Math.Sin(g.Facing) + 1.8 * Math.Sin(g.Facing + Math.PI / 2)); return (by, new(by.X + 12 * Math.Cos(g.Facing), by.Y + 12 * Math.Sin(g.Facing))); }
+        var others = Places.Where(o => o != s && o.Living).OrderBy(o => Map.Distance(o.Centre, s.Centre)).Take(2).ToList(); if (others.Count == 0) return null;
+        var path = Way(s.Centre, others[guard % others.Count].Centre, s); double out_ = Math.Min(TownPlan.Length(path), s.Streets.Reach + 8);
+        return (TownPlan.Along(path, out_), TownPlan.Along(path, Math.Min(TownPlan.Length(path), out_ + 12)));
+    }
+
     public bool Curfew(Settler who, int guard, double hour) => AfterDark(hour) && _settlers.Contains(who) && guard >= 0 && guard < Souls.Count && Souls[guard] is { Alive: true, Calling: Job.Guard, Family: >= 0 } g && Families[g.Family].Place is var place && FearOfStrangers(Places[place]) > CurfewAbove && !OfThePlace(who, place) && !(who.CurfewSeen == NightOf(hour) && who.CurfewSeenAt == place + 1);
     /// <summary>One night is one night across midnight: the small hours belong to the evening before.</summary>
     int NightOf(double hour) => Day + (hour < 5 ? 1 : 2);
