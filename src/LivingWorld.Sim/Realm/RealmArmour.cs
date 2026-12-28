@@ -15,6 +15,8 @@ public sealed partial class Settler
     /// <summary>What they wear against blows, and how many it will still take before it must be mended.</summary>
     public Armour Armour { get; internal set; }
     public int ArmourLeft { get; internal set; }
+    /// <summary>Arrows in their quiver. shortcut: a count on the person, not a ware, so they cannot be sold or stored; make them a ware when kept lands can take a new one.</summary>
+    public int Arrows { get; internal set; }
     /// <summary>The wound on them: whether it still bleeds, and whether a broken bone is splinted.</summary>
     public Wound Sore { get; internal set; }
     public bool Bleeds { get; internal set; }
@@ -32,6 +34,8 @@ public sealed partial class Realm
     /// <summary>The wound a weapon leaves on whoever it puts down.</summary>
     public static Wound Leaves(Arm arm) => arm is Arm.Maul or Arm.Hammer or Arm.None ? Wound.Break : Wound.Cut;
 
+    public const int Sheaf = 12;
+    public void Looses(Settler who) { if (who.Arrows > 0) { who.Arrows--; who.Touch(); } }
     /// <summary>A blow lands on them. True if their armour took it: it is the worse for that, and they are bruised and no more.</summary>
     public bool ArmourTakes(Settler who) { if (who.ArmourLeft <= 0) return false; who.ArmourLeft--; who.Touch(); return true; }
     /// <summary>Puts on what they made. Badly made, it takes a blow fewer.</summary>
@@ -57,7 +61,7 @@ public sealed partial class Realm
     /// <summary>What they can tell of their own body and what they wear.</summary>
     public string? BodyInWords(Settler who)
     {
-        var said = new List<string>(); int left = WoundLeft(who);
+        var said = new List<string>(); int left = WoundLeft(who); if (who.Arrows > 0 || who.Owns(Arm.Bow) || who.Owns(Arm.Longbow)) said.Add(who.Arrows == 0 ? "Your quiver is empty." : $"You carry {who.Arrows} {(who.Arrows == 1 ? "arrow" : "arrows")}.");
         if (who.Armour != Armour.None) said.Add($"You wear {Named(who.Armour)}. " + (who.ArmourLeft == 0 ? "It is beaten out of use until it is mended." : $"It will take {who.ArmourLeft} more {(who.ArmourLeft == 1 ? "blow" : "blows")} before it must be mended."));
         if (left > 0) said.Add(who.Sore switch { Wound.Cut => who.Bleeds ? "You have a cut that is still bleeding. Bind it with herbs, or it will be the end of you." : $"Your cut is bound. It wants {left} more {(left == 1 ? "day" : "days")}.", Wound.Break => who.Splinted ? $"Your broken bone is splinted. It wants {left} more {(left == 1 ? "day" : "days")} of rest." : $"You have a broken bone, {left} days from mended. A plank and a binding of herbs would splint it.", _ => $"You carry a wound for {left} more {(left == 1 ? "day" : "days")}. Herbs bound on it shorten that." } + " Struck down again before it heals, you might not get up.");
         return said.Count == 0 ? null : string.Join("\n", said);

@@ -208,7 +208,9 @@ public class SharedFights
     {
         var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; typeof(Settler).GetMethod("Gain", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public, new[] { typeof(Arm) })!.Invoke(ann, new object[] { Arm.Longbow });
         Until(host, both, () => { if (a.Stands.Arm != Arm.Longbow) a.Do("arm"); return a.Stands.Arm == Arm.Longbow; }, 6); Assert.Equal(Arm.Longbow, a.Stands.Arm); Place(host, b, new(a.At.X + 6, a.At.Y)); Until(host, both, () => false, 0.5);
-        int arrows = 0, was = bob.Health; Assert.True(Until(host, both, () => { a.Strike(0); if (bob.Health < was) { arrows++; was = bob.Health; } return bob.Health <= 0; }, 20)); Assert.Equal(2, arrows);
+        // With an empty quiver nothing flies. With one arrow, one does.
+        a.Strike(0); Until(host, both, () => false, 2.5); Assert.Equal(100, bob.Health); typeof(Settler).GetProperty("Arrows")!.SetValue(ann, 2);
+        int arrows = 0, was = bob.Health; Assert.True(Until(host, both, () => { a.Strike(0); if (bob.Health < was) { arrows++; was = bob.Health; } return bob.Health <= 0; }, 20)); Assert.Equal(2, arrows); Assert.Equal(0, ann.Arrows);
     }
 
     static void Wear(Settler who, int blows) { typeof(Settler).GetProperty("Armour")!.SetValue(who, (Armour)blows); typeof(Settler).GetProperty("ArmourLeft")!.SetValue(who, blows); }
