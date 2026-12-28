@@ -133,11 +133,13 @@ public sealed partial class Realm
     /// <summary>How afraid a place must be before strangers are sent off its streets at night, and the hours that covers.</summary>
     public const double CurfewAbove = 0.7; public static bool AfterDark(double hour) => hour >= 22 || hour < 5;
     /// <summary>Whether that guard would send them indoors just now: a very frightened place, at night, somebody not of it, not already dealt with tonight.</summary>
-    public bool Curfew(Settler who, int guard, double hour) => AfterDark(hour) && _settlers.Contains(who) && guard >= 0 && guard < Souls.Count && Souls[guard] is { Alive: true, Calling: Job.Guard, Family: >= 0 } g && Families[g.Family].Place is var place && FearOfStrangers(Places[place]) > CurfewAbove && !OfThePlace(who, place) && !(who.CurfewSeen == Day + 1 && who.CurfewSeenAt == place + 1);
+    public bool Curfew(Settler who, int guard, double hour) => AfterDark(hour) && _settlers.Contains(who) && guard >= 0 && guard < Souls.Count && Souls[guard] is { Alive: true, Calling: Job.Guard, Family: >= 0 } g && Families[g.Family].Place is var place && FearOfStrangers(Places[place]) > CurfewAbove && !OfThePlace(who, place) && !(who.CurfewSeen == NightOf(hour) && who.CurfewSeenAt == place + 1);
+    /// <summary>One night is one night across midnight: the small hours belong to the evening before.</summary>
+    int NightOf(double hour) => Day + (hour < 5 ? 1 : 2);
     /// <summary>They were told, and are still out. It is held against them, once a night.</summary>
     public Spell OutAfterDark(Settler who, int guard, double hour)
     {
-        if (!Curfew(who, guard, hour)) return new(true, ""); who.CurfewSeen = Day + 1; who.CurfewSeenAt = Families[Souls[guard].Family].Place + 1;
+        if (!Curfew(who, guard, hour)) return new(true, ""); who.CurfewSeen = NightOf(hour); who.CurfewSeenAt = Families[Souls[guard].Family].Place + 1;
         Wronged(CrimeKind.Rule, who, guard, 0, 0, 0, new List<int> { guard }); return new(false, "You were told. That will be held against you.");
     }
     /// <summary>The newest pass they carry for a place that has not run out.</summary>
