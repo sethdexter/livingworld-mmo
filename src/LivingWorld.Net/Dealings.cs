@@ -271,6 +271,7 @@ sealed partial class Dealings
         lines.Add(new((lets ? "They may build on your houses, and take down what they put up themselves." : "You could let them build on your houses. They pay for what they put up, and can take down nothing of yours. Rent for the ground is yours to pay.") + (letsMe ? " You may build on theirs." : ""), new Knob($"{(lets ? "nohelp" : "help")}:{id}", lets ? "No more" : "Let them build", true)));
         if (_realm.PersonOf(Me) is { Spouse: < 0 } single && single.Years(_realm.Day) >= World.OfAge && _realm.PersonOf(them.Me) is { Spouse: < 0 } free && free.Woman != single.Woman && free.Years(_realm.Day) >= World.OfAge) lines.Add(new(them.Me.Asked == Me ? "They have asked you to marry them." : Me.Asked == them.Me ? "You have asked them to marry you." : "You are both free to marry.", new Knob($"wedthem:{id}", them.Me.Asked == Me ? "Say yes" : "Ask them to marry you", Me.Asked != them.Me)));
         lines.Add(new(Me.Heir == them.Me ? "Your will names them: what you own is theirs when you die." : "You could name them in your will. What you own would be theirs when you die; what you carry lies where you fall.", new Knob($"will:{id}", Me.Heir == them.Me ? "Strike them from your will" : "Name them in your will", true)));
+        if (them.Bound) lines.Add(new("They are bound hand and foot.", new Knob($"loose:{id}", "Cut them loose", true)));
         if (Behind(them)) lines.Add(new("Their back is to you, and their purse hangs at their belt.", new Knob($"pick:{id}", "Try for their purse", true)));
         PeaceRows(lines, id, them);
         return new("Somebody stands before you", "", lines.ToArray(), BoxWith(them));
@@ -416,6 +417,7 @@ sealed partial class Dealings
             case "wed": _word = _realm.Propose(Me, N(1)); Open(""); break;
             case "wedthem": if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is { } dear) { _word = _realm.ProposeTo(Me, dear.Me); dear.Say(_realm.PersonOf(Me)?.Spouse >= 0 ? "You are married, and keep house together." : "Somebody has asked you to marry them."); } break;
             case "mendarmour": _word = _realm.MendArmour(Me, At); break;
+            case "loose": _word = Frees(N(1)); Open(""); break;
             case "pick": Lift(N(1)); Open(""); break;
             case "doff": _word = _realm.Doff(Me, At); break;
             case "nowill": _realm.Wills(Me, null); _word = "Your will names nobody now."; break;

@@ -363,6 +363,12 @@ public sealed partial class Host
         g.Brawl.Tied = true; g.Deals.Say("Somebody binds your hands and feet."); bool fair = Recently(victim, by.Deals.Me);
         return "You bind them hand and foot. It will hold a few minutes after they come round." + (fair ? "" : " " + Realm.Wronged(CrimeKind.Blows, by.Deals.Me, victim, by.At, 0, by.Deals.Saw()).Say);
     }
+    /// <summary>Anybody near can cut somebody loose who is bound.</summary>
+    string CutsLoose(Guest by, int id)
+    {
+        if (_guests.Values.FirstOrDefault(o => o.Id == id) is not { } g || g == by || !g.Brawl.Roped || g.Brawl.HeldUntil <= _time || Map.Distance(g.At, by.At) > Realm.HandsReach) return "They are not bound.";
+        g.Brawl.HeldUntil = 0; g.Brawl.Roped = false; Tell(g, Blow.Freed); g.Deals.Say("Somebody cuts you loose."); return "You cut them loose.";
+    }
     string Finish(Guest by, Settler victim)
     {
         var g = _guests.Values.FirstOrDefault(o => o.Deals.Me == victim); if (g == null || g == by || g.Brawl.LaidBy == null || g.Brawl.DownAt < 0 || Map.Distance(g.At, by.At) > Realm.HandsReach * 2) return "They are gone.";

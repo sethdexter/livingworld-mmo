@@ -17,7 +17,9 @@ sealed partial class Dealings
     /// <summary>How much slower they go just now for an arrow that struck them. The host sets it and takes it off again.</summary>
     public double Slowed;
     /// <summary>The finishing blow is the host's to deal. Returns what to tell whoever gave it. And a word for somebody else who plays.</summary>
-    public Func<Settler, string> Finishes = _ => "They are gone.", Binds = _ => "They are gone."; public Action<Settler, string> TellsThem = (_, _) => { };
+    public Func<Settler, string> Finishes = _ => "They are gone.", Binds = _ => "They are gone.";
+    /// <summary>Whether they stand bound just now, as the host last said, and the host's cutting loose of somebody by their number.</summary>
+    public bool Bound; public Func<int, string> Frees = _ => "They are not bound."; public Action<Settler, string> TellsThem = (_, _) => { };
     (Settler Who, Point At, bool Fair)? Felled(int id) => id >= 0 && id < _realm.Settlers.Count ? Fallen.Where(f => f.Who == _realm.Settlers[id] && f.Who != Me && Map.Distance(f.At, At) < PersonReach + 1).Select(f => ((Settler, Point, bool)?)f).FirstOrDefault() : null;
 
     Sheet DownPage(int id, Settler s) => new("Somebody struck down", "They lie at your feet and cannot fight. They can crawl, call out and plead. Left alone they come round in a minute or two.", new Line[]

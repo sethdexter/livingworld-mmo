@@ -34,7 +34,7 @@ public sealed partial class Host
         int self = Realm.Settlers.ToList().IndexOf(who); var guest = new Guest { Peer = peer, Line = _knocked[peer].Line!, Id = id, Who = self, At = at, Secret = secret, Deals = new Dealings(_frames, who) { Yards = _yards, Who = self }, Brawl = new Brawl { Fray = new Fray(who) { Winds = true }, HeldUntil = stocks > 0 ? _time + stocks : 0 } };
         guest.Deals.Roams = RoamsAt; guest.Deals.ShutIn = () => ShutIn(guest); guest.Deals.ClimbOut = () => ClimbOut(guest); guest.Deals.Demand = id => Demand(guest, id);
         guest.Deals.Free = _o.FreeBuilding; guest.Deals.Standing = (p, yard) => YardFor(guest, yard) is var y && y.Lots.Refusal(Aimed(y, p)) != null; guest.Deals.PutUp = (p, yard) => PutUp(guest, YardFor(guest, yard), new(Hand.Put, yard, Array.IndexOf(Yards.Names, p.Piece), p.X, p.Z, p.Floor, p.Turns));
-        guest.Deals.Stirred = sleeper => Stirs(guest, sleeper); guest.Deals.Finishes = victim => Finish(guest, victim); guest.Deals.Binds = victim => Ties(guest, victim); guest.Deals.TellsThem = (who, text) => _guests.Values.FirstOrDefault(o => o.Deals.Me == who)?.Deals.Say(text); if (woke != "") guest.Deals.Say(woke); return guest;
+        guest.Deals.Stirred = sleeper => Stirs(guest, sleeper); guest.Deals.Finishes = victim => Finish(guest, victim); guest.Deals.Binds = victim => Ties(guest, victim); guest.Deals.Frees = id => CutsLoose(guest, id); guest.Deals.TellsThem = (who, text) => _guests.Values.FirstOrDefault(o => o.Deals.Me == who)?.Deals.Say(text); if (woke != "") guest.Deals.Say(woke); return guest;
     }
 
     /// <summary>What is left of a day in the stocks is waited out in the land, not away from it. A game whose line broke hears as well that they are free, if the last it knew was otherwise.</summary>
@@ -94,7 +94,7 @@ public sealed partial class Host
             if (look) _seenAt = _time;
             if (_time >= _thingsAt + 1) { _thingsAt = _time; PulledApart(); LayOut(); Watches(); }
             if (_time >= _spokeAt + 4) { _spokeAt = _time; VillagersSpeak(); }
-            foreach (var g in _guests.Values) { g.Deals.At = g.At; g.Deals.Facing = g.Facing; g.Deals.Up = g.Up; g.Deals.Near = _guests.Values.Where(o => o != g && !o.Brawl.Rooted(_time) && Map.Distance(o.At, g.At) < Realm.HandsReach).Select(o => (o.Id, o.Deals)).ToList(); g.Deals.Asleep = AsleepBy(g); g.Deals.Fallen = _guests.Values.Where(o => o != g && o.Brawl is { LaidBy: not null, DownAt: >= 0 } && Map.Distance(o.At, g.At) < Realm.HandsReach * 2).Select(o => (o.Deals.Me, o.At, Recently(o.Deals.Me, g.Deals.Me))).ToList(); }
+            foreach (var g in _guests.Values) { g.Deals.Bound = g.Brawl.Roped && g.Brawl.HeldUntil > _time && g.Brawl.DownAt < 0; g.Deals.At = g.At; g.Deals.Facing = g.Facing; g.Deals.Up = g.Up; g.Deals.Near = _guests.Values.Where(o => o != g && (!o.Brawl.Rooted(_time) || o.Brawl.Roped && o.Brawl.DownAt < 0) && Map.Distance(o.At, g.At) < Realm.HandsReach).Select(o => (o.Id, o.Deals)).ToList(); g.Deals.Asleep = AsleepBy(g); g.Deals.Fallen = _guests.Values.Where(o => o != g && o.Brawl is { LaidBy: not null, DownAt: >= 0 } && Map.Distance(o.At, g.At) < Realm.HandsReach * 2).Select(o => (o.Deals.Me, o.At, Recently(o.Deals.Me, g.Deals.Me))).ToList(); }
             foreach (var g in _guests.Values)
             {
                 var d = g.Deals; d.At = g.At; d.Now = _now; d.Part = _part; d.InHand = g.Brawl.Arm; Build(g); bool did = g.Wants.Count > 0; if (!did && !look) continue;
