@@ -258,6 +258,8 @@ public sealed partial class Host : IDisposable
                 string text = from.GetString(Protocol.SayAtMost * 2).Trim(); if (text.Length == 0 || text.Length > Protocol.SayAtMost || g.Says < 1) return; g.Says--;
                 text = new string(text.Where(c => !char.IsControl(c)).ToArray());
                 // "/w" before it is a whisper and "/y" a yell. Each carries its own way, and a wall between lets through half of it at half the distance.
+                // "/write" before it is not said at all: it is written down, on a sheet, and is a paper in the writer's pack.
+                if (text.StartsWith("/write ")) { g.Deals.Wrote(text[7..]); return; }
                 int loud = 1; if (text.StartsWith("/w ")) { loud = 0; text = text[3..].Trim(); } else if (text.StartsWith("/y ")) { loud = 2; text = text[3..].Trim(); } if (text.Length == 0) return;
                 foreach (var o in _guests.Values)
                 {

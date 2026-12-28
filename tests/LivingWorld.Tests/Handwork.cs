@@ -179,6 +179,23 @@ public class CluesLeftBehind
     }
 }
 
+public class Papers
+{
+    /// <summary>A paper is a thing: written, read by whoever holds it, handed on, copied in another's hand by one who has a true one, and fallen with whoever carried it.</summary>
+    [Fact]
+    public void APaperIsWrittenHandedOnCopiedAndFallsWithItsBearer()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); var ann = r.Settle(0); var bob = r.Settle(0); Assert.False(r.Write(ann, "Bearer may take two sacks.").Done); ann.Take(Ware.Cloth, 1); Assert.True(r.Write(ann, "Bearer may take [two] sacks.").Done);
+        var slip = ann.Papers.Single(); Assert.DoesNotContain("[", slip.Text); Assert.False(slip.Forged); Assert.Contains("your own hand", r.Reads(ann, slip)); Assert.True(r.HandPaper(ann, bob, slip.Id)); Assert.Empty(ann.Papers); Assert.DoesNotContain("your own hand", r.Reads(bob, slip));
+        // With a true paper of hers to copy from, he writes another in her hand. She knows it is not hers; a practised reader sees it, a green one does not.
+        Assert.False(r.Write(bob, "Bearer may take ten sacks.", new Paper()).Done); bob.Take(Ware.Cloth, 1); Assert.True(r.Write(bob, "Bearer may take ten sacks.", slip).Done); var fake = bob.Papers.Last(); Assert.True(fake.Forged); Assert.True(r.SeesThrough(ann, fake)); Assert.False(r.SeesThrough(r.Settle(0), fake)); Assert.False(r.SeesThrough(ann, slip));
+        // What he carried lies where he fell, papers and all, for whoever picks it up.
+        Assert.True(r.TearUp(bob, slip.Id)); var heap = r.Fall(bob, new Point(0, 0), Falls.Everything, true)!; Assert.Empty(bob.Papers); Assert.Contains("paper", r.PickUp(ann, heap).What); Assert.Same(fake, ann.Papers.Single());
+        // A kept land keeps its papers, and goes on numbering them.
+        var back = Keeping.Read(Keeping.Write(new Kept { Land = new RealmFrames(r), You = ann })); var kept = back.You!.Papers.Single(); Assert.Equal(fake.Text, kept.Text); Assert.True(kept.Forged); back.You.Take(Ware.Cloth, 1); Assert.True(back.Land.Realm.Write(back.You, "More.").Done); Assert.True(back.You.Papers.Last().Id > kept.Id);
+    }
+}
+
 public class SightAndHearing
 {
     /// <summary>Somebody out of doors sees what is in front of them and only hears what is behind; going low and slow is heard from less far, running from farther.</summary>

@@ -63,6 +63,15 @@ sealed partial class Dealings
     public string? Word() { string w = $"{_news}\n{_word}".Trim(); _news = _word = ""; return w == "" ? null : w; }
     /// <summary>News for them. It is kept apart from the answer to what they do themselves, which may come in the same moment and must not take its place.</summary>
     public void Say(string word) => _news = _news == "" ? word : _news + " " + word;
+    /// <summary>The paper whose hand the next thing written is to be in, by its number; 0 is their own hand.</summary>
+    int _copying;
+    /// <summary>They write a paper: what was typed after "/write".</summary>
+    public void Wrote(string text) { Say(_realm.Write(Me, text, _copying == 0 ? null : Me.Papers.FirstOrDefault(p => p.Id == _copying) ?? new Paper()).Say); _copying = 0; }
+    void PaperRows(List<Line> lines)
+    {
+        lines.Add(new(Faint(Me.Papers.Count == 0 ? "You carry no papers. Type /write and then the words to write one; it takes a length of cloth for the sheet." : "Papers you carry. Type /write and then the words to write another.")));
+        foreach (var p in Me.Papers) lines.Add(new(_realm.Reads(Me, p), new Knob($"tear:{p.Id}", "Tear it up", true), new Knob($"copyhand:{p.Id}", _copying == p.Id ? "The next you write is in this hand" : "Write the next in this hand", !p.Forged && p.Hand != _realm.Settlers.ToList().IndexOf(Me) && _copying != p.Id)));
+    }
     /// <summary>Gives up what they were busy with.</summary>
     public void Stop() => _busy = Busy.None;
     /// <summary>The other players within reach of a hand. Set before each call.</summary>
@@ -271,6 +280,7 @@ sealed partial class Dealings
         lines.Add(new((lets ? "They may build on your houses, and take down what they put up themselves." : "You could let them build on your houses. They pay for what they put up, and can take down nothing of yours. Rent for the ground is yours to pay.") + (letsMe ? " You may build on theirs." : ""), new Knob($"{(lets ? "nohelp" : "help")}:{id}", lets ? "No more" : "Let them build", true)));
         if (_realm.PersonOf(Me) is { Spouse: < 0 } single && single.Years(_realm.Day) >= World.OfAge && _realm.PersonOf(them.Me) is { Spouse: < 0 } free && free.Woman != single.Woman && free.Years(_realm.Day) >= World.OfAge) lines.Add(new(them.Me.Asked == Me ? "They have asked you to marry them." : Me.Asked == them.Me ? "You have asked them to marry you." : "You are both free to marry.", new Knob($"wedthem:{id}", them.Me.Asked == Me ? "Say yes" : "Ask them to marry you", Me.Asked != them.Me)));
         lines.Add(new(Me.Heir == them.Me ? "Your will names them: what you own is theirs when you die." : "You could name them in your will. What you own would be theirs when you die; what you carry lies where you fall.", new Knob($"will:{id}", Me.Heir == them.Me ? "Strike them from your will" : "Name them in your will", true)));
+        if (Me.Papers.Count > 0) lines.Add(new("You could hand them a paper.", Me.Papers.Take(6).Select(p => new Knob($"givepaper:{id}:{p.Id}", $"Hand over \u201c{(p.Text.Length > 24 ? p.Text[..24] + "..." : p.Text)}\u201d", true)).ToArray()));
         if (Me.Doses > 0 && Behind(them)) lines.Add(new("Their back is to you. A dose could go into what they carry to eat.", new Knob($"dose:{id}", "Slip them the poison", true)));
         if (them.Bound) lines.Add(new("They are bound hand and foot.", new Knob($"loose:{id}", "Cut them loose", true)));
         if (Behind(them)) lines.Add(new("Their back is to you, and their purse hangs at their belt.", new Knob($"pick:{id}", "Try for their purse", true)));
@@ -346,7 +356,7 @@ sealed partial class Dealings
         if (_realm.BodyInWords(Me) is { } body) lines.Add(new(body, new Knob("bind", "Bind it with herbs", (_realm.WoundLeft(Me) > 0 || Me.Poisoned && Me.PoisonedNights > 0) && Me.Has(Ware.Herb) > 0)));
         if (Me.Keys.Count > 0) lines.Add(new($"You carry {(Me.Keys.Count == 1 ? "a key" : $"{Me.Keys.Count} keys")}: to {string.Join(", to ", Me.Keys.Select(k => _realm.KeyTo(Me, k)))}. A lock opens to whoever holds its key. Whoever robs you asleep or dead has them."));
         if (ShutIn()) lines.Add(new("[color=#d08770]You are shut in: there is no way out of here on foot.[/color] With some scraping you could get over the wall.", new Knob("climbout", "Climb out", true)));
-        WearRows(lines, true); RuinRows(lines); lines.Add(Guise()); if (Me.Has(Ware.Herb) >= Realm.PoisonHerbs) lines.Add(new(Faint("Herbs steeped strong make a dose of poison."), new Knob("brewpoison", "Steep a dose", true))); lines.Add(new(Me.PassesFor > 0 && Me.PassesFor <= _realm.Souls.Count ? $"You are dressed as {_realm.Souls[Me.PassesFor - 1].Name}, and are taken for them while your hands are empty. Their own household is not fooled." : Me.DressedAs != Job.None ? $"You are dressed as a {Me.DressedAs.ToString().ToLowerInvariant()}, and are taken for one while your hands are empty." : "A set of clothes can be made over to pass as a kind of person.", Realm.Guises.Select(k => new Knob($"dressas:{(int)k}", $"As a {k.ToString().ToLowerInvariant()}", Me.Has(Ware.Clothes) > 0 && Me.DressedAs != k)).ToArray())); WrongRows(lines);
+        WearRows(lines, true); RuinRows(lines); lines.Add(Guise()); PaperRows(lines); if (Me.Has(Ware.Herb) >= Realm.PoisonHerbs) lines.Add(new(Faint("Herbs steeped strong make a dose of poison."), new Knob("brewpoison", "Steep a dose", true))); lines.Add(new(Me.PassesFor > 0 && Me.PassesFor <= _realm.Souls.Count ? $"You are dressed as {_realm.Souls[Me.PassesFor - 1].Name}, and are taken for them while your hands are empty. Their own household is not fooled." : Me.DressedAs != Job.None ? $"You are dressed as a {Me.DressedAs.ToString().ToLowerInvariant()}, and are taken for one while your hands are empty." : "A set of clothes can be made over to pass as a kind of person.", Realm.Guises.Select(k => new Knob($"dressas:{(int)k}", $"As a {k.ToString().ToLowerInvariant()}", Me.Has(Ware.Clothes) > 0 && Me.DressedAs != k)).ToArray())); WrongRows(lines);
         StoneRows(lines);
         DoorRows(lines, true); CheerRows(lines); FireRows(lines);
         if (Nearest() is Own.Bed or Own.Bar) { HomeRows(lines); ChestRows(lines); } else { ChestRows(lines); HomeRows(lines); }
@@ -420,6 +430,9 @@ sealed partial class Dealings
             case "wed": _word = _realm.Propose(Me, N(1)); Open(""); break;
             case "wedthem": if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is { } dear) { _word = _realm.ProposeTo(Me, dear.Me); dear.Say(_realm.PersonOf(Me)?.Spouse >= 0 ? "You are married, and keep house together." : "Somebody has asked you to marry them."); } break;
             case "mendarmour": _word = _realm.MendArmour(Me, At); break;
+            case "tear": _word = _realm.TearUp(Me, N(1)) ? "You tear it up." : "You have no such paper."; break;
+            case "copyhand": _copying = Me.Papers.Any(p => p.Id == N(1)) ? N(1) : 0; _word = _copying == 0 ? "You have no such paper." : "You study the hand. The next paper you write will be in it."; break;
+            case "givepaper": if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is { } taker && _realm.Beside(Me, taker.Me) && _realm.HandPaper(Me, taker.Me, N(2))) { _word = "You hand it over."; taker.Say("You are handed a paper. It is in your pack."); } else _word = "They cannot take it."; Open(""); break;
             case "dose": Slip(N(1)); Open(""); break;
             case "brewpoison": _word = _realm.BrewPoison(Me).Say; break;
             case "loose": _word = Frees(N(1)); Open(""); break;

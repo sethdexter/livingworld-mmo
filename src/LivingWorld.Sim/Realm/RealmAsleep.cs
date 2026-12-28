@@ -62,6 +62,7 @@ public sealed partial class Realm
         }
         // The keys on them go with whatever else leaves the pack.
         if (!purse && from.Keys.Count > 0) { int n = 0; foreach (int k in from.Keys.ToArray()) if (from.DropKey(k)) { by.TakeKey(k); n++; } what += (what == "" ? "" : " and ") + (n == 1 ? "a key" : $"{n} keys"); note(n == 1 ? "A key went from your pack." : $"{n} keys went from your pack."); }
+        if (!purse && from.Papers.Count > 0) { int n = 0; foreach (var p in from.Papers.ToArray()) if (by.Papers.Count < PapersAtMost && from.DropPaper(p)) { by.TakePaper(p); n++; } if (n > 0) { what += (what == "" ? "" : " and ") + (n == 1 ? "a paper" : $"{n} papers"); note(n == 1 ? "A paper went from your pack." : $"{n} papers went from your pack."); } }
         return (what, value);
     }
 
