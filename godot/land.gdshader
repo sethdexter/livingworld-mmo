@@ -10,6 +10,7 @@ uniform vec4 near_box = vec4(0.0);                             // west, south, a
 uniform float span = 16000.0;
 uniform float season = 0.0;
 uniform vec4 eyes = vec4(0.0);                                 // where somebody on foot stands, and how much they need eyes used to the dark
+uniform vec3 sky_on = vec3(0.0);                                // how wet the ground is, how white with frost, and how burnt by a dry summer
 varying vec3 world;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -54,9 +55,14 @@ void fragment() {
 	float road = smoothstep(0.07, 0.42, trodden + (noise(p * 1.7) - 0.5) * 0.16);
 	vec3 earth = vec3(0.3, 0.25, 0.185) * (0.85 + 0.3 * tuft);
 	col = mix(col, earth, road * (1.0 - water) * 0.92);
+	// The weather on it: a dry summer turns the grass to straw, rain darkens the ground and stands in the ruts, and frost lies white.
+	col = mix(col, vec3(0.42, 0.36, 0.2) * (0.75 + 0.5 * tuft), sky_on.z * 0.6 * (1.0 - water) * (1.0 - road));
+	float puddle = sky_on.x * road * (1.0 - water) * smoothstep(0.6, 0.7, noise(p * 0.55 + 3.0));
+	col = mix(col * (1.0 - 0.3 * sky_on.x * (1.0 - water)), vec3(0.3, 0.34, 0.4), puddle * 0.7);
+	col = mix(col, vec3(0.55, 0.62, 0.68), sky_on.y * (1.0 - water) * (0.2 + 0.4 * tuft));
 	// At night the ground close about whoever is on foot can be made out, and past that there is only the dark.
 	if (eyes.w > 0.0) col = max(col, vec3(0.0)) + vec3(0.055, 0.07, 0.065) * (0.6 + 0.8 * tuft) * eyes.w * smoothstep(24.0, 5.0, distance(world.xz, eyes.xz)) * (1.0 - road);
 	ALBEDO = col;
-	ROUGHNESS = mix(0.96, 0.25, water);
+	ROUGHNESS = mix(0.96 - 0.35 * sky_on.x, 0.25, max(water, puddle));
 	SPECULAR = mix(0.2, 0.6, water);
 }

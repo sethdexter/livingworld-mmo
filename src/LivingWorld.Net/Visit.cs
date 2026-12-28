@@ -11,7 +11,7 @@ public sealed class Visit : IDisposable
     readonly Dictionary<long, Frame> _hours = new(); Frame _last = new(); long _hour = -1;
     int _puts, _stepped; readonly List<(Point At, float Up)> _steps = new();
 
-    public int Me { get; private set; } = -1; public Land Land { get; private set; } = null!; public double SecondsPerHour { get; private set; } = 600;
+    public int Me { get; private set; } = -1; public Land Land { get; private set; } = null!; public int Seed { get; private set; } public double SecondsPerHour { get; private set; } = 600;
     /// <summary>Where the server says this player is: on arrival, and whenever it puts them back.</summary>
     public Point At { get; private set; }
     /// <summary>The hour that is on, without its people, and how far through it we are. Null until the first one is here.</summary>
@@ -157,7 +157,7 @@ public sealed class Visit : IDisposable
         {
             case Tells.Welcome:
                 Me = from.GetInt(); Who = from.GetInt(); int seed = from.GetInt(); SecondsPerHour = from.GetFloat(); At = new Point(from.GetFloat(), from.GetFloat()); _hour = from.GetLong(); Part = from.GetFloat();
-                Land = new Land(seed);
+                Land = new Land(Seed = seed);
                 return;
             case Tells.Ground: Protocol.UnpackGround(Land, from.GetRemainingBytesMemory()); return;
             case Tells.Hour:

@@ -25,7 +25,7 @@ public static class Sky
         double veer = (World.Own(seed, year, 304) - 0.5) * 1.6, x = p.X - Goes * hour * Math.Cos(veer), y = p.Y - Goes * hour * Math.Sin(veer), t = hour / 30; int k = (int)Math.Floor(t); double part = t - k;
         double heavy = Mix(Sheet(k), Sheet(k + 1), part * part * (3 - 2 * part)), at = (season switch { 0 => 0.6, 1 => 0.66, 2 => 0.58, _ => 0.62 }) + 0.12 * (1 - kind) + 0.4 * drought;
         double Sheet(int n) => 0.7 * Noise(seed, x / Front, y / Front, n, 305) + 0.3 * Noise(seed, x / 1300, y / 1300, n, 306);
-        double rain = Math.Clamp((heavy - at) / 0.1, 0, 1) * (1 - frost), storm = season == 3 ? 0 : Math.Clamp((heavy - at - 0.27) / 0.03, 0, 1);
+        double rain = Math.Clamp((heavy - at) / 0.1, 0, 1) * (1 - frost), storm = season == 3 ? 0 : Math.Clamp((heavy - at - 0.24) / 0.03, 0, 1);
         return new(rain, Math.Clamp((heavy - at + 0.16) / 0.16, 0, 1) * (1 - 0.8 * frost), storm, frost, drought);
     }
     /// <summary>A clear night freezes: most nights of winter, and now and then one in the first half of spring or at the end of autumn, in one valley and not the next.</summary>
@@ -54,7 +54,7 @@ public sealed partial class Realm
     /// <summary>Whether it rains too hard for anybody to sit out in it.</summary>
     public bool Pours(Point p, int day, double hour) => SkyAt(p, day * 24.0 + hour).Rain > 0.4;
     /// <summary>What part of a sown strip one hard frost kills, of standing corn one storm lays flat, and of a building's timber it spoils.</summary>
-    public const double FrostKills = 0.08, StormFlattens = 0.06, StormTears = 0.003;
+    public const double FrostKills = 0.08, StormFlattens = 0.05, StormTears = 0.003;
     /// <summary>The first and last hour of a day's storm at a spot, or null on a day without one.</summary>
     public (double From, double Until)? StormOn(Point p, int day)
     {
@@ -81,6 +81,10 @@ public sealed partial class Realm
             if (Season == 0 && frost > 0.5) Tell("frost", $"A hard frost at {s.Name} killed part of what was coming up.", 7);
         }
     }
+
+    /// <summary>Whether they are the oldest in their village who works the land or minds beasts: the one who reads the sky for the rest.</summary>
+    public bool ReadsSkies(Soul p) => OnTheLand(p) && Places[Families[p.Family].Place].Families.SelectMany(i => Families[i].Members).Select(i => Souls[i]).Where(OnTheLand).MinBy(q => q.BornDay) == p;
+    static bool OnTheLand(Soul p) => p is { Alive: true, Sick: false, Calling: Job.Farmer or Job.Herder };
 
     /// <summary>What an old farmer makes of the sky: a storm on its way, a frost tonight, or a summer without rain. Null when there is nothing to warn of.</summary>
     public string? ReadsTheSky(Point p, double hour)
