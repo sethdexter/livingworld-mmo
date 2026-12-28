@@ -29,6 +29,7 @@ public static class Duel
     public const double PersonTakes = 3.4;
     /// <summary>Only a heavy blow, one that would stop a troll's club, stops a person's swing. Seconds before they can strike again, and after being laid flat by a maul.</summary>
     public const double Shaken = 0.4, Flat = 1;
+    public const double BowSeconds = 4, BowSlows = 0.3;
     /// <summary>Seconds they lie there, for how long whoever struck first is known to have begun it, and for how long after a blow leaving the land is no way out.</summary>
     public const double Dark = 3.2, Began = 120, Fresh = 10;
     /// <summary>Seconds somebody lies who was struck down by another player and not finished, and the metres a second they can crawl.</summary>
@@ -46,7 +47,7 @@ public sealed partial class Host
     sealed class Rival { public Chaser Goes = new(); public Look Look; public Job Job; public AllyDoing Doing; public double Clock, Since, Toward, Rests = 1.4; public bool Landed; public Arm Arm = Arm.Axe; }
     sealed class Brawl
     {
-        public required Fray Fray; public Arm Arm; public bool Guards; public double GuardAt = -9; public Body Told; public double ToldAt = -9; public (Arm Arm, int Level) Was; public double DownAt = -1, ShakenUntil, HeldUntil, NerveAt, HitAt = -9, HitByAt; public Guest? HitBy; public Guest? LaidBy; public Point FellAt; public int DownBy = -1; public int Hour = -1; public bool Spoilt;
+        public required Fray Fray; public Arm Arm; public bool Guards; public double GuardAt = -9; public Body Told; public double ToldAt = -9; public (Arm Arm, int Level) Was; public double DownAt = -1, ShakenUntil, SlowedUntil, HeldUntil, NerveAt, HitAt = -9, HitByAt; public Guest? HitBy; public Guest? LaidBy; public Point FellAt; public int DownBy = -1; public int Hour = -1; public bool Spoilt;
         public readonly Dictionary<int, Chaser> Chasers = new(); public readonly Dictionary<int, (Look Look, Job Job)> Beside = new();
         /// <summary>Those who are striking back at them, whom they have struck of late, and who had hold of them when they went down.</summary>
         public readonly Dictionary<int, Rival> Rivals = new(); public readonly HashSet<int> Struck = new(); public double RouseAt, StruckAt = -999; public int TakenBy = -1;
@@ -205,6 +206,7 @@ public sealed partial class Host
         bool worn = !caught && Realm.ArmourTakes(them); if (worn) { harm = Duel.Bruise; g.Deals.Say(them.ArmourLeft > 0 ? "Their armour takes it." : "Their armour takes it, and is beaten out of use."); hit.Deals.Say(them.ArmourLeft > 0 ? $"Your armour takes it. {them.ArmourLeft} more." : "Your armour takes it, and will take no more until it is mended."); }
         Realm.Hurt(them, harm); v.HitBy = g; v.HitByAt = _time; hit.Deals.Stop(); Tell(hit, caught ? Blow.Caught : Blow.Struck);
         if (!caught) v.HitAt = _time;
+        if (!caught && !worn && with.Arm == Arm.Bow) v.SlowedUntil = _time + Duel.BowSeconds;
         if (!caught && (with.Fells || with.Breaks)) { v.ShakenUntil = _time + (with.Fells ? Duel.Flat : Duel.Shaken); v.Spoilt = v.Fray.Swinging; }
         if (them.Health <= 0) Down(hit, g, -1);
     }

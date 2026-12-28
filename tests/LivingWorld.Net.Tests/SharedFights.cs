@@ -204,6 +204,16 @@ public class SharedFights
     }
 
     [Fact]
+    public void AShortBowSlowsForFourSecondsUnlessArmourTakesIt()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; Wear(bob, 1); float pace = b.Stands.Swifter;
+        typeof(Settler).GetMethod("Gain", BindingFlags.Instance | BindingFlags.NonPublic, new[] { typeof(Arm) })!.Invoke(ann, new object[] { Arm.Bow }); typeof(Settler).GetProperty("Arrows")!.SetValue(ann, 2);
+        Assert.True(Until(host, both, () => { if (a.Stands.Arm != Arm.Bow) a.Do("arm"); return a.Stands.Arm == Arm.Bow; }, 6));
+        a.Strike(0); Assert.True(Until(host, both, () => bob.ArmourLeft == 0)); Assert.False(Until(host, both, () => b.Stands.Swifter != pace, 1));
+        a.Strike(0); Assert.True(Until(host, both, () => b.Stands.Swifter == pace - 0.3f)); Assert.False(Until(host, both, () => b.Stands.Swifter == pace, 3.5)); Assert.True(Until(host, both, () => b.Stands.Swifter == pace, 1));
+    }
+
+    [Fact]
     public void TwoArrowsFromALongBowPutDownSomebodyFarOff()
     {
         var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; typeof(Settler).GetMethod("Gain", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public, new[] { typeof(Arm) })!.Invoke(ann, new object[] { Arm.Longbow });
