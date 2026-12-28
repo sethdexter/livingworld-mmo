@@ -73,6 +73,8 @@ public sealed class Wrong
     public bool Searched { get; internal set; } public bool Clue { get; internal set; }
     /// <summary>The places where a guard was paid to forget it. Nothing more is told of it there.</summary>
     public HashSet<int>? Hushed;
+    /// <summary>Whether a place has let it fall or been paid to forget it: it is not raised there again.</summary>
+    public bool Quiet(int place) => Hushed?.Contains(place) == true;
     public long Fine => Justice.Fine[(int)Kind] + (Forgiven ? 0 : 2 * Value);
 }
 
@@ -326,7 +328,7 @@ public sealed partial class Realm
         int named = 0, described = 0, unseen = 0;
         foreach (var c in WrongsDoneTo(harmed))
         {
-            if (!c.HarmedSaw) { unseen++; c.Complained.Add(s.Id); continue; }
+            if (!c.HarmedSaw || c.Quiet(s.Id)) { unseen++; c.Complained.Add(s.Id); continue; }
             bool news = c.Complained.Add(s.Id); c.Told.Add(s.Id); if (c.HarmedSawFace) { c.Named.Add(s.Id); named++; } else described++; if (news) harmed.Touch();
         }
         string say = named + described + unseen == 0 ? "You have nothing to tell that is not settled or forgotten."
@@ -340,7 +342,7 @@ public sealed partial class Realm
     /// </summary>
     void WrongsWith(Family f, int from, int to)
     {
-        foreach (var c in _wrongs) if (!c.Settled && Own(f.Id, c.Day, 34) < 0.25 + 0.25 * Justice.Weighs[(int)c.Kind]) { if (c.Named.Contains(from) && c.Named.Add(to)) c.By.Touch(); if (c.Told.Contains(from)) c.Told.Add(to); }
+        foreach (var c in _wrongs) if (!c.Settled && Own(f.Id, c.Day, 34) < 0.25 + 0.25 * Justice.Weighs[(int)c.Kind]) { if (c.Quiet(to)) continue; if (c.Named.Contains(from) && c.Named.Add(to)) c.By.Touch(); if (c.Told.Contains(from)) c.Told.Add(to); }
     }
     /// <summary>What the guards of a place want of somebody they have a name for.</summary>
     public long FineOn(Settler who, int place) => _wrongs.Where(c => c.By == who && !c.Settled && c.Named.Contains(place)).Sum(c => c.Fine);
@@ -397,7 +399,7 @@ public sealed partial class Realm
         foreach (var c in _wrongs)
         {
             // Those who saw it decide whether to tell. The one it was done to does.
-            if (Day - c.Day <= 3 && !c.Named.Contains(c.Place) && c.Hushed?.Contains(c.Place) != true) foreach (int id in c.Witnesses) { var p = Souls[id]; if (!p.Alive) continue; bool knew = c.Knew.Contains(id); if (!_rng.Chance(id == c.Victim ? 1 : 0.15 + 0.35 * Justice.Weighs[(int)c.Kind] - (knew ? 0.05 * c.By.DealingsWith(p.Family) : 0))) continue; c.Told.Add(c.Place); if (knew) c.Named.Add(c.Place); }
+            if (Day - c.Day <= 3 && !c.Named.Contains(c.Place) && !c.Quiet(c.Place)) foreach (int id in c.Witnesses) { var p = Souls[id]; if (!p.Alive) continue; bool knew = c.Knew.Contains(id); if (!_rng.Chance(id == c.Victim ? 1 : 0.15 + 0.35 * Justice.Weighs[(int)c.Kind] - (knew ? 0.05 * c.By.DealingsWith(p.Family) : 0))) continue; c.Told.Add(c.Place); if (knew) c.Named.Add(c.Place); }
         }
         _wrongs.RemoveAll(c => c.Settled || c.Named.Count == 0 && Day - c.Day > Justice.DescriptionFades);
     }

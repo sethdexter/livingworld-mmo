@@ -51,6 +51,8 @@ public sealed partial class Realm
     {
         if (WhyNotBringIn(by, who, place) is { } no) return (0, 0, 0, no); var s = Places[place]; long before = by.Coins;
         var (paid, days) = Arrest(who, place, by); long yours = by.Coins - before;
+        // Nothing held at the hearing: there was nobody to bring in, and the blows it took are the bringer's own to answer for.
+        if (paid == 0 && days == 0) { who.Touch(); return (0, 0, 0, $"{s.Name} heard it and found nothing proven. Nothing is owed to you for bringing them."); }
         // What it took to bring them down is not held against the one who did, where it was done for the village: not there, and not where the news of it has gone.
         foreach (var c in _wrongs) if (c.By == by && c.Harmed == who && !c.Settled && Day - c.Day <= 1 && c.Kind is CrimeKind.Blows or CrimeKind.Killing) c.Settled = true;
         _wrongs.RemoveAll(c => c.Settled); BroughtIn++; by.Touch(); who.Touch();

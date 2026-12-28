@@ -49,7 +49,7 @@ public sealed partial class Realm
     {
         for (int n = 0; n < _wrongs.Count; n++)
         {
-            var c = _wrongs[n]; if (c.Searched || c.Settled || c.Day >= Day || c.Witnesses.Count > 0 || c.Told.Count > 0) continue; c.Searched = true;
+            var c = _wrongs[n]; if (c.Searched || c.Settled || c.Day >= Day || c.Witnesses.Count > 0 || c.Told.Count > 0 || c.Quiet(c.Place)) continue; c.Searched = true;
             if (Places[c.Place].Market.Hands[(int)Job.Guard] <= 0) continue;
             uint dice = unchecked((uint)(c.Day * 2246822519u) ^ (uint)(_settlers.IndexOf(c.By) * 3266489917u) ^ (uint)((c.Victim + 7) * 668265263)) % 100;
             if (dice < ClueChance(c.By.Liftings + c.By.Pickings)) { c.Clue = true; c.Told.Add(c.Place); CluesFound++; c.By.Touch(); }

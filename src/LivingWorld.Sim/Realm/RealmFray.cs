@@ -117,7 +117,7 @@ public sealed partial class Realm
     /// <summary>People have beaten a settler down and have hold of them. Their place knows now who it was that did what they saw, hood or no hood, and deals with it.</summary>
     public (Settlement Where, long Paid, int Days) HandedOver(Settler who, int by)
     {
-        var place = Places[Families[Souls[by].Family].Place]; foreach (var c in _wrongs) if (c.By == who && !c.Settled && (c.Victim >= 0 && Families[c.Family].Place == place.Id || c.Witnesses.Contains(by))) c.Named.Add(place.Id);
+        var place = Places[Families[Souls[by].Family].Place]; foreach (var c in _wrongs) if (c.By == who && !c.Settled && !c.Quiet(place.Id) && (c.Victim >= 0 && Families[c.Family].Place == place.Id || c.Witnesses.Contains(by))) c.Named.Add(place.Id);
         var (paid, days) = Arrest(who, place.Id); return (place, paid, days);
     }
 
