@@ -107,5 +107,5 @@ public sealed partial class Realm
     }
 
     /// <summary>Binds a wound with a bundle of herbs. False if there is no wound or no herbs.</summary>
-    public bool Bind(Settler who) { if (!_settlers.Contains(who) || who.Health <= 0 || who.Health >= 100 && !who.Bleeds && WoundLeft(who) <= 0 || !who.Spend(Ware.Herb, 1)) return false; who.Mends(HerbMends); Tend(who); return true; }
+    public bool Bind(Settler who) { if (!_settlers.Contains(who) || who.Health <= 0 || who.Health >= 100 && !who.Bleeds && !who.Poisoned && WoundLeft(who) <= 0 || !who.Spend(Ware.Herb, 1)) return false; who.Mends(HerbMends); Tend(who); return true; }
 }

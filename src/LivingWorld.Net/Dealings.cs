@@ -271,6 +271,7 @@ sealed partial class Dealings
         lines.Add(new((lets ? "They may build on your houses, and take down what they put up themselves." : "You could let them build on your houses. They pay for what they put up, and can take down nothing of yours. Rent for the ground is yours to pay.") + (letsMe ? " You may build on theirs." : ""), new Knob($"{(lets ? "nohelp" : "help")}:{id}", lets ? "No more" : "Let them build", true)));
         if (_realm.PersonOf(Me) is { Spouse: < 0 } single && single.Years(_realm.Day) >= World.OfAge && _realm.PersonOf(them.Me) is { Spouse: < 0 } free && free.Woman != single.Woman && free.Years(_realm.Day) >= World.OfAge) lines.Add(new(them.Me.Asked == Me ? "They have asked you to marry them." : Me.Asked == them.Me ? "You have asked them to marry you." : "You are both free to marry.", new Knob($"wedthem:{id}", them.Me.Asked == Me ? "Say yes" : "Ask them to marry you", Me.Asked != them.Me)));
         lines.Add(new(Me.Heir == them.Me ? "Your will names them: what you own is theirs when you die." : "You could name them in your will. What you own would be theirs when you die; what you carry lies where you fall.", new Knob($"will:{id}", Me.Heir == them.Me ? "Strike them from your will" : "Name them in your will", true)));
+        if (Me.Doses > 0 && Behind(them)) lines.Add(new("Their back is to you. A dose could go into what they carry to eat.", new Knob($"dose:{id}", "Slip them the poison", true)));
         if (them.Bound) lines.Add(new("They are bound hand and foot.", new Knob($"loose:{id}", "Cut them loose", true)));
         if (Behind(them)) lines.Add(new("Their back is to you, and their purse hangs at their belt.", new Knob($"pick:{id}", "Try for their purse", true)));
         PeaceRows(lines, id, them);
@@ -344,7 +345,7 @@ sealed partial class Dealings
         if (_realm.BodyInWords(Me) is { } body) lines.Add(new(body, new Knob("bind", "Bind it with herbs", _realm.WoundLeft(Me) > 0 && Me.Has(Ware.Herb) > 0)));
         if (Me.Keys.Count > 0) lines.Add(new($"You carry {(Me.Keys.Count == 1 ? "a key" : $"{Me.Keys.Count} keys")}: to {string.Join(", to ", Me.Keys.Select(k => _realm.KeyTo(Me, k)))}. A lock opens to whoever holds its key. Whoever robs you asleep or dead has them."));
         if (ShutIn()) lines.Add(new("[color=#d08770]You are shut in: there is no way out of here on foot.[/color] With some scraping you could get over the wall.", new Knob("climbout", "Climb out", true)));
-        WearRows(lines, true); RuinRows(lines); lines.Add(Guise()); lines.Add(new(Me.PassesFor > 0 && Me.PassesFor <= _realm.Souls.Count ? $"You are dressed as {_realm.Souls[Me.PassesFor - 1].Name}, and are taken for them while your hands are empty. Their own household is not fooled." : Me.DressedAs != Job.None ? $"You are dressed as a {Me.DressedAs.ToString().ToLowerInvariant()}, and are taken for one while your hands are empty." : "A set of clothes can be made over to pass as a kind of person.", Realm.Guises.Select(k => new Knob($"dressas:{(int)k}", $"As a {k.ToString().ToLowerInvariant()}", Me.Has(Ware.Clothes) > 0 && Me.DressedAs != k)).ToArray())); WrongRows(lines);
+        WearRows(lines, true); RuinRows(lines); lines.Add(Guise()); if (Me.Has(Ware.Herb) >= Realm.PoisonHerbs) lines.Add(new(Faint("Herbs steeped strong make a dose of poison."), new Knob("brewpoison", "Steep a dose", true))); lines.Add(new(Me.PassesFor > 0 && Me.PassesFor <= _realm.Souls.Count ? $"You are dressed as {_realm.Souls[Me.PassesFor - 1].Name}, and are taken for them while your hands are empty. Their own household is not fooled." : Me.DressedAs != Job.None ? $"You are dressed as a {Me.DressedAs.ToString().ToLowerInvariant()}, and are taken for one while your hands are empty." : "A set of clothes can be made over to pass as a kind of person.", Realm.Guises.Select(k => new Knob($"dressas:{(int)k}", $"As a {k.ToString().ToLowerInvariant()}", Me.Has(Ware.Clothes) > 0 && Me.DressedAs != k)).ToArray())); WrongRows(lines);
         StoneRows(lines);
         DoorRows(lines, true); CheerRows(lines); FireRows(lines);
         if (Nearest() is Own.Bed or Own.Bar) { HomeRows(lines); ChestRows(lines); } else { ChestRows(lines); HomeRows(lines); }
@@ -417,6 +418,8 @@ sealed partial class Dealings
             case "wed": _word = _realm.Propose(Me, N(1)); Open(""); break;
             case "wedthem": if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is { } dear) { _word = _realm.ProposeTo(Me, dear.Me); dear.Say(_realm.PersonOf(Me)?.Spouse >= 0 ? "You are married, and keep house together." : "Somebody has asked you to marry them."); } break;
             case "mendarmour": _word = _realm.MendArmour(Me, At); break;
+            case "dose": Slip(N(1)); Open(""); break;
+            case "brewpoison": _word = _realm.BrewPoison(Me).Say; break;
             case "loose": _word = Frees(N(1)); Open(""); break;
             case "pick": Lift(N(1)); Open(""); break;
             case "doff": _word = _realm.Doff(Me, At); break;
@@ -464,12 +467,23 @@ sealed partial class Dealings
     public Stir Tread = Stir.Plain;
     /// <summary>Whether they stand where the other cannot see them: outside what is in front of the other's face.</summary>
     bool Behind(Dealings them) { double turn = (Math.Atan2(At.Y - them.At.Y, At.X - them.At.X) - them.Facing) % (2 * Math.PI); if (turn > Math.PI) turn -= 2 * Math.PI; else if (turn < -Math.PI) turn += 2 * Math.PI; return Math.Abs(turn) > Justice.SightArc; }
+    /// <summary>Another player they stand close behind, unseen by them, with nothing between; or the word why not.</summary>
+    Dealings? AtTheirBack(int id)
+    {
+        if (Near.FirstOrDefault(n => n.Id == id).Deals is not { } them) { _word = "They are gone."; return null; } Drink(); them.Drink(); if (!_realm.Beside(Me, them.Me)) { _word = "They are gone."; return null; }
+        if (Map.Distance(At, them.At) > Realm.PurseReach || Math.Abs(Up - them.Up) > 1 || _frames.WallBetween(At, them.At) || Yards.Between(At, them.At, Math.Min(Up, them.Up), true)) { _word = "You are not near enough to reach their belt."; return null; }
+        if (_realm.Child(Me)) { _word = "You are too young for that."; return null; } if (!Behind(them)) { _word = "They are looking at you."; return null; } return them;
+    }
+    /// <summary>Slips a dose of poison into what another player carries to eat. They know nothing of it until night; whoever saw it knows now.</summary>
+    void Slip(int id)
+    {
+        if (AtTheirBack(id) is not { } them) return; var saw = Saw(); if (!_realm.Poison(Me, them.Me)) { _word = "You have no poison."; return; }
+        _word = "It is done, and they noticed nothing. It will tell on them by night." + (saw.Count > 0 ? " " + _realm.Wronged(CrimeKind.Blows, Me, them.Me, At, 0, saw).Say : "");
+    }
     void Lift(int id)
     {
-        if (Near.FirstOrDefault(n => n.Id == id).Deals is not { } them) { _word = "They are gone."; return; } Drink(); them.Drink(); if (!_realm.Beside(Me, them.Me)) { _word = "They are gone."; return; }
-        if (Map.Distance(At, them.At) > Realm.PurseReach || Math.Abs(Up - them.Up) > 1 || _frames.WallBetween(At, them.At) || Yards.Between(At, them.At, Math.Min(Up, them.Up), true)) { _word = "You are not near enough to reach their belt."; return; }
-        int hour = Now.Day * 24 + Now.Hour; if (Me.LiftedHour == hour + 1) { _word = "Your hands are not steady yet. Leave it a while."; return; } if (_realm.Child(Me)) { _word = "You are too young for that."; return; }
-        if (!Behind(them)) { _word = "They are looking at you."; return; } var saw = Saw(); var (coins, fumbled) = _realm.PickPocket(Me, them.Me, hour);
+        if (AtTheirBack(id) is not { } them) return; int hour = Now.Day * 24 + Now.Hour; if (Me.LiftedHour == hour + 1) { _word = "Your hands are not steady yet. Leave it a while."; return; }
+        var saw = Saw(); var (coins, fumbled) = _realm.PickPocket(Me, them.Me, hour);
         if (fumbled) { them.Say("You feel a hand at your purse."); _word = "You fumble it, and they feel your hand. " + _realm.Wronged(CrimeKind.Theft, Me, them.Me, At, 1, saw).Say; return; }
         _word = coins == 0 ? "Their purse is empty." : $"You have {coins:N0} of their coins, and they felt nothing." + (saw.Count > 0 ? " " + _realm.Wronged(CrimeKind.Theft, Me, them.Me, At, coins, saw).Say : "");
     }

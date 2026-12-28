@@ -140,6 +140,16 @@ public class CluesLeftBehind
         var knew = (HashSet<int>)typeof(Wrong).GetField("Knew", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(c)!; Assert.Contains(kin.Id, knew); Assert.DoesNotContain(other.Id, knew);
         thief.ArmInHand = true; Assert.Null(r.TakenFor(thief)); thief.ArmInHand = false; thief.Take(Ware.Clothes, 1); r.ChangeClothes(thief); Assert.Null(r.TakenFor(thief));
     }
+
+    /// <summary>Poison is steeped from herbs, sickens by night, is settled by herbs bound in time, and left alone brings somebody to the edge of death.</summary>
+    [Fact]
+    public void PoisonSickensByNightAndHerbsSettleIt()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); var by = r.Settle(100); var one = r.Settle(100); var two = r.Settle(100); Assert.False(r.BrewPoison(by).Done); by.Take(Ware.Herb, 4); Assert.True(r.BrewPoison(by).Done); Assert.True(r.BrewPoison(by).Done); Assert.Equal(2, by.Doses);
+        Assert.True(r.Poison(by, one)); Assert.True(r.Poison(by, two)); Assert.False(r.Poison(by, one)); Assert.True(one.Poisoned); Assert.True(r.Hampered(one) >= Realm.PoisonSlows); int near = r.NearDeaths;
+        r.StepDay(); Assert.True(one.Health < 100); one.Take(Ware.Herb, 1); Assert.True(r.Bind(one)); Assert.False(one.Poisoned);
+        for (int n = 0; n < Realm.PoisonKills; n++) r.StepDay(); Assert.False(two.Poisoned); Assert.True(r.NearDeaths > near); Assert.Equal(0, one.PoisonedNights);
+    }
 }
 
 public class SightAndHearing

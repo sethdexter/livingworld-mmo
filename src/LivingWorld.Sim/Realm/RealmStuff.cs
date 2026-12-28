@@ -217,7 +217,7 @@ public sealed partial class Realm
     /// <summary>A settler eats out of their pack, what will not keep first. With nothing to eat no wound mends, and after a day or two they weaken.</summary>
     void Sup(Settler who)
     {
-        Bleed(who); if (who.Lodges) { who.DaysHungry = 0; return; }
+        Sicken(who); Bleed(who); if (who.Lodges) { who.DaysHungry = 0; return; }
         // A son or daughter near home at night ate at the family's table, which reckons with them as one of its own. A hungry house feeds them no better than itself.
         if (AtKin(who, out var kin) && kin.Hunger < 0.5) { who.DaysHungry = 0; who.Touch(); return; }
         foreach (int w in EatOrder) while (who.Fed < 1 && w != (int)Ware.Flour && who.Spend((Ware)w, 1)) who.Fed += Callings.Feeds[w];

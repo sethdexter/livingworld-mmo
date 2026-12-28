@@ -55,4 +55,33 @@ public sealed partial class Realm
             if (dice < ClueChance(c.By.Liftings + c.By.Pickings)) { c.Clue = true; c.Told.Add(c.Place); CluesFound++; c.By.Touch(); }
         }
     }
+
+    /// <summary>The bunches of herbs a dose of poison takes, the nights it works before it brings somebody to the edge of death, and how much it slows them meanwhile.</summary>
+    public const int PoisonHerbs = 2, PoisonKills = 3; public const double PoisonSlows = 0.2;
+    /// <summary>Steeps herbs down to a dose of poison.
+    /// shortcut: a dose is a count on its maker and neither falls with them nor can be found on them; make it a carried thing when searches are built.</summary>
+    public Spell BrewPoison(Settler who)
+    {
+        if (!_settlers.Contains(who) || Child(who)) return new(false, ""); if (who.Has(Ware.Herb) < PoisonHerbs || !who.Spend(Ware.Herb, PoisonHerbs)) return new(false, $"A dose takes {PoisonHerbs} bunches of herbs, steeped strong.");
+        who.Doses++; who.Touch(); return new(true, "You steep the herbs down to a dose of poison.");
+    }
+    /// <summary>Slips a dose into what somebody eats or drinks. They feel nothing until night. Whether anybody saw is for the caller to settle.</summary>
+    public bool Poison(Settler by, Settler whom)
+    {
+        if (!_settlers.Contains(by) || !_settlers.Contains(whom) || by == whom || by.Doses <= 0 || Child(by) || Child(whom)) return false;
+        by.Doses--; if (!whom.Poisoned) { whom.Poisoned = true; whom.PoisonedNights = 0; } by.Touch(); return true;
+    }
+    /// <summary>Each night poison sickens. Left alone it brings them to the edge of death and is then spent; herbs bound in time settle it.</summary>
+    void Sicken(Settler who)
+    {
+        if (!who.Poisoned) return; who.Touch(); if (++who.PoisonedNights >= PoisonKills) { who.Poisoned = false; who.PoisonedNights = 0; Edge(who, "poison"); return; } who.Weaken(15, 10);
+    }
+}
+
+public sealed partial class Settler
+{
+    /// <summary>Doses of poison carried.</summary>
+    public int Doses { get; internal set; }
+    /// <summary>Whether poison is at work in them, and for how many nights it has been.</summary>
+    public bool Poisoned { get; internal set; } public int PoisonedNights { get; internal set; }
 }
