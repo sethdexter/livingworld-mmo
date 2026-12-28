@@ -85,6 +85,7 @@ public partial class OnlineMain
             case Does.Down: clip = Clip.Knockdown; phase = (float)Math.Clamp(b.Is.Through + since / Combat.TrollDown, 0, 1); break;
             default: (clip, phase) = WorkAt(b.Is.Does, _time + own * 7); break;
         }
+        if (b.Is.Shows != Palm.Nothing && b.Is.Does < Does.Strike && b.Is.Does != Does.Sleep) { clip = Clip.Serve; phase = 0.5f; ShowInHand(b.Is.Id, b.Is.Shows, b.Shown, b.Facing); }
         if (b.Is.Figure is Looks.Archer or Looks.Longbowman) { var bow = Folk.Holds(b.Is.Figure); ShowBow(b.Is.Id, bow == Arm.Longbow, b.Shown, b.Facing, b.Is.Does == Does.Strike, b.Is.Does == Does.Strike ? phase : 0, (float)Combat.Of(bow).Reach); }
         if (clip != b.Clip) { b.Before = b.Clip; b.BeforePhase = b.LastPhase; b.Since = b.Fresh ? -9 : _time; b.Clip = clip; } b.LastPhase = phase; b.Fresh = false;
         b.Train = Follow(b.Train, delta, b.Shown, was, b.Is.Along, b.Facing); float mixed = b.Is.Does >= Does.Strike ? 0 : 1 - (float)(_time - b.Since) / Gives;

@@ -56,7 +56,7 @@ public sealed partial class Host
             if (realm.Curfew(me, w.Id, _now.Hour)) { if (_frames.SameRoof(g.At, g.At)) continue; _stopped[g.Who] = (_time, w.Id, true, false); Says(w.Id, at, "It is past dark, and you are not of this place. Get indoors.", 1); return; }
             if (realm.TollAsked(me, w.Id) == null) { if (!realm.BansArms(me, w.Id)) continue; _stopped[g.Who] = (_time, w.Id, false, true); Says(w.Id, at, "No stranger goes armed here. Put that away.", 1); return; }   // the toll first: a weapon drawn and put up again puts nothing off
             var place = realm.Families[realm.Souls[w.Id].Family].Place;
-            if (realm.PassFor(me, place) != null) { if (realm.ShowPass(me, w.Id) is { Say.Length: > 0 } seen) Says(w.Id, at, seen.Say, 1); }
+            if (realm.PassFor(me, place) != null) { g.Deals.Hold(Palm.Paper); if (realm.ShowPass(me, w.Id) is { Say.Length: > 0 } seen) Says(w.Id, at, seen.Say, 1); }
             else { realm.QuoteToll(me); _stopped[g.Who] = (_time, w.Id, false, false); Says(w.Id, at, "You are not of this place. There is a toll on strangers: pay it to me for a pass, and be quick.", 1); }
             return;
         }

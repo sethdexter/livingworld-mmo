@@ -26,7 +26,7 @@ public readonly record struct Thing(Job Craft, float X, float Y, float Built, in
     public static Own Of(Vessel kind) => kind == Vessel.Chest ? LivingWorld.Net.Own.Chest : (Own)((int)LivingWorld.Net.Own.Barrel + (int)kind - 1);
 }
 /// <summary>How things stand with a player: what F would do here, their purse and pack, the way to a job, and what they are busy with.</summary>
-public sealed record Standing(string Prompt, string Purse, string Way, Point To, Busy Doing, Along Along, float Swifter, Arm Arm, bool Limps, int Planks, int Blocks, bool Hooded, Chalk Chalk = default, float Pace = 0, byte Armour = 0);
+public sealed record Standing(string Prompt, string Purse, string Way, Point To, Busy Doing, Along Along, float Swifter, Arm Arm, bool Limps, int Planks, int Blocks, bool Hooded, Chalk Chalk = default, float Pace = 0, byte Armour = 0, Palm Shows = Palm.Nothing);
 
 /// <summary>
 /// What a player does with the people of the land: buying, selling, jobs, beds, a stall, wood and wild food. Everything is worked out
@@ -66,7 +66,7 @@ sealed partial class Dealings
     /// <summary>The paper whose hand the next thing written is to be in, by its number; 0 is their own hand.</summary>
     int _copying;
     /// <summary>They write a paper: what was typed after "/write".</summary>
-    public void Wrote(string text) { Say(_copying != 0 && Me.Papers.All(p => p.Id != _copying) ? "You no longer have the paper you were copying from." : _realm.Write(Me, text, Me.Papers.FirstOrDefault(p => p.Id == _copying)).Say); _copying = 0; }
+    public void Wrote(string text) { Hold(Palm.Paper); Say(_copying != 0 && Me.Papers.All(p => p.Id != _copying) ? "You no longer have the paper you were copying from." : _realm.Write(Me, text, Me.Papers.FirstOrDefault(p => p.Id == _copying)).Say); _copying = 0; }
     void PaperRows(List<Line> lines)
     {
         lines.Add(new(Faint(Me.Papers.Count == 0 ? "You carry no papers. Type /write and then the words to write one; it takes a length of cloth for the sheet." : "Papers you carry. Type /write and then the words to write another.")));
@@ -174,7 +174,7 @@ sealed partial class Dealings
         if (_toSoul >= 0) { if (door == null && _realm.Souls[_toSoul] is { Alive: true } && _frames.Where(_toSoul, Part, Now) is { Indoors: false } o && Map.Distance(o.At, At) >= PersonReach) door = o.At; else _toSoul = -1; }
         var trail = Trail(); var stand = Stand() ?? (_toLand == null && door == null ? Along() : null); string way = trail != null ? "Boar tracks" : stand is { } st ? st.Way : door != null ? _toSoul >= 0 ? _realm.Souls[_toSoul].Name : Abode(_realm.Families[_toDoor]) : _toLand != null ? "your strip" : _heading is { } t ? Ready(t) || t.Job.Kind is not (TaskKind.Bring or TaskKind.Tend) ? What(t.Job) : $"needs {Realm.Counted(t.Job.Count - t.Did, t.Job.What)}" : "";
         string purse = $"{Me.Coins:N0} coins  ·  {Me.Weight} of {Me.Limit} kg{(Me.DaysHungry > 0 ? $"  ·  hungry, {Me.DaysHungry} {(Me.DaysHungry == 1 ? "day" : "days")}" : "")}{(Me.DaysDry > 0 ? Me.DaysDry == 1 ? "  ·  thirsty" : $"  ·  parched, {Me.DaysDry} days" : "")}{(Me.Health < 100 ? $"  ·  {(Me.Limps ? "badly hurt" : "hurt")}, {Me.Health} of 100" : "")}{(Me.Hooded ? "  ·  hood up" : "")}";
-        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy != Busy.None ? "" : Look().Prompt, purse, way, trail ?? stand?.To ?? door ?? _toLand?.At ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse, Me.ByHand), (float)Math.Max(-0.9, Me.Swifter - _realm.Hampered(Me) - Slowed), InHand, Me.Limps || _realm.WoundLeft(Me) > 0, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace, Me.ArmourLeft > 0 ? (byte)Me.Armour : (byte)0);
+        return new(_busy == Busy.Raise ? SitePrompt(true) ?? "" : _busy != Busy.None ? "" : Look().Prompt, purse, way, trail ?? stand?.To ?? door ?? _toLand?.At ?? _heading?.Job.At ?? default, _busy, new((byte)Math.Min(255, Me.Has(Ware.Beast)), Me.HasHorse, Me.Riding, Me.Hitched, Me.ByHorse, Me.ByHand), (float)Math.Max(-0.9, Me.Swifter - _realm.Hampered(Me) - Slowed), InHand, Me.Limps || _realm.WoundLeft(Me) > 0, Me.Has(Stuff.Plank), Me.Has(Stuff.Block), Me.Hooded, _chalk, Pace, Me.ArmourLeft > 0 ? (byte)Me.Armour : (byte)0, Shows);
     }
 
     // ---- what takes a while ----
@@ -424,6 +424,7 @@ sealed partial class Dealings
         if (Write() == null) { _word = "You are too far away."; return; }
         if (FireDo(what, now)) return;
         var w = what.Split(':'); int N(int i) => int.Parse(w[i]); var stall = OwnStall(); var here = _realm.PlaceAt(At);
+        if (HeldFor(w[0]) is var held && held != Palm.Nothing) Hold(held);
         switch (w[0])
         {
             case "trade" or "jobs" or "beds" or "stall" or "land" or "shop" or "guild" or "muster" or "wanted" or "horses" or "oxen" or "benches" or "hands" or "crafts" or "strip" or "debts" or "evening": Open(what); break;
@@ -521,6 +522,12 @@ sealed partial class Dealings
     public Stir Stirs => Me.Armour is Armour.Mail or Armour.Plate ? Stir.Loud : Tread;
     /// <summary>Those of the land who have called them out for creeping and are on their guard: they miss little.</summary>
     public HashSet<int> Watched = new();
+    long _showsUntil; Palm _shows;
+    /// <summary>What they have in hand for a moment, for all to see.</summary>
+    public Palm Shows => Environment.TickCount64 < _showsUntil ? _shows : Palm.Nothing;
+    /// <summary>Takes a thing in hand for a few seconds: nothing passes between people, or is read by a guard or a clerk, unseen.</summary>
+    public void Hold(Palm what) { _shows = what; _showsUntil = Environment.TickCount64 + 4000; }
+    static Palm HeldFor(string knob) => knob switch { "redeem" or "givepaper" or "tear" or "compare" or "paperput" or "papertake" or "forgepass" or "forgeslip" or "forgewill" or "will" or "slip" => Palm.Paper, "pass" or "permit" or "bribe" => Palm.Coins, "dose" or "brewpoison" => Palm.Vial, _ => Palm.Nothing };
     public List<int> Saw(Stir? how = null)
     {
         var saw = new List<int>(); var tread = how ?? Stirs;

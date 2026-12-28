@@ -55,6 +55,20 @@ public partial class OnlineMain
         arrow.Position = from; arrow.Rotation = new Vector3(0, -Mathf.Atan2(way.Z, way.X), 0); _arrows.Add((arrow, way, reach));
     }
 
+    readonly Dictionary<int, (Node3D Thing, Palm What, ulong Frame)> _palmed = new(); static StandardMaterial3D? _sheet, _gold, _glass;
+    /// <summary>Shows the small thing somebody holds out this frame: a paper, a few coins, a vial.</summary>
+    void ShowInHand(int id, Palm what, Vector3 feet, float facing)
+    {
+        if (!_palmed.TryGetValue(id, out var p) || p.What != what)
+        {
+            p.Thing?.QueueFree(); _sheet ??= new StandardMaterial3D { AlbedoColor = new Color(0.93f, 0.89f, 0.76f), Roughness = 1 }; _gold ??= new StandardMaterial3D { AlbedoColor = new Color(0.9f, 0.72f, 0.2f), Metallic = 0.8f, Roughness = 0.4f }; _glass ??= new StandardMaterial3D { AlbedoColor = new Color(0.25f, 0.5f, 0.3f), Roughness = 0.2f };
+            var size = what switch { Palm.Paper => new Vector3(0.34f, 0.02f, 0.26f), Palm.Coins => new Vector3(0.12f, 0.05f, 0.12f), _ => new Vector3(0.07f, 0.16f, 0.07f) };
+            var thing = new MeshInstance3D { Mesh = new BoxMesh { Size = size }, MaterialOverride = what switch { Palm.Paper => _sheet, Palm.Coins => _gold, _ => _glass } }; AddChild(thing); p = (thing, what, 0);
+        }
+        var way = new Vector3(Mathf.Cos(facing), 0, Mathf.Sin(facing)); p.Thing.Position = feet + way * 0.8f + Vector3.Up * 1.2f; p.Thing.Rotation = new Vector3(0, -facing, 0.5f);
+        _palmed[id] = (p.Thing, what, Engine.GetProcessFrames());
+    }
+
     /// <summary>Once a frame: arrows fly on, and the bows of those no longer seen with one are put away.</summary>
     void BowsAndArrows(float delta)
     {
@@ -66,5 +80,7 @@ public partial class OnlineMain
         ulong now = Engine.GetProcessFrames(); List<int>? gone = null;
         foreach (var (id, b) in _bows) if (b.Frame + 1 < now) { b.Bow.QueueFree(); (gone ??= new()).Add(id); }
         if (gone != null) foreach (int id in gone) _bows.Remove(id);
+        gone = null; foreach (var (id, p) in _palmed) if (p.Frame + 1 < now) { p.Thing.QueueFree(); (gone ??= new()).Add(id); }
+        if (gone != null) foreach (int id in gone) _palmed.Remove(id);
     }
 }

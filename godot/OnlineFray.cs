@@ -59,6 +59,7 @@ public partial class OnlineMain
         else if (_time < _reelAt + _folk.Length(Clip.Hit)) _me.Work(Clip.Hit, (float)((_time - _reelAt) / _folk.Length(Clip.Hit)));
         else if (up) _me.Work(Clip.Guard, (float)(_time / _folk.Length(Clip.Guard) % 1));
         else if (_held) { var bound = _roped ? Clip.Bound : Clip.Stocks; _me.Work(bound, (float)(_time / _folk.Length(bound) % 1)); }
+        else if (_visit.Stands.Shows != Palm.Nothing) { _me.Work(Clip.Serve, 0.5f); ShowInHand(MyBow, _visit.Stands.Shows, _me.Feet, _me.Facing); }
         else if (_crouch) { var here = new Vector2(_me.Feet.X, _me.Feet.Z); _creep = (_creep + here.DistanceTo(_creptAt) / 0.9f) % 1; _creptAt = here; _me.Work(Clip.Creep, _creep); }
         else { posed = false; if (_posed) _me.Rest(); }
         _posed = posed; if (_visit.Stands.Doing == Busy.None || posed) _me.Held = ToolOf(arm);
@@ -117,7 +118,9 @@ public partial class OnlineMain
     {
         // Only the pictures are drawn: it needs --fixed-fps, and must go if the game gets GPU particles.
         async System.Threading.Tasks.Task Shoot(string name) { RenderingServer.RenderLoopEnabled = true; for (int i = 0; i < 4; i++) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); await snap(name); RenderingServer.RenderLoopEnabled = false; }
-        RenderingServer.RenderLoopEnabled = false; _rig.Zoom(0.3f); for (int worn = 1; worn <= 3; worn++) { _poseArmour = _me.Armour = worn; await wait(0.5); await Shoot($"0-armour-{worn}"); } _poseArmour = -1; _crouch = true; _me.Goal = _me.Feet + new Vector3(-12, 0, 8); await wait(5); await Shoot("1-going-low"); await wait(0.4); await Shoot("2-going-low");
+        RenderingServer.RenderLoopEnabled = false; _rig.Zoom(0.3f);
+        if (OS.GetCmdlineUserArgs().Contains("--paper")) { _visit.Say("/write I owe nothing"); await wait(1.2); await Shoot("8-paper-held-out"); await wait(5); await Shoot("9-paper-put-away"); return; }
+        for (int worn = 1; worn <= 3; worn++) { _poseArmour = _me.Armour = worn; await wait(0.5); await Shoot($"0-armour-{worn}"); } _poseArmour = -1; _crouch = true; _me.Goal = _me.Feet + new Vector3(-12, 0, 8); await wait(5); await Shoot("1-going-low"); await wait(0.4); await Shoot("2-going-low");
         _me.Goal = null; _crouch = false; _held = _roped = true; await wait(1.5); await Shoot("3-bound"); _held = _roped = false; await wait(1); await Shoot("4-standing");
         _poseBow = -1; await wait(0.6); await Shoot("5-bow-at-the-side"); _poseBow = 0.55f; await wait(0.6); await Shoot("6-bow-drawn"); _poseBow = 0.62f; await wait(0.15); await Shoot("7-arrow-loosed"); _poseBow = -2;
     }
