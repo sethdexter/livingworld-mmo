@@ -68,6 +68,14 @@ public class HandworkAtTheAnvil
 public class TheEdgeOfDeath
 {
     [Fact]
+    public void AnArrowBleedsAndSlowsUntilItIsDrawn()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); var who = r.Settle(0); Assert.Equal(Wound.Arrow, Realm.Leaves(Arm.Longbow));
+        r.GoesDown(who, "an arrow", Realm.Leaves(Arm.Bow)); Assert.Equal(Wound.Arrow, who.Sore); Assert.Equal(Realm.BreakSlows, r.Hampered(who)); Assert.Contains("lodged", r.BodyInWords(who));
+        r.StepDay(); Assert.True(who.Health < 100); who.Take(Ware.Herb, 1); Assert.True(r.Bind(who)); Assert.False(who.Bleeds); Assert.Equal(Wound.Cut, who.Sore); Assert.Equal(Realm.WoundSlows, r.Hampered(who));
+    }
+
+    [Fact]
     public void DaysWithoutFoodAreCountedAsADeathThatWouldHaveBeen()
     {
         var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(30); var who = r.Settle(0); foreach (Ware w in Enum.GetValues<Ware>()) who.Spend(w, who.Has(w));
