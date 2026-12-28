@@ -74,7 +74,7 @@ public partial class Crowd : Node3D
     };
 
     Kind[] _near = System.Array.Empty<Kind>(), _far = System.Array.Empty<Kind>();
-    Kind _carts = null!, _horseCarts = null!;
+    Kind _oxen = null!, _horses = null!, _carters = null!; Yard _yard = null!; Moves _beastMoves = null!; readonly Dictionary<long, (Hauled Wagon, Drawing Beast)> _hauled = new();
     readonly List<Kind> _kinds = new();
     Moves _people = null!, _trolls = null!;
     MeshInstance3D _ring = null!;
@@ -155,7 +155,8 @@ public partial class Crowd : Node3D
             }
             _far[i] = batch;
         }
-        _kinds.Add(_carts = new Kind(this, Cart(false), CartStuff(), 256)); _kinds.Add(_horseCarts = new Kind(this, Cart(true), CartStuff(), 256));
+        Kind Beast(string name) { var f = Figures.Load(Figures.Jointed, name, name == "coachman" ? ClothGain : 1); if (name != "coachman") _beastMoves = f.Moves; var k = new Kind(this, f.Mesh, f.Material, 32); _kinds.Add(k); return k; }
+        _oxen = Beast("ox"); _horses = Beast("horse"); _carters = Beast("coachman"); _yard = new Yard(this);
 
         _ring = new MeshInstance3D
         {
@@ -166,45 +167,23 @@ public partial class Crowd : Node3D
         AddChild(_ring);
     }
 
-    static ShaderMaterial CartStuff()
-    {
-        var m = new ShaderMaterial { Shader = GD.Load<Shader>("res://solid.gdshader") };
-        m.SetShaderParameter("rough", 0.85f);
-        return m;
-    }
-
     /// <summary>Clothes are painted grey in the art and take each person's colour, which this brightens.</summary>
     public const float ClothGain = 2.1f;
 
     // ---- bodies ----
 
-    /// <summary>A covered wagon behind an ox or a horse, facing +X.</summary>
-    static Mesh Cart(bool horse)
+    /// <summary>A covered wagon on the road: the ox or the horse where the wagon is said to be, the wagon behind it, and the carter on the bench.</summary>
+    void Haul(long id, bool horse, Vector3 at, float facing, float grow, float delta)
     {
-        var b = new MeshBuilder();
-        if (horse)
-        {
-            // Longer in the leg than an ox and narrower, with its neck up.
-            var coat = new Color(0.36f, 0.2f, 0.12f);
-            b.Box(new Vector3(2.7f, 0.95f, 0), new Vector3(1.8f, 0.65f, 0.6f), coat); b.Box(new Vector3(3.65f, 1.4f, 0), new Vector3(0.4f, 0.75f, 0.3f), coat.Mul(0.95f)); b.Box(new Vector3(3.95f, 1.9f, 0), new Vector3(0.65f, 0.32f, 0.28f), coat.Mul(0.9f));
-            foreach (float x in new[] { 2.0f, 3.4f }) foreach (float z in new[] { -0.2f, 0.2f }) b.Box(new Vector3(x, 0, z), new Vector3(0.16f, 1f, 0.16f), coat.Mul(0.75f));
-        }
-        else
-        {
-            var ox = new Color(0.3f, 0.23f, 0.17f);
-            b.Box(new Vector3(2.7f, 0.55f, 0), new Vector3(1.9f, 0.9f, 0.8f), ox);
-            b.Box(new Vector3(3.8f, 0.85f, 0), new Vector3(0.55f, 0.5f, 0.5f), ox.Mul(0.9f));
-            foreach (float x in new[] { 2.0f, 3.4f }) foreach (float z in new[] { -0.28f, 0.28f }) b.Box(new Vector3(x, 0, z), new Vector3(0.2f, 0.6f, 0.2f), ox.Mul(0.8f));
-        }
-        b.Box(new Vector3(1.35f, 0.75f, 0), new Vector3(1.0f, 0.1f, 0.1f), Pal.Wood);                    // shaft
-        b.Box(new Vector3(-0.3f, 0.6f, 0), new Vector3(3.2f, 0.36f, 1.7f), Pal.Wood);
-        foreach (float x in new[] { -1.3f, 0.7f }) foreach (float z in new[] { -0.95f, 0.95f }) b.Box(new Vector3(x, 0, z), new Vector3(1.1f, 1.1f, 0.14f), Pal.Timber, 0.75f);
-        b.Xf = new Transform3D(new Basis(Vector3.Up, Mathf.Pi / 2), new Vector3(-0.5f, 0.96f, 0));
-        b.Roof(Vector3.Zero, 1.8f, 2.7f, 1.35f, Pal.Canvas, Pal.Canvas.Mul(0.5f));
-        b.Xf = Transform3D.Identity;
-        b.Box(new Vector3(1.05f, 0.96f, 0.3f), new Vector3(0.36f, 0.8f, 0.4f), new Color(0.26f, 0.22f, 0.2f));     // the carter
-        return b.Build();
+        if (!_hauled.TryGetValue(id, out var h)) { _hauled[id] = h = (new Hauled(), new Drawing()); h.Beast.Way.Set(at, facing, 0); } var wagon = Vehicle.Named("wagon"); var was = h.Beast.Way.At; bool leaps = was.DistanceTo(at) > 12;
+        h.Beast.Way.Facing = leaps ? facing : Mathf.LerpAngle(h.Beast.Way.Facing, facing, 1 - Mathf.Exp(-7 * delta)); h.Beast.Way.At = at; facing = h.Beast.Way.Facing; float went = leaps ? 0 : (at - was).Dot(Trailing.Way(facing));
+        h.Wagon.Seen = Engine.GetProcessFrames(); h.Wagon.Go(wagon, at, facing, wagon.Pull); var kind = horse ? _horses : _oxen; uint coat = Pal.Hash((uint)id);
+        kind.Put(Stand(facing, grow), at, Colors.White * (0.82f + 0.18f * Pal.Unit(coat)), h.Beast.Step(delta, went, _beastMoves, horse ? 1.7f : 1.35f, true));
+        h.Wagon.Draw(wagon, (mesh, xf) => _yard.Put(mesh, new Transform3D(xf.Basis.Scaled(Vector3.One * grow), at + (xf.Origin - at) * grow)));
+        var seat = h.Wagon.Body * (wagon.Driver - new Vector3(0, 0.45f, 0)); _carters.Put(Stand(h.Wagon.Facing, grow), at + (seat - at) * grow, TintOf(Dress.Merchant, coat, true), Moving(Clip.Drive, (float)((Time.GetTicksMsec() / 3000.0 + Pal.Unit(coat)) % 1)));
     }
+    /// <summary>Forgets the wagons that have gone out of sight.</summary>
+    void Unhaul() { ulong now = Engine.GetProcessFrames(); foreach (var (id, h) in _hauled) if (h.Wagon.Seen + 2 < now) _hauled.Remove(id); _yard.Upload(); }
 
     static Basis Stand(float facing, float scale)
     {
@@ -404,7 +383,7 @@ public partial class Crowd : Node3D
             uint h = Pal.Hash((uint)w.Id);
             if (w.Look == Look.Carter)
             {
-                (w.ByHorse ? _horseCarts : _carts).Put(Stand((float)facing, grow), at, Plain[h % 3]);
+                Haul(w.Id, w.ByHorse, at, (float)facing, grow, dt);
                 continue;
             }
 
@@ -479,14 +458,14 @@ public partial class Crowd : Node3D
             foreach (var x in extras)
             {
                 uint h = Pal.Hash((uint)System.Math.Max(x.Id, 0));
-                if (x.Worn >= Wagon) { (x.Worn == HorseWagon ? _horseCarts : _carts).Put(Stand(x.Facing, grow), x.At, Plain[h % 3]); continue; }
+                if (x.Worn >= Wagon) { Haul(-1L - x.Id, x.Worn == HorseWagon, x.At, x.Facing, grow, dt); continue; }
                 var dress = x.Worn >= 0 ? (Dress)x.Worn : x.Arms is { } arm ? DressWith(arm, h) : DressOf(x.Look, x.Job, h, true);
                 bool near = x.At.DistanceSquaredTo(eye) < within;
                 if (near) round++;
                 float scale = Drawn(dress, SizeOf(dress, h), near) * Grown(dress, grow) * x.Size;
                 (near ? _near : _far)[(int)dress].Put(Stand(x.Facing, scale), x.At, x.Armour > 0 ? Clad[x.Armour & 3] : TintOf(dress, h, near), Moving(x.Clip, x.Phase, HeldBy(dress, h), x.Other, x.OtherPhase, x.Mixed, x.Limbs), x.Hooded);
             }
-        foreach (var batch in _kinds) batch.Upload();
+        Unhaul(); foreach (var batch in _kinds) batch.Upload();
 
         // A crowd too big to draw round is drawn round only nearer by, and the reach comes back as it thins. The gap
         // between the two is wide, so that a crowd standing right at the edge is not drawn now one way and now the other.
