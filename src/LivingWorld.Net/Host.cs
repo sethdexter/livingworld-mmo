@@ -270,7 +270,7 @@ public sealed partial class Host : IDisposable
             case Asks.Strike: Strike(g, from.GetFloat()); return;
             case Asks.Spring: Spring(g, from.GetFloat()); return;
             case Asks.Hand: HearHand(g, from); return;
-            case Asks.Guard: g.Brawl.Guards = from.GetBool(); return;
+            case Asks.Guard: { bool up = from.GetBool(); if (up && !g.Brawl.Guards) g.Brawl.GuardAt = _time; g.Brawl.Guards = up; return; }
             default: throw new InvalidDataException("nothing we know");
         }
     }

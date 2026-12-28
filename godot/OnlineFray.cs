@@ -49,7 +49,7 @@ public partial class OnlineMain
     void Fighting(float delta)
     {
         _folk ??= Moves.Of("human"); var arm = _visit.Stands.Arm; _me.Wounded = _visit.Stands.Limps;
-        bool up = arm == Arm.SwordAndShield && _downAt < 0 && !_speak.Visible && !_building && (_shield || _shots == null && (Input.IsMouseButtonPressed(MouseButton.Right) || Input.IsKeyPressed(Key.Ctrl))); if (up != _guarding) { _guarding = up; _visit.Guard(up); } _me.Slow = up;
+        bool up = arm != Arm.None && _downAt < 0 && !_speak.Visible && !_building && (_shield || _shots == null && (Input.IsMouseButtonPressed(MouseButton.Right) || Input.IsKeyPressed(Key.Ctrl))); if (up != _guarding) { _guarding = up; _visit.Guard(up); } _me.Slow = up;
         bool posed = true;
         if (_downAt >= 0) { double gone = _time - _downAt; _me.Work(Clip.Fall, Mathf.Min(1, (float)(gone / _folk.Length(Clip.Fall)))); _hud.Wince(Mathf.Clamp((float)(gone - 0.6) / 1.4f, 0, 1) * (Crawling ? 0.45f : 1)); }
         else if (Swinging) { var (clip, share) = SwingOf(_swung); _me.Work(clip, (float)((_time - _swungAt) / _visit.Body.Seconds) * share); }

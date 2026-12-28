@@ -194,6 +194,15 @@ public class SharedFights
         Assert.True(Until(host, both, () => put != null, 4)); Assert.True(Map.Distance(put!.Value, spot) < 3); Assert.True(bob.Health > 0); Assert.Equal(0, bob.Finished); Assert.Equal(0, host.Realm.NearDeaths); Assert.Empty(host.Realm.WouldHaveDied);
     }
 
+    [Fact]
+    public void AWeaponBroughtUpJustInTimeTurnsABlowAsideAndHeldUpItDoesNot()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; b.Do("arm"); Assert.True(Until(host, both, () => b.Stands.Arm == Arm.Axe)); var fray = FrayOf(host, a); var felt = new List<Blow>(); b.Felt += felt.Add;
+        b.Stand(b.At, 0, (float)Math.PI, Gait.Stand); Until(host, both, () => false, 0.3); a.Strike(0); Assert.True(Until(host, both, () => fray.Swinging && fray.SwingPart > Combat.Of(Arm.Axe).LandsAt - 0.2, 3)); b.Guard(true); Assert.True(Until(host, both, () => felt.Contains(Blow.Caught), 2)); Assert.Equal(100, bob.Health);
+        // Still held up a second later, it stops nothing.
+        Until(host, both, () => false, 1.5); a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3));
+    }
+
     static void Wear(Settler who, int blows) { typeof(Settler).GetProperty("Armour")!.SetValue(who, (Armour)blows); typeof(Settler).GetProperty("ArmourLeft")!.SetValue(who, blows); }
 
     [Fact]

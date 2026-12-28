@@ -24,6 +24,8 @@ public static class Duel
 {
     /// <summary>What a person takes of a weapon's harm: unarmoured, one or two blows put them down. What gets through armour that takes the blow is a bruise.</summary>
     public const int Bruise = 2;
+    /// <summary>A weapon with no shield turns a blow aside only if it came up this short a while before the blow lands. Held up longer, it is just in the way.</summary>
+    public const double Parry = 0.35;
     public const double PersonTakes = 3.4;
     /// <summary>Only a heavy blow, one that would stop a troll's club, stops a person's swing. Seconds before they can strike again, and after being laid flat by a maul.</summary>
     public const double Shaken = 0.4, Flat = 1;
@@ -44,7 +46,7 @@ public sealed partial class Host
     sealed class Rival { public Chaser Goes = new(); public Look Look; public Job Job; public AllyDoing Doing; public double Clock, Since, Toward, Rests = 1.4; public bool Landed; public Arm Arm = Arm.Axe; }
     sealed class Brawl
     {
-        public required Fray Fray; public Arm Arm; public bool Guards; public Body Told; public double ToldAt = -9; public (Arm Arm, int Level) Was; public double DownAt = -1, ShakenUntil, HeldUntil, NerveAt, HitAt = -9, HitByAt; public Guest? HitBy; public Guest? LaidBy; public Point FellAt; public int DownBy = -1; public int Hour = -1; public bool Spoilt;
+        public required Fray Fray; public Arm Arm; public bool Guards; public double GuardAt = -9; public Body Told; public double ToldAt = -9; public (Arm Arm, int Level) Was; public double DownAt = -1, ShakenUntil, HeldUntil, NerveAt, HitAt = -9, HitByAt; public Guest? HitBy; public Guest? LaidBy; public Point FellAt; public int DownBy = -1; public int Hour = -1; public bool Spoilt;
         public readonly Dictionary<int, Chaser> Chasers = new(); public readonly Dictionary<int, (Look Look, Job Job)> Beside = new();
         /// <summary>Those who are striking back at them, whom they have struck of late, and who had hold of them when they went down.</summary>
         public readonly Dictionary<int, Rival> Rivals = new(); public readonly HashSet<int> Struck = new(); public double RouseAt, StruckAt = -999; public int TakenBy = -1;
@@ -160,6 +162,7 @@ public sealed partial class Host
         foreach (var g in _guests.Values) if (g.Brawl.Chasers.Count > 0) Chase(g, delta);
         foreach (var g in _guests.Values) if (g.Brawl.Rivals.Count > 0) Rivals(g, delta);
     }
+    bool Parries(Guest g) => g.Brawl.Guards && g.Brawl.Arm is not (Arm.None or Arm.SwordAndShield) && _time - g.Brawl.GuardAt <= Duel.Parry && !g.Deals.Me.Riding && !g.Brawl.Rooted(_time) && !g.Brawl.Fray.Swinging;
     bool Shielded(Guest g) => g.Brawl.Guards && g.Brawl.Arm == Arm.SwordAndShield && !g.Deals.Me.Riding && !g.Brawl.Rooted(_time) && !g.Brawl.Fray.Swinging;
 
     /// <summary>The blow met none of their own trolls. It may meet another player, or a troll that is after somebody else.</summary>
@@ -185,7 +188,8 @@ public sealed partial class Host
         if (soul >= 0) { Beats(g, soul, stood, turned, with); return; }
         if (hit == null) { if (!young) StrikesAsleep(g, toward, with); return; } with = with with { Harm = (int)Math.Round(with.Harm * g.Brawl.Fray.Opened()) }; g.Deals.Me.Practise(with.Arm, Mastery.PerBlow); Landed(g, with.Harm);
         if (troll >= 0) { if (hit.Brawl.Fray.Meddle(troll, with, -1) is { What: FrayNews.FoeKilled } n) Slain(g, n.Foe, n.At, n.Facing); return; }
-        var v = hit.Brawl; bool caught = Shielded(hit) && Math.Abs(Turn(hit.Facing, Math.Atan2(g.At.Y - hit.At.Y, g.At.X - hit.At.X))) <= Combat.ShieldArc;
+        var v = hit.Brawl; bool front = Math.Abs(Turn(hit.Facing, Math.Atan2(g.At.Y - hit.At.Y, g.At.X - hit.At.X))) <= Combat.ShieldArc, parried = front && Parries(hit), caught = front && Shielded(hit);
+        if (parried) { v.HitBy = g; v.HitByAt = _time; Tell(hit, Blow.Caught); hit.Deals.Say("You turn it aside."); g.Deals.Say("They turn it aside."); return; }
         int harm = Math.Max(1, (int)Math.Round(with.Harm * Duel.PersonTakes * (caught ? Combat.ShieldLets : 1))); var me = g.Deals.Me; var them = hit.Deals.Me;
         // Whoever strikes first does wrong, whether or not anybody dies of it. Whoever strikes back does not, nor is every blow of one fight another wrong.
         if (!Recently(them, me) && g.Deals.SoughtHere(them, hit.At) is { } sought)
