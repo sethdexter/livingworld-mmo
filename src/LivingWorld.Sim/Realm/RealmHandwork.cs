@@ -78,6 +78,16 @@ public sealed partial class Realm
         double over = p.Done[part] - needs - 1 - sure; if (over > 0) { p.Flaw = Math.Min(1, p.Flaw + (float)((p.Of.Hot ? 0.04 : 0.15) * Math.Min(force, over))); said += p.Of.Hot ? $" The {p.Of.Parts[part].Part} is getting thin." : $" You have cut the {p.Of.Parts[part].Part} too far."; }
         if (p.Of.Hot) p.Heat = Math.Max(0, p.Heat - 0.015 - 0.01 * force); p.Blows++; who.Touch(); return said;
     }
+    /// <summary>
+    /// Who is there to learn from: a piece made at a bench hired from a household whose own hand at the trade is better than theirs is made under
+    /// that person's eye, and teaches the more the further ahead they are. A household that will have nothing to do with them shows them nothing.
+    /// </summary>
+    (double Times, string Said) Taught(Settler who, Point at, Job craft)
+    {
+        if (ShopAt(who, at) is not { Lent: >= 0 } x || Families[x.Lent] is not { Gone: false } f || Shuns(f, who)) return (1, "");
+        var best = f.Members.Select(i => Souls[i]).Where(p => p.Alive).OrderByDescending(p => p.SkillAt(craft)).FirstOrDefault(); double ahead = best == null ? 0 : best.SkillAt(craft) - who.CraftSkill(craft);
+        if (ahead <= 0.02) return (1, ""); Know(who, f.Id); return (1 + 5 * ahead / (Mastery.Most - Mastery.Least), $" {best!.Name} looks it over and shows you where your hand went wrong.");
+    }
     /// <summary>Done with it: quenched if it was worked hot. Whatever is short, and a quench at the wrong heat, stay in it for good.</summary>
     public string FinishPiece(Settler who, Point at, double now)
     {
@@ -85,11 +95,11 @@ public sealed partial class Realm
         for (int i = 0; i < p.Done.Length; i++) { need += h.Parts[i].Needs; lacks += Math.Max(0, h.Parts[i].Needs - p.Done[i]); }
         if (lacks / need > 0.5) return "It is nowhere near a shape yet."; float flaw = p.Flaw + (float)(0.8 * lacks / need);
         if (h.Hot) flaw += (float)(1.5 * Math.Max(0, Math.Abs(p.Heat - RightToQuench) - 0.05 - 0.1 * sure));
-        who.Piece = null; flaw = Math.Clamp(flaw, 0, 1);
-        if (h.Gives is { } ware) { Blunts(who, 0.5); int learnt = who.Practise(h.Craft, Mastery.PerFind * 3); who.Touch(); if (flaw > 0.4f) return "It rocks and gapes at every joint. It is good for the fire, and the planks are gone."; who.Take(ware, 1); return $"You have made a {h.Name}." + (learnt > 0 ? " Your hand is surer at this than it was." : ""); }
+        who.Piece = null; flaw = Math.Clamp(flaw, 0, 1); var (times, shown) = Taught(who, at, h.Craft);
+        if (h.Gives is { } ware) { Blunts(who, 0.5); int learnt = who.Practise(h.Craft, Mastery.PerFind * 3 * times); who.Touch(); if (flaw > 0.4f) return "It rocks and gapes at every joint. It is good for the fire, and the planks are gone." + shown; who.Take(ware, 1); return $"You have made a {h.Name}." + shown + (learnt > 0 ? " Your hand is surer at this than it was." : ""); }
         who.Gain(h.Makes); who.SetMark(h.Makes, new Mark { Arm = h.Makes, Maker = PersonOf(who)?.Name ?? "an unknown hand", Place = PlaceAt(at)?.Id ?? -1, Day = Day, Flaw = flaw, Owner = who });
-        Blunts(who, 0.5); int level = who.Practise(h.Craft, Mastery.PerFind * 3); who.Touch();
-        return (h.Hot ? "It hisses in the trough. " : "") + $"You have made a {h.Name}." + (level > 0 ? " Your hand is surer at this than it was." : "") + " Look it over to see what you make of it.";
+        Blunts(who, 0.5); int level = who.Practise(h.Craft, Mastery.PerFind * 3 * times); who.Touch();
+        return (h.Hot ? "It hisses in the trough. " : "") + $"You have made a {h.Name}." + shown + (level > 0 ? " Your hand is surer at this than it was." : "") + " Look it over to see what you make of it.";
     }
     /// <summary>What they can tell of the piece by looking: a beginner sees that it glows, a practised eye sees how.</summary>
     public string PieceInWords(Settler who, double now)
