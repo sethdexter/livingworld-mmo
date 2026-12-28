@@ -146,7 +146,7 @@ public partial class OnlineMain : Node3D
     }
     void PointTheWay()
     {
-        var s = _visit.Stands; _me.Hooded = s.Hooded; string prompt = s.Prompt.StartsWith(FellPrompt) && TreeBefore == null ? s.Prompt[FellPrompt.Length..] : s.Prompt; _hud.SetPrompt(prompt == "" ? null : prompt); _hud.SetPurse(s.Purse == "" ? null : s.Purse); var (at, what) = Heading(); if (what == "") { _hud.SetWay(null); return; }
+        var s = _visit.Stands; _me.Hooded = s.Hooded; if (_poseArmour < 0) _me.Armour = s.Armour; string prompt = s.Prompt.StartsWith(FellPrompt) && TreeBefore == null ? s.Prompt[FellPrompt.Length..] : s.Prompt; _hud.SetPrompt(prompt == "" ? null : prompt); _hud.SetPurse(s.Purse == "" ? null : s.Purse); var (at, what) = Heading(); if (what == "") { _hud.SetWay(null); return; }
         var to = Main.V(at) - _me.Feet; to.Y = 0; float yaw = _rig.Yaw, far = to.Length(), right = to.X * Mathf.Cos(yaw) - to.Z * Mathf.Sin(yaw), ahead = -to.X * Mathf.Sin(yaw) - to.Z * Mathf.Cos(yaw);
         _hud.SetWay($"{(far < 1000 ? $"{far:0} m" : $"{far / 1000:0.0} km")}  ·  {what}", Mathf.Atan2(right, ahead));
     }

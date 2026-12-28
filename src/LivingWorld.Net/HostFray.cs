@@ -14,8 +14,7 @@ public enum Blow : byte
     /// <summary>Wolves are heard a long way off; and a pack has our scent.</summary>
     Howls, Hunted,
     /// <summary>The bell of the place we are in: trolls are coming.</summary>
-    Bell,
-}
+    Bell, Roped }
 /// <summary>How a player's body is: health and breath from 0 to 1, the seconds left of an opening, and what the next blow takes of breath and time.</summary>
 public readonly record struct Body(float Health, float Breath, float Opening, float Costs, float Seconds);
 
@@ -401,7 +400,7 @@ public sealed partial class Host
         {
             b.LaidBy = null; me.ComeRound(); b.DownAt = -1; b.HitBy = null; b.Fray.Foes.Clear(); b.Fray.Allies.Clear(); b.Beside.Clear(); Move(g, g.At);
             g.Deals.Say($"You come round where you fell. You carry a wound for {Realm.WoundLeft(me)} days; herbs bound on it shorten that.");
-            if (bound && b.HeldUntil <= _time) { b.Roped = true; b.HeldUntil = _time + Duel.Tied; Tell(g, Blow.Held); g.Deals.Say("You are bound hand and foot. You will have the ropes worked loose in a few minutes."); }
+            if (bound && b.HeldUntil <= _time) { b.Roped = true; b.HeldUntil = _time + Duel.Tied; Tell(g, Blow.Held); Tell(g, Blow.Roped); g.Deals.Say("You are bound hand and foot. You will have the ropes worked loose in a few minutes."); }
             return;
         }
         b.LaidBy = null;

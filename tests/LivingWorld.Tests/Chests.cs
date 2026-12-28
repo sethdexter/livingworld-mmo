@@ -69,9 +69,9 @@ public class Chests
         // A paper laid in it is there for whoever goes through it, and a will kept in one's own chest still counts.
         who.Take(Ware.Cloth, 1); Assert.True(r.Wills(who, thief).Done); int will = who.Papers[^1].Id; Assert.True(r.LayPaper(c, who, will)); Assert.Empty(who.Papers); Assert.Same(thief, r.HeirOf(who)); Assert.False(r.LiftPaper(c, thief, will)); Assert.True(r.LiftPaper(c, who, will)); Assert.True(r.LayPaper(c, who, will));
         Assert.Contains("paper", r.Rifle(thief, at).What); Assert.Single(thief.Papers); Assert.True(r.LayPaper(null, thief, will) == false);
-        // From a keeper who is away only a little goes, and once a day.
+        // From a keeper who is away a thief takes all there is, as from anybody.
         typeof(Settler).GetMethod("Pay", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)!.Invoke(who, new object[] { 1000L }); r.MoveCoins(who, at, 1000); typeof(Settler).GetProperty("LiesAt")!.SetValue(who, (Point?)at); long had = c.Coins;
-        Assert.Equal(had / Realm.ShareTaken, r.Rifle(thief, at).Value); Assert.Equal(had - had / Realm.ShareTaken, c.Coins); Assert.True(r.PickedOver(c)); Assert.Equal("", r.Rifle(thief, at).What); Assert.Equal(had - had / Realm.ShareTaken, c.Coins);
+        Assert.Equal(had, r.Rifle(thief, at).Value); Assert.Equal(0, c.Coins); Assert.False(r.PickedOver(c));
     }
 
     [Fact]

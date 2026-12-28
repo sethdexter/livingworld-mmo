@@ -37,6 +37,8 @@ public partial class Player : CharacterBody3D
     public bool Wounded, Slow;
     /// <summary>With the hood up.</summary>
     public bool Hooded;
+    /// <summary>What armour is worn, 0 for none: it shows as its colour over the clothes.</summary>
+    public int Armour;
     /// <summary>In the saddle: how much faster than on foot, as a part of it, and how high the body sits. Both are nought on foot.</summary>
     public float Swifter, Seat;
     /// <summary>How fast time goes for them, as a part of what the clock says: less in the moment a blow lands.</summary>
@@ -459,7 +461,7 @@ public partial class Player : CharacterBody3D
         b[0] = m.X.X; b[1] = m.Y.X; b[2] = m.Z.X; b[3] = 0;
         b[4] = m.X.Y; b[5] = m.Y.Y; b[6] = m.Z.Y; b[7] = _lift + Seat;
         b[8] = m.X.Z; b[9] = m.Y.Z; b[10] = m.Z.Z; b[11] = 0;
-        b[12] = Clothes.R; b[13] = Clothes.G; b[14] = Clothes.B; b[15] = Hooded ? 0 : 1;
+        var worn = Armour > 0 ? Crowd.Clad[Armour & 3] : Clothes; b[12] = worn.R; b[13] = worn.G; b[14] = worn.B; b[15] = Hooded ? 0 : 1;
         var move = Crowd.Moving(_clip, _phase, (int)Held, _was, _wasPhase, _fade);
         b[16] = move.X; b[17] = move.Y; b[18] = move.Z; b[19] = move.W;
         _body.Buffer = b;
