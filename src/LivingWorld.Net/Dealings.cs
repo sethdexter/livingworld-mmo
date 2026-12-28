@@ -409,6 +409,7 @@ sealed partial class Dealings
             case "trade" or "jobs" or "beds" or "stall" or "land" or "shop" or "guild" or "muster" or "wanted" or "horses" or "oxen" or "benches" or "hands" or "crafts" or "strip" or "debts" or "evening": Open(what); break;
             case "rifle": Rifle(N(1), w[2] == "purse"); break;
             case "fleece": StripDown(N(1), w[2] == "purse"); break;
+            case "tie": _word = Felled(N(1)) is { } bound ? _realm.Child(Me) ? "You are too young for that." : Binds(bound.Who) : "They are gone."; Open(""); break;
             case "finish": _word = Felled(N(1)) is { } felled ? _realm.Child(Me) ? "You are too young for that." : Finishes(felled.Who) : "They are gone."; Open(""); break;
             case "wed": _word = _realm.Propose(Me, N(1)); Open(""); break;
             case "wedthem": if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is { } dear) { _word = _realm.ProposeTo(Me, dear.Me); dear.Say(_realm.PersonOf(Me)?.Spouse >= 0 ? "You are married, and keep house together." : "Somebody has asked you to marry them."); } break;

@@ -17,7 +17,7 @@ sealed partial class Dealings
     /// <summary>How much slower they go just now for an arrow that struck them. The host sets it and takes it off again.</summary>
     public double Slowed;
     /// <summary>The finishing blow is the host's to deal. Returns what to tell whoever gave it. And a word for somebody else who plays.</summary>
-    public Func<Settler, string> Finishes = _ => "They are gone."; public Action<Settler, string> TellsThem = (_, _) => { };
+    public Func<Settler, string> Finishes = _ => "They are gone.", Binds = _ => "They are gone."; public Action<Settler, string> TellsThem = (_, _) => { };
     (Settler Who, Point At, bool Fair)? Felled(int id) => id >= 0 && id < _realm.Settlers.Count ? Fallen.Where(f => f.Who == _realm.Settlers[id] && f.Who != Me && Map.Distance(f.At, At) < PersonReach + 1).Select(f => ((Settler, Point, bool)?)f).FirstOrDefault() : null;
 
     Sheet DownPage(int id, Settler s) => new("Somebody struck down", "They lie at your feet and cannot fight. They can crawl, call out and plead. Left alone they come round in a minute or two.", new Line[]
@@ -25,6 +25,7 @@ sealed partial class Dealings
         new(s.Coins > 0 ? "A purse at their belt." : "No purse on them that you can find.", new Knob($"fleece:{id}:purse", "Take the purse", s.Coins > 0)),
         new("Their pack.", new Knob($"fleece:{id}:pack", "Take the best of the pack", true)),
         new(Faint("What you take is theft to whoever sees it, unless they began the fight.")),
+        new("You can bind them with a length of cloth. It holds them a few minutes after they come round, and no longer.", new Knob($"tie:{id}", "Bind them", Me.Has(Ware.Cloth) > 0)),
         new("You can end it here.", new Knob($"finish:{id}", "Give the finishing blow", true)),
         new(Faint("That is a killing, and is answered for as one if anybody sees. Death is not for good yet: they come round, and it is counted."))
     });

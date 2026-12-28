@@ -252,6 +252,16 @@ public class SharedFights
         a.Do("close"); Until(host, both, () => false, 0.5); a.Strike(0); Assert.True(Until(host, both, () => bob.Health <= 0, 4));
     }
 
+    [Fact]
+    public void SomebodyBoundComesRoundHeldAndWorksFree()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; ann.Take(Ware.Cloth, 1); var told = new List<string>(); b.Told += told.Add; b.Stand(b.At, 0, (float)Math.PI, Gait.Stand);
+        Until(host, both, () => { a.Strike(0); return bob.Health <= 0; }, 15); Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("struck down"), 4)); a.Do("use"); Assert.True(Until(host, both, () => a.Page?.Title == "Somebody struck down", 4));
+        a.Do($"tie:{host.Realm.Settlers.ToList().IndexOf(bob)}"); Assert.True(Until(host, both, () => told.Any(t => t.Contains("binds your hands")), 3)); Assert.Equal(0, ann.Has(Ware.Cloth)); Rouse(host, b);
+        Assert.True(Until(host, both, () => told.Any(t => t.Contains("bound hand and foot")), 4)); var brawl = Guest(host, b).GetType().GetField("Brawl")!.GetValue(Guest(host, b))!; var until = brawl.GetType().GetField("HeldUntil")!;
+        Assert.True((double)until.GetValue(brawl)! > 0); lock (Of<object>(host, "_gate")) until.SetValue(brawl, 0.001); Assert.True(Until(host, both, () => told.Any(t => t.Contains("work the ropes loose")), 4));
+    }
+
     static void Wear(Settler who, int blows) { typeof(Settler).GetProperty("Armour")!.SetValue(who, (Armour)blows); typeof(Settler).GetProperty("ArmourLeft")!.SetValue(who, blows); }
 
     [Fact]
