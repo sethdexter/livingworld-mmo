@@ -54,6 +54,9 @@ MATS = {  # name: (texture file, metres per tile, emissive)
     'bluegrey': ('wood_paint_bluegrey.png', 2.0, 0),
     'lead': ('metal_lead.png', 1.5, 0),
     'flag': ('ground_flagstones_wet.png', 3.0, 0),
+    'wrought': ('metal_iron_dark.png', 1.5, 0),
+    'tarred': ('cloth_tarred.png', 3.0, 0),
+    'sacking': ('cloth_sack.png', 1.5, 0),
 }
 TWO_SIDED = {'window', 'awning_red', 'awning_green', 'hide', 'sail', 'lead'
 }
@@ -1492,7 +1495,7 @@ PROPS = {
     'barricade_spiked': (camp('barricade'), 'Spiked log barricade, 2 m long along X, spikes lean out towards +Z; snaps to a cell edge'),
     'loot_heap': (camp('loot'), 'Heap of stolen crates, sacks and a barrel with a captured banner'),
     'trophy_rack': (camp('trophy'), 'Rack of captured shields, skulls and weapons, 3 m'),
-    'coach_passenger': (travel('coach'), 'Passenger coach under a canvas hood with luggage and a lamp, shafts towards +Z, boarding from the open back at -Z (booked passage)'),
+    'coach_passenger': (travel('coach'), 'Closed coach of oak and red boards with an arched roof, benches inside, luggage above; shafts towards +Z, boarding by steps at the open back door (-Z)'),
     'ship_cog': (travel('ship'), 'Single-masted trading ship, 15 m, bow towards +Z, waterline near y = 1.0, main deck at y = 2.2, sterncastle deck at 3.45'),
     'quay_section': (travel('quay'), 'Stone quay block, 4 m by 4 m, top at y = 0 and 3 m deep, water side on +Z with a kerb and a mooring post'),
     'harbour_crane': (travel('crane'), 'Treadwheel harbour crane, 6.6 m, jib out over +Z'),
@@ -2593,7 +2596,7 @@ USE_SPOTS = {
     'fish_rack': [_front('knead', 0.9)], 'log_pile': [_front('carry', 1.05, use='take')], 'stone_pile': [_sp('take', 'carry', 0.85, 0, 0, -90)], 'plank_stack': [_front('carry', 0.95, use='take')], 'block_stack': [_front('carry', 0.7, use='take')],
     # travel
     'cart': [_sp('pull', 'push_cart', 0, 0, 2.3, 0, 'between the shafts, moving towards +Z')], 'boat_rowing': [_sp('row', 'row', 0, 0.3, 0.2, 180, 'seated facing the stern; the boat moves towards +Z'), _sp('passenger', 'sit', 0, 0.3, -1.2, 0)],
-    'coach_passenger': [_sp('board', 'walk', 0, 0, -2.9, 0, 'at the open back'), _sp('passenger', 'sit', -0.45, 1.05, -0.9, 90, 'on the bed of the coach, under the hood'), _sp('passenger', 'sit', 0.45, 1.05, -0.9, -90), _sp('passenger', 'sit', -0.45, 1.05, 0.2, 90), _sp('passenger', 'sit', 0.45, 1.05, 0.2, -90)],
+    'coach_passenger': [_sp('board', 'walk', 0, 0, -2.9, 0), _sp('driver', 'drive', 0.32, 1.12, 1.66, 0)] + [_sp('passenger', 'sit', x, 1.1, z, 0) for z in (0.2, -1.25) for x in (-0.4, 0.4)],
     'harbour_crane': [_sp('work', 'walk', 0, 0, -0.9, 0, 'walking in the treadwheel, roughly')], 'mooring_post': [_front('knead', 0.7, note='tying up')], 'hitching_post': [_front('knead', 0.7)],
     'war_drum': [_front('hammer', 1.2, note='a troll drumming; trolls have no hammer clip, use attack')], 'troll_cookfire': [_front('idle', 1.9)],
 }
@@ -2689,3 +2692,6 @@ json.dump(dict(units='metres, Y up', cell=CELL, storey_height=STOREY, wall_thick
                example_house=dict(file='example_house.gltf', note='same as plans.house_small, baked with wonk seed 3', placements=plans['house_small']['placements'])),
           open(os.path.join(OUT, 'kit.json'), 'w'), indent=1)
 print({k: (v['pieces'], v['triangles'], v['lod_triangles']) for k, v in plans.items()})
+# Carts, wagons and coaches are made by vehicles.py beside this file; it replaces the four older props of the same names.
+import subprocess
+subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'vehicles.py'), os.path.abspath(__file__), OUT], check=True)
