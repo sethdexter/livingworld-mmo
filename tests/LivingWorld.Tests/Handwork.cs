@@ -261,3 +261,23 @@ public class Passes
         Assert.False(r.ShowPass(bob, g.Id).Done); Assert.Equal(wrongs + 1, r.Wrongs.Count); Assert.Empty(bob.Papers);
     }
 }
+
+/// <summary>A trade beside the honest one comes of doing; and anybody may go over the ground of a deed nobody saw.</summary>
+public class TradesNobodyGives
+{
+    [Fact]
+    public void WhatIsDoneOftenBecomesATradeAndAThiefTakerFindsWhatWasLeft()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); var thief = r.Settle(0); var finder = r.Settle(0); Assert.Null(r.Underhand(thief));
+        typeof(Settler).GetProperty("Liftings")!.SetValue(thief, 12); Assert.Contains("practised cutpurse", r.Underhand(thief));
+        var wronged = typeof(Realm).GetMethods(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).First(m => m.Name == "Wronged" && m.GetParameters() is { Length: 7 } ps && ps[2].ParameterType == typeof(int));
+        var victims = r.Souls.Where(p => p is { Alive: true, Clan: < 0, Family: >= 0 } && p.Years(r.Day) > 20).Take(40).ToList(); int found = 0, days = 0;
+        foreach (var v in victims)
+        {
+            int place = r.Families[v.Family].Place; wronged.Invoke(r, new object[] { CrimeKind.Theft, thief, v.Id, 200L, 0L, 1, new List<int>() }); var c = r.Wrongs[^1]; if (!r.CouldLookInto(finder, place)) continue; days++;
+            long had = finder.Coins; var look = r.LookInto(finder, place); Assert.False(r.CouldLookInto(finder, place)); typeof(Settler).GetProperty("LookedInto")!.SetValue(finder, 0);
+            if (look.Done) { found++; Assert.True(c.Clue || r.Wrongs.Any(x => x.Clue)); Assert.True(finder.Coins >= had); }
+        }
+        Assert.True(days > 0); Assert.True(found > 0, "of forty looks one finds something"); Assert.Equal(found, finder.Findings); Assert.Equal(found, r.CluesFound);
+    }
+}

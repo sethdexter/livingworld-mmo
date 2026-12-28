@@ -48,7 +48,7 @@ public sealed partial class Booth
 }
 
 /// <summary>Something done against the law, who saw it, and where it is known of.</summary>
-public sealed class Wrong
+public sealed partial class Wrong
 {
     public required CrimeKind Kind { get; init; } public required Settler By { get; init; } public required int Victim { get; init; } public required int Family { get; init; }
     /// <summary>The player it was done to, if it was not one of the land's own people. Victim and Family are then -1.</summary>
