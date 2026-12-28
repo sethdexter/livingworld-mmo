@@ -95,7 +95,8 @@ public sealed partial class RealmFrames
         for (int i = Math.Max(0, there.Count - 6); i < there.Count; i++) Realm.Together(p, Realm.Souls[there[i]]); there.Add(p.Id);
     }
     /// <summary>A call on a household is an evening with those of it who are grown, and with whoever else called.</summary>
-    void CallsOn(Family host, Soul p) { if (!_meets) return; int n = 0; foreach (int m in host.Members) if (Realm.Souls[m] is { Alive: true } q && q.Years(Realm.Day) >= 14 && n++ < 4) Realm.Together(p, q); Company(AtHearth + host.Id, p); }
+    void CallsOn(Family host, Soul p, bool takenIn = false) { if (!_meets) return; if (takenIn && Realm.Head(host) is { } gave) Realm.Moves(p, gave.Id, 0.05);      // a place by their fire when one had none
+        int n = 0; foreach (int m in host.Members) if (Realm.Souls[m] is { Alive: true } q && q.Years(Realm.Day) >= 14 && n++ < 4) Realm.Together(p, q); Company(AtHearth + host.Id, p); }
 
     Family? Calls(Family f, Soul p, Settlement s, out bool kin)
     {
@@ -288,7 +289,7 @@ public sealed partial class RealmFrames
                 at = Math.Min(Math.Max(at + walk + 0.5 + 2.4 * who.Sociable * (0.4 + R(67)), lights ? green.Lit + 1.2 : 0), bed + 0.4); green.Until = Math.Max(green.Until, at);
             }
             else if ((x -= toInn) < 0 && inn != null) { Company(AtInn + inn.Id, p); Put(b, ref at, at + 0.1, inn.Place.At, true, "Goes to sit in the inn", pose: Pose.Drinks); at += 1 + 2.5 * R(37); }
-            else if ((x -= toCall) < 0 && host != null && hers != null) { CallsOn(host, p); Put(b, ref at, at + 0.1, Seat(hers, id), !hers.Out, cold && hers.Wood ? $"Goes to sit by the {r.NameOf(host)} family's fire" : $"Calls on the {r.NameOf(host)} family", faces: hers.Fire, pose: Pose.Talks); at += 0.8 + 1.6 * R(40); hers.Last = Math.Max(hers.Last, Math.Min(at, 23)); }
+            else if ((x -= toCall) < 0 && host != null && hers != null) { CallsOn(host, p, cold && hers.Wood); Put(b, ref at, at + 0.1, Seat(hers, id), !hers.Out, cold && hers.Wood ? $"Goes to sit by the {r.NameOf(host)} family's fire" : $"Calls on the {r.NameOf(host)} family", faces: hers.Fire, pose: Pose.Talks); at += 0.8 + 1.6 * R(40); hers.Last = Math.Max(hers.Last, Math.Min(at, 23)); }
             else if ((x -= toDoor) < 0 && step is { } d) { Put(b, ref at, at + 0.1, d.At, false, "Sits by the door", faces: d.Faces, pose: Pose.Sits); at += 0.5 + 1.6 * R(68); }
             else if ((x -= toWell) < 0) { Company(AtWell + s.Id, p); Put(b, ref at, at + 0.1, Map.About(s.Centre, 3.4, p.Seed + day * 7 + 5), false, "Stands talking by the well", faces: s.Centre, pose: Pose.Talks); at += 0.3 + 1.3 * who.Sociable * (0.4 + R(69)); Put(b, ref at, at, seat, !h.Out, "", faces: h.Fire, pose: h.Wood && (h.Out || winter) ? Pose.Warms : Pose.Sits); }
             else if ((x -= toWalk) < 0) { Put(b, ref at, at + 0.1, Out(s, h.Home, 60 + 160 * who.Restless, p.Seed + day), false, "Takes a turn outside"); at += 0.1 + 0.4 * R(42); Put(b, ref at, at, seat, !h.Out, "", faces: h.Fire, pose: h.Wood && (h.Out || winter) ? Pose.Warms : Pose.Sits); }

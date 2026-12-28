@@ -71,7 +71,7 @@ public sealed partial class Realm
             }
             if (giver == null) break;
             double n = Math.Min(most, needs - got); giver.Stock[(int)Ware.Grain] -= (float)n; f.Stock[(int)Ware.Grain] += (float)n; got += n; SeedLent += n;
-            if (_seedDebts.Find(d => d.Who == f.Id && d.To == giver.Id && d.Day >= spring) is { } has) { has.Worth += n * price; has.Grain += n; } else _seedDebts.Add(new SeedDebt { Who = f.Id, To = giver.Id, Worth = n * price, Grain = n, Day = Day });
+            if (_seedDebts.Find(d => d.Who == f.Id && d.To == giver.Id && d.Day >= spring) is { } has) { has.Worth += n * price; has.Grain += n; } else { _seedDebts.Add(new SeedDebt { Who = f.Id, To = giver.Id, Worth = n * price, Grain = n, Day = Day }); Deed(f, giver, 0.1); }
         }
         return got;
     }
@@ -84,7 +84,7 @@ public sealed partial class Realm
         {
             var d = _seedDebts[i]; if (d.Who != f.Id) continue; var giver = Families[d.To]; if (giver.Gone) { _seedDebts.RemoveAt(i--); continue; }
             double n = Math.Min(Math.Min(reaped, f.Stock[(int)Ware.Grain]), d.Worth / price); f.Stock[(int)Ware.Grain] -= (float)n; giver.Stock[(int)Ware.Grain] += (float)n; reaped -= n; SeedMadeGood += n; d.Worth -= n * price;
-            if (d.Worth < 0.5) _seedDebts.RemoveAt(i--);
+            if (d.Worth < 0.5) { _seedDebts.RemoveAt(i--); Deed(giver, f, 0.15); Deed(f, giver, 0.05); }       // lent and paid back
         }
     }
 }

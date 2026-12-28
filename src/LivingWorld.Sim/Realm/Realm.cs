@@ -198,7 +198,7 @@ public sealed partial class Realm
     {
         EndStrikes();
         if (DayOfYear == 40) Neglect();
-        if (DayOfYear == 0) { Weather = 0.72 + 0.56 * (_rng.Unit() + _rng.Unit()) / 2; foreach (var x in Fields) { if (Day > 0) Spend(x); x.Sown = x.Tended = x.Reaped = x.Dunged = 0; } }
+        if (DayOfYear == 0) { TiesYear(); Weather = 0.72 + 0.56 * (_rng.Unit() + _rng.Unit()) / 2; foreach (var x in Fields) { if (Day > 0) Spend(x); x.Sown = x.Tended = x.Reaped = x.Dunged = 0; } }
         foreach (var m in Markets) Array.Clear(m.Hands);
         foreach (var f in Families) if (!f.Gone) foreach (int i in f.Members) Places[f.Place].Market.Hands[(int)Souls[i].Calling]++;
         Outspan();

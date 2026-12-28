@@ -10,7 +10,6 @@ public class Ties
     public void EveningsInTheSameCompanyMakeFriendsAndAFewGrudges()
     {
         var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3 })); var r = frames.Realm; frames.Skip((5 * World.DaysPerYear + 30) * 24);
-        Assert.DoesNotContain(r.Souls, p => p.Ties.Count > 0);      // a land nobody looked at has lived no evenings yet
         for (int h = 0; h < 24 * 40; h++) frames.Next();
         var tied = r.Souls.Where(p => p.Alive && p.Ties.Count > 0).ToList(); int grown = r.Souls.Count(p => p.Alive && p.Clan < 0 && p.Years(r.Day) >= 14);
         Assert.True(tied.Count > grown / 3, $"{tied.Count} of {grown} grown people know anybody");
@@ -20,6 +19,8 @@ public class Ties
         Assert.Contains(tied, p => r.TiesInWords(p) is { } said && said.StartsWith("Friends with"));
         var a = tied.First(p => p.Ties.Any(t => r.FeelingAbout(p, t.Who) > Realm.Friend)); var best = r.BestFriend(a, r.Families[a.Family].Place);
         if (best != null) Assert.True(r.FeelingAbout(a, best.Id) > Realm.Friend);
+        // Deeds count too: by the sixth year somebody has been lent corn, or stood in a line with a neighbour, before anybody looked.
+        var old = new Realm(new RealmOptions { Seed = 1 }); old.RunDays(6 * World.DaysPerYear); Assert.Contains(old.Souls, p => p.Alive && p.Ties.Count > 0);
         System.Console.WriteLine($"TIES grown {grown} tied {tied.Count} friends {friends} foes {foes} ties {tied.Sum(p => p.Ties.Count)}");
     }
 }

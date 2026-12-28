@@ -50,6 +50,12 @@ public sealed partial class Realm
         }
         var tie = ties[i]; tie.Feeling = (float)Math.Clamp(Faded(tie) + by, -1, 1); tie.Day = Day;
     }
+    /// <summary>What one household did moves what the head of another feels about its head: a deed counts whoever's nature it was done by.</summary>
+    void Deed(Family felt, Family about, double by) { if (felt != about && Head(felt) is { } a && Head(about) is { } b) Moves(a, b.Id, by); }
+    /// <summary>Corn given on trust and still owed after a whole year is held against whoever owes it, each year again.</summary>
+    void TiesYear() { foreach (var d in _seedDebts) if (Day - d.Day >= World.DaysPerYear && !Families[d.Who].Gone && !Families[d.To].Gone) Deed(Families[d.To], Families[d.Who], -0.2); }
+    /// <summary>Those who stood in one line against what came for the village do not forget each other: each remembers the few beside them.</summary>
+    void StoodTogether(List<Soul> line) { for (int i = 0; i < line.Count; i++) for (int k = i + 1; k < Math.Min(line.Count, i + 5); k++) if (line[i].Family != line[k].Family) { Moves(line[i], line[k].Id, 0.08); Moves(line[k], line[i].Id, 0.08); } }
     /// <summary>The friend they hold dearest who lives in another household of the same place, or null.</summary>
     public Soul? BestFriend(Soul p, int place)
     {
