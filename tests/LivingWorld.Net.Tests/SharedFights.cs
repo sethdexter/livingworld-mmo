@@ -253,6 +253,17 @@ public class SharedFights
     }
 
     [Fact]
+    public void WhoeverSeesSomebodyCreepingAsksThenCallsOutAndIsOnTheirGuard()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var r = host.Realm; var now = Of<Frame>(host, "_now"); var heard = new List<(int Loud, string Text)>(); a.Spoke += (who, loud, text) => heard.Add((loud, text));
+        int i = Enumerable.Range(0, now.Count).First(n => now.Walkers[n].Look == Look.Commoner && r.Souls[now.Walkers[n].Id] is { Alive: true, Clan: < 0, Family: >= 0 } p && p.Years(r.Day) > 20); var field = a.At;
+        lock (Of<object>(host, "_gate")) now.Walkers[i] = new Walker { Id = now.Walkers[i].Id, Look = now.Walkers[i].Look, Job = now.Walkers[i].Job, From = new(field.X - 5, field.Y), To = new(field.X - 5, field.Y), FallsAt = 2 };      // stands looking along +X, at them
+        var guest = Guest(host, a); var deals = (Dealings)(guest.GetType().GetField("Deals")?.GetValue(guest) ?? guest.GetType().GetProperty("Deals")!.GetValue(guest))!; bool day = host.Clock.Hour is >= 7 and < 19;
+        Until(host, both, () => { a.Stand(a.At, 0, 0, Gait.Crouch); return heard.Count >= 2 || !day && heard.Count >= 1; }, 14); if (!day) return;      // by night somebody low is not seen from five metres
+        Assert.Equal(1, heard[0].Loud); Assert.Contains("Who's there", heard[0].Text); Assert.Equal(2, heard[1].Loud); Assert.Contains(now.Walkers[i].Id, deals.Watched); Assert.Contains(now.Walkers[i].Id, deals.Saw());
+    }
+
+    [Fact]
     public void SomebodyBoundComesRoundHeldAndWorksFree()
     {
         var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; ann.Take(Ware.Cloth, 1); var told = new List<string>(); b.Told += told.Add; b.Stand(b.At, 0, (float)Math.PI, Gait.Stand);

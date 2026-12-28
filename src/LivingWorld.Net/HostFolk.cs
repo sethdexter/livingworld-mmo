@@ -57,6 +57,7 @@ public sealed partial class Host
                 if (w.Inside(_part, 1 / (1.3 * _o.SecondsPerHour), out var nook, out bool crossing)) { ushort who = SeedOf(w.Id); var worn = Folk.Of(w.Look, w.Job, who, false); Lay(w.Id, Glimpse.Of(worn, who, nook.At, nook.Up, nook.Facing, crossing ? Does.Walk : nook.Works ? Folk.WorkOf(worn, w.Job) : Folk.Of(nook.Pose), size: w.Size > 0 ? w.Size : 1), nook.At, true); }
                 continue;
             }
+            if (!moving && _turned.TryGetValue(w.Id, out var look)) facing = Math.Atan2(look.Y - at.Y, look.X - at.X);
             ushort seed = SeedOf(w.Id); var figure = w.Look == Look.Carter && w.ByHorse ? Figure.HorseWagon : Folk.Of(w.Look, w.Job, seed, w.Fights); double through = 0; Does does;
             if (_part >= w.FallsAt) { does = Does.Fall; through = (_part - w.FallsAt) * _o.SecondsPerHour; }
             else if (moving) does = w.Look is not (Look.Troll or Look.TrollWarrior or Look.Carter) && (w.Fights || w.Speed / _o.SecondsPerHour > Hurries) ? Does.Run : Does.Walk;

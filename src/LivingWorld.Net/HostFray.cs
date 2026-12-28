@@ -39,6 +39,8 @@ public static class Duel
     public const double Lies = 90, Crawl = 0.5;
     /// <summary>How long ropes hold somebody after they come round. Nobody is held longer: they always work free.</summary>
     public const double Tied = 180;
+    /// <summary>How long somebody creeping is looked at before they are asked who is there, and before they are called out; how near a watcher keeps them in view; and how long unseen before it is let go.</summary>
+    public const double AsksAfter = 3, CallsAfter = 8, KeepsWatch = 12, LooksAway = 20;
     /// <summary>Real seconds in the stocks for each day of gaol: nobody sits in front of a black screen for hours.</summary>
     public const double StocksADay = 30;
 }

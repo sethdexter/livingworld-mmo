@@ -92,7 +92,7 @@ public sealed partial class Host
         {
             if (fight) { Fights(_owed); _owed = 0; }
             if (look) _seenAt = _time;
-            if (_time >= _thingsAt + 1) { _thingsAt = _time; PulledApart(); LayOut(); }
+            if (_time >= _thingsAt + 1) { _thingsAt = _time; PulledApart(); LayOut(); Watches(); }
             if (_time >= _spokeAt + 4) { _spokeAt = _time; VillagersSpeak(); }
             foreach (var g in _guests.Values) { g.Deals.At = g.At; g.Deals.Facing = g.Facing; g.Deals.Up = g.Up; g.Deals.Near = _guests.Values.Where(o => o != g && !o.Brawl.Rooted(_time) && Map.Distance(o.At, g.At) < Realm.HandsReach).Select(o => (o.Id, o.Deals)).ToList(); g.Deals.Asleep = AsleepBy(g); g.Deals.Fallen = _guests.Values.Where(o => o != g && o.Brawl is { LaidBy: not null, DownAt: >= 0 } && Map.Distance(o.At, g.At) < Realm.HandsReach * 2).Select(o => (o.Deals.Me, o.At, Recently(o.Deals.Me, g.Deals.Me))).ToList(); }
             foreach (var g in _guests.Values)
