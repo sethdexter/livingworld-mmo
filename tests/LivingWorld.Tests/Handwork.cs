@@ -1,0 +1,34 @@
+using LivingWorld.Sim;
+using Xunit;
+
+namespace LivingWorld.Tests;
+
+/// <summary>A thing made by hand at the anvil is as good as what was done to it and when.</summary>
+public class HandworkAtTheAnvil
+{
+    static void Fill(Settler who, Ware w, int n) { while (n > 0 && who.Take(w, n) is > 0 and var k) n -= k; }
+
+    [Fact]
+    public void WorkedAtTheRightHeatItIsSoundAndWorkedColdItIsNot()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(200); var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var who = r.Settle(50_000); Bench? x = null; Point at = default;
+        for (int i = 0; i < 400 && x == null; i++) { at = new Point(s.Centre.X + (8 + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (8 + i * 0.2) * Math.Sin(i * 2.4)); x = r.BeginShop(who, at, Job.Smith); }
+        Assert.NotNull(x); var spear = Realm.Handworks[0]; Assert.NotNull(r.WhyNoHandwork(who, at, spear));
+        foreach (var (w, n) in Realm.Lacks(x!)) Fill(who, w, n + 2); Fill(who, Ware.Tool, 2);
+        for (int d = 0; d < 40 && !x!.Gear.Ready; d++) { while (r.WorkShop(who, at).Done) { } Fill(who, Ware.Bread, 2); r.StepDay(); }
+        Assert.True(x!.Gear.Ready); Fill(who, Ware.Ore, 6); Fill(who, Ware.Charcoal, 3); Fill(who, Ware.Tool, 1);
+
+        // Heated to orange, each part given its blows, back to the fire when it cools, quenched near the right heat: a sound spear.
+        double t = 1000; Assert.Contains("fire", r.BeginHandwork(who, at, spear, t)); Assert.Contains("in the fire", r.StrikePiece(who, 0, 2, t));
+        void Heat() { r.ToFire(who, true, t); t += Math.Max(0, 0.68 - who.Piece!.Heat) / 0.07; r.ToFire(who, false, t); }
+        t += 9.5; r.ToFire(who, false, t); Assert.Contains("on the anvil", r.PieceInWords(who, t));
+        for (int part = 0; part < 2; part++) for (int k = 0; k < spear.Parts[part].Needs / 2; k++) { if (who.Piece!.Heat < 0.55) Heat(); Assert.Contains("moves", r.StrikePiece(who, part, 2, t)); t += 1; }
+        Heat(); Assert.Contains("made a spear", r.FinishPiece(who, at, t)); Assert.True(who.Owns(Arm.Spear)); Assert.Null(who.Piece);
+        float sound = who.MarkOf(Arm.Spear)!.Flaw; Assert.InRange(sound, 0, 0.1f);
+
+        // The same thing hammered hard and cold, and quenched cold: it holds a shape, and it is a poor one.
+        var pick = Realm.Handworks[2]; t += 100; Assert.Contains("already", r.BeginHandwork(who, at, spear, t)); Assert.Null(r.WhyNoHandwork(who, at, pick)); r.BeginHandwork(who, at, pick, t); r.ToFire(who, false, t); Assert.Contains("nowhere near", r.FinishPiece(who, at, t));
+        for (int part = 0; part < 2; part++) for (int k = 0; k < 4; k++) Assert.Contains("dull", r.StrikePiece(who, part, 3, t));
+        r.FinishPiece(who, at, t); Assert.True(who.Owns(Arm.Pick)); Assert.True(who.MarkOf(Arm.Pick)!.Flaw > sound + 0.4f, $"{who.MarkOf(Arm.Pick)!.Flaw}");
+    }
+}

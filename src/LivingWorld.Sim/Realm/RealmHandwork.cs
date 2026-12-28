@@ -1,0 +1,108 @@
+namespace LivingWorld.Sim;
+
+// Work done by hand at a bench, one piece at a time. It is written once for every trade: a recipe names the stock, the parts of the piece and how
+// much working each wants, and whether it is worked hot. What comes of it is decided by what the one at the bench does and when: how hot the piece
+// is when it is struck, where and how hard, when it is taken from the fire and when it is quenched. Practice widens what the hand gets away with
+// and sharpens what the eye can tell; it does not make the choices.
+//
+// shortcut: the fire is the fuel in the recipe, burnt at the bench; tie it to a forge fire that is lit and fed once hearths at benches are built.
+// shortcut: a thing to fight with is one of its kind to whoever has it, so nobody can make a second; lift that when made things are each an object in a store.
+
+/// <summary>A thing made by hand: what it is called, whose trade it is, what goes into it, the parts of the piece and the working each wants, and what it is when done.</summary>
+public sealed record Handwork(string Name, Job Craft, bool Hot, (Ware W, int N)[] Takes, (string Part, int Needs)[] Parts, Arm Makes);
+
+/// <summary>A piece somebody has on the bench: how far each part is worked, how hot it is and since when, and what has gone wrong in it so far.</summary>
+public sealed class Workpiece
+{
+    public required Handwork Of { get; init; } public double[] Done = Array.Empty<double>(); public double Heat, At; public bool InFire; public float Flaw; public int Blows;
+}
+
+public sealed partial class Settler
+{
+    /// <summary>What they have on the bench, half made.</summary>
+    public Workpiece? Piece { get; internal set; }
+}
+
+public sealed partial class Realm
+{
+    static readonly (Ware, int)[] Iron = { (Ware.Ore, 2), (Ware.Charcoal, 1) };
+    public static readonly Handwork[] Handworks =
+    {
+        new("spear", Job.Smith, true, Iron, new[] { ("point", 6), ("socket", 4) }, Arm.Spear),
+        new("axe", Job.Smith, true, Iron, new[] { ("edge", 7), ("eye", 5) }, Arm.Axe),
+        new("pick", Job.Smith, true, Iron, new[] { ("point", 6), ("eye", 5) }, Arm.Pick),
+        new("hammer", Job.Smith, true, Iron, new[] { ("face", 5), ("eye", 4) }, Arm.Hammer),
+        new("maul", Job.Smith, true, new[] { (Ware.Ore, 3), (Ware.Charcoal, 1) }, new[] { ("head", 9), ("eye", 5) }, Arm.Maul),
+        new("sword and shield", Job.Smith, true, new[] { (Ware.Ore, 3), (Ware.Charcoal, 2), (Ware.Plank, 1) }, new[] { ("point", 4), ("edge", 8), ("tang", 3) }, Arm.SwordAndShield),
+    };
+    const double FireHeats = 0.07, AirCools = 0.02, Scorches = 0.92, RightToQuench = 0.65;
+    /// <summary>How sure their hand is at a trade, from 0 for a beginner to 1 for a master.</summary>
+    public static double Sure(Settler who, Job craft) => Math.Clamp((who.CraftSkill(craft) - Mastery.Least) / (Mastery.Most - Mastery.Least), 0, 1);
+
+    /// <summary>The piece as it is this moment: it has gone on heating in the fire, or cooling out of it, since it was last touched.</summary>
+    static void Warm(Workpiece p, double now)
+    {
+        double dt = Math.Clamp(now - p.At, 0, 120); p.At = now; if (!p.Of.Hot) return;
+        if (p.InFire) { double before = p.Heat; p.Heat = Math.Min(1, p.Heat + FireHeats * dt); if (p.Heat > Scorches) p.Flaw = Math.Min(1, p.Flaw + (float)(0.03 * (dt - Math.Max(0, Scorches - before) / FireHeats))); }
+        else p.Heat = Math.Max(0, p.Heat - AirCools * dt);
+    }
+    /// <summary>Why they cannot begin this here and now, or null.</summary>
+    public string? WhyNoHandwork(Settler who, Point at, Handwork h)
+    {
+        if (ShopAt(who, at) is not { } x || x.Job != h.Craft || !x.Gear.Ready) return $"That wants {Callings.Of(h.Craft)!.KitName} of your own, and you at it.";
+        if (who.Piece != null) return "You have a piece on the bench already."; if (h.Makes != Arm.None && who.Owns(h.Makes)) return "You have one already.";
+        if (who.Has(Ware.Tool) < 1) return "You need a tool."; foreach (var (w, n) in h.Takes) if (who.Has(w) < n) return $"It takes {string.Join(" and ", h.Takes.Select(t => Counted(t.N, t.W)))}, and you carry {Counted(who.Has(w), w)}.";
+        return null;
+    }
+    /// <summary>Takes the stock for a thing and lays the piece in the fire, cold.</summary>
+    public string BeginHandwork(Settler who, Point at, Handwork h, double now)
+    {
+        if (WhyNoHandwork(who, at, h) is { } no) return no; foreach (var (w, n) in h.Takes) who.Spend(w, n);
+        who.Piece = new Workpiece { Of = h, Done = new double[h.Parts.Length], At = now, InFire = h.Hot }; who.Touch(); return h.Hot ? "The iron is in the fire. Watch its colour." : "The stock lies on the bench.";
+    }
+    /// <summary>Into the fire, or out of it on to the bench.</summary>
+    public string ToFire(Settler who, bool into, double now)
+    {
+        if (who.Piece is not { Of.Hot: true } p) return "You have nothing to heat."; Warm(p, now); p.InFire = into; who.Touch(); return into ? "It goes back in the fire." : "You draw it out on to the anvil.";
+    }
+    /// <summary>One blow: on which part, and how hard (1 lightly, 2 firmly, 3 with all they have). What it does depends on how hot the piece is.</summary>
+    public string StrikePiece(Settler who, int part, int force, double now)
+    {
+        if (who.Piece is not { } p || part < 0 || part >= p.Done.Length) return "You have nothing on the bench."; Warm(p, now); if (p.InFire) return "It is in the fire.";
+        force = Math.Clamp(force, 1, 3); double sure = Sure(who, p.Of.Craft), low = 0.5 - 0.1 * sure, needs = p.Of.Parts[part].Needs; string said;
+        if (p.Of.Hot && p.Heat < low) { p.Done[part] += 0.3 * force; if (force == 3) { p.Flaw = Math.Min(1, p.Flaw + 0.12f); said = "It rings dull. Struck that hard and that cold, something in it gives."; } else said = "It rings dull and barely moves. It wants the fire."; }
+        else if (p.Of.Hot && p.Heat > Scorches) { p.Done[part] += force; p.Flaw = Math.Min(1, p.Flaw + 0.06f); said = "It spits sparks under the hammer. It is burning."; }
+        else { p.Done[part] += force; said = "It moves under the hammer."; }
+        double over = p.Done[part] - needs - 1 - sure; if (over > 0) { p.Flaw = Math.Min(1, p.Flaw + (float)(0.04 * Math.Min(force, over))); said += $" The {p.Of.Parts[part].Part} is getting thin."; }
+        if (p.Of.Hot) p.Heat = Math.Max(0, p.Heat - 0.015 - 0.01 * force); p.Blows++; who.Touch(); return said;
+    }
+    /// <summary>Done with it: quenched if it was worked hot. Whatever is short, and a quench at the wrong heat, stay in it for good.</summary>
+    public string FinishPiece(Settler who, Point at, double now)
+    {
+        if (who.Piece is not { } p) return "You have nothing on the bench."; Warm(p, now); if (p.InFire) return "It is in the fire."; var h = p.Of; double sure = Sure(who, h.Craft), need = 0, lacks = 0;
+        for (int i = 0; i < p.Done.Length; i++) { need += h.Parts[i].Needs; lacks += Math.Max(0, h.Parts[i].Needs - p.Done[i]); }
+        if (lacks / need > 0.5) return "It is nowhere near a shape yet."; float flaw = p.Flaw + (float)(0.8 * lacks / need);
+        if (h.Hot) flaw += (float)(1.5 * Math.Max(0, Math.Abs(p.Heat - RightToQuench) - 0.05 - 0.1 * sure));
+        who.Piece = null; flaw = Math.Clamp(flaw, 0, 1); who.Gain(h.Makes); who.SetMark(h.Makes, new Mark { Arm = h.Makes, Maker = PersonOf(who)?.Name ?? "an unknown hand", Place = PlaceAt(at)?.Id ?? -1, Day = Day, Flaw = flaw, Owner = who });
+        Blunts(who, 0.5); int level = who.Practise(h.Craft, Mastery.PerFind * 3); who.Touch();
+        return (h.Hot ? "It hisses in the trough. " : "") + $"You have made a {h.Name}." + (level > 0 ? " Your hand is surer at this than it was." : "") + " Look it over to see what you make of it.";
+    }
+    /// <summary>What they can tell of the piece by looking: a beginner sees that it glows, a practised eye sees how.</summary>
+    public string PieceInWords(Settler who, double now)
+    {
+        if (who.Piece is not { } p) return ""; Warm(p, now); double sure = Sure(who, p.Of.Craft); var said = new List<string>();
+        if (p.Of.Hot)
+        {
+            string glow = sure < 0.2 ? p.Heat < 0.45 ? "dark" : p.Heat < 0.88 ? "glowing" : "very bright"
+                : p.Heat < 0.3 ? "black" : p.Heat < 0.45 ? "dull red" : p.Heat < 0.58 ? "cherry red" : p.Heat < 0.72 ? "orange" : p.Heat < 0.86 ? "yellow" : "white, and beginning to spark";
+            said.Add($"The {p.Of.Name} is {(p.InFire ? "in the fire" : "on the anvil")}, {glow}.");
+        }
+        else said.Add($"The {p.Of.Name} lies on the bench.");
+        for (int i = 0; i < p.Done.Length; i++)
+        {
+            double d = p.Done[i], n = p.Of.Parts[i].Needs; string part = p.Of.Parts[i].Part;
+            said.Add(sure >= 0.5 ? $"The {part}: about {Math.Min(d, n + 9):0} of {n:0} blows' work." : d < n * 0.4 ? $"The {part} is hardly begun." : d < n - 0.5 ? $"The {part} wants more work." : d <= n + 1 + sure ? $"The {part} looks about right." : $"The {part} is thin.");
+        }
+        return string.Join("\n", said);
+    }
+}
