@@ -13,7 +13,7 @@ public class HandworkAtTheAnvil
     {
         var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(200); var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var who = r.Settle(50_000); Bench? x = null; Point at = default;
         for (int i = 0; i < 400 && x == null; i++) { at = new Point(s.Centre.X + (8 + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (8 + i * 0.2) * Math.Sin(i * 2.4)); x = r.BeginShop(who, at, Job.Smith); }
-        Assert.NotNull(x); var spear = Realm.Handworks[0]; Assert.NotNull(r.WhyNoHandwork(who, at, spear));
+        Assert.NotNull(x); var spear = Realm.Handworks.First(h => h.Name == "spear"); Assert.NotNull(r.WhyNoHandwork(who, at, spear));
         foreach (var (w, n) in Realm.Lacks(x!)) Fill(who, w, n + 2); Fill(who, Ware.Tool, 2);
         for (int d = 0; d < 40 && !x!.Gear.Ready; d++) { while (r.WorkShop(who, at).Done) { } Fill(who, Ware.Bread, 2); r.StepDay(); }
         Assert.True(x!.Gear.Ready); Fill(who, Ware.Ore, 6); Fill(who, Ware.Charcoal, 3); Fill(who, Ware.Tool, 1);
@@ -27,8 +27,22 @@ public class HandworkAtTheAnvil
         float sound = who.MarkOf(Arm.Spear)!.Flaw; Assert.InRange(sound, 0, 0.1f);
 
         // The same thing hammered hard and cold, and quenched cold: it holds a shape, and it is a poor one.
-        var pick = Realm.Handworks[2]; t += 100; Assert.Contains("already", r.BeginHandwork(who, at, spear, t)); Assert.Null(r.WhyNoHandwork(who, at, pick)); r.BeginHandwork(who, at, pick, t); r.ToFire(who, false, t); Assert.Contains("nowhere near", r.FinishPiece(who, at, t));
+        var pick = Realm.Handworks.First(h => h.Name == "pick"); t += 100; Assert.Contains("already", r.BeginHandwork(who, at, spear, t)); Assert.Null(r.WhyNoHandwork(who, at, pick)); r.BeginHandwork(who, at, pick, t); r.ToFire(who, false, t); Assert.Contains("nowhere near", r.FinishPiece(who, at, t));
         for (int part = 0; part < 2; part++) for (int k = 0; k < 4; k++) Assert.Contains("dull", r.StrikePiece(who, part, 3, t));
         r.FinishPiece(who, at, t); Assert.True(who.Owns(Arm.Pick)); Assert.True(who.MarkOf(Arm.Pick)!.Flaw > sound + 0.4f, $"{who.MarkOf(Arm.Pick)!.Flaw}");
+    }
+
+    [Fact]
+    public void TheSameBenchWorkMakesFurnitureColdAndHasteSpoilsIt()
+    {
+        var r = new Realm(new RealmOptions { Seed = 3, Trolls = false }); r.RunDays(200); var s = r.Places.Where(p => p.Living).OrderByDescending(p => p.People).First(); var who = r.Settle(50_000); Bench? x = null; Point at = default;
+        for (int i = 0; i < 400 && x == null; i++) { at = new Point(s.Centre.X + (8 + i * 0.2) * Math.Cos(i * 2.4), s.Centre.Y + (8 + i * 0.2) * Math.Sin(i * 2.4)); x = r.BeginShop(who, at, Job.Joiner); }
+        Assert.NotNull(x); foreach (var (w, n) in Realm.Lacks(x!)) Fill(who, w, n + 2); Fill(who, Ware.Tool, 2);
+        for (int d = 0; d < 40 && !x!.Gear.Ready; d++) { while (r.WorkShop(who, at).Done) { } Fill(who, Ware.Bread, 2); r.StepDay(); }
+        Assert.True(x!.Gear.Ready); Fill(who, Ware.Tool, 1); Fill(who, Ware.Plank, 8 - who.Has(Ware.Plank)); var chair = Realm.Handworks.First(h => h.Craft == Job.Joiner); int had = who.Has(Ware.Furniture);
+        Assert.Contains("bench", r.BeginHandwork(who, at, chair, 0)); for (int part = 0; part < 3; part++) for (int k = 0; k < chair.Parts[part].Needs; k++) r.StrikePiece(who, part, 1, 0);
+        Assert.Contains("made", r.FinishPiece(who, at, 0)); Assert.Equal(had + 1, who.Has(Ware.Furniture));
+        Assert.Contains("bench", r.BeginHandwork(who, at, chair, 0)); for (int part = 0; part < 3; part++) for (int k = 0; k < 4; k++) r.StrikePiece(who, part, 3, 0);
+        Assert.Contains("fire", r.FinishPiece(who, at, 0)); Assert.Equal(had + 1, who.Has(Ware.Furniture)); Assert.True(who.Has(Ware.Plank) < 4);
     }
 }
