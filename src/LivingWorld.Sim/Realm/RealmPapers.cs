@@ -133,7 +133,9 @@ public sealed partial class Realm
     }
     /// <summary>The toll falls on goods too: a coin more for every so many things carried in. Whoever would not pay it has to get past unseen.</summary>
     public const int GoodsACoin = 5;
-    public long TollFor(Settler who) { long goods = 0; foreach (var w in Enum.GetValues<Ware>()) if (!Callings.Service(w)) goods += who.Has(w); return Toll + goods / GoodsACoin; }
+    public long TollFor(Settler who) { long goods = who.Has(Stuff.Block); foreach (var w in Enum.GetValues<Ware>()) if (!Callings.Service(w)) goods += who.Has(w); return Math.Max(Toll + goods / GoodsACoin, who.TollQuotedOn == Day + 1 ? who.TollQuoted : 0); }
+    /// <summary>A guard has seen what they carry and named the toll: for the rest of the day it is not less, whatever they set down.</summary>
+    public void QuoteToll(Settler who) { who.TollQuoted = TollFor(who); who.TollQuotedOn = Day + 1; }
     bool OfThePlace(Settler who, int place) => PersonOf(who) is { Family: >= 0 } me && Families[me.Family].Place == place;
     /// <summary>How afraid a place must be before strangers are sent off its streets at night, and the hours that covers.</summary>
     public const double CurfewAbove = 0.7; public static bool AfterDark(double hour) => hour >= 22 || hour < 5;
@@ -180,8 +182,8 @@ public sealed partial class Realm
     /// </summary>
     public List<string> RulesFor(Settler who, int place)
     {
-        var rules = new List<string>(); if (place < 0 || place >= Places.Count || OfThePlace(who, place) || GuardOf(place) < 0) return rules; double fear = FearOfStrangers(Places[place]); if (fear <= AsksPassesAbove) return rules;
-        rules.Add(PassFor(who, place) != null ? "you carry its pass" : $"its guards ask a toll of {TollFor(who):N0} coins for a pass, by what you carry in"); rules.Add("no stranger goes with a weapon in hand"); rules.Add(who.Papers.Any(p => p.Trades && p.Pass == place + 1 && Day - p.Day <= PassDays) ? "you carry its permit to trade" : $"a stall needs a permit, {Permit:N0} coins from a guard");
+        var rules = new List<string>(); if (place < 0 || place >= Places.Count || OfThePlace(who, place)) return rules; double fear = FearOfStrangers(Places[place]); if (fear <= AsksPassesAbove || GuardOf(place) is not (>= 0 and var guard)) return rules;
+        if (PassFor(who, place) != null) rules.Add("you carry its pass"); else if (TollAsked(who, guard) is { } toll) rules.Add($"its guards ask a toll of {toll:N0} coins for a pass, by what you carry in"); rules.Add("no stranger goes with a weapon in hand"); rules.Add(who.Papers.Any(p => p.Trades && p.Pass == place + 1 && Day - p.Day <= PassDays) ? "you carry its permit to trade" : $"a stall needs a permit, {Permit:N0} coins from a guard");
         if (fear > CurfewAbove) rules.Add("strangers are to be indoors from ten at night till five"); return rules;
     }
     /// <summary>What a permit to trade costs a stranger.</summary>
@@ -234,6 +236,9 @@ public sealed partial class Settler
     public int PassSeen { get; internal set; }
     /// <summary>The place, plus one, where that was.</summary>
     public int PassSeenAt { get; internal set; }
+    /// <summary>The toll a guard last named to them, and the day, plus one, it was named.</summary>
+    public long TollQuoted { get; internal set; }
+    public int TollQuotedOn { get; internal set; }
     /// <summary>The same for being found out after dark.</summary>
     public int CurfewSeen { get; internal set; }
     public int CurfewSeenAt { get; internal set; }
