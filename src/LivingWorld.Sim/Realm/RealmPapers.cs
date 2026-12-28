@@ -19,6 +19,8 @@ public sealed class Paper
     public int Releases = -1, Count, Stall;
     /// <summary>If it is a pass: the place it lets a stranger go about, plus one (0 if it is no pass). A guard's hand is minus two, less the guard's number.</summary>
     public int Pass;
+    /// <summary>Whether that pass also lets its bearer keep a stall in the place.</summary>
+    public bool Trades;
     public bool Forged => Writer != Hand;
 }
 
@@ -169,12 +171,36 @@ public sealed partial class Realm
         who.TakePaper(new Paper { Id = ++_paperIds, Day = Day, Text = $"Let the bearer go about {Places[place].Name} for {PassDays} days. {g.Name}", Writer = -2 - guard, Hand = -2 - guard, Pass = place + 1, Skill = 1 }); who.Touch();
         return new(true, $"You pay {toll:N0} coins. {g.Name} writes you a pass, good for {PassDays} days.");
     }
+    /// <summary>What a permit to trade costs a stranger.</summary>
+    public const long Permit = 100;
+    int GuardOf(int place) { for (int i = 0; i < Souls.Count; i++) if (Souls[i] is { Alive: true, Calling: Job.Guard, Family: >= 0 } g && Families[g.Family].Place == place) return i; return -1; }
+    /// <summary>What that guard would ask for a permit to keep a stall in their place, if strangers need one there just now.</summary>
+    public long? PermitAsked(Settler who, int guard) => _settlers.Contains(who) && guard >= 0 && guard < Souls.Count && Souls[guard] is { Alive: true, Calling: Job.Guard, Family: >= 0 } g && Families[g.Family].Place is var place && FearOfStrangers(Places[place]) > AsksPassesAbove && !OfThePlace(who, place) && !who.Papers.Any(p => p.Trades && p.Pass == place + 1 && Day - p.Day <= PassDays) ? Permit : null;
+    /// <summary>Pays a guard for a permit: a pass that also lets its bearer trade.</summary>
+    public Spell BuyPermit(Settler who, int guard)
+    {
+        if (PermitAsked(who, guard) is not { } asks) return new(false, "Nobody asks a permit of you here."); if (who.Papers.Count >= PapersAtMost) return new(false, "You carry as many papers as you can keep in order."); if (who.Coins < asks) return new(false, $"A permit is {asks:N0} coins. You have not got it.");
+        var g = Souls[guard]; int place = Families[g.Family].Place; who.Pay(-asks); Families[g.Family].Coins += asks;
+        who.TakePaper(new Paper { Id = ++_paperIds, Day = Day, Text = $"Let the bearer go about {Places[place].Name} and keep a stall there for {PassDays} days. {g.Name}", Writer = -2 - guard, Hand = -2 - guard, Pass = place + 1, Trades = true, Skill = 1 }); who.Touch();
+        return new(true, $"You pay {asks:N0} coins. {g.Name} writes you a permit, good for {PassDays} days.");
+    }
+    /// <summary>
+    /// Why they may not put up a stall in a place, if its own rule stands in the way: a wary place with a guard lets no stranger trade
+    /// without a permit. A poor copy shown is kept and held against them.
+    /// </summary>
+    public string? WhyNoStall(Settler who, int place)
+    {
+        if (place < 0 || place >= Places.Count || OfThePlace(who, place) || FearOfStrangers(Places[place]) <= AsksPassesAbove || GuardOf(place) is not (>= 0 and var guard)) return null;
+        if (who.Papers.Where(p => p.Trades && p.Pass == place + 1 && Day - p.Day <= PassDays).OrderByDescending(p => p.Day).FirstOrDefault() is not { } permit) return "This place is wary of strangers just now: you need a permit to trade here. A guard sells one.";
+        if (!permit.Forged || permit.Skill > ClerkSees) return null;
+        who.DropPaper(permit); Wronged(CrimeKind.Rule, who, guard, Permit, 0, 0, new List<int> { guard }); return $"{Souls[guard].Name} reads your permit, keeps it, and says it is no guard's hand.";
+    }
     /// <summary>Writes another pass like one carried, dated today, in the guard's hand as well as the writer can.</summary>
     public Spell ForgePass(Settler who, int id)
     {
         if (!_settlers.Contains(who) || who.Papers.FirstOrDefault(p => p.Id == id) is not { Pass: > 0 } like) return new(false, "You have no such pass."); if (who.Papers.Count >= PapersAtMost) return new(false, "You carry as many papers as you can keep in order.");
         if (!who.Spend(Ware.Cloth, 1)) return new(false, "You have nothing to write on. A length of cloth makes a sheet.");
-        who.TakePaper(new Paper { Id = ++_paperIds, Day = Day, Text = like.Text, Writer = _settlers.IndexOf(who), Hand = like.Hand, Pass = like.Pass, Skill = (float)Math.Min(HandOf(who.Penned), like.Forged ? like.Skill : 1) }); who.Penned++; who.Touch();
+        who.TakePaper(new Paper { Id = ++_paperIds, Day = Day, Text = like.Text, Writer = _settlers.IndexOf(who), Hand = like.Hand, Pass = like.Pass, Trades = like.Trades, Skill = (float)Math.Min(HandOf(who.Penned), like.Forged ? like.Skill : 1) }); who.Penned++; who.Touch();
         return new(true, $"You write out another in {Called(like.Hand)}'s hand, as well as you can.");
     }
     /// <summary>

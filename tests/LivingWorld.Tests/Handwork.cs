@@ -246,6 +246,9 @@ public class Passes
         // A first copy by an unpractised hand is caught, kept and held against its bearer.
         ann.Take(Ware.Cloth, 1); Assert.True(r.ForgePass(ann, pass.Id).Done); var copy = ann.Papers.Last(); Assert.True(copy.Forged); Assert.True(r.HandPaper(ann, bob, copy.Id));
         int wrongs = r.Wrongs.Count; Assert.True(r.ShowPass(ann, g.Id).Done); Assert.Null(r.TollAsked(ann, g.Id)); Assert.Equal(wrongs, r.Wrongs.Count);
+        // No stranger trades there without a permit; a permit is a pass too, and a poor copy of one is kept.
+        Assert.NotNull(r.WhyNoStall(ann, place.Id)); Assert.False(r.BuyPermit(ann, g.Id).Done); typeof(Settler).GetMethod("Pay", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)!.Invoke(ann, new object[] { 500L }); Assert.True(r.BuyPermit(ann, g.Id).Done); Assert.Null(r.WhyNoStall(ann, place.Id)); Assert.Null(r.PermitAsked(ann, g.Id));
+        var permit = ann.Papers.Last(); ann.Take(Ware.Cloth, 1); Assert.True(r.ForgePass(ann, permit.Id).Done); Assert.True(r.TearUp(ann, permit.Id)); int before = r.Wrongs.Count; Assert.Contains("no guard's hand", r.WhyNoStall(ann, place.Id)); Assert.Equal(before + 1, r.Wrongs.Count); wrongs = r.Wrongs.Count;
         // One of the land's own from another place pays the same toll out of their household's purse; a neighbour does not.
         var away = r.Souls.First(p => p is { Alive: true, Clan: < 0, Family: >= 0 } && p.Years(r.Day) > 20 && r.Families[p.Family].Place != place.Id && r.Families[p.Family].Coins >= Realm.Toll); long theirs = r.Families[away.Family].Coins; Assert.True(r.TollOn(away.Id, g.Id)); Assert.Equal(theirs - Realm.Toll, r.Families[away.Family].Coins);
         Assert.False(r.TollOn(r.Souls.First(p => p is { Alive: true, Clan: < 0, Family: >= 0 } && p != g && r.Families[p.Family].Place == place.Id).Id, g.Id));

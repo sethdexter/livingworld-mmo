@@ -234,7 +234,7 @@ public sealed partial class Realm
     /// <summary>Somebody takes a stall. The boards and trestles are their own, out of the planks they carry.</summary>
     public Booth? OpenBooth(Settler who, int place)
     {
-        if (!_settlers.Contains(who) || place < 0 || place >= Places.Count || Places[place] is not { Living: true } s || s.Market.Seat != s.Id || FineOn(who, place) > 0 || _booths.Count(b => b.Stands && b.Keeper == who) >= Shopkeeping.ShopsAtOnce(who.Career.WorksAt(Profession.Commerce, Day)) || !who.Spend(Ware.Plank, StallPlanks)) return null;
+        if (!_settlers.Contains(who) || place < 0 || place >= Places.Count || Places[place] is not { Living: true } s || s.Market.Seat != s.Id || FineOn(who, place) > 0 || WhyNoStall(who, place) != null || _booths.Count(b => b.Stands && b.Keeper == who) >= Shopkeeping.ShopsAtOnce(who.Career.WorksAt(Profession.Commerce, Day)) || !who.Spend(Ware.Plank, StallPlanks)) return null;
         var b = new Booth { Id = _booths.Count, Keeper = who, Place = place }; b.Books.Place = place; _booths.Add(b); who.Touch(); return b;
     }
     /// <summary>Ground by the square costs a thirtieth part of what a stall there takes.</summary>
