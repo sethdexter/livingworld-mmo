@@ -3,7 +3,7 @@ namespace LivingWorld.Sim;
 public enum Doing : byte { Rest, Work, Forage, CutWood, Build, Boon, Travel, Shop }
 
 /// <summary>One person of the wider land.</summary>
-public sealed class Soul
+public sealed partial class Soul
 {
     /// <summary>The troll clan they belong to, or -1 for people.</summary>
     public int Clan = -1;

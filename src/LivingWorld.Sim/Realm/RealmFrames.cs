@@ -202,7 +202,7 @@ public sealed partial class RealmFrames
         _counters = minding.Select(x => (x.Key, x.Value)).ToList();
         foreach (var k in _pitches.Where(x => day - x.Value.Day > 25).Select(x => x.Key).ToList()) _pitches.Remove(k);
         var shops = r.Families.Where(f => !f.Gone && f.Members.Exists(i => Sells(r.Souls[i].Calling))).ToLookup(f => f.Place);
-        Evenings(day);
+        Evenings(day); _company.Clear(); _meets = r.TiesDay < day; if (_meets) r.TiesDay = day;
         foreach (var f in r.Families) if (!f.Gone) Plan(f, day, counters, minding, shops);
         _roused.Clear(); _cornered.Clear(); _stays.Clear(); _ran.Clear();
         _trolls = 0; foreach (var c in r.Clans) for (int i = 0; i < c.Members.Count; i++) { _trolls++; TrollDay(c, i, day); }
@@ -855,6 +855,7 @@ public sealed partial class RealmFrames
         if (f.Trip is { Stays: >= 0, Homeward: false } far && far.Who == id) facts.Add(far.BedDay < day - 1 ? "Sleeps under the cart: no bed to be had for what they can give" : far.Host >= 0 && r.Head(r.Families[far.Host]) is { } host ? $"Has a bed for the night with {host.Name}'s household, for {far.BedCost} {(far.BedCost == 1 ? "coin" : "coins")}" : "Has a bed at the inn");
         if (f.Animals.Count > 0) facts.Add($"Their household keeps {Realm.HerdInWords(f.Animals)}");
         if (p.Nature.InWords() is { Length: > 0 } like) facts.Add(like);
+        if (r.TiesInWords(p) is { } ties) facts.Add(ties);
         facts.Add($"Family of {f.Members.Count} with {f.Coins:N0} coins"); if (f.Thirst > 0.1) facts.Add("They go short of water"); else if (f.WaterFrom != Spring.None && f.WaterFar > 150) facts.Add($"They carry water {f.WaterFar:N0} m from the {(f.WaterFrom == Spring.Well ? "well" : f.WaterFrom == Spring.Brook ? "brook" : "river")}");
         if (f.Hunger > 0.15) facts.Add("They go hungry"); else if (f.Fields.Count > 0) facts.Add($"They work {f.Fields.Count} strip{(f.Fields.Count == 1 ? "" : "s")} in the fields");
         facts.Add(Realm.Roofed(f) ? "Has a roof of their own" : r.InATent(f) ? "Sleeps in a tent" : "Lodges with another family");

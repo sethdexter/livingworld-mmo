@@ -1,0 +1,25 @@
+using LivingWorld.Sim;
+using Xunit;
+
+namespace LivingWorld.Tests;
+
+/// <summary>People who spend their evenings in the same company come to matter to each other, and nobody else does.</summary>
+public class Ties
+{
+    [Fact]
+    public void EveningsInTheSameCompanyMakeFriendsAndAFewGrudges()
+    {
+        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3 })); var r = frames.Realm; frames.Skip((5 * World.DaysPerYear + 30) * 24);
+        Assert.DoesNotContain(r.Souls, p => p.Ties.Count > 0);      // a land nobody looked at has lived no evenings yet
+        for (int h = 0; h < 24 * 40; h++) frames.Next();
+        var tied = r.Souls.Where(p => p.Alive && p.Ties.Count > 0).ToList(); int grown = r.Souls.Count(p => p.Alive && p.Clan < 0 && p.Years(r.Day) >= 14);
+        Assert.True(tied.Count > grown / 3, $"{tied.Count} of {grown} grown people know anybody");
+        Assert.All(tied, p => { Assert.True(p.Ties.Count <= Realm.TiesKept); Assert.All(p.Ties, t => { Assert.NotEqual(p.Family, r.Souls[t.Who].Family); Assert.InRange(t.Feeling, -1f, 1f); }); });
+        int friends = tied.Sum(p => p.Ties.Count(t => r.FeelingAbout(p, t.Who) > Realm.Friend)), foes = tied.Sum(p => p.Ties.Count(t => r.FeelingAbout(p, t.Who) < 0));
+        Assert.True(friends > 0, "nobody has made a friend in forty evenings"); Assert.True(foes > 0, "nobody has taken against anybody"); Assert.True(friends + foes < tied.Sum(p => p.Ties.Count));
+        Assert.Contains(tied, p => r.TiesInWords(p) is { } said && said.StartsWith("Friends with"));
+        var a = tied.First(p => p.Ties.Any(t => r.FeelingAbout(p, t.Who) > Realm.Friend)); var best = r.BestFriend(a, r.Families[a.Family].Place);
+        if (best != null) Assert.True(r.FeelingAbout(a, best.Id) > Realm.Friend);
+        System.Console.WriteLine($"TIES grown {grown} tied {tied.Count} friends {friends} foes {foes} ties {tied.Sum(p => p.Ties.Count)}");
+    }
+}
