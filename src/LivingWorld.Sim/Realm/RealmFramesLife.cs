@@ -40,7 +40,7 @@ public sealed partial class RealmFrames
     {
         if (_hearths.TryGetValue(f.Id, out var h)) return h;
         var r = Realm; var s = r.Places[f.Place]; bool winter = day % World.DaysPerYear >= 90; var roof = f; for (int i = 0; i < 6 && !Realm.Roofed(roof) && roof.LodgesWith >= 0 && !r.Families[roof.LodgesWith].Gone; i++) roof = r.Families[roof.LodgesWith];
-        bool wood = f.Stock[(int)Ware.Log] >= 1 || roof.Stock[(int)Ware.Log] >= 1; h = new Hearthside { Home = r.HomeOf(f), Family = f.Id, Out = !Realm.Roofed(roof) && (wood || !winter), Wood = wood, House = Realm.Roofed(roof) ? roof.Home!.Id : -1, Winter = winter };
+        bool wood = f.Stock[(int)Ware.Log] >= 1 || roof.Stock[(int)Ware.Log] >= 1; h = new Hearthside { Home = r.HomeOf(f), Family = f.Id, Out = !Realm.Roofed(roof) && (wood || !winter) && !r.Pours(r.HomeOf(f), day, 7) && !r.Pours(r.HomeOf(f), day, 12) && !r.Pours(r.HomeOf(f), day, 19), Wood = wood, House = Realm.Roofed(roof) ? roof.Home!.Id : -1, Winter = winter };
         h.Fire = h.Home; h.Facing = f.Tent.Facing;
         if (h.Out)
             for (int k = 0; k < 8; k++)
@@ -138,7 +138,7 @@ public sealed partial class RealmFrames
         var r = Realm; _hearths.Clear(); _greens.Clear(); bool winter = day % World.DaysPerYear >= 90;
         foreach (var s in r.Places)
         {
-            if (!s.Living) continue; bool feast = day % 7 == Realm.MarketDay(s.Market); var keen = new List<(double Keen, Soul P, Family F)>();
+            if (!s.Living || r.Pours(s.Centre, day, 18) || r.Pours(s.Centre, day, 20)) continue; bool feast = day % 7 == Realm.MarketDay(s.Market); var keen = new List<(double Keen, Soul P, Family F)>();
             foreach (int i in s.Families)
             {
                 var f = r.Families[i]; if (f.Gone || f.Stock[(int)Ware.Log] < SpareLogs) continue;
@@ -151,6 +151,25 @@ public sealed partial class RealmFrames
                 var h = Hearth(f, day); var (_, quits) = Hours(p, day, winter); double free = Math.Max(h.Supper, p.Doing != Doing.Rest && !p.AtHome ? quits + 0.3 : 0) + 0.7, lit = Math.Max((winter ? 16.6 : 17.6) + 1.2 * World.Own(p.Seed, day, 144), free) + Map.Distance(h.Home, at) / Map.WalkMetresPerHour;
                 _greens.Add(new Green { Place = s.Id, By = p.Id, Family = f.Id, At = at, Lit = lit, Until = lit });
             }
+        }
+    }
+
+    /// <summary>
+    /// When a storm breaks over a place whoever is out of doors there runs home, and goes back to what they were at when it has passed.
+    /// Those on the road and those who stand watch stay where they are.
+    /// </summary>
+    void Shelter(Family f, int day)
+    {
+        var r = Realm; var home = r.HomeOf(f); if (r.StormOn(home, day) is not { } storm) return;
+        foreach (int id in f.Members)
+        {
+            if (!_beings.TryGetValue(id, out var b) || r.Souls[id].Acting == Job.Guard || b.Going != null || b.Day.Any(e => e.Path != null || e.Cart)) continue;
+            var all = b.Day.ToList(); var last = all.LastOrDefault(e => e.Leaves < storm.From); if (last is null or { Inside: true } && !all.Exists(e => e.Leaves >= storm.From && e.Leaves < storm.Until && !e.Inside)) continue;
+            var wet = all.Where(e => e.Leaves >= storm.From && e.Leaves < storm.Until).ToList(); var after = wet.LastOrDefault() ?? last; b.Day.Clear();
+            foreach (var e in all) if (e.Leaves < storm.From) b.Day.Enqueue(e);
+            b.Day.Enqueue(new Errand { Leaves = storm.From, To = home, Inside = true, Says = "Runs home out of the storm" });
+            b.Day.Enqueue(new Errand { Leaves = storm.Until, To = after.To, Inside = after.Inside, Works = after.Works, Faces = after.Faces, Says = after.Says, Pose = after.Pose });
+            foreach (var e in all) if (e.Leaves >= storm.Until) b.Day.Enqueue(e);
         }
     }
 
@@ -241,6 +260,8 @@ public sealed partial class RealmFrames
             }
             if (k >= turns) break;
             double start = at + 0.2 + 1.2 * R(72 + k);
+            // Nobody sits, digs or stands about in the rain: they wait it out at home.
+            if (r.Pours(h.Home, day, start)) { if (out_) { Put(b, ref at, at, h.Home, true, "Comes in out of the rain"); out_ = false; } at = start + 0.8; continue; }
             double garden = f.Garden is { Size: >= 4 } && !winter ? 0.3 + who.Diligent : 0, wood = f.Stock[(int)Ware.Log] >= 2 ? 0.3 + (winter ? 0.5 : 0) + 0.4 * who.Diligent : 0, sun = !winter ? (age > 50 ? 1.1 : 0.25) * (1.2 - who.Restless) : 0;
             double well = 0.9 * who.Sociable, call = s.Families.Count > 1 ? 0.5 * who.Sociable : 0, walk = 0.6 * who.Restless * (winter ? 0.4 : 1), x = R(76 + k) * (garden + wood + sun + well + call + walk);
             if ((x -= garden) < 0) { Put(b, ref at, start, Map.About(f.Garden!.At, Math.Min(1.6, Math.Sqrt(f.Garden.Size) / 2), p.Seed + day + k), false, "Works in the garden", true, f.Garden.At, Pose.Tends); at += 0.8 + 1.6 * who.Diligent * R(100 + k); }
@@ -261,7 +282,7 @@ public sealed partial class RealmFrames
     /// </summary>
     void Evening(Family f, Soul p, Being b, Hearthside h, Settlement s, int id, int age, int day, bool feast, bool winter, ref double at)
     {
-        var r = Realm; double R(int n) => World.Own(p.Seed, day, 80 + n); var who = p.Nature; var seat = Seat(h, id); bool cooks = id == h.Cook, cold = winter && !h.Wood; double bed = BedOf(p, day, winter), pace = Math.Max(500, b.Pace);
+        var r = Realm; double R(int n) => World.Own(p.Seed, day, 80 + n); var who = p.Nature; var seat = Seat(h, id); bool cooks = id == h.Cook, cold = winter && !h.Wood, wet = r.Pours(s.Centre, day, Math.Max(at, h.Supper) + 0.7); double bed = BedOf(p, day, winter), pace = Math.Max(500, b.Pace);
         if (at < bed - 0.3)
         {
             if (cooks && h.Wood) Put(b, ref at, Math.Max(at, h.Supper - 0.7), CookAt(h), !h.Out, "Cooks supper", faces: h.Fire, pose: Pose.Cooks);
@@ -276,9 +297,9 @@ public sealed partial class RealmFrames
             double toGreen = green == null ? 0 : (0.15 + who.Sociable) * (winter ? 0.6 : 1) * (feast ? 1.3 : 1) + (cold ? 0.3 : 0);
             double toInn = inn == null ? 0 : 0.8 * who.Sociable * (feast ? 1.3 : 1) + (cold ? 0.2 : 0);
             double toCall = hers == null || winter && !hers.Wood ? 0 : 0.5 * who.Sociable + (kin ? 0.25 : 0) + (cold && hers.Wood ? 0.5 : 0);
-            double toDoor = winter || h.Out || step == null ? 0 : 0.45 * (1 - who.Restless) + (age > 50 ? 0.3 : 0);
-            double toWell = winter || age < 14 ? 0 : 0.35 * who.Sociable;
-            double toWalk = age < 12 ? 0 : 0.5 * who.Restless * (winter ? 0.4 : 1);
+            double toDoor = wet || winter || h.Out || step == null ? 0 : 0.45 * (1 - who.Restless) + (age > 50 ? 0.3 : 0);
+            double toWell = wet || winter || age < 14 ? 0 : 0.35 * who.Sociable;
+            double toWalk = wet || age < 12 ? 0 : 0.5 * who.Restless * (winter ? 0.4 : 1);
             double stay = Math.Max(0.1, 0.5 + (winter ? 0.5 : 0) + 0.4 * (1 - who.Sociable) - (cold ? 0.4 : 0)), x = R(60) * (toGreen + toInn + toCall + toDoor + toWell + toWalk + stay);
             if (green != null && green.By == id) x = -1;
             if ((x -= toGreen) < 0 && green != null)

@@ -194,7 +194,7 @@ public sealed partial class Realm
 
     bool Farm(Soul p, Family f, Settlement s)
     {
-        double left = Hand(p, f, Job.Farmer, true), whole = left; Croft? last = null; bool pinched = Larder(f) < Eats(f) * 40;
+        double left = Hand(p, f, Job.Farmer, true) * (1 - Stormed(s.Centre)), whole = left; Croft? last = null; bool pinched = Larder(f) < Eats(f) * 40;
         // Strips are small, and a day's work may run over two or three of them.
         for (int n = 0; n < 4 && left > whole * 0.1; n++)
         {
@@ -260,7 +260,7 @@ public sealed partial class Realm
     }
     /// <summary>Somewhere along a strip.</summary>
     static Point On(Croft x, int number) { var e = x.Edge; double t = 0.1 + 0.8 * Own(number, 1, 21), u = 0.2 + 0.6 * Own(number, 2, 21); return Map.Between(Map.Between(e[0], e[1], t), Map.Between(e[3], e[2], t), u); }
-    double YieldOf(Croft x) => Croft.Yields * x.Size * x.Soil * (0.5 + 0.55 * x.Heart) * x.Care * Math.Clamp(Weather + 0.25 * (Own((int)(x.At.X / 1500), (int)(x.At.Y / 1500), Year) - 0.5), 0.4, 1.4);
+    double YieldOf(Croft x) => Croft.Yields * x.Size * x.Soil * (0.5 + 0.55 * x.Heart) * x.Care * Sky.Kind(Options.Seed, x.At, Year);
 
     // ---- a roof ----
 

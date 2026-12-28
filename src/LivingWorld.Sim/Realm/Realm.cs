@@ -34,7 +34,7 @@ public sealed partial class Realm
     int DayOfYear => Day % World.DaysPerYear;
     public int Year => Day / World.DaysPerYear;
     /// <summary>How kind the weather is to crops this year.</summary>
-    public double Weather { get; private set; } = 1;
+    public double Weather => Sky.Year(Options.Seed, Year);
     public int People, Births, Deaths, Starved, Came, Left;
     /// <summary>All the coin anybody has brought in, less what was taken away again.</summary>
     public long CoinsBrought;
@@ -198,7 +198,7 @@ public sealed partial class Realm
     {
         EndStrikes();
         if (DayOfYear == 40) Neglect();
-        if (DayOfYear == 0) { TiesYear(); Weather = 0.72 + 0.56 * (_rng.Unit() + _rng.Unit()) / 2; foreach (var x in Fields) { if (Day > 0) Spend(x); x.Sown = x.Tended = x.Reaped = x.Dunged = 0; } }
+        if (DayOfYear == 0) { TiesYear(); foreach (var x in Fields) { if (Day > 0) Spend(x); x.Sown = x.Tended = x.Reaped = x.Dunged = 0; } }
         foreach (var m in Markets) Array.Clear(m.Hands);
         foreach (var f in Families) if (!f.Gone) foreach (int i in f.Members) Places[f.Place].Market.Hands[(int)Souls[i].Calling]++;
         Outspan();
@@ -219,7 +219,7 @@ public sealed partial class Realm
         foreach (var f in Families) if (!f.Gone) { Pilfer(f); Evening(f); }
         foreach (var s in Places) if (s.Living) Affairs(s);
         Lives();
-        Weathers();
+        Weathers(); SkyDay();
         Wear();
         BeastsTally();
         CountPeople();

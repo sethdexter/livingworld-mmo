@@ -68,14 +68,17 @@ public sealed partial class Host
         {
             for (int i = 0; i < _now.Count; i++)
             {
-                ref readonly var w = ref _now.Walkers[i]; if (!w.At(_part, out var at, out _, out bool moving) || moving || w.PoseAt(_part) is not (Pose.Talks or Pose.Drinks)) continue;
+                ref readonly var w = ref _now.Walkers[i]; if (!w.At(_part, out var at, out _, out bool moving) || moving) continue; bool talks = w.PoseAt(_part) is Pose.Talks or Pose.Drinks;
                 double far = Map.Distance(at, g.At); if (far > Protocol.Talks || _lastSpoke.TryGetValue(w.Id, out double last) && _time < last + 60) continue;
-                var p = realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Family < 0 || realm.Families[p.Family].Heard is not { Count: > 0 } heard) continue;
-                var told = heard[(int)((uint)(w.Id * 31 + realm.Day) % (uint)heard.Count)]; if (realm.Day - told.Day > Realm.NewsStale) continue; _lastSpoke[w.Id] = _time;
+                var p = realm.Souls[w.Id]; if (!p.Alive || p.Clan >= 0 || p.Family < 0) continue;
+                // An old farmer who feels the weather turn says so to whoever is by, whatever they are at.
+                string? says = p.Calling is Job.Farmer or Job.Herder && p.Years(realm.Day) >= 45 && w.PoseAt(_part) != Pose.Sleeps ? realm.ReadsTheSky(at, Protocol.HourOf(_now) + _part) : null;
+                if (says == null) { if (!talks || realm.Families[p.Family].Heard is not { Count: > 0 } heard) continue; var told = heard[(int)((uint)(w.Id * 31 + realm.Day) % (uint)heard.Count)]; if (realm.Day - told.Day > Realm.NewsStale) continue; says = told.Text; }
+                _lastSpoke[w.Id] = _time;
                 foreach (var o in _guests.Values)
                 {
                     bool wall = _frames.WallBetween(o.At, at); int who = NumberOfSoul(o.Id, w.Id); if (who <= 0 || Map.Distance(o.At, at) > Protocol.Talks * (wall ? 0.5 : 1)) continue;
-                    var m = new NetDataWriter(); m.Put((byte)Tells.Heard); m.Put(who); m.Put(false); m.Put((byte)1); m.Put(wall ? Protocol.Broken(told.Text, o.Id) : told.Text); Send(o, m);
+                    var m = new NetDataWriter(); m.Put((byte)Tells.Heard); m.Put(who); m.Put(false); m.Put((byte)1); m.Put(wall ? Protocol.Broken(says, o.Id) : says); Send(o, m);
                 }
                 break;      // one voice at a time near each listener
             }
