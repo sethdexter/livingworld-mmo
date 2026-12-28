@@ -210,6 +210,9 @@ public class Papers
         typeof(Booth).GetProperty("Clerk")!.SetValue(b, r.Souls.First(p => p is { Alive: true, Clan: < 0, Family: >= 0 } && p.Years(r.Day) > 20).Id);
         // He copies it first, badly: he has written nothing before. Then he cashes the true one.
         bob.Take(Ware.Cloth, 1); Assert.True(r.WriteSlip(bob, b, Ware.Bread, 5, slip).Done); var fake = bob.Papers.Last(); Assert.True(r.Redeem(bob, slip.Id, place.Centre).Done); Assert.Equal(5, bob.Has(Ware.Bread)); Assert.Equal(35, b.Has(Ware.Bread));
+        // Laid beside a true one the copy shows, even to him who made it badly; and a slip on the till pays coins to its bearer.
+        ann.Take(Ware.Cloth, 2); Assert.True(r.WriteSlip(ann, b, Ware.Bread, 1).Done); Assert.True(r.HandPaper(ann, bob, ann.Papers.Last().Id)); Assert.Contains("not the same hand", r.Compare(bob, fake, bob.Papers.Last())); Assert.True(r.TearUp(bob, bob.Papers.Last().Id));
+        r.MoveCoins(b, 300); Assert.True(r.WriteSlip(ann, b, Realm.CoinSlip, 50).Done); Assert.True(r.HandPaper(ann, bob, ann.Papers.Last().Id)); long purse = bob.Coins; Assert.True(r.Redeem(bob, bob.Papers.Last().Id, place.Centre).Done); Assert.Equal(purse + 50, bob.Coins); Assert.Equal(250, b.Till);
         int wrongs = r.Wrongs.Count; var caught = r.Redeem(bob, fake.Id, place.Centre); Assert.False(caught.Done); Assert.Contains("false", caught.Say); Assert.Empty(bob.Papers); Assert.Equal(wrongs + 1, r.Wrongs.Count); Assert.Equal(35, b.Has(Ware.Bread));
     }
 }
