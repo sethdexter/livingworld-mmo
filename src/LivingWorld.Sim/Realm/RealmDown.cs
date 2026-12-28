@@ -60,7 +60,7 @@ public sealed partial class Realm
         if (to == null) { int torn = 0; foreach (var p in who.Papers.ToArray()) if (p.Wills >= 0 && p.Hand == me && !p.Forged && who.DropPaper(p)) torn++; who.Touch(); return new(torn > 0, torn > 0 ? "You tear your will up." : "You carry no will of your own."); }
         int hand = copying?.Hand ?? me; if (hand < 0 || hand >= _settlers.Count || hand == _settlers.IndexOf(to) && copying == null) return new(false, "");
         var wrote = Write(who, $"I, {Called(hand)}, leave all that I own to {Called(_settlers.IndexOf(to))} when I die.", copying); if (!wrote.Done) return wrote;
-        var will = who.Papers[^1]; will.Wills = _settlers.IndexOf(to); will.Life = _settlers[hand].Lives; return new(true, hand == me ? "You write your will. It is a paper: keep it safe, or give it to them to keep." : wrote.Say);
+        var will = who.Papers[^1]; will.Wills = _settlers.IndexOf(to); will.HeirLife = to.Lives; return new(true, hand == me ? "You write your will. It is a paper: keep it safe, or give it to them to keep." : wrote.Say);
     }
     /// <summary>How good a copied hand must be to pass a clerk.</summary>
     public const double ClerkSees = 0.5;
@@ -68,7 +68,7 @@ public sealed partial class Realm
     public Paper? WillOf(Settler who)
     {
         int me = _settlers.IndexOf(who); Paper? best = null;
-        foreach (var s in _settlers) foreach (var p in s.Papers) if (p.Wills >= 0 && p.Wills < _settlers.Count && p.Wills != me && p.Hand == me && p.Life == who.Lives && (!p.Forged || p.Skill > ClerkSees) && (best == null || p.Day > best.Day || p.Day == best.Day && p.Id > best.Id)) best = p;
+        foreach (var s in _settlers) foreach (var p in s.Papers) if (p.Wills >= 0 && p.Wills < _settlers.Count && p.Wills != me && p.Hand == me && p.Life == who.Lives && _settlers[p.Wills].Lives == p.HeirLife && (!p.Forged || p.Skill > ClerkSees) && (best == null || p.Day > best.Day || p.Day == best.Day && p.Id > best.Id)) best = p;
         return best;
     }
     public Settler? HeirOf(Settler who) => WillOf(who) is { } w ? _settlers[w.Wills] : null;

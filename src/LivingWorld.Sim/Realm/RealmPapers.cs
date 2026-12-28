@@ -14,7 +14,7 @@ public sealed class Paper
     /// <summary>How well a copied hand was done, 0 to 1.</summary>
     public float Skill;
     /// <summary>If it is a will: whom it names, as a settler's number, and which of the testator's lives it was written in. Otherwise -1.</summary>
-    public int Wills = -1, Life;
+    public int Wills = -1, Life, HeirLife;
     public bool Forged => Writer != Hand;
 }
 
@@ -43,9 +43,10 @@ public sealed partial class Realm
     {
         if (!_settlers.Contains(who)) return new(false, ""); text = text.Replace('[', '(').Replace(']', ')').Trim(); if (text.Length == 0) return new(false, "There is nothing to write."); if (text.Length > PaperHolds) text = text[..PaperHolds];
         if (who.Papers.Count >= PapersAtMost) return new(false, "You carry as many papers as you can keep in order."); int me = _settlers.IndexOf(who), hand = me;
-        if (copying != null) { if (!who.Papers.Contains(copying) || copying.Forged || copying.Hand == me) return new(false, "You need a true paper in their own hand to copy from."); hand = copying.Hand; }
+        // A copy can be made from a copy, and is no better than it. A hand from a life that has ended is nobody's now.
+        if (copying != null) { if (!who.Papers.Contains(copying) || copying.Hand == me || copying.Hand < 0 || copying.Hand >= _settlers.Count || copying.Life != _settlers[copying.Hand].Lives) return new(false, "You need a paper in their own hand to copy from."); hand = copying.Hand; }
         if (!who.Spend(Ware.Cloth, 1)) return new(false, "You have nothing to write on. A length of cloth makes a sheet.");
-        who.TakePaper(new Paper { Id = ++_paperIds, Day = Day, Text = text, Writer = me, Hand = hand, Skill = (float)HandOf(who.Penned) }); who.Penned++; who.Touch();
+        who.TakePaper(new Paper { Id = ++_paperIds, Day = Day, Text = text, Writer = me, Hand = hand, Life = _settlers[hand].Lives, Skill = (float)Math.Min(HandOf(who.Penned), copying is { Forged: true } ? copying.Skill : 1) }); who.Penned++; who.Touch();
         return new(true, hand == me ? "You write it out. It is a paper now, and whoever holds it can read it." : $"You write it out in {Called(hand)}'s hand, as well as you can.");
     }
     public bool TearUp(Settler who, int id) { if (who.Papers.FirstOrDefault(p => p.Id == id) is not { } p || !who.DropPaper(p)) return false; who.Touch(); return true; }

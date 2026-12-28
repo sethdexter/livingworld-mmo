@@ -98,7 +98,7 @@ public sealed partial class Host
             foreach (var g in _guests.Values)
             {
                 var d = g.Deals; d.At = g.At; d.Now = _now; d.Part = _part; d.InHand = g.Brawl.Arm; Build(g); bool did = g.Wants.Count > 0; if (!did && !look) continue;
-                while (g.Wants.TryDequeue(out var what)) if (what == "arm") NextArm(g); else if (!g.Brawl.Rooted(_time)) { d.Do(what, _time); if (what.StartsWith("heart:") || what.StartsWith("way:")) g.AimedAt = -9; }
+                while (g.Wants.TryDequeue(out var what)) if (what == "arm") NextArm(g); else if (!g.Brawl.Rooted(_time) && what.StartsWith("/write ")) d.Wrote(what[7..]); else if (!g.Brawl.Rooted(_time)) { d.Do(what, _time); if (what.StartsWith("heart:") || what.StartsWith("way:")) g.AimedAt = -9; }
                 d.Goes(_time);
                 if (did || d.Stale || d.Reading && _time >= g.PagedAt + 1 || !d.Reading && g.Shown != null) { d.Stale = false; ShowPage(g); }
                 if (d.Downed) { d.Downed = false; Tell(g, Blow.TreeDown); } if (d.Barren) { d.Barren = false; Tell(g, Blow.NoTree); } if (d.Bell) { d.Bell = false; Tell(g, Blow.Bell); } if (d.Bettered) { d.Bettered = false; Tell(g, Blow.Better); }

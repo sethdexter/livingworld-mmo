@@ -66,11 +66,11 @@ sealed partial class Dealings
     /// <summary>The paper whose hand the next thing written is to be in, by its number; 0 is their own hand.</summary>
     int _copying;
     /// <summary>They write a paper: what was typed after "/write".</summary>
-    public void Wrote(string text) { Say(_realm.Write(Me, text, _copying == 0 ? null : Me.Papers.FirstOrDefault(p => p.Id == _copying) ?? new Paper()).Say); _copying = 0; }
+    public void Wrote(string text) { Say(_copying != 0 && Me.Papers.All(p => p.Id != _copying) ? "You no longer have the paper you were copying from." : _realm.Write(Me, text, Me.Papers.FirstOrDefault(p => p.Id == _copying)).Say); _copying = 0; }
     void PaperRows(List<Line> lines)
     {
         lines.Add(new(Faint(Me.Papers.Count == 0 ? "You carry no papers. Type /write and then the words to write one; it takes a length of cloth for the sheet." : "Papers you carry. Type /write and then the words to write another.")));
-        foreach (var p in Me.Papers) lines.Add(new(_realm.Reads(Me, p), new Knob($"tear:{p.Id}", "Tear it up", true), new Knob($"copyhand:{p.Id}", _copying == p.Id ? "The next you write is in this hand" : "Write the next in this hand", !p.Forged && p.Hand != _realm.Settlers.ToList().IndexOf(Me) && _copying != p.Id), new Knob($"forgewill:{p.Id}", "Write a will in this hand that names you", !p.Forged && p.Hand != _realm.Settlers.ToList().IndexOf(Me) && Me.Has(Ware.Cloth) > 0)));
+        foreach (var p in Me.Papers) lines.Add(new(_realm.Reads(Me, p), new Knob($"tear:{p.Id}", "Tear it up", true), new Knob($"copyhand:{p.Id}", _copying == p.Id ? "The next you write is in this hand" : "Write the next in this hand", p.Hand != _realm.Settlers.ToList().IndexOf(Me) && _copying != p.Id), new Knob($"forgewill:{p.Id}", "Write a will in this hand that names you", p.Hand != _realm.Settlers.ToList().IndexOf(Me) && Me.Has(Ware.Cloth) > 0)));
     }
     /// <summary>Gives up what they were busy with.</summary>
     public void Stop() => _busy = Busy.None;
@@ -440,7 +440,7 @@ sealed partial class Dealings
             case "pick": Lift(N(1)); Open(""); break;
             case "doff": _word = _realm.Doff(Me, At); break;
             case "nowill": _word = _realm.Wills(Me, null).Say; break;
-            case "will": if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is { } heir) { bool named = _realm.HeirOf(Me) == heir.Me; var did = _realm.Wills(Me, named ? null : heir.Me, named || _copying == 0 ? null : Me.Papers.FirstOrDefault(p => p.Id == _copying)); _copying = 0; _word = did.Say; } Open(""); break;
+            case "will": if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is { } heir) { bool named = _realm.HeirOf(Me) == heir.Me; if (!named && _copying != 0 && Me.Papers.All(p => p.Id != _copying)) { _copying = 0; _word = "You no longer have the paper you were copying from."; } else { var did = _realm.Wills(Me, named ? null : heir.Me, named || _copying == 0 ? null : Me.Papers.FirstOrDefault(p => p.Id == _copying)); _copying = 0; _word = did.Say; } } Open(""); break;
             case "help" or "nohelp":
                 if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is not { } mate) { _word = "They are too far away."; break; } var ours = Yards.Of(Who).Helpers;
                 if (w[0] == "help" ? ours.Add(mate.Who) : ours.Remove(mate.Who)) { _word = w[0] == "help" ? "They may build with you now." : "They may not build with you any more."; mate.Say(w[0] == "help" ? "Somebody lets you build on their houses. B takes up the builder's hand." : "Somebody no longer lets you build on their houses."); Yards.Version++; } break;

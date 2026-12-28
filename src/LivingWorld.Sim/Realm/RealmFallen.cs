@@ -72,7 +72,7 @@ public sealed partial class Realm
         if (!_settlers.Contains(who) || !_spills.Contains(s)) return ("", 0); var got = new List<string>(); long value = s.Coins; var price = Nearest(s.At).Market.Price;
         if (s.Coins > 0) { got.Add($"{s.Coins:N0} coins"); who.Pay(s.Coins); s.Coins = 0; }
         if (s.Keys.Count > 0) { got.Add(s.Keys.Count == 1 ? "a key" : $"{s.Keys.Count} keys"); foreach (int k in s.Keys) who.TakeKey(k); s.Keys.Clear(); }
-        if (s.Papers is { Count: > 0 } lying) { got.Add(lying.Count == 1 ? "a paper" : $"{lying.Count} papers"); foreach (var p in lying) who.TakePaper(p); lying.Clear(); }
+        if (s.Papers is { Count: > 0 } lying && who.Papers.Count < PapersAtMost) { int fit = Math.Min(lying.Count, PapersAtMost - who.Papers.Count); got.Add(fit == 1 ? "a paper" : $"{fit} papers"); foreach (var p in lying.ToArray()) if (who.Papers.Count < PapersAtMost) { who.TakePaper(p); lying.Remove(p); } }
         foreach (var a in s.Arms.ToArray()) if (!who.Owns(a.Arm)) { who.Gain(a.Arm, a.Condition, a.Mends); who.SetMark(a.Arm, Pull(s.Marks, a.Arm)); s.Arms.Remove(a); got.Add(Combat.Of(a.Arm).Name); value += (long)price[(int)Ware.Tool]; }
         if (s.Arrows > 0) { who.Arrows += s.Arrows; got.Add($"{s.Arrows} arrows"); s.Arrows = 0; }
         if (s.Armour != Armour.None && who.Armour == Armour.None) { who.Armour = s.Armour; who.ArmourLeft = s.ArmourLeft; got.Add(Named(s.Armour)); value += (long)(3 * price[(int)Ware.Tool]); s.Armour = Armour.None; }
