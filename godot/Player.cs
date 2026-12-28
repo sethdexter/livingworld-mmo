@@ -1,5 +1,6 @@
 using Godot;
 using System;
+using System.Collections.Generic;
 namespace LivingWorld.View;
 
 /// <summary>
@@ -16,9 +17,11 @@ public partial class Player : CharacterBody3D
     /// in the doorway, and a body any taller knocks on the lintel coming down them.
     /// </summary>
     const float StepHeight = 0.6f, Reach = 0.55f, Radius = 0.3f, Height = 1.3f;
-    static readonly Color Clothes = new(0.55f, 0.4f, 0.13f);        // nobody else in town wears ochre
+    static readonly Color Clothes = new(0.46f, 0.37f, 0.28f);
 
-    MultiMesh _body = null!;
+    MultiMesh _body = null!; MultiMeshInstance3D _drawn = null!;
+    /// <summary>This body as one of the crowd, dressed as everybody else sees them. From then on the crowd draws it.</summary>
+    public Crowd.Extra Among(int seed, int worn) { _drawn.Visible = false; return new(seed, LivingWorld.Sim.Look.Commoner, LivingWorld.Sim.Job.None, GlobalPosition + new Vector3(0, _lift + Seat, 0), _facing, _clip, _phase, _was, _wasPhase, _fade, Worn: worn, Hooded: Hooded, Armour: Armour, Held: Held); }
     readonly float[] _buffer = new float[20];
     float _facing, _fall;
     Vector3 _start;
@@ -188,13 +191,12 @@ public partial class Player : CharacterBody3D
             Shape = new CylinderShape3D { Radius = Radius, Height = Height - StepHeight },
             Position = new Vector3(0, StepHeight + (Height - StepHeight) / 2, 0),
         });
-        // A traveller's dress that nobody in town wears, with the tools of the trades and the town's arms to take in hand.
-        var figure = Figures.Load(Figures.Near, "courier", Crowd.ClothGain, false,
-            ("woodcutter", "tool_r", Tool.Axe), ("miner", "tool_r", Tool.Pick), ("builder", "tool_r", Tool.Hammer), ("carpenter", "tool_r", Tool.Saw),
-            ("guard", "tool_r", Tool.Spear), ("militia_sword", "tool_r", Tool.Sword), ("militia_sword", "tool_l", Tool.Sword), ("militia_maul", "tool_r", Tool.Maul));
+        // The same body and clothes as any townsman: nothing about whoever is played says that they are. Online the crowd draws them with everybody else.
+        var tools = new List<(string, string, Tool)>(); foreach (var tool in Enum.GetValues<Tool>()) if (tool != Tool.None) tools.Add((Figures.HeldName(tool), "*", tool));
+        var figure = Figures.Load(Figures.Near, "townsman", Crowd.ClothGain, false, Figures.Near == Figures.Jointed ? tools.ToArray() : System.Array.Empty<(string, string, Tool)>());
         _moves = figure.Moves;
         _body = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseColors = true, UseCustomData = true, Mesh = figure.Mesh, InstanceCount = 1 };
-        AddChild(new MultiMeshInstance3D { Multimesh = _body, MaterialOverride = figure.Material, ExtraCullMargin = 3 });
+        AddChild(_drawn = new MultiMeshInstance3D { Multimesh = _body, MaterialOverride = figure.Material, ExtraCullMargin = 3 });
         _start = GlobalPosition;
         Pose();
     }
@@ -462,7 +464,7 @@ public partial class Player : CharacterBody3D
         b[4] = m.X.Y; b[5] = m.Y.Y; b[6] = m.Z.Y; b[7] = _lift + Seat;
         b[8] = m.X.Z; b[9] = m.Y.Z; b[10] = m.Z.Z; b[11] = 0;
         var worn = Armour > 0 ? Crowd.Clad[Armour & 3] : Clothes; b[12] = worn.R; b[13] = worn.G; b[14] = worn.B; b[15] = Hooded ? 0 : 1;
-        var move = Crowd.Moving(_clip, _phase, (int)Held, _was, _wasPhase, _fade);
+        var move = Crowd.Moving(_clip, _phase, (int)Crowd.Drawn(Held, _clip, _phase), _was, _wasPhase, _fade);
         b[16] = move.X; b[17] = move.Y; b[18] = move.Z; b[19] = move.W;
         _body.Buffer = b;
     }

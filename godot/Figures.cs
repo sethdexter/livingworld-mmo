@@ -11,7 +11,7 @@ namespace LivingWorld.View;
 public enum Clip { Idle, Walk, Run, Carry, Chop, Mine, Hammer, Saw, Attack, Fall, Hit, Thrust, Guard, Limp, Fork, Knead, Serve, Knockdown, Throw, Climb, Sit, Sleep, SitGround, EatGround, TalkGround, WarmHands, Talk, Stir, Play, Eat, Drink, TalkSeated, Creep, Bound, Stocks, Draw }
 
 /// <summary>What the player can take in hand. Everyone else holds what their trade gave them. The sword comes with its shield.</summary>
-public enum Tool { None, Axe, Pick, Hammer, Saw, Spear, Sword, Maul }
+public enum Tool { None, Axe, Pick, Hammer, Saw, Spear, Sword, Maul, Bow, BowDrawn, Longbow, LongbowDrawn }
 
 /// <summary>One kind of person or troll, ready to be drawn many times.</summary>
 public sealed record Figure(ArrayMesh Mesh, ShaderMaterial Material, int Triangles, Moves Moves);
@@ -176,7 +176,7 @@ public sealed class Moves
 /// The people and trolls from the art files. Each has a body, a head, two arms and two legs and no skeleton; the
 /// newest set also has forearms and shins, which hang from the arms and legs. A figure is baked into one mesh
 /// facing +X in which every corner remembers which part it belongs to, and the figure shader turns the parts
-/// about their joints. There are three sets: res://figures_v3, round, dressed by trade and with elbows and
+/// about their joints. There are three sets: res://figures_v4, round, dressed by trade and with elbows and
 /// knees, for those near the camera; res://figures_v2, the same with straight limbs, kept to switch back to; and
 /// the first, plainer set in res://figures for the crowd far off.
 /// </summary>
@@ -198,10 +198,16 @@ public static class Figures
     /// <summary>Which of <see cref="Parts"/> a part of the art is, or -1.</summary>
     public static int PartOf(string name) => Array.IndexOf(Parts, FourLegs.TryGetValue(name, out var same) ? same : name);
 
-    public const string Jointed = "figures_v3", Straight = "figures_v2", Far = "figures";
+    public const string Jointed = "figures_v4", Straight = "figures_v2", Far = "figures";
 
     /// <summary>The set drawn near the camera. Starting the game with "-- --straight-limbs" switches back to the figures without elbows and knees.</summary>
     public static string Near { get; set; } = Array.IndexOf(OS.GetCmdlineUserArgs(), "--straight-limbs") >= 0 ? Straight : Jointed;
+
+    /// <summary>The name a thing in the hand has in the art, and a suit of armour: each is a body with nothing else on it, laid over whoever has it, so that anybody can, player or villager.</summary>
+    public static string HeldName(Tool tool) => tool switch { Tool.BowDrawn => "held_bow_drawn", Tool.LongbowDrawn => "held_longbow_drawn", _ => "held_" + tool.ToString().ToLowerInvariant() };
+    public static readonly string[] Suits = { "", "armour_padded", "armour_mail", "armour_plate" };
+    /// <summary>How much larger heads are than the art's own measure of one, for the hood and for what a helmet presses in.</summary>
+    const float Head = 2.12f, HeadUp = 0.9f, HeadSide = 1.08f, HeadLow = 0.055f;
 
     /// <summary>What the corners of a hood are marked with, where a tool has its number. The figure shader has the same.</summary>
     const int HoodUp = 15;
@@ -226,7 +232,7 @@ public static class Figures
         Vector3 hoodAt = Vector3.Zero, hoodWide = Vector3.Zero;
 
         var own = Take(name, null, 0, null);
-        bool person = moves == Moves.Of("human") && name != "raven";
+        bool over = name.StartsWith("held_", StringComparison.Ordinal) || name.StartsWith("armour_", StringComparison.Ordinal), person = moves == Moves.Of("human") && name != "raven" && !over;
         if (person) Hood();
         foreach (var (from, node, tool) in borrowed) Take(from, node, (int)tool, own);
 
@@ -249,6 +255,7 @@ public static class Figures
         material.SetShaderParameter("pivot", pivots);
         material.SetShaderParameter("cloth_gain", clothGain);
         material.SetShaderParameter("hood_at", hoodAt); material.SetShaderParameter("hood_wide", person ? hoodWide : Vector3.Zero);
+        material.SetShaderParameter("over", over ? 1f : 0f);
         material.SetShaderParameter("dye_all", dyeAll ? 1f : 0f);
         return new Figure(mesh, material, index.Count / 3, moves);
 
@@ -258,11 +265,11 @@ public static class Figures
         {
             float grown = pivots[1].Y > 1 ? 1 : 0.8f;       // a child's head is less by a fifth
             Vector2 cloth = Vector2.Zero; for (int i = 0; i < tags.Count; i++) if (tags[i] == new Vector2(0, 1)) { cloth = uv[i]; break; }
-            var neck = pivots[1]; hoodAt = neck + new Vector3(0.02f, 0.29f, 0) * grown; hoodWide = new Vector3(0.38f, 0.30f, 0.265f) * grown;
+            var neck = pivots[1]; hoodAt = neck + (new Vector3(0.02f, 0.12f * HeadUp, 0) * Head - new Vector3(0, HeadLow, 0)) * grown; hoodWide = new Vector3(0.143f, 0.215f * HeadUp, 0.108f * HeadSide) * Head * grown;
             // Rings from the edge before the face to the tip behind: how far forward, how high its middle is, how tall and how wide.
-            Rings(1, hoodAt, new[] { (0.29f, 0.02f, 0.30f, 0.22f), (0.32f, 0.02f, 0.35f, 0.26f), (0.16f, 0.02f, 0.37f, 0.305f), (-0.04f, 0.01f, 0.37f, 0.31f), (-0.21f, -0.03f, 0.32f, 0.27f), (-0.35f, -0.09f, 0.20f, 0.16f), (-0.46f, -0.19f, 0.03f, 0.03f) }, false);
+            float h = Head; float tall1 = h * HeadUp, wide1 = h * HeadSide; Rings(1, neck + new Vector3(0, 0.135f * tall1 - HeadLow, 0) * grown, new (float, float, float, float)[] { (0.13f * h, 0.012f * tall1, 0.165f * tall1, 0.105f * wide1), (0.142f * h, 0.012f * tall1, 0.19f * tall1, 0.123f * wide1), (0.07f * h, 0.012f * tall1, 0.2f * tall1, 0.137f * wide1), (-0.03f * h, 0.005f * tall1, 0.2f * tall1, 0.137f * wide1), (-0.11f * h, -0.015f * tall1, 0.172f * tall1, 0.12f * wide1), (-0.165f * h, -0.05f * tall1, 0.105f * tall1, 0.07f * wide1), (-0.21f * h, -0.1f * tall1, 0.015f * tall1, 0.015f * wide1) }, false);
             // The cape, from the neck down: how high, how far forward its middle is, how deep and how wide.
-            Rings(0, new Vector3(neck.X * 0.5f, neck.Y, 0), new[] { (0.15f, 0.07f, 0.24f, 0.22f), (0.10f, 0.05f, 0.33f, 0.42f), (0.0f, 0.03f, 0.42f, 0.54f), (-0.16f, 0.01f, 0.46f, 0.58f) }, true);
+            Rings(0, new Vector3(neck.X * 0.5f, neck.Y, 0), new[] { (0.07f, 0.0f, 0.17f, 0.17f), (0.02f, 0.0f, 0.23f, 0.29f), (-0.07f, 0.0f, 0.27f, 0.38f), (-0.21f, 0.0f, 0.29f, 0.41f) }, true);
 
             void Rings(int part, Vector3 middle, (float Along, float Off, float Tall, float Wide)[] rings, bool down)
             {
@@ -305,11 +312,17 @@ public static class Figures
                     int limb = PartOf(node.Name.ToString());
                     if (limb >= 0) theirs[limb] = xf;
                 }
+                // What is only held hangs from a body that is all joints and has nothing on them.
+                void Bare(Node at, Transform3D from)
+                {
+                    foreach (var child in at.GetChildren()) if (child is Node3D n) { var here = from * n.Transform; int limb = PartOf(n.Name.ToString()); if (limb >= 0 && theirs[limb] == null) { theirs[limb] = here; if (only == null) pivots[limb] = face * here.Origin; } Bare(n, here); }
+                }
+                Bare(root, Transform3D.Identity);
                 bool any = false;
                 foreach (var (node, xf) in found)
                 {
                     string called = node.Name.ToString();
-                    if (only != null && called != only) continue;
+                    if (only != null && only != "*" && called != only) continue;
                     any = true;
                     // A tool or a club belongs to the hand that holds it, and a load to the back that bears it.
                     int part = -1;
@@ -347,7 +360,9 @@ public static class Figures
                             uv.Add(t[i]);
                             // The art marks cloth that takes the wearer's own colour in red (in white in the first set), and the town's livery in green.
                             bool marked = i < c.Length, livery = marked && c[i].G > 0.5f && c[i].B < 0.5f, cloth = marked && c[i].R > 0.5f && !livery;
-                            tags.Add(new Vector2(part + 16 * when, (cloth ? 1 : 0) + (livery ? 2 : 0)));
+                            // Blue alone is an end that the other hand has, as a bowstring's middle; blue and green a shaft that is levelled to be used.
+                            bool other = marked && c[i].B > 0.5f && c[i].R < 0.5f && c[i].G < 0.5f, levels = marked && c[i].B > 0.5f && c[i].G > 0.5f && c[i].R < 0.5f;
+                            tags.Add(new Vector2((other ? PartOf("forearm_r") : part) + 16 * when, (cloth ? 1 : 0) + (livery ? 2 : 0) + (levels ? 4 : 0)));
                         }
                         var order = arrays[(int)Mesh.ArrayType.Index].VariantType == Variant.Type.Nil ? Array.Empty<int>() : arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
                         if (order.Length == 0)

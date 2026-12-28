@@ -30,8 +30,9 @@ public partial class Crowd : Node3D
         }
 
         /// <param name="hooded">With the hood up. The figure shader reads it where the colour has no other use for a fourth number.</param>
+        /// <param name="helmed">With a helmet on, which presses in whatever else is on the head.</param>
         /// <param name="move">What they are doing, as <see cref="Moving"/> writes it for the figure shader.</param>
-        public void Put(in Basis m, Vector3 at, Color tint, Vector4 move = default, bool hooded = false)
+        public void Put(in Basis m, Vector3 at, Color tint, Vector4 move = default, bool hooded = false, bool helmed = false)
         {
             if (Count >= _room) System.Array.Resize(ref _buffer, (_room *= 2) * Stride);     // a bigger crowd than this batch has held before
             int k = Count++ * Stride;
@@ -39,7 +40,7 @@ public partial class Crowd : Node3D
             b[k] = m.X.X; b[k + 1] = m.Y.X; b[k + 2] = m.Z.X; b[k + 3] = at.X;
             b[k + 4] = m.X.Y; b[k + 5] = m.Y.Y; b[k + 6] = m.Z.Y; b[k + 7] = at.Y;
             b[k + 8] = m.X.Z; b[k + 9] = m.Y.Z; b[k + 10] = m.Z.Z; b[k + 11] = at.Z;
-            b[k + 12] = tint.R; b[k + 13] = tint.G; b[k + 14] = tint.B; b[k + 15] = hooded ? 0 : 1;
+            b[k + 12] = tint.R; b[k + 13] = tint.G; b[k + 14] = tint.B; b[k + 15] = hooded ? 0 : helmed ? 0.5f : 1;
             b[k + 16] = move.X; b[k + 17] = move.Y; b[k + 18] = move.Z; b[k + 19] = move.W;
         }
 
@@ -73,7 +74,9 @@ public partial class Crowd : Node3D
         ("woodcutter", "builder"), ("miner", "builder"), ("troll", "troll"), ("troll_warrior", "troll_warrior"),
     };
 
-    Kind[] _near = System.Array.Empty<Kind>(), _far = System.Array.Empty<Kind>();
+    Kind[] _near = System.Array.Empty<Kind>(), _mid = System.Array.Empty<Kind>(), _far = System.Array.Empty<Kind>();
+    /// <summary>What somebody has in hand that their dress did not come with, by <see cref="Tool"/>, and suits of armour, near and further off: drawn over whoever has them.</summary>
+    readonly Kind[] _held = new Kind[System.Enum.GetValues<Tool>().Length], _suits = new Kind[Figures.Suits.Length], _suitsOff = new Kind[Figures.Suits.Length];
     Kind _carts = null!, _horseCarts = null!;
     readonly List<Kind> _kinds = new();
     Moves _people = null!, _trolls = null!;
@@ -81,10 +84,11 @@ public partial class Crowd : Node3D
 
     /// <summary>
     /// How far from the camera people are drawn as the round figures, in metres, and how many of them at most.
-    /// Further off, or beyond that number, they are the plain figures, which have a quarter of the triangles.
+    /// Those nearest are drawn in full, the rest of these with half the triangles. Further off, or beyond that number, they are the plain figures.
     /// </summary>
     const float RoundWithin = 130;
-    const int RoundAtMost = 1400;
+    const int RoundAtMost = 700, CloseAtMost = 200;
+    const float CloseWithin = 38;
     float _roundWithin = RoundWithin;
     /// <summary>How many people were drawn as round figures last frame.</summary>
     public int RoundCount { get; private set; }
@@ -100,9 +104,8 @@ public partial class Crowd : Node3D
     const double TrollStride = 1.7, PorterStride = 1.2, WalkTurns = 2.2, RunTurns = 2.8;
 
     /// <summary>Someone drawn from outside the hour's frame: a troll that has left its ranks to go for the player, or one the player brought down.</summary>
-    public readonly record struct Extra(int Id, Look Look, Job Job, Vector3 At, float Facing, Clip Clip, float Phase, Clip Other = Clip.Idle, float OtherPhase = 0, float Mixed = 0, Arm? Arms = null, int Worn = -1, float Size = 1, bool Hooded = false, int Armour = 0);
-    /// <summary>What armour makes of somebody's colours: quilted linen, grey rings, bright plates. Index 0 is nobody's.
-    /// shortcut: armour is a colour over the clothes; give it shapes of its own when the art has them.</summary>
+    public readonly record struct Extra(int Id, Look Look, Job Job, Vector3 At, float Facing, Clip Clip, float Phase, Clip Other = Clip.Idle, float OtherPhase = 0, float Mixed = 0, Arm? Arms = null, int Worn = -1, float Size = 1, bool Hooded = false, int Armour = 0, Tool Held = Tool.None);
+    /// <summary>The colour somebody in armour is from far off, where the plain figures have no suits of it: quilted linen, grey rings, bright plates. Index 0 is nobody's.</summary>
     public static readonly Color[] Clad = { new(1, 1, 1), new(0.42f, 0.35f, 0.22f), new(0.2f, 0.22f, 0.25f), new(0.46f, 0.48f, 0.53f) };
     /// <summary>The number of a dress by its name, for <see cref="Extra.Worn"/>, and those of somebody's whole cart.</summary>
     public static int WornOf(string dress) => (int)System.Enum.Parse<Dress>(dress);
@@ -141,13 +144,16 @@ public partial class Crowd : Node3D
         _people = Moves.Of("human"); _trolls = Moves.Of("troll");
         // One batch for each kind of body. Several dresses share a plain figure far off, and so share its batch.
         var plain = new Dictionary<string, Kind>();
-        _near = new Kind[Wears.Length]; _far = new Kind[Wears.Length];
+        _near = new Kind[Wears.Length]; _mid = new Kind[Wears.Length]; _far = new Kind[Wears.Length];
         for (int i = 0; i < Wears.Length; i++)
         {
             bool troll = IsTroll((Dress)i);
             var (near, far) = Wears[i];
             var round = Figures.Load(Figures.Near, near, ClothGain);
             _kinds.Add(_near[i] = new Kind(this, round.Mesh, round.Material, 256));
+            // The lighter make of the same body, if the art has one.
+            if (!ResourceLoader.Exists($"res://{Figures.Near}/figure_{near}_far.gltf")) _mid[i] = _near[i];
+            else { var light = Figures.Load(Figures.Near, near + "_far", ClothGain); _kinds.Add(_mid[i] = new Kind(this, light.Mesh, light.Material, 512)); }
             if (!plain.TryGetValue(far, out var batch))
             {
                 var figure = Figures.Load(Figures.Far, far, troll ? 1 : ClothGain);
@@ -155,6 +161,9 @@ public partial class Crowd : Node3D
             }
             _far[i] = batch;
         }
+        Kind Over(string name) { var f = Figures.Load(Figures.Jointed, name, ClothGain); var k = new Kind(this, f.Mesh, f.Material, 64); _kinds.Add(k); return k; }
+        foreach (var tool in System.Enum.GetValues<Tool>()) if (tool != Tool.None) _held[(int)tool] = Over(Figures.HeldName(tool));
+        for (int i = 1; i < _suits.Length; i++) { _suits[i] = Over(Figures.Suits[i]); _suitsOff[i] = Over(Figures.Suits[i] + "_far"); }
         _kinds.Add(_carts = new Kind(this, Cart(false), CartStuff(), 256)); _kinds.Add(_horseCarts = new Kind(this, Cart(true), CartStuff(), 256));
 
         _ring = new MeshInstance3D
@@ -211,6 +220,11 @@ public partial class Crowd : Node3D
         var b = new Basis(Vector3.Up, facing);
         return new Basis(b.X * scale, b.Y * scale, b.Z * scale);
     }
+
+    /// <summary>Whether a dress was modelled with something in its hand.</summary>
+    static bool HasOwn(Dress dress) => dress is Dress.Militia or Dress.MilitiaSword or Dress.MilitiaMaul or Dress.Guard or Dress.Builder or Dress.Smith or Dress.Healer or Dress.Farmer or Dress.Woodcutter or Dress.Miner;
+    /// <summary>A bow has its string back and an arrow on it from when it is raised until it is loosed.</summary>
+    public static Tool Drawn(Tool held, Clip clip, float phase) => held is Tool.Bow or Tool.Longbow && clip == Clip.Draw && phase is > 0.16f and < 0.6f ? held + 1 : held;
 
     static bool IsTroll(Dress dress) => dress is Dress.Troll or Dress.TrollWarrior;
 
@@ -381,7 +395,7 @@ public partial class Crowd : Node3D
         SeenIds.Clear(); SeenAt.Clear(); Warriors.Clear(); Indoors.Clear();
         FollowAt = null; FollowIndoors = false;
         float tm = (float)time, within = _roundWithin * _roundWithin;
-        int round = 0;
+        int round = 0, close = 0;
         var walkers = frame.Walkers;
         for (int i = 0; i < frame.Count; i++)
         {
@@ -410,7 +424,7 @@ public partial class Crowd : Node3D
             var dress = DressOf(w.Look, w.Job, h, w.Fights);
             bool troll = IsTroll(dress), near = at.DistanceSquaredTo(eye) < within && round < RoundAtMost * 2;
             if (near) round++;
-            var kind = near ? _near[(int)dress] : _far[(int)dress];
+            var kind = Of(dress, near, at);
             var moves = troll ? _trolls : _people;
             float size = SizeOf(dress, h) * (IsTroll(dress) && w.Size > 0 ? w.Size : 1), scale = Drawn(dress, size, near) * Grown(dress, grow);
             var tint = TintOf(dress, h, near);
@@ -472,7 +486,7 @@ public partial class Crowd : Node3D
             bool near = at.DistanceSquaredTo(eye) < within && round < RoundAtMost * 2;
             if (near) round++;
             float scale = Drawn(dress, SizeOf(dress, h), near) * Grown(dress, grow);
-            (near ? _near : _far)[(int)dress].Put(Stand(body.Facing, scale), at, TintOf(dress, h, near), Moving(Clip.Fall, 1, HeldBy(dress, h)));
+            Of(dress, near, at).Put(Stand(body.Facing, scale), at, TintOf(dress, h, near), Moving(Clip.Fall, 1, HeldBy(dress, h)));
         }
         if (extras != null)
             foreach (var x in extras)
@@ -480,12 +494,17 @@ public partial class Crowd : Node3D
                 uint h = Pal.Hash((uint)System.Math.Max(x.Id, 0));
                 if (x.Worn >= Wagon) { (x.Worn == HorseWagon ? _horseCarts : _carts).Put(Stand(x.Facing, grow), x.At, Plain[h % 3]); continue; }
                 var dress = x.Worn >= 0 ? (Dress)x.Worn : x.Arms is { } arm ? DressWith(arm, h) : DressOf(x.Look, x.Job, h, true);
-                bool near = x.At.DistanceSquaredTo(eye) < within;
+                bool near = x.At.DistanceSquaredTo(eye) < _roundWithin * _roundWithin;
                 if (near) round++;
                 float scale = Drawn(dress, SizeOf(dress, h), near) * Grown(dress, grow) * x.Size;
-                (near ? _near : _far)[(int)dress].Put(Stand(x.Facing, scale), x.At, x.Armour > 0 ? Clad[x.Armour & 3] : TintOf(dress, h, near), Moving(x.Clip, x.Phase, HeldBy(dress, h), x.Other, x.OtherPhase, x.Mixed), x.Hooded);
+                var stand = Stand(x.Facing, scale); var move = Moving(x.Clip, x.Phase, HeldBy(dress, h), x.Other, x.OtherPhase, x.Mixed); int suit = near && !IsTroll(dress) ? x.Armour & 3 : 0;
+                Of(dress, near, x.At).Put(stand, x.At, x.Armour > 0 && suit == 0 ? Clad[x.Armour & 3] : TintOf(dress, h, near), move, x.Hooded, suit > 0);
+                if (suit > 0) (x.At.DistanceSquaredTo(eye) < CloseWithin * CloseWithin ? _suits : _suitsOff)[suit].Put(stand, x.At, new Color(1, 1, 1), move, x.Hooded);
+                if (near && x.Held != Tool.None && !HasOwn(dress) && dress is not (Dress.Boy or Dress.Girl)) _held[(int)Drawn(x.Held, x.Clip, x.Phase)].Put(stand, x.At, new Color(1, 1, 1), move);
             }
         foreach (var batch in _kinds) batch.Upload();
+        // The body for somebody this far off: in full for the nearest, lighter beyond them, and plain far away.
+        Kind Of(Dress dress, bool near, Vector3 at) => !near ? _far[(int)dress] : at.DistanceSquaredTo(eye) < CloseWithin * CloseWithin && close++ < CloseAtMost ? _near[(int)dress] : _mid[(int)dress];
 
         // A crowd too big to draw round is drawn round only nearer by, and the reach comes back as it thins. The gap
         // between the two is wide, so that a crowd standing right at the edge is not drawn now one way and now the other.

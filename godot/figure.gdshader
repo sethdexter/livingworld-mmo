@@ -15,6 +15,8 @@ uniform float cloth_gain = 1.0;
 uniform float dye_all = 0.0;        // 1 for a body that takes its colour all over, as a troll's hide does
 uniform vec3 livery : source_color = vec3(0.52, 0.17, 0.15);       // the town's colour, worn by its guards
 
+uniform float over = 0.0;           // 1 for a weapon or a suit of armour, drawn over somebody
+
 const float ROWS = 33.0;            // moments stored for each movement, as in Figures.cs
 
 varying vec2 dyed;                  // how far this spot takes the wearer's own colour, and the town's
@@ -34,6 +36,11 @@ vec4 pose(float column, float clip, float moment) {
 // Part of the way from one turn to another, by the shorter way round.
 vec4 between(vec4 a, vec4 b, float part) {
 	return mix(a, b * (dot(a, b) < 0.0 ? -1.0 : 1.0), part);
+}
+
+// How far a shaft is laid level in a movement: Thrust, Guard and Fork, numbered as in Figures.cs. A thrust starts and ends with it upright.
+float levelled(float clip, float moment) {
+	return clip == 11.0 ? smoothstep(0.0, 0.22, moment) * (1.0 - smoothstep(0.8, 1.0, moment)) : clip == 12.0 || clip == 14.0 ? 1.0 : 0.0;
 }
 
 void vertex() {
@@ -66,9 +73,19 @@ void vertex() {
 	// The forearm or shin about its elbow or knee, the limb about its joint, then everything with the body, then
 	// the whole figure about the spot between its feet.
 	vec3 p = VERTEX, n = NORMAL;
+	float marks = floor(UV2.y + 0.5);
+	// A spear or a hay fork is carried upright and laid level to be used, about the hand that holds it.
+	if (marks > 3.5) {
+		float level = mix(levelled(clip, move.y), levelled(other, move.w), mixed);
+		vec3 grip = pivot[7] + vec3(0.03, -0.345, 0.012), r = p - grip;
+		r.z -= 0.13 * r.y * level;
+		float s = sin(level * 1.5708), c = cos(level * 1.5708);
+		p = grip + vec3(r.x * c + r.y * s, r.y * c - r.x * s, r.z);
+		n = vec3(n.x * c + n.y * s, n.y * c - n.x * s, n.z);
+	}
 	// Under a hood that is up, whatever stands out from the head is pressed in: hair, and the brim of a hat.
-	bool hooded = COLOR.a < 0.5 && hood_wide.x > 0.0, hood = carried > 14.5;
-	if (hooded && part == 1 && !hood) {
+	bool hooded = COLOR.a < 0.25, hood = carried > 14.5;
+	if (COLOR.a < 0.75 && hood_wide.x > 0.0 && part == 1 && !hood) {
 		vec3 from = (p - hood_at) / hood_wide;
 		p = hood_at + hood_wide * from / max(1.0, length(from));
 	}
@@ -91,8 +108,10 @@ void vertex() {
 	VERTEX = p;
 	NORMAL = n;
 
-	float marks = floor(UV2.y + 0.5), town = floor(marks / 2.0);
-	dyed = vec2(max(marks - town * 2.0, dye_all), town);
+	if (over > 0.5 && hooded && part == 1) p = shift;       // a hood goes over the clothes and hides the helmet
+	VERTEX = p;
+	float town = mod(floor(marks / 2.0), 2.0);
+	dyed = vec2(max(mod(marks, 2.0), dye_all), town);
 	// Colours are given as they look. The renderers that light in linear colour need them turned; the older one does not.
 	tint = OUTPUT_IS_SRGB ? COLOR.rgb : pow(COLOR.rgb, vec3(2.2));
 	if (hood) tint *= 0.72;      // thicker cloth than the rest, and darker for it

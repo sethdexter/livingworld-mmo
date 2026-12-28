@@ -127,6 +127,7 @@ public partial class OnlineMain : Node3D
 
         Building((float)delta); _rig.Goal = _me.Shown + new Vector3(0, 1.1f, 0) + Regards(); _houses.SetPlayer(_me.Feet);
         double part = Math.Min(_visit.Part, 1); float hour = _frame.Hour + (float)part;
+        _extras.Add(_me.Among(_visit.Stands.Seed, WornBy(_visit.Stands.Figure, _visit.Stands.Seed)));
         _crowd.Draw(_frame, part, _time, Mathf.Clamp(_rig.Dist / 90f, 1, 4), -1, _rig.Cam.GlobalPosition, _visit.SecondsPerHour, _me.Feet, null, _extras);
         _rig.SetTime(hour); _rig.Cam.Far = _rig.Dist * 7 + 9000; _houses.SetTime(hour % 24, _rig.Day); _houses.Look(_rig.Cam, (float)delta);
         _land.Look(_rig.Goal, _rig.Dist, _frame.Season, true); _land.Sees(_me.Feet, _rig.Dist); _land.Graze(delta);

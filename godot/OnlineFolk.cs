@@ -52,7 +52,7 @@ public partial class OnlineMain
         var (t0, a) = b.Heard[0]; var was = b.Shown;
         b.Is = a; b.Shown = Spot(a); b.Facing = a.Facing;
         if (b.Heard.Count > 1 && when > t0) { var (t1, c) = b.Heard[1]; float k = (float)((when - t0) / Math.Max(t1 - t0, 0.001)); b.Shown = Spot(a).Lerp(Spot(c), k); b.Facing = Mathf.LerpAngle(a.Facing, c.Facing, k); if (c.Does < Does.Fray) b.Is = c; }
-        if (!b.Placed) { b.Placed = true; was = b.Shown; } int worn = Worn[(int)b.Is.Figure]; bool troll = b.Is.Troll; float went = new Vector2(b.Shown.X - was.X, b.Shown.Z - was.Z).Length();
+        if (!b.Placed) { b.Placed = true; was = b.Shown; } int worn = WornBy(b.Is.Figure, b.Is.Seed); bool troll = b.Is.Troll; float went = new Vector2(b.Shown.X - was.X, b.Shown.Z - was.Z).Length();
         if (b.Is.Beast) { ShowBeast(b, went, Math.Max(0, when - t0)); return; }
         var moves = troll ? _trolls ??= Moves.Of("troll") : _folk ??= Moves.Of("human"); double since = Math.Max(0, when - t0), own = b.Is.Id * 0.618034 % 1; Clip clip; float phase;
         float Loop(Clip c, float rest = 0) => (float)((_time / (moves.Length(c) + rest) + own) % 1);
@@ -86,11 +86,16 @@ public partial class OnlineMain
             default: (clip, phase) = WorkAt(b.Is.Does, _time + own * 7); break;
         }
         if (b.Is.Shows != Palm.Nothing && b.Is.Does < Does.Strike && b.Is.Does != Does.Sleep) { clip = Clip.Serve; phase = 0.5f; ShowInHand(b.Is.Id, b.Is.Shows, b.Shown, b.Facing); }
-        if (b.Is.Figure is Looks.Archer or Looks.Longbowman) { var bow = Folk.Holds(b.Is.Figure); ShowBow(b.Is.Id, bow == Arm.Longbow, b.Shown, b.Facing, b.Is.Does == Does.Strike, b.Is.Does == Does.Strike ? phase : 0, (float)Combat.Of(bow).Reach); }
+        if (b.Is.Figure is Looks.Archer or Looks.Longbowman) { var bow = Folk.Holds(b.Is.Figure); Shoots(b.Is.Id, b.Shown, b.Facing, b.Is.Does == Does.Strike ? phase : 0, (float)Combat.Of(bow).Reach); }
         if (clip != b.Clip) { b.Before = b.Clip; b.BeforePhase = b.LastPhase; b.Since = b.Fresh ? -9 : _time; b.Clip = clip; } b.LastPhase = phase; b.Fresh = false;
         b.Train = Follow(b.Train, delta, b.Shown, was, b.Is.Along, b.Facing); float mixed = b.Is.Does >= Does.Strike ? 0 : 1 - (float)(_time - b.Since) / Gives;
-        _extras.Add(new Crowd.Extra(b.Is.Seed, Look.Commoner, Job.None, b.Shown + new Vector3(0, 0.02f + (b.Is.Along.Riding ? Saddle : 0), 0), b.Facing, clip, phase, b.Before, b.BeforePhase, Math.Max(0, mixed), Worn: worn, Size: b.Is.Size, Hooded: b.Is.Hooded, Armour: b.Is.Armour));
+        _extras.Add(new Crowd.Extra(b.Is.Seed, Look.Commoner, Job.None, b.Shown + new Vector3(0, 0.02f + (b.Is.Along.Riding ? Saddle : 0), 0), b.Facing, clip, phase, b.Before, b.BeforePhase, Math.Max(0, mixed), Worn: worn, Size: b.Is.Size, Hooded: b.Is.Hooded, Armour: b.Is.Armour, Held: HeldBy(b.Is.Figure, clip)));
     }
+
+    /// <summary>The clothes somebody is drawn in. An archer has no dress of their own: they wear what anybody does, with a bow in hand.</summary>
+    static int WornBy(Looks figure, int seed) => Worn[(int)(figure is Looks.Archer or Looks.Longbowman ? Folk.Woman(seed) ? Looks.Townswoman : Looks.Townsman : figure)];
+    /// <summary>What is put in the hand of somebody whose dress came with nothing in it: a bow, or the tool of the work they are at.</summary>
+    static Tool HeldBy(Looks figure, Clip clip) => figure == Looks.Archer ? Tool.Bow : figure == Looks.Longbowman ? Tool.Longbow : clip switch { Clip.Chop => Tool.Axe, Clip.Mine => Tool.Pick, Clip.Hammer => Tool.Hammer, Clip.Saw => Tool.Saw, _ => Tool.None };
 
     /// <summary>How somebody looks so far into a piece of work: mostly still over the water, with a quick stab now and then.</summary>
     static (Clip Clip, float Phase) WorkAt(Does doing, double gone) => doing switch

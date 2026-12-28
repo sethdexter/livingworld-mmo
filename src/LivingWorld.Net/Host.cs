@@ -46,7 +46,7 @@ public sealed partial class Host : IDisposable
         /// <summary>How far they may still go before they have gone too fast, in metres.</summary>
         public double Leave = 4; public int Puts, Stepped; public double Says = 4, NotedAt = -99;
         /// <summary>Whether there was no way out on foot from where they are, when that was last looked at.</summary>
-        public bool ShutIn; public double ShutInAt = -9;
+        public Figure Looks; public ushort Seed; public bool ShutIn; public double ShutInAt = -9;
         /// <summary>The last hour they have been sent.</summary>
         public Frame Sent = Nothing;
         /// <summary>What everybody has been sent who has just come. One for all, so that the land is packed once for whoever comes in the same hour.</summary>
