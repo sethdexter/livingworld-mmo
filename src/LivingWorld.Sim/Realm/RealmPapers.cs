@@ -127,7 +127,18 @@ public sealed partial class Realm
     public long? TollAsked(Settler who, int guard)
     {
         if (!_settlers.Contains(who) || guard < 0 || guard >= Souls.Count || Souls[guard] is not { Alive: true, Calling: Job.Guard, Family: >= 0 } g) return null; int place = Families[g.Family].Place;
-        return FearOfStrangers(Places[place]) > AsksPassesAbove && !(PersonOf(who) is { Family: >= 0 } me && Families[me.Family].Place == place) && !(who.PassSeen == Day + 1 && who.PassSeenAt == place + 1) ? Toll : null;
+        return FearOfStrangers(Places[place]) > AsksPassesAbove && !OfThePlace(who, place) && !(who.PassSeen == Day + 1 && who.PassSeenAt == place + 1) ? Toll : null;
+    }
+    bool OfThePlace(Settler who, int place) => PersonOf(who) is { Family: >= 0 } me && Families[me.Family].Place == place;
+    /// <summary>How afraid a place must be before strangers are sent off its streets at night, and the hours that covers.</summary>
+    public const double CurfewAbove = 0.7; public static bool AfterDark(double hour) => hour >= 22 || hour < 5;
+    /// <summary>Whether that guard would send them indoors just now: a very frightened place, at night, somebody not of it, not already dealt with tonight.</summary>
+    public bool Curfew(Settler who, int guard, double hour) => AfterDark(hour) && _settlers.Contains(who) && guard >= 0 && guard < Souls.Count && Souls[guard] is { Alive: true, Calling: Job.Guard, Family: >= 0 } g && Families[g.Family].Place is var place && FearOfStrangers(Places[place]) > CurfewAbove && !OfThePlace(who, place) && !(who.CurfewSeen == Day + 1 && who.CurfewSeenAt == place + 1);
+    /// <summary>They were told, and are still out. It is held against them, once a night.</summary>
+    public Spell OutAfterDark(Settler who, int guard, double hour)
+    {
+        if (!Curfew(who, guard, hour)) return new(true, ""); who.CurfewSeen = Day + 1; who.CurfewSeenAt = Families[Souls[guard].Family].Place + 1;
+        Wronged(CrimeKind.Rule, who, guard, 0, 0, 0, new List<int> { guard }); return new(false, "You were told. That will be held against you.");
     }
     /// <summary>The newest pass they carry for a place that has not run out.</summary>
     public Paper? PassFor(Settler who, int place) => who.Papers.Where(p => p.Pass == place + 1 && Day - p.Day <= PassDays).OrderByDescending(p => p.Day).FirstOrDefault();
@@ -154,9 +165,9 @@ public sealed partial class Realm
     public Spell ShowPass(Settler who, int guard)
     {
         if (TollAsked(who, guard) is not { } toll) return new(true, ""); var g = Souls[guard]; int place = Families[g.Family].Place; who.PassSeen = Day + 1; who.PassSeenAt = place + 1; who.Touch();
-        if (PassFor(who, place) is not { } pass) { Wronged(CrimeKind.Theft, who, guard, toll, 0, 0, new List<int> { guard }); return new(false, "No pass and no toll paid. That will be held against you."); }
+        if (PassFor(who, place) is not { } pass) { Wronged(CrimeKind.Rule, who, guard, toll, 0, 0, new List<int> { guard }); return new(false, "No pass and no toll paid. That will be held against you."); }
         if (!pass.Forged || pass.Skill > ClerkSees) return new(true, "That is in order. Go on.");
-        who.DropPaper(pass); Wronged(CrimeKind.Theft, who, guard, toll, 0, 0, new List<int> { guard }); return new(false, "This is no guard's hand. I will keep it, and remember you.");
+        who.DropPaper(pass); Wronged(CrimeKind.Rule, who, guard, toll, 0, 0, new List<int> { guard }); return new(false, "This is no guard's hand. I will keep it, and remember you.");
     }
 }
 public sealed partial class Settler
@@ -165,4 +176,7 @@ public sealed partial class Settler
     public int PassSeen { get; internal set; }
     /// <summary>The place, plus one, where that was.</summary>
     public int PassSeenAt { get; internal set; }
+    /// <summary>The same for being found out after dark.</summary>
+    public int CurfewSeen { get; internal set; }
+    public int CurfewSeenAt { get; internal set; }
 }

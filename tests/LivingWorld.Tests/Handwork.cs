@@ -246,6 +246,8 @@ public class Passes
         // A first copy by an unpractised hand is caught, kept and held against its bearer.
         ann.Take(Ware.Cloth, 1); Assert.True(r.ForgePass(ann, pass.Id).Done); var copy = ann.Papers.Last(); Assert.True(copy.Forged); Assert.True(r.HandPaper(ann, bob, copy.Id));
         int wrongs = r.Wrongs.Count; Assert.True(r.ShowPass(ann, g.Id).Done); Assert.Null(r.TollAsked(ann, g.Id)); Assert.Equal(wrongs, r.Wrongs.Count);
+        // By night a place that afraid sends strangers off its streets, and holds it against one who stays, once.
+        Assert.False(r.Curfew(ann, g.Id, 12)); Assert.True(r.Curfew(ann, g.Id, 23)); Assert.False(r.OutAfterDark(ann, g.Id, 23).Done); Assert.Equal(CrimeKind.Rule, r.Wrongs[^1].Kind); Assert.False(r.Curfew(ann, g.Id, 23)); wrongs = r.Wrongs.Count;
         if (r.PersonOf(bob) is { Family: >= 0 } b && r.Families[b.Family].Place == place.Id) return;   // he was born there: nobody stops him
         Assert.False(r.ShowPass(bob, g.Id).Done); Assert.Equal(wrongs + 1, r.Wrongs.Count); Assert.Empty(bob.Papers);
     }
