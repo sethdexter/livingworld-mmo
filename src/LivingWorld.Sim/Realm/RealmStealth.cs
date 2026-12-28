@@ -76,6 +76,25 @@ public sealed partial class Realm
     {
         if (!who.Poisoned) return; who.Touch(); if (++who.PoisonedNights >= PoisonKills) { who.Poisoned = false; who.PoisonedNights = 0; Edge(who, "poison"); return; } who.Weaken(15, 10);
     }
+
+    /// <summary>Below this much diligence a guard can be bought. It depends on the person, and nobody can tell by looking.</summary>
+    public const double TakesCoinBelow = 0.4;
+    /// <summary>How many guards have taken coin to forget somebody.</summary>
+    public int Bribes { get; private set; }
+    List<Wrong> KnownTo(Settler who, int place) => _wrongs.Where(c => c.By == who && !c.Settled && (c.Named.Contains(place) || c.Told.Contains(place))).ToList();
+    /// <summary>What a guard would want to forget what their place has on somebody: half the fines, and never nothing. Null when there is nothing to forget or they are no guard.</summary>
+    public long? BribeAsked(Settler who, int guard) => guard >= 0 && guard < Souls.Count && Souls[guard] is { Alive: true, Calling: Job.Guard, Family: >= 0 } g && KnownTo(who, Families[g.Family].Place) is { Count: > 0 } mine ? Math.Max(10, mine.Sum(c => c.Fine) / 2) : null;
+    /// <summary>
+    /// Offers a guard coin to forget. One who can be bought takes it, and their place has never heard of the matter: nobody harmed sees a
+    /// coin of it. One who cannot has had a good look at whoever offered, and now the place has a name for every one of those deeds.
+    /// </summary>
+    public Spell Bribe(Settler who, int guard)
+    {
+        if (!_settlers.Contains(who) || Child(who) || BribeAsked(who, guard) is not { } asks) return new(false, "They have nothing on you."); var g = Souls[guard]; int place = Families[g.Family].Place; var mine = KnownTo(who, place);
+        if (g.Nature.Diligent >= TakesCoinBelow) { foreach (var c in mine) c.Named.Add(place); who.Touch(); return new(false, "They will not be bought, and they have had a good look at you now."); }
+        if (who.Coins < asks) return new(false, $"They would forget it for {asks:N0}. You have not got it."); who.Pay(-asks); Families[g.Family].Coins += asks; foreach (var c in mine) { c.Named.Remove(place); c.Told.Remove(place); }
+        Bribes++; who.Touch(); return new(true, $"They take {asks:N0} and have never heard of you.");
+    }
 }
 
 public sealed partial class Settler

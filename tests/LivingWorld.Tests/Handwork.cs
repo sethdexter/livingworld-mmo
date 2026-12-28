@@ -150,6 +150,20 @@ public class CluesLeftBehind
         r.StepDay(); Assert.True(one.Health < 100); one.Take(Ware.Herb, 1); Assert.True(r.Bind(one)); Assert.False(one.Poisoned);
         for (int n = 0; n < Realm.PoisonKills; n++) r.StepDay(); Assert.False(two.Poisoned); Assert.True(r.NearDeaths > near); Assert.Equal(0, one.PoisonedNights);
     }
+
+    /// <summary>Whether a guard can be bought depends on the person: one takes the coin and the place forgets, another remembers who offered.</summary>
+    [Fact]
+    public void AGuardWhoCanBeBoughtForgetsAndOneWhoCannotRemembersTheFace()
+    {
+        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3, Trolls = false })); frames.Skip(World.DaysPerYear * 24 * 3 + 12); var r = frames.Realm; var thief = r.Settle(5000);
+        var wronged = typeof(Realm).GetMethods(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).First(m => m.Name == "Wronged" && m.GetParameters() is { Length: 7 } ps && ps[2].ParameterType == typeof(int));
+        var calling = typeof(Soul).GetMember("Calling")[0]; void Guard(Soul p) { if (calling is System.Reflection.PropertyInfo prop) prop.SetValue(p, Job.Guard); else ((System.Reflection.FieldInfo)calling).SetValue(p, Job.Guard); }
+        bool Grown(Soul p) => p is { Alive: true, Clan: < 0, Family: >= 0 } && p.Years(r.Day) > 20; var soft = r.Souls.First(p => Grown(p) && p.Nature.Diligent < Realm.TakesCoinBelow); var hard = r.Souls.First(p => Grown(p) && p.Nature.Diligent >= Realm.TakesCoinBelow && r.Families[p.Family].Place != r.Families[soft.Family].Place);
+        Assert.Null(r.BribeAsked(thief, soft.Id)); Guard(soft); Guard(hard); Assert.Null(r.BribeAsked(thief, soft.Id)); int easy = r.Families[soft.Family].Place, stern = r.Families[hard.Family].Place;
+        wronged.Invoke(r, new object[] { CrimeKind.Theft, thief, soft.Id, 100L, 0L, 1, new List<int> { soft.Id } }); wronged.Invoke(r, new object[] { CrimeKind.Theft, thief, hard.Id, 100L, 0L, 1, new List<int> { hard.Id } });
+        Assert.True(r.LookedFor(thief, easy)); long asks = r.BribeAsked(thief, soft.Id)!.Value, had = thief.Coins; Assert.True(r.Bribe(thief, soft.Id).Done); Assert.Equal(had - asks, thief.Coins); Assert.False(r.LookedFor(thief, easy)); Assert.Equal(1, r.Bribes);
+        Assert.False(r.Bribe(thief, hard.Id).Done); Assert.Equal(had - asks, thief.Coins); Assert.True(r.SoughtIn(thief).Named >= 1); Assert.True(r.LookedFor(thief, stern));
+    }
 }
 
 public class SightAndHearing

@@ -286,6 +286,7 @@ sealed partial class Dealings
         var lines = new List<Line>(); if (Alarm() is { } alarm) lines.Add(alarm);
         lines.Add(new("", new Knob("jobs", "Ask what people here want done", true), new Knob("beds", "Ask for a bed", true)));
         if (_realm.PersonOf(Me) is { Spouse: < 0 } mine && mine.Years(_realm.Day) >= World.OfAge && p.Spouse < 0 && p.Woman != mine.Woman && p.Years(_realm.Day) >= World.OfAge) lines.Add(new(_realm.WhyNotWed(Me, id) is { } why ? Faint(why) : "You are close enough to ask.", new Knob($"wed:{id}", "Ask them to marry you", _realm.WhyNotWed(Me, id) == null)));
+        if (_realm.BribeAsked(Me, id) is { } asks) lines.Add(new(Faint("They are a guard, and this place has something on you. Some guards can be bought; some remember who tried."), new Knob($"bribe:{id}", "Offer them coin to forget it", true)));
         if (p.Years(_realm.Day) >= 16) lines.Add(new(Faint("With a spare set of clothes you could make yourself look like them."), new Knob($"dresslike:{id}", "Dress as them", Me.Has(Ware.Clothes) > 0 && Me.PassesFor != id + 1)));
         lines.Add(new(Faint("Against the law, if anybody sees and tells:"), new Knob($"rob:{id}", "Demand their purse", InHand != Arm.None && p.Years(_realm.Day) >= 16))); lines.Add(new(Faint(string.Join("\n", facts))));
         return new(name, shuns ? Faint(line) + "\nThey want nothing to do with you." : Faint(line), lines.ToArray(), shuns || !_realm.TakesFrom(Me, id) ? null : Box.With(_realm, Me, p.Family, _swap, At));
@@ -414,6 +415,7 @@ sealed partial class Dealings
             case "fleece": StripDown(N(1), w[2] == "purse"); break;
             case "tie": _word = Felled(N(1)) is { } bound ? _realm.Child(Me) ? "You are too young for that." : Binds(bound.Who) : "They are gone."; Open(""); break;
             case "finish": _word = Felled(N(1)) is { } felled ? _realm.Child(Me) ? "You are too young for that." : Finishes(felled.Who) : "They are gone."; Open(""); break;
+            case "bribe": _word = Person(N(1)) == null ? "They have gone." : _realm.Bribe(Me, N(1)).Say; Open(""); break;
             case "dresslike": _word = Person(N(1)) == null ? "They have gone." : _realm.DressLike(Me, N(1)).Say; Open(""); break;
             case "wed": _word = _realm.Propose(Me, N(1)); Open(""); break;
             case "wedthem": if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is { } dear) { _word = _realm.ProposeTo(Me, dear.Me); dear.Say(_realm.PersonOf(Me)?.Spouse >= 0 ? "You are married, and keep house together." : "Somebody has asked you to marry them."); } break;
