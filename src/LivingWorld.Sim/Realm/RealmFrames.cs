@@ -11,8 +11,8 @@ public readonly record struct Bed(Point At, double Facing, float Size, byte Stat
 /// Beasts that keep together. At grass they are everybody's in one herd, so <paramref name="Family"/> is -1 and <paramref name="Herder"/> is the soul who
 /// minds them, or -1 for strays. By a house they are that family's. Oxen are always a family's: at the plough with the soul who drives them, or by the house. <paramref name="Reach"/> is how far from the middle they spread, in metres. The last <paramref name="Young"/> of the beasts are not grown.
 /// </summary>
-/// <param name="Coats">For a family's own: a letter for each beast, which is that animal's coat (see Realm.CoatDrawn). Null at grass, where they are everybody's in one herd.</param>
-// shortcut: at grass the beasts drawn are not yet each somebody's own animal; give them coats when the common herd is made up animal by animal.
+/// <param name="Coats">A letter for each beast, which is that animal's coat (see Realm.CoatDrawn).</param>
+// shortcut: a herd at grass is drawn all sheep or all cattle, whatever each animal is; draw each as its own kind when herds are made up by kind.
 public readonly record struct Herd(Point At, int Beasts, Beast Kind, int Family, int Herder, float Reach, bool Ploughs = false, int Young = 0, string? Coats = null);
 /// <summary>A bridge people have built, from bank to bank.</summary>
 public readonly record struct Crossing(Point A, Point B);
@@ -636,8 +636,11 @@ public sealed partial class RealmFrames
         Point? Stands(Family f, Settlement s) => f.Byre is { } shed ? Structure.Before(shed.Place, -0.5) : YardOf(f, s);
         foreach (var s in r.Places) if (s.Living)
         {
+            // Out at grass are the animals each household does not keep by the house: the same ones every day, dealt out among whoever minds them.
+            var loose = new System.Text.StringBuilder(); foreach (int i in s.Families) { var f = r.Families[i]; if (!f.Gone) loose.Append(r.CoatsOf(f, a => a.Kind != AnimalKind.Horse && !a.Yoked, int.MaxValue, (int)Math.Round(Realm.Yard(f)))); }
+            int dealt = 0;
             foreach (var (herder, head, at) in s.Out)
-                if ((int)Math.Round(head) is > 0 and var n) all.Add(new(at, n, World.Own(herder >= 0 ? r.Souls[herder].Seed : s.Id, 7, 98) < s.Sheep ? Beast.Sheep : Beast.Cow, -1, herder, (float)(3 + 2.2 * Math.Sqrt(n))));
+                if ((int)Math.Round(head) is > 0 and var n) { all.Add(new(at, n, World.Own(herder >= 0 ? r.Souls[herder].Seed : s.Id, 7, 98) < s.Sheep ? Beast.Sheep : Beast.Cow, -1, herder, (float)(3 + 2.2 * Math.Sqrt(n)), false, 0, dealt < loose.Length ? loose.ToString(dealt, Math.Min(n, loose.Length - dealt)) : null)); dealt += n; }
             foreach (int i in s.Families)
             {
                 var f = r.Families[i]; int n = (int)Math.Round(Realm.Yard(f));

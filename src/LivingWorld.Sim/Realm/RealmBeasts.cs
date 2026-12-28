@@ -54,9 +54,9 @@ public sealed partial class Realm
     };
     static int CoatOf(Animal a) => (int)((a.Marks >> 4) % (uint)Coats[(int)a.Kind].Length);
     /// <summary>The coats of some of a household's animals, the oldest first, a letter each for whoever draws them: 'a' on for the coat, a capital for one not yet a year old.</summary>
-    public string CoatsOf(Family f, Func<Animal, bool> which, int most)
+    public string CoatsOf(Family f, Func<Animal, bool> which, int most, int after = 0)
     {
-        var text = new System.Text.StringBuilder(); foreach (var a in f.Animals.Where(which).OrderBy(a => a.Born).Take(most)) text.Append((char)((a.Years(Day) < 1 ? 'A' : 'a') + CoatOf(a))); return text.ToString();
+        var text = new System.Text.StringBuilder(); foreach (var a in f.Animals.Where(which).OrderBy(a => a.Born).Skip(after).Take(most)) text.Append((char)((a.Years(Day) < 1 ? 'A' : 'a') + CoatOf(a))); return text.ToString();
     }
     /// <summary>What a coat's letter is drawn as: the tint laid over the beast, and whether it is a young one.</summary>
     public static (float R, float G, float B, bool Young) CoatDrawn(Beast drawn, char coat)
