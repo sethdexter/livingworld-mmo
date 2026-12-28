@@ -28,7 +28,7 @@ public sealed partial class Realm
     public static double Suits(Soul a, Soul b)
     {
         var x = a.Nature; var y = b.Nature; double alike = 1 - (Math.Abs(x.Sociable - y.Sociable) + Math.Abs(x.Diligent - y.Diligent) + Math.Abs(x.Steady - y.Steady)) / 1.5;
-        return Math.Clamp(0.25 + 0.6 * alike + 0.8 * (World.Own(Math.Min(a.Seed, b.Seed), Math.Max(a.Seed, b.Seed), 171) - 0.5), -1, 1);
+        return Math.Clamp(0.1 + 0.6 * alike + (World.Own(Math.Min(a.Seed, b.Seed), Math.Max(a.Seed, b.Seed), 171) - 0.5), -1, 1);
     }
     double Faded(Tie t) => t.Feeling * Math.Pow(0.5, Math.Max(0, Day - t.Day) / TieHalves);
     /// <summary>What one feels about another today, from -1 to 1; nothing for a stranger.</summary>
@@ -36,7 +36,7 @@ public sealed partial class Realm
     /// <summary>They spent a while in each other's company.</summary>
     public void Together(Soul a, Soul b, double weight = 1)
     {
-        if (a == b || a.Family == b.Family || !a.Alive || !b.Alive) return; double by = AnEvening * weight * Suits(a, b); Moves(a, b.Id, by); Moves(b, a.Id, by);
+        if (a == b || a.Family == b.Family || !a.Alive || !b.Alive) return; double suits = Suits(a, b), by = AnEvening * weight * (suits < 0 ? 2 * suits : suits); Moves(a, b.Id, by); Moves(b, a.Id, by);      // an evening beside somebody one cannot stand is a long one
         if (a.Family >= 0 && b.Family >= 0) Gossip(Families[a.Family], Families[b.Family]);       // and whoever sits together talks
     }
     /// <summary>Something moves what one feels about another: time together, or a deed.</summary>
@@ -50,6 +50,39 @@ public sealed partial class Realm
             ties.Add(new Tie { Who = who, Day = Day }); i = ties.Count - 1;
         }
         var tie = ties[i]; tie.Feeling = (float)Math.Clamp(Faded(tie) + by, -1, 1); tie.Day = Day;
+    }
+    /// <summary>How often a grudge was carried as far as another's store, how often of those it was seen, and how often two came to blows.</summary>
+    public int GrudgeThefts, GrudgeTheftsSeen, GrudgeBlows;
+    const double Bitter = 0.6, Hateful = 0.75;
+    /// <summary>
+    /// How far a grudge goes. Most stop at not speaking and not dealing. A bitter one, in somebody careless of what is thought of them and
+    /// whose own house is short, goes as far as the other's store; a hateful one between two quick tempers comes to blows. Whoever is seen
+    /// at it pays it back double and is talked of, as anybody would be.
+    /// </summary>
+    // shortcut: nobody is wounded badly or killed by it and no guard is called; bring it under the same law as a played person's wrongs when villagers can be charged.
+    void GrudgesDay()
+    {
+        foreach (var p in Souls)
+        {
+            if (!p.Alive || p.Clan >= 0 || p.Family < 0 || p.Ties.Count == 0 || p.Played || p.Years(Day) < 16) continue; var f = Families[p.Family]; if (f.Gone) continue;
+            foreach (var t in p.Tied)
+            {
+                double feels = Faded(t); if (feels > -Bitter) continue; var o = Souls[t.Who]; if (!o.Alive || o.Family < 0 || o.Played || o.Years(Day) < 16) continue; var g = Families[o.Family]; if (g.Gone || g.Place != f.Place || g == f) continue;
+                double mood = Own(p.Seed, Day, 181 + (o.Id & 7));
+                if (feels < -Hateful && mood < 0.02 * (1 - p.Nature.Steady) * (1.5 - o.Nature.Steady))
+                {
+                    GrudgeBlows++; p.Health = Math.Max(0.3, p.Health - 0.05 - 0.1 * Own(o.Seed, Day, 183)); o.Health = Math.Max(0.3, o.Health - 0.05 - 0.1 * Own(p.Seed, Day, 184)); Moves(p, o.Id, -0.1); Moves(o, p.Id, -0.2);
+                    Tell("fight", $"{p.Name} and {o.Name} of {Places[f.Place].Name} come to blows."); break;
+                }
+                if (mood > 1 - 0.03 * (1 - p.Nature.Careful) * (0.3 + Math.Min(1, f.Hunger * 4)))
+                {
+                    int w = (int)(g.Stock[(int)Ware.Bread] >= 2 ? Ware.Bread : Ware.Grain); float n = Math.Min(6, g.Stock[w] * 0.2f); if (n < 1) continue;
+                    g.Stock[w] -= n; f.Stock[w] += n; GrudgeThefts++; if (Own(p.Seed, Day, 185) > 0.35 + 0.4 * p.Nature.Careful) break;       // nobody saw
+                    GrudgeTheftsSeen++; float back = Math.Min(f.Stock[w], n * 2); f.Stock[w] -= back; g.Stock[w] += back; if (Head(g) is { } wronged) Moves(wronged, p.Id, -0.3);
+                    Tell("theft", $"{p.Name} of {Places[f.Place].Name} is seen at the {NameOf(g)} family's store, and gives it back twice over."); break;
+                }
+            }
+        }
     }
     /// <summary>A wrong is held against whoever did it by everybody who knew them at it, and most by the one it was done to.</summary>
     void HeldAgainst(Wrong c)
@@ -66,6 +99,12 @@ public sealed partial class Realm
     void TiesYear() { foreach (var d in _seedDebts) if (Day - d.Day >= World.DaysPerYear && !Families[d.Who].Gone && !Families[d.To].Gone) Deed(Families[d.To], Families[d.Who], -0.2); }
     /// <summary>Those who stood in one line against what came for the village do not forget each other: each remembers the few beside them.</summary>
     void StoodTogether(List<Soul> line) { for (int i = 0; i < line.Count; i++) for (int k = i + 1; k < Math.Min(line.Count, i + 5); k++) if (line[i].Family != line[k].Family) { Moves(line[i], line[k].Id, 0.08); Moves(line[k], line[i].Id, 0.08); } }
+    /// <summary>Whoever stood in the line holds it against a couple of those who could have and kept their door shut.</summary>
+    void StayedHome(List<Soul> line, List<Soul> able)
+    {
+        if (line.Count == 0) return; var home = able.Where(p => !line.Contains(p)).ToList(); if (home.Count == 0) return;
+        foreach (var p in line) for (int k = 0; k < 2; k++) { var o = home[(int)(Own(p.Seed, Day, 191 + k) * home.Count) % home.Count]; if (o.Family != p.Family) Moves(p, o.Id, -0.12); }
+    }
     /// <summary>The friend they hold dearest who lives in another household of the same place, or null.</summary>
     public Soul? BestFriend(Soul p, int place)
     {

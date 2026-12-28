@@ -224,7 +224,7 @@ public sealed partial class Realm
         var defence = TurnOut(s, 1, 0.3 + 0.55 * s.Dread + (s.Has("watchtower") ? 0.15 : 0)); var out_ = defence.ToList(); if (Hopeless(band, defence, s)) defence.Clear(); int hour = (int)Math.Clamp(8 + metres / Map.WarbandMetresPerHour + 1, 15, 19);
         var from = TownPlan.Along(path, Math.Max(0, metres - s.Streets.Reach - 25)); var fallen = new List<int>(); var stand = defence.Select(p => p.Id).ToList();
         var fight = new Fight(Day, hour, from, Math.Atan2(from.Y - s.Centre.Y, from.X - s.Centre.X), clan.Id, s.Id, band.ToArray(), stand, fallen);
-        Fights.Add(fight); _warpath[clan.Id] = (Day, path); _strikes.Add(new Strike(clan, s, fight, fallen) { TurnedOut = out_, Stand = stand }); StoodTogether(defence);
+        Fights.Add(fight); _warpath[clan.Id] = (Day, path); _strikes.Add(new Strike(clan, s, fight, fallen) { TurnedOut = out_, Stand = stand }); StoodTogether(defence); StayedHome(defence, Able(s).ToList());
     }
 
     /// <summary>
