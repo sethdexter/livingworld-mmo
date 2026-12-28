@@ -327,6 +327,7 @@ sealed partial class Dealings
         if (_realm.PersonOf(Me) is { } aged && aged.Years(_realm.Day) >= Realm.OldFrom) lines.Add(new(Faint($"You are {aged.Years(_realm.Day)}. Few here live much past sixty-five: settle what you mean to leave, and to whom.")));
         if (Me.Heir is { } willed) lines.Add(new($"Your will names {_realm.PersonOf(willed)?.Name ?? "another who plays"}.", new Knob("nowill", "Tear it up", true)));
         if (Me.NearDeaths + Me.Finished > 0) lines.Add(new(Faint($"Death is not for good yet. It would have had you {Me.NearDeaths + Me.Finished} {(Me.NearDeaths + Me.Finished == 1 ? "time" : "times")} by now.")));
+        if (Me.Armour != Armour.None) lines.Add(new("Armour is worn until you take it off.", new Knob("doff", "Take it off", true)));
         if (_realm.BodyInWords(Me) is { } body) lines.Add(new(body, new Knob("bind", "Bind it with herbs", _realm.WoundLeft(Me) > 0 && Me.Has(Ware.Herb) > 0)));
         if (Me.Keys.Count > 0) lines.Add(new($"You carry {(Me.Keys.Count == 1 ? "a key" : $"{Me.Keys.Count} keys")}: to {string.Join(", to ", Me.Keys.Select(k => _realm.KeyTo(Me, k)))}. A lock opens to whoever holds its key. Whoever robs you asleep or dead has them."));
         if (ShutIn()) lines.Add(new("[color=#d08770]You are shut in: there is no way out of here on foot.[/color] With some scraping you could get over the wall.", new Knob("climbout", "Climb out", true)));
@@ -401,6 +402,7 @@ sealed partial class Dealings
             case "wed": _word = _realm.Propose(Me, N(1)); Open(""); break;
             case "wedthem": if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is { } dear) { _word = _realm.ProposeTo(Me, dear.Me); dear.Say(_realm.PersonOf(Me)?.Spouse >= 0 ? "You are married, and keep house together." : "Somebody has asked you to marry them."); } break;
             case "mendarmour": _word = _realm.MendArmour(Me, At); break;
+            case "doff": _word = _realm.Doff(Me, At); break;
             case "nowill": _realm.Wills(Me, null); _word = "Your will names nobody now."; break;
             case "will": if (Near.FirstOrDefault(n => n.Id == N(1)).Deals is { } heir) { bool named = Me.Heir == heir.Me; _realm.Wills(Me, named ? null : heir.Me); _word = named ? "Your will names nobody now." : "Your will names them now."; heir.Say(named ? "Somebody has struck you from their will." : "Somebody has named you in their will."); } break;
             case "help" or "nohelp":

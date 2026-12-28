@@ -51,7 +51,9 @@ public static class Combat
     /// <summary>Metres a second. Slower than a person walks, let alone runs: nobody has to stay and fight.</summary>
     public const double TrollPace = 2.6;
     /// <summary>Half the width of the arc a club sweeps, and of the arcs a person's blow and a raised shield cover, in radians.</summary>
-    public const double TrollArc = 1.05, StrikeArc = 0.9, ShieldArc = 1.3;
+    public const double TrollArc = 1.05, StrikeArc = 0.9, ShieldArc = 1.3, ArrowArc = 0.07;
+    /// <summary>How far to either side of where it is aimed a weapon still strikes: a swing sweeps, an arrow goes where it is pointed.</summary>
+    public static double ArcOf(Arm arm) => arm is Arm.Bow or Arm.Longbow ? ArrowArc : StrikeArc;
     /// <summary>The share of a blow that still gets through a raised shield.</summary>
     public const double ShieldLets = 0.25;
     /// <summary>How long a troll laid on its back takes to get up, in seconds, and how long a person struck is unable to strike back.</summary>
@@ -487,7 +489,7 @@ public sealed class Fray
                     {
                         double d = Map.Distance(at, f.At);
                         if (d > _with.Reach || d >= nearest) continue;
-                        if (d > 0.5 && Math.Abs(Turn(_toward, Math.Atan2(f.At.Y - at.Y, f.At.X - at.X))) > Combat.StrikeArc) continue;
+                        if (d > 0.5 && Math.Abs(Turn(_toward, Math.Atan2(f.At.Y - at.Y, f.At.X - at.X))) > Combat.ArcOf(_with.Arm)) continue;
                         if (clear != null && !clear(at, f.At)) continue;
                         best = f; nearest = d;
                     }

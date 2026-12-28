@@ -45,6 +45,8 @@ public sealed partial class Realm
     public bool ArmourTakes(Settler who) { if (who.ArmourLeft <= 0) return false; who.ArmourLeft--; who.Touch(); return true; }
     /// <summary>Puts on what they made. Badly made, it takes a blow fewer.</summary>
     internal void PutOn(Settler who, Armour a, float flaw) { who.Armour = a; who.ArmourLeft = Math.Max(1, Takes(a) - (flaw > 0.4f ? 1 : 0)); who.Touch(); }
+    /// <summary>Takes it off and lays it at their feet, for them or anybody to pick up.</summary>
+    public string Doff(Settler who, Point at) { if (who.Armour == Armour.None) return "You wear no armour."; _spills.Add(new Spill { Of = who, At = at, Day = Day, Free = true, Armour = who.Armour, ArmourLeft = who.ArmourLeft }); string was = Named(who.Armour); who.Armour = Armour.None; who.ArmourLeft = 0; who.Touch(); return $"You take off {was} and lay it down."; }
     /// <summary>Why they cannot mend their armour here, or null. It wants a bench of their own for it, a tool, and stuff for each blow it took.</summary>
     public string? WhyNoMending(Settler who, Point at)
     {
