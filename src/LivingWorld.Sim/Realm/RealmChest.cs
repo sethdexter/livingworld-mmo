@@ -293,9 +293,15 @@ public sealed partial class Realm
     /// a tool's edge and a good part of the day. Whether anybody saw, and what follows, is for whoever called this to settle with <see cref="Wronged"/>.
     /// </summary>
     /// <returns>What it was, in words, what it was worth, and whose.</returns>
-    public (string What, long Value, Settler? Of) Rifle(Settler who, Point at)
+    public (string What, long Value, Settler? Of) Rifle(Settler who, Point at, bool quiet = false)
     {
         if (!_settlers.Contains(who) || ChestAt(at) is not { } c || c.Keeper == who) return ("", 0, null);
+        // Quietly: the lock is worked open, not broken. It may not give, it leaves scratches and no damage, and the chest's lock stays whole.
+        if (quiet && (LockedOut(who, c.Keeper, c.At) || !HoldsKey(who, c)))
+        {
+            if (who.Has(Ware.Tool) < 1 || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0 || !Picks(who)) return ("", 0, c.Keeper);
+            if (LockedOut(who, c.Keeper, c.At)) foreach (var d in DoorsBefore(c.Keeper, c.At).OrderBy(d => Map.Distance(d.Middle, who.Stood ?? c.At)).Take(1)) Forced(d, "There are fresh scratches on the lock of your door, and it stood unlocked."); c.Locked = false; c.Keeper.Touch();
+        }
         if (LockedOut(who, c.Keeper, c.At)) { if (who.Has(Ware.Tool) < 1 || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return ("", 0, c.Keeper); Blunts(who, 0.3); foreach (var d in DoorsBefore(c.Keeper, c.At).OrderBy(d => Map.Distance(d.Middle, who.Stood ?? c.At)).Take(1)) { Forced(d, "The lock on your door was forced."); Harms(d, who, LockWorth(c.At)); } c.Keeper.Touch(); }
         if (!HoldsKey(who, c)) { if (who.Has(Ware.Tool) < 1 || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return ("", 0, c.Keeper); Blunts(who, 0.3); c.Locked = false; if (c.HarmedBy != who) { c.HarmedBy = who; c.Harm = 0; } c.Harm += LockWorth(c.At); }
         var got = new List<string>(); long value = c.Coins; var price = Nearest(c.At).Market.Price;

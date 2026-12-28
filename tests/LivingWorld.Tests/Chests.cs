@@ -136,6 +136,20 @@ public class Chests
 
     /// <summary>A lock comes with a key, and opens to whoever carries it: not to its keeper without it, and to a thief with it.</summary>
     [Fact]
+    public void ALockWorkedOpenQuietlyMayNotGiveAndBreaksNothing()
+    {
+        for (int seed = 1; seed <= 8; seed++)
+        {
+            var (r, who, _, at, c) = WithChest(seed, walled: false, coins: 50000, years: 4); if (r.LockOffer(who, at) is null) continue; Assert.True(r.FitLock(who, at)); who.Take(Ware.Log, 2); r.PutIn(who, at, Ware.Log, 2);
+            var thief = r.Settle(0); thief.Take(Ware.Bread, 30); thief.Take(Ware.Tool, 1); r.Drink(thief, at); int tries = 0; string got = "";
+            // The first tries mostly slip. Each one teaches the hand, and in the end the lock gives with no harm done to it.
+            for (int day = 0; day < 40 && got == ""; day++) { got = r.Rifle(thief, at, quiet: true).What; tries++; if (got == "") { Assert.True(c.Locked); r.StepDay(); r.Drink(thief, at); } }
+            Assert.NotEqual("", got); Assert.False(c.Locked); Assert.Equal(tries, thief.Pickings); Assert.Equal(0, c.Harm); Assert.Null(c.HarmedBy); return;
+        }
+        Assert.Fail("no land of the eight would fit a lock");
+    }
+
+    [Fact]
     public void ALockOpensToItsKeyAndToNobodyElse()
     {
         for (int seed = 1; seed <= 8; seed++)

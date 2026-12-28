@@ -31,6 +31,7 @@ sealed partial class Dealings
         if (c.Locked && !shut && _realm.HoldsKey(Me, c)) lines.Add(new("There is a lock on it, and you carry its key.", new Knob("chestrob:" + id, "Unlock it and take what is in it", true)));
         else lines.Add(c.Locked || shut ? new($"{(c.Locked ? "There is a lock on it" : "The door here is locked, and what is behind it does not go out by itself")}. To break it takes a quarter of the day, and the edge off a tool.{(!tool ? "\n" + Faint("You have no tool.") : !day ? "\n" + Faint("There is not enough of the day left.") : "")}", new Knob("chestrob:" + id, "Break it open and take what is in it", tool && day))
             : new("There is no lock on it.", new Knob("chestrob:" + id, "Take what is in it", true)));
+        if ((c.Locked || shut) && !(c.Locked && !shut && _realm.HoldsKey(Me, c))) lines.Add(new("Or work the lock open quietly with a tool. It takes as long, it may not give, and it breaks nothing.", new Knob("chestpick:" + id, "Work the lock open", tool && day)));
         lines.Add(new(Faint(c.Locked || shut ? "It is breaking in and theft, if anybody sees it." : "It is theft, if anybody sees it.")));
         return new("A chest", "It is not yours.", lines.ToArray());
     }
@@ -107,16 +108,18 @@ sealed partial class Dealings
             case "chestarm": return _realm.Unstow(InUse(at), Me, (Arm)N(1)) ? "You take it up again." : "You have one on you.";
             case "chestshare": return !_realm.Share(Me, at, N(1) > 0) ? "That has changed." : N(1) > 0 ? "Those you let build with you may use it now." : "It is yours alone again.";
             case "chestrob": return Robbed(N(1));
+            case "chestpick": return Robbed(N(1), true);
         }
         return null;
     }
     /// <summary>Goes through somebody's chest. Whoever sees it knows it for theft, unless there was nothing to take.</summary>
-    string Robbed(int id)
+    string Robbed(int id, bool quiet = false)
     {
         if (AtHand() is not { } c || c.Id != id || c.Keeper == Me) return "That has changed."; if (_realm.Child(Me) || _realm.Child(c.Keeper)) return _realm.Child(Me) ? "You are too young for that." : "It is a child's. Nobody robs a child.";
-        bool locked = c.Locked, shut = _realm.LockedOut(Me, c.Keeper, c.At); var (what, value, of) = _realm.Rifle(Me, c.At); if (locked && c.Locked || shut && _realm.LockedOut(Me, c.Keeper, c.At)) return "You do not get it open."; Open("");
+        bool locked = c.Locked, shut = _realm.LockedOut(Me, c.Keeper, c.At); var (what, value, of) = _realm.Rifle(Me, c.At, quiet); if (locked && c.Locked || shut && _realm.LockedOut(Me, c.Keeper, c.At)) return quiet ? "The lock does not give. A quarter of the day is gone." : "You do not get it open."; Open("");
         // The lock is one wrong and what was taken another. Whoever saw the one saw the other, so it is said once.
-        var saw = Saw(); string seen = _realm.BrokeIn(Me, At, saw)?.Say ?? ""; if (what != "") seen = _realm.Wronged(CrimeKind.Theft, Me, of, At, value, saw).Say;
+        // Breaking a lock is heard a long way. Working it open is as quiet as whoever does it.
+        var saw = Saw(quiet || !(locked || shut) ? null : Stir.Loud); string seen = _realm.BrokeIn(Me, At, saw)?.Say ?? ""; if (what != "") seen = _realm.Wronged(CrimeKind.Theft, Me, of, At, value, saw).Say;
         return $"{(locked || shut ? "The lock gives. " : "")}{(what == "" ? "There is nothing in it that you can carry or use." : $"You take {what}.")} {seen}".TrimEnd();
     }
 }

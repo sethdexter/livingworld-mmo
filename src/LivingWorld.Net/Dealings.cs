@@ -460,9 +460,9 @@ sealed partial class Dealings
     /// <summary>How much stir they make, with what they wear: mail and plate ring however softly somebody goes.</summary>
     public Stir Stirs => Me.Armour is Armour.Mail or Armour.Plate ? Stir.Loud : Tread;
     int _liftedHour = -1;
-    public List<int> Saw()
+    public List<int> Saw(Stir? how = null)
     {
-        var saw = new List<int>(); var tread = Stirs;
+        var saw = new List<int>(); var tread = how ?? Stirs;
         for (int i = 0; i < Now.Count; i++) { ref readonly var w = ref Now.Walkers[i]; var p = _realm.Souls[w.Id]; if (p.Alive && p.Clan < 0 && p.Years(_realm.Day) >= 6 && _frames.Notices(in w, Part, At, Now.Hour, tread)) saw.Add(w.Id); }
         return saw;
     }

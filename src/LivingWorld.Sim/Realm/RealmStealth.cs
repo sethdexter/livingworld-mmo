@@ -10,6 +10,8 @@ public sealed partial class Settler
 {
     /// <summary>Purses they have tried for. Nobody else can see it.</summary>
     public int Liftings { get; internal set; }
+    /// <summary>Locks they have tried to work open quietly.</summary>
+    public int Pickings { get; internal set; }
 }
 
 public sealed partial class Realm
@@ -17,6 +19,10 @@ public sealed partial class Realm
     /// <summary>The most a hand gets out of a purse at one go, and how often in a hundred a first try is felt. Each try after is felt a little less often, never less than the last number.</summary>
     public const double PurseReach = 1.8;
     public const int LiftsAtMost = 40, FumblesAtFirst = 60, FumblesLess = 5, FumblesAtLeast = 10;
+    /// <summary>How often in a hundred a first try at a lock fails; each try after fails a little less often, never less than the last number.</summary>
+    public const int SlipsAtFirst = 70, SlipsLess = 6, SlipsAtLeast = 10;
+    /// <summary>One try at working a lock open. shortcut: every lock is as hard as every other; let a better smith's lock take longer when locks are made things.</summary>
+    bool Picks(Settler who) { uint chance = unchecked((uint)(Day * 2654435761u) ^ (uint)(_settlers.IndexOf(who) * 40503) ^ (uint)(who.Pickings * 69069)) % 100; bool slips = chance < Math.Max(SlipsAtLeast, SlipsAtFirst - SlipsLess * who.Pickings); who.Pickings++; who.Touch(); return !slips; }
     /// <summary>A hand in somebody's purse from behind: a few coins, never all of it. A fumble gets nothing and is felt.</summary>
     public (long Coins, bool Fumbled) PickPocket(Settler by, Settler from)
     {
