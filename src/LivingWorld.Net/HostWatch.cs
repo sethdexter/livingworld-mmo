@@ -54,30 +54,30 @@ public sealed partial class Host
         {
             ref readonly var w = ref _now.Walkers[i]; if (w.Look != Look.Guard || Loose(w.Id) || realm.TollAsked(me, w.Id) == null && !realm.Curfew(me, w.Id, _now.Hour) && !realm.BansArms(me, w.Id) || !w.At(_part, out var at, out _, out _) || Map.Distance(at, g.At) > Duel.StopsWithin || !_frames.Notices(in w, _part, g.At, _now.Hour, g.Deals.Stirs)) continue;
             if (realm.Curfew(me, w.Id, _now.Hour)) { if (_frames.SameRoof(g.At, g.At)) continue; _stopped[g.Who] = (_time, w.Id, true, false); Says(w.Id, at, "It is past dark, and you are not of this place. Get indoors.", 1); return; }
-            if (realm.BansArms(me, w.Id)) { _stopped[g.Who] = (_time, w.Id, false, true); Says(w.Id, at, "No stranger goes armed here. Put that away.", 1); return; }
-            if (realm.TollAsked(me, w.Id) == null) continue;
+            if (realm.TollAsked(me, w.Id) == null) { if (!realm.BansArms(me, w.Id)) continue; _stopped[g.Who] = (_time, w.Id, false, true); Says(w.Id, at, "No stranger goes armed here. Put that away.", 1); return; }   // the toll first: a weapon drawn and put up again puts nothing off
             var place = realm.Families[realm.Souls[w.Id].Family].Place;
             if (realm.PassFor(me, place) != null) { if (realm.ShowPass(me, w.Id) is { Say.Length: > 0 } seen) Says(w.Id, at, seen.Say, 1); }
             else { _stopped[g.Who] = (_time, w.Id, false, false); Says(w.Id, at, "You are not of this place. There is a toll on strangers: pay it to me for a pass, and be quick.", 1); }
             return;
         }
     }
-    /// <summary>Which of the land's own each guard has already stopped, and on what day.</summary>
-    readonly Dictionary<(int Guard, int Soul), int> _tolled = new();
+    /// <summary>Which households have paid the toll of which place, and until what day that holds: one pass covers the household, as a player's does.</summary>
+    readonly Dictionary<(int Family, int Place), int> _tolled = new();
     /// <summary>
     /// The land's own people away from home are stopped just as a player is: the guard asks aloud, and their household pays.
     /// shortcut: only guards with a player in earshot do it, since the host is what sees who stands near whom; move it into the land's own day when tolls are to count in a village's books.
     /// </summary>
     void StopsTravellers()
     {
-        var realm = _frames.Realm; if (_tolled.Count > 4096) _tolled.Clear();
+        var realm = _frames.Realm; if (_tolled.Count > 4096) foreach (var old in _tolled.Where(x => x.Value < realm.Day).Select(x => x.Key).ToList()) _tolled.Remove(old);
         for (int i = 0; i < _now.Count; i++)
         {
             ref readonly var w = ref _now.Walkers[i]; if (w.Look != Look.Guard || Loose(w.Id) || !w.At(_part, out var at, out _, out _)) continue; bool heard = false; foreach (var g in _guests.Values) if (Map.Distance(g.At, at) <= Protocol.Talks) { heard = true; break; } if (!heard) continue;
             for (int j = 0; j < _now.Count; j++)
             {
-                ref readonly var t = ref _now.Walkers[j]; if (j == i || t.Id < 0 || _tolled.TryGetValue((w.Id, t.Id), out int day) && day == realm.Day || !t.At(_part, out var by, out _, out _) || Map.Distance(at, by) > Duel.StopsWithin || !_frames.Notices(in w, _part, by, _now.Hour, Stir.Plain)) continue;
-                _tolled[(w.Id, t.Id)] = realm.Day; if (realm.TollOn(t.Id, w.Id)) { Says(w.Id, at, "You are not of this place. There is a toll on strangers: pay it to me for a pass, and be quick.", 1); break; }
+                ref readonly var t = ref _now.Walkers[j]; if (j == i || t.Id < 0 || t.Id >= realm.Souls.Count || realm.Souls[t.Id].Family < 0 || realm.Families[realm.Souls[t.Id].Family].Place == realm.Families[realm.Souls[w.Id].Family].Place || !t.At(_part, out var by, out _, out _) || Map.Distance(at, by) > Duel.StopsWithin || !_frames.Notices(in w, _part, by, _now.Hour, Stir.Plain)) continue;
+                var paid = (realm.Souls[t.Id].Family, realm.Families[realm.Souls[w.Id].Family].Place); if (_tolled.TryGetValue(paid, out int until) && until >= realm.Day) continue;
+                if (realm.TollOn(t.Id, w.Id)) { _tolled[paid] = realm.Day + Realm.PassDays; Says(w.Id, at, "You are not of this place. There is a toll on strangers: pay it to me for a pass, and be quick.", 1); break; }
             }
         }
     }

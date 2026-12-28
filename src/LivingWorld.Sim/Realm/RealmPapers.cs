@@ -155,7 +155,7 @@ public sealed partial class Realm
     /// </summary>
     public bool TollOn(int traveller, int guard)
     {
-        if (traveller < 0 || traveller >= Souls.Count || guard < 0 || guard >= Souls.Count || Souls[traveller] is not { Alive: true, Clan: < 0, Family: >= 0 } t || Souls[guard] is not { Alive: true, Calling: Job.Guard, Family: >= 0 } g || t.Calling == Job.Guard) return false;
+        if (traveller < 0 || traveller >= Souls.Count || guard < 0 || guard >= Souls.Count || Souls[traveller] is not { Alive: true, Clan: < 0, Family: >= 0, Played: false } t || Souls[guard] is not { Alive: true, Calling: Job.Guard, Family: >= 0 } g || t.Calling == Job.Guard) return false;
         var from = Families[t.Family]; var to = Families[g.Family]; if (from.Place == to.Place || FearOfStrangers(Places[to.Place]) <= AsksPassesAbove || t.Years(Day) < 16) return false;
         long pays = Math.Min(Toll, Math.Max(0, from.Coins)); from.Coins -= pays; to.Coins += pays; return true;
     }
