@@ -23,7 +23,7 @@ public readonly record struct Body(float Health, float Breath, float Opening, fl
 public static class Duel
 {
     /// <summary>What a person takes of a weapon's harm: unarmoured, one or two blows put them down. What gets through armour that takes the blow is a bruise.</summary>
-    public const int Bruise = 2;
+    public const int Bruise = Combat.Bruise;
     /// <summary>A weapon with no shield turns a blow aside only if it came up this short a while before the blow lands. Held up longer, it is just in the way.</summary>
     public const double Parry = 0.35, ParryAgain = 1.2;
     /// <summary>A shield held up takes this much breath a second and this much for every blow it catches. With no breath left it stops nothing.</summary>
@@ -79,6 +79,13 @@ public sealed partial class Host
     double Through(Point a, Point b) { double d = Map.Distance(a, b); int n = Math.Max(1, (int)Math.Ceiling(d / 0.25)), hit = 0; for (int i = 0; i <= n; i++) if (Solid(Map.Between(a, b, i / (double)n))) hit++; return d * hit / (n + 1); }
     /// <summary>A troll or a club gets no farther into a house than its doorway.</summary>
     bool Open(Point a, Point b) => Open(a, b, 0);
+    /// <summary>Another player stands in the line between two spots, so an arrow meant for a troll beyond them is theirs.</summary>
+    bool BodyBetween(Guest g, Point a, Point b)
+    {
+        double dx = b.X - a.X, dy = b.Y - a.Y, len = dx * dx + dy * dy; if (len < 1) return false;
+        foreach (var o in _guests.Values) if (o != g && o.Brawl.DownAt < 0 && ((o.At.X - a.X) * dx + (o.At.Y - a.Y) * dy) / len is > 0.05 and < 0.95 and var t && Map.Distance(o.At, new(a.X + t * dx, a.Y + t * dy)) < 0.6) return true;
+        return false;
+    }
     bool Open(Point a, Point b, double up) => !_yards.Between(a, b, up, true) && Through(a, b) < 0.9;
     /// <summary>Between two people: not through a house. Two who are in the same one can get at each other.</summary>
     bool Between(Point a, Point b, double up = 0) => Open(a, b, up) || Solid(a) && Solid(b) && Map.Distance(a, b) < 4 && !_yards.Between(a, b, up, true);
@@ -147,7 +154,7 @@ public sealed partial class Host
             if (_time >= b.NerveAt + 0.4) { b.NerveAt = _time; Nerves(g); }
             // Blows on others are dealt after this one's list has been read, since they may write on it.
             Weapon? missed = null; double way = 0;
-            foreach (var n in b.Fray.Step(delta, g.At, g.Facing, Shielded(g), g.Up < OutOfReach && _time >= b.HeldUntil, Open).ToArray())
+            foreach (var n in b.Fray.Step(delta, g.At, g.Facing, Shielded(g), g.Up < OutOfReach && _time >= b.HeldUntil, b.Arm is Arm.Bow or Arm.Longbow && b.Fray.Swinging ? (p, q) => Open(p, q) && !BodyBetween(g, p, q) : Open).ToArray())
                 switch (n.What)
                 {
                     case FrayNews.Swished when n.By < 0: missed = b.Fray.SwungWith; way = b.Fray.SwungToward; break;
@@ -221,10 +228,11 @@ public sealed partial class Host
     {
         with = with with { Harm = (int)Math.Round(with.Harm * g.Brawl.Fray.Opened()) }; g.Deals.Me.Practise(with.Arm, Mastery.PerBlow); Landed(g, with.Harm);
         var me = g.Deals.Me; var p = Realm.Souls[id]; string name = p.Name; bool first = !(_set.TryGetValue((me, id), out double began) && _time - began < Duel.Began);
-        if (_frames.Strike(me, id, Math.Max(1, (int)Math.Round(with.Harm * Duel.PersonTakes)), first, g.Deals.Saw()) is not { } came) return; _set[(me, id)] = _time;
+        bool mail = Realm.GuardArmourTakes(id); if (mail) g.Deals.Say("Their mail takes it.");
+        if (_frames.Strike(me, id, mail ? Duel.Bruise : Math.Max(1, (int)Math.Round(with.Harm * Duel.PersonTakes)), first, g.Deals.Saw()) is not { } came) return; _set[(me, id)] = _time;
         if (_time - g.Brawl.StruckAt > Duel.Began) g.Brawl.Struck.Clear(); g.Brawl.StruckAt = _time; g.Brawl.Struck.Add(id);
         if (came.Died) { _set.Remove((me, id)); g.Brawl.Rivals.Remove(id); g.Brawl.Chasers.Remove(id); g.Deals.Do("close", _time); Dies(id, at, facing, true); g.Deals.Say($"{name} is dead. {came.Deed?.Say}"); Rouse(g, at); return; }
-        if (came.Deed is { } deed) g.Deals.Say($"You have struck {name}. {deed.Say}"); Rouse(g, at);
+        if (came.Deed is { } deed) g.Deals.Say($"You have struck {name}. {deed.Say}"); Rouse(g, at); if (p.Health <= Realm.BeatenDown) g.Deals.Say($"{name} is beaten and can take no more. Another blow would kill them.");
         if (g.Brawl.Rivals.TryGetValue(id, out var r)) { if (r.Doing != AllyDoing.Swinging || with.Fells || with.Breaks) { r.Doing = AllyDoing.Reeling; r.Clock = 0; } } else if (p.Calling != Job.Guard) Flies(id, at);
         else if (!Loose(id) || g.Brawl.Chasers.ContainsKey(id))
         {
@@ -287,7 +295,7 @@ public sealed partial class Host
                     if (!r.Landed && r.Clock >= arm.Seconds * arm.LandsAt)
                     {
                         r.Landed = true; r.Since = _time; if (far <= arm.Reach + Combat.SpringNear && b.Fray.Slips()) { Tell(g, Blow.Slipped); break; } if (!reach || !Ahead(c.At, r.Toward, g.At, arm.Reach, Combat.StrikeArc)) break; bool caught = Shielded(g) && Math.Abs(Turn(g.Facing, toThem + Math.PI)) <= Combat.ShieldArc;
-                        Realm.Hurt(me, Math.Max(1, (int)Math.Round(arm.Harm * Unhandy * Duel.PersonTakes * (caught ? Combat.ShieldLets : 1)))); g.Deals.Stop(); if (caught) b.Fray.Tire(Duel.CatchTires); Tell(g, caught ? Blow.Caught : Blow.Struck); if (!caught) b.HitAt = _time;
+                        Realm.Hurt(me, !caught && me.TakesOnArmour() ? Duel.Bruise : Math.Max(1, (int)Math.Round(arm.Harm * Unhandy * Duel.PersonTakes * (caught ? Combat.ShieldLets : 1)))); g.Deals.Stop(); if (caught) b.Fray.Tire(Duel.CatchTires); Tell(g, caught ? Blow.Caught : Blow.Struck); if (!caught) b.HitAt = _time;
                         if (me.Health <= 0) { b.TakenBy = id; Down(g, null, -1); }
                     }
                     if (r.Clock >= arm.Seconds) { r.Doing = AllyDoing.Resting; r.Clock = 0; } break;

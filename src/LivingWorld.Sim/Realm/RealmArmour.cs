@@ -24,6 +24,14 @@ public sealed partial class Settler
     /// <summary>Nights a wound has bled unbound, and the limbs that neglect has cost them for good.</summary>
     public int BledNights { get; internal set; }
     public int LostLimbs { get; internal set; }
+    /// <summary>A blow lands on them. True if their armour took it: it is the worse for that, and they are bruised and no more.</summary>
+    public bool TakesOnArmour() { if (ArmourLeft <= 0) return false; ArmourLeft--; Touch(); return true; }
+}
+
+public sealed partial class Soul
+{
+    /// <summary>Blows a guard's mail has taken, and the day it last took one.</summary>
+    public int ArmourTook, ArmourDay;
 }
 
 public sealed partial class Realm
@@ -42,7 +50,14 @@ public sealed partial class Realm
     public const int Sheaf = 12;
     public void Looses(Settler who) { if (who.Arrows > 0) { who.Arrows--; who.Touch(); } }
     /// <summary>A blow lands on them. True if their armour took it: it is the worse for that, and they are bruised and no more.</summary>
-    public bool ArmourTakes(Settler who) { if (who.ArmourLeft <= 0) return false; who.ArmourLeft--; who.Touch(); return true; }
+    public bool ArmourTakes(Settler who) => who.TakesOnArmour();
+    /// <summary>A guard of the land wears mail, by the same rule as anybody's: it takes two blows.
+    /// shortcut: it is whole again the next day with nobody mending it; give guards a smith to go to when villagers mend armour.</summary>
+    public bool GuardArmourTakes(int soul)
+    {
+        var p = Souls[soul]; if (p.Calling != Job.Guard) return false; if (p.ArmourDay != Day) { p.ArmourDay = Day; p.ArmourTook = 0; }
+        if (p.ArmourTook >= Takes(Armour.Mail)) return false; p.ArmourTook++; return true;
+    }
     /// <summary>Puts on what they made. Badly made, it takes a blow fewer.</summary>
     internal void PutOn(Settler who, Armour a, float flaw) { who.Armour = a; who.ArmourLeft = Math.Max(1, Takes(a) - (flaw > 0.4f ? 1 : 0)); who.Touch(); }
     /// <summary>Takes it off and lays it at their feet, for them or anybody to pick up.</summary>

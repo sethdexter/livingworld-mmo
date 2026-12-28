@@ -38,6 +38,8 @@ public static class Combat
     };
     public static Weapon Of(Arm arm) => Weapons[(int)arm];
 
+    /// <summary>What gets through armour that takes a blow.</summary>
+    public const int Bruise = 2;
     public const int TrollHealth = 100;
     /// <summary>What a troll's club takes from a person's hundred: the third blow kills.</summary>
     public const int TrollHarm = 34;
@@ -563,7 +565,7 @@ public sealed class Fray
                         {
                             // A shield covers the front: it has to be turned toward the blow.
                             bool caught = shield && Math.Abs(Turn(facing, toPerson + Math.PI)) <= Combat.ShieldArc;
-                            int harm = caught ? (int)Math.Ceiling(f.Breed.Harm * Combat.ShieldLets) : f.Breed.Harm;
+                            int harm = caught ? (int)Math.Ceiling(f.Breed.Harm * Combat.ShieldLets) : _who.TakesOnArmour() ? Combat.Bruise : f.Breed.Harm;
                             _who.Wound(harm);
                             if (!caught) { _swing = -1; _winded = Combat.Winded; }       // a blow in the making is lost
                             f.Off = caught; _news.Add(new(caught ? FrayNews.Guarded : FrayNews.Struck, f.Id, harm, f.At, f.Facing));

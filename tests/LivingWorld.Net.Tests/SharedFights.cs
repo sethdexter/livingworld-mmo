@@ -227,6 +227,16 @@ public class SharedFights
         Assert.Equal(1, bob.LostLimbs); Assert.False(bob.Bleeds); Assert.True(realm.Hampered(bob) >= Realm.LimbSlows);
     }
 
+    [Fact]
+    public void AGuardsMailTakesTwoBlowsAndAVillagerIsBeatenBeforeTheyAreKilled()
+    {
+        var realm = new Realm(new RealmOptions { Seed = 3, Trolls = false }); realm.RunDays(200); var who = realm.Settle(50_000); int guard = realm.Souls.FindIndex(s => s.Alive && s.Calling == Job.Guard), other = realm.Souls.FindIndex(s => s.Alive && s.Family >= 0 && s.Clan < 0 && s.Calling != Job.Guard && s.Health >= 1);
+        if (guard >= 0) { Assert.True(realm.GuardArmourTakes(guard)); Assert.True(realm.GuardArmourTakes(guard)); Assert.False(realm.GuardArmourTakes(guard)); } Assert.False(realm.GuardArmourTakes(other));
+        var beats = typeof(Realm).GetMethod("Beats", BindingFlags.NonPublic | BindingFlags.Instance)!; var none = new List<int>();
+        var first = ((bool Died, Deed? Deed))beats.Invoke(realm, new object[] { who, other, 92, true, none })!; var second = ((bool Died, Deed? Deed))beats.Invoke(realm, new object[] { who, other, 92, false, none })!;
+        Assert.False(first.Died); Assert.False(second.Died); Assert.Equal(Realm.BeatenDown, realm.Souls[other].Health); Assert.True((((bool Died, Deed? Deed))beats.Invoke(realm, new object[] { who, other, 92, false, none })!).Died);
+    }
+
     static void Wear(Settler who, int blows) { typeof(Settler).GetProperty("Armour")!.SetValue(who, (Armour)blows); typeof(Settler).GetProperty("ArmourLeft")!.SetValue(who, blows); }
 
     [Fact]
