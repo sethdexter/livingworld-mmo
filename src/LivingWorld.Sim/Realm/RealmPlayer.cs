@@ -351,7 +351,7 @@ public sealed partial class Realm
     /// <summary>The same, with the place's own part of what is paid going to whoever brought them in (<see cref="BringIn"/>).</summary>
     (long Paid, int Days) Arrest(Settler who, int place, Settler? broughtBy)
     {
-        var mine = _wrongs.Where(c => c.By == who && !c.Settled && (c.Named.Contains(place) || c.Told.Contains(place) && c.Look == who.Look)).ToList(); long owed = mine.Sum(c => c.Fine), paid = Math.Min(owed, who.Coins), left = paid; if (owed == 0) return (0, 0); who.Pay(-paid);
+        var mine = _wrongs.Where(c => c.By == who && !c.Settled && (c.Named.Contains(place) || c.Told.Contains(place) && c.Look == who.Look)).ToList(); Hear(who, place, mine); long owed = mine.Sum(c => c.Fine), paid = Math.Min(owed, who.Coins), left = paid; if (owed == 0) return (0, 0); who.Pay(-paid);
         left = Settle(mine, left);
         if (broughtBy != null) broughtBy.Pay(left); else Places[place].Treasury += left; _wrongs.RemoveAll(c => c.Settled); who.Touch(); return (paid, (int)Math.Min(Justice.MostDays, (owed - paid + Justice.DayWorksOff - 1) / Justice.DayWorksOff));
     }

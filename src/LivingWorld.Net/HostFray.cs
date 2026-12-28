@@ -148,7 +148,7 @@ public sealed partial class Host
             if (g.Deals.Slowed > 0 && _time >= b.SlowedUntil) g.Deals.Slowed = 0;
             if (b.Guards && b.Arm == Arm.SwordAndShield && b.DownAt < 0 && !me.Riding && !b.Rooted(_time) && !b.Fray.Swinging) b.Fray.Tire(Duel.ShieldTires * delta);
             if (b.HeldUntil > 0 && _time >= b.HeldUntil) { b.HeldUntil = 0; Tell(g, Blow.Freed); g.Deals.Say(b.Roped ? "You work the ropes loose." : "They let you out of the stocks."); b.Roped = false; }
-            me.ArmInHand = b.Arm != Arm.None;
+            me.ArmInHand = b.Arm != Arm.None; if (me.Verdict is { } verdict) { me.Verdict = null; g.Deals.Say(verdict); }
             if (b.DownAt >= 0) { if (_time >= b.DownAt + (b.LaidBy != null ? Duel.Lies : Duel.Dark)) Rise(g); }
             // A blow asked for a moment too soon follows as soon as it can.
             else if (g.Blow is { } toward) { if (_time > g.BlowAt + WaitsFor) g.Blow = null; if (b.Arm is Arm.Bow or Arm.Longbow && me.Arrows <= 0) { g.Blow = null; g.Deals.Say("You have no arrows. A joiner's bench makes them from a plank."); } else if (_time >= b.HeldUntil && b.Fray.Strike(b.Arm, toward)) { g.Blow = null; if (b.Arm is Arm.Bow or Arm.Longbow) Realm.Looses(me); if (me.Riding) Realm.Mount(me, false); g.Deals.Stop(); g.Facing = toward; b.Spoilt = false; g.Leave = Math.Min(g.Leave, 1.5); } }

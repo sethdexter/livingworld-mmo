@@ -164,6 +164,19 @@ public class CluesLeftBehind
         Assert.True(r.LookedFor(thief, easy)); long asks = r.BribeAsked(thief, soft.Id)!.Value, had = thief.Coins; Assert.True(r.Bribe(thief, soft.Id).Done); Assert.Equal(had - asks, thief.Coins); Assert.False(r.LookedFor(thief, easy)); Assert.Equal(1, r.Bribes);
         Assert.False(r.Bribe(thief, hard.Id).Done); Assert.Equal(had - asks, thief.Coins); Assert.True(r.SoughtIn(thief).Named >= 1); Assert.True(r.LookedFor(thief, stern));
     }
+
+    /// <summary>A killing is heard before it is paid for: one who saw only clothes proves nothing, three do; a small theft is settled at once.</summary>
+    [Fact]
+    public void AKillingNotProvenFallsAtTheHearingAndASmallTheftIsSettledAtOnce()
+    {
+        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3, Trolls = false })); frames.Skip(World.DaysPerYear * 24 * 3 + 12); var r = frames.Realm; var thief = r.Settle(0);
+        var wronged = typeof(Realm).GetMethods(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).First(m => m.Name == "Wronged" && m.GetParameters() is { Length: 7 } ps && ps[2].ParameterType == typeof(int));
+        var folk = r.Souls.Where(p => p is { Alive: true, Clan: < 0, Family: >= 0 } && p.Years(r.Day) > 20).Take(4).ToList(); int place = r.Families[folk[0].Family].Place;
+        void Done(CrimeKind kind, long value, params Soul[] saw) { wronged.Invoke(r, new object[] { kind, thief, folk[3].Id, value, 0L, 0, saw.Select(p => p.Id).ToList() }); r.Wrongs.Last(c => c.By == thief).Told.Add(place); }
+        Done(CrimeKind.Killing, 0, folk[0]); Assert.True(r.LookedFor(thief, place)); Assert.Equal((0L, 0), r.Arrest(thief, place)); Assert.False(r.LookedFor(thief, place)); Assert.Contains("not proven", thief.Verdict);
+        Done(CrimeKind.Killing, 0, folk[0], folk[1], folk[2]); thief.Verdict = null; Assert.True(r.Arrest(thief, place).Days > 0); Assert.Contains("proven", thief.Verdict);
+        Done(CrimeKind.Theft, 10, folk[0]); thief.Verdict = null; Assert.True(r.Arrest(thief, place).Days > 0); Assert.Null(thief.Verdict);
+    }
 }
 
 public class SightAndHearing

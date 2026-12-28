@@ -77,6 +77,26 @@ public sealed partial class Realm
         if (!who.Poisoned) return; who.Touch(); if (++who.PoisonedNights >= PoisonKills) { who.Poisoned = false; who.PoisonedNights = 0; Edge(who, "poison"); return; } who.Weaken(15, 10);
     }
 
+    /// <summary>A robbery of this much or more is heard like a killing. What one who knew the face is worth as proof, and one who saw only clothes, or a clue; and how much it takes.</summary>
+    public const long BigRobbery = 500; public const double FaceProves = 1, ClothesProve = 0.34, Proven = 1;
+    /// <summary>How much there is to prove a deed by: those who knew the face, those who saw only what was worn, a clue, and what the one it was done to saw.</summary>
+    public double Proof(Wrong c) => c.Knew.Count * FaceProves + (c.Witnesses.Count - c.Knew.Count) * ClothesProve + (c.Clue ? ClothesProve : 0) + (c.HarmedSawFace ? FaceProves : c.HarmedSaw ? ClothesProve : 0);
+    /// <summary>
+    /// Small things are settled at once. A killing or a big robbery is heard first: the place weighs what it has, and what is not proven
+    /// falls there, the name with it, and is not raised there again. Only what is proven goes on to be paid for.
+    /// shortcut: the hearing is held on the spot the day they are brought in, nobody speaks at it and nobody else can be blamed; give it its days, its speakers and death for a certain killing when odyssues says so.
+    /// </summary>
+    void Hear(Settler who, int place, List<Wrong> mine)
+    {
+        int fell = 0, stood = 0;
+        foreach (var c in mine.ToArray())
+        {
+            if (c.Kind != CrimeKind.Killing && !(c.Kind == CrimeKind.Robbery && c.Value >= BigRobbery)) continue; if (Proof(c) >= Proven) { stood++; continue; }
+            mine.Remove(c); c.Named.Remove(place); c.Told.Remove(place); (c.Hushed ??= new()).Add(place); fell++;
+        }
+        if (fell + stood > 0) who.Verdict = $"{Places[place].Name} held a hearing. " + (fell == 0 ? "" : fell == 1 ? "One charge was not proven and falls. " : $"{fell} charges were not proven and fall. ") + (stood == 0 ? "" : stood == 1 ? "One was proven." : $"{stood} were proven.");
+    }
+
     /// <summary>Below this much diligence a guard can be bought. It depends on the person, and nobody can tell by looking.</summary>
     public const double TakesCoinBelow = 0.4;
     /// <summary>How many guards have taken coin to forget somebody.</summary>
@@ -99,6 +119,8 @@ public sealed partial class Realm
 
 public sealed partial class Settler
 {
+    /// <summary>What the last hearing over them found, until it has been told to them.</summary>
+    public string? Verdict { get; set; }
     /// <summary>Doses of poison carried.</summary>
     public int Doses { get; internal set; }
     /// <summary>Whether poison is at work in them, and for how many nights it has been.</summary>
