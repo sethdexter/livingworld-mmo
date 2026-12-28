@@ -98,7 +98,7 @@ public sealed partial class Realm
         int place = Nearest(at).Id, guards = 0; var c = new Wrong { Kind = kind, By = who, Victim = -1, Family = -1, Harmed = harmed, HarmedSaw = there, HarmedSawFace = there && !who.Hooded, Day = Day, Place = place, Look = who.Look, Value = value, Witnesses = saw };
         foreach (int id in saw)
         {
-            var p = Souls[id]; if (_rng.Chance(Math.Min(1, who.DealingsWith(p.Family) / (double)Justice.KnowsWell) * (who.Hooded ? 1 - Justice.HoodHides : 1))) c.Knew.Add(id);
+            var p = Souls[id]; if (PutsANameTo(who, p)) c.Knew.Add(id);
             if (p.Calling == Job.Guard) { guards++; c.Told.Add(place); if (c.Knew.Contains(id)) c.Named.Add(place); }
         }
         // A killing takes the place of the blows it began with, for everybody who saw both. Whoever saw only the blows, or has heard of them, still knows of those.

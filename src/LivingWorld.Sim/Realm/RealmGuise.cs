@@ -11,6 +11,8 @@ public sealed partial class Settler
     /// <summary>Whether they are taken for the kind of person they are dressed as.</summary>
     public bool PassesAs(Job kind) => DressedAs == kind && !ArmInHand;
     public bool Passes => DressedAs != Job.None && !ArmInHand;
+    /// <summary>The one of the land they have dressed to be taken for, as their number plus one; 0 is nobody.</summary>
+    public int PassesFor { get; internal set; }
 }
 
 /// <summary>
@@ -38,7 +40,7 @@ public sealed partial class Realm
     public Spell ChangeClothes(Settler who)
     {
         if (!_settlers.Contains(who)) return new(false, ""); if (!who.Spend(Ware.Clothes, 1)) return new(false, "You have no other clothes with you. Tailors make them.");
-        who.DressedAs = Job.None; who.Dress(who.Look + 1, who.Hooded); who.Touch(); return new(true, "You put the other clothes on and leave the old ones behind. Whoever was told what you had on will not know you by it.");
+        who.DressedAs = Job.None; who.PassesFor = 0; who.Dress(who.Look + 1, who.Hooded); who.Touch(); return new(true, "You put the other clothes on and leave the old ones behind. Whoever was told what you had on will not know you by it.");
     }
 
     /// <summary>The kinds of person a set of clothes can make somebody out to be.</summary>
@@ -48,8 +50,24 @@ public sealed partial class Realm
     public Spell DressAs(Settler who, Job kind)
     {
         if (!_settlers.Contains(who) || !Guises.Contains(kind)) return new(false, ""); if (who.DressedAs == kind) return new(false, "You are dressed so already."); if (!who.Spend(Ware.Clothes, 1)) return new(false, "You have no other clothes with you. Tailors make them.");
-        who.DressedAs = kind; who.Dress(who.Look + 1, who.Hooded); who.Touch(); return new(true, $"You dress as a {kind.ToString().ToLowerInvariant()} and leave the old clothes behind. Whoever looks will take you for one.");
+        who.DressedAs = kind; who.PassesFor = 0; who.Dress(who.Look + 1, who.Hooded); who.Touch(); return new(true, $"You dress as a {kind.ToString().ToLowerInvariant()} and leave the old clothes behind. Whoever looks will take you for one.");
     }
+
+    /// <summary>The one of the land they are taken for just now, if any: nobody armed is, nor a child, and the dead are known to be dead.</summary>
+    public Soul? TakenFor(Settler who) => who.PassesFor > 0 && !who.ArmInHand && who.PassesFor <= Souls.Count && Souls[who.PassesFor - 1] is { Alive: true } p ? p : null;
+    /// <summary>
+    /// Makes a set of clothes over to those of one person of the land, standing by them to do it. Whoever sees them from then takes them for
+    /// that person, and puts no other name to what they do. That person's own household is not fooled.
+    /// shortcut: nobody is blamed in their place yet, and it is villagers only; when hearings are built the one passed for must be able to be blamed and cleared.
+    /// </summary>
+    public Spell DressLike(Settler who, int soul)
+    {
+        if (!_settlers.Contains(who) || Child(who) || soul < 0 || soul >= Souls.Count || Souls[soul] is not { Alive: true, Clan: < 0, Family: >= 0 } p || p.Years(Day) < 16) return new(false, "");
+        if (who.PassesFor == soul + 1) return new(false, "You are dressed as them already."); if (!who.Spend(Ware.Clothes, 1)) return new(false, "You have no other clothes with you. Tailors make them.");
+        who.PassesFor = soul + 1; who.DressedAs = Job.None; who.Dress(who.Look + 1, who.Hooded); who.Touch(); return new(true, $"You make the clothes over to look like {p.Name}'s. Whoever does not live with them will take you for them while your hands are empty.");
+    }
+    /// <summary>Whether somebody who saw them do a thing puts their own name to it.</summary>
+    bool PutsANameTo(Settler who, Soul saw) => TakenFor(who) is { } other ? other.Family == saw.Family : _rng.Chance(Math.Min(1, who.DealingsWith(saw.Family) / (double)Justice.KnowsWell) * (who.Hooded ? 1 - Justice.HoodHides : 1));
 
     /// <summary>
     /// Whether somebody of the land has their hood up when out of doors at this hour. Everybody has cut one out of

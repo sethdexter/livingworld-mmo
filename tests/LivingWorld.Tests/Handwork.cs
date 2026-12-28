@@ -126,6 +126,20 @@ public class CluesLeftBehind
         var mine = r.Wrongs.Where(c => c.By == thief).ToList(); Assert.All(mine, c => Assert.True(c.Searched)); Assert.InRange(mine.Count(c => c.Clue), 1, victims.Count - 1); Assert.Equal(mine.Count(c => c.Clue), r.CluesFound);
         Assert.Equal((0, 1), r.SoughtIn(thief)); thief.Take(Ware.Clothes, 1); r.ChangeClothes(thief); Assert.Equal((0, 0), r.SoughtIn(thief)); Assert.True(Realm.ClueChance(20) < Realm.ClueChance(0));
     }
+
+    /// <summary>Dressed as one person of the land, they are taken for that person by all but that person's own household, while their hands are empty.</summary>
+    [Fact]
+    public void DressedAsOnePersonOnlyThatPersonsHouseholdPutsTheRightNameToIt()
+    {
+        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3, Trolls = false })); frames.Skip(World.DaysPerYear * 24 * 3 + 12); var r = frames.Realm; var thief = r.Settle(0);
+        var x = r.Souls.First(p => p is { Alive: true, Clan: < 0, Family: >= 0 } && p.Years(r.Day) > 20 && r.Families[p.Family].Members.Count(m => r.Souls[m].Alive) >= 2); var kin = r.Souls[r.Families[x.Family].Members.First(m => m != x.Id && r.Souls[m].Alive)];
+        var other = r.Souls.First(p => p is { Alive: true, Clan: < 0, Family: >= 0 } && p.Family != x.Family);
+        Assert.False(r.DressLike(thief, x.Id).Done); thief.Take(Ware.Clothes, 1); int look = thief.Look; Assert.True(r.DressLike(thief, x.Id).Done); Assert.Same(x, r.TakenFor(thief)); Assert.NotEqual(look, thief.Look);
+        var wronged = typeof(Realm).GetMethods(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).First(m => m.Name == "Wronged" && m.GetParameters() is { Length: 7 } ps && ps[2].ParameterType == typeof(int));
+        wronged.Invoke(r, new object[] { CrimeKind.Theft, thief, other.Id, 10L, 0L, 1, new List<int> { kin.Id, other.Id } }); var c = r.Wrongs.Last(w => w.By == thief);
+        var knew = (HashSet<int>)typeof(Wrong).GetField("Knew", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(c)!; Assert.Contains(kin.Id, knew); Assert.DoesNotContain(other.Id, knew);
+        thief.ArmInHand = true; Assert.Null(r.TakenFor(thief)); thief.ArmInHand = false; thief.Take(Ware.Clothes, 1); r.ChangeClothes(thief); Assert.Null(r.TakenFor(thief));
+    }
 }
 
 public class SightAndHearing

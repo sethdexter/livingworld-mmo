@@ -71,7 +71,8 @@ public sealed partial class Host
         {
             var arm = g.Deals.Doing is Busy.Fell or Busy.Clear or Busy.Split ? Arm.Axe : g.Deals.Doing == Busy.Raise ? Arm.Hammer : g.Deals.Doing is Busy.Fish or Busy.Hunt ? Arm.Spear : g.Brawl.Arm; ushort seed = SeedOf(-2L - g.Who - (1L << 41), g.Deals.Me.Look); var act = ActOf(g, out float through); var along = g.Stood?.Along ?? default;
             var does = act != Does.Stand ? act : g.Deals.Doing != Busy.None ? Folk.At(g.Deals.Doing) : g.Gait switch { Gait.Walk => Does.Walk, Gait.Run => Does.Run, Gait.Climb => Does.Climb, _ => Does.Stand };
-            Lay(g.Face, Glimpse.Of(Worn(g.Deals.Me, arm, seed), seed, g.At, g.Up, g.Facing, does, through, along, hooded: g.Deals.Me.Hooded), g.At);
+            var worn = Worn(g.Deals.Me, arm, seed); if (arm == Arm.None && Realm.TakenFor(g.Deals.Me) is { } other) { seed = SeedOf(other.Id); worn = Folk.Of(other.Calling == Job.Guard ? Look.Guard : Look.Commoner, other.Calling, seed); }      // dressed as one person: their figure and their looks
+            Lay(g.Face, Glimpse.Of(worn, seed, g.At, g.Up, g.Facing, does, through, along, hooded: g.Deals.Me.Hooded), g.At);
         }
         SeeAsleep((key, g, at) => Lay(key, g, at));
         // shortcut: a boy or girl is drawn without what they hold, like the land's own children; give the child figures tools when they have them.

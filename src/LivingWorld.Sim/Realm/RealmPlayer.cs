@@ -261,7 +261,7 @@ public sealed partial class Realm
         var c = new Wrong { Kind = kind, By = who, Victim = victim, Family = v.Family, Day = Day, Place = place, Look = who.Look, Value = value, Witnesses = saw }; int guards = 0;
         foreach (int id in saw)
         {
-            var p = Souls[id]; if (_rng.Chance(Math.Min(1, who.DealingsWith(p.Family) / (double)Justice.KnowsWell) * (who.Hooded ? 1 - Justice.HoodHides : 1))) c.Knew.Add(id);
+            var p = Souls[id]; if (PutsANameTo(who, p)) c.Knew.Add(id);
             if (p.Calling == Job.Guard) { guards++; c.Told.Add(place); if (c.Knew.Contains(id)) c.Named.Add(place); }
         }
         _wrongs.Add(c); HeldAgainst(c); who.Touch(); return new(true, saw.Count == 0 ? "Nobody saw." : guards > 0 ? "A guard saw you." : saw.Count == 1 ? "Somebody saw you." : $"{saw.Count} people saw you.", coins, goods, saw.Count, guards);
