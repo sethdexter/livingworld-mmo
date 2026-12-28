@@ -31,8 +31,8 @@ public partial class Land
         return (corner + (x + Pal.Unit(h)) * cell, corner + (y + Pal.Unit(h >> 9)) * cell, (small ? 0.35f + 0.35f * Pal.Unit(h >> 17) : 1.0f + 1.0f * Pal.Unit(h >> 17)) * larger, Pal.Unit(h >> 4) * Mathf.Tau, _map.Height[c] > 0.5f ? Pal.Unit(h >> 13) < 0.8f : Pal.Unit(h >> 13) < 0.25f, small);
     }
 
-    /// <summary>The nearest tree worth an axe that stands within reach of somebody's feet, or null. Undergrowth does not count.</summary>
-    public StandingTree? TreeNear(Vector3 feet, float reach)
+    /// <summary>The nearest tree worth an axe that stands within reach of somebody's feet, and before them if it is said which way they face, or null. Undergrowth does not count.</summary>
+    public StandingTree? TreeNear(Vector3 feet, float reach, float? facing = null)
     {
         if (_trees.Length == 0) return null; const int side = LivingWorld.Sim.Land.Side, cell = LivingWorld.Sim.Land.Cell; const float corner = LivingWorld.Sim.Land.Corner;
         int cx = (int)((feet.X - corner) / cell), cy = (int)((-feet.Z - corner) / cell); StandingTree? best = null; float least = reach;
@@ -42,7 +42,7 @@ public partial class Land
             for (int k = 0; k < count; k++)
             {
                 var (px, py, size, turn, pine, small) = OneTree(x, y, c, k, true, 1, ref h); if (small || _felled.Contains((c, k))) continue; var at = new Vector3(px, 0, -py); float far = new Vector2(px - feet.X, -py - feet.Z).Length();
-                if (far < least) { least = far; best = new(c, k, at, size, turn, pine); }
+                if (far < least && (facing is not { } f || (px - feet.X) * Mathf.Cos(f) + (py + feet.Z) * Mathf.Sin(f) >= far * 0.36f)) { least = far; best = new(c, k, at, size, turn, pine); }
             }
         }
         return best;
