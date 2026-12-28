@@ -116,7 +116,13 @@ sealed partial class Dealings
     string Robbed(int id, bool quiet = false)
     {
         if (AtHand() is not { } c || c.Id != id || c.Keeper == Me) return "That has changed."; if (_realm.Child(Me) || _realm.Child(c.Keeper)) return _realm.Child(Me) ? "You are too young for that." : "It is a child's. Nobody robs a child.";
-        bool locked = c.Locked, shut = _realm.LockedOut(Me, c.Keeper, c.At); var (what, value, of) = _realm.Rifle(Me, c.At, quiet); if (locked && c.Locked || shut && _realm.LockedOut(Me, c.Keeper, c.At)) return quiet ? "The lock does not give. A quarter of the day is gone." : "You do not get it open."; Open("");
+        bool locked = c.Locked, shut = _realm.LockedOut(Me, c.Keeper, c.At); var (what, value, of) = _realm.Rifle(Me, c.At, quiet); if (locked && c.Locked || shut && _realm.LockedOut(Me, c.Keeper, c.At))
+        {
+            // A door that gave before the chest held is still a door broken, for whoever saw or heard it.
+            string door = shut && !_realm.LockedOut(Me, c.Keeper, c.At) ? " The door gave, at least. " + (_realm.BrokeIn(Me, At, Saw(quiet ? null : Stir.Loud))?.Say ?? "") : "";
+            return (quiet ? "The lock does not give. A quarter of the day is gone." : "You do not get it open.") + door.TrimEnd();
+        }
+        Open("");
         // The lock is one wrong and what was taken another. Whoever saw the one saw the other, so it is said once.
         // Breaking a lock is heard a long way. Working it open is as quiet as whoever does it.
         var saw = Saw(quiet || !(locked || shut) ? null : Stir.Loud); string seen = _realm.BrokeIn(Me, At, saw)?.Say ?? ""; if (what != "") seen = _realm.Wronged(CrimeKind.Theft, Me, of, At, value, saw).Say;
