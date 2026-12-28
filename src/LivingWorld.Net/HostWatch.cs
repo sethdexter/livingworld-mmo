@@ -44,10 +44,12 @@ public sealed partial class Host
     void Stops(Guest g)
     {
         var realm = _frames.Realm; var me = g.Deals.Me; if (g.Brawl.Rooted(_time)) return;
-        if (_stopped.TryGetValue(g.Who, out var s)) { if (_time < s.Since + Duel.PassWait) return; _stopped.Remove(g.Who); if (realm.ShowPass(me, s.Guard) is { Say.Length: > 0 } seen && _frames.Where(s.Guard, _part, _now) is { } by) Says(s.Guard, by.At, seen.Say, 1); return; }
+        if (_stopped.TryGetValue(g.Who, out var s)) { if (_time < s.Since + Duel.PassWait) return; _stopped.Remove(g.Who); bool near = _frames.Where(s.Guard, _part, _now) is { } by && Map.Distance(by.At, g.At) <= 2 * Duel.StopsWithin;
+            // Whoever walked off without paying is held to it; a pass is only looked at by a guard who is there to look.
+            if (near || realm.TollAsked(me, s.Guard) != null && realm.PassFor(me, realm.Families[realm.Souls[s.Guard].Family].Place) == null) { var seen = realm.ShowPass(me, s.Guard); if (near && seen.Say.Length > 0) Says(s.Guard, _frames.Where(s.Guard, _part, _now)!.Value.At, seen.Say, 1); } return; }
         for (int i = 0; i < _now.Count; i++)
         {
-            ref readonly var w = ref _now.Walkers[i]; if (w.Look != Look.Guard || realm.TollAsked(me, w.Id) == null || !w.At(_part, out var at, out _, out _) || Map.Distance(at, g.At) > Duel.StopsWithin || !_frames.Notices(in w, _part, g.At, _now.Hour, Stir.Plain)) continue;
+            ref readonly var w = ref _now.Walkers[i]; if (w.Look != Look.Guard || Loose(w.Id) || realm.TollAsked(me, w.Id) == null || !w.At(_part, out var at, out _, out _) || Map.Distance(at, g.At) > Duel.StopsWithin || !_frames.Notices(in w, _part, g.At, _now.Hour, g.Deals.Stirs)) continue;
             var place = realm.Families[realm.Souls[w.Id].Family].Place;
             if (realm.PassFor(me, place) != null) { if (realm.ShowPass(me, w.Id) is { Say.Length: > 0 } seen) Says(w.Id, at, seen.Say, 1); }
             else { _stopped[g.Who] = (_time, w.Id); Says(w.Id, at, "You are not of this place. There is a toll on strangers: pay it to me for a pass, and be quick.", 1); }

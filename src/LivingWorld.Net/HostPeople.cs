@@ -44,7 +44,7 @@ public sealed partial class Host
     }
 
     /// <summary>Whoever is away is taken to have found bed and board: nobody starves or freezes because they went to work.</summary>
-    void Leaves(Guest g) { lock (_gate) { Quits(g); g.Deals.Forsake(); g.Deals.Me.Lodges = true; g.At = Realm.LieDown(g.Deals.Me, g.At, g.Facing); Note(g); } }
+    void Leaves(Guest g) { lock (_gate) { Quits(g); _stopped.Remove(g.Who); g.Deals.Forsake(); g.Deals.Me.Lodges = true; g.At = Realm.LieDown(g.Deals.Me, g.At, g.Facing); Note(g); } }
     void Note(Guest g) => _known[g.Secret] = new(Realm.Settlers.ToList().IndexOf(g.Deals.Me), g.At.X, g.At.Y, Math.Max(0, g.Brawl.HeldUntil - _time), g.Brawl.Roped);
 
     string Book() { lock (_gate) { GoneNow(); foreach (var g in _guests.Values) Note(g); } return JsonSerializer.Serialize(_known); }

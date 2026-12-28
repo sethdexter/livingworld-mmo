@@ -127,7 +127,7 @@ public sealed partial class Realm
     public long? TollAsked(Settler who, int guard)
     {
         if (!_settlers.Contains(who) || guard < 0 || guard >= Souls.Count || Souls[guard] is not { Alive: true, Calling: Job.Guard, Family: >= 0 } g) return null; int place = Families[g.Family].Place;
-        return FearOfStrangers(Places[place]) > AsksPassesAbove && !(PersonOf(who) is { Family: >= 0 } me && Families[me.Family].Place == place) && who.PassSeen != Day + 1 ? Toll : null;
+        return FearOfStrangers(Places[place]) > AsksPassesAbove && !(PersonOf(who) is { Family: >= 0 } me && Families[me.Family].Place == place) && !(who.PassSeen == Day + 1 && who.PassSeenAt == place + 1) ? Toll : null;
     }
     /// <summary>The newest pass they carry for a place that has not run out.</summary>
     public Paper? PassFor(Settler who, int place) => who.Papers.Where(p => p.Pass == place + 1 && Day - p.Day <= PassDays).OrderByDescending(p => p.Day).FirstOrDefault();
@@ -153,7 +153,7 @@ public sealed partial class Realm
     /// </summary>
     public Spell ShowPass(Settler who, int guard)
     {
-        if (TollAsked(who, guard) is not { } toll) return new(true, ""); var g = Souls[guard]; int place = Families[g.Family].Place; who.PassSeen = Day + 1; who.Touch();
+        if (TollAsked(who, guard) is not { } toll) return new(true, ""); var g = Souls[guard]; int place = Families[g.Family].Place; who.PassSeen = Day + 1; who.PassSeenAt = place + 1; who.Touch();
         if (PassFor(who, place) is not { } pass) { Wronged(CrimeKind.Theft, who, guard, toll, 0, 0, new List<int> { guard }); return new(false, "No pass and no toll paid. That will be held against you."); }
         if (!pass.Forged || pass.Skill > ClerkSees) return new(true, "That is in order. Go on.");
         who.DropPaper(pass); Wronged(CrimeKind.Theft, who, guard, toll, 0, 0, new List<int> { guard }); return new(false, "This is no guard's hand. I will keep it, and remember you.");
@@ -163,4 +163,6 @@ public sealed partial class Settler
 {
     /// <summary>The day, plus one, a guard last looked at their pass or found them without one: they are not stopped twice in a day.</summary>
     public int PassSeen { get; internal set; }
+    /// <summary>The place, plus one, where that was.</summary>
+    public int PassSeenAt { get; internal set; }
 }
