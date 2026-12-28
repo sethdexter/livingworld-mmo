@@ -22,7 +22,8 @@ public partial class OnlineMain
         async Task Real(double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (Time.GetTicksMsec() < end) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); }
         async Task<bool> Till(Func<bool> so, double seconds) { ulong end = Time.GetTicksMsec() + (ulong)(seconds * 1000); while (!so() && Time.GetTicksMsec() < end) await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame); return so(); }
         async Task Go(Vector3 to, float near) { for (int i = 0; i < 900 && new Vector2(to.X - _me.Feet.X, to.Z - _me.Feet.Z).Length() > near; i++) { if (i % 8 == 0) { var way = Round(MyPoint, new(to.X, -to.Z)); _me.Goal = way.Count < 2 ? to : Main.V(way[Math.Min(way.Count - 1, 3)]); } await wait(0.05); } _me.Goal = null; }
-        bool Heard(string cue) => _talk.Any(t => t.Text.Contains(cue));
+        // What is said is kept here for good: the game's own list forgets a line after twenty seconds of its clock, which runs fast while nothing is drawn.
+        var said = new System.Collections.Generic.List<string>(); _visit.Said += (_, text) => said.Add(text); bool Heard(string cue) => said.Any(t => t.Contains(cue));
         RenderingServer.RenderLoopEnabled = false; _rig.Zoom(0.3f); _rig.Zoom(1.4f);
         // They find each other by speaking, which only a player does unasked. Until then the one who watches goes towards whoever
         // else wears mail and is no guard: in a land where everybody new is given mail that is the other.
@@ -35,7 +36,8 @@ public partial class OnlineMain
         _me.Goal = null; if (Friend is not { } friend) { GD.PrintErr($"seen: nobody else came; {_visit.About.Count} in sight"); return; }
         if (shows)
         {
-            await Till(() => Friend is { } f && new Vector2(f.Shown.X - _me.Feet.X, f.Shown.Z - _me.Feet.Z).Length() < 4.5f && f.Is.Does == Does.Stand, 60); await Real(2);
+            // The other says when they stand where the pictures are taken from.
+            if (!await Till(() => Heard("Ready"), 150)) GD.PrintErr("seen: the watcher never said they were ready"); await Real(2);
             _visit.Say("Look at my mail."); await Real(6);
             for (int i = 0; i < 8 && _visit.Stands.Arm != Arm.Longbow; i++) { var had = _visit.Stands.Arm; _visit.Do("arm"); await Till(() => _visit.Stands.Arm != had, 2); }
             GD.PrintErr($"seen: in hand {_visit.Stands.Arm}, arrows {_visit.Stands.Arrows}, armour {_visit.Stands.Armour}, a shot takes {_visit.Body.Seconds:0.00} s");
@@ -53,7 +55,10 @@ public partial class OnlineMain
         {
             // Three metres west of the other and turned to them: they stand in the open right half of the picture, clear of the list on
             // the left, and a shot north or south crosses it.
-            await Go(friend.Shown + new Vector3(-3, 0, 0), 0.7f); _me.Face(friend.Shown);
+            // Where a wall is in the way of that, from the south-west or the south of them instead.
+            foreach (var off in new[] { new Vector3(-3, 0, 0), new Vector3(-2.1f, 0, 2.1f), new Vector3(0, 0, 3) }) { await Go(friend.Shown + off, 0.7f); if (new Vector2(friend.Shown.X + off.X - _me.Feet.X, friend.Shown.Z + off.Z - _me.Feet.Z).Length() < 1.2f) break; }
+            _me.Face(friend.Shown); GD.PrintErr($"seen: in place, {new Vector2(friend.Shown.X - _me.Feet.X, friend.Shown.Z - _me.Feet.Z).Length():0.0} m from the other, who is {(friend.Shown.X > _me.Feet.X ? "east" : "west")} of here");
+            for (int i = 0; i < 40 && !Heard("my mail"); i++) { _visit.Say("Ready."); await Real(2); }
             async Task See(string cue, Func<Body, bool> seen, string name, double within = 12, int more = 0)
             {
                 if (!await Till(() => Heard(cue), 120)) { GD.PrintErr($"seen: never heard '{cue}'"); return; }
