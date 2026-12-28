@@ -1,0 +1,307 @@
+{
+ "cart": {
+  "body": "vehicle_cart",
+  "front": null,
+  "king": 0,
+  "rear": 0,
+  "hitch": 2.35,
+  "pull": 2.95,
+  "seats": [],
+  "wheels": [
+   {
+    "file": "vehicle_wheel_68",
+    "at": [
+     0.92,
+     0.68,
+     0
+    ],
+    "radius": 0.68,
+    "front": false,
+    "turned": false
+   },
+   {
+    "file": "vehicle_wheel_68",
+    "at": [
+     -0.92,
+     0.68,
+     0
+    ],
+    "radius": 0.68,
+    "front": false,
+    "turned": true
+   }
+  ]
+ },
+ "wagon": {
+  "body": "vehicle_wagon",
+  "front": "vehicle_wagon_front",
+  "king": 1.42,
+  "rear": -1.3,
+  "hitch": 2.05,
+  "pull": 2.6,
+  "seats": [
+   {
+    "use": "driver",
+    "at": [
+     0.3,
+     1.54,
+     1.72
+    ]
+   }
+  ],
+  "wheels": [
+   {
+    "file": "vehicle_wheel_80",
+    "at": [
+     1.05,
+     0.8,
+     -1.3
+    ],
+    "radius": 0.8,
+    "front": false,
+    "turned": false
+   },
+   {
+    "file": "vehicle_wheel_80",
+    "at": [
+     -1.05,
+     0.8,
+     -1.3
+    ],
+    "radius": 0.8,
+    "front": false,
+    "turned": true
+   },
+   {
+    "file": "vehicle_wheel_62",
+    "at": [
+     1.03,
+     0.62,
+     0
+    ],
+    "radius": 0.62,
+    "front": true,
+    "turned": false
+   },
+   {
+    "file": "vehicle_wheel_62",
+    "at": [
+     -1.03,
+     0.62,
+     0
+    ],
+    "radius": 0.62,
+    "front": true,
+    "turned": true
+   }
+  ]
+ },
+ "coach_open": {
+  "body": "vehicle_coach_open",
+  "front": "vehicle_coach_open_front",
+  "king": 1.45,
+  "rear": -1.35,
+  "hitch": 2.1,
+  "pull": 2.65,
+  "seats": [
+   {
+    "use": "driver",
+    "at": [
+     0.35,
+     1.52,
+     1.74
+    ]
+   },
+   {
+    "use": "passenger",
+    "at": [
+     -0.42,
+     1.45,
+     0.6
+    ]
+   },
+   {
+    "use": "passenger",
+    "at": [
+     0.42,
+     1.45,
+     0.6
+    ]
+   },
+   {
+    "use": "passenger",
+    "at": [
+     -0.42,
+     1.45,
+     -0.5
+    ]
+   },
+   {
+    "use": "passenger",
+    "at": [
+     0.42,
+     1.45,
+     -0.5
+    ]
+   },
+   {
+    "use": "passenger",
+    "at": [
+     -0.42,
+     1.45,
+     -1.6
+    ]
+   },
+   {
+    "use": "passenger",
+    "at": [
+     0.42,
+     1.45,
+     -1.6
+    ]
+   }
+  ],
+  "wheels": [
+   {
+    "file": "vehicle_wheel_82",
+    "at": [
+     1.14,
+     0.82,
+     -1.35
+    ],
+    "radius": 0.82,
+    "front": false,
+    "turned": false
+   },
+   {
+    "file": "vehicle_wheel_82",
+    "at": [
+     -1.14,
+     0.82,
+     -1.35
+    ],
+    "radius": 0.82,
+    "front": false,
+    "turned": true
+   },
+   {
+    "file": "vehicle_wheel_60",
+    "at": [
+     1.05,
+     0.6,
+     0
+    ],
+    "radius": 0.6,
+    "front": true,
+    "turned": false
+   },
+   {
+    "file": "vehicle_wheel_60",
+    "at": [
+     -1.05,
+     0.6,
+     0
+    ],
+    "radius": 0.6,
+    "front": true,
+    "turned": true
+   }
+  ]
+ },
+ "coach": {
+  "body": "vehicle_coach",
+  "front": "vehicle_coach_front",
+  "king": 1.45,
+  "rear": -1.25,
+  "hitch": 2.1,
+  "pull": 2.65,
+  "seats": [
+   {
+    "use": "driver",
+    "at": [
+     0.32,
+     1.57,
+     1.66
+    ]
+   },
+   {
+    "use": "passenger",
+    "at": [
+     -0.4,
+     1.55,
+     0.2
+    ]
+   },
+   {
+    "use": "passenger",
+    "at": [
+     0.4,
+     1.55,
+     0.2
+    ]
+   },
+   {
+    "use": "passenger",
+    "at": [
+     -0.4,
+     1.55,
+     -1.25
+    ]
+   },
+   {
+    "use": "passenger",
+    "at": [
+     0.4,
+     1.55,
+     -1.25
+    ]
+   }
+  ],
+  "wheels": [
+   {
+    "file": "vehicle_wheel_86",
+    "at": [
+     1.2,
+     0.86,
+     -1.25
+    ],
+    "radius": 0.86,
+    "front": false,
+    "turned": false
+   },
+   {
+    "file": "vehicle_wheel_86",
+    "at": [
+     -1.2,
+     0.86,
+     -1.25
+    ],
+    "radius": 0.86,
+    "front": false,
+    "turned": true
+   },
+   {
+    "file": "vehicle_wheel_62",
+    "at": [
+     1.05,
+     0.62,
+     0
+    ],
+    "radius": 0.62,
+    "front": true,
+    "turned": false
+   },
+   {
+    "file": "vehicle_wheel_62",
+    "at": [
+     -1.05,
+     0.62,
+     0
+    ],
+    "radius": 0.62,
+    "front": true,
+    "turned": true
+   }
+  ]
+ }
+}
