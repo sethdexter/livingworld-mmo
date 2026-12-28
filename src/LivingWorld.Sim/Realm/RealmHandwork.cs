@@ -111,7 +111,7 @@ public sealed partial class Realm
     /// <summary>Done with it: quenched if it was worked hot. Whatever is short, and a quench at the wrong heat, stay in it for good.</summary>
     public string FinishPiece(Settler who, Point at, double now)
     {
-        if (who.Piece is not { } p) return "You have nothing on the bench."; if (!AtItsBench(who, at, p)) return NotHere; Warm(p, now); if (p.InFire) return "It is in the fire."; var h = p.Of; double sure = Sure(who, h.Craft), need = 0, lacks = 0;
+        if (who.Piece is not { } p) return "You have nothing on the bench."; if (!AtItsBench(who, at, p)) return NotHere; if (p.Of.Wears != Armour.None && who.Armour != Armour.None) return "You wear armour already, and cannot put this on over it."; Warm(p, now); if (p.InFire) return "It is in the fire."; var h = p.Of; double sure = Sure(who, h.Craft), need = 0, lacks = 0;
         for (int i = 0; i < p.Done.Length; i++) { need += h.Parts[i].Needs; lacks += Math.Max(0, h.Parts[i].Needs - p.Done[i]); }
         if (lacks / need > 0.5) return "It is nowhere near a shape yet."; float flaw = p.Flaw + (float)(0.8 * lacks / need);
         if (h.Hot) flaw += (float)(1.5 * Math.Max(0, Math.Abs(p.Heat - RightToQuench) - 0.05 - 0.1 * sure));

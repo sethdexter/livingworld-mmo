@@ -157,7 +157,7 @@ public class SharedFights
     {
         var (host, a, b, both, _, bob) = Pair(); using var h = host; using var x = a; using var y = b; typeof(Settler).GetMethod("Gain", BindingFlags.NonPublic | BindingFlags.Instance, new[] { typeof(Arm) })!.Invoke(bob, new object[] { Arm.SwordAndShield });
         b.Do("arm"); Assert.True(Until(host, both, () => b.Stands.Arm == Arm.SwordAndShield)); b.Guard(true); b.Stand(b.At, 0, (float)Math.PI, Gait.Stand);
-        Assert.True(Until(host, both, () => Mate(host, a, b)?.Does == Does.Guard)); a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3)); Assert.Equal(100 - (int)Math.Round(27 * Duel.PersonTakes * Combat.ShieldLets), bob.Health);
+        Assert.True(Until(host, both, () => Mate(host, a, b)?.Does == Does.Guard)); a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3)); Assert.Equal(100 - (int)Math.Round(27 * Duel.PersonTakes * Combat.ShieldLets), bob.Health); Until(host, both, () => false, 1); Assert.True(Until(host, both, () => Mate(host, a, b)?.Does == Does.Stand, 14)); b.Guard(false); Assert.True(Until(host, both, () => b.Body.Breath > 0.5, 6));       // held up, it wears its holder out
     }
 
     [Theory, InlineData(Falls.Everything), InlineData(Falls.Goods), InlineData(Falls.Nothing)]
@@ -207,7 +207,7 @@ public class SharedFights
     public void TwoArrowsFromALongBowPutDownSomebodyFarOff()
     {
         var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; typeof(Settler).GetMethod("Gain", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public, new[] { typeof(Arm) })!.Invoke(ann, new object[] { Arm.Longbow });
-        Until(host, both, () => { if (a.Stands.Arm != Arm.Longbow) a.Do("arm"); return a.Stands.Arm == Arm.Longbow; }, 6); Assert.Equal(Arm.Longbow, a.Stands.Arm); Place(host, b, new(a.At.X + 6, a.At.Y)); Until(host, both, () => false, 0.5);
+        for (int i = 0; i < 8 && a.Stands.Arm != Arm.Longbow; i++) { var had = a.Stands.Arm; a.Do("arm"); Until(host, both, () => a.Stands.Arm != had, 2); } Until(host, both, () => false, 0.5); Assert.Equal(Arm.Longbow, a.Stands.Arm); Place(host, b, new(a.At.X + 6, a.At.Y)); Until(host, both, () => false, 0.5);
         // With an empty quiver nothing flies. With one arrow, one does.
         a.Strike(0); Until(host, both, () => false, 2.5); Assert.Equal(100, bob.Health); typeof(Settler).GetProperty("Arrows")!.SetValue(ann, 2);
         int arrows = 0, was = bob.Health; Assert.True(Until(host, both, () => { a.Strike(0); if (bob.Health < was) { arrows++; was = bob.Health; } return bob.Health <= 0; }, 20)); Assert.Equal(2, arrows); Assert.Equal(0, ann.Arrows);
@@ -225,6 +225,16 @@ public class SharedFights
         Assert.True(Until(host, both, () => { a.Strike(0); return bob.Health <= 0; }, 30)); Assert.Equal(Wound.Arrow, bob.Sore); Assert.True(bob.Bleeds); Assert.Contains("arrow", realm.BodyInWords(bob));
         var bleed = typeof(Realm).GetMethod("Bleed", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!; lock (Of<object>(host, "_gate")) for (int i = 0; i < Realm.RotsIn; i++) bleed.Invoke(realm, new object[] { bob });
         Assert.Equal(1, bob.LostLimbs); Assert.False(bob.Bleeds); Assert.True(realm.Hampered(bob) >= Realm.LimbSlows);
+    }
+
+    [Fact]
+    public void AGuardsMailTakesTwoBlowsAndAVillagerIsBeatenBeforeTheyAreKilled()
+    {
+        var realm = new Realm(new RealmOptions { Seed = 3, Trolls = false }); realm.RunDays(200); var who = realm.Settle(50_000); int guard = realm.Souls.FindIndex(s => s.Alive && s.Calling == Job.Guard), other = realm.Souls.FindIndex(s => s.Alive && s.Family >= 0 && s.Clan < 0 && s.Calling != Job.Guard && s.Health >= 1);
+        if (guard >= 0) { Assert.True(realm.GuardArmourTakes(guard)); Assert.True(realm.GuardArmourTakes(guard)); Assert.False(realm.GuardArmourTakes(guard)); } Assert.False(realm.GuardArmourTakes(other));
+        var beats = typeof(Realm).GetMethod("Beats", BindingFlags.NonPublic | BindingFlags.Instance)!; var none = new List<int>();
+        var first = ((bool Died, Deed? Deed))beats.Invoke(realm, new object[] { who, other, 92, true, none })!; var second = ((bool Died, Deed? Deed))beats.Invoke(realm, new object[] { who, other, 92, false, none })!;
+        Assert.False(first.Died); Assert.False(second.Died); Assert.Equal(Realm.BeatenDown, realm.Souls[other].Health); Assert.True((((bool Died, Deed? Deed))beats.Invoke(realm, new object[] { who, other, 92, false, none })!).Died);
     }
 
     static void Wear(Settler who, int blows) { typeof(Settler).GetProperty("Armour")!.SetValue(who, (Armour)blows); typeof(Settler).GetProperty("ArmourLeft")!.SetValue(who, blows); }

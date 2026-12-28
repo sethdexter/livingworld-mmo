@@ -24,6 +24,14 @@ public sealed partial class Settler
     /// <summary>Nights a wound has bled unbound, and the limbs that neglect has cost them for good.</summary>
     public int BledNights { get; internal set; }
     public int LostLimbs { get; internal set; }
+    /// <summary>A blow lands on them. True if their armour took it: it is the worse for that, and they are bruised and no more.</summary>
+    public bool TakesOnArmour() { if (ArmourLeft <= 0) return false; ArmourLeft--; Touch(); return true; }
+}
+
+public sealed partial class Soul
+{
+    /// <summary>Blows a guard's mail has taken, and the day it last took one.</summary>
+    public int ArmourTook, ArmourDay;
 }
 
 public sealed partial class Realm
@@ -42,9 +50,18 @@ public sealed partial class Realm
     public const int Sheaf = 12;
     public void Looses(Settler who) { if (who.Arrows > 0) { who.Arrows--; who.Touch(); } }
     /// <summary>A blow lands on them. True if their armour took it: it is the worse for that, and they are bruised and no more.</summary>
-    public bool ArmourTakes(Settler who) { if (who.ArmourLeft <= 0) return false; who.ArmourLeft--; who.Touch(); return true; }
+    public bool ArmourTakes(Settler who) => who.TakesOnArmour();
+    /// <summary>A guard of the land wears mail, by the same rule as anybody's: it takes two blows.
+    /// shortcut: it is whole again the next day with nobody mending it; give guards a smith to go to when villagers mend armour.</summary>
+    public bool GuardArmourTakes(int soul)
+    {
+        var p = Souls[soul]; if (p.Calling != Job.Guard) return false; if (p.ArmourDay != Day) { p.ArmourDay = Day; p.ArmourTook = 0; }
+        if (p.ArmourTook >= Takes(Armour.Mail)) return false; p.ArmourTook++; return true;
+    }
     /// <summary>Puts on what they made. Badly made, it takes a blow fewer.</summary>
     internal void PutOn(Settler who, Armour a, float flaw) { who.Armour = a; who.ArmourLeft = Math.Max(1, Takes(a) - (flaw > 0.4f ? 1 : 0)); who.Touch(); }
+    /// <summary>Takes it off and lays it at their feet, for them or anybody to pick up.</summary>
+    public string Doff(Settler who, Point at) { if (who.Armour == Armour.None) return "You wear no armour."; _spills.Add(new Spill { Of = who, At = at, Day = Day, Free = true, Armour = who.Armour, ArmourLeft = who.ArmourLeft }); string was = Named(who.Armour); who.Armour = Armour.None; who.ArmourLeft = 0; who.Touch(); return $"You take off {was} and lay it down."; }
     /// <summary>Why they cannot mend their armour here, or null. It wants a bench of their own for it, a tool, and stuff for each blow it took.</summary>
     public string? WhyNoMending(Settler who, Point at)
     {
@@ -58,14 +75,14 @@ public sealed partial class Realm
         who.Practise(who.Armour == Armour.Padded ? Job.Tailor : Job.Smith, Mastery.PerFind * blows); who.Touch(); return $"You mend {Named(who.Armour)}. It will take {who.ArmourLeft} {(who.ArmourLeft == 1 ? "blow" : "blows")} again.";
     }
     /// <summary>What put them down leaves its own wound. A cut bleeds until it is bound; a break lasts longer and wants a splint.</summary>
-    void Wounds(Settler who, Wound kind) { who.Sore = kind; who.Bleeds = kind is Wound.Cut or Wound.Arrow; who.BledNights = 0; who.Splinted = false; if (kind == Wound.Break) who.WoundedUntil = Day + BreakDays; }
+    void Wounds(Settler who, Wound kind) { bool bled = who.Bleeds; who.Sore = kind; who.Bleeds = bled || kind is Wound.Cut or Wound.Arrow; if (!bled) who.BledNights = 0; who.Splinted = false; if (kind == Wound.Break) who.WoundedUntil = Day + BreakDays; }
     /// <summary>A night with a wound still open: it takes strength, and unhelped it kills.</summary>
     void Bleed(Settler who)
     {
         if (WoundLeft(who) <= 0) { who.Sore = Wound.None; who.Bleeds = false; who.BledNights = 0; return; } if (!who.Bleeds) return;
         // Left that long, the limb is lost and the bleeding ends with it.
         if (++who.BledNights >= RotsIn && who.LostLimbs < LimbsToLose) { who.LostLimbs++; who.Bleeds = false; who.BledNights = 0; who.Sore = Wound.Cut; who.Touch(); return; }
-        if (who.Health <= 20) Edge(who, "a wound that was left to bleed"); who.Weaken(20, 10);
+        if (who.Health <= 20) { Edge(who, "a wound that was left to bleed"); if (DeathIsFinal) return; } who.Weaken(20, 10);
     }
     /// <summary>How much slower they go for what is on them and in them.</summary>
     public double Hampered(Settler who) => Slows(who.Armour) + LimbSlows * who.LostLimbs + (WoundLeft(who) <= 0 ? 0 : who.Sore == Wound.Break && !who.Splinted || who.Sore == Wound.Arrow && who.Bleeds ? BreakSlows : WoundSlows);

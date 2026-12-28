@@ -38,6 +38,8 @@ public static class Combat
     };
     public static Weapon Of(Arm arm) => Weapons[(int)arm];
 
+    /// <summary>What gets through armour that takes a blow.</summary>
+    public const int Bruise = 2;
     public const int TrollHealth = 100;
     /// <summary>What a troll's club takes from a person's hundred: the third blow kills.</summary>
     public const int TrollHarm = 34;
@@ -51,7 +53,9 @@ public static class Combat
     /// <summary>Metres a second. Slower than a person walks, let alone runs: nobody has to stay and fight.</summary>
     public const double TrollPace = 2.6;
     /// <summary>Half the width of the arc a club sweeps, and of the arcs a person's blow and a raised shield cover, in radians.</summary>
-    public const double TrollArc = 1.05, StrikeArc = 0.9, ShieldArc = 1.3;
+    public const double TrollArc = 1.05, StrikeArc = 0.9, ShieldArc = 1.3, ArrowArc = 0.07;
+    /// <summary>How far to either side of where it is aimed a weapon still strikes: a swing sweeps, an arrow goes where it is pointed.</summary>
+    public static double ArcOf(Arm arm) => arm is Arm.Bow or Arm.Longbow ? ArrowArc : StrikeArc;
     /// <summary>The share of a blow that still gets through a raised shield.</summary>
     public const double ShieldLets = 0.25;
     /// <summary>How long a troll laid on its back takes to get up, in seconds, and how long a person struck is unable to strike back.</summary>
@@ -294,6 +298,8 @@ public sealed class Fray
     /// <summary>How much harder than usual a blow lands that this fight did not see land, because of an opening. The opening is used up by it.</summary>
     public double Opened() { double by = _opening > 0 ? Combat.OpeningHarm : 1; _opening = 0; return by; }
     /// <summary>What a blow with this takes out of them.</summary>
+    /// <summary>Something other than a blow or a spring takes their breath, and none comes back for a moment.</summary>
+    public void Tire(double breath) { Breath = Math.Max(0, Breath - breath); _restIn = Combat.BreathAfter; }
     public double Costs(Arm arm) => Combat.BlowBreath * Combat.Of(arm).Seconds * Mastery.Breath(_who.ArmSkill(arm));
     void Breathe(double seconds)
     {
@@ -485,7 +491,7 @@ public sealed class Fray
                     {
                         double d = Map.Distance(at, f.At);
                         if (d > _with.Reach || d >= nearest) continue;
-                        if (d > 0.5 && Math.Abs(Turn(_toward, Math.Atan2(f.At.Y - at.Y, f.At.X - at.X))) > Combat.StrikeArc) continue;
+                        if (d > 0.5 && Math.Abs(Turn(_toward, Math.Atan2(f.At.Y - at.Y, f.At.X - at.X))) > Combat.ArcOf(_with.Arm)) continue;
                         if (clear != null && !clear(at, f.At)) continue;
                         best = f; nearest = d;
                     }
@@ -559,7 +565,7 @@ public sealed class Fray
                         {
                             // A shield covers the front: it has to be turned toward the blow.
                             bool caught = shield && Math.Abs(Turn(facing, toPerson + Math.PI)) <= Combat.ShieldArc;
-                            int harm = caught ? (int)Math.Ceiling(f.Breed.Harm * Combat.ShieldLets) : f.Breed.Harm;
+                            int harm = caught ? (int)Math.Ceiling(f.Breed.Harm * Combat.ShieldLets) : _who.TakesOnArmour() ? Combat.Bruise : f.Breed.Harm;
                             _who.Wound(harm);
                             if (!caught) { _swing = -1; _winded = Combat.Winded; }       // a blow in the making is lost
                             f.Off = caught; _news.Add(new(caught ? FrayNews.Guarded : FrayNews.Struck, f.Id, harm, f.At, f.Facing));

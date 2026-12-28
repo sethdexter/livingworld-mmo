@@ -277,9 +277,12 @@ public sealed partial class Realm
         f.Coins -= coins; who.Pay(coins); return Wronged(CrimeKind.Robbery, who, victim, coins, coins, 0, saw);
     }
     /// <summary>Wounds one of the land's people by hand, and says whether they died of it and what of it was a wrong.</summary>
+    /// <summary>What is left of somebody beaten as far as they can be without dying of it.</summary>
+    public const double BeatenDown = 0.05;
     internal (bool Died, Deed? Deed) Beats(Settler who, int victim, int harm, bool first, List<int> saw)
     {
-        var p = Souls[victim]; p.Health = Math.Max(0, p.Health - harm / 100.0); if (p.Health > 0) return (false, first ? Wronged(CrimeKind.Blows, who, victim, 0, 0, 0, saw) : null);
+        // Like anybody, they are beaten down before they are killed: the blow that would end them leaves them at the edge, and only one more finishes it.
+        var p = Souls[victim]; p.Health = p.Health > BeatenDown && p.Health - harm / 100.0 <= 0 ? BeatenDown : Math.Max(0, p.Health - harm / 100.0); if (p.Health > 0) return (false, first ? Wronged(CrimeKind.Blows, who, victim, 0, 0, 0, saw) : null);
         // Whoever saw the blows it began with sees the killing too, and tells of that. Whoever saw only the blows still knows of those.
         _wrongs.RemoveAll(o => o.Kind == CrimeKind.Blows && o.By == who && o.Victim == victim && Day - o.Day <= 1 && !o.Settled && o.Witnesses.All(id => id == victim || saw.Contains(id)));
         return (true, Murder(who, victim, saw));
@@ -377,7 +380,7 @@ public sealed partial class Realm
     void PlayersDay()
     {
         if (_settlers.Count == 0) return;
-        foreach (var who in _settlers) { Sup(who); Drinks(who); Stables(who); GoesOff(who); Sleep(who); Longs(who); }
+        foreach (var who in _settlers.ToArray()) { Sup(who); Drinks(who); Stables(who); GoesOff(who); Sleep(who); Longs(who); }
         FiresDay(); KinDay(); HoldingsDay(); LentBack(); WaysDay(); GroundDay(); ChestsDay(); GuestsDay();
         foreach (var b in _booths)
         {
