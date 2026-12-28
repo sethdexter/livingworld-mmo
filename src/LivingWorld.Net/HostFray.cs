@@ -79,13 +79,8 @@ public sealed partial class Host
     double Through(Point a, Point b) { double d = Map.Distance(a, b); int n = Math.Max(1, (int)Math.Ceiling(d / 0.25)), hit = 0; for (int i = 0; i <= n; i++) if (Solid(Map.Between(a, b, i / (double)n))) hit++; return d * hit / (n + 1); }
     /// <summary>A troll or a club gets no farther into a house than its doorway.</summary>
     bool Open(Point a, Point b) => Open(a, b, 0);
-    /// <summary>Another player stands in the line between two spots, so an arrow meant for a troll beyond them is theirs.</summary>
-    bool BodyBetween(Guest g, Point a, Point b)
-    {
-        double dx = b.X - a.X, dy = b.Y - a.Y, len = dx * dx + dy * dy; if (len < 1) return false;
-        foreach (var o in _guests.Values) if (o != g && o.Brawl.DownAt < 0 && ((o.At.X - a.X) * dx + (o.At.Y - a.Y) * dy) / len is > 0.05 and < 0.95 and var t && Map.Distance(o.At, new(a.X + t * dx, a.Y + t * dy)) < 0.6) return true;
-        return false;
-    }
+    /// <summary>Whether a blow from one player, aimed that way, can land on another: the one rule for swings and for arrows.</summary>
+    bool InTheWay(Guest g, Guest o, Weapon with, double toward) => o.Brawl.DownAt < 0 && !Realm.Child(g.Deals.Me) && !Realm.Child(o.Deals.Me) && Math.Abs(o.Up - g.Up) < OutOfReach && Ahead(g.At, toward, o.At, with.Reach, Combat.ArcOf(with.Arm)) && Between(g.At, o.At, Math.Min(g.Up, o.Up));
     bool Open(Point a, Point b, double up) => !_yards.Between(a, b, up, true) && Through(a, b) < 0.9;
     /// <summary>Between two people: not through a house. Two who are in the same one can get at each other.</summary>
     bool Between(Point a, Point b, double up = 0) => Open(a, b, up) || Solid(a) && Solid(b) && Map.Distance(a, b) < 4 && !_yards.Between(a, b, up, true);
@@ -154,7 +149,9 @@ public sealed partial class Host
             if (_time >= b.NerveAt + 0.4) { b.NerveAt = _time; Nerves(g); }
             // Blows on others are dealt after this one's list has been read, since they may write on it.
             Weapon? missed = null; double way = 0;
-            foreach (var n in b.Fray.Step(delta, g.At, g.Facing, Shielded(g), g.Up < OutOfReach && _time >= b.HeldUntil, b.Arm is Arm.Bow or Arm.Longbow && b.Fray.Swinging ? (p, q) => Open(p, q) && !BodyBetween(g, p, q) : Open).ToArray())
+            // An arrow meant for one of their own trolls stops at a player who stands nearer in its line.
+            b.Fray.ArrowStopsAt = double.MaxValue; if (b.Arm is Arm.Bow or Arm.Longbow && b.Fray.Swinging) foreach (var o in _guests.Values) if (o != g && InTheWay(g, o, b.Fray.SwungWith, b.Fray.SwungToward)) b.Fray.ArrowStopsAt = Math.Min(b.Fray.ArrowStopsAt, Map.Distance(o.At, g.At));
+            foreach (var n in b.Fray.Step(delta, g.At, g.Facing, Shielded(g), g.Up < OutOfReach && _time >= b.HeldUntil, Open).ToArray())
                 switch (n.What)
                 {
                     case FrayNews.Swished when n.By < 0: missed = b.Fray.SwungWith; way = b.Fray.SwungToward; break;
@@ -188,7 +185,7 @@ public sealed partial class Host
         foreach (var o in _guests.Values)
         {
             if (o == g) continue; double d = Map.Distance(o.At, g.At);
-            if (o.Brawl.DownAt < 0 && !young && !Realm.Child(o.Deals.Me) && !slipped.Contains(o) && d < least && Math.Abs(o.Up - g.Up) < OutOfReach && Ahead(g.At, toward, o.At, with.Reach, Combat.ArcOf(with.Arm)) && Between(g.At, o.At, Math.Min(g.Up, o.Up))) { least = d; hit = o; troll = -1; }
+            if (!slipped.Contains(o) && d < least && InTheWay(g, o, with, toward)) { least = d; hit = o; troll = -1; }
             foreach (var f in o.Brawl.Fray.Foes) if (Map.Distance(f.At, g.At) is var e && e < least && g.Up < OutOfReach && Ahead(g.At, toward, f.At, with.Reach, Combat.ArcOf(with.Arm)) && Open(g.At, f.At)) { least = e; hit = o; troll = f.Id; }
         }
         int soul = -1; var stood = default(Point); double turned = 0;

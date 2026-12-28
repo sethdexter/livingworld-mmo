@@ -282,7 +282,7 @@ public sealed partial class Realm
     internal (bool Died, Deed? Deed) Beats(Settler who, int victim, int harm, bool first, List<int> saw)
     {
         // Like anybody, they are beaten down before they are killed: the blow that would end them leaves them at the edge, and only one more finishes it.
-        var p = Souls[victim]; p.Health = p.Health > BeatenDown && p.Health - harm / 100.0 <= 0 ? BeatenDown : Math.Max(0, p.Health - harm / 100.0); if (p.Health > 0) return (false, first ? Wronged(CrimeKind.Blows, who, victim, 0, 0, 0, saw) : null);
+        var p = Souls[victim]; p.Health = p.Health <= BeatenDown && harm > 0 ? 0 : p.Health - harm / 100.0 <= 0 ? BeatenDown : p.Health - harm / 100.0; if (p.Health > 0) return (false, first ? Wronged(CrimeKind.Blows, who, victim, 0, 0, 0, saw) : null);
         // Whoever saw the blows it began with sees the killing too, and tells of that. Whoever saw only the blows still knows of those.
         _wrongs.RemoveAll(o => o.Kind == CrimeKind.Blows && o.By == who && o.Victim == victim && Day - o.Day <= 1 && !o.Settled && o.Witnesses.All(id => id == victim || saw.Contains(id)));
         return (true, Murder(who, victim, saw));

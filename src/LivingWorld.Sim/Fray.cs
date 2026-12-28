@@ -226,6 +226,8 @@ public sealed class Fray
     /// <summary>What the blow on its way is struck with, and which way.</summary>
     public Weapon SwungWith => _with;
     public double SwungToward => _toward;
+    /// <summary>How far their arrow gets before somebody else's body stops it. Whoever runs the fight sets it; nothing stops it otherwise.</summary>
+    public double ArrowStopsAt = double.MaxValue;
     /// <summary>Seconds left of being too shaken by a blow to strike back.</summary>
     public double Winded => _winded;
 
@@ -490,7 +492,7 @@ public sealed class Fray
                     foreach (var f in Foes)
                     {
                         double d = Map.Distance(at, f.At);
-                        if (d > _with.Reach || d >= nearest) continue;
+                        if (d > _with.Reach || d >= nearest || d > ArrowStopsAt) continue;
                         if (d > 0.5 && Math.Abs(Turn(_toward, Math.Atan2(f.At.Y - at.Y, f.At.X - at.X))) > Combat.ArcOf(_with.Arm)) continue;
                         if (clear != null && !clear(at, f.At)) continue;
                         best = f; nearest = d;
