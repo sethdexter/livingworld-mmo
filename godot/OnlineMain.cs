@@ -151,7 +151,7 @@ public partial class OnlineMain : Node3D
     }
     void PointTheWay()
     {
-        var s = _visit.Stands; _me.Hooded = s.Hooded; if (_poseArmour < 0) { _me.Armour = s.Armour; _me.Limbs = s.Limbs; } string prompt = s.Prompt.StartsWith(FellPrompt) && TreeBefore == null ? s.Prompt[FellPrompt.Length..] : s.Prompt; _hud.SetPrompt(prompt == "" ? null : prompt); _hud.SetPurse(s.Purse == "" ? null : s.Purse); var (at, what) = Heading(); if (what == "") { _hud.SetWay(null); return; }
+        var s = _visit.Stands; _me.Hooded = s.Hooded; _me.Lit = s.Torch && _downAt < 0 && !_held && s.Doing != Busy.Lie; if (_poseArmour < 0) { _me.Armour = s.Armour; _me.Limbs = s.Limbs; } string prompt = s.Prompt.StartsWith(FellPrompt) && TreeBefore == null ? s.Prompt[FellPrompt.Length..] : s.Prompt; _hud.SetPrompt(prompt == "" ? null : prompt); _hud.SetPurse(s.Purse == "" ? null : s.Purse); var (at, what) = Heading(); if (what == "") { _hud.SetWay(null); return; }
         var to = Main.V(at) - _me.Feet; to.Y = 0; float yaw = _rig.Yaw, far = to.Length(), right = to.X * Mathf.Cos(yaw) - to.Z * Mathf.Sin(yaw), ahead = -to.X * Mathf.Sin(yaw) - to.Z * Mathf.Cos(yaw);
         _hud.SetWay($"{(far < 1000 ? $"{far:0} m" : $"{far / 1000:0.0} km")}  ·  {what}", Mathf.Atan2(right, ahead));
     }
@@ -216,6 +216,7 @@ public partial class OnlineMain : Node3D
             else if (key.Keycode == Key.F1) Guide(!_guide);
             else if (key.Keycode == Key.F2 && !Typing) { _note.Visible = true; _note.GrabFocus(); GetViewport().SetInputAsHandled(); }
             else if (key.Keycode == Key.C) { _crouch = !_crouch; _hud.Flash(_crouch ? "You go low and slow. What you do is heard from less far, and in the dark you are seen from less far." : "You stand up straight."); }
+            else if (key.Keycode == Key.T && !Typing) _visit.Do("torch");
             else if (key.Keycode == Key.Z && !key.CtrlPressed && !Typing) _visit.Do("lie");
             else if (key.Keycode == Key.F) { if (!AtTree()) _visit.Do("use"); } else if (key.Keycode == Key.J) _visit.Do("mine"); else if (key.Keycode == Key.H) _visit.Do("hunt"); else if (key.Keycode == Key.P) _visit.Do("gather"); else if (key.Keycode == Key.U) _visit.Do("split"); else if (key.Keycode == Key.I) LongRun(!_longOpen); else if (key.Keycode == Key.O) NextAim(); else if (key.Keycode == Key.L) _visit.Do("land"); else if (key.Keycode == Key.K) _visit.Do("shop"); else if (key.Keycode == Key.X) _visit.Do("horse"); else if (key.Keycode == Key.G) _visit.Do("arm"); else if (key.Keycode == Key.V) { _runOn = false; StrikeAt(GetViewport().GetMousePosition()); } else if (key.Keycode is Key.Quoteleft or Key.Numlock && !Typing) { _runOn = !_runOn && !Rooted; _me.Goal = null; } else if (key.Keycode == Key.Space && !Typing) Dodge(); else if (key.Keycode == Key.F9) { _sounds.On = !_sounds.On; _hud.Flash(_sounds.On ? "Sound is on." : "Sound is off."); }
             else if (key.Keycode == Key.F11) DisplayServer.WindowSetMode(DisplayServer.WindowGetMode() == DisplayServer.WindowMode.Fullscreen ? DisplayServer.WindowMode.Windowed : DisplayServer.WindowMode.Fullscreen);
@@ -232,6 +233,7 @@ public partial class OnlineMain : Node3D
         async Task Snap(string name) { if (DisplayServer.GetName() == "headless") return; await ToSignal(RenderingServer.Singleton, RenderingServer.SignalName.FramePostDraw); GetViewport().GetTexture().GetImage().SaveJpg(System.IO.Path.Combine(dir, name + ".jpg"), 0.9f); }
         if (OS.GetCmdlineUserArgs().Contains("--seen")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Seeing(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--shows")); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--handwork")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(2); await Handworking(Wait, Snap, OS.GetCmdlineUserArgs().Contains("--watch")); GetTree().Quit(0); return; }
+        if (OS.GetCmdlineUserArgs().Contains("--torches")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await ByTorchlight(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--wagons")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Hauling(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--poses")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Wait(3); await Posing(Wait, Snap); GetTree().Quit(0); return; }
         if (OS.GetCmdlineUserArgs().Contains("--blunder")) { while (!_begun && _visit.Gone == null) await Wait(0.5); await Blunder(Wait, Snap); GetTree().Quit(0); return; }

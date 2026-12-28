@@ -75,12 +75,12 @@ public sealed partial class Host
             // Whoever passes for a guard is seen in a guard's mail, whatever is under it.
             // Whoever lies down to sleep is seen where they lie: on the bed, if it is one.
             if (g.Deals.Doing == Busy.Lie && g.Deals.Me.LiesAt is { } lies) { Lay(g.Face, Glimpse.Of(worn, seed, lies, g.Up + (Map.Distance(lies, g.At) > 0.05 ? BedHigh : 0), g.Facing, Does.Sleep, 5, along, hooded: g.Deals.Me.Hooded, armour: g.Deals.Me.ArmourLeft > 0 ? (int)g.Deals.Me.Armour : 0, limbs: Lost.Bits(g.Deals.Me.LostLimbs)), lies); continue; }
-            Lay(g.Face, Glimpse.Of(worn, seed, g.At, g.Up, g.Facing, does, through, along, hooded: g.Deals.Me.Hooded, armour: worn == Figure.Guard ? MailOf(worn) : g.Deals.Me.ArmourLeft > 0 ? (int)g.Deals.Me.Armour : 0, shows: g.Deals.Shows, limbs: Lost.Bits(g.Deals.Me.LostLimbs), limps: g.Deals.Me.Limps || Realm.WoundLeft(g.Deals.Me) > 0), g.At);
+            Lay(g.Face, Glimpse.Of(worn, seed, g.At, g.Up, g.Facing, does, through, along, hooded: g.Deals.Me.Hooded, armour: worn == Figure.Guard ? MailOf(worn) : g.Deals.Me.ArmourLeft > 0 ? (int)g.Deals.Me.Armour : 0, shows: g.Deals.Shows, limbs: Lost.Bits(g.Deals.Me.LostLimbs), limps: g.Deals.Me.Limps || Realm.WoundLeft(g.Deals.Me) > 0, lit: g.Deals.Me.TorchLit && HeldUp(does)), g.At);
         }
         SeeAsleep((key, g, at) => Lay(key, g, at));
         // shortcut: a boy or girl is drawn without what they hold, like the land's own children; give the child figures tools when they have them.
         Figure Worn(Settler me, Arm arm, ushort seed) => Realm.Child(me) ? Realm.PersonOf(me)!.Woman ? Figure.Girl : Figure.Boy : arm == Arm.None && me.DressedAs != Job.None ? Folk.Of(me.DressedAs == Job.Guard ? Look.Guard : Look.Commoner, me.DressedAs, seed) : Folk.With(arm, seed);
-        void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size, hooded: key is >= 0 and <= int.MaxValue && _hoods.Contains((int)key), armour: MailOf(figure), limps: Hurt(key)), at);
+        void Put(long key, Figure figure, ushort seed, Point at, double facing, Does does, double through, double size) => Lay(key, Glimpse.Of(figure, seed, at, 0, facing, does, through, size: size, hooded: key is >= 0 and <= int.MaxValue && _hoods.Contains((int)key), armour: MailOf(figure), limps: Hurt(key), lit: key is >= 0 and <= int.MaxValue && _torches.Contains((int)key) && HeldUp(does)), at);
         // One of the land who is badly hurt limps like a wounded player, so that a limp does not tell who is played.
         bool Hurt(long key) => key >= 0 && key < Realm.Souls.Count && Realm.Souls[(int)key] is { Alive: true, Clan: < 0, Health: < 0.55f };
         // A guard of the land wears mail (Realm.GuardArmourTakes), and it is seen on them as anybody's is.

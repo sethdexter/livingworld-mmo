@@ -26,7 +26,7 @@ public sealed partial class Host
             {
                 ref readonly var w = ref _now.Walkers[i]; var key = (w.Id, g.Who); _watch.TryGetValue(key, out var k); if (k != null && _time > k.Seen + Duel.LooksAway) { _watch.Remove(key); k = null; } if (!creeps && k == null) continue;
                 if (w.Id < 0 || w.Id >= realm.Souls.Count || realm.Souls[w.Id] is not { Alive: true, Clan: < 0, Family: >= 0 } p || p.Years(realm.Day) < 6 || !w.At(_part, out var at, out _, out bool moving)) continue;
-                if (creeps && (_frames.Notices(in w, _part, g.At, _now.Hour, Stir.Soft) || k != null && Map.Distance(at, g.At) <= Duel.KeepsWatch && !_frames.WallBetween(at, g.At))) { if (k == null) _watch[key] = k = new() { Since = _time }; k.Seen = _time; k.At = g.At; }
+                if (creeps && (_frames.Notices(in w, _part, g.At, _now.Hour, Stir.Soft, g.Deals.Me.TorchLit) || k != null && Map.Distance(at, g.At) <= Duel.KeepsWatch && !_frames.WallBetween(at, g.At))) { if (k == null) _watch[key] = k = new() { Since = _time }; k.Seen = _time; k.At = g.At; }
                 if (k == null || _time > k.Seen + Duel.LooksAway) continue; if (!moving) _turned[w.Id] = k.At; if (k.Step == 2) wary.Add(w.Id);
                 if (k.Step == 0 && k.Seen >= k.Since + Duel.AsksAfter) { k.Step = 1; Says(w.Id, at, "Who's there?", 1); }
                 else if (k.Step == 1 && k.Seen >= k.Since + Duel.CallsAfter) { k.Step = 2; wary.Add(w.Id); Says(w.Id, at, "You there! What are you creeping about for?", 2); Fetches(g, at, k.At); }

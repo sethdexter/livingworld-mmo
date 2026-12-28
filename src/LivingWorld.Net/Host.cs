@@ -11,6 +11,8 @@ public sealed class HostOptions
     public double SecondsPerHour = 600;
     /// <summary>How many years a new land has behind it before anybody comes.</summary>
     public int Years = 5;
+    /// <summary>The hour of the day a new land opens at.</summary>
+    public int Opens = 7;
     /// <summary>Where the land is kept, or null not to keep it.</summary>
     public string? File;
     public double SaveEvery = 300;
@@ -85,7 +87,7 @@ public sealed partial class Host : IDisposable
         else
         {
             var realm = new Realm(new RealmOptions { Seed = _o.Seed, Wolves = _o.Wolves, Coaches = _o.Travel }); _frames = new RealmFrames(realm); _log($"A new land, seed {_o.Seed}. Letting {_o.Years} years go by.");
-            _frames.Skip(_o.Years * World.DaysPerYear * 24 + 7); _now = _frames.Next();
+            _frames.Skip(_o.Years * World.DaysPerYear * 24 + _o.Opens); _now = _frames.Next();
         }
         if (_o.Wolves) Realm.Wolves = true; if (_o.Travel) Realm.Coaches = true; Realm.DeathIsFinal = _o.DeathIsFinal; _self = Self(); _salt = SHA256.HashData(_self.ExportECPrivateKey()); _net = new NetManager(_ears) { AutoRecycle = true, UpdateTime = 10, DisconnectTimeout = 10_000, BroadcastReceiveEnabled = true, UnconnectedMessagesEnabled = true };
         _ears.ConnectionRequestEvent += r =>
@@ -122,7 +124,7 @@ public sealed partial class Host : IDisposable
             else _part = 1;
         }
         foreach (var g in _guests.Values) if (!g.Brawl.Fray.Swinging) g.Leave = Math.Min(g.Leave + delta * Protocol.Fastest * (1 + (g.Stood?.Swifter ?? 0)) * 1.1 * (g.Gait == Gait.Crouch ? Protocol.CrouchPace : 1), g.Gait == Gait.Crouch ? 2 : 12);
-        ComeAndGo(); See(delta); TellOfFolk(); ShowBuilt();
+        ComeAndGo(); See(delta); Torches(delta); TellOfFolk(); ShowBuilt();
         if (_o.File != null && _time >= _savedAt + _o.SaveEvery && _next == null && _saving is not { IsCompleted: false }) { _savedAt = _time; Save(false); }
     }
 

@@ -77,7 +77,7 @@ public sealed partial class RealmFrames
     {
         int victim = family >= 0 && family < Realm.Families.Count && !Realm.Families[family].Gone ? Realm.Families[family].Members.FirstOrDefault(m => Realm.Souls[m].Alive, -1) : -1;
         if (victim < 0 || !Realm.Settlers.Contains(who) || StoreOf(family) is not { } store || Map.Distance(at, store) > StoreReach + 1) return new(false, "What they have is in the chest under their roof.", 0, 0, 0, 0);
-        return Realm.TakeGoods(who, victim, count, Onlookers(at, hourPart, shown, tread));
+        return Realm.TakeGoods(who, victim, count, Onlookers(at, hourPart, shown, tread, who.TorchLit));
     }
 
     /// <summary>
