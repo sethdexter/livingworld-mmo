@@ -1,4 +1,4 @@
-# Pulls the newest code and the newest built game from git, and puts the game into ".\Living World". Run by "Update the game.cmd".
+# Pulls the newest code and the newest built game from git, and puts the game into ".\Living World". Run by "Update the game.cmd" and "Play the game.cmd".
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
 if (Get-Process LivingWorld* -ErrorAction SilentlyContinue) { Write-Host 'The game is running. Close it and run this again. Nothing was changed.' -ForegroundColor Yellow; exit 2 }
@@ -6,6 +6,8 @@ git pull --ff-only origin main
 if ($LASTEXITCODE) { Write-Host 'The code was not pulled (see above). Going on with the game.' -ForegroundColor Yellow }
 git fetch origin game-build
 if ($LASTEXITCODE) { Write-Host 'Could not fetch the game from git. Nothing was changed.' -ForegroundColor Red; exit 5 }
+$newest = (git show FETCH_HEAD:sums.txt | Where-Object { $_ -match 'LivingWorld-windows' }) -split '\s+' | Select-Object -First 1
+if ($newest -and (Test-Path build\updated.txt) -and (Test-Path '.\Living World\LivingWorld.exe') -and (Get-Content -Raw build\updated.txt).Contains($newest)) { Write-Host 'The game is already the newest.' -ForegroundColor Green; exit 0 }
 New-Item -ItemType Directory -Force build | Out-Null
 Remove-Item 'build\LivingWorld-windows.zip.part*'
 git archive --format=zip -o build\carry.zip FETCH_HEAD
