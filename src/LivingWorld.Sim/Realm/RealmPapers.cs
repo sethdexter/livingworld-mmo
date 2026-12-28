@@ -111,6 +111,6 @@ public sealed partial class Realm
     {
         if (!reader.Papers.Contains(doubtful) || !reader.Papers.Contains(sample) || doubtful == sample || doubtful.Hand != sample.Hand) return "There is nothing to lay beside it.";
         double copied = Math.Min(doubtful.Forged ? doubtful.Skill : 1, sample.Forged ? sample.Skill : 1);
-        return doubtful.Writer != sample.Writer && HandOf(reader.Penned) + SampleHelps > copied ? "Side by side they are not the same hand. One of them was copied; which, the papers do not say." : "Side by side they are the same hand, as far as you can tell.";
+        return doubtful.Writer != sample.Writer && (SeesThrough(reader, doubtful) || SeesThrough(reader, sample) || (float)(HandOf(reader.Penned) + SampleHelps) > (float)copied) ? "Side by side they are not the same hand. One of them was copied; which, the papers do not say." : "Side by side they are the same hand, as far as you can tell.";
     }
 }
