@@ -203,6 +203,30 @@ public class SharedFights
         Until(host, both, () => false, 1.5); a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3));
     }
 
+    [Fact]
+    public void TwoArrowsFromALongBowPutDownSomebodyFarOff()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; typeof(Settler).GetMethod("Gain", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public, new[] { typeof(Arm) })!.Invoke(ann, new object[] { Arm.Longbow });
+        Until(host, both, () => { if (a.Stands.Arm != Arm.Longbow) a.Do("arm"); return a.Stands.Arm == Arm.Longbow; }, 6); Assert.Equal(Arm.Longbow, a.Stands.Arm); Place(host, b, new(a.At.X + 6, a.At.Y)); Until(host, both, () => false, 0.5);
+        // With an empty quiver nothing flies. With one arrow, one does.
+        a.Strike(0); Until(host, both, () => false, 2.5); Assert.Equal(100, bob.Health); typeof(Settler).GetProperty("Arrows")!.SetValue(ann, 2);
+        int arrows = 0, was = bob.Health; Assert.True(Until(host, both, () => { a.Strike(0); if (bob.Health < was) { arrows++; was = bob.Health; } return bob.Health <= 0; }, 20)); Assert.Equal(2, arrows); Assert.Equal(0, ann.Arrows);
+    }
+
+    [Fact]
+    public void AnArrowLodgesSlowsAndLeftUnboundCostsTheLimb()
+    {
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var realm = host.Realm; var gain = typeof(Settler).GetMethod("Gain", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public, new[] { typeof(Arm) })!;
+        gain.Invoke(ann, new object[] { Arm.Bow }); typeof(Settler).GetProperty("Arrows")!.SetValue(ann, 20); for (int i = 0; i < 8 && a.Stands.Arm != Arm.Bow; i++) { var had = a.Stands.Arm; a.Do("arm"); Until(host, both, () => a.Stands.Arm != had, 2); } Until(host, both, () => false, 0.5); Assert.Equal(Arm.Bow, a.Stands.Arm);
+        Place(host, b, new(a.At.X + 6, a.At.Y)); Until(host, both, () => false, 0.5); float pace = b.Stands.Swifter;
+        // One arrow from the short bow hurts little and slows for a few seconds.
+        Assert.True(Until(host, both, () => { a.Strike(0); return bob.Health < 100; }, 6)); Assert.True(bob.Health > 60); Assert.True(Until(host, both, () => b.Stands.Swifter < pace - 0.2f, 2)); Assert.True(Until(host, both, () => b.Stands.Swifter > pace - 0.05f, Duel.SlowedFor + 3));
+        // Enough of them put somebody down with an arrow in them, which bleeds, and after three nights unbound takes the limb.
+        Assert.True(Until(host, both, () => { a.Strike(0); return bob.Health <= 0; }, 30)); Assert.Equal(Wound.Arrow, bob.Sore); Assert.True(bob.Bleeds); Assert.Contains("arrow", realm.BodyInWords(bob));
+        var bleed = typeof(Realm).GetMethod("Bleed", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!; lock (Of<object>(host, "_gate")) for (int i = 0; i < Realm.RotsIn; i++) bleed.Invoke(realm, new object[] { bob });
+        Assert.Equal(1, bob.LostLimbs); Assert.False(bob.Bleeds); Assert.True(realm.Hampered(bob) >= Realm.LimbSlows);
+    }
+
     static void Wear(Settler who, int blows) { typeof(Settler).GetProperty("Armour")!.SetValue(who, (Armour)blows); typeof(Settler).GetProperty("ArmourLeft")!.SetValue(who, blows); }
 
     [Fact]

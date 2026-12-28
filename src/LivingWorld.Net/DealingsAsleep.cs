@@ -14,6 +14,8 @@ sealed partial class Dealings
 
     /// <summary>Players struck down by another within reach, where they lie, and whether they began it against this one. Told by the host.</summary>
     public List<(Settler Who, Point At, bool Fair)> Fallen = new();
+    /// <summary>How much slower they go just now for an arrow that struck them. The host sets it and takes it off again.</summary>
+    public double Slowed;
     /// <summary>The finishing blow is the host's to deal. Returns what to tell whoever gave it. And a word for somebody else who plays.</summary>
     public Func<Settler, string> Finishes = _ => "They are gone."; public Action<Settler, string> TellsThem = (_, _) => { };
     (Settler Who, Point At, bool Fair)? Felled(int id) => id >= 0 && id < _realm.Settlers.Count ? Fallen.Where(f => f.Who == _realm.Settlers[id] && f.Who != Me && Map.Distance(f.At, At) < PersonReach).Select(f => ((Settler, Point, bool)?)f).FirstOrDefault() : null;

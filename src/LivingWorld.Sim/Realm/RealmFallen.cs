@@ -13,16 +13,16 @@ public sealed class Spill
     /// <summary>What state the clothes are in, or nought if there are none.</summary>
     public float Clothes { get; internal set; } internal int Mends;
     /// <summary>The armour stripped from them, and the blows it will still take.</summary>
-    public Armour Armour; public int ArmourLeft;
-    public bool Empty => Armour == Armour.None && Coins == 0 && Blocks == 0 && Clothes <= 0 && Arms.Count == 0 && Keys.Count == 0 && Goods.All(n => n == 0);
+    public Armour Armour; public int ArmourLeft, Arrows;
+    public bool Empty => Armour == Armour.None && Arrows == 0 && Coins == 0 && Blocks == 0 && Clothes <= 0 && Arms.Count == 0 && Keys.Count == 0 && Goods.All(n => n == 0);
     public int Has(Ware w) => Goods[(int)w]; public double Weight { get { double sum = Blocks * Labour.Weight[(int)Stuff.Block]; for (int w = 0; w < Goods.Length; w++) sum += Goods[w] * Callings.Weighs[w]; return sum; } }
 }
 
 public sealed partial class Settler
 {
     static int GearOf(Arm arm) => (int)arm - 1;
-    internal (Arm, float, int) Lose(Arm arm) { int g = GearOf(arm); var was = (arm, _condition[g], _mends[g]); _arms.Remove(arm); _condition[g] = 100; _mends[g] = 0; Version++; return was; }
-    internal void Gain(Arm arm, float condition, int mends) { Gain(arm); _condition[GearOf(arm)] = condition; _mends[GearOf(arm)] = mends; }
+    internal (Arm, float, int) Lose(Arm arm) { if (Upkeep.Of(arm) == null) { _arms.Remove(arm); Version++; return (arm, 100, 0); } int g = GearOf(arm); var was = (arm, _condition[g], _mends[g]); _arms.Remove(arm); _condition[g] = 100; _mends[g] = 0; Version++; return was; }
+    internal void Gain(Arm arm, float condition, int mends) { Gain(arm); if (Upkeep.Of(arm) == null) return; _condition[GearOf(arm)] = condition; _mends[GearOf(arm)] = mends; }
     internal (float Condition, int Mends) Wears(float condition, int mends) { int c = (int)Gear.Clothes; var was = (_condition[c], _mends[c]); _condition[c] = condition; _mends[c] = mends; Version++; return was; }
     internal void Mends(int by) { if (Health is > 0 and < 100) { Health = Math.Min(100, Health + by); Version++; } }
 }
@@ -46,7 +46,7 @@ public sealed partial class Realm
         {
             foreach (int k in who.Keys.ToArray()) if (who.DropKey(k)) s.Keys.Add(k);
             foreach (var arm in Enum.GetValues<Arm>()) if (arm != Arm.None && who.Owns(arm)) { if (who.Unmark(arm) is { } mark) s.Marks.Add(mark); s.Arms.Add(who.Lose(arm)); }
-            (s.Clothes, s.Mends) = who.Wears(0, 0); (s.Armour, s.ArmourLeft) = (who.Armour, who.ArmourLeft); who.Armour = Armour.None; who.ArmourLeft = 0;
+            (s.Clothes, s.Mends) = who.Wears(0, 0); (s.Armour, s.ArmourLeft) = (who.Armour, who.ArmourLeft); who.Armour = Armour.None; who.ArmourLeft = 0; s.Arrows = who.Arrows; who.Arrows = 0;
         }
         if (s.Empty) return null; _spills.Add(s); return s;
     }
@@ -71,6 +71,7 @@ public sealed partial class Realm
         if (s.Coins > 0) { got.Add($"{s.Coins:N0} coins"); who.Pay(s.Coins); s.Coins = 0; }
         if (s.Keys.Count > 0) { got.Add(s.Keys.Count == 1 ? "a key" : $"{s.Keys.Count} keys"); foreach (int k in s.Keys) who.TakeKey(k); s.Keys.Clear(); }
         foreach (var a in s.Arms.ToArray()) if (!who.Owns(a.Arm)) { who.Gain(a.Arm, a.Condition, a.Mends); who.SetMark(a.Arm, Pull(s.Marks, a.Arm)); s.Arms.Remove(a); got.Add(Combat.Of(a.Arm).Name); value += (long)price[(int)Ware.Tool]; }
+        if (s.Arrows > 0) { who.Arrows += s.Arrows; got.Add($"{s.Arrows} arrows"); s.Arrows = 0; }
         if (s.Armour != Armour.None && who.Armour == Armour.None) { who.Armour = s.Armour; who.ArmourLeft = s.ArmourLeft; got.Add(Named(s.Armour)); value += (long)(3 * price[(int)Ware.Tool]); s.Armour = Armour.None; }
         if (s.Clothes > who.Condition(Gear.Clothes)) { who.Wears(s.Clothes, s.Mends); s.Clothes = 0; got.Add("the clothes"); value += (long)price[(int)Ware.Cloth]; }
         for (int w = 0; w < Callings.Wares; w++) if (s.Goods[w] > 0 && who.Take((Ware)w, s.Goods[w]) is > 0 and var n) { s.Goods[w] -= n; got.Add($"{n} {Named((Ware)w)}"); value += (long)(n * price[w]); }
