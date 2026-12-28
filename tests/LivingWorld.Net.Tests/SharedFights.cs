@@ -157,7 +157,7 @@ public class SharedFights
     {
         var (host, a, b, both, _, bob) = Pair(); using var h = host; using var x = a; using var y = b; typeof(Settler).GetMethod("Gain", BindingFlags.NonPublic | BindingFlags.Instance, new[] { typeof(Arm) })!.Invoke(bob, new object[] { Arm.SwordAndShield });
         b.Do("arm"); Assert.True(Until(host, both, () => b.Stands.Arm == Arm.SwordAndShield)); b.Guard(true); b.Stand(b.At, 0, (float)Math.PI, Gait.Stand);
-        Assert.True(Until(host, both, () => Mate(host, a, b)?.Does == Does.Guard)); a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3)); Assert.Equal(100 - (int)Math.Round(27 * Duel.PersonTakes * Combat.ShieldLets), bob.Health);
+        Assert.True(Until(host, both, () => Mate(host, a, b)?.Does == Does.Guard)); a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3)); Assert.Equal(100 - (int)Math.Round(27 * Duel.PersonTakes * Combat.ShieldLets), bob.Health); Until(host, both, () => false, 1); Assert.True(Until(host, both, () => Mate(host, a, b)?.Does == Does.Stand, 14)); b.Guard(false); Assert.True(Until(host, both, () => b.Body.Breath > 0.5, 6));       // held up, it wears its holder out
     }
 
     [Theory, InlineData(Falls.Everything), InlineData(Falls.Goods), InlineData(Falls.Nothing)]

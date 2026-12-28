@@ -58,14 +58,14 @@ public sealed partial class Realm
         who.Practise(who.Armour == Armour.Padded ? Job.Tailor : Job.Smith, Mastery.PerFind * blows); who.Touch(); return $"You mend {Named(who.Armour)}. It will take {who.ArmourLeft} {(who.ArmourLeft == 1 ? "blow" : "blows")} again.";
     }
     /// <summary>What put them down leaves its own wound. A cut bleeds until it is bound; a break lasts longer and wants a splint.</summary>
-    void Wounds(Settler who, Wound kind) { who.Sore = kind; who.Bleeds = kind is Wound.Cut or Wound.Arrow; who.BledNights = 0; who.Splinted = false; if (kind == Wound.Break) who.WoundedUntil = Day + BreakDays; }
+    void Wounds(Settler who, Wound kind) { bool bled = who.Bleeds; who.Sore = kind; who.Bleeds = bled || kind is Wound.Cut or Wound.Arrow; if (!bled) who.BledNights = 0; who.Splinted = false; if (kind == Wound.Break) who.WoundedUntil = Day + BreakDays; }
     /// <summary>A night with a wound still open: it takes strength, and unhelped it kills.</summary>
     void Bleed(Settler who)
     {
         if (WoundLeft(who) <= 0) { who.Sore = Wound.None; who.Bleeds = false; who.BledNights = 0; return; } if (!who.Bleeds) return;
         // Left that long, the limb is lost and the bleeding ends with it.
         if (++who.BledNights >= RotsIn && who.LostLimbs < LimbsToLose) { who.LostLimbs++; who.Bleeds = false; who.BledNights = 0; who.Sore = Wound.Cut; who.Touch(); return; }
-        if (who.Health <= 20) Edge(who, "a wound that was left to bleed"); who.Weaken(20, 10);
+        if (who.Health <= 20) { Edge(who, "a wound that was left to bleed"); if (DeathIsFinal) return; } who.Weaken(20, 10);
     }
     /// <summary>How much slower they go for what is on them and in them.</summary>
     public double Hampered(Settler who) => Slows(who.Armour) + LimbSlows * who.LostLimbs + (WoundLeft(who) <= 0 ? 0 : who.Sore == Wound.Break && !who.Splinted || who.Sore == Wound.Arrow && who.Bleeds ? BreakSlows : WoundSlows);

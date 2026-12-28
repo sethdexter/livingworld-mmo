@@ -294,6 +294,8 @@ public sealed class Fray
     /// <summary>How much harder than usual a blow lands that this fight did not see land, because of an opening. The opening is used up by it.</summary>
     public double Opened() { double by = _opening > 0 ? Combat.OpeningHarm : 1; _opening = 0; return by; }
     /// <summary>What a blow with this takes out of them.</summary>
+    /// <summary>Something other than a blow or a spring takes their breath, and none comes back for a moment.</summary>
+    public void Tire(double breath) { Breath = Math.Max(0, Breath - breath); _restIn = Combat.BreathAfter; }
     public double Costs(Arm arm) => Combat.BlowBreath * Combat.Of(arm).Seconds * Mastery.Breath(_who.ArmSkill(arm));
     void Breathe(double seconds)
     {
