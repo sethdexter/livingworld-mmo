@@ -205,9 +205,11 @@ public sealed partial class Host
         if (soul >= 0) { Beats(g, soul, stood, turned, with); return; }
         if (hit == null) { if (!young) StrikesAsleep(g, toward, with); return; } with = with with { Harm = (int)Math.Round(with.Harm * g.Brawl.Fray.Opened()) }; g.Deals.Me.Practise(with.Arm, Mastery.PerBlow); Landed(g, with.Harm);
         if (troll >= 0) { if (hit.Brawl.Fray.Meddle(troll, with, -1) is { What: FrayNews.FoeKilled } n) Slain(g, n.Foe, n.At, n.Facing); return; }
-        var v = hit.Brawl; bool front = Math.Abs(Turn(hit.Facing, Math.Atan2(g.At.Y - hit.At.Y, g.At.X - hit.At.X))) <= Combat.ShieldArc, parried = front && Parries(hit), caught = front && Shielded(hit);
+        // Whoever lay down to sleep sees nothing coming, and the blow wakes them.
+        bool slept = hit.Deals.Me.RestsFrom > 0; if (slept) hit.Deals.Roused("A blow wakes you.");
+        var v = hit.Brawl; bool front = !slept && Math.Abs(Turn(hit.Facing, Math.Atan2(g.At.Y - hit.At.Y, g.At.X - hit.At.X))) <= Combat.ShieldArc, parried = front && Parries(hit), caught = front && Shielded(hit);
         // A blow from where they could not see it coming, from somebody they were not fighting, puts them down at once. Armour that takes it saves them.
-        bool unseen = !front && !caught && Math.Abs(Turn(hit.Facing, Math.Atan2(g.At.Y - hit.At.Y, g.At.X - hit.At.X))) > Justice.SightArc && !Recently(g.Deals.Me, hit.Deals.Me) && !Recently(hit.Deals.Me, g.Deals.Me) && g.Deals.Stirs != Stir.Loud && with.Arm is not (Arm.Bow or Arm.Longbow);
+        bool unseen = !front && !caught && (slept || Math.Abs(Turn(hit.Facing, Math.Atan2(g.At.Y - hit.At.Y, g.At.X - hit.At.X))) > Justice.SightArc) && !Recently(g.Deals.Me, hit.Deals.Me) && !Recently(hit.Deals.Me, g.Deals.Me) && g.Deals.Stirs != Stir.Loud && with.Arm is not (Arm.Bow or Arm.Longbow);
         if (parried) { Tell(hit, Blow.Caught); hit.Deals.Say("You turn it aside."); g.Deals.Say("They turn it aside."); return; }
         int harm = Math.Max(1, (int)Math.Round(with.Harm * Duel.PersonTakes * (caught ? Combat.ShieldLets : 1))); var me = g.Deals.Me; var them = hit.Deals.Me;
         // Whoever strikes first does wrong, whether or not anybody dies of it. Whoever strikes back does not, nor is every blow of one fight another wrong.

@@ -73,14 +73,22 @@ public partial class Rig : Node3D
     /// <summary>Cut straight to a view.</summary>
     public void Jump(Vector3 to, float dist, float yaw, bool tactical)
     {
-        Goal = _target = to; GoalDist = Dist = dist; Yaw = yaw; Tactical = tactical; _pitch = tactical ? 78 : 50;
+        Goal = _target = to; GoalDist = Dist = dist; Yaw = yaw; Tactical = tactical; _pitch = tactical ? 78 : 50; Shoulder = false; _near = 0;
         Place();
     }
 
     /// <summary>How far back the camera may go, and how far its goal may wander: least x, most x, least z, most z.</summary>
     public float MaxDist = 9000;
     public Vector4 Bounds = new(-6000, 9500, -15000, 6000);
-    public void Zoom(float factor) => GoalDist = Mathf.Clamp(GoalDist * factor, OnFoot ? 9 : 22, OnFoot ? 160 : MaxDist);
+    /// <summary>The view from behind the shoulder, which the wheel comes down to on foot once the angled view is at its nearest. A trial.</summary>
+    public bool Shoulder; float _near;
+    const float ShoulderBack = 2.8f;
+    public void Zoom(float factor)
+    {
+        if (Shoulder) { if (factor > 1) Shoulder = false; return; }
+        if (OnFoot && factor < 1 && GoalDist <= 9.01f) { Shoulder = true; return; }
+        GoalDist = Mathf.Clamp(GoalDist * factor, OnFoot ? 9 : 22, OnFoot ? 160 : MaxDist);
+    }
 
     public void Pan(Vector2 screen)
     {
@@ -104,8 +112,10 @@ public partial class Rig : Node3D
 
         float ease = 1 - Mathf.Exp(-8 * dt);
         _target = _target.Lerp(Goal, ease);
-        Dist = Mathf.Lerp(Dist, GoalDist, ease);
-        _pitch = Mathf.Lerp(_pitch, Tactical ? 78 : 50, ease);
+        if (!OnFoot) Shoulder = false;
+        Dist = Mathf.Lerp(Dist, Shoulder ? ShoulderBack : GoalDist, ease);
+        _pitch = Mathf.Lerp(_pitch, Shoulder ? 10 : Tactical ? 78 : 50, ease);
+        _near = Mathf.Lerp(_near, Shoulder ? 1 : 0, ease);
         Place();
     }
 
@@ -116,11 +126,19 @@ public partial class Rig : Node3D
     {
         float pitch = Mathf.DegToRad(_pitch);
         var back = new Vector3(Mathf.Sin(Yaw) * Mathf.Cos(pitch), Mathf.Sin(pitch), Mathf.Cos(Yaw) * Mathf.Cos(pitch));
-        Cam.Position = _target + back * Dist;
+        // Behind the shoulder the eye sits above and to the right of whoever is followed, and comes forward rather than look through a wall.
+        var eye = _target + (Vector3.Up * 0.5f + new Vector3(Mathf.Cos(Yaw), 0, -Mathf.Sin(Yaw)) * 0.55f) * _near; float dist = Dist;
+        if (_near > 0.5f && IsInsideTree())
+        {
+            var ray = PhysicsRayQueryParameters3D.Create(eye, eye + back * (Dist + 0.3f)); ray.CollisionMask = Kit.WallLayer;
+            if (GetWorld3D().DirectSpaceState.IntersectRay(ray) is { Count: > 0 } met) dist = Mathf.Max(0.3f, eye.DistanceTo((Vector3)met["position"]) - 0.3f);
+        }
+        Cam.Position = eye + back * dist;
         Cam.Basis = Basis.LookingAt(-back, Vector3.Up);
-        Cam.Near = Mathf.Max(0.5f, Dist * 0.08f);
+        Cam.Fov = Mathf.Lerp(28, 58, _near);
+        Cam.Near = Mathf.Lerp(Mathf.Max(0.5f, Dist * 0.08f), 0.1f, _near);
         Cam.Far = Dist * 7 + 4000;
-        _env.FogDensity = 0.08f / Dist;
+        _env.FogDensity = 0.08f / Mathf.Max(Dist, 40 * _near);
         _sun.DirectionalShadowMaxDistance = Mathf.Clamp(Dist * 2.6f, 120, 6000);
         _sun.ShadowEnabled = Dist < 3200;
         float box = Mathf.Clamp(Dist / 110f, 0.3f, 6);

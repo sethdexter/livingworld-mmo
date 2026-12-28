@@ -144,7 +144,7 @@ public sealed partial class Realm
     public void Outfit(Settler who) { who.Gain(Arm.Bow); who.Gain(Arm.Longbow); who.Arrows += 24; PutOn(who, Armour.Mail, 0); who.Take(Ware.Cloth, 3); who.Doses++; who.Touch(); }
 
     /// <summary>Whether this guard keeps the night watch these days and sleeps by day: two in five do, by turns of six days.</summary>
-    public bool NightWatch(Soul p, int day) => p.Doing == Doing.Work && p.Acting == Job.Guard && Own(p.Seed, day / 6, 89) < 0.4;
+    public bool NightWatch(Soul p, int day) => p.Doing == Doing.Work && p.Acting == Job.Guard && Own(p.Seed, day / 6, 89) < 0.4 && Places[Families[p.Family].Place].Families.Sum(i => Families[i].Members.Count(k => Souls[k] is { Alive: true, Calling: Job.Guard })) > 1;
 
     /// <summary>Where a guard of a place afraid of strangers stands post: on the road to one of its two nearest neighbours, just past the last houses, looking out. Null where nobody fears strangers or no road leads anywhere.</summary>
     public (Point At, Point Looks)? PostOf(Settlement s, int guard)
