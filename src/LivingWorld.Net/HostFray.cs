@@ -41,6 +41,8 @@ public static class Duel
     public const double Tied = 180;
     /// <summary>How long somebody creeping is looked at before they are asked who is there, and before they are called out; how near a watcher keeps them in view; and how long unseen before it is let go.</summary>
     public const double AsksAfter = 3, CallsAfter = 8, KeepsWatch = 12, LooksAway = 20;
+    /// <summary>How far off a guard hears somebody call out, and how long they stay to look.</summary>
+    public const double GuardHears = 40, GuardLooks = 45;
     /// <summary>Real seconds in the stocks for each day of gaol: nobody sits in front of a black screen for hours.</summary>
     public const double StocksADay = 30;
 }
@@ -49,7 +51,7 @@ public static class Duel
 public sealed partial class Host
 {
     /// <summary>A guard of the land who is after a player.</summary>
-    sealed class Chaser { public Point At; public double Facing; public List<Point> Round = new(); public double Looked = -9, ReelsUntil; public bool Struck, Knew; }
+    sealed class Chaser { public Point At; public double Facing; public List<Point> Round = new(); public double Looked = -9, ReelsUntil; public bool Struck, Knew; /* Only come to look, at Goal until Until; Asked once there. */ public bool Looks, Asked; public Point Goal; public double Until; }
     /// <summary>Somebody of the land who has had enough of a player's blows, and gives them back. Struck says whether it was they who were hit.</summary>
     sealed class Rival { public Chaser Goes = new(); public Look Look; public Job Job; public AllyDoing Doing; public double Clock, Since, Toward, Rests = 1.4; public bool Landed; public Arm Arm = Arm.Axe; }
     sealed class Brawl
@@ -490,6 +492,13 @@ public sealed partial class Host
     {
         foreach (var (id, c) in g.Brawl.Chasers.ToArray())
         {
+            // A guard who only came to look goes to where the shout was, asks, and goes back to their round. If it is somebody they are looking for, they come for them.
+            if (c.Looks)
+            {
+                if (_time > c.Until) { g.Brawl.Chasers.Remove(id); continue; }
+                if (Map.Distance(c.At, g.At) < Justice.GuardKnowsAt && Realm.LookedFor(g.Deals.Me, Realm.Families[Realm.Souls[id].Family].Place)) { c.Looks = false; c.Knew = true; g.Deals.Say("A guard knows you, and is coming."); }
+                else { if (Map.Distance(c.At, c.Goal) > 2) Follows(c, c.Goal, GuardPace, delta); else if (!c.Asked) { c.Asked = true; Says(id, c.At, "What's going on here?", 1); } Stays(id, c.At, c.Facing); continue; }
+            }
             // They have paid, or it is settled some other way: whoever only came for that goes back to their round.
             if (c is { Knew: true, Struck: false } && !Realm.LookedFor(g.Deals.Me, Realm.Families[Realm.Souls[id].Family].Place)) { g.Brawl.Chasers.Remove(id); continue; }
             double far = Map.Distance(c.At, g.At); if (far > LosesThem) { g.Brawl.Chasers.Remove(id); if (g.Brawl.Chasers.Count == 0) g.Deals.Say("You have lost them, for now."); continue; }

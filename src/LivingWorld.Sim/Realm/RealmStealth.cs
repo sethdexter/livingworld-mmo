@@ -33,4 +33,26 @@ public sealed partial class Realm
         uint chance = unchecked((uint)(Day * 73856093) ^ (uint)(_settlers.IndexOf(by) * 19349663) ^ (uint)(by.Liftings * 83492791)) % 100; bool fumbled = chance < Math.Max(FumblesAtLeast, FumblesAtFirst - FumblesLess * by.Liftings); by.Liftings++; if (hour >= 0) by.LiftedHour = hour + 1; by.Touch();
         if (fumbled || from.Coins <= 0) return (0, fumbled); long take = Math.Min(from.Coins, Math.Clamp(from.Coins / 10, 3, LiftsAtMost)); from.Pay(-take); by.Pay(take); return (take, false);
     }
+
+    /// <summary>How likely a deed nobody saw leaves something to know the doer by, in a hundred: at first, less for each purse lifted and lock worked before, and at least.</summary>
+    public const int ClueAtFirst = 60, ClueLess = 5, ClueAtLeast = 15;
+    public static int ClueChance(int practice) => Math.Max(ClueAtLeast, ClueAtFirst - ClueLess * practice);
+    /// <summary>How many deeds nobody saw have left a clue that was found.</summary>
+    public int CluesFound { get; private set; }
+    /// <summary>
+    /// The morning after, a place with a guard looks over what was done there unseen. A thread on a nail, a footprint, a dropped button:
+    /// with something of the kind the guards are told of somebody dressed as the doer was, just as if one had seen it. Other clothes shed
+    /// it like any description. A practised hand leaves less behind.
+    /// shortcut: the clue is a description and nothing to pick up, and only the place's own guard reads it; make it a thing others can find when detectives are built.
+    /// </summary>
+    void Clues()
+    {
+        for (int n = 0; n < _wrongs.Count; n++)
+        {
+            var c = _wrongs[n]; if (c.Searched || c.Settled || c.Day >= Day || c.Witnesses.Count > 0 || c.Told.Count > 0) continue; c.Searched = true;
+            if (Places[c.Place].Market.Hands[(int)Job.Guard] <= 0) continue;
+            uint dice = unchecked((uint)(c.Day * 2246822519u) ^ (uint)(_settlers.IndexOf(c.By) * 3266489917u) ^ (uint)((c.Victim + 7) * 668265263)) % 100;
+            if (dice < ClueChance(c.By.Liftings + c.By.Pickings)) { c.Clue = true; c.Told.Add(c.Place); CluesFound++; c.By.Touch(); }
+        }
+    }
 }

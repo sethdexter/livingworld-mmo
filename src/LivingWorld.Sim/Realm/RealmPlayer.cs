@@ -69,6 +69,8 @@ public sealed class Wrong
     /// more. It is only still remembered where people of the land saw it themselves: that is their village's matter, and its own fine stands.
     /// </summary>
     public bool Forgiven { get; internal set; }
+    /// <summary>Whether the place has looked over what nobody saw done, and whether that turned up something to know the doer by.</summary>
+    public bool Searched { get; internal set; } public bool Clue { get; internal set; }
     public long Fine => Justice.Fine[(int)Kind] + (Forgiven ? 0 : 2 * Value);
 }
 

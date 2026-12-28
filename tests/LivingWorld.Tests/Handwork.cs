@@ -112,6 +112,22 @@ public class TheEdgeOfDeath
     }
 }
 
+public class CluesLeftBehind
+{
+    /// <summary>What nobody saw is looked over the morning after where there is a guard, and some of it leaves a description behind that other clothes shed.</summary>
+    [Fact]
+    public void AnUnseenDeedMayLeaveADescriptionWhereThereIsAGuard()
+    {
+        var frames = new RealmFrames(new Realm(new RealmOptions { Seed = 3, Trolls = false })); frames.Skip(World.DaysPerYear * 24 * 3 + 12); var r = frames.Realm; var thief = r.Settle(0);
+        int place = r.Places.First(s => s.Living && s.Families.Sum(f => r.Families[f].Members.Count) > 14).Id; var guard = r.Souls.First(p => p is { Alive: true, Clan: < 0, Family: >= 0 } && r.Families[p.Family].Place == place && p.Years(r.Day) > 20);
+        var calling = typeof(Soul).GetMember("Calling")[0]; if (calling is System.Reflection.PropertyInfo prop) prop.SetValue(guard, Job.Guard); else ((System.Reflection.FieldInfo)calling).SetValue(guard, Job.Guard); var victims = r.Souls.Where(p => p is { Alive: true, Clan: < 0, Family: >= 0 } && p.Calling != Job.Guard && r.Families[p.Family].Place == place).Take(12).ToList();
+        var wronged = typeof(Realm).GetMethods(System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).First(m => m.Name == "Wronged" && m.GetParameters() is { Length: 7 } ps && ps[2].ParameterType == typeof(int));
+        foreach (var v in victims) wronged.Invoke(r, new object[] { CrimeKind.Theft, thief, v.Id, 10L, 0L, 1, new List<int>() }); Assert.Equal((0, 0), r.SoughtIn(thief)); r.StepDay(); r.StepDay(); Assert.True(r.Places[place].Market.Hands[(int)Job.Guard] > 0, "no guard");
+        var mine = r.Wrongs.Where(c => c.By == thief).ToList(); Assert.All(mine, c => Assert.True(c.Searched)); Assert.InRange(mine.Count(c => c.Clue), 1, victims.Count - 1); Assert.Equal(mine.Count(c => c.Clue), r.CluesFound);
+        Assert.Equal((0, 1), r.SoughtIn(thief)); thief.Take(Ware.Clothes, 1); r.ChangeClothes(thief); Assert.Equal((0, 0), r.SoughtIn(thief)); Assert.True(Realm.ClueChance(20) < Realm.ClueChance(0));
+    }
+}
+
 public class SightAndHearing
 {
     /// <summary>Somebody out of doors sees what is in front of them and only hears what is behind; going low and slow is heard from less far, running from farther.</summary>

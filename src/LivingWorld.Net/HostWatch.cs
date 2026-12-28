@@ -29,11 +29,16 @@ public sealed partial class Host
                 if (creeps && (_frames.Notices(in w, _part, g.At, _now.Hour, Stir.Soft) || k != null && Map.Distance(at, g.At) <= Duel.KeepsWatch && !_frames.WallBetween(at, g.At))) { if (k == null) _watch[key] = k = new() { Since = _time }; k.Seen = _time; k.At = g.At; }
                 if (k == null || _time > k.Seen + Duel.LooksAway) continue; if (!moving) _turned[w.Id] = k.At; if (k.Step == 2) wary.Add(w.Id);
                 if (k.Step == 0 && k.Seen >= k.Since + Duel.AsksAfter) { k.Step = 1; Says(w.Id, at, "Who's there?", 1); }
-                else if (k.Step == 1 && k.Seen >= k.Since + Duel.CallsAfter) { k.Step = 2; wary.Add(w.Id); Says(w.Id, at, "You there! What are you creeping about for?", 2); }
+                else if (k.Step == 1 && k.Seen >= k.Since + Duel.CallsAfter) { k.Step = 2; wary.Add(w.Id); Says(w.Id, at, "You there! What are you creeping about for?", 2); Fetches(g, at, k.At); }
             }
             g.Deals.Watched = wary;
         }
         foreach (var gone in _watch.Where(x => _time > x.Value.Seen + Duel.LooksAway).Select(x => x.Key).ToList()) _watch.Remove(gone);
+    }
+    /// <summary>Guards in earshot of a shout come over to look at where the trouble was seen.</summary>
+    void Fetches(Guest g, Point shout, Point seen)
+    {
+        for (int j = 0; j < _now.Count; j++) { ref readonly var w = ref _now.Walkers[j]; if (w.Look == Look.Guard && _frames.Realm.Souls[w.Id].Alive && !Loose(w.Id) && w.At(_part, out var from, out _, out _) && Map.Distance(from, shout) <= Duel.GuardHears) g.Brawl.Chasers[w.Id] = new() { At = from, Looks = true, Goal = seen, Until = _time + Duel.GuardLooks }; }
     }
     /// <summary>One of the land says a thing aloud, to whoever is near enough and has them in view.</summary>
     void Says(int soul, Point at, string text, byte loud)
