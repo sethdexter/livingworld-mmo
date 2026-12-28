@@ -48,6 +48,8 @@ sealed partial class Dealings
             rows.Add(new("[color=#998c75]If you leave it, somebody in the village has the use of it.[/color]", ("leaveshop", "Leave it for good", true))); return;
         }
         if (_realm.PlaceAt(at) is { } here && _realm.Terms(me, here.Id, Talk.Benches, at) is { Count: > 0 } idle) rows.Add(new($"There is gear standing idle in {here.Name}: a day at somebody's bench{(idle.Exists(t => t.Id.StartsWith("kit")) ? ", or a kit for good" : "")}.", ("benches", "Ask about it", true)));
+        // What others have left half made on their benches here lies in plain sight.
+        foreach (var s in _realm.PiecesLying(me, at)) rows.Add(new($"A half-made {s.Piece!.Of.Name} lies on {(_realm.PersonOf(s)?.Name ?? "somebody")}'s bench.", new Knob($"hwtake:{_realm.Settlers.ToList().IndexOf(s)}", "Take it", me.Piece == null)));
         foreach (var y in _realm.Benches.Where(b => b.Keeper == me)) rows.Add(new($"You have {(y.Lent >= 0 ? "the use of " : y.Gear.Ready ? "" : "the beginnings of ")}{Callings.Of(y.Job)!.KitName} in {_realm.Places[y.Place].Name}, {Map.Distance(y.At, at):N0} m from here."));
         string? no = _realm.NoShop(me, at); if (no != null) { rows.Add(new($"[color=#998c75]{no}[/color]")); return; }
         rows.Add(new("There is room for a workshop here. You can build your own gear."));
@@ -78,8 +80,9 @@ sealed partial class Dealings
             case "beginshop": return _realm.BeginShop(me, at, (Job)N(1)) is { } b ? Realm.Lacks(b).Count == 0 ? "Everything is here. Now it has to be put together." : "The spot is yours. What you had with you is laid down." : "There is no room for it here.";
             case "callguild": { var (made, would, craft) = _realm.CallGuild(me, at); return made != null ? $"{would} of the {craft} families will keep a chest with you. The guild begins." : craft == 0 ? "Nobody else here follows the craft." : $"{(would == 0 ? "None" : $"Only {would}")} of the {craft} families would join. It takes three with you, and each has to be better off for it."; }
             case "hwbegin": return N(1) >= 0 && N(1) < Realm.Handworks.Length ? _realm.BeginHandwork(me, at, Realm.Handworks[N(1)], _clock) : "There is no such thing.";
-            case "hwfire": return _realm.ToFire(me, N(1) == 1, _clock);
-            case "hwhit": return _realm.StrikePiece(me, N(1), N(2), _clock);
+            case "hwfire": return _realm.ToFire(me, at, N(1) == 1, _clock);
+            case "hwhit": return _realm.StrikePiece(me, at, N(1), N(2), _clock);
+            case "hwtake": { if (N(1) < 0 || N(1) >= _realm.Settlers.Count) return ""; var (said, value) = _realm.TakePiece(me, _realm.Settlers[N(1)], at, _clock); return value > 0 ? said + " " + _realm.Wronged(CrimeKind.Theft, me, _realm.Settlers[N(1)], at, value, Saw()).Say : said; }
             case "hwdone": return _realm.FinishPiece(me, at, _clock);
             case "atwork": Open(""); Begin(Busy.Craft, _clock, SpellSeconds); return "";
             case "layby": { int n = 0; if (x != null) foreach (var (w, _) in Callings.Of(x.Job)!.Takes) n += _realm.LayBy(me, at, w, me.Has(w)); return n > 0 ? "It lies by the bench." : "You have nothing for it with you."; }

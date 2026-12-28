@@ -15,6 +15,8 @@ public sealed record Handwork(string Name, Job Craft, bool Hot, (Ware W, int N)[
 public sealed class Workpiece
 {
     public required Handwork Of { get; init; } public double[] Done = Array.Empty<double>(); public double Heat, At; public bool InFire; public float Flaw; public int Blows;
+    /// <summary>The bench it lies on, for anybody who comes by to see and to take. One that was taken is carried until it is worked again.</summary>
+    public Point Where; public bool Carried;
 }
 
 public sealed partial class Settler
@@ -52,7 +54,7 @@ public sealed partial class Realm
     public string? WhyNoHandwork(Settler who, Point at, Handwork h)
     {
         if (ShopAt(who, at) is not { } x || x.Job != h.Craft || !x.Gear.Ready) return $"That wants {Callings.Of(h.Craft)!.KitName} of your own, and you at it.";
-        if (who.Piece != null) return "You have a piece on the bench already."; if (h.Makes != Arm.None && who.Owns(h.Makes)) return "You have one already.";
+        if (who.Piece != null) return who.Piece.Carried ? "You carry a half-made piece. Work it or finish it first." : "You have a piece on a bench already."; if (h.Makes != Arm.None && who.Owns(h.Makes)) return "You have one already.";
         if (who.Has(Ware.Tool) < 1) return "You need a tool."; foreach (var (w, n) in h.Takes) if (who.Has(w) < n) return $"It takes {string.Join(" and ", h.Takes.Select(t => Counted(t.N, t.W)))}, and you carry {Counted(who.Has(w), w)}.";
         return null;
     }
@@ -60,17 +62,29 @@ public sealed partial class Realm
     public string BeginHandwork(Settler who, Point at, Handwork h, double now)
     {
         if (WhyNoHandwork(who, at, h) is { } no) return no; foreach (var (w, n) in h.Takes) who.Spend(w, n);
-        who.Piece = new Workpiece { Of = h, Done = new double[h.Parts.Length], At = now, InFire = h.Hot }; who.Touch(); return h.Hot ? "The iron is in the fire. Watch its colour." : "The stock lies on the bench.";
+        who.Piece = new Workpiece { Of = h, Done = new double[h.Parts.Length], At = now, InFire = h.Hot, Where = at }; who.Touch(); return h.Hot ? "The iron is in the fire. Watch its colour." : "The stock lies on the bench.";
+    }
+    /// <summary>Whether they stand at a bench of their own that this piece can be worked at. A piece that was carried there lies on it from now on.</summary>
+    bool AtItsBench(Settler who, Point at, Workpiece p) { if (ShopAt(who, at) is not { } x || x.Job != p.Of.Craft || !x.Gear.Ready) return false; p.Where = x.At; p.Carried = false; return true; }
+    const string NotHere = "That wants your own bench for it, and you at it.";
+    /// <summary>The half-made things that lie on other people's benches here, for anybody to see.</summary>
+    public IEnumerable<Settler> PiecesLying(Settler who, Point at) => _settlers.Where(s => s != who && s.Piece is { Carried: false } p && Map.Distance(p.Where, at) <= AtTheBench);
+    /// <summary>Lifts somebody's half-made piece off their bench. It is theirs, so it is a theft; the taker can finish it at a bench of their own.</summary>
+    public (string Said, long Value) TakePiece(Settler who, Settler from, Point at, double now)
+    {
+        if (from.Piece is not { Carried: false } p || Map.Distance(p.Where, at) > AtTheBench) return ("There is nothing lying there.", 0); if (who.Piece != null) return ("You have a piece of your own on a bench.", 0);
+        Warm(p, now); p.InFire = false; p.Carried = true; from.Piece = null; who.Piece = p; from.Touch(); who.Touch(); var price = Nearest(at).Market.Price;
+        return ($"You lift the half-made {p.Of.Name} off the bench.", (long)p.Of.Takes.Sum(t => t.N * price[(int)t.W]));
     }
     /// <summary>Into the fire, or out of it on to the bench.</summary>
-    public string ToFire(Settler who, bool into, double now)
+    public string ToFire(Settler who, Point at, bool into, double now)
     {
-        if (who.Piece is not { Of.Hot: true } p) return "You have nothing to heat."; Warm(p, now); p.InFire = into; who.Touch(); return into ? "It goes back in the fire." : "You draw it out on to the anvil.";
+        if (who.Piece is not { Of.Hot: true } p) return "You have nothing to heat."; if (!AtItsBench(who, at, p)) return NotHere; Warm(p, now); p.InFire = into; who.Touch(); return into ? "It goes back in the fire." : "You draw it out on to the anvil.";
     }
     /// <summary>One blow: on which part, and how hard (1 lightly, 2 firmly, 3 with all they have). What it does depends on how hot the piece is.</summary>
-    public string StrikePiece(Settler who, int part, int force, double now)
+    public string StrikePiece(Settler who, Point at, int part, int force, double now)
     {
-        if (who.Piece is not { } p || part < 0 || part >= p.Done.Length) return "You have nothing on the bench."; Warm(p, now); if (p.InFire) return "It is in the fire.";
+        if (who.Piece is not { } p || part < 0 || part >= p.Done.Length) return "You have nothing on the bench."; if (!AtItsBench(who, at, p)) return NotHere; Warm(p, now); if (p.InFire) return "It is in the fire.";
         force = Math.Clamp(force, 1, 3); double sure = Sure(who, p.Of.Craft), low = 0.5 - 0.1 * sure, needs = p.Of.Parts[part].Needs; string said;
         if (p.Of.Hot && p.Heat < low) { p.Done[part] += 0.3 * force; if (force == 3) { p.Flaw = Math.Min(1, p.Flaw + 0.12f); said = "It rings dull. Struck that hard and that cold, something in it gives."; } else said = "It rings dull and barely moves. It wants the fire."; }
         else if (p.Of.Hot && p.Heat > Scorches) { p.Done[part] += force; p.Flaw = Math.Min(1, p.Flaw + 0.06f); said = "It spits sparks under the hammer. It is burning."; }
@@ -91,7 +105,7 @@ public sealed partial class Realm
     /// <summary>Done with it: quenched if it was worked hot. Whatever is short, and a quench at the wrong heat, stay in it for good.</summary>
     public string FinishPiece(Settler who, Point at, double now)
     {
-        if (who.Piece is not { } p) return "You have nothing on the bench."; Warm(p, now); if (p.InFire) return "It is in the fire."; var h = p.Of; double sure = Sure(who, h.Craft), need = 0, lacks = 0;
+        if (who.Piece is not { } p) return "You have nothing on the bench."; if (!AtItsBench(who, at, p)) return NotHere; Warm(p, now); if (p.InFire) return "It is in the fire."; var h = p.Of; double sure = Sure(who, h.Craft), need = 0, lacks = 0;
         for (int i = 0; i < p.Done.Length; i++) { need += h.Parts[i].Needs; lacks += Math.Max(0, h.Parts[i].Needs - p.Done[i]); }
         if (lacks / need > 0.5) return "It is nowhere near a shape yet."; float flaw = p.Flaw + (float)(0.8 * lacks / need);
         if (h.Hot) flaw += (float)(1.5 * Math.Max(0, Math.Abs(p.Heat - RightToQuench) - 0.05 - 0.1 * sure));
