@@ -69,7 +69,7 @@ public sealed partial class Host
     double _owed, _aboutAt, _chaseAt; int _spillDay = -1;
 
     static double Turn(double from, double to) { double d = (to - from) % (2 * Math.PI); return d > Math.PI ? d - 2 * Math.PI : d < -Math.PI ? d + 2 * Math.PI : d; }
-    static bool Ahead(Point from, double toward, Point to, double reach, double arc) { double d = Map.Distance(from, to); return d <= reach && (d < 0.5 || Math.Abs(Turn(toward, Math.Atan2(to.Y - from.Y, to.X - from.X))) <= arc); }
+    internal static bool Ahead(Point from, double toward, Point to, double reach, double arc) { double d = Map.Distance(from, to); return d <= reach && (d < 0.5 || Math.Abs(Turn(toward, Math.Atan2(to.Y - from.Y, to.X - from.X))) <= arc); }
 
     // ---- what stands in the way ----
 

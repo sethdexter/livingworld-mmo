@@ -16,7 +16,8 @@ public class SharedDealings
         public void Wait(Dealings d, double s) { _now += s; d.Goes(_now); }
         public Sheet? Do(Dealings d, string what) { d.Do(what, _now); return d.Write(); }
         /// <summary>Puts somebody at a family's door and opens the page there, past anybody who stands nearer.</summary>
-        public Sheet? Call(Dealings d, Family f) { d.At = f.Home!.Pitch.Door; d.Do("close", _now); var p = Do(d, "use"); if (p != null && p.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Id == $"trade:{f.Id}") is { Can: true } k2) p = Do(d, k2.Id); return p != null && p.Title.Contains(Realm.NameOf(f) + " family") ? p : null; }
+        public static void AtDoor(Dealings d, House h) { d.At = h.Pitch.Door; d.Facing = Math.Atan2(h.Pitch.Middle.Y - d.At.Y, h.Pitch.Middle.X - d.At.X); }
+        public Sheet? Call(Dealings d, Family f) { AtDoor(d, f.Home!); d.Do("close", _now); var p = Do(d, "use"); if (p != null && p.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Id == $"trade:{f.Id}") is { Can: true } k2) p = Do(d, k2.Id); return p != null && p.Title.Contains(Realm.NameOf(f) + " family") ? p : null; }
         public void Shake(Dealings d) => Do(d, $"shake:{d.Write()!.Box!.Stamp}");
         /// <summary>Picks one thing in the box that is open, and agrees to it.</summary>
         public Sheet? Agree(Dealings d, string id) { if (Do(d, $"want:{id}")?.Box is { } b) Do(d, $"shake:{b.Stamp}"); return d.Write(); }
@@ -25,12 +26,26 @@ public class SharedDealings
         /// <summary>Has somebody ask what is wanted in a place, at a door there: whoever knocks has somebody to speak to, as they have wherever anybody stands about.</summary>
         public Sheet? Ask(Dealings d, int place)
         {
-            foreach (var f in Housed.Where(f => f.Place == place)) { d.At = f.Home!.Pitch.Door; d.Do("close", _now); if (Find(Do(d, "use"), k => k.Id == "jobs" && k.Can) != null) return Do(d, "jobs"); }
+            foreach (var f in Housed.Where(f => f.Place == place)) { AtDoor(d, f.Home!); d.Do("close", _now); if (Find(Do(d, "use"), k => k.Id == "jobs" && k.Can) != null) return Do(d, "jobs"); }
             return null;
         }
     }
     static void Put(object on, string name, object value) { const BindingFlags any = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance; if (on.GetType().GetProperty(name, any) is { } p) p.SetValue(on, value); else on.GetType().GetField(name, any)!.SetValue(on, value); }
     static Knob? Find(Sheet? s, Func<Knob, bool> so) => s?.Lines.SelectMany(l => l.Knobs).Where(so).Cast<Knob?>().FirstOrDefault();
+
+    /// <summary>What F does is with what is right before them: not with a door behind their back, nor with one some steps off.</summary>
+    [Fact]
+    public void ADoorIsKnockedAtFromCloseByAndFacingItOnly()
+    {
+        var t = new Two(); var d = t.A; d.Now.Count = 0; int tried = 0; string Asks() { t.Do(d, "close"); return d.Stands().Prompt; }
+        foreach (var f in t.Housed.Take(12))
+        {
+            string knock = $"knock at the {t.Realm.NameOf(f)} family's door"; Two.AtDoor(d, f.Home!); if (!Asks().Contains(knock)) continue; tried++;
+            d.Facing += Math.PI; Assert.DoesNotContain(knock, Asks());
+            Two.AtDoor(d, f.Home!); d.At = f.Home!.Pitch.On(0, Pitch.Front + 4.5); Assert.DoesNotContain(knock, Asks());
+        }
+        Assert.True(tried > 0);
+    }
 
     [Fact]
     public void AVillagerAndAPlayerAreSpokenToInTheSameWordsAndEitherCanBeGivenThings()
@@ -56,7 +71,7 @@ public class SharedDealings
             foreach (var c in t.A.Now.Counters.Where(c => c.Family >= 0))
             {
                 // From the front of it, as anybody comes to a stall; the stalls stand close, so it may be the next one that is looked over.
-                t.A.At = new(c.At.X + Math.Cos(c.Facing) * 2, c.At.Y + Math.Sin(c.Facing) * 2); t.Do(t.A, "close"); if (Find(t.Do(t.A, "use"), k => k.Id.StartsWith("person:")) is not { } knob) continue;
+                t.A.At = new(c.At.X + Math.Cos(c.Facing) * 2, c.At.Y + Math.Sin(c.Facing) * 2); t.A.Facing = c.Facing + Math.PI; t.Do(t.A, "close"); if (Find(t.Do(t.A, "use"), k => k.Id.StartsWith("person:")) is not { } knob) continue;
                 int id = int.Parse(knob.Id.Split(':')[1]), family = t.Realm.Souls[id].Family; var page = t.Do(t.A, knob.Id); Assert.NotNull(page); Assert.Contains(t.Realm.Souls[id].Name, page!.Title);
                 Assert.NotNull(page.Box); Assert.NotNull(Find(page, k => k.Id == $"rob:{id}")); spoke++;
                 // With the stall still up but nobody behind it, there is nobody to speak to.
@@ -213,7 +228,7 @@ public class SharedDealings
                 Assert.Null(t.Do(d, knob.Id)); Assert.StartsWith("The arrow leads to ", d.Word()); var way = d.Stands(); Assert.Contains($"{name} family", way.Way); Assert.Equal(at, way.To); Assert.Equal(r.CalledAt(f), at);
                 d.At = at; Assert.DoesNotContain(name, d.Stands().Way);
                 // There somebody answers, and the same line now leads to the household itself, whose own box has the work.
-                t.Do(d, "close"); var there = t.Do(d, "use"); Assert.True(Find(there, k => k.Id == "jobs" && k.Can) != null, $"{s.Name}, the {name} family, {(roofed ? "door" : r.InATent(f) ? "tent" : "lodging")}: '{there?.Title}'");
+                if (r.Houses.Find(h => h.Household >= 0 && h.Pitch.Door == at) is { } house) Two.AtDoor(d, house); t.Do(d, "close"); var there = t.Do(d, "use"); Assert.True(Find(there, k => k.Id == "jobs" && k.Can) != null, $"{s.Name}, the {name} family, {(roofed ? "door" : r.InATent(f) ? "tent" : "lodging")}: '{there?.Title}'");
                 var again = t.Do(d, "jobs"); Assert.Equal("Agree it with them", Find(again, k => k.Id == $"seek:{j.Client}")?.Label);
                 var theirs = t.Do(d, $"seek:{j.Client}"); Assert.Contains($"{name} family", theirs!.Title); Assert.Contains(theirs.Box!.Pledges, p => p.Id == id); if (roofed) doors++; else others++;
                 if (roofed && no == null) open ??= (f, id);
@@ -520,7 +535,7 @@ public class SharedDealings
         r.Wronged(CrimeKind.Robbery, me, harmed, t.A.At, 300, new()); var wrong = Assert.Single(r.WrongsDoneTo(harmed)); wrong.Named.Add(s.Id); long fine = r.FineOn(me, s.Id), all = t.Coins, had = harmed.Coins, chest = s.Treasury; Assert.True(fine > 300);
         
         // Wanted there, they are shunned at every door, and are still told at it what is held against them. Nobody else is about.
-        Sheet? page = null; int about = t.A.Now.Count; t.A.Now.Count = 0; foreach (var f in t.Housed.Where(f => f.Place == s.Id)) { t.A.At = f.Home!.Pitch.Door; t.Do(t.A, "close"); page = t.Do(t.A, "use"); if (page?.Note == "They want nothing to do with you.") break; }
+        Sheet? page = null; int about = t.A.Now.Count; t.A.Now.Count = 0; foreach (var f in t.Housed.Where(f => f.Place == s.Id)) { Two.AtDoor(t.A, f.Home!); t.Do(t.A, "close"); page = t.Do(t.A, "use"); if (page?.Note == "They want nothing to do with you.") break; }
         t.A.Now.Count = about; Assert.Equal("They want nothing to do with you.", page?.Note); Assert.Null(Find(page, k => k.Id == "jobs")); Assert.NotNull(Find(page, k => k.Id == "debts")); page = t.Do(t.A, "debts"); var one = Assert.Single(page!.Box!.Pledges); Assert.Equal($"fine.{fine}", one.Id);
         me.Take(Ware.Cloth, 1); r.MakeHood(me); r.Hood(me, true); t.Agree(t.A, one.Id); Assert.Equal(5000, me.Coins); r.Hood(me, false); t.Do(t.A, "clear"); t.Agree(t.A, one.Id);
         Assert.Equal(5000 - fine, me.Coins); Assert.Equal(had + 300, harmed.Coins); Assert.Equal(chest + fine - 300, s.Treasury); Assert.Equal(all, t.Coins); Assert.Equal(0, r.FineOn(me, s.Id)); Assert.False(r.LookedFor(me, s.Id)); Assert.Empty(t.A.Write()!.Box!.Pledges);

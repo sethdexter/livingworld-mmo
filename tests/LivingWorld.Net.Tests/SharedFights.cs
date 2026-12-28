@@ -23,6 +23,9 @@ public class SharedFights
     /// <summary>One of the land's own as a player has them.</summary>
     static Seen? Soul(Host host, Visit v, int id) => v.About.TryGetValue(host.NumberOfSoul(v.Me, id), out var s) ? s : null;
     internal static object Guest(Host host, Visit v) { foreach (var g in (System.Collections.IEnumerable)Of<object>(host, "_guests").GetType().GetProperty("Values")!.GetValue(Of<object>(host, "_guests"))!) if ((int)g.GetType().GetField("Id")!.GetValue(g)! == v.Me) return g; throw new Exception("not here"); }
+    /// <summary>Puts somebody somewhere, turned to a spot if one is given: things are used by whoever faces them.</summary>
+    internal static void Place(Host host, Visit v, Point at, Point look) { Place(host, v, at); Turn(host, v, look); }
+    internal static void Turn(Host host, Visit v, Point look) { var g = Guest(host, v); var f = g.GetType(); var at = (Point)f.GetField("At")!.GetValue(g)!; f.GetField("Facing")!.SetValue(g, (float)Math.Atan2(look.Y - at.Y, look.X - at.X)); }
     internal static void Place(Host host, Visit v, Point at) => typeof(Host).GetMethod("Move", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(host, new[] { Guest(host, v), at });
     /// <summary>A door in a village. Whoever stands at one has somebody to speak to, as they have wherever anybody is about: a well tells nobody anything.</summary>
     internal static Point DoorIn(Realm r, int place) => r.Houses.First(h => h is { Household: >= 0, Stage: House.Finished } && r.Families[h.Household] is { Gone: false } f && f.Place == place).Pitch.Door;
@@ -286,7 +289,7 @@ public class SharedFights
     [Fact]
     public void TwoPlayersHandThingsOverAndBuyAtEachOthersStalls()
     {
-        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; ann.Take(Ware.Bread, 9); long all = host.Realm.CountCoins(), hers = ann.Coins;
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; ann.Take(Ware.Bread, 9); long all = host.Realm.CountCoins(), hers = ann.Coins; Turn(host, b, a.At);
         Assert.True(Until(host, both, () => a.Stands.Prompt.Contains("speak to whoever"))); a.Do("use"); Assert.True(Until(host, both, () => a.Page != null)); Assert.True(Until(host, both, () => b.Stands.Prompt.Contains("speak to whoever"))); b.Do("use"); Assert.True(Until(host, both, () => b.Page?.Box != null));
         bob.Take(Ware.Log, 2); a.Do($"put:{(int)Ware.Bread}:5"); a.Do("coins:100"); b.Do($"put:{(int)Ware.Log}:2"); Assert.True(Until(host, both, () => a.Page?.Box is { Can: true } x && x.Theirs.Any(g => g.What == Ware.Log && g.Put == 2) && b.Page?.Box is { TheirCoins: 100 } y && y.Theirs.Any(g => g.Put == 5)));
         // One alone settles nothing, and a change undoes it: nobody is held to what they did not see.
@@ -316,7 +319,7 @@ public class SharedFights
     public void WhoeverWasWrongedCallsItSettledFaceToFace()
     {
         var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var realm = host.Realm; var told = new List<string>(); a.Told += told.Add; bool Says(Visit v, string what) => v.Page?.Lines.Any(l => l.Text.Contains(what)) == true; string? On(Visit v, string id) => v.Page?.Lines.SelectMany(l => l.Knobs).FirstOrDefault(k => k.Id.StartsWith(id) && k.Can).Id;
-        void Opens(Visit v) { v.Do("close"); Until(host, both, () => false, 0.4); v.Do("use"); Assert.True(Until(host, both, () => v.Page?.Title == "Somebody stands before you"), v.Stands.Prompt); }
+        void Opens(Visit v) { v.Do("close"); Turn(host, v, v == a ? b.At : a.At); Until(host, both, () => false, 0.4); v.Do("use"); Assert.True(Until(host, both, () => v.Page?.Title == "Somebody stands before you"), v.Stands.Prompt); }
         void Hood(bool up) => typeof(Settler).GetProperty("Hooded")!.SetValue(ann, up);
         // Robbed by somebody in a hood: speaking to them does not tell who it was, with the hood up or down, and there is nothing to forgive.
         realm.Drink(ann, a.At); realm.Drink(bob, b.At); Hood(true); realm.Wronged(CrimeKind.Robbery, ann, bob, a.At, 60, new List<int>()); Hood(false); var wrong = Assert.Single(realm.Wrongs); Assert.False(wrong.HarmedSawFace);
@@ -460,7 +463,7 @@ public class SharedFights
         // What the village owes for it is had of whoever is asked there, once: at a door somebody always is.
         var (killer, hers) = ann.WolvesKilled > 0 ? (a, ann) : (b, bob); hers.Restore(100); village.Treasury += 2000; long had = hers.Coins; Assert.True(r.WolfReward(hers, village.Id) > 0);
         bool Asks() => killer.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id == "wolfpay") == true; bool Offers(string id) => killer.Page?.Lines.SelectMany(l => l.Knobs).Any(k => k.Id == id && k.Can) == true;
-        killer.Do("close"); Place(host, killer, DoorIn(r, village.Id)); Until(host, both, () => false, 0.4); killer.Do("use"); Assert.True(Until(host, both, () => Offers("jobs"), 3), killer.Page?.Title); killer.Do("jobs"); Assert.True(Until(host, both, Asks, 3), killer.Page?.Title);
+        killer.Do("close"); var home = r.Houses.First(h => h.Pitch.Door == DoorIn(r, village.Id)); Place(host, killer, home.Pitch.Door, home.Pitch.Middle); Until(host, both, () => false, 0.4); killer.Do("use"); Assert.True(Until(host, both, () => Offers("jobs"), 3), killer.Page?.Title); killer.Do("jobs"); Assert.True(Until(host, both, Asks, 3), killer.Page?.Title);
         killer.Do("wolfpay"); Assert.True(Until(host, both, () => hers.Coins > had, 3)); Assert.Equal(0, r.WolfReward(hers, village.Id));
     }
 

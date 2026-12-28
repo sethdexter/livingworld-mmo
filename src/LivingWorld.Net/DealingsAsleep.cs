@@ -10,7 +10,7 @@ sealed partial class Dealings
     /// <summary>A sleeper has woken under this player's hands: the host has them cry out, strike or move off. Returns what to tell the thief.</summary>
     public Func<Settler, string> Stirred = _ => "";
 
-    Settler? Sleeper(int id) => id >= 0 && id < _realm.Settlers.Count && _realm.Settlers[id] is { LiesAt: { } at } s && s != Me && Asleep.Contains(s) && Map.Distance(at, At) < PersonReach ? s : null;
+    Settler? Sleeper(int id) => id >= 0 && id < _realm.Settlers.Count && _realm.Settlers[id] is { LiesAt: { } at } s && s != Me && Asleep.Contains(s) && Map.Distance(at, At) < PersonReach + 1 ? s : null;
 
     /// <summary>Players struck down by another within reach, where they lie, and whether they began it against this one. Told by the host.</summary>
     public List<(Settler Who, Point At, bool Fair)> Fallen = new();
@@ -18,7 +18,7 @@ sealed partial class Dealings
     public double Slowed;
     /// <summary>The finishing blow is the host's to deal. Returns what to tell whoever gave it. And a word for somebody else who plays.</summary>
     public Func<Settler, string> Finishes = _ => "They are gone."; public Action<Settler, string> TellsThem = (_, _) => { };
-    (Settler Who, Point At, bool Fair)? Felled(int id) => id >= 0 && id < _realm.Settlers.Count ? Fallen.Where(f => f.Who == _realm.Settlers[id] && f.Who != Me && Map.Distance(f.At, At) < PersonReach).Select(f => ((Settler, Point, bool)?)f).FirstOrDefault() : null;
+    (Settler Who, Point At, bool Fair)? Felled(int id) => id >= 0 && id < _realm.Settlers.Count ? Fallen.Where(f => f.Who == _realm.Settlers[id] && f.Who != Me && Map.Distance(f.At, At) < PersonReach + 1).Select(f => ((Settler, Point, bool)?)f).FirstOrDefault() : null;
 
     Sheet DownPage(int id, Settler s) => new("Somebody struck down", "They lie at your feet and cannot fight. They can crawl, call out and plead. Left alone they come round in a minute or two.", new Line[]
     {
