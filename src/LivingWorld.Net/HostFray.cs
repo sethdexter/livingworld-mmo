@@ -89,12 +89,12 @@ public sealed partial class Host
 
     void Strike(Guest g, float toward)
     {
-        var b = g.Brawl; if (!float.IsFinite(toward) || b.Rooted(_time) || _time < b.ShakenUntil || b.Fray.Swinging && b.Fray.SwingPart < 0.5) return; g.Blow = toward; g.BlowAt = _time;
+        toward = (float)Math.IEEERemainder(toward, 2 * Math.PI); var b = g.Brawl; if (!float.IsFinite(toward) || b.Rooted(_time) || _time < b.ShakenUntil || b.Fray.Swinging && b.Fray.SwingPart < 0.5) return; g.Blow = toward; g.BlowAt = _time;
     }
     /// <summary>They mean to spring out of the way. Whether they have the breath for it is known here.</summary>
     void Spring(Guest g, float toward)
     {
-        var b = g.Brawl; if (!float.IsFinite(toward) || b.Rooted(_time) || _time < b.ShakenUntil || g.Deals.Me.Riding || !b.Fray.Spring(toward)) return;
+        toward = (float)Math.IEEERemainder(toward, 2 * Math.PI); var b = g.Brawl; if (!float.IsFinite(toward) || b.Rooted(_time) || _time < b.ShakenUntil || g.Deals.Me.Riding || !b.Fray.Spring(toward)) return;
         // A blow holds them where they are. Whoever gives it up for this has to be let go.
         g.Blow = null; g.Leave = Math.Max(g.Leave, Combat.SpringPace * Combat.SpringSeconds + 1); g.Deals.Stop(); TellBody(g, true);
     }
@@ -200,7 +200,7 @@ public sealed partial class Host
         if (troll >= 0) { if (hit.Brawl.Fray.Meddle(troll, with, -1) is { What: FrayNews.FoeKilled } n) Slain(g, n.Foe, n.At, n.Facing); return; }
         var v = hit.Brawl; bool front = Math.Abs(Turn(hit.Facing, Math.Atan2(g.At.Y - hit.At.Y, g.At.X - hit.At.X))) <= Combat.ShieldArc, parried = front && Parries(hit), caught = front && Shielded(hit);
         // A blow from where they could not see it coming, from somebody they were not fighting, puts them down at once. Armour that takes it saves them.
-        bool unseen = !front && !caught && Math.Abs(Turn(hit.Facing, Math.Atan2(g.At.Y - hit.At.Y, g.At.X - hit.At.X))) > Justice.SightArc && !Recently(g.Deals.Me, hit.Deals.Me) && !Recently(hit.Deals.Me, g.Deals.Me) && g.Deals.Tread != Stir.Loud && with.Arm is not (Arm.Bow or Arm.Longbow);
+        bool unseen = !front && !caught && Math.Abs(Turn(hit.Facing, Math.Atan2(g.At.Y - hit.At.Y, g.At.X - hit.At.X))) > Justice.SightArc && !Recently(g.Deals.Me, hit.Deals.Me) && !Recently(hit.Deals.Me, g.Deals.Me) && g.Deals.Stirs != Stir.Loud && with.Arm is not (Arm.Bow or Arm.Longbow);
         if (parried) { Tell(hit, Blow.Caught); hit.Deals.Say("You turn it aside."); g.Deals.Say("They turn it aside."); return; }
         int harm = Math.Max(1, (int)Math.Round(with.Harm * Duel.PersonTakes * (caught ? Combat.ShieldLets : 1))); var me = g.Deals.Me; var them = hit.Deals.Me;
         // Whoever strikes first does wrong, whether or not anybody dies of it. Whoever strikes back does not, nor is every blow of one fight another wrong.

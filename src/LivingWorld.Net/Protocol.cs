@@ -30,6 +30,8 @@ public static class Protocol
     /// <summary>How far off somebody under a roof is told of: near enough to look in at the door or a window, or to be in the room with them.</summary>
     public const double SeesIndoors = 60;
     /// <summary>The fastest anybody goes on foot, in metres a second, as the game has it.</summary>
+    /// <summary>The share of their pace somebody keeps who goes low and slow.</summary>
+    public const double CrouchPace = 0.5;
     public const double Fastest = 7.5;
     /// <summary>Raise this when a message changes its meaning and not only its shape.</summary>
     /// <summary>The longest password a land can have, in letters.</summary>

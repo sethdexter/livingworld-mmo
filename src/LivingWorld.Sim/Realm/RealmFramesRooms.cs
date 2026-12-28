@@ -73,11 +73,11 @@ public sealed partial class RealmFrames
         return has.Count == 0 ? "It is empty." : string.Join(", ", has) + ".";
     }
     /// <summary>Takes the best of what a household keeps, out of its chest. Whoever is near enough to see or hear it is a witness, at home or not.</summary>
-    public Deed StealFrom(Settler who, int family, int count, Point at, double hourPart = 1, Frame? shown = null)
+    public Deed StealFrom(Settler who, int family, int count, Point at, double hourPart = 1, Frame? shown = null, Stir tread = Stir.Plain)
     {
         int victim = family >= 0 && family < Realm.Families.Count && !Realm.Families[family].Gone ? Realm.Families[family].Members.FirstOrDefault(m => Realm.Souls[m].Alive, -1) : -1;
         if (victim < 0 || !Realm.Settlers.Contains(who) || StoreOf(family) is not { } store || Map.Distance(at, store) > StoreReach + 1) return new(false, "What they have is in the chest under their roof.", 0, 0, 0, 0);
-        return Realm.TakeGoods(who, victim, count, Onlookers(at, hourPart, shown));
+        return Realm.TakeGoods(who, victim, count, Onlookers(at, hourPart, shown, tread));
     }
 
     /// <summary>

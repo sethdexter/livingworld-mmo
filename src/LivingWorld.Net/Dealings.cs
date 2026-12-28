@@ -427,7 +427,7 @@ sealed partial class Dealings
             case "makehood": _word = _realm.MakeHood(Me).Say; break;
             case "coat": _word = _realm.ChangeClothes(Me).Say; break;
             case "rob": _word = _realm.Child(Me) ? "You are too young to threaten anybody." : InHand == Arm.None ? "You have nothing in hand to threaten them with." : Demand(N(1)); Open(""); break;
-            case "steal": _word = Said(_frames.StealFrom(Me, N(1), 5, At, Part, Now)); break;
+            case "steal": _word = Said(_frames.StealFrom(Me, N(1), 5, At, Part, Now, Stirs)); break;
             case "head": _heading = Mine().FirstOrDefault(t => "head:" + Name(t.Job) == what) ?? _heading; break;
             case "drop": if (Mine().FirstOrDefault(t => "drop:" + Name(t.Job) == what) is { } off) _realm.GiveUp(off); break;
             case "leavebed": _realm.LeaveBed(Me); _word = "You give up the bed."; break;
@@ -450,14 +450,19 @@ sealed partial class Dealings
     bool Behind(Dealings them) { double turn = (Math.Atan2(At.Y - them.At.Y, At.X - them.At.X) - them.Facing) % (2 * Math.PI); if (turn > Math.PI) turn -= 2 * Math.PI; else if (turn < -Math.PI) turn += 2 * Math.PI; return Math.Abs(turn) > Justice.SightArc; }
     void Lift(int id)
     {
-        if (Near.FirstOrDefault(n => n.Id == id).Deals is not { } them) { _word = "They are gone."; return; } Drink(); them.Drink(); if (!_realm.Beside(Me, them.Me)) { _word = "They are gone."; return; } if (_realm.Child(Me)) { _word = "You are too young for that."; return; }
-        if (!Behind(them)) { _word = "They are looking at you."; return; } var saw = Saw(); var (coins, fumbled) = _realm.PickPocket(Me, them.Me);
+        if (Near.FirstOrDefault(n => n.Id == id).Deals is not { } them) { _word = "They are gone."; return; } Drink(); them.Drink(); if (!_realm.Beside(Me, them.Me)) { _word = "They are gone."; return; }
+        if (Map.Distance(At, them.At) > Realm.PurseReach || Math.Abs(Up - them.Up) > 1 || _frames.WallBetween(At, them.At)) { _word = "You are not near enough to reach their belt."; return; }
+        int hour = Now.Day * 24 + Now.Hour; if (_liftedHour == hour) { _word = "Your hands are not steady yet. Leave it a while."; return; } if (_realm.Child(Me)) { _word = "You are too young for that."; return; }
+        if (!Behind(them)) { _word = "They are looking at you."; return; } var saw = Saw(); if (them.Me.Coins > 0) _liftedHour = hour; var (coins, fumbled) = _realm.PickPocket(Me, them.Me);
         if (fumbled) { them.Say("You feel a hand at your purse."); _word = "You fumble it, and they feel your hand. " + _realm.Wronged(CrimeKind.Theft, Me, them.Me, At, 1, saw).Say; return; }
         _word = coins == 0 ? "Their purse is empty." : $"You have {coins:N0} of their coins, and they felt nothing." + (saw.Count > 0 ? " " + _realm.Wronged(CrimeKind.Theft, Me, them.Me, At, coins, saw).Say : "");
     }
+    /// <summary>How much stir they make, with what they wear: mail and plate ring however softly somebody goes.</summary>
+    public Stir Stirs => Me.Armour is Armour.Mail or Armour.Plate ? Stir.Loud : Tread;
+    int _liftedHour = -1;
     public List<int> Saw()
     {
-        var saw = new List<int>(); var tread = Me.Armour is Armour.Mail or Armour.Plate ? Stir.Loud : Tread;
+        var saw = new List<int>(); var tread = Stirs;
         for (int i = 0; i < Now.Count; i++) { ref readonly var w = ref Now.Walkers[i]; var p = _realm.Souls[w.Id]; if (p.Alive && p.Clan < 0 && p.Years(_realm.Day) >= 6 && _frames.Notices(in w, Part, At, Now.Hour, tread)) saw.Add(w.Id); }
         return saw;
     }

@@ -58,7 +58,7 @@ public class SharedFights
     public void ABlowLandsWithinReachAndNowhereElse()
     {
         var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var felt = new List<Blow>(); b.Felt += felt.Add;
-        a.Strike((float)Math.PI); Until(host, both, () => false, 1.2); Assert.Equal(100, bob.Health);       // the other way
+        b.Stand(b.At, 0, (float)Math.PI, Gait.Stand); a.Strike((float)Math.PI); Until(host, both, () => false, 1.2); Assert.Equal(100, bob.Health);       // the other way
         a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3)); Assert.Equal(100 - Unskilled, bob.Health); Assert.True(Until(host, both, () => felt.Contains(Blow.Struck), 2));
         Wear(bob, 1); Until(host, both, () => false, 1); int had = bob.Health; for (int i = 0; i < 20; i++) a.Strike(0); Until(host, both, () => false, 0.8); Assert.Equal(had - Duel.Bruise, bob.Health);       // twenty clicks are one blow
         Place(host, b, new(b.At.X + 4, b.At.Y)); Until(host, both, () => false, 0.5); had = bob.Health; a.Strike(0); Until(host, both, () => false, 1.2); Assert.Equal(had, bob.Health); Assert.Equal(100, ann.Health);
@@ -368,7 +368,7 @@ public class SharedFights
     [Theory, InlineData(1000), InlineData(150)]
     public void WhoeverStrikesDownSomebodyWantedHasThePriceOnTheirHead(int purse)
     {
-        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var r = host.Realm; var spot = Edge(host); var place = r.PlaceAt(spot, 40)!; Place(host, a, spot); Place(host, b, new(spot.X + 1.5, spot.Y)); Until(host, both, () => false, 0.5);
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; using var y = b; var r = host.Realm; var spot = Edge(host); var place = r.PlaceAt(spot, 40)!; Place(host, a, spot); Place(host, b, new(spot.X + 1.5, spot.Y)); Until(host, both, () => false, 0.5); b.Stand(b.At, 0, (float)Math.PI, Gait.Stand); Until(host, both, () => false, 0.3);
         var harmed = r.Settle(1000); r.Drink(harmed, spot); Purse(bob, purse); r.Wronged(CrimeKind.Robbery, bob, harmed, spot, 200, new List<int>()); r.TellOf(harmed, spot); Assert.Equal(700, r.FineOn(bob, place.Id)); long all = r.CountCoins(), had = ann.Coins;
         var told = new List<string>(); a.Told += told.Add; var heard = new List<string>(); b.Told += heard.Add; var felt = new List<Blow>(); b.Felt += felt.Add;
         // Whoever speaks to them sees that it is they, unless they have a hood up. They see nothing of the kind on the other's page.
@@ -385,7 +385,7 @@ public class SharedFights
     [Fact]
     public void WhoeverHidesTheirFaceIsNotPointedOutAndOneWhoLeavesPaysAllTheSame()
     {
-        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; var r = host.Realm; var spot = Edge(host); var place = r.PlaceAt(spot, 40)!; Place(host, a, spot); Place(host, b, new(spot.X + 1.5, spot.Y)); Until(host, both, () => false, 0.5);
+        var (host, a, b, both, ann, bob) = Pair(); using var _ = host; using var x = a; var r = host.Realm; var spot = Edge(host); var place = r.PlaceAt(spot, 40)!; Place(host, a, spot); Place(host, b, new(spot.X + 1.5, spot.Y)); Until(host, both, () => false, 0.5); b.Stand(b.At, 0, (float)Math.PI, Gait.Stand); Until(host, both, () => false, 0.3);
         var harmed = r.Settle(1000); r.Drink(harmed, spot); Purse(bob, 150); r.Wronged(CrimeKind.Robbery, bob, harmed, spot, 200, new List<int>()); r.TellOf(harmed, spot); bob.Take(Ware.Cloth, 1); r.MakeHood(bob); r.Hood(bob, true); Assert.True(bob.Hooded);
         a.Do("use"); Assert.True(Until(host, both, () => a.Page != null)); Assert.DoesNotContain(a.Page!.Lines, l => l.Text.Contains("is looking for")); a.Do("close"); Assert.True(Until(host, both, () => a.Page == null));
         a.Strike(0); Assert.True(Until(host, both, () => bob.Health < 100, 3)); Assert.Single(r.WrongsDoneTo(bob));

@@ -809,7 +809,8 @@ public sealed partial class RealmFrames
     /// </summary>
     public bool Notices(in Walker w, double part, Point at, int hour, Stir tread)
     {
-        bool outside = w.At(part, out var q, out double facing, out _); double d = Map.Distance(at, q), hears = Justice.HearsIndoors * (tread == Stir.Loud ? Justice.LoudCarries : tread == Stir.Soft ? Justice.SoftCarries : 1);
+        bool outside = w.At(part, out var q, out double facing, out _); if (!outside && w.Inside(part, 0, out var nook, out _)) q = nook.At;       // indoors they are where they sit, not at the door
+        double d = Map.Distance(at, q), hears = Justice.HearsIndoors * (tread == Stir.Loud ? Justice.LoudCarries : tread == Stir.Soft ? Justice.SoftCarries : 1);
         if (d <= hears) return true; if (!outside || WallBetween(at, q)) return false; bool day = hour is >= 7 and < 19;
         double turn = (Math.Atan2(at.Y - q.Y, at.X - q.X) - facing) % (2 * Math.PI); if (turn > Math.PI) turn -= 2 * Math.PI; else if (turn < -Math.PI) turn += 2 * Math.PI;
         return Math.Abs(turn) <= Justice.SightArc && d <= (day ? Justice.SeesByDay : Justice.SeesByNight * (tread == Stir.Soft ? Justice.LowInTheDark : 1));

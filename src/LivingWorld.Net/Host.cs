@@ -42,7 +42,7 @@ public sealed partial class Host : IDisposable
         public required NetPeer Peer; public required int Id; public required Sealed Line;
         /// <summary>Their line is gone, and there is nobody left to tell anything.</summary>
         public bool Gone;
-        public Point At; public float Up, Facing; public Gait Gait;
+        public Point At; public float Up, Facing; public Gait Gait; public double LowSince;
         /// <summary>How far they may still go before they have gone too fast, in metres.</summary>
         public double Leave = 4; public int Puts, Stepped; public double Says = 4, NotedAt = -99;
         /// <summary>Whether there was no way out on foot from where they are, when that was last looked at.</summary>
@@ -117,7 +117,7 @@ public sealed partial class Host : IDisposable
             if (_hasReady) { _now = _ready; _hasReady = false; _part = Math.Min(_part - 1, 0.3); }
             else _part = 1;
         }
-        foreach (var g in _guests.Values) if (!g.Brawl.Fray.Swinging) g.Leave = Math.Min(g.Leave + delta * Protocol.Fastest * (1 + (g.Stood?.Swifter ?? 0)) * 1.1, 12);
+        foreach (var g in _guests.Values) if (!g.Brawl.Fray.Swinging) g.Leave = Math.Min(g.Leave + delta * Protocol.Fastest * (1 + (g.Stood?.Swifter ?? 0)) * 1.1 * (g.Gait == Gait.Crouch ? Protocol.CrouchPace : 1), g.Gait == Gait.Crouch ? 2 : 12);
         ComeAndGo(); See(delta); TellOfFolk(); ShowBuilt();
         if (_o.File != null && _time >= _savedAt + _o.SaveEvery && _next == null && _saving is not { IsCompleted: false }) { _savedAt = _time; Save(false); }
     }
@@ -250,7 +250,9 @@ public sealed partial class Host : IDisposable
                 if (puts != g.Puts || g.Brawl.Rooted(_time) && !Crawls(g, steps[n - 1].At)) return;       // sent before they knew that they had been put back, or struck down
                 // The last few steps come each time, so that one that was lost on the way does not look like a leap through a corner.
                 for (int i = Math.Max(0, n - Math.Max(0, last - g.Stepped)); i < n; i++) if (!Steps(g, steps[i].At, steps[i].Up)) return;
-                g.Stepped = Math.Max(g.Stepped, last); g.Facing = facing; g.Gait = gait; g.Deals.Tread = gait == Gait.Run ? Stir.Loud : gait == Gait.Crouch ? Stir.Soft : Stir.Plain; return;
+                g.Stepped = Math.Max(g.Stepped, last); // Whoever says they go low is held to that pace from then on, and counts as quiet only once they have kept to it a moment.
+                if (gait == Gait.Crouch && g.Gait != Gait.Crouch) { g.LowSince = _time; g.Leave = Math.Min(g.Leave, 2); }
+                g.Facing = (float)Math.IEEERemainder(facing, 2 * Math.PI); g.Gait = gait; g.Deals.Tread = gait == Gait.Run ? Stir.Loud : gait == Gait.Crouch && _time - g.LowSince >= 1.5 ? Stir.Soft : Stir.Plain; return;
             case Asks.Say:
                 // Two a second, and a few at once: over a poor line what was said a second apart may come together, and none of it may be lost for that.
                 string text = from.GetString(Protocol.SayAtMost * 2).Trim(); if (text.Length == 0 || text.Length > Protocol.SayAtMost || g.Says < 1) return; g.Says--;
