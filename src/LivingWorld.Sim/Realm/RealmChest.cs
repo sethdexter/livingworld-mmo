@@ -313,12 +313,12 @@ public sealed partial class Realm
         if (LockedOut(who, c.Keeper, c.At)) { if (who.Has(Ware.Tool) < 1 || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return ("", 0, c.Keeper); Blunts(who, 0.3); foreach (var d in DoorsBefore(c.Keeper, c.At).OrderBy(d => Map.Distance(d.Middle, who.Stood ?? c.At)).Take(1)) { Forced(d, "The lock on your door was forced."); Harms(d, who, LockWorth(c.At)); } c.Keeper.Touch(); }
         if (!HoldsKey(who, c)) { if (who.Has(Ware.Tool) < 1 || who.DayLeft(Day) < LockTakes - 0.01 || Strength(who, LockTakes) <= 0) return ("", 0, c.Keeper); Blunts(who, 0.3); c.Locked = false; if (c.HarmedBy != who) { c.HarmedBy = who; c.Harm = 0; } c.Harm += LockWorth(c.At); }
         // From a keeper who is away only a little goes, and only once a day: a share of the coins, one weapon, part of the best ware, no keys.
-        bool little = c.Keeper.LiesAt != null; if (little) c.RifledOn = Day + 1; long coins = little ? Math.Min(c.Coins, Math.Max(AtLeastTaken, c.Coins / ShareTaken)) : c.Coins;
+        bool little = c.Keeper.LiesAt != null; long coins = little ? Math.Min(c.Coins, Math.Max(AtLeastTaken, c.Coins / ShareTaken)) : c.Coins;
         var got = new List<string>(); long value = coins; var price = Nearest(c.At).Market.Price; int only = -1; if (little) { double top = 0; for (int w = 0; w < Callings.Wares; w++) if (c.Has((Ware)w) * price[w] > top) { top = c.Has((Ware)w) * price[w]; only = w; } }
         if (coins > 0) { got.Add($"{coins:N0} coins"); who.Pay(coins); c.Books.Coins -= coins; }
         if (!little && c.Keys.Count > 0) { got.Add(c.Keys.Count == 1 ? "a key" : $"{c.Keys.Count} keys"); foreach (int k in c.Keys) who.TakeKey(k); c.Keys.Clear(); }
         foreach (var a in c.Arms.ToArray()) if (!who.Owns(a.Arm)) { who.Gain(a.Arm, a.Condition, a.Mends); who.SetMark(a.Arm, Pull(c.Marks, a.Arm)); c.Arms.Remove(a); got.Add(Combat.Of(a.Arm).Name); value += (long)price[(int)Ware.Tool]; if (little) break; }
         for (int w = 0; w < Callings.Wares; w++) if ((!little || w == only) && c.Has((Ware)w) > 0 && who.Take((Ware)w, little ? Math.Max(1, c.Has((Ware)w) / ShareTaken) : c.Has((Ware)w)) is > 0 and var n) { c.Books.Stock[w] = Math.Max(0, c.Books.Stock[w] - n); got.Add($"{n} {Named((Ware)w)}"); value += (long)(n * price[w]); }
-        if (got.Count > 0) Tell(c, "Somebody has been through your chest."); who.Touch(); return (string.Join(", ", got), value, c.Keeper);
+        if (got.Count > 0) { Tell(c, "Somebody has been through your chest."); if (little) c.RifledOn = Day + 1; } who.Touch(); return (string.Join(", ", got), value, c.Keeper);
     }
 }

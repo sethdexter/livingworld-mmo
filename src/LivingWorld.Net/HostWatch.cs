@@ -6,7 +6,7 @@ namespace LivingWorld.Net;
 public sealed partial class Host
 {
     /// <summary>One of the land who has noticed somebody creeping about: since when, when last seen, and how far it has gone (0 looks, 1 has asked, 2 has called out).</summary>
-    sealed class Watching { public double Since, Seen; public int Step; }
+    sealed class Watching { public double Since, Seen; public int Step; public Point At; }
     readonly Dictionary<(int Soul, int Guest), Watching> _watch = new();
     /// <summary>Whom each watcher is turned to, read when the people are laid out.</summary>
     readonly Dictionary<int, Point> _turned = new();
@@ -24,10 +24,10 @@ public sealed partial class Host
             bool creeps = g.Deals.Stirs == Stir.Soft && !g.Brawl.Rooted(_time); var wary = new HashSet<int>();
             for (int i = 0; i < _now.Count; i++)
             {
-                ref readonly var w = ref _now.Walkers[i]; var key = (w.Id, g.Id); _watch.TryGetValue(key, out var k); if (!creeps && k == null) continue;
+                ref readonly var w = ref _now.Walkers[i]; var key = (w.Id, g.Who); _watch.TryGetValue(key, out var k); if (k != null && _time > k.Seen + Duel.LooksAway) { _watch.Remove(key); k = null; } if (!creeps && k == null) continue;
                 if (w.Id < 0 || w.Id >= realm.Souls.Count || realm.Souls[w.Id] is not { Alive: true, Clan: < 0, Family: >= 0 } p || p.Years(realm.Day) < 6 || !w.At(_part, out var at, out _, out bool moving)) continue;
-                if (creeps && (_frames.Notices(in w, _part, g.At, _now.Hour, Stir.Soft) || k != null && Map.Distance(at, g.At) <= Duel.KeepsWatch && !_frames.WallBetween(at, g.At))) { if (k == null) _watch[key] = k = new() { Since = _time }; k.Seen = _time; }
-                if (k == null || _time > k.Seen + Duel.LooksAway) continue; if (!moving) _turned[w.Id] = g.At; if (k.Step == 2) wary.Add(w.Id);
+                if (creeps && (_frames.Notices(in w, _part, g.At, _now.Hour, Stir.Soft) || k != null && Map.Distance(at, g.At) <= Duel.KeepsWatch && !_frames.WallBetween(at, g.At))) { if (k == null) _watch[key] = k = new() { Since = _time }; k.Seen = _time; k.At = g.At; }
+                if (k == null || _time > k.Seen + Duel.LooksAway) continue; if (!moving) _turned[w.Id] = k.At; if (k.Step == 2) wary.Add(w.Id);
                 if (k.Step == 0 && k.Seen >= k.Since + Duel.AsksAfter) { k.Step = 1; Says(w.Id, at, "Who's there?", 1); }
                 else if (k.Step == 1 && k.Seen >= k.Since + Duel.CallsAfter) { k.Step = 2; wary.Add(w.Id); Says(w.Id, at, "You there! What are you creeping about for?", 2); }
             }

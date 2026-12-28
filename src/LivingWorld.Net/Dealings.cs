@@ -439,7 +439,7 @@ sealed partial class Dealings
             case "dressas": _word = _realm.Child(Me) ? "You are too young to pass for one." : _realm.DressAs(Me, (Job)N(1)).Say; break;
             case "coat": _word = _realm.ChangeClothes(Me).Say; break;
             case "rob": _word = _realm.Child(Me) ? "You are too young to threaten anybody." : InHand == Arm.None ? "You have nothing in hand to threaten them with." : Demand(N(1)); Open(""); break;
-            case "steal": _word = Said(_frames.StealFrom(Me, N(1), 5, At, Part, Now, Stirs)); break;
+            case "steal": _word = Said(_frames.StealFrom(Me, N(1), 5, At, Part, Now, Watched.Count > 0 ? Stir.Loud : Stirs)); break;      // called out already: the place is roused
             case "head": _heading = Mine().FirstOrDefault(t => "head:" + Name(t.Job) == what) ?? _heading; break;
             case "drop": if (Mine().FirstOrDefault(t => "drop:" + Name(t.Job) == what) is { } off) _realm.GiveUp(off); break;
             case "leavebed": _realm.LeaveBed(Me); _word = "You give up the bed."; break;
