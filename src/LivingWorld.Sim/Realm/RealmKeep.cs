@@ -126,7 +126,7 @@ public sealed partial class Realm
     public void LeaveBed(Settler who) { who.Bed = -1; who.BedCosts = 0; who.Touch(); }
 
     /// <summary>A night's rest mends once: what lying down has given since the last night is not given again by it.</summary>
-    void Sleep(Settler who) { int was = who.Health, lain = who.RestMended; who.RestMended = 0; TheNight(who); if (lain > 0 && who.Health > was) who.Restore(Math.Max(was, who.Health - lain)); }
+    void Sleep(Settler who) { int was = who.Health, lain = who.RestMended; who.RestMended = 0; who.EasedToday = 0; TheNight(who); if (lain > 0 && who.Health > was) who.Restore(Math.Max(was, who.Health - lain)); }
     void TheNight(Settler who)
     {
         who.SleptUnder = -1; if (_berths.Count > 0 && SleepsAsFriend(who)) return; if (_hostels.Count > 0 && SleepsAsGuest(who)) return;

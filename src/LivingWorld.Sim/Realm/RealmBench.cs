@@ -68,7 +68,7 @@ public sealed partial class Realm
     {
         if (ShopAt(who, at) is not { } x) return new(false, "You have no workshop here."); var c = Callings.Of(x.Job)!; var s = Places[x.Place]; var m = s.Market; double left = who.DayLeft(Day);
         if (x.Lent >= 0 && x.PaidOn != Day) return new(false, "You have not hired it for today.");
-        if (left < 0.01) return new(false, "You have done a day's work. Your back will have no more of it.");
+        if (left < 0.01) return new(false, "You have done a day's work. Your back will have no more of it until you have slept.");
         if (!x.Gear.Ready)
         {
             Bring(x); if (Lacks(x) is { Count: > 0 } lacks) return new(false, $"For {c.KitName} you still need {string.Join(", ", lacks.Select(k => $"{k.N} {Named(k.W)}"))}.");

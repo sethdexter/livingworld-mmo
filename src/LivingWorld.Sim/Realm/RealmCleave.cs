@@ -10,7 +10,7 @@ public sealed partial class Realm
     public const int CleavesADay = 12;
 
     /// <summary>Why they cannot split a log now, or null.</summary>
-    public string? WhyNotCleave(Settler who) => who.Has(Ware.Log) < 1 ? "You have no log to split." : who.DayLeft(Day) < 0.9 / CleavesADay ? "You have done a day's work. Your back will have no more of it." : null;
+    public string? WhyNotCleave(Settler who) => who.Has(Ware.Log) < 1 ? "You have no log to split." : who.DayLeft(Day) < 0.9 / CleavesADay ? "You have done a day's work. Your back will have no more of it until you have slept." : null;
 
     /// <summary>Splits one log into one plank.</summary>
     public Spell Cleave(Settler who)
